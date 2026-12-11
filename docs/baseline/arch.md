@@ -1,51 +1,221 @@
 # 架构基线（arch.md）
 
-> 维护人：TODO ｜ 版本：v0.1 草案，待维护人补全 ｜ 作用于：design、tasks、plan、apply、verify
+> 维护人：curry ｜ 版本：v1.0 ｜ 作用于：design、tasks、plan、apply、verify
 >
-> 项目：curryxu —— curry 的个人博客。技术栈尚未确定，由第一个启动类 change（建议命名 `chore-bootstrap-site`）决定并回填本文件。
+> 技术栈：React + Python FastAPI + PostgreSQL + AWS。本文件写**每一份设计都必须满足的技术约束**，不写具体的功能实现。版本号于 2026-12 对照 npm、PyPI、endoflife.date 与 AWS 文档核对。引用时写到章节或条款编号，例如「arch.md §3」。遗留事项见文末。
 
 ## 1. 技术栈与版本
-<!-- TODO：语言、框架、包管理器、Node 等运行时版本。 -->
-<!-- 例（博客）：TBD，由 bootstrap 类 change 决定（倾向静态生成） -->
+这里只写**主版本**；精确版本以各自的锁文件为准（`pnpm-lock.yaml`、`uv.lock`），升级走 PR。
 
-技术栈：**TBD**
+| 层 | 选型 | 主版本 | 备注 |
+|---|---|---|---|
+| 前端框架 | React | 19 | |
+| 前端应用框架 | Next.js（App Router，TypeScript strict） | 16 | 文章页服务端渲染或增量静态再生成，利于 SEO 与分享预览 |
+| 运行时 | Node.js LTS | 26 | 2026-10 起的 LTS，EOL 2029-04 |
+| 前端包管理 | pnpm | 最新稳定主版本 | |
+| 后端语言 | Python | 3.14 | 3.15 刚发布不久，先用 3.14（EOL 2030-10） |
+| 后端框架 | FastAPI + Pydantic v2 + Uvicorn | 当前稳定 | FastAPI 尚未 1.0，升级时看变更日志 |
+| 数据访问 | SQLAlchemy 2.x（异步）+ psycopg 3 + Alembic | 2.x / 3.x | 异步与同步不混用 |
+| 依赖与环境 | uv | 最新稳定 | |
+| 数据库 | PostgreSQL（Amazon RDS） | 18 | RDS 上最新的正式版；19 仍是预览，不用 |
+
+**AWS 服务选型**
+
+| 用途 | 服务 | 说明 |
+|---|---|---|
+| CDN 与边缘缓存 | CloudFront | 缓存文章页 HTML、公开 GET 接口和媒体；遵循源站的 `Cache-Control`；**带登录态的响应不得被共享缓存** |
+| 域名与证书 | Route 53 + ACM | 域名由维护人提供 |
+| 计算 | ECS on Fargate：web、api、worker 三个服务，前置 ALB | api 与 worker 用同一份代码，启动命令不同 |
+| 任务队列 | SQS（含死信队列） | 长任务与重计算经队列交给 worker |
+| 数据库 | RDS for PostgreSQL 18 | 起步单可用区；开启加密、自动备份与时间点恢复 |
+| 对象存储 | S3 | 媒体与用户导出文件；桶私有，经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
+| 邮件 | Amazon SES | 注册验证、找回密码；退信与投诉要监控 |
+| 镜像仓库 | ECR | |
+| 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | |
+| 日志与监控 | CloudWatch Logs / Metrics / Alarms | |
+| 基础设施即代码 | Terraform | |
+| CI/CD | GitHub Actions，通过 OIDC 假设 IAM 角色 | 不使用长期访问密钥 |
+| Region | ap-southeast-1（新加坡） | CloudFront 是全球的，源站放新加坡。各服务（含 RDS 18、SES、SQS）在该 Region 的可用性，由基础设施 change 用 AWS CLI 核对，不满足时在它的 design.md 里记录并回到这里改 |
+
+**AI 供应商**未定，由第一个使用 AI 的 change 决定，但所有 AI 调用必须经 §3 的统一 AI 网关层。
 
 ## 2. 常用命令（「绿灯」以此为准）
-apply 阶段的「全部通过」与 verify 阶段的证据都以下面的命令为准。**在这些命令补全之前，没有可执行的绿灯标准。**
+仓库根目录的 `Makefile` 是唯一入口，内部分别调用前后端的工具。**绿灯 = `make check` 通过。**
 
-| 用途 | 命令 |
+| 用途 | 命令 | 包含 |
+|---|---|---|
+| **全量检查（绿灯）** | `make check` | `typecheck` + `lint` + `test` + `build` + 接口契约一致性检查 |
+| 全量测试 | `make test` | 后端 pytest（含连真实 PostgreSQL 的集成测试）+ 前端 Vitest |
+| 类型检查 | `make typecheck` | 后端 mypy + 前端 `tsc --noEmit` |
+| lint | `make lint` | 后端 `ruff check` 与 `ruff format --check`；前端 ESLint 与 Prettier 检查 |
+| 构建 | `make build` | 前端生产构建 + 后端容器镜像构建 |
+| 端到端 | `make e2e` | Playwright，对 docker compose 起的完整站点运行；含可访问性检查 |
+| 本地运行 | `make dev` | docker compose 起 PostgreSQL、SQS 兼容的本地模拟、MinIO、邮件捕获工具；再起 API、worker 与前端的热更新开发服务 |
+| 数据库迁移 | `make migrate` | `alembic upgrade head` |
+| 重新生成接口客户端 | `make api-client` | 导出 OpenAPI，生成前端类型与客户端 |
+
+- **接口契约一致性检查**：`make check` 里会重新生成接口客户端，生成后工作区有改动就失败。
+- 测试**不得访问真实的 AWS 资源、外部服务与 AI**：S3、SQS 用本地兼容实现（moto、MinIO 或 ElasticMQ），邮件用假实现，数据库用容器里的真实 PostgreSQL。
+
+| 项 | 值 |
 |---|---|
-| 全量测试 | TBD |
-| 类型检查 | TBD |
-| lint | TBD |
-| 构建 | TBD |
-| 本地运行 | TBD |
+| **落地状态** | **未落地**：上表是命令契约，`Makefile`、compose 与各工具配置由启动类 change 实现 |
+
+> 启动类 change 完成并验证上述命令都能跑通后，把这一格改为「已落地」；在此之前，不应开始功能 change 的 apply（这是约定，没有工具强制）。启动类 change 体量大，按 sdd-standard §2 的拆分上限，建议拆成 `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）和 `chore-bootstrap-infra`（Terraform 与部署流水线）两个。
 
 ## 3. 分层、目录与依赖规则
-<!-- TODO：源码目录结构、各层职责、允许与禁止的依赖方向。 -->
+**模块化单体**：一个代码库、一份后端代码，按模块划分边界；不拆微服务。
+
+```
+apps/web/      前端：Next.js 应用
+apps/api/      后端：FastAPI 应用，同时提供 worker 的入口
+infra/         Terraform
+docker-compose.yml   本地依赖
+Makefile             统一入口
+```
+
+**后端**（`apps/api/app/`）
+
+```
+core/          账号与鉴权、用量（quota）、任务、集成适配层、AI 网关层、邮件、配置
+content/       内容站：文章、标签、订阅源、媒体等
+tools/<tool>/  每个工具一个模块
+```
+
+- **依赖方向**：`content` 与 `tools/*` 只能依赖 `core`；`core` 不得依赖 `content` 或 `tools`；**`tools/<a>` 与 `tools/<b>` 之间、`content` 与 `tools` 之间不得互相导入**，需要共享时把能力上移到 `core`。
+- **模块内分层**：`routers → services → repositories → models`，数据只通过 `schemas`（Pydantic）进出边界。
+  - `routers` 只做请求解析、鉴权、调用 service、返回；不写业务规则。
+  - `services` 放业务规则，不依赖 FastAPI。
+  - `repositories` 是**唯一**发 SQL 的地方。
+- **API 与 worker**：同一个镜像，启动命令不同。视频处理等重计算可以用独立的镜像（含 ffmpeg）和更大的规格，但仍是同一份代码库。
+
+**`core` 里的统一机制（所有模块必须使用，不得各写各的）**
+- **用量（quota）**：有成本的功能都经它检查与扣减；检查和扣减必须是原子的，防止并发时超限（BR-11）。
+- **任务**：长任务与重计算经 SQS 交给 worker；**队列只传任务 id，任务状态与进度存数据库**；处理逻辑必须幂等；失败自动重试至多 3 次，之后进死信队列并告警（BR-12）。
+- **集成适配层**：每个外部系统一个适配器，统一超时、重试与失败表现；凭据存 Secrets Manager（BR-10）。
+- **AI 网关层**：所有 AI 调用经它，统一超时、用量记录与失败处理；供应商在它后面可替换。
+
+**个人数据的强制规则**（BR-7 到 BR-9）
+- 保存个人数据的表必须有 `user_id` 并建索引；读写它的 repository 方法**必须接收并校验 `user_id`**，禁止裸查询。
+- **登记制**：新增个人数据表的 change，必须把该表登记进「数据导出」与「账号注销」流程，并带测试。
+
+**前端**（`apps/web/src/`）：`app/`（路由）、`features/<capability>/`（按能力组织，每个工具一个目录）、`components/`（通用 UI）、`lib/`（工具与接口客户端）。
+- `features` 之间只能通过各自的 `index.ts` 互相引用，**工具之间不得互相引用**；`components` 不得导入 `features`。
+- 所有后端调用经 `lib/` 里**生成的**接口客户端，不在组件里散落 `fetch`。
+- 受保护页面的权限检查在**服务端**做；前端隐藏按钮不算权限。
+
+**接口约定**
+- 公开读接口在 `/api/v1/`；需要登录的接口同在 `/api/v1/` 并强制鉴权；工具接口在 `/api/v1/tools/<tool>/`；仅作者角色可用的接口在 `/api/v1/admin/`。
+- 错误响应统一用 RFC 9457 `application/problem+json`。
+- 列表接口分页：`page` 与 `page_size`（默认 10，最大 50）。
+- 公开 GET 要返回合理的 `Cache-Control` 与 `ETag`；**带登录态的响应必须标记为不可被共享缓存**。
+- 长任务接口：创建时返回 202 与任务 id，另提供查询进度的接口。
+- OpenAPI 是契约：破坏性变更必须在 change 的 design.md 里写明迁移方式。
+
+**数据库约定**
+- 表与列用 `snake_case`，时间一律 `timestamptz`（UTC），每张表有 `created_at` 与 `updated_at`。
+- 外键要有显式索引。对外只暴露 slug 或不可猜测的标识，不暴露自增 id。
+- 迁移用 Alembic，**已应用的迁移文件不得修改**。
+- 迁移必须向前兼容，分两次发布：先「扩展」（加列、加表，旧代码仍可运行），再「收缩」（删旧列）。破坏性迁移要在 design.md 里获得批准，并注明回滚方式。
 
 ## 4. 编码规范
-<!-- TODO：命名、错误处理、日志、注释、禁用项。 -->
+**Python**
+- ruff 管 lint 与格式化；mypy 对 `apps/api` 用 strict。
+- 业务错误用领域异常，在统一的异常处理里转成 problem+json；不吞异常，不裸 `except`。
+- 配置只来自环境变量，用 `pydantic-settings` 加载并校验；密钥不进代码与镜像。
+- 所有外部调用（HTTP、AI、邮件）**必须设置超时**。
+- 密码用 argon2id 哈希。
+- 日志用结构化 JSON，并经统一的脱敏过滤；**不记录密码、令牌、手机号、证件号与完整请求体**（BR-9）。
+- 禁止：`print` 调试、字符串拼接 SQL、在异步路径里做阻塞调用、在 `routers` 里直接访问数据库。
+
+**TypeScript / React**
+- `strict` 打开；禁止 `any`（确需时用 `unknown` 加收窄，或写明理由）。
+- 函数组件加 Hooks；服务端能做的事不放到客户端。
+- ESLint 带 `jsx-a11y`、`react-hooks`，Prettier 管格式。
+- 禁止：组件内散落 `fetch`、在渲染路径里改全局状态、未经消毒的 `dangerouslySetInnerHTML`。
+
+**通用**
+- 依赖要锁版本；Docker 基础镜像不用 `latest`。
+- 注释只写「为什么」，不解释「是什么」。
+- 命名与提交约定见 CLAUDE.md 与 sdd-standard。
 
 ## 5. 测试分层
-<!-- TODO：每一层测什么、用什么工具、放在哪个目录。每个 Scenario 要能对应到某一层。 -->
-<!-- 例：单元 / 组件 / E2E（真实浏览器）/ 构建产物检查（订阅源、sitemap、死链）/ a11y 与性能 -->
+| 层 | 范围 | 工具 | 位置 | 触发 |
+|---|---|---|---|---|
+| 后端单元 | service 与纯函数，不连数据库 | pytest | `apps/api/tests/unit/` | `make test` |
+| 后端集成 | repository、接口、迁移，连**真实 PostgreSQL**（容器）；**含权限与数据隔离测试** | pytest + testcontainers + httpx | `apps/api/tests/integration/` | `make test` |
+| 任务与集成 | worker 的处理逻辑、集成适配器、AI 网关；用**假服务**，不访问真实外部与 AI | pytest | `apps/api/tests/integration/` | `make test` |
+| 前端单元与组件 | 纯函数、组件的渲染与交互 | Vitest + Testing Library | 与源码同目录，`*.test.ts(x)` | `make test` |
+| 端到端 | 浏览器里走完整的访客、注册用户与作者流程 | Playwright | `apps/web/e2e/` | `make e2e` |
+| 产物检查 | RSS、sitemap 的有效性；草稿不泄漏到任何公开产物；接口契约一致 | 脚本 | `scripts/` 与 CI | `make check` |
+| 可访问性 | 关键页面无 serious / critical 问题 | axe（经 Playwright） | `apps/web/e2e/` | `make e2e` |
+| 性能 | Lighthouse 与体积预算 | Lighthouse CI | CI | 发布前 |
+| 安全 | 依赖漏洞、密钥泄漏 | pip-audit、`pnpm audit`、gitleaks | CI | 每个 PR |
+
+- **可追溯**：每个 Scenario 至少由一个自动化测试证明，测试名包含 Requirement 或 Scenario 的名称。
+- **不 mock 数据库**：涉及数据读写的测试必须连真实 PostgreSQL，避免 mock 与生产行为分叉。
+- **权限与隔离必测**：prod.md §8 的 AC-1、AC-2 对应的 Scenario，必须有「用户 A 读不到用户 B 的数据」这类测试。
+- 测试数据由测试自己创建并清理，不依赖共享的固定数据。
 
 ## 6. 非功能需求（NFR）
-<!-- TODO：性能、可访问性、兼容性等可量化的指标。 -->
-<!-- 例：移动端 Lighthouse ≥ 90；LCP ≤ 2.5s；CLS ≤ 0.1；INP ≤ 200ms；首屏 JS ≤ 100KB（gzip） -->
+标注【建议值】的是草拟的目标，没有外部依据，需要在实际运行后校准。
+
+| 指标 | 目标 | 度量 |
+|---|---|---|
+| 容量假设 | 百级注册用户，并发低于 50；超出时在 design.md 里重新评估 | 设计前提，不是验收项 |
+| 移动端 Lighthouse 性能分 | ≥ 90【建议值】 | Lighthouse CI |
+| LCP / CLS / INP | ≤ 2.5 s / ≤ 0.1 / ≤ 200 ms | 实验室数据；上线后看真实用户数据 |
+| 文章页首屏 JS（gzip，含框架） | ≤ 150 KB【建议值】 | 构建产物检查 |
+| 公开读接口 p95（回源） | ≤ 300 ms【建议值】 | CloudWatch |
+| 长任务提交响应 | 3 秒内返回任务 id 与初始状态【建议值】 | 接口测试 |
+| 任务失败处理 | 自动重试至多 3 次，之后进死信队列并告警 | 队列监控 |
+| 可用性 | 99.5%【建议值，个人站点不承诺 SLA】 | 外部探活 |
+| 数据恢复 | RPO ≤ 5 分钟；RTO ≤ 4 小时【建议值】 | RDS 时间点恢复，每季度演练一次 |
+| 备份保留 | 自动备份 ≥ 7 天 | RDS 配置 |
+| 月度 AWS 成本 | 上限未定，见遗留事项 | AWS Budgets |
 
 ## 7. 安全与隐私
-<!-- TODO：密钥、依赖、第三方脚本、用户数据的处理规则。 -->
-<!-- 例：仓库不含密钥；新增第三方脚本须说明用途与隐私影响 -->
+- **账号**：注册用邮箱加密码，**邮箱验证通过后才能使用工具**；密码用 argon2id；注册、登录、找回密码、发送邮件的接口必须限流，防止滥用。会话用 `HttpOnly`、`Secure`、`SameSite=Lax` 的 Cookie，写接口要有 CSRF 防护。
+- **角色与权限**：visitor、user、author 三种角色，**权限只在服务端校验**。作者账号权限最高，**必须启用二次验证（TOTP）**。
+- **数据隔离**：BR-7 在代码里的落点见 §3「个人数据的强制规则」。
+- **个人数据**：RDS 与 S3 开启静态加密；全程 HTTPS，开启 HSTS；备份受同样的访问控制。数据导出与账号注销的实现见 §3 的登记制（BR-8）。
+- **输入**：用户与工具产生的内容展示前必须经白名单消毒（BR-5）；上传文件校验类型与大小，文件名随机化；SQL 只用参数化查询。
+- **密钥与权限**：密钥放 Secrets Manager，不进仓库与镜像；IAM 按最小权限；GitHub Actions 用 OIDC，不放长期密钥；S3 桶全部私有。
+- **依赖**：新增依赖要说明用途、许可证与体积；每个 PR 跑依赖漏洞与密钥泄漏扫描。
+- **隐私**：只收集必要的个人信息（BR-9）；不引入第三方统计或追踪脚本，确需时先写明用途与隐私影响。合规要求见遗留事项。
+- **CORS**：只允许本站域名。
 
 ## 8. 可观测性与运维
-<!-- TODO：构建、部署、监控、回滚。 -->
+- **环境**：本地（docker compose）和生产两套；暂不建 staging，控制成本。
+- **发布**：PR 必须通过 `make check`；合并到 `main` 后构建镜像并推送 ECR，经手动批准部署到生产。数据库迁移作为独立步骤先于应用部署，且遵守 §3 的兼容规则。
+- **回滚**：应用回滚到上一个镜像版本；数据库按「扩展 / 收缩」设计，不依赖回滚迁移。
+- **日志**：应用与 worker 输出结构化 JSON 到 CloudWatch Logs，设置保留期。
+- **告警**：健康检查失败、5xx 比例、数据库存储与连接数、**队列积压与死信队列非空**、**SES 退信与投诉率**、AWS Budgets 超预算。
+- **成本与用量可见**：每个工具的用量与调用成本可统计，用于核对 BR-11 的上限是否合理。
+- **健康检查**：API 提供 `/healthz`（存活）与 `/readyz`（含数据库连通）。
 
 ## 9. 工具链排除项
 tsconfig、测试 runner、lint、构建、格式化都**必须排除**：`.worktrees/`、`.superpowers/`、`.sdd/`、`.claude/`。
 
-建议同时排除 `.agents/`：那里是 OpenSpec 生成的技能，被格式化工具改写后，`openspec update` 会报告变更。
+建议同时排除：
+- `.agents/`：OpenSpec 生成的技能，被格式化工具改写后，`openspec update` 会报告变更。
+- 产物与缓存：`node_modules/`、`.venv/`、`.next/`、`dist/`、`build/`、`coverage/`、`infra/**/.terraform/`。
 
 ## 10. 影响清单追加项
-<!-- TODO：在 sdd-standard §3.1 的通用影响清单之外，技术层面还要求 proposal 的 Impact 额外回答的条目。 -->
+proposal 的 Impact 在 sdd-standard §3.1 与 prod.md §7 的清单之外，还要逐项回答：
+- **数据库迁移与回滚**：是否改表结构；迁移是否向前兼容；回滚方式。
+- **接口契约**：OpenAPI 是否有变化；是否有破坏性变更。
+- **基础设施与权限**：Terraform plan 的摘要；IAM 权限是否变化。
+- **AWS 成本**：月度成本的变化估算。
+- **任务与队列**：是否新增任务类型；失败、重试、死信的处理。
+- **依赖与供应链**：新增依赖的用途、许可证与体积。
+
+## 已确认的默认值
+以下条款由维护人 curry 于 2026-12-11 确认采用默认值：Next.js、ECS Fargate（web、api、worker）加 ALB、SQS、Terraform、本地加生产两个环境、§1 的工具链与版本、模块化单体、账号体系（邮箱加密码并验证邮箱）、容量假设（百级注册用户，并发低于 50）、维护人（curry）。Region 为新加坡，由维护人确认。
+
+## 遗留事项（不影响本文件使用）
+- **月度成本上限**：没有默认值，需要维护人给出数字。在**基础设施 change 开始之前**必须确定；在此之前，基础设施 change 的 design.md 必须给出月成本估算。
+- **AI 供应商**：未定，由第一个使用 AI 的 change 决定（Amazon Bedrock 或第三方 API），并需同时考虑 prod.md 的合规遗留事项。
+- **微信视频号发布能力**：能否由程序发布，需要先核实官方是否开放（BR-10）。核实前，不得为它开 change。
+- **域名**：由维护人提供，基础设施 change 之前准备好。
+- **合规**：见 prod.md 的遗留事项。

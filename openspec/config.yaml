@@ -22,6 +22,8 @@ rules:
   specs:
     - "每个 Requirement 只描述一个可观察行为，正文含 SHALL 或 MUST，不超过 300 字"
     - "每个 Requirement 至少 2 个 Scenario（主路径 + 边界或异常），用 GIVEN / WHEN / THEN / AND 列表行书写"
+    - "每个 Scenario 必须可判定：GIVEN 写前置，WHEN 写操作，THEN 写观察点与期望值；不用「顺畅」「基本」「合理」等程度词；时延、体积等数字写明设备、网络、数据量、工具（sdd-standard §3.2）"
+    - "涉及展示内容、登录、外部服务或长任务、有成本的功能、个人数据时，按 docs/baseline/prod.md §8 的通用验收项（AC-1 至 AC-6）逐项补 Scenario；不适用的在 design.md 的 Baseline Compliance 里说明理由"
     - "只写用户或外部系统可观察的结果，不出现组件名、源码路径、库名；业务规则以 docs/baseline/prod.md 为准，界面交互与可访问性以 docs/baseline/design.md 为准"
     - "MODIFIED 必须先完整复制原需求及其仍有效的全部 Scenario 再修改；REMOVED 必须写 Reason 与 Migration"
     - "新能力的 delta 必须以 ## Purpose 开头，写一两句话说明能力用途，至少 50 个字符（中文按字符计，约 50 个汉字），否则归档后 validate --all --strict 会失败；已有能力的 delta 不写 Purpose"
