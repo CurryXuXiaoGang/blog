@@ -135,6 +135,7 @@ Impact 逐项回答影响清单，没有影响写「无」：
 - **Review Focus**：包含这一节。
 - **覆盖表**：末尾附「tasks.md → Plan Task」覆盖表，tasks.md 的每一条都必须被覆盖。
 - 计划记录决策，不写整段代码；不执行 Execution Handoff。
+- **基线缺口与占位符**：基线缺口（例如 arch.md 的测试命令是 TBD）导致写不出真实的文件路径或命令时，用 `<STATS_MODULE>` 这样的大写尖括号占位符，并在计划开头用表格列出每个占位符的含义与来源，不要编造。占位符未替换、或 arch.md 的全量测试命令仍是 TBD 时，`gate-apply` 会拦住 apply；待基线回填后用 `/openspec-update-change` 替换，并重新过 G1。
 
 ### 3.6 verification.md（证据档案）
 ```markdown
@@ -203,6 +204,8 @@ Impact 逐项回答影响清单，没有影响写「无」：
 16. **同名遮蔽**：如果你在用户级安装过同名的市场版 Superpowers，它会占着 `superpowers` 这个名字，内置版显示 `Not loaded`，会话里没有任何 Superpowers 技能（在项目里把市场版设为 false 也没用，Claude Code 2.1.212 实测）。用 `.sdd/scripts/claude.sh` 启动即可，它等价于 `claude --plugin-dir .claude/skills/superpowers`；`doctor.sh` 会检测并提示。
 17. **恢复的会话没有 `openspec` 命令**：用 `claude --continue` / `--resume` 恢复的会话拿不到 SessionStart 钩子注入的 PATH（Claude Code 2.1.212 实测）。新开会话，或用 `.sdd/scripts/claude.sh --continue` 恢复，或直接运行 `.sdd/bin/openspec`。
 18. **不要照着 `plugin list` 的误报去装市场版**：它会提示 `run claude plugin install superpowers@claude-plugins-official --scope project`，照做会装上同名插件遮蔽内置版。
+19. **没有 `superpowers:*` 技能时要停下**：Agent 不得改为读取 `.claude/skills/superpowers/.../SKILL.md` 照着做，也不得自行安装；应请用户用 `.sdd/scripts/claude.sh` 重启会话。读文件代替技能，会漏掉技能的加载机制与辅助脚本，而且事后才披露的做法等于违背事前的承诺（端到端演练中出现过）。
+20. **会话必须在 worktree 根目录启动**：在主检出目录启动会话后，不要靠对话里的 `cd` 进入 worktree 继续，那不会改变会话的项目根目录，也不一定在后续命令里保持。退出，`cd .worktrees/<change-id>`，再启动（演练中出现过）。
 
 ## 7. 维护
 - 版本固定在 `.sdd/versions.env`。升级 OpenSpec 或 Superpowers 只能由维护人运行 `vendor.sh` 完成，并经 PR 评审。

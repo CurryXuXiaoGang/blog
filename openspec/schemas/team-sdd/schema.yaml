@@ -285,6 +285,8 @@ artifacts:
       开始前（G1 前半段）：
       列出 proposal.md、specs/、design.md、tasks.md 的路径，以及 design.md 中标注「Agent 自定」的决定和 Baseline Compliance 中的所有偏离，请用户确认已逐个阅读这四个文件并同意生成计划。用户同意后再继续。
 
+      调用 superpowers:writing-plans 之前，先确认它在当前会话里可用（以 Skill 工具的可用列表为准）。不可用就停止，请用户用 .sdd/scripts/claude.sh 重启会话（常见原因：用户级装过同名的市场版 Superpowers）。不要改为读取 SKILL.md 文件照着做，也不要自行安装或下载；已经向用户承诺过「调不出就请你重启」的，必须兑现。
+
       调用 superpowers:writing-plans。输入只限：
       - 本 change 的 proposal.md、specs/**/spec.md、design.md、tasks.md；
       - docs/sdd/sdd-standard.md；
@@ -296,6 +298,7 @@ artifacts:
       - Task 标题用「### Task N: <标题>」。
       - 每个 Task 注明：OpenSpec 任务编号；要证明的 Requirement / Scenario；文件；Interfaces；RED（失败测试与预期失败）；GREEN（最小实现的签名与取值）；Verify（命令与预期输出）。
       - 包含 Review Focus，以及末尾的「tasks.md → Plan Task」覆盖表。有未覆盖的 tasks.md 条目时，补 Task 或回到 tasks.md 修正。
+      - 基线缺口（例如 arch.md 的测试命令是 TBD）导致写不出真实的文件路径或命令时，用 <STATS_MODULE> 这样的大写尖括号占位符，并在计划开头用表格列出每个占位符的含义与来源；占位符未替换前不得 apply，gate-apply 会检查。不要编造路径或命令。
       - 不执行 Execution Handoff，不开始实现。
 
       保存后（G1 后半段）：请用户直接阅读 plan.md 文件并确认；确认后提交 docs(spec): approve <change-id>。

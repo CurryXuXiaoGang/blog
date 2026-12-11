@@ -29,6 +29,7 @@ rules:
     - "Decisions 每条写明决策、备选、理由、来源（人确认 / Agent 自定）与依据的基线条款"
     - "必须有 Baseline Compliance：逐条列出适用的 docs/baseline/arch.md 约束（涉及界面时加上 docs/baseline/design.md）及满足方式，偏离要标注并说明理由"
     - "Test Strategy 采用 docs/baseline/arch.md 定义的测试分层，说明每个 Scenario 由哪一层证明"
+    - "基线条款为空或写着 TBD 时，在 Baseline Compliance 如实写「基线未定义」，并把缺口记进 Open Questions；不要编造技术栈，也不要把「没有条款可违反」写成「已合规」"
   tasks:
     - "使用「## N. 分组」与「- [ ] N.M 任务（Req: 需求名；Verify: 验证方式）」格式，任务以动词开头"
     - "每个分组是可独立验收的行为切片，组内完成自己的测试与文档，不把测试堆到最后一组；分层、目录与命名遵循 docs/baseline/arch.md"
@@ -50,9 +51,10 @@ lifecycle:
     ensure-change-worktree:
       title: 确认在本 change 专属的 worktree 中
       instructions: |
-        运行 git rev-parse --git-dir 与 git rev-parse --git-common-dir，并读取当前分支名。
-        若两者相同（处于主检出目录），或当前分支是默认分支 main：停止，不要创建 change。
-        告诉用户先运行 .sdd/scripts/new-change.sh <change-id>，再执行 cd .worktrees/<change-id> && claude，在新会话中重试（如果会话里没有 Superpowers 技能，改用 .sdd/scripts/claude.sh 启动）。
+        检查的是会话「启动时」所在的目录：在执行任何 cd 之前，运行 pwd、git rev-parse --git-dir 与 git rev-parse --git-common-dir，并读取当前分支名。
+        不要靠在 Bash 里 cd 进某个目录再重新检查来满足这项检查：那个 cd 不会改变会话的项目根目录（CLAUDE.md、settings、插件目录都还是启动目录的），也不一定在后续命令里保持。
+        若两者相同（处于主检出目录），或当前分支是默认分支 main：停止，不要创建 change，也不要把产物写到别处。
+        即使 .worktrees/<change-id> 已经存在，也不要在对话里 cd 进去继续。告诉用户退出本会话，执行 cd .worktrees/<change-id>，再重新启动 claude（会话里没有 Superpowers 技能时用 .sdd/scripts/claude.sh 启动），然后重试。worktree 还不存在时，先运行 .sdd/scripts/new-change.sh <change-id>。
         若处于 linked worktree 但分支名不是 feature/<change-id>：先询问用户再继续。
     record-baseline-revision:
       title: 记录本 change 依据的基线版本
@@ -67,7 +69,9 @@ lifecycle:
         2. 确认 proposal.md、specs/、design.md、tasks.md、plan.md 都存在且已提交（git status 中该 change 目录没有未提交的改动）。已提交即 G1 评审通过的标志。
            有未提交改动时：列出文件，询问用户是否已逐个阅读并批准；获批后提交 docs(spec): approve <change-id>，否则停止。
         3. 用 git diff --quiet <x-baseline-rev> HEAD -- docs/baseline docs/sdd/sdd-standard.md 检查基线在规划后是否有更新；有更新就列出变化，询问是否需要先修订规划。
-        4. 执行方式固定为 superpowers:subagent-driven-development + superpowers:test-driven-development。
+        4. 确认 Superpowers 技能在当前会话里可用：能调用 superpowers:subagent-driven-development 与 superpowers:test-driven-development（以 Skill 工具的可用列表为准）。不可用就停止，请用户用 .sdd/scripts/claude.sh 重启会话（常见原因：用户级装过同名的市场版 Superpowers）。不要改为读取 SKILL.md 文件照着做，也不要自行安装或下载。
+        5. 确认有可执行的「绿灯」：docs/baseline/arch.md 的「常用命令」里的全量测试命令不是 TBD，并且 plan.md 里没有未替换的占位符（形如 <STATS_MODULE> 的大写尖括号占位符，可用 grep -nE '<[A-Z][A-Z0-9_]+>' plan.md 检查）。任一项不满足就停止并逐条报告：先由启动类 change 回填基线，再用 /openspec-update-change <change-id> 把占位符换成真实路径与命令，并重新过 G1。
+        6. 执行方式固定为 superpowers:subagent-driven-development + superpowers:test-driven-development。
     record-implementation-evidence:
       title: 记录实现证据与基线自检
       instructions: |

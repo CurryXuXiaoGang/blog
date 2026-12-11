@@ -36,7 +36,7 @@ cd .worktrees/add-reading-time && claude
 
 - 脚本会检查命名（以 add / update / remove / refactor / fix / chore 开头的小写 kebab-case，不超过 48 字符）、要求主检出目录工作区干净，然后创建 worktree `.worktrees/add-reading-time` 和分支 `feature/add-reading-time`。
 - **产物**：worktree 与分支。**门禁**：无。
-- 之后这个 change 的所有工作都在这个 worktree 的会话里进行。
+- 之后这个 change 的所有工作都在这个 worktree 的会话里进行。**一定要先 `cd` 进 worktree 再启动 `claude`**：在主检出目录启动的会话，Agent 会按 lifecycle 守卫停下来要求你重启，不会靠对话里的 `cd` 绕过。
 
 ### 2.2 探索（可选）
 
@@ -166,6 +166,9 @@ git commit -m "docs(spec): approve add-reading-time"
 | `/openspec-verify-change` 不存在 | 检查仓库级 profile：`.sdd/bin/openspec config list` 的 workflows 应包含 verify；缺失就不要绕过包装器去用别处的 openspec |
 | lifecycle 没触发 | 运行 `.sdd/bin/openspec lifecycle actions` 确认配置；确认没有误用 CLI（`openspec new change`、`openspec archive` 都不会触发动作，要用技能） |
 | plan 写到了 `docs/superpowers/` | 检查 CLAUDE.md 的硬性规则 2 与 schema 的 plan 产物指令；删掉误写的文件，让 Agent 重新生成到 change 目录 |
+| Agent 说「当前会话在 main 的仓库根目录」并拒绝创建 change | 会话是在主检出目录启动的。退出，`cd .worktrees/<change-id>`，再启动 `claude`（没有 Superpowers 技能时用 `.sdd/scripts/claude.sh`） |
+| Agent 在 plan 或 apply 前说调不出 `superpowers:*` 技能，要你重启 | 照做：用 `.sdd/scripts/claude.sh` 重启后让它重试。它不应该读 SKILL.md 文件来代替，也不应该自行安装 |
+| `gate-apply` 拦住 apply，提示占位符未替换或测试命令是 TBD | 基线还没回填。先做启动类 change（如 `chore-bootstrap-site`）回填 `arch.md`，再用 `/openspec-update-change <id>` 把 plan 里的占位符换成真实路径与命令，重新过 G1 |
 | Superpowers 辅助脚本报错 | 仓库没有提交，或路径问题。至少要有一个提交 |
 | Windows 下技能链接失效 | 开启 git 的 `core.symlinks`，并打开系统的开发者模式，然后重新 checkout |
 | `validate --all --strict` 在归档后失败，提示 Purpose 是占位符或太短 | 新能力的 delta 漏了 `## Purpose` 或不足 50 个字符。直接编辑 `openspec/specs/<capability>/spec.md` 的 Purpose 补全 |
