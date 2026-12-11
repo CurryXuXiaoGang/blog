@@ -1,0 +1,109 @@
+schema: team-sdd
+skillsScope: project
+
+context: |
+  项目：curryxu —— curry 的个人博客
+  基线：生成或修改任何产物前，先读 docs/baseline/README.md，再读与当前产物相关的基线；基线之间冲突时停下来问人。
+    - docs/sdd/sdd-standard.md：流程与产物格式（全部产物）
+    - docs/baseline/prod.md：产品基线 —— 定位、用户、业务规则、术语、能力地图（作用于：proposal、specs）
+    - docs/baseline/arch.md：架构基线 —— 技术栈、分层与目录、编码与测试规范、NFR、常用命令（作用于：design、tasks、plan、apply、verify）
+    - docs/baseline/design.md：设计基线 —— 视觉与交互规范、组件、可访问性（作用于：涉及界面的 specs、design、apply、verify；注意它不是 change 里的 design.md）
+  语言：产物正文用简体中文；OpenSpec 结构标题（## Why、## ADDED Requirements、### Requirement:、#### Scenario: 等）以及 SHALL、MUST、GIVEN、WHEN、THEN、AND 保持英文原样。
+  分工：OpenSpec 产物是唯一的规格真相源；Superpowers 只负责执行（计划、TDD、子代理、收尾），不在 docs/superpowers/ 下另写规格或计划。
+  工作区：每个 change 只在 .worktrees/<change-id>（分支 feature/<change-id>）中进行。
+  决策透明：Agent 自行做出的决定写进 design.md 的 Decisions 并标注「Agent 自定」，同时在对话中逐条列出。
+  证据：任何「已完成 / 已通过」都要附命令与输出摘要，记录到该 change 的 verification.md。
+
+rules:
+  proposal:
+    - "按模板写 Why、What Changes、Capabilities、Impact、Non-goals 五节，全文不超过 500 字，只写为什么和做什么"
+    - "定位、用户、业务规则与术语以 docs/baseline/prod.md 为准；capability 名称优先取自其中的能力地图"
+    - "Impact 逐项回答 sdd-standard §3.1 的影响清单及项目基线追加的条目，没有影响写「无」"
+  specs:
+    - "每个 Requirement 只描述一个可观察行为，正文含 SHALL 或 MUST，不超过 300 字"
+    - "每个 Requirement 至少 2 个 Scenario（主路径 + 边界或异常），用 GIVEN / WHEN / THEN / AND 列表行书写"
+    - "只写用户或外部系统可观察的结果，不出现组件名、源码路径、库名；业务规则以 docs/baseline/prod.md 为准，界面交互与可访问性以 docs/baseline/design.md 为准"
+    - "MODIFIED 必须先完整复制原需求及其仍有效的全部 Scenario 再修改；REMOVED 必须写 Reason 与 Migration"
+    - "新能力的 delta 必须以 ## Purpose 开头，写一两句话说明能力用途，至少 50 个字符（中文按字符计，约 50 个汉字），否则归档后 validate --all --strict 会失败；已有能力的 delta 不写 Purpose"
+  design:
+    - "Decisions 每条写明决策、备选、理由、来源（人确认 / Agent 自定）与依据的基线条款"
+    - "必须有 Baseline Compliance：逐条列出适用的 docs/baseline/arch.md 约束（涉及界面时加上 docs/baseline/design.md）及满足方式，偏离要标注并说明理由"
+    - "Test Strategy 采用 docs/baseline/arch.md 定义的测试分层，说明每个 Scenario 由哪一层证明"
+  tasks:
+    - "使用「## N. 分组」与「- [ ] N.M 任务（Req: 需求名；Verify: 验证方式）」格式，任务以动词开头"
+    - "每个分组是可独立验收的行为切片，组内完成自己的测试与文档，不把测试堆到最后一组；分层、目录与命名遵循 docs/baseline/arch.md"
+    - "只能在归档或部署后做的事放进 ## Workflow follow-up（普通列表，无复选框）"
+
+operations:
+  apply:
+    guidance:
+      - "以本 change 的 plan.md 为执行依据，使用 superpowers:subagent-driven-development 逐个 Task 执行；不要选择 Native（executing-plans）执行方式"
+      - "每个 Task 遵循 superpowers:test-driven-development：先写失败测试并确认按预期失败，再写最小实现；以 docs/baseline/arch.md 定义的全量测试命令为绿灯标准"
+      - "代码遵循 docs/baseline/arch.md，界面实现遵循 docs/baseline/design.md；需要偏离基线时暂停并询问"
+      - "每完成一个 Task 就勾选它映射的 tasks.md 条目；发现规格缺口或需要额外范围时暂停报告，用 /openspec-update-change 修正产物后再继续"
+  archive:
+    guidance:
+      - "把 delta specs 同步到 openspec/specs/；只有 .openspec.yaml 声明 skip_specs: true 的 change 才能跳过同步"
+
+lifecycle:
+  actions:
+    ensure-change-worktree:
+      title: 确认在本 change 专属的 worktree 中
+      instructions: |
+        运行 git rev-parse --git-dir 与 git rev-parse --git-common-dir，并读取当前分支名。
+        若两者相同（处于主检出目录），或当前分支是默认分支 main：停止，不要创建 change。
+        告诉用户先运行 .sdd/scripts/new-change.sh <change-id>，再执行 cd .worktrees/<change-id> && claude，在新会话中重试（如果会话里没有 Superpowers 技能，改用 .sdd/scripts/claude.sh 启动）。
+        若处于 linked worktree 但分支名不是 feature/<change-id>：先询问用户再继续。
+    record-baseline-revision:
+      title: 记录本 change 依据的基线版本
+      instructions: |
+        运行 git log -1 --format=%h -- docs/baseline docs/sdd/sdd-standard.md 得到基线修订号（路径为基线索引与全部基线文件所在的 docs/baseline 目录，以及 sdd-standard）。
+        在本 change 的 .openspec.yaml 中写入或更新一行 x-baseline-rev: <修订号>。
+        若基线文件有未提交的修改，提醒用户先提交，并在该行后注明 uncommitted。
+    gate-apply:
+      title: 实施前检查（G1 已批准、基线未漂移、执行方式）
+      instructions: |
+        1. 做与 ensure-change-worktree 相同的位置检查。
+        2. 确认 proposal.md、specs/、design.md、tasks.md、plan.md 都存在且已提交（git status 中该 change 目录没有未提交的改动）。已提交即 G1 评审通过的标志。
+           有未提交改动时：列出文件，询问用户是否已逐个阅读并批准；获批后提交 docs(spec): approve <change-id>，否则停止。
+        3. 用 git diff --quiet <x-baseline-rev> HEAD -- docs/baseline docs/sdd/sdd-standard.md 检查基线在规划后是否有更新；有更新就列出变化，询问是否需要先修订规划。
+        4. 执行方式固定为 superpowers:subagent-driven-development + superpowers:test-driven-development。
+    record-implementation-evidence:
+      title: 记录实现证据与基线自检
+      instructions: |
+        调用 superpowers:verification-before-completion：运行 docs/baseline/arch.md 定义的全量测试、类型检查、lint、构建命令（未定义的注明「基线未定义」）。
+        按 design.md 的 Baseline Compliance 表做一次自检：能自动检查的条款运行命令，其余条款写明依据。
+        把命令、结果摘要、commit SHA、Scenario → 测试覆盖表、自检结果写入 verification.md 的「## Implementation Evidence」（文件不存在时按 sdd-standard §3.6 创建）。
+        然后提示用户：执行 /clear，再运行 /openspec-verify-change <change-id>，在新上下文中验证。
+    gate-archive:
+      title: 归档前门禁（G2）
+      instructions: |
+        检查：tasks.md 全部勾选；verification.md 存在，且最新一次「## OpenSpec Verify」记录的 CRITICAL 为 0；「## Baseline Compliance」中没有未批准的偏离；工作区干净；
+        本分支已包含最新的默认分支（有远端时先 fetch，再用 git merge-base --is-ancestor main HEAD 判断）。
+        任一项不满足：停止并逐条报告，不要归档。分支落后时，先合入默认分支并重跑全量测试，再重新验证。
+    finish-branch:
+      title: 归档后收尾（Superpowers finish）
+      instructions: |
+        1. 提交归档结果（openspec/specs 的同步与 change 目录的移动）：chore(spec): archive <change-id>。
+        2. 调用 superpowers:finishing-a-development-branch：重跑全量测试，按用户的选择在本地合并到默认分支，或推送并创建 PR。
+        3. 只在合并完成或用户明确选择后清理 worktree；遇到未提交或未跟踪的文件时停止并询问，不得使用 --force。
+        4. 完成后提醒用户退出本会话，因为该 worktree 目录可能已被删除。
+  triggers:
+    - on: change.create.before
+      action: ensure-change-worktree
+      mode: auto
+    - on: change.create.completed
+      action: record-baseline-revision
+      mode: auto
+    - on: change.apply.before
+      action: gate-apply
+      mode: auto
+    - on: change.apply.completed
+      action: record-implementation-evidence
+      mode: auto
+    - on: change.archive.before
+      action: gate-archive
+      mode: auto
+    - on: change.archive.completed
+      action: finish-branch
+      mode: auto
