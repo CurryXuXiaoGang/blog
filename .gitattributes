@@ -1,0 +1,8 @@
+# >>> SDD >>>
+*.sh text eol=lf
+.sdd/bin/openspec text eol=lf
+.sdd/bin/openspec.cmd text eol=crlf
+.sdd/vendor/** linguist-vendored -text
+# Superpowers 的 hooks/session-start 与 hooks/run-hook.cmd（bash/cmd 混合脚本）以及各辅助脚本必须保持 LF
+.claude/skills/superpowers/** linguist-vendored text=auto eol=lf
+# <<< SDD <<<

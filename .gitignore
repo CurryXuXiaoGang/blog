@@ -1,0 +1,7 @@
+# >>> SDD >>>
+.worktrees/
+.superpowers/
+.claude/settings.local.json
+# 内置 OpenSpec 的依赖必须入库；这一行要放在任何 node_modules 忽略规则之后
+!/.sdd/vendor/openspec/node_modules/
+# <<< SDD <<<
