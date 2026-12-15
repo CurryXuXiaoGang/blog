@@ -53,12 +53,12 @@
 | D6 | 原 D17 | 逐字搬来 |
 | D7 | 原 D18 | 站名按 owner 决定（原 Q4）定为「curryxu」；发信身份复用 `curryxu.com`（原 Q2 的答案） |
 | D8 | 原 D19 | 用户资料字段按 owner 决定（原 Q3）定案；(h) 并入原 D7 的后端部分（OpenAPI 声明与生成物） |
-| D9 | 原 D20 | 13 项差异逐项搬来，第 5、9 项已由 owner 确认 |
+| D9 | 原 D20 | 13 项差异逐项搬来，owner 已全部确认（2026-12-15） |
 | D10 | 无（拆分时新增） | 拆分搬运时的处理，owner 已接受 18 条 Requirement 与 (f) 对规格的修正 |
 | D11 | 无（写 plan 时新增） | 可测试性的接缝、事务边界与测试命名，owner 2026-12-15 已确认 |
 | — | 原 D3–D8、D11–D15 | 全部是界面决策，留在界面 change（原 D7 的站点用法与原 D8 的错误归一也在其中） |
 
-owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（18 条 Requirement）、D4 的「只存来源地址的 HMAC」、D7 复用 mysecretary 的 `curryxu.com` SES 域名身份与发件地址。owner 2026-12-15 又确认：D10(f) 对规格的一处修正、D11 的 (a) 到 (h)。仍标注「待人确认」的只有 D9 里还没确认的差异项（Open Questions 的 Q1）。其余「Agent 自定」的部分已在各条里标明，并已在对话汇报中逐条列出。
+owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（18 条 Requirement）、D4 的「只存来源地址的 HMAC」、D7 复用 mysecretary 的 `curryxu.com` SES 域名身份与发件地址。owner 2026-12-15 又确认：D10(f) 对规格的一处修正、D11 的 (a) 到 (h)、D9 的全部 13 项差异。现在没有标注「待人确认」的决定。其余「Agent 自定」的部分已在各条里标明，并已在对话汇报中逐条列出。
 
 **D1（原 D1）认证后端在本仓库用 FastAPI 重做（`apps/api`），账号库独立，不使用 mysecretary 的线上实例** —— 备选：直接调用 mysecretary 的在线实例并共用账号 —— 理由：owner 决定。arch.md 的 FastAPI、argon2id、生成的接口客户端等条款因此都能满足；接口契约与 mysecretary 现有实现一致（见 Context 的契约表，差异见 D9），日后客户端可以互换后端；博客账号与 mysecretary 账号不互通，mysecretary 保持只读。`chore-bootstrap-site` 提供后端骨架（owner 2026-12-14 决定）—— 来源：人确认（owner 2026-12-14）+ Agent 自定（契约细节的取舍，见 D9）—— 依据：arch.md §1、§3、§4、§7。
 
@@ -76,7 +76,7 @@ owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（1
 
 **D8（原 D19，(h) 并入原 D7 的后端部分）接口外形：前缀、错误体、用户资料、用途** —— (a) 前缀是 `/api/v1`，前缀之后的路径与 mysecretary 一致，满足 arch.md §3 的 `/api/v1/` 约定，客户端只需改基础地址；(b) 所有错误用 `application/problem+json`（RFC 9457，arch.md §3），并带契约里的 `statusCode`、`message`、`error`，429 另带 `retryAfterSeconds`（同时设 `Retry-After` 头）作为扩展成员，按 mysecretary 契约解析的客户端不用改；输入校验失败返回 400（FastAPI 默认 422，要改），`message` 是字符串数组；未预期的错误返回 500，`message` 是「Internal server error」，不带内部细节；(c) 来源限流的 429 直接给中文「操作太频繁，请稍后再试」（mysecretary 给英文，由它的客户端翻译）；(d) 用户资料只含 `id`、`nickname`、`avatarUrl`、`timezone`（`GET /users/me` 另含 `createdAt`），不含 mysecretary 的语音回复、夜间总结、问候、睡眠与工作时间等秘书专用字段（owner 决定，原 Q3）；(e) 发验证码的 `purpose` 只接受 `register`，`reset_password` 属于找回密码，传入得到 400（mysecretary 对非法取值同样是 400）；(f) 含令牌与登录态的响应带 `Cache-Control: no-store`，协议文档的 GET 带 `Cache-Control: public, max-age=300` 与 `ETag`（arch.md §3）；(g) 后端不开放 CORS（arch.md §7 只允许本站域名，浏览器不直连后端，见 D2）；(h) OpenAPI 用 `response_model` 与 `responses` 声明成功与错误响应的类型，前端接口客户端由 `make api-client` 生成，生成物随本 change 提交，重新生成后工作区有改动则 `make check` 失败（arch.md §2、§3）；客户端在站点里如何使用（只在服务端、15 秒超时、错误归一）属于界面 change —— 备选：照搬 mysecretary 的错误体与前缀（违反 arch.md §3）；手写客户端（违反 arch.md §2、§3）—— 来源：人确认（(d) 用户资料字段，owner 2026-12-14）+ Agent 自定（其余）—— 依据：arch.md §2、§3、§7。
 
-**D9（原 D20）与 mysecretary 现有实现的差异清单**（owner 要求契约一致；以下每一项都是有意做出的差异，请逐项确认，不同意的项改回与 mysecretary 一致即可）—— 来源：Agent 自定（第 5、9 项已由 owner 确认）
+**D9（原 D20）与 mysecretary 现有实现的差异清单**（owner 要求契约一致；以下每一项都是有意做出的差异，owner 已逐项确认）—— 来源：人确认（owner，2026-12-15）
 
 | # | 项 | mysecretary 现有实现 | 本后端 | 原因与对应决定 |
 |---|---|---|---|---|
@@ -182,10 +182,9 @@ owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（1
 
 ## Open Questions
 
-owner 已回答（2026-12-14）：认证后端自建、找回密码不做（Non-goals）、拆成两个 change 与实施顺序（Context）、计数存 PostgreSQL 表（原 Q1，D4）、用户资料字段（原 Q3，D8d）、协议文本先沿用并在开放注册前替换、邮件站名用「curryxu」（原 Q4，D3、D7）、`chore-bootstrap-site` 含后端骨架（原 Q5，Context）、规模拆分（原 Q7）、验证码邮件复用 mysecretary 的 `curryxu.com` SES 域名身份与发件地址 `no-reply@curryxu.com`（原 Q2，D7、Risks）、D2 的偏离（后端 Bearer）与 BR-8、AC-5、登记制的偏离获批（Baseline Compliance）、18 条 Requirement（D10）、限流表只存来源地址的 HMAC（D4）。2026-12-15 又回答：D10(f) 对「验证码邮件发送失败」场景的拆分、D11 的 (a) 到 (h)（含发码加数据库咨询锁）。
+owner 已回答（2026-12-14）：认证后端自建、找回密码不做（Non-goals）、拆成两个 change 与实施顺序（Context）、计数存 PostgreSQL 表（原 Q1，D4）、用户资料字段（原 Q3，D8d）、协议文本先沿用并在开放注册前替换、邮件站名用「curryxu」（原 Q4，D3、D7）、`chore-bootstrap-site` 含后端骨架（原 Q5，Context）、规模拆分（原 Q7）、验证码邮件复用 mysecretary 的 `curryxu.com` SES 域名身份与发件地址 `no-reply@curryxu.com`（原 Q2，D7、Risks）、D2 的偏离（后端 Bearer）与 BR-8、AC-5、登记制的偏离获批（Baseline Compliance）、18 条 Requirement（D10）、限流表只存来源地址的 HMAC（D4）。2026-12-15 又回答：D10(f) 对「验证码邮件发送失败」场景的拆分、D11 的 (a) 到 (h)（含发码加数据库咨询锁）、D9 与 mysecretary 的全部 13 项差异（原 Q6）。
 
-需要 owner 回答、会改变规格或方案的问题：
-- **Q1（原 Q6）对 D9 里「Agent 自定」的契约差异的确认**：D9 的 13 项差异里，第 5、9 项已确认，其余 11 项（路径前缀、错误体、限流 429 的文案、两把令牌密钥、发码用途、UUID、无点数、argon2id、顺带清理、日志不含邮箱、不开放 CORS）还没有明确的答复。不同意的项改回与 mysecretary 一致即可，改动都在本文件与对应场景里。
+目前没有需要 owner 回答的问题。
 
 可以延后、不改变规格与任务拆分的问题：
 - 邮件捕获工具的具体选型（arch.md §2 只写「邮件捕获工具」）：由 `chore-bootstrap-site` 定。
