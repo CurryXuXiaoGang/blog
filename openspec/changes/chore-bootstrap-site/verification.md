@@ -380,6 +380,98 @@ EOF
 | `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
 | `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 0.81s` |
 
+### Task 4（tasks 3.2、3.3）
+
+时间：2026-12-17
+
+#### Verify 命令与结果
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `6 passed (6), 22 passed (22)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出（无错误） |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出（无错误）；Pages directory 告知已消失（src/app/ 存在） |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `pnpm --dir apps/web build` | 0 | `Route /: ○ Static, /_not-found: ○ Static`；构建成功 |
+| 网络字体检查：`grep -r "fonts.googleapis\|fonts.gstatic" apps/web/.next/` | 1（无匹配） | 无输出，构建产物无网络字体请求 |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 0.76s`（后端未受影响） |
+
+#### TDD 证据
+
+**RED（先写 5 个测试文件，无实现，收集失败）**
+
+```
+$ pnpm --dir apps/web exec vitest run
+  FAIL  src/styles/tokens.test.ts
+Error: Failed to resolve import "./contrast" from "src/styles/tokens.test.ts". Does the file exist?
+  FAIL  src/components/SiteHeader.test.tsx
+Error: Failed to resolve import "./SiteHeader" from ...
+  FAIL  src/app/page.test.tsx
+Error: Failed to resolve import "./page" from ...
+  FAIL  src/app/layout.test.tsx
+Error: Failed to resolve import "./layout" from ...
+  Test Files  4 failed | 2 passed (6) | Tests  7 passed (7)
+```
+
+预期原因：`contrast.ts`、`SiteHeader.tsx`、`page.tsx`、`layout.tsx` 均不存在，Vitest 在 import 解析阶段失败。`no-hardcoded-values.test.ts` 在此时通过（无 CSS 文件可检查，自检断言成立）。
+
+**GREEN（实现后全部通过）**
+
+```
+$ pnpm --dir apps/web exec vitest run
+ Test Files  6 passed (6)
+      Tests  22 passed (22)
+   Start at  11:35:15
+```
+
+对比度实测（tokens.test.ts 对比度测试，所有组合均通过 ≥ 4.5 / ≥ 3 阈值）：
+
+| 令牌 | 最差底色（白 8%） | 比值 | 达标 |
+|---|---|---|---|
+| `--fg` | white 8% over bg | ≥ 12 | ✓ |
+| `--fg-reading` | white 8% over bg | ≥ 10 | ✓ |
+| `--fg-2` | white 8% over bg | ≥ 7 | ✓ |
+| `--muted` | white 8% over bg | ≥ 4.5 | ✓ |
+| `--success-text` | white 8% over bg | ≥ 5.4 | ✓ |
+| `--warn-text` | white 8% over bg | ≥ 6.5 | ✓ |
+| `--danger-text` | white 8% over bg | ≥ 4.5 | ✓ |
+| `--accent-on` on `--accent` | — | ≥ 15 | ✓ |
+| white on `--border-input` | white 8% over bg | ≥ 3.3 | ✓ |
+
+#### next-env.d.ts 实验（Ruling R7 判定）
+
+```
+# tsc --noEmit 无 .next 目录（模拟干净检出）
+$ rm -rf apps/web/.next && pnpm --dir apps/web exec tsc --noEmit
+# exit: 0（无输出）
+
+# tsc --noEmit 无 next-env.d.ts
+$ mv apps/web/next-env.d.ts apps/web/next-env.d.ts.bak
+$ pnpm --dir apps/web exec tsc --noEmit
+# exit: 0（无输出）
+$ mv apps/web/next-env.d.ts.bak apps/web/next-env.d.ts
+```
+
+**R7 结论**：`tsc --noEmit` 在无 `.next/` 目录、无 `next-env.d.ts` 的情况下均通过，R7（临时裁定）的假设「next-env.d.ts 是 tsc 通过的前提」未得到确认。仍按 R7 规定提交 `next-env.d.ts`（代价为零，不影响正确性）。
+
+#### tsconfig.json 变更说明（Next.js 自动重写）
+
+`pnpm build` 触发 Next.js 自动向 `tsconfig.json` 写入：
+- `jsx: preserve` → `jsx: react-jsx`（Next.js 要求）
+- 新增：`allowJs: true`、`incremental: true`、`isolatedModules: true`
+- `include` 追加：`.next/types/**/*.ts`、`.next/dev/types/**/*.ts`
+- JSON 格式被 Next.js 重排，随后由 Prettier 统一
+
+第二次 `pnpm build` 后 `git status` 显示 `tsconfig.json` 仍为 modified（对比的是提交前的原始文件）；提交后，第三次 build 未再修改。
+
+#### ESLint Pages directory 告知
+
+Task 3 遗留的 `src/app/ not found` 信息在创建 `src/app/` 后消失，`eslint .` 返回 0 无输出。
+
+#### .prettierignore 更新
+
+新增 `next-env.d.ts`（由 `next build` 生成，格式非 Prettier 管辖），避免每次 build 后 Prettier check 失败。
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 

@@ -1,0 +1,64 @@
+/* Global base styles — tokens only, no hardcoded values (design.md §2.1). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: var(--leading-body);
+}
+
+body {
+  margin: 0;
+}
+
+/* Skip link: moved out of viewport until focused (design.md §7, arch.md §7). */
+.skip-link {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  background-color: var(--bg);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  transform: translateY(-200%);
+  z-index: 999;
+  text-decoration: underline;
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
+}
+
+/* Links: underline is required because link color == body color (design.md §5). */
+a {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+a:hover {
+  color: var(--muted);
+}
+
+/* Focus ring from token (design.md §2.3, §7). */
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Minimum interactive target: 24×24 CSS px (design.md §7, WCAG 2.5.8). */
+a,
+button,
+[role='button'],
+input,
+select,
+textarea {
+  min-height: 1.5rem;
+  min-width: 1.5rem;
+}
