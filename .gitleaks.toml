@@ -21,7 +21,7 @@ paths = [
 
 [[allowlists]]
 # 精确放行文档中的存根/测试令牌（非生产用途）：
-# 1. openspec/changes/add-account-registration-login/plan.md（commit f789624）中的存根 JWT 示例（.stub 后缀）
+# 1. openspec/changes/add-account-registration-login/plan.md（commit f788962）中的存根 JWT 示例（.stub 后缀）
 # 2. openspec/changes/chore-bootstrap-site/verification.md（commit 4512bb5）中 RED 测试证据所用假 AWS Key（仅用于验证 gitleaks 触发行为）
 # regexTarget 默认为 secret 字段（即匹配到的密钥值本身）
 description = "Stub and test-only tokens in documentation (non-production: .stub JWT and RED-test fake AWS key)"

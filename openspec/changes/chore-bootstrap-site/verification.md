@@ -3,6 +3,8 @@
 ## Implementation Evidence
 <!-- apply 完成时由 lifecycle 动作写入：时间、commit、命令与结果、Scenario → 测试覆盖表、基线自检结果 -->
 
+<!-- 裁决编号说明：apply 阶段的 Agent 自定裁决原记为 R1–R20，归档前统一重编为 D20.1–D20.19（见 design.md D20 表）。对照表：R1→D20.1、R2→D20.2、R3→D20.3、R4→D20.4、R5→D20.5、R6→D20.6、R7→D20.7、R8→D20.8、R9→D20.9、R10→D20.9（与 R9 合并）、R11→D20.10、R12→D20.11、R13→D20.12、R14→D20.13、R15→D20.14、R16→D20.15、R17→D20.7 和 D20.8（推翻 D20.7 的 R17 被拆入 D20.7 与 D20.8 两条）、R18→D20.17、R19→D20.18、R20→D20.19。 -->
+
 ### Task 1（tasks 1.1）
 
 时间：2026-12-17
@@ -305,13 +307,22 @@ test-results/**
 pnpm 12.29.0 安装 `next@16.5.2`、`vitest@5.1.2` 等时，所有需要平台特定二进制文件的包（`@next/swc-darwin-arm64`、`@img/sharp-darwin-arm64`、`@rolldown/binding-darwin-arm64`）均以预编译的 npm 包形式发布，**没有 `install`、`preinstall`、`postinstall` lifecycle scripts**，因此 pnpm 12 未发出任何「构建脚本需要批准」警告，无需配置 `pnpm.onlyBuiltDependencies`。
 
 验证命令（确认无 install 脚本）：
+
+脚本写入临时目录（`mktemp -d`，仓库外），从仓库根运行；遍历 `.pnpm/<slug>/node_modules/<pkg>/package.json`，报告含 `preinstall`/`install`/`postinstall` 或 `binding.gyp` 的包。
+
 ```
-$ node -e "
-const pnpmDir = 'apps/web/node_modules/.pnpm';
-// 检查 @img, rolldown, esbuild, next, sharp 下所有包的 lifecycle scripts
-// 结果：没有任何包含 install/postinstall/preinstall 的包
-"
-# 输出为空，确认零 lifecycle scripts
+$ node $TMPDIR/scan_lifecycle.mjs apps/web/node_modules/.pnpm
+packages scanned: 489
+with install scripts or binding.gyp: 0
+```
+
+`pnpm ignored-builds` 结果（从 `apps/web` 运行，pnpm 12.29.0）：
+
+```
+$ cd apps/web && pnpm ignored-builds
+Automatically ignored builds during installation:
+  Cannot identify as no node_modules found
+EXIT: 0
 ```
 
 #### TypeScript 6.0 `baseUrl` 废弃处理
@@ -440,17 +451,23 @@ $ pnpm --dir apps/web exec vitest run
 
 #### next-env.d.ts 实验（Ruling R7 判定）
 
-```
-# tsc --noEmit 无 .next 目录（模拟干净检出）
-$ rm -rf apps/web/.next && pnpm --dir apps/web exec tsc --noEmit
-# exit: 0（无输出）
+无 `.next` 目录（模拟干净检出）：
 
-# tsc --noEmit 无 next-env.d.ts
+```
+$ rm -rf apps/web/.next && pnpm --dir apps/web exec tsc --noEmit
+```
+
+exit 0，无输出。
+
+无 `next-env.d.ts`：
+
+```
 $ mv apps/web/next-env.d.ts apps/web/next-env.d.ts.bak
 $ pnpm --dir apps/web exec tsc --noEmit
-# exit: 0（无输出）
 $ mv apps/web/next-env.d.ts.bak apps/web/next-env.d.ts
 ```
+
+exit 0，无输出。
 
 **R7 结论**：`tsc --noEmit` 在无 `.next/` 目录、无 `next-env.d.ts` 的情况下均通过，R7（临时裁定）的假设「next-env.d.ts 是 tsc 通过的前提」未得到确认。仍按 R7 规定提交 `next-env.d.ts`（代价为零，不影响正确性）。
 
@@ -1133,8 +1150,9 @@ AssertionError: 服务 'migrate' 的 environment 块中未找到 APP_ENV: local
 
 案例 B：删除 migrate 的 `APP_ENV: local`，同时在 postgres 服务注释内添加伪装项（全文仍有 2 次 `APP_ENV: local`）
 
+旧 count 测试会误判（全局计数 = 2，但 migrate 实际缺失）：
+
 ```
-# 验证旧 count 测试会误判（全局计数 = 2，但 migrate 实际缺失）：
 $ python3 -c "
 content = open('docker-compose.yml').read()
 count = content.count('APP_ENV: local')
@@ -1143,8 +1161,11 @@ print(f'Old count-based test (>= 2): {\"PASS\" if count >= 2 else \"FAIL\"} (wou
 "
 Total occurrences = 2
 Old count-based test (>= 2): PASS (would mask the missing migrate setting)
+```
 
-# 新逐服务测试仍然失败：
+新逐服务测试仍然失败：
+
+```
 $ cd apps/api && uv run pytest tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV为local -v
 FAILED tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV为local
 AssertionError: 服务 'migrate' 的 environment 块中未找到 APP_ENV: local
@@ -1224,7 +1245,6 @@ EXIT: 0
 
 ```
 $ diff <(make -n check) <(make -j4 -n check)
-（无输出）
 $ echo "DIFF_EXIT: $?"
 DIFF_EXIT: 0
 ```
@@ -1352,10 +1372,10 @@ Uvicorn Shutting down / Application shutdown complete.
 Stopping reloader process [27528]
 ==> dev.sh: postgres is still running
 
-make dev exit code: 130
-port 8000 clear ✓, port 3000 clear ✓, no uvicorn ✓, no next dev ✓
-docker compose ps: curryxu-postgres-1 Up (healthy) on 5433 ✓
+make: *** [dev] Error 130
 ```
+
+make dev exit code 130；port 8000 clear、port 3000 clear、no uvicorn、no next dev（lsof 确认无监听）；docker compose ps: curryxu-postgres-1 Up (healthy) on 5433。
 
 **TERM 测试**
 
@@ -1369,10 +1389,10 @@ API ready (attempt 3), Web ready (attempt 1): API=200 WEB=200
 Application shutdown complete. / Stopping reloader process [27672]
 ==> dev.sh: postgres is still running
 
-make dev exit code: 143
-port 8000 clear ✓, port 3000 clear ✓, no uvicorn ✓, no next dev ✓
-docker compose ps: curryxu-postgres-1 Up (healthy) on 5433 ✓
+make: *** [dev] Error 143
 ```
+
+make dev exit code 143；port 8000 clear、port 3000 clear、no uvicorn、no next dev（lsof 确认无监听）；docker compose ps: curryxu-postgres-1 Up (healthy) on 5433。
 
 **compose 清理**
 
@@ -1381,8 +1401,9 @@ $ docker compose down -v
 Container curryxu-postgres-1 Removed
 Volume curryxu_pgdata Removed
 EXIT: 0
-# docker ps -a | grep curryxu → 无；docker volume ls | grep curryxu → 无
 ```
+
+`docker ps -a | grep curryxu` 和 `docker volume ls | grep curryxu` 均无输出（无残留）。
 
 #### Fix Round 1（commits ec0fc2a + b556b71，2026-12-17）
 
@@ -1391,30 +1412,24 @@ EXIT: 0
 问题：`set -e` 下 `wait PID 2>/dev/null; code=$?` 在 `wait` 返回非零时立即退出，诊断行永不执行。
 修复：改用 `wait PID 2>/dev/null && code=0 || code=$?`（bash 3.2 兼容）。
 
-**API 崩溃测试（kill -9 两个 8000 端口监听进程）**
+**API 崩溃测试（kill -9 两个 8000 端口监听进程：uvicorn reloader + worker）**
 
 ```
-$ kill -9 32235 32260   # uvicorn reloader + worker
-→ dev.sh log:
+$ kill -9 32235 32260
 ==> dev.sh: API process exited early (code 137).
 ==> dev.sh: stopping API (pgid 32231) and web (pgid 32232)...
 Application shutdown complete.
 Stopping reloader process [32235]
 ==> dev.sh: postgres is still running (docker compose down to stop it).
 make: *** [dev] Error 1
-
-Port 8000: 0 lines (clear) ✓
-Port 3000: 0 lines (clear) ✓
-no uvicorn ✓
 ```
 
-dev.sh exits 1（`_exit=1`）；make 打印 `Error 1`，整体以 make 返回码 2 退出。
+dev.sh exits 1（`_exit=1`）；make 打印 `Error 1`，整体以 make 返回码 2 退出。Port 8000 clear、Port 3000 clear、no uvicorn（lsof 确认无监听）。
 
-**Web 崩溃测试（kill -9 PID 34001，3000 端口监听）**
+**Web 崩溃测试（kill -9 PID 34001，3000 端口监听：next dev on :3000）**
 
 ```
-$ kill -9 34001   # next dev on :3000
-→ dev.sh log:
+$ kill -9 34001
 ⨯ The Next.js dev server process exited unexpectedly due to signal SIGKILL.
 ==> dev.sh: web process exited early (code 137).
 ==> dev.sh: stopping API (pgid 33971) and web (pgid 33972)...
@@ -1422,11 +1437,9 @@ Application shutdown complete.
 Stopping reloader process [33976]
 ==> dev.sh: postgres is still running (docker compose down to stop it).
 make: *** [dev] Error 1
-
-Port 8000: 0 lines (clear) ✓
-Port 3000: 0 lines (clear) ✓
-no uvicorn ✓
 ```
+
+dev.sh exits 1（`_exit=1`）；make 打印 `Error 1`，整体以 make 返回码 2 退出。Port 8000 clear、Port 3000 clear、no uvicorn（lsof 确认无监听）。
 
 **INT 测试（重跑确认 130）**
 
@@ -1436,9 +1449,9 @@ no uvicorn ✓
 Application shutdown complete. / Stopping reloader process [34420]
 ==> dev.sh: postgres is still running
 make: *** [dev] Error 130
-
-Port 8000: 0 lines ✓, Port 3000: 0 lines ✓, no uvicorn ✓
 ```
+
+Port 8000: 0 lines、Port 3000: 0 lines、no uvicorn（lsof 确认无监听）。
 
 **TERM 测试（重跑确认 143）**
 
@@ -1448,10 +1461,9 @@ Port 8000: 0 lines ✓, Port 3000: 0 lines ✓, no uvicorn ✓
 Application shutdown complete. / Stopping reloader process [34906]
 ==> dev.sh: postgres is still running
 make: *** [dev] Error 143
-
-Port 8000: 0 lines ✓, Port 3000: 0 lines ✓, no uvicorn ✓
-postgres: curryxu-postgres-1 Up (healthy) on 0.0.0.0:5433 ✓
 ```
+
+Port 8000: 0 lines、Port 3000: 0 lines、no uvicorn（lsof 确认无监听）；postgres: curryxu-postgres-1 Up (healthy) on 0.0.0.0:5433。
 
 ##### PART 2 — next-env.d.ts 取消追踪（R17 推翻 R7）
 
@@ -1459,12 +1471,20 @@ postgres: curryxu-postgres-1 Up (healthy) on 0.0.0.0:5433 ✓
 修复：`git rm --cached`，根 `.gitignore` 加 `next-env.d.ts`。
 
 tsc 验证（clean-clone，commit b556b71，依赖已装，无任何 build/dev 运行）：
+
+无 `next-env.d.ts`，tsc 仍通过：
+
 ```
 $ pnpm --dir apps/web exec tsc --noEmit
-EXIT: 0   # 无 next-env.d.ts，仍通过
+EXIT: 0
+```
+
+make typecheck（mypy + tsc，tsc 同上）：
+
+```
 $ make typecheck
 Success: no issues found in 34 source files  (mypy)
-EXIT: 0   # (tsc 同上)
+EXIT: 0
 ```
 
 `pnpm --dir apps/web build` 后 `git status` → `nothing to commit, working tree clean` ✓
@@ -1482,16 +1502,9 @@ dev log 相关行（`next.config.ts` 生效后）：
 ```
 （`⨯ agentUpgrade` 表示 agentUpgrade 已被设为 false，Next 认为这是"不常见但合法"的 experimental 值）
 
-验证（clone + worktree 各一次）：
-```
-# clone (port 3001), start → GET / 200, stop → git status clean
-# ls apps/web/AGENTS.md → not present (good)
+验证（clone + worktree 各一次）：clone（port 3001）：start → GET / 200，stop → git status clean，`ls apps/web/AGENTS.md` → not present；worktree（port 3002）：start → GET / 200，stop → git status clean，`ls apps/web/AGENTS.md` → not present。
 
-# worktree (port 3002), start → GET / 200, stop → git status clean
-# ls apps/web/AGENTS.md → not present (good)
-```
-
-Agent 决定：禁用 `agentRules` 与 `experimental.agentUpgrade`。理由：本 repo 的 agent guidance 由 CLAUDE.md 单一管理；第三方生成的 agent 指令不应进入工作树（违反 repo 所有权原则，且持续污染 `git status`）。已记入 design.md Decisions。
+Agent 决定：禁用 `agentRules` 与 `experimental.agentUpgrade`。理由：本 repo 的 agent guidance 由 CLAUDE.md 单一管理；第三方生成的 agent 指令不应进入工作树（违反 repo 所有权原则，且持续污染 `git status`）。见 design.md D20.7、D20.8。
 
 **compose 最终清理**
 
@@ -1967,7 +1980,7 @@ All signal-semantics scenarios PASSED.
 | `docs/baseline/design.md` | 遗留事项：「令牌文件尚未创建」改为已创建，记录来源提交与两个守卫测试 |
 | `docs/baseline/README.md` | 「当前状态」段更新为现状（命令已定义、实测通过，落地状态待补跑确认） |
 | `README.md` | 在 `<!-- SDD:END -->` 之外追加「本地开发」节 |
-| `openspec/changes/chore-bootstrap-site/design.md` | 追加 D20（apply 阶段 Agent 自定决定，共 20 条，含 R1–R20）；apply 时订正 D14、D18；交接表修订说明 |
+| `openspec/changes/chore-bootstrap-site/design.md` | 追加 D20（apply 阶段 Agent 自定决定，共 20 条，含 D20.1–D20.19）；apply 时订正 D14、D18；交接表修订说明 |
 
 #### Verify 命令结果
 
@@ -2011,11 +2024,26 @@ openspec validate --archived → No archived changes found.
 | 21 | `COMPOSE_API_BASE_URL` | `grep -n "API_BASE_URL" scripts/e2e.sh` → `18:export API_BASE_URL="http://localhost:${API_PORT}/api/v1"`（`API_PORT=8100`，故 e2e 时为 `http://localhost:8100/api/v1`）；`curl -fsS localhost:8000/readyz` → `CURL_EXIT: 7`（API 未运行；依赖 compose 完整栈，PENDING）；compose api 容器的 `curl /readyz` 代用记录见 Task 8「代用 1」节 | ✅ 值已确定；compose api 容器上的 curl PENDING（Docker TLS） | ✅/PENDING |
 | 22 | `MAIL_CATCHER_API` | 见 Task 8「compose 栈测试代用验证 — 代用 2」节：`docker compose logs` 命令形式（三个 env var + `execFileSync` argument array）已在临时 spec 中实跑通过（`1 passed`）；邮件块格式与从正文取 6 位验证码的方法由 add-account-auth-api 的 `ConsoleEmailSender` 与邮件模板定义，本 change 交付读取机制（三个 env var + docker compose logs 命令）。占位符作废：没有读取邮件的接口（D6） | ◐ 读取机制已交付；邮件格式与取码方法由 add-account-auth-api 完成 | ◐ |
 
-PENDING 列表：
+### 待补跑清单（Docker VM 信任企业 CA 后）
 
-- #14 `E2E_SPEC_CMD`：`make e2e E2E_ARGS="e2e/smoke.spec.ts"` 完整实跑，待 Docker VM TLS 修复后补跑，补跑命令：`make e2e E2E_ARGS="e2e/smoke.spec.ts"`，期望 exit 0 且全部测试通过。
-- #21 `COMPOSE_API_BASE_URL`：compose api 容器启动后 `curl -fsS localhost:8000/readyz`，待 Docker VM TLS 修复后补跑，期望返回 `{"status":"ok"}`。
-- 落地状态升级：在 `make check`（含 `docker build`）与 `make e2e` 在最新提交上均 exit 0 后，将 `docs/baseline/arch.md` §2 落地状态格改为「已落地」并记录 commit SHA 与日期。
+以下命令均依赖 Docker VM 信任企业 TLS CA（x509: certificate signed by unknown authority 解除后）按序补跑，全部通过后完成收尾：
+
+1. **前置条件确认**：`docker pull python:3.14-slim`，期望 exit 0、镜像拉取成功。
+2. **镜像构建**：`docker build -t curryxu-api:local apps/api`，期望 exit 0。
+3. **非 root 验证**：`docker run --rm curryxu-api:local id -u`，期望输出非 `0`（即非 root）。
+4. **compose 完整栈**（`POSTGRES_PORT=5433`）：
+   - `POSTGRES_PORT=5433 docker compose --profile full up -d --wait`
+   - `curl -fsS localhost:8000/readyz`，期望 `{"status":"ok"}`（占位符 #21）
+   - `docker compose --profile full exec api printenv APP_ENV`，期望 `local`
+   - `docker compose --profile full down -v`
+5. **make build**：`make build`，期望 exit 0（web 段 + docker build 均成功）。
+6. **make check**：`make check`，期望 exit 0（含 docker build 步骤）。
+7. **make e2e**：`make e2e`，期望 exit 0、全部 Playwright 测试通过。
+8. **单 spec make e2e**：`make e2e E2E_ARGS="e2e/smoke.spec.ts"`，期望 exit 0（占位符 #14）。
+9. **teardown 验证**：在上述 e2e 完整运行后确认 `docker compose -p curryxu-e2e ps -a` 和 `docker volume ls | grep curryxu-e2e` 均无残留。
+10. **compose 日志读取**：`docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE"`，期望输出含 "Application startup complete."（占位符 #22 的读取机制）。
+11. **占位符收尾**：在上述全部通过后，将占位符 #14 状态改为 ✅、#21 `curl` 结果补入表格、#22 读取机制标为 ✅。
+12. **落地状态升级**：将 `docs/baseline/arch.md` §2 落地状态格改为「已落地」，记录通过时的 commit SHA 与日期；勾选 tasks 5.1、5.2、6.1、7.1、7.2；对最终提交重跑 `gitleaks dir .` 与 `gitleaks git .` 确认无泄漏。
 
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->

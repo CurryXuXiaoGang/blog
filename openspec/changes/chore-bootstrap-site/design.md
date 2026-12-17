@@ -242,7 +242,7 @@
 | D20.4 | Vitest 的 `@` 别名用 `resolve.alias` 配置 | 不加依赖 | 无 |
 | D20.5 | gitleaks、actionlint 的固定版本二进制下载到 `.superpowers/tools`（git 忽略），用发布页校验和验证 | 本机没装、不做系统级安装 | 工具目录是临时的 |
 | D20.6 | 「落地状态」写验证它的提交 SHA 时，取 `make check` 与 `make e2e` 通过的最后一个提交 | 文档提交不能写自己的 SHA | — |
-| D20.7 | `apps/web/next-env.d.ts` 不入库并加入 `.gitignore`（推翻暂定的 R7） | `next dev` 与 `next build` 会来回改写它，入库会让 `make dev` 后工作区变脏；任务 4 的实验与干净克隆都证明没有它 `tsc --noEmit` 也通过 | 若以后类型检查依赖它，需改回入库或在 typecheck 前生成 |
+| D20.7 | `apps/web/next-env.d.ts` 不入库并加入 `.gitignore`（推翻先前的临时裁定） | `next dev` 与 `next build` 会来回改写它，入库会让 `make dev` 后工作区变脏；任务 4 的实验与干净克隆都证明没有它 `tsc --noEmit` 也通过 | 若以后类型检查依赖它，需改回入库或在 typecheck 前生成 |
 | D20.8 | `apps/web/next.config.ts` 设 `agentRules: false` 与 `experimental.agentUpgrade: false` | Next 16.5 的 `next dev` 会在项目里生成写给 AI agent 的 AGENTS.md，来自第三方依赖而非 owner；本仓库的 agent 指引只由 CLAUDE.md 管理 | 升级 Next 后要确认这两个选项仍有效 |
 | D20.9 | `env.sh`（本地会话脚本，不入库）：取消 `UV_NATIVE_TLS`、改用 `UV_SYSTEM_CERTS=1`，为 Colima 导出 `DOCKER_HOST` 与 `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` | docker CLI 用 Colima context，但 docker SDK（testcontainers）忽略 context，`/var/run/docker.sock` 指向未运行的 Docker Desktop | 在此机器上 `make test` 需要 `DOCKER_HOST`，README 前置条件里写明 |
 | D20.10 | 依赖逐个记录体积（`du -skL`，仅该包自身）与许可证 | plan 与 arch.md §7 要求 | — |
