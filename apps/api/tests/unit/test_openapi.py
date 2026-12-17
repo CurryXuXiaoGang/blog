@@ -39,15 +39,24 @@ def _url_path_for_with_dummies(app: FastAPI, name: str, spec_path: str) -> str:
 # ---------------------------------------------------------------------------
 # Test (a): behaviour test on a purpose-built app
 #
-# Exercises a route on the app itself, a router with its own prefix, a nested
-# router included with a sub-prefix, path-parameter routes, and two HTTP
-# methods on the same path.  This proves the approach survives arbitrary
-# prefix chains without relying on private FastAPI internals.
+# Exercises every prefix-composition variant in one tree:
+#   • A route mounted directly on the app (no prefix at all).
+#   • A router included at the APP level with prefix= on the include call
+#     (not in the APIRouter constructor) → prefix="/x" on include_router.
+#   • That router itself carries a constructor prefix="/api/v1".
+#   • An intermediate "mid" router (constructor prefix="/mid") that includes
+#     sub_sub with prefix= on the include call → prefix="/inner".
+#   • Path-parameter routes and two HTTP methods on the same path.
+#
+# Full prefix chain for the leaf routes:
+#   /x  (include call)  +  /api/v1  (constructor)  +  /mid  (constructor)
+#   +  /inner  (include call)  +  /{item_id}  =  /x/api/v1/mid/inner/{item_id}
 # ---------------------------------------------------------------------------
 def test_openapi__行为测试__多级路由前缀下operationId等于函数名() -> None:
     # Build the app first so decorators can reference it.
     app_under_test = FastAPI(generate_unique_id_function=operation_id)
-    sub_sub = APIRouter(prefix="/items")
+    sub_sub = APIRouter()  # no constructor prefix — prefix supplied on include call
+    mid = APIRouter(prefix="/mid")
     router = APIRouter(prefix="/api/v1")
 
     @app_under_test.get("/health")
@@ -70,15 +79,16 @@ def test_openapi__行为测试__多级路由前缀下operationId等于函数名(
     async def delete_item(item_id: str) -> JSONResponse:
         return JSONResponse({})
 
-    router.include_router(sub_sub)
-    app_under_test.include_router(router)
+    mid.include_router(sub_sub, prefix="/inner")  # prefix on the include call
+    router.include_router(mid)
+    app_under_test.include_router(router, prefix="/x")  # prefix on the include call
 
     spec = app_under_test.openapi()
     expected_paths = {
         "/health",
-        "/api/v1/users",
-        "/api/v1/users/{user_id}",
-        "/api/v1/items/{item_id}",
+        "/x/api/v1/users",
+        "/x/api/v1/users/{user_id}",
+        "/x/api/v1/mid/inner/{item_id}",
     }
     assert set(spec.get("paths", {}).keys()) == expected_paths
 

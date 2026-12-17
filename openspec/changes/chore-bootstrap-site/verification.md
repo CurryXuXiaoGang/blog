@@ -697,6 +697,29 @@ $ git status --porcelain
 | `cd apps/api && uv run ruff format --check .` | 0 | `33 files already formatted` |
 | `bash scripts/check-api-contract.sh` | 0 | `Contract check PASSED: artifacts are up to date.` |
 
+#### Fix round 2（2026-12-17，评审后修复）
+
+**问题**：测试 (a) 中所有前缀均来自 `APIRouter(prefix=...)` 构造函数，`include_router` 调用时没有带 `prefix=` 参数（`app_under_test.include_router(router)` 无前缀）。未覆盖「前缀由 include_router 调用时传入」这一变体。
+
+**修复**：重构测试 (a) 树结构，同时覆盖两种前缀来源：
+
+- `app_under_test.include_router(router, prefix="/x")` — 外层前缀在 include 调用时传入
+- `mid.include_router(sub_sub, prefix="/inner")` — 中间层前缀在 include 调用时传入
+- `router = APIRouter(prefix="/api/v1")` — 中层前缀在构造函数传入
+- `mid = APIRouter(prefix="/mid")` — 最内层前缀在构造函数传入
+
+更新后 `expected_paths`：`{"/health", "/x/api/v1/users", "/x/api/v1/users/{user_id}", "/x/api/v1/mid/inner/{item_id}"}`
+
+**修复后 Verify 命令与结果：**
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `18 passed in 0.80s` |
+| `cd apps/api && uv run pytest -q` | 0 | `26 passed in 7.24s` |
+| `cd apps/api && uv run mypy .` | 0 | `Success: no issues found in 33 source files` |
+| `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
+| `cd apps/api && uv run ruff format --check .` | 0 | `33 files already formatted` |
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
