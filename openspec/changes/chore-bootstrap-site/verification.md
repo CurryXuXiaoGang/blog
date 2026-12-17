@@ -1172,6 +1172,129 @@ tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV
 | `uv run ruff format --check .` | 0 | `34 files already formatted` |
 | `docker compose config --quiet` | 0 | 无输出（compose 文件可正常解析） |
 
+### Task 7（tasks 5.2）
+
+时间：2026-12-17
+
+#### Make 版本与解析验证
+
+```
+$ make --version
+GNU Make 3.81
+Copyright (C) 2006  Free Software Foundation, Inc.
+```
+
+#### TDD 证据
+
+**RED（Makefile 写出前）**
+
+```
+$ make check
+make: *** No rule to make target `check'.  Stop.
+EXIT: 2
+```
+
+预期原因：Makefile 不存在，`make` 找不到 `check` 目标。
+
+**GREEN（写出 Makefile 与 scripts/dev.sh 后）**
+
+见下方逐目标验证。
+
+#### make -n check 解析（GNU Make 3.81）
+
+```
+$ make -n check
+scripts/check-api-contract.sh
+cd apps/api && uv run ruff check .
+cd apps/api && uv run ruff format --check .
+pnpm --dir apps/web exec eslint .
+pnpm --dir apps/web exec prettier --check .
+cd apps/api && uv run mypy .
+pnpm --dir apps/web exec tsc --noEmit
+cd apps/api && uv run pytest
+pnpm --dir apps/web exec vitest run
+pnpm --dir apps/web build
+docker build -t curryxu-api:local apps/api
+EXIT: 0
+```
+
+5 个前置目标（api-contract→lint→typecheck→test→build）依次出现。
+
+`.NOTPARALLEL:` 验证（`make -j4 -n check` 输出与上方完全相同，顺序不变）：
+
+```
+$ make -j4 -n check
+（输出与上方 make -n check 完全一致）
+EXIT: 0
+```
+
+#### 逐目标实跑（worktree，postgres 在 5433 端口运行）
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `make api-contract` | 0 | `Contract check PASSED: artifacts are up to date.` |
+| `make lint` | 0 | `All checks passed!`（ruff）；`All matched files use Prettier code style!`（prettier） |
+| `make typecheck` | 0 | `Success: no issues found in 34 source files`（mypy）；无输出（tsc） |
+| `make test` | 0 | `29 passed in 10.78s`（pytest）；`7 passed (7), 24 passed (24)`（vitest） |
+| `POSTGRES_PORT=5433 make migrate` | 0 | `Running upgrade  -> 0001, baseline` |
+| `make api-client` | 0 | `@hey-api/openapi-ts v0.99.0 ✓ ./src/lib/api-client · 4 files` |
+| `pnpm --dir apps/web build`（build 的 web 半段） | 0 | `Route /: ○ Static, /_not-found: ○ Static；Generating static pages (3/3)` |
+
+#### make build — web 段通过，docker build 阻塞（TLS）
+
+```
+$ make build
+pnpm --dir apps/web build
+... ✓ Generating static pages using 4 workers (3/3) in 71ms ...
+docker build -t curryxu-api:local apps/api
+Step 1/17 : FROM python:3.14-slim AS builder
+failed to resolve reference "docker.io/library/python:3.14-slim": failed to authorize:
+  failed to fetch anonymous token: ... tls: failed to verify certificate:
+  x509: certificate signed by unknown authority
+make: *** [build] Error 1
+EXIT: 2
+```
+
+#### 未能运行（环境阻塞，待 VM 信任企业 CA 后补跑）
+
+```
+$ make build
+（web 段通过，docker build 以 x509 unknown authority 失败，退出码 2，同上）
+
+$ make check
+（依赖 make build，因 docker build 失败而中止）
+EXIT: 2（预期；build 目标在 docker build 步骤停止）
+```
+
+#### gitleaks 预存修复说明
+
+Task 9 的 Fix round 2 写入 verification.md 第 932 行的窄证明字符串（`AKIAIOSFODNN7DIFFKEY`）未加入 `.gitleaks.toml` 的 `regexes` 白名单，导致 `gitleaks dir` / `gitleaks git` 均报 1 条假阳性。在本 Task 提交前加入白名单（见 `.gitleaks.toml` 第 32 行）：
+
+```
+$ gitleaks dir . --config .gitleaks.toml --redact --no-banner
+INFO  no leaks found
+EXIT: 0
+
+$ gitleaks git . --config .gitleaks.toml --redact --no-banner
+INFO  34 commits scanned, no leaks found
+EXIT: 0
+```
+
+#### Agent 决定记录
+
+| 决定 | 内容 | 原因 |
+|---|---|---|
+| 默认目标 | `check`（`.DEFAULT_GOAL := check`，第一个目标即 `check`，bare `make` 运行绿灯） | arch.md §2「绿灯 = make check」；对开发者最无歧义的默认行为 |
+| `DATABASE_URL` 推导 | 从 `POSTGRES_PORT` 推导：`postgresql+psycopg://curryxu:curryxu@localhost:$(POSTGRES_PORT)/curryxu` | 任务要求；使 `POSTGRES_PORT=5433 make dev` 无需另传 `DATABASE_URL` |
+
+#### 干净检出验证（clean-clone）
+
+PENDING — 在首次提交后运行，结果追加至 `docs(spec): Task 7 clean-clone evidence` 提交。
+
+#### make dev 启动与退出验证
+
+PENDING — 在干净检出验证后运行，结果追加至上述提交。
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 

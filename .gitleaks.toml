@@ -29,4 +29,6 @@ regexTarget = "secret"
 regexes = [
   '''eyJhbGciOiJub25lIn0\.eyJzdWIiOiIxIn0\.stub''',
   '''AKIAIOSFODNN7TESTKEY''',
+  # Task 9 Fix round 2 narrow-proof key – appears in verification.md line 932 as evidence of non-whitelist detection
+  '''AKIAIOSFODNN7DIFFKEY''',
 ]
