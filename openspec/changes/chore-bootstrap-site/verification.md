@@ -58,6 +58,82 @@ $ cd apps/api && uv run pytest tests/unit -q
 | ruff | 0.17.7 | lint 与格式化 | MIT | 12K（Python 封装）+ 22MB（Rust 二进制） |
 | pip-audit | 2.10.1 | 依赖漏洞扫描 | Apache-2.0 | ~192K |
 
+### Task 2（tasks 2.1、2.2）
+
+时间：2026-12-17
+
+#### Verify 命令与结果
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest -q` | 0 | `21 passed in 6.63s`（含 13 单元测试 + 8 集成测试，零警告） |
+| `cd apps/api && DOCKER_HOST=unix:///nonexistent.sock uv run pytest tests/integration -q` | 1 | `8 errors in 0.89s`（全部 FAIL，包含「需要 Docker 运行时」，无 SKIP） |
+| `cd apps/api && uv run mypy .` | 0 | `Success: no issues found in 28 source files` |
+| `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
+| `cd apps/api && uv run ruff format --check .` | 0 | `28 files already formatted` |
+
+TDD 证据：
+
+**RED（先写测试，收集失败）**
+
+```
+$ cd apps/api && uv run pytest -q
+ERROR tests/integration - ModuleNotFoundError: No module named 'app.core.db'
+ERROR tests/unit/test_db_base.py - ModuleNotFoundError: No module named 'app.core.db'
+1 warning, 2 errors in 9.44s
+```
+
+预期原因：`app/core/db/` 目录尚不存在，收集阶段即失败。
+
+**GREEN（实现后全部通过）**
+
+```
+$ cd apps/api && uv run pytest -q
+.....................
+21 passed in 6.63s
+```
+
+**无 Docker 时失败不跳过：**
+
+```
+$ DOCKER_HOST=unix:///nonexistent.sock uv run pytest tests/integration -q
+EEEEEEEE
+...
+E  Failed: 需要 Docker 运行时: Error while fetching server API version: ...
+8 errors in 0.89s
+```
+
+8 个集成测试全部 FAIL（非 SKIP），信息含「需要 Docker 运行时」。
+
+#### POSTGRES_IMAGE
+
+选用 `postgres:18.4`（Docker Hub 上存在的最新 `postgres:18.x` 具体小版本）。
+
+验证命令：
+```
+$ docker pull postgres:18.4
+Status: Downloaded newer image for postgres:18.4
+$ docker pull postgres:18.5
+Error: not found
+```
+
+镜像许可说明：PostgreSQL 本身使用 PostgreSQL License（MIT 兼容），镜像中各操作系统组件按各自许可证（Debian 组件多为 GPL/LGPL），用作开发测试工具，符合 arch.md §1 和 §4 的要求（具体 tag，不用 latest）。
+
+#### Docker 运行时环境说明
+
+- Docker 守护进程：Colima，socket 位于 `$HOME/.colima/default/docker.sock`
+- `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock`：docker CLI 与 docker-py 均指向 Colima
+- `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`：Ryuk 资源清理器从宿主机挂载的 Docker socket，`/var/run/docker.sock` → `$HOME/.docker/run/docker.sock`（已验证连接可用）
+- 测试结束后 `docker ps -a` 无残留容器（testcontainers + Ryuk 自动清理）
+
+#### 实现决策（Agent 自定，记入 decisions）
+
+| 决定 | 内容 | 原因 |
+|---|---|---|
+| `get_session` 返回类型 | `AsyncGenerator[AsyncSession]`（Python 3.14 下 `None` 是默认 SendType，ruff UP043 要求省略） | brief 写 `AsyncIterator`，Python 类型系统中 `AsyncGenerator` 是 `AsyncIterator` 的子类型，mypy 和 FastAPI 均兼容 |
+| 测试用 `LocalBase` | `test_db_base.py` 中 `TimestampMixin` 测试使用本地 `DeclarativeBase`，不继承应用 `Base` | 避免测试模型污染 `Base.metadata`，导致 `alembic check` 报虚假差异 |
+| `alembic.ini` 新增 `path_separator = os` | 消除 Alembic 1.20 的 DeprecationWarning | 保持测试输出零警告 |
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
