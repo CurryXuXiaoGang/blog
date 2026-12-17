@@ -1503,6 +1503,251 @@ Network curryxu_default Removed
 EXIT: 0
 ```
 
+### Task 8（tasks 6.1）
+
+时间：2026-12-17
+
+#### RED（先写 smoke.spec.ts，无 `e2e` Makefile 目标，`make e2e` 预期失败）
+
+```
+$ make e2e
+make: *** No rule to make target `e2e'.  Stop.
+EXIT: 2
+```
+
+预期原因：Makefile 还没有 `e2e` 目标。
+
+#### GREEN（安装依赖、创建配置与脚本、添加 Makefile 目标后）
+
+**六个首页测试（真实运行，webServer 以 `next start` 起）**
+
+```
+$ pnpm --dir apps/web exec playwright test --grep "首页__"
+Running 6 tests using 1 worker
+[1/6] [chromium] › e2e/smoke.spec.ts:7:1 › 首页__状态码200
+[2/6] [chromium] › e2e/smoke.spec.ts:12:1 › 首页__只有一个h1
+[3/6] [chromium] › e2e/smoke.spec.ts:18:1 › 首页__html的lang为zh-CN
+[4/6] [chromium] › e2e/smoke.spec.ts:24:1 › 首页__第一次Tab聚焦跳到正文
+[5/6] [chromium] › e2e/smoke.spec.ts:31:1 › 首页__320px宽度无横向滚动
+[6/6] [chromium] › e2e/smoke.spec.ts:40:1 › 首页__axe无serious或critical
+  6 passed (2.9s)
+PLAYWRIGHT_EXIT: 0
+```
+
+#### 变异检查（确认用例会失败）
+
+**变异 1：临时把 `layout.tsx` 的 `lang` 改成 `en`**
+
+修改 `apps/web/src/app/layout.tsx`，`lang="zh-CN"` → `lang="en"`，重新 build，运行 lang 测试：
+
+```
+$ pnpm --dir apps/web exec playwright test --grep "首页__html的lang为zh-CN"
+  1) [chromium] › e2e/smoke.spec.ts:18:1 › 首页__html的lang为zh-CN
+    Error: expect(received).toBe(expected)
+    Expected: "zh-CN"
+    Received: "en"
+  1 failed
+PLAYWRIGHT_EXIT: 1
+```
+
+测试预期失败，验证通过。随后 `git checkout -- apps/web/src/app/layout.tsx` 还原（git status 确认无其他未提交改动）。
+
+**变异 2：临时把 skip link 移到 SiteHeader 之后**
+
+修改 `layout.tsx` 使跳过链接在 SiteHeader 后出现，重建，运行 Tab 测试：
+
+```
+$ pnpm --dir apps/web exec playwright test --grep "首页__第一次Tab聚焦跳到正文"
+  1) [chromium] › e2e/smoke.spec.ts:24:1 › 首页__第一次Tab聚焦跳到正文
+    Error: expect(received).toBe(expected)
+    Expected: "跳到正文"
+    Received: "curryxu"
+  1 failed
+PLAYWRIGHT_EXIT: 1
+```
+
+测试预期失败，验证通过。随后 `git checkout -- apps/web/src/app/layout.tsx` 还原。
+
+#### compose 栈测试代用验证（环境阻塞，以代用方案证明管道正确）
+
+代用说明：以下证明是在环境阻塞（Docker TLS）无法运行完整 compose 栈时采用的替代方案；真实 `make e2e` 运行结果仍标 PENDING。
+
+**代用 1：`compose栈__readyz返回200` 测试逻辑（宿主机 API）**
+
+用 `postgres:18.7` 缓存镜像起一个独立 compose 项目（端口 5533），在宿主机虚拟环境中运行迁移和 API，再跑测试：
+
+```
+$ POSTGRES_PORT=5533 docker compose -p curryxu-e2e-offline -f docker-compose.yml up -d --wait postgres
+Container curryxu-e2e-offline-postgres-1 Healthy
+EXIT: 0
+
+$ cd apps/api && APP_ENV=local DATABASE_URL=postgresql+psycopg://curryxu:curryxu@localhost:5533/curryxu uv run alembic upgrade head
+Running upgrade  -> 0001, baseline
+EXIT: 0
+
+$ APP_ENV=local DATABASE_URL=... uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8100 &
+Application startup complete.
+
+$ curl -fsS http://localhost:8100/readyz
+{"status":"ok"}
+CURL_EXIT: 0
+
+$ API_BASE_URL=http://localhost:8100/api/v1 pnpm --dir apps/web exec playwright test --grep "compose栈__readyz返回200"
+Running 1 test using 1 worker
+  1 passed (1.3s)
+PLAYWRIGHT_EXIT: 0
+```
+
+代用说明：测试本身（`request.get(new URL('/readyz', API_BASE_URL))`）在真实 API 上通过。真实 `make e2e` 时 API 将由 compose 栈的 `api` 服务提供，逻辑完全相同。
+
+**代用 2：`compose栈__能读到API容器的输出` 命令机制（临时实验，不入库）**
+
+用同一个 offline 项目的 postgres 服务演示 `execFileSync('docker', ['compose', '-p', …, 'logs', '--no-color', '--no-log-prefix', <service>])` 命令形式，改用 "ready to accept connections" 作为预期子串：
+
+```
+$ # 临时 spec（logs-mech-temp.spec.ts）运行结果：
+$ pnpm --dir apps/web exec playwright test --grep "logs_mech__postgres_logs_readable_via_docker_compose"
+Running 1 test using 1 worker
+  ✓  1 [chromium] › e2e/logs-mech-temp.spec.ts:4:1 › logs_mech__postgres_logs_readable_via_docker_compose (300ms)
+  1 passed (1.6s)
+PLAYWRIGHT_EXIT: 0
+```
+
+代用说明：命令形式（三个 env var 注入 + `execFileSync` argument array）与 smoke.spec.ts 中完全相同；临时测试文件已删除，不入库。真实 `make e2e` 时 API 服务会输出包含 "startup complete" 的日志。
+
+offline compose 清理后确认无残留：
+
+```
+$ docker compose -p curryxu-e2e-offline -f docker-compose.yml down -v --remove-orphans
+Container curryxu-e2e-offline-postgres-1 Removed
+Volume curryxu-e2e-offline_pgdata Removed
+EXIT: 0
+```
+
+#### `make e2e` 触发 TLS 失败与 trap 拆栈证明
+
+以下是实际尝试 `make e2e` 的运行结果（compose build 在 TLS 步骤失败，trap 仍触发拆栈）：
+
+```
+$ make e2e
+E2E_ARGS="" scripts/e2e.sh
+==> e2e.sh: starting compose stack (project=curryxu-e2e, postgres=5532, api=8100)...
+Step 1/18 : FROM python:3.14-slim AS builder
+failed to resolve reference "docker.io/library/python:3.14-slim": failed to authorize: failed to fetch anonymous token: ... tls: failed to verify certificate: x509: certificate signed by unknown authority
+==> e2e.sh: tearing down compose stack...
+make: *** [e2e] Error 1
+MAKE_E2E_EXIT: 2
+```
+
+拆栈后无残留：
+
+```
+$ docker compose -p curryxu-e2e ps -a
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+(空)
+
+$ docker volume ls | grep curryxu-e2e
+(none)
+
+$ lsof -i :5532 -i :8100 -i :3100
+(no listeners)
+```
+
+exit code 非零（2），trap 拆栈成功。
+
+#### `make -n e2e` 解析（GNU Make 3.81）
+
+```
+$ make -n e2e
+E2E_ARGS="" scripts/e2e.sh
+EXIT: 0
+
+$ make -n e2e E2E_ARGS="e2e/smoke.spec.ts"
+E2E_ARGS="e2e/smoke.spec.ts" scripts/e2e.sh
+EXIT: 0
+```
+
+#### `make check` 不含 `e2e` 确认
+
+```
+$ make -n check
+scripts/check-api-contract.sh
+cd apps/api && uv run ruff check .
+...（无 e2e 相关行）
+docker build -t curryxu-api:local apps/api
+EXIT: 0
+```
+
+#### 质量门禁（全量）
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `7 passed (7), 24 passed (24)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出（无错误） |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出 |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `pnpm --dir apps/web audit --audit-level=high` | 0 | `No known vulnerabilities found` |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `21 passed in 5.42s` |
+| `gitleaks dir . --config .gitleaks.toml --redact --no-banner` | 0 | `no leaks found` |
+
+#### 依赖清单（arch.md §7）
+
+体积测量方法：`du -skL apps/web/node_modules/<pkg>`，通过 pnpm 符号链接解析到虚拟存储；仅含该包自身，不含传递依赖。许可证通过 `pnpm view @playwright/test@1.66.0 license` 和 `pnpm view @axe-core/playwright@4.14.1 license` 核对。
+
+| 依赖 | 版本 | 用途 | 许可证 | 安装体积（本包，不含传递） |
+|---|---|---|---|---|
+| @playwright/test | 1.66.0 | 端到端测试框架（arch.md §5：Playwright）| Apache-2.0 | 68K（包壳；浏览器二进制独立下载到 `~/Library/Caches/ms-playwright`） |
+| @axe-core/playwright | 4.14.1 | Playwright 专用 axe-core 可访问性检查封装（arch.md §5：axe）| MPL-2.0 | 72K |
+
+MPL-2.0 说明：axe-core 及其 Playwright 封装使用 MPL-2.0（Mozilla Public License 2.0）。MPL-2.0 是文件级 copyleft，仅要求分发 MPL 文件时公开该文件的源码变更；整个应用程序不受 copyleft 传染。作为开发依赖（不进生产镜像），符合 arch.md §7 要求。
+
+#### pnpm audit 结果
+
+```
+$ pnpm --dir apps/web audit --audit-level=high
+No known vulnerabilities found
+EXIT: 0
+```
+
+新增两个依赖未引入新漏洞；既有 pnpm overrides（见 Task 9 Fix round 1）仍有效。
+
+#### Agent 决定记录
+
+| 决定 | 内容 | 原因 |
+|---|---|---|
+| `playwright.config.ts` 不使用 `env` 顶级字段 | Playwright 1.66.0 类型声明不包含 `env` 属性（TypeScript 报 TS2769）；改为在配置文件加载时对 `process.env['API_BASE_URL']` 做 `??=` 赋值，测试文件读 `process.env` 即可得到默认值 | Playwright 1.66 API 限制；测试文件已用 `requireEnv` 读 `process.env`，行为等价 |
+| `tsconfig.json` 新增 `playwright.config.ts` | 加入 `include` 确保 `tsc --noEmit` 覆盖该文件 | arch.md §9 要求工具配置文件参与类型检查 |
+
+#### 未能运行（环境阻塞，待 VM 信任企业 CA 后补跑）
+
+以下命令均依赖 Docker 拉取 `python:3.14-slim` 构建 API 镜像，当前环境 TLS 验证失败（x509: certificate signed by unknown authority）。
+
+```
+$ make e2e
+E2E_ARGS="" scripts/e2e.sh
+Step 1/18 : FROM python:3.14-slim AS builder
+failed to resolve reference "docker.io/library/python:3.14-slim": failed to authorize: failed to fetch anonymous token: ... tls: failed to verify certificate: x509: certificate signed by unknown authority
+==> e2e.sh: tearing down compose stack...
+make: *** [e2e] Error 1
+MAKE_E2E_EXIT: 2
+（同上；exit code 非零；tack 8 Verify 条目 "make e2e 退出码 0" 状态：PENDING）
+```
+
+```
+$ make e2e E2E_ARGS="e2e/smoke.spec.ts"
+（同上；依赖 compose build，PENDING）
+```
+
+```
+$ # 故意失败用例后的 docker compose -p curryxu-e2e ps -a 与 docker volume ls
+（无法跑完整套件；trap 拆栈已在 TLS 失败场景下验证，见"make e2e 触发 TLS 失败与 trap 拆栈证明"节）
+```
+
+```
+$ # docker compose -p curryxu-e2e -f docker-compose.yml logs --no-color --no-log-prefix api
+（依赖真实 compose 栈 api 服务启动，PENDING；命令形式已在代用 2 验证）
+```
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 

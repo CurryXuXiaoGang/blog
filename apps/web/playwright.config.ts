@@ -1,0 +1,42 @@
+import { defineConfig, devices } from '@playwright/test'
+
+// Default env values point at the dev ports so a developer can run individual
+// Playwright tests against a locally running stack without going through make e2e.
+// scripts/e2e.sh overrides these when running the full compose-backed suite.
+// Tests read process.env directly; Playwright 1.66 does not expose a top-level
+// 'env' config option, so defaults are set here by writing to process.env.
+process.env['API_BASE_URL'] ??= 'http://localhost:8000/api/v1'
+// E2E_COMPOSE_* vars have no meaningful local default; tests enforce their presence
+// via requireEnv, which throws if they are absent.
+
+const WEB_PORT = 3100
+
+export default defineConfig({
+  testDir: './e2e',
+  outputDir: 'test-results',
+  reporter: [['html', { outputFolder: 'playwright-report', open: 'never' }]],
+
+  use: {
+    baseURL: `http://localhost:${WEB_PORT}`,
+  },
+
+  // projects is an array so downstream changes can append more (D15).
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
+
+  // webServer is an array so downstream changes can add additional servers (D15).
+  // make e2e builds the app before invoking Playwright, so next start is correct.
+  webServer: [
+    {
+      command: `pnpm exec next start --port ${WEB_PORT}`,
+      url: `http://localhost:${WEB_PORT}`,
+      reuseExistingServer: !process.env['CI'],
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  ],
+})

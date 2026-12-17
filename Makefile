@@ -4,7 +4,7 @@
 # GNU Make 3.81 compatibility: no .ONESHELL, no $(file ...), no grouped targets.
 .NOTPARALLEL:
 
-.PHONY: check test typecheck lint build dev migrate api-client api-contract
+.PHONY: check test typecheck lint build dev migrate api-client api-contract e2e
 
 # ---------------------------------------------------------------------------
 # Variables — override via environment; each is exported so recipes and
@@ -63,3 +63,9 @@ api-client:
 
 api-contract:
 	scripts/check-api-contract.sh
+
+# Why: e2e is kept separate from check (D5): it needs a running compose stack
+# and is expensive; CI runs it in a dedicated job. E2E_ARGS is passed through
+# word-split intentionally so callers can supply paths, --grep, etc.
+e2e:
+	E2E_ARGS="$(E2E_ARGS)" scripts/e2e.sh
