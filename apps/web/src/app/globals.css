@@ -59,6 +59,6 @@ button,
 input,
 select,
 textarea {
-  min-height: 1.5rem;
-  min-width: 1.5rem;
+  min-height: var(--space-6);
+  min-width: var(--space-6);
 }

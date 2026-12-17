@@ -388,7 +388,7 @@ EOF
 
 | 命令 | 退出码 | 输出摘要 |
 |---|---|---|
-| `pnpm --dir apps/web exec vitest run` | 0 | `6 passed (6), 22 passed (22)` |
+| `pnpm --dir apps/web exec vitest run` | 0 | `6 passed (6), 23 passed (23)`（Fix round 1 后，新增 1 个 text-decoration 守卫测试） |
 | `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出（无错误） |
 | `pnpm --dir apps/web exec eslint .` | 0 | 无输出（无错误）；Pages directory 告知已消失（src/app/ 存在） |
 | `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
@@ -471,6 +471,34 @@ Task 3 遗留的 `src/app/ not found` 信息在创建 `src/app/` 后消失，`es
 #### .prettierignore 更新
 
 新增 `next-env.d.ts`（由 `next build` 生成，格式非 Prettier 管辖），避免每次 build 后 Prettier check 失败。
+
+#### Fix round 1（2026-12-17，commit 见下）
+
+三处评审发现的修复：
+
+**F1（§5 链接下划线）**：移除 `SiteHeader.module.css` `.siteName` 的 `text-decoration: none`；站名链接恢复全局 `globals.css` 的 `a { text-decoration: underline }` 继承。在 `no-hardcoded-values.test.ts` 新增 `it('链接选择器不设 text-decoration: none（设计基线 §5）')` 守卫，含三个自检断言（bad `.siteName` → true，bad `a` → true，good `.navLink` → false）。
+
+**F2（§2.1/§7 目标尺寸令牌化）**：将 `SiteHeader.module.css` `.siteName` 与 `.navLink` 和 `globals.css` 交互元素规则中的 `1.5rem` 目标尺寸替换为 `var(--space-6)`（`--space-6: 24px`，与 WCAG 2.5.8 相符）。对其余 CSS 文件做了完整 grep（见下）。
+
+其余硬编码值审查：
+- `globals.css:13 font-size: 1rem`：html 根字号基准（rem 系统的基础），无对应令牌，非违规。
+- `SiteHeader.module.css:8 border-bottom: 1px solid`：1px 是发丝线边框，无对应间距令牌，非违规。
+- 无其他需修复的 rem/px 值。
+
+**F3（来源记录）**：tokens.css 来源头补全两个 commit 信息：
+- `788ce450f`（2026-05-18）：最后一次修改该文件的上游提交。
+- `5898d2fe6`（2026-12-10）：复制时的上游仓库 HEAD（`git rev-parse --short HEAD` 确认；`git diff --stat 5898d2fe6 HEAD -- design-systems/x-ai/tokens.css` 无输出，两者同为当前 HEAD）。
+
+修复后 Verify：
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run --testTimeout=30000` | 0 | `6 passed (6), 23 passed (23)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出 |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出 |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `pnpm --dir apps/web build` | 0 | `Route /: ○ Static, /_not-found: ○ Static` |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 4.41s` |
 
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
