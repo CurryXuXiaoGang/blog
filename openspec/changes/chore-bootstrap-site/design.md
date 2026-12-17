@@ -236,31 +236,31 @@
 
 | # | 决定 | 理由 | 代价/回退 |
 |---|---|---|---|
-| R1 | 每个 Task 的提交附带 verification.md 的原始证据 | 保持树干净、证据与提交绑定 | 多一个文件进每个提交 |
-| R2 | 宿主 PostgreSQL 占 5432，本机验证一律 `POSTGRES_PORT=5433`；Makefile 与 `scripts/dev.sh` 的 `DATABASE_URL` 由 `POSTGRES_PORT` 派生 | 不动 owner 的服务 | 本机默认 `make dev` 会端口冲突，README 写明覆盖方式 |
-| R3 | `apps/web` 的 ESLint ignores、`.prettierignore`、Vitest exclude、tsconfig exclude 都显式列出 `.worktrees`/`.superpowers`/`.sdd`/`.claude`/`.agents` | D17 要求显式 | 无 |
-| R4 | Vitest 的 `@` 别名用 `resolve.alias` 配置 | 不加依赖 | 无 |
-| R5 | gitleaks、actionlint 的固定版本二进制下载到 `.superpowers/tools`（git 忽略），用发布页校验和验证 | 本机没装、不做系统级安装 | 工具目录是临时的 |
-| R6 | 「落地状态」写验证它的提交 SHA 时，取 `make check` 与 `make e2e` 通过的最后一个提交 | 文档提交不能写自己的 SHA | — |
-| R7→R17 | `apps/web/next-env.d.ts` 不入库并加入 `.gitignore`（推翻暂定的 R7） | `next dev` 与 `next build` 会来回改写它，入库会让 `make dev` 后工作区变脏；任务 4 的实验与干净克隆都证明没有它 `tsc --noEmit` 也通过 | 若以后类型检查依赖它，需改回入库或在 typecheck 前生成 |
-| R8 | `apps/web/next.config.ts` 设 `agentRules: false` 与 `experimental.agentUpgrade: false` | Next 16.5 的 `next dev` 会在项目里生成写给 AI agent 的 AGENTS.md，来自第三方依赖而非 owner；本仓库的 agent 指引只由 CLAUDE.md 管理 | 升级 Next 后要确认这两个选项仍有效 |
-| R9/R10 | `env.sh`（本地会话脚本，不入库）：取消 `UV_NATIVE_TLS`、改用 `UV_SYSTEM_CERTS=1`，为 Colima 导出 `DOCKER_HOST` 与 `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` | docker CLI 用 Colima context，但 docker SDK（testcontainers）忽略 context，`/var/run/docker.sock` 指向未运行的 Docker Desktop | 在此机器上 `make test` 需要 `DOCKER_HOST`，README 前置条件里写明 |
-| R11 | 依赖逐个记录体积（`du -skL`，仅该包自身）与许可证 | plan 与 arch.md §7 要求 | — |
-| R12 | Task 9（CI、gitleaks）先于 Task 6–8 执行 | 环境阻塞下 Task 9 不需要拉镜像 | 最终树上要重跑 gitleaks |
-| R13 | 用 `pnpm overrides` 修补 `@hey-api/openapi-ts@0.99.0` 传递依赖的已知漏洞；`apps/web/pnpm-workspace.yaml` 只放 `overrides`（不含 `packages:`，不构成根 workspace，仍符合 D2） | 生成器 0.99.0 已是最新版，D11 要求精确锁版本，`pnpm audit --audit-level=high` 要保持干净 | openapi-ts 自带修复后应删除这些 overrides |
-| R14 | `.gitleaks.toml` 对文档里的存根令牌只放行确切字面量；不放行任何路径 | 路径放行会让整个 `openspec/` 失去扫描 | 以后证据里不要再写形似密钥的字符串 |
-| R15 | 离线验证模式：Docker VM 不信任企业 TLS CA，镜像拉取/构建类命令失败；离线能验证的照常验证，其余如实记录，对应任务不勾选 | 见任务笔记 | owner 需修复 VM 信任 |
-| R16 | `test_compose__api与migrate设置APP_ENV为local` 逐服务断言；operationId 测试只用公开接口；`lint-rules.test.ts` 放宽超时 | 各见对应 Task 的 verification.md | — |
-| R17 | Makefile `.DEFAULT_GOAL := check`；开发用 API 绑定 `127.0.0.1`；`scripts/dev.sh` 用 `set -m` 让后台作业成为独立进程组 | arch.md §2「绿灯 = make check」；本地开发安全；进程组独立才能正确 Ctrl-C | — |
-| R18 | `scripts/e2e.sh` 的 trap 用 `trap '_teardown' EXIT` + `exit 130/143` 写法，拆栈失败打印警告但不覆盖退出码；`reuseExistingServer: false` | 避免本地误用旧站点 | — |
-| R19（新增） | PostgreSQL 取 `postgres:18.7`（apply 时 Docker Hub 最新 18.x 小版本，实现者最初取了 18.4，经评审改正）；compose 顶层 `name: curryxu` | 不用 latest；项目名与卷名不依赖 worktree 目录名 | — |
-| R20（新增） | `.gitleaks.toml`、`ci.yml` 等 Task 9 产物在最终的树上重跑 gitleaks | — | — |
+| D20.1 | 每个 Task 的提交附带 verification.md 的原始证据 | 保持树干干净、证据与提交绑定 | 多一个文件进每个提交 |
+| D20.2 | 宿主 PostgreSQL 占 5432，本机验证一律 `POSTGRES_PORT=5433`；Makefile 与 `scripts/dev.sh` 的 `DATABASE_URL` 由 `POSTGRES_PORT` 派生 | 不动 owner 的服务 | 本机默认 `make dev` 会端口冲突，README 写明覆盖方式 |
+| D20.3 | `apps/web` 的 ESLint ignores、`.prettierignore`、Vitest exclude、tsconfig exclude 都显式列出 `.worktrees`/`.superpowers`/`.sdd`/`.claude`/`.agents` | D17 要求显式 | 无 |
+| D20.4 | Vitest 的 `@` 别名用 `resolve.alias` 配置 | 不加依赖 | 无 |
+| D20.5 | gitleaks、actionlint 的固定版本二进制下载到 `.superpowers/tools`（git 忽略），用发布页校验和验证 | 本机没装、不做系统级安装 | 工具目录是临时的 |
+| D20.6 | 「落地状态」写验证它的提交 SHA 时，取 `make check` 与 `make e2e` 通过的最后一个提交 | 文档提交不能写自己的 SHA | — |
+| D20.7 | `apps/web/next-env.d.ts` 不入库并加入 `.gitignore`（推翻暂定的 R7） | `next dev` 与 `next build` 会来回改写它，入库会让 `make dev` 后工作区变脏；任务 4 的实验与干净克隆都证明没有它 `tsc --noEmit` 也通过 | 若以后类型检查依赖它，需改回入库或在 typecheck 前生成 |
+| D20.8 | `apps/web/next.config.ts` 设 `agentRules: false` 与 `experimental.agentUpgrade: false` | Next 16.5 的 `next dev` 会在项目里生成写给 AI agent 的 AGENTS.md，来自第三方依赖而非 owner；本仓库的 agent 指引只由 CLAUDE.md 管理 | 升级 Next 后要确认这两个选项仍有效 |
+| D20.9 | `env.sh`（本地会话脚本，不入库）：取消 `UV_NATIVE_TLS`、改用 `UV_SYSTEM_CERTS=1`，为 Colima 导出 `DOCKER_HOST` 与 `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE` | docker CLI 用 Colima context，但 docker SDK（testcontainers）忽略 context，`/var/run/docker.sock` 指向未运行的 Docker Desktop | 在此机器上 `make test` 需要 `DOCKER_HOST`，README 前置条件里写明 |
+| D20.10 | 依赖逐个记录体积（`du -skL`，仅该包自身）与许可证 | plan 与 arch.md §7 要求 | — |
+| D20.11 | Task 9（CI、gitleaks）先于 Task 6–8 执行 | 环境阻塞下 Task 9 不需要拉镜像 | 最终树上要重跑 gitleaks |
+| D20.12 | 用 `pnpm overrides` 修补 `@hey-api/openapi-ts@0.99.0` 传递依赖的已知漏洞；`apps/web/pnpm-workspace.yaml` 只放 `overrides`（不含 `packages:`，不构成根 workspace，仍符合 D2） | 生成器 0.99.0 已是最新版，D11 要求精确锁版本，`pnpm audit --audit-level=high` 要保持干净 | openapi-ts 自带修复后应删除这些 overrides |
+| D20.13 | `.gitleaks.toml` 对文档里的存根令牌只放行确切字面量；不放行任何路径 | 路径放行会让整个 `openspec/` 失去扫描 | 以后证据里不要再写形似密钥的字符串 |
+| D20.14 | 离线验证模式：Docker VM 不信任企业 TLS CA，镜像拉取/构建类命令失败；离线能验证的照常验证，其余如实记录，对应任务不勾选 | 见任务笔记 | owner 需修复 VM 信任 |
+| D20.15 | `test_compose__api与migrate设置APP_ENV为local` 逐服务断言；operationId 测试只用公开接口；`lint-rules.test.ts` 放宽超时 | 各见对应 Task 的 verification.md | — |
+| D20.16 | Makefile `.DEFAULT_GOAL := check`；开发用 API 绑定 `127.0.0.1`；`scripts/dev.sh` 用 `set -m` 让后台作业成为独立进程组 | arch.md §2「绿灯 = make check」；本地开发安全；进程组独立才能正确 Ctrl-C | — |
+| D20.17 | `scripts/e2e.sh` 的 trap 用 `trap '_teardown' EXIT` + `exit 130/143` 写法，拆栈失败打印警告但不覆盖退出码；`reuseExistingServer: false` | 避免本地误用旧站点 | — |
+| D20.18 | PostgreSQL 取 `postgres:18.7`（apply 时 Docker Hub 最新 18.x 小版本，实现者最初取了 18.4，经评审改正）；compose 顶层 `name: curryxu` | 不用 latest；项目名与卷名不依赖 worktree 目录名 | — |
+| D20.19 | `.gitleaks.toml`、`ci.yml` 等 Task 9 产物在最终的树上重跑 gitleaks | — | — |
 
 **apply 时订正（D14，页面外壳）**：design.md D14 写「`apps/web/src/app/page.tsx`（唯一的 `h1`「curryxu」与一句说明，全部引用令牌）」。实现时 `h1` 文字仍为「curryxu」，说明文字为「curry 的个人博客」，均引用令牌变量，无偏离。
 
-**apply 时订正（D18，落地状态）**：D18 写「把这一格改为「已落地」」。由于 Docker VM TLS 受阻，`make check` 的镜像构建与 `make e2e` 的完整实跑未能完成（R15）；依据设计批注「仅在 `make check` 与 `make e2e` 通过之后改为「已落地」」（R6），本 Task 写入诚实的中间状态，未改为「已落地」。待 Docker 环境修复后补跑确认。
+**apply 时订正（D18，落地状态）**：D18 写「把这一格改为「已落地」」。由于 Docker VM TLS 受阻，`make check` 的镜像构建与 `make e2e` 的完整实跑未能完成（D20.14）；依据设计批注「仅在 `make check` 与 `make e2e` 通过之后改为「已落地」」（D20.6），本 Task 写入诚实的中间状态，未改为「已落地」。待 Docker 环境修复后补跑确认。
 
-**占位符交接表修订**：design.md 交接表项 #2（`apps/web/next-env.d.ts` 被提及）：R17 决定该文件不入库。对交接表本身无影响（`next-env.d.ts` 不是任何占位符的值）。design.md 交接表项 #21（`COMPOSE_API_BASE_URL`）：e2e 的 `API_BASE_URL` 值为 `http://localhost:8100/api/v1`（由 `scripts/e2e.sh` 中的 `API_PORT=8100` 派生），与设计一致。
+**占位符交接表修订**：design.md 交接表项 #2（`apps/web/next-env.d.ts` 被提及）：D20.7 决定该文件不入库。对交接表本身无影响（`next-env.d.ts` 不是任何占位符的值）。design.md 交接表项 #21（`COMPOSE_API_BASE_URL`）：e2e 的 `API_BASE_URL` 值为 `http://localhost:8100/api/v1`（由 `scripts/e2e.sh` 中的 `API_PORT=8100` 派生），与设计一致。
 
 ### 新增依赖清单（arch.md §7：用途、许可证、体积）
 
