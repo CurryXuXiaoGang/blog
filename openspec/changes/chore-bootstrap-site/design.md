@@ -255,6 +255,7 @@
 | D20.17 | `scripts/e2e.sh` 的 trap 用 `trap '_teardown' EXIT` + `exit 130/143` 写法，拆栈失败打印警告但不覆盖退出码；`reuseExistingServer: false` | 避免本地误用旧站点 | — |
 | D20.18 | PostgreSQL 取 `postgres:18.7`（apply 时 Docker Hub 最新 18.x 小版本，实现者最初取了 18.4，经评审改正）；compose 顶层 `name: curryxu` | 不用 latest；项目名与卷名不依赖 worktree 目录名 | — |
 | D20.19 | `.gitleaks.toml`、`ci.yml` 等 Task 9 产物在最终的树上重跑 gitleaks | — | — |
+| D20.20 | 整分支评审（无 Critical/Important）之后只修一轮、只修便宜且涉及下游接口的次要项：日志 `timestamp` 字段改为单一来源（ISO-8601 带时区）并加原始行断言、`alembic.ini` 的 `file_template` 加 `%%(rev)s`（不改已存在的基线迁移文件名）、令牌测试里与背景无关的断言移出循环、`check-api-contract.sh` 的显示辅助改用 `grep -F`；其余次要项选择不改：`e2e.sh` 里重复安装 Chromium、`.gitattributes` 只管 `*.sh`、CI 不加依赖缓存、`apps/web` 开发依赖的 `^` 范围（锁文件固定）、`z-index: 999`、浮动的 `python:3.14-slim`（plan 指定）、`start_postgres` 的宽泛 `except`、`_service_block` 不去 CR | 这几项直接影响下游 change 要依赖的接口（日志格式、迁移文件名）；其余无行为影响，或无法在本机验证（CI 缓存） | 不改的项由 owner 决定是否返工；`_db_engine` 夹具经 `-W error::ResourceWarning` 实测无警告，故未改 |
 
 **apply 时订正（D14，页面外壳）**：design.md D14 写「`apps/web/src/app/page.tsx`（唯一的 `h1`「curryxu」与一句说明，全部引用令牌）」。实现时 `h1` 文字仍为「curryxu」，说明文字为「curry 的个人博客」，均引用令牌变量，无偏离。
 

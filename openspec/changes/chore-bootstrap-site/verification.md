@@ -3,7 +3,103 @@
 ## Implementation Evidence
 <!-- apply 完成时由 lifecycle 动作写入：时间、commit、命令与结果、Scenario → 测试覆盖表、基线自检结果 -->
 
-<!-- 裁决编号说明：apply 阶段的 Agent 自定裁决原记为 R1–R20，归档前统一重编为 D20.1–D20.19（见 design.md D20 表）。对照表：R1→D20.1、R2→D20.2、R3→D20.3、R4→D20.4、R5→D20.5、R6→D20.6、R7→D20.7、R8→D20.8、R9→D20.9、R10→D20.9（与 R9 合并）、R11→D20.10、R12→D20.11、R13→D20.12、R14→D20.13、R15→D20.14、R16→D20.15、R17→D20.7 和 D20.8（推翻 D20.7 的 R17 被拆入 D20.7 与 D20.8 两条）、R18→D20.17、R19→D20.18、R20→D20.19。 -->
+裁决编号说明：任务证据里出现的 R1–R19 是控制者在 apply 期间使用的裁决标签（账本编号），与 design.md D20 的对应关系：R1→D20.1，R2→D20.2，R3→D20.3，R4→D20.4，R5→D20.5，R6→D20.6，R7（暂定：next-env.d.ts 入库）已被 R17 推翻→D20.7，R9 与 R10→D20.9，R11→D20.10，R12→D20.11，R13→D20.12，R14→D20.13，R15→D20.14，R16→D20.15，R17→D20.7 与 D20.8，R18→D20.17，R19→D20.20。R8（规格里写明的值无法满足时报告 BLOCKED、不调整取值）是对实现者的流程要求，不是决定，没有 D20 条目；D20.16、D20.18、D20.19 来自各 Task 的 Agent 决定清单，没有单独的 R 标签。
+
+### 汇总（lifecycle：record-implementation-evidence）
+
+时间：2026-12-17。分支：`feature/chore-bootstrap-site`，写入本节前的提交：`bc4119f`（工作区干净）。是否新上下文：否（这是 apply 会话，不是 verify）。
+
+本节是 apply 结束时的汇总；各 Task 的原始命令与输出在下面各小节。**结论先说清楚：tasks.md 14 条里 9 条已勾选（1.1、2.1、2.2、3.1、3.2、3.3、4.1、4.2、6.2），5 条有意不勾选（5.1、5.2、6.1、7.1、7.2）**，原因是 Docker VM 无法拉取镜像（企业 TLS 检查 CA 不被 VM 信任），涉及镜像构建与 `make e2e` 的验证项暂时无法完成，这些项集中记在本节末尾与「待补跑清单」。
+
+#### 1. 最终树上的全量检查（`bc4119f`，本次新跑）
+
+`make check` 的退出码是 2，原因只有一个：最后的 `docker build` 拉不到基础镜像。它之前的各项都通过。下面是从完整日志里原样摘出的行（节选，顺序即日志顺序）：
+
+```
+$ make check
+==> Contract check PASSED: artifacts are up to date.
+All checks passed!
+34 files already formatted
+Success: no issues found in 34 source files
+============================== 30 passed in 6.73s ==============================
+ Test Files  7 passed (7)
+      Tests  24 passed (24)
+✓ Generating static pages using 4 workers (3/3) in 62ms
+docker build -t curryxu-api:local apps/api
+failed to resolve reference "docker.io/library/python:3.14-slim": failed to authorize: failed to fetch anonymous token: Get "https://auth.docker.io/token?scope=repository%3Alibrary%2Fpython%3Apull&service=registry.docker.io": tls:
+make: *** [build] Error 1
+```
+
+其余本次新跑的检查：
+
+| 命令 | 结果 |
+|---|---|
+| `openspec validate chore-bootstrap-site --strict` | `Change 'chore-bootstrap-site' is valid`（`skip_specs` 说明为 INFO） |
+| `bash .sdd/scripts/check.sh` | `规格校验全部通过` |
+| `gitleaks dir . --config .gitleaks.toml --redact --no-banner` | `no leaks found`（扫描约 1.74 MB） |
+| `gitleaks git . --config .gitleaks.toml --redact --no-banner` | `48 commits scanned.`，`no leaks found` |
+| `pnpm --dir apps/web audit --audit-level=high` | `No known vulnerabilities found` |
+| `uv export --frozen --no-dev --no-hashes` 后 `uv run pip-audit -r … --no-deps --disable-pip` | `No known vulnerabilities found` |
+| `actionlint .github/workflows/ci.yml .github/workflows/sdd-check.yml` | 退出码 0，无输出 |
+| `make --version`、`make -n check` | GNU Make 3.81；先 `scripts/check-api-contract.sh`，再 lint、typecheck、test，最后 `pnpm --dir apps/web build` 与 `docker build -t curryxu-api:local apps/api` |
+
+整分支评审（最强模型）：0 个 Critical、0 个 Important，7 条 Minor；其中日志时间戳来源、Alembic 文件名模板、令牌测试循环、`grep -F` 四项在一轮修复里处理（`698e936`、`bc4119f`，见「最终评审修复轮（F1–F5）」），其余有意不改，理由与代价见 design.md D20.20。
+
+#### 2. 提交与任务对照
+
+| Task | tasks.md | 提交（实现 / 修复轮） | 勾选提交 |
+|---|---|---|---|
+| 1 后端工程与外壳 | 1.1 | `1667093` / `8f5bf3a` | `0900b65` |
+| 2 数据库层、迁移、夹具、/readyz | 2.1、2.2 | `0259854` / `22d21bc` | `d394e04` |
+| 3 站点工程与 ESLint 规则 | 3.1 | `6526f79` / `2694050` | `e6d4046` |
+| 4 设计令牌与页面外壳 | 3.2、3.3 | `0f6f2e7` / `771ce88`、`af5e530` | `47afe2a` |
+| 5 接口契约流水线 | 4.1、4.2 | `ef0859c` / `c64e600`、`513cbc4` | `6c8b815` |
+| 9 CI 与密钥扫描（先于 6–8 执行） | 6.2 | `4512bb5` / `3e2d927`、`cb237c6` | `6a9607c` |
+| 6 后端镜像与 compose | 5.1（未勾选） | `cf6155b` / `025f941` | — |
+| 7 Makefile 与 dev 脚本 | 5.2（未勾选） | `9623d11`、`cad364a` / `ec0fc2a`、`b556b71`、`1eb915b` | — |
+| 8 端到端冒烟与 make e2e | 6.1（未勾选） | `cf4e1e1` / `54b271d`、`28ec642`、`9790849` | — |
+| 10 基线回填与占位符交接 | 7.1、7.2（未勾选） | `8224324` / `a11797e`、`a59b4fb` | — |
+| 整分支评审修复轮 | — | `698e936`、`bc4119f` | — |
+
+#### 3. 本 change 没有 Scenario（D1，`skip_specs`），改用「交付物 → 证明」覆盖表
+
+| 交付物 | 证明它的测试或命令 | 状态 |
+|---|---|---|
+| `Settings`（缺 `DATABASE_URL` 失败、`APP_ENV` 缺省 `production`、非法值失败）、JSON 日志、`/healthz` | `apps/api/tests/unit/test_config.py`、`test_logging.py`、`test_healthz.py` | 已验证 |
+| 约束命名与 `TimestampMixin`、无 Docker 时失败 | `apps/api/tests/unit/test_db_base.py`、`test_postgres_helper.py` | 已验证 |
+| `/readyz` 200 与 503（含挂起 2 秒内）、会话不自动提交、清表夹具、迁移升级与 `alembic check` | `apps/api/tests/integration/test_readyz.py`、`test_session_dependency.py`、`test_cleanup_fixture.py`、`test_migrations.py`（缓存的 `postgres:18.7`） | 已验证 |
+| operationId 等于路由函数名且唯一、导出稳定 | `apps/api/tests/unit/test_openapi.py`、`test_export_openapi.py`、`apps/web/src/lib/api-client.test.ts`；`scripts/check-api-contract.sh` 的 RED/GREEN 三次运行 | 已验证 |
+| compose 与集成夹具镜像一致、无邮件服务、`api` 与 `migrate` 设 `APP_ENV=local` | `apps/api/tests/unit/test_compose_consistency.py`；`docker compose config` | 已验证（解析层面）；镜像构建与 `--profile full` 实起待补跑 |
+| ESLint 规则（`any`、`fetch`、`no-danger`、`alt`）、排除目录 | `apps/web/src/lint-rules.test.ts` | 已验证 |
+| 令牌齐全与对比度、字号 rem、不写死值、站名链接带下划线 | `apps/web/src/styles/tokens.test.ts`、`no-hardcoded-values.test.ts` | 已验证 |
+| 页眉、布局、首页语义 | `apps/web/src/components/SiteHeader.test.tsx`、`apps/web/src/app/layout.test.tsx`、`page.test.tsx` | 已验证 |
+| 首页 200、唯一 `h1`、`lang`、跳到正文、320px、axe | `apps/web/e2e/smoke.spec.ts` 的六个 `首页__…` 用例（不依赖 compose，实跑通过，含突变检查） | 已验证 |
+| 栈内 `/readyz` 与读取 API 容器日志 | `apps/web/e2e/smoke.spec.ts` 的两个 `compose栈__…` 用例 | **待补跑**（需要能构建 API 镜像）；只有宿主侧替代验证 |
+| Makefile 各目标、`scripts/dev.sh`、`scripts/e2e.sh` 的信号与拆栈 | 命令实跑；干净克隆；假 `docker`/`pnpm` 的信号演示 | 已验证，`make build` 的 docker 半段、`make check` 全程、`make e2e` 除外 |
+| CI 工作流 | `actionlint` | 语法已验证；三个 job 在 PR 上的真实运行**待 PR** |
+| 依赖漏洞与密钥泄漏 | `pnpm audit`、`pip-audit`、`gitleaks`（本节新跑） | 已验证（本地） |
+
+#### 4. 基线自检（对照 design.md 的 Baseline Compliance 表）
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch.md §2 绿灯 = `make check` | `make -n check` 顺序正确；`make check` 实跑到 `docker build` 之前全部通过 | 部分：镜像构建待补跑 |
+| arch.md §2 接口契约一致性检查 | `make api-contract`：`Contract check PASSED`；Task 5 的 RED/GREEN 三次运行 | 通过 |
+| arch.md §2 `make dev` / `make e2e` 的两处批准偏离 | 实现按 D5、D6；基线文字按约定改写（D18） | 与批准一致，无新偏离 |
+| arch.md §3 分层、数据库与接口约定 | 集成与单元测试；`/readyz` problem+json | 通过 |
+| arch.md §4 编码规范 | ruff、mypy strict、eslint、prettier、tsc 全部通过（本节新跑） | 通过 |
+| arch.md §5 测试分层、不 mock 数据库 | 集成测试连容器里的真实 PostgreSQL；无 Docker 时失败而不是跳过 | 通过 |
+| arch.md §7、§8 依赖与密钥扫描、CI | `pnpm audit`、`pip-audit`、`gitleaks` 本地通过；`ci.yml` 的 `actionlint` 通过 | 本地通过；PR 上的运行待补 |
+| arch.md §9 排除项 | Task 9 的逐工具核对表；gitleaks 排除五个目录 | 通过 |
+| design.md 基线 §2、§3、§5、§7、§8 | 令牌契约测试、页面测试、六个首页 e2e 用例（含 axe、320px、跳到正文） | 通过 |
+| 「落地状态」 | arch.md 写的是诚实的中间状态，没有改成「已落地」（D20.6、D20.14） | 符合设计批注 |
+
+#### 5. 未完成项（要由后续补跑，不是已通过）
+
+- tasks.md 的 5.1、5.2、6.1：需要 Docker VM 能拉取镜像后补跑，命令清单见本章的「待补跑清单」。
+- tasks.md 的 7.1：基线维护人评审（人工）与「落地状态」改为「已落地」；7.2：占位符 #14、#21、#22 的实跑证据。
+- `ci.yml` 三个 job 在 PR 上的真实运行；合并前取得。
+- 清单跑完后重跑 `gitleaks`（D20.19），并勾选上面的 tasks。
 
 ### Task 1（tasks 1.1）
 
