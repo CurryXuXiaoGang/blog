@@ -1,7 +1,6 @@
 # Verification: chore-bootstrap-site
 
 ## Implementation Evidence
-
 <!-- apply 完成时由 lifecycle 动作写入：时间、commit、命令与结果、Scenario → 测试覆盖表、基线自检结果 -->
 
 ### Task 1（tasks 1.1）
@@ -10,12 +9,12 @@
 
 #### Verify 命令与结果
 
-| 命令                                          | 退出码 | 输出摘要                                      |
-| --------------------------------------------- | ------ | --------------------------------------------- |
-| `cd apps/api && uv run pytest tests/unit -q`  | 0      | `10 passed in 1.85s`                          |
-| `cd apps/api && uv run mypy .`                | 0      | `Success: no issues found in 13 source files` |
-| `cd apps/api && uv run ruff check .`          | 0      | `All checks passed!`                          |
-| `cd apps/api && uv run ruff format --check .` | 0      | `13 files already formatted`                  |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `10 passed in 1.85s` |
+| `cd apps/api && uv run mypy .` | 0 | `Success: no issues found in 13 source files` |
+| `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
+| `cd apps/api && uv run ruff format --check .` | 0 | `13 files already formatted` |
 
 Fix round 1（2026-12-17）：移除 `[build-system]` / `[tool.hatch.build.targets.wheel]`，改为 `[tool.uv] package = false`；重新 `uv lock && uv sync`，uv.lock 不再记录本项目为可编辑包。重跑验证全部通过：`10 passed`，mypy/ruff 均 exit 0。
 
@@ -42,22 +41,22 @@ $ cd apps/api && uv run pytest tests/unit -q
 
 #### 依赖清单（arch.md §7）
 
-| 依赖                       | 版本    | 用途                                          | 许可证        | 安装体积（包目录，不含 pyc）            |
-| -------------------------- | ------- | --------------------------------------------- | ------------- | --------------------------------------- |
-| fastapi                    | 0.168.1 | 后端 Web 框架                                 | MIT           | ~1064K                                  |
-| uvicorn[standard]          | 0.58.0  | ASGI 服务器                                   | BSD-3-Clause  | ~380K                                   |
-| pydantic-settings          | 2.16.4  | 配置从环境变量加载并校验                      | MIT           | ~356K                                   |
-| sqlalchemy[asyncio]        | 2.1.10  | 异步 ORM（Task 2 使用）                       | MIT           | ~10476K                                 |
-| psycopg[binary]            | 3.3.10  | PostgreSQL 驱动（Task 2 使用）                | LGPL-3.0-only | ~908K                                   |
-| alembic                    | 1.20.1  | 数据库迁移（Task 2 使用）                     | MIT           | ~1288K                                  |
-| python-json-logger         | 4.2.0   | 结构化 JSON 日志                              | BSD-2-Clause  | ~56K                                    |
-| pytest                     | 9.2.0   | 单元测试框架                                  | MIT           | ~12K                                    |
-| pytest-asyncio             | 1.5.0   | 异步测试支持                                  | Apache-2.0    | ~44K                                    |
-| testcontainers[postgresql] | 4.15.0  | 集成测试用真实 PostgreSQL 容器（Task 2 使用） | Apache-2.0    | ~724K                                   |
-| httpx                      | 0.29.0  | 测试用 AsyncClient（ASGITransport）           | BSD-3-Clause  | ~328K                                   |
-| mypy                       | 2.5.0   | 类型检查（strict）                            | MIT           | ~17180K（含 typeshed）                  |
-| ruff                       | 0.17.7  | lint 与格式化                                 | MIT           | 12K（Python 封装）+ 22MB（Rust 二进制） |
-| pip-audit                  | 2.10.1  | 依赖漏洞扫描                                  | Apache-2.0    | ~192K                                   |
+| 依赖 | 版本 | 用途 | 许可证 | 安装体积（包目录，不含 pyc） |
+|---|---|---|---|---|
+| fastapi | 0.168.1 | 后端 Web 框架 | MIT | ~1064K |
+| uvicorn[standard] | 0.58.0 | ASGI 服务器 | BSD-3-Clause | ~380K |
+| pydantic-settings | 2.16.4 | 配置从环境变量加载并校验 | MIT | ~356K |
+| sqlalchemy[asyncio] | 2.1.10 | 异步 ORM（Task 2 使用） | MIT | ~10476K |
+| psycopg[binary] | 3.3.10 | PostgreSQL 驱动（Task 2 使用） | LGPL-3.0-only | ~908K |
+| alembic | 1.20.1 | 数据库迁移（Task 2 使用） | MIT | ~1288K |
+| python-json-logger | 4.2.0 | 结构化 JSON 日志 | BSD-2-Clause | ~56K |
+| pytest | 9.2.0 | 单元测试框架 | MIT | ~12K |
+| pytest-asyncio | 1.5.0 | 异步测试支持 | Apache-2.0 | ~44K |
+| testcontainers[postgresql] | 4.15.0 | 集成测试用真实 PostgreSQL 容器（Task 2 使用） | Apache-2.0 | ~724K |
+| httpx | 0.29.0 | 测试用 AsyncClient（ASGITransport） | BSD-3-Clause | ~328K |
+| mypy | 2.5.0 | 类型检查（strict） | MIT | ~17180K（含 typeshed） |
+| ruff | 0.17.7 | lint 与格式化 | MIT | 12K（Python 封装）+ 22MB（Rust 二进制） |
+| pip-audit | 2.10.1 | 依赖漏洞扫描 | Apache-2.0 | ~192K |
 
 ### Task 2（tasks 2.1、2.2）
 
@@ -65,13 +64,13 @@ $ cd apps/api && uv run pytest tests/unit -q
 
 #### Verify 命令与结果
 
-| 命令                                                                                     | 退出码 | 输出摘要                                                              |
-| ---------------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------- |
-| `cd apps/api && uv run pytest -q`                                                        | 0      | `21 passed in 6.63s`（含 13 单元测试 + 8 集成测试，零警告）           |
-| `cd apps/api && DOCKER_HOST=unix:///nonexistent.sock uv run pytest tests/integration -q` | 1      | `8 errors in 0.89s`（全部 FAIL，包含「需要 Docker 运行时」，无 SKIP） |
-| `cd apps/api && uv run mypy .`                                                           | 0      | `Success: no issues found in 28 source files`                         |
-| `cd apps/api && uv run ruff check .`                                                     | 0      | `All checks passed!`                                                  |
-| `cd apps/api && uv run ruff format --check .`                                            | 0      | `28 files already formatted`                                          |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest -q` | 0 | `21 passed in 6.63s`（含 13 单元测试 + 8 集成测试，零警告） |
+| `cd apps/api && DOCKER_HOST=unix:///nonexistent.sock uv run pytest tests/integration -q` | 1 | `8 errors in 0.89s`（全部 FAIL，包含「需要 Docker 运行时」，无 SKIP） |
+| `cd apps/api && uv run mypy .` | 0 | `Success: no issues found in 28 source files` |
+| `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
+| `cd apps/api && uv run ruff format --check .` | 0 | `28 files already formatted` |
 
 TDD 证据：
 
@@ -111,7 +110,6 @@ E  Failed: 需要 Docker 运行时: Error while fetching server API version: ...
 选用 `postgres:18.7`（apply 时 Docker Hub 上存在的最新 `postgres:18.x` 具体小版本，2026-12-17 核实）。
 
 验证命令：
-
 ```
 $ docker pull postgres:18.7
 Status: Downloaded newer image for postgres:18.7
@@ -131,7 +129,6 @@ arm64
 pytest-asyncio 1.5.0（已安装版本）通过 `__anext__()` 而非 `aclose()` 完成 async generator fixture 的 teardown。
 
 源码证据（`.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py`，第 420–426 行）：
-
 ```python
 async def async_finalizer() -> None:
     try:
@@ -145,19 +142,18 @@ async def async_finalizer() -> None:
 经验性证明：在 `_probe_dispose.py` 中，于 `dispose_session_factory` 调用后写入临时标志文件，随后的测试断言该文件存在。结果：**2 passed**，标志文件存在，`dispose_session_factory` 确实被执行。结论：评审人关于"永远不会到达"的假设有误；但将 disposal 嵌套在内层 `finally` 中仍是正确做法（若 `rollback()` 或 `close()` 抛异常，外层 `finally` 结束后该行依然不会执行）。
 
 **变更内容：**
-
 1. `conftest.py` `db_session`：将 `dispose_session_factory` 嵌入内层 `try/finally`，保证即使 `rollback()` 或 `close()` 失败也必定执行
 2. `postgres.py`：`POSTGRES_IMAGE` 从 `postgres:18.4` 更新为 `postgres:18.7`
 
 **修复后 Verify 命令与结果：**
 
-| 命令                              | 退出码 | 输出摘要                                      |
-| --------------------------------- | ------ | --------------------------------------------- |
-| `cd apps/api && uv run pytest -q` | 0      | `21 passed in 7.98s`，零警告                  |
-| `uv run mypy .`                   | 0      | `Success: no issues found in 28 source files` |
-| `uv run ruff check .`             | 0      | `All checks passed!`                          |
-| `uv run ruff format --check .`    | 0      | `28 files already formatted`                  |
-| `docker ps -a`                    | 0      | 无输出（无残留容器）                          |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest -q` | 0 | `21 passed in 7.98s`，零警告 |
+| `uv run mypy .` | 0 | `Success: no issues found in 28 source files` |
+| `uv run ruff check .` | 0 | `All checks passed!` |
+| `uv run ruff format --check .` | 0 | `28 files already formatted` |
+| `docker ps -a` | 0 | 无输出（无残留容器） |
 
 #### Docker 运行时环境说明
 
@@ -168,11 +164,11 @@ async def async_finalizer() -> None:
 
 #### 实现决策（Agent 自定，记入 decisions）
 
-| 决定                                     | 内容                                                                                         | 原因                                                                                                             |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `get_session` 返回类型                   | `AsyncGenerator[AsyncSession]`（Python 3.14 下 `None` 是默认 SendType，ruff UP043 要求省略） | brief 写 `AsyncIterator`，Python 类型系统中 `AsyncGenerator` 是 `AsyncIterator` 的子类型，mypy 和 FastAPI 均兼容 |
-| 测试用 `LocalBase`                       | `test_db_base.py` 中 `TimestampMixin` 测试使用本地 `DeclarativeBase`，不继承应用 `Base`      | 避免测试模型污染 `Base.metadata`，导致 `alembic check` 报虚假差异                                                |
-| `alembic.ini` 新增 `path_separator = os` | 消除 Alembic 1.20 的 DeprecationWarning                                                      | 保持测试输出零警告                                                                                               |
+| 决定 | 内容 | 原因 |
+|---|---|---|
+| `get_session` 返回类型 | `AsyncGenerator[AsyncSession]`（Python 3.14 下 `None` 是默认 SendType，ruff UP043 要求省略） | brief 写 `AsyncIterator`，Python 类型系统中 `AsyncGenerator` 是 `AsyncIterator` 的子类型，mypy 和 FastAPI 均兼容 |
+| 测试用 `LocalBase` | `test_db_base.py` 中 `TimestampMixin` 测试使用本地 `DeclarativeBase`，不继承应用 `Base` | 避免测试模型污染 `Base.metadata`，导致 `alembic check` 报虚假差异 |
+| `alembic.ini` 新增 `path_separator = os` | 消除 Alembic 1.20 的 DeprecationWarning | 保持测试输出零警告 |
 
 ### Task 3（tasks 3.1）
 
@@ -180,13 +176,13 @@ async def async_finalizer() -> None:
 
 #### Verify 命令与结果
 
-| 命令                                          | 退出码 | 输出摘要                                                  |
-| --------------------------------------------- | ------ | --------------------------------------------------------- |
-| `pnpm --dir apps/web exec vitest run`         | 0      | `1 passed (1), 6 passed (6)`                              |
-| `pnpm --dir apps/web exec tsc --noEmit`       | 0      | 无输出（无错误）                                          |
-| `pnpm --dir apps/web exec eslint .`           | 0      | 仅 Pages directory 告知（非错误；src/app 由 Task 4 创建） |
-| `pnpm --dir apps/web exec prettier --check .` | 0      | `All matched files use Prettier code style!`              |
-| `cd apps/api && uv run pytest tests/unit -q`  | 0      | `13 passed in 3.86s`（后端未受影响）                      |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `1 passed (1), 6 passed (6)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出（无错误） |
+| `pnpm --dir apps/web exec eslint .` | 0 | 仅 Pages directory 告知（非错误；src/app 由 Task 4 创建） |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 3.86s`（后端未受影响） |
 
 #### TDD 证据
 
@@ -269,7 +265,6 @@ ACTIVE : src/components/Good.tsx  ← 非排除目录正常扫描
 ```
 
 ESLint 实际扫描的文件（`eslint . --format json` 文件列表）：
-
 ```
 eslint.config.mjs
 next.config.ts
@@ -281,7 +276,6 @@ vitest.setup.ts
 Prettier `--list-different .` 在格式化后返回空列表（所有文件已符合）。
 
 TypeScript `tsc --noEmit`（listFilesOnly，非 node_modules 且非 .d.ts）：
-
 ```
 apps/web/src/lint-rules.test.ts
 apps/web/next.config.ts
@@ -292,7 +286,6 @@ apps/web/vitest.setup.ts
 Vitest `--reporter=verbose` 只扫描 `src/lint-rules.test.ts`，未进入 `e2e/`、`node_modules/`、`.next/`。
 
 Vitest `test.exclude` 实测（`node --input-type=module` 导入 vitest.config.ts 读取配置）：
-
 ```
 e2e/**
 node_modules/**
@@ -312,7 +305,6 @@ test-results/**
 pnpm 12.29.0 安装 `next@16.5.2`、`vitest@5.1.2` 等时，所有需要平台特定二进制文件的包（`@next/swc-darwin-arm64`、`@img/sharp-darwin-arm64`、`@rolldown/binding-darwin-arm64`）均以预编译的 npm 包形式发布，**没有 `install`、`preinstall`、`postinstall` lifecycle scripts**，因此 pnpm 12 未发出任何「构建脚本需要批准」警告，无需配置 `pnpm.onlyBuiltDependencies`。
 
 验证命令（确认无 install 脚本）：
-
 ```
 $ node -e "
 const pnpmDir = 'apps/web/node_modules/.pnpm';
@@ -330,38 +322,36 @@ TypeScript 6.0 将 `paths` 与 `baseUrl` 组合时报错：`TS5101: Option 'base
 
 体积测量方法：`du -skL apps/web/node_modules/<pkg>`，通过 pnpm 符号链接解析到虚拟存储；仅含该包自身，不含传递依赖。
 
-| 依赖                      | 版本    | 用途                                                                        | 许可证     | 安装体积（本包，不含传递）   |
-| ------------------------- | ------- | --------------------------------------------------------------------------- | ---------- | ---------------------------- |
-| next                      | 16.5.2  | Next.js 框架（App Router）                                                  | MIT        | 218652K（含 SWC 编译二进制） |
-| react                     | 19.3.1  | React UI 库                                                                 | MIT        | 260K                         |
-| react-dom                 | 19.3.1  | React DOM 渲染                                                              | MIT        | 7988K                        |
-| typescript                | 6.0.3   | TypeScript 编译器与类型检查                                                 | Apache-2.0 | 24124K                       |
-| eslint                    | 9.39.5  | Lint 工具                                                                   | MIT        | 3880K                        |
-| eslint-config-next        | 16.5.2  | Next.js ESLint 配置（包含 react, react-hooks, jsx-a11y, typescript-eslint） | MIT        | 80K                          |
-| typescript-eslint         | 8.76.0  | TypeScript ESLint 解析器与规则                                              | MIT        | 100K                         |
-| eslint-plugin-jsx-a11y    | 6.10.2  | 可访问性 lint 规则（arch.md §4 要求）                                       | MIT        | 1328K                        |
-| eslint-plugin-react-hooks | 7.1.1   | React Hooks lint 规则                                                       | MIT        | 4036K                        |
-| prettier                  | 3.10.3  | 代码格式化（arch.md §4）                                                    | MIT        | 11368K                       |
-| vitest                    | 5.1.2   | 前端测试框架（arch.md §5）                                                  | MIT        | 3132K                        |
-| @vitejs/plugin-react      | 6.3.1   | Vitest 中的 React/JSX 支持                                                  | MIT        | 80K                          |
-| @testing-library/react    | 16.3.3  | React 组件测试工具                                                          | MIT        | 384K                         |
-| @testing-library/jest-dom | 8.0.0   | DOM 断言扩展（vitest.setup.ts 引入）                                        | MIT        | 440K                         |
-| jsdom                     | 31.3.0  | Vitest 的浏览器环境模拟                                                     | MIT        | 8820K                        |
-| @types/node               | 26.6.12 | Node.js 类型声明                                                            | MIT        | 2728K                        |
-| @types/react              | 19.3.4  | React 类型声明                                                              | MIT        | 436K                         |
-| @types/react-dom          | 19.3.0  | ReactDOM 类型声明                                                           | MIT        | 80K                          |
+| 依赖 | 版本 | 用途 | 许可证 | 安装体积（本包，不含传递） |
+|---|---|---|---|---|
+| next | 16.5.2 | Next.js 框架（App Router） | MIT | 218652K（含 SWC 编译二进制） |
+| react | 19.3.1 | React UI 库 | MIT | 260K |
+| react-dom | 19.3.1 | React DOM 渲染 | MIT | 7988K |
+| typescript | 6.0.3 | TypeScript 编译器与类型检查 | Apache-2.0 | 24124K |
+| eslint | 9.39.5 | Lint 工具 | MIT | 3880K |
+| eslint-config-next | 16.5.2 | Next.js ESLint 配置（包含 react, react-hooks, jsx-a11y, typescript-eslint） | MIT | 80K |
+| typescript-eslint | 8.76.0 | TypeScript ESLint 解析器与规则 | MIT | 100K |
+| eslint-plugin-jsx-a11y | 6.10.2 | 可访问性 lint 规则（arch.md §4 要求） | MIT | 1328K |
+| eslint-plugin-react-hooks | 7.1.1 | React Hooks lint 规则 | MIT | 4036K |
+| prettier | 3.10.3 | 代码格式化（arch.md §4） | MIT | 11368K |
+| vitest | 5.1.2 | 前端测试框架（arch.md §5） | MIT | 3132K |
+| @vitejs/plugin-react | 6.3.1 | Vitest 中的 React/JSX 支持 | MIT | 80K |
+| @testing-library/react | 16.3.3 | React 组件测试工具 | MIT | 384K |
+| @testing-library/jest-dom | 8.0.0 | DOM 断言扩展（vitest.setup.ts 引入） | MIT | 440K |
+| jsdom | 31.3.0 | Vitest 的浏览器环境模拟 | MIT | 8820K |
+| @types/node | 26.6.12 | Node.js 类型声明 | MIT | 2728K |
+| @types/react | 19.3.4 | React 类型声明 | MIT | 436K |
+| @types/react-dom | 19.3.0 | ReactDOM 类型声明 | MIT | 80K |
 
 apps/web/node_modules/ 总大小：751M（含所有依赖及平台预编译二进制）
 
 #### Fix round 1（2026-12-17，评审后修复）
 
 **修复内容：**
-
 1. `vitest.config.ts` `exclude` 补入 `coverage/**`、`playwright-report/**`、`test-results/**`（D17 要求四个工具都显式排除，原始提交漏掉 Vitest 侧这三项）
 2. 依赖清单体积列填入 `du -skL` 实测值；TypeScript 许可证确认为 `Apache-2.0`，`eslint-config-next` 确认为 `MIT`，移除"apply 时核对"标注
 
 **Vitest `test.exclude` 实测（node one-liner）：**
-
 ```
 $ cd apps/web && node --input-type=module << 'EOF'
 const mod = await import('./vitest.config.ts');
@@ -382,13 +372,13 @@ EOF
 
 **修复后 Verify 命令与结果：**
 
-| 命令                                          | 退出码 | 输出摘要                                     |
-| --------------------------------------------- | ------ | -------------------------------------------- |
-| `pnpm --dir apps/web exec vitest run`         | 0      | `1 passed (1), 6 passed (6)`                 |
-| `pnpm --dir apps/web exec tsc --noEmit`       | 0      | 无输出                                       |
-| `pnpm --dir apps/web exec eslint .`           | 0      | Pages directory 告知（非错误）               |
-| `pnpm --dir apps/web exec prettier --check .` | 0      | `All matched files use Prettier code style!` |
-| `cd apps/api && uv run pytest tests/unit -q`  | 0      | `13 passed in 0.81s`                         |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `1 passed (1), 6 passed (6)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出 |
+| `pnpm --dir apps/web exec eslint .` | 0 | Pages directory 告知（非错误） |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 0.81s` |
 
 ### Task 4（tasks 3.2、3.3）
 
@@ -396,15 +386,15 @@ EOF
 
 #### Verify 命令与结果
 
-| 命令                                                                      | 退出码      | 输出摘要                                                                             |
-| ------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------ |
-| `pnpm --dir apps/web exec vitest run`                                     | 0           | `6 passed (6), 23 passed (23)`（Fix round 1 后，新增 1 个 text-decoration 守卫测试） |
-| `pnpm --dir apps/web exec tsc --noEmit`                                   | 0           | 无输出（无错误）                                                                     |
-| `pnpm --dir apps/web exec eslint .`                                       | 0           | 无输出（无错误）；Pages directory 告知已消失（src/app/ 存在）                        |
-| `pnpm --dir apps/web exec prettier --check .`                             | 0           | `All matched files use Prettier code style!`                                         |
-| `pnpm --dir apps/web build`                                               | 0           | `Route /: ○ Static, /_not-found: ○ Static`；构建成功                                 |
-| 网络字体检查：`grep -r "fonts.googleapis\|fonts.gstatic" apps/web/.next/` | 1（无匹配） | 无输出，构建产物无网络字体请求                                                       |
-| `cd apps/api && uv run pytest tests/unit -q`                              | 0           | `13 passed in 0.76s`（后端未受影响）                                                 |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `6 passed (6), 23 passed (23)`（Fix round 1 后，新增 1 个 text-decoration 守卫测试） |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出（无错误） |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出（无错误）；Pages directory 告知已消失（src/app/ 存在） |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `pnpm --dir apps/web build` | 0 | `Route /: ○ Static, /_not-found: ○ Static`；构建成功 |
+| 网络字体检查：`grep -r "fonts.googleapis\|fonts.gstatic" apps/web/.next/` | 1（无匹配） | 无输出，构建产物无网络字体请求 |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 0.76s`（后端未受影响） |
 
 #### TDD 证据
 
@@ -436,17 +426,17 @@ $ pnpm --dir apps/web exec vitest run
 
 对比度实测（tokens.test.ts 对比度测试，所有组合均通过 ≥ 4.5 / ≥ 3 阈值）：
 
-| 令牌                        | 最差底色（白 8%） | 比值  | 达标 |
-| --------------------------- | ----------------- | ----- | ---- |
-| `--fg`                      | white 8% over bg  | ≥ 12  | ✓    |
-| `--fg-reading`              | white 8% over bg  | ≥ 10  | ✓    |
-| `--fg-2`                    | white 8% over bg  | ≥ 7   | ✓    |
-| `--muted`                   | white 8% over bg  | ≥ 4.5 | ✓    |
-| `--success-text`            | white 8% over bg  | ≥ 5.4 | ✓    |
-| `--warn-text`               | white 8% over bg  | ≥ 6.5 | ✓    |
-| `--danger-text`             | white 8% over bg  | ≥ 4.5 | ✓    |
-| `--accent-on` on `--accent` | —                 | ≥ 15  | ✓    |
-| white on `--border-input`   | white 8% over bg  | ≥ 3.3 | ✓    |
+| 令牌 | 最差底色（白 8%） | 比值 | 达标 |
+|---|---|---|---|
+| `--fg` | white 8% over bg | ≥ 12 | ✓ |
+| `--fg-reading` | white 8% over bg | ≥ 10 | ✓ |
+| `--fg-2` | white 8% over bg | ≥ 7 | ✓ |
+| `--muted` | white 8% over bg | ≥ 4.5 | ✓ |
+| `--success-text` | white 8% over bg | ≥ 5.4 | ✓ |
+| `--warn-text` | white 8% over bg | ≥ 6.5 | ✓ |
+| `--danger-text` | white 8% over bg | ≥ 4.5 | ✓ |
+| `--accent-on` on `--accent` | — | ≥ 15 | ✓ |
+| white on `--border-input` | white 8% over bg | ≥ 3.3 | ✓ |
 
 #### next-env.d.ts 实验（Ruling R7 判定）
 
@@ -467,7 +457,6 @@ $ mv apps/web/next-env.d.ts.bak apps/web/next-env.d.ts
 #### tsconfig.json 变更说明（Next.js 自动重写）
 
 `pnpm build` 触发 Next.js 自动向 `tsconfig.json` 写入：
-
 - `jsx: preserve` → `jsx: react-jsx`（Next.js 要求）
 - 新增：`allowJs: true`、`incremental: true`、`isolatedModules: true`
 - `include` 追加：`.next/types/**/*.ts`、`.next/dev/types/**/*.ts`
@@ -489,13 +478,13 @@ Task 3 遗留的 `src/app/ not found` 信息在创建 `src/app/` 后消失，`es
 
 修复后 Verify（无任何 --testTimeout 标志）：
 
-| 命令                                          | 退出码 | 输出摘要                                       |
-| --------------------------------------------- | ------ | ---------------------------------------------- |
-| `pnpm --dir apps/web exec vitest run`         | 0      | `6 passed (6), 23 passed (23), Duration 3.54s` |
-| `pnpm --dir apps/web exec tsc --noEmit`       | 0      | 无输出                                         |
-| `pnpm --dir apps/web exec eslint .`           | 0      | 无输出                                         |
-| `pnpm --dir apps/web exec prettier --check .` | 0      | `All matched files use Prettier code style!`   |
-| `cd apps/api && uv run pytest tests/unit -q`  | 0      | `13 passed in 0.74s`                           |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `6 passed (6), 23 passed (23), Duration 3.54s` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出 |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出 |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 0.74s` |
 
 #### Fix round 1（2026-12-17，commit 见下）
 
@@ -506,26 +495,24 @@ Task 3 遗留的 `src/app/ not found` 信息在创建 `src/app/` 后消失，`es
 **F2（§2.1/§7 目标尺寸令牌化）**：将 `SiteHeader.module.css` `.siteName` 与 `.navLink` 和 `globals.css` 交互元素规则中的 `1.5rem` 目标尺寸替换为 `var(--space-6)`（`--space-6: 24px`，与 WCAG 2.5.8 相符）。对其余 CSS 文件做了完整 grep（见下）。
 
 其余硬编码值审查：
-
 - `globals.css:13 font-size: 1rem`：html 根字号基准（rem 系统的基础），无对应令牌，非违规。
 - `SiteHeader.module.css:8 border-bottom: 1px solid`：1px 是发丝线边框，无对应间距令牌，非违规。
 - 无其他需修复的 rem/px 值。
 
 **F3（来源记录）**：tokens.css 来源头补全两个 commit 信息：
-
 - `788ce450f`（2026-05-18）：最后一次修改该文件的上游提交。
 - `5898d2fe6`（2026-12-10）：复制时的上游仓库 HEAD（`git rev-parse --short HEAD` 确认；`git diff --stat 5898d2fe6 HEAD -- design-systems/x-ai/tokens.css` 无输出，两者同为当前 HEAD）。
 
 修复后 Verify：
 
-| 命令                                          | 退出码 | 输出摘要                                                                |
-| --------------------------------------------- | ------ | ----------------------------------------------------------------------- |
-| `pnpm --dir apps/web exec vitest run`         | 0      | `6 passed (6), 23 passed (23)`（Fix round 2 后无需 --testTimeout 标志） |
-| `pnpm --dir apps/web exec tsc --noEmit`       | 0      | 无输出                                                                  |
-| `pnpm --dir apps/web exec eslint .`           | 0      | 无输出                                                                  |
-| `pnpm --dir apps/web exec prettier --check .` | 0      | `All matched files use Prettier code style!`                            |
-| `pnpm --dir apps/web build`                   | 0      | `Route /: ○ Static, /_not-found: ○ Static`                              |
-| `cd apps/api && uv run pytest tests/unit -q`  | 0      | `13 passed in 4.41s`                                                    |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `6 passed (6), 23 passed (23)`（Fix round 2 后无需 --testTimeout 标志） |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出 |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出 |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `pnpm --dir apps/web build` | 0 | `Route /: ○ Static, /_not-found: ○ Static` |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 4.41s` |
 
 ### Task 5（tasks 4.1、4.2）
 
@@ -533,18 +520,18 @@ Task 3 遗留的 `src/app/ not found` 信息在创建 `src/app/` 后消失，`es
 
 #### Verify 命令与结果
 
-| 命令                                                                                           | 退出码 | 输出摘要                                      |
-| ---------------------------------------------------------------------------------------------- | ------ | --------------------------------------------- |
-| `cd apps/api && uv run pytest tests/unit/test_openapi.py tests/unit/test_export_openapi.py -q` | 0      | `4 passed in 0.83s`                           |
-| `cd apps/api && uv run pytest -q`                                                              | 0      | `25 passed in 9.95s`（含集成测试，零警告）    |
-| `cd apps/api && uv run mypy .`                                                                 | 0      | `Success: no issues found in 33 source files` |
-| `cd apps/api && uv run ruff check .`                                                           | 0      | `All checks passed!`                          |
-| `cd apps/api && uv run ruff format --check .`                                                  | 0      | `33 files already formatted`                  |
-| `pnpm --dir apps/web exec vitest run src/lib/api-client.test.ts`                               | 0      | `1 passed (1)`                                |
-| `pnpm --dir apps/web exec vitest run`                                                          | 0      | `7 passed (7), 24 passed (24)`                |
-| `pnpm --dir apps/web exec tsc --noEmit`                                                        | 0      | 无输出（含生成目录）                          |
-| `pnpm --dir apps/web exec eslint .`                                                            | 0      | 无输出（`src/lib/api-client/` 被忽略）        |
-| `pnpm --dir apps/web exec prettier --check .`                                                  | 0      | `All matched files use Prettier code style!`  |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest tests/unit/test_openapi.py tests/unit/test_export_openapi.py -q` | 0 | `4 passed in 0.83s` |
+| `cd apps/api && uv run pytest -q` | 0 | `25 passed in 9.95s`（含集成测试，零警告） |
+| `cd apps/api && uv run mypy .` | 0 | `Success: no issues found in 33 source files` |
+| `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
+| `cd apps/api && uv run ruff format --check .` | 0 | `33 files already formatted` |
+| `pnpm --dir apps/web exec vitest run src/lib/api-client.test.ts` | 0 | `1 passed (1)` |
+| `pnpm --dir apps/web exec vitest run` | 0 | `7 passed (7), 24 passed (24)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出（含生成目录） |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出（`src/lib/api-client/` 被忽略） |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
 
 #### TDD 证据
 
@@ -672,18 +659,18 @@ $ git status --porcelain
 
 体积测量方法：`du -skL apps/web/node_modules/@hey-api/openapi-ts`，通过 pnpm 符号链接解析到虚拟存储；仅含该包自身，不含传递依赖。许可证通过 `pnpm view @hey-api/openapi-ts@0.99.0 license` 核对。
 
-| 依赖                | 版本               | 用途                                                                       | 许可证 | 安装体积（本包，不含传递） |
-| ------------------- | ------------------ | -------------------------------------------------------------------------- | ------ | -------------------------- |
-| @hey-api/openapi-ts | 0.99.0（精确锁定） | 从 OpenAPI spec 生成 TypeScript SDK 客户端（arch.md §2 `make api-client`） | MIT    | 3028K                      |
+| 依赖 | 版本 | 用途 | 许可证 | 安装体积（本包，不含传递） |
+|---|---|---|---|---|
+| @hey-api/openapi-ts | 0.99.0（精确锁定） | 从 OpenAPI spec 生成 TypeScript SDK 客户端（arch.md §2 `make api-client`）| MIT | 3028K |
 
 #### openapi-ts.config.ts 配置键说明（版本 0.99.0）
 
-| 键                   | 值                                                                 | 说明                                                         |
-| -------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------ |
-| `input`              | `'../api/openapi.json'`                                            | 本地文件；生成时不联网                                       |
-| `output.path`        | `'src/lib/api-client'`                                             | 生成目录                                                     |
-| `output.postProcess` | `[]`                                                               | 不运行任何格式化或 lint（生成目录已被 ESLint/Prettier 忽略） |
-| `plugins`            | `['@hey-api/client-fetch', '@hey-api/typescript', '@hey-api/sdk']` | fetch 客户端 + TypeScript 类型 + SDK 命名函数                |
+| 键 | 值 | 说明 |
+|---|---|---|
+| `input` | `'../api/openapi.json'` | 本地文件；生成时不联网 |
+| `output.path` | `'src/lib/api-client'` | 生成目录 |
+| `output.postProcess` | `[]` | 不运行任何格式化或 lint（生成目录已被 ESLint/Prettier 忽略） |
+| `plugins` | `['@hey-api/client-fetch', '@hey-api/typescript', '@hey-api/sdk']` | fetch 客户端 + TypeScript 类型 + SDK 命名函数 |
 
 注：`@hey-api/openapi-ts 0.99.0` 不包含遥测收集功能（代码库中搜索无 telemetry 相关字段）。
 
@@ -701,14 +688,14 @@ $ git status --porcelain
 
 **修复后 Verify 命令与结果：**
 
-| 命令                                          | 退出码 | 输出摘要                                           |
-| --------------------------------------------- | ------ | -------------------------------------------------- |
-| `cd apps/api && uv run pytest tests/unit -q`  | 0      | `18 passed in 2.48s`                               |
-| `cd apps/api && uv run pytest -q`             | 0      | `26 passed in 7.84s`（+1 新行为测试）              |
-| `cd apps/api && uv run mypy .`                | 0      | `Success: no issues found in 33 source files`      |
-| `cd apps/api && uv run ruff check .`          | 0      | `All checks passed!`                               |
-| `cd apps/api && uv run ruff format --check .` | 0      | `33 files already formatted`                       |
-| `bash scripts/check-api-contract.sh`          | 0      | `Contract check PASSED: artifacts are up to date.` |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `18 passed in 2.48s` |
+| `cd apps/api && uv run pytest -q` | 0 | `26 passed in 7.84s`（+1 新行为测试） |
+| `cd apps/api && uv run mypy .` | 0 | `Success: no issues found in 33 source files` |
+| `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
+| `cd apps/api && uv run ruff format --check .` | 0 | `33 files already formatted` |
+| `bash scripts/check-api-contract.sh` | 0 | `Contract check PASSED: artifacts are up to date.` |
 
 #### Fix round 2（2026-12-17，评审后修复）
 
@@ -725,13 +712,13 @@ $ git status --porcelain
 
 **修复后 Verify 命令与结果：**
 
-| 命令                                          | 退出码 | 输出摘要                                      |
-| --------------------------------------------- | ------ | --------------------------------------------- |
-| `cd apps/api && uv run pytest tests/unit -q`  | 0      | `18 passed in 0.80s`                          |
-| `cd apps/api && uv run pytest -q`             | 0      | `26 passed in 7.24s`                          |
-| `cd apps/api && uv run mypy .`                | 0      | `Success: no issues found in 33 source files` |
-| `cd apps/api && uv run ruff check .`          | 0      | `All checks passed!`                          |
-| `cd apps/api && uv run ruff format --check .` | 0      | `33 files already formatted`                  |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `18 passed in 0.80s` |
+| `cd apps/api && uv run pytest -q` | 0 | `26 passed in 7.24s` |
+| `cd apps/api && uv run mypy .` | 0 | `Success: no issues found in 33 source files` |
+| `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
+| `cd apps/api && uv run ruff format --check .` | 0 | `33 files already formatted` |
 
 ### Task 9（tasks 6.2）
 
@@ -739,9 +726,9 @@ $ git status --porcelain
 
 #### 工具版本与下载验证
 
-| 工具       | 版本    | 平台         | SHA-256（本机下载后核验）                                          |
-| ---------- | ------- | ------------ | ------------------------------------------------------------------ |
-| gitleaks   | v8.30.1 | darwin_arm64 | `b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5` |
+| 工具 | 版本 | 平台 | SHA-256（本机下载后核验） |
+|---|---|---|---|
+| gitleaks | v8.30.1 | darwin_arm64 | `b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5` |
 | actionlint | v1.7.12 | darwin_arm64 | `aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f` |
 
 下载源：GitHub Releases（`gitleaks/gitleaks`、`rhysd/actionlint`），checksums 文件同一发布页核对，`shasum -a 256 -c` 验证通过（exit 0）。
@@ -751,13 +738,13 @@ CI 工作流硬编码的 linux_x64 checksum（从同一 checksums 文件取得�
 
 #### GitHub Actions 标签存在性验证
 
-| Action                    | 标签  | API 结果                          |
-| ------------------------- | ----- | --------------------------------- |
-| `actions/checkout`        | `v7`  | `refs/tags/v7` 存在               |
-| `actions/setup-node`      | `v7`  | `refs/tags/v7` 存在               |
-| `pnpm/action-setup`       | `v6`  | `refs/tags/v6` 存在               |
-| `astral-sh/setup-uv`      | `v10` | v10.x 系列标签存在（11 个小版本） |
-| `actions/upload-artifact` | `v7`  | `refs/tags/v7` 存在               |
+| Action | 标签 | API 结果 |
+|---|---|---|
+| `actions/checkout` | `v7` | `refs/tags/v7` 存在 |
+| `actions/setup-node` | `v7` | `refs/tags/v7` 存在 |
+| `pnpm/action-setup` | `v6` | `refs/tags/v6` 存在 |
+| `astral-sh/setup-uv` | `v10` | v10.x 系列标签存在（11 个小版本） |
+| `actions/upload-artifact` | `v7` | `refs/tags/v7` 存在 |
 
 验证命令：`curl -s "https://api.github.com/repos/<owner>/<repo>/git/refs/tags/v<N>"`，各返回 `ref` 字段或非空列表。
 
@@ -821,39 +808,37 @@ $ git status --porcelain
 
 #### 最终扫描结果
 
-| 命令                                                                             | 退出码 | 输出摘要                                                               |
-| -------------------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------- |
-| `.superpowers/tools/gitleaks dir . --config .gitleaks.toml --redact --no-banner` | 0      | `scanned ~845393 bytes in 78.8ms, no leaks found`                      |
-| `.superpowers/tools/gitleaks git . --config .gitleaks.toml --redact --no-banner` | 0      | `28 commits scanned, scanned ~17647346 bytes in 2.52s, no leaks found` |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `.superpowers/tools/gitleaks dir . --config .gitleaks.toml --redact --no-banner` | 0 | `scanned ~845393 bytes in 78.8ms, no leaks found` |
+| `.superpowers/tools/gitleaks git . --config .gitleaks.toml --redact --no-banner` | 0 | `28 commits scanned, scanned ~17647346 bytes in 2.52s, no leaks found` |
 
 初次 `git` 扫描发现的假阳性（已用精确 regex 放行）：
 
 **假阳性 1**：RuleID `generic-api-key`，File `openspec/changes/add-account-registration-login/plan.md`，Commit `f78896241908842b53ab30d5aae8eb5b626c77a8`，Secret `eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.stub`
-
 - 判定：存根 JWT（`.stub` 后缀，不含真实签名），`logger.test.ts` 代码示例输入，非生产用途。
 - 处理方式（Fix round 2 更新）：已改用 `regexes` 精确匹配此存根值，不再用 `^openspec/` 路径白名单。
 
 **假阳性 2**：RuleID `aws-access-token`，File `openspec/changes/chore-bootstrap-site/verification.md`，Commit `4512bb53f8d922b750e7fee7c3123f2aeaa24d49`，Secret `AKIAIOSFODNN7TESTKEY`（3 处，第 769、777、779 行）
-
 - 判定：RED 测试阶段在证据文档中使用的假 AWS Key，用于验证 gitleaks 触发行为，非生产密钥。
 - 处理方式：已加入同一 `regexes` 白名单块，精确匹配此字符串。
 
 #### `.gitleaks.toml` 白名单说明（Fix round 2 更新）
 
-| 白名单条目          | 类型                                                                            | 理由                                                                                                                                                   | 有实际发现支撑 |
-| ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
-| SDD internal        | 路径：`^\.worktrees/`、`^\.superpowers/`、`^\.sdd/`、`^\.claude/`、`^\.agents/` | D17 要求；RED 测试确认 `.sdd/` 路径触发                                                                                                                | ✅ RED 测试    |
-| Next.js build cache | 路径：`^apps/web/\.next/`                                                       | `dir` 扫描中 8 处 `generic-api-key` 均来自 `.next/` 自动生成文件（gitignore 已忽略，不入库；仅本地 `gitleaks dir` 扫描涉及，CI 扫描 git 历史不受影响） | ✅ RED 扫描    |
-| 文档存根/测试令牌   | regex：`eyJhbGciOiJub25lIn0\.eyJzdWIiOiIxIn0\.stub`、`AKIAIOSFODNN7TESTKEY`     | 精确匹配两个已识别的文档假阳性；`^openspec/` 路径白名单已移除（范围过宽）                                                                              | ✅ git 扫描    |
+| 白名单条目 | 类型 | 理由 | 有实际发现支撑 |
+|---|---|---|---|
+| SDD internal | 路径：`^\.worktrees/`、`^\.superpowers/`、`^\.sdd/`、`^\.claude/`、`^\.agents/` | D17 要求；RED 测试确认 `.sdd/` 路径触发 | ✅ RED 测试 |
+| Next.js build cache | 路径：`^apps/web/\.next/` | `dir` 扫描中 8 处 `generic-api-key` 均来自 `.next/` 自动生成文件（gitignore 已忽略，不入库；仅本地 `gitleaks dir` 扫描涉及，CI 扫描 git 历史不受影响） | ✅ RED 扫描 |
+| 文档存根/测试令牌 | regex：`eyJhbGciOiJub25lIn0\.eyJzdWIiOiIxIn0\.stub`、`AKIAIOSFODNN7TESTKEY` | 精确匹配两个已识别的文档假阳性；`^openspec/` 路径白名单已移除（范围过宽） | ✅ git 扫描 |
 
 **未添加**：`docker-compose.yml` 的 `curryxu` 占位口令——该文件尚不存在（Tasks 6–8 待完成）。`curryxu` 是低熵纯小写字符串，预计不触发 gitleaks 默认规则，待 `docker-compose.yml` 加入后以实跑结果为准；若有误报再补白名单。
 
 #### actionlint 验证
 
-| 命令                                                            | 退出码 | 输出摘要         |
-| --------------------------------------------------------------- | ------ | ---------------- |
-| `.superpowers/tools/actionlint .github/workflows/ci.yml`        | 0      | 无输出（无问题） |
-| `.superpowers/tools/actionlint .github/workflows/sdd-check.yml` | 0      | 无输出（无问题） |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `.superpowers/tools/actionlint .github/workflows/ci.yml` | 0 | 无输出（无问题） |
+| `.superpowers/tools/actionlint .github/workflows/sdd-check.yml` | 0 | 无输出（无问题） |
 
 #### pip-audit 结果
 
@@ -870,15 +855,15 @@ exit: 0
 
 初次运行发现 7 个漏洞（1 moderate, 5 high, 1 critical），全部来自 `@hey-api/openapi-ts@0.99.0` 传递依赖：
 
-| 包            | 版本  | 漏洞 ID             | 严重度   | 路径                                      |
-| ------------- | ----- | ------------------- | -------- | ----------------------------------------- |
-| `cross-spawn` | 7.0.6 | GHSA-ghv9-86vm-4v8m | critical | `@hey-api/shared>cross-spawn`             |
-| `cross-spawn` | 7.0.6 | GHSA-m6qr-m48x-3xhh | high     | 同上                                      |
-| `cross-spawn` | 7.0.6 | GHSA-w3gc-668g-rf8f | high     | 同上                                      |
-| `js-yaml`     | 4.2.0 | GHSA-52cp-r559-cp3m | high     | `@hey-api/json-schema-ref-parser>js-yaml` |
-| `js-yaml`     | 4.2.0 | GHSA-5p4m-2wfm-xmqj | high     | 同上                                      |
-| `js-yaml`     | 4.2.0 | GHSA-2883-xcg3-v3hh | high     | 同上                                      |
-| `semver`      | 7.8.4 | GHSA-rfgr-cjwv-66j6 | moderate | `@hey-api/shared>semver`                  |
+| 包 | 版本 | 漏洞 ID | 严重度 | 路径 |
+|---|---|---|---|---|
+| `cross-spawn` | 7.0.6 | GHSA-ghv9-86vm-4v8m | critical | `@hey-api/shared>cross-spawn` |
+| `cross-spawn` | 7.0.6 | GHSA-m6qr-m48x-3xhh | high | 同上 |
+| `cross-spawn` | 7.0.6 | GHSA-w3gc-668g-rf8f | high | 同上 |
+| `js-yaml` | 4.2.0 | GHSA-52cp-r559-cp3m | high | `@hey-api/json-schema-ref-parser>js-yaml` |
+| `js-yaml` | 4.2.0 | GHSA-5p4m-2wfm-xmqj | high | 同上 |
+| `js-yaml` | 4.2.0 | GHSA-2883-xcg3-v3hh | high | 同上 |
+| `semver` | 7.8.4 | GHSA-rfgr-cjwv-66j6 | moderate | `@hey-api/shared>semver` |
 
 #### Fix round 1：pnpm overrides 修补传递依赖（2026-12-17）
 
@@ -886,13 +871,12 @@ exit: 0
 
 ```yaml
 overrides:
-  "@hey-api/shared>cross-spawn": ">=7.1.1"
-  "@hey-api/json-schema-ref-parser>js-yaml": ">=4.3.2 <5"
-  "@hey-api/shared>semver": ">=7.8.6"
+  '@hey-api/shared>cross-spawn': '>=7.1.1'
+  '@hey-api/json-schema-ref-parser>js-yaml': '>=4.3.2 <5'
+  '@hey-api/shared>semver': '>=7.8.6'
 ```
 
 **选择器分析（`pnpm --dir apps/web why cross-spawn/js-yaml/semver`）**：
-
 - `cross-spawn 7.0.6` 仅来自 `@hey-api/shared@0.5.0`；`cross-spawn 7.1.2` 来自 `eslint` 路径（已安全）
 - `js-yaml 4.2.0` 来自 `@hey-api/json-schema-ref-parser@1.4.4`（由 `@hey-api/openapi-ts` 与 `@hey-api/shared` 共享）；`js-yaml 4.3.3` 来自 `eslint` 路径（已安全）；无 3.x 依赖方，`<5` 仅防止意外提升到 5.x
 - `semver 7.8.4` 仅来自 `@hey-api/shared@0.5.0`；`semver 6.3.2` 来自 babel（6.x，不受此 override 影响）；`semver 7.8.6` 已在 lockfile 中（来自其他路径）
@@ -905,33 +889,33 @@ overrides:
 
 **证据命令**：
 
-| 命令                                            | 退出码 | 输出摘要                                             |
-| ----------------------------------------------- | ------ | ---------------------------------------------------- |
-| `pnpm --dir apps/web install --frozen-lockfile` | 0      | `Lockfile is up to date, resolution step is skipped` |
-| `pnpm --dir apps/web audit --audit-level=high`  | 0      | `No known vulnerabilities found`                     |
-| `pnpm --dir apps/web audit`（无 level 过滤）    | 0      | `No known vulnerabilities found`                     |
-| `bash scripts/check-api-contract.sh`            | 0      | `Contract check PASSED: artifacts are up to date.`   |
-| `pnpm --dir apps/web exec vitest run`           | 0      | `7 passed (7), 24 passed (24)`                       |
-| `pnpm --dir apps/web exec tsc --noEmit`         | 0      | 无输出                                               |
-| `pnpm --dir apps/web exec eslint .`             | 0      | 无输出                                               |
-| `pnpm --dir apps/web exec prettier --check .`   | 0      | `All matched files use Prettier code style!`         |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web install --frozen-lockfile` | 0 | `Lockfile is up to date, resolution step is skipped` |
+| `pnpm --dir apps/web audit --audit-level=high` | 0 | `No known vulnerabilities found` |
+| `pnpm --dir apps/web audit`（无 level 过滤） | 0 | `No known vulnerabilities found` |
+| `bash scripts/check-api-contract.sh` | 0 | `Contract check PASSED: artifacts are up to date.` |
+| `pnpm --dir apps/web exec vitest run` | 0 | `7 passed (7), 24 passed (24)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出 |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出 |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
 
 **后续**：当 `@hey-api/openapi-ts` 升级至自带修复传递依赖的版本后，`apps/web/pnpm-workspace.yaml` 的 overrides 应同步移除（该包的 CHANGELOG 会说明何时不再需要这些 overrides）。
 
 #### D17 排除目录合规检查
 
-| 工具       | 配置文件                                          | 已配置的排除目录                                                                                                                                                                                                   | D17 要求                                                                                             | 合规 |
-| ---------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ---- |
-| ruff       | `apps/api/pyproject.toml` `[tool.ruff] exclude`   | `.venv`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`, `__pycache__`, `.mypy_cache`, `.ruff_cache`, `.pytest_cache`, `dist`, `build`                                                                 | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`，另排除 `.venv`、缓存                     | ✅   |
-| mypy       | `apps/api/pyproject.toml` `[tool.mypy] exclude`   | `\.venv`, `\.worktrees`, `\.superpowers`, `\.sdd`, `\.claude`, `\.agents`, `__pycache__` 等                                                                                                                        | 同 ruff                                                                                              | ✅   |
-| pytest     | `apps/api/pyproject.toml` `testpaths = ["tests"]` | 仅扫描 `tests/` 子目录，`apps/api` 外的路径自然不涉及                                                                                                                                                              | `testpaths` 隐式排除根目录外路径                                                                     | ✅   |
-| tsc        | `apps/web/tsconfig.json` `exclude`                | `node_modules`, `.next`, `coverage`, `playwright-report`, `test-results`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`                                                                               | `.worktrees`, `.superpowers`, `.sdd`, `.claude`；建议 `.agents`, `node_modules`, `.next`, `coverage` | ✅   |
-| ESLint     | `apps/web/eslint.config.mjs` `ignores`            | `node_modules/**`, `.next/**`, `coverage/**`, `playwright-report/**`, `test-results/**`, `src/lib/api-client/**`, `.worktrees/**`, `.superpowers/**`, `.sdd/**`, `.claude/**`, `.agents/**`                        | 同上（含 `src/lib/api-client`）                                                                      | ✅   |
-| Prettier   | `apps/web/.prettierignore`                        | `node_modules`, `.next`, `next-env.d.ts`, `coverage`, `playwright-report`, `test-results`, `src/lib/api-client`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`                                        | 同上                                                                                                 | ✅   |
-| Vitest     | `apps/web/vitest.config.ts` `exclude`             | `e2e/**`, `node_modules/**`, `.next/**`, `coverage/**`, `playwright-report/**`, `test-results/**`, `.worktrees/**`, `.superpowers/**`, `.sdd/**`, `.claude/**`, `.agents/**`                                       | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`；建议 `node_modules`, `.next`, `coverage` | ✅   |
-| gitleaks   | `.gitleaks.toml` `[[allowlists]]`                 | `^\.worktrees/`, `^\.superpowers/`, `^\.sdd/`, `^\.claude/`, `^\.agents/`（D17 要求）；另加路径 `^apps/web/\.next/`（本地扫描去噪）；另加 regex 精确放行 2 个文档存根/测试令牌（不再使用 `^openspec/` 路径白名单） | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`                                           | ✅   |
-| pip-audit  | 命令 `uv export --frozen --no-dev --no-hashes`    | 仅扫描 `apps/api` 的运行时依赖锁文件                                                                                                                                                                               | 仅作用于各自 `apps/*`                                                                                | ✅   |
-| pnpm audit | 命令 `pnpm --dir apps/web audit`                  | 仅扫描 `apps/web` 的依赖                                                                                                                                                                                           | 同上                                                                                                 | ✅   |
+| 工具 | 配置文件 | 已配置的排除目录 | D17 要求 | 合规 |
+|---|---|---|---|---|
+| ruff | `apps/api/pyproject.toml` `[tool.ruff] exclude` | `.venv`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`, `__pycache__`, `.mypy_cache`, `.ruff_cache`, `.pytest_cache`, `dist`, `build` | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`，另排除 `.venv`、缓存 | ✅ |
+| mypy | `apps/api/pyproject.toml` `[tool.mypy] exclude` | `\.venv`, `\.worktrees`, `\.superpowers`, `\.sdd`, `\.claude`, `\.agents`, `__pycache__` 等 | 同 ruff | ✅ |
+| pytest | `apps/api/pyproject.toml` `testpaths = ["tests"]` | 仅扫描 `tests/` 子目录，`apps/api` 外的路径自然不涉及 | `testpaths` 隐式排除根目录外路径 | ✅ |
+| tsc | `apps/web/tsconfig.json` `exclude` | `node_modules`, `.next`, `coverage`, `playwright-report`, `test-results`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents` | `.worktrees`, `.superpowers`, `.sdd`, `.claude`；建议 `.agents`, `node_modules`, `.next`, `coverage` | ✅ |
+| ESLint | `apps/web/eslint.config.mjs` `ignores` | `node_modules/**`, `.next/**`, `coverage/**`, `playwright-report/**`, `test-results/**`, `src/lib/api-client/**`, `.worktrees/**`, `.superpowers/**`, `.sdd/**`, `.claude/**`, `.agents/**` | 同上（含 `src/lib/api-client`） | ✅ |
+| Prettier | `apps/web/.prettierignore` | `node_modules`, `.next`, `next-env.d.ts`, `coverage`, `playwright-report`, `test-results`, `src/lib/api-client`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents` | 同上 | ✅ |
+| Vitest | `apps/web/vitest.config.ts` `exclude` | `e2e/**`, `node_modules/**`, `.next/**`, `coverage/**`, `playwright-report/**`, `test-results/**`, `.worktrees/**`, `.superpowers/**`, `.sdd/**`, `.claude/**`, `.agents/**` | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`；建议 `node_modules`, `.next`, `coverage` | ✅ |
+| gitleaks | `.gitleaks.toml` `[[allowlists]]` | `^\.worktrees/`, `^\.superpowers/`, `^\.sdd/`, `^\.claude/`, `^\.agents/`（D17 要求）；另加路径 `^apps/web/\.next/`（本地扫描去噪）；另加 regex 精确放行 2 个文档存根/测试令牌（不再使用 `^openspec/` 路径白名单） | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents` | ✅ |
+| pip-audit | 命令 `uv export --frozen --no-dev --no-hashes` | 仅扫描 `apps/api` 的运行时依赖锁文件 | 仅作用于各自 `apps/*` | ✅ |
+| pnpm audit | 命令 `pnpm --dir apps/web audit` | 仅扫描 `apps/web` 的依赖 | 同上 | ✅ |
 
 #### Fix round 2：收窄 gitleaks openspec 目录白名单（2026-12-17，Ruling R14）
 
@@ -941,12 +925,12 @@ overrides:
 
 **证据命令**：
 
-| 命令                                                                                                                                       | 退出码         | 输出摘要                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | -------------- | ------------------------------------------------------ |
-| `gitleaks git . --config .gitleaks.toml --redact --no-banner`                                                                              | 0              | `30 commits scanned, no leaks found`                   |
-| `gitleaks dir . --config .gitleaks.toml --redact --no-banner`                                                                              | 0              | `no leaks found`                                       |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `gitleaks git . --config .gitleaks.toml --redact --no-banner` | 0 | `30 commits scanned, no leaks found` |
+| `gitleaks dir . --config .gitleaks.toml --redact --no-banner` | 0 | `no leaks found` |
 | 窄证明：`echo 'AWS_ACCESS_KEY_ID=AKIAIOSFODNN7DIFFKEY' > openspec/.../test-narrow-proof.txt` 然后 `gitleaks dir . --config .gitleaks.toml` | 1（exit 非 0） | `leaks found: 1`（不同假 Key 在 openspec/ 下仍被报告） |
-| `actionlint .github/workflows/ci.yml`                                                                                                      | 0              | 无输出（无问题）                                       |
+| `actionlint .github/workflows/ci.yml` | 0 | 无输出（无问题） |
 
 临时文件已删除，`git status` 仅显示 `.gitleaks.toml` modified。
 
@@ -984,26 +968,25 @@ tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV
 ```
 
 各测试确认可失败：
-
 - `test_compose__postgres镜像与集成夹具一致`：临时把 `POSTGRES_IMAGE` 改为 `postgres:17.0` 会导致断言失败（`image: postgres:17.0 未找到`）。
 - `test_compose__不含邮件相关服务`：在 compose 文件中加入 `smtp_host: ...` 会触发 smtp 检查失败。
 - `test_compose__api与migrate设置APP_ENV为local`：删除一处 `APP_ENV: local` 使计数变为 1，断言 `>= 2` 失败。
 
 #### Verify 命令与结果（可离线运行部分）
 
-| 命令                                                              | 退出码 | 输出摘要                                                              |
-| ----------------------------------------------------------------- | ------ | --------------------------------------------------------------------- |
-| `uv run pytest tests/unit/test_compose_consistency.py -q`         | 0      | `3 passed in 0.40s`                                                   |
-| `docker compose config --services`（默认 profile）                | 0      | `postgres`（仅 postgres）                                             |
-| `docker compose --profile full config --services`                 | 0      | `postgres`, `migrate`, `api`（恰好三个）                              |
-| `docker compose --profile full config \| grep APP_ENV`            | 0      | 两行 `APP_ENV: local`（api 与 migrate 各一）                          |
-| `POSTGRES_PORT=5433 docker compose up -d --wait postgres`         | 0      | `Container curryxu-postgres-1 Healthy`（使用 postgres:18.7 缓存镜像） |
-| `docker exec curryxu-postgres-1 pg_isready -U curryxu -d curryxu` | 0      | `/var/run/postgresql:5432 - accepting connections`                    |
-| `docker compose down -v` 后 `docker ps -a` / `docker volume ls`   | 0      | 无任何 curryxu 相关容器与卷残留                                       |
-| `uv run pytest -q`（全量后端测试）                                | 0      | `29 passed in 6.78s`                                                  |
-| `uv run mypy .`                                                   | 0      | `Success: no issues found in 34 source files`                         |
-| `uv run ruff check .`                                             | 0      | `All checks passed!`                                                  |
-| `uv run ruff format --check .`                                    | 0      | `34 files already formatted`                                          |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `uv run pytest tests/unit/test_compose_consistency.py -q` | 0 | `3 passed in 0.40s` |
+| `docker compose config --services`（默认 profile） | 0 | `postgres`（仅 postgres） |
+| `docker compose --profile full config --services` | 0 | `postgres`, `migrate`, `api`（恰好三个） |
+| `docker compose --profile full config \| grep APP_ENV` | 0 | 两行 `APP_ENV: local`（api 与 migrate 各一） |
+| `POSTGRES_PORT=5433 docker compose up -d --wait postgres` | 0 | `Container curryxu-postgres-1 Healthy`（使用 postgres:18.7 缓存镜像） |
+| `docker exec curryxu-postgres-1 pg_isready -U curryxu -d curryxu` | 0 | `/var/run/postgresql:5432 - accepting connections` |
+| `docker compose down -v` 后 `docker ps -a` / `docker volume ls` | 0 | 无任何 curryxu 相关容器与卷残留 |
+| `uv run pytest -q`（全量后端测试） | 0 | `29 passed in 6.78s` |
+| `uv run mypy .` | 0 | `Success: no issues found in 34 source files` |
+| `uv run ruff check .` | 0 | `All checks passed!` |
+| `uv run ruff format --check .` | 0 | `34 files already formatted` |
 
 #### postgres:18+ 卷挂载说明
 
@@ -1056,18 +1039,18 @@ $ kill $UVPID; lsof -i :8000 → port 8000 clear（无残留进程）
 
 逐项对照 brief 第 6 点：
 
-| 检查项                                                                       | 结果                                                                                                  |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| 构建上下文路径（`apps/api`）与 COPY 源均存在                                 | ✅ `pyproject.toml`、`uv.lock`、`.python-version`、`app/`、`alembic/`、`alembic.ini` 均在 `apps/api/` |
-| `.dockerignore` 未排除 Dockerfile 需要的文件                                 | ✅ 排除的是 `.venv`、`__pycache__`、`tests`、`scripts`、`openapi.json`；上述源文件均未排除            |
-| `uv sync --frozen --no-dev`（`package=false` 下无需 `--no-install-project`） | ✅                                                                                                    |
-| `UV_PYTHON_DOWNLOADS=never` / `UV_LINK_MODE=copy`                            | ✅ 两者均已设置                                                                                       |
-| `UV_PROJECT_ENVIRONMENT=/app/.venv` / `PATH="/app/.venv/bin:$PATH"`          | ✅                                                                                                    |
-| 非 root 用户（uid 10001）可读 `.venv` 与 `alembic.ini`                       | ✅ 文件默认 644/755，appuser 世界可读                                                                 |
-| 健康检查用 Python stdlib `/readyz`                                           | ✅ `urllib.request.urlopen('http://localhost:8000/readyz')`                                           |
-| CMD 为 JSON 数组形式                                                         | ✅ `CMD ["uvicorn", ...]`                                                                             |
-| 无 `latest` tag（builder `python:3.14-slim`、uv `0.13.15`）                  | ✅                                                                                                    |
-| 运行阶段与 builder 阶段同用 `python:3.14-slim`（相同 CPython 小版本）        | ✅                                                                                                    |
+| 检查项 | 结果 |
+|---|---|
+| 构建上下文路径（`apps/api`）与 COPY 源均存在 | ✅ `pyproject.toml`、`uv.lock`、`.python-version`、`app/`、`alembic/`、`alembic.ini` 均在 `apps/api/` |
+| `.dockerignore` 未排除 Dockerfile 需要的文件 | ✅ 排除的是 `.venv`、`__pycache__`、`tests`、`scripts`、`openapi.json`；上述源文件均未排除 |
+| `uv sync --frozen --no-dev`（`package=false` 下无需 `--no-install-project`） | ✅ |
+| `UV_PYTHON_DOWNLOADS=never` / `UV_LINK_MODE=copy` | ✅ 两者均已设置 |
+| `UV_PROJECT_ENVIRONMENT=/app/.venv` / `PATH="/app/.venv/bin:$PATH"` | ✅ |
+| 非 root 用户（uid 10001）可读 `.venv` 与 `alembic.ini` | ✅ 文件默认 644/755，appuser 世界可读 |
+| 健康检查用 Python stdlib `/readyz` | ✅ `urllib.request.urlopen('http://localhost:8000/readyz')` |
+| CMD 为 JSON 数组形式 | ✅ `CMD ["uvicorn", ...]` |
+| 无 `latest` tag（builder `python:3.14-slim`、uv `0.13.15`） | ✅ |
+| 运行阶段与 builder 阶段同用 `python:3.14-slim`（相同 CPython 小版本） | ✅ |
 
 #### hadolint 未能下载（环境阻塞）
 
@@ -1181,13 +1164,13 @@ tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV
 
 #### Fix round 1 全量质量门禁
 
-| 命令                              | 退出码 | 输出摘要                                                   |
-| --------------------------------- | ------ | ---------------------------------------------------------- |
-| `cd apps/api && uv run pytest -q` | 0      | `21 passed, 8 errors`（8 个集成错误为预存，需运行中的 DB） |
-| `uv run mypy .`                   | 0      | `Success: no issues found in 34 source files`              |
-| `uv run ruff check .`             | 0      | `All checks passed!`                                       |
-| `uv run ruff format --check .`    | 0      | `34 files already formatted`                               |
-| `docker compose config --quiet`   | 0      | 无输出（compose 文件可正常解析）                           |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest -q` | 0 | `21 passed, 8 errors`（8 个集成错误为预存，需运行中的 DB） |
+| `uv run mypy .` | 0 | `Success: no issues found in 34 source files` |
+| `uv run ruff check .` | 0 | `All checks passed!` |
+| `uv run ruff format --check .` | 0 | `34 files already formatted` |
+| `docker compose config --quiet` | 0 | 无输出（compose 文件可正常解析） |
 
 ### Task 7（tasks 5.2）
 
@@ -1265,15 +1248,15 @@ EXIT: 0
 
 #### 逐目标实跑（worktree，postgres 在 5433 端口运行）
 
-| 命令                                             | 退出码 | 输出摘要                                                                               |
-| ------------------------------------------------ | ------ | -------------------------------------------------------------------------------------- |
-| `make api-contract`                              | 0      | `Contract check PASSED: artifacts are up to date.`                                     |
-| `make lint`                                      | 0      | `All checks passed!`（ruff）；`All matched files use Prettier code style!`（prettier） |
-| `make typecheck`                                 | 0      | `Success: no issues found in 34 source files`（mypy）；无输出（tsc）                   |
-| `make test`                                      | 0      | `29 passed in 10.78s`（pytest）；`7 passed (7), 24 passed (24)`（vitest）              |
-| `POSTGRES_PORT=5433 make migrate`                | 0      | `Running upgrade  -> 0001, baseline`                                                   |
-| `make api-client`                                | 0      | `@hey-api/openapi-ts v0.99.0 ✓ ./src/lib/api-client · 4 files`                         |
-| `pnpm --dir apps/web build`（build 的 web 半段） | 0      | `Route /: ○ Static, /_not-found: ○ Static；Generating static pages (3/3)`              |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `make api-contract` | 0 | `Contract check PASSED: artifacts are up to date.` |
+| `make lint` | 0 | `All checks passed!`（ruff）；`All matched files use Prettier code style!`（prettier） |
+| `make typecheck` | 0 | `Success: no issues found in 34 source files`（mypy）；无输出（tsc） |
+| `make test` | 0 | `29 passed in 10.78s`（pytest）；`7 passed (7), 24 passed (24)`（vitest） |
+| `POSTGRES_PORT=5433 make migrate` | 0 | `Running upgrade  -> 0001, baseline` |
+| `make api-client` | 0 | `@hey-api/openapi-ts v0.99.0 ✓ ./src/lib/api-client · 4 files` |
+| `pnpm --dir apps/web build`（build 的 web 半段） | 0 | `Route /: ○ Static, /_not-found: ○ Static；Generating static pages (3/3)` |
 
 #### make build — web 段通过，docker build 阻塞（TLS）
 
@@ -1317,31 +1300,30 @@ EXIT: 0
 
 #### Agent 决定记录
 
-| 决定                       | 内容                                                                                               | 原因                                                               |
-| -------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 默认目标                   | `check`（`.DEFAULT_GOAL := check`，第一个目标即 `check`，bare `make` 运行绿灯）                    | arch.md §2「绿灯 = make check」；对开发者最无歧义的默认行为        |
-| `DATABASE_URL` 推导        | 从 `POSTGRES_PORT` 推导：`postgresql+psycopg://curryxu:curryxu@localhost:$(POSTGRES_PORT)/curryxu` | 任务要求；使 `POSTGRES_PORT=5433 make dev` 无需另传 `DATABASE_URL` |
-| uvicorn `--host 127.0.0.1` | API 只绑本地回环，不对局域网暴露                                                                   | 本地开发安全惯例；Next.js dev 通过 localhost 代理                  |
+| 决定 | 内容 | 原因 |
+|---|---|---|
+| 默认目标 | `check`（`.DEFAULT_GOAL := check`，第一个目标即 `check`，bare `make` 运行绿灯） | arch.md §2「绿灯 = make check」；对开发者最无歧义的默认行为 |
+| `DATABASE_URL` 推导 | 从 `POSTGRES_PORT` 推导：`postgresql+psycopg://curryxu:curryxu@localhost:$(POSTGRES_PORT)/curryxu` | 任务要求；使 `POSTGRES_PORT=5433 make dev` 无需另传 `DATABASE_URL` |
+| uvicorn `--host 127.0.0.1` | API 只绑本地回环，不对局域网暴露 | 本地开发安全惯例；Next.js dev 通过 localhost 代理 |
 
 #### 干净检出验证（clean-clone，commit 9623d11 后运行）
 
 克隆路径：`$(mktemp -d)/curryxu-clean`（`/var/folders/bt/.../curryxu-clean`），已在验证后删除。
 
 安装步骤：
-
 - `cd apps/api && uv sync --frozen` → `Installed 71 packages in 283ms`，exit 0
 - `pnpm --dir apps/web install --frozen-lockfile` → `Lockfile is up to date ... Done in 2.2s`，exit 0
 
-| 命令                              | 退出码 | 输出摘要                                                                         |
-| --------------------------------- | ------ | -------------------------------------------------------------------------------- |
-| `make api-contract`               | 0      | `Contract check PASSED: artifacts are up to date.`                               |
-| `make lint`                       | 0      | ruff `All checks passed!`；prettier `All matched files use Prettier code style!` |
-| `make typecheck`                  | 0      | mypy `Success: no issues found in 34 source files`；tsc 无输出                   |
-| `make test`                       | 0      | `29 passed in 17.92s`（pytest）；`7 passed (7), 24 passed (24)`（vitest）        |
-| `POSTGRES_PORT=5433 make migrate` | 0      | `Will assume transactional DDL.`（no-op：已 head）                               |
-| `make api-client`                 | 0      | `@hey-api/openapi-ts v0.99.0 ✓ ./src/lib/api-client · 4 files`                   |
-| `pnpm --dir apps/web build`       | 0      | `Route /: ○ Static, /_not-found: ○ Static`（Generating 3/3）                     |
-| `make build`                      | 2      | web 段通过（同上），docker build 以 x509 TLS 失败（同 worktree 实测）            |
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `make api-contract` | 0 | `Contract check PASSED: artifacts are up to date.` |
+| `make lint` | 0 | ruff `All checks passed!`；prettier `All matched files use Prettier code style!` |
+| `make typecheck` | 0 | mypy `Success: no issues found in 34 source files`；tsc 无输出 |
+| `make test` | 0 | `29 passed in 17.92s`（pytest）；`7 passed (7), 24 passed (24)`（vitest） |
+| `POSTGRES_PORT=5433 make migrate` | 0 | `Will assume transactional DDL.`（no-op：已 head） |
+| `make api-client` | 0 | `@hey-api/openapi-ts v0.99.0 ✓ ./src/lib/api-client · 4 files` |
+| `pnpm --dir apps/web build` | 0 | `Route /: ○ Static, /_not-found: ○ Static`（Generating 3/3） |
+| `make build` | 2 | web 段通过（同上），docker build 以 x509 TLS 失败（同 worktree 实测） |
 
 clean-clone 未发现真实缺陷（可执行位、依赖、脚本解析均正常）。克隆已删除（`rm -rf`）。
 
@@ -1477,7 +1459,6 @@ postgres: curryxu-postgres-1 Up (healthy) on 0.0.0.0:5433 ✓
 修复：`git rm --cached`，根 `.gitignore` 加 `next-env.d.ts`。
 
 tsc 验证（clean-clone，commit b556b71，依赖已装，无任何 build/dev 运行）：
-
 ```
 $ pnpm --dir apps/web exec tsc --noEmit
 EXIT: 0   # 无 next-env.d.ts，仍通过
@@ -1494,17 +1475,14 @@ EXIT: 0   # (tsc 同上)
 修复：`apps/web/next.config.ts` 加 `agentRules: false, experimental: { agentUpgrade: false }`，删除已生成的文件。
 
 dev log 相关行（`next.config.ts` 生效后）：
-
 ```
 ✓ Running next.config.ts took 101ms
 - Experiments (use with caution):
   ⨯ agentUpgrade
 ```
-
 （`⨯ agentUpgrade` 表示 agentUpgrade 已被设为 false，Next 认为这是"不常见但合法"的 experimental 值）
 
 验证（clone + worktree 各一次）：
-
 ```
 # clone (port 3001), start → GET / 200, stop → git status clean
 # ls apps/web/AGENTS.md → not present (good)
@@ -1834,14 +1812,125 @@ Error: Process from config.webServer exited early.
 | `pnpm --dir apps/web exec prettier --check .` | 0      | `All matched files use Prettier code style!` |
 | `make -n e2e`                                 | 0      | `E2E_ARGS="" scripts/e2e.sh`                 |
 
-## OpenSpec Verify
+### Task 8 Fix round 2（2026-12-17）
 
+#### 修复内容
+
+四项评审遗留问题：
+
+1. **信号证明补充成功路径**（small gap）：增加场景 E（全部步骤成功 → exit 0，teardown 一次，pnpm 步骤按序执行）。
+2. **六个首页测试复跑**（OPEN 3a）：`pnpm --dir apps/web build` + 六个 `首页__` 测试全部通过。
+3. **真实占用端口证明**（OPEN 3b）：用真实 `next start --port 3100` 占用端口，运行单测，展示 Playwright 的真实错误信息。
+4. **还原非 Task 8 范围改动**（OPEN 4）：54b271d 对 verification.md 整体运行了 `apps/web/node_modules/.bin/prettier --write`，格式化了 Task 8 以外的全部段落。本次提交将 Task 8 以外的内容还原为 cf4e1e1 原始内容；Task 8 小节本身保留当前格式。
+
+Prettier 范围确认：`.prettierignore` 位于 `apps/web/`，仅对在 `apps/web/` 目录下运行的 Prettier 生效。`openspec/` 下的文件不受其约束；以后不在仓库根目录对 `openspec/` 文件运行 Prettier。
+
+#### 六个首页测试复跑（reuseExistingServer: false）
+
+```
+$ pnpm --dir apps/web build
+✓ Generating static pages using 4 workers (3/3) in 61ms
+Route (app)
+┌ ○ /
+└ ○ /_not-found
+○  (Static)  prerendered as static content
+EXIT: 0
+
+$ pnpm --dir apps/web exec playwright test --grep "首页__" --reporter=list
+[WebServer] ▲ Next.js 16.5.2
+[WebServer] - Local:         http://localhost:3100
+[WebServer] ✓ Ready in 241ms
+Running 6 tests using 1 worker
+  ✓  1 [chromium] › e2e/smoke.spec.ts:7:1 › 首页__状态码200 (301ms)
+  ✓  2 [chromium] › e2e/smoke.spec.ts:12:1 › 首页__只有一个h1 (107ms)
+  ✓  3 [chromium] › e2e/smoke.spec.ts:18:1 › 首页__html的lang为zh-CN (101ms)
+  ✓  4 [chromium] › e2e/smoke.spec.ts:24:1 › 首页__第一次Tab聚焦跳到正文 (195ms)
+  ✓  5 [chromium] › e2e/smoke.spec.ts:31:1 › 首页__320px宽度无横向滚动 (87ms)
+  ✓  6 [chromium] › e2e/smoke.spec.ts:40:1 › 首页__axe无serious或critical (336ms)
+  6 passed (2.9s)
+EXIT: 0
+```
+
+Playwright 自动启动了新 webServer（`[WebServer]` 行可见），未复用任何旧服务器。
+
+#### 真实占用端口证明
+
+真实 `next start --port 3100` 进程占用端口后，`reuseExistingServer: false` 使 Playwright 以明确错误退出而不是静默使用旧服务器：
+
+```
+$ pnpm --dir apps/web exec next start --port 3100 &
+STALE_PID=58873
+
+$ lsof -nP -iTCP:3100 -sTCP:LISTEN
+COMMAND   PID   USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+node    58895 cxu160   12u  IPv6 0x627c0eb636505269      0t0  TCP *:3100 (LISTEN)
+
+$ pnpm --dir apps/web exec playwright test --grep "首页__状态码200" --reporter=list
+Error: http://localhost:3100 is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.
+
+$ kill -- -$(ps -o pgid= -p 58873 | tr -d ' ')
+
+$ lsof -nP -iTCP:3100 -sTCP:LISTEN
+port 3100 free
+```
+
+`Error: http://localhost:3100 is already used` 是 Playwright 在 `reuseExistingServer: false` 下检测到端口被真实进程占用时的实际错误；exit code 非零。旧值 `!process.env['CI']` 本地为 `true`，会静默使用旧服务器。
+
+#### 信号语义证明（5 个场景，含成功路径）
+
+```
+$ python3 /tmp/e2e-signal-proof-v2.py
+
+Scenario A SIGINT
+  exit code  : 130
+  down count : 1
+  pnpm called: False
+Scenario A: PASS
+
+Scenario B SIGTERM
+  exit code  : 143
+  down count : 1
+  pnpm called: False
+Scenario B: PASS
+
+Scenario C normal-failure
+  exit code  : 2
+  down count : 1
+  pnpm called: False
+Scenario C: PASS
+
+Scenario D teardown-failure
+  exit code  : 2
+  down count : 1
+  stderr     : ==> e2e.sh: WARNING: compose down failed (exit 3); stack may need manual cleanup.
+Scenario D: PASS
+
+Scenario E success
+  exit code  : 0
+  down count : 1
+  pnpm called: True
+Scenario E: PASS
+
+All signal-semantics scenarios PASSED.
+```
+
+场景 E（成功路径）：fake `up` 返回 0，fake `pnpm` 步骤（build / playwright install / playwright test）均返回 0，fake `down` 返回 0；exit code 0，teardown 执行恰好一次，step order 按日志验证为：`up → pnpm build → playwright install → playwright test → down`。
+
+#### Fix round 2 质量门禁
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `7 passed (7), 24 passed (24)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出（无错误） |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出 |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `make -n e2e` | 0 | `E2E_ARGS="" scripts/e2e.sh` |
+
+## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
 ## Baseline Compliance
-
 <!-- verify 阶段对照适用基线的核对结果：| 基线条款 | 证据 | 结论 | -->
 
 ## Human Acceptance
-
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
