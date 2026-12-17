@@ -20,15 +20,30 @@ export E2E_COMPOSE_PROJECT="${COMPOSE_PROJECT}"
 export E2E_COMPOSE_FILE="${COMPOSE_FILE}"
 export E2E_API_SERVICE="api"
 
-# The trap runs on every exit path: normal exit, error (set -e), INT, and TERM.
-# This guarantees the compose stack is torn down even if web build or browser
-# install fails.
+# Guard prevents double teardown: INT/TERM handlers call 'exit' with the
+# canonical signal exit code, which triggers the EXIT handler; without the
+# guard _teardown would run once from INT/TERM and again from EXIT.
+_teardown_done=false
+
 _teardown() {
+  $_teardown_done && return
+  _teardown_done=true
   echo "==> e2e.sh: tearing down compose stack..."
+  # Run compose down without suppressing stderr so failures are visible.
+  _down_rc=0
   docker compose -p "${COMPOSE_PROJECT}" --profile full -f "${COMPOSE_FILE}" \
-    down -v --remove-orphans 2>/dev/null || true
+    down -v --remove-orphans || _down_rc=$?
+  if [ "${_down_rc}" -ne 0 ]; then
+    echo "==> e2e.sh: WARNING: compose down failed (exit ${_down_rc}); stack may need manual cleanup." >&2
+  fi
 }
-trap _teardown EXIT INT TERM
+
+# EXIT trap covers all exit paths. INT/TERM set a specific exit code and call
+# exit so the EXIT handler always runs teardown in exactly one place
+# (same pattern as scripts/dev.sh).
+trap '_teardown' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "==> e2e.sh: starting compose stack (project=${COMPOSE_PROJECT}, postgres=${POSTGRES_PORT}, api=${API_PORT})..."
 docker compose -p "${COMPOSE_PROJECT}" --profile full -f "${COMPOSE_FILE}" \

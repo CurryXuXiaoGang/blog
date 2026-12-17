@@ -34,7 +34,9 @@ export default defineConfig({
     {
       command: `pnpm exec next start --port ${WEB_PORT}`,
       url: `http://localhost:${WEB_PORT}`,
-      reuseExistingServer: !process.env['CI'],
+      // Why: reuseExistingServer: true silently tests a stale server on
+      // 3100 locally; always start fresh so test results are deterministic.
+      reuseExistingServer: false,
       stdout: 'pipe',
       stderr: 'pipe',
     },
