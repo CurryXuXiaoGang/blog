@@ -472,6 +472,20 @@ Task 3 遗留的 `src/app/ not found` 信息在创建 `src/app/` 后消失，`es
 
 新增 `next-env.d.ts`（由 `next build` 生成，格式非 Prettier 管辖），避免每次 build 后 Prettier check 失败。
 
+#### Fix round 2（2026-12-17）
+
+`lint-rules.test.ts` 在负载下偶发 5 s Vitest 默认超时（实测 2.7–4.2 s）。在文件顶部加 `vi.setConfig({ testTimeout: 30_000 })`，仅作用于本文件的 ESLint 测试，不改全局配置。
+
+修复后 Verify（无任何 --testTimeout 标志）：
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `6 passed (6), 23 passed (23), Duration 3.54s` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出 |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出 |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 0.74s` |
+
 #### Fix round 1（2026-12-17，commit 见下）
 
 三处评审发现的修复：
@@ -493,7 +507,7 @@ Task 3 遗留的 `src/app/ not found` 信息在创建 `src/app/` 后消失，`es
 
 | 命令 | 退出码 | 输出摘要 |
 |---|---|---|
-| `pnpm --dir apps/web exec vitest run --testTimeout=30000` | 0 | `6 passed (6), 23 passed (23)` |
+| `pnpm --dir apps/web exec vitest run` | 0 | `6 passed (6), 23 passed (23)`（Fix round 2 后无需 --testTimeout 标志） |
 | `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出 |
 | `pnpm --dir apps/web exec eslint .` | 0 | 无输出 |
 | `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |

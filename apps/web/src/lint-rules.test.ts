@@ -1,6 +1,9 @@
 import { resolve } from 'node:path'
 import { ESLint } from 'eslint'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+// First lintText call loads the full Next.js + a11y plugin graph (~2–4 s unloaded).
+vi.setConfig({ testTimeout: 30_000 })
 
 // WEB_ROOT points to apps/web/ so ESLint loads eslint.config.mjs from there
 const WEB_ROOT = resolve(__dirname, '..')
