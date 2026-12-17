@@ -813,17 +813,23 @@ $ git status --porcelain
 | `.superpowers/tools/gitleaks dir . --config .gitleaks.toml --redact --no-banner` | 0 | `scanned ~845393 bytes in 78.8ms, no leaks found` |
 | `.superpowers/tools/gitleaks git . --config .gitleaks.toml --redact --no-banner` | 0 | `28 commits scanned, scanned ~17647346 bytes in 2.52s, no leaks found` |
 
-初次 `git` 扫描（无 `openspec/` 白名单时）发现 1 处：
-- RuleID: `generic-api-key`，File: `openspec/changes/add-account-registration-login/plan.md`，Commit: `f78896241908842b53ab30d5aae8eb5b626c77a8`，Secret: `eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.stub`
-- 判定：**假阳性**。这是 `add-account-registration-login` 计划文件中 `logger.test.ts` 代码示例里的存根 JWT（带 `.stub` 后缀，不含真实签名），用于描述「日志不含凭据」测试用例的输入。已在 `.gitleaks.toml` 的 `openspec/` 白名单中登记处理（原因：OpenSpec 计划/规格文件含示例代码，可能包含存根令牌，非生产用途）。
+初次 `git` 扫描发现的假阳性（已用精确 regex 放行）：
 
-#### `.gitleaks.toml` 白名单说明
+**假阳性 1**：RuleID `generic-api-key`，File `openspec/changes/add-account-registration-login/plan.md`，Commit `f78896241908842b53ab30d5aae8eb5b626c77a8`，Secret `eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.stub`
+- 判定：存根 JWT（`.stub` 后缀，不含真实签名），`logger.test.ts` 代码示例输入，非生产用途。
+- 处理方式（Fix round 2 更新）：已改用 `regexes` 精确匹配此存根值，不再用 `^openspec/` 路径白名单。
 
-| 白名单条目 | 路径模式 | 理由 | 有实际发现支撑 |
+**假阳性 2**：RuleID `aws-access-token`，File `openspec/changes/chore-bootstrap-site/verification.md`，Commit `4512bb53f8d922b750e7fee7c3123f2aeaa24d49`，Secret `AKIAIOSFODNN7TESTKEY`（3 处，第 769、777、779 行）
+- 判定：RED 测试阶段在证据文档中使用的假 AWS Key，用于验证 gitleaks 触发行为，非生产密钥。
+- 处理方式：已加入同一 `regexes` 白名单块，精确匹配此字符串。
+
+#### `.gitleaks.toml` 白名单说明（Fix round 2 更新）
+
+| 白名单条目 | 类型 | 理由 | 有实际发现支撑 |
 |---|---|---|---|
-| SDD internal | `^\.worktrees/`、`^\.superpowers/`、`^\.sdd/`、`^\.claude/`、`^\.agents/` | D17 要求；RED 测试确认 `.sdd/` 路径触发 | ✅ RED 测试 |
-| Next.js build cache | `^apps/web/\.next/` | `dir` 扫描中 8 处 `generic-api-key` 均来自 `.next/` 自动生成文件（gitignore 済み，不入库） | ✅ RED 扫描 |
-| OpenSpec plan docs | `^openspec/` | `git` 历史扫描中 1 处来自计划文件的存根 JWT | ✅ git 扫描 |
+| SDD internal | 路径：`^\.worktrees/`、`^\.superpowers/`、`^\.sdd/`、`^\.claude/`、`^\.agents/` | D17 要求；RED 测试确认 `.sdd/` 路径触发 | ✅ RED 测试 |
+| Next.js build cache | 路径：`^apps/web/\.next/` | `dir` 扫描中 8 处 `generic-api-key` 均来自 `.next/` 自动生成文件（gitignore 已忽略，不入库；仅本地 `gitleaks dir` 扫描涉及，CI 扫描 git 历史不受影响） | ✅ RED 扫描 |
+| 文档存根/测试令牌 | regex：`eyJhbGciOiJub25lIn0\.eyJzdWIiOiIxIn0\.stub`、`AKIAIOSFODNN7TESTKEY` | 精确匹配两个已识别的文档假阳性；`^openspec/` 路径白名单已移除（范围过宽） | ✅ git 扫描 |
 
 **未添加**：`docker-compose.yml` 的 `curryxu` 占位口令——该文件尚不存在（Tasks 6–8 待完成）。`curryxu` 是低熵纯小写字符串，预计不触发 gitleaks 默认规则，待 `docker-compose.yml` 加入后以实跑结果为准；若有误报再补白名单。
 
@@ -907,15 +913,32 @@ overrides:
 | ESLint | `apps/web/eslint.config.mjs` `ignores` | `node_modules/**`, `.next/**`, `coverage/**`, `playwright-report/**`, `test-results/**`, `src/lib/api-client/**`, `.worktrees/**`, `.superpowers/**`, `.sdd/**`, `.claude/**`, `.agents/**` | 同上（含 `src/lib/api-client`） | ✅ |
 | Prettier | `apps/web/.prettierignore` | `node_modules`, `.next`, `next-env.d.ts`, `coverage`, `playwright-report`, `test-results`, `src/lib/api-client`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents` | 同上 | ✅ |
 | Vitest | `apps/web/vitest.config.ts` `exclude` | `e2e/**`, `node_modules/**`, `.next/**`, `coverage/**`, `playwright-report/**`, `test-results/**`, `.worktrees/**`, `.superpowers/**`, `.sdd/**`, `.claude/**`, `.agents/**` | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`；建议 `node_modules`, `.next`, `coverage` | ✅ |
-| gitleaks | `.gitleaks.toml` `[[allowlists]]` | `^\.worktrees/`, `^\.superpowers/`, `^\.sdd/`, `^\.claude/`, `^\.agents/`（D17 要求）；另加 `^apps/web/\.next/`、`^openspec/`（有实际发现） | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents` | ✅ |
+| gitleaks | `.gitleaks.toml` `[[allowlists]]` | `^\.worktrees/`, `^\.superpowers/`, `^\.sdd/`, `^\.claude/`, `^\.agents/`（D17 要求）；另加路径 `^apps/web/\.next/`（本地扫描去噪）；另加 regex 精确放行 2 个文档存根/测试令牌（不再使用 `^openspec/` 路径白名单） | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents` | ✅ |
 | pip-audit | 命令 `uv export --frozen --no-dev --no-hashes` | 仅扫描 `apps/api` 的运行时依赖锁文件 | 仅作用于各自 `apps/*` | ✅ |
 | pnpm audit | 命令 `pnpm --dir apps/web audit` | 仅扫描 `apps/web` 的依赖 | 同上 | ✅ |
+
+#### Fix round 2：收窄 gitleaks openspec 目录白名单（2026-12-17，Ruling R14）
+
+**背景**：Review 发现 `.gitleaks.toml` 的 `^openspec/` 路径白名单范围过宽——仅有 1 处实际假阳性（存根 JWT），却对整个 `openspec/` 目录树（含未来所有变更文档）静默禁用扫描。移除该路径条目，改用 `regexes`（`regexTarget = "secret"`，即匹配密钥值本身）精确放行已识别的两个假阳性。
+
+**同时发现**：移除 `^openspec/` 后，`gitleaks git` 在 commit 4512bb5 的 `verification.md` 中发现 3 处 `AKIAIOSFODNN7TESTKEY`（RED 测试证据中使用的假 AWS Key）。将此假 Key 加入同一 regex 白名单块。
+
+**证据命令**：
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `gitleaks git . --config .gitleaks.toml --redact --no-banner` | 0 | `30 commits scanned, no leaks found` |
+| `gitleaks dir . --config .gitleaks.toml --redact --no-banner` | 0 | `no leaks found` |
+| 窄证明：`echo 'AWS_ACCESS_KEY_ID=AKIAIOSFODNN7DIFFKEY' > openspec/.../test-narrow-proof.txt` 然后 `gitleaks dir . --config .gitleaks.toml` | 1（exit 非 0） | `leaks found: 1`（不同假 Key 在 openspec/ 下仍被报告） |
+| `actionlint .github/workflows/ci.yml` | 0 | 无输出（无问题） |
+
+临时文件已删除，`git status` 仅显示 `.gitleaks.toml` modified。
 
 #### CI job 真实运行结果
 
 **待 PR**（三个 job 的运行证据在 PR 上取得，合并前补充）。
 
-预期：`check` 与 `e2e` job 在 Tasks 6–8 完成并合入后可通过；`security` job 因 `pnpm audit` 高危漏洞（`@hey-api/openapi-ts` 传递依赖）会失败，需先升级该依赖（建议单独 PR）。
+预期：`check` 与 `e2e` job 在 Tasks 6–8 完成并合入后可通过；`security` job 在本地已验证各扫描均 exit 0（gitleaks、pip-audit、pnpm audit —— pnpm overrides 已修补传递依赖漏洞，见 Fix round 1），待 PR 取得真实 CI 运行证据后补充。
 
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->

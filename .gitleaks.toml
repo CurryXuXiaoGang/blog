@@ -2,7 +2,7 @@
 useDefault = true
 
 [[allowlists]]
-# SDD ワークツリー・スーパーパワーズ・内部ファイルは秘密でない（arch.md §9 / D17）
+# D17 要求的 SDD 内部目录：worktree、工具、配置文件不含真实密钥（arch.md §9 / D17）
 description = "SDD internal and tooling directories"
 paths = [
   '''^\.worktrees/''',
@@ -13,15 +13,20 @@ paths = [
 ]
 
 [[allowlists]]
-# Next.js ビルドキャッシュは gitignore 済みの生成物（.next/ の auto-generated token が generic-api-key を誤検出）
-description = "Next.js build cache (gitignored generated artifacts)"
+# apps/web/.next/ 是 gitignore 的构建缓存，仅本地 `gitleaks dir` 扫描会触及；CI 扫描 git 历史，.next/ 不在版本控制中，此条目仅用于本地扫描去噪
+description = "Next.js build cache (gitignored; only relevant for local gitleaks dir scans, not CI git history scans)"
 paths = [
   '''^apps/web/\.next/''',
 ]
 
 [[allowlists]]
-# OpenSpec 計画・規格文書はコード例に存根トークン（.stub 付き JWT など）を含む場合がある（非生産用途）
-description = "OpenSpec plan/spec documents (may contain stub tokens in code examples)"
-paths = [
-  '''^openspec/''',
+# 精确放行文档中的存根/测试令牌（非生产用途）：
+# 1. openspec/changes/add-account-registration-login/plan.md（commit f789624）中的存根 JWT 示例（.stub 后缀）
+# 2. openspec/changes/chore-bootstrap-site/verification.md（commit 4512bb5）中 RED 测试证据所用假 AWS Key（仅用于验证 gitleaks 触发行为）
+# regexTarget 默认为 secret 字段（即匹配到的密钥值本身）
+description = "Stub and test-only tokens in documentation (non-production: .stub JWT and RED-test fake AWS key)"
+regexTarget = "secret"
+regexes = [
+  '''eyJhbGciOiJub25lIn0\.eyJzdWIiOiIxIn0\.stub''',
+  '''AKIAIOSFODNN7TESTKEY''',
 ]
