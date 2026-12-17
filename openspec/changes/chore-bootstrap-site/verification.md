@@ -1859,22 +1859,32 @@ Playwright 自动启动了新 webServer（`[WebServer]` 行可见），未复用
 
 ```
 $ pnpm --dir apps/web exec next start --port 3100 &
-STALE_PID=58873
+STALE_PID=60674
 
 $ lsof -nP -iTCP:3100 -sTCP:LISTEN
 COMMAND   PID   USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
-node    58895 cxu160   12u  IPv6 0x627c0eb636505269      0t0  TCP *:3100 (LISTEN)
+node    60696 cxu160   12u  IPv6 0x1e4a272d15adae25      0t0  TCP *:3100 (LISTEN)
 
 $ pnpm --dir apps/web exec playwright test --grep "首页__状态码200" --reporter=list
 Error: http://localhost:3100 is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.
 
-$ kill -- -$(ps -o pgid= -p 58873 | tr -d ' ')
-
-$ lsof -nP -iTCP:3100 -sTCP:LISTEN
-port 3100 free
+$ kill -- -$(ps -o pgid= -p 60674 | tr -d ' ')
 ```
 
-`Error: http://localhost:3100 is already used` 是 Playwright 在 `reuseExistingServer: false` 下检测到端口被真实进程占用时的实际错误；exit code 非零。旧值 `!process.env['CI']` 本地为 `true`，会静默使用旧服务器。
+After killing the server process tree:
+
+```
+$ lsof -nP -iTCP:3100 -sTCP:LISTEN; echo "lsof exit: $?"
+lsof exit: 1
+
+$ git status --short; echo "git status exit: $?"
+git status exit: 0
+
+$ pgrep -fl "next start"; echo "pgrep exit: $?"
+pgrep exit: 1
+```
+
+`Error: http://localhost:3100 is already used` 是 Playwright 在 `reuseExistingServer: false` 下检测到端口被真实进程占用时的实际错误；exit code 非零。杀死服务器后：`lsof exit: 1`（无监听器，lsof 无输出并以 1 退出）；`git status --short` 空输出（工作区干净）；`pgrep exit: 1`（无 `next start` 进程残留）。旧值 `!process.env['CI']` 本地为 `true`，会静默使用旧服务器。
 
 #### 信号语义证明（5 个场景，含成功路径）
 
