@@ -1287,13 +1287,83 @@ EXIT: 0
 | 默认目标 | `check`（`.DEFAULT_GOAL := check`，第一个目标即 `check`，bare `make` 运行绿灯） | arch.md §2「绿灯 = make check」；对开发者最无歧义的默认行为 |
 | `DATABASE_URL` 推导 | 从 `POSTGRES_PORT` 推导：`postgresql+psycopg://curryxu:curryxu@localhost:$(POSTGRES_PORT)/curryxu` | 任务要求；使 `POSTGRES_PORT=5433 make dev` 无需另传 `DATABASE_URL` |
 
-#### 干净检出验证（clean-clone）
+#### 干净检出验证（clean-clone，commit 9623d11 后运行）
 
-PENDING — 在首次提交后运行，结果追加至 `docs(spec): Task 7 clean-clone evidence` 提交。
+克隆路径：`$(mktemp -d)/curryxu-clean`（`/var/folders/bt/.../curryxu-clean`），已在验证后删除。
 
-#### make dev 启动与退出验证
+安装步骤：
+- `cd apps/api && uv sync --frozen` → `Installed 71 packages in 283ms`，exit 0
+- `pnpm --dir apps/web install --frozen-lockfile` → `Lockfile is up to date ... Done in 2.2s`，exit 0
 
-PENDING — 在干净检出验证后运行，结果追加至上述提交。
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `make api-contract` | 0 | `Contract check PASSED: artifacts are up to date.` |
+| `make lint` | 0 | ruff `All checks passed!`；prettier `All matched files use Prettier code style!` |
+| `make typecheck` | 0 | mypy `Success: no issues found in 34 source files`；tsc 无输出 |
+| `make test` | 0 | `29 passed in 17.92s`（pytest）；`7 passed (7), 24 passed (24)`（vitest） |
+| `POSTGRES_PORT=5433 make migrate` | 0 | `Will assume transactional DDL.`（no-op：已 head） |
+| `make api-client` | 0 | `@hey-api/openapi-ts v0.99.0 ✓ ./src/lib/api-client · 4 files` |
+| `pnpm --dir apps/web build` | 0 | `Route /: ○ Static, /_not-found: ○ Static`（Generating 3/3） |
+| `make build` | 2 | web 段通过（同上），docker build 以 x509 TLS 失败（同 worktree 实测） |
+
+clean-clone 未发现真实缺陷（可执行位、依赖、脚本解析均正常）。克隆已删除（`rm -rf`）。
+
+#### make dev 启动与退出验证（POSTGRES_PORT=5433，bash 作业控制）
+
+信号投递方式：`bash -c 'set -m; POSTGRES_PORT=5433 make dev & ...; kill -INT/-TERM -<pgid>'`
+（`set -m` 使后台作业获得独立进程组，`kill -SIG -pgid` 对整个进程树投递信号）
+
+注：Python `subprocess.Popen` 在本机会触发 uv 误选 Python 3.7（PATH 中存在 `/Library/Frameworks/Python.framework/Versions/3.7/bin/`，uv 在新会话下忽略 `.python-version`），导致 `uv run alembic` 失败。bash 作业控制方式无此问题。
+
+**INT 测试**
+
+```
+make dev PID=27500  PGID=27500
+docker compose up -d --wait postgres → Container curryxu-postgres-1 Healthy
+make migrate → Running upgrade  -> already at head
+API: Uvicorn running on http://127.0.0.1:8000 (hot-reload, reloader PID 27528)
+Web: Next.js 16.5.2 ▲ ✓ Ready in 547ms on :3000
+API ready (attempt 4): curl /healthz → 200 {"status":"ok"}
+Web ready (attempt 1): curl / → 200
+
+→ kill -INT -27500
+
+==> dev.sh: stopping API (pgid 27524) and web (pgid 27526)...
+Uvicorn Shutting down / Application shutdown complete.
+Stopping reloader process [27528]
+==> dev.sh: postgres is still running
+
+make dev exit code: 130
+port 8000 clear ✓, port 3000 clear ✓, no uvicorn ✓, no next dev ✓
+docker compose ps: curryxu-postgres-1 Up (healthy) on 5433 ✓
+```
+
+**TERM 测试**
+
+```
+make dev PID=27646  PGID=27646
+API ready (attempt 3), Web ready (attempt 1): API=200 WEB=200
+
+→ kill -TERM -27646
+
+==> dev.sh: stopping API (pgid 27669) and web (pgid 27670)...
+Application shutdown complete. / Stopping reloader process [27672]
+==> dev.sh: postgres is still running
+
+make dev exit code: 143
+port 8000 clear ✓, port 3000 clear ✓, no uvicorn ✓, no next dev ✓
+docker compose ps: curryxu-postgres-1 Up (healthy) on 5433 ✓
+```
+
+**compose 清理**
+
+```
+$ docker compose down -v
+Container curryxu-postgres-1 Removed
+Volume curryxu_pgdata Removed
+EXIT: 0
+# docker ps -a | grep curryxu → 无；docker volume ls | grep curryxu → 无
+```
 
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
