@@ -16,6 +16,8 @@
 | `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
 | `cd apps/api && uv run ruff format --check .` | 0 | `13 files already formatted` |
 
+Fix round 1（2026-12-17）：移除 `[build-system]` / `[tool.hatch.build.targets.wheel]`，改为 `[tool.uv] package = false`；重新 `uv lock && uv sync`，uv.lock 不再记录本项目为可编辑包。重跑验证全部通过：`10 passed`，mypy/ruff 均 exit 0。
+
 TDD 证据：
 
 **RED（先写测试，收集失败）**
