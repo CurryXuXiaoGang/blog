@@ -1,9 +1,21 @@
+"""Tests for the OpenAPI contract and operationId pipeline.
+
+Design note (D11): operationId must equal the Python view-function name so
+the generated TypeScript client uses readable, stable names.  We verify this
+through Starlette's public `url_path_for(name, **params)` API, which resolves
+routes by their registered name — the same value that is used as operationId
+when `generate_unique_id_function=operation_id` is wired up.  This avoids
+any dependence on FastAPI's private `_IncludedRouter` internals while also
+exercising the full prefix chain (nested include_router calls).
+"""
+
 from __future__ import annotations
 
-from collections.abc import Iterator
+import re
 
 from fastapi import FastAPI
-from fastapi.routing import APIRoute
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute, APIRouter
 
 from app.core.config import Settings
 from app.core.openapi import operation_id
@@ -17,52 +29,110 @@ def _make_app_no_db() -> FastAPI:
     return create_app(settings=settings)
 
 
-def _iter_api_routes(app: FastAPI) -> Iterator[APIRoute]:
-    """Recursively yield all APIRoute objects from the app's router tree.
-
-    FastAPI wraps included routers in _IncludedRouter objects; we need to
-    traverse into them to find the real routes.
-    """
-
-    def _walk(routes: list[object]) -> Iterator[APIRoute]:
-        for route in routes:
-            if isinstance(route, APIRoute):
-                yield route
-            elif type(route).__name__ == "_IncludedRouter":
-                orig = getattr(route, "original_router", None)
-                if orig is not None:
-                    yield from _walk(list(orig.routes))
-
-    yield from _walk(list(app.routes))
+def _url_path_for_with_dummies(app: FastAPI, name: str, spec_path: str) -> str:
+    """Call app.url_path_for(name) filling OpenAPI path parameters with 'x'."""
+    param_names = re.findall(r"\{(\w+)\}", spec_path)
+    dummy_params = {p: "x" for p in param_names}
+    return str(app.url_path_for(name, **dummy_params))
 
 
+# ---------------------------------------------------------------------------
+# Test (a): behaviour test on a purpose-built app
+#
+# Exercises a route on the app itself, a router with its own prefix, a nested
+# router included with a sub-prefix, path-parameter routes, and two HTTP
+# methods on the same path.  This proves the approach survives arbitrary
+# prefix chains without relying on private FastAPI internals.
+# ---------------------------------------------------------------------------
+def test_openapi__行为测试__多级路由前缀下operationId等于函数名() -> None:
+    # Build the app first so decorators can reference it.
+    app_under_test = FastAPI(generate_unique_id_function=operation_id)
+    sub_sub = APIRouter(prefix="/items")
+    router = APIRouter(prefix="/api/v1")
+
+    @app_under_test.get("/health")
+    async def check_health() -> JSONResponse:
+        return JSONResponse({})
+
+    @router.get("/users")
+    async def list_users() -> JSONResponse:
+        return JSONResponse({})
+
+    @router.get("/users/{user_id}")
+    async def get_user(user_id: str) -> JSONResponse:
+        return JSONResponse({})
+
+    @sub_sub.get("/{item_id}")
+    async def get_item(item_id: str) -> JSONResponse:
+        return JSONResponse({})
+
+    @sub_sub.delete("/{item_id}")
+    async def delete_item(item_id: str) -> JSONResponse:
+        return JSONResponse({})
+
+    router.include_router(sub_sub)
+    app_under_test.include_router(router)
+
+    spec = app_under_test.openapi()
+    expected_paths = {
+        "/health",
+        "/api/v1/users",
+        "/api/v1/users/{user_id}",
+        "/api/v1/items/{item_id}",
+    }
+    assert set(spec.get("paths", {}).keys()) == expected_paths
+
+    # Every operationId must equal the view-function name, resolvable via url_path_for.
+    seen_oids: list[str] = []
+    for spec_path, path_item in spec["paths"].items():
+        for http_method, operation in path_item.items():
+            if not isinstance(operation, dict) or "operationId" not in operation:
+                continue
+            oid = operation["operationId"]
+            seen_oids.append(oid)
+            resolved = _url_path_for_with_dummies(app_under_test, oid, spec_path)
+            expected_resolved = re.sub(r"\{(\w+)\}", "x", spec_path)
+            assert resolved == expected_resolved, (
+                f"url_path_for('{oid}') = {resolved!r}, want {expected_resolved!r}"
+                f" for {http_method.upper()} {spec_path}"
+            )
+
+    expected_oids = {"check_health", "list_users", "get_user", "get_item", "delete_item"}
+    assert set(seen_oids) == expected_oids
+    assert len(seen_oids) == len(set(seen_oids)), f"Duplicate operationIds: {seen_oids}"
+
+
+# ---------------------------------------------------------------------------
+# Test (b): real app via create_app — public-API proof that every operationId
+# equals its view-function name and all are unique.
+#
+# Starlette resolves routes by their registered name, which is the view
+# function's __name__.  Setting generate_unique_id_function=operation_id makes
+# FastAPI use that same name as the operationId.  url_path_for(oid, **dummies)
+# succeeds iff oid is a registered route name, and returns the full spec path
+# with dummies filled in — confirming the two are identical.  Any drift between
+# operationId and route name would raise starlette.routing.NoMatchFound.
+# ---------------------------------------------------------------------------
 def test_openapi__operationId等于路由函数名且全局唯一() -> None:
     app = _make_app_no_db()
     spec = app.openapi()
 
-    # Build mapping from "METHOD:path" -> route.name by traversing all routes.
-    route_names_by_key: dict[str, str] = {}
-    for route in _iter_api_routes(app):
-        for method in route.methods or set():
-            key = f"{method.upper()}:{route.path}"
-            route_names_by_key[key] = route.name
-
-    # Verify every operationId in the spec equals the matching route's name.
     all_operation_ids: list[str] = []
-    for path, path_item in spec.get("paths", {}).items():
+    for spec_path, path_item in spec.get("paths", {}).items():
         for http_method, operation in path_item.items():
-            if not isinstance(operation, dict):
-                continue
-            if "operationId" not in operation:
+            if not isinstance(operation, dict) or "operationId" not in operation:
                 continue
             oid = operation["operationId"]
             all_operation_ids.append(oid)
-            key = f"{http_method.upper()}:{path}"
-            route_name = route_names_by_key.get(key)
-            assert route_name is not None, f"No route found for {key}"
-            assert oid == route_name, f"operationId '{oid}' != route.name '{route_name}' for {key}"
 
-    # Assert uniqueness and non-empty.
+            resolved = _url_path_for_with_dummies(app, oid, spec_path)
+            expected_resolved = re.sub(r"\{(\w+)\}", "x", spec_path)
+            assert resolved == expected_resolved, (
+                f"url_path_for('{oid}') = {resolved!r}, want {expected_resolved!r}"
+                f" for {http_method.upper()} {spec_path} — operationId does not"
+                " equal the route's registered name"
+            )
+
     assert len(all_operation_ids) > 0, "No operations found in OpenAPI spec"
     assert len(all_operation_ids) == len(set(all_operation_ids)), (
         f"Duplicate operationIds: {all_operation_ids}"
@@ -75,18 +145,18 @@ def test_openapi__含healthz与readyz() -> None:
 
     operation_ids: set[str] = set()
     for path_item in spec.get("paths", {}).values():
-        for operation in path_item.values():
-            if isinstance(operation, dict) and "operationId" in operation:
-                operation_ids.add(operation["operationId"])
+        for op in path_item.values():
+            if isinstance(op, dict) and "operationId" in op:
+                operation_ids.add(op["operationId"])
 
     assert "healthz" in operation_ids, f"healthz not in {operation_ids}"
     assert "readyz" in operation_ids, f"readyz not in {operation_ids}"
 
 
 def test_operation_id__returns_route_name() -> None:
-    # Verify operation_id returns the route's name for all routes.
-    app = _make_app_no_db()
-    routes = list(_iter_api_routes(app))
-    assert len(routes) > 0, "No APIRoute objects found"
-    for route in routes:
-        assert operation_id(route) == route.name
+    # Verify operation_id() uses route.name via the public APIRoute constructor.
+    def my_view() -> None: ...
+
+    route = APIRoute("/test", my_view, methods=["GET"])
+    assert operation_id(route) == "my_view"
+    assert operation_id(route) == route.name

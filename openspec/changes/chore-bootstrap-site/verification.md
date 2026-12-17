@@ -674,6 +674,29 @@ $ git status --porcelain
 
 注：`@hey-api/openapi-ts 0.99.0` 不包含遥测收集功能（代码库中搜索无 telemetry 相关字段）。
 
+#### Fix round 1（2026-12-17，评审后修复）
+
+**问题**：`test_openapi.py` 原先使用 `type(route).__name__ == "_IncludedRouter"` 访问 FastAPI 私有类名，并以内层路由的 `route.path`（不含前缀）作为 key，当下游 change 做 `api_v1.include_router(auth_router, prefix="/auth")` 时，测试会找不到 key 而失败。
+
+**修复**：完全移除 `_iter_api_routes`，改用 Starlette 公开 API `app.url_path_for(operationId, **params)` 验证：
+
+- **测试 (a) `test_openapi__行为测试__多级路由前缀下operationId等于函数名`**：在测试内部构建带多级前缀的 purpose-built app（app 直属路由 + 嵌套前缀 router + path 参数路由 + 同路径两个方法），断言每个 operationId 通过 `url_path_for` 能正确解析。
+- **测试 (b) `test_openapi__operationId等于路由函数名且全局唯一`**：在真实 `create_app` 上调用 `url_path_for(oid, **dummy_params)`，若 operationId 与路由注册名不一致则抛 `NoMatchFound`。
+- `test_operation_id__returns_route_name`：改为直接用公开 `APIRoute(path, func, methods=["GET"])` 构造函数测试，无私有访问。
+
+**失败实验**（已执行，未入库）：用 FastAPI 默认 `generate_unique_id_function` 构建 app，默认 operationId 为 `healthz_healthz_get`，`url_path_for('healthz_healthz_get')` 抛 `NoMatchFound: No route exists for name "healthz_healthz_get"` — 证明测试 (b) 在 operationId 偏离时确实失败。
+
+**修复后 Verify 命令与结果：**
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `18 passed in 2.48s` |
+| `cd apps/api && uv run pytest -q` | 0 | `26 passed in 7.84s`（+1 新行为测试） |
+| `cd apps/api && uv run mypy .` | 0 | `Success: no issues found in 33 source files` |
+| `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
+| `cd apps/api && uv run ruff format --check .` | 0 | `33 files already formatted` |
+| `bash scripts/check-api-contract.sh` | 0 | `Contract check PASSED: artifacts are up to date.` |
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
