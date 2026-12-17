@@ -514,6 +514,166 @@ Task 3 遗留的 `src/app/ not found` 信息在创建 `src/app/` 后消失，`es
 | `pnpm --dir apps/web build` | 0 | `Route /: ○ Static, /_not-found: ○ Static` |
 | `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 4.41s` |
 
+### Task 5（tasks 4.1、4.2）
+
+时间：2026-12-17
+
+#### Verify 命令与结果
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest tests/unit/test_openapi.py tests/unit/test_export_openapi.py -q` | 0 | `4 passed in 0.83s` |
+| `cd apps/api && uv run pytest -q` | 0 | `25 passed in 9.95s`（含集成测试，零警告） |
+| `cd apps/api && uv run mypy .` | 0 | `Success: no issues found in 33 source files` |
+| `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
+| `cd apps/api && uv run ruff format --check .` | 0 | `33 files already formatted` |
+| `pnpm --dir apps/web exec vitest run src/lib/api-client.test.ts` | 0 | `1 passed (1)` |
+| `pnpm --dir apps/web exec vitest run` | 0 | `7 passed (7), 24 passed (24)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出（含生成目录） |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出（`src/lib/api-client/` 被忽略） |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+
+#### TDD 证据
+
+**RED（先写测试，收集失败）**
+
+```
+$ cd apps/api && uv run pytest tests/unit/test_openapi.py tests/unit/test_export_openapi.py -q
+ERROR tests/unit/test_openapi.py - ModuleNotFoundError: No module named 'app.core.openapi'
+1 error in 0.90s
+
+$ cd apps/api && uv run pytest tests/unit/test_export_openapi.py -q
+FAILED tests/unit/test_export_openapi.py::test_export_openapi__连续导出内容一致
+ModuleNotFoundError: No module named 'scripts'
+1 failed in 0.17s
+
+$ pnpm --dir apps/web exec vitest run src/lib/api-client.test.ts
+FAIL  src/lib/api-client.test.ts
+Error: Failed to resolve import "@/lib/api-client" from "src/lib/api-client.test.ts". Does the file exist?
+1 failed
+```
+
+预期原因：`app/core/openapi.py` 与 `scripts/export_openapi.py` 尚不存在；`src/lib/api-client/` 目录尚未生成。
+
+**GREEN（实现后全部通过）**
+
+```
+$ cd apps/api && uv run pytest tests/unit/test_openapi.py tests/unit/test_export_openapi.py -q
+4 passed in 0.83s
+
+$ pnpm --dir apps/web exec vitest run src/lib/api-client.test.ts
+Test Files  1 passed (1)
+Tests  1 passed (1)
+```
+
+#### 三次检查脚本运行
+
+**运行 1（RED）：在 apps/api/app/probes.py 临时加 `/livez` 路由，不重新生成**
+
+```
+$ git status --porcelain apps/api/app/probes.py
+（无输出；文件未修改，确认不在工作区改动中）
+
+[临时加入 @router.get("/livez") 路由]
+
+$ scripts/check-api-contract.sh
+==> Recording artifact hashes before regeneration...
+==> Regenerating client via scripts/api-client.sh...
+==> Exporting OpenAPI spec...
+==> Generating TypeScript client...
+@hey-api/openapi-ts v0.99.0
+[Job 1] ~ Generating...
+[Job 1]   [1] ../api/openapi.json
+[Job 1] ✓ ./src/lib/api-client · 4 files · 137ms
+==> Done.
+==> Recording artifact hashes after regeneration...
+
+==> Contract check FAILED: the following artifacts changed after regeneration:
+  CHANGED: .../apps/api/openapi.json
+  CHANGED: .../apps/web/src/lib/api-client/index.ts
+  CHANGED: .../apps/web/src/lib/api-client/sdk.gen.ts
+  CHANGED: .../apps/web/src/lib/api-client/types.gen.ts
+
+Run 'scripts/api-client.sh' and commit the updated files.
+Exit code: 1
+
+$ git checkout -- apps/api/app/probes.py  （已确认 git status 中只有该文件被修改）
+```
+
+**运行 2（GREEN）：运行 scripts/api-client.sh 重新生成后检查**
+
+```
+$ scripts/api-client.sh && scripts/check-api-contract.sh
+==> Recording artifact hashes before regeneration...
+==> Regenerating client via scripts/api-client.sh...
+==> Exporting OpenAPI spec...
+==> Generating TypeScript client...
+@hey-api/openapi-ts v0.99.0
+[Job 1] ~ Generating...
+[Job 1]   [1] ../api/openapi.json
+[Job 1] ✓ ./src/lib/api-client · 4 files · 105ms
+==> Done.
+==> Recording artifact hashes after regeneration...
+==> Contract check PASSED: artifacts are up to date.
+Exit code: 0
+```
+
+**运行 3（有无关改动时仍通过）**
+
+```
+$ echo "unrelated change" > unrelated-temp-file.txt
+$ scripts/check-api-contract.sh
+...
+==> Contract check PASSED: artifacts are up to date.
+Exit code: 0
+
+$ rm unrelated-temp-file.txt
+```
+
+#### scripts/api-client.sh 连续两次运行 git status 一致
+
+```
+$ scripts/api-client.sh 2>&1 | tail -1
+==> Done.
+$ git status --porcelain
+ M apps/api/app/main.py
+ M apps/web/package.json
+ M apps/web/pnpm-lock.yaml
+AM scripts/api-client.sh
+A  scripts/check-api-contract.sh
+?? apps/api/app/core/openapi.py
+?? apps/api/openapi.json
+?? apps/api/scripts/
+?? apps/api/tests/unit/test_export_openapi.py
+?? apps/api/tests/unit/test_openapi.py
+?? apps/web/openapi-ts.config.ts
+?? apps/web/src/lib/
+
+$ scripts/api-client.sh 2>&1 | tail -1
+==> Done.
+$ git status --porcelain
+（同上，完全一致）
+```
+
+#### 依赖清单（arch.md §7）
+
+体积测量方法：`du -skL apps/web/node_modules/@hey-api/openapi-ts`，通过 pnpm 符号链接解析到虚拟存储；仅含该包自身，不含传递依赖。许可证通过 `pnpm view @hey-api/openapi-ts@0.99.0 license` 核对。
+
+| 依赖 | 版本 | 用途 | 许可证 | 安装体积（本包，不含传递） |
+|---|---|---|---|---|
+| @hey-api/openapi-ts | 0.99.0（精确锁定） | 从 OpenAPI spec 生成 TypeScript SDK 客户端（arch.md §2 `make api-client`）| MIT | 3028K |
+
+#### openapi-ts.config.ts 配置键说明（版本 0.99.0）
+
+| 键 | 值 | 说明 |
+|---|---|---|
+| `input` | `'../api/openapi.json'` | 本地文件；生成时不联网 |
+| `output.path` | `'src/lib/api-client'` | 生成目录 |
+| `output.postProcess` | `[]` | 不运行任何格式化或 lint（生成目录已被 ESLint/Prettier 忽略） |
+| `plugins` | `['@hey-api/client-fetch', '@hey-api/typescript', '@hey-api/sdk']` | fetch 客户端 + TypeScript 类型 + SDK 命名函数 |
+
+注：`@hey-api/openapi-ts 0.99.0` 不包含遥测收集功能（代码库中搜索无 telemetry 相关字段）。
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
