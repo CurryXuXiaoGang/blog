@@ -14,3 +14,32 @@ curry 的个人博客。
 - 项目基线索引：[docs/baseline/README.md](docs/baseline/README.md)
 - 环境自检：`.sdd/scripts/doctor.sh`
 <!-- SDD:END -->
+
+## 本地开发
+
+前置工具要求见 [docs/baseline/arch.md §2「本地环境前置」](docs/baseline/arch.md)（Docker 运行时、Node 26、pnpm 12、uv、GNU Make ≥ 3.81）。
+
+**首次安装**
+
+```
+cd apps/api && uv sync
+pnpm --dir apps/web install
+```
+
+**常用命令**
+
+```
+make dev        # 起 PostgreSQL + API（热更新）+ 前端热更新，Ctrl-C 一起退出
+make check      # 全量检查（绿灯）：契约 + lint + typecheck + test + build
+make e2e        # 端到端冒烟（Playwright）
+make migrate    # 数据库迁移
+make api-client # 重新生成前端接口客户端
+```
+
+**端口覆盖**（宿主机已占用默认端口时）
+
+```
+POSTGRES_PORT=5433 make dev   # API 仍在 8000，前端在 3000
+```
+
+**生成的文件**（不手改）：`apps/api/openapi.json`、`apps/web/src/lib/api-client/`；执行 `make api-client` 更新。

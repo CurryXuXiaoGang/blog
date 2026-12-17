@@ -1936,6 +1936,87 @@ All signal-semantics scenarios PASSED.
 | `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
 | `make -n e2e` | 0 | `E2E_ARGS="" scripts/e2e.sh` |
 
+### Task 10（tasks 7.1、7.2）
+
+时间：2026-12-17
+
+#### RED 代用：回填前检查命令覆盖
+
+在写入基线前，对每条拟写入命令检查 verification.md 是否已有本 change 的运行记录：
+
+| 命令 | 已有记录 | 位置 |
+|---|---|---|
+| `make dev` | ✅ | Task 7 `make dev 启动与退出验证` |
+| `make e2e` | ✅ | Task 8 `make e2e 触发 TLS 失败与 trap 拆栈证明`，`make -n e2e` exit 0 |
+| `make migrate` | ✅ | Task 7 `逐目标实跑 → POSTGRES_PORT=5433 make migrate exit 0` |
+| `make api-client` | ✅ | Task 7 `逐目标实跑 → make api-client exit 0`；Task 5 多次 |
+| `make api-contract` | ✅ | Task 5 `三次检查脚本运行`；Task 7 `make api-contract exit 0` |
+| `cd apps/api && uv run pytest <路径>` | ✅ | Task 1–5 均有 |
+| `pnpm --dir apps/web exec vitest run <文件>` | ✅ | Task 3–5 均有 |
+| `make e2e E2E_ARGS="e2e/<文件>.spec.ts"` | ✅（格式）；完整实跑 PENDING | Task 8 `make -n e2e E2E_ARGS="e2e/smoke.spec.ts"` exit 0；`make e2e` 完整实跑受 Docker TLS 阻塞 |
+| `uv add --dev <包>` | 本 Task 新增（见下） | — |
+| `pnpm --dir apps/web install --frozen-lockfile` | ✅ | Task 7 干净检出验证；Task 9 Fix round 1 |
+
+缺失命令（`uv add`）在本 Task 补跑，见占位符 #10 证据。
+
+#### 变更文件
+
+| 文件 | 变更内容 |
+|---|---|
+| `docs/baseline/arch.md` | §2 重写 `make dev`、`make e2e` 两行；新增 `make api-contract` 行；更新 `make check` 包含内容；落地状态改为诚实中间状态；新增「单个测试的运行方式」与「本地环境前置」两小节；§3 目录示例补 `apps/api/app/main.py`、`router.py`、`models.py` 与 `scripts/` |
+| `docs/baseline/design.md` | 遗留事项：「令牌文件尚未创建」改为已创建，记录来源提交与两个守卫测试 |
+| `docs/baseline/README.md` | 「当前状态」段更新为现状（命令已定义、实测通过，落地状态待补跑确认） |
+| `README.md` | 在 `<!-- SDD:END -->` 之外追加「本地开发」节 |
+| `openspec/changes/chore-bootstrap-site/design.md` | 追加 D20（apply 阶段 Agent 自定决定，共 20 条，含 R1–R20）；apply 时订正 D14、D18；交接表修订说明 |
+
+#### Verify 命令结果
+
+```
+$ openspec validate chore-bootstrap-site --strict
+Change 'chore-bootstrap-site' is valid
+```
+
+```
+$ .sdd/scripts/check.sh
+openspec schema validate team-sdd → ✓ Schema 'team-sdd' is valid
+openspec validate --all --strict → ✓ change/chore-bootstrap-site, ✓ config/lifecycle
+openspec validate --archived → No archived changes found.
+✓ 规格校验全部通过
+```
+
+#### 占位符交接
+
+| # | 占位符 | 命令 | 实测结果 | 状态 |
+|---|---|---|---|---|
+| 1 | `API_TEST_CMD` | `cd apps/api && uv run pytest tests/unit/test_healthz.py::test_healthz__返回200且带no_store且不连数据库 -q` | 1 passed in 3.77s | ✅ |
+| 2 | `API_APP_FACTORY` | `grep -n "def create_app" apps/api/app/main.py` → `16:def create_app(settings: Settings | None = None) -> FastAPI:`；`grep -n "api_v1" apps/api/app/router.py` → `6:api_v1 = APIRouter(prefix="/api/v1")`；`APP_ENV=local DATABASE_URL="postgresql+psycopg://fake:fake@localhost:5432/fake" uv run python -c "from app.main import create_app; print(type(create_app()).__name__)"` → `FastAPI` | 三条均通过 | ✅ |
+| 3 | `DB_BASE_MODEL` | `grep -nE "class (Base|TimestampMixin)" apps/api/app/core/db/base.py` → `17:class Base(DeclarativeBase):` / `21:class TimestampMixin:`；`cat apps/api/app/models.py` → 含 `from app.core.db.base import Base` | 两条均通过 | ✅ |
+| 4 | `DB_SESSION_DEP` | `grep -nE "def (get_session|create_session_factory)" apps/api/app/core/db/session.py` → `16:def create_session_factory(settings: Settings) -> ...` / `27:async def get_session(request: Request) -> AsyncGenerator[AsyncSession]:`；`cd apps/api && uv run pytest tests/integration/test_session_dependency.py::test_会话依赖__不自动提交 -q` → `1 passed in 3.05s` | 两条均通过 | ✅ |
+| 5 | `PG_TEST_FIXTURE` | `grep -nE "def (postgres_url|db_session|client)" apps/api/tests/integration/conftest.py` → `18:def postgres_url() / 70:async def db_session / 87:async def client`；`DOCKER_HOST=unix:///nonexistent.sock uv run pytest tests/integration -q` → `8 errors (需要 Docker 运行时)` | 两条均通过（Task 2 记录） | ✅ |
+| 6 | `ALEMBIC_REVISION_CMD` | `POSTGRES_PORT=5433 make migrate`（先升级），然后 `APP_ENV=local DATABASE_URL=postgresql+psycopg://curryxu:curryxu@localhost:5433/curryxu uv run alembic revision --autogenerate -m "probe"` → `Generating .../20261217_probe.py ... done`（已生成并立即删除） | 生成成功，文件已删除 | ✅ |
+| 7 | `ALEMBIC_VERSIONS_DIR` | `ls apps/api/alembic/versions/` → `20261215_0001_baseline.py`（含基线迁移） | 目录含基线迁移 | ✅ |
+| 8 | `SETTINGS_MODULE` | `grep -nE "app_env|database_url|log_level|def get_settings" apps/api/app/core/config.py` → `10: app_env: Literal["local", "production"] = "production"` / `11: database_url: str` / `12: log_level: Literal[...]` / `23: def get_settings()` | 四个字段全部存在 | ✅ |
+| 9 | `LOGGING_SETUP` | `grep -n "def setup_logging" apps/api/app/core/logging.py` → `14:def setup_logging(settings: Settings) -> None:`；`cd apps/api && uv run pytest tests/unit/test_logging.py::test_logging__输出为单行JSON -q` → `1 passed` | 两条均通过 | ✅ |
+| 10 | `API_ADD_DEP_CMD` | `cd apps/api && uv add --dev pytest-cov` → `Installed 2 packages in 27ms` (pytest-cov==7.1.0, coverage==7.18.0)；随后 `uv remove --dev pytest-cov` → `Uninstalled 2 packages` 还原 | 安装还原均成功 | ✅ |
+| 11 | `API_CLIENT_DIR` | `ls apps/web/src/lib/api-client/` → `client, client.gen.ts, core, index.ts, sdk.gen.ts, types.gen.ts`；`ls apps/api/openapi.json` → 存在；`make api-client` → exit 0，`4 files · 192ms` | 三条均通过 | ✅ |
+| 12 | `MAIL_CAPTURE_ENDPOINT` | `grep -n "app_env" apps/api/app/core/config.py` → `10: app_env: Literal["local", "production"] = "production"`；`docker compose --profile full config \| grep APP_ENV` → 两行 `APP_ENV: local`（api 与 migrate 各一）。占位符作废：本地没有邮件捕获端点（D6）；`ConsoleEmailSender`、`MAIL_BACKEND`、生产守卫由 add-account-auth-api 实现 | ◐ 本 change 交付 APP_ENV 配置；其余由 add-account-auth-api 完成 | ◐ |
+| 13 | `WEB_TEST_FILE_CMD` | `pnpm --dir apps/web exec vitest run src/components/SiteHeader.test.tsx` → `1 passed (1)` | 通过 | ✅ |
+| 14 | `E2E_SPEC_CMD` | `make e2e E2E_ARGS="e2e/smoke.spec.ts"`：`make -n e2e E2E_ARGS="e2e/smoke.spec.ts"` → exit 0；完整实跑受 Docker TLS 阻塞（x509: certificate signed by unknown authority），待 VM 修复后补跑 | PENDING；命令格式已验证；完整实跑待补 | PENDING |
+| 15 | `PLAYWRIGHT_CONFIG` | `grep -nE "projects|webServer|3100" apps/web/playwright.config.ts` → `12: const WEB_PORT = 3100` / `23: projects: [` / `24: projects: [` / `33: webServer: [`；`ls apps/web/e2e/` → `smoke.spec.ts` | 两条均通过 | ✅ |
+| 16 | `NEXT_INTERCEPT_FILE` | `grep -n '"next"' apps/web/package.json` → `20: "next": "^16.5.2"`；文件 `apps/web/src/proxy.ts` 由 add-account-registration-login 创建，本 change 锁定 Next 16.x 但不创建该文件 | ◐ Next 16.x 已锁定；`proxy.ts` 由 add-account-registration-login 完成 | ◐ |
+| 17 | `HTTP_STATUS_MECHANISM` | 不属于本 change；本 change 提供可断言 HTTP 状态码的 Playwright 环境（`首页__状态码200` 测试通过，Task 8），具体机制由 add-account-registration-login 的 Task 6 在 apply 时对照官方文档确定 | ✗ 由 add-account-registration-login 完成 | ✗ |
+| 18 | `SITE_HEADER_FILE` | `ls apps/web/src/components/SiteHeader.tsx` → 存在；`grep -n "SiteHeader" apps/web/src/app/layout.tsx` → `4:import SiteHeader from '@/components/SiteHeader'` / `17: <SiteHeader />` | 两条均通过 | ✅ |
+| 19 | `GENERATED_CLIENT_MODULE` | `pnpm --dir apps/web exec vitest run src/lib/api-client.test.ts` → `1 passed (1)`；`ls apps/web/src/lib/api-client/index.ts` → 存在 | 两条均通过 | ✅ |
+| 20 | `GENERATED_CLIENT_OPS` | `grep -n "export const" apps/web/src/lib/api-client/sdk.gen.ts` → `healthz` 与 `readyz` 两个操作；8 个认证操作在 add-account-auth-api 合入并 `make api-client` 后才存在 | ◐ healthz/readyz 已生成；认证操作由 add-account-auth-api 完成 | ◐ |
+| 21 | `COMPOSE_API_BASE_URL` | `grep -n "API_BASE_URL" scripts/e2e.sh` → `18:export API_BASE_URL="http://localhost:${API_PORT}/api/v1"`（`API_PORT=8100`，故 e2e 时为 `http://localhost:8100/api/v1`）；`curl -fsS localhost:8000/readyz` → `CURL_EXIT: 7`（API 未运行；依赖 compose 完整栈，PENDING）；compose api 容器的 `curl /readyz` 代用记录见 Task 8「代用 1」节 | ✅ 值已确定；compose api 容器上的 curl PENDING（Docker TLS） | ✅/PENDING |
+| 22 | `MAIL_CATCHER_API` | 见 Task 8「compose 栈测试代用验证 — 代用 2」节：`docker compose logs` 命令形式（三个 env var + `execFileSync` argument array）已在临时 spec 中实跑通过（`1 passed`）；邮件块格式与从正文取 6 位验证码的方法由 add-account-auth-api 的 `ConsoleEmailSender` 与邮件模板定义，本 change 交付读取机制（三个 env var + docker compose logs 命令）。占位符作废：没有读取邮件的接口（D6） | ◐ 读取机制已交付；邮件格式与取码方法由 add-account-auth-api 完成 | ◐ |
+
+PENDING 列表：
+
+- #14 `E2E_SPEC_CMD`：`make e2e E2E_ARGS="e2e/smoke.spec.ts"` 完整实跑，待 Docker VM TLS 修复后补跑，补跑命令：`make e2e E2E_ARGS="e2e/smoke.spec.ts"`，期望 exit 0 且全部测试通过。
+- #21 `COMPOSE_API_BASE_URL`：compose api 容器启动后 `curl -fsS localhost:8000/readyz`，待 Docker VM TLS 修复后补跑，期望返回 `{"status":"ok"}`。
+- 落地状态升级：在 `make check`（含 `docker build`）与 `make e2e` 在最新提交上均 exit 0 后，将 `docs/baseline/arch.md` §2 落地状态格改为「已落地」并记录 commit SHA 与日期。
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
