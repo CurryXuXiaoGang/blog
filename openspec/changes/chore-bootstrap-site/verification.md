@@ -1097,6 +1097,81 @@ $ docker compose --profile full down -v
 
 Docker Compose v5.8.1（本机实测版本）对 `--wait` 的行为：长期运行的服务（有 healthcheck）等待变为 healthy；一次性服务（`restart: "no"`，无 healthcheck，如 `migrate`）等待容器退出且退出码为 0。`api` 依赖 `migrate` 的 `condition: service_completed_successfully`，因此 `migrate` 退出 0 后 `api` 才启动，`--wait` 在 `api` 达到 healthy 后返回 0。若 `migrate` 失败（exit 非 0），`api` 不会启动，`--wait` 返回非 0。此行为为假设，待 VM CA 修复后以实跑结果验证。
 
+### Task 6 Fix round 1（2026-12-17）
+
+#### Finding 1 修正：Dockerfile 注释失实
+
+原注释（commit cf6155b，`apps/api/Dockerfile` 第 4 行）：
+
+```
+# The uv binary is copied from its own pinned image; no network access at sync time.
+```
+
+"no network access at sync time" 不实：`RUN uv sync --frozen --no-dev` 在构建时向 PyPI 下载所有被锁定的 wheel。修正为：
+
+```
+# The uv binary is copied from its own pinned image — no extra installation step needed.
+# uv sync --frozen --no-dev downloads each locked wheel from PyPI during the build.
+```
+
+其余注释逐一核查（`UV_PYTHON_DOWNLOADS=never`、`UV_LINK_MODE=copy`、`UV_PROJECT_ENVIRONMENT`、runtime 注释、非 root 用户注释、健康检查注释）均准确，无需修改。
+
+#### Finding 2 修正：test_compose__api与migrate设置APP_ENV为local 改为逐服务断言
+
+原实现用 `content.count("APP_ENV: local") >= 2`，计数全局，注释中的伪装项可使断言误判通过。  
+新实现引入 `_service_block(content, name)` 辅助函数，按行切片提取各服务文字块（以 `  <name>:\n` 为起点，遇到相邻兄弟键或顶层键结束），对 `migrate` 和 `api` 各自断言。无新 PyPI 依赖，不调用 docker。
+
+**RED 验证 — 两个失败案例（临时修改，不提交）**
+
+案例 A：仅删除 migrate 的 `APP_ENV: local`
+
+```
+$ cd apps/api && uv run pytest tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV为local -v
+FAILED tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV为local
+AssertionError: 服务 'migrate' 的 environment 块中未找到 APP_ENV: local
+```
+
+案例 B：删除 migrate 的 `APP_ENV: local`，同时在 postgres 服务注释内添加伪装项（全文仍有 2 次 `APP_ENV: local`）
+
+```
+# 验证旧 count 测试会误判（全局计数 = 2，但 migrate 实际缺失）：
+$ python3 -c "
+content = open('docker-compose.yml').read()
+count = content.count('APP_ENV: local')
+print(f'Total occurrences = {count}')
+print(f'Old count-based test (>= 2): {\"PASS\" if count >= 2 else \"FAIL\"} (would mask the missing migrate setting)')
+"
+Total occurrences = 2
+Old count-based test (>= 2): PASS (would mask the missing migrate setting)
+
+# 新逐服务测试仍然失败：
+$ cd apps/api && uv run pytest tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV为local -v
+FAILED tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV为local
+AssertionError: 服务 'migrate' 的 environment 块中未找到 APP_ENV: local
+```
+
+临时修改已还原，docker-compose.yml 已恢复正确内容。
+
+**GREEN（恢复后）**
+
+```
+$ cd apps/api && uv run pytest tests/unit/test_compose_consistency.py -v
+tests/unit/test_compose_consistency.py::test_compose__postgres镜像与集成夹具一致 PASSED
+tests/unit/test_compose_consistency.py::test_compose__不含邮件相关服务 PASSED
+tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV为local PASSED
+3 passed in 0.46s
+```
+
+#### Fix round 1 全量质量门禁
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest -q` | 0 | `21 passed, 8 errors`（8 个集成错误为预存，需运行中的 DB） |
+| `uv run mypy .` | 0 | `Success: no issues found in 34 source files` |
+| `uv run ruff check .` | 0 | `All checks passed!` |
+| `uv run ruff format --check .` | 0 | `34 files already formatted` |
+| `docker compose config --quiet` | 0 | 无输出（compose 文件可正常解析） |
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 

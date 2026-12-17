@@ -39,10 +39,38 @@ def test_compose__不含邮件相关服务() -> None:
     )
 
 
+def _service_block(content: str, name: str) -> str:
+    """Extract the text block for a named top-level service from docker-compose.yml.
+
+    Uses line-by-line slicing: service keys are indented with exactly two spaces
+    (``  <name>:``); a new sibling key (2-space + non-space) or any top-level key
+    (0-space) ends the block.  No external parser required.
+    """
+    lines = content.splitlines(keepends=True)
+    target = f"  {name}:\n"
+    start = next((i for i, line in enumerate(lines) if line == target), None)
+    if start is None:
+        raise AssertionError(f"Service '{name!r}' not found in docker-compose.yml")
+    result: list[str] = [lines[start]]
+    for line in lines[start + 1 :]:
+        # A line starting with a non-space char (top-level key, e.g. `volumes:`) or
+        # exactly two spaces followed by a non-space char (sibling service key)
+        # marks the end of this service block.
+        if re.match(r"^(?:\S|  \S)", line):
+            break
+        result.append(line)
+    return "".join(result)
+
+
 def test_compose__api与migrate设置APP_ENV为local() -> None:
-    """api 和 migrate 服务必须都设置 APP_ENV: local（design.md D6 (a)）。"""
+    """api 和 migrate 服务各自的 environment 块必须包含 APP_ENV: local（design.md D6 (a)）。
+
+    Per-service check: extracts each service's text block and asserts independently,
+    so a decoy occurrence elsewhere (comment, another service) cannot mask a missing setting.
+    """
     content = _compose_text()
-    occurrences = content.count("APP_ENV: local")
-    assert occurrences >= 2, (
-        f"APP_ENV: local 应在 api 和 migrate 中各出现一次，实际出现 {occurrences} 次"
-    )
+    for service in ("migrate", "api"):
+        block = _service_block(content, service)
+        assert "APP_ENV: local" in block, (
+            f"服务 {service!r} 的 environment 块中未找到 APP_ENV: local"
+        )

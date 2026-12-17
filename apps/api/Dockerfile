@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # Builder: install runtime dependencies into /app/.venv using the lockfile.
-# The uv binary is copied from its own pinned image; no network access at sync time.
+# The uv binary is copied from its own pinned image — no extra installation step needed.
+# uv sync --frozen --no-dev downloads each locked wheel from PyPI during the build.
 FROM python:3.14-slim AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
