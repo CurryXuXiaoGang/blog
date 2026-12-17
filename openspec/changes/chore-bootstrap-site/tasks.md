@@ -13,7 +13,7 @@
 
 ## 3. 前端工程、令牌与页面外壳
 
-- [ ] 3.1 建立 apps/web 工程（Next.js 16、React 19、TypeScript 6.0 strict、ESLint 9、Prettier、Vitest + Testing Library + jsdom），配置 `any`、`fetch`、`react/no-danger` 规则与排除目录（Req: arch.md §1、§4、§5、§9；Verify: `pnpm --dir apps/web exec tsc --noEmit`、`exec eslint .`、`exec prettier --check .`、`exec vitest run` 均通过；对故意违规的代码片段（`any`、组件内 `fetch`、`dangerouslySetInnerHTML`、缺 `alt` 的 `img`）ESLint 各自报错，用 ESLint API 的 `lintText` 写成 Vitest 测试，片段只是字符串、不产生违规文件，输出记入 verification.md）
+- [x] 3.1 建立 apps/web 工程（Next.js 16、React 19、TypeScript 6.0 strict、ESLint 9、Prettier、Vitest + Testing Library + jsdom），配置 `any`、`fetch`、`react/no-danger` 规则与排除目录（Req: arch.md §1、§4、§5、§9；Verify: `pnpm --dir apps/web exec tsc --noEmit`、`exec eslint .`、`exec prettier --check .`、`exec vitest run` 均通过；对故意违规的代码片段（`any`、组件内 `fetch`、`dangerouslySetInnerHTML`、缺 `alt` 的 `img`）ESLint 各自报错，用 ESLint API 的 `lintText` 写成 Vitest 测试，片段只是字符串、不产生违规文件，输出记入 verification.md）
 - [ ] 3.2 创建 `apps/web/src/styles/tokens.css`（fork 上游、落实覆盖项、带来源与 Apache-2.0 归属头）并写令牌契约测试（Req: design.md 基线 §2.1 至 §2.4、§3；Verify: Vitest 契约测试通过：基线 §2.2 的令牌齐全，各文字与边框组合在四种底色上对比度达标，字号令牌都是 rem；文件头含来源与许可证说明）
 - [ ] 3.3 实现根布局（`lang="zh-CN"`、跳到正文链接、`<main id="main">`）、`SiteHeader` 与占位首页（Req: design.md 基线 §5、§7、§8；arch.md §3 前端目录；Verify: Vitest + Testing Library：`SiteHeader` 有带名称的 `nav`、站名链接与「首页」链接，首页只有一个 `h1`；`pnpm --dir apps/web build` 成功）
 
