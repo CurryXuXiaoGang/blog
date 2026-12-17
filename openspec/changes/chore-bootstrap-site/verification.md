@@ -940,6 +940,163 @@ overrides:
 
 预期：`check` 与 `e2e` job 在 Tasks 6–8 完成并合入后可通过；`security` job 在本地已验证各扫描均 exit 0（gitleaks、pip-audit、pnpm audit —— pnpm overrides 已修补传递依赖漏洞，见 Fix round 1），待 PR 取得真实 CI 运行证据后补充。
 
+### Task 6（tasks 5.1）
+
+时间：2026-12-17
+
+#### TDD 证据
+
+**RED（先写 test_compose_consistency.py，无 docker-compose.yml，收集失败）**
+
+```
+$ cd apps/api && uv run pytest tests/unit/test_compose_consistency.py -q
+FAILED tests/unit/test_compose_consistency.py::test_compose__postgres镜像与集成夹具一致
+FAILED tests/unit/test_compose_consistency.py::test_compose__不含邮件相关服务
+FAILED tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV为local
+3 failed in 1.23s
+（全部 FileNotFoundError: docker-compose.yml not found）
+```
+
+**GREEN（创建 Dockerfile、.dockerignore、docker-compose.yml 后）**
+
+```
+$ cd apps/api && uv run pytest tests/unit/test_compose_consistency.py -v
+tests/unit/test_compose_consistency.py::test_compose__postgres镜像与集成夹具一致 PASSED
+tests/unit/test_compose_consistency.py::test_compose__不含邮件相关服务 PASSED
+tests/unit/test_compose_consistency.py::test_compose__api与migrate设置APP_ENV为local PASSED
+3 passed in 0.40s
+```
+
+各测试确认可失败：
+- `test_compose__postgres镜像与集成夹具一致`：临时把 `POSTGRES_IMAGE` 改为 `postgres:17.0` 会导致断言失败（`image: postgres:17.0 未找到`）。
+- `test_compose__不含邮件相关服务`：在 compose 文件中加入 `smtp_host: ...` 会触发 smtp 检查失败。
+- `test_compose__api与migrate设置APP_ENV为local`：删除一处 `APP_ENV: local` 使计数变为 1，断言 `>= 2` 失败。
+
+#### Verify 命令与结果（可离线运行部分）
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `uv run pytest tests/unit/test_compose_consistency.py -q` | 0 | `3 passed in 0.40s` |
+| `docker compose config --services`（默认 profile） | 0 | `postgres`（仅 postgres） |
+| `docker compose --profile full config --services` | 0 | `postgres`, `migrate`, `api`（恰好三个） |
+| `docker compose --profile full config \| grep APP_ENV` | 0 | 两行 `APP_ENV: local`（api 与 migrate 各一） |
+| `POSTGRES_PORT=5433 docker compose up -d --wait postgres` | 0 | `Container curryxu-postgres-1 Healthy`（使用 postgres:18.7 缓存镜像） |
+| `docker exec curryxu-postgres-1 pg_isready -U curryxu -d curryxu` | 0 | `/var/run/postgresql:5432 - accepting connections` |
+| `docker compose down -v` 后 `docker ps -a` / `docker volume ls` | 0 | 无任何 curryxu 相关容器与卷残留 |
+| `uv run pytest -q`（全量后端测试） | 0 | `29 passed in 6.78s` |
+| `uv run mypy .` | 0 | `Success: no issues found in 34 source files` |
+| `uv run ruff check .` | 0 | `All checks passed!` |
+| `uv run ruff format --check .` | 0 | `34 files already formatted` |
+
+#### postgres:18+ 卷挂载说明
+
+postgres:18+ Docker 镜像将数据存在 `/var/lib/postgresql/18/main`（版本子目录），挂载点从 `/var/lib/postgresql/data`（旧 17 及以前的惯例）改为 `/var/lib/postgresql`。将 `pgdata` 卷挂载到 `/var/lib/postgresql/data` 时，镜像检测到旧格式路径有内容，拒绝启动（exit 1）。修正为挂载到 `/var/lib/postgresql` 后正常启动并达到 healthy 状态。compose 一致性单元测试不涉及挂载路径，均通过。
+
+#### 宿主机生产环境仿真（arch.md §7）
+
+验证不依赖 Docker 构建的产物；在临时目录 (`/var/folders/bt/...`) 中用与 Dockerfile 相同的命令安装运行时依赖：
+
+```
+$ cd apps/api && UV_PROJECT_ENVIRONMENT=<tmp>/venv uv sync --frozen --no-dev
+Using CPython 3.14.11
+Creating virtual environment at: <tmp>/venv
+Installed 29 packages in 118ms
+ + alembic==1.20.1 ... uvicorn==0.58.0 ...
+```
+
+**(a) 创建 app（无开发依赖）**
+
+```
+$ APP_ENV=local DATABASE_URL=postgresql+psycopg://curryxu:curryxu@localhost:5433/curryxu \
+    <venv>/python -c "from app.main import create_app; app = create_app(); print(type(app).__name__)"
+FastAPI
+```
+
+**(b) alembic upgrade head（compose postgres port 5433）**
+
+```
+$ APP_ENV=local DATABASE_URL=postgresql+psycopg://curryxu:curryxu@localhost:5433/curryxu \
+    <venv>/alembic upgrade head
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, baseline
+（exit 0）
+```
+
+**(c/d/e) uvicorn 启动 + curl /readyz + 检查 "startup complete" 日志**
+
+```
+$ APP_ENV=local DATABASE_URL=... <venv>/uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 &
+$ sleep 4
+$ curl -fsS http://localhost:8000/readyz
+{"status":"ok"}  （exit 0）
+$ grep "startup complete" <logfile>
+{"timestamp":"...","level":"INFO","logger":"uvicorn.error","message":"Application startup complete."}
+（exit 0：Task 8 grep 目标找到）
+$ kill $UVPID; lsof -i :8000 → port 8000 clear（无残留进程）
+```
+
+#### Dockerfile 人工审查（hadolint 下载失败，见下方说明）
+
+逐项对照 brief 第 6 点：
+
+| 检查项 | 结果 |
+|---|---|
+| 构建上下文路径（`apps/api`）与 COPY 源均存在 | ✅ `pyproject.toml`、`uv.lock`、`.python-version`、`app/`、`alembic/`、`alembic.ini` 均在 `apps/api/` |
+| `.dockerignore` 未排除 Dockerfile 需要的文件 | ✅ 排除的是 `.venv`、`__pycache__`、`tests`、`scripts`、`openapi.json`；上述源文件均未排除 |
+| `uv sync --frozen --no-dev`（`package=false` 下无需 `--no-install-project`） | ✅ |
+| `UV_PYTHON_DOWNLOADS=never` / `UV_LINK_MODE=copy` | ✅ 两者均已设置 |
+| `UV_PROJECT_ENVIRONMENT=/app/.venv` / `PATH="/app/.venv/bin:$PATH"` | ✅ |
+| 非 root 用户（uid 10001）可读 `.venv` 与 `alembic.ini` | ✅ 文件默认 644/755，appuser 世界可读 |
+| 健康检查用 Python stdlib `/readyz` | ✅ `urllib.request.urlopen('http://localhost:8000/readyz')` |
+| CMD 为 JSON 数组形式 | ✅ `CMD ["uvicorn", ...]` |
+| 无 `latest` tag（builder `python:3.14-slim`、uv `0.13.15`） | ✅ |
+| 运行阶段与 builder 阶段同用 `python:3.14-slim`（相同 CPython 小版本） | ✅ |
+
+#### hadolint 未能下载（环境阻塞）
+
+```
+$ curl -fsL -o .superpowers/tools/hadolint \
+    https://github.com/hadolint/hadolint/releases/download/v2.16.1/hadolint-macos-arm64
+（超时 / exit 144：与 Docker 镜像拉取相同的企业 TLS CA 验证失败）
+```
+
+hadolint v2.16.1（darwin arm64）无法下载，原因与 Docker registry 访问阻塞相同（x509: certificate signed by unknown authority）。待 VM 信任企业 CA 后补跑。
+
+#### gitleaks 新增 allowlist 条目说明
+
+Task 9 Fix round 2（commit cb237c6）在 verification.md 第 932 行写入窄证明命令，行内含一个仿 AWS Key 格式的非生产示例字符串（前缀 AKIA…，后缀 …DIFFKEY）。该字符串已加入 `.gitleaks.toml` 的 `regexes` 白名单块，避免 `gitleaks git` 扫描到 cb237c6 时报假阳性。
+
+#### 未能运行（环境阻塞，待 VM 信任企业 CA 后补跑）
+
+```
+$ docker build -t curryxu-api:local apps/api
+Step 1/17 : FROM python:3.14-slim AS builder
+failed to resolve reference "docker.io/library/python:3.14-slim": failed to authorize:
+  failed to fetch anonymous token: ... tls: failed to verify certificate: x509: certificate signed by unknown authority
+BUILD_EXIT: 1
+
+$ docker run --rm curryxu-api:local id -u
+（依赖上述构建，未运行）
+
+$ docker compose --profile full up -d --wait
+failed to resolve reference "docker.io/library/python:3.14-slim": failed to authorize:
+  ... x509: certificate signed by unknown authority
+EXIT: 1
+
+$ curl -fsS localhost:8000/readyz
+（依赖上述完整栈启动，未运行）
+
+$ docker compose --profile full exec api printenv APP_ENV
+（依赖上述完整栈启动，未运行）
+
+$ docker compose --profile full down -v
+（依赖上述完整栈，未运行）
+```
+
+#### --wait 语义假设
+
+Docker Compose v5.8.1（本机实测版本）对 `--wait` 的行为：长期运行的服务（有 healthcheck）等待变为 healthy；一次性服务（`restart: "no"`，无 healthcheck，如 `migrate`）等待容器退出且退出码为 0。`api` 依赖 `migrate` 的 `condition: service_completed_successfully`，因此 `migrate` 退出 0 后 `api` 才启动，`--wait` 在 `api` 达到 healthy 后返回 0。若 `migrate` 失败（exit 非 0），`api` 不会启动，`--wait` 返回非 0。此行为为假设，待 VM CA 修复后以实跑结果验证。
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
