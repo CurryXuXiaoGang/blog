@@ -19,8 +19,8 @@
 
 ## 4. 接口契约流水线
 
-- [ ] 4.1 后端用 `generate_unique_id_function` 令 operationId 等于路由函数名，实现 `export_openapi.py` 与 `scripts/api-client.sh`，用 `@hey-api/openapi-ts` 生成站点客户端并入库（Req: arch.md §2 `make api-client`、§3 接口约定与前端「所有后端调用经生成的客户端」；Verify: 单元测试：operationId 全局唯一且等于路由函数名；`apps/api/openapi.json` 含 `healthz`、`readyz`；`apps/web/src/lib/api-client/` 生成后 `tsc --noEmit` 通过；连续运行两次生成脚本，工作区无差异）
-- [ ] 4.2 实现 `scripts/check-api-contract.sh`（生成前后哈希比较，列出变化的文件）（Req: arch.md §2 接口契约一致性检查；Verify: 在后端临时加一个路由且不重新生成时脚本失败并列出文件（RED）；运行生成脚本后再运行检查通过（GREEN）；带未提交改动的工作区上，生成结果不变时检查通过；三次运行的命令与输出记入 verification.md）
+- [x] 4.1 后端用 `generate_unique_id_function` 令 operationId 等于路由函数名，实现 `export_openapi.py` 与 `scripts/api-client.sh`，用 `@hey-api/openapi-ts` 生成站点客户端并入库（Req: arch.md §2 `make api-client`、§3 接口约定与前端「所有后端调用经生成的客户端」；Verify: 单元测试：operationId 全局唯一且等于路由函数名；`apps/api/openapi.json` 含 `healthz`、`readyz`；`apps/web/src/lib/api-client/` 生成后 `tsc --noEmit` 通过；连续运行两次生成脚本，工作区无差异）
+- [x] 4.2 实现 `scripts/check-api-contract.sh`（生成前后哈希比较，列出变化的文件）（Req: arch.md §2 接口契约一致性检查；Verify: 在后端临时加一个路由且不重新生成时脚本失败并列出文件（RED）；运行生成脚本后再运行检查通过（GREEN）；带未提交改动的工作区上，生成结果不变时检查通过；三次运行的命令与输出记入 verification.md）
 
 ## 5. 本地环境与根 Makefile
 
