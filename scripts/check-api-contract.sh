@@ -67,8 +67,8 @@ diff_artifacts() {
 
     # Files that exist in both but whose hash changed.
     comm -12 "$TMPDIR_WORK/paths_before.txt" "$TMPDIR_WORK/paths_after.txt" | while read -r p; do
-        h_before=$(grep "$p" "$before" | awk '{print $1}')
-        h_after=$(grep  "$p" "$after"  | awk '{print $1}')
+        h_before=$(grep -F -- "$p" "$before" | awk '{print $1}')
+        h_after=$(grep -F  -- "$p" "$after"  | awk '{print $1}')
         if [ "$h_before" != "$h_after" ]; then
             echo "  CHANGED: $p"
         fi

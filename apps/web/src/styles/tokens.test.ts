@@ -181,6 +181,15 @@ describe('对比度', () => {
       'danger-text',
     ]
 
+    // accent-on on accent does not depend on background — check once outside the loop
+    const accentOn = parseColor(tokens['accent-on'])
+    const accent = parseColor(tokens['accent'])
+    const accentRatio = contrastRatio(accentOn, accent)
+    expect(
+      accentRatio,
+      `--accent-on on --accent: ${accentRatio.toFixed(2)} < 4.5`,
+    ).toBeGreaterThanOrEqual(4.5)
+
     for (const bgInfo of backgrounds) {
       for (const tokenName of fgTokens) {
         const fg = parseColor(tokens[tokenName])
@@ -191,16 +200,7 @@ describe('对比度', () => {
         ).toBeGreaterThanOrEqual(4.5)
       }
 
-      // accent-on on accent (must be ≥ 4.5)
-      const accentOn = parseColor(tokens['accent-on'])
-      const accent = parseColor(tokens['accent'])
-      const accentRatio = contrastRatio(accentOn, accent)
-      expect(
-        accentRatio,
-        `--accent-on on --accent: ${accentRatio.toFixed(2)} < 4.5`,
-      ).toBeGreaterThanOrEqual(4.5)
-
-      // white focus ring on border-input (over this background) must be ≥ 3
+      // white focus ring on border-input (over this background) depends on bgInfo — stays in loop
       const white: Rgba = { r: 255, g: 255, b: 255, a: 1 }
       const borderInput = parseColor(tokens['border-input'])
       const borderInputResolved = over(borderInput, bgInfo.rgba)

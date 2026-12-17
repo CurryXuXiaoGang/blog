@@ -23,12 +23,13 @@ def setup_logging(settings: Settings) -> None:
     # this keeps the invariant: at most one of our handlers on the root logger
     root.handlers = [h for h in root.handlers if not getattr(h, _HANDLER_MARKER, False)]
 
-    # use standard logging attribute names in fmt; rename_fields translates them
-    # in the JSON output to the field names required by the spec
+    # timestamp=True adds a timezone-aware ISO-8601 "timestamp" key; the other
+    # fields are translated from their logging attribute names via rename_fields.
+    # %(asctime)s is intentionally absent from fmt: timestamp=True is the sole
+    # mechanism for the timestamp field, avoiding a silent overwrite.
     formatter = JsonFormatter(
-        fmt="%(asctime)s %(levelname)s %(name)s %(message)s",
+        fmt="%(levelname)s %(name)s %(message)s",
         rename_fields={
-            "asctime": "timestamp",
             "levelname": "level",
             "name": "logger",
         },
