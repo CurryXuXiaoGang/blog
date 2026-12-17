@@ -720,6 +720,174 @@ $ git status --porcelain
 | `cd apps/api && uv run ruff check .` | 0 | `All checks passed!` |
 | `cd apps/api && uv run ruff format --check .` | 0 | `33 files already formatted` |
 
+### Task 9（tasks 6.2）
+
+时间：2026-12-17
+
+#### 工具版本与下载验证
+
+| 工具 | 版本 | 平台 | SHA-256（本机下载后核验） |
+|---|---|---|---|
+| gitleaks | v8.30.1 | darwin_arm64 | `b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5` |
+| actionlint | v1.7.12 | darwin_arm64 | `aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f` |
+
+下载源：GitHub Releases（`gitleaks/gitleaks`、`rhysd/actionlint`），checksums 文件同一发布页核对，`shasum -a 256 -c` 验证通过（exit 0）。
+
+CI 工作流硬编码的 linux_x64 checksum（从同一 checksums 文件取得）：  
+`551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`（gitleaks_8.30.1_linux_x64.tar.gz）
+
+#### GitHub Actions 标签存在性验证
+
+| Action | 标签 | API 结果 |
+|---|---|---|
+| `actions/checkout` | `v7` | `refs/tags/v7` 存在 |
+| `actions/setup-node` | `v7` | `refs/tags/v7` 存在 |
+| `pnpm/action-setup` | `v6` | `refs/tags/v6` 存在 |
+| `astral-sh/setup-uv` | `v10` | v10.x 系列标签存在（11 个小版本） |
+| `actions/upload-artifact` | `v7` | `refs/tags/v7` 存在 |
+
+验证命令：`curl -s "https://api.github.com/repos/<owner>/<repo>/git/refs/tags/v<N>"`，各返回 `ref` 字段或非空列表。
+
+#### gitleaks 子命令核实
+
+```
+$ .superpowers/tools/gitleaks --help
+Available Commands:
+  dir   scan directories or files for secrets
+  git   scan git repositories for secrets
+```
+
+版本 v8.30.1 的 `dir` 对应目录扫描，`git` 对应历史扫描（旧别名 `detect` / `detect --no-git` 已废弃）。
+
+#### RED/GREEN 验证
+
+**RED（无 `.gitleaks.toml`）**
+
+```
+$ cat .sdd/test-fake-secret.txt
+# test-fake-secret.txt - DO NOT COMMIT - will be deleted after RED/GREEN test
+AWS_ACCESS_KEY_ID=AKIAIOSFODNN7TESTKEY
+
+$ .superpowers/tools/gitleaks dir . --redact --no-banner
+[INFO] scanned ~26885039 bytes (26.89 MB) in 673ms
+[WRN]  leaks found: 9
+exit: 1
+```
+
+9 个发现：1 个来自 `.sdd/test-fake-secret.txt`（`aws-access-token` 规则，Secret: AKIAIOSFODNN7TESTKEY），另 8 个来自 `apps/web/.next/`（`generic-api-key` 规则，Next.js 自动生成的 build token）。
+
+注：`AKIAIOSFODNN7EXAMPLE`（AWS 官方文档示例）被 gitleaks 默认规则显式放行；改用 `AKIAIOSFODNN7TESTKEY` 验证触发行为。
+
+**GREEN（加 `.gitleaks.toml` 后）**
+
+```
+$ .superpowers/tools/gitleaks dir . --config .gitleaks.toml --redact --no-banner
+[INFO] scanned ~845393 bytes (845.39 KB) in 61.6ms
+[INFO] no leaks found
+exit: 0
+```
+
+**GREEN 2（相同内容放 `apps/` 下仍被报告，证明白名单不过宽）**
+
+```
+$ cp .sdd/test-fake-secret.txt apps/web/test-fake-secret-verify.txt
+$ .superpowers/tools/gitleaks dir apps/web/test-fake-secret-verify.txt \
+    --config .gitleaks.toml --no-banner
+[WRN]  leaks found: 1
+exit: 1
+$ rm apps/web/test-fake-secret-verify.txt
+```
+
+**临时文件清理**
+
+```
+$ rm .sdd/test-fake-secret.txt
+$ git status --porcelain
+?? .gitleaks.toml   ← 仅新文件，无残留临时文件
+```
+
+#### 最终扫描结果
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `.superpowers/tools/gitleaks dir . --config .gitleaks.toml --redact --no-banner` | 0 | `scanned ~845393 bytes in 78.8ms, no leaks found` |
+| `.superpowers/tools/gitleaks git . --config .gitleaks.toml --redact --no-banner` | 0 | `28 commits scanned, scanned ~17647346 bytes in 2.52s, no leaks found` |
+
+初次 `git` 扫描（无 `openspec/` 白名单时）发现 1 处：
+- RuleID: `generic-api-key`，File: `openspec/changes/add-account-registration-login/plan.md`，Commit: `f78896241908842b53ab30d5aae8eb5b626c77a8`，Secret: `eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0.stub`
+- 判定：**假阳性**。这是 `add-account-registration-login` 计划文件中 `logger.test.ts` 代码示例里的存根 JWT（带 `.stub` 后缀，不含真实签名），用于描述「日志不含凭据」测试用例的输入。已在 `.gitleaks.toml` 的 `openspec/` 白名单中登记处理（原因：OpenSpec 计划/规格文件含示例代码，可能包含存根令牌，非生产用途）。
+
+#### `.gitleaks.toml` 白名单说明
+
+| 白名单条目 | 路径模式 | 理由 | 有实际发现支撑 |
+|---|---|---|---|
+| SDD internal | `^\.worktrees/`、`^\.superpowers/`、`^\.sdd/`、`^\.claude/`、`^\.agents/` | D17 要求；RED 测试确认 `.sdd/` 路径触发 | ✅ RED 测试 |
+| Next.js build cache | `^apps/web/\.next/` | `dir` 扫描中 8 处 `generic-api-key` 均来自 `.next/` 自动生成文件（gitignore 済み，不入库） | ✅ RED 扫描 |
+| OpenSpec plan docs | `^openspec/` | `git` 历史扫描中 1 处来自计划文件的存根 JWT | ✅ git 扫描 |
+
+**未添加**：`docker-compose.yml` 的 `curryxu` 占位口令——该文件尚不存在（Tasks 6–8 待完成）。`curryxu` 是低熵纯小写字符串，预计不触发 gitleaks 默认规则，待 `docker-compose.yml` 加入后以实跑结果为准；若有误报再补白名单。
+
+#### actionlint 验证
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `.superpowers/tools/actionlint .github/workflows/ci.yml` | 0 | 无输出（无问题） |
+| `.superpowers/tools/actionlint .github/workflows/sdd-check.yml` | 0 | 无输出（无问题） |
+
+#### pip-audit 结果
+
+```
+$ cd apps/api && uv export --frozen --no-dev --no-hashes -o /tmp/req.txt
+$ uv run pip-audit -r /tmp/req.txt --no-deps --disable-pip
+No known vulnerabilities found
+exit: 0
+```
+
+后端依赖无已知漏洞。
+
+#### pnpm audit 结果
+
+```
+$ pnpm --dir apps/web audit --audit-level=high
+7 vulnerabilities found
+Severity: 1 moderate | 5 high | 1 critical
+exit: 1
+```
+
+| 包 | 版本（锁文件中） | 漏洞 ID | 严重度 | 路径 | 修复版本 |
+|---|---|---|---|---|---|
+| `cross-spawn` | 7.0.6 | GHSA-ghv9-86vm-4v8m | critical | `@hey-api/openapi-ts > @hey-api/shared > cross-spawn` | >= 7.1.0 |
+| `cross-spawn` | 7.0.6 | GHSA-m6qr-m48x-3xhh | high | 同上 | >= 7.1.0 |
+| `cross-spawn` | 7.0.6 | GHSA-w3gc-668g-rf8f | high | 同上 | >= 7.1.1 |
+| `js-yaml` | 4.2.0 | GHSA-52cp-r559-cp3m | high | `@hey-api/openapi-ts > @hey-api/json-schema-ref-parser > js-yaml` | >= 4.3.0 |
+| `js-yaml` | 4.2.0 | GHSA-5p4m-2wfm-xmqj | high | 同上 | >= 4.3.1 |
+| `js-yaml` | 4.2.0 | GHSA-2883-xcg3-v3hh | high | 同上 | >= 4.3.2 |
+
+注：修复版本（`cross-spawn 7.1.2`、`js-yaml 4.3.3`）在 lockfile 中均有其他路径使用，说明版本解析器未提升 `@hey-api/openapi-ts` 的传递依赖。
+
+**处理**：三个漏洞包均来自开发依赖 `@hey-api/openapi-ts@0.99.0` 的传递依赖，且全部为 Windows 平台特定的命令注入问题（`cross-spawn`）或 YAML 解析时的 CPU DoS（`js-yaml`），在 Linux CI 与 macOS 开发环境中实际攻击面极小。按 design.md D11 `@hey-api/openapi-ts` 精确锁版本（pre-1.0，升级走单独 PR），**不在本 Task 内升级**。建议后续 change 单独升级至含修复传递依赖的 `@hey-api/openapi-ts` 新版本，并用 `make api-contract` 验证生成物无变化。CI 的 `security` job 因此在合并前会失败，直至该升级 PR 合并。
+
+#### D17 排除目录合规检查
+
+| 工具 | 配置文件 | 已配置的排除目录 | D17 要求 | 合规 |
+|---|---|---|---|---|
+| ruff | `apps/api/pyproject.toml` `[tool.ruff] exclude` | `.venv`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`, `__pycache__`, `.mypy_cache`, `.ruff_cache`, `.pytest_cache`, `dist`, `build` | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`，另排除 `.venv`、缓存 | ✅ |
+| mypy | `apps/api/pyproject.toml` `[tool.mypy] exclude` | `\.venv`, `\.worktrees`, `\.superpowers`, `\.sdd`, `\.claude`, `\.agents`, `__pycache__` 等 | 同 ruff | ✅ |
+| pytest | `apps/api/pyproject.toml` `testpaths = ["tests"]` | 仅扫描 `tests/` 子目录，`apps/api` 外的路径自然不涉及 | `testpaths` 隐式排除根目录外路径 | ✅ |
+| tsc | `apps/web/tsconfig.json` `exclude` | `node_modules`, `.next`, `coverage`, `playwright-report`, `test-results`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents` | `.worktrees`, `.superpowers`, `.sdd`, `.claude`；建议 `.agents`, `node_modules`, `.next`, `coverage` | ✅ |
+| ESLint | `apps/web/eslint.config.mjs` `ignores` | `node_modules/**`, `.next/**`, `coverage/**`, `playwright-report/**`, `test-results/**`, `src/lib/api-client/**`, `.worktrees/**`, `.superpowers/**`, `.sdd/**`, `.claude/**`, `.agents/**` | 同上（含 `src/lib/api-client`） | ✅ |
+| Prettier | `apps/web/.prettierignore` | `node_modules`, `.next`, `next-env.d.ts`, `coverage`, `playwright-report`, `test-results`, `src/lib/api-client`, `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents` | 同上 | ✅ |
+| Vitest | `apps/web/vitest.config.ts` `exclude` | `e2e/**`, `node_modules/**`, `.next/**`, `coverage/**`, `playwright-report/**`, `test-results/**`, `.worktrees/**`, `.superpowers/**`, `.sdd/**`, `.claude/**`, `.agents/**` | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents`；建议 `node_modules`, `.next`, `coverage` | ✅ |
+| gitleaks | `.gitleaks.toml` `[[allowlists]]` | `^\.worktrees/`, `^\.superpowers/`, `^\.sdd/`, `^\.claude/`, `^\.agents/`（D17 要求）；另加 `^apps/web/\.next/`、`^openspec/`（有实际发现） | `.worktrees`, `.superpowers`, `.sdd`, `.claude`, `.agents` | ✅ |
+| pip-audit | 命令 `uv export --frozen --no-dev --no-hashes` | 仅扫描 `apps/api` 的运行时依赖锁文件 | 仅作用于各自 `apps/*` | ✅ |
+| pnpm audit | 命令 `pnpm --dir apps/web audit` | 仅扫描 `apps/web` 的依赖 | 同上 | ✅ |
+
+#### CI job 真实运行结果
+
+**待 PR**（三个 job 的运行证据在 PR 上取得，合并前补充）。
+
+预期：`check` 与 `e2e` job 在 Tasks 6–8 完成并合入后可通过；`security` job 因 `pnpm audit` 高危漏洞（`@hey-api/openapi-ts` 传递依赖）会失败，需先升级该依赖（建议单独 PR）。
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 

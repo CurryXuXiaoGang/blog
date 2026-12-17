@@ -1,0 +1,27 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+# SDD ワークツリー・スーパーパワーズ・内部ファイルは秘密でない（arch.md §9 / D17）
+description = "SDD internal and tooling directories"
+paths = [
+  '''^\.worktrees/''',
+  '''^\.superpowers/''',
+  '''^\.sdd/''',
+  '''^\.claude/''',
+  '''^\.agents/''',
+]
+
+[[allowlists]]
+# Next.js ビルドキャッシュは gitignore 済みの生成物（.next/ の auto-generated token が generic-api-key を誤検出）
+description = "Next.js build cache (gitignored generated artifacts)"
+paths = [
+  '''^apps/web/\.next/''',
+]
+
+[[allowlists]]
+# OpenSpec 計画・規格文書はコード例に存根トークン（.stub 付き JWT など）を含む場合がある（非生産用途）
+description = "OpenSpec plan/spec documents (may contain stub tokens in code examples)"
+paths = [
+  '''^openspec/''',
+]
