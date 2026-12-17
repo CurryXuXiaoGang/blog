@@ -8,8 +8,8 @@
 
 ## 2. 数据库、迁移与集成测试夹具
 
-- [ ] 2.1 实现 `Base`、`TimestampMixin`、异步会话工厂与 `get_session` 依赖，配置 Alembic 异步环境与空基线迁移，提供 testcontainers PostgreSQL 夹具（`postgres_url`、`db_session`、`client`、自动清表）（Req: arch.md §1、§3 数据库约定、§5 后端集成；Verify: 集成测试：升级到 head 后 `alembic_version` 有记录且 `alembic check` 无差异；前一个测试写入的行对后一个测试不可见；无 Docker 时失败并提示需要 Docker；单元测试：`TimestampMixin` 两列为 timestamptz 且非空、`Base` 的约束命名约定生效）
-- [ ] 2.2 实现 `core/db/health.py` 与 `/readyz`（Req: arch.md §3 接口约定、§8 健康检查；Verify: 集成测试：真实 PostgreSQL 上返回 200；数据库不可达时 2 秒内返回 503，`Content-Type` 为 `application/problem+json`，带 `Cache-Control: no-store`；会话依赖不自动提交：写入未提交的行，另一个连接读不到）
+- [x] 2.1 实现 `Base`、`TimestampMixin`、异步会话工厂与 `get_session` 依赖，配置 Alembic 异步环境与空基线迁移，提供 testcontainers PostgreSQL 夹具（`postgres_url`、`db_session`、`client`、自动清表）（Req: arch.md §1、§3 数据库约定、§5 后端集成；Verify: 集成测试：升级到 head 后 `alembic_version` 有记录且 `alembic check` 无差异；前一个测试写入的行对后一个测试不可见；无 Docker 时失败并提示需要 Docker；单元测试：`TimestampMixin` 两列为 timestamptz 且非空、`Base` 的约束命名约定生效）
+- [x] 2.2 实现 `core/db/health.py` 与 `/readyz`（Req: arch.md §3 接口约定、§8 健康检查；Verify: 集成测试：真实 PostgreSQL 上返回 200；数据库不可达时 2 秒内返回 503，`Content-Type` 为 `application/problem+json`，带 `Cache-Control: no-store`；会话依赖不自动提交：写入未提交的行，另一个连接读不到）
 
 ## 3. 前端工程、令牌与页面外壳
 
