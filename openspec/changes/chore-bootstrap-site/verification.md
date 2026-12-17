@@ -2045,6 +2045,114 @@ openspec validate --archived → No archived changes found.
 11. **占位符收尾**：在上述全部通过后，将占位符 #14 状态改为 ✅、#21 `curl` 结果补入表格、#22 读取机制标为 ✅。
 12. **落地状态升级**：将 `docs/baseline/arch.md` §2 落地状态格改为「已落地」，记录通过时的 commit SHA 与日期；勾选 tasks 5.1、5.2、6.1、7.1、7.2；对最终提交重跑 `gitleaks dir .` 与 `gitleaks git .` 确认无泄漏。
 
+### 最终评审修复轮（F1–F5）
+
+时间：2026-12-17，commit 698e936，新上下文。
+
+#### F1 — logging.py（JSON 格式器冗余路径）
+
+原始原始行（修复前）：
+
+```
+{"timestamp": "2026-12-17T10:21:32.238691+00:00", "level": "INFO", "logger": "t", "message": "hello world"}
+```
+
+`"timestamp"` 计数 = 1；`timestamp=True` 以 ISO-8601 覆盖了 `asctime` rename，未实际重复。新增的强测试（单 key + timezone-aware ISO 断言）在修复前后均通过。最小改动：从 `fmt` 和 `rename_fields` 中去掉 `%(asctime)s`/`"asctime"` 路径，保留 `timestamp=True` 作为唯一来源。
+
+修复后原始行：
+
+```
+{"level": "INFO", "logger": "t", "message": "hello world", "timestamp": "2026-12-17T10:23:56.030692+00:00"}
+```
+
+```
+$ cd apps/api && uv run pytest tests/unit/test_logging.py -v
+tests/unit/test_logging.py::test_logging__输出为单行JSON PASSED
+tests/unit/test_logging.py::test_logging__timestamp字段唯一且为ISO8601 PASSED
+tests/unit/test_logging.py::test_logging__重复调用不叠加handler PASSED
+3 passed in 0.21s
+```
+
+#### F2 — alembic.ini（file_template 防碰撞）
+
+探针修订生成的文件名：`20261217_11a2a5786447_probe_final_review.py`（含 rev）。探针文件已删除，`alembic heads` 仍输出 `0001 (head)`，基线迁移文件未修改。
+
+```
+$ cd apps/api && DATABASE_URL=postgresql+psycopg://x:x@localhost:1/x uv run alembic heads
+0001 (head)
+```
+
+#### F3 — tokens.test.ts（accent-on 断言移出循环）
+
+accent-on 断言移到 `for (const bgInfo of backgrounds)` 循环外；border-input 断言因依赖 `bgInfo.rgba` 保留在循环内。mutation 验证：将 `--accent-on` 临时改为 `#ffffff`，测试输出 `--accent-on on --accent: 1.00 < 4.5` 并失败（RED），还原后 12 passed（GREEN）。Prettier 检查通过。
+
+```
+$ cd apps/web && pnpm vitest run src/styles/tokens.test.ts
+Test Files  1 passed (1)
+Tests  12 passed (12)
+```
+
+#### F4 — conftest.py（ResourceWarning 核查）
+
+```
+$ cd apps/api && uv run pytest tests/integration -q -W error::ResourceWarning -p no:cacheprovider
+8 passed in 6.98s
+```
+
+无 ResourceWarning，未作修改。
+
+#### F5 — check-api-contract.sh（grep 固定字符串）
+
+`grep "$p"` 改为 `grep -F -- "$p"`，bash 3.2 兼容。运行验证（exit 0）：
+
+```
+$ bash scripts/check-api-contract.sh
+==> Contract check PASSED: artifacts are up to date.
+```
+
+RED 演示（添加探针路由后运行）：
+
+```
+==> Contract check FAILED: the following artifacts changed after regeneration:
+  CHANGED: .../apps/api/openapi.json
+  CHANGED: .../apps/web/src/lib/api-client/index.ts
+  CHANGED: .../apps/web/src/lib/api-client/sdk.gen.ts
+  CHANGED: .../apps/web/src/lib/api-client/types.gen.ts
+```
+
+探针路由还原后树干净，`api-client.sh` 重新生成后仅 `logging.py` 有修改记录。
+
+#### 全量绿测
+
+```
+$ make lint
+All checks passed!
+34 files already formatted
+All matched files use Prettier code style!
+```
+
+```
+$ make typecheck
+Success: no issues found in 34 source files
+```
+
+```
+$ make test
+30 passed in 10.33s
+Test Files  7 passed (7)  Tests  24 passed (24)
+```
+
+```
+$ make api-contract
+==> Contract check PASSED: artifacts are up to date.
+```
+
+```
+$ pnpm --dir apps/web build
+✓ Compiled successfully in 1376ms
+Generating static pages using 4 workers (3/3)
+```
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
