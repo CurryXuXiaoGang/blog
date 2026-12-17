@@ -107,17 +107,53 @@ E  Failed: 需要 Docker 运行时: Error while fetching server API version: ...
 
 #### POSTGRES_IMAGE
 
-选用 `postgres:18.4`（Docker Hub 上存在的最新 `postgres:18.x` 具体小版本）。
+选用 `postgres:18.7`（apply 时 Docker Hub 上存在的最新 `postgres:18.x` 具体小版本，2026-12-17 核实）。
 
 验证命令：
 ```
-$ docker pull postgres:18.4
-Status: Downloaded newer image for postgres:18.4
-$ docker pull postgres:18.5
-Error: not found
+$ docker pull postgres:18.7
+Status: Downloaded newer image for postgres:18.7
+docker.io/library/postgres:18.7
+$ docker image inspect postgres:18.7 --format '{{.Architecture}}'
+arm64
 ```
 
+初始版本 Task 2 commit（0259854）使用了 `postgres:18.4`，经代码评审发现为规格偏差（18.5–18.7 未检查）；Fix round 1 修正为 `18.7`。
+
 镜像许可说明：PostgreSQL 本身使用 PostgreSQL License（MIT 兼容），镜像中各操作系统组件按各自许可证（Debian 组件多为 GPL/LGPL），用作开发测试工具，符合 arch.md §1 和 §4 的要求（具体 tag，不用 latest）。
+
+#### Fix round 1（2026-12-17，commit 见下）
+
+**找到 1：dispose_session_factory 是否被执行的调查**
+
+pytest-asyncio 1.5.0（已安装版本）通过 `__anext__()` 而非 `aclose()` 完成 async generator fixture 的 teardown。
+
+源码证据（`.venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py`，第 420–426 行）：
+```python
+async def async_finalizer() -> None:
+    try:
+        await gen_obj.__anext__()
+    except StopAsyncIteration:
+        pass
+    else:
+        raise ValueError("Async generator fixture didn't stop. Yield only once.")
+```
+
+经验性证明：在 `_probe_dispose.py` 中，于 `dispose_session_factory` 调用后写入临时标志文件，随后的测试断言该文件存在。结果：**2 passed**，标志文件存在，`dispose_session_factory` 确实被执行。结论：评审人关于"永远不会到达"的假设有误；但将 disposal 嵌套在内层 `finally` 中仍是正确做法（若 `rollback()` 或 `close()` 抛异常，外层 `finally` 结束后该行依然不会执行）。
+
+**变更内容：**
+1. `conftest.py` `db_session`：将 `dispose_session_factory` 嵌入内层 `try/finally`，保证即使 `rollback()` 或 `close()` 失败也必定执行
+2. `postgres.py`：`POSTGRES_IMAGE` 从 `postgres:18.4` 更新为 `postgres:18.7`
+
+**修复后 Verify 命令与结果：**
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `cd apps/api && uv run pytest -q` | 0 | `21 passed in 7.98s`，零警告 |
+| `uv run mypy .` | 0 | `Success: no issues found in 28 source files` |
+| `uv run ruff check .` | 0 | `All checks passed!` |
+| `uv run ruff format --check .` | 0 | `28 files already formatted` |
+| `docker ps -a` | 0 | 无输出（无残留容器） |
 
 #### Docker 运行时环境说明
 

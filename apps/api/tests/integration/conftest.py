@@ -75,9 +75,12 @@ async def db_session(postgres_url: str) -> AsyncGenerator[AsyncSession]:
     try:
         yield session
     finally:
-        await session.rollback()
-        await session.close()
-    await dispose_session_factory(factory)
+        # Inner finally guarantees engine disposal even if rollback or close raises.
+        try:
+            await session.rollback()
+            await session.close()
+        finally:
+            await dispose_session_factory(factory)
 
 
 @pytest.fixture
