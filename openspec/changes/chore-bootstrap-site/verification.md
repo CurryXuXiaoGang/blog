@@ -1220,11 +1220,29 @@ EXIT: 0
 
 5 个前置目标（api-contract→lint→typecheck→test→build）依次出现。
 
-`.NOTPARALLEL:` 验证（`make -j4 -n check` 输出与上方完全相同，顺序不变）：
+`.NOTPARALLEL:` 验证（Fix Round 1 实跑于 commit b556b71）：
 
 ```
-$ make -j4 -n check
-（输出与上方 make -n check 完全一致）
+$ diff <(make -n check) <(make -j4 -n check)
+（无输出）
+$ echo "DIFF_EXIT: $?"
+DIFF_EXIT: 0
+```
+
+两者输出完全一致，行序与目标顺序相同。两者原始输出（相同）：
+
+```
+scripts/check-api-contract.sh
+cd apps/api && uv run ruff check .
+cd apps/api && uv run ruff format --check .
+pnpm --dir apps/web exec eslint .
+pnpm --dir apps/web exec prettier --check .
+cd apps/api && uv run mypy .
+pnpm --dir apps/web exec tsc --noEmit
+cd apps/api && uv run pytest
+pnpm --dir apps/web exec vitest run
+pnpm --dir apps/web build
+docker build -t curryxu-api:local apps/api
 EXIT: 0
 ```
 
@@ -1286,6 +1304,7 @@ EXIT: 0
 |---|---|---|
 | 默认目标 | `check`（`.DEFAULT_GOAL := check`，第一个目标即 `check`，bare `make` 运行绿灯） | arch.md §2「绿灯 = make check」；对开发者最无歧义的默认行为 |
 | `DATABASE_URL` 推导 | 从 `POSTGRES_PORT` 推导：`postgresql+psycopg://curryxu:curryxu@localhost:$(POSTGRES_PORT)/curryxu` | 任务要求；使 `POSTGRES_PORT=5433 make dev` 无需另传 `DATABASE_URL` |
+| uvicorn `--host 127.0.0.1` | API 只绑本地回环，不对局域网暴露 | 本地开发安全惯例；Next.js dev 通过 localhost 代理 |
 
 #### 干净检出验证（clean-clone，commit 9623d11 后运行）
 
@@ -1363,6 +1382,125 @@ Container curryxu-postgres-1 Removed
 Volume curryxu_pgdata Removed
 EXIT: 0
 # docker ps -a | grep curryxu → 无；docker volume ls | grep curryxu → 无
+```
+
+#### Fix Round 1（commits ec0fc2a + b556b71，2026-12-17）
+
+##### PART 1 — dev.sh 崩溃诊断修复
+
+问题：`set -e` 下 `wait PID 2>/dev/null; code=$?` 在 `wait` 返回非零时立即退出，诊断行永不执行。
+修复：改用 `wait PID 2>/dev/null && code=0 || code=$?`（bash 3.2 兼容）。
+
+**API 崩溃测试（kill -9 两个 8000 端口监听进程）**
+
+```
+$ kill -9 32235 32260   # uvicorn reloader + worker
+→ dev.sh log:
+==> dev.sh: API process exited early (code 137).
+==> dev.sh: stopping API (pgid 32231) and web (pgid 32232)...
+Application shutdown complete.
+Stopping reloader process [32235]
+==> dev.sh: postgres is still running (docker compose down to stop it).
+make: *** [dev] Error 1
+
+Port 8000: 0 lines (clear) ✓
+Port 3000: 0 lines (clear) ✓
+no uvicorn ✓
+```
+
+dev.sh exits 1（`_exit=1`）；make 打印 `Error 1`，整体以 make 返回码 2 退出。
+
+**Web 崩溃测试（kill -9 PID 34001，3000 端口监听）**
+
+```
+$ kill -9 34001   # next dev on :3000
+→ dev.sh log:
+⨯ The Next.js dev server process exited unexpectedly due to signal SIGKILL.
+==> dev.sh: web process exited early (code 137).
+==> dev.sh: stopping API (pgid 33971) and web (pgid 33972)...
+Application shutdown complete.
+Stopping reloader process [33976]
+==> dev.sh: postgres is still running (docker compose down to stop it).
+make: *** [dev] Error 1
+
+Port 8000: 0 lines (clear) ✓
+Port 3000: 0 lines (clear) ✓
+no uvicorn ✓
+```
+
+**INT 测试（重跑确认 130）**
+
+```
+→ kill -INT -34385
+==> dev.sh: stopping API (pgid 34417) and web (pgid 34418)...
+Application shutdown complete. / Stopping reloader process [34420]
+==> dev.sh: postgres is still running
+make: *** [dev] Error 130
+
+Port 8000: 0 lines ✓, Port 3000: 0 lines ✓, no uvicorn ✓
+```
+
+**TERM 测试（重跑确认 143）**
+
+```
+→ kill -TERM -34879
+==> dev.sh: stopping API (pgid 34903) and web (pgid 34904)...
+Application shutdown complete. / Stopping reloader process [34906]
+==> dev.sh: postgres is still running
+make: *** [dev] Error 143
+
+Port 8000: 0 lines ✓, Port 3000: 0 lines ✓, no uvicorn ✓
+postgres: curryxu-postgres-1 Up (healthy) on 0.0.0.0:5433 ✓
+```
+
+##### PART 2 — next-env.d.ts 取消追踪（R17 推翻 R7）
+
+问题：`next dev` 把 `next-env.d.ts` 从 `.next/types/...` 改为 `.next/dev/types/...`，每次 `make dev` 后 `git status` 显示 `M apps/web/next-env.d.ts`。
+修复：`git rm --cached`，根 `.gitignore` 加 `next-env.d.ts`。
+
+tsc 验证（clean-clone，commit b556b71，依赖已装，无任何 build/dev 运行）：
+```
+$ pnpm --dir apps/web exec tsc --noEmit
+EXIT: 0   # 无 next-env.d.ts，仍通过
+$ make typecheck
+Success: no issues found in 34 source files  (mypy)
+EXIT: 0   # (tsc 同上)
+```
+
+`pnpm --dir apps/web build` 后 `git status` → `nothing to commit, working tree clean` ✓
+
+##### PART 3 — AGENTS.md 生成禁用（R17）
+
+问题：`next dev` 在 `apps/web/AGENTS.md` 写入第三方 agent 指令（内容开头 "This is NOT the Next.js you know…"），污染工作树并绕过本 repo 的 agent guidance（由 CLAUDE.md 管理）。
+修复：`apps/web/next.config.ts` 加 `agentRules: false, experimental: { agentUpgrade: false }`，删除已生成的文件。
+
+dev log 相关行（`next.config.ts` 生效后）：
+```
+✓ Running next.config.ts took 101ms
+- Experiments (use with caution):
+  ⨯ agentUpgrade
+```
+（`⨯ agentUpgrade` 表示 agentUpgrade 已被设为 false，Next 认为这是"不常见但合法"的 experimental 值）
+
+验证（clone + worktree 各一次）：
+```
+# clone (port 3001), start → GET / 200, stop → git status clean
+# ls apps/web/AGENTS.md → not present (good)
+
+# worktree (port 3002), start → GET / 200, stop → git status clean
+# ls apps/web/AGENTS.md → not present (good)
+```
+
+Agent 决定：禁用 `agentRules` 与 `experimental.agentUpgrade`。理由：本 repo 的 agent guidance 由 CLAUDE.md 单一管理；第三方生成的 agent 指令不应进入工作树（违反 repo 所有权原则，且持续污染 `git status`）。已记入 design.md Decisions。
+
+**compose 最终清理**
+
+```
+$ docker compose down -v
+Container curryxu-postgres-1 Removed
+Volume curryxu_pgdata Removed
+Network curryxu_default Removed
+EXIT: 0
 ```
 
 ## OpenSpec Verify
