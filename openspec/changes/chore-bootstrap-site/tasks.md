@@ -30,7 +30,7 @@
 ## 6. 端到端与 CI
 
 - [ ] 6.1 配置 Playwright（chromium、数组式 `projects` 与 `webServer`、`@axe-core/playwright`）、`scripts/e2e.sh`（独立 compose 项目与端口，向 Playwright 传 `API_BASE_URL`、`E2E_COMPOSE_PROJECT`、`E2E_COMPOSE_FILE`、`E2E_API_SERVICE`）与 `make e2e`，写冒烟用例（Req: arch.md §2 `make e2e`、§5 端到端与可访问性；design.md 基线 §7、§8；design.md D6 (d)；Verify: `make e2e` 通过：首页 200、唯一 `h1`、`lang` 为 `zh-CN`、第一次 Tab 聚焦「跳到正文」、320px 宽度无横向滚动、axe 无 serious 或 critical；compose 栈里 `/readyz` 返回 200，且用那三个环境变量跑 `docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE"` 能读到 API 容器的输出（命令与输出摘要记入 verification.md）；故意让一个用例失败，确认 compose 栈仍被拆除）
-- [ ] 6.2 新增 `.github/workflows/ci.yml`（`check`、`e2e`、`security` 三个 job）与 `.gitleaks.toml`，逐工具核对排除目录（Req: arch.md §5 安全、§8 发布、§9 排除项；Verify: `actionlint` 无错误；本地 gitleaks 扫描整个仓库无发现，且 `.sdd/`、`.claude/`、`.agents/`、`.worktrees/` 在排除之列；各工具的排除配置逐项对照 design.md D17 的表，结果记入 verification.md）
+- [x] 6.2 新增 `.github/workflows/ci.yml`（`check`、`e2e`、`security` 三个 job）与 `.gitleaks.toml`，逐工具核对排除目录（Req: arch.md §5 安全、§8 发布、§9 排除项；Verify: `actionlint` 无错误；本地 gitleaks 扫描整个仓库无发现，且 `.sdd/`、`.claude/`、`.agents/`、`.worktrees/` 在排除之列；各工具的排除配置逐项对照 design.md D17 的表，结果记入 verification.md）
 
 ## 7. 基线回填与交接
 
