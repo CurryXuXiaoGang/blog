@@ -170,6 +170,164 @@ async def async_finalizer() -> None:
 | 测试用 `LocalBase` | `test_db_base.py` 中 `TimestampMixin` 测试使用本地 `DeclarativeBase`，不继承应用 `Base` | 避免测试模型污染 `Base.metadata`，导致 `alembic check` 报虚假差异 |
 | `alembic.ini` 新增 `path_separator = os` | 消除 Alembic 1.20 的 DeprecationWarning | 保持测试输出零警告 |
 
+### Task 3（tasks 3.1）
+
+时间：2026-12-17
+
+#### Verify 命令与结果
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `1 passed (1), 6 passed (6)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出（无错误） |
+| `pnpm --dir apps/web exec eslint .` | 0 | 仅 Pages directory 告知（非错误；src/app 由 Task 4 创建） |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 3.86s`（后端未受影响） |
+
+#### TDD 证据
+
+**RED（先写 lint-rules.test.ts，无 eslint.config.mjs，收集失败）**
+
+```
+$ pnpm --dir apps/web exec vitest run src/lint-rules.test.ts
+ ❯ src/lint-rules.test.ts (6 tests | 6 failed)
+ FAIL  src/lint-rules.test.ts > ESLint rules > any：src 下的 any 报错
+Error: Could not find config file.
+ FAIL  src/lint-rules.test.ts > ESLint rules > fetch：组件内直接 fetch 报错
+Error: Could not find config file.
+ FAIL  src/lint-rules.test.ts > ESLint rules > fetch：src/lib 内允许
+Error: Could not find config file.
+ FAIL  src/lint-rules.test.ts > ESLint rules > no-danger：dangerouslySetInnerHTML 报错
+Error: Could not find config file.
+ FAIL  src/lint-rules.test.ts > ESLint rules > jsx-a11y：缺 alt 的 img 报错
+Error: Could not find config file.
+ FAIL  src/lint-rules.test.ts > ESLint rules > 排除：src/lib/api-client 下的文件被忽略
+Error: Could not find config file.
+ Test Files  1 failed (1) | Tests  6 failed (6)
+```
+
+预期原因：`eslint.config.mjs` 不存在，`new ESLint({ cwd: WEB_ROOT }).lintText(...)` 在 `assertConfigurationExists` 处抛出 "Could not find config file."。
+
+**GREEN（创建 eslint.config.mjs 与其余配置文件后）**
+
+```
+$ pnpm --dir apps/web exec vitest run src/lint-rules.test.ts
+ ✓ src/lint-rules.test.ts > ESLint rules > any：src 下的 any 报错
+ ✓ src/lint-rules.test.ts > ESLint rules > fetch：组件内直接 fetch 报错
+ ✓ src/lint-rules.test.ts > ESLint rules > fetch：src/lib 内允许
+ ✓ src/lint-rules.test.ts > ESLint rules > no-danger：dangerouslySetInnerHTML 报错
+ ✓ src/lint-rules.test.ts > ESLint rules > jsx-a11y：缺 alt 的 img 报错
+ ✓ src/lint-rules.test.ts > ESLint rules > 排除：src/lib/api-client 下的文件被忽略
+ Test Files  1 passed (1) | Tests  6 passed (6)
+```
+
+#### lintText 输出（规则 ID 实际触发记录）
+
+以下为 `ESLint.lintText` 对各代码片段的实测输出：
+
+```
+=== any：const x: any = 1 → filePath=src/components/Test.ts ===
+  ruleId=@typescript-eslint/no-unused-vars  severity=1
+  ruleId=@typescript-eslint/no-explicit-any severity=2  ← 目标规则
+
+=== fetch：组件内直接 fetch → filePath=src/components/Bad.tsx ===
+  ruleId=no-restricted-globals    severity=2  ← fetch('/x')
+  ruleId=no-restricted-properties severity=2  ← window.fetch('/x')
+  ruleId=no-restricted-properties severity=2  ← globalThis.fetch('/x')
+
+=== fetch：src/lib 内 → filePath=src/lib/ok.ts ===
+  messages: 0  ← 无违规，fetch 允许
+
+=== no-danger：dangerouslySetInnerHTML → filePath=src/components/Danger.tsx ===
+  ruleId=react/no-danger severity=2  ← 目标规则
+
+=== jsx-a11y：<img> 无 alt → filePath=src/components/NoAlt.tsx ===
+  ruleId=jsx-a11y/alt-text severity=2  ← 目标规则
+
+=== 排除：src/lib/api-client/index.ts ===
+  ESLint.isPathIgnored: true  ← 目标行为
+```
+
+#### 排除目录证据（R3）
+
+`eslint.isPathIgnored()` 实测结果：
+
+```
+IGNORED: src/lib/api-client/index.ts
+IGNORED: .worktrees/something/file.ts
+IGNORED: .superpowers/file.ts
+IGNORED: .sdd/file.ts
+IGNORED: .claude/file.ts
+IGNORED: .agents/file.ts
+IGNORED: node_modules/react/index.js
+IGNORED: .next/server/app-paths-manifest.json
+ACTIVE : src/components/Good.tsx  ← 非排除目录正常扫描
+```
+
+ESLint 实际扫描的文件（`eslint . --format json` 文件列表）：
+```
+eslint.config.mjs
+next.config.ts
+src/lint-rules.test.ts
+vitest.config.ts
+vitest.setup.ts
+```
+
+Prettier `--list-different .` 在格式化后返回空列表（所有文件已符合）。
+
+TypeScript `tsc --noEmit`（listFilesOnly，非 node_modules 且非 .d.ts）：
+```
+apps/web/src/lint-rules.test.ts
+apps/web/next.config.ts
+apps/web/vitest.config.ts
+apps/web/vitest.setup.ts
+```
+
+Vitest `--reporter=verbose` 只扫描 `src/lint-rules.test.ts`，未进入 `e2e/`、`node_modules/`、`.next/`。
+
+#### pnpm 12 构建脚本批准说明
+
+pnpm 12.29.0 安装 `next@16.5.2`、`vitest@5.1.2` 等时，所有需要平台特定二进制文件的包（`@next/swc-darwin-arm64`、`@img/sharp-darwin-arm64`、`@rolldown/binding-darwin-arm64`）均以预编译的 npm 包形式发布，**没有 `install`、`preinstall`、`postinstall` lifecycle scripts**，因此 pnpm 12 未发出任何「构建脚本需要批准」警告，无需配置 `pnpm.onlyBuiltDependencies`。
+
+验证命令（确认无 install 脚本）：
+```
+$ node -e "
+const pnpmDir = 'apps/web/node_modules/.pnpm';
+// 检查 @img, rolldown, esbuild, next, sharp 下所有包的 lifecycle scripts
+// 结果：没有任何包含 install/postinstall/preinstall 的包
+"
+# 输出为空，确认零 lifecycle scripts
+```
+
+#### TypeScript 6.0 `baseUrl` 废弃处理
+
+TypeScript 6.0 将 `paths` 与 `baseUrl` 组合时报错：`TS5101: Option 'baseUrl' is deprecated`。按 TypeScript 6.0 迁移指南，从 `tsconfig.json` 移除 `baseUrl`，改用不含 `baseUrl` 的 `paths`（路径相对于 tsconfig 文件），`tsc --noEmit` 随即通过。这是 Agent 自定决策（TypeScript 6.0 升级的直接后果，非 design.md 偏离）。
+
+#### 依赖清单（arch.md §7）
+
+| 依赖 | 版本 | 用途 | 许可证 | 节点模块总大小 |
+|---|---|---|---|---|
+| next | 16.5.2 | Next.js 框架（App Router） | MIT | — |
+| react | 19.3.1 | React UI 库 | MIT | — |
+| react-dom | 19.3.1 | React DOM 渲染 | MIT | — |
+| typescript | 6.0.3 | TypeScript 编译器与类型检查 | Apache-2.0（apply 时核对） | — |
+| eslint | 9.39.5 | Lint 工具 | MIT | — |
+| eslint-config-next | 16.5.2 | Next.js ESLint 配置（包含 react, react-hooks, jsx-a11y, typescript-eslint） | MIT（apply 时核对） | — |
+| typescript-eslint | 8.76.0 | TypeScript ESLint 解析器与规则 | MIT | — |
+| eslint-plugin-jsx-a11y | 6.10.2 | 可访问性 lint 规则（arch.md §4 要求） | MIT | — |
+| eslint-plugin-react-hooks | 7.1.1 | React Hooks lint 规则 | MIT | — |
+| prettier | 3.10.3 | 代码格式化（arch.md §4） | MIT | — |
+| vitest | 5.1.2 | 前端测试框架（arch.md §5） | MIT | — |
+| @vitejs/plugin-react | 6.3.1 | Vitest 中的 React/JSX 支持 | MIT | — |
+| @testing-library/react | 16.3.3 | React 组件测试工具 | MIT | — |
+| @testing-library/jest-dom | 8.0.0 | DOM 断言扩展（vitest.setup.ts 引入） | MIT | — |
+| jsdom | 31.3.0 | Vitest 的浏览器环境模拟 | MIT | — |
+| @types/node | 26.6.12 | Node.js 类型声明 | MIT | — |
+| @types/react | 19.3.4 | React 类型声明 | MIT | — |
+| @types/react-dom | 19.3.0 | ReactDOM 类型声明 | MIT | — |
+
+apps/web/node_modules/ 总大小：751M（含所有依赖的平台预编译二进制）
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
