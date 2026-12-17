@@ -1,0 +1,8 @@
+overrides:
+  # @hey-api/openapi-ts@0.99.0 传递依赖中的已知漏洞修补，在 openapi-ts 升级并自带修复版本后可移除
+  # cross-spawn 7.0.6 via @hey-api/shared: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f
+  '@hey-api/shared>cross-spawn': '>=7.1.1'
+  # js-yaml 4.2.0 via @hey-api/json-schema-ref-parser: GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj, GHSA-2883-xcg3-v3hh
+  '@hey-api/json-schema-ref-parser>js-yaml': '>=4.3.2 <5'
+  # semver 7.8.4 via @hey-api/shared: GHSA-rfgr-cjwv-66j6 (moderate)
+  '@hey-api/shared>semver': '>=7.8.6'

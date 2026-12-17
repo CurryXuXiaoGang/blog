@@ -845,27 +845,56 @@ exit: 0
 
 后端依赖无已知漏洞。
 
-#### pnpm audit 结果
+#### pnpm audit 结果（初次，4512bb5 时）
 
+初次运行发现 7 个漏洞（1 moderate, 5 high, 1 critical），全部来自 `@hey-api/openapi-ts@0.99.0` 传递依赖：
+
+| 包 | 版本 | 漏洞 ID | 严重度 | 路径 |
+|---|---|---|---|---|
+| `cross-spawn` | 7.0.6 | GHSA-ghv9-86vm-4v8m | critical | `@hey-api/shared>cross-spawn` |
+| `cross-spawn` | 7.0.6 | GHSA-m6qr-m48x-3xhh | high | 同上 |
+| `cross-spawn` | 7.0.6 | GHSA-w3gc-668g-rf8f | high | 同上 |
+| `js-yaml` | 4.2.0 | GHSA-52cp-r559-cp3m | high | `@hey-api/json-schema-ref-parser>js-yaml` |
+| `js-yaml` | 4.2.0 | GHSA-5p4m-2wfm-xmqj | high | 同上 |
+| `js-yaml` | 4.2.0 | GHSA-2883-xcg3-v3hh | high | 同上 |
+| `semver` | 7.8.4 | GHSA-rfgr-cjwv-66j6 | moderate | `@hey-api/shared>semver` |
+
+#### Fix round 1：pnpm overrides 修补传递依赖（2026-12-17）
+
+**方案**：pnpm 12 不再从 `package.json` 的 `pnpm` 字段读取配置（实测确认：`[WARN] The "pnpm" field in package.json is no longer read by pnpm`）；创建 `apps/web/pnpm-workspace.yaml`（不含 `packages:` 字段，不将 apps/web 转为 workspace 根，仅作配置文件使用），用最窄 parent-scoped 选择器覆盖传递依赖：
+
+```yaml
+overrides:
+  '@hey-api/shared>cross-spawn': '>=7.1.1'
+  '@hey-api/json-schema-ref-parser>js-yaml': '>=4.3.2 <5'
+  '@hey-api/shared>semver': '>=7.8.6'
 ```
-$ pnpm --dir apps/web audit --audit-level=high
-7 vulnerabilities found
-Severity: 1 moderate | 5 high | 1 critical
-exit: 1
-```
 
-| 包 | 版本（锁文件中） | 漏洞 ID | 严重度 | 路径 | 修复版本 |
-|---|---|---|---|---|---|
-| `cross-spawn` | 7.0.6 | GHSA-ghv9-86vm-4v8m | critical | `@hey-api/openapi-ts > @hey-api/shared > cross-spawn` | >= 7.1.0 |
-| `cross-spawn` | 7.0.6 | GHSA-m6qr-m48x-3xhh | high | 同上 | >= 7.1.0 |
-| `cross-spawn` | 7.0.6 | GHSA-w3gc-668g-rf8f | high | 同上 | >= 7.1.1 |
-| `js-yaml` | 4.2.0 | GHSA-52cp-r559-cp3m | high | `@hey-api/openapi-ts > @hey-api/json-schema-ref-parser > js-yaml` | >= 4.3.0 |
-| `js-yaml` | 4.2.0 | GHSA-5p4m-2wfm-xmqj | high | 同上 | >= 4.3.1 |
-| `js-yaml` | 4.2.0 | GHSA-2883-xcg3-v3hh | high | 同上 | >= 4.3.2 |
+**选择器分析（`pnpm --dir apps/web why cross-spawn/js-yaml/semver`）**：
+- `cross-spawn 7.0.6` 仅来自 `@hey-api/shared@0.5.0`；`cross-spawn 7.1.2` 来自 `eslint` 路径（已安全）
+- `js-yaml 4.2.0` 来自 `@hey-api/json-schema-ref-parser@1.4.4`（由 `@hey-api/openapi-ts` 与 `@hey-api/shared` 共享）；`js-yaml 4.3.3` 来自 `eslint` 路径（已安全）；无 3.x 依赖方，`<5` 仅防止意外提升到 5.x
+- `semver 7.8.4` 仅来自 `@hey-api/shared@0.5.0`；`semver 6.3.2` 来自 babel（6.x，不受此 override 影响）；`semver 7.8.6` 已在 lockfile 中（来自其他路径）
 
-注：修复版本（`cross-spawn 7.1.2`、`js-yaml 4.3.3`）在 lockfile 中均有其他路径使用，说明版本解析器未提升 `@hey-api/openapi-ts` 的传递依赖。
+**版本选择**：各取满足所有 advisory 的最低修补版本（`cross-spawn >=7.1.1`、`js-yaml >=4.3.2`、`semver >=7.8.6`），lockfile 解析到同一 major 内的现有最高版本（`7.1.2`、`4.3.3`、`7.8.6`）。
 
-**处理**：三个漏洞包均来自开发依赖 `@hey-api/openapi-ts@0.99.0` 的传递依赖，且全部为 Windows 平台特定的命令注入问题（`cross-spawn`）或 YAML 解析时的 CPU DoS（`js-yaml`），在 Linux CI 与 macOS 开发环境中实际攻击面极小。按 design.md D11 `@hey-api/openapi-ts` 精确锁版本（pre-1.0，升级走单独 PR），**不在本 Task 内升级**。建议后续 change 单独升级至含修复传递依赖的 `@hey-api/openapi-ts` 新版本，并用 `make api-contract` 验证生成物无变化。CI 的 `security` job 因此在合并前会失败，直至该升级 PR 合并。
+**lockfile 变化**（`git diff --stat`）：removed `cross-spawn@7.0.6`、`js-yaml@4.2.0`、`semver@7.8.4`；resolved to `7.1.2`、`4.3.3`、`7.8.6`（均已在 lockfile 中存在，无新下载）。
+
+**pnpm-lock.yaml Prettier 格式化**：`pnpm install` 生成的 lockfile 未经 Prettier 格式化；运行 `prettier --write pnpm-lock.yaml` 后，`--frozen-lockfile` 和 Prettier `--check` 均通过。
+
+**证据命令**：
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web install --frozen-lockfile` | 0 | `Lockfile is up to date, resolution step is skipped` |
+| `pnpm --dir apps/web audit --audit-level=high` | 0 | `No known vulnerabilities found` |
+| `pnpm --dir apps/web audit`（无 level 过滤） | 0 | `No known vulnerabilities found` |
+| `bash scripts/check-api-contract.sh` | 0 | `Contract check PASSED: artifacts are up to date.` |
+| `pnpm --dir apps/web exec vitest run` | 0 | `7 passed (7), 24 passed (24)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出 |
+| `pnpm --dir apps/web exec eslint .` | 0 | 无输出 |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+
+**后续**：当 `@hey-api/openapi-ts` 升级至自带修复传递依赖的版本后，`apps/web/pnpm-workspace.yaml` 的 overrides 应同步移除（该包的 CHANGELOG 会说明何时不再需要这些 overrides）。
 
 #### D17 排除目录合规检查
 
