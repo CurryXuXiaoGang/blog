@@ -4,7 +4,7 @@
 
 ## 1. 后端工程与应用外壳
 
-- [ ] 1.1 建立 apps/api 的 uv 工程（Python 3.14、ruff、mypy strict、pytest 配置、排除目录），实现 `create_app`、`Settings`（含运行模式 `APP_ENV`）、JSON 日志与 `/healthz`（Req: arch.md §1、§4、§8、§9；design.md D6 (a)；Verify: `cd apps/api && uv run pytest tests/unit` 通过，含「缺 DATABASE_URL 启动失败」「APP_ENV 缺省为 production、local 通过、其他值启动失败」「日志为单行 JSON」「/healthz 返回 200 且带 no-store、不连数据库」四个单元测试；`uv run mypy .`、`uv run ruff check .`、`uv run ruff format --check .` 均通过）
+- [x] 1.1 建立 apps/api 的 uv 工程（Python 3.14、ruff、mypy strict、pytest 配置、排除目录），实现 `create_app`、`Settings`（含运行模式 `APP_ENV`）、JSON 日志与 `/healthz`（Req: arch.md §1、§4、§8、§9；design.md D6 (a)；Verify: `cd apps/api && uv run pytest tests/unit` 通过，含「缺 DATABASE_URL 启动失败」「APP_ENV 缺省为 production、local 通过、其他值启动失败」「日志为单行 JSON」「/healthz 返回 200 且带 no-store、不连数据库」四个单元测试；`uv run mypy .`、`uv run ruff check .`、`uv run ruff format --check .` 均通过）
 
 ## 2. 数据库、迁移与集成测试夹具
 
