@@ -78,7 +78,9 @@ trap 'exit 143' TERM
 _exit=0
 while true; do
     if ! kill -0 "$API_PID" 2>/dev/null; then
-        wait "$API_PID" 2>/dev/null; _api_code=$?
+        # bash 3.2 + set -e: 'wait PID && code=0 || code=$?' is the safe idiom;
+        # 'wait PID; code=$?' would cause set -e to exit before code=$? executes.
+        wait "$API_PID" 2>/dev/null && _api_code=0 || _api_code=$?
         if kill -0 "$WEB_PID" 2>/dev/null; then
             # Web is still running – this was an unexpected API crash.
             echo "==> dev.sh: API process exited early (code ${_api_code})." >&2
@@ -87,7 +89,7 @@ while true; do
         break
     fi
     if ! kill -0 "$WEB_PID" 2>/dev/null; then
-        wait "$WEB_PID" 2>/dev/null; _web_code=$?
+        wait "$WEB_PID" 2>/dev/null && _web_code=0 || _web_code=$?
         if kill -0 "$API_PID" 2>/dev/null; then
             # API is still running – this was an unexpected web crash.
             echo "==> dev.sh: web process exited early (code ${_web_code})." >&2
