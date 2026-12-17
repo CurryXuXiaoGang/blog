@@ -285,6 +285,21 @@ apps/web/vitest.setup.ts
 
 Vitest `--reporter=verbose` 只扫描 `src/lint-rules.test.ts`，未进入 `e2e/`、`node_modules/`、`.next/`。
 
+Vitest `test.exclude` 实测（`node --input-type=module` 导入 vitest.config.ts 读取配置）：
+```
+e2e/**
+node_modules/**
+.next/**
+coverage/**
+playwright-report/**
+test-results/**
+.worktrees/**
+.superpowers/**
+.sdd/**
+.claude/**
+.agents/**
+```
+
 #### pnpm 12 构建脚本批准说明
 
 pnpm 12.29.0 安装 `next@16.5.2`、`vitest@5.1.2` 等时，所有需要平台特定二进制文件的包（`@next/swc-darwin-arm64`、`@img/sharp-darwin-arm64`、`@rolldown/binding-darwin-arm64`）均以预编译的 npm 包形式发布，**没有 `install`、`preinstall`、`postinstall` lifecycle scripts**，因此 pnpm 12 未发出任何「构建脚本需要批准」警告，无需配置 `pnpm.onlyBuiltDependencies`。
@@ -305,28 +320,65 @@ TypeScript 6.0 将 `paths` 与 `baseUrl` 组合时报错：`TS5101: Option 'base
 
 #### 依赖清单（arch.md §7）
 
-| 依赖 | 版本 | 用途 | 许可证 | 节点模块总大小 |
-|---|---|---|---|---|
-| next | 16.5.2 | Next.js 框架（App Router） | MIT | — |
-| react | 19.3.1 | React UI 库 | MIT | — |
-| react-dom | 19.3.1 | React DOM 渲染 | MIT | — |
-| typescript | 6.0.3 | TypeScript 编译器与类型检查 | Apache-2.0（apply 时核对） | — |
-| eslint | 9.39.5 | Lint 工具 | MIT | — |
-| eslint-config-next | 16.5.2 | Next.js ESLint 配置（包含 react, react-hooks, jsx-a11y, typescript-eslint） | MIT（apply 时核对） | — |
-| typescript-eslint | 8.76.0 | TypeScript ESLint 解析器与规则 | MIT | — |
-| eslint-plugin-jsx-a11y | 6.10.2 | 可访问性 lint 规则（arch.md §4 要求） | MIT | — |
-| eslint-plugin-react-hooks | 7.1.1 | React Hooks lint 规则 | MIT | — |
-| prettier | 3.10.3 | 代码格式化（arch.md §4） | MIT | — |
-| vitest | 5.1.2 | 前端测试框架（arch.md §5） | MIT | — |
-| @vitejs/plugin-react | 6.3.1 | Vitest 中的 React/JSX 支持 | MIT | — |
-| @testing-library/react | 16.3.3 | React 组件测试工具 | MIT | — |
-| @testing-library/jest-dom | 8.0.0 | DOM 断言扩展（vitest.setup.ts 引入） | MIT | — |
-| jsdom | 31.3.0 | Vitest 的浏览器环境模拟 | MIT | — |
-| @types/node | 26.6.12 | Node.js 类型声明 | MIT | — |
-| @types/react | 19.3.4 | React 类型声明 | MIT | — |
-| @types/react-dom | 19.3.0 | ReactDOM 类型声明 | MIT | — |
+体积测量方法：`du -skL apps/web/node_modules/<pkg>`，通过 pnpm 符号链接解析到虚拟存储；仅含该包自身，不含传递依赖。
 
-apps/web/node_modules/ 总大小：751M（含所有依赖的平台预编译二进制）
+| 依赖 | 版本 | 用途 | 许可证 | 安装体积（本包，不含传递） |
+|---|---|---|---|---|
+| next | 16.5.2 | Next.js 框架（App Router） | MIT | 218652K（含 SWC 编译二进制） |
+| react | 19.3.1 | React UI 库 | MIT | 260K |
+| react-dom | 19.3.1 | React DOM 渲染 | MIT | 7988K |
+| typescript | 6.0.3 | TypeScript 编译器与类型检查 | Apache-2.0 | 24124K |
+| eslint | 9.39.5 | Lint 工具 | MIT | 3880K |
+| eslint-config-next | 16.5.2 | Next.js ESLint 配置（包含 react, react-hooks, jsx-a11y, typescript-eslint） | MIT | 80K |
+| typescript-eslint | 8.76.0 | TypeScript ESLint 解析器与规则 | MIT | 100K |
+| eslint-plugin-jsx-a11y | 6.10.2 | 可访问性 lint 规则（arch.md §4 要求） | MIT | 1328K |
+| eslint-plugin-react-hooks | 7.1.1 | React Hooks lint 规则 | MIT | 4036K |
+| prettier | 3.10.3 | 代码格式化（arch.md §4） | MIT | 11368K |
+| vitest | 5.1.2 | 前端测试框架（arch.md §5） | MIT | 3132K |
+| @vitejs/plugin-react | 6.3.1 | Vitest 中的 React/JSX 支持 | MIT | 80K |
+| @testing-library/react | 16.3.3 | React 组件测试工具 | MIT | 384K |
+| @testing-library/jest-dom | 8.0.0 | DOM 断言扩展（vitest.setup.ts 引入） | MIT | 440K |
+| jsdom | 31.3.0 | Vitest 的浏览器环境模拟 | MIT | 8820K |
+| @types/node | 26.6.12 | Node.js 类型声明 | MIT | 2728K |
+| @types/react | 19.3.4 | React 类型声明 | MIT | 436K |
+| @types/react-dom | 19.3.0 | ReactDOM 类型声明 | MIT | 80K |
+
+apps/web/node_modules/ 总大小：751M（含所有依赖及平台预编译二进制）
+
+#### Fix round 1（2026-12-17，评审后修复）
+
+**修复内容：**
+1. `vitest.config.ts` `exclude` 补入 `coverage/**`、`playwright-report/**`、`test-results/**`（D17 要求四个工具都显式排除，原始提交漏掉 Vitest 侧这三项）
+2. 依赖清单体积列填入 `du -skL` 实测值；TypeScript 许可证确认为 `Apache-2.0`，`eslint-config-next` 确认为 `MIT`，移除"apply 时核对"标注
+
+**Vitest `test.exclude` 实测（node one-liner）：**
+```
+$ cd apps/web && node --input-type=module << 'EOF'
+const mod = await import('./vitest.config.ts');
+(mod.default.test.exclude || []).forEach(e => console.log(' ', e));
+EOF
+  e2e/**
+  node_modules/**
+  .next/**
+  coverage/**          ← 新增
+  playwright-report/** ← 新增
+  test-results/**      ← 新增
+  .worktrees/**
+  .superpowers/**
+  .sdd/**
+  .claude/**
+  .agents/**
+```
+
+**修复后 Verify 命令与结果：**
+
+| 命令 | 退出码 | 输出摘要 |
+|---|---|---|
+| `pnpm --dir apps/web exec vitest run` | 0 | `1 passed (1), 6 passed (6)` |
+| `pnpm --dir apps/web exec tsc --noEmit` | 0 | 无输出 |
+| `pnpm --dir apps/web exec eslint .` | 0 | Pages directory 告知（非错误） |
+| `pnpm --dir apps/web exec prettier --check .` | 0 | `All matched files use Prettier code style!` |
+| `cd apps/api && uv run pytest tests/unit -q` | 0 | `13 passed in 0.81s` |
 
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
