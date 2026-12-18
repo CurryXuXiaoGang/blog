@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 import jwt
@@ -145,6 +146,40 @@ def test_decode__sub_not_uuid_raises_invalid_token(
     iat = int(clock.now().timestamp())
     token = jwt.encode(
         {"sub": "not-a-uuid", "iat": iat, "exp": iat + 7200},
+        fixed_keys.access,
+        algorithm="HS256",
+    )
+    with pytest.raises(InvalidTokenError):
+        service.decode(token, "access")
+
+
+# ---------------------------------------------------------------------------
+# decode — 非数字 exp / iat
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("exp_val", "iat_val"),
+    [
+        (None, 1000),  # exp 为 null
+        ("abc", 1000),  # exp 为字符串
+        (1000, None),  # iat 为 null
+        ([1], 1000),  # exp 为列表
+        (True, 1000),  # exp 为布尔值（int(True)==1，需显式拒绝）
+    ],
+    ids=["exp_null", "exp_string", "iat_null", "exp_list", "exp_bool"],
+)
+def test_tokens__签名有效但exp或iat不是数字时按无效令牌处理(
+    fixed_keys: AuthKeys,
+    settings: Settings,
+    clock: FakeClock,
+    exp_val: Any,
+    iat_val: Any,
+) -> None:
+    """每种非法 exp/iat 类型都必须抛出 InvalidTokenError，不得透传 TypeError/ValueError。"""
+    service = TokenService(keys=fixed_keys, settings=settings, clock=clock)
+    token = jwt.encode(
+        {"sub": str(USER_ID), "iat": iat_val, "exp": exp_val},
         fixed_keys.access,
         algorithm="HS256",
     )

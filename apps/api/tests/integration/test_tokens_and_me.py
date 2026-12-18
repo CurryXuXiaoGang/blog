@@ -314,6 +314,36 @@ async def test_当前用户接口__畸形令牌一律401(
 # ---------------------------------------------------------------------------
 
 
+async def test_当前用户接口__签名有效但exp不是数字一律401(
+    api: Api, app: Any, clock: FakeClock
+) -> None:
+    """签名正确但 exp/iat 不是数字时，/users/me 和 /auth/refresh 均应返回 401。"""
+    keys = app.state.auth_keys
+    iat = int(clock.now().timestamp())
+    sub = "12345678-1234-5678-1234-567812345678"
+
+    # Access token with exp="abc" (string), signed with the real access key.
+    # Before the fix, int("abc") raises ValueError → unhandled → 500.
+    access_token = jwt.encode(
+        {"sub": sub, "iat": iat, "exp": "abc"},
+        keys.access,
+        algorithm="HS256",
+    )
+    r = await api.get(ME_ENDPOINT, token=access_token)
+    assert r.status_code == 401, f"Expected 401, got {r.status_code}: {r.text}"
+    assert r.json()["message"] == "token 无效或已过期"
+
+    # Refresh token with exp="abc", signed with the real refresh key.
+    refresh_token = jwt.encode(
+        {"sub": sub, "iat": iat, "exp": "abc"},
+        keys.refresh,
+        algorithm="HS256",
+    )
+    r2 = await api.post(REFRESH_ENDPOINT, json={"refreshToken": refresh_token})
+    assert r2.status_code == 401, f"Expected 401, got {r2.status_code}: {r2.text}"
+    assert r2.json()["message"] == "refresh token 已过期，请重新登录"
+
+
 async def test_密码存储__响应里没有密码与哈希_登录与当前用户(
     api: Api, db_session: AsyncSession
 ) -> None:

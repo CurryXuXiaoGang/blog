@@ -95,14 +95,20 @@ class TokenService:
         except jwt.PyJWTError as exc:
             raise InvalidTokenError("token decode failed") from exc
 
-        sub = payload.get("sub", "")
+        sub = payload["sub"]
         try:
             UUID(str(sub))
         except ValueError:
             raise InvalidTokenError("sub is not a valid UUID") from None
 
-        exp = int(payload["exp"])
-        iat = int(payload["iat"])
+        try:
+            if isinstance(payload["exp"], bool) or isinstance(payload["iat"], bool):
+                raise ValueError("exp/iat must not be bool")
+            exp = int(payload["exp"])
+            iat = int(payload["iat"])
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise InvalidTokenError("exp or iat is not a valid integer") from exc
+
         now = int(self._clock.now().timestamp())
         if exp <= now:
             raise InvalidTokenError("token expired")
