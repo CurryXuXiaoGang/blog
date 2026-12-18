@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from datetime import datetime
+
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.legal.models import LegalDocument
@@ -33,6 +35,22 @@ class LegalDocumentRepository:
             )
         )
         return result.scalar_one_or_none()
+
+    @staticmethod
+    async def deactivate_active(
+        session: AsyncSession,
+        doc_type: str,
+        now: datetime,
+    ) -> None:
+        """Deactivate all active rows for *doc_type*, setting ``updated_at`` to *now*."""
+        await session.execute(
+            text(
+                "UPDATE legal_documents "
+                "SET is_active = FALSE, updated_at = :now "
+                "WHERE type = :type AND is_active IS TRUE"
+            ),
+            {"type": doc_type, "now": now},
+        )
 
     @staticmethod
     async def add(session: AsyncSession, doc: LegalDocument) -> None:

@@ -5,12 +5,11 @@ from datetime import datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.auth.repositories import UserRepository
-from app.core.clock import Clock
+from app.core.clock import Clock, SystemClock
 from app.core.errors import BadRequestError, NotFoundError
 from app.core.legal.constants import LEGAL_CURRENT_VERSION, SEEDS_DIR
 from app.core.legal.models import LegalDocument
@@ -25,6 +24,7 @@ async def publish_seed_documents(
     *,
     version: str = LEGAL_CURRENT_VERSION,
     seeds_dir: Path = SEEDS_DIR,
+    clock: Clock | None = None,
 ) -> None:
     """Publish the seed HTML documents for all legal document types.
 
@@ -34,6 +34,7 @@ async def publish_seed_documents(
     one that loses the unique-index conflict silently ignores the error (the
     document is already published by the winner).
     """
+    _clock: Clock = clock if clock is not None else SystemClock()
     for doc_type in ("terms", "privacy"):
         html = (seeds_dir / f"{doc_type}.html").read_text(encoding="utf-8")
         session = session_factory()
@@ -47,14 +48,8 @@ async def publish_seed_documents(
                         continue  # already up to date
 
                     # Deactivate old active rows for this type
-                    await session.execute(
-                        text(
-                            "UPDATE legal_documents "
-                            "SET is_active = FALSE, updated_at = NOW() "
-                            "WHERE type = :type AND is_active IS TRUE"
-                        ),
-                        {"type": doc_type},
-                    )
+                    now: datetime = _clock.now()
+                    await LegalDocumentRepository.deactivate_active(session, doc_type, now)
 
                     # Insert new active row
                     doc = LegalDocument(
