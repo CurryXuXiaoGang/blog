@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,12 +21,23 @@ class Settings(BaseSettings):
     jwt_access_secret: SecretStr | None = None
     jwt_refresh_secret: SecretStr | None = None
 
+    # Email settings
+    mail_backend: Literal["ses", "console"] = "ses"
+    ses_region: str = "ap-southeast-1"
+    ses_from_address: str = "no-reply@curryxu.com"
+
     # do not read .env files; configuration comes only from environment variables
     model_config = SettingsConfigDict(env_file=None)
 
     @property
     def is_production(self) -> bool:
         return self.app_env == "production"
+
+    @model_validator(mode="after")
+    def _guard_mail_backend(self) -> Settings:
+        if self.is_production and self.mail_backend == "console":
+            raise ValueError("MAIL_BACKEND=console is not allowed when APP_ENV=production")
+        return self
 
 
 @lru_cache

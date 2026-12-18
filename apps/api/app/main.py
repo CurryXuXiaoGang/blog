@@ -9,6 +9,7 @@ from app import probes
 from app.core.auth.keys import resolve_auth_keys
 from app.core.config import Settings, get_settings
 from app.core.db.session import create_session_factory, dispose_session_factory
+from app.core.email.factory import build_email_sender
 from app.core.logging import setup_logging
 from app.core.openapi import operation_id
 from app.core.problem import install_error_handlers
@@ -29,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         factory = create_session_factory(_settings)
         app.state.session_factory = factory
         app.state.auth_keys = resolve_auth_keys(_settings)
+        app.state.email_sender = build_email_sender(_settings)
         try:
             yield
         finally:

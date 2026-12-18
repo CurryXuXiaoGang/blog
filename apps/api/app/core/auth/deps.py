@@ -7,6 +7,7 @@ from fastapi import Depends, Request
 from app.core.auth.ratelimit import SourceRateLimiter, extract_source_address
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings
+from app.core.email.sender import EmailSender
 
 
 def get_clock() -> Clock:
@@ -29,6 +30,11 @@ async def get_rate_limiter(
         clock=clock,
         key=request.app.state.auth_keys.code_hash,
     )
+
+
+def get_email_sender(request: Request) -> EmailSender:
+    """Return the ``EmailSender`` stored on ``app.state``.  Override in tests."""
+    return request.app.state.email_sender  # type: ignore[no-any-return]
 
 
 async def enforce_source_rate_limit(

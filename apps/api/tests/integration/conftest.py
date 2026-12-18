@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from app.core.config import Settings
 from app.core.db.session import create_session_factory, dispose_session_factory
 from app.main import create_app
-from tests.fakes import FakeClock
+from tests.fakes import FakeClock, FakeEmailSender
 from tests.integration.helpers import Api
 from tests.integration.postgres import start_postgres
 
@@ -109,7 +109,15 @@ def clock() -> FakeClock:
 
 
 @pytest.fixture
-async def make_app(postgres_url: str, clock: FakeClock) -> AsyncGenerator[Callable[..., Any]]:
+def email_sender() -> FakeEmailSender:
+    """Function-scoped fake email sender for integration tests."""
+    return FakeEmailSender()
+
+
+@pytest.fixture
+async def make_app(
+    postgres_url: str, clock: FakeClock, email_sender: FakeEmailSender
+) -> AsyncGenerator[Callable[..., Any]]:
     """Async factory fixture.
 
     Usage::
@@ -119,7 +127,7 @@ async def make_app(postgres_url: str, clock: FakeClock) -> AsyncGenerator[Callab
 
     Every created app's lifespan is entered immediately and exited on fixture teardown.
     """
-    from app.core.auth.deps import get_clock
+    from app.core.auth.deps import get_clock, get_email_sender
 
     stack = AsyncExitStack()
 
@@ -127,6 +135,7 @@ async def make_app(postgres_url: str, clock: FakeClock) -> AsyncGenerator[Callab
         settings = Settings(app_env="local", database_url=postgres_url, **overrides)
         app = create_app(settings=settings)
         app.dependency_overrides[get_clock] = lambda: clock
+        app.dependency_overrides[get_email_sender] = lambda: email_sender
         await stack.enter_async_context(app.router.lifespan_context(app))
         return app
 
