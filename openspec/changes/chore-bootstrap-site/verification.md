@@ -2206,7 +2206,7 @@ openspec validate --archived → No archived changes found.
 
 ### 待补跑执行记录（2026-12-18，Docker VM 已信任企业 CA）
 
-时间：2026-12-18。环境：Docker 29.5.2（Colima）、Compose 5.8.1；`docker buildx` 未安装，构建走 legacy builder（构建输出里的 DEPRECATED 提示即此）；开发栈用 `POSTGRES_PORT=5433`，e2e 用 5532、8100、3100；`DOCKER_HOST` 取自会话脚本 env.sh（见 D20.9）。被测提交：第 1–4、10 步在 `42f7909` 上跑；`42f7909` 到最终提交 `9a4f8e2` 之间只改了 `scripts/e2e.sh` 与本文件（`git diff --stat 42f7909 HEAD`），Dockerfile、compose、Makefile 都没变，所以这几步的结果对最终提交仍然成立；第 5–9 步和干净克隆在 `9a4f8e2` 上重跑。完整原始日志在 `.superpowers/sdd/plan/pending-run/`（只在本机，git 忽略）；下面各段按行原样摘出，摘出方式写在命令里（`grep -n` 的行号是完整日志里的行号）。形如 `exit: 0`、`up exit: 0`、`volume grep exit: 1`、`lsof exit: 1` 的行，是我在命令后追加的 `echo "… exit: $?"` 的输出；在这些检查里，`grep`、`lsof`、`pgrep` 退出码 1 表示「没有匹配」，即没有残留。
+时间：2026-12-18。环境：Docker 29.5.2（Colima）、Compose 5.8.1；`docker buildx` 未安装，构建走 legacy builder（构建输出里的 DEPRECATED 提示即此）；开发栈用 `POSTGRES_PORT=5433`，e2e 用 5532、8100、3100；`DOCKER_HOST` 取自会话脚本 env.sh（见 D20.9）。被测提交：第 1–4、10 步在 `42f7909` 上跑；`42f7909` 到最终提交 `9a4f8e2` 之间只改了 `scripts/e2e.sh` 与本文件（`git diff --stat 42f7909 HEAD`），Dockerfile、compose、Makefile 都没变，所以这几步的结果对最终提交仍然成立；第 5–9 步和干净克隆在 `9a4f8e2` 上重跑。完整原始日志在 `.superpowers/sdd/plan/pending-run/`（只在本机，git 忽略）；下面各段按行原样摘出，摘出方式写在命令里（`grep -n` 的行号是完整日志里的行号）。保存下来的日志文件里，以 `$` 开头的标记行是我当时自己 `echo` 的简写，下面围栏里写的是实际执行的完整命令（例如 `docker run` 时带的 `-e DATABASE_URL=…`、`docker image inspect` 的 `--format` 参数）；输出里的 ANSI 颜色转义已去掉。形如 `exit: 0`、`up exit: 0`、`volume grep exit: 1`、`lsof exit: 1` 的行，是我在命令后追加的 `echo "… exit: $?"` 的输出；在这些检查里，`grep`、`lsof`、`pgrep` 退出码 1 表示「没有匹配」，即没有残留。
 
 补跑中发现并修复了一个缺陷：`make e2e` 在 SIGTERM 下会留下孤儿 Web 服务，见上一节「e2e.sh 信号修复验证（SIGTERM 孤儿缺陷）」。该节里 `make e2e` 的「9 passed」是在临时的慢用例还没删除时跑的（8 个冒烟用例加 1 个临时用例，已删除、未提交），以本节在最终提交上重跑的结果为准。
 
@@ -2228,25 +2228,25 @@ ghcr.io/astral-sh/uv:0.13.15
 ```
 $ docker build -t curryxu-api:local apps/api > step2-build.log 2>&1; grep -nE "^Step|^Successfully|^DEPRECATED" step2-build.log
 1:DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
-7:Step 1/17 : FROM python:3.14-slim AS builder
-9:Step 2/17 : COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
-11:Step 3/17 : WORKDIR /app
-15:Step 4/17 : ENV UV_PYTHON_DOWNLOADS=never     UV_LINK_MODE=copy     UV_PROJECT_ENVIRONMENT=/app/.venv
-19:Step 5/17 : COPY pyproject.toml uv.lock .python-version ./
-21:Step 6/17 : RUN uv sync --frozen --no-dev
-66:Step 7/17 : FROM python:3.14-slim AS runtime
-68:Step 8/17 : RUN useradd --uid 10001 --no-create-home --shell /sbin/nologin appuser
-72:Step 9/17 : WORKDIR /app
-76:Step 10/17 : COPY --from=builder /app/.venv /app/.venv
-78:Step 11/17 : COPY app/ ./app/
-80:Step 12/17 : COPY alembic/ ./alembic/
-82:Step 13/17 : COPY alembic.ini ./
-84:Step 14/17 : ENV PATH="/app/.venv/bin:$PATH"
-88:Step 15/17 : USER appuser
-92:Step 16/17 : HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"
-96:Step 17/17 : CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
-100:Successfully built 8aeacbdc6f4a
-101:Successfully tagged curryxu-api:local
+6:Step 1/17 : FROM python:3.14-slim AS builder
+8:Step 2/17 : COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
+10:Step 3/17 : WORKDIR /app
+14:Step 4/17 : ENV UV_PYTHON_DOWNLOADS=never     UV_LINK_MODE=copy     UV_PROJECT_ENVIRONMENT=/app/.venv
+18:Step 5/17 : COPY pyproject.toml uv.lock .python-version ./
+20:Step 6/17 : RUN uv sync --frozen --no-dev
+65:Step 7/17 : FROM python:3.14-slim AS runtime
+67:Step 8/17 : RUN useradd --uid 10001 --no-create-home --shell /sbin/nologin appuser
+71:Step 9/17 : WORKDIR /app
+75:Step 10/17 : COPY --from=builder /app/.venv /app/.venv
+77:Step 11/17 : COPY app/ ./app/
+79:Step 12/17 : COPY alembic/ ./alembic/
+81:Step 13/17 : COPY alembic.ini ./
+83:Step 14/17 : ENV PATH="/app/.venv/bin:$PATH"
+87:Step 15/17 : USER appuser
+91:Step 16/17 : HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"
+95:Step 17/17 : CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+99:Successfully built 8aeacbdc6f4a
+100:Successfully tagged curryxu-api:local
 ```
 
 #### 步骤 3：非 root 与镜像内检查（`42f7909`）
@@ -2389,9 +2389,9 @@ lsof exit: 1
 
 ```
 $ make build > step5-make-build.log 2>&1; grep -nE "^Step 17|^Successfully" step5-make-build.log
-77:Step 17/17 : CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
-80:Successfully built 8aeacbdc6f4a
-81:Successfully tagged curryxu-api:local
+76:Step 17/17 : CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+79:Successfully built 8aeacbdc6f4a
+80:Successfully tagged curryxu-api:local
 ```
 
 `make check` 退出码 0（命令行当时回显 `make check exit: 0`；耗时 56 秒）：
@@ -2406,8 +2406,8 @@ $ make check > final-make-check.log 2>&1; grep -nE "PASSED|All checks passed|fil
 54: Test Files  7 passed (7)
 55:      Tests  24 passed (24)
 72:✓ Generating static pages using 4 workers (3/3) in 58ms
-138:Successfully built 8aeacbdc6f4a
-139:Successfully tagged curryxu-api:local
+137:Successfully built 8aeacbdc6f4a
+138:Successfully tagged curryxu-api:local
 ```
 
 #### 步骤 7、8、9：`make e2e`、单 spec、残留检查（`9a4f8e2`）
@@ -2574,9 +2574,67 @@ $ docker ps -a --format '{{.Names}}'; docker volume ls | grep curryxu-e2e; echo 
 volume grep exit: 1
 ```
 
+#### 最终树上重跑 `make migrate`、`make api-client`、`make dev`（`d0339f7`，`POSTGRES_PORT=5433`）
+
+这三条命令原先的证据在 Task 5、Task 7 的小节里（提交较早）。评审指出这些证据早于最终提交，所以在最终树上重跑一遍，全部通过。
+
+`make migrate` 与 `make api-client`（`api-client` 之后工作区没有任何改动）：
+
+```
+$ docker compose up -d --wait postgres
+ Container curryxu-postgres-1 Healthy 
+$ make migrate
+cd apps/api && uv run alembic upgrade head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, baseline
+migrate exit: 0
+$ make api-client; git status --short; echo "tree entries after api-client: $(git status --short | wc -l | tr -d ' ')"
+[Job 1]   [1] ../api/openapi.json
+[Job 1] ✓ ./src/lib/api-client · 4 files · 137ms
+==> Done.
+tree entries after api-client: 0
+```
+
+`make dev`：用一个小的 Python 脚本在新会话里启动 `POSTGRES_PORT=5433 make dev`，等 `/healthz` 与站点首页都返回 200 后，向它的进程组发 SIGINT；脚本文本是临时文件、不入库，它启动 `make dev` 时从环境里去掉了 `__PYVENV_LAUNCHER__`。第一次尝试里 `make dev` 立刻退出、`/healthz` 没有响应：原因是本机系统 Python 3.7 会把 `__PYVENV_LAUNCHER__` 导出给子进程，让 `uv` 找错解释器（Task 7 的报告里也提到过同一现象），这是测试脚本造成的，不是仓库的问题，去掉该变量后即正常。`make` 返回码 -2 表示 `make` 本身被 SIGINT 终止，`Error 130` 是被中断的 recipe（`scripts/dev.sh`）的退出码。
+
+```
+$ python3 dev_sigint.py
+healthz: 200  web /: 200
+make dev exit code: -2 after 0.5 s
+$ grep -nE "scripts/dev.sh|Running upgrade|dev.sh:|Application startup|Ready|Error|error" /tmp/dev_run.out
+1:scripts/dev.sh
+15:INFO  [alembic.runtime.migration] Running upgrade  -> 0001, baseline
+22:✓ Ready in 483ms
+24:{"level": "INFO", "logger": "uvicorn.error", "message": "Started server process [92742]", "color_message": "Started server process [\u001b[36m%d\u001b[0m]", "timestamp
+25:{"level": "INFO", "logger": "uvicorn.error", "message": "Waiting for application startup.", "timestamp": "2026-12-18T01:27:18.516145+00:00"}
+26:{"level": "INFO", "logger": "uvicorn.error", "message": "Application startup complete.", "timestamp": "2026-12-18T01:27:18.642251+00:00"}
+33:==> dev.sh: stopping API (pgid 92715) and web (pgid 92716)...
+34:{"level": "INFO", "logger": "uvicorn.error", "message": "Shutting down", "timestamp": "2026-12-18T01:27:22.478038+00:00"}
+36:{"level": "INFO", "logger": "uvicorn.error", "message": "Waiting for application shutdown.", "timestamp": "2026-12-18T01:27:22.581007+00:00"}
+37:{"level": "INFO", "logger": "uvicorn.error", "message": "Application shutdown complete.", "timestamp": "2026-12-18T01:27:22.582543+00:00"}
+38:{"level": "INFO", "logger": "uvicorn.error", "message": "Finished server process [92742]", "color_message": "Finished server process [\u001b[36m%d\u001b[0m]", "timesta
+40:==> dev.sh: postgres is still running (docker compose down to stop it).
+41:make: *** [dev] Error 130
+$ lsof -nP -iTCP:8000 -iTCP:3000 -sTCP:LISTEN; echo "lsof exit: $?"
+lsof exit: 1
+$ pgrep -fl "uvicorn app.main|next dev|next-server"; echo "pgrep exit: $?"
+pgrep exit: 1
+$ docker compose ps
+NAME                 IMAGE           COMMAND                  SERVICE    CREATED          STATUS                    PORTS
+curryxu-postgres-1   postgres:18.7   "docker-entrypoint.s…"   postgres   12 seconds ago   Up 12 seconds (healthy)   0.0.0.0:5433->5432/tcp, [::]:5433->5432/tcp
+```
+
 #### 步骤 11 前置：干净克隆上的 `make check` 与 `make e2e`（`9a4f8e2`）
 
-方法：`git clone` 本 worktree 到临时目录，在克隆里 `uv sync --frozen`、`pnpm --dir apps/web install --frozen-lockfile`，再跑 `make check` 与 `make e2e`；两条命令退出码都是 0；克隆里没有 `apps/web/next-env.d.ts`（已不入库，D20.7），`tsc --noEmit` 照样通过；两条命令跑完后克隆里 `git status --short` 为空，临时目录随后删除。
+方法：`git clone` 本 worktree 到临时目录，在克隆里 `uv sync --frozen`、`pnpm --dir apps/web install --frozen-lockfile`，再跑 `make check` 与 `make e2e`；两条命令退出码都是 0；克隆里没有 `apps/web/next-env.d.ts`（已不入库，D20.7），`tsc --noEmit` 照样通过；两条命令跑完后在克隆里执行：
+
+```
+$ git status --short | wc -l
+       0
+```
+
+输出 0，即工作区没有任何改动；临时目录随后删除。
 
 ```
 $ cd apps/api && uv sync --frozen
@@ -2599,15 +2657,15 @@ $ make check > clean-clone-make-check.log 2>&1; grep -nE "PASSED|All checks pass
 54: Test Files  7 passed (7)
 55:      Tests  24 passed (24)
 72:✓ Generating static pages using 4 workers (3/3) in 61ms
-139:Successfully built 41ee9e3c4b20
-140:Successfully tagged curryxu-api:local
+138:Successfully built 41ee9e3c4b20
+139:Successfully tagged curryxu-api:local
 ```
 
 ```
 $ make e2e > clean-clone-make-e2e.log 2>&1; grep -nE "Running [0-9]+ tests|passed|failed|tearing down" clean-clone-make-e2e.log
-185:Running 8 tests using 1 worker
-198:  8 passed (2.6s)
-199:==> e2e.sh: tearing down compose stack...
+183:Running 8 tests using 1 worker
+196:  8 passed (2.6s)
+197:==> e2e.sh: tearing down compose stack...
 ```
 
 ### 最终评审修复轮（F1–F5）
