@@ -20,6 +20,11 @@ class DomainError(Exception):
         headers: dict[str, str] | None = None,
         extra: dict[str, object] | None = None,
     ) -> None:
+        if not hasattr(type(self), "status_code"):
+            raise TypeError(
+                f"Cannot instantiate {type(self).__name__}: status_code is not defined. "
+                "Raise a concrete subclass instead."
+            )
         super().__init__(message)
         self.message = message
         self.headers = headers

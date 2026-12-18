@@ -125,6 +125,12 @@ def test_domain_error__子类缺少status_code时报错() -> None:
             pass
 
 
+def test_domain_error__直接实例化基类时报错() -> None:
+    """Raising DomainError directly (not a subclass) must raise TypeError immediately."""
+    with pytest.raises(TypeError):
+        DomainError("msg")
+
+
 async def test_接口错误格式__既有的readyz不受影响() -> None:
     settings = _make_settings()
     app = create_app(settings)
