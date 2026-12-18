@@ -17,7 +17,7 @@ curry 的个人博客。
 
 ## 本地开发
 
-前置工具要求见 [docs/baseline/arch.md §2「本地环境前置」](docs/baseline/arch.md)（Docker 运行时、Node 26、pnpm 12、uv、GNU Make ≥ 3.81）。
+前置工具要求见 [docs/baseline/arch.md §2「本地环境前置」](docs/baseline/arch.md)（Docker 运行时、Node 26、pnpm 12、uv、GNU Make ≥ 3.81）。用到 Node 或 pnpm 的 `make` 目标会先检查版本（要求取自 `.node-version` 与 `apps/web/package.json` 的 `packageManager`），不符就直接报错退出，不会拖到 `next build` 才失败。
 
 **首次安装**
 
