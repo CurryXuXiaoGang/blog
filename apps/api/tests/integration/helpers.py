@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import itertools
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
 class Api:
@@ -65,3 +67,34 @@ class Api:
             base_url="http://test",
         ) as client:
             return await client.post(path, json=json, headers=h)
+
+
+async def create_user(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    email: str,
+    password_hash: str = "x",
+    status: int = 1,
+) -> UUID:
+    """Insert a user row directly into the database and return its UUID.
+
+    Intended for integration-test setup only — bypasses all business logic.
+    """
+    from app.core.auth.models import User
+
+    user_id = uuid4()
+    nickname = email.split("@")[0][:64]
+    session = session_factory()
+    try:
+        async with session.begin():
+            user = User(
+                id=user_id,
+                email=email,
+                password_hash=password_hash,
+                nickname=nickname,
+                status=status,
+            )
+            session.add(user)
+    finally:
+        await session.close()
+    return user_id

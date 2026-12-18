@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 from datetime import datetime
+from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth.models import User, VerificationCode
 
 
 class RateLimitRepository:
@@ -46,3 +49,85 @@ class RateLimitRepository:
             text("DELETE FROM auth_rate_limits WHERE window_start < :cutoff"),
             {"cutoff": cutoff},
         )
+
+
+class UserRepository:
+    """Data access for the ``users`` table."""
+
+    @staticmethod
+    async def find_by_email(session: AsyncSession, email: str) -> User | None:
+        """Return the ``User`` with the given email address, or ``None``."""
+        result = await session.execute(select(User).where(User.email == email))
+        return result.scalar_one_or_none()
+
+
+class VerificationCodeRepository:
+    """Data access for the ``auth_verification_codes`` table.
+
+    All SQL uses bind parameters — no string interpolation.
+    """
+
+    @staticmethod
+    async def acquire_lock(session: AsyncSession, email: str, purpose: str) -> None:
+        """Acquire a transaction-level advisory lock keyed on email+purpose.
+
+        Blocks until no other transaction holds the same lock, ensuring that
+        concurrent requests for the same mailbox are serialised.
+        """
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"{email}:{purpose}"},
+        )
+
+    @staticmethod
+    async def get_recent_created_at(
+        session: AsyncSession,
+        email: str,
+        purpose: str,
+        limit: int,
+    ) -> list[datetime]:
+        """Return the most-recent *limit* ``created_at`` timestamps (newest first)."""
+        result = await session.execute(
+            text(
+                "SELECT created_at FROM auth_verification_codes "
+                "WHERE email = :email AND purpose = :purpose "
+                "ORDER BY created_at DESC LIMIT :limit"
+            ),
+            {"email": email, "purpose": purpose, "limit": limit},
+        )
+        return [row[0] for row in result.fetchall()]
+
+    @staticmethod
+    async def consume_unconsummated(
+        session: AsyncSession, email: str, purpose: str, now: datetime
+    ) -> None:
+        """Mark every unconsumed code for *email*+*purpose* as consumed at *now*."""
+        await session.execute(
+            text(
+                "UPDATE auth_verification_codes "
+                "SET consumed_at = :now, updated_at = :now "
+                "WHERE email = :email AND purpose = :purpose AND consumed_at IS NULL"
+            ),
+            {"email": email, "purpose": purpose, "now": now},
+        )
+
+    @staticmethod
+    async def insert(session: AsyncSession, code: VerificationCode) -> None:
+        """Add *code* to the session for insertion."""
+        session.add(code)
+
+    @staticmethod
+    async def delete_old(session: AsyncSession, cutoff: datetime) -> None:
+        """Delete all verification-code rows created before *cutoff*."""
+        await session.execute(
+            text("DELETE FROM auth_verification_codes WHERE created_at < :cutoff"),
+            {"cutoff": cutoff},
+        )
+
+    @staticmethod
+    async def find_by_id(session: AsyncSession, code_id: UUID) -> VerificationCode | None:
+        """Return the ``VerificationCode`` with the given id, or ``None``."""
+        result = await session.execute(
+            select(VerificationCode).where(VerificationCode.id == code_id)
+        )
+        return result.scalar_one_or_none()

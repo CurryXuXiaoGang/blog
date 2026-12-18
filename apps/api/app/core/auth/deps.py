@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.ratelimit import SourceRateLimiter, extract_source_address
+from app.core.auth.repositories import UserRepository, VerificationCodeRepository
+from app.core.auth.service import AuthService, VerificationCodeService
+from app.core.auth.verification import generate_code
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings
+from app.core.db.session import get_session
 from app.core.email.sender import EmailSender
 
 
@@ -52,3 +58,42 @@ async def enforce_source_rate_limit(
     client_host = request.client.host if request.client else None
     address = extract_source_address(xff, client_host, settings.trusted_proxy_hops)
     await limiter.hit(address)
+
+
+def get_code_factory() -> Callable[[], str]:
+    """Return the default verification-code generator.
+
+    Override in tests with ``dependency_overrides`` to inject a deterministic
+    code sequence.
+    """
+    return generate_code
+
+
+async def get_verification_code_service(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    sender: Annotated[EmailSender, Depends(get_email_sender)],
+    clock: Annotated[Clock, Depends(get_clock)],
+    code_factory: Annotated[Callable[[], str], Depends(get_code_factory)],
+) -> VerificationCodeService:
+    """Build a ``VerificationCodeService`` for the current request."""
+    return VerificationCodeService(
+        session=session,
+        repo=VerificationCodeRepository(),
+        sender=sender,
+        clock=clock,
+        key=request.app.state.auth_keys.code_hash,
+        code_factory=code_factory,
+    )
+
+
+async def get_auth_service(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    code_service: Annotated[VerificationCodeService, Depends(get_verification_code_service)],
+) -> AuthService:
+    """Build an ``AuthService`` for the current request."""
+    return AuthService(
+        session=session,
+        user_repo=UserRepository(),
+        code_service=code_service,
+    )

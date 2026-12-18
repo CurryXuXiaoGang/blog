@@ -4,6 +4,97 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+/**
+ * HTTPValidationError
+ */
+export type HttpValidationError = {
+    /**
+     * Detail
+     */
+    detail?: Array<ValidationError>;
+};
+
+/**
+ * SendCodeRequest
+ *
+ * Request body for ``POST /api/v1/auth/email/send-code``.
+ */
+export type SendCodeRequest = {
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Purpose
+     */
+    purpose: 'register';
+};
+
+/**
+ * SendCodeResponse
+ *
+ * Response body for a successful send-code request.
+ */
+export type SendCodeResponse = {
+    /**
+     * Resendafterseconds
+     */
+    resendAfterSeconds: number;
+};
+
+/**
+ * ValidationError
+ */
+export type ValidationError = {
+    /**
+     * Context
+     */
+    ctx?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Input
+     */
+    input?: unknown;
+    /**
+     * Location
+     */
+    loc: Array<string | number>;
+    /**
+     * Message
+     */
+    msg: string;
+    /**
+     * Error Type
+     */
+    type: string;
+};
+
+export type SendCodeData = {
+    body: SendCodeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/email/send-code';
+};
+
+export type SendCodeErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SendCodeError = SendCodeErrors[keyof SendCodeErrors];
+
+export type SendCodeResponses = {
+    /**
+     * Successful Response
+     */
+    200: SendCodeResponse;
+};
+
+export type SendCodeResponse2 = SendCodeResponses[keyof SendCodeResponses];
+
 export type HealthzData = {
     body?: never;
     path?: never;
