@@ -17,7 +17,7 @@
 ## 4. 协议文档与接口客户端
 
 - [x] 4.1 实现协议文档表与迁移、启动种子（原样拷贝 mysecretary 的 terms.html 与 privacy.html，版本 2026-12-03）、协议读取接口与同意接口（Req: 协议文档接口、协议同意接口、接口来源限流；Verify: pytest 覆盖读取当前协议与版本、无生效文档 404、升版后只有新版本生效、缓存头与 304，同意当前版本并记录时间、旧版本 400、未登录 401；同一来源提交 10 次登录后，refresh、logout、/users/me 与协议接口都没有得到 429；拷贝的两份 HTML 与 mysecretary 源文件的 sha256 一致，一次性核对，结果写入 verification.md）
-- [ ] 4.2 声明 OpenAPI 的成功与错误响应类型，重新生成前端接口客户端，`make check` 的契约一致性检查通过（Req: 接口错误格式；Verify: `make api-client` 后工作区无改动，`make check` 通过，生成的类型含全部接口的成功与错误体）
+- [x] 4.2 声明 OpenAPI 的成功与错误响应类型，重新生成前端接口客户端，`make check` 的契约一致性检查通过（Req: 接口错误格式；Verify: `make api-client` 后工作区无改动，`make check` 通过，生成的类型含全部接口的成功与错误体）
 
 ## Workflow follow-up
 
