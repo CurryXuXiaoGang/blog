@@ -44,10 +44,10 @@ _teardown() {
 
 # _kill_step: send SIGINT to the current step's process group, wait up to 30 s,
 # then SIGKILL if still alive.
-# Why SIGINT (not SIGTERM): Playwright's only graceful web-server teardown path
-# is its own SIGINT handler (FixedNodeSIGINTHandler in runner/index.js line 6422;
-# launchProcess in coreBundle.js line 10448 spawns the server detached with no
-# SIGTERM handler, so SIGTERM leaves it alive).
+# Why SIGINT (not SIGTERM): FixedNodeSIGINTHandler (runner/index.js) is
+# Playwright's only graceful web-server teardown path; launchProcess (coreBundle.js)
+# spawns the server detached and registers no SIGTERM handler — Playwright 1.66.0.
+# SIGTERM kills Playwright without calling teardown, leaving the server alive.
 _kill_step() {
   [ "${_step_pid}" -eq 0 ] && return
   local pid="${_step_pid}"
