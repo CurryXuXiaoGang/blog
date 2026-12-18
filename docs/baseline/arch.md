@@ -50,7 +50,7 @@
 | lint | `make lint` | 后端 `ruff check` 与 `ruff format --check`；前端 ESLint 与 Prettier 检查 |
 | 构建 | `make build` | 前端生产构建（`pnpm build`）+ 后端容器镜像构建（`docker build`） |
 | 端到端 | `make e2e` | `scripts/e2e.sh`：独立 compose 项目（`curryxu-e2e`）起 PostgreSQL（5532）与 API（8100）；站点由 Playwright `webServer` 以 `next start` 起（端口 3100）；含可访问性检查；`E2E_ARGS` 可传单个用例路径 |
-| 本地运行 | `make dev` | `scripts/dev.sh`：docker compose 起 PostgreSQL；`make migrate`；并行起 API 热更新（`APP_ENV=local`，端口 8000）与前端热更新开发服务（端口 3000）；Ctrl-C 同时退出两者、留下 postgres。**验证码邮件**（约定：`ConsoleEmailSender`、`MAIL_BACKEND` 与「生产模式拒绝启动」的守卫由首个发邮件的 change（`add-account-auth-api`）实现，届时同步改写本行；目前仅 `APP_ENV`（`local|production`，默认 `production`）已实现），不起邮件捕获工具；SQS 本地模拟、MinIO、worker 由首个用到它们的 change 加入并同步改写本行 |
+| 本地运行 | `make dev` | `scripts/dev.sh`：docker compose 起 PostgreSQL；`make migrate`；并行起 API 热更新（`APP_ENV=local`，端口 8000）与前端热更新开发服务（端口 3000）；Ctrl-C 同时退出两者、留下 postgres。`MAIL_BACKEND=console`（`make dev` 与 compose 的 `api` 服务默认）把邮件块（`[dev-mail] begin` … `[dev-mail] end`）打印到 API 进程的 stderr，不经 `logging`；`APP_ENV=production` 加 `MAIL_BACKEND=console` 时 `Settings` 校验失败、进程拒绝启动；`MAIL_BACKEND` 缺省 `ses`；不起邮件捕获工具；SQS 本地模拟、MinIO、worker 由首个用到它们的 change 加入并同步改写本行 |
 | 数据库迁移 | `make migrate` | `cd apps/api && uv run alembic upgrade head` |
 | 重新生成接口客户端 | `make api-client` | 导出 `apps/api/openapi.json`，生成 `apps/web/src/lib/api-client/`（`scripts/api-client.sh`） |
 | 接口契约检查 | `make api-contract` | 记录两处内容哈希，重新生成，比较前后（`scripts/check-api-contract.sh`） |
