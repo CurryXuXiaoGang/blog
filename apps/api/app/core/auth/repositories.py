@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select, text
@@ -64,6 +64,57 @@ class UserRepository:
     async def add(session: AsyncSession, user: User) -> None:
         """Add *user* to the session for insertion (no commit)."""
         session.add(user)
+
+    @staticmethod
+    async def record_login_failure(
+        session: AsyncSession,
+        user_id: UUID,
+        now: datetime,
+        max_failures: int,
+        lock_seconds: int,
+    ) -> None:
+        """Atomically increment the failed-login counter; lock the account when threshold hit.
+
+        One atomic ``UPDATE``:
+        - If ``failed_login_count + 1 >= max_failures``: set ``locked_until`` to
+          ``now + lock_seconds`` and reset ``failed_login_count`` to 0.
+        - Otherwise: increment ``failed_login_count`` by 1.
+        """
+        locked_until = now + timedelta(seconds=lock_seconds)
+        await session.execute(
+            text(
+                "UPDATE users "
+                "SET "
+                "  failed_login_count = CASE "
+                "    WHEN failed_login_count + 1 >= :max_failures THEN 0 "
+                "    ELSE failed_login_count + 1 "
+                "  END, "
+                "  locked_until = CASE "
+                "    WHEN failed_login_count + 1 >= :max_failures THEN :locked_until "
+                "    ELSE locked_until "
+                "  END, "
+                "  updated_at = :now "
+                "WHERE id = :user_id"
+            ),
+            {
+                "user_id": user_id,
+                "now": now,
+                "max_failures": max_failures,
+                "locked_until": locked_until,
+            },
+        )
+
+    @staticmethod
+    async def clear_login_failures(session: AsyncSession, user_id: UUID) -> None:
+        """Reset ``failed_login_count`` to 0 and clear ``locked_until``."""
+        await session.execute(
+            text(
+                "UPDATE users "
+                "SET failed_login_count = 0, locked_until = NULL, updated_at = NOW() "
+                "WHERE id = :user_id"
+            ),
+            {"user_id": user_id},
+        )
 
 
 class VerificationCodeRepository:

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { HealthzData, HealthzResponses, ReadyzData, ReadyzResponses, RegisterData, RegisterErrors, RegisterResponses, SendCodeData, SendCodeErrors, SendCodeResponses } from './types.gen';
+import type { HealthzData, HealthzResponses, LoginData, LoginErrors, LoginResponses, ReadyzData, ReadyzResponses, RegisterData, RegisterErrors, RegisterResponses, SendCodeData, SendCodeErrors, SendCodeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -27,6 +27,23 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
  */
 export const sendCode = <ThrowOnError extends boolean = false>(options: Options<SendCodeData, ThrowOnError>): RequestResult<SendCodeResponses, SendCodeErrors, ThrowOnError> => (options.client ?? client).post<SendCodeResponses, SendCodeErrors, ThrowOnError>({
     url: '/api/v1/auth/email/send-code',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Login
+ *
+ * Authenticate an existing user.
+ *
+ * Returns 200 with tokens and user info on success.
+ * Sets ``Cache-Control: no-store`` to prevent token caching.
+ */
+export const login = <ThrowOnError extends boolean = false>(options: Options<LoginData, ThrowOnError>): RequestResult<LoginResponses, LoginErrors, ThrowOnError> => (options.client ?? client).post<LoginResponses, LoginErrors, ThrowOnError>({
+    url: '/api/v1/auth/login',
     ...options,
     headers: {
         'Content-Type': 'application/json',

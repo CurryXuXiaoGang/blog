@@ -60,6 +60,22 @@ export type HttpValidationError = {
 };
 
 /**
+ * LoginRequest
+ *
+ * Request body for ``POST /api/v1/auth/login``.
+ */
+export type LoginRequest = {
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Password
+     */
+    password: string;
+};
+
+/**
  * RegisterRequest
  *
  * Request body for ``POST /api/v1/auth/register``.
@@ -159,6 +175,31 @@ export type SendCodeResponses = {
 };
 
 export type SendCodeResponse2 = SendCodeResponses[keyof SendCodeResponses];
+
+export type LoginData = {
+    body: LoginRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/login';
+};
+
+export type LoginErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type LoginError = LoginErrors[keyof LoginErrors];
+
+export type LoginResponses = {
+    /**
+     * Successful Response
+     */
+    200: AuthResponse;
+};
+
+export type LoginResponse = LoginResponses[keyof LoginResponses];
 
 export type RegisterData = {
     body: RegisterRequest;

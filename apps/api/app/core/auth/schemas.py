@@ -28,6 +28,13 @@ class RegisterRequest(CamelModel):
     password: str = Field(..., max_length=256)
 
 
+class LoginRequest(CamelModel):
+    """Request body for ``POST /api/v1/auth/login``."""
+
+    email: str = Field(..., max_length=320)
+    password: str = Field(..., max_length=256)
+
+
 class AuthUser(CamelModel):
     """User summary returned in authentication responses."""
 

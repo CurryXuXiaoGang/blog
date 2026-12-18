@@ -1,19 +1,23 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import ceil
 from uuid import uuid4
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth.emails import normalize_email
+from app.core.auth.emails import normalize_email, try_normalize_email
 from app.core.auth.models import User
 from app.core.auth.passwords import PasswordHasher, password_rule_error
 from app.core.auth.repositories import UserRepository, VerificationCodeRepository
 from app.core.auth.tokens import TokenPair, TokenService
 from app.core.auth.verification import VerificationCodeService
 from app.core.clock import Clock
-from app.core.errors import BadRequestError, ConflictError
+from app.core.errors import BadRequestError, ConflictError, TooManyRequestsError, UnauthorizedError
+
+MAX_FAILED_LOGINS: int = 5
+LOCK_SECONDS: int = 900
 
 
 @dataclass
@@ -109,3 +113,54 @@ class AuthService:
         # Issue tokens after the commit — user.id is now persisted.
         token_pair = self._token_service.issue_pair(user.id)
         return AuthResult(tokens=token_pair, user=user, is_new=True)
+
+    async def login(self, raw_email: str, password: str) -> AuthResult:
+        """Authenticate an existing user by email and password.
+
+        Order: normalise email (None → burn + 401) → find user → check lockout →
+        check status → verify password (fail → record_failure + commit + 401) →
+        clear failures if any → issue tokens.
+
+        Does NOT apply registration password rules; ``password`` is bounded only
+        by the request schema's ``max_length=256``.
+        """
+        now = self._clock.now()
+
+        email = try_normalize_email(raw_email)
+        if email is None:
+            await self._hasher.burn(password)
+            raise UnauthorizedError("邮箱或密码错误")
+
+        user = await self._user_repo.find_by_email(self._session, email)
+
+        # Account lockout takes priority over all other failure modes.
+        if user is not None and user.locked_until is not None and user.locked_until > now:
+            remaining = ceil((user.locked_until - now).total_seconds())
+            minutes = ceil(remaining / 60)
+            raise TooManyRequestsError(
+                f"登录失败次数过多，账号已临时锁定，请 {minutes} 分钟后再试",
+                remaining,
+            )
+
+        # Unknown user or inactive account: burn for timing equalisation then 401.
+        if user is None or user.status != 1:
+            await self._hasher.burn(password)
+            raise UnauthorizedError("邮箱或密码错误")
+
+        # Verify password.
+        ok = await self._hasher.verify(password, user.password_hash)
+        if not ok:
+            await UserRepository.record_login_failure(
+                self._session, user.id, now, MAX_FAILED_LOGINS, LOCK_SECONDS
+            )
+            # Commit BEFORE raising so the counter update is not rolled back.
+            await self._session.commit()
+            raise UnauthorizedError("邮箱或密码错误")
+
+        # Login success — clear failure state if any.
+        if user.failed_login_count > 0 or user.locked_until is not None:
+            await UserRepository.clear_login_failures(self._session, user.id)
+            await self._session.commit()
+
+        token_pair = self._token_service.issue_pair(user.id)
+        return AuthResult(tokens=token_pair, user=user, is_new=False)
