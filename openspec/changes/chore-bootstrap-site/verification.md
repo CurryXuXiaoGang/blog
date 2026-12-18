@@ -9,7 +9,7 @@
 
 时间：2026-12-17。分支：`feature/chore-bootstrap-site`，写入本节前的提交：`bc4119f`（工作区干净）。是否新上下文：否（这是 apply 会话，不是 verify）。
 
-**2026-12-18（晚些时候）更新：基线维护人（owner，curry）评审通过本次对 `docs/baseline/` 的改动，tasks.md 7.1 已勾选，14 条全部勾选；评审里有意留下的 Minor 项 owner 决定不返工、留待以后（design.md D20.20）。见下面的「6. 基线维护人评审」与 `## Human Acceptance`。**
+**2026-12-18（晚些时候）更新：基线维护人（owner，curry）评审通过本次对 `docs/baseline/` 的改动，tasks.md 7.1 已勾选，14 条全部勾选；评审里有意留下的 Minor 项 owner 决定不返工、留待以后（design.md D20.20）。见下面的「6. 基线维护人评审」与 `## Human Acceptance`。第 1 次 verify（G2）也已完成：0 个 CRITICAL、0 个 WARNING、3 个 SUGGESTION，结论与进入 G3 之前要 owner 决定的事见 `## OpenSpec Verify`。**
 
 **2026-12-18 更新：Docker VM 已信任企业 CA，「待补跑清单」全部补跑通过（见「待补跑执行记录」），`make check`、`make e2e` 在最终提交 `9a4f8e2` 与干净克隆上都通过；tasks.md 14 条里 13 条已勾选，只有 7.1（基线维护人评审，人工）留给 owner。** 补跑中发现并修复了一个缺陷（`e2e.sh` 对 SIGTERM 留下孤儿 Web 服务）。下面的 §1–§5 是 2026-12-17 apply 结束时的快照，保留原样作历史记录。
 
@@ -2793,8 +2793,171 @@ Generating static pages using 4 workers (3/3)
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
+### 2026-12-18 第 1 次 verify
+
+- 时间：2026-12-18。
+- 被验证提交：`98f5a9b`（`feature/chore-bootstrap-site` 的 HEAD；批准的规划提交 `f3898ee` 之后共 44 个提交，比 `main` 多 45 个提交）。
+- 是否新上下文：**是**。验证由一个全新上下文、没有参与过实现与评审的子 Agent（最强模型）按 `openspec-verify-change` 的步骤执行。之后控制者（延续 apply 会话的上下文，所以不是新上下文）逐条复核了它的结论，并自己重跑关键命令：项目规则 8 规定子 Agent 的自述不算证据。下面区分「验证者发现」「控制者复核」。
+- 变更与 schema：`chore-bootstrap-site`，`team-sdd`，`skip_specs: true`（status 里 specs 为 skipped）。`openspec instructions apply`：14/14 remaining=0 state=all_done。
+
+#### Summary
+
+| 维度 | 状态 |
+|---|---|
+| Completeness | 14/14 tasks 已勾选且各有证据；Spec Coverage 为 Not applicable（`skip_specs: true`，没有 spec 增量） |
+| Correctness | Not applicable（没有 ADDED 或 MODIFIED requirement，也没有 Scenario）；代替它的是 design.md 的 Test Strategy 与本文件「交付物 → 证明」表，由下面新跑的 `make check`、`make e2e` 支撑 |
+| Coherence | Design Adherence：D1–D19 与 D20.1–D20.21 均有落点，或是已记录且已批准的偏离，没有未记录的偏离；Code Pattern Consistency：本 change 之前仓库里没有应用代码，模式由 arch.md 规定，机械规则的抽查全部通过 |
+
+#### CRITICAL
+
+无。
+
+#### WARNING
+
+无。
+
+#### SUGGESTION
+
+1. **Makefile 没有工具链版本检查**（控制者在复核验证者的失败运行时发现）。验证者第一次在 Node 16 / pnpm 6.11 的默认 shell 下运行 `make e2e`，`next build` 以 `ELIFECYCLE` 失败，并在仓库根目录留下一个 `.pnpm-debug.log`（未入库，已删除）。`apps/web/package.json` 的 `engines.node >=26` 只让旧版 pnpm 给出警告；arch.md「本地环境前置」与 README 已写明 Node 26。建议（可选）：`Makefile` 开头在 Node 主版本低于 26 时给出清楚的报错。处理：不在本 change 里改，留给 owner 在进入 G3 之前决定。
+2. **`.gitleaks.toml` 里一条注释过时**（控制者复核时发现）。为 `AKIAIOSFODNN7DIFFKEY` 加的那条放行字面量，注释是英文，并写着「appears in verification.md line 932」；该行号早已不对（现在第 932 行是 `$ rm .sdd/test-fake-secret.txt`，这个字面量在本文件里出现 2 次）。建议改成不带行号的中文说明。放行本身仍然需要（历史提交 `cb237c6` 里有它）。处理：同上。
+3. **Dockerfile 的基础镜像只有 tag、没有 sha256**（`python:3.14-slim`，`ghcr.io/astral-sh/uv:0.13.15`）。这是 plan 指定的做法，arch.md §4 只要求不用 `latest`；属于评审里有意留下的 Minor 项，**owner 2026-12-18 已决定不返工、留待以后**（design.md D20.20）。
+
+#### 控制者对验证者报告的复核（更正）
+
+验证者的结论（无 CRITICAL、无 WARNING）经复核成立，但它的报告里有几处不准确，这里更正，不照抄：
+
+| 验证者的说法 | 复核结果 |
+|---|---|
+| `actionlint` 不在 PATH，只能记为 Not verified | 不对。`.superpowers/tools/actionlint` 在 PATH 上；控制者重跑 `actionlint .github/workflows/ci.yml .github/workflows/sdd-check.yml`，退出码 0。`ci.yml` 在 GitHub 上的真实运行仍然没有（见 Not verified） |
+| Vitest 的 `.agents/` 排除「未确认」 | 不对。`apps/web/vitest.config.ts` 第 25 行有 `'.agents/**'`；`eslint.config.mjs` 第 27 行、`.prettierignore` 第 12 行、`tsconfig.json` 第 49 行也有 |
+| 前端 `fetch` 禁令用的规则是 `no-restricted-syntax` | 不对。实际是 `no-restricted-globals` 与 `no-restricted-properties`（`eslint.config.mjs` 第 46、53 行），`src/lib/**` 下关闭（第 72、73 行） |
+| 把 design.md 的「D20.21」当成独立的「D21」 | 不对。design.md 只有 D1–D19 和 D20（下含 D20.1–D20.21） |
+| 「D20.x 全部在代码、配置、脚本中找到对应落点」 | 没有逐条证据。控制者逐条核对了能在代码里验证的那些（见下表） |
+| 22 个占位符里 10 个只依赖交接表 | 控制者补做了与下游两个 plan 的比对：`add-account-auth-api` 的 plan 列出 12 个占位符、`add-account-registration-login` 的 plan 列出 10 个，名称与 design.md 交接表的 22 个一一对应，没有多也没有少 |
+| 建议把 `pnpm-debug.log` 加入 `.gitignore` | 不采纳：那是验证者在错误的 Node 版本下运行造成的，正常工具链下不会产生；改为上面的 SUGGESTION 1 |
+
+#### 控制者新跑的命令（`98f5a9b`，工作区干净）
+
+| 命令 | 退出码 | 关键输出 |
+|---|---|---|
+| `make check` | 0 | `Contract check PASSED`；ruff `All checks passed!`、`34 files already formatted`；mypy `no issues found in 34 source files`；`30 passed in 6.17s`；vitest `7 passed`、`24 passed`；站点构建 `Generating static pages (3/3)`；`Successfully built 8aeacbdc6f4a` |
+| `make e2e` | 0 | `Running 8 tests using 1 worker`，`8 passed (3.4s)`，`tearing down compose stack...`；之后 `docker compose -p curryxu-e2e ps -a` 为空、`lsof` 无监听、`git status --short` 为空 |
+| `openspec validate chore-bootstrap-site --strict` | 0 | `Change 'chore-bootstrap-site' is valid` |
+| `bash .sdd/scripts/check.sh` | 0 | `规格校验全部通过` |
+| `gitleaks dir` 与 `gitleaks git`（仓库配置） | 0 | `no leaks found` |
+| `actionlint` 对 `ci.yml`、`sdd-check.yml` | 0 | 无输出 |
+
+验证者在同一提交上独立跑了同样的 `make check`（30 个 pytest、24 个 vitest）与 `make e2e`（8 个用例），结果一致。完整日志在 `.superpowers/sdd/plan/pending-run/verify-make-check.log`、`verify-make-e2e.log`（只在本机，git 忽略）。
+
+#### 设计决定核对（Design Adherence）
+
+D1–D19：验证者对照代码逐条确认「已落实」（D4 的 Makefile 目标与写法、D5/D6 的 compose 服务与 `APP_ENV: local`、D11 的 `@hey-api/openapi-ts` 精确锁 `0.99.0`、D12/D17 的规则与排除目录、D16 的三个 job 等），没有发现偏离。控制者本次自己复核了 D2（根目录没有 workspace，`apps/web/pnpm-workspace.yaml` 只含 `overrides`），并通过新跑的 `make check` 与 `make e2e` 再次覆盖了 D4、D9、D12、D13、D14、D15 的运行结果；其余几条依靠此前各 Task 的评审记录与补跑记录，本次没有逐条重新核对。D5、D6 的偏离是 owner 已批准的，不算缺陷。
+
+D20.1–D20.21 里能在代码里验证的，控制者逐条核对：
+
+| 决定 | 证据 | 结论 |
+|---|---|---|
+| D20.3 | `.worktrees` 出现在 `eslint.config.mjs`、`.prettierignore`、`vitest.config.ts`、`tsconfig.json` | 落实 |
+| D20.4 | `vitest.config.ts` 第 29–32 行 `alias: { '@': resolve(__dirname, 'src') }` | 落实 |
+| D20.7 | `git ls-files apps/web/next-env.d.ts` 为空；`.gitignore` 第 24 行有 `next-env.d.ts` | 落实 |
+| D20.8 | `apps/web/next.config.ts`：`agentRules: false`，`experimental.agentUpgrade: false` | 落实 |
+| D20.12 | `apps/web/pnpm-workspace.yaml` 没有 `packages:`，只有三条 `overrides` | 落实 |
+| D20.13 | `.gitleaks.toml` 里只有三个确切字面量的 `regexes`，没有 `openspec/` 路径放行 | 落实（SUGGESTION 2 是它的注释） |
+| D20.15 | `test_compose_consistency.py`、`test_openapi.py` 存在，`_IncludedRouter` 在代码里没有，只在说明文字里出现 1 次；`lint-rules.test.ts` 第 6 行 `vi.setConfig({ testTimeout: 30_000 })` | 落实 |
+| D20.16 | `Makefile` 第 2 行 `.DEFAULT_GOAL := check`；`scripts/dev.sh` 的 `--host 127.0.0.1`、`set -m` | 落实 |
+| D20.17 | `playwright.config.ts` 第 39 行 `reuseExistingServer: false`；`scripts/e2e.sh` 的 EXIT trap | 落实 |
+| D20.18 | `docker-compose.yml` 第 5 行 `image: postgres:18.7`，`tests/integration/postgres.py` 的 `POSTGRES_IMAGE = "postgres:18.7"`，compose 第 1 行 `name: curryxu` | 落实 |
+| D20.20 | `logging.py` 只有 `timestamp=True` 一个时间戳来源；`alembic.ini` 的 `file_template` 含 `%%(rev)s`；`check-api-contract.sh` 用 `grep -F --` | 落实 |
+| D20.21 | `scripts/e2e.sh`：`set -m`、`_kill_step`（向进程组发 SIGINT，等 30 秒再 SIGKILL）、INT/TERM trap；四种信号场景在真实栈上的结果见「待补跑执行记录」 | 落实 |
+| D20.2 | `Makefile` 第 19 行 `DATABASE_URL ?= …localhost:$(POSTGRES_PORT)/…` | 落实 |
+
+D20.1、D20.5、D20.6、D20.9、D20.10、D20.11、D20.14、D20.19 是过程或环境方面的决定（证据放在提交里、会话脚本里、补跑记录里），不能靠看代码验证，这里不做「已核对」的声称。
+
+#### 占位符交接
+
+design.md 交接表的 22 个名称与两个下游 plan 的占位符表一一对应（12 + 10）。验证者直接核对了其中 12 个的值（例如 `from app.main import create_app`、`from app.core.db.session import get_session, create_session_factory`、`from app.core.db.base import Base, TimestampMixin`、`from app.core.config import Settings, get_settings`、`from app.core.logging import setup_logging` 一次导入全部成功；迁移目录、客户端目录、`SiteHeader.tsx`、`playwright.config.ts` 存在），其余的值由本文件「占位符交接」表里的实跑记录支撑。◐ 与 ✗ 的行（#12、#16、#20、#22 与 #17）对下游还要做什么的说明与 design.md 一致。
+
+#### Not applicable
+
+- Spec Coverage、Requirement Implementation Mapping、Scenario Coverage：`skip_specs: true`，没有 spec 增量。
+- Correctness：同上。
+
+#### Not verified
+
+- `ci.yml` 三个 job（`check`、`e2e`、`security`）在 GitHub 上的真实运行：本地只有 `actionlint` 的语法检查；需要 PR。
+- 对关键代码的人工 review：没有进行过。目前的 review 都是子 Agent 做的（逐 Task 评审、整分支评审、本次独立验证）。owner 2026-12-18 的评审只针对基线文档，见「6. 基线维护人评审」与 `## Human Acceptance`。
+- 对运行结果的人工验收：没有进行过（这个 change 没有面向最终用户的功能，只有开发体验与占位首页）。
+
+#### Final Assessment
+
+在已执行的检查范围内没有发现 CRITICAL 问题，WARNING 为 0，SUGGESTION 为 3 条（其中 1 条 owner 已接受不返工）。**不声称「可以归档」**，因为上面的 Not verified 里有未做的项：`ci.yml` 在 GitHub 上的运行，以及 sdd-standard §5 的 G2 要求的「关键代码经过人工 review」。
+
+G2 各条款的状态：最新一次 verify 的 CRITICAL = 0，满足；WARNING 均已处理或写明理由（0 条），满足；Baseline Compliance 没有未批准的偏离（见下一节），满足；关键功能的人工验收（本 change 没有）与关键代码的人工 review（没有做），**待 owner 决定**。
+
+#### 进入 G3 之前需要 owner 决定的事
+
+1. **G2 的人工 review 条款**：由 owner（或指定的人）人工 review 关键代码，还是接受「逐 Task 评审 + 整分支评审 + 独立验证」作为替代并记录下来。若要 review，建议范围（风险最集中的）：`apps/api/app/core/config.py`、`core/db/session.py`、`core/db/health.py`、`app/probes.py`、`scripts/e2e.sh`、`scripts/dev.sh`、`scripts/check-api-contract.sh`、`.github/workflows/ci.yml`、`.gitleaks.toml`、`docker-compose.yml`、`apps/api/Dockerfile`、`Makefile`。
+2. **三条 SUGGESTION 是否要在合并前处理**（SUGGESTION 3 已决定不返工）。
+3. **怎么合入**（finishing-a-development-branch）：仓库有 `origin`（`github.com/CurryXuXiaoGang/curryxu`），分支比 `main` 多 45 个提交。CLAUDE.md 约定一个 change 对应一个分支、一个 PR，`ci.yml` 也只在 PR 上跑，所以建议 push 分支并开 PR；这需要 owner 同意 push 与建 PR。其他选项是本地合并到 `main`、保留分支不动、丢弃。
+4. **归档（G3）**：用 `/openspec-archive-change`（不要用 CLI）；本 change 没有 spec 增量，归档只移动 change 目录。要不要在 PR 里一起带上归档提交（`chore(spec)`），由 owner 定。
+5. **合入之后**：在两个下游 worktree 里用 `/openspec-update-change` 替换占位符、改 D6 涉及的地方、对比 `x-baseline-rev`（基线文档变了）并重新过 G1；这是后续工作，不是本 change 的前置条件。
+
+
 ## Baseline Compliance
 <!-- verify 阶段对照适用基线的核对结果：| 基线条款 | 证据 | 结论 | -->
+
+### 2026-12-18（`98f5a9b`，对应第 1 次 verify）
+
+证据来源：「验证者」是全新上下文的验证子 Agent 的检查；「控制者」是我自己新跑或复核的；「运行记录」指本文件前面各 Task 与补跑小节里的真实输出。判断「无未批准偏离」时，已批准的偏离只有 design.md 里 owner 批准的 D5、D6（`make dev` 不起 SQS 模拟、MinIO、worker 与邮件捕获工具，验证码邮件由后端打印；`make e2e` 的站点由 Playwright `webServer` 起），以及 owner 确认的 D3（TypeScript 6.0、ESLint 9）。
+
+#### docs/baseline/arch.md
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| §1 技术栈与版本 | 控制者：`.node-version` 为 26，`packageManager` 为 `pnpm@12.29.0`，`next ^16.5.2`、`react ^19.3.1`；`apps/api/.python-version` 为 3.14，`requires-python >=3.14,<3.15`；依赖有 `fastapi>=0.168.0`、`pydantic-settings`、`uvicorn`、`sqlalchemy[asyncio]>=2.1.0`、`psycopg[binary]>=3.3.0`、`alembic>=1.20.0`；compose 用 `postgres:18.7`；用 uv 与 pnpm 锁文件 | 符合；TypeScript `~6.0.3` 与 ESLint `^9` 是 owner 确认的取舍（D3） |
+| §1 AWS 服务选型、Region | 本 change 不涉及 AWS；后端依赖里没有 AWS SDK | 不适用 |
+| §2 命令与「绿灯 = `make check`」 | 控制者：`make check` 退出码 0（30 个 pytest、24 个 vitest、站点构建、镜像构建）；`make e2e` 退出码 0（8 个用例） | 符合 |
+| §2 接口契约一致性检查 | 控制者：`make check` 输出 `Contract check PASSED: artifacts are up to date.` | 符合 |
+| §2 测试不得访问真实 AWS 与外部服务 | 依赖里没有 AWS SDK；集成测试用 testcontainers 里的 PostgreSQL，e2e 用本地 compose；运行记录 | 符合 |
+| §2 `make dev`、`make e2e` 两行 | 实现与 design.md D5、D6 一致；arch.md 的两行已按批准的偏离改写，邮件部分写成了约定（D18） | 与已批准的偏离一致，没有新偏离 |
+| §2「落地状态」 | `已落地`，验证提交 `9a4f8e2`；控制者在 `98f5a9b` 上重跑 `make check`、`make e2e` 仍通过；owner 2026-12-18 评审通过 | 符合 |
+| §3 分层与目录 | 控制者：`apps/api/app/` 下只有 `main.py`、`router.py`、`probes.py`、`models.py` 与 `core/`（`config.py`、`logging.py`、`openapi.py`、`db/{base,health,session}.py`），没有 `content/`、`tools/`；前端 `apps/web/src/{app,components,lib,styles}` | 符合（依赖方向暂无可违反处，自动检查是 design.md 的 Open Question） |
+| §3 `routers` 不直接访问数据库 | 控制者：`probes.py` 只导入 `check_database`；应用代码里唯一的 SQL 是 `core/db/health.py:25` 的 `text("SELECT 1")` | 符合 |
+| §3 所有后端调用经生成的客户端 | 控制者：`apps/web/src` 里除生成的 `lib/api-client/` 外没有 `fetch(`；ESLint 的 `no-restricted-globals`、`no-restricted-properties` 在 `src/lib/**` 以外生效 | 符合 |
+| §3 接口约定 | 验证者与运行记录：`/healthz`、`/readyz` 在根路径；`/readyz` 失败返回 503、`application/problem+json`、`Cache-Control: no-store`；`/api/v1/` 路由器已建（`router.py`）；`apps/api/openapi.json` 入库并由契约检查守住 | 符合 |
+| §3 数据库约定 | 运行记录与 `make check`：snake_case 命名约定与 `TimestampMixin`（timestamptz）有单元测试；Alembic 基线迁移 `0001`；`alembic check` 在集成测试里通过 | 符合；外键索引与个人数据规则不适用（没有业务表） |
+| §4 Python 规范 | 控制者：`make check` 里 ruff 与 mypy strict 通过；`grep "print(" apps/api/app` 为 0；配置只来自环境变量（`Settings`，`app_env` 缺省 `production`）；`/readyz` 探测超时 2 秒；日志是 JSON；验证者：`/readyz` 只记录异常类型名、不记录连接串 | 符合；日志脱敏过滤器由 `add-account-auth-api` 提供，本 change 的日志不含请求体与凭据 |
+| §4 TypeScript 与 React 规范 | 控制者：`make check` 里 eslint、prettier、`tsc --noEmit` 通过；`lint-rules.test.ts` 证明 `any`、组件内 `fetch`、`dangerouslySetInnerHTML`、缺 `alt` 的 `img` 各自报错；生产代码里没有真实命中（一个 `: any` 的命中是注释里的英文单词 any，不是代码） | 符合 |
+| §4 通用 | 锁文件 `uv.lock`、`pnpm-lock.yaml`；compose 与 Dockerfile 里没有 `latest` 标签（`grep` 结果 0）；Dockerfile 用非 root 用户（uid 10001，`id -u` 输出 10001） | 符合 |
+| §5 测试分层 | 后端单元与集成在 `apps/api/tests/{unit,integration}/`；前端测试与源码同目录；`apps/web/e2e/` 有 Playwright 与 axe；`scripts/check-api-contract.sh` 做产物检查；`pnpm audit`、`pip-audit`、`gitleaks` 在 CI 里 | 符合；Lighthouse 是「发布前」项，不在本 change |
+| §5 不 mock 数据库 | 集成测试连 testcontainers 起的真实 PostgreSQL；没有 Docker 时失败而不是跳过（运行记录） | 符合 |
+| §6 NFR | 没有内容页与业务接口，预算类检查随首个内容 change | 不适用 |
+| §7 安全与隐私 | 控制者：`grep CORSMiddleware apps/api/app` 为 0（没有开放 CORS）；没有第三方统计脚本；依赖的用途、许可证与体积记录在各 Task 的证据里；compose 的口令 `curryxu` 只对应本地容器；`gitleaks dir` 与 `gitleaks git` 无泄漏；`pnpm audit`、`pip-audit` 无已知漏洞（运行记录） | 符合；CORS 的允许范围在首个业务接口 change 里配置 |
+| §8 发布、日志、健康检查 | `ci.yml` 有 `check`（`make check`）、`e2e`、`security` 三个 job，`actionlint` 通过；JSON 日志；`/healthz`、`/readyz`；迁移是独立步骤（compose 的 `migrate` 服务、`make migrate`） | 符合；`ci.yml` 在 GitHub 上的真实运行待 PR（见 Not verified） |
+| §9 工具链排除项 | 控制者：`.worktrees`、`.agents` 出现在 `eslint.config.mjs`、`.prettierignore`、`vitest.config.ts`、`tsconfig.json`；`.gitleaks.toml` 排除五个目录；后端 ruff、mypy、pytest 的排除写在 `pyproject.toml`（Task 1 与 Task 9 的核对表） | 符合 |
+| §10 影响清单 | `proposal.md` 的 Impact 逐项回答了迁移（空基线）、契约（新增探针、非破坏）、基础设施（无）、成本与队列（无）、依赖（见 design.md） | 符合 |
+
+#### docs/baseline/design.md（设计基线）
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| §2.1 令牌文件是唯一真源、保留来源与 Apache-2.0 归属头、组件里不写死 | 验证者：`apps/web/src/styles/tokens.css` 文件头含来源与许可证；控制者：`src/**/*.css` 里除 `tokens.css` 外没有十六进制色、`rgb(`、`hsl(`、px 字号（grep 结果 0）；`no-hardcoded-values.test.ts` 在 `make check` 里通过 | 符合 |
+| §2.2–§2.4 令牌、覆盖项、对比度 | `tokens.test.ts` 在 `make check` 里通过（令牌齐全、覆盖值、四种底色上的对比度、字号为 rem） | 符合 |
+| §2.5 主题 | 只有暗色，没有主题切换入口（D13） | 符合 |
+| §3 字体与排版 | 字号令牌为 rem（测试断言）；不加载网络字体（Task 4 的构建输出核对） | 符合 |
+| §5 组件：链接必须带下划线 | `globals.css` 全局下划线；`no-hardcoded-values.test.ts` 里有禁止 `text-decoration: none` 的守卫 | 符合 |
+| §7、§8 可访问性与响应式 | 控制者新跑的 `make e2e`：`首页__只有一个h1`、`首页__html的lang为zh-CN`、`首页__第一次Tab聚焦跳到正文`、`首页__320px宽度无横向滚动`、`首页__axe无serious或critical` 全部通过；可点击目标最小尺寸用 `var(--space-6)`（24px） | 符合 |
+| §9 文案 | 控制者：`page.tsx`、`SiteHeader.tsx` 里没有感叹号；文案是简体中文 | 符合 |
+
+#### 其他基线
+
+- `docs/baseline/prod.md`：本 change 没有产品行为，BR-1 至 BR-12、AC-1 至 AC-6 均不适用（design.md 的 Baseline Compliance 表已逐项说明）。
+- 对 `docs/baseline/` 本身的修改：owner（基线维护人）2026-12-18 评审通过（tasks 7.1），见「6. 基线维护人评审」。
+
+#### 结论
+
+没有未经批准的偏离。已批准的偏离仍然只有 D5、D6 记录的那几处。
+
 
 ## Human Acceptance
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
