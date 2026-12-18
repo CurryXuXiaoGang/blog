@@ -189,4 +189,4 @@
 - **亮色令牌**：色值尚未定义。由第一个界面 change 补齐并验证 §2.4；在此之前不提供主题切换。
 - **品牌相似度**：x-ai 参照了真实品牌 xAI 官网的视觉（画布色 `#1f2228`、等宽标题、大写按钮）。这是否构成问题我不能判断；**对外公开之前**，建议调整关键色值或字体，让它「受启发」而不是「看起来一样」。
 - **GeistMono 的许可证**：自托管前须核对。核对前不引入字体文件，用系统等宽字体回退。
-- **令牌文件尚未创建**：`apps/web/src/styles/tokens.css` 由启动类 change 创建，创建时按 §2.3 覆盖，并附来源与归属说明。
+- **令牌文件**：`apps/web/src/styles/tokens.css` 已由 `chore-bootstrap-site` 创建（2026-12-17）。来源：fork 自 `CurryXuXiaoGang/open-design` 的 `design-systems/x-ai/tokens.css`，取用时上游 HEAD 为 `5898d2fe6`（2026-12-10），该文件最后修改提交为 `788ce450f`（2026-05-18）；文件头已保留来源与 Apache-2.0 归属说明，并按 §2.3 覆盖，字号一律用 rem（§3）。两个契约测试守住它：`src/styles/tokens.test.ts`（令牌齐全、对比度、rem）与 `src/styles/no-hardcoded-values.test.ts`（组件 CSS 不写死色值与像素字号）。

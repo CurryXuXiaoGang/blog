@@ -1,0 +1,38 @@
+/* SiteHeader layout — tokens only, no hardcoded values (design.md §2.1). */
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--container-gutter-desktop);
+  border-bottom: 1px solid var(--border);
+}
+
+.siteName {
+  color: var(--fg);
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  min-height: var(--space-6);
+  min-width: var(--space-6);
+  display: inline-flex;
+  align-items: center;
+}
+
+.nav {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.navLink {
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  min-height: var(--space-6);
+  min-width: var(--space-6);
+  display: inline-flex;
+  align-items: center;
+}
+
+.navLink:hover {
+  color: var(--muted);
+}
