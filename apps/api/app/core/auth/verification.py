@@ -142,7 +142,7 @@ class VerificationCodeService:
             raise ServiceUnavailableError("邮件发送失败，请稍后重试") from None
 
         # (4) Persist: mark old codes consumed, insert new record, clean up stale rows.
-        await self._repo.consume_unconsummated(self._session, email, purpose, now)
+        await self._repo.consume_unconsumed(self._session, email, purpose, now)
 
         code_record = VerificationCode(
             id=uuid4(),

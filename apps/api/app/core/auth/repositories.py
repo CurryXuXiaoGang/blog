@@ -178,7 +178,7 @@ class VerificationCodeRepository:
         return [row[0] for row in result.fetchall()]
 
     @staticmethod
-    async def consume_unconsummated(
+    async def consume_unconsumed(
         session: AsyncSession, email: str, purpose: str, now: datetime
     ) -> None:
         """Mark every unconsumed code for *email*+*purpose* as consumed at *now*."""
@@ -203,14 +203,6 @@ class VerificationCodeRepository:
             text("DELETE FROM auth_verification_codes WHERE created_at < :cutoff"),
             {"cutoff": cutoff},
         )
-
-    @staticmethod
-    async def find_by_id(session: AsyncSession, code_id: UUID) -> VerificationCode | None:
-        """Return the ``VerificationCode`` with the given id, or ``None``."""
-        result = await session.execute(
-            select(VerificationCode).where(VerificationCode.id == code_id)
-        )
-        return result.scalar_one_or_none()
 
     @staticmethod
     async def latest(session: AsyncSession, email: str, purpose: str) -> VerificationCode | None:
