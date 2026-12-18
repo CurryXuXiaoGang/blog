@@ -2120,6 +2120,64 @@ openspec validate --archived → No archived changes found.
 | 21 | `COMPOSE_API_BASE_URL` | `grep -n "API_BASE_URL" scripts/e2e.sh` → `18:export API_BASE_URL="http://localhost:${API_PORT}/api/v1"`（`API_PORT=8100`，故 e2e 时为 `http://localhost:8100/api/v1`）；`curl -fsS localhost:8000/readyz` → `CURL_EXIT: 7`（API 未运行；依赖 compose 完整栈，PENDING）；compose api 容器的 `curl /readyz` 代用记录见 Task 8「代用 1」节 | ✅ 值已确定；compose api 容器上的 curl PENDING（Docker TLS） | ✅/PENDING |
 | 22 | `MAIL_CATCHER_API` | 见 Task 8「compose 栈测试代用验证 — 代用 2」节：`docker compose logs` 命令形式（三个 env var + `execFileSync` argument array）已在临时 spec 中实跑通过（`1 passed`）；邮件块格式与从正文取 6 位验证码的方法由 add-account-auth-api 的 `ConsoleEmailSender` 与邮件模板定义，本 change 交付读取机制（三个 env var + docker compose logs 命令）。占位符作废：没有读取邮件的接口（D6） | ◐ 读取机制已交付；邮件格式与取码方法由 add-account-auth-api 完成 | ◐ |
 
+### e2e.sh 信号修复验证（SIGTERM 孤儿缺陷）
+
+时间：2026-12-18，commit aeee663，新上下文。
+
+#### 背景与根本原因
+
+- **根本原因**：Playwright 1.66 的 `launchProcess`（coreBundle.js:10448）以 `detached: true` 启动 Web 服务，给它独立进程组；`FixedNodeSIGINTHandler`（runner/index.js:6422）仅处理 SIGINT，SIGTERM 使 Node.js 直接退出而不清理 Web 服务。旧脚本将每一步以前台命令运行，bash 在前台命令执行期间推迟处理 SIGTERM trap；`pnpm exec playwright test` 被 SIGTERM 杀死后，`next start` 和 `next-server` 孤儿留在端口 3100，导致下一次 `make e2e` 失败（"http://localhost:3100 is already used"）。
+
+#### RED（修复前）
+
+用 Python shim（`/tmp/e2e-shim-test-*/shim_test.py`）注入三个场景：
+
+| 场景 | 信号 | 修复前 | 预期 |
+|---|---|---|---|
+| (i) 正常完成 | — | exit 0 / 服务器已死 | PASS |
+| (ii) SIGTERM 发给进程组 | `killpg(pgid, SIGTERM)` | 孤儿服务器存活 | FAIL（实测 RED） |
+| (iii) SIGTERM 发给脚本 PID | `kill(pid, SIGTERM)` | 孤儿服务器存活 | FAIL（实测 RED） |
+
+实跑真实栈 RED：SIGTERM 发给进程组后，`pnpm exec next start`（PID 53842）和 `next-server`（PID 53869）留在 3100 端口，`lsof -nP -iTCP:3100 -sTCP:LISTEN` 返回非空。
+
+#### 修复内容（scripts/e2e.sh，commit aeee663）
+
+1. 添加 `set -m`：每个 `&` 后台任务在独立进程组，bash 的 `wait` 被 INT/TERM 中断时 trap 立即触发。
+2. 新增 `_step_pid` 状态变量，新增 `_kill_step()` 函数：向步骤进程组发送 SIGINT（非 SIGTERM，原因见上），等待最多 30 s，再 SIGKILL。
+3. INT/TERM trap 改为先调用 `_kill_step` 再退出（`exit 130` / `exit 143`）。
+4. 新增 `_run()` 辅助函数：以后台任务（`</dev/null &`，防 SIGTTIN）运行每一步，`wait … && rc=0 || rc=$?`（bash 3.2 兼容惯用法）。
+
+#### GREEN（修复后）——shim 测试
+
+命令：Python shim，三场景全部通过：
+
+| 场景 | 信号 | 结果 | exit code | 孤儿 |
+|---|---|---|---|---|
+| (i) 正常完成 | — | PASS | 0 | 无 |
+| (ii) SIGTERM 发给进程组 | `killpg(pgid, SIGTERM)` | PASS | 143 | 无 |
+| (iii) SIGTERM 发给脚本 PID | `kill(pid, SIGTERM)` | PASS | 143 | 无 |
+
+每个 PASS 均验证：孤儿 server 进程已死、`compose down` 正好被调用一次、无后续步骤启动。
+
+#### GREEN（修复后）——真实栈信号测试
+
+每个场景均验证：`lsof -nP -iTCP:3100 -sTCP:LISTEN` 无输出、`pgrep -fl "next start"` 无输出、`pgrep -fl "next-server"` 无输出、`docker compose -p curryxu-e2e ps -a` 无容器、`docker volume ls | grep curryxu-e2e` 无卷。
+
+| 场景 | 信号 | exit code | 端口 3100 | orphans | compose | 结论 |
+|---|---|---|---|---|---|---|
+| SIGTERM 发给进程组 | `killpg(pgid, SIGTERM)` | 143 | clear | 无 | down/no vols | PASS |
+| SIGINT 发给进程组 | `killpg(pgid, SIGINT)` | 130 | clear | 无 | down/no vols | PASS |
+| SIGTERM 发给脚本 PID | `kill(pid, SIGTERM)` | 143 | clear | 无 | down/no vols | PASS |
+| SIGINT 经 `make e2e`（Ctrl-C 模拟） | `killpg(make-pgid, SIGINT)` | -2（Python；shell 130） | clear | 无 | down/no vols | PASS |
+
+#### GREEN（修复后）——正常路径
+
+| 场景 | 命令 | 结果 |
+|---|---|---|
+| 全量 e2e（含 slow spec） | `make e2e` | 9 passed（8 smoke + 1 slow），exit 0，teardown clean |
+| 单 spec | `make e2e E2E_ARGS="e2e/smoke.spec.ts"` | 8 passed，exit 0，teardown clean |
+| 失败 spec 退非零 | `make e2e E2E_ARGS="e2e/zz-fail-temp.spec.ts"` | 1 failed，make exit 2，teardown clean |
+
 ### 待补跑清单（Docker VM 信任企业 CA 后）
 
 以下命令均依赖 Docker VM 信任企业 TLS CA（x509: certificate signed by unknown authority 解除后）按序补跑，全部通过后完成收尾：
