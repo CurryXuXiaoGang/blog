@@ -65,3 +65,17 @@ def test_logging__重复调用不叠加handler(capsys: pytest.CaptureFixture[str
     captured = capsys.readouterr()
     lines = [line for line in captured.out.splitlines() if line.strip()]
     assert len(lines) == 1
+
+
+def test_logging__脱敏过滤器挂在JSON_handler上(capsys: pytest.CaptureFixture[str]) -> None:
+    setup_logging(_make_settings())
+    logger = logging.getLogger("test_redact_json")
+    logger.info("user alice@example.com password=S3cret-pass1")
+    try:
+        raise ValueError("alice@example.com error")
+    except ValueError:
+        logger.exception("exception with email")
+    captured = capsys.readouterr()
+    assert "alice@example.com" not in captured.out
+    assert "S3cret-pass1" not in captured.out
+    assert "[email]" in captured.out

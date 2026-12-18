@@ -6,6 +6,7 @@ import sys
 from pythonjsonlogger.json import JsonFormatter
 
 from app.core.config import Settings
+from app.core.log_redaction import install_log_redaction
 
 # sentinel attribute to identify handlers we installed
 _HANDLER_MARKER = "_curryxu_json_handler"
@@ -39,6 +40,7 @@ def setup_logging(settings: Settings) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(formatter)
     setattr(handler, _HANDLER_MARKER, True)
+    install_log_redaction([handler])
 
     root.addHandler(handler)
     root.setLevel(getattr(logging, settings.log_level))

@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Iterable
+
+# Email addresses
+_EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
+
+# JWT-like tokens: three base64url segments, first starting with eyJ
+_TOKEN_RE = re.compile(r"eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+")
+
+# Sensitive key=value or key: value pairs (quoted keys/values as in JSON)
+_SENSITIVE_KV_RE = re.compile(
+    r'("?)'
+    r"(password|passwd|code|token|accessToken|refreshToken|secret|authorization)"
+    r'("?)'
+    r"(\s*[:=]\s*)"
+    r'"?[^\s",}]+'
+    r'"?',
+    re.IGNORECASE,
+)
+
+# Exact sensitive attribute key names (for LogRecord extra fields)
+_SENSITIVE_KEYS_RE = re.compile(
+    r"^(password|passwd|code|token|accessToken|refreshToken|secret|authorization)$",
+    re.IGNORECASE,
+)
+
+
+def redact(text: str) -> str:
+    """Return *text* with emails, tokens, and sensitive key-value pairs masked."""
+    text = _TOKEN_RE.sub("[token]", text)
+    text = _EMAIL_RE.sub("[email]", text)
+    text = _SENSITIVE_KV_RE.sub(r"\1\2\3\4[redacted]", text)
+    return text
+
+
+class RedactingFilter(logging.Filter):
+    """Logging filter that redacts PII and credentials in-place on log records."""
+
+    def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003
+        # Redact the formatted message and clear args to prevent double formatting.
+        record.msg = redact(record.getMessage())
+        record.args = ()
+
+        # If there is exception info, format it, redact it, append to msg,
+        # then clear exc_info so the formatter does not render it again.
+        if record.exc_info:
+            formatter = logging.Formatter()
+            exc_text = formatter.formatException(record.exc_info)
+            record.msg = f"{record.msg}\n{redact(exc_text)}"
+            record.exc_info = None
+            record.exc_text = None
+
+        # Redact sensitive attributes added via extra=
+        for key in list(vars(record).keys()):
+            if _SENSITIVE_KEYS_RE.match(key):
+                setattr(record, key, "[redacted]")
+
+        return True
+
+
+def install_log_redaction(handlers: Iterable[logging.Handler]) -> None:
+    """Add a *RedactingFilter* to each handler that does not already have one."""
+    for handler in handlers:
+        if not any(isinstance(f, RedactingFilter) for f in handler.filters):
+            handler.addFilter(RedactingFilter())

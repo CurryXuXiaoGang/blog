@@ -10,6 +10,7 @@ from app.core.config import Settings, get_settings
 from app.core.db.session import create_session_factory, dispose_session_factory
 from app.core.logging import setup_logging
 from app.core.openapi import operation_id
+from app.core.problem import install_error_handlers
 from app.router import api_v1
 
 
@@ -34,5 +35,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(lifespan=lifespan, generate_unique_id_function=operation_id)
     app.include_router(probes.router)
     app.include_router(api_v1)
+    install_error_handlers(app)
 
     return app
