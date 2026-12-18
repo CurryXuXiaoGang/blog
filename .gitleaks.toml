@@ -20,15 +20,22 @@ paths = [
 ]
 
 [[allowlists]]
-# 精确放行文档中的存根/测试令牌（非生产用途）：
-# 1. openspec/changes/add-account-registration-login/plan.md（commit f788962）中的存根 JWT 示例（.stub 后缀）
-# 2. openspec/changes/chore-bootstrap-site/verification.md（commit 4512bb5）中 RED 测试证据所用假 AWS Key（仅用于验证 gitleaks 触发行为）
+# 精确放行文档里出现的假令牌字面量（非生产用途）。只放行这几个确切的字符串，不放行任何路径；
+# 每个字面量上方写明它为什么存在。注释里不写文件行号（行号会随文件修改过时），要找出处请搜这个字面量本身。
 # regexTarget 默认为 secret 字段（即匹配到的密钥值本身）
-description = "Stub and test-only tokens in documentation (non-production: .stub JWT and RED-test fake AWS key)"
+description = "Stub and test-only tokens in documentation (non-production: .stub JWT and fake AWS keys used as test evidence)"
 regexTarget = "secret"
 regexes = [
+  # 假 JWT：头部是 {"alg":"none"}、载荷是 {"sub":"1"}、没有签名，以 `.stub` 结尾。
+  # 出处是 add-account-registration-login 的 plan.md 里 logger 测试的示例输入（提交 f788962，在那个 change 的分支上，
+  # 合入后历史扫描会看到它）；本 change 的 verification.md 也引用了它。
   '''eyJhbGciOiJub25lIn0\.eyJzdWIiOiIxIn0\.stub''',
+  # 假 AWS 访问密钥：Task 9 做「先红后绿」演示时写进本 change 的 verification.md 的示例值（提交 4512bb5），
+  # 只用来证明 gitleaks 的默认规则会触发。证据文本一直留在文件和历史里，扫描会命中它本身，所以要精确放行；
+  # 真实密钥不可能恰好等于这个字面量。
   '''AKIAIOSFODNN7TESTKEY''',
-  # Task 9 Fix round 2 narrow-proof key – appears in verification.md line 932 as evidence of non-whitelist detection
+  # 另一个假 AWS 访问密钥：Task 9 修复轮为证明「放行范围够窄」写下的对照值，用来表明与上一条不同的假密钥
+  # 仍会被检出。这条验证命令原样记录在 verification.md 里，也在提交 cb237c6 的历史里，所以文件扫描和历史扫描
+  # 都会命中它本身，只能也把这一个字面量精确放行；放行的是这一个字符串而不是一类密钥，真实密钥同样不可能等于它。
   '''AKIAIOSFODNN7DIFFKEY''',
 ]
