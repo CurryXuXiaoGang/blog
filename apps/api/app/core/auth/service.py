@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import ceil
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +11,7 @@ from app.core.auth.emails import normalize_email, try_normalize_email
 from app.core.auth.models import User
 from app.core.auth.passwords import PasswordHasher, password_rule_error
 from app.core.auth.repositories import UserRepository, VerificationCodeRepository
-from app.core.auth.tokens import TokenPair, TokenService
+from app.core.auth.tokens import InvalidTokenError, TokenPair, TokenService
 from app.core.auth.verification import VerificationCodeService
 from app.core.clock import Clock
 from app.core.errors import BadRequestError, ConflictError, TooManyRequestsError, UnauthorizedError
@@ -113,6 +113,24 @@ class AuthService:
         # Issue tokens after the commit — user.id is now persisted.
         token_pair = self._token_service.issue_pair(user.id)
         return AuthResult(tokens=token_pair, user=user, is_new=True)
+
+    async def refresh(self, refresh_token: str) -> TokenPair:
+        """Issue a new ``TokenPair`` from a valid refresh token.
+
+        All failure modes raise ``UnauthorizedError`` with the same message so
+        callers cannot distinguish expired tokens from tampered ones.
+        """
+        try:
+            claims = self._token_service.decode(refresh_token, "refresh")
+        except InvalidTokenError:
+            raise UnauthorizedError("refresh token 已过期，请重新登录") from None
+
+        user_id = UUID(claims.sub)
+        user = await self._user_repo.find_by_id(self._session, user_id)
+        if user is None or user.status != 1:
+            raise UnauthorizedError("refresh token 已过期，请重新登录")
+
+        return self._token_service.issue_pair(user.id)
 
     async def login(self, raw_email: str, password: str) -> AuthResult:
         """Authenticate an existing user by email and password.

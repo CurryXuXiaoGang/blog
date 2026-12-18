@@ -5,18 +5,25 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
-from app.core.auth.deps import enforce_source_rate_limit, get_auth_service
+from app.core.auth.deps import current_user, enforce_source_rate_limit, get_auth_service
+from app.core.auth.models import User
 from app.core.auth.schemas import (
     AuthResponse,
     AuthUser,
     LoginRequest,
+    LogoutResponse,
+    MeResponse,
+    RefreshRequest,
+    RefreshResponse,
     RegisterRequest,
     SendCodeRequest,
     SendCodeResponse,
 )
 from app.core.auth.service import AuthService
+from app.core.auth.tokens import TokenPair
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
+users_router = APIRouter(prefix="/users", tags=["users"])
 
 
 @auth_router.post("/email/send-code", response_model=SendCodeResponse)
@@ -83,4 +90,53 @@ async def login(
             avatar_url=result.user.avatar_url,
             timezone=result.user.timezone,
         ),
+    )
+
+
+@auth_router.post("/refresh", response_model=RefreshResponse, status_code=201)
+async def refresh(
+    body: RefreshRequest,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+    response: Response,
+) -> RefreshResponse:
+    """Exchange a valid refresh token for a new token pair.
+
+    Returns 201 with new ``accessToken`` and ``refreshToken``.
+    Sets ``Cache-Control: no-store`` to prevent token caching.
+    No source rate limit — tokens already provide per-user protection.
+    """
+    pair: TokenPair = await service.refresh(body.refresh_token)
+    response.headers["Cache-Control"] = "no-store"
+    return RefreshResponse(
+        access_token=pair.access_token,
+        refresh_token=pair.refresh_token,
+    )
+
+
+@auth_router.post("/logout", response_model=LogoutResponse)
+async def logout() -> LogoutResponse:
+    """Sign out.
+
+    Stateless — always succeeds.  The client is responsible for discarding
+    stored tokens.  No token is required; no server-side state is changed.
+    """
+    return LogoutResponse(success=True)
+
+
+@users_router.get("/me", response_model=MeResponse)
+async def get_me(
+    user: Annotated[User, Depends(current_user)],
+    response: Response,
+) -> MeResponse:
+    """Return the authenticated caller's own profile.
+
+    Sets ``Cache-Control: no-store`` to prevent caching of authenticated data.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    return MeResponse(
+        id=str(user.id),
+        nickname=user.nickname,
+        avatar_url=user.avatar_url,
+        timezone=user.timezone,
+        created_at=user.created_at,
     )

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { HealthzData, HealthzResponses, LoginData, LoginErrors, LoginResponses, ReadyzData, ReadyzResponses, RegisterData, RegisterErrors, RegisterResponses, SendCodeData, SendCodeErrors, SendCodeResponses } from './types.gen';
+import type { GetMeData, GetMeResponses, HealthzData, HealthzResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutResponses, ReadyzData, ReadyzResponses, RefreshData, RefreshErrors, RefreshResponses, RegisterData, RegisterErrors, RegisterResponses, SendCodeData, SendCodeErrors, SendCodeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -52,6 +52,34 @@ export const login = <ThrowOnError extends boolean = false>(options: Options<Log
 });
 
 /**
+ * Logout
+ *
+ * Sign out.
+ *
+ * Stateless — always succeeds.  The client is responsible for discarding
+ * stored tokens.  No token is required; no server-side state is changed.
+ */
+export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, unknown, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, unknown, ThrowOnError>({ url: '/api/v1/auth/logout', ...options });
+
+/**
+ * Refresh
+ *
+ * Exchange a valid refresh token for a new token pair.
+ *
+ * Returns 201 with new ``accessToken`` and ``refreshToken``.
+ * Sets ``Cache-Control: no-store`` to prevent token caching.
+ * No source rate limit — tokens already provide per-user protection.
+ */
+export const refresh = <ThrowOnError extends boolean = false>(options: Options<RefreshData, ThrowOnError>): RequestResult<RefreshResponses, RefreshErrors, ThrowOnError> => (options.client ?? client).post<RefreshResponses, RefreshErrors, ThrowOnError>({
+    url: '/api/v1/auth/refresh',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Register
  *
  * Register a new user account.
@@ -66,6 +94,15 @@ export const register = <ThrowOnError extends boolean = false>(options: Options<
         ...options.headers
     }
 });
+
+/**
+ * Get Me
+ *
+ * Return the authenticated caller's own profile.
+ *
+ * Sets ``Cache-Control: no-store`` to prevent caching of authenticated data.
+ */
+export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, unknown, ThrowOnError>({ url: '/api/v1/users/me', ...options });
 
 /**
  * Healthz

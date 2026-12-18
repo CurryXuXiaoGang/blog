@@ -61,6 +61,12 @@ class UserRepository:
         return result.scalar_one_or_none()
 
     @staticmethod
+    async def find_by_id(session: AsyncSession, user_id: UUID) -> User | None:
+        """Return the ``User`` with the given id, or ``None``."""
+        result = await session.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
+
+    @staticmethod
     async def add(session: AsyncSession, user: User) -> None:
         """Add *user* to the session for insertion (no commit)."""
         session.add(user)

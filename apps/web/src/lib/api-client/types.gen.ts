@@ -76,6 +76,74 @@ export type LoginRequest = {
 };
 
 /**
+ * LogoutResponse
+ *
+ * Response body for ``POST /api/v1/auth/logout``.
+ */
+export type LogoutResponse = {
+    /**
+     * Success
+     */
+    success: boolean;
+};
+
+/**
+ * MeResponse
+ *
+ * Response body for ``GET /api/v1/users/me``.
+ */
+export type MeResponse = {
+    /**
+     * Avatarurl
+     */
+    avatarUrl: string | null;
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Nickname
+     */
+    nickname: string;
+    /**
+     * Timezone
+     */
+    timezone: string;
+};
+
+/**
+ * RefreshRequest
+ *
+ * Request body for ``POST /api/v1/auth/refresh``.
+ */
+export type RefreshRequest = {
+    /**
+     * Refreshtoken
+     */
+    refreshToken: string;
+};
+
+/**
+ * RefreshResponse
+ *
+ * Response body for a successful token refresh.
+ */
+export type RefreshResponse = {
+    /**
+     * Accesstoken
+     */
+    accessToken: string;
+    /**
+     * Refreshtoken
+     */
+    refreshToken: string;
+};
+
+/**
  * RegisterRequest
  *
  * Request body for ``POST /api/v1/auth/register``.
@@ -201,6 +269,47 @@ export type LoginResponses = {
 
 export type LoginResponse = LoginResponses[keyof LoginResponses];
 
+export type LogoutData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/logout';
+};
+
+export type LogoutResponses = {
+    /**
+     * Successful Response
+     */
+    200: LogoutResponse;
+};
+
+export type LogoutResponse2 = LogoutResponses[keyof LogoutResponses];
+
+export type RefreshData = {
+    body: RefreshRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/refresh';
+};
+
+export type RefreshErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RefreshError = RefreshErrors[keyof RefreshErrors];
+
+export type RefreshResponses = {
+    /**
+     * Successful Response
+     */
+    201: RefreshResponse;
+};
+
+export type RefreshResponse2 = RefreshResponses[keyof RefreshResponses];
+
 export type RegisterData = {
     body: RegisterRequest;
     path?: never;
@@ -225,6 +334,22 @@ export type RegisterResponses = {
 };
 
 export type RegisterResponse = RegisterResponses[keyof RegisterResponses];
+
+export type GetMeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/users/me';
+};
+
+export type GetMeResponses = {
+    /**
+     * Successful Response
+     */
+    200: MeResponse;
+};
+
+export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
 
 export type HealthzData = {
     body?: never;

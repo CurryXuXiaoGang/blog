@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any, Literal
 from uuid import UUID
 
 import jwt
@@ -8,6 +9,22 @@ import jwt
 from app.core.auth.keys import AuthKeys
 from app.core.clock import Clock
 from app.core.config import Settings
+
+
+class InvalidTokenError(Exception):
+    """Raised when a JWT token cannot be decoded or fails validation."""
+
+
+TokenKind = Literal["access", "refresh"]
+
+
+@dataclass(frozen=True)
+class TokenClaims:
+    """Decoded and validated JWT claims."""
+
+    sub: str
+    iat: int
+    exp: int
 
 
 @dataclass(frozen=True)
@@ -19,11 +36,14 @@ class TokenPair:
 
 
 class TokenService:
-    """Issues JWT token pairs for authenticated users.
+    """Issues and decodes JWT token pairs for authenticated users.
 
     Both tokens are HS256-signed.  The access token uses ``keys.access``;
     the refresh token uses ``keys.refresh``.  Payloads contain only ``sub``
     (user id as string), ``iat`` and ``exp`` (integer UTC seconds).
+
+    Clock-driven expiry: ``exp <= int(clock.now().timestamp())`` means expired.
+    PyJWT's own exp/iat checks are disabled so the application clock governs.
     """
 
     def __init__(self, keys: AuthKeys, settings: Settings, clock: Clock) -> None:
@@ -48,3 +68,43 @@ class TokenService:
             algorithm="HS256",
         )
         return TokenPair(access_token=access_token, refresh_token=refresh_token)
+
+    def decode(self, token: str, kind: TokenKind) -> TokenClaims:
+        """Decode and validate *token* as the given *kind*.
+
+        Uses ``keys.access`` for ``kind="access"`` and ``keys.refresh`` for
+        ``kind="refresh"``.  Verifies the HS256 signature but delegates exp/iat
+        checking to the application clock (PyJWT's built-in checks are disabled).
+
+        Raises:
+            InvalidTokenError: signature invalid, wrong algorithm, missing claims,
+                sub not a valid UUID, or token expired per the application clock.
+        """
+        key = self._keys.access if kind == "access" else self._keys.refresh
+        try:
+            payload: dict[str, Any] = jwt.decode(
+                token,
+                key,
+                algorithms=["HS256"],
+                options={
+                    "verify_exp": False,
+                    "verify_iat": False,
+                    "require": ["sub", "iat", "exp"],
+                },
+            )
+        except jwt.PyJWTError as exc:
+            raise InvalidTokenError("token decode failed") from exc
+
+        sub = payload.get("sub", "")
+        try:
+            UUID(str(sub))
+        except ValueError:
+            raise InvalidTokenError("sub is not a valid UUID") from None
+
+        exp = int(payload["exp"])
+        iat = int(payload["iat"])
+        now = int(self._clock.now().timestamp())
+        if exp <= now:
+            raise InvalidTokenError("token expired")
+
+        return TokenClaims(sub=str(sub), iat=iat, exp=exp)

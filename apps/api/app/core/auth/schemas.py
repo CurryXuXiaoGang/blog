@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import Field
@@ -51,3 +52,32 @@ class AuthResponse(CamelModel):
     refresh_token: str
     is_new: bool
     user: AuthUser
+
+
+class RefreshRequest(CamelModel):
+    """Request body for ``POST /api/v1/auth/refresh``."""
+
+    refresh_token: str
+
+
+class RefreshResponse(CamelModel):
+    """Response body for a successful token refresh."""
+
+    access_token: str
+    refresh_token: str
+
+
+class LogoutResponse(CamelModel):
+    """Response body for ``POST /api/v1/auth/logout``."""
+
+    success: bool
+
+
+class MeResponse(CamelModel):
+    """Response body for ``GET /api/v1/users/me``."""
+
+    id: str
+    nickname: str
+    avatar_url: str | None
+    timezone: str
+    created_at: datetime
