@@ -22,7 +22,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: apps/web/package.json
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: 安装后端依赖
         run: uv sync --frozen
         working-directory: apps/api
@@ -41,7 +41,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: apps/web/package.json
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: 安装后端依赖
         run: uv sync --frozen
         working-directory: apps/api
@@ -70,7 +70,7 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: apps/web/package.json
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: 安装后端依赖
         run: uv sync --frozen
         working-directory: apps/api
