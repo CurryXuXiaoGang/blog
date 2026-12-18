@@ -11,6 +11,8 @@
 
 **2026-12-18（晚些时候）更新：基线维护人（owner，curry）评审通过本次对 `docs/baseline/` 的改动，tasks.md 7.1 已勾选，14 条全部勾选；评审里有意留下的 Minor 项 owner 决定不返工、留待以后（design.md D20.20）。见下面的「6. 基线维护人评审」与 `## Human Acceptance`。第 1 次 verify（G2）也已完成：0 个 CRITICAL、0 个 WARNING、3 个 SUGGESTION，结论与进入 G3 之前要 owner 决定的事见 `## OpenSpec Verify`。**
 
+**2026-12-18（owner 答复之后）更新：verify 的两条合并前建议已修复（Makefile 的 Node/pnpm 版本检查、`.gitleaks.toml` 的过时注释；提交 `ceb11f6`、`071a32a`，design.md D20.22），`make check`（58 个 pytest、24 个 vitest）与 `make e2e`（8 个用例）在 `071a32a` 上重跑通过，原始输出见「合并前修复」一节。关键代码的人工 review 由 owner 在 PR 上做、合并前完成，目前尚未发生；归档、push、开 PR 是紧接着的下一步。**
+
 **2026-12-18 更新：Docker VM 已信任企业 CA，「待补跑清单」全部补跑通过（见「待补跑执行记录」），`make check`、`make e2e` 在最终提交 `9a4f8e2` 与干净克隆上都通过；tasks.md 14 条里 13 条已勾选，只有 7.1（基线维护人评审，人工）留给 owner。** 补跑中发现并修复了一个缺陷（`e2e.sh` 对 SIGTERM 留下孤儿 Web 服务）。下面的 §1–§5 是 2026-12-17 apply 结束时的快照，保留原样作历史记录。
 
 本节是 apply 结束时的汇总；各 Task 的原始命令与输出在下面各小节。**结论先说清楚：tasks.md 14 条里 9 条已勾选（1.1、2.1、2.2、3.1、3.2、3.3、4.1、4.2、6.2），5 条有意不勾选（5.1、5.2、6.1、7.1、7.2）**，原因是 Docker VM 无法拉取镜像（企业 TLS 检查 CA 不被 VM 信任），涉及镜像构建与 `make e2e` 的验证项暂时无法完成，这些项集中记在本节末尾与「待补跑清单」。
@@ -2790,6 +2792,324 @@ $ pnpm --dir apps/web build
 Generating static pages using 4 workers (3/3)
 ```
 
+### 合并前修复：Node/pnpm 版本检查与 `.gitleaks.toml` 注释（2026-12-18，owner 答复之后）
+
+时间：2026-12-18。分支 `feature/chore-bootstrap-site`。被验证提交：`071a32a`（代码提交 `ceb11f6` 与 `071a32a`；本节与 design.md D20.22 在它们之后以文档提交写入，只改文档）。是否新上下文：否（延续 apply 会话；这不是新的 `/openspec-verify-change` 运行，见 `## OpenSpec Verify` 末尾的补充）。环境：Node v26.15.0、pnpm 12.29.0、uv 0.13.16、GNU Make 3.81、`/bin/bash` 3.2.57、Docker（Colima）；`POSTGRES_PORT=5433`；`DOCKER_HOST` 等取自会话脚本 env.sh（D20.9）。
+
+**起因**：owner 2026-12-18 对协调者的答复（由协调者转述，原文我没有独立核实）：1）关键代码的人工 review 由 owner 自己做；2）合并前修 verify 的两条 SUGGESTION：Makefile 加 Node/pnpm 版本检查（版本不对时给出清楚的报错并退出，不要拖到 `next build` 才失败）、更新 `.gitleaks.toml` 里放行字面量的过时注释（去掉过时行号，写清它为什么存在）；3）之后可以归档，并 push 分支、开 PR（归档提交放在同一个 PR）。协调者随后更新了指示（owner 在聊天里说「都按照你的推荐来，我来 review PR」）：**关键代码的人工 review 由 owner 在 PR 上做，合并前完成，不用等 review 再归档；合并由 owner 决定**。本节记录第 2 条的修复与重跑；归档、push、开 PR 是紧接着的下一步，不在本节。写入本节时人工 review 尚未发生。
+
+做法与理由见 design.md D20.22（Agent 自定）。改动文件如下（两个代码提交都先写了会失败的测试；下面的命令输出都取自 `071a32a` 之后、写入本节之前的工作区）：
+
+```
+$ git log --oneline -3
+071a32a fix(ci): 更新 .gitleaks.toml 放行字面量的过时注释
+ceb11f6 fix(dev): make 在 Node/pnpm 版本不符时先报错退出
+f68a02c docs(spec): 记录第 1 次 verify（G2）的结果与基线自检
+$ git diff --stat f68a02c..HEAD
+ .gitleaks.toml                              |  17 ++-
+ Makefile                                    |  30 +++--
+ README.md                                   |   2 +-
+ apps/api/tests/unit/test_check_toolchain.py | 187 ++++++++++++++++++++++++++++
+ apps/api/tests/unit/test_gitleaks_config.py |  53 ++++++++
+ scripts/check-toolchain.sh                  |  78 ++++++++++++
+ 6 files changed, 351 insertions(+), 16 deletions(-)
+$ git ls-files -s scripts/check-toolchain.sh
+100755 426802f3066caf2d0cea57a574315a03899f06be 0	scripts/check-toolchain.sh
+```
+
+#### 1. 先红
+
+在修复之前的提交 `f68a02c` 上重现（`git archive f68a02c` 导出到临时目录，放入两份新测试，用本仓库的虚拟环境运行；导出树里没有 `scripts/check-toolchain.sh`，Makefile 与 `.gitleaks.toml` 都是旧的）。27 个失败、1 个通过；唯一通过的是 `migrate` 不做 Node 检查的守卫用例，它本来就应该通过。
+
+```
+$ python -m pytest tests/unit/test_check_toolchain.py tests/unit/test_gitleaks_config.py -q -p no:cacheprovider > prereview-red.log 2>&1; echo "exit: $?"
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node主版本低于要求时报错退出
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm主版本不符时报错退出
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm主版本更高时同样报错退出
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node与pnpm都不符时一并报出
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__缺少命令时报错退出[node]
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__缺少命令时报错退出[pnpm]
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__版本符合时静默通过
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__更高的Node主版本也通过
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node要求取自node_version文件
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm要求取自packageManager字段
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__要求来源文件读不出版本时报错而不是放行
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[check]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[test]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[typecheck]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[lint]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[build]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[dev]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[api-client]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[api-contract]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[e2e]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__check整体只做一次工具链检查
+FAILED tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[check]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[typecheck]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[build]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[e2e]
+FAILED tests/unit/test_gitleaks_config.py::test_gitleaks配置__注释不引用行号
+FAILED tests/unit/test_gitleaks_config.py::test_gitleaks配置__每个放行字面量上方紧挨着说明注释
+27 failed, 1 passed in 4.08s
+exit: 1
+```
+
+失败原因按类归纳（`uniq -c` 左边是出现次数）：脚本不存在；每个目标的第一条命令是它自己的工具而不是检查；版本不对时 make 照样去启动 `uv`、`pnpm`、`docker`；`.gitleaks.toml` 的注释引用了行号，两个字面量上方没有注释。
+
+```
+$ grep -E "^E +(FileNotFoundError|AssertionError|第 )" prereview-red.log | sed -E 's/^E +//' | sed -E 's#/private/tmp/red-tree#<导出树>#' | sort | uniq -c
+   1 第 30 行：'''eyJhbGciOiJub25lIn0\.eyJzdWIiOiIxIn0\.stub''',
+   1 第 31 行：'''AKIAIOSFODNN7TESTKEY''',
+   1 第 32 行：# Task 9 Fix round 2 narrow-proof key – appears in verification.md line 932 as evidence of non-whitelist detection
+   2 AssertionError: 注释里不要写文件行号，它们会过时：
+   1 AssertionError: assert 'v16.15.0' in '/bin/sh: uv: command not found\nmake: *** [typecheck] Error 127\n'
+   1 AssertionError: assert 'v16.15.0' in 'make: docker: No such file or directory\nmake: *** [build] Error 1\n'
+   1 AssertionError: assert 'v16.15.0' in 'scripts/check-api-contract.sh: line 22: mktemp: command not found\nmake: *** [api-contract] Error 127\n'
+   1 AssertionError: make api-client 的第一条命令应是工具链检查：'scripts/api-client.sh'
+   1 AssertionError: make api-contract 的第一条命令应是工具链检查：'scripts/check-api-contract.sh'
+   1 AssertionError: make build 的第一条命令应是工具链检查：'pnpm --dir apps/web build'
+   1 AssertionError: make check 的第一条命令应是工具链检查：'scripts/check-api-contract.sh'
+   1 AssertionError: make dev 的第一条命令应是工具链检查：'scripts/dev.sh'
+   1 AssertionError: make e2e 的第一条命令应是工具链检查：'E2E_ARGS="" scripts/e2e.sh'
+   1 AssertionError: make lint 的第一条命令应是工具链检查：'cd apps/api && uv run ruff check .'
+   1 AssertionError: make test 的第一条命令应是工具链检查：'cd apps/api && uv run pytest'
+   1 AssertionError: make typecheck 的第一条命令应是工具链检查：'cd apps/api && uv run mypy .'
+   1 AssertionError: scripts/check-api-contract.sh
+  11 FileNotFoundError: [Errno 2] No such file or directory: '<导出树>/scripts/check-toolchain.sh'
+```
+
+说明：我第一次跑红时，测试辅助函数有个 bug（`mkdir` 没带 `parents=True`），一部分用例因为临时目录不存在而失败，不是因为功能缺失。修好辅助函数之后重跑，红才算数；上面是修好之后的红。
+
+#### 2. 变绿
+
+```
+$ cd apps/api && uv run pytest tests/unit/test_check_toolchain.py tests/unit/test_gitleaks_config.py -v -p no:cacheprovider > prereview-green.log 2>&1; echo "exit: $?"
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node主版本低于要求时报错退出 PASSED [  3%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm主版本不符时报错退出 PASSED [  7%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm主版本更高时同样报错退出 PASSED [ 10%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node与pnpm都不符时一并报出 PASSED [ 14%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__缺少命令时报错退出[node] PASSED [ 17%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__缺少命令时报错退出[pnpm] PASSED [ 21%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__版本符合时静默通过 PASSED [ 25%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__更高的Node主版本也通过 PASSED [ 28%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node要求取自node_version文件 PASSED [ 32%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm要求取自packageManager字段 PASSED [ 35%]
+tests/unit/test_check_toolchain.py::test_check_toolchain脚本__要求来源文件读不出版本时报错而不是放行 PASSED [ 39%]
+tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[check] PASSED [ 42%]
+tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[test] PASSED [ 46%]
+tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[typecheck] PASSED [ 50%]
+tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[lint] PASSED [ 53%]
+tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[build] PASSED [ 57%]
+tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[dev] PASSED [ 60%]
+tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[api-client] PASSED [ 64%]
+tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[api-contract] PASSED [ 67%]
+tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[e2e] PASSED [ 71%]
+tests/unit/test_check_toolchain.py::test_makefile__migrate只用uv所以不做Node检查 PASSED [ 75%]
+tests/unit/test_check_toolchain.py::test_makefile__check整体只做一次工具链检查 PASSED [ 78%]
+tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[check] PASSED [ 82%]
+tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[typecheck] PASSED [ 85%]
+tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[build] PASSED [ 89%]
+tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[e2e] PASSED [ 92%]
+tests/unit/test_gitleaks_config.py::test_gitleaks配置__注释不引用行号 PASSED [ 96%]
+tests/unit/test_gitleaks_config.py::test_gitleaks配置__每个放行字面量上方紧挨着说明注释 PASSED [100%]
+============================= 28 passed in 10.61s ==============================
+exit: 0
+```
+
+#### 3. 变异检查（证明测试能抓到回归）
+
+每一项都是：把代码改坏一处，只跑 `test_check_toolchain.py`，看哪些用例失败，再用 `git show HEAD:<文件>` 还原。每项先执行下面的 `sed`（或等价的改动），然后运行 `cd apps/api && uv run pytest tests/unit/test_check_toolchain.py -q -p no:cacheprovider | grep -E "^FAILED|passed|failed" | sed "s/ - .*//"`，围栏里在改动命令之后列的是这条运行命令的输出。四项都被抓到，还原之后 26 个用例全过，`git diff --stat` 为空，脚本权限仍是 100755。
+
+**M1: 去掉 lint 目标上的 _toolchain 依赖**
+
+```
+$ sed -i "" "s/^lint: _toolchain$/lint:/" Makefile
+FAILED tests/unit/test_check_toolchain.py::test_makefile__用到Node或pnpm的目标先做工具链检查[lint]
+1 failed, 25 passed in 12.53s
+```
+
+**M2: Node 比较写成 -le（把恰好等于要求的主版本也拒绝）**
+
+```
+$ sed -i "" "s/-lt \"\$required_node_major\"/-le \"\$required_node_major\"/" scripts/check-toolchain.sh
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__版本符合时静默通过
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node要求取自node_version文件
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm要求取自packageManager字段
+3 failed, 23 passed in 10.51s
+```
+
+**M3: pnpm 比较写成 -lt（放过更高的主版本）**
+
+```
+$ sed -i "" "s/-ne \"\$required_pnpm_major\"/-lt \"\$required_pnpm_major\"/" scripts/check-toolchain.sh
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm主版本更高时同样报错退出
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm要求取自packageManager字段
+2 failed, 24 passed in 11.40s
+```
+
+**M4: 发现问题后不以非零退出码结束（把末尾的 exit 1 换成 exit 0）**
+
+```
+$ sed -i "" "\$d" scripts/check-toolchain.sh; sed -i "" "\$d" scripts/check-toolchain.sh; printf '  exit 0\nfi\n' >> scripts/check-toolchain.sh
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node主版本低于要求时报错退出
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm主版本不符时报错退出
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm主版本更高时同样报错退出
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node与pnpm都不符时一并报出
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__缺少命令时报错退出[node]
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__缺少命令时报错退出[pnpm]
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__Node要求取自node_version文件
+FAILED tests/unit/test_check_toolchain.py::test_check_toolchain脚本__pnpm要求取自packageManager字段
+FAILED tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[check]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[typecheck]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[build]
+FAILED tests/unit/test_check_toolchain.py::test_makefile__版本不对时在运行任何工具前失败[e2e]
+12 failed, 14 passed in 12.35s
+```
+
+**恢复后**
+
+```
+$ git diff --stat -- Makefile scripts/check-toolchain.sh; git status --short
+ M openspec/changes/chore-bootstrap-site/design.md
+$ cd apps/api && uv run pytest tests/unit/test_check_toolchain.py -q -p no:cacheprovider | grep -E "^FAILED|passed|failed" | sed "s/ - .*//"
+26 passed in 11.31s
+```
+
+#### 4. 真实环境里的行为
+
+默认 shell（没有切到 Node 26）就是验证者当时撞上的环境：Node 16.15.0、pnpm 6.11.0。现在直接运行脚本与 `make typecheck` 都在运行任何工具之前停下，报出两个问题和各自的修复办法，没有再留下 `.pnpm-debug.log`：
+
+```
+$ node -v; pnpm --version
+v16.15.0
+6.11.0
+$ scripts/check-toolchain.sh; echo "exit: $?"
+错误：本机工具链与仓库要求不符，已在运行任何步骤之前停止（否则要等到 next build 之类的步骤才以难懂的方式失败）：
+  - Node 版本过低：当前 v16.15.0，需要 >= 26（见 .node-version）；可用 `nvm use 26` 切换（fnm、volta 同理）。
+  - pnpm 主版本不符：当前 6.11.0，需要 12.x（见 apps/web/package.json 的 packageManager）；可用 `npm install -g pnpm@12` 安装。
+exit: 1
+$ make typecheck; echo "exit: $?"
+scripts/check-toolchain.sh
+错误：本机工具链与仓库要求不符，已在运行任何步骤之前停止（否则要等到 next build 之类的步骤才以难懂的方式失败）：
+  - Node 版本过低：当前 v16.15.0，需要 >= 26（见 .node-version）；可用 `nvm use 26` 切换（fnm、volta 同理）。
+  - pnpm 主版本不符：当前 6.11.0，需要 12.x（见 apps/web/package.json 的 packageManager）；可用 `npm install -g pnpm@12` 安装。
+make: *** [_toolchain] Error 1
+exit: 2
+$ ls .pnpm-debug.log apps/web/pnpm-debug.log
+ls: .pnpm-debug.log: No such file or directory
+ls: apps/web/pnpm-debug.log: No such file or directory
+```
+
+切到正确的工具链（先 source 会话脚本 env.sh）后，脚本静默通过、退出码 0：
+
+```
+$ source .superpowers/sdd/plan/env.sh >/dev/null 2>&1; node -v; pnpm --version; scripts/check-toolchain.sh; echo "exit: $?"
+v26.15.0
+12.29.0
+exit: 0
+```
+
+#### 5. 全量检查（`071a32a`）
+
+`make check` 退出码 0。pytest 从 30 个变成 58 个（新增 28 个），vitest 仍是 24 个；日志里 `scripts/check-toolchain.sh` 只出现一次，证明 `make check` 整体只检查一次（日志的头两行是运行前写入的提交与工具版本，最后一行 `exit=` 是运行后写入的退出码）：
+
+```
+$ POSTGRES_PORT=5433 make check > prereview-make-check.log 2>&1; echo "exit: $?"
+$ grep -nE "^HEAD=|^node=|^scripts/check-toolchain.sh$|PASSED|All checks passed|files already formatted|Success: no issues|passed in|Test Files|Tests  |Generating static pages using 4 workers \(3/3\)|Successfully built|Successfully tagged|^exit=" prereview-make-check.log
+1:HEAD=071a32a
+2:node=v26.15.0 pnpm=12.29.0 uv=uv 0.13.16 (8787597ab 2026-12-15 aarch64-apple-darwin) make=GNU Make 3.81
+4:scripts/check-toolchain.sh
+17:==> Contract check PASSED: artifacts are up to date.
+19:All checks passed!
+21:36 files already formatted
+27:Success: no issues found in 36 source files
+54:============================= 58 passed in 21.66s ==============================
+60: Test Files  7 passed (7)
+61:      Tests  24 passed (24)
+78:✓ Generating static pages using 4 workers (3/3) in 66ms
+143:Successfully built 8aeacbdc6f4a
+144:Successfully tagged curryxu-api:local
+145:exit=0
+$ grep -c '^scripts/check-toolchain.sh$' prereview-make-check.log
+1
+```
+
+`make e2e` 退出码 0（8 个用例）；运行之后没有残留容器、卷、监听端口和进程。`make e2e` 的第一条命令也是工具链检查：
+
+```
+$ POSTGRES_PORT=5433 make e2e > prereview-make-e2e.log 2>&1; echo "exit: $?"
+$ grep -nE "^HEAD=|^node=|^scripts/check-toolchain.sh$|Running [0-9]+ tests|›|passed|failed|tearing down|^exit=" prereview-make-e2e.log
+1:HEAD=071a32a
+2:node=v26.15.0 pnpm=12.29.0
+4:scripts/check-toolchain.sh
+186:Running 8 tests using 1 worker
+188:[1/8] [chromium] › e2e/smoke.spec.ts:7:1 › 首页__状态码200
+189:[2/8] [chromium] › e2e/smoke.spec.ts:12:1 › 首页__只有一个h1
+190:[3/8] [chromium] › e2e/smoke.spec.ts:18:1 › 首页__html的lang为zh-CN
+191:[4/8] [chromium] › e2e/smoke.spec.ts:24:1 › 首页__第一次Tab聚焦跳到正文
+192:[5/8] [chromium] › e2e/smoke.spec.ts:31:1 › 首页__320px宽度无横向滚动
+193:[6/8] [chromium] › e2e/smoke.spec.ts:40:1 › 首页__axe无serious或critical
+194:[7/8] [chromium] › e2e/smoke.spec.ts:63:1 › compose栈__readyz返回200
+195:[8/8] [chromium] › e2e/smoke.spec.ts:70:1 › compose栈__能读到API容器的输出
+196:[chromium] › e2e/smoke.spec.ts:70:1 › compose栈__能读到API容器的输出
+199:  8 passed (3.5s)
+200:==> e2e.sh: tearing down compose stack...
+217:exit=0
+$ docker compose -p curryxu-e2e ps -a; docker ps -a --format '{{.Names}}'; docker volume ls | grep curryxu-e2e; echo "volume grep exit: $?"; lsof -nP -iTCP:5532 -iTCP:8100 -iTCP:3100 -sTCP:LISTEN; echo "lsof exit: $?"; pgrep -fl "next start|next-server|playwright"; echo "pgrep exit: $?"
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+volume grep exit: 1
+lsof exit: 1
+pgrep exit: 1
+```
+
+其余检查（工作区只有 design.md 一处待提交的修改时运行，它不影响这些检查的结果）：
+
+```
+$ openspec validate chore-bootstrap-site --strict
+Change 'chore-bootstrap-site' is valid
+ℹ [INFO] file: skip_specs is set in .openspec.yaml: change declares no spec-level behavior changes, zero deltas accepted
+exit: 0
+$ bash .sdd/scripts/check.sh
+
+$ openspec schema validate team-sdd
+Note: Schema commands are experimental and may change.
+✓ Schema 'team-sdd' is valid
+
+$ openspec validate --all --strict
+✓ change/chore-bootstrap-site
+  ℹ [INFO] file: skip_specs is set in .openspec.yaml: change declares no spec-level behavior changes, zero deltas accepted
+✓ config/lifecycle
+Totals: 2 passed, 0 failed (2 items)
+
+$ openspec validate --archived
+No archived changes found.
+
+✓ 规格校验全部通过
+exit: 0
+$ gitleaks dir . --config .gitleaks.toml --no-banner --redact
+10:52AM INF scanned ~1867483 bytes (1.87 MB) in 172ms
+10:52AM INF no leaks found
+exit: 0
+$ gitleaks git . --config .gitleaks.toml --no-banner --redact
+10:52AM INF 58 commits scanned.
+10:52AM INF scanned ~17947468 bytes (17.95 MB) in 528ms
+10:52AM INF no leaks found
+exit: 0
+$ actionlint .github/workflows/ci.yml .github/workflows/sdd-check.yml
+exit: 0
+$ shellcheck scripts/check-toolchain.sh
+exit: 0
+```
+
+#### 6. 边界与没有验证的事
+
+- `ci.yml` 里的 `check`、`e2e` 两个 job 现在会先跑 `scripts/check-toolchain.sh`；它们读的是同样的 `.node-version` 与 `packageManager`，预期通过，但还没有在 GitHub 的 Linux runner 上跑过（新测试里用 `/bin/bash` 与系统命令，预期在 ubuntu 上可用，同样未验证）。要等 PR 上的 CI。
+- 只在这台 macOS 上运行过（`/bin/bash` 3.2.57、GNU Make 3.81）。
+- 没有在装了其他主版本 pnpm 的机器上验证：若某个 pnpm 版本会按 `packageManager` 自动切换，本检查仍会拒绝主版本不同的安装（design.md D20.22 的「代价」）。
+- 本节之前写下的证据文字里仍有「第 932 行」「第 32 行」之类的旧行号，它们描述的是当时的状态，没有回改；只改了 `.gitleaks.toml` 里的注释。
+- 对关键代码的人工 review：尚未发生；由 owner 在 PR 上进行，合并前完成。
+- 本地原始日志（git 忽略）：`.superpowers/sdd/plan/pending-run/prereview-{red,green,mutations,make-check,make-e2e,other-checks}.log`。
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
@@ -2818,8 +3138,8 @@ Generating static pages using 4 workers (3/3)
 
 #### SUGGESTION
 
-1. **Makefile 没有工具链版本检查**（控制者在复核验证者的失败运行时发现）。验证者第一次在 Node 16 / pnpm 6.11 的默认 shell 下运行 `make e2e`，`next build` 以 `ELIFECYCLE` 失败，并在仓库根目录留下一个 `.pnpm-debug.log`（未入库，已删除）。`apps/web/package.json` 的 `engines.node >=26` 只让旧版 pnpm 给出警告；arch.md「本地环境前置」与 README 已写明 Node 26。建议（可选）：`Makefile` 开头在 Node 主版本低于 26 时给出清楚的报错。处理：不在本 change 里改，留给 owner 在进入 G3 之前决定。
-2. **`.gitleaks.toml` 里一条注释过时**（控制者复核时发现）。为 `AKIAIOSFODNN7DIFFKEY` 加的那条放行字面量，注释是英文，并写着「appears in verification.md line 932」；该行号早已不对（现在第 932 行是 `$ rm .sdd/test-fake-secret.txt`，这个字面量在本文件里出现 2 次）。建议改成不带行号的中文说明。放行本身仍然需要（历史提交 `cb237c6` 里有它）。处理：同上。
+1. **Makefile 没有工具链版本检查**（控制者在复核验证者的失败运行时发现）。验证者第一次在 Node 16 / pnpm 6.11 的默认 shell 下运行 `make e2e`，`next build` 以 `ELIFECYCLE` 失败，并在仓库根目录留下一个 `.pnpm-debug.log`（未入库，已删除）。`apps/web/package.json` 的 `engines.node >=26` 只让旧版 pnpm 给出警告；arch.md「本地环境前置」与 README 已写明 Node 26。建议（可选）：`Makefile` 开头在 Node 主版本低于 26 时给出清楚的报错。处理：**已修复**（owner 2026-12-18 答复要求合并前修；提交 `ceb11f6`，决定见 design.md D20.22）：新增 `scripts/check-toolchain.sh`，Makefile 里用到 Node 或 pnpm 的目标先做检查，在默认 shell（Node 16.15.0、pnpm 6.11.0）下立刻报错退出；测试、变异检查与 `make check`、`make e2e` 的重跑见「合并前修复」一节。
+2. **`.gitleaks.toml` 里一条注释过时**（控制者复核时发现）。为 `AKIAIOSFODNN7DIFFKEY` 加的那条放行字面量，注释是英文，并写着「appears in verification.md line 932」；该行号早已不对（现在第 932 行是 `$ rm .sdd/test-fake-secret.txt`，这个字面量在本文件里出现 2 次）。建议改成不带行号的中文说明。放行本身仍然需要（历史提交 `cb237c6` 里有它）。处理：**已修复**（提交 `071a32a`，同上）：三个放行字面量各自带中文说明，没有行号，放行的字面量与范围不变；`gitleaks dir` 与 `gitleaks git` 仍无泄漏。
 3. **Dockerfile 的基础镜像只有 tag、没有 sha256**（`python:3.14-slim`，`ghcr.io/astral-sh/uv:0.13.15`）。这是 plan 指定的做法，arch.md §4 只要求不用 `latest`；属于评审里有意留下的 Minor 项，**owner 2026-12-18 已决定不返工、留待以后**（design.md D20.20）。
 
 #### 控制者对验证者报告的复核（更正）
@@ -2903,6 +3223,21 @@ G2 各条款的状态：最新一次 verify 的 CRITICAL = 0，满足；WARNING 
 5. **合入之后**：在两个下游 worktree 里用 `/openspec-update-change` 替换占位符、改 D6 涉及的地方、对比 `x-baseline-rev`（基线文档变了）并重新过 G1；这是后续工作，不是本 change 的前置条件。
 
 
+### 2026-12-18 owner 答复之后的补充（不是新的 verify 运行）
+
+owner 的答复由协调者转述，原文未独立核实：关键代码的人工 review 由 owner 自己做；合并前修两条 SUGGESTION；之后可以归档、push、开 PR；随后又更新为「关键代码的人工 review 由 owner 在 PR 上做，合并前完成，不用等 review 再归档」。这里没有重新运行 `/openspec-verify-change`，只更新上面三条 SUGGESTION 的状态与 G2 条款的状态：
+
+| 项 | 状态 | 证据 |
+|---|---|---|
+| SUGGESTION 1（Makefile 没有工具链版本检查） | 已修复（`ceb11f6`，D20.22） | 「合并前修复」一节第 1–5 部分 |
+| SUGGESTION 2（`.gitleaks.toml` 注释过时） | 已修复（`071a32a`，D20.22） | 同上；`gitleaks dir`、`gitleaks git` 无泄漏 |
+| SUGGESTION 3（Dockerfile 基础镜像无 sha256） | 不返工（owner 2026-12-18 已决定，D20.20） | — |
+| G2「关键代码经过人工 review」 | **待 owner 在 PR 上做**（合并前完成）；尚未发生 | owner 答复；Human Acceptance 一节 |
+| `ci.yml` 在 GitHub 上的真实运行 | 仍然没有 | 需要 PR |
+
+「进入 G3 之前需要 owner 决定的事」已全部有答复：第 1 条，人工 review 由 owner 在 PR 上做、合并前完成；第 2 条，两条合并前建议要修（已修）；第 3 条，push 分支并开 PR；第 4 条，用 `/openspec-archive-change` 归档，归档提交放进同一个 PR；合并由 owner 决定。写入本补充时 push、PR、归档还没有动手，之后的状态以 PR 与归档提交为准。
+
+
 ## Baseline Compliance
 <!-- verify 阶段对照适用基线的核对结果：| 基线条款 | 证据 | 结论 | -->
 
@@ -2959,6 +3294,17 @@ G2 各条款的状态：最新一次 verify 的 CRITICAL = 0，满足；WARNING 
 没有未经批准的偏离。已批准的偏离仍然只有 D5、D6 记录的那几处。
 
 
+### 2026-12-18（`071a32a` 之后的补充，不是新的 verify）
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch.md §2 命令表与「绿灯 = `make check`」 | Makefile 新增的 `_toolchain` 是内部前置目标，不是新命令；命令名与含义不变；`make check` 在 `071a32a` 上退出码 0 | 符合，没有新偏离 |
+| arch.md §1、§2「本地环境前置」的 Node 26（LTS，见 `.node-version`）与 pnpm 12 | 检查的要求就取自 `.node-version` 与 `apps/web/package.json` 的 `packageManager`（Node 主版本 >=，与 `engines` 一致；pnpm 主版本相等），没有第二份拷贝；`docs/baseline/` 本轮没有改动 | 符合；Node 取「>=」是沿用 `engines`，没有比 arch.md 更严或更松的新规定 |
+| arch.md §4 通用（脚本、注释） | 新脚本用 `set -euo pipefail`，`/bin/bash` 3.2 语法检查与 `shellcheck` 退出码 0；Python 测试通过 ruff、ruff format、mypy strict | 符合 |
+
+没有未经批准的偏离。
+
+
 ## Human Acceptance
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
 
@@ -2969,3 +3315,6 @@ G2 各条款的状态：最新一次 verify 的 CRITICAL = 0，满足；WARNING 
 | owner（curry，`arch.md` 与 `design.md` 基线的维护人） | 2026-12-18 | 阅读本 change 对 `docs/baseline/arch.md`、`docs/baseline/design.md`、`docs/baseline/README.md` 的改动 | 通过（对应 tasks.md 7.1）。结论由协调者转述，原文未独立核实 |
 
 没有发生的人工环节：对代码的人工 review，对运行结果（`make dev` 的界面、`make e2e` 等）的人工验收。需要时由 owner 在进入 G3 之前决定是否补做，见 OpenSpec Verify 小节的说明。
+
+
+**2026-12-18（晚些时候）**：owner 答复（由协调者转述，原文未独立核实）：关键代码的人工 review 由 owner 自己做，并且在 PR 上进行、合并前完成。这一环节**还没有发生**；发生时请在上面的表里追加一行（验收人、时间、范围、结论）。建议的 review 范围与阅读顺序写在 PR 描述里。
