@@ -214,7 +214,8 @@ async def test_接口来源限流__其他接口不计入限额(app: Any, api: Ap
         )
         assert r.status_code == 401, f"Request {i + 1} expected 401, got {r.status_code}"
 
-    # The following endpoints must NOT be rate-limited (they do not enforce source rate limit)
+    # The following endpoints must NOT be rate-limited (they do not enforce source rate limit).
+    # All use the same SOURCE so the limiter state is not reset by a different address.
     r = await api.post(REFRESH_ENDPOINT, json={"refreshToken": "whatever"}, source=SOURCE)
     assert r.status_code != 429, f"POST /auth/refresh unexpectedly got 429: {r.text}"
 
@@ -226,6 +227,18 @@ async def test_接口来源限流__其他接口不计入限额(app: Any, api: Ap
 
     r = await api.get(TERMS_ENDPOINT, source=SOURCE)
     assert r.status_code != 429, f"GET /legal/terms unexpectedly got 429: {r.text}"
+
+    # Positive control: a further login from the same source must now be 429,
+    # proving the limiter is active and that SOURCE was not a no-op address.
+    r = await api.post(
+        LOGIN_ENDPOINT,
+        json={"email": "ghost99@example.com", "password": "abc12345"},
+        source=SOURCE,
+    )
+    assert r.status_code == 429, (
+        f"Expected 429 from rate limiter after 10 logins, got {r.status_code}: {r.text}"
+    )
+    assert r.json()["message"] == "操作太频繁，请稍后再试"
 
 
 # ---------------------------------------------------------------------------

@@ -260,13 +260,18 @@ async def test_接口日志不含凭据__开发邮件通道不算接口日志(
         )
         assert r_reg.status_code == 201
 
-        # Emit a probe to prove the log handler is connected
+        # Emit a probe to prove the log handler is connected and that the
+        # filter is active.  Deliberately includes ALL sensitive values so a
+        # missing redaction call would cause the assertions below to fail
+        # (non-vacuous guard).
         probe_key = "console-email-channel-probe"
+        access_token = r_reg.json()["accessToken"]
         logging.getLogger("app").debug(
-            "%s password=%s token=%s email=%s",
+            "%s password=%s code=%s token=%s email=%s",
             probe_key,
             PASSWORD,
-            r_reg.json()["accessToken"],
+            CODE,
+            access_token,
             EMAIL,
         )
 
@@ -285,13 +290,13 @@ async def test_接口日志不含凭据__开发邮件通道不算接口日志(
         import re
 
         assert re.search(r"\d{6}", email_output), "No 6-digit code found in email output"
+        # Code must also be present in the email buffer (positive control)
+        assert CODE in email_output, "Verification code not found in dev-mail buffer"
 
         # Log output must NOT contain the sensitive values
         assert CODE not in log_output, "Verification code leaked into logs"
         assert PASSWORD not in log_output, "Password leaked into logs"
         assert EMAIL not in log_output, "Email address leaked into logs"
-        # Tokens should not appear either
-        access_token = r_reg.json()["accessToken"]
         assert access_token not in log_output, "Access token leaked into logs"
 
     finally:
