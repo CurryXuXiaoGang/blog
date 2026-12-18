@@ -4,9 +4,20 @@
 
 动机与范围见 proposal.md；行为见 specs/account/spec.md。
 
-**与来源 change 的关系**：本 change 从 `add-account-registration-login` 拆出（owner 2026-12-14 决定，来源 change 的规模超过 sdd-standard §2 的上限：tasks 20 条，超过 15 条），只含后端认证接口。界面（注册页、登录页、账号页、协议页、浏览器端会话与续期、退出、受保护页引导）留在 `add-account-registration-login`。顺序：`chore-bootstrap-site` → 本 change → `add-account-registration-login`。两者共用 `account` 能力：本 change 先归档并创建主规格（delta 带 `## Purpose`），界面 change 的 delta 不写 Purpose，归档前须合入最新的 main（sdd-standard §3.2、§6.10）。下文「原 D#」「原 Q#」指来源 change 的决策与问题编号，对照表见 Decisions 开头。
+**与来源 change 的关系**：本 change 从 `add-account-registration-login` 拆出（owner 2026-12-14 决定，来源 change 的规模超过 sdd-standard §2 的上限：tasks 20 条，超过 15 条），只含后端认证接口。界面（注册页、登录页、账号页、协议页、浏览器端会话与续期、退出、受保护页引导）留在 `add-account-registration-login`。顺序：`chore-bootstrap-site` → 本 change → `add-account-registration-login`（`chore-bootstrap-site` 已于 2026-12-18 合入 main，PR #1，merge commit `b9d4424`，change 已归档到 `openspec/changes/archive/2026-12-18-chore-bootstrap-site/`）。两者共用 `account` 能力：本 change 先归档并创建主规格（delta 带 `## Purpose`），界面 change 的 delta 不写 Purpose，归档前须合入最新的 main（sdd-standard §3.2、§6.10）。下文「原 D#」「原 Q#」指来源 change 的决策与问题编号，对照表见 Decisions 开头。
 
-**站点现状**：本仓库目前没有任何前端或后端代码。docs/baseline/arch.md §2 的「落地状态」是「未落地」，`Makefile`、`apps/api/` 等都要等 `chore-bootstrap-site` 创建。本 change 假定它含后端骨架：FastAPI 工程、数据库连接与 Alembic、pytest（含 testcontainers 连真实 PostgreSQL）、compose 里的 PostgreSQL 与邮件捕获工具、`make api-client`（owner 2026-12-14 决定，原 Q5）。因此本 change 不能先于它进入 apply（arch.md §2 的约定，`gate-apply` 还会因 plan.md 里的占位符与 TBD 拦截）；基线命令缺口按 sdd-standard §3.5 用占位符处理。以下路径按 arch.md §3 的约定目录写，落地后核对。
+**骨架现状**：`chore-bootstrap-site` 已落地（2026-12-18），arch.md §2 的「落地状态」是「已落地」：`Makefile`、`apps/api/`（`create_app`、`api_v1`、`Base` 与 `TimestampMixin`、`get_session`、`setup_logging`、`Settings`、Alembic、pytest 与 testcontainers 的集成夹具）、`make api-client`、`make check` 都已存在。plan.md 开头有一张「骨架真实值」表，列出原来 12 个占位符各自的真实值，并记录该表与骨架交接表不一致的地方（交接表写脱敏过滤器已挂在 `setup_logging` 上，代码里没有，由本 change 创建并挂上，D12(e)）。验证码邮件不用邮件捕获工具：本地开发由后端把邮件打印到终端（owner 2026-12-15 决定，骨架 design.md D6），实现由本 change 负责（D12(a)）。`gate-apply` 要求 arch.md 的全量测试命令不是 TBD、plan.md 没有占位符，这两条现在都满足。
+
+**基线变化（`x-baseline-rev` 由 `72f5cd4` 更新为 `c1a796d`，2026-12-18）**：按 `git diff 72f5cd4 c1a796d -- docs/baseline docs/sdd/sdd-standard.md` 对比，docs/sdd/sdd-standard.md 与 prod.md 没有变化；变化在 arch.md、docs/baseline/README.md 与 docs/baseline/design.md：
+
+| 变化 | 对本 change 的影响 |
+|---|---|
+| arch.md §2 命令表改写：`make check` = `api-contract` + `lint` + `typecheck` + `test` + `build`；新增「单个测试的运行方式」与「本地环境前置」 | plan 的 Verify 用这些命令；因为 `api-contract` 先重新生成再比对，每个改路由的 Task 都要重新生成并提交 `openapi.json` 与客户端 |
+| arch.md §2「落地状态」由「未落地」改为「已落地」 | 本 change 不再被骨架阻塞，G1 之后可以 apply |
+| arch.md §2 测试约束一条删去 S3、SQS 的本地兼容实现 | 无影响：本 change 不用 S3、SQS |
+| arch.md §2 `make dev` 行：写明验证码邮件由本 change 实现 `ConsoleEmailSender`、`MAIL_BACKEND` 与生产拒绝启动的守卫，并「同步改写本行」；不起邮件捕获工具 | 这是对基线文件的修改义务：plan Task 3 的最后一步改写该行；基线维护人（curry）已于 2026-12-18 同意，见 Baseline Compliance |
+| arch.md §3 目录补 `app/main.py`、`router.py`、`models.py` 与 `scripts/` | plan 的落点按这些文件写 |
+| README.md 状态说明；docs/baseline/design.md 的令牌文件已创建 | 与本 change 无关（没有界面） |
 
 **要实现的认证接口契约**（来源：只读核对 `/Users/cxu160/curryxuxiaogang/mysecretary`，提交 b67f729，2026-12-14，文件为 `backend/src/auth/*`、`backend/src/legal/*`、`backend/src/users/users.controller.ts`、`backend/src/app.setup.ts`、`openspec/specs/auth/*`、`openspec/specs/legal/*`；拆分时复核：mysecretary 已前进到 c5d0e7e，上述路径在两个提交之间没有变化。owner 要求路径、方法、请求与响应字段、状态码、错误格式与中文提示、校验规则、令牌有效期、发码冷却、登录失败锁定等都以该实现为准，本后端照此实现，与它的差异全部列在 D9）：
 
@@ -51,14 +62,15 @@
 | D4 | 原 D10 的后端部分 | 计数存储按 owner 决定（原 Q1）定为 PostgreSQL 表；站点自建限流与转发来源地址留在界面 change |
 | D5 | 原 D16 | 三张表变四张（加计数表） |
 | D6 | 原 D17 | 逐字搬来 |
-| D7 | 原 D18 | 站名按 owner 决定（原 Q4）定为「curryxu」；发信身份复用 `curryxu.com`（原 Q2 的答案） |
+| D7 | 原 D18 | 站名按 owner 决定（原 Q4）定为「curryxu」；发信身份复用 `curryxu.com`（原 Q2 的答案）；本地开发改为控制台发信，不用邮件捕获工具（D12） |
 | D8 | 原 D19 | 用户资料字段按 owner 决定（原 Q3）定案；(h) 并入原 D7 的后端部分（OpenAPI 声明与生成物） |
 | D9 | 原 D20 | 13 项差异逐项搬来，owner 已全部确认（2026-12-15） |
 | D10 | 无（拆分时新增） | 拆分搬运时的处理，owner 已接受 18 条 Requirement 与 (f) 对规格的修正 |
 | D11 | 无（写 plan 时新增） | 可测试性的接缝、事务边界与测试命名，owner 2026-12-15 已确认 |
+| D12 | 无（骨架落地后更新 plan 时新增） | 与骨架对接的决定：本地控制台发信、认证密钥解析、协议文档后台发布、脱敏过滤器挂载、迁移编号 |
 | — | 原 D3–D8、D11–D15 | 全部是界面决策，留在界面 change（原 D7 的站点用法与原 D8 的错误归一也在其中） |
 
-owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（18 条 Requirement）、D4 的「只存来源地址的 HMAC」、D7 复用 mysecretary 的 `curryxu.com` SES 域名身份与发件地址。owner 2026-12-15 又确认：D10(f) 对规格的一处修正、D11 的 (a) 到 (h)、D9 的全部 13 项差异。现在没有标注「待人确认」的决定。其余「Agent 自定」的部分已在各条里标明，并已在对话汇报中逐条列出。
+owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（18 条 Requirement）、D4 的「只存来源地址的 HMAC」、D7 复用 mysecretary 的 `curryxu.com` SES 域名身份与发件地址。owner 2026-12-15 又确认：D10(f) 对规格的一处修正、D11 的 (a) 到 (h)、D9 的全部 13 项差异。2026-12-18 骨架落地后更新 plan 时新增的 D12 已由 owner 全部确认（人确认，owner 2026-12-18）；其中本地控制台发信、生产拒绝启动与「控制台通道不算接口日志」早在 2026-12-15 就已确认（骨架 design.md D6）。基线维护人（curry）也在 2026-12-18 同意本 change 改写 docs/baseline/arch.md §2 的 `make dev` 行。现在没有标注「待人确认」的决定。其余「Agent 自定」的部分已在各条里标明，并已在对话汇报中逐条列出。
 
 **D1（原 D1）认证后端在本仓库用 FastAPI 重做（`apps/api`），账号库独立，不使用 mysecretary 的线上实例** —— 备选：直接调用 mysecretary 的在线实例并共用账号 —— 理由：owner 决定。arch.md 的 FastAPI、argon2id、生成的接口客户端等条款因此都能满足；接口契约与 mysecretary 现有实现一致（见 Context 的契约表，差异见 D9），日后客户端可以互换后端；博客账号与 mysecretary 账号不互通，mysecretary 保持只读。`chore-bootstrap-site` 提供后端骨架（owner 2026-12-14 决定）—— 来源：人确认（owner 2026-12-14）+ Agent 自定（契约细节的取舍，见 D9）—— 依据：arch.md §1、§3、§4、§7。
 
@@ -72,7 +84,7 @@ owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（1
 
 **D6（原 D17）密码与令牌** —— 密码用 argon2id（`argon2-cffi`，取库的默认参数，即 RFC 9106 推荐的低内存档位）；哈希与校验是 CPU 密集操作，放进线程池执行，不阻塞事件循环（arch.md §4 禁止异步路径里的阻塞调用）；账号不存在时也做一次等价的哈希比较，避免从耗时判断邮箱是否已注册（沿用 mysecretary）。令牌用 PyJWT、HS256，载荷只有 `sub`、`iat`、`exp`（契约）；**访问令牌与刷新令牌用两把不同的密钥签发**，续期接口只用刷新密钥验证，受保护接口只用访问密钥验证，因此访问令牌不能续期、刷新令牌不能访问受保护接口。有效期 2 小时与 30 天、两把密钥、可信代理跳数都是配置项，只来自环境变量（`pydantic-settings` 校验），密钥由 Secrets Manager 注入。账号 `status` 不是 1 时，受保护请求与续期都返回 401。续期不吊销旧刷新令牌、退出不做服务端动作（契约，见 Risks）；「改密后旧令牌失效」的条件随找回密码的 change 加入 —— 备选：访问与刷新令牌共用一把密钥（mysecretary 的实现，访问令牌可以换到 30 天的刷新令牌）；在载荷里加令牌类型声明（改变契约规定的载荷）—— 来源：Agent 自定 —— 依据：arch.md §4、§7。
 
-**D7（原 D18）验证码与邮件** —— 验证码用 `secrets` 生成 6 位数字，库里只存 HMAC-SHA256（密钥取自配置，绑定邮箱与用途），比对用常量时间；规则按契约表。**先发邮件、成功后再落库**，发送失败既不占冷却与次数，也不让上一封验证码失效；校验时先原子地占用一次尝试机会再比对，并发猜测也最多比对 5 次（均沿用 mysecretary）。邮件经 `core/email` 的适配器发送（arch.md §3 的集成适配层）：生产用 Amazon SES（arch.md §1 已定），boto3 在线程池里调用，设 10 秒超时（arch.md §4）；本地开发用邮件捕获工具，测试用假实现，都不访问真实的 SES（arch.md §2）。**发信身份复用 mysecretary 已验证的 SES 域名身份 `curryxu.com`**（owner 2026-12-14 确认）：该身份由 mysecretary 的 base 栈管理，DKIM 已开启，DMARC 记录在 Route 53 托管区，同一 AWS 账号、区域 ap-southeast-1；发件地址 `no-reply@curryxu.com`，是配置项，放 SSM Parameter Store。博客后端自己的任务角色单独授权 `ses:SendEmail`：Resource 限定为该身份，条件 `ses:FromAddress` 等于发件地址（mysecretary 的任务角色也是这样限定的），授权由基础设施 change 配置，博客不创建也不修改这个身份。SES 的生产发信权限（TRANSACTIONAL）是账号级的，mysecretary 用 `deploy/ses-access.sh` 申请（只提交一次），博客不重复申请；是否已获批准没有核对（要查 AWS 账号），账号仍在沙箱时，只有已在 SES 确认的收件邮箱收得到验证码。以上事实来自对 mysecretary 的只读核对（`deploy/cfn/base.yaml` 的 `SesIdentity`、`deploy/cfn/app.yaml` 的任务角色、`deploy/lib/common.sh`、`deploy/README.md` 的「SES 发信」一节，提交 bc36645）。邮件主题为「【curryxu】验证码」，正文为「您正在注册 curryxu 账号，验证码是 {code}，10 分钟内有效。如非本人操作，请忽略这封邮件。」（mysecretary 用「我的秘书」；站名用「curryxu」，owner 2026-12-14 决定，原 Q4）；日志不记录收件人邮箱与验证码（mysecretary 的错误日志含邮箱）。任务角色授权与退信、投诉监控（arch.md §8）属于基础设施，归 `chore-bootstrap-infra`；复用身份带来的依赖与信誉共用问题见 Risks —— 备选：为博客另建一个 SES 域名身份或发件地址（多一份 DNS 与身份要维护）；用 SMTP 或第三方邮件服务（arch.md §1 已选 SES）—— 来源：人确认（站名「curryxu」；复用 `curryxu.com` 的 SES 域名身份与发件地址 `no-reply@curryxu.com`，owner 2026-12-14）+ Agent 自定（其余）—— 依据：arch.md §1、§2、§3、§4、§8，prod.md BR-10。
+**D7（原 D18）验证码与邮件** —— 验证码用 `secrets` 生成 6 位数字，库里只存 HMAC-SHA256（密钥取自配置，绑定邮箱与用途），比对用常量时间；规则按契约表。**先发邮件、成功后再落库**，发送失败既不占冷却与次数，也不让上一封验证码失效；校验时先原子地占用一次尝试机会再比对，并发猜测也最多比对 5 次（均沿用 mysecretary）。邮件经 `core/email` 的适配器发送（arch.md §3 的集成适配层）：生产用 Amazon SES（arch.md §1 已定），boto3 在线程池里调用，设 10 秒超时（arch.md §4）；本地开发由控制台实现把邮件打印到终端（`MAIL_BACKEND=console`，见 D12(a)），不用邮件捕获工具，也不访问 SES；自动测试用假实现，同样不访问 SES、也不经过控制台实现（arch.md §2）。**发信身份复用 mysecretary 已验证的 SES 域名身份 `curryxu.com`**（owner 2026-12-14 确认）：该身份由 mysecretary 的 base 栈管理，DKIM 已开启，DMARC 记录在 Route 53 托管区，同一 AWS 账号、区域 ap-southeast-1；发件地址 `no-reply@curryxu.com`，是配置项，放 SSM Parameter Store。博客后端自己的任务角色单独授权 `ses:SendEmail`：Resource 限定为该身份，条件 `ses:FromAddress` 等于发件地址（mysecretary 的任务角色也是这样限定的），授权由基础设施 change 配置，博客不创建也不修改这个身份。SES 的生产发信权限（TRANSACTIONAL）是账号级的，mysecretary 用 `deploy/ses-access.sh` 申请（只提交一次），博客不重复申请；是否已获批准没有核对（要查 AWS 账号），账号仍在沙箱时，只有已在 SES 确认的收件邮箱收得到验证码。以上事实来自对 mysecretary 的只读核对（`deploy/cfn/base.yaml` 的 `SesIdentity`、`deploy/cfn/app.yaml` 的任务角色、`deploy/lib/common.sh`、`deploy/README.md` 的「SES 发信」一节，提交 bc36645）。邮件主题为「【curryxu】验证码」，正文为「您正在注册 curryxu 账号，验证码是 {code}，10 分钟内有效。如非本人操作，请忽略这封邮件。」（mysecretary 用「我的秘书」；站名用「curryxu」，owner 2026-12-14 决定，原 Q4）；日志不记录收件人邮箱与验证码（mysecretary 的错误日志含邮箱）；「接口日志不含凭据」只管 `logging` 的输出，不含开发专用的控制台邮件通道（它不经 `logging`、只在 `APP_ENV=local` 可用，生产拒绝启动，D12(b)）。任务角色授权与退信、投诉监控（arch.md §8）属于基础设施，归 `chore-bootstrap-infra`；复用身份带来的依赖与信誉共用问题见 Risks —— 备选：为博客另建一个 SES 域名身份或发件地址（多一份 DNS 与身份要维护）；用 SMTP 或第三方邮件服务（arch.md §1 已选 SES）；本地用 Mailpit 等邮件捕获工具（owner 2026-12-15 否决：它不兼容 SES，会要求再写一个 SMTP 适配器）—— 来源：人确认（站名「curryxu」；复用 `curryxu.com` 的 SES 域名身份与发件地址 `no-reply@curryxu.com`，owner 2026-12-14；本地控制台发信、不用邮件捕获工具，owner 2026-12-15）+ Agent 自定（其余）—— 依据：arch.md §1、§2、§3、§4、§8，prod.md BR-10。
 
 **D8（原 D19，(h) 并入原 D7 的后端部分）接口外形：前缀、错误体、用户资料、用途** —— (a) 前缀是 `/api/v1`，前缀之后的路径与 mysecretary 一致，满足 arch.md §3 的 `/api/v1/` 约定，客户端只需改基础地址；(b) 所有错误用 `application/problem+json`（RFC 9457，arch.md §3），并带契约里的 `statusCode`、`message`、`error`，429 另带 `retryAfterSeconds`（同时设 `Retry-After` 头）作为扩展成员，按 mysecretary 契约解析的客户端不用改；输入校验失败返回 400（FastAPI 默认 422，要改），`message` 是字符串数组；未预期的错误返回 500，`message` 是「Internal server error」，不带内部细节；(c) 来源限流的 429 直接给中文「操作太频繁，请稍后再试」（mysecretary 给英文，由它的客户端翻译）；(d) 用户资料只含 `id`、`nickname`、`avatarUrl`、`timezone`（`GET /users/me` 另含 `createdAt`），不含 mysecretary 的语音回复、夜间总结、问候、睡眠与工作时间等秘书专用字段（owner 决定，原 Q3）；(e) 发验证码的 `purpose` 只接受 `register`，`reset_password` 属于找回密码，传入得到 400（mysecretary 对非法取值同样是 400）；(f) 含令牌与登录态的响应带 `Cache-Control: no-store`，协议文档的 GET 带 `Cache-Control: public, max-age=300` 与 `ETag`（arch.md §3）；(g) 后端不开放 CORS（arch.md §7 只允许本站域名，浏览器不直连后端，见 D2）；(h) OpenAPI 用 `response_model` 与 `responses` 声明成功与错误响应的类型，前端接口客户端由 `make api-client` 生成，生成物随本 change 提交，重新生成后工作区有改动则 `make check` 失败（arch.md §2、§3）；客户端在站点里如何使用（只在服务端、15 秒超时、错误归一）属于界面 change —— 备选：照搬 mysecretary 的错误体与前缀（违反 arch.md §3）；手写客户端（违反 arch.md §2、§3）—— 来源：人确认（(d) 用户资料字段，owner 2026-12-14）+ Agent 自定（其余）—— 依据：arch.md §2、§3、§7。
 
@@ -98,6 +110,8 @@ owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（1
 
 **D11（无对应的原决定，写 plan 时新增）可测试性的接缝、事务边界与测试命名** —— (a) 时间由注入的 `Clock` 给出，所有比较都把时钟给的时间当参数传进 SQL，不用数据库的 `now()`；令牌的过期用时钟手工判断（关闭 PyJWT 自带的 `exp` 与 `iat` 检查），使假时钟能驱动令牌过期；(b) 邮件经 `EmailSender` 协议，生产实现 `SesEmailSender`，测试用 `FakeEmailSender`；(c) 失败路径上必须留下的写入（登录失败计数与锁定、验证码尝试次数）先提交再抛领域异常，来源限流的计数用独立会话与事务，都不随请求事务回滚；(d) 请求模型只检查类型与长度上限（email ≤ 320、code ≤ 16、password ≤ 256，同 mysecretary），邮箱格式与密码规则在 service 里检查，使 message 与规格逐字一致；`purpose` 用只含 `register` 的字面量类型，其他取值由校验得到 400；JSON 字段名用 camelCase（契约），Python 里用 snake_case 加别名；(e) 同一邮箱同一用途的发码，在事务里先取 `pg_advisory_xact_lock`（由邮箱与用途算出键）再检查冷却，使连点两次「获取验证码」只发一封邮件、不出现两封验证码互相取代（mysecretary 是先查后写，没有这一层）；(f) 密码里的「字母」与「数字」按 ASCII 判断（`[A-Za-z]`、`[0-9]`，同 mysecretary），长度按字符数；(g) 测试函数名用 `test_<需求名>__<场景名>`，需求名与场景名原样用中文，空格换成下划线，使每个 Scenario 与测试一一对应（arch.md §5 的可追溯）；(h) 访问令牌与刷新令牌的 `sub` 是用户 id 的字符串形式，`sub` 不是合法 UUID 的令牌一律按无效令牌处理（401），不报 500 —— 备选：先查后写、不加锁（与 mysecretary 一致，实现更简单）；用 PyJWT 自带的过期检查（假时钟无法驱动）—— 理由：连点验证码按钮是真实会发生的操作，加锁的代价只是发信那几秒占一个连接，百级用户下可接受；其余各条是让规格里的每个场景都能被自动化测试稳定证明 —— 来源：人确认（owner，2026-12-15）—— 依据：arch.md §3、§4、§5，prod.md BR-11。
 
+**D12（无对应的原决定，骨架落地后更新 plan 时新增）与骨架对接的决定** —— (a) **本地发信：控制台实现。** `ConsoleEmailSender` 把每封邮件作为一个块，一次写入注入的文本流（缺省 `sys.stderr`），不经 `logging`；`MAIL_BACKEND`（`ses` 缺省 \| `console`）选择实现；`Settings` 的 `model_validator` 在 `APP_ENV=production` 且 `MAIL_BACKEND=console` 时抛 `ValueError`，进程拒绝启动；`docker-compose.yml` 的 `api` 服务与 `scripts/dev.sh` 默认 `MAIL_BACKEND=console`，`migrate` 服务不设。不再有 `ses_endpoint_url` 配置项，也不写 SMTP 适配器。块的格式：`[dev-mail] begin` 独占一行，接着 `To: 收件地址`、`Subject: 主题`、`Body:`，然后是原样的正文，最后 `[dev-mail] end` 独占一行；下游冒烟用例找最后一个收件地址等于目标邮箱的块，用 `验证码是 (\d{6})` 取验证码；(b) **控制台通道不算接口日志**：规格「接口日志不含凭据」只管 `logging` 的输出；控制台通道是开发专用的发送渠道，不经 `logging`、不经脱敏过滤器，所以不为它给过滤器开例外；测试证明开启它之后接口日志仍不含凭据；(c) **认证密钥在 lifespan 启动时解析，不是 `Settings` 的必填项**：`JWT_ACCESS_SECRET`、`JWT_REFRESH_SECRET`、`AUTH_HASH_SECRET` 在 `Settings` 里是可选字段；lifespan 里的 `resolve_auth_keys` 在生产缺任何一个、或访问与刷新密钥相同时抛 `RuntimeError`（uvicorn 启动失败），在 `APP_ENV=local` 缺省时各自随机生成 32 字节（进程内有效）；(d) **协议文档在 lifespan 里用后台任务发布**，启动不等它完成，失败只记异常类型名，不抛出；(e) **脱敏过滤器在 `setup_logging` 里挂到它创建的那个 JSON handler 上**；异常的堆栈文本脱敏后并入消息，不依赖 JSON 格式化器怎样处理 `exc_info`；(f) 迁移用顺序编号 0002、0003、0004（`--rev-id`），沿用基线迁移的 `0001`；既有的迁移测试从「版本号恰好是 0001」改为「等于迁移脚本目录的 head」 —— 备选：(c) 把三把密钥写成 `Settings` 的必填项（`alembic/env.py`、`scripts/export_openapi.py`、compose 的 `migrate` 服务都会构造 `Settings`，`make migrate` 与 `make api-client` 会因此要求密钥）；在 `create_app` 里解析密钥（既有的 `test_openapi` 用生产模式、没有密钥的设置调用 `create_app`，会失败）；(d) 在 lifespan 里 `await` 发布（既有的 `test_readyz` 要求数据库不可达或挂起时应用仍能启动，挂起的那个要求整个 lifespan 加 `/readyz` 在 3 秒内完成）；把协议文档放进迁移（规格与 D3 写的是启动时发布）；(a) 用 Mailpit 等捕获工具（owner 否决） —— 理由：(c)(d) 是被骨架里既有的代码与测试逼出来的；(a)(b) 是 owner 2026-12-15 的决定在本 change 里的落地；(e) 骨架交接表说过滤器已挂上，代码里没有，骨架 design.md D10 写明由本 change 挂载 —— 来源：人确认（owner 2026-12-18 接受 D12 的 (a) 到 (f) 全部各项；其中 (a) 的本地打印与生产拒绝启动、(b) 的界定早在 2026-12-15 由 owner 确认，骨架 design.md D6）；基线维护人（curry）2026-12-18 同意本 change 改写 docs/baseline/arch.md §2 的 `make dev` 行—— 依据：arch.md §2、§3、§4、§8，prod.md BR-9；骨架 design.md D6、D10 与「占位符交接表」。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
@@ -106,22 +120,23 @@ owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（1
 | prod.md BR-6 / AC-2 需要登录 | `GET /users/me`、`POST /legal/agree` 缺令牌或令牌无效返回 401，响应不含受保护内容（规格「当前用户接口」「协议同意接口」） | 「已登录但无权」不适用：本 change 没有区分角色的接口，留给 `tool-hub` |
 | prod.md BR-7 用户数据归属 | `GET /users/me` 只返回当前令牌对应用户自己的资料，有「用户 A 读不到用户 B」的接口测试（规格「当前用户接口」） | 否 |
 | prod.md BR-8 / AC-5 导出与删除 | 本 change 新增保存邮箱的 `users` 表与 `auth_verification_codes` 表，但导出与注销流程还不存在，也没有注销接口 | **偏离基线：prod.md §4 BR-8、§8 AC-5，以及 arch.md §3 个人数据的登记制**；**已批准（owner，2026-12-14）**：账号表先上线，导出与注销以后做。仍建议在对外开放注册之前完成后续 change `add-account-data-controls`，并把这两张表登记进去 |
-| prod.md BR-9 个人信息最小化 | 只收集邮箱、密码哈希与昵称；来源地址只存 HMAC，计数行至多保留约 1 小时，验证码记录最多保留 24 小时；密码、令牌、验证码、邮箱不进日志与 URL（规格「接口日志不含凭据」，D4、D5、D7） | 否 |
+| prod.md BR-9 个人信息最小化 | 只收集邮箱、密码哈希与昵称；来源地址只存 HMAC，计数行至多保留约 1 小时，验证码记录最多保留 24 小时；密码、令牌、验证码、邮箱不进日志与 URL（规格「接口日志不含凭据」，D4、D5、D7）；开发专用的控制台邮件通道含收件邮箱与验证码，但它不是日志（不经 `logging`、只在 `APP_ENV=local`、生产拒绝启动），对 BR-9 与 arch.md §4「日志脱敏」的这一界定已由 owner 确认（2026-12-15，D12(b)） | 否 |
 | prod.md BR-10 外部集成 | SES 经官方 SDK 接入；发信身份是 mysecretary 的 base 栈管理的 `curryxu.com` 域名身份，博客只是使用方，身份的归属与风险见 D7 与 Risks；凭据用 ECS 任务角色的 IAM 权限，不存密钥，权限最小化（只允许用该身份、以 `no-reply@curryxu.com` 发信，由基础设施 change 配置）；邮件失败时返回 503 与中文提示，调用方可立即重试，失败只影响账号相关接口（规格「验证码邮件发送失败」） | 否 |
 | prod.md BR-11 / AC-4 用量上限 | 发邮件有成本：每邮箱每用途 60 秒冷却与每小时 5 封，每来源地址每 60 秒 10 次；超限时返回 429 与 `retryAfterSeconds`，即额度恢复的时间（规格「验证码发送频率限制」「接口来源限流」） | 否；这是认证专用的防滥用限流，不是 `core` 的 quota 机制（尚未存在），如 owner 要求邮件纳入 quota 另议 |
 | prod.md BR-12 / AC-3 失败行为 | 邮件失败不占冷却与次数、不使旧验证码失效，可立即重试（规格「验证码邮件发送失败」） | 否 |
 | prod.md AC-1 展示内容 | 本 change 不展示文章等内容 | 不适用 |
 | prod.md AC-6 页面类需求 | 本 change 没有页面与列表 | 不适用 |
 | arch.md §1 技术栈 | Python 3.14、FastAPI + Pydantic v2、SQLAlchemy 2 异步 + psycopg 3 + Alembic、PostgreSQL 18、uv；邮件：SES | 否 |
-| arch.md §2 命令与落地状态 | 绿灯用 `make check`；落地状态为「未落地」，本 change 须等 `chore-bootstrap-site`（含后端骨架，D1） | 否（前置依赖，见 Risks） |
+| arch.md §2 命令与落地状态 | 绿灯用 `make check`；落地状态已是「已落地」（`chore-bootstrap-site`，2026-12-18），后端骨架可用（D1）；plan 里的命令与路径都是骨架的真实值，没有占位符 | 否 |
 | arch.md §2 / §3 生成的接口客户端 | OpenAPI 声明成功与错误类型，用 `make api-client` 生成，生成后有改动则检查失败（D8h） | 否 |
-| arch.md §2 测试不得访问真实外部服务 | SES 用假实现，数据库用容器里的真实 PostgreSQL（D7） | 否 |
+| arch.md §2 测试不得访问真实外部服务 | 邮件用假实现，数据库用容器里的真实 PostgreSQL；自动测试不经控制台发信实现（D7、D12(a)） | 否 |
+| arch.md §2 `make dev` 行（验证码邮件） | 基线写明 `ConsoleEmailSender`、`MAIL_BACKEND` 与「生产模式拒绝启动」的守卫由本 change 实现，并同步改写该行；plan Task 3 的最后一步改写它（D12(a)） | 否；这是对基线文件的修改，基线维护人（curry）已于 2026-12-18 评审并同意（sdd-standard §1）。邮件捕获工具的偏离已由 owner 批准（2026-12-15，骨架 design.md D6） |
 | arch.md §3 目录与依赖方向 | 后端：`core/auth`、`core/email`、`core/legal`，`routers → services → repositories → models`，只有 repository 发 SQL（D5） | 否 |
 | arch.md §3 core 的统一机制 | 邮件走集成适配层，统一超时与失败表现（D7）；用量（quota）见 BR-11 一行；任务与队列：本 change 不新增任务类型 | 否 |
 | arch.md §3 接口约定 | `/api/v1/` 前缀；错误用 problem+json；公开 GET 带 `Cache-Control` 与 `ETag`，带登录态的响应 `no-store`；没有列表接口与长任务接口，分页与 202 不适用（D8） | 否 |
 | arch.md §3 数据库约定 | `snake_case`、`timestamptz`、`created_at` 与 `updated_at`、UUID、Alembic 只新增表（D5） | 否 |
 | arch.md §3 个人数据的强制规则 | `users` 表就是个人数据的归属表；验证码表与计数表在注册前没有 `user_id`，按邮箱或来源标识存取 | 见 BR-8 一行（登记制偏离） |
-| arch.md §4 Python | ruff 与 mypy strict；业务错误用领域异常，在统一处理里转成 problem+json；配置只来自环境变量；SES 调用 10 秒超时；argon2id；结构化 JSON 日志经脱敏过滤；哈希与 boto3 放线程池，不在 `routers` 里访问数据库（D6、D7） | 否 |
+| arch.md §4 Python | ruff 与 mypy strict；业务错误用领域异常，在统一处理里转成 problem+json；配置只来自环境变量；SES 调用 10 秒超时；argon2id；结构化 JSON 日志经脱敏过滤；哈希与 boto3 放线程池，不在 `routers` 里访问数据库；密钥只来自环境变量，本地缺省时每次启动随机生成（D12(c)）；脱敏过滤器挂在骨架的 JSON handler 上（D12(e)）（D6、D7） | 否 |
 | arch.md §5 测试分层 | 见 Test Strategy；后端用 pytest 单元与连真实 PostgreSQL 的集成测试，含权限与数据隔离；规格里的每个 Scenario 至少一个自动化测试，测试名含需求或场景名 | 否 |
 | arch.md §6 NFR | 容量假设（百级用户，并发低于 50）下，argon2id 的 CPU 开销与每次请求一次计数写入可接受；无长任务 | 否 |
 | arch.md §7 账号与会话 | 邮箱验证后才可用；argon2id；注册、登录、发码限流（D4）；角色与 TOTP 不在范围 | **偏离基线：arch.md §7「会话用 Cookie」**：后端接口用 Bearer 令牌（D2），浏览器端的 Cookie 会话由界面 change 实现；**已批准（owner，2026-12-14）**；作者角色后端暂无，后续 `post-authoring` 需另行解决 |
@@ -146,16 +161,19 @@ owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（1
 - [每次发码、注册、登录多一次计数表写入] → 百级用户的写入量可忽略；过期行随写入顺带清理，表不会无限增长。
 - [博客复用 mysecretary 的 base 栈管理的 `curryxu.com` SES 域名身份（人确认，owner 2026-12-14）：删除或改动那个栈会让博客也发不了信；两个应用共用同一身份与账号的发信信誉，博客的退信或投诉会影响 mysecretary，反过来也一样；SES 沙箱状态是账号级的，账号仍在沙箱时只有已确认的收件邮箱收得到验证码] → 动 mysecretary 的 base 栈之前先确认博客的依赖；博客自己的任务角色单独授权并限定身份与发件地址（D7）；退信与投诉监控（arch.md §8）归 `chore-bootstrap-infra`；开放注册之前确认账号已退出沙箱；开发与测试用假实现与邮件捕获工具，不受影响。
 - [`users` 表没有角色列，作者角色无处存放] → 留给 `post-authoring` 与 `tool-hub`，它们用扩展迁移加列。
-- [本 change 被基线落地状态阻塞] → 按 docs/sdd/workflow.md §7，先做 `chore-bootstrap-site`（须含后端骨架）；apply 前 plan.md 里的占位符与 TBD 都要清掉。
+- [本地控制台发信把验证码与收件邮箱打印到开发者自己的终端与 `docker compose logs`] → 只在 `APP_ENV=local` 且 `MAIL_BACKEND=console` 时存在；生产模式在配置校验处拒绝启动（有测试）；它不经 `logging`，所以不绕过脱敏过滤器；owner 已确认这一界定（2026-12-15）。
+- [认证密钥在本地缺省时每次启动随机生成：`make dev` 的 `--reload` 每次重载都会换，已签发的令牌与未用的验证码随之失效] → 只影响本地开发，重新登录、重新发码即可；生产缺任何一把密钥都拒绝启动，不会走随机分支（D12(c)）。
+- [协议文档在 lifespan 里后台发布：启动时数据库不可达则不发布，`GET /legal/*` 返回 404，直到下次重启；`/readyz` 不覆盖这一点] → 既有的 `test_readyz` 要求数据库不可达时应用仍能启动，所以启动时不能等数据库；正常顺序是先 `make migrate`（数据库可达）再起应用，这个窗口很小；失败只记异常类型名到日志（D12(d)）。
+- [本 change 要修改基线文件 arch.md §2 的 `make dev` 行] → 基线自己写明由本 change 同步改写；基线维护人（curry）已于 2026-12-18 同意，合并后基线修订号变化，下游 change 在 apply 前对比 `x-baseline-rev`。
 - [与界面 change 共用 `account` 能力：Requirement 重名或归档顺序错误会让归档失败或静默丢内容] → 本 change 先归档并创建主规格；两个 change 的 Requirement 名称互不相同（D10a）；界面 change 归档前合入最新的 main，delta 不写 Purpose。
 
 ## Migration Plan
 
-对外无破坏性变化：新增 `/api/v1/auth/*`、`/api/v1/users/me`、`/api/v1/legal/*`，不改既有 URL。数据库：新增 `users`、`auth_verification_codes`、`legal_documents`、`auth_rate_limits`，只扩展，用 `make migrate` 先于应用部署；协议文档表在后端启动时由种子发布。新增配置项（均只来自环境变量）：数据库连接、访问与刷新两把 JWT 密钥与验证码哈希密钥（Secrets Manager）、SES 区域与发件地址（SSM）、令牌有效期、可信代理跳数（默认 1）。回滚：回退后端镜像到上一版本，新表保留不用，不回滚迁移；已建立的账号留在账号库，不受影响。
+对外无破坏性变化：新增 `/api/v1/auth/*`、`/api/v1/users/me`、`/api/v1/legal/*`，不改既有 URL。数据库：新增 `users`、`auth_verification_codes`、`legal_documents`、`auth_rate_limits`，只扩展，用 `make migrate` 先于应用部署；迁移依次是 0002（`auth_rate_limits`）、0003（`users` 与 `auth_verification_codes`）、0004（`legal_documents`）；协议文档表在后端启动后由后台任务发布种子（D12(d)）。新增配置项（均只来自环境变量）：数据库连接、访问与刷新两把 JWT 密钥与验证码哈希密钥（Secrets Manager；生产缺任何一个都拒绝启动，`APP_ENV=local` 缺省时随机生成，D12(c)）、SES 区域与发件地址（SSM）、令牌有效期、可信代理跳数（默认 1）、`MAIL_BACKEND`（`ses` 缺省；`console` 只在 `APP_ENV=local` 可用）；基础设施 change 在生产要显式设 `APP_ENV=production`，`MAIL_BACKEND` 保持缺省的 `ses`。回滚：回退后端镜像到上一版本，新表保留不用，不回滚迁移；已建立的账号留在账号库，不受影响。
 
 ## Test Strategy
 
-按 arch.md §5 的分层。每个 Scenario 至少一个自动化测试，测试名包含需求名或场景名。「后端单元」指 pytest 对 service 与纯函数，不连数据库，时钟用假时钟；「后端集成」指 pytest + testcontainers + httpx，连真实 PostgreSQL，邮件用假实现，用户间隔离与权限用例都在这一层；「任务与集成」指邮件适配器，用假的 SES 客户端，不访问真实 AWS；「产物检查」指 `make check` 里的接口契约一致性检查。本 change 没有界面，前端单元、端到端、可访问性、性能这几层不适用。
+按 arch.md §5 的分层。每个 Scenario 至少一个自动化测试，测试名包含需求名或场景名。「后端单元」指 pytest 对 service 与纯函数，不连数据库，时钟用假时钟；「后端集成」指 pytest + testcontainers + httpx，连真实 PostgreSQL，邮件用假实现，用户间隔离与权限用例都在这一层；「任务与集成」指邮件适配器，用假的 SES 客户端，不访问真实 AWS；「产物检查」指 `make check` 里的接口契约一致性检查。测试夹具建在骨架已有的 `postgres_url`、`db_session` 与自动清表之上，命令用 arch.md §2 的「单个测试的运行方式」。本 change 没有界面，前端单元、端到端、可访问性、性能这几层不适用。
 
 | 需求 | 后端单元 | 后端集成（真实 PostgreSQL） | 任务与集成 / 产物检查 |
 |---|---|---|---|
@@ -178,16 +196,16 @@ owner 2026-12-14 已确认：D2 的偏离（后端用 Bearer 令牌）、D10（1
 | 接口错误格式 | 异常到 problem+json 的转换 | 业务错误、输入校验失败（400 与数组）、限流、500 不泄露细节 | `make api-client` 后工作区无改动，生成的类型含全部接口的成功与错误体 |
 | 接口日志不含凭据 | 日志脱敏过滤器 | 完成发码、注册、登录、续期后捕获的日志不含凭据与邮箱；失败请求的日志同样不含 | 无 |
 
-另有 `make check` 的类型检查、lint、构建与接口契约一致性检查。
+另有不属于任何 Requirement、但由 owner 的决定与骨架约束带来的守卫测试：生产模式拒绝控制台发信与 `MAIL_BACKEND` 的取值（`Settings` 校验，后端单元）、控制台发信的块格式与「不经 `logging`」（后端单元）、控制台通道开启时接口日志仍不含凭据（后端集成）、认证密钥的解析（后端单元）、协议文档发布失败不阻止启动（后端单元，另有既有的 `test_readyz` 做回归保护）。每个改路由的 Task 都重新生成并提交契约产物，`make check` 的 `api-contract` 是这一层的产物检查；另有 `make check` 的类型检查、lint 与构建。
 
 ## Open Questions
 
-owner 已回答（2026-12-14）：认证后端自建、找回密码不做（Non-goals）、拆成两个 change 与实施顺序（Context）、计数存 PostgreSQL 表（原 Q1，D4）、用户资料字段（原 Q3，D8d）、协议文本先沿用并在开放注册前替换、邮件站名用「curryxu」（原 Q4，D3、D7）、`chore-bootstrap-site` 含后端骨架（原 Q5，Context）、规模拆分（原 Q7）、验证码邮件复用 mysecretary 的 `curryxu.com` SES 域名身份与发件地址 `no-reply@curryxu.com`（原 Q2，D7、Risks）、D2 的偏离（后端 Bearer）与 BR-8、AC-5、登记制的偏离获批（Baseline Compliance）、18 条 Requirement（D10）、限流表只存来源地址的 HMAC（D4）。2026-12-15 又回答：D10(f) 对「验证码邮件发送失败」场景的拆分、D11 的 (a) 到 (h)（含发码加数据库咨询锁）、D9 与 mysecretary 的全部 13 项差异（原 Q6）。
+owner 已回答（2026-12-14）：认证后端自建、找回密码不做（Non-goals）、拆成两个 change 与实施顺序（Context）、计数存 PostgreSQL 表（原 Q1，D4）、用户资料字段（原 Q3，D8d）、协议文本先沿用并在开放注册前替换、邮件站名用「curryxu」（原 Q4，D3、D7）、`chore-bootstrap-site` 含后端骨架（原 Q5，Context）、规模拆分（原 Q7）、验证码邮件复用 mysecretary 的 `curryxu.com` SES 域名身份与发件地址 `no-reply@curryxu.com`（原 Q2，D7、Risks）、D2 的偏离（后端 Bearer）与 BR-8、AC-5、登记制的偏离获批（Baseline Compliance）、18 条 Requirement（D10）、限流表只存来源地址的 HMAC（D4）。2026-12-15 又回答：D10(f) 对「验证码邮件发送失败」场景的拆分、D11 的 (a) 到 (h)（含发码加数据库咨询锁）、D9 与 mysecretary 的全部 13 项差异（原 Q6）。2026-12-15（骨架 design.md D6）：本地不用邮件捕获工具，验证码邮件由后端打印到终端，只在 `APP_ENV=local` 可用、生产拒绝启动（原「邮件捕获工具选型」一条关闭）。2026-12-18：D12 全部接受；基线维护人同意本 change 改写 arch.md §2 的 `make dev` 行。
 
 目前没有需要 owner 回答的问题。
 
 可以延后、不改变规格与任务拆分的问题：
-- 邮件捕获工具的具体选型（arch.md §2 只写「邮件捕获工具」）：由 `chore-bootstrap-site` 定。
+- add-account-registration-login 的交接表写「8 个认证操作」，本 change 生成 10 个（plan Task 9 列出清单与 SDK 函数名）：它用 `/openspec-update-change` 更新时对照该清单。
 - 站点到后端的网络路径（经 ALB 或内部地址）与可信代理跳数的取值：由基础设施 change 核对后设定（Risks 第一条）。
 - 协议升版后的复确认流程：另开 change。
 - 找回密码：另开 `add-account-password-reset`（`POST /auth/password/reset`、`reset_password` 用途、改密后旧令牌失效）。
