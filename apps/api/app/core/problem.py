@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http
 import logging
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -27,6 +28,26 @@ class ProblemDetails(CamelModel):
     message: str | list[str]
     error: str
     retry_after_seconds: int | None = None
+
+
+def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
+    """Build a FastAPI ``responses`` mapping for the given HTTP status codes.
+
+    Each entry declares ``application/problem+json`` as its content type and
+    references the ``ProblemDetails`` component schema, so the generated
+    OpenAPI contract and TypeScript client carry the correct error types.
+    """
+    return {
+        status: {
+            "description": http.HTTPStatus(status).phrase,
+            "content": {
+                PROBLEM_JSON: {
+                    "schema": {"$ref": "#/components/schemas/ProblemDetails"},
+                }
+            },
+        }
+        for status in statuses
+    }
 
 
 def _problem_response(

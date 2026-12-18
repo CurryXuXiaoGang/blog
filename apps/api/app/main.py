@@ -15,7 +15,7 @@ from app.core.db.session import create_session_factory, dispose_session_factory
 from app.core.email.factory import build_email_sender
 from app.core.legal.service import publish_seed_documents_safely
 from app.core.logging import setup_logging
-from app.core.openapi import operation_id
+from app.core.openapi import install_custom_openapi, operation_id
 from app.core.problem import install_error_handlers
 from app.router import api_v1
 
@@ -53,5 +53,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)
+    install_custom_openapi(app)
 
     return app

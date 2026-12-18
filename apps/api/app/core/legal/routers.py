@@ -15,6 +15,7 @@ from app.core.db.session import get_session
 from app.core.legal.repositories import LegalDocumentRepository
 from app.core.legal.schemas import AgreeRequest, AgreeResponse, LegalDocumentView, LegalVersions
 from app.core.legal.service import LegalService
+from app.core.problem import problem_responses
 
 legal_router = APIRouter(prefix="/legal", tags=["legal"])
 
@@ -67,7 +68,11 @@ def _legal_document_response(
     return _apply_cache_headers(etag, request, response) or view
 
 
-@legal_router.get("/terms", response_model=LegalDocumentView)
+@legal_router.get(
+    "/terms",
+    response_model=LegalDocumentView,
+    responses=problem_responses(404, 500),
+)
 async def get_legal_terms(
     request: Request,
     response: Response,
@@ -78,7 +83,11 @@ async def get_legal_terms(
     return _legal_document_response(view, request, response)
 
 
-@legal_router.get("/privacy", response_model=LegalDocumentView)
+@legal_router.get(
+    "/privacy",
+    response_model=LegalDocumentView,
+    responses=problem_responses(404, 500),
+)
 async def get_legal_privacy(
     request: Request,
     response: Response,
@@ -89,7 +98,11 @@ async def get_legal_privacy(
     return _legal_document_response(view, request, response)
 
 
-@legal_router.get("/version", response_model=LegalVersions)
+@legal_router.get(
+    "/version",
+    response_model=LegalVersions,
+    responses=problem_responses(500),
+)
 async def get_legal_version(
     request: Request,
     response: Response,
@@ -104,7 +117,11 @@ async def get_legal_version(
     return _apply_cache_headers(etag, request, response) or versions
 
 
-@legal_router.post("/agree", response_model=AgreeResponse)
+@legal_router.post(
+    "/agree",
+    response_model=AgreeResponse,
+    responses=problem_responses(400, 401, 500),
+)
 async def agree_legal_terms(
     body: AgreeRequest,
     user: Annotated[User, Depends(current_user)],

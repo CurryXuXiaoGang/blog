@@ -21,12 +21,17 @@ from app.core.auth.schemas import (
 )
 from app.core.auth.service import AuthService
 from app.core.auth.tokens import TokenPair
+from app.core.problem import problem_responses
 
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
 users_router = APIRouter(prefix="/users", tags=["users"])
 
 
-@auth_router.post("/email/send-code", response_model=SendCodeResponse)
+@auth_router.post(
+    "/email/send-code",
+    response_model=SendCodeResponse,
+    responses=problem_responses(400, 409, 429, 500, 503),
+)
 async def send_code(
     body: SendCodeRequest,
     _rate_limit: Annotated[None, Depends(enforce_source_rate_limit)],
@@ -40,7 +45,12 @@ async def send_code(
     return SendCodeResponse(resend_after_seconds=resend_after_seconds)
 
 
-@auth_router.post("/register", response_model=AuthResponse, status_code=201)
+@auth_router.post(
+    "/register",
+    response_model=AuthResponse,
+    status_code=201,
+    responses=problem_responses(400, 409, 429, 500),
+)
 async def register(
     body: RegisterRequest,
     _rate_limit: Annotated[None, Depends(enforce_source_rate_limit)],
@@ -66,7 +76,11 @@ async def register(
     )
 
 
-@auth_router.post("/login", response_model=AuthResponse)
+@auth_router.post(
+    "/login",
+    response_model=AuthResponse,
+    responses=problem_responses(400, 401, 429, 500),
+)
 async def login(
     body: LoginRequest,
     _rate_limit: Annotated[None, Depends(enforce_source_rate_limit)],
@@ -93,7 +107,12 @@ async def login(
     )
 
 
-@auth_router.post("/refresh", response_model=RefreshResponse, status_code=201)
+@auth_router.post(
+    "/refresh",
+    response_model=RefreshResponse,
+    status_code=201,
+    responses=problem_responses(400, 401, 500),
+)
 async def refresh(
     body: RefreshRequest,
     service: Annotated[AuthService, Depends(get_auth_service)],
@@ -113,7 +132,11 @@ async def refresh(
     )
 
 
-@auth_router.post("/logout", response_model=LogoutResponse)
+@auth_router.post(
+    "/logout",
+    response_model=LogoutResponse,
+    responses=problem_responses(500),
+)
 async def logout() -> LogoutResponse:
     """Sign out.
 
@@ -123,7 +146,11 @@ async def logout() -> LogoutResponse:
     return LogoutResponse(success=True)
 
 
-@users_router.get("/me", response_model=MeResponse)
+@users_router.get(
+    "/me",
+    response_model=MeResponse,
+    responses=problem_responses(401, 500),
+)
 async def get_me(
     user: Annotated[User, Depends(current_user)],
     response: Response,

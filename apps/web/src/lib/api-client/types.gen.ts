@@ -74,16 +74,6 @@ export type AuthUser = {
 };
 
 /**
- * HTTPValidationError
- */
-export type HttpValidationError = {
-    /**
-     * Detail
-     */
-    detail?: Array<ValidationError>;
-};
-
-/**
  * LegalDocumentView
  *
  * Response body for GET /api/v1/legal/terms and GET /api/v1/legal/privacy.
@@ -172,6 +162,46 @@ export type MeResponse = {
 };
 
 /**
+ * ProblemDetails
+ *
+ * RFC 9457 problem detail schema used by all error responses.
+ */
+export type ProblemDetails = {
+    /**
+     * Detail
+     */
+    detail: string;
+    /**
+     * Error
+     */
+    error: string;
+    /**
+     * Message
+     */
+    message: string | Array<string>;
+    /**
+     * Retryafterseconds
+     */
+    retryAfterSeconds?: number | null;
+    /**
+     * Status
+     */
+    status: number;
+    /**
+     * Statuscode
+     */
+    statusCode: number;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Type
+     */
+    type: string;
+};
+
+/**
  * RefreshRequest
  *
  * Request body for ``POST /api/v1/auth/refresh``.
@@ -247,34 +277,6 @@ export type SendCodeResponse = {
     resendAfterSeconds: number;
 };
 
-/**
- * ValidationError
- */
-export type ValidationError = {
-    /**
-     * Context
-     */
-    ctx?: {
-        [key: string]: unknown;
-    };
-    /**
-     * Input
-     */
-    input?: unknown;
-    /**
-     * Location
-     */
-    loc: Array<string | number>;
-    /**
-     * Message
-     */
-    msg: string;
-    /**
-     * Error Type
-     */
-    type: string;
-};
-
 export type SendCodeData = {
     body: SendCodeRequest;
     path?: never;
@@ -284,9 +286,25 @@ export type SendCodeData = {
 
 export type SendCodeErrors = {
     /**
-     * Validation Error
+     * Bad Request
      */
-    422: HttpValidationError;
+    400: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
 };
 
 export type SendCodeError = SendCodeErrors[keyof SendCodeErrors];
@@ -309,9 +327,21 @@ export type LoginData = {
 
 export type LoginErrors = {
     /**
-     * Validation Error
+     * Bad Request
      */
-    422: HttpValidationError;
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
 };
 
 export type LoginError = LoginErrors[keyof LoginErrors];
@@ -332,6 +362,15 @@ export type LogoutData = {
     url: '/api/v1/auth/logout';
 };
 
+export type LogoutErrors = {
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type LogoutError = LogoutErrors[keyof LogoutErrors];
+
 export type LogoutResponses = {
     /**
      * Successful Response
@@ -350,9 +389,17 @@ export type RefreshData = {
 
 export type RefreshErrors = {
     /**
-     * Validation Error
+     * Bad Request
      */
-    422: HttpValidationError;
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
 };
 
 export type RefreshError = RefreshErrors[keyof RefreshErrors];
@@ -375,9 +422,21 @@ export type RegisterData = {
 
 export type RegisterErrors = {
     /**
-     * Validation Error
+     * Bad Request
      */
-    422: HttpValidationError;
+    400: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
 };
 
 export type RegisterError = RegisterErrors[keyof RegisterErrors];
@@ -400,9 +459,17 @@ export type AgreeLegalTermsData = {
 
 export type AgreeLegalTermsErrors = {
     /**
-     * Validation Error
+     * Bad Request
      */
-    422: HttpValidationError;
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
 };
 
 export type AgreeLegalTermsError = AgreeLegalTermsErrors[keyof AgreeLegalTermsErrors];
@@ -423,6 +490,19 @@ export type GetLegalPrivacyData = {
     url: '/api/v1/legal/privacy';
 };
 
+export type GetLegalPrivacyErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type GetLegalPrivacyError = GetLegalPrivacyErrors[keyof GetLegalPrivacyErrors];
+
 export type GetLegalPrivacyResponses = {
     /**
      * Successful Response
@@ -438,6 +518,19 @@ export type GetLegalTermsData = {
     query?: never;
     url: '/api/v1/legal/terms';
 };
+
+export type GetLegalTermsErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type GetLegalTermsError = GetLegalTermsErrors[keyof GetLegalTermsErrors];
 
 export type GetLegalTermsResponses = {
     /**
@@ -455,6 +548,15 @@ export type GetLegalVersionData = {
     url: '/api/v1/legal/version';
 };
 
+export type GetLegalVersionErrors = {
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type GetLegalVersionError = GetLegalVersionErrors[keyof GetLegalVersionErrors];
+
 export type GetLegalVersionResponses = {
     /**
      * Successful Response
@@ -470,6 +572,19 @@ export type GetMeData = {
     query?: never;
     url: '/api/v1/users/me';
 };
+
+export type GetMeErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Internal Server Error
+     */
+    500: ProblemDetails;
+};
+
+export type GetMeError = GetMeErrors[keyof GetMeErrors];
 
 export type GetMeResponses = {
     /**

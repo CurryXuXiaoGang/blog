@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AgreeLegalTermsData, AgreeLegalTermsErrors, AgreeLegalTermsResponses, GetLegalPrivacyData, GetLegalPrivacyResponses, GetLegalTermsData, GetLegalTermsResponses, GetLegalVersionData, GetLegalVersionResponses, GetMeData, GetMeResponses, HealthzData, HealthzResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutResponses, ReadyzData, ReadyzResponses, RefreshData, RefreshErrors, RefreshResponses, RegisterData, RegisterErrors, RegisterResponses, SendCodeData, SendCodeErrors, SendCodeResponses } from './types.gen';
+import type { AgreeLegalTermsData, AgreeLegalTermsErrors, AgreeLegalTermsResponses, GetLegalPrivacyData, GetLegalPrivacyErrors, GetLegalPrivacyResponses, GetLegalTermsData, GetLegalTermsErrors, GetLegalTermsResponses, GetLegalVersionData, GetLegalVersionErrors, GetLegalVersionResponses, GetMeData, GetMeErrors, GetMeResponses, HealthzData, HealthzResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, ReadyzData, ReadyzResponses, RefreshData, RefreshErrors, RefreshResponses, RegisterData, RegisterErrors, RegisterResponses, SendCodeData, SendCodeErrors, SendCodeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -59,7 +59,7 @@ export const login = <ThrowOnError extends boolean = false>(options: Options<Log
  * Stateless — always succeeds.  The client is responsible for discarding
  * stored tokens.  No token is required; no server-side state is changed.
  */
-export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, unknown, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, unknown, ThrowOnError>({ url: '/api/v1/auth/logout', ...options });
+export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, LogoutErrors, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, LogoutErrors, ThrowOnError>({ url: '/api/v1/auth/logout', ...options });
 
 /**
  * Refresh
@@ -114,21 +114,21 @@ export const agreeLegalTerms = <ThrowOnError extends boolean = false>(options: O
  *
  * Return the currently active privacy-policy document.
  */
-export const getLegalPrivacy = <ThrowOnError extends boolean = false>(options?: Options<GetLegalPrivacyData, ThrowOnError>): RequestResult<GetLegalPrivacyResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetLegalPrivacyResponses, unknown, ThrowOnError>({ url: '/api/v1/legal/privacy', ...options });
+export const getLegalPrivacy = <ThrowOnError extends boolean = false>(options?: Options<GetLegalPrivacyData, ThrowOnError>): RequestResult<GetLegalPrivacyResponses, GetLegalPrivacyErrors, ThrowOnError> => (options?.client ?? client).get<GetLegalPrivacyResponses, GetLegalPrivacyErrors, ThrowOnError>({ url: '/api/v1/legal/privacy', ...options });
 
 /**
  * Get Legal Terms
  *
  * Return the currently active terms-of-service document.
  */
-export const getLegalTerms = <ThrowOnError extends boolean = false>(options?: Options<GetLegalTermsData, ThrowOnError>): RequestResult<GetLegalTermsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetLegalTermsResponses, unknown, ThrowOnError>({ url: '/api/v1/legal/terms', ...options });
+export const getLegalTerms = <ThrowOnError extends boolean = false>(options?: Options<GetLegalTermsData, ThrowOnError>): RequestResult<GetLegalTermsResponses, GetLegalTermsErrors, ThrowOnError> => (options?.client ?? client).get<GetLegalTermsResponses, GetLegalTermsErrors, ThrowOnError>({ url: '/api/v1/legal/terms', ...options });
 
 /**
  * Get Legal Version
  *
  * Return the active version identifiers for all legal documents.
  */
-export const getLegalVersion = <ThrowOnError extends boolean = false>(options?: Options<GetLegalVersionData, ThrowOnError>): RequestResult<GetLegalVersionResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetLegalVersionResponses, unknown, ThrowOnError>({ url: '/api/v1/legal/version', ...options });
+export const getLegalVersion = <ThrowOnError extends boolean = false>(options?: Options<GetLegalVersionData, ThrowOnError>): RequestResult<GetLegalVersionResponses, GetLegalVersionErrors, ThrowOnError> => (options?.client ?? client).get<GetLegalVersionResponses, GetLegalVersionErrors, ThrowOnError>({ url: '/api/v1/legal/version', ...options });
 
 /**
  * Get Me
@@ -137,7 +137,7 @@ export const getLegalVersion = <ThrowOnError extends boolean = false>(options?: 
  *
  * Sets ``Cache-Control: no-store`` to prevent caching of authenticated data.
  */
-export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, unknown, ThrowOnError>({ url: '/api/v1/users/me', ...options });
+export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, GetMeErrors, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, GetMeErrors, ThrowOnError>({ url: '/api/v1/users/me', ...options });
 
 /**
  * Healthz
