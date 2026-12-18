@@ -6,7 +6,12 @@ from typing import ClassVar
 class DomainError(Exception):
     """Base class for all domain-level errors with an HTTP status code."""
 
-    status_code: ClassVar[int]
+    status_code: ClassVar[int]  # subclasses must set this
+
+    def __init_subclass__(cls, **kw: object) -> None:
+        super().__init_subclass__(**kw)
+        if not hasattr(cls, "status_code"):
+            raise TypeError(f"{cls.__name__} must define status_code")
 
     def __init__(
         self,

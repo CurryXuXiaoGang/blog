@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from app.core.config import Settings
 from app.core.db.session import create_session_factory, dispose_session_factory
-from app.core.errors import TooManyRequestsError, UnauthorizedError
+from app.core.errors import DomainError, TooManyRequestsError, UnauthorizedError
 from app.main import create_app
 
 
@@ -115,6 +115,14 @@ async def test_接口错误格式__未预期的服务端错误(client: AsyncClie
         assert "Traceback" not in header_val
         assert "SELECT" not in header_val
         assert "db.internal" not in header_val
+
+
+def test_domain_error__子类缺少status_code时报错() -> None:
+    """DomainError subclass without status_code must fail at class-definition time."""
+    with pytest.raises(TypeError):
+
+        class _Broken(DomainError):
+            pass
 
 
 async def test_接口错误格式__既有的readyz不受影响() -> None:
