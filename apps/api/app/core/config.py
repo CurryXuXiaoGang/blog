@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     jwt_access_secret: SecretStr | None = None
     jwt_refresh_secret: SecretStr | None = None
 
+    # JWT token lifetimes
+    jwt_access_ttl_seconds: int = 7200
+    jwt_refresh_ttl_seconds: int = 2592000
+
     # Email settings
     mail_backend: Literal["ses", "console"] = "ses"
     ses_region: str = "ap-southeast-1"

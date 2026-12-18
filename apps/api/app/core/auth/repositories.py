@@ -60,6 +60,11 @@ class UserRepository:
         result = await session.execute(select(User).where(User.email == email))
         return result.scalar_one_or_none()
 
+    @staticmethod
+    async def add(session: AsyncSession, user: User) -> None:
+        """Add *user* to the session for insertion (no commit)."""
+        session.add(user)
+
 
 class VerificationCodeRepository:
     """Data access for the ``auth_verification_codes`` table.
@@ -131,3 +136,54 @@ class VerificationCodeRepository:
             select(VerificationCode).where(VerificationCode.id == code_id)
         )
         return result.scalar_one_or_none()
+
+    @staticmethod
+    async def latest(session: AsyncSession, email: str, purpose: str) -> VerificationCode | None:
+        """Return the most-recently created code for *email*+*purpose*, or ``None``."""
+        result = await session.execute(
+            select(VerificationCode)
+            .where(VerificationCode.email == email, VerificationCode.purpose == purpose)
+            .order_by(VerificationCode.created_at.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    @staticmethod
+    async def claim_attempt(session: AsyncSession, code_id: UUID, now: datetime) -> bool:
+        """Atomically increment the attempt counter if the code is still claimable.
+
+        A code is claimable when it is unconsumed, unexpired, and has fewer than
+        ``MAX_ATTEMPTS`` (5) prior attempts.  Returns ``True`` if the row was
+        updated (attempt slot claimed), ``False`` otherwise.
+        """
+        result = await session.execute(
+            text(
+                "UPDATE auth_verification_codes "
+                "SET attempts = attempts + 1, updated_at = :now "
+                "WHERE id = :id "
+                "  AND consumed_at IS NULL "
+                "  AND expires_at > :now "
+                "  AND attempts < 5 "
+                "RETURNING id"
+            ),
+            {"id": code_id, "now": now},
+        )
+        return result.fetchone() is not None
+
+    @staticmethod
+    async def consume(session: AsyncSession, code_id: UUID, now: datetime) -> bool:
+        """Mark the code as consumed at *now*.
+
+        Returns ``True`` if the row was updated (was not already consumed),
+        ``False`` if the code had already been consumed.
+        """
+        result = await session.execute(
+            text(
+                "UPDATE auth_verification_codes "
+                "SET consumed_at = :now, updated_at = :now "
+                "WHERE id = :id AND consumed_at IS NULL "
+                "RETURNING id"
+            ),
+            {"id": code_id, "now": now},
+        )
+        return result.fetchone() is not None

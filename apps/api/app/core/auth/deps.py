@@ -6,9 +6,11 @@ from typing import Annotated
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth.passwords import PasswordHasher, get_hasher
 from app.core.auth.ratelimit import SourceRateLimiter, extract_source_address
 from app.core.auth.repositories import UserRepository, VerificationCodeRepository
 from app.core.auth.service import AuthService, VerificationCodeService
+from app.core.auth.tokens import TokenService
 from app.core.auth.verification import generate_code
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings
@@ -87,13 +89,32 @@ async def get_verification_code_service(
     )
 
 
+def get_token_service(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_app_settings)],
+    clock: Annotated[Clock, Depends(get_clock)],
+) -> TokenService:
+    """Build a ``TokenService`` for the current request."""
+    return TokenService(
+        keys=request.app.state.auth_keys,
+        settings=settings,
+        clock=clock,
+    )
+
+
 async def get_auth_service(
     session: Annotated[AsyncSession, Depends(get_session)],
     code_service: Annotated[VerificationCodeService, Depends(get_verification_code_service)],
+    hasher: Annotated[PasswordHasher, Depends(get_hasher)],
+    token_service: Annotated[TokenService, Depends(get_token_service)],
+    clock: Annotated[Clock, Depends(get_clock)],
 ) -> AuthService:
     """Build an ``AuthService`` for the current request."""
     return AuthService(
         session=session,
         user_repo=UserRepository(),
         code_service=code_service,
+        hasher=hasher,
+        token_service=token_service,
+        clock=clock,
     )

@@ -18,3 +18,29 @@ class SendCodeResponse(CamelModel):
     """Response body for a successful send-code request."""
 
     resend_after_seconds: int
+
+
+class RegisterRequest(CamelModel):
+    """Request body for ``POST /api/v1/auth/register``."""
+
+    email: str = Field(..., max_length=320)
+    code: str = Field(..., max_length=16)
+    password: str = Field(..., max_length=256)
+
+
+class AuthUser(CamelModel):
+    """User summary returned in authentication responses."""
+
+    id: str
+    nickname: str
+    avatar_url: str | None
+    timezone: str
+
+
+class AuthResponse(CamelModel):
+    """Response body for ``POST /api/v1/auth/register`` and login."""
+
+    access_token: str
+    refresh_token: str
+    is_new: bool
+    user: AuthUser

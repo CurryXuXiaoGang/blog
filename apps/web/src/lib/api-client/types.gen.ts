@@ -5,6 +5,51 @@ export type ClientOptions = {
 };
 
 /**
+ * AuthResponse
+ *
+ * Response body for ``POST /api/v1/auth/register`` and login.
+ */
+export type AuthResponse = {
+    /**
+     * Accesstoken
+     */
+    accessToken: string;
+    /**
+     * Isnew
+     */
+    isNew: boolean;
+    /**
+     * Refreshtoken
+     */
+    refreshToken: string;
+    user: AuthUser;
+};
+
+/**
+ * AuthUser
+ *
+ * User summary returned in authentication responses.
+ */
+export type AuthUser = {
+    /**
+     * Avatarurl
+     */
+    avatarUrl: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Nickname
+     */
+    nickname: string;
+    /**
+     * Timezone
+     */
+    timezone: string;
+};
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -12,6 +57,26 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * RegisterRequest
+ *
+ * Request body for ``POST /api/v1/auth/register``.
+ */
+export type RegisterRequest = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Password
+     */
+    password: string;
 };
 
 /**
@@ -94,6 +159,31 @@ export type SendCodeResponses = {
 };
 
 export type SendCodeResponse2 = SendCodeResponses[keyof SendCodeResponses];
+
+export type RegisterData = {
+    body: RegisterRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/register';
+};
+
+export type RegisterErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RegisterError = RegisterErrors[keyof RegisterErrors];
+
+export type RegisterResponses = {
+    /**
+     * Successful Response
+     */
+    201: AuthResponse;
+};
+
+export type RegisterResponse = RegisterResponses[keyof RegisterResponses];
 
 export type HealthzData = {
     body?: never;
