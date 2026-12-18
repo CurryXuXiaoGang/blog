@@ -82,7 +82,7 @@
 
 | 项 | 值 |
 |---|---|
-| **落地状态** | **已落地**（`chore-bootstrap-site`，2026-12-18）：`make check` 与 `make e2e` 在提交 `9a4f8e2` 上均通过，并在该提交的干净克隆上再次通过；`make dev`、`make migrate`、`make api-client` 也已在最终树上（`d0339f7`，`POSTGRES_PORT=5433`）重跑通过。证据（命令、输出、提交）见 `openspec/changes/chore-bootstrap-site/verification.md` 的「待补跑执行记录」。`9a4f8e2` 之后只有文档与证据提交，不影响这两条命令。基线维护人对本次回填的评审仍待进行 |
+| **落地状态** | **已落地**（`chore-bootstrap-site`，2026-12-18）：`make check` 与 `make e2e` 在提交 `9a4f8e2` 上均通过，并在该提交的干净克隆上再次通过；`make dev`、`make migrate`、`make api-client` 也已在最终树上（`d0339f7`，`POSTGRES_PORT=5433`）重跑通过。证据（命令、输出、提交）见 `openspec/changes/chore-bootstrap-site/verification.md` 的「待补跑执行记录」。`9a4f8e2` 之后只有文档与证据提交，不影响这两条命令。基线维护人（curry）已于 2026-12-18 评审通过本次回填 |
 
 > `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）已实现上述命令。`chore-bootstrap-infra`（Terraform 与部署流水线）将实现 §1 中的基础设施部分，届时 §8 的发布流程才完整落地。
 

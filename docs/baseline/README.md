@@ -9,7 +9,7 @@
 | docs/baseline/arch.md | 技术栈、分层、编码与测试规范、NFR、命令 | design、tasks、plan、apply、verify | rules + operations + Baseline Compliance + 代码评审 / CI | 架构负责人 |
 | docs/baseline/design.md | 视觉与交互、组件、可访问性 | 涉及界面的 specs、design、apply、verify | rules + Baseline Compliance + 设计走查 | 设计负责人 |
 
-> 当前状态：`chore-bootstrap-site` 已回填 `arch.md` §2 的命令与「本地环境前置」，并把「落地状态」改为「已落地」（2026-12-18）：`make check` 与 `make e2e` 在提交 `9a4f8e2` 上通过，也在该提交的干净克隆上通过。`arch.md` 中其余遗留事项（成本上限、AI 供应商等）不影响当前 apply 与 verify 阶段的使用。基线维护人对本次回填的评审仍待进行。
+> 当前状态：`chore-bootstrap-site` 已回填 `arch.md` §2 的命令与「本地环境前置」，并把「落地状态」改为「已落地」（2026-12-18）：`make check` 与 `make e2e` 在提交 `9a4f8e2` 上通过，也在该提交的干净克隆上通过。`arch.md` 中其余遗留事项（成本上限、AI 供应商等）不影响当前 apply 与 verify 阶段的使用。基线维护人（curry）已于 2026-12-18 评审通过本次回填。
 
 ## 使用规则
 1. Agent 生成或评审产物前先读本索引，只读与当前产物相关的基线。

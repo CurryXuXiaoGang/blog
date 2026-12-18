@@ -34,7 +34,7 @@
 
 ## 7. 基线回填与交接
 
-- [ ] 7.1 回填 docs/baseline/arch.md §2、§3、docs/baseline/design.md 遗留事项、docs/baseline/README.md 当前状态，并在根 README.md 补「本地开发」步骤；arch.md §2 的 `make dev`、`make e2e` 两行按已批准的偏离改写（去掉 SQS 模拟、MinIO、worker 与邮件捕获工具，注明验证码邮件由后端打印、仅 `APP_ENV=local` 允许、生产拒绝启动）（Req: arch.md §2 落地状态说明；sdd-standard §1；design.md D5、D6、D18；Verify: 写入基线的每条命令都在 verification.md 有本 change 的运行记录；「落地状态」仅在 `make check` 与 `make e2e` 通过之后改为「已落地」；基线维护人评审通过）
+- [x] 7.1 回填 docs/baseline/arch.md §2、§3、docs/baseline/design.md 遗留事项、docs/baseline/README.md 当前状态，并在根 README.md 补「本地开发」步骤；arch.md §2 的 `make dev`、`make e2e` 两行按已批准的偏离改写（去掉 SQS 模拟、MinIO、worker 与邮件捕获工具，注明验证码邮件由后端打印、仅 `APP_ENV=local` 允许、生产拒绝启动）（Req: arch.md §2 落地状态说明；sdd-standard §1；design.md D5、D6、D18；Verify: 写入基线的每条命令都在 verification.md 有本 change 的运行记录；「落地状态」仅在 `make check` 与 `make e2e` 通过之后改为「已落地」；基线维护人评审通过）
 - [x] 7.2 逐项核对 22 个占位符的最终值并写入 verification.md 的「占位符交接」（Req: add-account-auth-api 与 add-account-registration-login 各自 plan.md 的占位符表；Verify: 每项给出命令与输出或文件路径；与 design.md 交接表不一致的，回改 design.md 并注明；✗ 与 ◐ 项写明由哪个 change 完成）
 
 ## Workflow follow-up

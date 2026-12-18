@@ -9,6 +9,8 @@
 
 时间：2026-12-17。分支：`feature/chore-bootstrap-site`，写入本节前的提交：`bc4119f`（工作区干净）。是否新上下文：否（这是 apply 会话，不是 verify）。
 
+**2026-12-18（晚些时候）更新：基线维护人（owner，curry）评审通过本次对 `docs/baseline/` 的改动，tasks.md 7.1 已勾选，14 条全部勾选；评审里有意留下的 Minor 项 owner 决定不返工、留待以后（design.md D20.20）。见下面的「6. 基线维护人评审」与 `## Human Acceptance`。**
+
 **2026-12-18 更新：Docker VM 已信任企业 CA，「待补跑清单」全部补跑通过（见「待补跑执行记录」），`make check`、`make e2e` 在最终提交 `9a4f8e2` 与干净克隆上都通过；tasks.md 14 条里 13 条已勾选，只有 7.1（基线维护人评审，人工）留给 owner。** 补跑中发现并修复了一个缺陷（`e2e.sh` 对 SIGTERM 留下孤儿 Web 服务）。下面的 §1–§5 是 2026-12-17 apply 结束时的快照，保留原样作历史记录。
 
 本节是 apply 结束时的汇总；各 Task 的原始命令与输出在下面各小节。**结论先说清楚：tasks.md 14 条里 9 条已勾选（1.1、2.1、2.2、3.1、3.2、3.3、4.1、4.2、6.2），5 条有意不勾选（5.1、5.2、6.1、7.1、7.2）**，原因是 Docker VM 无法拉取镜像（企业 TLS 检查 CA 不被 VM 信任），涉及镜像构建与 `make e2e` 的验证项暂时无法完成，这些项集中记在本节末尾与「待补跑清单」。
@@ -98,9 +100,21 @@ make: *** [build] Error 1
 
 #### 5. 未完成项（2026-12-18 更新）
 
-- tasks.md 的 5.1、5.2、6.1、7.2 已在补跑后勾选；7.1 的基线维护人评审是人工项，仍待 owner。
+- tasks.md 的 5.1、5.2、6.1、7.2 已在补跑后勾选；7.1 已在 owner（基线维护人）2026-12-18 评审通过后勾选，见「6. 基线维护人评审」。
 - `ci.yml` 三个 job 在 PR 上的真实运行；合并前取得。
 - 2026-12-17 的快照里写的「5.1、5.2、6.1、7.1、7.2 未勾选」与「落地状态为中间状态」已不再成立，见上面的 2026-12-18 更新。
+
+#### 6. 基线维护人评审（tasks 7.1，2026-12-18）
+
+7.1 的验证条款里有一条「基线维护人评审通过」，这是人工项。结论由 owner 在 Orca item 3 上答复，协调者在派发任务时转述给我；我没有独立核实答复的原文，下面按转述如实记录。
+
+- 评审人：owner。`docs/baseline/arch.md` 与 `docs/baseline/design.md` 的文件头都写着维护人为 curry，owner 即该基线的维护人。
+- 时间：2026-12-18。
+- 评审对象：本 change 对基线文档的改动，即 `docs/baseline/arch.md`（§2 命令表、「单个测试的运行方式」「本地环境前置」、§3 目录示例、「落地状态」）、`docs/baseline/design.md`（遗留事项）、`docs/baseline/README.md`（当前状态）。评审依据是这些改动本身（提交 `8224324`、`a11797e`，及之后 `d0339f7`、`696171b` 对「落地状态」与证据指针的修订）。
+- 结论：通过。转述的原话：「基线文档的改动已看过，通过（作为基线维护人评审 7.1）。」
+- 范围之外：这次答复只涉及基线文档。它不是对代码的人工 review，也不是对运行结果的人工验收；根 `README.md` 的「本地开发」小节没有被单独提到。
+- 同一次答复的第二条：「评审里有意留下的 Minor 项不返工，以后再说。」已记入 design.md D20.20，那些 Minor 项（`e2e.sh` 里重复安装 Chromium、`.gitattributes` 只管 `*.sh`、CI 不加依赖缓存、`apps/web` 开发依赖的 `^` 范围、`z-index: 999`、浮动的 `python:3.14-slim`、`start_postgres` 的宽泛 `except`、`_service_block` 不去 CR）保持现状。
+- 随之做的改动：tasks.md 勾选 7.1；`arch.md`「落地状态」与 `docs/baseline/README.md`「当前状态」里「评审仍待进行」改为「已于 2026-12-18 评审通过」。
 
 ### Task 1（tasks 1.1）
 
@@ -2202,7 +2216,7 @@ openspec validate --archived → No archived changes found.
 | 9 | 拆栈验证：故意失败的用例、SIGINT、SIGTERM（含只发给脚本 PID）、经 `make` 的 SIGINT | 每种情况之后无残留；补跑中发现并修复了 SIGTERM 孤儿缺陷 |
 | 10 | `docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE"` | 输出含 `Application startup complete.`（占位符 #22 的读取机制） |
 | 11 | 占位符收尾 | #14、#21 改为 ✅，#22 的读取机制为 ✅（整行仍是 ◐，邮件块格式与取码方法由 add-account-auth-api 完成） |
-| 12 | 落地状态与勾选 | arch.md「落地状态」改为已落地（验证提交 `9a4f8e2`）；tasks.md 勾选 5.1、5.2、6.1、7.2；7.1 留给基线维护人评审；`gitleaks` 重跑见本节末尾 |
+| 12 | 落地状态与勾选 | arch.md「落地状态」改为已落地（验证提交 `9a4f8e2`）；tasks.md 勾选 5.1、5.2、6.1、7.2；7.1 经基线维护人评审通过后于 2026-12-18 勾选（见「6. 基线维护人评审」）；`gitleaks` 重跑见本节末尾 |
 
 ### 待补跑执行记录（2026-12-18，Docker VM 已信任企业 CA）
 
@@ -2784,3 +2798,11 @@ Generating static pages using 4 workers (3/3)
 
 ## Human Acceptance
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
+
+本 change 是工程骨架，没有面向最终用户的功能；已经发生的人工环节只有基线维护人对基线文档改动的评审：
+
+| 验收人 | 时间 | 步骤 | 结论 |
+|---|---|---|---|
+| owner（curry，`arch.md` 与 `design.md` 基线的维护人） | 2026-12-18 | 阅读本 change 对 `docs/baseline/arch.md`、`docs/baseline/design.md`、`docs/baseline/README.md` 的改动 | 通过（对应 tasks.md 7.1）。结论由协调者转述，原文未独立核实 |
+
+没有发生的人工环节：对代码的人工 review，对运行结果（`make dev` 的界面、`make e2e` 等）的人工验收。需要时由 owner 在进入 G3 之前决定是否补做，见 OpenSpec Verify 小节的说明。
