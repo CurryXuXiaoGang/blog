@@ -229,6 +229,38 @@ async def test_接口来源限流__其他接口不计入限额(app: Any, api: Ap
 
 
 # ---------------------------------------------------------------------------
+# 版本接口缓存
+# ---------------------------------------------------------------------------
+
+
+async def test_legal__版本接口带ETag且支持304(app: Any, api: Api) -> None:
+    from app.core.legal.service import publish_seed_documents
+
+    # First response must carry Cache-Control and ETag
+    r = await api.get(VERSION_ENDPOINT)
+    assert r.status_code == 200
+    assert "public" in r.headers.get("cache-control", "")
+    etag = r.headers.get("etag")
+    assert etag is not None, "GET /legal/version must respond with an ETag"
+
+    # Conditional GET with the same ETag -> 304 with empty body
+    r2 = await api.get(VERSION_ENDPOINT, headers={"if-none-match": etag})
+    assert r2.status_code == 304
+    assert r2.content == b""
+
+    # If-None-Match: * -> 304
+    r3 = await api.get(VERSION_ENDPOINT, headers={"if-none-match": "*"})
+    assert r3.status_code == 304
+
+    # After publishing a new version the old ETag no longer matches -> 200 with a different ETag
+    await publish_seed_documents(app.state.session_factory, version="2026-12-10")
+    r4 = await api.get(VERSION_ENDPOINT, headers={"if-none-match": etag})
+    assert r4.status_code == 200, "New version must bust the ETag (expected 200, not 304)"
+    new_etag = r4.headers.get("etag")
+    assert new_etag != etag, "ETag must change after version upgrade"
+
+
+# ---------------------------------------------------------------------------
 # 协议文档表
 # ---------------------------------------------------------------------------
 

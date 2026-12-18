@@ -32,5 +32,8 @@ async def test_协议文档表__发布失败只记日志不抛出(caplog: pytest
 
     for rec in our_records:
         msg = rec.getMessage()
+        assert "OperationalError" in msg, (
+            f"Warning must name the exception type 'OperationalError'; got: {msg!r}"
+        )
         assert "pass" not in msg, f"Connection-string password leaked in log message: {msg!r}"
         assert db_url not in msg, f"Full connection URL leaked in log message: {msg!r}"

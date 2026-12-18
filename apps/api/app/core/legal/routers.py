@@ -27,6 +27,23 @@ def _make_etag(version: str, html: str) -> str:
     return f'"{digest}"'
 
 
+def _apply_cache_headers(
+    etag: str,
+    request: Request,
+    response: Response,
+) -> Response | None:
+    """Return a 304 Response when If-None-Match matches, else set headers and return None."""
+    if_none_match = request.headers.get("if-none-match")
+    if if_none_match and (if_none_match == etag or if_none_match == "*"):
+        return Response(
+            status_code=304,
+            headers={"Cache-Control": _CACHE_CONTROL, "ETag": etag},
+        )
+    response.headers["Cache-Control"] = _CACHE_CONTROL
+    response.headers["ETag"] = etag
+    return None
+
+
 async def get_legal_service(
     session: Annotated[AsyncSession, Depends(get_session)],
     clock: Annotated[Clock, Depends(get_clock)],
@@ -47,15 +64,7 @@ def _legal_document_response(
 ) -> LegalDocumentView | Response:
     """Apply ETag / 304 logic and set cache headers for a legal document response."""
     etag = _make_etag(view.version, view.html)
-    if_none_match = request.headers.get("if-none-match")
-    if if_none_match and (if_none_match == etag or if_none_match == "*"):
-        return Response(
-            status_code=304,
-            headers={"Cache-Control": _CACHE_CONTROL, "ETag": etag},
-        )
-    response.headers["Cache-Control"] = _CACHE_CONTROL
-    response.headers["ETag"] = etag
-    return view
+    return _apply_cache_headers(etag, request, response) or view
 
 
 @legal_router.get("/terms", response_model=LegalDocumentView)
@@ -82,12 +91,17 @@ async def get_legal_privacy(
 
 @legal_router.get("/version", response_model=LegalVersions)
 async def get_legal_version(
+    request: Request,
     response: Response,
     service: Annotated[LegalService, Depends(get_legal_service)],
-) -> LegalVersions:
+) -> LegalVersions | Response:
     """Return the active version identifiers for all legal documents."""
-    response.headers["Cache-Control"] = _CACHE_CONTROL
-    return await service.get_versions()
+    versions = await service.get_versions()
+    etag_digest = sha256(
+        f"{versions.terms_version or ''}\n{versions.privacy_version or ''}".encode()
+    ).hexdigest()
+    etag = f'"{etag_digest}"'
+    return _apply_cache_headers(etag, request, response) or versions
 
 
 @legal_router.post("/agree", response_model=AgreeResponse)
