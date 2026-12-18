@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetMeData, GetMeResponses, HealthzData, HealthzResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutResponses, ReadyzData, ReadyzResponses, RefreshData, RefreshErrors, RefreshResponses, RegisterData, RegisterErrors, RegisterResponses, SendCodeData, SendCodeErrors, SendCodeResponses } from './types.gen';
+import type { AgreeLegalTermsData, AgreeLegalTermsErrors, AgreeLegalTermsResponses, GetLegalPrivacyData, GetLegalPrivacyResponses, GetLegalTermsData, GetLegalTermsResponses, GetLegalVersionData, GetLegalVersionResponses, GetMeData, GetMeResponses, HealthzData, HealthzResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutResponses, ReadyzData, ReadyzResponses, RefreshData, RefreshErrors, RefreshResponses, RegisterData, RegisterErrors, RegisterResponses, SendCodeData, SendCodeErrors, SendCodeResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -94,6 +94,41 @@ export const register = <ThrowOnError extends boolean = false>(options: Options<
         ...options.headers
     }
 });
+
+/**
+ * Agree Legal Terms
+ *
+ * Record the authenticated user's consent to the specified terms version.
+ */
+export const agreeLegalTerms = <ThrowOnError extends boolean = false>(options: Options<AgreeLegalTermsData, ThrowOnError>): RequestResult<AgreeLegalTermsResponses, AgreeLegalTermsErrors, ThrowOnError> => (options.client ?? client).post<AgreeLegalTermsResponses, AgreeLegalTermsErrors, ThrowOnError>({
+    url: '/api/v1/legal/agree',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Legal Privacy
+ *
+ * Return the currently active privacy-policy document.
+ */
+export const getLegalPrivacy = <ThrowOnError extends boolean = false>(options?: Options<GetLegalPrivacyData, ThrowOnError>): RequestResult<GetLegalPrivacyResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetLegalPrivacyResponses, unknown, ThrowOnError>({ url: '/api/v1/legal/privacy', ...options });
+
+/**
+ * Get Legal Terms
+ *
+ * Return the currently active terms-of-service document.
+ */
+export const getLegalTerms = <ThrowOnError extends boolean = false>(options?: Options<GetLegalTermsData, ThrowOnError>): RequestResult<GetLegalTermsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetLegalTermsResponses, unknown, ThrowOnError>({ url: '/api/v1/legal/terms', ...options });
+
+/**
+ * Get Legal Version
+ *
+ * Return the active version identifiers for all legal documents.
+ */
+export const getLegalVersion = <ThrowOnError extends boolean = false>(options?: Options<GetLegalVersionData, ThrowOnError>): RequestResult<GetLegalVersionResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetLegalVersionResponses, unknown, ThrowOnError>({ url: '/api/v1/legal/version', ...options });
 
 /**
  * Get Me

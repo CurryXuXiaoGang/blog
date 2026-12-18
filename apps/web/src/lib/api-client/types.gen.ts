@@ -5,6 +5,30 @@ export type ClientOptions = {
 };
 
 /**
+ * AgreeRequest
+ *
+ * Request body for POST /api/v1/legal/agree.
+ */
+export type AgreeRequest = {
+    /**
+     * Version
+     */
+    version: string;
+};
+
+/**
+ * AgreeResponse
+ *
+ * Response body for POST /api/v1/legal/agree.
+ */
+export type AgreeResponse = {
+    /**
+     * Success
+     */
+    success: boolean;
+};
+
+/**
  * AuthResponse
  *
  * Response body for ``POST /api/v1/auth/register`` and login.
@@ -57,6 +81,38 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * LegalDocumentView
+ *
+ * Response body for GET /api/v1/legal/terms and GET /api/v1/legal/privacy.
+ */
+export type LegalDocumentView = {
+    /**
+     * Html
+     */
+    html: string;
+    /**
+     * Version
+     */
+    version: string;
+};
+
+/**
+ * LegalVersions
+ *
+ * Response body for GET /api/v1/legal/version.
+ */
+export type LegalVersions = {
+    /**
+     * Privacyversion
+     */
+    privacyVersion: string | null;
+    /**
+     * Termsversion
+     */
+    termsVersion: string | null;
 };
 
 /**
@@ -334,6 +390,79 @@ export type RegisterResponses = {
 };
 
 export type RegisterResponse = RegisterResponses[keyof RegisterResponses];
+
+export type AgreeLegalTermsData = {
+    body: AgreeRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/legal/agree';
+};
+
+export type AgreeLegalTermsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AgreeLegalTermsError = AgreeLegalTermsErrors[keyof AgreeLegalTermsErrors];
+
+export type AgreeLegalTermsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AgreeResponse;
+};
+
+export type AgreeLegalTermsResponse = AgreeLegalTermsResponses[keyof AgreeLegalTermsResponses];
+
+export type GetLegalPrivacyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/legal/privacy';
+};
+
+export type GetLegalPrivacyResponses = {
+    /**
+     * Successful Response
+     */
+    200: LegalDocumentView;
+};
+
+export type GetLegalPrivacyResponse = GetLegalPrivacyResponses[keyof GetLegalPrivacyResponses];
+
+export type GetLegalTermsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/legal/terms';
+};
+
+export type GetLegalTermsResponses = {
+    /**
+     * Successful Response
+     */
+    200: LegalDocumentView;
+};
+
+export type GetLegalTermsResponse = GetLegalTermsResponses[keyof GetLegalTermsResponses];
+
+export type GetLegalVersionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/legal/version';
+};
+
+export type GetLegalVersionResponses = {
+    /**
+     * Successful Response
+     */
+    200: LegalVersions;
+};
+
+export type GetLegalVersionResponse = GetLegalVersionResponses[keyof GetLegalVersionResponses];
 
 export type GetMeData = {
     body?: never;

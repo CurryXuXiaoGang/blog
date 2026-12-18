@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
+from asyncio import Task
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from typing import Any
 
 from fastapi import FastAPI
 
@@ -10,6 +13,7 @@ from app.core.auth.keys import resolve_auth_keys
 from app.core.config import Settings, get_settings
 from app.core.db.session import create_session_factory, dispose_session_factory
 from app.core.email.factory import build_email_sender
+from app.core.legal.service import publish_seed_documents_safely
 from app.core.logging import setup_logging
 from app.core.openapi import operation_id
 from app.core.problem import install_error_handlers
@@ -31,9 +35,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.session_factory = factory
         app.state.auth_keys = resolve_auth_keys(_settings)
         app.state.email_sender = build_email_sender(_settings)
+        # Publish seed documents in the background so the app can start even when the
+        # database is unreachable.  The existing test_readyz tests require the lifespan
+        # to complete in under 3 seconds with a hanging database.
+        seed_task: Task[Any] = asyncio.create_task(publish_seed_documents_safely(factory))
+        app.state.legal_seed_task = seed_task
         try:
             yield
         finally:
+            seed_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await seed_task
             await dispose_session_factory(factory)
 
     app = FastAPI(lifespan=lifespan, generate_unique_id_function=operation_id)

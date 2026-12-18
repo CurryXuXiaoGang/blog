@@ -1,6 +1,34 @@
 {
   "components": {
     "schemas": {
+      "AgreeRequest": {
+        "description": "Request body for POST /api/v1/legal/agree.",
+        "properties": {
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "AgreeRequest",
+        "type": "object"
+      },
+      "AgreeResponse": {
+        "description": "Response body for POST /api/v1/legal/agree.",
+        "properties": {
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
+        ],
+        "title": "AgreeResponse",
+        "type": "object"
+      },
       "AuthResponse": {
         "description": "Response body for ``POST /api/v1/auth/register`` and login.",
         "properties": {
@@ -76,6 +104,58 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "LegalDocumentView": {
+        "description": "Response body for GET /api/v1/legal/terms and GET /api/v1/legal/privacy.",
+        "properties": {
+          "html": {
+            "title": "Html",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "html"
+        ],
+        "title": "LegalDocumentView",
+        "type": "object"
+      },
+      "LegalVersions": {
+        "description": "Response body for GET /api/v1/legal/version.",
+        "properties": {
+          "privacyVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Privacyversion"
+          },
+          "termsVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Termsversion"
+          }
+        },
+        "required": [
+          "termsVersion",
+          "privacyVersion"
+        ],
+        "title": "LegalVersions",
         "type": "object"
       },
       "LoginRequest": {
@@ -485,6 +565,114 @@
         "summary": "Register",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/legal/agree": {
+      "post": {
+        "description": "Record the authenticated user's consent to the specified terms version.",
+        "operationId": "agree_legal_terms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgreeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agree Legal Terms",
+        "tags": [
+          "legal"
+        ]
+      }
+    },
+    "/api/v1/legal/privacy": {
+      "get": {
+        "description": "Return the currently active privacy-policy document.",
+        "operationId": "get_legal_privacy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalDocumentView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Legal Privacy",
+        "tags": [
+          "legal"
+        ]
+      }
+    },
+    "/api/v1/legal/terms": {
+      "get": {
+        "description": "Return the currently active terms-of-service document.",
+        "operationId": "get_legal_terms",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalDocumentView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Legal Terms",
+        "tags": [
+          "legal"
+        ]
+      }
+    },
+    "/api/v1/legal/version": {
+      "get": {
+        "description": "Return the active version identifiers for all legal documents.",
+        "operationId": "get_legal_version",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalVersions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Legal Version",
+        "tags": [
+          "legal"
         ]
       }
     },

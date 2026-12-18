@@ -122,6 +122,24 @@ class UserRepository:
             {"user_id": user_id},
         )
 
+    @staticmethod
+    async def record_terms_consent(
+        session: AsyncSession,
+        user_id: UUID,
+        version: str,
+        agreed_at: datetime,
+    ) -> None:
+        """Record the user's agreement to *version* of the terms of service at *agreed_at*."""
+        await session.execute(
+            text(
+                "UPDATE users "
+                "SET terms_version = :version, terms_agreed_at = :agreed_at, "
+                "    updated_at = :agreed_at "
+                "WHERE id = :user_id"
+            ),
+            {"user_id": user_id, "version": version, "agreed_at": agreed_at},
+        )
+
 
 class VerificationCodeRepository:
     """Data access for the ``auth_verification_codes`` table.

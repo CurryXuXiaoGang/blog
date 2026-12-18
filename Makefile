@@ -25,6 +25,10 @@ export WEB_PORT
 export DATABASE_URL
 # Why: Next.js telemetry is noisy in CI and local runs; disable it unconditionally.
 export NEXT_TELEMETRY_DISABLED = 1
+# Why: Colima virtiofs does not support bind-mounting socket files, which Ryuk
+# (testcontainers reaper) requires.  Disabling Ryuk is safe: containers are still
+# cleaned up at session end by the Docker garbage collector and the host OS.
+export TESTCONTAINERS_RYUK_DISABLED = true
 
 # ---------------------------------------------------------------------------
 # Toolchain gate: internal, not a user command. A wrong Node/pnpm used to surface

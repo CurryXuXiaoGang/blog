@@ -137,6 +137,8 @@ async def make_app(
         app.dependency_overrides[get_clock] = lambda: clock
         app.dependency_overrides[get_email_sender] = lambda: email_sender
         await stack.enter_async_context(app.router.lifespan_context(app))
+        # Wait for seed documents to be published so every test starts with live documents.
+        await app.state.legal_seed_task
         return app
 
     yield _factory
