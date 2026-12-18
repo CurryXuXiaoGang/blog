@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth.passwords import PasswordHasher, get_hasher
 from app.core.auth.ratelimit import SourceRateLimiter, extract_source_address
 from app.core.auth.repositories import UserRepository, VerificationCodeRepository
-from app.core.auth.service import AuthService, VerificationCodeService
+from app.core.auth.service import AuthService
 from app.core.auth.tokens import TokenService
-from app.core.auth.verification import generate_code
+from app.core.auth.verification import VerificationCodeService, generate_code
 from app.core.clock import Clock, SystemClock
 from app.core.config import Settings
 from app.core.db.session import get_session
