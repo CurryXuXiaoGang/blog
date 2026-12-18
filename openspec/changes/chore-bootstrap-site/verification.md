@@ -9,6 +9,8 @@
 
 时间：2026-12-17。分支：`feature/chore-bootstrap-site`，写入本节前的提交：`bc4119f`（工作区干净）。是否新上下文：否（这是 apply 会话，不是 verify）。
 
+**2026-12-18 更新：Docker VM 已信任企业 CA，「待补跑清单」全部补跑通过（见「待补跑执行记录」），`make check`、`make e2e` 在最终提交 `9a4f8e2` 与干净克隆上都通过；tasks.md 14 条里 13 条已勾选，只有 7.1（基线维护人评审，人工）留给 owner。** 补跑中发现并修复了一个缺陷（`e2e.sh` 对 SIGTERM 留下孤儿 Web 服务）。下面的 §1–§5 是 2026-12-17 apply 结束时的快照，保留原样作历史记录。
+
 本节是 apply 结束时的汇总；各 Task 的原始命令与输出在下面各小节。**结论先说清楚：tasks.md 14 条里 9 条已勾选（1.1、2.1、2.2、3.1、3.2、3.3、4.1、4.2、6.2），5 条有意不勾选（5.1、5.2、6.1、7.1、7.2）**，原因是 Docker VM 无法拉取镜像（企业 TLS 检查 CA 不被 VM 信任），涉及镜像构建与 `make e2e` 的验证项暂时无法完成，这些项集中记在本节末尾与「待补跑清单」。
 
 #### 1. 最终树上的全量检查（`bc4119f`，本次新跑）
@@ -94,12 +96,11 @@ make: *** [build] Error 1
 | design.md 基线 §2、§3、§5、§7、§8 | 令牌契约测试、页面测试、六个首页 e2e 用例（含 axe、320px、跳到正文） | 通过 |
 | 「落地状态」 | arch.md 写的是诚实的中间状态，没有改成「已落地」（D20.6、D20.14） | 符合设计批注 |
 
-#### 5. 未完成项（要由后续补跑，不是已通过）
+#### 5. 未完成项（2026-12-18 更新）
 
-- tasks.md 的 5.1、5.2、6.1：需要 Docker VM 能拉取镜像后补跑，命令清单见本章的「待补跑清单」。
-- tasks.md 的 7.1：基线维护人评审（人工）与「落地状态」改为「已落地」；7.2：占位符 #14、#21、#22 的实跑证据。
+- tasks.md 的 5.1、5.2、6.1、7.2 已在补跑后勾选；7.1 的基线维护人评审是人工项，仍待 owner。
 - `ci.yml` 三个 job 在 PR 上的真实运行；合并前取得。
-- 清单跑完后重跑 `gitleaks`（D20.19），并勾选上面的 tasks。
+- 2026-12-17 的快照里写的「5.1、5.2、6.1、7.1、7.2 未勾选」与「落地状态为中间状态」已不再成立，见上面的 2026-12-18 更新。
 
 ### Task 1（tasks 1.1）
 
@@ -1181,6 +1182,8 @@ Task 9 Fix round 2（commit cb237c6）在 verification.md 第 932 行写入窄�
 
 #### 未能运行（环境阻塞，待 VM 信任企业 CA 后补跑）
 
+> 2026-12-18 更新：下面这些命令已在 Docker VM 信任企业 CA 之后补跑，全部通过，结果见「待补跑执行记录」。以下内容保留为当时（2026-12-17）的状态。
+
 ```
 $ docker build -t curryxu-api:local apps/api
 Step 1/17 : FROM python:3.14-slim AS builder
@@ -1390,6 +1393,8 @@ EXIT: 2
 ```
 
 #### 未能运行（环境阻塞，待 VM 信任企业 CA 后补跑）
+
+> 2026-12-18 更新：下面这些命令已在 Docker VM 信任企业 CA 之后补跑，全部通过，结果见「待补跑执行记录」。以下内容保留为当时（2026-12-17）的状态。
 
 ```
 $ make build
@@ -1833,6 +1838,8 @@ EXIT: 0
 
 #### 未能运行（环境阻塞，待 VM 信任企业 CA 后补跑）
 
+> 2026-12-18 更新：下面这些命令已在 Docker VM 信任企业 CA 之后补跑，全部通过，结果见「待补跑执行记录」。以下内容保留为当时（2026-12-17）的状态。
+
 以下命令均依赖 Docker 拉取 `python:3.14-slim` 构建 API 镜像，当前环境 TLS 验证失败（x509: certificate signed by unknown authority）。
 
 `make e2e` 和 `make e2e E2E_ARGS="e2e/smoke.spec.ts"` 均以 TLS 错误退出（exit code 非零；`make e2e 退出码 0` 状态：PENDING）。实际输出与 trap 拆栈证明见上方"make e2e 触发 TLS 失败与 trap 拆栈证明"节。
@@ -2110,15 +2117,15 @@ openspec validate --archived → No archived changes found.
 | 11 | `API_CLIENT_DIR` | `ls apps/web/src/lib/api-client/` →（节选）`client`<br>`client.gen.ts`<br>`core`<br>`index.ts`<br>`sdk.gen.ts`<br>`types.gen.ts`；`ls apps/api/openapi.json` → 存在；`make api-client` → exit 0，`4 files · <ms>` | 三条均通过 | ✅ |
 | 12 | `MAIL_CAPTURE_ENDPOINT` | `grep -n "app_env" apps/api/app/core/config.py` → `10:    app_env: Literal["local", "production"] = "production"`<br>`19:        return self.app_env == "production"`；`docker compose --profile full config \| grep APP_ENV` → 两行 `APP_ENV: local`（api 与 migrate 各一）。占位符作废：本地没有邮件捕获端点（D6）；`ConsoleEmailSender`、`MAIL_BACKEND`、生产守卫由 add-account-auth-api 实现 | ◐ 本 change 交付 APP_ENV 配置；其余由 add-account-auth-api 完成 | ◐ |
 | 13 | `WEB_TEST_FILE_CMD` | `pnpm --dir apps/web exec vitest run src/components/SiteHeader.test.tsx` → `1 passed (1)` | 通过 | ✅ |
-| 14 | `E2E_SPEC_CMD` | `make e2e E2E_ARGS="e2e/smoke.spec.ts"`：`make -n e2e E2E_ARGS="e2e/smoke.spec.ts"` → exit 0；完整实跑受 Docker TLS 阻塞（x509: certificate signed by unknown authority），待 VM 修复后补跑 | PENDING；命令格式已验证；完整实跑待补 | PENDING |
+| 14 | `E2E_SPEC_CMD` | `make e2e E2E_ARGS="e2e/smoke.spec.ts"`：2026-12-18 在 `9a4f8e2` 上实跑，退出码 0，8 个用例通过，拆栈后无残留（见「待补跑执行记录」步骤 7、8、9） | 完整实跑已补 | ✅ |
 | 15 | `PLAYWRIGHT_CONFIG` | `grep -nE "projects|webServer|3100" apps/web/playwright.config.ts` → `12:const WEB_PORT = 3100`<br>`23:  // projects is an array so downstream changes can append more (D15).`<br>`24:  projects: [`<br>`31:  // webServer is an array so downstream changes can add additional servers (D15).`<br>`33:  webServer: [`<br>`38:      // 3100 locally; always start fresh so test results are deterministic.`；`ls apps/web/e2e/` → `smoke.spec.ts` | 两条均通过 | ✅ |
 | 16 | `NEXT_INTERCEPT_FILE` | `grep -n '"next"' apps/web/package.json` → `20: "next": "^16.5.2"`；文件 `apps/web/src/proxy.ts` 由 add-account-registration-login 创建，本 change 锁定 Next 16.x 但不创建该文件 | ◐ Next 16.x 已锁定；`proxy.ts` 由 add-account-registration-login 完成 | ◐ |
 | 17 | `HTTP_STATUS_MECHANISM` | 不属于本 change；本 change 提供可断言 HTTP 状态码的 Playwright 环境（`首页__状态码200` 测试通过，Task 8），具体机制由 add-account-registration-login 的 Task 6 在 apply 时对照官方文档确定 | ✗ 由 add-account-registration-login 完成 | ✗ |
 | 18 | `SITE_HEADER_FILE` | `ls apps/web/src/components/SiteHeader.tsx` → 存在；`grep -n "SiteHeader" apps/web/src/app/layout.tsx` → `4:import SiteHeader from '@/components/SiteHeader'`<br>`17:        <SiteHeader />` | 两条均通过 | ✅ |
 | 19 | `GENERATED_CLIENT_MODULE` | `pnpm --dir apps/web exec vitest run src/lib/api-client.test.ts` → `1 passed (1)`；`ls apps/web/src/lib/api-client/index.ts` → 存在 | 两条均通过 | ✅ |
 | 20 | `GENERATED_CLIENT_OPS` | `grep -n "export const" apps/web/src/lib/api-client/sdk.gen.ts` →（节选）`24:export const healthz = ...`<br>`29:export const readyz = ...`；8 个认证操作在 add-account-auth-api 合入并 `make api-client` 后才存在 | ◐ healthz/readyz 已生成；认证操作由 add-account-auth-api 完成 | ◐ |
-| 21 | `COMPOSE_API_BASE_URL` | `grep -n "API_BASE_URL" scripts/e2e.sh` → `18:export API_BASE_URL="http://localhost:${API_PORT}/api/v1"`（`API_PORT=8100`，故 e2e 时为 `http://localhost:8100/api/v1`）；`curl -fsS localhost:8000/readyz` → `CURL_EXIT: 7`（API 未运行；依赖 compose 完整栈，PENDING）；compose api 容器的 `curl /readyz` 代用记录见 Task 8「代用 1」节 | ✅ 值已确定；compose api 容器上的 curl PENDING（Docker TLS） | ✅/PENDING |
-| 22 | `MAIL_CATCHER_API` | 见 Task 8「compose 栈测试代用验证 — 代用 2」节：`docker compose logs` 命令形式（三个 env var + `execFileSync` argument array）已在临时 spec 中实跑通过（`1 passed`）；邮件块格式与从正文取 6 位验证码的方法由 add-account-auth-api 的 `ConsoleEmailSender` 与邮件模板定义，本 change 交付读取机制（三个 env var + docker compose logs 命令）。占位符作废：没有读取邮件的接口（D6） | ◐ 读取机制已交付；邮件格式与取码方法由 add-account-auth-api 完成 | ◐ |
+| 21 | `COMPOSE_API_BASE_URL` | 开发 compose：`curl -fsS -i localhost:8000/readyz` → `HTTP/1.1 200 OK`、`{"status":"ok"}`（`POSTGRES_PORT=5433`，见「待补跑执行记录」步骤 4）；e2e：`scripts/e2e.sh` 中 `API_BASE_URL` 为 `http://localhost:${API_PORT}/api/v1`，`API_PORT=8100`，e2e 栈上 `curl -fsS -i localhost:8100/readyz` 同样返回 200（步骤 10） | 开发与 e2e 两处的 `/readyz` 都已实测 | ✅ |
+| 22 | `MAIL_CATCHER_API` | 读取机制已实测：`docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE"`（三个变量取 `scripts/e2e.sh` 传给 Playwright 的值）输出含 `Application startup complete.`（步骤 10），`compose栈__能读到API容器的输出` 在 `make e2e` 中通过（步骤 7）。邮件块的格式与从正文取 6 位验证码的方法由 add-account-auth-api 的 `ConsoleEmailSender` 与邮件模板定义；占位符作废：没有读取邮件的接口（D6） | 读取机制 ✅；邮件格式与取码方法由 add-account-auth-api 完成 | ◐ |
 
 ### e2e.sh 信号修复验证（SIGTERM 孤儿缺陷）
 
@@ -2178,26 +2185,430 @@ openspec validate --archived → No archived changes found.
 | 单 spec | `make e2e E2E_ARGS="e2e/smoke.spec.ts"` | 8 passed，exit 0，teardown clean |
 | 失败 spec 退非零 | `make e2e E2E_ARGS="e2e/zz-fail-temp.spec.ts"` | 1 failed，make exit 2，teardown clean |
 
-### 待补跑清单（Docker VM 信任企业 CA 后）
+### 待补跑清单（Docker VM 信任企业 CA 后）：已全部补跑
 
-以下命令均依赖 Docker VM 信任企业 TLS CA（x509: certificate signed by unknown authority 解除后）按序补跑，全部通过后完成收尾：
+2026-12-18 按下面的顺序全部补跑通过，原始输出见「待补跑执行记录」。
 
-1. **前置条件确认**：`docker pull python:3.14-slim`，期望 exit 0、镜像拉取成功。
-2. **镜像构建**：`docker build -t curryxu-api:local apps/api`，期望 exit 0。
-3. **非 root 验证**：`docker run --rm curryxu-api:local id -u`，期望输出非 `0`（即非 root）。
-4. **compose 完整栈**（`POSTGRES_PORT=5433`）：
-   - `POSTGRES_PORT=5433 docker compose --profile full up -d --wait`
-   - `curl -fsS localhost:8000/readyz`，期望 `{"status":"ok"}`（占位符 #21）
-   - `docker compose --profile full exec api printenv APP_ENV`，期望 `local`
-   - `docker compose --profile full down -v`
-5. **make build**：`make build`，期望 exit 0（web 段 + docker build 均成功）。
-6. **make check**：`make check`，期望 exit 0（含 docker build 步骤）。
-7. **make e2e**：`make e2e`，期望 exit 0、全部 Playwright 测试通过。
-8. **单 spec make e2e**：`make e2e E2E_ARGS="e2e/smoke.spec.ts"`，期望 exit 0（占位符 #14）。
-9. **teardown 验证**：在上述 e2e 完整运行后确认 `docker compose -p curryxu-e2e ps -a` 和 `docker volume ls | grep curryxu-e2e` 均无残留。
-10. **compose 日志读取**：`docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE"`，期望输出含 "Application startup complete."（占位符 #22 的读取机制）。
-11. **占位符收尾**：在上述全部通过后，将占位符 #14 状态改为 ✅、#21 `curl` 结果补入表格、#22 读取机制标为 ✅。
-12. **落地状态升级**：将 `docs/baseline/arch.md` §2 落地状态格改为「已落地」，记录通过时的 commit SHA 与日期；勾选 tasks 5.1、5.2、6.1、7.1、7.2；对最终提交重跑 `gitleaks dir .` 与 `gitleaks git .` 确认无泄漏。
+| 步骤 | 命令 | 结果 |
+|---|---|---|
+| 1 | `docker pull python:3.14-slim` | 通过 |
+| 2 | `docker build -t curryxu-api:local apps/api` | 通过，退出码 0 |
+| 3 | `docker run --rm curryxu-api:local id -u` | 输出 `10001`（非 root） |
+| 4 | `POSTGRES_PORT=5433 docker compose --profile full up -d --wait`；`curl -fsS localhost:8000/readyz`；`docker compose --profile full exec api printenv APP_ENV`；`docker compose --profile full down -v` | 栈健康，`/readyz` 返回 200 与 `{"status":"ok"}`，`APP_ENV` 为 `local`，拆除后无残留（占位符 #21） |
+| 5 | `make build` | 通过，退出码 0 |
+| 6 | `make check` | 通过，退出码 0（最终提交与干净克隆各一次） |
+| 7 | `make e2e` | 通过，8 个用例（含两个 `compose栈__…`），退出码 0 |
+| 8 | `make e2e E2E_ARGS="e2e/smoke.spec.ts"` | 通过，8 个用例，退出码 0（占位符 #14） |
+| 9 | 拆栈验证：故意失败的用例、SIGINT、SIGTERM（含只发给脚本 PID）、经 `make` 的 SIGINT | 每种情况之后无残留；补跑中发现并修复了 SIGTERM 孤儿缺陷 |
+| 10 | `docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE"` | 输出含 `Application startup complete.`（占位符 #22 的读取机制） |
+| 11 | 占位符收尾 | #14、#21 改为 ✅，#22 的读取机制为 ✅（整行仍是 ◐，邮件块格式与取码方法由 add-account-auth-api 完成） |
+| 12 | 落地状态与勾选 | arch.md「落地状态」改为已落地（验证提交 `9a4f8e2`）；tasks.md 勾选 5.1、5.2、6.1、7.2；7.1 留给基线维护人评审；`gitleaks` 重跑见本节末尾 |
+
+### 待补跑执行记录（2026-12-18，Docker VM 已信任企业 CA）
+
+时间：2026-12-18。环境：Docker 29.5.2（Colima）、Compose 5.8.1；`docker buildx` 未安装，构建走 legacy builder（构建输出里的 DEPRECATED 提示即此）；开发栈用 `POSTGRES_PORT=5433`，e2e 用 5532、8100、3100；`DOCKER_HOST` 取自会话脚本 env.sh（见 D20.9）。被测提交：第 1–4、10 步在 `42f7909` 上跑；`42f7909` 到最终提交 `9a4f8e2` 之间只改了 `scripts/e2e.sh` 与本文件（`git diff --stat 42f7909 HEAD`），Dockerfile、compose、Makefile 都没变，所以这几步的结果对最终提交仍然成立；第 5–9 步和干净克隆在 `9a4f8e2` 上重跑。完整原始日志在 `.superpowers/sdd/plan/pending-run/`（只在本机，git 忽略）；下面各段按行原样摘出，摘出方式写在命令里（`grep -n` 的行号是完整日志里的行号）。形如 `exit: 0`、`up exit: 0`、`volume grep exit: 1`、`lsof exit: 1` 的行，是我在命令后追加的 `echo "… exit: $?"` 的输出；在这些检查里，`grep`、`lsof`、`pgrep` 退出码 1 表示「没有匹配」，即没有残留。
+
+补跑中发现并修复了一个缺陷：`make e2e` 在 SIGTERM 下会留下孤儿 Web 服务，见上一节「e2e.sh 信号修复验证（SIGTERM 孤儿缺陷）」。该节里 `make e2e` 的「9 passed」是在临时的慢用例还没删除时跑的（8 个冒烟用例加 1 个临时用例，已删除、未提交），以本节在最终提交上重跑的结果为准。
+
+#### 步骤 1：拉取基础镜像
+
+`docker pull -q` 在步骤 1 里的真实输出就是下面两行镜像名（成功时 `-q` 只打印镜像引用）：
+
+```
+$ docker pull -q python:3.14-slim
+docker.io/library/python:3.14-slim
+$ docker pull -q ghcr.io/astral-sh/uv:0.13.15
+ghcr.io/astral-sh/uv:0.13.15
+```
+
+#### 步骤 2：镜像构建（`42f7909`）
+
+退出码 0。
+
+```
+$ docker build -t curryxu-api:local apps/api > step2-build.log 2>&1; grep -nE "^Step|^Successfully|^DEPRECATED" step2-build.log
+1:DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
+7:Step 1/17 : FROM python:3.14-slim AS builder
+9:Step 2/17 : COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
+11:Step 3/17 : WORKDIR /app
+15:Step 4/17 : ENV UV_PYTHON_DOWNLOADS=never     UV_LINK_MODE=copy     UV_PROJECT_ENVIRONMENT=/app/.venv
+19:Step 5/17 : COPY pyproject.toml uv.lock .python-version ./
+21:Step 6/17 : RUN uv sync --frozen --no-dev
+66:Step 7/17 : FROM python:3.14-slim AS runtime
+68:Step 8/17 : RUN useradd --uid 10001 --no-create-home --shell /sbin/nologin appuser
+72:Step 9/17 : WORKDIR /app
+76:Step 10/17 : COPY --from=builder /app/.venv /app/.venv
+78:Step 11/17 : COPY app/ ./app/
+80:Step 12/17 : COPY alembic/ ./alembic/
+82:Step 13/17 : COPY alembic.ini ./
+84:Step 14/17 : ENV PATH="/app/.venv/bin:$PATH"
+88:Step 15/17 : USER appuser
+92:Step 16/17 : HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"
+96:Step 17/17 : CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+100:Successfully built 8aeacbdc6f4a
+101:Successfully tagged curryxu-api:local
+```
+
+#### 步骤 3：非 root 与镜像内检查（`42f7909`）
+
+```
+$ docker run --rm curryxu-api:local id -u; echo "exit: $?"
+10001
+exit: 0
+$ docker run --rm curryxu-api:local python --version
+Python 3.14.11
+$ docker run --rm curryxu-api:local which python alembic uvicorn
+/app/.venv/bin/python
+/app/.venv/bin/alembic
+/app/.venv/bin/uvicorn
+$ docker run --rm -e DATABASE_URL=postgresql+psycopg://x:x@localhost:1/x curryxu-api:local alembic heads; echo "exit: $?"
+0001 (head)
+exit: 0
+$ docker image inspect --format 'user={{.Config.User}} cmd={{json .Config.Cmd}} healthcheck={{json .Config.Healthcheck.Test}}' curryxu-api:local
+user=appuser cmd=["uvicorn","app.main:create_app","--factory","--host","0.0.0.0","--port","8000"] healthcheck=["CMD-SHELL","python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')\""]
+$ docker run --rm -e DATABASE_URL=postgresql+psycopg://x:x@localhost:1/x curryxu-api:local python -c "from app.main import create_app; print('import ok')"
+import ok
+$ docker images curryxu-api:local --format '{{.Repository}}:{{.Tag}} {{.Size}}'
+curryxu-api:local 347MB
+```
+
+#### 步骤 4：compose `--profile full` 实起与拆除（`42f7909`，`POSTGRES_PORT=5433`）
+
+起栈与探测（`up --wait` 退出码 0；一次性的 `migrate` 退出 0 后 `up --wait` 仍然成功，Compose 5.8.1 上「一次性服务不让 `--wait` 失败」的假设得到验证）：
+
+```
+$ docker compose --profile full config --services
+postgres
+migrate
+api
+exit: 0
+$ POSTGRES_PORT=5433 docker compose --profile full up -d --wait
+ Volume curryxu_pgdata Creating 
+ Network curryxu_default Creating 
+ Volume curryxu_pgdata Created 
+ Network curryxu_default Created 
+ Container curryxu-postgres-1 Creating 
+ Container curryxu-postgres-1 Created 
+ Container curryxu-migrate-1 Creating 
+ Container curryxu-migrate-1 Created 
+ Container curryxu-api-1 Creating 
+ Container curryxu-api-1 Created 
+ Container curryxu-postgres-1 Starting 
+ Container curryxu-postgres-1 Started 
+ Container curryxu-postgres-1 Waiting 
+ Container curryxu-postgres-1 Healthy 
+ Container curryxu-migrate-1 Starting 
+ Container curryxu-migrate-1 Started 
+ Container curryxu-migrate-1 Waiting 
+ Container curryxu-migrate-1 Exited 
+ Container curryxu-api-1 Starting 
+ Container curryxu-api-1 Started 
+ Container curryxu-migrate-1 Waiting 
+ Container curryxu-api-1 Waiting 
+ Container curryxu-postgres-1 Waiting 
+ Container curryxu-migrate-1 Exited 
+ Container curryxu-postgres-1 Healthy 
+ Container curryxu-api-1 Healthy 
+up exit: 0
+$ docker compose --profile full ps -a
+NAME                 IMAGE               COMMAND                  SERVICE    CREATED          STATUS                     PORTS
+curryxu-api-1        curryxu-api:local   "uvicorn app.main:cr…"   api        13 seconds ago   Up 5 seconds (healthy)     0.0.0.0:8000->8000/tcp, [::]:8000->8000/tcp
+curryxu-migrate-1    curryxu-api:local   "alembic upgrade head"   migrate    13 seconds ago   Exited (0) 5 seconds ago   
+curryxu-postgres-1   postgres:18.7       "docker-entrypoint.s…"   postgres   13 seconds ago   Up 13 seconds (healthy)    0.0.0.0:5433->5432/tcp, [::]:5433->5432/tcp
+$ curl -fsS -i localhost:8000/readyz
+HTTP/1.1 200 OK
+date: Thu, 17 Dec 2026 23:22:46 GMT
+server: uvicorn
+cache-control: no-store
+content-length: 15
+content-type: application/json
+
+{"status":"ok"}
+curl exit: 0
+$ curl -fsS -i localhost:8000/healthz
+HTTP/1.1 200 OK
+date: Thu, 17 Dec 2026 23:22:46 GMT
+server: uvicorn
+cache-control: no-store
+content-length: 15
+content-type: application/json
+
+{"status":"ok"}
+$ docker compose --profile full exec api printenv APP_ENV
+local
+$ docker compose --profile full exec api id -u
+10001
+$ docker compose --profile full logs --no-color --no-log-prefix api
+{"level": "INFO", "logger": "uvicorn.error", "message": "Started server process [1]", "color_message": "Started server process [\u001b[36m%d\u001b[0m]", "timestamp": "2026-12-17T23:22:43.007855+00:00"}
+{"level": "INFO", "logger": "uvicorn.error", "message": "Waiting for application startup.", "timestamp": "2026-12-17T23:22:43.008073+00:00"}
+{"level": "INFO", "logger": "uvicorn.error", "message": "Application startup complete.", "timestamp": "2026-12-17T23:22:43.191586+00:00"}
+{"level": "INFO", "logger": "uvicorn.error", "message": "Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)", "color_message": "Uvicorn running on \u001b[1m%s://%s:%d\u001b[0m (Press CTRL+C to quit)", "timestamp": "2026-12-17T23:22:43.201670+00:00"}
+{"level": "INFO", "logger": "uvicorn.access", "message": "127.0.0.1:41734 - \"GET /readyz HTTP/1.1\" 200", "timestamp": "2026-12-17T23:22:46.444342+00:00"}
+{"level": "INFO", "logger": "uvicorn.access", "message": "172.18.0.1:39366 - \"GET /readyz HTTP/1.1\" 200", "timestamp": "2026-12-17T23:22:46.930716+00:00"}
+{"level": "INFO", "logger": "uvicorn.access", "message": "172.18.0.1:39368 - \"GET /healthz HTTP/1.1\" 200", "timestamp": "2026-12-17T23:22:46.964576+00:00"}
+$ docker compose --profile full logs --no-color --no-log-prefix migrate
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, baseline
+```
+
+拆除与残留检查：
+
+```
+$ docker compose --profile full down -v
+ Container curryxu-api-1 Stopping 
+ Container curryxu-api-1 Stopped 
+ Container curryxu-api-1 Removing 
+ Container curryxu-api-1 Removed 
+ Container curryxu-migrate-1 Stopping 
+ Container curryxu-migrate-1 Stopped 
+ Container curryxu-migrate-1 Removing 
+ Container curryxu-migrate-1 Removed 
+ Container curryxu-postgres-1 Stopping 
+ Container curryxu-postgres-1 Stopped 
+ Container curryxu-postgres-1 Removing 
+ Container curryxu-postgres-1 Removed 
+ Volume curryxu_pgdata Removing 
+ Network curryxu_default Removing 
+ Volume curryxu_pgdata Removed 
+ Network curryxu_default Removed 
+exit: 0
+$ docker ps -a
+NAMES     IMAGE     STATUS
+$ docker volume ls
+DRIVER    VOLUME NAME
+$ docker network ls --filter name=curryxu
+NETWORK ID   NAME      DRIVER    SCOPE
+$ lsof -nP -iTCP:8000 -iTCP:5433 -sTCP:LISTEN; echo "lsof exit: $?"
+lsof exit: 1
+```
+
+#### 步骤 5、6：`make build`、`make check`（`9a4f8e2`）
+
+`make build` 退出码 0：
+
+```
+$ make build > step5-make-build.log 2>&1; grep -nE "^Step 17|^Successfully" step5-make-build.log
+77:Step 17/17 : CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+80:Successfully built 8aeacbdc6f4a
+81:Successfully tagged curryxu-api:local
+```
+
+`make check` 退出码 0（命令行当时回显 `make check exit: 0`；耗时 56 秒）：
+
+```
+$ make check > final-make-check.log 2>&1; grep -nE "PASSED|All checks passed|files already formatted|Success: no issues|passed in|Test Files|Tests  |Generating static pages using 4 workers \(3/3\)|Successfully built|Successfully tagged" final-make-check.log
+13:==> Contract check PASSED: artifacts are up to date.
+15:All checks passed!
+17:34 files already formatted
+23:Success: no issues found in 34 source files
+48:============================= 30 passed in 10.00s ==============================
+54: Test Files  7 passed (7)
+55:      Tests  24 passed (24)
+72:✓ Generating static pages using 4 workers (3/3) in 58ms
+138:Successfully built 8aeacbdc6f4a
+139:Successfully tagged curryxu-api:local
+```
+
+#### 步骤 7、8、9：`make e2e`、单 spec、残留检查（`9a4f8e2`）
+
+下面是整段终端输出，每次运行之后都检查了残留（容器、卷、监听端口、进程）：
+
+```
+$ ( time make e2e ) > final-e2e-full.log 2>&1; echo "make e2e exit: $?"; grep -nE "Running [0-9]+ tests|›|passed|failed|tearing down" final-e2e-full.log
+make e2e exit: 0
+182:Running 8 tests using 1 worker
+184:[1/8] [chromium] › e2e/smoke.spec.ts:7:1 › 首页__状态码200
+185:[2/8] [chromium] › e2e/smoke.spec.ts:12:1 › 首页__只有一个h1
+186:[3/8] [chromium] › e2e/smoke.spec.ts:18:1 › 首页__html的lang为zh-CN
+187:[4/8] [chromium] › e2e/smoke.spec.ts:24:1 › 首页__第一次Tab聚焦跳到正文
+188:[5/8] [chromium] › e2e/smoke.spec.ts:31:1 › 首页__320px宽度无横向滚动
+189:[6/8] [chromium] › e2e/smoke.spec.ts:40:1 › 首页__axe无serious或critical
+190:[7/8] [chromium] › e2e/smoke.spec.ts:63:1 › compose栈__readyz返回200
+191:[8/8] [chromium] › e2e/smoke.spec.ts:70:1 › compose栈__能读到API容器的输出
+192:[chromium] › e2e/smoke.spec.ts:70:1 › compose栈__能读到API容器的输出
+195:  8 passed (2.2s)
+196:==> e2e.sh: tearing down compose stack...
+$ docker compose -p curryxu-e2e ps -a; docker ps -a --format '{{.Names}}'; docker volume ls | grep curryxu-e2e; echo "volume grep exit: $?"; lsof -nP -iTCP:5532 -iTCP:8100 -iTCP:3100 -sTCP:LISTEN; echo "lsof exit: $?"; pgrep -fl "next start|next-server|playwright"; echo "pgrep exit: $?"
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+volume grep exit: 1
+lsof exit: 1
+pgrep exit: 1
+
+$ ( time make e2e E2E_ARGS="e2e/smoke.spec.ts" ) > final-e2e-single.log 2>&1; echo "single-spec exit: $?"; grep -nE "Running [0-9]+ tests|passed|failed|tearing down" final-e2e-single.log
+single-spec exit: 0
+182:Running 8 tests using 1 worker
+195:  8 passed (2.2s)
+196:==> e2e.sh: tearing down compose stack...
+$ docker compose -p curryxu-e2e ps -a; docker ps -a --format '{{.Names}}'; docker volume ls | grep curryxu-e2e; echo "volume grep exit: $?"; lsof -nP -iTCP:5532 -iTCP:8100 -iTCP:3100 -sTCP:LISTEN; echo "lsof exit: $?"; pgrep -fl "next start|next-server|playwright"; echo "pgrep exit: $?"
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+volume grep exit: 1
+lsof exit: 1
+pgrep exit: 1
+```
+
+故意失败的临时用例（`apps/web/e2e/zz-fail-temp.spec.ts`，已删除、未提交）之后栈仍被拆除；残留检查用的是上面同一组命令：
+
+```
+$ make e2e E2E_ARGS="e2e/zz-fail-temp.spec.ts" > fail.out 2>&1; echo "make exit: $?"; grep -nE "1 failed|tearing down|make: \*\*\*|Error: deliberate" fail.out
+make exit: 2
+187:    Error: deliberate failure to prove teardown
+205:  1 failed
+207:==> e2e.sh: tearing down compose stack...
+224:make: *** [e2e] Error 1
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+volume grep exit: 1
+lsof exit: 1
+pgrep exit: 1
+```
+
+#### 步骤 9 的信号部分：真实栈上的 SIGINT / SIGTERM
+
+方法：一个临时的慢用例（`apps/web/e2e/zz-slow-temp.spec.ts`，睡 120 秒，已删除、未提交）占住 Playwright，等日志出现 `Running 1 test` 后，用下面的 Python 脚本向脚本所在的进程组或只向脚本 PID 发信号。脚本文本如下（临时文件，不入库）：
+
+```
+import os, signal, subprocess, sys, time
+sig = getattr(signal, sys.argv[1])
+mode = sys.argv[2]
+cmd = sys.argv[3:]
+out = open("/tmp/sig_real.out", "w")
+p = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, start_new_session=True,
+                     env=dict(os.environ, E2E_ARGS="e2e/zz-slow-temp.spec.ts"))
+deadline = time.time() + 300
+while time.time() < deadline:
+    txt = open("/tmp/sig_real.out", errors="replace").read()
+    if "Running 1 test" in txt or p.poll() is not None:
+        break
+    time.sleep(1)
+print("playwright running:", "Running 1 test" in open("/tmp/sig_real.out", errors="replace").read())
+time.sleep(2)
+t0 = time.time()
+if mode == "group":
+    os.killpg(p.pid, sig)
+else:
+    os.kill(p.pid, sig)
+try:
+    rc = p.wait(timeout=120)
+except subprocess.TimeoutExpired:
+    rc = "TIMEOUT"
+print("exit code:", rc, "after", round(time.time() - t0, 1), "s")
+```
+
+四个场景：SIGINT 发给进程组（等同于终端 Ctrl-C）、SIGTERM 发给进程组、SIGTERM 只发给脚本 PID、SIGINT 发给 `make e2e` 的进程组。`make` 场景里 Python 看到的返回码 -2 表示 `make` 自己被 SIGINT 终止；`make` 打印的 `Error 130` 是被中断的 recipe（`e2e.sh`）的退出码。每个场景先用 `grep -nE "tearing down|WARNING|Interrupt|make: \*\*\*"` 从脚本输出里摘出拆栈行，再跑与步骤 7 相同的残留检查命令（输出就是每段里 `NAME … STATUS` 表头及其后的几行）。
+
+```
+$ python3 sig_real.py SIGINT group bash scripts/e2e.sh
+playwright running: True
+exit code: 130 after 1.8 s
+191:==> e2e.sh: tearing down compose stack...
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+volume grep exit: 1
+lsof exit: 1
+pgrep exit: 1
+
+$ python3 sig_real.py SIGTERM group bash scripts/e2e.sh
+playwright running: True
+exit code: 143 after 1.9 s
+191:==> e2e.sh: tearing down compose stack...
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+volume grep exit: 1
+lsof exit: 1
+pgrep exit: 1
+
+$ python3 sig_real.py SIGTERM pid bash scripts/e2e.sh
+playwright running: True
+exit code: 143 after 1.7 s
+191:==> e2e.sh: tearing down compose stack...
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+volume grep exit: 1
+lsof exit: 1
+pgrep exit: 1
+
+$ python3 sig_real.py SIGINT group make e2e
+playwright running: True
+exit code: -2 after 1.8 s
+192:==> e2e.sh: tearing down compose stack...
+209:make: *** [e2e] Error 130
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+volume grep exit: 1
+lsof exit: 1
+pgrep exit: 1
+```
+
+#### 步骤 10：用三个环境变量读取 API 容器日志（`42f7909`）
+
+```
+$ docker compose -p "$E2E_COMPOSE_PROJECT" --profile full -f "$E2E_COMPOSE_FILE" up -d --build --wait 2>&1 | grep -E "Healthy|Exited|Started|Error|error" | head
+ Container curryxu-e2e-postgres-1 Started 
+ Container curryxu-e2e-postgres-1 Healthy 
+ Container curryxu-e2e-migrate-1 Started 
+ Container curryxu-e2e-migrate-1 Exited 
+ Container curryxu-e2e-api-1 Started 
+ Container curryxu-e2e-migrate-1 Exited 
+ Container curryxu-e2e-postgres-1 Healthy 
+ Container curryxu-e2e-api-1 Healthy 
+$ curl -fsS -i localhost:8100/readyz
+HTTP/1.1 200 OK
+date: Thu, 17 Dec 2026 23:50:27 GMT
+server: uvicorn
+cache-control: no-store
+content-length: 15
+content-type: application/json
+
+{"status":"ok"}
+$ docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE"
+{"level": "INFO", "logger": "uvicorn.error", "message": "Started server process [1]", "color_message": "Started server process [\u001b[36m%d\u001b[0m]", "timestamp": "2026-12-17T23:50:23.058320+00:00"}
+{"level": "INFO", "logger": "uvicorn.error", "message": "Waiting for application startup.", "timestamp": "2026-12-17T23:50:23.058468+00:00"}
+{"level": "INFO", "logger": "uvicorn.error", "message": "Application startup complete.", "timestamp": "2026-12-17T23:50:23.207600+00:00"}
+{"level": "INFO", "logger": "uvicorn.error", "message": "Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)", "color_message": "Uvicorn running on \u001b[1m%s://%s:%d\u001b[0m (Press CTRL+C to quit)", "timestamp": "2026-12-17T23:50:23.213315+00:00"}
+{"level": "INFO", "logger": "uvicorn.access", "message": "127.0.0.1:43070 - \"GET /readyz HTTP/1.1\" 200", "timestamp": "2026-12-17T23:50:27.008725+00:00"}
+{"level": "INFO", "logger": "uvicorn.access", "message": "172.18.0.1:40110 - \"GET /readyz HTTP/1.1\" 200", "timestamp": "2026-12-17T23:50:27.427798+00:00"}
+logs exit: 0
+$ docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE" | grep -c "Application startup complete."
+1
+$ docker compose -p "$E2E_COMPOSE_PROJECT" --profile full -f "$E2E_COMPOSE_FILE" down -v --remove-orphans 2>&1 | tail -3
+ Network curryxu-e2e_default Removing 
+ Volume curryxu-e2e_pgdata Removed 
+ Network curryxu-e2e_default Removed 
+$ docker ps -a --format '{{.Names}}'; docker volume ls | grep curryxu-e2e; echo "volume grep exit: $?"
+volume grep exit: 1
+```
+
+#### 步骤 11 前置：干净克隆上的 `make check` 与 `make e2e`（`9a4f8e2`）
+
+方法：`git clone` 本 worktree 到临时目录，在克隆里 `uv sync --frozen`、`pnpm --dir apps/web install --frozen-lockfile`，再跑 `make check` 与 `make e2e`；两条命令退出码都是 0；克隆里没有 `apps/web/next-env.d.ts`（已不入库，D20.7），`tsc --noEmit` 照样通过；两条命令跑完后克隆里 `git status --short` 为空，临时目录随后删除。
+
+```
+$ cd apps/api && uv sync --frozen
+ + websockets==17.4
+ + wrapt==2.5.2
+$ pnpm --dir apps/web install --frozen-lockfile
+✓ Lockfile passes supply-chain policies
+· Lockfile is up to date, resolution step is skipped
+
+Done in 2.1s using pnpm v12.29.0
+```
+
+```
+$ make check > clean-clone-make-check.log 2>&1; grep -nE "PASSED|All checks passed|files already formatted|Success: no issues|passed in|Test Files|Tests  |Generating static pages using 4 workers \(3/3\)|Successfully built|Successfully tagged" clean-clone-make-check.log
+13:==> Contract check PASSED: artifacts are up to date.
+15:All checks passed!
+17:34 files already formatted
+23:Success: no issues found in 34 source files
+48:============================= 30 passed in 16.60s ==============================
+54: Test Files  7 passed (7)
+55:      Tests  24 passed (24)
+72:✓ Generating static pages using 4 workers (3/3) in 61ms
+139:Successfully built 41ee9e3c4b20
+140:Successfully tagged curryxu-api:local
+```
+
+```
+$ make e2e > clean-clone-make-e2e.log 2>&1; grep -nE "Running [0-9]+ tests|passed|failed|tearing down" clean-clone-make-e2e.log
+185:Running 8 tests using 1 worker
+198:  8 passed (2.6s)
+199:==> e2e.sh: tearing down compose stack...
+```
 
 ### 最终评审修复轮（F1–F5）
 

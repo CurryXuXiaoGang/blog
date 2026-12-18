@@ -24,18 +24,18 @@
 
 ## 5. 本地环境与根 Makefile
 
-- [ ] 5.1 编写 `apps/api/Dockerfile`（多阶段、非 root、基础镜像用具体 tag）与 `docker-compose.yml`（`postgres`，profile `full` 的 `migrate`、`api`；`api` 设 `APP_ENV=local`；端口可由环境变量覆盖；不含邮件捕获工具）（Req: arch.md §2 `make dev` 与 `make build`、§4 镜像不用 latest、§8 迁移独立步骤；design.md D5、D6；Verify: `docker build` 成功；`docker compose --profile full up -d --wait` 后 `curl localhost:8000/readyz` 返回 200；`docker compose --profile full config` 里没有任何邮件相关服务，`api` 的环境变量含 `APP_ENV=local`；`docker compose --profile full down -v` 后无残留容器与卷）
-- [ ] 5.2 编写根 `Makefile`（`check`、`test`、`typecheck`、`lint`、`build`、`dev`、`migrate`、`api-client`、`api-contract`，Make 3.81 兼容）与 `scripts/dev.sh`（Req: arch.md §2 命令表；Verify: 在干净检出上逐个运行各目标，退出码均为 0，命令与输出摘要记入 verification.md；`make check` 通过；`make dev` 启动后 `curl localhost:8000/healthz` 与 `curl localhost:3000/` 均返回 200，Ctrl-C 后 API 与站点进程都退出；`make -n check` 在本机 GNU Make 3.81 下解析通过）
+- [x] 5.1 编写 `apps/api/Dockerfile`（多阶段、非 root、基础镜像用具体 tag）与 `docker-compose.yml`（`postgres`，profile `full` 的 `migrate`、`api`；`api` 设 `APP_ENV=local`；端口可由环境变量覆盖；不含邮件捕获工具）（Req: arch.md §2 `make dev` 与 `make build`、§4 镜像不用 latest、§8 迁移独立步骤；design.md D5、D6；Verify: `docker build` 成功；`docker compose --profile full up -d --wait` 后 `curl localhost:8000/readyz` 返回 200；`docker compose --profile full config` 里没有任何邮件相关服务，`api` 的环境变量含 `APP_ENV=local`；`docker compose --profile full down -v` 后无残留容器与卷）
+- [x] 5.2 编写根 `Makefile`（`check`、`test`、`typecheck`、`lint`、`build`、`dev`、`migrate`、`api-client`、`api-contract`，Make 3.81 兼容）与 `scripts/dev.sh`（Req: arch.md §2 命令表；Verify: 在干净检出上逐个运行各目标，退出码均为 0，命令与输出摘要记入 verification.md；`make check` 通过；`make dev` 启动后 `curl localhost:8000/healthz` 与 `curl localhost:3000/` 均返回 200，Ctrl-C 后 API 与站点进程都退出；`make -n check` 在本机 GNU Make 3.81 下解析通过）
 
 ## 6. 端到端与 CI
 
-- [ ] 6.1 配置 Playwright（chromium、数组式 `projects` 与 `webServer`、`@axe-core/playwright`）、`scripts/e2e.sh`（独立 compose 项目与端口，向 Playwright 传 `API_BASE_URL`、`E2E_COMPOSE_PROJECT`、`E2E_COMPOSE_FILE`、`E2E_API_SERVICE`）与 `make e2e`，写冒烟用例（Req: arch.md §2 `make e2e`、§5 端到端与可访问性；design.md 基线 §7、§8；design.md D6 (d)；Verify: `make e2e` 通过：首页 200、唯一 `h1`、`lang` 为 `zh-CN`、第一次 Tab 聚焦「跳到正文」、320px 宽度无横向滚动、axe 无 serious 或 critical；compose 栈里 `/readyz` 返回 200，且用那三个环境变量跑 `docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE"` 能读到 API 容器的输出（命令与输出摘要记入 verification.md）；故意让一个用例失败，确认 compose 栈仍被拆除）
+- [x] 6.1 配置 Playwright（chromium、数组式 `projects` 与 `webServer`、`@axe-core/playwright`）、`scripts/e2e.sh`（独立 compose 项目与端口，向 Playwright 传 `API_BASE_URL`、`E2E_COMPOSE_PROJECT`、`E2E_COMPOSE_FILE`、`E2E_API_SERVICE`）与 `make e2e`，写冒烟用例（Req: arch.md §2 `make e2e`、§5 端到端与可访问性；design.md 基线 §7、§8；design.md D6 (d)；Verify: `make e2e` 通过：首页 200、唯一 `h1`、`lang` 为 `zh-CN`、第一次 Tab 聚焦「跳到正文」、320px 宽度无横向滚动、axe 无 serious 或 critical；compose 栈里 `/readyz` 返回 200，且用那三个环境变量跑 `docker compose -p "$E2E_COMPOSE_PROJECT" -f "$E2E_COMPOSE_FILE" logs --no-color --no-log-prefix "$E2E_API_SERVICE"` 能读到 API 容器的输出（命令与输出摘要记入 verification.md）；故意让一个用例失败，确认 compose 栈仍被拆除）
 - [x] 6.2 新增 `.github/workflows/ci.yml`（`check`、`e2e`、`security` 三个 job）与 `.gitleaks.toml`，逐工具核对排除目录（Req: arch.md §5 安全、§8 发布、§9 排除项；Verify: `actionlint` 无错误；本地 gitleaks 扫描整个仓库无发现，且 `.sdd/`、`.claude/`、`.agents/`、`.worktrees/` 在排除之列；各工具的排除配置逐项对照 design.md D17 的表，结果记入 verification.md）
 
 ## 7. 基线回填与交接
 
 - [ ] 7.1 回填 docs/baseline/arch.md §2、§3、docs/baseline/design.md 遗留事项、docs/baseline/README.md 当前状态，并在根 README.md 补「本地开发」步骤；arch.md §2 的 `make dev`、`make e2e` 两行按已批准的偏离改写（去掉 SQS 模拟、MinIO、worker 与邮件捕获工具，注明验证码邮件由后端打印、仅 `APP_ENV=local` 允许、生产拒绝启动）（Req: arch.md §2 落地状态说明；sdd-standard §1；design.md D5、D6、D18；Verify: 写入基线的每条命令都在 verification.md 有本 change 的运行记录；「落地状态」仅在 `make check` 与 `make e2e` 通过之后改为「已落地」；基线维护人评审通过）
-- [ ] 7.2 逐项核对 22 个占位符的最终值并写入 verification.md 的「占位符交接」（Req: add-account-auth-api 与 add-account-registration-login 各自 plan.md 的占位符表；Verify: 每项给出命令与输出或文件路径；与 design.md 交接表不一致的，回改 design.md 并注明；✗ 与 ◐ 项写明由哪个 change 完成）
+- [x] 7.2 逐项核对 22 个占位符的最终值并写入 verification.md 的「占位符交接」（Req: add-account-auth-api 与 add-account-registration-login 各自 plan.md 的占位符表；Verify: 每项给出命令与输出或文件路径；与 design.md 交接表不一致的，回改 design.md 并注明；✗ 与 ◐ 项写明由哪个 change 完成）
 
 ## Workflow follow-up
 

@@ -249,17 +249,18 @@
 | D20.11 | Task 9（CI、gitleaks）先于 Task 6–8 执行 | 环境阻塞下 Task 9 不需要拉镜像 | 最终树上要重跑 gitleaks |
 | D20.12 | 用 `pnpm overrides` 修补 `@hey-api/openapi-ts@0.99.0` 传递依赖的已知漏洞；`apps/web/pnpm-workspace.yaml` 只放 `overrides`（不含 `packages:`，不构成根 workspace，仍符合 D2） | 生成器 0.99.0 已是最新版，D11 要求精确锁版本，`pnpm audit --audit-level=high` 要保持干净 | openapi-ts 自带修复后应删除这些 overrides |
 | D20.13 | `.gitleaks.toml` 对文档里的存根令牌只放行确切字面量；不放行任何路径 | 路径放行会让整个 `openspec/` 失去扫描 | 以后证据里不要再写形似密钥的字符串 |
-| D20.14 | 离线验证模式：Docker VM 不信任企业 TLS CA，镜像拉取/构建类命令失败；离线能验证的照常验证，其余如实记录，对应任务不勾选 | 见任务笔记 | owner 需修复 VM 信任 |
+| D20.14 | 离线验证模式：Docker VM 不信任企业 TLS CA，镜像拉取/构建类命令失败；离线能验证的照常验证，其余如实记录，对应任务不勾选 | 见任务笔记 | 已解除：owner 在 VM 里装好根证书后，2026-12-18 全部补跑通过（见 verification.md「待补跑执行记录」） |
 | D20.15 | `test_compose__api与migrate设置APP_ENV为local` 逐服务断言；operationId 测试只用公开接口；`lint-rules.test.ts` 放宽超时 | 各见对应 Task 的 verification.md | — |
 | D20.16 | Makefile `.DEFAULT_GOAL := check`；开发用 API 绑定 `127.0.0.1`；`scripts/dev.sh` 用 `set -m` 让后台作业成为独立进程组 | arch.md §2「绿灯 = make check」；本地开发安全；进程组独立才能正确 Ctrl-C | — |
-| D20.17 | `scripts/e2e.sh` 的 trap 用 `trap '_teardown' EXIT` + `exit 130/143` 写法，拆栈失败打印警告但不覆盖退出码；`reuseExistingServer: false` | 避免本地误用旧站点 | — |
+| D20.17 | `scripts/e2e.sh` 的 trap 用 `trap '_teardown' EXIT` + `exit 130/143` 写法，拆栈失败打印警告但不覆盖退出码；`reuseExistingServer: false`（信号转发的最终做法见 D20.21） | 避免本地误用旧站点 | — |
 | D20.18 | PostgreSQL 取 `postgres:18.7`（apply 时 Docker Hub 最新 18.x 小版本，实现者最初取了 18.4，经评审改正）；compose 顶层 `name: curryxu` | 不用 latest；项目名与卷名不依赖 worktree 目录名 | — |
 | D20.19 | `.gitleaks.toml`、`ci.yml` 等 Task 9 产物在最终的树上重跑 gitleaks | — | — |
 | D20.20 | 整分支评审（无 Critical/Important）之后只修一轮、只修便宜且涉及下游接口的次要项：日志 `timestamp` 字段改为单一来源（ISO-8601 带时区）并加原始行断言、`alembic.ini` 的 `file_template` 加 `%%(rev)s`（不改已存在的基线迁移文件名）、令牌测试里与背景无关的断言移出循环、`check-api-contract.sh` 的显示辅助改用 `grep -F`；其余次要项选择不改：`e2e.sh` 里重复安装 Chromium、`.gitattributes` 只管 `*.sh`、CI 不加依赖缓存、`apps/web` 开发依赖的 `^` 范围（锁文件固定）、`z-index: 999`、浮动的 `python:3.14-slim`（plan 指定）、`start_postgres` 的宽泛 `except`、`_service_block` 不去 CR | 这几项直接影响下游 change 要依赖的接口（日志格式、迁移文件名）；其余无行为影响，或无法在本机验证（CI 缓存） | 不改的项由 owner 决定是否返工；`_db_engine` 夹具经 `-W error::ResourceWarning` 实测无警告，故未改 |
+| D20.21 | `scripts/e2e.sh` 把收到的 INT/TERM 一律以 SIGINT 转发给当前步骤的进程组，等待最多 30 秒后再 SIGKILL；每个步骤作为后台作业运行（`set -m`、标准输入取自 `/dev/null`），主脚本用 `wait` 等待，使 trap 立即生效；EXIT trap 仍只做一次拆栈 | 补跑时在真实栈上发现：Playwright 1.66 只在 SIGINT 时优雅关闭它启动的、独立进程组的 Web 服务；SIGTERM 下 Playwright 直接退出，`next start` 成为孤儿并占住 3100，下一次 `make e2e` 被挡住，违反 plan 的 Review Focus #3。前台命令运行时 bash 的 TERM trap 也会被推迟 | 脚本更复杂；若 Playwright 以后给 Web 服务加上 SIGTERM 处理，这层转发可以简化。修复前后的复现与对比见 verification.md「e2e.sh 信号修复验证」 |
 
 **apply 时订正（D14，页面外壳）**：design.md D14 写「`apps/web/src/app/page.tsx`（唯一的 `h1`「curryxu」与一句说明，全部引用令牌）」。实现时 `h1` 文字仍为「curryxu」，说明文字为「curry 的个人博客」，均引用令牌变量，无偏离。
 
-**apply 时订正（D18，落地状态）**：D18 写「把这一格改为「已落地」」。由于 Docker VM TLS 受阻，`make check` 的镜像构建与 `make e2e` 的完整实跑未能完成（D20.14）；依据设计批注「仅在 `make check` 与 `make e2e` 通过之后改为「已落地」」（D20.6），本 Task 写入诚实的中间状态，未改为「已落地」。待 Docker 环境修复后补跑确认。
+**apply 时订正（D18，落地状态）**：apply 阶段（2026-12-17）因 Docker VM 无法拉取镜像，`make check` 的镜像构建与 `make e2e` 无法完成，当时 arch.md 只写了中间状态（D20.14）；依据设计批注「仅在 `make check` 与 `make e2e` 通过之后改为「已落地」」（D20.6），2026-12-18 Docker VM 恢复后补跑，两条命令在提交 `9a4f8e2` 与干净克隆上通过，才把该格改为「已落地」。
 
 **占位符交接表修订**：design.md 交接表项 #2（`apps/web/next-env.d.ts` 被提及）：D20.7 决定该文件不入库。对交接表本身无影响（`next-env.d.ts` 不是任何占位符的值）。design.md 交接表项 #21（`COMPOSE_API_BASE_URL`）：e2e 的 `API_BASE_URL` 值为 `http://localhost:8100/api/v1`（由 `scripts/e2e.sh` 中的 `API_PORT=8100` 派生），与设计一致。
 
