@@ -56,7 +56,9 @@ function findLinkUnderlineViolations(file: string, content: string): string[] {
       (b) => /\ba\b/.test(b.selector) && /text-decoration\s*:\s*underline/.test(b.body),
     )
     if (!hasAUnderline) {
-      violations.push('`a` rule is missing text-decoration: underline (design.md §5 rule ③)')
+      violations.push(
+        '`a` rule is missing text-decoration: underline (docs/baseline/design.md §5 rule ③)',
+      )
     }
   }
 
@@ -179,7 +181,7 @@ describe('样式约束', () => {
       const violations = findLinkUnderlineViolations(relPath, content)
       expect(
         violations,
-        `${relPath} has link underline violations (design.md §5):\n${violations.join('\n')}`,
+        `${relPath} has link underline violations (docs/baseline/design.md §5):\n${violations.join('\n')}`,
       ).toHaveLength(0)
     }
   })

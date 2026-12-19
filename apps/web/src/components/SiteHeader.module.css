@@ -1,4 +1,4 @@
-/* SiteHeader layout — tokens only, no hardcoded values (design.md §2.1). */
+/* SiteHeader layout — tokens only, no hardcoded values (docs/baseline/design.md §2.1). */
 
 .header {
   display: flex;

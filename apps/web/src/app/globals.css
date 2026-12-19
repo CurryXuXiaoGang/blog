@@ -1,4 +1,4 @@
-/* Global base styles — tokens only, no hardcoded values (design.md §2.1). */
+/* Global base styles — tokens only, no hardcoded values (docs/baseline/design.md §2.1). */
 
 *,
 *::before,
@@ -28,7 +28,7 @@ h1 {
   line-height: var(--leading-tight);
 }
 
-/* Skip link: moved out of viewport until focused (design.md §7, arch.md §7). */
+/* Skip link: moved out of viewport until focused (docs/baseline/design.md §7, arch.md §7). */
 .skip-link {
   position: absolute;
   top: var(--space-2);
@@ -59,13 +59,13 @@ a:hover {
   text-decoration-thickness: 2px;
 }
 
-/* Focus ring from token (design.md §2.3, §7). */
+/* Focus ring from token (docs/baseline/design.md §2.3, §7). */
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
 
-/* Minimum interactive target: 24×24 CSS px (design.md §7, WCAG 2.5.8). */
+/* Minimum interactive target: 24×24 CSS px (docs/baseline/design.md §7, WCAG 2.5.8). */
 a,
 button,
 [role='button'],
