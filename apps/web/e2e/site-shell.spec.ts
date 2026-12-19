@@ -223,3 +223,95 @@ test('链接可辨识__导航链接键盘聚焦时出现下划线', async ({ pag
   await expect(navLink).toHaveCSS('text-decoration-line', 'underline')
   await expect(navLink).toHaveCSS('outline-width', '2px')
 })
+
+// ─── 层级不靠阴影与渐变 ─────────────────────────────────────────────────────
+
+/** Walk every element and return any that have box-shadow, text-shadow, or background-image. */
+async function findShadowsAndGradients(
+  page: Page,
+): Promise<Array<{ tag: string; prop: string; value: string }>> {
+  return page.evaluate((): Array<{ tag: string; prop: string; value: string }> => {
+    const result: Array<{ tag: string; prop: string; value: string }> = []
+    document.querySelectorAll('*').forEach((el) => {
+      const s = window.getComputedStyle(el)
+      if (s.boxShadow !== 'none')
+        result.push({ tag: el.tagName, prop: 'box-shadow', value: s.boxShadow })
+      if (s.textShadow !== 'none')
+        result.push({ tag: el.tagName, prop: 'text-shadow', value: s.textShadow })
+      if (s.backgroundImage !== 'none')
+        result.push({ tag: el.tagName, prop: 'background-image', value: s.backgroundImage })
+    })
+    return result
+  })
+}
+
+test('层级不靠阴影与渐变__浅色首页没有阴影与渐变', async ({ page }) => {
+  await openHome(page, 'light')
+  const violations = await findShadowsAndGradients(page)
+  expect(violations, `检测到阴影或渐变：${JSON.stringify(violations)}`).toHaveLength(0)
+})
+
+test('层级不靠阴影与渐变__深色首页没有阴影与渐变', async ({ page }) => {
+  await openHome(page, 'dark')
+  const violations = await findShadowsAndGradients(page)
+  expect(violations, `检测到阴影或渐变：${JSON.stringify(violations)}`).toHaveLength(0)
+})
+
+// ─── 字号、字重与行高 ─────────────────────────────────────────────────────
+
+test('字号、字重与行高__界面正文的字号与行高', async ({ page }) => {
+  await openHome(page, 'light')
+  const p = page.locator('article p').first()
+  await expect(p).toHaveCSS('font-size', '15px')
+  await expect(p).toHaveCSS('line-height', '22.5px')
+  await expect(p).toHaveCSS('font-weight', '400')
+})
+
+test('字号、字重与行高__标题与站名的字号与字体', async ({ page }) => {
+  await openHome(page, 'light')
+  const h1 = page.locator('h1')
+  await expect(h1).toHaveCSS('font-size', '32px')
+  await expect(h1).toHaveCSS('font-weight', '600')
+  await expect(h1).toHaveCSS('line-height', '38.4px')
+  // font-family must use system sans-serif stack, not a web font (design.md D10).
+  const h1FontFamily = await h1.evaluate((el) => window.getComputedStyle(el).fontFamily)
+  expect(h1FontFamily).toContain('sans-serif')
+  expect(h1FontFamily).not.toContain('monospace')
+  const siteNameFontFamily = await page
+    .getByRole('link', { name: 'curryxu' })
+    .evaluate((el) => window.getComputedStyle(el).fontFamily)
+  expect(siteNameFontFamily).toContain('sans-serif')
+  expect(siteNameFontFamily).not.toContain('monospace')
+})
+
+test('字号、字重与行高__字号随根字号缩放', async ({ page }) => {
+  await openHome(page, 'light')
+  // Override root font-size; rem-based tokens must reflow.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '20px'
+  })
+  await expect(page.locator('article p').first()).toHaveCSS('font-size', '18.75px')
+})
+
+test('字号、字重与行高__不请求字体文件', async ({ page }) => {
+  const fontRequests: string[] = []
+  // Why: listener must be registered before navigation starts.
+  page.on('request', (req) => {
+    if (req.resourceType() === 'font') fontRequests.push(req.url())
+  })
+  await openHome(page, 'light')
+  expect(fontRequests, `检测到字体请求：${fontRequests.join(', ')}`).toHaveLength(0)
+})
+
+test('字号、字重与行高__320px 宽放大根字号后无横向滚动', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await openHome(page, 'light')
+  // Override root font-size; layout must not overflow at this narrow viewport.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '20px'
+  })
+  const noScroll = await page.evaluate(
+    () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+  )
+  expect(noScroll, '320px 视口放大根字号后出现横向滚动').toBe(true)
+})

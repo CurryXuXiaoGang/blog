@@ -19,6 +19,13 @@ html {
 
 body {
   margin: 0;
+  font-size: var(--text-base);
+}
+
+h1 {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  line-height: var(--leading-tight);
 }
 
 /* Skip link: moved out of viewport until focused (design.md §7, arch.md §7). */
