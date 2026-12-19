@@ -49,10 +49,12 @@ function hasLinkSelectorWithNoDecoration(content: string): boolean {
   return false
 }
 
-/** Extract every `--name` from `var(--name)` references in a CSS string. */
+// Terminate the capture at comma, whitespace, or close-paren so that fallback
+// forms like var(--x, 1px) and nested forms like var(--p, var(--y)) are both
+// detected; anchoring on \) would miss any name that carries a fallback.
 function collectVarReferences(css: string): string[] {
   const results: string[] = []
-  const pattern = /var\(--([a-z][a-z0-9-]*)\)/g
+  const pattern = /var\(--([a-z][a-z0-9-]*)[\s,)]/g
   let m: RegExpExecArray | null
   while ((m = pattern.exec(css)) !== null) {
     results.push(m[1])
@@ -115,10 +117,14 @@ describe('样式约束', () => {
   })
 
   it('样式引用的令牌都已定义', () => {
-    // Self-test: verify collectVarReferences extracts names in order.
+    // Self-test: plain form.
     expect(
       collectVarReferences('a { color: var(--fg); margin: var(--space-2) var(--space-4); }'),
     ).toEqual(['fg', 'space-2', 'space-4'])
+    // Self-test: fallback and nested var() — both outer names must be captured.
+    expect(collectVarReferences('a { margin: var(--x, 1px); color: var(--p, var(--y)); }')).toEqual(
+      ['x', 'p', 'y'],
+    )
 
     const tokensCss = readFileSync(join(import.meta.dirname, 'tokens.css'), 'utf-8')
     const definedTokens = new Set(Object.keys(readTokens(tokensCss, 'dark')))
