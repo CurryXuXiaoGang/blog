@@ -355,3 +355,14 @@
 
 ## Human Acceptance
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
+
+| 项 | 值 |
+|---|---|
+| 验收人 | owner（curryxu） |
+| 代码 review 人 | owner（curryxu） |
+| 时间 | 2026-12-19 |
+| 被验收的代码 | HEAD `0564630`（第 2 次 verify 之后；W1 修复 `d50c895` 已包含） |
+| 步骤 | 关键功能人工验收的建议步骤见 `.superpowers/reports/add-account-auth-api-verify-report.md` 的「关键功能人工验收」；关键代码 review 的文件清单与阅读顺序见 `.superpowers/reports/add-account-auth-api-verify2-report.md` 的「G2 还差什么」（W1 涉及的文件已标【W1】） |
+| 结论 | **关键功能人工验收与关键代码 review 均通过** |
+| 依据 | owner 2026-12-19 在 Orca item 1 上的答复：「人工验收和关键代码 review 的结论是? → 都通过，进 G3（归档、push、开 PR）」。原话在 Orca 里，本文件只记录这条答复与结论，没有逐步骤的验收截图或日志 |
+| 同时确认 | S6（D14 补 `hide_parameters` 的取舍）：owner 同日答复「补」，已落在 design.md D14 的「代价」（提交 `docs(spec): design.md D14 的代价补 hide_parameters 的排障取舍（S6）`） |
