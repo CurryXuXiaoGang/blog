@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 
 // Shared types and helpers — Task 5–9 import these verbatim.
 
@@ -108,4 +109,20 @@ test('配色取值__深色下的页眉', async ({ page }) => {
   await expect(
     page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页' }),
   ).toHaveCSS('color', PALETTE.dark.fg2)
+})
+
+// ─── 文字与控件边界对比度 ────────────────────────────────────────────────────
+
+test('文字与控件边界对比度__浅色首页的文字对比度达标', async ({ page }) => {
+  await openHome(page, 'light')
+  const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze()
+  const selectors = violations.flatMap((v) => v.nodes.map((n) => n.target.join(' ')))
+  expect(violations, `对比度违规节点：${selectors.join(', ')}`).toHaveLength(0)
+})
+
+test('文字与控件边界对比度__深色首页的文字对比度达标', async ({ page }) => {
+  await openHome(page, 'dark')
+  const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze()
+  const selectors = violations.flatMap((v) => v.nodes.map((n) => n.target.join(' ')))
+  expect(violations, `对比度违规节点：${selectors.join(', ')}`).toHaveLength(0)
 })
