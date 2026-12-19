@@ -26,7 +26,7 @@
 
 owner 已于 2026-12-19 在 Orca 确认全部决定：D1、D2 是 owner 自己的决定；D3–D17 是 Agent 提出的方案，owner 逐条接受（含 D6、D7 的无障碍取值与六处基线改动，以及 D3 里 prod.md 的措辞改动）。来源写「人确认（owner，2026-12-19，Orca；方案由 Agent 提出）」的，就是这一类。
 
-D18–D23 是 apply 阶段 Agent 自定的决定，第 1 次 verify 指出它们没有写进本文件；owner 于 2026-12-20 在 Orca（item「博客前端换风格」）接受，来源写「Agent 自定，owner 2026-12-20 接受」。D24 是 verify 之后修复阶段 Agent 自定的口径，owner 只授权了修复方向，具体写法尚未逐条确认。D8、D11、D12 里 App 没有对应项的新令牌（`focus-ring`、`accent-hover`、`accent-active`、深色 `fg-reading` #E3E6EA），owner 于 2026-12-20 再次确认接受，见各条来源。
+D18–D23 是 apply 阶段 Agent 自定的决定，第 1 次 verify 指出它们没有写进本文件；owner 于 2026-12-20 在 Orca（item「博客前端换风格」）接受，来源写「Agent 自定，owner 2026-12-20 接受」。D24 是 verify 之后修复阶段 Agent 自定的口径，owner 于 2026-12-20 在 Orca 接受，来源写「Agent 自定，owner 2026-12-20 接受」。D8、D11、D12 里 App 没有对应项的新令牌（`focus-ring`、`accent-hover`、`accent-active`、深色 `fg-reading` #E3E6EA），owner 于 2026-12-20 再次确认接受，见各条来源。
 
 **D1 风格取「我的秘书」App 的 app_theme.dart，替换 x-ai** —— 备选：保留 x-ai 只补浅色；在 x-ai 上微调 —— 理由：owner 要求网站与 App 风格一致，并已认可示意图 —— 来源：人确认（owner，2026-12-19，Orca）—— 依据：推翻 docs/baseline/design.md「已确认的默认值」（2026-12-11）里的 x-ai 与暗色默认；基线随本 change 同一分支改写，由 owner 评审（sdd-standard §1、workflow.md §4「修改基线」）。
 
@@ -111,7 +111,7 @@ D18–D23 是 apply 阶段 Agent 自定的决定，第 1 次 verify 指出它们
 
 **D23 G1 之前改工件直接用 Edit，没有走 `/openspec-update-change`** —— 备选：走技能 —— 理由：改动范围只有 owner 指定的两件事（D 条目的来源改写与 prod.md 的措辞），没有改 specs 与 tasks 的结构 —— 来源：Agent 自定，owner 2026-12-20 接受 —— 依据：CLAUDE.md 硬性规则 9、10。
 
-**D24 verify 第 1 次之后的修复口径：归档后仍有效的引用写法，以及悬停变 `fg` 的测试** —— 备选：保留 D 编号、归档后另做映射；把 D 表整张抄进基线；给「悬停变 `fg`」加 Scenario 与 spec 条款，或把这句从基线删掉 —— 理由：基线与代码注释不该依赖本 change 的内部编号（归档后该文件移走，编号悬空）。写法：基线 §2.3 取值表的来源列由 D 编号改为「改动：<改动列表里的同名行>」，改动列表的原因列与 §2.5 去掉编号；代码里的中文注释写「设计基线 §x」，英文注释写 `docs/baseline/design.md §x`，不再出现 `design.md §x` 这种与本文件同名的写法；`site-shell.spec.ts` 去掉「Task 5–9」「design.md §16」，`Scheme`、`PALETTE`、`openHome` 去掉没人用的 `export`，并把 `§2.1` 改为 color-scheme 实际所在的 §2.5。悬停变 `fg`（D9 与基线 §5 已写）补一个独立的 e2e 用例 `链接可辨识__导航链接悬停时文字变为前景色`（静止 `fg-2`，悬停 `fg`，深色同），不新增 Scenario、不改 specs —— 来源：Agent 自定（owner 2026-12-20 要求修复第 1 次 verify 的建议 ②③，具体写法由 Agent 定，尚未经 owner 逐条确认；在 G2 过目） —— 依据：docs/baseline/arch.md §4（注释只写原因）、§5（测试名含需求名）；第 1 次 verify 的 SUGGESTION 2、3。
+**D24 verify 第 1 次之后的修复口径：归档后仍有效的引用写法，以及悬停变 `fg` 的测试** —— 备选：保留 D 编号、归档后另做映射；把 D 表整张抄进基线；给「悬停变 `fg`」加 Scenario 与 spec 条款，或把这句从基线删掉 —— 理由：基线与代码注释不该依赖本 change 的内部编号（归档后该文件移走，编号悬空）。写法：基线 §2.3 取值表的来源列由 D 编号改为「改动：<改动列表里的同名行>」，改动列表的原因列与 §2.5 去掉编号；代码里的中文注释写「设计基线 §x」，英文注释写 `docs/baseline/design.md §x`，不再出现 `design.md §x` 这种与本文件同名的写法；`site-shell.spec.ts` 去掉「Task 5–9」「design.md §16」，`Scheme`、`PALETTE`、`openHome` 去掉没人用的 `export`，并把 `§2.1` 改为 color-scheme 实际所在的 §2.5。悬停变 `fg`（D9 与基线 §5 已写）补一个独立的 e2e 用例 `链接可辨识__导航链接悬停时文字变为前景色`（静止 `fg-2`，悬停 `fg`，深色同），不新增 Scenario、不改 specs —— 来源：Agent 自定，owner 2026-12-20 接受（owner 要求修复第 1 次 verify 的建议 ②③，具体写法由 Agent 定） —— 依据：docs/baseline/arch.md §4（注释只写原因）、§5（测试名含需求名）；第 1 次 verify 的 SUGGESTION 2、3。
 
 ## Baseline Compliance
 
