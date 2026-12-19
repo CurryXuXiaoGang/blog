@@ -1,0 +1,83 @@
+import { test, expect, type Page } from '@playwright/test'
+
+// Shared types and helpers — Task 5–9 import these verbatim.
+
+export type Scheme = 'light' | 'dark'
+
+export const PALETTE: Record<
+  Scheme,
+  {
+    bg: string
+    fg: string
+    surface: string
+    border: string
+    fg2: string
+    accent: string
+    accentText: string
+  }
+> = {
+  light: {
+    bg: 'rgb(247, 248, 248)',
+    fg: 'rgb(15, 16, 17)',
+    surface: 'rgb(255, 255, 255)',
+    border: 'rgb(230, 230, 230)',
+    fg2: 'rgb(91, 96, 104)',
+    accent: 'rgb(79, 106, 240)',
+    accentText: 'rgb(63, 87, 212)',
+  },
+  dark: {
+    bg: 'rgb(15, 16, 17)',
+    fg: 'rgb(247, 248, 248)',
+    surface: 'rgb(25, 26, 27)',
+    border: 'rgb(35, 37, 42)',
+    fg2: 'rgb(208, 214, 224)',
+    accent: 'rgb(130, 150, 247)',
+    accentText: 'rgb(130, 150, 247)',
+  },
+}
+
+/** Emulate color scheme then navigate to home. */
+export async function openHome(page: Page, scheme: Scheme | 'no-preference'): Promise<void> {
+  await page.emulateMedia({ colorScheme: scheme })
+  await page.goto('/')
+}
+
+// ─── 外观跟随系统偏好 ───────────────────────────────────────────────────────
+
+test('外观跟随系统偏好__系统为浅色时使用浅色配色', async ({ page }) => {
+  await openHome(page, 'light')
+  await expect(page.locator('html')).toHaveCSS('background-color', PALETTE.light.bg)
+  await expect(page.locator('h1')).toHaveCSS('color', PALETTE.light.fg)
+  // Why: color-scheme tells the browser to render scrollbars and built-in
+  // controls in the matching scheme (design.md §2.1).
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light dark')
+})
+
+test('外观跟随系统偏好__系统为深色时使用深色配色', async ({ page }) => {
+  await openHome(page, 'dark')
+  await expect(page.locator('html')).toHaveCSS('background-color', PALETTE.dark.bg)
+  await expect(page.locator('h1')).toHaveCSS('color', PALETTE.dark.fg)
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light dark')
+})
+
+test('外观跟随系统偏好__未设置偏好时使用浅色', async ({ page }) => {
+  await openHome(page, 'no-preference')
+  await expect(page.locator('html')).toHaveCSS('background-color', PALETTE.light.bg)
+  await expect(page.locator('h1')).toHaveCSS('color', PALETTE.light.fg)
+})
+
+test('外观跟随系统偏好__页面打开后偏好改变', async ({ page }) => {
+  await openHome(page, 'light')
+  // Change scheme without reloading — CSS media query must react.
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveCSS('background-color', PALETTE.dark.bg)
+  await expect(page.locator('h1')).toHaveCSS('color', PALETTE.dark.fg)
+})
+
+test('外观跟随系统偏好__没有手动切换入口', async ({ page }) => {
+  await openHome(page, 'light')
+  // Guard: no button, switch, or link named after theme-toggle concepts.
+  await expect(page.getByRole('button', { name: /主题|外观|浅色|深色/ })).toHaveCount(0)
+  await expect(page.getByRole('switch', { name: /主题|外观|浅色|深色/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /主题|外观|浅色|深色/ })).toHaveCount(0)
+})

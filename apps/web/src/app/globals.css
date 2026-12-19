@@ -7,6 +7,9 @@
 }
 
 html {
+  /* Why: tells the browser to render scrollbars and built-in controls in
+     whichever scheme (light or dark) the visitor's OS prefers. */
+  color-scheme: light dark;
   background-color: var(--bg);
   color: var(--fg);
   font-family: var(--font-body);
