@@ -38,4 +38,10 @@ regexes = [
   # 仍会被检出。这条验证命令原样记录在 verification.md 里，也在提交 cb237c6 的历史里，所以文件扫描和历史扫描
   # 都会命中它本身，只能也把这一个字面量精确放行；放行的是这一个字符串而不是一类密钥，真实密钥同样不可能等于它。
   '''AKIAIOSFODNN7DIFFKEY''',
+  # 假 JWT：头部是 {"alg":"HS256"}、载荷是 {"sub":"1"}、签名只是 `sig` 的 base64，不是任何密钥签出来的。
+  # 出处是 apps/api/tests/unit/test_log_redaction.py 里脱敏过滤器单元测试的示例输入（提交 a11963f）：
+  # 测试要证明过滤器会遮住令牌，所以必须喂给它一个令牌形态的字符串，而 gitleaks 的 generic-api-key 规则
+  # 会把 `token: <这个字面量>` 当成密钥。它已经在 git 历史里，改测试里的值抹不掉，只能精确放行这一个字符串；
+  # 用 ^ 与 $ 锁定整串，放行的是这一个字面量而不是一类令牌，真实令牌不可能恰好等于它。
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxIn0\.c2ln$''',
 ]
