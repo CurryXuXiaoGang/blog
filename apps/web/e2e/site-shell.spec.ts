@@ -169,6 +169,7 @@ test('键盘焦点可见__第一次按 Tab 键出现「跳到正文」', async (
   await page.keyboard.press('Tab')
   const skipLink = page.getByRole('link', { name: '跳到正文' })
   await expect(skipLink).toBeInViewport()
+  await expect(skipLink).toHaveCSS('outline-style', 'solid')
   await expect(skipLink).toHaveCSS('outline-width', '2px')
   await expect(skipLink).toHaveCSS('outline-color', PALETTE.light.accent)
 })
@@ -261,7 +262,7 @@ test('层级不靠阴影与渐变__深色首页没有阴影与渐变', async ({ 
 
 test('字号、字重与行高__界面正文的字号与行高', async ({ page }) => {
   await openHome(page, 'light')
-  const p = page.locator('article p').first()
+  const p = page.locator('main p').first()
   await expect(p).toHaveCSS('font-size', '15px')
   await expect(p).toHaveCSS('line-height', '22.5px')
   await expect(p).toHaveCSS('font-weight', '400')
@@ -290,7 +291,7 @@ test('字号、字重与行高__字号随根字号缩放', async ({ page }) => {
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '20px'
   })
-  await expect(page.locator('article p').first()).toHaveCSS('font-size', '18.75px')
+  await expect(page.locator('main p').first()).toHaveCSS('font-size', '18.75px')
 })
 
 test('字号、字重与行高__不请求字体文件', async ({ page }) => {
