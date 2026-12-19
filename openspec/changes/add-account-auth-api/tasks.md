@@ -23,5 +23,6 @@
 
 - 部署前：在 Secrets Manager 配置后端的访问与刷新两把 JWT 密钥与验证码哈希密钥，在 SSM Parameter Store 配置 SES 区域（ap-southeast-1）、发件地址 `no-reply@curryxu.com` 与可信代理跳数；基础设施把 `APP_ENV` 设为 `production`、`MAIL_BACKEND` 保持缺省的 `ses`；确认 mysecretary 的 base 栈里 `curryxu.com` 的 SES 域名身份仍有效、博客任务角色已授权 `ses:SendEmail`，并确认账号已退出 SES 沙箱（design.md D7）。
 - 部署后：界面 change 上线之前没有页面，用命令行客户端对生产接口依次完成发送验证码、注册、登录，用一个真实邮箱确认验证码邮件送达。
+- 基础设施 change 定 Fargate 规格时：argon2id 默认每次哈希约占 64 MiB 内存，未知邮箱登录也会哈希一次，要按并发哈希数估算内存，或给哈希加并发上限（verify S2，owner 2026-12-19 决定带到基础设施 change）。
 - 开放注册之前：把协议文本换成博客专用版本并升版（owner 决定，需要替换的位置见 design.md Risks）；完成数据导出与注销（建议 change：`add-account-data-controls`）。
 - 后续另开：`add-account-password-reset`（找回密码）。
