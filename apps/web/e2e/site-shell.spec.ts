@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Locator } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
 // Shared types and helpers — Task 5–9 import these verbatim.
@@ -125,4 +125,50 @@ test('文字与控件边界对比度__深色首页的文字对比度达标', asy
   const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze()
   const selectors = violations.flatMap((v) => v.nodes.map((n) => n.target.join(' ')))
   expect(violations, `对比度违规节点：${selectors.join(', ')}`).toHaveLength(0)
+})
+
+// ─── 键盘焦点可见 ───────────────────────────────────────────────────────────
+
+/** Press Tab until `locator` is document.activeElement; max 5 presses. */
+async function tabUntilFocused(page: Page, locator: Locator): Promise<boolean> {
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press('Tab')
+    // Why: :focus pseudo-class is not queryable via CSS in Playwright; compare
+    // DOM references instead.
+    if (await locator.evaluate((el) => el === document.activeElement)) return true
+  }
+  return false
+}
+
+test('键盘焦点可见__浅色下的焦点环', async ({ page }) => {
+  await openHome(page, 'light')
+  const navLink = page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '首页' })
+  expect(await tabUntilFocused(page, navLink), '「首页」链接在5次Tab内未获得焦点').toBe(true)
+  await expect(navLink).toHaveCSS('outline-style', 'solid')
+  await expect(navLink).toHaveCSS('outline-width', '2px')
+  await expect(navLink).toHaveCSS('outline-offset', '2px')
+  await expect(navLink).toHaveCSS('outline-color', PALETTE.light.accent)
+})
+
+test('键盘焦点可见__深色下的焦点环', async ({ page }) => {
+  await openHome(page, 'dark')
+  const navLink = page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '首页' })
+  expect(await tabUntilFocused(page, navLink), '「首页」链接在5次Tab内未获得焦点').toBe(true)
+  await expect(navLink).toHaveCSS('outline-style', 'solid')
+  await expect(navLink).toHaveCSS('outline-width', '2px')
+  await expect(navLink).toHaveCSS('outline-offset', '2px')
+  await expect(navLink).toHaveCSS('outline-color', PALETTE.dark.accent)
+})
+
+test('键盘焦点可见__第一次按 Tab 键出现「跳到正文」', async ({ page }) => {
+  await openHome(page, 'light')
+  await page.keyboard.press('Tab')
+  const skipLink = page.getByRole('link', { name: '跳到正文' })
+  await expect(skipLink).toBeInViewport()
+  await expect(skipLink).toHaveCSS('outline-width', '2px')
+  await expect(skipLink).toHaveCSS('outline-color', PALETTE.light.accent)
 })
