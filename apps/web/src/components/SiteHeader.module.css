@@ -36,7 +36,7 @@
 }
 
 /* Nav links get underline on hover/focus — header links are distinguished by context,
-   not colour; underline appears only on interaction (design.md §5, D9). */
+   not colour; underline appears only on interaction (docs/baseline/design.md §5). */
 .siteName:hover,
 .siteName:focus-visible,
 .navLink:hover,

@@ -47,7 +47,7 @@ h1 {
 }
 
 /* Links: underline provides non-colour distinction; body links use accent-text so the colour
-   also signals linkness (design.md §5, D9). */
+   also signals linkness (docs/baseline/design.md §5). */
 a {
   color: var(--accent-text);
   text-decoration: underline;

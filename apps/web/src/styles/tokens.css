@@ -12,36 +12,36 @@
 
   /* ─── Foreground ──────────────────────────────────────────────────── */
   --fg: #0f1011;
-  --fg-reading: #0f1011; /* 长文正文；深色下降低眩光（D11） */
+  --fg-reading: #0f1011; /* 长文正文；深色下降低眩光（设计基线 §2.3） */
   --fg-2: #5b6068;
   --muted: #6b7078;
   --meta: #b4b8bf; /* 仅限禁用状态 */
 
   /* ─── Border ──────────────────────────────────────────────────────── */
   --border: #e6e6e6; /* 装饰性分隔线，不受对比度要求 */
-  --border-input: #80868f; /* 控件边界，≥ 3:1（D7） */
+  --border-input: #80868f; /* 控件边界，≥ 3:1（设计基线 §2.4） */
 
   /* ─── Accent ──────────────────────────────────────────────────────── */
   --accent: #4f6af0;
   --accent-on: #ffffff;
-  --accent-hover: #4259d8; /* 加深一档（D12） */
-  --accent-active: #3b50c8; /* 再深一档（D12） */
-  --accent-text: #3f57d4; /* 文字用，比按钮色深以达到 ≥ 4.5:1（D6） */
+  --accent-hover: #4259d8; /* 加深一档（设计基线 §2.3） */
+  --accent-active: #3b50c8; /* 再深一档（设计基线 §2.3） */
+  --accent-text: #3f57d4; /* 文字用，比按钮色深以达到 ≥ 4.5:1（设计基线 §2.4） */
   --accent-soft: rgba(79, 106, 240, 0.1);
 
   /* ─── Semantic ────────────────────────────────────────────────────── */
   --success: #10b981;
   --warn: #f59e0b;
   --danger: #ef4444;
-  --success-text: #047857; /* 文字用，深于 App 原色以达到 ≥ 4.5:1（D6） */
-  --warn-text: #92400e; /* 文字用（D6） */
-  --danger-text: #b91c1c; /* 文字用（D6） */
+  --success-text: #047857; /* 文字用，深于 App 原色以达到 ≥ 4.5:1（设计基线 §2.4） */
+  --warn-text: #92400e; /* 文字用（设计基线 §2.4） */
+  --danger-text: #b91c1c; /* 文字用（设计基线 §2.4） */
   --success-soft: rgba(16, 185, 129, 0.1);
   --warn-soft: rgba(245, 158, 11, 0.1);
   --danger-soft: rgba(239, 68, 68, 0.1);
 
   /* ─── Focus ───────────────────────────────────────────────────────── */
-  --focus-ring: 2px solid #4f6af0; /* 主色，三底色上均 ≥ 3:1（D8） */
+  --focus-ring: 2px solid #4f6af0; /* 主色，三底色上均 ≥ 3:1（设计基线 §2.4） */
   --focus-ring-offset: 2px;
 
   /* ─── Typography — fonts ──────────────────────────────────────────── */
@@ -52,7 +52,7 @@
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New',
     monospace;
 
-  /* Type scale — px ÷ 16 → rem（D10） */
+  /* Type scale — px ÷ 16 → rem（设计基线 §3） */
   --text-xs: 0.6875rem; /* 11px */
   --text-sm: 0.8125rem; /* 13px */
   --text-base: 0.9375rem; /* 15px */
@@ -65,10 +65,10 @@
   --leading-body: 1.5;
   --leading-reading: 1.8;
   --leading-tight: 1.2;
-  --leading-snug: 1.3; /* 文章 h2/h3（D10） */
+  --leading-snug: 1.3; /* 文章 h2/h3（设计基线 §3） */
 
   /* Control */
-  --control-height: 3.25rem; /* 52px，主按钮与输入框统一（D13） */
+  --control-height: 3.25rem; /* 52px，主按钮与输入框统一（设计基线 §2.3） */
 
   /* ─── Spacing ─────────────────────────────────────────────────────── */
   --space-1: 4px;
@@ -103,7 +103,7 @@
   --container-gutter-phone: 12px;
 }
 
-/* 深色：只覆盖颜色类令牌与 focus-ring（D15） */
+/* 深色：只覆盖颜色类令牌与 focus-ring（设计基线 §2.5） */
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0f1011;

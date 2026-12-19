@@ -73,7 +73,7 @@ describe('readTokens', () => {
   })
 })
 
-// ── Expected colour values (D5, design.md §2.3) ───────────────────────────────
+// ── Expected colour values (docs/baseline/design.md §2.3) ─────────────────────
 const COLOUR_TOKENS = [
   'bg',
   'surface',
@@ -242,7 +242,7 @@ describe('令牌', () => {
       expect(tokens, `missing --${name}`).toHaveProperty(name)
     }
 
-    // Deleted tokens must not exist (D4)
+    // Deleted tokens must not exist (docs/baseline/design.md §2.2)
     const deleted = [
       'font-display',
       'text-3xl',
@@ -253,7 +253,7 @@ describe('令牌', () => {
       'elev-raised',
     ]
     for (const name of deleted) {
-      expect(tokens, `--${name} should be deleted (D4)`).not.toHaveProperty(name)
+      expect(tokens, `--${name} should be deleted (设计基线 §2.2)`).not.toHaveProperty(name)
     }
   })
 

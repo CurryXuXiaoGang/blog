@@ -1,11 +1,9 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 
-// Shared types and helpers — Task 5–9 import these verbatim.
+type Scheme = 'light' | 'dark'
 
-export type Scheme = 'light' | 'dark'
-
-export const PALETTE: Record<
+const PALETTE: Record<
   Scheme,
   {
     bg: string
@@ -38,7 +36,7 @@ export const PALETTE: Record<
 }
 
 /** Emulate color scheme then navigate to home. */
-export async function openHome(page: Page, scheme: Scheme | 'no-preference'): Promise<void> {
+async function openHome(page: Page, scheme: Scheme | 'no-preference'): Promise<void> {
   await page.emulateMedia({ colorScheme: scheme })
   await page.goto('/')
 }
@@ -50,7 +48,7 @@ test('外观跟随系统偏好__系统为浅色时使用浅色配色', async ({ 
   await expect(page.locator('html')).toHaveCSS('background-color', PALETTE.light.bg)
   await expect(page.locator('h1')).toHaveCSS('color', PALETTE.light.fg)
   // Why: color-scheme tells the browser to render scrollbars and built-in
-  // controls in the matching scheme (design.md §2.1).
+  // controls in the matching scheme (docs/baseline/design.md §2.5).
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light dark')
 })
 
@@ -178,7 +176,7 @@ test('键盘焦点可见__第一次按 Tab 键出现「跳到正文」', async (
 
 test('链接可辨识__正文链接始终带下划线', async ({ page }) => {
   await openHome(page, 'light')
-  // Inject a probe paragraph so we can observe a plain body link (design.md §16).
+  // Why: the home page has no body link, so inject a probe paragraph to observe one.
   await page.evaluate(() => {
     const main = document.querySelector('main')!
     const p = document.createElement('p')
@@ -189,7 +187,7 @@ test('链接可辨识__正文链接始终带下划线', async ({ page }) => {
   // Light scheme: underline with accent-text colour.
   await expect(link).toHaveCSS('text-decoration-line', 'underline')
   await expect(link).toHaveCSS('color', PALETTE.light.accentText)
-  // Hover: colour unchanged, underline thickness bumped to 2px (design.md §5, D9).
+  // Hover: colour unchanged, underline thickness bumped to 2px (docs/baseline/design.md §5).
   await link.hover()
   await expect(link).toHaveCSS('color', PALETTE.light.accentText)
   await expect(link).toHaveCSS('text-decoration-thickness', '2px')
@@ -207,9 +205,22 @@ test('链接可辨识__导航链接悬停时出现下划线', async ({ page }) =
   // Move mouse away so the link is not in hover state.
   await page.mouse.move(0, 400)
   await expect(navLink).toHaveCSS('text-decoration-line', 'none')
-  // Hover reveals underline (design.md §5, D9).
+  // Hover reveals underline (docs/baseline/design.md §5).
   await navLink.hover()
   await expect(navLink).toHaveCSS('text-decoration-line', 'underline')
+})
+
+test('链接可辨识__导航链接悬停时文字变为前景色', async ({ page }) => {
+  await openHome(page, 'light')
+  const navLink = page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '首页' })
+  await page.mouse.move(0, 400)
+  await expect(navLink).toHaveCSS('color', PALETTE.light.fg2)
+  await navLink.hover()
+  await expect(navLink).toHaveCSS('color', PALETTE.light.fg)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(navLink).toHaveCSS('color', PALETTE.dark.fg)
 })
 
 test('链接可辨识__导航链接键盘聚焦时出现下划线', async ({ page }) => {
@@ -219,7 +230,7 @@ test('链接可辨识__导航链接键盘聚焦时出现下划线', async ({ pag
     .getByRole('link', { name: '首页' })
   // Before focus: no underline at rest.
   await expect(navLink).toHaveCSS('text-decoration-line', 'none')
-  // Tab to the nav link; underline appears on keyboard focus (design.md §5, D9).
+  // Tab to the nav link; underline appears on keyboard focus (docs/baseline/design.md §5).
   expect(await tabUntilFocused(page, navLink), '「首页」链接在5次Tab内未获得焦点').toBe(true)
   await expect(navLink).toHaveCSS('text-decoration-line', 'underline')
   await expect(navLink).toHaveCSS('outline-width', '2px')
@@ -274,7 +285,7 @@ test('字号、字重与行高__标题与站名的字号与字体', async ({ pag
   await expect(h1).toHaveCSS('font-size', '32px')
   await expect(h1).toHaveCSS('font-weight', '600')
   await expect(h1).toHaveCSS('line-height', '38.4px')
-  // font-family must use system sans-serif stack, not a web font (design.md D10).
+  // font-family must use system sans-serif stack, not a web font (docs/baseline/design.md §3).
   const h1FontFamily = await h1.evaluate((el) => window.getComputedStyle(el).fontFamily)
   expect(h1FontFamily).toContain('sans-serif')
   expect(h1FontFamily).not.toContain('monospace')
