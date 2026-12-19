@@ -74,3 +74,18 @@ def test_compose__api与migrate设置APP_ENV为local() -> None:
         assert "APP_ENV: local" in block, (
             f"服务 {service!r} 的 environment 块中未找到 APP_ENV: local"
         )
+
+
+def test_compose__api设置MAIL_BACKEND为console且migrate不设置() -> None:
+    """api 服务的 environment 块必须包含 MAIL_BACKEND: console；
+    migrate 服务不应包含该变量（design.md D12 (a)）。
+    """
+    content = _compose_text()
+    api_block = _service_block(content, "api")
+    assert "MAIL_BACKEND: console" in api_block, (
+        "服务 'api' 的 environment 块中未找到 MAIL_BACKEND: console"
+    )
+    migrate_block = _service_block(content, "migrate")
+    assert "MAIL_BACKEND" not in migrate_block, (
+        "服务 'migrate' 的 environment 块中不应包含 MAIL_BACKEND"
+    )

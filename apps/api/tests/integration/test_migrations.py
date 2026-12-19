@@ -10,7 +10,12 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 
 def test_migrations__升级到head后alembic_version有记录(postgres_url: str) -> None:
-    """After alembic upgrade head, alembic_version table contains exactly one record (0001)."""
+    """After alembic upgrade head, alembic_version table contains the current head revision."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    cfg = Config("alembic.ini")
+    expected_head = ScriptDirectory.from_config(cfg).get_current_head()
 
     async def _check() -> list[str]:
         engine = create_async_engine(postgres_url)
@@ -22,7 +27,7 @@ def test_migrations__升级到head后alembic_version有记录(postgres_url: str)
 
     rows = asyncio.run(_check())
     assert len(rows) == 1, f"Expected 1 alembic_version row, got {rows}"
-    assert rows[0] == "0001", f"Expected revision 0001, got {rows[0]}"
+    assert rows[0] == expected_head, f"Expected revision {expected_head}, got {rows[0]}"
 
 
 def test_migrations__alembic_check无差异(postgres_url: str) -> None:
