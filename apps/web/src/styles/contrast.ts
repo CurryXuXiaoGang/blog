@@ -78,10 +78,25 @@ export function readTokens(css: string, scheme: Scheme = 'light'): Record<string
   const rootBlock = css.match(/:root\s*\{([\s\S]*?)\}/s)
   const light = rootBlock ? parseDeclarations(rootBlock[1]) : {}
   if (scheme === 'light') return light
-  // dark overlays light with the first :root inside @media (prefers-color-scheme: dark)
+  // brace-depth scopes :root search to inside the media block, not what follows it
   const mediaIdx = css.indexOf('@media (prefers-color-scheme: dark)')
   if (mediaIdx === -1) return light
-  const darkBlock = css.slice(mediaIdx).match(/:root\s*\{([\s\S]*?)\}/s)
+  const openIdx = css.indexOf('{', mediaIdx)
+  if (openIdx === -1) return light
+  let depth = 0
+  let closeIdx = -1
+  for (let i = openIdx; i < css.length; i++) {
+    if (css[i] === '{') depth++
+    else if (css[i] === '}') {
+      depth--
+      if (depth === 0) {
+        closeIdx = i
+        break
+      }
+    }
+  }
+  if (closeIdx === -1) return light
+  const darkBlock = css.slice(openIdx + 1, closeIdx).match(/:root\s*\{([\s\S]*?)\}/s)
   if (!darkBlock) return light
   return { ...light, ...parseDeclarations(darkBlock[1]) }
 }

@@ -172,6 +172,11 @@ describe('readTokens', () => {
   it('readTokens：没有深色块时深色等于浅色', () => {
     expect(readTokens(':root { --a: 1; }', 'dark')).toEqual({ a: '1' })
   })
+  it('readTokens：深色块里没有 :root 时不读它后面的 :root', () => {
+    const css =
+      ':root { --a: 1; }\n@media (prefers-color-scheme: dark) { body { color: red; } }\n:root { --z: 9; }'
+    expect(readTokens(css, 'dark')).toEqual({ a: '1' })
+  })
 })
 
 // ── Contrast ratios ───────────────────────────────────────────────────────────
