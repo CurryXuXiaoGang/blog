@@ -55,21 +55,33 @@ export function contrastRatio(fg: Rgba, bg: Rgba): number {
   return (lighter + 0.05) / (darker + 0.05)
 }
 
-/**
- * Parse `:root { --name: value; }` declarations from a CSS string.
- * Returns a map of name (without `--`) to trimmed value string.
- */
-export function readTokens(css: string): Record<string, string> {
+export type Scheme = 'light' | 'dark'
+
+function parseDeclarations(block: string): Record<string, string> {
   const result: Record<string, string> = {}
-  const rootBlock = css.match(/:root\s*\{([\s\S]*?)\}/s)
-  if (!rootBlock) return result
   const pattern = /--([a-z][a-z0-9-]*):\s*([^;]+?)\s*;/g
   let m: RegExpExecArray | null
-  while ((m = pattern.exec(rootBlock[1])) !== null) {
+  while ((m = pattern.exec(block)) !== null) {
     // Normalize any whitespace (including Prettier-inserted newlines in long values)
     // e.g. rgba(\n  255,\n  255,\n  255,\n  0.5\n) → rgba(255, 255, 255, 0.5)
     const raw = m[2].replace(/\s+/g, ' ').trim()
     result[m[1]] = raw.replace(/([a-zA-Z]+)\(\s+/g, '$1(').replace(/\s+\)/g, ')')
   }
   return result
+}
+
+/**
+ * Parse `:root { --name: value; }` declarations from a CSS string.
+ * Returns a map of name (without `--`) to trimmed value string.
+ */
+export function readTokens(css: string, scheme: Scheme = 'light'): Record<string, string> {
+  const rootBlock = css.match(/:root\s*\{([\s\S]*?)\}/s)
+  const light = rootBlock ? parseDeclarations(rootBlock[1]) : {}
+  if (scheme === 'light') return light
+  // dark overlays light with the first :root inside @media (prefers-color-scheme: dark)
+  const mediaIdx = css.indexOf('@media (prefers-color-scheme: dark)')
+  if (mediaIdx === -1) return light
+  const darkBlock = css.slice(mediaIdx).match(/:root\s*\{([\s\S]*?)\}/s)
+  if (!darkBlock) return light
+  return { ...light, ...parseDeclarations(darkBlock[1]) }
 }

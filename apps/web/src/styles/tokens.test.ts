@@ -157,6 +157,23 @@ describe('令牌', () => {
   })
 })
 
+// ── readTokens scheme support ─────────────────────────────────────────────────
+const SAMPLE = `:root { --a: 1; --b: 2; }
+@media (prefers-color-scheme: dark) { :root { --b: 3; --c: rgba(\n 1,\n 2,\n 3,\n 0.5\n); } }`
+
+describe('readTokens', () => {
+  it('readTokens：浅色只读第一个 :root', () => {
+    expect(readTokens(SAMPLE)).toEqual({ a: '1', b: '2' })
+    expect(readTokens(SAMPLE, 'light')).toEqual({ a: '1', b: '2' })
+  })
+  it('readTokens：深色是浅色被深色块覆盖后的结果', () => {
+    expect(readTokens(SAMPLE, 'dark')).toEqual({ a: '1', b: '3', c: 'rgba(1, 2, 3, 0.5)' })
+  })
+  it('readTokens：没有深色块时深色等于浅色', () => {
+    expect(readTokens(':root { --a: 1; }', 'dark')).toEqual({ a: '1' })
+  })
+})
+
 // ── Contrast ratios ───────────────────────────────────────────────────────────
 describe('对比度', () => {
   it('对比度：各组合在四种底色上达标', () => {
