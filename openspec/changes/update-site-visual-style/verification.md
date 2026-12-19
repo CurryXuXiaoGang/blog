@@ -88,6 +88,30 @@ e2e 指 `apps/web/e2e/site-shell.spec.ts`（Playwright，Chromium，`next start`
 | arch.md §5 | 令牌与静态检查用 Vitest，外观用 Playwright 加 axe；测试名含需求或场景名（见覆盖表） |
 | arch.md §6、§7、§9 | 无新增 JS、字体、请求、输入、依赖；工具链排除目录未改 |
 
+### 第 1 次 verify 之后的修复（2026-12-20）
+
+owner 2026-12-20 在 Orca 要求：警告与建议 ②③ 都修，3 个新令牌与深色 `fg-reading` 接受，再快速 verify 一次（由另一个新会话补跑，本节不是 verify）。修复前 HEAD `e2e266f`；代码修复提交 `fd6996c`，工件与基线改动在随后的 `docs(spec)` 提交。
+
+| 项 | 处理 | 证据 |
+|---|---|---|
+| WARNING 1（Agent 自定的决定没进 design.md） | design.md 新增 D18–D23（apply 的 6 条决定），来源写「Agent 自定，owner 2026-12-20 接受」；开头说明同步更新 | `grep -nE "^\*\*D(18\|19\|20\|21\|22\|23)" design.md` 6 行 |
+| SUGGESTION 1（3 个新令牌与深色 `fg-reading`） | D8、D11、D12 的来源补「人确认（owner 2026-12-20）」，口径为接受，不改回 | design.md D8、D11、D12 |
+| SUGGESTION 2（D 编号悬空与过时注释） | 基线 §2.3、§2.5 去掉 D 编号（来源列改为「改动：同名行」）；代码注释改为设计基线章节号；`site-shell.spec.ts` 去掉「Task 5–9」「design.md §16」与 `Scheme`、`PALETTE`、`openHome` 的 `export`；写法记为 D24（Agent 自定，待 owner 过目） | `grep -rnE "\bD[0-9]{1,2}\b" docs/baseline apps/web/src apps/web/e2e` 无输出；`grep -nE "Task 5\|§16\|^export" apps/web/e2e/site-shell.spec.ts` 无输出 |
+| SUGGESTION 3（悬停变 `fg` 无断言） | 新增 e2e 用例 `链接可辨识__导航链接悬停时文字变为前景色`（静止 `fg-2`、悬停 `fg`，再切深色读 `fg`）；不新增 Scenario | 见下「TDD」 |
+
+**TDD（SUGGESTION 3）**：先写用例，再把 `SiteHeader.module.css` 的 `.navLink:hover` 临时改为 `color: var(--fg-2)`，`pnpm --dir apps/web build` 后 `pnpm --dir apps/web exec playwright test e2e/site-shell.spec.ts --grep "悬停时文字变为前景色"`：红，`Expected: "rgb(15, 16, 17)"`、`Received: "rgb(91, 96, 104)"`，失败在悬停后的颜色断言。还原为 `var(--fg)`（`git diff --stat -- apps/web/src` 无输出），重新构建后同一命令：「1 passed」。
+
+**命令与结果（HEAD `fd6996c`，工作区只多本文件与 design.md、基线的未提交改动）**：
+
+| 命令 | 结果 |
+|---|---|
+| `make check`（不加环境变量） | 退出码 0：「Contract check PASSED」；ruff「All checks passed!」「95 files already formatted」；prettier「All matched files use Prettier code style!」；mypy「no issues found in 95 source files」；pytest「237 passed in 48.56s」；vitest「Test Files 7 passed (7)，Tests 33 passed (33)」；`next build`「Compiled successfully」；`docker build`「Successfully built de66d246596a」 |
+| `make e2e` | 退出码 0：「Running 31 tests using 2 workers」「31 passed (5.1s)」（原 30 个加新用例；`site-shell.spec.ts` 现为 23 个）；没有端口冲突，未加 `POSTGRES_PORT` |
+| `.sdd/bin/openspec validate update-site-visual-style --strict` | 「Change 'update-site-visual-style' is valid」 |
+| `.sdd/scripts/check.sh` | 「规格校验全部通过」（Totals: 3 passed，archived 2 passed） |
+
+**对补跑 verify 的提示**：基线 §2.3 取值表的来源列现在是「App」或「改动：…」，与 design.md D5 表（来源列写 D 编号）的来源列不再逐字相同，比对「令牌、浅色、深色」三列即可；其余取值未动（本次没有改 `tokens.css` 的任何值，改的只有注释）。
+
 ## OpenSpec Verify
 
 ### 第 1 次（2026-12-20 04:38 +08:00）
@@ -222,4 +246,15 @@ e2e 指 `apps/web/e2e/site-shell.spec.ts`（Playwright，Chromium，`next start`
 
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
 
-待 owner 验收。可看的材料：`.superpowers/reports/` 下 4 张首页截图（`home-light-1280.png`、`home-dark-1280.png`、`home-light-375.png`、`home-dark-375.png`，生产构建、Playwright Chromium 截取）。人工走查清单（docs/baseline/design.md §10）里需要人眼确认的几项：浏览器字号放大到 200% 后内容不丢失、触摸设备下页眉链接静止无下划线靠位置识别（D9 已确认）、浅色与深色下首页的整体观感。
+- **验收人与 review 人**：owner（curryxu）
+- **时间**：2026-12-20
+- **依据**：owner 在 Orca item「博客前端换风格」上的答复（由 Agent 转录，Agent 没有代做人工验收）：
+  - 「人工验收和文件 review 的结论是？」→「都通过」；
+  - 「3 个新令牌和深色长文正文色 #E3E6EA 接受吗？」→「接受」；
+  - 「警告和建议 ②③ 怎么处理？」→「都修，再快速 verify 一次」。
+- **步骤**：验收范围按第 1 次 verify 报告（`.superpowers/reports/update-site-visual-style-verify-report.md`「人工验收步骤」）：外观跟随系统（浅色与深色切换、无切换入口）、整体观感（对照「我的秘书」App 与 `.superpowers/reports/` 下 4 张首页截图）、键盘（Tab 到「跳到正文」与「首页」，下划线与 2px 蓝色焦点环）、悬停、浏览器字号 200%、触摸设备下页眉链接。owner 的答复只给出结论，没有逐项记录做了哪几步。
+- **结论**：
+  - 关键功能人工验收**通过**，含两项只能由人判断的：浏览器字号放大到 200% 后内容不丢失；触摸设备下页眉「首页」链接静止无下划线、靠位置识别（D9）。
+  - 关键文件 review **通过**，范围按验证报告列出的：`docs/baseline/design.md`、`docs/baseline/prod.md` 第 44 行、`apps/web/src/styles/tokens.css`、`globals.css`、`SiteHeader.module.css`、`e2e/site-shell.spec.ts`、`tokens.test.ts`、`no-hardcoded-values.test.ts`、`contrast.ts`。
+  - 口径确认：接受三个 App 没有的新令牌（`accent-hover`、`accent-active`、`focus-ring`）与深色 `fg-reading` #E3E6EA，已记入 design.md D8、D11、D12。
+  - 未列入本次验收：首页内容紧贴左边缘（既有状态、Non-goal，是否另开 change 与同步 `add-account-registration-login` 仍由 owner 另行决定）；Firefox 与 Safari（`playwright.config.ts` 只有 Chromium，既有状态）。

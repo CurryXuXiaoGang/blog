@@ -26,6 +26,8 @@
 
 owner 已于 2026-12-19 在 Orca 确认全部决定：D1、D2 是 owner 自己的决定；D3–D17 是 Agent 提出的方案，owner 逐条接受（含 D6、D7 的无障碍取值与六处基线改动，以及 D3 里 prod.md 的措辞改动）。来源写「人确认（owner，2026-12-19，Orca；方案由 Agent 提出）」的，就是这一类。
 
+D18–D23 是 apply 阶段 Agent 自定的决定，第 1 次 verify 指出它们没有写进本文件；owner 于 2026-12-20 在 Orca（item「博客前端换风格」）接受，来源写「Agent 自定，owner 2026-12-20 接受」。D24 是 verify 之后修复阶段 Agent 自定的口径，owner 只授权了修复方向，具体写法尚未逐条确认。D8、D11、D12 里 App 没有对应项的新令牌（`focus-ring`、`accent-hover`、`accent-active`、深色 `fg-reading` #E3E6EA），owner 于 2026-12-20 再次确认接受，见各条来源。
+
 **D1 风格取「我的秘书」App 的 app_theme.dart，替换 x-ai** —— 备选：保留 x-ai 只补浅色；在 x-ai 上微调 —— 理由：owner 要求网站与 App 风格一致，并已认可示意图 —— 来源：人确认（owner，2026-12-19，Orca）—— 依据：推翻 docs/baseline/design.md「已确认的默认值」（2026-12-11）里的 x-ai 与暗色默认；基线随本 change 同一分支改写，由 owner 评审（sdd-standard §1、workflow.md §4「修改基线」）。
 
 **D2 外观跟随系统，纯 CSS，不提供切换入口，不记住选择** —— 备选：三态切换（暗色 / 亮色 / 跟随系统，基线 §2.5 原计划）；`data-theme` 加 localStorage —— 理由：owner 要求「浅色与深色跟随系统，和 App 一样」；纯 CSS 首屏没有闪烁、没有脚本，不占首屏 JS 预算 —— 来源：人确认（owner，2026-12-19，Orca）—— 依据：design.md §1「快」、arch.md §6。原 §2.5 的切换计划作废，日后要切换另开 change。
@@ -77,15 +79,15 @@ owner 已于 2026-12-19 在 Orca 确认全部决定：D1、D2 是 owner 自己�
 
 **D7 `border-input` 比 App 的输入框边框深（浅色 #80868F，深色 #70757D）** —— 备选：与 App 一致，输入框用 `border`（#E6E6E6 / #23252A，对比度 1.1–1.3，边界难辨，不满足 3:1）；用 App 的 borderStrong（#D0D6E0 / #34343A，约 1.5 与 1.3，同样不满足）—— 理由：基线 §2.3 已要求输入框边界 ≥ 3:1，owner 本次要求保留可访问性约束。视觉上输入框与次要按钮的描边会比示意图深一档，是本 change 对「与 App 一致」最明显的让步 —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出） —— 依据：design.md §2.3、§7；WCAG 1.4.11。
 
-**D8 焦点环：2px 实线主色，与元素间隔 2px；深色用 #8296F7** —— 备选：沿用白色环（与靛蓝主色不搭）；用 App 的「聚焦时 1.5px 主色边框」代替（会改变布局，且不是所有元素都有边框）—— 理由：一套机制覆盖链接、按钮、输入框；主色在三种底色上都 ≥ 3:1（见 D5）。输入框聚焦时另加边框变 `accent`（只写进基线，本 change 没有输入框）—— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出） —— 依据：design.md §2.3、§7；WCAG 2.4.7、1.4.11。
+**D8 焦点环：2px 实线主色，与元素间隔 2px；深色用 #8296F7** —— 备选：沿用白色环（与靛蓝主色不搭）；用 App 的「聚焦时 1.5px 主色边框」代替（会改变布局，且不是所有元素都有边框）—— 理由：一套机制覆盖链接、按钮、输入框；主色在三种底色上都 ≥ 3:1（见 D5）。输入框聚焦时另加边框变 `accent`（只写进基线，本 change 没有输入框）—— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出）；`focus-ring` 是 App 没有的新令牌，人确认（owner 2026-12-20） —— 依据：design.md §2.3、§7；WCAG 2.4.7、1.4.11。
 
 **D9 链接：正文内常驻下划线 + `accent-text`；页眉与导航里的链接静止时不加下划线，悬停与键盘聚焦时出现** —— 备选：全站链接常驻下划线（原基线 §5 规则，与示意图里的页眉不一致）；全站不加下划线、只靠颜色（正文链接违反 WCAG 1.4.1）—— 理由：owner 提出「正文内链接仍要有非颜色的区分」；导航由位置与结构识别，示意图的页眉没有下划线。正文链接悬停时下划线加粗（不再降到 `muted`）；导航链接悬停时文字变 `fg` 并出现下划线。这放宽了基线 §5，须同步改基线并由 owner 批准；静态测试「链接选择器不设 text-decoration: none」相应改为只放行页眉导航的选择器，且要求同一文件里有悬停与聚焦时出现下划线的规则 —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出） —— 依据：design.md §5、§7；WCAG 1.4.1。
 
 **D10 字号：界面用 App 阶梯；文章正文保留 17px / 1.8；文章内标题取 32 / 20 / 17，一律 600 字重** —— 备选：沿用旧的 40 / 30 / 24 标题（不在 App 阶梯上）；文章正文改成 App 的 15px / 1.5（中文长文偏小，且 owner 2026-12-11 已确认 17 / 1.8）—— 理由：界面正文 15px/1.5、说明 13px、h1 32px/1.2；h2 20px/1.3、h3 17px/1.3（与正文同号，靠字重与间距区分）；`text-xs`（11px）不承载需要阅读的信息，元信息与日期用 13px。字重只用 400 与 600。`html` 保持 `1rem`，界面字号设在 `body`，使 rem 仍以浏览器根字号为准。本 change 只给 `body` 与 `h1` 写样式，h2、h3 与文章版式等用到它们的 change 再写 —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出） —— 依据：design.md §3；owner 2026-12-11 的「已确认的默认值」。
 
-**D11 `fg-reading`：浅色等于 `fg`，深色 #E3E6EA** —— 备选：删掉这个令牌（旧基线「长文正文降低眩光」的意图丢失）；深色用 App 的 textSecondary（浅色下无对应的合适值）—— 理由：深色下纯 #F7F8F8 长时间阅读偏刺眼，低一档仍有 12.40 —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出） —— 依据：design.md §1「阅读第一」。
+**D11 `fg-reading`：浅色等于 `fg`，深色 #E3E6EA** —— 备选：删掉这个令牌（旧基线「长文正文降低眩光」的意图丢失）；深色用 App 的 textSecondary（浅色下无对应的合适值）—— 理由：深色下纯 #F7F8F8 长时间阅读偏刺眼，低一档仍有 12.40 —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出）；深色 `fg-reading` #E3E6EA 与 App 的 `textPrimary` 不同，人确认（owner 2026-12-20） —— 依据：design.md §1「阅读第一」。
 
-**D12 主色按钮的悬停与按下色（App 没有这两态）：浅色加深（#4259D8、#3B50C8），深色提亮（#94A5FA、#A4B3FB）；禁用态用 `border` 填充加 `muted` 文字（沿用 App 的 disabled 配色）** —— 备选：用透明度叠加（与 `accent-on` 的对比度难以固定）—— 理由：方向与 Material 的状态层一致，且文字对比度全部 ≥ 4.5（见 D5）；禁用控件不受对比度要求 —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出） —— 依据：design.md §5。
+**D12 主色按钮的悬停与按下色（App 没有这两态）：浅色加深（#4259D8、#3B50C8），深色提亮（#94A5FA、#A4B3FB）；禁用态用 `border` 填充加 `muted` 文字（沿用 App 的 disabled 配色）** —— 备选：用透明度叠加（与 `accent-on` 的对比度难以固定）—— 理由：方向与 Material 的状态层一致，且文字对比度全部 ≥ 4.5（见 D5）；禁用控件不受对比度要求 —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出）；`accent-hover`、`accent-active` 是 App 没有的新令牌，人确认（owner 2026-12-20） —— 依据：design.md §5。
 
 **D13 控件高度统一为 52px（`control-height`）：主按钮、输入框、与输入框并排的按钮** —— 备选：输入框 50px（示意图）、主按钮 52px —— 理由：并排的输入框与「获取验证码」按钮要对齐；App 只规定主按钮 52px。令牌只备好，本 change 没有用到它的组件 —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出） —— 依据：design.md §7（目标尺寸 ≥ 24px，移动端按 44px 设计）。
 
@@ -96,6 +98,20 @@ owner 已于 2026-12-19 在 Orca 确认全部决定：D1、D2 是 owner 自己�
 **D16 测试：令牌用 Vitest，外观用 Playwright 的 `emulateMedia` 切换，新增 `e2e/site-shell.spec.ts`；正文链接用向页面注入一个段落的方式观察** —— 备选：给首页加一个示例链接（改内容）；只做静态 CSS 检查（看不到计算后的样式）—— 理由：jsdom 不加载样式，计算值只有浏览器里能测；首页没有正文链接，注入元素不改产品代码。另加静态测试「组件 CSS 引用的令牌都已定义」，因为删除令牌后，漏改的引用会静默失效 —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出） —— 依据：arch.md §5。
 
 **D17 基线改写放在 apply 的第一个任务，本文件的表格是蓝本；改 docs/baseline/design.md，另改 docs/baseline/prod.md §3 一处措辞** —— 备选：本次规划就改基线 —— 理由：规划阶段不写实现；基线随同一分支一起评审（workflow.md §4）。改写范围：头部说明与 §1、§2（来源、令牌契约、覆盖项、对比度契约、主题）、§3（字体与排版）、§4（圆角与层级）、§5（链接、按钮、输入框、卡片等规则）、§7（焦点）、§10（走查清单）、「已确认的默认值」与「遗留事项」。prod.md 只把 §3 能力地图里 `site-shell` 说明的「主题切换」改为「主题（跟随系统）」，版本号与其余条款不动。不动 arch.md、docs/baseline/README.md —— 来源：人确认（owner，2026-12-19，Orca；方案由 Agent 提出） —— 依据：sdd-standard §1。
+
+**D18 `tokens.css` 与 `tokens.test.ts` 的 hex 取小写；基线与 D5 的表保持大写** —— 备选：CSS 与测试也写大写（Prettier 会把 CSS 里的 hex 改回小写，要么豁免要么与格式化器对抗）；把基线与 D5 也改成小写 —— 理由：`make check` 含 `prettier --check`，CSS 里的 hex 只能是小写；取值逐项一致，核对时用大小写不敏感的比较；代价是两处写法不同，日后 owner 若要同一大小写，只改一处格式 —— 来源：Agent 自定，owner 2026-12-20 接受 —— 依据：arch.md §2（绿灯 `make check`）。
+
+**D19 终审的 7 条 Minor 不改** —— 备选：全部修掉；逐条挑选 —— 理由：这 7 条（注释与 JSDoc 风格、`focusRingMatch!`、`declPattern` 过匹配、`isLinkSelector` 伪类、无阴影用例不断言元素数、多余的 `export`）不影响正确性，修了只会扩大 apply 的 diff 与再评审成本；代价是留下可顺手清理的小债。其中「多余的 `export`」与 e2e 里过时的注释，随第 1 次 verify 的建议 ② 由 owner 要求修掉（见 D24），其余仍不改 —— 来源：Agent 自定，owner 2026-12-20 接受 —— 依据：终审记录（verification.md「提交与评审」）。
+
+**D20 终审 Important 的两处修正放进同一个修复提交 `8caebaf`，不拆成多个提交** —— 备选：每处修正一个提交 —— 理由：两处都只改 `e2e/site-shell.spec.ts`（正文段落定位改为 `main p`、跳到正文的焦点环补 `outline-style` 断言），共 3 行增 2 行删，拆开只增加提交噪音 —— 来源：Agent 自定，owner 2026-12-20 接受 —— 依据：tasks.md（修正不增加任务）。
+
+**D21 apply 结束时不走 `superpowers:finishing-a-development-branch` 的合并、建 PR 或清理选项** —— 备选：按技能选合并或建 PR —— 理由：owner 要求不 push、不开 PR、不 archive；合并与 PR 留到 `/openspec-archive-change` 之后的收尾 —— 来源：Agent 自定，owner 2026-12-20 接受 —— 依据：CLAUDE.md 阶段表（阶段 5）。
+
+**D22 保留 `.superpowers/sdd/plan/`，不在终审后删除** —— 备选：按 `superpowers:subagent-driven-development` 的建议终审后删除 —— 理由：该目录被 git 忽略，不入库；verification.md 的 TDD 证据摘要引用其中各 Task 的红绿原文，删了就没有出处；要删时直接 `rm -rf .superpowers/sdd/plan` —— 来源：Agent 自定，owner 2026-12-20 接受 —— 依据：CLAUDE.md 硬性规则 8（证据）。
+
+**D23 G1 之前改工件直接用 Edit，没有走 `/openspec-update-change`** —— 备选：走技能 —— 理由：改动范围只有 owner 指定的两件事（D 条目的来源改写与 prod.md 的措辞），没有改 specs 与 tasks 的结构 —— 来源：Agent 自定，owner 2026-12-20 接受 —— 依据：CLAUDE.md 硬性规则 9、10。
+
+**D24 verify 第 1 次之后的修复口径：归档后仍有效的引用写法，以及悬停变 `fg` 的测试** —— 备选：保留 D 编号、归档后另做映射；把 D 表整张抄进基线；给「悬停变 `fg`」加 Scenario 与 spec 条款，或把这句从基线删掉 —— 理由：基线与代码注释不该依赖本 change 的内部编号（归档后该文件移走，编号悬空）。写法：基线 §2.3 取值表的来源列由 D 编号改为「改动：<改动列表里的同名行>」，改动列表的原因列与 §2.5 去掉编号；代码里的中文注释写「设计基线 §x」，英文注释写 `docs/baseline/design.md §x`，不再出现 `design.md §x` 这种与本文件同名的写法；`site-shell.spec.ts` 去掉「Task 5–9」「design.md §16」，`Scheme`、`PALETTE`、`openHome` 去掉没人用的 `export`，并把 `§2.1` 改为 color-scheme 实际所在的 §2.5。悬停变 `fg`（D9 与基线 §5 已写）补一个独立的 e2e 用例 `链接可辨识__导航链接悬停时文字变为前景色`（静止 `fg-2`，悬停 `fg`，深色同），不新增 Scenario、不改 specs —— 来源：Agent 自定（owner 2026-12-20 要求修复第 1 次 verify 的建议 ②③，具体写法由 Agent 定，尚未经 owner 逐条确认；在 G2 过目） —— 依据：docs/baseline/arch.md §4（注释只写原因）、§5（测试名含需求名）；第 1 次 verify 的 SUGGESTION 2、3。
 
 ## Baseline Compliance
 
@@ -156,6 +172,7 @@ owner 已于 2026-12-19 在 Orca 确认全部决定：D1、D2 是 owner 自己�
 | | 第一次按 Tab 键出现「跳到正文」 | 端到端：Tab 一次，检查可见性与轮廓 |
 | 链接可辨识 | 正文链接始终带下划线 | 端到端：向 `main` 注入段落与链接，读下划线与颜色（浅色，再切深色）；单元：静态测试守全局 `a` 规则 |
 | | 导航链接悬停 / 聚焦时出现下划线 | 端到端：悬停与 Tab 聚焦前后读 `text-decoration-line`；单元：静态测试只放行页眉导航选择器 |
+| | （D9 的补充，无独立 Scenario）导航链接悬停时文字变 `fg` | 端到端：静止读 `fg-2`、悬停读 `fg`，再切深色重读（D24） |
 | 层级不靠阴影与渐变 | 浅色 / 深色首页 | 端到端：遍历全部元素，`box-shadow`、`text-shadow`、`background-image` 均为 `none`（回归守卫，用临时加阴影验证它能失败） |
 | 字号、字重与行高 | 界面正文、标题与站名 | 端到端：段落与 `h1` 的字号、字重、行高、字体族 |
 | | 字号随根字号缩放 | 端到端：把根字号设为 20px，读段落字号；单元：`text-*` 令牌全是 rem |

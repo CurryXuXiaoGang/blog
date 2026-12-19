@@ -56,15 +56,15 @@
 
 | 项 | App 原值 | 本项目 | 原因 |
 |---|---|---|---|
-| 语义文字颜色（浅色下） | primary、success、warning、error 用作文字时对比度 2.0–4.2:1 | accent-text、success-text、warn-text、danger-text 加深一档 | 文字 ≥ 4.5:1（WCAG 1.4.3，D6） |
-| 输入框边框 | border（装饰级，对比度 1.1–1.3） | border-input：浅色 #80868F / 深色 #70757D，≥ 3:1 | 控件边界 ≥ 3:1（WCAG 1.4.11，D7） |
-| 焦点环 | 聚焦时 1.5px 主色边框 | 2px 实线主色，与元素间隔 2px | 统一覆盖链接、按钮、输入框；主色三底色上均 ≥ 3:1（D8） |
-| 字号阶梯 | 32 / 20 / 17 / 15 / 13 / 11px | 同 App 阶梯，删除旧 40 / 30 / 24px 阶梯，另加 text-reading（17px，长文） | 与 App 一致（D10） |
-| fg-reading（深色） | 无此令牌 | #E3E6EA（降低深色长文眩光，对比度 12.40） | 阅读舒适度（D11） |
-| 按钮悬停与按下态 | 无 | accent-hover / accent-active：浅色加深，深色提亮 | 网页交互需要；文字对比度全部 ≥ 4.5（D12） |
-| 控件高度 | 主按钮 52px | control-height（3.25rem = 52px），统一主按钮与输入框 | 并排输入框与按钮需对齐（D13） |
+| 语义文字颜色（浅色下） | primary、success、warning、error 用作文字时对比度 2.0–4.2:1 | accent-text、success-text、warn-text、danger-text 加深一档 | 文字 ≥ 4.5:1（WCAG 1.4.3） |
+| 输入框边框 | border（装饰级，对比度 1.1–1.3） | border-input：浅色 #80868F / 深色 #70757D，≥ 3:1 | 控件边界 ≥ 3:1（WCAG 1.4.11） |
+| 焦点环 | 聚焦时 1.5px 主色边框 | 2px 实线主色，与元素间隔 2px | 统一覆盖链接、按钮、输入框；主色三底色上均 ≥ 3:1 |
+| 字号阶梯 | 32 / 20 / 17 / 15 / 13 / 11px | 同 App 阶梯，删除旧 40 / 30 / 24px 阶梯，另加 text-reading（17px，长文） | 与 App 一致 |
+| fg-reading（深色） | 无此令牌 | #E3E6EA（降低深色长文眩光，对比度 12.40） | 阅读舒适度 |
+| 按钮悬停与按下态 | 无 | accent-hover / accent-active：浅色加深，深色提亮 | 网页交互需要；文字对比度全部 ≥ 4.5 |
+| 控件高度 | 主按钮 52px | control-height（3.25rem = 52px），统一主按钮与输入框 | 并排输入框与按钮需对齐 |
 
-**完整取值表**（十六进制大写；浅色为默认，深色跟随系统偏好）：
+**完整取值表**（十六进制大写；浅色为默认，深色跟随系统偏好；来源列的「App」表示取 App 原值，「改动：…」对应上方改动列表的同名行）：
 
 | 令牌 | 浅色 | 深色 | 来源 |
 |---|---|---|---|
@@ -72,24 +72,24 @@
 | `surface` | #FFFFFF | #191A1B | App |
 | `surface-warm` | #F3F4F5 | #232427 | App |
 | `fg` | #0F1011 | #F7F8F8 | App |
-| `fg-reading` | #0F1011 | #E3E6EA | D11 |
+| `fg-reading` | #0F1011 | #E3E6EA | 改动：fg-reading（深色） |
 | `fg-2` | #5B6068 | #D0D6E0 | App |
 | `muted` | #6B7078 | #8A8F98 | App |
 | `meta`（仅禁用） | #B4B8BF | #62666D | App |
 | `border`（装饰） | #E6E6E6 | #23252A | App |
-| `border-input` | #80868F | #70757D | D7 |
+| `border-input` | #80868F | #70757D | 改动：输入框边框 |
 | `accent` | #4F6AF0 | #8296F7 | App |
 | `accent-on` | #FFFFFF | #0F1011 | App |
-| `accent-hover` | #4259D8 | #94A5FA | D12 |
-| `accent-active` | #3B50C8 | #A4B3FB | D12 |
-| `accent-text` | #3F57D4 | #8296F7 | D6 |
+| `accent-hover` | #4259D8 | #94A5FA | 改动：按钮悬停与按下态 |
+| `accent-active` | #3B50C8 | #A4B3FB | 改动：按钮悬停与按下态 |
+| `accent-text` | #3F57D4 | #8296F7 | 改动：语义文字颜色（浅色下） |
 | `accent-soft` | rgba(79, 106, 240, 0.1) | rgba(130, 150, 247, 0.16) | App |
 | `success` / `warn` / `danger` | #10B981 / #F59E0B / #EF4444 | #34D399 / #FBBF24 / #F87171 | App |
-| `success-text` | #047857 | #34D399 | D6 |
-| `warn-text` | #92400E | #FBBF24 | D6 |
-| `danger-text` | #B91C1C | #F87171 | D6 |
+| `success-text` | #047857 | #34D399 | 改动：语义文字颜色（浅色下） |
+| `warn-text` | #92400E | #FBBF24 | 改动：语义文字颜色（浅色下） |
+| `danger-text` | #B91C1C | #F87171 | 改动：语义文字颜色（浅色下） |
 | `success-soft` / `warn-soft` / `danger-soft` | rgba(16, 185, 129, 0.1) / rgba(245, 158, 11, 0.1) / rgba(239, 68, 68, 0.1) | rgba(52, 211, 153, 0.16) / rgba(251, 191, 36, 0.16) / rgba(248, 113, 113, 0.16) | App |
-| `focus-ring` | 2px solid #4F6AF0 | 2px solid #8296F7 | D8 |
+| `focus-ring` | 2px solid #4F6AF0 | 2px solid #8296F7 | 改动：焦点环 |
 
 `success`、`warn`、`danger` 只用于背景、边框、图标；文字一律用对应的 `*-text`。装饰色不用于需要阅读的信息（`text-xs` 11px 同理，不承载需要阅读的信息）。
 
@@ -117,7 +117,7 @@
 
 ### 2.5 主题：浅色与深色，跟随系统
 - 浅色为默认，深色通过 `@media (prefers-color-scheme: dark)` 覆盖；`html` 声明 `color-scheme: light dark`。
-- **无手动切换入口**。日后如需切换，另开 change（D2）。
+- **无手动切换入口**。日后如需切换，另开 change，并改写本节。
 - 两套主题使用同一组令牌名，对比度契约相同（§2.4）。
 
 ## 3. 字体与排版
