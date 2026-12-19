@@ -1,14 +1,14 @@
 # 设计基线（design.md）
 
-> 维护人：curry ｜ 版本：v1.0 ｜ 作用于：涉及界面的 specs、design、apply、verify
+> 维护人：curry ｜ 版本：v1.1（2026-12-19）｜ 作用于：涉及界面的 specs、design、apply、verify
 >
 > 注意：这里是项目级设计规范，不是 OpenSpec change 里的 design.md（技术设计）。引用时请写完整路径。
 >
-> 本文件是**约束层**：规定界面必须满足什么，而不是描述界面长什么样。视觉风格参照 open-design 的 `x-ai` 设计系统（暗色优先、等宽字体点缀、零阴影零渐变），具体令牌见 §2。遗留事项见文末。
+> 本文件是**约束层**：规定界面必须满足什么，而不是描述界面长什么样。视觉风格取自作者的「我的秘书」App（app_theme.dart）：浅色与深色跟随系统、系统字体、圆角、零阴影；具体令牌见 §2。遗留事项见文末。
 
 ## 1. 设计原则
 1. **阅读第一**：内容站的一切为长文阅读服务，界面退到内容后面。
-2. **克制**：不用装饰性动效、渐变、阴影；层级靠边框、背景透明度和留白表达；每屏只有一个主要动作。
+2. **克制**：不用装饰性动效、渐变、阴影；层级靠边框、背景色阶和留白表达；每屏只有一个主要动作。
 3. **快**：不加载任何 CJK 网络字体，不为风格牺牲加载速度（预算见 arch.md §6）。
 4. **人人可用**：键盘、读屏、小屏、低视力都要能正常使用，不当作事后补丁。
 5. **一致**：同一件事在所有页面用同一种表现；新增样式先复用令牌，不在组件里写死色值、字号、间距。
@@ -16,93 +16,144 @@
 ## 2. 令牌：来源、真源与契约
 
 ### 2.1 来源与真源
-- **来源**：open-design 仓库（`CurryXuXiaoGang/open-design`，fork 自 `nexu-io/open-design`，Apache-2.0）的 `design-systems/x-ai/tokens.css`，于 2026-12-11 取用。
-- **fork，不依赖**：把它复制进本仓库，从此是**我们自己的文件**，上游变动不影响我们。文件头必须保留来源与 Apache-2.0 的归属说明。
-- **唯一真源**：`apps/web/src/styles/tokens.css`（由启动类 change 创建，初始内容取自上述来源，并按 §2.3 覆盖）。
-- **冲突时的优先级**：本文件 > `tokens.css` > 上游的 `DESIGN.md`。上游 DESIGN.md 与其 tokens.css 本身就有矛盾（已核对），因此只作参考。
+- **来源**：作者的「我的秘书」App，`frontend/lib/theme/app_theme.dart`（2026-12-19 取用，只读参考，不改）。令牌名与分组沿用 open-design token schema（Apache-2.0）；色值取自 App。
+- **唯一真源**：`apps/web/src/styles/tokens.css`（由 `chore-bootstrap-site` 创建，于 `update-site-visual-style` 重写，2026-12-19）。文件头必须保留 open-design 来源与 Apache-2.0 归属说明，并注明色值取自 `app_theme.dart`。
 - 组件里**禁止写死**色值、字号、间距、圆角，只能引用令牌。
 
 ### 2.2 令牌契约（必须存在的语义令牌）
 | 类别 | 令牌 |
 |---|---|
-| 色彩 | `bg`、`surface`、`surface-warm`、`fg`、`fg-reading`、`fg-2`、`muted`、`meta`、`border`、`border-input`、`accent`、`accent-on`、`success-text`、`warn-text`、`danger-text` |
-| 排版 | `font-display`、`font-body`、`font-mono`、`text-xs` 到 `text-4xl`、`text-reading`、`leading-body`、`leading-reading`、`leading-tight` |
+| 色彩 | `bg`、`surface`、`surface-warm`、`fg`、`fg-reading`、`fg-2`、`muted`、`meta`、`border`、`border-input`、`accent`、`accent-on`、`accent-hover`、`accent-active`、`accent-text`、`accent-soft`、`success`、`warn`、`danger`、`success-text`、`warn-text`、`danger-text`、`success-soft`、`warn-soft`、`danger-soft` |
+| 排版 | `font-body`、`font-mono`、`text-xs` 到 `text-2xl`、`text-reading`、`leading-body`、`leading-reading`、`leading-tight`、`leading-snug` |
 | 间距与形状 | `space-1` 到 `space-12`、`radius-sm`、`radius-md`、`radius-lg`、`radius-pill` |
 | 交互 | `focus-ring`、`motion-fast`、`motion-base`、`ease-standard` |
 | 布局 | `container-max`、`container-gutter-*`、`section-y-*` |
+| 控件 | `control-height` |
 
 **新增颜色的规则**：先对所有底色算对比度（§2.4），达标后才能进入令牌表。半透明颜色必须先叠加到底色上再算。
 
-### 2.3 覆盖项（相对上游 x-ai 的改动）
-| 项 | 上游 | 本项目 | 原因 |
-|---|---|---|---|
-| `muted` | 白 50% | **白 55%** | 叠在悬停底色上只有 4.42，不达 4.5 |
-| `border-input` | 无（边框最强白 20%，对比度 1.91） | **新增，白 40%** | 输入框边界需要 ≥ 3:1 |
-| `focus-ring` | 蓝 50% 色块，对比度 2.06 | **2px 实线白色，与元素间隔 2px** | 焦点指示需要 ≥ 3:1 |
-| `success-text` | `#16a34a`（卡片上 4.43） | **新增，`#22c55e`** | 作文字需要 ≥ 4.5 |
-| `danger-text` | `#dc2626`（3.30） | **新增，`#f87171`** | 同上 |
-| `warn-text` | `#eab308` | **新增，沿用 `#eab308`** | 保持命名一致 |
-| `fg-reading` | 无 | **新增，白 88%** | 长文正文降低眩光，对比度仍有 10 以上 |
-| `font-body` | `universalSans`（xAI 自有字体） | **系统无衬线栈，带中文回退**，见 §3 | 拿不到该字体；需要中文支持 |
-| 正文字号与行高 | 16px / 1.5 | **文章正文 17px / 1.8** | 中文长文阅读 |
-| `meta`（白 30%） | 注释、禁用 | **仅限禁用状态** | 对比度 2.69，不能用于需要阅读的内容 |
+**App 名称 → 令牌对应**：
 
-`success`、`warn`、`danger` 这三个原有令牌只用于背景、边框、图标，不用于文字；文字一律用对应的 `*-text`。
+| App 名称 | 本项目令牌 | 说明 |
+|---|---|---|
+| background | `bg` | |
+| card | `surface` | |
+| subtle | `surface-warm` | 语义是次级底色，名称沿用 |
+| border | `border` | 仅装饰 |
+| textPrimary | `fg` | |
+| textSecondary | `fg-2` | |
+| textWeak | `muted` | |
+| disabled | `meta` | 仅限禁用状态 |
+| primary | `accent` | |
+| onPrimary | `accent-on` | |
+| primarySoft | `accent-soft` | |
+| success / warn / danger | `success` / `warn` / `danger` | 同名 |
+| success-soft / warn-soft / danger-soft | `success-soft` / `warn-soft` / `danger-soft` | 同名 |
+
+### 2.3 相对 App 的改动
+
+**改动列表**（取值以下方取值表为准）：
+
+| 项 | App 原值 | 本项目 | 原因 |
+|---|---|---|---|
+| 语义文字颜色（浅色下） | primary、success、warning、error 用作文字时对比度 2.0–4.2:1 | accent-text、success-text、warn-text、danger-text 加深一档 | 文字 ≥ 4.5:1（WCAG 1.4.3，D6） |
+| 输入框边框 | border（装饰级，对比度 1.1–1.3） | border-input：浅色 #80868F / 深色 #70757D，≥ 3:1 | 控件边界 ≥ 3:1（WCAG 1.4.11，D7） |
+| 焦点环 | 聚焦时 1.5px 主色边框 | 2px 实线主色，与元素间隔 2px | 统一覆盖链接、按钮、输入框；主色三底色上均 ≥ 3:1（D8） |
+| 字号阶梯 | 32 / 20 / 17 / 15 / 13 / 11px | 同 App 阶梯，删除旧 40 / 30 / 24px 阶梯，另加 text-reading（17px，长文） | 与 App 一致（D10） |
+| fg-reading（深色） | 无此令牌 | #E3E6EA（降低深色长文眩光，对比度 12.40） | 阅读舒适度（D11） |
+| 按钮悬停与按下态 | 无 | accent-hover / accent-active：浅色加深，深色提亮 | 网页交互需要；文字对比度全部 ≥ 4.5（D12） |
+| 控件高度 | 主按钮 52px | control-height（3.25rem = 52px），统一主按钮与输入框 | 并排输入框与按钮需对齐（D13） |
+
+**完整取值表**（十六进制大写；浅色为默认，深色跟随系统偏好）：
+
+| 令牌 | 浅色 | 深色 | 来源 |
+|---|---|---|---|
+| `bg` | #F7F8F8 | #0F1011 | App |
+| `surface` | #FFFFFF | #191A1B | App |
+| `surface-warm` | #F3F4F5 | #232427 | App |
+| `fg` | #0F1011 | #F7F8F8 | App |
+| `fg-reading` | #0F1011 | #E3E6EA | D11 |
+| `fg-2` | #5B6068 | #D0D6E0 | App |
+| `muted` | #6B7078 | #8A8F98 | App |
+| `meta`（仅禁用） | #B4B8BF | #62666D | App |
+| `border`（装饰） | #E6E6E6 | #23252A | App |
+| `border-input` | #80868F | #70757D | D7 |
+| `accent` | #4F6AF0 | #8296F7 | App |
+| `accent-on` | #FFFFFF | #0F1011 | App |
+| `accent-hover` | #4259D8 | #94A5FA | D12 |
+| `accent-active` | #3B50C8 | #A4B3FB | D12 |
+| `accent-text` | #3F57D4 | #8296F7 | D6 |
+| `accent-soft` | rgba(79, 106, 240, 0.1) | rgba(130, 150, 247, 0.16) | App |
+| `success` / `warn` / `danger` | #10B981 / #F59E0B / #EF4444 | #34D399 / #FBBF24 / #F87171 | App |
+| `success-text` | #047857 | #34D399 | D6 |
+| `warn-text` | #92400E | #FBBF24 | D6 |
+| `danger-text` | #B91C1C | #F87171 | D6 |
+| `success-soft` / `warn-soft` / `danger-soft` | rgba(16, 185, 129, 0.1) / rgba(245, 158, 11, 0.1) / rgba(239, 68, 68, 0.1) | rgba(52, 211, 153, 0.16) / rgba(251, 191, 36, 0.16) / rgba(248, 113, 113, 0.16) | App |
+| `focus-ring` | 2px solid #4F6AF0 | 2px solid #8296F7 | D8 |
+
+`success`、`warn`、`danger` 只用于背景、边框、图标；文字一律用对应的 `*-text`。装饰色不用于需要阅读的信息（`text-xs` 11px 同理，不承载需要阅读的信息）。
 
 ### 2.4 对比度契约
-**所有组合在 `bg`、`surface`、`surface-warm`、悬停底色（白 8%）这四种底色上都必须达标**，下表给出最差底色上的实测值（暗色，2026-12-11 计算）：
+**所有组合在 `bg`、`surface`、`surface-warm` 三种底色上都必须达标**，下表给出最差底色上的实测值（浅色 / 深色，2026-12-19 计算）：
 
-| 组合 | 要求 | 实测（最差底色） |
+| 组合 | 要求 | 实测（浅色 / 深色，最差底色） |
 |---|---|---|
-| `fg` 正文 | ≥ 4.5 | 12.49 |
-| `fg-reading` 长文正文 | ≥ 4.5 | 10.08 |
-| `fg-2` 次要文字 | ≥ 4.5 | 7.01 |
-| `muted` 三级文字 | ≥ 4.5 | 5.00 |
-| `accent-on` 在 `accent` 上（按钮文字） | ≥ 4.5 | 15.94 |
-| `success-text` | ≥ 4.5 | 5.48 |
-| `warn-text` | ≥ 4.5 | 6.51 |
-| `danger-text` | ≥ 4.5 | 4.52 |
-| 焦点环（白） | ≥ 3 | 12.49 |
-| `border-input` | ≥ 3 | 3.38 |
+| `fg` 正文 | ≥ 4.5 | 17.30 / 14.59 |
+| `fg-reading` 长文正文 | ≥ 4.5 | 17.30 / 12.40 |
+| `fg-2` 次要文字 | ≥ 4.5 | 5.75 / 10.63 |
+| `muted` 三级文字 | ≥ 4.5 | 4.53 / 4.78 |
+| `accent-text` 链接与强调文字 | ≥ 4.5 | 5.41 / 5.66 |
+| `success-text` | ≥ 4.5 | 4.98 / 8.07 |
+| `warn-text` | ≥ 4.5 | 6.44 / 9.30 |
+| `danger-text` | ≥ 4.5 | 5.88 / 5.61 |
+| `accent-on` 在 `accent` 上（主按钮正常态） | ≥ 4.5 | 4.51 / 6.94 |
+| `accent-on` 在 `accent-hover` 上（悬停态） | ≥ 4.5 | 5.75 / 8.18 |
+| `accent-on` 在 `accent-active` 上（按下态） | ≥ 4.5 | 6.63 / 9.45 |
+| `border-input`（控件边界） | ≥ 3 | 3.33 / 3.35 |
+| `accent`（按钮边界与焦点环） | ≥ 3 | 4.10 / 5.66 |
+| `danger`（错误边框） | ≥ 3 | 3.42 / 5.61 |
 
-### 2.5 主题：暗色为默认，亮色待补
-- **默认暗色**。亮色主题使用**同一组令牌名**，对比度契约相同。
-- 亮色令牌的色值尚未定义，由第一个界面 change 补齐并逐项验证 §2.4。**在亮色补齐之前，不提供主题切换入口。**
-- 补齐后提供三态切换（暗色 / 亮色 / 跟随系统），选择被记住，首屏不闪烁。
+另，`*-soft` 底色上的文字（`*-soft` 只铺在 `bg` 与 `surface` 上）：`success-text`、`warn-text`、`danger-text` 在各自淡色底上 4.71 / 6.61、6.20 / 7.34、5.36 / 4.96；`fg`、`fg-2`、`accent-text` 在 `accent-soft`（铺在 `surface`）上 16.79 / 12.69、5.58 / 9.24、5.25 / 4.92。
+
+### 2.5 主题：浅色与深色，跟随系统
+- 浅色为默认，深色通过 `@media (prefers-color-scheme: dark)` 覆盖；`html` 声明 `color-scheme: light dark`。
+- **无手动切换入口**。日后如需切换，另开 change（D2）。
+- 两套主题使用同一组令牌名，对比度契约相同（§2.4）。
 
 ## 3. 字体与排版
-- **正文与中文标题**：系统无衬线栈，带中文回退：`-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", Roboto, "Helvetica Neue", Arial, sans-serif`。
-- **等宽（`font-display`、`font-mono`）**：`GeistMono` 栈。**只用于**拉丁字母、数字、标签、日期等元信息、代码，以及英文的按钮标签。**中文标题不用等宽**（GeistMono 没有汉字，会退回系统字体，等宽的效果会丢）。
-- **字体加载**：不加载任何 CJK 网络字体。GeistMono 若要自托管，只加载拉丁子集，且须先核对其许可证（见遗留事项）。
-- **大写与字距**：大写加 1.4px 字距只用于英文按钮标签；中文标签不大写、不加字距。
+- **正文**：系统无衬线栈，带中文回退：`-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", Roboto, "Helvetica Neue", Arial, sans-serif`。
+- **等宽（`font-mono`）**：系统等宽栈（`ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`）。**只用于**代码块与拉丁字母元信息。**中文标题不用等宽**。
+- **字体加载**：不加载任何网络字体（CJK 或其他）。
+- **字号**：一律用 `rem`，尊重用户的浏览器字号设置。`text-xs`（11px）不承载需要阅读的信息，仅用于角标、指示性符号等。
 
-| 用途 | 字号 | 行高 |
-|---|---|---|
-| 文章正文 | `text-reading`（17px） | `leading-reading`（1.8） |
-| 界面正文 | `text-base`（16px） | `leading-body`（1.5） |
-| 文章标题 h1 | `text-3xl`（40px） | `leading-tight`（1.2） |
-| h2 | `text-2xl`（30px） | 1.2 |
-| h3 | `text-xl`（24px） | 1.3 |
-| 次要文字、说明 | `text-sm`（14px） | 1.5 |
-| 元信息 | `text-xs`（12px） | 1.5 |
+| 用途 | 字号令牌 | 像素值 | 行高令牌 |
+|---|---|---|---|
+| 文章正文 | `text-reading` | 17px | `leading-reading`（1.8） |
+| 界面正文 | `text-base` | 15px | `leading-body`（1.5） |
+| 文章 / 界面 h1 | `text-2xl` | 32px | `leading-tight`（1.2） |
+| h2（文章内） | `text-xl` | 20px | `leading-snug`（1.3） |
+| h3（文章内） | `text-lg` | 17px | `leading-snug`（1.3） |
+| 次要文字、说明 | `text-sm` | 13px | 1.5 |
+| 元信息（日期等） | `text-sm` | 13px | 1.5 |
+| 角标、指示符 | `text-xs` | 11px | 1.5 |
 
-字号一律用 `rem`，尊重用户的浏览器字号设置。
+字重只用 400 与 600。`html` 保持 `1rem`，界面字号设在 `body`，使 rem 仍以浏览器根字号为准。
 
 ## 4. 间距、宽度、形状
 - **间距尺度**（4px 基数）：4、8、12、16、20、24、32、48。
 - **容器**：最大 `1200px`；边距桌面 24px、平板 16px、手机 12px。
 - **阅读栏**：文章正文宽度 `42rem`（约 672px，17px 字号下一行约 39 个汉字），居中。
-- **圆角**：按钮、输入框、卡片默认 `0`；次要容器最多 `4px`。
-- **层级**：不使用阴影与渐变。层级靠 `border` 与 `surface` 系列背景表达，悬停时边框和背景略增亮。
+- **圆角**：`radius-sm`（8px）用于小标签；`radius-md`（12px）用于按钮、输入框、卡片；`radius-lg`（20px）用于对话框；`radius-pill`（999px）用于胶囊形控件。
+- **层级**：零阴影零渐变。层级靠 `border` 与 `surface` 系列背景表达，悬停底用 `surface-warm`。
 - **工具页用同一套令牌，只是更紧凑**：区块纵向间距取 `space-8` 到 `space-12`，不使用内容站的 `section-y-*`。
 
 ## 5. 组件与模式
 | 组件 | 要点 |
 |---|---|
-| 链接 | **必须带下划线**（x-ai 的链接颜色与正文相同，只靠颜色无法区分）；悬停时降到 `muted` |
-| 主要按钮 | `accent` 底（白）、`accent-on` 字；**每屏至多一个** |
-| 次要按钮 | 透明底，用 `border-input` 描边；悬停背景略增亮 |
-| 输入框 | **带边框**（`border-input`），方角，必须有显式的 `label`；错误信息与控件关联 |
+| 链接 | 正文内链接常驻下划线，颜色用 `accent-text`；悬停时下划线加粗。页眉与导航链接静止时不加下划线，悬停与键盘聚焦时出现下划线，同时文字变 `fg` |
+| 主要按钮 | `accent` 底，`accent-on` 字，每屏至多一个；悬停 `accent-hover`，按下 `accent-active`；禁用时 `border` 底加 `muted` 文字 |
+| 次要按钮 | 透明底，`border-input` 描边；悬停背景取 `surface-warm` |
+| 输入框 | **带边框**（`border-input`），圆角 `radius-md`，必须有显式的 `label`；聚焦时边框变 `accent`；错误时边框变 `danger`，错误信息与控件关联 |
 | 顶部导航 | 站名、首页、标签、订阅、工具入口、账号入口；小屏折叠为一个按钮，展开后全屏可达 |
 | 文章卡片 | 标题（链接）、摘要、发布日期、标签；整张卡片只有一个主要链接目标 |
 | 文章头部 | 标题、发布日期、更新日期（若有）、标签；阅读辅助信息放在这里 |
@@ -110,12 +161,12 @@
 | 目录 | 标题数 ≥ 3 时出现；≥ 1024px 作为侧边栏，更小的屏幕折叠在文章开头 |
 | 代码块 | 横向滚动不换行；右上角显示语言与「复制」按钮；复制后有文字反馈 |
 | 图片 | 必须有 `alt` 或标记为装饰；写明宽高避免布局抖动；首屏以下懒加载 |
-| 标签 | 小号方角，是链接；不依赖颜色区分 |
+| 标签 | 小号，`radius-sm` 圆角，是链接；不依赖颜色区分 |
 | 分页 | 上一页 / 下一页加当前页码，是链接而不是按钮 |
 | 工具卡片 | 工具名、一句话说明、可用状态（可用 / 需登录 / 用量已满）、入口 |
 | 用量显示 | 已用 / 上限与恢复时间；用文字加进度条，不只靠颜色 |
-| 提示条 | 就地显示，带图标与文字，不用弹窗；颜色用 `*-text` 令牌 |
-| 主题切换 | 见 §2.5 |
+| 提示条 | 就地显示，带图标与文字，不用弹窗；颜色用 `*-text` 令牌，背景用 `*-soft` |
+| 主题切换 | 无入口，跟随系统，见 §2.5 |
 | 页脚 | 版权、订阅链接、回到顶部 |
 
 ## 6. 交互与状态
@@ -167,9 +218,9 @@
 
 ## 10. 设计走查清单（verify 时逐项勾选）
 - [ ] 所有颜色、字号、间距、圆角都来自令牌，没有写死的值
-- [ ] 新增颜色已在四种底色上算过对比度并登记到令牌表
-- [ ] 暗色下检查过；亮色补齐后亮色也检查过
-- [ ] 链接带下划线；状态不只靠颜色
+- [ ] 新增颜色已在三种底色上算过对比度并登记到令牌表
+- [ ] 浅色与深色下都检查过
+- [ ] 链接带下划线或在悬停 / 聚焦时出现下划线；状态不只靠颜色
 - [ ] 只用键盘能完成该功能；Tab 顺序合理；焦点环始终可见
 - [ ] 中文标题没有使用等宽字体
 - [ ] 320px 宽度下没有横向滚动条
@@ -183,10 +234,10 @@
 - [ ] axe 对该页面无 serious / critical 问题
 
 ## 已确认的默认值
-以下由维护人 curry 于 2026-12-11 确认：视觉风格选用 open-design 的 `x-ai` 设计系统，暗色为默认主题；长文正文用白 88%、17px / 行高 1.8；工具页与内容站共用同一套令牌、只是更紧凑；先照 x-ai 使用，以后再调整关键色值或字体。
+以下由维护人 curry 确认：
+
+- 2026-12-11：长文正文 17px / 行高 1.8；工具页与内容站共用同一套令牌、只是更紧凑。2026-12-11 的风格与主题决定已被 2026-12-19 的决定取代。
+- 2026-12-19：视觉风格取自「我的秘书」App（app_theme.dart）；外观跟随系统偏好（浅色与深色），不提供手动切换入口。
 
 ## 遗留事项
-- **亮色令牌**：色值尚未定义。由第一个界面 change 补齐并验证 §2.4；在此之前不提供主题切换。
-- **品牌相似度**：x-ai 参照了真实品牌 xAI 官网的视觉（画布色 `#1f2228`、等宽标题、大写按钮）。这是否构成问题我不能判断；**对外公开之前**，建议调整关键色值或字体，让它「受启发」而不是「看起来一样」。
-- **GeistMono 的许可证**：自托管前须核对。核对前不引入字体文件，用系统等宽字体回退。
-- **令牌文件**：`apps/web/src/styles/tokens.css` 已由 `chore-bootstrap-site` 创建（2026-12-17）。来源：fork 自 `CurryXuXiaoGang/open-design` 的 `design-systems/x-ai/tokens.css`，取用时上游 HEAD 为 `5898d2fe6`（2026-12-10），该文件最后修改提交为 `788ce450f`（2026-05-18）；文件头已保留来源与 Apache-2.0 归属说明，并按 §2.3 覆盖，字号一律用 rem（§3）。两个契约测试守住它：`src/styles/tokens.test.ts`（令牌齐全、对比度、rem）与 `src/styles/no-hardcoded-values.test.ts`（组件 CSS 不写死色值与像素字号）。
+- **令牌文件**：`apps/web/src/styles/tokens.css` 由 `update-site-visual-style`（2026-12-19）重写，色值取自「我的秘书」App 的 `app_theme.dart`，令牌名沿用 open-design 分组（Apache-2.0）。两个契约测试守住它：`src/styles/tokens.test.ts`（令牌齐全、对比度、rem）与 `src/styles/no-hardcoded-values.test.ts`（组件 CSS 不写死色值与像素字号）。

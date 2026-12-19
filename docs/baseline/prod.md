@@ -41,7 +41,7 @@ proposal 的 capability 名称优先取自这里；一个 capability 对应 `ope
 | 内容站 | `feeds` | RSS / Atom 订阅源 |
 | 内容站 | `seo-metadata` | 搜索与分享元数据：title、description、canonical、Open Graph、sitemap、robots |
 | 内容站 | `site-search` | 站内搜索 |
-| 内容站 | `site-shell` | 站点外壳：导航、页脚、主题切换、404 与错误页 |
+| 内容站 | `site-shell` | 站点外壳：导航、页脚、主题（跟随系统）、404 与错误页 |
 | 内容站 | `media` | 图片上传与托管 |
 | 账号 | `account` | 注册、登录、会话、账号资料、数据导出与注销 |
 | 工具 | `tool-hub` | 工具集的入口：工具列表、按角色显示、统一的权限与用量入口 |
