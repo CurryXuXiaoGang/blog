@@ -230,6 +230,81 @@
 
 **0 条 CRITICAL，1 条 WARNING（W1），5 条 SUGGESTION（S1–S5）。** 在已运行的检查里没有阻止归档的问题；未运行的检查是 `pip-audit`、`gitleaks`（CI 跑）与真实 SES。**G2 还没有满足**：W1 待处理或写明理由；「Human Acceptance」一节仍是空的（关键功能的人工验收）；关键代码的人工 review 还没做（文件清单见 `.superpowers/reports/add-account-auth-api-verify-report.md`）。
 
+### 第 2 次：2026-12-19 22:13 +0800（`/openspec-verify-change add-account-auth-api`，补跑）
+
+| 项 | 值 |
+|---|---|
+| 被验证的代码 | HEAD `78db98a`（W1 修复 `d50c895`，文档 `78db98a`）。第 1 次验证时的 HEAD 是 `08db2de`；`git diff --stat 08db2de HEAD` 只涉及 `apps/api/app/core/db/session.py`、`apps/api/app/core/log_redaction.py`、`tests/integration/test_auth_logging.py`、`tests/unit/test_log_redaction.py`，以及 design.md、tasks.md、verification.md（第 1 次小节）；specs、proposal、plan 没有变化 |
+| 是否新上下文 | 是。由 Orca 另行分派的独立会话执行，没有参与 apply，也没有参与 W1 的修复；第 1 次报告与 W1 修复报告只当线索，下表的命令都由本会话亲自运行并读到输出 |
+| 前置决定 | owner 2026-12-19：W1 在本 change 内修，S1 补 design Risks，S2 记到 tasks.md 的 Workflow follow-up，S3–S5 不改。该答复在 Orca 里，本会话看不到原文，以 design.md D14 与修复报告的记录为准 |
+| 范围 | 重点是复核 W1 是否真的消除、S1 与 S2 的文字是否落地、修复本身有没有引入新问题；schema `team-sdd`，18 条 Requirement、64 个 Scenario、tasks 7 条照常复核（结论见下） |
+
+#### 复核用的命令与结果
+
+| 命令 | 结果 |
+|---|---|
+| `make check`（HEAD `78db98a`，Docker 环境变量由本仓库本地设置注入） | **退出码 0**（后台任务的退出状态）：`Contract check PASSED`；`All checks passed!`（ruff）；`95 files already formatted`；`Success: no issues found in 95 source files`（mypy strict）；`237 passed in 46.74s`（第 1 次是 235，多出的 2 条是 W1 的新测试）；前端 `Test Files 7 passed (7)`、`Tests 24 passed (24)`；`docker build` 为 `Successfully built 6d3b0f29e8ba`。输出里唯一的 warning 仍是本机环境变量 `UV_NATIVE_TLS` 已弃用 |
+| `openspec validate add-account-auth-api --strict`；`.sdd/scripts/check.sh` | `Change 'add-account-auth-api' is valid`；`✓ 规格校验全部通过`（schema `team-sdd` 有效，`validate --all --strict` 2 passed，`validate --archived` 1 passed） |
+| `openspec status` / `openspec instructions apply --json` | 5 个产物都是 done；`progress` 为 7/7，没有未勾选项；新增的 Workflow follow-up 是普通条目，没有被当成任务 |
+| 自己写的单行脚本，重新解析 spec.md 的 `### Requirement:` 与 `#### Scenario:`，在 `apps/api/tests/**` 的 `def test_…` 里按「去掉标点与下划线后以 `<需求名><场景名>` 开头」匹配 | 18 条 Requirement、64 个 Scenario、214 个测试函数（第 1 次是 212，多出 W1 的 2 条），**缺口为 0** |
+| **W1 真实容器复现**（第 1 次的场景，这次对着修复后的代码）：`POSTGRES_PORT=5545 API_PORT=8145 docker compose -p curryxu-verify2 --profile full up -d --wait`，用 `docker exec … grep` 先确认容器里的 `session.py` 有 `hide_parameters=True`、`log_redaction.py` 有 `_ARGON2_HASH_RE`；发码后用 psql 在 `users` 上加触发器，再用 curl 调 `POST /api/v1/auth/register`（密码 `S3cret-pass1`，邮箱 `zorblax@example.com`，昵称因此是 `zorblax`） | **(A) 触发器 `RAISE EXCEPTION`**：500，`application/problem+json`，响应体只有 `Internal server error`；日志里 `app.core.problem` 与 `uvicorn.error` 两条记录都带着数据库错误（`users-insert-blocked-by-verify2` 出现 2 次，是正向对照），SQL 文本后面是 `[SQL parameters hidden due to hide_parameters=True]`。**(B) 触发器在 INSERT 里 `pg_terminate_backend` 自己的连接**（第 1 次用的就是连接中断）：500；`terminating connection` 出现 2 次，隐藏标记累计 4 次。整份日志里 `argon2` 为 0、`S3cret-pass1` 为 0，`zorblax` 只在 dev-mail 块的 `To:` 一行（符合 D12(b)）。**(C) 临时 `CHECK (false) NOT VALID`**：得到 409 而不是 500（`register` 把 `IntegrityError` 一律映射成「该邮箱已注册」，既有行为），不走 500 的日志路径，所以数据库服务端那句 `Failing row contains (…)` 不会经这条路径进日志。**(D) 去掉约束后回归**：同一个验证码注册成功（前几次失败都回滚了，验证码没被消耗；响应里 `user` 仍只有 `avatarUrl`、`id`、`nickname`、`timezone`）、登录 200、错误密码 401；整份容器日志 70 行，`argon2`、`S3cret-pass1`、`Wr0ng-pass1`、`eyJ` 都是 0，验证码与昵称各 1 次，都在 dev-mail 块。收尾 `docker compose -p curryxu-verify2 --profile full down -v --remove-orphans`，`docker ps -a`、卷、网络都没有残留 |
+| **变异检查**（改完即还原）：只去掉 `hide_parameters=True` 跑 `pytest tests/integration/test_auth_logging.py -k 数据库异常`；再同时去掉 `log_redaction.py` 里的 `_ARGON2_HASH_RE.sub` 跑两条新测试 | 只去掉引擎参数：集成测试失败，`AssertionError: Nickname leaked into the 500 log`，且日志里的哈希已被兜底遮成 `[hash]`（两层各自有效）。两处都去掉（等于修复前）：集成测试失败于 `AssertionError: Password hash leaked into the 500 log`，单元测试失败于 `assert '$argon2' not in …`，`2 failed`。用 Edit 还原后 `git status`、`git diff --stat` 都为空，`pytest tests/integration/test_auth_logging.py tests/unit/test_log_redaction.py` 为 `6 passed` |
+| 兜底正则的误伤探测：对 `redact()` 喂 `price is $5, total $1,000`、`uses $argon2id for hashing`、`cost $argon2 only`、`INSERT ... VALUES ($1, $2, $3)`、几种形态的哈希 | 前四条原样不变，没有误伤；哈希被遮成 `[hash]`；`password=<哈希>` 被后面的键值脱敏接着遮成 `password=[redacted]`；Python 字典形态 `{'password_hash': '<哈希>', 'nickname': 'bob'}` 得到 `{'password_hash': '[hash] 'nickname': 'bob'}`；紧凑 JSON（无空格）`{"password_hash":"<哈希>","nickname":"bob"}` 得到 `{"password_hash":"[hash]`，哈希之后到下一个空白之前的内容一并被遮（`\S+` 的取舍，D14 的代价里已写，只多不漏） |
+| `grep -rn "sqlalchemy.engine" apps/api/app apps/api/alembic docker-compose.yml scripts`；`Settings.log_level` 默认；`python -c` 查 `logging.getLogger("sqlalchemy").level` | 应用没有开启 SQLAlchemy 的引擎日志（grep 为空）；`LOG_LEVEL` 默认 `INFO`，但 SQLAlchemy 2.1.10 在 `sqlalchemy` logger 上设了显式级别 30（WARN），`sqlalchemy.engine` 的有效级别也是 30，不随根 logger 的 INFO 变化，所以正常请求不产生 SQL 与参数日志，`hide_parameters` 只改变异常文字。「若有人把 `sqlalchemy.engine` 调到 INFO，参数也会被隐藏」是 SQLAlchemy 文档的说法，本次没有实测 |
+| `git ls-remote origin main`；`git merge-base HEAD origin/main`；`git rev-list --count HEAD..origin/main`；`git diff c1a796d HEAD --stat -- docs/baseline docs/sdd/sdd-standard.md` | 远端 main 是 `b9d4424`，正是本分支与 main 的合并基点，`HEAD..origin/main` 为 0，没有新提交需要合入；基线相对 `x-baseline-rev`（`c1a796d`）仍然只有 `22b562c` 对 arch.md 的 1 行改动，W1 的修复没有碰基线文件。本地 `main` 分支停在 `72f5cd4`，落后 `origin/main` 53 个提交（见 Final Assessment） |
+
+#### Summary Scorecard
+
+| Dimension | Status |
+|---|---|
+| Completeness | 7/7 tasks 勾选；18 条 ADDED Requirement、64 个 Scenario 全部有实现与同名自动化测试（重算，缺口 0）。没有 MODIFIED、REMOVED、RENAMED 条目 |
+| Correctness | 18/18 Requirement、64/64 Scenario 覆盖，`make check` 通过（237 passed）；W1 在真实容器与变异检查两个角度都确认已消除；修复没有改变任何接口行为（注册、登录与错误响应在容器里照常） |
+| Coherence | design D1–D14 都核对过，D14 与实现一致（引擎参数、`[hash]` 兜底、两条新测试、规格文字不改，四处都对得上）；Baseline Compliance 没有未批准的偏离（见下一节）；4 条 SUGGESTION |
+
+#### CRITICAL（必须在归档前修）
+
+无。
+
+#### WARNING（应当修，或写明不修的理由）
+
+无。第 1 次的 W1 **已消除**，证据见上表的真实容器复现与变异检查：
+- 根因：引擎加了 `hide_parameters=True`（`apps/api/app/core/db/session.py:19`），数据库异常的文字不再带 `[parameters: …]`，哈希、昵称、验证码哈希、来源地址哈希等绑定参数都不再进日志；
+- 兜底：`apps/api/app/core/log_redaction.py:14,36` 的 `\$argon2[a-z]*\$\S+` 把万一从别的路径进来的哈希遮成 `[hash]`；
+- 守卫：集成测试 `test_接口日志不含凭据__数据库异常的500日志也不含密码哈希与昵称`（用触发器让写 `users` 的语句失败，有「数据库错误确实进了日志」的正向对照）与单元测试 `test_接口日志不含凭据__脱敏过滤器遮住argon2哈希`；变异检查证明两条测试各守一层，去掉修复就会失败。
+
+#### SUGGESTION（不阻塞）
+
+已落地：
+- **S1（已落地）**：design.md Risks「账号枚举」一条补了登录锁定的 429（`design.md:157`），不改代码。
+- **S2（已落地）**：tasks.md Workflow follow-up 补了「基础设施 change 定 Fargate 规格时按并发哈希数估内存或给哈希加并发上限」（`tasks.md:26`）。
+
+仍然成立（owner 2026-12-19 决定不改，不再展开，原文见第 1 次）：
+- **S3**　来源限流每次请求先跑一条无索引的 DELETE，清理边界比 D4 的字面早约 60 秒。
+- **S4**　SES 超时只让等待方放弃，线程里的发送可能稍后成功。
+- **S5**　「多个应用实例合计计数」场景由测试专用路由与真实登录路由两个测试合起来覆盖。
+
+新增：
+- **S6　D14 的「代价」没写 `hide_parameters` 的取舍。** D14 只记了兜底正则 `\S+` 会多脱敏，没记 `hide_parameters=True` 之后数据库异常的日志里不再有绑定参数的值。本次实测 500 日志仍保留异常类、数据库服务端的错误文字（含 `CONTEXT` 行）、带占位符的 SQL 文本与完整堆栈，足以定位是哪条语句、哪个触发器或约束出错，只是看不到具体是哪一行数据；日志里也没有请求 ID，没法把一条 500 对回某个请求（后者是既有情况，不是这次修复引入的）。建议在 design.md D14 的「代价」里补半句，让后来排障的人知道参数是有意隐藏的，需要时在本地复现，而不是为了排障把它改回去。不改代码。**处理结论：待 owner 决定。**
+
+#### 对修复本身的新问题检查
+
+- **`hide_parameters` 对其他日志的影响**：只作用于 SQLAlchemy 异常文字（与引擎的 INFO 日志）。应用不开引擎日志，所以其他日志不受影响。应用代码里没有读取异常的 `.params`、`.orig` 的地方（`grep` 为空；唯二的 `except IntegrityError` 在 `auth/service.py:109` 与 `legal/service.py:63`，只看异常类型），237 个测试全部通过。
+- **对排障的影响**：见 S6。
+- **兜底正则是否误伤**：没有误伤（见上表探测）；只会在紧凑 JSON 里多遮哈希之后的一段，不会漏；`\$argon2[a-z]*\$\S+` 没有嵌套量词，不存在回溯爆炸；没有被遮住的路径只剩日志调用的 `extra=` 里键名不在敏感名单的字段，应用代码里没有带 `extra=` 的日志调用（`grep` 对 `logger.…(…extra=` 为空；`problem.py`、`errors.py` 里的 `extra` 是错误响应的字段，不是日志），与第 1 次一致。
+- **残余泄露路径**：数据库服务端的 `DETAIL: Failing row contains (…)` 会引用整行（含哈希与昵称），不受 `hide_parameters` 控制；本表结构没有 CHECK 约束，唯一的唯一约束违反被 `register` 映射成 409 且不记日志（上表 (C)），所以现在不可达。以后给 `users` 加 CHECK 或改变这段异常映射时要重新看一眼；兜底正则能遮住哈希，遮不住昵称。
+- **新测试的副作用**：集成测试在共享的测试库里临时建触发器与函数，`finally` 里回滚并删除；全量 237 个测试通过说明没有污染别的测试。
+
+#### 对第 1 次与 W1 修复报告的复核结论
+
+- **一致**：`make check` 的各项数字（237 = 235 + 2）、Scenario 覆盖、W1 修复报告里的 RED/GREEN 与变异结论（本次独立重做并得到同样结果）、S1 与 S2 的落点。
+- **本次没有做**：`make e2e`（本次修复没有碰骨架、compose 与前端；真实容器的回归只重走了与修复相关的路径：发码、注册、登录、错误密码，没有再走续期、退出、协议、锁定与来源限流）；真实 AWS SES；`pip-audit` 与 `gitleaks`（本机没有，CI 每个 PR 跑）。新增的两条测试我逐行读过，其余测试仍按「名字匹配 + 全部通过」认定，和第 1 次的限度相同。
+
+#### Final Assessment
+
+**0 条 CRITICAL，0 条 WARNING，4 条 SUGGESTION**（S3–S5 按 owner 决定不改，S6 新增；S1、S2 已落地）。W1 已消除，没有发现修复引入的功能问题。**G2 还差两件人工的事**：关键功能人工验收（本文件「Human Acceptance」仍是空的）与关键代码人工 review（W1 修复涉及的 `core/db/session.py`、`core/log_redaction.py` 与两条新测试要看；文件清单与阅读顺序见 `.superpowers/reports/add-account-auth-api-verify2-report.md`）。S6 由 owner 决定补或不补。
+
+进入 G3 前：远端 `origin/main`（`b9d4424`）没有新提交需要合入；但本地 `main` 分支落后 `origin/main` 53 个提交，若选「本地合并」，要先把本地 `main` 快进到 `origin/main`，走 PR 则不受影响；归档会创建 `account` 能力（`openspec/specs/` 目前是空的），界面 change `add-account-registration-login` 的 delta 与本 change 的 Requirement 没有重名，但它共用 `account`，本 change 先归档；合并后基线修订号会变，下游 change 在 apply 前要对比 `x-baseline-rev`。
+
 ## Baseline Compliance
 <!-- verify 阶段对照适用基线的核对结果：| 基线条款 | 证据 | 结论 | -->
 
@@ -264,6 +339,19 @@
 | prod.md BR-5、BR-6、BR-7、BR-9、BR-10、BR-11、BR-12 | 协议 HTML 原样返回、不渲染；`/users/me` 与同意接口缺令牌 401；`/users/me` 只返回自己的资料；来源地址只存 HMAC（`test_auth_rate_limits__不存来源地址原文`）；SES 经官方 SDK、失败 503 且不占额度；发码冷却、每小时上限与来源限流有测试 | 满足（BR-9 的日志一项见 W1） |
 | docs/baseline/design.md 设计基线 | 本 change 没有界面；`apps/web` 里只有 `make api-client` 生成的客户端，由契约检查保证与后端一致 | 不适用 |
 | **有无未批准的偏离** | 偏离只有两处，都已由 owner 批准（BR-8 登记制、Cookie 会话），实施没有扩大 | **没有未批准的偏离** |
+
+> 第 2 次 verify（2026-12-19 22:13，HEAD `78db98a`）。基线修订不变：`git log --oneline c1a796d..HEAD -- docs/baseline docs/sdd/sdd-standard.md` 仍然只有 `22b562c`（arch.md §2 `make dev` 行，基线维护人 2026-12-18 已同意）；W1 的修复没有碰基线文件。下表只列第 2 次有变化或需要重新核对的条款，其中前两行**取代第 1 次里标了 W1 的两行**；其余条款的结论与第 1 次相同（修复只动了 4 个代码文件与 design.md、tasks.md，没有触及对应代码，`make check` 在 `78db98a` 上重新通过）。「证据」列的命令都由第 2 次 verify 会话亲自运行。
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch.md §4 日志：结构化 JSON、统一脱敏、不记录密码、令牌与完整请求体（BR-9） | 真实容器里让写 `users` 的 INSERT 失败（触发器报错、连接被中途终止两种），500 日志（`app.core.problem` 与 `uvicorn.error` 两条记录）不含 `$argon2`、密码与昵称，SQL 文本后是 `[SQL parameters hidden due to hide_parameters=True]`；整份 70 行日志里 `argon2`、`S3cret-pass1`、`Wr0ng-pass1`、`eyJ` 都是 0，邮箱、昵称与验证码只在 dev-mail 块；去掉修复后两条新测试失败（变异检查）。W1 的两个根因（引擎参数、哈希认不出）都已关闭，数据库服务端的 `Failing row contains` 当前不可达（见第 2 次小节的「残余泄露路径」） | **满足**（第 1 次为「部分满足，见 W1」，已关闭） |
+| prod.md BR-9（日志不含凭据） | 同上一行 | **满足**（第 1 次备注「BR-9 的日志一项见 W1」，已关闭） |
+| arch.md §2 绿灯 = `make check` | HEAD `78db98a` 上退出码 0：`237 passed`、ruff、mypy strict（95 个文件）、前端 `24 passed`、契约检查 `PASSED`、`docker build` 全过 | 满足 |
+| arch.md §5 测试分层、不 mock 数据库、可追溯 | 新集成测试连真实 PostgreSQL，用触发器制造失败，不 mock；有「数据库错误确实进了日志」的正向对照；Scenario 覆盖重算仍是 18 条 Requirement、64 个 Scenario、缺口 0（新增 2 条是守卫测试，不对应新 Scenario，规格文字按 D14 不改） | 满足 |
+| arch.md §3 `repositories` 是唯一发 SQL 的地方 | `test_layering__只有repositories发SQL` 在 237 个里通过；新测试里的 DDL（`CREATE FUNCTION`、`CREATE TRIGGER`）在 `tests/`，不在 `app/` | 满足 |
+| arch.md §4 ruff 与 mypy strict；禁止项 | `make check` 通过；修复没有新增 `print` 或字符串拼接 SQL | 满足 |
+| design.md 的决定登记（SDD 规则 9） | D14 写进 design.md Decisions，来源「人确认（owner 2026-12-19）+ Agent 自定（兜底脱敏的写法、触发器、不改规格文字）」，并写了备选与代价（S6：代价里还缺 `hide_parameters` 的取舍） | 满足 |
+| **有无未批准的偏离** | 偏离仍然只有两处（BR-8 登记制、Cookie 会话），都已由 owner 批准；D14 是向 arch.md §4 与 BR-9 意图靠拢的补强，不是偏离 | **没有未批准的偏离** |
 
 ## Human Acceptance
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
