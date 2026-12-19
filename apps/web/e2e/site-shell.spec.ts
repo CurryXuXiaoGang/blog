@@ -81,3 +81,31 @@ test('外观跟随系统偏好__没有手动切换入口', async ({ page }) => {
   await expect(page.getByRole('switch', { name: /主题|外观|浅色|深色/ })).toHaveCount(0)
   await expect(page.getByRole('link', { name: /主题|外观|浅色|深色/ })).toHaveCount(0)
 })
+
+// ─── 配色取值 ──────────────────────────────────────────────────────────────────
+
+test('配色取值__浅色下的页眉', async ({ page }) => {
+  await openHome(page, 'light')
+  const header = page.locator('header')
+  await expect(header).toHaveCSS('background-color', PALETTE.light.surface)
+  await expect(header).toHaveCSS('border-bottom-width', '1px')
+  await expect(header).toHaveCSS('border-bottom-style', 'solid')
+  await expect(header).toHaveCSS('border-bottom-color', PALETTE.light.border)
+  await expect(page.getByRole('link', { name: 'curryxu' })).toHaveCSS('color', PALETTE.light.fg)
+  await expect(
+    page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页' }),
+  ).toHaveCSS('color', PALETTE.light.fg2)
+})
+
+test('配色取值__深色下的页眉', async ({ page }) => {
+  await openHome(page, 'dark')
+  const header = page.locator('header')
+  await expect(header).toHaveCSS('background-color', PALETTE.dark.surface)
+  await expect(header).toHaveCSS('border-bottom-width', '1px')
+  await expect(header).toHaveCSS('border-bottom-style', 'solid')
+  await expect(header).toHaveCSS('border-bottom-color', PALETTE.dark.border)
+  await expect(page.getByRole('link', { name: 'curryxu' })).toHaveCSS('color', PALETTE.dark.fg)
+  await expect(
+    page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页' }),
+  ).toHaveCSS('color', PALETTE.dark.fg2)
+})

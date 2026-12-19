@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, it, expect } from 'vitest'
+import { readTokens } from './contrast'
 
 const SRC_DIR = join(import.meta.dirname, '..')
 
@@ -46,6 +47,17 @@ function hasLinkSelectorWithNoDecoration(content: string): boolean {
     }
   }
   return false
+}
+
+/** Extract every `--name` from `var(--name)` references in a CSS string. */
+function collectVarReferences(css: string): string[] {
+  const results: string[] = []
+  const pattern = /var\(--([a-z][a-z0-9-]*)\)/g
+  let m: RegExpExecArray | null
+  while ((m = pattern.exec(css)) !== null) {
+    results.push(m[1])
+  }
+  return results
 }
 
 describe('样式约束', () => {
@@ -100,5 +112,39 @@ describe('样式约束', () => {
         `${relPath} sets text-decoration: none on a link selector (design.md §5)`,
       ).toBe(false)
     }
+  })
+
+  it('样式引用的令牌都已定义', () => {
+    // Self-test: verify collectVarReferences extracts names in order.
+    expect(
+      collectVarReferences('a { color: var(--fg); margin: var(--space-2) var(--space-4); }'),
+    ).toEqual(['fg', 'space-2', 'space-4'])
+
+    const tokensCss = readFileSync(join(import.meta.dirname, 'tokens.css'), 'utf-8')
+    const definedTokens = new Set(Object.keys(readTokens(tokensCss, 'dark')))
+
+    const cssFiles = findCssFiles(SRC_DIR)
+    const failures: string[] = []
+
+    for (const file of cssFiles) {
+      const content = readFileSync(file, 'utf-8')
+      const relPath = relative(SRC_DIR, file)
+
+      // Custom properties declared locally in this file (--name:) are allowed.
+      const localDecls = new Set<string>()
+      const declPattern = /--([a-z][a-z0-9-]*)\s*:/g
+      let dm: RegExpExecArray | null
+      while ((dm = declPattern.exec(content)) !== null) {
+        localDecls.add(dm[1])
+      }
+
+      for (const name of collectVarReferences(content)) {
+        if (!definedTokens.has(name) && !localDecls.has(name)) {
+          failures.push(`${relPath}: --${name} is not defined`)
+        }
+      }
+    }
+
+    expect(failures, failures.join('\n')).toEqual([])
   })
 })
