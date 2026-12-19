@@ -18,35 +18,85 @@ function findCssFiles(dir: string): string[] {
   return results
 }
 
-// Matches `text-decoration: none` on selectors that contain 'a' or a class likely
-// used as a link (e.g. .siteName, .navLink, .link*). The guard is intentionally
-// broad: any CSS rule containing `text-decoration: none` where the selector
-// contains a bare 'a' word-boundary OR a class with 'link'/'name' in it.
-//
-// Pattern: selector block that starts with an `a` word or a .xxx class containing
-// 'link' or 'name', followed (anywhere in the same block) by `text-decoration: none`.
-// We detect at the whole-file level: if the file has BOTH a suspicious selector AND
-// `text-decoration: none`, we flag it. This is a conservative heuristic: false
-// positives are acceptable; false negatives (the case that caused FINDING 1) are not.
-const TEXT_DECORATION_NONE_RE = /text-decoration\s*:\s*none/
+/** Returns a list of underline-rule violations for a single CSS file.
+ * file: path relative to src, e.g. 'components/SiteHeader.module.css'
+ * Rules:
+ * ①  Only components/SiteHeader.module.css may set text-decoration: none on link selectors
+ *     (bare `a`, .siteName, .navLink, or any class containing 'link').
+ * ②  Every link selector in that file with text-decoration: none must have both a :hover
+ *     and a :focus-visible counterpart (possibly in a grouped selector) with
+ *     text-decoration: underline.
+ * ③  app/globals.css must have an `a` rule that sets text-decoration: underline.
+ */
+function findLinkUnderlineViolations(file: string, content: string): string[] {
+  const violations: string[] = []
+  const isSiteHeader = file === 'components/SiteHeader.module.css'
+  const isGlobals = file === 'app/globals.css'
 
-function hasLinkSelectorWithNoDecoration(content: string): boolean {
-  // Split into rule blocks (simple heuristic — good enough for our flat CSS)
-  const blocks = content.split(/(?<=\})/g)
-  for (const block of blocks) {
-    // Selector is the part before the first {
-    const braceIdx = block.indexOf('{')
+  // A selector targeting link elements: bare `a` or link-like class names.
+  const isLinkSelector = (sel: string): boolean =>
+    /\ba\b/.test(sel) || /\.(site-?name|nav-?link|[a-z]*link[a-z]*)/i.test(sel)
+
+  // Strip block comments first so comment text (which may contain commas or braces)
+  // does not mix into selector strings during parsing.
+  const cleanContent = content.replace(/\/\*[\s\S]*?\*\//g, '')
+
+  // Parse flat CSS into rule blocks.
+  type Block = { selector: string; body: string }
+  const blocks: Block[] = []
+  for (const raw of cleanContent.split(/(?<=\})/g)) {
+    const braceIdx = raw.indexOf('{')
     if (braceIdx === -1) continue
-    const selector = block.slice(0, braceIdx).trim()
-    const body = block.slice(braceIdx)
-    if (
-      (/\ba\b/.test(selector) || /\.(site-?name|nav-?link|link)/i.test(selector)) &&
-      TEXT_DECORATION_NONE_RE.test(body)
-    ) {
-      return true
+    blocks.push({ selector: raw.slice(0, braceIdx).trim(), body: raw.slice(braceIdx) })
+  }
+
+  // Rule ③: globals.css must have an `a` rule with text-decoration: underline.
+  if (isGlobals) {
+    const hasAUnderline = blocks.some(
+      (b) => /\ba\b/.test(b.selector) && /text-decoration\s*:\s*underline/.test(b.body),
+    )
+    if (!hasAUnderline) {
+      violations.push('`a` rule is missing text-decoration: underline (design.md §5 rule ③)')
     }
   }
-  return false
+
+  // Does any block whose selector list contains `${base}${pseudo}` have text-decoration: underline?
+  const hasCounterpart = (base: string, pseudo: string): boolean =>
+    blocks.some(
+      (b) =>
+        b.selector
+          .split(',')
+          .map((s) => s.trim())
+          .includes(`${base}${pseudo}`) && /text-decoration\s*:\s*underline/.test(b.body),
+    )
+
+  // Rules ① and ②.
+  for (const { selector, body } of blocks) {
+    if (!/text-decoration\s*:\s*none/.test(body)) continue
+    for (const sel of selector.split(',').map((s) => s.trim())) {
+      if (!isLinkSelector(sel)) continue
+      if (!isSiteHeader) {
+        // Rule ①: only SiteHeader.module.css may set text-decoration: none on link selectors.
+        violations.push(
+          `"${sel}" sets text-decoration: none (only allowed in components/SiteHeader.module.css)`,
+        )
+      } else {
+        // Rule ②: must have :hover and :focus-visible counterparts with underline.
+        if (!hasCounterpart(sel, ':hover')) {
+          violations.push(
+            `"${sel}" sets text-decoration: none but has no :hover rule with text-decoration: underline`,
+          )
+        }
+        if (!hasCounterpart(sel, ':focus-visible')) {
+          violations.push(
+            `"${sel}" sets text-decoration: none but has no :focus-visible rule with text-decoration: underline`,
+          )
+        }
+      }
+    }
+  }
+
+  return violations
 }
 
 // Terminate the capture at comma, whitespace, or close-paren so that fallback
@@ -93,26 +143,44 @@ describe('样式约束', () => {
   })
 
   it('链接选择器不设 text-decoration: none（设计基线 §5）', () => {
-    // Self-test: the helper must detect the bad pattern that caused FINDING 1.
-    const badSiteName = '.siteName { color: var(--fg); text-decoration: none; }'
-    const badAnchor = 'a { text-decoration: none; }'
-    const goodNavLink = '.navLink { color: var(--fg-2); text-decoration: underline; }'
+    // Self-check ①: `a { text-decoration: none }` in a non-SiteHeader file → violation (rule ①).
+    expect(
+      findLinkUnderlineViolations('components/Other.module.css', 'a { text-decoration: none; }'),
+    ).not.toHaveLength(0)
 
-    expect(hasLinkSelectorWithNoDecoration(badSiteName)).toBe(true)
-    expect(hasLinkSelectorWithNoDecoration(badAnchor)).toBe(true)
-    expect(hasLinkSelectorWithNoDecoration(goodNavLink)).toBe(false)
+    // Self-check ②: SiteHeader with :hover AND :focus-visible underline → no violation (rule ②).
+    expect(
+      findLinkUnderlineViolations(
+        'components/SiteHeader.module.css',
+        '.navLink { text-decoration: none; }\n' +
+          '.navLink:hover, .navLink:focus-visible { text-decoration: underline; }',
+      ),
+    ).toHaveLength(0)
 
-    // Check actual CSS files
+    // Self-check ③: SiteHeader with only :hover, no :focus-visible → violation (rule ②).
+    expect(
+      findLinkUnderlineViolations(
+        'components/SiteHeader.module.css',
+        '.navLink { text-decoration: none; }\n.navLink:hover { text-decoration: underline; }',
+      ),
+    ).not.toHaveLength(0)
+
+    // Self-check ④: globals.css with `a` rule that has no underline → violation (rule ③).
+    expect(
+      findLinkUnderlineViolations('app/globals.css', 'a { color: var(--accent-text); }'),
+    ).not.toHaveLength(0)
+
+    // Check actual CSS files.
     const cssFiles = findCssFiles(SRC_DIR)
 
     for (const file of cssFiles) {
       const content = readFileSync(file, 'utf-8')
       const relPath = relative(SRC_DIR, file)
-
+      const violations = findLinkUnderlineViolations(relPath, content)
       expect(
-        hasLinkSelectorWithNoDecoration(content),
-        `${relPath} sets text-decoration: none on a link selector (design.md §5)`,
-      ).toBe(false)
+        violations,
+        `${relPath} has link underline violations (design.md §5):\n${violations.join('\n')}`,
+      ).toHaveLength(0)
     }
   })
 

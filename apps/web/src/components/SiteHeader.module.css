@@ -17,6 +17,7 @@
   min-width: var(--space-6);
   display: inline-flex;
   align-items: center;
+  text-decoration: none;
 }
 
 .nav {
@@ -27,13 +28,22 @@
 .navLink {
   color: var(--fg-2);
   font-size: var(--text-sm);
-  text-decoration: underline;
+  text-decoration: none;
   min-height: var(--space-6);
   min-width: var(--space-6);
   display: inline-flex;
   align-items: center;
 }
 
+/* Nav links get underline on hover/focus — header links are distinguished by context,
+   not colour; underline appears only on interaction (design.md §5, D9). */
+.siteName:hover,
+.siteName:focus-visible,
+.navLink:hover,
+.navLink:focus-visible {
+  text-decoration: underline;
+}
+
 .navLink:hover {
-  color: var(--muted);
+  color: var(--fg);
 }

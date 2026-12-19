@@ -172,3 +172,54 @@ test('键盘焦点可见__第一次按 Tab 键出现「跳到正文」', async (
   await expect(skipLink).toHaveCSS('outline-width', '2px')
   await expect(skipLink).toHaveCSS('outline-color', PALETTE.light.accent)
 })
+
+// ─── 链接可辨识 ─────────────────────────────────────────────────────────────────
+
+test('链接可辨识__正文链接始终带下划线', async ({ page }) => {
+  await openHome(page, 'light')
+  // Inject a probe paragraph so we can observe a plain body link (design.md §16).
+  await page.evaluate(() => {
+    const main = document.querySelector('main')!
+    const p = document.createElement('p')
+    p.innerHTML = '<a href="#probe">正文链接</a>'
+    main.appendChild(p)
+  })
+  const link = page.locator('main a[href="#probe"]')
+  // Light scheme: underline with accent-text colour.
+  await expect(link).toHaveCSS('text-decoration-line', 'underline')
+  await expect(link).toHaveCSS('color', PALETTE.light.accentText)
+  // Hover: colour unchanged, underline thickness bumped to 2px (design.md §5, D9).
+  await link.hover()
+  await expect(link).toHaveCSS('color', PALETTE.light.accentText)
+  await expect(link).toHaveCSS('text-decoration-thickness', '2px')
+  // Switch to dark: underline persists, colour switches to dark accent-text.
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(link).toHaveCSS('text-decoration-line', 'underline')
+  await expect(link).toHaveCSS('color', PALETTE.dark.accentText)
+})
+
+test('链接可辨识__导航链接悬停时出现下划线', async ({ page }) => {
+  await openHome(page, 'light')
+  const navLink = page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '首页' })
+  // Move mouse away so the link is not in hover state.
+  await page.mouse.move(0, 400)
+  await expect(navLink).toHaveCSS('text-decoration-line', 'none')
+  // Hover reveals underline (design.md §5, D9).
+  await navLink.hover()
+  await expect(navLink).toHaveCSS('text-decoration-line', 'underline')
+})
+
+test('链接可辨识__导航链接键盘聚焦时出现下划线', async ({ page }) => {
+  await openHome(page, 'light')
+  const navLink = page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '首页' })
+  // Before focus: no underline at rest.
+  await expect(navLink).toHaveCSS('text-decoration-line', 'none')
+  // Tab to the nav link; underline appears on keyboard focus (design.md §5, D9).
+  expect(await tabUntilFocused(page, navLink), '「首页」链接在5次Tab内未获得焦点').toBe(true)
+  await expect(navLink).toHaveCSS('text-decoration-line', 'underline')
+  await expect(navLink).toHaveCSS('outline-width', '2px')
+})

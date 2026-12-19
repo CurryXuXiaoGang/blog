@@ -39,14 +39,17 @@ body {
   transform: translateY(0);
 }
 
-/* Links: underline is required because link color == body color (design.md §5). */
+/* Links: underline provides non-colour distinction; body links use accent-text so the colour
+   also signals linkness (design.md §5, D9). */
 a {
-  color: var(--fg);
+  color: var(--accent-text);
   text-decoration: underline;
 }
 
 a:hover {
-  color: var(--muted);
+  /* Why: colour stays the same on hover so the link remains accessible by underline
+     alone; thickness bump gives a tactile hover cue without changing colour. */
+  text-decoration-thickness: 2px;
 }
 
 /* Focus ring from token (design.md §2.3, §7). */
