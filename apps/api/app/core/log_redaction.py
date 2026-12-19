@@ -10,6 +10,9 @@ _EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 # JWT-like tokens: three base64url segments, first starting with eyJ
 _TOKEN_RE = re.compile(r"eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+")
 
+# argon2 password hashes (any variant); fallback in case a hash reaches a log line
+_ARGON2_HASH_RE = re.compile(r"\$argon2[a-z]*\$\S+")
+
 # Sensitive key=value or key: value pairs (quoted keys/values as in JSON)
 _SENSITIVE_KV_RE = re.compile(
     r'("?)'
@@ -29,7 +32,8 @@ _SENSITIVE_KEYS_RE = re.compile(
 
 
 def redact(text: str) -> str:
-    """Return *text* with emails, tokens, and sensitive key-value pairs masked."""
+    """Return *text* with emails, tokens, password hashes, and sensitive key-value pairs masked."""
+    text = _ARGON2_HASH_RE.sub("[hash]", text)
     text = _TOKEN_RE.sub("[token]", text)
     text = _EMAIL_RE.sub("[email]", text)
     text = _SENSITIVE_KV_RE.sub(r"\1\2\3\4[redacted]", text)

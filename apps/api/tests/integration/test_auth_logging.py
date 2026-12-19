@@ -19,6 +19,8 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.log_redaction import install_log_redaction
 from tests.fakes import FakeClock
@@ -304,3 +306,70 @@ async def test_接口日志不含凭据__开发邮件通道不算接口日志(
         app_logger.setLevel(orig_level)
         # Restore the email_sender override (remove it so other tests get FakeEmailSender)
         logging_app.dependency_overrides.pop(get_email_sender, None)
+
+
+# ---------------------------------------------------------------------------
+# test_接口日志不含凭据__数据库异常的500日志也不含密码哈希与昵称
+# ---------------------------------------------------------------------------
+
+
+async def test_接口日志不含凭据__数据库异常的500日志也不含密码哈希与昵称(
+    logging_app: Any, logging_api: Api, db_session: AsyncSession
+) -> None:
+    """A failing INSERT on users must not leak its bound parameters through the 500 log.
+
+    SQLAlchemy appends ``[parameters: ...]`` to a DBAPIError message unless the engine
+    hides them; the 500 handler logs that message, and the parameters carry the argon2id
+    hash and the nickname.
+    """
+    EMAIL = "zorblax@example.com"
+    NICKNAME = "zorblax"
+    PASSWORD = "S3cret-pass1"
+    CODE = "123456"
+    FAILURE_MARKER = "users-insert-blocked-by-test"
+
+    r = await logging_api.post(SEND_CODE_ENDPOINT, json={"email": EMAIL, "purpose": "register"})
+    assert r.status_code == 200
+
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)
+    install_log_redaction([handler])
+    root_logger = logging.getLogger()
+    root_logger.addHandler(handler)
+
+    try:
+        await db_session.execute(
+            text(
+                "CREATE FUNCTION fail_users_insert() RETURNS trigger LANGUAGE plpgsql AS "
+                "$fn$ BEGIN RAISE EXCEPTION 'users-insert-blocked-by-test'; END $fn$"
+            )
+        )
+        await db_session.execute(
+            text(
+                "CREATE TRIGGER fail_users_insert BEFORE INSERT ON users "
+                "FOR EACH ROW EXECUTE FUNCTION fail_users_insert()"
+            )
+        )
+        await db_session.commit()
+
+        r_reg = await logging_api.post(
+            REGISTER_ENDPOINT,
+            json={"email": EMAIL, "code": CODE, "password": PASSWORD},
+        )
+    finally:
+        root_logger.removeHandler(handler)
+        await db_session.rollback()
+        await db_session.execute(text("DROP TRIGGER IF EXISTS fail_users_insert ON users"))
+        await db_session.execute(text("DROP FUNCTION IF EXISTS fail_users_insert()"))
+        await db_session.commit()
+
+    assert r_reg.status_code == 500
+
+    output = buf.getvalue()
+
+    # Positive control: the database failure itself reached the log through the 500 handler.
+    assert FAILURE_MARKER in output, f"Database error not captured. Output: {output[:500]}"
+
+    assert "$argon2" not in output, "Password hash leaked into the 500 log"
+    assert NICKNAME not in output, "Nickname leaked into the 500 log"
+    assert PASSWORD not in output, "Password leaked into the 500 log"
