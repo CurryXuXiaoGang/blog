@@ -176,6 +176,76 @@ owner 2026-12-20 在 Orca 要求：警告与建议 ②③ 都修，3 个新令�
 - 人工验收的两项：浏览器字号放大到 200% 后内容不丢失、触摸设备下页眉链接静止无下划线（靠位置识别）；以及浅色与深色下首页的整体观感。需要人眼与真实设备，见 Human Acceptance。
 - 非 Chromium 浏览器：`playwright.config.ts` 只配了 `chromium` 一个 project（既有状态，不是本 change 引入的），基线 §8 要求的 Firefox、Safari 没有自动化覆盖。`prefers-color-scheme` 与 `color-scheme` 是各浏览器都支持的标准特性，风险低，但没有实测。
 
+### 第 2 次（2026-12-20 05:02 +08:00）
+
+- commit：HEAD `0106cd1`（第 1 次之后的修复提交 `fd6996c`、`0106cd1`），工作区干净。`git fetch origin` 后 `origin/main` 为 `caabc2f`（PR #2），本分支领先 17 个提交、落后 0 个，已包含最新 origin/main。
+- 新上下文：是。派发的独立会话，没有参与规划、实现与修复；未采信修复报告的自述，下表命令均为本次重跑。
+- 结论：**CRITICAL 0，WARNING 0，SUGGESTION 1**。第 1 次的 WARNING 1 与 SUGGESTION 1、2、3 都已消除；新增 1 条 SUGGESTION（D24 的措辞比实现宽，见下）。D24：协调者在本次 verify 期间转告 owner 已于 2026-12-20 接受（Orca 消息 `msg_1c72bb67c09a`，我无法独立查证对话本身），不记为问题。
+
+#### 本次重跑的命令与结果
+
+| 命令 | 结果 |
+|---|---|
+| `git fetch origin`；`git merge-base --is-ancestor origin/main HEAD`；`git rev-list --left-right --count origin/main...HEAD` | fetch 无输出；HEAD 包含 origin/main；计数「0 17」 |
+| `make check`（不加环境变量） | 退出码 0：「Contract check PASSED」；ruff「All checks passed!」「95 files already formatted」；prettier「All matched files use Prettier code style!」；mypy「no issues found in 95 source files」；pytest「237 passed in 45.62s」；vitest「Test Files 7 passed (7)，Tests 33 passed (33)」；`next build`「Compiled successfully in 446ms」；`docker build`「Successfully built de66d246596a」 |
+| `make e2e`（未加 `POSTGRES_PORT`，无端口冲突） | 正常结束，没有非零退出码提示：「Running 31 tests using 2 workers」「31 passed (5.2s)」，其中 `smoke.spec.ts` 8 个、`site-shell.spec.ts` 23 个（含新用例 `链接可辨识__导航链接悬停时文字变为前景色`） |
+| `.sdd/bin/openspec validate update-site-visual-style --strict` | 「Change 'update-site-visual-style' is valid」 |
+| `.sdd/scripts/check.sh` | 「规格校验全部通过」（Totals: 3 passed；archived 2 passed） |
+| `.sdd/bin/openspec instructions apply --change update-site-visual-style --json` | `progress` 13/13，`state: all_done` |
+| `grep -rnE "\bD[0-9]{1,2}\b" docs/baseline apps/web/src apps/web/e2e` | 无输出（退出码 1）。全仓再搜（排除本 change 目录、归档、依赖与构建产物）只命中 `Makefile`、`docs/sdd/sdd-standard.md`、`apps/web/playwright.config.ts`、`openspec/schemas/team-sdd/` 两个文件，都不在本 change 的 diff 里 |
+| `git diff e2e266f..HEAD -- apps/web` 加 node 脚本（去掉注释后比较 `tokens.css`） | 代码只有注释、一条断言消息串、3 个 `export` 的删除和 1 个新用例；`tokens.css` 去掉注释后与第 1 次验证的 `6e113e1` 逐字相同（长度 2414 对 2414），没有改任何取值；`git diff e2e266f..HEAD --stat` 里没有 specs 文件 |
+| 基线 §2.3 取值表与 design.md D5 表比对（node 脚本，前三列「令牌、浅色、深色」，大小写不敏感） | 22 行对 22 行，0 处差异；基线来源列的 5 种「改动：…」都能在 §2.3 改动列表的「项」列找到同名行 |
+| `grep -rnE "x-ai\|GeistMono\|暗色为默认\|仅暗色\|只做暗色\|add-light-theme"`（排除本 change 目录等） | 只命中 `tokens.test.ts:296`、`:314` 两条「不应存在」断言 |
+| 变异检查（悬停变 `fg`）：临时删去 `SiteHeader.module.css` 的 `.navLink:hover { color: var(--fg) }`（`git diff --stat` 只有这 3 行删除），`pnpm --dir apps/web build` 后跑 `playwright test e2e/site-shell.spec.ts --grep "导航链接悬停"` | 新用例红：`site-shell.spec.ts:221`，`Expected: "rgb(15, 16, 17)"`，`Received: "rgb(91, 96, 104)"`；既有 `导航链接悬停时出现下划线` 仍绿（「1 failed」「1 passed」），说明这个回归以前没有用例会抓到。用 Edit 还原后 `git status --short` 无输出，重建后两个用例都绿（「2 passed」）。变异与还原只在本地，没有提交 |
+| `prettier --check` 三个 md（基线 design.md、本 change 的 design.md 与 verification.md） | 三个都有告警；基线 design.md 在 `origin/main` 与第 1 次验证时的版本上已经不是 prettier 干净的，`make check` 的 prettier 只覆盖 `apps/web`，不在绿灯范围内，不记为问题 |
+
+#### 第 1 次问题的复核
+
+| 第 1 次 | 结论 | 依据 |
+|---|---|---|
+| WARNING 1：Agent 自定的决定没进 design.md | 已消除 | design.md 新增 D18–D23，来源「Agent 自定，owner 2026-12-20 接受」，开头说明同步更新。抽查与事实一致：D18 `tokens.css` 与 `tokens.test.ts` 的 hex 里没有大写字母（仅有的 `#047857`、`#232427` 全是数字）；D20 `8caebaf` 只改 `site-shell.spec.ts`，3 增 2 删；D21 `git ls-remote --heads origin feature/update-site-visual-style` 无输出，没有推送；D22 `.superpowers/sdd/plan/` 存在，被 `.gitignore:3` 忽略；D19、D23 是过程性决定，没有文件可核对 |
+| SUGGESTION 1：三个新令牌与深色 `fg-reading` | 已消除 | D8、D11、D12 的来源补了「人确认（owner 2026-12-20）」，Human Acceptance 记「接受」；`tokens.css` 取值没动 |
+| SUGGESTION 2：D 编号悬空与过时注释 | 已消除（另有 1 条新建议） | D 编号 grep 无输出；`grep -nE "Task 5\|§16\|^export" apps/web/e2e/site-shell.spec.ts` 无输出，`grep` 也找不到任何文件引用 `site-shell.spec`，去掉 `export` 不会断导入；color-scheme 的出处改为 §2.5，基线 §2.5 确实写了 `color-scheme: light dark`；注释里引用的 §2.2、§2.3、§2.4、§2.5、§3 在基线里都存在且内容对得上 |
+| SUGGESTION 3：悬停变 `fg` 没有断言 | 已消除 | 新用例 `site-shell.spec.ts:213-224`：静止 `fg-2`、悬停 `fg`、切深色后读深色 `fg`；变异检查证明它能抓住回归 |
+
+#### D24 与实现的核对
+
+| D24 的口径 | 实现 | 结论 |
+|---|---|---|
+| 基线 §2.3 来源列由 D 编号改为「改动：<改动列表同名行>」 | 5 种取值与改动列表同名行一一对应；改动列表原因列与 §2.5 已无编号 | 一致 |
+| 中文注释写「设计基线 §x」，英文注释写 `docs/baseline/design.md §x` | 本次改过的注释都是这两种写法，章节号准确 | 一致 |
+| 不再出现 `design.md §x` 这种与本文件同名的写法 | 仍有 7 处，见 SUGGESTION 1 | 措辞比实现宽 |
+| `site-shell.spec.ts` 去掉「Task 5–9」「design.md §16」，`Scheme`、`PALETTE`、`openHome` 去掉 `export`，`§2.1` 改 `§2.5` | 都已做到 | 一致 |
+| 悬停变 `fg` 补一个独立 e2e 用例，不新增 Scenario、不改 specs | 用例名与 D24 所写相同；specs 无改动；design.md Test Strategy 表有对应一行并标注 D24 | 一致 |
+
+#### 评分表
+
+| 维度 | 状态 |
+|---|---|
+| Completeness | 13/13 tasks 勾选；7 条 ADDED 需求、22 个 Scenario 全部找到实现（与第 1 次相同） |
+| Correctness | 7/7 需求有实现；22/22 Scenario 各有至少 1 个自动化测试；另有 1 个无 Scenario 的补充用例（悬停变 `fg`） |
+| Coherence | D1–D23 均被遵循；D24 除「不再出现」一句措辞偏宽外与实现一致 |
+
+#### CRITICAL（0）
+
+无。
+
+#### WARNING（0）
+
+无。
+
+#### SUGGESTION（1）
+
+1. **D24 写「代码里……不再出现 `design.md §x` 这种与本文件同名的写法」，实际还有 7 处。** `apps/web/src/app/globals.css:1,31,62,68`、`apps/web/src/components/SiteHeader.module.css:1`、`apps/web/src/styles/no-hardcoded-values.test.ts:59,182`。前 5 处是 `chore-bootstrap-site` 留下的（`origin/main` 上就有），`no-hardcoded-values.test.ts:59` 是本 change 新写的，`:182` 是本 change 改过的行。它们指的都是 `docs/baseline/design.md`，不会悬空，也不再引用 D 编号，只是 D24 的口径与代码不完全一致。建议二选一：把这 7 处补成 `docs/baseline/design.md §x`；或把 D24 的「不再出现」收窄为「本次改动涉及的注释」。owner 已接受 D24 的现有写法，所以优先补全这 7 处注释，改 D24 的文字则要让 owner 知道。
+
+#### 未验证项
+
+- owner 在 Orca 的答复（D18–D23、D8、D11、D12 的接受，人工验收与文件 review 通过）：只能按文件记录核对，无法独立查证对话本身。
+- D24 的接受：协调者转告 owner 已于 2026-12-20 接受（Orca 消息，无法独立查证）。design.md D24 的来源行与开头说明仍写着「尚未逐条确认」，verify 不改规划产物，所以我没有改；请在归档前把这两处改为「owner 2026-12-20 接受」。
+- Firefox 与 Safari：`playwright.config.ts` 只有 Chromium（既有状态，同第 1 次）。
+- 200% 字号与触摸设备下页眉链接：已由 owner 在 Human Acceptance 记为通过，本次没有重做。
+- 第 1 次「需求实现对照」表里 e2e 的行号，在 `:213` 新用例之后后移 11 行（现在无阴影用例起始于 `:260`、`:266`，字号字重起始于 `:274`、`:282`、`:299`、`:308`、`:318`）；第 1 次小节按约定没有改。
+
 ## Baseline Compliance
 
 核对时间 2026-12-20 04:38（+08:00），HEAD `6e113e1`。偏离项都已在 design.md 的 Baseline Compliance 标为「改基线」，并记为 owner 于 2026-12-19 批准（G1 提交 `ba8b650`）；我无法独立查证 Orca 里的批准对话，只确认了文件记录与 G1 提交存在。除这些之外没有发现未登记的偏离。
@@ -241,6 +311,23 @@ owner 2026-12-20 在 Orca 要求：警告与建议 ②③ 都修，3 个新令�
 | §9 工具链排除项 | 未改工具链配置 | 符合 |
 
 结论：Baseline Compliance 没有未批准的偏离；一处口径（SUGGESTION 1）与一处人工项（200% 字号）留给 owner 在 G2 确认。
+
+### 第 2 次核对（2026-12-20 05:02 +08:00，HEAD `0106cd1`）
+
+只列与上面第 1 次不同的条款；其余条款的证据没有变化（`tokens.css` 去掉注释后与 `6e113e1` 逐字相同，样式与测试逻辑除新用例外没有改动），沿用第 1 次的结论。偏离项仍只有 design.md 已登记并经 owner 批准的「改基线」。
+
+| 基线条款 | 与第 1 次的变化 | 结论 |
+|---|---|---|
+| design.md §2.3 取值表与「相对 App 的改动」 | 来源列改为「App」或「改动：<同名行>」；前三列（令牌、浅色、深色）与 design.md D5 表 22 行逐行相同；三个新令牌与深色 `fg-reading` 已由 owner 接受（Human Acceptance，design.md D8、D11、D12） | 符合；第 1 次的「待 owner 在 G2 确认口径」已解除 |
+| design.md §2.5 主题 | 去掉 D2 编号，改写为「日后如需切换，另开 change，并改写本节」 | 符合 |
+| design.md §5 链接 | 「导航链接悬停时文字变 `fg`」现有 e2e `链接可辨识__导航链接悬停时文字变为前景色` 断言，变异检查能抓住回归 | 符合；第 1 次的「无测试」已消除 |
+| 基线与代码对本 change 内部编号的引用 | `docs/baseline`、`apps/web/src`、`apps/web/e2e` 里已无 D 编号，归档后不会悬空 | 符合 |
+| arch.md §4 注释只写原因 | 过程性与失实的注释（「Task 5–9」「design.md §16」）已去掉；另有 7 处 `design.md §x` 没写全路径（SUGGESTION 1） | 符合，有一条建议 |
+| arch.md §2 绿灯 | `make check` 与 `make e2e` 本次重跑，均通过 | 符合 |
+| arch.md §5 测试分层与可追溯 | 31 个 e2e = smoke 8 + site-shell 23；新用例名含需求名；22 个 Scenario 的覆盖与第 1 次相同 | 符合 |
+| design.md §10 走查清单「放大浏览器字号到 200% 后内容不丢失」 | 第 1 次「待人工」；Human Acceptance 记为 owner 验收通过（按 owner 的 Orca 答复，无法独立查证） | 通过；其余项不变 |
+
+结论：Baseline Compliance 没有未批准的偏离；第 1 次留给 owner 的两件事（口径、200% 字号）都已在 Human Acceptance 记为通过。
 
 ## Human Acceptance
 
