@@ -15,7 +15,7 @@
 
 - [ ] 3.1 实现 /register 页与注册动作：邮箱、验证码发送与倒计时、密码、校验顺序，注册成功后自动登录（Req: 邮箱验证码注册并自动登录、发送注册验证码、注册输入校验；Verify: Vitest 覆盖成功写入 Cookie、验证码错误不写且保留输入、模拟计时器断言「60 秒后重发」倒数到 0 恢复、409 与 429 与 503 的提示和按钮状态、要求等待超过 60 秒时不倒计时、校验的 6 个场景及焦点位置；Playwright 完成注册后访问 /account 显示昵称）
 - [x] 3.2 实现协议勾选拦截与注册后记录协议版本（Req: 注册须同意协议；Verify: Vitest 断言未勾选时无请求、注册后替身收到版本记录、记录失败不回滚；Playwright 覆盖未勾选提示）
-- [ ] 3.3 实现 /legal/terms 与 /legal/privacy、503 页面与拦截层的协议文档判定，引入 HTML 消毒库（Req: 协议页面；Verify: Vitest 断言 script 与 onerror 被移除而普通段落保留；Playwright 断言认证服务无响应时状态码为 503、页面显示失败说明；依赖的用途、许可证、体积写入 plan.md 与 verification.md）
+- [x] 3.3 实现 /legal/terms 与 /legal/privacy、503 页面与拦截层的协议文档判定，引入 HTML 消毒库（Req: 协议页面；Verify: Vitest 断言 script 与 onerror 被移除而普通段落保留；Playwright 断言认证服务无响应时状态码为 503、页面显示失败说明；依赖的用途、许可证、体积写入 plan.md 与 verification.md）
 
 ## 4. 账号入口、受保护页面、退出与页面容器
 
