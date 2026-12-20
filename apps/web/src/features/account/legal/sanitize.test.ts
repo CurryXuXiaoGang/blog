@@ -62,6 +62,28 @@ describe('协议页面 / 正文含脚本时被移除', () => {
     expect(result.trim()).toBe('<p>正文</p>')
   })
 
+  it('data: href 被去掉', () => {
+    const result = sanitizeLegalHtml('<a href="data:text/html,<script>alert(1)</script>">点击</a>')
+    expect(result).not.toContain('data:')
+    expect(result).toContain('点击')
+  })
+
+  it('vbscript: href 被去掉', () => {
+    const result = sanitizeLegalHtml('<a href="vbscript:msgbox(1)">点击</a>')
+    expect(result).not.toContain('vbscript:')
+    expect(result).toContain('点击')
+  })
+
+  it('保留 href 但去掉 target 和 onclick', () => {
+    const result = sanitizeLegalHtml(
+      '<a href="https://example.com" target="_blank" onclick="x()">链接</a>',
+    )
+    expect(result).toContain('href="https://example.com"')
+    expect(result).not.toContain('target')
+    expect(result).not.toContain('onclick')
+    expect(result).toContain('链接')
+  })
+
   it('ALLOWED_TAGS 包含所有必要标签', () => {
     const required = [
       'h2',

@@ -71,10 +71,8 @@ test('协议页面 / 协议内容无法加载', async ({ page, stub }) => {
   // HTTP status must be 503
   expect(response?.status()).toBe(503)
 
-  // Page shows the unavailability message (service-unavailable page via proxy rewrite)
-  await expect(
-    page.locator('main').getByText(/服务暂时不可用，请稍后重试|协议内容暂时无法加载，请稍后重试/),
-  ).toBeVisible()
+  // Page shows the spec-mandated message (legal/unavailable page via proxy rewrite)
+  await expect(page.locator('main').getByText('协议内容暂时无法加载，请稍后重试')).toBeVisible()
 
   // A retry link is present
   await expect(page.locator('main').getByRole('link', { name: '重试' })).toBeVisible()

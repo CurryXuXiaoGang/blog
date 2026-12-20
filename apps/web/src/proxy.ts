@@ -28,7 +28,7 @@ export async function proxy(request: NextRequest): Promise<Response> {
     const api = getAuthApi()
     const probeResult = await probeLegalDocument(api, legalKind, { clientIp: null })
     if (probeResult === 'unavailable') {
-      return NextResponse.rewrite(new URL('/service-unavailable', request.url), { status: 503 })
+      return NextResponse.rewrite(new URL('/legal/unavailable', request.url), { status: 503 })
     }
   }
 
