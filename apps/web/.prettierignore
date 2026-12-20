@@ -1,0 +1,12 @@
+node_modules
+.next
+next-env.d.ts
+coverage
+playwright-report
+test-results
+src/lib/api-client
+.worktrees
+.superpowers
+.sdd
+.claude
+.agents

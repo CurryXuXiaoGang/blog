@@ -44,24 +44,47 @@
 
 | 用途 | 命令 | 包含 |
 |---|---|---|
-| **全量检查（绿灯）** | `make check` | `typecheck` + `lint` + `test` + `build` + 接口契约一致性检查 |
+| **全量检查（绿灯）** | `make check` | `api-contract` + `lint` + `typecheck` + `test` + `build`（含接口契约一致性检查；不含 e2e） |
 | 全量测试 | `make test` | 后端 pytest（含连真实 PostgreSQL 的集成测试）+ 前端 Vitest |
 | 类型检查 | `make typecheck` | 后端 mypy + 前端 `tsc --noEmit` |
 | lint | `make lint` | 后端 `ruff check` 与 `ruff format --check`；前端 ESLint 与 Prettier 检查 |
-| 构建 | `make build` | 前端生产构建 + 后端容器镜像构建 |
-| 端到端 | `make e2e` | Playwright，对 docker compose 起的完整站点运行；含可访问性检查 |
-| 本地运行 | `make dev` | docker compose 起 PostgreSQL、SQS 兼容的本地模拟、MinIO、邮件捕获工具；再起 API、worker 与前端的热更新开发服务 |
-| 数据库迁移 | `make migrate` | `alembic upgrade head` |
-| 重新生成接口客户端 | `make api-client` | 导出 OpenAPI，生成前端类型与客户端 |
+| 构建 | `make build` | 前端生产构建（`pnpm build`）+ 后端容器镜像构建（`docker build`） |
+| 端到端 | `make e2e` | `scripts/e2e.sh`：独立 compose 项目（`curryxu-e2e`）起 PostgreSQL（5532）与 API（8100）；站点由 Playwright `webServer` 以 `next start` 起（端口 3100）；含可访问性检查；`E2E_ARGS` 可传单个用例路径 |
+| 本地运行 | `make dev` | `scripts/dev.sh`：docker compose 起 PostgreSQL；`make migrate`；并行起 API 热更新（`APP_ENV=local`，端口 8000）与前端热更新开发服务（端口 3000）；Ctrl-C 同时退出两者、留下 postgres。`MAIL_BACKEND=console`（`make dev` 与 compose 的 `api` 服务默认）把邮件块（`[dev-mail] begin` … `[dev-mail] end`）打印到 API 进程的 stderr，不经 `logging`；`APP_ENV=production` 加 `MAIL_BACKEND=console` 时 `Settings` 校验失败、进程拒绝启动；`MAIL_BACKEND` 缺省 `ses`；不起邮件捕获工具；SQS 本地模拟、MinIO、worker 由首个用到它们的 change 加入并同步改写本行 |
+| 数据库迁移 | `make migrate` | `cd apps/api && uv run alembic upgrade head` |
+| 重新生成接口客户端 | `make api-client` | 导出 `apps/api/openapi.json`，生成 `apps/web/src/lib/api-client/`（`scripts/api-client.sh`） |
+| 接口契约检查 | `make api-contract` | 记录两处内容哈希，重新生成，比较前后（`scripts/check-api-contract.sh`） |
 
 - **接口契约一致性检查**：`make check` 里会重新生成接口客户端，生成后工作区有改动就失败。
-- 测试**不得访问真实的 AWS 资源、外部服务与 AI**：S3、SQS 用本地兼容实现（moto、MinIO 或 ElasticMQ），邮件用假实现，数据库用容器里的真实 PostgreSQL。
+- 测试**不得访问真实的 AWS 资源、外部服务与 AI**：邮件用假实现，数据库用容器里的真实 PostgreSQL。SQS、S3 的本地兼容实现由首个用到它们的 change 引入。
+
+### 单个测试的运行方式
+
+| 层 | 命令 |
+|---|---|
+| 后端单元或集成（指定路径或测试名） | `cd apps/api && uv run pytest <路径>` 或 `<路径>::<测试名>` |
+| 前端单元与组件（指定文件） | `pnpm --dir apps/web exec vitest run <文件路径>` |
+| 端到端（指定 spec 文件） | `make e2e E2E_ARGS="e2e/<文件>.spec.ts"` |
+
+### 本地环境前置
+
+| 工具 | 要求 | 说明 |
+|---|---|---|
+| Docker 运行时 | Docker Desktop、OrbStack 或 Colima | `make dev`、`make e2e`、`make build`（后端镜像）、`make test`（集成测试）均需要 |
+| Node.js | 26（LTS），见根目录 `.node-version` | 建议用 nvm 或 fnm 管理 |
+| pnpm | 12.x，见 `apps/web/package.json` 的 `packageManager` 字段 | `corepack enable && corepack prepare pnpm@12.29.0 --activate` |
+| uv | 最新稳定版 | Python 3.14 由 uv 按 `apps/api/.python-version` 自动安装 |
+| GNU Make | ≥ 3.81（macOS 自带 3.81 即满足） | — |
+| Docker SDK（testcontainers） | 忽略 docker CLI context | Colima/OrbStack 等非 Docker Desktop 运行时须显式设置 `DOCKER_HOST`（指向 runtime socket）；Colima 还需 `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`，否则 `make test` 的集成测试无法连到 Docker |
+| TLS 检查代理 | 若企业网络做 TLS 检查，需在 Docker VM 里信任企业 CA | 否则 `docker build` 与镜像拉取会以 `x509: certificate signed by unknown authority` 失败 |
+
+默认端口：PostgreSQL 5432，API 8000，前端 3000；与宿主机服务冲突时用环境变量覆盖：`POSTGRES_PORT=5433 make dev`（`DATABASE_URL` 自动按 `POSTGRES_PORT` 派生）。`make e2e` 固定使用另一组端口（PostgreSQL 5532、API 8100、站点 3100），与开发环境互不干扰。
 
 | 项 | 值 |
 |---|---|
-| **落地状态** | **未落地**：上表是命令契约，`Makefile`、compose 与各工具配置由启动类 change 实现 |
+| **落地状态** | **已落地**（`chore-bootstrap-site`，2026-12-18）：`make check` 与 `make e2e` 在提交 `9a4f8e2` 上均通过，并在该提交的干净克隆上再次通过；`make dev`、`make migrate`、`make api-client` 也已在最终树上（`d0339f7`，`POSTGRES_PORT=5433`）重跑通过。证据（命令、输出、提交）见 `openspec/changes/archive/2026-12-18-chore-bootstrap-site/verification.md` 的「待补跑执行记录」。`9a4f8e2` 之后只有文档与证据提交，不影响这两条命令。基线维护人（curry）已于 2026-12-18 评审通过本次回填 |
 
-> 启动类 change 完成并验证上述命令都能跑通后，把这一格改为「已落地」；在此之前，不应开始功能 change 的 apply（这是约定，没有工具强制）。启动类 change 体量大，按 sdd-standard §2 的拆分上限，建议拆成 `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）和 `chore-bootstrap-infra`（Terraform 与部署流水线）两个。
+> `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）已实现上述命令。`chore-bootstrap-infra`（Terraform 与部署流水线）将实现 §1 中的基础设施部分，届时 §8 的发布流程才完整落地。
 
 ## 3. 分层、目录与依赖规则
 **模块化单体**：一个代码库、一份后端代码，按模块划分边界；不拆微服务。
@@ -69,9 +92,14 @@
 ```
 apps/web/      前端：Next.js 应用
 apps/api/      后端：FastAPI 应用，同时提供 worker 的入口
+  app/
+    main.py    应用工厂 create_app（uvicorn 用 --factory）
+    router.py  api_v1 路由组（前缀 /api/v1，下游 change 在此 include_router）
+    models.py  聚合所有模型导入，使 Base.metadata 完整
 infra/         Terraform
 docker-compose.yml   本地依赖
 Makefile             统一入口
+scripts/       契约检查、dev 与 e2e 的辅助脚本
 ```
 
 **后端**（`apps/api/app/`）
