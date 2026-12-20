@@ -16,6 +16,9 @@ export default defineConfig({
   outputDir: 'test-results',
   reporter: [['html', { outputFolder: 'playwright-report', open: 'never' }]],
 
+  // Sequential execution so the shared auth stub (port 4101) is not contested.
+  workers: 1,
+
   use: {
     baseURL: `http://localhost:${WEB_PORT}`,
   },
@@ -39,6 +42,14 @@ export default defineConfig({
       reuseExistingServer: false,
       stdout: 'pipe',
       stderr: 'pipe',
+      env: {
+        // Auth stub runs on 4101 during e2e; stub.ts fixture starts it, Next.js calls it
+        AUTH_API_BASE_URL: 'http://127.0.0.1:4101/api',
+        // Obviously-fake test key — never used outside e2e tests
+        AUTH_API_SERVICE_KEY: 'e2e-test-service-key-for-playwright-only-aaaa',
+        SITE_ORIGIN: `http://localhost:${WEB_PORT}`,
+        TRUSTED_PROXY_HOPS: '1',
+      },
     },
   ],
 })

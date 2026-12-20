@@ -44,4 +44,8 @@ regexes = [
   # 会把 `token: <这个字面量>` 当成密钥。它已经在 git 历史里，改测试里的值抹不掉，只能精确放行这一个字符串；
   # 用 ^ 与 $ 锁定整串，放行的是这一个字面量而不是一类令牌，真实令牌不可能恰好等于它。
   '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxIn0\.c2ln$''',
+  # Playwright e2e 测试专用服务密钥，定义在 apps/web/playwright.config.ts 的 webServer.env 中，
+  # 仅在本地与 CI 的 e2e 流程中使用，让 Next.js 能向进程内的 auth stub 发送经过鉴权的请求。
+  # 这不是生产密钥；真实密钥不可能等于这个明显带「e2e-test」前缀的字面量。
+  '''e2e-test-service-key-for-playwright-only-aaaa''',
 ]
