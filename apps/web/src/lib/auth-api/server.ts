@@ -1,12 +1,11 @@
 // Server-side singleton: creates and caches the AuthApi instance for production use.
-// Uses a minimal stdout JSON logger; Task 3 replaces this with createLogger.
 import type { AuthApi } from './types'
 import { createAuthApi } from './client'
 import { getServerConfig } from '@/lib/config/env'
+import { createLogger } from '@/lib/logging/logger'
 
-function writeLog(level: string, message: string): void {
-  process.stdout.write(JSON.stringify({ level, message, ts: new Date().toISOString() }) + '\n')
-}
+// Module-level logger; no secrets because this file only logs the absence of a key (never the value)
+const logger = createLogger()
 
 let cached: AuthApi | null = null
 let warnEmitted = false
@@ -19,10 +18,7 @@ export function getAuthApi(): AuthApi {
   if (config.authApiServiceKey === null && !warnEmitted) {
     if (process.env['NODE_ENV'] === 'production') {
       // Log without env var name or any value — only the fact that the service key is absent
-      writeLog(
-        'warn',
-        'auth service key is not configured; rate-limiting will use the site server IP',
-      )
+      logger.warn('auth service key is not configured; rate-limiting will use the site server IP')
       warnEmitted = true
     }
   }
