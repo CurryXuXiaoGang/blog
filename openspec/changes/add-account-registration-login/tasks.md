@@ -20,9 +20,9 @@
 ## 4. 账号入口、受保护页面、退出与页面容器
 
 - [x] 4.1 实现需要登录的路径拦截（续期、`GET /users/me` 判定、重定向到 /login?next、网络失败返回 503、`Cache-Control: no-store`）、登录页的「需要登录后才能访问该页面」与 /account 页（Req: 受保护页面需要登录、账号入口与账号页；Verify: Vitest 覆盖无会话与会话被撤销两种重定向、网络失败的 503 判定；Playwright 断言响应头含 no-store、页面不含昵称，已登录时显示昵称与「退出登录」）
-- [ ] 4.2 实现页眉「账号」入口（Req: 账号入口与账号页；Verify: Vitest 渲染入口组件并断言不预取；Playwright 断言访客点击到 /login?next=%2Faccount、已登录点击到 /account）
+- [x] 4.2 实现页眉「账号」入口（Req: 账号入口与账号页；Verify: Vitest 渲染入口组件并断言不预取；Playwright 断言访客点击到 /login?next=%2Faccount、已登录点击到 /account）
 - [x] 4.3 实现「退出登录」动作与按钮（Req: 退出登录；Verify: Vitest 断言动作不调用认证服务且清除 Cookie；Playwright 覆盖退出后访问 /account 被引导、认证服务不可用时退出）
-- [ ] 4.4 修正页面容器：页眉与正文共用左右边距，修掉首页正文紧贴左边缘（Req: 页面正文与页眉对齐（site-shell）；Verify: Playwright 在 1280、768、320 三种视口下量测首页与 /login 的标题与页眉站名的左边缘，`make e2e` 中既有的 `e2e/site-shell.spec.ts` 保持通过）
+- [x] 4.4 修正页面容器：页眉与正文共用左右边距，修掉首页正文紧贴左边缘（Req: 页面正文与页眉对齐（site-shell）；Verify: Playwright 在 1280、768、320 三种视口下量测首页与 /login 的标题与页眉站名的左边缘，`make e2e` 中既有的 `e2e/site-shell.spec.ts` 保持通过）
 
 ## 5. 跨切片的端到端与可访问性
 
