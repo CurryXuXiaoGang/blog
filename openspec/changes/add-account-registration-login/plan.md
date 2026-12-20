@@ -40,24 +40,24 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ## Plan 阶段的决定
 
-下面是 plan 里自己做的决定（design.md 没有写到）。第 1、3、4、5、6、8 条与原文一致，owner 已于 2026-12-15 读完 plan 后逐条接受；第 2、7、9、10 条有改动，改动部分标「2026-12-20 更新，Agent 自定」，第 11 至 16 条是新增，都待 owner 在 G1 确认：
+下面是 plan 里自己做的决定（design.md 没有写到）。第 1、3、4、5、6、8 条与原文一致，owner 已于 2026-12-15 读完 plan 后逐条接受；第 2、7、9、10 条有改动，改动部分标「2026-12-20 更新」，第 11 至 16 条是新增；2026-12-20 的改动与新增条目 owner 已全部接受（Orca item「博客网站：注册登录界面」，「全部接受，开始实现」），来源都是「人确认（owner，2026-12-20）」：
 
 1. Cookie 名：`cx_access_token`、`cx_refresh_token`。（人确认（owner，2026-12-15））
-2. 环境变量：`AUTH_API_BASE_URL`（必填，缺失即启动失败，值含 `/api`，去掉末尾斜杠）、`SITE_ORIGIN`（默认 `http://localhost:3000`）、`TRUSTED_PROXY_HOPS`（默认 1，非法值按 1）。（人确认（owner，2026-12-15））2026-12-20 更新：新增 `AUTH_API_SERVICE_KEY`（可选，空白按未配置，只读这个名字，不读任何 `NEXT_PUBLIC_` 变量）。（Agent 自定）
+2. 环境变量：`AUTH_API_BASE_URL`（必填，缺失即启动失败，值含 `/api`，去掉末尾斜杠）、`SITE_ORIGIN`（默认 `http://localhost:3000`）、`TRUSTED_PROXY_HOPS`（默认 1，非法值按 1）。（人确认（owner，2026-12-15））2026-12-20 更新：新增 `AUTH_API_SERVICE_KEY`（可选，空白按未配置，只读这个名字，不读任何 `NEXT_PUBLIC_` 变量）。（人确认（owner，2026-12-20））
 3. 跨站校验：非 GET、HEAD、OPTIONS 的请求，`Origin` 缺失或不等于 `SITE_ORIGIN` 一律 403；校验放在拦截层，动作里再兜底。（人确认（owner，2026-12-15））
 4. 注册前取不到协议版本时，跳过协议记录、照常注册，只记一条日志。（人确认（owner，2026-12-15））
 5. 消毒库选 `sanitize-html`（MIT，解包 86 640 字节，6 个直接依赖，2026-12-14 查到 2.18.2，版本以 pnpm-lock 为准；类型包 `@types/sanitize-html` MIT）。备选 `isomorphic-dompurify`：MIT，但依赖 jsdom（解包约 7 MB），站点只在服务端消毒，不值得。「我的秘书」的协议文本是完整的 HTML 文档（含 `<head>`、`<title>`、`<style>`），且用 27 个 `<h1>` 做条款标题：只保留正文标签，丢弃 `style` 与 `title` 的内容，`h1` 一律降为 `h2`，页面自己只有一个 `h1`。（人确认（owner，2026-12-15））
 6. 注册表单的视觉顺序与 Tab 顺序：邮箱、验证码（含「获取验证码」按钮）、密码、协议勾选、提交；校验顺序仍按规格（协议、邮箱、验证码、密码）。（人确认（owner，2026-12-15））
-7. 只有验证码倒计时期间「获取验证码」带 `disabled`（规格要求不可点击）；其他情形按钮不置灰（D13）。（人确认（owner，2026-12-15））2026-12-20 更新：认证服务要求等待超过 60 秒时不倒计时、不 `disabled`。（Agent 自定）
+7. 只有验证码倒计时期间「获取验证码」带 `disabled`（规格要求不可点击）；其他情形按钮不置灰（D13）。（人确认（owner，2026-12-15））2026-12-20 更新：认证服务要求等待超过 60 秒时不倒计时、不 `disabled`。（人确认（owner，2026-12-20））
 8. 表单用受控输入，保留内容靠前端状态，密码不经由动作状态回传；密码不 trim，邮箱 trim。（人确认（owner，2026-12-15））
-9. 测试辅助放 `apps/web/src/testing/auth-stub/`。（人确认（owner，2026-12-15））2026-12-20 更新：不再有 `stub` 与 `smoke` 两个 Playwright project 和两个站点端口；沿用既有的单个 `chromium` project 与站点端口 3100，认证服务环境变量写进既有的 `webServer.env`，替身在测试 worker 里起在端口 4101，配置 `workers: 1`（站点与替身都只有一个固定端口的实例，用例必须串行）。（Agent 自定）
-10. `/account` 取不到认证服务（续期或取当前用户的网络类失败）时，页面显示「服务暂时不可用，请稍后重试」，状态码 503。（人确认（owner，2026-12-15））2026-12-20 更新：机制改为 design.md D17（拦截层 `rewrite` 到 `/service-unavailable` 并带 `status: 503`）。（Agent 自定）
-11. 客户端对每个成功响应做形状守卫，形状不符按 `unavailable` 处理，只记「哪个操作」的日志，不记响应正文；契约样例放 `lib/auth-api/samples.ts`，注释写明取自 mysecretary 的哪个源文件，客户端测试与替身共用。（Agent 自定）
-12. 发验证码、注册、登录三个请求带 `X-Service-Key` 与 `X-Trusted-Client-IP`，其余请求都不带；没有密钥两个头都不带；访客地址不是合法的单个 IP 时只带密钥；生产环境缺密钥时创建客户端打一条不含值的警告日志（design.md D10 ①–⑥）。（Agent 自定）
-13. 表单件放通用的 `apps/web/src/components/form/`：`TextField`、`PasswordField`、`FormAlert` 与共用的 `form.module.css`，`components` 不导入 `features`。（Agent 自定）
-14. `SiteHeader` 接受子元素并渲染在主导航「首页」之后，导出导航链接的样式类名 `navLinkClassName`；`AccountEntry` 在 `features/account/`，由 `app/layout.tsx` 传入；入口链接 `prefetch={false}`（D4、D11）。（Agent 自定）
-15. 页面容器：`globals.css` 里局部变量 `--page-gutter`（640px 以下取手机边距，640 至 1023px 取平板边距，1024px 及以上取桌面边距），`main` 与页眉内层容器共用（D18）。（Agent 自定）
-16. 协议页唯一一处 `dangerouslySetInnerHTML` 在 `LegalDocument.tsx`，输入来自 `sanitizeLegalHtml`，用 `// eslint-disable-next-line react/no-danger -- 输入已经过 sanitizeLegalHtml 的白名单消毒（arch.md §4）` 豁免；一个测试断言 `src` 下只有这一个文件含 `dangerouslySetInnerHTML`。（Agent 自定）
+9. 测试辅助放 `apps/web/src/testing/auth-stub/`。（人确认（owner，2026-12-15））2026-12-20 更新：不再有 `stub` 与 `smoke` 两个 Playwright project 和两个站点端口；沿用既有的单个 `chromium` project 与站点端口 3100，认证服务环境变量写进既有的 `webServer.env`，替身在测试 worker 里起在端口 4101，配置 `workers: 1`（站点与替身都只有一个固定端口的实例，用例必须串行）。（人确认（owner，2026-12-20））
+10. `/account` 取不到认证服务（续期或取当前用户的网络类失败）时，页面显示「服务暂时不可用，请稍后重试」，状态码 503。（人确认（owner，2026-12-15））2026-12-20 更新：机制改为 design.md D17（拦截层 `rewrite` 到 `/service-unavailable` 并带 `status: 503`）。（人确认（owner，2026-12-20））
+11. 客户端对每个成功响应做形状守卫，形状不符按 `unavailable` 处理，只记「哪个操作」的日志，不记响应正文；契约样例放 `lib/auth-api/samples.ts`，注释写明取自 mysecretary 的哪个源文件，客户端测试与替身共用。（人确认（owner，2026-12-20））
+12. 发验证码、注册、登录三个请求带 `X-Service-Key` 与 `X-Trusted-Client-IP`，其余请求都不带；没有密钥两个头都不带；访客地址不是合法的单个 IP 时只带密钥；生产环境缺密钥时创建客户端打一条不含值的警告日志（design.md D10 ①–⑥）。（人确认（owner，2026-12-20））
+13. 表单件放通用的 `apps/web/src/components/form/`：`TextField`、`PasswordField`、`FormAlert` 与共用的 `form.module.css`，`components` 不导入 `features`。（人确认（owner，2026-12-20））
+14. `SiteHeader` 接受子元素并渲染在主导航「首页」之后，导出导航链接的样式类名 `navLinkClassName`；`AccountEntry` 在 `features/account/`，由 `app/layout.tsx` 传入；入口链接 `prefetch={false}`（D4、D11）。（人确认（owner，2026-12-20））
+15. 页面容器：`globals.css` 里局部变量 `--page-gutter`（640px 以下取手机边距，640 至 1023px 取平板边距，1024px 及以上取桌面边距），`main` 与页眉内层容器共用（D18）。（人确认（owner，2026-12-20））
+16. 协议页唯一一处 `dangerouslySetInnerHTML` 在 `LegalDocument.tsx`，输入来自 `sanitizeLegalHtml`，用 `// eslint-disable-next-line react/no-danger -- 输入已经过 sanitizeLegalHtml 的白名单消毒（arch.md §4）` 豁免；一个测试断言 `src` 下只有这一个文件含 `dangerouslySetInnerHTML`。（人确认（owner，2026-12-20））
 
 ## Global Constraints
 
@@ -71,7 +71,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - CLAUDE.md：「Conventional Commits：规划产物用 docs(spec)，归档用 chore(spec)，代码用 feat / fix / test / refactor。一个 change 对应一个分支、一个 PR。」
 - arch.md §1：Next.js（App Router，TypeScript strict）16；React 19；Node.js LTS 26；前端包管理 pnpm。
 - arch.md §2：「**绿灯 = `make check` 通过。**」；「测试**不得访问真实的 AWS 资源、外部服务与 AI**」；「**接口契约一致性检查**：`make check` 里会重新生成接口客户端，生成后工作区有改动就失败。」
-- arch.md §3：「所有后端调用经 `lib/` 里**生成的**接口客户端，不在组件里散落 `fetch`。」（本 change 对认证服务的偏离见 design.md D7，待 G1 批准；组件内不散落 `fetch` 仍然适用）；「`features` 之间只能通过各自的 `index.ts` 互相引用，**工具之间不得互相引用**；`components` 不得导入 `features`。」；「受保护页面的权限检查在**服务端**做；前端隐藏按钮不算权限。」；「**带登录态的响应必须标记为不可被共享缓存**。」
+- arch.md §3：「所有后端调用经 `lib/` 里**生成的**接口客户端，不在组件里散落 `fetch`。」（本 change 对认证服务的偏离见 design.md D7，已批准（owner，2026-12-20）；组件内不散落 `fetch` 仍然适用）；「`features` 之间只能通过各自的 `index.ts` 互相引用，**工具之间不得互相引用**；`components` 不得导入 `features`。」；「受保护页面的权限检查在**服务端**做；前端隐藏按钮不算权限。」；「**带登录态的响应必须标记为不可被共享缓存**。」
 - arch.md §4：「`strict` 打开；禁止 `any`（确需时用 `unknown` 加收窄，或写明理由）。」；「函数组件加 Hooks；服务端能做的事不放到客户端。」；「ESLint 带 `jsx-a11y`、`react-hooks`，Prettier 管格式。」；「禁止：组件内散落 `fetch`、在渲染路径里改全局状态、未经消毒的 `dangerouslySetInnerHTML`。」；「注释只写「为什么」，不解释「是什么」。」
 - arch.md §5：前端单元与组件用 Vitest + Testing Library，「与源码同目录，`*.test.ts(x)`」；端到端用 Playwright，位置 `apps/web/e2e/`；可访问性：「关键页面无 serious / critical 问题」，axe（经 Playwright）。
 - arch.md §7：「会话用 `HttpOnly`、`Secure`、`SameSite=Lax` 的 Cookie，写接口要有 CSRF 防护。」；「用户与工具产生的内容展示前必须经白名单消毒（BR-5）」；「密钥放 Secrets Manager，不进仓库与镜像」；「新增依赖要说明用途、许可证与体积」。
@@ -384,7 +384,7 @@ export function RetryLink(): JSX.Element; // 客户端组件：「重试」链�
   - `LegalDocument.test.tsx`：`从注册页打开协议`：渲染出版本号「2026-12-03」与正文，页面有且只有一个 `h1`（「用户协议」或「隐私政策」）；`协议内容无法加载`（竞态兜底）：替身 `failAll("legalTerms", {network:true})` → 就地渲染「协议内容暂时无法加载，请稍后重试」与「重试」链接；一个扫描测试断言 `src` 下只有 `LegalDocument.tsx` 含 `dangerouslySetInnerHTML`，且该处有带理由的 `eslint-disable-next-line react/no-danger` 注释（Plan 决定 16）。
   - `RetryLink.test.tsx`：渲染「重试」，`href` 等于当前的路径加查询串。
   - `e2e/legal.spec.ts`：`从注册页打开协议`：在 `/register` 点击《用户协议》，新标签页打开 `/legal/terms`，显示版本号「2026-12-03」与正文，注册页已填写的内容保持不变；`正文含脚本时被移除`：`setLegal` 含脚本的正文，页面没有执行脚本（`window.__pwned` 未定义）、页面文本不含脚本内容、普通段落在；`协议内容无法加载`：`failAll("legalTerms", {network:true})` 后访问 `/legal/terms`，响应状态码为 503，页面显示「协议内容暂时无法加载，请稍后重试」或「服务暂时不可用，请稍后重试」与「重试」链接，地址仍是 `/legal/terms`；320 px 宽度下表格在自己的容器内滚动，页面没有横向滚动条。
-- [ ] **GREEN**：**第一步**先实测 D17 的做法：在 `proxy.ts` 里对 `/legal/terms`、`/legal/privacy` 调 `probeLegalDocument`，失败时返回 `NextResponse.rewrite(new URL("/service-unavailable", request.url), { status: 503 })`，用 `pnpm --dir apps/web build` 加 `next start`、`curl -i` 取协议页在替身故障时的状态码与正文；状态码不是 503 就改用拦截层直接 `return new Response(最小的 HTML, { status: 503, headers: { "content-type": "text/html; charset=utf-8" } })`，把实测的命令与结果写进 verification.md；两种都不行就停止并用 `/openspec-update-change` 回改规格里的 503。再实现其余部分：`pnpm --dir apps/web add sanitize-html` 与 `pnpm --dir apps/web add -D @types/sanitize-html`（用途、许可证、体积见「Plan 阶段的决定」第 5 条，写入 verification.md）；`sanitizeLegalHtml` 用 `sanitize-html` 的 `allowedTags`、`allowedAttributes`、`allowedSchemes`、`transformTags: { h1: "h2" }`，并把 `nonTextTags` 在默认值上加 `title`，对完整文档先取 `<body>` 内容；页面标题 `h1` 由页面自己渲染，版本号以「版本 2026-12-03」显示；`.legal-body table` 用 `display:block; overflow-x:auto`；页面 metadata 含 `robots: { index: false }`；`/service-unavailable` 是静态页面，`h1`「服务暂时不可用」加「服务暂时不可用，请稍后重试」与 `RetryLink`；只引用令牌，不写死颜色。
+- [ ] **GREEN**：**第一步**先实测 D17 的做法：在 `proxy.ts` 里对 `/legal/terms`、`/legal/privacy` 调 `probeLegalDocument`，失败时返回 `NextResponse.rewrite(new URL("/service-unavailable", request.url), { status: 503 })`，用 `pnpm --dir apps/web build` 加 `next start`、`curl -i` 取协议页在替身故障时的状态码与正文；状态码不是 503 就改用拦截层直接 `return new Response(最小的 HTML, { status: 503, headers: { "content-type": "text/html; charset=utf-8" } })`，把实测的命令与结果写进 verification.md；两种都不行就停止并汇报，不自行改规格（owner 2026-12-20 的指示）。再实现其余部分：`pnpm --dir apps/web add sanitize-html` 与 `pnpm --dir apps/web add -D @types/sanitize-html`（用途、许可证、体积见「Plan 阶段的决定」第 5 条，写入 verification.md）；`sanitizeLegalHtml` 用 `sanitize-html` 的 `allowedTags`、`allowedAttributes`、`allowedSchemes`、`transformTags: { h1: "h2" }`，并把 `nonTextTags` 在默认值上加 `title`，对完整文档先取 `<body>` 内容；页面标题 `h1` 由页面自己渲染，版本号以「版本 2026-12-03」显示；`.legal-body table` 用 `display:block; overflow-x:auto`；页面 metadata 含 `robots: { index: false }`；`/service-unavailable` 是静态页面，`h1`「服务暂时不可用」加「服务暂时不可用，请稍后重试」与 `RetryLink`；只引用令牌，不写死颜色。
 - [ ] **Verify**：上面的 Vitest 命令全部通过；`make e2e E2E_ARGS="e2e/legal.spec.ts"` 通过；`pnpm --dir apps/web exec eslint .` 无报错；`make test` 退出码 0。
 - [ ] **Commit**：`git add apps/web && git commit -m "feat(account): add legal pages, html sanitizing and 503 page"`
 
