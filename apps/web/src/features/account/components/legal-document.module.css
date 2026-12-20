@@ -1,0 +1,42 @@
+/* ─── Legal document viewer ──────────────────────────────────────────────── */
+
+.wrapper {
+  width: 100%;
+  max-width: var(--container-max);
+  margin: 0 auto;
+  padding: var(--space-6);
+}
+
+.version {
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+  margin-bottom: var(--space-6);
+}
+
+/* Body copy uses the reading token (larger line-height for long text). */
+.body {
+  font-size: var(--text-reading);
+  line-height: var(--leading-reading);
+  color: var(--fg-reading);
+}
+
+/* Tables in legal text must scroll horizontally inside their own container
+   so narrow viewports (320 px) never trigger a page-level horizontal scrollbar. */
+.body table {
+  display: block;
+  overflow-x: auto;
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.body th,
+.body td {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  text-align: start;
+}
+
+.fallback {
+  padding: var(--space-8) 0;
+  color: var(--fg-2);
+}

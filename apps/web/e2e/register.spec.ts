@@ -31,23 +31,23 @@ test('邮箱验证码注册并自动登录 / 注册成功并自动登录', async
 })
 
 // ─── 登录后 /account 显示昵称（Task 7 完成后解除 fixme）────────────────────
-test.fixme(
-  '邮箱验证码注册并自动登录 / 注册成功后访问 /account 显示昵称「alice」（Task 7 完成后解除）',
-  async ({ page, stub }) => {
-    stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
-    stub.issueCode('alice@example.com', '123456')
+test.fixme('邮箱验证码注册并自动登录 / 注册成功后访问 /account 显示昵称「alice」（Task 7 完成后解除）', async ({
+  page,
+  stub,
+}) => {
+  stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+  stub.issueCode('alice@example.com', '123456')
 
-    await page.goto(REGISTER_PATH)
-    await page.getByRole('checkbox').click()
-    await page.getByLabel('邮箱').fill('alice@example.com')
-    await page.getByLabel('验证码').fill('123456')
-    await page.getByLabel('密码').fill('Abc12345!')
-    await page.getByRole('button', { name: '注册并登录' }).click()
+  await page.goto(REGISTER_PATH)
+  await page.getByRole('checkbox').click()
+  await page.getByLabel('邮箱').fill('alice@example.com')
+  await page.getByLabel('验证码').fill('123456')
+  await page.getByLabel('密码').fill('Abc12345!')
+  await page.getByRole('button', { name: '注册并登录' }).click()
 
-    await page.goto('/account')
-    await expect(page.getByText('alice')).toBeVisible()
-  },
-)
+  await page.goto('/account')
+  await expect(page.getByText('alice')).toBeVisible()
+})
 
 // ─── 验证码错误时不创建账号 ──────────────────────────────────────────────────
 test('邮箱验证码注册并自动登录 / 验证码错误时不创建账号', async ({ page, stub }) => {
@@ -74,22 +74,22 @@ test('邮箱验证码注册并自动登录 / 验证码错误时不创建账号',
 })
 
 // ─── 验证码错误后 /account 引导到 /login（Task 7 完成后解除 fixme）────────
-test.fixme(
-  '邮箱验证码注册并自动登录 / 验证码错误后访问 /account 被引导到 /login（Task 7 完成后解除）',
-  async ({ page, stub }) => {
-    stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+test.fixme('邮箱验证码注册并自动登录 / 验证码错误后访问 /account 被引导到 /login（Task 7 完成后解除）', async ({
+  page,
+  stub,
+}) => {
+  stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
 
-    await page.goto(REGISTER_PATH)
-    await page.getByRole('checkbox').click()
-    await page.getByLabel('邮箱').fill('alice@example.com')
-    await page.getByLabel('验证码').fill('000000')
-    await page.getByLabel('密码').fill('Abc12345!')
-    await page.getByRole('button', { name: '注册并登录' }).click()
+  await page.goto(REGISTER_PATH)
+  await page.getByRole('checkbox').click()
+  await page.getByLabel('邮箱').fill('alice@example.com')
+  await page.getByLabel('验证码').fill('000000')
+  await page.getByLabel('密码').fill('Abc12345!')
+  await page.getByRole('button', { name: '注册并登录' }).click()
 
-    await page.goto('/account')
-    await expect(page).toHaveURL('/login?next=%2Faccount')
-  },
-)
+  await page.goto('/account')
+  await expect(page).toHaveURL('/login?next=%2Faccount')
+})
 
 // ─── 未勾选时请求验证码 ─────────────────────────────────────────────────────
 test('注册须同意协议 / 未勾选时请求验证码', async ({ page }) => {
