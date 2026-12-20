@@ -36,10 +36,12 @@ vi.mock('@/lib/auth-api', async () => {
 import { redirect } from 'next/navigation'
 import { clearSession } from '@/lib/session'
 import { rejectIfCrossSite, getNextCookieJar } from '@/lib/session/next'
+import { getAuthApi } from '@/lib/auth-api'
 
 beforeEach(() => {
   vi.mocked(redirect).mockClear()
   vi.mocked(clearSession).mockClear()
+  vi.mocked(getAuthApi).mockClear()
 })
 
 // ── 退出登录 / 退出成功 ───────────────────────────────────────────────────
@@ -58,9 +60,17 @@ describe('退出登录 / 退出成功', () => {
 
     expect(vi.mocked(clearSession)).toHaveBeenCalledWith(jar)
     expect(vi.mocked(redirect)).toHaveBeenCalledWith('/')
+    // logoutAction must never touch the auth service
+    expect(vi.mocked(getAuthApi)).not.toHaveBeenCalled()
   })
 
   it('认证服务不可用时退出：clearSession + redirect("/") 仍然执行', async () => {
+    // Guard: if logoutAction ever calls getAuthApi, this throw will surface as a
+    // non-REDIRECT error and the test will fail — proving the action is auth-free.
+    vi.mocked(getAuthApi).mockImplementationOnce(() => {
+      throw new Error('auth service down')
+    })
+
     const jar = {
       get: vi.fn(() => undefined as string | undefined),
       set: vi.fn(),
@@ -68,12 +78,13 @@ describe('退出登录 / 退出成功', () => {
     }
     vi.mocked(getNextCookieJar).mockResolvedValue(jar)
 
-    // Even if getAuthApi throws (simulating unavailable service), logout must still work
     const { logoutAction } = await import('./logout')
     await expect(logoutAction()).rejects.toThrow('REDIRECT')
 
     expect(vi.mocked(clearSession)).toHaveBeenCalledWith(jar)
     expect(vi.mocked(redirect)).toHaveBeenCalledWith('/')
+    // getAuthApi was configured to throw — confirming it was never called
+    expect(vi.mocked(getAuthApi)).not.toHaveBeenCalled()
   })
 })
 

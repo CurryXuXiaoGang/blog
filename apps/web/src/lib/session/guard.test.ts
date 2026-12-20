@@ -2,12 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { createAuthApi } from '@/lib/auth-api'
 import { startAuthStub, type AuthStub } from '@/testing/auth-stub/server'
-import {
-  createRenewalCoalescer,
-  createRecordingJar,
-  ACCESS_COOKIE,
-  REFRESH_COOKIE,
-} from '@/lib/session'
+import { createRenewalCoalescer, ACCESS_COOKIE, REFRESH_COOKIE } from '@/lib/session'
 import { isProtectedPath, PROTECTED_PATHS, guardProtected } from './guard'
 
 let stub: AuthStub
@@ -60,7 +55,6 @@ describe('isProtectedPath', () => {
 
 describe('受保护页面需要登录 / 未登录访问账号页', () => {
   it('Cookie なし → redirect、location は /login?next=%2Faccount', async () => {
-    const { jar, mutations } = createRecordingJar('')
     const result = await guardProtected(
       { pathname: '/account', search: '', cookieHeader: '', nowMs: Date.now() },
       { api: makeApi(), ctx: { clientIp: null }, secure: false, coalesce: makeCoalescer() },
@@ -70,9 +64,6 @@ describe('受保护页面需要登录 / 未登录访问账号页', () => {
       expect(result.location).toBe('/login?next=%2Faccount')
       expect(result.mutations).toHaveLength(0)
     }
-    // jar must stay clean (createRecordingJar creates it; mutations live on result)
-    void jar
-    void mutations
   })
 })
 

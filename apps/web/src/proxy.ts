@@ -86,7 +86,8 @@ function applyMutations(
 ): void {
   for (const m of mutations) {
     if ('delete' in m) {
-      response.cookies.delete(m.name)
+      // Explicit path ensures deletion targets the same cookie that was written at path='/'.
+      response.cookies.delete({ name: m.name, path: '/' })
     } else {
       response.cookies.set(m.name, m.value, m.options)
     }

@@ -19,15 +19,21 @@ describe('LogoutButton', () => {
   })
 
   it('ボタンのクリック可能領域は 24×24 CSS px 以上（トークン経由のクラスで参照）', async () => {
+    // 1. Read CSS source and assert the token-based sizing declarations are present.
+    //    This test fails if height / min-width are removed or changed to a non-token value.
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    // process.cwd() = apps/web when vitest runs via `pnpm --dir apps/web exec vitest`
+    const cssPath = join(process.cwd(), 'src/features/account/components/logout-button.module.css')
+    const css = readFileSync(cssPath, 'utf-8')
+    expect(css).toMatch(/height\s*:\s*var\(--control-height\)/)
+    expect(css).toMatch(/min-width\s*:\s*var\(--control-height\)/)
+
+    // 2. Rendered button must carry the CSS module class (proves the class is applied).
     const { LogoutButton } = await import('./LogoutButton')
     const { getByRole } = render(<LogoutButton />)
     const button = getByRole('button', { name: '退出登录' })
-    // We assert the className references the token-based style that guarantees ≥24×24
-    // (the CSS class must exist on the button element itself or its wrapper)
-    const hasClass =
-      button.className.length > 0 ||
-      (button.closest('[class]') !== null && button.closest('[class]') !== button.parentElement)
-    // A className must be present (component applies a module CSS class with token-sized height)
-    expect(hasClass || button.className.length > 0).toBe(true)
+    // CSS modules in Vitest preserve the original class name in the className string.
+    expect(button.className).toMatch(/button/)
   })
 })
