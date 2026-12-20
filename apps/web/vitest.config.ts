@@ -8,6 +8,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 export default defineConfig({
   plugins: [react()],
   test: {
+    // globals: true makes Vitest expose `jest` as a global alias for `vi`,
+    // which allows @testing-library/react's asyncWrapper to detect and advance
+    // Vitest's fake timers (it checks `typeof jest !== 'undefined'`).
+    globals: true,
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],

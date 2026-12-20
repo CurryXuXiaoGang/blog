@@ -145,13 +145,15 @@ test.fixme('登录后的去向 / 已登录用户访问登录页（Task 7 完成�
   await expect(page).not.toHaveURL(LOGIN_PATH)
 })
 
-// ─── 已登录用户访问注册页（Task 5 完成后解除 fixme） ─────────────────────────
-test.fixme('登录后的去向 / 已登录用户访问注册页（Task 5 完成后解除）', async ({ page, stub }) => {
+// ─── 已登录用户访问注册页 ────────────────────────────────────────────────────
+test('登录后的去向 / 已登录用户访问注册页', async ({ page, stub }) => {
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!' })
   await page.goto(LOGIN_PATH)
   await page.getByLabel('邮箱').fill('alice@example.com')
   await page.getByLabel('密码').fill('Abc12345!')
   await page.getByRole('button', { name: '登录' }).click()
+  // Wait for login redirect to complete before navigating away (ensures session cookies are set)
+  await expect(page).not.toHaveURL(LOGIN_PATH)
   await page.goto('/register')
   await expect(page).not.toHaveURL('/register')
 })

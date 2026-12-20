@@ -48,3 +48,98 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
+
+/* ─── Code row (input + secondary button side by side) ──────────────────── */
+
+.codeRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.codeField {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ─── Secondary button: get-code / resend ───────────────────────────────── */
+
+.getCodeButton {
+  height: var(--control-height);
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 0 var(--space-4);
+  flex-shrink: 0;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.getCodeButton:hover:not(:disabled) {
+  background: var(--surface-warm);
+}
+
+.getCodeButton:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.getCodeButton:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* ─── Agree row (checkbox + legal links + error) ────────────────────────── */
+
+.agreeRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.agreeLabel {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.fieldError {
+  font-size: var(--text-sm);
+  color: var(--danger);
+}
+
+/* ─── Success notice ─────────────────────────────────────────────────────── */
+
+.successNotice {
+  font-size: var(--text-sm);
+  color: var(--success-text, var(--fg));
+  padding: var(--space-2) var(--space-3);
+  background: var(--success-soft, transparent);
+  border-radius: var(--radius-md);
+}
+
+/* ─── Link shown when email already registered ───────────────────────────── */
+
+.suggestLoginLink {
+  font-size: var(--text-sm);
+  color: var(--accent);
+}
+
+/* ─── Visually hidden but accessible ────────────────────────────────────── */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}

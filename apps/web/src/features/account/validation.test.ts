@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isValidEmail, validateLogin } from './validation'
+import { isValidEmail, validateLogin, validateRegister } from './validation'
 
 describe('邮箱密码登录 / 注册输入校验', () => {
   describe('isValidEmail', () => {
@@ -44,5 +44,81 @@ describe('邮箱密码登录 / 注册输入校验', () => {
       expect(result.email).toBeUndefined()
       expect(result.password).toBeUndefined()
     })
+  })
+})
+
+describe('注册输入校验', () => {
+  it('密码过短（abc1234，7 位）→ 密码至少需要 8 位', () => {
+    const result = validateRegister({
+      agreed: true,
+      email: 'alice@example.com',
+      code: '123456',
+      password: 'abc1234',
+    })
+    expect(result).toEqual({ field: 'password', message: '密码至少需要 8 位' })
+  })
+
+  it('密码缺少数字（abcdefgh）→ 密码需要同时包含字母和数字', () => {
+    const result = validateRegister({
+      agreed: true,
+      email: 'alice@example.com',
+      code: '123456',
+      password: 'abcdefgh',
+    })
+    expect(result).toEqual({ field: 'password', message: '密码需要同时包含字母和数字' })
+  })
+
+  it('密码超过 64 位（65 个字符含字母与数字）→ 密码最多 64 位', () => {
+    // 65 chars: 'a1' + 63 'a's
+    const password = 'a1' + 'a'.repeat(63)
+    expect(password.length).toBe(65)
+    const result = validateRegister({
+      agreed: true,
+      email: 'alice@example.com',
+      code: '123456',
+      password,
+    })
+    expect(result).toEqual({ field: 'password', message: '密码最多 64 位' })
+  })
+
+  it('验证码不是 6 位数字（12345）→ 请输入邮箱收到的 6 位验证码', () => {
+    const result = validateRegister({
+      agreed: true,
+      email: 'alice@example.com',
+      code: '12345',
+      password: 'abc12345',
+    })
+    expect(result).toEqual({ field: 'code', message: '请输入邮箱收到的 6 位验证码' })
+  })
+
+  it('邮箱格式错误（alice@）→ 请输入正确的邮箱地址', () => {
+    const result = validateRegister({
+      agreed: true,
+      email: 'alice@',
+      code: '123456',
+      password: 'abc12345',
+    })
+    expect(result).toEqual({ field: 'email', message: '请输入正确的邮箱地址' })
+  })
+
+  it('多个问题只提示第一个：邮箱 alice@、验证码 123、密码 abc → 只返回邮箱问题', () => {
+    const result = validateRegister({
+      agreed: true,
+      email: 'alice@',
+      code: '123',
+      password: 'abc',
+    })
+    expect(result).toEqual({ field: 'email', message: '请输入正确的邮箱地址' })
+  })
+
+  it('未勾选协议且其余都错时返回 agreed 字段', () => {
+    const result = validateRegister({
+      agreed: false,
+      email: 'alice@',
+      code: '123',
+      password: 'abc',
+    })
+    expect(result?.field).toBe('agreed')
+    expect(result?.message).toBe('请先勾选同意《用户协议》和《隐私政策》')
   })
 })
