@@ -1,4 +1,4 @@
-/* Global base styles — tokens only, no hardcoded values (design.md §2.1). */
+/* Global base styles — tokens only, no hardcoded values (docs/baseline/design.md §2.1). */
 
 *,
 *::before,
@@ -7,6 +7,9 @@
 }
 
 html {
+  /* Why: tells the browser to render scrollbars and built-in controls in
+     whichever scheme (light or dark) the visitor's OS prefers. */
+  color-scheme: light dark;
   background-color: var(--bg);
   color: var(--fg);
   font-family: var(--font-body);
@@ -16,9 +19,16 @@ html {
 
 body {
   margin: 0;
+  font-size: var(--text-base);
 }
 
-/* Skip link: moved out of viewport until focused (design.md §7, arch.md §7). */
+h1 {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  line-height: var(--leading-tight);
+}
+
+/* Skip link: moved out of viewport until focused (docs/baseline/design.md §7, arch.md §7). */
 .skip-link {
   position: absolute;
   top: var(--space-2);
@@ -36,23 +46,26 @@ body {
   transform: translateY(0);
 }
 
-/* Links: underline is required because link color == body color (design.md §5). */
+/* Links: underline provides non-colour distinction; body links use accent-text so the colour
+   also signals linkness (docs/baseline/design.md §5). */
 a {
-  color: var(--fg);
+  color: var(--accent-text);
   text-decoration: underline;
 }
 
 a:hover {
-  color: var(--muted);
+  /* Why: colour stays the same on hover so the link remains accessible by underline
+     alone; thickness bump gives a tactile hover cue without changing colour. */
+  text-decoration-thickness: 2px;
 }
 
-/* Focus ring from token (design.md §2.3, §7). */
+/* Focus ring from token (docs/baseline/design.md §2.3, §7). */
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
 
-/* Minimum interactive target: 24×24 CSS px (design.md §7, WCAG 2.5.8). */
+/* Minimum interactive target: 24×24 CSS px (docs/baseline/design.md §7, WCAG 2.5.8). */
 a,
 button,
 [role='button'],

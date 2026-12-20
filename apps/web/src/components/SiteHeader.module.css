@@ -1,21 +1,23 @@
-/* SiteHeader layout — tokens only, no hardcoded values (design.md §2.1). */
+/* SiteHeader layout — tokens only, no hardcoded values (docs/baseline/design.md §2.1). */
 
 .header {
   display: flex;
   align-items: center;
   gap: var(--space-6);
   padding: var(--space-4) var(--container-gutter-desktop);
+  background-color: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 
 .siteName {
   color: var(--fg);
-  font-family: var(--font-display);
   font-size: var(--text-base);
+  font-weight: 600;
   min-height: var(--space-6);
   min-width: var(--space-6);
   display: inline-flex;
   align-items: center;
+  text-decoration: none;
 }
 
 .nav {
@@ -26,13 +28,22 @@
 .navLink {
   color: var(--fg-2);
   font-size: var(--text-sm);
-  text-decoration: underline;
+  text-decoration: none;
   min-height: var(--space-6);
   min-width: var(--space-6);
   display: inline-flex;
   align-items: center;
 }
 
+/* Nav links get underline on hover/focus — header links are distinguished by context,
+   not colour; underline appears only on interaction (docs/baseline/design.md §5). */
+.siteName:hover,
+.siteName:focus-visible,
+.navLink:hover,
+.navLink:focus-visible {
+  text-decoration: underline;
+}
+
 .navLink:hover {
-  color: var(--muted);
+  color: var(--fg);
 }
