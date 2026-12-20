@@ -16,6 +16,8 @@ type ParseFn<T> = (body: unknown) => T | null
 // Operations that carry X-Service-Key and X-Trusted-Client-IP
 const IP_KEYED_OPS = new Set<AuthOperation>(['sendCode', 'register', 'login'])
 
+export const DEFAULT_TIMEOUT_MS = 15000
+
 export function createAuthApi(options: {
   baseUrl: string
   serviceKey?: string | null
@@ -23,7 +25,7 @@ export function createAuthApi(options: {
   fetchImpl?: typeof fetch
   onContractMismatch?: (operation: AuthOperation) => void
 }): AuthApi {
-  const { baseUrl, serviceKey, timeoutMs = 15000, onContractMismatch } = options
+  const { baseUrl, serviceKey, timeoutMs = DEFAULT_TIMEOUT_MS, onContractMismatch } = options
   const fetchFn = options.fetchImpl ?? fetch
 
   async function call<T>(

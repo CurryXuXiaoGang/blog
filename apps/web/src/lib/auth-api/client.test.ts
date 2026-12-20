@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
-import { createAuthApi } from './client'
+import { createAuthApi, DEFAULT_TIMEOUT_MS } from './client'
 import { startAuthStub } from '@/testing/auth-stub/server'
 import type { AuthStub } from '@/testing/auth-stub/server'
 
@@ -33,17 +33,29 @@ function makeApi(opts?: {
 
 describe('认证服务异常时的表现', () => {
   it('认证服务无响应时超时', async () => {
-    // Uses AbortSignal.timeout which the stub's delayMs will outlast
-    stub.failNext('login', { delayMs: 20_000 })
-    // Create api with short timeout
-    const api = createAuthApi({
-      baseUrl: stub.baseUrl,
-      timeoutMs: 500,
-    })
+    // AbortSignal.timeout is NOT driven by vi fake timers in Node 26 (common-context note).
+    // Use the "approach from finding 2": injected fetchImpl that honours the signal, with a
+    // small custom timeout (100 ms) to verify the abort mechanism without a long real wait.
+    // DEFAULT_TIMEOUT_MS = 15000 is verified by the constant test below.
+    let abortFired = false
+    const fetchImpl = (_url: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
+      return new Promise<Response>((_, reject) => {
+        const signal = init?.signal
+        if (signal) {
+          signal.addEventListener('abort', () => {
+            abortFired = true
+            reject(signal.reason as Error)
+          })
+        }
+        // Never resolves naturally; only aborts via the signal
+      })
+    }
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl, timeoutMs: 100 })
     const result = await api.login(
       { email: 'test@example.com', password: 'pass' },
       { clientIp: null },
     )
+    expect(abortFired).toBe(true)
     expect(result.ok).toBe(false)
     if (!result.ok) {
       expect(result.error.kind).toBe('unavailable')
@@ -320,10 +332,24 @@ describe('认证请求来源限流 / 请求头', () => {
     expect(req?.headers['x-trusted-client-ip']).toBe(IPV6)
   })
 
-  it('createAuthApi timeoutMs 默认为 15000', () => {
-    // Test through the client object - we can inspect internals via a network call with delay
-    // We just verify the default timeout by checking that we can create without timeoutMs
-    const api = createAuthApi({ baseUrl: stub.baseUrl })
-    expect(api).toBeDefined()
+  it('createAuthApi timeoutMs 默认为 15000', async () => {
+    // Verify the exported constant and that the client passes a signal to fetchImpl
+    expect(DEFAULT_TIMEOUT_MS).toBe(15000)
+
+    // Use an object wrapper so TypeScript does not narrow the reference to null
+    const capture = { signal: null as AbortSignal | null }
+    const fetchImpl = (_url: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
+      capture.signal = init?.signal ?? null
+      // Reject immediately so the test does not hang
+      return Promise.reject(new TypeError('fetch failed'))
+    }
+
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl })
+    await api.login({ email: 'u@example.com', password: 'pass' }, { clientIp: null })
+
+    expect(capture.signal).not.toBeNull()
+    expect(capture.signal).toBeInstanceOf(AbortSignal)
+    // Signal is fresh — not yet aborted (timeout has not elapsed)
+    expect(capture.signal?.aborted).toBe(false)
   })
 })
