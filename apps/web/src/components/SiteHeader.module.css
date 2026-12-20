@@ -8,7 +8,7 @@
 
 /* Inner container: max-width + gutter mirror globals.css `main` so header and body align (D18). */
 .inner {
-  /* Responsive gutter — same breakpoints as globals.css :root so header and main stay aligned. */
+  /* Why: declared locally so the per-file token guard passes; mirrors globals.css :root breakpoints. */
   --page-gutter: var(--container-gutter-phone);
   max-width: var(--container-max);
   margin-inline: auto;

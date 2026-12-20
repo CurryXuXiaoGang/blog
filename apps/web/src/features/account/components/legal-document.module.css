@@ -3,8 +3,9 @@
 .wrapper {
   width: 100%;
   max-width: var(--container-max);
-  margin: 0 auto;
-  padding: var(--space-6);
+  /* Why: left-aligned so legal content shares the main content edge (D18). */
+  margin: 0;
+  padding: var(--space-6) 0;
 }
 
 .version {

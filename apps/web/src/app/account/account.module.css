@@ -4,8 +4,9 @@
   --form-width: 28rem;
   width: 100%;
   max-width: var(--form-width);
-  margin: 0 auto;
-  padding: var(--space-6);
+  /* Why: left-aligned so h1 and account content share the main content edge (D18). */
+  margin: 0;
+  padding: var(--space-6) 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-5);

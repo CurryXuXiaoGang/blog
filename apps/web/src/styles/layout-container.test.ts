@@ -37,6 +37,7 @@ describe('页面正文与页眉对齐', () => {
 
   it('页面正文与页眉对齐 / 页眉外层保留背景色与下边线（site-shell 配色取值）', () => {
     expect(headerCss).toContain('background-color: var(--surface)')
-    expect(headerCss).toMatch(/border-bottom/)
+    // Exact value asserted so the full token form is enforced (site-shell spec).
+    expect(headerCss).toContain('border-bottom: 1px solid var(--border)')
   })
 })

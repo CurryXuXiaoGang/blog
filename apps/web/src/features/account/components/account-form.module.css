@@ -5,8 +5,9 @@
   --form-width: 28rem;
   width: 100%;
   max-width: var(--form-width);
-  margin: 0 auto;
-  padding: var(--space-6);
+  /* Why: left-aligned so heading and form fields share the main content edge (D18). */
+  margin: 0;
+  padding: var(--space-6) 0;
 }
 
 .form {
