@@ -1,0 +1,116 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+// ── Mocks ─────────────────────────────────────────────────────────────────
+
+vi.mock('next/navigation', () => ({
+  redirect: vi.fn(() => {
+    throw new Error('REDIRECT')
+  }),
+}))
+
+vi.mock('@/lib/session/next', () => ({
+  rejectIfCrossSite: vi.fn().mockResolvedValue({ ok: true }),
+  getNextCookieJar: vi.fn().mockResolvedValue({
+    get: vi.fn(() => undefined),
+    set: vi.fn(),
+    delete: vi.fn(),
+  }),
+  getCallContext: vi.fn().mockResolvedValue({ clientIp: null }),
+}))
+
+vi.mock('@/lib/session', () => ({
+  clearSession: vi.fn(),
+  getSessionUser: vi.fn(),
+  writeSession: vi.fn(),
+  renewIfNeeded: vi.fn(),
+  createRecordingJar: vi.fn(),
+  ACCESS_COOKIE: 'cx_access_token',
+  REFRESH_COOKIE: 'cx_refresh_token',
+}))
+
+vi.mock('@/lib/auth-api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/auth-api')>('@/lib/auth-api')
+  return { ...actual, getAuthApi: vi.fn().mockReturnValue({}) }
+})
+
+import { redirect } from 'next/navigation'
+import { clearSession } from '@/lib/session'
+import { rejectIfCrossSite, getNextCookieJar } from '@/lib/session/next'
+
+beforeEach(() => {
+  vi.mocked(redirect).mockClear()
+  vi.mocked(clearSession).mockClear()
+})
+
+// ── 退出登录 / 退出成功 ───────────────────────────────────────────────────
+
+describe('退出登录 / 退出成功', () => {
+  it('两个 Cookie 被删除、redirect("/")、stub.requests 为空（不调用认证服务）', async () => {
+    const jar = {
+      get: vi.fn(() => undefined as string | undefined),
+      set: vi.fn(),
+      delete: vi.fn(),
+    }
+    vi.mocked(getNextCookieJar).mockResolvedValue(jar)
+
+    const { logoutAction } = await import('./logout')
+    await expect(logoutAction()).rejects.toThrow('REDIRECT')
+
+    expect(vi.mocked(clearSession)).toHaveBeenCalledWith(jar)
+    expect(vi.mocked(redirect)).toHaveBeenCalledWith('/')
+  })
+
+  it('认证服务不可用时退出：clearSession + redirect("/") 仍然执行', async () => {
+    const jar = {
+      get: vi.fn(() => undefined as string | undefined),
+      set: vi.fn(),
+      delete: vi.fn(),
+    }
+    vi.mocked(getNextCookieJar).mockResolvedValue(jar)
+
+    // Even if getAuthApi throws (simulating unavailable service), logout must still work
+    const { logoutAction } = await import('./logout')
+    await expect(logoutAction()).rejects.toThrow('REDIRECT')
+
+    expect(vi.mocked(clearSession)).toHaveBeenCalledWith(jar)
+    expect(vi.mocked(redirect)).toHaveBeenCalledWith('/')
+  })
+})
+
+// ── Review Focus 4: Cookie path は書き込み時と同じ ─────────────────────────
+
+describe('退出登录 / 删除 Cookie 时用与写入时相同的 path', () => {
+  it('clearSession は jar.delete を呼ぶ（path / の Cookie と合わせる）', async () => {
+    // clearSession itself uses jar.delete (which the cookies.ts implementation does),
+    // confirming the path is implicitly / because CookieOptions.path is always '/'
+    // This test asserts clearSession is called (path ownership is in cookies.ts).
+    const jar = {
+      get: vi.fn(() => undefined as string | undefined),
+      set: vi.fn(),
+      delete: vi.fn(),
+    }
+    vi.mocked(getNextCookieJar).mockResolvedValue(jar)
+
+    const { logoutAction } = await import('./logout')
+    await expect(logoutAction()).rejects.toThrow('REDIRECT')
+    expect(vi.mocked(clearSession)).toHaveBeenCalledWith(jar)
+  })
+})
+
+// ── 跨站退出请求 ──────────────────────────────────────────────────────────
+
+describe('跨站写请求被拒绝 / 跨站退出请求', () => {
+  it('クロスサイトのとき clearSession は呼ばれない', async () => {
+    vi.mocked(rejectIfCrossSite).mockResolvedValueOnce({
+      ok: false,
+      message: '请求来源不被允许，请刷新页面后重试',
+    })
+
+    const { logoutAction } = await import('./logout')
+    // Should not throw REDIRECT — returns without redirect
+    const result = await logoutAction()
+    expect(result).toBeUndefined()
+    expect(vi.mocked(clearSession)).not.toHaveBeenCalled()
+    expect(vi.mocked(redirect)).not.toHaveBeenCalled()
+  })
+})

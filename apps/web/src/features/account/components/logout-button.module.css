@@ -1,0 +1,28 @@
+/* ─── LogoutButton: secondary-style submit button ───────────────────────── */
+
+.button {
+  /* Token-sized height ensures ≥ 24 × 24 CSS px click target (design.md §7) */
+  height: var(--control-height);
+  min-width: var(--control-height);
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  padding: 0 var(--space-5);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.button:hover {
+  background: var(--surface-warm);
+}
+
+.button:active {
+  background: var(--surface-warm);
+}
+
+.button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}

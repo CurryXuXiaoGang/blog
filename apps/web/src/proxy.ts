@@ -5,6 +5,8 @@ import { getServerConfig } from '@/lib/config/env'
 import { getAuthApi } from '@/lib/auth-api'
 import { probeLegalDocument } from '@/lib/auth-api/probe'
 import type { LegalKind } from '@/lib/auth-api/types'
+import { defaultCoalescer, isProtectedPath, guardProtected } from '@/lib/session'
+import { resolveClientIp } from '@/lib/security/client-ip'
 
 // Legal paths that require a live document probe before rendering (D17).
 const LEGAL_KIND: Record<string, LegalKind> = {
@@ -12,18 +14,18 @@ const LEGAL_KIND: Record<string, LegalKind> = {
   '/legal/privacy': 'privacy',
 }
 
-// Task 7 will add session renewal and /account protection here.
 export async function proxy(request: NextRequest): Promise<Response> {
+  // 1. Origin gate: reject cross-site mutating requests.
   const blocked = originGate(request, getServerConfig().siteOrigin)
   if (blocked !== null) {
     return blocked
   }
 
-  const { pathname } = request.nextUrl
-  const legalKind = LEGAL_KIND[pathname]
+  const { pathname, search } = request.nextUrl
 
+  // 2. Legal document probe (D17): return 503 if the auth service is unavailable.
+  const legalKind = LEGAL_KIND[pathname]
   if (legalKind !== undefined) {
-    // D17: probe the document; return 503 if the auth service is unavailable.
     // Legal endpoints carry neither service key nor client IP (D10).
     const api = getAuthApi()
     const probeResult = await probeLegalDocument(api, legalKind, { clientIp: null })
@@ -32,7 +34,63 @@ export async function proxy(request: NextRequest): Promise<Response> {
     }
   }
 
+  // 3. Protected-path guard: session renewal + me check (D3, D5).
+  // Server Action POSTs to the same path are excluded — they carry their own auth check.
+  if (isProtectedPath(pathname) && request.method === 'GET') {
+    const cfg = getServerConfig()
+    const api = getAuthApi()
+    const cookieHeader = request.headers.get('cookie') ?? ''
+    // Visitor IP is never logged; service key is never sent on renewal/me (D10).
+    const xff = request.headers.get('x-forwarded-for')
+    const clientIp = resolveClientIp(xff, cfg.trustedProxyHops)
+
+    const result = await guardProtected(
+      { pathname, search, cookieHeader, nowMs: Date.now() },
+      { api, ctx: { clientIp }, secure: cfg.secureCookies, coalesce: defaultCoalescer },
+    )
+
+    if (result.action === 'redirect') {
+      const response = NextResponse.redirect(new URL(result.location, request.url))
+      applyMutations(response, result.mutations)
+      return response
+    }
+
+    if (result.action === 'unavailable') {
+      return NextResponse.rewrite(new URL('/service-unavailable', request.url), { status: 503 })
+    }
+
+    // continue: forward renewed cookie to the page (D3 / proxy.md Setting Headers).
+    const requestHeaders = new Headers(request.headers)
+    requestHeaders.set('cookie', result.requestCookieHeader)
+    const response = NextResponse.next({ request: { headers: requestHeaders } })
+    applyMutations(response, result.mutations)
+    // Protected responses must not be shared-cached (spec: 登录态页面不被共享缓存).
+    response.headers.set('Cache-Control', 'no-store')
+    return response
+  }
+
   return NextResponse.next()
+}
+
+// Apply CookieMutation[] to a NextResponse via the ResponseCookies API.
+function applyMutations(
+  response: NextResponse,
+  mutations: Array<
+    | {
+        name: string
+        value: string
+        options: { httpOnly: true; sameSite: 'lax'; secure: boolean; path: '/'; maxAge: number }
+      }
+    | { name: string; delete: true }
+  >,
+): void {
+  for (const m of mutations) {
+    if ('delete' in m) {
+      response.cookies.delete(m.name)
+    } else {
+      response.cookies.set(m.name, m.value, m.options)
+    }
+  }
 }
 
 // Matcher is a constant — statically analyzed at build time.

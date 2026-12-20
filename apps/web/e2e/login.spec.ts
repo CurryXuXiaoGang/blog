@@ -39,22 +39,21 @@ test('邮箱密码登录 / Chromium 在 http://localhost 接受 Secure 属性的
   expect(accessCookie?.secure, 'cookie must have Secure=true (production mode)').toBe(true)
 })
 
-// ─── 登录成功后访问账号页（Task 7 完成后解除 fixme） ───────────────────────────
-test.fixme('登录成功: 登录后 /account 显示昵称「alice」（Task 7 完成后解除）', async ({
-  page,
-  stub,
-}) => {
+// ─── 登录成功后访问账号页 ─────────────────────────────────────────────────────
+test('登录成功: 登录后 /account 显示昵称「alice」', async ({ page, stub }) => {
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
   await page.goto(LOGIN_PATH)
   await page.getByLabel('邮箱').fill('alice@example.com')
   await page.getByLabel('密码').fill('Abc12345!')
   await page.getByRole('button', { name: '登录' }).click()
+  // Wait for login redirect to complete before navigating away (ensures session cookies are set).
+  await expect(page).not.toHaveURL(LOGIN_PATH)
   await page.goto('/account')
-  await expect(page.getByText('alice')).toBeVisible()
+  await expect(page.locator('main').getByText('alice')).toBeVisible()
 })
 
-// ─── 回到来源页（Task 7 完成后解除 fixme） ────────────────────────────────────
-test.fixme('登录后的去向 / 回到来源页（Task 7 完成后解除）', async ({ page, stub }) => {
+// ─── 回到来源页 ───────────────────────────────────────────────────────────────
+test('登录后的去向 / 回到来源页', async ({ page, stub }) => {
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!' })
   await page.goto(`${LOGIN_PATH}?next=%2Faccount`)
   await page.getByLabel('邮箱').fill('alice@example.com')
@@ -132,14 +131,15 @@ test('认证请求来源限流 / 超出限额时的提示', async ({ page, stub 
   await expect(page.locator('main').getByRole('alert')).toContainText('操作太频繁，请稍后再试')
 })
 
-// ─── 已登录用户访问登录页（Task 7 完成后解除 fixme） ─────────────────────────
-test.fixme('登录后的去向 / 已登录用户访问登录页（Task 7 完成后解除）', async ({ page, stub }) => {
-  // Need to set up a session first (Task 7 covers the account page)
+// ─── 已登录用户访问登录页 ─────────────────────────────────────────────────────
+test('登录后的去向 / 已登录用户访问登录页', async ({ page, stub }) => {
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!' })
   await page.goto(LOGIN_PATH)
   await page.getByLabel('邮箱').fill('alice@example.com')
   await page.getByLabel('密码').fill('Abc12345!')
   await page.getByRole('button', { name: '登录' }).click()
+  // Wait for login redirect to complete
+  await expect(page).not.toHaveURL(LOGIN_PATH)
   // Now navigate back to login page — should redirect away
   await page.goto(LOGIN_PATH)
   await expect(page).not.toHaveURL(LOGIN_PATH)

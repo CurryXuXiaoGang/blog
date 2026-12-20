@@ -30,8 +30,8 @@ test('邮箱验证码注册并自动登录 / 注册成功并自动登录', async
   // Visiting /account shows nickname (Task 7 will un-fixme the account page part)
 })
 
-// ─── 登录后 /account 显示昵称（Task 7 完成后解除 fixme）────────────────────
-test.fixme('邮箱验证码注册并自动登录 / 注册成功后访问 /account 显示昵称「alice」（Task 7 完成后解除）', async ({
+// ─── 注册成功后访问账号页显示昵称 ───────────────────────────────────────────
+test('邮箱验证码注册并自动登录 / 注册成功后访问 /account 显示昵称「alice」', async ({
   page,
   stub,
 }) => {
@@ -45,8 +45,10 @@ test.fixme('邮箱验证码注册并自动登录 / 注册成功后访问 /accoun
   await page.getByLabel('密码').fill('Abc12345!')
   await page.getByRole('button', { name: '注册并登录' }).click()
 
+  // Wait for registration redirect to complete before navigating away (ensures session cookies are set).
+  await expect(page).not.toHaveURL(REGISTER_PATH)
   await page.goto('/account')
-  await expect(page.getByText('alice')).toBeVisible()
+  await expect(page.locator('main').getByText('alice')).toBeVisible()
 })
 
 // ─── 验证码错误时不创建账号 ──────────────────────────────────────────────────
@@ -73,8 +75,8 @@ test('邮箱验证码注册并自动登录 / 验证码错误时不创建账号',
   await expect(page).toHaveURL(REGISTER_PATH)
 })
 
-// ─── 验证码错误后 /account 引导到 /login（Task 7 完成后解除 fixme）────────
-test.fixme('邮箱验证码注册并自动登录 / 验证码错误后访问 /account 被引导到 /login（Task 7 完成后解除）', async ({
+// ─── 验证码错误后 /account 引导到 /login ────────────────────────────────────
+test('邮箱验证码注册并自动登录 / 验证码错误后访问 /account 被引导到 /login', async ({
   page,
   stub,
 }) => {
