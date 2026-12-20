@@ -1,3 +1,4 @@
+export { AccountEntry } from './components/AccountEntry'
 export { LoginForm } from './components/LoginForm'
 export { loginAction } from './actions/login'
 export type { LoginState } from './actions/login'
