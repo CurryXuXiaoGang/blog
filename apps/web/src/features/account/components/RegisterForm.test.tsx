@@ -346,7 +346,7 @@ describe('按钮', () => {
 })
 
 describe('[Review Focus 2] 双击防重', () => {
-  it('慢响应下连点「注册并登录」两次，registerAction 只被调用 1 次', async () => {
+  it('慢响应下连点「注册并登录」两次，registerAction 只被调用 1 次，且按钮在等待中不 disabled', async () => {
     const user = userEvent.setup()
     vi.mocked(registerAction).mockImplementation(() => new Promise<FormFailure>(() => {}))
 
@@ -355,9 +355,42 @@ describe('[Review Focus 2] 双击防重', () => {
 
     const submitBtn = screen.getByRole('button', { name: '注册并登录' })
     await user.click(submitBtn)
-    await user.click(submitBtn)
 
+    // Submit button must NOT be disabled while the server action is pending
+    expect(submitBtn).not.toBeDisabled()
+
+    await user.click(submitBtn)
     expect(vi.mocked(registerAction)).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('发送注册验证码 / 发送中不可重入但按钮不 disabled', () => {
+  it('发送请求进行中时按钮不 disabled，连点两次只调用一次 sendCodeAction', async () => {
+    let resolveCode!: (v: SendCodeResult) => void
+    vi.mocked(sendCodeAction).mockReturnValue(
+      new Promise<SendCodeResult>((resolve) => {
+        resolveCode = resolve
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+
+    const btn = screen.getByRole('button', { name: '获取验证码' })
+    await user.click(btn)
+
+    // Button must NOT be disabled while send is in-flight
+    expect(btn).not.toBeDisabled()
+
+    // Second click on the same element must not call sendCodeAction again
+    await user.click(btn)
+    expect(vi.mocked(sendCodeAction)).toHaveBeenCalledTimes(1)
+
+    // Resolve so no dangling promises
+    resolveCode({ ok: false, message: 'done' })
   })
 })
 

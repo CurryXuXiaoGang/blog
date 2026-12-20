@@ -33,9 +33,9 @@ export default async function LoginPage({ searchParams }: PageProps) {
   const notice: 'login-required' | undefined = cleanNext !== '/' ? 'login-required' : undefined
 
   return (
-    <main>
+    <div>
       <h1>登录</h1>
       <LoginForm notice={notice} next={cleanNext !== '/' ? cleanNext : undefined} />
-    </main>
+    </div>
   )
 }

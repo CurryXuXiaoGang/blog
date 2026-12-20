@@ -41,11 +41,12 @@ export function RegisterForm({ next }: RegisterFormProps) {
   const [liveMessage, setLiveMessage] = useState('')
   const wasCountingRef = useRef(false)
 
-  // Double-click guard for register
+  // Double-click guard for register (ref-only; button stays enabled per spec)
   const submittingRef = useRef(false)
   const [isPending, startTransition] = useTransition()
 
-  // Sending state for the getCode button
+  // Guard against concurrent sendCode calls; button stays enabled per spec
+  const sendingRef = useRef(false)
   const [isSending, setIsSending] = useState(false)
 
   // Ref for checkbox focus
@@ -73,12 +74,16 @@ export function RegisterForm({ next }: RegisterFormProps) {
     setFormError(null)
     setCodeSentMessage(null)
 
-    // Client-side: agreed must be checked first
+    // Client-side: agreed must be checked first (no network call involved)
     if (!agreed) {
       setFieldErrors({ agreed: '请先勾选同意《用户协议》和《隐私政策》' })
       checkboxRef.current?.focus()
       return
     }
+
+    // Guard concurrent network calls (button remains enabled per spec)
+    if (sendingRef.current) return
+    sendingRef.current = true
 
     setIsSending(true)
     try {
@@ -107,6 +112,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
       }
     } finally {
       setIsSending(false)
+      sendingRef.current = false
     }
   }, [agreed, email, startCooldown])
 
@@ -219,7 +225,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
             onClick={() => {
               void handleSendCode()
             }}
-            disabled={isSending || secondsLeft > 0}
+            disabled={secondsLeft > 0}
             className={styles.getCodeButton}
           >
             {isSending ? '发送中…' : cooldownLabel}
@@ -263,7 +269,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
           )}
         </div>
 
-        <button type="submit" className={styles.submitButton} disabled={isPending}>
+        <button type="submit" className={styles.submitButton}>
           注册并登录
         </button>
       </form>

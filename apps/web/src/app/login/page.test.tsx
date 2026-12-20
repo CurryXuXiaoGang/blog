@@ -105,6 +105,16 @@ describe('登录后的去向 / 已登录用户访问登录页', () => {
 })
 
 describe('SEO 与结构', () => {
+  it('页面自身不渲染额外的 <main> 地标（布局的 <main> 是唯一一个）', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({ status: 'anonymous' })
+
+    const LoginPage = (await import('./page')).default
+
+    const element = await LoginPage({ searchParams: makeSearchParams({}) })
+    const { queryAllByRole } = render(element as React.ReactElement)
+    expect(queryAllByRole('main')).toHaveLength(0)
+  })
+
   it('页面 metadata 含 robots: { index: false }', async () => {
     // metadata can be a named export or via generateMetadata
     const mod = await import('./page')
