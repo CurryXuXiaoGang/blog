@@ -66,11 +66,10 @@ export function createLogger(options?: {
   const secrets = options?.secrets
 
   function log(level: string, event: string, fields?: Record<string, unknown>): void {
-    const entry: Record<string, unknown> = { level, time: new Date().toISOString(), event }
-    if (fields !== undefined) {
-      Object.assign(entry, redact(fields, secrets) as Record<string, unknown>)
-    }
-    sink(JSON.stringify(entry))
+    // Envelope fields come last so caller-supplied field names can never overwrite them
+    const redacted =
+      fields !== undefined ? (redact(fields, secrets) as Record<string, unknown>) : {}
+    sink(JSON.stringify({ ...redacted, level, time: new Date().toISOString(), event }))
   }
 
   return {

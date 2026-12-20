@@ -56,4 +56,22 @@ describe('凭据不外泄 / 日志不含凭据', () => {
     expect((JSON.parse(lines[1]!) as Record<string, unknown>).level).toBe('warn')
     expect((JSON.parse(lines[2]!) as Record<string, unknown>).level).toBe('error')
   })
+
+  it('fields 中的 level、time、event 键不能覆盖信封元数据', () => {
+    // Callers must not be able to falsify the envelope by passing these names as fields
+    const lines: string[] = []
+    const logger = createLogger({ sink: (line) => lines.push(line) })
+
+    logger.warn('real-event', {
+      level: 'info',
+      event: 'fake-event',
+      time: '1970-01-01T00:00:00.000Z',
+    })
+
+    expect(lines).toHaveLength(1)
+    const parsed = JSON.parse(lines[0]!) as Record<string, unknown>
+    expect(parsed.level).toBe('warn')
+    expect(parsed.event).toBe('real-event')
+    expect(parsed.time).not.toBe('1970-01-01T00:00:00.000Z')
+  })
 })
