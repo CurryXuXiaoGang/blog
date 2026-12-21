@@ -1,0 +1,110 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import React from 'react'
+
+vi.mock('@/features/account/actions/delete-account', () => ({
+  deleteAccountAction: vi.fn(),
+}))
+
+import { deleteAccountAction } from '@/features/account/actions/delete-account'
+import { DeleteAccountPanel } from './DeleteAccountPanel'
+
+beforeEach(() => {
+  vi.mocked(deleteAccountAction).mockReset()
+})
+
+describe('注销账号面板', () => {
+  it('点击入口后出现确认说明', async () => {
+    const user = userEvent.setup()
+    render(<DeleteAccountPanel />)
+
+    const entryButton = screen.getByRole('button', { name: '注销账号' })
+    expect(entryButton).toHaveAttribute('aria-expanded', 'false')
+
+    // aria-controls is set even before opening
+    expect(entryButton).toHaveAttribute('aria-controls')
+
+    await user.click(entryButton)
+
+    // aria-expanded becomes true
+    expect(entryButton).toHaveAttribute('aria-expanded', 'true')
+
+    // h2 appears and receives focus
+    const heading = screen.getByRole('heading', { level: 2, name: '确认注销账号' })
+    expect(heading).toBeInTheDocument()
+    expect(heading).toHaveFocus()
+
+    // Body paragraph text — hard-coded verbatim so copy drift is caught
+    expect(
+      screen.getByText(
+        '这会同时注销你在「我的秘书」的账号。注销后账号立即停用，聊天记录、任务和日历数据将被清除，此操作不可逆。充值订单和点数流水会匿名保留。',
+      ),
+    ).toBeInTheDocument()
+
+    // Cancel and confirm buttons present
+    expect(screen.getByRole('button', { name: '取消' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认注销' })).toBeInTheDocument()
+
+    // action not called
+    expect(vi.mocked(deleteAccountAction)).not.toHaveBeenCalled()
+  })
+
+  it('取消后不注销', async () => {
+    const user = userEvent.setup()
+    render(<DeleteAccountPanel />)
+
+    const entryButton = screen.getByRole('button', { name: '注销账号' })
+    await user.click(entryButton)
+
+    expect(screen.getByRole('heading', { level: 2, name: '确认注销账号' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '取消' }))
+
+    // Panel is gone
+    expect(
+      screen.queryByRole('heading', { level: 2, name: '确认注销账号' }),
+    ).not.toBeInTheDocument()
+
+    // Focus returns to entry button
+    expect(entryButton).toHaveFocus()
+
+    // action not called
+    expect(vi.mocked(deleteAccountAction)).not.toHaveBeenCalled()
+  })
+
+  it('确认后提交一次', async () => {
+    const user = userEvent.setup()
+    vi.mocked(deleteAccountAction).mockResolvedValueOnce(null)
+
+    render(<DeleteAccountPanel />)
+
+    await user.click(screen.getByRole('button', { name: '注销账号' }))
+    await user.click(screen.getByRole('button', { name: '确认注销' }))
+
+    expect(vi.mocked(deleteAccountAction)).toHaveBeenCalledTimes(1)
+  })
+
+  it('连续点击只发一次注销请求', async () => {
+    const user = userEvent.setup()
+    // Never-resolving promise keeps isPending = true, so submittingRef stays true
+    vi.mocked(deleteAccountAction).mockImplementation(() => new Promise<null>(() => {}))
+
+    render(<DeleteAccountPanel />)
+
+    await user.click(screen.getByRole('button', { name: '注销账号' }))
+
+    // First click on confirm
+    await user.click(screen.getByRole('button', { name: '确认注销' }))
+
+    // After first click isPending = true → button text changes to 注销中…
+    const pendingButton = await screen.findByRole('button', { name: '注销中…' })
+    expect(pendingButton).toBeInTheDocument()
+
+    // Second click on the still-visible pending button
+    await user.click(pendingButton)
+
+    // action called only once
+    expect(vi.mocked(deleteAccountAction)).toHaveBeenCalledTimes(1)
+  })
+})

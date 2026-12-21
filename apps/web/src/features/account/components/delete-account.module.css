@@ -1,0 +1,142 @@
+/* ─── DeleteAccountPanel ─────────────────────────────────────────────────── */
+
+/* Root wrapper — no visual decoration, just stacks with the page flow */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* ─── Entry button: secondary style (same as logout-button.module.css) ───── */
+
+.entryButton {
+  height: var(--control-height);
+  min-width: var(--control-height);
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  padding: 0 var(--space-5);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+  align-self: flex-start;
+}
+
+.entryButton:hover {
+  background: var(--surface-warm);
+}
+
+.entryButton:active {
+  background: var(--surface-warm);
+}
+
+.entryButton:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ─── Confirmation panel ─────────────────────────────────────────────────── */
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.heading {
+  font-size: var(--text-lg);
+  color: var(--fg);
+  /* tabIndex={-1} makes it focusable; outline only on keyboard focus */
+}
+
+.heading:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Suppress the default :focus outline that appears when focus() is called
+   programmatically (the h2 is focused by the effect, not by keyboard) */
+.heading:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.body {
+  font-size: var(--text-base);
+  color: var(--fg-2);
+  line-height: var(--leading-body);
+}
+
+/* ─── Button row ─────────────────────────────────────────────────────────── */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+/* Cancel form is inline; remove its box from the flex flow */
+.confirmForm {
+  display: contents;
+}
+
+/* ─── Cancel button: secondary style ────────────────────────────────────── */
+
+.cancelButton {
+  height: var(--control-height);
+  min-width: var(--control-height);
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  padding: 0 var(--space-5);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.cancelButton:hover {
+  background: var(--surface-warm);
+}
+
+.cancelButton:active {
+  background: var(--surface-warm);
+}
+
+.cancelButton:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ─── Confirm button: secondary + danger accent (design.md D9) ───────────── */
+
+.confirmButton {
+  height: var(--control-height);
+  min-width: var(--control-height);
+  background: transparent;
+  color: var(--danger-text);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+  padding: 0 var(--space-5);
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--ease-standard);
+}
+
+.confirmButton:hover {
+  background: var(--danger-soft);
+}
+
+.confirmButton:active {
+  background: var(--danger-soft);
+}
+
+.confirmButton:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
