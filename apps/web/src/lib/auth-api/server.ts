@@ -2,31 +2,37 @@
 import type { AuthApi } from './types'
 import { createAuthApi } from './client'
 import { getServerConfig } from '@/lib/config/env'
-import { createLogger } from '@/lib/logging/logger'
-
-// Module-level logger; no secrets because this file only logs the absence of a key (never the value)
-const logger = createLogger()
+import { getServerLogger } from '@/lib/logging/server-logger'
 
 let cached: AuthApi | null = null
 let warnEmitted = false
 
-export function getAuthApi(): AuthApi {
+export function getAuthApi(opts?: { testSink?: (line: string) => void }): AuthApi {
+  // Test path: bypass cache so callers can inject a custom sink per test.
+  if (opts?.testSink) {
+    return _buildApi(opts.testSink)
+  }
   if (cached) return cached
+  cached = _buildApi()
+  return cached
+}
 
+function _buildApi(testSink?: (line: string) => void): AuthApi {
   const config = getServerConfig()
+  const logger = getServerLogger({ sink: testSink })
 
   if (config.authApiServiceKey === null && !warnEmitted) {
     if (process.env['NODE_ENV'] === 'production') {
-      // Log without env var name or any value — only the fact that the service key is absent
-      logger.warn('auth service key is not configured; rate-limiting will use the site server IP')
+      // Log without env var name or any value — only the fact that the key is absent
+      logger.warn('auth_service_key_not_configured')
       warnEmitted = true
     }
   }
 
-  cached = createAuthApi({
+  return createAuthApi({
     baseUrl: config.authApiBaseUrl,
     serviceKey: config.authApiServiceKey,
+    // W2: log contract mismatches so a changed upstream contract is visible in production logs
+    onContractMismatch: (operation) => logger.warn('auth_api_contract_mismatch', { operation }),
   })
-
-  return cached
 }

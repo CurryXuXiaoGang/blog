@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { originGate } from '@/lib/security/gate'
 import { getServerConfig, getSiteOrigin } from '@/lib/config/env'
+import { getServerLogger } from '@/lib/logging/server-logger'
 import { getAuthApi } from '@/lib/auth-api'
 import { probeLegalDocument } from '@/lib/auth-api/probe'
 import type { LegalKind } from '@/lib/auth-api/types'
@@ -17,6 +18,9 @@ const LEGAL_KIND: Record<string, LegalKind> = {
 // Safe HTTP methods carry no side effects; CSRF protection only applies to writes.
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+// S4: warn once per process when SITE_ORIGIN is absent in production.
+let siteOriginWarnEmitted = false
+
 export async function proxy(request: NextRequest): Promise<Response> {
   const { pathname, search } = request.nextUrl
 
@@ -24,6 +28,17 @@ export async function proxy(request: NextRequest): Promise<Response> {
   // Safe methods are always allowed — skip to avoid requiring AUTH_API_BASE_URL
   // on every request (spec: 公开页面不受影响).
   if (!SAFE_METHODS.has(request.method)) {
+    // S4: warn once if SITE_ORIGIN is not configured in production — cross-site writes will be rejected
+    if (
+      process.env['NODE_ENV'] === 'production' &&
+      !process.env['SITE_ORIGIN'] &&
+      !siteOriginWarnEmitted
+    ) {
+      siteOriginWarnEmitted = true
+      getServerLogger().warn('site_origin_not_configured', {
+        impact: 'cross-site check will reject every write request until SITE_ORIGIN is set',
+      })
+    }
     const blocked = originGate(request, getSiteOrigin())
     if (blocked !== null) {
       return blocked

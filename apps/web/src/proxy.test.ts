@@ -4,9 +4,12 @@
  * AUTH_API_BASE_URL is unset (spec 认证服务异常时的表现 / 公开页面不受影响).
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { proxy } from './proxy'
+
+// Allow mutation of NODE_ENV in test environments
+const env = process.env as Record<string, string | undefined>
 
 function makeReq(
   url: string,
@@ -19,7 +22,7 @@ function makeReq(
 describe('认证服务异常时的表现 / 公开页面不受影响', () => {
   beforeEach(() => {
     // Ensure AUTH_API_BASE_URL is absent for all tests in this suite.
-    delete process.env['AUTH_API_BASE_URL']
+    delete env['AUTH_API_BASE_URL']
   })
 
   it('AUTH_API_BASE_URL 未设置时，GET / 通过（非 403/500）', async () => {
@@ -39,5 +42,70 @@ describe('认证服务异常时的表现 / 公开页面不受影响', () => {
       makeReq('http://localhost:3100/', 'POST', { origin: 'https://evil.example' }),
     )
     expect(res.status).toBe(403)
+  })
+})
+
+describe('S4 / SITE_ORIGIN 未配置时的生产环境警告', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    delete env['AUTH_API_BASE_URL']
+    delete env['SITE_ORIGIN']
+  })
+
+  it('S4: production 且没有 SITE_ORIGIN 时，第一个非安全请求记录一条警告', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    env['NODE_ENV'] = 'production'
+    delete env['SITE_ORIGIN']
+    const { proxy: freshProxy } = await import('./proxy')
+    const req = new NextRequest('http://localhost:3100/', {
+      method: 'POST',
+      headers: { origin: 'http://localhost:3000' },
+    })
+    await freshProxy(req)
+    const calls = writeSpy.mock.calls as unknown[][]
+    const siteWarnCalls = calls.filter(
+      (c) => typeof c[0] === 'string' && (c[0] as string).includes('site_origin_not_configured'),
+    )
+    expect(siteWarnCalls.length).toBe(1)
+    writeSpy.mockRestore()
+  })
+
+  it('S4: 警告只打一次（多次非安全请求）', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    env['NODE_ENV'] = 'production'
+    delete env['SITE_ORIGIN']
+    const { proxy: freshProxy } = await import('./proxy')
+    const makePost = (): NextRequest =>
+      new NextRequest('http://localhost:3100/', {
+        method: 'POST',
+        headers: { origin: 'http://localhost:3000' },
+      })
+    await freshProxy(makePost())
+    await freshProxy(makePost())
+    await freshProxy(makePost())
+    const calls = writeSpy.mock.calls as unknown[][]
+    const siteWarnCalls = calls.filter(
+      (c) => typeof c[0] === 'string' && (c[0] as string).includes('site_origin_not_configured'),
+    )
+    expect(siteWarnCalls.length).toBe(1)
+    writeSpy.mockRestore()
+  })
+
+  it('S4: 非 production 时不打警告', async () => {
+    const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+    env['NODE_ENV'] = 'development'
+    delete env['SITE_ORIGIN']
+    const { proxy: freshProxy } = await import('./proxy')
+    const req = new NextRequest('http://localhost:3100/', {
+      method: 'POST',
+      headers: { origin: 'http://localhost:3000' },
+    })
+    await freshProxy(req)
+    const calls = writeSpy.mock.calls as unknown[][]
+    const siteWarnCalls = calls.filter(
+      (c) => typeof c[0] === 'string' && (c[0] as string).includes('site_origin_not_configured'),
+    )
+    expect(siteWarnCalls.length).toBe(0)
+    writeSpy.mockRestore()
   })
 })

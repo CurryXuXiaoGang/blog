@@ -11,6 +11,15 @@ export function getSiteOrigin(env: Record<string, string | undefined> = process.
   return env['SITE_ORIGIN'] ?? 'http://localhost:3000'
 }
 
+// Read the service key without requiring AUTH_API_BASE_URL — used by the logger factory.
+export function getServiceKey(
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const rawKey = env['AUTH_API_SERVICE_KEY']
+  const trimmed = rawKey?.trim() ?? ''
+  return trimmed.length > 0 ? trimmed : null
+}
+
 export function getServerConfig(
   env: Record<string, string | undefined> = process.env,
 ): ServerConfig {

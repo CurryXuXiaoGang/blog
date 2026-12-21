@@ -7,7 +7,7 @@ import { getServerConfig } from '@/lib/config/env'
 import { getNextCookieJar, getCallContext, rejectIfCrossSite } from '@/lib/session/next'
 import { sanitizeNextPath } from '@/features/account/next-path'
 import { validateRegister } from '@/features/account/validation'
-import { createLogger } from '@/lib/logging/logger'
+import { getServerLogger } from '@/lib/logging/server-logger'
 import { recordConsent } from './consent'
 import type { FormFailure } from '@/features/account/types'
 
@@ -32,7 +32,7 @@ export async function registerAction(input: {
 
   const ctx = await getCallContext()
   const api = getAuthApi()
-  const logger = createLogger()
+  const logger = getServerLogger()
 
   // 3. Fetch legal version first; tolerate failure (termsVersion stays null)
   let termsVersion: string | null = null
