@@ -21,7 +21,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 「**可追溯**：每个 Scenario 至少由一个自动化测试证明，测试名包含 Requirement 或 Scenario 的名称。」（arch.md §5）
 - 「迁移用 Alembic，**已应用的迁移文件不得修改**。」「破坏性迁移要在 design.md 里获得批准，并注明回滚方式。」（arch.md §3 数据库约定）
 - 「ruff 管 lint 与格式化；mypy 对 `apps/api` 用 strict。」「依赖要锁版本」（arch.md §4）
-- 「**执行方式**：只用 superpowers:subagent-driven-development，禁止 Native / executing-plans。」「实现只在 .worktrees/<change-id> 中进行」「openspec/specs/ 只能经 /openspec-archive-change 更新，禁止手改」（CLAUDE.md 规则 3、4、5；Task 9 是 design.md D13 申请的唯一例外，须 owner 在 G1 批准）
+- 「**执行方式**：只用 superpowers:subagent-driven-development，禁止 Native / executing-plans。」「实现只在 .worktrees/<change-id> 中进行」「openspec/specs/ 只能经 /openspec-archive-change 更新，禁止手改」（CLAUDE.md 规则 3、4、5；Task 9 是 design.md D13 的唯一例外，owner 2026-12-21 已批准）
 - 「不修改 OpenSpec 生成的技能（.agents/skills/openspec-*、.claude/skills/openspec-*），也不修改内置的 .claude/skills/superpowers/ 和 .sdd/vendor/。」（CLAUDE.md 规则 6）
 - 「Conventional Commits：规划产物用 docs(spec)，归档用 chore(spec)，代码用 feat / fix / test / refactor。」（CLAUDE.md）
 
@@ -138,7 +138,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: 无 Scenario；对应 design.md 的「基线修订清单」12 项
 - Files: Modify `docs/baseline/arch.md`
 - Interfaces: Produces: 文件头版本 `v1.1`；清单第 2–12 项的新措辞（以 design.md 清单表为唯一依据，逐字照改）
-- **TDD 例外**：纯文档。替代验证：逐条对照清单；grep 断言；基线维护人 curry 在 PR 中评审（docs/sdd/workflow.md「修改基线」）。
+- **TDD 例外**：纯文档。替代验证：逐条对照清单；grep 断言；清单 12 项已获 owner 2026-12-21 批准，实际改动随 PR 评审（docs/sdd/workflow.md「修改基线」）。
 - [ ] **Step 1: 按 design.md「基线修订清单」第 1–12 项逐条修改，不改清单之外的任何文字。**
 - [ ] **Step 2: 验证。** Run: `grep -nE "argon2|MAIL_BACKEND" docs/baseline/arch.md`，Expected: 无输出。Run: `grep -n "v1.1" docs/baseline/arch.md`，Expected: 恰好 1 行（文件头）。Run: `grep -n "SES" docs/baseline/arch.md`，Expected: 只剩 AWS 表「邮件」行、Region 行、§8 告警行三处，均带清单规定的限定语。Run: `git diff --stat docs/baseline`，Expected: 只改 `arch.md`。
 - [ ] **Step 3: 提交。** `git commit -m "docs(baseline): record that accounts and auth now come from the secretary service"`
