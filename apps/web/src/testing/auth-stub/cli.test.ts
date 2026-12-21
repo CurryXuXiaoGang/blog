@@ -88,7 +88,7 @@ describe('W4b / stub:auth CLI 冒烟测试', () => {
     // 1. POST send-code
     const sendCodeRes = await fetch(`${baseUrl}/auth/email/send-code`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Service-Key': serviceKey },
       body: JSON.stringify({ email: 'smoke@example.com', purpose: 'register' }),
     })
     expect(sendCodeRes.status).toBe(200)
@@ -96,7 +96,7 @@ describe('W4b / stub:auth CLI 冒烟测试', () => {
     // 2. POST register with fixed code 123456 and letters+digits password
     const registerRes = await fetch(`${baseUrl}/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Service-Key': serviceKey },
       body: JSON.stringify({ email: 'smoke@example.com', code: '123456', password: 'abc12345' }),
     })
     expect(registerRes.status).toBe(201)
@@ -110,7 +110,8 @@ describe('W4b / stub:auth CLI 冒烟测试', () => {
     // 3. Wait briefly for all stdout to flush
     await new Promise((r) => setTimeout(r, 100))
 
-    // 4. Request lines must not contain the service key value or the access token
+    // 4. Request lines show the service key only as [set], never its value, and never the token
+    expect(allOutput).toContain('x-service-key=[set]')
     expect(allOutput).not.toContain(serviceKey)
     expect(allOutput).not.toContain(registerBody.accessToken)
 
