@@ -13,9 +13,17 @@ import {
   type StubOp,
   type StubFault,
   type StubRequest,
-} from './state'
+} from './state.ts'
 
 export type { StubOp, StubFault, StubRequest }
+
+// Info passed to the onRequest callback — never includes key values or tokens.
+export type StubRequestInfo = {
+  op: StubOp | null
+  url: string
+  method: string
+  headers: Record<string, string>
+}
 
 export type AuthStub = {
   baseUrl: string
@@ -84,7 +92,13 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-export async function startAuthStub(options?: { port?: number }): Promise<AuthStub> {
+export async function startAuthStub(options?: {
+  port?: number
+  /** When set, sendCode auto-issues this code and register accepts it for any email. */
+  fixedCode?: string
+  /** Called after each recognised request is recorded (for CLI request logging). */
+  onRequest?: (info: StubRequestInfo) => void
+}): Promise<AuthStub> {
   const state = createState()
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -104,6 +118,9 @@ export async function startAuthStub(options?: { port?: number }): Promise<AuthSt
     else if (method === 'GET' && url === '/api/legal/terms') op = 'legalTerms'
     else if (method === 'GET' && url === '/api/legal/privacy') op = 'legalPrivacy'
     else if (method === 'POST' && url === '/api/legal/agree') op = 'agree'
+
+    // Notify CLI listener before the 404 guard so all requests are visible
+    options?.onRequest?.({ op, url, method, headers })
 
     if (!op) {
       json(res, 404, { statusCode: 404, message: 'Not Found' })
@@ -138,6 +155,10 @@ export async function startAuthStub(options?: { port?: number }): Promise<AuthSt
         json(res, 409, { statusCode: 409, message: '该邮箱已注册' })
         return
       }
+      // fixedCode: pre-issue the code so the register step works without calling issueCode
+      if (options?.fixedCode) {
+        stubIssueCode(state, email, options.fixedCode)
+      }
       json(res, 200, { resendAfterSeconds: 60 })
       return
     }
@@ -155,7 +176,11 @@ export async function startAuthStub(options?: { port?: number }): Promise<AuthSt
       }
 
       const expectedCode = state.codes.get(email)
-      if (!expectedCode || expectedCode !== code) {
+      // fixedCode: also accept the fixed code directly (register without prior sendCode)
+      const codeOk =
+        (expectedCode !== undefined && expectedCode === code) ||
+        (options?.fixedCode !== undefined && code === options.fixedCode)
+      if (!codeOk) {
         json(res, 400, { statusCode: 400, message: '验证码错误或已过期' })
         return
       }

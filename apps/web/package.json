@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "stub:auth": "node src/testing/auth-stub/cli.ts"
   },
   "dependencies": {
     "next": "^16.5.2",
