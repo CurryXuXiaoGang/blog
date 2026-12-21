@@ -147,7 +147,79 @@ describe('认证服务替身契约', () => {
     expect(typeof body.message).toBe('string')
     expect(body.message!.length).toBeGreaterThan(0)
   })
+})
 
+describe('W4a / 密码规则与真实服务一致', () => {
+  it('W4a: abc12345（字母+数字，8 位）注册成功', async () => {
+    stub.issueCode('pwtest1@example.com', '000001')
+    const res = await post('/auth/register', {
+      email: 'pwtest1@example.com',
+      code: '000001',
+      password: 'abc12345',
+    })
+    expect(res.status).toBe(201)
+  })
+
+  it('W4a: 纯字母密码返回 400 密码需要同时包含字母和数字', async () => {
+    stub.issueCode('pwtest2@example.com', '000002')
+    const res = await post('/auth/register', {
+      email: 'pwtest2@example.com',
+      code: '000002',
+      password: 'abcdefgh',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message?: string }
+    expect(body.message).toBe('密码需要同时包含字母和数字')
+  })
+
+  it('W4a: 纯数字密码返回 400 密码需要同时包含字母和数字', async () => {
+    stub.issueCode('pwtest3@example.com', '000003')
+    const res = await post('/auth/register', {
+      email: 'pwtest3@example.com',
+      code: '000003',
+      password: '12345678',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message?: string }
+    expect(body.message).toBe('密码需要同时包含字母和数字')
+  })
+
+  it('W4a: 7 位密码返回 400 密码至少需要 8 位', async () => {
+    stub.issueCode('pwtest4@example.com', '000004')
+    const res = await post('/auth/register', {
+      email: 'pwtest4@example.com',
+      code: '000004',
+      password: 'abc1234',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message?: string }
+    expect(body.message).toBe('密码至少需要 8 位')
+  })
+
+  it('W4a: 65 位密码返回 400 密码最多 64 位', async () => {
+    stub.issueCode('pwtest5@example.com', '000005')
+    const res = await post('/auth/register', {
+      email: 'pwtest5@example.com',
+      code: '000005',
+      password: 'a1' + 'x'.repeat(63), // 65 chars
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message?: string }
+    expect(body.message).toBe('密码最多 64 位')
+  })
+
+  it('W4a: 旧规则有效密码 Password1! 仍然有效', async () => {
+    stub.issueCode('pwtest6@example.com', '000006')
+    const res = await post('/auth/register', {
+      email: 'pwtest6@example.com',
+      code: '000006',
+      password: 'Password1!',
+    })
+    expect(res.status).toBe(201)
+  })
+})
+
+describe('认证服务替身契约（续）', () => {
   it('login 失败返回 401 邮箱或密码错误', async () => {
     stub.seedUser({ email: 'wrongpw@example.com', password: 'Password1!' })
     const res = await post('/auth/login', { email: 'wrongpw@example.com', password: 'wrongpass' })

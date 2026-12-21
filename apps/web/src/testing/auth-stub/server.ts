@@ -31,12 +31,12 @@ export type AuthStub = {
   close(): Promise<void>
 }
 
-// Password validation matching mysecretary's assertValidPassword
+// Password validation matching mysecretary's passwordRuleError (password-rules.ts):
+// 8–64 chars, at least one letter AND at least one digit. No case requirement.
 function validatePassword(pw: string): string | null {
   if (pw.length < 8) return '密码至少需要 8 位'
-  if (!/[A-Z]/.test(pw)) return '密码需要包含至少一个大写字母'
-  if (!/[a-z]/.test(pw)) return '密码需要包含至少一个小写字母'
-  if (!/[0-9]/.test(pw)) return '密码需要包含至少一个数字'
+  if (pw.length > 64) return '密码最多 64 位'
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return '密码需要同时包含字母和数字'
   return null
 }
 
