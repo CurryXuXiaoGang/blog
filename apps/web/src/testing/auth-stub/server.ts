@@ -8,6 +8,7 @@ import {
   stubIssueCode,
   stubMintTokens,
   stubValidateToken,
+  stubDeleteUser,
   stubGetFault,
   normalizeEmail,
   type StubOp,
@@ -33,6 +34,7 @@ export type AuthStub = {
   mintTokens(email: string, ttl?: { accessSec?: number; refreshSec?: number }): AuthTokens
   failNext(op: StubOp, fault: StubFault): void
   failAll(op: StubOp, fault: StubFault | null): void
+  delayNext(op: StubOp, ms: number): void
   revokeAll(): void
   setLegal(v: { version: string; terms: string; privacy: string }): void
   reset(): void
@@ -114,6 +116,7 @@ export async function startAuthStub(options?: {
     else if (method === 'POST' && url === '/api/auth/login') op = 'login'
     else if (method === 'POST' && url === '/api/auth/refresh') op = 'refresh'
     else if (method === 'GET' && url === '/api/users/me') op = 'me'
+    else if (method === 'DELETE' && url === '/api/users/me') op = 'deleteAccount'
     else if (method === 'GET' && url === '/api/legal/version') op = 'legalVersion'
     else if (method === 'GET' && url === '/api/legal/terms') op = 'legalTerms'
     else if (method === 'GET' && url === '/api/legal/privacy') op = 'legalPrivacy'
@@ -129,6 +132,13 @@ export async function startAuthStub(options?: {
 
     // Record request
     state.requests.push({ op, headers, body })
+
+    // Consume pending delay before fault checks
+    const pendingDelay = state.nextDelays.get(op)
+    if (pendingDelay !== undefined) {
+      state.nextDelays.delete(op)
+      await delay(pendingDelay)
+    }
 
     // Check faults
     const fault = stubGetFault(state, op)
@@ -307,6 +317,22 @@ export async function startAuthStub(options?: {
       return
     }
 
+    if (op === 'deleteAccount') {
+      const token = extractBearer(headers)
+      if (!token) {
+        json(res, 401, { statusCode: 401, message: 'token 无效或已过期' })
+        return
+      }
+      const info = stubValidateToken(state, token)
+      if (!info) {
+        json(res, 401, { statusCode: 401, message: 'token 无效或已过期' })
+        return
+      }
+      stubDeleteUser(state, info.email)
+      json(res, 200, { success: true, message: '账号已注销' })
+      return
+    }
+
     json(res, 404, { statusCode: 404, message: 'Not Found' })
   }
 
@@ -350,6 +376,9 @@ export async function startAuthStub(options?: {
         state.allFaults.set(op, fault)
       }
     },
+    delayNext(op, ms) {
+      state.nextDelays.set(op, ms)
+    },
     revokeAll() {
       state.generation++
     },
@@ -364,6 +393,7 @@ export async function startAuthStub(options?: {
       state.legal = null
       state.nextFaults.clear()
       state.allFaults.clear()
+      state.nextDelays.clear()
       state.requests.length = 0
     },
     close() {

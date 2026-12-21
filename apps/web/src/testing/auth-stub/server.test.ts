@@ -330,3 +330,110 @@ describe('认证服务替身契约（续）', () => {
     expect(body).toMatchObject({ version: '1.5', html: '<p>Privacy text</p>' })
   })
 })
+
+async function del(path: string, headers?: Record<string, string>) {
+  return fetch(`${stub.baseUrl}${path}`, {
+    method: 'DELETE',
+    headers: { ...headers },
+  })
+}
+
+describe('deleteAccount / 注销账号', () => {
+  it('无令牌或无效令牌得 401', async () => {
+    const res1 = await del('/users/me')
+    expect(res1.status).toBe(401)
+    const body1 = (await res1.json()) as unknown
+    expect(body1).toMatchObject({ message: 'token 无效或已过期' })
+
+    const res2 = await del('/users/me', { Authorization: 'Bearer invalid.token.here' })
+    expect(res2.status).toBe(401)
+    const body2 = (await res2.json()) as unknown
+    expect(body2).toMatchObject({ message: 'token 无效或已过期' })
+  })
+
+  it('注销成功后用户与令牌失效', async () => {
+    stub.seedUser({ email: 'alice@example.com', password: 'Password1!' })
+    const tokens = stub.mintTokens('alice@example.com')
+
+    const res = await del('/users/me', { Authorization: `Bearer ${tokens.accessToken}` })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as unknown
+    expect(body).toMatchObject({ success: true, message: '账号已注销' })
+
+    const meRes = await get('/users/me', { Authorization: `Bearer ${tokens.accessToken}` })
+    expect(meRes.status).toBe(401)
+
+    const loginRes = await post('/auth/login', {
+      email: 'alice@example.com',
+      password: 'Password1!',
+    })
+    expect(loginRes.status).toBe(401)
+    const loginBody = (await loginRes.json()) as unknown
+    expect(loginBody).toMatchObject({ message: '邮箱或密码错误' })
+
+    const refreshRes = await post('/auth/refresh', { refreshToken: tokens.refreshToken })
+    expect(refreshRes.status).toBe(401)
+  })
+
+  it('注销只影响当事人', async () => {
+    stub.seedUser({ email: 'alice2@example.com', password: 'Password1!' })
+    stub.seedUser({ email: 'bob@example.com', password: 'Password1!' })
+
+    const aliceTokens = stub.mintTokens('alice2@example.com')
+    const bobTokens = stub.mintTokens('bob@example.com')
+
+    const res = await del('/users/me', { Authorization: `Bearer ${aliceTokens.accessToken}` })
+    expect(res.status).toBe(200)
+
+    const bobMeRes = await get('/users/me', { Authorization: `Bearer ${bobTokens.accessToken}` })
+    expect(bobMeRes.status).toBe(200)
+  })
+
+  it('delayNext 先延迟再成功', async () => {
+    stub.seedUser({ email: 'delay@example.com', password: 'Password1!' })
+    const tokens = stub.mintTokens('delay@example.com')
+
+    stub.delayNext('deleteAccount', 200)
+
+    const start = Date.now()
+    const res = await del('/users/me', { Authorization: `Bearer ${tokens.accessToken}` })
+    const elapsed = Date.now() - start
+
+    expect(elapsed).toBeGreaterThanOrEqual(200)
+    expect(res.status).toBe(200)
+
+    // Second request — delay was consumed, should be fast
+    stub.seedUser({ email: 'delay2@example.com', password: 'Password1!' })
+    const tokens2 = stub.mintTokens('delay2@example.com')
+
+    const start2 = Date.now()
+    const res2 = await del('/users/me', { Authorization: `Bearer ${tokens2.accessToken}` })
+    const elapsed2 = Date.now() - start2
+
+    expect(elapsed2).toBeLessThan(200)
+    expect(res2.status).toBe(200)
+  })
+
+  it('failNext deleteAccount 生效；reset 清掉未用完的延迟', async () => {
+    stub.seedUser({ email: 'failnext@example.com', password: 'Password1!' })
+    const tokens = stub.mintTokens('failnext@example.com')
+
+    stub.failNext('deleteAccount', { status: 500 })
+    const res = await del('/users/me', { Authorization: `Bearer ${tokens.accessToken}` })
+    expect(res.status).toBe(500)
+
+    // Set a long delay, then reset — delay should be cleared
+    stub.delayNext('deleteAccount', 5000)
+    stub.reset()
+
+    stub.seedUser({ email: 'afterreset@example.com', password: 'Password1!' })
+    const tokens2 = stub.mintTokens('afterreset@example.com')
+
+    const start = Date.now()
+    const res2 = await del('/users/me', { Authorization: `Bearer ${tokens2.accessToken}` })
+    const elapsed = Date.now() - start
+
+    expect(elapsed).toBeLessThan(2000)
+    expect(res2.status).toBe(200)
+  })
+})
