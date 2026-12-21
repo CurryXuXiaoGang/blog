@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AgreeLegalTermsData, AgreeLegalTermsErrors, AgreeLegalTermsResponses, GetLegalPrivacyData, GetLegalPrivacyErrors, GetLegalPrivacyResponses, GetLegalTermsData, GetLegalTermsErrors, GetLegalTermsResponses, GetLegalVersionData, GetLegalVersionErrors, GetLegalVersionResponses, GetMeData, GetMeErrors, GetMeResponses, HealthzData, HealthzResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, ReadyzData, ReadyzResponses, RefreshData, RefreshErrors, RefreshResponses, RegisterData, RegisterErrors, RegisterResponses, SendCodeData, SendCodeErrors, SendCodeResponses } from './types.gen';
+import type { HealthzData, HealthzResponses, ReadyzData, ReadyzResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,127 +17,6 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
-
-/**
- * Send Code
- *
- * Issue an email verification code.
- *
- * Returns 200 with ``resendAfterSeconds`` on success.
- */
-export const sendCode = <ThrowOnError extends boolean = false>(options: Options<SendCodeData, ThrowOnError>): RequestResult<SendCodeResponses, SendCodeErrors, ThrowOnError> => (options.client ?? client).post<SendCodeResponses, SendCodeErrors, ThrowOnError>({
-    url: '/api/v1/auth/email/send-code',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Login
- *
- * Authenticate an existing user.
- *
- * Returns 200 with tokens and user info on success.
- * Sets ``Cache-Control: no-store`` to prevent token caching.
- */
-export const login = <ThrowOnError extends boolean = false>(options: Options<LoginData, ThrowOnError>): RequestResult<LoginResponses, LoginErrors, ThrowOnError> => (options.client ?? client).post<LoginResponses, LoginErrors, ThrowOnError>({
-    url: '/api/v1/auth/login',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Logout
- *
- * Sign out.
- *
- * Stateless — always succeeds.  The client is responsible for discarding
- * stored tokens.  No token is required; no server-side state is changed.
- */
-export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, LogoutErrors, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, LogoutErrors, ThrowOnError>({ url: '/api/v1/auth/logout', ...options });
-
-/**
- * Refresh
- *
- * Exchange a valid refresh token for a new token pair.
- *
- * Returns 201 with new ``accessToken`` and ``refreshToken``.
- * Sets ``Cache-Control: no-store`` to prevent token caching.
- * No source rate limit — tokens already provide per-user protection.
- */
-export const refresh = <ThrowOnError extends boolean = false>(options: Options<RefreshData, ThrowOnError>): RequestResult<RefreshResponses, RefreshErrors, ThrowOnError> => (options.client ?? client).post<RefreshResponses, RefreshErrors, ThrowOnError>({
-    url: '/api/v1/auth/refresh',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Register
- *
- * Register a new user account.
- *
- * Returns 201 with tokens and user info on success.
- */
-export const register = <ThrowOnError extends boolean = false>(options: Options<RegisterData, ThrowOnError>): RequestResult<RegisterResponses, RegisterErrors, ThrowOnError> => (options.client ?? client).post<RegisterResponses, RegisterErrors, ThrowOnError>({
-    url: '/api/v1/auth/register',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Agree Legal Terms
- *
- * Record the authenticated user's consent to the specified terms version.
- */
-export const agreeLegalTerms = <ThrowOnError extends boolean = false>(options: Options<AgreeLegalTermsData, ThrowOnError>): RequestResult<AgreeLegalTermsResponses, AgreeLegalTermsErrors, ThrowOnError> => (options.client ?? client).post<AgreeLegalTermsResponses, AgreeLegalTermsErrors, ThrowOnError>({
-    url: '/api/v1/legal/agree',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * Get Legal Privacy
- *
- * Return the currently active privacy-policy document.
- */
-export const getLegalPrivacy = <ThrowOnError extends boolean = false>(options?: Options<GetLegalPrivacyData, ThrowOnError>): RequestResult<GetLegalPrivacyResponses, GetLegalPrivacyErrors, ThrowOnError> => (options?.client ?? client).get<GetLegalPrivacyResponses, GetLegalPrivacyErrors, ThrowOnError>({ url: '/api/v1/legal/privacy', ...options });
-
-/**
- * Get Legal Terms
- *
- * Return the currently active terms-of-service document.
- */
-export const getLegalTerms = <ThrowOnError extends boolean = false>(options?: Options<GetLegalTermsData, ThrowOnError>): RequestResult<GetLegalTermsResponses, GetLegalTermsErrors, ThrowOnError> => (options?.client ?? client).get<GetLegalTermsResponses, GetLegalTermsErrors, ThrowOnError>({ url: '/api/v1/legal/terms', ...options });
-
-/**
- * Get Legal Version
- *
- * Return the active version identifiers for all legal documents.
- */
-export const getLegalVersion = <ThrowOnError extends boolean = false>(options?: Options<GetLegalVersionData, ThrowOnError>): RequestResult<GetLegalVersionResponses, GetLegalVersionErrors, ThrowOnError> => (options?.client ?? client).get<GetLegalVersionResponses, GetLegalVersionErrors, ThrowOnError>({ url: '/api/v1/legal/version', ...options });
-
-/**
- * Get Me
- *
- * Return the authenticated caller's own profile.
- *
- * Sets ``Cache-Control: no-store`` to prevent caching of authenticated data.
- */
-export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, GetMeErrors, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, GetMeErrors, ThrowOnError>({ url: '/api/v1/users/me', ...options });
 
 /**
  * Healthz

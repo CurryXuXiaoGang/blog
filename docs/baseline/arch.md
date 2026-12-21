@@ -1,6 +1,6 @@
 # 架构基线（arch.md）
 
-> 维护人：curry ｜ 版本：v1.0 ｜ 作用于：design、tasks、plan、apply、verify
+> 维护人：curry ｜ 版本：v1.1 ｜ 作用于：design、tasks、plan、apply、verify
 >
 > 技术栈：React + Python FastAPI + PostgreSQL + AWS。本文件写**每一份设计都必须满足的技术约束**，不写具体的功能实现。版本号于 2026-12 对照 npm、PyPI、endoflife.date 与 AWS 文档核对。引用时写到章节或条款编号，例如「arch.md §3」。遗留事项见文末。
 
@@ -29,13 +29,13 @@
 | 任务队列 | SQS（含死信队列） | 长任务与重计算经队列交给 worker |
 | 数据库 | RDS for PostgreSQL 18 | 起步单可用区；开启加密、自动备份与时间点恢复 |
 | 对象存储 | S3 | 媒体与用户导出文件；桶私有，经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
-| 邮件 | Amazon SES | 注册验证、找回密码；退信与投诉要监控 |
+| 邮件 | Amazon SES | 暂无使用方：账号验证邮件由「我的秘书」发送，博客后端不发邮件；首个需要发邮件的 change 启用并改写本行，启用后退信与投诉要监控 |
 | 镜像仓库 | ECR | |
 | 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | |
 | 日志与监控 | CloudWatch Logs / Metrics / Alarms | |
 | 基础设施即代码 | Terraform | |
 | CI/CD | GitHub Actions，通过 OIDC 假设 IAM 角色 | 不使用长期访问密钥 |
-| Region | ap-southeast-1（新加坡） | CloudFront 是全球的，源站放新加坡。各服务（含 RDS 18、SES、SQS）在该 Region 的可用性，由基础设施 change 用 AWS CLI 核对，不满足时在它的 design.md 里记录并回到这里改 |
+| Region | ap-southeast-1（新加坡） | CloudFront 是全球的，源站放新加坡。各服务（含 RDS 18、SQS；SES 启用时再核对）在该 Region 的可用性，由基础设施 change 用 AWS CLI 核对，不满足时在它的 design.md 里记录并回到这里改 |
 
 **AI 供应商**未定，由第一个使用 AI 的 change 决定，但所有 AI 调用必须经 §3 的统一 AI 网关层。
 
@@ -50,13 +50,13 @@
 | lint | `make lint` | 后端 `ruff check` 与 `ruff format --check`；前端 ESLint 与 Prettier 检查 |
 | 构建 | `make build` | 前端生产构建（`pnpm build`）+ 后端容器镜像构建（`docker build`） |
 | 端到端 | `make e2e` | `scripts/e2e.sh`：独立 compose 项目（`curryxu-e2e`）起 PostgreSQL（5532）与 API（8100）；站点由 Playwright `webServer` 以 `next start` 起（端口 3100）；含可访问性检查；`E2E_ARGS` 可传单个用例路径 |
-| 本地运行 | `make dev` | `scripts/dev.sh`：docker compose 起 PostgreSQL；`make migrate`；并行起 API 热更新（`APP_ENV=local`，端口 8000）与前端热更新开发服务（端口 3000）；Ctrl-C 同时退出两者、留下 postgres。`MAIL_BACKEND=console`（`make dev` 与 compose 的 `api` 服务默认）把邮件块（`[dev-mail] begin` … `[dev-mail] end`）打印到 API 进程的 stderr，不经 `logging`；`APP_ENV=production` 加 `MAIL_BACKEND=console` 时 `Settings` 校验失败、进程拒绝启动；`MAIL_BACKEND` 缺省 `ses`；不起邮件捕获工具；SQS 本地模拟、MinIO、worker 由首个用到它们的 change 加入并同步改写本行 |
+| 本地运行 | `make dev` | `scripts/dev.sh`：docker compose 起 PostgreSQL；`make migrate`；并行起 API 热更新（`APP_ENV=local`，端口 8000）与前端热更新开发服务（端口 3000）；Ctrl-C 同时退出两者、留下 postgres。不起邮件捕获工具；邮件发送、SQS 本地模拟、MinIO、worker 由首个用到它们的 change 加入并同步改写本行 |
 | 数据库迁移 | `make migrate` | `cd apps/api && uv run alembic upgrade head` |
 | 重新生成接口客户端 | `make api-client` | 导出 `apps/api/openapi.json`，生成 `apps/web/src/lib/api-client/`（`scripts/api-client.sh`） |
 | 接口契约检查 | `make api-contract` | 记录两处内容哈希，重新生成，比较前后（`scripts/check-api-contract.sh`） |
 
 - **接口契约一致性检查**：`make check` 里会重新生成接口客户端，生成后工作区有改动就失败。
-- 测试**不得访问真实的 AWS 资源、外部服务与 AI**：邮件用假实现，数据库用容器里的真实 PostgreSQL。SQS、S3 的本地兼容实现由首个用到它们的 change 引入。
+- 测试**不得访问真实的 AWS 资源、外部服务与 AI**：外部服务用假实现，数据库用容器里的真实 PostgreSQL。SQS、S3 的本地兼容实现由首个用到它们的 change 引入。
 
 ### 单个测试的运行方式
 
@@ -105,7 +105,7 @@ scripts/       契约检查、dev 与 e2e 的辅助脚本
 **后端**（`apps/api/app/`）
 
 ```
-core/          账号与鉴权、用量（quota）、任务、集成适配层、AI 网关层、邮件、配置
+core/          用量（quota）、任务、集成适配层、AI 网关层、数据库、统一错误格式、日志与脱敏、配置（账号与鉴权由「我的秘书」负责，见 §7）
 content/       内容站：文章、标签、订阅源、媒体等
 tools/<tool>/  每个工具一个模块
 ```
@@ -126,10 +126,11 @@ tools/<tool>/  每个工具一个模块
 **个人数据的强制规则**（BR-7 到 BR-9）
 - 保存个人数据的表必须有 `user_id` 并建索引；读写它的 repository 方法**必须接收并校验 `user_id`**，禁止裸查询。
 - **登记制**：新增个人数据表的 change，必须把该表登记进「数据导出」与「账号注销」流程，并带测试。
+- 本库没有 users 表，user_id 指「我的秘书」账号的标识，不建外键。
 
 **前端**（`apps/web/src/`）：`app/`（路由）、`features/<capability>/`（按能力组织，每个工具一个目录）、`components/`（通用 UI）、`lib/`（工具与接口客户端）。
 - `features` 之间只能通过各自的 `index.ts` 互相引用，**工具之间不得互相引用**；`components` 不得导入 `features`。
-- 所有后端调用经 `lib/` 里**生成的**接口客户端，不在组件里散落 `fetch`。
+- 所有后端调用经 `lib/` 里**生成的**接口客户端，不在组件里散落 `fetch`；认证客户端（`lib/auth-api/`，调用「我的秘书」账号服务）除外，它是手写的，见 §7。
 - 受保护页面的权限检查在**服务端**做；前端隐藏按钮不算权限。
 
 **接口约定**
@@ -152,7 +153,7 @@ tools/<tool>/  每个工具一个模块
 - 业务错误用领域异常，在统一的异常处理里转成 problem+json；不吞异常，不裸 `except`。
 - 配置只来自环境变量，用 `pydantic-settings` 加载并校验；密钥不进代码与镜像。
 - 所有外部调用（HTTP、AI、邮件）**必须设置超时**。
-- 密码用 argon2id 哈希。
+- 博客后端不存密码、不做密码哈希；账号密码由「我的秘书」负责。
 - 日志用结构化 JSON，并经统一的脱敏过滤；**不记录密码、令牌、手机号、证件号与完整请求体**（BR-9）。
 - 禁止：`print` 调试、字符串拼接 SQL、在异步路径里做阻塞调用、在 `routers` 里直接访问数据库。
 
@@ -203,7 +204,7 @@ tools/<tool>/  每个工具一个模块
 | 月度 AWS 成本 | 上限未定，见遗留事项 | AWS Budgets |
 
 ## 7. 安全与隐私
-- **账号**：注册用邮箱加密码，**邮箱验证通过后才能使用工具**；密码用 argon2id；注册、登录、找回密码、发送邮件的接口必须限流，防止滥用。会话用 `HttpOnly`、`Secure`、`SameSite=Lax` 的 Cookie，写接口要有 CSRF 防护。
+- **账号**：账号体系（邮箱加密码、邮箱验证码、登录失败锁定、发信与接口限流、协议文档与同意记录）由「我的秘书」的线上账号服务提供，博客后端不存账号与密码、不发验证邮件、不签发令牌。站点（`apps/web`）只做界面与会话：认证客户端是手写的（`apps/web/src/lib/auth-api/`），不是生成的接口客户端；令牌只放 `HttpOnly`、`SameSite=Lax`（生产环境加 `Secure`）的 Cookie，写请求校验来源以防 CSRF，服务密钥只在服务端；调用时转发访客自己的来源地址，让「我的秘书」按访客限流。后端日后如需识别登录用户，由首个需要它的 change 设计令牌校验并回填本节。
 - **角色与权限**：visitor、user、author 三种角色，**权限只在服务端校验**。作者账号权限最高，**必须启用二次验证（TOTP）**。
 - **数据隔离**：BR-7 在代码里的落点见 §3「个人数据的强制规则」。
 - **个人数据**：RDS 与 S3 开启静态加密；全程 HTTPS，开启 HSTS；备份受同样的访问控制。数据导出与账号注销的实现见 §3 的登记制（BR-8）。
@@ -218,7 +219,7 @@ tools/<tool>/  每个工具一个模块
 - **发布**：PR 必须通过 `make check`；合并到 `main` 后构建镜像并推送 ECR，经手动批准部署到生产。数据库迁移作为独立步骤先于应用部署，且遵守 §3 的兼容规则。
 - **回滚**：应用回滚到上一个镜像版本；数据库按「扩展 / 收缩」设计，不依赖回滚迁移。
 - **日志**：应用与 worker 输出结构化 JSON 到 CloudWatch Logs，设置保留期。
-- **告警**：健康检查失败、5xx 比例、数据库存储与连接数、**队列积压与死信队列非空**、**SES 退信与投诉率**、AWS Budgets 超预算。
+- **告警**：健康检查失败、5xx 比例、数据库存储与连接数、**队列积压与死信队列非空**、**SES 退信与投诉率（启用 SES 后）**、AWS Budgets 超预算。
 - **成本与用量可见**：每个工具的用量与调用成本可统计，用于核对 BR-11 的上限是否合理。
 - **健康检查**：API 提供 `/healthz`（存活）与 `/readyz`（含数据库连通）。
 
@@ -239,7 +240,7 @@ proposal 的 Impact 在 sdd-standard §3.1 与 prod.md §7 的清单之外，还
 - **依赖与供应链**：新增依赖的用途、许可证与体积。
 
 ## 已确认的默认值
-以下条款由维护人 curry 于 2026-12-11 确认采用默认值：Next.js、ECS Fargate（web、api、worker）加 ALB、SQS、Terraform、本地加生产两个环境、§1 的工具链与版本、模块化单体、账号体系（邮箱加密码并验证邮箱）、容量假设（百级注册用户，并发低于 50）、维护人（curry）。Region 为新加坡，由维护人确认。
+以下条款由维护人 curry 于 2026-12-11 确认采用默认值：Next.js、ECS Fargate（web、api、worker）加 ALB、SQS、Terraform、本地加生产两个环境、§1 的工具链与版本、模块化单体、账号体系（邮箱加密码并验证邮箱；2026-12-19 起由「我的秘书」账号服务提供，见 §7）、容量假设（百级注册用户，并发低于 50）、维护人（curry）。Region 为新加坡，由维护人确认。
 
 ## 遗留事项（不影响本文件使用）
 - **月度成本上限**：没有默认值，需要维护人给出数字。在**基础设施 change 开始之前**必须确定；在此之前，基础设施 change 的 design.md 必须给出月成本估算。
@@ -247,3 +248,6 @@ proposal 的 Impact 在 sdd-standard §3.1 与 prod.md §7 的清单之外，还
 - **微信视频号发布能力**：能否由程序发布，需要先核实官方是否开放（BR-10）。核实前，不得为它开 change。
 - **域名**：由维护人提供，基础设施 change 之前准备好。
 - **合规**：见 prod.md 的遗留事项。
+- **后端识别登录用户**：后端如何校验「我的秘书」签发的令牌，由首个需要后端鉴权的 change 决定并回填 §3、§7。
+- **账号注销与数据导出的对接**：BR-8 要求注销后 30 天内删除个人数据，「我的秘书」注销账号后如何通知本站、本站如何导出与删除，由首个保存个人数据的 change 与对方确认。
+- **作者角色与 TOTP**：§7 的作者账号由谁认证、TOTP 由谁提供，由首个需要作者后台的 change 决定。

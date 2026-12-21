@@ -47,3 +47,17 @@ def test_settings__导入应用模块不读环境变量(monkeypatch: pytest.Monk
     monkeypatch.delenv("DATABASE_URL", raising=False)
     # importing app.main must not trigger Settings() construction at module level
     importlib.import_module("app.main")
+
+
+def test_settings__忽略已删除的账号环境变量(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.setenv("MAIL_BACKEND", "console")
+    monkeypatch.setenv("AUTH_HASH_SECRET", "x")
+    monkeypatch.setenv("JWT_ACCESS_SECRET", "x")
+    monkeypatch.setenv("JWT_REFRESH_SECRET", "x")
+    monkeypatch.setenv("SES_REGION", "eu-west-1")
+    monkeypatch.setenv("TRUSTED_PROXY_HOPS", "3")
+    s = Settings(_env_file=None, database_url="postgresql+psycopg://x:x@127.0.0.1:1/x")
+    assert s.app_env == "production"
+    assert not hasattr(s, "mail_backend")
+    assert not hasattr(s, "trusted_proxy_hops")

@@ -17,9 +17,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 : "${API_PORT:=8000}"
 : "${WEB_PORT:=3000}"
 : "${DATABASE_URL:=postgresql+psycopg://curryxu:curryxu@localhost:${POSTGRES_PORT}/curryxu}"
-: "${MAIL_BACKEND:=console}"
 
-export APP_ENV POSTGRES_PORT API_PORT WEB_PORT DATABASE_URL MAIL_BACKEND
+export APP_ENV POSTGRES_PORT API_PORT WEB_PORT DATABASE_URL
 
 # ---------------------------------------------------------------------------
 # 1. Start postgres via docker compose (honours $POSTGRES_PORT).
