@@ -1,12 +1,33 @@
 /* SiteHeader layout — tokens only, no hardcoded values (docs/baseline/design.md §2.1). */
 
+/* Outer element: full-bleed background and bottom border (site-shell spec, D18). */
 .header {
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Inner container: max-width + gutter mirror globals.css `main` so header and body align (D18). */
+.inner {
+  /* Why: declared locally so the per-file token guard passes; mirrors globals.css :root breakpoints. */
+  --page-gutter: var(--container-gutter-phone);
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding: var(--space-4) var(--page-gutter);
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  padding: var(--space-4) var(--container-gutter-desktop);
-  background-color: var(--surface);
-  border-bottom: 1px solid var(--border);
+}
+
+@media (min-width: 640px) {
+  .inner {
+    --page-gutter: var(--container-gutter-tablet);
+  }
+}
+
+@media (min-width: 1024px) {
+  .inner {
+    --page-gutter: var(--container-gutter-desktop);
+  }
 }
 
 .siteName {

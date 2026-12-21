@@ -6,6 +6,23 @@
   box-sizing: border-box;
 }
 
+/* Page gutter: shared by header inner container and main so text edges align (D18). */
+:root {
+  --page-gutter: var(--container-gutter-phone);
+}
+
+@media (min-width: 640px) {
+  :root {
+    --page-gutter: var(--container-gutter-tablet);
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --page-gutter: var(--container-gutter-desktop);
+  }
+}
+
 html {
   /* Why: tells the browser to render scrollbars and built-in controls in
      whichever scheme (light or dark) the visitor's OS prefers. */
@@ -74,4 +91,20 @@ select,
 textarea {
   min-height: var(--space-6);
   min-width: var(--space-6);
+}
+
+/* Honour reduced-motion system preference by collapsing all motion tokens to 0 (D15).
+   tokens.css must not be edited, so the override lives here. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+  }
+}
+
+/* Main content container: mirrors header .inner so body text left-edges align (D18). */
+main {
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding: var(--space-8) var(--page-gutter);
 }

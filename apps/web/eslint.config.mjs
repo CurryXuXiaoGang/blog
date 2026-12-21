@@ -73,6 +73,14 @@ const config = [
       'no-restricted-properties': 'off',
     },
   },
+  // Allow fetch inside src/testing/** (替身和测试辅助文件需要直接调用 fetch)
+  {
+    files: ['src/testing/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-globals': 'off',
+      'no-restricted-properties': 'off',
+    },
+  },
 ]
 
 export default config
