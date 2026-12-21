@@ -47,6 +47,10 @@
 | 登录后的去向 | 以双斜杠开头的地址被忽略 | 单元+端到端 | `apps/web/src/features/account/next-path.test.ts:17` — 以双斜杠开头的地址被忽略；`apps/web/e2e/login.spec.ts:78` — 登录后的去向 / 以双斜杠开头的地址被忽略 |
 | 登录后的去向 | 已登录用户访问登录页 | 端到端 | `apps/web/e2e/account.spec.ts:152` — 登录后的去向 / 已登录用户访问登录页；`apps/web/e2e/login.spec.ts:133` — 登录后的去向 / 已登录用户访问登录页 |
 | 登录后的去向 | 已登录用户访问注册页 | 端到端 | `apps/web/e2e/register.spec.ts:154` — 登录后的去向 / 已登录用户访问注册页；`apps/web/e2e/login.spec.ts:147` — 登录后的去向 / 已登录用户访问注册页 |
+| 登录页与注册页互通 | 登录页有注册入口 | 组件与端到端 | `apps/web/src/features/account/components/LoginForm.test.tsx:140` — 登录页与注册页互通 / 登录页有注册入口；`apps/web/e2e/login.spec.ts:160` — 登录页与注册页互通 / 登录页有注册入口（无 next） |
+| 登录页与注册页互通 | 注册入口保留来源页 | 组件与端到端 | `apps/web/src/features/account/components/LoginForm.test.tsx:149` — 登录页与注册页互通 / 注册入口保留来源页；`apps/web/e2e/login.spec.ts:171` — 登录页与注册页互通 / 注册入口保留来源页（点入口到 `/register?next=%2Faccount`，注册后回到 `/account`） |
+| 登录页与注册页互通 | 不合法的 next 不被带到注册页 | 页面 | `apps/web/src/app/login/page.test.tsx:107` — 登录页与注册页互通 / 不合法的 next 不被带到注册页（站外地址与双斜杠地址各一条） |
+| 登录页与注册页互通 | 邮箱已注册时的去登录链接保留来源页 | 组件 | `apps/web/src/features/account/components/RegisterForm.test.tsx:397` — 登录页与注册页互通 / 邮箱已注册时的去登录链接保留来源页（带与不带 next 各一条） |
 | 登录失败的提示 | 密码错误 | 单元 | `apps/web/src/features/account/actions/login.test.ts:137` — 登录失败的提示：密码错误时返回「邮箱或密码错误」；`apps/web/src/features/account/components/LoginForm.test.tsx:109` — 错误提示条：动作返回失败后两个输入框内容保留（名称不含场景名，按行为对应） |
 | 登录失败的提示 | 邮箱未注册 | 单元 | `apps/web/src/features/account/actions/login.test.ts:152` — 登录失败的提示：邮箱未注册时与密码错误返回完全相同的提示 |
 | 登录失败的提示 | 账号被临时锁定 | 单元 | `apps/web/src/features/account/actions/login.test.ts:163` — 登录失败的提示：账号被临时锁定（429）时 message 原样返回 |
@@ -88,7 +92,7 @@
 | 页面正文与页眉对齐 | 手机宽度下正文不贴边 | 端到端 | `apps/web/e2e/layout.spec.ts:53` — 页面正文与页眉对齐 / 手机宽度下正文不贴边 |
 | 页面正文与页眉对齐 | 其他页面同样对齐 | 端到端 | `apps/web/e2e/layout.spec.ts:72` — 页面正文与页眉对齐 / 其他页面同样对齐（及后续 /register、/account、/legal/terms、/service-unavailable、/legal/unavailable、320/768 断点各对齐测试） |
 
-共 18 个 Requirement、69 个 Scenario，已映射 69 个；没有未映射的 Scenario。
+共 19 个 Requirement、73 个 Scenario，已映射 73 个；没有未映射的 Scenario。其中「登录页与注册页互通」4 行是第 1 次 verify 之后补的（2026-12-21，第 2 次 verify 的 N1），文件:行为提交 `0bf7b5c` 时的位置。
 
 以下 2 行测试名未逐字包含场景名，按 THEN 子句行为对应：
 - `回到来源页`：`apps/web/src/features/account/next-path.test.ts:5` 测试名「以单个斜杠开头的站内路径原样返回」不含场景名，按 THEN 子句行为对应。
@@ -452,10 +456,10 @@ The following violations were discovered by writing the tests first (before fixe
 
 - **S2（遗留）** 协议勾选框暗色下边界对比度 ≥ 3:1 没有自动检查，owner 验收时人工看。
 - **S5（遗留）** 访问令牌过期后、刷新令牌仍有效的用户访问 /login 与 /register 不会被带走，owner 答复「以后再说」。
-- **N1** verification.md「Scenario → Test Coverage」表没有补上新增的 4 个 Scenario，结尾仍写「共 18 个 Requirement、69 个 Scenario」，实际是 19 与 73；测试都存在（行号见上表 C1 行），只是追溯表与规格不同步。建议在表末补 4 行并改合计。**处理结论：待补（文档）。**
-- **N2** `testing/auth-stub/cli.test.ts:114` 断言「输出不含服务密钥的值」，但测试的请求没有带 `X-Service-Key`，替身永远收不到这个值，断言空转。我用 curl 带头手动验证了 CLI 只打印 `[set]`（见上方证据），所以行为是对的，只是测试没有守住。建议请求里带上该头，并断言输出含 `x-service-key=[set]`。**处理结论：待补（测试）。**
-- **N3** `lib/auth-api/server.ts:10-13` 的 `getAuthApi(opts?: { testSink })` 把测试专用参数放进生产函数签名，并且带它时绕过缓存。建议测试里用 `vi.mock` 替换 `getServerLogger`，或让 `_buildApi` 单独导出给测试。**处理结论：待定，可留到后续。**
-- **N4** `stub:auth` 是 `apps/web/package.json` 的脚本，而 arch.md §2 写「仓库根目录的 `Makefile` 是唯一入口」。D15 已记录「不加 make 目标」的选择，但 Baseline Compliance 表没有登记这一条。我的判断：它是本机开发辅助、不在绿灯与构建路径上，可视为不偏离；请 owner 确认，或要求补一个 make 目标（那需要走 PR 改 arch.md 的命令表）。**处理结论：待 owner 决定。**
+- **N1** verification.md「Scenario → Test Coverage」表没有补上新增的 4 个 Scenario，结尾仍写「共 18 个 Requirement、69 个 Scenario」，实际是 19 与 73；测试都存在（行号见上表 C1 行），只是追溯表与规格不同步。建议在表末补 4 行并改合计。**处理结论：已补（见下方「归档前的处理结论」）。**
+- **N2** `testing/auth-stub/cli.test.ts:114` 断言「输出不含服务密钥的值」，但测试的请求没有带 `X-Service-Key`，替身永远收不到这个值，断言空转。我用 curl 带头手动验证了 CLI 只打印 `[set]`（见上方证据），所以行为是对的，只是测试没有守住。建议请求里带上该头，并断言输出含 `x-service-key=[set]`。**处理结论：已修（见下方「归档前的处理结论」）。**
+- **N3** `lib/auth-api/server.ts:10-13` 的 `getAuthApi(opts?: { testSink })` 把测试专用参数放进生产函数签名，并且带它时绕过缓存。建议测试里用 `vi.mock` 替换 `getServerLogger`，或让 `_buildApi` 单独导出给测试。**处理结论：不改，理由见下方「归档前的处理结论」。**
+- **N4** `stub:auth` 是 `apps/web/package.json` 的脚本，而 arch.md §2 写「仓库根目录的 `Makefile` 是唯一入口」。D15 已记录「不加 make 目标」的选择，但 Baseline Compliance 表没有登记这一条。我的判断：它是本机开发辅助、不在绿灯与构建路径上，可视为不偏离；请 owner 确认，或要求补一个 make 目标（那需要走 PR 改 arch.md 的命令表）。**处理结论：不改，理由见下方「归档前的处理结论」。**
 
 遗留小项（修复报告已披露，不计入建议）：`proxy.test.ts` 的 S4 用例末尾没有恢复 `NODE_ENV` 与间谍（vitest 每个测试文件独立进程，当前无影响）；`RegisterForm.test.tsx` 新增的「去登录保留 next」与已有一条有重叠；登录页的注册链接复用了 `suggestLoginLink` 类名。
 
@@ -470,6 +474,16 @@ The following violations were discovered by writing the tests first (before fixe
 #### 最终结论
 
 0 个 CRITICAL，0 条 WARNING，6 条 SUGGESTION（2 条 owner 已决定的遗留、4 条新增小问题）。第 1 次的 C1、W1 至 W4、S1、S3、S4、S6 都已消除，没有新的阻塞问题；`make check`、`make e2e`、`validate --strict`、`check.sh` 都绿，origin/main 已包含。**G2 剩下 owner 的人工验收与关键代码 review**；N1、N2 建议在归档前顺手补上，N4 请 owner 一并看一眼。上面「未验证」的 5 项没有被当作通过。
+
+#### 归档前的处理结论（2026-12-21，G3）
+
+依据：owner 2026-12-21 在 Orca item「博客网站：注册登录界面」上的答复：「新建议：归档前顺手修 N1、N2，N3、N4 不改，可以吗？」「按这个来」。
+
+- **N1 已补**：「Scenario → Test Coverage」表新增「登录页与注册页互通」4 行，合计改为 19 个 Requirement、73 个 Scenario、已映射 73 个。
+- **N2 已修**：`testing/auth-stub/cli.test.ts` 的发码与注册请求现在带 `X-Service-Key`，并断言输出含 `x-service-key=[set]` 且不含密钥的值。先证明它能抓住回归：临时把 `cli.ts` 的 `formatRequest` 改成直接打印密钥值，`pnpm --dir apps/web exec vitest run src/testing/auth-stub/cli.test.ts` 失败（`expected ... to contain 'x-service-key=[set]'`，输出里出现 `x-service-key=cli-smoke-test-secret-key-xyz123`）；恢复后同一命令 1 passed；之后 `make check` 退出码 0（见下方绿灯记录）。
+- **N3 不改**：`getAuthApi({ testSink })` 的测试专用参数只被 W2 的两条测试使用，不改变运行时行为，也不涉及安全；改成 `vi.mock` 要重写已通过评审的测试，收益只是函数签名更干净。owner 答复不改，留给以后顺手重构时处理。
+- **N4 不改**：`stub:auth` 只是本机手动验收用的开发辅助脚本，不在绿灯、构建与部署路径上，不是 arch.md §2 命令表里的命令；D15 已记录「不加 make 目标」。owner 答复不改，因此不加 make 目标，也不另登记基线偏离。这一句是执行 owner 答复时的记录，不是新的设计决定，design.md 保持不变，PR 里请 owner 合并前复核。
+- **绿灯**：N2 修复后在本分支上运行 `make check`（不加环境变量前缀），退出码 0：pytest 237 passed；Vitest 50 个文件 422 个测试全部通过；ESLint、Prettier、`tsc --noEmit`、ruff、mypy、`next build`、`docker build` 通过；接口契约一致。
 
 ## Baseline Compliance
 
@@ -519,13 +533,19 @@ The following violations were discovered by writing the tests first (before fixe
 | arch.md §8 日志 | 认证事件现有 4 种结构化日志，都经 `getServerLogger()` 并脱敏服务密钥：`auth_api_contract_mismatch`（`server.ts:36`）、`auth_service_key_not_configured`、`site_origin_not_configured`（`proxy.ts:32-41`）、协议记录失败（`consent.ts`）；日志字段不含响应体、令牌、服务密钥、邮箱与访客 IP（W2、S3、S4；`server.test.ts`、`server-logger.test.ts`、`proxy.test.ts`） | 符合 |
 | design.md §5 组件（登录页新入口） | 「还没有账号？去注册」放在表单下方，链接常驻下划线，文字用 `text-sm` 与 `fg-2` 令牌，没有新增主要按钮；axe 在浅色与深色下对 `/login` 通过（`a11y.spec.ts`，本次 e2e 119 条） | 符合 |
 | design.md §9 文案（新入口） | 「还没有账号？去注册」：无感叹号、不缺空格、术语与 prod.md 一致 | 符合（owner 文案评审仍待做） |
-| design.md §2.4 控件边界 ≥ 3:1（协议勾选框暗色） | 没有自动检查 | 未验证，留给 owner 验收（S2） |
-| arch.md §2「Makefile 是唯一入口」 | `stub:auth` 是 `apps/web/package.json` 的脚本，不在 Makefile，不在绿灯与构建路径上；D15 已记录选择 | 待 owner 确认不算偏离（N4） |
+| design.md §2.4 控件边界 ≥ 3:1（协议勾选框暗色） | 没有自动检查 | 人工验收由 owner 完成并通过（G3 前更新，见 Human Acceptance） |
+| arch.md §2「Makefile 是唯一入口」 | `stub:auth` 是 `apps/web/package.json` 的脚本，不在 Makefile，不在绿灯与构建路径上；D15 已记录选择 | owner 2026-12-21 答复 N4 不改：不加 make 目标，不另登记偏离（G3 前更新，见「归档前的处理结论」） |
 | arch.md §1、§3、§7 三处已批准的偏离（账号与鉴权、密码哈希、手写客户端） | 实现按 D7、D16，本次新增代码没有改变这一点；`@/lib/api-client` 在非测试源码仍为 0 处导入（`boundaries.test.ts` 通过）；`apps/api` 无改动 | 符合已批准的偏离（owner，2026-12-20） |
-| arch.md §6 首屏 JS 预算、design.md §10 第 8 项（200% 字号） | 未测量、人工项 | 未验证，留给 owner |
+| arch.md §6 首屏 JS 预算、design.md §10 第 8 项（200% 字号） | 未测量、人工项 | 首屏 JS 预算仍未测量；200% 字号由 owner 人工验收通过（G3 前更新，见 Human Acceptance） |
 
-结论：**没有未批准的偏离。** 第 1 次的 W1、W2、W3、S1 对应的条款都已符合；剩下 2 项待 owner（N4 的确认、S2 的人工看），2 项未验证（首屏 JS 预算、200% 字号）。G2 的「Baseline Compliance 无未批准的偏离」已满足。
+结论：**没有未批准的偏离。** 第 1 次的 W1、W2、W3、S1 对应的条款都已符合；N4 与 S2 在 G3 前由 owner 答复与人工验收处理完（见「归档前的处理结论」与 Human Acceptance），只剩首屏 JS 预算未测量。G2 的「Baseline Compliance 无未批准的偏离」已满足。
 
 ## Human Acceptance
 
-_（人工验收后填写）_
+- **验收人与关键代码 review 人**：owner（curryxu）
+- **时间**：2026-12-21
+- **依据**：owner 在 Orca item「博客网站：注册登录界面」上的答复。问：人工验收和关键代码 review 的结论是？答：「都通过，进 G3（归档、push、开 PR）」。本节由 G3 阶段的 Agent 按这条答复记录，owner 没有另给逐项的截图或备注，所以下面各项只写范围与结论，不补写没有发生过的细节。
+- **关键功能人工验收的范围**：用 `pnpm --dir apps/web stub:auth` 加 `pnpm --dir apps/web dev` 在本机手动走注册、登录、账号页、退出登录；浅色与深色外观；200% 字号；界面文案；深色下协议勾选框（第 1 次 verify 的 S2）。步骤取自第 1 次 verify 报告与修复报告里的「owner 人工验收步骤」。
+- **关键代码 review 的范围**：第 1 次 verify 报告列出的关键文件，以及第 2 次新增的 `features/account/components/LoginForm.tsx`、`lib/auth-api/server.ts`、`lib/logging/server-logger.ts`、`proxy.ts` 的 `SITE_ORIGIN` 警告段、`testing/auth-stub/cli.ts`。
+- **结论**：**通过**，进入 G3（归档、push、开 PR）。人工项（200% 字号、文案评审、深色下勾选框边界）已由 owner 在验收中完成；首屏 JS 预算（本 change 不涉及文章页）、真实「我的秘书」冒烟与生产 HTTPS 下的 `Secure` Cookie 仍是部署后的事项，见上方「已知限制与交接」与 tasks.md 的 Workflow follow-up。
+- **提醒 owner 复核**：N3、N4 按 owner 答复不改；N4 的「`stub:auth` 不算偏离 arch.md §2」是执行答复时的记录，design.md 没有登记，见「归档前的处理结论」。
