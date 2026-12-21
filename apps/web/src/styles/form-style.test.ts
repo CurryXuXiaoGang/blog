@@ -39,4 +39,16 @@ describe('认证页面的外观与小屏表现 / 表单样式守卫', () => {
       '--text-xs',
     )
   })
+
+  it('account-form.module.css — 聚焦态无 box-shadow（设计基线 §4 零阴影，焦点环由 outline 承担）', () => {
+    const css = readFileSync(ACCOUNT_FORM_CSS, 'utf-8')
+    // Allow box-shadow: none, disallow any other box-shadow declaration
+    const decls = (css.match(/box-shadow\s*:[^;]+;/g) ?? []).filter(
+      (d) => !/box-shadow\s*:\s*none/.test(d),
+    )
+    expect(
+      decls,
+      'account-form.module.css must not contain non-none box-shadow (design.md §4 zero shadows)',
+    ).toHaveLength(0)
+  })
 })

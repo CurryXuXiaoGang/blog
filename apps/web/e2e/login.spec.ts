@@ -157,11 +157,15 @@ test('登录后的去向 / 已登录用户访问注册页', async ({ page, stub 
 })
 
 // ─── 登录页与注册页互通 ───────────────────────────────────────────────────────
-test('登录页与注册页互通 / 登录页有注册入口（无 next）', async ({ page }) => {
+test('登录页与注册页互通 / 登录页有注册入口（无 next）', async ({ page, stub }) => {
+  stub.reset()
   await page.goto(LOGIN_PATH)
   const link = page.getByRole('link', { name: '去注册' })
   await expect(link).toBeVisible()
   await expect(link).toHaveAttribute('href', '/register')
+  // Click the link and confirm the browser navigates to /register (no next param)
+  await link.click()
+  await expect(page).toHaveURL('/register')
 })
 
 test('登录页与注册页互通 / 注册入口保留来源页', async ({ page, stub }) => {
