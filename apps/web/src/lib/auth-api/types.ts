@@ -14,7 +14,15 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: ApiError }
 export type CallContext = { clientIp: string | null }
 export type LegalKind = 'terms' | 'privacy'
 export type AuthOperation =
-  'sendCode' | 'register' | 'login' | 'refresh' | 'me' | 'legalVersion' | 'legalDocument' | 'agree'
+  | 'sendCode'
+  | 'register'
+  | 'login'
+  | 'refresh'
+  | 'me'
+  | 'legalVersion'
+  | 'legalDocument'
+  | 'agree'
+  | 'deleteAccount'
 
 export interface AuthApi {
   // 请求体固定带 purpose: "register"
@@ -41,4 +49,5 @@ export interface AuthApi {
     accessToken: string,
     ctx: CallContext,
   ): Promise<Result<{ success: true }>>
+  deleteAccount(accessToken: string, ctx: CallContext): Promise<Result<{ success: true }>>
 }

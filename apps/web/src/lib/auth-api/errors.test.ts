@@ -130,6 +130,15 @@ describe('normalizeError', () => {
     expect(result.kind).toBe('unauthorized')
   })
 
+  it('deleteAccount 401 归一为 unauthorized', () => {
+    const result = normalizeError({
+      operation: 'deleteAccount',
+      status: 401,
+      body: { message: 'x' },
+    })
+    expect(result.kind).toBe('unauthorized')
+  })
+
   it('认证服务异常时的表现 / login 502 HTML body 归一为 UNAVAILABLE_MESSAGE 不抛异常', () => {
     const result = normalizeError({
       operation: 'login',
