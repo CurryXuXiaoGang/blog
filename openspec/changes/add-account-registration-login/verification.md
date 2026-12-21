@@ -305,8 +305,8 @@ The following violations were discovered by writing the tests first (before fixe
 | 维度 | 状态 |
 |---|---|
 | Completeness | 14/14 个任务已勾选；18 条 ADDED 需求（account 17、site-shell 1）、69 个 Scenario，没有 REMOVED 与 RENAMED；追溯表的 69 行都有测试，抽查 5 处的文件行号与测试名都对得上 |
-| Correctness | 18/18 条需求已实现；69/69 个 Scenario 有自动化测试；1 个设计承诺缺失（C1），3 条警告 |
-| Coherence | D2、D3、D5、D6、D8、D9、D10、D15 至 D20 按设计实现；D4 依赖的「从登录页进入注册」缺失（C1）；D7 的形状不符日志未接线（W2）；代码风格与项目一致 |
+| Correctness | 18/18 条需求已实现；69/69 个 Scenario 有自动化测试；1 个设计承诺缺失（C1），4 条警告 |
+| Coherence | D2、D3、D5、D6、D8、D9、D10、D15 至 D20 按设计实现；D4 依赖的「从登录页进入注册」缺失（C1）；D7 的形状不符日志未接线（W2）；D15 的替身密码规则与真实服务不同（W4）；代码风格与项目一致 |
 
 #### 重点核对
 
@@ -329,11 +329,13 @@ The following violations were discovered by writing the tests first (before fixe
 
 - **C1 访客无法通过界面进入注册页。** `LoginForm.tsx`、`app/login/page.tsx` 没有「注册」入口，整个 `src`（非测试）没有任何链接指向 `/register`；设计 D4 写明「访客不能在页眉直接看到注册入口，只能从登录页进入」，这是 proposal 要解决的「访客无法注册」的前提。规格没有写这个入口，所以没有 Scenario 与测试发现它；e2e 全是 `page.goto('/register')`。1280 宽的登录页截图也没有注册链接。建议：先用 `/openspec-update-change add-account-registration-login` 补一条规格（登录页提供指向 `/register` 的「注册」链接，保留 `next`；注册页提供「去登录」链接）并实现，或由 owner 在 design.md 的 Decisions 里明确记录「暂不开放注册入口」。**处理结论：待 owner 决定。**
 
-#### WARNING（3）
+#### WARNING（4）
 
 - **W1 表单字段错误文字用了 11 px。** `components/form/form.module.css:46` 的 `.error` 用 `var(--text-xs)`，邮箱、验证码、密码三处校验提示都走它；docs/baseline/design.md §2.3 与 §3 写明 `text-xs` 不承载需要阅读的信息。axe 不检查字号，所以没有被发现；Baseline Compliance 没有登记这处偏离。建议改为 `var(--text-sm)`（与 `account-form.module.css` 的 `.fieldError` 一致）。**处理结论：待修。**
 - **W2 设计里的日志承诺只接了一半。** design.md D7 写「响应形状不符记一条不含正文的日志」，`client.ts` 支持 `onContractMismatch`，但 `lib/auth-api/server.ts:26` 创建客户端时没有传，生产环境里认证服务改了契约时只会表现为「服务暂时不可用」而没有任何日志；Baseline Compliance 对 arch.md §8 写的是「认证事件输出结构化日志」，而实际只有缺密钥警告与协议记录失败两种。建议在 `server.ts` 里传入回调，记 `{operation}` 一条 warn，并补一个测试。**处理结论：待修。**
 - **W3 新增依赖未登记。** `apps/web/package.json` 新增开发依赖 `@testing-library/user-event`（^14.6.15），verification.md 的「新增依赖记录」与 plan.md 都没有；arch.md §7 要求新增依赖说明用途、许可证与体积。建议补一行（用途：组件测试里模拟键盘与点击）。**处理结论：待修。**
+
+- **W4 认证服务替身的密码规则比真实服务严，且没有手动验收用的启动方式。** `testing/auth-stub/server.ts:35-41` 要求密码同时含大写、小写字母与数字，并给出「密码需要包含至少一个大写字母」这类真实服务没有的文案；真实服务的规则只是 8 至 64 位且含字母与数字（`password-rules.ts:8-13`）。规格与 design.md 的示例密码 `abc12345` 在替身上注册会被拒，所以所有 e2e 都改用 `Abc12345!`，规格里「注册成功并自动登录」的示例值没有被真正跑过；这也与 D15「按它的形状实现」不一致。另外替身只能在测试进程里启动（`startAuthStub`），仓库里没有独立启动它的命令，也没有办法给注册发验证码（`issueCode` 只能在代码里调），所以 owner 无法在本机手动点一遍注册。建议把替身的密码规则改为与 `passwordRuleError` 一致并补测试用 `abc12345`，同时加一个可独立启动、能固定发 `123456` 的启动脚本。**处理结论：待修；启动脚本是否要加，待 owner 决定。**
 
 #### SUGGESTION（6）
 
@@ -353,7 +355,7 @@ The following violations were discovered by writing the tests first (before fixe
 
 #### 最终结论
 
-1 个 CRITICAL，归档前必须处理（G2 要求 CRITICAL 为 0）；另有 3 条 WARNING、6 条 SUGGESTION。上面「未验证」的 4 项没有被当作通过。命令层面的绿灯（`make check`、`make e2e`、`validate --strict`）和 69 个 Scenario 的覆盖都已亲自确认。
+1 个 CRITICAL，归档前必须处理（G2 要求 CRITICAL 为 0）；另有 4 条 WARNING、6 条 SUGGESTION。上面「未验证」的 4 项没有被当作通过。命令层面的绿灯（`make check`、`make e2e`、`validate --strict`）和 69 个 Scenario 的覆盖都已亲自确认。
 
 ## Baseline Compliance
 
