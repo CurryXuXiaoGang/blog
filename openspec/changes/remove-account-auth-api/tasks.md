@@ -31,4 +31,4 @@
 
 - 归档用 /openspec-archive-change：主规格同步 18 条 REMOVED 与 2 条 ADDED。
 - 合并后在本地库执行 `make migrate`，确认升级到 0005、账号表消失。
-- arch.md v1.1 的 12 项修订与 4.2 的 Purpose 手改均已于 2026-12-21 获 owner 批准；实际改动仍随 PR 评审。
+- arch.md v1.1 的 12 项修订与 4.2 的 Purpose 手改均已于 2026-12-21 获 owner 批准，第 13 项（§3 认证客户端例外，verify 的 S5）于 verify 之后同日获批；实际改动仍随 PR 评审。

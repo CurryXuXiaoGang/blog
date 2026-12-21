@@ -163,7 +163,7 @@ D1、D2、D3（通用部分与测试保留）、D4（5 个场景各有测试，�
 | S2 | tasks.md 4.2 与 D13 要求 Purpose「逐字一致」，D13 内层引号是『我的秘书』，主规格 Purpose 用「我的秘书」。 | 不修。apply 的 Ruling 已记录，与主规格其余文字一致；仅引号样式不同。 |
 | S3 | `test_迁移0005__回滚往返` 只断言四张表存在且为空，不断言列、索引与 0004 一致；D5 写的是「结构与 0004 完成时相同」。 | 不修。本次已用结构指纹人工核对（79 项、md5 一致），结论成立；若日后再写回滚测试，可以加结构比对。 |
 | S4 | plan Task 9 与 tasks.md 4.3 的 grep 预期漏列了 `test_account_removed.py`（它合法地含 `/api/v1/auth/` 路径）。 | 不修。apply 的 Ruling 已记录，按实际命中判定。 |
-| S5 | arch.md §3「前端」第一条写「所有后端调用经 `lib/` 里**生成的**接口客户端」，v1.1 的 §7 又写「认证客户端是手写的（`apps/web/src/lib/auth-api/`），不是生成的接口客户端」。二者并存，§3 没标例外。v1.0 时站点的认证客户端就是手写的，不是本 change 引入。 | 留给 owner 在 PR 评审 arch.md 时决定：可在 §3 该条后加「（调用『我的秘书』认证服务的 `lib/auth-api/` 除外，见 §7）」，或接受现状。 |
+| S5 | arch.md §3「前端」第一条写「所有后端调用经 `lib/` 里**生成的**接口客户端」，v1.1 的 §7 又写「认证客户端是手写的（`apps/web/src/lib/auth-api/`），不是生成的接口客户端」。二者并存，§3 没标例外。v1.0 时站点的认证客户端就是手写的，不是本 change 引入。 | 已处理：owner 2026-12-21 答复「补」，提交 `1a8c987` 在 arch.md §3 该条后补了「认证客户端（`lib/auth-api/`，调用「我的秘书」账号服务）除外，它是手写的，见 §7」，design.md 基线修订清单同步为第 13 项。 |
 
 #### 对 apply 报告里 5 条 Minor 的看法
 
@@ -204,14 +204,21 @@ D1、D2、D3（通用部分与测试保留）、D4（5 个场景各有测试，�
 | arch.md §5 测试不得访问真实 AWS 与外部服务 | `boto3` 已删，后端没有任何外部调用；`make e2e` 的站点端用 auth stub | 符合 |
 | arch.md §8 发布：PR 过 `make check`；迁移先于应用部署 | 上面第一行；没有已部署环境 | 符合 |
 | arch.md §10 proposal Impact 追加项 | proposal.md 的 Impact 逐项回答 | 符合 |
-| arch.md v1.1 的 12 项修订与 design.md 清单一致 | 对照 `git diff 010fa1b HEAD -- docs/baseline/arch.md`：版本、SES 行、Region、`make dev` 行、测试要求、`core/` 说明、个人数据末句、argon2 条、§7 账号条、§8 告警、已确认的默认值、遗留事项三条，12 项措辞都与清单一致；`grep -nE "argon2\|MAIL_BACKEND" docs/baseline/arch.md` 无输出 | 符合；§3 第 133 行与 §7 的措辞见 S5（建议，留给 owner） |
+| arch.md v1.1 的 12 项修订与 design.md 清单一致 | 对照 `git diff 010fa1b HEAD -- docs/baseline/arch.md`：版本、SES 行、Region、`make dev` 行、测试要求、`core/` 说明、个人数据末句、argon2 条、§7 账号条、§8 告警、已确认的默认值、遗留事项三条，12 项措辞都与清单一致；`grep -nE "argon2\|MAIL_BACKEND" docs/baseline/arch.md` 无输出 | 符合；§3 第 133 行与 §7 的措辞（S5）已按 owner 答复补了例外，见 `1a8c987`，清单第 13 项 |
 | 文档里没有残留对已删接口的说明 | 在 `apps/api`、`scripts`、`docs`、`README.md`、`docker-compose.yml`、`Makefile`、`.github` 搜 `argon2`、`MAIL_BACKEND`、`SES_`、`/auth/`、`/users/me`、`/legal/`、`password hash` 等，只剩：日志脱敏的 argon2 用例、`test_account_removed.py` 的 10 个 404 路径、`test_config.py` 与 `test_compose_consistency.py` 的遗留变量断言、0002–0005 迁移里的表名 | 符合 |
 | prod.md §8 AC、BR-7 到 BR-9 | 本 change 不新增需要登录的功能与个人数据，只减少个人数据；prod.md 的「注册方式……落点见 arch.md §7」仍然成立 | 不适用 / 符合 |
 | 主规格 `account` 的 Purpose 手改（D13，与 CLAUDE.md 规则 5 字面冲突） | `git diff 010fa1b HEAD -- openspec/specs` 只改 Purpose 一行；D13 与 G1 提交 `04e709f` 记录 owner 2026-12-21 批准；`openspec validate account --strict` 通过（含在 `check.sh` 里）；主规格里 18 条被删需求的原文与 delta 的 REMOVED 名称逐字一致，要等归档才会同步 | 例外已获批准，无未批准的偏离 |
 | CLAUDE.md 规则 6：不改生成与内置文件；本仓库内不动其他 change | `git diff --stat 010fa1b HEAD -- .agents .sdd .claude .gitleaks.toml .github` 无输出；`openspec/` 下只有本 change 目录与主规格 Purpose | 符合 |
 
-**结论：Baseline Compliance 没有未批准的偏离。** 唯一需要 owner 看一眼的是 S5（arch.md §3 与 §7 对「手写认证客户端」的措辞），不构成偏离。
+**结论：Baseline Compliance 没有未批准的偏离。** S5（arch.md §3 与 §7 对「手写认证客户端」的措辞）不构成偏离，已于 2026-12-21 按 owner 答复补进 §3（`1a8c987`）。
 
 ## Human Acceptance
 
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
+
+- 验收人与 review 人：owner（curryxu）
+- 时间：2026-12-21
+- 依据：owner 在 Orca item「博客上线前准备」上对 verify 结论的答复。问「review 和验收的结论是？」答「都通过，进 G3（归档、push、开 PR）」；问「S5：在 arch.md §3 那条后面补一句『认证客户端除外』吗？」答「补」。
+- 步骤：owner 按 verify 汇报里的阅读顺序 review 关键文件——本文件的 OpenSpec Verify 与 Baseline Compliance、`docs/baseline/arch.md` 的 v1.1 修订、迁移 `20261221_0005_drop_account_tables.py`、delta 规格 `specs/account/spec.md`、主规格 `account` 的 Purpose、后端骨架（`main.py`、`router.py`、`models.py`、`core/config.py`）、新增的 Scenario 测试、依赖与脚本的小 diff。
+- 结论：关键文件 review 与验收均通过，可进入 G3。S5 已按 owner 答复补进 arch.md（提交 `1a8c987`）。
+- 部署后步骤：合并后在本地库执行 `make migrate`，确认升级到 0005、账号表消失；已留在 tasks.md 的 Workflow follow-up。
