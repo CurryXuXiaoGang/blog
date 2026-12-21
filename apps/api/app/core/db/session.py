@@ -15,7 +15,7 @@ from app.core.config import Settings
 
 def create_session_factory(settings: Settings) -> async_sessionmaker[AsyncSession]:
     # engine is lazy; connections are established on first use, not at factory creation
-    # hide_parameters keeps bound values (password hash, nickname) out of DBAPIError messages
+    # hide_parameters keeps bound values out of DBAPIError messages
     engine = create_async_engine(settings.database_url, echo=False, hide_parameters=True)
     return async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
