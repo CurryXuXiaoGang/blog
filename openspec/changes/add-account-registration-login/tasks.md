@@ -11,7 +11,7 @@
 - [x] 2.1 实现 /login 页与登录动作：显式标签的表单、就地错误与保留输入、显示密码、空输入拦截，样式按设计基线 v1.1（Req: 邮箱密码登录、登录失败的提示、认证请求来源限流；Verify: Vitest 覆盖登录成功、邮箱大小写与空格、显示与隐藏密码、空输入不发请求、密码错误与未注册邮箱文案逐字一致、锁定提示、替身返回 429 时的限流提示；Playwright 登录后访问 /account 显示昵称）
 - [x] 2.2 实现 `next` 校验与登录、注册后的去向，已登录用户访问 /login 与 /register 时跳走（Req: 登录后的去向；Verify: Vitest 的 `next` 校验函数覆盖站外地址、双斜杠、缺失；Playwright 覆盖回到来源页与已登录访问被带走）
 
-- [ ] 2.3 在登录页加「还没有账号？去注册」入口并保留 `next`，注册页的「去登录」同样保留 `next`（Req: 登录页与注册页互通；Verify: Vitest 断言链接地址含编码后的 `next`、不合法的 `next` 不被带过去；Playwright 从 /login?next=%2Faccount 点入口到 /register?next=%2Faccount，注册成功后回到 /account）
+- [x] 2.3 在登录页加「还没有账号？去注册」入口并保留 `next`，注册页的「去登录」同样保留 `next`（Req: 登录页与注册页互通；Verify: Vitest 断言链接地址含编码后的 `next`、不合法的 `next` 不被带过去；Playwright 从 /login?next=%2Faccount 点入口到 /register?next=%2Faccount，注册成功后回到 /account）
 
 ## 3. 注册
 

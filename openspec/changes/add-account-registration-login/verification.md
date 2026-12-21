@@ -144,6 +144,32 @@ x-middleware-rewrite: /service-unavailable
 - 整枝评审（最强模型）发现：C1 发送验证码成功提示缺「（可能在垃圾邮件里）」，测试正则过松；I1 `proxy.ts` 对每个请求都读取认证配置，`make dev` 缺 `AUTH_API_BASE_URL` 时公开页面也 500；I2 `waitForTimeout(500)`；I3 过期的 `test.fixme` 注释。修复波一并处理，并加了 `proxy.test.ts`（缺 `AUTH_API_BASE_URL` 时公开页面放行、跨站 POST 仍是 403）。
 - 整理本表时发现 Task 7 的部分测试标题混入了日文假名与异体字，名称对不上规格，已统一改为简体中文（`b12a94b`，只改标题，不改断言）。
 
+### 第 1 次 verify 之后的修复记录（2026-12-21）
+
+owner 在 Orca item「博客网站：注册登录界面」上的答复（2026-12-21）：C1「可以，补上」并批准 G1；4 条警告「都修」；S1、S3、S4、S6「按建议」顺手修，S2 验收时看，S5 以后再说。规格与设计的补充经 `/openspec-update-change` 提交（`7e6f711`，docs(spec)），G1 重新通过（`3a37c5b`）。实现按 superpowers:subagent-driven-development（修复轮 A：界面；修复轮 B：服务端与替身）加 TDD，每轮各一次任务评审。
+
+| 项 | 处理 | 提交 | 证据 |
+|---|---|---|---|
+| C1 登录页缺注册入口 | 登录页表单下方加「还没有账号？去注册」，链接带编码后的合法 `next`，不合法或缺失时不带；注册页「去登录」保留 `next`（需求「登录页与注册页互通」、tasks 2.3） | `9293cbb` | Vitest：`LoginForm.test.tsx`、`app/login/page.test.tsx`（`https://evil.example/`、`//evil.example` 都落到 `/register`）、`RegisterForm.test.tsx`；Playwright：`login.spec.ts` 两条（从 `/login?next=%2Faccount` 点入口、走完注册、回到 `/account`；无 `next` 时点入口到 `/register`） |
+| W1 字段错误文字 11px | 字段错误的字号 `--text-xs` → `--text-sm` | `6f72d2b` | `styles/form-style.test.ts`（两份表单 CSS 不得再用 `--text-xs`，字段错误规则用 `--text-sm`） |
+| S1 输入框聚焦阴影 | 去掉 `box-shadow` 及其过渡项，聚焦环仍由 `outline` 提供 | `6f72d2b`、`9f186fa` | 同上样式守卫，另对 `account-form.module.css` 守卫；往 CSS 临时注入 `box-shadow: 0 0 0 1px red;` 时守卫失败（红），恢复后通过；`a11y.spec.ts`、`keyboard.spec.ts`、`layout.spec.ts` 仍绿 |
+| W2 契约不符没有日志 | `getAuthApi()` 接上 `onContractMismatch`，只记一条 `auth_api_contract_mismatch`，字段仅操作名 | `c37c276` | `lib/auth-api/server.test.ts`：登录响应体为 `{}` 时客户端返回 `unavailable`，日志恰一条，且不含响应体内容、令牌与服务密钥的值 |
+| S3 生产日志不传密钥值 | 新增 `lib/logging/server-logger.ts` 的 `getServerLogger()`，把服务密钥的值交给脱敏；`server.ts`、`register.ts` 都改用它；密钥仍只在 `lib/config/env.ts` 读取（`getServiceKey()`） | `c37c276` | `lib/logging/server-logger.test.ts`（3 条：配置了密钥时脱敏、未配置时可用）；`boundaries.test.ts` 仍绿 |
+| S4 缺 `SITE_ORIGIN` 无提示 | 生产环境缺 `SITE_ORIGIN` 时，在第一个非安全请求处记一条警告（每进程至多一次，不含任何值，非生产不记） | `c37c276` | `proxy.test.ts`：S4 三条（首个非安全请求一条、多次请求仍一条、非生产零条） |
+| W3 依赖记录缺 `@testing-library/user-event` | 登记用途、许可证、体积、直接依赖 | `7e6f711` | 见上方「新增依赖记录」第三行；plan.md 同步 |
+| W4 替身与独立启动命令 | W4a：替身密码规则与真实服务一致（8 至 64 位、字母与数字各至少一个）；W4b：`pnpm --dir apps/web stub:auth`，监听 `127.0.0.1:4101`，任意邮箱固定验证码 `123456`，每个请求打一行（服务密钥与令牌只显示 `[set]`/`[absent]`，访客 IP 头显示值），收到 SIGINT 或 SIGTERM 干净退出；不新增依赖，不加 make 目标 | `dfa9655`、`86f28b4` | `testing/auth-stub/server.test.ts`（`abc12345` 通过、纯字母、纯数字、7 位、65 位各自的提示）；`testing/auth-stub/cli.test.ts`（启动子进程，发码、注册返回 201 与令牌形状，输出不含密钥与令牌，SIGTERM 后退出码 0） |
+| S6 Test Strategy 与实际测试不一致 | design.md 的 Test Strategy 改为与实际测试一致，并加「登录页与注册页互通」一行 | `7e6f711` | design.md Test Strategy 表 |
+| S2、S5 | 按 owner 答复不改（S2 由 owner 验收时看，S5 以后再说） | — | — |
+
+任务评审：修复轮 A 一次修复轮（缺少对 `account-form.module.css` 的 `box-shadow` 守卫，以及 e2e 无 `next` 用例补点击跳转），复评通过；修复轮 B 一次通过，没有 Critical、Important。遗留小项：`proxy.test.ts` 的 S4 用例末尾没有恢复 `NODE_ENV` 与间谍（vitest 每个测试文件独立进程，当前无影响）。
+
+#### 绿灯（第 2 轮修复后，代码最后提交 `86f28b4`；本节之后只有 docs(spec) 提交）
+
+- `make check`（不加环境变量前缀）：退出码 0。pytest **237 passed**；Vitest **50 个文件、422 个测试全部通过**；ESLint、Prettier、`tsc --noEmit`、ruff、mypy 通过；`next build` 通过；`docker build -t curryxu-api:local apps/api` 成功。
+- `make e2e`（不加 `POSTGRES_PORT`，端口无冲突）：**119 passed（44.5 s）**，退出码 0（原 117 条加 C1 的 2 条），compose 栈已拆除。
+- `openspec validate add-account-registration-login --strict`：valid；`.sdd/scripts/check.sh`：4 项通过、`validate --archived` 3 项通过。
+- 截图：重新截取 `/login?next=%2Faccount` 的浅色与深色（1280 宽，新入口可见），存在 `.superpowers/reports/shot-login-light-1280.png` 与 `shot-login-dark-1280.png`。
+
 ### 基线自检（design.md Baseline Compliance 表）
 
 | 基线条款 | 检查方式与结果 |
@@ -163,6 +189,7 @@ x-middleware-rewrite: /service-unavailable
 - 「日志不含凭据」在端到端层无法读取 `webServer` 的标准输出，由 Task 3 的 `logger.test.ts`（含服务密钥的值）与 `credentials.spec.ts` 的页面与脚本检查分别覆盖。
 - 规格要求的「15 到 17 秒」窗口（`resilience.spec.ts`）按规格原文测量，重负载环境下有偶发超时的可能。
 - `make dev` 要用账号页（登录、注册、账号、协议）必须自己导出 `AUTH_API_BASE_URL`（替身或其他服务）；公开页面不依赖它（`proxy.test.ts`）。`scripts/dev.sh` 没有默认值，避免开发时误连线上服务。
+- 本机手动验收（第 1 次 verify 的 W4）：终端 1 运行 `pnpm --dir apps/web stub:auth`；终端 2 运行 `AUTH_API_BASE_URL=http://127.0.0.1:4101/api SITE_ORIGIN=http://localhost:3000 pnpm --dir apps/web dev`（另加 `AUTH_API_SERVICE_KEY=<至少 32 位>` 才能在替身终端看到发送验证码、注册、登录三类请求的服务密钥头标成 `[set]`），打开 `http://localhost:3000/login`。注册时验证码填 `123456`，密码用字母加数字（如 `abc12345`）。
 - 部署前需要 owner 配置 `AUTH_API_BASE_URL`、`AUTH_API_SERVICE_KEY`、`SITE_ORIGIN`、`TRUSTED_PROXY_HOPS`，部署后用真实邮箱完整走一遍（tasks.md 的 Workflow follow-up）。
 
 ### Prove-It-Fails Evidence
