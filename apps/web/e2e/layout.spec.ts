@@ -5,6 +5,7 @@
  * cookies are present, though unauthenticated visits skip the API call).
  */
 import { test, expect } from './support/stub'
+import { makeSessionCookies } from './support/session'
 
 /** Left-edge of the site-name link in the header. */
 async function siteNameX(page: Parameters<Parameters<typeof test>[2]>[0]['page']) {
@@ -96,26 +97,7 @@ test('页面正文与页眉对齐 / 其他页面同样对齐 — /account 1280 �
   await page.setViewportSize({ width: 1280, height: 800 })
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
   const tokens = stub.mintTokens('alice@example.com', { accessSec: 3600, refreshSec: 86400 })
-  await page.context().addCookies([
-    {
-      name: 'cx_access_token',
-      value: tokens.accessToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax',
-    },
-    {
-      name: 'cx_refresh_token',
-      value: tokens.refreshToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax',
-    },
-  ])
+  await page.context().addCookies(makeSessionCookies(tokens.accessToken, tokens.refreshToken))
   await page.goto('/account')
 
   const snX = await siteNameX(page)

@@ -108,3 +108,77 @@ describe('协议页面 / 正文含脚本时被移除', () => {
     }
   })
 })
+
+describe('协议页面 / 表格滚动容器包装', () => {
+  it('单个表格被包装恰好一次', () => {
+    const html =
+      '<table><thead><tr><th>列</th></tr></thead><tbody><tr><td>值</td></tr></tbody></table>'
+    const result = sanitizeLegalHtml(html)
+    // The wrapper must be present exactly once.
+    expect(result).toContain('<div data-table-scroll=""><table>')
+    expect(result).toContain('</table></div>')
+    // Not double-wrapped.
+    expect(result).not.toContain('<div data-table-scroll=""><div data-table-scroll="">')
+    expect((result.match(/<div data-table-scroll="">/g) ?? []).length).toBe(1)
+  })
+
+  it('空表格 <table></table> 产生合法输出', () => {
+    const result = sanitizeLegalHtml('<table></table>')
+    expect(result).toBe('<div data-table-scroll=""><table></table></div>')
+  })
+
+  it('多个表格各自获得独立的包装容器', () => {
+    const html = '<table><tr><td>A</td></tr></table><p>段落</p><table><tr><td>B</td></tr></table>'
+    const result = sanitizeLegalHtml(html)
+    expect((result.match(/<div data-table-scroll="">/g) ?? []).length).toBe(2)
+    expect((result.match(/<\/table><\/div>/g) ?? []).length).toBe(2)
+  })
+
+  it('嵌套表格：每个 table 元素各有一个包装，输出合法', () => {
+    // sanitize-html allows nested tables since both table and td are in ALLOWED_TAGS.
+    const html =
+      '<table><tbody><tr><td><table><tbody><tr><td>内层</td></tr></tbody></table></td></tr></tbody></table>'
+    const result = sanitizeLegalHtml(html)
+    // Each <table> tag gets a wrapper.
+    expect((result.match(/<div data-table-scroll="">/g) ?? []).length).toBe(2)
+    expect((result.match(/<\/table><\/div>/g) ?? []).length).toBe(2)
+    // Result must contain the inner cell text.
+    expect(result).toContain('内层')
+  })
+
+  it('SECURITY: 用户注入的 <div data-table-scroll> 在 sanitize-html 阶段被移除', () => {
+    // div is not in ALLOWED_TAGS — sanitize-html strips it before post-processing.
+    const result = sanitizeLegalHtml('<div data-table-scroll="x"><p>注入段落</p></div>')
+    // After sanitize-html, div is gone; after post-processing, no table so no wrapper is added.
+    // The injected data-table-scroll must NOT appear — only post-processing adds that attribute.
+    expect(result).not.toContain('<div data-table-scroll="x">')
+    expect(result).not.toContain('data-table-scroll="x"')
+    // The inner paragraph text survives (sanitize-html keeps text even when stripping the wrapper tag).
+    expect(result).toContain('<p>注入段落</p>')
+  })
+
+  it('SECURITY: table 上的 data-table-scroll 属性在 sanitize-html 阶段被剥除', () => {
+    // allowedAttributes only permits a[href] — data-* on table is stripped.
+    // Post-processing then adds data-table-scroll="" (empty string) from the sanitizer itself.
+    const result = sanitizeLegalHtml(
+      '<table data-table-scroll="attacker"><tr><td>内容</td></tr></table>',
+    )
+    // The attacker value must not survive.
+    expect(result).not.toContain('data-table-scroll="attacker"')
+    // The post-processor wrapper is present with an empty string value.
+    expect(result).toContain('<div data-table-scroll=""><table>')
+    expect(result).toContain('内容')
+  })
+
+  it('SECURITY: 现有 XSS 场景经过包装后仍然安全', () => {
+    // Nested XSS attempt inside a table — sanitize-html strips the script before wrapping.
+    const result = sanitizeLegalHtml(
+      '<table><tr><td><script>alert(1)</script>正常内容</td></tr></table>',
+    )
+    expect(result).not.toContain('script')
+    expect(result).not.toContain('alert(1)')
+    expect(result).toContain('正常内容')
+    // Table still gets its wrapper.
+    expect(result).toContain('<div data-table-scroll="">')
+  })
+})

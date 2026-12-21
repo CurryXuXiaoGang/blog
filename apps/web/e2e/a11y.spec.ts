@@ -8,39 +8,8 @@
  */
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect } from './support/stub'
+import { loginAs } from './support/session'
 import type { Page } from '@playwright/test'
-import type { AuthStub } from '../src/testing/auth-stub/server'
-
-// Cookie helper used throughout — plants session tokens directly into the browser context.
-function makeCookies(accessToken: string, refreshToken: string) {
-  return [
-    {
-      name: 'cx_access_token',
-      value: accessToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax' as const,
-    },
-    {
-      name: 'cx_refresh_token',
-      value: refreshToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax' as const,
-    },
-  ]
-}
-
-/** Plant valid session cookies so the page renders in the logged-in state. */
-async function setupLoggedIn(page: Page, stub: AuthStub): Promise<void> {
-  stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
-  const tokens = stub.mintTokens('alice@example.com', { accessSec: 3600, refreshSec: 86400 })
-  await page.context().addCookies(makeCookies(tokens.accessToken, tokens.refreshToken))
-}
 
 /**
  * Run axe on the current page and assert:
@@ -116,7 +85,7 @@ test.describe('认证页面的外观与小屏表现 / 浅色外观下的对比�
   })
 
   test('/account（已登录）', async ({ page, stub }) => {
-    await setupLoggedIn(page, stub)
+    await loginAs(page, stub)
     await page.goto('/account')
     await assertPageProps(page, LIGHT_BG, '/account 浅色')
     await assertAxe(page, '/account 浅色')
@@ -164,7 +133,7 @@ test.describe('认证页面的外观与小屏表现 / 深色外观下的对比�
   })
 
   test('/account（已登录）', async ({ page, stub }) => {
-    await setupLoggedIn(page, stub)
+    await loginAs(page, stub)
     await page.goto('/account')
     await assertPageProps(page, DARK_BG, '/account 深色')
     await assertAxe(page, '/account 深色')

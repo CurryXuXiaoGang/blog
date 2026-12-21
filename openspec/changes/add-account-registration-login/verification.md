@@ -95,7 +95,43 @@ Result: **1 failed** — `/legal/terms 宽表格在自己的容器内滚动`; `s
 
 **Restore**: Reverted `sanitize.ts`. All 5 responsive tests → passed.
 
-#### Break 3 — html[lang] (layout.tsx)
+#### Break 3 — page background color (a11y.spec.ts)
+
+**Break**: Temporarily changed `LIGHT_BG` in `e2e/a11y.spec.ts` from `'rgb(247, 248, 248)'` to `'rgb(0, 0, 0)'`.
+
+Command: `make e2e E2E_ARGS="e2e/a11y.spec.ts"`
+
+Result (excerpt):
+```
+Error: /login 浅色: background-color
+expect(locator).toHaveCSS(expected) failed
+Locator:  locator('html')
+Expected: "rgb(0, 0, 0)"
+Received: "rgb(247, 248, 248)"
+```
+All 5 light-scheme tests failed on the `background-color` check.
+
+**Restore**: Reverted `a11y.spec.ts`. Confirmed `git status` — `login/page.tsx` unmodified.
+
+#### Break 4 — single h1 per page (a11y.spec.ts)
+
+**Break**: Added a second `<h1>多余的 h1</h1>` to `src/app/login/page.tsx`.
+
+Command: `make e2e E2E_ARGS="e2e/a11y.spec.ts"`
+
+Result (excerpt):
+```
+Error: /login 浅色: must have exactly one h1
+expect(locator).toHaveCount(expected) failed
+Locator:  locator('h1')
+Expected: 1
+Received: 2
+```
+Both `/login` light and dark tests failed on the `toHaveCount(1)` check.
+
+**Restore**: Reverted `login/page.tsx`. Confirmed `git status` — no scratch changes remain.
+
+#### Break 5 — html[lang] (layout.tsx)
 
 **Break**: Changed `<html lang="zh-CN">` to `<html lang="en">` in `src/app/layout.tsx`.
 

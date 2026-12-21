@@ -8,6 +8,7 @@
  * is absent or does not match SITE_ORIGIN (http://localhost:3100).
  */
 import { test, expect } from './support/stub'
+import { makeSessionCookies } from './support/session'
 
 // ─── 跨站登录请求 ─────────────────────────────────────────────────────────────
 
@@ -37,26 +38,7 @@ test('跨站写请求被拒绝 / 跨站退出请求', async ({ page, stub }) => 
   // Plant a valid session directly.
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
   const tokens = stub.mintTokens('alice@example.com', { accessSec: 3600, refreshSec: 86400 })
-  await page.context().addCookies([
-    {
-      name: 'cx_access_token',
-      value: tokens.accessToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax',
-    },
-    {
-      name: 'cx_refresh_token',
-      value: tokens.refreshToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax',
-    },
-  ])
+  await page.context().addCookies(makeSessionCookies(tokens.accessToken, tokens.refreshToken))
 
   // Attempt cross-site logout via the browser context's request (shares cookies).
   const response = await page.context().request.fetch('/account', {

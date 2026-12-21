@@ -8,33 +8,10 @@
  * to avoid having to go through the login UI.
  */
 import { test, expect } from './support/stub'
+import { makeSessionCookies } from './support/session'
 
 const ACCOUNT_PATH = '/account'
 const LOGIN_PATH = '/login'
-
-// Cookie builder used throughout this file.
-function makeCookies(accessToken: string, refreshToken: string) {
-  return [
-    {
-      name: 'cx_access_token',
-      value: accessToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax' as const,
-    },
-    {
-      name: 'cx_refresh_token',
-      value: refreshToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax' as const,
-    },
-  ]
-}
 
 // ─── 访问令牌过期后无感续期 ───────────────────────────────────────────────────
 
@@ -42,7 +19,7 @@ test('登录态保持与续期 / 访问令牌过期后无感续期', async ({ pa
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
   // Plant an already-expired access token + valid refresh token.
   const tokens = stub.mintTokens('alice@example.com', { accessSec: -60, refreshSec: 86400 })
-  await page.context().addCookies(makeCookies(tokens.accessToken, tokens.refreshToken))
+  await page.context().addCookies(makeSessionCookies(tokens.accessToken, tokens.refreshToken))
 
   await page.goto(ACCOUNT_PATH)
 
@@ -59,7 +36,7 @@ test('登录态保持与续期 / 续期时更换刷新令牌', async ({ page, st
   // First renewal: expired access + R1.
   const tokens1 = stub.mintTokens('alice@example.com', { accessSec: -60, refreshSec: 86400 })
   const r1 = tokens1.refreshToken
-  await page.context().addCookies(makeCookies(tokens1.accessToken, r1))
+  await page.context().addCookies(makeSessionCookies(tokens1.accessToken, r1))
 
   await page.goto(ACCOUNT_PATH)
   await expect(page.locator('main')).toContainText('alice')
@@ -113,7 +90,7 @@ test('登录态保持与续期 / 续期时更换刷新令牌', async ({ page, st
 test('登录态保持与续期 / 刷新令牌被拒绝', async ({ page, stub }) => {
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!' })
   const tokens = stub.mintTokens('alice@example.com', { accessSec: -60, refreshSec: 86400 })
-  await page.context().addCookies(makeCookies(tokens.accessToken, tokens.refreshToken))
+  await page.context().addCookies(makeSessionCookies(tokens.accessToken, tokens.refreshToken))
 
   // Revoke all tokens (simulates password reset or account suspension).
   stub.revokeAll()
@@ -138,7 +115,7 @@ test('登录态保持与续期 / 刷新令牌被拒绝', async ({ page, stub }) 
 test('登录态保持与续期 / 续期时网络失败不退出登录', async ({ page, stub }) => {
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
   const tokens = stub.mintTokens('alice@example.com', { accessSec: -60, refreshSec: 86400 })
-  await page.context().addCookies(makeCookies(tokens.accessToken, tokens.refreshToken))
+  await page.context().addCookies(makeSessionCookies(tokens.accessToken, tokens.refreshToken))
 
   // Network failure on refresh → proxy returns 503 instead of clearing session.
   stub.failAll('refresh', { network: true })

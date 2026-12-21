@@ -10,6 +10,7 @@
  * by Task 3's log-sanitisation tests.
  */
 import { test, expect } from './support/stub'
+import { makeSessionCookies } from './support/session'
 import { E2E_SERVICE_KEY } from './support/constants'
 
 // ─── 访客自带的转发头不被采信 ─────────────────────────────────────────────────
@@ -91,26 +92,7 @@ test('认证请求来源限流 / 续期与取当前用户不带服务密钥', as
   stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
   // Expired access token + valid refresh → proxy will call refresh then me.
   const tokens = stub.mintTokens('alice@example.com', { accessSec: -60, refreshSec: 86400 })
-  await page.context().addCookies([
-    {
-      name: 'cx_access_token',
-      value: tokens.accessToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax',
-    },
-    {
-      name: 'cx_refresh_token',
-      value: tokens.refreshToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax',
-    },
-  ])
+  await page.context().addCookies(makeSessionCookies(tokens.accessToken, tokens.refreshToken))
 
   // Provide XFF so that if the code mistakenly forwarded it, we would see it.
   await page.setExtraHTTPHeaders({ 'X-Forwarded-For': '198.51.100.9, 203.0.113.7' })

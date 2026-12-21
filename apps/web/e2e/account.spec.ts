@@ -5,6 +5,7 @@
  * and resets it before each test.
  */
 import { test, expect } from './support/stub'
+import { makeSessionCookies } from './support/session'
 
 const ACCOUNT_PATH = '/account'
 const LOGIN_PATH = '/login'
@@ -130,27 +131,7 @@ test('续期时网络失败不退出登录（503）', async ({ page, stub }) => 
   const tokens = stub.mintTokens('alice@example.com', { accessSec: -100, refreshSec: 86400 })
 
   // Plant cookies directly in the browser context
-  const cookies = [
-    {
-      name: 'cx_access_token',
-      value: tokens.accessToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax' as const,
-    },
-    {
-      name: 'cx_refresh_token',
-      value: tokens.refreshToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax' as const,
-    },
-  ]
-  await page.context().addCookies(cookies)
+  await page.context().addCookies(makeSessionCookies(tokens.accessToken, tokens.refreshToken))
 
   // Make refresh network-fail
   stub.failAll('refresh', { network: true })

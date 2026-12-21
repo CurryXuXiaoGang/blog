@@ -6,37 +6,8 @@
  * and resets it before each test.
  */
 import { test, expect } from './support/stub'
+import { loginAs } from './support/session'
 import type { Page } from '@playwright/test'
-import type { AuthStub } from '../src/testing/auth-stub/server'
-
-function makeCookies(accessToken: string, refreshToken: string) {
-  return [
-    {
-      name: 'cx_access_token',
-      value: accessToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax' as const,
-    },
-    {
-      name: 'cx_refresh_token',
-      value: refreshToken,
-      domain: 'localhost',
-      path: '/',
-      httpOnly: true,
-      secure: true,
-      sameSite: 'Lax' as const,
-    },
-  ]
-}
-
-async function setupLoggedIn(page: Page, stub: AuthStub): Promise<void> {
-  stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
-  const tokens = stub.mintTokens('alice@example.com', { accessSec: 3600, refreshSec: 86400 })
-  await page.context().addCookies(makeCookies(tokens.accessToken, tokens.refreshToken))
-}
 
 /** Assert the page has no horizontal scrollbar at the current viewport. */
 async function assertNoHorizontalScroll(page: Page, label: string): Promise<void> {
@@ -67,7 +38,7 @@ test.describe('认证页面的外观与小屏表现 / 320px 宽度下没有横�
   })
 
   test('/account（已登录）— 320px 无横向滚动', async ({ page, stub }) => {
-    await setupLoggedIn(page, stub)
+    await loginAs(page, stub)
     await page.goto('/account')
     await assertNoHorizontalScroll(page, '/account 320px')
   })

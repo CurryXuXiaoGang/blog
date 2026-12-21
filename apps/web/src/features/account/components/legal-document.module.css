@@ -27,7 +27,6 @@
    instead of compressing columns to fit the available width. */
 .body [data-table-scroll] {
   overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
 }
 
 /* Table at natural content width inside the scroll container. */
