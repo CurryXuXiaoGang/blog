@@ -27,7 +27,7 @@ export function sanitizeLegalHtml(html: string): string {
   const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)
   const content = bodyMatch ? (bodyMatch[1] ?? '') : html
 
-  return sanitizeHtml(content, {
+  const sanitized = sanitizeHtml(content, {
     allowedTags: [...ALLOWED_TAGS],
     allowedAttributes: {
       a: ['href'],
@@ -38,4 +38,12 @@ export function sanitizeLegalHtml(html: string): string {
       h1: 'h2',
     },
   })
+
+  // Wrap each table in a scroll container so wide tables scroll within their own
+  // container rather than causing a page-level horizontal scrollbar (design.md §8.4).
+  // The wrapper div is added after sanitization so it is not subject to the allowedTags
+  // filter; the data-table-scroll attribute is styled by legal-document.module.css.
+  return sanitized
+    .replace(/<table>/g, '<div data-table-scroll=""><table>')
+    .replace(/<\/table>/g, '</table></div>')
 }

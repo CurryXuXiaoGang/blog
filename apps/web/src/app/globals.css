@@ -93,6 +93,15 @@ textarea {
   min-width: var(--space-6);
 }
 
+/* Honour reduced-motion system preference by collapsing all motion tokens to 0 (D15).
+   tokens.css must not be edited, so the override lives here. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+  }
+}
+
 /* Main content container: mirrors header .inner so body text left-edges align (D18). */
 main {
   max-width: var(--container-max);

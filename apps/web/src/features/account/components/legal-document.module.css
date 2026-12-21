@@ -21,12 +21,17 @@
   color: var(--fg-reading);
 }
 
-/* Tables in legal text must scroll horizontally inside their own container
-   so narrow viewports (320 px) never trigger a page-level horizontal scrollbar. */
-.body table {
-  display: block;
+/* Scroll container injected by sanitizeLegalHtml around each table.
+   The div is the scroll container so the table retains normal display and
+   Chrome's table layout algorithm can expand to its natural min-content width
+   instead of compressing columns to fit the available width. */
+.body [data-table-scroll] {
   overflow-x: auto;
-  width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Table at natural content width inside the scroll container. */
+.body [data-table-scroll] table {
   border-collapse: collapse;
 }
 

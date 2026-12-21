@@ -111,7 +111,8 @@
 
 .fieldError {
   font-size: var(--text-sm);
-  color: var(--danger);
+  /* Why: --danger has ~3.55:1 contrast, below WCAG AA; --danger-text gives 5.88:1 (design.md §7). */
+  color: var(--danger-text);
 }
 
 /* ─── Success notice ─────────────────────────────────────────────────────── */
@@ -128,7 +129,8 @@
 
 .suggestLoginLink {
   font-size: var(--text-sm);
-  color: var(--accent);
+  /* Why: --accent has ~4.16:1 contrast, below WCAG AA; --accent-text gives 5.41:1 (design.md §7). */
+  color: var(--accent-text);
 }
 
 /* ─── Visually hidden but accessible ────────────────────────────────────── */
