@@ -16,9 +16,11 @@ import re
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute, APIRouter
+from pydantic import BaseModel
 
 from app.core.config import Settings
 from app.core.openapi import operation_id
+from app.core.problem import problem_responses
 from app.main import create_app
 
 
@@ -170,3 +172,68 @@ def test_operation_id__returns_route_name() -> None:
     route = APIRoute("/test", my_view, methods=["GET"])
     assert operation_id(route) == "my_view"
     assert operation_id(route) == route.name
+
+
+def test_博客后端不提供账号接口__接口契约里只剩探针() -> None:
+    settings = Settings(
+        database_url="postgresql+psycopg://openapi:openapi@localhost:5432/openapi",
+    )
+    app = create_app(settings)
+    paths = set(app.openapi()["paths"])
+    assert paths == {"/healthz", "/readyz"}, f"unexpected paths in spec: {paths}"
+
+
+class _ProblemResponsesBody(BaseModel):
+    value: str
+
+
+_problem_responses_probe = APIRouter()
+
+
+@_problem_responses_probe.post("/probe/check", responses=problem_responses(401))
+async def _problem_responses_probe_check(body: _ProblemResponsesBody) -> JSONResponse:
+    return JSONResponse({})
+
+
+def test_openapi__problem_responses声明problem加json且无422() -> None:
+    """probe router with a pydantic body + problem_responses(401) verifies:
+    - 401 uses application/problem+json referencing ProblemDetails
+    - no operation declares 422
+    - components.schemas contains ProblemDetails but not HTTPValidationError / ValidationError
+    """
+    settings = Settings(
+        database_url="postgresql+psycopg://openapi:openapi@localhost:5432/openapi",
+    )
+    app = create_app(settings)
+    app.include_router(_problem_responses_probe)
+
+    spec = app.openapi()
+    paths = spec.get("paths", {})
+
+    # 401 response must reference ProblemDetails via application/problem+json
+    probe_op = paths["/probe/check"]["post"]
+    responses = probe_op.get("responses", {})
+    assert "401" in responses, f"401 not declared; responses: {list(responses.keys())}"
+    content_401 = responses["401"].get("content", {})
+    assert "application/problem+json" in content_401, (
+        f"401 missing application/problem+json; content: {list(content_401.keys())}"
+    )
+    ref = content_401["application/problem+json"]["schema"]["$ref"]
+    assert "ProblemDetails" in ref, f"$ref does not reference ProblemDetails: {ref!r}"
+
+    # No operation anywhere may declare 422
+    for path, path_item in paths.items():
+        for method, operation in path_item.items():
+            if not isinstance(operation, dict):
+                continue
+            assert "422" not in operation.get("responses", {}), (
+                f"{method.upper()} {path} declares a 422 response"
+            )
+
+    # schemas must have ProblemDetails but not HTTPValidationError / ValidationError
+    schemas = spec.get("components", {}).get("schemas", {})
+    assert "ProblemDetails" in schemas, "ProblemDetails missing from components.schemas"
+    assert "HTTPValidationError" not in schemas, (
+        "HTTPValidationError still present in components.schemas"
+    )
+    assert "ValidationError" not in schemas, "ValidationError still present in components.schemas"

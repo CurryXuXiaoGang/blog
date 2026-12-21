@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import AsyncExitStack
-from typing import Any
+from collections.abc import AsyncGenerator, Generator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -13,8 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from app.core.config import Settings
 from app.core.db.session import create_session_factory, dispose_session_factory
 from app.main import create_app
-from tests.fakes import FakeClock, FakeEmailSender
-from tests.integration.helpers import Api
 from tests.integration.postgres import start_postgres
 
 
@@ -100,62 +96,6 @@ async def client(postgres_url: str) -> AsyncGenerator[AsyncClient]:
         ) as ac,
     ):
         yield ac
-
-
-@pytest.fixture
-def clock() -> FakeClock:
-    """Function-scoped fake clock seeded at 2026-12-14 08:00:05 UTC."""
-    return FakeClock()
-
-
-@pytest.fixture
-def email_sender() -> FakeEmailSender:
-    """Function-scoped fake email sender for integration tests."""
-    return FakeEmailSender()
-
-
-@pytest.fixture
-async def make_app(
-    postgres_url: str, clock: FakeClock, email_sender: FakeEmailSender
-) -> AsyncGenerator[Callable[..., Any]]:
-    """Async factory fixture.
-
-    Usage::
-
-        app = await make_app()           # default settings
-        app = await make_app(trusted_proxy_hops=2)  # override
-
-    Every created app's lifespan is entered immediately and exited on fixture teardown.
-    """
-    from app.core.auth.deps import get_clock, get_email_sender
-
-    stack = AsyncExitStack()
-
-    async def _factory(**overrides: Any) -> Any:
-        settings = Settings(app_env="local", database_url=postgres_url, **overrides)
-        app = create_app(settings=settings)
-        app.dependency_overrides[get_clock] = lambda: clock
-        app.dependency_overrides[get_email_sender] = lambda: email_sender
-        await stack.enter_async_context(app.router.lifespan_context(app))
-        # Wait for seed documents to be published so every test starts with live documents.
-        await app.state.legal_seed_task
-        return app
-
-    yield _factory
-
-    await stack.aclose()
-
-
-@pytest.fixture
-async def app(make_app: Callable[..., Any]) -> Any:
-    """Single app instance built with default settings."""
-    return await make_app()
-
-
-@pytest.fixture
-def api(app: Any) -> Api:
-    """Api helper wrapping the default app."""
-    return Api(app)
 
 
 @pytest.fixture(autouse=True)
