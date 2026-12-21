@@ -88,10 +88,10 @@ describe('退出登录 / 退出成功', () => {
   })
 })
 
-// ── Review Focus 4: Cookie path は書き込み時と同じ ─────────────────────────
+// ── 退出登录 / Cookie path 与写入时相同 ──────────────────────────────────────
 
 describe('退出登录 / 删除 Cookie 时用与写入时相同的 path', () => {
-  it('clearSession は jar.delete を呼ぶ（path / の Cookie と合わせる）', async () => {
+  it('退出登录 / 删除 Cookie 时用与写入时相同的 path：clearSession 调用 jar.delete', async () => {
     // clearSession itself uses jar.delete (which the cookies.ts implementation does),
     // confirming the path is implicitly / because CookieOptions.path is always '/'
     // This test asserts clearSession is called (path ownership is in cookies.ts).
@@ -111,7 +111,7 @@ describe('退出登录 / 删除 Cookie 时用与写入时相同的 path', () => 
 // ── 跨站退出请求 ──────────────────────────────────────────────────────────
 
 describe('跨站写请求被拒绝 / 跨站退出请求', () => {
-  it('クロスサイトのとき clearSession は呼ばれない', async () => {
+  it('跨站写请求被拒绝 / 跨站退出请求：跨站时不调用 clearSession', async () => {
     vi.mocked(rejectIfCrossSite).mockResolvedValueOnce({
       ok: false,
       message: '请求来源不被允许，请刷新页面后重试',

@@ -88,7 +88,7 @@ describe('账号入口与账号页 / 已登录显示昵称与退出按钮', () =
     expect(getByRole('button', { name: '退出登录' })).toBeInTheDocument()
   })
 
-  it('h1 は「账号」が一つだけ', async () => {
+  it('h1 只有一个「账号」', async () => {
     vi.mocked(getSessionUser).mockResolvedValue({ status: 'authenticated', user: MOCK_USER })
 
     const AccountPage = (await import('./page')).default
@@ -104,7 +104,7 @@ describe('账号入口与账号页 / 已登录显示昵称与退出按钮', () =
 // ── unavailable 競合 ────────────────────────────────────────────────────────
 
 describe('受保护页面需要登录 / 拦截层与页面之间的竞态', () => {
-  it('getSessionUser が unavailable → 就地表示「服务暂时不可用，请稍后重试」と「重试」', async () => {
+  it('getSessionUser 返回 unavailable → 就地显示「服务暂时不可用，请稍后重试」和「重试」', async () => {
     vi.mocked(getSessionUser).mockResolvedValue({ status: 'unavailable' })
 
     const AccountPage = (await import('./page')).default
@@ -119,8 +119,8 @@ describe('受保护页面需要登录 / 拦截层与页面之间的竞态', () =
 
 // ── SEO & 構造 ─────────────────────────────────────────────────────────────
 
-describe('SEO と構造', () => {
-  it('metadata に robots: { index: false } が含まれる', async () => {
+describe('SEO 与结构', () => {
+  it('metadata 包含 robots: { index: false }', async () => {
     const mod = await import('./page')
     const meta = (mod as Record<string, unknown>)['metadata']
     if (meta) {
@@ -134,7 +134,7 @@ describe('SEO と構造', () => {
     }
   })
 
-  it('ページ自身に <main> 地標がない（レイアウトの <main> が唯一）', async () => {
+  it('页面本身没有 <main> 地标（布局的 <main> 是唯一的）', async () => {
     vi.mocked(getSessionUser).mockResolvedValue({ status: 'authenticated', user: MOCK_USER })
 
     const AccountPage = (await import('./page')).default

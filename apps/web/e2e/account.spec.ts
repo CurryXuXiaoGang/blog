@@ -46,9 +46,9 @@ test('受保护页面需要登录 / 未登录访问账号页：登录后回到 /
   await expect(page).toHaveURL(ACCOUNT_PATH)
 })
 
-// ─── 会话已被认証服务撤销 ────────────────────────────────────────────────────
+// ─── 受保护页面需要登录 / 会话已被认证服务撤销 ───────────────────────────────
 
-test('会话已被认证服务撤销', async ({ page, stub }) => {
+test('受保护页面需要登录 / 会话已被认证服务撤销', async ({ page, stub }) => {
   await loginAsAlice(page, stub)
 
   // Revoke all tokens server-side

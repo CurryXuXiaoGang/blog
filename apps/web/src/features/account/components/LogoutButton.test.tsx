@@ -7,7 +7,7 @@ vi.mock('@/features/account/actions/logout', () => ({
 }))
 
 describe('LogoutButton', () => {
-  it('「退出登录」というテキストのボタンをフォーム内に持つ', async () => {
+  it('「退出登录」按钮位于表单内', async () => {
     const { LogoutButton } = await import('./LogoutButton')
     const { getByRole, getByText } = render(<LogoutButton />)
     const button = getByRole('button', { name: '退出登录' })
@@ -18,7 +18,7 @@ describe('LogoutButton', () => {
     expect(getByText('退出登录')).toBeInTheDocument()
   })
 
-  it('ボタンのクリック可能領域は 24×24 CSS px 以上（トークン経由のクラスで参照）', async () => {
+  it('按钮可点击区域不小于 24×24 CSS px（通过令牌类引用）', async () => {
     // 1. Read CSS source and assert the token-based sizing declarations are present.
     //    This test fails if height / min-width are removed or changed to a non-token value.
     const { readFileSync } = await import('node:fs')

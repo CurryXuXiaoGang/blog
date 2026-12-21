@@ -30,23 +30,23 @@ function makeCoalescer() {
 // ── isProtectedPath ──────────────────────────────────────────────────────────
 
 describe('isProtectedPath', () => {
-  it('/account は保護されている', () => {
+  it('/account 受保护', () => {
     expect(isProtectedPath('/account')).toBe(true)
   })
 
-  it('/account/settings は保護されている', () => {
+  it('/account/settings 受保护', () => {
     expect(isProtectedPath('/account/settings')).toBe(true)
   })
 
-  it('/accountant は保護されていない（段境界）', () => {
+  it('/accountant 不受保护（词边界）', () => {
     expect(isProtectedPath('/accountant')).toBe(false)
   })
 
-  it('/ は保護されていない', () => {
+  it('/ 不受保护', () => {
     expect(isProtectedPath('/')).toBe(false)
   })
 
-  it('PROTECTED_PATHS には /account が含まれる', () => {
+  it('PROTECTED_PATHS 包含 /account', () => {
     expect(PROTECTED_PATHS).toContain('/account')
   })
 })
@@ -54,7 +54,7 @@ describe('isProtectedPath', () => {
 // ── 受保護页面需要登录 / 未登录访问账号页 ───────────────────────────────────
 
 describe('受保护页面需要登录 / 未登录访问账号页', () => {
-  it('Cookie なし → redirect、location は /login?next=%2Faccount', async () => {
+  it('受保护页面需要登录 / 未登录访问账号页：没有 Cookie → redirect 到 /login?next=%2Faccount', async () => {
     const result = await guardProtected(
       { pathname: '/account', search: '', cookieHeader: '', nowMs: Date.now() },
       { api: makeApi(), ctx: { clientIp: null }, secure: false, coalesce: makeCoalescer() },
@@ -67,10 +67,10 @@ describe('受保护页面需要登录 / 未登录访问账号页', () => {
   })
 })
 
-// ── 会话已被认証服务撤销 ──────────────────────────────────────────────────────
+// ── 受保护页面需要登录 / 会话已被认证服务撤销 ───────────────────────────────────
 
-describe('会话已被认证服务撤销', () => {
-  it('未過期のアクセストークンだが revokeAll() 後 → me が 401 → redirect、mutations でCookieを削除', async () => {
+describe('受保护页面需要登录 / 会话已被认证服务撤销', () => {
+  it('受保护页面需要登录 / 会话已被认证服务撤销：访问令牌未过期但 revokeAll() 后 me 返回 401 → redirect 并删除 Cookie', async () => {
     stub.seedUser({ email: 'alice@example.com', password: 'Password1!', nickname: 'alice' })
     const tokens = stub.mintTokens('alice@example.com')
     stub.revokeAll()
@@ -90,7 +90,7 @@ describe('会话已被认证服务撤销', () => {
     }
   })
 
-  it('アクセストークン過期、刷新OK但 revokeAll() 後 → 续期401 → redirect、mutations 删 Cookie', async () => {
+  it('受保护页面需要登录 / 会话已被认证服务撤销：访问令牌已过期，续期后遭拒 → redirect 并删除 Cookie', async () => {
     stub.seedUser({ email: 'alice2@example.com', password: 'Password1!', nickname: 'alice' })
     const tokens = stub.mintTokens('alice2@example.com', { accessSec: -100, refreshSec: 86400 })
     stub.revokeAll()
@@ -113,7 +113,7 @@ describe('会话已被认证服务撤销', () => {
 // ── 访问令牌过期后无感续期 ───────────────────────────────────────────────────
 
 describe('登录态保持与续期（拦截层一侧） / 访问令牌过期后无感续期', () => {
-  it('アクセストークン過期、刷新有効 → continue、mutations に新 token、requestCookieHeader に新アクセストークン', async () => {
+  it('访问令牌过期后无感续期：续期成功 → continue，mutations 含新令牌，requestCookieHeader 含新访问令牌', async () => {
     stub.seedUser({ email: 'refresh@example.com', password: 'Password1!', nickname: 'alice' })
     const tokens = stub.mintTokens('refresh@example.com', { accessSec: -100, refreshSec: 86400 })
 
@@ -136,8 +136,8 @@ describe('登录态保持与续期（拦截层一侧） / 访问令牌过期后�
 
 // ── 续期时网络失败不退出登录 ─────────────────────────────────────────────────
 
-describe('续期时网络失败不退出登录', () => {
-  it('failAll("refresh",{network:true}) → unavailable、Cookie 変化なし', async () => {
+describe('登录态保持与续期 / 续期时网络失败不退出登录', () => {
+  it('登录态保持与续期 / 续期时网络失败不退出登录：refresh 网络失败 → unavailable 且 Cookie 不变', async () => {
     stub.seedUser({ email: 'netfail@example.com', password: 'Password1!', nickname: 'alice' })
     const tokens = stub.mintTokens('netfail@example.com', { accessSec: -100, refreshSec: 86400 })
     stub.failAll('refresh', { network: true })
@@ -156,7 +156,7 @@ describe('续期时网络失败不退出登录', () => {
     }
   })
 
-  it('failAll("me",{network:true}) でアクセストークン有効 → unavailable', async () => {
+  it('登录态保持与续期 / 续期时网络失败不退出登录：me 网络失败，访问令牌有效 → unavailable', async () => {
     stub.seedUser({ email: 'mefail@example.com', password: 'Password1!', nickname: 'alice' })
     const tokens = stub.mintTokens('mefail@example.com')
     stub.failAll('me', { network: true })
@@ -174,7 +174,7 @@ describe('续期时网络失败不退出登录', () => {
 // ── 认证请求来源限流 / 续期与取当前用户不带服务密钥 ─────────────────────────
 
 describe('认证请求来源限流 / 续期与取当前用户不带服务密钥', () => {
-  it('serviceKey 設定済みでも refresh と me のリクエストに x-service-key がない', async () => {
+  it('续期与取当前用户不带服务密钥：即使配置了 serviceKey，refresh 与 me 请求也不带 x-service-key', async () => {
     stub.seedUser({ email: 'keycheck@example.com', password: 'Password1!', nickname: 'alice' })
     const tokens = stub.mintTokens('keycheck@example.com')
 
@@ -198,7 +198,7 @@ describe('认证请求来源限流 / 续期与取当前用户不带服务密钥'
     expect(meReq?.headers['x-trusted-client-ip']).toBeUndefined()
   })
 
-  it('serviceKey 設定済み、期限切れアクセストークン: refresh に x-service-key がない', async () => {
+  it('续期与取当前用户不带服务密钥：访问令牌过期时，refresh 请求也不带 x-service-key', async () => {
     stub.seedUser({ email: 'keycheckR@example.com', password: 'Password1!', nickname: 'alice' })
     const tokens = stub.mintTokens('keycheckR@example.com', { accessSec: -100, refreshSec: 86400 })
 
