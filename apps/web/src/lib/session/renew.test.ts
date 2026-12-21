@@ -32,7 +32,7 @@ function isSetMutation(m: CookieMutation): m is {
   return !('delete' in m)
 }
 
-describe('登録態保持与续期 / 访问令牌过期后无感续期', () => {
+describe('登录态保持与续期 / 访问令牌过期后无感续期', () => {
   it('访问令牌已过期、刷新令牌有效 → renewed，Cookie 被改写', async () => {
     const email = 'expire-access@example.com'
     stub.seedUser({ email, password: 'Password1!', nickname: 'alice' })
@@ -60,7 +60,7 @@ describe('登録態保持与续期 / 访问令牌过期后无感续期', () => {
   })
 })
 
-describe('登録態保持与续期 / 续期时更换刷新令牌', () => {
+describe('登录态保持与续期 / 续期时更换刷新令牌', () => {
   it('连续两次续期，stub.requests 里 refresh 请求的 body 依次是 R1、R2', async () => {
     const email = 'token-rotation@example.com'
     stub.seedUser({ email, password: 'Password1!', nickname: 'alice' })
@@ -106,7 +106,7 @@ describe('登録態保持与续期 / 续期时更换刷新令牌', () => {
   })
 })
 
-describe('登録態保持与续期 / 刷新令牌被拒绝', () => {
+describe('登录态保持与续期 / 刷新令牌被拒绝', () => {
   it('revokeAll() 后 → rejected，两个 Cookie 被删除，再调 → none 且无新 refresh 请求', async () => {
     const email = 'revoke-test@example.com'
     stub.seedUser({ email, password: 'Password1!', nickname: 'alice' })
@@ -148,7 +148,7 @@ describe('登録態保持与续期 / 刷新令牌被拒绝', () => {
   })
 })
 
-describe('登録態保持与续期 / 续期时网络失败不退出登录', () => {
+describe('登录态保持与续期 / 续期时网络失败不退出登录', () => {
   it('failAll("refresh",{network:true}) → unavailable，Cookie 原样；清除故障后 → renewed', async () => {
     const email = 'netfail-renew@example.com'
     stub.seedUser({ email, password: 'Password1!', nickname: 'alice' })

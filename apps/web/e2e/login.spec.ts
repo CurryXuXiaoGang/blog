@@ -3,8 +3,6 @@
  *
  * Uses e2e/support/stub.ts which starts a worker-scoped auth stub on port 4101
  * and resets it before each test.
- *
- * Tests that depend on /account (Task 7) are marked test.fixme until Task 7 is complete.
  */
 import { test, expect } from './support/stub'
 import { E2E_SERVICE_KEY } from './support/constants'

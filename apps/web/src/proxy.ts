@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { originGate } from '@/lib/security/gate'
-import { getServerConfig } from '@/lib/config/env'
+import { getServerConfig, getSiteOrigin } from '@/lib/config/env'
 import { getAuthApi } from '@/lib/auth-api'
 import { probeLegalDocument } from '@/lib/auth-api/probe'
 import type { LegalKind } from '@/lib/auth-api/types'
@@ -14,14 +14,21 @@ const LEGAL_KIND: Record<string, LegalKind> = {
   '/legal/privacy': 'privacy',
 }
 
-export async function proxy(request: NextRequest): Promise<Response> {
-  // 1. Origin gate: reject cross-site mutating requests.
-  const blocked = originGate(request, getServerConfig().siteOrigin)
-  if (blocked !== null) {
-    return blocked
-  }
+// Safe HTTP methods carry no side effects; CSRF protection only applies to writes.
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
+export async function proxy(request: NextRequest): Promise<Response> {
   const { pathname, search } = request.nextUrl
+
+  // 1. Origin gate: reject cross-site mutating requests.
+  // Safe methods are always allowed — skip to avoid requiring AUTH_API_BASE_URL
+  // on every request (spec: 公开页面不受影响).
+  if (!SAFE_METHODS.has(request.method)) {
+    const blocked = originGate(request, getSiteOrigin())
+    if (blocked !== null) {
+      return blocked
+    }
+  }
 
   // 2. Legal document probe (D17): return 503 if the auth service is unavailable.
   const legalKind = LEGAL_KIND[pathname]

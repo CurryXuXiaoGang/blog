@@ -170,7 +170,7 @@ describe('发送注册验证码 / 发送成功后进入冷却', () => {
       await Promise.resolve()
     })
 
-    expect(screen.getByText(/验证码已发送，请查收邮件/)).toBeInTheDocument()
+    expect(screen.getByText('验证码已发送，请查收邮件（可能在垃圾邮件里）')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '60 秒后重发' })).toBeDisabled()
 
     // Advance to end of countdown

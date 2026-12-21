@@ -3,9 +3,6 @@
  *
  * Uses e2e/support/stub.ts which starts a worker-scoped auth stub on port 4101
  * and resets it before each test.
- *
- * Tests that depend on /account (Task 7) are marked test.fixme until Task 7 is complete.
- * Tests that depend on /legal (Task 6) are marked test.fixme until Task 6 is complete.
  */
 import { test, expect } from './support/stub'
 import { E2E_SERVICE_KEY } from './support/constants'
@@ -26,8 +23,6 @@ test('邮箱验证码注册并自动登录 / 注册成功并自动登录', async
 
   // Should redirect to '/'
   await expect(page).toHaveURL('/')
-
-  // Visiting /account shows nickname (Task 7 will un-fixme the account page part)
 })
 
 // ─── 注册成功后访问账号页显示昵称 ───────────────────────────────────────────
@@ -133,9 +128,9 @@ test('认证请求来源限流 / 发送验证码与注册同样带上（端到�
   await page.getByRole('checkbox').click()
   await page.getByLabel('邮箱').fill('alice@example.com')
 
-  // Click getCode to trigger sendCode
+  // Click getCode to trigger sendCode; cooldown button confirms the response arrived.
   await page.getByRole('button', { name: '获取验证码' }).click()
-  await page.waitForTimeout(500)
+  await expect(page.getByRole('button', { name: /秒后重发/ })).toBeVisible()
 
   // Now fill and submit
   await page.getByLabel('验证码').fill('123456')

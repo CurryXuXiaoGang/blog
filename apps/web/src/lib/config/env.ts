@@ -6,6 +6,11 @@ export type ServerConfig = {
   secureCookies: boolean
 }
 
+// siteOrigin can be read without AUTH_API_BASE_URL — safe for public-request guards.
+export function getSiteOrigin(env: Record<string, string | undefined> = process.env): string {
+  return env['SITE_ORIGIN'] ?? 'http://localhost:3000'
+}
+
 export function getServerConfig(
   env: Record<string, string | undefined> = process.env,
 ): ServerConfig {

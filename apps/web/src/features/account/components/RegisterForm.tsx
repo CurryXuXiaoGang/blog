@@ -90,7 +90,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
       const result = await sendCodeAction({ email, agreed })
 
       if (result.ok) {
-        setCodeSentMessage('验证码已发送，请查收邮件')
+        setCodeSentMessage('验证码已发送，请查收邮件（可能在垃圾邮件里）')
         // First live region change: announce code sent (concise for screen readers)
         setLiveMessage('验证码已发送')
         wasCountingRef.current = true
