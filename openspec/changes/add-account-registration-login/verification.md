@@ -284,11 +284,112 @@ The following violations were discovered by writing the tests first (before fixe
 
 ## OpenSpec Verify
 
-_（由 /openspec-verify-change 运行后追加）_
+### 第 1 次：2026-12-21，commit `410340f`，新上下文：是
+
+验证人没有参与规划与实现。功能代码的最终提交是 `b12a94b`，`410340f` 只是文档与勾选。下面的命令都由验证人在本分支上亲自重跑，没有采信实现报告。
+
+#### 证据
+
+| 命令 | 结果 |
+|---|---|
+| `git fetch origin`，再 `git rev-list --left-right --count origin/main...HEAD` | `0	33`：落后 0、领先 33。`git merge-base --is-ancestor origin/main HEAD` 退出码 0，已包含最新 origin/main（`5507ad5`，PR #3） |
+| `git status --short` | 开始时与两个门禁跑完后都为空 |
+| `.sdd/bin/openspec validate add-account-registration-login --strict` | `Change 'add-account-registration-login' is valid` |
+| `make check`（不加环境变量前缀） | 退出码 0。接口契约一致；ruff 通过；pytest 237 passed；Vitest 47 个文件 397 个测试全部通过；类型检查、ESLint、Prettier、`next build`、`docker build` 通过 |
+| `make e2e`（不加环境变量前缀，端口无冲突） | 退出码 0，`117 passed (47.9s)`，compose 栈自动拆除 |
+| `git diff --stat 0106cd1 HEAD -- docs/baseline docs/sdd/sdd-standard.md` | 空：基线自规划后无变化 |
+| `git diff --name-only origin/main...HEAD -- apps/api openspec/specs openspec/changes/archive` | 空：没有改后端、主规格与归档 |
+
+#### 记分卡
+
+| 维度 | 状态 |
+|---|---|
+| Completeness | 14/14 个任务已勾选；18 条 ADDED 需求（account 17、site-shell 1）、69 个 Scenario，没有 REMOVED 与 RENAMED；追溯表的 69 行都有测试，抽查 5 处的文件行号与测试名都对得上 |
+| Correctness | 18/18 条需求已实现；69/69 个 Scenario 有自动化测试；1 个设计承诺缺失（C1），3 条警告 |
+| Coherence | D2、D3、D5、D6、D8、D9、D10、D15 至 D20 按设计实现；D4 依赖的「从登录页进入注册」缺失（C1）；D7 的形状不符日志未接线（W2）；代码风格与项目一致 |
+
+#### 重点核对
+
+1. **接口与「我的秘书」源码一致**（只用 Read 读 `mysecretary/backend/src`）。
+   - 路径与方法：`POST /auth/email/send-code`（200）、`/auth/register`（201）、`/auth/login`（200）、`/auth/refresh`（201）；`GET /users/me`；`GET /legal/version`、`/legal/terms`、`/legal/privacy`；`POST /legal/agree`（Bearer）。全局前缀 `api`（`app.setup.ts:9`），与 `AUTH_API_BASE_URL` 的约定一致。
+   - 请求体：发码 `{email, purpose: "register"}`（`SendCodeDto` 的 `purpose` 取 `register` 或 `reset_password`）、注册 `{email, code, password}`、登录 `{email, password}`、续期 `{refreshToken}`、同意 `{version}`（`legal.controller.ts` 的 `@Body('version')`）。
+   - 响应：发码 `{resendAfterSeconds}`；注册与登录 `{accessToken, refreshToken, isNew, user}`（`auth-response.ts`，多余字段被守卫忽略）；续期 `{accessToken, refreshToken}`；`/users/me` 含 `createdAt`；`/legal/*` 与守卫一致；同意 `{success: true}`。
+   - 错误：验证码错误 400「验证码错误或已过期」、429 带 `retryAfterSeconds`（`verification-code.service.ts:137`、`auth.service.ts:77-83`）、邮件失败 503「邮件发送失败，请稍后重试」、续期与取当前用户 401、登录 401「邮箱或密码错误」，与 `lib/auth-api/errors.ts` 的归一规则一致。
+   - 语言：站点请求不带语言偏好，服务端 `parseLanguage` 对缺失值返回 null，默认 `zh`（`language.ts:3`），所以错误文案是中文。
+   - 邮箱在服务端 trim 并转小写（`email.util.ts:6`），站点只 trim；密码 8 至 64 位且含字母与数字，与 `password-rules.ts` 一致。
+2. **限流头约定**。
+   - `lib/auth-api/client.ts:17、53-60`：只有发码、注册、登录带 `X-Service-Key` 与 `X-Trusted-Client-IP`；没有密钥两个头都不带；地址未通过 `isIP` 只带密钥。头名与服务端 `trusted-client-ip.ts:8-9` 一致。
+   - 密钥只在服务端：`AUTH_API_SERVICE_KEY` 只在 `lib/config/env.ts` 读取，经 `lib/auth-api/server.ts` 传给客户端。`NEXT_PUBLIC_` 在非测试源码、Dockerfile、compose、脚本、CI 与 Next 配置中为 0 处，只在两个测试文件里作为反例夹具出现（`boundaries.test.ts:113-127`、`env.test.ts:44-47`，实现报告的决定 2 已披露）。7 个 `"use client"` 文件都不导入服务端模块（`boundaries.test.ts` 与人工核对）。
+   - 访客 IP：整个 `src` 只有 `client-ip.ts`、`session/next.ts:16`、`proxy.ts:51` 读取 `X-Forwarded-For`，读到后都经 `resolveClientIp`（倒数第 N 项加 `isIP`）才使用；客户端的请求头从零构造，没有透传入站头。
+3. **令牌与日志**。两个 Cookie（`cx_access_token`、`cx_refresh_token`）带 `HttpOnly`、`SameSite=Lax`、`Path=/`，生产环境带 `Secure`，`Max-Age` 取 JWT 的 `exp`（`cookies.ts:6-12`、`env.ts:32`）；Server Action 只返回 `FormFailure`，令牌不回到浏览器。生产代码里的日志调用只有 3 处（`server.ts:21` 缺密钥警告、`consent.ts:22、32` 协议记录失败，字段只有 status 与 kind），没有 `console.*`；脱敏器对键名、JWT 形态与邮箱形态都做替换（`logger.ts`）。
+4. **样式与对齐**。`a11y.spec.ts` 浅色与深色共 10 个用例、`responsive.spec.ts` 5 个用例、`keyboard.spec.ts` 6 个用例在本次运行中都通过；背景色断言为 `#F7F8F8` 与 `#0F1011`。页眉与正文共用边距：`globals.css:10-24、105-110` 与 `SiteHeader.module.css:10-31` 同为 12、16、24 px 加 `container-max`，`layout.spec.ts` 的 15 个用例通过（含首页与 /login 在 1280、768、320 下的左边缘量测）。另外看了 1280 宽的登录页（浅色）与注册页（深色）截图。偏离见 W1、S1、S2。
+5. **界面没有调用博客自己的账号接口**。`@/lib/api-client` 在非测试源码里 0 处导入，`boundaries.test.ts` 守卫 8 个目录；`apps/api` 没有改动。
+
+#### CRITICAL（1）
+
+- **C1 访客无法通过界面进入注册页。** `LoginForm.tsx`、`app/login/page.tsx` 没有「注册」入口，整个 `src`（非测试）没有任何链接指向 `/register`；设计 D4 写明「访客不能在页眉直接看到注册入口，只能从登录页进入」，这是 proposal 要解决的「访客无法注册」的前提。规格没有写这个入口，所以没有 Scenario 与测试发现它；e2e 全是 `page.goto('/register')`。1280 宽的登录页截图也没有注册链接。建议：先用 `/openspec-update-change add-account-registration-login` 补一条规格（登录页提供指向 `/register` 的「注册」链接，保留 `next`；注册页提供「去登录」链接）并实现，或由 owner 在 design.md 的 Decisions 里明确记录「暂不开放注册入口」。**处理结论：待 owner 决定。**
+
+#### WARNING（3）
+
+- **W1 表单字段错误文字用了 11 px。** `components/form/form.module.css:46` 的 `.error` 用 `var(--text-xs)`，邮箱、验证码、密码三处校验提示都走它；docs/baseline/design.md §2.3 与 §3 写明 `text-xs` 不承载需要阅读的信息。axe 不检查字号，所以没有被发现；Baseline Compliance 没有登记这处偏离。建议改为 `var(--text-sm)`（与 `account-form.module.css` 的 `.fieldError` 一致）。**处理结论：待修。**
+- **W2 设计里的日志承诺只接了一半。** design.md D7 写「响应形状不符记一条不含正文的日志」，`client.ts` 支持 `onContractMismatch`，但 `lib/auth-api/server.ts:26` 创建客户端时没有传，生产环境里认证服务改了契约时只会表现为「服务暂时不可用」而没有任何日志；Baseline Compliance 对 arch.md §8 写的是「认证事件输出结构化日志」，而实际只有缺密钥警告与协议记录失败两种。建议在 `server.ts` 里传入回调，记 `{operation}` 一条 warn，并补一个测试。**处理结论：待修。**
+- **W3 新增依赖未登记。** `apps/web/package.json` 新增开发依赖 `@testing-library/user-event`（^14.6.15），verification.md 的「新增依赖记录」与 plan.md 都没有；arch.md §7 要求新增依赖说明用途、许可证与体积。建议补一行（用途：组件测试里模拟键盘与点击）。**处理结论：待修。**
+
+#### SUGGESTION（6）
+
+- **S1** `form.module.css:35` 的聚焦态加了 `box-shadow` 光晕；design.md §1、§4 要求零阴影，焦点环已由 `outline` 提供，可去掉。
+- **S2** 注册页的协议勾选框是原生样式，暗色下肉眼偏暗；design.md §2.2、§2.4 要求控件边界对比度 ≥ 3:1（WCAG 1.4.11），axe 不检查非文字对比度。建议设置 `accent-color` 并由 owner 在人工验收时看一眼。
+- **S3** 生产环境的日志器没有传 `secrets`（`server.ts:8`、`register.ts:35`），D10 ⑥ 写的「按密钥的值过滤」只剩键名过滤。目前没有任何调用会记录密钥，所以没有泄漏，只是少一道保险。
+- **S4** `SITE_ORIGIN` 默认 `http://localhost:3000`（`env.ts:11、27`）；生产环境漏配时所有登录、注册、退出请求都会得到 403，没有任何提示。建议像缺密钥那样在生产环境缺它时打一条警告。
+- **S5** 只剩刷新令牌的用户（访问令牌 2 小时后过期）访问 /login 与 /register 不会被带走，因为 `login/page.tsx:26` 只用访问令牌判定；这与 D3 对「已登录」的定义一致，但与规格「已登录用户访问登录页必须被带走」在 2 小时之后的情形有出入。可在登录页与注册页先续期，或把规格限定为访问令牌有效期内。
+- **S6** design.md 的 Test Strategy 在端到端列里写了「密码错误与未注册邮箱文案逐字一致」与「邮箱大小写与空格」，实际只有单元与组件层测试（`login.test.ts`、`LoginForm.test.tsx`）；tasks.md 2.1 的 Verify 只要求 Vitest，所以不算缺陷，建议在下次更新规划时让两处保持一致。
+
+#### 未验证
+
+- docs/baseline/design.md §10 第 8 项（200% 字号）与文案评审：人工项，留给 owner。验证人通读了界面文案，对照 §9 没有发现感叹号与中英文数字之间缺空格，但这不替代评审。
+- 连真实「我的秘书」的冒烟：D19 决定不做，部署后由人用真实邮箱完整走一遍。
+- arch.md §6 的首屏 JS 预算：未测量（本 change 不涉及文章页）。
+- 生产 HTTPS 下的 `Secure` Cookie：只在 `next start`（`NODE_ENV=production`）加 localhost 上由 e2e 验证。
+
+#### 最终结论
+
+1 个 CRITICAL，归档前必须处理（G2 要求 CRITICAL 为 0）；另有 3 条 WARNING、6 条 SUGGESTION。上面「未验证」的 4 项没有被当作通过。命令层面的绿灯（`make check`、`make e2e`、`validate --strict`）和 69 个 Scenario 的覆盖都已亲自确认。
 
 ## Baseline Compliance
 
-_（由 /openspec-verify-change 运行后追加）_
+核对时间：2026-12-21，commit `410340f`，对照 docs/baseline/arch.md（代码规范）与 docs/baseline/design.md（界面规范）。
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch.md §1 技术栈 | `package.json`：`next ^16.5.2`、`react ^19.3.1`；`make check` 的类型检查通过 | 符合 |
+| arch.md §1、§3、§7 账号与鉴权由博客后端承担 | 改由「我的秘书」承担，实现按 D16；`apps/api` 无改动（`git diff` 为空） | 符合已批准的偏离（owner，2026-12-20） |
+| arch.md §7 密码用 argon2id | 站点不存储与处理密码，只转给认证服务 | 符合已批准的偏离（owner，2026-12-20） |
+| arch.md §3 生成的接口客户端 | 手写 `lib/auth-api/`，只在服务端使用；非测试源码里没有 `fetch(` 调用，`@/lib/api-client` 0 处导入 | 符合已批准的偏离（owner，2026-12-20） |
+| arch.md §2 绿灯与命令 | 验证人亲自重跑 `make check`、`make e2e`，退出码 0 | 符合 |
+| arch.md §2 测试不得访问真实外部服务 | `playwright.config.ts` 把认证地址指向 `127.0.0.1:4101` 的进程内替身 | 符合 |
+| arch.md §3 目录与依赖方向 | `components/` 里没有 `@/features` 导入（grep 为空）；账号能力经 `features/account/index.ts`；`src/testing/` 放替身 | 符合 |
+| arch.md §3 受保护页面在服务端校验、带登录态响应不被共享缓存 | `proxy.ts` 续期加 `GET /users/me`，页面再自校验；`/account` 响应带 `Cache-Control: no-store`（`proxy.ts:75`，e2e 通过） | 符合 |
+| arch.md §4 TypeScript | 无 `any`（只在生成客户端）；组件内无 `fetch`；`dangerouslySetInnerHTML` 仅 `LegalDocument.tsx:34`，输入经 `sanitizeLegalHtml` 并带说明理由的豁免注释；无 `console.*`；外部调用 15 秒超时（`client.ts:19`） | 符合 |
+| arch.md §5 可追溯与可访问性 | 69 个 Scenario 都有测试，测试名含场景名（2 行按行为对应，已披露）；axe 在浅色与深色下通过 | 符合 |
+| arch.md §7 Cookie、CSRF、限流 | Cookie 属性见上；`proxy.ts:26-31` 与各动作的 `rejectIfCrossSite` 校验 Origin（`cross-site.spec.ts` 通过）；站点带服务密钥与访客 IP，限流在认证服务 | 符合 |
+| arch.md §7 输入消毒（BR-5） | `sanitize.ts` 白名单加表格包装；`sanitize.test.ts` 与 `legal.spec.ts` 通过 | 符合 |
+| arch.md §7 密钥 | 只在服务端运行时环境变量；`.gitleaks.toml` 新增一条精确放行 e2e 假密钥的规则 | 符合 |
+| arch.md §7 新增依赖说明用途、许可证与体积 | `sanitize-html` 与 `@types/sanitize-html` 已登记；`@testing-library/user-event` 未登记 | 部分符合（W3） |
+| arch.md §8 日志 | 结构化 JSON 加脱敏；认证事件只有 3 种，形状不符日志未接线 | 部分符合（W2） |
+| arch.md §6 首屏 JS 预算 | 未测量 | 未验证 |
+| design.md §2.1、§10 第 1 项 令牌 | `tokens.test.ts`、`no-hardcoded-values.test.ts` 通过；局部变量只有 `--page-gutter`、`--form-width` | 符合 |
+| design.md §2.3、§3 `text-xs` 不承载需要阅读的信息 | `form.module.css:46` 字段错误文字用 `text-xs` | **未批准的偏离**（W1） |
+| design.md §1、§4 零阴影 | `form.module.css:35` 聚焦态 `box-shadow` 光晕 | 轻微偏离（S1），未登记 |
+| design.md §2.4、§2.5 对比度与主题 | `a11y.spec.ts` 浅色与深色各 5 页通过；`color-scheme: light dark`，无切换入口（`site-shell.spec.ts` 通过） | 符合；暗色勾选框边界待人工看（S2） |
+| design.md §4、§8 容器、边距与 320 px | `layout.spec.ts` 15 项、`responsive.spec.ts` 5 项通过 | 符合 |
+| design.md §5 组件 | 输入框带 `border-input`、显式 label；每屏一个主要按钮；提示条就地显示、带图标与文字；正文内链接常驻下划线，导航链接悬停与聚焦出现下划线 | 符合 |
+| design.md §6 状态 | 未登录引导、保留输入、503 与页面一致（`legal.spec.ts`、`account.spec.ts`、`session.spec.ts` 通过） | 符合 |
+| design.md §7 可访问性 | label、`aria-invalid`、`aria-describedby`、焦点环（`.input:focus-visible` 恢复 `outline`）、24 px 最小目标、`prefers-reduced-motion`、`lang="zh-CN"`；`keyboard.spec.ts` 通过 | 符合 |
+| design.md §9 文案 | 通读界面文案：无感叹号，中文与数字之间有空格，按钮用动词 | 符合（owner 文案评审仍待做） |
+| design.md §10 第 8 项 200% 字号 | 人工项 | 未验证，留给 owner |
+| design.md §10 其余 14 项 | 第 9 项不适用（无图片）；第 14 项待 owner；其余按上面各行 | 符合，W1 与 S1 除外 |
+
+结论：三处已批准的偏离按 D7、D16 实现；有 1 处未批准的偏离（W1），2 处部分符合（W2、W3）。G2 要求「Baseline Compliance 无未批准的偏离」，修复 W1 后可满足。
 
 ## Human Acceptance
 
