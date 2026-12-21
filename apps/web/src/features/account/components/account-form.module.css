@@ -125,6 +125,14 @@
   border-radius: var(--radius-md);
 }
 
+/* ─── Register entry below login form ───────────────────────────────────── */
+
+.registerEntry {
+  font-size: var(--text-sm);
+  color: var(--fg-2);
+  margin-top: var(--space-2);
+}
+
 /* ─── Link shown when email already registered ───────────────────────────── */
 
 .suggestLoginLink {

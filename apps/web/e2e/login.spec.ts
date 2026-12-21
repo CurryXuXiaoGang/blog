@@ -155,3 +155,33 @@ test('登录后的去向 / 已登录用户访问注册页', async ({ page, stub 
   await page.goto('/register')
   await expect(page).not.toHaveURL('/register')
 })
+
+// ─── 登录页与注册页互通 ───────────────────────────────────────────────────────
+test('登录页与注册页互通 / 登录页有注册入口（无 next）', async ({ page }) => {
+  await page.goto(LOGIN_PATH)
+  const link = page.getByRole('link', { name: '去注册' })
+  await expect(link).toBeVisible()
+  await expect(link).toHaveAttribute('href', '/register')
+})
+
+test('登录页与注册页互通 / 注册入口保留来源页', async ({ page, stub }) => {
+  stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+  stub.issueCode('alice@example.com', '123456')
+
+  await page.goto(`${LOGIN_PATH}?next=%2Faccount`)
+
+  // Click 「去注册」 — URL must become /register?next=%2Faccount
+  await page.getByRole('link', { name: '去注册' }).click()
+  await expect(page).toHaveURL('/register?next=%2Faccount')
+
+  // Complete registration with a password satisfying both stub and real-service rules
+  await page.getByRole('checkbox').click()
+  await page.getByLabel('邮箱').fill('alice@example.com')
+  await page.getByLabel('验证码').fill('123456')
+  await page.getByLabel('密码').fill('Abc12345!')
+  await page.getByRole('button', { name: '注册并登录' }).click()
+
+  // Registration succeeded → back to /account (the original next destination)
+  await expect(page).toHaveURL('/account')
+  await expect(page.locator('main').getByText('alice')).toBeVisible()
+})

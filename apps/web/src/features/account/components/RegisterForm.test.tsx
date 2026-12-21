@@ -394,6 +394,47 @@ describe('发送注册验证码 / 发送中不可重入但按钮不 disabled', (
   })
 })
 
+describe('登录页与注册页互通 / 邮箱已注册时的去登录链接保留来源页', () => {
+  it('带 next="/account"，出现「该邮箱已注册」时「去登录」链接是 /login?next=%2Faccount', async () => {
+    const user = userEvent.setup()
+    vi.mocked(sendCodeAction).mockResolvedValue({
+      ok: false,
+      message: '该邮箱已注册',
+      field: 'email',
+      suggestLogin: true,
+    })
+
+    renderForm({ next: '/account' })
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    await screen.findByRole('link', { name: '去登录' })
+    expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute(
+      'href',
+      '/login?next=%2Faccount',
+    )
+  })
+
+  it('不带 next 时，「去登录」链接是 /login', async () => {
+    const user = userEvent.setup()
+    vi.mocked(sendCodeAction).mockResolvedValue({
+      ok: false,
+      message: '该邮箱已注册',
+      field: 'email',
+      suggestLogin: true,
+    })
+
+    renderForm()
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    await screen.findByRole('link', { name: '去登录' })
+    expect(screen.getByRole('link', { name: '去登录' })).toHaveAttribute('href', '/login')
+  })
+})
+
 describe('[Review Focus 5] next 参数传递', () => {
   it('带 next="/account" 时，「去登录」链接是 /login?next=%2Faccount', async () => {
     const user = userEvent.setup()

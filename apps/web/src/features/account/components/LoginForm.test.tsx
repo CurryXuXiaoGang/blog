@@ -137,6 +137,23 @@ describe('按钮', () => {
   })
 })
 
+describe('登录页与注册页互通 / 登录页有注册入口', () => {
+  it('表单下方出现「还没有账号？」文字和指向 /register 的「去注册」链接', () => {
+    renderForm()
+    expect(screen.getByText(/还没有账号？/)).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: '去注册' })
+    expect(link).toHaveAttribute('href', '/register')
+  })
+})
+
+describe('登录页与注册页互通 / 注册入口保留来源页', () => {
+  it('next="/account" 时，「去注册」链接是 /register?next=%2Faccount', () => {
+    renderForm({ next: '/account' })
+    const link = screen.getByRole('link', { name: '去注册' })
+    expect(link).toHaveAttribute('href', '/register?next=%2Faccount')
+  })
+})
+
 describe('[Review Focus 2] 双击防重', () => {
   it('慢响应下连点两次「登录」，动作只被调用 1 次', async () => {
     const user = userEvent.setup()

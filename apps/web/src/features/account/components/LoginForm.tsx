@@ -60,6 +60,9 @@ export function LoginForm({ next, notice }: LoginFormProps) {
 
   const serverError = state?.ok === false ? state : null
 
+  // Register link preserves a valid next param so users return to their destination after signup
+  const registerHref = next ? `/register?next=${encodeURIComponent(next)}` : '/register'
+
   return (
     <div className={styles.container}>
       {notice === 'login-required' && <p className={styles.notice}>需要登录后才能访问该页面</p>}
@@ -92,6 +95,13 @@ export function LoginForm({ next, notice }: LoginFormProps) {
           登录
         </button>
       </form>
+
+      <p className={styles.registerEntry}>
+        还没有账号？
+        <a href={registerHref} className={styles.suggestLoginLink}>
+          去注册
+        </a>
+      </p>
     </div>
   )
 }

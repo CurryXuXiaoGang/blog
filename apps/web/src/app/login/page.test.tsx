@@ -104,6 +104,36 @@ describe('登录后的去向 / 已登录用户访问登录页', () => {
   })
 })
 
+describe('登录页与注册页互通 / 不合法的 next 不被带到注册页', () => {
+  it('站外 next（https://evil.example/）时，「去注册」链接指向 /register（无 next 参数）', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({ status: 'anonymous' })
+
+    const LoginPage = (await import('./page')).default
+
+    const element = await LoginPage({
+      searchParams: makeSearchParams({ next: 'https://evil.example/' }),
+    })
+    const { getAllByRole } = render(element as React.ReactElement)
+    const links = getAllByRole('link', { name: '去注册' })
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/register')
+  })
+
+  it('以双斜杠开头的 next（//evil.example）时，「去注册」链接指向 /register（无 next 参数）', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({ status: 'anonymous' })
+
+    const LoginPage = (await import('./page')).default
+
+    const element = await LoginPage({
+      searchParams: makeSearchParams({ next: '//evil.example' }),
+    })
+    const { getAllByRole } = render(element as React.ReactElement)
+    const links = getAllByRole('link', { name: '去注册' })
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', '/register')
+  })
+})
+
 describe('SEO 与结构', () => {
   it('页面自身不渲染额外的 <main> 地标（布局的 <main> 是唯一一个）', async () => {
     vi.mocked(getSessionUser).mockResolvedValue({ status: 'anonymous' })
