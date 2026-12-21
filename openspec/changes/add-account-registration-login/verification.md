@@ -134,6 +134,7 @@ x-middleware-rewrite: /service-unavailable
 |---|---|---|---|---|---|
 | `sanitize-html` | 2.19.0（计划写的 2.18.2 是 2026-12-14 的查询值，实际安装的是当时最新稳定版，接口一致） | 协议页 HTML 渲染前的白名单消毒（BR-5） | MIT | 105 691 B | 5（launder、postcss、htmlparser2、is-plain-object、escape-string-regexp） |
 | `@types/sanitize-html` | 2.16.2 | 上者的类型声明（仅开发依赖） | MIT | 8 382 B | 0 |
+| `@testing-library/user-event` | 14.6.15（`^14.6.15`，仅开发依赖；2026-12-21 补登记，第 1 次 verify 的 W3） | 组件测试里模拟真实的点击、Tab 与粘贴（登录、注册表单的交互用例），不进生产构建 | MIT | 440 301 B | 0（对等依赖 `@testing-library/dom` ≥ 7.21.4，已由 `@testing-library/react` 带入） |
 
 来源：`pnpm view` 的 version、license、dist.unpackedSize 与 dependencies。`@axe-core/playwright` 是骨架已有的开发依赖，本 change 没有新增。
 

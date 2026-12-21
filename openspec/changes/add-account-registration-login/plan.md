@@ -253,8 +253,8 @@ export function createLogger(options?: { sink?: (line: string) => void; secrets?
 
 ### Task 4: 登录页与登录后的去向
 
-- OpenSpec tasks: 2.1、2.2
-- Proves: account / 邮箱密码登录 / 登录成功、邮箱大小写与空格不影响登录、显示与隐藏密码、输入为空时不发请求；account / 登录失败的提示 / 密码错误、邮箱未注册、账号被临时锁定；account / 登录后的去向 / 回到来源页、站外地址被忽略、以双斜杠开头的地址被忽略、已登录用户访问登录页；account / 认证请求来源限流 / 超出限额时的提示；account / 认证服务异常时的表现 / 登录时认证服务不可达；design.md D5、D13
+- OpenSpec tasks: 2.1、2.2、2.3（2.3 是 2026-12-21 第 1 次 verify 之后追加的，见本 Task 末尾的「2026-12-21 追加」）
+- Proves: account / 邮箱密码登录 / 登录成功、邮箱大小写与空格不影响登录、显示与隐藏密码、输入为空时不发请求；account / 登录失败的提示 / 密码错误、邮箱未注册、账号被临时锁定；account / 登录后的去向 / 回到来源页、站外地址被忽略、以双斜杠开头的地址被忽略、已登录用户访问登录页；account / 认证请求来源限流 / 超出限额时的提示；account / 认证服务异常时的表现 / 登录时认证服务不可达；account / 登录页与注册页互通 / 登录页有注册入口、注册入口保留来源页、不合法的 next 不被带到注册页、邮箱已注册时的去登录链接保留来源页（2026-12-21 追加）；design.md D4、D5、D13
 - Files:
   - Modify: `apps/web/playwright.config.ts`（`webServer.env` 加认证服务环境变量，`workers: 1`）
   - Create: `apps/web/e2e/support/stub.ts`（启动与复位替身的 fixture）
@@ -304,6 +304,12 @@ export function FormAlert(props: { tone: "danger" | "success"; children: ReactNo
 - [ ] **GREEN**：按 Interfaces 实现。`playwright.config.ts`：在既有的 `webServer` 里加 `env`：`AUTH_API_BASE_URL` 为 `http://127.0.0.1:4101/api`、`AUTH_API_SERVICE_KEY` 为一个明显是测试用的 32 位以上字符串、`SITE_ORIGIN` 为 `http://localhost:3100`、`TRUSTED_PROXY_HOPS` 为 `1`，顶层加 `workers: 1`；若 gitleaks 报告这个测试密钥，按 `.gitleaks.toml` 现有写法加白名单并写明原因。`e2e/support/stub.ts` 导出 `test`：worker 级的自动 fixture 在端口 4101 起 `startAuthStub`，每个用例前 `reset()`，用例结束 worker 退出时 `close()`。`next start` 是生产模式，Cookie 带 `Secure`；第一个 e2e 用例要确认 Chromium 在 `http://localhost` 上接受带 `Secure` 的 Cookie，不接受就用 `/openspec-update-change` 回改。`LoginForm` 是客户端组件，输入用受控状态，提交前先 `validateLogin`，不合格就不调用动作并把焦点移到第一个出错的输入框；动作先 `rejectIfCrossSite`，再 `validateLogin`（兜底），再 `getAuthApi().login`，成功后 `writeSession` 并 `redirect`；动作失败返回 `FormFailure`，文案来自 `ApiError.message`；提交进行中忽略重复点击，按钮不置灰；`app/login/page.tsx` 是服务端组件，用 `getSessionUser` 判定已登录（D3），已登录就 `redirect(sanitizeNextPath(next))`，`next` 合法且不是 `"/"` 时传 `notice="login-required"`；`features/account/index.ts` 导出 `LoginForm`、`loginAction`、`sanitizeNextPath`；样式按 D13：输入框 `border-input` 边框、`radius-md`、`control-height`，主要按钮 `accent` 底，提示条 `*-soft` 底，单列窄栏用 `rem` 局部取值，只引用 `tokens.css` 的令牌，链接不设 `text-decoration: none`。
 - [ ] **Verify**：`pnpm --dir apps/web exec vitest run src/features/account src/components/form src/app/login src/lib/session/next.test.ts` 全部通过；`make e2e E2E_ARGS="e2e/login.spec.ts"` 除标了 `test.fixme` 的以外通过；既有的 `make e2e E2E_ARGS="e2e/smoke.spec.ts e2e/site-shell.spec.ts"` 仍通过；`make test` 退出码 0。
 - [ ] **Commit**：`git add apps/web && git commit -m "feat(account): add login page, form components and login action"`
+- **2026-12-21 追加（第 1 次 verify 的 C1，tasks.md 2.3；owner 2026-12-21 答复「可以，补上」）**：
+  - Files: Modify `apps/web/src/features/account/components/LoginForm.tsx`、`LoginForm.test.tsx`、`account-form.module.css`（入口的样式）、`apps/web/e2e/login.spec.ts`；`apps/web/src/features/account/components/RegisterForm.test.tsx` 补一条断言（「去登录」链接保留 `next`）。
+  - RED：`LoginForm.test.tsx`（`登录页与注册页互通 / 登录页有注册入口`）渲染 `LoginForm` 不带 `next`，表单下方有文字「还没有账号？」与链接「去注册」，`href` 为 `/register`；`登录页与注册页互通 / 注册入口保留来源页`：`next="/account"` 时 `href` 为 `/register?next=%2Faccount`；`登录页与注册页互通 / 不合法的 next 不被带到注册页`：登录页组件拿到的 `next` 已经过 `sanitizeNextPath`，所以这条在 `app/login/page.test.tsx` 里测：`/login?next=https%3A%2F%2Fevil.example%2F` 渲染出的链接 `href` 为 `/register`；`RegisterForm.test.tsx`（`登录页与注册页互通 / 邮箱已注册时的去登录链接保留来源页`）：`next="/account"`、409 后「去登录」的 `href` 为 `/login?next=%2Faccount`。`e2e/login.spec.ts`：`登录页与注册页互通 / 注册入口保留来源页`：打开 `/login?next=%2Faccount`，点「去注册」，地址为 `/register?next=%2Faccount`，`issueCode` 后注册，地址为 `/account` 并显示昵称。
+  - GREEN：`LoginForm` 在表单下方渲染 `<p>还没有账号？<a href=…>去注册</a></p>`（元素写法与注册页现有的「去登录」链接一致；有 `next` 时 `href` 为 `/register?next=` 加 `encodeURIComponent(next)` 的结果，没有时为 `/register`）；链接带下划线、只引用令牌，不设 `text-decoration: none`；不新增依赖。
+  - Verify：`pnpm --dir apps/web exec vitest run src/features/account src/app/login src/app/register`；`make e2e E2E_ARGS="e2e/login.spec.ts e2e/register.spec.ts"`；`make test`。
+  - Commit：`feat(account): add register entry on the login page`。
 
 ### Task 5: 注册页：验证码、输入校验与协议同意
 
@@ -501,6 +507,17 @@ export function AccountEntry(props: { className?: string }): JSX.Element; // 静
 - [ ] **Verify**：`make e2e E2E_ARGS="e2e/a11y.spec.ts e2e/responsive.spec.ts e2e/keyboard.spec.ts"` 通过；`make e2e` 无 serious 与 critical 问题；`make check` 退出码 0（类型检查、lint、测试、构建、接口契约一致性）；把 docs/baseline/design.md §10 的 15 项清单逐项核对并勾选，命令、输出摘要、commit SHA 一并写入 verification.md 的「Implementation Evidence」（放大到 200% 字号与图片 `alt` 两项，没有可自动化的用例，用人工检查并写明做法与结果，本 change 没有图片则写「不适用」）。
 - [ ] **Commit**：`git add apps/web openspec/changes/add-account-registration-login/verification.md && git commit -m "test(account): add a11y, responsive and keyboard checks"`
 
+## 2026-12-21 第 1 次 verify 之后的追加修复
+
+owner 2026-12-21 在 Orca item「博客网站：注册登录界面」上的答复：C1 补规格并实现（见 Task 4 的追加）、4 条警告都修（含替身启动命令）、建议 S1、S3、S4、S6 顺手修、S2 验收时看、S5 以后再说。除 C1 外都是对已有 Task 产物的修正，没有新增 Task；每一条先写失败的测试再改代码：
+
+- W1：`components/form/form.module.css` 的字段错误文字改用 `var(--text-sm)`（design.md D13，设计基线 §3）；S1：输入框聚焦态去掉 `box-shadow`，只留边框变 `accent` 与 `outline` 焦点环（设计基线 §4 零阴影）。测试：`no-hardcoded-values.test.ts` 同目录再加一个样式守卫，断言表单样式里没有 `box-shadow` 与 `font-size: var(--text-xs)`。
+- W2：`lib/auth-api/server.ts` 的 `getAuthApi()` 创建客户端时接上 `onContractMismatch`，记 `auth_api_contract_mismatch`（字段只有操作名）；S3：站点服务端所有 `createLogger()` 调用改走一个把服务密钥值传给脱敏器的日志器工厂（`getLogger()`，放在 `lib/logging/`）。测试：`server.test.ts`（形状不符时有日志、日志里没有响应正文与密钥值）、`logger.test.ts`（工厂带上密钥值）。
+- S4：生产环境没有配置 `SITE_ORIGIN` 时打一条不含值的警告日志（只打一次，D6）。测试：`env.test.ts` 或 `server.test.ts`。
+- W3：新增开发依赖 `@testing-library/user-event`（`^14.6.15`）补登记：用途是组件测试里模拟真实的点击、Tab 与粘贴；许可证与体积写入 verification.md 的「新增依赖记录」（arch.md §7）。
+- W4：`testing/auth-stub` 的密码规则改为 8 至 64 位且同时含字母与数字（与「我的秘书」的 `password-rules.ts` 一致）；在 `apps/web/package.json` 加脚本 `stub:auth`，独立启动替身（监听 `127.0.0.1:4101`，对任意邮箱发固定验证码 `123456`，把收到的请求头打印到终端）。不加 make 目标，所以 arch.md 的命令表不变；用法写进 design.md D15 与实施报告。测试：替身的单元测试（`abc12345` 可注册、纯字母与纯数字被拒绝、过长被拒绝），以及启动脚本的冒烟（起进程、发一次发码与注册请求、断言验证码 `123456` 能注册成功、进程能被停止）。
+- S6：design.md 的 Test Strategy 表与实际测试保持一致（已改）。
+
 ## Review Focus
 
 spec 没有写到、但真人使用时最可能碰到的五类输入或失败，按可能性排序；每一条的测试已加进拥有该代码的 Task（上面标了 `[Review Focus n]`）：
@@ -520,6 +537,7 @@ spec 没有写到、但真人使用时最可能碰到的五类输入或失败，
 | 1.3 实现站点侧防护：Origin 校验、访客来源地址提取、结构化日志与脱敏、拦截层的跨站校验 | Task 3 |
 | 2.1 实现 /login 页与登录动作 | Task 4 |
 | 2.2 实现 `next` 校验与登录、注册后的去向 | Task 4 |
+| 2.3 在登录页加「还没有账号？去注册」入口并保留 `next` | Task 4（2026-12-21 追加） |
 | 3.1 实现 /register 页与注册动作 | Task 5 |
 | 3.2 实现协议勾选拦截与注册后记录协议版本 | Task 5 |
 | 3.3 实现 /legal/terms 与 /legal/privacy、503 页面，引入 HTML 消毒库 | Task 6 |

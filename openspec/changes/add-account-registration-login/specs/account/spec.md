@@ -168,6 +168,29 @@
 - **WHEN** 用户访问 /register
 - **THEN** 地址变为 /，页面不显示注册表单
 
+### Requirement: 登录页与注册页互通
+系统 MUST 在登录页的表单下方提供「还没有账号？去注册」入口，其中「去注册」是指向 /register 的链接；登录页带有合法的 next 参数时，链接 MUST 带上同一个 next（经编码），next 缺失或不合法时 MUST NOT 带 next。注册页在提示邮箱已注册时给出的「去登录」链接 MUST 同样保留 next。
+
+#### Scenario: 登录页有注册入口
+- **GIVEN** 访客位于 /login
+- **WHEN** 访客查看表单下方
+- **THEN** 出现文字「还没有账号？去注册」，其中「去注册」是指向 /register 的链接
+
+#### Scenario: 注册入口保留来源页
+- **GIVEN** 访客位于 /login?next=%2Faccount
+- **WHEN** 访客点击「去注册」，并在注册页完成注册
+- **THEN** 点击后地址为 /register?next=%2Faccount，注册成功后浏览器地址为 /account
+
+#### Scenario: 不合法的 next 不被带到注册页
+- **GIVEN** 访客位于 /login?next=https%3A%2F%2Fevil.example%2F
+- **WHEN** 访客查看「去注册」链接
+- **THEN** 链接指向 /register，地址里没有 next 参数
+
+#### Scenario: 邮箱已注册时的去登录链接保留来源页
+- **GIVEN** 访客位于 /register?next=%2Faccount，认证服务对该邮箱返回「该邮箱已注册」
+- **WHEN** 访客点击「获取验证码」
+- **THEN** 邮箱输入框下方出现的「去登录」链接指向 /login?next=%2Faccount
+
 ### Requirement: 登录失败的提示
 系统 MUST 在登录失败时就地显示认证服务给出的原因，并保留已输入的邮箱与密码；对未知邮箱与错误密码 MUST 显示完全相同的「邮箱或密码错误」，不泄露邮箱是否已注册。
 
