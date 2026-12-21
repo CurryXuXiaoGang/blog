@@ -11,8 +11,6 @@ _ALLOWLIST: frozenset[str] = frozenset(
     {
         # SELECT 1 readiness probe — intentional direct SQL outside repository layer
         "core/db/health.py",
-        # text("is_active IS TRUE") is a SQLAlchemy partial-index predicate in the table definition
-        "core/legal/models.py",
     }
 )
 

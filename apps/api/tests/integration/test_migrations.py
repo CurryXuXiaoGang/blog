@@ -8,6 +8,189 @@ from sqlalchemy.ext.asyncio import create_async_engine
 # Migration tests are synchronous because env.py uses asyncio.run internally;
 # calling asyncio.run from an already-running event loop would raise RuntimeError.
 
+_ACCOUNT_TABLES = {"users", "auth_verification_codes", "auth_rate_limits", "legal_documents"}
+
+
+def _make_urls(postgres_url: str, dbname: str) -> tuple[str, str]:
+    """Return (temp_db_url, admin_url) derived from the session postgres_url."""
+    parts = postgres_url.rsplit("/", 1)
+    return parts[0] + f"/{dbname}", parts[0] + "/postgres"
+
+
+def _create_db(admin_url: str, dbname: str) -> None:
+    async def _run() -> None:
+        engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
+        async with engine.connect() as conn:
+            await conn.execute(text(f"DROP DATABASE IF EXISTS {dbname}"))
+            await conn.execute(text(f"CREATE DATABASE {dbname}"))
+        await engine.dispose()
+
+    asyncio.run(_run())
+
+
+def _drop_db(admin_url: str, dbname: str) -> None:
+    async def _run() -> None:
+        engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
+        async with engine.connect() as conn:
+            await conn.execute(text(f"DROP DATABASE IF EXISTS {dbname}"))
+        await engine.dispose()
+
+    asyncio.run(_run())
+
+
+def _list_tables(db_url: str) -> list[str]:
+    async def _run() -> list[str]:
+        engine = create_async_engine(db_url)
+        async with engine.connect() as conn:
+            result = await conn.execute(
+                text("SELECT tablename FROM pg_tables WHERE schemaname='public'")
+            )
+            rows = [str(row[0]) for row in result.fetchall()]
+        await engine.dispose()
+        return rows
+
+    return asyncio.run(_run())
+
+
+def test_博客数据库不保存账号数据__新库升级后没有账号表(postgres_url: str) -> None:
+    """After upgrading a fresh database to head, only alembic_version exists (no account tables)."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "account_gone_new"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "head")
+        tables = _list_tables(temp_url)
+        assert tables == ["alembic_version"], (
+            f"Expected only ['alembic_version'], got {sorted(tables)}"
+        )
+    finally:
+        _drop_db(admin_url, dbname)
+
+
+def test_博客数据库不保存账号数据__旧库升级后账号表被删除(postgres_url: str) -> None:
+    """After upgrading from 0004 to head, account tables are gone and alembic_version == head."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    from alembic import command
+
+    dbname = "account_gone_old"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0004")
+
+        async def _insert() -> None:
+            engine = create_async_engine(temp_url)
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "INSERT INTO users (id, email, password_hash, nickname, timezone,"
+                        " status, failed_login_count)"
+                        " VALUES (gen_random_uuid(), 'old@example.com', 'x', 'old',"
+                        " 'Asia/Shanghai', 1, 0)"
+                    )
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO auth_verification_codes (id, email, purpose, code_hash,"
+                        " expires_at, attempts)"
+                        " VALUES (gen_random_uuid(), 'old@example.com', 'register', 'x',"
+                        " now(), 0)"
+                    )
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO auth_rate_limits (source_key, window_start, count)"
+                        " VALUES ('203.0.113.7', now(), 1)"
+                    )
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO legal_documents (id, type, version, html_content, is_active)"
+                        " VALUES (gen_random_uuid(), 'terms', '2026-12-03', '<p>x</p>', true)"
+                    )
+                )
+            await engine.dispose()
+
+        asyncio.run(_insert())
+
+        command.upgrade(cfg, "head")
+
+        tables = _list_tables(temp_url)
+        for account_table in _ACCOUNT_TABLES:
+            assert account_table not in tables, (
+                f"Account table '{account_table}' still present after upgrade to head"
+            )
+
+        async def _check_version() -> str:
+            engine = create_async_engine(temp_url)
+            async with engine.connect() as conn:
+                result = await conn.execute(text("SELECT version_num FROM alembic_version"))
+                rows = [str(row[0]) for row in result.fetchall()]
+            await engine.dispose()
+            assert len(rows) == 1
+            return rows[0]
+
+        version = asyncio.run(_check_version())
+        expected_head = ScriptDirectory.from_config(cfg).get_current_head()
+        assert version == expected_head, f"Expected {expected_head}, got {version}"
+    finally:
+        _drop_db(admin_url, dbname)
+
+
+def test_迁移0005__回滚往返(postgres_url: str) -> None:
+    """Downgrade from head to 0004 recreates the four tables empty; re-upgrade removes them."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "account_rollback"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "head")
+        command.downgrade(cfg, "0004")
+
+        async def _check_counts() -> dict[str, int]:
+            engine = create_async_engine(temp_url)
+            counts: dict[str, int] = {}
+            async with engine.connect() as conn:
+                for tbl in _ACCOUNT_TABLES:
+                    result = await conn.execute(text(f"SELECT count(*) FROM {tbl}"))  # noqa: S608
+                    scalar = result.scalar()
+                    counts[tbl] = int(scalar) if scalar is not None else 0
+            await engine.dispose()
+            return counts
+
+        counts = asyncio.run(_check_counts())
+        for tbl in _ACCOUNT_TABLES:
+            assert tbl in [row for row in _list_tables(temp_url)], (
+                f"Table '{tbl}' missing after downgrade to 0004"
+            )
+            assert counts[tbl] == 0, (
+                f"Table '{tbl}' should be empty after downgrade, got {counts[tbl]}"
+            )
+
+        command.upgrade(cfg, "head")
+        tables = _list_tables(temp_url)
+        for account_table in _ACCOUNT_TABLES:
+            assert account_table not in tables, (
+                f"Account table '{account_table}' still present after re-upgrade to head"
+            )
+    finally:
+        _drop_db(admin_url, dbname)
+
 
 def test_migrations__升级到head后alembic_version有记录(postgres_url: str) -> None:
     """After alembic upgrade head, alembic_version table contains the current head revision."""
