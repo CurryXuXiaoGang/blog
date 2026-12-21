@@ -23,16 +23,13 @@
   color: var(--fg);
   background: var(--surface);
   outline: none;
-  transition:
-    border-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard);
+  transition: border-color var(--motion-fast) var(--ease-standard);
   width: 100%;
   box-sizing: border-box;
 }
 
 .input:focus-visible {
   border-color: var(--accent);
-  box-shadow: 0 0 0 var(--focus-ring-offset) var(--accent-soft);
   /* Restore the global focus ring (the base .input rule sets outline:none). */
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
@@ -43,7 +40,7 @@
 }
 
 .error {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--danger-text);
 }
 
