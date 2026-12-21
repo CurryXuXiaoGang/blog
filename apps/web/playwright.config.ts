@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import { E2E_SERVICE_KEY } from './e2e/support/constants'
 
 // Default env values point at the dev ports so a developer can run individual
 // Playwright tests against a locally running stack without going through make e2e.
@@ -45,8 +46,8 @@ export default defineConfig({
       env: {
         // Auth stub runs on 4101 during e2e; stub.ts fixture starts it, Next.js calls it
         AUTH_API_BASE_URL: 'http://127.0.0.1:4101/api',
-        // Obviously-fake test key — never used outside e2e tests
-        AUTH_API_SERVICE_KEY: 'e2e-test-service-key-for-playwright-only-aaaa',
+        // Obviously-fake test key — imported from e2e/support/constants.ts
+        AUTH_API_SERVICE_KEY: E2E_SERVICE_KEY,
         SITE_ORIGIN: `http://localhost:${WEB_PORT}`,
         TRUSTED_PROXY_HOPS: '1',
       },

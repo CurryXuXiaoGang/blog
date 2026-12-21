@@ -5,9 +5,7 @@
  * and resets it before each test.
  */
 import { test, expect } from './support/stub'
-
-// Same value configured in playwright.config.ts webServer.env.AUTH_API_SERVICE_KEY.
-const E2E_SERVICE_KEY = 'e2e-test-service-key-for-playwright-only-aaaa'
+import { E2E_SERVICE_KEY } from './support/constants'
 
 // ─── 页面脚本读不到令牌 ───────────────────────────────────────────────────────
 
@@ -129,7 +127,13 @@ test('凭据不外泄 / 地址栏不含凭据', async ({ page, stub }) => {
 
 // ─── 页面与脚本里没有服务密钥 ─────────────────────────────────────────────────
 
-/** Extract all script URLs referenced in a given HTML string. */
+/**
+ * Extract all script URLs referenced in a given HTML string.
+ * Why: covers script/preload/modulepreload hrefs listed in the HTML and the HTML
+ * body itself; we do NOT follow chunk URLs referenced only inside other JS files,
+ * because a key reaching those deeper chunks cannot reach the browser without first
+ * appearing in an entry-point file that is already covered here.
+ */
 function extractScriptUrls(html: string): string[] {
   const urls: string[] = []
   // <script src="...">

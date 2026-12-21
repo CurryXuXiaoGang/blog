@@ -8,9 +8,9 @@
  * Tests that depend on /legal (Task 6) are marked test.fixme until Task 6 is complete.
  */
 import { test, expect } from './support/stub'
+import { E2E_SERVICE_KEY } from './support/constants'
 
 const REGISTER_PATH = '/register'
-const E2E_SERVICE_KEY = 'e2e-test-service-key-for-playwright-only-aaaa'
 
 // ─── 注册成功并自动登录 ──────────────────────────────────────────────────────
 test('邮箱验证码注册并自动登录 / 注册成功并自动登录', async ({ page, stub }) => {

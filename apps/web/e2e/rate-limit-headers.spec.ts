@@ -10,9 +10,7 @@
  * by Task 3's log-sanitisation tests.
  */
 import { test, expect } from './support/stub'
-
-// Same value configured in playwright.config.ts webServer.env.AUTH_API_SERVICE_KEY.
-const E2E_SERVICE_KEY = 'e2e-test-service-key-for-playwright-only-aaaa'
+import { E2E_SERVICE_KEY } from './support/constants'
 
 // ─── 访客自带的转发头不被采信 ─────────────────────────────────────────────────
 

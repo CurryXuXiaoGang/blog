@@ -69,6 +69,8 @@ test('跨站写请求被拒绝 / 跨站退出请求', async ({ page, stub }) => 
   })
 
   expect(response.status(), 'cross-site logout POST must be rejected with 403').toBe(403)
+  // Auth stub must have received no requests — proxy gate fires before the action.
+  expect(stub.requests, '认证服务不应收到任何请求').toHaveLength(0)
 
   // The session must remain intact — /account still shows nickname.
   await page.goto('/account')

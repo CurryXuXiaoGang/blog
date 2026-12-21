@@ -7,9 +7,9 @@
  * Tests that depend on /account (Task 7) are marked test.fixme until Task 7 is complete.
  */
 import { test, expect } from './support/stub'
+import { E2E_SERVICE_KEY } from './support/constants'
 
 const LOGIN_PATH = '/login'
-const E2E_SERVICE_KEY = 'e2e-test-service-key-for-playwright-only-aaaa'
 
 // ─── FIRST CHECK: Chromium accepts Secure cookies on http://localhost ─────────
 // next start runs with NODE_ENV=production → secureCookies=true → Set-Cookie: Secure
