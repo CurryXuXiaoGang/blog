@@ -1,0 +1,143 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  curryxu-blog 基础设施（有状态、很少变动）：镜像仓库、站点任务安全组、ACM 证书、
+  监听器证书、站点目标组、监听器规则、DNS 记录。
+  对共用 ALB（mysecretary-alb）的写操作只在此栈，CI 角色不碰监听器。
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: curryxu-blog
+  DomainName:
+    Type: String
+    Default: blog.curryxu.com
+    Description: 博客对外的完整域名
+  HostedZoneId:
+    Type: AWS::Route53::HostedZone::Id
+    Description: 已有的 curryxu.com 托管区（脚本查出后传入）
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: 默认 VPC（ALB 所在的 VPC，共用）
+  AlbListenerArn:
+    Type: String
+    Description: >-
+      mysecretary-alb 的 HTTPS 443 监听器 ARN
+      （infra.sh 只读查询 mysecretary-base 栈后传入）
+  AlbDnsName:
+    Type: String
+    Description: ALB 的 DNS 名（用于 Route 53 别名记录）
+  AlbCanonicalHostedZoneId:
+    Type: String
+    Description: ALB 的托管区 ID（Route 53 别名记录必填）
+  AlbSecurityGroupId:
+    Type: String
+    Description: ALB 安全组 ID（任务安全组只放行它）
+  ListenerRulePriority:
+    Type: Number
+    Default: 100
+    Description: 监听器规则优先级（infra.sh 确认无冲突后传入）
+
+Resources:
+  # ---------------- 镜像仓库 ----------------
+  WebRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: curryxu-blog-web
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"只保留最近 10 个镜像","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+
+  # ---------------- 安全组：只放行共用 ALB 到站点任务端口 ----------------
+  # 站点任务有公网 IP（省 NAT 费用），但入站只接受来自共用 ALB 安全组的流量。
+  WebTaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Blog web tasks - port 3000 from the shared ALB only
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3000
+          ToPort: 3000
+          SourceSecurityGroupId: !Ref AlbSecurityGroupId
+
+  # ---------------- ACM 证书（DNS 验证记录由 CloudFormation 写进托管区）----------------
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+
+  # ---------------- 把博客证书加到共用监听器的 SNI 列表（默认证书不动）----------------
+  ListenerCertificate:
+    Type: AWS::ElasticLoadBalancingV2::ListenerCertificate
+    Properties:
+      ListenerArn: !Ref AlbListenerArn
+      Certificates:
+        - CertificateArn: !Ref Certificate
+
+  # ---------------- 站点目标组 ----------------
+  WebTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: curryxu-blog-web-tg
+      TargetType: ip
+      Protocol: HTTP
+      Port: 3000
+      VpcId: !Ref VpcId
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /healthz
+      Matcher:
+        HttpCode: '200'
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes:
+        # 注销延迟 30 秒：Next.js 无长连接，默认 300 秒太慢，拖长滚动发布时间
+        - { Key: deregistration_delay.timeout_seconds, Value: '30' }
+
+  # ---------------- 监听器规则：只匹配博客主机名，不改默认动作 ----------------
+  ListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref AlbListenerArn
+      Priority: !Ref ListenerRulePriority
+      Conditions:
+        - Field: host-header
+          Values:
+            - !Ref DomainName
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref WebTargetGroup
+
+  # ---------------- DNS：域名 -> 共用 ALB ----------------
+  DnsRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget:
+        DNSName: !Ref AlbDnsName
+        HostedZoneId: !Ref AlbCanonicalHostedZoneId
+        EvaluateTargetHealth: true
+
+Outputs:
+  WebRepositoryUri:
+    Value: !GetAtt WebRepository.RepositoryUri
+    Export: { Name: !Sub '${ProjectName}-base-WebRepositoryUri' }
+  WebTaskSecurityGroupId:
+    Value: !Ref WebTaskSecurityGroup
+    Export: { Name: !Sub '${ProjectName}-base-WebTaskSecurityGroupId' }
+  WebTargetGroupArn:
+    Value: !Ref WebTargetGroup
+    Export: { Name: !Sub '${ProjectName}-base-WebTargetGroupArn' }
+  ListenerRuleArn:
+    Value: !Ref ListenerRule

@@ -4,7 +4,7 @@
 # GNU Make 3.81 compatibility: no .ONESHELL, no $(file ...), no grouped targets.
 .NOTPARALLEL:
 
-.PHONY: _toolchain check test typecheck lint build dev migrate api-client api-contract e2e web-image-check
+.PHONY: _toolchain check test typecheck lint build dev migrate api-client api-contract e2e web-image-check deploy-check
 
 # ---------------------------------------------------------------------------
 # Variables — override via environment; each is exported so recipes and
@@ -39,7 +39,7 @@ _toolchain:
 # ---------------------------------------------------------------------------
 # Green light: run all checks in order, sequentially (契约一致性检查在前).
 # ---------------------------------------------------------------------------
-check: _toolchain api-contract lint typecheck test build
+check: _toolchain api-contract lint typecheck test build deploy-check
 
 # ---------------------------------------------------------------------------
 # Targets
@@ -65,6 +65,11 @@ build: _toolchain
 
 web-image-check:
 	scripts/check-web-image.sh
+
+# Why: deploy-check validates CFN templates and runs the image check without
+# requiring AWS credentials or Node/pnpm toolchain — only uv and Docker.
+deploy-check:
+	scripts/deploy-check.sh
 
 dev: _toolchain
 	scripts/dev.sh
