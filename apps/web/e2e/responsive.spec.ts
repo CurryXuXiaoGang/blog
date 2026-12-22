@@ -43,6 +43,16 @@ test.describe('认证页面的外观与小屏表现 / 320px 宽度下没有横�
     await assertNoHorizontalScroll(page, '/account 320px')
   })
 
+  test('/account 注销确认与失败提示 — 320px 无横向滚动', async ({ page, stub }) => {
+    await loginAs(page, stub)
+    stub.failNext('deleteAccount', { status: 500 })
+    await page.goto('/account')
+    await page.getByRole('button', { name: '注销账号' }).click()
+    await page.getByRole('button', { name: '确认注销' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: '注销失败，请稍后重试' })).toBeVisible()
+    await assertNoHorizontalScroll(page, '/account 注销确认与失败提示 320px')
+  })
+
   test('/legal/terms 宽表格在自己的容器内滚动', async ({ page, stub }) => {
     // Generate a table with 40 columns — definitely wider than 320 px
     const headers = Array.from({ length: 40 }, (_, i) => `<th>列${i + 1}</th>`).join('')

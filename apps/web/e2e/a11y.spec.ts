@@ -103,6 +103,23 @@ test.describe('认证页面的外观与小屏表现 / 浅色外观下的对比�
   })
 })
 
+// ─── 注销流程的可访问性与小屏表现 / 浅色外观下的对比度 ──────────────────────
+
+test.describe('注销流程的可访问性与小屏表现 / 浅色外观下的对比度', () => {
+  test.use({ colorScheme: 'light' })
+
+  test('/account 注销确认与失败提示', async ({ page, stub }) => {
+    await loginAs(page, stub)
+    stub.failNext('deleteAccount', { status: 500 })
+    await page.goto('/account')
+    await page.getByRole('button', { name: '注销账号' }).click()
+    await page.getByRole('button', { name: '确认注销' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: '注销失败，请稍后重试' })).toBeVisible()
+    await assertPageProps(page, LIGHT_BG, '/account 注销确认与失败提示 浅色')
+    await assertAxe(page, '/account 注销确认与失败提示 浅色')
+  })
+})
+
 // ─── 深色外观下的对比度 ──────────────────────────────────────────────────────
 
 test.describe('认证页面的外观与小屏表现 / 深色外观下的对比度', () => {
@@ -147,5 +164,22 @@ test.describe('认证页面的外观与小屏表现 / 深色外观下的对比�
     await page.getByRole('button', { name: '登录' }).click()
     await expect(page.locator('main').getByRole('alert')).toBeVisible()
     await assertAxe(page, '/login 错误提示条 深色')
+  })
+})
+
+// ─── 注销流程的可访问性与小屏表现 / 深色外观下的对比度 ──────────────────────
+
+test.describe('注销流程的可访问性与小屏表现 / 深色外观下的对比度', () => {
+  test.use({ colorScheme: 'dark' })
+
+  test('/account 注销确认与失败提示', async ({ page, stub }) => {
+    await loginAs(page, stub)
+    stub.failNext('deleteAccount', { status: 500 })
+    await page.goto('/account')
+    await page.getByRole('button', { name: '注销账号' }).click()
+    await page.getByRole('button', { name: '确认注销' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: '注销失败，请稍后重试' })).toBeVisible()
+    await assertPageProps(page, DARK_BG, '/account 注销确认与失败提示 深色')
+    await assertAxe(page, '/account 注销确认与失败提示 深色')
   })
 })
