@@ -283,7 +283,7 @@
 ### 代码 review 结论
 
 - review 人：owner（curryxu）。
-- 时间：2026-12-21（按 owner 在 Orca 上的答复日期记录）。
+- 时间：2026-12-22（按 owner 在 Orca 上的答复日期记录）。
 - 结论：关键代码 review 通过，进入 G3（归档、push、开 PR）。
 - 依据：最新一次 OpenSpec Verify（第 2 次，HEAD `5cb41a7`）CRITICAL 0、WARNING 0；owner 在 Orca item「博客上线前准备」上的原话：「代码 review 的结论是? → 通过，进 G3（归档、push、开 PR）」。这条由协调端转述给执行 G3 的会话，本节由该会话据此记录，不是 owner 本人手写。
 - 范围：owner 看过的关键文件清单见 `.superpowers/reports/add-account-deletion-verify-report.md` 与 `add-account-deletion-verify2-report.md` 末尾；合并由 owner 在 PR 上自行 review 后操作。
