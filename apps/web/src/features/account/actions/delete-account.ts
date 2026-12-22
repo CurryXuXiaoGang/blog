@@ -11,12 +11,7 @@ import { DELETE_FAILED_MESSAGE, ACCOUNT_DELETED_PATH } from '../delete-account-c
 
 export type DeleteAccountState = FormFailure | null
 
-// _prev and _formData are required by the useActionState(deleteAccountAction, null) contract
-// but this action reads no form fields and ignores the previous state.
-export async function deleteAccountAction(
-  _prev: DeleteAccountState,
-  _formData: FormData,
-): Promise<DeleteAccountState> {
+export async function deleteAccountAction(): Promise<DeleteAccountState> {
   // 1. CSRF guard
   const crossSite = await rejectIfCrossSite()
   if (!crossSite.ok) {
@@ -44,14 +39,27 @@ export async function deleteAccountAction(
     accessToken = jar.get(ACCESS_COOKIE) ?? ''
   } else if (outcome.kind === 'renewed') {
     accessToken = outcome.tokens.accessToken
-  } else {
-    // none / rejected / unavailable → fail-closed; Task 7 will refine
+  } else if (outcome.kind === 'unavailable') {
+    // Service temporarily unreachable during renewal — do not change cookies, do not call deleteAccount
     return { ok: false, message: DELETE_FAILED_MESSAGE }
+  } else {
+    // none or rejected — session is missing or was rejected; clear and send to login
+    clearSession(jar)
+    redirect('/login?next=%2Faccount')
   }
 
   // 4. Call delete account API
   const result = await api.deleteAccount(accessToken, ctx)
   if (!result.ok) {
+    if (result.error.kind === 'unauthorized') {
+      // Token was revoked or invalid — clear session and send to login
+      clearSession(jar)
+      redirect('/login?next=%2Faccount')
+    }
+    // Any other failure (service error, contract mismatch, network, etc.)
+    // Log only status and kind — never log tokens, email, or message text (D12)
+    const logger = getServerLogger()
+    logger.error('account_delete_failed', { status: result.error.status, kind: result.error.kind })
     return { ok: false, message: DELETE_FAILED_MESSAGE }
   }
 

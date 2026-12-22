@@ -105,9 +105,8 @@ describe('确认后注销账号并结束登录态 / 注销成功', () => {
     vi.mocked(getAuthApi).mockReturnValue({ deleteAccount: deleteAccountFn } as unknown as AuthApi)
 
     const { deleteAccountAction } = await import('./delete-account')
-    const fd = new FormData()
 
-    await expect(deleteAccountAction(null, fd)).rejects.toThrow('REDIRECT')
+    await expect(deleteAccountAction()).rejects.toThrow('REDIRECT')
 
     expect(deleteAccountFn).toHaveBeenCalledWith('access-1', ctx)
     expect(vi.mocked(clearSession)).toHaveBeenCalledWith(jar)
@@ -140,9 +139,8 @@ describe('确认后注销账号并结束登录态 / 访问令牌过期时先续�
     vi.mocked(getNextCookieJar).mockResolvedValueOnce(jar)
 
     const { deleteAccountAction } = await import('./delete-account')
-    const fd = new FormData()
 
-    await expect(deleteAccountAction(null, fd)).rejects.toThrow('REDIRECT')
+    await expect(deleteAccountAction()).rejects.toThrow('REDIRECT')
 
     expect(deleteAccountFn).toHaveBeenCalledWith('new-access', expect.anything())
     expect(callOrder.indexOf('renewIfNeeded')).toBeLessThan(callOrder.indexOf('deleteAccount'))
@@ -179,9 +177,8 @@ describe('确认后注销账号并结束登录态 / 访问令牌 10 秒后到期
     vi.mocked(getNextCookieJar).mockResolvedValueOnce(jar)
 
     const { deleteAccountAction } = await import('./delete-account')
-    const fd = new FormData()
 
-    await expect(deleteAccountAction(null, fd)).rejects.toThrow('REDIRECT')
+    await expect(deleteAccountAction()).rejects.toThrow('REDIRECT')
 
     expect(refreshFn).toHaveBeenCalled()
     expect(deleteAccountFn).toHaveBeenCalledWith('new-access', expect.anything())
@@ -199,9 +196,8 @@ describe('跨站写请求被拒绝 / 跨站注销账号请求', () => {
     })
 
     const { deleteAccountAction } = await import('./delete-account')
-    const fd = new FormData()
 
-    const result = await deleteAccountAction(null, fd)
+    const result = await deleteAccountAction()
 
     expect(result).toEqual({ ok: false, message: crossSiteMsg })
     expect(vi.mocked(getAuthApi)).not.toHaveBeenCalled()
@@ -239,9 +235,8 @@ describe('确认后注销账号并结束登录态 / 注销过程的日志不含�
     vi.mocked(getAuthApi).mockReturnValue({ deleteAccount: deleteAccountFn } as unknown as AuthApi)
 
     const { deleteAccountAction } = await import('./delete-account')
-    const fd = new FormData()
 
-    await expect(deleteAccountAction(null, fd)).rejects.toThrow('REDIRECT')
+    await expect(deleteAccountAction()).rejects.toThrow('REDIRECT')
 
     expect(logLines.length).toBeGreaterThan(0)
     for (const line of logLines) {
@@ -250,5 +245,184 @@ describe('确认后注销账号并结束登录态 / 注销过程的日志不含�
       expect(line).not.toContain('K')
     }
     expect(logLines.some((line) => line.includes('account_delete_succeeded'))).toBe(true)
+  })
+})
+
+// ── 注销失败时可重试 ───────────────────────────────────────────────────────
+
+describe('注销失败时可重试 / 认证服务返回服务端错误', () => {
+  it('认证服务返回服务端错误', async () => {
+    const logLines: string[] = []
+    vi.mocked(getServerLogger).mockReturnValueOnce(
+      createLogger({
+        sink: (line) => logLines.push(line),
+        secrets: [],
+      }),
+    )
+
+    vi.spyOn(session, 'renewIfNeeded').mockResolvedValueOnce({ kind: 'fresh' })
+
+    const jar = {
+      get: vi.fn((n: string) => (n === ACCESS_COOKIE ? 'access-1' : undefined)),
+      set: vi.fn(),
+      delete: vi.fn(),
+    }
+    vi.mocked(getNextCookieJar).mockResolvedValueOnce(jar)
+
+    const errorMessage = '服务暂时不可用，请稍后重试'
+    const deleteAccountFn = vi.fn().mockResolvedValue({
+      ok: false,
+      error: { kind: 'unavailable', status: 500, message: errorMessage },
+    })
+    vi.mocked(getAuthApi).mockReturnValue({ deleteAccount: deleteAccountFn } as unknown as AuthApi)
+
+    const { deleteAccountAction } = await import('./delete-account')
+
+    const result = await deleteAccountAction()
+
+    expect(result).toEqual({ ok: false, message: '注销失败，请稍后重试' })
+    expect(vi.mocked(clearSession)).not.toHaveBeenCalled()
+    expect(vi.mocked(redirect)).not.toHaveBeenCalled()
+    // Log must contain account_delete_failed with status and kind, but not the error message text
+    const failureLine = logLines.find((l) => l.includes('account_delete_failed'))
+    expect(failureLine).toBeDefined()
+    const parsed = JSON.parse(failureLine!)
+    expect(parsed.status).toBe(500)
+    expect(parsed.kind).toBe('unavailable')
+    expect(parsed.message).toBeUndefined()
+    expect(failureLine).not.toContain(errorMessage)
+  })
+})
+
+describe('注销失败时可重试 / 响应格式不符按失败处理', () => {
+  it('响应格式不符按失败处理', async () => {
+    const logLines: string[] = []
+    vi.mocked(getServerLogger).mockReturnValueOnce(
+      createLogger({
+        sink: (line) => logLines.push(line),
+        secrets: [],
+      }),
+    )
+
+    vi.spyOn(session, 'renewIfNeeded').mockResolvedValueOnce({ kind: 'fresh' })
+
+    const jar = {
+      get: vi.fn((n: string) => (n === ACCESS_COOKIE ? 'access-1' : undefined)),
+      set: vi.fn(),
+      delete: vi.fn(),
+    }
+    vi.mocked(getNextCookieJar).mockResolvedValueOnce(jar)
+
+    const deleteAccountFn = vi.fn().mockResolvedValue({
+      ok: false,
+      error: { kind: 'unavailable', status: 200, message: 'unexpected response body' },
+    })
+    vi.mocked(getAuthApi).mockReturnValue({ deleteAccount: deleteAccountFn } as unknown as AuthApi)
+
+    const { deleteAccountAction } = await import('./delete-account')
+
+    const result = await deleteAccountAction()
+
+    expect(result).toEqual({ ok: false, message: '注销失败，请稍后重试' })
+    expect(vi.mocked(clearSession)).not.toHaveBeenCalled()
+    expect(vi.mocked(redirect)).not.toHaveBeenCalled()
+    const failureLine = logLines.find((l) => l.includes('account_delete_failed'))
+    expect(failureLine).toBeDefined()
+    const parsed = JSON.parse(failureLine!)
+    expect(parsed.status).toBe(200)
+    expect(parsed.kind).toBe('unavailable')
+    expect(parsed.message).toBeUndefined()
+  })
+})
+
+describe('注销失败时可重试 / 续期时网络失败不注销也不退出登录', () => {
+  it('续期时网络失败不注销也不退出登录', async () => {
+    vi.spyOn(session, 'renewIfNeeded').mockResolvedValueOnce({ kind: 'unavailable' })
+
+    const deleteAccountFn = vi.fn()
+    vi.mocked(getAuthApi).mockReturnValue({ deleteAccount: deleteAccountFn } as unknown as AuthApi)
+
+    const { deleteAccountAction } = await import('./delete-account')
+
+    const result = await deleteAccountAction()
+
+    expect(result).toEqual({ ok: false, message: '注销失败，请稍后重试' })
+    expect(deleteAccountFn).not.toHaveBeenCalled()
+    expect(vi.mocked(clearSession)).not.toHaveBeenCalled()
+    expect(vi.mocked(redirect)).not.toHaveBeenCalled()
+  })
+})
+
+// ── 注销时登录已失效 ───────────────────────────────────────────────────────
+
+describe('注销时登录已失效 / 点击时已没有会话', () => {
+  it('点击时已没有会话', async () => {
+    vi.spyOn(session, 'renewIfNeeded').mockResolvedValueOnce({ kind: 'none' })
+
+    const deleteAccountFn = vi.fn()
+    vi.mocked(getAuthApi).mockReturnValue({ deleteAccount: deleteAccountFn } as unknown as AuthApi)
+
+    const jar = {
+      get: vi.fn(() => undefined as string | undefined),
+      set: vi.fn(),
+      delete: vi.fn(),
+    }
+    vi.mocked(getNextCookieJar).mockResolvedValueOnce(jar)
+
+    const { deleteAccountAction } = await import('./delete-account')
+
+    await expect(deleteAccountAction()).rejects.toThrow('REDIRECT')
+
+    expect(deleteAccountFn).not.toHaveBeenCalled()
+    expect(vi.mocked(clearSession)).toHaveBeenCalledWith(jar)
+    expect(vi.mocked(redirect)).toHaveBeenCalledWith('/login?next=%2Faccount')
+  })
+
+  it('续期被拒绝时也跳转', async () => {
+    vi.spyOn(session, 'renewIfNeeded').mockResolvedValueOnce({ kind: 'rejected' })
+
+    const deleteAccountFn = vi.fn()
+    vi.mocked(getAuthApi).mockReturnValue({ deleteAccount: deleteAccountFn } as unknown as AuthApi)
+
+    const jar = {
+      get: vi.fn(() => undefined as string | undefined),
+      set: vi.fn(),
+      delete: vi.fn(),
+    }
+    vi.mocked(getNextCookieJar).mockResolvedValueOnce(jar)
+
+    const { deleteAccountAction } = await import('./delete-account')
+
+    await expect(deleteAccountAction()).rejects.toThrow('REDIRECT')
+
+    expect(deleteAccountFn).not.toHaveBeenCalled()
+    expect(vi.mocked(clearSession)).toHaveBeenCalledWith(jar)
+    expect(vi.mocked(redirect)).toHaveBeenCalledWith('/login?next=%2Faccount')
+  })
+})
+
+describe('注销时登录已失效 / 认证服务拒绝访问令牌', () => {
+  it('认证服务拒绝访问令牌', async () => {
+    vi.spyOn(session, 'renewIfNeeded').mockResolvedValueOnce({ kind: 'fresh' })
+
+    const jar = {
+      get: vi.fn((n: string) => (n === ACCESS_COOKIE ? 'access-1' : undefined)),
+      set: vi.fn(),
+      delete: vi.fn(),
+    }
+    vi.mocked(getNextCookieJar).mockResolvedValueOnce(jar)
+
+    const deleteAccountFn = vi.fn().mockResolvedValue({
+      ok: false,
+      error: { kind: 'unauthorized', status: 401, message: '令牌已失效' },
+    })
+    vi.mocked(getAuthApi).mockReturnValue({ deleteAccount: deleteAccountFn } as unknown as AuthApi)
+
+    const { deleteAccountAction } = await import('./delete-account')
+
+    await expect(deleteAccountAction()).rejects.toThrow('REDIRECT')
+
+    expect(vi.mocked(clearSession)).toHaveBeenCalledWith(jar)
+    expect(vi.mocked(redirect)).toHaveBeenCalledWith('/login?next=%2Faccount')
   })
 })

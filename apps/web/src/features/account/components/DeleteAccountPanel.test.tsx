@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import React from 'react'
 
@@ -87,8 +87,17 @@ describe('注销账号面板', () => {
 
   it('连续点击只发一次注销请求', async () => {
     const user = userEvent.setup()
-    // Never-resolving promise keeps isPending = true, so submittingRef stays true
-    vi.mocked(deleteAccountAction).mockImplementation(() => new Promise<null>(() => {}))
+
+    // Use a controllable promise so we can clean up at the end of the test.
+    // A never-resolving promise would leave React's entangled async action state
+    // dirty (currentEntangledLane ≠ 0), contaminating subsequent tests.
+    let resolveAction!: (val: null) => void
+    vi.mocked(deleteAccountAction).mockImplementation(
+      () =>
+        new Promise<null>((resolve) => {
+          resolveAction = resolve
+        }),
+    )
 
     render(<DeleteAccountPanel />)
 
@@ -106,5 +115,38 @@ describe('注销账号面板', () => {
 
     // action called only once
     expect(vi.mocked(deleteAccountAction)).toHaveBeenCalledTimes(1)
+
+    // Resolve the action inside act() so React's entangled async action state
+    // (currentEntangledListeners, currentEntangledLane, currentEntangledActionThenable)
+    // is fully reset before the next test runs.
+    await act(async () => {
+      resolveAction(null)
+    })
+  })
+
+  it('失败后面板仍在，可再次点击', async () => {
+    const user = userEvent.setup()
+    vi.mocked(deleteAccountAction).mockImplementation(async () => ({
+      ok: false as const,
+      message: '注销失败，请稍后重试',
+    }))
+
+    render(<DeleteAccountPanel />)
+    await user.click(screen.getByRole('button', { name: '注销账号' }))
+    await user.click(screen.getByRole('button', { name: '确认注销' }))
+
+    // Wait for the action result to propagate (same pattern as LoginForm test)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('注销失败，请稍后重试')
+
+    // Heading, cancel, and confirm buttons are still present
+    expect(screen.getByRole('heading', { level: 2, name: '确认注销账号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '取消' })).toBeInTheDocument()
+    const confirmButton = screen.getByRole('button', { name: '确认注销' })
+    expect(confirmButton).toBeInTheDocument()
+
+    // A second click must call the action again (submittingRef reset when isPending became false)
+    await user.click(confirmButton)
+    expect(vi.mocked(deleteAccountAction)).toHaveBeenCalledTimes(2)
   })
 })

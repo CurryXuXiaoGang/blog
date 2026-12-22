@@ -4,11 +4,12 @@ import { useActionState, useEffect, useId, useRef, useState } from 'react'
 import { deleteAccountAction } from '@/features/account/actions/delete-account'
 import type { DeleteAccountState } from '@/features/account/actions/delete-account'
 import { DELETE_CONFIRM_TITLE, DELETE_CONFIRM_BODY } from '@/features/account/delete-account-copy'
+import { FormAlert } from '@/components/form/FormAlert'
 import styles from './delete-account.module.css'
 
 export function DeleteAccountPanel() {
   const [open, setOpen] = useState(false)
-  const [, dispatch, isPending] = useActionState<DeleteAccountState, FormData>(
+  const [state, dispatch, isPending] = useActionState<DeleteAccountState, FormData>(
     deleteAccountAction,
     null,
   )
@@ -63,6 +64,7 @@ export function DeleteAccountPanel() {
             {DELETE_CONFIRM_TITLE}
           </h2>
           <p className={styles.body}>{DELETE_CONFIRM_BODY}</p>
+          {state?.ok === false && <FormAlert tone="danger">{state.message}</FormAlert>}
           <div className={styles.actions}>
             <button type="button" className={styles.cancelButton} onClick={handleCancel}>
               取消
