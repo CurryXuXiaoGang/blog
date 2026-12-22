@@ -79,7 +79,7 @@ export function DeleteAccountPanel() {
         ref={entryRef}
         className={styles.entryButton}
         aria-expanded={open}
-        aria-controls={panelId}
+        aria-controls={open ? panelId : undefined}
         onClick={() => setOpen(true)}
       >
         注销账号

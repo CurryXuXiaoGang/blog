@@ -1,15 +1,17 @@
 /* ─── DeleteAccountPanel ─────────────────────────────────────────────────── */
 
-/* Root wrapper — no visual decoration, just stacks with the page flow */
+/* Root wrapper — no visual decoration, just stacks with the page flow.
+   The gap separates the entry button from the confirmation panel. */
 .root {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-6);
 }
 
-/* ─── Entry button: secondary style (same as logout-button.module.css) ───── */
+/* ─── Entry and cancel buttons: one secondary style (same as logout-button.module.css) ─── */
 
-.entryButton {
+.entryButton,
+.cancelButton {
   height: var(--control-height);
   min-width: var(--control-height);
   background: transparent;
@@ -20,24 +22,29 @@
   padding: 0 var(--space-5);
   cursor: pointer;
   transition: background var(--motion-fast) var(--ease-standard);
-  align-self: flex-start;
 }
 
-.entryButton:hover {
+.entryButton:hover,
+.cancelButton:hover,
+.entryButton:active,
+.cancelButton:active {
   background: var(--surface-warm);
 }
 
-.entryButton:active {
-  background: var(--surface-warm);
-}
-
-.entryButton:focus-visible {
+.entryButton:focus-visible,
+.cancelButton:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
 
+/* Inside the column-flex root the entry button must not stretch to full width */
+.entryButton {
+  align-self: flex-start;
+}
+
 /* ─── Confirmation panel ─────────────────────────────────────────────────── */
 
+/* Heading and body are one unit (space-3 apart); the button row sits further away. */
 .panel {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -45,10 +52,12 @@
   padding: var(--space-5);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 .heading {
+  /* The flex gap owns the spacing; the browser's default h2 margins would stack on top of it */
+  margin: 0;
   font-size: var(--text-lg);
   color: var(--fg);
   /* tabIndex={-1} makes it focusable; outline only on keyboard focus */
@@ -66,6 +75,8 @@
 }
 
 .body {
+  /* Same reason as .heading: no default paragraph margins on top of the flex gap */
+  margin: 0;
   font-size: var(--text-base);
   color: var(--fg-2);
   line-height: var(--leading-body);
@@ -78,39 +89,13 @@
   flex-wrap: wrap;
   gap: var(--space-3);
   align-items: center;
+  /* Extra air between the explanation (or the failure alert) and the buttons */
+  margin-block-start: var(--space-3);
 }
 
 /* Cancel form is inline; remove its box from the flex flow */
 .confirmForm {
   display: contents;
-}
-
-/* ─── Cancel button: secondary style ────────────────────────────────────── */
-
-.cancelButton {
-  height: var(--control-height);
-  min-width: var(--control-height);
-  background: transparent;
-  color: var(--fg);
-  border: 1px solid var(--border-input);
-  border-radius: var(--radius-md);
-  font-size: var(--text-base);
-  padding: 0 var(--space-5);
-  cursor: pointer;
-  transition: background var(--motion-fast) var(--ease-standard);
-}
-
-.cancelButton:hover {
-  background: var(--surface-warm);
-}
-
-.cancelButton:active {
-  background: var(--surface-warm);
-}
-
-.cancelButton:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
 }
 
 /* ─── Confirm button: secondary + danger accent (design.md D9) ───────────── */

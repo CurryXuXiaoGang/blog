@@ -22,13 +22,16 @@ describe('注销账号面板', () => {
     const entryButton = screen.getByRole('button', { name: '注销账号' })
     expect(entryButton).toHaveAttribute('aria-expanded', 'false')
 
-    // aria-controls is set even before opening
-    expect(entryButton).toHaveAttribute('aria-controls')
+    // While the panel is closed there is no node to control, so no dangling aria-controls
+    expect(entryButton).not.toHaveAttribute('aria-controls')
 
     await user.click(entryButton)
 
-    // aria-expanded becomes true
+    // aria-expanded becomes true and aria-controls points at the panel that now exists
     expect(entryButton).toHaveAttribute('aria-expanded', 'true')
+    const panel = screen.getByRole('region', { name: '确认注销账号' })
+    expect(panel.id).not.toBe('')
+    expect(entryButton).toHaveAttribute('aria-controls', panel.id)
 
     // h2 appears and receives focus
     const heading = screen.getByRole('heading', { level: 2, name: '确认注销账号' })
@@ -68,6 +71,10 @@ describe('注销账号面板', () => {
 
     // Focus returns to entry button
     expect(entryButton).toHaveFocus()
+
+    // Closed again: expanded is false and aria-controls is gone with the panel
+    expect(entryButton).toHaveAttribute('aria-expanded', 'false')
+    expect(entryButton).not.toHaveAttribute('aria-controls')
 
     // action not called
     expect(vi.mocked(deleteAccountAction)).not.toHaveBeenCalled()
