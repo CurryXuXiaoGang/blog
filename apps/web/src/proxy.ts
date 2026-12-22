@@ -72,7 +72,10 @@ export async function proxy(request: NextRequest): Promise<Response> {
     )
 
     if (result.action === 'redirect') {
-      const response = NextResponse.redirect(new URL(result.location, request.url))
+      // Use SITE_ORIGIN as the redirect base so the Location header always contains
+      // the public HTTPS domain, regardless of what host the container is bound to.
+      // Falls back to 'http://localhost:3000' in development when SITE_ORIGIN is unset.
+      const response = NextResponse.redirect(new URL(result.location, getSiteOrigin()))
       applyMutations(response, result.mutations)
       return response
     }

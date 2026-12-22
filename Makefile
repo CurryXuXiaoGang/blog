@@ -4,7 +4,7 @@
 # GNU Make 3.81 compatibility: no .ONESHELL, no $(file ...), no grouped targets.
 .NOTPARALLEL:
 
-.PHONY: _toolchain check test typecheck lint build dev migrate api-client api-contract e2e
+.PHONY: _toolchain check test typecheck lint build dev migrate api-client api-contract e2e web-image-check
 
 # ---------------------------------------------------------------------------
 # Variables — override via environment; each is exported so recipes and
@@ -61,6 +61,10 @@ lint: _toolchain
 build: _toolchain
 	pnpm --dir apps/web build
 	docker build -t curryxu-api:local apps/api
+	docker build -t curryxu-web:local apps/web
+
+web-image-check:
+	scripts/check-web-image.sh
 
 dev: _toolchain
 	scripts/dev.sh
