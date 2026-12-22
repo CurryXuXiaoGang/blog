@@ -291,6 +291,10 @@ describe('注销失败时可重试 / 认证服务返回服务端错误', () => {
     expect(parsed.kind).toBe('unavailable')
     expect(parsed.message).toBeUndefined()
     expect(failureLine).not.toContain(errorMessage)
+    // Token must not appear in the log — guards against future regressions that add accessToken to the log object
+    expect(failureLine).not.toContain('access-1')
+    // Exact key set: only the two diagnostic fields plus the logger envelope (event/level/time)
+    expect(Object.keys(parsed).sort()).toEqual(['event', 'kind', 'level', 'status', 'time'])
   })
 })
 
@@ -332,6 +336,10 @@ describe('注销失败时可重试 / 响应格式不符按失败处理', () => {
     expect(parsed.status).toBe(200)
     expect(parsed.kind).toBe('unavailable')
     expect(parsed.message).toBeUndefined()
+    // Token must not appear in the log — guards against future regressions that add accessToken to the log object
+    expect(failureLine).not.toContain('access-1')
+    // Exact key set: only the two diagnostic fields plus the logger envelope (event/level/time)
+    expect(Object.keys(parsed).sort()).toEqual(['event', 'kind', 'level', 'status', 'time'])
   })
 })
 
