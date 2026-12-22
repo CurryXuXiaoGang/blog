@@ -192,3 +192,123 @@ test('确认后注销账号并结束登录态 / 注销请求不带服务密钥�
     'must not carry x-trusted-client-ip',
   ).toBeUndefined()
 })
+
+// ─── 注销失败时可重试 / 认证服务返回服务端错误 ─────────────────────────────────
+
+test('注销失败时可重试 / 认证服务返回服务端错误', async ({ page, stub }) => {
+  await loginAs(page, stub)
+  await page.goto(ACCOUNT_PATH)
+  await page.getByRole('button', { name: '注销账号' }).click()
+  await expect(page.getByRole('heading', { name: '确认注销账号' })).toBeVisible()
+
+  stub.failNext('deleteAccount', { status: 500 })
+  await page.getByRole('button', { name: '确认注销' }).click()
+
+  // Failure alert inside the open panel
+  await expect(page.getByRole('alert').filter({ hasText: '注销失败，请稍后重试' })).toBeVisible()
+  // Heading and both buttons still visible — user can retry
+  await expect(page.getByRole('heading', { name: '确认注销账号' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '取消' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认注销' })).toBeVisible()
+  // URL stays /account
+  await expect(page).toHaveURL(ACCOUNT_PATH)
+
+  // Reload: alice is still logged in
+  await page.goto(ACCOUNT_PATH)
+  await expect(page.locator('main')).toContainText('alice')
+})
+
+// ─── 注销失败时可重试 / 认证服务不可达后重试成功 ───────────────────────────────
+
+test('注销失败时可重试 / 认证服务不可达后重试成功', async ({ page, stub }) => {
+  await loginAs(page, stub)
+  await page.goto(ACCOUNT_PATH)
+  await page.getByRole('button', { name: '注销账号' }).click()
+  await expect(page.getByRole('heading', { name: '确认注销账号' })).toBeVisible()
+
+  stub.failNext('deleteAccount', { network: true })
+  await page.getByRole('button', { name: '确认注销' }).click()
+
+  // First click: failure alert, 「确认注销」 still clickable
+  await expect(page.getByRole('alert').filter({ hasText: '注销失败，请稍后重试' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '确认注销' })).toBeEnabled()
+
+  // Second click: deletion succeeds
+  await page.getByRole('button', { name: '确认注销' }).click()
+
+  await expect(page).toHaveURL(SUCCESS_PATH)
+  await expect(
+    page.getByRole('alert').filter({ hasText: '账号已注销，「我的秘书」账号也已一并注销。' }),
+  ).toBeVisible()
+})
+
+// ─── 注销失败时可重试 / 续期时网络失败不注销也不退出登录 ───────────────────────
+
+test('注销失败时可重试 / 续期时网络失败不注销也不退出登录', async ({ page, stub }) => {
+  await loginAs(page, stub)
+  await page.goto(ACCOUNT_PATH)
+  await page.getByRole('button', { name: '注销账号' }).click()
+  await expect(page.getByRole('heading', { name: '确认注销账号' })).toBeVisible()
+
+  // Replace cookies with an expired access token and a still-valid refresh token
+  const expiredTokens = stub.mintTokens('alice@example.com', { accessSec: -100, refreshSec: 86400 })
+  await page
+    .context()
+    .addCookies(makeSessionCookies(expiredTokens.accessToken, expiredTokens.refreshToken))
+
+  stub.failAll('refresh', { network: true })
+  await page.getByRole('button', { name: '确认注销' }).click()
+
+  // Failure alert — renewal failed, so the action returned an error
+  await expect(page.getByRole('alert').filter({ hasText: '注销失败，请稍后重试' })).toBeVisible()
+  // deleteAccount must NOT have been called
+  expect(stub.requests.filter((r) => r.op === 'deleteAccount')).toHaveLength(0)
+
+  // Restore refresh; alice's session should still be intact
+  stub.failAll('refresh', null)
+  await page.goto(ACCOUNT_PATH)
+  await expect(page.locator('main')).toContainText('alice')
+})
+
+// ─── 注销时登录已失效 / 点击时已没有会话 ────────────────────────────────────────
+
+test('注销时登录已失效 / 点击时已没有会话', async ({ page, stub }) => {
+  await loginAs(page, stub)
+  await page.goto(ACCOUNT_PATH)
+  await page.getByRole('button', { name: '注销账号' }).click()
+  await expect(page.getByRole('heading', { name: '确认注销账号' })).toBeVisible()
+
+  // Drop all cookies — no session
+  await page.context().clearCookies()
+  const requestsBefore = stub.requests.length
+
+  await page.getByRole('button', { name: '确认注销' }).click()
+
+  await expect(page).toHaveURL(`${LOGIN_PATH}?next=%2Faccount`)
+  await expect(page.locator('main')).toContainText('需要登录后才能访问该页面')
+  // No auth API calls should have been made
+  expect(stub.requests.length).toBe(requestsBefore)
+  await expect(page.locator('main')).not.toContainText('账号已注销')
+})
+
+// ─── 注销时登录已失效 / 认证服务拒绝访问令牌 ───────────────────────────────────
+
+test('注销时登录已失效 / 认证服务拒绝访问令牌', async ({ page, stub }) => {
+  await loginAs(page, stub)
+  await page.goto(ACCOUNT_PATH)
+  await page.getByRole('button', { name: '注销账号' }).click()
+  await expect(page.getByRole('heading', { name: '确认注销账号' })).toBeVisible()
+
+  // Revoke all tokens — deleteAccount will get a 401
+  stub.revokeAll()
+  await page.getByRole('button', { name: '确认注销' }).click()
+
+  await expect(page).toHaveURL(`${LOGIN_PATH}?next=%2Faccount`)
+
+  // Both session cookies must be cleared
+  const afterCookies = await page.context().cookies()
+  expect(afterCookies.find((c) => c.name === 'cx_access_token')).toBeUndefined()
+  expect(afterCookies.find((c) => c.name === 'cx_refresh_token')).toBeUndefined()
+
+  await expect(page.locator('main')).not.toContainText('账号已注销')
+})
