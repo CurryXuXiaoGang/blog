@@ -79,8 +79,97 @@
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
+### 第 1 次运行：2026-12-22 12:33（+08:00）
+
+验证对象：分支 `feature/add-account-deletion`，HEAD `7215314`（实现代码 `c157ff8`）｜新上下文：是（本会话没有参与规划与实现，只读产物、基线与代码，所有命令自己重跑，不采信实现会话的自述）｜`git fetch` 后 `git merge-base --is-ancestor origin/main HEAD` 退出码 0，`origin/main`（`0798bea`）已包含在本分支内｜`git diff --quiet 1a8c987 HEAD -- docs/baseline docs/sdd/sdd-standard.md` 退出码 0，基线未漂移｜工作区干净。
+
+#### Summary
+
+| Dimension | Status |
+|---|---|
+| Completeness | 10/10 tasks 已勾选（`openspec instructions apply` 的 progress：total 10、complete 10、remaining 0）；5 条 ADDED + 1 条 MODIFIED 需求全部有实现 |
+| Correctness | 6/6 需求已实现；23/23 Scenario 有自动化测试（20 个新增 + 3 个跨站），`make e2e` 140 passed；与「我的秘书」源码核对一致（见下） |
+| Coherence | D1 至 D13 逐条核对，D12 有一处缺口（WARNING 1）；代码结构与 `LogoutButton`、`logoutAction` 等既有模式一致 |
+
+#### 自己重跑的命令（HEAD `7215314`，仓库根目录）
+
+| 命令 | 退出码 | 结果摘要 |
+|---|---|---|
+| `make check` | 0 | `api-contract` PASSED；ruff（48 files）、`eslint .`（0 warning）、prettier、mypy（48 个源文件）、`tsc --noEmit` 通过；pytest 77 passed；vitest 53 个文件、457 个用例通过；`next build` 路由表里 `/` 仍是 `○`（静态）、`/account` 是 `ƒ`；`docker build` 成功 |
+| `make e2e` | 0 | `140 passed (48.9s)`；没有换端口（无冲突）。整份输出里 `eyJ`、`e2e-test-service-key`、`cx_access_token`、`cx_refresh_token` 出现 0 次；站点服务端的 14 行结构化日志只有 `event`、`level`、`time`，失败行另有 `status`、`kind` |
+| `openspec validate add-account-deletion --strict` | 0 | `Change 'add-account-deletion' is valid` |
+| `.sdd/scripts/check.sh` | 0 | schema 校验通过；`validate --all --strict` 4 passed；`validate --archived` 5 passed |
+| `grep -c "注销" apps/web/.next/server/app/index.html`（构建产物） | 不适用（输出匹配数 0） | 预渲染的首页 HTML 不含任何注销文案 |
+
+#### 重点核对
+
+| 核对项 | 证据 | 结论 |
+|---|---|---|
+| 请求与「我的秘书」源码一致 | `users.controller.ts:58-64`：`@Delete('me') @HttpCode(200)`，用户取自 Bearer（`@CurrentUser()`），不读服务密钥与来源地址，返回 `{ success: true, message }`；`client.ts:170-176`：`DELETE /users/me`，只带 `Authorization: Bearer`，无请求体；`guards.ts:89-93` 的 `parseSuccess` 只要求 `success === true`，与真实响应相容；`client.test.ts:358-379` 断言方法、路径、Bearer，并在配置了服务密钥 `K` 与来源地址时断言两项头都不带 | 一致。限制：全局鉴权守卫不在 `users/` 目录内，没有读到；同一个控制器的 `GET /users/me` 用同样的 Bearer 已在站点使用，按同一守卫推断 |
+| 清除范围与文案如实 | `users.service.ts:73-75` 经 `account-purge.service.ts:20-25`：同一事务把用户置为已注销（`status = 2`）并立即清除；`:11` 的 9 张个人数据表整表删除（含聊天记录 `chat_messages`、任务 `tasks`、日历同步 `calendar_sync_acks`），`:59-65` 清空邮箱、密码哈希、昵称、头像、习惯、微信标识；订单仅清 `raw_receipt` 后保留，点数流水不在清单内，故保留 | 文案「账号立即停用……清除」「充值订单和点数流水会匿名保留」与源码一致，没有写 30 天 |
+| 文案与 App 一致 | `app_zh.arb:296` `settingsDeleteWarning`、`:278` `settingsDeleteFailed`（「注销失败，请稍后重试」）；站点文案 `delete-account-copy.ts:1-7` 与 App 逐字相同，只有三处差异：「账户」改「账号」、开头加「这会同时注销你在「我的秘书」的账号。」、去掉结尾「确认注销吗？」（由按钮代替），均为 design.md D2 记录的决定 | 一致；如实说明会同时注销「我的秘书」账号、立即清除 |
+| 成功后会话 Cookie 被清 | `delete-account.ts:67` 先 `clearSession(jar)`（删除 `cx_access_token` 与 `cx_refresh_token`）再 `redirect('/?notice=account-deleted')`；单元「注销成功」断言 `clearSession` 与跳转；e2e「注销成功」断言两个 Cookie 都不在，再访问 `/account` 跳 `/login?next=%2Faccount` | 通过 |
+| 失败可重试、不透传服务端消息 | `delete-account.ts:44,63`：续期不可用与注销失败都只返回 `DELETE_FAILED_MESSAGE`；单元断言返回值是「注销失败，请稍后重试」、Cookie 不变、日志不含服务端消息；`DeleteAccountPanel.tsx:50` 面板内就地显示；e2e「服务端错误」「不可达后重试成功」通过 | 通过 |
+| 跨站写请求被拒 | 两层：`proxy.ts:30-46` 的 `originGate` 与 `delete-account.ts:16-19` 的 `rejectIfCrossSite()`；e2e「跨站注销账号请求」得 403、替身 0 请求、会话仍在；单元「跨站注销账号请求」断言不调认证服务、不清会话 | 通过（见 SUGGESTION 2） |
+| 日志里没有令牌 | `delete-account.ts:62,69`：只记 `status` 与 `kind`，成功不带字段；单元测试用真实 `createLogger` 的 sink 捕获；上表 e2e 输出 0 命中 | 通过（见 SUGGESTION 1） |
+| 首页仍是静态、提示不破坏缓存 | `app/page.tsx:7-9` 把客户端组件 `AccountDeletedNotice`（`useSearchParams`）包在 `Suspense fallback={null}` 里；构建路由表 `/` 为 `○`；构建产物 `index.html` 含「注销」0 次；`app/page.test.tsx` 断言无参数时不渲染 alert；`?notice=` 只在客户端读取，不改变共享缓存的 HTML | 通过 |
+| 样式与可访问性 | 见下方 Baseline Compliance；`a11y.spec.ts` 浅色与深色（面板展开加失败提示）axe 0 项 serious/critical 且 `color-contrast` 已运行；`keyboard.spec.ts` 4 个新用例；`responsive.spec.ts` 320px；三张截图（`.superpowers/reports/`）人工看过，版式正常 | 通过（间距见 SUGGESTION 3） |
+| 两处 owner 已批准的偏离写清楚了 | design.md D2（立即清除，偏离 design.md §6「30 天删除期」）、D10（导出暂不做，偏离 prod.md §2、§8 AC-5 的导出项与 design.md §6「导出个人数据」）、Baseline Compliance 表对应三行，均标「已批准（owner，2026-12-21）」，并写明补做时点「博客自己开始保存个人数据（如评论）时」；proposal.md 的 Non-goals 与 Impact 同步写了「导出不做」「并注销「我的秘书」账号」 | 通过 |
+| 规划产物自 G1 后未被改动；未越界 | `git diff bb89047 HEAD -- openspec/changes/add-account-deletion/tasks.md` 只有 10 处 `[ ]` 改 `[x]`；`bb89047..HEAD` 在 change 目录内只动了 `tasks.md` 与 `verification.md`；`git diff --stat origin/main HEAD -- apps/api scripts Makefile docker-compose.yml infra` 为空；`openspec/specs/` 未改；mysecretary 未改 | 通过 |
+
+#### CRITICAL（0 条）
+
+无。
+
+#### WARNING（1 条）
+
+1. **续期网络失败导致注销失败时没有服务端日志**（design.md D12：「注销失败需要可排查」，成功与失败各记一条）。`apps/web/src/features/account/actions/delete-account.ts:42-44` 的 `unavailable` 分支直接返回失败提示，不调用 logger；`make e2e` 里「续期时网络失败不注销也不退出登录」用例执行期间，服务端输出里没有 `account_delete_failed` 行。用户看到「注销失败」，运维看不到任何记录。建议：在该分支加 `logger.error('account_delete_failed', { status: null, kind: 'unavailable' })`（约 3 行，不含令牌），并在 `delete-account.test.ts` 的同名用例里断言一条日志。处理结论：**未处理，留给 owner 决定**（修复或接受为已知缺口，不影响功能与安全）。
+
+#### SUGGESTION（5 条）
+
+1. 日志用例的断言偏弱：`delete-account.test.ts:217,245` 把服务密钥设成单个字母 `'K'`，`not.toContain('K')` 近乎空断言；且只覆盖 Action 自己的 logger。建议改成与 e2e 同形的长密钥（如 `E2E_SERVICE_KEY`）。本次已用 e2e 全量输出 0 命中补足证据。处理结论：未处理，不阻塞。
+2. `cross-site.spec.ts:64-87`「跨站注销账号请求」与「跨站退出请求」是同一个请求（`POST /account`、`Origin: https://evil.example`，不带 Server Action 头），实际证明的是 `proxy.ts` 的路径级来源闸门；Action 内部的 `rejectIfCrossSite` 由单元测试兜底。可接受；若日后收窄闸门，这条 e2e 不会报警。处理结论：未处理，不阻塞。
+3. 版式间距：截图里说明段落与标题之间约 48px，偏松；「注销账号」入口与确认面板之间只有 `space-4`（16px），偏紧（`delete-account.module.css` 的 `.root` 间距与 `.heading`、`.body` 外边距）。纯样式，不影响对比度与功能。处理结论：未处理，由 owner 决定是否调。
+4. 两处已登记的 Minor：`DeleteAccountPanel.tsx:81` 面板关闭时 `aria-controls` 指向不存在的节点（axe 通过）；`delete-account.module.css` 里 `.entryButton`（12-37 行）与 `.cancelButton`（90-114 行）几乎重复。处理结论：未处理，不阻塞。
+5. 文案如实但不穷尽：确认说明只列「聊天记录、任务和日历数据」，源码实际还清除邮箱、昵称、头像、助手习惯、反馈、插件数据（`account-purge.service.ts:11,59-65`）。这与 App 文案一致（owner 要求一致），故不建议单改站点；如要补充，需与 App 同步。处理结论：仅告知 owner，不改。
+
+#### 未验证（Not verified）
+
+- 真实线上「我的秘书」的 `DELETE /users/me`：测试不得访问真实外部服务，只读源码核对。需 owner 用测试账号手动走一遍（tasks.md 的 Workflow follow-up；结果填 Human Acceptance，本次未填）。联调时顺带确认：真实服务对「无请求体但带 `Content-Type: application/json` 的 DELETE」返回 200（`GET /users/me` 同样带该头，已有先例）。
+- 读屏器实机朗读 alert，与浏览器放大到 200% 后的版面（design.md §10 清单项）：没有自动化，放入人工验收步骤。
+- 注销后「我的秘书」已签发的令牌是否立即失效：design.md 的 Open Questions 已记，站点不依赖它。
+
+#### Final assessment
+
+0 个 CRITICAL。1 个 WARNING（续期失败路径缺日志）、5 个 SUGGESTION 待 owner 知悉。没有被跳过的自动化检查；上列「未验证」三项需要人工，其中第一项（真实服务联调）是 G2 前必须补的 Human Acceptance。除此之外，可以归档（建议先决定 WARNING 1 是修还是接受）。
+
 ## Baseline Compliance
 <!-- verify 阶段对照适用基线的核对结果：| 基线条款 | 证据 | 结论 | -->
+
+核对时间 2026-12-22 12:33（+08:00），HEAD `7215314`，新上下文；基线修订 `1a8c987` 未漂移。依据 design.md 的 Baseline Compliance 表逐行复核，并补做 docs/baseline/design.md §10 走查清单。
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| prod.md §4 BR-8 / §8 AC-5（删除） | 入口、二次确认、成功、失败重试的 Scenario 均有测试且 `make e2e` 通过；「我的秘书」在同一事务内立即清除（`account-purge.service.ts:20-25`），早于 30 天上限；博客不存个人数据 | 符合 |
+| prod.md §2、§8 AC-5（导出）；design.md §6「导出个人数据」 | 本 change 不提供导出。design.md D10 与 Baseline Compliance 表写明偏离、owner 2026-12-21 已批准、补做时点「博客自己开始保存个人数据（如评论）时」；proposal.md Non-goals 同步 | 偏离，已批准且已写清楚 |
+| design.md §6「删除个人数据 / 注销账号」的「30 天删除期」 | 文案如实写「账号立即停用……清除」，与源码一致（`account-purge.service.ts`）；偏离写入 design.md D2 与 Baseline Compliance 表，owner 已批准；建议归档后另开基线 PR 改措辞（design.md Open Questions） | 偏离，已批准且已写清楚；其余（二次确认、说明后果、确认与取消分开）符合 |
+| prod.md §8 AC-2 | e2e「访客看不到注销入口」「点击时已没有会话」「注销只影响当事人」（bob 的令牌仍有效）通过；注销接口只作用于所持令牌的账号 | 符合 |
+| prod.md §8 AC-3、BR-10 | e2e「服务端错误」「不可达后重试成功」「续期时网络失败」通过；失败文案统一、不透传服务端消息；沿用 15 秒超时；失败不改 Cookie | 符合 |
+| prod.md §4 BR-9 | `delete-account.ts:62,69` 只记 `status`、`kind`；`make e2e` 全量输出 0 命中令牌与服务密钥；见 verify 报告 SUGGESTION 1 | 符合 |
+| prod.md §8 AC-1、AC-4、AC-6 | 不展示他人内容、无成本、不是列表 | 不适用 |
+| arch.md §2 绿灯 | `make check` 退出码 0；`make e2e` 退出码 0、140 passed | 符合 |
+| arch.md §3 分层与前端依赖规则 | 代码在 `features/account/` 与 `lib/auth-api/`；`components/form/FormAlert` 不导入 `features`；`app/` 页面直接按路径导入组件，与既有 `LogoutButton` 写法一致；`lib/auth-api/boundaries.test.ts` 在 vitest 中通过 | 符合 |
+| arch.md §3、§10（接口、迁移、契约、基础设施、依赖） | `make api-contract` PASSED；`git diff --stat origin/main HEAD -- apps/api scripts Makefile docker-compose.yml infra` 为空；`package.json` 无依赖改动（`bb89047..HEAD` 的文件清单里没有它） | 符合 |
+| arch.md §4 TypeScript / React | `tsc --noEmit` 通过；`eslint .` 0 warning（含 `jsx-a11y`、`react-hooks`）；无 `any`；组件内无 `fetch`（走 `lib/auth-api/`）；外部调用沿用 15 秒超时；日志只含 `status`、`kind` | 符合 |
+| arch.md §5 测试分层与可追溯 | 23 个 Scenario 全部有名称含 Requirement 或 Scenario 的自动化测试（对照 e2e 运行输出与 verification.md 的 Scenario → 测试覆盖表）；测试只连替身，不访问真实服务 | 符合 |
+| arch.md §7 安全 | 令牌只在 `HttpOnly`、`SameSite=Lax` Cookie 与服务端；注销成功清两个 Cookie；跨站写请求在 `proxy.ts` 与 Action 内双层校验；注销请求不带服务密钥与来源地址（`client.test.ts:358-379`、e2e） | 符合 |
+| design.md §2、§2.4 令牌与对比度 | `delete-account.module.css` 只引用 `var(--*)` 令牌；`no-hardcoded-values.test.ts`、`tokens.test.ts` 在 vitest 457 个用例中通过；`danger-text` 5.88/5.61、`danger` 边框 3.42/5.61、`danger-soft` 上文字 5.36/4.96 均已登记；axe 浅色、深色 0 项 serious/critical，`color-contrast` 已运行 | 符合 |
+| design.md §5 组件 | 次要按钮样式（透明底、`border-input` 描边、悬停 `surface-warm`）；提示用 `FormAlert`（图标加文字、`role="alert"`）；新增「危险次要按钮」变体（`danger-text` 字、`danger` 边框、悬停 `danger-soft`），design.md D9 记为对 design.md §5 的补充，owner 已批准，未新增颜色 | 符合（补充已批准） |
+| design.md §6「外部服务失败」「未登录访问受保护页」 | 失败就地提示加重试，用户停留在面板内；登录失效跳 `/login?next=%2Faccount` 并显示「需要登录后才能访问该页面」 | 符合 |
+| design.md §7 可访问性 | `keyboard.spec.ts` 只用键盘完成注销、焦点先到标题、取消后回到入口、按钮焦点环 `2px solid`；失败与成功提示为 `role="alert"`；按钮高度 `control-height`（52px）；`.heading:focus:not(:focus-visible) { outline: none }` 只在非键盘聚焦时去掉，键盘聚焦仍显示焦点环；320px 无横向滚动（`responsive.spec.ts`） | 符合 |
+| design.md §8 响应式与动效 | 320px 通过；悬停底色过渡用 `--motion-fast`，`globals.css:98-103` 在 `prefers-reduced-motion: reduce` 下把它置为 0ms；不依赖 hover | 符合 |
+| design.md §9 文案 | 无感叹号与表情符号；术语统一用「账号」；按钮用动词；失败文案先说发生了什么再说怎么办（「注销失败，请稍后重试」） | 符合 |
+| design.md §10 走查清单 | 令牌、对比度、浅色与深色、状态不只靠颜色（图标加文字）、键盘与焦点环、无等宽中文标题、320px、标题层级（h1「账号」→ h2「确认注销账号」）、无新增图片、`prefers-reduced-motion`、axe：均已核对。**「浏览器字号放大到 200%」没有自动化检查**，放入人工验收 | 符合；200% 缩放待人工 |
 
 ## Human Acceptance
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
