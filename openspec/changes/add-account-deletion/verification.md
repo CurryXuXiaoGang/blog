@@ -277,8 +277,13 @@
 
 - 决定：owner 2026-12-21 在 Orca 聊天里答复：本机连不上 curryxu.com，不做合并前的线上联调（「直接上线看」）；改为**部署后、开放注册前**，用一个测试账号对线上「我的秘书」走一遍注销。这取代 verify 报告里「G2 前必须补线上联调」的要求。
 - 联调步骤（部署后执行）：测试账号登录，在 /account 点「注销账号」再点「确认注销」；确认站点收到成功响应、两个会话 Cookie 被清、首页出现「账号已注销，「我的秘书」账号也已一并注销。」、随后用该邮箱无法登录、「我的秘书」App 里该账号已注销。顺带确认真实服务对「无请求体但带 `Content-Type: application/json` 的 DELETE」返回 200。
+- 人工验收的口径：owner 接受以「部署后、开放注册前，用测试账号对线上「我的秘书」走一遍注销」作为本 change 线上部分的人工验收（本机连不上 curryxu.com，合并前无法做）；合并前的人工验收范围只有下面的代码 review。
 - 结果：待部署后填写（验收人、时间、结论）。
 
 ### 代码 review 结论
 
-待 owner 填写。
+- review 人：owner（curryxu）。
+- 时间：2026-12-21（按 owner 在 Orca 上的答复日期记录）。
+- 结论：关键代码 review 通过，进入 G3（归档、push、开 PR）。
+- 依据：最新一次 OpenSpec Verify（第 2 次，HEAD `5cb41a7`）CRITICAL 0、WARNING 0；owner 在 Orca item「博客上线前准备」上的原话：「代码 review 的结论是? → 通过，进 G3（归档、push、开 PR）」。这条由协调端转述给执行 G3 的会话，本节由该会话据此记录，不是 owner 本人手写。
+- 范围：owner 看过的关键文件清单见 `.superpowers/reports/add-account-deletion-verify-report.md` 与 `add-account-deletion-verify2-report.md` 末尾；合并由 owner 在 PR 上自行 review 后操作。
