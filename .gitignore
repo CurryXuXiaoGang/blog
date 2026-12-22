@@ -6,6 +6,10 @@
 !/.sdd/vendor/openspec/node_modules/
 # <<< SDD <<<
 
+# 部署本地配置（D17：不进仓库，只在本机）
+deploy/deploy.local.env
+deploy/*.local
+
 # build artifacts and tool caches (D17)
 node_modules/
 .venv/

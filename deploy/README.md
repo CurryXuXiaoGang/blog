@@ -1,0 +1,131 @@
+# 部署手册
+
+博客站点 `blog.curryxu.com` 的部署脚本说明。
+站点运行在与「我的秘书」共用的 ECS 集群上，接入同一个共用 ALB，共享 HTTPS 证书的 SNI 扩展。
+
+---
+
+## 前置条件
+
+### AWS 凭证与权限
+
+- 安装 AWS CLI v2（`aws --version` 输出 `aws-cli/2.*`）。
+- 凭证配置好并能访问 `ap-southeast-1`（`aws sts get-caller-identity` 返回正确账号）。
+- 凭证对应的 IAM 实体需要的最低权限：CloudFormation 完整权限、ECS/ECR/ELB/Route53/IAM/Budgets/Secrets Manager 写权限（首次部署由具有管理员权限的 owner 执行）。
+
+### 本地文件
+
+复制配置文件模板并填写：
+
+```bash
+cp deploy/deploy.example.env deploy/deploy.local.env
+# 编辑 deploy/deploy.local.env：填写 EXPECTED_ACCOUNT_ID、BUDGET_EMAIL
+```
+
+生成 auth-service-key：
+
+```bash
+openssl rand -hex 32 > deploy/auth-service-key.local
+```
+
+**重要**：`deploy/deploy.local.env` 和 `deploy/auth-service-key.local` 已在 `.gitignore` 中，绝不能提交到仓库。
+
+### 共用基础设施
+
+「我的秘书」的 `mysecretary-base` 栈必须处于 `CREATE_COMPLETE` 或 `UPDATE_COMPLETE` 状态。
+
+脚本会自动从该栈读取 ALB ARN、HTTPS 监听器 ARN、集群名等信息；不会修改「我的秘书」栈的任何资源。
+
+### 成本分配标签（可选但推荐）
+
+预算功能依赖 AWS 成本分配标签 `Project`。在首次部署前，到「账单与成本管理 → 成本分配标签」激活用户定义的标签 `Project`（激活后最长 24 小时开始统计）。
+
+未激活时脚本仍可正常部署，但会以 `CreateBudget=false` 跳过预算创建，并打印激活提示。激活后重新运行一次即可建立预算。
+
+---
+
+## 首次部署
+
+### 1. 准备密钥
+
+在同步密钥到博客之前，先将**同一个密钥**写入「我的秘书」的信任配置并上传、重启「我的秘书」，以确保两个服务在密钥轮换时保持兼容。
+
+然后把密钥上传到 Secrets Manager：
+
+```bash
+deploy/deploy.sh secrets
+```
+
+### 2. 部署基础设施
+
+```bash
+deploy/deploy.sh infra
+```
+
+脚本执行流程：
+1. 只读查询「我的秘书」栈，获取共用 ALB、监听器、集群信息
+2. 核查 443 监听器默认动作仍指向「我的秘书」目标组
+3. 核查 80 监听器是 HTTP_301 到 HTTPS 443
+4. 检查优先级、主机名规则、DNS 记录无冲突
+5. 拍摄部署前监听器快照
+6. 部署 `curryxu-blog-base` 栈（ALB 规则、ACM 证书、目标组、执行角色、预算）
+7. 拍摄部署后监听器快照，核对只新增 1 条规则和 1 张证书，默认动作不变
+8. 确认「我的秘书」目标组仍有健康目标
+
+首次部署约需 5–10 分钟。之后重复运行若没有变化，几秒即返回 0。
+
+### 3. 全量部署（可选）
+
+```bash
+deploy/deploy.sh all
+```
+
+等同于依次运行 `infra` 和 `secrets`（幂等，可重复运行）。
+
+---
+
+## 接入共用 ALB 的回退
+
+博客通过在「我的秘书」共用的 HTTPS 443 监听器上增加一条 host-header 规则（优先级 100）和一张 ACM 证书接入。**监听器的默认动作始终指向「我的秘书」的目标组，博客不会修改它。**
+
+每次部署脚本都会在部署前后拍快照，如果默认动作改变或证书数/规则数不符预期，脚本会以非 0 退出并打印回退命令。
+
+### 秒级回退（只删博客规则）
+
+如果需要快速将流量恢复到「我的秘书」独占状态，只需删除博客添加的监听器规则：
+
+```bash
+# 从 curryxu-blog-base 栈输出里取 ListenerRuleArn
+RULE_ARN=$(aws cloudformation describe-stacks \
+  --stack-name curryxu-blog-base \
+  --query "Stacks[0].Outputs[?OutputKey=='ListenerRuleArn'].OutputValue | [0]" \
+  --output text)
+
+aws elbv2 delete-rule --rule-arn "$RULE_ARN"
+```
+
+删除规则后，`blog.curryxu.com` 的 HTTPS 请求将由默认动作转发到「我的秘书」（返回 404 或正常响应，取决于「我的秘书」的路由配置），**不会影响「我的秘书」的正常访问**。
+
+### 完整回退（删博客所有资源）
+
+如需彻底删除博客基础资源：
+
+```bash
+# 1. 先删 app 栈（Task 7 部署；如果尚未部署可跳过）
+aws cloudformation delete-stack --stack-name curryxu-blog-app
+aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-app
+
+# 2. 再删 base 栈（会同时删除 ALB 规则、证书和 Route 53 记录）
+aws cloudformation delete-stack --stack-name curryxu-blog-base
+aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-base
+```
+
+**注意**：先删 app 栈，再删 base 栈。base 栈里有 app 栈依赖的目标组和执行角色，顺序不能反。
+
+### 核查「我的秘书」服务健康
+
+回退后确认「我的秘书」服务正常：
+
+```bash
+curl -si https://mysecretary.curryxu.com/health | head -5
+```

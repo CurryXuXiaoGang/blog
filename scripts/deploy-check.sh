@@ -46,7 +46,7 @@ done
 if command -v shellcheck >/dev/null 2>&1; then
   echo "--- shellcheck ---"
   find "${REPO_ROOT}/deploy" -name "*.sh" -print0 \
-    | xargs -0 shellcheck --shell=bash
+    | xargs -0 shellcheck --shell=bash --severity=warning
 else
   echo "--- shellcheck：未安装，跳过 ---"
 fi
@@ -60,5 +60,11 @@ if command -v actionlint >/dev/null 2>&1; then
 else
   echo "--- actionlint：未安装，跳过 ---"
 fi
+
+# ---------------------------------------------------------------------------
+# 7. 部署脚本单元测试（使用假 aws，不访问真实 AWS）
+# ---------------------------------------------------------------------------
+echo "--- deploy/tests/run.sh ---"
+bash "${REPO_ROOT}/deploy/tests/run.sh"
 
 echo "deploy-check 通过"

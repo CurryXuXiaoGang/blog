@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# 所有部署脚本共用的函数，由其他脚本 source，不单独运行。
+# 兼容 macOS 自带的 bash 3.2：不用关联数组、mapfile、${var,,}。
+
+if [ -n "${_DEPLOY_COMMON_LOADED:-}" ]; then return 0; fi
+_DEPLOY_COMMON_LOADED=1
+
+DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck disable=SC2034  # 由调用方（infra.sh 等）使用
+REPO_ROOT="${DEPLOY_REPO_ROOT:-$(cd "$DEPLOY_DIR/.." && pwd)}"
+
+log()  { printf '[%s] %s\n'  "$(date +%H:%M:%S)" "$*"; }
+warn() { printf '[警告] %s\n' "$*" >&2; }
+die()  { printf '[错误] %s\n' "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------- 配置
+
+# shellcheck disable=SC2034
+load_config() {
+  local env_file="${DEPLOY_ENV_FILE:-$DEPLOY_DIR/deploy.local.env}"
+  if [ -f "$env_file" ]; then
+    # shellcheck disable=SC1090
+    . "$env_file"
+  fi
+
+  # 固定值（Fixed Names，所有任务共用）
+  : "${AWS_REGION:=ap-southeast-1}"
+  : "${PROJECT_NAME:=curryxu-blog}"
+  : "${DOMAIN_NAME:=blog.curryxu.com}"
+  : "${HOSTED_ZONE_NAME:=curryxu.com}"
+  : "${BUDGET_EMAIL:=}"
+  : "${BUDGET_LIMIT_USD:=20}"
+  : "${EXPECTED_ACCOUNT_ID:=}"
+  : "${SKIP_SMOKE:=}"
+
+  BASE_STACK="curryxu-blog-base"
+  APP_STACK="curryxu-blog-app"
+  CI_STACK="curryxu-blog-ci"
+  SECRETARY_STACK="mysecretary-base"
+  SECRET_NAME="curryxu-blog/auth-service-key"
+  LOG_GROUP="/ecs/curryxu-blog/web"
+
+  export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
+}
+
+# ---------------------------------------------------------------- 前置检查
+
+# 用法：preflight [--docker]
+preflight() {
+  local need_docker=0
+  if [ "${1:-}" = "--docker" ]; then need_docker=1; fi
+
+  command -v aws >/dev/null 2>&1 ||
+    die "找不到 aws 命令。请安装 AWS CLI v2：https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
+
+  local version
+  version="$(aws --version 2>&1 | head -n 1)"
+  case "$version" in
+    aws-cli/[2-9].* | aws-cli/[1-9][0-9].*) ;;
+    *) die "AWS CLI 版本太旧（${version:-未知}）。请安装 AWS CLI v2 后重试。" ;;
+  esac
+
+  if [ "$need_docker" = 1 ]; then
+    command -v docker >/dev/null 2>&1 || die "找不到 docker 命令。请先安装并启动 Docker Desktop。"
+    docker info >/dev/null 2>&1 || die "Docker 没有在运行。请先启动 Docker Desktop，等它就绪后重新运行。"
+  fi
+
+  [ "$AWS_REGION" = "ap-southeast-1" ] ||
+    die "区域必须是 ap-southeast-1（现在是 ${AWS_REGION}）。请检查 deploy.local.env 里的 AWS_REGION 和环境变量。"
+
+  ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text 2>/dev/null)" ||
+    die "AWS 凭证无效或已过期。请运行 aws configure（或 aws sso login）后重试。"
+  [ -n "$ACCOUNT_ID" ] || die "拿不到 AWS 账号 ID，请检查凭证。"
+  if [ -n "$EXPECTED_ACCOUNT_ID" ] && [ "$ACCOUNT_ID" != "$EXPECTED_ACCOUNT_ID" ]; then
+    die "当前凭证属于账号 ${ACCOUNT_ID}，但 deploy.local.env 里期望的是 ${EXPECTED_ACCOUNT_ID}。"
+  fi
+  log "AWS 账号 ${ACCOUNT_ID}，区域 ${AWS_REGION}"
+}
+
+# ---------------------------------------------------------------- 栈查询
+
+# 打印栈状态；栈不存在时打印 NONE。
+stack_status() {
+  local out rc=0
+  out="$(aws cloudformation describe-stacks \
+    --stack-name "$1" \
+    --query 'Stacks[0].StackStatus' --output text 2>&1)" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    printf '%s\n' "$out"
+    return 0
+  fi
+  case "$out" in
+    *"does not exist"*) echo NONE ;;
+    *) die "查询栈 $1 失败：${out}" ;;
+  esac
+}
+
+stack_output() {
+  aws cloudformation describe-stacks --stack-name "$1" \
+    --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue | [0]" --output text
+}
+
+stack_parameter() {
+  aws cloudformation describe-stacks --stack-name "$1" \
+    --query "Stacks[0].Parameters[?ParameterKey=='$2'].ParameterValue | [0]" --output text
+}
+
+is_stack_ready() {
+  case "$1" in
+    CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE | IMPORT_COMPLETE) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# 等到栈不再处于 *_IN_PROGRESS，返回最终状态
+wait_stack_settled() {
+  local name="$1" status waited=0
+  local interval="${POLL_INTERVAL:-15}" max="${STACK_WAIT_MAX:-3600}"
+  while :; do
+    status="$(stack_status "$name")"
+    case "$status" in
+      *_IN_PROGRESS)
+        [ "$waited" -lt "$max" ] ||
+          die "等待栈 ${name} 结束超过 ${max} 秒（状态 ${status}），请到 CloudFormation 控制台查看。"
+        log "栈 ${name} 状态 ${status}，等待…" >&2
+        sleep "$interval"
+        waited=$((waited + interval))
+        ;;
+      *)
+        printf '%s\n' "$status"
+        return 0
+        ;;
+    esac
+  done
+}
+
+# 部署前整理栈到可 deploy 状态
+prepare_stack() {
+  local name="$1" status
+  status="$(wait_stack_settled "$name")"
+  case "$status" in
+    NONE | CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE | \
+    IMPORT_COMPLETE | IMPORT_ROLLBACK_COMPLETE) ;;
+    ROLLBACK_COMPLETE | CREATE_FAILED)
+      warn "栈 ${name} 处于 ${status}（上一次创建失败），先删除再重建。"
+      aws cloudformation delete-stack --stack-name "$name"
+      aws cloudformation wait stack-delete-complete --stack-name "$name"
+      ;;
+    DELETE_FAILED)
+      die "栈 ${name} 处于 DELETE_FAILED，无法自动处理。请到 CloudFormation 控制台查看原因，手动删除后重试。"
+      ;;
+    UPDATE_ROLLBACK_FAILED)
+      die "栈 ${name} 处于 UPDATE_ROLLBACK_FAILED，无法自动处理。请到 CloudFormation 控制台执行「继续回滚」或手动干预后重试。"
+      ;;
+    *)
+      die "栈 ${name} 处于 ${status}，脚本不会自动处理。请到 CloudFormation 控制台查看原因后重新运行。"
+      ;;
+  esac
+}
+
+# 用法：cfn_deploy 栈名 模板文件 Key=Value ...
+cfn_deploy() {
+  local stack="$1" template="$2"
+  shift 2
+  aws cloudformation deploy \
+    --stack-name "$stack" \
+    --template-file "$template" \
+    --capabilities CAPABILITY_IAM \
+    --no-fail-on-empty-changeset \
+    --tags "Project=${PROJECT_NAME}" \
+    --parameter-overrides "$@"
+}
+
+# ---------------------------------------------------------------- 共用 ALB 只读查询
+
+# 读取「我的秘书」栈的监听器、ALB 信息，设置以下变量供 infra.sh 使用：
+#   ALB_ARN LISTENER_ARN ALB_SG_ID ALB_DNS ALB_ZONE_ID VPC_ID
+#   ALB_SUBNETS ALB_FULL_NAME
+#   SECRETARY_TG_ARN SECRETARY_CLUSTER SECRETARY_ALERT_TOPIC
+# 对「我的秘书」的栈与 ELB 只做 describe-* 只读操作。
+lookup_shared_alb() {
+  local sec_status
+  sec_status="$(stack_status "$SECRETARY_STACK")"
+  is_stack_ready "$sec_status" ||
+    die "「我的秘书」栈 ${SECRETARY_STACK} 状态 ${sec_status}（不是就绪状态），请先确认它部署完毕再运行。"
+
+  log "读取 ${SECRETARY_STACK} 栈的监听器与 ALB 信息"
+
+  LISTENER_ARN="$(aws cloudformation describe-stack-resource \
+    --stack-name "$SECRETARY_STACK" \
+    --logical-resource-id HttpsListener \
+    --query 'StackResourceDetail.PhysicalResourceId' --output text)"
+
+  # shellcheck disable=SC2034  # 以下变量由调用方（infra.sh）使用
+  ALB_SG_ID="$(aws cloudformation describe-stack-resource \
+    --stack-name "$SECRETARY_STACK" \
+    --logical-resource-id AlbSecurityGroup \
+    --query 'StackResourceDetail.PhysicalResourceId' --output text)"
+
+  ALB_ARN="$(aws cloudformation describe-stack-resource \
+    --stack-name "$SECRETARY_STACK" \
+    --logical-resource-id LoadBalancer \
+    --query 'StackResourceDetail.PhysicalResourceId' --output text)"
+
+  # shellcheck disable=SC2034
+  SECRETARY_CLUSTER="$(stack_output "$SECRETARY_STACK" ClusterName)"
+  # shellcheck disable=SC2034
+  SECRETARY_ALERT_TOPIC="$(stack_output "$SECRETARY_STACK" AlertTopicArn)"
+  # shellcheck disable=SC2034
+  SECRETARY_TG_ARN="$(stack_output "$SECRETARY_STACK" TargetGroupArn)"
+
+  # ALB 属性：DNS 名、托管区 ID、VPC ID、子网、全名
+  local alb_line alb_arn_check
+  alb_line="$(aws elbv2 describe-load-balancers \
+    --load-balancer-arns "$ALB_ARN" \
+    --query 'LoadBalancers[0].[DNSName,CanonicalHostedZoneId,VpcId,LoadBalancerArn,LoadBalancerName]' \
+    --output text)"
+
+  # shellcheck disable=SC2034
+  ALB_DNS="$(printf '%s' "$alb_line"      | awk '{print $1}')"
+  # shellcheck disable=SC2034
+  ALB_ZONE_ID="$(printf '%s' "$alb_line"  | awk '{print $2}')"
+  # shellcheck disable=SC2034
+  VPC_ID="$(printf '%s' "$alb_line"       | awk '{print $3}')"
+  alb_arn_check="$(printf '%s' "$alb_line" | awk '{print $4}')"
+
+  # ALB 全名格式：app/<名称>/<id>，从 ARN 中提取
+  # ARN 形如 arn:aws:elasticloadbalancing:...:loadbalancer/app/name/id
+  # shellcheck disable=SC2034
+  ALB_FULL_NAME="$(printf '%s' "$alb_arn_check" | sed 's|.*:loadbalancer/||')"
+
+  # 子网：列出 ALB 所在的 AZ 子网，排序后以逗号分隔
+  # shellcheck disable=SC2034
+  ALB_SUBNETS="$(aws elbv2 describe-load-balancers \
+    --load-balancer-arns "$ALB_ARN" \
+    --query 'sort(LoadBalancers[0].AvailabilityZones[].SubnetId)' \
+    --output text | tr '\t' ',')"
+}
+
+# ---------------------------------------------------------------- 监听器快照
+
+# 输出一行：default_tg=<arn> certs=<n> rules=<n>
+# 供 infra.sh 在部署前后各调一次，对比是否只多了 1 条规则和 1 张证书。
+listener_snapshot() {
+  local def_tg cert_n rule_n
+
+  def_tg="$(aws elbv2 describe-listeners \
+    --listener-arn "$LISTENER_ARN" \
+    --query 'Listeners[0].DefaultActions[0].TargetGroupArn' --output text)"
+
+  cert_n="$(aws elbv2 describe-listener-certificates \
+    --listener-arn "$LISTENER_ARN" \
+    --query 'length(Certificates)' --output text)"
+
+  rule_n="$(aws elbv2 describe-rules \
+    --listener-arn "$LISTENER_ARN" \
+    --query 'length(Rules)' --output text)"
+
+  printf 'default_tg=%s certs=%s rules=%s\n' "$def_tg" "$cert_n" "$rule_n"
+}

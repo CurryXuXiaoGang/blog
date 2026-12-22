@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# fake aws — 测试专用假 AWS CLI
+#
+# 把每次调用的完整参数追加到 $FAKE_LOG；
+# 按 $FAKE_RESPONSES/<service>__<operation>[__<refinement>][.N] 返回响应；
+# 对应文件同名 .rc 文件给出退出码（默认 0）；
+# 没有匹配文件时退出码 99（严格模式：脚本不得静默调用未预期的命令）。
+#
+# 文件命名约定：
+#   service 和 operation 中的 - 换成 _（如 describe-stacks → describe_stacks）
+#   refinement 是某个 --flag 后面的参数值（如 --stack-name mysecretary-base）
+#   序列文件：<key>.1 .2 .3 …，用同目录 <key>.seq 追踪下一个序号
+#
+# 查找优先级（从高到低）：
+#   1. <key>__<refinement>.N   (refinement + 序列)
+#   2. <key>__<refinement>     (refinement)
+#   3. <key>.N                 (纯序列)
+#   4. <key>                   (base)
+
+set -euo pipefail
+
+FAKE_LOG="${FAKE_LOG:?FAKE_LOG must be set}"
+FAKE_RESPONSES="${FAKE_RESPONSES:?FAKE_RESPONSES must be set}"
+
+# 追加调用日志（原始参数，空格分隔）
+printf 'aws %s\n' "$*" >> "$FAKE_LOG"
+
+# --version
+if [ "${1:-}" = "--version" ]; then
+  echo "aws-cli/2.17.0 Python/3.11.0 Darwin/25.0.0 botocore/2.17.0"
+  exit 0
+fi
+
+SERVICE="${1:-}"
+OPERATION="${2:-}"
+
+if [ -z "$SERVICE" ] || [ -z "$OPERATION" ]; then
+  printf '[fake-aws 严格模式] 缺少 service/operation: aws %s\n' "$*" >&2
+  exit 99
+fi
+
+# 生成 base key：service__operation（operation 中的 - 换成 _）
+key="${SERVICE}__$(printf '%s' "$OPERATION" | tr '-' '_')"
+
+# ----------------------------------------------------------------
+# 序列辅助：读取并递增 .seq 计数，返回当前编号
+_next_seq() {
+  local seq_file="$1" n=0
+  [ -f "$seq_file" ] && n="$(cat "$seq_file")"
+  n=$((n + 1))
+  printf '%d\n' "$n" > "$seq_file"
+  printf '%d\n' "$n"
+}
+
+# ----------------------------------------------------------------
+# 主查找逻辑
+shift 2  # 去掉 service 和 operation，剩余参数传给查找函数
+
+find_response_key() {
+  local k="$1"
+  shift  # 剩余 args
+
+  local prev_flag=""
+  for arg in "$@"; do
+    case "$arg" in
+      --*)
+        prev_flag="$arg"
+        ;;
+      *)
+        if [ -n "$prev_flag" ]; then
+          local rk="${k}__${arg}"
+          # 1. refinement + 序列
+          if [ -f "${FAKE_RESPONSES}/${rk}.1" ]; then
+            local seq_file="${FAKE_RESPONSES}/${rk}.seq"
+            local n
+            n="$(_next_seq "$seq_file")"
+            if [ -f "${FAKE_RESPONSES}/${rk}.${n}" ]; then
+              printf '%s\n' "${rk}.${n}"
+              return 0
+            fi
+            # 序列用完，回落到 refinement base
+          fi
+          # 2. refinement base
+          if [ -f "${FAKE_RESPONSES}/${rk}" ]; then
+            printf '%s\n' "$rk"
+            return 0
+          fi
+          prev_flag=""
+        fi
+        ;;
+    esac
+  done
+
+  # 3. 纯序列
+  if [ -f "${FAKE_RESPONSES}/${k}.1" ]; then
+    local seq_file="${FAKE_RESPONSES}/${k}.seq"
+    local n
+    n="$(_next_seq "$seq_file")"
+    if [ -f "${FAKE_RESPONSES}/${k}.${n}" ]; then
+      printf '%s\n' "${k}.${n}"
+      return 0
+    fi
+  fi
+
+  # 4. base key
+  if [ -f "${FAKE_RESPONSES}/${k}" ]; then
+    printf '%s\n' "$k"
+    return 0
+  fi
+
+  return 1
+}
+
+result_key=""
+result_key="$(find_response_key "$key" "$@")" || true
+
+if [ -z "$result_key" ]; then
+  printf '[fake-aws 严格模式] 没有响应文件: %s (args: %s)\n' "$key" "$*" >&2
+  printf '[fake-aws] %s 下现有文件: %s\n' "$FAKE_RESPONSES" "$(ls "$FAKE_RESPONSES" 2>/dev/null | tr '\n' ' ')" >&2
+  exit 99
+fi
+
+# 输出响应内容
+cat "${FAKE_RESPONSES}/${result_key}"
+
+# 处理退出码
+rc_file="${FAKE_RESPONSES}/${result_key}.rc"
+if [ -f "$rc_file" ]; then
+  rc_val="$(cat "$rc_file")"
+  exit "$rc_val"
+fi
+exit 0

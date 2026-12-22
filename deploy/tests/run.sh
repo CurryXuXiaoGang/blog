@@ -1,0 +1,879 @@
+#!/usr/bin/env bash
+# deploy/tests/run.sh — 脚本测试套件（使用假 aws，不访问真实 AWS）
+# 用法：bash deploy/tests/run.sh
+# 每个用例输出「通过 <名称>」或「失败 <名称>：<原因>」；任一失败退出码非 0。
+set -uo pipefail
+
+TESTS_DIR="$(cd "$(dirname "$0")" && pwd)"
+FAKES_DIR="${TESTS_DIR}/fakes"
+REPO_ROOT="$(cd "${TESTS_DIR}/../.." && pwd)"
+DEPLOY_DIR="${REPO_ROOT}/deploy"
+
+# ---------------------------------------------------------------- 计数
+_PASS=0
+_FAIL=0
+
+# ---------------------------------------------------------------- 用例状态（全局）
+_CASE_NAME=""
+_CASE_DIR=""
+_CASE_LOG=""
+_CASE_RESPONSES=""
+_CASE_FAILED=0
+
+# ---------------------------------------------------------------- 用例管理
+
+begin_case() {
+  _CASE_NAME="$1"
+  _CASE_DIR="$(mktemp -d)"
+  _CASE_LOG="${_CASE_DIR}/aws.log"
+  _CASE_RESPONSES="${_CASE_DIR}/responses"
+  _CASE_FAILED=0
+  mkdir -p "$_CASE_RESPONSES"
+  touch "$_CASE_LOG"
+}
+
+end_case() {
+  if [ "$_CASE_FAILED" -eq 0 ]; then
+    _PASS=$((_PASS + 1))
+    printf '通过 %s\n' "$_CASE_NAME"
+  else
+    _FAIL=$((_FAIL + 1))
+  fi
+  rm -rf "${_CASE_DIR:-}"
+  _CASE_DIR=""
+}
+
+_fail() {
+  if [ "$_CASE_FAILED" -eq 0 ]; then
+    printf '失败 %s：%s\n' "$_CASE_NAME" "$1" >&2
+    _CASE_FAILED=1
+  fi
+}
+
+# ---------------------------------------------------------------- 断言工具
+
+# assert_called <service> <operation> [grep-pattern]
+assert_called() {
+  local service="$1" op="$2" pattern="${3:-}"
+  if ! grep -q "^aws ${service} ${op}" "$_CASE_LOG" 2>/dev/null; then
+    _fail "assert_called: 'aws ${service} ${op}' 未被调用"
+    return 0
+  fi
+  if [ -n "$pattern" ]; then
+    if ! grep "^aws ${service} ${op}" "$_CASE_LOG" | grep -q -- "$pattern"; then
+      _fail "assert_called: 'aws ${service} ${op}' 被调用但无匹配 '${pattern}'"
+    fi
+  fi
+}
+
+# assert_not_called <service> <operation>
+assert_not_called() {
+  local service="$1" op="$2"
+  if grep -q "^aws ${service} ${op}" "$_CASE_LOG" 2>/dev/null; then
+    _fail "assert_not_called: 'aws ${service} ${op}' 被意外调用了"
+  fi
+}
+
+# assert_order "service op" "service op" ...（按日志出现顺序）
+assert_order() {
+  local prev_line=0
+  for call in "$@"; do
+    local line
+    line="$(grep -n "^aws ${call}" "$_CASE_LOG" 2>/dev/null | head -1 | cut -d: -f1)"
+    if [ -z "$line" ]; then
+      _fail "assert_order: 'aws ${call}' 没有出现在日志里"
+      return 0
+    fi
+    if [ "$line" -le "$prev_line" ]; then
+      _fail "assert_order: 'aws ${call}'（第 ${line} 行）应在前一步（第 ${prev_line} 行）之后"
+      return 0
+    fi
+    prev_line="$line"
+  done
+}
+
+# assert_output_lacks <output_string> <forbidden_pattern>
+assert_output_lacks() {
+  local output="$1" pattern="$2"
+  if printf '%s' "$output" | grep -q -- "$pattern" 2>/dev/null; then
+    _fail "assert_output_lacks: 输出含有 '${pattern}'"
+  fi
+}
+
+# assert_exit <actual_rc> <expected_rc>
+assert_exit() {
+  local actual="$1" expected="$2"
+  if [ "$actual" -ne "$expected" ]; then
+    _fail "assert_exit: 期望退出码 ${expected}，实际 ${actual}"
+  fi
+}
+
+# assert_contains <output_string> <required_pattern>
+assert_contains() {
+  local output="$1" pattern="$2"
+  if ! printf '%s' "$output" | grep -q -- "$pattern" 2>/dev/null; then
+    _fail "assert_contains: 输出缺少 '${pattern}'"
+  fi
+}
+
+# ---------------------------------------------------------------- 响应文件辅助
+
+set_resp() {
+  # set_resp <key> <content> [rc]
+  local key="$1" content="$2" rc="${3:-}"
+  printf '%s' "$content" > "${_CASE_RESPONSES}/${key}"
+  if [ -n "$rc" ]; then
+    printf '%s' "$rc" > "${_CASE_RESPONSES}/${key}.rc"
+  fi
+}
+
+# ---------------------------------------------------------------- 通用 fake 环境变量辅助
+
+_run_path() {
+  printf '%s:%s\n' "$FAKES_DIR" "$PATH"
+}
+
+_base_env() {
+  printf 'PATH=%s FAKE_LOG=%s FAKE_RESPONSES=%s DEPLOY_REPO_ROOT=%s POLL_INTERVAL=0' \
+    "$(_run_path)" "$_CASE_LOG" "$_CASE_RESPONSES" "$REPO_ROOT"
+}
+
+# 确认 fake aws 在 PATH 中
+_verify_fake_on_path() {
+  local which_aws
+  which_aws="$(PATH="$(_run_path)" command -v aws 2>/dev/null || true)"
+  if [ "$which_aws" != "${FAKES_DIR}/aws" ]; then
+    printf '[run.sh] 警告：aws 解析为 %s 而不是 fake\n' "${which_aws:-未找到}" >&2
+  fi
+}
+
+# ----------------------------------------------------------------
+# 设置 secrets.sh 测试所需的 preflight 响应
+_setup_preflight() {
+  set_resp "sts__get_caller_identity" "111111111111"
+}
+
+# ----------------------------------------------------------------
+# 设置 infra.sh 完整 happy path 所需的所有响应
+# 参数：
+#   $1: 博客基础栈状态（NONE 表示首次创建）
+#   $2: 是否有成本分配标签 (yes/no)
+#   $3: 已有规则优先级（如果非空，表示有同优先级冲突）
+#   $4: 是否有 blog.curryxu.com 的已有规则 (yes/no)
+#   $5: 是否有 blog.curryxu.com 的 DNS 记录 (yes/no)
+_setup_infra_responses() {
+  local blog_status="${1:-NONE}"
+  local cost_tag="${2:-yes}"
+  local priority_conflict="${3:-}"
+  local existing_host_rule="${4:-no}"
+  local existing_dns="${5:-no}"
+
+  set_resp "sts__get_caller_identity" "111111111111"
+
+  # mysecretary-base 栈查询（4次：status + 3个outputs）
+  set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.2" "mysecretary"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alert-topic-arn"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.4" "fake-secretary-tg-arn"
+
+  set_resp "cloudformation__describe_stack_resource__HttpsListener" "fake-listener-arn"
+  set_resp "cloudformation__describe_stack_resource__AlbSecurityGroup" "fake-alb-sg-id"
+  set_resp "cloudformation__describe_stack_resource__LoadBalancer" "fake-alb-arn"
+
+  # ALB describe-load-balancers（2次：DNS/Zone/VPC/Name + subnets）
+  set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
+    "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
+  set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" \
+    "subnet-aaa111	subnet-bbb222"
+
+  # 所有监听器（--load-balancer-arn，用于 443/80 检查）
+  set_resp "elbv2__describe_listeners__fake-alb-arn" \
+    "fake-listener-arn	443	HTTPS	forward	fake-secretary-tg-arn
+fake-http-listener-arn	80	HTTP	redirect	"
+
+  # HTTP 80 监听器详情（--listener-arn，用于 301 检查）
+  set_resp "elbv2__describe_listeners__fake-http-listener-arn" \
+    "redirect	443	HTTPS	HTTP_301"
+
+  # describe-rules --listener-arn fake-listener-arn 共 3 次调用：
+  #   .1 = infra.sh 早期检查（实际规则列表）
+  #   .2 = listener_snapshot() 部署前（规则数量）
+  #   .3 = listener_snapshot() 部署后（规则数量）
+  local rules_content
+  if [ -n "$priority_conflict" ]; then
+    rules_content="100	host-header	other.example.com
+65535	default"
+  elif [ "$existing_host_rule" = "yes" ]; then
+    rules_content="100	host-header	blog.curryxu.com
+65535	default"
+  else
+    rules_content="65535	default"
+  fi
+  set_resp "elbv2__describe_rules__fake-listener-arn.1" "$rules_content"
+  set_resp "elbv2__describe_rules__fake-listener-arn.2" "1"
+  # 重复部署（已有栈）数量不变；首次部署 +1
+  case "$blog_status" in
+    CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE | IMPORT_COMPLETE)
+      set_resp "elbv2__describe_rules__fake-listener-arn.3" "1" ;;
+    *)
+      set_resp "elbv2__describe_rules__fake-listener-arn.3" "2" ;;
+  esac
+
+  # Route 53
+  set_resp "route53__list_hosted_zones_by_name" "/hostedzone/ZONE123	curryxu.com."
+  # 空响应 = JMESPath 过滤后无匹配（没有 blog.curryxu.com 记录）
+  if [ "$existing_dns" = "yes" ]; then
+    set_resp "route53__list_resource_record_sets__ZONE123" "blog.curryxu.com."
+  else
+    set_resp "route53__list_resource_record_sets__ZONE123" ""
+  fi
+
+  # 成本分配标签：返回 Active 或空（模拟 JMESPath 过滤结果）
+  if [ "$cost_tag" = "yes" ]; then
+    set_resp "ce__list_cost_allocation_tags" "Active"
+  else
+    set_resp "ce__list_cost_allocation_tags" ""
+  fi
+
+  # 博客基础栈状态
+  if [ "$blog_status" = "NONE" ]; then
+    # base key（无序列）：所有调用都返回 does not exist
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base" \
+      "Stack with id curryxu-blog-base does not exist" "1"
+  elif [ "$blog_status" = "ROLLBACK_COMPLETE" ]; then
+    # base key：两次 stack_status 都返回 ROLLBACK_COMPLETE
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base" "ROLLBACK_COMPLETE"
+    set_resp "cloudformation__delete_stack" ""
+    set_resp "cloudformation__wait" ""
+  elif [ "$blog_status" = "DELETE_FAILED" ]; then
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base" "DELETE_FAILED"
+  else
+    # 已有栈：3 次调用
+    # .1 = stack_status（优先级检查）
+    # .2 = stack_parameter（ListenerRulePriority）
+    # .3 = prepare_stack -> wait_stack_settled -> stack_status
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" "$blog_status"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "150"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "$blog_status"
+  fi
+
+  # cloudformation deploy
+  set_resp "cloudformation__deploy" ""
+
+  # 监听器快照：describe-listeners --listener-arn（部署前 .1，部署后 .2）
+  set_resp "elbv2__describe_listeners__fake-listener-arn.1" "fake-secretary-tg-arn"
+  set_resp "elbv2__describe_listeners__fake-listener-arn.2" "fake-secretary-tg-arn"
+
+  # describe-listener-certificates：部署前 .1（2），部署后 .2（重复=2，首次=3）
+  set_resp "elbv2__describe_listener_certificates__fake-listener-arn.1" "2"
+  case "$blog_status" in
+    CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE | IMPORT_COMPLETE)
+      set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "2" ;;
+    *)
+      set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "3" ;;
+  esac
+
+  # Secretary TG 健康检查
+  set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" "healthy	fake-task-ip"
+}
+
+_make_deploy_env() {
+  local dir="$1"
+  printf 'BUDGET_EMAIL=test@example.com\nBUDGET_LIMIT_USD=20\nEXPECTED_ACCOUNT_ID=\n' \
+    > "${dir}/deploy.local.env"
+}
+
+# ================================================================
+# 用例 1：密钥只存在于密钥服务与运行时 / 上传密钥的脚本不打印密钥
+# ================================================================
+begin_case "密钥只存在于密钥服务与运行时 / 上传密钥的脚本不打印密钥"
+
+_setup_preflight
+# get-secret-value: ResourceNotFoundException (secret doesn't exist yet)
+set_resp "secretsmanager__get_secret_value" \
+  "ResourceNotFoundException: Secrets Manager can't find the specified secret." "254"
+set_resp "secretsmanager__create_secret" ""
+
+KEY="s3cr3t_k3y_v4lue_xyz"
+printf '%s\n' "$KEY" > "${_CASE_DIR}/auth-key.local"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  bash "${DEPLOY_DIR}/secrets.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+assert_output_lacks "$output" "$KEY"
+assert_called secretsmanager create-secret "file://"
+# 确认 create-secret 的参数不含密钥值本身
+if grep "^aws secretsmanager create-secret" "$_CASE_LOG" | grep -q "$KEY"; then
+  _fail "create-secret 参数里含有密钥明文"
+fi
+
+end_case
+
+# ================================================================
+# 用例 2：secrets.sh / 文件缺失时非 0
+# ================================================================
+begin_case "secrets.sh / 文件缺失时非 0"
+
+_setup_preflight
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/nonexistent.local" \
+  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
+assert_exit "$rc" 1
+
+end_case
+
+# ================================================================
+# 用例 3：secrets.sh / YOUR_ 开头时非 0
+# ================================================================
+begin_case "secrets.sh / YOUR_ 开头时非 0"
+
+_setup_preflight
+printf 'YOUR_SECRET_HERE\n' > "${_CASE_DIR}/auth-key.local"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
+assert_exit "$rc" 1
+
+end_case
+
+# ================================================================
+# 用例 4：secrets.sh / 内容带尾部换行/空白/CRLF 时去掉后与云上相同就不更新
+# 通过「去掉后 == 云上值 → 不调用 put-secret-value」来验证剥离是否生效
+# ================================================================
+begin_case "secrets.sh / 内容带尾部换行空白CRLF时去掉后等于云上值则不更新"
+
+_setup_preflight
+# 云上已有 "realkey123"（没有尾部空白）
+set_resp "secretsmanager__get_secret_value" "realkey123"
+
+# 本地文件带 CRLF 和尾部空白，剥离后也是 realkey123
+printf 'realkey123\r\n   ' > "${_CASE_DIR}/auth-key.local"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
+
+# 剥离后值相等，应该不调用 put-secret-value，退出码 0
+assert_exit "$rc" 0
+assert_not_called secretsmanager put-secret-value
+assert_not_called secretsmanager create-secret
+
+end_case
+
+# ================================================================
+# 用例 5：secrets.sh / 云上内容相同时不调用 put-secret-value
+# ================================================================
+begin_case "secrets.sh / 云上内容相同时不调用 put-secret-value"
+
+_setup_preflight
+printf 'samekey456' > "${_CASE_DIR}/auth-key.local"
+set_resp "secretsmanager__get_secret_value" "samekey456"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 0
+assert_not_called secretsmanager put-secret-value
+
+end_case
+
+# ================================================================
+# 用例 6：secrets.sh / 云上内容不同时调用 put-secret-value
+# ================================================================
+begin_case "secrets.sh / 云上内容不同时调用 put-secret-value"
+
+_setup_preflight
+printf 'newkey789' > "${_CASE_DIR}/auth-key.local"
+set_resp "secretsmanager__get_secret_value" "oldkey000"
+set_resp "secretsmanager__put_secret_value" ""
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 0
+assert_called secretsmanager put-secret-value
+
+end_case
+
+# ================================================================
+# 用例 7：secrets.sh / 创建密钥时带 --tags Key=Project,Value=curryxu-blog
+# ================================================================
+begin_case "secrets.sh / 创建密钥时带 Project 标签"
+
+_setup_preflight
+printf 'taggedkey999' > "${_CASE_DIR}/auth-key.local"
+set_resp "secretsmanager__get_secret_value" \
+  "ResourceNotFoundException: not found" "254"
+set_resp "secretsmanager__create_secret" ""
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 0
+assert_called secretsmanager create-secret "Key=Project,Value=curryxu-blog"
+
+end_case
+
+# ================================================================
+# 用例 8：接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（首次部署）
+# ================================================================
+begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变"
+
+_setup_infra_responses "NONE" "yes" "" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+assert_called cloudformation deploy
+assert_called cloudformation deploy "AlbListenerArn"
+assert_called cloudformation deploy "AlbSecurityGroupId"
+assert_called cloudformation deploy "AlbDnsName"
+assert_called cloudformation deploy "AlbCanonicalHostedZoneId"
+assert_called cloudformation deploy "VpcId"
+assert_called cloudformation deploy "ClusterName"
+assert_called cloudformation deploy "AlertTopicArn"
+assert_called cloudformation deploy "HostedZoneId"
+assert_called cloudformation deploy "BudgetEmail"
+# 验证顺序：before-snapshot 在 deploy 之前，after-snapshot（由 TG 健康检查代表）在 deploy 之后
+assert_order \
+  "elbv2 describe-listeners --listener-arn fake-listener-arn" \
+  "cloudformation deploy" \
+  "elbv2 describe-target-health --target-group-arn fake-secretary-tg-arn"
+
+end_case
+
+# ================================================================
+# 用例 9：停止条件 / 「我的秘书」栈状态不是就绪
+# ================================================================
+begin_case "停止条件 / 「我的秘书」栈状态不是就绪"
+
+set_resp "sts__get_caller_identity" "111111111111"
+set_resp "cloudformation__describe_stacks__mysecretary-base.1" "UPDATE_IN_PROGRESS"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+
+end_case
+
+# ================================================================
+# 用例 10：停止条件 / 默认动作的目标组与 TargetGroupArn 不一致
+# ================================================================
+begin_case "停止条件 / 默认动作的目标组与 TargetGroupArn 不一致"
+
+set_resp "sts__get_caller_identity" "111111111111"
+set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.2" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.4" "fake-secretary-tg-arn"
+set_resp "cloudformation__describe_stack_resource__HttpsListener" "fake-listener-arn"
+set_resp "cloudformation__describe_stack_resource__AlbSecurityGroup" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stack_resource__LoadBalancer" "fake-alb-arn"
+set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
+  "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
+set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" "subnet-aaa111	subnet-bbb222"
+# 443 监听器默认动作指向了不同的 TG（不是 fake-secretary-tg-arn）
+set_resp "elbv2__describe_listeners__fake-alb-arn" \
+  "fake-listener-arn	443	HTTPS	forward	different-tg-arn
+fake-http-listener-arn	80	HTTP	redirect	"
+set_resp "elbv2__describe_listeners__fake-http-listener-arn" \
+  "redirect	443	HTTPS	HTTP_301"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+
+end_case
+
+# ================================================================
+# 用例 11：停止条件 / 80 监听器默认动作不是 301 到 HTTPS 443
+# ================================================================
+begin_case "停止条件 / 80 监听器默认动作不是 301 到 HTTPS 443"
+
+set_resp "sts__get_caller_identity" "111111111111"
+set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.2" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.4" "fake-secretary-tg-arn"
+set_resp "cloudformation__describe_stack_resource__HttpsListener" "fake-listener-arn"
+set_resp "cloudformation__describe_stack_resource__AlbSecurityGroup" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stack_resource__LoadBalancer" "fake-alb-arn"
+set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
+  "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
+set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" "subnet-aaa111	subnet-bbb222"
+set_resp "elbv2__describe_listeners__fake-alb-arn" \
+  "fake-listener-arn	443	HTTPS	forward	fake-secretary-tg-arn
+fake-http-listener-arn	80	HTTP	redirect	"
+# 80 监听器是 302（不是 301）
+set_resp "elbv2__describe_listeners__fake-http-listener-arn" \
+  "redirect	443	HTTPS	HTTP_302"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+
+end_case
+
+# ================================================================
+# 用例 12：停止条件 / ListenerRulePriority 已被别的规则占用
+# ================================================================
+begin_case "停止条件 / ListenerRulePriority 已被别的规则占用"
+
+_setup_infra_responses "NONE" "yes" "100" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+
+end_case
+
+# ================================================================
+# 用例 13：停止条件 / 已有主机名为 blog.curryxu.com 的规则且博客栈不存在
+# ================================================================
+begin_case "停止条件 / 已有 blog.curryxu.com 规则且博客栈不存在"
+
+_setup_infra_responses "NONE" "yes" "" "yes" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+
+end_case
+
+# ================================================================
+# 用例 14：停止条件 / 托管区里已有 blog.curryxu.com 记录而博客栈不存在
+# ================================================================
+begin_case "停止条件 / 托管区里已有 blog.curryxu.com 记录而博客栈不存在"
+
+_setup_infra_responses "NONE" "yes" "" "no" "yes"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+
+end_case
+
+# ================================================================
+# 用例 15：部署后默认动作的目标组变了 → 非 0 且输出含回退命令
+# ================================================================
+begin_case "部署后默认动作的目标组变了时非0且含回退命令"
+
+_setup_infra_responses "NONE" "yes" "" "no" "no"
+# 覆盖：after 快照的 describe-listeners 返回不同的 TG
+set_resp "elbv2__describe_listeners__fake-listener-arn.2" "CHANGED-tg-arn"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 1
+assert_contains "$output" "aws elbv2 delete-rule"
+
+end_case
+
+# ================================================================
+# 用例 16：部署后证书数不是预期值 → 非 0 且输出含回退命令
+# ================================================================
+begin_case "部署后证书数不是预期值时非0且含回退命令"
+
+_setup_infra_responses "NONE" "yes" "" "no" "no"
+# 覆盖：after 快照的 certs 仍然是 2（没有 +1）
+set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "2"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 1
+assert_contains "$output" "aws elbv2 delete-rule"
+
+end_case
+
+# ================================================================
+# 用例 17：部署后「我的秘书」目标组没有健康目标
+# ================================================================
+begin_case "部署后「我的秘书」目标组没有健康目标时非0"
+
+_setup_infra_responses "NONE" "yes" "" "no" "no"
+# 覆盖：没有健康目标
+set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" ""
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+
+end_case
+
+# ================================================================
+# 用例 18：成本分配标签未激活 → 提示含激活/Project，以 CreateBudget=false 部署
+# ================================================================
+begin_case "成本分配标签未激活时提示含激活和Project且以CreateBudget=false部署"
+
+_setup_infra_responses "NONE" "no" "" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+assert_contains "$output" "激活"
+assert_contains "$output" "Project"
+assert_called cloudformation deploy "CreateBudget=false"
+
+end_case
+
+# ================================================================
+# 用例 19：成本分配标签已激活 → 以 CreateBudget=true 部署
+# ================================================================
+begin_case "成本分配标签已激活时以 CreateBudget=true 部署"
+
+_setup_infra_responses "NONE" "yes" "" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 0
+assert_called cloudformation deploy "CreateBudget=true"
+
+end_case
+
+# ================================================================
+# 用例 20：已有栈时 ListenerRulePriority 沿用现值
+# ================================================================
+begin_case "已有栈时 ListenerRulePriority 沿用现值"
+
+_setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 0
+# 已有栈时读取现值 150，部署时应用该值
+assert_called cloudformation deploy "ListenerRulePriority=150"
+
+end_case
+
+# ================================================================
+# 用例 21：栈处于 ROLLBACK_COMPLETE 时先 delete-stack 再部署
+# ================================================================
+begin_case "栈处于 ROLLBACK_COMPLETE 时先 delete-stack 再部署"
+
+_setup_infra_responses "ROLLBACK_COMPLETE" "yes" "" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 0
+assert_order \
+  "cloudformation delete-stack" \
+  "cloudformation deploy"
+
+end_case
+
+# ================================================================
+# 用例 22：DELETE_FAILED 时非 0
+# ================================================================
+begin_case "DELETE_FAILED 时非 0"
+
+_setup_infra_responses "DELETE_FAILED" "yes" "" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+
+end_case
+
+# ================================================================
+# 用例 23：账号与 EXPECTED_ACCOUNT_ID 不符时非 0 且没有变更类调用
+# ================================================================
+begin_case "账号与 EXPECTED_ACCOUNT_ID 不符时非 0 且没有变更类调用"
+
+set_resp "sts__get_caller_identity" "111111111111"
+printf 'BUDGET_EMAIL=test@example.com\nEXPECTED_ACCOUNT_ID=222222222222\n' \
+  > "${_CASE_DIR}/deploy.local.env"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+assert_not_called cloudformation delete-stack
+
+end_case
+
+# ================================================================
+# 用例 24：BudgetEmail 缺失时非 0
+# ================================================================
+begin_case "BudgetEmail 缺失时非 0"
+
+set_resp "sts__get_caller_identity" "111111111111"
+printf '# no BUDGET_EMAIL\n' > "${_CASE_DIR}/deploy.local.env"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+
+end_case
+
+# ================================================================
+# 用例 25：.gitignore 命中 deploy/auth-service-key.local 与 deploy/deploy.local.env
+# ================================================================
+begin_case ".gitignore 命中 deploy/auth-service-key.local 与 deploy/deploy.local.env"
+
+rc1=0
+git -C "$REPO_ROOT" check-ignore -q -- "deploy/auth-service-key.local" 2>/dev/null || rc1=$?
+assert_exit "$rc1" 0
+
+rc2=0
+git -C "$REPO_ROOT" check-ignore -q -- "deploy/deploy.local.env" 2>/dev/null || rc2=$?
+assert_exit "$rc2" 0
+
+end_case
+
+# ================================================================
+# 结果汇总
+# ================================================================
+printf '\n--- 测试结果：通过 %d / 失败 %d ---\n' "$_PASS" "$_FAIL"
+if [ "$_FAIL" -gt 0 ]; then
+  exit 1
+fi
+exit 0
