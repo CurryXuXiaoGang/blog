@@ -1180,9 +1180,10 @@ output="$(PATH="$(_run_path)" \
   bash "${DEPLOY_DIR}/release.sh" 2>&1)" || rc=$?
 
 assert_exit "$rc" 0
-# 顺序：ecr describe-images → docker push → cloudformation deploy → ecs wait
+# 顺序：ecr describe-images → docker build → docker push → cloudformation deploy → ecs wait
 assert_line_order \
   "^aws ecr describe-images" \
+  "^docker build" \
   "^docker push" \
   "^aws cloudformation deploy" \
   "^aws ecs wait"
@@ -1241,6 +1242,87 @@ PATH="$(_run_path)" \
 assert_exit "$rc" 1
 # report_failed_rollout: 应调用 ecs describe-services
 assert_called ecs describe-services
+
+end_case
+
+# ================================================================
+# 用例 28a：发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 新版本起不来时自动保持旧版本（栈更新失败）
+# ================================================================
+begin_case "发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 新版本起不来时自动保持旧版本（栈更新失败）"
+
+git_dir="${_CASE_DIR}/repo"
+_make_git_repo "$git_dir"
+
+_setup_release_responses "no" "yes" "no"   # deploy_fails=yes
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/release.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 1
+# report_failed_rollout 应打印 ECS 事件标题
+assert_contains "$output" "ECS 最近的事件"
+# 栈部署失败时不应调用 ecs wait services-stable
+assert_not_called ecs wait
+
+end_case
+
+# ================================================================
+# 用例 28b：发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 新版本起不来时自动保持旧版本（主部署不是这次的任务定义）
+# ================================================================
+begin_case "发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 新版本起不来时自动保持旧版本（主部署不是这次的任务定义）"
+
+git_dir="${_CASE_DIR}/repo"
+_make_git_repo "$git_dir"
+
+set_resp "sts__get_caller_identity" "111111111111"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "mysecretary"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "subnet-aaa111,subnet-bbb222"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.4" \
+  "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+set_resp "secretsmanager__describe_secret" \
+  "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
+# 镜像已存在，跳过构建
+set_resp "ecr__describe_images__curryxu-blog-web" ""
+# app 栈不存在 → prepare_stack 允许首次创建
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.1" \
+  "Stack with id curryxu-blog-app does not exist" "1"
+set_resp "cloudformation__deploy" ""
+set_resp "ecs__wait__mysecretary" ""
+
+td_arn28b="arn:aws:ecs:ap-southeast-1:111111111111:task-definition/curryxu-blog-web:5"
+wrong_td28b="arn:aws:ecs:ap-southeast-1:111111111111:task-definition/curryxu-blog-web:4"
+# stack_output WebTaskDefinitionArn → 本次发布的任务定义
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$td_arn28b"
+# service_on_release while check → PRIMARY COMPLETED 旧版本（不是本次） → false
+set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${wrong_td28b}"
+# service_rollout_in_progress while check → 无 IN_PROGRESS → false → 循环立即退出
+set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${wrong_td28b}"
+# service_on_release post-loop → 仍然是旧版本 → false → report_failed_rollout + die
+set_resp "ecs__describe_services__mysecretary.3" "PRIMARY	COMPLETED	${wrong_td28b}"
+# report_failed_rollout: stack_status(app)
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "UPDATE_ROLLBACK_COMPLETE"
+# report_failed_rollout: ecs describe-services events（|| true 忽略错误）
+set_resp "ecs__describe_services__mysecretary.4" ""
+
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/release.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 1
+assert_contains "$output" "回滚"
+# ecs wait 应被调用（成功路径）
+assert_called ecs wait
 
 end_case
 
@@ -1506,11 +1588,12 @@ PATH="$(_run_path)" \
   bash "${DEPLOY_DIR}/deploy.sh" all >/dev/null 2>&1 || rc=$?
 
 assert_exit "$rc" 0
-# 顺序：infra（lookup_shared_alb）→ secrets（get-secret-value）→ release（ecr describe-images）→ status（ecs describe-services 最后一次）
+# 顺序：infra（lookup_shared_alb）→ secrets（get-secret-value）→ release（ecr describe-images）→ release/status（ecs describe-services）
 assert_line_order \
   "^aws cloudformation describe-stack-resource" \
   "^aws secretsmanager get-secret-value" \
-  "^aws ecr describe-images"
+  "^aws ecr describe-images" \
+  "^aws ecs describe-services"
 
 end_case
 
