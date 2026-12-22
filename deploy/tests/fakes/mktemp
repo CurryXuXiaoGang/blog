@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# fake mktemp — 在 $TMPDIR（若有设置）中创建临时文件，供测试追踪泄露。
+# 只支持无参数调用（secrets.sh 的用法）。
+set -euo pipefail
+dir="${TMPDIR:-/tmp}"
+f="${dir}/tmp.$$.${RANDOM}"
+touch "$f"
+printf '%s\n' "$f"

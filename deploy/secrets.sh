@@ -6,6 +6,9 @@ set -euo pipefail
 # shellcheck source=lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
 
+# 全局变量：追踪当前持有密钥内容的临时文件路径（不用 local，因为 EXIT trap 在函数外触发）
+_SECRETS_TMPFILE=""
+
 main() {
   load_config
 
@@ -28,6 +31,11 @@ main() {
 
   preflight
 
+  # 任何退出路径（含 set -e 触发的失败、INT、TERM）都清除临时文件，
+  # 防止含密钥内容的文件留在磁盘上。trap 在 preflight 之后、
+  # 任何 mktemp 调用之前安装。
+  trap '[ -n "$_SECRETS_TMPFILE" ] && rm -f "$_SECRETS_TMPFILE"; _SECRETS_TMPFILE=""' EXIT INT TERM
+
   local name="$SECRET_NAME"
 
   # 读取云上现有值
@@ -41,16 +49,16 @@ main() {
       *ResourceNotFoundException* | *"not found"*)
         # 密钥不存在，创建
         log "创建密钥 ${name}"
-        local tmpfile
-        tmpfile="$(mktemp)"
-        chmod 600 "$tmpfile"
-        printf '%s' "$stripped_key" > "$tmpfile"
+        _SECRETS_TMPFILE="$(mktemp)"
+        chmod 600 "$_SECRETS_TMPFILE"
+        printf '%s' "$stripped_key" > "$_SECRETS_TMPFILE"
         aws secretsmanager create-secret \
           --name "$name" \
           --description "curryxu-blog auth-service-key（由 secrets.sh 管理）" \
-          --secret-string "file://${tmpfile}" \
+          --secret-string "file://${_SECRETS_TMPFILE}" \
           --tags "Key=Project,Value=${PROJECT_NAME}" >/dev/null
-        rm -f "$tmpfile"
+        rm -f "$_SECRETS_TMPFILE"
+        _SECRETS_TMPFILE=""
         log "密钥 ${name} 已创建"
         return 0
         ;;
@@ -74,14 +82,14 @@ main() {
   fi
 
   log "更新密钥 ${name}（内容有变化）"
-  local tmpfile
-  tmpfile="$(mktemp)"
-  chmod 600 "$tmpfile"
-  printf '%s' "$stripped_key" > "$tmpfile"
+  _SECRETS_TMPFILE="$(mktemp)"
+  chmod 600 "$_SECRETS_TMPFILE"
+  printf '%s' "$stripped_key" > "$_SECRETS_TMPFILE"
   aws secretsmanager put-secret-value \
     --secret-id "$name" \
-    --secret-string "file://${tmpfile}" >/dev/null
-  rm -f "$tmpfile"
+    --secret-string "file://${_SECRETS_TMPFILE}" >/dev/null
+  rm -f "$_SECRETS_TMPFILE"
+  _SECRETS_TMPFILE=""
   log "密钥 ${name} 已更新"
 }
 

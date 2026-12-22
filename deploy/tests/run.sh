@@ -457,6 +457,70 @@ assert_called secretsmanager create-secret "Key=Project,Value=curryxu-blog"
 end_case
 
 # ================================================================
+# 用例 8a：密钥只存在于密钥服务与运行时 / 上传失败时不留下含密钥的临时文件（create-secret 失败）
+# ================================================================
+begin_case "密钥只存在于密钥服务与运行时 / 上传失败时不留下含密钥的临时文件（create-secret 失败）"
+
+_setup_preflight
+printf 'cleanup_test_key_abc123' > "${_CASE_DIR}/auth-key.local"
+set_resp "secretsmanager__get_secret_value" \
+  "ResourceNotFoundException: not found" "254"
+set_resp "secretsmanager__create_secret" "InternalError: simulated upload failure" "1"
+_make_deploy_env "$_CASE_DIR"
+
+_case_tmpdir="${_CASE_DIR}/tmpfiles"
+mkdir -p "$_case_tmpdir"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  TMPDIR="$_case_tmpdir" \
+  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+# TMPDIR 中不得留有任何残留文件（否则密钥泄露）
+_leftover="$(find "$_case_tmpdir" -maxdepth 1 -type f 2>/dev/null)"
+if [ -n "$_leftover" ]; then
+  _fail "临时目录有残留文件（密钥泄露风险）：${_leftover}"
+fi
+
+end_case
+
+# ================================================================
+# 用例 8b：密钥只存在于密钥服务与运行时 / 上传失败时不留下含密钥的临时文件（put-secret-value 失败）
+# ================================================================
+begin_case "密钥只存在于密钥服务与运行时 / 上传失败时不留下含密钥的临时文件（put-secret-value 失败）"
+
+_setup_preflight
+printf 'cleanup_test_key_xyz789' > "${_CASE_DIR}/auth-key.local"
+set_resp "secretsmanager__get_secret_value" "old_value_different"
+set_resp "secretsmanager__put_secret_value" "InternalError: simulated update failure" "1"
+_make_deploy_env "$_CASE_DIR"
+
+_case_tmpdir="${_CASE_DIR}/tmpfiles"
+mkdir -p "$_case_tmpdir"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  TMPDIR="$_case_tmpdir" \
+  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 1
+_leftover="$(find "$_case_tmpdir" -maxdepth 1 -type f 2>/dev/null)"
+if [ -n "$_leftover" ]; then
+  _fail "临时目录有残留文件（密钥泄露风险）：${_leftover}"
+fi
+
+end_case
+
+# ================================================================
 # 用例 8：接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（首次部署）
 # ================================================================
 begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变"
