@@ -462,6 +462,205 @@ def test_no_hardcoded_wrong_project_tag():
 
 
 # ---------------------------------------------------------------------------
+# app.yaml 测试
+# ---------------------------------------------------------------------------
+
+def _load_app():
+    return load_template('app')
+
+
+def _get_task_def(t):
+    """返回模板里唯一的 ECS 任务定义属性字典。"""
+    tds = resources_by_type(t, 'AWS::ECS::TaskDefinition')
+    assert tds, 'app.yaml 里未找到 AWS::ECS::TaskDefinition 资源'
+    return list(tds.values())[0].get('Properties', {})
+
+
+def _get_service(t):
+    """返回模板里唯一的 ECS 服务属性字典。"""
+    svcs = resources_by_type(t, 'AWS::ECS::Service')
+    assert svcs, 'app.yaml 里未找到 AWS::ECS::Service 资源'
+    return list(svcs.values())[0].get('Properties', {})
+
+
+def _get_web_container(td_props):
+    """从任务定义属性里取 web 容器定义。"""
+    containers = td_props.get('ContainerDefinitions', [])
+    web = [c for c in containers if c.get('Name') == 'web']
+    assert web, '任务定义里未找到名为 web 的容器'
+    return web[0]
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 新版本起不来时自动保持旧版本')
+def test_app_circuit_breaker_and_deployment_config():
+    t = _load_app()
+    svc = _get_service(t)
+
+    dc = svc.get('DeploymentConfiguration', {})
+    assert dc.get('MinimumHealthyPercent') == 100, \
+        'MinimumHealthyPercent 应为 100，实际：{}'.format(dc.get('MinimumHealthyPercent'))
+    assert dc.get('MaximumPercent') == 200, \
+        'MaximumPercent 应为 200，实际：{}'.format(dc.get('MaximumPercent'))
+
+    cb = dc.get('DeploymentCircuitBreaker', {})
+    assert cb.get('Enable') is True, \
+        'DeploymentCircuitBreaker.Enable 应为 true，实际：{}'.format(cb.get('Enable'))
+    assert cb.get('Rollback') is True, \
+        'DeploymentCircuitBreaker.Rollback 应为 true，实际：{}'.format(cb.get('Rollback'))
+
+    assert svc.get('HealthCheckGracePeriodSeconds') == 90, \
+        'HealthCheckGracePeriodSeconds 应为 90，实际：{}'.format(
+            svc.get('HealthCheckGracePeriodSeconds'))
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 发布成功')
+def test_app_image_loadbalancer_cluster():
+    t = _load_app()
+    td = _get_task_def(t)
+    svc = _get_service(t)
+    web = _get_web_container(td)
+
+    # 镜像：Fn::Sub 列表形式，含导入的 WebRepositoryUri 和 ${WebImageTag}
+    image = web.get('Image')
+    assert isinstance(image, dict) and 'Fn::Sub' in image, \
+        '容器镜像应为 Fn::Sub，实际：{}'.format(image)
+    sub_val = image['Fn::Sub']
+    assert isinstance(sub_val, list) and len(sub_val) == 2, \
+        'Fn::Sub 应为二元列表，实际：{}'.format(sub_val)
+    sub_tpl, sub_vars = sub_val
+    assert '${WebImageTag}' in sub_tpl, \
+        'Fn::Sub 模板应含 ${WebImageTag}，实际：{}'.format(sub_tpl)
+    # sub_vars 里有一个变量引用 curryxu-blog-base-WebRepositoryUri 导出
+    assert isinstance(sub_vars, dict), 'Fn::Sub 变量应为映射，实际：{}'.format(sub_vars)
+    has_import = any(
+        v == {'Fn::ImportValue': 'curryxu-blog-base-WebRepositoryUri'}
+        for v in sub_vars.values()
+    )
+    assert has_import, \
+        'Fn::Sub 变量里应有 ImportValue curryxu-blog-base-WebRepositoryUri，实际：{}'.format(sub_vars)
+
+    # LoadBalancers 恰有一项
+    lbs = svc.get('LoadBalancers', [])
+    assert len(lbs) == 1, '服务 LoadBalancers 应恰有 1 项，实际 {} 项'.format(len(lbs))
+    lb = lbs[0]
+    assert lb.get('ContainerName') == 'web', \
+        'LoadBalancers[0].ContainerName 应为 web，实际：{}'.format(lb.get('ContainerName'))
+    assert lb.get('ContainerPort') == 3000, \
+        'LoadBalancers[0].ContainerPort 应为 3000，实际：{}'.format(lb.get('ContainerPort'))
+    assert lb.get('TargetGroupArn') == {'Fn::ImportValue': 'curryxu-blog-base-WebTargetGroupArn'}, \
+        'LoadBalancers[0].TargetGroupArn 应为 ImportValue curryxu-blog-base-WebTargetGroupArn，实际：{}'.format(
+            lb.get('TargetGroupArn'))
+
+    # Cluster 来自参数 ClusterName
+    assert svc.get('Cluster') == {'Ref': 'ClusterName'}, \
+        'Service.Cluster 应为 Ref ClusterName，实际：{}'.format(svc.get('Cluster'))
+
+
+@register('访客地址按实际代理层数解析 / 当前层数下跳数为 1')
+def test_app_trusted_proxy_hops():
+    t = _load_app()
+    params = t.get('Parameters', {})
+    td = _get_task_def(t)
+    web = _get_web_container(td)
+
+    # 参数 TrustedProxyHops 存在且默认值严格为 '1'
+    assert 'TrustedProxyHops' in params, '参数 TrustedProxyHops 不存在'
+    default = params['TrustedProxyHops'].get('Default')
+    assert default == '1', \
+        "TrustedProxyHops 默认值应严格等于字符串 '1'，实际：{!r}".format(default)
+
+    # 环境变量 TRUSTED_PROXY_HOPS 的值来自参数
+    env = web.get('Environment', [])
+    hops_envs = [e for e in env if e.get('Name') == 'TRUSTED_PROXY_HOPS']
+    assert hops_envs, '容器环境变量里未找到 TRUSTED_PROXY_HOPS'
+    assert hops_envs[0].get('Value') == {'Ref': 'TrustedProxyHops'}, \
+        'TRUSTED_PROXY_HOPS 的值应为 Ref TrustedProxyHops，实际：{}'.format(
+            hops_envs[0].get('Value'))
+
+
+@register('密钥只存在于密钥服务与运行时 / 任务定义里没有密钥明文')
+def test_app_no_secrets_in_env():
+    t = _load_app()
+    td = _get_task_def(t)
+    web = _get_web_container(td)
+
+    sensitive_keywords = ['KEY', 'PASSWORD', 'SECRET']
+
+    # Environment 的名字不含敏感关键字
+    for env_item in web.get('Environment', []):
+        name = env_item.get('Name', '')
+        for kw in sensitive_keywords:
+            assert kw not in name.upper(), \
+                '环境变量名 {} 含敏感关键字 {}（应放到 Secrets）'.format(name, kw)
+
+    # Secrets 只有 AUTH_API_SERVICE_KEY，值来自参数 AuthServiceKeySecretArn
+    secrets = web.get('Secrets', [])
+    assert len(secrets) == 1, \
+        'Secrets 应只有 1 项（AUTH_API_SERVICE_KEY），实际 {} 项：{}'.format(
+            len(secrets), [s.get('Name') for s in secrets])
+    sec = secrets[0]
+    assert sec.get('Name') == 'AUTH_API_SERVICE_KEY', \
+        'Secrets[0].Name 应为 AUTH_API_SERVICE_KEY，实际：{}'.format(sec.get('Name'))
+    assert sec.get('ValueFrom') == {'Ref': 'AuthServiceKeySecretArn'}, \
+        'Secrets[0].ValueFrom 应为 Ref AuthServiceKeySecretArn，实际：{}'.format(
+            sec.get('ValueFrom'))
+
+
+@register('站点任务只接受来自负载均衡的连接 / 公网直连站点任务失败')
+def test_app_service_network_config():
+    t = _load_app()
+    svc = _get_service(t)
+
+    net = svc.get('NetworkConfiguration', {}).get('AwsvpcConfiguration', {})
+
+    # SecurityGroups 是导入的 WebTaskSecurityGroupId
+    sgs = net.get('SecurityGroups', [])
+    assert len(sgs) == 1, 'SecurityGroups 应有 1 项，实际 {} 项'.format(len(sgs))
+    assert sgs[0] == {'Fn::ImportValue': 'curryxu-blog-base-WebTaskSecurityGroupId'}, \
+        'SecurityGroups[0] 应为 ImportValue curryxu-blog-base-WebTaskSecurityGroupId，实际：{}'.format(
+            sgs[0])
+
+    # AssignPublicIp 为 ENABLED
+    assert net.get('AssignPublicIp') == 'ENABLED', \
+        'AssignPublicIp 应为 ENABLED，实际：{}'.format(net.get('AssignPublicIp'))
+
+
+@register('（支撑）ARM64、规格与健康检查')
+def test_app_arm64_specs_healthcheck():
+    t = _load_app()
+    td = _get_task_def(t)
+    params = t.get('Parameters', {})
+    web = _get_web_container(td)
+
+    # RuntimePlatform.CpuArchitecture = ARM64
+    rp = td.get('RuntimePlatform', {})
+    assert rp.get('CpuArchitecture') == 'ARM64', \
+        'RuntimePlatform.CpuArchitecture 应为 ARM64，实际：{}'.format(rp.get('CpuArchitecture'))
+
+    # Cpu 和 Memory 来自参数，默认 '256' 和 '512'
+    assert td.get('Cpu') == {'Ref': 'WebCpu'}, \
+        'TaskDefinition.Cpu 应为 Ref WebCpu，实际：{}'.format(td.get('Cpu'))
+    assert td.get('Memory') == {'Ref': 'WebMemory'}, \
+        'TaskDefinition.Memory 应为 Ref WebMemory，实际：{}'.format(td.get('Memory'))
+    assert 'WebCpu' in params, '参数 WebCpu 不存在'
+    assert params['WebCpu'].get('Default') == '256', \
+        "WebCpu 默认值应为 '256'，实际：{!r}".format(params['WebCpu'].get('Default'))
+    assert 'WebMemory' in params, '参数 WebMemory 不存在'
+    assert params['WebMemory'].get('Default') == '512', \
+        "WebMemory 默认值应为 '512'，实际：{!r}".format(params['WebMemory'].get('Default'))
+
+    # 容器健康检查访问 http://127.0.0.1:3000/healthz
+    hc = web.get('HealthCheck', {})
+    cmd = hc.get('Command', [])
+    assert any('http://127.0.0.1:3000/healthz' in str(c) for c in cmd), \
+        '容器健康检查命令应访问 http://127.0.0.1:3000/healthz，实际：{}'.format(cmd)
+
+    # 没有 TaskRoleArn
+    assert 'TaskRoleArn' not in td, \
+        '任务定义不应有 TaskRoleArn（D10：任务不调用 AWS API）'
+
+
+# ---------------------------------------------------------------------------
 # 运行器
 # ---------------------------------------------------------------------------
 
