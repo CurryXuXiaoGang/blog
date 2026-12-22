@@ -20,6 +20,11 @@ _CASE_LOG=""
 _CASE_RESPONSES=""
 _CASE_FAILED=0
 
+# ---------------------------------------------------------------- 单用例超时看门狗（bash 3.2 兼容）
+# 记录本进程 PID，供看门狗 kill 使用
+_RUN_SH_PID=$$
+_CASE_WATCHDOG_PID=""
+
 # ---------------------------------------------------------------- 用例管理
 
 begin_case() {
@@ -30,9 +35,18 @@ begin_case() {
   _CASE_FAILED=0
   mkdir -p "$_CASE_RESPONSES"
   touch "$_CASE_LOG"
+  # 每个用例最多 90 秒，超时则终止整个套件进程（防止 settle 循环等意外挂起）
+  ( sleep 90; kill "$_RUN_SH_PID" 2>/dev/null ) &
+  _CASE_WATCHDOG_PID=$!
 }
 
 end_case() {
+  # 取消看门狗
+  if [ -n "$_CASE_WATCHDOG_PID" ]; then
+    kill "$_CASE_WATCHDOG_PID" 2>/dev/null || true
+    wait "$_CASE_WATCHDOG_PID" 2>/dev/null || true
+    _CASE_WATCHDOG_PID=""
+  fi
   if [ "$_CASE_FAILED" -eq 0 ]; then
     _PASS=$((_PASS + 1))
     printf '通过 %s\n' "$_CASE_NAME"
@@ -1260,6 +1274,7 @@ rc=0
 output="$(PATH="$(_run_path)" \
   FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
   DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
+  RELEASE_SETTLE_SECONDS=0 RELEASE_SETTLE_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
   bash "${DEPLOY_DIR}/release.sh" 2>&1)" || rc=$?
 
@@ -1316,6 +1331,7 @@ rc=0
 output="$(PATH="$(_run_path)" \
   FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
   DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
+  RELEASE_SETTLE_SECONDS=0 RELEASE_SETTLE_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
   bash "${DEPLOY_DIR}/release.sh" 2>&1)" || rc=$?
 
