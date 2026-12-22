@@ -3,7 +3,7 @@
 ## 1. 站点容器化与健康检查
 
 - [x] 1.1 新增站点 `/healthz` 路由与 HSTS 响应头，`next.config.ts` 仅在 `NEXT_OUTPUT=standalone` 时启用 standalone（Req: 站点提供不依赖外部服务的健康检查、站点经 HTTPS 在公开域名提供服务；Verify: `pnpm --dir apps/web exec vitest run src/app/healthz src/next-config.test.ts` 通过，覆盖 200 与 `no-store`、认证服务不可达时仍 200 且没有发出 `fetch`、HSTS 的 `max-age=31536000` 且不含 `includeSubDomains` 与 `preload`、默认不启用 standalone；`make e2e E2E_ARGS="e2e/public-pages.spec.ts"` 通过）
-- [ ] 1.2 新增站点 Dockerfile、`.dockerignore` 与镜像检查脚本 `scripts/check-web-image.sh`（含 0.25 vCPU / 512 MB 的资源探测），`make build` 增加站点镜像构建（Req: 站点经 HTTPS 在公开域名提供服务、密钥只存在于密钥服务与运行时；Verify: `make build` 通过；`scripts/check-web-image.sh` 通过，容器 `/healthz` 为 200，带 `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` 请求 `/account` 的 `Location` 以 `https://blog.curryxu.com/login?next=%2Faccount` 开头，运行时测试密钥 K 不出现在首页、静态资源与镜像环境中，资源探测 200 个请求全部 200、未被 OOM 杀掉、内存峰值低于 410 MB，并把实测数字记入 verification.md）
+- [x] 1.2 新增站点 Dockerfile、`.dockerignore` 与镜像检查脚本 `scripts/check-web-image.sh`（含 0.25 vCPU / 512 MB 的资源探测），`make build` 增加站点镜像构建（Req: 站点经 HTTPS 在公开域名提供服务、密钥只存在于密钥服务与运行时；Verify: `make build` 通过；`scripts/check-web-image.sh` 通过，容器 `/healthz` 为 200，带 `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` 请求 `/account` 的 `Location` 以 `https://blog.curryxu.com/login?next=%2Faccount` 开头，运行时测试密钥 K 不出现在首页、静态资源与镜像环境中，资源探测 200 个请求全部 200、未被 OOM 杀掉、内存峰值低于 410 MB，并把实测数字记入 verification.md）
 
 ## 2. 基础栈：接入共用负载均衡
 
