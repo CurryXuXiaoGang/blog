@@ -36,6 +36,36 @@ Parameters:
     Type: Number
     Default: 100
     Description: 监听器规则优先级（infra.sh 确认无冲突后传入）
+  AlbSubnetIds:
+    Type: 'List<AWS::EC2::Subnet::Id>'
+    Description: ALB 所在的子网（任务放在这里，app 栈读此输出）
+  AlbFullName:
+    Type: String
+    Description: ALB 的全名（告警 LoadBalancer 维度用，infra.sh 查 ALB 属性后传入）
+  ClusterName:
+    Type: String
+    Description: 共用 ECS 集群名（mysecretary，来自 mysecretary-base 栈输出）
+  AlertTopicArn:
+    Type: String
+    Description: 告警 SNS 主题 ARN（mysecretary-base 栈输出，共用）
+  BudgetEmail:
+    Type: String
+    Description: 预算告警邮箱
+  BudgetLimitUsd:
+    Type: Number
+    Default: 20
+    Description: 月预算上限（美元，只统计带 Project=curryxu-blog 标签的资源）
+  CreateBudget:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: 是否创建预算（成本分配标签未激活时设为 false，见 D13）
+
+Conditions:
+  # 成本分配标签未激活时不建预算，infra.sh 检查后以 CreateBudget=false 部署
+  BudgetEnabled: !Equals [!Ref CreateBudget, 'true']
 
 Resources:
   # ---------------- 镜像仓库 ----------------
@@ -129,6 +159,166 @@ Resources:
         HostedZoneId: !Ref AlbCanonicalHostedZoneId
         EvaluateTargetHealth: true
 
+  # ---------------- 执行角色：ECS 拉取镜像与读取密钥，无任务角色（D10）----------------
+  # 只授权读 curryxu-blog/* 前缀的密钥，不授权 *；不建任务角色，任务不调用 AWS API。
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - PolicyName: secrets-read
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:curryxu-blog/*'
+
+  # ---------------- 日志组：站点容器日志，保留 14 天 ----------------
+  WebLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/curryxu-blog/web
+      RetentionInDays: 14
+
+  # ---------------- 告警：目标组不健康主机数 ≥ 1 ----------------
+  AlarmUnhealthyHosts:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: curryxu-blog-unhealthy-hosts
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: TargetGroup
+          Value: !GetAtt WebTargetGroup.TargetGroupFullName
+        - Name: LoadBalancer
+          Value: !Ref AlbFullName
+      AlarmActions:
+        - !Ref AlertTopicArn
+      OKActions:
+        - !Ref AlertTopicArn
+
+  # ---------------- 告警：5xx 错误数 5 分钟 Sum ≥ 10 ----------------
+  Alarm5xxCount:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: curryxu-blog-5xx-count
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 10
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: TargetGroup
+          Value: !GetAtt WebTargetGroup.TargetGroupFullName
+        - Name: LoadBalancer
+          Value: !Ref AlbFullName
+      AlarmActions:
+        - !Ref AlertTopicArn
+      OKActions:
+        - !Ref AlertTopicArn
+
+  # ---------------- 告警：内存使用率 > 80%，连续 3 个 5 分钟周期（D6 规格评估）----------------
+  AlarmMemoryHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: curryxu-blog-memory-high
+      Namespace: AWS/ECS
+      MetricName: MemoryUtilization
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ClusterName
+        - Name: ServiceName
+          Value: curryxu-blog-web
+      AlarmActions:
+        - !Ref AlertTopicArn
+      OKActions:
+        - !Ref AlertTopicArn
+
+  # ---------------- 告警：CPU 使用率 > 70%，连续 3 个 5 分钟周期（D6 规格评估）----------------
+  AlarmCpuHigh:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: curryxu-blog-cpu-high
+      Namespace: AWS/ECS
+      MetricName: CpuUtilization
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 70
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ClusterName
+        - Name: ServiceName
+          Value: curryxu-blog-web
+      AlarmActions:
+        - !Ref AlertTopicArn
+      OKActions:
+        - !Ref AlertTopicArn
+
+  # ---------------- 月度预算：只统计 Project=curryxu-blog 标签的资源（D13）----------------
+  # 注意：公网 IPv4（约 3.65 美元/月）与共用 ALB 不能按标签归属，不在此预算内。
+  # owner 需在「账单与成本管理 → 成本分配标签」里激活用户定义标签 Project，
+  # 未激活时 infra.sh 传入 CreateBudget=false 跳过创建。
+  Budget:
+    Type: AWS::Budgets::Budget
+    Condition: BudgetEnabled
+    Properties:
+      Budget:
+        BudgetName: curryxu-blog-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Sub '${BudgetLimitUsd}'
+          Unit: USD
+        CostFilters:
+          TagKeyValue:
+            - 'user:Project$curryxu-blog'
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetEmail
+
 Outputs:
   WebRepositoryUri:
     Value: !GetAtt WebRepository.RepositoryUri
@@ -141,3 +331,15 @@ Outputs:
     Export: { Name: !Sub '${ProjectName}-base-WebTargetGroupArn' }
   ListenerRuleArn:
     Value: !Ref ListenerRule
+  ExecutionRoleArn:
+    Value: !GetAtt ExecutionRole.Arn
+    Export: { Name: !Sub '${ProjectName}-base-ExecutionRoleArn' }
+  WebLogGroupName:
+    Value: !Ref WebLogGroup
+    Export: { Name: !Sub '${ProjectName}-base-WebLogGroupName' }
+  ClusterName:
+    Value: !Ref ClusterName
+  AlbSubnetIds:
+    Value: !Join [',', !Ref AlbSubnetIds]
+  Url:
+    Value: !Sub 'https://${DomainName}'

@@ -270,6 +270,198 @@ def test_ecr_repo_immutable_lifecycle():
 
 
 # ---------------------------------------------------------------------------
+# Task 4 追加：执行角色、日志、告警与预算断言
+# ---------------------------------------------------------------------------
+
+@register('密钥只存在于密钥服务与运行时 / 执行角色只能读 curryxu-blog 前缀的密钥')
+def test_execution_role_secrets_access():
+    t = _load_base()
+    # 模板里只能有一个 IAM Role（执行角色），没有任务角色（D10）
+    roles = resources_by_type(t, 'AWS::IAM::Role')
+    assert len(roles) == 1, \
+        '模板里应只有一个 AWS::IAM::Role（执行角色），实际 {} 个：{}'.format(
+            len(roles), list(roles.keys()))
+
+    role_props = list(roles.values())[0].get('Properties', {})
+    policies = role_props.get('Policies', [])
+
+    # 在内联策略里找到 secretsmanager:GetSecretValue 并检查资源
+    found = False
+    for policy in policies:
+        doc = policy.get('PolicyDocument', {})
+        for stmt in doc.get('Statement', []):
+            actions = stmt.get('Action', [])
+            if isinstance(actions, str):
+                actions = [actions]
+            if 'secretsmanager:GetSecretValue' in actions:
+                found = True
+                resources = stmt.get('Resource', [])
+                if isinstance(resources, str):
+                    resources = [resources]
+                # 不能有 *
+                assert '*' not in resources, \
+                    'secretsmanager:GetSecretValue 资源不能包含 *'
+                # 至少一个资源包含 curryxu-blog/*
+                has_prefix = any('curryxu-blog/*' in str(r) for r in resources)
+                assert has_prefix, \
+                    'secretsmanager:GetSecretValue 资源应包含 curryxu-blog/*，实际：{}'.format(resources)
+    assert found, '执行角色内联策略里未找到 secretsmanager:GetSecretValue'
+
+
+@register('（支撑）日志组保留 14 天')
+def test_log_group_14_day_retention():
+    t = _load_base()
+    lgs = resources_by_type(t, 'AWS::Logs::LogGroup')
+    assert lgs, '未找到 AWS::Logs::LogGroup 资源'
+    lg_props = list(lgs.values())[0].get('Properties', {})
+    assert lg_props.get('RetentionInDays') == 14, \
+        '日志组保留天数应为 14，实际：{}'.format(lg_props.get('RetentionInDays'))
+    assert lg_props.get('LogGroupName') == '/ecs/curryxu-blog/web', \
+        '日志组名称应为 /ecs/curryxu-blog/web，实际：{}'.format(lg_props.get('LogGroupName'))
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 告警')
+def test_cloudwatch_alarms():
+    t = _load_base()
+    alarms = resources_by_type(t, 'AWS::CloudWatch::Alarm')
+    assert len(alarms) == 4, '期望 4 条 CloudWatch 告警，实际 {} 条'.format(len(alarms))
+
+    alert_ref = {'Ref': 'AlertTopicArn'}
+    for lid, alarm in alarms.items():
+        props = alarm.get('Properties', {})
+        assert alert_ref in props.get('AlarmActions', []), \
+            '告警 {} AlarmActions 应含 Ref AlertTopicArn'.format(lid)
+        assert alert_ref in props.get('OKActions', []), \
+            '告警 {} OKActions 应含 Ref AlertTopicArn'.format(lid)
+        assert props.get('TreatMissingData') == 'notBreaching', \
+            '告警 {} TreatMissingData 应为 notBreaching'.format(lid)
+
+    metrics = {a['Properties']['MetricName']: a['Properties'] for a in alarms.values()}
+
+    # UnHealthyHostCount ≥ 1
+    assert 'UnHealthyHostCount' in metrics, '未找到 UnHealthyHostCount 告警'
+    u = metrics['UnHealthyHostCount']
+    assert u.get('Threshold') == 1, \
+        'UnHealthyHostCount 阈值应为 1，实际：{}'.format(u.get('Threshold'))
+    u_dims = {d['Name']: d['Value'] for d in u.get('Dimensions', [])}
+    assert u_dims.get('TargetGroup') == {'Fn::GetAtt': 'WebTargetGroup.TargetGroupFullName'}, \
+        'UnHealthyHostCount TargetGroup 应为 GetAtt WebTargetGroup.TargetGroupFullName，实际：{}'.format(
+            u_dims.get('TargetGroup'))
+    assert u_dims.get('LoadBalancer') == {'Ref': 'AlbFullName'}, \
+        'UnHealthyHostCount LoadBalancer 应为 Ref AlbFullName，实际：{}'.format(
+            u_dims.get('LoadBalancer'))
+
+    # HTTPCode_Target_5XX_Count ≥ 10，5 分钟 Sum
+    assert 'HTTPCode_Target_5XX_Count' in metrics, '未找到 HTTPCode_Target_5XX_Count 告警'
+    h = metrics['HTTPCode_Target_5XX_Count']
+    assert h.get('Threshold') == 10, \
+        'HTTPCode_Target_5XX_Count 阈值应为 10，实际：{}'.format(h.get('Threshold'))
+    assert h.get('Statistic') == 'Sum', \
+        'HTTPCode_Target_5XX_Count 统计应为 Sum，实际：{}'.format(h.get('Statistic'))
+    h_dims = {d['Name']: d['Value'] for d in h.get('Dimensions', [])}
+    assert h_dims.get('TargetGroup') == {'Fn::GetAtt': 'WebTargetGroup.TargetGroupFullName'}, \
+        'HTTPCode_Target_5XX_Count TargetGroup 应为 GetAtt WebTargetGroup.TargetGroupFullName，实际：{}'.format(
+            h_dims.get('TargetGroup'))
+    assert h_dims.get('LoadBalancer') == {'Ref': 'AlbFullName'}, \
+        'HTTPCode_Target_5XX_Count LoadBalancer 应为 Ref AlbFullName，实际：{}'.format(
+            h_dims.get('LoadBalancer'))
+
+    # MemoryUtilization > 80，连续 3 个 5 分钟周期
+    assert 'MemoryUtilization' in metrics, '未找到 MemoryUtilization 告警'
+    mem = metrics['MemoryUtilization']
+    assert mem.get('Namespace') == 'AWS/ECS', \
+        'MemoryUtilization Namespace 应为 AWS/ECS，实际：{}'.format(mem.get('Namespace'))
+    assert mem.get('Threshold') == 80, \
+        'MemoryUtilization 阈值应为 80，实际：{}'.format(mem.get('Threshold'))
+    assert mem.get('EvaluationPeriods') == 3, \
+        'MemoryUtilization EvaluationPeriods 应为 3，实际：{}'.format(mem.get('EvaluationPeriods'))
+    mem_dims = {d['Name']: d['Value'] for d in mem.get('Dimensions', [])}
+    assert mem_dims.get('ClusterName') == {'Ref': 'ClusterName'}, \
+        'MemoryUtilization ClusterName 维度应为 Ref ClusterName，实际：{}'.format(
+            mem_dims.get('ClusterName'))
+    assert mem_dims.get('ServiceName') == 'curryxu-blog-web', \
+        'MemoryUtilization ServiceName 维度应为 curryxu-blog-web，实际：{}'.format(
+            mem_dims.get('ServiceName'))
+
+    # CpuUtilization > 70，连续 3 个 5 分钟周期
+    assert 'CpuUtilization' in metrics, '未找到 CpuUtilization 告警'
+    cpu = metrics['CpuUtilization']
+    assert cpu.get('Namespace') == 'AWS/ECS', \
+        'CpuUtilization Namespace 应为 AWS/ECS，实际：{}'.format(cpu.get('Namespace'))
+    assert cpu.get('Threshold') == 70, \
+        'CpuUtilization 阈值应为 70，实际：{}'.format(cpu.get('Threshold'))
+    assert cpu.get('EvaluationPeriods') == 3, \
+        'CpuUtilization EvaluationPeriods 应为 3，实际：{}'.format(cpu.get('EvaluationPeriods'))
+    cpu_dims = {d['Name']: d['Value'] for d in cpu.get('Dimensions', [])}
+    assert cpu_dims.get('ClusterName') == {'Ref': 'ClusterName'}, \
+        'CpuUtilization ClusterName 维度应为 Ref ClusterName，实际：{}'.format(
+            cpu_dims.get('ClusterName'))
+    assert cpu_dims.get('ServiceName') == 'curryxu-blog-web', \
+        'CpuUtilization ServiceName 维度应为 curryxu-blog-web，实际：{}'.format(
+            cpu_dims.get('ServiceName'))
+
+
+@register('（支撑）预算只统计博客')
+def test_budget_blog_only():
+    t = _load_base()
+    budgets = resources_by_type(t, 'AWS::Budgets::Budget')
+    assert budgets, '未找到 AWS::Budgets::Budget 资源'
+    assert len(budgets) == 1, '期望 1 个预算，实际 {} 个'.format(len(budgets))
+
+    lid, budget = list(budgets.items())[0]
+    # 资源带条件 BudgetEnabled（CreateBudget 为 true 时才创建）
+    assert budget.get('Condition') == 'BudgetEnabled', \
+        '预算资源应有条件 BudgetEnabled，实际：{}'.format(budget.get('Condition'))
+    # 条件定义在模板里
+    conds = t.get('Conditions', {})
+    assert 'BudgetEnabled' in conds, '模板未定义条件 BudgetEnabled'
+
+    props = budget.get('Properties', {})
+    b = props.get('Budget', {})
+
+    # 名称
+    assert b.get('BudgetName') == 'curryxu-blog-monthly', \
+        '预算名称应为 curryxu-blog-monthly，实际：{}'.format(b.get('BudgetName'))
+
+    # 上限来自参数 BudgetLimitUsd（默认 20）
+    amount = b.get('BudgetLimit', {}).get('Amount')
+    assert amount in ({'Ref': 'BudgetLimitUsd'}, {'Fn::Sub': '${BudgetLimitUsd}'}), \
+        '预算 Amount 应来自参数 BudgetLimitUsd，实际：{}'.format(amount)
+
+    # CostFilters 恰为 user:Project$curryxu-blog
+    cf = b.get('CostFilters', {})
+    tag_vals = cf.get('TagKeyValue', [])
+    assert 'user:Project$curryxu-blog' in tag_vals, \
+        'CostFilters.TagKeyValue 应包含 user:Project$curryxu-blog，实际：{}'.format(tag_vals)
+
+    # 两条通知：ACTUAL 超 80%，FORECASTED 超 100%
+    notifs = props.get('NotificationsWithSubscribers', [])
+    assert len(notifs) == 2, '期望 2 条通知，实际 {} 条'.format(len(notifs))
+    types_thresholds = {
+        (n['Notification']['NotificationType'], n['Notification']['Threshold'])
+        for n in notifs
+    }
+    assert ('ACTUAL', 80) in types_thresholds, \
+        '未找到 ACTUAL 超 80% 的通知，实际：{}'.format(types_thresholds)
+    assert ('FORECASTED', 100) in types_thresholds, \
+        '未找到 FORECASTED 超 100% 的通知，实际：{}'.format(types_thresholds)
+
+
+@register('（支撑）标签')
+def test_no_hardcoded_wrong_project_tag():
+    t = _load_base()
+    for lid, res in t.get('Resources', {}).items():
+        tags = res.get('Properties', {}).get('Tags', [])
+        for tag in tags:
+            key = tag.get('Key')
+            val = tag.get('Value')
+            # 若资源逐项写死了 Project 标签，值只能是 curryxu-blog（栈标签由 cfn_deploy 统一传入）
+            if key == 'Project' and isinstance(val, str):
+                assert val == 'curryxu-blog', \
+                    '资源 {} 写死了 Project 标签值 {}（应由栈标签统一传入）'.format(lid, val)
+
+
+# ---------------------------------------------------------------------------
 # 运行器
 # ---------------------------------------------------------------------------
 
