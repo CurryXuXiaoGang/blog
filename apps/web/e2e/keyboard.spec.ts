@@ -2,6 +2,7 @@
  * Requirement: 邮箱密码登录 / 邮箱验证码注册并自动登录
  * Also proves: docs/baseline/design.md §7 (键盘、焦点、目标尺寸)
  *              docs/baseline/design.md §8 (prefers-reduced-motion)
+ *              注销流程的可访问性与小屏表现 (Task 4.1)
  *
  * Uses e2e/support/stub.ts which starts a worker-scoped auth stub on port 4101
  * and resets it before each test.
@@ -10,6 +11,7 @@
  */
 import { test, expect } from './support/stub'
 import type { Locator, Page } from '@playwright/test'
+import { loginAs } from './support/session'
 
 /** Tab forward until `locator` is the active element; maximum `maxTabs` presses. */
 async function tabUntilFocused(page: Page, locator: Locator, maxTabs = 12): Promise<boolean> {
@@ -200,4 +202,122 @@ test('邮箱密码登录 / 页眉与表单里的可点击元素不小于 24 × 2
   await assertMinSize(page.getByLabel('密码'), 'password input')
   await assertMinSize(page.getByRole('button', { name: /显示密码|隐藏密码/ }), 'password toggle')
   await assertMinSize(page.getByRole('button', { name: '登录' }), 'submit button')
+})
+
+// ─── 注销流程的可访问性与小屏表现 ─────────────────────────────────────────────
+
+test('注销流程的可访问性与小屏表现 / 只用键盘完成注销', async ({ page, stub }) => {
+  await loginAs(page, stub)
+  await page.goto('/account')
+
+  const entryBtn = page.getByRole('button', { name: '注销账号' })
+  const heading = page.getByRole('heading', { name: '确认注销账号' })
+  const cancelBtn = page.getByRole('button', { name: '取消' })
+  const confirmBtn = page.getByRole('button', { name: '确认注销' })
+
+  // Tab to entry button (header nav links come first; use maxTabs=25)
+  const reached = await tabUntilFocused(page, entryBtn, 25)
+  expect(reached, '注销账号 应在 25 次 Tab 内获得焦点').toBe(true)
+
+  // Enter to open the confirmation panel
+  await page.keyboard.press('Enter')
+
+  // h2 「确认注销账号」 must receive focus (via useEffect)
+  await expect(heading).toBeFocused()
+
+  // Tab from h2 → 「取消」 (first interactive element in the panel)
+  await page.keyboard.press('Tab')
+  await expect(cancelBtn).toBeFocused()
+  await expect(cancelBtn).toHaveCSS('outline-width', '2px')
+  await expect(cancelBtn).toHaveCSS('outline-style', 'solid')
+
+  // Tab from 「取消」 → 「确认注销」
+  await page.keyboard.press('Tab')
+  await expect(confirmBtn).toBeFocused()
+  await expect(confirmBtn).toHaveCSS('outline-width', '2px')
+  await expect(confirmBtn).toHaveCSS('outline-style', 'solid')
+
+  // Enter to confirm deletion; expect redirect to home
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/?notice=account-deleted')
+})
+
+test('注销流程的可访问性与小屏表现 / 取消后焦点回到入口', async ({ page, stub }) => {
+  await loginAs(page, stub)
+  await page.goto('/account')
+
+  const entryBtn = page.getByRole('button', { name: '注销账号' })
+  const heading = page.getByRole('heading', { name: '确认注销账号' })
+  const cancelBtn = page.getByRole('button', { name: '取消' })
+
+  // Tab to entry button, Enter to open panel
+  const reached = await tabUntilFocused(page, entryBtn, 25)
+  expect(reached, '注销账号 应在 25 次 Tab 内获得焦点').toBe(true)
+  await page.keyboard.press('Enter')
+
+  // h2 must receive focus
+  await expect(heading).toBeFocused()
+
+  // Tab to 「取消」
+  await page.keyboard.press('Tab')
+  await expect(cancelBtn).toBeFocused()
+
+  // Enter on 「取消」 — panel closes, focus returns to entry button
+  await page.keyboard.press('Enter')
+  await expect(heading).not.toBeVisible()
+  await expect(entryBtn).toBeFocused()
+})
+
+test('注销流程的可访问性与小屏表现 / 失败提示会被读屏朗读', async ({ page, stub }) => {
+  await loginAs(page, stub)
+  await page.goto('/account')
+
+  const entryBtn = page.getByRole('button', { name: '注销账号' })
+  const heading = page.getByRole('heading', { name: '确认注销账号' })
+  const confirmBtn = page.getByRole('button', { name: '确认注销' })
+
+  // Open panel via keyboard
+  const reached = await tabUntilFocused(page, entryBtn, 25)
+  expect(reached, '注销账号 应在 25 次 Tab 内获得焦点').toBe(true)
+  await page.keyboard.press('Enter')
+  await expect(heading).toBeFocused()
+
+  // Tab past 「取消」 to reach 「确认注销」
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(confirmBtn).toBeFocused()
+
+  // Make the next deleteAccount request fail with 500
+  stub.failNext('deleteAccount', { status: 500 })
+
+  // Enter to submit — failure alert must appear with role="alert"
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('alert').filter({ hasText: '注销失败，请稍后重试' })).toBeVisible()
+})
+
+test('注销流程的可访问性与小屏表现 / 成功提示会被读屏朗读', async ({ page, stub }) => {
+  await loginAs(page, stub)
+  await page.goto('/account')
+
+  const entryBtn = page.getByRole('button', { name: '注销账号' })
+  const heading = page.getByRole('heading', { name: '确认注销账号' })
+  const confirmBtn = page.getByRole('button', { name: '确认注销' })
+
+  // Open panel via keyboard
+  const reached = await tabUntilFocused(page, entryBtn, 25)
+  expect(reached, '注销账号 应在 25 次 Tab 内获得焦点').toBe(true)
+  await page.keyboard.press('Enter')
+  await expect(heading).toBeFocused()
+
+  // Tab past 「取消」 to reach 「确认注销」
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(confirmBtn).toBeFocused()
+
+  // Enter to confirm — success redirect and alert
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/?notice=account-deleted')
+  await expect(
+    page.getByRole('alert').filter({ hasText: '账号已注销，「我的秘书」账号也已一并注销。' }),
+  ).toBeVisible()
 })
