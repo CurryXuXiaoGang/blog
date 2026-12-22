@@ -57,6 +57,7 @@ import { clearSession, ACCESS_COOKIE, REFRESH_COOKIE } from '@/lib/session'
 import * as session from '@/lib/session'
 import { rejectIfCrossSite, getNextCookieJar, getCallContext } from '@/lib/session/next'
 import { getAuthApi } from '@/lib/auth-api'
+import { getServerConfig } from '@/lib/config/env'
 import { getServerLogger } from '@/lib/logging/server-logger'
 import { createLogger } from '@/lib/logging/logger'
 import type { AuthApi } from '@/lib/auth-api'
@@ -210,13 +211,24 @@ describe('跨站写请求被拒绝 / 跨站注销账号请求', () => {
 
 describe('确认后注销账号并结束登录态 / 注销过程的日志不含令牌', () => {
   it('注销过程的日志不含令牌', async () => {
+    // Same shape as the e2e service key (already allow-listed in .gitleaks.toml). Long enough that a
+    // substring match is meaningful; a one-letter key would match almost anything.
+    const SERVICE_KEY = 'e2e-test-service-key-for-playwright-only-aaaa'
+
     const logLines: string[] = []
+    // No `secrets` on purpose: if the action ever logged the key or a token, the redaction layer
+    // must not be able to hide it from this test.
     vi.mocked(getServerLogger).mockReturnValueOnce(
-      createLogger({
-        sink: (line) => logLines.push(line),
-        secrets: ['K'],
-      }),
+      createLogger({ sink: (line) => logLines.push(line) }),
     )
+    // The key is configured in the process, exactly as in production.
+    vi.mocked(getServerConfig).mockReturnValueOnce({
+      authApiBaseUrl: 'http://localhost:3100/api',
+      authApiServiceKey: SERVICE_KEY,
+      siteOrigin: 'http://localhost:3100',
+      trustedProxyHops: 1,
+      secureCookies: false,
+    })
 
     vi.spyOn(session, 'renewIfNeeded').mockResolvedValueOnce({ kind: 'fresh' })
 
@@ -242,7 +254,9 @@ describe('确认后注销账号并结束登录态 / 注销过程的日志不含�
     for (const line of logLines) {
       expect(line).not.toContain('access-token-secret')
       expect(line).not.toContain('refresh-token-secret')
-      expect(line).not.toContain('K')
+      expect(line).not.toContain(SERVICE_KEY)
+      // also no leading fragment of the key
+      expect(line).not.toContain(SERVICE_KEY.slice(0, 16))
     }
     expect(logLines.some((line) => line.includes('account_delete_succeeded'))).toBe(true)
   })
