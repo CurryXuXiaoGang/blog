@@ -7,7 +7,7 @@
 
 ## 2. 基础栈：接入共用负载均衡
 
-- [ ] 2.1 编写 `deploy/cfn/base.yaml` 的 ECR 仓库、站点任务安全组、证书、监听器证书、站点目标组、监听器规则与 DNS 记录，并建立 `make deploy-check`（`cfn-lint` + 模板断言）且并入 `make check`（Req: 接入共用负载均衡不影响「我的秘书」、站点任务只接受来自负载均衡的连接、站点经 HTTPS 在公开域名提供服务；Verify: `make deploy-check` 通过，断言覆盖模板里没有 `LoadBalancer` 与 `Listener` 资源、只有一条条件仅为主机名的 `ListenerRule` 和一个 `ListenerCertificate`、证书域名与 DNS 记录名为 `blog.curryxu.com`、任务安全组入站只有 3000 且来源只有 ALB 安全组参数、目标组健康检查路径 `/healthz`、仓库标签不可变且保留 10 个、资源没有 `DeletionPolicy: Retain`）
+- [x] 2.1 编写 `deploy/cfn/base.yaml` 的 ECR 仓库、站点任务安全组、证书、监听器证书、站点目标组、监听器规则与 DNS 记录，并建立 `make deploy-check`（`cfn-lint` + 模板断言）且并入 `make check`（Req: 接入共用负载均衡不影响「我的秘书」、站点任务只接受来自负载均衡的连接、站点经 HTTPS 在公开域名提供服务；Verify: `make deploy-check` 通过，断言覆盖模板里没有 `LoadBalancer` 与 `Listener` 资源、只有一条条件仅为主机名的 `ListenerRule` 和一个 `ListenerCertificate`、证书域名与 DNS 记录名为 `blog.curryxu.com`、任务安全组入站只有 3000 且来源只有 ALB 安全组参数、目标组健康检查路径 `/healthz`、仓库标签不可变且保留 10 个、资源没有 `DeletionPolicy: Retain`）
 
 ## 3. 基础栈：角色、日志、告警与预算
 
