@@ -124,6 +124,38 @@ describe('注销账号面板', () => {
     })
   })
 
+  it('注销失败时可重试 / 失败后取消再打开不显示旧的失败提示', async () => {
+    const user = userEvent.setup()
+    vi.mocked(deleteAccountAction).mockImplementation(async () => ({
+      ok: false as const,
+      message: '注销失败，请稍后重试',
+    }))
+
+    render(<DeleteAccountPanel />)
+
+    // First attempt: open, confirm, fail
+    await user.click(screen.getByRole('button', { name: '注销账号' }))
+    await user.click(screen.getByRole('button', { name: '确认注销' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('注销失败，请稍后重试')
+
+    // Cancel
+    await user.click(screen.getByRole('button', { name: '取消' }))
+
+    // Reopen — no stale error should be visible
+    await user.click(screen.getByRole('button', { name: '注销账号' }))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('heading', { level: 2, name: '确认注销账号' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '取消' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认注销' })).toBeInTheDocument()
+
+    // A second failed confirm after reopening should show the alert again
+    await user.click(screen.getByRole('button', { name: '确认注销' }))
+    const alert2 = await screen.findByRole('alert')
+    expect(alert2).toHaveTextContent('注销失败，请稍后重试')
+  })
+
   it('失败后面板仍在，可再次点击', async () => {
     const user = userEvent.setup()
     vi.mocked(deleteAccountAction).mockImplementation(async () => ({
