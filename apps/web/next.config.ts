@@ -9,6 +9,22 @@ const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: false,
   },
+
+  // Standalone output is opt-in; the Dockerfile activates it via NEXT_OUTPUT=standalone.
+  // Conditional spread avoids assigning `output: undefined` which would
+  // violate the strict NextConfig type.
+  ...(process.env['NEXT_OUTPUT'] === 'standalone' ? { output: 'standalone' } : {}),
+
+  async headers() {
+    return [
+      {
+        // Apply HSTS to every route so browsers enforce HTTPS after first visit.
+        // No includeSubDomains/preload — matches the spec requirement exactly.
+        source: '/:path*',
+        headers: [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }],
+      },
+    ]
+  },
 }
 
 export default nextConfig

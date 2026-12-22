@@ -45,6 +45,19 @@ describe('认证服务异常时的表现 / 公开页面不受影响', () => {
   })
 })
 
+describe('站点提供不依赖外部服务的健康检查 / 路由不依赖认证服务', () => {
+  beforeEach(() => {
+    delete env['AUTH_API_BASE_URL']
+  })
+
+  it('（支撑）/healthz 不依赖认证服务配置', async () => {
+    // With AUTH_API_BASE_URL unset, GET /healthz must pass through without error.
+    const res = await proxy(makeReq('http://localhost:3100/healthz'))
+    expect(res.status).not.toBe(403)
+    expect(res.status).not.toBe(500)
+  })
+})
+
 describe('S4 / SITE_ORIGIN 未配置时的生产环境警告', () => {
   beforeEach(() => {
     vi.resetModules()
