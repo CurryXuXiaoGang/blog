@@ -40,7 +40,9 @@ export async function deleteAccountAction(): Promise<DeleteAccountState> {
   } else if (outcome.kind === 'renewed') {
     accessToken = outcome.tokens.accessToken
   } else if (outcome.kind === 'unavailable') {
-    // Service temporarily unreachable during renewal — do not change cookies, do not call deleteAccount
+    // Service temporarily unreachable during renewal — do not change cookies, do not call deleteAccount.
+    // Same event and fields as the deleteAccount failure (D12); the renewal outcome carries no status code.
+    getServerLogger().error('account_delete_failed', { status: null, kind: 'unavailable' })
     return { ok: false, message: DELETE_FAILED_MESSAGE }
   } else {
     // none or rejected — session is missing or was rejected; clear and send to login

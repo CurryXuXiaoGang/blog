@@ -345,10 +345,27 @@ describe('注销失败时可重试 / 响应格式不符按失败处理', () => {
 
 describe('注销失败时可重试 / 续期时网络失败不注销也不退出登录', () => {
   it('续期时网络失败不注销也不退出登录', async () => {
+    // No `secrets` on purpose: a leak must not be masked by the redaction layer.
+    const logLines: string[] = []
+    vi.mocked(getServerLogger).mockReturnValueOnce(
+      createLogger({ sink: (line) => logLines.push(line) }),
+    )
+
     vi.spyOn(session, 'renewIfNeeded').mockResolvedValueOnce({ kind: 'unavailable' })
 
     const deleteAccountFn = vi.fn()
     vi.mocked(getAuthApi).mockReturnValue({ deleteAccount: deleteAccountFn } as unknown as AuthApi)
+
+    const jar = {
+      get: vi.fn((n: string) => {
+        if (n === ACCESS_COOKIE) return 'renew-fail-access-token-0123456789abcdef'
+        if (n === REFRESH_COOKIE) return 'renew-fail-refresh-token-0123456789abcdef'
+        return undefined
+      }),
+      set: vi.fn(),
+      delete: vi.fn(),
+    }
+    vi.mocked(getNextCookieJar).mockResolvedValueOnce(jar)
 
     const { deleteAccountAction } = await import('./delete-account')
 
@@ -358,6 +375,18 @@ describe('注销失败时可重试 / 续期时网络失败不注销也不退出�
     expect(deleteAccountFn).not.toHaveBeenCalled()
     expect(vi.mocked(clearSession)).not.toHaveBeenCalled()
     expect(vi.mocked(redirect)).not.toHaveBeenCalled()
+
+    // 注销失败需要可排查（design.md D12）：续期失败也要有一条 account_delete_failed，
+    // 字段只有 status 与 kind；续期结果不带状态码，所以 status 为 null。
+    expect(logLines).toHaveLength(1)
+    const failureLine = logLines[0]!
+    const parsed = JSON.parse(failureLine)
+    expect(parsed.event).toBe('account_delete_failed')
+    expect(parsed.status).toBeNull()
+    expect(parsed.kind).toBe('unavailable')
+    expect(Object.keys(parsed).sort()).toEqual(['event', 'kind', 'level', 'status', 'time'])
+    expect(failureLine).not.toContain('renew-fail-access-token')
+    expect(failureLine).not.toContain('renew-fail-refresh-token')
   })
 })
 
