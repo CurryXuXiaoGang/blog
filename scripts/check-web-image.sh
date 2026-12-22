@@ -23,6 +23,7 @@ CTR="cwi-main-$$"
 PROBE_CTR="cwi-probe-$$"
 K="$(openssl rand -hex 16)"
 FAIL=0
+STATS_PID=""
 
 TMP_BUILD="$(mktemp)"
 TMP_STATIC="$(mktemp)"
@@ -32,6 +33,7 @@ TMP_STATS="$(mktemp)"
 
 # shellcheck disable=SC2329  # invoked via trap below
 cleanup() {
+  [ -n "${STATS_PID:-}" ] && kill "${STATS_PID:-}" 2>/dev/null || true
   docker rm -f "$CTR" >/dev/null 2>&1 || true
   docker rm -f "$PROBE_CTR" >/dev/null 2>&1 || true
   rm -f "$TMP_BUILD" "$TMP_STATIC" "$TMP_REQS" "$TMP_STATUS" "$TMP_STATS"
