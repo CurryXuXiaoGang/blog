@@ -39,6 +39,10 @@ vi.mock('@/features/account/actions/logout', () => ({
   logoutAction: vi.fn(),
 }))
 
+vi.mock('@/features/account/actions/delete-account', () => ({
+  deleteAccountAction: vi.fn(),
+}))
+
 vi.mock('@/components/RetryLink', () => ({
   RetryLink: () => React.createElement('a', { href: '#' }, '重试'),
 }))
@@ -114,6 +118,32 @@ describe('受保护页面需要登录 / 拦截层与页面之间的竞态', () =
     expect(getByText(/服务暂时不可用，请稍后重试/)).toBeInTheDocument()
     // At least one element with "重试" text (the retry link)
     expect(getAllByText(/重试/).length).toBeGreaterThan(0)
+  })
+})
+
+// ── 注销账号入口 ───────────────────────────────────────────────────────────
+
+describe('账号页提供注销入口并要求二次确认 / 已登录显示注销入口', () => {
+  it('已登录 → 渲染结果包含「注销账号」按钮', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({ status: 'authenticated', user: MOCK_USER })
+
+    const AccountPage = (await import('./page')).default
+
+    const element = await AccountPage()
+    const { getByRole } = render(element as React.ReactElement)
+
+    expect(getByRole('button', { name: '注销账号' })).toBeInTheDocument()
+  })
+
+  it('unavailable → 渲染结果不含「注销账号」按钮', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({ status: 'unavailable' })
+
+    const AccountPage = (await import('./page')).default
+
+    const element = await AccountPage()
+    const { queryByRole } = render(element as React.ReactElement)
+
+    expect(queryByRole('button', { name: '注销账号' })).not.toBeInTheDocument()
   })
 })
 

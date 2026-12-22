@@ -353,3 +353,115 @@ describe('认证请求来源限流 / 请求头', () => {
     expect(capture.signal?.aborted).toBe(false)
   })
 })
+
+describe('deleteAccount', () => {
+  it('注销请求不带服务密钥与来源地址', async () => {
+    let capturedUrl: string | undefined
+    let capturedInit: RequestInit | undefined
+
+    const fetchImpl = (url: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
+      capturedUrl = url.toString()
+      capturedInit = init
+      return Promise.resolve(
+        new Response(JSON.stringify({ success: true, message: '账号已注销' }), { status: 200 }),
+      )
+    }
+
+    const api = createAuthApi({ baseUrl: stub.baseUrl, serviceKey: 'K', fetchImpl })
+    await api.deleteAccount('tok', { clientIp: '203.0.113.7' })
+
+    const headers = capturedInit?.headers as Record<string, string> | undefined
+    expect(capturedUrl).toBe(`${stub.baseUrl}/users/me`)
+    expect(capturedInit?.method).toBe('DELETE')
+    expect(headers?.['Authorization']).toBe('Bearer tok')
+    expect(headers?.['X-Service-Key']).toBeUndefined()
+    expect(headers?.['X-Trusted-Client-IP']).toBeUndefined()
+  })
+
+  it('注销成功', async () => {
+    const fetchImpl = (): Promise<Response> => {
+      return Promise.resolve(
+        new Response(JSON.stringify({ success: true, message: '账号已注销' }), { status: 200 }),
+      )
+    }
+    const api = createAuthApi({ baseUrl: stub.baseUrl, fetchImpl })
+    const result = await api.deleteAccount('tok', { clientIp: null })
+    expect(result).toEqual({ ok: true, value: { success: true } })
+  })
+
+  it('响应 401 → unauthorized', async () => {
+    const fetchImpl = (): Promise<Response> => {
+      return Promise.resolve(
+        new Response(JSON.stringify({ statusCode: 401, message: 'token 无效或已过期' }), {
+          status: 401,
+        }),
+      )
+    }
+    const api = createAuthApi({ baseUrl: stub.baseUrl, fetchImpl })
+    const result = await api.deleteAccount('tok', { clientIp: null })
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.kind).toBe('unauthorized')
+    }
+  })
+
+  it('响应 500 → unavailable', async () => {
+    const fetchImpl = (): Promise<Response> => {
+      return Promise.resolve(
+        new Response(JSON.stringify({ statusCode: 500, message: 'Internal Server Error' }), {
+          status: 500,
+        }),
+      )
+    }
+    const api = createAuthApi({ baseUrl: stub.baseUrl, fetchImpl })
+    const result = await api.deleteAccount('tok', { clientIp: null })
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.kind).toBe('unavailable')
+    }
+  })
+
+  it('fetchImpl 抛错 → unavailable', async () => {
+    const fetchImpl = (): Promise<Response> => {
+      return Promise.reject(new TypeError('fetch failed'))
+    }
+    const api = createAuthApi({ baseUrl: stub.baseUrl, fetchImpl })
+    const result = await api.deleteAccount('tok', { clientIp: null })
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.kind).toBe('unavailable')
+    }
+  })
+
+  it('响应格式不符', async () => {
+    const onContractMismatch = vi.fn()
+    const fetchImpl = (): Promise<Response> => {
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }))
+    }
+    const api = createAuthApi({ baseUrl: stub.baseUrl, fetchImpl, onContractMismatch })
+    const result = await api.deleteAccount('tok', { clientIp: null })
+    expect(result.ok).toBe(false)
+    expect(onContractMismatch).toHaveBeenCalledOnce()
+    expect(onContractMismatch).toHaveBeenCalledWith('deleteAccount')
+  })
+
+  it('请求挂起时按超时收尾', async () => {
+    const fetchImpl = (_url: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
+      return new Promise<Response>((_, reject) => {
+        const signal = init?.signal
+        if (signal) {
+          signal.addEventListener('abort', () => {
+            reject(signal.reason as Error)
+          })
+        }
+        // Never resolves naturally; only aborts via the signal
+      })
+    }
+    const api = createAuthApi({ baseUrl: stub.baseUrl, fetchImpl, timeoutMs: 50 })
+    const result = await api.deleteAccount('tok', { clientIp: null })
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.kind).toBe('unavailable')
+    }
+  })
+})

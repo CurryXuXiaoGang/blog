@@ -17,6 +17,7 @@ function makeApi(agreeFn: AuthApi['agree']): AuthApi {
     me: vi.fn() as unknown as AuthApi['me'],
     legalVersion: vi.fn() as unknown as AuthApi['legalVersion'],
     legalDocument: vi.fn() as unknown as AuthApi['legalDocument'],
+    deleteAccount: vi.fn() as unknown as AuthApi['deleteAccount'],
   }
 }
 

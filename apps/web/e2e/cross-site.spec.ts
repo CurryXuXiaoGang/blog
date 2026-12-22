@@ -58,3 +58,30 @@ test('跨站写请求被拒绝 / 跨站退出请求', async ({ page, stub }) => 
   await page.goto('/account')
   await expect(page.locator('main')).toContainText('alice')
 })
+
+// ─── 跨站注销账号请求 ─────────────────────────────────────────────────────────
+
+test('跨站写请求被拒绝 / 跨站注销账号请求', async ({ page, stub }) => {
+  // Plant a valid session directly.
+  stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
+  const tokens = stub.mintTokens('alice@example.com', { accessSec: 3600, refreshSec: 86400 })
+  await page.context().addCookies(makeSessionCookies(tokens.accessToken, tokens.refreshToken))
+
+  // Attempt cross-site account deletion via the browser context's request (shares cookies).
+  const response = await page.context().request.fetch('/account', {
+    method: 'POST',
+    headers: {
+      Origin: 'https://evil.example',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    data: '',
+  })
+
+  expect(response.status(), 'cross-site delete account POST must be rejected with 403').toBe(403)
+  // Auth stub must have received no requests — proxy gate fires before the action.
+  expect(stub.requests, '认证服务不应收到任何请求').toHaveLength(0)
+
+  // The session must remain intact — /account still shows nickname.
+  await page.goto('/account')
+  await expect(page.locator('main')).toContainText('alice')
+})

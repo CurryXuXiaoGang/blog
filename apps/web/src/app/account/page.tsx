@@ -5,6 +5,7 @@ import { getAuthApi } from '@/lib/auth-api'
 import { getSessionUser } from '@/lib/session'
 import { getNextCookieJar, getCallContext } from '@/lib/session/next'
 import { LogoutButton } from '@/features/account/components/LogoutButton'
+import { DeleteAccountPanel } from '@/features/account/components/DeleteAccountPanel'
 import { RetryLink } from '@/components/RetryLink'
 import styles from './account.module.css'
 
@@ -45,6 +46,7 @@ export default async function AccountPage() {
       <h1>账号</h1>
       <p className={styles.nickname}>{session.user.nickname}</p>
       <LogoutButton />
+      <DeleteAccountPanel />
     </div>
   )
 }

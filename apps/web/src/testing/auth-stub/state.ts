@@ -11,6 +11,7 @@ export type StubOp =
   | 'legalTerms'
   | 'legalPrivacy'
   | 'agree'
+  | 'deleteAccount'
 
 export type StubFault = { status: number; body?: unknown } | { network: true } | { delayMs: number }
 
@@ -48,6 +49,7 @@ export type StubState = {
   legal: StubLegal | null
   nextFaults: Map<StubOp, StubFault>
   allFaults: Map<StubOp, StubFault>
+  nextDelays: Map<StubOp, number>
   requests: StubRequest[]
 }
 
@@ -60,6 +62,7 @@ export function createState(): StubState {
     legal: null,
     nextFaults: new Map(),
     allFaults: new Map(),
+    nextDelays: new Map(),
     requests: [],
   }
 }
@@ -148,6 +151,16 @@ export function stubValidateToken(state: StubState, token: string): { email: str
   const now = Math.floor(Date.now() / 1000)
   if (stored.exp <= now) return null
   return { email: stored.email }
+}
+
+export function stubDeleteUser(state: StubState, email: string): void {
+  const normalEmail = normalizeEmail(email)
+  state.users.delete(normalEmail)
+  for (const [token, payload] of state.tokens) {
+    if (payload.email === normalEmail) {
+      state.tokens.delete(token)
+    }
+  }
 }
 
 export function stubGetFault(state: StubState, op: StubOp): StubFault | null {

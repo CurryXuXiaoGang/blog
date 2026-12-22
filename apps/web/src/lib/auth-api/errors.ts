@@ -36,8 +36,14 @@ export function normalizeError(input: {
     return { kind: 'unavailable', status: null, message: UNAVAILABLE_MESSAGE }
   }
 
-  // 2. 401 for me/refresh/agree → unauthorized
-  if (status === 401 && (operation === 'me' || operation === 'refresh' || operation === 'agree')) {
+  // 2. 401 for me/refresh/agree/deleteAccount → unauthorized
+  if (
+    status === 401 &&
+    (operation === 'me' ||
+      operation === 'refresh' ||
+      operation === 'agree' ||
+      operation === 'deleteAccount')
+  ) {
     const msg = extractMessage(body)
     return {
       kind: 'unauthorized',

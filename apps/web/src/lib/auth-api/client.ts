@@ -31,7 +31,7 @@ export function createAuthApi(options: {
   async function call<T>(
     operation: AuthOperation,
     request: {
-      method: 'GET' | 'POST'
+      method: 'GET' | 'POST' | 'DELETE'
       path: string
       body?: unknown
       bearer?: string
@@ -164,6 +164,13 @@ export function createAuthApi(options: {
       return call(
         'agree',
         { method: 'POST', path: '/legal/agree', body: input, bearer: accessToken, ctx },
+        parseSuccess,
+      )
+    },
+    deleteAccount(accessToken, ctx) {
+      return call(
+        'deleteAccount',
+        { method: 'DELETE', path: '/users/me', bearer: accessToken, ctx },
         parseSuccess,
       )
     },
