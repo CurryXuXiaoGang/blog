@@ -74,13 +74,94 @@ deploy/deploy.sh infra
 
 首次部署约需 5–10 分钟。之后重复运行若没有变化，几秒即返回 0。
 
-### 3. 全量部署（可选）
+### 3. 发布站点
+
+```bash
+deploy/deploy.sh release
+```
+
+脚本执行流程：
+1. 计算镜像标签（`git rev-parse --short=8 HEAD`，工作区有 `apps/web` 改动时带 `-dirty-<哈希>` 后缀）
+2. 若 ECR 仓库已有同标签镜像，跳过构建与推送（幂等）
+3. 否则 `docker build --platform linux/arm64` 并推送
+4. 部署 `curryxu-blog-app` 栈（ECS Fargate 服务 + 任务定义 + 目标组注册）
+5. 等待服务稳定（`aws ecs wait services-stable`）
+6. 确认主部署使用这次发布的任务定义且状态为 COMPLETED；若断路器触发自动回滚则以非 0 退出
+
+### 4. 全量部署（可选）
 
 ```bash
 deploy/deploy.sh all
 ```
 
-等同于依次运行 `infra` 和 `secrets`（幂等，可重复运行）。
+等同于依次运行 `infra → secrets → release → status`（幂等，可重复运行）。
+
+---
+
+## 日常发布
+
+每次推送新功能后只需运行一条命令：
+
+```bash
+deploy/deploy.sh release
+```
+
+或等价的简写（不经 deploy.sh 分发）：
+
+```bash
+deploy/release.sh
+```
+
+发布成功后脚本打印运行/期望任务数。
+
+### 指定标签发布
+
+需要固定标签时（例如在 CI 里传入 `$GITHUB_SHA`）：
+
+```bash
+deploy/release.sh --tag <标签>
+```
+
+---
+
+## 回滚
+
+```bash
+deploy/deploy.sh rollback <标签>
+# 例如：deploy/deploy.sh rollback abc12345
+```
+
+脚本会先确认目标标签在 ECR 仓库里存在，不存在就非 0 退出（不改线上）。
+存在时使用现有栈参数（集群名、子网、密钥 ARN、期望任务数）直接部署，不需要重新指定。
+
+查看仓库中可用的镜像标签：
+
+```bash
+aws ecr describe-images \
+  --repository-name curryxu-blog-web \
+  --query 'imageDetails[].imageTags[]' \
+  --output text
+```
+
+---
+
+## 重启
+
+不换镜像、滚动重启服务（新任务健康检查通过后替换旧任务；若健康检查失败自动回滚）：
+
+```bash
+deploy/deploy.sh restart
+```
+
+---
+
+## 查看状态
+
+```bash
+deploy/deploy.sh status
+```
+
+输出三个栈的状态、当前镜像标签、任务运行/期望数、监听器快照、「我的秘书」目标组健康目标数、访问地址及 `/healthz` 状态码。
 
 ---
 

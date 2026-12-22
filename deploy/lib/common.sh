@@ -39,6 +39,9 @@ load_config() {
   SECRETARY_STACK="mysecretary-base"
   SECRET_NAME="curryxu-blog/auth-service-key"
   LOG_GROUP="/ecs/curryxu-blog/web"
+  CLUSTER_NAME="mysecretary"
+  WEB_SERVICE_NAME="curryxu-blog-web"
+  ECR_REPO_NAME="curryxu-blog-web"
 
   export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
 }
@@ -235,6 +238,137 @@ lookup_shared_alb() {
     --load-balancer-arns "$ALB_ARN" \
     --query 'sort(LoadBalancers[0].AvailabilityZones[].SubnetId)' \
     --output text | tr '\t' ',')"
+}
+
+# ---------------------------------------------------------------- 监听器快照
+
+# ---------------------------------------------------------------- 镜像标签
+
+# 只覆盖进入镜像的路径（apps/web）：其他路径（docs/、deploy/ 等）的改动
+# 不会让标签带 dirty 后缀，确保不相关的修改不触发重新构建。
+_IMAGE_INPUT_DIR="apps/web"
+
+# 干净的工作区：git 短 SHA。工作区有改动且涉及 _IMAGE_INPUT_DIR：<sha>-dirty-<哈希>；
+# 仅非镜像路径有改动：仍返回 <sha>（与哈希为空等价）。
+compute_image_tag() {
+  local sha status hash empty_hash
+  sha="$(git -C "$REPO_ROOT" rev-parse --short=8 HEAD 2>/dev/null)" ||
+    die "当前目录不是 git 仓库或还没有任何提交，没法给镜像打标签。"
+  status="$(git -C "$REPO_ROOT" status --porcelain)"
+  if [ -z "$status" ]; then
+    printf '%s\n' "$sha"
+    return 0
+  fi
+  hash="$(
+    {
+      git -C "$REPO_ROOT" status --porcelain -- "$_IMAGE_INPUT_DIR"
+      git -C "$REPO_ROOT" diff HEAD -- "$_IMAGE_INPUT_DIR"
+      git -C "$REPO_ROOT" ls-files -o --exclude-standard -z -- "$_IMAGE_INPUT_DIR" \
+        | (cd "$REPO_ROOT" && xargs -0 cat 2>/dev/null) || true
+    } | shasum -a 256 | cut -c1-8
+  )"
+  empty_hash="$(printf '' | shasum -a 256 | cut -c1-8)"
+  if [ "$hash" = "$empty_hash" ]; then
+    # 改动不在镜像路径里，标签不变
+    printf '%s\n' "$sha"
+    return 0
+  fi
+  printf '%s-dirty-%s\n' "$sha" "$hash"
+}
+
+# ---------------------------------------------------------------- ECR 镜像检查与推送
+
+# image_exists <仓库名> <标签>
+# 镜像存在返回 0；ImageNotFoundException 返回 1；其它错误停止。
+image_exists() {
+  local repo_name="$1" tag="$2" out rc=0
+  out="$(aws ecr describe-images \
+    --repository-name "$repo_name" \
+    --image-ids "imageTag=${tag}" 2>&1)" || rc=$?
+  if [ "$rc" -eq 0 ]; then return 0; fi
+  case "$out" in
+    *ImageNotFoundException*) return 1 ;;
+    *) die "查询镜像仓库 ${repo_name} 失败：${out}" ;;
+  esac
+}
+
+# push_image_if_needed <镜像目录> <仓库 URI> <标签>
+# 标签已在仓库就跳过构建；否则 docker build --platform linux/arm64 再 push。
+push_image_if_needed() {
+  local image_dir="$1" repo_uri="$2" tag="$3"
+  local ecr_repo_name
+  ecr_repo_name="${repo_uri##*/}"
+  if image_exists "$ecr_repo_name" "$tag"; then
+    log "镜像 ${repo_uri}:${tag} 已在仓库里，跳过构建和推送"
+    return 0
+  fi
+  log "构建镜像 ${repo_uri}:${tag}（linux/arm64）"
+  aws ecr get-login-password | \
+    docker login --username AWS --password-stdin "${repo_uri%%/*}" >/dev/null
+  docker build --platform linux/arm64 \
+    -f "${image_dir}/Dockerfile" \
+    -t "${repo_uri}:${tag}" \
+    "$image_dir"
+  log "推送镜像"
+  docker push "${repo_uri}:${tag}"
+}
+
+# ---------------------------------------------------------------- 发布结果检查
+
+# report_failed_rollout：打印栈状态与 ECS 最近 5 条事件，提示查日志
+report_failed_rollout() {
+  local status
+  status="$(stack_status "$APP_STACK")"
+  warn "栈 ${APP_STACK} 现在的状态：${status}"
+  case "$status" in
+    UPDATE_ROLLBACK_COMPLETE | UPDATE_ROLLBACK_IN_PROGRESS)
+      warn "新版本没能通过健康检查，已自动回滚到上一版本，上一版本一直在提供服务。"
+      ;;
+    ROLLBACK_COMPLETE | ROLLBACK_IN_PROGRESS)
+      warn "首次创建失败，没有上一版本可回退。下次运行会先清理这个栈再重建。"
+      ;;
+  esac
+  warn "ECS 最近的事件："
+  aws ecs describe-services \
+    --cluster "$CLUSTER_NAME" --services "$WEB_SERVICE_NAME" \
+    --query 'services[0].events[:5].[message]' --output text >&2 || true
+  warn "容器日志：aws logs tail ${LOG_GROUP} --since 30m"
+}
+
+# service_on_release <任务定义 ARN>
+# 服务只有一个主部署且已完成，且用的是这次发布的任务定义。
+service_on_release() {
+  local expected_td="$1" deployments
+  deployments="$(aws ecs describe-services \
+    --cluster "$CLUSTER_NAME" \
+    --services "$WEB_SERVICE_NAME" \
+    --query 'services[0].deployments[].[status,rolloutState,taskDefinition]' \
+    --output text)"
+  [ "$(printf '%s\n' "$deployments" | grep -c .)" = "1" ] || return 1
+  printf '%s' "$deployments" | \
+    grep -q "^PRIMARY[[:space:]]COMPLETED[[:space:]]${expected_td}\$"
+}
+
+# service_rollout_in_progress <任务定义 ARN>
+# 主部署还在进行中（IN_PROGRESS）。
+service_rollout_in_progress() {
+  local expected_td="$1" deployments
+  deployments="$(aws ecs describe-services \
+    --cluster "$CLUSTER_NAME" \
+    --services "$WEB_SERVICE_NAME" \
+    --query 'services[0].deployments[].[status,rolloutState,taskDefinition]' \
+    --output text)"
+  printf '%s\n' "$deployments" | \
+    grep -q "^PRIMARY[[:space:]]IN_PROGRESS[[:space:]]${expected_td}\$"
+}
+
+# primary_deployment_id：返回当前主部署 ID，用于 restart 判断是否被回滚
+primary_deployment_id() {
+  aws ecs describe-services \
+    --cluster "$CLUSTER_NAME" \
+    --services "$WEB_SERVICE_NAME" \
+    --query "services[0].deployments[?status=='PRIMARY'].id | [0]" \
+    --output text
 }
 
 # ---------------------------------------------------------------- 监听器快照
