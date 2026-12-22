@@ -24,6 +24,6 @@
 
 ## Workflow follow-up
 
-- 上线前用一个测试账号对线上「我的秘书」手动走一遍注销，确认站点收到成功响应、会话被清、随后用该邮箱无法登录；结果记入 verification.md 的 Human Acceptance。
+- owner 2026-12-21 决定不做合并前的线上联调（本机连不上 curryxu.com），改为部署后、开放注册前，用一个测试账号对线上「我的秘书」走一遍注销：确认站点收到成功响应、会话被清、首页出现提示、随后用该邮箱无法登录、「我的秘书」App 里该账号已注销；结果记入 verification.md 的 Human Acceptance。
 - 归档后由基线维护人决定是否另开基线 PR：docs/baseline/design.md §6 的「30 天删除期」措辞，以及 docs/baseline/arch.md 遗留事项「账号注销与数据导出的对接」。
 - G2 通过后用 /openspec-archive-change 归档。

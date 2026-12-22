@@ -76,6 +76,28 @@
 
 截图（`.superpowers/reports/`，Playwright 连替身在 `c157ff8` 上生成，不入库）：`add-account-deletion-account-panel-light.png`、`add-account-deletion-account-panel-dark.png`、`add-account-deletion-home-notice.png`。
 
+### 第 1 次 verify 后的修复（2026-12-22）
+
+处理对象：verify 报告（下面「OpenSpec Verify」第 1 次运行）的 WARNING 1 与 SUGGESTION 1 至 5。owner 2026-12-21 答复「按你建议修复」：修 W1、S1、S3、S4，S2、S5 不改。代码改动的 commit 是 `bdccd09`、`cba0383`、`0fe4b68`，下表的全量命令在 `0fe4b68` 上跑；verify 第 1 次运行的原文没有改动，修复后的复核由新会话的第 2 次 verify 完成。
+
+| 条目 | 处理 | 提交 | 证据 |
+|---|---|---|---|
+| W1 续期网络失败导致注销失败时没有服务端日志 | 已修：`delete-account.ts` 的 `unavailable` 分支补一条 `account_delete_failed`，字段 `{ status: null, kind: 'unavailable' }`，与 D12 一致、不含令牌（续期结果不带状态码，所以 `status` 为 `null`） | `bdccd09` `fix(web): log a failure when renewal blocks account deletion` | 先在 `delete-account.test.ts` 的同名用例里断言恰好一条日志、字段集合为 `event, kind, level, status, time`、不含访问令牌与刷新令牌，运行得到红灯（`expected [] to have a length of 1`）；补代码后变绿。再做一次变异检查：临时让日志多带一个字段（访问令牌 Cookie），同一用例因字段集合不符失败，已还原（`git diff` 只剩那一行日志）。`make e2e` 输出里「续期时网络失败不注销也不退出登录」现在有一行 `{"status":null,"kind":"unavailable",…,"event":"account_delete_failed"}` |
+| S1 日志用例的服务密钥是单字母 `'K'` | 已修：成功日志用例改用与 e2e 同形的长密钥（`.gitleaks.toml` 已精确放行的那个字面量），并把它放进进程配置；logger 不再传 `secrets`，泄漏不会被脱敏层遮住；断言每一行既不含整把密钥，也不含它的前 16 个字符 | `cba0383` `test(web): use a realistic service key in the delete account log test` | 纯测试加强，首次运行即通过；变异检查：临时让成功日志带上配置里的密钥，用例失败（`not to contain 'e2e-test-service-key-for-playwr…'`），已还原。gitleaks 本机未安装，未本地扫描；该字面量与 `.gitleaks.toml` 里放行的 e2e 密钥完全相同 |
+| S3 面板间距 | 已修：`.heading`、`.body` 外边距清零，间距交给 flex 间距令牌（标题与说明 `space-3`，按钮行额外 `space-3`），入口与面板的间距 `space-4` 改为 `space-6`；只用设计基线的间距令牌 | `0fe4b68` `fix(web): tidy the delete account panel spacing, aria-controls and button styles` | 浏览器里实测（Playwright，1280 宽，px，修复前 → 修复后）：入口到面板 16 → 24；标题到说明 45 → 12；说明到按钮 31 → 24；面板顶部到标题 35 → 21（20 内边距加 1 边框）。按 sdd-standard §4，纯样式调整可不先写失败测试，替代验证是上面的实测、`src/styles` 契约测试（不写死值）、全量 axe 与 320px e2e 通过 |
+| S4 `aria-controls` 悬空；入口与取消按钮 CSS 重复 | 已修：面板关闭时不再设置 `aria-controls`，展开后指向真实的面板 id；`.entryButton` 与 `.cancelButton` 合并为一组选择器 | `0fe4b68` | 先改 `DeleteAccountPanel.test.tsx`（关闭时 `not.toHaveAttribute('aria-controls')`，展开后等于 `region`「确认注销账号」的 id），运行得到 2 个红灯（`aria-controls="_r_0_"`），改 `aria-controls={open ? panelId : undefined}` 后变绿。CSS 合并后组件与样式契约测试 21 个文件 183 个用例通过 |
+| S2 「跨站注销账号」e2e 与「跨站退出」是同一请求 | 不改：spec 的 Scenario 描述的就是站点边界对跨站 POST 返回 403 且认证服务零请求，这条 e2e 如实证明了；Action 内的 `rejectIfCrossSite` 有单元测试「跨站注销账号请求」兜底。要在 e2e 里直接触发 Action 需要伪造 Next 内部的 Server Action ID，脆弱且收益小 | — | — |
+| S5 确认说明只列「聊天记录、任务和日历数据」 | 不改：文案与 App 的 `settingsDeleteWarning` 逐字一致是 owner 的要求（design.md D2）；只改站点会让两端说法不一致，要补充应与 App 同步另做 | — | — |
+
+修复后的全量命令（`0fe4b68`，仓库根目录）：
+
+| 命令 | 退出码 | 结果摘要 |
+|---|---|---|
+| `make check` | 0 | `api-contract` PASSED；ruff、`eslint .`（0 warning）、prettier、mypy、`tsc --noEmit` 通过；pytest 77 passed；vitest 53 个文件、457 个用例通过；`next build` 路由表里 `/` 仍是 `○`；`docker build` 成功 |
+| `make e2e` | 0 | 140 passed（48.2 s），没有换端口 |
+
+浅色面板截图已重拍：`.superpowers/reports/add-account-deletion-account-panel-light.png`（修复前的那张留作 `…-light-before.png`）。
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
@@ -173,3 +195,13 @@
 
 ## Human Acceptance
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
+
+### 线上联调：owner 的决定（2026-12-21）
+
+- 决定：owner 2026-12-21 在 Orca 聊天里答复：本机连不上 curryxu.com，不做合并前的线上联调（「直接上线看」）；改为**部署后、开放注册前**，用一个测试账号对线上「我的秘书」走一遍注销。这取代 verify 报告里「G2 前必须补线上联调」的要求。
+- 联调步骤（部署后执行）：测试账号登录，在 /account 点「注销账号」再点「确认注销」；确认站点收到成功响应、两个会话 Cookie 被清、首页出现「账号已注销，「我的秘书」账号也已一并注销。」、随后用该邮箱无法登录、「我的秘书」App 里该账号已注销。顺带确认真实服务对「无请求体但带 `Content-Type: application/json` 的 DELETE」返回 200。
+- 结果：待部署后填写（验收人、时间、结论）。
+
+### 代码 review 结论
+
+待 owner 填写。

@@ -88,7 +88,7 @@ G1（2026-12-21）：owner 看过规划汇报（含两处基线偏离与 D1–D1
 - [真实服务的响应格式变化，`parseSuccess` 失配] → 按失败处理，并经现有 `onContractMismatch` 记日志；同上，服务端可能已注销，收敛方式相同。
 - [`/?notice=account-deleted` 任何人都能拼出来] → 提示不含个人信息，仅一句文案，接受。
 - [注销立即且不可逆，没有冷静期] → owner 的范围决定；误触靠二次确认与明确文案防护。
-- [测试不访问真实服务，`DELETE /users/me` 的真实行为未在自动化里验证] → 只读核对了源码；上线前用测试账号手动走一遍（见 tasks.md 的 Workflow follow-up）。
+- [测试不访问真实服务，`DELETE /users/me` 的真实行为未在自动化里验证] → 只读核对了源码；部署后、开放注册前用测试账号对线上走一遍（owner 2026-12-21 决定不做合并前联调，见 tasks.md 的 Workflow follow-up）。
 - [「我的秘书」注销后，旧令牌在服务端是否立即失效，未核实] → 站点侧注销成功即清 Cookie，不依赖它；记入 Open Questions。
 
 ## Migration Plan
