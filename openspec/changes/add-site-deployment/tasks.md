@@ -15,7 +15,7 @@
 
 ## 4. 应用栈
 
-- [ ] 4.1 编写 `deploy/cfn/app.yaml` 的站点任务定义与服务（在共用集群里）（Req: 发布时新版本通过健康检查才接收流量，失败时保持旧版本、访客地址按实际代理层数解析、密钥只存在于密钥服务与运行时、站点任务只接受来自负载均衡的连接；Verify: `make deploy-check` 通过，断言覆盖 ARM64、`WebCpu` 与 `WebMemory` 默认 `'256'` 与 `'512'`、容器健康检查访问 `/healthz`、断路器 `Enable` 与 `Rollback`、最小健康比例 100、`TRUSTED_PROXY_HOPS` 默认 `'1'`、`Environment` 里没有密钥名、`Secrets` 只有 `AUTH_API_SERVICE_KEY` 且值是密钥 ARN 参数、服务使用 base 的任务安全组与目标组、`AssignPublicIp` 开启）
+- [x] 4.1 编写 `deploy/cfn/app.yaml` 的站点任务定义与服务（在共用集群里）（Req: 发布时新版本通过健康检查才接收流量，失败时保持旧版本、访客地址按实际代理层数解析、密钥只存在于密钥服务与运行时、站点任务只接受来自负载均衡的连接；Verify: `make deploy-check` 通过，断言覆盖 ARM64、`WebCpu` 与 `WebMemory` 默认 `'256'` 与 `'512'`、容器健康检查访问 `/healthz`、断路器 `Enable` 与 `Rollback`、最小健康比例 100、`TRUSTED_PROXY_HOPS` 默认 `'1'`、`Environment` 里没有密钥名、`Secrets` 只有 `AUTH_API_SERVICE_KEY` 且值是密钥 ARN 参数、服务使用 base 的任务安全组与目标组、`AssignPublicIp` 开启）
 
 ## 5. 部署脚本：首次部署、发布与回滚
 
