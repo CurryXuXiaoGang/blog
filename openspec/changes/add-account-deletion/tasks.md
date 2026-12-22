@@ -15,12 +15,12 @@
 ## 3. 失败与登录失效
 
 - [x] 3.1 实现 `deleteAccountAction` 的失败与失效分支，并在面板内显示失败提示（Req: 注销失败时可重试、注销时登录已失效；Verify: `delete-account.test.ts` 与 `DeleteAccountPanel.test.tsx` 通过，覆盖 500、网络失败、续期网络失败时统一返回「注销失败，请稍后重试」且 Cookie 不变，没有会话与 401 时清会话并跳 `/login?next=%2Faccount`）
-- [ ] 3.2 补失败与失效的端到端用例（Req: 注销失败时可重试、注销时登录已失效；Verify: `make e2e E2E_ARGS="e2e/account-deletion.spec.ts"` 通过，覆盖 500、不可达后重试成功、续期网络失败、点击时已没有会话、认证服务拒绝访问令牌）
+- [x] 3.2 补失败与失效的端到端用例（Req: 注销失败时可重试、注销时登录已失效；Verify: `make e2e E2E_ARGS="e2e/account-deletion.spec.ts"` 通过，覆盖 500、不可达后重试成功、续期网络失败、点击时已没有会话、认证服务拒绝访问令牌）
 
 ## 4. 可访问性与小屏
 
-- [ ] 4.1 补键盘、焦点与读屏提示的验证，必要时修正面板（Req: 注销流程的可访问性与小屏表现；Verify: `make e2e E2E_ARGS="e2e/keyboard.spec.ts"` 通过，覆盖只用键盘完成注销、取消后焦点回到入口、失败与成功提示为 alert 角色）
-- [ ] 4.2 补浅色、深色对比度与 320px 的验证，必要时修正样式（Req: 注销流程的可访问性与小屏表现；Verify: `make e2e E2E_ARGS="e2e/a11y.spec.ts"` 与 `e2e/responsive.spec.ts` 通过，面板展开且失败提示显示的状态下 axe 无 serious 或 critical 违规，320px 下无横向滚动条；最后 `make check` 与 `make e2e` 全量通过）
+- [x] 4.1 补键盘、焦点与读屏提示的验证，必要时修正面板（Req: 注销流程的可访问性与小屏表现；Verify: `make e2e E2E_ARGS="e2e/keyboard.spec.ts"` 通过，覆盖只用键盘完成注销、取消后焦点回到入口、失败与成功提示为 alert 角色）
+- [x] 4.2 补浅色、深色对比度与 320px 的验证，必要时修正样式（Req: 注销流程的可访问性与小屏表现；Verify: `make e2e E2E_ARGS="e2e/a11y.spec.ts"` 与 `e2e/responsive.spec.ts` 通过，面板展开且失败提示显示的状态下 axe 无 serious 或 critical 违规，320px 下无横向滚动条；最后 `make check` 与 `make e2e` 全量通过）
 
 ## Workflow follow-up
 
