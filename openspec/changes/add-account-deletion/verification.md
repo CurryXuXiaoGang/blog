@@ -165,6 +165,70 @@
 
 0 个 CRITICAL。1 个 WARNING（续期失败路径缺日志）、5 个 SUGGESTION 待 owner 知悉。没有被跳过的自动化检查；上列「未验证」三项需要人工，其中第一项（真实服务联调）是 G2 前必须补的 Human Acceptance。除此之外，可以归档（建议先决定 WARNING 1 是修还是接受）。
 
+### 第 2 次运行：2026-12-22 13:55（+08:00）
+
+验证对象：分支 `feature/add-account-deletion`，HEAD `5cb41a7`（代码 `0fe4b68`；自第 1 次的 `647d235` 起 `apps/` 下只改了 5 个文件，全是修复涉及的：`delete-account.ts`、`delete-account.test.ts`、`DeleteAccountPanel.tsx`、`DeleteAccountPanel.test.tsx`、`delete-account.module.css`）｜新上下文：是（本会话没有参与规划、实现与修复，只读产物、基线、两份汇报与代码，所有命令自己重跑，不采信修复会话的自述）｜`git fetch` 后 `origin/main` 仍是 `0798bea`，`git merge-base --is-ancestor origin/main HEAD` 退出码 0，已包含在本分支内｜`git diff --quiet 1a8c987 HEAD -- docs/baseline docs/sdd/sdd-standard.md` 退出码 0，基线未漂移｜开始时与结束时（含变异检查之后）`git status --short` 均为空。第 1 次运行的原文没有改动（`git diff --numstat 647d235 HEAD` 对本文件是 +32 / -0，只增不删）。
+
+#### Summary
+
+| Dimension | Status |
+|---|---|
+| Completeness | 10/10 tasks 已勾选（`openspec instructions apply` 的 progress：total 10、complete 10、remaining 0）；5 条 ADDED + 1 条 MODIFIED 需求全部有实现，规格与任务自第 1 次后无变化 |
+| Correctness | 6/6 需求已实现；23/23 Scenario 有自动化测试；`make e2e` 140 passed；修复只多了一条日志、一个条件属性与样式间距，没有改变任何用户可见行为 |
+| Coherence | D1 至 D13 复核：D12 的缺口已消除；D8（焦点）、D9（只用令牌）与修复一致；没有新的设计偏离 |
+
+#### 自己重跑的命令（HEAD `5cb41a7`，仓库根目录）
+
+| 命令 | 退出码 | 结果摘要 |
+|---|---|---|
+| `make check` | 0 | `api-contract` PASSED；ruff（48 files）、`eslint .`（0 warning）、prettier、mypy（48 个源文件）、`tsc --noEmit` 通过；pytest 77 passed；vitest 53 个文件、457 个用例通过；`next build` 路由表里 `/` 仍是 `○`（静态）、`/account` 是 `ƒ`；`docker build` 成功 |
+| `make e2e` | 0 | `140 passed (46.4s)`；没有 flaky、skipped，没有换端口。整份输出里 `eyJ`、`e2e-test-service-key`、`cx_access_token`、`cx_refresh_token` 均出现 0 次；站点服务端的 15 行结构化日志（第 1 次是 14 行，多出的 1 行就是 W1 的新日志）：8 行 `account_delete_succeeded`，7 行 `account_delete_failed`（5 行 `status:500`，2 行 `status:null`），字段只有 `event`、`level`、`time`，失败行另有 `status`、`kind` |
+| `openspec validate add-account-deletion --strict` | 0 | `Change 'add-account-deletion' is valid` |
+| `.sdd/scripts/check.sh` | 0 | schema 校验通过；`validate --all --strict` 4 passed；`validate --archived` 5 passed |
+| `grep -c "注销" apps/web/.next/server/app/index.html` | 不适用（输出匹配数 0） | 构建产物里的首页 HTML 不含任何注销文案，首页仍是静态 |
+| 变异检查（自己做的）：临时删掉 `delete-account.ts:45` 的那行日志，运行 `pnpm --dir apps/web exec vitest run src/features/account/actions/delete-account.test.ts` | 1（预期失败） | `续期时网络失败不注销也不退出登录` 失败：`expected [] to have a length of 1 but got +0`（`delete-account.test.ts:395`），其余 10 个通过；已用 Edit 还原，`git status --short` 为空，`vitest run src/features/account` 17 个文件 151 个用例通过 |
+
+#### 重点核对
+
+| 核对项 | 证据 | 结论 |
+|---|---|---|
+| W1 已消除 | `delete-account.ts:45`：`unavailable` 分支现在记 `getServerLogger().error('account_delete_failed', { status: null, kind: 'unavailable' })`，之后仍返回失败提示、不改 Cookie、不调用 `deleteAccount`；`delete-account.test.ts:395-403` 断言恰好一条日志、字段集合为 `event, kind, level, status, time`、`status` 为 `null`、不含访问令牌与刷新令牌，logger 不带 `secrets`，脱敏层遮不住泄漏；上面的变异检查证明去掉代码用例会失败；e2e 输出里「续期时网络失败」用例现在有一行 `status:null` 的失败日志 | 已消除，没有引入新问题（见 SUGGESTION 1：同一字段集合也出现在注销接口网络失败时） |
+| S1 已消除 | `delete-account.test.ts:216` 的服务密钥改为 `e2e-test-service-key-for-playwright-only-aaaa`，与 `apps/web/e2e/support/constants.ts` 同形，也是 `.gitleaks.toml:50` 精确放行的字面量；`:227` 把它放进进程配置（`getServerConfig()` 在 `delete-account.ts:24` 被调用，一次性返回值会被消耗，不会漏到别的用例）；`:257`、`:259` 断言整把密钥与前 16 个字符都不在日志里；真实 logger 不带 `secrets`；修复会话的变异检查（让成功日志带上配置里的密钥，用例失败）已写在上面「第 1 次 verify 后的修复」。本机没有 `gitleaks`（`which gitleaks` 退出码 1），我也没能扫描；`tests/unit/test_gitleaks_config.py` 在 pytest 77 个用例里通过 | 已消除；gitleaks 扫描留给 CI |
+| S3 已消除 | `delete-account.module.css`：`.root` 间距 `var(--space-6)`（`:8`）、`.panel` 间距 `var(--space-3)`（`:55`）、`.heading`、`.body` 的 `margin: 0`（`:60`、`:79`）、`.actions` 的 `margin-block-start: var(--space-3)`（`:93`），令牌都在 `tokens.css:76-79`；读修复后的浅色截图：入口与面板之间、标题与说明、说明与按钮的节奏正常，之前标题与说明之间约 48px 的空洞没有了；`no-hardcoded-values.test.ts`、`tokens.test.ts` 通过；axe 浅色与深色、320px 的 e2e 通过。限制：具体 px 数值（16 → 24 等）我没有自己重新做浏览器测量，依据修复会话的实测与截图 | 已消除，没有引入新问题 |
+| S4 已消除 | `DeleteAccountPanel.tsx:82`：`aria-controls={open ? panelId : undefined}`；`DeleteAccountPanel.test.tsx` 断言关闭时没有该属性、展开后等于「确认注销账号」面板的 id、取消后又没有；`delete-account.module.css` 里入口与取消按钮合并为一组选择器，悬停、按下、焦点环声明不变，`.entryButton` 仍单独保留 `align-self: flex-start`，确认按钮（危险色）没有并进去，范围与 owner 说的一致；`jsx-a11y` 在 `eslint .` 里 0 warning | 已消除，没有引入新问题 |
+| S2、S5 的不改理由已写明 | verification.md 的「第 1 次 verify 后的修复」表里：S2：spec 的 Scenario 描述的就是站点边界对跨站 POST 返回 403 且认证服务零请求，e2e 如实证明，Action 内的 `rejectIfCrossSite` 有单元测试兜底；S5：文案与 App 逐字一致是 owner 要求（design.md D2），只改站点会两端不一致 | 理由写明且合理，按 owner 决定不改 |
+| 线上联调改期的记录一致 | `tasks.md:27`（Workflow follow-up）、`verification.md`「Human Acceptance」的「线上联调：owner 的决定」、`design.md:91`（Risks）三处都写「owner 2026-12-21 决定不做合并前联调，改为部署后、开放注册前」，步骤口径相同；`grep -rn "上线前" openspec/changes/add-account-deletion` 无匹配；proposal.md、plan.md、specs 里没有旧说法。第 1 次运行里「G2 前必须补的 Human Acceptance」原文保留，Human Acceptance 一节写明由 owner 的决定取代。小差异：verification.md 多一条「顺带确认真实服务对无请求体但带 `Content-Type: application/json` 的 DELETE 返回 200」，tasks.md 没有，不矛盾（tasks.md 的「站点收到成功响应」已涵盖） | 一致 |
+| design.md 里「上线前」改成新时点是否恰当 | 自 G1 的 `bb89047` 起，design.md 只改了这一行（`git diff --stat bb89047 HEAD` 是 1 行）：Risks 里的缓解措施由「上线前用测试账号手动走一遍」改为「部署后、开放注册前用测试账号对线上走一遍（owner 2026-12-21 决定不做合并前联调，见 tasks.md 的 Workflow follow-up）」。判断：恰当。旧句与 owner 的新决定矛盾，不改会让 tasks.md 与 design.md 互相打架；改动只动时点，不动任何 Decision（D1 至 D13）、规格、任务与基线偏离；新句注明了决定的来源与日期，并指向 tasks.md；修复汇报已披露它超出 owner 列的文件清单，改动只有一句，可单独回退。规格（specs）、proposal、plan 自 G1 起没有改动，tasks.md 只多了 10 处勾选与同一条 follow-up | 恰当 |
+| 本分支包含最新 origin/main；未越界 | `git fetch origin` 后 `origin/main` 为 `0798bea`，`git merge-base --is-ancestor origin/main HEAD` 退出码 0；`git diff --stat origin/main HEAD -- apps/api scripts Makefile docker-compose.yml infra docs/baseline docs/sdd .sdd .claude openspec/specs` 为空；`git diff --stat bb89047 HEAD -- apps/web/package.json pnpm-lock.yaml` 为空；没有碰 mysecretary 和其他 change | 通过 |
+| 「我的秘书」请求与文案 | 本次没有重读对端源码：`apps/web/src/lib` 与文案文件自第 1 次起没有改动（`apps/` 下变动的只有上面 5 个文件），第 1 次的核对结论沿用 | 沿用第 1 次 |
+
+#### CRITICAL（0 条）
+
+无。
+
+#### WARNING（0 条）
+
+无。第 1 次的 WARNING 1 已消除（见上）。
+
+#### SUGGESTION（2 条，均为新增）
+
+1. 续期失败与注销接口网络失败的日志无法区分：注销接口网络失败经 `errors.ts:36` 归一为 `{ kind: 'unavailable', status: null }`，与 W1 新增的 `{ status: null, kind: 'unavailable' }` 字段完全相同（e2e 输出里 `status:null` 的两行分别来自「续期时网络失败」与「不可达后重试成功」）。修复汇报已把它作为取舍披露（代价：日志分不出是续期还是注销接口）。两种情况的处置相同（认证服务不可达），不影响排查结论。处理结论：接受，不阻塞；若需要区分，再加字段或换事件名，那会改动 design.md D12「字段只有 `status` 与 `kind`」。
+2. G2 第三项的字面要求与改期：sdd-standard §5 写「关键功能完成人工验收」，现在 Human Acceptance 里只有 owner 改期的决定，验收结果「待部署后填写」。建议 owner 填代码 review 结论时，顺手写一句「接受以部署后、开放注册前的线上联调作为本 change 的人工验收」，免得 G2 评审人按字面卡住。处理结论：留给 owner。
+
+第 1 次遗留的 SUGGESTION 2、5 按 owner 决定不改，理由已写明（见上表），不再计数。
+
+#### 未验证（Not verified）
+
+- 真实线上「我的秘书」的 `DELETE /users/me`：本机连不上 curryxu.com，owner 决定改到部署后、开放注册前，用测试账号走一遍，结果填 Human Acceptance（还没有）。
+- 读屏器实机朗读 alert，与浏览器放大到 200% 后的版面（design.md §10 清单项）：没有自动化。
+- 注销后「我的秘书」已签发的令牌是否立即失效：design.md 的 Open Questions 已记，站点不依赖它。
+- `gitleaks` 扫描：本机未安装，我没有运行；S1 的字面量与 `.gitleaks.toml:50` 放行的 e2e 密钥完全相同，预计 CI 无告警。
+- S3 的具体 px 数值：没有自己重新做浏览器测量，只读了截图。
+
+#### Final assessment
+
+0 个 CRITICAL，0 个 WARNING，2 个新增 SUGGESTION（另有第 1 次的 S2、S5 按 owner 决定不改）。没有被跳过的自动化检查；上列「未验证」几项都需要人工或 CI。W1、S1、S3、S4 均已消除且没有引入新问题；S2、S5 的不改理由已写明；线上联调改期的记录三处一致；design.md 那一句改得恰当；本分支包含最新 `origin/main`。对照 sdd-standard §5 的 G2：最新一次 OpenSpec Verify 无 CRITICAL、WARNING 为 0；Baseline Compliance 没有未批准的偏离；第三项里线上联调按 owner 决定改期，代码 review 结论待 owner 填写（见 SUGGESTION 2）。除此之外没有阻塞归档的问题。
+
 ## Baseline Compliance
 <!-- verify 阶段对照适用基线的核对结果：| 基线条款 | 证据 | 结论 | -->
 
@@ -192,6 +256,19 @@
 | design.md §8 响应式与动效 | 320px 通过；悬停底色过渡用 `--motion-fast`，`globals.css:98-103` 在 `prefers-reduced-motion: reduce` 下把它置为 0ms；不依赖 hover | 符合 |
 | design.md §9 文案 | 无感叹号与表情符号；术语统一用「账号」；按钮用动词；失败文案先说发生了什么再说怎么办（「注销失败，请稍后重试」） | 符合 |
 | design.md §10 走查清单 | 令牌、对比度、浅色与深色、状态不只靠颜色（图标加文字）、键盘与焦点环、无等宽中文标题、320px、标题层级（h1「账号」→ h2「确认注销账号」）、无新增图片、`prefers-reduced-motion`、axe：均已核对。**「浏览器字号放大到 200%」没有自动化检查**，放入人工验收 | 符合；200% 缩放待人工 |
+
+### 第 2 次复核（2026-12-22 13:55，HEAD `5cb41a7`，新上下文）
+
+基线修订 `1a8c987` 仍未漂移。自第 1 次起只有下列行的证据变了，本小节取代上表对应行的证据（上表保留原文）；未列出的行证据与结论不变。没有新增偏离，三处已批准的偏离（design.md §6「30 天删除期」、prod.md §2 与 §8 AC-5 的导出项、design.md §6「导出个人数据」）没有变化。
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch.md §2 绿灯 | HEAD `5cb41a7`：`make check` 退出码 0（vitest 53 个文件、457 个用例）；`make e2e` 退出码 0、140 passed（46.4 s） | 符合 |
+| prod.md §4 BR-9；arch.md §4 日志 | 日志现在有三处，都只含 `status`、`kind`：`delete-account.ts:45`（续期失败，`status` 为 `null`）、`:64`（注销接口失败）、`:71`（成功，不带字段）；`delete-account.test.ts` 的两个用例用不带 `secrets` 的真实 logger 捕获，断言不含令牌，成功用例还断言不含整把服务密钥与它的前 16 个字符；`make e2e` 全量输出里 `eyJ`、`e2e-test-service-key`、`cx_access_token`、`cx_refresh_token` 均 0 次。取代上表 BR-9 一行里的 `:62,69` | 符合 |
+| prod.md §8 AC-3、BR-10 | 「续期时网络失败不注销也不退出登录」现在有服务端日志；失败文案统一、不透传服务端消息、失败不改 Cookie，不变 | 符合 |
+| design.md §2、§2.4 令牌与对比度；§5 组件 | `delete-account.module.css` 修复后仍只引用 `var(--*)`：间距用 `--space-3`、`--space-6`（`tokens.css:76,79`），外边距 `margin: 0`；`no-hardcoded-values.test.ts`、`tokens.test.ts` 在 457 个用例中通过；入口与取消按钮合并为一组选择器，悬停、按下、焦点环、过渡声明不变，确认按钮的危险色变体未动；没有新增颜色；axe 浅色与深色 0 项 serious/critical | 符合 |
+| design.md §7 可访问性 | 新增：`DeleteAccountPanel.tsx:82` 的 `aria-controls` 只在展开时设置并指向真实面板 id，不再悬空（`DeleteAccountPanel.test.tsx` 断言关闭、展开、取消后三个状态）；其余（键盘、焦点环、`role="alert"`、320px）证据同第 1 次，`make e2e` 140 passed | 符合 |
+| design.md §10 走查清单（间距一项） | 第 1 次 SUGGESTION 3 的间距问题已修；读了修复后的浅色截图，入口与面板、标题与说明、说明与按钮的节奏正常；「浏览器字号放大到 200%」仍没有自动化，待人工 | 符合；200% 缩放待人工 |
 
 ## Human Acceptance
 <!-- 关键功能必填：验收人、时间、步骤、结论 -->
