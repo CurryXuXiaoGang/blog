@@ -17,6 +17,7 @@ usage() {
   restart         不换镜像，滚动重启服务
   status          查看当前部署状态
   smoke [地址]    发布后自动冒烟检查（7 项匿名检查；默认地址 https://blog.curryxu.com）
+  ci-role         部署 GitHub OIDC CI 角色栈（由管理员手动运行）
 EOF
 }
 
@@ -59,6 +60,9 @@ main() {
     smoke)
       shift
       exec bash "$DEPLOY_DIR/smoke.sh" "$@"
+      ;;
+    ci-role)
+      exec bash "$DEPLOY_DIR/ci-role.sh"
       ;;
     *)
       usage

@@ -1997,6 +1997,107 @@ assert_contains "$output" "冒烟检查失败"
 end_case
 
 # ================================================================
+# 用例 46：CI 角色栈 / use_default=true 时 GitHubSubject 是 repo:…:environment:production
+# ================================================================
+begin_case "CI 角色栈 / use_default=true 时 GitHubSubject 是默认格式"
+
+_gh_dir46="${_CASE_DIR}/gh"
+mkdir -p "$_gh_dir46"
+# gh api oidc/sub 响应
+printf '{"use_default":true}' \
+  > "${_gh_dir46}/repos__CurryXuXiaoGang__curryxu__actions__oidc__customization__sub"
+
+set_resp "sts__get_caller_identity" "111111111111"
+set_resp "iam__list_open_id_connect_providers" \
+  "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com"
+# prepare_stack：ci 栈不存在
+set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
+  "Stack with id curryxu-blog-ci does not exist" "1"
+set_resp "cloudformation__deploy" ""
+# stack_output RoleArn（第 2 次 describe-stacks）
+set_resp "cloudformation__describe_stacks__curryxu-blog-ci.2" \
+  "arn:aws:iam::111111111111:role/curryxu-blog-github-deploy"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  FAKE_GH_DIR="$_gh_dir46" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/ci-role.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+assert_called cloudformation deploy \
+  "GitHubSubject=repo:CurryXuXiaoGang/curryxu:environment:production"
+assert_called cloudformation deploy "CAPABILITY_NAMED_IAM"
+assert_contains "$output" "arn:aws:iam::111111111111:role/curryxu-blog-github-deploy"
+
+end_case
+
+# ================================================================
+# 用例 47：CI 角色栈 / use_default=false 时 GitHubSubject 带数字 ID
+# ================================================================
+begin_case "CI 角色栈 / use_default=false 时 GitHubSubject 含数字 ID"
+
+_gh_dir47="${_CASE_DIR}/gh"
+mkdir -p "$_gh_dir47"
+printf '{"use_default":false}' \
+  > "${_gh_dir47}/repos__CurryXuXiaoGang__curryxu__actions__oidc__customization__sub"
+printf '{"owner":{"id":363370841},"id":1234567890}' \
+  > "${_gh_dir47}/repos__CurryXuXiaoGang__curryxu"
+
+set_resp "sts__get_caller_identity" "111111111111"
+set_resp "iam__list_open_id_connect_providers" \
+  "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com"
+set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
+  "Stack with id curryxu-blog-ci does not exist" "1"
+set_resp "cloudformation__deploy" ""
+set_resp "cloudformation__describe_stacks__curryxu-blog-ci.2" \
+  "arn:aws:iam::111111111111:role/curryxu-blog-github-deploy"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  FAKE_GH_DIR="$_gh_dir47" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/ci-role.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+assert_called cloudformation deploy \
+  "GitHubSubject=repo:CurryXuXiaoGang@363370841/curryxu@1234567890:environment:production"
+
+end_case
+
+# ================================================================
+# 用例 48：CI 角色栈 / OIDC 提供商不存在时非 0 且不调用 deploy
+# ================================================================
+begin_case "CI 角色栈 / OIDC 提供商不存在时非 0 且不调用 deploy"
+
+_gh_dir48="${_CASE_DIR}/gh"
+mkdir -p "$_gh_dir48"
+
+set_resp "sts__get_caller_identity" "111111111111"
+# list-open-id-connect-providers 返回 None（JMESPath 过滤结果为空）
+set_resp "iam__list_open_id_connect_providers" "None"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  FAKE_GH_DIR="$_gh_dir48" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/ci-role.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+
+end_case
+
+# ================================================================
 # 结果汇总
 # ================================================================
 printf '\n--- 测试结果：通过 %d / 失败 %d ---\n' "$_PASS" "$_FAIL"

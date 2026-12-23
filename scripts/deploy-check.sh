@@ -27,6 +27,12 @@ echo "--- assert_templates.py ---"
 uv run --with pyyaml==6.0.5 python "${REPO_ROOT}/deploy/tests/assert_templates.py"
 
 # ---------------------------------------------------------------------------
+# 2b. 工作流断言
+# ---------------------------------------------------------------------------
+echo "--- assert_workflow.py ---"
+uv run --with pyyaml==6.0.5 python "${REPO_ROOT}/deploy/tests/assert_workflow.py"
+
+# ---------------------------------------------------------------------------
 # 3. 镜像检查（需要 Docker）
 # ---------------------------------------------------------------------------
 echo "--- check-web-image.sh ---"
@@ -52,11 +58,17 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 6. actionlint（有则运行；Task 9 安装）
+# 6. actionlint（有则运行；优先用 .superpowers/bin/actionlint，其次系统 PATH）
 # ---------------------------------------------------------------------------
-if command -v actionlint >/dev/null 2>&1; then
+ACTIONLINT_CMD=""
+if [ -x "${REPO_ROOT}/.superpowers/bin/actionlint" ]; then
+  ACTIONLINT_CMD="${REPO_ROOT}/.superpowers/bin/actionlint"
+elif command -v actionlint >/dev/null 2>&1; then
+  ACTIONLINT_CMD="actionlint"
+fi
+if [ -n "$ACTIONLINT_CMD" ]; then
   echo "--- actionlint ---"
-  actionlint
+  "$ACTIONLINT_CMD"
 else
   echo "--- actionlint：未安装，跳过 ---"
 fi

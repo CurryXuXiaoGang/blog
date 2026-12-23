@@ -90,3 +90,10 @@ jobs:
           tar xzf gitleaks.tar.gz gitleaks
       - name: gitleaks（git 历史密钥扫描）
         run: ./gitleaks git . --config .gitleaks.toml --redact --no-banner
+      - name: 下载并校验 actionlint v1.7.12
+        run: |
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o actionlint.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tar.gz" | sha256sum -c
+          tar xzf actionlint.tar.gz actionlint
+      - name: actionlint（GitHub Actions 工作流语法检查）
+        run: ./actionlint

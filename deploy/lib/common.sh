@@ -174,6 +174,19 @@ cfn_deploy() {
     --parameter-overrides "$@"
 }
 
+# CAPABILITY_NAMED_IAM 版本（CI 角色栈用；不复制 cfn_deploy，只换 --capabilities）
+cfn_deploy_named_iam() {
+  local stack="$1" template="$2"
+  shift 2
+  aws cloudformation deploy \
+    --stack-name "$stack" \
+    --template-file "$template" \
+    --capabilities CAPABILITY_NAMED_IAM \
+    --no-fail-on-empty-changeset \
+    --tags "Project=${PROJECT_NAME}" \
+    --parameter-overrides "$@"
+}
+
 # ---------------------------------------------------------------- 共用 ALB 只读查询
 
 # 读取「我的秘书」栈的监听器、ALB 信息，设置以下变量供 infra.sh 使用：

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# fake gh — 测试专用假 GitHub CLI
+#
+# 把每次调用的完整参数追加到 $FAKE_LOG；
+# 按 $FAKE_GH_DIR/<path_converted> 返回响应：
+#   路径转换：path 中的 / 换成 __ （双下划线，与 fake aws 约定一致）
+# 对应同名 .rc 文件给出退出码（默认 0）；
+# 没有匹配文件时退出码 99（严格模式）。
+#
+# 仅支持 "gh api <path>" 形式，其他命令严格失败。
+
+set -euo pipefail
+
+FAKE_LOG="${FAKE_LOG:?FAKE_LOG must be set}"
+FAKE_GH_DIR="${FAKE_GH_DIR:?FAKE_GH_DIR must be set}"
+
+# 追加调用日志
+printf 'gh %s\n' "$*" >> "$FAKE_LOG"
+
+# 只处理 "gh api <path>" 形式
+if [ "${1:-}" = "api" ]; then
+    API_PATH="${2:-}"
+    if [ -z "$API_PATH" ]; then
+        printf '[fake-gh 严格模式] gh api 缺少路径参数\n' >&2
+        exit 99
+    fi
+
+    # 路径转换：/ → __
+    key="$(printf '%s' "$API_PATH" | sed 's|/|__|g')"
+
+    RESP_FILE="${FAKE_GH_DIR}/${key}"
+    if [ -f "${RESP_FILE}" ]; then
+        cat "$RESP_FILE"
+        RC_FILE="${RESP_FILE}.rc"
+        if [ -f "$RC_FILE" ]; then
+            rc_val="$(cat "$RC_FILE")"
+            exit "$rc_val"
+        fi
+        exit 0
+    fi
+
+    printf '[fake-gh 严格模式] 没有响应文件: %s (api path: %s)\n' "$key" "$API_PATH" >&2
+    printf '[fake-gh] %s 下现有文件: %s\n' "$FAKE_GH_DIR" "$(ls "$FAKE_GH_DIR" 2>/dev/null | tr '\n' ' ')" >&2
+    exit 99
+fi
+
+printf '[fake-gh 严格模式] 未知命令: gh %s\n' "$*" >&2
+exit 99

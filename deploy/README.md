@@ -199,6 +199,50 @@ deploy/smoke.sh https://staging.curryxu.com
 
 ---
 
+## CI 凭证
+
+博客通过 GitHub OIDC 让 GitHub Actions 扮演一个最小权限 IAM 角色（`curryxu-blog-github-deploy`），无需长期密钥。
+
+### 首次搭建
+
+1. 确认账号里已有 GitHub OIDC 身份提供商（`token.actions.githubusercontent.com`）。
+   如没有，到「IAM → 身份提供商 → 添加提供商」创建：
+   - 类型：OpenID Connect
+   - URL：`https://token.actions.githubusercontent.com`
+   - Audience：`sts.amazonaws.com`
+
+2. 部署 CI 角色栈（需要管理员凭证；`gh` 已登录的情况下运行）：
+
+   ```bash
+   deploy/deploy.sh ci-role
+   ```
+
+   脚本会：
+   - 自动查找账号里的 OIDC 提供商 ARN
+   - 用 `gh api` 判断该仓库的 OIDC `sub` 格式
+   - 部署 `curryxu-blog-ci` 栈（`CAPABILITY_NAMED_IAM`）
+   - 打印要写入 GitHub 的 secrets
+
+3. 把脚本输出的两个值写入 GitHub 仓库的 `production` Environment：
+   - `AWS_ROLE_ARN`：CI 角色的 ARN
+   - `EXPECTED_ACCOUNT_ID`：AWS 账号 ID（防止在错误账号里操作）
+
+### CI 角色权限说明
+
+CI 角色仅授予发布站点所需的最小权限，严格排除以下危险操作：
+
+| 权限类别 | 策略 |
+|---|---|
+| IAM 写操作（Create/Put/Attach/Update/Delete） | 禁止 |
+| 读取密钥内容（`GetSecretValue`） | 禁止 |
+| ELB 写操作 | 禁止（仅允许 Describe*） |
+| 修改 `curryxu-blog-base` 栈 | 禁止 |
+| 修改「我的秘书」任何资源 | 禁止（ECS 操作限定在 `curryxu-blog-web` 服务） |
+
+允许的操作：ECR 登录与推送 `curryxu-blog-web` 镜像、CloudFormation 对 `curryxu-blog-app` 栈的变更集与查询、ECS 任务定义注册与 `curryxu-blog-web` 服务更新、只读 IAM（执行角色 PassRole 与读取）、EC2/ELB Describe*、DescribeSecret。
+
+---
+
 ## 接入共用 ALB 的回退
 
 博客通过在「我的秘书」共用的 HTTPS 443 监听器上增加一条 host-header 规则（优先级 100）和一张 ACM 证书接入。**监听器的默认动作始终指向「我的秘书」的目标组，博客不会修改它。**

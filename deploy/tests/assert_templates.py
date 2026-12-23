@@ -661,6 +661,193 @@ def test_app_arm64_specs_healthcheck():
 
 
 # ---------------------------------------------------------------------------
+# ci.yaml 测试
+# ---------------------------------------------------------------------------
+
+def _load_ci():
+    return load_template('ci')
+
+
+def _get_ci_role(t):
+    """返回模板里唯一的 IAM Role（CI 角色）资源字典。"""
+    roles = resources_by_type(t, 'AWS::IAM::Role')
+    assert roles, 'ci.yaml 里未找到 AWS::IAM::Role 资源'
+    assert len(roles) == 1, \
+        'ci.yaml 里应只有一个 IAM Role，实际 {} 个：{}'.format(len(roles), list(roles.keys()))
+    return list(roles.values())[0]
+
+
+def _get_all_statements(role):
+    """从角色内联策略中取所有 Statement 列表。"""
+    stmts = []
+    for policy in role.get('Properties', {}).get('Policies', []):
+        stmts.extend(policy.get('PolicyDocument', {}).get('Statement', []))
+    return stmts
+
+
+def _all_actions_flat(stmts):
+    """把所有 Statement 里的 Action 展开成扁平列表（全大写）。"""
+    actions = []
+    for s in stmts:
+        a = s.get('Action', [])
+        if isinstance(a, str):
+            a = [a]
+        actions.extend(a)
+    return [x.upper() for x in actions]
+
+
+@register('密钥只存在于密钥服务与运行时 / CI 角色没有 IAM 写与读密钥内容的权限')
+def test_ci_no_iam_write_no_get_secret():
+    t = _load_ci()
+    role = _get_ci_role(t)
+    stmts = _get_all_statements(role)
+    all_actions = _all_actions_flat(stmts)
+
+    # 1. 没有 iam:Create/Put/Attach/Update/Delete 动作
+    forbidden_prefixes = [
+        'IAM:CREATE', 'IAM:PUT', 'IAM:ATTACH', 'IAM:UPDATE', 'IAM:DELETE',
+    ]
+    for action in all_actions:
+        for pfx in forbidden_prefixes:
+            assert not action.startswith(pfx), \
+                'ci.yaml 策略包含禁止的 IAM 写动作 {}（前缀 {}）'.format(action, pfx)
+
+    # 2. 没有 secretsmanager:GetSecretValue
+    assert 'SECRETSMANAGER:GETSECRETVALUE' not in all_actions, \
+        'ci.yaml 策略包含 secretsmanager:GetSecretValue'
+
+    # 3. 没有以 elasticloadbalancing: 开头的写动作（Describe* 除外）
+    for action in all_actions:
+        if action.startswith('ELASTICLOADBALANCING:') and not action.startswith('ELASTICLOADBALANCING:DESCRIBE'):
+            raise AssertionError(
+                'ci.yaml 策略包含 ELB 写动作 {}（只允许 Describe*）'.format(action))
+
+    # 4. 没有对 curryxu-blog-base 的 UpdateStack 或 CreateChangeSet
+    for s in stmts:
+        a = s.get('Action', [])
+        if isinstance(a, str):
+            a = [a]
+        a_upper = [x.upper() for x in a]
+        if 'CLOUDFORMATION:UPDATESTACK' in a_upper or 'CLOUDFORMATION:CREATECHANGESET' in a_upper:
+            resources = s.get('Resource', [])
+            if isinstance(resources, str):
+                resources = [resources]
+            for r in resources:
+                r_str = str(r)
+                assert 'curryxu-blog-base' not in r_str, \
+                    'UpdateStack/CreateChangeSet 不应包含 curryxu-blog-base 栈资源：{}'.format(r_str)
+
+    # 5. 没有 ECS 服务写动作（UpdateService）资源为 *
+    write_service_actions = {
+        'ECS:UPDATESERVICE', 'ECS:DELETESERVICE', 'ECS:STOPSERVICEDEPLOYMENT',
+    }
+    for s in stmts:
+        a = s.get('Action', [])
+        if isinstance(a, str):
+            a = [a]
+        a_upper = set(x.upper() for x in a)
+        if a_upper & write_service_actions:
+            resources = s.get('Resource', [])
+            if isinstance(resources, str):
+                resources = [resources]
+            for r in resources:
+                assert r != '*', \
+                    'ECS 服务写动作不应使用 Resource: * （实际：{}）'.format(a)
+
+
+@register('密钥只存在于密钥服务与运行时 / CI 角色 PassRole 只限执行角色')
+def test_ci_passrole_limited():
+    t = _load_ci()
+    role = _get_ci_role(t)
+    stmts = _get_all_statements(role)
+
+    passrole_stmts = []
+    for s in stmts:
+        a = s.get('Action', [])
+        if isinstance(a, str):
+            a = [a]
+        if any(x.upper() == 'IAM:PASSROLE' for x in a):
+            passrole_stmts.append(s)
+
+    assert passrole_stmts, 'ci.yaml 策略里未找到 iam:PassRole 语句'
+    assert len(passrole_stmts) == 1, \
+        '期望 1 条 PassRole 语句，实际 {} 条'.format(len(passrole_stmts))
+
+    s = passrole_stmts[0]
+    resources = s.get('Resource', [])
+    if isinstance(resources, str):
+        resources = [resources]
+
+    # 资源不能是 *
+    assert resources != ['*'] and resources != '*', \
+        'iam:PassRole 资源不应为 *'
+
+    # 资源应为 ImportValue curryxu-blog-base-ExecutionRoleArn
+    expected_import = {'Fn::ImportValue': 'curryxu-blog-base-ExecutionRoleArn'}
+    has_import = any(r == expected_import for r in resources)
+    assert has_import, \
+        'iam:PassRole 资源应含 ImportValue curryxu-blog-base-ExecutionRoleArn，实际：{}'.format(resources)
+
+    # 条件 iam:PassedToService = ecs-tasks.amazonaws.com
+    cond = s.get('Condition', {})
+    passed_to = None
+    for cond_op in cond.values():
+        if isinstance(cond_op, dict):
+            passed_to = cond_op.get('iam:PassedToService')
+    assert passed_to == 'ecs-tasks.amazonaws.com', \
+        'PassRole 条件 iam:PassedToService 应为 ecs-tasks.amazonaws.com，实际：{}'.format(passed_to)
+
+
+@register('密钥只存在于密钥服务与运行时 / CI 角色信任策略 sub 和 aud 正确')
+def test_ci_trust_policy_conditions():
+    t = _load_ci()
+    role = _get_ci_role(t)
+    props = role.get('Properties', {})
+
+    assume_doc = props.get('AssumeRolePolicyDocument', {})
+    stmts = assume_doc.get('Statement', [])
+    assert stmts, '信任策略里没有 Statement'
+
+    oidc_stmts = [
+        s for s in stmts
+        if s.get('Action') == 'sts:AssumeRoleWithWebIdentity'
+    ]
+    assert oidc_stmts, '信任策略里未找到 sts:AssumeRoleWithWebIdentity 语句'
+
+    s = oidc_stmts[0]
+    cond = s.get('Condition', {})
+
+    # aud = sts.amazonaws.com
+    string_equals = cond.get('StringEquals', {})
+    aud = string_equals.get('token.actions.githubusercontent.com:aud')
+    assert aud == 'sts.amazonaws.com', \
+        '信任策略 aud 应为 sts.amazonaws.com，实际：{}'.format(aud)
+
+    # sub = Ref GitHubSubject
+    sub = string_equals.get('token.actions.githubusercontent.com:sub')
+    assert sub == {'Ref': 'GitHubSubject'}, \
+        '信任策略 sub 应为 Ref GitHubSubject，实际：{}'.format(sub)
+
+    # Principal.Federated = Ref GitHubOidcProviderArn
+    principal = s.get('Principal', {})
+    federated = principal.get('Federated')
+    assert federated == {'Ref': 'GitHubOidcProviderArn'}, \
+        '信任策略 Principal.Federated 应为 Ref GitHubOidcProviderArn，实际：{}'.format(federated)
+
+
+@register('（支撑）ci.yaml 参数与输出')
+def test_ci_parameters_and_outputs():
+    t = _load_ci()
+    params = t.get('Parameters', {})
+    assert 'ProjectName' in params, 'ci.yaml 缺少 ProjectName 参数'
+    assert 'GitHubOidcProviderArn' in params, 'ci.yaml 缺少 GitHubOidcProviderArn 参数'
+    assert 'GitHubSubject' in params, 'ci.yaml 缺少 GitHubSubject 参数'
+
+    outputs = t.get('Outputs', {})
+    assert 'RoleArn' in outputs, 'ci.yaml 缺少 RoleArn 输出'
+
+
+# ---------------------------------------------------------------------------
 # 运行器
 # ---------------------------------------------------------------------------
 
