@@ -23,6 +23,8 @@
 
 ## Decisions
 
+G1（2026-12-23）：owner 在 Orca 聊天里批准了 D1（「在 deploy/cfn/app.yaml 的任务定义环境变量里显式设 HOSTNAME=0.0.0.0」）并同意这次修复的 G1，协调者据此指示规划写完直接提交批准。D2 至 D5 是规划时 Agent 自定的实现细节，owner 批准时尚未逐条阅读，仍标「Agent 自定」，留给 verify 阶段与 owner 复核；D6 来自协调者指令。没有偏离基线。
+
 - **D1 在 `deploy/cfn/app.yaml` 的 web 容器 `Environment` 里加 `HOSTNAME=0.0.0.0`** —— 备选：(a) Dockerfile 的 `CMD` 改成 `sh -c 'HOSTNAME=0.0.0.0 exec node server.js'`；(b) 把容器健康检查改成访问主机名 —— 理由：owner 指定做法；改动只有一行，直接对准覆盖发生的地方，不动镜像，也不放松健康检查 —— 来源：人确认（owner 2026-12-23，Orca 聊天） —— 依据：arch.md §1 计算（ECS on Fargate）、§8 发布。
 - **D2 值写成模板里的字面量 `0.0.0.0`，不做成参数** —— 备选：加参数 `WebListenHost` —— 理由：它不是部署时要调的旋钮；加参数就得同步改 `release.sh`、`rollback.sh` 的显式传参和 `deploy/tests/run.sh` 的响应序列，扩大改动面 —— 来源：Agent 自定 —— 依据：arch.md §4「依赖要锁版本」同类的最小改动原则（无直接条款）。
 - **D3 保留 Dockerfile 的 `ENV HOSTNAME=0.0.0.0` 与健康检查命令不变** —— 备选：删掉镜像里的 ENV —— 理由：本机运行、`make e2e`（`next start`）与镜像检查仍依赖镜像默认值；健康检查访问 127.0.0.1 是对的，错的是监听地址 —— 来源：Agent 自定 —— 依据：arch.md §2。
