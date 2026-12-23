@@ -65,8 +65,8 @@ G1（2026-12-22）：owner 看过规划汇报（含共用 ALB 的风险与回退
 - 0.25 vCPU / 0.5 GB 是 Fargate 的最小规格；owner 要求「能跑起来的最小规格」，容量假设是并发低于 50（arch.md §6）；
 - 站点的负载很轻：首页静态；登录、注册只是表单与带 15 秒超时的认证服务调用；账号页服务端渲染一次；没有数据库、没有图片优化、没有大依赖；
 - **设计时没有实测数据**（不能部署）。所以把规格做成参数 `WebCpu`、`WebMemory`（默认 `'256'`、`'512'`），并让 `scripts/check-web-image.sh` 在 apply 阶段做**资源探测**：容器加 `--memory=512m --cpus=0.25`，并发 10 路、共 200 个请求打 `/`、`/login`、`/register`、`/healthz`，要求全部 200、没有被 OOM 杀掉、`docker stats` 采样的内存峰值低于 410 MB（512 MB 的 80%），并把实测数字打印出来记入 verification.md；
-- **升级路径**：探测不过，或上线一周内 `MemoryUtilization` 峰值超过 80%、出现 `OutOfMemoryError` 停止原因，先改 `WebMemory` 为 `'1024'`（0.25 vCPU / 1 GB，约 10.6 美元/月）；`CpuUtilization` 持续超过 70% 或首页响应明显变慢，再改 `WebCpu` 为 `'512'`（0.5 vCPU / 1 GB，约 18 美元/月）；两个指标各有一条告警（D13）；
-- 其余：滚动发布最小健康比例 100%、最大 200%，新任务通过健康检查才替换旧任务；断路器开启并回滚；启动较慢，健康检查宽限期 90 秒；任务放在**共用 ALB 所在的两个子网**，带公网 IP（不建 NAT 网关，省每月约 40 美元），安全组只放行 ALB 到 3000 端口；要扩就改 `WebDesiredCount`；`worker` 不部署——还没有代码。
+- **升级路径**：探测不过，或上线一周内 `MemoryUtilization` 峰值超过 80%、出现 `OutOfMemoryError` 停止原因，先改 `WebMemory` 为 `'1024'`（0.25 vCPU / 1 GB，约 10.6 美元/月）；`CPUUtilization` 持续超过 70% 或首页响应明显变慢，再改 `WebCpu` 为 `'512'`（0.5 vCPU / 1 GB，约 18 美元/月）；两个指标各有一条告警（D13）；
+- 其余：滚动发布最小健康比例 100%、最大 200%，新任务通过健康检查才替换旧任务；断路器开启并回滚；启动较慢，健康检查宽限期 90 秒；任务放在**共用 ALB 所在的两个子网**，带公网 IP（不建 NAT 网关，省每月约 40 美元），安全组只放行 ALB 到 3000 端口；要扩就改 `app.yaml` 里 `WebDesiredCount` 的默认值再发布（一次性的用本机的 `WEB_DESIRED_COUNT`，见 README），`release.sh` 每次都显式传入模板默认值（D9）；`worker` 不部署——还没有代码。
 —— 来源：人确认（owner 2026-12-22；规格最小化由 owner 要求，具体数值与依据原为 Agent 自定）—— 依据：arch.md §1「计算」、§6「容量假设」「可用性 99.5%」。
 
 **D7 后端与数据库本 change 不部署** —— 备选：照上一版同时部署（+约 36 美元/月）—— 理由：站点现在不调用后端，后端没有业务接口、没有调用方；owner 2026-12-22 决定等第一个用到后端的 change 再部署；因此本 change 不建后端镜像仓库、后端服务、迁移任务、数据库安全组、数据库密钥，发布也没有迁移步骤；上线时的做法见 D8 —— 来源：人确认（owner 2026-12-22）—— 依据：arch.md §1「数据库」（延后）、§8「迁移先于应用部署」（届时执行）。
@@ -80,7 +80,7 @@ G1（2026-12-22）：owner 看过规划汇报（含共用 ALB 的风险与回退
 - **成本**：共用实例 0 新增；后端 0.25 vCPU / 0.5 GB 约 9 美元 + 任务 IPv4 3.65 美元，约 12.7 美元/月。
 —— 来源：人确认（owner 2026-12-22；共用由 owner 决定，细节原为 Agent 自定） —— 依据：arch.md §1「数据库」、§3「数据库约定」、§8。
 
-**D9 发布一段式：推送镜像 → 部署 app 栈 → 等服务稳定 → 冒烟** —— 备选：沿用两段式（后端上线再加）—— 理由：没有迁移就没有必要先换迁移标签。`release.sh` 的顺序：构建并推送镜像（标签 = git 短 SHA，工作区有改动带 `-dirty-<哈希>`；标签已在仓库就跳过构建）；部署 app 栈（新 `WebImageTag`）；`ecs wait services-stable` 并确认主部署是这次的任务定义；冒烟由调用方运行。镜像构建失败时不更新任何栈 —— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §8「发布」。
+**D9 发布一段式：推送镜像 → 部署 app 栈 → 等服务稳定 → 冒烟** —— 备选：沿用两段式（后端上线再加）—— 理由：没有迁移就没有必要先换迁移标签。`release.sh` 的顺序：构建并推送镜像（标签 = git 短 SHA，工作区有改动带 `-dirty-<哈希>`；标签已在仓库就跳过构建）；部署 app 栈（新 `WebImageTag`，并把 `app.yaml` 里 `WebCpu`、`WebMemory`、`SiteOrigin`、`AuthApiBaseUrl`、`TrustedProxyHops`、`WebDesiredCount` 的默认值显式传入——`aws cloudformation deploy` 更新已有栈时会沿用没传的参数的旧值，不显式传的话，改模板默认值再发布不会生效；verify #1 的 W2 之后补）；`ecs wait services-stable` 并确认主部署是这次的任务定义；冒烟由调用方运行。镜像构建失败时不更新任何栈 —— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §8「发布」。
 
 **D10 秘密与配置：敏感值只有一个，放 Secrets Manager 并注入任务；非敏感配置写在任务定义的环境变量里，不放 SSM** —— 备选：非敏感配置放 SSM Parameter Store（arch.md 原写法）；敏感值也放 SSM SecureString（免费，省 0.40 美元/月，但偏离 arch.md §7「密钥放 Secrets Manager」）—— 理由：
 - 敏感：`curryxu-blog/auth-service-key`（`AUTH_API_SERVICE_KEY`，由 owner 本机文件经 `secrets.sh` 上传，值不经过 CloudFormation），用 ECS 的 `Secrets` 注入；执行角色只被授权读 `curryxu-blog/*` 前缀；站点不带 `NEXT_PUBLIC_` 前缀，浏览器拿不到。没有数据库口令、没有 `DATABASE_URL`。
@@ -92,7 +92,7 @@ G1（2026-12-22）：owner 看过规划汇报（含共用 ALB 的风险与回退
 
 **D12 站点新增 `/healthz` 与 HSTS 响应头，并保证重定向地址使用公开域名** —— 备选：HSTS 放在 ALB 监听器属性里（共用 ALB，不能改）；用 `/` 当健康检查 —— 理由：`app/healthz/route.ts` 返回 `{"status":"ok"}` 与 `Cache-Control: no-store`，不读认证服务、不读会话，所以「我的秘书」宕机不会让站点被判不健康（BR-10）；HSTS 写在 `next.config.ts` 的 `headers()`，值 `max-age=31536000`，**不加 `includeSubDomains` 和 `preload`**——`curryxu.com` 的根域名与其他子域名属于别的项目；`proxy.ts` 用 `new URL(location, request.url)` 生成重定向地址，站点在 ALB 后面，`request.url` 的主机与协议是否正确**只有真实容器才能证明**——镜像检查脚本带 `Host`、`X-Forwarded-Host`、`X-Forwarded-Proto` 请求 `/account`，断言 `Location` 以 `https://blog.curryxu.com/login?next=%2Faccount` 开头；不满足时的最小修复是在 `proxy.ts` 里用 `SITE_ORIGIN` 构造重定向地址（plan 的 Task 2 写成条件步骤）—— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §7「全程 HTTPS，开启 HSTS」、§8「健康检查」、prod.md BR-10。
 
-**D13 日志、告警与预算** —— 备选：另建 SNS 主题；不建预算；账号整体预算（上一版的 80）—— 理由：日志组 `/ecs/curryxu-blog/web` 保留 14 天；四条告警发到「我的秘书」的告警主题：博客目标组不健康主机数 ≥ 1、博客目标组 5xx 5 分钟内 ≥ 10、服务 `MemoryUtilization` 持续超过 80%、`CpuUtilization` 持续超过 70%（后两条服务于 D6 的规格评估）；预算 `curryxu-blog-monthly`，上限参数 `BUDGET_LIMIT_USD` **默认 20（owner 2026-12-22 指定：只统计博客）**，实际超 80% 或预测超 100% 发邮件。**只统计博客的办法**：预算带成本筛选 `TagKeyValue = user:Project$curryxu-blog`，博客的资源都打标签 `Project=curryxu-blog`（栈标签、`secrets.sh` 的 `--tags`、ECS 服务 `PropagateTags: SERVICE`）。**owner 要在「账单与成本管理 → 成本分配标签」里激活用户定义的标签 `Project`**（「我的秘书」的栈也用这个键，值是 `mysecretary`，激活后互不影响；激活后最长 24 小时开始统计，只统计激活之后的费用）。`infra.sh` 部署前用 `ce list-cost-allocation-tags` 查它是否已激活：没激活就提示并以 `CreateBudget=false` 部署其余资源，激活后重跑 `deploy/deploy.sh infra` 再建预算（不在未激活时建带标签筛选的预算，那种行为没有验证过）。**统计口径的局限**：按标签只能统计能打标签的资源——Fargate 任务、密钥、日志组、ECR、告警；任务的公网 IPv4（约 3.65）与共用的 ALB 不能按标签归到博客，不在这条预算里。博客可统计的部分估算约 10 美元（D20），上限 20 留了一倍的余量；账号整体的花费仍由「我的秘书」已有的 `mysecretary-monthly` 看。博客访问记录会写进「我的秘书」ALB 的访问日志桶（保留 30 天）——博客因此不必另开访问日志，也要知道访客 IP 会进这个桶 —— 来源：人确认（owner 2026-12-22；预算 20 与只统计博客由 owner 指定，其余原为 Agent 自定） —— 依据：arch.md §8「日志」「告警」、§6「月度 AWS 成本」。
+**D13 日志、告警与预算** —— 备选：另建 SNS 主题；不建预算；账号整体预算（上一版的 80）—— 理由：日志组 `/ecs/curryxu-blog/web` 保留 14 天；四条告警发到「我的秘书」的告警主题：博客目标组不健康主机数 ≥ 1、博客目标组 5xx 5 分钟内 ≥ 10、服务 `MemoryUtilization` 持续超过 80%、`CPUUtilization` 持续超过 70%（后两条服务于 D6 的规格评估；指标名大小写敏感，`CPUUtilization` 才是 `AWS/ECS` 的指标名，模板断言有允许名单）。**5xx 用 5 分钟计数而不是 arch.md §8 写的「5xx 比例」，这是对基线措辞的有意取舍（Agent 自定，verify #1 的 S8 之后补记，待 owner 确认）**：容量假设是并发低于 50，请求很少时一次 5xx 就能让比例到 100%，计数 ≥ 10 更稳；计数告警的清单经 G1 批准；预算 `curryxu-blog-monthly`，上限参数 `BUDGET_LIMIT_USD` **默认 20（owner 2026-12-22 指定：只统计博客）**，实际超 80% 或预测超 100% 发邮件。**只统计博客的办法**：预算带成本筛选 `TagKeyValue = user:Project$curryxu-blog`，博客的资源都打标签 `Project=curryxu-blog`（栈标签、`secrets.sh` 的 `--tags`、ECS 服务 `PropagateTags: SERVICE`）。**owner 要在「账单与成本管理 → 成本分配标签」里激活用户定义的标签 `Project`**（「我的秘书」的栈也用这个键，值是 `mysecretary`，激活后互不影响；激活后最长 24 小时开始统计，只统计激活之后的费用）。`infra.sh` 部署前用 `ce list-cost-allocation-tags` 查它是否已激活：没激活就提示并以 `CreateBudget=false` 部署其余资源，激活后重跑 `deploy/deploy.sh infra` 再建预算（不在未激活时建带标签筛选的预算，那种行为没有验证过）。**统计口径的局限**：按标签只能统计能打标签的资源——Fargate 任务、密钥、日志组、ECR、告警；任务的公网 IPv4（约 3.65）与共用的 ALB 不能按标签归到博客，不在这条预算里。博客可统计的部分估算约 10 美元（D20），上限 20 留了一倍的余量；账号整体的花费仍由「我的秘书」已有的 `mysecretary-monthly` 看。博客访问记录会写进「我的秘书」ALB 的访问日志桶（保留 30 天）——博客因此不必另开访问日志，也要知道访客 IP 会进这个桶 —— 来源：人确认（owner 2026-12-22；预算 20 与只统计博客由 owner 指定，其余原为 Agent 自定） —— 依据：arch.md §8「日志」「告警」、§6「月度 AWS 成本」。
 
 **D14 部署在哪里执行，owner 要准备什么** —— 备选：全部走 GitHub Actions；全部走本机 —— 理由：
 - **首次**（base 栈、密钥、ci 栈、第一次 app 发布）：owner 在本机用管理员凭证运行 `deploy/deploy.sh all`，需要能连 AWS API 的网络（公司网络出现 SSL 错误就换手机热点）；
@@ -101,11 +101,11 @@ G1（2026-12-22）：owner 看过规划汇报（含共用 ALB 的风险与回退
 - **应急**：`deploy/release.sh`、`deploy/rollback.sh` 也能在本机运行；
 - 注册 → 登录 → 注销需要真实收验证邮件，**不自动化**，由 owner 在能连的网络上手工做（tasks 的 Workflow follow-up）。
 
-owner 要准备：AWS 管理员凭证；在账单里激活成本分配标签 `Project`（D13）；`deploy/deploy.local.env`（预算邮箱、预算上限 20、期望的账号 ID）；`deploy/auth-service-key.local`（`openssl rand -hex 32` 生成，先加进「我的秘书」的 `auth.trusted_client_ip_keys` 并上传、重启它）；GitHub 里建 `production` Environment（必需审批人、仅限 `main`）并写入 `AWS_ROLE_ARN`、`EXPECTED_ACCOUNT_ID` —— 来源：人确认（owner 2026-12-22；方法照「我的秘书」由 owner 要求，其余原为 Agent 自定）—— 依据：arch.md §8「发布」、§7「GitHub Actions 用 OIDC，不放长期密钥」。
+owner 要准备：AWS 管理员凭证；在账单里激活成本分配标签 `Project`（D13）；`deploy/deploy.local.env`（预算邮箱、预算上限 20、期望的账号 ID）；`deploy/auth-service-key.local`（`openssl rand -hex 32` 生成，先加进「我的秘书」的 `auth.trusted_client_ip_keys` 并上传、重启它）；GitHub 里建 `production` Environment（必需审批人、仅限 `main`；建法与私有仓库的退路见 README「CI 凭证」）并写入 `AWS_ROLE_ARN`、`EXPECTED_ACCOUNT_ID` —— 来源：人确认（owner 2026-12-22；方法照「我的秘书」由 owner 要求，其余原为 Agent 自定）—— 依据：arch.md §8「发布」、§7「GitHub Actions 用 OIDC，不放长期密钥」。
 
-**D15 CI 的 AWS 权限：一个 OIDC 角色 `curryxu-blog-github-deploy`，无 IAM 写、不能读密钥内容、不能改 base 栈、不能碰「我的秘书」的监听器** —— 备选：给管理员权限 —— 理由：只允许：登录并推送 `curryxu-blog-web` 仓库；对 `curryxu-blog-app` 栈创建变更集并执行、读 `curryxu-blog-base` 与 `curryxu-blog-app` 的状态与输出；ECS 的任务定义注册与注销、`mysecretary` 集群里服务 `curryxu-blog-web` 的更新与读取、任务定义与服务的标签；把 base 导出的执行角色传给 ECS（`PassRole`，限定 `ecs-tasks.amazonaws.com`）；读 VPC、子网、安全组、目标组；`DescribeSecret`。信任策略只接受本仓库、`production` Environment 的任务；`sub` 声明的格式以 `gh api repos/CurryXuXiaoGang/curryxu/actions/oidc/customization/sub` 的实际返回为准（`ci-role.sh` 用 `gh` 取值后渲染）。「我的秘书」README 记录了权限清单要同时对照 CloudTrail 与 CloudFormation 资源处理器声明的权限，否则会出现 `ecs:TagResource` 这类隐含权限缺失；本设计按那份清单预先写入，**首次真实发布仍可能因遗漏被拒**，由管理员补（Risks）—— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §7「IAM 按最小权限」。
+**D15 CI 的 AWS 权限：一个 OIDC 角色 `curryxu-blog-github-deploy`，无 IAM 写、不能读密钥内容、不能改 base 栈、不能碰「我的秘书」的监听器** —— 备选：给管理员权限 —— 理由：只允许：登录并推送 `curryxu-blog-web` 仓库；对 `curryxu-blog-app` 栈创建变更集并执行、读 `curryxu-blog-base` 与 `curryxu-blog-app` 的状态与输出；ECS 的任务定义注册与注销、`mysecretary` 集群里服务 `curryxu-blog-web` 的更新与读取、任务定义与服务的标签；把 base 导出的执行角色传给 ECS（`PassRole`，限定 `ecs-tasks.amazonaws.com`）；读 VPC、子网、安全组、目标组；`DescribeSecret`。信任策略只接受本仓库、`production` Environment 的任务；`sub` 用带账号与仓库数字 ID 的不可变格式 `repo:CurryXuXiaoGang@<账号 ID>/curryxu@<仓库 ID>:environment:production`，与「我的秘书」的 CI 角色一致，仓库改名或转让不会让信任漂移（`ci-role.sh` 用 `gh api repos/CurryXuXiaoGang/curryxu` 取 ID 后渲染；原为按 `customization/sub` 的 `use_default` 在按名字与数字 ID 两种格式间选，verify #1 的 S4 经 owner 2026-12-23 批准后改。GitHub 对 2026-07-15 之后创建的仓库默认签发不可变格式的 `sub`，按名字的信任会对不上）。「我的秘书」README 记录了权限清单要同时对照 CloudTrail 与 CloudFormation 资源处理器声明的权限，否则会出现 `ecs:TagResource` 这类隐含权限缺失；本设计按那份清单预先写入，**首次真实发布仍可能因遗漏被拒**，由管理员补（Risks）—— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §7「IAM 按最小权限」。
 
-**D16 回滚：`deploy/rollback.sh <标签>` 把站点切回指定版本** —— 备选：回退提交让流水线重发（更慢，也是备用路径）—— 理由：镜像标签不可变且保留最近 10 个，回滚就是用旧标签重新部署 app 栈（其余参数沿用现值），先检查镜像在仓库里，不在就非 0 退出且不改线上；新版本起不来时断路器已自动回滚；本 change 没有数据库，不涉及迁移 —— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §8「回滚」。
+**D16 回滚：`deploy/rollback.sh <标签>` 把站点切回指定版本** —— 备选：回退提交让流水线重发（更慢，也是备用路径）—— 理由：镜像标签不可变且保留最近 10 个，回滚就是用旧标签重新部署 app 栈（其余参数从现有栈读出并显式传入，所以只换镜像、不会把线上规格改回模板里的值），先检查镜像在仓库里，不在就非 0 退出且不改线上；新版本起不来时断路器已自动回滚；本 change 没有数据库，不涉及迁移 —— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §8「回滚」。
 
 **D17 `deploy/` 目录结构与测试工具** —— 备选：脚本放 `scripts/`、模板放 `infra/` —— 理由：照「我的秘书」，一个目录自成一体：
 ```
@@ -147,11 +147,11 @@ deploy/
 
 预算只统计带标签 `Project=curryxu-blog` 的资源（D13）：Fargate 9.0 + 密钥 0.4 + 日志 0.3 + 告警 ≤ 0.4 + ECR 0.1 约 10 美元，在上限 20 之内；任务的公网 IPv4 3.65 与共用 ALB 不在这条预算里。更省的选项（均未采纳）：Fargate Spot 约 −6 美元（价格未核实；要独立集群并给集群加容量提供者，任务可能被回收造成数分钟中断）；用 SSM SecureString 代替 Secrets Manager 约 −0.4（偏离 arch.md §7）；不建博客自己的预算约 −0.6（由「我的秘书」的账号级预算覆盖）。后端上线时再加约 12.7（D8）—— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §6「月度 AWS 成本」、遗留事项「月度成本上限」。
 
-**D21 `TRUSTED_PROXY_HOPS=1`，并写进模板与断言** —— 备选：靠代码默认值 —— 理由：站点前只有一层 ALB；ALB 会把连接对端的地址追加到 `X-Forwarded-For` 末尾，取倒数第 1 项即真实访客地址，访客自带的前几项不会被采信；写成显式环境变量并由模板断言守住，**以后前面再加一层代理（如 CloudFront）必须同步改成 2**；密钥配对：站点的 `AUTH_API_SERVICE_KEY` 必须在「我的秘书」`auth.trusted_client_ip_keys` 里，没配对时站点退回按它自己的出口地址限流（不报错），所以上线后用 specs 里「伪造的转发头不改变限流归属」验收 —— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §7「调用时转发访客自己的来源地址」，「我的秘书」README「博客服务器的访客 IP 通道」。
+**D21 `TRUSTED_PROXY_HOPS=1`，并写进模板与断言** —— 备选：靠代码默认值 —— 理由：站点前只有一层 ALB；ALB 会把连接对端的地址追加到 `X-Forwarded-For` 末尾，取倒数第 1 项即真实访客地址，访客自带的前几项不会被采信；写成显式环境变量并由模板断言守住，**以后前面再加一层代理（如 CloudFront）必须同步改成 2**（改 `app.yaml` 的默认值再 `release`；`release.sh` 显式传入后才真正生效，见 D9）；密钥配对：站点的 `AUTH_API_SERVICE_KEY` 必须在「我的秘书」`auth.trusted_client_ip_keys` 里，没配对时站点退回按它自己的出口地址限流（不报错），所以上线后用 specs 里「伪造的转发头不改变限流归属」验收 —— 来源：人确认（owner 2026-12-22；原为 Agent 自定）—— 依据：arch.md §7「调用时转发访客自己的来源地址」，「我的秘书」README「博客服务器的访客 IP 通道」。
 
 **D22 接入共用 ALB 的方式，对「我的秘书」（含支付宝回调）的影响，与回退办法** —— 备选：给博客单建 ALB（D4 的上一版）—— 理由：
 
-**接入方式**：博客 base 栈新增 `AWS::ElasticLoadBalancingV2::TargetGroup`（博客自己的）、`ListenerRule`（条件只有主机名 `blog.curryxu.com`，动作转发到博客目标组，优先级参数 `ListenerRulePriority` 默认 100）、`ListenerCertificate`（把博客的 ACM 证书加到 443 监听器的证书列表，默认证书不动）、Route 53 A 别名指向 ALB。监听器 ARN、ALB 安全组 ID、ALB 的 DNS 名与托管区 ID、VPC、ALB 所在的两个子网、集群名、告警主题全部作为**参数**传入，由 `infra.sh` 只读查询：
+**接入方式**：博客 base 栈新增 `AWS::ElasticLoadBalancingV2::TargetGroup`（博客自己的）、`ListenerRule`（条件只有主机名 `blog.curryxu.com`，动作转发到博客目标组，优先级参数 `ListenerRulePriority` 默认 100：`infra.sh` 确认无冲突后传入，已有栈沿用栈里的值；**没有配置项**——共用监听器现在没有任何规则，冲突是不该出现的异常，`infra.sh` 停下来并提示用 `describe-rules` 查占用者、由 owner 决定新值再改脚本里的默认值，而不是留一个从没被读取的开关，Agent 自定，verify #1 的 W3 之后补记）、`ListenerCertificate`（把博客的 ACM 证书加到 443 监听器的证书列表，默认证书不动）、Route 53 A 别名指向 ALB。监听器 ARN、ALB 安全组 ID、ALB 的 DNS 名与托管区 ID、VPC、ALB 所在的两个子网、集群名、告警主题全部作为**参数**传入，由 `infra.sh` 只读查询：
 - 监听器与 ALB 安全组：`describe-stack-resource mysecretary-base` 的 `HttpsListener`、`AlbSecurityGroup`、`LoadBalancer`；
 - ALB 的 DNS 名、托管区、VPC、子网：`elbv2 describe-load-balancers`；
 - 集群名、告警主题、它的目标组：`mysecretary-base` 栈的输出。
@@ -164,7 +164,7 @@ deploy/
 3. **配置**：不改监听器的 TLS 策略、默认动作、80 监听器的 301、安全组、访问日志。
 4. **容量**：规则、目标组、证书的数量远低于配额（默认：每监听器规则 100、每 ALB 目标组 100、每监听器证书 25，施工前复核）；博客流量极小，不改变 ALB 的计费方式。
 5. **变更风险**：这些是对监听器的写操作，只由 owner 用管理员凭证从本机执行（base 栈），CI 的角色没有；`infra.sh` 在部署前后各读一次监听器的默认动作、证书列表、规则列表，并检查「我的秘书」目标组的健康目标数，默认动作的目标组变了就停止并提示回退。
-6. **反向影响**：「我的秘书」删除它的 base 栈（`teardown.sh`）时，因为集群里有博客服务、ALB 安全组被博客的任务安全组引用，会**删除失败**——这是保护，要先删博客的栈；它的栈更新默认证书不影响博客的附加证书；它的 ALB 若被重建（新 ARN），要重新运行 `infra.sh` 更新参数；它改了 80 监听器的 301，博客冒烟的 `http-redirect` 会发现。
+6. **反向影响**：「我的秘书」删除它的 base 栈（`teardown.sh`）时，因为集群里有博客服务、ALB 安全组被博客的任务安全组引用，会**删除失败**——但 CloudFormation 的删除不是原子的，失败之前 ALB、数据库（留快照）、DNS 等可能已经被删，所以不能当成保护：关闭「我的秘书」之前，先按顺序删博客的栈；它的栈更新默认证书不影响博客的附加证书；它的 ALB 若被重建（新 ARN），要重新运行 `infra.sh` 更新参数；它改了 80 监听器的 301，博客冒烟的 `http-redirect` 会发现。
 7. **访问日志**：博客请求会进它的 ALB 访问日志桶（保留 30 天），含访客 IP。
 
 **回退办法**：
@@ -205,8 +205,8 @@ deploy/
 | arch.md §7 全程 HTTPS、HSTS | 共用 ALB 的 80 → 443 重定向与 TLS 1.3 策略；应用返回 HSTS（D12、D22） | 否 |
 | arch.md §7 密钥不进仓库与镜像；IAM 最小权限；CORS | 密钥只经密钥服务与运行时注入；CI 角色无 IAM 写、无法改共用 ALB（D10、D15）；没有浏览器直连后端，CORS 不适用 | 否 |
 | arch.md §8 环境：本地加生产 | 只建生产环境 | 否 |
-| arch.md §8 发布：PR 过 `make check`，合并后构建推送，手动批准部署，迁移先于应用 | `deploy.yml` 先 `make check`，`production` Environment 必需审批后发布（D9、D14）；没有迁移 | 否（若仓库为私有且账号不支持必需审批，退化为仅限 `main` 加手动触发，见 Open Questions） |
-| arch.md §8 回滚、日志、告警、健康检查 | D16、D13、D12 | 否（队列、SES、数据库告警不适用） |
+| arch.md §8 发布：PR 过 `make check`，合并后构建推送，手动批准部署，迁移先于应用 | `deploy.yml` 先 `make check`，`production` Environment 必需审批后发布（D9、D14）；没有迁移 | 否（仓库现为公开，必需审批人与部署分支限制可用；将来若变成私有且账号不支持，退路见 Risks 与 README「CI 凭证」） |
+| arch.md §8 回滚、日志、告警、健康检查 | D16、D13、D12 | 措辞有偏离：基线写「5xx 比例」，实现用 5 分钟内 5xx 计数 ≥ 10，理由见 D13（Agent 自定，待 owner 确认）；队列、SES、数据库告警不适用 |
 | arch.md §9 工具链排除项 | `deploy/` 不含会被 tsconfig、测试 runner 扫描的源码 | 否 |
 | arch.md §10 影响清单追加项 | 迁移：无；契约：无；基础设施与权限：D3、D15、D22；成本：D20；队列：无；依赖：D17 | 否 |
 | prod.md §4 BR-9 日志无敏感信息 | 脚本不打印密钥（specs 有 Scenario）；站点日志脱敏沿用现有实现 | 否 |
@@ -227,7 +227,7 @@ deploy/
 - [CI 角色遗漏隐含权限，首次真实发布被拒、栈回滚] → 按「我的秘书」的清单预先写入；IAM、日志组、告警与监听器改动都在 base，app 栈只含 ECS 资源，失败时线上仍运行旧版；由管理员补权限后重跑。
 - [单任务：发布瞬间与任务故障时有短暂中断] → 99.5% 目标可接受；发布用滚动，旧任务在新任务健康后才下线。
 - [owner 本机网络连不上 AWS API 或 `curryxu.com`] → 日常发布与冒烟在 GitHub 的机器上做（含手动 `smoke` 模式）；首次部署换网络。
-- [GitHub 私有仓库的免费账号没有 Environment 必需审批] → 退化为 Environment 仅限 `main` 加手动触发，由 owner 决定何时发布（Open Questions）。
+- [仓库将来变成私有，账号套餐没有 Environment 的保护规则（必需审批人、部署分支限制）] → 现在仓库是公开的，不受影响（verify #1 核对）；退路写在 README「CI 凭证」：停用 `deploy.yml`、改用本机管理员凭证发布，或另开变更把信任改成分支条件。那种套餐下 Environment 的部署分支限制同样不可用，所以不能指望「仅限 `main`」兜底（Agent 自定）。
 - [服务密钥与「我的秘书」没配对或轮换顺序错] → 先在「我的秘书」加入新密钥并重启，再让博客使用；轮换先加后删；上线后用限流 Scenario 验收。
 - [ECR 只保留最近 10 个镜像，回滚窗口有限] → 约 10 次发布；更早的版本用回退提交重新构建。
 - [后端上线时共用的 RDS 是 PostgreSQL 16，与基线的 18 不一致] → D8 已写明两条路，留给后端上线的 change 与 owner 决定。
@@ -269,12 +269,12 @@ deploy/
 | 访客地址按实际代理层数解析 / 当前层数下跳数为 1 | 模板断言（`TRUSTED_PROXY_HOPS` = `'1'`）；现有 `client-ip.test.ts` 与 `rate-limit-headers.spec.ts` 已覆盖解析逻辑 | 无 |
 | …/ 伪造的转发头不改变限流归属 | 同上（解析逻辑） | owner 手工：连发 11 次登录，第 11 次出现限流提示 |
 | （支撑）`next.config.ts` 默认不启用 standalone | Vitest：未设 `NEXT_OUTPUT` 时无 `output` | 无 |
-| （支撑）规格评估 | 镜像检查脚本的资源探测（512 MB / 0.25 CPU，打印峰值内存） | 首周看 `MemoryUtilization`、`CpuUtilization` |
+| （支撑）规格评估 | 镜像检查脚本的资源探测（512 MB / 0.25 CPU，打印峰值内存） | 首周看 `MemoryUtilization`、`CPUUtilization` |
 | （支撑）整个脚本集 | `shellcheck`；`bash -n`；`deploy/tests/run.sh` | 无 |
 
 ## Open Questions
 
 - **站点调用后端的通道**（Service Connect 或内部地址）与后端上线时的数据库做法（D8）：首个让站点调用后端的 change 决定。
 - **CloudFront**：首个有可缓存公开内容（文章页）的 change 引入，同步改 D21 的跳数与缓存策略。
-- **GitHub Environment 必需审批**：仓库若是私有且账号不支持，退化方案见 Risks；owner 看仓库类型后决定。
+- **GitHub Environment 必需审批**：已核对仓库是公开的，必需审批人与部署分支限制可用（verify #1）；将来变成私有且账号不支持时的退路见 Risks 与 README「CI 凭证」，届时由 owner 决定。
 - **Fargate Spot**（约 −6 美元/月，要独立集群，任务可能被回收）：owner 想再省时另开 change。

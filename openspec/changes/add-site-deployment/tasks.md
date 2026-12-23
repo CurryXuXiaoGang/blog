@@ -41,7 +41,7 @@
 - 首次部署由 owner 执行（需要管理员凭证与能连 AWS API 的网络；建议选「我的秘书」低峰时段）：先在能连的网络上 `curl https://mysecretary.curryxu.com/health` 记下基线；在「账单与成本管理 → 成本分配标签」里激活用户定义的标签 `Project`（预算只统计带 `Project=curryxu-blog` 的资源，激活后最长 24 小时开始统计）；准备 `deploy/deploy.local.env`（预算邮箱、预算上限 20、期望的账号 ID）与 `deploy/auth-service-key.local`；先把同一个密钥加入「我的秘书」的 `auth.trusted_client_ip_keys` 并上传、重启它；再运行 `deploy/deploy.sh all`；部署后再 `curl` 一次它的 `/health` 并运行 `deploy/status.sh` 核对监听器的默认动作、证书数与规则数。
 - 首次冒烟：本机连不上 `curryxu.com` 时，在 GitHub Actions 里用 `deploy.yml` 的手动模式 `smoke` 跑一次。
 - owner 运行 `deploy/ci-role.sh`，在 GitHub 建 `production` Environment（必需审批人、仅限 `main`），写入 `AWS_ROLE_ARN` 与 `EXPECTED_ACCOUNT_ID`；合并一个小改动，确认第一次 CI 发布成功（可能因权限遗漏被拒，见 design.md Risks，由管理员补）。
-- 上线后验收，记入 verification.md 的 Human Acceptance：浏览器打开 `https://blog.curryxu.com/` 看证书；在公网机器上用 `nc -w 10` 连站点任务公网 IP 的 3000；用一次发布演练回滚（`deploy/rollback.sh`）；首周看 `MemoryUtilization` 与 `CpuUtilization`，按 design.md D6 决定是否升规格；标签激活 24 小时后确认预算 `curryxu-blog-monthly` 的「当前花费」在统计博客的资源（design.md D13）。
+- 上线后验收，记入 verification.md 的 Human Acceptance：浏览器打开 `https://blog.curryxu.com/` 看证书；在公网机器上用 `nc -w 10` 连站点任务公网 IP 的 3000；用一次发布演练回滚（`deploy/rollback.sh`）；首周看 `MemoryUtilization` 与 `CPUUtilization`，按 design.md D6 决定是否升规格；标签激活 24 小时后确认预算 `curryxu-blog-monthly` 的「当前花费」在统计博客的资源（design.md D13）。
 - owner 在能连 `curryxu.com` 的网络上，用一个测试账号对线上走一遍：注册 → 登录 → 注销（承接 add-account-deletion 的同一条后续项）；并用不存在的邮箱、同一网络、带不同伪造 `X-Forwarded-For`，一分钟内连发 11 次登录，确认第 11 次出现限流提示。
 - 后端上线时（另一个 change）：按 design.md D8 共用「我的秘书」的 RDS，并记录 PostgreSQL 16 与基线 18 的偏离。
 - 归档后由基线维护人合并基线修订 PR；G2 通过后用 /openspec-archive-change 归档。
