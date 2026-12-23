@@ -192,6 +192,38 @@
 | docs/baseline/design.md（界面） | 本 change 没有界面变化；`make e2e` 里含可访问性检查并通过 | 不适用 |
 | 未批准的偏离 | 除上面标出的 W1（告警指标名）、S2、S5、S8 外，没有发现未登记的偏离；设计里已登记的三处偏离都有 G1 批准 | 无未批准的偏离；基线维护人（owner）对 arch.md v1.2 与 prod.md 修订的评审（tasks 8.2）尚未记录 |
 
+## Fix Round 1（第 1 次 verify 之后）
+
+owner 2026-12-23 在 Orca item「博客上线前准备」上答复：「8 条警告全修，建议除 S6 外顺手修，再快速 verify」。本轮在 `feature/add-site-deployment` 上修复，**没有对 AWS 做任何调用**，没有 push、PR、archive；修复后的 verify 由另一个新会话补跑（它的结论写进上面「OpenSpec Verify」的下一个「第 N 次」）。能写测试的先写会失败的测试再改（红、绿都跑过），代码修复与文档修订分开提交。
+
+| 条目 | 处理 | 提交 |
+|---|---|---|
+| W1 CPU 告警指标名 | 改为 `CPUUtilization`；模板断言补「`AWS/ECS` 告警指标名必须在 AWS 文档的允许名单里」；README、design、plan、tasks 的拼写同步 | `90b658d`；文档 `45f4dbf`、`8f5b863` |
+| W2 改默认值不生效 | `release.sh` 读 `app.yaml` 里的 Default 并显式传 `WebCpu`、`WebMemory`、`SiteOrigin`、`AuthApiBaseUrl`、`TrustedProxyHops`、`WebDesiredCount`（读不到就停止）；`rollback.sh` 从现有栈读出这些值再显式传入（只换镜像）；测试复制 `deploy/` 并改副本的默认值，证明「改默认值再发布」生效 | `a73273d`；文档 `45f4dbf`、`8f5b863` |
+| W3 优先级提示 | 选「删掉那句提示」：不加配置项，改为提示 `describe-rules` 查占用者、由 owner 决定新值（理由：设计里它只是确认无冲突后传入的参数，秘书现在没有任何监听器规则，冲突是异常，不值得为从没触发的情形加一个开关）；测试断言提示里没有 `deploy.local.env` 且含 `describe-rules`。Agent 自定，已写进 design.md | `c1ac242`；文档 `8f5b863` |
+| W4 完整回退漏 ci 栈 | 完整回退与删除顺序补上 ci 栈（app → ci → base），原因改为「app、ci 都导入 base 的导出」；新增测试核对顺序与措辞 | `45f4dbf` |
+| W5 production Environment | README「CI 凭证」补建法（必需审批人、部署分支只限 `main`、写 secrets、只读核对命令）与私有仓库的退路；新增测试核对关键词 | `45f4dbf`；design `8f5b863` |
+| W6 验收清单账号流程 | 按站点真实控件改写（获取验证码 → 填码注册并登录 → 退出登录 → 再登录 → 注销账号 → 确认已注销），醒目警告必须用专门的测试邮箱（注销会同时注销「我的秘书」账号） | `45f4dbf` |
+| W7 首次部署 | 预期输出改为脚本真实输出（新增测试把 README 引用的输出短语与脚本源码交叉核对）；第 1 步写成「我的秘书」仓库里的具体步骤（拉取完整的 `secrets.local.yaml`、加 `auth.trusted_client_ip_keys`、上传并重启、看日志确认），步骤出自它的 README | `45f4dbf` |
+| W8 可执行位 | `release.sh`、`rollback.sh`、`restart.sh` 改 `100755`；新增测试检查 `deploy/*.sh`、`deploy/tests/run.sh` 与 `fakes/*` 的 git 模式与磁盘模式 | `09d7dae` |
+| S1 | `ci.yaml` 注释改成「没有 Condition，IAM 不限制 family」 | `8005ff3` |
+| S2 | arch.md §2 `deploy-check` 行注明 shellcheck、actionlint「有则运行」 | `9dabdfc` |
+| S3 | README 与 D22 去掉「保护机制」，改成「关闭秘书之前先按顺序删博客的栈」，并说明 CloudFormation 删除不是原子的 | `45f4dbf`、`8f5b863` |
+| S4 | `ci-role.sh` 只渲染带数字 ID 的不可变格式 `sub`（不再按 `use_default` 二选一），取不到 ID 时停止；README 与 design D15 同步；README 排错加「首次 CI 发布被 STS 拒绝」 | `8005ff3`；文档 `45f4dbf`、`8f5b863` |
+| S5 | proposal.md 的 Impact 逐项回答 arch.md §10 的追加项 | `8f5b863` |
+| S6 | **按 owner 的决定不改** | — |
+| S7 | `WEB_DESIRED_COUNT` 写进 README 与 `deploy.example.env`，默认值改取模板的 `WebDesiredCount`（W2 的同一处修改） | `a73273d`、`45f4dbf` |
+| S8 | D13 写明 5xx 用 5 分钟计数是对基线措辞的有意取舍（Agent 自定，待 owner 确认），Baseline Compliance 那一行不再写「否」 | `8f5b863` |
+
+另外：S4 的修复同时纠正了一个比建议更实质的问题：GitHub 对 2026-07-15 之后创建的仓库默认签发不可变格式的 `sub`（本仓库首个提交是 2026-12-11），原先在 `use_default` 为 true 时渲染按名字的 `sub`，会与真实令牌对不上。这是对 GitHub 文档的推断，没有对 GitHub 与 AWS 实测；首次 CI 发布若被 STS 拒绝，README 排错有对应条目。
+
+### 修复后的证据（HEAD `9dabdfc` 之后，本会话亲自运行）
+
+- `make check` 退出码 0：pytest 77 通过，Vitest 464 通过，cfn-lint 无发现，模板断言 21 项通过，工作流断言 11 项通过，镜像检查 6 项通过（资源探测峰值 80 MB，200/200），`deploy/tests/run.sh` 61 通过 / 0 失败（第 1 次 verify 时是 57），shellcheck、`bash -n`、actionlint 无输出。
+- `make e2e` 退出码 0：142 passed。
+- `openspec validate add-site-deployment --strict`、`.sdd/scripts/check.sh` 通过；`actionlint`（`.superpowers/bin/actionlint`）无输出；单独运行 `cfn-lint deploy/cfn/base.yaml deploy/cfn/app.yaml deploy/cfn/ci.yaml` 无输出；`.superpowers/bin/gitleaks git` 扫描 237 个提交，无泄露。
+- 没有验证的部分与第 1 次相同：所有真实 AWS 与 GitHub 行为都没有验证（监听器写入、证书签发、带标签筛选的预算、CI 角色权限、真实的断路器与回滚、`production` Environment 的现状、本仓库 OIDC `sub` 的真实格式）。
+
 ## Human Acceptance
 
 <!-- 上线后由 owner 按 deploy/README.md 的「上线后手工验收清单」执行并记录：验收人、时间、步骤、结论。尚未执行（本次没有部署）。 -->
