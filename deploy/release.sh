@@ -7,9 +7,27 @@ set -euo pipefail
 # shellcheck source=lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
 
+# 读 app.yaml 里某个参数的 Default；读不到就停止（不能把空值传给栈）。
+app_default() {
+  local value
+  value="$(template_param_default "$DEPLOY_DIR/cfn/app.yaml" "$1")"
+  [ -n "$value" ] || die "读不到 deploy/cfn/app.yaml 里参数 $1 的 Default，无法显式传给 app 栈。"
+  printf '%s\n' "$value"
+}
+
 main() {
   load_config
   preflight --docker
+
+  # 规格与访客地址参数取模板的 Default 并显式传入：更新已有栈时 aws cloudformation deploy
+  # 会沿用栈里没传的参数的旧值，不显式传的话，改 app.yaml 的默认值再发布不会生效。
+  local web_cpu web_memory site_origin auth_api_base_url trusted_proxy_hops default_desired
+  web_cpu="$(app_default WebCpu)"
+  web_memory="$(app_default WebMemory)"
+  site_origin="$(app_default SiteOrigin)"
+  auth_api_base_url="$(app_default AuthApiBaseUrl)"
+  trusted_proxy_hops="$(app_default TrustedProxyHops)"
+  default_desired="$(app_default WebDesiredCount)"
 
   # 确认基础栈就绪
   local base_status
@@ -47,14 +65,19 @@ main() {
 
   # 部署 app 栈
   prepare_stack "$APP_STACK"
-  local desired="${WEB_DESIRED_COUNT:-1}"
-  log "部署栈 ${APP_STACK}（镜像 ${tag}，期望任务数 ${desired}）"
+  local desired="${WEB_DESIRED_COUNT:-$default_desired}"
+  log "部署栈 ${APP_STACK}（镜像 ${tag}，期望任务数 ${desired}，${web_cpu} CPU 单位 / ${web_memory} MiB）"
   if ! cfn_deploy "$APP_STACK" "$DEPLOY_DIR/cfn/app.yaml" \
     "ClusterName=${cluster_name}" \
     "SubnetIds=${subnet_ids}" \
     "WebImageTag=${tag}" \
     "AuthServiceKeySecretArn=${secret_arn}" \
-    "WebDesiredCount=${desired}"; then
+    "WebDesiredCount=${desired}" \
+    "WebCpu=${web_cpu}" \
+    "WebMemory=${web_memory}" \
+    "SiteOrigin=${site_origin}" \
+    "AuthApiBaseUrl=${auth_api_base_url}" \
+    "TrustedProxyHops=${trusted_proxy_hops}"; then
     report_failed_rollout
     die "发布失败（镜像 ${tag}）。"
   fi

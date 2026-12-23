@@ -337,6 +337,29 @@ _make_deploy_env() {
     > "${dir}/deploy.local.env"
 }
 
+# 改模板里某个参数的 Default（只改测试用的副本，不动仓库里的模板）
+# 用法：_set_template_default <模板文件> <参数名> <新值>
+_set_template_default() {
+  local file="$1" param="$2" value="$3"
+  awk -v name="$param" -v val="$value" '
+    $0 == "  " name ":" { hit = 1 }
+    hit && /^    Default:/ { print "    Default: \047" val "\047"; hit = 0; next }
+    { print }
+  ' "$file" > "${file}.new"
+  mv "${file}.new" "$file"
+}
+
+# 删掉模板里某个参数的 Default 行（只改测试用的副本）
+_drop_template_default() {
+  local file="$1" param="$2"
+  awk -v name="$param" '
+    $0 == "  " name ":" { hit = 1 }
+    hit && /^    Default:/ { hit = 0; next }
+    { print }
+  ' "$file" > "${file}.new"
+  mv "${file}.new" "$file"
+}
+
 # ================================================================
 # 用例 1：密钥只存在于密钥服务与运行时 / 上传密钥的脚本不打印密钥
 # ================================================================
@@ -1088,12 +1111,19 @@ _setup_rollback_responses() {
 
   if [ "$tag_exists" = "yes" ]; then
     set_resp "ecr__describe_images__curryxu-blog-web" ""  # rc=0 = exists
-    # stack_parameter × 4: ClusterName, SubnetIds, AuthServiceKeySecretArn, WebDesiredCount
+    # stack_parameter × 9：ClusterName, SubnetIds, AuthServiceKeySecretArn, WebDesiredCount,
+    # WebCpu, WebMemory, SiteOrigin, AuthApiBaseUrl, TrustedProxyHops
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "mysecretary"
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "subnet-aaa111,subnet-bbb222"
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" \
       "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.5" "1"
+    # 线上现值故意取与模板默认值不同的数，证明回滚沿用的是现有栈而不是模板
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.6" "512"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.7" "1024"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.8" "https://blog.example.test"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.9" "https://auth.example.test/api"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.10" "2"
     set_resp "cloudformation__deploy" ""
     set_resp "ecs__wait__mysecretary" ""
   else
@@ -1372,6 +1402,66 @@ assert_called cloudformation deploy
 end_case
 
 # ================================================================
+# 用例 29b：（支撑）release / 显式传入规格与访客地址参数（改模板默认值再发布能生效）
+# aws cloudformation deploy 更新已有栈时会沿用栈里的旧值，所以必须显式传；
+# 复制一份 deploy/ 并改副本里的 app.yaml 默认值，证明「改默认值再发布」真的生效。
+# ================================================================
+begin_case "（支撑）release / 显式传入规格与访客地址参数（改模板默认值再发布能生效）"
+
+git_dir="${_CASE_DIR}/repo"
+_make_git_repo "$git_dir"
+_deploy_copy="${_CASE_DIR}/deploy-copy"
+cp -R "$DEPLOY_DIR" "$_deploy_copy"
+_set_template_default "${_deploy_copy}/cfn/app.yaml" WebMemory 1024
+_set_template_default "${_deploy_copy}/cfn/app.yaml" TrustedProxyHops 2
+
+_setup_release_responses "yes" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${_deploy_copy}/release.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 0
+assert_called cloudformation deploy "WebCpu=256"
+assert_called cloudformation deploy "WebMemory=1024"
+assert_called cloudformation deploy "SiteOrigin=https://blog.curryxu.com"
+assert_called cloudformation deploy "AuthApiBaseUrl=https://mysecretary.curryxu.com/api"
+assert_called cloudformation deploy "TrustedProxyHops=2"
+
+end_case
+
+# ================================================================
+# 用例 29c：（支撑）release / 模板里读不到参数默认值时停止，不部署
+# ================================================================
+begin_case "（支撑）release / 模板里读不到参数默认值时停止且不部署"
+
+git_dir="${_CASE_DIR}/repo"
+_make_git_repo "$git_dir"
+_deploy_copy="${_CASE_DIR}/deploy-copy"
+cp -R "$DEPLOY_DIR" "$_deploy_copy"
+_drop_template_default "${_deploy_copy}/cfn/app.yaml" WebMemory
+
+_setup_release_responses "yes" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${_deploy_copy}/release.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 1
+assert_contains "$output" "WebMemory"
+assert_not_called cloudformation deploy
+
+end_case
+
+# ================================================================
 # 用例 30a：（支撑）脏工作区标签 / 改动只在 docs/ 时标签不变
 # ================================================================
 begin_case "（支撑）脏工作区标签 / 改动只在 docs/ 时标签不变"
@@ -1465,6 +1555,12 @@ PATH="$(_run_path)" \
 assert_exit "$rc" 0
 # 只有一次 cfn deploy，带正确 WebImageTag，没有 docker build
 assert_called cloudformation deploy "WebImageTag=prev-sha1"
+# 其余参数显式沿用现有栈的值（回滚只换镜像）
+assert_called cloudformation deploy "WebCpu=512"
+assert_called cloudformation deploy "WebMemory=1024"
+assert_called cloudformation deploy "SiteOrigin=https://blog.example.test"
+assert_called cloudformation deploy "AuthApiBaseUrl=https://auth.example.test/api"
+assert_called cloudformation deploy "TrustedProxyHops=2"
 assert_docker_not_called build
 assert_docker_not_called push
 

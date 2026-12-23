@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 回滚到指定版本（必须已存在于 ECR 仓库中，D16）。
-# 其余参数（集群、子网、密钥 ARN、期望任务数）从现有栈读取，不需要重新指定。
+# 其余参数（集群、子网、密钥 ARN、期望任务数、规格、站点与认证地址、代理跳数）从现有栈读取并显式传入，
+# 不需要重新指定；回滚只换镜像，不会把线上规格改回模板里的值。
 # 用法：deploy/rollback.sh <标签>
 set -euo pipefail
 # shellcheck source=lib/common.sh
@@ -33,18 +34,29 @@ main() {
 
   # 从现有栈读其余参数（D16：其余参数沿用现值）
   local cluster_name subnet_ids secret_arn desired
+  local web_cpu web_memory site_origin auth_api_base_url trusted_proxy_hops
   cluster_name="$(stack_parameter "$APP_STACK" ClusterName)"
   subnet_ids="$(stack_parameter "$APP_STACK" SubnetIds)"
   secret_arn="$(stack_parameter "$APP_STACK" AuthServiceKeySecretArn)"
   desired="${WEB_DESIRED_COUNT:-$(stack_parameter "$APP_STACK" WebDesiredCount)}"
+  web_cpu="$(stack_parameter "$APP_STACK" WebCpu)"
+  web_memory="$(stack_parameter "$APP_STACK" WebMemory)"
+  site_origin="$(stack_parameter "$APP_STACK" SiteOrigin)"
+  auth_api_base_url="$(stack_parameter "$APP_STACK" AuthApiBaseUrl)"
+  trusted_proxy_hops="$(stack_parameter "$APP_STACK" TrustedProxyHops)"
 
-  log "回滚到镜像标签 ${tag}（其余参数沿用现有栈）"
+  log "回滚到镜像标签 ${tag}（其余参数沿用现有栈，显式传入；只换镜像）"
   if ! cfn_deploy "$APP_STACK" "$DEPLOY_DIR/cfn/app.yaml" \
     "ClusterName=${cluster_name}" \
     "SubnetIds=${subnet_ids}" \
     "WebImageTag=${tag}" \
     "AuthServiceKeySecretArn=${secret_arn}" \
-    "WebDesiredCount=${desired}"; then
+    "WebDesiredCount=${desired}" \
+    "WebCpu=${web_cpu}" \
+    "WebMemory=${web_memory}" \
+    "SiteOrigin=${site_origin}" \
+    "AuthApiBaseUrl=${auth_api_base_url}" \
+    "TrustedProxyHops=${trusted_proxy_hops}"; then
     report_failed_rollout
     die "回滚失败（镜像 ${tag}）。"
   fi

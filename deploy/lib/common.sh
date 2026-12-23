@@ -108,6 +108,25 @@ stack_parameter() {
     --query "Stacks[0].Parameters[?ParameterKey=='$2'].ParameterValue | [0]" --output text
 }
 
+# 读模板 Parameters 里某个参数的 Default（去掉引号）；读不到就什么都不打印。
+# 用法：template_param_default <模板文件> <参数名>
+# aws cloudformation deploy 更新已有栈时，没有传的参数会沿用栈里的旧值，模板里改了 Default 不会生效，
+# 所以 release.sh 用它把模板的 Default 显式传进去。
+template_param_default() {
+  awk -v name="$2" '
+    /^Parameters:/ { in_params = 1; next }
+    /^[^ #]/       { in_params = 0 }
+    in_params && $0 == "  " name ":" { found = 1; next }
+    in_params && found && /^  [^ ]/   { exit }
+    in_params && found && /^    Default:/ {
+      sub(/^    Default:[ ]*/, "")
+      gsub(/["\047]/, "")
+      print
+      exit
+    }
+  ' "$1"
+}
+
 is_stack_ready() {
   case "$1" in
     CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE | IMPORT_COMPLETE) return 0 ;;
