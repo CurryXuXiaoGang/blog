@@ -81,7 +81,7 @@ describe('认证服务异常时的表现', () => {
     stub.failNext('register', { status: 500 })
     const api = makeApi()
     const result = await api.register(
-      { email: 'newuser@example.com', code: '123456', password: 'Password1!' },
+      { email: 'newuser@example.com', code: '123456', password: 'Password1!', nickname: '小艾' },
       { clientIp: null },
     )
     expect(result.ok).toBe(false)
@@ -126,7 +126,7 @@ describe('正常响应', () => {
     })
     const api = makeApi()
     const result = await api.register(
-      { email: 'bad', code: '000000', password: 'Password1!' },
+      { email: 'bad', code: '000000', password: 'Password1!', nickname: '小艾' },
       { clientIp: null },
     )
     expect(result.ok).toBe(false)
@@ -178,6 +178,17 @@ describe('正常响应', () => {
     }
   })
 
+  it('邮箱验证码注册并自动登录 / register 请求体含 nickname', async () => {
+    stub.issueCode('newreg2@example.com', '111111')
+    const api = makeApi()
+    await api.register(
+      { email: 'newreg2@example.com', code: '111111', password: 'Password1!', nickname: '小艾' },
+      { clientIp: null },
+    )
+    const req = stub.requests.find((r) => r.op === 'register')
+    expect(req?.body).toMatchObject({ nickname: '小艾' })
+  })
+
   it('200 但响应体是 {} 时返回 unavailable 并调 onContractMismatch', async () => {
     const onContractMismatch = vi.fn()
     // Inject a 200 response with empty body for login
@@ -217,7 +228,7 @@ describe('认证请求来源限流 / 请求头', () => {
     stub.issueCode('newreg@example.com', '999999')
     const api = createAuthApi({ baseUrl: stub.baseUrl, serviceKey: KEY })
     await api.register(
-      { email: 'newreg@example.com', code: '999999', password: 'Password1!' },
+      { email: 'newreg@example.com', code: '999999', password: 'Password1!', nickname: '小艾' },
       { clientIp: VALID_IP },
     )
     const req = stub.requests.find((r) => r.op === 'register')

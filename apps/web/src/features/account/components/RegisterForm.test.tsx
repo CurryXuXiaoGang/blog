@@ -27,6 +27,7 @@ function renderForm(props?: { next?: string }) {
 function fillValidForm(emailValue = 'alice@example.com') {
   fireEvent.change(screen.getByLabelText('邮箱'), { target: { value: emailValue } })
   fireEvent.change(screen.getByLabelText('验证码'), { target: { value: '123456' } })
+  fireEvent.change(screen.getByLabelText('昵称'), { target: { value: '小艾' } })
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'Abc12345!' } })
   fireEvent.click(screen.getByRole('checkbox'))
 }
@@ -39,7 +40,7 @@ beforeEach(() => {
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('Tab 顺序与 autocomplete', () => {
-  it('Tab 顺序为邮箱、验证码、「获取验证码」、密码、协议勾选、「注册并登录」', async () => {
+  it('Tab 顺序为邮箱、验证码、「获取验证码」、昵称、密码、协议勾选、「注册并登录」', async () => {
     const user = userEvent.setup()
     renderForm()
 
@@ -51,6 +52,9 @@ describe('Tab 顺序与 autocomplete', () => {
 
     await user.tab()
     expect(screen.getByRole('button', { name: '获取验证码' })).toHaveFocus()
+
+    await user.tab()
+    expect(screen.getByLabelText('昵称')).toHaveFocus()
 
     await user.tab()
     expect(screen.getByLabelText('密码')).toHaveFocus()
@@ -136,6 +140,7 @@ describe('注册输入校验 / 密码过短', () => {
     await user.click(screen.getByRole('checkbox'))
     await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
     await user.type(screen.getByLabelText('验证码'), '123456')
+    await user.type(screen.getByLabelText('昵称'), '小艾')
     await user.type(screen.getByLabelText('密码'), 'abc1234')
     await user.click(screen.getByRole('button', { name: '注册并登录' }))
 
@@ -294,7 +299,7 @@ describe('发送注册验证码 / 每小时发送次数用尽', () => {
 })
 
 describe('发送注册验证码 / 邮件发送失败时可立即重试', () => {
-  it('表单上方出现该文案，三个输入框内容保留，按钮可再点', async () => {
+  it('表单上方出现该文案，四个输入框内容保留，按钮可再点', async () => {
     const user = userEvent.setup()
     vi.mocked(sendCodeAction).mockResolvedValue({
       ok: false,
@@ -306,6 +311,7 @@ describe('发送注册验证码 / 邮件发送失败时可立即重试', () => {
     await user.click(screen.getByRole('checkbox'))
     await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
     await user.type(screen.getByLabelText('验证码'), '123456')
+    await user.type(screen.getByLabelText('昵称'), '小艾')
     await user.type(screen.getByLabelText('密码'), 'Abc12345!')
     await user.click(screen.getByRole('button', { name: '获取验证码' }))
 
@@ -315,6 +321,7 @@ describe('发送注册验证码 / 邮件发送失败时可立即重试', () => {
     // Inputs retain content
     expect(screen.getByLabelText('邮箱')).toHaveValue('alice@example.com')
     expect(screen.getByLabelText('验证码')).toHaveValue('123456')
+    expect(screen.getByLabelText('昵称')).toHaveValue('小艾')
     expect(screen.getByLabelText('密码')).toHaveValue('Abc12345!')
 
     // Button still enabled
@@ -472,7 +479,227 @@ describe('[Review Focus 5] next 参数传递', () => {
     })
 
     expect(vi.mocked(registerAction)).toHaveBeenCalledWith(
-      expect.objectContaining({ next: '/account' }),
+      expect.objectContaining({ next: '/account', nickname: '小艾' }),
     )
+  })
+})
+
+describe('邮箱验证码注册并自动登录 / 昵称输入框位于验证码与密码之间', () => {
+  it('表单内 input 的 id 列表前四项依次为 email、code、nickname、password；昵称框属性正确；无提示文字', () => {
+    renderForm()
+    const form = screen.getByRole('button', { name: '注册并登录' }).closest('form')!
+    const inputs = Array.from(form.querySelectorAll('input')).map((el) => el.id)
+    expect(inputs.slice(0, 4)).toEqual(['email', 'code', 'nickname', 'password'])
+
+    const nicknameInput = screen.getByLabelText('昵称')
+    expect(nicknameInput).toHaveAttribute('autocomplete', 'nickname')
+    expect(nicknameInput).toHaveAttribute('id', 'nickname')
+
+    // aria-describedby should be absent (no error, no hint)
+    expect(nicknameInput.getAttribute('aria-describedby')).toBeNull()
+  })
+})
+
+describe('注册输入校验 / 昵称为空', () => {
+  it('昵称框 aria-invalid、获得焦点、描述文字「请输入昵称」，registerAction 未调用', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.type(screen.getByLabelText('验证码'), '123456')
+    await user.type(screen.getByLabelText('密码'), 'Abc12345!')
+    await user.click(screen.getByRole('button', { name: '注册并登录' }))
+
+    const nicknameInput = screen.getByLabelText('昵称')
+    expect(nicknameInput).toHaveAttribute('aria-invalid', 'true')
+    expect(nicknameInput).toHaveFocus()
+    const descId = nicknameInput.getAttribute('aria-describedby')
+    expect(document.getElementById(descId!)?.textContent).toBe('请输入昵称')
+    expect(vi.mocked(registerAction)).not.toHaveBeenCalled()
+  })
+})
+
+describe('注册输入校验 / 昵称超过 20 个字符', () => {
+  it('21 个汉字 → 「昵称最多 20 个字符」', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.type(screen.getByLabelText('验证码'), '123456')
+    await user.type(screen.getByLabelText('昵称'), '汉'.repeat(21))
+    await user.type(screen.getByLabelText('密码'), 'Abc12345!')
+    await user.click(screen.getByRole('button', { name: '注册并登录' }))
+
+    const nicknameInput = screen.getByLabelText('昵称')
+    const descId = nicknameInput.getAttribute('aria-describedby')
+    expect(document.getElementById(descId!)?.textContent).toBe('昵称最多 20 个字符')
+    expect(vi.mocked(registerAction)).not.toHaveBeenCalled()
+  })
+})
+
+describe('注册输入校验 / 昵称先于密码检查', () => {
+  it('昵称空、密码 abc → 只有昵称框 aria-invalid，密码框没有', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.type(screen.getByLabelText('验证码'), '123456')
+    await user.type(screen.getByLabelText('密码'), 'abc')
+    await user.click(screen.getByRole('button', { name: '注册并登录' }))
+
+    expect(screen.getByLabelText('昵称')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('密码')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('发送注册验证码 / 昵称为空不影响获取验证码', () => {
+  it('勾选协议、填邮箱、昵称留空，点「获取验证码」→ sendCodeAction 被调用一次，昵称框无 aria-invalid', async () => {
+    const user = userEvent.setup()
+    vi.mocked(sendCodeAction).mockResolvedValue({ ok: true, resendAfterSeconds: 60 })
+    renderForm()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(vi.mocked(sendCodeAction)).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('昵称')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('邮箱验证码注册并自动登录 / 验证码错误时不创建账号', () => {
+  it('registerAction 返回 { ok: false, message } → alert 文字正确，四个输入框值不变，昵称框无 aria-invalid', async () => {
+    vi.mocked(registerAction).mockResolvedValue({
+      ok: false,
+      message: '验证码错误或已过期',
+    } as FormFailure)
+
+    renderForm()
+    fillValidForm()
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: '注册并登录' }).closest('form')!)
+      await Promise.resolve()
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('验证码错误或已过期')
+    expect(screen.getByLabelText('邮箱')).toHaveValue('alice@example.com')
+    expect(screen.getByLabelText('验证码')).toHaveValue('123456')
+    expect(screen.getByLabelText('昵称')).toHaveValue('小艾')
+    expect(screen.getByLabelText('密码')).toHaveValue('Abc12345!')
+    expect(screen.getByLabelText('昵称')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('认证服务异常时的表现 / 注册时认证服务返回服务端错误', () => {
+  it('registerAction 返回服务端错误 → alert 文字正确，四个输入框值不变，昵称框无 aria-invalid', async () => {
+    vi.mocked(registerAction).mockResolvedValue({
+      ok: false,
+      message: '服务暂时不可用，请稍后再试',
+    } as FormFailure)
+
+    renderForm()
+    fillValidForm()
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: '注册并登录' }).closest('form')!)
+      await Promise.resolve()
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('服务暂时不可用，请稍后再试')
+    expect(screen.getByLabelText('邮箱')).toHaveValue('alice@example.com')
+    expect(screen.getByLabelText('验证码')).toHaveValue('123456')
+    expect(screen.getByLabelText('昵称')).toHaveValue('小艾')
+    expect(screen.getByLabelText('密码')).toHaveValue('Abc12345!')
+    expect(screen.getByLabelText('昵称')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('认证服务拒绝昵称时就地提示', () => {
+  it('registerAction 返回 field:nickname → 昵称框 aria-invalid、获焦、描述文字为页面文案，无 alert，输入框值不变', async () => {
+    vi.mocked(registerAction).mockResolvedValue({
+      ok: false,
+      field: 'nickname',
+      message: '昵称需要 1 到 20 个字符，不能包含换行',
+    } as FormFailure)
+
+    renderForm()
+    fillValidForm()
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: '注册并登录' }).closest('form')!)
+      await Promise.resolve()
+    })
+
+    const nicknameInput = screen.getByLabelText('昵称')
+    expect(nicknameInput).toHaveAttribute('aria-invalid', 'true')
+    expect(nicknameInput).toHaveFocus()
+    const descId = nicknameInput.getAttribute('aria-describedby')
+    expect(document.getElementById(descId!)?.textContent).toBe(
+      '昵称需要 1 到 20 个字符，不能包含换行',
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    expect(screen.getByLabelText('邮箱')).toHaveValue('alice@example.com')
+    expect(screen.getByLabelText('验证码')).toHaveValue('123456')
+    expect(screen.getByLabelText('昵称')).toHaveValue('小艾')
+    expect(screen.getByLabelText('密码')).toHaveValue('Abc12345!')
+  })
+
+  it('昵称错误后改正昵称再提交，registerAction 被调用第 2 次且入参昵称为「小艾二号」', async () => {
+    vi.mocked(registerAction)
+      .mockResolvedValueOnce({
+        ok: false,
+        field: 'nickname',
+        message: '昵称需要 1 到 20 个字符，不能包含换行',
+      } as FormFailure)
+      .mockReturnValueOnce(new Promise<FormFailure>(() => {}))
+
+    renderForm()
+    fillValidForm()
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: '注册并登录' }).closest('form')!)
+      await Promise.resolve()
+    })
+
+    // Fix nickname
+    fireEvent.change(screen.getByLabelText('昵称'), { target: { value: '小艾二号' } })
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: '注册并登录' }).closest('form')!)
+      await Promise.resolve()
+    })
+
+    expect(vi.mocked(registerAction)).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(registerAction)).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ nickname: '小艾二号' }),
+    )
+  })
+
+  it('registerAction 返回不带 field 的失败 → alert 出现，昵称框无 aria-invalid', async () => {
+    vi.mocked(registerAction).mockResolvedValue({
+      ok: false,
+      message: '验证码错误或已过期',
+    } as FormFailure)
+
+    renderForm()
+    fillValidForm()
+
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: '注册并登录' }).closest('form')!)
+      await Promise.resolve()
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('验证码错误或已过期')
+    expect(screen.getByLabelText('昵称')).not.toHaveAttribute('aria-invalid', 'true')
   })
 })

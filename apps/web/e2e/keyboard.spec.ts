@@ -93,14 +93,21 @@ test('邮箱验证码注册并自动登录 / 只用键盘完成注册', async ({
   await expect(checkbox).toBeChecked()
 
   // Tab forward: terms link, privacy link, submit button
-  // Then Enter submits; password empty → validation error → focus → password input
+  // Then Enter submits; nickname empty → validation error → focus → nickname input
+  // (nickname is validated before password, so nickname error fires first)
   await page.keyboard.press('Tab') // terms link
   await page.keyboard.press('Tab') // privacy link
   await page.keyboard.press('Tab') // submit
   await expect(submitBtn).toBeFocused()
   await page.keyboard.press('Enter')
 
-  // Validation fails: password is empty; form focuses the password input
+  // Validation fails: nickname is empty; form focuses the nickname input
+  const nicknameInput = page.getByLabel('昵称')
+  await expect(nicknameInput).toBeFocused()
+
+  // Type nickname, then Tab to password (assert focus)
+  await page.keyboard.type('小艾')
+  await page.keyboard.press('Tab')
   const passwordInput = page.getByLabel('密码')
   await expect(passwordInput).toBeFocused()
 

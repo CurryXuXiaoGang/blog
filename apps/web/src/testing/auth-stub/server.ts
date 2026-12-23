@@ -41,6 +41,17 @@ export type AuthStub = {
   close(): Promise<void>
 }
 
+// Independent copy of the nickname rule — mirrors mysecretary backend/src/users/profile-name.ts.
+// Kept separate from the site's validateNickname so the stub can catch site-side regressions.
+function parseProfileName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const name = raw.trim()
+  const length = [...name].length
+  if (length < 1 || length > 20) return null
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) return null
+  return name
+}
+
 // Password validation matching mysecretary's passwordRuleError (password-rules.ts):
 // 8–64 chars, at least one letter AND at least one digit. No case requirement.
 function validatePassword(pw: string): string | null {
@@ -179,6 +190,17 @@ export async function startAuthStub(options?: {
       const code = String(b['code'] ?? '')
       const password = String(b['password'] ?? '')
 
+      // Nickname is checked first, before password and verification code
+      const nickname = parseProfileName(b['nickname'])
+      if (nickname === null) {
+        json(res, 400, {
+          statusCode: 400,
+          message: ['名字需要 1 到 20 个字符，不能包含换行'],
+          error: 'Bad Request',
+        })
+        return
+      }
+
       const pwError = validatePassword(password)
       if (pwError) {
         json(res, 400, { statusCode: 400, message: pwError })
@@ -198,7 +220,6 @@ export async function startAuthStub(options?: {
       // Remove used code
       state.codes.delete(email)
 
-      const nickname = email.split('@')[0]?.slice(0, 64) ?? email
       const id = `stub-${email}`
       state.users.set(email, { email, password, nickname, id })
 

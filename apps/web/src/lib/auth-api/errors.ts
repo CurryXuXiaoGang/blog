@@ -4,6 +4,15 @@ export const UNAVAILABLE_MESSAGE = '服务暂时不可用，请稍后重试'
 export const INVALID_INPUT_MESSAGE = '请检查输入内容是否完整、格式是否正确'
 export const THROTTLED_MESSAGE = '操作太频繁，请稍后再试'
 
+// Service texts used only for recognition; never shown to the user
+export const NICKNAME_INVALID_MESSAGES = [
+  '名字需要 1 到 20 个字符，不能包含换行',
+  "Names must be 1 to 20 characters and can't contain line breaks",
+] as const
+
+// Page's own copy shown under the nickname field
+export const NICKNAME_REJECTED_MESSAGE = '昵称需要 1 到 20 个字符，不能包含换行'
+
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
@@ -68,6 +77,21 @@ export function normalizeError(input: {
       }
     }
     return { kind: 'rate_limited', status: 429, message: THROTTLED_MESSAGE }
+  }
+
+  // 4.5. register 400 with a known nickname-rejection text → show it under the nickname field
+  if (operation === 'register' && status === 400) {
+    const msg = extractMessage(body)
+    const texts = Array.isArray(msg) ? msg : typeof msg === 'string' ? [msg] : []
+    const hit = texts.some((t) => (NICKNAME_INVALID_MESSAGES as readonly string[]).includes(t))
+    if (hit) {
+      return {
+        kind: 'business',
+        status: 400,
+        message: NICKNAME_REJECTED_MESSAGE,
+        field: 'nickname',
+      }
+    }
   }
 
   // 5. 4xx with string message → business (401 for other ops → business)

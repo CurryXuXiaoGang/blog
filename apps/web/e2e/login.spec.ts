@@ -182,10 +182,11 @@ test('登录页与注册页互通 / 注册入口保留来源页', async ({ page,
   await page.getByRole('checkbox').click()
   await page.getByLabel('邮箱').fill('alice@example.com')
   await page.getByLabel('验证码').fill('123456')
+  await page.getByLabel('昵称').fill('小艾')
   await page.getByLabel('密码').fill('Abc12345!')
   await page.getByRole('button', { name: '注册并登录' }).click()
 
   // Registration succeeded → back to /account (the original next destination)
   await expect(page).toHaveURL('/account')
-  await expect(page.locator('main').getByText('alice')).toBeVisible()
+  await expect(page.locator('main').getByText('小艾')).toBeVisible()
 })

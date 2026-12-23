@@ -100,6 +100,7 @@ test('凭据不外泄 / 地址栏不含凭据', async ({ page, stub }) => {
   await page.getByLabel('邮箱').fill('alice@example.com')
   await page.getByRole('button', { name: '获取验证码' }).click()
   await page.getByLabel('验证码').fill('123456')
+  await page.getByLabel('昵称').fill('小艾')
   await page.getByLabel('密码').fill('Abc12345!')
   await page.getByRole('button', { name: '注册并登录' }).click()
   await expect(page).not.toHaveURL('/register')

@@ -39,6 +39,7 @@ describe('认证服务替身契约', () => {
       email: 'newuser@example.com',
       code: '123456',
       password: 'Password1!',
+      nickname: '小艾',
     })
     expect(res.status).toBe(201)
     const body = (await res.json()) as unknown
@@ -129,6 +130,7 @@ describe('认证服务替身契约', () => {
       email: 'newreg2@example.com',
       code: '999999',
       password: 'Password1!',
+      nickname: '小艾',
     })
     expect(res.status).toBe(400)
     const body = (await res.json()) as unknown
@@ -141,6 +143,7 @@ describe('认证服务替身契约', () => {
       email: 'weakpw@example.com',
       code: '111111',
       password: 'weak',
+      nickname: '小艾',
     })
     expect(res.status).toBe(400)
     const body = (await res.json()) as { message?: string }
@@ -156,6 +159,7 @@ describe('W4a / 密码规则与真实服务一致', () => {
       email: 'pwtest1@example.com',
       code: '000001',
       password: 'abc12345',
+      nickname: '小艾',
     })
     expect(res.status).toBe(201)
   })
@@ -166,6 +170,7 @@ describe('W4a / 密码规则与真实服务一致', () => {
       email: 'pwtest2@example.com',
       code: '000002',
       password: 'abcdefgh',
+      nickname: '小艾',
     })
     expect(res.status).toBe(400)
     const body = (await res.json()) as { message?: string }
@@ -178,6 +183,7 @@ describe('W4a / 密码规则与真实服务一致', () => {
       email: 'pwtest3@example.com',
       code: '000003',
       password: '12345678',
+      nickname: '小艾',
     })
     expect(res.status).toBe(400)
     const body = (await res.json()) as { message?: string }
@@ -190,6 +196,7 @@ describe('W4a / 密码规则与真实服务一致', () => {
       email: 'pwtest4@example.com',
       code: '000004',
       password: 'abc1234',
+      nickname: '小艾',
     })
     expect(res.status).toBe(400)
     const body = (await res.json()) as { message?: string }
@@ -202,6 +209,7 @@ describe('W4a / 密码规则与真实服务一致', () => {
       email: 'pwtest5@example.com',
       code: '000005',
       password: 'a1' + 'x'.repeat(63), // 65 chars
+      nickname: '小艾',
     })
     expect(res.status).toBe(400)
     const body = (await res.json()) as { message?: string }
@@ -214,6 +222,7 @@ describe('W4a / 密码规则与真实服务一致', () => {
       email: 'pwtest6@example.com',
       code: '000006',
       password: 'Password1!',
+      nickname: '小艾',
     })
     expect(res.status).toBe(201)
   })
@@ -435,5 +444,171 @@ describe('deleteAccount / 注销账号', () => {
 
     expect(elapsed).toBeLessThan(2000)
     expect(res2.status).toBe(200)
+  })
+})
+
+describe('认证服务替身契约 / 昵称规则与真实服务一致', () => {
+  it('缺少昵称字段 → 400 昵称规则数组', async () => {
+    stub.issueCode('nn-missing@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-missing@example.com',
+      code: '123456',
+      password: 'Password1!',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { statusCode: number; message: string[]; error: string }
+    expect(body).toMatchObject({
+      statusCode: 400,
+      message: ['名字需要 1 到 20 个字符，不能包含换行'],
+      error: 'Bad Request',
+    })
+  })
+
+  it("空字符串昵称 '' → 400 昵称规则数组", async () => {
+    stub.issueCode('nn-empty@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-empty@example.com',
+      code: '123456',
+      password: 'Password1!',
+      nickname: '',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { statusCode: number; message: string[]; error: string }
+    expect(body).toMatchObject({
+      statusCode: 400,
+      message: ['名字需要 1 到 20 个字符，不能包含换行'],
+      error: 'Bad Request',
+    })
+  })
+
+  it("纯空格昵称 '   ' → 400 昵称规则数组", async () => {
+    stub.issueCode('nn-spaces@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-spaces@example.com',
+      code: '123456',
+      password: 'Password1!',
+      nickname: '   ',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { statusCode: number; message: string[]; error: string }
+    expect(body).toMatchObject({
+      statusCode: 400,
+      message: ['名字需要 1 到 20 个字符，不能包含换行'],
+      error: 'Bad Request',
+    })
+  })
+
+  it('21 个汉字昵称 → 400 昵称规则数组', async () => {
+    stub.issueCode('nn-long@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-long@example.com',
+      code: '123456',
+      password: 'Password1!',
+      nickname: '汉'.repeat(21),
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { statusCode: number; message: string[]; error: string }
+    expect(body).toMatchObject({
+      statusCode: 400,
+      message: ['名字需要 1 到 20 个字符，不能包含换行'],
+      error: 'Bad Request',
+    })
+  })
+
+  it('昵称中间含 U+2028 → 400 昵称规则数组', async () => {
+    stub.issueCode('nn-ls@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-ls@example.com',
+      code: '123456',
+      password: 'Password1!',
+      nickname: '小' + String.fromCodePoint(0x2028) + '艾',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { statusCode: number; message: string[]; error: string }
+    expect(body).toMatchObject({
+      statusCode: 400,
+      message: ['名字需要 1 到 20 个字符，不能包含换行'],
+      error: 'Bad Request',
+    })
+  })
+
+  it('昵称中间含换行符 → 400 昵称规则数组', async () => {
+    stub.issueCode('nn-lf@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-lf@example.com',
+      code: '123456',
+      password: 'Password1!',
+      nickname: '小\n艾',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { statusCode: number; message: string[]; error: string }
+    expect(body).toMatchObject({
+      statusCode: 400,
+      message: ['名字需要 1 到 20 个字符，不能包含换行'],
+      error: 'Bad Request',
+    })
+  })
+
+  it("20 个 emoji '😀'.repeat(20) → 201", async () => {
+    stub.issueCode('nn-emoji@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-emoji@example.com',
+      code: '123456',
+      password: 'Password1!',
+      nickname: '😀'.repeat(20),
+    })
+    expect(res.status).toBe(201)
+  })
+
+  it("首尾空格 '  小艾  ' → 201 且 user.nickname === '小艾'", async () => {
+    stub.issueCode('nn-trim@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-trim@example.com',
+      code: '123456',
+      password: 'Password1!',
+      nickname: '  小艾  ',
+    })
+    expect(res.status).toBe(201)
+    const body = (await res.json()) as { user: { nickname: string } }
+    expect(body.user.nickname).toBe('小艾')
+  })
+
+  it("末尾 U+2028 '小艾' + String.fromCodePoint(0x2028) → 201 且 user.nickname === '小艾'", async () => {
+    stub.issueCode('nn-trail@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-trail@example.com',
+      code: '123456',
+      password: 'Password1!',
+      nickname: '小艾' + String.fromCodePoint(0x2028),
+    })
+    expect(res.status).toBe(201)
+    const body = (await res.json()) as { user: { nickname: string } }
+    expect(body.user.nickname).toBe('小艾')
+  })
+
+  it('顺序：昵称不合格且密码 weak → 返回昵称数组（不是密码文案）', async () => {
+    stub.issueCode('nn-order1@example.com', '123456')
+    const res = await post('/auth/register', {
+      email: 'nn-order1@example.com',
+      code: '123456',
+      password: 'weak',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message: unknown }
+    expect(body.message).toEqual(['名字需要 1 到 20 个字符，不能包含换行'])
+  })
+
+  it('顺序：昵称合格、密码 weak、验证码错误 → 返回密码文案', async () => {
+    const res = await post('/auth/register', {
+      email: 'nn-order2@example.com',
+      code: 'wrong-code',
+      password: 'weak',
+      nickname: '小艾',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message: unknown }
+    expect(typeof body.message).toBe('string')
+    expect(body.message).not.toEqual(['名字需要 1 到 20 个字符，不能包含换行'])
+    expect(body.message).toBe('密码至少需要 8 位')
   })
 })

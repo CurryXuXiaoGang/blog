@@ -5,6 +5,8 @@ import {
   UNAVAILABLE_MESSAGE,
   INVALID_INPUT_MESSAGE,
   THROTTLED_MESSAGE,
+  NICKNAME_INVALID_MESSAGES,
+  NICKNAME_REJECTED_MESSAGE,
 } from './errors'
 
 describe('normalizeError', () => {
@@ -153,5 +155,93 @@ describe('normalizeError', () => {
     const result = normalizeError({ operation: 'login', status: 504, body: '' })
     expect(result.kind).toBe('unavailable')
     expect(result.message).toBe(UNAVAILABLE_MESSAGE)
+  })
+})
+
+describe('认证服务拒绝昵称时就地提示', () => {
+  it('register 400 body.message 数组含中文昵称拒绝文案 → field:nickname, NICKNAME_REJECTED_MESSAGE', () => {
+    const result = normalizeError({
+      operation: 'register',
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: [NICKNAME_INVALID_MESSAGES[0]],
+        error: 'Bad Request',
+      },
+    })
+    expect(result.kind).toBe('business')
+    expect(result.status).toBe(400)
+    expect(result.message).toBe(NICKNAME_REJECTED_MESSAGE)
+    expect(result.message).not.toContain('名字')
+    expect(result.field).toBe('nickname')
+  })
+
+  it('register 400 body.message 字符串等于中文昵称拒绝文案 → field:nickname', () => {
+    const result = normalizeError({
+      operation: 'register',
+      status: 400,
+      body: { statusCode: 400, message: NICKNAME_INVALID_MESSAGES[0] },
+    })
+    expect(result.kind).toBe('business')
+    expect(result.field).toBe('nickname')
+    expect(result.message).toBe(NICKNAME_REJECTED_MESSAGE)
+  })
+
+  it('register 400 body.message 数组含英文昵称拒绝文案 → field:nickname', () => {
+    const result = normalizeError({
+      operation: 'register',
+      status: 400,
+      body: { statusCode: 400, message: [NICKNAME_INVALID_MESSAGES[1]] },
+    })
+    expect(result.kind).toBe('business')
+    expect(result.field).toBe('nickname')
+    expect(result.message).toBe(NICKNAME_REJECTED_MESSAGE)
+  })
+
+  it('register 400 body.message 数组含邮箱错误与昵称拒绝文案 → field:nickname', () => {
+    const result = normalizeError({
+      operation: 'register',
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: [
+          'email must be shorter than or equal to 320 characters',
+          NICKNAME_INVALID_MESSAGES[0],
+        ],
+      },
+    })
+    expect(result.kind).toBe('business')
+    expect(result.field).toBe('nickname')
+    expect(result.message).toBe(NICKNAME_REJECTED_MESSAGE)
+  })
+
+  it('register 400 body.message 数组仅含邮箱错误 → 无 field（保持 INVALID_INPUT_MESSAGE）', () => {
+    const result = normalizeError({
+      operation: 'register',
+      status: 400,
+      body: { message: ['email must be shorter than or equal to 320 characters'] },
+    })
+    expect(result.kind).toBe('validation')
+    expect(result.message).toBe(INVALID_INPUT_MESSAGE)
+    expect(result.field).toBeUndefined()
+  })
+
+  it('register 400 body.message 字符串为验证码错误 → 无 field', () => {
+    const result = normalizeError({
+      operation: 'register',
+      status: 400,
+      body: { message: '验证码错误或已过期' },
+    })
+    expect(result.kind).toBe('business')
+    expect(result.field).toBeUndefined()
+  })
+
+  it('login 400 body.message 含昵称拒绝文案 → 无 field（login 操作不识别）', () => {
+    const result = normalizeError({
+      operation: 'login',
+      status: 400,
+      body: { message: NICKNAME_INVALID_MESSAGES[0] },
+    })
+    expect(result.field).toBeUndefined()
   })
 })

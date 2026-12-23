@@ -97,7 +97,12 @@ describe('W4b / stub:auth CLI 冒烟测试', () => {
     const registerRes = await fetch(`${baseUrl}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Service-Key': serviceKey },
-      body: JSON.stringify({ email: 'smoke@example.com', code: '123456', password: 'abc12345' }),
+      body: JSON.stringify({
+        email: 'smoke@example.com',
+        code: '123456',
+        password: 'abc12345',
+        nickname: '小艾',
+      }),
     })
     expect(registerRes.status).toBe(201)
     const registerBody = (await registerRes.json()) as {

@@ -1,4 +1,4 @@
-export type FieldName = 'email' | 'code' | 'password' | 'agreed'
+export type FieldName = 'email' | 'code' | 'nickname' | 'password' | 'agreed'
 
 export type FormFailure = {
   ok: false

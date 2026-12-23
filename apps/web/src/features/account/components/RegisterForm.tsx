@@ -19,6 +19,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
 
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
+  const [nickname, setNickname] = useState('')
   const [password, setPassword] = useState('')
   const [agreed, setAgreed] = useState(false)
 
@@ -131,7 +132,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
       return
     }
 
-    const validationError = validateRegister({ agreed, email, code, password })
+    const validationError = validateRegister({ agreed, email, code, nickname, password })
     if (validationError) {
       setFieldErrors({ [validationError.field]: validationError.message })
       // Focus the errored field
@@ -143,6 +144,11 @@ export function RegisterForm({ next }: RegisterFormProps) {
         }
         case 'code': {
           const el = document.getElementById('code') as HTMLInputElement | null
+          el?.focus()
+          break
+        }
+        case 'nickname': {
+          const el = document.getElementById('nickname') as HTMLInputElement | null
           el?.focus()
           break
         }
@@ -163,9 +169,15 @@ export function RegisterForm({ next }: RegisterFormProps) {
     submittingRef.current = true
 
     startTransition(async () => {
-      const result = await registerAction({ email, code, password, agreed, next })
+      const result = await registerAction({ email, code, nickname, password, agreed, next })
       if (result?.ok === false) {
-        setFormError(result.message)
+        if (result.field === 'nickname') {
+          setFieldErrors({ nickname: result.message })
+          const el = document.getElementById('nickname') as HTMLInputElement | null
+          el?.focus()
+        } else {
+          setFormError(result.message)
+        }
         submittingRef.current = false
       }
     })
@@ -174,6 +186,7 @@ export function RegisterForm({ next }: RegisterFormProps) {
   // Build computed error values
   const emailError = emailServerError?.message ?? fieldErrors['email']
   const codeError = fieldErrors['code']
+  const nicknameError = fieldErrors['nickname']
   const passwordError = fieldErrors['password']
   const agreedError = fieldErrors['agreed']
 
@@ -231,6 +244,15 @@ export function RegisterForm({ next }: RegisterFormProps) {
             {isSending ? '发送中…' : cooldownLabel}
           </button>
         </div>
+
+        <TextField
+          id="nickname"
+          label="昵称"
+          value={nickname}
+          onChange={setNickname}
+          error={nicknameError}
+          autoComplete="nickname"
+        />
 
         <PasswordField
           id="password"

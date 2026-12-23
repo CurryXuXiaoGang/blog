@@ -33,6 +33,7 @@ test('认证请求来源限流 / 访客自带的转发头不被采信', async ({
 
   // register
   await page.getByLabel('验证码').fill('123456')
+  await page.getByLabel('昵称').fill('小艾')
   await page.getByLabel('密码').fill('Abc12345!')
   await page.getByRole('button', { name: '注册并登录' }).click()
   await expect(page).toHaveURL('/')

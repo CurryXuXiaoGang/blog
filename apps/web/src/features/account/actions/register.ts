@@ -6,7 +6,7 @@ import { writeSession } from '@/lib/session'
 import { getServerConfig } from '@/lib/config/env'
 import { getNextCookieJar, getCallContext, rejectIfCrossSite } from '@/lib/session/next'
 import { sanitizeNextPath } from '@/features/account/next-path'
-import { validateRegister } from '@/features/account/validation'
+import { normalizeNickname, validateRegister } from '@/features/account/validation'
 import { getServerLogger } from '@/lib/logging/server-logger'
 import { recordConsent } from './consent'
 import type { FormFailure } from '@/features/account/types'
@@ -14,6 +14,7 @@ import type { FormFailure } from '@/features/account/types'
 export async function registerAction(input: {
   email: string
   code: string
+  nickname: string
   password: string
   agreed: boolean
   next?: string
@@ -24,7 +25,7 @@ export async function registerAction(input: {
     return { ok: false, message: csrfResult.message }
   }
 
-  // 2. Server-side validation (agreed → email → code → password)
+  // 2. Server-side validation (agreed → email → code → nickname → password)
   const validationError = validateRegister(input)
   if (validationError) {
     return { ok: false, ...validationError }
@@ -43,7 +44,12 @@ export async function registerAction(input: {
 
   // 4. Register
   const registerResult = await api.register(
-    { email: input.email.trim(), code: input.code, password: input.password },
+    {
+      email: input.email.trim(),
+      code: input.code,
+      password: input.password,
+      nickname: normalizeNickname(input.nickname),
+    },
     ctx,
   )
 
@@ -51,6 +57,7 @@ export async function registerAction(input: {
     return {
       ok: false,
       message: registerResult.error.message,
+      field: registerResult.error.field,
       retryAfterSeconds: registerResult.error.retryAfterSeconds,
     }
   }

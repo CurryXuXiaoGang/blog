@@ -97,6 +97,7 @@ beforeEach(() => {
 const VALID_INPUT = {
   email: 'alice@example.com',
   code: '123456',
+  nickname: '小艾',
   password: 'Abc12345!',
   agreed: true,
 }
@@ -247,5 +248,156 @@ describe('注册须同意协议 / 未勾选时提交注册', () => {
     expect(result.ok).toBe(false)
     expect(result.field).toBe('agreed')
     expect(stub.requests).toHaveLength(0)
+  })
+})
+
+describe('邮箱验证码注册并自动登录 / 昵称首尾空白被去掉', () => {
+  it('入参昵称有首尾空白，替身收到的 nickname 为去掉空白后的值', async () => {
+    stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+    stub.issueCode('alice@example.com', '123456')
+
+    const jar = createTestJar()
+    vi.mocked(getNextCookieJar).mockResolvedValue(jar)
+
+    await registerAction({ ...VALID_INPUT, nickname: '  小艾  ' })
+
+    const req = stub.requests.find((r) => r.op === 'register')
+    expect(req?.body as Record<string, unknown>).toMatchObject({ nickname: '小艾' })
+  })
+
+  it('昵称末尾 U+2028 被视为空白去掉，替身收到的 nickname 为 "小艾"', async () => {
+    stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+    stub.issueCode('alice@example.com', '123456')
+
+    const jar = createTestJar()
+    vi.mocked(getNextCookieJar).mockResolvedValue(jar)
+
+    await registerAction({ ...VALID_INPUT, nickname: '小艾' + String.fromCodePoint(0x2028) })
+
+    const req = stub.requests.find((r) => r.op === 'register')
+    expect(req?.body as Record<string, unknown>).toMatchObject({ nickname: '小艾' })
+  })
+})
+
+describe('注册输入校验 / 昵称内部空格保留', () => {
+  it('昵称 "小 艾" 请求体 nickname 为 "小 艾"', async () => {
+    stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+    stub.issueCode('alice@example.com', '123456')
+
+    const jar = createTestJar()
+    vi.mocked(getNextCookieJar).mockResolvedValue(jar)
+
+    await registerAction({ ...VALID_INPUT, nickname: '小 艾' })
+
+    const req = stub.requests.find((r) => r.op === 'register')
+    expect(req?.body as Record<string, unknown>).toMatchObject({ nickname: '小 艾' })
+  })
+})
+
+describe('注册输入校验 / 昵称为空', () => {
+  it('昵称全空白 → { ok: false, field: nickname, message: 请输入昵称 }，stub 无请求', async () => {
+    const result = await registerAction({ ...VALID_INPUT, nickname: '  ' })
+    expect(result).toEqual({ ok: false, field: 'nickname', message: '请输入昵称' })
+    expect(stub.requests).toHaveLength(0)
+  })
+})
+
+describe('注册输入校验 / 请求里缺昵称或昵称不是字符串（访客用的是发布前打开的旧注册页）', () => {
+  type RegisterInput = Parameters<typeof registerAction>[0]
+
+  it('请求没有 nickname → 不抛异常，{ ok: false, field: nickname, message: 请输入昵称 }，无替身请求', async () => {
+    const result = await registerAction({
+      ...VALID_INPUT,
+      nickname: undefined,
+    } as unknown as RegisterInput)
+    expect(result).toEqual({ ok: false, field: 'nickname', message: '请输入昵称' })
+    expect(stub.requests).toHaveLength(0)
+  })
+
+  it('nickname 不是字符串（数字 123）→ 同样当空值处理', async () => {
+    const result = await registerAction({
+      ...VALID_INPUT,
+      nickname: 123,
+    } as unknown as RegisterInput)
+    expect(result).toEqual({ ok: false, field: 'nickname', message: '请输入昵称' })
+    expect(stub.requests).toHaveLength(0)
+  })
+
+  it('请求没有 email → 不抛异常，{ ok: false, field: email, message: 请输入正确的邮箱地址 }，无替身请求', async () => {
+    const result = await registerAction({
+      ...VALID_INPUT,
+      email: undefined,
+    } as unknown as RegisterInput)
+    expect(result).toEqual({ ok: false, field: 'email', message: '请输入正确的邮箱地址' })
+    expect(stub.requests).toHaveLength(0)
+  })
+})
+
+describe('注册输入校验 / 昵称含换行类字符', () => {
+  it('昵称含 \\n → field: nickname，消息为「昵称不能包含换行」，无替身请求', async () => {
+    const result = await registerAction({ ...VALID_INPUT, nickname: '小\n艾' })
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.field).toBe('nickname')
+      expect(result.message).toBe('昵称不能包含换行')
+    }
+    expect(stub.requests).toHaveLength(0)
+  })
+})
+
+describe('注册输入校验 / 昵称先于密码检查', () => {
+  it('昵称为空、密码 abc → field: nickname', async () => {
+    const result = await registerAction({ ...VALID_INPUT, nickname: '', password: 'abc' })
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.field).toBe('nickname')
+    }
+  })
+})
+
+describe('认证服务拒绝昵称时就地提示', () => {
+  it('register 400 body.message 数组含昵称拒绝文案 → field:nickname, 页面文案, 不写 Cookie', async () => {
+    stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+    stub.failNext('register', {
+      status: 400,
+      body: {
+        statusCode: 400,
+        message: ['名字需要 1 到 20 个字符，不能包含换行'],
+        error: 'Bad Request',
+      },
+    })
+
+    const jar = createTestJar()
+    vi.mocked(getNextCookieJar).mockResolvedValue(jar)
+
+    const result = await registerAction(VALID_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.field).toBe('nickname')
+      expect(result.message).toBe('昵称需要 1 到 20 个字符，不能包含换行')
+      expect(result.message).not.toContain('名字')
+    }
+    expect(jar.names).toHaveLength(0)
+    expect(vi.mocked(redirect)).not.toHaveBeenCalled()
+  })
+
+  it('register 400 验证码错误（字符串 message）→ field 为 undefined', async () => {
+    stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+    stub.failNext('register', {
+      status: 400,
+      body: { statusCode: 400, message: '验证码错误或已过期', error: 'Bad Request' },
+    })
+
+    const jar = createTestJar()
+    vi.mocked(getNextCookieJar).mockResolvedValue(jar)
+
+    const result = await registerAction(VALID_INPUT)
+
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.field).toBeUndefined()
+      expect(result.message).toBe('验证码错误或已过期')
+    }
   })
 })
