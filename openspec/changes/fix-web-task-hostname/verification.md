@@ -152,6 +152,16 @@
 
 没有 CRITICAL；1 条 WARNING（W1，已写明理由并接受）；3 条 SUGGESTION。所有适用检查都已运行，没有被跳过的检查。可以进入 G2 评审；G2 还差人工验收与 owner 的人工评审，见 Human Acceptance 栏与本次汇报。
 
+#### owner 评审（2026-12-23，Orca item「博客上线前准备」）
+
+owner 看过上面的 verify 结论后回复：「这 4 点和三处改动都接受，归档、开 PR 吗? → 接受，开 PR」。据此记录：
+
+- **关键代码人工 review 通过**：`deploy/cfn/app.yaml`、`deploy/tests/assert_templates.py`、`scripts/check-web-image.sh` 三处改动，owner 接受。
+- **D2 至 D5 已确认**：design.md 里这四条的来源已改为「Agent 自定，owner 2026-12-23 接受」。
+- **W1 的处理结论 owner 接受**：本机无法证明 ECS 里任务定义声明的 `HOSTNAME` 盖过 ECS 运行时注入的值，是已知风险；接受的理由是它只能在重新发布后验证，失败的后果仅是断路器回滚、线上状态与现在相同（`blog.curryxu.com` 本来就不可用），不成立时按 design.md D1 的备选 (a) 另开 `fix-` change。闭环放在下面的 Human Acceptance，重新发布后补记。
+- S1、S2、S3 三条建议不阻塞，不在本 change 内处理。
+- 合并由 owner 自己 review 后完成，不在 worker 的授权内。
+
 ## Baseline Compliance
 
 第 1 次 verify（2026-12-23，commit 9ab5e23）对照 `docs/baseline/README.md` 列出的基线逐条核对。没有未批准的偏离。
@@ -177,4 +187,13 @@
 
 ## Human Acceptance
 
-<!-- 关键功能必填：验收人、时间、步骤、结论。本次需要 owner 重新发布后确认容器日志的监听地址与服务稳定。 -->
+- 验收人：owner（curry）
+- 时间：待补记（owner 合并并重新发布 `curryxu-blog-app` 之后）
+- 步骤：
+  1. 合并后，owner 运行 `bash deploy/deploy.sh release` 重新发布 app 栈（`prepare_stack` 会先删除处于 `ROLLBACK_COMPLETE` 或 `CREATE_FAILED` 的 app 栈再重建）。
+  2. 看站点容器的 CloudWatch 日志，`Network:` 一行必须是 `http://0.0.0.0:3000`，而不是内网主机名。
+  3. 确认 ECS 服务稳定、部署断路器没有触发。
+  4. 运行 `deploy/smoke.sh`，全部通过。
+- 结论：待补记。若 `Network:` 仍是内网地址，说明任务定义的环境变量没有盖过 ECS 运行时注入的值，改用 design.md D1 的备选 (a)（Dockerfile 的 `CMD` 里设置 `HOSTNAME`），另开 `fix-` change。
+
+本节是归档与开 PR 时的状态：功能验收要等重新发布后才能做，结果由 owner 届时补记在这里；owner 已于 2026-12-23 接受 verify 结论并同意归档、开 PR（见「OpenSpec Verify」末尾的「owner 评审」）。

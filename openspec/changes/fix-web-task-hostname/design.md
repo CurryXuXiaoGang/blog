@@ -23,13 +23,13 @@
 
 ## Decisions
 
-G1（2026-12-23）：owner 在 Orca 聊天里批准了 D1（「在 deploy/cfn/app.yaml 的任务定义环境变量里显式设 HOSTNAME=0.0.0.0」）并同意这次修复的 G1，协调者据此指示规划写完直接提交批准。D2 至 D5 是规划时 Agent 自定的实现细节，owner 批准时尚未逐条阅读，仍标「Agent 自定」，留给 verify 阶段与 owner 复核；D6 来自协调者指令。没有偏离基线。
+G1（2026-12-23）：owner 在 Orca 聊天里批准了 D1（「在 deploy/cfn/app.yaml 的任务定义环境变量里显式设 HOSTNAME=0.0.0.0」）并同意这次修复的 G1，协调者据此指示规划写完直接提交批准。D2 至 D5 是规划时 Agent 自定的实现细节，owner 批准时尚未逐条阅读，仍标「Agent 自定」，留给 verify 阶段与 owner 复核；owner 于 2026-12-23 在 Orca item「博客上线前准备」上看过 verify 的结论，接受 D2 至 D5（原话：「这 4 点和三处改动都接受，归档、开 PR 吗? → 接受，开 PR」）；D6 来自协调者指令。没有偏离基线。
 
 - **D1 在 `deploy/cfn/app.yaml` 的 web 容器 `Environment` 里加 `HOSTNAME=0.0.0.0`** —— 备选：(a) Dockerfile 的 `CMD` 改成 `sh -c 'HOSTNAME=0.0.0.0 exec node server.js'`；(b) 把容器健康检查改成访问主机名 —— 理由：owner 指定做法；改动只有一行，直接对准覆盖发生的地方，不动镜像，也不放松健康检查 —— 来源：人确认（owner 2026-12-23，Orca 聊天） —— 依据：arch.md §1 计算（ECS on Fargate）、§8 发布。
-- **D2 值写成模板里的字面量 `0.0.0.0`，不做成参数** —— 备选：加参数 `WebListenHost` —— 理由：它不是部署时要调的旋钮；加参数就得同步改 `release.sh`、`rollback.sh` 的显式传参和 `deploy/tests/run.sh` 的响应序列，扩大改动面 —— 来源：Agent 自定 —— 依据：arch.md §4「依赖要锁版本」同类的最小改动原则（无直接条款）。
-- **D3 保留 Dockerfile 的 `ENV HOSTNAME=0.0.0.0` 与健康检查命令不变** —— 备选：删掉镜像里的 ENV —— 理由：本机运行、`make e2e`（`next start`）与镜像检查仍依赖镜像默认值；健康检查访问 127.0.0.1 是对的，错的是监听地址 —— 来源：Agent 自定 —— 依据：arch.md §2。
-- **D4 模板断言加「web 容器 Environment 含 `HOSTNAME=0.0.0.0`」，并在 `scripts/check-web-image.sh` 加第 ⑦ 项：以非 `0.0.0.0` 的容器主机名、`-e HOSTNAME=0.0.0.0` 启动镜像，容器内自检命令与容器外映射端口都返回 200** —— 备选：只靠 verification.md 里的手工 docker 证据 —— 理由：sdd-standard §4 要求每个 Scenario 至少一个自动化测试；Docker 已是 `make check` 的前置条件，新增约 10 秒。「主机名被覆盖时连不上」的反例只作为手工证据，不进自动检查，因为它钉的是 Next.js 的内部行为而不是本项目的行为 —— 来源：Agent 自定 —— 依据：arch.md §5 可追溯、产物检查层。
-- **D5 不新增 README 排错条目，不加告警** —— 备选：在 `deploy/README.md` 排错章节加一条「日志里监听地址不是 0.0.0.0」 —— 理由：紧急修复，README 内容被 `run.sh` 用例 49、50、52 逐条钉住，改它要同步改测试，超出本次范围；已有 `UnHealthyHostCount` 告警 —— 来源：Agent 自定 —— 依据：sdd-standard §2 单一目的。
+- **D2 值写成模板里的字面量 `0.0.0.0`，不做成参数** —— 备选：加参数 `WebListenHost` —— 理由：它不是部署时要调的旋钮；加参数就得同步改 `release.sh`、`rollback.sh` 的显式传参和 `deploy/tests/run.sh` 的响应序列，扩大改动面 —— 来源：Agent 自定，owner 2026-12-23 接受 —— 依据：arch.md §4「依赖要锁版本」同类的最小改动原则（无直接条款）。
+- **D3 保留 Dockerfile 的 `ENV HOSTNAME=0.0.0.0` 与健康检查命令不变** —— 备选：删掉镜像里的 ENV —— 理由：本机运行、`make e2e`（`next start`）与镜像检查仍依赖镜像默认值；健康检查访问 127.0.0.1 是对的，错的是监听地址 —— 来源：Agent 自定，owner 2026-12-23 接受 —— 依据：arch.md §2。
+- **D4 模板断言加「web 容器 Environment 含 `HOSTNAME=0.0.0.0`」，并在 `scripts/check-web-image.sh` 加第 ⑦ 项：以非 `0.0.0.0` 的容器主机名、`-e HOSTNAME=0.0.0.0` 启动镜像，容器内自检命令与容器外映射端口都返回 200** —— 备选：只靠 verification.md 里的手工 docker 证据 —— 理由：sdd-standard §4 要求每个 Scenario 至少一个自动化测试；Docker 已是 `make check` 的前置条件，新增约 10 秒。「主机名被覆盖时连不上」的反例只作为手工证据，不进自动检查，因为它钉的是 Next.js 的内部行为而不是本项目的行为 —— 来源：Agent 自定，owner 2026-12-23 接受 —— 依据：arch.md §5 可追溯、产物检查层。
+- **D5 不新增 README 排错条目，不加告警** —— 备选：在 `deploy/README.md` 排错章节加一条「日志里监听地址不是 0.0.0.0」 —— 理由：紧急修复，README 内容被 `run.sh` 用例 49、50、52 逐条钉住，改它要同步改测试，超出本次范围；已有 `UnHealthyHostCount` 告警 —— 来源：Agent 自定，owner 2026-12-23 接受 —— 依据：sdd-standard §2 单一目的。
 
 - **D6 由派发的单个 worker 按 plan 的 Task 顺序亲自实施，不开子 Agent** —— 备选：按 sdd-standard §6.5 用 superpowers:subagent-driven-development —— 理由：协调者的任务指令明确要求「no subagents or helper workers」；RED → GREEN 与证据要求不变，plan.md 头部保留 Execution 行并注明这一例外 —— 来源：人确认（协调者任务指令 2026-12-23） —— 依据：sdd-standard §4 TDD 与证据。
 
