@@ -347,6 +347,16 @@ def test_cloudwatch_alarms():
 
     metrics = {a['Properties']['MetricName']: a['Properties'] for a in alarms.values()}
 
+    # AWS/ECS 的指标名大小写敏感，拼错的告警永远收不到数据（TreatMissingData=notBreaching 下永远是 OK）。
+    # 允许集合取自 AWS 文档「Amazon ECS CloudWatch metrics」。
+    aws_ecs_metrics = {'CPUUtilization', 'MemoryUtilization', 'EBSFilesystemUtilization'}
+    for lid, alarm in alarms.items():
+        props = alarm.get('Properties', {})
+        if props.get('Namespace') == 'AWS/ECS':
+            assert props.get('MetricName') in aws_ecs_metrics, \
+                '告警 {} 的 AWS/ECS 指标名 {} 不在 AWS 文档的指标里（大小写敏感）：{}'.format(
+                    lid, props.get('MetricName'), sorted(aws_ecs_metrics))
+
     # UnHealthyHostCount ≥ 1
     assert 'UnHealthyHostCount' in metrics, '未找到 UnHealthyHostCount 告警'
     u = metrics['UnHealthyHostCount']
@@ -405,23 +415,23 @@ def test_cloudwatch_alarms():
         'MemoryUtilization ServiceName 维度应为 curryxu-blog-web，实际：{}'.format(
             mem_dims.get('ServiceName'))
 
-    # CpuUtilization > 70，连续 3 个 5 分钟周期
-    assert 'CpuUtilization' in metrics, '未找到 CpuUtilization 告警'
-    cpu = metrics['CpuUtilization']
+    # CPUUtilization > 70，连续 3 个 5 分钟周期
+    assert 'CPUUtilization' in metrics, '未找到 CPUUtilization 告警'
+    cpu = metrics['CPUUtilization']
     assert cpu.get('Namespace') == 'AWS/ECS', \
-        'CpuUtilization Namespace 应为 AWS/ECS，实际：{}'.format(cpu.get('Namespace'))
+        'CPUUtilization Namespace 应为 AWS/ECS，实际：{}'.format(cpu.get('Namespace'))
     assert cpu.get('Threshold') == 70, \
-        'CpuUtilization 阈值应为 70，实际：{}'.format(cpu.get('Threshold'))
+        'CPUUtilization 阈值应为 70，实际：{}'.format(cpu.get('Threshold'))
     assert cpu.get('EvaluationPeriods') == 3, \
-        'CpuUtilization EvaluationPeriods 应为 3，实际：{}'.format(cpu.get('EvaluationPeriods'))
+        'CPUUtilization EvaluationPeriods 应为 3，实际：{}'.format(cpu.get('EvaluationPeriods'))
     assert cpu.get('DatapointsToAlarm') == 3, \
-        'CpuUtilization DatapointsToAlarm 应为 3，实际：{}'.format(cpu.get('DatapointsToAlarm'))
+        'CPUUtilization DatapointsToAlarm 应为 3，实际：{}'.format(cpu.get('DatapointsToAlarm'))
     cpu_dims = {d['Name']: d['Value'] for d in cpu.get('Dimensions', [])}
     assert cpu_dims.get('ClusterName') == {'Ref': 'ClusterName'}, \
-        'CpuUtilization ClusterName 维度应为 Ref ClusterName，实际：{}'.format(
+        'CPUUtilization ClusterName 维度应为 Ref ClusterName，实际：{}'.format(
             cpu_dims.get('ClusterName'))
     assert cpu_dims.get('ServiceName') == 'curryxu-blog-web', \
-        'CpuUtilization ServiceName 维度应为 curryxu-blog-web，实际：{}'.format(
+        'CPUUtilization ServiceName 维度应为 curryxu-blog-web，实际：{}'.format(
             cpu_dims.get('ServiceName'))
 
 

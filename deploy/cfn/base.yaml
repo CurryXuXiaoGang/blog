@@ -267,7 +267,7 @@ Resources:
     Properties:
       AlarmName: curryxu-blog-cpu-high
       Namespace: AWS/ECS
-      MetricName: CpuUtilization
+      MetricName: CPUUtilization
       Statistic: Average
       Period: 300
       EvaluationPeriods: 3
