@@ -94,7 +94,12 @@ deploy/deploy.sh release
 deploy/deploy.sh all
 ```
 
-等同于依次运行 `infra → secrets → release → status`（幂等，可重复运行）。
+等同于依次运行 `infra → secrets → release → status → smoke`（幂等，可重复运行）。
+若需跳过冒烟检查（例如在内网机器上运行），设置 `SKIP_SMOKE=1`：
+
+```bash
+SKIP_SMOKE=1 deploy/deploy.sh all
+```
 
 ---
 
@@ -162,6 +167,35 @@ deploy/deploy.sh status
 ```
 
 输出三个栈的状态、当前镜像标签、任务运行/期望数、监听器快照、「我的秘书」目标组健康目标数、访问地址及 `/healthz` 状态码。
+
+---
+
+## 冒烟检查
+
+```bash
+deploy/deploy.sh smoke
+```
+
+发布完成后对 `https://blog.curryxu.com` 执行 7 项匿名检查（不登录、不写入），输出「通过 <名称>」或「失败 <名称>：<原因>」，全部通过退出码 0，任一失败退出码 1。
+
+| 检查项 | 说明 |
+|---|---|
+| `healthz` | `GET /healthz` → 200，含 `Cache-Control: no-store` |
+| `home` | `GET /` → 200 |
+| `http-redirect` | HTTP `/login?next=%2Faccount` → 301，Location 完整匹配 HTTPS 地址 |
+| `hsts` | `Strict-Transport-Security` 头存在，`max-age ≥ 31536000`，不含 `includeSubDomains` 或 `preload` |
+| `account-redirect` | `GET /account` → 3xx，Location 以 `${BASE_URL}/login?next=%2Faccount` 开头，不含 `0.0.0.0` 或端口号 |
+| `login-page` | `GET /login` → 200 |
+| `register-page` | `GET /register` → 200 |
+
+域名解析失败（curl 退出码 6）时自动重试，间隔 15 秒，最多等待 300 秒，超时报告 `失败 dns：域名解析失败`。
+
+**注意**：博客域名 `blog.curryxu.com` 解析到公网 IP，本地内网机器（包括 owner 自己的网络）可能无法解析此域名，建议在 CI 环境中运行冒烟检查，或通过 `SKIP_SMOKE=1` 跳过。
+若需测试其他环境，可传入地址参数：
+
+```bash
+deploy/smoke.sh https://staging.curryxu.com
+```
 
 ---
 

@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# fake curl — 测试专用假 curl
+# 把每次调用的完整参数追加到 $FAKE_LOG；
+# 按 $FAKE_CURL_DIR/<key> 返回响应；
+# <key> 由 URL 推导：s|://|__| 然后 s|[^a-zA-Z0-9_]|_|g
+#   例：https://blog.curryxu.com/healthz   → https__blog_curryxu_com_healthz
+#       http://blog.curryxu.com/login?next=%2Faccount
+#                                           → http__blog_curryxu_com_login_next__2Faccount
+#
+# 响应文件格式（FAKE_CURL_DIR/<key>）：
+#   第 1 行：状态码（如 200、301）
+#   第 2 行起：响应头（格式 Name: Value，每行一个）
+#   空行：头部结束，之后为正文（本 fake 不输出正文）
+#
+# 对应 <key>.rc 文件给出退出码（默认 0）；
+# 只有 .rc 文件（无响应内容）且 rc != 0：直接退出（例如 DNS 失败，rc=6）；
+# 没有任何文件时退出码 99（严格模式）。
+#
+# 支持的标志（smoke.sh 使用）：
+#   -D -           响应头写到 stdout（HTTP/1.1 格式，CRLF 行尾）
+#   -D <file>      响应头写到文件（HTTP/1.1 格式，CRLF 行尾）
+#   -o /dev/null   丢弃响应体（本 fake 本来就不输出正文，故忽略）
+#   -w <format>    仅支持 %{http_code}，写到 stdout
+#   -s -S --max-time -H -I -k -L -v 等常见标志全部忽略
+
+set -euo pipefail
+
+FAKE_LOG="${FAKE_LOG:?FAKE_LOG must be set}"
+FAKE_CURL_DIR="${FAKE_CURL_DIR:?FAKE_CURL_DIR must be set}"
+
+# 追加调用日志
+printf 'curl %s\n' "$*" >> "$FAKE_LOG"
+
+# ── 参数解析（while+shift，bash 3.2 兼容）────────────────────────────────────
+_URL=""
+_DUMP_FILE=""        # -D 的值（- 或文件路径）
+_WRITE_FMT=""        # -w 的值
+
+set -- "$@"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -D)
+      _DUMP_FILE="$2"
+      shift 2
+      ;;
+    -o)
+      shift 2
+      ;;
+    -w)
+      _WRITE_FMT="$2"
+      shift 2
+      ;;
+    --max-time|--connect-timeout|-m)
+      shift 2
+      ;;
+    -H|--header)
+      shift 2
+      ;;
+    -I|--head|-s|--silent|-S|--show-error|-sS|-Ss|-k|--insecure|-L|--location|-v|--verbose|-f|--fail|--compressed)
+      shift
+      ;;
+    http://*|https://*)
+      _URL="$1"
+      shift
+      ;;
+    -*)
+      shift
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
+if [ -z "$_URL" ]; then
+  printf '[fake-curl] 未找到 URL\n' >&2
+  exit 1
+fi
+
+# ── URL → key ─────────────────────────────────────────────────────────────────
+_KEY="$(printf '%s' "$_URL" | sed 's|://|__|; s|[^a-zA-Z0-9_]|_|g')"
+_RESP="${FAKE_CURL_DIR}/${_KEY}"
+_RC_FILE="${FAKE_CURL_DIR}/${_KEY}.rc"
+
+# ── 退出码 ────────────────────────────────────────────────────────────────────
+_RC=0
+if [ -f "$_RC_FILE" ]; then
+  _RC="$(cat "$_RC_FILE")"
+fi
+
+# 只有 .rc 文件（无响应内容）且 rc != 0：直接退出（例如 DNS 失败）
+if [ ! -f "$_RESP" ]; then
+  if [ "$_RC" -ne 0 ]; then
+    _host="$(printf '%s' "$_URL" | sed 's|.*://||' | cut -d/ -f1)"
+    case "$_RC" in
+      6)  printf 'curl: (6) Could not resolve host: %s\n' "$_host" >&2 ;;
+      60) printf 'curl: (60) SSL certificate problem\n' >&2 ;;
+      *)  printf 'curl: (%s) error\n' "$_RC" >&2 ;;
+    esac
+    exit "$_RC"
+  fi
+  printf '[fake-curl 严格模式] 没有响应文件: key=%s\n  URL: %s\n' "$_KEY" "$_URL" >&2
+  printf '[fake-curl] %s 下现有文件: %s\n' \
+    "$FAKE_CURL_DIR" "$(ls "$FAKE_CURL_DIR" 2>/dev/null | tr '\n' ' ')" >&2
+  exit 99
+fi
+
+# ── 解析状态码 ────────────────────────────────────────────────────────────────
+_STATUS=""
+_STATUS="$(head -1 "$_RESP" | tr -d '\r\n')"
+
+# ── 写响应头（-D - 或 -D <file>）──────────────────────────────────────────────
+# 格式：HTTP/1.1 <status> OK\r\n<Header: Value\r\n>*\r\n
+_write_headers() {
+  printf 'HTTP/1.1 %s OK\r\n' "$_STATUS"
+  local _skip=1 _in_body=0 _hline _stripped
+  while IFS= read -r _hline; do
+    if [ "$_skip" -eq 1 ]; then _skip=0; continue; fi
+    if [ "$_in_body" -eq 1 ]; then break; fi
+    _stripped="${_hline%$'\r'}"
+    if [ -z "$_stripped" ]; then
+      _in_body=1
+      printf '\r\n'
+    else
+      printf '%s\r\n' "$_stripped"
+    fi
+  done < "$_RESP"
+  if [ "$_in_body" -eq 0 ]; then
+    printf '\r\n'
+  fi
+}
+
+if [ -n "$_DUMP_FILE" ]; then
+  if [ "$_DUMP_FILE" = "-" ]; then
+    _write_headers
+  else
+    _write_headers > "$_DUMP_FILE"
+  fi
+fi
+
+# ── write-out（-w '%{http_code}'）────────────────────────────────────────────
+if [ -n "$_WRITE_FMT" ]; then
+  _wout="$(printf '%s' "$_WRITE_FMT" | sed "s/%{http_code}/${_STATUS}/g")"
+  printf '%s' "$_wout"
+fi
+
+exit "$_RC"

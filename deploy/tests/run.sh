@@ -1531,9 +1531,44 @@ assert_contains "$output" "rules="
 end_case
 
 # ================================================================
-# 用例 35：（支撑）deploy.sh all / 顺序是 infra → secrets → release → status
+# 辅助：设置一套健康的 smoke 响应文件（fake curl 专用目录）
+# _setup_smoke_responses <curl_dir> [healthz_status] [hsts_value] [account_location]
 # ================================================================
-begin_case "（支撑）deploy.sh all / 顺序是 infra → secrets → release → status"
+_setup_smoke_responses() {
+  local _cdir="$1"
+  local _healthz_status="${2:-200}"
+  local _hsts_val="${3:-max-age=31536000}"
+  local _account_loc="${4:-https://blog.curryxu.com/login?next=%2Faccount}"
+  mkdir -p "$_cdir"
+
+  # 1. healthz（DNS 探测 + healthz 检查共用同一响应文件）
+  printf '%s\nCache-Control: no-store\n' "$_healthz_status" \
+    > "${_cdir}/https__blog_curryxu_com_healthz"
+
+  # 2. home（/ → 200；hsts 检查也用这个响应）
+  printf '200\nStrict-Transport-Security: %s\n' "$_hsts_val" \
+    > "${_cdir}/https__blog_curryxu_com_"
+
+  # 3. http-redirect（HTTP /login?next=%2Faccount → 301）
+  # key 推导：% → _ , 2F 是字母数字保留，/ 在 account 前无实际斜线（%2F 是编码后的 /%）
+  printf '301\nLocation: https://blog.curryxu.com/login?next=%%2Faccount\n' \
+    > "${_cdir}/http__blog_curryxu_com_login_next__2Faccount"
+
+  # 4. account-redirect（/account → 302）
+  printf '302\nLocation: %s\n' "$_account_loc" \
+    > "${_cdir}/https__blog_curryxu_com_account"
+
+  # 5. login-page（/login → 200）
+  printf '200\n' > "${_cdir}/https__blog_curryxu_com_login"
+
+  # 6. register-page（/register → 200）
+  printf '200\n' > "${_cdir}/https__blog_curryxu_com_register"
+}
+
+# ================================================================
+# 用例 35：（支撑）deploy.sh all / 顺序是 infra → secrets → release → status → smoke
+# ================================================================
+begin_case "（支撑）deploy.sh all / 顺序是 infra → secrets → release → status → smoke"
 
 git_dir="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir"
@@ -1595,9 +1630,14 @@ set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" "healthy	fake-ta
 
 _make_deploy_env "$_CASE_DIR"
 
+# --- smoke 响应（健康的站点）
+_case35_curl_dir="${_CASE_DIR}/curl35"
+_setup_smoke_responses "$_case35_curl_dir"
+
 rc=0
 PATH="$(_run_path)" \
   FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  FAKE_CURL_DIR="$_case35_curl_dir" \
   DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
   AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
@@ -1610,6 +1650,349 @@ assert_line_order \
   "^aws secretsmanager get-secret-value" \
   "^aws ecr describe-images" \
   "^aws ecs describe-services"
+# smoke 在 status 之后运行（curl 出现在日志里）
+if ! grep -q '^curl ' "$_CASE_LOG" 2>/dev/null; then
+  _fail "smoke.sh 没有运行（日志里没有 curl 记录）"
+fi
+# status（ecs describe-services）必须先于 smoke（curl）
+_ecs_line="$(grep -n '^aws ecs describe-services' "$_CASE_LOG" 2>/dev/null | tail -1 | cut -d: -f1)"
+_curl_line="$(grep -n '^curl ' "$_CASE_LOG" 2>/dev/null | head -1 | cut -d: -f1)"
+if [ -n "$_ecs_line" ] && [ -n "$_curl_line" ]; then
+  if [ "$_curl_line" -le "$_ecs_line" ]; then
+    _fail "smoke 应在 status 之后运行（curl 第 ${_curl_line} 行，ecs 第 ${_ecs_line} 行）"
+  fi
+fi
+
+end_case
+
+# ================================================================
+# 用例 36：发布后自动冒烟检查 / 全部检查通过
+# ================================================================
+begin_case "发布后自动冒烟检查 / 全部检查通过"
+
+_curl_dir36="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir36"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir36" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+_pass_count="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
+_fail_count="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
+if [ "$_pass_count" -ne 7 ]; then
+  _fail "期望 7 项通过，实际 ${_pass_count}；输出：${output}"
+fi
+if [ "$_fail_count" -ne 0 ]; then
+  _fail "期望 0 项失败，实际 ${_fail_count}；输出：${output}"
+fi
+
+end_case
+
+# ================================================================
+# 用例 37：发布后自动冒烟检查 / 某项检查失败
+# ================================================================
+begin_case "发布后自动冒烟检查 / 某项检查失败"
+
+_curl_dir37="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir37" "503"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir37" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "healthz=503 时 smoke 应以非 0 退出，实际退出码 0；输出：${output}"
+fi
+assert_contains "$output" "healthz"
+assert_contains "$output" "503"
+# 其余 6 项仍应报告
+_pass_count37="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
+if [ "$_pass_count37" -ne 6 ]; then
+  _fail "期望其余 6 项通过，实际 ${_pass_count37}；输出：${output}"
+fi
+
+end_case
+
+# ================================================================
+# 用例 38：发布后自动冒烟检查 / 域名尚未解析时重试
+# ================================================================
+begin_case "发布后自动冒烟检查 / 域名尚未解析时重试"
+
+_curl_dir38="${_CASE_DIR}/curl"
+mkdir -p "$_curl_dir38"
+# 只有 .rc 文件（exit 6 = DNS 失败），无响应文件
+printf '6' > "${_curl_dir38}/https__blog_curryxu_com_healthz.rc"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir38" \
+  SMOKE_RETRY_INTERVAL=0 SMOKE_RETRY_MAX_SECONDS=2 \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "DNS 失败时 smoke 应以非 0 退出，实际退出码 0；输出：${output}"
+fi
+assert_contains "$output" "dns"
+assert_contains "$output" "域名解析失败"
+# curl 应被调用不止一次（有重试）
+_curl_calls38="$(grep -c '^curl ' "$_CASE_LOG" || true)"
+if [ "$_curl_calls38" -le 1 ]; then
+  _fail "期望 curl 被调用多次（有重试），实际 ${_curl_calls38} 次"
+fi
+
+end_case
+
+# ================================================================
+# 用例 39：（支撑）hsts / 响应头含 includeSubDomains 时判失败
+# ================================================================
+begin_case "（支撑）hsts / 响应头含 includeSubDomains 时判失败"
+
+_curl_dir39="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir39" "200" "max-age=31536000; includeSubDomains"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir39" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "includeSubDomains 时 smoke 应以非 0 退出，实际退出码 0"
+fi
+assert_contains "$output" "hsts"
+assert_contains "$output" "includeSubDomains"
+
+end_case
+
+# ================================================================
+# 用例 40：（支撑）account-redirect / Location 带 0.0.0.0 时判失败
+# ================================================================
+begin_case "（支撑）account-redirect / Location 带 0.0.0.0 时判失败"
+
+_curl_dir40="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir40" "200" "max-age=31536000" \
+  "https://0.0.0.0/login?next=%2Faccount"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir40" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "0.0.0.0 时 smoke 应以非 0 退出，实际退出码 0"
+fi
+assert_contains "$output" "account-redirect"
+assert_contains "$output" "0.0.0.0"
+
+end_case
+
+# ================================================================
+# 用例 41：（支撑）account-redirect / Location 带端口时判失败
+# ================================================================
+begin_case "（支撑）account-redirect / Location 带端口时判失败"
+
+_curl_dir41="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir41" "200" "max-age=31536000" \
+  "https://blog.curryxu.com:3000/login?next=%2Faccount"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir41" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "含端口时 smoke 应以非 0 退出，实际退出码 0"
+fi
+assert_contains "$output" "account-redirect"
+assert_contains "$output" "端口"
+
+end_case
+
+# ================================================================
+# 用例 42：（支撑）http-redirect / 非 301 时判失败
+# ================================================================
+begin_case "（支撑）http-redirect / 非 301 时判失败"
+
+_curl_dir42="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir42"
+# 覆盖 http-redirect 响应为 302
+printf '302\nLocation: https://blog.curryxu.com/login?next=%%2Faccount\n' \
+  > "${_curl_dir42}/http__blog_curryxu_com_login_next__2Faccount"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir42" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "HTTP 302 时 smoke 应以非 0 退出，实际退出码 0"
+fi
+assert_contains "$output" "http-redirect"
+assert_contains "$output" "301"
+
+end_case
+
+# ================================================================
+# 用例 43：（支撑）home / TLS 错误（exit 60）不报为 DNS 失败
+# ================================================================
+begin_case "（支撑）home / TLS 错误（exit 60）不报为 DNS 失败"
+
+_curl_dir43="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir43"
+# 覆盖 home 响应为 TLS 错误（exit 60）
+rm -f "${_curl_dir43}/https__blog_curryxu_com_"
+printf '60' > "${_curl_dir43}/https__blog_curryxu_com_.rc"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir43" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "TLS 错误时 smoke 应以非 0 退出，实际退出码 0"
+fi
+# 应报告 home 失败，不应报告 dns 失败
+assert_contains "$output" "home"
+assert_contains "$output" "60"
+if printf '%s\n' "$output" | grep -q '^失败 dns'; then
+  _fail "exit 60 被误报为 DNS 失败；输出：${output}"
+fi
+
+end_case
+
+# ================================================================
+# 用例 44：（支撑）deploy.sh all / SKIP_SMOKE=1 时跳过冒烟
+# ================================================================
+begin_case "（支撑）deploy.sh all / SKIP_SMOKE=1 时跳过冒烟"
+
+git_dir44="${_CASE_DIR}/repo"
+_make_git_repo "$git_dir44"
+
+_setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
+set_resp "secretsmanager__get_secret_value" "s3cr3t_v4lu3"
+printf '%s\n' "s3cr3t_v4lu3" > "${_CASE_DIR}/auth-key.local"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "mysecretary"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "subnet-aaa111,subnet-bbb222"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" \
+  "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+set_resp "secretsmanager__describe_secret" \
+  "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
+set_resp "ecr__describe_images__curryxu-blog-web" \
+  "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
+set_resp "ecr__get_login_password" "mypassword"
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.1" \
+  "Stack with id curryxu-blog-app does not exist" "1"
+_td_arn44="arn:aws:ecs:ap-southeast-1:111111111111:task-definition/curryxu-blog-web:1"
+set_resp "ecs__wait__mysecretary" ""
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn44"
+set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn44}"
+set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn44}"
+set_resp "ecs__describe_services__mysecretary.3" "1	1"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
+  "Stack with id curryxu-blog-ci does not exist" "1"
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" "sha-abc123"
+set_resp "ecs__describe_services__mysecretary.4" "1	1"
+set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
+  "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
+set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
+set_resp "cloudformation__describe_stacks__mysecretary-base.5" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.6" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-secretary-tg-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.3" "fake-secretary-tg-arn"
+set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
+set_resp "elbv2__describe_rules__fake-listener-arn.4" "3"
+set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" "healthy	fake-task-ip"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$git_dir44" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  SKIP_SMOKE=1 \
+  bash "${DEPLOY_DIR}/deploy.sh" all 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+# curl 不应被调用（smoke 被跳过）
+if grep -q '^curl ' "$_CASE_LOG" 2>/dev/null; then
+  _fail "SKIP_SMOKE=1 时 curl 不应被调用（smoke 被跳过）"
+fi
+assert_contains "$output" "跳过冒烟"
+
+end_case
+
+# ================================================================
+# 用例 45：（支撑）deploy.sh all / 冒烟失败时整体以非 0 退出
+# ================================================================
+begin_case "（支撑）deploy.sh all / 冒烟失败时整体以非 0 退出"
+
+git_dir45="${_CASE_DIR}/repo"
+_make_git_repo "$git_dir45"
+
+_setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
+set_resp "secretsmanager__get_secret_value" "s3cr3t_v4lu3"
+printf '%s\n' "s3cr3t_v4lu3" > "${_CASE_DIR}/auth-key.local"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "mysecretary"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "subnet-aaa111,subnet-bbb222"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" \
+  "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+set_resp "secretsmanager__describe_secret" \
+  "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
+set_resp "ecr__describe_images__curryxu-blog-web" \
+  "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
+set_resp "ecr__get_login_password" "mypassword"
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.1" \
+  "Stack with id curryxu-blog-app does not exist" "1"
+_td_arn45="arn:aws:ecs:ap-southeast-1:111111111111:task-definition/curryxu-blog-web:1"
+set_resp "ecs__wait__mysecretary" ""
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn45"
+set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn45}"
+set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn45}"
+set_resp "ecs__describe_services__mysecretary.3" "1	1"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
+  "Stack with id curryxu-blog-ci does not exist" "1"
+set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" "sha-abc123"
+set_resp "ecs__describe_services__mysecretary.4" "1	1"
+set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
+  "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
+set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
+set_resp "cloudformation__describe_stacks__mysecretary-base.5" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.6" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-secretary-tg-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.3" "fake-secretary-tg-arn"
+set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
+set_resp "elbv2__describe_rules__fake-listener-arn.4" "3"
+set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" "healthy	fake-task-ip"
+_make_deploy_env "$_CASE_DIR"
+
+# smoke 响应：healthz 返回 503（失败）
+_curl_dir45="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir45" "503"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  FAKE_CURL_DIR="$_curl_dir45" \
+  DEPLOY_REPO_ROOT="$git_dir45" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
+  bash "${DEPLOY_DIR}/deploy.sh" all 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "冒烟失败时 deploy.sh all 应以非 0 退出，实际退出码 0；输出：${output}"
+fi
+assert_contains "$output" "冒烟检查失败"
 
 end_case
 

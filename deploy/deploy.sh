@@ -16,7 +16,7 @@ usage() {
   rollback <标签> 回滚到 ECR 仓库中已有的指定镜像标签
   restart         不换镜像，滚动重启服务
   status          查看当前部署状态
-  smoke           冒烟检查（尚未实现）
+  smoke [地址]    发布后自动冒烟检查（7 项匿名检查；默认地址 https://blog.curryxu.com）
 EOF
 }
 
@@ -24,14 +24,16 @@ main() {
   case "${1:-}" in
     all)
       load_config
-      log "全量部署：infra → secrets → release → status"
+      log "全量部署：infra → secrets → release → status → smoke"
       bash "$DEPLOY_DIR/infra.sh"
       bash "$DEPLOY_DIR/secrets.sh"
       bash "$DEPLOY_DIR/release.sh"
-      if [ -z "${SKIP_SMOKE:-}" ] && [ -f "$DEPLOY_DIR/smoke.sh" ]; then
-        bash "$DEPLOY_DIR/smoke.sh"
-      fi
       bash "$DEPLOY_DIR/status.sh"
+      if [ -z "${SKIP_SMOKE:-}" ]; then
+        bash "$DEPLOY_DIR/smoke.sh" || die "冒烟检查失败，请检查上方输出。"
+      else
+        log "跳过冒烟检查（SKIP_SMOKE 已设置）"
+      fi
       log "全量部署完成"
       ;;
     infra)
@@ -55,12 +57,8 @@ main() {
       exec bash "$DEPLOY_DIR/status.sh"
       ;;
     smoke)
-      if [ -f "$DEPLOY_DIR/smoke.sh" ]; then
-        exec bash "$DEPLOY_DIR/smoke.sh"
-      else
-        printf '[错误] deploy/smoke.sh 尚未实现，将在后续任务中加入。\n' >&2
-        exit 2
-      fi
+      shift
+      exec bash "$DEPLOY_DIR/smoke.sh" "$@"
       ;;
     *)
       usage
