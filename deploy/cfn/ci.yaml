@@ -14,7 +14,9 @@ Parameters:
     Description: 账号里已有的 GitHub OIDC 身份提供商 ARN（token.actions.githubusercontent.com）
   GitHubSubject:
     Type: String
-    Description: 信任策略 sub 条件（整串，由 ci-role.sh 根据仓库 OIDC 配置生成）
+    Description: >-
+      信任策略 sub 条件（整串，由 ci-role.sh 渲染）：带账号与仓库数字 ID 的不可变格式
+      repo:<账号>@<账号 ID>/<仓库>@<仓库 ID>:environment:production，仓库改名或转让不会让信任漂移
 
 Resources:
   GitHubDeployRole:
@@ -30,7 +32,8 @@ Resources:
             Action: sts:AssumeRoleWithWebIdentity
             Condition:
               StringEquals:
-                # 只接受本仓库 production Environment 的任务，防止跨仓库冒充
+                # 只接受本仓库 production Environment 的任务（sub 带数字 ID，防止跨仓库冒充与改名漂移）；
+                # 「只信 main」不在这里，靠 GitHub 上 production Environment 的部署分支规则（README「CI 凭证」）
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 token.actions.githubusercontent.com:sub: !Ref GitHubSubject
       Policies:
@@ -89,7 +92,9 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-app/*'
                   - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-base/*'
 
-              # 任务定义的注册/注销/查询：AWS 要求 *，IAM 条件限制 family
+              # 任务定义的注册/注销/查询：这几个动作只能写 Resource: *，这里没有 Condition，
+              # IAM 不限制任务定义的 family；可被用到的执行角色由下面的 PassRole 限定，
+              # 能更新的服务只有 curryxu-blog-web
               - Sid: EcsTaskDefinitions
                 Effect: Allow
                 Action:

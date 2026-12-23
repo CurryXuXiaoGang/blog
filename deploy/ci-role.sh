@@ -7,7 +7,7 @@
 #
 # 功能：
 #   1. 查账号里的 GitHub OIDC 身份提供商（token.actions.githubusercontent.com）
-#   2. 用 gh api 判断 sub 格式（use_default: true 或 false）
+#   2. 用 gh api 取账号与仓库的数字 ID，渲染不可变格式的 sub（与「我的秘书」的 CI 角色一致）
 #   3. 部署 curryxu-blog-ci 栈（CAPABILITY_NAMED_IAM）
 #   4. 打印 RoleArn 与要写入 GitHub production Environment 的 secrets
 set -euo pipefail
@@ -31,49 +31,29 @@ Audience: sts.amazonaws.com）。"
 fi
 log "OIDC 提供商：${OIDC_PROVIDER_ARN}"
 
-# ---------------------------------------------------------------- 判断 sub 格式
-log "查询 GitHub OIDC sub 格式（gh api）…"
-OIDC_RESP=""
-OIDC_RESP="$(gh api repos/CurryXuXiaoGang/curryxu/actions/oidc/customization/sub 2>&1)"
-USE_DEFAULT=""
-USE_DEFAULT="$(printf '%s' "$OIDC_RESP" | python3 -c "
-import sys, json
-try:
-    d = json.load(sys.stdin)
-    if isinstance(d.get('use_default'), bool):
-        print('true' if d['use_default'] else 'false')
-    else:
-        sys.exit(2)
-except Exception:
-    sys.exit(1)
-" 2>/dev/null)" || {
-  printf '\n[ci-role.sh] gh api 返回的原始输出：\n%s\n' "$OIDC_RESP" >&2
-  die "无法从 gh api 判断 OIDC sub 格式，请查看上方输出后手动设置。"
+# ---------------------------------------------------------------- 渲染 sub（不可变格式）
+# 与「我的秘书」的 CI 角色一致：sub 里带账号和仓库的数字 ID，仓库改名或转让不会让信任漂移
+# （按名字的 sub 在旧名字被别人注册后可以被冒充）。GitHub 对 2026-07-15 之后创建的仓库
+# 默认签发这种 sub；仓库若不是这种格式，首次 CI 发布会被 STS 拒绝，见 deploy/README.md 的排错。
+log "查询账号与仓库的数字 ID（gh api）…"
+REPO_RESP=""
+REPO_RESP="$(gh api repos/CurryXuXiaoGang/curryxu 2>&1)" || {
+  printf '\n[ci-role.sh] gh api 返回的原始输出：\n%s\n' "$REPO_RESP" >&2
+  die "无法取得账号与仓库的数字 ID，请查看上方输出；确认 gh 已登录并能访问 CurryXuXiaoGang/curryxu。"
 }
-
-GITHUB_SUBJECT=""
-if [ "$USE_DEFAULT" = "true" ]; then
-  GITHUB_SUBJECT="repo:CurryXuXiaoGang/curryxu:environment:production"
-  log "sub 格式：default（${GITHUB_SUBJECT}）"
-else
-  # use_default=false：用带数字 ID 的格式
-  REPO_RESP=""
-  REPO_RESP="$(gh api repos/CurryXuXiaoGang/curryxu 2>&1)"
-  OWNER_ID=""
-  OWNER_ID="$(printf '%s' "$REPO_RESP" | python3 -c \
-    "import sys,json; d=json.load(sys.stdin); print(d['owner']['id'])" 2>&1)" || {
-    printf '\n[ci-role.sh] 解析 owner.id 失败，原始输出：\n%s\n' "$REPO_RESP" >&2
-    die "无法解析仓库 owner.id，请查看上方输出。"
-  }
-  REPO_ID=""
-  REPO_ID="$(printf '%s' "$REPO_RESP" | python3 -c \
-    "import sys,json; d=json.load(sys.stdin); print(d['id'])" 2>&1)" || {
-    printf '\n[ci-role.sh] 解析 repo.id 失败，原始输出：\n%s\n' "$REPO_RESP" >&2
-    die "无法解析仓库 id，请查看上方输出。"
-  }
-  GITHUB_SUBJECT="repo:CurryXuXiaoGang@${OWNER_ID}/curryxu@${REPO_ID}:environment:production"
-  log "sub 格式：数字 ID（${GITHUB_SUBJECT}）"
-fi
+IDS=""
+IDS="$(printf '%s' "$REPO_RESP" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+print('%d %d' % (d['owner']['id'], d['id']))
+" 2>/dev/null)" || {
+  printf '\n[ci-role.sh] gh api 返回的原始输出：\n%s\n' "$REPO_RESP" >&2
+  die "无法从 gh api 的输出里解析账号与仓库的数字 ID，请查看上方输出。"
+}
+OWNER_ID="${IDS%% *}"
+REPO_ID="${IDS##* }"
+GITHUB_SUBJECT="repo:CurryXuXiaoGang@${OWNER_ID}/curryxu@${REPO_ID}:environment:production"
+log "sub（数字 ID，不可变格式）：${GITHUB_SUBJECT}"
 
 # ---------------------------------------------------------------- 部署栈
 CI_TEMPLATE="${DEPLOY_DIR}/cfn/ci.yaml"

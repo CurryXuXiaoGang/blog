@@ -2141,15 +2141,16 @@ assert_contains "$output" "冒烟检查失败"
 end_case
 
 # ================================================================
-# 用例 46：CI 角色栈 / use_default=true 时 GitHubSubject 是 repo:…:environment:production
+# 用例 46：CI 角色栈 / GitHubSubject 用带数字 ID 的不可变格式（与「我的秘书」一致）
+# 不再查 oidc/customization：按名字的 sub 在仓库改名或转让后会漂移，所以只信数字 ID 格式。
+# fake gh 是严格模式：没有给 oidc/customization 的响应文件，脚本若还去查就会以 99 失败。
 # ================================================================
-begin_case "CI 角色栈 / use_default=true 时 GitHubSubject 是默认格式"
+begin_case "CI 角色栈 / GitHubSubject 用带数字 ID 的不可变格式"
 
 _gh_dir46="${_CASE_DIR}/gh"
 mkdir -p "$_gh_dir46"
-# gh api oidc/sub 响应
-printf '{"use_default":true}' \
-  > "${_gh_dir46}/repos__CurryXuXiaoGang__curryxu__actions__oidc__customization__sub"
+printf '{"owner":{"id":363370841},"id":1234567890}' \
+  > "${_gh_dir46}/repos__CurryXuXiaoGang__curryxu"
 
 set_resp "sts__get_caller_identity" "111111111111"
 set_resp "iam__list_open_id_connect_providers" \
@@ -2173,32 +2174,26 @@ output="$(PATH="$(_run_path)" \
 
 assert_exit "$rc" 0
 assert_called cloudformation deploy \
-  "GitHubSubject=repo:CurryXuXiaoGang/curryxu:environment:production"
+  "GitHubSubject=repo:CurryXuXiaoGang@363370841/curryxu@1234567890:environment:production"
 assert_called cloudformation deploy "CAPABILITY_NAMED_IAM"
 assert_contains "$output" "arn:aws:iam::111111111111:role/curryxu-blog-github-deploy"
 
 end_case
 
 # ================================================================
-# 用例 47：CI 角色栈 / use_default=false 时 GitHubSubject 带数字 ID
+# 用例 47：CI 角色栈 / 取不到仓库数字 ID 时非 0 且不部署
 # ================================================================
-begin_case "CI 角色栈 / use_default=false 时 GitHubSubject 含数字 ID"
+begin_case "CI 角色栈 / 取不到仓库数字 ID 时非 0 且不部署"
 
 _gh_dir47="${_CASE_DIR}/gh"
 mkdir -p "$_gh_dir47"
-printf '{"use_default":false}' \
-  > "${_gh_dir47}/repos__CurryXuXiaoGang__curryxu__actions__oidc__customization__sub"
-printf '{"owner":{"id":363370841},"id":1234567890}' \
+printf '{"message":"Not Found"}' \
   > "${_gh_dir47}/repos__CurryXuXiaoGang__curryxu"
+printf '1' > "${_gh_dir47}/repos__CurryXuXiaoGang__curryxu.rc"
 
 set_resp "sts__get_caller_identity" "111111111111"
 set_resp "iam__list_open_id_connect_providers" \
   "arn:aws:iam::111111111111:oidc-provider/token.actions.githubusercontent.com"
-set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
-  "Stack with id curryxu-blog-ci does not exist" "1"
-set_resp "cloudformation__deploy" ""
-set_resp "cloudformation__describe_stacks__curryxu-blog-ci.2" \
-  "arn:aws:iam::111111111111:role/curryxu-blog-github-deploy"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
@@ -2209,9 +2204,9 @@ output="$(PATH="$(_run_path)" \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
   bash "${DEPLOY_DIR}/ci-role.sh" 2>&1)" || rc=$?
 
-assert_exit "$rc" 0
-assert_called cloudformation deploy \
-  "GitHubSubject=repo:CurryXuXiaoGang@363370841/curryxu@1234567890:environment:production"
+assert_exit "$rc" 1
+assert_not_called cloudformation deploy
+assert_contains "$output" "数字 ID"
 
 end_case
 
