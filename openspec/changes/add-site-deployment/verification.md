@@ -164,33 +164,116 @@
 
 0 个 CRITICAL，8 个 WARNING，8 个 SUGGESTION。**不声明可以归档**：10 个 Scenario 的上线后证据没有验证（没有部署）、Human Acceptance 没有执行、tasks 8.2 要求的基线维护人 owner 评审没有记录；这些不是实现缺陷，而是 G2 还没走完。按 G2，8 个 WARNING 需要逐条处理或写明理由。
 
+### 第 2 次：2026-12-23 12:55，被验证的 commit `508f354`，新上下文：是
+
+执行者是没有参与规划、实现与修复的新会话，复核 Fix Round 1（`90b658d` 到 `508f354`）。全程没有调用 AWS：只用 Read 读了 `/Users/cxu160/curryxuxiaogang/mysecretary/deploy/README.md`、`deploy/ci/README.md` 与 `deploy/ci/github-deploy-trust.template.json`（核对首次部署第 1 步与 OIDC `sub` 格式）；用本机已有的镜像 `curryxu-web:local` 起一次性容器，在 Linux 的 mawk 下跑了 `template_param_default`（不联网）。没有改 `mysecretary`、`/Users/cxu160/curryxu` 与其他 change，没有 push、PR、archive，没有填 Human Acceptance，没有改任何实现、测试、README 或 tasks.md（tasks 8.2 的状态见 N4）。本次不修复问题，只记录。
+
+#### 本会话亲自重跑的检查
+
+| 命令 | 结果 |
+|---|---|
+| `git fetch origin`；`git merge-base --is-ancestor origin/main HEAD` | `origin/main` = `965d613`，是 HEAD 的祖先（退出码 0）：本分支包含最新的 origin/main |
+| `make check` | **退出码 0，第 1 次就通过**（开跑时 `uptime` 负载 6.6 / 7.1 / 7.4；第 1 次 verify 是负载 26 / 52 / 44 时失败）。pytest 77 passed；Vitest 55 个文件、464 passed；`cfn-lint==1.64.0` 无发现；`assert_templates.py` 21 项；`assert_workflow.py` 11 项；`check-web-image.sh` 6 项（资源探测 `--memory=512m --cpus=0.25`：峰值内存 64 MB，请求 200/200）；`bash -n`、`shellcheck`、`actionlint` 都实际运行（输出里没有「未安装，跳过」）且无告警；`deploy/tests/run.sh` 通过 61 / 失败 0 |
+| `make e2e` | 退出码 0；Playwright 142 passed（53.0 秒）。日志里的 `account_delete_failed` 是删除账号失败路径用例的预期输出 |
+| `openspec validate add-site-deployment --strict` | `Change 'add-site-deployment' is valid` |
+| `.sdd/scripts/check.sh` | schema 有效；`validate --all --strict` 4 项通过；归档 6 项通过 |
+| `.superpowers/bin/actionlint` | 无输出，退出码 0 |
+| `uvx cfn-lint==1.64.0 deploy/cfn/app.yaml deploy/cfn/base.yaml deploy/cfn/ci.yaml`（单独运行） | 无发现（只有 uv 的 `UV_NATIVE_TLS` 弃用提示） |
+| `bash deploy/tests/run.sh`（单独运行，假 aws / docker / curl / gh，不碰 AWS） | 通过 61 / 失败 0 |
+| `.superpowers/bin/gitleaks git . --config .gitleaks.toml --redact --no-banner` | 238 个提交，`no leaks found` |
+| `openspec instructions apply --change add-site-deployment --json` | tasks 12/12，`state: all_done`；`git status --short` 在全部检查之后仍为空 |
+| 在 `curryxu-web:local` 的 Linux 容器（mawk 1.3.4，与 CI 的 `ubuntu-24.04-arm` 同类）里 `source deploy/lib/common.sh` 后对 `app.yaml` 调 `template_param_default` | `WebCpu=256`、`WebMemory=512`、`SiteOrigin=https://blog.curryxu.com`、`AuthApiBaseUrl=https://mysecretary.curryxu.com/api`、`TrustedProxyHops=1`、`WebDesiredCount=1`；不存在的参数返回空（`release.sh` 会因此停止）。run.sh 只在 macOS 的 awk 上跑过，这一步补上了 CI 的 awk |
+| `git ls-files -s deploy` | 所有 `deploy/*.sh`、`tests/run.sh`、`tests/fakes/*` 都是 `100755`；只有被 source 的 `lib/common.sh` 是 `100644` |
+
+#### 第 1 次的 8 条警告与 8 条建议：逐条复核
+
+| 条目 | 本会话看到的证据 | 结论 |
+|---|---|---|
+| W1 CPU 指标名 | `base.yaml:270` 是 `CPUUtilization`；`assert_templates.py:350-358` 新增「`AWS/ECS` 告警指标名必须在允许集合（`CPUUtilization`、`MemoryUtilization`、`EBSFilesystemUtilization`）里」，CPU 断言的拼写已改；全仓库搜 `CpuUtilization` 只剩 `deploy/tests/run.sh:2366`（反向断言：README 不得出现旧拼写）与本文件对第 1 次的记录；README 排错与「第一周跟踪」写的是 `CPUUtilization` | 已消除 |
+| W2 改默认值不生效 | `release.sh:11-30,66-80` 读 `app.yaml` 的 Default 并显式传 `WebCpu`、`WebMemory`、`SiteOrigin`、`AuthApiBaseUrl`、`TrustedProxyHops`、`WebDesiredCount`（`common.sh:111-128 template_param_default`），读不到就停止；`rollback.sh:35-59` 从线上栈读出同样六个值再传，只换镜像。run.sh 用例：复制 `deploy/` 把副本的 `WebMemory` 改 1024、`TrustedProxyHops` 改 2，`cloudformation deploy` 的参数里出现这两个值；读不到默认值时非 0 且没有 `deploy`；回滚时线上现值（`WebCpu=512` 等）被原样传回。上面 mawk 一行补了 CI 的 awk | 已消除 |
+| W3 优先级提示 | `infra.sh:75-97`：提示改成 `describe-rules` 查占用者、由 owner 决定新值并改脚本里的默认值，不再提 `deploy.local.env` 或 `ListenerRulePriority` 配置；run.sh 用例「ListenerRulePriority 已被别的规则占用」断言提示内容；README 第 2 步排错与 design.md:154 同步，并标了「Agent 自定」 | 已消除 |
+| W4 回退漏 ci 栈 | README「完整回退」（`:571-589`）与「删除顺序」（`:705-753`）都是 app → ci → base，原因改为「app、ci 都导入 base 的导出」。核对导出引用：`ci.yaml:142,156` 与 `app.yaml:60,65,91,117,125` 都只 `ImportValue` base，二者互不引用，所以「先后无所谓」成立 | README 已消除；`infra.sh:206` 的回退提示还是旧顺序，见 N1 |
+| W5 Environment | README `:506-531` 新增「production Environment」小节：新建、必需审批人（单人仓库不勾 Prevent self-review）、部署分支只限 `main`、`gh secret set --env production`、只读核对命令、私有仓库退路；与「我的秘书」README 写的「`production` Environment（部署分支只允许 `main`）」一致。GitHub 上 Environment 的现状没有核对：Not verified | 文档已消除 |
+| W6 验收清单账号流程 | 逐个控件到站点源码核对：`useCooldown.ts:48`「获取验证码」、`RegisterForm.tsx:215`「验证码」、`:257,261`《用户协议》《隐私政策》勾选、`:273`「注册并登录」、`LogoutButton.tsx:8`「退出登录」、`DeleteAccountPanel.tsx:85`「注销账号」与 `:57`「确认注销」、`delete-account-copy.ts:3,5` 的确认框与首页提示文字，全部与 README 一致；「必须用专门的一次性测试邮箱」的警告在位 | 已消除（注册请求能否被「我的秘书」接受见 N3） |
+| W7 首次部署 | 第 1 步与「我的秘书」README「博客服务器的访客 IP 通道 → 开启」1–4 步一致（整份覆盖 `secrets.local.yaml` 的警告、`trusted_client_ip_keys` 要加引号、`secrets` 与 `restart` 分两条、日志「受信访客 IP 通道：已开启」）。预期输出逐条对脚本：infra 末两行（`infra.sh:246-247`）、密钥「已创建」（`secrets.sh:62`）、发布「运行 1 / 期望 1 个任务」（`release.sh:112-115`）、status 的「服务任务数：运行 1 / 期望 1」「GET /healthz：200」与 CI 栈 `NONE`（`status.sh:35,65`、`common.sh:96`），一致；README 不再说打印 ARN、检查文件权限 | 已消除 |
+| W8 可执行位 | 见上表 `git ls-files -s deploy`；run.sh 新用例检查 git 模式与磁盘模式并通过 | 已消除 |
+| S1 | `ci.yaml:95-97` 注释改成「没有 Condition，IAM 不限制 family」 | 已消除 |
+| S2 | arch.md §2 `deploy-check` 行写明 shellcheck 与 actionlint「有则运行、没有就跳过」，与 `scripts/deploy-check.sh:48-72` 一致；本会话两者都实际运行 | 已消除 |
+| S3 | README `:753` 与 design.md:167（D22 第 6 点）改成「先按顺序删博客的栈」并说明删除不是原子的、「不要把这个失败当成安全网」 | 已消除 |
+| S4 | `ci-role.sh:34-56` 只渲染 `repo:CurryXuXiaoGang@<账号 ID>/curryxu@<仓库 ID>:environment:production`，取不到数字 ID 就停；格式与「我的秘书」的 `github-deploy-trust.template.json:14`（`repo:CurryXuXiaoGang@363370841/mysecretary@1487132900:environment:production`）一致，它的 `ci/README.md:6` 还写明按名字的 `sub` 会被 AWS 拒绝，印证修复方向；README 排错加了「首次 CI 发布被 STS 拒绝」；run.sh 三个 ci-role 用例通过。对 GitHub 与 AWS 的真实行为仍没有验证 | 已消除 |
+| S5 | `proposal.md` Impact 新增迁移、契约、基础设施与权限、队列、依赖 5 行 | 已消除 |
+| S6 | **不改**：owner 2026-12-23 决定。观察：本次负载约 7–8 时 `make check` 第 1 次就通过，第 1 次 verify 的失败发生在负载 26 / 52 / 44；调整 Vitest 的并发或超时会改动整个 `apps/web` 测试套件的配置，与「站点部署」这个 change 的范围无关（这一句是本会话的补充，不是 owner 的原话）。风险仍在：机器负载很高时绿灯命令会误报失败，处理办法是等负载降下来整条重跑，不要当成通过 | 按 owner 决定保留 |
+| S7 | `WEB_DESIRED_COUNT` 写进 README（`:66`、`:392-402`）与 `deploy.example.env`；`release.sh:68` 默认取模板值，`rollback.sh:41` 默认取线上值 | 已消除 |
+| S8 | design.md:95（D13）与 `:209`（Baseline Compliance 行）写明 5xx 用 5 分钟计数是对 arch.md §8 措辞的有意取舍（Agent 自定，待 owner 确认） | 已消除（待 owner 在 8.2 评审时确认） |
+
+#### 新发现的问题（第 1 次遗漏，不是修复引入）
+
+没有发现 Fix Round 1 引入的问题：文档与实现没有残留旧措辞（搜 `CpuUtilization`、`use_default`、`ci 栈独立`、`保护机制`、`可与 base 栈顺序互换` 只命中反向断言与历史记录），新增测试都能对应到被修的条目。下面几条是这次通读时发现的、第 1 次没有提到的：
+
+**WARNING：1 条（W9）**
+
+- **W9　上线后验收清单没有覆盖 spec 里两个只能上线后证明的 Scenario。** ① 「发布成功」要求发布期间每 5 秒请求一次 `/healthz` 且没有非 200；README 的验收清单（`:249-364`）与「回滚演练」只在发布之后看一次 `/healthz`，没有「发布期间轮询」的步骤（`grep -nE "5 秒|轮询|while |sleep" deploy/README.md` 无命中）。② 「新版本起不来时自动保持旧版本」的上线后证明，上面 Implementation Evidence 的覆盖表写的是「—」，第 1 次 verify 把它列进「由 Human Acceptance 证明」的 10 个 Scenario，但 README 里没有对应步骤，也没有写明「只离线证明」。后果：owner 按 README 做完验收，这两个 Scenario 仍然没有上线后的证据，记录 Human Acceptance 时没有可填的内容。建议：①在「回滚演练」或「日常发布」里加一步：发布时另开终端运行 `while true; do curl -s -o /dev/null -w '%{http_code}\n' https://blog.curryxu.com/healthz; sleep 5; done`，要求输出全是 200；②二选一：加一条可选演练（用一个启动即退出的镜像标签发布一次，确认发布以非 0 退出、`/healthz` 全程 200、线上仍是旧版本；代价是线上多一次失败发布），或在 README 与本文件写明「该 Scenario 只由 `assert_templates.py` 的断路器断言与 `run.sh` 的三条失败路径离线证明，上线后以首次真实的失败发布为准」。
+
+**SUGGESTION：4 条（N1–N4，另有 S6 沿用）**
+
+- **N1** `deploy/infra.sh:206` 的回退提示「完整回退：先删 curryxu-blog-app 栈，再删 curryxu-blog-base 栈」漏了 ci 栈，是 W4 的同类问题（README 已改，脚本提示没改）。ci 栈存在时照这句话删 base 会失败。把提示改成 app → ci → base，并在 run.sh 里对「部署后默认动作变了时非 0 且含回退命令」的用例加一条断言。
+- **N2** 「访客 IP 通道与限流归属」一步（README `:319-328`）按设计不伪造 `X-Forwarded-For`，只证明限流会在第 11 次触发，README 自己写了「没配对时行为相同」；spec 的 Scenario「伪造的转发头不改变限流归属」原文要求带伪造头。它的解析逻辑由离线的 `client-ip.test.ts` 与 `e2e/rate-limit-headers.spec.ts` 证明，配对由第 1 步的日志确认。建议在 README 与 Human Acceptance 里写明这个分工，避免把这一步记成「已验证 Scenario 原文」。
+- **N3** 跨仓库风险，Not verified：「我的秘书」README（`:90`）写「`POST /auth/register` 的 `nickname` 变成必填后……博客服务器的注册请求也要同步带上 `nickname`」，而站点的注册请求只带 `email`、`code`、`password`（`features/account/actions/register.ts:45-48`、`lib/auth-api/types.ts:33-36`）。没有读「我的秘书」后端代码，不知道线上是否已强制，所以不能断定验收清单的「注册」一步会失败；若会，验收在第 2 步就卡住，属于站点代码问题，要另开 change。建议首次部署前由 owner 确认，并在 README 的账号流程里加一行排错提示。
+- **N4** `tasks.md` 的 8.2 已经是 `[x]`（`2b35fb3` 勾的，在第 1 次 verify 之前，不是本会话也不是修复轮），而它的 Verify 含「基线维护人 owner 评审」，至今没有评审记录。按 CLAUDE.md 规则 8，「完成」要有证据。建议 owner 评审之前把它改回 `[ ]`，或明确接受「修订已做、评审是 G2 的一项」的口径；本会话没有动它。
+
+#### 首次部署步骤与验收清单：能否照做
+
+| 项目 | 结论 |
+|---|---|
+| 前置条件、本地文件、成本分配标签 | 命令与文件都存在（README 文档用例通过）；`deploy.example.env` 说明了全部变量 |
+| 首次部署第 0–5 步 | 命令、脚本流程说明、预期输出与脚本逐条一致（见 W7）；失败时的分支（优先级占用、默认动作改变）与脚本提示一致 |
+| 首次部署第 1 步（秘书侧） | 与「我的秘书」README 一致；本会话只读文档，没有执行 |
+| 第 6、7 步（冒烟、`all`） | 命令存在；`SKIP_SMOKE=1` 只对 `all` 有效，第 6 步的退路写在它后面，读的时候容易以为对单独的 `smoke` 也有效，但不影响操作 |
+| 验收清单：HTTPS、HSTS、重定向、`/account` 跳转、任务网络隔离、账号流程、回滚演练、秘书不受影响 | 命令、控件与文案都能对上（见 W6）；`nc` 一节的三条 `aws` 命令是只读的 |
+| 验收清单与 spec 的 Scenario | 缺两个：W9；限流归属的口径：N2 |
+| CI 凭证（`ci-role`、Environment、secrets） | 步骤完整、顺序正确（先建 Environment 再写 secrets）；GitHub 与 AWS 上的实际行为没有验证 |
+
+没有部署，所以所有真实 AWS 与 GitHub 行为仍是 Not verified，与第 1 次一致：监听器写入、证书签发、带标签筛选的预算、CI 角色权限、真实的断路器与回滚、OIDC `sub` 的真实格式、`production` Environment 的现状。
+
+#### Summary Scorecard
+
+| Dimension | Status |
+|---|---|
+| Completeness | 12/12 tasks（8.2 的勾选与 owner 评审没有对齐，见 N4）；9 条 Requirement（全部 ADDED，没有 REMOVED / RENAMED）、24 个 Scenario 都找到实现与离线测试 |
+| Correctness | 9/9 条 Requirement 离线满足；24 个 Scenario 都有离线证据，其中 10 个的最终证明要等上线：Not verified（没有部署）；其中 2 个在验收清单里没有对应的上线后步骤（W9） |
+| Coherence | D1–D22 被遵循；Fix Round 1 的文档与实现一致；基线修订与 D19 清单一致 |
+
+#### Final Assessment
+
+0 个 CRITICAL，1 个 WARNING（W9），4 个新 SUGGESTION（N1–N4）加上 S6（owner 决定不改）。第 1 次的 8 条警告与 7 条建议（S1–S5、S7、S8）都已消除，没有发现修复引入的新问题。**不声明可以归档**：G2 还差 ① W9 处理或写明理由，② tasks 8.2 要求的基线维护人（owner）评审 arch.md v1.2 与 prod.md 的修订（含 D13 的 5xx 取舍与 §1「域名与证书」行的清单外小改动），③ 「关键代码经过人工 review」，④ 部署之后的 Human Acceptance。这些不是实现缺陷。
+
 ## Baseline Compliance
 
-第 1 次 verify（2026-12-23，commit `2b35fb3`）。对照 `docs/baseline/arch.md`（v1.2）的代码规范与适用条款、`docs/baseline/prod.md` 的适用条款、`docs/baseline/design.md`。
+第 1 次 verify（2026-12-23，commit `2b35fb3`）写出；第 2 次 verify（2026-12-23，commit `508f354`）更新了下面标 ▲ 的行（括号里是第 1 次的结论）。对照 `docs/baseline/arch.md`（v1.2）的代码规范与适用条款、`docs/baseline/prod.md` 的适用条款、`docs/baseline/design.md`。
 
 | 基线条款 | 证据 | 结论 |
 |---|---|---|
 | arch.md §1 IaC、CDN、计算、密钥与配置、CI/CD 行 | `git diff origin/main HEAD -- docs/baseline` 与 D19 清单逐条对照一致；三处偏离（CloudFormation 代替 Terraform、暂不前置 CloudFront、非敏感配置不用 SSM）都已写进 arch.md 并注明已批准（owner 2026-12-22，G1）；数据库行未改，PostgreSQL 16 与基线 18 的偏离留给后端上线的 change（D8） | 符合；无未批准的偏离 |
 | arch.md §1 Region ap-southeast-1 | `common.sh:71-72` 前置检查强制区域必须是 `ap-southeast-1`（读代码确认；没有对应的自动化用例，但所有脚本都经过 `preflight`，`load_config` 默认值也是该区域） | 符合 |
-| arch.md §2 绿灯 `make check`（含 `deploy-check`）与 `make e2e` | 本会话：`make check` 第 1 次因机器负载失败（Vitest 6 个文件 worker 启动超时，不是断言失败），第 2 次退出码 0；`make e2e` 142 passed | 符合（S6：绿灯对机器负载敏感） |
+| ▲ arch.md §2 绿灯 `make check`（含 `deploy-check`）与 `make e2e` | 第 2 次：`make check` 第 1 次就退出码 0（开跑时负载约 7）；`make e2e` 142 passed。（第 1 次：`make check` 第 1 次因机器负载失败，Vitest 6 个文件 worker 启动超时，不是断言失败，第 2 次退出码 0） | 符合（S6 沿用：绿灯对机器负载敏感，owner 2026-12-23 决定不改） |
 | arch.md §3 分层、目录、数据库约定 | 业务代码只新增 `healthz/route.ts`、`next.config.ts` 配置、`proxy.ts` 一行；顶层目录 `deploy/` 已登记在目录树；没有迁移 | 符合 |
 | arch.md §4 TypeScript strict 无 `any`、Docker 基础镜像不用 `latest`、依赖锁版本、新增依赖说明 | `make check` 里 `tsc`、`eslint`、`prettier` 通过；Dockerfile 基础镜像 `public.ecr.aws/docker/library/node:26-slim`；Actions 全部固定 40 位 SHA（`assert_workflow.py`）；`cfn-lint==1.64.0`、`pyyaml==6.0.5`、actionlint 1.7.12 版本写死；用途与许可证在 D17 | 符合 |
 | arch.md §5 测试分层、可追溯、不访问真实 AWS | 测试名含 Requirement 或 Scenario 名称（见 `make check` 输出）；假 `aws` 对未预期的调用以退出码 99 失败；本会话全程没有调用 AWS | 符合 |
 | arch.md §6 容量、可用性、月度成本 | 资源探测在 512 MB / 0.25 CPU 下峰值 75 MB、200/200 个请求全 200；D20 估算约 14 美元/月；预算上限 20（只统计博客） | 符合（带标签筛选的预算在真实账号能否创建没有验证） |
 | arch.md §7 全程 HTTPS、HSTS | `next.config.ts` 的 `headers()`；ALB 80→301 由 `infra.sh` 部署前核查 | 符合（离线） |
-| arch.md §7 密钥不进仓库与镜像、IAM 最小权限、OIDC 不放长期密钥 | gitleaks 228 个提交无发现；`check-web-image.sh` ④⑤；执行角色只读 `curryxu-blog/*`、没有任务角色；CI 角色无 IAM 写、无 `GetSecretValue`、无 ELB 写、只能改 app 栈；`deploy.yml` 没有 `AWS_ACCESS_KEY_ID` | 符合；「只信 main」依赖未文档化的 GitHub Environment 配置（W5）；S1、S4 为建议 |
-| arch.md §8 发布与回滚 | `deploy.yml`：`make check` 先于发布、`production` Environment、`concurrency` 不取消进行中的发布；`release.sh` 一段式、`rollback.sh` 不重新构建；断路器自动回滚 | 符合（离线）；README 缺 Environment 的建法（W5） |
-| arch.md §8 日志、告警、健康检查 | 日志组保留 14 天；`/healthz` 不依赖外部服务；4 条告警，但 CPU 告警的指标名拼错，永远收不到数据（W1）；5xx 用计数而非基线写的比例（S8） | **部分符合** |
+| ▲ arch.md §7 密钥不进仓库与镜像、IAM 最小权限、OIDC 不放长期密钥 | 第 2 次：gitleaks 238 个提交无发现；`check-web-image.sh` ④⑤；执行角色只读 `curryxu-blog/*`、没有任务角色；CI 角色无 IAM 写、无 `GetSecretValue`、无 ELB 写、只能改 app 栈；`deploy.yml` 没有 `AWS_ACCESS_KEY_ID`；`sub` 用带数字 ID 的不可变格式，与「我的秘书」的信任模板一致（S4）；README 写了 `production` Environment 的建法（W5） | 符合（第 1 次：「只信 main」依赖未文档化的 GitHub Environment 配置）；GitHub 上 Environment 的现状没有核对：Not verified；W5、S1、S4 已消除 |
+| ▲ arch.md §8 发布与回滚 | `deploy.yml`：`make check` 先于发布、`production` Environment、`concurrency` 不取消进行中的发布；`release.sh` 一段式并显式传入规格与地址参数（W2）、`rollback.sh` 不重新构建且沿用线上现值；断路器自动回滚 | 符合（离线）；README 已补 Environment 的建法（第 1 次：缺，W5 已消除）；验收清单缺「发布期间轮询 `/healthz`」一步（W9） |
+| ▲ arch.md §8 日志、告警、健康检查 | 日志组保留 14 天；`/healthz` 不依赖外部服务；4 条告警，CPU 告警的指标名已改为 `CPUUtilization`，并有 `AWS/ECS` 指标名允许集合的断言（W1 已消除）；5xx 用 5 分钟计数而非基线写的比例，D13 写明是有意取舍（S8） | 符合（第 1 次：部分符合）；5xx 的措辞取舍待 owner 在 8.2 评审时确认 |
 | arch.md §9 工具链排除项 | `deploy/` 下没有会被 tsconfig、测试 runner、lint 扫描的源码；`make lint`、`typecheck`、`test` 均通过 | 符合 |
-| arch.md §10 影响清单追加项 | design.md 的 Baseline Compliance 逐项回答（迁移无、契约无、基础设施与权限 D3/D15/D22、成本 D20、队列无、依赖 D17）；`proposal.md` 的 Impact 没有逐项写 | 部分符合（S5） |
-| 基线修订范围：只改 D19 清单里的条款 | arch.md 多改了 §1「域名与证书」行（加了「当前站点域名 `blog.curryxu.com`」），D19 清单没列，但与「已确认的默认值」里回填的域名一致；其余都在清单内 | 符合；一处清单外的小改动，请维护人评审时确认 |
-| arch.md §2 `make deploy-check` 行的描述 | 写的是包含 shellcheck、actionlint，实际是「有则运行」（`deploy-check.sh:50-72`） | 小偏差（S2） |
+| ▲ arch.md §10 影响清单追加项 | design.md 的 Baseline Compliance 逐项回答（迁移无、契约无、基础设施与权限 D3/D15/D22、成本 D20、队列无、依赖 D17）；`proposal.md` 的 Impact 现在也逐项写了（迁移、契约、基础设施与权限、队列、依赖） | 符合（第 1 次：部分符合，S5 已消除） |
+| ▲ 基线修订范围：只改 D19 清单里的条款 | arch.md 多改了 §1「域名与证书」行（加了「当前站点域名 `blog.curryxu.com`」），D19 清单没列，但与「已确认的默认值」里回填的域名一致；其余都在清单内。修复轮（`9dabdfc`）又改了 §2 `deploy-check` 行的措辞（S2），这一行本来就在 D19 清单里，没有升版本号 | 符合；一处清单外的小改动，请维护人评审 v1.2 时确认，并一并看 `deploy-check` 行的措辞 |
+| ▲ arch.md §2 `make deploy-check` 行的描述 | 现在写明 shellcheck 与 actionlint「有则运行、没有就跳过」，与 `deploy-check.sh:48-72` 一致；本会话两者都实际运行 | 符合（第 1 次：小偏差，S2 已消除） |
 | prod.md §3 能力地图 | `site-deployment` 行已加（运维域，说明与 spec 一致） | 符合 |
 | prod.md §4 BR-9 日志无敏感信息 | 上传密钥脚本的标准输出与标准错误不含密钥（`run.sh` 用例）；失败时不留含密钥的临时文件（2 条用例）；`check-web-image.sh` 证明镜像与响应不含密钥 | 符合 |
 | prod.md §4 BR-10 外部集成失败不拖垮其他功能 | `/healthz` 不调用「我的秘书」（Vitest 断言 `fetch` 未被调用）；冒烟不含协议页与秘书的 `/health`；对共用 ALB 只加不改，前后对比，秒级回退（删规则） | 符合 |
 | prod.md §8 AC-3 外部服务失败 | 发布失败、镜像构建失败、目标版本不存在、域名未解析，各有 Scenario 写明作者所见，且有测试 | 符合 |
 | docs/baseline/design.md（界面） | 本 change 没有界面变化；`make e2e` 里含可访问性检查并通过 | 不适用 |
-| 未批准的偏离 | 除上面标出的 W1（告警指标名）、S2、S5、S8 外，没有发现未登记的偏离；设计里已登记的三处偏离都有 G1 批准 | 无未批准的偏离；基线维护人（owner）对 arch.md v1.2 与 prod.md 修订的评审（tasks 8.2）尚未记录 |
+| ▲ 未批准的偏离 | 没有发现未登记的偏离：第 1 次标出的 W1（告警指标名）、S2、S5 已消除；S8 的措辞取舍已写进 D13 与 design.md 的 Baseline Compliance，待 owner 确认；设计里已登记的三处偏离都有 G1 批准 | 无未批准的偏离；基线维护人（owner）对 arch.md v1.2 与 prod.md 修订的评审（tasks 8.2）尚未记录（tasks.md 里 8.2 已是 `[x]`，见 N4） |
 
 ## Fix Round 1（第 1 次 verify 之后）
 
