@@ -28,8 +28,8 @@
 
 ## 7. 持续交付
 
-- [ ] 7.1 编写 `deploy/cfn/ci.yaml`、`deploy/ci-role.sh` 与 README 的 CI 凭证章节（Req: 密钥只存在于密钥服务与运行时、接入共用负载均衡不影响「我的秘书」；Verify: `make deploy-check` 通过，断言覆盖信任策略只接受本仓库的 `production` Environment、权限里没有 `iam:*` 写操作与 `secretsmanager:GetSecretValue`、没有任何 `elasticloadbalancing` 写动作、不能修改 base 栈；`deploy/tests/run.sh` 的 ci-role 用例通过，覆盖用假 `gh` 的输出渲染信任策略）
-- [ ] 7.2 编写 `.github/workflows/deploy.yml`（Req: 发布时新版本通过健康检查才接收流量，失败时保持旧版本、发布后自动冒烟检查；Verify: `deploy/tests/assert_workflow.py` 通过，断言覆盖 `main` 与路径过滤、`make check` 先于发布、发布任务使用 `production` Environment 与 `id-token: write`、`concurrency` 不取消进行中的发布、Actions 引用固定到提交 SHA、冒烟步骤在发布步骤之后、手动模式 `smoke` 只跑冒烟且不需要 AWS 凭证；`actionlint` 无错误（CI 里运行））
+- [x] 7.1 编写 `deploy/cfn/ci.yaml`、`deploy/ci-role.sh` 与 README 的 CI 凭证章节（Req: 密钥只存在于密钥服务与运行时、接入共用负载均衡不影响「我的秘书」；Verify: `make deploy-check` 通过，断言覆盖信任策略只接受本仓库的 `production` Environment、权限里没有 `iam:*` 写操作与 `secretsmanager:GetSecretValue`、没有任何 `elasticloadbalancing` 写动作、不能修改 base 栈；`deploy/tests/run.sh` 的 ci-role 用例通过，覆盖用假 `gh` 的输出渲染信任策略）
+- [x] 7.2 编写 `.github/workflows/deploy.yml`（Req: 发布时新版本通过健康检查才接收流量，失败时保持旧版本、发布后自动冒烟检查；Verify: `deploy/tests/assert_workflow.py` 通过，断言覆盖 `main` 与路径过滤、`make check` 先于发布、发布任务使用 `production` Environment 与 `id-token: write`、`concurrency` 不取消进行中的发布、Actions 引用固定到提交 SHA、冒烟步骤在发布步骤之后、手动模式 `smoke` 只跑冒烟且不需要 AWS 凭证；`actionlint` 无错误（CI 里运行））
 
 ## 8. 基线修订与整体核对
 
