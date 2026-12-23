@@ -44,7 +44,7 @@
 | `bash deploy/tests/run.sh` | `--- 测试结果：通过 61 / 失败 0 ---` |
 | `docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.12` | 无输出，退出码 0（本机没有 actionlint，`make check` 里的这一步按设计被跳过，所以用与 CI 同版本的官方镜像单独运行） |
 | `docker run --rm -v "$PWD":"$PWD" -v <主仓库>/.git:<主仓库>/.git -w "$PWD" zricethezav/gitleaks:v8.30.1 git . --config .gitleaks.toml --redact --no-banner` | `247 commits scanned.`、`no leaks found`（本机没有 gitleaks；工作区是 worktree，所以把主仓库的 `.git` 一并挂进容器）。这次扫描在本文件提交之前；提交之后重跑的结果见下一行 |
-| 同一条 gitleaks 命令，在最终提交之后重跑 | 见本 change 的最终汇报（最终提交含本文件） |
+| 同一条 gitleaks 命令，在含本文件的提交 9190d1a 之后重跑 | `248 commits scanned.`、`no leaks found` |
 
 没有失败项，没有「不是本次造成」的失败。
 
