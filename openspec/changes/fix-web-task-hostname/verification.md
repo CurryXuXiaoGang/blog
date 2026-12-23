@@ -92,6 +92,7 @@
 | `shellcheck --shell=bash --severity=warning scripts/check-web-image.sh` | 无输出 |
 | `docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.12` | 无输出（与 CI 同版本，本机没有 actionlint） |
 | `docker run --rm -v "$PWD":"$PWD" -v <主仓库>/.git:<主仓库>/.git -w "$PWD" zricethezav/gitleaks:v8.30.1 git . --config .gitleaks.toml --redact --no-banner`（与 CI 同一调用，本机没有 gitleaks） | `249 commits scanned.`、`no leaks found`（扫描到 9ab5e23，不含本节的提交；提交之后的重跑见下一行） |
+| 同一条 gitleaks 命令，在含本节的提交 86d904a 之后重跑 | `250 commits scanned.`、`no leaks found` |
 | `.sdd/bin/openspec validate fix-web-task-hostname --strict` | `Change 'fix-web-task-hostname' is valid` |
 | `.sdd/scripts/check.sh` | `Totals: 5 passed, 0 failed`（`--all --strict`）、`Totals: 7 passed, 0 failed`（`--archived`）、`✓ 规格校验全部通过` |
 | `git diff --check origin/main HEAD`；改动文件里的 CR 个数 | 无输出；四个改动文件都是 0（UTF-8 + LF） |
