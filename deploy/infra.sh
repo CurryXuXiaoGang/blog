@@ -72,7 +72,9 @@ main() {
     --query 'Rules[].[Priority,Conditions[0].Field,Conditions[0].Values[0]]' \
     --output text)"
 
-  # 确定要使用的优先级（已有栈则沿用，否则用默认 100）
+  # 确定要使用的优先级（已有栈则沿用，否则用默认 100）。
+  # 没有给它配置项：设计里它只是「确认无冲突后传入」的参数；冲突是不该出现的异常状态
+  # （秘书现在没有任何监听器规则），应该停下来查清占用者，而不是靠一个从没被用过的开关绕开。
   local blog_status
   blog_status="$(stack_status "$BASE_STACK")"
 
@@ -88,7 +90,9 @@ main() {
   # 检查优先级冲突（排除默认规则 65535）
   if printf '%s\n' "$existing_rules" | awk -v p="$priority" '$1 == p {found=1} END {exit !found}' 2>/dev/null; then
     if ! is_stack_ready "$blog_status"; then
-      die "优先级 ${priority} 已被另一条规则占用。请在 deploy.local.env 里设置不同的 ListenerRulePriority。"
+      die "优先级 ${priority} 已被共用监听器上的另一条规则占用。先查清是谁加的：
+  aws elbv2 describe-rules --listener-arn ${LISTENER_ARN}
+确认它与博客无关后，由 owner 决定新的优先级，并改 deploy/infra.sh 里新栈的默认值（目前是 ${priority}）；脚本没有为它提供配置项。"
     fi
   fi
 

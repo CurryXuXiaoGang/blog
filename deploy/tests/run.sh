@@ -735,14 +735,18 @@ _setup_infra_responses "NONE" "yes" "100" "no" "no"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
-PATH="$(_run_path)" \
+output="$(PATH="$(_run_path)" \
   FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
   DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+  bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
 
 assert_exit "$rc" 1
 assert_not_called cloudformation deploy
+# 提示里给的办法必须真实存在：脚本没有读 deploy.local.env 里优先级变量的代码，
+# 所以不能叫人去那里设；要告诉人怎么查占用优先级 100 的规则。
+assert_output_lacks "$output" "deploy.local.env"
+assert_contains "$output" "describe-rules"
 
 end_case
 
