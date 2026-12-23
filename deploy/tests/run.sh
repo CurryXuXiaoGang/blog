@@ -809,6 +809,8 @@ output="$(PATH="$(_run_path)" \
 
 assert_exit "$rc" 1
 assert_contains "$output" "aws elbv2 delete-rule"
+# N1：完整回退的顺序是 app → ci → base（ci 栈与 app 栈都导入 base 的导出），提示不能漏 ci 栈
+assert_contains "$output" "先删 curryxu-blog-app 栈，再删 curryxu-blog-ci 栈（如果有），最后删 curryxu-blog-base 栈"
 
 end_case
 
@@ -831,6 +833,7 @@ output="$(PATH="$(_run_path)" \
 
 assert_exit "$rc" 1
 assert_contains "$output" "aws elbv2 delete-rule"
+assert_contains "$output" "先删 curryxu-blog-app 栈，再删 curryxu-blog-ci 栈（如果有），最后删 curryxu-blog-base 栈"
 
 end_case
 

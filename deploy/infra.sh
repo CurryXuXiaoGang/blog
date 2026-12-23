@@ -203,7 +203,7 @@ main() {
     else
       warn "    aws elbv2 delete-rule --rule-arn <ListenerRuleArn（查 ${BASE_STACK} 栈输出）>"
     fi
-    warn "  完整回退：先删 curryxu-blog-app 栈，再删 curryxu-blog-base 栈"
+    warn "  完整回退：先删 curryxu-blog-app 栈，再删 curryxu-blog-ci 栈（如果有），最后删 curryxu-blog-base 栈（见 deploy/README.md「删除顺序」）"
   }
 
   # 检查默认动作目标组未变
