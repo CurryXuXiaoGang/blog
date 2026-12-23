@@ -1,6 +1,6 @@
 # 架构基线（arch.md）
 
-> 维护人：curry ｜ 版本：v1.1 ｜ 作用于：design、tasks、plan、apply、verify
+> 维护人：curry ｜ 版本：v1.2 ｜ 作用于：design、tasks、plan、apply、verify
 >
 > 技术栈：React + Python FastAPI + PostgreSQL + AWS。本文件写**每一份设计都必须满足的技术约束**，不写具体的功能实现。版本号于 2026-12 对照 npm、PyPI、endoflife.date 与 AWS 文档核对。引用时写到章节或条款编号，例如「arch.md §3」。遗留事项见文末。
 
@@ -23,18 +23,18 @@
 
 | 用途 | 服务 | 说明 |
 |---|---|---|
-| CDN 与边缘缓存 | CloudFront | 缓存文章页 HTML、公开 GET 接口和媒体；遵循源站的 `Cache-Control`；**带登录态的响应不得被共享缓存** |
-| 域名与证书 | Route 53 + ACM | 域名由维护人提供 |
-| 计算 | ECS on Fargate：web、api、worker 三个服务，前置 ALB | api 与 worker 用同一份代码，启动命令不同 |
+| CDN 与边缘缓存 | CloudFront | 缓存文章页 HTML、公开 GET 接口和媒体；遵循源站的 `Cache-Control`；**带登录态的响应不得被共享缓存**。**当前（`add-site-deployment`）暂不前置 CloudFront，直连共用 ALB，站点目前无需缓存的公开内容；首个有可缓存内容的 change 引入** |
+| 域名与证书 | Route 53 + ACM | 域名由维护人提供；当前站点域名 `blog.curryxu.com` |
+| 计算 | ECS on Fargate：web、api、worker 三个服务，前置 ALB | api 与 worker 用同一份代码，启动命令不同。**当前（`add-site-deployment`）只有 web 一个服务，与「我的秘书」共用 ALB 与集群（`mysecretary`）；api 与 worker 待首个需要它们的 change** |
 | 任务队列 | SQS（含死信队列） | 长任务与重计算经队列交给 worker |
 | 数据库 | RDS for PostgreSQL 18 | 起步单可用区；开启加密、自动备份与时间点恢复 |
 | 对象存储 | S3 | 媒体与用户导出文件；桶私有，经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
 | 邮件 | Amazon SES | 暂无使用方：账号验证邮件由「我的秘书」发送，博客后端不发邮件；首个需要发邮件的 change 启用并改写本行，启用后退信与投诉要监控 |
 | 镜像仓库 | ECR | |
-| 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | |
+| 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | **当前（`add-site-deployment`）非敏感配置写在 ECS 任务定义的环境变量里，未使用 SSM（偏离基线，已批准 owner 2026-12-22）** |
 | 日志与监控 | CloudWatch Logs / Metrics / Alarms | |
-| 基础设施即代码 | Terraform | |
-| CI/CD | GitHub Actions，通过 OIDC 假设 IAM 角色 | 不使用长期访问密钥 |
+| 基础设施即代码 | CloudFormation + bash 脚本 | Terraform 由 owner 要求改为 CloudFormation（`add-site-deployment`，偏离原定 Terraform，已批准 owner 2026-12-22）；脚本放 `deploy/`，幂等 |
+| CI/CD | GitHub Actions，通过 OIDC 假设 IAM 角色 | 不使用长期访问密钥；发布须 `production` Environment 手动批准 |
 | Region | ap-southeast-1（新加坡） | CloudFront 是全球的，源站放新加坡。各服务（含 RDS 18、SQS；SES 启用时再核对）在该 Region 的可用性，由基础设施 change 用 AWS CLI 核对，不满足时在它的 design.md 里记录并回到这里改 |
 
 **AI 供应商**未定，由第一个使用 AI 的 change 决定，但所有 AI 调用必须经 §3 的统一 AI 网关层。
@@ -44,11 +44,12 @@
 
 | 用途 | 命令 | 包含 |
 |---|---|---|
-| **全量检查（绿灯）** | `make check` | `api-contract` + `lint` + `typecheck` + `test` + `build`（含接口契约一致性检查；不含 e2e） |
+| **全量检查（绿灯）** | `make check` | `api-contract` + `lint` + `typecheck` + `test` + `build` + `deploy-check`（含接口契约一致性检查与 CloudFormation 离线检查；不含 e2e） |
 | 全量测试 | `make test` | 后端 pytest（含连真实 PostgreSQL 的集成测试）+ 前端 Vitest |
 | 类型检查 | `make typecheck` | 后端 mypy + 前端 `tsc --noEmit` |
 | lint | `make lint` | 后端 `ruff check` 与 `ruff format --check`；前端 ESLint 与 Prettier 检查 |
-| 构建 | `make build` | 前端生产构建（`pnpm build`）+ 后端容器镜像构建（`docker build`） |
+| 构建 | `make build` | 前端生产构建（`pnpm build`）+ 后端容器镜像构建（`docker build`）+ 站点镜像构建（`docker build apps/web`，`add-site-deployment` 新增） |
+| CloudFormation 离线检查 | `make deploy-check` | `cfn-lint` 模板语法、模板断言、镜像检查、`bash deploy/tests/run.sh`；shellcheck 与 actionlint「有则运行、没有就跳过」（actionlint 在 CI 里由 `ci.yml` 的 `security` 作业另行下载运行）（`add-site-deployment` 新增） |
 | 端到端 | `make e2e` | `scripts/e2e.sh`：独立 compose 项目（`curryxu-e2e`）起 PostgreSQL（5532）与 API（8100）；站点由 Playwright `webServer` 以 `next start` 起（端口 3100）；含可访问性检查；`E2E_ARGS` 可传单个用例路径 |
 | 本地运行 | `make dev` | `scripts/dev.sh`：docker compose 起 PostgreSQL；`make migrate`；并行起 API 热更新（`APP_ENV=local`，端口 8000）与前端热更新开发服务（端口 3000）；Ctrl-C 同时退出两者、留下 postgres。不起邮件捕获工具；邮件发送、SQS 本地模拟、MinIO、worker 由首个用到它们的 change 加入并同步改写本行 |
 | 数据库迁移 | `make migrate` | `cd apps/api && uv run alembic upgrade head` |
@@ -84,7 +85,7 @@
 |---|---|
 | **落地状态** | **已落地**（`chore-bootstrap-site`，2026-12-18）：`make check` 与 `make e2e` 在提交 `9a4f8e2` 上均通过，并在该提交的干净克隆上再次通过；`make dev`、`make migrate`、`make api-client` 也已在最终树上（`d0339f7`，`POSTGRES_PORT=5433`）重跑通过。证据（命令、输出、提交）见 `openspec/changes/archive/2026-12-18-chore-bootstrap-site/verification.md` 的「待补跑执行记录」。`9a4f8e2` 之后只有文档与证据提交，不影响这两条命令。基线维护人（curry）已于 2026-12-18 评审通过本次回填 |
 
-> `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）已实现上述命令。`chore-bootstrap-infra`（Terraform 与部署流水线）将实现 §1 中的基础设施部分，届时 §8 的发布流程才完整落地。
+> `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）已实现上述命令。`add-site-deployment`（CloudFormation + bash 部署脚本，2026-12-23）已实现 §1 中的基础设施部分与 §8 的发布流程（站点 `blog.curryxu.com`；api 与 worker 待首个需要它们的 change）。
 
 ## 3. 分层、目录与依赖规则
 **模块化单体**：一个代码库、一份后端代码，按模块划分边界；不拆微服务。
@@ -96,7 +97,7 @@ apps/api/      后端：FastAPI 应用，同时提供 worker 的入口
     main.py    应用工厂 create_app（uvicorn 用 --factory）
     router.py  api_v1 路由组（前缀 /api/v1，下游 change 在此 include_router）
     models.py  聚合所有模型导入，使 Base.metadata 完整
-infra/         Terraform
+deploy/        CloudFormation 模板（cfn/）、部署脚本、测试（`add-site-deployment` 新增）
 docker-compose.yml   本地依赖
 Makefile             统一入口
 scripts/       契约检查、dev 与 e2e 的辅助脚本
@@ -216,8 +217,8 @@ tools/<tool>/  每个工具一个模块
 
 ## 8. 可观测性与运维
 - **环境**：本地（docker compose）和生产两套；暂不建 staging，控制成本。
-- **发布**：PR 必须通过 `make check`；合并到 `main` 后构建镜像并推送 ECR，经手动批准部署到生产。数据库迁移作为独立步骤先于应用部署，且遵守 §3 的兼容规则。
-- **回滚**：应用回滚到上一个镜像版本；数据库按「扩展 / 收缩」设计，不依赖回滚迁移。
+- **发布**：PR 必须通过 `make check`；合并到 `main` 后构建镜像并推送 ECR，经 `production` Environment 手动批准后由 `deploy/release.sh` 发布到生产（`add-site-deployment`：一段式发布——推送镜像 → 部署 `curryxu-blog-app` 栈 → 等 ECS 服务稳定 → 冒烟；站点通过共用 ALB 的 host-header 规则接入）。数据库迁移作为独立步骤先于应用部署，且遵守 §3 的兼容规则（当前 `add-site-deployment` 不涉及数据库）。
+- **回滚**：应用回滚到上一个镜像版本（`deploy/rollback.sh <标签>`，用已有的 ECR 镜像重新部署 app 栈）；数据库按「扩展 / 收缩」设计，不依赖回滚迁移。
 - **日志**：应用与 worker 输出结构化 JSON 到 CloudWatch Logs，设置保留期。
 - **告警**：健康检查失败、5xx 比例、数据库存储与连接数、**队列积压与死信队列非空**、**SES 退信与投诉率（启用 SES 后）**、AWS Budgets 超预算。
 - **成本与用量可见**：每个工具的用量与调用成本可统计，用于核对 BR-11 的上限是否合理。
@@ -228,25 +229,23 @@ tsconfig、测试 runner、lint、构建、格式化都**必须排除**：`.work
 
 建议同时排除：
 - `.agents/`：OpenSpec 生成的技能，被格式化工具改写后，`openspec update` 会报告变更。
-- 产物与缓存：`node_modules/`、`.venv/`、`.next/`、`dist/`、`build/`、`coverage/`、`infra/**/.terraform/`。
+- 产物与缓存：`node_modules/`、`.venv/`、`.next/`、`dist/`、`build/`、`coverage/`。
 
 ## 10. 影响清单追加项
 proposal 的 Impact 在 sdd-standard §3.1 与 prod.md §7 的清单之外，还要逐项回答：
 - **数据库迁移与回滚**：是否改表结构；迁移是否向前兼容；回滚方式。
 - **接口契约**：OpenAPI 是否有变化；是否有破坏性变更。
-- **基础设施与权限**：Terraform plan 的摘要；IAM 权限是否变化。
+- **基础设施与权限**：CloudFormation 变更集与 cfn-lint 结果；IAM 权限是否变化。
 - **AWS 成本**：月度成本的变化估算。
 - **任务与队列**：是否新增任务类型；失败、重试、死信的处理。
 - **依赖与供应链**：新增依赖的用途、许可证与体积。
 
 ## 已确认的默认值
-以下条款由维护人 curry 于 2026-12-11 确认采用默认值：Next.js、ECS Fargate（web、api、worker）加 ALB、SQS、Terraform、本地加生产两个环境、§1 的工具链与版本、模块化单体、账号体系（邮箱加密码并验证邮箱；2026-12-19 起由「我的秘书」账号服务提供，见 §7）、容量假设（百级注册用户，并发低于 50）、维护人（curry）。Region 为新加坡，由维护人确认。
+以下条款由维护人 curry 于 2026-12-11 确认采用默认值：Next.js、ECS Fargate（web、api、worker）加 ALB、SQS、本地加生产两个环境、§1 的工具链与版本、模块化单体、账号体系（邮箱加密码并验证邮箱；2026-12-19 起由「我的秘书」账号服务提供，见 §7）、容量假设（百级注册用户，并发低于 50）、维护人（curry）。Region 为新加坡，由维护人确认。IaC 由 owner 2026-12-22 确认改为 CloudFormation（`add-site-deployment`，偏离原定 Terraform）。站点域名 `blog.curryxu.com`（owner 2026-12-22 确认）。月度成本上限 20 美元，只统计博客，按标签 `Project=curryxu-blog`（owner 2026-12-22 确认）。
 
 ## 遗留事项（不影响本文件使用）
-- **月度成本上限**：没有默认值，需要维护人给出数字。在**基础设施 change 开始之前**必须确定；在此之前，基础设施 change 的 design.md 必须给出月成本估算。
 - **AI 供应商**：未定，由第一个使用 AI 的 change 决定（Amazon Bedrock 或第三方 API），并需同时考虑 prod.md 的合规遗留事项。
 - **微信视频号发布能力**：能否由程序发布，需要先核实官方是否开放（BR-10）。核实前，不得为它开 change。
-- **域名**：由维护人提供，基础设施 change 之前准备好。
 - **合规**：见 prod.md 的遗留事项。
 - **后端识别登录用户**：后端如何校验「我的秘书」签发的令牌，由首个需要后端鉴权的 change 决定并回填 §3、§7。
 - **账号注销与数据导出的对接**：BR-8 要求注销后 30 天内删除个人数据，「我的秘书」注销账号后如何通知本站、本站如何导出与删除，由首个保存个人数据的 change 与对方确认。

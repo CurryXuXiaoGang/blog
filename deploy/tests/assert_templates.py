@@ -1,0 +1,913 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+assert_templates.py — CloudFormation 模板断言测试套件
+用途：验证 deploy/cfn/*.yaml 模板是否符合设计规范（arch.md §5）
+运行：uv run --with pyyaml==6.0.5 python deploy/tests/assert_templates.py
+"""
+
+import sys
+import os
+import json
+import yaml
+
+# ---------------------------------------------------------------------------
+# CloudFormation SafeLoader — 识别短标签，转为 {"Fn::*": ...} 形式
+# ---------------------------------------------------------------------------
+
+class CfnLoader(yaml.SafeLoader):
+    pass
+
+
+def _make_tag_ctor(fn_key):
+    def constructor(loader, node):
+        if isinstance(node, yaml.ScalarNode):
+            return {fn_key: loader.construct_scalar(node)}
+        elif isinstance(node, yaml.SequenceNode):
+            return {fn_key: loader.construct_sequence(node, deep=True)}
+        else:
+            return {fn_key: loader.construct_mapping(node, deep=True)}
+    return constructor
+
+
+_CFN_TAGS = [
+    ('!Ref',         'Ref'),
+    ('!Sub',         'Fn::Sub'),
+    ('!GetAtt',      'Fn::GetAtt'),
+    ('!ImportValue', 'Fn::ImportValue'),
+    ('!Select',      'Fn::Select'),
+    ('!Join',        'Fn::Join'),
+    ('!If',          'Fn::If'),
+    ('!Equals',      'Fn::Equals'),
+    ('!FindInMap',   'Fn::FindInMap'),
+    ('!Split',       'Fn::Split'),
+    ('!Not',         'Fn::Not'),
+    ('!And',         'Fn::And'),
+    ('!Or',          'Fn::Or'),
+    ('!Condition',   'Condition'),
+    ('!GetAZs',      'Fn::GetAZs'),
+    ('!Base64',      'Fn::Base64'),
+]
+
+for _tag, _fn in _CFN_TAGS:
+    CfnLoader.add_constructor(_tag, _make_tag_ctor(_fn))
+
+
+# ---------------------------------------------------------------------------
+# Template loading helpers（Task 4+ 可追加更多测试，import 这些工具函数即可）
+# ---------------------------------------------------------------------------
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CFN_DIR = os.path.join(REPO_ROOT, 'deploy', 'cfn')
+
+
+def load_template(name):
+    """按名字（不含 .yaml 后缀）从 deploy/cfn/ 加载模板。"""
+    path = os.path.join(CFN_DIR, name + '.yaml')
+    if not os.path.exists(path):
+        raise FileNotFoundError('deploy/cfn/{}.yaml 不存在'.format(name))
+    with open(path, 'r', encoding='utf-8') as fh:
+        return yaml.load(fh, Loader=CfnLoader)
+
+
+def resources_by_type(template, resource_type):
+    """返回 {逻辑ID: 资源} 字典，只含指定类型的资源。"""
+    return {
+        lid: res
+        for lid, res in template.get('Resources', {}).items()
+        if res.get('Type') == resource_type
+    }
+
+
+# ---------------------------------------------------------------------------
+# 测试注册表
+# ---------------------------------------------------------------------------
+
+_TESTS = []  # list of (name: str, fn: callable)
+
+
+def register(name):
+    """装饰器：把函数注册为一个命名测试。"""
+    def decorator(fn):
+        _TESTS.append((name, fn))
+        return fn
+    return decorator
+
+
+# ---------------------------------------------------------------------------
+# base.yaml 测试
+# ---------------------------------------------------------------------------
+
+def _load_base():
+    return load_template('base')
+
+
+@register('接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变')
+def test_no_lb_no_listener_one_rule_one_cert():
+    t = _load_base()
+
+    # 模板里没有 LoadBalancer 与 Listener
+    lb = resources_by_type(t, 'AWS::ElasticLoadBalancingV2::LoadBalancer')
+    assert not lb, '模板包含 LoadBalancer 资源：{}'.format(list(lb.keys()))
+
+    listeners = resources_by_type(t, 'AWS::ElasticLoadBalancingV2::Listener')
+    assert not listeners, '模板包含 Listener 资源：{}'.format(list(listeners.keys()))
+
+    # 恰好一条 ListenerRule
+    rules = resources_by_type(t, 'AWS::ElasticLoadBalancingV2::ListenerRule')
+    assert len(rules) == 1, '期望 1 条 ListenerRule，实际 {} 条'.format(len(rules))
+
+    rule_props = list(rules.values())[0].get('Properties', {})
+
+    # ListenerArn 来自参数 AlbListenerArn
+    assert rule_props.get('ListenerArn') == {'Ref': 'AlbListenerArn'}, \
+        'ListenerRule.ListenerArn 应为 Ref AlbListenerArn，实际：{}'.format(
+            rule_props.get('ListenerArn'))
+
+    # Priority 来自参数 ListenerRulePriority
+    assert rule_props.get('Priority') == {'Ref': 'ListenerRulePriority'}, \
+        'ListenerRule.Priority 应为 Ref ListenerRulePriority，实际：{}'.format(
+            rule_props.get('Priority'))
+
+    # 条件只有一项，且是 host-header，值包含 Ref DomainName
+    conds = rule_props.get('Conditions', [])
+    assert len(conds) == 1, '期望 1 个条件，实际 {} 个'.format(len(conds))
+    cond = conds[0]
+    assert cond.get('Field') == 'host-header', \
+        '条件 Field 应为 host-header，实际：{}'.format(cond.get('Field'))
+    # Values 可在顶层或在 HostHeaderConfig 内
+    vals = cond.get('Values') or (cond.get('HostHeaderConfig') or {}).get('Values', [])
+    assert {'Ref': 'DomainName'} in vals, \
+        'host-header 条件应包含 Ref DomainName，实际：{}'.format(vals)
+
+    # 动作只有一个 forward 到 WebTargetGroup
+    actions = rule_props.get('Actions', [])
+    assert len(actions) == 1, '期望 1 个动作，实际 {} 个'.format(len(actions))
+    action = actions[0]
+    assert action.get('Type') == 'forward', \
+        '动作类型应为 forward，实际：{}'.format(action.get('Type'))
+    tg_arn = action.get('TargetGroupArn')
+    assert tg_arn == {'Ref': 'WebTargetGroup'}, \
+        'forward 目标应为 Ref WebTargetGroup，实际：{}'.format(tg_arn)
+
+    # 恰好一个 ListenerCertificate，ListenerArn 来自 AlbListenerArn
+    lc = resources_by_type(t, 'AWS::ElasticLoadBalancingV2::ListenerCertificate')
+    assert len(lc) == 1, '期望 1 个 ListenerCertificate，实际 {} 个'.format(len(lc))
+    lc_props = list(lc.values())[0].get('Properties', {})
+    assert lc_props.get('ListenerArn') == {'Ref': 'AlbListenerArn'}, \
+        'ListenerCertificate.ListenerArn 应为 Ref AlbListenerArn，实际：{}'.format(
+            lc_props.get('ListenerArn'))
+
+
+@register('接入共用负载均衡不影响「我的秘书」/ 移除博客后「我的秘书」不受影响')
+def test_no_deletion_policy_retain():
+    t = _load_base()
+    for lid, res in t.get('Resources', {}).items():
+        policy = res.get('DeletionPolicy')
+        assert policy != 'Retain', \
+            '资源 {} 有 DeletionPolicy: Retain，删栈时不会删除'.format(lid)
+
+
+@register('站点任务只接受来自负载均衡的连接 / 公网直连站点任务失败')
+def test_task_sg_ingress_only_from_alb():
+    t = _load_base()
+    sgs = resources_by_type(t, 'AWS::EC2::SecurityGroup')
+    # 找任务安全组（逻辑 ID 含 Task 的 SecurityGroup）
+    task_sgs = {lid: r for lid, r in sgs.items() if 'Task' in lid}
+    assert task_sgs, '未找到逻辑 ID 含 Task 的 EC2::SecurityGroup'
+
+    for lid, sg in task_sgs.items():
+        props = sg.get('Properties', {})
+        ingress = props.get('SecurityGroupIngress', [])
+        assert len(ingress) == 1, \
+            '{} 的入站规则数应为 1，实际 {}'.format(lid, len(ingress))
+        rule = ingress[0]
+        assert rule.get('IpProtocol') == 'tcp', \
+            '{} 入站协议应为 tcp，实际：{}'.format(lid, rule.get('IpProtocol'))
+        assert rule.get('FromPort') == 3000, \
+            '{} FromPort 应为 3000，实际：{}'.format(lid, rule.get('FromPort'))
+        assert rule.get('ToPort') == 3000, \
+            '{} ToPort 应为 3000，实际：{}'.format(lid, rule.get('ToPort'))
+        assert rule.get('SourceSecurityGroupId') == {'Ref': 'AlbSecurityGroupId'}, \
+            '{} SourceSecurityGroupId 应为 Ref AlbSecurityGroupId，实际：{}'.format(
+                lid, rule.get('SourceSecurityGroupId'))
+        assert 'CidrIp' not in rule, '{} 入站规则不应有 CidrIp'.format(lid)
+        assert 'CidrIpv6' not in rule, '{} 入站规则不应有 CidrIpv6'.format(lid)
+
+
+@register('站点经 HTTPS 在公开域名提供服务 / 访客用 HTTPS 打开首页')
+def test_https_cert_and_dns_alias():
+    t = _load_base()
+    params = t.get('Parameters', {})
+
+    # DomainName 参数默认值为 blog.curryxu.com
+    assert 'DomainName' in params, '参数 DomainName 不存在'
+    assert params['DomainName'].get('Default') == 'blog.curryxu.com', \
+        'DomainName 默认值应为 blog.curryxu.com，实际：{}'.format(
+            params['DomainName'].get('Default'))
+
+    # ACM 证书：DomainName = Ref DomainName，ValidationMethod = DNS
+    certs = resources_by_type(t, 'AWS::CertificateManager::Certificate')
+    assert certs, '未找到 ACM 证书资源'
+    cert_props = list(certs.values())[0].get('Properties', {})
+    assert cert_props.get('DomainName') == {'Ref': 'DomainName'}, \
+        '证书 DomainName 应为 Ref DomainName，实际：{}'.format(cert_props.get('DomainName'))
+    assert cert_props.get('ValidationMethod') == 'DNS', \
+        '证书 ValidationMethod 应为 DNS，实际：{}'.format(cert_props.get('ValidationMethod'))
+    # DomainValidationOptions：HostedZoneId 来自参数 HostedZoneId
+    dvo = cert_props.get('DomainValidationOptions', [])
+    assert dvo, '证书缺少 DomainValidationOptions'
+    dvo_hosted_zone_ids = [o.get('HostedZoneId') for o in dvo]
+    assert {'Ref': 'HostedZoneId'} in dvo_hosted_zone_ids, \
+        'DomainValidationOptions 应含 HostedZoneId: Ref HostedZoneId，实际：{}'.format(dvo)
+
+    # DNS A 别名记录：Name = Ref DomainName，指向 AlbDnsName / AlbCanonicalHostedZoneId
+    records = resources_by_type(t, 'AWS::Route53::RecordSet')
+    assert records, '未找到 Route53 记录'
+    rec_props = list(records.values())[0].get('Properties', {})
+    assert rec_props.get('Type') == 'A', \
+        'DNS 记录类型应为 A，实际：{}'.format(rec_props.get('Type'))
+    assert rec_props.get('Name') == {'Ref': 'DomainName'}, \
+        'DNS 记录名称应为 Ref DomainName，实际：{}'.format(rec_props.get('Name'))
+    alias = rec_props.get('AliasTarget', {})
+    assert alias.get('DNSName') == {'Ref': 'AlbDnsName'}, \
+        'AliasTarget.DNSName 应为 Ref AlbDnsName，实际：{}'.format(alias.get('DNSName'))
+    assert alias.get('HostedZoneId') == {'Ref': 'AlbCanonicalHostedZoneId'}, \
+        'AliasTarget.HostedZoneId 应为 Ref AlbCanonicalHostedZoneId，实际：{}'.format(
+            alias.get('HostedZoneId'))
+
+
+@register('（支撑）站点目标组')
+def test_web_target_group():
+    t = _load_base()
+    tgs = resources_by_type(t, 'AWS::ElasticLoadBalancingV2::TargetGroup')
+    assert tgs, '未找到 TargetGroup 资源'
+    tg_props = list(tgs.values())[0].get('Properties', {})
+
+    assert tg_props.get('Protocol') == 'HTTP', \
+        'TargetGroup 协议应为 HTTP，实际：{}'.format(tg_props.get('Protocol'))
+    assert tg_props.get('Port') == 3000, \
+        'TargetGroup 端口应为 3000，实际：{}'.format(tg_props.get('Port'))
+    assert tg_props.get('TargetType') == 'ip', \
+        'TargetType 应为 ip，实际：{}'.format(tg_props.get('TargetType'))
+    assert tg_props.get('HealthCheckPath') == '/healthz', \
+        'HealthCheckPath 应为 /healthz，实际：{}'.format(tg_props.get('HealthCheckPath'))
+    matcher = tg_props.get('Matcher', {})
+    assert matcher.get('HttpCode') == '200', \
+        'Matcher.HttpCode 应为 "200"，实际：{}'.format(matcher.get('HttpCode'))
+    assert tg_props.get('VpcId') == {'Ref': 'VpcId'}, \
+        'VpcId 应为 Ref VpcId，实际：{}'.format(tg_props.get('VpcId'))
+
+
+@register('（支撑）仓库标签不可变且只保留 10 个镜像')
+def test_ecr_repo_immutable_lifecycle():
+    t = _load_base()
+    repos = resources_by_type(t, 'AWS::ECR::Repository')
+    assert repos, '未找到 ECR 仓库资源'
+    repo_props = list(repos.values())[0].get('Properties', {})
+
+    assert repo_props.get('ImageTagMutability') == 'IMMUTABLE', \
+        'ImageTagMutability 应为 IMMUTABLE，实际：{}'.format(
+            repo_props.get('ImageTagMutability'))
+
+    lifecycle = repo_props.get('LifecyclePolicy', {})
+    policy_text = lifecycle.get('LifecyclePolicyText', '')
+    policy_json = json.loads(str(policy_text))
+    count_number = policy_json['rules'][0]['selection']['countNumber']
+    assert count_number == 10, \
+        '生命周期策略 countNumber 应为 10，实际：{}'.format(count_number)
+
+
+# ---------------------------------------------------------------------------
+# Task 4 追加：执行角色、日志、告警与预算断言
+# ---------------------------------------------------------------------------
+
+@register('密钥只存在于密钥服务与运行时 / 执行角色只能读 curryxu-blog 前缀的密钥')
+def test_execution_role_secrets_access():
+    t = _load_base()
+    # 模板里只能有一个 IAM Role（执行角色），没有任务角色（D10）
+    roles = resources_by_type(t, 'AWS::IAM::Role')
+    assert len(roles) == 1, \
+        '模板里应只有一个 AWS::IAM::Role（执行角色），实际 {} 个：{}'.format(
+            len(roles), list(roles.keys()))
+
+    role_props = list(roles.values())[0].get('Properties', {})
+    policies = role_props.get('Policies', [])
+
+    # 在内联策略里找到 secretsmanager:GetSecretValue 并检查资源
+    found = False
+    for policy in policies:
+        doc = policy.get('PolicyDocument', {})
+        for stmt in doc.get('Statement', []):
+            actions = stmt.get('Action', [])
+            if isinstance(actions, str):
+                actions = [actions]
+            if 'secretsmanager:GetSecretValue' in actions:
+                found = True
+                resources = stmt.get('Resource', [])
+                if isinstance(resources, str):
+                    resources = [resources]
+                # 不能有 *
+                assert '*' not in resources, \
+                    'secretsmanager:GetSecretValue 资源不能包含 *'
+                # 至少一个资源包含 curryxu-blog/*
+                has_prefix = any('curryxu-blog/*' in str(r) for r in resources)
+                assert has_prefix, \
+                    'secretsmanager:GetSecretValue 资源应包含 curryxu-blog/*，实际：{}'.format(resources)
+    assert found, '执行角色内联策略里未找到 secretsmanager:GetSecretValue'
+
+
+@register('（支撑）日志组保留 14 天')
+def test_log_group_14_day_retention():
+    t = _load_base()
+    lgs = resources_by_type(t, 'AWS::Logs::LogGroup')
+    assert lgs, '未找到 AWS::Logs::LogGroup 资源'
+    lg_props = list(lgs.values())[0].get('Properties', {})
+    assert lg_props.get('RetentionInDays') == 14, \
+        '日志组保留天数应为 14，实际：{}'.format(lg_props.get('RetentionInDays'))
+    assert lg_props.get('LogGroupName') == '/ecs/curryxu-blog/web', \
+        '日志组名称应为 /ecs/curryxu-blog/web，实际：{}'.format(lg_props.get('LogGroupName'))
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 告警')
+def test_cloudwatch_alarms():
+    t = _load_base()
+    alarms = resources_by_type(t, 'AWS::CloudWatch::Alarm')
+    assert len(alarms) == 4, '期望 4 条 CloudWatch 告警，实际 {} 条'.format(len(alarms))
+
+    alert_ref = {'Ref': 'AlertTopicArn'}
+    for lid, alarm in alarms.items():
+        props = alarm.get('Properties', {})
+        assert alert_ref in props.get('AlarmActions', []), \
+            '告警 {} AlarmActions 应含 Ref AlertTopicArn'.format(lid)
+        assert alert_ref in props.get('OKActions', []), \
+            '告警 {} OKActions 应含 Ref AlertTopicArn'.format(lid)
+        assert props.get('TreatMissingData') == 'notBreaching', \
+            '告警 {} TreatMissingData 应为 notBreaching'.format(lid)
+
+    metrics = {a['Properties']['MetricName']: a['Properties'] for a in alarms.values()}
+
+    # AWS/ECS 的指标名大小写敏感，拼错的告警永远收不到数据（TreatMissingData=notBreaching 下永远是 OK）。
+    # 允许集合取自 AWS 文档「Amazon ECS CloudWatch metrics」。
+    aws_ecs_metrics = {'CPUUtilization', 'MemoryUtilization', 'EBSFilesystemUtilization'}
+    for lid, alarm in alarms.items():
+        props = alarm.get('Properties', {})
+        if props.get('Namespace') == 'AWS/ECS':
+            assert props.get('MetricName') in aws_ecs_metrics, \
+                '告警 {} 的 AWS/ECS 指标名 {} 不在 AWS 文档的指标里（大小写敏感）：{}'.format(
+                    lid, props.get('MetricName'), sorted(aws_ecs_metrics))
+
+    # UnHealthyHostCount ≥ 1
+    assert 'UnHealthyHostCount' in metrics, '未找到 UnHealthyHostCount 告警'
+    u = metrics['UnHealthyHostCount']
+    assert u.get('Threshold') == 1, \
+        'UnHealthyHostCount 阈值应为 1，实际：{}'.format(u.get('Threshold'))
+    u_dims = {d['Name']: d['Value'] for d in u.get('Dimensions', [])}
+    assert u_dims.get('TargetGroup') == {'Fn::GetAtt': 'WebTargetGroup.TargetGroupFullName'}, \
+        'UnHealthyHostCount TargetGroup 应为 GetAtt WebTargetGroup.TargetGroupFullName，实际：{}'.format(
+            u_dims.get('TargetGroup'))
+    assert u_dims.get('LoadBalancer') == {'Ref': 'AlbFullName'}, \
+        'UnHealthyHostCount LoadBalancer 应为 Ref AlbFullName，实际：{}'.format(
+            u_dims.get('LoadBalancer'))
+
+    # HTTPCode_Target_5XX_Count ≥ 10，5 分钟 Sum
+    assert 'HTTPCode_Target_5XX_Count' in metrics, '未找到 HTTPCode_Target_5XX_Count 告警'
+    h = metrics['HTTPCode_Target_5XX_Count']
+    assert h.get('Threshold') == 10, \
+        'HTTPCode_Target_5XX_Count 阈值应为 10，实际：{}'.format(h.get('Threshold'))
+    assert h.get('Statistic') == 'Sum', \
+        'HTTPCode_Target_5XX_Count 统计应为 Sum，实际：{}'.format(h.get('Statistic'))
+    h_dims = {d['Name']: d['Value'] for d in h.get('Dimensions', [])}
+    assert h_dims.get('TargetGroup') == {'Fn::GetAtt': 'WebTargetGroup.TargetGroupFullName'}, \
+        'HTTPCode_Target_5XX_Count TargetGroup 应为 GetAtt WebTargetGroup.TargetGroupFullName，实际：{}'.format(
+            h_dims.get('TargetGroup'))
+    assert h_dims.get('LoadBalancer') == {'Ref': 'AlbFullName'}, \
+        'HTTPCode_Target_5XX_Count LoadBalancer 应为 Ref AlbFullName，实际：{}'.format(
+            h_dims.get('LoadBalancer'))
+
+    # 所有 4 条告警都应有 Period == 300
+    for lid, alarm in alarms.items():
+        props = alarm.get('Properties', {})
+        assert props.get('Period') == 300, \
+            '告警 {} Period 应为 300，实际：{}'.format(lid, props.get('Period'))
+
+    # UnHealthyHostCount：断言 Statistic
+    u = metrics['UnHealthyHostCount']
+    assert u.get('Statistic') == 'Average', \
+        'UnHealthyHostCount Statistic 应为 Average，实际：{}'.format(u.get('Statistic'))
+
+    # MemoryUtilization > 80，连续 3 个 5 分钟周期
+    assert 'MemoryUtilization' in metrics, '未找到 MemoryUtilization 告警'
+    mem = metrics['MemoryUtilization']
+    assert mem.get('Namespace') == 'AWS/ECS', \
+        'MemoryUtilization Namespace 应为 AWS/ECS，实际：{}'.format(mem.get('Namespace'))
+    assert mem.get('Threshold') == 80, \
+        'MemoryUtilization 阈值应为 80，实际：{}'.format(mem.get('Threshold'))
+    assert mem.get('EvaluationPeriods') == 3, \
+        'MemoryUtilization EvaluationPeriods 应为 3，实际：{}'.format(mem.get('EvaluationPeriods'))
+    assert mem.get('DatapointsToAlarm') == 3, \
+        'MemoryUtilization DatapointsToAlarm 应为 3，实际：{}'.format(mem.get('DatapointsToAlarm'))
+    mem_dims = {d['Name']: d['Value'] for d in mem.get('Dimensions', [])}
+    assert mem_dims.get('ClusterName') == {'Ref': 'ClusterName'}, \
+        'MemoryUtilization ClusterName 维度应为 Ref ClusterName，实际：{}'.format(
+            mem_dims.get('ClusterName'))
+    assert mem_dims.get('ServiceName') == 'curryxu-blog-web', \
+        'MemoryUtilization ServiceName 维度应为 curryxu-blog-web，实际：{}'.format(
+            mem_dims.get('ServiceName'))
+
+    # CPUUtilization > 70，连续 3 个 5 分钟周期
+    assert 'CPUUtilization' in metrics, '未找到 CPUUtilization 告警'
+    cpu = metrics['CPUUtilization']
+    assert cpu.get('Namespace') == 'AWS/ECS', \
+        'CPUUtilization Namespace 应为 AWS/ECS，实际：{}'.format(cpu.get('Namespace'))
+    assert cpu.get('Threshold') == 70, \
+        'CPUUtilization 阈值应为 70，实际：{}'.format(cpu.get('Threshold'))
+    assert cpu.get('EvaluationPeriods') == 3, \
+        'CPUUtilization EvaluationPeriods 应为 3，实际：{}'.format(cpu.get('EvaluationPeriods'))
+    assert cpu.get('DatapointsToAlarm') == 3, \
+        'CPUUtilization DatapointsToAlarm 应为 3，实际：{}'.format(cpu.get('DatapointsToAlarm'))
+    cpu_dims = {d['Name']: d['Value'] for d in cpu.get('Dimensions', [])}
+    assert cpu_dims.get('ClusterName') == {'Ref': 'ClusterName'}, \
+        'CPUUtilization ClusterName 维度应为 Ref ClusterName，实际：{}'.format(
+            cpu_dims.get('ClusterName'))
+    assert cpu_dims.get('ServiceName') == 'curryxu-blog-web', \
+        'CPUUtilization ServiceName 维度应为 curryxu-blog-web，实际：{}'.format(
+            cpu_dims.get('ServiceName'))
+
+
+@register('（支撑）预算只统计博客')
+def test_budget_blog_only():
+    t = _load_base()
+    budgets = resources_by_type(t, 'AWS::Budgets::Budget')
+    assert budgets, '未找到 AWS::Budgets::Budget 资源'
+    assert len(budgets) == 1, '期望 1 个预算，实际 {} 个'.format(len(budgets))
+
+    lid, budget = list(budgets.items())[0]
+    # 资源带条件 BudgetEnabled（CreateBudget 为 true 时才创建）
+    assert budget.get('Condition') == 'BudgetEnabled', \
+        '预算资源应有条件 BudgetEnabled，实际：{}'.format(budget.get('Condition'))
+    # 条件定义在模板里
+    conds = t.get('Conditions', {})
+    assert 'BudgetEnabled' in conds, '模板未定义条件 BudgetEnabled'
+
+    props = budget.get('Properties', {})
+    b = props.get('Budget', {})
+
+    # 名称
+    assert b.get('BudgetName') == 'curryxu-blog-monthly', \
+        '预算名称应为 curryxu-blog-monthly，实际：{}'.format(b.get('BudgetName'))
+
+    # 上限来自参数 BudgetLimitUsd（默认 20）
+    amount = b.get('BudgetLimit', {}).get('Amount')
+    assert amount in ({'Ref': 'BudgetLimitUsd'}, {'Fn::Sub': '${BudgetLimitUsd}'}), \
+        '预算 Amount 应来自参数 BudgetLimitUsd，实际：{}'.format(amount)
+
+    # CostFilters 恰为 user:Project$curryxu-blog
+    cf = b.get('CostFilters', {})
+    tag_vals = cf.get('TagKeyValue', [])
+    assert 'user:Project$curryxu-blog' in tag_vals, \
+        'CostFilters.TagKeyValue 应包含 user:Project$curryxu-blog，实际：{}'.format(tag_vals)
+
+    # 两条通知：ACTUAL 超 80%，FORECASTED 超 100%，均为 PERCENTAGE
+    notifs = props.get('NotificationsWithSubscribers', [])
+    assert len(notifs) == 2, '期望 2 条通知，实际 {} 条'.format(len(notifs))
+    types_thresholds = {
+        (n['Notification']['NotificationType'], n['Notification']['Threshold'])
+        for n in notifs
+    }
+    assert ('ACTUAL', 80) in types_thresholds, \
+        '未找到 ACTUAL 超 80% 的通知，实际：{}'.format(types_thresholds)
+    assert ('FORECASTED', 100) in types_thresholds, \
+        '未找到 FORECASTED 超 100% 的通知，实际：{}'.format(types_thresholds)
+    for notif in notifs:
+        tt = notif['Notification'].get('ThresholdType')
+        assert tt == 'PERCENTAGE', \
+            '通知 ThresholdType 应为 PERCENTAGE，实际：{}'.format(tt)
+
+
+@register('（支撑）标签')
+def test_no_hardcoded_wrong_project_tag():
+    t = _load_base()
+    for lid, res in t.get('Resources', {}).items():
+        tags = res.get('Properties', {}).get('Tags', [])
+        for tag in tags:
+            key = tag.get('Key')
+            val = tag.get('Value')
+            # 若资源逐项写死了 Project 标签，值只能是 curryxu-blog（栈标签由 cfn_deploy 统一传入）
+            if key == 'Project' and isinstance(val, str):
+                assert val == 'curryxu-blog', \
+                    '资源 {} 写死了 Project 标签值 {}（应由栈标签统一传入）'.format(lid, val)
+
+
+# ---------------------------------------------------------------------------
+# app.yaml 测试
+# ---------------------------------------------------------------------------
+
+def _load_app():
+    return load_template('app')
+
+
+def _get_task_def(t):
+    """返回模板里唯一的 ECS 任务定义属性字典。"""
+    tds = resources_by_type(t, 'AWS::ECS::TaskDefinition')
+    assert tds, 'app.yaml 里未找到 AWS::ECS::TaskDefinition 资源'
+    return list(tds.values())[0].get('Properties', {})
+
+
+def _get_service(t):
+    """返回模板里唯一的 ECS 服务属性字典。"""
+    svcs = resources_by_type(t, 'AWS::ECS::Service')
+    assert svcs, 'app.yaml 里未找到 AWS::ECS::Service 资源'
+    return list(svcs.values())[0].get('Properties', {})
+
+
+def _get_web_container(td_props):
+    """从任务定义属性里取 web 容器定义。"""
+    containers = td_props.get('ContainerDefinitions', [])
+    web = [c for c in containers if c.get('Name') == 'web']
+    assert web, '任务定义里未找到名为 web 的容器'
+    return web[0]
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 新版本起不来时自动保持旧版本')
+def test_app_circuit_breaker_and_deployment_config():
+    t = _load_app()
+    svc = _get_service(t)
+
+    dc = svc.get('DeploymentConfiguration', {})
+    assert dc.get('MinimumHealthyPercent') == 100, \
+        'MinimumHealthyPercent 应为 100，实际：{}'.format(dc.get('MinimumHealthyPercent'))
+    assert dc.get('MaximumPercent') == 200, \
+        'MaximumPercent 应为 200，实际：{}'.format(dc.get('MaximumPercent'))
+
+    cb = dc.get('DeploymentCircuitBreaker', {})
+    assert cb.get('Enable') is True, \
+        'DeploymentCircuitBreaker.Enable 应为 true，实际：{}'.format(cb.get('Enable'))
+    assert cb.get('Rollback') is True, \
+        'DeploymentCircuitBreaker.Rollback 应为 true，实际：{}'.format(cb.get('Rollback'))
+
+    assert svc.get('HealthCheckGracePeriodSeconds') == 90, \
+        'HealthCheckGracePeriodSeconds 应为 90，实际：{}'.format(
+            svc.get('HealthCheckGracePeriodSeconds'))
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 发布成功')
+def test_app_image_loadbalancer_cluster():
+    t = _load_app()
+    td = _get_task_def(t)
+    svc = _get_service(t)
+    web = _get_web_container(td)
+
+    # 镜像：Fn::Sub 列表形式，含导入的 WebRepositoryUri 和 ${WebImageTag}
+    image = web.get('Image')
+    assert isinstance(image, dict) and 'Fn::Sub' in image, \
+        '容器镜像应为 Fn::Sub，实际：{}'.format(image)
+    sub_val = image['Fn::Sub']
+    assert isinstance(sub_val, list) and len(sub_val) == 2, \
+        'Fn::Sub 应为二元列表，实际：{}'.format(sub_val)
+    sub_tpl, sub_vars = sub_val
+    assert '${WebImageTag}' in sub_tpl, \
+        'Fn::Sub 模板应含 ${WebImageTag}，实际：{}'.format(sub_tpl)
+    # sub_vars 里有一个变量引用 curryxu-blog-base-WebRepositoryUri 导出
+    assert isinstance(sub_vars, dict), 'Fn::Sub 变量应为映射，实际：{}'.format(sub_vars)
+    has_import = any(
+        v == {'Fn::ImportValue': 'curryxu-blog-base-WebRepositoryUri'}
+        for v in sub_vars.values()
+    )
+    assert has_import, \
+        'Fn::Sub 变量里应有 ImportValue curryxu-blog-base-WebRepositoryUri，实际：{}'.format(sub_vars)
+
+    # LoadBalancers 恰有一项
+    lbs = svc.get('LoadBalancers', [])
+    assert len(lbs) == 1, '服务 LoadBalancers 应恰有 1 项，实际 {} 项'.format(len(lbs))
+    lb = lbs[0]
+    assert lb.get('ContainerName') == 'web', \
+        'LoadBalancers[0].ContainerName 应为 web，实际：{}'.format(lb.get('ContainerName'))
+    assert lb.get('ContainerPort') == 3000, \
+        'LoadBalancers[0].ContainerPort 应为 3000，实际：{}'.format(lb.get('ContainerPort'))
+    assert lb.get('TargetGroupArn') == {'Fn::ImportValue': 'curryxu-blog-base-WebTargetGroupArn'}, \
+        'LoadBalancers[0].TargetGroupArn 应为 ImportValue curryxu-blog-base-WebTargetGroupArn，实际：{}'.format(
+            lb.get('TargetGroupArn'))
+
+    # Cluster 来自参数 ClusterName
+    assert svc.get('Cluster') == {'Ref': 'ClusterName'}, \
+        'Service.Cluster 应为 Ref ClusterName，实际：{}'.format(svc.get('Cluster'))
+
+
+@register('访客地址按实际代理层数解析 / 当前层数下跳数为 1')
+def test_app_trusted_proxy_hops():
+    t = _load_app()
+    params = t.get('Parameters', {})
+    td = _get_task_def(t)
+    web = _get_web_container(td)
+
+    # 参数 TrustedProxyHops 存在且默认值严格为 '1'
+    assert 'TrustedProxyHops' in params, '参数 TrustedProxyHops 不存在'
+    default = params['TrustedProxyHops'].get('Default')
+    assert default == '1', \
+        "TrustedProxyHops 默认值应严格等于字符串 '1'，实际：{!r}".format(default)
+
+    # 环境变量 TRUSTED_PROXY_HOPS 的值来自参数
+    env = web.get('Environment', [])
+    hops_envs = [e for e in env if e.get('Name') == 'TRUSTED_PROXY_HOPS']
+    assert hops_envs, '容器环境变量里未找到 TRUSTED_PROXY_HOPS'
+    assert hops_envs[0].get('Value') == {'Ref': 'TrustedProxyHops'}, \
+        'TRUSTED_PROXY_HOPS 的值应为 Ref TrustedProxyHops，实际：{}'.format(
+            hops_envs[0].get('Value'))
+
+
+@register('密钥只存在于密钥服务与运行时 / 任务定义里没有密钥明文')
+def test_app_no_secrets_in_env():
+    t = _load_app()
+    td = _get_task_def(t)
+    web = _get_web_container(td)
+
+    sensitive_keywords = ['KEY', 'PASSWORD', 'SECRET']
+
+    # Environment 的名字不含敏感关键字
+    for env_item in web.get('Environment', []):
+        name = env_item.get('Name', '')
+        for kw in sensitive_keywords:
+            assert kw not in name.upper(), \
+                '环境变量名 {} 含敏感关键字 {}（应放到 Secrets）'.format(name, kw)
+
+    # Secrets 只有 AUTH_API_SERVICE_KEY，值来自参数 AuthServiceKeySecretArn
+    secrets = web.get('Secrets', [])
+    assert len(secrets) == 1, \
+        'Secrets 应只有 1 项（AUTH_API_SERVICE_KEY），实际 {} 项：{}'.format(
+            len(secrets), [s.get('Name') for s in secrets])
+    sec = secrets[0]
+    assert sec.get('Name') == 'AUTH_API_SERVICE_KEY', \
+        'Secrets[0].Name 应为 AUTH_API_SERVICE_KEY，实际：{}'.format(sec.get('Name'))
+    assert sec.get('ValueFrom') == {'Ref': 'AuthServiceKeySecretArn'}, \
+        'Secrets[0].ValueFrom 应为 Ref AuthServiceKeySecretArn，实际：{}'.format(
+            sec.get('ValueFrom'))
+
+
+@register('站点任务只接受来自负载均衡的连接 / 公网直连站点任务失败')
+def test_app_service_network_config():
+    t = _load_app()
+    svc = _get_service(t)
+
+    net = svc.get('NetworkConfiguration', {}).get('AwsvpcConfiguration', {})
+
+    # SecurityGroups 是导入的 WebTaskSecurityGroupId
+    sgs = net.get('SecurityGroups', [])
+    assert len(sgs) == 1, 'SecurityGroups 应有 1 项，实际 {} 项'.format(len(sgs))
+    assert sgs[0] == {'Fn::ImportValue': 'curryxu-blog-base-WebTaskSecurityGroupId'}, \
+        'SecurityGroups[0] 应为 ImportValue curryxu-blog-base-WebTaskSecurityGroupId，实际：{}'.format(
+            sgs[0])
+
+    # AssignPublicIp 为 ENABLED
+    assert net.get('AssignPublicIp') == 'ENABLED', \
+        'AssignPublicIp 应为 ENABLED，实际：{}'.format(net.get('AssignPublicIp'))
+
+    # Subnets：恰好两项，分别为 Select [0, SubnetIds] 和 Select [1, SubnetIds]
+    subnets = net.get('Subnets', [])
+    assert len(subnets) == 2, 'Subnets 应为 2 项，实际 {} 项'.format(len(subnets))
+    assert subnets[0] == {'Fn::Select': [0, {'Ref': 'SubnetIds'}]}, \
+        'Subnets[0] 应为 Select [0, SubnetIds]，实际：{}'.format(subnets[0])
+    assert subnets[1] == {'Fn::Select': [1, {'Ref': 'SubnetIds'}]}, \
+        'Subnets[1] 应为 Select [1, SubnetIds]，实际：{}'.format(subnets[1])
+
+
+@register('（支撑）ARM64、规格与健康检查')
+def test_app_arm64_specs_healthcheck():
+    t = _load_app()
+    td = _get_task_def(t)
+    params = t.get('Parameters', {})
+    web = _get_web_container(td)
+
+    # RuntimePlatform.CpuArchitecture = ARM64
+    rp = td.get('RuntimePlatform', {})
+    assert rp.get('CpuArchitecture') == 'ARM64', \
+        'RuntimePlatform.CpuArchitecture 应为 ARM64，实际：{}'.format(rp.get('CpuArchitecture'))
+
+    # Cpu 和 Memory 来自参数，默认 '256' 和 '512'
+    assert td.get('Cpu') == {'Ref': 'WebCpu'}, \
+        'TaskDefinition.Cpu 应为 Ref WebCpu，实际：{}'.format(td.get('Cpu'))
+    assert td.get('Memory') == {'Ref': 'WebMemory'}, \
+        'TaskDefinition.Memory 应为 Ref WebMemory，实际：{}'.format(td.get('Memory'))
+    assert 'WebCpu' in params, '参数 WebCpu 不存在'
+    assert params['WebCpu'].get('Default') == '256', \
+        "WebCpu 默认值应为 '256'，实际：{!r}".format(params['WebCpu'].get('Default'))
+    assert 'WebMemory' in params, '参数 WebMemory 不存在'
+    assert params['WebMemory'].get('Default') == '512', \
+        "WebMemory 默认值应为 '512'，实际：{!r}".format(params['WebMemory'].get('Default'))
+
+    # 容器健康检查访问 http://127.0.0.1:3000/healthz
+    hc = web.get('HealthCheck', {})
+    cmd = hc.get('Command', [])
+    assert any('http://127.0.0.1:3000/healthz' in str(c) for c in cmd), \
+        '容器健康检查命令应访问 http://127.0.0.1:3000/healthz，实际：{}'.format(cmd)
+
+    # 没有 TaskRoleArn
+    assert 'TaskRoleArn' not in td, \
+        '任务定义不应有 TaskRoleArn（D10：任务不调用 AWS API）'
+
+
+# ---------------------------------------------------------------------------
+# ci.yaml 测试
+# ---------------------------------------------------------------------------
+
+def _load_ci():
+    return load_template('ci')
+
+
+def _get_ci_role(t):
+    """返回模板里唯一的 IAM Role（CI 角色）资源字典。"""
+    roles = resources_by_type(t, 'AWS::IAM::Role')
+    assert roles, 'ci.yaml 里未找到 AWS::IAM::Role 资源'
+    assert len(roles) == 1, \
+        'ci.yaml 里应只有一个 IAM Role，实际 {} 个：{}'.format(len(roles), list(roles.keys()))
+    return list(roles.values())[0]
+
+
+def _get_all_statements(role):
+    """从角色内联策略中取所有 Statement 列表。"""
+    stmts = []
+    for policy in role.get('Properties', {}).get('Policies', []):
+        stmts.extend(policy.get('PolicyDocument', {}).get('Statement', []))
+    return stmts
+
+
+def _all_actions_flat(stmts):
+    """把所有 Statement 里的 Action 展开成扁平列表（全大写）。"""
+    actions = []
+    for s in stmts:
+        a = s.get('Action', [])
+        if isinstance(a, str):
+            a = [a]
+        actions.extend(a)
+    return [x.upper() for x in actions]
+
+
+@register('密钥只存在于密钥服务与运行时 / CI 角色没有 IAM 写与读密钥内容的权限')
+def test_ci_no_iam_write_no_get_secret():
+    t = _load_ci()
+    role = _get_ci_role(t)
+    stmts = _get_all_statements(role)
+    all_actions = _all_actions_flat(stmts)
+
+    # 1. 没有 iam:Create/Put/Attach/Update/Delete 动作
+    forbidden_prefixes = [
+        'IAM:CREATE', 'IAM:PUT', 'IAM:ATTACH', 'IAM:UPDATE', 'IAM:DELETE',
+    ]
+    for action in all_actions:
+        for pfx in forbidden_prefixes:
+            assert not action.startswith(pfx), \
+                'ci.yaml 策略包含禁止的 IAM 写动作 {}（前缀 {}）'.format(action, pfx)
+
+    # 2. 没有 secretsmanager:GetSecretValue
+    assert 'SECRETSMANAGER:GETSECRETVALUE' not in all_actions, \
+        'ci.yaml 策略包含 secretsmanager:GetSecretValue'
+
+    # 3. 没有以 elasticloadbalancing: 开头的写动作（Describe* 除外）
+    for action in all_actions:
+        if action.startswith('ELASTICLOADBALANCING:') and not action.startswith('ELASTICLOADBALANCING:DESCRIBE'):
+            raise AssertionError(
+                'ci.yaml 策略包含 ELB 写动作 {}（只允许 Describe*）'.format(action))
+
+    # 4. 没有对 curryxu-blog-base 的 UpdateStack 或 CreateChangeSet
+    for s in stmts:
+        a = s.get('Action', [])
+        if isinstance(a, str):
+            a = [a]
+        a_upper = [x.upper() for x in a]
+        if 'CLOUDFORMATION:UPDATESTACK' in a_upper or 'CLOUDFORMATION:CREATECHANGESET' in a_upper:
+            resources = s.get('Resource', [])
+            if isinstance(resources, str):
+                resources = [resources]
+            for r in resources:
+                r_str = str(r)
+                assert 'curryxu-blog-base' not in r_str, \
+                    'UpdateStack/CreateChangeSet 不应包含 curryxu-blog-base 栈资源：{}'.format(r_str)
+
+    # 5. 没有 ECS 服务写动作（UpdateService）资源为 *
+    write_service_actions = {
+        'ECS:UPDATESERVICE', 'ECS:DELETESERVICE', 'ECS:STOPSERVICEDEPLOYMENT',
+    }
+    for s in stmts:
+        a = s.get('Action', [])
+        if isinstance(a, str):
+            a = [a]
+        a_upper = set(x.upper() for x in a)
+        if a_upper & write_service_actions:
+            resources = s.get('Resource', [])
+            if isinstance(resources, str):
+                resources = [resources]
+            for r in resources:
+                assert r != '*', \
+                    'ECS 服务写动作不应使用 Resource: * （实际：{}）'.format(a)
+
+
+@register('密钥只存在于密钥服务与运行时 / CI 角色 PassRole 只限执行角色')
+def test_ci_passrole_limited():
+    t = _load_ci()
+    role = _get_ci_role(t)
+    stmts = _get_all_statements(role)
+
+    passrole_stmts = []
+    for s in stmts:
+        a = s.get('Action', [])
+        if isinstance(a, str):
+            a = [a]
+        if any(x.upper() == 'IAM:PASSROLE' for x in a):
+            passrole_stmts.append(s)
+
+    assert passrole_stmts, 'ci.yaml 策略里未找到 iam:PassRole 语句'
+    assert len(passrole_stmts) == 1, \
+        '期望 1 条 PassRole 语句，实际 {} 条'.format(len(passrole_stmts))
+
+    s = passrole_stmts[0]
+    resources = s.get('Resource', [])
+    if isinstance(resources, str):
+        resources = [resources]
+
+    # 资源不能是 *
+    assert resources != ['*'] and resources != '*', \
+        'iam:PassRole 资源不应为 *'
+
+    # 资源应为 ImportValue curryxu-blog-base-ExecutionRoleArn
+    expected_import = {'Fn::ImportValue': 'curryxu-blog-base-ExecutionRoleArn'}
+    has_import = any(r == expected_import for r in resources)
+    assert has_import, \
+        'iam:PassRole 资源应含 ImportValue curryxu-blog-base-ExecutionRoleArn，实际：{}'.format(resources)
+
+    # 条件 iam:PassedToService = ecs-tasks.amazonaws.com
+    cond = s.get('Condition', {})
+    passed_to = None
+    for cond_op in cond.values():
+        if isinstance(cond_op, dict):
+            passed_to = cond_op.get('iam:PassedToService')
+    assert passed_to == 'ecs-tasks.amazonaws.com', \
+        'PassRole 条件 iam:PassedToService 应为 ecs-tasks.amazonaws.com，实际：{}'.format(passed_to)
+
+
+@register('密钥只存在于密钥服务与运行时 / CI 角色信任策略 sub 和 aud 正确')
+def test_ci_trust_policy_conditions():
+    t = _load_ci()
+    role = _get_ci_role(t)
+    props = role.get('Properties', {})
+
+    assume_doc = props.get('AssumeRolePolicyDocument', {})
+    stmts = assume_doc.get('Statement', [])
+    assert stmts, '信任策略里没有 Statement'
+
+    oidc_stmts = [
+        s for s in stmts
+        if s.get('Action') == 'sts:AssumeRoleWithWebIdentity'
+    ]
+    assert oidc_stmts, '信任策略里未找到 sts:AssumeRoleWithWebIdentity 语句'
+
+    s = oidc_stmts[0]
+    cond = s.get('Condition', {})
+
+    # aud = sts.amazonaws.com
+    string_equals = cond.get('StringEquals', {})
+    aud = string_equals.get('token.actions.githubusercontent.com:aud')
+    assert aud == 'sts.amazonaws.com', \
+        '信任策略 aud 应为 sts.amazonaws.com，实际：{}'.format(aud)
+
+    # sub = Ref GitHubSubject
+    sub = string_equals.get('token.actions.githubusercontent.com:sub')
+    assert sub == {'Ref': 'GitHubSubject'}, \
+        '信任策略 sub 应为 Ref GitHubSubject，实际：{}'.format(sub)
+
+    # Principal.Federated = Ref GitHubOidcProviderArn
+    principal = s.get('Principal', {})
+    federated = principal.get('Federated')
+    assert federated == {'Ref': 'GitHubOidcProviderArn'}, \
+        '信任策略 Principal.Federated 应为 Ref GitHubOidcProviderArn，实际：{}'.format(federated)
+
+
+@register('（支撑）ci.yaml 参数与输出')
+def test_ci_parameters_and_outputs():
+    t = _load_ci()
+    params = t.get('Parameters', {})
+    assert 'ProjectName' in params, 'ci.yaml 缺少 ProjectName 参数'
+    assert 'GitHubOidcProviderArn' in params, 'ci.yaml 缺少 GitHubOidcProviderArn 参数'
+    assert 'GitHubSubject' in params, 'ci.yaml 缺少 GitHubSubject 参数'
+
+    outputs = t.get('Outputs', {})
+    assert 'RoleArn' in outputs, 'ci.yaml 缺少 RoleArn 输出'
+
+
+# ---------------------------------------------------------------------------
+# 运行器
+# ---------------------------------------------------------------------------
+
+def run_all():
+    failures = 0
+    for name, fn in _TESTS:
+        try:
+            fn()
+            print('通过 {}'.format(name))
+        except (AssertionError, FileNotFoundError, Exception) as exc:
+            print('失败 {}：{}'.format(name, exc))
+            failures += 1
+    return failures
+
+
+if __name__ == '__main__':
+    sys.exit(1 if run_all() else 0)

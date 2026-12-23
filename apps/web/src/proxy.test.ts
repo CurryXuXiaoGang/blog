@@ -4,7 +4,7 @@
  * AUTH_API_BASE_URL is unset (spec 认证服务异常时的表现 / 公开页面不受影响).
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { proxy } from './proxy'
 
@@ -42,6 +42,21 @@ describe('认证服务异常时的表现 / 公开页面不受影响', () => {
       makeReq('http://localhost:3100/', 'POST', { origin: 'https://evil.example' }),
     )
     expect(res.status).toBe(403)
+  })
+})
+
+describe('站点提供不依赖外部服务的健康检查 / 路由不依赖认证服务', () => {
+  beforeEach(() => {
+    delete env['AUTH_API_BASE_URL']
+  })
+
+  it('（支撑）/healthz 不依赖认证服务配置', async () => {
+    // With AUTH_API_BASE_URL unset, GET /healthz must pass through without error.
+    // A pass-through (NextResponse.next()) carries the x-middleware-next: 1 header.
+    const res = await proxy(makeReq('http://localhost:3100/healthz'))
+    expect(res.headers.get('x-middleware-next')).toBe('1')
+    // No redirect or rewrite happened.
+    expect(res.headers.get('location')).toBeNull()
   })
 })
 
@@ -107,5 +122,27 @@ describe('S4 / SITE_ORIGIN 未配置时的生产环境警告', () => {
     )
     expect(siteWarnCalls.length).toBe(0)
     writeSpy.mockRestore()
+  })
+})
+
+describe('站点经 HTTPS 在公开域名提供服务 / 未登录访问账号页的跳转地址使用公开域名', () => {
+  beforeEach(() => {
+    // AUTH_API_BASE_URL is required by getServerConfig(); port 9 is unreachable
+    // but no API call is made when there are no session cookies.
+    env['AUTH_API_BASE_URL'] = 'http://127.0.0.1:9'
+    env['SITE_ORIGIN'] = 'https://blog.curryxu.com'
+  })
+
+  afterEach(() => {
+    delete env['AUTH_API_BASE_URL']
+    delete env['SITE_ORIGIN']
+  })
+
+  it('未登录访问账号页的跳转地址使用公开域名', async () => {
+    // Request comes in on the container's internal address; SITE_ORIGIN must
+    // determine the redirect base so the Location is the public HTTPS URL.
+    const res = await proxy(makeReq('http://0.0.0.0:3000/account'))
+    const location = res.headers.get('location') ?? ''
+    expect(location.startsWith('https://blog.curryxu.com/login?next=%2Faccount')).toBe(true)
   })
 })

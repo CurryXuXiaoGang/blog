@@ -48,4 +48,10 @@ regexes = [
   # 仅在本地与 CI 的 e2e 流程中使用，让 Next.js 能向进程内的 auth stub 发送经过鉴权的请求。
   # 这不是生产密钥；真实密钥不可能等于这个明显带「e2e-test」前缀的字面量。
   '''e2e-test-service-key-for-playwright-only-aaaa''',
+  # 假服务密钥：deploy/tests/run.sh 里「上传密钥的脚本不打印密钥」用例写进临时密钥文件的测试值，
+  # 用来证明 secrets.sh 的标准输出与标准错误里不会出现它，所以必须是一个密钥形态的字符串，
+  # 而 gitleaks 的 generic-api-key 规则会把 `KEY="<这个字面量>"` 当成密钥。它已经在 git 历史里
+  # （提交 65d1d85），改测试里的值抹不掉历史，只能精确放行这一个字符串；用 ^ 与 $ 锁定整串，
+  # 放行的是这一个字面量而不是一类密钥，它不是任何真实服务的密钥。
+  '''^s3cr3t_k3y_v4lue_xyz$''',
 ]

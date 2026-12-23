@@ -1,0 +1,183 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  curryxu-blog CI 角色：GitHub Actions 通过 OIDC 扮演此角色发布站点。
+  无 IAM 写权限、不能读密钥内容、不能改 base 栈或共用 ALB。
+  由管理员（admin）部署，不由 CI 自身部署。
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: curryxu-blog
+    Description: 项目名称前缀，用于资源命名与标签
+  GitHubOidcProviderArn:
+    Type: String
+    Description: 账号里已有的 GitHub OIDC 身份提供商 ARN（token.actions.githubusercontent.com）
+  GitHubSubject:
+    Type: String
+    Description: >-
+      信任策略 sub 条件（整串，由 ci-role.sh 渲染）：带账号与仓库数字 ID 的不可变格式
+      repo:<账号>@<账号 ID>/<仓库>@<仓库 ID>:environment:production，仓库改名或转让不会让信任漂移
+
+Resources:
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-github-deploy'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                # 只接受本仓库 production Environment 的任务（sub 带数字 ID，防止跨仓库冒充与改名漂移）；
+                # 「只信 main」不在这里，靠 GitHub 上 production Environment 的部署分支规则（README「CI 凭证」）
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+      Policies:
+        - PolicyName: curryxu-blog-ci-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # ECR 登录必须用 *，AWS 不支持按仓库限制这个 API
+              - Sid: EcrLogin
+                Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: '*'
+
+              # 推送 curryxu-blog-web 仓库（限定具体仓库，不是账号内全部 ECR）
+              - Sid: EcrPushWebImage
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                  - ecr:PutImage
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/curryxu-blog-web'
+
+              # 对 app 栈执行变更集（不允许对 base 栈做任何写操作）
+              - Sid: CfnUpdateAppStack
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DeleteChangeSet
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-app/*'
+
+              # GetTemplateSummary 在 --template-body 模式下 resource 必须是 *（只读）
+              - Sid: CfnGetTemplateSummary
+                Effect: Allow
+                Action:
+                  - cloudformation:GetTemplateSummary
+                Resource: '*'
+
+              # 只读查询两个栈的状态与输出（base 栈禁止写操作）
+              - Sid: CfnReadStacks
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-app/*'
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-base/*'
+
+              # 任务定义的注册/注销/查询：这几个动作只能写 Resource: *，这里没有 Condition，
+              # IAM 不限制任务定义的 family；可被用到的执行角色由下面的 PassRole 限定，
+              # 能更新的服务只有 curryxu-blog-web
+              - Sid: EcsTaskDefinitions
+                Effect: Allow
+                Action:
+                  - ecs:RegisterTaskDefinition
+                  - ecs:DeregisterTaskDefinition
+                  - ecs:DescribeTaskDefinition
+                Resource: '*'
+
+              # 更新和查询 curryxu-blog-web 服务（限定集群与服务名）
+              - Sid: EcsUpdateBlogService
+                Effect: Allow
+                Action:
+                  - ecs:UpdateService
+                  - ecs:DescribeServices
+                  - ecs:StopServiceDeployment
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/mysecretary/curryxu-blog-web'
+                  - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/mysecretary'
+
+              # 等待服务稳定时需要查询集群
+              - Sid: EcsDescribeCluster
+                Effect: Allow
+                Action:
+                  - ecs:DescribeClusters
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/mysecretary'
+
+              # CloudFormation 更新任务定义与服务时打标签（隐含权限）
+              - Sid: EcsTagsForStackUpdate
+                Effect: Allow
+                Action:
+                  - ecs:TagResource
+                  - ecs:UntagResource
+                  - ecs:ListTagsForResource
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/mysecretary/curryxu-blog-web'
+                  - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/curryxu-blog-web:*'
+
+              # 把 base 导出的执行角色传给 ECS（只能传给 ecs-tasks.amazonaws.com）
+              - Sid: PassExecutionRoleToEcs
+                Effect: Allow
+                Action:
+                  - iam:PassRole
+                Resource:
+                  - !ImportValue curryxu-blog-base-ExecutionRoleArn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+
+              # CloudFormation 更新任务定义时代发的 4 个只读 IAM 调用
+              - Sid: ReadExecutionRole
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:ListAttachedRolePolicies
+                  - iam:ListRolePolicies
+                Resource:
+                  - !ImportValue curryxu-blog-base-ExecutionRoleArn
+
+              # 读取 VPC、子网、安全组供脚本查询（describe 只读）
+              - Sid: ReadNetworkForStackUpdate
+                Effect: Allow
+                Action:
+                  - ec2:Describe*
+                Resource: '*'
+
+              # 读取 ALB、目标组供脚本只读查询（只有 Describe*，无写操作）
+              - Sid: ReadLoadBalancerForStackUpdate
+                Effect: Allow
+                Action:
+                  - elasticloadbalancing:Describe*
+                Resource: '*'
+
+              # 确认密钥存在并拿到 ARN（不读取内容）
+              - Sid: DescribeAppSecret
+                Effect: Allow
+                Action:
+                  - secretsmanager:DescribeSecret
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:curryxu-blog/auth-service-key*'
+
+Outputs:
+  RoleArn:
+    Value: !GetAtt GitHubDeployRole.Arn
+    Description: CI 角色 ARN，写入 GitHub production Environment 的 AWS_ROLE_ARN

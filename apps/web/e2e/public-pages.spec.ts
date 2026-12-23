@@ -8,6 +8,25 @@ import { test, expect } from './support/stub'
 
 // ─── 公开页面不随登录态变化 ───────────────────────────────────────────────────
 
+// ─── 站点经 HTTPS 在公开域名提供服务 ───────────────────────────────────────────
+
+test('站点经 HTTPS 在公开域名提供服务 / 响应带 HSTS 头', async ({ request }) => {
+  const res = await request.get('/')
+  const sts = res.headers()['strict-transport-security']
+  expect(sts, 'Strict-Transport-Security header must be present').toBeDefined()
+  expect(sts).toBe('max-age=31536000')
+})
+
+test('站点提供不依赖外部服务的健康检查 / GET /healthz 返回 200 且 no-store', async ({
+  request,
+}) => {
+  const res = await request.get('/healthz')
+  expect(res.status()).toBe(200)
+  expect(res.headers()['cache-control']).toBe('no-store')
+})
+
+// ─── 公开页面不随登录态变化 ───────────────────────────────────────────────────
+
 test('账号入口与账号页 / 公开页面不随登录态变化', async ({ request, stub }) => {
   // Anonymous request — no cookies.
   const anonResponse = await request.get('/')
