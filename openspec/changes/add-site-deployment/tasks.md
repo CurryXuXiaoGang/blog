@@ -24,7 +24,7 @@
 
 ## 6. 冒烟检查
 
-- [ ] 6.1 编写 `deploy/smoke.sh` 的 7 项匿名检查、脚本测试与 README 的冒烟章节（Req: 发布后自动冒烟检查；Verify: `deploy/tests/run.sh` 的 smoke 用例通过，覆盖 7 项全部通过时 7 行「通过」且退出码 0、`/healthz` 返回 503 时输出 `healthz` 与 503 且非 0、curl 退出码 6 时按间隔重试到上限后非 0 并提示域名解析失败）
+- [x] 6.1 编写 `deploy/smoke.sh` 的 7 项匿名检查、脚本测试与 README 的冒烟章节（Req: 发布后自动冒烟检查；Verify: `deploy/tests/run.sh` 的 smoke 用例通过，覆盖 7 项全部通过时 7 行「通过」且退出码 0、`/healthz` 返回 503 时输出 `healthz` 与 503 且非 0、curl 退出码 6 时按间隔重试到上限后非 0 并提示域名解析失败）
 
 ## 7. 持续交付
 
