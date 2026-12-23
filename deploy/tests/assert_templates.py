@@ -616,6 +616,20 @@ def test_app_trusted_proxy_hops():
             hops_envs[0].get('Value'))
 
 
+@register('站点监听所有网络接口 / 任务运行配置显式要求监听所有接口')
+def test_app_listens_on_all_interfaces():
+    t = _load_app()
+    td = _get_task_def(t)
+    web = _get_web_container(td)
+
+    # ECS 运行时会把 HOSTNAME 设成容器主机名并盖过镜像里的默认值，所以必须由任务定义直接给出字面值
+    env = web.get('Environment', [])
+    host_envs = [e for e in env if e.get('Name') == 'HOSTNAME']
+    assert host_envs, '容器环境变量里未找到 HOSTNAME'
+    assert host_envs[0].get('Value') == '0.0.0.0', \
+        "HOSTNAME 的值应为字符串 '0.0.0.0'，实际：{!r}".format(host_envs[0].get('Value'))
+
+
 @register('密钥只存在于密钥服务与运行时 / 任务定义里没有密钥明文')
 def test_app_no_secrets_in_env():
     t = _load_app()
