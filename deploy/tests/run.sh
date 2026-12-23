@@ -2416,6 +2416,30 @@ grep -q 'WEB_DESIRED_COUNT' "$_readme52" || _fail "README 没有说明 WEB_DESIR
 grep -q 'WEB_DESIRED_COUNT' "${DEPLOY_DIR}/deploy.example.env" \
   || _fail "deploy.example.env 没有说明 WEB_DESIRED_COUNT"
 
+# W9：验收清单要有两步只能上线后做的证明（spec「发布成功」「新版本起不来时自动保持旧版本」）
+# ① 发布期间每 5 秒轮询 /healthz，输出全是 200
+for _kw52 in "sleep 5" "/healthz" "发布期间" "000"; do
+  grep -qF -- "$_kw52" "$_accept52" || _fail "README 验收清单缺少「发布期间轮询 /healthz」这一步：${_kw52}"
+done
+# ② 用一个启动就退出的镜像发布一次：以非 0 退出、线上仍是旧版本。
+#   README 里让人替换的那一行必须与 Dockerfile 现在的写法一致，否则照着改会找不到这一行。
+_cmd52='CMD ["node", "server.js"]'
+grep -qF "$_cmd52" "${REPO_ROOT}/apps/web/Dockerfile" \
+  || _fail "apps/web/Dockerfile 的 CMD 行变了，README 验收清单里「新版本起不来」的改法要同步"
+for _kw52 in "$_cmd52" 'process.exit(1)' "起不来" "UPDATE_ROLLBACK_COMPLETE" "git restore apps/web/Dockerfile"; do
+  grep -qF -- "$_kw52" "$_accept52" || _fail "README 验收清单缺少「新版本起不来时保持旧版本」这一步：${_kw52}"
+done
+
+# N2：限流归属一步只证明限流按来源地址在第 11 次触发；「伪造转发头不改变归属」由离线测试证明，不能记成上线后已验证
+_rate52="${_CASE_DIR}/rate_limit.txt"
+_readme_section "$_readme52" "### 访客 IP 通道与限流归属" > "$_rate52"
+for _kw52 in "离线" "client-ip.test.ts" "rate-limit-headers.spec.ts" "受信访客 IP 通道"; do
+  grep -qF -- "$_kw52" "$_rate52" || _fail "README「访客 IP 通道与限流归属」缺少：${_kw52}"
+done
+for _f52 in "apps/web/src/lib/security/client-ip.test.ts" "apps/web/e2e/rate-limit-headers.spec.ts"; do
+  [ -f "${REPO_ROOT}/${_f52}" ] || _fail "README 引用的离线测试 ${_f52} 不存在"
+done
+
 end_case
 
 # ================================================================
