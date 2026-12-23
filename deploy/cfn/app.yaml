@@ -73,6 +73,9 @@ Resources:
             - { Name: AUTH_API_BASE_URL, Value: !Ref AuthApiBaseUrl }
             - { Name: TRUSTED_PROXY_HOPS, Value: !Ref TrustedProxyHops }
             - { Name: NODE_ENV, Value: production }
+            # ECS 运行时会把 HOSTNAME 设成容器主机名，盖过镜像里的 0.0.0.0；
+            # 站点就只监听内网地址，下面的容器自检连不上 127.0.0.1（首次发布因此被断路器回滚）
+            - { Name: HOSTNAME, Value: '0.0.0.0' }
           Secrets:
             - Name: AUTH_API_SERVICE_KEY
               ValueFrom: !Ref AuthServiceKeySecretArn
