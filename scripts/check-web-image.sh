@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Proves: site-deployment / 六项镜像检查
-# Six checks:
+# Proves: site-deployment / 七项镜像检查
+# Seven checks:
 #   ① docker build 成功且 Config.User = 10001
 #   ② 容器 /healthz 返回 200（AUTH_API_SERVICE_KEY=K, SITE_ORIGIN=https://blog.curryxu.com）
 #   ③ /account 重定向 Location 以 https://blog.curryxu.com/login?next=%2Faccount 开头
 #   ④ /, /login, /register 及全部引用的 /_next/static/* 不含服务密钥 K
 #   ⑤ Config.Env 不含 AUTH_API_SERVICE_KEY 和 K
 #   ⑥ 资源探测：512 MB / 0.25 CPU，10 路并发，共 200 请求，峰值内存 < 410 MB
+#   ⑦ 监听所有接口：容器主机名不是 0.0.0.0、HOSTNAME=0.0.0.0（任务定义显式声明的值）时，
+#      容器内自检命令退出码 0，容器外经映射端口 /healthz 返回 200
 #
 # Usage:   scripts/check-web-image.sh [IMAGE]
-# Env:     WEB_IMAGE_CHECK_PORT  default 3300
+# Env:     WEB_IMAGE_CHECK_PORT  default 3300（用到 PORT、PORT+1、PORT+2 三个端口）
 
 set -euo pipefail
 
@@ -19,8 +21,10 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 IMAGE="${1:-curryxu-web:local}"
 PORT="${WEB_IMAGE_CHECK_PORT:-3300}"
 PROBE_PORT=$((PORT + 1))
+LISTEN_PORT=$((PORT + 2))
 CTR="cwi-main-$$"
 PROBE_CTR="cwi-probe-$$"
+LISTEN_CTR="cwi-listen-$$"
 K="$(openssl rand -hex 16)"
 FAIL=0
 STATS_PID=""
@@ -36,6 +40,7 @@ cleanup() {
   [ -n "${STATS_PID:-}" ] && kill "${STATS_PID:-}" 2>/dev/null || true
   docker rm -f "$CTR" >/dev/null 2>&1 || true
   docker rm -f "$PROBE_CTR" >/dev/null 2>&1 || true
+  docker rm -f "$LISTEN_CTR" >/dev/null 2>&1 || true
   rm -f "$TMP_BUILD" "$TMP_STATIC" "$TMP_REQS" "$TMP_STATUS" "$TMP_STATS"
 }
 trap cleanup EXIT INT TERM
@@ -282,5 +287,47 @@ else
     printf "改 \`WebMemory\` 为 1024，见 design.md D6\n"
   fi
 fi
+
+# ------------------------------------------------------------------
+# ⑦ Listens on all interfaces although the container hostname is not 0.0.0.0
+# ECS overrides HOSTNAME with the container hostname unless the task definition
+# declares it (deploy/cfn/app.yaml declares 0.0.0.0). Start with such a hostname
+# and HOSTNAME=0.0.0.0, then run the task definition's own health check command
+# inside the container and request /healthz from outside.
+# ------------------------------------------------------------------
+docker run -d \
+  --name "$LISTEN_CTR" \
+  --hostname "cwi-host-$$" \
+  -p "${LISTEN_PORT}:3000" \
+  -e "HOSTNAME=0.0.0.0" \
+  -e "AUTH_API_SERVICE_KEY=${K}" \
+  -e "SITE_ORIGIN=https://blog.curryxu.com" \
+  -e "AUTH_API_BASE_URL=http://127.0.0.1:9" \
+  "$IMAGE" >/dev/null
+
+SELF_CHECK="fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+LISTEN_WAITED=0
+LISTEN_READY=0
+while [ "$LISTEN_WAITED" -lt 30 ]; do
+  if docker exec "$LISTEN_CTR" node -e "$SELF_CHECK" >/dev/null 2>&1; then
+    LISTEN_READY=1
+    break
+  fi
+  sleep 1
+  LISTEN_WAITED=$((LISTEN_WAITED + 1))
+done
+
+if [ "$LISTEN_READY" = "0" ]; then
+  fail "⑦监听所有接口" "容器内自检在 30s 内未通过"
+else
+  LISTEN_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${LISTEN_PORT}/healthz")"
+  if [ "$LISTEN_STATUS" = "200" ]; then
+    pass "⑦监听所有接口"
+  else
+    fail "⑦监听所有接口" "容器外 HTTP ${LISTEN_STATUS}，期望 200"
+  fi
+fi
+
+docker stop "$LISTEN_CTR" >/dev/null 2>&1 || true
 
 exit "$FAIL"
