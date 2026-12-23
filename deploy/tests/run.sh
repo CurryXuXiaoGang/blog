@@ -2098,6 +2098,46 @@ assert_not_called cloudformation deploy
 end_case
 
 # ================================================================
+# 用例 49：（支撑）README 引用的脚本与文件都存在
+# ================================================================
+begin_case "（支撑）README 引用的脚本与文件都存在"
+
+_readme49="${DEPLOY_DIR}/README.md"
+
+# 1. 检查 README 中引用的 deploy/... 路径是否存在（跳过含 local 的文件）
+grep -oE 'deploy/[a-zA-Z0-9._/-]+' "$_readme49" \
+  | sort -u > "${_CASE_DIR}/readme_paths.txt" || true
+while IFS= read -r _p; do
+  case "$_p" in *local*) continue ;; esac
+  [ -e "${REPO_ROOT}/${_p}" ] || _fail "README 引用的路径不存在：${_p}"
+done < "${_CASE_DIR}/readme_paths.txt"
+
+# 2. 检查 README 中的 make 目标是否在 Makefile 里定义
+grep -oE 'make [a-z][a-z0-9_-]+' "$_readme49" \
+  | sed 's/^make //' | sort -u > "${_CASE_DIR}/readme_targets.txt" || true
+while IFS= read -r _t; do
+  grep -qE "^${_t}[[:space:]]*:" "${REPO_ROOT}/Makefile" \
+    || _fail "README 引用的 make 目标不在 Makefile：${_t}"
+done < "${_CASE_DIR}/readme_targets.txt"
+
+# 3. 检查 deploy.sh 子命令是合法的
+_valid49="all infra secrets release rollback restart status smoke ci-role"
+grep -oE 'deploy/deploy\.sh [a-z][a-z0-9_-]*' "$_readme49" \
+  | sed 's|deploy/deploy\.sh ||' | sort -u > "${_CASE_DIR}/readme_subcmds.txt" || true
+while IFS= read -r _sc; do
+  _ok49=0
+  for _v49 in $_valid49; do [ "$_sc" = "$_v49" ] && _ok49=1 && break; done
+  [ "$_ok49" -eq 1 ] || _fail "README 引用了不存在的 deploy.sh 子命令：${_sc}"
+done < "${_CASE_DIR}/readme_subcmds.txt"
+
+# 4. 断言 README 含必需章节标题
+for _h in "前置条件" "首次部署" "日常发布" "回滚" "冒烟检查" "CI 凭证" "接入共用 ALB 的回退" "费用" "排错" "删除顺序"; do
+  grep -q "##.*${_h}" "$_readme49" || _fail "README 缺少章节：${_h}"
+done
+
+end_case
+
+# ================================================================
 # 结果汇总
 # ================================================================
 printf '\n--- 测试结果：通过 %d / 失败 %d ---\n' "$_PASS" "$_FAIL"
