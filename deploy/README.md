@@ -63,6 +63,7 @@ cp deploy/deploy.example.env deploy/deploy.local.env
 | `BUDGET_EMAIL` | 超预算时的邮件告警收件人 |
 | `BUDGET_LIMIT_USD` | 预算上限，默认 `20`，只统计博客（见[费用](#费用)） |
 | `AUTH_KEY_FILE` | auth-service-key 文件路径，默认 `deploy/auth-service-key.local` |
+| `WEB_DESIRED_COUNT` | （可选）站点期望任务数；不写就取 `deploy/cfn/app.yaml` 里 `WebDesiredCount` 的默认值（目前 1）。只影响本机的发布，CI 读不到这个文件，见[规格、地址与期望任务数](#规格地址与期望任务数) |
 
 生成 auth-service-key：
 
@@ -114,9 +115,42 @@ curl -si https://mysecretary.curryxu.com/health | head -5
 
 ### 1. 将密钥加入「我的秘书」
 
-**必须先将新密钥写入「我的秘书」的信任配置，上传并重启「我的秘书」，然后再执行后续步骤。** 这样两个服务在密钥轮换窗口内都能接受请求。
+**必须先把同一个密钥加进「我的秘书」的信任配置、上传并重启它，再执行后面的步骤。** 没配对不会报错，只是博客会退回按它自己的出口 IP 限流，访客的真实 IP 用不上（见验收清单「访客 IP 通道与限流归属」）。
 
-操作步骤请参考「我的秘书」仓库的部署文档；操作完成后「我的秘书」服务正常运行后再继续。
+下面的命令在**「我的秘书」仓库**（`mysecretary`）里运行，不在本仓库；步骤出自它的 README「博客服务器的访客 IP 通道 → 开启」，以那里的为准。
+
+1. 确认「我的秘书」的 `deploy/secrets.local.yaml` 是**包含线上真值的完整文件**：`deploy/deploy.sh secrets` 会整份覆盖 Secrets Manager 里的 `mysecretary/app-config`。本机没有这份文件时，先拉下来再追加，不要用示例文件里的占位符：
+
+   ```bash
+   aws secretsmanager get-secret-value --region ap-southeast-1 --secret-id mysecretary/app-config \
+     --query SecretString --output text > deploy/secrets.local.yaml
+   chmod 600 deploy/secrets.local.yaml
+   ```
+
+2. 在 `deploy/secrets.local.yaml` 里加上下面这段。值是本仓库 `deploy/auth-service-key.local` 里的那一串，**要加引号**；已有 `auth:` 段就在它下面加 `trusted_client_ip_keys`，不要覆盖已有的键：
+
+   ```yaml
+   auth:
+     trusted_client_ip_keys:
+       - "<deploy/auth-service-key.local 里的那一串>"
+   ```
+
+3. 上传并滚动重启「我的秘书」，分两条运行，第一条成功再运行第二条：
+
+   ```bash
+   deploy/deploy.sh secrets
+   deploy/restart.sh
+   ```
+
+4. 确认生效：
+
+   ```bash
+   aws logs tail /ecs/mysecretary --since 5m
+   ```
+
+   日志里应有「受信访客 IP 通道：已开启，N 个密钥」。显示「未开启」说明键名写错或缩进不对；`restart.sh` 以非 0 退出说明新任务起不来（多半是配置写错），它会自动回滚、旧任务继续服务，改好再重试。
+
+「我的秘书」恢复正常（`curl -si https://mysecretary.curryxu.com/health | head -5` 仍是 `HTTP/2 200`）后，再继续第 2 步。
 
 ### 2. 部署基础设施（首次约 5–10 分钟）
 
@@ -134,11 +168,19 @@ deploy/deploy.sh infra
 7. 拍摄部署后监听器快照，核对只新增 1 条规则和 1 张证书，默认动作不变
 8. 确认「我的秘书」目标组仍有健康目标
 
-预期输出末尾包含：`[INFO] infra 部署完成` 以及监听器快照对比（规则与证书数）。
+预期输出末尾是下面两行（每行前面带 `[时:分:秒]` 时间戳）：
+
+```
+栈 curryxu-blog-base 部署完成。监听器快照正常（前：default_tg=… certs=<n> rules=<m>，后：default_tg=… certs=<n+1> rules=<m+1>）。
+「我的秘书」目标组健康目标数：<至少 1>
+```
+
+首次部署时证书数与规则数各加 1，重复运行则不变。
 
 如失败：
 - `UPDATE_ROLLBACK_FAILED`：参见[排错](#排错)。
-- `已有 blog.curryxu.com 记录或规则`：先确认是不是本次之前的残留资源，若是请先[删除顺序](#删除顺序)后重跑。
+- 监听器上已有匹配 `blog.curryxu.com` 的主机名规则，或托管区里已有它的 DNS 记录：先确认是不是本次之前的残留资源，若是请先[删除顺序](#删除顺序)后重跑。
+- 优先级 100 已被另一条规则占用：按提示运行 `aws elbv2 describe-rules --listener-arn …` 查清是谁加的；确认与博客无关后，由 owner 决定新的优先级并改 `deploy/infra.sh` 里新栈的默认值（脚本没有为它提供配置项；「我的秘书」现在没有监听器规则，正常遇不到）。
 - 默认动作改变：脚本打印回退命令，参见[接入共用 ALB 的回退](#接入共用-alb-的回退)。
 
 ### 3. 上传密钥到 Secrets Manager
@@ -147,9 +189,9 @@ deploy/deploy.sh infra
 deploy/deploy.sh secrets
 ```
 
-预期输出：`[INFO] 密钥已上传：arn:aws:secretsmanager:ap-southeast-1:...`
+预期输出末尾是 `密钥 curryxu-blog/auth-service-key 已创建`（密钥已存在时是「无变化」或「已更新」）。脚本不打印密钥值，也不打印 ARN。
 
-如失败：检查 AWS 凭证与 `deploy/auth-service-key.local` 是否存在；密钥文件权限须为 `600`。
+如失败：检查 AWS 凭证，以及 `deploy/auth-service-key.local` 是否存在、不是空文件、不是以 `YOUR_` 开头的占位符（脚本不检查文件权限，请自己 `chmod 600`）。
 
 ### 4. 发布站点（首次约 3–5 分钟）
 
@@ -165,7 +207,7 @@ deploy/deploy.sh release
 5. 等待服务稳定（`aws ecs wait services-stable`）
 6. 确认主部署使用这次发布的任务定义且状态为 COMPLETED；若断路器触发自动回滚则以非 0 退出
 
-预期输出末尾包含运行/期望任务数（如 `1/1`）。
+预期输出末尾是 `发布完成：镜像 <标签>，运行 1 / 期望 1 个任务`（行首带时间戳）。
 
 如失败（断路器触发自动回滚）：脚本输出「回滚」字样与栈状态；运行 `deploy/deploy.sh status` 查看当前状态，或运行 `deploy/deploy.sh rollback <上一个稳定标签>` 回到已知好版本。
 
@@ -175,7 +217,7 @@ deploy/deploy.sh release
 deploy/deploy.sh status
 ```
 
-验读要点：三个栈均为 `CREATE_COMPLETE` 或 `UPDATE_COMPLETE`；`tasks: 1/1`（运行/期望均为 1）；「我的秘书」目标组健康目标 ≥ 1；`/healthz` 状态码 `200`。
+看这几点：基础栈、应用栈是 `CREATE_COMPLETE` 或 `UPDATE_COMPLETE`（CI 栈在运行 `deploy/deploy.sh ci-role` 之前显示 `NONE`，属正常）；`服务任务数：运行 1 / 期望 1`；「我的秘书」目标组健康目标数 ≥ 1；`GET /healthz：200`。
 
 ### 6. 冒烟检查
 
@@ -261,15 +303,18 @@ echo "nc 退出码：$?"
 
 ### 账号流程（需能收验证邮件的网络；结果记入 verification.md）
 
-以下三步组成一次完整的测试账号生命周期验收：
+> **警告：必须用专门的一次性测试邮箱。** 站点的「注销账号」会**同时注销这个邮箱在「我的秘书」的账号**（确认框里写着：聊天记录、任务和日历数据被清除，此操作不可逆）。用了真实在用的邮箱，它在「我的秘书」里的数据会一起被清除。邮箱账号本身要能收信，但不能是已经在「我的秘书」里使用的邮箱。
 
-1. **注册**：填写一个测试邮箱与密码，收到验证邮件，点击链接后账号激活
-2. **登录**：用该账号登录，访问 `/account` → 200，账号页正常显示
-3. **注销**：在账号页点击注销，确认：
-   - 首页显示注销成功提示（或跳转登录页）
-   - 再次用同一邮箱和密码登录，失败（提示邮箱或密码错误）
+按站点上真实的控件走一遍完整的账号生命周期：
 
-- [ ] 注册 → 登录 → 注销 三步流程通过，注销后原账号无法再登录
+1. **发送验证码**：打开 `/register`，填测试邮箱，勾选《用户协议》和《隐私政策》，点「获取验证码」；收件箱收到验证码邮件（可能在垃圾邮件里）。
+2. **注册**：把邮件里的验证码和密码填进注册表单，点「注册并登录」。注册成功后直接是登录状态，回到首页；打开 `/account` → 200，账号页显示昵称。
+3. **退出登录**：在账号页点「退出登录」。此后访问 `/account` → 3xx，`Location` 以 `https://blog.curryxu.com/login?next=%2Faccount` 开头。
+4. **再次登录**：在 `/login` 用同一邮箱和密码登录，进入账号页。
+5. **注销账号**：在账号页点「注销账号」，确认框写着「这会同时注销你在「我的秘书」的账号」，点「确认注销」。首页显示「账号已注销，「我的秘书」账号也已一并注销。」
+6. **确认已注销**：再用同一邮箱和密码登录，失败（提示邮箱或密码错误）。
+
+- [ ] 发送验证码 → 注册并登录 → 退出登录 → 再次登录 → 注销账号 → 原账号无法再登录，全部通过
 
 ### 访客 IP 通道与限流归属（D21）
 
@@ -316,7 +361,7 @@ deploy/deploy.sh release
 ### 上线后第一周跟踪（非阻塞）
 
 - [ ] 激活成本分配标签 `Project` 后满 24 小时：在「账单与成本管理 → 预算」中确认 `curryxu-blog-monthly` 出现并显示实际花费（激活后当天可能仍为 0，次日起有数据）
-- [ ] 上线后 7 天内：在 CloudWatch 告警控制台确认 `MemoryUtilization` 与 `CpuUtilization` 告警无持续触发（若有，参见[排错](#排错)的规格升级路径）
+- [ ] 上线后 7 天内：在 CloudWatch 告警控制台确认 `MemoryUtilization` 与 `CPUUtilization` 告警无持续触发（若有，参见[排错](#排错)的规格升级路径）
 
 ---
 
@@ -344,6 +389,18 @@ deploy/release.sh
 deploy/release.sh --tag <标签>
 ```
 
+### 规格、地址与期望任务数
+
+每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`SiteOrigin`、`AuthApiBaseUrl`、`TrustedProxyHops`、`WebDesiredCount`。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（升规格、前面加一层代理要把 `TrustedProxyHops` 改成 `'2'`，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。
+
+临时多开几个任务，只对这一次本机发布有效，下一次不带变量的发布会改回默认值：
+
+```bash
+WEB_DESIRED_COUNT=2 deploy/deploy.sh release
+```
+
+也可以把 `WEB_DESIRED_COUNT` 写进 `deploy/deploy.local.env`，对本机的每次发布都生效。CI 读不到这个文件，用的是模板默认值，所以长期扩容要改 `app.yaml`。
+
 ---
 
 ## 回滚
@@ -354,7 +411,7 @@ deploy/deploy.sh rollback <标签>
 ```
 
 脚本会先确认目标标签在 ECR 仓库里存在，不存在就非 0 退出（不改线上）。
-存在时使用现有栈参数（集群名、子网、密钥 ARN、期望任务数）直接部署，不需要重新指定。
+存在时使用现有栈参数（集群名、子网、密钥 ARN、期望任务数、规格、站点与认证地址、代理跳数）直接部署，不需要重新指定；这些参数从线上的栈读出来再显式传入，所以回滚只换镜像，不会把线上规格改回模板里的值。
 
 查看仓库中可用的镜像标签：
 
@@ -436,13 +493,42 @@ deploy/smoke.sh https://staging.curryxu.com
 
    脚本会：
    - 自动查找账号里的 OIDC 提供商 ARN
-   - 用 `gh api` 判断该仓库的 OIDC `sub` 格式
+   - 用 `gh api repos/CurryXuXiaoGang/curryxu` 取账号与仓库的数字 ID，渲染信任策略里的 `sub`：`repo:CurryXuXiaoGang@<账号 ID>/curryxu@<仓库 ID>:environment:production`
    - 部署 `curryxu-blog-ci` 栈（`CAPABILITY_NAMED_IAM`）
    - 打印要写入 GitHub 的 secrets
 
-3. 把脚本输出的两个值写入 GitHub 仓库的 `production` Environment：
+   `sub` 用带数字 ID 的不可变格式，与「我的秘书」的 CI 角色一致：仓库改名或转让后，信任不会漂移到别人注册的同名仓库。GitHub 对 2026-07-15 之后创建的仓库默认签发这种 `sub`；如果首次 CI 发布被 STS 拒绝，见[排错](#排错)。
+
+3. 在 GitHub 上建好 `production` Environment（见下一节），再把脚本输出的两个值写进去：
    - `AWS_ROLE_ARN`：CI 角色的 ARN
    - `EXPECTED_ACCOUNT_ID`：AWS 账号 ID（防止在错误账号里操作）
+
+### production Environment（「只信 main」靠它）
+
+IAM 信任策略只匹配 `environment:production`，**没有分支条件**。「只有 `main` 能发布」靠 GitHub 上 `production` Environment 的两条规则来保证；不设的话，任何有仓库写权限的人从别的分支手动触发 `deploy.yml`（`workflow_dispatch`）都能让流水线扮演这个 AWS 角色。
+
+在仓库的 Settings → Environments 里设置：
+
+1. 点 **New environment**，名字写 `production`。
+2. 勾选 **Required reviewers**，加上你自己：每次发布都要你点批准。单人仓库不要勾「Prevent self-review」，否则你批准不了自己触发的发布。
+3. 在 **Deployment branches and tags** 里选 **Selected branches and tags**，添加规则 `main`。
+4. 在这个 Environment 的 secrets 里写入 `AWS_ROLE_ARN` 与 `EXPECTED_ACCOUNT_ID`，命令行写法（运行后按提示粘贴值）：
+
+   ```bash
+   gh secret set AWS_ROLE_ARN --env production --repo CurryXuXiaoGang/curryxu
+   gh secret set EXPECTED_ACCOUNT_ID --env production --repo CurryXuXiaoGang/curryxu
+   ```
+
+5. 只读核对：
+
+   ```bash
+   gh api repos/CurryXuXiaoGang/curryxu/environments/production --jq '.protection_rules[].type, .deployment_branch_policy'
+   gh api repos/CurryXuXiaoGang/curryxu/environments/production/deployment-branch-policies --jq '.branch_policies[].name'
+   ```
+
+   第一条应看到 `required_reviewers`，且 `custom_branch_policies` 为 `true`；第二条应输出 `main`。
+
+**仓库变成私有时的退路**：这个仓库现在是公开的，必需审批人和部署分支限制都可用。私有仓库在 GitHub 免费版上可能没有 Environment 的保护规则（以 GitHub 当时的文档为准）。将来仓库变成私有而账号套餐不支持时，「只信 main」就不成立了。这时先用 `gh workflow disable deploy.yml` 停用流水线，改用本机的管理员凭证发布（`deploy/deploy.sh release`）；要恢复自动发布，要么升级到支持 Environment 保护规则的套餐，要么另开一个 OpenSpec 变更，把信任策略的 `sub` 改成 `…:ref:refs/heads/main` 一类的分支条件，并同步改 `deploy.yml` 与断言。
 
 ### CI 角色权限说明
 
@@ -484,19 +570,23 @@ aws elbv2 delete-rule --rule-arn "$RULE_ARN"
 
 ### 完整回退（删博客所有资源）
 
-如需彻底删除博客基础资源：
+如需彻底删除博客资源，按下面的顺序（与[删除顺序](#删除顺序)一致）：
 
 ```bash
-# 1. 先删 app 栈（Task 7 部署；如果尚未部署可跳过）
+# 1. 先删 app 栈（如果尚未部署可跳过）
 aws cloudformation delete-stack --stack-name curryxu-blog-app
 aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-app
 
-# 2. 再删 base 栈（会同时删除 ALB 规则、证书和 Route 53 记录）
+# 2. 再删 ci 栈（只有运行过 deploy/deploy.sh ci-role 才有；没部署过就跳过）
+aws cloudformation delete-stack --stack-name curryxu-blog-ci
+aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-ci
+
+# 3. 最后删 base 栈（会同时删除 ALB 规则、证书和 Route 53 记录）
 aws cloudformation delete-stack --stack-name curryxu-blog-base
 aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-base
 ```
 
-**注意**：先删 app 栈，再删 base 栈。base 栈里有 app 栈依赖的目标组和执行角色，顺序不能反。
+**注意**：app 栈和 ci 栈都通过 `Fn::ImportValue` 引用 base 栈的导出。只要其中一个还在，base 栈就删不掉（导出被引用），所以 base 栈必须最后删。ci 栈存在时漏删它，删 base 栈会失败，先删 ci 栈再重试即可。
 
 ### 核查「我的秘书」服务健康
 
@@ -589,16 +679,26 @@ aws cloudformation continue-update-rollback \
 4. 重启博客服务让新密钥生效：`deploy/deploy.sh restart`。
 5. 从「我的秘书」的信任配置里移除旧密钥，上传、重启「我的秘书」。
 
+### 首次 CI 发布被 STS 拒绝
+
+GitHub Actions 的日志里出现 `Not authorized to perform sts:AssumeRoleWithWebIdentity`。信任策略只接受带数字 ID 的 `sub`（`repo:CurryXuXiaoGang@<账号 ID>/curryxu@<仓库 ID>:environment:production`），常见原因：
+
+- 仓库签发的 `sub` 不是这种不可变格式（比如仓库创建得早于 GitHub 默认启用它的日期，也没有选用）。在 CloudTrail 里找被拒绝的 `AssumeRoleWithWebIdentity` 事件，核对请求里的 `sub`；如果是按名字的 `repo:CurryXuXiaoGang/curryxu:…`，要在仓库的 OIDC 设置里选用不可变格式（GitHub 文档：Settings 页面或 REST API），再重新触发。
+- 作业没有在 `production` Environment 里运行，或 `sub` 里的 `environment:production` 对不上。
+- 仓库转让到了别的账号：账号的数字 ID 变了，要重新运行 `deploy/deploy.sh ci-role`，让栈里的 `sub` 换成新的 ID（只改仓库名不影响，数字 ID 不变）。
+
 ### MemoryUtilization 告警 / OutOfMemoryError
 
 收到 `MemoryUtilization` 超过 80% 的告警，或 ECS 停止原因含 `OutOfMemoryError`。
 
 **升级路径（按 D6）**：
 1. 先修改 `deploy/cfn/app.yaml` 的 `WebMemory` 参数默认值为 `'1024'`（0.25 vCPU / 1 GB，约 10.6 美元/月），然后运行 `deploy/deploy.sh release` 重新部署服务；
-2. 若 `CpuUtilization` 持续超过 70% 或首页响应明显变慢，再修改 `WebCpu` 为 `'512'`（0.5 vCPU / 1 GB，约 18 美元/月），再运行 `deploy/deploy.sh release`。
+2. 若 `CPUUtilization` 持续超过 70% 或首页响应明显变慢，再修改 `WebCpu` 为 `'512'`（0.5 vCPU / 1 GB，约 18 美元/月），再运行 `deploy/deploy.sh release`。
 
-注意：`deploy/cfn/app.yaml` 的修改必须通过 `deploy/deploy.sh release` 才能生效（部署 `curryxu-blog-app` 栈）。
+注意：`deploy/cfn/app.yaml` 的修改必须通过 `deploy/deploy.sh release` 才能生效（部署 `curryxu-blog-app` 栈）；`release` 每次都把这些默认值显式传给栈，所以改完再发布一定生效，见[规格、地址与期望任务数](#规格地址与期望任务数)。`deploy/deploy.sh rollback` 则沿用线上现值，只换镜像。
 `deploy/deploy.sh infra` 部署的是 `deploy/cfn/base.yaml`，不影响服务规格。
+
+同样地，以后在站点前面再加一层代理（例如 CloudFront）时，要把 `TrustedProxyHops` 的默认值改成 `'2'` 再 `release`（D21）。
 
 ---
 
@@ -637,8 +737,8 @@ aws cloudformation continue-update-rollback \
 
 ### 顺序的原因
 
-- app 栈的任务安全组引用了 base 栈的 ALB 安全组，必须先删 app 栈，否则 base 栈会因安全组被引用而删除失败。
-- ci 栈独立，可与 base 栈顺序互换，建议先删。
+- app 栈和 ci 栈都通过 `Fn::ImportValue` 引用 base 栈的导出（app 栈：执行角色、日志组、目标组、任务安全组、仓库地址；ci 栈：执行角色）。导出被引用时 base 栈删不掉，所以 app、ci 要先删，base 最后删。
+- app 栈与 ci 栈互不引用，它们之间的先后无所谓；上面写成先 app 后 ci 只是习惯。
 - base 栈删除后，ALB 监听器恢复到博客接入前的状态，「我的秘书」流量不受影响。
 
 ### 对「我的秘书」的影响
@@ -650,4 +750,4 @@ aws cloudformation continue-update-rollback \
 curl -si https://mysecretary.curryxu.com/health | head -5
 ```
 
-**注意**：如果先尝试删除「我的秘书」的 `mysecretary-base` 栈（例如在关闭「我的秘书」时），因为集群里有博客服务、ALB 安全组被博客任务安全组引用，会**删除失败**——这是保护机制。请先按上述顺序删除博客所有资源，再操作「我的秘书」。
+**注意**：关闭「我的秘书」（运行它的 `teardown.sh`）之前，先按上面的顺序删掉博客的栈。集群里有博客服务、ALB 安全组被博客任务安全组引用，所以直接删 `mysecretary-base` 会失败；但 CloudFormation 的删除不是原子的，失败之前，ALB、数据库（它会先留最终快照）、DNS 记录等可能已经被删掉了，所以不要把这个失败当成安全网，顺序要自己守。

@@ -2332,6 +2332,90 @@ done
 end_case
 
 # ================================================================
+# 用例 52：（支撑）README 与脚本、站点、模板的实际行为一致
+# 第 1 次 verify 发现 README 的预期输出、回退顺序、验收流程与实际不符；
+# 这里把能机械核对的几处钉住，免得再漂移。
+# ================================================================
+
+# 打印 README 里从标题行（行首匹配 $2）到下一个同级或更高级标题之前的内容；
+# 围栏代码块里以 # 开头的 shell 注释不算标题。
+_readme_section() {
+  awk -v h="$2" '
+    index($0, h) == 1 { on = 1; level = match($0, /[^#]/) - 1; next }
+    /^```/ { fence = !fence }
+    on && !fence && /^#+ / { l = match($0, /[^#]/) - 1; if (l <= level) exit }
+    on { print }
+  ' "$1"
+}
+
+begin_case "（支撑）README 与脚本、站点、模板的实际行为一致"
+
+_readme52="${DEPLOY_DIR}/README.md"
+_first52="${_CASE_DIR}/first_deploy.txt"
+_rollback52="${_CASE_DIR}/full_rollback.txt"
+_delorder52="${_CASE_DIR}/delete_order.txt"
+_ci52="${_CASE_DIR}/ci.txt"
+_accept52="${_CASE_DIR}/accept.txt"
+_readme_section "$_readme52" "## 首次部署" > "$_first52"
+_readme_section "$_readme52" "### 完整回退" > "$_rollback52"
+_readme_section "$_readme52" "## 删除顺序" > "$_delorder52"
+_readme_section "$_readme52" "## CI 凭证" > "$_ci52"
+_readme_section "$_readme52" "## 上线后手工验收清单" > "$_accept52"
+
+# W1：CPU 指标名与 AWS 文档一致（大小写敏感）
+grep -q 'CpuUtilization' "$_readme52" && _fail "README 仍写着拼错的 CpuUtilization"
+grep -q 'CPUUtilization' "$_readme52" || _fail "README 没有写 CPUUtilization"
+
+# W4：完整回退要删 ci 栈，且在 base 栈之前（ci 栈导入 base 的导出）；不能说 ci 与 base 可互换顺序
+_ci_line52="$(grep -n 'delete-stack --stack-name curryxu-blog-ci' "$_rollback52" | head -1 | cut -d: -f1)"
+_base_line52="$(grep -n 'delete-stack --stack-name curryxu-blog-base' "$_rollback52" | head -1 | cut -d: -f1)"
+if [ -z "$_ci_line52" ]; then
+  _fail "README「完整回退」没有删除 curryxu-blog-ci 栈"
+elif [ -z "$_base_line52" ] || [ "$_ci_line52" -ge "$_base_line52" ]; then
+  _fail "README「完整回退」应先删 ci 栈再删 base 栈"
+fi
+grep -q '可与 base 栈顺序互换' "$_readme52" && _fail "README 仍说 ci 栈可与 base 栈顺序互换"
+grep -q '导出' "$_delorder52" || _fail "README「删除顺序」没有说明 app/ci 栈导入 base 栈的导出，所以要先删"
+# S3：删栈不是原子的，不能把「秘书删栈会失败」说成保护机制
+grep -q '保护机制' "$_readme52" && _fail "README 仍把秘书删栈失败称为「保护机制」"
+
+# W5：CI 凭证章节要写清怎么建 production Environment，以及私有仓库的退路
+for _kw52 in "Environment" "必需审批人" "部署分支" "main" "私有"; do
+  grep -q "$_kw52" "$_ci52" || _fail "README「CI 凭证」缺少：${_kw52}"
+done
+
+# W6：验收清单的账号流程与站点一致，并警告必须用专门的测试邮箱
+for _kw52 in "验证码" "退出登录" "测试邮箱" "同时注销"; do
+  grep -q "$_kw52" "$_accept52" || _fail "README 验收清单缺少：${_kw52}"
+done
+grep -q '点击链接' "$_accept52" && _fail "README 验收清单仍写「点击链接」（站点是填邮件里的验证码）"
+
+# W7：首次部署的预期输出来自脚本真实输出；第 1 步写成具体步骤
+grep -q '\[INFO\]' "$_first52" && _fail "README 首次部署仍写脚本不会输出的 [INFO]"
+for _kw52 in "secrets.local.yaml" "trusted_client_ip_keys" "受信访客 IP 通道"; do
+  grep -q "$_kw52" "$_first52" || _fail "README 首次部署第 1 步缺少：${_kw52}"
+done
+for _pair52 in "infra.sh:部署完成" "secrets.sh:已创建" "release.sh:发布完成" "status.sh:服务任务数：运行"; do
+  _script52="${_pair52%%:*}"
+  _phrase52="${_pair52#*:}"
+  grep -qF "$_phrase52" "${DEPLOY_DIR}/${_script52}" \
+    || _fail "${_script52} 的输出里没有「${_phrase52}」（README 引用的预期输出对不上脚本）"
+  grep -qF "$_phrase52" "$_first52" \
+    || _fail "README 首次部署没有写脚本的真实输出「${_phrase52}」"
+done
+
+# S4：CI 信任用带数字 ID 的不可变格式，README 不能再讲 use_default 的两种格式
+grep -q 'use_default' "$_readme52" && _fail "README 仍在讲 use_default 两种 sub 格式"
+grep -q '数字 ID' "$_ci52" || _fail "README「CI 凭证」没有说明 sub 用数字 ID 的不可变格式"
+
+# W2 / S7：升级路径与期望任务数的文档
+grep -q 'WEB_DESIRED_COUNT' "$_readme52" || _fail "README 没有说明 WEB_DESIRED_COUNT"
+grep -q 'WEB_DESIRED_COUNT' "${DEPLOY_DIR}/deploy.example.env" \
+  || _fail "deploy.example.env 没有说明 WEB_DESIRED_COUNT"
+
+end_case
+
+# ================================================================
 # 结果汇总
 # ================================================================
 printf '\n--- 测试结果：通过 %d / 失败 %d ---\n' "$_PASS" "$_FAIL"
