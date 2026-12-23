@@ -42,6 +42,8 @@ COPY --from=build /app/.next/static ./.next/static
 # Non-root user (uid 10001): no named user entry needed in /etc/passwd.
 USER 10001
 
+EXPOSE 3000
+
 # HOSTNAME=0.0.0.0: listen on all interfaces inside the container.
 # PORT=3000: port the Next.js standalone server binds to.
 # NODE_ENV=production: enables production mode (Secure cookies, etc.)

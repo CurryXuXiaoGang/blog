@@ -52,9 +52,11 @@ describe('站点提供不依赖外部服务的健康检查 / 路由不依赖认�
 
   it('（支撑）/healthz 不依赖认证服务配置', async () => {
     // With AUTH_API_BASE_URL unset, GET /healthz must pass through without error.
+    // A pass-through (NextResponse.next()) carries the x-middleware-next: 1 header.
     const res = await proxy(makeReq('http://localhost:3100/healthz'))
-    expect(res.status).not.toBe(403)
-    expect(res.status).not.toBe(500)
+    expect(res.headers.get('x-middleware-next')).toBe('1')
+    // No redirect or rewrite happened.
+    expect(res.headers.get('location')).toBeNull()
   })
 })
 

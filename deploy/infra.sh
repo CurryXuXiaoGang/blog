@@ -93,7 +93,8 @@ main() {
   fi
 
   # 检查是否已有 host-header 匹配 blog.curryxu.com 的规则（非博客自己的）
-  if printf '%s\n' "$existing_rules" | grep -q "host-header.*${DOMAIN_NAME}"; then
+  # 用 grep -F 做固定字符串匹配，避免域名中的点被当作正则通配符
+  if printf '%s\n' "$existing_rules" | grep "host-header" | grep -qF "${DOMAIN_NAME}"; then
     if ! is_stack_ready "$blog_status"; then
       die "监听器上已有匹配 ${DOMAIN_NAME} 的主机名规则，但博客栈 ${BASE_STACK} 不存在。请先清理该规则。"
     fi

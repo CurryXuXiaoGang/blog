@@ -27,27 +27,25 @@ echo "--- assert_templates.py ---"
 uv run --with pyyaml==6.0.5 python "${REPO_ROOT}/deploy/tests/assert_templates.py"
 
 # ---------------------------------------------------------------------------
-# 2b. 工作流断言
+# 3. 工作流断言
 # ---------------------------------------------------------------------------
 echo "--- assert_workflow.py ---"
 uv run --with pyyaml==6.0.5 python "${REPO_ROOT}/deploy/tests/assert_workflow.py"
 
 # ---------------------------------------------------------------------------
-# 3. 镜像检查（需要 Docker）
+# 4. 镜像检查（需要 Docker）
 # ---------------------------------------------------------------------------
 echo "--- check-web-image.sh ---"
 bash "${SCRIPT_DIR}/check-web-image.sh"
 
 # ---------------------------------------------------------------------------
-# 4. bash -n：所有 deploy/**/*.sh 的语法检查
+# 5. bash -n：所有 deploy/**/*.sh 的语法检查（逐个报告，全部检查后才退出）
 # ---------------------------------------------------------------------------
 echo "--- bash -n syntax check ---"
-find "${REPO_ROOT}/deploy" -name "*.sh" | while IFS= read -r sh_file; do
-  bash -n "$sh_file"
-done
+find "${REPO_ROOT}/deploy" -name "*.sh" -print0 | xargs -0 -n1 bash -n
 
 # ---------------------------------------------------------------------------
-# 5. shellcheck（有则运行）
+# 6. shellcheck（有则运行）
 # ---------------------------------------------------------------------------
 if command -v shellcheck >/dev/null 2>&1; then
   echo "--- shellcheck ---"
@@ -58,7 +56,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 6. actionlint（有则运行；优先用 .superpowers/bin/actionlint，其次系统 PATH）
+# 7. actionlint（有则运行；优先用 .superpowers/bin/actionlint，其次系统 PATH）
 # ---------------------------------------------------------------------------
 ACTIONLINT_CMD=""
 if [ -x "${REPO_ROOT}/.superpowers/bin/actionlint" ]; then
@@ -74,7 +72,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 7. 部署脚本单元测试（使用假 aws，不访问真实 AWS）
+# 8. 部署脚本单元测试（使用假 aws，不访问真实 AWS）
 # ---------------------------------------------------------------------------
 echo "--- deploy/tests/run.sh ---"
 bash "${REPO_ROOT}/deploy/tests/run.sh"

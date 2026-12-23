@@ -595,6 +595,8 @@ assert_called cloudformation deploy "AlbListenerArn"
 assert_called cloudformation deploy "AlbSecurityGroupId"
 assert_called cloudformation deploy "AlbDnsName"
 assert_called cloudformation deploy "AlbCanonicalHostedZoneId"
+assert_called cloudformation deploy "AlbSubnetIds"
+assert_called cloudformation deploy "AlbFullName"
 assert_called cloudformation deploy "VpcId"
 assert_called cloudformation deploy "ClusterName"
 assert_called cloudformation deploy "AlertTopicArn"
@@ -1763,6 +1765,48 @@ if [ "$rc" -eq 0 ]; then
 fi
 assert_contains "$output" "hsts"
 assert_contains "$output" "includeSubDomains"
+
+end_case
+
+# ================================================================
+# 用例 39b：（支撑）hsts / 响应头含 preload 时判失败
+# ================================================================
+begin_case "（支撑）hsts / 响应头含 preload 时判失败"
+
+_curl_dir39b="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir39b" "200" "max-age=31536000; preload"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir39b" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "preload 时 smoke 应以非 0 退出，实际退出码 0"
+fi
+assert_contains "$output" "hsts"
+assert_contains "$output" "preload"
+
+end_case
+
+# ================================================================
+# 用例 39c：（支撑）hsts / max-age 低于 31536000 时判失败
+# ================================================================
+begin_case "（支撑）hsts / max-age 低于 31536000 时判失败"
+
+_curl_dir39c="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir39c" "200" "max-age=86400"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir39c" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "max-age=86400 时 smoke 应以非 0 退出，实际退出码 0"
+fi
+assert_contains "$output" "hsts"
+assert_contains "$output" "86400"
 
 end_case
 

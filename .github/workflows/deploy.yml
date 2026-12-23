@@ -7,6 +7,7 @@ on:
       - apps/web/**
       - deploy/cfn/app.yaml
       - deploy/release.sh
+      - deploy/smoke.sh
       - deploy/lib/**
   workflow_dispatch:
     inputs:

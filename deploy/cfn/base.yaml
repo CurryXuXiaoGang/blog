@@ -247,6 +247,7 @@ Resources:
       Statistic: Average
       Period: 300
       EvaluationPeriods: 3
+      DatapointsToAlarm: 3
       Threshold: 80
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
@@ -270,6 +271,7 @@ Resources:
       Statistic: Average
       Period: 300
       EvaluationPeriods: 3
+      DatapointsToAlarm: 3
       Threshold: 70
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching

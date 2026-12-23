@@ -52,6 +52,7 @@ def test_push_trigger():
     assert 'deploy/release.sh' in paths, 'paths 应含 deploy/release.sh，实际：{}'.format(paths)
     has_lib = any('deploy/lib' in p for p in paths)
     assert has_lib, 'paths 应含 deploy/lib/**，实际：{}'.format(paths)
+    assert 'deploy/smoke.sh' in paths, 'paths 应含 deploy/smoke.sh，实际：{}'.format(paths)
 
 
 @register('deploy.yml / 触发器包含 workflow_dispatch（输入 mode: release 或 smoke）')
@@ -121,11 +122,14 @@ def test_check_and_release_not_in_smoke_mode():
     jobs = _get_jobs(wf)
     for job_name in ('check', 'release'):
         job = jobs.get(job_name, {})
-        condition = job.get('if', '')
+        condition = str(job.get('if', ''))
         assert condition, \
             '作业 {} 应有 if 条件（smoke 模式时跳过），实际无条件'.format(job_name)
-        assert 'smoke' in str(condition), \
+        assert 'smoke' in condition, \
             '作业 {} 的 if 条件应引用 smoke，实际：{}'.format(job_name, condition)
+        # 条件应包含对 mode 的不等于（!=）smoke 的判断，确保 smoke 模式时跳过
+        assert ('!=' in condition or 'not' in condition.lower()), \
+            '作业 {} 的 if 条件应含不等于判断（!= smoke），实际：{}'.format(job_name, condition)
 
 
 @register('deploy.yml / release 作业 environment=production，permissions.id-token=write，runs-on=ubuntu-24.04-arm')
@@ -187,7 +191,8 @@ def test_smoke_job_config():
 def test_all_uses_pinned_to_sha():
     wf = _load_deploy_wf()
     jobs = _get_jobs(wf)
-    sha40_re = re.compile(r'^[a-f0-9]{40}$')
+    # 接受大写或小写十六进制（GitHub 和 actions 目录两者都有出现）
+    sha40_re = re.compile(r'^[a-fA-F0-9]{40}$')
     for job_name, job in jobs.items():
         for i, step in enumerate(job.get('steps', [])):
             uses = step.get('uses', '')

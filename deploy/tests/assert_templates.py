@@ -8,6 +8,7 @@ assert_templates.py — CloudFormation 模板断言测试套件
 
 import sys
 import os
+import json
 import yaml
 
 # ---------------------------------------------------------------------------
@@ -213,6 +214,12 @@ def test_https_cert_and_dns_alias():
         '证书 DomainName 应为 Ref DomainName，实际：{}'.format(cert_props.get('DomainName'))
     assert cert_props.get('ValidationMethod') == 'DNS', \
         '证书 ValidationMethod 应为 DNS，实际：{}'.format(cert_props.get('ValidationMethod'))
+    # DomainValidationOptions：HostedZoneId 来自参数 HostedZoneId
+    dvo = cert_props.get('DomainValidationOptions', [])
+    assert dvo, '证书缺少 DomainValidationOptions'
+    dvo_hosted_zone_ids = [o.get('HostedZoneId') for o in dvo]
+    assert {'Ref': 'HostedZoneId'} in dvo_hosted_zone_ids, \
+        'DomainValidationOptions 应含 HostedZoneId: Ref HostedZoneId，实际：{}'.format(dvo)
 
     # DNS A 别名记录：Name = Ref DomainName，指向 AlbDnsName / AlbCanonicalHostedZoneId
     records = resources_by_type(t, 'AWS::Route53::RecordSet')
@@ -265,8 +272,10 @@ def test_ecr_repo_immutable_lifecycle():
 
     lifecycle = repo_props.get('LifecyclePolicy', {})
     policy_text = lifecycle.get('LifecyclePolicyText', '')
-    assert '10' in str(policy_text), \
-        '生命周期策略应包含保留数量 10，实际：{}'.format(policy_text)
+    policy_json = json.loads(str(policy_text))
+    count_number = policy_json['rules'][0]['selection']['countNumber']
+    assert count_number == 10, \
+        '生命周期策略 countNumber 应为 10，实际：{}'.format(count_number)
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +375,17 @@ def test_cloudwatch_alarms():
         'HTTPCode_Target_5XX_Count LoadBalancer 应为 Ref AlbFullName，实际：{}'.format(
             h_dims.get('LoadBalancer'))
 
+    # 所有 4 条告警都应有 Period == 300
+    for lid, alarm in alarms.items():
+        props = alarm.get('Properties', {})
+        assert props.get('Period') == 300, \
+            '告警 {} Period 应为 300，实际：{}'.format(lid, props.get('Period'))
+
+    # UnHealthyHostCount：断言 Statistic
+    u = metrics['UnHealthyHostCount']
+    assert u.get('Statistic') == 'Average', \
+        'UnHealthyHostCount Statistic 应为 Average，实际：{}'.format(u.get('Statistic'))
+
     # MemoryUtilization > 80，连续 3 个 5 分钟周期
     assert 'MemoryUtilization' in metrics, '未找到 MemoryUtilization 告警'
     mem = metrics['MemoryUtilization']
@@ -375,6 +395,8 @@ def test_cloudwatch_alarms():
         'MemoryUtilization 阈值应为 80，实际：{}'.format(mem.get('Threshold'))
     assert mem.get('EvaluationPeriods') == 3, \
         'MemoryUtilization EvaluationPeriods 应为 3，实际：{}'.format(mem.get('EvaluationPeriods'))
+    assert mem.get('DatapointsToAlarm') == 3, \
+        'MemoryUtilization DatapointsToAlarm 应为 3，实际：{}'.format(mem.get('DatapointsToAlarm'))
     mem_dims = {d['Name']: d['Value'] for d in mem.get('Dimensions', [])}
     assert mem_dims.get('ClusterName') == {'Ref': 'ClusterName'}, \
         'MemoryUtilization ClusterName 维度应为 Ref ClusterName，实际：{}'.format(
@@ -392,6 +414,8 @@ def test_cloudwatch_alarms():
         'CpuUtilization 阈值应为 70，实际：{}'.format(cpu.get('Threshold'))
     assert cpu.get('EvaluationPeriods') == 3, \
         'CpuUtilization EvaluationPeriods 应为 3，实际：{}'.format(cpu.get('EvaluationPeriods'))
+    assert cpu.get('DatapointsToAlarm') == 3, \
+        'CpuUtilization DatapointsToAlarm 应为 3，实际：{}'.format(cpu.get('DatapointsToAlarm'))
     cpu_dims = {d['Name']: d['Value'] for d in cpu.get('Dimensions', [])}
     assert cpu_dims.get('ClusterName') == {'Ref': 'ClusterName'}, \
         'CpuUtilization ClusterName 维度应为 Ref ClusterName，实际：{}'.format(
@@ -434,7 +458,7 @@ def test_budget_blog_only():
     assert 'user:Project$curryxu-blog' in tag_vals, \
         'CostFilters.TagKeyValue 应包含 user:Project$curryxu-blog，实际：{}'.format(tag_vals)
 
-    # 两条通知：ACTUAL 超 80%，FORECASTED 超 100%
+    # 两条通知：ACTUAL 超 80%，FORECASTED 超 100%，均为 PERCENTAGE
     notifs = props.get('NotificationsWithSubscribers', [])
     assert len(notifs) == 2, '期望 2 条通知，实际 {} 条'.format(len(notifs))
     types_thresholds = {
@@ -445,6 +469,10 @@ def test_budget_blog_only():
         '未找到 ACTUAL 超 80% 的通知，实际：{}'.format(types_thresholds)
     assert ('FORECASTED', 100) in types_thresholds, \
         '未找到 FORECASTED 超 100% 的通知，实际：{}'.format(types_thresholds)
+    for notif in notifs:
+        tt = notif['Notification'].get('ThresholdType')
+        assert tt == 'PERCENTAGE', \
+            '通知 ThresholdType 应为 PERCENTAGE，实际：{}'.format(tt)
 
 
 @register('（支撑）标签')
@@ -623,6 +651,14 @@ def test_app_service_network_config():
     # AssignPublicIp 为 ENABLED
     assert net.get('AssignPublicIp') == 'ENABLED', \
         'AssignPublicIp 应为 ENABLED，实际：{}'.format(net.get('AssignPublicIp'))
+
+    # Subnets：恰好两项，分别为 Select [0, SubnetIds] 和 Select [1, SubnetIds]
+    subnets = net.get('Subnets', [])
+    assert len(subnets) == 2, 'Subnets 应为 2 项，实际 {} 项'.format(len(subnets))
+    assert subnets[0] == {'Fn::Select': [0, {'Ref': 'SubnetIds'}]}, \
+        'Subnets[0] 应为 Select [0, SubnetIds]，实际：{}'.format(subnets[0])
+    assert subnets[1] == {'Fn::Select': [1, {'Ref': 'SubnetIds'}]}, \
+        'Subnets[1] 应为 Select [1, SubnetIds]，实际：{}'.format(subnets[1])
 
 
 @register('（支撑）ARM64、规格与健康检查')

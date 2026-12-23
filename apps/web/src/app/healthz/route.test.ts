@@ -4,10 +4,14 @@
  * Proves: 站点提供不依赖外部服务的健康检查
  */
 
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { GET } from './route'
 
 describe('站点提供不依赖外部服务的健康检查', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   it('健康检查返回成功', async () => {
     const res = GET()
     expect(res.status).toBe(200)
@@ -25,6 +29,5 @@ describe('站点提供不依赖外部服务的健康检查', () => {
     // The route must not call any network API.
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(res.status).toBe(200)
-    vi.unstubAllGlobals()
   })
 })
