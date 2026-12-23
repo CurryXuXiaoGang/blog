@@ -34,7 +34,7 @@
 ## 8. 基线修订与整体核对
 
 - [x] 8.1 补全 `deploy/README.md` 的费用、排错、删除顺序章节与仓库 README 的部署入口（Req: 密钥只存在于密钥服务与运行时；Verify: `deploy/tests/run.sh` 的文档用例通过：README 引用的每个脚本与文件都存在，含章节前置条件、首次部署、日常发布、回滚、冒烟检查、CI 凭证、接入共用 ALB 的回退、费用、排错、删除顺序；`gitleaks` 对工作区无发现）
-- [x] 8.2 按 design.md D19 的清单修订 `docs/baseline/arch.md` 与 `docs/baseline/prod.md`（Req: 站点经 HTTPS 在公开域名提供服务；Verify: 逐条对照 D19 清单核对修订；`.sdd/scripts/check.sh` 通过；基线维护人 owner 评审；最后 `make check` 全量通过）
+- [x] 8.2 按 design.md D19 的清单修订 `docs/baseline/arch.md` 与 `docs/baseline/prod.md`（Req: 站点经 HTTPS 在公开域名提供服务；Verify: 逐条对照 D19 清单核对修订；`.sdd/scripts/check.sh` 通过；基线维护人 owner 评审；最后 `make check` 全量通过）—— owner 2026-12-23 评审通过，依据见 verification.md「Baseline Compliance → 基线与部署文件评审记录」
 
 ## Workflow follow-up
 

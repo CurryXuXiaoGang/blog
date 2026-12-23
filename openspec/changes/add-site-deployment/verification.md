@@ -262,18 +262,27 @@
 | arch.md §6 容量、可用性、月度成本 | 资源探测在 512 MB / 0.25 CPU 下峰值 75 MB、200/200 个请求全 200；D20 估算约 14 美元/月；预算上限 20（只统计博客） | 符合（带标签筛选的预算在真实账号能否创建没有验证） |
 | arch.md §7 全程 HTTPS、HSTS | `next.config.ts` 的 `headers()`；ALB 80→301 由 `infra.sh` 部署前核查 | 符合（离线） |
 | ▲ arch.md §7 密钥不进仓库与镜像、IAM 最小权限、OIDC 不放长期密钥 | 第 2 次：gitleaks 238 个提交无发现；`check-web-image.sh` ④⑤；执行角色只读 `curryxu-blog/*`、没有任务角色；CI 角色无 IAM 写、无 `GetSecretValue`、无 ELB 写、只能改 app 栈；`deploy.yml` 没有 `AWS_ACCESS_KEY_ID`；`sub` 用带数字 ID 的不可变格式，与「我的秘书」的信任模板一致（S4）；README 写了 `production` Environment 的建法（W5） | 符合（第 1 次：「只信 main」依赖未文档化的 GitHub Environment 配置）；GitHub 上 Environment 的现状没有核对：Not verified；W5、S1、S4 已消除 |
-| ▲ arch.md §8 发布与回滚 | `deploy.yml`：`make check` 先于发布、`production` Environment、`concurrency` 不取消进行中的发布；`release.sh` 一段式并显式传入规格与地址参数（W2）、`rollback.sh` 不重新构建且沿用线上现值；断路器自动回滚 | 符合（离线）；README 已补 Environment 的建法（第 1 次：缺，W5 已消除）；验收清单缺「发布期间轮询 `/healthz`」一步（W9） |
-| ▲ arch.md §8 日志、告警、健康检查 | 日志组保留 14 天；`/healthz` 不依赖外部服务；4 条告警，CPU 告警的指标名已改为 `CPUUtilization`，并有 `AWS/ECS` 指标名允许集合的断言（W1 已消除）；5xx 用 5 分钟计数而非基线写的比例，D13 写明是有意取舍（S8） | 符合（第 1 次：部分符合）；5xx 的措辞取舍待 owner 在 8.2 评审时确认 |
+| ▲ arch.md §8 发布与回滚 | `deploy.yml`：`make check` 先于发布、`production` Environment、`concurrency` 不取消进行中的发布；`release.sh` 一段式并显式传入规格与地址参数（W2）、`rollback.sh` 不重新构建且沿用线上现值；断路器自动回滚 | 符合（离线）；README 已补 Environment 的建法（第 1 次：缺，W5 已消除）；验收清单曾缺「发布期间轮询 `/healthz`」一步（W9），G3 前已补，见「Fix Round 2」 |
+| ▲ arch.md §8 日志、告警、健康检查 | 日志组保留 14 天；`/healthz` 不依赖外部服务；4 条告警，CPU 告警的指标名已改为 `CPUUtilization`，并有 `AWS/ECS` 指标名允许集合的断言（W1 已消除）；5xx 用 5 分钟计数而非基线写的比例，D13 写明是有意取舍（S8） | 符合（第 1 次：部分符合）；5xx 的措辞取舍：owner 2026-12-23 评审通过（见下面「基线与部署文件评审记录」） |
 | arch.md §9 工具链排除项 | `deploy/` 下没有会被 tsconfig、测试 runner、lint 扫描的源码；`make lint`、`typecheck`、`test` 均通过 | 符合 |
 | ▲ arch.md §10 影响清单追加项 | design.md 的 Baseline Compliance 逐项回答（迁移无、契约无、基础设施与权限 D3/D15/D22、成本 D20、队列无、依赖 D17）；`proposal.md` 的 Impact 现在也逐项写了（迁移、契约、基础设施与权限、队列、依赖） | 符合（第 1 次：部分符合，S5 已消除） |
-| ▲ 基线修订范围：只改 D19 清单里的条款 | arch.md 多改了 §1「域名与证书」行（加了「当前站点域名 `blog.curryxu.com`」），D19 清单没列，但与「已确认的默认值」里回填的域名一致；其余都在清单内。修复轮（`9dabdfc`）又改了 §2 `deploy-check` 行的措辞（S2），这一行本来就在 D19 清单里，没有升版本号 | 符合；一处清单外的小改动，请维护人评审 v1.2 时确认，并一并看 `deploy-check` 行的措辞 |
+| ▲ 基线修订范围：只改 D19 清单里的条款 | arch.md 多改了 §1「域名与证书」行（加了「当前站点域名 `blog.curryxu.com`」），D19 清单没列，但与「已确认的默认值」里回填的域名一致；其余都在清单内。修复轮（`9dabdfc`）又改了 §2 `deploy-check` 行的措辞（S2），这一行本来就在 D19 清单里，没有升版本号 | 符合；一处清单外的小改动与 `deploy-check` 行的措辞：owner 2026-12-23 评审通过（见下面「基线与部署文件评审记录」） |
 | ▲ arch.md §2 `make deploy-check` 行的描述 | 现在写明 shellcheck 与 actionlint「有则运行、没有就跳过」，与 `deploy-check.sh:48-72` 一致；本会话两者都实际运行 | 符合（第 1 次：小偏差，S2 已消除） |
 | prod.md §3 能力地图 | `site-deployment` 行已加（运维域，说明与 spec 一致） | 符合 |
 | prod.md §4 BR-9 日志无敏感信息 | 上传密钥脚本的标准输出与标准错误不含密钥（`run.sh` 用例）；失败时不留含密钥的临时文件（2 条用例）；`check-web-image.sh` 证明镜像与响应不含密钥 | 符合 |
 | prod.md §4 BR-10 外部集成失败不拖垮其他功能 | `/healthz` 不调用「我的秘书」（Vitest 断言 `fetch` 未被调用）；冒烟不含协议页与秘书的 `/health`；对共用 ALB 只加不改，前后对比，秒级回退（删规则） | 符合 |
 | prod.md §8 AC-3 外部服务失败 | 发布失败、镜像构建失败、目标版本不存在、域名未解析，各有 Scenario 写明作者所见，且有测试 | 符合 |
 | docs/baseline/design.md（界面） | 本 change 没有界面变化；`make e2e` 里含可访问性检查并通过 | 不适用 |
-| ▲ 未批准的偏离 | 没有发现未登记的偏离：第 1 次标出的 W1（告警指标名）、S2、S5 已消除；S8 的措辞取舍已写进 D13 与 design.md 的 Baseline Compliance，待 owner 确认；设计里已登记的三处偏离都有 G1 批准 | 无未批准的偏离；基线维护人（owner）对 arch.md v1.2 与 prod.md 修订的评审（tasks 8.2）尚未记录（tasks.md 里 8.2 已是 `[x]`，见 N4） |
+| ▲ 未批准的偏离 | 没有发现未登记的偏离：第 1 次标出的 W1（告警指标名）、S2、S5 已消除；S8 的措辞取舍已写进 D13 与 design.md 的 Baseline Compliance；设计里已登记的三处偏离都有 G1 批准 | 无未批准的偏离；基线维护人（owner）对 arch.md v1.2 与 prod.md 修订的评审（tasks 8.2）已记录：2026-12-23 通过（N4 已处理，见下） |
+
+### 基线与部署文件评审记录（tasks 8.2、G3，2026-12-23）
+
+owner 在 Orca item「博客上线前准备」上被问「基线修订和部署文件 review 的结论是?」，答复：「通过，进 G3（补 W9、N1、N2，记录我的评审，归档、开 PR；人工验收放到部署后）」。这段原话是协调者转述给本会话的，本会话没有直接看到 owner 的消息。据此记录：
+
+- **评审对象与结论**：`docs/baseline/arch.md` v1.2 与 `docs/baseline/prod.md` §3 的修订、关键部署文件（`deploy/` 下的模板、脚本、README，`.github/workflows/deploy.yml`）**评审通过**。评审人：owner（基线维护人）。
+- **范围的说明**：第 2 次 verify 把三点列为评审项——D13 的 5xx 用计数而非比例的取舍、arch.md §1「域名与证书」行的清单外小改动、arch.md §2 `deploy-check` 行的措辞（见「OpenSpec Verify → 第 2 次」的 Final Assessment ②）。owner 的答复是整体「通过」，没有分别点名这三点；本记录按整体通过处理，并据此把 design.md 里 D13 与 Baseline Compliance 行的「待 owner 确认」改成「owner 2026-12-23 评审通过」（Agent 自定的解读，请 owner 在 PR 上有异议时指出）。
+- **tasks 8.2**：保持 `[x]`。它的 Verify 里「基线维护人 owner 评审」一项以本记录为依据；tasks.md 的 8.2 行末已注明依据。这同时处理了第 2 次 verify 的 N4（8.2 先于评审被勾选，评审记录补齐）。
+- **没有覆盖的**：这条评审不是 Human Acceptance。真实 AWS 与 GitHub 的行为（监听器写入、证书签发、预算、CI 权限、断路器与回滚、OIDC `sub` 的真实格式、`production` Environment 的现状）仍要靠首次部署后的验收。
 
 ## Fix Round 1（第 1 次 verify 之后）
 
@@ -307,6 +316,40 @@ owner 2026-12-23 在 Orca item「博客上线前准备」上答复：「8 条警
 - `openspec validate add-site-deployment --strict`、`.sdd/scripts/check.sh` 通过；`actionlint`（`.superpowers/bin/actionlint`）无输出；单独运行 `cfn-lint deploy/cfn/base.yaml deploy/cfn/app.yaml deploy/cfn/ci.yaml` 无输出；`.superpowers/bin/gitleaks git` 扫描 237 个提交，无泄露。
 - 没有验证的部分与第 1 次相同：所有真实 AWS 与 GitHub 行为都没有验证（监听器写入、证书签发、带标签筛选的预算、CI 角色权限、真实的断路器与回滚、`production` Environment 的现状、本仓库 OIDC `sub` 的真实格式）。
 
+## Fix Round 2（第 2 次 verify 之后、G3 之前）
+
+owner 2026-12-23 在 Orca item「博客上线前准备」上的答复（经协调者转述）：「基线修订和部署文件 review 的结论是? → 通过，进 G3（补 W9、N1、N2，记录我的评审，归档、开 PR；人工验收放到部署后）」。本轮没有对 AWS 做任何调用，没有改 `mysecretary`、`/Users/cxu160/curryxu` 与其他 change。能写测试的先写会失败的断言再改：先加断言，`deploy/tests/run.sh` 红（通过 58 / 失败 3：N1 的两个用例和「README 与脚本、站点、模板的实际行为一致」），改完后绿（61 / 0）。代码修复与文档修订分开提交。
+
+| 条目 | 处理 | 提交 |
+|---|---|---|
+| W9 验收清单缺两个上线后 Scenario | 「回滚演练」开头加「发布期间每 5 秒轮询 `/healthz`」的命令，回滚与再发布都是真正的滚动更新，期间输出必须全是 `200`（超时会是 `000`）；新增「新版本起不来时保持旧版本（建议做一次）」：把 `apps/web/Dockerfile` 的 `CMD` 临时改成启动就退出，发布，预期非 0 退出、线上标签不变、栈状态 `UPDATE_ROLLBACK_COMPLETE`，再 `git restore` 撤掉改动；不做则该 Scenario 只有离线证据，README 与上面「验收口径」都写明。新断言还核对 README 让人替换的那一行与 Dockerfile 现在的 `CMD` 一致 | `a002fdf` |
+| N1 回退提示漏 ci 栈 | `infra.sh` 的回退提示改成「先删 curryxu-blog-app 栈，再删 curryxu-blog-ci 栈（如果有），最后删 curryxu-blog-base 栈」；两个异常用例（默认动作变了、证书数不对）断言这句话 | `a616127` |
+| N2 限流归属的说法 | README 这一步写明它只证明「第 11 次触发限流」，不证明伪造 `X-Forwarded-For` 不改变归属、也分不出密钥是否配对；这两点分别由离线测试 `apps/web/src/lib/security/client-ip.test.ts` 与 `apps/web/e2e/rate-limit-headers.spec.ts`（带伪造头 `198.51.100.9, 203.0.113.7`，断言来源地址是 `203.0.113.7`）和首次部署第 1 步的日志「受信访客 IP 通道：已开启」证明；验收记录写「限流在第 11 次触发」 | `a002fdf` |
+| N3 注册请求没带 `nickname` | **不修**：owner 决定上线后再修，记入下面 Human Acceptance 的「已知问题」 | — |
+| N4 tasks 8.2 先于评审被勾选 | 8.2 保持 `[x]`；评审记录补进上面「基线与部署文件评审记录」，tasks.md 的 8.2 行末注明依据；design.md D13 与 Baseline Compliance 行的「待 owner 确认」改成「owner 2026-12-23 评审通过」 | 本记录所在的 docs(spec) 提交 |
+| S6 | 沿用，不改（owner 2026-12-23 决定） | — |
+
+### Fix Round 2 之后的证据（HEAD `a002fdf` 之后，本会话亲自运行）
+
+- `git fetch origin`：`origin/main` = `965d613`，是 HEAD 的祖先（`git merge-base --is-ancestor origin/main HEAD` 退出码 0），不需要合入。
+- `make check` 退出码 0（开跑时负载约 6.6）：pytest 77 passed；Vitest 55 个文件、464 passed；`next build`、两个镜像构建成功；`cfn-lint==1.64.0` 无发现；模板断言 21 项、工作流断言 11 项、镜像检查 6 项（资源探测峰值 78 MB，200/200）；`bash -n`、`shellcheck`、`actionlint` 都运行且无告警；`deploy/tests/run.sh` 通过 61 / 失败 0。
+- 单独运行：`bash deploy/tests/run.sh` 61 / 0；`openspec validate add-site-deployment --strict` 通过；`.sdd/scripts/check.sh` 通过（4 项 + 6 个归档）；`.superpowers/bin/actionlint` 无输出；`uvx cfn-lint==1.64.0 deploy/cfn/app.yaml deploy/cfn/base.yaml deploy/cfn/ci.yaml` 无发现；`.superpowers/bin/gitleaks git` 241 个提交无泄露。
+- 没有重跑 `make e2e`：这一轮没有改站点代码、测试或 e2e，只改了 README、`infra.sh` 的一句提示和 `deploy/tests/run.sh`；最近一次 `make e2e` 是 142 passed（第 2 次 verify，`508f354`）。CI 会再跑一遍。
+- 没有验证的部分与之前相同：所有真实 AWS 与 GitHub 行为（见「基线与部署文件评审记录」的「没有覆盖的」）。
+
 ## Human Acceptance
 
-<!-- 上线后由 owner 按 deploy/README.md 的「上线后手工验收清单」执行并记录：验收人、时间、步骤、结论。尚未执行（本次没有部署）。 -->
+### 验收口径（2026-12-23）
+
+owner 接受以下做法作为本 change 的人工验收：**首次部署之后，在能连 `curryxu.com` 的网络上，按 `deploy/README.md`「上线后手工验收清单」逐项验收**，结果届时补记在下面「验收结果」。依据是 owner 在 Orca item「博客上线前准备」上的答复（经协调者转述）：「……归档、开 PR；人工验收放到部署后」。所以归档时这一节的状态是**待部署后补记**，不是「已通过」；本次没有部署，没有任何一条上线后的 Scenario 在真实环境里被验证过。
+
+清单覆盖的 Scenario 与对应章节（第 2 次 verify 的 W9 之后补齐）：HTTPS、HSTS、80→301、`/account` 跳转、`/healthz`（「HTTPS 与基本访问」）；公网直连被拒（「任务网络隔离」）；发布期间不中断（「回滚演练」里的轮询）；新版本起不来时保持旧版本（「新版本起不来时保持旧版本」，建议做；不做则只有离线证据）；回滚（「回滚演练」）；接入后「我的秘书」不受影响（「我的秘书服务不受影响」）；限流在第 11 次触发（「访客 IP 通道与限流归属」，只证明限流，不证明伪造转发头不被采信，后者由离线测试证明）。「移除博客后『我的秘书』不受影响」是可选的破坏性验证，清单里没有，回退步骤见 README「接入共用 ALB 的回退」。
+
+### 验收结果
+
+尚未执行（部署后补记：验收人、时间、步骤、结论）。
+
+### 已知问题
+
+- **博客注册在站点修好前会失败。** 「我的秘书」自 2026-12-21 起，`POST /auth/register` 的 `nickname` 必填（它的 README 写「博客服务器的注册请求也要同步带上 `nickname`」）；博客站点的注册请求只带 `email`、`code`、`password`（`apps/web/src/features/account/actions/register.ts:45-48`、`apps/web/src/lib/auth-api/types.ts:33-36`）。所以首次部署后，验收清单「账号流程」的注册一步（以及它后面的退出登录、再登录、注销）预计会卡在注册，这不是部署的缺陷。owner 2026-12-23 决定**上线后再修**，不在本 change 里改站点代码，修复另开 change。2026-12-21 这个日期与「必填」来自 owner 的说明和「我的秘书」README；本会话没有读它的后端代码，没有核实（第 2 次 verify 的 N3）。
+- 验收清单里的其余步骤（HTTPS、重定向、网络隔离、回滚、秘书不受影响、限流）不依赖注册，不受这个问题影响；限流一步用不存在的邮箱登录，同样不需要注册成功。
