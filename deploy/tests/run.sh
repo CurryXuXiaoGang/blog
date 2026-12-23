@@ -2138,6 +2138,41 @@ done
 end_case
 
 # ================================================================
+# 用例 50：（支撑）README 验收清单完整且排错命令正确
+# ================================================================
+begin_case "（支撑）README 验收清单完整且排错命令正确"
+
+_readme50="${DEPLOY_DIR}/README.md"
+
+# 提取「上线后手工验收清单」章节内容（到下一个 ## 标题为止）
+_in50=0
+while IFS= read -r _l50; do
+  if [ "$_in50" -eq 0 ]; then
+    if printf '%s\n' "$_l50" | grep -q "^## 上线后手工验收清单"; then
+      _in50=1
+    fi
+    continue
+  fi
+  if printf '%s\n' "$_l50" | grep -q "^## "; then
+    break
+  fi
+  printf '%s\n' "$_l50"
+done < "$_readme50" > "${_CASE_DIR}/accept_section.txt"
+
+# 断言验收清单含关键检查项
+for _kw50 in "nc -w 10" "X-Forwarded-For" "rollback" "MemoryUtilization" "/health"; do
+  grep -q "$_kw50" "${_CASE_DIR}/accept_section.txt" \
+    || _fail "README 验收清单缺少关键项：${_kw50}"
+done
+
+# 断言无行将 app.yaml 修改与 deploy.sh infra 配对（应为 deploy.sh release）
+if grep "app.yaml" "$_readme50" | grep -q "deploy.sh infra"; then
+  _fail "README 排错章节错误地将 app.yaml 修改与 deploy.sh infra 配对（应为 deploy.sh release）"
+fi
+
+end_case
+
+# ================================================================
 # 结果汇总
 # ================================================================
 printf '\n--- 测试结果：通过 %d / 失败 %d ---\n' "$_PASS" "$_FAIL"

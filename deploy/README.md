@@ -104,23 +104,21 @@ gh auth status         # gh 已登录
 
 如果 `aws sts get-caller-identity` 返回 SSL 错误，换用手机热点后重试。
 
+**记录「我的秘书」服务健康基线**（部署前），并保留输出用于上线后对比：
+
+```bash
+curl -si https://mysecretary.curryxu.com/health | head -5
+```
+
+预期输出首行为 `HTTP/2 200`；若无法访问，换用手机热点或其他非企业网络。
+
 ### 1. 将密钥加入「我的秘书」
 
 **必须先将新密钥写入「我的秘书」的信任配置，上传并重启「我的秘书」，然后再执行后续步骤。** 这样两个服务在密钥轮换窗口内都能接受请求。
 
 操作步骤请参考「我的秘书」仓库的部署文档；操作完成后「我的秘书」服务正常运行后再继续。
 
-### 2. 上传密钥到 Secrets Manager
-
-```bash
-deploy/deploy.sh secrets
-```
-
-预期输出：`[INFO] 密钥已上传：arn:aws:secretsmanager:ap-southeast-1:...`
-
-如失败：检查 AWS 凭证与 `deploy/auth-service-key.local` 是否存在；密钥文件权限须为 `600`。
-
-### 3. 部署基础设施（首次约 5–10 分钟）
+### 2. 部署基础设施（首次约 5–10 分钟）
 
 ```bash
 deploy/deploy.sh infra
@@ -143,6 +141,16 @@ deploy/deploy.sh infra
 - `已有 blog.curryxu.com 记录或规则`：先确认是不是本次之前的残留资源，若是请先[删除顺序](#删除顺序)后重跑。
 - 默认动作改变：脚本打印回退命令，参见[接入共用 ALB 的回退](#接入共用-alb-的回退)。
 
+### 3. 上传密钥到 Secrets Manager
+
+```bash
+deploy/deploy.sh secrets
+```
+
+预期输出：`[INFO] 密钥已上传：arn:aws:secretsmanager:ap-southeast-1:...`
+
+如失败：检查 AWS 凭证与 `deploy/auth-service-key.local` 是否存在；密钥文件权限须为 `600`。
+
 ### 4. 发布站点（首次约 3–5 分钟）
 
 ```bash
@@ -161,7 +169,15 @@ deploy/deploy.sh release
 
 如失败（断路器触发自动回滚）：脚本输出「回滚」字样与栈状态；运行 `deploy/deploy.sh status` 查看当前状态，或运行 `deploy/deploy.sh rollback <上一个稳定标签>` 回到已知好版本。
 
-### 5. 冒烟检查
+### 5. 查看状态
+
+```bash
+deploy/deploy.sh status
+```
+
+验读要点：三个栈均为 `CREATE_COMPLETE` 或 `UPDATE_COMPLETE`；`tasks: 1/1`（运行/期望均为 1）；「我的秘书」目标组健康目标 ≥ 1；`/healthz` 状态码 `200`。
+
+### 6. 冒烟检查
 
 在能连接 `blog.curryxu.com` 的网络上运行：
 
@@ -173,7 +189,7 @@ deploy/deploy.sh smoke
 - 在 GitHub Actions 里手动触发发布流水线（`workflow_dispatch`，`mode: smoke`）。
 - 或在首次部署完成后，通过 `SKIP_SMOKE=1` 跳过本地冒烟，改由 CI 在下次推送时验证。
 
-### 6. 全量部署（可选）
+### 7. 全量部署（可选）
 
 ```bash
 deploy/deploy.sh all
@@ -190,20 +206,115 @@ SKIP_SMOKE=1 deploy/deploy.sh all
 
 ## 上线后手工验收清单
 
-首次部署完成后，在能访问 `blog.curryxu.com` 的网络上进行以下验收，把结果记入 `verification.md`：
+首次部署完成后，在能访问 `blog.curryxu.com` 的网络上进行以下验收，把结果记入 `verification.md`。需要能正常收邮件的网络与邮箱；不能连接 `blog.curryxu.com` 时参见[冒烟检查](#冒烟检查)。
+
+### 自动冒烟（部署流水线已跑）
+
+- [ ] `deploy/deploy.sh smoke` 7 项全部通过（或 CI `mode: smoke` 通过）
+
+### HTTPS 与基本访问
 
 - [ ] `GET https://blog.curryxu.com/healthz` → 200，响应体含 `{"status":"ok"}`，含 `Cache-Control: no-store`
 - [ ] `GET https://blog.curryxu.com/` → 200，首页内容正常显示，无 JS 报错
+- [ ] 在浏览器中打开 `https://blog.curryxu.com/`，点击地址栏的锁图标，证书颁发给 `blog.curryxu.com`，有效期正常
 - [ ] `GET http://blog.curryxu.com/` → 301，`Location` 指向 `https://blog.curryxu.com/`（由共用 ALB 的 80 监听器完成）
 - [ ] 响应头含 `Strict-Transport-Security`，`max-age ≥ 31536000`，不含 `includeSubDomains` 或 `preload`
 - [ ] `GET https://blog.curryxu.com/account` → 3xx，`Location` 以 `https://blog.curryxu.com/login?next=%2Faccount` 开头
 - [ ] `GET https://blog.curryxu.com/login` → 200，登录表单显示正常
 - [ ] `GET https://blog.curryxu.com/register` → 200，注册表单显示正常
-- [ ] 注册流程：填写邮箱与密码，收到验证邮件，点击链接后账号激活，能正常登录（需能收邮件的网络）
-- [ ] 登录后访问 `/account` → 200，账号页正常
-- [ ] 注销账号后访问 `/account` → 重定向到登录页
-- [ ] 确认「我的秘书」服务正常：`curl -si https://mysecretary.curryxu.com/health | head -5`，返回 200
+
+### 任务网络隔离（站点任务只接受来自 ALB 的连接）
+
+取得站点任务的公网 IP（只读查询，不调用写接口）：
+
+```bash
+TASK_ARN=$(aws ecs list-tasks \
+  --cluster mysecretary \
+  --service-name curryxu-blog-web \
+  --query 'taskArns[0]' --output text)
+
+aws ecs describe-tasks \
+  --cluster mysecretary \
+  --tasks "$TASK_ARN" \
+  --query 'tasks[0].attachments[0].details[?name==`networkInterfaceId`].value | [0]' \
+  --output text
+```
+
+再用上一步输出的 ENI ID 查公网 IP：
+
+```bash
+aws ec2 describe-network-interfaces \
+  --network-interface-ids <eni-id> \
+  --query 'NetworkInterfaces[0].Association.PublicIp' \
+  --output text
+```
+
+验证公网直连不可达（`nc` 应超时或拒绝，不能连通）：
+
+```bash
+nc -w 10 <站点任务公网IP> 3000
+# 预期：超时或 connection refused，退出码 1
+echo "nc 退出码：$?"
+```
+
+- [ ] `nc -w 10 <任务公网IP> 3000` 退出码非 0（连接不可达）
+
+### 账号流程（需能收验证邮件的网络；结果记入 verification.md）
+
+以下三步组成一次完整的测试账号生命周期验收：
+
+1. **注册**：填写一个测试邮箱与密码，收到验证邮件，点击链接后账号激活
+2. **登录**：用该账号登录，访问 `/account` → 200，账号页正常显示
+3. **注销**：在账号页点击注销，确认：
+   - 首页显示注销成功提示（或跳转登录页）
+   - 再次用同一邮箱和密码登录，失败（提示邮箱或密码错误）
+
+- [ ] 注册 → 登录 → 注销 三步流程通过，注销后原账号无法再登录
+
+### 访客 IP 通道与限流归属（D21）
+
+在能访问博客站点的网络上，在同一分钟内通过浏览器登录表单或 curl 对 `/login` 发送 11 次请求，使用**不存在**的测试邮箱，每次请求伪造不同的 `X-Forwarded-For` 头（模拟不同来源 IP）：
+
+- 前 10 次：响应含「邮箱或密码错误」（限流未触发，来自不同伪造 IP）
+- 第 11 次：响应含限流提示（说明博客服务器自己的真实出口 IP 被限流，`AUTH_API_SERVICE_KEY` 配对失败时的降级行为）
+
+**注意**：此测试不需要在请求里放 `AUTH_API_SERVICE_KEY`；通过浏览器正常填表即可。要求 `AUTH_API_SERVICE_KEY` 已正确添加到「我的秘书」的 `auth.trusted_client_ip_keys` 中——若未配对，来自博客服务器的所有请求都会按同一出口 IP 计数，10 次即触发限流（无需伪造 `X-Forwarded-For`，第 11 次就会是限流）。
+
+- [ ] 伪造 `X-Forwarded-For` 的 11 次请求中，第 11 次触发限流（或未配对时第 11 次即触发）
+
+### 回滚演练
+
+用上一次发布的镜像标签执行回滚，确认旧版本仍可访问，然后再发布回最新版：
+
+```bash
+# 1. 查可用镜像标签（取倒数第二个）
+aws ecr describe-images \
+  --repository-name curryxu-blog-web \
+  --query 'sort_by(imageDetails, &imagePushedAt)[-2].imageTags[0]' \
+  --output text
+
+# 2. 回滚
+deploy/deploy.sh rollback <上一个标签>
+
+# 3. 验证旧版本正常
+curl -si https://blog.curryxu.com/healthz | head -3   # 应为 200
+
+# 4. 恢复最新版
+deploy/deploy.sh release
+```
+
+- [ ] `deploy/deploy.sh rollback <标签>` 成功，`/healthz` 返回 200
+- [ ] `deploy/deploy.sh release` 恢复最新版，`/healthz` 返回 200
+
+### 「我的秘书」服务不受影响
+
+- [ ] `curl -si https://mysecretary.curryxu.com/health | head -5` → HTTP 200（与部署前基线一致）
 - [ ] `deploy/deploy.sh status` 输出「我的秘书」目标组健康目标数 ≥ 1
+
+### 上线后第一周跟踪（非阻塞）
+
+- [ ] 激活成本分配标签 `Project` 后满 24 小时：在「账单与成本管理 → 预算」中确认 `curryxu-blog-monthly` 出现并显示实际花费（激活后当天可能仍为 0，次日起有数据）
+- [ ] 上线后 7 天内：在 CloudWatch 告警控制台确认 `MemoryUtilization` 与 `CpuUtilization` 告警无持续触发（若有，参见[排错](#排错)的规格升级路径）
 
 ---
 
@@ -481,8 +592,11 @@ aws cloudformation continue-update-rollback \
 收到 `MemoryUtilization` 超过 80% 的告警，或 ECS 停止原因含 `OutOfMemoryError`。
 
 **升级路径（按 D6）**：
-1. 先修改 `app.yaml` 的 `WebMemory` 参数为 `'1024'`（0.25 vCPU / 1 GB，约 10.6 美元/月）并部署 `deploy/deploy.sh infra`；
-2. 若 `CpuUtilization` 持续超过 70% 或首页响应明显变慢，再修改 `WebCpu` 为 `'512'`（0.5 vCPU / 1 GB，约 18 美元/月）并重新部署。
+1. 先修改 `deploy/cfn/app.yaml` 的 `WebMemory` 参数默认值为 `'1024'`（0.25 vCPU / 1 GB，约 10.6 美元/月），然后运行 `deploy/deploy.sh release` 重新部署服务；
+2. 若 `CpuUtilization` 持续超过 70% 或首页响应明显变慢，再修改 `WebCpu` 为 `'512'`（0.5 vCPU / 1 GB，约 18 美元/月），再运行 `deploy/deploy.sh release`。
+
+注意：`deploy/cfn/app.yaml` 的修改必须通过 `deploy/deploy.sh release` 才能生效（部署 `curryxu-blog-app` 栈）。
+`deploy/deploy.sh infra` 部署的是 `deploy/cfn/base.yaml`，不影响服务规格。
 
 ---
 
