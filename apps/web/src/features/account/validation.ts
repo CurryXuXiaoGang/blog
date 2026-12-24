@@ -1,5 +1,19 @@
 export const AGREEMENT_REQUIRED_MESSAGE = '请先勾选同意《用户协议》和《隐私政策》'
 
+// 缺失或非字符串当空值：Server Action 的入参来自可被伪造的请求
+export function normalizeCode(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
+// 规则与「我的秘书」passwordRuleError 一致；长度检查先于字母数字检查；缺失或非字符串当空值
+export function validatePassword(raw: unknown): string | null {
+  const password = typeof raw === 'string' ? raw : ''
+  if (password.length < 8) return '密码至少需要 8 位'
+  if (password.length > 64) return '密码最多 64 位'
+  if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) return '密码需要同时包含字母和数字'
+  return null
+}
+
 /**
  * Returns true when `raw` (after trimming) looks like a valid email address.
  * Minimal validation: contains exactly one "@", with non-empty local part and
@@ -50,22 +64,35 @@ export function validateRegister(input: {
   if (!isValidEmail(input.email)) {
     return { field: 'email', message: '请输入正确的邮箱地址' }
   }
-  if (!/^\d{6}$/.test(input.code)) {
+  if (!/^\d{6}$/.test(normalizeCode(input.code))) {
     return { field: 'code', message: '请输入邮箱收到的 6 位验证码' }
   }
   const nicknameError = validateNickname(input.nickname)
   if (nicknameError) {
     return { field: 'nickname', message: nicknameError }
   }
-  // 长度检查先于字母数字检查
-  if (input.password.length < 8) {
-    return { field: 'password', message: '密码至少需要 8 位' }
+  const passwordError = validatePassword(input.password)
+  if (passwordError) {
+    return { field: 'password', message: passwordError }
   }
-  if (input.password.length > 64) {
-    return { field: 'password', message: '密码最多 64 位' }
+  return null
+}
+
+export function validateReset(input: {
+  email: string
+  code: string
+  newPassword: string
+}): { field: 'email' | 'code' | 'password'; message: string } | null {
+  // 顺序：邮箱、验证码、新密码
+  if (!isValidEmail(input.email)) {
+    return { field: 'email', message: '请输入正确的邮箱地址' }
   }
-  if (!/[a-zA-Z]/.test(input.password) || !/[0-9]/.test(input.password)) {
-    return { field: 'password', message: '密码需要同时包含字母和数字' }
+  if (!/^\d{6}$/.test(normalizeCode(input.code))) {
+    return { field: 'code', message: '请输入邮箱收到的 6 位验证码' }
+  }
+  const passwordError = validatePassword(input.newPassword)
+  if (passwordError) {
+    return { field: 'password', message: passwordError }
   }
   return null
 }

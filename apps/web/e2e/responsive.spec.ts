@@ -62,6 +62,21 @@ test.describe('认证页面的外观与小屏表现 / 320px 宽度下没有横�
     await assertNoHorizontalScroll(page, '/account 注销确认与失败提示 320px')
   })
 
+  test('重置页的可访问性与外观 / 320px 宽度下没有横向滚动条 — /forgot-password（带提示）', async ({
+    page,
+    stub,
+  }) => {
+    stub.failNext('sendCode', {
+      status: 429,
+      body: { statusCode: 429, message: '发送太频繁，请 40 秒后再试', retryAfterSeconds: 40 },
+    })
+    await page.goto('/forgot-password')
+    await page.getByLabel('邮箱').fill('alice@example.com')
+    await page.getByRole('button', { name: '获取验证码' }).click()
+    await expect(page.locator('main').getByRole('alert')).toBeVisible()
+    await assertNoHorizontalScroll(page, '/forgot-password 320px 带提示')
+  })
+
   test('/legal/terms 宽表格在自己的容器内滚动', async ({ page, stub }) => {
     // Generate a table with 40 columns — definitely wider than 320 px
     const headers = Array.from({ length: 40 }, (_, i) => `<th>列${i + 1}</th>`).join('')

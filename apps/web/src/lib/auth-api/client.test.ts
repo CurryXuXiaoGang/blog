@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 import { createAuthApi, DEFAULT_TIMEOUT_MS } from './client'
 import { startAuthStub } from '@/testing/auth-stub/server'
 import type { AuthStub } from '@/testing/auth-stub/server'
+import { resetPasswordSample } from './samples'
 
 let stub: AuthStub
 
@@ -94,7 +95,10 @@ describe('认证服务异常时的表现', () => {
 describe('正常响应', () => {
   it('sendCode 200 返回 resendAfterSeconds', async () => {
     const api = makeApi()
-    const result = await api.sendCode({ email: 'new@example.com' }, { clientIp: null })
+    const result = await api.sendCode(
+      { email: 'new@example.com', purpose: 'register' },
+      { clientIp: null },
+    )
     expect(result.ok).toBe(true)
     if (result.ok) {
       expect(typeof result.value.resendAfterSeconds).toBe('number')
@@ -103,7 +107,7 @@ describe('正常响应', () => {
 
   it('sendCode 请求体含 purpose: "register"', async () => {
     const api = makeApi()
-    await api.sendCode({ email: 'new@example.com' }, { clientIp: null })
+    await api.sendCode({ email: 'new@example.com', purpose: 'register' }, { clientIp: null })
     const req = stub.requests.find((r) => r.op === 'sendCode')
     expect(req?.body).toMatchObject({ purpose: 'register' })
   })
@@ -111,7 +115,10 @@ describe('正常响应', () => {
   it('sendCode 409 已注册邮箱返回 business 错误', async () => {
     stub.seedUser({ email: 'existing@example.com', password: 'Password1!' })
     const api = makeApi()
-    const result = await api.sendCode({ email: 'existing@example.com' }, { clientIp: null })
+    const result = await api.sendCode(
+      { email: 'existing@example.com', purpose: 'register' },
+      { clientIp: null },
+    )
     expect(result.ok).toBe(false)
     if (!result.ok) {
       expect(result.error.kind).toBe('business')
@@ -171,7 +178,10 @@ describe('正常响应', () => {
   it('sendCode 503 邮件失败消息原样', async () => {
     stub.failNext('sendCode', { status: 503, body: { message: '邮件发送失败，请稍后重试' } })
     const api = makeApi()
-    const result = await api.sendCode({ email: 'new@example.com' }, { clientIp: null })
+    const result = await api.sendCode(
+      { email: 'new@example.com', purpose: 'register' },
+      { clientIp: null },
+    )
     expect(result.ok).toBe(false)
     if (!result.ok) {
       expect(result.error.message).toBe('邮件发送失败，请稍后重试')
@@ -238,7 +248,7 @@ describe('认证请求来源限流 / 请求头', () => {
 
   it('sendCode 带两个头', async () => {
     const api = createAuthApi({ baseUrl: stub.baseUrl, serviceKey: KEY })
-    await api.sendCode({ email: 'send@example.com' }, { clientIp: VALID_IP })
+    await api.sendCode({ email: 'send@example.com', purpose: 'register' }, { clientIp: VALID_IP })
     const req = stub.requests.find((r) => r.op === 'sendCode')
     expect(req?.headers['x-service-key']).toBe(KEY)
     expect(req?.headers['x-trusted-client-ip']).toBe(VALID_IP)
@@ -362,6 +372,193 @@ describe('认证请求来源限流 / 请求头', () => {
     expect(capture.signal).toBeInstanceOf(AbortSignal)
     // Signal is fresh — not yet aborted (timeout has not elapsed)
     expect(capture.signal?.aborted).toBe(false)
+  })
+})
+
+describe('发送重置密码验证码 / 请求体含用途', () => {
+  it('purpose: "reset_password" 时请求体含 purpose: "reset_password"', async () => {
+    let capturedBody: unknown
+    const fetchImpl = (_url: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
+      capturedBody = JSON.parse(init?.body as string) as unknown
+      return Promise.resolve(
+        new Response(JSON.stringify({ resendAfterSeconds: 60 }), { status: 200 }),
+      )
+    }
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl })
+    await api.sendCode({ email: 'a@b.co', purpose: 'reset_password' }, { clientIp: null })
+    expect(capturedBody).toEqual({ email: 'a@b.co', purpose: 'reset_password' })
+  })
+
+  it('purpose: "register" 时请求体含 purpose: "register"', async () => {
+    let capturedBody: unknown
+    const fetchImpl = (_url: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
+      capturedBody = JSON.parse(init?.body as string) as unknown
+      return Promise.resolve(
+        new Response(JSON.stringify({ resendAfterSeconds: 60 }), { status: 200 }),
+      )
+    }
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl })
+    await api.sendCode({ email: 'a@b.co', purpose: 'register' }, { clientIp: null })
+    expect(capturedBody).toEqual({ email: 'a@b.co', purpose: 'register' })
+  })
+})
+
+describe('认证请求来源限流 / 发送重置验证码与重置密码同样带上', () => {
+  const KEY = 'k'
+  const IP = '203.0.113.7'
+
+  function makeCapture(
+    opts: { serviceKey?: string | null } = {},
+    successBody: unknown = { resendAfterSeconds: 60 },
+  ) {
+    const captured: Array<Record<string, string>> = []
+    const fetchImpl = (_url: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
+      captured.push((init?.headers ?? {}) as Record<string, string>)
+      return Promise.resolve(new Response(JSON.stringify(successBody), { status: 200 }))
+    }
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', ...opts, fetchImpl })
+    return { api, captured }
+  }
+
+  it('sendCode(register)+serviceKey+clientIp 带两个头', async () => {
+    const { api, captured } = makeCapture({ serviceKey: KEY })
+    await api.sendCode({ email: 'a@b.co', purpose: 'register' }, { clientIp: IP })
+    expect(captured[0]?.['X-Service-Key']).toBe(KEY)
+    expect(captured[0]?.['X-Trusted-Client-IP']).toBe(IP)
+  })
+
+  it('sendCode(reset_password)+serviceKey+clientIp 带两个头', async () => {
+    const { api, captured } = makeCapture({ serviceKey: KEY })
+    await api.sendCode({ email: 'a@b.co', purpose: 'reset_password' }, { clientIp: IP })
+    expect(captured[0]?.['X-Service-Key']).toBe(KEY)
+    expect(captured[0]?.['X-Trusted-Client-IP']).toBe(IP)
+  })
+
+  it('resetPassword+serviceKey+clientIp 带两个头', async () => {
+    const { api, captured } = makeCapture({ serviceKey: KEY }, { success: true })
+    await api.resetPassword(
+      { email: 'a@b.co', code: '123456', newPassword: 'Abc12345' },
+      { clientIp: IP },
+    )
+    expect(captured[0]?.['X-Service-Key']).toBe(KEY)
+    expect(captured[0]?.['X-Trusted-Client-IP']).toBe(IP)
+  })
+
+  it('clientIp 为 null 时只带服务密钥', async () => {
+    const { api, captured } = makeCapture({ serviceKey: KEY }, { success: true })
+    await api.resetPassword(
+      { email: 'a@b.co', code: '123456', newPassword: 'Abc12345' },
+      { clientIp: null },
+    )
+    expect(captured[0]?.['X-Service-Key']).toBe(KEY)
+    expect(captured[0]?.['X-Trusted-Client-IP']).toBeUndefined()
+  })
+
+  it('没有配置服务密钥时两个头都没有', async () => {
+    const { api, captured } = makeCapture({ serviceKey: null }, { success: true })
+    await api.resetPassword(
+      { email: 'a@b.co', code: '123456', newPassword: 'Abc12345' },
+      { clientIp: IP },
+    )
+    expect(captured[0]?.['X-Service-Key']).toBeUndefined()
+    expect(captured[0]?.['X-Trusted-Client-IP']).toBeUndefined()
+  })
+})
+
+describe('用验证码重置密码 / 提交的内容', () => {
+  it('POST /auth/password/reset，newPassword 逐字传递', async () => {
+    let capturedUrl: string | undefined
+    let capturedBody: unknown
+    const fetchImpl = (url: URL | RequestInfo, init?: RequestInit): Promise<Response> => {
+      capturedUrl = url.toString()
+      capturedBody = JSON.parse(init?.body as string) as unknown
+      return Promise.resolve(new Response(JSON.stringify({ success: true }), { status: 200 }))
+    }
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl })
+    await api.resetPassword(
+      { email: 'a@b.co', code: '123456', newPassword: ' Abc12345 ' },
+      { clientIp: null },
+    )
+    expect(capturedUrl).toBe('http://127.0.0.1:0/auth/password/reset')
+    expect(capturedBody).toEqual({ email: 'a@b.co', code: '123456', newPassword: ' Abc12345 ' })
+  })
+
+  it('200 + resetPasswordSample → { ok: true, value: { success: true } }', async () => {
+    const fetchImpl = (): Promise<Response> =>
+      Promise.resolve(new Response(JSON.stringify(resetPasswordSample), { status: 200 }))
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl })
+    const result = await api.resetPassword(
+      { email: 'a@b.co', code: '123456', newPassword: 'Abc12345' },
+      { clientIp: null },
+    )
+    expect(result).toEqual({ ok: true, value: { success: true } })
+  })
+
+  it('200 {} → ok: false，onContractMismatch 以 "resetPassword" 被调用', async () => {
+    const onContractMismatch = vi.fn()
+    const fetchImpl = (): Promise<Response> =>
+      Promise.resolve(new Response(JSON.stringify({}), { status: 200 }))
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl, onContractMismatch })
+    const result = await api.resetPassword(
+      { email: 'a@b.co', code: '123456', newPassword: 'Abc12345' },
+      { clientIp: null },
+    )
+    expect(result.ok).toBe(false)
+    expect(onContractMismatch).toHaveBeenCalledOnce()
+    expect(onContractMismatch).toHaveBeenCalledWith('resetPassword')
+  })
+
+  it('400 验证码错误或已过期 → error.kind === "business"，message 逐字相同', async () => {
+    const fetchImpl = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(JSON.stringify({ statusCode: 400, message: '验证码错误或已过期' }), {
+          status: 400,
+        }),
+      )
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl })
+    const result = await api.resetPassword(
+      { email: 'a@b.co', code: '123456', newPassword: 'Abc12345' },
+      { clientIp: null },
+    )
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.kind).toBe('business')
+      expect(result.error.message).toBe('验证码错误或已过期')
+    }
+  })
+
+  it('429 → rate_limited', async () => {
+    const fetchImpl = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(JSON.stringify({ statusCode: 429, message: '请求过于频繁' }), { status: 429 }),
+      )
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl })
+    const result = await api.resetPassword(
+      { email: 'a@b.co', code: '123456', newPassword: 'Abc12345' },
+      { clientIp: null },
+    )
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.kind).toBe('rate_limited')
+    }
+  })
+
+  it('500 → unavailable', async () => {
+    const fetchImpl = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(JSON.stringify({ statusCode: 500, message: 'Internal Server Error' }), {
+          status: 500,
+        }),
+      )
+    const api = createAuthApi({ baseUrl: 'http://127.0.0.1:0', fetchImpl })
+    const result = await api.resetPassword(
+      { email: 'a@b.co', code: '123456', newPassword: 'Abc12345' },
+      { clientIp: null },
+    )
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error.kind).toBe('unavailable')
+    }
   })
 })
 

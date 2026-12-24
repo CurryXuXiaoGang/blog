@@ -152,8 +152,52 @@ function extractScriptUrls(html: string): string[] {
   return [...new Set(urls)]
 }
 
+// ─── 重置密码的地址栏不含凭据 ─────────────────────────────────────────────────
+
+test('凭据不外泄 / 重置密码的地址栏不含凭据', async ({ page, stub }) => {
+  stub.seedUser({ email: 'alice@example.com', password: 'OldPass123' })
+  // Pre-issue the code so the reset submission succeeds.
+  stub.issueCode('alice@example.com', '123456', 'reset_password')
+
+  const visitedUrls: string[] = []
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) visitedUrls.push(frame.url())
+  })
+
+  // Send-code step.
+  await page.goto('/forgot-password')
+  await page.getByLabel('邮箱', { exact: true }).fill('alice@example.com')
+  await page.getByRole('button', { name: '获取验证码' }).click()
+  await expect(page.getByRole('button', { name: /秒后重发/ })).toBeVisible()
+
+  // Reset step.
+  await page.getByLabel('验证码', { exact: true }).fill('123456')
+  await page.getByLabel('新密码', { exact: true }).fill('Newpass123')
+  await page.getByRole('button', { name: '重置密码' }).click()
+  await expect(page).toHaveURL(/\/login\?reset=1/)
+
+  // Login with new password.
+  await page.getByLabel('邮箱').fill('alice@example.com')
+  await page.getByLabel('密码').fill('Newpass123')
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page).not.toHaveURL(/\/login/)
+
+  const allUrls = visitedUrls.join('\n')
+
+  // Credentials must not appear in any visited URL.
+  for (const credential of ['OldPass123', 'Newpass123', '123456']) {
+    expect(allUrls, `URL 含凭据「${credential}」`).not.toContain(credential)
+  }
+  // JWT-like patterns (ey…) must not appear.
+  expect(allUrls, 'URL 含 JWT 令牌片段').not.toMatch(/eyJ[A-Za-z0-9_-]{10,}/)
+  // /login?reset=1 must have been visited.
+  expect(allUrls, '必须经过 /login?reset=1').toContain('/login?reset=1')
+})
+
+// ─── 页面与脚本里没有服务密钥 ─────────────────────────────────────────────────
+
 test('凭据不外泄 / 页面与脚本里没有服务密钥', async ({ request }) => {
-  for (const path of ['/', '/login', '/register']) {
+  for (const path of ['/', '/login', '/register', '/forgot-password']) {
     const pageResponse = await request.get(path)
     const html = await pageResponse.text()
 

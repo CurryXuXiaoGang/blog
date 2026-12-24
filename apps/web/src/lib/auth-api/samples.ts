@@ -51,3 +51,8 @@ export const legalDocumentSample: { version: string; html: string } = {
 export const successSample: { success: true } = {
   success: true,
 }
+
+// Source: auth/auth.controller.ts (resetPassword)
+export const resetPasswordSample: { success: true } = {
+  success: true,
+}

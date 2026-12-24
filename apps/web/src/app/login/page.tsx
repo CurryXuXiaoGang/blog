@@ -29,8 +29,15 @@ export default async function LoginPage({ searchParams }: PageProps) {
     redirect(cleanNext)
   }
 
-  // Show login-required notice when user was redirected here with a real next path
-  const notice: 'login-required' | undefined = cleanNext !== '/' ? 'login-required' : undefined
+  const rawReset = typeof params['reset'] === 'string' ? params['reset'] : undefined
+  const isReset = rawReset === '1'
+
+  // password-reset takes precedence over login-required
+  const notice: 'login-required' | 'password-reset' | undefined = isReset
+    ? 'password-reset'
+    : cleanNext !== '/'
+      ? 'login-required'
+      : undefined
 
   return (
     <div>

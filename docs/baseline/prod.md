@@ -44,7 +44,7 @@ proposal 的 capability 名称优先取自这里；一个 capability 对应 `ope
 | 内容站 | `site-shell` | 站点外壳：导航、页脚、主题（跟随系统）、404 与错误页 |
 | 内容站 | `media` | 图片上传与托管 |
 | 运维 | `site-deployment` | 站点 `blog.curryxu.com` 的线上地址与 HTTPS、与「我的秘书」共用 ALB（不影响其正常访问）、一段式发布与镜像标签回滚、`curryxu-blog/auth-service-key` 密钥管理 |
-| 账号 | `account` | 注册、登录、会话、账号资料、数据导出与注销 |
+| 账号 | `account` | 注册、登录、重置密码、会话、账号资料、数据导出与注销 |
 | 工具 | `tool-hub` | 工具集的入口：工具列表、按角色显示、统一的权限与用量入口 |
 | 工具 | 各个工具 | 以工具的功能命名，例如 `vocab-trainer`（命名示例，不代表已确定要做） |
 | 工具 | 各个集成 | 命名为 `integration-<对象>`，例如 `integration-secretary`（命名示例） |

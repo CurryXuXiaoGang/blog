@@ -14,6 +14,7 @@ export type ApiError = {
 export type Result<T> = { ok: true; value: T } | { ok: false; error: ApiError }
 export type CallContext = { clientIp: string | null }
 export type LegalKind = 'terms' | 'privacy'
+export type SendCodePurpose = 'register' | 'reset_password'
 export type AuthOperation =
   | 'sendCode'
   | 'register'
@@ -24,11 +25,11 @@ export type AuthOperation =
   | 'legalDocument'
   | 'agree'
   | 'deleteAccount'
+  | 'resetPassword'
 
 export interface AuthApi {
-  // 请求体固定带 purpose: "register"
   sendCode(
-    input: { email: string },
+    input: { email: string; purpose: SendCodePurpose },
     ctx: CallContext,
   ): Promise<Result<{ resendAfterSeconds: number }>>
   register(
@@ -51,4 +52,8 @@ export interface AuthApi {
     ctx: CallContext,
   ): Promise<Result<{ success: true }>>
   deleteAccount(accessToken: string, ctx: CallContext): Promise<Result<{ success: true }>>
+  resetPassword(
+    input: { email: string; code: string; newPassword: string },
+    ctx: CallContext,
+  ): Promise<Result<{ success: true }>>
 }

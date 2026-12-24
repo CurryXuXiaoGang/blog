@@ -38,6 +38,7 @@ vi.mock('@/features/account/actions/login', () => ({
 import { redirect } from 'next/navigation'
 import { getSessionUser } from '@/lib/session'
 import type { CurrentUser } from '@/lib/auth-api'
+import { RESET_DONE_MESSAGE } from '@/features/account/reset-copy'
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -170,5 +171,51 @@ describe('SEO 与结构', () => {
     const element = await LoginPage({ searchParams: makeSearchParams({}) })
     const { getAllByRole } = render(element as React.ReactElement)
     expect(getAllByRole('heading', { level: 1 })).toHaveLength(1)
+  })
+})
+
+describe('重置成功后回到登录页 / 登录页 reset=1 时显示重置提示', () => {
+  it('reset=1 → 显示 RESET_DONE_MESSAGE，不显示「需要登录后才能访问该页面」', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({ status: 'anonymous' })
+
+    const LoginPage = (await import('./page')).default
+
+    const element = await LoginPage({ searchParams: makeSearchParams({ reset: '1' }) })
+    const { getByText, queryByText } = render(element as React.ReactElement)
+    expect(getByText(RESET_DONE_MESSAGE)).toBeInTheDocument()
+    expect(queryByText('需要登录后才能访问该页面')).toBeNull()
+  })
+
+  it('reset=1&next=/account → 仍只显示 RESET_DONE_MESSAGE，next 传给表单', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({ status: 'anonymous' })
+
+    const LoginPage = (await import('./page')).default
+
+    const element = await LoginPage({
+      searchParams: makeSearchParams({ reset: '1', next: '/account' }),
+    })
+    const { getByText, queryByText } = render(element as React.ReactElement)
+    expect(getByText(RESET_DONE_MESSAGE)).toBeInTheDocument()
+    expect(queryByText('需要登录后才能访问该页面')).toBeNull()
+  })
+
+  it('reset=yes → 不显示 RESET_DONE_MESSAGE', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({ status: 'anonymous' })
+
+    const LoginPage = (await import('./page')).default
+
+    const element = await LoginPage({ searchParams: makeSearchParams({ reset: 'yes' }) })
+    const { queryByText } = render(element as React.ReactElement)
+    expect(queryByText(RESET_DONE_MESSAGE)).toBeNull()
+  })
+
+  it('reset 缺失 → 不显示 RESET_DONE_MESSAGE', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue({ status: 'anonymous' })
+
+    const LoginPage = (await import('./page')).default
+
+    const element = await LoginPage({ searchParams: makeSearchParams({}) })
+    const { queryByText } = render(element as React.ReactElement)
+    expect(queryByText(RESET_DONE_MESSAGE)).toBeNull()
   })
 })

@@ -201,3 +201,53 @@ test.describe('注销流程的可访问性与小屏表现 / 深色外观下的�
     await assertAxe(page, '/account 注销确认与失败提示 深色')
   })
 })
+
+// ─── 重置页的可访问性与外观 / 浅色外观下的对比度 ─────────────────────────────
+
+test.describe('重置页的可访问性与外观 / 浅色外观下的对比度', () => {
+  test.use({ colorScheme: 'light' })
+
+  test('/forgot-password（带提示）', async ({ page, stub }) => {
+    stub.failNext('sendCode', {
+      status: 429,
+      body: { statusCode: 429, message: '发送太频繁，请 40 秒后再试', retryAfterSeconds: 40 },
+    })
+    await page.goto('/forgot-password')
+    await page.getByLabel('邮箱').fill('alice@example.com')
+    await page.getByRole('button', { name: '获取验证码' }).click()
+    await expect(page.locator('main').getByRole('alert')).toBeVisible()
+    await assertPageProps(page, LIGHT_BG, '/forgot-password 浅色')
+    await assertAxe(page, '/forgot-password 浅色')
+  })
+
+  test('/login?reset=1（重置成功提示在两种外观下的对比度）', async ({ page }) => {
+    await page.goto('/login?reset=1')
+    await expect(page.getByText('密码已重置，请用新密码登录')).toBeVisible()
+    await assertAxe(page, '/login?reset=1 浅色')
+  })
+})
+
+// ─── 重置页的可访问性与外观 / 深色外观下的对比度 ─────────────────────────────
+
+test.describe('重置页的可访问性与外观 / 深色外观下的对比度', () => {
+  test.use({ colorScheme: 'dark' })
+
+  test('/forgot-password（带提示）', async ({ page, stub }) => {
+    stub.failNext('sendCode', {
+      status: 429,
+      body: { statusCode: 429, message: '发送太频繁，请 40 秒后再试', retryAfterSeconds: 40 },
+    })
+    await page.goto('/forgot-password')
+    await page.getByLabel('邮箱').fill('alice@example.com')
+    await page.getByRole('button', { name: '获取验证码' }).click()
+    await expect(page.locator('main').getByRole('alert')).toBeVisible()
+    await assertPageProps(page, DARK_BG, '/forgot-password 深色')
+    await assertAxe(page, '/forgot-password 深色')
+  })
+
+  test('/login?reset=1（重置成功提示在两种外观下的对比度）', async ({ page }) => {
+    await page.goto('/login?reset=1')
+    await expect(page.getByText('密码已重置，请用新密码登录')).toBeVisible()
+    await assertAxe(page, '/login?reset=1 深色')
+  })
+})

@@ -449,6 +449,48 @@ test.describe('协议提示在小屏上可见', () => {
   })
 })
 
+// ─── 验证码前后的空白被去掉 ──────────────────────────────────────────────────
+test('验证码前后的空白被去掉 / 注册页的验证码前后空白被去掉', async ({ page, stub }) => {
+  stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+  stub.issueCode('alice@example.com', '123456')
+
+  await page.goto(REGISTER_PATH)
+  await page.getByRole('checkbox').click()
+  await page.getByLabel('邮箱').fill('alice@example.com')
+  // Code with leading and trailing spaces
+  await page.getByLabel('验证码').fill(' 123456 ')
+  await page.getByLabel('昵称').fill('小艾')
+  await page.getByLabel('密码').fill('Abc12345!')
+  await page.getByRole('button', { name: '注册并登录' }).click()
+
+  // Should succeed
+  await expect(page).toHaveURL('/')
+
+  // Stub must have received trimmed code
+  const registerReq = stub.requests.find((r) => r.op === 'register')
+  expect(registerReq).toBeDefined()
+  expect((registerReq!.body as Record<string, unknown>)['code']).toBe('123456')
+})
+
+test('验证码前后的空白被去掉 / 只有空白的验证码不合格', async ({ page, stub }) => {
+  stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+  stub.issueCode('alice@example.com', '123456')
+
+  await page.goto(REGISTER_PATH)
+  await page.getByRole('checkbox').click()
+  await page.getByLabel('邮箱').fill('alice@example.com')
+  await page.getByLabel('验证码').fill('      ')
+  await page.getByLabel('昵称').fill('小艾')
+  await page.getByLabel('密码').fill('Abc12345!')
+  await page.getByRole('button', { name: '注册并登录' }).click()
+
+  // Should show code error
+  await expect(page.locator('main')).toContainText('请输入邮箱收到的 6 位验证码')
+
+  // No register request was made
+  expect(stub.requests).toHaveLength(0)
+})
+
 // ─── 认证服务拒绝昵称时就地提示：改正后重新提交 ──────────────────────────────
 test('认证服务拒绝昵称时就地提示 / 改正昵称后重新提交', async ({ page, stub }) => {
   stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })

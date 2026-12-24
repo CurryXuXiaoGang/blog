@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { sanitizeNextPath } from './next-path'
+import { sanitizeNextPath, resetLoginPath } from './next-path'
 
 describe('登录后的去向 / sanitizeNextPath', () => {
   it('以单个斜杠开头的站内路径原样返回', () => {
@@ -57,5 +57,23 @@ describe('登录后的去向 / sanitizeNextPath', () => {
   it('513 个字符的路径返回 "/"', () => {
     const p = '/' + 'a'.repeat(512)
     expect(sanitizeNextPath(p)).toBe('/')
+  })
+})
+
+describe('重置成功后回到登录页 / resetLoginPath', () => {
+  it('缺失时返回 /login?reset=1', () => {
+    expect(resetLoginPath(undefined)).toBe('/login?reset=1')
+  })
+
+  it('"/" 时返回 /login?reset=1', () => {
+    expect(resetLoginPath('/')).toBe('/login?reset=1')
+  })
+
+  it('"/account" 时返回 /login?reset=1&next=%2Faccount', () => {
+    expect(resetLoginPath('/account')).toBe('/login?reset=1&next=%2Faccount')
+  })
+
+  it('"//evil.example" 时返回 /login?reset=1', () => {
+    expect(resetLoginPath('//evil.example')).toBe('/login?reset=1')
   })
 })

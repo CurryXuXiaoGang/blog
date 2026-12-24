@@ -50,6 +50,17 @@
   outline-offset: var(--focus-ring-offset);
 }
 
+/* ─── Action group: code row + prompt slot (vertical stack) ─────────────── */
+
+.actionGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  /* Why: scrollIntoView aligns the group edge to the viewport edge; scroll-margin-block
+     keeps the group away from the edge so the full prompt stays in view on small screens. */
+  scroll-margin-block: var(--space-3);
+}
+
 /* ─── Code row (input + secondary button side by side) ──────────────────── */
 
 .codeRow {
@@ -79,7 +90,7 @@
   transition: background var(--motion-fast) var(--ease-standard);
 }
 
-.getCodeButton:hover:not(:disabled) {
+.getCodeButton:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--surface-warm);
 }
 
@@ -88,7 +99,9 @@
   outline-offset: var(--focus-ring-offset);
 }
 
-.getCodeButton:disabled {
+/* Why: the reset page uses aria-disabled so the button keeps focus during the cooldown. */
+.getCodeButton:disabled,
+.getCodeButton[aria-disabled='true'] {
   color: var(--muted);
   cursor: not-allowed;
 }
@@ -134,6 +147,15 @@
   padding: var(--space-2) var(--space-3);
   background: var(--success-soft, transparent);
   border-radius: var(--radius-md);
+}
+
+/* ─── Forgot-password entry below submit button ─────────────────────────── */
+
+.forgotEntry {
+  font-size: var(--text-sm);
+  color: var(--accent-text);
+  margin-top: var(--space-1);
+  display: block;
 }
 
 /* ─── Register entry below login form ───────────────────────────────────── */

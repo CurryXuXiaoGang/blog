@@ -115,3 +115,88 @@ test('认证请求来源限流 / 续期与取当前用户不带服务密钥', as
     ).toBeUndefined()
   }
 })
+
+// ─── 发送重置验证码与重置密码同样带上 ────────────────────────────────────────────
+
+test('认证请求来源限流 / 发送重置验证码与重置密码同样带上', async ({ page, stub }) => {
+  stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!' })
+  // Pre-issue the reset code so the submit step succeeds after sendCode.
+  stub.issueCode('alice@example.com', '123456', 'reset_password')
+
+  // Two-entry XFF: trusted proxy adds 203.0.113.7; visitor-supplied 198.51.100.9 is ignored.
+  await page.setExtraHTTPHeaders({ 'X-Forwarded-For': '198.51.100.9, 203.0.113.7' })
+
+  await page.goto('/forgot-password')
+  await page.getByLabel('邮箱', { exact: true }).fill('alice@example.com')
+  await page.getByRole('button', { name: '获取验证码' }).click()
+  // Wait for sendCode to complete (cooldown button appears).
+  await expect(page.getByRole('button', { name: /秒后重发/ })).toBeVisible()
+
+  await page.getByLabel('验证码', { exact: true }).fill('123456')
+  await page.getByLabel('新密码', { exact: true }).fill('Newpass123')
+  await page.getByRole('button', { name: '重置密码' }).click()
+  await expect(page).toHaveURL(/\/login\?reset=1/)
+
+  // Both sendCode and resetPassword must carry the service key and the trusted client IP.
+  for (const op of ['sendCode', 'resetPassword'] as const) {
+    const req = stub.requests.find((r) => r.op === op)
+    expect(req, `${op} request must reach the stub`).toBeDefined()
+    expect(req!.headers['x-service-key'], `${op}: x-service-key`).toBe(E2E_SERVICE_KEY)
+    expect(req!.headers['x-trusted-client-ip'], `${op}: x-trusted-client-ip`).toBe('203.0.113.7')
+  }
+})
+
+// ─── 重置页发送验证码超出限额时的提示 ─────────────────────────────────────────
+
+test('认证请求来源限流 / 重置页发送验证码超出限额时的提示', async ({ page, stub }) => {
+  stub.failNext('sendCode', {
+    status: 429,
+    body: { statusCode: 429, message: 'ThrottlerException: Too Many Requests' },
+  })
+
+  await page.goto('/forgot-password')
+  await page.getByLabel('邮箱', { exact: true }).fill('alice@example.com')
+  await page.getByRole('button', { name: '获取验证码' }).click()
+
+  // Error appears directly below the code row (the sendCode prompt slot).
+  const alert = page.locator('main').getByRole('alert')
+  await expect(alert).toHaveCount(1)
+  await expect(alert).toContainText('操作太频繁，请稍后再试')
+
+  // Email input preserved.
+  await expect(page.getByLabel('邮箱', { exact: true })).toHaveValue('alice@example.com')
+  // Button did not enter cooldown — can be clicked again.
+  await expect(page.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+  // Address unchanged.
+  await expect(page).toHaveURL('/forgot-password')
+})
+
+// ─── 重置页提交超出限额时的提示 ───────────────────────────────────────────────
+
+test('认证请求来源限流 / 重置页提交超出限额时的提示', async ({ page, stub }) => {
+  stub.failNext('resetPassword', {
+    status: 429,
+    body: { statusCode: 429, message: 'ThrottlerException: Too Many Requests' },
+  })
+
+  await page.goto('/forgot-password')
+  await page.getByLabel('邮箱', { exact: true }).fill('alice@example.com')
+  await page.getByLabel('验证码', { exact: true }).fill('123456')
+  await page.getByLabel('新密码', { exact: true }).fill('Newpass123')
+  await page.getByRole('button', { name: '重置密码' }).click()
+
+  // Error appears directly above the submit button (the resetFailure prompt slot).
+  const alert = page.locator('main').getByRole('alert')
+  await expect(alert).toHaveCount(1)
+  await expect(alert).toContainText('操作太频繁，请稍后再试')
+
+  // All inputs preserved.
+  await expect(page.getByLabel('邮箱', { exact: true })).toHaveValue('alice@example.com')
+  await expect(page.getByLabel('验证码', { exact: true })).toHaveValue('123456')
+  await expect(page.getByLabel('新密码', { exact: true })).toHaveValue('Newpass123')
+
+  // Address unchanged.
+  await expect(page).toHaveURL('/forgot-password')
+  // Submit button re-enabled after the action returned.
+  await expect(page.getByRole('button', { name: '重置密码' })).not.toBeDisabled()
+})

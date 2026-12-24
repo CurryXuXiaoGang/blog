@@ -8,6 +8,7 @@ export type {
   Result,
   CallContext,
   LegalKind,
+  SendCodePurpose,
   AuthOperation,
   AuthApi,
 } from './types'

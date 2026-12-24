@@ -338,6 +338,63 @@ test('注销流程的可访问性与小屏表现 / 失败提示会被读屏朗�
   await expect(page.getByRole('alert').filter({ hasText: '注销失败，请稍后重试' })).toBeVisible()
 })
 
+// ─── 重置页的可访问性与外观：只用键盘完成重置 ─────────────────────────────────
+
+test('重置页的可访问性与外观 / 只用键盘完成重置', async ({ page, stub }) => {
+  stub.seedUser({ email: 'alice@example.com', password: 'Abc12345!', nickname: 'alice' })
+  stub.issueCode('alice@example.com', '123456', 'reset_password')
+
+  await page.goto('/forgot-password')
+
+  const emailInput = page.getByLabel('邮箱')
+  const codeInput = page.getByLabel('验证码')
+  const getCodeBtn = page.getByRole('button', { name: '获取验证码' })
+  const newPasswordInput = page.getByLabel('新密码')
+  const toggleBtn = page.getByRole('button', { name: /显示密码|隐藏密码/ })
+  const submitBtn = page.getByRole('button', { name: '重置密码' })
+
+  // Tab from page start to email input, then fill
+  const emailFocused = await tabUntilFocused(page, emailInput)
+  expect(emailFocused, '邮箱输入框应在12次Tab内获得焦点').toBe(true)
+  await page.keyboard.type('alice@example.com')
+
+  // Tab to 验证码 input
+  await page.keyboard.press('Tab')
+  await expect(codeInput).toBeFocused()
+  await expect(codeInput).toHaveCSS('outline-style', 'solid')
+  await expect(codeInput).toHaveCSS('outline-width', '2px')
+  await page.keyboard.type('123456')
+
+  // Tab to 获取验证码 button
+  await page.keyboard.press('Tab')
+  await expect(getCodeBtn).toBeFocused()
+  await expect(getCodeBtn).toHaveCSS('outline-style', 'solid')
+  await expect(getCodeBtn).toHaveCSS('outline-width', '2px')
+
+  // Tab to 新密码 input
+  await page.keyboard.press('Tab')
+  await expect(newPasswordInput).toBeFocused()
+  await expect(newPasswordInput).toHaveCSS('outline-style', 'solid')
+  await expect(newPasswordInput).toHaveCSS('outline-width', '2px')
+  await page.keyboard.type('Newpass123')
+
+  // Tab to 显示密码 toggle button
+  await page.keyboard.press('Tab')
+  await expect(toggleBtn).toBeFocused()
+  await expect(toggleBtn).toHaveCSS('outline-style', 'solid')
+  await expect(toggleBtn).toHaveCSS('outline-width', '2px')
+
+  // Tab to 重置密码 submit button
+  await page.keyboard.press('Tab')
+  await expect(submitBtn).toBeFocused()
+  await expect(submitBtn).toHaveCSS('outline-style', 'solid')
+  await expect(submitBtn).toHaveCSS('outline-width', '2px')
+
+  // Enter to submit; expect redirect to /login?reset=1
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/login?reset=1')
+})
+
 test('注销流程的可访问性与小屏表现 / 成功提示会被读屏朗读', async ({ page, stub }) => {
   await loginAs(page, stub)
   await page.goto('/account')

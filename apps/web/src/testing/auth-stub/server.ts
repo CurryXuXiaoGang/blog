@@ -1,7 +1,8 @@
 // Real HTTP auth stub — implements the mysecretary API shape for tests.
 // Cooldown/rate-limit counting is NOT simulated; use failNext/failAll to inject those responses.
+// Basis: 2026-12-24 read-only check of mysecretary auth.controller.ts / auth.service.ts / verification-code.service.ts.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import type { AuthTokens } from '@/lib/auth-api/types'
+import type { AuthTokens, SendCodePurpose } from '@/lib/auth-api/types'
 import {
   createState,
   stubSeedUser,
@@ -10,6 +11,7 @@ import {
   stubValidateToken,
   stubDeleteUser,
   stubGetFault,
+  stubSetPassword,
   normalizeEmail,
   type StubOp,
   type StubFault,
@@ -30,7 +32,7 @@ export type AuthStub = {
   baseUrl: string
   requests: StubRequest[]
   seedUser(user: { email: string; password: string; nickname?: string }): void
-  issueCode(email: string, code: string): void
+  issueCode(email: string, code: string, purpose?: SendCodePurpose): void
   mintTokens(email: string, ttl?: { accessSec?: number; refreshSec?: number }): AuthTokens
   failNext(op: StubOp, fault: StubFault): void
   failAll(op: StubOp, fault: StubFault | null): void
@@ -132,6 +134,7 @@ export async function startAuthStub(options?: {
     else if (method === 'GET' && url === '/api/legal/terms') op = 'legalTerms'
     else if (method === 'GET' && url === '/api/legal/privacy') op = 'legalPrivacy'
     else if (method === 'POST' && url === '/api/legal/agree') op = 'agree'
+    else if (method === 'POST' && url === '/api/auth/password/reset') op = 'resetPassword'
 
     // Notify CLI listener before the 404 guard so all requests are visible
     options?.onRequest?.({ op, url, method, headers })
@@ -171,14 +174,26 @@ export async function startAuthStub(options?: {
     if (op === 'sendCode') {
       const b = body as Record<string, unknown>
       const email = normalizeEmail(b['email'])
-      const existing = state.users.get(email)
-      if (existing) {
-        json(res, 409, { statusCode: 409, message: '该邮箱已注册' })
+      const purpose = String(b['purpose'] ?? '')
+      if (purpose !== 'register' && purpose !== 'reset_password') {
+        json(res, 400, { statusCode: 400, message: 'purpose 无效' })
         return
       }
-      // fixedCode: pre-issue the code so the register step works without calling issueCode
-      if (options?.fixedCode) {
-        stubIssueCode(state, email, options.fixedCode)
+      if (purpose === 'register') {
+        const existing = state.users.get(email)
+        if (existing) {
+          json(res, 409, { statusCode: 409, message: '该邮箱已注册' })
+          return
+        }
+        // fixedCode: pre-issue so the register step works without calling issueCode
+        if (options?.fixedCode) {
+          stubIssueCode(state, email, options.fixedCode, 'register')
+        }
+      } else {
+        // reset_password: same 200 for registered and unregistered; only record code for registered
+        if (state.users.get(email) && options?.fixedCode) {
+          stubIssueCode(state, email, options.fixedCode, 'reset_password')
+        }
       }
       json(res, 200, { resendAfterSeconds: 60 })
       return
@@ -207,7 +222,8 @@ export async function startAuthStub(options?: {
         return
       }
 
-      const expectedCode = state.codes.get(email)
+      const registerCodeKey = `register:${email}`
+      const expectedCode = state.codes.get(registerCodeKey)
       // fixedCode: also accept the fixed code directly (register without prior sendCode)
       const codeOk =
         (expectedCode !== undefined && expectedCode === code) ||
@@ -218,7 +234,7 @@ export async function startAuthStub(options?: {
       }
 
       // Remove used code
-      state.codes.delete(email)
+      state.codes.delete(registerCodeKey)
 
       const id = `stub-${email}`
       state.users.set(email, { email, password, nickname, id })
@@ -354,6 +370,31 @@ export async function startAuthStub(options?: {
       return
     }
 
+    if (op === 'resetPassword') {
+      const b = body as Record<string, unknown>
+      const email = normalizeEmail(b['email'])
+      const code = String(b['code'] ?? '')
+      const newPassword = String(b['newPassword'] ?? '')
+
+      const pwError = validatePassword(newPassword)
+      if (pwError) {
+        json(res, 400, { statusCode: 400, message: pwError })
+        return
+      }
+
+      const resetCodeKey = `reset_password:${email}`
+      const expectedCode = state.codes.get(resetCodeKey)
+      if (expectedCode === undefined || expectedCode !== code) {
+        json(res, 400, { statusCode: 400, message: '验证码错误或已过期' })
+        return
+      }
+
+      state.codes.delete(resetCodeKey)
+      stubSetPassword(state, email, newPassword)
+      json(res, 200, { success: true })
+      return
+    }
+
     json(res, 404, { statusCode: 404, message: 'Not Found' })
   }
 
@@ -381,8 +422,8 @@ export async function startAuthStub(options?: {
     seedUser(user) {
       stubSeedUser(state, user)
     },
-    issueCode(email, code) {
-      stubIssueCode(state, email, code)
+    issueCode(email, code, purpose) {
+      stubIssueCode(state, email, code, purpose)
     },
     mintTokens(email, ttl) {
       return stubMintTokens(state, email, ttl)

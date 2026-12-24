@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { startAuthStub } from './server'
 import type { AuthStub } from './server'
+import type { SendCodePurpose } from '@/lib/auth-api/types'
 
 let stub: AuthStub
 
@@ -444,6 +445,242 @@ describe('deleteAccount / 注销账号', () => {
 
     expect(elapsed).toBeLessThan(2000)
     expect(res2.status).toBe(200)
+  })
+})
+
+describe('重置流程不泄露邮箱是否已注册 / 替身', () => {
+  it('reset_password 用途，已注册邮箱发码返回 200 {resendAfterSeconds:60}', async () => {
+    stub.seedUser({ email: 'reg-reset@example.com', password: 'Password1!' })
+    const res = await post('/auth/email/send-code', {
+      email: 'reg-reset@example.com',
+      purpose: 'reset_password' satisfies SendCodePurpose,
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as unknown
+    expect(body).toMatchObject({ resendAfterSeconds: 60 })
+  })
+
+  it('reset_password 用途，未注册邮箱发码同样返回 200 {resendAfterSeconds:60}', async () => {
+    const res = await post('/auth/email/send-code', {
+      email: 'unreg-reset@example.com',
+      purpose: 'reset_password' satisfies SendCodePurpose,
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as unknown
+    expect(body).toMatchObject({ resendAfterSeconds: 60 })
+  })
+
+  it('register 用途对已注册邮箱仍返回 409', async () => {
+    stub.seedUser({ email: 'known3@example.com', password: 'Password1!' })
+    const res = await post('/auth/email/send-code', {
+      email: 'known3@example.com',
+      purpose: 'register' satisfies SendCodePurpose,
+    })
+    expect(res.status).toBe(409)
+  })
+
+  it('未注册邮箱 reset_password 发码后，任意验证码重置得 400 验证码错误或已过期', async () => {
+    await post('/auth/email/send-code', {
+      email: 'unreg-code@example.com',
+      purpose: 'reset_password' satisfies SendCodePurpose,
+    })
+    const res = await post('/auth/password/reset', {
+      email: 'unreg-code@example.com',
+      code: 'anythingcode',
+      newPassword: 'NewPass1!',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { statusCode: number; message: string }
+    expect(body).toMatchObject({ statusCode: 400, message: '验证码错误或已过期' })
+  })
+
+  it('已注册邮箱验证码错误重置与未注册邮箱错误响应体逐字相同', async () => {
+    stub.seedUser({ email: 'wrongcode2@example.com', password: 'Password1!' })
+    stub.issueCode('wrongcode2@example.com', '111111', 'reset_password')
+    const resRegistered = await post('/auth/password/reset', {
+      email: 'wrongcode2@example.com',
+      code: '999999',
+      newPassword: 'NewPass1!',
+    })
+    const resUnreg = await post('/auth/password/reset', {
+      email: 'unreg-match@example.com',
+      code: '999999',
+      newPassword: 'NewPass1!',
+    })
+    expect(resRegistered.status).toBe(400)
+    expect(resUnreg.status).toBe(400)
+    const bodyReg = (await resRegistered.json()) as unknown
+    const bodyUnreg = (await resUnreg.json()) as unknown
+    expect(bodyReg).toEqual(bodyUnreg)
+  })
+})
+
+describe('用验证码重置密码 / 替身行为', () => {
+  it('密码规则先于验证码：abc1234 加错误验证码得 400 密码至少需要 8 位', async () => {
+    stub.seedUser({ email: 'pwfirst@example.com', password: 'Password1!' })
+    stub.issueCode('pwfirst@example.com', '123456', 'reset_password')
+    const res = await post('/auth/password/reset', {
+      email: 'pwfirst@example.com',
+      code: 'wrongcode',
+      newPassword: 'abc1234',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message: string }
+    expect(body.message).toBe('密码至少需要 8 位')
+  })
+
+  it('issueCode(email, code, reset_password) 后正确验证码得 200 {success:true}', async () => {
+    stub.seedUser({ email: 'resetok@example.com', password: 'Password1!' })
+    stub.issueCode('resetok@example.com', '123456', 'reset_password')
+    const res = await post('/auth/password/reset', {
+      email: 'resetok@example.com',
+      code: '123456',
+      newPassword: 'NewPass123!',
+    })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as unknown
+    expect(body).toMatchObject({ success: true })
+  })
+
+  it('同一验证码再用得 400 验证码错误或已过期', async () => {
+    stub.seedUser({ email: 'resetonce@example.com', password: 'Password1!' })
+    stub.issueCode('resetonce@example.com', '654321', 'reset_password')
+    await post('/auth/password/reset', {
+      email: 'resetonce@example.com',
+      code: '654321',
+      newPassword: 'NewPass123!',
+    })
+    const res2 = await post('/auth/password/reset', {
+      email: 'resetonce@example.com',
+      code: '654321',
+      newPassword: 'NewPass456!',
+    })
+    expect(res2.status).toBe(400)
+    const body2 = (await res2.json()) as { message: string }
+    expect(body2.message).toBe('验证码错误或已过期')
+  })
+
+  it('fixedCode 时发码即记码，只对已注册邮箱生效', async () => {
+    const fixedStub = await startAuthStub({ fixedCode: '123456' })
+    try {
+      fixedStub.seedUser({ email: 'fixed@example.com', password: 'Password1!' })
+      await fetch(`${fixedStub.baseUrl}/auth/email/send-code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'fixed@example.com', purpose: 'reset_password' }),
+      })
+      const resReg = await fetch(`${fixedStub.baseUrl}/auth/password/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'fixed@example.com',
+          code: '123456',
+          newPassword: 'NewPass123!',
+        }),
+      })
+      expect(resReg.status).toBe(200)
+
+      await fetch(`${fixedStub.baseUrl}/auth/email/send-code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'unreg2@example.com', purpose: 'reset_password' }),
+      })
+      const resUnreg = await fetch(`${fixedStub.baseUrl}/auth/password/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'unreg2@example.com',
+          code: '123456',
+          newPassword: 'NewPass123!',
+        }),
+      })
+      expect(resUnreg.status).toBe(400)
+    } finally {
+      await fixedStub.close()
+    }
+  })
+
+  it('register 用途验证码不能用来重置密码', async () => {
+    stub.seedUser({ email: 'wrongpurpose@example.com', password: 'Password1!' })
+    stub.issueCode('wrongpurpose@example.com', '999888', 'register')
+    const res = await post('/auth/password/reset', {
+      email: 'wrongpurpose@example.com',
+      code: '999888',
+      newPassword: 'NewPass123!',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message: string }
+    expect(body.message).toBe('验证码错误或已过期')
+  })
+
+  it('reset_password 用途验证码不能用来注册', async () => {
+    stub.issueCode('crosspur@example.com', '555444', 'reset_password')
+    const res = await post('/auth/register', {
+      email: 'crosspur@example.com',
+      code: '555444',
+      password: 'Password1!',
+      nickname: '小艾',
+    })
+    expect(res.status).toBe(400)
+    const body = (await res.json()) as { message: string }
+    expect(body.message).toBe('验证码错误或已过期')
+  })
+})
+
+describe('重置成功后回到登录页 / 新密码生效且旧密码失效（替身）', () => {
+  it('重置后用旧密码登录 401 邮箱或密码错误', async () => {
+    stub.seedUser({ email: 'oldpw@example.com', password: 'OldPass1!' })
+    stub.issueCode('oldpw@example.com', '123456', 'reset_password')
+    await post('/auth/password/reset', {
+      email: 'oldpw@example.com',
+      code: '123456',
+      newPassword: 'NewPass1!',
+    })
+    const res = await post('/auth/login', { email: 'oldpw@example.com', password: 'OldPass1!' })
+    expect(res.status).toBe(401)
+    const body = (await res.json()) as { message: string }
+    expect(body.message).toBe('邮箱或密码错误')
+  })
+
+  it('重置后用新密码登录 200', async () => {
+    stub.seedUser({ email: 'newpw@example.com', password: 'OldPass1!' })
+    stub.issueCode('newpw@example.com', '123456', 'reset_password')
+    await post('/auth/password/reset', {
+      email: 'newpw@example.com',
+      code: '123456',
+      newPassword: 'NewPass1!',
+    })
+    const res = await post('/auth/login', { email: 'newpw@example.com', password: 'NewPass1!' })
+    expect(res.status).toBe(200)
+  })
+
+  it('重置前签发的令牌重置后得 401', async () => {
+    stub.seedUser({ email: 'token@example.com', password: 'OldPass1!' })
+    const tokens = stub.mintTokens('token@example.com')
+    stub.issueCode('token@example.com', '123456', 'reset_password')
+    await post('/auth/password/reset', {
+      email: 'token@example.com',
+      code: '123456',
+      newPassword: 'NewPass1!',
+    })
+    const res = await get('/users/me', { Authorization: `Bearer ${tokens.accessToken}` })
+    expect(res.status).toBe(401)
+  })
+})
+
+describe('请求记录 / resetPassword', () => {
+  it('重置请求的 stub.requests 项含 op: resetPassword、请求头与请求体', async () => {
+    stub.seedUser({ email: 'reclog@example.com', password: 'Password1!' })
+    stub.issueCode('reclog@example.com', '123456', 'reset_password')
+    await post(
+      '/auth/password/reset',
+      { email: 'reclog@example.com', code: '123456', newPassword: 'NewPass1!' },
+      { 'X-Custom-Header': 'track-me' },
+    )
+    const req = stub.requests.find((r) => r.op === 'resetPassword')
+    expect(req).toBeDefined()
+    expect(req?.headers['x-custom-header']).toBe('track-me')
+    expect(req?.body).toMatchObject({ email: 'reclog@example.com', code: '123456' })
   })
 })
 

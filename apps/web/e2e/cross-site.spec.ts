@@ -85,3 +85,31 @@ test('跨站写请求被拒绝 / 跨站注销账号请求', async ({ page, stub 
   await page.goto('/account')
   await expect(page.locator('main')).toContainText('alice')
 })
+
+// ─── 跨站重置密码请求 ──────────────────────────────────────────────────────────
+
+test('跨站写请求被拒绝 / 跨站重置密码请求', async ({ page, stub }) => {
+  stub.seedUser({ email: 'alice@example.com', password: 'abc12345' })
+
+  // Send a cross-site POST to /forgot-password — the origin gate must reject it before
+  // any action runs, so the password is never changed.
+  const response = await page.context().request.fetch('/forgot-password', {
+    method: 'POST',
+    headers: {
+      Origin: 'https://evil.example',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    data: '',
+  })
+
+  expect(response.status(), '跨站重置请求必须被 403 拒绝').toBe(403)
+  expect(response.headers()['set-cookie'], '跨站请求不得有 Set-Cookie').toBeUndefined()
+  expect(stub.requests, '认证服务不应收到任何请求').toHaveLength(0)
+
+  // Original password still works — the cross-site request did not change it.
+  await page.goto('/login')
+  await page.getByLabel('邮箱').fill('alice@example.com')
+  await page.getByLabel('密码').fill('abc12345')
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page).not.toHaveURL('/login')
+})

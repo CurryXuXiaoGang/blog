@@ -30,7 +30,7 @@ export async function sendCodeAction(input: {
 
   const ctx = await getCallContext()
   const api = getAuthApi()
-  const result = await api.sendCode({ email: input.email.trim() }, ctx)
+  const result = await api.sendCode({ email: input.email.trim(), purpose: 'register' }, ctx)
 
   if (!result.ok) {
     // 409 → email already registered

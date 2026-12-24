@@ -6,7 +6,7 @@ import { writeSession } from '@/lib/session'
 import { getServerConfig } from '@/lib/config/env'
 import { getNextCookieJar, getCallContext, rejectIfCrossSite } from '@/lib/session/next'
 import { sanitizeNextPath } from '@/features/account/next-path'
-import { normalizeNickname, validateRegister } from '@/features/account/validation'
+import { normalizeCode, normalizeNickname, validateRegister } from '@/features/account/validation'
 import { getServerLogger } from '@/lib/logging/server-logger'
 import { recordConsent } from './consent'
 import type { FormFailure } from '@/features/account/types'
@@ -46,7 +46,7 @@ export async function registerAction(input: {
   const registerResult = await api.register(
     {
       email: input.email.trim(),
-      code: input.code,
+      code: normalizeCode(input.code),
       password: input.password,
       nickname: normalizeNickname(input.nickname),
     },

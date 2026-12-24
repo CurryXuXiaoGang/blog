@@ -20,3 +20,9 @@ export function sanitizeNextPath(raw: string | null | undefined): string {
 
   return raw
 }
+
+export function resetLoginPath(next?: string): string {
+  const clean = sanitizeNextPath(next)
+  if (clean === '/') return '/login?reset=1'
+  return `/login?reset=1&next=${encodeURIComponent(clean)}`
+}

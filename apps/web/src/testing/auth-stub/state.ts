@@ -1,5 +1,5 @@
 // In-memory state for the auth stub server
-import type { AuthTokens } from '@/lib/auth-api/types'
+import type { AuthTokens, SendCodePurpose } from '@/lib/auth-api/types'
 
 export type StubOp =
   | 'sendCode'
@@ -12,6 +12,7 @@ export type StubOp =
   | 'legalPrivacy'
   | 'agree'
   | 'deleteAccount'
+  | 'resetPassword'
 
 export type StubFault = { status: number; body?: unknown } | { network: true } | { delayMs: number }
 
@@ -43,7 +44,7 @@ export type StubToken = {
 
 export type StubState = {
   users: Map<string, StubUser>
-  codes: Map<string, string> // email -> code
+  codes: Map<string, string> // '${purpose}:${email}' -> code
   tokens: Map<string, StubToken> // token string -> payload
   generation: number // incremented on revokeAll
   legal: StubLegal | null
@@ -107,8 +108,26 @@ export function stubSeedUser(
   })
 }
 
-export function stubIssueCode(state: StubState, email: string, code: string): void {
-  state.codes.set(normalizeEmail(email), code)
+export function stubIssueCode(
+  state: StubState,
+  email: string,
+  code: string,
+  purpose: SendCodePurpose = 'register',
+): void {
+  state.codes.set(`${purpose}:${normalizeEmail(email)}`, code)
+}
+
+export function stubSetPassword(state: StubState, email: string, password: string): void {
+  const normalEmail = normalizeEmail(email)
+  const user = state.users.get(normalEmail)
+  if (!user) return
+  user.password = password
+  // invalidate all tokens for this email so pre-reset tokens stop working
+  for (const [token, payload] of state.tokens) {
+    if (payload.email === normalEmail) {
+      state.tokens.delete(token)
+    }
+  }
 }
 
 export function stubMintTokens(
@@ -173,3 +192,4 @@ export function stubGetFault(state: StubState, op: StubOp): StubFault | null {
 }
 
 export { normalizeEmail, makeTokenStr, decodeToken }
+export type { SendCodePurpose }
