@@ -1,8 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, act, fireEvent } from '@testing-library/react'
+import { render, screen, act, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { SendCodeResult } from '@/features/account/actions/send-code'
 import type { FormFailure } from '@/features/account/types'
+import { AGREEMENT_REQUIRED_MESSAGE } from '@/features/account/validation'
+
+// ── Scroll / matchMedia stub state ────────────────────────────────────────
+
+interface ScrollCall {
+  element: Element
+  arg: boolean | ScrollIntoViewOptions | undefined
+  hintInDom: boolean
+}
+
+let scrollIntoViewCalls: ScrollCall[] = []
+let prefersReducedMotion = false
+let savedScrollIntoView: Element['scrollIntoView']
+let savedMatchMedia: Window['matchMedia']
 
 // ── Mock setup ─────────────────────────────────────────────────────────────
 
@@ -35,6 +49,40 @@ function fillValidForm(emailValue = 'alice@example.com') {
 beforeEach(() => {
   vi.mocked(sendCodeAction).mockReset()
   vi.mocked(registerAction).mockReset()
+
+  scrollIntoViewCalls = []
+  savedScrollIntoView = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = vi.fn(function (
+    this: Element,
+    arg?: boolean | ScrollIntoViewOptions,
+  ) {
+    scrollIntoViewCalls.push({
+      element: this,
+      arg,
+      hintInDom: !!document.getElementById('agreement-hint'),
+    })
+  }) as unknown as Element['scrollIntoView']
+
+  prefersReducedMotion = false
+  savedMatchMedia = window.matchMedia
+  window.matchMedia = vi.fn(
+    (query: string) =>
+      ({
+        matches: query === '(prefers-reduced-motion: reduce)' ? prefersReducedMotion : false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(() => true),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      }) as unknown as MediaQueryList,
+  ) as unknown as Window['matchMedia']
+})
+
+afterEach(() => {
+  Element.prototype.scrollIntoView = savedScrollIntoView
+  window.matchMedia = savedMatchMedia
 })
 
 // ── Tests ──────────────────────────────────────────────────────────────────
@@ -101,22 +149,66 @@ describe('Tab 顺序与 autocomplete', () => {
 })
 
 describe('注册须同意协议 / 未勾选时请求验证码', () => {
-  it('出现「请先勾选同意《用户协议》和《隐私政策》」、焦点在勾选框、动作未调用、按钮没有 disabled', async () => {
+  it('提示出现在按钮行下方、仅一条 alert、aria 属性正确、焦点在复选框、sendCodeAction 未调用、按钮不 disabled', async () => {
     const user = userEvent.setup()
     renderForm()
 
     await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
     await user.click(screen.getByRole('button', { name: '获取验证码' }))
 
-    expect(screen.getByText('请先勾选同意《用户协议》和《隐私政策》')).toBeInTheDocument()
-    expect(screen.getByRole('checkbox')).toHaveFocus()
+    expect(screen.getAllByText(AGREEMENT_REQUIRED_MESSAGE)).toHaveLength(1)
+
+    const hintEl = document.getElementById('agreement-hint')
+    expect(hintEl).not.toBeNull()
+    const codeRow = screen.getByRole('button', { name: '获取验证码' }).parentElement!
+    expect(codeRow.nextElementSibling).toBe(hintEl)
+    expect(within(hintEl!).getByRole('alert')).toBeInTheDocument()
+
+    const checkbox = screen.getByRole('checkbox')
+    expect(checkbox).toHaveAttribute('aria-invalid', 'true')
+    expect(checkbox).toHaveAttribute('aria-describedby', 'agreement-hint')
+    expect(checkbox).toHaveFocus()
     expect(vi.mocked(sendCodeAction)).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+  })
+
+  it('邮箱留空、未勾选时请求验证码，提示是协议文案而不是邮箱提示', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    // Leave email empty, leave checkbox unchecked
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    expect(screen.getByText(AGREEMENT_REQUIRED_MESSAGE)).toBeInTheDocument()
+    expect(screen.queryByText('请输入正确的邮箱地址')).toBeNull()
+    expect(vi.mocked(sendCodeAction)).not.toHaveBeenCalled()
+  })
+
+  it('服务端返回 field:agreed 时提示同样出现在按钮行下方', async () => {
+    const user = userEvent.setup()
+    vi.mocked(sendCodeAction).mockResolvedValue({
+      ok: false,
+      message: AGREEMENT_REQUIRED_MESSAGE,
+      field: 'agreed',
+    })
+    renderForm()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    await screen.findByRole('alert')
+
+    const hintEl = document.getElementById('agreement-hint')
+    expect(hintEl).not.toBeNull()
+    const codeRow = screen.getByRole('button', { name: '获取验证码' }).parentElement!
+    expect(codeRow.nextElementSibling).toBe(hintEl)
+    expect(within(hintEl!).getByRole('alert')).toBeInTheDocument()
   })
 })
 
 describe('注册须同意协议 / 未勾选时提交注册', () => {
-  it('出现「请先勾选同意《用户协议》和《隐私政策》」、焦点在勾选框、动作未调用', async () => {
+  it('提示在勾选行内 label 之后、仅一条 alert、aria 正确、焦点在勾选框、动作未调用、按钮不 disabled', async () => {
     const user = userEvent.setup()
     renderForm()
 
@@ -125,10 +217,110 @@ describe('注册须同意协议 / 未勾选时提交注册', () => {
     await user.type(screen.getByLabelText('密码'), 'Abc12345!')
     await user.click(screen.getByRole('button', { name: '注册并登录' }))
 
-    expect(screen.getByText('请先勾选同意《用户协议》和《隐私政策》')).toBeInTheDocument()
-    expect(screen.getByRole('checkbox')).toHaveFocus()
+    const checkbox = screen.getByRole('checkbox')
+    const label = checkbox.closest('label')!
+    const hintEl = document.getElementById('agreement-hint')
+    expect(hintEl).not.toBeNull()
+    expect(hintEl!.parentElement).toBe(label.parentElement)
+    const siblings = Array.from(label.parentElement!.children)
+    expect(siblings.indexOf(label)).toBeLessThan(siblings.indexOf(hintEl!))
+    expect(within(hintEl!).getByRole('alert')).toBeInTheDocument()
+    expect(screen.getAllByText(AGREEMENT_REQUIRED_MESSAGE)).toHaveLength(1)
+    expect(checkbox).toHaveAttribute('aria-invalid', 'true')
+    expect(checkbox).toHaveAttribute('aria-describedby', 'agreement-hint')
     expect(vi.mocked(registerAction)).not.toHaveBeenCalled()
+    expect(checkbox).toHaveFocus()
     expect(screen.getByRole('button', { name: '注册并登录' })).not.toBeDisabled()
+  })
+})
+
+describe('注册须同意协议 / 先后点击两个按钮时提示只在最后一处', () => {
+  it('先点「获取验证码」再点「注册并登录」，提示移到勾选行内且总数为 1', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    const codeRow = screen.getByRole('button', { name: '获取验证码' }).parentElement!
+    expect(codeRow.nextElementSibling).toBe(document.getElementById('agreement-hint'))
+
+    await user.click(screen.getByRole('button', { name: '注册并登录' }))
+
+    const checkbox = screen.getByRole('checkbox')
+    const label = checkbox.closest('label')!
+    const hintEl = document.getElementById('agreement-hint')
+    expect(hintEl).not.toBeNull()
+    expect(hintEl!.parentElement).toBe(label.parentElement)
+    const siblings = Array.from(label.parentElement!.children)
+    expect(siblings.indexOf(label)).toBeLessThan(siblings.indexOf(hintEl!))
+    expect(screen.getAllByText(AGREEMENT_REQUIRED_MESSAGE)).toHaveLength(1)
+  })
+})
+
+describe('注册须同意协议 / 勾选后错误态与提示消失', () => {
+  it('点「获取验证码」后勾选复选框，提示与错误态消失，sendCodeAction 未调用', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox'))
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    const checkbox = screen.getByRole('checkbox')
+    expect(checkbox).not.toHaveAttribute('aria-invalid')
+    expect(checkbox).not.toHaveAttribute('aria-describedby')
+    expect(vi.mocked(sendCodeAction)).not.toHaveBeenCalled()
+  })
+
+  it('勾选后立刻再点「获取验证码」，sendCodeAction 被调用一次且页面无 alert', async () => {
+    const user = userEvent.setup()
+    vi.mocked(sendCodeAction).mockResolvedValue({ ok: true, resendAfterSeconds: 60 })
+    renderForm()
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(vi.mocked(sendCodeAction)).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('勾选再取消勾选，无 aria-invalid、无提示', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.click(screen.getByRole('checkbox'))
+
+    expect(screen.getByRole('checkbox')).not.toHaveAttribute('aria-invalid')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('提示显示期间在邮箱框输入文字，提示仍在', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+
+    expect(screen.getByRole('alert')).toBeInTheDocument()
   })
 })
 
@@ -622,6 +814,56 @@ describe('认证服务异常时的表现 / 注册时认证服务返回服务端�
   })
 })
 
+describe('协议提示在小屏上可见 / 减少动效偏好下滚动不带动画', () => {
+  it('reduce=true 时点获取验证码，scrollIntoView 以 { behavior: "auto", block: "nearest" } 被调一次，元素含复选框，调用时提示已在 DOM', async () => {
+    prefersReducedMotion = true
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    expect(scrollIntoViewCalls).toHaveLength(1)
+    expect(scrollIntoViewCalls[0].arg).toEqual({ behavior: 'auto', block: 'nearest' })
+    expect(scrollIntoViewCalls[0].element.contains(screen.getByRole('checkbox'))).toBe(true)
+    expect(scrollIntoViewCalls[0].hintInDom).toBe(true)
+  })
+
+  it('reduce=false 时点获取验证码，scrollIntoView 以 { behavior: "smooth", block: "nearest" } 被调一次', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    expect(scrollIntoViewCalls).toHaveLength(1)
+    expect(scrollIntoViewCalls[0].arg).toEqual({ behavior: 'smooth', block: 'nearest' })
+  })
+
+  it('复选框 focus 以 { preventScroll: true } 调用', async () => {
+    const user = userEvent.setup()
+    renderForm()
+    const checkbox = screen.getByRole('checkbox')
+    const focusSpy = vi.spyOn(checkbox, 'focus')
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it('同一按钮连点两次，scrollIntoView 共被调两次', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    expect(scrollIntoViewCalls).toHaveLength(2)
+  })
+})
+
 describe('认证服务拒绝昵称时就地提示', () => {
   it('registerAction 返回 field:nickname → 昵称框 aria-invalid、获焦、描述文字为页面文案，无 alert，输入框值不变', async () => {
     vi.mocked(registerAction).mockResolvedValue({
@@ -701,5 +943,40 @@ describe('认证服务拒绝昵称时就地提示', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('验证码错误或已过期')
     expect(screen.getByLabelText('昵称')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('协议提示可被读屏读到 / 提示被读屏朗读并关联到复选框', () => {
+  it('点「获取验证码」后页面内恰好一个 alert 且文字为协议提示、复选框 aria-describedby 指向同一句话、aria-invalid 为 true', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    const alerts = screen.getAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent(AGREEMENT_REQUIRED_MESSAGE)
+
+    const checkbox = screen.getByRole('checkbox')
+    expect(checkbox).toHaveAttribute('aria-invalid', 'true')
+    const descId = checkbox.getAttribute('aria-describedby')
+    expect(document.getElementById(descId!)?.textContent).toContain(AGREEMENT_REQUIRED_MESSAGE)
+  })
+
+  it('点「注册并登录」后页面内恰好一个 alert 且文字为协议提示、复选框 aria-describedby 指向同一句话、aria-invalid 为 true', async () => {
+    const user = userEvent.setup()
+    renderForm()
+
+    await user.click(screen.getByRole('button', { name: '注册并登录' }))
+
+    const alerts = screen.getAllByRole('alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0]).toHaveTextContent(AGREEMENT_REQUIRED_MESSAGE)
+
+    const checkbox = screen.getByRole('checkbox')
+    expect(checkbox).toHaveAttribute('aria-invalid', 'true')
+    const descId = checkbox.getAttribute('aria-describedby')
+    expect(document.getElementById(descId!)?.textContent).toContain(AGREEMENT_REQUIRED_MESSAGE)
   })
 })

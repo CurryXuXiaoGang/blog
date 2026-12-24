@@ -127,7 +127,27 @@ test('注册须同意协议 / 未勾选时请求验证码', async ({ page }) => 
   await page.getByLabel('邮箱').fill('alice@example.com')
   await page.getByRole('button', { name: '获取验证码' }).click()
 
+  // Wait for feedback to appear before measuring positions
   await expect(page.locator('main')).toContainText('请先勾选同意《用户协议》和《隐私政策》')
+
+  // Verify the hint is scoped inside main as a role="alert" (not the Next.js route announcer)
+  const alerts = page.locator('main').getByRole('alert')
+  await expect(alerts).toHaveCount(1)
+  await expect(alerts.first()).toContainText('请先勾选同意《用户协议》和《隐私政策》')
+
+  // Measure both rects in one evaluate to avoid inter-frame drift
+  const gap = await page.evaluate(() => {
+    const btn = Array.from(document.querySelectorAll('button[type="button"]')).find(
+      (el) => el.textContent?.trim() === '获取验证码',
+    ) as HTMLElement | undefined
+    const hint = document.getElementById('agreement-hint')
+    if (!btn || !hint) return -1
+    const { bottom: btnBottom } = btn.getBoundingClientRect()
+    const { top: hintTop } = hint.getBoundingClientRect()
+    return hintTop - btnBottom
+  })
+  expect(gap).toBeGreaterThanOrEqual(0)
+  expect(gap).toBeLessThanOrEqual(40)
 })
 
 // ─── 注册成功后记录协议版本 ──────────────────────────────────────────────────
@@ -309,6 +329,124 @@ test('认证服务拒绝昵称时就地提示 / 昵称被认证服务拒绝', as
   // Visit /account → redirected to login (not logged in)
   await page.goto('/account')
   await expect(page).toHaveURL('/login?next=%2Faccount')
+})
+
+// ─── 勾选框错误态的外观 ──────────────────────────────────────────────────────
+test('注册须同意协议 / 勾选框错误态的外观', async ({ page }) => {
+  for (const [colorScheme, expectedBorder, expectedAlertColor] of [
+    ['light', 'rgb(239, 68, 68)', 'rgb(185, 28, 28)'],
+    ['dark', 'rgb(248, 113, 113)', 'rgb(248, 113, 113)'],
+  ] as const) {
+    await page.emulateMedia({ colorScheme })
+    await page.goto(REGISTER_PATH)
+    await page.getByLabel('邮箱').fill('alice@example.com')
+    await page.getByRole('button', { name: '获取验证码' }).click()
+    await expect(page.locator('main').getByRole('alert')).toBeVisible()
+
+    const borderTopColor = await page.evaluate(() => {
+      const label = document.querySelector('label[data-invalid="true"]')
+      return label ? getComputedStyle(label).borderTopColor : null
+    })
+    expect(borderTopColor, `${colorScheme} mode: label[data-invalid="true"] border-top-color`).toBe(
+      expectedBorder,
+    )
+
+    const alertFgColor = await page.evaluate(() => {
+      const alert = document.querySelector('main [role="alert"]')
+      return alert ? getComputedStyle(alert).color : null
+    })
+    expect(alertFgColor, `${colorScheme} mode: main [role="alert"] color`).toBe(expectedAlertColor)
+  }
+})
+
+// ─── 勾选框错误态的外观（提交时边框不遮挡提示）──────────────────────────────
+test('注册须同意协议 / 勾选框错误态的外观（提交时边框不遮挡提示）', async ({ page }) => {
+  await page.goto(REGISTER_PATH)
+  // Fill all four fields but do NOT check the checkbox — submit click must reach agreement check
+  await page.getByLabel('邮箱').fill('alice@example.com')
+  await page.getByLabel('验证码').fill('123456')
+  await page.getByLabel('昵称').fill('小艾')
+  await page.getByLabel('密码').fill('Abc12345!')
+  await page.getByRole('button', { name: '注册并登录' }).click()
+  await expect(page.locator('main').getByRole('alert')).toBeVisible()
+
+  const { labelBottom, hintTop } = await page.evaluate(() => {
+    const label = document.querySelector('label[data-invalid="true"]')
+    const hint = document.getElementById('agreement-hint')
+    if (!label || !hint) return { labelBottom: -1, hintTop: -1 }
+    return {
+      labelBottom: label.getBoundingClientRect().bottom,
+      hintTop: hint.getBoundingClientRect().top,
+    }
+  })
+  expect(hintTop, 'hint top edge must be below label bottom edge (no overlap)').toBeGreaterThan(
+    labelBottom,
+  )
+})
+
+// ─── 协议提示在小屏上可见 ─────────────────────────────────────────────────────
+test.describe('协议提示在小屏上可见', () => {
+  test.use({ viewport: { width: 375, height: 480 } })
+
+  test('手机视口下请求验证码的提示可见', async ({ page }) => {
+    await page.goto(REGISTER_PATH)
+    await page.getByLabel('邮箱').fill('alice@example.com')
+
+    const checkboxBottom = await page.evaluate(() => {
+      const cb = document.querySelector('input[type="checkbox"]')
+      return cb ? cb.getBoundingClientRect().bottom : -1
+    })
+    expect(checkboxBottom).toBeGreaterThan(480)
+
+    await page.getByRole('button', { name: '获取验证码' }).click()
+
+    await expect(page.locator('#agreement-hint')).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('checkbox')).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('label[data-invalid="true"]')).toBeInViewport({ ratio: 1 })
+  })
+
+  test('手机视口下提交注册时复选框可见', async ({ page }) => {
+    await page.goto(REGISTER_PATH)
+    await page.getByLabel('邮箱').fill('alice@example.com')
+    await page.getByLabel('验证码').fill('123456')
+    await page.getByLabel('昵称').fill('小艾')
+    await page.getByLabel('密码').fill('Abc12345!')
+
+    await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight)
+    })
+
+    await page.getByRole('button', { name: '注册并登录' }).click()
+
+    await expect(page.locator('#agreement-hint')).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('checkbox')).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('label[data-invalid="true"]')).toBeInViewport({ ratio: 1 })
+  })
+
+  test('减少动效偏好下滚动不带动画', async ({ page }) => {
+    await page.goto(REGISTER_PATH)
+    await page.getByLabel('邮箱').fill('alice@example.com')
+
+    const checkboxBottom = await page.evaluate(() => {
+      const cb = document.querySelector('input[type="checkbox"]')
+      return cb ? cb.getBoundingClientRect().bottom : -1
+    })
+    expect(checkboxBottom).toBeGreaterThan(480)
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.getByRole('button', { name: '获取验证码' }).click()
+
+    // Wait for the effect's scrollIntoView to settle before reading — instant
+    // scroll (behavior:'auto') means the position is already final at this point.
+    const scrollYFirst = await (
+      await page.waitForFunction(() => (window.scrollY > 0 ? window.scrollY : false))
+    ).jsonValue()
+    await page.waitForTimeout(500)
+    const scrollYSecond = await page.evaluate(() => window.scrollY)
+
+    expect(scrollYFirst).toBeGreaterThan(0)
+    expect(scrollYFirst).toBe(scrollYSecond)
+  })
 })
 
 // ─── 认证服务拒绝昵称时就地提示：改正后重新提交 ──────────────────────────────

@@ -125,6 +125,42 @@ test('邮箱验证码注册并自动登录 / 只用键盘完成注册', async ({
   await expect(page).not.toHaveURL('/register')
 })
 
+// ─── 协议提示可被读屏读到：只用键盘处理未勾选的提示 ─────────────────────────────
+
+test('协议提示可被读屏读到 / 只用键盘处理未勾选的提示', async ({ page, stub }) => {
+  stub.setLegal({ version: '2026-12-03', terms: '<p>Terms</p>', privacy: '<p>Privacy</p>' })
+  await page.goto('/register')
+
+  const emailInput = page.getByLabel('邮箱')
+  const getCodeBtn = page.getByRole('button', { name: '获取验证码' })
+  const checkbox = page.getByRole('checkbox')
+
+  const emailFocused = await tabUntilFocused(page, emailInput)
+  expect(emailFocused, '邮箱输入框应在12次Tab内获得焦点').toBe(true)
+  await page.keyboard.type('alice@example.com')
+
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(getCodeBtn).toBeFocused()
+  await page.keyboard.press('Enter')
+
+  await expect(checkbox).toBeFocused()
+  await expect(page.locator('main').getByRole('alert')).toContainText(
+    '请先勾选同意《用户协议》和《隐私政策》',
+  )
+
+  await page.keyboard.press('Space')
+  await expect(checkbox).toBeChecked()
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
+
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: '《用户协议》' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: '《隐私政策》' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: '注册并登录' })).toBeFocused()
+})
+
 // ─── 焦点环始终可见 ───────────────────────────────────────────────────────────
 
 test('邮箱密码登录 / 焦点环始终可见', async ({ page }) => {

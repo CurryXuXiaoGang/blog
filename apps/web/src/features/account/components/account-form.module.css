@@ -98,7 +98,14 @@
 .agreeRow {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  /* Why: gap must exceed the 9px (1px border + var(--space-2) padding) that the label's border box
+     extends past its margin box; var(--space-3)=12px gives 3px clearance so the error border
+     never visually overlaps the submit-path hint. */
+  gap: var(--space-3);
+  /* Why: agreeLabel's negative margin extends its border box 9px past this row's box; scrollIntoView
+     aligns the row edge, clipping the label frame — scroll-margin-block pushes the scroll target
+     away from the viewport edge so the full label border stays in view. */
+  scroll-margin-block: var(--space-3);
 }
 
 .agreeLabel {
@@ -107,12 +114,16 @@
   gap: var(--space-2);
   font-size: var(--text-sm);
   cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+  /* Why: cancel the border+padding offset so the checkbox text position is unchanged entering
+     and leaving error state; the border box then extends 9px past the margin box. */
+  margin: calc(-1px - var(--space-2));
 }
 
-.fieldError {
-  font-size: var(--text-sm);
-  /* Why: --danger has ~3.55:1 contrast, below WCAG AA; --danger-text gives 5.88:1 (design.md §7). */
-  color: var(--danger-text);
+.agreeLabel[data-invalid='true'] {
+  border-color: var(--danger);
 }
 
 /* ─── Success notice ─────────────────────────────────────────────────────── */

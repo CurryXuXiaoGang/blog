@@ -2,7 +2,7 @@
 
 import { getAuthApi } from '@/lib/auth-api'
 import { getCallContext, rejectIfCrossSite } from '@/lib/session/next'
-import { isValidEmail } from '@/features/account/validation'
+import { isValidEmail, AGREEMENT_REQUIRED_MESSAGE } from '@/features/account/validation'
 import type { FormFailure } from '@/features/account/types'
 
 export type SendCodeResult =
@@ -20,7 +20,7 @@ export async function sendCodeAction(input: {
 
   // Validate agreed
   if (!input.agreed) {
-    return { ok: false, message: '请先勾选同意《用户协议》和《隐私政策》', field: 'agreed' }
+    return { ok: false, message: AGREEMENT_REQUIRED_MESSAGE, field: 'agreed' }
   }
 
   // Validate email

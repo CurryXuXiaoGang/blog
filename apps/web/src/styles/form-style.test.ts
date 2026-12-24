@@ -51,4 +51,12 @@ describe('认证页面的外观与小屏表现 / 表单样式守卫', () => {
       'account-form.module.css must not contain non-none box-shadow (design.md §4 zero shadows)',
     ).toHaveLength(0)
   })
+
+  it('account-form.module.css — 勾选框错误态使用 var(--danger) 边框', () => {
+    const css = readFileSync(ACCOUNT_FORM_CSS, 'utf-8')
+    expect(css, '[data-invalid] rule must use var(--danger) for border-color').toMatch(
+      /\[data-invalid=['"]true['"]\][^}]*border-color:\s*var\(--danger\)/,
+    )
+    expect(css, 'fieldError class must be removed (spec §task-3)').not.toContain('fieldError')
+  })
 })

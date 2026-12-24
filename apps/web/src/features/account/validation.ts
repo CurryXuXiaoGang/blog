@@ -1,3 +1,5 @@
+export const AGREEMENT_REQUIRED_MESSAGE = '请先勾选同意《用户协议》和《隐私政策》'
+
 /**
  * Returns true when `raw` (after trimming) looks like a valid email address.
  * Minimal validation: contains exactly one "@", with non-empty local part and
@@ -43,7 +45,7 @@ export function validateRegister(input: {
 }): { field: 'agreed' | 'email' | 'code' | 'nickname' | 'password'; message: string } | null {
   // 顺序：协议、邮箱、验证码、昵称、密码
   if (!input.agreed) {
-    return { field: 'agreed', message: '请先勾选同意《用户协议》和《隐私政策》' }
+    return { field: 'agreed', message: AGREEMENT_REQUIRED_MESSAGE }
   }
   if (!isValidEmail(input.email)) {
     return { field: 'email', message: '请输入正确的邮箱地址' }

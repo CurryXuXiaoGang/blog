@@ -31,6 +31,15 @@ test.describe('认证页面的外观与小屏表现 / 320px 宽度下没有横�
     await assertNoHorizontalScroll(page, '/register 320px')
   })
 
+  test('协议提示在小屏上可见 / 320px 宽度下错误态没有横向滚动条', async ({ page, stub }) => {
+    stub.setLegal({ version: '2026-12-03', terms: '<p>Terms</p>', privacy: '<p>Privacy</p>' })
+    await page.goto('/register')
+    await page.getByLabel('邮箱').fill('alice@example.com')
+    await page.getByRole('button', { name: '获取验证码' }).click()
+    await expect(page.locator('main').getByRole('alert')).toBeVisible()
+    await assertNoHorizontalScroll(page, '/register 未勾选提示 320px')
+  })
+
   test('/legal/terms — 320px 无横向滚动', async ({ page, stub }) => {
     stub.setLegal({ version: '2026-12-03', terms: '<p>Terms</p>', privacy: '<p>Privacy</p>' })
     await page.goto('/legal/terms')

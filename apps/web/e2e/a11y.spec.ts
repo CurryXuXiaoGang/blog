@@ -73,6 +73,15 @@ test.describe('认证页面的外观与小屏表现 / 浅色外观下的对比�
     await assertAxe(page, '/register 浅色')
   })
 
+  test('协议提示可被读屏读到 / 浅色外观下错误态的对比度', async ({ page, stub }) => {
+    stub.setLegal({ version: '2026-12-03', terms: '<p>用户协议</p>', privacy: '<p>隐私政策</p>' })
+    await page.goto('/register')
+    await page.getByLabel('邮箱').fill('alice@example.com')
+    await page.getByRole('button', { name: '获取验证码' }).click()
+    await expect(page.locator('main').getByRole('alert')).toBeVisible()
+    await assertAxe(page, '/register 未勾选提示 浅色')
+  })
+
   test('/legal/terms（匿名）', async ({ page, stub }) => {
     stub.setLegal({
       version: '2026-12-03',
@@ -136,6 +145,15 @@ test.describe('认证页面的外观与小屏表现 / 深色外观下的对比�
     await page.goto('/register')
     await assertPageProps(page, DARK_BG, '/register 深色')
     await assertAxe(page, '/register 深色')
+  })
+
+  test('协议提示可被读屏读到 / 深色外观下错误态的对比度', async ({ page, stub }) => {
+    stub.setLegal({ version: '2026-12-03', terms: '<p>用户协议</p>', privacy: '<p>隐私政策</p>' })
+    await page.goto('/register')
+    await page.getByLabel('邮箱').fill('alice@example.com')
+    await page.getByRole('button', { name: '获取验证码' }).click()
+    await expect(page.locator('main').getByRole('alert')).toBeVisible()
+    await assertAxe(page, '/register 未勾选提示 深色')
   })
 
   test('/legal/terms（匿名）', async ({ page, stub }) => {
