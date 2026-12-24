@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 站点经 HTTPS 在公开域名提供服务
-站点 MUST 在 https://blog.curryxu.com 提供服务；明文 HTTP 请求 MUST 被永久重定向到同一路径的 HTTPS 地址；HTTPS 响应 MUST 带有效期不少于一年的 `Strict-Transport-Security` 头，且不含 includeSubDomains 与 preload；站点生成的重定向地址 MUST 使用这个公开域名。
+站点 MUST 在 https://blog.curryxu.com 提供服务；明文 HTTP 请求 MUST 被永久重定向到同一路径的 HTTPS 地址（https 的默认端口 443 写不写都算同一地址）；HTTPS 响应 MUST 带有效期不少于一年的 `Strict-Transport-Security` 头，且不含 includeSubDomains 与 preload；站点生成的重定向地址 MUST 使用这个公开域名。
 
 #### Scenario: 访客用 HTTPS 打开首页
 - **GIVEN** 站点已发布
@@ -16,7 +16,7 @@
 
 #### Scenario: 明文请求被重定向
 - **WHEN** 访客 GET `http://blog.curryxu.com/login?next=%2Faccount`
-- **THEN** 响应状态为 301，`Location` 等于 `https://blog.curryxu.com/login?next=%2Faccount`
+- **THEN** 响应状态为 301，`Location` 指向 `https://blog.curryxu.com/login?next=%2Faccount`；地址里的默认端口 `:443` 写不写都符合，`https://blog.curryxu.com:443/login?next=%2Faccount` 同样符合
 
 #### Scenario: 响应带 HSTS 头
 - **WHEN** 访客 GET `https://blog.curryxu.com/`
@@ -117,7 +117,7 @@
 - **THEN** 脚本的标准输出与标准错误都不含 K
 
 ### Requirement: 发布后自动冒烟检查
-每次发布后系统 MUST 自动运行匿名冒烟检查，全部通过才算发布成功；失败时 MUST 指出失败项。
+每次发布后系统 MUST 自动运行匿名冒烟检查，全部通过才算发布成功；失败时 MUST 指出失败项。比较明文重定向的 `Location` 时，https 的默认端口 443 写不写都视为相同，地址的其余部分 MUST 完全一致。
 
 #### Scenario: 全部检查通过
 - **GIVEN** 新版本已通过健康检查
@@ -133,6 +133,16 @@
 - **GIVEN** `blog.curryxu.com` 暂时无法解析
 - **WHEN** 冒烟检查运行
 - **THEN** 每 15 秒重试一次，最多 5 分钟；仍无法解析则以非 0 退出，并在输出中说明是域名解析失败
+
+#### Scenario: 明文重定向的地址带默认端口 443 时仍通过
+- **GIVEN** 新版本已通过健康检查，`http://blog.curryxu.com/login?next=%2Faccount` 返回 301，`Location` 为 `https://blog.curryxu.com:443/login?next=%2Faccount`
+- **WHEN** 冒烟检查运行
+- **THEN** 输出 `通过 http-redirect`，7 个检查项各输出一行「通过」，退出码为 0
+
+#### Scenario: 明文重定向的地址与期望不一致时失败
+- **GIVEN** 新版本已通过健康检查，`http://blog.curryxu.com/login?next=%2Faccount` 返回 301，`Location` 依次为：`https://blog.curryxu.com:8443/login?next=%2Faccount`（端口不是 443）、`https://other.curryxu.com/login?next=%2Faccount`（主机不同）、`https://blog.curryxu.com/account`（路径不同）、`https://blog.curryxu.com/login?next=%2Fother`（查询不同）、`http://blog.curryxu.com:443/login?next=%2Faccount`（协议不是 https）
+- **WHEN** 冒烟检查对每一种 `Location` 各运行一次
+- **THEN** 每次输出都包含 `失败 http-redirect` 与实际的 `Location` 值，其余 6 项仍输出「通过」，退出码非 0
 
 ### Requirement: 访客地址按实际代理层数解析
 站点前每多一层代理，可信代理跳数 MUST 同步加一，使访客无法通过伪造 `X-Forwarded-For` 冒充他人地址。当前站点前只有一层负载均衡，跳数 MUST 为 1。

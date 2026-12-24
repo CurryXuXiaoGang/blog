@@ -505,7 +505,7 @@ deploy/deploy.sh smoke
 |---|---|
 | `healthz` | `GET /healthz` → 200，含 `Cache-Control: no-store` |
 | `home` | `GET /` → 200 |
-| `http-redirect` | HTTP `/login?next=%2Faccount` → 301，Location 完整匹配 HTTPS 地址 |
+| `http-redirect` | HTTP `/login?next=%2Faccount` → 301，Location 与 HTTPS 地址一致；https 默认端口 `:443` 写不写都算（共用 ALB 的 80 监听器会写出 `:443`），其余部分必须完全一致 |
 | `hsts` | `Strict-Transport-Security` 头存在，`max-age ≥ 31536000`，不含 `includeSubDomains` 或 `preload` |
 | `account-redirect` | `GET /account` → 3xx，Location 以 `${BASE_URL}/login?next=%2Faccount` 开头，不含 `0.0.0.0` 或端口号 |
 | `login-page` | `GET /login` → 200 |

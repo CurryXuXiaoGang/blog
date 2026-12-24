@@ -1982,6 +1982,79 @@ assert_contains "$output" "301"
 end_case
 
 # ================================================================
+# 用例 42a：发布后自动冒烟检查 / 明文重定向的地址带默认端口 443 时仍通过
+# 共用 ALB 的 80 监听器会把 :443 显式写进 Location，与不带端口的地址是同一个地址。
+# ================================================================
+begin_case "发布后自动冒烟检查 / 明文重定向的地址带默认端口 443 时仍通过"
+
+_curl_dir42a="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir42a"
+printf '301\nLocation: %s\n' 'https://blog.curryxu.com:443/login?next=%2Faccount' \
+  > "${_curl_dir42a}/http__blog_curryxu_com_login_next__2Faccount"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir42a" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+assert_contains "$output" "通过 http-redirect"
+_pass_count42a="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
+_fail_count42a="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
+if [ "$_pass_count42a" -ne 7 ]; then
+  _fail "期望 7 项通过，实际 ${_pass_count42a}；输出：${output}"
+fi
+if [ "$_fail_count42a" -ne 0 ]; then
+  _fail "期望 0 项失败，实际 ${_fail_count42a}；输出：${output}"
+fi
+
+end_case
+
+# ================================================================
+# 用例 42b：发布后自动冒烟检查 / 明文重定向的地址与期望不一致时失败
+# 只放宽 https 主机后紧跟的 :443，其余差异都必须仍然判失败。
+# 前 5 个来自 spec 的场景；后 3 个钉住「只认主机后恰为 :443」的边界。
+# ================================================================
+begin_case "发布后自动冒烟检查 / 明文重定向的地址与期望不一致时失败"
+
+_curl_dir42b="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir42b"
+
+for _loc42b in \
+  'https://blog.curryxu.com:8443/login?next=%2Faccount' \
+  'https://other.curryxu.com/login?next=%2Faccount' \
+  'https://blog.curryxu.com/account' \
+  'https://blog.curryxu.com/login?next=%2Fother' \
+  'http://blog.curryxu.com:443/login?next=%2Faccount' \
+  'https://blog.curryxu.com:443/account' \
+  'https://blog.curryxu.com/login?next=%2Faccount:443' \
+  ''; do
+  printf '301\nLocation: %s\n' "$_loc42b" \
+    > "${_curl_dir42b}/http__blog_curryxu_com_login_next__2Faccount"
+
+  rc=0
+  output="$(PATH="$(_run_path)" \
+    FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir42b" \
+    bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+  if [ "$rc" -eq 0 ]; then
+    _fail "Location=「${_loc42b}」时 smoke 应以非 0 退出，实际退出码 0"
+  fi
+  if ! printf '%s\n' "$output" | grep -q '^失败 http-redirect'; then
+    _fail "Location=「${_loc42b}」时输出缺少「失败 http-redirect」；输出：${output}"
+  fi
+  if ! printf '%s' "$output" | grep -qF -- "实际 ${_loc42b}）"; then
+    _fail "Location=「${_loc42b}」时输出没有原样显示实际 Location；输出：${output}"
+  fi
+  _pass_count42b="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
+  if [ "$_pass_count42b" -ne 6 ]; then
+    _fail "Location=「${_loc42b}」时期望其余 6 项通过，实际 ${_pass_count42b}；输出：${output}"
+  fi
+done
+
+end_case
+
+# ================================================================
 # 用例 43：（支撑）home / TLS 错误（exit 60）不报为 DNS 失败
 # ================================================================
 begin_case "（支撑）home / TLS 错误（exit 60）不报为 DNS 失败"

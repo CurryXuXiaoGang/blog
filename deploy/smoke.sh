@@ -23,6 +23,21 @@ _header_val() {
     sed 's/^[^:]*:[[:space:]]*//' | tr -d '\r\n' || true
 }
 
+# 共用 ALB 的重定向会显式写出 https 默认端口 :443，与不带端口的地址等价；只放宽这一种，其余必须一致
+_strip_https_default_port() {
+  local url="$1" rest authority
+  case "$url" in
+    https://*) ;;
+    *) printf '%s' "$url"; return 0 ;;
+  esac
+  rest="${url#https://}"
+  authority="${rest%%[/?#]*}"
+  case "$authority" in
+    *:443) printf 'https://%s%s' "${authority%:443}" "${rest#"$authority"}" ;;
+    *) printf '%s' "$url" ;;
+  esac
+}
+
 # ---------------------------------------------------------------- DNS 探测与重试
 
 _dns_start=$SECONDS
@@ -85,7 +100,7 @@ else
   _expected_loc="${BASE_URL}/login?next=%2Faccount"
   if [ "$_code" != "301" ]; then
     _fail_check "http-redirect" "HTTP ${_code}（期望 301）"
-  elif [ "$_loc" != "$_expected_loc" ]; then
+  elif [ "$(_strip_https_default_port "$_loc")" != "$_expected_loc" ]; then
     _fail_check "http-redirect" "Location 不符（期望 ${_expected_loc}，实际 ${_loc}）"
   else
     _pass "http-redirect"
