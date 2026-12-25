@@ -2225,8 +2225,8 @@ begin_case "CI 角色栈 / GitHubSubject 用带数字 ID 的不可变格式"
 
 _gh_dir46="${_CASE_DIR}/gh"
 mkdir -p "$_gh_dir46"
-printf '{"owner":{"id":363370841},"id":1234567890}' \
-  > "${_gh_dir46}/repos__CurryXuXiaoGang__curryxu"
+printf '{"owner":{"id":363370841},"id":1510359029}' \
+  > "${_gh_dir46}/repos__CurryXuXiaoGang__blog"
 
 set_resp "sts__get_caller_identity" "111111111111"
 set_resp "iam__list_open_id_connect_providers" \
@@ -2250,7 +2250,7 @@ output="$(PATH="$(_run_path)" \
 
 assert_exit "$rc" 0
 assert_called cloudformation deploy \
-  "GitHubSubject=repo:CurryXuXiaoGang@363370841/curryxu@1234567890:environment:production"
+  "GitHubSubject=repo:CurryXuXiaoGang@363370841/blog@1510359029:environment:production"
 assert_called cloudformation deploy "CAPABILITY_NAMED_IAM"
 assert_contains "$output" "arn:aws:iam::111111111111:role/curryxu-blog-github-deploy"
 
@@ -2264,8 +2264,8 @@ begin_case "CI 角色栈 / 取不到仓库数字 ID 时非 0 且不部署"
 _gh_dir47="${_CASE_DIR}/gh"
 mkdir -p "$_gh_dir47"
 printf '{"message":"Not Found"}' \
-  > "${_gh_dir47}/repos__CurryXuXiaoGang__curryxu"
-printf '1' > "${_gh_dir47}/repos__CurryXuXiaoGang__curryxu.rc"
+  > "${_gh_dir47}/repos__CurryXuXiaoGang__blog"
+printf '1' > "${_gh_dir47}/repos__CurryXuXiaoGang__blog.rc"
 
 set_resp "sts__get_caller_identity" "111111111111"
 set_resp "iam__list_open_id_connect_providers" \
