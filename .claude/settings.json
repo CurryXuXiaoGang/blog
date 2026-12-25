@@ -1,0 +1,20 @@
+{
+  "enabledPlugins": {
+    "superpowers@skills-dir": true,
+    "superpowers@claude-plugins-official": false,
+    "superpowers@superpowers-marketplace": false
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.sdd/scripts/session-env.sh\"",
+            "shell": "bash"
+          }
+        ]
+      }
+    ]
+  }
+}

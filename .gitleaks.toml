@@ -1,0 +1,57 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+# D17 要求的 SDD 内部目录：worktree、工具、配置文件不含真实密钥（arch.md §9 / D17）
+description = "SDD internal and tooling directories"
+paths = [
+  '''^\.worktrees/''',
+  '''^\.superpowers/''',
+  '''^\.sdd/''',
+  '''^\.claude/''',
+  '''^\.agents/''',
+]
+
+[[allowlists]]
+# apps/web/.next/ 是 gitignore 的构建缓存，仅本地 `gitleaks dir` 扫描会触及；CI 扫描 git 历史，.next/ 不在版本控制中，此条目仅用于本地扫描去噪
+description = "Next.js build cache (gitignored; only relevant for local gitleaks dir scans, not CI git history scans)"
+paths = [
+  '''^apps/web/\.next/''',
+]
+
+[[allowlists]]
+# 精确放行文档里出现的假令牌字面量（非生产用途）。只放行这几个确切的字符串，不放行任何路径；
+# 每个字面量上方写明它为什么存在。注释里不写文件行号（行号会随文件修改过时），要找出处请搜这个字面量本身。
+# regexTarget 默认为 secret 字段（即匹配到的密钥值本身）
+description = "Stub and test-only tokens in documentation (non-production: .stub JWT and fake AWS keys used as test evidence)"
+regexTarget = "secret"
+regexes = [
+  # 假 JWT：头部是 {"alg":"none"}、载荷是 {"sub":"1"}、没有签名，以 `.stub` 结尾。
+  # 出处是 add-account-registration-login 的 plan.md 里 logger 测试的示例输入（提交 f788962，在那个 change 的分支上，
+  # 合入后历史扫描会看到它）；本 change 的 verification.md 也引用了它。
+  '''eyJhbGciOiJub25lIn0\.eyJzdWIiOiIxIn0\.stub''',
+  # 假 AWS 访问密钥：Task 9 做「先红后绿」演示时写进本 change 的 verification.md 的示例值（提交 4512bb5），
+  # 只用来证明 gitleaks 的默认规则会触发。证据文本一直留在文件和历史里，扫描会命中它本身，所以要精确放行；
+  # 真实密钥不可能恰好等于这个字面量。
+  '''AKIAIOSFODNN7TESTKEY''',
+  # 另一个假 AWS 访问密钥：Task 9 修复轮为证明「放行范围够窄」写下的对照值，用来表明与上一条不同的假密钥
+  # 仍会被检出。这条验证命令原样记录在 verification.md 里，也在提交 cb237c6 的历史里，所以文件扫描和历史扫描
+  # 都会命中它本身，只能也把这一个字面量精确放行；放行的是这一个字符串而不是一类密钥，真实密钥同样不可能等于它。
+  '''AKIAIOSFODNN7DIFFKEY''',
+  # 假 JWT：头部是 {"alg":"HS256"}、载荷是 {"sub":"1"}、签名只是 `sig` 的 base64，不是任何密钥签出来的。
+  # 出处是 apps/api/tests/unit/test_log_redaction.py 里脱敏过滤器单元测试的示例输入（提交 a11963f）：
+  # 测试要证明过滤器会遮住令牌，所以必须喂给它一个令牌形态的字符串，而 gitleaks 的 generic-api-key 规则
+  # 会把 `token: <这个字面量>` 当成密钥。它已经在 git 历史里，改测试里的值抹不掉，只能精确放行这一个字符串；
+  # 用 ^ 与 $ 锁定整串，放行的是这一个字面量而不是一类令牌，真实令牌不可能恰好等于它。
+  '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxIn0\.c2ln$''',
+  # Playwright e2e 测试专用服务密钥，定义在 apps/web/playwright.config.ts 的 webServer.env 中，
+  # 仅在本地与 CI 的 e2e 流程中使用，让 Next.js 能向进程内的 auth stub 发送经过鉴权的请求。
+  # 这不是生产密钥；真实密钥不可能等于这个明显带「e2e-test」前缀的字面量。
+  '''e2e-test-service-key-for-playwright-only-aaaa''',
+  # 假服务密钥：deploy/tests/run.sh 里「上传密钥的脚本不打印密钥」用例写进临时密钥文件的测试值，
+  # 用来证明 secrets.sh 的标准输出与标准错误里不会出现它，所以必须是一个密钥形态的字符串，
+  # 而 gitleaks 的 generic-api-key 规则会把 `KEY="<这个字面量>"` 当成密钥。它已经在 git 历史里
+  # （提交 65d1d85），改测试里的值抹不掉历史，只能精确放行这一个字符串；用 ^ 与 $ 锁定整串，
+  # 放行的是这一个字面量而不是一类密钥，它不是任何真实服务的密钥。
+  '''^s3cr3t_k3y_v4lue_xyz$''',
+]

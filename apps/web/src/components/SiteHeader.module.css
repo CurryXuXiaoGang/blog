@@ -1,0 +1,70 @@
+/* SiteHeader layout — tokens only, no hardcoded values (docs/baseline/design.md §2.1). */
+
+/* Outer element: full-bleed background and bottom border (site-shell spec, D18). */
+.header {
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Inner container: max-width + gutter mirror globals.css `main` so header and body align (D18). */
+.inner {
+  /* Why: declared locally so the per-file token guard passes; mirrors globals.css :root breakpoints. */
+  --page-gutter: var(--container-gutter-phone);
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding: var(--space-4) var(--page-gutter);
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+@media (min-width: 640px) {
+  .inner {
+    --page-gutter: var(--container-gutter-tablet);
+  }
+}
+
+@media (min-width: 1024px) {
+  .inner {
+    --page-gutter: var(--container-gutter-desktop);
+  }
+}
+
+.siteName {
+  color: var(--fg);
+  font-size: var(--text-base);
+  font-weight: 600;
+  min-height: var(--space-6);
+  min-width: var(--space-6);
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.nav {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.navLink {
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  min-height: var(--space-6);
+  min-width: var(--space-6);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Nav links get underline on hover/focus — header links are distinguished by context,
+   not colour; underline appears only on interaction (docs/baseline/design.md §5). */
+.siteName:hover,
+.siteName:focus-visible,
+.navLink:hover,
+.navLink:focus-visible {
+  text-decoration: underline;
+}
+
+.navLink:hover {
+  color: var(--fg);
+}

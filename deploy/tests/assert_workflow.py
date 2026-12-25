@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+assert_workflow.py — GitHub Actions deploy.yml 工作流断言测试
+用法：uv run --with pyyaml==6.0.5 python deploy/tests/assert_workflow.py
+
+注意：yaml.safe_load 把键 `on` 解析成布尔 True，访问触发器要用 wf.get(True)。
+"""
+import sys
+import os
+import re
+import yaml
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+WORKFLOW_PATH = os.path.join(REPO_ROOT, '.github', 'workflows', 'deploy.yml')
+
+_TESTS = []
+
+
+def register(name):
+    def decorator(fn):
+        _TESTS.append((name, fn))
+        return fn
+    return decorator
+
+
+def _load_deploy_wf():
+    if not os.path.exists(WORKFLOW_PATH):
+        raise FileNotFoundError('deploy.yml 不存在（路径：{}）'.format(WORKFLOW_PATH))
+    with open(WORKFLOW_PATH, 'r', encoding='utf-8') as fh:
+        return yaml.safe_load(fh)
+
+
+# ---------------------------------------------------------------------------
+# 触发器
+# ---------------------------------------------------------------------------
+
+@register('deploy.yml / 触发器包含 push to main 且有 paths 过滤（含 apps/web/**）')
+def test_push_trigger():
+    wf = _load_deploy_wf()
+    # 'on' 键在 yaml.safe_load 里变成布尔 True
+    triggers = wf.get(True, {})
+    assert isinstance(triggers, dict), '触发器应为映射，实际：{}'.format(type(triggers))
+    push = triggers.get('push', {})
+    assert push, 'push 触发器不存在'
+    branches = push.get('branches', [])
+    assert 'main' in branches, 'push 触发器应包含 main 分支，实际：{}'.format(branches)
+    paths = push.get('paths', [])
+    assert paths, 'push 触发器应有 paths 过滤'
+    assert 'apps/web/**' in paths, 'paths 应含 apps/web/**，实际：{}'.format(paths)
+    assert 'deploy/cfn/app.yaml' in paths, 'paths 应含 deploy/cfn/app.yaml，实际：{}'.format(paths)
+    assert 'deploy/release.sh' in paths, 'paths 应含 deploy/release.sh，实际：{}'.format(paths)
+    has_lib = any('deploy/lib' in p for p in paths)
+    assert has_lib, 'paths 应含 deploy/lib/**，实际：{}'.format(paths)
+    assert 'deploy/smoke.sh' in paths, 'paths 应含 deploy/smoke.sh，实际：{}'.format(paths)
+
+
+@register('deploy.yml / 触发器包含 workflow_dispatch（输入 mode: release 或 smoke）')
+def test_workflow_dispatch_trigger():
+    wf = _load_deploy_wf()
+    triggers = wf.get(True, {})
+    wd = triggers.get('workflow_dispatch')
+    assert wd is not None, 'workflow_dispatch 触发器不存在'
+    inputs = wd.get('inputs', {}) if isinstance(wd, dict) else {}
+    assert 'mode' in inputs, 'workflow_dispatch 应有输入 mode，实际：{}'.format(list(inputs.keys()))
+    mode_input = inputs['mode']
+    options = mode_input.get('options', [])
+    assert 'release' in options, 'mode 输入应有 release 选项，实际：{}'.format(options)
+    assert 'smoke' in options, 'mode 输入应有 smoke 选项，实际：{}'.format(options)
+
+
+# ---------------------------------------------------------------------------
+# 权限与并发
+# ---------------------------------------------------------------------------
+
+@register('deploy.yml / 顶层 permissions 只有 contents: read')
+def test_top_level_permissions():
+    wf = _load_deploy_wf()
+    perms = wf.get('permissions', {})
+    assert isinstance(perms, dict), '顶层 permissions 应为映射，实际：{}'.format(type(perms))
+    assert set(perms.keys()) == {'contents'}, \
+        '顶层 permissions 应只有 contents 键，实际：{}'.format(list(perms.keys()))
+    assert perms.get('contents') == 'read', \
+        '顶层 permissions.contents 应为 read，实际：{}'.format(perms.get('contents'))
+
+
+@register('deploy.yml / concurrency cancel-in-progress=false')
+def test_concurrency():
+    wf = _load_deploy_wf()
+    conc = wf.get('concurrency', {})
+    assert isinstance(conc, dict), 'concurrency 应为映射，实际：{}'.format(type(conc))
+    assert conc.get('cancel-in-progress') is False, \
+        'concurrency.cancel-in-progress 应为 false，实际：{}'.format(conc.get('cancel-in-progress'))
+
+
+# ---------------------------------------------------------------------------
+# 作业
+# ---------------------------------------------------------------------------
+
+def _get_jobs(wf):
+    jobs = wf.get('jobs', {})
+    assert jobs, '没有 jobs 定义'
+    return jobs
+
+
+@register('deploy.yml / release 作业 needs check（check 先于 release）')
+def test_release_needs_check():
+    wf = _load_deploy_wf()
+    jobs = _get_jobs(wf)
+    assert 'check' in jobs, 'jobs 应有 check 作业'
+    assert 'release' in jobs, 'jobs 应有 release 作业'
+    release_needs = jobs['release'].get('needs', [])
+    if isinstance(release_needs, str):
+        release_needs = [release_needs]
+    assert 'check' in release_needs, \
+        'release 应 needs check，实际：{}'.format(release_needs)
+
+
+@register('deploy.yml / check 和 release 只在非 smoke 模式时运行')
+def test_check_and_release_not_in_smoke_mode():
+    wf = _load_deploy_wf()
+    jobs = _get_jobs(wf)
+    for job_name in ('check', 'release'):
+        job = jobs.get(job_name, {})
+        condition = str(job.get('if', ''))
+        assert condition, \
+            '作业 {} 应有 if 条件（smoke 模式时跳过），实际无条件'.format(job_name)
+        assert 'smoke' in condition, \
+            '作业 {} 的 if 条件应引用 smoke，实际：{}'.format(job_name, condition)
+        # 条件应包含对 mode 的不等于（!=）smoke 的判断，确保 smoke 模式时跳过
+        assert ('!=' in condition or 'not' in condition.lower()), \
+            '作业 {} 的 if 条件应含不等于判断（!= smoke），实际：{}'.format(job_name, condition)
+
+
+@register('deploy.yml / release 作业 environment=production，permissions.id-token=write，runs-on=ubuntu-24.04-arm')
+def test_release_job_config():
+    wf = _load_deploy_wf()
+    jobs = _get_jobs(wf)
+    release = jobs.get('release', {})
+    assert release.get('environment') == 'production', \
+        'release.environment 应为 production，实际：{}'.format(release.get('environment'))
+    perms = release.get('permissions', {})
+    assert perms.get('id-token') == 'write', \
+        'release.permissions.id-token 应为 write，实际：{}'.format(perms.get('id-token'))
+    assert release.get('runs-on') == 'ubuntu-24.04-arm', \
+        'release.runs-on 应为 ubuntu-24.04-arm，实际：{}'.format(release.get('runs-on'))
+
+
+@register('deploy.yml / release 作业步骤中 deploy/release.sh 在 deploy/smoke.sh 之前')
+def test_release_step_order():
+    wf = _load_deploy_wf()
+    jobs = _get_jobs(wf)
+    release = jobs.get('release', {})
+    steps = release.get('steps', [])
+    release_sh_idx = None
+    smoke_sh_idx = None
+    for i, step in enumerate(steps):
+        run_cmd = step.get('run', '')
+        if 'deploy/release.sh' in run_cmd:
+            release_sh_idx = i
+        if 'deploy/smoke.sh' in run_cmd:
+            smoke_sh_idx = i
+    assert release_sh_idx is not None, 'release 作业步骤中未找到 deploy/release.sh'
+    assert smoke_sh_idx is not None, 'release 作业步骤中未找到 deploy/smoke.sh'
+    assert release_sh_idx < smoke_sh_idx, \
+        'deploy/release.sh（步骤 {}）应在 deploy/smoke.sh（步骤 {}）之前'.format(
+            release_sh_idx, smoke_sh_idx)
+
+
+@register('deploy.yml / smoke 作业只在 smoke 模式时运行，没有 id-token，没有 AWS 凭证步骤')
+def test_smoke_job_config():
+    wf = _load_deploy_wf()
+    jobs = _get_jobs(wf)
+    assert 'smoke' in jobs, 'jobs 应有 smoke 作业'
+    smoke = jobs['smoke']
+    condition = smoke.get('if', '')
+    assert condition, 'smoke 作业应有 if 条件'
+    assert 'smoke' in str(condition), \
+        'smoke 作业的 if 条件应引用 smoke 模式，实际：{}'.format(condition)
+    perms = smoke.get('permissions', {})
+    assert 'id-token' not in perms, \
+        'smoke 作业不应有 id-token 权限，实际：{}'.format(perms)
+    steps = smoke.get('steps', [])
+    for step in steps:
+        uses = step.get('uses', '')
+        assert 'configure-aws-credentials' not in uses, \
+            'smoke 作业步骤中不应有 configure-aws-credentials：{}'.format(uses)
+
+
+@register('deploy.yml / 所有 uses 都是 40 位十六进制 SHA 加版本注释')
+def test_all_uses_pinned_to_sha():
+    wf = _load_deploy_wf()
+    jobs = _get_jobs(wf)
+    # 接受大写或小写十六进制（GitHub 和 actions 目录两者都有出现）
+    sha40_re = re.compile(r'^[a-fA-F0-9]{40}$')
+    for job_name, job in jobs.items():
+        for i, step in enumerate(job.get('steps', [])):
+            uses = step.get('uses', '')
+            if not uses:
+                continue
+            at_parts = uses.split('@')
+            assert len(at_parts) == 2, \
+                'uses 格式应为 owner/repo@SHA，作业 {} 步骤 {}：{}'.format(job_name, i, uses)
+            sha_part = at_parts[1]
+            assert sha40_re.match(sha_part), \
+                'uses SHA 应为 40 位十六进制，作业 {} 步骤 {}：{}'.format(job_name, i, uses)
+
+
+@register('deploy.yml / 没有 AWS_ACCESS_KEY_ID')
+def test_no_aws_access_key_id():
+    if not os.path.exists(WORKFLOW_PATH):
+        raise FileNotFoundError('deploy.yml 不存在（路径：{}）'.format(WORKFLOW_PATH))
+    with open(WORKFLOW_PATH, 'r', encoding='utf-8') as fh:
+        content = fh.read()
+    assert 'AWS_ACCESS_KEY_ID' not in content, \
+        'deploy.yml 不应含 AWS_ACCESS_KEY_ID'
+
+
+# ---------------------------------------------------------------------------
+# 运行器
+# ---------------------------------------------------------------------------
+
+def run_all():
+    failures = 0
+    for name, fn in _TESTS:
+        try:
+            fn()
+            print('通过 {}'.format(name))
+        except (AssertionError, FileNotFoundError, Exception) as exc:
+            print('失败 {}：{}'.format(name, exc))
+            failures += 1
+    return failures
+
+
+if __name__ == '__main__':
+    sys.exit(1 if run_all() else 0)

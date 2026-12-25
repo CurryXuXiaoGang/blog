@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# fake docker — 测试专用假 Docker CLI
+# 把每次调用的完整参数追加到 $FAKE_LOG（格式：docker <args>）；
+# 对 info / login 总是成功；对 build / push 通过响应文件与 .rc 文件控制退出码；
+# 没有响应文件时默认成功（非严格模式）。
+set -euo pipefail
+
+FAKE_LOG="${FAKE_LOG:?FAKE_LOG must be set}"
+FAKE_RESPONSES="${FAKE_RESPONSES:?FAKE_RESPONSES must be set}"
+
+printf 'docker %s\n' "$*" >> "$FAKE_LOG"
+
+OPERATION="${1:-}"
+
+case "$OPERATION" in
+  info)
+    echo "Server: Docker Engine (fake)"
+    exit 0
+    ;;
+  login)
+    # 把管道里的密码全部读走，避免写端（aws ecr get-login-password）收到 SIGPIPE
+    cat >/dev/null 2>&1 || true
+    echo "Login Succeeded"
+    exit 0
+    ;;
+esac
+
+key="docker__$(printf '%s' "$OPERATION" | tr '-' '_')"
+
+rc_file="${FAKE_RESPONSES}/${key}.rc"
+if [ -f "$rc_file" ]; then
+  rc_val="$(cat "$rc_file")"
+  [ -f "${FAKE_RESPONSES}/${key}" ] && cat "${FAKE_RESPONSES}/${key}"
+  exit "$rc_val"
+fi
+
+if [ -f "${FAKE_RESPONSES}/${key}" ]; then
+  cat "${FAKE_RESPONSES}/${key}"
+  exit 0
+fi
+
+# 默认：成功
+exit 0

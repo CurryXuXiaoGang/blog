@@ -1,0 +1,226 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { describe, it, expect } from 'vitest'
+import { readTokens } from './contrast'
+
+const SRC_DIR = join(import.meta.dirname, '..')
+
+function findCssFiles(dir: string): string[] {
+  const results: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      results.push(...findCssFiles(fullPath))
+    } else if (entry.name.endsWith('.css') && entry.name !== 'tokens.css') {
+      results.push(fullPath)
+    }
+  }
+  return results
+}
+
+/** Returns a list of underline-rule violations for a single CSS file.
+ * file: path relative to src, e.g. 'components/SiteHeader.module.css'
+ * Rules:
+ * ①  Only components/SiteHeader.module.css may set text-decoration: none on link selectors
+ *     (bare `a`, .siteName, .navLink, or any class containing 'link').
+ * ②  Every link selector in that file with text-decoration: none must have both a :hover
+ *     and a :focus-visible counterpart (possibly in a grouped selector) with
+ *     text-decoration: underline.
+ * ③  app/globals.css must have an `a` rule that sets text-decoration: underline.
+ */
+function findLinkUnderlineViolations(file: string, content: string): string[] {
+  const violations: string[] = []
+  const isSiteHeader = file === 'components/SiteHeader.module.css'
+  const isGlobals = file === 'app/globals.css'
+
+  // A selector targeting link elements: bare `a` or link-like class names.
+  const isLinkSelector = (sel: string): boolean =>
+    /\ba\b/.test(sel) || /\.(site-?name|nav-?link|[a-z]*link[a-z]*)/i.test(sel)
+
+  // Strip block comments first so comment text (which may contain commas or braces)
+  // does not mix into selector strings during parsing.
+  const cleanContent = content.replace(/\/\*[\s\S]*?\*\//g, '')
+
+  // Parse flat CSS into rule blocks.
+  type Block = { selector: string; body: string }
+  const blocks: Block[] = []
+  for (const raw of cleanContent.split(/(?<=\})/g)) {
+    const braceIdx = raw.indexOf('{')
+    if (braceIdx === -1) continue
+    blocks.push({ selector: raw.slice(0, braceIdx).trim(), body: raw.slice(braceIdx) })
+  }
+
+  // Rule ③: globals.css must have an `a` rule with text-decoration: underline.
+  if (isGlobals) {
+    const hasAUnderline = blocks.some(
+      (b) => /\ba\b/.test(b.selector) && /text-decoration\s*:\s*underline/.test(b.body),
+    )
+    if (!hasAUnderline) {
+      violations.push(
+        '`a` rule is missing text-decoration: underline (docs/baseline/design.md §5 rule ③)',
+      )
+    }
+  }
+
+  // Does any block whose selector list contains `${base}${pseudo}` have text-decoration: underline?
+  const hasCounterpart = (base: string, pseudo: string): boolean =>
+    blocks.some(
+      (b) =>
+        b.selector
+          .split(',')
+          .map((s) => s.trim())
+          .includes(`${base}${pseudo}`) && /text-decoration\s*:\s*underline/.test(b.body),
+    )
+
+  // Rules ① and ②.
+  for (const { selector, body } of blocks) {
+    if (!/text-decoration\s*:\s*none/.test(body)) continue
+    for (const sel of selector.split(',').map((s) => s.trim())) {
+      if (!isLinkSelector(sel)) continue
+      if (!isSiteHeader) {
+        // Rule ①: only SiteHeader.module.css may set text-decoration: none on link selectors.
+        violations.push(
+          `"${sel}" sets text-decoration: none (only allowed in components/SiteHeader.module.css)`,
+        )
+      } else {
+        // Rule ②: must have :hover and :focus-visible counterparts with underline.
+        if (!hasCounterpart(sel, ':hover')) {
+          violations.push(
+            `"${sel}" sets text-decoration: none but has no :hover rule with text-decoration: underline`,
+          )
+        }
+        if (!hasCounterpart(sel, ':focus-visible')) {
+          violations.push(
+            `"${sel}" sets text-decoration: none but has no :focus-visible rule with text-decoration: underline`,
+          )
+        }
+      }
+    }
+  }
+
+  return violations
+}
+
+// Terminate the capture at comma, whitespace, or close-paren so that fallback
+// forms like var(--x, 1px) and nested forms like var(--p, var(--y)) are both
+// detected; anchoring on \) would miss any name that carries a fallback.
+function collectVarReferences(css: string): string[] {
+  const results: string[] = []
+  const pattern = /var\(--([a-z][a-z0-9-]*)[\s,)]/g
+  let m: RegExpExecArray | null
+  while ((m = pattern.exec(css)) !== null) {
+    results.push(m[1])
+  }
+  return results
+}
+
+describe('样式约束', () => {
+  it('样式文件不写死颜色与像素字号', () => {
+    // Self-test: verify the regexes can actually detect bad patterns
+    const badColorSample = 'a { color: #ff0000; }'
+    const badRgbSample = 'a { color: rgb(255, 0, 0); }'
+    const badRgbaSample = 'a { color: rgba(255, 0, 0, 1); }'
+    const badHslSample = 'a { color: hsl(0, 100%, 50%); }'
+    const badFontSizePxSample = 'a { font-size: 14px; }'
+
+    expect(/#[0-9a-fA-F]{3,6}/.test(badColorSample)).toBe(true)
+    expect(/\brgb\(/.test(badRgbSample)).toBe(true)
+    expect(/\brgba\(/.test(badRgbaSample)).toBe(true)
+    expect(/\bhsl\(/.test(badHslSample)).toBe(true)
+    expect(/font-size\s*:\s*[\d.]+px/.test(badFontSizePxSample)).toBe(true)
+
+    // Now check actual CSS files
+    const cssFiles = findCssFiles(SRC_DIR)
+
+    for (const file of cssFiles) {
+      const content = readFileSync(file, 'utf-8')
+      const relPath = relative(SRC_DIR, file)
+
+      expect(content, `${relPath} contains hardcoded #hex color`).not.toMatch(/#[0-9a-fA-F]{3,6}/)
+      expect(content, `${relPath} contains hardcoded rgb()`).not.toMatch(/\brgb\(/)
+      expect(content, `${relPath} contains hardcoded rgba()`).not.toMatch(/\brgba\(/)
+      expect(content, `${relPath} contains hardcoded hsl()`).not.toMatch(/\bhsl\(/)
+      expect(content, `${relPath} contains px font-size`).not.toMatch(/font-size\s*:\s*[\d.]+px/)
+    }
+  })
+
+  it('链接选择器不设 text-decoration: none（设计基线 §5）', () => {
+    // Self-check ①: `a { text-decoration: none }` in a non-SiteHeader file → violation (rule ①).
+    expect(
+      findLinkUnderlineViolations('components/Other.module.css', 'a { text-decoration: none; }'),
+    ).not.toHaveLength(0)
+
+    // Self-check ②: SiteHeader with :hover AND :focus-visible underline → no violation (rule ②).
+    expect(
+      findLinkUnderlineViolations(
+        'components/SiteHeader.module.css',
+        '.navLink { text-decoration: none; }\n' +
+          '.navLink:hover, .navLink:focus-visible { text-decoration: underline; }',
+      ),
+    ).toHaveLength(0)
+
+    // Self-check ③: SiteHeader with only :hover, no :focus-visible → violation (rule ②).
+    expect(
+      findLinkUnderlineViolations(
+        'components/SiteHeader.module.css',
+        '.navLink { text-decoration: none; }\n.navLink:hover { text-decoration: underline; }',
+      ),
+    ).not.toHaveLength(0)
+
+    // Self-check ④: globals.css with `a` rule that has no underline → violation (rule ③).
+    expect(
+      findLinkUnderlineViolations('app/globals.css', 'a { color: var(--accent-text); }'),
+    ).not.toHaveLength(0)
+
+    // Check actual CSS files.
+    const cssFiles = findCssFiles(SRC_DIR)
+
+    for (const file of cssFiles) {
+      const content = readFileSync(file, 'utf-8')
+      const relPath = relative(SRC_DIR, file)
+      const violations = findLinkUnderlineViolations(relPath, content)
+      expect(
+        violations,
+        `${relPath} has link underline violations (docs/baseline/design.md §5):\n${violations.join('\n')}`,
+      ).toHaveLength(0)
+    }
+  })
+
+  it('样式引用的令牌都已定义', () => {
+    // Self-test: plain form.
+    expect(
+      collectVarReferences('a { color: var(--fg); margin: var(--space-2) var(--space-4); }'),
+    ).toEqual(['fg', 'space-2', 'space-4'])
+    // Self-test: fallback and nested var() — both outer names must be captured.
+    expect(collectVarReferences('a { margin: var(--x, 1px); color: var(--p, var(--y)); }')).toEqual(
+      ['x', 'p', 'y'],
+    )
+
+    const tokensCss = readFileSync(join(import.meta.dirname, 'tokens.css'), 'utf-8')
+    const definedTokens = new Set(Object.keys(readTokens(tokensCss, 'dark')))
+
+    const cssFiles = findCssFiles(SRC_DIR)
+    const failures: string[] = []
+
+    for (const file of cssFiles) {
+      const content = readFileSync(file, 'utf-8')
+      const relPath = relative(SRC_DIR, file)
+
+      // Custom properties declared locally in this file (--name:) are allowed.
+      const localDecls = new Set<string>()
+      const declPattern = /--([a-z][a-z0-9-]*)\s*:/g
+      let dm: RegExpExecArray | null
+      while ((dm = declPattern.exec(content)) !== null) {
+        localDecls.add(dm[1])
+      }
+
+      for (const name of collectVarReferences(content)) {
+        if (!definedTokens.has(name) && !localDecls.has(name)) {
+          failures.push(`${relPath}: --${name} is not defined`)
+        }
+      }
+    }
+
+    expect(failures, failures.join('\n')).toEqual([])
+  })
+})

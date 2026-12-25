@@ -1,0 +1,9 @@
+{
+  "name": "sdd-vendor-openspec",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Vendored OpenSpec CLI. Upgrade only via .sdd/scripts/vendor.sh.",
+  "dependencies": {
+    "@fission-ai/openspec": "2.3.0"
+  }
+}

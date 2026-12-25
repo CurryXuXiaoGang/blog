@@ -1,0 +1,96 @@
+#!/bin/sh
+# 内置 OpenSpec 的包装器：固定仓库级配置，关闭遥测与更新检查，并找到满足版本要求的 Node 后启动内置 CLI。
+set -eu
+
+MIN_MAJOR=22
+MIN_MINOR=20
+MIN_KEY=$((MIN_MAJOR * 1000000 + MIN_MINOR * 1000))
+
+# 解析自身真实路径（兼容符号链接）
+self=$0
+while [ -h "$self" ]; do
+  dir=$(cd "$(dirname "$self")" && pwd)
+  self=$(readlink "$self")
+  case $self in /*) ;; *) self=$dir/$self ;; esac
+done
+bin_dir=$(cd "$(dirname "$self")" && pwd)
+SDD_HOME=$(dirname "$bin_dir")
+
+ENTRY="$SDD_HOME/vendor/openspec/node_modules/@fission-ai/openspec/bin/openspec.js"
+if [ ! -f "$ENTRY" ]; then
+  echo "[openspec] 找不到内置 CLI：$ENTRY" >&2
+  echo "[openspec] 请确认仓库完整克隆；维护人可运行 .sdd/scripts/vendor.sh openspec <版本> 重新内置。" >&2
+  exit 1
+fi
+
+# 输出 node 的版本键（major*1000000 + minor*1000 + patch）；无法执行或解析时输出 0
+node_key() {
+  v=$("$1" -p 'process.versions.node' 2>/dev/null) || { echo 0; return 0; }
+  major=${v%%.*}
+  rest=${v#*.}
+  minor=${rest%%.*}
+  patch=${rest#*.}
+  patch=${patch%%[!0-9]*}
+  [ -n "$patch" ] || patch=0
+  case $major$minor$patch in *[!0-9]*) echo 0; return 0 ;; esac
+  echo $((major * 1000000 + minor * 1000 + patch))
+}
+
+# 查找满足要求的 node：OPENSPEC_NODE > PATH > nvm / fnm / volta 中满足要求的最高版本
+find_node() {
+  if [ -n "${OPENSPEC_NODE:-}" ]; then
+    if [ "$(node_key "$OPENSPEC_NODE")" -ge "$MIN_KEY" ]; then
+      echo "$OPENSPEC_NODE"
+      return 0
+    fi
+    echo "[openspec] OPENSPEC_NODE=$OPENSPEC_NODE 不存在或版本低于 ${MIN_MAJOR}.${MIN_MINOR}" >&2
+    return 2
+  fi
+
+  if p=$(command -v node 2>/dev/null) && [ "$(node_key "$p")" -ge "$MIN_KEY" ]; then
+    echo "$p"
+    return 0
+  fi
+
+  best=""
+  best_key=0
+  for c in "${NVM_DIR:-${HOME:-}/.nvm}"/versions/node/*/bin/node \
+           "${FNM_DIR:-${HOME:-}/.local/share/fnm}"/node-versions/*/installation/bin/node \
+           "${HOME:-}/Library/Application Support/fnm/node-versions/"*/installation/bin/node \
+           "${VOLTA_HOME:-${HOME:-}/.volta}"/tools/image/node/*/bin/node; do
+    [ -x "$c" ] || continue
+    k=$(node_key "$c")
+    if [ "$k" -ge "$MIN_KEY" ] && [ "$k" -gt "$best_key" ]; then
+      best=$c
+      best_key=$k
+    fi
+  done
+  if [ -n "$best" ]; then
+    echo "$best"
+    return 0
+  fi
+  return 1
+}
+
+rc=0
+NODE=$(find_node) || rc=$?
+if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -eq 1 ]; then
+    current=$(command -v node >/dev/null 2>&1 && node -v 2>/dev/null || echo "未找到 node")
+    {
+      echo "[openspec] 需要 Node >= ${MIN_MAJOR}.${MIN_MINOR}，但没有找到满足要求的版本（PATH 上的是：${current}）。"
+      echo "[openspec] 已搜索：PATH、nvm（\$NVM_DIR/versions/node）、fnm、volta。"
+      echo "[openspec] 修复：nvm install 24 && nvm alias default 24；或设置 OPENSPEC_NODE=/path/to/node。"
+    } >&2
+  fi
+  exit 1
+fi
+
+# 让 OpenSpec 派生的子进程也使用同一个 node
+PATH="$(dirname "$NODE"):$PATH"
+export PATH
+export XDG_CONFIG_HOME="$SDD_HOME/config"
+export OPENSPEC_TELEMETRY=0
+export OPENSPEC_NO_UPDATE_CHECK=1
+
+exec "$NODE" "$ENTRY" "$@"
