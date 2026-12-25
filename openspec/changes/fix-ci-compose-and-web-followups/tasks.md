@@ -8,7 +8,7 @@
 - [x] 2.2 把 ci.yml 与 sdd-check.yml 的引用固定到 SHA（Req: 无，design.md D4；Verify: `assert_workflow.py` 全部通过，PR 上两个工作流通过）
 
 ## 3. 本地端口只绑定本机
-- [ ] 3.1 先加检查见红，再给 compose 端口加 127.0.0.1（Req: 无，design.md D5；Verify: 单元测试与 `make e2e` 通过）
+- [x] 3.1 先加检查见红，再给 compose 端口加 127.0.0.1（Req: 无，design.md D5；Verify: 单元测试与 `make e2e` 通过）
 
 ## 4. lint 规则测试超时
 - [ ] 4.1 把依赖加载移入单独计时的钩子（Req: 无，design.md D6；Verify: 重装依赖后首次运行该文件 6 个用例通过）
