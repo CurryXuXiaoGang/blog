@@ -341,6 +341,8 @@ deploy/deploy.sh release
 
 1. **合并并批准发布**，确认冒烟 6 项全部通过。这一步必须在「我的秘书」切换账号服务之前完成，否则线上旧的登录、注册、协议页会报错。合并后流水线停在 `production` 审批，合并不等于上线；到要发布时再合并，免得别的合并把它一起带上线。
 
+   **发布或冒烟失败就停在这里，不要做第 2–4 步**：线上任务可能仍是旧版本，还要读密钥。回滚到旧镜像只能恢复公开页面；要让认证功能回来，得 revert 本次改动再发布（见下面的[回退](#回退)）。
+
 2. **管理员收回密钥权限**。用已包含仓库改名与本次改动的最新 `main`，分两条运行，第一条成功再运行第二条：
 
    ```bash
@@ -366,6 +368,12 @@ deploy/deploy.sh release
   ```bash
   aws secretsmanager restore-secret --region ap-southeast-1 --secret-id curryxu-blog/auth-service-key
   ```
+
+  回退时注意：
+
+  - `restore-secret` 只在 30 天恢复期内有效。过期后密钥找不回来，要生成新密钥（`openssl rand -hex 32 > deploy/auth-service-key.local`），用 revert 带回来的 `secrets.sh`（`deploy.sh` 的 `secrets` 子命令）上传，并与「我的秘书」侧重新配对（把新值交给对方加进 `auth.trusted_client_ip_keys`）。
+  - revert 后的第一次部署必须是发布（`release`），不能是 `rollback`：revert 后的 `rollback.sh` 要从线上的 app 栈读认证参数，而线上的栈已经没有这些参数。
+  - revert 后不要运行 `deploy/deploy.sh all`：旧的 `all` 会运行 `secrets.sh`，它需要第 3 步已经删掉的本机密钥文件，会在发布之前失败。
 
 - **「我的秘书」切换之后**：不回退认证功能，有问题就在现有版本上修。
 
