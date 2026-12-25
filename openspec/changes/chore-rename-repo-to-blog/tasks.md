@@ -2,7 +2,7 @@
 
 ## 1. CI 角色的仓库名
 
-- [x] 1.1 改用例 46、47 为仓库 `blog`、ID 1510359029 并见红（Req: 无，skip_specs；Verify: `bash deploy/tests/run.sh` 这两例失败）
+- [x] 1.1 改用例 46、47 为仓库 `blog`、ID 1510359029 并见红（Req: 无，skip_specs；Verify: `bash deploy/tests/run.sh` 用例 46 失败；用例 47 只要求非 0 且不部署，改后仍通过）
 - [x] 1.2 改 `deploy/ci-role.sh` 的仓库名与注释（Req: 无；Verify: `bash deploy/tests/run.sh` 全部通过）
 - [x] 1.3 改 `deploy/README.md` 的仓库名与「改仓库名」说明（Req: 无；Verify: `git grep -nE 'CurryXuXiaoGang[^ ]*curryxu' -- deploy` 无结果）
 

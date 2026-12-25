@@ -22,6 +22,7 @@
 - **D7 项目名不改（人确认：同上）** —— README、CLAUDE.md、`openspec/config.yaml`、`prod.md` 保持 `curryxu`：它是站名与产品名，不是仓库名。若改 `prod.md`，须产品负责人批准。
 - **D8 plan.md 不另请 owner 逐字审阅，自查后与规划一起提交** —— 备选：停下再问一次 —— owner 已批准提案和设计（e955），派单要求「确认后提交再实施」；plan 只细化已批准的决定 —— Agent 自定 —— sdd-standard §5 G1。
 - **D9 README 与 `ci-role.sh` 注释写明：改名或转让后须先改脚本和用例里写死的账号名、仓库名，再重跑 `ci-role`** —— 备选：按 D3/D4 只写「须重跑」 —— 名称是写死的常量，原样重跑仍渲染旧名（Task 1 评审发现）—— Agent 自定 —— sdd-standard §4。
+- **D10 `LICENSES/README.md` 的「其余按 MIT」排除自带许可证的第三方内容** —— 备选：照 D6 原文 —— 仓库还带着 `.sdd/vendor/`、`.claude/skills/superpowers/`，原文说法不准（终审发现）—— Agent 自定 —— sdd-standard §4。
 
 ## Baseline Compliance
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
