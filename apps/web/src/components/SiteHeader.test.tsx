@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import SiteHeader, { navLinkClassName } from './SiteHeader'
+import SiteHeader from './SiteHeader'
 
 describe('SiteHeader', () => {
   it('SiteHeader：带名称的 nav、站名链接与首页链接', () => {
@@ -24,35 +24,16 @@ describe('SiteHeader', () => {
     expect(nav).toContainElement(homeLink)
   })
 
-  it('账号入口与账号页 / SiteHeader 传入子元素时渲染在主导航里「首页」之后', () => {
-    render(
-      <SiteHeader>
-        <a href="/account" className="child-link">
-          账号
-        </a>
-      </SiteHeader>,
-    )
-    const nav = screen.getByRole('navigation', { name: '主导航' })
-    const links = nav.querySelectorAll('a')
-    // 首页 at index 0, 账号 at index 1
-    expect(links[0]).toHaveAttribute('href', '/')
-    expect(links[1]).toHaveAttribute('href', '/account')
-  })
-
-  it('账号入口与账号页 / 不传子元素时与原来一致', () => {
+  it('页眉账号入口指向 curryxu.com', () => {
     render(<SiteHeader />)
     const nav = screen.getByRole('navigation', { name: '主导航' })
-    const links = nav.querySelectorAll('a')
-    expect(links).toHaveLength(1)
-    expect(links[0]).toHaveAttribute('href', '/')
+    const account = screen.getByRole('link', { name: '账号' })
+    expect(Array.from(nav.querySelectorAll('a'), (a) => a.textContent)).toEqual(['首页', '账号'])
+    expect(account).toHaveAttribute('href', 'https://curryxu.com/account')
+    expect(account).not.toHaveAttribute('target')
   })
 
-  it('账号入口与账号页 / 导出 navLinkClassName', () => {
-    expect(typeof navLinkClassName).toBe('string')
-    expect(navLinkClassName.length).toBeGreaterThan(0)
-  })
-
-  it('账号入口与账号页 / components/SiteHeader.tsx 不导入 @/features（arch.md §3）', () => {
+  it('components/SiteHeader.tsx 不导入 @/features（arch.md §3）', () => {
     const src = readFileSync(join(import.meta.dirname, 'SiteHeader.tsx'), 'utf-8')
     expect(src).not.toContain('@/features')
   })

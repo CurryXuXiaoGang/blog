@@ -1,12 +1,9 @@
-import type { ReactNode } from 'react'
 import Link from 'next/link'
 import styles from './SiteHeader.module.css'
 
-// Expose the nav-link class so app/layout.tsx can pass it to AccountEntry without
-// importing features/ from components/ (arch.md §3, D11).
-export const navLinkClassName: string = styles.navLink
+const ACCOUNT_URL = 'https://curryxu.com/account'
 
-export default function SiteHeader({ children }: { children?: ReactNode }) {
+export default function SiteHeader() {
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
@@ -17,7 +14,9 @@ export default function SiteHeader({ children }: { children?: ReactNode }) {
           <Link href="/" className={styles.navLink}>
             首页
           </Link>
-          {children}
+          <a href={ACCOUNT_URL} className={styles.navLink}>
+            账号
+          </a>
         </nav>
       </div>
     </header>
