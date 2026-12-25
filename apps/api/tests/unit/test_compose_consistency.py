@@ -90,18 +90,26 @@ def test_compose与dev脚本__不含MAIL_BACKEND() -> None:
 
 
 def test_compose__发布的端口只绑定本机() -> None:
-    """每个 ``ports:`` 下发布的端口都必须绑定 127.0.0.1（design.md D5）。"""
+    """每个 ``ports:`` 下发布的端口都必须绑定 127.0.0.1（design.md D5）。
+
+    不解析 YAML：只认独占一行的 ``ports:`` 加块列表；其它带 ``ports`` 键的写法直接判失败。
+    """
     lines = _compose_text().splitlines()
     items: list[str] = []
     for i, line in enumerate(lines):
-        if line.strip() != "ports:":
+        if line.lstrip().startswith("#") or not re.search(
+            r"""(?:^|[\s{,])["']?ports["']?\s*:""", line
+        ):
             continue
+        assert line.strip() == "ports:", f"不支持的 ports 写法，请改为块列表：{line.strip()}"
         indent = len(line) - len(line.lstrip())
         for child in lines[i + 1 :]:
             stripped = child.strip()
             if not stripped or stripped.startswith("#"):
                 continue
-            if len(child) - len(child.lstrip()) <= indent:
+            child_indent = len(child) - len(child.lstrip())
+            # YAML 允许列表项与 ``ports:`` 同缩进。
+            if child_indent < indent or (child_indent == indent and not stripped.startswith("-")):
                 break
             items.append(stripped.removeprefix("- "))
     assert len(items) >= 2, f"ports 列表项少于 2 个：{items}"
