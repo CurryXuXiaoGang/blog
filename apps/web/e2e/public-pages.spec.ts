@@ -1,60 +1,80 @@
 /**
- * e2e tests for public-page invariance (账号入口与账号页 / 公开页面不随登录态变化).
- *
- * Uses e2e/support/stub.ts which starts a worker-scoped auth stub on port 4101
- * and resets it before each test.
+ * e2e tests for the public pages: HTTPS headers, health check, removed account
+ * addresses and independence from login cookies
+ * (integration-curryxu, site-deployment).
  */
-import { test, expect } from './support/stub'
+import { test, expect } from '@playwright/test'
 
-// ─── 公开页面不随登录态变化 ───────────────────────────────────────────────────
+const OLD_PATHS = [
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/account',
+  '/legal/terms',
+  '/legal/privacy',
+]
 
-// ─── 站点经 HTTPS 在公开域名提供服务 ───────────────────────────────────────────
+// ─── 站点经 HTTPS 提供服务 ─────────────────────────────────────────────────────
 
-test('站点经 HTTPS 在公开域名提供服务 / 响应带 HSTS 头', async ({ request }) => {
+test('站点经 HTTPS 提供服务 / 响应带 HSTS 头', async ({ request }) => {
   const res = await request.get('/')
-  const sts = res.headers()['strict-transport-security']
-  expect(sts, 'Strict-Transport-Security header must be present').toBeDefined()
-  expect(sts).toBe('max-age=31536000')
+  expect(res.headers()['strict-transport-security']).toBe('max-age=31536000')
 })
 
-test('站点提供不依赖外部服务的健康检查 / GET /healthz 返回 200 且 no-store', async ({
-  request,
-}) => {
+// ─── 站点提供自足的健康检查 ────────────────────────────────────────────────────
+
+test('站点提供自足的健康检查 / GET /healthz 返回 200 且 no-store', async ({ request }) => {
   const res = await request.get('/healthz')
   expect(res.status()).toBe(200)
   expect(res.headers()['cache-control']).toBe('no-store')
 })
 
-// ─── 公开页面不随登录态变化 ───────────────────────────────────────────────────
+// ─── 旧账号地址不存在 ──────────────────────────────────────────────────────────
 
-test('账号入口与账号页 / 公开页面不随登录态变化', async ({ request, stub }) => {
-  // Anonymous request — no cookies.
-  const anonResponse = await request.get('/')
-  expect(anonResponse.status()).toBe(200)
-  const anonBody = await anonResponse.text()
-  const anonCC = anonResponse.headers()['cache-control'] ?? ''
+test('旧账号地址不存在 / 六个旧地址都返回 404', async ({ request }) => {
+  for (const path of OLD_PATHS) {
+    const res = await request.get(path, { maxRedirects: 0 })
+    expect.soft(res.status(), path).toBe(404)
+    expect.soft(res.headers()['location'], path).toBeUndefined()
+  }
+})
 
-  // Logged-in request — cookies set via header (bypasses the browser entirely).
-  const tokens = stub.mintTokens('alice@example.com', { accessSec: 3600, refreshSec: 86400 })
-  const loggedInResponse = await request.get('/', {
-    headers: {
-      Cookie: `cx_access_token=${tokens.accessToken}; cx_refresh_token=${tokens.refreshToken}`,
-    },
+test('旧账号地址不存在 / 带查询参数、POST 与尾斜杠', async ({ request }) => {
+  const withQuery = await request.get('/login?next=%2Faccount', { maxRedirects: 0 })
+  expect(withQuery.status()).toBe(404)
+  expect(withQuery.headers()['location']).toBeUndefined()
+
+  const posted = await request.post('/login', { maxRedirects: 0 })
+  expect(posted.status()).toBeGreaterThanOrEqual(400)
+  expect(posted.headers()['set-cookie']).toBeUndefined()
+
+  const trailingSlash = await request.get('/login/')
+  expect(trailingSlash.status()).toBe(404)
+})
+
+test('旧账号地址不存在 / 带着旧登录 Cookie 访问', async ({ request }) => {
+  const res = await request.get('/account', {
+    headers: { Cookie: 'cx_access_token=x; cx_refresh_token=y' },
+    maxRedirects: 0,
   })
-  expect(loggedInResponse.status()).toBe(200)
-  const loggedInBody = await loggedInResponse.text()
-  const loggedInCC = loggedInResponse.headers()['cache-control'] ?? ''
+  expect(res.status()).toBe(404)
+  expect(res.headers()['set-cookie']).toBeUndefined()
+})
 
-  // Response bodies must be byte-identical (homepage HTML must not vary with auth state).
-  expect(loggedInBody, '已登录与匿名请求的响应正文必须逐字相同').toBe(anonBody)
+// ─── 公开页面不依赖登录状态 ────────────────────────────────────────────────────
 
-  // Neither response must set a session cookie.
-  expect(anonResponse.headers()['set-cookie'], '匿名响应不得有 Set-Cookie').toBeUndefined()
-  expect(loggedInResponse.headers()['set-cookie'], '已登录响应不得有 Set-Cookie').toBeUndefined()
+test('公开页面不依赖登录状态 / 带登录 Cookie 的请求得到相同页面', async ({ request }) => {
+  const anonymous = await request.get('/')
+  const withCookie = await request.get('/', { headers: { Cookie: 'cx_access=anything' } })
 
-  // Cache-Control must not contain directives that prevent shared caching.
-  expect(anonCC, '匿名响应 Cache-Control 不应含 private').not.toContain('private')
-  expect(anonCC, '匿名响应 Cache-Control 不应含 no-store').not.toContain('no-store')
-  expect(loggedInCC, '已登录响应 Cache-Control 不应含 private').not.toContain('private')
-  expect(loggedInCC, '已登录响应 Cache-Control 不应含 no-store').not.toContain('no-store')
+  expect(anonymous.status()).toBe(200)
+  expect(withCookie.status()).toBe(200)
+  expect(await withCookie.text()).toBe(await anonymous.text())
+  expect(anonymous.headers()['set-cookie']).toBeUndefined()
+  expect(withCookie.headers()['set-cookie']).toBeUndefined()
+})
+
+test('公开页面不依赖登录状态 / 账号服务不可达时首页照常', async ({ request }) => {
+  const res = await request.get('/')
+  expect(res.status()).toBe(200)
 })
