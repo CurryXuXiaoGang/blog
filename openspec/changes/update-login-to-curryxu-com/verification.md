@@ -71,3 +71,107 @@
 - `/openspec-verify-change`（应在新上下文运行）、人工验收、归档。
 - 基线改动（arch.md、prod.md）待维护人评审。
 - 终审记下、未处理的小项：两个测试名没带 Requirement 名（`SiteHeader.test.tsx` 的导入守卫、`layout.test.tsx` 页脚用例）；`@testing-library/user-event` 已无使用方；`.gitleaks.toml` 注释过时（D13 保留该文件）；`assert_templates.py` 不检查 `ManagedPolicyArns`。
+
+## OpenSpec Verify
+
+### 第 1 次（2026-12-25）
+
+- commit：`7deb8ce`（代码与 `ab3e4cc` 相同，之后只有本文件的文档提交）。`origin/main` 为 `df34b72`，本分支不落后。
+- 新上下文：是。验证者没有参与规划与实施。
+- schema：`team-sdd`。
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | tasks 13/13。delta 中 ADDED 9 条、MODIFIED 2 条需求均有实现；REMOVED 42 条（account 38、site-deployment 4）已确认代码中不再提供，其中 account 的 38 条名称与主规格逐条一致 |
+| Correctness | 11/11 条需求有实现证据；Scenario 均有自动化检查（归属说明见 S4） |
+| Coherence | design.md D1–D16 与实现一致，未发现相悖；新代码沿用现有写法 |
+
+独立运行的命令（在共享锁下，先删 `apps/web/.next`）：
+
+| 命令 | 结果 |
+|---|---|
+| `make check` | 退出码 0：ruff 通过；mypy 48 个文件无问题；pytest 78 passed；Vitest 12 个文件 50 passed；镜像检查 ①–⑤ 通过（峰值内存 52 MB，200/200）；部署脚本测试 55 通过 / 0 失败；deploy-check 通过。actionlint 本机未安装，被跳过 |
+| `make e2e` | 退出码 0：55 passed |
+| `openspec validate --all --strict` | 5 passed, 0 failed |
+| `gh pr checks 4` | check（ci）、check（sdd-check）、e2e、security 均 pass |
+
+记录之外的实测：
+
+- 本地 `next start`：六个旧地址、`/service-unavailable`、带 `next` 参数的 `/login` 返回 404 且没有 `Location` 与 `Set-Cookie`；`/login/` 先 308 到 `/login` 再 404（框架去尾斜杠，plan.md Review Focus 第 5 条已预期）。
+- 首页与 404 页在浅色、深色、宽 320 与 1280、根字号 16px 与 32px（200%）下没有横向滚动、没有越出视口的链接或标题、没有脚本错误、没有向本站以外发请求。
+- 回滚说法：用 `origin/main`（`df34b72`）构建旧镜像，不给任何认证配置启动：`/` 与 `/healthz` 为 200；`/login`、`/register`、`/account`、`/legal/terms` 为 500；首页账号链接是站内 `/account`。与 `deploy/README.md`「回滚」一节相符。
+
+没有验证：线上行为、三个 `curryxu.com` 地址能否打开、任何 AWS 资源（未运行访问或修改 AWS 的命令）。
+
+#### CRITICAL（0）
+
+无。
+
+#### WARNING（2）
+
+| # | 问题 | 建议 | 处理结论 |
+|---|---|---|---|
+| W1 | `tasks.md` 4.1 写的验证 `git grep -nE 'AUTH_API\|secrets\.sh' -- deploy/README.md`「无结果」现在不成立：命中 `deploy/README.md:374`、`:376`（回退说明，`f219c4f` 加入）。plan.md Task 6 的两条验证也互相矛盾（一条要求无结果，一条允许回退说明里出现） | 手册内容本身是对的，建议主人接受并以此行作为理由；若要字面通过，改验证条件而不是删回退说明 | 未处理，待主人决定 |
+| W2 | `arch.md` §10 要求 Impact 回答「CloudFormation 变更集与 cfn-lint 结果」。cfn-lint 经 `make check` 通过；`base.yaml`、`ci.yaml`、`app.yaml` 的变更集没有生成，proposal.md 与 design.md 也没有记为偏离 | 主人接受（模板差异只是去掉参数、环境变量、密钥引用、一条内联策略与一条语句），或由管理员在发布前与上线步骤第 2 步前生成变更集查看 | 未处理，待主人决定 |
+
+#### SUGGESTION（4）
+
+| # | 问题 | 处理结论 |
+|---|---|---|
+| S1 | 残留小项：`apps/api/tests/integration/test_account_removed.py:3` 仍写 `spec: account/spec.md`（该能力归档后下线）；`.gitleaks.toml:48-52` 注释提到已删除的认证桩与 `secrets.sh`；`@testing-library/user-event`（`apps/web/package.json:30`）已无使用方；`assert_templates.py` 不检查执行角色的 `ManagedPolicyArns` | 只报告，未改 |
+| S2 | design.md 的 Open Questions 仍列着协议链接位置（D3）与 `site-deployment` Purpose 两项；后者 plan.md 已记主人批准，前者应由 G1 批准覆盖，归档前宜写明结论 | 只报告 |
+| S3 | 被移除的「站点经 HTTPS 在公开域名提供服务」含「站点生成的重定向地址 MUST 使用这个公开域名」，替代需求「站点经 HTTPS 提供服务」没有这一句，Reason 只提到账号页场景。当前实测唯一的站内重定向（`/login/`）是相对地址，不受影响 | 只报告；将来加重定向前宜决定是否补回 |
+| S4 | 上文 Scenario → 测试表把「明文请求被重定向」归给 `assert_templates.py` 与 e2e，这两处并不检查它。实际依据是 `deploy/tests/run.sh`（80 监听器不是 301 时 `infra` 停止）与发布后冒烟的 `http-redirect`（重定向由共用 ALB 完成） | 以本行为准 |
+
+结论：没有 CRITICAL；2 条 WARNING 待主人决定后才满足 G2。
+
+## Baseline Compliance
+
+核对对象：`7deb8ce`，2026-12-25。
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch.md §2 绿灯 | 上表 `make check`、`make e2e` | 符合 |
+| arch.md §3 分层与目录 | `features/` 已无内容；`SiteHeader.test.tsx` 守卫 components 不导入 features；`app/`、`components/` 里没有 `fetch(` | 符合 |
+| arch.md §4 编码 | `make lint`、`make typecheck` 通过 | 符合 |
+| arch.md §5 测试与可追溯 | 见 OpenSpec Verify；数据库测试连真实 PostgreSQL | 符合（S4 为归属记录问题） |
+| arch.md §7 密钥与权限 | 模板断言：执行角色与 CI 角色无 `secretsmanager:` 动作，任务定义无 `Secrets`；CI `security` 通过 | 仓库内符合；线上权限与密钥要按上线步骤 2、3 才收回 |
+| arch.md §7 隐私 | 新页面只有普通链接；浏览器实测无向站外请求 | 符合 |
+| arch.md §8 发布与回滚 | `deploy.yml` 未改；旧镜像实测见上 | 符合（未做线上回滚演练） |
+| arch.md §10 影响清单 | proposal.md Impact | 缺变更集，见 W2 |
+| docs/baseline/design.md §2 令牌 | `no-hardcoded-values.test.ts` 通过；页脚样式只用令牌 | 符合 |
+| docs/baseline/design.md §5 链接与页脚 | 页脚与 404 链接常驻下划线；页脚没有版权、订阅、回到顶部 | 部分实现，design.md 已写明（随 G1 批准） |
+| docs/baseline/design.md §7 可访问性 | axe（首页、404，浅色与深色）、焦点环、24×24 用例通过 | 符合 |
+| docs/baseline/design.md §8 响应式 | 320px 与 200% 字号实测无横向滚动 | 符合（只测 Chromium） |
+| docs/baseline/design.md §9 文案 | 「账号」「用户协议」「隐私政策」「页面不存在」「回到首页」 | 符合 |
+| docs/baseline/design.md §10 走查（动效、图片、表单） | 本次没有新增动效、图片、表单 | 不适用 |
+| prod.md §8 AC-6 | 404 页状态码 404 且内容一致 | 符合；AC-1–AC-5 不适用（理由见 design.md） |
+| sdd-standard §2 规模上限 | 4 个 capability | 偏离，design.md D11（随 G1 批准） |
+| 基线改动本身（D12） | `arch.md` v1.3、`prod.md` §3 与代码一致 | 待基线维护人看差异确认 |
+
+## Human Acceptance
+
+由主人填写，验证者没有代填。
+
+验收人：
+时间：
+结论：
+
+合并前（本地，`make dev` 后打开 http://localhost:3000 ）：
+
+- [ ] 首页页眉有「首页」「账号」，页脚有「用户协议」「隐私政策」；浅色与深色都看一遍，页脚位置认可（D3）。
+- [ ] 打开 `/no-such-page`：中文「页面不存在」，「回到首页」可用。
+- [ ] 打开 `/login`、`/account`、`/legal/terms`：都是这个 404 页。
+- [ ] 看 `docs/baseline/arch.md`、`prod.md` 的差异（D12）；确认实施中追加的 D14–D16（G1 之后的「Agent 自定」）。
+
+合并与批准发布前：
+
+- [ ] curryxu-Login模块 已通知登录页上线；秘书侧尚未切换。
+- [ ] 浏览器打开 `https://curryxu.com/account`、`/legal/terms`、`/legal/privacy` 都正常。
+- [ ] 仓库改名已合并且 `ci-role.sh` 已重跑。
+
+发布后（按 `deploy/README.md`「上线后手工验收清单」与「账号功能下线的上线步骤」）：
+
+- [ ] 冒烟 6 项全部通过。
+- [ ] 线上点「账号」与两个协议链接能打开；`/login` 是中文 404。
+- [ ] 之后依次：收回权限、删密钥、通知秘书侧。
