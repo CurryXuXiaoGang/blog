@@ -128,12 +128,12 @@ CRITICAL 0、WARNING 1、SUGGESTION 5，没有跳过的检查。
 
 | 级别 | 内容 | 处理结论 |
 |---|---|---|
-| WARNING 1 | tasks 2.2 已勾选，但它的验证条件「PR 上两个工作流通过」还没有发生：固定后的 SHA 从未在 GitHub 上运行过 | 待 owner 答复；开 PR 后 `ci` 与 `sdd-check` 通过才能合并 |
-| SUGGESTION 1 | 实施阶段的协调者决定与 Agent 自己的判断只记在本文件，没有写进 design.md 的 Decisions（CLAUDE.md 硬性规则 9） | 未处理，等答复 |
-| SUGGESTION 2 | `apps/web/e2e/forgot-password.spec.ts:718`、`:732`、`:746` 在按钮进入冷却后立即断言焦点，可能假通过（本 change 之前就有） | 未处理；建议另记待办 |
-| SUGGESTION 3 | `account-form.module.css:102` 注释仍说只有重置页用 `aria-disabled` | 未处理 |
-| SUGGESTION 4 | 同一个 SHA 的版本注释，`deploy.yml:41` 写 `# v6`，`ci.yml` 写 `# v6.1.1` | 未处理（plan 规定不改 `deploy.yml`） |
-| SUGGESTION 5 | 两个新检查有覆盖缺口：`assert_workflow.py` 查不出流式 YAML 写法的 `uses` 漏版本注释；compose 端口检查不看 `network_mode: host`、`extends`、`include`（现有文件都没用到） | 未处理 |
+| WARNING 1 | tasks 2.2 已勾选，但它的验证条件「PR 上两个工作流通过」还没有发生：固定后的 SHA 从未在 GitHub 上运行过 | owner 同意，PR 检查变绿之前不合并 |
+| SUGGESTION 1 | 实施阶段的协调者决定与 Agent 自己的判断只记在本文件，没有写进 design.md 的 Decisions（CLAUDE.md 硬性规则 9） | 已处理：补进 design.md 的 D21～D26 |
+| SUGGESTION 2 | `apps/web/e2e/forgot-password.spec.ts:718`、`:732`、`:746` 在按钮进入冷却后立即断言焦点，可能假通过（本 change 之前就有） | owner 同意不改。协调者说明：登录改造分支已删除那个文件（本会话未核对）；若登录改造取消，再另开 change |
+| SUGGESTION 3 | `account-form.module.css:102` 注释仍说只有重置页用 `aria-disabled` | owner 同意不改 |
+| SUGGESTION 4 | 同一个 SHA 的版本注释，`deploy.yml:41` 写 `# v6`，`ci.yml` 写 `# v6.1.1` | owner 同意不改（plan 规定不改 `deploy.yml`） |
+| SUGGESTION 5 | 两个新检查有覆盖缺口：`assert_workflow.py` 查不出流式 YAML 写法的 `uses` 漏版本注释；compose 端口检查不看 `network_mode: host`、`extends`、`include`（现有文件都没用到） | owner 同意不改 |
 
 ### 独立核对
 
@@ -172,3 +172,15 @@ CRITICAL 0、WARNING 1、SUGGESTION 5，没有跳过的检查。
 | sdd-standard §2、§5，config.yaml proposal 500 字 | design.md D1、D2、D12、D18 | 偏离已记录，随 G1 规划批准 |
 
 没有发现未记录或未批准的偏离。
+
+### owner 答复（2026-12-25，待办 5 事件 e1163，问题与说明在 e1161）
+
+- 「代码看过、四处决定认可，可以通过验证关卡吗」→「通过，按建议做」
+- 「归档后可以推送分支并开 PR 吗（临时用 gh 的账号）」→「可以，推送并开 PR」
+
+e1161 写明这次答复同时算重新批准规划：G1 重新通过，G2 通过。
+
+## Human Acceptance
+
+- 代码 review：owner 已看过代码（e1163，2026-12-25）。
+- 功能验收：注册页不做人工试用，owner 同意以真实浏览器的自动测试为准（`register.spec.ts` 三条焦点用例）。
