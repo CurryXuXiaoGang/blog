@@ -4,8 +4,8 @@
 - [x] 1.1 应用 curryxu 仓库的归档改动并加补记说明，单独提交（Req: 无，design.md D2；Verify: 除说明段外与来源 diff 一致，`.sdd/scripts/check.sh` 通过）
 
 ## 2. CI 引用固定
-- [ ] 2.1 扩展工作流断言覆盖全部工作流文件并看到失败（Req: 无，design.md D3；Verify: `assert_workflow.py` 因 ci.yml、sdd-check.yml 失败）
-- [ ] 2.2 把 ci.yml 与 sdd-check.yml 的引用固定到 SHA（Req: 无，design.md D4；Verify: `assert_workflow.py` 全部通过，PR 上两个工作流通过）
+- [x] 2.1 扩展工作流断言覆盖全部工作流文件并看到失败（Req: 无，design.md D3；Verify: `assert_workflow.py` 因 ci.yml、sdd-check.yml 失败）
+- [x] 2.2 把 ci.yml 与 sdd-check.yml 的引用固定到 SHA（Req: 无，design.md D4；Verify: `assert_workflow.py` 全部通过，PR 上两个工作流通过）
 
 ## 3. 本地端口只绑定本机
 - [ ] 3.1 先加检查见红，再给 compose 端口加 127.0.0.1（Req: 无，design.md D5；Verify: 单元测试与 `make e2e` 通过）
