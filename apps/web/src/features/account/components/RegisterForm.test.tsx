@@ -170,6 +170,7 @@ describe('注册须同意协议 / 未勾选时请求验证码', () => {
     expect(checkbox).toHaveFocus()
     expect(vi.mocked(sendCodeAction)).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('邮箱留空、未勾选时请求验证码，提示是协议文案而不是邮箱提示', async () => {
@@ -438,6 +439,7 @@ describe('发送注册验证码 / 邮箱已注册', () => {
 
     // No cooldown
     expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
   })
 })
 
@@ -508,6 +510,7 @@ describe('发送注册验证码 / 每小时发送次数用尽', () => {
     await screen.findByRole('alert')
     expect(screen.getByRole('alert')).toHaveTextContent('该邮箱发送验证码次数过多，请稍后再试')
     expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
     expect(screen.queryByText(/\d+ 秒后重发/)).toBeNull()
   })
 })
@@ -540,6 +543,7 @@ describe('发送注册验证码 / 邮件发送失败时可立即重试', () => {
 
     // Button still enabled
     expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
   })
 })
 
@@ -605,6 +609,7 @@ describe('发送注册验证码 / 发送中不可重入但按钮不 disabled', (
 
     // Button must NOT be disabled while send is in-flight
     expect(btn).not.toBeDisabled()
+    expect(btn).not.toHaveAttribute('aria-disabled')
 
     // Second click on the same element must not call sendCodeAction again
     await user.click(btn)
