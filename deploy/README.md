@@ -10,6 +10,7 @@
 - [前置条件](#前置条件)
 - [首次部署](#首次部署)
 - [上线后手工验收清单](#上线后手工验收清单)
+- [账号功能下线的上线步骤](#账号功能下线的上线步骤)
 - [日常发布](#日常发布)
 - [回滚](#回滚)
 - [重启](#重启)
@@ -35,7 +36,7 @@
   ```
 
   预期输出含正确的 `Account`、`UserId`、`Arn`；若出现 SSL 错误，参见[排错](#排错)。
-- 凭证对应的 IAM 实体需要的最低权限：CloudFormation 完整权限、ECS/ECR/ELB/Route53/IAM/Budgets/Secrets Manager 写权限（首次部署由具有管理员权限的 owner 执行）。
+- 凭证对应的 IAM 实体需要的最低权限：CloudFormation 完整权限、ECS/ECR/ELB/Route53/IAM/Budgets 写权限（首次部署由具有管理员权限的 owner 执行）。
 
 ### Docker 与工具
 
@@ -62,17 +63,9 @@ cp deploy/deploy.example.env deploy/deploy.local.env
 | `EXPECTED_ACCOUNT_ID` | AWS 账号 ID，防止在错误账号里操作 |
 | `BUDGET_EMAIL` | 超预算时的邮件告警收件人 |
 | `BUDGET_LIMIT_USD` | 预算上限，默认 `20`，只统计博客（见[费用](#费用)） |
-| `AUTH_KEY_FILE` | auth-service-key 文件路径，默认 `deploy/auth-service-key.local` |
-| `WEB_DESIRED_COUNT` | （可选）站点期望任务数；不写就取 `deploy/cfn/app.yaml` 里 `WebDesiredCount` 的默认值（目前 1）。只影响本机的发布，CI 读不到这个文件，见[规格、地址与期望任务数](#规格地址与期望任务数) |
+| `WEB_DESIRED_COUNT` | （可选）站点期望任务数；不写就取 `deploy/cfn/app.yaml` 里 `WebDesiredCount` 的默认值（目前 1）。只影响本机的发布，CI 读不到这个文件，见[规格与期望任务数](#规格与期望任务数) |
 
-生成 auth-service-key：
-
-```bash
-openssl rand -hex 32 > deploy/auth-service-key.local
-chmod 600 deploy/auth-service-key.local
-```
-
-**重要**：`deploy/deploy.local.env` 和 `deploy/auth-service-key.local` 已在 `.gitignore` 中，绝不能提交到仓库。
+**重要**：`deploy/deploy.local.env` 已在 `.gitignore` 中，绝不能提交到仓库。
 
 ### 共用基础设施
 
@@ -113,46 +106,7 @@ curl -si https://mysecretary.curryxu.com/health | head -5
 
 预期输出首行为 `HTTP/2 200`；若无法访问，换用手机热点或其他非企业网络。
 
-### 1. 将密钥加入「我的秘书」
-
-**必须先把同一个密钥加进「我的秘书」的信任配置、上传并重启它，再执行后面的步骤。** 没配对不会报错，只是博客会退回按它自己的出口 IP 限流，访客的真实 IP 用不上。
-
-下面的命令在**「我的秘书」仓库**（`mysecretary`）里运行，不在本仓库；步骤出自它的 README「博客服务器的访客 IP 通道 → 开启」，以那里的为准。
-
-1. 确认「我的秘书」的 `deploy/secrets.local.yaml` 是**包含线上真值的完整文件**：`deploy/deploy.sh secrets` 会整份覆盖 Secrets Manager 里的 `mysecretary/app-config`。本机没有这份文件时，先拉下来再追加，不要用示例文件里的占位符：
-
-   ```bash
-   aws secretsmanager get-secret-value --region ap-southeast-1 --secret-id mysecretary/app-config \
-     --query SecretString --output text > deploy/secrets.local.yaml
-   chmod 600 deploy/secrets.local.yaml
-   ```
-
-2. 在 `deploy/secrets.local.yaml` 里加上下面这段。值是本仓库 `deploy/auth-service-key.local` 里的那一串，**要加引号**；已有 `auth:` 段就在它下面加 `trusted_client_ip_keys`，不要覆盖已有的键：
-
-   ```yaml
-   auth:
-     trusted_client_ip_keys:
-       - "<deploy/auth-service-key.local 里的那一串>"
-   ```
-
-3. 上传并滚动重启「我的秘书」，分两条运行，第一条成功再运行第二条：
-
-   ```bash
-   deploy/deploy.sh secrets
-   deploy/restart.sh
-   ```
-
-4. 确认生效：
-
-   ```bash
-   aws logs tail /ecs/mysecretary --since 5m
-   ```
-
-   日志里应有「受信访客 IP 通道：已开启，N 个密钥」。显示「未开启」说明键名写错或缩进不对；`restart.sh` 以非 0 退出说明新任务起不来（多半是配置写错），它会自动回滚、旧任务继续服务，改好再重试。
-
-「我的秘书」恢复正常（`curl -si https://mysecretary.curryxu.com/health | head -5` 仍是 `HTTP/2 200`）后，再继续第 2 步。
-
-### 2. 部署基础设施（首次约 5–10 分钟）
+### 1. 部署基础设施（首次约 5–10 分钟）
 
 ```bash
 deploy/deploy.sh infra
@@ -183,17 +137,7 @@ deploy/deploy.sh infra
 - 优先级 100 已被另一条规则占用：按提示运行 `aws elbv2 describe-rules --listener-arn …` 查清是谁加的；确认与博客无关后，由 owner 决定新的优先级并改 `deploy/infra.sh` 里新栈的默认值（脚本没有为它提供配置项；「我的秘书」现在没有监听器规则，正常遇不到）。
 - 默认动作改变：脚本打印回退命令，参见[接入共用 ALB 的回退](#接入共用-alb-的回退)。
 
-### 3. 上传密钥到 Secrets Manager
-
-```bash
-deploy/deploy.sh secrets
-```
-
-预期输出末尾是 `密钥 curryxu-blog/auth-service-key 已创建`（密钥已存在时是「无变化」或「已更新」）。脚本不打印密钥值，也不打印 ARN。
-
-如失败：检查 AWS 凭证，以及 `deploy/auth-service-key.local` 是否存在、不是空文件、不是以 `YOUR_` 开头的占位符（脚本不检查文件权限，请自己 `chmod 600`）。
-
-### 4. 发布站点（首次约 3–5 分钟）
+### 2. 发布站点（首次约 3–5 分钟）
 
 ```bash
 deploy/deploy.sh release
@@ -211,7 +155,7 @@ deploy/deploy.sh release
 
 如失败（断路器触发自动回滚）：脚本输出「回滚」字样与栈状态；运行 `deploy/deploy.sh status` 查看当前状态，或运行 `deploy/deploy.sh rollback <上一个稳定标签>` 回到已知好版本。
 
-### 5. 查看状态
+### 3. 查看状态
 
 ```bash
 deploy/deploy.sh status
@@ -219,7 +163,7 @@ deploy/deploy.sh status
 
 看这几点：基础栈、应用栈是 `CREATE_COMPLETE` 或 `UPDATE_COMPLETE`（CI 栈在运行 `deploy/deploy.sh ci-role` 之前显示 `NONE`，属正常）；`服务任务数：运行 1 / 期望 1`；「我的秘书」目标组健康目标数 ≥ 1；`GET /healthz：200`。
 
-### 6. 冒烟检查
+### 4. 冒烟检查
 
 在能连接 `blog.curryxu.com` 的网络上运行：
 
@@ -231,13 +175,13 @@ deploy/deploy.sh smoke
 - 在 GitHub Actions 里手动触发发布流水线（`workflow_dispatch`，`mode: smoke`）。
 - 或在首次部署完成后，通过 `SKIP_SMOKE=1` 跳过本地冒烟，改由 CI 在下次推送时验证。
 
-### 7. 全量部署（可选）
+### 5. 全量部署（可选）
 
 ```bash
 deploy/deploy.sh all
 ```
 
-等同于依次运行 `infra → secrets → release → status → smoke`（幂等，可重复运行）。
+等同于依次运行 `infra → release → status → smoke`（幂等，可重复运行）。
 若需跳过冒烟检查（例如在内网机器上运行），设置 `SKIP_SMOKE=1`：
 
 ```bash
@@ -248,11 +192,11 @@ SKIP_SMOKE=1 deploy/deploy.sh all
 
 ## 上线后手工验收清单
 
-首次部署完成后，在能访问 `blog.curryxu.com` 的网络上进行以下验收，把结果记入 `verification.md`。需要能正常收邮件的网络与邮箱；不能连接 `blog.curryxu.com` 时参见[冒烟检查](#冒烟检查)。
+首次部署完成后，在能访问 `blog.curryxu.com` 的网络上进行以下验收，把结果记入 `verification.md`。不能连接 `blog.curryxu.com` 时参见[冒烟检查](#冒烟检查)。
 
 ### 自动冒烟（部署流水线已跑）
 
-- [ ] `deploy/deploy.sh smoke` 7 项全部通过（或 CI `mode: smoke` 通过）
+- [ ] `deploy/deploy.sh smoke` 6 项全部通过（或 CI `mode: smoke` 通过），含 `account-link`（首页有指向 `https://curryxu.com/account` 的链接）与 `login-gone`（`/login` 返回 404）
 
 ### HTTPS 与基本访问
 
@@ -261,9 +205,9 @@ SKIP_SMOKE=1 deploy/deploy.sh all
 - [ ] 在浏览器中打开 `https://blog.curryxu.com/`，点击地址栏的锁图标，证书颁发给 `blog.curryxu.com`，有效期正常
 - [ ] `GET http://blog.curryxu.com/` → 301，`Location` 指向 `https://blog.curryxu.com/`（由共用 ALB 的 80 监听器完成）
 - [ ] 响应头含 `Strict-Transport-Security`，`max-age ≥ 31536000`，不含 `includeSubDomains` 或 `preload`
-- [ ] `GET https://blog.curryxu.com/account` → 3xx，`Location` 以 `https://blog.curryxu.com/login?next=%2Faccount` 开头
-- [ ] `GET https://blog.curryxu.com/login` → 200，登录表单显示正常
-- [ ] `GET https://blog.curryxu.com/register` → 200，注册表单显示正常
+- [ ] 点页眉的「账号」→ 打开 `https://curryxu.com/account`，页面正常
+- [ ] 点页脚的「用户协议」「隐私政策」→ 分别打开 `https://curryxu.com/legal/terms`、`https://curryxu.com/legal/privacy`，页面正常
+- [ ] `GET https://blog.curryxu.com/login` → 404，没有 `Location`，页面显示中文 404 说明
 
 ### 任务网络隔离（站点任务只接受来自 ALB 的连接）
 
@@ -300,21 +244,6 @@ echo "nc 退出码：$?"
 ```
 
 - [ ] `nc -w 10 <任务公网IP> 3000` 退出码非 0（连接不可达）
-
-### 账号流程（需能收验证邮件的网络；结果记入 verification.md）
-
-> **警告：必须用专门的一次性测试邮箱。** 站点的「注销账号」会**同时注销这个邮箱在「我的秘书」的账号**（确认框里写着：聊天记录、任务和日历数据被清除，此操作不可逆）。用了真实在用的邮箱，它在「我的秘书」里的数据会一起被清除。邮箱账号本身要能收信，但不能是已经在「我的秘书」里使用的邮箱。
-
-按站点上真实的控件走一遍完整的账号生命周期：
-
-1. **发送验证码**：打开 `/register`，填测试邮箱，勾选《用户协议》和《隐私政策》，点「获取验证码」；收件箱收到验证码邮件（可能在垃圾邮件里）。
-2. **注册**：把邮件里的验证码、自己取的昵称（1 至 20 个字符）和密码填进注册表单，点「注册并登录」。注册成功后直接是登录状态，回到首页；打开 `/account` → 200，账号页显示昵称。
-3. **退出登录**：在账号页点「退出登录」。此后访问 `/account` → 3xx，`Location` 以 `https://blog.curryxu.com/login?next=%2Faccount` 开头。
-4. **再次登录**：在 `/login` 用同一邮箱和密码登录，进入账号页。
-5. **注销账号**：在账号页点「注销账号」，确认框写着「这会同时注销你在「我的秘书」的账号」，点「确认注销」。首页显示「账号已注销，「我的秘书」账号也已一并注销。」
-6. **确认已注销**：再用同一邮箱和密码登录，失败（提示邮箱或密码错误）。
-
-- [ ] 发送验证码 → 注册并登录 → 退出登录 → 再次登录 → 注销账号 → 原账号无法再登录，全部通过
 
 ### 回滚演练
 
@@ -398,6 +327,50 @@ deploy/deploy.sh release
 
 ---
 
+## 账号功能下线的上线步骤
+
+博客不再自己提供账号，账号与协议页改到 `curryxu.com`。这一节只在这次改动上线时做一次，做完后日常发布照旧。
+
+前置条件，缺一不可：
+
+- 「curryxu-Login模块」已通知 `curryxu.com` 的登录页上线。
+- 仓库改名（`blog`）的改动已合并，并已重跑 `deploy/ci-role.sh`，`blog` 仓库能发布。
+- 在浏览器里打开过这三个地址，都正常：`https://curryxu.com/account`、`https://curryxu.com/legal/terms`、`https://curryxu.com/legal/privacy`。
+
+**四步的顺序不能颠倒**：线上旧版本的任务还要读密钥，先收回权限或先删密钥，旧任务一旦重启就起不来。所以第 1 步完成之前也不要运行 `deploy/deploy.sh all` 或 `infra`，它们会先收回权限。
+
+1. **合并并批准发布**，确认冒烟 6 项全部通过。这一步必须在「我的秘书」切换账号服务之前完成，否则线上旧的登录、注册、协议页会报错。合并后流水线停在 `production` 审批，合并不等于上线；到要发布时再合并，免得别的合并把它一起带上线。
+
+2. **管理员收回密钥权限**。用已包含仓库改名与本次改动的最新 `main`，分两条运行，第一条成功再运行第二条：
+
+   ```bash
+   deploy/deploy.sh ci-role
+   deploy/deploy.sh infra
+   ```
+
+   前者去掉 CI 角色查询密钥的权限，后者去掉执行角色读取密钥的权限。
+
+3. **管理员删除密钥**，用默认恢复期（30 天，期间可以恢复），不要强制立即删除；再删掉本机的密钥文件：
+
+   ```bash
+   aws secretsmanager delete-secret --region ap-southeast-1 --secret-id curryxu-blog/auth-service-key
+   rm -f deploy/auth-service-key.local
+   ```
+
+4. **通知「我的秘书」侧**从它的配置 `auth.trusted_client_ip_keys` 里去掉这个密钥的值。
+
+### 回退
+
+- **「我的秘书」切换之前**：可以 revert 本次改动并重新发布。已经做过第 3 步的，先恢复密钥；已经做过第 2 步的，用 revert 后的代码重新运行 `deploy/deploy.sh ci-role` 与 `deploy/deploy.sh infra` 把权限部署回去；已经做过第 4 步的，请「我的秘书」侧把值加回来。都完成后再发布。
+
+  ```bash
+  aws secretsmanager restore-secret --region ap-southeast-1 --secret-id curryxu-blog/auth-service-key
+  ```
+
+- **「我的秘书」切换之后**：不回退认证功能，有问题就在现有版本上修。
+
+---
+
 ## 日常发布
 
 每次推送新功能后只需运行一条命令：
@@ -422,9 +395,9 @@ deploy/release.sh
 deploy/release.sh --tag <标签>
 ```
 
-### 规格、地址与期望任务数
+### 规格与期望任务数
 
-每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`SiteOrigin`、`AuthApiBaseUrl`、`TrustedProxyHops`、`WebDesiredCount`。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（升规格、前面加一层代理要把 `TrustedProxyHops` 改成 `'2'`，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。
+每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`WebDesiredCount`。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（例如升规格，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。
 
 临时多开几个任务，只对这一次本机发布有效，下一次不带变量的发布会改回默认值：
 
@@ -444,7 +417,9 @@ deploy/deploy.sh rollback <标签>
 ```
 
 脚本会先确认目标标签在 ECR 仓库里存在，不存在就非 0 退出（不改线上）。
-存在时使用现有栈参数（集群名、子网、密钥 ARN、期望任务数、规格、站点与认证地址、代理跳数）直接部署，不需要重新指定；这些参数从线上的栈读出来再显式传入，所以回滚只换镜像，不会把线上规格改回模板里的值。
+存在时使用现有栈参数（集群名、子网、期望任务数、规格）直接部署，不需要重新指定；这些参数从线上的栈读出来再显式传入，所以回滚只换镜像，不会把线上规格改回模板里的值。
+
+**限制**：回滚到账号功能下线之前的镜像时，登录、注册、账号等认证页和协议页不可用，因为现在的模板不再给认证配置；公开页与 `/healthz` 不受影响。此时手动运行冒烟检查，`account-link` 与 `login-gone` 会失败，属于预期。
 
 查看仓库中可用的镜像标签：
 
@@ -483,17 +458,16 @@ deploy/deploy.sh status
 deploy/deploy.sh smoke
 ```
 
-发布完成后对 `https://blog.curryxu.com` 执行 7 项匿名检查（不登录、不写入），输出「通过 <名称>」或「失败 <名称>：<原因>」，全部通过退出码 0，任一失败退出码 1。
+发布完成后对 `https://blog.curryxu.com` 执行 6 项匿名检查（不登录、不写入），输出「通过 <名称>」或「失败 <名称>：<原因>」，全部通过退出码 0，任一失败退出码 1。
 
 | 检查项 | 说明 |
 |---|---|
 | `healthz` | `GET /healthz` → 200，含 `Cache-Control: no-store` |
 | `home` | `GET /` → 200 |
-| `http-redirect` | HTTP `/login?next=%2Faccount` → 301，Location 与 HTTPS 地址一致；https 默认端口 `:443` 写不写都算（共用 ALB 的 80 监听器会写出 `:443`），其余部分必须完全一致 |
+| `http-redirect` | HTTP `/healthz?from=smoke` → 301，Location 与 HTTPS 地址一致；https 默认端口 `:443` 写不写都算（共用 ALB 的 80 监听器会写出 `:443`），其余部分必须完全一致 |
 | `hsts` | `Strict-Transport-Security` 头存在，`max-age ≥ 31536000`，不含 `includeSubDomains` 或 `preload` |
-| `account-redirect` | `GET /account` → 3xx，Location 以 `${BASE_URL}/login?next=%2Faccount` 开头，不含 `0.0.0.0` 或端口号 |
-| `login-page` | `GET /login` → 200 |
-| `register-page` | `GET /register` → 200 |
+| `account-link` | `GET /` 的正文含 `href="https://curryxu.com/account"` |
+| `login-gone` | `GET /login` → 404（旧登录页已下线） |
 
 域名解析失败（curl 退出码 6）时自动重试，间隔 15 秒，最多等待 300 秒，超时报告 `失败 dns：域名解析失败`。
 
@@ -570,12 +544,12 @@ CI 角色仅授予发布站点所需的最小权限，严格排除以下危险�
 | 权限类别 | 策略 |
 |---|---|
 | IAM 写操作（Create/Put/Attach/Update/Delete） | 禁止 |
-| 读取密钥内容（`GetSecretValue`） | 禁止 |
+| Secrets Manager 的任何操作 | 禁止 |
 | ELB 写操作 | 禁止（仅允许 Describe*） |
 | 修改 `curryxu-blog-base` 栈 | 禁止 |
 | 修改「我的秘书」任何资源 | 禁止（ECS 操作限定在 `curryxu-blog-web` 服务） |
 
-允许的操作：ECR 登录与推送 `curryxu-blog-web` 镜像、CloudFormation 对 `curryxu-blog-app` 栈的变更集与查询、ECS 任务定义注册与 `curryxu-blog-web` 服务更新、只读 IAM（执行角色 PassRole 与读取）、EC2/ELB Describe*、DescribeSecret。
+允许的操作：ECR 登录与推送 `curryxu-blog-web` 镜像、CloudFormation 对 `curryxu-blog-app` 栈的变更集与查询、ECS 任务定义注册与 `curryxu-blog-web` 服务更新、只读 IAM（执行角色 PassRole 与读取）、EC2/ELB Describe*。
 
 ---
 
@@ -640,8 +614,7 @@ curl -si https://mysecretary.curryxu.com/health | head -5
 | 项目 | 月费（美元） | 说明 |
 |---|---|---|
 | Fargate ARM 站点 0.25 vCPU / 0.5 GB | 9.0 | 24 × 7 常驻，1 个任务 |
-| 站点任务的公网 IPv4 × 1 | 3.65 | 每个 0.005 美元/小时；没有 NAT，任务要靠它拉镜像、连认证服务 |
-| Secrets Manager × 1（`auth-service-key`） | 0.4 | 每个密钥 0.40 美元/月 |
+| 站点任务的公网 IPv4 × 1 | 3.65 | 每个 0.005 美元/小时；没有 NAT，任务要靠它拉镜像、写日志 |
 | CloudWatch Logs（站点日志，估算低于 1 GB/月） | 约 0.3 | 保留 14 天 |
 | CloudWatch 告警 × 4 | 0–0.4 | 账号内前 10 条标准告警免费，超出每条 0.10 |
 | 预算 × 1 | 0–0.6 | 账号内前 2 个预算免费，超出每个约 0.6 |
@@ -650,11 +623,11 @@ curl -si https://mysecretary.curryxu.com/health | head -5
 | ALB（共用）增量 | 约 0 | 小时费已含在「我的秘书」里；博客流量极小，新增 LCU 可忽略 |
 | ACM 证书、ECS 集群、SNS 邮件、共用的告警主题 | 0 | |
 | 数据传输 | 约 0 | 账号每月前 100 GB 出站免费 |
-| **合计** | **约 14（13.6–14.6）** | 对比全部单建约 84 美元 |
+| **合计** | **约 14（13.2–14.2）** | 对比全部单建约 84 美元 |
 
 ### 预算口径
 
-预算只统计带标签 `Project=curryxu-blog` 的资源：Fargate 9.0 + 密钥 0.4 + 日志 0.3 + 告警 ≤ 0.4 + ECR 0.1 约 **10 美元**，在上限 20 之内。
+预算只统计带标签 `Project=curryxu-blog` 的资源：Fargate 9.0 + 日志 0.3 + 告警 ≤ 0.4 + ECR 0.1 约 **10 美元**，在上限 20 之内。
 
 **不在这条预算里**：站点任务的公网 IPv4（3.65）和共用 ALB（已在「我的秘书」的账号级预算覆盖）。
 
@@ -667,7 +640,6 @@ curl -si https://mysecretary.curryxu.com/health | head -5
 | 选项 | 节省 | 代价 |
 |---|---|---|
 | Fargate Spot | 约 −6 美元 | 要独立集群并配置容量提供者；任务可能被回收，造成数分钟中断 |
-| SSM SecureString 代替 Secrets Manager | 约 −0.4 美元 | 偏离 arch.md §7「密钥放 Secrets Manager」 |
 | 不建博客预算 | 约 −0.6 美元 | 由「我的秘书」的账号级预算覆盖，失去博客单独的用量可见性 |
 
 ---
@@ -702,16 +674,6 @@ aws cloudformation continue-update-rollback \
 2. 由管理员在 `curryxu-blog-ci` 栈的 CI 角色策略里补充对应的权限。
 3. 重新运行 `deploy/deploy.sh ci-role` 更新栈，之后在 GitHub Actions 里重新触发发布。
 
-### 密钥与「我的秘书」配对与轮换
-
-轮换 `auth-service-key` 时，**必须先加后删**，以避免两端不兼容的时间窗：
-
-1. 生成新密钥：`openssl rand -hex 32 > deploy/auth-service-key.local`
-2. 将新密钥加入「我的秘书」的信任配置（`auth.trusted_client_ip_keys` 增加新值）并上传、重启「我的秘书」，确认服务正常。
-3. 运行 `deploy/deploy.sh secrets` 上传新密钥到 Secrets Manager（此时旧密钥已被覆盖）。
-4. 重启博客服务让新密钥生效：`deploy/deploy.sh restart`。
-5. 从「我的秘书」的信任配置里移除旧密钥，上传、重启「我的秘书」。
-
 ### 首次 CI 发布被 STS 拒绝
 
 GitHub Actions 的日志里出现 `Not authorized to perform sts:AssumeRoleWithWebIdentity`。信任策略只接受带数字 ID 的 `sub`（`repo:CurryXuXiaoGang@<账号 ID>/blog@<仓库 ID>:environment:production`），常见原因：
@@ -729,10 +691,8 @@ GitHub Actions 的日志里出现 `Not authorized to perform sts:AssumeRoleWithW
 1. 先修改 `deploy/cfn/app.yaml` 的 `WebMemory` 参数默认值为 `'1024'`（0.25 vCPU / 1 GB，约 10.6 美元/月），然后运行 `deploy/deploy.sh release` 重新部署服务；
 2. 若 `CPUUtilization` 持续超过 70% 或首页响应明显变慢，再修改 `WebCpu` 为 `'512'`（0.5 vCPU / 1 GB，约 18 美元/月），再运行 `deploy/deploy.sh release`。
 
-注意：`deploy/cfn/app.yaml` 的修改必须通过 `deploy/deploy.sh release` 才能生效（部署 `curryxu-blog-app` 栈）；`release` 每次都把这些默认值显式传给栈，所以改完再发布一定生效，见[规格、地址与期望任务数](#规格地址与期望任务数)。`deploy/deploy.sh rollback` 则沿用线上现值，只换镜像。
+注意：`deploy/cfn/app.yaml` 的修改必须通过 `deploy/deploy.sh release` 才能生效（部署 `curryxu-blog-app` 栈）；`release` 每次都把这些默认值显式传给栈，所以改完再发布一定生效，见[规格与期望任务数](#规格与期望任务数)。`deploy/deploy.sh rollback` 则沿用线上现值，只换镜像。
 `deploy/deploy.sh infra` 部署的是 `deploy/cfn/base.yaml`，不影响服务规格。
-
-同样地，以后在站点前面再加一层代理（例如 CloudFront）时，要把 `TrustedProxyHops` 的默认值改成 `'2'` 再 `release`（D21）。
 
 ---
 
@@ -761,13 +721,7 @@ GitHub Actions 的日志里出现 `Not authorized to perform sts:AssumeRoleWithW
    aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-base
    ```
 
-4. **手动删除密钥**（CloudFormation 不管理密钥内容，需手动删除）：
-
-   ```bash
-   aws secretsmanager delete-secret \
-     --secret-id curryxu-blog/auth-service-key \
-     --force-delete-without-recovery
-   ```
+博客现在没有密钥。如果 `curryxu-blog/auth-service-key` 还在，按[账号功能下线的上线步骤](#账号功能下线的上线步骤)第 3 步删除。
 
 ### 顺序的原因
 

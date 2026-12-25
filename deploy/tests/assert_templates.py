@@ -195,7 +195,7 @@ def test_task_sg_ingress_only_from_alb():
         assert 'CidrIpv6' not in rule, '{} 入站规则不应有 CidrIpv6'.format(lid)
 
 
-@register('站点经 HTTPS 在公开域名提供服务 / 访客用 HTTPS 打开首页')
+@register('站点经 HTTPS 提供服务 / 访客用 HTTPS 打开首页')
 def test_https_cert_and_dns_alias():
     t = _load_base()
     params = t.get('Parameters', {})
@@ -282,8 +282,8 @@ def test_ecr_repo_immutable_lifecycle():
 # Task 4 追加：执行角色、日志、告警与预算断言
 # ---------------------------------------------------------------------------
 
-@register('密钥只存在于密钥服务与运行时 / 执行角色只能读 curryxu-blog 前缀的密钥')
-def test_execution_role_secrets_access():
+@register('（支撑）执行角色没有任何密钥权限')
+def test_execution_role_no_secrets_access():
     t = _load_base()
     # 模板里只能有一个 IAM Role（执行角色），没有任务角色（D10）
     roles = resources_by_type(t, 'AWS::IAM::Role')
@@ -291,30 +291,8 @@ def test_execution_role_secrets_access():
         '模板里应只有一个 AWS::IAM::Role（执行角色），实际 {} 个：{}'.format(
             len(roles), list(roles.keys()))
 
-    role_props = list(roles.values())[0].get('Properties', {})
-    policies = role_props.get('Policies', [])
-
-    # 在内联策略里找到 secretsmanager:GetSecretValue 并检查资源
-    found = False
-    for policy in policies:
-        doc = policy.get('PolicyDocument', {})
-        for stmt in doc.get('Statement', []):
-            actions = stmt.get('Action', [])
-            if isinstance(actions, str):
-                actions = [actions]
-            if 'secretsmanager:GetSecretValue' in actions:
-                found = True
-                resources = stmt.get('Resource', [])
-                if isinstance(resources, str):
-                    resources = [resources]
-                # 不能有 *
-                assert '*' not in resources, \
-                    'secretsmanager:GetSecretValue 资源不能包含 *'
-                # 至少一个资源包含 curryxu-blog/*
-                has_prefix = any('curryxu-blog/*' in str(r) for r in resources)
-                assert has_prefix, \
-                    'secretsmanager:GetSecretValue 资源应包含 curryxu-blog/*，实际：{}'.format(resources)
-    assert found, '执行角色内联策略里未找到 secretsmanager:GetSecretValue'
+    actions = _all_actions_flat(_get_all_statements(list(roles.values())[0]))
+    _assert_no_secrets_actions(actions, 'base.yaml 执行角色')
 
 
 @register('（支撑）日志组保留 14 天')
@@ -594,28 +572,6 @@ def test_app_image_loadbalancer_cluster():
         'Service.Cluster 应为 Ref ClusterName，实际：{}'.format(svc.get('Cluster'))
 
 
-@register('访客地址按实际代理层数解析 / 当前层数下跳数为 1')
-def test_app_trusted_proxy_hops():
-    t = _load_app()
-    params = t.get('Parameters', {})
-    td = _get_task_def(t)
-    web = _get_web_container(td)
-
-    # 参数 TrustedProxyHops 存在且默认值严格为 '1'
-    assert 'TrustedProxyHops' in params, '参数 TrustedProxyHops 不存在'
-    default = params['TrustedProxyHops'].get('Default')
-    assert default == '1', \
-        "TrustedProxyHops 默认值应严格等于字符串 '1'，实际：{!r}".format(default)
-
-    # 环境变量 TRUSTED_PROXY_HOPS 的值来自参数
-    env = web.get('Environment', [])
-    hops_envs = [e for e in env if e.get('Name') == 'TRUSTED_PROXY_HOPS']
-    assert hops_envs, '容器环境变量里未找到 TRUSTED_PROXY_HOPS'
-    assert hops_envs[0].get('Value') == {'Ref': 'TrustedProxyHops'}, \
-        'TRUSTED_PROXY_HOPS 的值应为 Ref TrustedProxyHops，实际：{}'.format(
-            hops_envs[0].get('Value'))
-
-
 @register('站点监听所有网络接口 / 任务运行配置显式要求监听所有接口')
 def test_app_listens_on_all_interfaces():
     t = _load_app()
@@ -630,32 +586,21 @@ def test_app_listens_on_all_interfaces():
         "HOSTNAME 的值应为字符串 '0.0.0.0'，实际：{!r}".format(host_envs[0].get('Value'))
 
 
-@register('密钥只存在于密钥服务与运行时 / 任务定义里没有密钥明文')
-def test_app_no_secrets_in_env():
+@register('（支撑）任务定义没有密钥与认证配置')
+def test_app_no_secrets_no_auth_config():
     t = _load_app()
-    td = _get_task_def(t)
-    web = _get_web_container(td)
+    web = _get_web_container(_get_task_def(t))
 
-    sensitive_keywords = ['KEY', 'PASSWORD', 'SECRET']
+    assert 'Secrets' not in web, \
+        '容器定义里不应有 Secrets，实际：{}'.format(web.get('Secrets'))
 
-    # Environment 的名字不含敏感关键字
-    for env_item in web.get('Environment', []):
-        name = env_item.get('Name', '')
-        for kw in sensitive_keywords:
-            assert kw not in name.upper(), \
-                '环境变量名 {} 含敏感关键字 {}（应放到 Secrets）'.format(name, kw)
+    env_names = sorted(e.get('Name') for e in web.get('Environment', []))
+    assert env_names == ['HOSTNAME', 'NODE_ENV'], \
+        '环境变量应恰好是 HOSTNAME 与 NODE_ENV，实际：{}'.format(env_names)
 
-    # Secrets 只有 AUTH_API_SERVICE_KEY，值来自参数 AuthServiceKeySecretArn
-    secrets = web.get('Secrets', [])
-    assert len(secrets) == 1, \
-        'Secrets 应只有 1 项（AUTH_API_SERVICE_KEY），实际 {} 项：{}'.format(
-            len(secrets), [s.get('Name') for s in secrets])
-    sec = secrets[0]
-    assert sec.get('Name') == 'AUTH_API_SERVICE_KEY', \
-        'Secrets[0].Name 应为 AUTH_API_SERVICE_KEY，实际：{}'.format(sec.get('Name'))
-    assert sec.get('ValueFrom') == {'Ref': 'AuthServiceKeySecretArn'}, \
-        'Secrets[0].ValueFrom 应为 Ref AuthServiceKeySecretArn，实际：{}'.format(
-            sec.get('ValueFrom'))
+    params = t.get('Parameters', {})
+    for name in ('AuthServiceKeySecretArn', 'SiteOrigin', 'AuthApiBaseUrl', 'TrustedProxyHops'):
+        assert name not in params, 'app.yaml 不应再有参数 {}'.format(name)
 
 
 @register('站点任务只接受来自负载均衡的连接 / 公网直连站点任务失败')
@@ -756,8 +701,14 @@ def _all_actions_flat(stmts):
     return [x.upper() for x in actions]
 
 
-@register('密钥只存在于密钥服务与运行时 / CI 角色没有 IAM 写与读密钥内容的权限')
-def test_ci_no_iam_write_no_get_secret():
+def _assert_no_secrets_actions(actions, where):
+    """actions 须是 _all_actions_flat 的结果；通配 * 也会带上密钥权限，一并禁止。"""
+    bad = [a for a in actions if a == '*' or a.startswith('SECRETSMANAGER:')]
+    assert not bad, '{} 不应有密钥权限，实际：{}'.format(where, bad)
+
+
+@register('（支撑）CI 角色没有 IAM 写与任何密钥权限')
+def test_ci_no_iam_write_no_secrets():
     t = _load_ci()
     role = _get_ci_role(t)
     stmts = _get_all_statements(role)
@@ -772,9 +723,8 @@ def test_ci_no_iam_write_no_get_secret():
             assert not action.startswith(pfx), \
                 'ci.yaml 策略包含禁止的 IAM 写动作 {}（前缀 {}）'.format(action, pfx)
 
-    # 2. 没有 secretsmanager:GetSecretValue
-    assert 'SECRETSMANAGER:GETSECRETVALUE' not in all_actions, \
-        'ci.yaml 策略包含 secretsmanager:GetSecretValue'
+    # 2. 没有任何 secretsmanager: 动作
+    _assert_no_secrets_actions(all_actions, 'ci.yaml CI 角色')
 
     # 3. 没有以 elasticloadbalancing: 开头的写动作（Describe* 除外）
     for action in all_actions:
@@ -815,7 +765,7 @@ def test_ci_no_iam_write_no_get_secret():
                     'ECS 服务写动作不应使用 Resource: * （实际：{}）'.format(a)
 
 
-@register('密钥只存在于密钥服务与运行时 / CI 角色 PassRole 只限执行角色')
+@register('（支撑）CI 角色 PassRole 只限执行角色')
 def test_ci_passrole_limited():
     t = _load_ci()
     role = _get_ci_role(t)
@@ -858,7 +808,7 @@ def test_ci_passrole_limited():
         'PassRole 条件 iam:PassedToService 应为 ecs-tasks.amazonaws.com，实际：{}'.format(passed_to)
 
 
-@register('密钥只存在于密钥服务与运行时 / CI 角色信任策略 sub 和 aud 正确')
+@register('（支撑）CI 角色信任策略 sub 和 aud 正确')
 def test_ci_trust_policy_conditions():
     t = _load_ci()
     role = _get_ci_role(t)

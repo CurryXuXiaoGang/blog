@@ -8,9 +8,8 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 用法：deploy/deploy.sh <命令>
-  all             基础设施 → 密钥 → 发布 → 状态（可重复运行）
+  all             基础设施 → 发布 → 状态（可重复运行）
   infra           只部署基础设施（base 栈：ALB 接入、证书、目标组、执行角色、预算）
-  secrets         只上传密钥（auth-service-key）
   release [--tag <标签>]
                   构建镜像并发布到 ECS
   rollback <标签> 回滚到 ECR 仓库中已有的指定镜像标签
@@ -25,9 +24,8 @@ main() {
   case "${1:-}" in
     all)
       load_config
-      log "全量部署：infra → secrets → release → status → smoke"
+      log "全量部署：infra → release → status → smoke"
       bash "$DEPLOY_DIR/infra.sh"
-      bash "$DEPLOY_DIR/secrets.sh"
       bash "$DEPLOY_DIR/release.sh"
       bash "$DEPLOY_DIR/status.sh"
       if [ -z "${SKIP_SMOKE:-}" ]; then
@@ -39,9 +37,6 @@ main() {
       ;;
     infra)
       exec bash "$DEPLOY_DIR/infra.sh"
-      ;;
-    secrets)
-      exec bash "$DEPLOY_DIR/secrets.sh"
       ;;
     release)
       shift
