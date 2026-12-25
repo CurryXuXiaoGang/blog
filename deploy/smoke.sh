@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # deploy/smoke.sh [基础地址]
-# 发布后自动冒烟检查：7 项匿名检查，输出「通过 <名称>」或「失败 <名称>：<原因>」。
+# 发布后自动冒烟检查：6 项匿名检查，输出「通过 <名称>」或「失败 <名称>：<原因>」。
 # 全部通过退出码 0；任一失败退出码 1。
 # 域名解析失败（curl 退出码 6）按 SMOKE_RETRY_INTERVAL 秒间隔重试，
 # 超过 SMOKE_RETRY_MAX_SECONDS 秒后输出「失败 dns：域名解析失败」并退出非 0。
@@ -91,13 +91,13 @@ fi
 _http_url="http${BASE_URL#https}"
 _rc=0
 _resp="$(curl -sS --max-time 15 -D - -o /dev/null -w '%{http_code}' \
-  "${_http_url}/login?next=%2Faccount" 2>/dev/null)" || _rc=$?
+  "${_http_url}/healthz?from=smoke" 2>/dev/null)" || _rc=$?
 if [ "$_rc" -ne 0 ]; then
   _fail_check "http-redirect" "curl 退出码 ${_rc}"
 else
   _code="$(printf '%s' "$_resp" | tail -c 3)"
   _loc="$(_header_val "$_resp" "location")"
-  _expected_loc="${BASE_URL}/login?next=%2Faccount"
+  _expected_loc="${BASE_URL}/healthz?from=smoke"
   if [ "$_code" != "301" ]; then
     _fail_check "http-redirect" "HTTP ${_code}（期望 301）"
   elif [ "$(_strip_https_default_port "$_loc")" != "$_expected_loc" ]; then
@@ -134,64 +134,30 @@ else
   fi
 fi
 
-# ---------------------------------------------------------------- 5. account-redirect
+# ---------------------------------------------------------------- 5. account-link
 
 _rc=0
-_resp="$(curl -sS --max-time 15 -D - -o /dev/null -w '%{http_code}' \
-  "${BASE_URL}/account" 2>/dev/null)" || _rc=$?
+_body="$(curl -sS --max-time 15 "${BASE_URL}/" 2>/dev/null)" || _rc=$?
 if [ "$_rc" -ne 0 ]; then
-  _fail_check "account-redirect" "curl 退出码 ${_rc}"
+  _fail_check "account-link" "curl 退出码 ${_rc}"
+# 不用管道：pipefail 下 grep -q 提前退出会让写端收到 SIGPIPE，正文大时误报
+elif ! grep -qF 'href="https://curryxu.com/account"' <<<"$_body"; then
+  _fail_check "account-link" "首页没有指向 https://curryxu.com/account 的链接"
 else
-  _code="$(printf '%s' "$_resp" | tail -c 3)"
-  _loc="$(_header_val "$_resp" "location")"
-  _expected_prefix="${BASE_URL}/login?next=%2Faccount"
-  case "$_code" in
-    3[0-9][0-9])
-      if printf '%s' "$_loc" | grep -qF "0.0.0.0"; then
-        _fail_check "account-redirect" "Location 含 0.0.0.0（实际：${_loc}）"
-      elif printf '%s' "$_loc" | grep -qE "://[^/:]*:[0-9]"; then
-        _fail_check "account-redirect" "Location 含端口号（实际：${_loc}）"
-      else
-        case "$_loc" in
-          "${_expected_prefix}"*)
-            _pass "account-redirect"
-            ;;
-          *)
-            _fail_check "account-redirect" "Location 不以 ${_expected_prefix} 开头（实际：${_loc}）"
-            ;;
-        esac
-      fi
-      ;;
-    *)
-      _fail_check "account-redirect" "HTTP ${_code}（非 3xx）"
-      ;;
-  esac
+  _pass "account-link"
 fi
 
-# ---------------------------------------------------------------- 6. login-page
+# ---------------------------------------------------------------- 6. login-gone
 
 _rc=0
 _code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' \
   "${BASE_URL}/login" 2>/dev/null)" || _rc=$?
 if [ "$_rc" -ne 0 ]; then
-  _fail_check "login-page" "curl 退出码 ${_rc}"
-elif [ "$_code" != "200" ]; then
-  _fail_check "login-page" "HTTP ${_code}"
+  _fail_check "login-gone" "curl 退出码 ${_rc}"
+elif [ "$_code" != "404" ]; then
+  _fail_check "login-gone" "HTTP ${_code}（期望 404）"
 else
-  _pass "login-page"
-fi
-
-# ---------------------------------------------------------------- 7. register-page
-
-_rc=0
-_code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' \
-  "${BASE_URL}/register" 2>/dev/null)" || _rc=$?
-if [ "$_rc" -ne 0 ]; then
-  _fail_check "register-page" "curl 退出码 ${_rc}"
-elif [ "$_code" != "200" ]; then
-  _fail_check "register-page" "HTTP ${_code}"
-else
-  _pass "register-page"
+  _pass "login-gone"
 fi
 
 # ---------------------------------------------------------------- 结果

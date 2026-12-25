@@ -16,7 +16,7 @@ usage() {
   rollback <标签> 回滚到 ECR 仓库中已有的指定镜像标签
   restart         不换镜像，滚动重启服务
   status          查看当前部署状态
-  smoke [地址]    发布后自动冒烟检查（7 项匿名检查；默认地址 https://blog.curryxu.com）
+  smoke [地址]    发布后自动冒烟检查（6 项匿名检查；默认地址 https://blog.curryxu.com）
   ci-role         部署 GitHub OIDC CI 角色栈（由管理员手动运行）
 EOF
 }

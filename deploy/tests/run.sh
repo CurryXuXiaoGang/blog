@@ -1637,37 +1637,30 @@ end_case
 
 # ================================================================
 # 辅助：设置一套健康的 smoke 响应文件（fake curl 专用目录）
-# _setup_smoke_responses <curl_dir> [healthz_status] [hsts_value] [account_location]
+# _setup_smoke_responses <curl_dir> [healthz_status] [hsts_value] [login_status] [home_body]
 # ================================================================
 _setup_smoke_responses() {
   local _cdir="$1"
   local _healthz_status="${2:-200}"
   local _hsts_val="${3:-max-age=31536000}"
-  local _account_loc="${4:-https://blog.curryxu.com/login?next=%2Faccount}"
+  local _login_status="${4:-404}"
+  local _home_body="${5:-<a href=\"https://curryxu.com/account\">账号</a>}"
   mkdir -p "$_cdir"
 
   # 1. healthz（DNS 探测 + healthz 检查共用同一响应文件）
   printf '%s\nCache-Control: no-store\n' "$_healthz_status" \
     > "${_cdir}/https__blog_curryxu_com_healthz"
 
-  # 2. home（/ → 200；hsts 检查也用这个响应）
-  printf '200\nStrict-Transport-Security: %s\n' "$_hsts_val" \
+  # 2. home（/ → 200；hsts 与 account-link 检查也用这个响应）
+  printf '200\nStrict-Transport-Security: %s\n\n%s\n' "$_hsts_val" "$_home_body" \
     > "${_cdir}/https__blog_curryxu_com_"
 
-  # 3. http-redirect（HTTP /login?next=%2Faccount → 301）
-  # key 推导：% → _ , 2F 是字母数字保留，/ 在 account 前无实际斜线（%2F 是编码后的 /%）
-  printf '301\nLocation: https://blog.curryxu.com/login?next=%%2Faccount\n' \
-    > "${_cdir}/http__blog_curryxu_com_login_next__2Faccount"
+  # 3. http-redirect（HTTP /healthz?from=smoke → 301）
+  printf '301\nLocation: https://blog.curryxu.com/healthz?from=smoke\n' \
+    > "${_cdir}/http__blog_curryxu_com_healthz_from_smoke"
 
-  # 4. account-redirect（/account → 302）
-  printf '302\nLocation: %s\n' "$_account_loc" \
-    > "${_cdir}/https__blog_curryxu_com_account"
-
-  # 5. login-page（/login → 200）
-  printf '200\n' > "${_cdir}/https__blog_curryxu_com_login"
-
-  # 6. register-page（/register → 200）
-  printf '200\n' > "${_cdir}/https__blog_curryxu_com_register"
+  # 4. login-gone（/login → 404）
+  printf '%s\n' "$_login_status" > "${_cdir}/https__blog_curryxu_com_login"
 }
 
 # ================================================================
@@ -1786,8 +1779,8 @@ output="$(PATH="$(_run_path)" \
 assert_exit "$rc" 0
 _pass_count="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
 _fail_count="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
-if [ "$_pass_count" -ne 7 ]; then
-  _fail "期望 7 项通过，实际 ${_pass_count}；输出：${output}"
+if [ "$_pass_count" -ne 6 ]; then
+  _fail "期望 6 项通过，实际 ${_pass_count}；输出：${output}"
 fi
 if [ "$_fail_count" -ne 0 ]; then
   _fail "期望 0 项失败，实际 ${_fail_count}；输出：${output}"
@@ -1813,10 +1806,10 @@ if [ "$rc" -eq 0 ]; then
 fi
 assert_contains "$output" "healthz"
 assert_contains "$output" "503"
-# 其余 6 项仍应报告
+# 其余 5 项仍应报告
 _pass_count37="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
-if [ "$_pass_count37" -ne 6 ]; then
-  _fail "期望其余 6 项通过，实际 ${_pass_count37}；输出：${output}"
+if [ "$_pass_count37" -ne 5 ]; then
+  _fail "期望其余 5 项通过，实际 ${_pass_count37}；输出：${output}"
 fi
 
 end_case
@@ -1914,13 +1907,12 @@ assert_contains "$output" "86400"
 end_case
 
 # ================================================================
-# 用例 40：（支撑）account-redirect / Location 带 0.0.0.0 时判失败
+# 用例 40：account-link / 首页没有账号链接时判失败
 # ================================================================
-begin_case "（支撑）account-redirect / Location 带 0.0.0.0 时判失败"
+begin_case "account-link / 首页没有账号链接时判失败"
 
 _curl_dir40="${_CASE_DIR}/curl"
-_setup_smoke_responses "$_curl_dir40" "200" "max-age=31536000" \
-  "https://0.0.0.0/login?next=%2Faccount"
+_setup_smoke_responses "$_curl_dir40" "200" "max-age=31536000" "404" "<p>首页</p>"
 
 rc=0
 output="$(PATH="$(_run_path)" \
@@ -1928,21 +1920,19 @@ output="$(PATH="$(_run_path)" \
   bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
-  _fail "0.0.0.0 时 smoke 应以非 0 退出，实际退出码 0"
+  _fail "首页没有账号链接时 smoke 应以非 0 退出，实际退出码 0；输出：${output}"
 fi
-assert_contains "$output" "account-redirect"
-assert_contains "$output" "0.0.0.0"
+assert_contains "$output" "失败 account-link"
 
 end_case
 
 # ================================================================
-# 用例 41：（支撑）account-redirect / Location 带端口时判失败
+# 用例 41：login-gone / 登录页仍返回 200 时判失败
 # ================================================================
-begin_case "（支撑）account-redirect / Location 带端口时判失败"
+begin_case "login-gone / 登录页仍返回 200 时判失败"
 
 _curl_dir41="${_CASE_DIR}/curl"
-_setup_smoke_responses "$_curl_dir41" "200" "max-age=31536000" \
-  "https://blog.curryxu.com:3000/login?next=%2Faccount"
+_setup_smoke_responses "$_curl_dir41" "200" "max-age=31536000" "200"
 
 rc=0
 output="$(PATH="$(_run_path)" \
@@ -1950,10 +1940,30 @@ output="$(PATH="$(_run_path)" \
   bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
-  _fail "含端口时 smoke 应以非 0 退出，实际退出码 0"
+  _fail "/login 返回 200 时 smoke 应以非 0 退出，实际退出码 0；输出：${output}"
 fi
-assert_contains "$output" "account-redirect"
-assert_contains "$output" "端口"
+assert_contains "$output" "失败 login-gone"
+
+end_case
+
+# ================================================================
+# 用例 41a：account-link / 首页正文很大时仍通过
+# 链接在前、后面接 ≥ 200 KB 正文：钉住 pipefail 下不因 grep 提前退出而误报。
+# ================================================================
+begin_case "account-link / 首页正文很大时仍通过"
+
+_curl_dir41a="${_CASE_DIR}/curl"
+_body41a="$(printf '<a href="https://curryxu.com/account">账号</a>\n'
+  awk 'BEGIN { for (i = 0; i < 3000; i++) printf "<p>%096d</p>\n", i }')"
+_setup_smoke_responses "$_curl_dir41a" "200" "max-age=31536000" "404" "$_body41a"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir41a" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+assert_contains "$output" "通过 account-link"
 
 end_case
 
@@ -1965,8 +1975,8 @@ begin_case "（支撑）http-redirect / 非 301 时判失败"
 _curl_dir42="${_CASE_DIR}/curl"
 _setup_smoke_responses "$_curl_dir42"
 # 覆盖 http-redirect 响应为 302
-printf '302\nLocation: https://blog.curryxu.com/login?next=%%2Faccount\n' \
-  > "${_curl_dir42}/http__blog_curryxu_com_login_next__2Faccount"
+printf '302\nLocation: https://blog.curryxu.com/healthz?from=smoke\n' \
+  > "${_curl_dir42}/http__blog_curryxu_com_healthz_from_smoke"
 
 rc=0
 output="$(PATH="$(_run_path)" \
@@ -1989,8 +1999,8 @@ begin_case "发布后自动冒烟检查 / 明文重定向的地址带默认端�
 
 _curl_dir42a="${_CASE_DIR}/curl"
 _setup_smoke_responses "$_curl_dir42a"
-printf '301\nLocation: %s\n' 'https://blog.curryxu.com:443/login?next=%2Faccount' \
-  > "${_curl_dir42a}/http__blog_curryxu_com_login_next__2Faccount"
+printf '301\nLocation: %s\n' 'https://blog.curryxu.com:443/healthz?from=smoke' \
+  > "${_curl_dir42a}/http__blog_curryxu_com_healthz_from_smoke"
 
 rc=0
 output="$(PATH="$(_run_path)" \
@@ -2001,8 +2011,8 @@ assert_exit "$rc" 0
 assert_contains "$output" "通过 http-redirect"
 _pass_count42a="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
 _fail_count42a="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
-if [ "$_pass_count42a" -ne 7 ]; then
-  _fail "期望 7 项通过，实际 ${_pass_count42a}；输出：${output}"
+if [ "$_pass_count42a" -ne 6 ]; then
+  _fail "期望 6 项通过，实际 ${_pass_count42a}；输出：${output}"
 fi
 if [ "$_fail_count42a" -ne 0 ]; then
   _fail "期望 0 项失败，实际 ${_fail_count42a}；输出：${output}"
@@ -2021,16 +2031,16 @@ _curl_dir42b="${_CASE_DIR}/curl"
 _setup_smoke_responses "$_curl_dir42b"
 
 for _loc42b in \
-  'https://blog.curryxu.com:8443/login?next=%2Faccount' \
-  'https://other.curryxu.com/login?next=%2Faccount' \
-  'https://blog.curryxu.com/account' \
-  'https://blog.curryxu.com/login?next=%2Fother' \
-  'http://blog.curryxu.com:443/login?next=%2Faccount' \
-  'https://blog.curryxu.com:443/account' \
-  'https://blog.curryxu.com/login?next=%2Faccount:443' \
+  'https://blog.curryxu.com:8443/healthz?from=smoke' \
+  'https://other.curryxu.com/healthz?from=smoke' \
+  'https://blog.curryxu.com/other?from=smoke' \
+  'https://blog.curryxu.com/healthz?from=other' \
+  'http://blog.curryxu.com:443/healthz?from=smoke' \
+  'https://blog.curryxu.com:443/other?from=smoke' \
+  'https://blog.curryxu.com/healthz?from=smoke:443' \
   ''; do
   printf '301\nLocation: %s\n' "$_loc42b" \
-    > "${_curl_dir42b}/http__blog_curryxu_com_login_next__2Faccount"
+    > "${_curl_dir42b}/http__blog_curryxu_com_healthz_from_smoke"
 
   rc=0
   output="$(PATH="$(_run_path)" \
@@ -2047,8 +2057,8 @@ for _loc42b in \
     _fail "Location=「${_loc42b}」时输出没有原样显示实际 Location；输出：${output}"
   fi
   _pass_count42b="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
-  if [ "$_pass_count42b" -ne 6 ]; then
-    _fail "Location=「${_loc42b}」时期望其余 6 项通过，实际 ${_pass_count42b}；输出：${output}"
+  if [ "$_pass_count42b" -ne 5 ]; then
+    _fail "Location=「${_loc42b}」时期望其余 5 项通过，实际 ${_pass_count42b}；输出：${output}"
   fi
 done
 
