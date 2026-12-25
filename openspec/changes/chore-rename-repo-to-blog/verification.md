@@ -118,6 +118,13 @@
 | 关键代码人工 review | owner 已看过 `deploy/ci-role.sh` |
 | S1–S4 | 按 owner 安排不改 |
 
+### G1 重新批准与 W1 结案：2026-12-25
+
+owner 在 blog 聊天里对补齐后的 Impact 回答「批准」，待办 56 事件 e1038 同为「批准」，含多补的 prod.md §7 一行，原样保留。重新过 G1 通过，proposal.md 已提交。
+
+- W1：**已解决**。
+- G2：CRITICAL 0；W1、W2 均已处理；Baseline Compliance 无未批准的偏离；关键代码已经 owner 人工 review（e1028）；本 change 无用户可见行为，无单独验收项。owner 在 e1028 对「按建议处理并通过验证关卡吗」的回答，加上本次批准，G2 条件已满足。
+
 ## Baseline Compliance
 
 | 基线条款 | 证据 | 结论 |
@@ -127,7 +134,7 @@
 | arch.md §4 注释写「为什么」 | `deploy/ci-role.sh` 新增注释说明改名后为何要重跑 | 符合 |
 | arch.md §7 最小权限、OIDC | `sub` 仍是带数字 ID 的完整值、限定 `production`；只读查询的仓库 ID 与用例 46 一致 | 符合 |
 | arch.md §8 发布 | `deploy.yml` 未改；改动不命中它的 `paths` | 符合 |
-| arch.md §10 影响清单追加项 | proposal.md 的 Impact 已逐项回答（未提交） | 已补齐，待 G1 重新批准 |
+| arch.md §10 影响清单追加项 | proposal.md 的 Impact 已逐项回答，owner 于 2026-12-25 重新批准 | 符合 |
 | docs/baseline/design.md | 无界面改动 | 不适用 |
 
 基线自 `x-baseline-rev`（`ad4c8a4`）以来无变化。
