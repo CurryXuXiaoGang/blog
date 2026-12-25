@@ -347,7 +347,19 @@ owner 接受以下做法作为本 change 的人工验收：**首次部署之后�
 
 ### 验收结果
 
-尚未执行（部署后补记：验收人、时间、步骤、结论）。
+部分有结果：只有冒烟检查覆盖的部分。`035a5bb`、`4ff13fe`、`b15b840` 三次发布的冒烟检查都是 7 项全过。确认人：协调者（核对过三次运行的日志），不是 owner 逐项验收。补记（change fix-ci-compose-and-web-followups）：依据由协调者转述，补记时未独立核实。
+
+| 冒烟项 | 检查内容 | 结果 |
+|---|---|---|
+| healthz | `/healthz` 返回 200，`Cache-Control` 含 `no-store` | 通过 |
+| home | 首页返回 200 | 通过 |
+| http-redirect | 明文访问 `/login?next=%2Faccount` 得到 301，指向同一地址的 HTTPS | 通过 |
+| hsts | `max-age` 不小于 31536000，不含 `includeSubDomains`、`preload` | 通过 |
+| account-redirect | `/account` 返回 3xx，跳到登录页 | 通过 |
+| login-page | `/login` 返回 200 | 通过 |
+| register-page | `/register` 返回 200 | 通过 |
+
+没有单独结果（不记为通过）：网络隔离、回滚演练、发布不中断、限流；新版本起不来时保持旧版本、「我的秘书」不受影响、账号流程；清单里超出上表检查内容的部分（页面显示与 JS 报错、浏览器里查看证书、明文访问首页的跳转）。
 
 ### 已知问题
 

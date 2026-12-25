@@ -170,6 +170,7 @@ describe('注册须同意协议 / 未勾选时请求验证码', () => {
     expect(checkbox).toHaveFocus()
     expect(vi.mocked(sendCodeAction)).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('邮箱留空、未勾选时请求验证码，提示是协议文案而不是邮箱提示', async () => {
@@ -350,7 +351,7 @@ describe('发送注册验证码 / 发送成功后进入冷却', () => {
     vi.useRealTimers()
   })
 
-  it('出现成功提示，按钮「60 秒后重发」且 disabled，倒数到 0 恢复', async () => {
+  it('出现成功提示，按钮「60 秒后重发」且 aria-disabled，倒数到 0 恢复', async () => {
     vi.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 
@@ -368,13 +369,15 @@ describe('发送注册验证码 / 发送成功后进入冷却', () => {
     })
 
     expect(screen.getByText('验证码已发送，请查收邮件（可能在垃圾邮件里）')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '60 秒后重发' })).toBeDisabled()
+    const cooling = screen.getByRole('button', { name: '60 秒后重发' })
+    expect(cooling).toHaveAttribute('aria-disabled', 'true')
+    expect(cooling).not.toBeDisabled()
 
     // Advance to end of countdown
     act(() => {
       vi.advanceTimersByTime(60000)
     })
-    expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('倒计时期间读屏通知区（live region）的内容只变化 2 次（开始与结束）', async () => {
@@ -436,6 +439,7 @@ describe('发送注册验证码 / 邮箱已注册', () => {
 
     // No cooldown
     expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
   })
 })
 
@@ -464,7 +468,27 @@ describe('发送注册验证码 / 请求过于频繁', () => {
       await Promise.resolve()
     })
 
-    expect(screen.getByRole('button', { name: '40 秒后重发' })).toBeDisabled()
+    const cooling = screen.getByRole('button', { name: '40 秒后重发' })
+    expect(cooling).toHaveAttribute('aria-disabled', 'true')
+    expect(cooling).not.toBeDisabled()
+  })
+})
+
+describe('发送注册验证码 / 冷却期间点击不会重复发送', () => {
+  it('再点倒计时按钮不发第二次请求，成功提示仍在', async () => {
+    const user = userEvent.setup()
+    vi.mocked(sendCodeAction).mockResolvedValue({ ok: true, resendAfterSeconds: 60 })
+
+    renderForm()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    await user.click(await screen.findByRole('button', { name: /\d+ 秒后重发/ }))
+
+    expect(vi.mocked(sendCodeAction)).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('验证码已发送，请查收邮件（可能在垃圾邮件里）')).toBeInTheDocument()
   })
 })
 
@@ -486,6 +510,7 @@ describe('发送注册验证码 / 每小时发送次数用尽', () => {
     await screen.findByRole('alert')
     expect(screen.getByRole('alert')).toHaveTextContent('该邮箱发送验证码次数过多，请稍后再试')
     expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
     expect(screen.queryByText(/\d+ 秒后重发/)).toBeNull()
   })
 })
@@ -518,6 +543,7 @@ describe('发送注册验证码 / 邮件发送失败时可立即重试', () => {
 
     // Button still enabled
     expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
   })
 })
 
@@ -583,6 +609,7 @@ describe('发送注册验证码 / 发送中不可重入但按钮不 disabled', (
 
     // Button must NOT be disabled while send is in-flight
     expect(btn).not.toBeDisabled()
+    expect(btn).not.toHaveAttribute('aria-disabled')
 
     // Second click on the same element must not call sendCodeAction again
     await user.click(btn)

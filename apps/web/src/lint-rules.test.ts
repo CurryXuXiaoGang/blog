@@ -1,16 +1,27 @@
 import { resolve } from 'node:path'
 import { ESLint } from 'eslint'
-import { describe, expect, it, vi } from 'vitest'
-
-// First lintText call loads the full Next.js + a11y plugin graph (~2–4 s unloaded).
-vi.setConfig({ testTimeout: 30_000 })
+import { beforeAll, describe, expect, it } from 'vitest'
 
 // WEB_ROOT points to apps/web/ so ESLint loads eslint.config.mjs from there
 const WEB_ROOT = resolve(__dirname, '..')
 
 describe('ESLint rules', () => {
+  let eslint: ESLint
+
+  // 首次加载约 2200 个依赖模块，实测冷时 127 秒，所以在钩子里单独计时，用例仍用默认超时。
+  // .ts 与 .tsx 各跑一次，把两类文件用到的依赖都加载掉。
+  beforeAll(async () => {
+    eslint = new ESLint({ cwd: WEB_ROOT })
+    await eslint.lintText('const x: any = 1;\n', {
+      filePath: resolve(WEB_ROOT, 'src/components/Warmup.ts'),
+    })
+    await eslint.lintText(
+      "export function W() { void fetch('/x'); return <img src=\"x.png\" dangerouslySetInnerHTML={{ __html: '' }} /> }\n",
+      { filePath: resolve(WEB_ROOT, 'src/components/Warmup.tsx') },
+    )
+  }, 300_000)
+
   it('any：src 下的 any 报错', async () => {
-    const eslint = new ESLint({ cwd: WEB_ROOT })
     const results = await eslint.lintText('const x: any = 1;\n', {
       filePath: resolve(WEB_ROOT, 'src/components/Test.ts'),
     })
@@ -19,7 +30,6 @@ describe('ESLint rules', () => {
   })
 
   it('fetch：组件内直接 fetch 报错', async () => {
-    const eslint = new ESLint({ cwd: WEB_ROOT })
     const code = [
       'export function bad(): void {',
       "  void fetch('/x')",
@@ -37,7 +47,6 @@ describe('ESLint rules', () => {
   })
 
   it('fetch：src/lib 内允许', async () => {
-    const eslint = new ESLint({ cwd: WEB_ROOT })
     const code = "export async function ok() { return fetch('/x') }\n"
     const results = await eslint.lintText(code, {
       filePath: resolve(WEB_ROOT, 'src/lib/ok.ts'),
@@ -48,7 +57,6 @@ describe('ESLint rules', () => {
   })
 
   it('no-danger：dangerouslySetInnerHTML 报错', async () => {
-    const eslint = new ESLint({ cwd: WEB_ROOT })
     const code = [
       'export function Danger({ html }: { html: string }) {',
       '  return <div dangerouslySetInnerHTML={{ __html: html }} />',
@@ -63,7 +71,6 @@ describe('ESLint rules', () => {
   })
 
   it('jsx-a11y：缺 alt 的 img 报错', async () => {
-    const eslint = new ESLint({ cwd: WEB_ROOT })
     const code = 'export function NoAlt() { return <img src="x.png" /> }\n'
     const results = await eslint.lintText(code, {
       filePath: resolve(WEB_ROOT, 'src/components/NoAlt.tsx'),
@@ -73,7 +80,6 @@ describe('ESLint rules', () => {
   })
 
   it('排除：src/lib/api-client 下的文件被忽略', async () => {
-    const eslint = new ESLint({ cwd: WEB_ROOT })
     const ignored = await eslint.isPathIgnored(resolve(WEB_ROOT, 'src/lib/api-client/index.ts'))
     expect(ignored).toBe(true)
   })

@@ -145,4 +145,4 @@ CRITICAL 0、WARNING 0、SUGGESTION 1，没有跳过的检查。Ready for archiv
 
 - **范围**：本 change 只改发布后冒烟检查的比较逻辑，没有用户可见的站点行为变化；离线证据已由 `make check` 与上面的 OpenSpec Verify 给出。线上是否真的返回带 `:443` 的 `Location`、重新发布后冒烟是否 7/7，只有下次发布才能证明，本 change 不对 AWS 或线上站点发请求。
 - **批准**：owner 2026-12-24 在 Orca item「博客上线前准备」上批准这个修复（「冒烟检查改成带不带 :443 都算通过，开一个小 fix- change，可以吗? → 可以」）。design.md 的 D2 至 D6（Agent 自定）因此标注为「Agent 自定，owner 2026-12-24 批准本修复」。
-- **待 owner 确认**：下次发布后，owner 确认冒烟检查 7/7 通过（含 `http-redirect`）。步骤：触发一次发布（或手动运行 deploy 工作流的 smoke 模式），在运行日志里看到 7 行「通过 …」且含「通过 http-redirect」，退出码 0。结论：待确认（验收人：owner；时间：下次发布后）。
+- **发布后确认**：原定下次发布后，owner 确认冒烟检查 7/7 通过（含 `http-redirect`）。步骤：触发一次发布（或手动运行 deploy 工作流的 smoke 模式），在运行日志里看到 7 行「通过 …」且含「通过 http-redirect」，退出码 0。结论：通过。`035a5bb`、`4ff13fe`、`b15b840` 三次发布的冒烟检查都是 7 项全过，含 `http-redirect`。确认人：协调者（核对过三次运行的日志）；owner 没有单独确认。补记（change fix-ci-compose-and-web-followups）：依据由协调者转述，补记时未独立核实。

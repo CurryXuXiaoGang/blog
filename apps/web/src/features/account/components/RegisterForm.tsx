@@ -250,12 +250,14 @@ export function RegisterForm({ next }: RegisterFormProps) {
               autoComplete="one-time-code"
             />
           </div>
+          {/* aria-disabled, not disabled: a disabled button drops focus to BODY in Chromium */}
           <button
             type="button"
             onClick={() => {
+              if (secondsLeft > 0) return
               void handleSendCode()
             }}
-            disabled={secondsLeft > 0}
+            aria-disabled={secondsLeft > 0 || undefined}
             className={styles.getCodeButton}
           >
             {isSending ? '发送中…' : cooldownLabel}

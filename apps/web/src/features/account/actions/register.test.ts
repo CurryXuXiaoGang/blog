@@ -124,6 +124,20 @@ describe('邮箱验证码注册并自动登录 / 注册成功并自动登录', (
   })
 })
 
+describe('登录后的去向 / 注册请求里的 next 不是文字', () => {
+  it('next 为数字 123 → 仍注册成功并 redirect("/")', async () => {
+    stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+    stub.issueCode('alice@example.com', '123456')
+
+    const jar = createTestJar()
+    vi.mocked(getNextCookieJar).mockResolvedValue(jar)
+
+    await registerAction({ ...VALID_INPUT, next: 123 as unknown as string })
+
+    expect(vi.mocked(redirect)).toHaveBeenCalledWith('/')
+  })
+})
+
 describe('注册须同意协议 / 注册成功后记录协议版本', () => {
   it('agree 请求的 body 是 {version:"2026-12-03"}、Authorization 带新的访问令牌，且没有 x-service-key；register 请求带 x-service-key 与 x-trusted-client-ip', async () => {
     stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })

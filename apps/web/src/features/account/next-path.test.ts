@@ -58,6 +58,13 @@ describe('登录后的去向 / sanitizeNextPath', () => {
     const p = '/' + 'a'.repeat(512)
     expect(sanitizeNextPath(p)).toBe('/')
   })
+
+  it.each([123, true, {}, ['/account'], ['//evil.example']])(
+    'next 不是文字（%j）返回 "/"',
+    (value) => {
+      expect(sanitizeNextPath(value)).toBe('/')
+    },
+  )
 })
 
 describe('重置成功后回到登录页 / resetLoginPath', () => {
