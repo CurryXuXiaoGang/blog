@@ -29,6 +29,7 @@
 - **D14 删掉依赖已删除认证测试的手册小节「访客 IP 通道与限流归属」、用例 52 的 N2 断言和用例 50 的 `X-Forwarded-For` 关键词** —— 备选：保留认证测试文件 —— 它们随认证代码删除，限流已不存在 —— Agent 自定 —— 实施中发现，计划遗漏。
 - **D15 404 页「回到首页」用行内样式 `display: inline-block`** —— 备选：新增样式文件；保持行内 —— 实测只有 18px 高，低于 24×24；不为一条声明加文件 —— Agent 自定 —— docs/baseline/design.md §7。
 - **D16 删掉 `deploy/tests/fakes/mktemp`** —— 备选：保留 —— 只有 `secrets.sh` 的用例用它 —— Agent 自定 —— arch.md §5。
+- **D17 不生成 CloudFormation 变更集（偏离基线：docs/baseline/arch.md §10）** —— 备选：由管理员在发布前与收回权限前生成 —— verify 发现的缺项（W2）；cfn-lint 与模板断言已通过 —— 人确认（主人接受，2026-12-25）—— arch.md §10。
 
 ## Baseline Compliance
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
@@ -37,6 +38,7 @@
 | arch.md §3 分层 | 只删除与小幅新增页脚、404 页 | 否；条文按 D12 更新 |
 | arch.md §5 可追溯 | 见 Test Strategy | 否 |
 | arch.md §7 安全 | 删密钥与权限 | 否；条文按 D12 更新 |
+| arch.md §10 影响清单 | Impact 已逐项回答；cfn-lint 经 `make check` 通过 | 偏离：没有变更集（D17，主人接受） |
 | arch.md §8 发布与回滚 | 发布方式不变；回滚限制见 Migration Plan | 否 |
 | docs/baseline/design.md §2、§7、§9 | 页脚与 404 页只用令牌，中文文案，axe 检查 | 否 |
 | docs/baseline/design.md §5 页脚 | 本次只放协议链接 | 部分实现：订阅源未上线，版权与回顶部不在范围 |

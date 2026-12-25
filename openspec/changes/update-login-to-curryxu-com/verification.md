@@ -111,8 +111,8 @@
 
 | # | 问题 | 建议 | 处理结论 |
 |---|---|---|---|
-| W1 | `tasks.md` 4.1 写的验证 `git grep -nE 'AUTH_API\|secrets\.sh' -- deploy/README.md`「无结果」现在不成立：命中 `deploy/README.md:374`、`:376`（回退说明，`f219c4f` 加入）。plan.md Task 6 的两条验证也互相矛盾（一条要求无结果，一条允许回退说明里出现） | 手册内容本身是对的，建议主人接受并以此行作为理由；若要字面通过，改验证条件而不是删回退说明 | 未处理，待主人决定 |
-| W2 | `arch.md` §10 要求 Impact 回答「CloudFormation 变更集与 cfn-lint 结果」。cfn-lint 经 `make check` 通过；`base.yaml`、`ci.yaml`、`app.yaml` 的变更集没有生成，proposal.md 与 design.md 也没有记为偏离 | 主人接受（模板差异只是去掉参数、环境变量、密钥引用、一条内联策略与一条语句），或由管理员在发布前与上线步骤第 2 步前生成变更集查看 | 未处理，待主人决定 |
+| W1 | `tasks.md` 4.1 写的验证 `git grep -nE 'AUTH_API\|secrets\.sh' -- deploy/README.md`「无结果」现在不成立：命中 `deploy/README.md:374`、`:376`（回退说明，`f219c4f` 加入）。plan.md Task 6 的两条验证也互相矛盾（一条要求无结果，一条允许回退说明里出现） | 手册内容本身是对的，建议主人接受并以此行作为理由；若要字面通过，改验证条件而不是删回退说明 | 主人接受（2026-12-25）。回退说明与验证条件都不改 |
+| W2 | `arch.md` §10 要求 Impact 回答「CloudFormation 变更集与 cfn-lint 结果」。cfn-lint 经 `make check` 通过；`base.yaml`、`ci.yaml`、`app.yaml` 的变更集没有生成，proposal.md 与 design.md 也没有记为偏离 | 主人接受（模板差异只是去掉参数、环境变量、密钥引用、一条内联策略与一条语句），或由管理员在发布前与上线步骤第 2 步前生成变更集查看 | 主人接受（2026-12-25）。不生成变更集，偏离记在 design.md D17 |
 
 #### SUGGESTION（4）
 
@@ -123,7 +123,16 @@
 | S3 | 被移除的「站点经 HTTPS 在公开域名提供服务」含「站点生成的重定向地址 MUST 使用这个公开域名」，替代需求「站点经 HTTPS 提供服务」没有这一句，Reason 只提到账号页场景。当前实测唯一的站内重定向（`/login/`）是相对地址，不受影响 | 只报告；将来加重定向前宜决定是否补回 |
 | S4 | 上文 Scenario → 测试表把「明文请求被重定向」归给 `assert_templates.py` 与 e2e，这两处并不检查它。实际依据是 `deploy/tests/run.sh`（80 监听器不是 301 时 `infra` 停止）与发布后冒烟的 `http-redirect`（重定向由共用 ALB 完成） | 以本行为准 |
 
-结论：没有 CRITICAL；2 条 WARNING 待主人决定后才满足 G2。
+结论：没有 CRITICAL；2 条 WARNING 已由主人接受（2026-12-25，经 Orca 协调会话转达，item 61）。
+
+G2 现状（2026-12-25）：**尚未通过**。
+
+| G2 条件（sdd-standard §5） | 现状 |
+|---|---|
+| CRITICAL = 0，WARNING 均已处理或写明理由 | 满足 |
+| Baseline Compliance 无未批准的偏离 | D11 随 G1 批准，W2 的偏离由主人接受（D17）；基线改动本身（D12）仍待维护人看差异确认 |
+| 关键功能完成人工验收 | 未做，见 Human Acceptance |
+| 关键代码经过人工 review | 未做（本记录没有人工 review 的证据） |
 
 ## Baseline Compliance
 
@@ -138,7 +147,7 @@
 | arch.md §7 密钥与权限 | 模板断言：执行角色与 CI 角色无 `secretsmanager:` 动作，任务定义无 `Secrets`；CI `security` 通过 | 仓库内符合；线上权限与密钥要按上线步骤 2、3 才收回 |
 | arch.md §7 隐私 | 新页面只有普通链接；浏览器实测无向站外请求 | 符合 |
 | arch.md §8 发布与回滚 | `deploy.yml` 未改；旧镜像实测见上 | 符合（未做线上回滚演练） |
-| arch.md §10 影响清单 | proposal.md Impact | 缺变更集，见 W2 |
+| arch.md §10 影响清单 | proposal.md Impact | 偏离：没有变更集（W2），主人接受（2026-12-25，design.md D17） |
 | docs/baseline/design.md §2 令牌 | `no-hardcoded-values.test.ts` 通过；页脚样式只用令牌 | 符合 |
 | docs/baseline/design.md §5 链接与页脚 | 页脚与 404 链接常驻下划线；页脚没有版权、订阅、回到顶部 | 部分实现，design.md 已写明（随 G1 批准） |
 | docs/baseline/design.md §7 可访问性 | axe（首页、404，浅色与深色）、焦点环、24×24 用例通过 | 符合 |
