@@ -4,6 +4,7 @@
  * Uses e2e/support/stub.ts which starts a worker-scoped auth stub on port 4101
  * and resets it before each test.
  */
+import type { Page } from '@playwright/test'
 import { test, expect } from './support/stub'
 import { E2E_SERVICE_KEY } from './support/constants'
 
@@ -525,4 +526,68 @@ test('认证服务拒绝昵称时就地提示 / 改正昵称后重新提交', as
   // /account shows the corrected nickname
   await page.goto('/account')
   await expect(page.locator('main').getByText('小艾二号')).toBeVisible()
+})
+
+// ─── 倒计时按钮保持键盘焦点 ──────────────────────────────────────────────────
+async function requestCodeByKeyboard(page: Page) {
+  await page.goto(REGISTER_PATH)
+  await page.getByLabel('邮箱').fill('alice@example.com')
+  await page.getByRole('checkbox').click()
+  await page.getByRole('button', { name: '获取验证码' }).focus()
+  await page.keyboard.press('Enter')
+}
+
+// Chromium drops focus from a newly disabled button only at a later rendering step,
+// so let two frames pass before asserting focus; an immediate check can pass falsely.
+async function waitTwoFrames(page: Page) {
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  )
+}
+
+test('发送注册验证码 / 发送成功进入冷却后焦点仍在按钮上', async ({ page, stub }) => {
+  stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+
+  await requestCodeByKeyboard(page)
+
+  const cooldownBtn = page.getByRole('button', { name: /\d+ 秒后重发/ })
+  await expect(cooldownBtn).toBeVisible()
+  await waitTwoFrames(page)
+  await expect(cooldownBtn).toBeFocused()
+})
+
+test('发送注册验证码 / 请求过于频繁进入冷却后焦点仍在按钮上', async ({ page, stub }) => {
+  stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+  stub.failNext('sendCode', {
+    status: 429,
+    body: { statusCode: 429, message: '发送太频繁，请 40 秒后再试', retryAfterSeconds: 40 },
+  })
+
+  await requestCodeByKeyboard(page)
+
+  await expect(page.locator('main').getByRole('alert')).toContainText('发送太频繁，请 40 秒后再试')
+  const cooldownBtn = page.getByRole('button', { name: /\d+ 秒后重发/ })
+  await expect(cooldownBtn).toBeVisible()
+  await waitTwoFrames(page)
+  await expect(cooldownBtn).toBeFocused()
+})
+
+test('发送注册验证码 / 冷却期间按键不会重复发送', async ({ page, stub }) => {
+  stub.setLegal({ version: '2026-12-03', terms: 'Terms', privacy: 'Privacy' })
+
+  await requestCodeByKeyboard(page)
+
+  const cooldownBtn = page.getByRole('button', { name: /\d+ 秒后重发/ })
+  await expect(cooldownBtn).toBeVisible()
+  await waitTwoFrames(page)
+  await expect(cooldownBtn).toBeFocused()
+  expect(stub.requests.filter((r) => r.op === 'sendCode')).toHaveLength(1)
+
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Space')
+  // A stray request would reach the stub within a few milliseconds; wait well past that.
+  await page.waitForTimeout(500)
+
+  expect(stub.requests.filter((r) => r.op === 'sendCode')).toHaveLength(1)
+  await expect(cooldownBtn).toBeFocused()
 })

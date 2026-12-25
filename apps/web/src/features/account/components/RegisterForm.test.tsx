@@ -350,7 +350,7 @@ describe('发送注册验证码 / 发送成功后进入冷却', () => {
     vi.useRealTimers()
   })
 
-  it('出现成功提示，按钮「60 秒后重发」且 disabled，倒数到 0 恢复', async () => {
+  it('出现成功提示，按钮「60 秒后重发」且 aria-disabled，倒数到 0 恢复', async () => {
     vi.useFakeTimers()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
 
@@ -368,13 +368,15 @@ describe('发送注册验证码 / 发送成功后进入冷却', () => {
     })
 
     expect(screen.getByText('验证码已发送，请查收邮件（可能在垃圾邮件里）')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '60 秒后重发' })).toBeDisabled()
+    const cooling = screen.getByRole('button', { name: '60 秒后重发' })
+    expect(cooling).toHaveAttribute('aria-disabled', 'true')
+    expect(cooling).not.toBeDisabled()
 
     // Advance to end of countdown
     act(() => {
       vi.advanceTimersByTime(60000)
     })
-    expect(screen.getByRole('button', { name: '获取验证码' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: '获取验证码' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('倒计时期间读屏通知区（live region）的内容只变化 2 次（开始与结束）', async () => {
@@ -464,7 +466,27 @@ describe('发送注册验证码 / 请求过于频繁', () => {
       await Promise.resolve()
     })
 
-    expect(screen.getByRole('button', { name: '40 秒后重发' })).toBeDisabled()
+    const cooling = screen.getByRole('button', { name: '40 秒后重发' })
+    expect(cooling).toHaveAttribute('aria-disabled', 'true')
+    expect(cooling).not.toBeDisabled()
+  })
+})
+
+describe('发送注册验证码 / 冷却期间点击不会重复发送', () => {
+  it('再点倒计时按钮不发第二次请求，成功提示仍在', async () => {
+    const user = userEvent.setup()
+    vi.mocked(sendCodeAction).mockResolvedValue({ ok: true, resendAfterSeconds: 60 })
+
+    renderForm()
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText('邮箱'), 'alice@example.com')
+    await user.click(screen.getByRole('button', { name: '获取验证码' }))
+
+    await user.click(await screen.findByRole('button', { name: /\d+ 秒后重发/ }))
+
+    expect(vi.mocked(sendCodeAction)).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('验证码已发送，请查收邮件（可能在垃圾邮件里）')).toBeInTheDocument()
   })
 })
 
