@@ -1,7 +1,7 @@
 # Tasks
 
 ## 1. 归档补记
-- [ ] 1.1 应用 curryxu 仓库的归档改动并加补记说明，单独提交（Req: 无，design.md D2；Verify: 除说明段外与来源 diff 一致，`.sdd/scripts/check.sh` 通过）
+- [x] 1.1 应用 curryxu 仓库的归档改动并加补记说明，单独提交（Req: 无，design.md D2；Verify: 除说明段外与来源 diff 一致，`.sdd/scripts/check.sh` 通过）
 
 ## 2. CI 引用固定
 - [ ] 2.1 扩展工作流断言覆盖全部工作流文件并看到失败（Req: 无，design.md D3；Verify: `assert_workflow.py` 因 ci.yml、sdd-check.yml 失败）
