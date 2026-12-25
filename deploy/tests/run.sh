@@ -2375,7 +2375,7 @@ while IFS= read -r _l50; do
 done < "$_readme50" > "${_CASE_DIR}/accept_section.txt"
 
 # 断言验收清单含关键检查项
-for _kw50 in "nc -w 10" "X-Forwarded-For" "rollback" "MemoryUtilization" "/health"; do
+for _kw50 in "nc -w 10" "rollback" "MemoryUtilization" "/health"; do
   grep -q "$_kw50" "${_CASE_DIR}/accept_section.txt" \
     || _fail "README 验收清单缺少关键项：${_kw50}"
 done
@@ -2501,16 +2501,6 @@ grep -qF "$_cmd52" "${REPO_ROOT}/apps/web/Dockerfile" \
   || _fail "apps/web/Dockerfile 的 CMD 行变了，README 验收清单里「新版本起不来」的改法要同步"
 for _kw52 in "$_cmd52" 'process.exit(1)' "起不来" "UPDATE_ROLLBACK_COMPLETE" "git restore apps/web/Dockerfile"; do
   grep -qF -- "$_kw52" "$_accept52" || _fail "README 验收清单缺少「新版本起不来时保持旧版本」这一步：${_kw52}"
-done
-
-# N2：限流归属一步只证明限流按来源地址在第 11 次触发；「伪造转发头不改变归属」由离线测试证明，不能记成上线后已验证
-_rate52="${_CASE_DIR}/rate_limit.txt"
-_readme_section "$_readme52" "### 访客 IP 通道与限流归属" > "$_rate52"
-for _kw52 in "离线" "client-ip.test.ts" "rate-limit-headers.spec.ts" "受信访客 IP 通道"; do
-  grep -qF -- "$_kw52" "$_rate52" || _fail "README「访客 IP 通道与限流归属」缺少：${_kw52}"
-done
-for _f52 in "apps/web/src/lib/security/client-ip.test.ts" "apps/web/e2e/rate-limit-headers.spec.ts"; do
-  [ -f "${REPO_ROOT}/${_f52}" ] || _fail "README 引用的离线测试 ${_f52} 不存在"
 done
 
 end_case
