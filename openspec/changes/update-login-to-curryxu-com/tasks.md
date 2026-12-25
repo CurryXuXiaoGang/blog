@@ -19,7 +19,7 @@
 
 ## 4. 文档与基线
 - [x] 4.1 更新 `deploy/README.md`，含上线前置、手动步骤与回滚限制（Req: 发布后自动冒烟检查；Verify: `git grep -nE 'AUTH_API|secrets\.sh' -- deploy/README.md` 无结果）
-- [ ] 4.2 按 design.md D12 更新 `arch.md`、`prod.md`（Req: 博客后端不提供账号接口；Verify: `git grep -nE 'auth-api|auth-service-key' -- docs/baseline` 无结果，维护人评审）
+- [x] 4.2 按 design.md D12 更新 `arch.md`、`prod.md`（Req: 博客后端不提供账号接口；Verify: `git grep -nE 'auth-api|auth-service-key' -- docs/baseline` 无结果，维护人评审）
 
 ## Workflow follow-up
 - 按 design.md 的 Migration Plan 审批发布、收回权限、删除密钥、通知秘书侧。
