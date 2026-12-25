@@ -26,6 +26,9 @@
 - **D11 一个 change 涉及 4 个 capability** —— 备选：拆分 —— 超出 sdd-standard §2 的 3 个上限；拆开会出现半删状态 —— Agent 自定（**偏离，需 G1 批准**）。
 - **D12 同分支更新基线** —— `arch.md` §1（SES 行）、§3、§4、§7、遗留事项，`prod.md` §2、§3 中「由我的秘书提供」、`auth-api`、密钥名的表述；`prod.md` §3 能力地图加 `integration-curryxu`、标注 `account` 已下线 —— 备选：另开 change —— 否则基线与代码矛盾 —— Agent 自定（**需基线维护人 G1 批准**）—— sdd-standard §1。
 - **D13 `.gitignore` 里 `auth-service-key.local` 与 `.gitleaks.toml` 的测试密钥豁免保留** —— 备选：删除 —— 本机可能还有该文件；历史扫描仍会命中测试值 —— Agent 自定 —— arch.md §7。
+- **D14 删掉依赖已删除认证测试的手册小节「访客 IP 通道与限流归属」、用例 52 的 N2 断言和用例 50 的 `X-Forwarded-For` 关键词** —— 备选：保留认证测试文件 —— 它们随认证代码删除，限流已不存在 —— Agent 自定 —— 实施中发现，计划遗漏。
+- **D15 404 页「回到首页」用行内样式 `display: inline-block`** —— 备选：新增样式文件；保持行内 —— 实测只有 18px 高，低于 24×24；不为一条声明加文件 —— Agent 自定 —— docs/baseline/design.md §7。
+- **D16 删掉 `deploy/tests/fakes/mktemp`** —— 备选：保留 —— 只有 `secrets.sh` 的用例用它 —— Agent 自定 —— arch.md §5。
 
 ## Baseline Compliance
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
