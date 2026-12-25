@@ -546,7 +546,7 @@ deploy/smoke.sh https://staging.curryxu.com
    - 部署 `curryxu-blog-ci` 栈（`CAPABILITY_NAMED_IAM`）
    - 打印要写入 GitHub 的 secrets
 
-   `sub` 用带数字 ID 的不可变格式，与「我的秘书」的 CI 角色一致：仓库改名或转让后，信任不会漂移到别人注册的同名仓库。但 `sub` 里含仓库名且整串匹配，改名或转让后要重新运行 `deploy/deploy.sh ci-role`，否则 CI 发布会被 STS 拒绝。GitHub 对 2026-07-15 之后创建的仓库默认签发这种 `sub`；如果首次 CI 发布被 STS 拒绝，见[排错](#排错)。
+   `sub` 用带数字 ID 的不可变格式，与「我的秘书」的 CI 角色一致：仓库改名或转让后，信任不会漂移到别人注册的同名仓库。但 `sub` 里含仓库名且整串匹配，账号名和仓库名在 `deploy/ci-role.sh` 里是写死的：改名或转让后，要先改脚本里的名字（`gh api` 路径、报错文案、`GITHUB_SUBJECT`）和 `deploy/tests/run.sh` 用例 46、47，再重新运行 `deploy/deploy.sh ci-role`，否则 CI 发布会被 STS 拒绝。GitHub 对 2026-07-15 之后创建的仓库默认签发这种 `sub`；如果首次 CI 发布被 STS 拒绝，见[排错](#排错)。
 
 3. 在 GitHub 上建好 `production` Environment（见下一节），再把脚本输出的两个值写进去：
    - `AWS_ROLE_ARN`：CI 角色的 ARN
@@ -734,8 +734,8 @@ GitHub Actions 的日志里出现 `Not authorized to perform sts:AssumeRoleWithW
 
 - 仓库签发的 `sub` 不是这种不可变格式（比如仓库创建得早于 GitHub 默认启用它的日期，也没有选用）。在 CloudTrail 里找被拒绝的 `AssumeRoleWithWebIdentity` 事件，核对请求里的 `sub`；如果是按名字的 `repo:CurryXuXiaoGang/blog:…`，要在仓库的 OIDC 设置里选用不可变格式（GitHub 文档：Settings 页面或 REST API），再重新触发。
 - 作业没有在 `production` Environment 里运行，或 `sub` 里的 `environment:production` 对不上。
-- 仓库转让到了别的账号：账号的数字 ID 变了，要重新运行 `deploy/deploy.sh ci-role`，让栈里的 `sub` 换成新的 ID。
-- 仓库改了名：数字 ID 不变，但 `sub` 里含仓库名并整串匹配，同样要重新运行 `deploy/deploy.sh ci-role`。
+- 仓库转让到了别的账号：账号名和账号的数字 ID 都变了。要先改 `deploy/ci-role.sh` 里的账号名（`gh api` 路径、报错文案、`GITHUB_SUBJECT`）和 `deploy/tests/run.sh` 用例 46、47，再重新运行 `deploy/deploy.sh ci-role`，让栈里的 `sub` 换成新的名字和 ID。
+- 仓库改了名：数字 ID 不变，但 `sub` 里含仓库名并整串匹配。要先改 `deploy/ci-role.sh` 里的仓库名（`gh api` 路径、报错文案、`GITHUB_SUBJECT`）和 `deploy/tests/run.sh` 用例 46、47，再重新运行 `deploy/deploy.sh ci-role`；只重跑不改脚本，渲染出的仍是旧名字。
 
 ### MemoryUtilization 告警 / OutOfMemoryError
 
