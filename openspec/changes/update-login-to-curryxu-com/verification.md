@@ -55,6 +55,17 @@
 | prod.md §8 | 无个人数据、无运行时外部调用 | 符合 |
 | sdd-standard §2 规模上限 | 4 个 capability | 偏离，design.md D11 已批准 |
 
+### 并入 origin/main（PR #3）之后的复核
+
+时间：2026-12-25。commit `ab3e4cc`（并入 `df34b72`）。6 处「本分支删除、main 修改」的冲突一律保持删除；`account` 的 delta 移除清单与合并后的主规格需求逐条一致（PR #3 只给已有需求加了 Scenario）；工作流的 SHA 固定沿用 main。
+
+| 命令 | 结果 |
+|---|---|
+| `make check` | 退出码 0：pytest 78 passed；Vitest 50 passed；其余步骤通过 |
+| `make e2e` | 退出码 0：55 passed |
+| `openspec validate --all --strict` | 5 passed, 0 failed |
+| `git diff origin/main --stat -- openspec/specs .github` | 只有 site-deployment/spec.md 的 Purpose 一行；工作流与 main 一致 |
+
 ### 尚未做
 
 - `/openspec-verify-change`（应在新上下文运行）、人工验收、归档。
