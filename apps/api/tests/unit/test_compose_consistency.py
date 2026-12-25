@@ -87,3 +87,23 @@ def test_compose与dev脚本__不含MAIL_BACKEND() -> None:
     assert "MAIL_BACKEND" not in dev_content, (
         "scripts/dev.sh 不应再包含 MAIL_BACKEND（邮件变量已移除）"
     )
+
+
+def test_compose__发布的端口只绑定本机() -> None:
+    """每个 ``ports:`` 下发布的端口都必须绑定 127.0.0.1（design.md D5）。"""
+    lines = _compose_text().splitlines()
+    items: list[str] = []
+    for i, line in enumerate(lines):
+        if line.strip() != "ports:":
+            continue
+        indent = len(line) - len(line.lstrip())
+        for child in lines[i + 1 :]:
+            stripped = child.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if len(child) - len(child.lstrip()) <= indent:
+                break
+            items.append(stripped.removeprefix("- "))
+    assert len(items) >= 2, f"ports 列表项少于 2 个：{items}"
+    for item in items:
+        assert item.startswith('"127.0.0.1:'), f"端口未只绑定本机：{item}"

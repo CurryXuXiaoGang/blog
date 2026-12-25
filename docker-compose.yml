@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: curryxu
       POSTGRES_DB: curryxu
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       # postgres 18+ stores data in a versioned subdirectory under /var/lib/postgresql;
       # mounting at the parent avoids the old-format detection check at startup.
@@ -47,7 +47,7 @@ services:
       DATABASE_URL: postgresql+psycopg://curryxu:curryxu@postgres:5432/curryxu
       APP_ENV: local
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
       interval: 10s
