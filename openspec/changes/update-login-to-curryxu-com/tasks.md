@@ -6,10 +6,10 @@
 - [x] 1.3 新增中文 404 页（Req: 不存在的地址显示中文说明页、页面正文与页眉对齐；Verify: Playwright 查状态码、标题、对齐与 axe）
 
 ## 2. 删除认证代码
-- [ ] 2.1 删除认证页面、`features/account`、`lib/{auth-api,session,security,config}`、`proxy.ts`、`server-logger` 与只被它们使用的组件及单测（Req: 旧账号地址不存在；Verify: Playwright 断言六个地址 404 且无 Location）
-- [ ] 2.2 删除认证桩与相关 e2e，精简其余 e2e 与 `playwright.config.ts`（Req: 公开页面不依赖登录状态；Verify: `make e2e` 通过，含带 Cookie 请求用例）
-- [ ] 2.3 移除 `sanitize-html` 依赖并更新锁文件（Req: 旧账号地址不存在；Verify: `make check` 中 lint、typecheck、build 通过）
-- [ ] 2.4 改镜像检查为不带认证配置启动，去掉密钥相关项（Req: 站点提供自足的健康检查；Verify: `bash scripts/check-web-image.sh` 通过）
+- [x] 2.1 删除认证页面、`features/account`、`lib/{auth-api,session,security,config}`、`proxy.ts`、`server-logger` 与只被它们使用的组件及单测（Req: 旧账号地址不存在；Verify: Playwright 断言六个地址 404 且无 Location）
+- [x] 2.2 删除认证桩与相关 e2e，精简其余 e2e 与 `playwright.config.ts`（Req: 公开页面不依赖登录状态；Verify: `make e2e` 通过，含带 Cookie 请求用例）
+- [x] 2.3 移除 `sanitize-html` 依赖并更新锁文件（Req: 旧账号地址不存在；Verify: `make check` 中 lint、typecheck、build 通过）
+- [x] 2.4 改镜像检查为不带认证配置启动，去掉密钥相关项（Req: 站点提供自足的健康检查；Verify: `bash scripts/check-web-image.sh` 通过）
 
 ## 3. 部署配置与冒烟
 - [ ] 3.1 先改脚本测试与模板断言并见红（Req: 发布后自动冒烟检查；Verify: `bash deploy/tests/run.sh` 按预期失败）
