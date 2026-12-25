@@ -107,6 +107,17 @@
 - `src/features/account/components/LegalDocument.test.tsx` > 渲染版本号与正文
 - 同上文件 > API 失败时渲染失败说明与重试链接
 
+### 第 1 次的后续处理：2026-12-25
+
+**owner 确认**（待办 56，事件 e1028），原话：「补齐清单，认可其余，脚本我看过了」。含义：认可 design.md 的 D8、D9、D10 和 plan.md；已人工看过 `deploy/ci-role.sh`。
+
+| 项 | 结果 |
+|---|---|
+| W1 | 已用 `/openspec-update-change` 补齐 proposal.md 的 Impact（arch.md §10 逐项回答；另补第 1 次漏查的 prod.md §7 一行）。改动了已批准的规划，**待重新过 G1**，批准前 proposal.md 不提交 |
+| W2 | 已解决：owner 认可 D8、D9、D10 和 plan.md |
+| 关键代码人工 review | owner 已看过 `deploy/ci-role.sh` |
+| S1–S4 | 按 owner 安排不改 |
+
 ## Baseline Compliance
 
 | 基线条款 | 证据 | 结论 |
@@ -116,7 +127,7 @@
 | arch.md §4 注释写「为什么」 | `deploy/ci-role.sh` 新增注释说明改名后为何要重跑 | 符合 |
 | arch.md §7 最小权限、OIDC | `sub` 仍是带数字 ID 的完整值、限定 `production`；只读查询的仓库 ID 与用例 46 一致 | 符合 |
 | arch.md §8 发布 | `deploy.yml` 未改；改动不命中它的 `paths` | 符合 |
-| arch.md §10 影响清单追加项 | proposal.md 的 Impact 未逐项回答 | **不符合，未经批准**（W1） |
+| arch.md §10 影响清单追加项 | proposal.md 的 Impact 已逐项回答（未提交） | 已补齐，待 G1 重新批准 |
 | docs/baseline/design.md | 无界面改动 | 不适用 |
 
 基线自 `x-baseline-rev`（`ad4c8a4`）以来无变化。
