@@ -13,6 +13,8 @@
 
 **2026-12-18（owner 答复之后）更新：verify 的两条合并前建议已修复（Makefile 的 Node/pnpm 版本检查、`.gitleaks.toml` 的过时注释；提交 `ceb11f6`、`071a32a`，design.md D20.22），`make check`（58 个 pytest、24 个 vitest）与 `make e2e`（8 个用例）在 `071a32a` 上重跑通过，原始输出见「合并前修复」一节。关键代码的人工 review 由 owner 在 PR 上做、合并前完成，目前尚未发生；归档、push、开 PR 是紧接着的下一步。**
 
+**2026-12-18（PR #1）更新：`ci.yml` 在 GitHub 上第一次真实运行：第一次因 `astral-sh/setup-uv@v10` 标签不存在在「Set up job」失败，改成 `v10.4.2`（design.md D20.23）后 `check`、`e2e`、`security` 与 `sdd-check` 全部通过，见「PR 上 CI 的第一次真实运行」。关键代码的人工 review 仍由 owner 在 PR 上做。**
+
 **2026-12-18 更新：Docker VM 已信任企业 CA，「待补跑清单」全部补跑通过（见「待补跑执行记录」），`make check`、`make e2e` 在最终提交 `9a4f8e2` 与干净克隆上都通过；tasks.md 14 条里 13 条已勾选，只有 7.1（基线维护人评审，人工）留给 owner。** 补跑中发现并修复了一个缺陷（`e2e.sh` 对 SIGTERM 留下孤儿 Web 服务）。下面的 §1–§5 是 2026-12-17 apply 结束时的快照，保留原样作历史记录。
 
 本节是 apply 结束时的汇总；各 Task 的原始命令与输出在下面各小节。**结论先说清楚：tasks.md 14 条里 9 条已勾选（1.1、2.1、2.2、3.1、3.2、3.3、4.1、4.2、6.2），5 条有意不勾选（5.1、5.2、6.1、7.1、7.2）**，原因是 Docker VM 无法拉取镜像（企业 TLS 检查 CA 不被 VM 信任），涉及镜像构建与 `make e2e` 的验证项暂时无法完成，这些项集中记在本节末尾与「待补跑清单」。
@@ -3110,6 +3112,107 @@ exit: 0
 - 对关键代码的人工 review：尚未发生；由 owner 在 PR 上进行，合并前完成。
 - 本地原始日志（git 忽略）：`.superpowers/sdd/plan/pending-run/prereview-{red,green,mutations,make-check,make-e2e,other-checks}.log`。
 
+### PR 上 CI 的第一次真实运行（2026-12-18，PR #1）
+
+> 补记说明（change `fix-ci-compose-and-web-followups`）：本节、本文件顶部「2026-12-18（PR #1）更新」、「合并前修复」之后表格里 `ci.yml` 一行，以及 design.md D20.23，写于本项目还在 `CurryXuXiaoGang/curryxu` 仓库的时期。其中的链接指向该仓库；提交号 `c1a796d`、`2ac2e3b` 不在本仓库当前分支的历史里。文字按当时原样保留。
+
+PR：https://github.com/CurryXuXiaoGang/curryxu/pull/1（`feature/chore-bootstrap-site` → `main`）。这是 `ci.yml` 第一次在 GitHub 上真正运行，也是上面「Not verified」里一直没有证据的那一项。
+
+**第一次运行失败（`c1a796d`，运行 50215694366）**：`check`、`e2e`、`security` 三个 job 都在「Set up job」就失败，每个只用了 2 到 3 秒，没有跑到任何测试。原因是 `astral-sh/setup-uv@v10` 这个标签不存在：setup-uv 只发布完整版本号的标签（`v10.4.2` 这样的），没有浮动的 `v10`。`actionlint` 只检查语法、不检查标签是否存在，所以本地的所有检查都没有发现。`sdd-check` 工作流同一时间通过，它不用 setup-uv。
+
+```
+$ gh run view 50215694366 --repo CurryXuXiaoGang/curryxu
+
+X feature/chore-bootstrap-site ci CurryXuXiaoGang/curryxu#1 · 50215694366
+Triggered via pull_request about 9 minutes ago
+
+JOBS
+X check in 2s (ID 154870745779)
+  X Set up job
+X security in 2s (ID 154870746107)
+  X Set up job
+X e2e in 3s (ID 154870746180)
+  X Set up job
+
+ANNOTATIONS
+X Unable to resolve action `astral-sh/setup-uv@v10`, unable to find version `v10`
+check: .github#31
+
+X Unable to resolve action `astral-sh/setup-uv@v10`, unable to find version `v10`
+security: .github#31
+
+X Unable to resolve action `astral-sh/setup-uv@v10`, unable to find version `v10`
+e2e: .github#31
+
+
+To see what failed, try: gh run view 50215694366 --log-failed
+View this run on GitHub: https://github.com/CurryXuXiaoGang/curryxu/actions/runs/50215694366
+```
+
+按 systematic-debugging 先确认根因再改：逐个核对工作流里每个 action 的标签是否存在。只有 `setup-uv@v10` 缺失，其余四个（`checkout@v7`、`setup-node@v7`、`pnpm/action-setup@v6`、`upload-artifact@v7`）都在。
+
+```
+$ chk() { if gh api "repos/$1/git/ref/tags/$2" -q .object.sha >/dev/null 2>&1; then echo "EXISTS   $1@$2"; else echo "MISSING  $1@$2"; fi; }; chk actions/checkout v7; chk actions/setup-node v7; chk pnpm/action-setup v6; chk astral-sh/setup-uv v10; chk astral-sh/setup-uv v10.4.2; chk actions/upload-artifact v7
+EXISTS   actions/checkout@v7
+EXISTS   actions/setup-node@v7
+EXISTS   pnpm/action-setup@v6
+MISSING  astral-sh/setup-uv@v10
+EXISTS   astral-sh/setup-uv@v10.4.2
+EXISTS   actions/upload-artifact@v7
+```
+
+修复提交 `2ac2e3b`：三处 `setup-uv@v10` 改成确实存在的 `v10.4.2`（决定见 design.md D20.23，Agent 自定）。
+
+```
+$ git diff c1a796d 2ac2e3b -- .github/workflows/ci.yml | grep -E '^[-+] '
+-      - uses: astral-sh/setup-uv@v10
++      - uses: astral-sh/setup-uv@v10.4.2
+-      - uses: astral-sh/setup-uv@v10
++      - uses: astral-sh/setup-uv@v10.4.2
+-      - uses: astral-sh/setup-uv@v10
++      - uses: astral-sh/setup-uv@v10.4.2
+```
+
+**第二次运行（`2ac2e3b`，运行 50216121500）全部通过**。`check` 在 Linux runner（ubuntu）上执行了 `make check`，其中包含本 change 新增的 28 个测试，所以上面「合并前修复」第 6 部分里「新测试在 ubuntu 上是否可用」这一条现在有了证据；`e2e` 跑了 8 个用例；`security` 里 gitleaks 的下载校验、`pip-audit`、`pnpm audit` 都通过。表里的两个 `check` 一个是 `sdd-check` 工作流的，一个是 `ci` 的：
+
+```
+$ gh pr checks 1 --repo CurryXuXiaoGang/curryxu
+check	pass	13s	https://github.com/CurryXuXiaoGang/curryxu/actions/runs/50216121471/job/154872144177	
+check	pass	1m1s	https://github.com/CurryXuXiaoGang/curryxu/actions/runs/50216121500/job/154872144555	
+e2e	pass	1m32s	https://github.com/CurryXuXiaoGang/curryxu/actions/runs/50216121500/job/154872144382	
+security	pass	26s	https://github.com/CurryXuXiaoGang/curryxu/actions/runs/50216121500/job/154872144222	
+$ gh run list --repo CurryXuXiaoGang/curryxu --branch feature/chore-bootstrap-site --limit 6 --json databaseId,workflowName,conclusion,headSha,event,status -q '.[] | "\(.databaseId) \(.workflowName) \(.event) \(.status)/\(.conclusion) \(.headSha[0:7])"'
+50216121471 sdd-check pull_request completed/success 2ac2e3b
+50216121500 ci pull_request completed/success 2ac2e3b
+50215693531 sdd-check pull_request completed/success c1a796d
+50215694366 ci pull_request completed/failure c1a796d
+```
+
+三个 job 的关键日志行（每行前面是 job 名、步骤名和时间戳）：
+
+```
+$ gh run view 50216121500 --repo CurryXuXiaoGang/curryxu --job 154872144555 --log | perl -CS -pe 's/\e\[[0-9;]*m//g; s/\^\[\[[0-9;]*m//g; s/\x{FEFF}//g' | grep -E "check-toolchain\.sh$|PASSED: artifacts|All checks passed|Success: no issues|passed in|Test Files" | cut -c1-200
+check	make check	2026-12-18T03:18:52.4826332Z scripts/check-toolchain.sh
+check	make check	2026-12-18T03:18:54.8470487Z ==> Contract check PASSED: artifacts are up to date.
+check	make check	2026-12-18T03:18:54.8639579Z All checks passed!
+check	make check	2026-12-18T03:19:02.1177374Z Success: no issues found in 36 source files
+check	make check	2026-12-18T03:19:16.0326555Z ============================= 58 passed in 11.56s ==============================
+check	make check	2026-12-18T03:19:18.8050658Z  Test Files  7 passed (7)
+$ gh run view 50216121500 --repo CurryXuXiaoGang/curryxu --job 154872144382 --log | perl -CS -pe 's/\e\[[0-9;]*m//g; s/\^\[\[[0-9;]*m//g; s/\x{FEFF}//g' | grep -E "check-toolchain\.sh$|Running [0-9]+ tests| passed|tearing down" | cut -c1-200
+e2e	make e2e	2026-12-18T03:19:09.0503878Z scripts/check-toolchain.sh
+e2e	make e2e	2026-12-18T03:19:55.2994632Z Running 8 tests using 1 worker
+e2e	make e2e	2026-12-18T03:19:57.4223952Z   8 passed (3.0s)
+e2e	make e2e	2026-12-18T03:19:57.4513537Z ==> e2e.sh: tearing down compose stack...
+$ gh run view 50216121500 --repo CurryXuXiaoGang/curryxu --job 154872144222 --log | perl -CS -pe 's/\e\[[0-9;]*m//g; s/\^\[\[[0-9;]*m//g; s/\x{FEFF}//g' | grep -E "No known vulnerabilities|gitleaks\.tar\.gz: OK|\./gitleaks git" | cut -c1-200
+security	pip-audit（后端依赖漏洞扫描）	2026-12-18T03:18:59.0008805Z No known vulnerabilities found
+security	pnpm audit（前端依赖漏洞扫描）	2026-12-18T03:18:59.1453274Z No known vulnerabilities found
+security	下载并校验 gitleaks v8.30.1	2026-12-18T03:18:59.3313796Z gitleaks.tar.gz: OK
+security	gitleaks（git 历史密钥扫描）	2026-12-18T03:18:59.4144507Z ##[group]Run ./gitleaks git . --config .gitleaks.toml --redact --no-banner
+security	gitleaks（git 历史密钥扫描）	2026-12-18T03:18:59.4144899Z ./gitleaks git . --config .gitleaks.toml --redact --no-banner
+```
+
+这一节只证明 CI 的三个 job 与 `sdd-check` 在 `2ac2e3b` 上通过；PR 上还没有人工 review，关键代码的人工 review 仍然由 owner 在 PR 上做。
+
 ## OpenSpec Verify
 <!-- 每次运行 /openspec-verify-change 追加一个小节：时间、commit、是否新上下文、CRITICAL / WARNING / SUGGESTION 逐条与处理结论 -->
 
@@ -3233,7 +3336,7 @@ owner 的答复由协调者转述，原文未独立核实：关键代码的人�
 | SUGGESTION 2（`.gitleaks.toml` 注释过时） | 已修复（`071a32a`，D20.22） | 同上；`gitleaks dir`、`gitleaks git` 无泄漏 |
 | SUGGESTION 3（Dockerfile 基础镜像无 sha256） | 不返工（owner 2026-12-18 已决定，D20.20） | — |
 | G2「关键代码经过人工 review」 | **待 owner 在 PR 上做**（合并前完成）；尚未发生 | owner 答复；Human Acceptance 一节 |
-| `ci.yml` 在 GitHub 上的真实运行 | 仍然没有 | 需要 PR |
+| `ci.yml` 在 GitHub 上的真实运行 | 已有：PR #1 上第一次运行因 `setup-uv@v10` 标签不存在而失败，修复后全部通过 | 「PR 上 CI 的第一次真实运行」 |
 
 「进入 G3 之前需要 owner 决定的事」已全部有答复：第 1 条，人工 review 由 owner 在 PR 上做、合并前完成；第 2 条，两条合并前建议要修（已修）；第 3 条，push 分支并开 PR；第 4 条，用 `/openspec-archive-change` 归档，归档提交放进同一个 PR；合并由 owner 决定。写入本补充时 push、PR、归档还没有动手，之后的状态以 PR 与归档提交为准。
 

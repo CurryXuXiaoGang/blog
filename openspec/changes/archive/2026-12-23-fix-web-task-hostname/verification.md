@@ -187,13 +187,13 @@ owner 看过上面的 verify 结论后回复：「这 4 点和三处改动都接
 
 ## Human Acceptance
 
-- 验收人：owner（curry）
-- 时间：待补记（owner 合并并重新发布 `curryxu-blog-app` 之后）
+- 确认人：curryxu-Login模块（查日志），不是 owner 验收。
+- 时间：2026-12-25 20:03（北京时间）发布之后。
 - 步骤：
   1. 合并后，owner 运行 `bash deploy/deploy.sh release` 重新发布 app 栈（`prepare_stack` 会先删除处于 `ROLLBACK_COMPLETE` 或 `CREATE_FAILED` 的 app 栈再重建）。
   2. 看站点容器的 CloudWatch 日志，`Network:` 一行必须是 `http://0.0.0.0:3000`，而不是内网主机名。
   3. 确认 ECS 服务稳定、部署断路器没有触发。
   4. 运行 `deploy/smoke.sh`，全部通过。
-- 结论：待补记。若 `Network:` 仍是内网地址，说明任务定义的环境变量没有盖过 ECS 运行时注入的值，改用 design.md D1 的备选 (a)（Dockerfile 的 `CMD` 里设置 `HOSTNAME`），另开 `fix-` change。
+- 结论：通过。容器日志为 `Network: http://0.0.0.0:3000`，负载均衡目标健康，冒烟 7 项全过。这次是由 GitHub 工作流发布的，不是照步骤 1 在本机运行 `bash deploy/deploy.sh release`。步骤 3 的 ECS 服务稳定与部署断路器没有单独结果。补记（change fix-ci-compose-and-web-followups）：依据由协调者转述，补记时未独立核实。若 `Network:` 仍是内网地址，说明任务定义的环境变量没有盖过 ECS 运行时注入的值，改用 design.md D1 的备选 (a)（Dockerfile 的 `CMD` 里设置 `HOSTNAME`），另开 `fix-` change。
 
 本节是归档与开 PR 时的状态：功能验收要等重新发布后才能做，结果由 owner 届时补记在这里；owner 已于 2026-12-23 接受 verify 结论并同意归档、开 PR（见「OpenSpec Verify」末尾的「owner 评审」）。

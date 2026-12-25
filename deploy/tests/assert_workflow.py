@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-assert_workflow.py — GitHub Actions deploy.yml 工作流断言测试
+assert_workflow.py — GitHub Actions 工作流断言测试（deploy.yml，以及全部工作流的 uses 固定）
 用法：uv run --with pyyaml==6.0.5 python deploy/tests/assert_workflow.py
 
 注意：yaml.safe_load 把键 `on` 解析成布尔 True，访问触发器要用 wf.get(True)。
 """
+import glob
 import sys
 import os
 import re
 import yaml
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-WORKFLOW_PATH = os.path.join(REPO_ROOT, '.github', 'workflows', 'deploy.yml')
+WORKFLOW_DIR = os.path.join(REPO_ROOT, '.github', 'workflows')
+WORKFLOW_PATH = os.path.join(WORKFLOW_DIR, 'deploy.yml')
 
 _TESTS = []
 
@@ -187,23 +189,29 @@ def test_smoke_job_config():
             'smoke 作业步骤中不应有 configure-aws-credentials：{}'.format(uses)
 
 
-@register('deploy.yml / 所有 uses 都是 40 位十六进制 SHA 加版本注释')
-def test_all_uses_pinned_to_sha():
-    wf = _load_deploy_wf()
-    jobs = _get_jobs(wf)
-    # 接受大写或小写十六进制（GitHub 和 actions 目录两者都有出现）
-    sha40_re = re.compile(r'^[a-fA-F0-9]{40}$')
-    for job_name, job in jobs.items():
-        for i, step in enumerate(job.get('steps', [])):
-            uses = step.get('uses', '')
-            if not uses:
-                continue
-            at_parts = uses.split('@')
-            assert len(at_parts) == 2, \
-                'uses 格式应为 owner/repo@SHA，作业 {} 步骤 {}：{}'.format(job_name, i, uses)
-            sha_part = at_parts[1]
-            assert sha40_re.match(sha_part), \
-                'uses SHA 应为 40 位十六进制，作业 {} 步骤 {}：{}'.format(job_name, i, uses)
+@register('所有工作流 / 每个 uses 都固定到 40 位 SHA 并带版本注释')
+def test_every_workflow_uses_pinned_to_sha():
+    paths = sorted(glob.glob(os.path.join(WORKFLOW_DIR, '*.yml')) +
+                   glob.glob(os.path.join(WORKFLOW_DIR, '*.yaml')))
+    assert len(paths) >= 3, '工作流文件应至少 3 个，实际：{}'.format(paths)
+    value_re = re.compile(r'^[^@\s]+@[0-9a-fA-F]{40}$')
+    line_re = re.compile(r'^\s*(-\s+)?uses:')
+    pinned_re = re.compile(r'uses:\s+\S+@[0-9a-fA-F]{40}\s+#\s*v\d+(\.\d+){0,2}\s*$')
+    bad = []
+    for path in paths:
+        name = os.path.basename(path)
+        with open(path, 'r', encoding='utf-8') as fh:
+            content = fh.read()
+        # 解析层：作业级（可复用工作流）与步骤级的全部 uses
+        for job in _get_jobs(yaml.safe_load(content)).values():
+            for node in [job] + job.get('steps', []):
+                if 'uses' in node and not value_re.match(str(node['uses'])):
+                    bad.append('{}：{}'.format(name, node['uses']))
+        # 文本层：版本注释只能从原文检查
+        for line in content.splitlines():
+            if line_re.match(line) and not pinned_re.search(line):
+                bad.append('{}：{}'.format(name, line.strip()))
+    assert not bad, '未固定到 SHA 或缺版本注释：\n  ' + '\n  '.join(bad)
 
 
 @register('deploy.yml / 没有 AWS_ACCESS_KEY_ID')
