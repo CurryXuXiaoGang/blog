@@ -22,7 +22,7 @@
 - [x] 6.2 在 sanitizeNextPath 里收窄类型（Req: 登录后的去向；Verify: 单元用例、类型检查通过）
 
 ## 7. 归档人工验收补记
-- [ ] 7.1 按 plan 的确切文字补记 6 份归档的人工验收，单独提交（Req: 无，design.md D18；Verify: diff 只含列明位置，`.sdd/scripts/check.sh` 通过）
+- [x] 7.1 按 plan 的确切文字补记 6 份归档的人工验收，单独提交（Req: 无，design.md D18；Verify: diff 只含列明位置，`.sdd/scripts/check.sh` 通过）
 
 ## Workflow follow-up
 - 合并到 main 后 deploy 停在 production 审批，由 owner 批准后才上线。
