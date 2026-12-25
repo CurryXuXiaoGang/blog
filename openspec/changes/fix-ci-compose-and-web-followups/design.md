@@ -62,6 +62,8 @@
 
 ## Decisions
 
+G1（2026-12-25）：owner 在待办 5 上对「按建议批准小修复的规划吗」答复「批准，按建议做」（事件 e1112）。Open Questions 的 Q1～Q5 均选 A；两处归档例外（D2、D18）已批准；Task 7 的文字按 plan.md 原样写入。下面标注「Agent 自定」的条目保留原标注，供 verify 阶段复核。
+
 来源除「Agent 自定」外，写作「派工方要求」或「协调者追加」的，是任务说明里提出的要求，**不是 owner 的决定**，一并请 owner 在 G1 确认。
 
 - **D1 七项合为一个 change** —— 备选：拆成多个 —— 任务说明指定范围 —— 派工方要求（第 7 项为协调者追加） —— 偏离基线：docs/sdd/sdd-standard.md §2「单一目的」。
@@ -145,8 +147,8 @@
 | prod.md §8 AC-2 | 不适用：不新增需登录功能 | 否 |
 | prod.md §8 AC-3 | 认证服务失败情形沿用现有场景（已在 delta 中完整保留） | 否 |
 | prod.md §8 AC-6 | 不适用：无新页面或列表 | 否 |
-| sdd-standard §2 单一目的 | D1 | 是，派工方要求，待 owner G1 确认 |
-| sdd-standard §5 不改归档 | D2、D18 | 是，待 owner G1 批准 |
+| sdd-standard §2 单一目的 | D1 | 是，派工方要求；owner 已在 G1 批准规划（2026-12-25） |
+| sdd-standard §5 不改归档 | D2、D18 | 是；owner 已在 G1 批准（2026-12-25） |
 | openspec/config.yaml proposal 500 字 | D12 | 是 |
 
 ## Risks / Trade-offs
