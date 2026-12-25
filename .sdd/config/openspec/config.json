@@ -1,0 +1,16 @@
+{
+  "featureFlags": {},
+  "profile": "custom",
+  "telemetry": {
+    "enabled": false
+  },
+  "workflows": [
+    "propose",
+    "explore",
+    "apply",
+    "update",
+    "sync",
+    "archive",
+    "verify"
+  ]
+}

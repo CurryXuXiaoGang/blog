@@ -1,0 +1,18 @@
+# Local virtual environment and caches – not needed in the image
+.venv
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+.mypy_cache
+.ruff_cache
+*.egg-info
+
+# Tests are not part of the runtime image
+tests
+
+# Dev-only scripts (export_openapi.py, etc.)
+scripts
+
+# Generated contract file – not consumed by the runtime
+openapi.json

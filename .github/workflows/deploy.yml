@@ -1,0 +1,88 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/web/**
+      - deploy/cfn/app.yaml
+      - deploy/release.sh
+      - deploy/smoke.sh
+      - deploy/lib/**
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 发布模式
+        type: choice
+        default: release
+        options:
+          - release
+          - smoke
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  check:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.mode != 'smoke' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          package_json_file: apps/web/package.json
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: 安装后端依赖
+        run: uv sync --frozen
+        working-directory: apps/api
+      - name: 安装前端依赖
+        run: pnpm --dir apps/web install --frozen-lockfile
+      - name: make check
+        run: make check
+
+  release:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.mode != 'smoke' }}
+    needs: check
+    runs-on: ubuntu-24.04-arm
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ap-southeast-1
+      - name: 确认工作区干净（工作区有未提交改动时拒绝发布）
+        run: |
+          if ! git diff --quiet HEAD -- apps/web; then
+            echo "错误：apps/web 有未提交的改动，请先提交后重试" >&2
+            exit 1
+          fi
+      - name: 发布站点（build → push → 更新 app 栈 → 等待稳定）
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ secrets.EXPECTED_ACCOUNT_ID }}
+        run: bash deploy/release.sh
+      - name: 冒烟检查（发布后自动验证）
+        run: bash deploy/smoke.sh
+
+  smoke:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'smoke' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 冒烟检查（手动触发）
+        run: bash deploy/smoke.sh

@@ -1,0 +1,28 @@
+# >>> SDD >>>
+.worktrees/
+.superpowers/
+.claude/settings.local.json
+# 内置 OpenSpec 的依赖必须入库；这一行要放在任何 node_modules 忽略规则之后
+!/.sdd/vendor/openspec/node_modules/
+# <<< SDD <<<
+
+# 部署本地配置（D17：不进仓库，只在本机）
+deploy/deploy.local.env
+deploy/*.local
+
+# build artifacts and tool caches (D17)
+node_modules/
+.venv/
+.next/
+dist/
+build/
+coverage/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.env
+next-env.d.ts

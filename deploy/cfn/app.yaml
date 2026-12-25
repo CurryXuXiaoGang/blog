@@ -1,0 +1,136 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  curryxu-blog 应用层（频繁变动）：站点任务定义与 ECS 服务。
+  依赖 curryxu-blog-base 栈的导出。在共用集群 mysecretary 里运行。
+
+Parameters:
+  ClusterName:
+    Type: String
+    Description: 共用 ECS 集群名（取自 mysecretary-base 栈输出 ClusterName）
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: 任务运行的子网（base 栈输出 AlbSubnetIds 的前两个，以逗号分隔传入）
+  WebImageTag:
+    Type: String
+    Description: 要发布的站点镜像标签（git 短 SHA，工作区有改动时带 -dirty 后缀）
+  AuthServiceKeySecretArn:
+    Type: String
+    Description: curryxu-blog/auth-service-key 密钥的完整 ARN
+  WebDesiredCount:
+    Type: Number
+    Default: 1
+    Description: 期望的运行任务数（要扩容时改此值）
+  WebCpu:
+    Type: String
+    Default: '256'
+    Description: 任务 CPU 单位（Fargate 最小规格 0.25 vCPU，见 D6）
+  WebMemory:
+    Type: String
+    Default: '512'
+    Description: 任务内存 MiB（Fargate 最小规格 0.5 GB，见 D6）
+  SiteOrigin:
+    Type: String
+    Default: 'https://blog.curryxu.com'
+    Description: 站点对外域名（生成重定向地址与 Cookie 的 Secure 属性用）
+  AuthApiBaseUrl:
+    Type: String
+    Default: 'https://mysecretary.curryxu.com/api'
+    Description: 认证服务 API 基础地址
+  TrustedProxyHops:
+    Type: String
+    Default: '1'
+    Description: >-
+      受信任的代理跳数（站点前只有一层 ALB，取 X-Forwarded-For 的倒数第 1 项；
+      若前置 CloudFront 时改为 2，见 D21）
+
+Resources:
+  # ---------------- 站点任务定义 ----------------
+  # 执行角色与日志组用 base 栈导出；无任务角色（D10：任务不调用 AWS API）。
+  WebTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: curryxu-blog-web
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !Ref WebCpu
+      Memory: !Ref WebMemory
+      RuntimePlatform:
+        CpuArchitecture: ARM64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !ImportValue curryxu-blog-base-ExecutionRoleArn
+      ContainerDefinitions:
+        - Name: web
+          Image: !Sub
+            - '${RepositoryUri}:${WebImageTag}'
+            - RepositoryUri: !ImportValue curryxu-blog-base-WebRepositoryUri
+          Essential: true
+          StopTimeout: 30
+          PortMappings:
+            - ContainerPort: 3000
+              Protocol: tcp
+          Environment:
+            - { Name: SITE_ORIGIN, Value: !Ref SiteOrigin }
+            - { Name: AUTH_API_BASE_URL, Value: !Ref AuthApiBaseUrl }
+            - { Name: TRUSTED_PROXY_HOPS, Value: !Ref TrustedProxyHops }
+            - { Name: NODE_ENV, Value: production }
+            # ECS 运行时会把 HOSTNAME 设成容器主机名，盖过镜像里的 0.0.0.0；
+            # 站点就只监听内网地址，下面的容器自检连不上 127.0.0.1（首次发布因此被断路器回滚）
+            - { Name: HOSTNAME, Value: '0.0.0.0' }
+          Secrets:
+            - Name: AUTH_API_SERVICE_KEY
+              ValueFrom: !Ref AuthServiceKeySecretArn
+          # node:26-slim 没有 curl；用 Node 内置 fetch 检查健康检查端点
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - "node -e \"fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 60
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !ImportValue curryxu-blog-base-WebLogGroupName
+              awslogs-region: !Ref 'AWS::Region'
+              awslogs-stream-prefix: web
+
+  # ---------------- 站点 ECS 服务 ----------------
+  # 共用集群；子网取 SubnetIds 前两个（与 ALB 所在的两个可用区对齐，见 D6 与 D22）；
+  # PropagateTags 让 Fargate 任务继承服务标签，满足成本分配标签的统计要求（D13）。
+  WebService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: curryxu-blog-web
+      Cluster: !Ref ClusterName
+      TaskDefinition: !Ref WebTaskDefinition
+      LaunchType: FARGATE
+      DesiredCount: !Ref WebDesiredCount
+      HealthCheckGracePeriodSeconds: 90
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups:
+            - !ImportValue curryxu-blog-base-WebTaskSecurityGroupId
+          # 只用 ALB 所在的两个可用区，防止任务落到第三个可用区被 ALB 判为不健康（见 mysecretary D6）
+          Subnets:
+            - !Select [0, !Ref SubnetIds]
+            - !Select [1, !Ref SubnetIds]
+      LoadBalancers:
+        - ContainerName: web
+          ContainerPort: 3000
+          TargetGroupArn: !ImportValue curryxu-blog-base-WebTargetGroupArn
+      PropagateTags: SERVICE
+      EnableECSManagedTags: true
+
+Outputs:
+  WebServiceName:
+    Value: !GetAtt WebService.Name
+  WebTaskDefinitionArn:
+    Value: !Ref WebTaskDefinition
