@@ -1,0 +1,38 @@
+/* SiteFooter layout — tokens only, no hardcoded values (docs/baseline/design.md §2.1). */
+
+/* Outer element: full-bleed top border. */
+.footer {
+  border-top: 1px solid var(--border);
+}
+
+/* Inner container: max-width + gutter mirror globals.css `main` so footer and body align. */
+.inner {
+  /* Why: declared locally so the per-file token guard passes; mirrors globals.css :root breakpoints. */
+  --page-gutter: var(--container-gutter-phone);
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding: var(--space-4) var(--page-gutter);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+@media (min-width: 640px) {
+  .inner {
+    --page-gutter: var(--container-gutter-tablet);
+  }
+}
+
+@media (min-width: 1024px) {
+  .inner {
+    --page-gutter: var(--container-gutter-desktop);
+  }
+}
+
+/* Underline and colour come from the global link style (docs/baseline/design.md §5). */
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--space-6);
+}

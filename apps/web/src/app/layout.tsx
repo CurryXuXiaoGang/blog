@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import '@/styles/tokens.css'
 import './globals.css'
+import SiteFooter from '@/components/SiteFooter'
 import SiteHeader from '@/components/SiteHeader'
 
 export const metadata: Metadata = {
@@ -16,6 +17,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <SiteHeader />
         <main id="main">{children}</main>
+        <SiteFooter />
       </body>
     </html>
   )
