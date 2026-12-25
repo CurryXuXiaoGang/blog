@@ -21,6 +21,9 @@
 - [ ] 6.1 先写会失败的单元用例（Req: 登录后的去向；Verify: TypeError 失败）
 - [ ] 6.2 在 sanitizeNextPath 里收窄类型（Req: 登录后的去向；Verify: 单元用例、类型检查通过）
 
+## 7. 归档人工验收补记
+- [ ] 7.1 按 plan 的确切文字补记 6 份归档的人工验收，单独提交（Req: 无，design.md D18；Verify: diff 只含列明位置，`.sdd/scripts/check.sh` 通过）
+
 ## Workflow follow-up
-- 合并到 main 后 deploy 停在 production 审批；AWS 发布角色信任本仓库之前不批准。
+- 合并到 main 后 deploy 停在 production 审批，由 owner 批准后才上线。
 - 通知登录改造分支：本 change 已改过它将删除的文件与 `account` 规格。

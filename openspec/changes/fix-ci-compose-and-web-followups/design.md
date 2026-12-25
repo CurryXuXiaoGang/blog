@@ -1,7 +1,11 @@
 # Design
 
 ## Context
-六项互不相干的小修复，owner 指定放在一个 change 里（待办 5）。现状：
+七项互不相干的小事，按派工方任务说明放在一个 change 里。需求来源是待办 5；owner 在其上的答复只有「开始，注册页那两条也修」。第 7 项由协调者后续追加。
+
+发布现状（协调者转述，未独立核实）：blog 的 deploy 运行 51750072989（`b15b840`）已由 owner 批准并成功，冒烟 7 项全过；curryxu 的 deploy 工作流已停用；AWS 发布角色现在信任 blog。
+
+现状：
 
 - `deploy.yml` 的 `uses:` 已全部固定到提交 SHA，`deploy/tests/assert_workflow.py` 只检查这一个文件。`ci.yml`（`checkout@v7`、`setup-node@v7`、`pnpm/action-setup@v6`、`setup-uv@v10.4.2`、`upload-artifact@v7`）与 `sdd-check.yml`（`checkout@v7`、`setup-node@v7`）仍用标签。出过 `astral-sh/setup-uv@v10` 不存在的事故，actionlint 不检查引用是否存在。
 - `docker-compose.yml` 的 postgres（口令与用户名同为 `curryxu`）和 api 端口发布在所有网卡上。`make dev` 的 API 不走 compose，`scripts/dev.sh` 已只监听 127.0.0.1；`make dev` 的 postgres 在 Ctrl-C 后继续运行。
@@ -52,15 +56,17 @@
 测量脚本是 `.superpowers/measure/measure.cjs`（git 忽略，不入库）。
 
 ## Goals / Non-Goals
-**Goals:** 六项各自可独立验收；不新增依赖；不减少任何检查。
+**Goals:** 七项各自可独立验收；不新增依赖；不减少任何检查。
 
 **Non-Goals:** 不发布；不改 AWS、GitHub 设置；不升级 action 版本；不改前端开发服务器的监听地址；不给 Server Action 的其他入参加类型防护；不动 `feature/update-login-to-curryxu-com` 的分支与 worktree。
 
 ## Decisions
 
-- **D1 六项合为一个 change** —— 备选：拆成多个 —— owner 指定范围 —— 人确认 —— 偏离基线：docs/sdd/sdd-standard.md §2「单一目的」。
+来源除「Agent 自定」外，写作「派工方要求」或「协调者追加」的，是任务说明里提出的要求，**不是 owner 的决定**，一并请 owner 在 G1 确认。
 
-- **D2 归档补记照原样应用 curryxu 仓库提交 `321c3c0` 的改动（只取 diff，不取提交），另在新增章节标题下加一段「补记说明」，单独一个 `docs(spec)` 提交** —— 备选：a. 不改归档，内容放进本 change 目录；b. 改写旧链接与提交号 —— 这段证据属于 `chore-bootstrap-site`，放别处以后找不到；改写链接等于改证据 —— 范围是人确认；加说明段与提交方式是 Agent 自定 —— 偏离基线：docs/sdd/sdd-standard.md §5「不修改已归档的产物」，**须 owner 在 G1 批准**。
+- **D1 七项合为一个 change** —— 备选：拆成多个 —— 任务说明指定范围 —— 派工方要求（第 7 项为协调者追加） —— 偏离基线：docs/sdd/sdd-standard.md §2「单一目的」。
+
+- **D2 归档补记照原样应用 curryxu 仓库提交 `321c3c0` 的改动（只取 diff，不取提交），另在新增章节标题下加一段「补记说明」，单独一个 `docs(spec)` 提交** —— 备选：a. 不改归档，内容放进本 change 目录；b. 改写旧链接与提交号 —— 这段证据属于 `chore-bootstrap-site`，放别处以后找不到；改写链接等于改证据 —— 范围与单独提交是派工方要求；加说明段是 Agent 自定 —— 偏离基线：docs/sdd/sdd-standard.md §5「不修改已归档的产物」，**须 owner 在 G1 批准**。
   - 复核结果：diff 只改 `design.md`（+1 行）与 `verification.md`（+102 / −1 行）；按邮箱、12 位数字、AWS key、ARN、私钥、GitHub token 的模式匹配，命中 10 处，逐处查看都是 GitHub job 编号；`git apply --check` 通过。
   - 需要说明的内容：链接指向 `CurryXuXiaoGang/curryxu` 仓库（能否访问未核对）；其中的提交号 `c1a796d`、`2ac2e3b` 不在本仓库当前分支的历史里。
 
@@ -90,7 +96,7 @@
 
 - **D5 compose 两个端口改为 `127.0.0.1:` 前缀，并在 `apps/api/tests/unit/test_compose_consistency.py` 加检查** —— 备选：保持现状 —— 本机开发和 e2e 都只从本机访问，数据库口令是公开的默认值 —— Agent 推荐，**由 owner 在 G1 决定**（Q2）。改：同网段其他设备、局域网里的另一台机器连不上本地数据库与 compose 起的 API。不改：`make dev` / `make e2e` 起的库在运行期间可被同网段连接（是否真能连上还取决于系统防火墙与 Docker 运行时，未实测）。容器之间走 compose 内部网络，不受影响。
 
-- **D6 lint 测试：一个共享 `ESLint` 实例，在 `beforeAll` 里对一段 `.ts` 和一段 `.tsx` 各 lint 一次完成加载，该钩子上限 300 秒；删掉 `vi.setConfig`，用例回到默认 5 秒；6 个用例及其断言一条不改** —— 备选：a. 只把 30 秒调大（owner 禁止）；b. 删用例或改成只读配置对象（减少检查内容）；c. 模块顶层 `await` 预热（没有任何上限，卡住要等整个 CI 作业超时）；d. 打开 Node 编译缓存（CPU 只占约 2%，无益）—— 加载是环境耗时，不是被检查的行为，应与断言分开计时 —— Agent 自定。
+- **D6 lint 测试：一个共享 `ESLint` 实例，在 `beforeAll` 里对一段 `.ts` 和一段 `.tsx` 各 lint 一次完成加载，该钩子上限 300 秒；删掉 `vi.setConfig`，用例回到默认 5 秒；6 个用例及其断言一条不改** —— 备选：a. 只把 30 秒调大（派工方任务说明不允许）；b. 删用例或改成只读配置对象（减少检查内容）；c. 模块顶层 `await` 预热（没有任何上限，卡住要等整个 CI 作业超时）；d. 打开 Node 编译缓存（CPU 只占约 2%，无益）—— 加载是环境耗时，不是被检查的行为，应与断言分开计时 —— Agent 自定。
   - 如实说明：总等待时间不变；**加载阶段的上限确实从 30 秒提高到了 300 秒**（约为实测最慢 127 秒的 2.4 倍），同时每个断言的上限从 30 秒收紧到 5 秒。见 Q4。
   - 预热必须含 `.tsx`：首个 `.tsx` 会再加载 104 个模块，冷时约 5 秒。
 
@@ -104,7 +110,7 @@
 
 - **D11 只为 `account` 写 delta（两个 MODIFIED 需求）；第 1～4 项没有用户可观察行为，不写规格** —— 备选：为 CI、本地环境另建能力 —— Agent 自定 —— sdd-standard §3.2。
 
-- **D12 proposal 超过 500 字** —— 备选：合并 Impact 条目 —— owner 要求 arch.md §10、prod.md §7 逐条回答 —— Agent 自定 —— 偏离 openspec/config.yaml 的 proposal 规则。
+- **D12 proposal 超过 500 字** —— 备选：合并 Impact 条目 —— 派工方要求 arch.md §10、prod.md §7 逐条回答，超字数是 Agent 自定 —— 偏离 openspec/config.yaml 的 proposal 规则。
 
 - **D13 归档补记不依赖本 change 的代码，放在第一个任务单独提交** —— Agent 自定。
 
@@ -112,9 +118,15 @@
 
 - **D15 第 4 项不按「先写失败测试」做，用改前基线、重装依赖后首次运行、关掉一条规则的反向验证代替** —— 改的是测试自身的结构 —— Agent 自定 —— sdd-standard §4 例外。
 
-- **D16 建议本 change 先于 `feature/update-login-to-curryxu-com` 合并；若对方先合并，撤掉第 5、6 项与 `account` delta** —— 备选：现在就不做第 5、6 项 —— owner 已要求修这两条，且对方尚未开始改代码；先合并时对方删除这些文件与需求即可 —— Agent 自定。
+- **D16 建议本 change 先于 `feature/update-login-to-curryxu-com` 合并；若对方先合并，撤掉第 5、6 项与 `account` delta** —— 备选：现在就不做第 5、6 项 —— owner 答复过「注册页那两条也修」；对方已开始改代码（页眉链接），目前与本 change 无重叠文件；先合并时对方删除这些文件与需求即可 —— Agent 自定。
 
-- **D17 plan 不在中途停下请 owner 确认前四个文件，与它们一起在 G1 交审** —— 备选：按 plan 产物指令先停 —— owner 要求一次交齐、本会话无人应答 —— 人确认。
+- **D17 plan 不在中途停下请 owner 确认前四个文件，与它们一起在 G1 交审** —— 备选：按 plan 产物指令先停 —— 任务说明要求一次交齐、本会话无人应答 —— 派工方要求（执行本任务的 worker 写在任务说明里，不是 owner 的决定）。
+
+- **D18 归档验收补记只改待补记处，单独一个 `docs(spec)` 提交；各条注明依据由协调者转述；同一行里的原有内容保留，add-password-reset 另插一行结果，fix-web-task-hostname 的验收人行改为确认人** —— 备选：整节重写 —— 改动最小且不丢原定步骤 —— 范围、单独提交、注明转述是协调者追加；具体改法是 Agent 自定 —— 偏离基线：docs/sdd/sdd-standard.md §5，**须 owner 在 G1 批准**。
+
+- **D19 只记依据实际覆盖到的范围**：fix-register-nickname 记「部分完成」，整节不记通过；add-site-deployment 按 `deploy/smoke.sh` 的实际检查内容逐项写，超出部分（含账号流程、「我的秘书」不受影响、新版本起不来）写「没有单独结果」；fix-web-task-hostname 步骤 3 的服务稳定与断路器写「没有单独结果」 —— 备选：按整节通过记 —— 冒烟只看状态码与个别响应头 —— Agent 自定（分项不得写成通过是协调者要求）。
+
+- **D20 两处按冒烟结果确认的记录，确认人写「协调者（核对过运行日志）」，并写明不是 owner 确认**（fix-smoke-redirect-port、add-site-deployment）；add-site-deployment 引用同样那三次发布 —— 备选：写 owner —— 原文指定 owner 确认，但依据里没有 owner 的答复 —— Agent 自定。
 
 ## Baseline Compliance
 
@@ -133,12 +145,13 @@
 | prod.md §8 AC-2 | 不适用：不新增需登录功能 | 否 |
 | prod.md §8 AC-3 | 认证服务失败情形沿用现有场景（已在 delta 中完整保留） | 否 |
 | prod.md §8 AC-6 | 不适用：无新页面或列表 | 否 |
-| sdd-standard §2 单一目的 | D1 | 是，owner 指定 |
-| sdd-standard §5 不改归档 | D2 | 是，待 owner G1 批准 |
+| sdd-standard §2 单一目的 | D1 | 是，派工方要求，待 owner G1 确认 |
+| sdd-standard §5 不改归档 | D2、D18 | 是，待 owner G1 批准 |
 | openspec/config.yaml proposal 500 字 | D12 | 是 |
 
 ## Risks / Trade-offs
-- [合并后出现一个等待审批的 deploy 运行，有人误批] → AWS 角色切换前不批准（Q5）；Agent 不批准也不取消。
+- [合并后 deploy 停在 `production` 审批] → 由 owner 批准后才上线；Agent 不批准也不取消。
+- [验收补记的依据是转述] → 每条注明来源与未核实；G1 时 owner 看 plan.md 的确切文字，有出入就改。
 - [`127.0.0.1` 绑定下用 `localhost` 访问时先试 IPv6] → 实施时用 `make e2e` 实测；失败则停下来问。
 - [机器忙到加载超过 300 秒] → 钩子超时会明确报出是加载阶段。
 - [机器很忙时单个断言超过 5 秒] → 加载后实测单次 lint 为 12～208 ms（脱离 Vitest）；若实施时出现超时，停下来问，不自行放宽。
@@ -152,6 +165,7 @@
 | 对象 | 层 | 证明方式 |
 |---|---|---|
 | 归档补记 | 产物检查 | `git diff` 与来源 diff 对照、`.sdd/scripts/check.sh` |
+| 人工验收补记 | 产物检查 | `git diff` 与 plan 的确切文字对照、`.sdd/scripts/check.sh` |
 | `uses:` 固定 | 部署脚本测试 | `assert_workflow.py` 新增用例，先见红 |
 | compose 端口 | 后端单元 | `test_compose_consistency.py` 新增用例，先见红 |
 | lint 规则测试 | 前端单元 | 原 6 个用例通过；重装依赖后首次运行通过 |
@@ -166,8 +180,8 @@
 
 | # | 问题 | 选项与影响 | 推荐 |
 |---|---|---|---|
-| Q1 | 是否允许补记已归档的记录 | A 允许：记录完整地留在原处；B 不允许：第 1 项改为把内容存到本 change 目录 | A |
+| Q1 | 是否允许修改已归档的记录（第 1、7 项） | A 允许：记录完整地留在原处；B 不允许：两项的内容改存到本 change 目录，归档里仍写着待补记 | A |
 | Q2 | 本地数据库和接口是否只让本机访问 | A 是：同一网络的其他设备连不上；B 否：保持现状，开发期间同网段的人可能用默认口令连上本地库 | A |
 | Q3 | CI 引用外部组件的防错方式 | A 固定到精确版本号（SHA）+ 本地检查：免费、离线，升级时要多查一步；B 在 A 上再加联网核对：多挡一种手误，代价是 CI 偶尔会因网络失败、多一段脚本要维护 | A |
 | Q4 | lint 测试的时间上限 | A 加载单独计时（上限 300 秒）、检查本身收紧到 5 秒；B 不改，接受忙时偶尔失败后重跑 | A |
-| Q5 | 合并后出现的发布审批怎么处理 | A 照常合并，在 AWS 发布角色改为信任本仓库之前一直不批准；B 等切换完成后再合并：没有悬着的审批，但更可能撞上登录改造分支 | A |
+| Q5 | 是否按 plan.md Task 7 的文字补记 6 份归档的人工验收 | A 照此写入：待补记的空白填上，没有依据的标「没有单独结果」；B 改几处后写入：说出哪条与实际不符；C 不补记：归档继续写着待补记 | A |

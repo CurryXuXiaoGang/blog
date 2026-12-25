@@ -6,9 +6,9 @@ Spec: openspec/changes/fix-ci-compose-and-web-followups/
 Execution: superpowers:subagent-driven-development（禁止 Native / executing-plans）
 Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
-**Goal:** 修掉待办 5 的六项遗留问题。
+**Goal:** 处理待办 5 的七项遗留问题。
 
-**Architecture:** 六个互不依赖的小改动，每个自带验证与提交。不新增依赖，不改线上配置。
+**Architecture:** 七个互不依赖的小改动，每个自带验证与提交。不新增依赖，不改线上配置。
 
 **Tech Stack:** GitHub Actions、docker compose、Vitest、Playwright、pytest、Next.js 16 / React 19。
 
@@ -141,6 +141,109 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] 同一命令通过；`pnpm --dir apps/web exec tsc --noEmit` 通过。
   - [ ] 提交 `fix(web): next 不是文字时回首页`
 
+### Task 7: 归档里的人工验收补记
+- OpenSpec tasks: 7.1
+- Proves: 无规格（design.md D18～D20）。前提：owner 已在 G1 批准归档例外与下面的文字。
+- Files: 6 份归档 `openspec/changes/archive/<目录>/verification.md`
+- Interfaces: 无
+- RED: 纯文档，无失败测试；替代验证见 Verify。
+- GREEN: 逐处按下面的「原文」替换为「写入」，一字不差；「原文」对不上时停下来问。行号为规划时（`5d2b472`）所见。同一行里「原文」之外的文字保持不动。
+
+**7-a `2026-12-22-add-account-deletion` 第 281 行**
+
+原文：
+```text
+- 结果：待部署后填写（验收人、时间、结论）。
+```
+写入：
+```text
+- 结果：通过（整体）。验收人：owner；时间：2026-12-24 22:46 答复。依据：owner 在 curryxu-Login模块 的聊天里说「都测试过了」，当时问的是用测试账号在线上注销、用自己的账号在手机上走一遍忘记密码。上面联调步骤的各分项（含「无请求体的 DELETE 返回 200」）没有单独结果。补记（change fix-ci-compose-and-web-followups）：依据由协调者转述，补记时未独立核实。
+```
+
+**7-b `2026-12-24-add-password-reset` 第 328 行**
+
+原文（该行开头）：
+```text
+- 状态：待做，不阻塞归档与 PR。
+```
+写入：
+```text
+- 状态：已验收，结果见下一条；本条其余文字是归档时的原定内容。
+```
+并在第 328 行之后插入一行：
+```text
+- 结果：通过（整体）。验收人：owner；时间：2026-12-24 22:46 答复。依据：owner 在 curryxu-Login模块 的聊天里说「都测试过了」，当时问的是用测试账号在线上注销、用自己的账号在手机上走一遍忘记密码。上一条所列分项（同屏、焦点与键盘重试、重置成功提示、新密码登录）没有单独结果。补记（change fix-ci-compose-and-web-followups）：依据由协调者转述，补记时未独立核实。
+```
+
+**7-c `2026-12-23-fix-register-nickname` 第 309、310 行**
+
+第 309 行开头原文 `- 状态：待做。` 写入：
+```text
+- 状态：部分完成。
+```
+第 310 行原文：
+```text
+- 结果：发布后由 owner 补记（验收人、时间、步骤、结论）。
+```
+写入：
+```text
+- 结果：注册通过（2026-12-24 在手机上注册成功；这是转述，不是 owner 原话）。登录、退出、注销在这条记录里没有单独结果，本节整体不记为通过。补记（change fix-ci-compose-and-web-followups）：依据由协调者转述，补记时未独立核实。
+```
+
+**7-d `2026-12-23-fix-web-task-hostname` 第 190、191、197 行**
+
+第 190 行原文 `- 验收人：owner（curry）` 写入：
+```text
+- 确认人：curryxu-Login模块（查日志），不是 owner 验收。
+```
+第 191 行原文 `- 时间：待补记（owner 合并并重新发布 `curryxu-blog-app` 之后）` 写入：
+```text
+- 时间：2026-12-25 20:03（北京时间）发布之后。
+```
+第 197 行开头原文 `- 结论：待补记。` 写入：
+```text
+- 结论：通过。容器日志为 `Network: http://0.0.0.0:3000`，负载均衡目标健康，冒烟 7 项全过。这次是由 GitHub 工作流发布的，不是照步骤 1 在本机运行 `bash deploy/deploy.sh release`。步骤 3 的 ECS 服务稳定与部署断路器没有单独结果。补记（change fix-ci-compose-and-web-followups）：依据由协调者转述，补记时未独立核实。
+```
+
+**7-e `2026-12-24-fix-smoke-redirect-port` 第 148 行**
+
+行首原文 `- **待 owner 确认**：下次发布后，owner 确认` 写入：
+```text
+- **发布后确认**：原定下次发布后，owner 确认
+```
+行尾原文 `结论：待确认（验收人：owner；时间：下次发布后）。` 写入：
+```text
+结论：通过。`035a5bb`、`4ff13fe`、`b15b840` 三次发布的冒烟检查都是 7 项全过，含 `http-redirect`。确认人：协调者（核对过三次运行的日志）；owner 没有单独确认。补记（change fix-ci-compose-and-web-followups）：依据由协调者转述，补记时未独立核实。
+```
+
+**7-f `2026-12-23-add-site-deployment` 第 350 行**
+
+原文：
+```text
+尚未执行（部署后补记：验收人、时间、步骤、结论）。
+```
+写入：
+```text
+部分有结果：只有冒烟检查覆盖的部分。`035a5bb`、`4ff13fe`、`b15b840` 三次发布的冒烟检查都是 7 项全过。确认人：协调者（核对过三次运行的日志），不是 owner 逐项验收。补记（change fix-ci-compose-and-web-followups）：依据由协调者转述，补记时未独立核实。
+
+| 冒烟项 | 检查内容 | 结果 |
+|---|---|---|
+| healthz | `/healthz` 返回 200，`Cache-Control` 含 `no-store` | 通过 |
+| home | 首页返回 200 | 通过 |
+| http-redirect | 明文访问 `/login?next=%2Faccount` 得到 301，指向同一地址的 HTTPS | 通过 |
+| hsts | `max-age` 不小于 31536000，不含 `includeSubDomains`、`preload` | 通过 |
+| account-redirect | `/account` 返回 3xx，跳到登录页 | 通过 |
+| login-page | `/login` 返回 200 | 通过 |
+| register-page | `/register` 返回 200 | 通过 |
+
+没有单独结果（不记为通过）：网络隔离、回滚演练、发布不中断、限流；新版本起不来时保持旧版本、「我的秘书」不受影响、账号流程；清单里超出上表检查内容的部分（页面显示与 JS 报错、浏览器里查看证书、明文访问首页的跳转）。
+```
+
+- Verify:
+  - [ ] `git diff --stat` 只列出这 6 个文件；逐段看 `git diff`，只有上述位置变化。
+  - [ ] `bash .sdd/scripts/check.sh` 通过。
+  - [ ] 单独提交（不与 Task 1 合并）：`git commit -m "docs(spec): 补记归档里的人工验收"`，只 `git add` 这 6 个文件。
+
 全部 Task 完成后按 lifecycle 记录证据：`lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` 与 `… make e2e`。
 
 ## Coverage: tasks.md → Plan Task
@@ -152,3 +255,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 4.1 | Task 4 |
 | 5.1、5.2 | Task 5 |
 | 6.1、6.2 | Task 6 |
+| 7.1 | Task 7 |
