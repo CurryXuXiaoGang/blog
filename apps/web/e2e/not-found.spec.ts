@@ -1,0 +1,32 @@
+/**
+ * e2e tests for the 404 page (site-shell / 不存在的地址显示中文说明页).
+ */
+import AxeBuilder from '@axe-core/playwright'
+import { test, expect } from '@playwright/test'
+
+test('不存在的地址显示中文说明页 / 打开不存在的地址', async ({ page }) => {
+  const response = await page.goto('/no-such-page')
+  expect(response?.status()).toBe(404)
+
+  await expect(page.locator('h1')).toHaveCount(1)
+  await expect(page.locator('h1')).toHaveText('页面不存在')
+  await expect(page.getByRole('main').getByRole('link', { name: '回到首页' })).toHaveAttribute(
+    'href',
+    '/',
+  )
+  await expect(page.getByRole('contentinfo')).toBeVisible()
+})
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`不存在的地址显示中文说明页 / 两种外观下的可访问性 — ${colorScheme}`, () => {
+    test.use({ colorScheme })
+
+    test('axe 无 serious / critical 问题', async ({ page }) => {
+      await page.goto('/no-such-page')
+      await expect(page.locator('h1')).toBeVisible()
+      const { violations } = await new AxeBuilder({ page }).analyze()
+      const bad = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      expect(bad.map((v) => v.id)).toEqual([])
+    })
+  })
+}
