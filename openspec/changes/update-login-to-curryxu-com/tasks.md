@@ -1,7 +1,7 @@
 # Tasks
 
 ## 1. 账号与协议入口
-- [ ] 1.1 页眉「账号」改为指向 curryxu.com 的链接（Req: 页眉账号入口指向 curryxu.com；Verify: Vitest 与 Playwright 断言 href）
+- [x] 1.1 页眉「账号」改为指向 curryxu.com 的链接（Req: 页眉账号入口指向 curryxu.com；Verify: Vitest 与 Playwright 断言 href）
 - [ ] 1.2 新增页脚与两个协议链接（Req: 页脚提供协议链接；Verify: Vitest 断言 href，Playwright 查 320px、键盘焦点与 axe）
 - [ ] 1.3 新增中文 404 页（Req: 不存在的地址显示中文说明页、页面正文与页眉对齐；Verify: Playwright 查状态码、标题、对齐与 axe）
 
