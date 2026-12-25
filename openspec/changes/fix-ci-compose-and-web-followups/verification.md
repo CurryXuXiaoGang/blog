@@ -108,3 +108,67 @@
 - `forgot-password.spec.ts` 约 718、732、746 行的焦点用例是同一种立即断言写法，可能假通过；本 change 不改（登录改造的计划会删掉这个文件）。
 - Task 1 的说明段把 `ci.yml` 那行说成在「合并前修复」之后的表格里，实际在更靠后的标题下；是批准过的原文，保持不变。
 - Task 7 保留的原句里，`fix-register-nickname` 第 310 行「在此之前……只有测试替身证明」接在新结论后面，读起来可能有歧义；`fix-web-task-hostname` 第 197 行的原备用处置接在「通过」后面。均为批准过的文字，保持不变。
+
+## OpenSpec Verify
+
+时间：2026-12-25 22:28～22:45（北京时间）。被验证的 commit：`18bb22e`。新上下文：是（独立派工的会话，未参与实施）。
+说明：本会话没有 `superpowers:*` 技能，也没有按派工要求改用 `.sdd/scripts/claude.sh` 另开会话；本阶段 Superpowers 只用于修复时的调试与 TDD，本次只核对不改代码，因此没有用到。
+
+### 结论
+
+CRITICAL 0、WARNING 1、SUGGESTION 5，没有跳过的检查。
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | tasks 10/10；2 条 MODIFIED 需求 |
+| Correctness | 2/2 需求有实现；15 个 Scenario 都有自动化测试 |
+| Coherence | 实现与 D2～D11、D14、D18～D20 一致 |
+
+### 逐条与处理结论
+
+| 级别 | 内容 | 处理结论 |
+|---|---|---|
+| WARNING 1 | tasks 2.2 已勾选，但它的验证条件「PR 上两个工作流通过」还没有发生：固定后的 SHA 从未在 GitHub 上运行过 | 待 owner 答复；开 PR 后 `ci` 与 `sdd-check` 通过才能合并 |
+| SUGGESTION 1 | 实施阶段的协调者决定与 Agent 自己的判断只记在本文件，没有写进 design.md 的 Decisions（CLAUDE.md 硬性规则 9） | 未处理，等答复 |
+| SUGGESTION 2 | `apps/web/e2e/forgot-password.spec.ts:718`、`:732`、`:746` 在按钮进入冷却后立即断言焦点，可能假通过（本 change 之前就有） | 未处理；建议另记待办 |
+| SUGGESTION 3 | `account-form.module.css:102` 注释仍说只有重置页用 `aria-disabled` | 未处理 |
+| SUGGESTION 4 | 同一个 SHA 的版本注释，`deploy.yml:41` 写 `# v6`，`ci.yml` 写 `# v6.1.1` | 未处理（plan 规定不改 `deploy.yml`） |
+| SUGGESTION 5 | 两个新检查有覆盖缺口：`assert_workflow.py` 查不出流式 YAML 写法的 `uses` 漏版本注释；compose 端口检查不看 `network_mode: host`、`extends`、`include`（现有文件都没用到） | 未处理 |
+
+### 独立核对
+
+| 项 | 结果 |
+|---|---|
+| Task 1 归档改动与来源 diff（curryxu 仓库 `321c3c0`） | 逐行比较增删行：`design.md` 相同；`verification.md` 只多说明段和一个空行 |
+| Task 7 归档改动与 plan.md | 把 7-a～7-f 套用到 `main` 版本后，6 个文件与 `HEAD` 全部逐字相同 |
+| `openspec/changes/archive` 的其他改动 | 无：共 8 个文件，只来自提交 `3c2d727`、`8aa8591` |
+| 焦点用例反向验证 | 把 `RegisterForm.tsx` 还原成 `disabled` 写法，`make e2e E2E_ARGS="e2e/register.spec.ts --grep 冷却"`：3 failed，都在 `toBeFocused`（Received: inactive）。之后 `git restore`，工作区干净 |
+| compose 端口实测 | 项目 `curryxu-verify-g2`、端口 56432、只起 postgres：监听只在回环地址；回环连接得到 postgres 应答；本机局域网地址 `ConnectionRefusedError`；同一局域网地址上的临时监听可以连上（对照）。容器、卷、网络已删除。第一次探测取错网卡（默认路由是 VPN 接口，取到空地址），结果作废后重测。未覆盖：从另一台设备连接；api 端口未实测 |
+| `lint-rules.test.ts` | 与 `main` 相比 6 个用例的名称、输入、路径、断言没有删改；删掉的只有每个用例里的 `new ESLint` |
+| action SHA | `ci.yml`、`sdd-check.yml` 的 5 个 SHA 与版本注释和 plan.md 的表一致。SHA 与标签的对应关系由协调者在 GitHub 上核对过，本次未重复 |
+| 决定来源与 `f5d4dbb` | 三条协调者决定都注明「不是 owner 的决定」（只核对了文字，待办 5 原文本会话读不到）；`f5d4dbb` 只新增 5 行断言 |
+| 提交邮箱 | `main..18bb22e` 的作者与提交者邮箱全部是 noreply |
+
+### 全量检查（`18bb22e`）
+
+| 命令 | 结果 |
+|---|---|
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` | 第一次即通过：pytest 78 passed；Vitest 59 个文件 728 passed；deploy-check 63 / 0；actionlint 未安装，跳过。22:31～22:36，1 分钟负载 29.85 → 27.79 |
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make e2e` | 第一次即通过：207 passed。22:36～22:41，1 分钟负载 28.92 → 31.16 |
+| `openspec validate fix-ci-compose-and-web-followups --strict` | 通过 |
+| `.sdd/scripts/check.sh` | 通过（13 / 0） |
+
+## Baseline Compliance
+
+| 条款 | 依据 | 结论 |
+|---|---|---|
+| arch.md §2 绿灯、测试不访问外部服务 | 上面两条命令；认证用替身，工作流检查只读本地文件 | 符合 |
+| arch.md §3 分层 | 前端源码改动只在 `features/account` | 符合 |
+| arch.md §4 不用 `any`、锁版本、注释只写为什么 | tsc、ESLint、mypy、ruff 通过；action 固定 SHA；新增注释都是说明原因 | 符合 |
+| arch.md §5 测试分层与可追溯 | 15 个 Scenario 的测试名含 Requirement 或 Scenario 名 | 符合 |
+| arch.md §7、§9、§10 | 会话与 Cookie 未改；排除项未改；proposal 的 Impact 逐条回答 | 符合 |
+| design.md（界面）§5、§7 键盘与焦点 | 焦点留在按钮上；`.getCodeButton:focus-visible` 与 `[aria-disabled='true']` 样式未改 | 符合 |
+| design.md（界面）§10 走查清单 | 样式、令牌、文案、结构未改；axe 随 `make e2e` 通过 | 浅色 / 深色、320px、200% 字号未单独走查；读屏软件下焦点停在倒计时按钮上的朗读效果未验证 |
+| sdd-standard §2、§5，config.yaml proposal 500 字 | design.md D1、D2、D12、D18 | 偏离已记录，随 G1 规划批准 |
+
+没有发现未记录或未批准的偏离。
