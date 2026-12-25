@@ -18,8 +18,8 @@
 - [x] 5.2 倒计时按钮改用 aria-disabled 并守卫点击（Req: 发送注册验证码；Verify: 组件与端到端用例通过）
 
 ## 6. next 不是文字
-- [ ] 6.1 先写会失败的单元用例（Req: 登录后的去向；Verify: TypeError 失败）
-- [ ] 6.2 在 sanitizeNextPath 里收窄类型（Req: 登录后的去向；Verify: 单元用例、类型检查通过）
+- [x] 6.1 先写会失败的单元用例（Req: 登录后的去向；Verify: TypeError 失败）
+- [x] 6.2 在 sanitizeNextPath 里收窄类型（Req: 登录后的去向；Verify: 单元用例、类型检查通过）
 
 ## 7. 归档人工验收补记
 - [ ] 7.1 按 plan 的确切文字补记 6 份归档的人工验收，单独提交（Req: 无，design.md D18；Verify: diff 只含列明位置，`.sdd/scripts/check.sh` 通过）
