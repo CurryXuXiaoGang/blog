@@ -73,7 +73,53 @@
 
 ## OpenSpec Verify
 
+### 第 1 次：2026-12-25，commit `a30ddfe`，新上下文
+
+**执行方式**：未参与实施的会话独立核对；另用 `.sdd/scripts/claude.sh -p` 开了一个只读的新会话运行 `/openspec-verify-change`，两份结论合并如下。那个只读会话没有按要求报告 `superpowers:*` 技能是否已加载；本次未做修复，没有用到这些技能。
+
+**结论**：CRITICAL 0，WARNING 2，SUGGESTION 4。tasks 5/5；`skip_specs: true`，需求与 Scenario 检查不适用；实现与 design.md D1–D10 一致。
+
+| 级别 | 问题 | 处理结论 |
+|---|---|---|
+| CRITICAL | 无 | — |
+| WARNING W1 | proposal.md 的 Impact 没有逐项回答 arch.md §10（数据库迁移、接口契约、基础设施与权限、AWS 成本、任务与队列、依赖），却写「项目基线追加的条目：无」。本次会改 IAM 角色的信任策略 | 未改，待 owner 决定：用 `/openspec-update-change` 补齐并重新过 G1，或批准不补 |
+| WARNING W2 | design.md 在 G1 批准提交 `d0bc13f` 之后新增了 D9（`99ab7b1`）、D10（`5694bdb`），仓库里没有 owner 确认它们的记录；D8 记录 plan.md 未请 owner 逐字审阅 | 未处理，待 owner 确认 |
+| SUGGESTION S1 | 「评审」小节写「无遗留 Critical / Important」，同节又列了一条未改的 Important（提交署名） | 未改 |
+| SUGGESTION S2 | `deploy/tests/run.sh` 用例 47 不校验请求路径，路径写错时也会通过（路径由用例 46 覆盖） | 未改 |
+| SUGGESTION S3 | `deploy/cfn/ci.yaml` 两处注释没提改名后的步骤（design D4 有意保留） | 未改 |
+| SUGGESTION S4 | 机器高负载时前端测试不稳定（见下）；本 change 没有改 `apps/` | 不在本 change 范围 |
+
+**检查结果**（代码树 `a30ddfe`）
+
+| 命令 | 结果 |
+|---|---|
+| `make check` 第 1 次 | **失败**（退出码 2）：Vitest 5 failed / 716 passed。当时同时跑着上述只读会话，机器负载很高 |
+| `make check` 第 2 次 | 退出码 0：ruff 通过；mypy 48 个源文件无问题；pytest 77 passed；Vitest 59 个文件、721 条通过；部署脚本测试 63 通过 / 0 失败；`deploy-check 通过`。actionlint 本机未安装，被跳过（`ci.yml` 的 `security` 作业会另行运行） |
+| `make e2e` | 退出码 0：204 passed |
+| `openspec validate chore-rename-repo-to-blog --strict` | 通过（`skip_specs`） |
+| `.sdd/scripts/check.sh` | 12 passed, 0 failed |
+
+第 1 次失败的 5 条（4 条超时，协议页竞态那条报匹配到多个元素；第 2 次全部通过）：
+
+- `src/lint-rules.test.ts` > any：src 下的 any 报错
+- `src/app/forgot-password/page.test.tsx` > 已登录且 next="/account"
+- `src/app/login/page.test.tsx` > 已登录且 next 为 "/account"
+- `src/features/account/components/LegalDocument.test.tsx` > 渲染版本号与正文
+- 同上文件 > API 失败时渲染失败说明与重试链接
+
 ## Baseline Compliance
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch.md §2 绿灯 | `make check` 第 2 次退出码 0；第 1 次在高负载下 5 条失败 | 符合（附 S4） |
+| arch.md §3 目录 | 改动在 `deploy/`、`openspec/`、新增根目录 `LICENSES/`（design D6） | 符合 |
+| arch.md §4 注释写「为什么」 | `deploy/ci-role.sh` 新增注释说明改名后为何要重跑 | 符合 |
+| arch.md §7 最小权限、OIDC | `sub` 仍是带数字 ID 的完整值、限定 `production`；只读查询的仓库 ID 与用例 46 一致 | 符合 |
+| arch.md §8 发布 | `deploy.yml` 未改；改动不命中它的 `paths` | 符合 |
+| arch.md §10 影响清单追加项 | proposal.md 的 Impact 未逐项回答 | **不符合，未经批准**（W1） |
+| docs/baseline/design.md | 无界面改动 | 不适用 |
+
+基线自 `x-baseline-rev`（`ad4c8a4`）以来无变化。
 
 ## Human Acceptance
 
