@@ -72,9 +72,17 @@ test('公开页面不依赖登录状态 / 带登录 Cookie 的请求得到相同
   expect(await withCookie.text()).toBe(await anonymous.text())
   expect(anonymous.headers()['set-cookie']).toBeUndefined()
   expect(withCookie.headers()['set-cookie']).toBeUndefined()
+
+  // The public page must stay shared-cacheable.
+  for (const res of [anonymous, withCookie]) {
+    const cacheControl = res.headers()['cache-control'] ?? ''
+    expect(cacheControl).not.toContain('private')
+    expect(cacheControl).not.toContain('no-store')
+  }
 })
 
 test('公开页面不依赖登录状态 / 账号服务不可达时首页照常', async ({ request }) => {
+  // Why: webServer runs with no auth configuration at all, so a 200 proves the page needs none.
   const res = await request.get('/')
   expect(res.status()).toBe(200)
 })

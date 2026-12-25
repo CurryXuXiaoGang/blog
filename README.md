@@ -48,6 +48,6 @@ POSTGRES_PORT=5433 make dev   # API 仍在 8000，前端在 3000
 
 站点 `blog.curryxu.com` 通过 GitHub Actions（OIDC）自动发布；合并到 `main` 后需 `production` Environment 审批。
 
-首次部署（base 栈、密钥、CI 角色）和应急操作由 owner 在本机用管理员凭证执行。
+首次部署（base 栈、CI 角色）和应急操作由 owner 在本机用管理员凭证执行。
 
 完整说明见 [deploy/README.md](deploy/README.md)，涵盖：前置条件、首次部署步骤、上线后手工验收、日常发布、回滚、费用估算与排错。

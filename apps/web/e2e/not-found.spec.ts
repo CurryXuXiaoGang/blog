@@ -17,6 +17,13 @@ test('不存在的地址显示中文说明页 / 打开不存在的地址', async
   await expect(page.getByRole('contentinfo')).toBeVisible()
 })
 
+test('不存在的地址显示中文说明页 / 回到首页链接的点击区域至少 24×24', async ({ page }) => {
+  await page.goto('/no-such-page')
+  const box = await page.getByRole('main').getByRole('link', { name: '回到首页' }).boundingBox()
+  expect(box?.width).toBeGreaterThanOrEqual(24)
+  expect(box?.height).toBeGreaterThanOrEqual(24)
+})
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`不存在的地址显示中文说明页 / 两种外观下的可访问性 — ${colorScheme}`, () => {
     test.use({ colorScheme })
