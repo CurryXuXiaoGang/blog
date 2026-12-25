@@ -35,11 +35,12 @@ log "OIDC 提供商：${OIDC_PROVIDER_ARN}"
 # 与「我的秘书」的 CI 角色一致：sub 里带账号和仓库的数字 ID，仓库改名或转让不会让信任漂移
 # （按名字的 sub 在旧名字被别人注册后可以被冒充）。GitHub 对 2026-07-15 之后创建的仓库
 # 默认签发这种 sub；仓库若不是这种格式，首次 CI 发布会被 STS 拒绝，见 deploy/README.md 的排错。
+# 改名后须重跑本脚本，sub 里含仓库名且整串匹配。
 log "查询账号与仓库的数字 ID（gh api）…"
 REPO_RESP=""
-REPO_RESP="$(gh api repos/CurryXuXiaoGang/curryxu 2>&1)" || {
+REPO_RESP="$(gh api repos/CurryXuXiaoGang/blog 2>&1)" || {
   printf '\n[ci-role.sh] gh api 返回的原始输出：\n%s\n' "$REPO_RESP" >&2
-  die "无法取得账号与仓库的数字 ID，请查看上方输出；确认 gh 已登录并能访问 CurryXuXiaoGang/curryxu。"
+  die "无法取得账号与仓库的数字 ID，请查看上方输出；确认 gh 已登录并能访问 CurryXuXiaoGang/blog。"
 }
 IDS=""
 IDS="$(printf '%s' "$REPO_RESP" | python3 -c "
@@ -52,7 +53,7 @@ print('%d %d' % (d['owner']['id'], d['id']))
 }
 OWNER_ID="${IDS%% *}"
 REPO_ID="${IDS##* }"
-GITHUB_SUBJECT="repo:CurryXuXiaoGang@${OWNER_ID}/curryxu@${REPO_ID}:environment:production"
+GITHUB_SUBJECT="repo:CurryXuXiaoGang@${OWNER_ID}/blog@${REPO_ID}:environment:production"
 log "sub（数字 ID，不可变格式）：${GITHUB_SUBJECT}"
 
 # ---------------------------------------------------------------- 部署栈
