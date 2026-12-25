@@ -256,12 +256,12 @@ owner 看过上面的 verify 结论后答复：「review 通过、补完这些�
 ## Human Acceptance
 
 - 验收人：owner（curry）
-- 时间：待补记（owner 合并并重发站点之后）
+- 时间：2026-12-24 发布后复测，2026-12-25 再次确认
 - 步骤：
   1. 合并后，owner 在本机运行 `bash deploy/deploy.sh release` 重发站点。
   2. 用 iPhone 的 Safari 打开 `https://blog.curryxu.com/register`，填好邮箱但不勾选协议，点「获取验证码」：提示出现在该按钮下方，协议勾选框标红且滚进屏幕内，没有发出验证码。
   3. 填好验证码、昵称、密码，仍不勾选，点「注册并登录」：提示出现在勾选框所在行内，勾选框标红且在屏幕内，没有提交注册。
   4. 勾选协议：提示与红框消失。
-- 结论：待补记。复测不通过时，回到 design.md D6 调整滚动策略，另开 `fix-` change。
+- 结论：第 2 步提示在手机上看得到，通过。owner 原话：「我用 iPhone Safari 复测了注册页没勾协议时的提示，提示在按钮旁边看得到」。第 2 步的勾选框标红并滚进屏幕、未发出验证码，以及第 3、4 步没有单独结果。复测不通过时，回到 design.md D6 调整滚动策略，另开 `fix-` change。
 
 本节是归档与开 PR 时的状态：自动化只能在 Chromium 上验证（design.md D8），iOS Safari 真机的结果要等发布后由 owner 复测并补记在这里；owner 已于 2026-12-24 接受 verify 结论并同意归档、开 PR（见「OpenSpec Verify」末尾的「Verify 后的处理与 owner 评审」）。
