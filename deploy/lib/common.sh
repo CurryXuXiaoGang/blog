@@ -207,10 +207,25 @@ cfn_deploy_named_iam() {
 
 # ---------------------------------------------------------------- 共用 ALB 只读查询
 
+# require_value <值> <说明>：值为空或 None（CLI 对查不到的字段的写法）时停止。
+require_value() {
+  case "$1" in
+    "" | None) die "读不到$2。" ;;
+  esac
+}
+
+# shared_output <输出名>：读共用栈的输出，缺失时停止。
+shared_output() {
+  local value
+  value="$(stack_output "$SECRETARY_STACK" "$1")"
+  require_value "$value" "共用栈 ${SECRETARY_STACK} 的输出 $1"
+  printf '%s\n' "$value"
+}
+
 # 读取「我的秘书」栈的监听器、ALB 信息，设置以下变量供 infra.sh 使用：
 #   ALB_ARN LISTENER_ARN ALB_SG_ID ALB_DNS ALB_ZONE_ID VPC_ID
-#   ALB_SUBNETS ALB_FULL_NAME
-#   SECRETARY_TG_ARN SECRETARY_CLUSTER SECRETARY_ALERT_TOPIC
+#   ALB_SUBNETS ALB_FULL_NAME SECRETARY_CLUSTER SECRETARY_ALERT_TOPIC
+# 共用值按共用栈的输出名读；任一值读不到就停止。
 # 对「我的秘书」的栈与 ELB 只做 describe-* 只读操作。
 lookup_shared_alb() {
   local sec_status
@@ -220,28 +235,18 @@ lookup_shared_alb() {
 
   log "读取 ${SECRETARY_STACK} 栈的监听器与 ALB 信息"
 
-  LISTENER_ARN="$(aws cloudformation describe-stack-resource \
-    --stack-name "$SECRETARY_STACK" \
-    --logical-resource-id HttpsListener \
-    --query 'StackResourceDetail.PhysicalResourceId' --output text)"
-
   # shellcheck disable=SC2034  # 以下变量由调用方（infra.sh）使用
-  ALB_SG_ID="$(aws cloudformation describe-stack-resource \
-    --stack-name "$SECRETARY_STACK" \
-    --logical-resource-id AlbSecurityGroup \
-    --query 'StackResourceDetail.PhysicalResourceId' --output text)"
+  {
+    LISTENER_ARN="$(shared_output HttpsListenerArn)"
+    ALB_SG_ID="$(shared_output AlbSecurityGroupId)"
+    SECRETARY_CLUSTER="$(shared_output ClusterName)"
+    SECRETARY_ALERT_TOPIC="$(shared_output AlertTopicArn)"
+  }
 
-  ALB_ARN="$(aws cloudformation describe-stack-resource \
-    --stack-name "$SECRETARY_STACK" \
-    --logical-resource-id LoadBalancer \
-    --query 'StackResourceDetail.PhysicalResourceId' --output text)"
-
-  # shellcheck disable=SC2034
-  SECRETARY_CLUSTER="$(stack_output "$SECRETARY_STACK" ClusterName)"
-  # shellcheck disable=SC2034
-  SECRETARY_ALERT_TOPIC="$(stack_output "$SECRETARY_STACK" AlertTopicArn)"
-  # shellcheck disable=SC2034
-  SECRETARY_TG_ARN="$(stack_output "$SECRETARY_STACK" TargetGroupArn)"
+  ALB_ARN="$(aws elbv2 describe-listeners \
+    --listener-arns "$LISTENER_ARN" \
+    --query 'Listeners[0].LoadBalancerArn' --output text)"
+  require_value "$ALB_ARN" "监听器 ${LISTENER_ARN} 所属的负载均衡 ARN"
 
   # ALB 属性：DNS 名、托管区 ID、VPC ID、子网、全名
   local alb_line alb_arn_check
@@ -269,6 +274,11 @@ lookup_shared_alb() {
     --load-balancer-arns "$ALB_ARN" \
     --query 'sort(LoadBalancers[0].AvailabilityZones[].SubnetId)' \
     --output text | tr '\t' ',')"
+
+  local name
+  for name in ALB_DNS ALB_ZONE_ID VPC_ID ALB_FULL_NAME ALB_SUBNETS; do
+    require_value "${!name}" "负载均衡 ${ALB_ARN} 的属性 ${name}"
+  done
 }
 
 # ---------------------------------------------------------------- 监听器快照

@@ -228,15 +228,12 @@ _setup_infra_responses() {
 
   set_resp "sts__get_caller_identity" "111111111111"
 
-  # mysecretary-base 栈查询（4次：status + 3个outputs）
+  # mysecretary-base 栈查询（5次：status + 4个outputs）
   set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
-  set_resp "cloudformation__describe_stacks__mysecretary-base.2" "mysecretary"
-  set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alert-topic-arn"
-  set_resp "cloudformation__describe_stacks__mysecretary-base.4" "fake-secretary-tg-arn"
-
-  set_resp "cloudformation__describe_stack_resource__HttpsListener" "fake-listener-arn"
-  set_resp "cloudformation__describe_stack_resource__AlbSecurityGroup" "fake-alb-sg-id"
-  set_resp "cloudformation__describe_stack_resource__LoadBalancer" "fake-alb-arn"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.2" "fake-listener-arn"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alb-sg-id"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.4" "mysecretary"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.5" "fake-alert-topic-arn"
 
   # ALB describe-load-balancers（2次：DNS/Zone/VPC/Name + subnets）
   set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
@@ -246,8 +243,8 @@ _setup_infra_responses() {
 
   # 所有监听器（--load-balancer-arn，用于 443/80 检查）
   set_resp "elbv2__describe_listeners__fake-alb-arn" \
-    "fake-listener-arn	443	HTTPS	forward	fake-secretary-tg-arn
-fake-http-listener-arn	80	HTTP	redirect	"
+    "fake-listener-arn	443
+fake-http-listener-arn	80"
 
   # HTTP 80 监听器详情（--listener-arn，用于 301 检查）
   set_resp "elbv2__describe_listeners__fake-http-listener-arn" \
@@ -318,9 +315,10 @@ fake-http-listener-arn	80	HTTP	redirect	"
   # cloudformation deploy
   set_resp "cloudformation__deploy" ""
 
-  # 监听器快照：describe-listeners --listener-arn（部署前 .1，部署后 .2）
-  set_resp "elbv2__describe_listeners__fake-listener-arn.1" "fake-secretary-tg-arn"
+  # describe-listeners（监听器）：.1 反查负载均衡 ARN，.2 部署前快照，.3 部署后快照
+  set_resp "elbv2__describe_listeners__fake-listener-arn.1" "fake-alb-arn"
   set_resp "elbv2__describe_listeners__fake-listener-arn.2" "fake-secretary-tg-arn"
+  set_resp "elbv2__describe_listeners__fake-listener-arn.3" "fake-secretary-tg-arn"
 
   # describe-listener-certificates：部署前 .1（2），部署后 .2（重复=2，首次=3）
   set_resp "elbv2__describe_listener_certificates__fake-listener-arn.1" "2"
@@ -330,9 +328,39 @@ fake-http-listener-arn	80	HTTP	redirect	"
     *)
       set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "3" ;;
   esac
+}
 
-  # Secretary TG 健康检查
-  set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" "healthy	fake-task-ip"
+_setup_status_responses() {
+  set_resp "sts__get_caller_identity" "111111111111"
+
+  # 三个栈状态
+  set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" "CREATE_COMPLETE"
+  set_resp "cloudformation__describe_stacks__curryxu-blog-app.1" "CREATE_COMPLETE"
+  set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
+    "Stack with id curryxu-blog-ci does not exist" "1"
+
+  # app 栈参数 WebImageTag
+  set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "sha-abc123"
+
+  # ECS describe-services running/desired
+  set_resp "ecs__describe_services__mysecretary.1" "1	1"
+
+  # lookup_shared_alb (mysecretary-base)
+  set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.2" "fake-listener-arn"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alb-sg-id"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.4" "mysecretary"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.5" "fake-alert-topic-arn"
+
+  set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
+    "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
+  set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" "subnet-aaa111	subnet-bbb222"
+
+  # listener_snapshot: describe-listeners, describe-listener-certificates, describe-rules
+  set_resp "elbv2__describe_listeners__fake-listener-arn.1" "fake-alb-arn"
+  set_resp "elbv2__describe_listeners__fake-listener-arn.2" "fake-secretary-tg-arn"
+  set_resp "elbv2__describe_listener_certificates__fake-listener-arn.1" "2"
+  set_resp "elbv2__describe_rules__fake-listener-arn.1" "3"
 }
 
 _make_deploy_env() {
@@ -392,11 +420,11 @@ assert_called cloudformation deploy "ClusterName"
 assert_called cloudformation deploy "AlertTopicArn"
 assert_called cloudformation deploy "HostedZoneId"
 assert_called cloudformation deploy "BudgetEmail"
-# 验证顺序：before-snapshot 在 deploy 之前，after-snapshot（由 TG 健康检查代表）在 deploy 之后
+# 验证顺序：before-snapshot 在 deploy 之前，after-snapshot（由部署后读 ListenerRuleArn 代表）在 deploy 之后
 assert_order \
   "elbv2 describe-listeners --listener-arn fake-listener-arn" \
   "cloudformation deploy" \
-  "elbv2 describe-target-health --target-group-arn fake-secretary-tg-arn"
+  "cloudformation describe-stacks --stack-name curryxu-blog-base .*ListenerRuleArn"
 
 end_case
 
@@ -422,27 +450,14 @@ assert_not_called cloudformation deploy
 end_case
 
 # ================================================================
-# 用例 10：停止条件 / 默认动作的目标组与 TargetGroupArn 不一致
+# 用例 10：默认动作是固定 404 时也能部署和查看状态
 # ================================================================
-begin_case "停止条件 / 默认动作的目标组与 TargetGroupArn 不一致"
+begin_case "默认动作是固定 404 时也能部署和查看状态"
 
-set_resp "sts__get_caller_identity" "111111111111"
-set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.2" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alert-topic-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.4" "fake-secretary-tg-arn"
-set_resp "cloudformation__describe_stack_resource__HttpsListener" "fake-listener-arn"
-set_resp "cloudformation__describe_stack_resource__AlbSecurityGroup" "fake-alb-sg-id"
-set_resp "cloudformation__describe_stack_resource__LoadBalancer" "fake-alb-arn"
-set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
-  "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
-set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" "subnet-aaa111	subnet-bbb222"
-# 443 监听器默认动作指向了不同的 TG（不是 fake-secretary-tg-arn）
-set_resp "elbv2__describe_listeners__fake-alb-arn" \
-  "fake-listener-arn	443	HTTPS	forward	different-tg-arn
-fake-http-listener-arn	80	HTTP	redirect	"
-set_resp "elbv2__describe_listeners__fake-http-listener-arn" \
-  "redirect	443	HTTPS	HTTP_301"
+_setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
+# 固定响应没有目标组，CLI 给出 None
+set_resp "elbv2__describe_listeners__fake-listener-arn.2" "None"
+set_resp "elbv2__describe_listeners__fake-listener-arn.3" "None"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
@@ -451,9 +466,22 @@ PATH="$(_run_path)" \
   DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
   bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+assert_exit "$rc" 0
+assert_called cloudformation deploy
 
-assert_exit "$rc" 1
-assert_not_called cloudformation deploy
+# status.sh 换一套响应目录（序号从 1 重新计）
+_CASE_RESPONSES="${_CASE_DIR}/responses-status"
+mkdir -p "$_CASE_RESPONSES"
+_setup_status_responses
+set_resp "elbv2__describe_listeners__fake-listener-arn.2" "None"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/status.sh" >/dev/null 2>&1 || rc=$?
+assert_exit "$rc" 0
 
 end_case
 
@@ -464,21 +492,20 @@ begin_case "停止条件 / 80 监听器默认动作不是 301 到 HTTPS 443"
 
 set_resp "sts__get_caller_identity" "111111111111"
 set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.2" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alert-topic-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.4" "fake-secretary-tg-arn"
-set_resp "cloudformation__describe_stack_resource__HttpsListener" "fake-listener-arn"
-set_resp "cloudformation__describe_stack_resource__AlbSecurityGroup" "fake-alb-sg-id"
-set_resp "cloudformation__describe_stack_resource__LoadBalancer" "fake-alb-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.2" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.4" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.5" "fake-alert-topic-arn"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" "subnet-aaa111	subnet-bbb222"
 set_resp "elbv2__describe_listeners__fake-alb-arn" \
-  "fake-listener-arn	443	HTTPS	forward	fake-secretary-tg-arn
-fake-http-listener-arn	80	HTTP	redirect	"
+  "fake-listener-arn	443
+fake-http-listener-arn	80"
 # 80 监听器是 302（不是 301）
 set_resp "elbv2__describe_listeners__fake-http-listener-arn" \
   "redirect	443	HTTPS	HTTP_302"
+set_resp "elbv2__describe_listeners__fake-listener-arn.1" "fake-alb-arn"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
@@ -564,7 +591,7 @@ begin_case "部署后默认动作的目标组变了时非0且含回退命令"
 
 _setup_infra_responses "NONE" "yes" "" "no" "no"
 # 覆盖：after 快照的 describe-listeners 返回不同的 TG
-set_resp "elbv2__describe_listeners__fake-listener-arn.2" "CHANGED-tg-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.3" "CHANGED-tg-arn"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
@@ -605,23 +632,24 @@ assert_contains "$output" "先删 curryxu-blog-app 栈，再删 curryxu-blog-ci 
 end_case
 
 # ================================================================
-# 用例 17：部署后「我的秘书」目标组没有健康目标
+# 用例 17：共用栈缺输出时停止且不部署
 # ================================================================
-begin_case "部署后「我的秘书」目标组没有健康目标时非0"
+begin_case "共用栈缺输出时停止且不部署"
 
 _setup_infra_responses "NONE" "yes" "" "no" "no"
-# 覆盖：没有健康目标
-set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" ""
+set_resp "cloudformation__describe_stacks__mysecretary-base.3" "None"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
-PATH="$(_run_path)" \
+output="$(PATH="$(_run_path)" \
   FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
   DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  bash "${DEPLOY_DIR}/infra.sh" >/dev/null 2>&1 || rc=$?
+  bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
 
 assert_exit "$rc" 1
+assert_contains "$output" "AlbSecurityGroupId"
+assert_not_called cloudformation deploy
 
 end_case
 
@@ -933,43 +961,6 @@ _setup_restart_responses() {
 }
 
 # 设置 status.sh 响应
-_setup_status_responses() {
-  set_resp "sts__get_caller_identity" "111111111111"
-
-  # 三个栈状态
-  set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" "CREATE_COMPLETE"
-  set_resp "cloudformation__describe_stacks__curryxu-blog-app.1" "CREATE_COMPLETE"
-  set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
-    "Stack with id curryxu-blog-ci does not exist" "1"
-
-  # app 栈参数 WebImageTag
-  set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "sha-abc123"
-
-  # ECS describe-services running/desired
-  set_resp "ecs__describe_services__mysecretary.1" "1	1"
-
-  # lookup_shared_alb (mysecretary-base)
-  set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
-  set_resp "cloudformation__describe_stacks__mysecretary-base.2" "mysecretary"
-  set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alert-topic-arn"
-  set_resp "cloudformation__describe_stacks__mysecretary-base.4" "fake-secretary-tg-arn"
-
-  set_resp "cloudformation__describe_stack_resource__HttpsListener" "fake-listener-arn"
-  set_resp "cloudformation__describe_stack_resource__AlbSecurityGroup" "fake-alb-sg-id"
-  set_resp "cloudformation__describe_stack_resource__LoadBalancer" "fake-alb-arn"
-
-  set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
-    "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
-  set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" "subnet-aaa111	subnet-bbb222"
-
-  # listener_snapshot: describe-listeners, describe-listener-certificates, describe-rules
-  set_resp "elbv2__describe_listeners__fake-listener-arn.1" "fake-secretary-tg-arn"
-  set_resp "elbv2__describe_listener_certificates__fake-listener-arn.1" "2"
-  set_resp "elbv2__describe_rules__fake-listener-arn.1" "3"
-
-  # 「我的秘书」目标组健康目标数
-  set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" "healthy	fake-task-ip"
-}
 
 # ================================================================
 # 用例 26：发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 发布成功
@@ -1456,20 +1447,21 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" "sha-abc123"
 set_resp "ecs__describe_services__mysecretary.4" "1	1"
 
-# lookup_shared_alb for status（mysecretary-base 还需要 4 次 describe-stacks，接 .5~.8）
+# lookup_shared_alb for status（mysecretary-base 还需要 5 次 describe-stacks，接 .6~.10）
 # 以及 describe-load-balancers 的 .3、.4（infra.sh 用了 .1、.2）
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
-set_resp "cloudformation__describe_stacks__mysecretary-base.5" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.6" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-alert-topic-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-secretary-tg-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.6" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
 
-set_resp "elbv2__describe_listeners__fake-listener-arn.3" "fake-secretary-tg-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.5" "fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
 set_resp "elbv2__describe_rules__fake-listener-arn.4" "3"
-set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" "healthy	fake-task-ip"
 
 _make_deploy_env "$_CASE_DIR"
 
@@ -1488,7 +1480,7 @@ PATH="$(_run_path)" \
 assert_exit "$rc" 0
 # 顺序：infra（lookup_shared_alb）→ release（ecr describe-images）→ release/status（ecs describe-services）
 assert_line_order \
-  "^aws cloudformation describe-stack-resource" \
+  "^aws cloudformation describe-stacks --stack-name mysecretary-base" \
   "^aws ecr describe-images" \
   "^aws ecs describe-services"
 # smoke 在 status 之后运行（curl 出现在日志里）
@@ -1869,14 +1861,15 @@ set_resp "ecs__describe_services__mysecretary.4" "1	1"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
-set_resp "cloudformation__describe_stacks__mysecretary-base.5" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.6" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-alert-topic-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-secretary-tg-arn"
-set_resp "elbv2__describe_listeners__fake-listener-arn.3" "fake-secretary-tg-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.6" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.5" "fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
 set_resp "elbv2__describe_rules__fake-listener-arn.4" "3"
-set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" "healthy	fake-task-ip"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
@@ -1930,14 +1923,15 @@ set_resp "ecs__describe_services__mysecretary.4" "1	1"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
-set_resp "cloudformation__describe_stacks__mysecretary-base.5" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.6" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-alert-topic-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-secretary-tg-arn"
-set_resp "elbv2__describe_listeners__fake-listener-arn.3" "fake-secretary-tg-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.6" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.5" "fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
 set_resp "elbv2__describe_rules__fake-listener-arn.4" "3"
-set_resp "elbv2__describe_target_health__fake-secretary-tg-arn" "healthy	fake-task-ip"
 _make_deploy_env "$_CASE_DIR"
 
 # smoke 响应：healthz 返回 503（失败）

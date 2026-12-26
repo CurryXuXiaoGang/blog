@@ -5,6 +5,7 @@
 # 工具版本（实施时核对 PyPI 最新稳定版后写死；不进项目依赖，只在开发时使用）：
 #   cfn-lint 1.64.0  — CloudFormation 模板语法与规则检查，Apache-2.0
 #   PyYAML   6.0.5   — 模板断言脚本依赖，MIT
+#   jmespath 1.1.0   — 查询断言脚本依赖，MIT
 #
 # 前置条件：uv（模板断言与 cfn-lint）、Docker（镜像检查）
 # 不需要 AWS 凭证。
@@ -31,6 +32,12 @@ uv run --with pyyaml==6.0.5 python "${REPO_ROOT}/deploy/tests/assert_templates.p
 # ---------------------------------------------------------------------------
 echo "--- assert_workflow.py ---"
 uv run --with pyyaml==6.0.5 python "${REPO_ROOT}/deploy/tests/assert_workflow.py"
+
+# ---------------------------------------------------------------------------
+# 3b. 查询断言：用真的 jmespath 执行部署脚本里的 --query（假 aws）
+# ---------------------------------------------------------------------------
+echo "--- assert_queries.py ---"
+uv run --with jmespath==1.1.0 python "${REPO_ROOT}/deploy/tests/assert_queries.py"
 
 # ---------------------------------------------------------------------------
 # 4. 镜像检查（需要 Docker）

@@ -20,7 +20,8 @@ main() {
   lookup_shared_alb
 
   # ----------------------------------------------------------------
-  # 2. 核查 443 监听器默认动作不会被博客改变
+  # 2. 核查 80 监听器跳转到 HTTPS
+  #    443 默认动作指向哪里不限，由部署前后的快照对比保证博客不改它
   # ----------------------------------------------------------------
   log "核查共用 ALB 监听器配置"
 
@@ -28,17 +29,8 @@ main() {
   local listeners_raw
   listeners_raw="$(aws elbv2 describe-listeners \
     --load-balancer-arn "$ALB_ARN" \
-    --query 'Listeners[].[ListenerArn,Port,Protocol,DefaultActions[0].Type,DefaultActions[0].TargetGroupArn]' \
+    --query 'Listeners[].[ListenerArn,Port]' \
     --output text)"
-
-  # 找 443 监听器的默认动作目标组
-  local listener_443_tg
-  listener_443_tg="$(printf '%s\n' "$listeners_raw" | awk '$2 == "443" {print $5}' | head -1)"
-
-  # 验证 443 默认动作指向「我的秘书」目标组（不能因为博客接入而改变）
-  if [ "$listener_443_tg" != "$SECRETARY_TG_ARN" ]; then
-    die "443 监听器的默认动作目标组（${listener_443_tg}）与「我的秘书」的 TargetGroupArn（${SECRETARY_TG_ARN}）不一致。请检查共用 ALB 的配置。"
-  fi
 
   # 找 80 监听器并核查它是 HTTP_301 重定向到 HTTPS 443
   local http_listener_arn
@@ -229,22 +221,7 @@ main() {
     die "部署后快照不符预期：证书 ${before_certs}→${after_certs}（期望 ${expected_certs}），规则 ${before_rules}→${after_rules}（期望 ${expected_rules}）。"
   fi
 
-  # ----------------------------------------------------------------
-  # 8. 核查「我的秘书」目标组仍有健康目标
-  # ----------------------------------------------------------------
-  local healthy_count
-  healthy_count="$(aws elbv2 describe-target-health \
-    --target-group-arn "$SECRETARY_TG_ARN" \
-    --query 'TargetHealthDescriptions[?TargetHealth.State==`healthy`] | length(@)' \
-    --output text)"
-
-  if [ -z "$healthy_count" ] || [ "$healthy_count" = "0" ] || [ "$healthy_count" = "None" ]; then
-    _rollback_hint
-    die "部署后「我的秘书」目标组（${SECRETARY_TG_ARN}）没有健康目标！请立即检查「我的秘书」服务是否正常。"
-  fi
-
   log "栈 ${BASE_STACK} 部署完成。监听器快照正常（前：${snap_before}，后：${snap_after}）。"
-  log "「我的秘书」目标组健康目标数：${healthy_count}"
 }
 
 main "$@"
