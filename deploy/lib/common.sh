@@ -227,6 +227,7 @@ shared_output() {
 #   ALB_SUBNETS ALB_FULL_NAME SECRETARY_CLUSTER SECRETARY_ALERT_TOPIC
 # 共用值按共用栈的输出名读；任一值读不到就停止。
 # 对「我的秘书」的栈与 ELB 只做 describe-* 只读操作。
+# shellcheck disable=SC2034  # 这里设置的变量由调用方（infra.sh）使用
 lookup_shared_alb() {
   local sec_status
   sec_status="$(stack_status "$SECRETARY_STACK")"
@@ -235,13 +236,10 @@ lookup_shared_alb() {
 
   log "读取 ${SECRETARY_STACK} 栈的监听器与 ALB 信息"
 
-  # shellcheck disable=SC2034  # 以下变量由调用方（infra.sh）使用
-  {
-    LISTENER_ARN="$(shared_output HttpsListenerArn)"
-    ALB_SG_ID="$(shared_output AlbSecurityGroupId)"
-    SECRETARY_CLUSTER="$(shared_output ClusterName)"
-    SECRETARY_ALERT_TOPIC="$(shared_output AlertTopicArn)"
-  }
+  LISTENER_ARN="$(shared_output HttpsListenerArn)"
+  ALB_SG_ID="$(shared_output AlbSecurityGroupId)"
+  SECRETARY_CLUSTER="$(shared_output ClusterName)"
+  SECRETARY_ALERT_TOPIC="$(shared_output AlertTopicArn)"
 
   ALB_ARN="$(aws elbv2 describe-listeners \
     --listener-arns "$LISTENER_ARN" \
@@ -255,21 +253,16 @@ lookup_shared_alb() {
     --query 'LoadBalancers[0].[DNSName,CanonicalHostedZoneId,VpcId,LoadBalancerArn,LoadBalancerName]' \
     --output text)"
 
-  # shellcheck disable=SC2034
   ALB_DNS="$(printf '%s' "$alb_line"      | awk '{print $1}')"
-  # shellcheck disable=SC2034
   ALB_ZONE_ID="$(printf '%s' "$alb_line"  | awk '{print $2}')"
-  # shellcheck disable=SC2034
   VPC_ID="$(printf '%s' "$alb_line"       | awk '{print $3}')"
   alb_arn_check="$(printf '%s' "$alb_line" | awk '{print $4}')"
 
   # ALB 全名格式：app/<名称>/<id>，从 ARN 中提取
   # ARN 形如 arn:aws:elasticloadbalancing:...:loadbalancer/app/name/id
-  # shellcheck disable=SC2034
   ALB_FULL_NAME="$(printf '%s' "$alb_arn_check" | sed 's|.*:loadbalancer/||')"
 
   # 子网：列出 ALB 所在的 AZ 子网，排序后以逗号分隔
-  # shellcheck disable=SC2034
   ALB_SUBNETS="$(aws elbv2 describe-load-balancers \
     --load-balancer-arns "$ALB_ARN" \
     --query 'sort(LoadBalancers[0].AvailabilityZones[].SubnetId)' \
@@ -280,8 +273,6 @@ lookup_shared_alb() {
     require_value "${!name}" "负载均衡 ${ALB_ARN} 的属性 ${name}"
   done
 }
-
-# ---------------------------------------------------------------- 监听器快照
 
 # ---------------------------------------------------------------- 镜像标签
 
@@ -414,22 +405,49 @@ primary_deployment_id() {
 
 # ---------------------------------------------------------------- 监听器快照
 
-# 输出一行：default_tg=<arn> certs=<n> rules=<n>
-# 供 infra.sh 在部署前后各调一次，对比是否只多了 1 条规则和 1 张证书。
+# 监听器的完整快照，供 infra.sh 在部署前后整体对比。多行，Tab 分隔：
+#   default <默认动作的 JSON>
+#   certs   <证书数>
+#   <规则 ARN> <[优先级,条件,动作,Transforms] 的 JSON>   每条规则一行
+# 规则条件里有回源密钥：结果只能放在 shell 变量和管道里，不打印、不写文件。
+# 调用方用 $(...) 取值时不继承 set -e，所以每个 aws 调用都自己处理失败。
 listener_snapshot() {
-  local def_tg cert_n rule_n
+  local default_actions cert_n rules
 
-  def_tg="$(aws elbv2 describe-listeners \
-    --listener-arn "$LISTENER_ARN" \
-    --query 'Listeners[0].DefaultActions[0].TargetGroupArn' --output text)"
+  default_actions="$(aws elbv2 describe-listeners \
+    --listener-arns "$LISTENER_ARN" \
+    --query 'to_string(Listeners[0].DefaultActions)' --output text)" || return 1
 
   cert_n="$(aws elbv2 describe-listener-certificates \
     --listener-arn "$LISTENER_ARN" \
-    --query 'length(Certificates)' --output text)"
+    --query 'length(Certificates)' --output text)" || return 1
+
+  rules="$(aws elbv2 describe-rules \
+    --listener-arn "$LISTENER_ARN" \
+    --query 'Rules[].[RuleArn,to_string([Priority,Conditions,Actions,Transforms])]' \
+    --output text)" || return 1
+
+  printf 'default\t%s\ncerts\t%s\n%s\n' "$default_actions" "$cert_n" "$rules"
+}
+
+# 一行摘要（不含规则内容），供 status.sh 打印：
+#   default=<类型>:<目标组 ARN 或状态码> certs=<n> rules=<m>
+listener_summary() {
+  local default_action cert_n rule_n
+
+  default_action="$(aws elbv2 describe-listeners \
+    --listener-arns "$LISTENER_ARN" \
+    --query 'Listeners[0].DefaultActions[-1].[Type, TargetGroupArn || FixedResponseConfig.StatusCode || RedirectConfig.StatusCode]' \
+    --output text)" || return 1
+
+  cert_n="$(aws elbv2 describe-listener-certificates \
+    --listener-arn "$LISTENER_ARN" \
+    --query 'length(Certificates)' --output text)" || return 1
 
   rule_n="$(aws elbv2 describe-rules \
     --listener-arn "$LISTENER_ARN" \
-    --query 'length(Rules)' --output text)"
+    --query 'length(Rules)' --output text)" || return 1
 
-  printf 'default_tg=%s certs=%s rules=%s\n' "$def_tg" "$cert_n" "$rule_n"
+  printf 'default=%s certs=%s rules=%s\n' \
+    "$(printf '%s' "$default_action" | tr '\t' ':')" "$cert_n" "$rule_n"
 }

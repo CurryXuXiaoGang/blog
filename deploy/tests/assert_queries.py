@@ -37,7 +37,18 @@ EXPECTED_PARAMS = {
     'AlbSubnetIds': 'subnet-aaa,subnet-bbb',
     'AlbFullName': 'app/mysecretary-alb/abc123',
     'VpcId': 'vpc-0abc',
+    'AlbDnsName': 'alb.example.com',
+    'AlbCanonicalHostedZoneId': 'ZALB',
+    'HostedZoneId': 'ZONE123',
 }
+
+# status.sh 的监听器快照行
+EXPECTED_SUMMARY = {
+    'now': 'default=forward:%s certs=2 rules=4' % SEC_TG,
+    'after-step7': 'default=fixed-response:404 certs=2 rules=5',
+    'after-step9': 'default=fixed-response:404 certs=2 rules=5',
+}
+NEW_SECRET = 'FAKE-ROTATED-SECRET'
 
 
 # ---------------------------------------------------------------- 线上结构样例
@@ -87,13 +98,13 @@ def host(name):
     return {'Field': 'host-header', 'Values': [name], 'HostHeaderConfig': {'Values': [name]}}
 
 
-def rules(state):
+def rules(state, secret=SECRET):
     def rule(priority, conditions, actions):
         return {'RuleArn': RULE + priority, 'Priority': priority, 'Conditions': conditions,
                 'Actions': actions, 'IsDefault': priority == 'default'}
 
     origin = {'Field': 'http-header', 'HttpHeaderConfig': {
-        'HttpHeaderName': 'X-Origin-Verify', 'Values': [SECRET]}}
+        'HttpHeaderName': 'X-Origin-Verify', 'Values': [secret]}}
     out = [
         rule('100', [host('blog.curryxu.com')], forward(ARN + 'targetgroup/blog/222')),
         rule('110', [host('api.curryxu.com'), origin], forward(SEC_TG)),
@@ -160,7 +171,9 @@ def fake_aws(args):
             unmodeled(args)
         data = {'Listeners': found}
     elif op == ('elbv2', 'describe-rules') and opt('--listener-arn') == LISTENER_ARN:
-        data = rules(state)
+        # FAKE_CHANGE：部署之后规则 110 的条件值被人改了
+        changed = os.environ.get('FAKE_CHANGE') and os.path.exists(os.environ['FAKE_DEPLOY_LOG'])
+        data = rules(state, NEW_SECRET if changed else SECRET)
     elif op == ('elbv2', 'describe-listener-certificates'):
         data = {'Certificates': [{'CertificateArn': 'cert-a', 'IsDefault': True},
                                  {'CertificateArn': 'cert-b', 'IsDefault': False}]}
@@ -192,7 +205,7 @@ def write_exe(path, body):
     os.chmod(path, 0o755)
 
 
-def run_script(tmp, state, script):
+def run_script(tmp, state, script, change=False):
     env = {
         # 假命令目录排在最前；凭证与配置指向空处，任何情况下都碰不到真实账号
         'PATH': tmp + os.pathsep + os.environ['PATH'],
@@ -203,14 +216,15 @@ def run_script(tmp, state, script):
         'FAKE_STATE': state,
         'FAKE_DEPLOY_LOG': os.path.join(tmp, 'deploy.json'),
         'POLL_INTERVAL': '0',
+        'FAKE_CHANGE': '1' if change else '',
     }
     proc = subprocess.run(['bash', os.path.join(REPO_ROOT, 'deploy', script)], env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     return proc.returncode, proc.stdout.decode('utf-8', 'replace')
 
 
-def check(state, script):
-    """返回失败原因列表。"""
+def check(state, script, change=False):
+    """返回失败原因列表。change=True 时部署中途规则 110 的条件值被改，infra.sh 必须失败。"""
     with tempfile.TemporaryDirectory() as tmp:
         write_exe(os.path.join(tmp, 'aws'), 'exec %s %s --fake-aws "$@"' % (
             shlex.quote(sys.executable), shlex.quote(os.path.abspath(__file__))))
@@ -218,12 +232,18 @@ def check(state, script):
         with open(os.path.join(tmp, 'deploy.local.env'), 'w') as f:
             f.write('BUDGET_EMAIL=test@example.com\n')
 
-        rc, out = run_script(tmp, state, script)
+        rc, out = run_script(tmp, state, script, change)
+        shown = out.replace(SECRET, '<密钥>').replace(NEW_SECRET, '<新密钥>')
         problems = []
-        if rc != 0:
-            problems.append('退出码 %d，输出：\n%s' % (rc, out.replace(SECRET, '<密钥>')))
-        if SECRET in out:
+        if change:
+            if rc == 0 or 'aws elbv2 delete-rule' not in out:
+                problems.append('应失败并给出回退办法，退出码 %d，输出：\n%s' % (rc, shown))
+        elif rc != 0:
+            problems.append('退出码 %d，输出：\n%s' % (rc, shown))
+        if SECRET in out or NEW_SECRET in out:
             problems.append('输出含回源密钥')
+        if script == 'status.sh' and EXPECTED_SUMMARY[state] not in out:
+            problems.append('输出没有 %r，实际：\n%s' % (EXPECTED_SUMMARY[state], shown))
         if script == 'infra.sh':
             log = os.path.join(tmp, 'deploy.json')
             if not os.path.exists(log):
@@ -240,13 +260,14 @@ def check(state, script):
 def main():
     failed = 0
     for state in STATES:
-        for script in ('infra.sh', 'status.sh'):
-            problems = check(state, script)
+        for script, change in (('infra.sh', False), ('infra.sh', True), ('status.sh', False)):
+            name = '%s / %s%s' % (state, script, ' / 规则 110 条件值被改' if change else '')
+            problems = check(state, script, change)
             if problems:
                 failed += 1
-                print('失败 %s / %s：%s' % (state, script, '；'.join(problems)))
+                print('失败 %s：%s' % (name, '；'.join(problems)))
             else:
-                print('通过 %s / %s' % (state, script))
+                print('通过 %s' % name)
     sys.exit(1 if failed else 0)
 
 

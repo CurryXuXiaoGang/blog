@@ -211,6 +211,32 @@ _verify_fake_on_path() {
   fi
 }
 
+# 监听器快照的假数据：默认动作与规则是 CLI 按 text 格式给出的「第一列<TAB>JSON」。密钥是假值。
+_SNAP_DEFAULT='[{"Type":"forward","TargetGroupArn":"fake-secretary-tg-arn"}]'
+_SNAP_404='[{"Type":"fixed-response","FixedResponseConfig":{"StatusCode":"404"}}]'
+_FAKE_SECRET='FAKE-ORIGIN-SECRET'
+_NEW_FAKE_SECRET='FAKE-ROTATED-SECRET'
+
+# _rule_110 <密钥值> <目标组>
+_rule_110() {
+  printf 'fake-rule-110\t["110",[{"Field":"http-header","HttpHeaderConfig":{"HttpHeaderName":"X-Origin-Verify","Values":["%s"]}}],[{"Type":"forward","TargetGroupArn":"%s"}],null]' "$1" "$2"
+}
+_rule_default() {
+  printf 'fake-rule-default\t["default",[],%s,null]' "$_SNAP_DEFAULT"
+}
+# _rule_blog <规则 ARN>
+_rule_blog() {
+  printf '%s\t["100",[{"Field":"host-header","Values":["blog.curryxu.com"]}],[{"Type":"forward","TargetGroupArn":"fake-blog-tg-arn"}],null]' "$1"
+}
+_rules_without_blog() {
+  printf '%s\n%s\n' "$(_rule_110 "$_FAKE_SECRET" fake-secretary-tg-arn)" "$(_rule_default)"
+}
+# _rules_with_blog <博客规则 ARN>
+_rules_with_blog() {
+  printf '%s\n' "$(_rule_blog "$1")"
+  _rules_without_blog
+}
+
 # ----------------------------------------------------------------
 # 设置 infra.sh 完整 happy path 所需的所有响应
 # 参数：
@@ -252,8 +278,8 @@ fake-http-listener-arn	80"
 
   # describe-rules --listener-arn fake-listener-arn 共 3 次调用：
   #   .1 = infra.sh 早期检查（实际规则列表）
-  #   .2 = listener_snapshot() 部署前（规则数量）
-  #   .3 = listener_snapshot() 部署后（规则数量）
+  #   .2 = listener_snapshot() 部署前
+  #   .3 = listener_snapshot() 部署后
   local rules_content
   if [ -n "$priority_conflict" ]; then
     rules_content="100	host-header	other.example.com
@@ -265,14 +291,14 @@ fake-http-listener-arn	80"
     rules_content="65535	default"
   fi
   set_resp "elbv2__describe_rules__fake-listener-arn.1" "$rules_content"
-  set_resp "elbv2__describe_rules__fake-listener-arn.2" "1"
-  # 重复部署（已有栈）数量不变；首次部署 +1
+  # 已有栈：部署前后都有博客规则；首次部署：部署后多一条
   case "$blog_status" in
     CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE | IMPORT_COMPLETE)
-      set_resp "elbv2__describe_rules__fake-listener-arn.3" "1" ;;
+      set_resp "elbv2__describe_rules__fake-listener-arn.2" "$(_rules_with_blog fake-blog-rule-arn)" ;;
     *)
-      set_resp "elbv2__describe_rules__fake-listener-arn.3" "2" ;;
+      set_resp "elbv2__describe_rules__fake-listener-arn.2" "$(_rules_without_blog)" ;;
   esac
+  set_resp "elbv2__describe_rules__fake-listener-arn.3" "$(_rules_with_blog fake-blog-rule-arn)"
 
   # Route 53
   set_resp "route53__list_hosted_zones_by_name" "/hostedzone/ZONE123	curryxu.com."
@@ -292,24 +318,31 @@ fake-http-listener-arn	80"
 
   # 博客基础栈状态
   if [ "$blog_status" = "NONE" ]; then
-    # base key（无序列）：所有调用都返回 does not exist
-    set_resp "cloudformation__describe_stacks__curryxu-blog-base" \
+    # .1 = stack_status（优先级检查）.2 = prepare_stack  .3 = 部署后取 ListenerRuleArn
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" \
       "Stack with id curryxu-blog-base does not exist" "1"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" \
+      "Stack with id curryxu-blog-base does not exist" "1"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "fake-blog-rule-arn"
   elif [ "$blog_status" = "ROLLBACK_COMPLETE" ]; then
-    # base key：两次 stack_status 都返回 ROLLBACK_COMPLETE
-    set_resp "cloudformation__describe_stacks__curryxu-blog-base" "ROLLBACK_COMPLETE"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" "ROLLBACK_COMPLETE"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "ROLLBACK_COMPLETE"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "fake-blog-rule-arn"
     set_resp "cloudformation__delete_stack" ""
     set_resp "cloudformation__wait" ""
   elif [ "$blog_status" = "DELETE_FAILED" ]; then
     set_resp "cloudformation__describe_stacks__curryxu-blog-base" "DELETE_FAILED"
   else
-    # 已有栈：3 次调用
+    # 已有栈：5 次调用
     # .1 = stack_status（优先级检查）
     # .2 = stack_parameter（ListenerRulePriority）
     # .3 = prepare_stack -> wait_stack_settled -> stack_status
+    # .4 = 部署前取 ListenerRuleArn   .5 = 部署后取 ListenerRuleArn
     set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" "$blog_status"
     set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "150"
     set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "$blog_status"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.4" "fake-blog-rule-arn"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "fake-blog-rule-arn"
   fi
 
   # cloudformation deploy
@@ -317,8 +350,8 @@ fake-http-listener-arn	80"
 
   # describe-listeners（监听器）：.1 反查负载均衡 ARN，.2 部署前快照，.3 部署后快照
   set_resp "elbv2__describe_listeners__fake-listener-arn.1" "fake-alb-arn"
-  set_resp "elbv2__describe_listeners__fake-listener-arn.2" "fake-secretary-tg-arn"
-  set_resp "elbv2__describe_listeners__fake-listener-arn.3" "fake-secretary-tg-arn"
+  set_resp "elbv2__describe_listeners__fake-listener-arn.2" "$_SNAP_DEFAULT"
+  set_resp "elbv2__describe_listeners__fake-listener-arn.3" "$_SNAP_DEFAULT"
 
   # describe-listener-certificates：部署前 .1（2），部署后 .2（重复=2，首次=3）
   set_resp "elbv2__describe_listener_certificates__fake-listener-arn.1" "2"
@@ -356,9 +389,9 @@ _setup_status_responses() {
     "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
   set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" "subnet-aaa111	subnet-bbb222"
 
-  # listener_snapshot: describe-listeners, describe-listener-certificates, describe-rules
+  # listener_summary: describe-listeners, describe-listener-certificates, describe-rules
   set_resp "elbv2__describe_listeners__fake-listener-arn.1" "fake-alb-arn"
-  set_resp "elbv2__describe_listeners__fake-listener-arn.2" "fake-secretary-tg-arn"
+  set_resp "elbv2__describe_listeners__fake-listener-arn.2" "forward	fake-secretary-tg-arn"
   set_resp "elbv2__describe_listener_certificates__fake-listener-arn.1" "2"
   set_resp "elbv2__describe_rules__fake-listener-arn.1" "3"
 }
@@ -421,8 +454,9 @@ assert_called cloudformation deploy "AlertTopicArn"
 assert_called cloudformation deploy "HostedZoneId"
 assert_called cloudformation deploy "BudgetEmail"
 # 验证顺序：before-snapshot 在 deploy 之前，after-snapshot（由部署后读 ListenerRuleArn 代表）在 deploy 之后
+assert_output_lacks "$output" "$_FAKE_SECRET"
 assert_order \
-  "elbv2 describe-listeners --listener-arn fake-listener-arn" \
+  "elbv2 describe-rules --listener-arn fake-listener-arn --query .*to_string" \
   "cloudformation deploy" \
   "cloudformation describe-stacks --stack-name curryxu-blog-base .*ListenerRuleArn"
 
@@ -455,9 +489,9 @@ end_case
 begin_case "默认动作是固定 404 时也能部署和查看状态"
 
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
-# 固定响应没有目标组，CLI 给出 None
-set_resp "elbv2__describe_listeners__fake-listener-arn.2" "None"
-set_resp "elbv2__describe_listeners__fake-listener-arn.3" "None"
+# 固定响应没有目标组
+set_resp "elbv2__describe_listeners__fake-listener-arn.2" "$_SNAP_404"
+set_resp "elbv2__describe_listeners__fake-listener-arn.3" "$_SNAP_404"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
@@ -473,15 +507,16 @@ assert_called cloudformation deploy
 _CASE_RESPONSES="${_CASE_DIR}/responses-status"
 mkdir -p "$_CASE_RESPONSES"
 _setup_status_responses
-set_resp "elbv2__describe_listeners__fake-listener-arn.2" "None"
+set_resp "elbv2__describe_listeners__fake-listener-arn.2" "fixed-response	404"
 
 rc=0
-PATH="$(_run_path)" \
+output="$(PATH="$(_run_path)" \
   FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
   DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  bash "${DEPLOY_DIR}/status.sh" >/dev/null 2>&1 || rc=$?
+  bash "${DEPLOY_DIR}/status.sh" 2>&1)" || rc=$?
 assert_exit "$rc" 0
+assert_contains "$output" "default=fixed-response:404 certs=2 rules=3"
 
 end_case
 
@@ -590,8 +625,8 @@ end_case
 begin_case "部署后默认动作的目标组变了时非0且含回退命令"
 
 _setup_infra_responses "NONE" "yes" "" "no" "no"
-# 覆盖：after 快照的 describe-listeners 返回不同的 TG
-set_resp "elbv2__describe_listeners__fake-listener-arn.3" "CHANGED-tg-arn"
+# 覆盖：after 快照的默认动作不同
+set_resp "elbv2__describe_listeners__fake-listener-arn.3" "$_SNAP_404"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
@@ -626,10 +661,91 @@ output="$(PATH="$(_run_path)" \
   bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
 
 assert_exit "$rc" 1
+assert_output_lacks "$output" "$_FAKE_SECRET"
 assert_contains "$output" "aws elbv2 delete-rule"
 assert_contains "$output" "先删 curryxu-blog-app 栈，再删 curryxu-blog-ci 栈（如果有），最后删 curryxu-blog-base 栈"
 
 end_case
+
+# ================================================================
+# 用例 16a–16h：部署前后整体对比默认动作与规则
+# ================================================================
+
+# 用当前用例的响应跑 infra.sh，结果放 output / rc
+_run_infra() {
+  _make_deploy_env "$_CASE_DIR"
+  rc=0
+  output="$(PATH="$(_run_path)" \
+    FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+    DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+    DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+    bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
+}
+
+_assert_rejected() {
+  assert_exit "$rc" 1
+  assert_called cloudformation deploy
+  assert_contains "$output" "aws elbv2 delete-rule"
+  assert_output_lacks "$output" "$_FAKE_SECRET"
+  assert_output_lacks "$output" "$_NEW_FAKE_SECRET"
+}
+
+# _case_after_rules <用例名> <部署后的规则列表>
+_case_after_rules() {
+  begin_case "$1"
+  _setup_infra_responses "NONE" "yes" "" "no" "no"
+  set_resp "elbv2__describe_rules__fake-listener-arn.3" "$2"
+  _run_infra
+  _assert_rejected
+  end_case
+}
+
+_case_after_rules "部署后已有规则的条件值改了时非0且不泄露" \
+  "$(_rule_blog fake-blog-rule-arn; printf '\n'; _rule_110 "$_NEW_FAKE_SECRET" fake-secretary-tg-arn; printf '\n'; _rule_default)"
+_case_after_rules "部署后已有规则的动作改了时非0" \
+  "$(_rule_blog fake-blog-rule-arn; printf '\n'; _rule_110 "$_FAKE_SECRET" CHANGED-tg-arn; printf '\n'; _rule_default)"
+_case_after_rules "部署后少了一条已有规则时非0" \
+  "$(_rule_blog fake-blog-rule-arn; printf '\n'; _rule_default)"
+_case_after_rules "部署后没有博客规则时非0" "$(_rules_without_blog)"
+
+begin_case "已有栈且博客规则 ARN 换了而其余不变时成功"
+_setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "fake-blog-rule-arn-2"
+set_resp "elbv2__describe_rules__fake-listener-arn.3" "$(_rules_with_blog fake-blog-rule-arn-2)"
+_run_infra
+assert_exit "$rc" 0
+assert_output_lacks "$output" "$_FAKE_SECRET"
+end_case
+
+# 快照里任一调用失败：响应内容与正常时相同，只有退出码非 0，确保靠退出码发现。
+# _fail_call <响应键>
+_fail_call() {
+  printf '254' > "${_CASE_RESPONSES}/$1.rc"
+}
+
+for _key in describe_listeners__fake-listener-arn.3 \
+  describe_listener_certificates__fake-listener-arn.2 \
+  describe_rules__fake-listener-arn.3; do
+  begin_case "部署后快照调用失败时非0且含回退提示（${_key%%__*}）"
+  _setup_infra_responses "NONE" "yes" "" "no" "no"
+  _fail_call "elbv2__${_key}"
+  _run_infra
+  _assert_rejected
+  end_case
+done
+
+for _key in describe_listeners__fake-listener-arn.2 \
+  describe_listener_certificates__fake-listener-arn.1 \
+  describe_rules__fake-listener-arn.2; do
+  begin_case "部署前快照调用失败时非0且不部署（${_key%%__*}）"
+  _setup_infra_responses "NONE" "yes" "" "no" "no"
+  _fail_call "elbv2__${_key}"
+  _run_infra
+  assert_exit "$rc" 1
+  assert_not_called cloudformation deploy
+  assert_output_lacks "$output" "$_FAKE_SECRET"
+  end_case
+done
 
 # ================================================================
 # 用例 17：共用栈缺输出时停止且不部署
@@ -1372,9 +1488,8 @@ output="$(PATH="$(_run_path)" \
   bash "${DEPLOY_DIR}/status.sh" 2>&1)" || rc=$?
 
 assert_exit "$rc" 0
-assert_contains "$output" "default_tg="
-assert_contains "$output" "certs="
-assert_contains "$output" "rules="
+assert_contains "$output" "default=forward:fake-secretary-tg-arn certs=2 rules=3"
+assert_output_lacks "$output" "$_FAKE_SECRET"
 
 end_case
 
@@ -1418,11 +1533,11 @@ _sha35="$(git -C "$git_dir" rev-parse --short=8 HEAD)"
 # --- infra.sh 响应（已有栈 = CREATE_COMPLETE）
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
 
-# --- release.sh 额外响应（base 栈已有 4 次 describe-stacks，接下来用 .5~.8）
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "mysecretary"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "subnet-aaa111,subnet-bbb222"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" \
+# --- release.sh 额外响应（base 栈已有 5 次 describe-stacks，接下来用 .6~.9）
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "mysecretary"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" "subnet-aaa111,subnet-bbb222"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" \
   "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
 
 set_resp "ecr__describe_images__curryxu-blog-web" \
@@ -1440,7 +1555,7 @@ set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${td_arn35}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
 
 # --- status.sh 额外响应
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.10" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -1459,7 +1574,7 @@ set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
 set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
 
 set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
-set_resp "elbv2__describe_listeners__fake-listener-arn.5" "fake-secretary-tg-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.5" "forward	fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
 set_resp "elbv2__describe_rules__fake-listener-arn.4" "3"
 
@@ -1836,10 +1951,10 @@ git_dir44="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir44"
 
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "mysecretary"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "subnet-aaa111,subnet-bbb222"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" \
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "mysecretary"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" "subnet-aaa111,subnet-bbb222"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" \
   "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
 set_resp "ecr__describe_images__curryxu-blog-web" \
   "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
@@ -1852,7 +1967,7 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn44"
 set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn44}"
 set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn44}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.10" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -1867,7 +1982,7 @@ set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
 set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
 set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
-set_resp "elbv2__describe_listeners__fake-listener-arn.5" "fake-secretary-tg-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.5" "forward	fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
 set_resp "elbv2__describe_rules__fake-listener-arn.4" "3"
 _make_deploy_env "$_CASE_DIR"
@@ -1898,10 +2013,10 @@ git_dir45="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir45"
 
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "mysecretary"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "subnet-aaa111,subnet-bbb222"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" \
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "mysecretary"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" "subnet-aaa111,subnet-bbb222"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" \
   "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
 set_resp "ecr__describe_images__curryxu-blog-web" \
   "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
@@ -1914,7 +2029,7 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn45"
 set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn45}"
 set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn45}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.10" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -1929,7 +2044,7 @@ set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
 set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
 set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
-set_resp "elbv2__describe_listeners__fake-listener-arn.5" "fake-secretary-tg-arn"
+set_resp "elbv2__describe_listeners__fake-listener-arn.5" "forward	fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
 set_resp "elbv2__describe_rules__fake-listener-arn.4" "3"
 _make_deploy_env "$_CASE_DIR"

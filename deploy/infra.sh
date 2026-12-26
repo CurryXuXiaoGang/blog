@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 部署 curryxu-blog-base 栈（有状态、很少变动）。
 # 接入共用 ALB（mysecretary-alb）：在部署前后各拍一次监听器快照，
-# 确认默认动作不变、只新增 1 条规则和 1 张证书。
+# 确认默认动作与博客以外的规则完全没变、博客规则存在、首次部署只多 1 张证书。
 # 可重复运行：没有变化就什么都不改并以 0 退出。
 set -euo pipefail
 # shellcheck source=lib/common.sh
@@ -144,9 +144,16 @@ main() {
   # ----------------------------------------------------------------
   prepare_stack "$BASE_STACK"
 
+  # 博客自己的规则不参与对比：部署可能替换它（ARN 会变），所以新旧 ARN 都要记下
+  local old_rule_arn=""
+  if is_stack_ready "$blog_status"; then
+    old_rule_arn="$(stack_output "$BASE_STACK" ListenerRuleArn)"
+    require_value "$old_rule_arn" "栈 ${BASE_STACK} 的输出 ListenerRuleArn"
+  fi
+
   log "拍摄部署前的监听器快照"
   local snap_before
-  snap_before="$(listener_snapshot)"
+  snap_before="$(listener_snapshot)" || die "拍不到部署前的监听器快照，没有部署。"
 
   log "部署栈 ${BASE_STACK}（首次约 5–10 分钟，之后没有变化就是几秒）"
   cfn_deploy "$BASE_STACK" "$DEPLOY_DIR/cfn/base.yaml" \
@@ -168,29 +175,18 @@ main() {
     "CreateBudget=${create_budget}"
 
   # ----------------------------------------------------------------
-  # 7. 部署后快照对比（确认默认动作未变，仅多 1 条规则和 1 张证书）
+  # 7. 部署后快照对比（默认动作与已有规则不变，博客规则存在，证书数符合预期）
+  #    快照里有规则条件（含回源密钥）：只比较，任何日志都不打印它
   # ----------------------------------------------------------------
-  log "拍摄部署后的监听器快照"
-  local snap_after
-  snap_after="$(listener_snapshot)"
-
-  # 解析快照字段
-  local before_tg before_certs before_rules after_tg after_certs after_rules
-  before_tg="$(printf '%s' "$snap_before"    | sed 's/default_tg=\([^ ]*\).*/\1/')"
-  before_certs="$(printf '%s' "$snap_before" | sed 's/.*certs=\([^ ]*\).*/\1/')"
-  before_rules="$(printf '%s' "$snap_before" | sed 's/.*rules=\([0-9]*\).*/\1/')"
-  after_tg="$(printf '%s' "$snap_after"      | sed 's/default_tg=\([^ ]*\).*/\1/')"
-  after_certs="$(printf '%s' "$snap_after"   | sed 's/.*certs=\([^ ]*\).*/\1/')"
-  after_rules="$(printf '%s' "$snap_after"   | sed 's/.*rules=\([0-9]*\).*/\1/')"
-
   local listener_rule_arn
   listener_rule_arn="$(stack_output "$BASE_STACK" ListenerRuleArn)" || listener_rule_arn=""
+  [ "$listener_rule_arn" != "None" ] || listener_rule_arn=""
 
   # 生成回退提示（用于异常时打印）
   _rollback_hint() {
     warn "博客基础栈已部署，但监听器状态异常。如需回退："
     warn "  秒级回退（只删博客规则）："
-    if [ -n "$listener_rule_arn" ] && [ "$listener_rule_arn" != "None" ]; then
+    if [ -n "$listener_rule_arn" ]; then
       warn "    aws elbv2 delete-rule --rule-arn ${listener_rule_arn}"
     else
       warn "    aws elbv2 delete-rule --rule-arn <ListenerRuleArn（查 ${BASE_STACK} 栈输出）>"
@@ -198,30 +194,49 @@ main() {
     warn "  完整回退：先删 curryxu-blog-app 栈，再删 curryxu-blog-ci 栈（如果有），最后删 curryxu-blog-base 栈（见 deploy/README.md「删除顺序」）"
   }
 
-  # 检查默认动作目标组未变
-  if [ "$before_tg" != "$after_tg" ]; then
+  log "拍摄部署后的监听器快照"
+  local snap_after
+  snap_after="$(listener_snapshot)" || {
     _rollback_hint
-    die "部署后 443 监听器的默认动作目标组从 ${before_tg} 变为 ${after_tg}，请检查并回退。"
+    die "部署后拍不到监听器快照，无法确认默认动作与已有规则没变。"
+  }
+
+  # 取快照里某一行的第 2 列 / 去掉证书数和博客规则后的其余部分
+  _certs_of() { printf '%s\n' "$1" | awk -F'\t' '$1 == "certs" {print $2}'; }
+  _without_blog() {
+    printf '%s\n' "$1" | awk -F'\t' -v old="$old_rule_arn" -v new="$listener_rule_arn" \
+      '$1 != "certs" && !(old != "" && $1 == old) && !(new != "" && $1 == new)'
+  }
+
+  local rest_before rest_after
+  rest_before="$(_without_blog "$snap_before")"
+  rest_after="$(_without_blog "$snap_after")"
+  if [ "$rest_before" != "$rest_after" ]; then
+    _rollback_hint
+    die "部署后 443 监听器的默认动作或已有规则与部署前不同，请检查并回退。"
   fi
 
-  # 计算预期的增量（首次部署 +1；重复运行不变）
-  local expected_certs expected_rules
+  if [ -z "$listener_rule_arn" ] || ! printf '%s\n' "$snap_after" |
+    awk -F'\t' -v new="$listener_rule_arn" '$1 == new {found = 1} END {exit !found}'; then
+    _rollback_hint
+    die "部署后监听器上找不到博客的规则。"
+  fi
+
+  # 证书数：首次部署 +1，重复运行不变
+  local before_certs after_certs expected_certs
+  before_certs="$(_certs_of "$snap_before")"
+  after_certs="$(_certs_of "$snap_after")"
   if is_stack_ready "$blog_status"; then
-    # 重复运行：数量不变
     expected_certs="$before_certs"
-    expected_rules="$before_rules"
   else
-    # 首次部署：+1 证书、+1 规则
     expected_certs=$((before_certs + 1))
-    expected_rules=$((before_rules + 1))
   fi
-
-  if [ "$after_certs" != "$expected_certs" ] || [ "$after_rules" != "$expected_rules" ]; then
+  if [ "$after_certs" != "$expected_certs" ]; then
     _rollback_hint
-    die "部署后快照不符预期：证书 ${before_certs}→${after_certs}（期望 ${expected_certs}），规则 ${before_rules}→${after_rules}（期望 ${expected_rules}）。"
+    die "部署后证书数不符预期：${before_certs}→${after_certs}（期望 ${expected_certs}）。"
   fi
 
-  log "栈 ${BASE_STACK} 部署完成。监听器快照正常（前：${snap_before}，后：${snap_after}）。"
+  log "栈 ${BASE_STACK} 部署完成。监听器快照正常（默认动作与已有规则未变，证书 ${before_certs}→${after_certs}）。"
 }
 
 main "$@"

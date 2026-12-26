@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 只读：打印三个栈的状态、当前镜像标签、任务运行/期望数、
-# 监听器快照（默认 TG、证书数、规则数）、访问地址、/healthz 状态码。
+# 监听器快照（默认动作、证书数、规则数）、访问地址、/healthz 状态码。
 set -euo pipefail
 # shellcheck source=lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -43,7 +43,7 @@ main() {
     lookup_shared_alb
 
     local snap
-    snap="$(listener_snapshot)"
+    snap="$(listener_summary)"
     printf '监听器快照：%s\n' "$snap"
   fi
 
