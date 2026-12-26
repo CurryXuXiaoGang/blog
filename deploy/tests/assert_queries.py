@@ -282,7 +282,14 @@ def main():
     for state in STATES:
         cases = [('infra.sh', None)] + [('infra.sh', c) for c in CHANGES] + [('status.sh', None)]
         for script, change in cases:
-            name = '%s / %s%s' % (state, script, ' / 改了 %s' % change if change else '')
+            if change:
+                scenario = '已有配置被改动时部署失败且不泄露条件值'
+            elif state == 'now':
+                scenario = '接入后监听器的默认转发与已有配置不变'
+            else:
+                scenario = '默认动作不指向任何站点时也能部署'
+            name = '接入共用负载均衡不影响「我的秘书」/ %s（%s / %s%s）' % (
+                scenario, state, script, ' / 改了 %s' % change if change else '')
             problems = check(state, script, change)
             if problems:
                 failed += 1

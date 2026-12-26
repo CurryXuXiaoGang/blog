@@ -496,7 +496,7 @@ end_case
 # ================================================================
 # 用例 10：默认动作是固定 404 时也能部署和查看状态
 # ================================================================
-begin_case "默认动作是固定 404 时也能部署和查看状态"
+begin_case "接入共用负载均衡不影响「我的秘书」/ 默认动作不指向任何站点时也能部署（固定 404，部署和查看状态）"
 
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
 # 固定响应没有目标组
@@ -633,7 +633,7 @@ end_case
 # ================================================================
 # 用例 15：部署后默认动作的目标组变了 → 非 0 且输出含回退命令
 # ================================================================
-begin_case "部署后默认动作的目标组变了时非0且含回退命令"
+begin_case "接入共用负载均衡不影响「我的秘书」/ 已有配置被改动时部署失败且不泄露条件值（默认动作）"
 
 _setup_infra_responses "NONE" "yes" "" "no" "no"
 # 覆盖：after 快照的默认动作不同
@@ -657,7 +657,7 @@ end_case
 # ================================================================
 # 用例 16：部署后证书数不是预期值 → 非 0 且输出含回退命令
 # ================================================================
-begin_case "部署后证书数不是预期值时非0且含回退命令"
+begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（首次部署没有新增证书时失败）"
 
 _setup_infra_responses "NONE" "yes" "" "no" "no"
 # 覆盖：after 快照里没有新增证书
@@ -694,6 +694,11 @@ _run_infra() {
     bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
 }
 
+# 让某个响应以非 0 退出（内容不变）。_fail_call <响应键>
+_fail_call() {
+  printf '254' > "${_CASE_RESPONSES}/$1.rc"
+}
+
 _assert_rejected() {
   assert_exit "$rc" 1
   assert_called cloudformation deploy
@@ -712,14 +717,14 @@ _case_after_rules() {
   end_case
 }
 
-_case_after_rules "部署后已有规则的条件值改了时非0且不泄露" \
+_case_after_rules "接入共用负载均衡不影响「我的秘书」/ 已有配置被改动时部署失败且不泄露条件值（条件值）" \
   "$(_rule_blog fake-blog-rule-arn; printf '\n'; _rule_110 "$_NEW_FAKE_SECRET" fake-secretary-tg-arn; printf '\n'; _rule_default)"
-_case_after_rules "部署后已有规则的动作改了时非0" \
+_case_after_rules "接入共用负载均衡不影响「我的秘书」/ 已有配置被改动时部署失败且不泄露条件值（规则动作）" \
   "$(_rule_blog fake-blog-rule-arn; printf '\n'; _rule_110 "$_FAKE_SECRET" CHANGED-tg-arn; printf '\n'; _rule_default)"
-_case_after_rules "部署后少了一条已有规则时非0" \
+_case_after_rules "接入共用负载均衡不影响「我的秘书」/ 已有配置被改动时部署失败且不泄露条件值（少了一条规则）" \
   "$(_rule_blog fake-blog-rule-arn; printf '\n'; _rule_default)"
 # 规则已经没有了：回退提示不能再叫人删它，要说怎么补回来
-begin_case "部署后没有博客规则时非0且说明怎么恢复"
+begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（缺博客规则时失败并说明怎么恢复）"
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
 set_resp "elbv2__describe_rules__fake-listener-arn.2" "$(_rules_without_blog)"
 set_resp "elbv2__describe_rules__fake-listener-arn.3" "$(_rules_without_blog)"
@@ -732,9 +737,41 @@ assert_output_lacks "$output" "delete-rule"
 assert_output_lacks "$output" "$_FAKE_SECRET"
 end_case
 
+# 规则只是返回顺序不同
+begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（规则返回顺序变了时成功）"
+_setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
+set_resp "elbv2__describe_rules__fake-listener-arn.3" "$(_rule_default; printf '\n'; _rule_110 "$_FAKE_SECRET" fake-secretary-tg-arn; printf '\n'; _rule_blog fake-blog-rule-arn)"
+_run_infra
+assert_exit "$rc" 0
+end_case
+
+# 部署后读不到 ListenerRuleArn（调用失败或 None）：只说核对没做成，不猜监听器的状态
+# <博客栈状态>:<部署后读 ARN 是第几次 describe-stacks>
+for _stack in NONE:3 CREATE_COMPLETE:5; do
+  for _mode in 调用失败 None; do
+    begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（部署后读不到 ListenerRuleArn：${_mode}，博客栈 ${_stack%:*}）"
+    _setup_infra_responses "${_stack%:*}" "yes" "" "no" "no"
+    _resp="cloudformation__describe_stacks__curryxu-blog-base.${_stack#*:}"
+    if [ "$_mode" = "None" ]; then
+      set_resp "$_resp" "None"
+    else
+      _fail_call "$_resp"
+    fi
+    _run_infra
+    assert_exit "$rc" 1
+    assert_called cloudformation deploy
+    assert_contains "$output" "读不到栈 curryxu-blog-base 的输出 ListenerRuleArn"
+    assert_contains "$output" "重新运行"
+    for _no in delete-rule delete-stack 删除顺序 "deploy.sh all" 与部署前不同 找不到博客的规则 "$_FAKE_SECRET"; do
+      assert_output_lacks "$output" "$_no"
+    done
+    end_case
+  done
+done
+
 # 证书张数不变但换掉了一张已有证书
 for _blog in NONE CREATE_COMPLETE; do
-  begin_case "部署后已有证书被换掉而张数不变时非0（博客栈 ${_blog}）"
+  begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（证书被换掉而张数不变时失败，博客栈 ${_blog}）"
   _setup_infra_responses "$_blog" "yes" "" "no" "no"
   set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "${_CERT_DEFAULT}
 ${_CERT_OTHER}
@@ -745,7 +782,7 @@ ${_CERT_BLOG}"
   end_case
 done
 
-begin_case "已有栈且博客规则 ARN 换了而其余不变时成功"
+begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（博客规则 ARN 换了时成功）"
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "fake-blog-rule-arn-2"
 set_resp "elbv2__describe_rules__fake-listener-arn.3" "$(_rules_with_blog fake-blog-rule-arn-2)"
@@ -755,15 +792,10 @@ assert_output_lacks "$output" "$_FAKE_SECRET"
 end_case
 
 # 快照里任一调用失败：响应内容与正常时相同，只有退出码非 0，确保靠退出码发现。
-# _fail_call <响应键>
-_fail_call() {
-  printf '254' > "${_CASE_RESPONSES}/$1.rc"
-}
-
 for _key in describe_listeners__fake-listener-arn.3 \
   describe_listener_certificates__fake-listener-arn.2 \
   describe_rules__fake-listener-arn.3; do
-  begin_case "部署后快照调用失败时非0且含回退提示（${_key%%__*}）"
+  begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（部署后快照调用失败 ${_key%%__*}）"
   _setup_infra_responses "NONE" "yes" "" "no" "no"
   _fail_call "elbv2__${_key}"
   _run_infra
@@ -774,7 +806,7 @@ done
 for _key in describe_listeners__fake-listener-arn.2 \
   describe_listener_certificates__fake-listener-arn.1 \
   describe_rules__fake-listener-arn.2; do
-  begin_case "部署前快照调用失败时非0且不部署（${_key%%__*}）"
+  begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（部署前快照调用失败时不部署 ${_key%%__*}）"
   _setup_infra_responses "NONE" "yes" "" "no" "no"
   _fail_call "elbv2__${_key}"
   _run_infra
@@ -1512,7 +1544,7 @@ end_case
 # ================================================================
 # 用例 34：接入共用负载均衡不影响「我的秘书」/ status
 # ================================================================
-begin_case "接入共用负载均衡不影响「我的秘书」/ status"
+begin_case "接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（status）"
 
 _setup_status_responses
 _make_deploy_env "$_CASE_DIR"

@@ -180,7 +180,12 @@ main() {
   # ----------------------------------------------------------------
   local listener_rule_arn
   listener_rule_arn="$(stack_output "$BASE_STACK" ListenerRuleArn)" || listener_rule_arn=""
-  [ "$listener_rule_arn" != "None" ] || listener_rule_arn=""
+  # 读不到就没法核对：不能当成「规则缺失」，更不能据此建议删栈
+  case "$listener_rule_arn" in
+    "" | None)
+      die "读不到栈 ${BASE_STACK} 的输出 ListenerRuleArn，部署后的监听器核对没法做。请重新运行 deploy/deploy.sh infra。"
+      ;;
+  esac
 
   # 生成回退提示（用于异常时打印）
   local blog_rule_missing=""
@@ -189,10 +194,8 @@ main() {
     warn "  秒级回退（只删博客规则）："
     if [ -n "$blog_rule_missing" ]; then
       warn "    博客规则现在不在监听器上，没有可删的。"
-    elif [ -n "$listener_rule_arn" ]; then
-      warn "    aws elbv2 delete-rule --rule-arn ${listener_rule_arn}"
     else
-      warn "    aws elbv2 delete-rule --rule-arn <ListenerRuleArn（查 ${BASE_STACK} 栈输出）>"
+      warn "    aws elbv2 delete-rule --rule-arn ${listener_rule_arn}"
     fi
     warn "  完整回退：先删 curryxu-blog-app 栈，再删 curryxu-blog-ci 栈（如果有），最后删 curryxu-blog-base 栈（见 deploy/README.md「删除顺序」）"
   }
@@ -204,16 +207,16 @@ main() {
     die "部署后拍不到监听器快照，无法确认默认动作与已有规则没变。"
   }
 
-  if [ -z "$listener_rule_arn" ] || ! printf '%s\n' "$snap_after" |
+  if ! printf '%s\n' "$snap_after" |
     awk -F'\t' -v new="$listener_rule_arn" '$1 == new {found = 1} END {exit !found}'; then
     blog_rule_missing=1
   fi
 
-  # 快照里的证书行 / 去掉证书和博客规则后的其余部分
+  # 快照里的证书行 / 去掉证书和博客规则后的其余部分；都排序，不依赖 API 返回顺序
   _certs_of() { printf '%s\n' "$1" | awk -F'\t' '$1 == "cert"' | sort; }
   _without_blog() {
     printf '%s\n' "$1" | awk -F'\t' -v old="$old_rule_arn" -v new="$listener_rule_arn" \
-      '$1 != "cert" && !(old != "" && $1 == old) && !(new != "" && $1 == new)'
+      '$1 != "cert" && !(old != "" && $1 == old) && $1 != new' | sort
   }
 
   local rest_before rest_after
