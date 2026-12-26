@@ -407,27 +407,29 @@ primary_deployment_id() {
 
 # 监听器的完整快照，供 infra.sh 在部署前后整体对比。多行，Tab 分隔：
 #   default <默认动作的 JSON>
-#   certs   <证书数>
+#   cert    <证书 ARN> <是否默认证书>      每张证书一行
 #   <规则 ARN> <[优先级,条件,动作,Transforms] 的 JSON>   每条规则一行
 # 规则条件里有回源密钥：结果只能放在 shell 变量和管道里，不打印、不写文件。
 # 调用方用 $(...) 取值时不继承 set -e，所以每个 aws 调用都自己处理失败。
 listener_snapshot() {
-  local default_actions cert_n rules
+  local default_actions certs rules
 
   default_actions="$(aws elbv2 describe-listeners \
     --listener-arns "$LISTENER_ARN" \
     --query 'to_string(Listeners[0].DefaultActions)' --output text)" || return 1
 
-  cert_n="$(aws elbv2 describe-listener-certificates \
+  certs="$(aws elbv2 describe-listener-certificates \
     --listener-arn "$LISTENER_ARN" \
-    --query 'length(Certificates)' --output text)" || return 1
+    --query 'Certificates[].[CertificateArn,IsDefault]' --output text)" || return 1
 
   rules="$(aws elbv2 describe-rules \
     --listener-arn "$LISTENER_ARN" \
     --query 'Rules[].[RuleArn,to_string([Priority,Conditions,Actions,Transforms])]' \
     --output text)" || return 1
 
-  printf 'default\t%s\ncerts\t%s\n%s\n' "$default_actions" "$cert_n" "$rules"
+  printf 'default\t%s\n' "$default_actions"
+  printf '%s\n' "$certs" | awk 'NF {print "cert\t" $0}'
+  printf '%s\n' "$rules"
 }
 
 # 一行摘要（不含规则内容），供 status.sh 打印：

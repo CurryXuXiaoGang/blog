@@ -50,6 +50,15 @@ EXPECTED_SUMMARY = {
 }
 NEW_SECRET = 'FAKE-ROTATED-SECRET'
 
+# 部署中途被别人改动的东西（FAKE_CHANGE） -> infra.sh 失败时应说到的内容
+CHANGES = {
+    'condition': '默认动作或已有规则',
+    'action': '默认动作或已有规则',
+    'default': '默认动作或已有规则',
+    'transforms': '默认动作或已有规则',
+    'certificate': '证书',
+}
+
 
 # ---------------------------------------------------------------- 线上结构样例
 
@@ -98,18 +107,24 @@ def host(name):
     return {'Field': 'host-header', 'Values': [name], 'HostHeaderConfig': {'Values': [name]}}
 
 
-def rules(state, secret=SECRET):
+def rules(state, change=None):
     def rule(priority, conditions, actions):
         return {'RuleArn': RULE + priority, 'Priority': priority, 'Conditions': conditions,
                 'Actions': actions, 'IsDefault': priority == 'default'}
 
     origin = {'Field': 'http-header', 'HttpHeaderConfig': {
-        'HttpHeaderName': 'X-Origin-Verify', 'Values': [secret]}}
+        'HttpHeaderName': 'X-Origin-Verify',
+        'Values': [NEW_SECRET if change == 'condition' else SECRET]}}
     out = [
         rule('100', [host('blog.curryxu.com')], forward(ARN + 'targetgroup/blog/222')),
         rule('110', [host('api.curryxu.com'), origin], forward(SEC_TG)),
         rule('111', [host('api.curryxu.com')], forward(SEC_TG)),
     ]
+    if change == 'action':
+        out[1]['Actions'] = forward(ARN + 'targetgroup/other/333')
+    if change == 'transforms':
+        out[1]['Transforms'] = [{'Type': 'host-header-rewrite', 'HostHeaderRewriteConfig': {
+            'Rewrites': [{'Regex': '.*', 'Replace': 'other.example.com'}]}}]
     if state != 'now':
         out.append(rule('120', [host('secretary.curryxu.com')], forward(SEC_TG)))
     out.append(rule('default', [], listeners(state)[0]['DefaultActions']))
@@ -147,6 +162,8 @@ def fake_aws(args):
         return None
 
     op = tuple(args[:2])
+    # 改动在部署之后才看得到
+    change = os.environ.get('FAKE_CHANGE') if os.path.exists(os.environ['FAKE_DEPLOY_LOG']) else None
     if op == ('cloudformation', 'deploy'):
         with open(os.environ['FAKE_DEPLOY_LOG'], 'w') as f:
             json.dump(args[args.index('--parameter-overrides') + 1:], f)
@@ -170,13 +187,16 @@ def fake_aws(args):
         if not found:
             unmodeled(args)
         data = {'Listeners': found}
+        # 只改监听器本身的默认动作，规则列表里的 default 行保持原样
+        if change == 'default' and arn == LISTENER_ARN:
+            data = {'Listeners': [dict(found[0], DefaultActions=[{
+                'Type': 'fixed-response', 'FixedResponseConfig': {'StatusCode': '503'}}])]}
     elif op == ('elbv2', 'describe-rules') and opt('--listener-arn') == LISTENER_ARN:
-        # FAKE_CHANGE：部署之后规则 110 的条件值被人改了
-        changed = os.environ.get('FAKE_CHANGE') and os.path.exists(os.environ['FAKE_DEPLOY_LOG'])
-        data = rules(state, NEW_SECRET if changed else SECRET)
+        data = rules(state, change)
     elif op == ('elbv2', 'describe-listener-certificates'):
+        other = 'cert-x' if change == 'certificate' else 'cert-b'
         data = {'Certificates': [{'CertificateArn': 'cert-a', 'IsDefault': True},
-                                 {'CertificateArn': 'cert-b', 'IsDefault': False}]}
+                                 {'CertificateArn': other, 'IsDefault': False}]}
     elif op == ('elbv2', 'describe-load-balancers') and opt('--load-balancer-arns') == ALB_ARN:
         data = {'LoadBalancers': [{
             'LoadBalancerArn': ALB_ARN, 'LoadBalancerName': 'mysecretary-alb',
@@ -205,7 +225,7 @@ def write_exe(path, body):
     os.chmod(path, 0o755)
 
 
-def run_script(tmp, state, script, change=False):
+def run_script(tmp, state, script, change=None):
     env = {
         # 假命令目录排在最前；凭证与配置指向空处，任何情况下都碰不到真实账号
         'PATH': tmp + os.pathsep + os.environ['PATH'],
@@ -216,15 +236,15 @@ def run_script(tmp, state, script, change=False):
         'FAKE_STATE': state,
         'FAKE_DEPLOY_LOG': os.path.join(tmp, 'deploy.json'),
         'POLL_INTERVAL': '0',
-        'FAKE_CHANGE': '1' if change else '',
+        'FAKE_CHANGE': change or '',
     }
     proc = subprocess.run(['bash', os.path.join(REPO_ROOT, 'deploy', script)], env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     return proc.returncode, proc.stdout.decode('utf-8', 'replace')
 
 
-def check(state, script, change=False):
-    """返回失败原因列表。change=True 时部署中途规则 110 的条件值被改，infra.sh 必须失败。"""
+def check(state, script, change=None):
+    """返回失败原因列表。change 见 CHANGES：部署中途有东西被改，infra.sh 必须失败。"""
     with tempfile.TemporaryDirectory() as tmp:
         write_exe(os.path.join(tmp, 'aws'), 'exec %s %s --fake-aws "$@"' % (
             shlex.quote(sys.executable), shlex.quote(os.path.abspath(__file__))))
@@ -236,7 +256,7 @@ def check(state, script, change=False):
         shown = out.replace(SECRET, '<密钥>').replace(NEW_SECRET, '<新密钥>')
         problems = []
         if change:
-            if rc == 0 or 'aws elbv2 delete-rule' not in out:
+            if rc == 0 or 'aws elbv2 delete-rule' not in out or CHANGES[change] not in out:
                 problems.append('应失败并给出回退办法，退出码 %d，输出：\n%s' % (rc, shown))
         elif rc != 0:
             problems.append('退出码 %d，输出：\n%s' % (rc, shown))
@@ -260,8 +280,9 @@ def check(state, script, change=False):
 def main():
     failed = 0
     for state in STATES:
-        for script, change in (('infra.sh', False), ('infra.sh', True), ('status.sh', False)):
-            name = '%s / %s%s' % (state, script, ' / 规则 110 条件值被改' if change else '')
+        cases = [('infra.sh', None)] + [('infra.sh', c) for c in CHANGES] + [('status.sh', None)]
+        for script, change in cases:
+            name = '%s / %s%s' % (state, script, ' / 改了 %s' % change if change else '')
             problems = check(state, script, change)
             if problems:
                 failed += 1

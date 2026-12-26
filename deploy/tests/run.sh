@@ -217,6 +217,12 @@ _SNAP_404='[{"Type":"fixed-response","FixedResponseConfig":{"StatusCode":"404"}}
 _FAKE_SECRET='FAKE-ORIGIN-SECRET'
 _NEW_FAKE_SECRET='FAKE-ROTATED-SECRET'
 
+# 证书行：<ARN><TAB><是否默认证书>
+_CERT_DEFAULT='fake-cert-default	True'
+_CERT_SEC='fake-cert-secretary	False'
+_CERT_BLOG='fake-cert-blog	False'
+_CERT_OTHER='fake-cert-other	False'
+
 # _rule_110 <密钥值> <目标组>
 _rule_110() {
   printf 'fake-rule-110\t["110",[{"Field":"http-header","HttpHeaderConfig":{"HttpHeaderName":"X-Origin-Verify","Values":["%s"]}}],[{"Type":"forward","TargetGroupArn":"%s"}],null]' "$1" "$2"
@@ -353,14 +359,18 @@ fake-http-listener-arn	80"
   set_resp "elbv2__describe_listeners__fake-listener-arn.2" "$_SNAP_DEFAULT"
   set_resp "elbv2__describe_listeners__fake-listener-arn.3" "$_SNAP_DEFAULT"
 
-  # describe-listener-certificates：部署前 .1（2），部署后 .2（重复=2，首次=3）
-  set_resp "elbv2__describe_listener_certificates__fake-listener-arn.1" "2"
+  # describe-listener-certificates：部署前 .1，部署后 .2（已有栈不变；首次部署多一张博客证书）
+  local certs_before="${_CERT_DEFAULT}
+${_CERT_SEC}"
   case "$blog_status" in
     CREATE_COMPLETE | UPDATE_COMPLETE | UPDATE_ROLLBACK_COMPLETE | IMPORT_COMPLETE)
-      set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "2" ;;
-    *)
-      set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "3" ;;
+      certs_before="${certs_before}
+${_CERT_BLOG}" ;;
   esac
+  set_resp "elbv2__describe_listener_certificates__fake-listener-arn.1" "$certs_before"
+  set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "${_CERT_DEFAULT}
+${_CERT_SEC}
+${_CERT_BLOG}"
 }
 
 _setup_status_responses() {
@@ -576,6 +586,7 @@ assert_not_called cloudformation deploy
 # 所以不能叫人去那里设；要告诉人怎么查占用优先级 100 的规则。
 assert_output_lacks "$output" "deploy.local.env"
 assert_contains "$output" "describe-rules"
+assert_contains "$output" "--query 'Rules\[\]\.\[Priority,RuleArn,Actions\[0\]\.TargetGroupArn\]'"
 
 end_case
 
@@ -649,8 +660,9 @@ end_case
 begin_case "部署后证书数不是预期值时非0且含回退命令"
 
 _setup_infra_responses "NONE" "yes" "" "no" "no"
-# 覆盖：after 快照的 certs 仍然是 2（没有 +1）
-set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "2"
+# 覆盖：after 快照里没有新增证书
+set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "${_CERT_DEFAULT}
+${_CERT_SEC}"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
@@ -706,7 +718,32 @@ _case_after_rules "部署后已有规则的动作改了时非0" \
   "$(_rule_blog fake-blog-rule-arn; printf '\n'; _rule_110 "$_FAKE_SECRET" CHANGED-tg-arn; printf '\n'; _rule_default)"
 _case_after_rules "部署后少了一条已有规则时非0" \
   "$(_rule_blog fake-blog-rule-arn; printf '\n'; _rule_default)"
-_case_after_rules "部署后没有博客规则时非0" "$(_rules_without_blog)"
+# 规则已经没有了：回退提示不能再叫人删它，要说怎么补回来
+begin_case "部署后没有博客规则时非0且说明怎么恢复"
+_setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
+set_resp "elbv2__describe_rules__fake-listener-arn.2" "$(_rules_without_blog)"
+set_resp "elbv2__describe_rules__fake-listener-arn.3" "$(_rules_without_blog)"
+_run_infra
+assert_exit "$rc" 1
+assert_contains "$output" "找不到博客的规则"
+assert_contains "$output" "删除顺序"
+assert_contains "$output" "deploy/deploy.sh all"
+assert_output_lacks "$output" "delete-rule"
+assert_output_lacks "$output" "$_FAKE_SECRET"
+end_case
+
+# 证书张数不变但换掉了一张已有证书
+for _blog in NONE CREATE_COMPLETE; do
+  begin_case "部署后已有证书被换掉而张数不变时非0（博客栈 ${_blog}）"
+  _setup_infra_responses "$_blog" "yes" "" "no" "no"
+  set_resp "elbv2__describe_listener_certificates__fake-listener-arn.2" "${_CERT_DEFAULT}
+${_CERT_OTHER}
+${_CERT_BLOG}"
+  _run_infra
+  _assert_rejected
+  assert_contains "$output" "证书"
+  end_case
+done
 
 begin_case "已有栈且博客规则 ARN 换了而其余不变时成功"
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
@@ -2196,6 +2233,10 @@ while IFS= read -r _sc; do
   for _v49 in $_valid49; do [ "$_sc" = "$_v49" ] && _ok49=1 && break; done
   [ "$_ok49" -eq 1 ] || _fail "README 引用了不存在的 deploy.sh 子命令：${_sc}"
 done < "${_CASE_DIR}/readme_subcmds.txt"
+
+# 3b. README 建议的 describe-rules 都带 --query：不带会打印规则条件里的回源密钥
+grep 'elbv2 describe-rules' "$_readme49" | grep -qvF "Rules[].[Priority,RuleArn,Actions[0].TargetGroupArn]" \
+  && _fail "README 建议了会打印规则条件值的 describe-rules 命令"
 
 # 4. 断言 README 含必需章节标题
 for _h in "前置条件" "首次部署" "日常发布" "回滚" "冒烟检查" "CI 凭证" "接入共用 ALB 的回退" "费用" "排错" "删除顺序"; do
