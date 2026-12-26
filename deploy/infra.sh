@@ -183,7 +183,7 @@ main() {
   # 读不到就没法核对：不能当成「规则缺失」，更不能据此建议删栈
   case "$listener_rule_arn" in
     "" | None)
-      die "读不到栈 ${BASE_STACK} 的输出 ListenerRuleArn，部署后的监听器核对没法做。请重新运行 deploy/deploy.sh infra。"
+      die "读不到栈 ${BASE_STACK} 的输出 ListenerRuleArn，部署后的监听器核对没法做。请重新运行 deploy/deploy.sh infra。重跑以那时的状态为基准，本次部署前后有没有变化要另外人工核对。"
       ;;
   esac
 
