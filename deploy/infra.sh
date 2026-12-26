@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 部署 curryxu-blog-base 栈（有状态、很少变动）。
 # 接入共用 ALB（mysecretary-alb）：在部署前后各拍一次监听器快照，
-# 确认默认动作不变、只新增 1 条规则和 1 张证书。
+# 确认默认动作与博客以外的规则完全没变、博客规则存在、已有证书都还在（首次部署只多 1 张）。
 # 可重复运行：没有变化就什么都不改并以 0 退出。
 set -euo pipefail
 # shellcheck source=lib/common.sh
@@ -20,7 +20,8 @@ main() {
   lookup_shared_alb
 
   # ----------------------------------------------------------------
-  # 2. 核查 443 监听器默认动作不会被博客改变
+  # 2. 核查 80 监听器跳转到 HTTPS
+  #    443 默认动作指向哪里不限，由部署前后的快照对比保证博客不改它
   # ----------------------------------------------------------------
   log "核查共用 ALB 监听器配置"
 
@@ -28,17 +29,8 @@ main() {
   local listeners_raw
   listeners_raw="$(aws elbv2 describe-listeners \
     --load-balancer-arn "$ALB_ARN" \
-    --query 'Listeners[].[ListenerArn,Port,Protocol,DefaultActions[0].Type,DefaultActions[0].TargetGroupArn]' \
+    --query 'Listeners[].[ListenerArn,Port]' \
     --output text)"
-
-  # 找 443 监听器的默认动作目标组
-  local listener_443_tg
-  listener_443_tg="$(printf '%s\n' "$listeners_raw" | awk '$2 == "443" {print $5}' | head -1)"
-
-  # 验证 443 默认动作指向「我的秘书」目标组（不能因为博客接入而改变）
-  if [ "$listener_443_tg" != "$SECRETARY_TG_ARN" ]; then
-    die "443 监听器的默认动作目标组（${listener_443_tg}）与「我的秘书」的 TargetGroupArn（${SECRETARY_TG_ARN}）不一致。请检查共用 ALB 的配置。"
-  fi
 
   # 找 80 监听器并核查它是 HTTP_301 重定向到 HTTPS 443
   local http_listener_arn
@@ -74,7 +66,7 @@ main() {
 
   # 确定要使用的优先级（已有栈则沿用，否则用默认 100）。
   # 没有给它配置项：设计里它只是「确认无冲突后传入」的参数；冲突是不该出现的异常状态
-  # （秘书现在没有任何监听器规则），应该停下来查清占用者，而不是靠一个从没被用过的开关绕开。
+  # （监听器上现有「我的秘书」的规则 110、111，不占 100），应该停下来查清占用者，而不是靠一个从没被用过的开关绕开。
   local blog_status
   blog_status="$(stack_status "$BASE_STACK")"
 
@@ -91,7 +83,7 @@ main() {
   if printf '%s\n' "$existing_rules" | awk -v p="$priority" '$1 == p {found=1} END {exit !found}' 2>/dev/null; then
     if ! is_stack_ready "$blog_status"; then
       die "优先级 ${priority} 已被共用监听器上的另一条规则占用。先查清是谁加的：
-  aws elbv2 describe-rules --listener-arn ${LISTENER_ARN}
+  aws elbv2 describe-rules --listener-arn ${LISTENER_ARN} --query 'Rules[].[Priority,RuleArn,Actions[0].TargetGroupArn]'
 确认它与博客无关后，由 owner 决定新的优先级，并改 deploy/infra.sh 里新栈的默认值（目前是 ${priority}）；脚本没有为它提供配置项。"
     fi
   fi
@@ -152,9 +144,16 @@ main() {
   # ----------------------------------------------------------------
   prepare_stack "$BASE_STACK"
 
+  # 博客自己的规则不参与对比：部署可能替换它（ARN 会变），所以新旧 ARN 都要记下
+  local old_rule_arn=""
+  if is_stack_ready "$blog_status"; then
+    old_rule_arn="$(stack_output "$BASE_STACK" ListenerRuleArn)"
+    require_value "$old_rule_arn" "栈 ${BASE_STACK} 的输出 ListenerRuleArn"
+  fi
+
   log "拍摄部署前的监听器快照"
   local snap_before
-  snap_before="$(listener_snapshot)"
+  snap_before="$(listener_snapshot)" || die "拍不到部署前的监听器快照，没有部署。"
 
   log "部署栈 ${BASE_STACK}（首次约 5–10 分钟，之后没有变化就是几秒）"
   cfn_deploy "$BASE_STACK" "$DEPLOY_DIR/cfn/base.yaml" \
@@ -176,75 +175,80 @@ main() {
     "CreateBudget=${create_budget}"
 
   # ----------------------------------------------------------------
-  # 7. 部署后快照对比（确认默认动作未变，仅多 1 条规则和 1 张证书）
+  # 7. 部署后快照对比（默认动作、已有规则与证书不变，博客规则存在）
+  #    快照里有规则条件（含回源密钥）：只比较，任何日志都不打印它
   # ----------------------------------------------------------------
-  log "拍摄部署后的监听器快照"
-  local snap_after
-  snap_after="$(listener_snapshot)"
-
-  # 解析快照字段
-  local before_tg before_certs before_rules after_tg after_certs after_rules
-  before_tg="$(printf '%s' "$snap_before"    | sed 's/default_tg=\([^ ]*\).*/\1/')"
-  before_certs="$(printf '%s' "$snap_before" | sed 's/.*certs=\([^ ]*\).*/\1/')"
-  before_rules="$(printf '%s' "$snap_before" | sed 's/.*rules=\([0-9]*\).*/\1/')"
-  after_tg="$(printf '%s' "$snap_after"      | sed 's/default_tg=\([^ ]*\).*/\1/')"
-  after_certs="$(printf '%s' "$snap_after"   | sed 's/.*certs=\([^ ]*\).*/\1/')"
-  after_rules="$(printf '%s' "$snap_after"   | sed 's/.*rules=\([0-9]*\).*/\1/')"
-
   local listener_rule_arn
   listener_rule_arn="$(stack_output "$BASE_STACK" ListenerRuleArn)" || listener_rule_arn=""
+  # 读不到就没法核对：不能当成「规则缺失」，更不能据此建议删栈
+  case "$listener_rule_arn" in
+    "" | None)
+      die "读不到栈 ${BASE_STACK} 的输出 ListenerRuleArn，部署后的监听器核对没法做。请重新运行 deploy/deploy.sh infra。重跑以那时的状态为基准，本次部署前后有没有变化要另外人工核对。"
+      ;;
+  esac
 
   # 生成回退提示（用于异常时打印）
+  local blog_rule_missing=""
   _rollback_hint() {
     warn "博客基础栈已部署，但监听器状态异常。如需回退："
     warn "  秒级回退（只删博客规则）："
-    if [ -n "$listener_rule_arn" ] && [ "$listener_rule_arn" != "None" ]; then
-      warn "    aws elbv2 delete-rule --rule-arn ${listener_rule_arn}"
+    if [ -n "$blog_rule_missing" ]; then
+      warn "    博客规则现在不在监听器上，没有可删的。"
     else
-      warn "    aws elbv2 delete-rule --rule-arn <ListenerRuleArn（查 ${BASE_STACK} 栈输出）>"
+      warn "    aws elbv2 delete-rule --rule-arn ${listener_rule_arn}"
     fi
     warn "  完整回退：先删 curryxu-blog-app 栈，再删 curryxu-blog-ci 栈（如果有），最后删 curryxu-blog-base 栈（见 deploy/README.md「删除顺序」）"
   }
 
-  # 检查默认动作目标组未变
-  if [ "$before_tg" != "$after_tg" ]; then
+  log "拍摄部署后的监听器快照"
+  local snap_after
+  snap_after="$(listener_snapshot)" || {
     _rollback_hint
-    die "部署后 443 监听器的默认动作目标组从 ${before_tg} 变为 ${after_tg}，请检查并回退。"
+    die "部署后拍不到监听器快照，无法确认默认动作与已有规则没变。"
+  }
+
+  if ! printf '%s\n' "$snap_after" |
+    awk -F'\t' -v new="$listener_rule_arn" '$1 == new {found = 1} END {exit !found}'; then
+    blog_rule_missing=1
   fi
 
-  # 计算预期的增量（首次部署 +1；重复运行不变）
-  local expected_certs expected_rules
+  # 快照里的证书行 / 去掉证书和博客规则后的其余部分；都排序，不依赖 API 返回顺序
+  _certs_of() { printf '%s\n' "$1" | awk -F'\t' '$1 == "cert"' | sort; }
+  _without_blog() {
+    printf '%s\n' "$1" | awk -F'\t' -v old="$old_rule_arn" -v new="$listener_rule_arn" \
+      '$1 != "cert" && !(old != "" && $1 == old) && $1 != new' | sort
+  }
+
+  local rest_before rest_after
+  rest_before="$(_without_blog "$snap_before")"
+  rest_after="$(_without_blog "$snap_after")"
+  if [ "$rest_before" != "$rest_after" ]; then
+    _rollback_hint
+    die "部署后 443 监听器的默认动作或已有规则与部署前不同，请检查并回退。"
+  fi
+
+  if [ -n "$blog_rule_missing" ]; then
+    warn "监听器上没有博客规则。如果它是被人手工删掉的，重跑 infra 不会补回来（模板没变，CloudFormation 不会动它）。"
+    warn "  恢复办法：按 deploy/README.md「删除顺序」删掉 app、ci、base 栈，再运行 deploy/deploy.sh all 重建（用 CI 发布的话再运行 deploy/deploy.sh ci-role）。"
+    warn "  注意：重建期间博客下线，ECR 里的旧镜像随 base 栈一起删除。"
+    die "部署后监听器上找不到博客的规则。"
+  fi
+
+  # 证书：部署前的每一张都还在；首次部署正好多一张，重复运行不多
+  local certs_before certs_after removed added expected_added=1
+  certs_before="$(_certs_of "$snap_before")"
+  certs_after="$(_certs_of "$snap_after")"
+  removed="$(comm -23 <(printf '%s\n' "$certs_before") <(printf '%s\n' "$certs_after") | awk 'NF {n++} END {print n + 0}')"
+  added="$(comm -13 <(printf '%s\n' "$certs_before") <(printf '%s\n' "$certs_after") | awk 'NF {n++} END {print n + 0}')"
   if is_stack_ready "$blog_status"; then
-    # 重复运行：数量不变
-    expected_certs="$before_certs"
-    expected_rules="$before_rules"
-  else
-    # 首次部署：+1 证书、+1 规则
-    expected_certs=$((before_certs + 1))
-    expected_rules=$((before_rules + 1))
+    expected_added=0
   fi
-
-  if [ "$after_certs" != "$expected_certs" ] || [ "$after_rules" != "$expected_rules" ]; then
+  if [ "$removed" != "0" ] || [ "$added" != "$expected_added" ]; then
     _rollback_hint
-    die "部署后快照不符预期：证书 ${before_certs}→${after_certs}（期望 ${expected_certs}），规则 ${before_rules}→${after_rules}（期望 ${expected_rules}）。"
+    die "部署后监听器的证书不符预期：少了或变了 ${removed} 张，多了 ${added} 张（应多 ${expected_added} 张）。"
   fi
 
-  # ----------------------------------------------------------------
-  # 8. 核查「我的秘书」目标组仍有健康目标
-  # ----------------------------------------------------------------
-  local healthy_count
-  healthy_count="$(aws elbv2 describe-target-health \
-    --target-group-arn "$SECRETARY_TG_ARN" \
-    --query 'TargetHealthDescriptions[?TargetHealth.State==`healthy`] | length(@)' \
-    --output text)"
-
-  if [ -z "$healthy_count" ] || [ "$healthy_count" = "0" ] || [ "$healthy_count" = "None" ]; then
-    _rollback_hint
-    die "部署后「我的秘书」目标组（${SECRETARY_TG_ARN}）没有健康目标！请立即检查「我的秘书」服务是否正常。"
-  fi
-
-  log "栈 ${BASE_STACK} 部署完成。监听器快照正常（前：${snap_before}，后：${snap_after}）。"
-  log "「我的秘书」目标组健康目标数：${healthy_count}"
+  log "栈 ${BASE_STACK} 部署完成。监听器快照正常（默认动作与已有规则未变，已有证书都在，新增 ${added} 张）。"
 }
 
 main "$@"

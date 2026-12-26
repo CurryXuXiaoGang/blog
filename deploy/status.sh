@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 只读：打印三个栈的状态、当前镜像标签、任务运行/期望数、
-# 监听器快照（默认 TG、证书数、规则数）、目标组健康目标数、访问地址、/healthz 状态码。
+# 监听器快照（默认动作、证书数、规则数）、访问地址、/healthz 状态码。
 set -euo pipefail
 # shellcheck source=lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
@@ -38,20 +38,13 @@ main() {
     fi
   fi
 
-  # 监听器快照与「我的秘书」目标组健康
+  # 监听器快照
   if is_stack_ready "$base_status"; then
     lookup_shared_alb
 
     local snap
-    snap="$(listener_snapshot)"
+    snap="$(listener_summary)"
     printf '监听器快照：%s\n' "$snap"
-
-    local healthy_count
-    healthy_count="$(aws elbv2 describe-target-health \
-      --target-group-arn "$SECRETARY_TG_ARN" \
-      --query 'TargetHealthDescriptions[?TargetHealth.State==`healthy`] | length(@)' \
-      --output text 2>/dev/null || printf '0')"
-    printf '「我的秘书」目标组健康目标数：%s\n' "$healthy_count"
   fi
 
   # 访问地址
