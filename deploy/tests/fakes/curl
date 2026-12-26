@@ -4,13 +4,13 @@
 # 按 $FAKE_CURL_DIR/<key> 返回响应；
 # <key> 由 URL 推导：s|://|__| 然后 s|[^a-zA-Z0-9_]|_|g
 #   例：https://blog.curryxu.com/healthz   → https__blog_curryxu_com_healthz
-#       http://blog.curryxu.com/login?next=%2Faccount
-#                                           → http__blog_curryxu_com_login_next__2Faccount
+#       http://blog.curryxu.com/healthz?from=smoke
+#                                           → http__blog_curryxu_com_healthz_from_smoke
 #
 # 响应文件格式（FAKE_CURL_DIR/<key>）：
 #   第 1 行：状态码（如 200、301）
 #   第 2 行起：响应头（格式 Name: Value，每行一个）
-#   空行：头部结束，之后为正文（本 fake 不输出正文）
+#   空行：头部结束，之后为正文（调用没带 -o 时写到 stdout）
 #
 # 对应 <key>.rc 文件给出退出码（默认 0）；
 # 只有 .rc 文件（无响应内容）且 rc != 0：直接退出（例如 DNS 失败，rc=6）；
@@ -19,7 +19,7 @@
 # 支持的标志（smoke.sh 使用）：
 #   -D -           响应头写到 stdout（HTTP/1.1 格式，CRLF 行尾）
 #   -D <file>      响应头写到文件（HTTP/1.1 格式，CRLF 行尾）
-#   -o /dev/null   丢弃响应体（本 fake 本来就不输出正文，故忽略）
+#   -o /dev/null   丢弃响应体（不带 -o 时正文写到 stdout）
 #   -w <format>    仅支持 %{http_code}，写到 stdout
 #   -s -S --max-time -H -I -k -L -v 等常见标志全部忽略
 
@@ -35,6 +35,7 @@ printf 'curl %s\n' "$*" >> "$FAKE_LOG"
 _URL=""
 _DUMP_FILE=""        # -D 的值（- 或文件路径）
 _WRITE_FMT=""        # -w 的值
+_HAS_OUTPUT=""       # 是否带了 -o
 
 set -- "$@"
 while [ $# -gt 0 ]; do
@@ -44,6 +45,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     -o)
+      _HAS_OUTPUT=1
       shift 2
       ;;
     -w)
@@ -136,6 +138,11 @@ if [ -n "$_DUMP_FILE" ]; then
   else
     _write_headers > "$_DUMP_FILE"
   fi
+fi
+
+# ── 正文（没带 -o 时，输出首个空行之后的内容）─────────────────────────────────
+if [ -z "$_HAS_OUTPUT" ]; then
+  awk 'body { print; next } { sub(/\r$/, "") } $0 == "" { body = 1 }' "$_RESP"
 fi
 
 # ── write-out（-w '%{http_code}'）────────────────────────────────────────────

@@ -19,14 +19,11 @@ main() {
   load_config
   preflight --docker
 
-  # 规格与访客地址参数取模板的 Default 并显式传入：更新已有栈时 aws cloudformation deploy
+  # 规格与期望任务数取模板的 Default 并显式传入：更新已有栈时 aws cloudformation deploy
   # 会沿用栈里没传的参数的旧值，不显式传的话，改 app.yaml 的默认值再发布不会生效。
-  local web_cpu web_memory site_origin auth_api_base_url trusted_proxy_hops default_desired
+  local web_cpu web_memory default_desired
   web_cpu="$(app_default WebCpu)"
   web_memory="$(app_default WebMemory)"
-  site_origin="$(app_default SiteOrigin)"
-  auth_api_base_url="$(app_default AuthApiBaseUrl)"
-  trusted_proxy_hops="$(app_default TrustedProxyHops)"
   default_desired="$(app_default WebDesiredCount)"
 
   # 确认基础栈就绪
@@ -34,13 +31,6 @@ main() {
   base_status="$(stack_status "$BASE_STACK")"
   is_stack_ready "$base_status" ||
     die "基础栈 ${BASE_STACK} 的状态是 ${base_status}。请先运行 deploy/infra.sh。"
-
-  # 读取密钥 ARN（确认 secrets.sh 已运行）
-  local secret_arn
-  secret_arn="$(aws secretsmanager describe-secret \
-    --secret-id "$SECRET_NAME" \
-    --query ARN --output text 2>/dev/null)" ||
-    die "找不到密钥 ${SECRET_NAME}。请先运行 deploy/secrets.sh。"
 
   # 读取 base 栈输出：集群名、子网、镜像仓库 URI
   local cluster_name subnet_ids repo_uri
@@ -71,13 +61,9 @@ main() {
     "ClusterName=${cluster_name}" \
     "SubnetIds=${subnet_ids}" \
     "WebImageTag=${tag}" \
-    "AuthServiceKeySecretArn=${secret_arn}" \
     "WebDesiredCount=${desired}" \
     "WebCpu=${web_cpu}" \
-    "WebMemory=${web_memory}" \
-    "SiteOrigin=${site_origin}" \
-    "AuthApiBaseUrl=${auth_api_base_url}" \
-    "TrustedProxyHops=${trusted_proxy_hops}"; then
+    "WebMemory=${web_memory}"; then
     report_failed_rollout
     die "发布失败（镜像 ${tag}）。"
   fi

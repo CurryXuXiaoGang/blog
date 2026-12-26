@@ -159,8 +159,8 @@ Resources:
         HostedZoneId: !Ref AlbCanonicalHostedZoneId
         EvaluateTargetHealth: true
 
-  # ---------------- 执行角色：ECS 拉取镜像与读取密钥，无任务角色（D10）----------------
-  # 只授权读 curryxu-blog/* 前缀的密钥，不授权 *；不建任务角色，任务不调用 AWS API。
+  # ---------------- 执行角色：ECS 拉取镜像与写日志，无任务角色（D10）----------------
+  # 只用托管策略，没有密钥权限；不建任务角色，任务不调用 AWS API。
   ExecutionRole:
     Type: AWS::IAM::Role
     Properties:
@@ -173,16 +173,6 @@ Resources:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
-      Policies:
-        - PolicyName: secrets-read
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - secretsmanager:GetSecretValue
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:curryxu-blog/*'
 
   # ---------------- 日志组：站点容器日志，保留 14 天 ----------------
   WebLogGroup:

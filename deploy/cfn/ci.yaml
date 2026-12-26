@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   curryxu-blog CI 角色：GitHub Actions 通过 OIDC 扮演此角色发布站点。
-  无 IAM 写权限、不能读密钥内容、不能改 base 栈或共用 ALB。
+  无 IAM 写权限、没有密钥权限、不能改 base 栈或共用 ALB。
   由管理员（admin）部署，不由 CI 自身部署。
 
 Parameters:
@@ -168,14 +168,6 @@ Resources:
                 Action:
                   - elasticloadbalancing:Describe*
                 Resource: '*'
-
-              # 确认密钥存在并拿到 ARN（不读取内容）
-              - Sid: DescribeAppSecret
-                Effect: Allow
-                Action:
-                  - secretsmanager:DescribeSecret
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:curryxu-blog/auth-service-key*'
 
 Outputs:
   RoleArn:

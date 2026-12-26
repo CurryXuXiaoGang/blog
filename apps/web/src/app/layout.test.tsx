@@ -1,5 +1,6 @@
 import React from 'react'
 import { describe, it, expect } from 'vitest'
+import SiteFooter from '@/components/SiteFooter'
 import RootLayout from './layout'
 
 describe('布局', () => {
@@ -32,5 +33,13 @@ describe('布局', () => {
     expect(skipLink.type).toBe('a')
     expect(skipLink.props.href).toBe('#main')
     expect(skipLink.props.children).toBe('跳到正文')
+  })
+
+  it('布局：body 的最后一个子元素是页脚', () => {
+    const element = RootLayout({ children: React.createElement('div') }) as React.ReactElement<{
+      children: React.ReactElement<{ children: React.ReactElement[] }>
+    }>
+    const bodyChildren = element.props.children.props.children
+    expect(bodyChildren[bodyChildren.length - 1]?.type).toBe(SiteFooter)
   })
 })

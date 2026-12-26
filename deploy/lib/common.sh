@@ -37,7 +37,6 @@ load_config() {
   APP_STACK="curryxu-blog-app"
   CI_STACK="curryxu-blog-ci"
   SECRETARY_STACK="mysecretary-base"
-  SECRET_NAME="curryxu-blog/auth-service-key"
   LOG_GROUP="/ecs/curryxu-blog/web"
   CLUSTER_NAME="mysecretary"
   WEB_SERVICE_NAME="curryxu-blog-web"

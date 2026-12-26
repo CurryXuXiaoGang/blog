@@ -88,6 +88,16 @@ assert_not_called() {
   fi
 }
 
+# assert_no_auth_params：日志里没有已删除的认证与代理参数
+assert_no_auth_params() {
+  local param
+  for param in AuthServiceKeySecretArn SiteOrigin AuthApiBaseUrl TrustedProxyHops; do
+    if grep -q "$param" "$_CASE_LOG" 2>/dev/null; then
+      _fail "assert_no_auth_params: 日志里仍有参数 ${param}"
+    fi
+  done
+}
+
 # assert_order "service op" "service op" ...（按日志出现顺序）
 assert_order() {
   local prev_line=0
@@ -199,12 +209,6 @@ _verify_fake_on_path() {
   if [ "$which_aws" != "${FAKES_DIR}/aws" ]; then
     printf '[run.sh] 警告：aws 解析为 %s 而不是 fake\n' "${which_aws:-未找到}" >&2
   fi
-}
-
-# ----------------------------------------------------------------
-# 设置 secrets.sh 测试所需的 preflight 响应
-_setup_preflight() {
-  set_resp "sts__get_caller_identity" "111111111111"
 }
 
 # ----------------------------------------------------------------
@@ -359,243 +363,6 @@ _drop_template_default() {
   ' "$file" > "${file}.new"
   mv "${file}.new" "$file"
 }
-
-# ================================================================
-# 用例 1：密钥只存在于密钥服务与运行时 / 上传密钥的脚本不打印密钥
-# ================================================================
-begin_case "密钥只存在于密钥服务与运行时 / 上传密钥的脚本不打印密钥"
-
-_setup_preflight
-# get-secret-value: ResourceNotFoundException (secret doesn't exist yet)
-set_resp "secretsmanager__get_secret_value" \
-  "ResourceNotFoundException: Secrets Manager can't find the specified secret." "254"
-set_resp "secretsmanager__create_secret" ""
-
-KEY="s3cr3t_k3y_v4lue_xyz"
-printf '%s\n' "$KEY" > "${_CASE_DIR}/auth-key.local"
-_make_deploy_env "$_CASE_DIR"
-
-rc=0
-output="$(PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
-  bash "${DEPLOY_DIR}/secrets.sh" 2>&1)" || rc=$?
-
-assert_exit "$rc" 0
-assert_output_lacks "$output" "$KEY"
-assert_called secretsmanager create-secret "file://"
-# 确认 create-secret 的参数不含密钥值本身
-if grep "^aws secretsmanager create-secret" "$_CASE_LOG" | grep -q "$KEY"; then
-  _fail "create-secret 参数里含有密钥明文"
-fi
-
-end_case
-
-# ================================================================
-# 用例 2：secrets.sh / 文件缺失时非 0
-# ================================================================
-begin_case "secrets.sh / 文件缺失时非 0"
-
-_setup_preflight
-_make_deploy_env "$_CASE_DIR"
-
-rc=0
-PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/nonexistent.local" \
-  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
-assert_exit "$rc" 1
-
-end_case
-
-# ================================================================
-# 用例 3：secrets.sh / YOUR_ 开头时非 0
-# ================================================================
-begin_case "secrets.sh / YOUR_ 开头时非 0"
-
-_setup_preflight
-printf 'YOUR_SECRET_HERE\n' > "${_CASE_DIR}/auth-key.local"
-_make_deploy_env "$_CASE_DIR"
-
-rc=0
-PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
-  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
-assert_exit "$rc" 1
-
-end_case
-
-# ================================================================
-# 用例 4：secrets.sh / 内容带尾部换行/空白/CRLF 时去掉后与云上相同就不更新
-# 通过「去掉后 == 云上值 → 不调用 put-secret-value」来验证剥离是否生效
-# ================================================================
-begin_case "secrets.sh / 内容带尾部换行空白CRLF时去掉后等于云上值则不更新"
-
-_setup_preflight
-# 云上已有 "realkey123"（没有尾部空白）
-set_resp "secretsmanager__get_secret_value" "realkey123"
-
-# 本地文件带 CRLF 和尾部空白，剥离后也是 realkey123
-printf 'realkey123\r\n   ' > "${_CASE_DIR}/auth-key.local"
-_make_deploy_env "$_CASE_DIR"
-
-rc=0
-PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
-  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
-
-# 剥离后值相等，应该不调用 put-secret-value，退出码 0
-assert_exit "$rc" 0
-assert_not_called secretsmanager put-secret-value
-assert_not_called secretsmanager create-secret
-
-end_case
-
-# ================================================================
-# 用例 5：secrets.sh / 云上内容相同时不调用 put-secret-value
-# ================================================================
-begin_case "secrets.sh / 云上内容相同时不调用 put-secret-value"
-
-_setup_preflight
-printf 'samekey456' > "${_CASE_DIR}/auth-key.local"
-set_resp "secretsmanager__get_secret_value" "samekey456"
-_make_deploy_env "$_CASE_DIR"
-
-rc=0
-PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
-  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
-
-assert_exit "$rc" 0
-assert_not_called secretsmanager put-secret-value
-
-end_case
-
-# ================================================================
-# 用例 6：secrets.sh / 云上内容不同时调用 put-secret-value
-# ================================================================
-begin_case "secrets.sh / 云上内容不同时调用 put-secret-value"
-
-_setup_preflight
-printf 'newkey789' > "${_CASE_DIR}/auth-key.local"
-set_resp "secretsmanager__get_secret_value" "oldkey000"
-set_resp "secretsmanager__put_secret_value" ""
-_make_deploy_env "$_CASE_DIR"
-
-rc=0
-PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
-  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
-
-assert_exit "$rc" 0
-assert_called secretsmanager put-secret-value
-
-end_case
-
-# ================================================================
-# 用例 7：secrets.sh / 创建密钥时带 --tags Key=Project,Value=curryxu-blog
-# ================================================================
-begin_case "secrets.sh / 创建密钥时带 Project 标签"
-
-_setup_preflight
-printf 'taggedkey999' > "${_CASE_DIR}/auth-key.local"
-set_resp "secretsmanager__get_secret_value" \
-  "ResourceNotFoundException: not found" "254"
-set_resp "secretsmanager__create_secret" ""
-_make_deploy_env "$_CASE_DIR"
-
-rc=0
-PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
-  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
-
-assert_exit "$rc" 0
-assert_called secretsmanager create-secret "Key=Project,Value=curryxu-blog"
-
-end_case
-
-# ================================================================
-# 用例 8a：密钥只存在于密钥服务与运行时 / 上传失败时不留下含密钥的临时文件（create-secret 失败）
-# ================================================================
-begin_case "密钥只存在于密钥服务与运行时 / 上传失败时不留下含密钥的临时文件（create-secret 失败）"
-
-_setup_preflight
-printf 'cleanup_test_key_abc123' > "${_CASE_DIR}/auth-key.local"
-set_resp "secretsmanager__get_secret_value" \
-  "ResourceNotFoundException: not found" "254"
-set_resp "secretsmanager__create_secret" "InternalError: simulated upload failure" "1"
-_make_deploy_env "$_CASE_DIR"
-
-_case_tmpdir="${_CASE_DIR}/tmpfiles"
-mkdir -p "$_case_tmpdir"
-
-rc=0
-PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
-  TMPDIR="$_case_tmpdir" \
-  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
-
-assert_exit "$rc" 1
-# TMPDIR 中不得留有任何残留文件（否则密钥泄露）
-_leftover="$(find "$_case_tmpdir" -maxdepth 1 -type f 2>/dev/null)"
-if [ -n "$_leftover" ]; then
-  _fail "临时目录有残留文件（密钥泄露风险）：${_leftover}"
-fi
-
-end_case
-
-# ================================================================
-# 用例 8b：密钥只存在于密钥服务与运行时 / 上传失败时不留下含密钥的临时文件（put-secret-value 失败）
-# ================================================================
-begin_case "密钥只存在于密钥服务与运行时 / 上传失败时不留下含密钥的临时文件（put-secret-value 失败）"
-
-_setup_preflight
-printf 'cleanup_test_key_xyz789' > "${_CASE_DIR}/auth-key.local"
-set_resp "secretsmanager__get_secret_value" "old_value_different"
-set_resp "secretsmanager__put_secret_value" "InternalError: simulated update failure" "1"
-_make_deploy_env "$_CASE_DIR"
-
-_case_tmpdir="${_CASE_DIR}/tmpfiles"
-mkdir -p "$_case_tmpdir"
-
-rc=0
-PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
-  TMPDIR="$_case_tmpdir" \
-  bash "${DEPLOY_DIR}/secrets.sh" >/dev/null 2>&1 || rc=$?
-
-assert_exit "$rc" 1
-_leftover="$(find "$_case_tmpdir" -maxdepth 1 -type f 2>/dev/null)"
-if [ -n "$_leftover" ]; then
-  _fail "临时目录有残留文件（密钥泄露风险）：${_leftover}"
-fi
-
-end_case
 
 # ================================================================
 # 用例 8：接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变（首次部署）
@@ -1059,9 +826,6 @@ _setup_release_responses() {
   set_resp "cloudformation__describe_stacks__curryxu-blog-base.4" \
     "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
 
-  set_resp "secretsmanager__describe_secret" \
-    "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
-
   if [ "$image_found" = "yes" ]; then
     set_resp "ecr__describe_images__curryxu-blog-web" ""
   else
@@ -1118,19 +882,13 @@ _setup_rollback_responses() {
 
   if [ "$tag_exists" = "yes" ]; then
     set_resp "ecr__describe_images__curryxu-blog-web" ""  # rc=0 = exists
-    # stack_parameter × 9：ClusterName, SubnetIds, AuthServiceKeySecretArn, WebDesiredCount,
-    # WebCpu, WebMemory, SiteOrigin, AuthApiBaseUrl, TrustedProxyHops
+    # stack_parameter × 5：ClusterName, SubnetIds, WebDesiredCount, WebCpu, WebMemory
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "mysecretary"
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "subnet-aaa111,subnet-bbb222"
-    set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" \
-      "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
-    set_resp "cloudformation__describe_stacks__curryxu-blog-app.5" "1"
     # 线上现值故意取与模板默认值不同的数，证明回滚沿用的是现有栈而不是模板
-    set_resp "cloudformation__describe_stacks__curryxu-blog-app.6" "512"
-    set_resp "cloudformation__describe_stacks__curryxu-blog-app.7" "1024"
-    set_resp "cloudformation__describe_stacks__curryxu-blog-app.8" "https://blog.example.test"
-    set_resp "cloudformation__describe_stacks__curryxu-blog-app.9" "https://auth.example.test/api"
-    set_resp "cloudformation__describe_stacks__curryxu-blog-app.10" "2"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" "3"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.5" "512"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.6" "1024"
     set_resp "cloudformation__deploy" ""
     set_resp "ecs__wait__mysecretary" ""
   else
@@ -1244,7 +1002,6 @@ assert_line_order \
 assert_called cloudformation deploy "WebImageTag=${_sha}"
 assert_called cloudformation deploy "ClusterName=mysecretary"
 assert_called cloudformation deploy "SubnetIds=subnet-aaa111,subnet-bbb222"
-assert_called cloudformation deploy "AuthServiceKeySecretArn="
 assert_called cloudformation deploy "WebDesiredCount=1"
 
 end_case
@@ -1339,8 +1096,6 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "mysecretary"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "subnet-aaa111,subnet-bbb222"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.4" \
   "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
-set_resp "secretsmanager__describe_secret" \
-  "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
 # 镜像已存在，跳过构建
 set_resp "ecr__describe_images__curryxu-blog-web" ""
 # app 栈不存在 → prepare_stack 允许首次创建
@@ -1409,18 +1164,17 @@ assert_called cloudformation deploy
 end_case
 
 # ================================================================
-# 用例 29b：（支撑）release / 显式传入规格与访客地址参数（改模板默认值再发布能生效）
+# 用例 29b：（支撑）release / 显式传入规格参数且不再传认证参数（改模板默认值再发布能生效）
 # aws cloudformation deploy 更新已有栈时会沿用栈里的旧值，所以必须显式传；
 # 复制一份 deploy/ 并改副本里的 app.yaml 默认值，证明「改默认值再发布」真的生效。
 # ================================================================
-begin_case "（支撑）release / 显式传入规格与访客地址参数（改模板默认值再发布能生效）"
+begin_case "（支撑）release / 显式传入规格参数且不再传认证参数（改模板默认值再发布能生效）"
 
 git_dir="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir"
 _deploy_copy="${_CASE_DIR}/deploy-copy"
 cp -R "$DEPLOY_DIR" "$_deploy_copy"
 _set_template_default "${_deploy_copy}/cfn/app.yaml" WebMemory 1024
-_set_template_default "${_deploy_copy}/cfn/app.yaml" TrustedProxyHops 2
 
 _setup_release_responses "yes" "no" "no"
 _make_deploy_env "$_CASE_DIR"
@@ -1435,9 +1189,8 @@ PATH="$(_run_path)" \
 assert_exit "$rc" 0
 assert_called cloudformation deploy "WebCpu=256"
 assert_called cloudformation deploy "WebMemory=1024"
-assert_called cloudformation deploy "SiteOrigin=https://blog.curryxu.com"
-assert_called cloudformation deploy "AuthApiBaseUrl=https://mysecretary.curryxu.com/api"
-assert_called cloudformation deploy "TrustedProxyHops=2"
+assert_not_called secretsmanager describe-secret
+assert_no_auth_params
 
 end_case
 
@@ -1513,8 +1266,6 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "mysecretary"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "subnet-aaa111,subnet-bbb222"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.4" \
   "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
-set_resp "secretsmanager__describe_secret" \
-  "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
 set_resp "ecr__describe_images__curryxu-blog-web" \
   "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
 set_resp "ecr__get_login_password" "mypassword"
@@ -1563,11 +1314,12 @@ assert_exit "$rc" 0
 # 只有一次 cfn deploy，带正确 WebImageTag，没有 docker build
 assert_called cloudformation deploy "WebImageTag=prev-sha1"
 # 其余参数显式沿用现有栈的值（回滚只换镜像）
+assert_called cloudformation deploy "ClusterName=mysecretary"
+assert_called cloudformation deploy "SubnetIds=subnet-aaa111,subnet-bbb222"
+assert_called cloudformation deploy "WebDesiredCount=3"
 assert_called cloudformation deploy "WebCpu=512"
 assert_called cloudformation deploy "WebMemory=1024"
-assert_called cloudformation deploy "SiteOrigin=https://blog.example.test"
-assert_called cloudformation deploy "AuthApiBaseUrl=https://auth.example.test/api"
-assert_called cloudformation deploy "TrustedProxyHops=2"
+assert_no_auth_params
 assert_docker_not_called build
 assert_docker_not_called push
 
@@ -1637,43 +1389,36 @@ end_case
 
 # ================================================================
 # 辅助：设置一套健康的 smoke 响应文件（fake curl 专用目录）
-# _setup_smoke_responses <curl_dir> [healthz_status] [hsts_value] [account_location]
+# _setup_smoke_responses <curl_dir> [healthz_status] [hsts_value] [login_status] [home_body]
 # ================================================================
 _setup_smoke_responses() {
   local _cdir="$1"
   local _healthz_status="${2:-200}"
   local _hsts_val="${3:-max-age=31536000}"
-  local _account_loc="${4:-https://blog.curryxu.com/login?next=%2Faccount}"
+  local _login_status="${4:-404}"
+  local _home_body="${5:-<a href=\"https://curryxu.com/account\">账号</a>}"
   mkdir -p "$_cdir"
 
   # 1. healthz（DNS 探测 + healthz 检查共用同一响应文件）
   printf '%s\nCache-Control: no-store\n' "$_healthz_status" \
     > "${_cdir}/https__blog_curryxu_com_healthz"
 
-  # 2. home（/ → 200；hsts 检查也用这个响应）
-  printf '200\nStrict-Transport-Security: %s\n' "$_hsts_val" \
+  # 2. home（/ → 200；hsts 与 account-link 检查也用这个响应）
+  printf '200\nStrict-Transport-Security: %s\n\n%s\n' "$_hsts_val" "$_home_body" \
     > "${_cdir}/https__blog_curryxu_com_"
 
-  # 3. http-redirect（HTTP /login?next=%2Faccount → 301）
-  # key 推导：% → _ , 2F 是字母数字保留，/ 在 account 前无实际斜线（%2F 是编码后的 /%）
-  printf '301\nLocation: https://blog.curryxu.com/login?next=%%2Faccount\n' \
-    > "${_cdir}/http__blog_curryxu_com_login_next__2Faccount"
+  # 3. http-redirect（HTTP /healthz?from=smoke → 301）
+  printf '301\nLocation: https://blog.curryxu.com/healthz?from=smoke\n' \
+    > "${_cdir}/http__blog_curryxu_com_healthz_from_smoke"
 
-  # 4. account-redirect（/account → 302）
-  printf '302\nLocation: %s\n' "$_account_loc" \
-    > "${_cdir}/https__blog_curryxu_com_account"
-
-  # 5. login-page（/login → 200）
-  printf '200\n' > "${_cdir}/https__blog_curryxu_com_login"
-
-  # 6. register-page（/register → 200）
-  printf '200\n' > "${_cdir}/https__blog_curryxu_com_register"
+  # 4. login-gone（/login → 404）
+  printf '%s\n' "$_login_status" > "${_cdir}/https__blog_curryxu_com_login"
 }
 
 # ================================================================
-# 用例 35：（支撑）deploy.sh all / 顺序是 infra → secrets → release → status → smoke
+# 用例 35：（支撑）deploy.sh all / 顺序是 infra → release → status → smoke
 # ================================================================
-begin_case "（支撑）deploy.sh all / 顺序是 infra → secrets → release → status → smoke"
+begin_case "（支撑）deploy.sh all / 顺序是 infra → release → status → smoke"
 
 git_dir="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir"
@@ -1682,19 +1427,12 @@ _sha35="$(git -C "$git_dir" rev-parse --short=8 HEAD)"
 # --- infra.sh 响应（已有栈 = CREATE_COMPLETE）
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
 
-# --- secrets.sh 响应（已有密钥，值相同）
-set_resp "secretsmanager__get_secret_value" "s3cr3t_v4lu3"
-printf '%s\n' "s3cr3t_v4lu3" > "${_CASE_DIR}/auth-key.local"
-
 # --- release.sh 额外响应（base 栈已有 4 次 describe-stacks，接下来用 .5~.8）
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "mysecretary"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "subnet-aaa111,subnet-bbb222"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" \
   "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
-
-set_resp "secretsmanager__describe_secret" \
-  "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
 
 set_resp "ecr__describe_images__curryxu-blog-web" \
   "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
@@ -1745,14 +1483,12 @@ PATH="$(_run_path)" \
   FAKE_CURL_DIR="$_case35_curl_dir" \
   DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
   bash "${DEPLOY_DIR}/deploy.sh" all >/dev/null 2>&1 || rc=$?
 
 assert_exit "$rc" 0
-# 顺序：infra（lookup_shared_alb）→ secrets（get-secret-value）→ release（ecr describe-images）→ release/status（ecs describe-services）
+# 顺序：infra（lookup_shared_alb）→ release（ecr describe-images）→ release/status（ecs describe-services）
 assert_line_order \
   "^aws cloudformation describe-stack-resource" \
-  "^aws secretsmanager get-secret-value" \
   "^aws ecr describe-images" \
   "^aws ecs describe-services"
 # smoke 在 status 之后运行（curl 出现在日志里）
@@ -1786,8 +1522,8 @@ output="$(PATH="$(_run_path)" \
 assert_exit "$rc" 0
 _pass_count="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
 _fail_count="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
-if [ "$_pass_count" -ne 7 ]; then
-  _fail "期望 7 项通过，实际 ${_pass_count}；输出：${output}"
+if [ "$_pass_count" -ne 6 ]; then
+  _fail "期望 6 项通过，实际 ${_pass_count}；输出：${output}"
 fi
 if [ "$_fail_count" -ne 0 ]; then
   _fail "期望 0 项失败，实际 ${_fail_count}；输出：${output}"
@@ -1813,10 +1549,10 @@ if [ "$rc" -eq 0 ]; then
 fi
 assert_contains "$output" "healthz"
 assert_contains "$output" "503"
-# 其余 6 项仍应报告
+# 其余 5 项仍应报告
 _pass_count37="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
-if [ "$_pass_count37" -ne 6 ]; then
-  _fail "期望其余 6 项通过，实际 ${_pass_count37}；输出：${output}"
+if [ "$_pass_count37" -ne 5 ]; then
+  _fail "期望其余 5 项通过，实际 ${_pass_count37}；输出：${output}"
 fi
 
 end_case
@@ -1914,13 +1650,12 @@ assert_contains "$output" "86400"
 end_case
 
 # ================================================================
-# 用例 40：（支撑）account-redirect / Location 带 0.0.0.0 时判失败
+# 用例 40：account-link / 首页没有账号链接时判失败
 # ================================================================
-begin_case "（支撑）account-redirect / Location 带 0.0.0.0 时判失败"
+begin_case "account-link / 首页没有账号链接时判失败"
 
 _curl_dir40="${_CASE_DIR}/curl"
-_setup_smoke_responses "$_curl_dir40" "200" "max-age=31536000" \
-  "https://0.0.0.0/login?next=%2Faccount"
+_setup_smoke_responses "$_curl_dir40" "200" "max-age=31536000" "404" "<p>首页</p>"
 
 rc=0
 output="$(PATH="$(_run_path)" \
@@ -1928,21 +1663,19 @@ output="$(PATH="$(_run_path)" \
   bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
-  _fail "0.0.0.0 时 smoke 应以非 0 退出，实际退出码 0"
+  _fail "首页没有账号链接时 smoke 应以非 0 退出，实际退出码 0；输出：${output}"
 fi
-assert_contains "$output" "account-redirect"
-assert_contains "$output" "0.0.0.0"
+assert_contains "$output" "失败 account-link"
 
 end_case
 
 # ================================================================
-# 用例 41：（支撑）account-redirect / Location 带端口时判失败
+# 用例 41：login-gone / 登录页仍返回 200 时判失败
 # ================================================================
-begin_case "（支撑）account-redirect / Location 带端口时判失败"
+begin_case "login-gone / 登录页仍返回 200 时判失败"
 
 _curl_dir41="${_CASE_DIR}/curl"
-_setup_smoke_responses "$_curl_dir41" "200" "max-age=31536000" \
-  "https://blog.curryxu.com:3000/login?next=%2Faccount"
+_setup_smoke_responses "$_curl_dir41" "200" "max-age=31536000" "200"
 
 rc=0
 output="$(PATH="$(_run_path)" \
@@ -1950,10 +1683,30 @@ output="$(PATH="$(_run_path)" \
   bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
-  _fail "含端口时 smoke 应以非 0 退出，实际退出码 0"
+  _fail "/login 返回 200 时 smoke 应以非 0 退出，实际退出码 0；输出：${output}"
 fi
-assert_contains "$output" "account-redirect"
-assert_contains "$output" "端口"
+assert_contains "$output" "失败 login-gone"
+
+end_case
+
+# ================================================================
+# 用例 41a：account-link / 首页正文很大时仍通过
+# 链接在前、后面接 ≥ 200 KB 正文：钉住 pipefail 下不因 grep 提前退出而误报。
+# ================================================================
+begin_case "account-link / 首页正文很大时仍通过"
+
+_curl_dir41a="${_CASE_DIR}/curl"
+_body41a="$(printf '<a href="https://curryxu.com/account">账号</a>\n'
+  awk 'BEGIN { for (i = 0; i < 3000; i++) printf "<p>%096d</p>\n", i }')"
+_setup_smoke_responses "$_curl_dir41a" "200" "max-age=31536000" "404" "$_body41a"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir41a" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+assert_exit "$rc" 0
+assert_contains "$output" "通过 account-link"
 
 end_case
 
@@ -1965,8 +1718,8 @@ begin_case "（支撑）http-redirect / 非 301 时判失败"
 _curl_dir42="${_CASE_DIR}/curl"
 _setup_smoke_responses "$_curl_dir42"
 # 覆盖 http-redirect 响应为 302
-printf '302\nLocation: https://blog.curryxu.com/login?next=%%2Faccount\n' \
-  > "${_curl_dir42}/http__blog_curryxu_com_login_next__2Faccount"
+printf '302\nLocation: https://blog.curryxu.com/healthz?from=smoke\n' \
+  > "${_curl_dir42}/http__blog_curryxu_com_healthz_from_smoke"
 
 rc=0
 output="$(PATH="$(_run_path)" \
@@ -1989,8 +1742,8 @@ begin_case "发布后自动冒烟检查 / 明文重定向的地址带默认端�
 
 _curl_dir42a="${_CASE_DIR}/curl"
 _setup_smoke_responses "$_curl_dir42a"
-printf '301\nLocation: %s\n' 'https://blog.curryxu.com:443/login?next=%2Faccount' \
-  > "${_curl_dir42a}/http__blog_curryxu_com_login_next__2Faccount"
+printf '301\nLocation: %s\n' 'https://blog.curryxu.com:443/healthz?from=smoke' \
+  > "${_curl_dir42a}/http__blog_curryxu_com_healthz_from_smoke"
 
 rc=0
 output="$(PATH="$(_run_path)" \
@@ -2001,8 +1754,8 @@ assert_exit "$rc" 0
 assert_contains "$output" "通过 http-redirect"
 _pass_count42a="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
 _fail_count42a="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
-if [ "$_pass_count42a" -ne 7 ]; then
-  _fail "期望 7 项通过，实际 ${_pass_count42a}；输出：${output}"
+if [ "$_pass_count42a" -ne 6 ]; then
+  _fail "期望 6 项通过，实际 ${_pass_count42a}；输出：${output}"
 fi
 if [ "$_fail_count42a" -ne 0 ]; then
   _fail "期望 0 项失败，实际 ${_fail_count42a}；输出：${output}"
@@ -2021,16 +1774,16 @@ _curl_dir42b="${_CASE_DIR}/curl"
 _setup_smoke_responses "$_curl_dir42b"
 
 for _loc42b in \
-  'https://blog.curryxu.com:8443/login?next=%2Faccount' \
-  'https://other.curryxu.com/login?next=%2Faccount' \
-  'https://blog.curryxu.com/account' \
-  'https://blog.curryxu.com/login?next=%2Fother' \
-  'http://blog.curryxu.com:443/login?next=%2Faccount' \
-  'https://blog.curryxu.com:443/account' \
-  'https://blog.curryxu.com/login?next=%2Faccount:443' \
+  'https://blog.curryxu.com:8443/healthz?from=smoke' \
+  'https://other.curryxu.com/healthz?from=smoke' \
+  'https://blog.curryxu.com/other?from=smoke' \
+  'https://blog.curryxu.com/healthz?from=other' \
+  'http://blog.curryxu.com:443/healthz?from=smoke' \
+  'https://blog.curryxu.com:443/other?from=smoke' \
+  'https://blog.curryxu.com/healthz?from=smoke:443' \
   ''; do
   printf '301\nLocation: %s\n' "$_loc42b" \
-    > "${_curl_dir42b}/http__blog_curryxu_com_login_next__2Faccount"
+    > "${_curl_dir42b}/http__blog_curryxu_com_healthz_from_smoke"
 
   rc=0
   output="$(PATH="$(_run_path)" \
@@ -2047,8 +1800,8 @@ for _loc42b in \
     _fail "Location=「${_loc42b}」时输出没有原样显示实际 Location；输出：${output}"
   fi
   _pass_count42b="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
-  if [ "$_pass_count42b" -ne 6 ]; then
-    _fail "Location=「${_loc42b}」时期望其余 6 项通过，实际 ${_pass_count42b}；输出：${output}"
+  if [ "$_pass_count42b" -ne 5 ]; then
+    _fail "Location=「${_loc42b}」时期望其余 5 项通过，实际 ${_pass_count42b}；输出：${output}"
   fi
 done
 
@@ -2091,15 +1844,11 @@ git_dir44="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir44"
 
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
-set_resp "secretsmanager__get_secret_value" "s3cr3t_v4lu3"
-printf '%s\n' "s3cr3t_v4lu3" > "${_CASE_DIR}/auth-key.local"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "mysecretary"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "subnet-aaa111,subnet-bbb222"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" \
   "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
-set_resp "secretsmanager__describe_secret" \
-  "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
 set_resp "ecr__describe_images__curryxu-blog-web" \
   "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
 set_resp "ecr__get_login_password" "mypassword"
@@ -2135,7 +1884,6 @@ output="$(PATH="$(_run_path)" \
   FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
   DEPLOY_REPO_ROOT="$git_dir44" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
   SKIP_SMOKE=1 \
   bash "${DEPLOY_DIR}/deploy.sh" all 2>&1)" || rc=$?
 
@@ -2157,15 +1905,11 @@ git_dir45="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir45"
 
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
-set_resp "secretsmanager__get_secret_value" "s3cr3t_v4lu3"
-printf '%s\n' "s3cr3t_v4lu3" > "${_CASE_DIR}/auth-key.local"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.5" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "mysecretary"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "subnet-aaa111,subnet-bbb222"
 set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" \
   "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
-set_resp "secretsmanager__describe_secret" \
-  "arn:aws:secretsmanager:ap-southeast-1:111111111111:secret:curryxu-blog/auth-service-key-abc"
 set_resp "ecr__describe_images__curryxu-blog-web" \
   "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
 set_resp "ecr__get_login_password" "mypassword"
@@ -2206,7 +1950,6 @@ output="$(PATH="$(_run_path)" \
   FAKE_CURL_DIR="$_curl_dir45" \
   DEPLOY_REPO_ROOT="$git_dir45" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  AUTH_KEY_FILE="${_CASE_DIR}/auth-key.local" \
   bash "${DEPLOY_DIR}/deploy.sh" all 2>&1)" || rc=$?
 
 if [ "$rc" -eq 0 ]; then
@@ -2336,7 +2079,7 @@ while IFS= read -r _t; do
 done < "${_CASE_DIR}/readme_targets.txt"
 
 # 3. 检查 deploy.sh 子命令是合法的
-_valid49="all infra secrets release rollback restart status smoke ci-role"
+_valid49="all infra release rollback restart status smoke ci-role"
 grep -oE 'deploy/deploy\.sh [a-z][a-z0-9_-]*' "$_readme49" \
   | sed 's|deploy/deploy\.sh ||' | sort -u > "${_CASE_DIR}/readme_subcmds.txt" || true
 while IFS= read -r _sc; do
@@ -2375,7 +2118,7 @@ while IFS= read -r _l50; do
 done < "$_readme50" > "${_CASE_DIR}/accept_section.txt"
 
 # 断言验收清单含关键检查项
-for _kw50 in "nc -w 10" "X-Forwarded-For" "rollback" "MemoryUtilization" "/health"; do
+for _kw50 in "nc -w 10" "rollback" "MemoryUtilization" "/health"; do
   grep -q "$_kw50" "${_CASE_DIR}/accept_section.txt" \
     || _fail "README 验收清单缺少关键项：${_kw50}"
 done
@@ -2432,6 +2175,7 @@ _rollback52="${_CASE_DIR}/full_rollback.txt"
 _delorder52="${_CASE_DIR}/delete_order.txt"
 _ci52="${_CASE_DIR}/ci.txt"
 _accept52="${_CASE_DIR}/accept.txt"
+_offline52="${_CASE_DIR}/offline.txt"
 _readme_section "$_readme52" "## 首次部署" > "$_first52"
 _readme_section "$_readme52" "### 完整回退" > "$_rollback52"
 _readme_section "$_readme52" "## 删除顺序" > "$_delorder52"
@@ -2460,18 +2204,24 @@ for _kw52 in "Environment" "必需审批人" "部署分支" "main" "私有"; do
   grep -q "$_kw52" "$_ci52" || _fail "README「CI 凭证」缺少：${_kw52}"
 done
 
-# W6：验收清单的账号流程与站点一致，并警告必须用专门的测试邮箱
-for _kw52 in "验证码" "退出登录" "测试邮箱" "同时注销"; do
+# 验收清单查账号与协议链接、旧登录页下线（与 smoke.sh 的检查名一致）
+for _kw52 in "account-link" "login-gone"; do
   grep -q "$_kw52" "$_accept52" || _fail "README 验收清单缺少：${_kw52}"
+  grep -q "\"${_kw52}\"" "${DEPLOY_DIR}/smoke.sh" || _fail "smoke.sh 没有 README 引用的检查项：${_kw52}"
 done
-grep -q '点击链接' "$_accept52" && _fail "README 验收清单仍写「点击链接」（站点是填邮件里的验证码）"
 
-# W7：首次部署的预期输出来自脚本真实输出；第 1 步写成具体步骤
-grep -q '\[INFO\]' "$_first52" && _fail "README 首次部署仍写脚本不会输出的 [INFO]"
-for _kw52 in "secrets.local.yaml" "trusted_client_ip_keys" "受信访客 IP 通道"; do
-  grep -q "$_kw52" "$_first52" || _fail "README 首次部署第 1 步缺少：${_kw52}"
+# 账号功能下线的上线步骤：收回权限、按恢复期删密钥、通知「我的秘书」去掉信任的值
+_readme_section "$_readme52" "## 账号功能下线的上线步骤" > "$_offline52"
+[ -s "$_offline52" ] || _fail "README 缺少章节：账号功能下线的上线步骤"
+for _kw52 in "trusted_client_ip_keys" "delete-secret" "恢复期" "ci-role"; do
+  grep -q -- "$_kw52" "$_offline52" || _fail "README「账号功能下线的上线步骤」缺少：${_kw52}"
 done
-for _pair52 in "infra.sh:部署完成" "secrets.sh:已创建" "release.sh:发布完成" "status.sh:服务任务数：运行"; do
+grep -q -- '--force-delete-without-recovery' "$_readme52" \
+  && _fail "README 不应跳过恢复期强制删除密钥"
+
+# W7：首次部署的预期输出来自脚本真实输出
+grep -q '\[INFO\]' "$_first52" && _fail "README 首次部署仍写脚本不会输出的 [INFO]"
+for _pair52 in "infra.sh:部署完成" "release.sh:发布完成" "status.sh:服务任务数：运行"; do
   _script52="${_pair52%%:*}"
   _phrase52="${_pair52#*:}"
   grep -qF "$_phrase52" "${DEPLOY_DIR}/${_script52}" \
@@ -2501,16 +2251,6 @@ grep -qF "$_cmd52" "${REPO_ROOT}/apps/web/Dockerfile" \
   || _fail "apps/web/Dockerfile 的 CMD 行变了，README 验收清单里「新版本起不来」的改法要同步"
 for _kw52 in "$_cmd52" 'process.exit(1)' "起不来" "UPDATE_ROLLBACK_COMPLETE" "git restore apps/web/Dockerfile"; do
   grep -qF -- "$_kw52" "$_accept52" || _fail "README 验收清单缺少「新版本起不来时保持旧版本」这一步：${_kw52}"
-done
-
-# N2：限流归属一步只证明限流按来源地址在第 11 次触发；「伪造转发头不改变归属」由离线测试证明，不能记成上线后已验证
-_rate52="${_CASE_DIR}/rate_limit.txt"
-_readme_section "$_readme52" "### 访客 IP 通道与限流归属" > "$_rate52"
-for _kw52 in "离线" "client-ip.test.ts" "rate-limit-headers.spec.ts" "受信访客 IP 通道"; do
-  grep -qF -- "$_kw52" "$_rate52" || _fail "README「访客 IP 通道与限流归属」缺少：${_kw52}"
-done
-for _f52 in "apps/web/src/lib/security/client-ip.test.ts" "apps/web/e2e/rate-limit-headers.spec.ts"; do
-  [ -f "${REPO_ROOT}/${_f52}" ] || _fail "README 引用的离线测试 ${_f52} 不存在"
 done
 
 end_case

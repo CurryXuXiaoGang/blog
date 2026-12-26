@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# Proves: site-deployment / 七项镜像检查
-# Seven checks:
+# Proves: site-deployment / 五项镜像检查
+# Five checks:
 #   ① docker build 成功且 Config.User = 10001
-#   ② 容器 /healthz 返回 200（AUTH_API_SERVICE_KEY=K, SITE_ORIGIN=https://blog.curryxu.com）
-#   ③ /account 重定向 Location 以 https://blog.curryxu.com/login?next=%2Faccount 开头
-#   ④ /, /login, /register 及全部引用的 /_next/static/* 不含服务密钥 K
-#   ⑤ Config.Env 不含 AUTH_API_SERVICE_KEY 和 K
-#   ⑥ 资源探测：512 MB / 0.25 CPU，10 路并发，共 200 请求，峰值内存 < 410 MB
-#   ⑦ 监听所有接口：容器主机名不是 0.0.0.0、HOSTNAME=0.0.0.0（任务定义显式声明的值）时，
+#   ② 容器 /healthz 返回 200（不给任何认证配置也能启动）
+#   ③ 旧账号地址 /login 返回 404
+#   ④ 资源探测：512 MB / 0.25 CPU，10 路并发，共 200 请求，峰值内存 < 410 MB
+#   ⑤ 监听所有接口：容器主机名不是 0.0.0.0、HOSTNAME=0.0.0.0（任务定义显式声明的值）时，
 #      容器内自检命令退出码 0，容器外经映射端口 /healthz 返回 200
 #
 # Usage:   scripts/check-web-image.sh [IMAGE]
@@ -25,12 +23,10 @@ LISTEN_PORT=$((PORT + 2))
 CTR="cwi-main-$$"
 PROBE_CTR="cwi-probe-$$"
 LISTEN_CTR="cwi-listen-$$"
-K="$(openssl rand -hex 16)"
 FAIL=0
 STATS_PID=""
 
 TMP_BUILD="$(mktemp)"
-TMP_STATIC="$(mktemp)"
 TMP_REQS="$(mktemp)"
 TMP_STATUS="$(mktemp)"
 TMP_STATS="$(mktemp)"
@@ -41,7 +37,7 @@ cleanup() {
   docker rm -f "$CTR" >/dev/null 2>&1 || true
   docker rm -f "$PROBE_CTR" >/dev/null 2>&1 || true
   docker rm -f "$LISTEN_CTR" >/dev/null 2>&1 || true
-  rm -f "$TMP_BUILD" "$TMP_STATIC" "$TMP_REQS" "$TMP_STATUS" "$TMP_STATS"
+  rm -f "$TMP_BUILD" "$TMP_REQS" "$TMP_STATUS" "$TMP_STATS"
 }
 trap cleanup EXIT INT TERM
 
@@ -80,14 +76,11 @@ else
 fi
 
 # ------------------------------------------------------------------
-# Start main container for checks ②③④
+# Start main container for checks ②③
 # ------------------------------------------------------------------
 docker run -d \
   --name "$CTR" \
   -p "${PORT}:3000" \
-  -e "AUTH_API_SERVICE_KEY=${K}" \
-  -e "SITE_ORIGIN=https://blog.curryxu.com" \
-  -e "AUTH_API_BASE_URL=http://127.0.0.1:9" \
   "$IMAGE" >/dev/null
 
 WAITED=0
@@ -103,8 +96,7 @@ done
 
 if [ "$CONTAINER_READY" = "0" ]; then
   fail "②/healthz" "容器未在 30s 内就绪"
-  fail "③重定向地址" "容器未就绪，跳过"
-  fail "④响应不含密钥" "容器未就绪，跳过"
+  fail "③旧地址 404" "容器未就绪，跳过"
 else
   # ------------------------------------------------------------------
   # ② /healthz returns 200
@@ -117,88 +109,25 @@ else
   fi
 
   # ------------------------------------------------------------------
-  # ③ /account redirect uses public domain with HTTPS
+  # ③ Removed account address returns 404
   # ------------------------------------------------------------------
-  LOCATION="$(curl -s -D - -o /dev/null \
-    -H "Host: blog.curryxu.com" \
-    -H "X-Forwarded-Host: blog.curryxu.com" \
-    -H "X-Forwarded-Proto: https" \
-    "http://127.0.0.1:${PORT}/account" \
-    | grep -i '^location:' \
-    | sed 's/^[Ll]ocation:[[:space:]]*//' \
-    | tr -d '\r')"
-
-  EXPECTED_PREFIX="https://blog.curryxu.com/login?next=%2Faccount"
-  case "$LOCATION" in
-    "${EXPECTED_PREFIX}"*)
-      pass "③重定向地址"
-      ;;
-    *)
-      fail "③重定向地址" "Location: ${LOCATION:-（空）}，期望以 ${EXPECTED_PREFIX} 开头"
-      ;;
-  esac
-
-  # ------------------------------------------------------------------
-  # ④ Responses and static assets do not contain K
-  # ------------------------------------------------------------------
-  CHECK4_FAIL=""
-  for page_path in "/" "/login" "/register"; do
-    BODY="$(curl -sf "http://127.0.0.1:${PORT}${page_path}" 2>/dev/null || true)"
-    if printf '%s' "$BODY" | grep -qF "$K"; then
-      CHECK4_FAIL="路径 ${page_path} 含密钥"
-      break
-    fi
-
-    # Extract referenced /_next/static/* paths from the HTML
-    printf '%s' "$BODY" \
-      | grep -oE '"/_next/static/[^"]*"' \
-      | tr -d '"' \
-      | sort -u \
-      > "$TMP_STATIC"
-
-    while IFS= read -r static_path; do
-      [ -z "$static_path" ] && continue
-      STATIC_BODY="$(curl -sf "http://127.0.0.1:${PORT}${static_path}" 2>/dev/null || true)"
-      if printf '%s' "$STATIC_BODY" | grep -qF "$K"; then
-        CHECK4_FAIL="静态文件 ${static_path} 含密钥"
-        break
-      fi
-    done < "$TMP_STATIC"
-
-    [ -n "$CHECK4_FAIL" ] && break
-  done
-
-  if [ -z "$CHECK4_FAIL" ]; then
-    pass "④响应不含密钥"
+  STATUS="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/login")"
+  if [ "$STATUS" = "404" ]; then
+    pass "③旧地址 404"
   else
-    fail "④响应不含密钥" "$CHECK4_FAIL"
+    fail "③旧地址 404" "HTTP ${STATUS}，期望 404"
   fi
 fi
 
 docker stop "$CTR" >/dev/null 2>&1 || true
 
 # ------------------------------------------------------------------
-# ⑤ Config.Env does not contain AUTH_API_SERVICE_KEY or K
-# ------------------------------------------------------------------
-ENV_JSON="$(docker inspect --format '{{json .Config.Env}}' "$IMAGE" 2>/dev/null || true)"
-if printf '%s' "$ENV_JSON" | grep -qF "AUTH_API_SERVICE_KEY"; then
-  fail "⑤镜像环境不含密钥" "Config.Env 包含 AUTH_API_SERVICE_KEY"
-elif printf '%s' "$ENV_JSON" | grep -qF "$K"; then
-  fail "⑤镜像环境不含密钥" "Config.Env 包含密钥值 K"
-else
-  pass "⑤镜像环境不含密钥"
-fi
-
-# ------------------------------------------------------------------
-# ⑥ Resource probe: 512 MB / 0.25 CPU, 200 requests, 10 parallel
+# ④ Resource probe: 512 MB / 0.25 CPU, 200 requests, 10 parallel
 # ------------------------------------------------------------------
 docker run -d \
   --name "$PROBE_CTR" \
   -p "${PROBE_PORT}:3000" \
   --memory=512m --memory-swap=512m --cpus=0.25 \
-  -e "AUTH_API_SERVICE_KEY=${K}" \
-  -e "SITE_ORIGIN=https://blog.curryxu.com" \
-  -e "AUTH_API_BASE_URL=http://127.0.0.1:9" \
   "$IMAGE" >/dev/null
 
 PROBE_WAITED=0
@@ -213,16 +142,13 @@ while [ "$PROBE_WAITED" -lt 60 ]; do
 done
 
 if [ "$PROBE_READY" = "0" ]; then
-  fail "⑥资源探测" "探测容器未在 60s 内就绪（--cpus=0.25 下启动较慢）"
+  fail "④资源探测" "探测容器未在 60s 内就绪（--cpus=0.25 下启动较慢）"
 else
-  # Generate 200 request URLs cycling through 4 endpoints
+  # Generate 200 request URLs cycling through 2 endpoints
   for i in $(seq 1 200); do
-    idx=$(( (i - 1) % 4 ))
-    case "$idx" in
-      0) printf 'http://127.0.0.1:%s/\n' "$PROBE_PORT" ;;
-      1) printf 'http://127.0.0.1:%s/login\n' "$PROBE_PORT" ;;
-      2) printf 'http://127.0.0.1:%s/register\n' "$PROBE_PORT" ;;
-      3) printf 'http://127.0.0.1:%s/healthz\n' "$PROBE_PORT" ;;
+    case $(( i % 2 )) in
+      1) printf 'http://127.0.0.1:%s/\n' "$PROBE_PORT" ;;
+      0) printf 'http://127.0.0.1:%s/healthz\n' "$PROBE_PORT" ;;
     esac
   done > "$TMP_REQS"
 
@@ -271,25 +197,25 @@ else
 
   PROBE_PASS=1
   if [ "$SUCCESS_COUNT" != "200" ]; then
-    fail "⑥资源探测" "请求成功 ${SUCCESS_COUNT}/200"
+    fail "④资源探测" "请求成功 ${SUCCESS_COUNT}/200"
     PROBE_PASS=0
   elif [ "$OOM_KILLED" != "false" ]; then
-    fail "⑥资源探测" "容器被 OOM 杀掉（State.OOMKilled=${OOM_KILLED}）"
+    fail "④资源探测" "容器被 OOM 杀掉（State.OOMKilled=${OOM_KILLED}）"
     PROBE_PASS=0
   elif [ "$PEAK_MEM" -ge 410 ] 2>/dev/null; then
-    fail "⑥资源探测" "峰值内存 ${PEAK_MEM} MB 超过 410 MB"
+    fail "④资源探测" "峰值内存 ${PEAK_MEM} MB 超过 410 MB"
     PROBE_PASS=0
   fi
 
   if [ "$PROBE_PASS" = "1" ]; then
-    pass "⑥资源探测"
+    pass "④资源探测"
   else
     printf "改 \`WebMemory\` 为 1024，见 design.md D6\n"
   fi
 fi
 
 # ------------------------------------------------------------------
-# ⑦ Listens on all interfaces although the container hostname is not 0.0.0.0
+# ⑤ Listens on all interfaces although the container hostname is not 0.0.0.0
 # ECS overrides HOSTNAME with the container hostname unless the task definition
 # declares it (deploy/cfn/app.yaml declares 0.0.0.0). Start with such a hostname
 # and HOSTNAME=0.0.0.0, then run the task definition's own health check command
@@ -300,9 +226,6 @@ docker run -d \
   --hostname "cwi-host-$$" \
   -p "${LISTEN_PORT}:3000" \
   -e "HOSTNAME=0.0.0.0" \
-  -e "AUTH_API_SERVICE_KEY=${K}" \
-  -e "SITE_ORIGIN=https://blog.curryxu.com" \
-  -e "AUTH_API_BASE_URL=http://127.0.0.1:9" \
   "$IMAGE" >/dev/null
 
 SELF_CHECK="fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
@@ -318,13 +241,13 @@ while [ "$LISTEN_WAITED" -lt 30 ]; do
 done
 
 if [ "$LISTEN_READY" = "0" ]; then
-  fail "⑦监听所有接口" "容器内自检在 30s 内未通过"
+  fail "⑤监听所有接口" "容器内自检在 30s 内未通过"
 else
   LISTEN_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${LISTEN_PORT}/healthz")"
   if [ "$LISTEN_STATUS" = "200" ]; then
-    pass "⑦监听所有接口"
+    pass "⑤监听所有接口"
   else
-    fail "⑦监听所有接口" "容器外 HTTP ${LISTEN_STATUS}，期望 200"
+    fail "⑤监听所有接口" "容器外 HTTP ${LISTEN_STATUS}，期望 200"
   fi
 fi
 

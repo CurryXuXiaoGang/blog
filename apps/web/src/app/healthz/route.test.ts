@@ -1,13 +1,13 @@
 // @vitest-environment node
 /**
  * Unit tests for /healthz route handler.
- * Proves: 站点提供不依赖外部服务的健康检查
+ * Proves: 站点提供自足的健康检查
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { GET } from './route'
 
-describe('站点提供不依赖外部服务的健康检查', () => {
+describe('站点提供自足的健康检查', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
@@ -19,7 +19,7 @@ describe('站点提供不依赖外部服务的健康检查', () => {
     expect(res.headers.get('Cache-Control')).toBe('no-store')
   })
 
-  it('「我的秘书」不可用时健康检查仍成功', async () => {
+  it('没有认证配置也能启动', async () => {
     // Use a local spy so we never reference the `fetch` global directly (lint rule).
     const fetchSpy = vi.fn(() => {
       throw new Error('unreachable')

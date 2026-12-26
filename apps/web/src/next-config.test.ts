@@ -1,12 +1,12 @@
 // @vitest-environment node
 /**
  * Tests for next.config.ts: HSTS headers and conditional standalone output.
- * Proves: 站点经 HTTPS 在公开域名提供服务 / 响应带 HSTS 头
+ * Proves: 站点经 HTTPS 提供服务 / 响应带 HSTS 头
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-describe('站点经 HTTPS 在公开域名提供服务 / 响应带 HSTS 头', () => {
+describe('站点经 HTTPS 提供服务 / 响应带 HSTS 头', () => {
   beforeEach(() => {
     vi.resetModules()
     vi.unstubAllEnvs()

@@ -8,15 +8,14 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 用法：deploy/deploy.sh <命令>
-  all             基础设施 → 密钥 → 发布 → 状态（可重复运行）
+  all             基础设施 → 发布 → 状态（可重复运行）
   infra           只部署基础设施（base 栈：ALB 接入、证书、目标组、执行角色、预算）
-  secrets         只上传密钥（auth-service-key）
   release [--tag <标签>]
                   构建镜像并发布到 ECS
   rollback <标签> 回滚到 ECR 仓库中已有的指定镜像标签
   restart         不换镜像，滚动重启服务
   status          查看当前部署状态
-  smoke [地址]    发布后自动冒烟检查（7 项匿名检查；默认地址 https://blog.curryxu.com）
+  smoke [地址]    发布后自动冒烟检查（6 项匿名检查；默认地址 https://blog.curryxu.com）
   ci-role         部署 GitHub OIDC CI 角色栈（由管理员手动运行）
 EOF
 }
@@ -25,9 +24,8 @@ main() {
   case "${1:-}" in
     all)
       load_config
-      log "全量部署：infra → secrets → release → status → smoke"
+      log "全量部署：infra → release → status → smoke"
       bash "$DEPLOY_DIR/infra.sh"
-      bash "$DEPLOY_DIR/secrets.sh"
       bash "$DEPLOY_DIR/release.sh"
       bash "$DEPLOY_DIR/status.sh"
       if [ -z "${SKIP_SMOKE:-}" ]; then
@@ -39,9 +37,6 @@ main() {
       ;;
     infra)
       exec bash "$DEPLOY_DIR/infra.sh"
-      ;;
-    secrets)
-      exec bash "$DEPLOY_DIR/secrets.sh"
       ;;
     release)
       shift

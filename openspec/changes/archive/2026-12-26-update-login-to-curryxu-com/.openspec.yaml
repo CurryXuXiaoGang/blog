@@ -1,0 +1,4 @@
+schema: team-sdd
+created: 2026-12-25
+x-baseline-rev: ad4c8a4
+retire_capabilities: true

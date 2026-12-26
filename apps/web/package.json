@@ -14,14 +14,12 @@
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "stub:auth": "node src/testing/auth-stub/cli.ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "next": "^16.5.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "sanitize-html": "^2.19.0"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
@@ -33,7 +31,6 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@types/sanitize-html": "^2.16.2",
     "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.2",
