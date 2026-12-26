@@ -50,7 +50,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: site-deployment / 接入共用负载均衡不影响「我的秘书」/ 接入后监听器的默认转发与已有配置不变；已有配置被改动时部署失败且不泄露条件值
 - Files: Modify `deploy/lib/common.sh`、`deploy/infra.sh`、`deploy/status.sh`、`deploy/tests/run.sh`、`deploy/tests/assert_queries.py`、`deploy/README.md`
 - Interfaces:
-  - `listener_snapshot`：多行。第 1 行 `default<TAB><to_string(Listeners[0].DefaultActions)>`，第 2 行 `certs<TAB><数量>`，其余每条规则 `<RuleArn><TAB><to_string([Priority,Conditions,Actions,Transforms])>`。任一 `aws` 调用失败返回非 0。结果只放在 shell 变量里。
+  - `listener_snapshot`：多行。第 1 行 `default<TAB><to_string(Listeners[0].DefaultActions)>`，每张证书一行 `cert<TAB><ARN><TAB><IsDefault>`（评审后改），其余每条规则 `<RuleArn><TAB><to_string([Priority,Conditions,Actions,Transforms])>`。任一 `aws` 调用失败返回非 0。结果只放在 shell 变量里。
   - `listener_summary`：一行 `default=<类型>:<目标组 ARN 或状态码> certs=<n> rules=<m>`，供 `status.sh`。
 - RED（`run.sh` 与 `assert_queries.py`）:
   - 部署后默认动作不同 → 退出非 0，含 `aws elbv2 delete-rule`。
