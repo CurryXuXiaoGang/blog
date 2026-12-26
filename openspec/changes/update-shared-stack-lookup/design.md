@@ -18,6 +18,9 @@
 - **D5 合并会触发发布，接受，不改工作流** —— 备选：把函数挪出 `deploy/lib/`（`common.sh` 仍要删旧代码，照样触发）；给触发路径加排除（削弱发布保护）—— Agent 自定。
 - **D6 在 Orca 已建的 worktree 里开分支 `feature/update-shared-stack-lookup`，不另建 `.worktrees/`** —— Agent 自定。
 - **D7 G1 按 owner 2026-12-26 批准整个方案处理；本目录的文件 owner 未逐个阅读** —— 人确认（任务说明）。
+- **D8 `plan.md` 的 G1 确认按 D7 同一条批准处理，owner 未阅读** —— 人确认（任务说明）。
+- **D9 jmespath 用 1.1.0，只在 `deploy-check` 里由 `uv run --with` 临时装，不进项目依赖（MIT）** —— Agent 自定。
+- **D10 快照连规则的 `Transforms` 一起比** —— 备选：只比条件与动作 —— 改写请求地址同样会改变秘书的访问 —— Agent 自定。
 
 ## Baseline Compliance
 
