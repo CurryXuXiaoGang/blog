@@ -4,6 +4,8 @@
 
 见 proposal.md。现状：`content` 模块不存在，`api_v1` 为空路由组；站点首页是静态的标题与简介；线上 api、`/api/v1` 转发、`API_INTERNAL_URL`、发布时迁移与 PostgreSQL 16 由 `add-backend-runtime` 提供（按它 2026-12-27 尚未批准的规划写）：转发是 `next.config.ts` 的 rewrites，目标在构建时固化；回滚不跑迁移、不降库；迁移停在 0005。
 
+线上情况（协调方 2026-12-27 只读核对）：共用数据库是 PostgreSQL 16.16，连接数与存储余量充足，共用栈已有告警；`www.curryxu.com` 不提供服务，主站只绑 `curryxu.com`，无需处理 `www`；curryxu.com 现行内容安全策略的 `connect-src` 只允许同源，须放行博客地址（协调方转告对方）。博客库是否为空查不到，以首次迁移为准；账号能否建表同样由 `add-backend-runtime` 首次发布的迁移先行验证（它的迁移链会建表）。
+
 Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 308；流式响应一旦开始状态码固定为 200，要真 404 应在 `proxy.ts` 里先判断；`trailingSlash` 默认把带斜杠的地址跳走，`skipTrailingSlashRedirect` 可关掉后自己处理；动态渲染页面自带 `Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate`。
 
 ## Goals / Non-Goals
@@ -31,7 +33,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 - 时间为 ISO 8601 UTC，展示按 `Asia/Shanghai`。
 - 没有文章时 `items` 为 `[]`；请求失败时对方自行隐藏该区块。
 - 对方不要把结果另存（localStorage、Service Worker 等），否则下线的文章会超出 D16 的时间。
-- 依赖（不在本 change 做）：curryxu 仓库的内容安全策略 `connect-src` 要放行 `https://blog.curryxu.com`。
+- 依赖（不在本 change 做）：curryxu 仓库的内容安全策略 `connect-src` 要放行 `https://blog.curryxu.com`，放行前浏览器会拦下请求。
 - 本地联调：博客侧运行 `CORS_ALLOW_ORIGIN=http://localhost:5174 PUBLIC_SITE_URL=http://localhost:3000 make dev`，主页请求 `http://localhost:8000/api/v1/posts?page_size=3`。
 
 **D6 地址、301 与 404 全部在 `proxy.ts`。** 开 `skipTrailingSlashRedirect`，proxy 匹配除 `_next/` 与 `/healthz` 外的路径：
@@ -67,9 +69,10 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 **D9 阅读时长由后端算**，规则见 post-reading spec，不入库。更新日期仅当它在上海时区晚于发布日期时显示。——来源：Agent 自定。
 
-**D10 版式。** 首页保留标题区（h1 与一句简介）通栏在上，样图右侧作者卡片并入其中，下面是「最新文章」单栏列表，每页 10 篇。——备选：完全照样图（h1 移入侧卡片，须先改 `site-shell` 规格）——来源：Agent 自定（协调）。**需主人决定。**
+**D10 首页版式照样图。** 一级标题在左上角，与站名左对齐。视口 ≥1024px 两栏：左「最新文章」列表卡片，右作者卡片（名字加简介）；更窄单栏，依次为标题、作者卡片、列表卡片。只写一份标记，DOM 顺序为标题、作者卡片（简介）、列表，用网格把作者卡片放到右列。两张卡片用 `surface` 底、`border` 边线、`radius-md`，无阴影，左边缘与站名对齐；空状态与读取失败文案在列表卡片里。作者名字不用 `<p>`，简介仍是 `main` 里第一个 `<p>`。每页 10 篇。与 `site-shell` 现有规格无冲突（它只规定一级标题对齐与页面边距）。——备选：单栏通栏（本规划原方案）——来源：人确认（主人批准的样图，协调方转达）——依据：docs/baseline/design.md §4、§8。
+实现细节（Agent 自定）：右列宽度用新令牌 `--aside-width: 16rem`，列表占其余宽度；文章标题链接保持全站正文链接样式（下划线、链接色），与样图的黑字标题不同，因为 `site-shell`「链接可辨识」要求如此。
 
-**D11 文章页左对齐而非居中。** 正文栏最宽 `42rem`（新增令牌 `--reading-max`），靠左与页眉站名对齐；≥1024px 目录在其右侧，更窄用默认收起的 `<details>`（两份标记按断点隐藏其一，不用脚本）。——**偏离基线：docs/baseline/design.md §4「阅读栏居中」**：现有 `site-shell` 规格要求每个页面正文与页眉左对齐，两者冲突时按规格。——来源：Agent 自定。**需主人决定。**
+**D11 文章页左对齐而非居中。** 正文栏最宽 `42rem`（新增令牌 `--reading-max`），靠左与页眉站名对齐；正文不加卡片底；≥1024px 目录在其右侧的卡片里（宽 `--aside-width`），更窄用默认收起、带边框的 `<details>`（两份标记按断点隐藏其一，不用脚本）。——**偏离基线：docs/baseline/design.md §4「阅读栏居中」**：现有 `site-shell` 规格要求每个页面正文与页眉左对齐，样图也是左对齐。——来源：人确认（主人批准的样图，协调方转达）。
 
 **D12 正文里的图片不写宽高**：Markdown 不带尺寸，只加懒加载与 `max-width: 100%`，外链图片照常显示。——**偏离基线：docs/baseline/design.md §5「图片写明宽高」**，由以后的 `media` 能力解决；本期没有写入途径，线上无图。——来源：Agent 自定。
 
@@ -127,8 +130,9 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | arch.md §6 Lighthouse、LCP | 服务端渲染、无字体与大脚本；仓库尚无 Lighthouse CI | 基线工具未落地，记入 Open Questions |
 | arch.md §7 消毒 | D8 | 否 |
 | arch.md §7 CORS | D5 | **偏离**，D5 |
-| design.md §2 令牌 | 不写死色值字号；仅增 `--reading-max` | 否 |
+| design.md §2 令牌 | 不写死色值字号；仅增 `--reading-max`、`--aside-width` | 否 |
 | design.md §4 阅读栏 | 宽 42rem 但左对齐 | **偏离**，D11 |
+| design.md §4 圆角与层级 | 首页卡片与目录用 `surface`、`border`、`radius-md`，无阴影 | 否 |
 | design.md §5 图片宽高 | 懒加载、限宽 | **偏离**，D12 |
 | design.md §5 目录、代码块、分页、卡片 | 按 specs；文章卡片无标签（二期） | 否 |
 | design.md §6–§8 状态、可访问性、响应式 | 空、错误、404 状态码一致；axe；320px | 否 |
@@ -143,6 +147,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 - [Next 改写状态码或相对 Location 行为与文档不符] → e2e 先写失败测试；退路见 D6。
 - [`add-backend-runtime` 的实现与其规划不一致] → 实施第一步核对，不一致先更新本 change 的产物。
 - [回滚到接入后端之前的版本时没有 api] → 那个版本的首页本来就是静态页，不受影响。
+- [curryxu.com 放行内容安全策略之前读不到列表] → 协调方转告对方；不挡本 change 发布。
 - [highlight.js 增大站点镜像、渲染占 CPU] → 现有镜像资源检查（512 MB）继续把关。
 - [超长正文每次请求都渲染] → 单作者低流量，可接受。
 - [外链图片向第三方暴露读者 IP] → 仅作者能写正文；`media` 能力落地后改为本站图片。
@@ -158,16 +163,12 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | 后端单元 | 阅读时长（中英混合、极短与空）；来源配置的校验（拒绝 `*`） |
 | 后端集成（真实 PostgreSQL） | post-content 全部场景（对外页面部分见 e2e）；两个接口的字段（含 `url`、`coverImageUrl`）、分页、空列表、参数错误、缓存与 304、下线即时生效、CORS 头（含换来源、带 Cookie）、301 与 404、405；迁移升级与 `alembic check` |
 | 前端单元与组件 | 列表项与日期时区、分页链接、空状态与读取失败文案、Markdown（GFM、标题降级、消毒）、目录数量、上下篇文案、复制成功与失败、proxy 的分支判断 |
-| 端到端（库里插数据） | 首页排序与分页与 404、草稿下线不可见、301 与 404 状态码（含爬虫 UA）、`/healthz` 与 `/login/`、503 与重试、目录断点、剪贴板、320px、axe 双主题、脚本体积、经站点转发的 CORS 头 |
+| 端到端（库里插数据） | 首页版式（1280 与 1024px 两栏、1023 与 375px 单栏、对齐、卡片样式、阅读顺序）、首页排序与分页与 404、草稿下线不可见、301 与 404 状态码（含爬虫 UA）、`/healthz` 与 `/login/`、503 与重试、目录断点、剪贴板、320px、axe 双主题、脚本体积、经站点转发的 CORS 头 |
 | 产物检查 | `make api-contract`；模板断言 api 的 `CORS_ALLOW_ORIGIN`；站点镜像检查增加「跳转 Location 不含内部主机名」 |
 
 测试名包含 Requirement 或 Scenario 名称。
 
 ## Open Questions
 
-- `add-backend-runtime` 的 `site-deployment` delta 在需求正文写了「页面内容与接入后端前相同」，归档后与本 change 的首页改动矛盾；建议它归档前删去这句（本 change 不改该能力）。
-- 它的 Open Questions（`blog_app` 是否有建表权限、库是否为空）同样决定本次迁移能否成功。
 - 线上 ALB 是否原样传递 `Origin`、`If-None-Match`、`ETag`：上线后用冒烟请求确认。
-- curryxu.com 的内容安全策略改动何时上线。
-- curryxu.com 首页是否也会从 `www` 子域打开且不跳转：会的话那个来源读不到列表（现在只放行一个来源）。
 - arch.md §5、§6 的 Lighthouse CI 尚未落地，由哪个 change 引入。

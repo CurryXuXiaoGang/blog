@@ -32,7 +32,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 1. 标题、摘要含超长无空格字符串或 `<`、`&`：按纯文本换行显示，不撑破页面（Task 4、8）。
 2. 两个同名标题、纯中文标题：锚点唯一，目录每项跳到各自位置（Task 6、7）。
 3. GFM 脚注与页内锚点在消毒后仍能跳转（Task 6）。
-4. `/posts/%2e%2e/`、含 `%2F` 或超长 slug：404，且不向接口发请求（Task 5）。
+4. 含 `%2F`、大写、下划线或超长的 slug：404，且不向接口发请求（Task 5）。
 5. 两篇发布时间完全相同：分页与上下篇顺序稳定、不重不漏（Task 2、3）。
 
 ## Tasks
@@ -50,7 +50,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 **Interfaces:**
 - Produces: `PostStatus(StrEnum)` = `draft | published | unpublished`；`Post(id: uuid, title, summary, body_markdown, status, published_at: datetime | None, created_at, updated_at)`；`PostSlug(slug: str pk, post_id: uuid, is_current: bool, created_at, updated_at)`。
 
-- [ ] **Step 1: 核对前置。** 先把 main 合入本分支。Run: `git log main --oneline | grep -i backend-runtime; grep -n "api/v1" apps/web/next.config.ts; grep -n "接口契约里没有账号接口" -r openspec/specs/integration-curryxu/; ls apps/api/alembic/versions`。Expected: 三处都有输出、head 为 0005。任一不符就停下，用 `/openspec-update-change` 修订后再继续。
+- [ ] **Step 1: 核对前置。** 先把 main 合入本分支。Run: `git log main --oneline | grep -i backend-runtime; grep -n "api/v1" apps/web/next.config.ts; grep -n "没有任何以 /api/v1/auth" -r openspec/specs/integration-curryxu/; grep -n "APP_ENV" deploy/cfn/app.yaml; ls apps/api/alembic/versions`。Expected: 前四条都有输出（`app.yaml` 里已有 api 容器）、head 为 0005。任一不符就停下，用 `/openspec-update-change` 修订后再继续。
 - [ ] **Step 2: RED。** 测试：`test_写入一篇完整的已发布文章`；`test_不合法的状态或缺失字段被拒绝`（`hidden`、空标题、空摘要、published 无 `published_at`，各抛 `IntegrityError`，`count(posts)==0`）；`test_换过slug后保留旧值`；`test_别的文章不能占用用过的slug`（`gone`、`older` 各抛错；删除与改名 slug 行也抛错）；`test_格式不合法被拒绝`（`Hello`、`a_b`、`a b`、`"a"*101`）；`test_修改正文只更新更新时间`；`test_改动首次发布时间被拒绝`（改为 T2、置 NULL）。Run: `cd apps/api && uv run pytest tests/integration/test_post_schema.py`。Expected: FAIL（`app.content` 不存在）。
 - [ ] **Step 3: GREEN。** 模型用现有 `Base` 与 `TimestampMixin`。约束：`status in (...)`、`title <> ''`、`summary <> ''`、`status = 'draft' or published_at is not null`、`slug ~ '^[a-z0-9-]{1,100}$'`；`post_id` 索引；部分唯一索引 `(post_id) where is_current`；索引 `(published_at, id) where status='published'`。迁移里建两个 `BEFORE` 触发器：`posts` 拒绝改动非空 `published_at`；`post_slugs` 拒绝 DELETE 及改 `slug`、`post_id`。`downgrade` 删两表与函数。
 - [ ] **Step 4: 改既有断言。** 迁移测试里断言「升级后只有 alembic_version」改为「四张账号表不存在」（若前置 change 已改则无需动）。
@@ -93,21 +93,21 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 4: 首页列表
 
-- OpenSpec tasks: 2.1
-- Proves: post-listing / 首页最新文章列表、首页分页、空状态与读取失败、首页手机宽度与可访问性
+- OpenSpec tasks: 2.1、2.2
+- Proves: post-listing / 首页最新文章列表、首页版式、首页分页、空状态与读取失败、首页手机宽度与可访问性
 
 **Files:**
-- Create: `apps/web/src/features/post-listing/{index.ts,PostList.tsx,Pagination.tsx,PostList.module.css}`、`apps/web/src/lib/{api.ts,dates.ts}`、`apps/web/e2e/{seed.ts,post-listing.spec.ts}`
-- Modify: `apps/web/src/app/page.tsx`、`page.test.tsx`、`e2e/public-pages.spec.ts`、`scripts/e2e.sh`（给 `next start` 导出 `API_INTERNAL_URL`，若前置 change 未导出）
+- Create: `apps/web/src/features/post-listing/{index.ts,PostList.tsx,Pagination.tsx,AuthorCard.tsx,HomeLayout.module.css,PostList.module.css}`、`apps/web/src/lib/{api.ts,dates.ts}`、`apps/web/e2e/{seed.ts,post-listing.spec.ts}`
+- Modify: `apps/web/src/styles/tokens.css`、`apps/web/src/app/page.tsx`、`page.test.tsx`、`e2e/public-pages.spec.ts`、`scripts/e2e.sh`（给 `next start` 导出 `API_INTERNAL_URL`，若前置 change 未导出）
 
 **Interfaces:**
 - Consumes: `listPosts`。
-- Produces: `lib/api.ts`: `apiOptions(): { baseUrl: string; cache: 'no-store'; signal: AbortSignal }`（`process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8000'`，超时 3000 ms）；`lib/dates.ts`: `formatDate(iso: string): string`（Asia/Shanghai，`YYYY-MM-DD`）；`e2e/seed.ts`: `seedPosts(posts: SeedPost[]): void`、`clearPosts(): void`（经 `E2E_COMPOSE_*` 调 `docker compose exec postgres psql`，字符串用 `psql -v` 变量传入）。
+- Produces: `lib/api.ts`: `apiOptions(): { baseUrl: string; cache: 'no-store'; signal: AbortSignal }`（`process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8000'`，超时 3000 ms）；`lib/dates.ts`: `formatDate(iso: string): string`（Asia/Shanghai，`YYYY-MM-DD`）；`e2e/seed.ts`: `seedPosts(posts: SeedPost[]): void`、`clearPosts(): void`（经 `E2E_COMPOSE_*` 调 `docker compose exec -T postgres psql`，SQL 经 stdin 传入，字符串用 `psql -v` 变量与 `:'name'` 引用）。`clearPosts` 必须用 `TRUNCATE post_slugs, posts`：`DELETE` 会被禁删 slug 的触发器拒绝。每个插数据的用例结束时清库，其他 e2e 按空库断言。
 
-- [ ] **Step 1: RED（Vitest）。** 项含唯一链接 `/posts/<slug>/`（普通 `<a>`，分页链接同样，不用 `next/link`）、摘要、`约 6 分钟读完`；`formatDate('2026-12-26T17:00:00Z') === '2026-12-27'`；`total=0` 显示「还没有文章」且无分页；取数失败显示「文章暂时读不出来，请稍后重试」与指向 `/` 的「重试」；分页链接 `/?page=2`。更新旧的 h1 测试为异步页面。
-- [ ] **Step 2: RED（e2e）。** 倒序三篇且不含草稿与下线文章；11 篇时第二页 1 篇；`?page=3|0|abc` 状态 404；只有草稿显示空状态；320px 配 80 字符无空格标题与含 `<b>&` 的标题无横向滚动、按文本显示；axe 浅深两色、有无文章。读取失败场景：在 spec 里 `docker compose stop api`，结束后 `start`。
-- [ ] **Step 3: GREEN。** `page.tsx` 为 async 服务端组件，读 `searchParams.page`，只接受 `^[1-9][0-9]*$`，超出 `ceil(total/10)`（total 为 0 时上限 1）调 `notFound()`；不加 `loading.js`。h1 与简介原样保留，下接 `<h2>最新文章</h2>`。在 `tokens.css` 新增 `--reading-max: 42rem`，列表用它限宽、靠左。删去 `public-pages.spec.ts` 里对首页 `Cache-Control` 的两条断言（design D7）。
-- [ ] **Step 4: Verify。** `make check`；`make e2e E2E_ARGS="e2e/post-listing.spec.ts e2e/layout.spec.ts e2e/public-pages.spec.ts"` 全部通过。勾 2.1，提交。
+- [ ] **Step 1: RED（Vitest）。** 项含唯一链接 `/posts/<slug>/`（普通 `<a>`，分页链接同样，不用 `next/link`）、摘要、`约 6 分钟读完`；`formatDate('2026-12-26T17:00:00Z') === '2026-12-27'`；`total=0` 显示「还没有文章」且无分页；取数失败显示「文章暂时读不出来，请稍后重试」与指向 `/` 的「重试」；分页链接 `/?page=2`。页面 DOM 顺序为 h1、作者卡片（名字不是 `<p>`，简介是第一个 `<p>`）、列表卡片；空状态与失败文案在列表卡片内。更新旧的 h1 测试为异步页面。
+- [ ] **Step 2: RED（e2e）。** 倒序三篇且不含草稿与下线文章；11 篇时第二页 1 篇；`?page=3|0|abc` 状态 404；只有草稿显示空状态；320px 配 80 字符无空格标题与含 `<b>&` 的标题无横向滚动、按文本显示；axe 浅深两色、有无文章。读取失败场景：在 spec 里 `docker compose stop api`，结束后 `up -d --wait api`。版式按「首页版式」四个场景断言：1280 与 1024px 作者卡片在列表卡片右侧且上缘对齐，1023 与 375px 自上而下 h1、作者卡片、列表卡片；h1 与卡片左缘和站名相差 ≤1px；浅深色下卡片背景、边线、圆角、无阴影。另有一条经站点域名的跨站用例：带 `Origin: https://curryxu.com` 请求站点的 `/api/v1/posts?page_size=3`，响应带同值的 `Access-Control-Allow-Origin` 与 ETag。
+- [ ] **Step 3: GREEN。** `page.tsx` 为 async 服务端组件，读 `searchParams.page`，只接受 `^[1-9][0-9]*$`，超出 `ceil(total/10)`（total 为 0 时上限 1）调 `notFound()`；不加 `loading.js`。h1 与简介文字原样保留。一份标记，DOM 顺序：`h1`、作者卡片（`<div>` 名字「curry」加 `<p>` 简介）、列表卡片（`<section>` 含 `<h2>最新文章</h2>`、列表或状态文案、分页）。`tokens.css` 新增 `--aside-width: 16rem`；≥1024px 用网格 `minmax(0,1fr) var(--aside-width)`，h1 跨两列，作者卡片放第 2 列、列表第 1 列，同一行、顶端对齐；更窄单列按 DOM 顺序。卡片：`--surface` 底、`1px solid var(--border)`、`--radius-md`、无阴影；字重只用 400、600。标题链接沿用全局链接样式（下划线、`--accent-text`）。删去 `public-pages.spec.ts` 里对首页 `Cache-Control` 的两条断言（design D7）。`public-pages.spec.ts` 比较带与不带 Cookie 的整页文本：动态渲染后若只因框架生成的内容而不逐字节相同，改为比较正文文字与链接（与 `integration-curryxu` 场景一致），不得放宽 Cookie 断言。
+- [ ] **Step 4: Verify。** `make check`；`make e2e E2E_ARGS="e2e/post-listing.spec.ts e2e/layout.spec.ts e2e/public-pages.spec.ts e2e/site-shell.spec.ts"` 全部通过。勾 2.1、2.2，提交。
 
 ### Task 5: proxy：301、404、503
 
@@ -122,7 +122,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Consumes: `getPost`、`apiOptions()`。
 - Produces: `proxy(request: NextRequest): Promise<NextResponse>`；`config.matcher = ['/((?!_next/|healthz$).*)']`；`next.config` 加 `skipTrailingSlashRedirect: true`。
 
-- [ ] **Step 1: RED。** 单测按 design D6 逐分支断言状态与 `Location`，非法 slug（`A_B`、`%2e%2e`、`a%2Fb`、101 字符）时 `getPost` 调用 0 次。e2e（`maxRedirects: 0`）：a→b→c 后 `/posts/a/?from=x` 301 到 `/posts/c/?from=x`、`/posts/b` 301；草稿、下线、不存在在浏览器与 `facebookexternalhit` UA 下都是 404 且 h1「页面不存在」、无 `Location`；文章地址的 301 带 `Cache-Control: no-cache`；`/healthz` 200；`/login/` 308 到 `/login`；`/api/v1/posts/` 的 `Location` 不含 `127.0.0.1`；停 api 时 503 带提示与指向当前地址的「重试」，启动后点击得 200。Expected: FAIL。
+- [ ] **Step 1: RED。** 单测按 design D6 逐分支断言状态与 `Location`，非法 slug（`A_B`、`a%2Fb`、101 字符）时 `getPost` 调用 0 次。e2e（`maxRedirects: 0`）：a→b→c 后 `/posts/a/?from=x` 301 到 `/posts/c/?from=x`、`/posts/b` 301；草稿、下线、不存在在浏览器与 `facebookexternalhit` UA 下都是 404 且 h1「页面不存在」、无 `Location`；文章地址的 301 带 `Cache-Control: no-cache`；`/healthz` 200；`/login/` 308 到 `/login`；`/api/v1/posts/` 的 `Location` 不含 `127.0.0.1`；停 api 时 503 带提示与指向当前地址的「重试」，启动后点击得 200。Expected: FAIL。
 - [ ] **Step 2: GREEN。** 按 D6。`getPost({...apiOptions(), path:{slug}, redirect:'manual'})`。404：`NextResponse.rewrite(new URL('/_post-not-found', request.url), {status: 404})`；503：`NextResponse.rewrite(request.nextUrl, {status: 503})`。`Location` 由 `request.nextUrl` 构造，e2e 断言解析后主机等于请求主机。301 响应加 `Cache-Control: no-cache`。页面对 API 404 调 `notFound()`，其他错误就地显示提示。
 - [ ] **Step 3:** 若 rewrite 的 `status` 实测不生效，改为 proxy 直接返回同文案的最小 HTML，并在 verification.md 记录。
 - [ ] **Step 4: Verify。** `make check`；`make e2e E2E_ARGS="e2e/post-address.spec.ts e2e/public-pages.spec.ts e2e/not-found.spec.ts"` 通过。勾 3.1，提交。
@@ -151,14 +151,14 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 **Files:**
 - Create: `apps/web/src/features/post-reading/{Article.tsx,Toc.tsx,PostNav.tsx,CopyButton.tsx,post.module.css,Article.test.tsx,CopyButton.test.tsx}`、`apps/web/e2e/post-reading.spec.ts`
-- Modify: Task 5 的 `page.tsx`、`CodeBlock.tsx`、`index.ts`
+- Modify: Task 5 的 `page.tsx`、`CodeBlock.tsx`、`index.ts`、`apps/web/src/styles/tokens.css`
 
 **Interfaces:**
 - Consumes: `renderMarkdown`、`getPost`、`formatDate`。
 - Produces: `Article({ post: PostDetail })`；`CopyButton({ code: string })`（唯一 `'use client'` 组件）。
 
-- [ ] **Step 1: RED。** 头部文案「发布 …」「更新 …」仅当上海日期更晚；`generateMetadata` 标题含文章标题；`toc.length >= 3` 才渲染目录；上下篇两端文案；复制成功「已复制」（`aria-live`）、`writeText` 拒绝时「复制失败」。e2e：剪贴板内容等于原文两行；1280px 目录在正文右侧、375px 默认收起且点第 2 项跳到第 2 个标题；h1 左边缘与站名相差 ≤1px。
-- [ ] **Step 2: GREEN。** 取数函数用 React `cache` 供页面与 `generateMetadata` 共用。目录两份标记（`<details>` 与侧栏 `nav`），1024px 断点 `display: none` 互斥。高亮类名映射到现有令牌（D8）；代码块 `overflow-x: auto`、不换行、`tabIndex=0`。文章链接用 `<a>`。
+- [ ] **Step 1: RED。** 头部文案「发布 …」「更新 …」仅当上海日期更晚；`generateMetadata` 标题含文章标题；`toc.length >= 3` 才渲染目录；上下篇两端文案；复制成功「已复制」（`aria-live`）、`writeText` 拒绝时「复制失败」。e2e：剪贴板内容等于原文两行；1280px 目录在正文右侧、375px 默认收起且点第 2 项跳到第 2 个标题；h1 与正文左边缘和站名相差 ≤1px，正文无背景与边框。
+- [ ] **Step 2: GREEN。** `tokens.css` 新增 `--reading-max: 42rem`；目录宽用 Task 4 的 `--aside-width`，侧栏与 `<details>` 用卡片样式（`--surface`、`--border`、`--radius-md`），正文不加卡片底。 取数函数用 React `cache` 供页面与 `generateMetadata` 共用。目录两份标记（`<details>` 与侧栏 `nav`），1024px 断点 `display: none` 互斥。高亮类名映射到现有令牌（D8）；代码块 `overflow-x: auto`、不换行、`tabIndex=0`。文章链接用 `<a>`。
 - [ ] **Step 3: Verify。** `make check`；`make e2e E2E_ARGS="e2e/post-reading.spec.ts"` 通过。勾 3.3，提交。
 
 ### Task 8: 手机宽度、无障碍、脚本体积与截图
@@ -196,6 +196,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.3 | 3 |
 | 1.4 | 2 |
 | 2.1 | 4 |
+| 2.2 | 4 |
 | 3.1 | 5 |
 | 3.2 | 6 |
 | 3.3 | 7 |
