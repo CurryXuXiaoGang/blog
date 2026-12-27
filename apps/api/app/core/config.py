@@ -3,16 +3,58 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
     app_env: Literal["local", "production"] = "production"
-    database_url: str
+    # database: the split DB_* variables when DB_HOST is set, otherwise DATABASE_URL
+    database_url: str | None = None
+    db_host: str | None = None
+    db_port: int = 5432
+    db_name: str | None = None
+    db_user: str | None = None
+    db_password: SecretStr | None = None
+    db_sslmode: str = "verify-full"
+    db_sslrootcert: str = "/app/certs/rds-ap-southeast-1-bundle.pem"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
     # do not read .env files; configuration comes only from environment variables
-    model_config = SettingsConfigDict(env_file=None)
+    # hide_input_in_errors keeps the password out of startup validation errors
+    model_config = SettingsConfigDict(env_file=None, hide_input_in_errors=True)
+
+    @model_validator(mode="after")
+    def _check_database_config(self) -> Settings:
+        if self.db_host:
+            required = {
+                "DB_NAME": self.db_name,
+                "DB_USER": self.db_user,
+                "DB_PASSWORD": self.db_password,
+            }
+            missing = [name for name, value in required.items() if not value]
+            if missing:
+                raise ValueError(f"DB_HOST is set but missing: {', '.join(missing)}")
+        elif not self.database_url:
+            raise ValueError("database is not configured: set DB_HOST or DATABASE_URL")
+        return self
+
+    def sqlalchemy_url(self) -> str:
+        """Database URL including the password; never log it."""
+        if not self.db_host:
+            assert self.database_url  # guaranteed by _check_database_config
+            return self.database_url
+        assert self.db_password  # guaranteed by _check_database_config
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.db_user,
+            password=self.db_password.get_secret_value(),
+            host=self.db_host,
+            port=self.db_port,
+            database=self.db_name,
+            query={"sslmode": self.db_sslmode, "sslrootcert": self.db_sslrootcert},
+        ).render_as_string(hide_password=False)
 
     @property
     def is_production(self) -> bool:

@@ -52,9 +52,22 @@ def _list_tables(db_url: str) -> list[str]:
     return asyncio.run(_run())
 
 
+def _versions(db_url: str) -> list[str]:
+    async def _run() -> list[str]:
+        engine = create_async_engine(db_url)
+        async with engine.connect() as conn:
+            result = await conn.execute(text("SELECT version_num FROM alembic_version"))
+            rows = [str(row[0]) for row in result.fetchall()]
+        await engine.dispose()
+        return rows
+
+    return asyncio.run(_run())
+
+
 def test_博客数据库不保存账号数据__新库升级后没有账号表(postgres_url: str) -> None:
-    """After upgrading a fresh database to head, only alembic_version exists (no account tables)."""
+    """After upgrading a fresh database to head, there are no account tables."""
     from alembic.config import Config
+    from alembic.script import ScriptDirectory
 
     from alembic import command
 
@@ -66,9 +79,10 @@ def test_博客数据库不保存账号数据__新库升级后没有账号表(po
         cfg.set_main_option("sqlalchemy.url", temp_url)
         command.upgrade(cfg, "head")
         tables = _list_tables(temp_url)
-        assert tables == ["alembic_version"], (
-            f"Expected only ['alembic_version'], got {sorted(tables)}"
-        )
+        assert not _ACCOUNT_TABLES & set(tables), f"Account tables present: {sorted(tables)}"
+
+        expected_head = ScriptDirectory.from_config(cfg).get_current_head()
+        assert _versions(temp_url) == [expected_head]
     finally:
         _drop_db(admin_url, dbname)
 
@@ -131,18 +145,8 @@ def test_博客数据库不保存账号数据__旧库升级后账号表被删除
                 f"Account table '{account_table}' still present after upgrade to head"
             )
 
-        async def _check_version() -> str:
-            engine = create_async_engine(temp_url)
-            async with engine.connect() as conn:
-                result = await conn.execute(text("SELECT version_num FROM alembic_version"))
-                rows = [str(row[0]) for row in result.fetchall()]
-            await engine.dispose()
-            assert len(rows) == 1
-            return rows[0]
-
-        version = asyncio.run(_check_version())
         expected_head = ScriptDirectory.from_config(cfg).get_current_head()
-        assert version == expected_head, f"Expected {expected_head}, got {version}"
+        assert _versions(temp_url) == [expected_head]
     finally:
         _drop_db(admin_url, dbname)
 

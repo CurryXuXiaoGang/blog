@@ -16,7 +16,11 @@ from app.core.config import Settings
 def create_session_factory(settings: Settings) -> async_sessionmaker[AsyncSession]:
     # engine is lazy; connections are established on first use, not at factory creation
     # hide_parameters keeps bound values out of DBAPIError messages
-    engine = create_async_engine(settings.database_url, echo=False, hide_parameters=True)
+    # pool_pre_ping replaces pooled connections the server has closed (restart, failover, idle
+    # kill) instead of failing the first request that picks one up
+    engine = create_async_engine(
+        settings.sqlalchemy_url(), echo=False, hide_parameters=True, pool_pre_ping=True
+    )
     return async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
 

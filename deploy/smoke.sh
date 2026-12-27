@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # deploy/smoke.sh [基础地址]
-# 发布后自动冒烟检查：6 项匿名检查，输出「通过 <名称>」或「失败 <名称>：<原因>」。
+# 发布后自动冒烟检查：7 项匿名检查，输出「通过 <名称>」或「失败 <名称>：<原因>」。
 # 全部通过退出码 0；任一失败退出码 1。
 # 域名解析失败（curl 退出码 6）按 SMOKE_RETRY_INTERVAL 秒间隔重试，
 # 超过 SMOKE_RETRY_MAX_SECONDS 秒后输出「失败 dns：域名解析失败」并退出非 0。
@@ -158,6 +158,19 @@ elif [ "$_code" != "404" ]; then
   _fail_check "login-gone" "HTTP ${_code}（期望 404）"
 else
   _pass "login-gone"
+fi
+
+# ---------------------------------------------------------------- 7. api-readyz
+
+_rc=0
+_code="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' \
+  "${BASE_URL}/api/readyz" 2>/dev/null)" || _rc=$?
+if [ "$_rc" -ne 0 ]; then
+  _fail_check "api-readyz" "curl 退出码 ${_rc}"
+elif [ "$_code" != "200" ]; then
+  _fail_check "api-readyz" "HTTP ${_code}"
+else
+  _pass "api-readyz"
 fi
 
 # ---------------------------------------------------------------- 结果

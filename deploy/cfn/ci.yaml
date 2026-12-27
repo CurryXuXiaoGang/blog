@@ -48,8 +48,8 @@ Resources:
                   - ecr:GetAuthorizationToken
                 Resource: '*'
 
-              # 推送 curryxu-blog-web 仓库（限定具体仓库，不是账号内全部 ECR）
-              - Sid: EcrPushWebImage
+              # 推送站点与后端两个仓库（限定具体仓库，不是账号内全部 ECR）
+              - Sid: EcrPushImages
                 Effect: Allow
                 Action:
                   - ecr:BatchCheckLayerAvailability
@@ -62,17 +62,21 @@ Resources:
                   - ecr:DescribeImages
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/curryxu-blog-web'
+                  - !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/curryxu-blog-api'
 
-              # 对 app 栈执行变更集（不允许对 base 栈做任何写操作）
-              - Sid: CfnUpdateAppStack
+              # 对 app 栈与迁移栈执行变更集（不允许对 base 栈做任何写操作）
+              - Sid: CfnUpdateAppAndMigrateStacks
                 Effect: Allow
                 Action:
                   - cloudformation:CreateChangeSet
                   - cloudformation:ExecuteChangeSet
                   - cloudformation:DescribeChangeSet
                   - cloudformation:DeleteChangeSet
+                  # 部署都带 --tags；CI 第一次新建带标签的迁移栈时需要（协调者决定，2026-12-27，见待办 79）
+                  - cloudformation:TagResource
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-app/*'
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-migrate/*'
 
               # GetTemplateSummary 在 --template-body 模式下 resource 必须是 *（只读）
               - Sid: CfnGetTemplateSummary
@@ -81,7 +85,7 @@ Resources:
                   - cloudformation:GetTemplateSummary
                 Resource: '*'
 
-              # 只读查询两个栈的状态与输出（base 栈禁止写操作）
+              # 只读查询三个栈的状态与输出（base 栈禁止写操作）
               - Sid: CfnReadStacks
                 Effect: Allow
                 Action:
@@ -90,7 +94,16 @@ Resources:
                   - cloudformation:DescribeStackResources
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-app/*'
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-migrate/*'
                   - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-base/*'
+
+              # 迁移栈首次创建失败后停在 ROLLBACK_COMPLETE，发布脚本要先删掉它才能重建；别的栈不能删
+              - Sid: CfnDeleteMigrateStack
+                Effect: Allow
+                Action:
+                  - cloudformation:DeleteStack
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-migrate/*'
 
               # 任务定义的注册/注销/查询：这几个动作只能写 Resource: *，这里没有 Condition，
               # IAM 不限制任务定义的 family；可被用到的执行角色由下面的 PassRole 限定，
@@ -122,7 +135,7 @@ Resources:
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/mysecretary'
 
-              # CloudFormation 更新任务定义与服务时打标签（隐含权限）
+              # CloudFormation 更新任务定义与服务时打标签（隐含权限，含迁移任务定义）
               - Sid: EcsTagsForStackUpdate
                 Effect: Allow
                 Action:
@@ -132,6 +145,40 @@ Resources:
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/mysecretary/curryxu-blog-web'
                   - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/curryxu-blog-web:*'
+                  - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/curryxu-blog-migrate:*'
+
+              # 运行一次性数据库迁移任务：只能是迁移任务定义族，且只能在共用集群里
+              - Sid: EcsRunMigrateTask
+                Effect: Allow
+                Action:
+                  - ecs:RunTask
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/curryxu-blog-migrate:*'
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/mysecretary'
+
+              # 等迁移任务停止并读退出码
+              - Sid: EcsDescribeMigrateTask
+                Effect: Allow
+                Action:
+                  - ecs:DescribeTasks
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/mysecretary/*'
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/mysecretary'
+
+              # run-task --propagate-tags 给任务带上 Project 标签（计入预算）；只在 RunTask 时允许打
+              - Sid: EcsTagTaskOnRunTask
+                Effect: Allow
+                Action:
+                  - ecs:TagResource
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/mysecretary/*'
+                Condition:
+                  StringEquals:
+                    ecs:CreateAction: RunTask
 
               # 把 base 导出的执行角色传给 ECS（只能传给 ecs-tasks.amazonaws.com）
               - Sid: PassExecutionRoleToEcs

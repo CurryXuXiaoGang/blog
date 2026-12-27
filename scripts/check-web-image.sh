@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Proves: site-deployment / 五项镜像检查
-# Five checks:
+# Proves: site-deployment / 六项镜像检查
+# Six checks:
 #   ① docker build 成功且 Config.User = 10001
 #   ② 容器 /healthz 返回 200（不给任何认证配置也能启动）
 #   ③ 旧账号地址 /login 返回 404
 #   ④ 资源探测：512 MB / 0.25 CPU，10 路并发，共 200 请求，峰值内存 < 410 MB
 #   ⑤ 监听所有接口：容器主机名不是 0.0.0.0、HOSTNAME=0.0.0.0（任务定义显式声明的值）时，
 #      容器内自检命令退出码 0，容器外经映射端口 /healthz 返回 200
+#   ⑥ 转发：后端容器与站点容器共用网络、只监听 127.0.0.1，数据库连不上；
+#      站点把 /api/readyz 与 /api/v1/ 转给后端，首页与健康检查仍 200，停掉后端后首页仍 200
 #
 # Usage:   scripts/check-web-image.sh [IMAGE]
-# Env:     WEB_IMAGE_CHECK_PORT  default 3300（用到 PORT、PORT+1、PORT+2 三个端口）
+# Env:     WEB_IMAGE_CHECK_PORT  default 3300（用到 PORT 到 PORT+3 四个端口）
 
 set -euo pipefail
 
@@ -20,9 +22,13 @@ IMAGE="${1:-curryxu-web:local}"
 PORT="${WEB_IMAGE_CHECK_PORT:-3300}"
 PROBE_PORT=$((PORT + 1))
 LISTEN_PORT=$((PORT + 2))
+PROXY_PORT=$((PORT + 3))
+API_IMAGE="curryxu-api:local"
 CTR="cwi-main-$$"
 PROBE_CTR="cwi-probe-$$"
 LISTEN_CTR="cwi-listen-$$"
+PROXY_CTR="cwi-proxy-$$"
+API_CTR="cwi-api-$$"
 FAIL=0
 STATS_PID=""
 
@@ -30,6 +36,7 @@ TMP_BUILD="$(mktemp)"
 TMP_REQS="$(mktemp)"
 TMP_STATUS="$(mktemp)"
 TMP_STATS="$(mktemp)"
+TMP_BODY="$(mktemp)"
 
 # shellcheck disable=SC2329  # invoked via trap below
 cleanup() {
@@ -37,7 +44,10 @@ cleanup() {
   docker rm -f "$CTR" >/dev/null 2>&1 || true
   docker rm -f "$PROBE_CTR" >/dev/null 2>&1 || true
   docker rm -f "$LISTEN_CTR" >/dev/null 2>&1 || true
-  rm -f "$TMP_BUILD" "$TMP_REQS" "$TMP_STATUS" "$TMP_STATS"
+  # backend first: it lives in the site container's network namespace
+  docker rm -f "$API_CTR" >/dev/null 2>&1 || true
+  docker rm -f "$PROXY_CTR" >/dev/null 2>&1 || true
+  rm -f "$TMP_BUILD" "$TMP_REQS" "$TMP_STATUS" "$TMP_STATS" "$TMP_BODY"
 }
 trap cleanup EXIT INT TERM
 
@@ -252,5 +262,109 @@ else
 fi
 
 docker stop "$LISTEN_CTR" >/dev/null 2>&1 || true
+
+# ------------------------------------------------------------------
+# ⑥ Site forwards /api to the backend, as in the ECS task: both containers share
+# one network namespace and the backend listens on 127.0.0.1:8000 only. The
+# database is unreachable (nothing listens on port 1).
+# ------------------------------------------------------------------
+if ! docker build -t "$API_IMAGE" "$REPO_ROOT/apps/api" >"$TMP_BUILD" 2>&1; then
+  tail -10 "$TMP_BUILD" >&2
+  fail "⑥转发" "后端镜像 docker build 失败，详见上方输出"
+  exit 1
+fi
+
+docker run -d \
+  --name "$PROXY_CTR" \
+  -p "${PROXY_PORT}:3000" \
+  "$IMAGE" >/dev/null
+docker run -d \
+  --name "$API_CTR" \
+  --network "container:${PROXY_CTR}" \
+  -e "DATABASE_URL=postgresql+psycopg://curryxu:curryxu@127.0.0.1:1/curryxu" \
+  "$API_IMAGE" \
+  uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000 >/dev/null
+
+SITE="http://127.0.0.1:${PROXY_PORT}"
+API_CHECK="import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"
+
+# Sets STATUS and CTYPE; the body goes to TMP_BODY. STATUS is 000 when unreachable.
+site_get() {
+  : >"$TMP_BODY"
+  local out
+  out="$(curl -s -o "$TMP_BODY" --max-time 15 -w '%{http_code} %{content_type}' "${SITE}$1")" || true
+  STATUS="${out%% *}"
+  CTYPE="${out#* }"
+}
+
+is_problem() {
+  case "$CTYPE" in
+    application/problem+json*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+PROXY_WAITED=0
+PROXY_READY=0
+while [ "$PROXY_WAITED" -lt 30 ]; do
+  if curl -sf "${SITE}/healthz" >/dev/null 2>&1 \
+    && docker exec "$API_CTR" python -c "$API_CHECK" >/dev/null 2>&1; then
+    PROXY_READY=1
+    break
+  fi
+  sleep 1
+  PROXY_WAITED=$((PROXY_WAITED + 1))
+done
+
+if [ "$PROXY_READY" = "0" ]; then
+  docker logs "$API_CTR" 2>&1 | tail -10 >&2
+  fail "⑥转发" "站点与后端容器未在 30s 内就绪"
+else
+  CASE="⑥转发 数据库故障时站点仍可访问 / 就绪检查报告数据库不可用"
+  site_get /api/readyz
+  if [ "$STATUS" != "503" ] || ! is_problem; then
+    fail "$CASE" "/api/readyz HTTP ${STATUS} ${CTYPE}，期望 503 problem+json"
+  elif grep -qF '127.0.0.1' "$TMP_BODY"; then
+    fail "$CASE" "/api/readyz 正文含数据库地址"
+  else
+    pass "$CASE"
+  fi
+
+  CASE="⑥转发 博客后端经站点域名访问 / 接口路径由后端应答"
+  site_get /api/v1/x
+  if [ "$STATUS" = "404" ] && is_problem; then
+    pass "$CASE"
+  else
+    fail "$CASE" "/api/v1/x HTTP ${STATUS} ${CTYPE}，期望 404 problem+json"
+  fi
+
+  CASE="⑥转发 数据库故障时站点仍可访问 / 首页与存活检查仍返回 200"
+  site_get /
+  HOME_STATUS="$STATUS"
+  site_get /healthz
+  SITE_STATUS="$STATUS"
+  API_ALIVE=0
+  docker exec "$API_CTR" python -c "$API_CHECK" >/dev/null 2>&1 && API_ALIVE=1
+  if [ "$HOME_STATUS" = "200" ] && [ "$SITE_STATUS" = "200" ] && [ "$API_ALIVE" = "1" ]; then
+    pass "$CASE"
+  else
+    fail "$CASE" "/ HTTP ${HOME_STATUS}，/healthz HTTP ${SITE_STATUS}，后端 /healthz 通过=${API_ALIVE}"
+  fi
+
+  CASE="⑥转发 博客后端经站点域名访问 / 后端连不上时首页仍返回 200"
+  docker stop "$API_CTR" >/dev/null
+  site_get /
+  HOME_STATUS="$STATUS"
+  site_get /api/readyz
+  # 500 is what the Next.js rewrite proxy answers when nothing listens on the backend port
+  if [ "$HOME_STATUS" = "200" ] && [ "$STATUS" = "500" ]; then
+    pass "$CASE"
+  else
+    fail "$CASE" "/ HTTP ${HOME_STATUS}，/api/readyz HTTP ${STATUS}，期望 200 与 500"
+  fi
+fi
+
+docker rm -f "$API_CTR" >/dev/null 2>&1 || true
+docker stop "$PROXY_CTR" >/dev/null 2>&1 || true
 
 exit "$FAIL"

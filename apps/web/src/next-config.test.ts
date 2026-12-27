@@ -37,3 +37,27 @@ describe('站点经 HTTPS 提供服务 / 响应带 HSTS 头', () => {
     expect((nextConfig as Record<string, unknown>).output).toBe('standalone')
   })
 })
+
+describe('博客后端经站点域名访问', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.unstubAllEnvs()
+  })
+
+  const rules = (origin: string) => [
+    { source: '/api/v1/:path*', destination: `${origin}/api/v1/:path*` },
+    { source: '/api/readyz', destination: `${origin}/readyz` },
+  ]
+
+  it('博客后端经站点域名访问__缺省转给任务内的后端', async () => {
+    vi.stubEnv('API_INTERNAL_URL', undefined)
+    const { default: nextConfig } = await import('../next.config')
+    expect(await nextConfig.rewrites!()).toEqual(rules('http://127.0.0.1:8000'))
+  })
+
+  it('博客后端经站点域名访问__设了 API_INTERNAL_URL 时转给它', async () => {
+    vi.stubEnv('API_INTERNAL_URL', 'http://127.0.0.1:8100')
+    const { default: nextConfig } = await import('../next.config')
+    expect(await nextConfig.rewrites!()).toEqual(rules('http://127.0.0.1:8100'))
+  })
+})
