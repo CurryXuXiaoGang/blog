@@ -194,6 +194,41 @@ CI 角色权限与条件键；`run-task` 与等待；`DependsOn` 与宽限期；
 | SUGGESTION 2：没跑 `ci-role` 的提示与提前检查 | `c5c50a6` | run.sh 101/1（缺提示语） | run.sh 102/0 |
 | SUGGESTION 4：design.md 补决定 | 本次文档提交（design D28） | 纯文档 | — |
 
+### 第 2 次（复查 verify 之后的修复）
+
+时间：2026-12-27 21:16（CST）。被验证 commit：`e41dc53`。**新上下文：否**。本会话没有参与实施和这次修改，但派出过第 1 次 verify 会话，读过并抽查过它的报告；下列结论都重新做过，没有照抄实施方记录。`origin/main` 是 HEAD 的祖先；`edabe3d..e41dc53` 的作者与提交者都是 noreply 邮箱。范围：`3a3c491`、`15a342b`、`c5c50a6`、`e41dc53` 及其影响面。
+
+结论：**CRITICAL 0，WARNING 0，SUGGESTION 2（新）**。`openspec validate add-backend-runtime --strict` 通过。
+
+**第 1 次 WARNING 的事实更正（协调者核实后转告）：是确实缺，不是可能缺。** AWS 权限参考表把 `cloudformation:TagResource` 列在 `CreateChangeSet`、`ExecuteChangeSet` 之下（本会话也查过该表）；协调者在线上核对过，curryxu.com 的迁移栈由它的 CI 角色新建、带同样的标签，那个角色有这条权限，博客线上的角色没有（线上核对不是本会话做的）。
+
+**第 1 次问题的处理**
+
+| 项 | 处理结论 |
+|---|---|
+| WARNING 1（`TagResource`） | 已修（`3a3c491`）。线上要管理员重跑 `ci-role` 才生效，首次发布确认 |
+| SUGGESTION 1（三条分支没有用例） | 已修（`15a342b`） |
+| SUGGESTION 2（没跑 `ci-role` 的报错） | 已修（`c5c50a6`） |
+| SUGGESTION 3、5 | 协调者同意不改 |
+| SUGGESTION 4（决定未进 design） | 已修（design D28） |
+
+**复查项**
+
+1. **发布顺序、失败时线上不变、权限范围：成立。** `release.sh` 只在构建前多了一次只读的 `ecr describe-images`（`deploy/release.sh:73-75`），之后的镜像、迁移、应用顺序和各处 `die` 未改。`TagResource` 只加在应用栈与迁移栈的语句里（`deploy/cfn/ci.yaml:76-79`），资源未变，没有加 `UntagResource` 或别的动作；本流程的栈标签固定不变，不需要移除标签。
+2. **提前检查：成立。** 位于第一次 `docker login`、构建、推送之前，只读。标签不存在时返回 1、被 `|| true` 放过，继续构建（假 aws 实跑走到了站点镜像构建）；其他错误仍停下，这类错误原先在后面查同一仓库时也会停。
+3. **只跑了 infra、没跑 ci-role（假 aws 实跑，PATH 只含假命令与系统目录）：** 退出码 1，停在 `ecr describe-images curryxu-blog-api`；没有 `docker login/build/push`、没有 `cloudformation deploy`、没有 `run-task`。报错为 AWS 的 AccessDenied 原文，后接「CI 角色还没有后端仓库的权限，请管理员运行 deploy/deploy.sh ci-role 后重新发布。线上没有任何变化。」
+4. **三条新用例能抓到错误：** 逐条把对应的 `die` 改成只告警继续，各 101 通过 / 1 失败，失败的正是对应用例（期望退出码 1，实际 0）；每次 `git restore` 还原，工作区干净。
+5. **规格、设计、README 与代码一致：** 规格「基础设施未就绪时不推送镜像」现在对没跑 `ci-role` 的情形也成立；design D28、README 的停在哪一步表与权限说明与代码一致。两处遗漏见下。
+
+**SUGGESTION**
+
+1. `deploy/README.md:146-150` 的「脚本执行流程」没有写构建前先查一次后端仓库权限。处理：待答复。
+2. 本文件「遗留问题」里「三条分支没有脚本用例」（`verification.md:105`）已过时，`15a342b` 已补；其中 `dev.sh` 导出没有测试仍成立。处理：待答复。
+
+**检查证据**：`lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` 一次通过：pytest 85 passed；Vitest 52 passed；部署脚本测试 102 通过 / 0 失败；`deploy-check 通过`；actionlint 未安装、跳过。本轮没有改 `apps/`，`make e2e` 未重跑。
+
+**基线**：本轮改动只涉及部署脚本、CI 模板、测试和文档；CI 权限仍是限定资源的最小授予且有精确断言（arch §7），下面第 1 次的核对结论不变。
+
 ## Baseline Compliance
 
 对照 commit `14995c1`，逐节核对 `docs/baseline/arch.md`（v1.4）与 `docs/baseline/design.md`，未沿用实现证据里的自检结论。
