@@ -1,0 +1,160 @@
+import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
+import type { ReactNode } from 'react'
+import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
+import rehypeHighlight from 'rehype-highlight'
+import rehypeRaw from 'rehype-raw'
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
+import rehypeSlug from 'rehype-slug'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import remarkRehype from 'remark-rehype'
+import { unified } from 'unified'
+import CodeBlock from './CodeBlock'
+
+export type TocItem = { id: string; text: string; depth: 2 | 3 }
+
+// hast types come from the converter's signature: @types/hast is not a direct dependency.
+type Root = Extract<Parameters<typeof toJsxRuntime>[0], { type: 'root' }>
+type Node = Root | Root['children'][number]
+type Element = Extract<Node, { type: 'element' }>
+
+// GitHub's allow list, only ever tightened. The id/name clobber prefix stays on.
+const schema = {
+  ...defaultSchema,
+  // Drop the content too, otherwise a stylesheet shows up as page text.
+  strip: ['script', 'style'],
+  protocols: { ...defaultSchema.protocols, srcSet: ['http', 'https'] },
+}
+
+function elements(node: Node): Element[] {
+  const children = 'children' in node ? (node.children as Node[]) : []
+  const below = children.flatMap(elements)
+  return node.type === 'element' ? [node, ...below] : below
+}
+
+function textOf(node: Node): string {
+  if (node.type === 'text') return node.value
+  return 'children' in node ? (node.children as Node[]).map(textOf).join('') : ''
+}
+
+/** The page title is the only h1: if the body has one, every heading moves down a level. */
+function demoteHeadings() {
+  return (tree: Root) => {
+    const all = elements(tree)
+    if (!all.some((el) => el.tagName === 'h1')) return
+    for (const el of all) {
+      const level = /^h([1-6])$/.exec(el.tagName)?.[1]
+      if (level) el.tagName = `h${Math.min(Number(level) + 1, 6)}`
+    }
+  }
+}
+
+/** Lazy images, and a screen reader name for task list checkboxes. */
+function annotate() {
+  return (tree: Root) => {
+    for (const el of elements(tree)) {
+      if (el.tagName === 'img') el.properties.loading = 'lazy'
+      if (el.tagName === 'input')
+        el.properties.ariaLabel = el.properties.checked ? '已完成' : '未完成'
+    }
+  }
+}
+
+function decodeFragment(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
+/** Sanitising prefixes ids and names but not the links to them; point those links at the new ids. */
+function repairAnchors() {
+  return (tree: Root) => {
+    const all = elements(tree)
+    // Footnote ids arrive percent-encoded; store them decoded, like every other id.
+    for (const el of all) {
+      const { id } = el.properties
+      if (typeof id === 'string' && id.startsWith(`${schema.clobberPrefix}footnote-`)) {
+        el.properties.id = decodeFragment(id)
+      }
+    }
+    const targets = new Set(all.flatMap((el) => [el.properties.id, el.properties.name]))
+    for (const el of all) {
+      const href = el.properties.href
+      if (el.tagName !== 'a' || typeof href !== 'string' || !href.startsWith('#')) continue
+      const id = decodeFragment(href.slice(1))
+      if (!targets.has(id) && targets.has(schema.clobberPrefix + id)) {
+        el.properties.href = `#${schema.clobberPrefix}${href.slice(1)}`
+      }
+    }
+  }
+}
+
+const processor = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkRehype, {
+    allowDangerousHtml: true,
+    // Sanitising adds `user-content-` to these ids; a second one here would double it.
+    clobberPrefix: 'footnote-',
+    footnoteLabel: '脚注',
+    footnoteBackLabel: (index: number, rereference: number) =>
+      `返回引用 ${index + 1}${rereference > 1 ? `-${rereference}` : ''}`,
+  })
+  .use(rehypeRaw)
+  .use(rehypeSanitize, schema)
+  .use(demoteHeadings)
+  .use(annotate)
+  .use(rehypeSlug)
+  .use(repairAnchors)
+  .use(rehypeHighlight)
+
+function tableOfContents(tree: Root): TocItem[] {
+  return elements(tree).flatMap((el): TocItem[] => {
+    const { id } = el.properties
+    const depth = el.tagName === 'h2' ? 2 : el.tagName === 'h3' ? 3 : null
+    // The footnote section's own heading is not part of the article outline.
+    if (!depth || typeof id !== 'string' || id === `${schema.clobberPrefix}footnote-label`)
+      return []
+    return [{ id, text: textOf(el), depth }]
+  })
+}
+
+/** Server only: Markdown from the database to sanitised React elements. */
+export async function renderMarkdown(
+  source: string,
+): Promise<{ content: ReactNode; toc: TocItem[] }> {
+  const tree = (await processor.run(processor.parse(source))) as Root
+  const content = toJsxRuntime(tree, {
+    Fragment,
+    jsx,
+    jsxs,
+    passNode: true,
+    components: {
+      pre: ({ node, children }) => {
+        const code = node && elements(node).find((el) => el.tagName === 'code')
+        const language = [code?.properties.className]
+          .flat()
+          .map(String)
+          .find((name) => name.startsWith('language-'))
+          ?.slice('language-'.length)
+        return (
+          <CodeBlock code={node ? textOf(node).replace(/\n$/, '') : ''} language={language}>
+            {children}
+          </CodeBlock>
+        )
+      },
+      table: ({ node, ...props }) => {
+        void node // hast node, not a DOM attribute
+        return (
+          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- horizontally scrollable content must be keyboard-scrollable, required by axe scrollable-region-focusable
+          <div role="group" aria-label="表格" tabIndex={0} style={{ overflowX: 'auto' }}>
+            <table {...props} />
+          </div>
+        )
+      },
+    },
+  })
+  return { content, toc: tableOfContents(tree) }
+}
