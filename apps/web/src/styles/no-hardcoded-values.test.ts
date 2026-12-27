@@ -22,8 +22,10 @@ function findCssFiles(dir: string): string[] {
  * file: path relative to src, e.g. 'components/SiteHeader.module.css'
  * Rules:
  * ①  Only components/SiteHeader.module.css may set text-decoration: none on link selectors
- *     (bare `a`, .siteName, .navLink, or any class containing 'link').
- * ②  Every link selector in that file with text-decoration: none must have both a :hover
+ *     (bare `a`, .siteName, .navLink, or any class containing 'link'), plus the one approved
+ *     exception: .titleLink, the title link of the home page post list
+ *     (site-shell / 链接可辨识, add-post-reading D19).
+ * ②  Every such selector with text-decoration: none must have both a :hover
  *     and a :focus-visible counterpart (possibly in a grouped selector) with
  *     text-decoration: underline.
  * ③  app/globals.css must have an `a` rule that sets text-decoration: underline.
@@ -77,8 +79,10 @@ function findLinkUnderlineViolations(file: string, content: string): string[] {
     if (!/text-decoration\s*:\s*none/.test(body)) continue
     for (const sel of selector.split(',').map((s) => s.trim())) {
       if (!isLinkSelector(sel)) continue
-      if (!isSiteHeader) {
-        // Rule ①: only SiteHeader.module.css may set text-decoration: none on link selectors.
+      const isListTitle =
+        file === 'features/post-listing/PostList.module.css' && sel === '.titleLink'
+      if (!isSiteHeader && !isListTitle) {
+        // Rule ①: nothing else may set text-decoration: none on link selectors.
         violations.push(
           `"${sel}" sets text-decoration: none (only allowed in components/SiteHeader.module.css)`,
         )
@@ -165,6 +169,23 @@ describe('样式约束', () => {
         'components/SiteHeader.module.css',
         '.navLink { text-decoration: none; }\n.navLink:hover { text-decoration: underline; }',
       ),
+    ).not.toHaveLength(0)
+
+    // Self-check: the list title exception covers that one selector in that one file,
+    // and still demands an underline on hover and focus.
+    const titleRules =
+      '.titleLink { text-decoration: none; }\n' +
+      '.titleLink:hover, .titleLink:focus-visible { text-decoration: underline; }'
+    const listCss = 'features/post-listing/PostList.module.css'
+    expect(findLinkUnderlineViolations(listCss, titleRules)).toHaveLength(0)
+    expect(findLinkUnderlineViolations('components/Other.module.css', titleRules)).not.toHaveLength(
+      0,
+    )
+    expect(
+      findLinkUnderlineViolations(listCss, '.titleLink { text-decoration: none; }'),
+    ).toHaveLength(2)
+    expect(
+      findLinkUnderlineViolations(listCss, '.pageLink { text-decoration: none; }'),
     ).not.toHaveLength(0)
 
     // Self-check ④: globals.css with `a` rule that has no underline → violation (rule ③).

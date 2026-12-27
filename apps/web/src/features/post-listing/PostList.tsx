@@ -1,0 +1,25 @@
+import type { PostSummary } from '@/lib/api-client'
+import { formatDate } from '@/lib/dates'
+import styles from './PostList.module.css'
+
+export default function PostList({ posts }: { posts: PostSummary[] }) {
+  return (
+    <ul className={styles.list}>
+      {posts.map((post) => (
+        <li key={post.slug} className={styles.item}>
+          <h3 className={styles.heading}>
+            {/* A plain anchor: every visit asks the server, so unpublishing shows at once. */}
+            <a className={styles.titleLink} href={`/posts/${post.slug}/`}>
+              {post.title}
+            </a>
+          </h3>
+          <p className={styles.summary}>{post.summary}</p>
+          <p className={styles.meta}>
+            <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+            {` · 约 ${post.readingMinutes} 分钟读完`}
+          </p>
+        </li>
+      ))}
+    </ul>
+  )
+}

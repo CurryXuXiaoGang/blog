@@ -1,0 +1,57 @@
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.item {
+  padding-block: var(--space-4);
+}
+
+.item + .item {
+  border-top: 1px solid var(--border);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-lg);
+  line-height: var(--leading-snug);
+}
+
+/* The one exception to underlined links (site-shell / 链接可辨识): a list title looks like
+   a heading at rest and is underlined on hover and keyboard focus. */
+.titleLink {
+  display: inline-block;
+  color: var(--fg);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.titleLink:hover,
+.titleLink:focus-visible {
+  text-decoration: underline;
+}
+
+.summary {
+  margin: var(--space-2) 0;
+}
+
+.meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+.pageStep {
+  display: inline-block;
+}
