@@ -318,3 +318,38 @@ test('Markdown 呈现 / GFM 元素：任务项前没有项目符号，复选框�
     'disc',
   )
 })
+
+test('Markdown 呈现 / GFM 元素：任务列表与正文左对齐，嵌套仍缩进', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await open(
+    page,
+    [
+      '正文段落',
+      '- [x] 外层任务\n  - [ ] 内层任务',
+      '隔开',
+      '- 普通项\n  - [ ] 普通项下的任务',
+      '隔开',
+      '- [ ] 混排任务\n- 混排普通项',
+      '隔开',
+      '- 甲',
+    ].join('\n\n'),
+  )
+
+  const textX = (await box(postBody(page).getByText('正文段落'))).x
+  const item = (text: string) =>
+    postBody(page).getByRole('listitem').filter({ hasText: text }).last()
+  const checkboxX = async (text: string) => (await box(item(text).getByRole('checkbox').first())).x
+
+  const outer = (await box(postBody(page).getByRole('checkbox').first())).x
+  expect(Math.abs(outer - textX)).toBeLessThanOrEqual(1)
+  expect(Math.abs((await checkboxX('混排任务')) - textX)).toBeLessThanOrEqual(1)
+  // Nested task lists are indented from the list they are in.
+  expect((await checkboxX('内层任务')) - outer).toBeGreaterThanOrEqual(16)
+  expect(
+    (await checkboxX('普通项下的任务')) - (await box(item('普通项'))).x,
+  ).toBeGreaterThanOrEqual(16)
+  // Ordinary lists keep the browser's indent, and an ordinary item beside tasks keeps room for
+  // its bullet.
+  expect(Math.abs((await box(item('甲'))).x - textX - 40)).toBeLessThanOrEqual(1)
+  expect((await box(item('混排普通项'))).x - textX).toBeGreaterThanOrEqual(16)
+})

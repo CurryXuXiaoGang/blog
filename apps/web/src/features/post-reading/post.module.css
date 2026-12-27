@@ -103,15 +103,30 @@
   height: auto;
 }
 
-/* A task item's checkbox stands where the bullet would. */
+/* A task list starts at the text's left edge: its checkboxes stand where the bullets would. */
+.body :global(.contains-task-list) {
+  padding-inline-start: 0;
+}
+
+/* Nested in another list, it is still indented. */
+.body li :global(.contains-task-list) {
+  padding-inline-start: var(--space-6);
+}
+
 .body :global(.task-list-item) {
   list-style: none;
+}
+
+/* An ordinary item beside task items needs room for its bullet. */
+.body :global(.contains-task-list > li:not(.task-list-item)) {
+  margin-inline-start: var(--space-6);
 }
 
 /* Disabled, so not a target: drop the global minimum size of controls. */
 .body :global(.task-list-item input) {
   min-width: 0;
   min-height: 0;
+  margin-inline-start: 0;
 }
 
 .body table {
