@@ -72,6 +72,8 @@ Resources:
                   - cloudformation:ExecuteChangeSet
                   - cloudformation:DescribeChangeSet
                   - cloudformation:DeleteChangeSet
+                  # 部署都带 --tags；CI 第一次新建带标签的迁移栈时需要（协调者决定，2026-12-27，见待办 79）
+                  - cloudformation:TagResource
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-app/*'
                   - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-migrate/*'

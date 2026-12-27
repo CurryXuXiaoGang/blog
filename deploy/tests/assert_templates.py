@@ -1264,7 +1264,8 @@ def _assert_exact_statement(actions, resources):
 def test_ci_changeset_statement_exact():
     _assert_exact_statement(
         ['cloudformation:CreateChangeSet', 'cloudformation:ExecuteChangeSet',
-         'cloudformation:DescribeChangeSet', 'cloudformation:DeleteChangeSet'],
+         'cloudformation:DescribeChangeSet', 'cloudformation:DeleteChangeSet',
+         'cloudformation:TagResource'],
         ['cloudformation:stack/curryxu-blog-app/*', 'cloudformation:stack/curryxu-blog-migrate/*'])
 
 
@@ -1301,6 +1302,7 @@ _CI_ALLOWED_ACTIONS = """
     cloudformation:CreateChangeSet cloudformation:ExecuteChangeSet cloudformation:DescribeChangeSet
     cloudformation:DeleteChangeSet cloudformation:GetTemplateSummary cloudformation:DescribeStacks
     cloudformation:DescribeStackEvents cloudformation:DescribeStackResources cloudformation:DeleteStack
+    cloudformation:TagResource
     ecs:RegisterTaskDefinition ecs:DeregisterTaskDefinition ecs:DescribeTaskDefinition
     ecs:UpdateService ecs:DescribeServices ecs:StopServiceDeployment ecs:DescribeClusters
     ecs:TagResource ecs:UntagResource ecs:ListTagsForResource ecs:RunTask ecs:DescribeTasks

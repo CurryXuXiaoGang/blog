@@ -603,7 +603,7 @@ CI 角色仅授予发布站点所需的最小权限，严格排除以下危险�
 允许的操作：
 
 - ECR 登录，推送与查询 `curryxu-blog-web`、`curryxu-blog-api` 两个仓库的镜像。
-- CloudFormation：对 `curryxu-blog-app`、`curryxu-blog-migrate` 两个栈执行变更集；查询这两个栈与 `curryxu-blog-base`；删除仅限迁移栈（首次创建失败后清理重建）。
+- CloudFormation：对 `curryxu-blog-app`、`curryxu-blog-migrate` 两个栈执行变更集并打栈标签（`cloudformation:TagResource`，部署带 `Project` 标签）；查询这两个栈与 `curryxu-blog-base`；删除仅限迁移栈（首次创建失败后清理重建）。
 - ECS：任务定义注册、注销（`ecs:DeregisterTaskDefinition`）与打标签，`curryxu-blog-web` 服务更新与停止部署（`ecs:StopServiceDeployment`）；`ecs:RunTask` 只限任务定义族 `curryxu-blog-migrate` 且只在集群 `mysecretary`；查询该集群里的任务；只在 RunTask 时给任务打标签。没有 `ecs:StopTask`。
 - 只读 IAM（执行角色读取）与执行角色 PassRole、EC2/ELB Describe*。
 
