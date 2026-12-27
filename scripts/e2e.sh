@@ -92,6 +92,8 @@ _run docker compose -p "${COMPOSE_PROJECT}" --profile full -f "${COMPOSE_FILE}" 
   up -d --build --wait
 
 echo "==> e2e.sh: building web app..."
+# next build reads this for the /api rewrites (next.config.ts).
+export API_INTERNAL_URL="http://127.0.0.1:${API_PORT}"
 _run pnpm --dir "${REPO_ROOT}/apps/web" build
 
 echo "==> e2e.sh: installing Chromium..."

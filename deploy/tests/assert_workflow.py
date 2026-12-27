@@ -225,6 +225,23 @@ def test_no_aws_access_key_id():
 
 
 # ---------------------------------------------------------------------------
+# 镜像构建
+# ---------------------------------------------------------------------------
+
+@register('（支撑）基础镜像取自 Docker Hub')
+def test_base_images_from_docker_hub():
+    for app, image in (('web', 'node:26-slim'), ('api', 'python:3.14-slim')):
+        path = os.path.join(REPO_ROOT, 'apps', app, 'Dockerfile')
+        with open(path, 'r', encoding='utf-8') as fh:
+            froms = re.findall(r'^FROM\s+(\S+)(?:\s+AS\s+(\S+))?', fh.read(), re.MULTILINE)
+        # FROM 前一个阶段名（如 FROM deps）不拉镜像，不算
+        stages = {stage for _, stage in froms}
+        images = [ref for ref, _ in froms if ref not in stages]
+        assert images == [image, image], \
+            'apps/{}/Dockerfile 的两个 FROM 应为 {}，实际：{}'.format(app, image, images)
+
+
+# ---------------------------------------------------------------------------
 # 运行器
 # ---------------------------------------------------------------------------
 
