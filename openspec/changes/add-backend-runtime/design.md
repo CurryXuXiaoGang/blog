@@ -90,6 +90,18 @@
 
 CI 与执行角色无需新权限，费用 0。仓库固定的 cfn-lint 1.64.0 对这个写法检查通过（协调方验证）。线上没有办法安全地触发后端崩溃，这条行为的证据只到模板断言与 AWS 文档。来源：Agent 自定（协调）。依据 arch.md §6「可用性」。
 
+**D24 实施中的三处取舍。**(a) 后端仓库 `curryxu-blog-api` 与站点仓库一样保留 `EmptyOnDelete` 与 `ScanOnPush`（删 `base` 栈时后端镜像一并删除，README 已写明）。(b) arch.md §1 数据库行的备注改为「与线上共用 RDS 的主版本一致」，基线版本 v1.3 → v1.4（含本 change 对 §1、§8 的修改）。(c) `app.yaml` 的参数 `ApiLogGroupName` 默认值取 `/ecs/curryxu-blog/api`，偏离 plan 的「默认均为空串」：cfn-lint W1030 不接受空默认值，又不想加忽略规则；发布与回滚仍显式传入，`base` 缺任一新输出时发布照旧失败。来源：协调者决定，2026-12-27，见待办 79。
+
+**D25 实现细节。**
+- `DB_HOST` 为空串视为未设（回落到 `DATABASE_URL`）；`DB_NAME`、`DB_USER`、`DB_PASSWORD` 为空串视为缺失；`DB_SSLMODE` 不限取值（缺省 `verify-full`）。
+- 后端健康检查命令里的 `urlopen` 不另设超时（由容器健康检查的 `Timeout` 5 秒兜底）；后端容器不设 `StopTimeout`。
+- 迁移容器名与日志流前缀为 `migrate`；`migrate.yaml` 的参数没有默认值；`run-task` 与应用服务一样用 ALB 子网的前两个。
+- `base` 栈新增资源的逻辑 ID 为 `ApiRepository`、`ApiLogGroup`、`DbIngressFromWebTask`，执行角色内联策略名 `read-blog-db-secret`。
+- 回滚（D15 补充）：后端镜像存在而 `base` 输出 `ApiLogGroupName`、`DbHost`、`DbSecretArn` 缺任一项时，在部署前停止；只回滚站点时后端参数只传空的 `ApiImageTag=`。
+- `dev.sh` 不覆盖已经设置的 `API_INTERNAL_URL`。
+
+来源：Agent 自定。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
@@ -133,7 +145,7 @@ CI 与执行角色无需新权限，费用 0。仓库固定的 cfn-lint 1.64.0 �
 
 这样足够：`deploy.local.env` 已有 `infra.sh` 需要的值；两条命令之间没有新的跨栈引用（D7），`ci` 栈只导入已存在的执行角色导出，先后颠倒也不会失败，按上面的顺序写进文档即可。合并到批准之间不要批准别的发布。
 
-**第 2 步可能顺带新建博客预算**：成本分配标签 `Project` 现在已激活，`infra.sh` 会传 `CreateBudget=true`。此前部署时标签未激活、预算还不存在的话，这次会新建 `curryxu-blog-monthly`（上限取 `deploy.local.env` 的 `BUDGET_LIMIT_USD`，缺省 20 美元，超支邮件发到 `BUDGET_EMAIL`）：脚本不再打印「成本分配标签 Project 尚未激活」，部署后在「账单与成本管理 → 预算」里能看到它。预算已存在则没有变化。
+**预算**：博客预算 `curryxu-blog-monthly` 已经存在（上限 20 美元），上线不新建预算，没有变化。
 
 **停在任何一步线上是什么样**
 

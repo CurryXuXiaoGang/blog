@@ -1,6 +1,6 @@
 # 架构基线（arch.md）
 
-> 维护人：curry ｜ 版本：v1.3 ｜ 作用于：design、tasks、plan、apply、verify
+> 维护人：curry ｜ 版本：v1.4 ｜ 作用于：design、tasks、plan、apply、verify
 >
 > 技术栈：React + Python FastAPI + PostgreSQL + AWS。本文件写**每一份设计都必须满足的技术约束**，不写具体的功能实现。版本号于 2026-12 对照 npm、PyPI、endoflife.date 与 AWS 文档核对。引用时写到章节或条款编号，例如「arch.md §3」。遗留事项见文末。
 
@@ -17,7 +17,7 @@
 | 后端框架 | FastAPI + Pydantic v2 + Uvicorn | 当前稳定 | FastAPI 尚未 1.0，升级时看变更日志 |
 | 数据访问 | SQLAlchemy 2.x（异步）+ psycopg 3 + Alembic | 2.x / 3.x | 异步与同步不混用 |
 | 依赖与环境 | uv | 最新稳定 | |
-| 数据库 | PostgreSQL（Amazon RDS） | 16 | RDS 上最新的正式版；19 仍是预览，不用 |
+| 数据库 | PostgreSQL（Amazon RDS） | 16 | 与线上共用 RDS 的主版本一致 |
 
 **AWS 服务选型**
 
@@ -25,7 +25,7 @@
 |---|---|---|
 | CDN 与边缘缓存 | CloudFront | 缓存文章页 HTML、公开 GET 接口和媒体；遵循源站的 `Cache-Control`；**带登录态的响应不得被共享缓存**。**当前（`add-site-deployment`）暂不前置 CloudFront，直连共用 ALB，站点目前无需缓存的公开内容；首个有可缓存内容的 change 引入** |
 | 域名与证书 | Route 53 + ACM | 域名由维护人提供；当前站点域名 `blog.curryxu.com` |
-| 计算 | ECS on Fargate：web、api、worker 三个服务，前置 ALB | api 与 worker 用同一份代码，启动命令不同。**当前（`add-site-deployment`）只有 web 一个服务，与「我的秘书」共用 ALB 与集群（`mysecretary`）；api 与 worker 待首个需要它们的 change** |
+| 计算 | ECS on Fargate：web、api、worker 三个服务，前置 ALB | api 与 worker 用同一份代码，启动命令不同。**当前只有一个 ECS 服务，与「我的秘书」共用 ALB 与集群（`mysecretary`）；api 是站点任务内的第二个容器（`add-backend-runtime`，偏离基线，已于 G1 批准）；worker 仍未建，待首个需要它的 change** |
 | 任务队列 | SQS（含死信队列） | 长任务与重计算经队列交给 worker |
 | 数据库 | RDS for PostgreSQL 16 | 起步单可用区；开启加密、自动备份与时间点恢复 |
 | 对象存储 | S3 | 媒体与用户导出文件；桶私有，经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
@@ -85,7 +85,7 @@
 |---|---|
 | **落地状态** | **已落地**（`chore-bootstrap-site`，2026-12-18）：`make check` 与 `make e2e` 在提交 `9a4f8e2` 上均通过，并在该提交的干净克隆上再次通过；`make dev`、`make migrate`、`make api-client` 也已在最终树上（`d0339f7`，`POSTGRES_PORT=5433`）重跑通过。证据（命令、输出、提交）见 `openspec/changes/archive/2026-12-18-chore-bootstrap-site/verification.md` 的「待补跑执行记录」。`9a4f8e2` 之后只有文档与证据提交，不影响这两条命令。基线维护人（curry）已于 2026-12-18 评审通过本次回填 |
 
-> `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）已实现上述命令。`add-site-deployment`（CloudFormation + bash 部署脚本，2026-12-23）已实现 §1 中的基础设施部分与 §8 的发布流程（站点 `blog.curryxu.com`；api 与 worker 待首个需要它们的 change）。
+> `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）已实现上述命令。`add-site-deployment`（CloudFormation + bash 部署脚本，2026-12-23）已实现 §1 中的基础设施部分与 §8 的发布流程（站点 `blog.curryxu.com`）。`add-backend-runtime` 让 api 作为站点任务内的容器上线；worker 待首个需要它的 change。
 
 ## 3. 分层、目录与依赖规则
 **模块化单体**：一个代码库、一份后端代码，按模块划分边界；不拆微服务。
@@ -217,8 +217,8 @@ tools/<tool>/  每个工具一个模块
 
 ## 8. 可观测性与运维
 - **环境**：本地（docker compose）和生产两套；暂不建 staging，控制成本。
-- **发布**：PR 必须通过 `make check`；合并到 `main` 后构建镜像并推送 ECR，经 `production` Environment 手动批准后由 `deploy/release.sh` 发布到生产（`add-site-deployment`：一段式发布——推送镜像 → 部署 `curryxu-blog-app` 栈 → 等 ECS 服务稳定 → 冒烟；站点通过共用 ALB 的 host-header 规则接入）。数据库迁移作为独立步骤先于应用部署，且遵守 §3 的兼容规则（当前 `add-site-deployment` 不涉及数据库）。
-- **回滚**：应用回滚到上一个镜像版本（`deploy/rollback.sh <标签>`，用已有的 ECR 镜像重新部署 app 栈）；数据库按「扩展 / 收缩」设计，不依赖回滚迁移。
+- **发布**：PR 必须通过 `make check`；合并到 `main` 后经 `production` Environment 手动批准，由 `deploy/release.sh` 构建并推送站点与后端两个镜像（同一标签）→ 运行数据库迁移任务（`curryxu-blog-migrate`，失败则应用不更新）→ 部署 `curryxu-blog-app` 栈 → 等 ECS 服务稳定，之后跑冒烟。站点通过共用 ALB 的 host-header 规则接入。数据库迁移作为独立步骤先于应用部署，且遵守 §3 的兼容规则。
+- **回滚**：应用回滚到上一个镜像版本（`deploy/rollback.sh <标签>`，用已有的 ECR 镜像重新部署 app 栈；该标签没有后端镜像时只运行站点）；回滚不运行迁移、不降库，数据库按「扩展 / 收缩」设计。
 - **日志**：应用与 worker 输出结构化 JSON 到 CloudWatch Logs，设置保留期。
 - **告警**：健康检查失败、5xx 比例、数据库存储与连接数、**队列积压与死信队列非空**、**SES 退信与投诉率（启用 SES 后）**、AWS Budgets 超预算。
 - **成本与用量可见**：每个工具的用量与调用成本可统计，用于核对 BR-11 的上限是否合理。
