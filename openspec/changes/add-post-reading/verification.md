@@ -135,3 +135,94 @@
 - tasks.md 4.3：owner 对手机截图的回复（截图在 `.superpowers/shots/`，不进仓库）。
 - 线上环境：ALB 对响应头的透传、独立镜像除 ⑦ 以外的行为；还没有写作界面，文章页无法做线上验收。
 - Lighthouse、LCP；真机。
+
+## OpenSpec Verify
+
+- 时间：2026-12-28（+0800）；commit：`fa1394f`（含 `origin/main` 7093215）；新上下文：是，验证者未参与实施；只核对和记录，没有改代码，没有归档。
+- 方式：读产物与实现；`make check`、`make e2e`；另用本分支与 `origin/main` 的生产镜像加 PostgreSQL 16.16 起临时容器做黑盒探测与 Chromium 实测。探测脚本在仓库外，不入库。
+
+### 记分
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | 任务 13/14；需求 25 条（新增 24、修改 1）都有实现 |
+| Correctness | 25/25 有实现；66 个场景按上文「场景与测试」有对应用例，偏弱处同上文 |
+| Coherence | 基本遵循；与 D6 有一处不符（W1） |
+
+`openspec validate add-post-reading --strict`：通过。
+
+### 检查
+
+| 命令（经 `lockf -k -t 3600 /tmp/curryxu-full-check.lock`） | 结果 |
+|---|---|
+| `make check` | 一次通过：pytest 155、Vitest 18 个文件 132、deploy 102/0；actionlint 未安装，跳过 |
+| `make e2e` | 一次通过：124 passed、4 skipped（截图用例） |
+
+### CRITICAL（1）
+
+| # | 问题 | 处理 |
+|---|---|---|
+| C1 | `tasks.md:27` 任务 4.3 未完成：owner 对手机截图的回复还没有记录 | 等 owner 回复 |
+
+### WARNING（3）
+
+| # | 问题 | 处理 |
+|---|---|---|
+| W1 | `apps/api/app/main.py:35`：`/api/v1/posts%2F`、`/api/v1/posts/<slug>%2F` 经站点返回 307，`Location` 是 `http://127.0.0.1:8000/…`，把容器内部地址带给访客（违反 D6「Location 必须指向本站」）。第一步镜像对同一地址返回 404，是本 change 加了路由后出现的。建议关掉后端的斜杠跳转（`redirect_slashes=False`）并补用例 | 待答复 |
+| W2 | `design.md:191`、`deploy/README.md:456-472` 都没写「不要整体 revert 已执行过的迁移文件」。实测：库在 0006 时，不含 0006 的代码树跑迁移报 `Can't locate revision identified by '0006'`，之后的发布会停在迁移这一步（线上仍是旧版本） | 待答复 |
+| W3 | `apps/api/app/core/logging.py:49`：后端访问日志带查询串（实测 `GET /api/v1/posts?utm=…` 原样记下，只有 `secret=` 这类键值会打码）。记录方式来自第一步，本 change 起有了公开读接口。网页容器日志没有查询串 | 待答复 |
+
+### SUGGESTION（5）
+
+| # | 问题 | 处理 |
+|---|---|---|
+| S1 | `apps/web/src/features/post-reading/renderMarkdown.tsx:128-129`：畸形嵌套 `<math><mtext><table><mglyph><style>…` 使文章页报 React 418（服务端与浏览器结果不一致）；没有脚本执行，只有作者能写出 | 待答复 |
+| S2 | `apps/web/src/lib/read-failure.ts:17`：删掉「404 不记日志」这行，`proxy.test.ts` 与 `src/app` 的 51 条仍全过；只有首页读列表回 404 时靠它，没有用例 | 待答复 |
+| S3 | 本文件「场景与测试」把 `renderMarkdown.test.tsx` 写在 `features/post-reading/markdown/` 下，实际没有 `markdown/` 这层 | 待答复 |
+| S4 | 改两条既有断言的裁定、按样图对齐的指示只记在本文件，没进 `design.md` 的 Decisions | 待答复 |
+| S5 | `apps/api/alembic/versions/20261227_0006_posts.py:80-86`：库只保证至多一个当前 slug，规格要求恰有一个（design Risks 已记） | 留给写作后台 |
+
+### 十二项重点核对
+
+1. **草稿与下线不外泄：通过。** 首页、第 2 页及其 RSC 数据、列表接口、详情、上下篇都没有；6 个草稿、下线及其旧地址在 11 种请求方式下（直连与经站点、带斜杠与否、HEAD、POST、RSC、预取、伪造子请求头等）状态码、响应头、正文与从未存在的地址一致。下线后下一次请求即消失，带旧 ETag 也一样。POST/PUT/PATCH/DELETE 返回 405。未比较响应耗时。
+2. **消毒：通过。** 48 段攻击样本加 5 段嵌套写法，在生产构建的页面上没有脚本执行；DOM 里没有 script、事件属性、`javascript:`/`data:` 地址、svg、math、iframe、form、srcset；作者的 id、name 都带 `user-content-` 前缀，页面自身 id 无重复。作者的图片地址照常发请求（D12），`class="sr-only"` 可让标题不可见。另见 S1。
+3. **地址与状态码：301、308、404、503 通过；一处泄露内部地址（W1）。** 带 `//`、`%2F`、`..`、超长、大写、查询串及伪造 `X-Forwarded-Host` 的地址都没有跳到别的网站。`/healthz`、`/healthz/`、`/api/v1/`、`/api/v1/x/`、`/api/v1`、`/login/`、`/api/readyz/` 与第一步镜像逐一对照一致。
+4. **跨站读取：通过。** 12 种来源（含子域、`null`、`*`、带端口或斜杠的变体）乘 9 类请求，只有 `https://curryxu.com` 对列表接口的 GET（200 与 304）得到放行头，任何响应都没有 `Access-Control-Allow-Credentials`。
+5. **隐私：部分通过。** 产品代码不读 `cx_access`；带与不带 Cookie，首页、文章页、接口的响应头和正文一致，没有 `Set-Cookie`；日志里没有 Cookie 和请求头。查询串见 W3。
+6. **迁移：升级与回退通过；文档缺一句（W2）。** PostgreSQL 16.16 上 0005 → 0006 成功；只跑迁移时旧版本不重启和重启后都正常；换新版本再退回第一步镜像也正常。
+7. **发布：通过。** 本地对新版本跑 `deploy/smoke.sh`，6 项通过；`http-redirect` 是 ALB 行为，本地没有 HTTPS 入口，未验证。`release.sh`、`rollback.sh`、`smoke.sh`、CI 角色与 infra 模板没有改动；`app.yaml` 只多 `CORS_ALLOW_ORIGIN`，不需要重跑 infra 或 ci-role。
+8. **放宽的检查：成立。** 样式检查只放行一个文件里的 `.titleLink`，仍要求悬停与聚焦下划线，并有自检；lint 只关两行，配置未改；删掉的两条 `Cache-Control` 断言在主规格里没有对应要求（D7）。原首页单一 h1 的断言在新用例里保留。没有发现别处放宽。
+9. **改前就通过的用例：抽查 8 条，7 条改坏后失败**（更新时间、未公开旧地址 404、空正文 1 分钟、主机加端口、段落内 style、成功读取无 `noindex`、重试链接），第 8 条见 S2；均已 `git restore`。`noindex` 已在运行中的生产页面核对：用假后端让第一次读成功、第二次失败，得到 200、`noindex`、失败文案、不含标题。
+10. **版式：** 320px 浅深两色无横向滚动，axe 无 serious/critical；200% 字号不溢出；键盘可达且焦点环可见。深色下可读，未勾选的禁用复选框偏淡。与样图仍看得见的差别：代码块头部（样图语言名在左、「复制」是右侧链接色文字、下有分隔线；实现两者靠右、带边框按钮、无分隔线、代码上方留白大）；空状态（样图居中、次要色；实现靠左、正文色）；只有一页时样图仍有「第 1 页」，实现不显示，分页样图居中、实现靠左；手机首页标题与摘要间距更大；手机上下篇样图两栏、实现上下排；电脑目录卡样图与标题顶对齐、实现与正文顶对齐；手机收起的目录框更高。
+11. **依赖：通过。** 实装版本与 design 表一致（highlight.js 11.11.2 为 BSD-3-Clause，其余新增直接依赖 MIT）；`pnpm audit` 无已知漏洞；浏览器脚本里没有渲染器代码（仅 CSS 有高亮类名）。自量首屏脚本：首页 140008、文章页 140566 字节。
+12. **决定来源：通过。** D20、D21、D23 写「协调者决定」，规格补句写「协调者建议……待 owner 在 G2 确认」，D22、D24 写「Agent 自定」，都没有写成 owner 的决定。
+
+### 结论
+
+1 项 CRITICAL（等 owner 回复截图）、3 项 WARNING、5 项 SUGGESTION。现在不能归档。
+
+## Baseline Compliance
+
+对照 `docs/baseline/arch.md` 代码规范与 `docs/baseline/design.md` 界面规范，`fa1394f`。
+
+| 条款 | 结果 | 依据 |
+|---|---|---|
+| arch §3 分层与依赖方向 | 符合 | SQL 只在 `repositories.py`；`content` 只依赖 `core`；`test_layering.py` 通过 |
+| arch §3 前端结构与接口客户端 | 符合 | `features/` 经 `index.ts`；读接口经生成客户端 |
+| arch §3 接口约定 | 符合 | 分页、problem+json、ETag、`Cache-Control`；只新增两个 GET |
+| arch §3 数据库约定 | 符合 | `timestamptz`、时间列、外键索引、只扩展 |
+| arch §4 Python / TypeScript | 符合 | ruff、mypy、ESLint、Prettier、tsc 通过；调用后端 3 秒超时；无 `dangerouslySetInnerHTML`；配置启动时校验 |
+| arch §4 日志 | 有欠缺 | 页面日志只有约定字段；后端访问日志带查询串（W3） |
+| arch §5 测试 | 符合 | 数据库用例连真实 PostgreSQL；场景有用例 |
+| arch §6 脚本预算 | 符合 | 140566 ≤ 153600 |
+| arch §6 Lighthouse、LCP | 未验证 | 仓库没有 Lighthouse CI |
+| arch §7 消毒、依赖 | 符合 | 见上第 2、11 项 |
+| arch §7 CORS | 按已批准偏离 | D5 |
+| design §2 令牌 | 符合 | 样式检查通过；新增只有两个宽度令牌 |
+| design §4、§5 阅读栏、图片尺寸 | 按已批准偏离 | D11、D12 |
+| design §5 链接、文章卡片、目录、代码块、分页 | 符合 | 列表标题按 D19；代码块右上角语言与复制 |
+| design §6 状态与状态码 | 符合 | 空、读取失败、404、503；第二次读取失败回 200 待 owner 确认（D23） |
+| design §7 可访问性 | 基本符合 | axe、键盘、焦点环通过；页头页脚链接手机上不足 44px（改动前就如此）、重试链接宽度不足 44px |
+| design §8 响应式 | 符合 | 320px 无横向滚动；只在 Chromium 上测，Firefox、Safari、真机未验证 |
+| design §9 文案 | 符合 | 简体中文，日期 `YYYY-MM-DD` |
+| design §10 走查清单 | 已核对 | 上列各项；中文标题没有等宽字体；本 change 的样式没有动效；标题层级跳级与否取决于作者正文 |
