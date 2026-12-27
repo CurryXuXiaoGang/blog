@@ -103,6 +103,17 @@
   height: auto;
 }
 
+/* A task item's checkbox stands where the bullet would. */
+.body :global(.task-list-item) {
+  list-style: none;
+}
+
+/* Disabled, so not a target: drop the global minimum size of controls. */
+.body :global(.task-list-item input) {
+  min-width: 0;
+  min-height: 0;
+}
+
 .body table {
   border-collapse: collapse;
 }
@@ -174,13 +185,37 @@
   color: var(--muted);
 }
 
+/* One column; previous and next side by side from 640px. */
 .postNav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-4);
   border-top: 1px solid var(--border);
 }
 
 .postNav a {
   display: inline-block;
   overflow-wrap: anywhere;
+}
+
+.navLabel {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.navNone {
+  color: var(--muted);
+}
+
+@media (min-width: 640px) {
+  .postNav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .postNav p:last-child {
+    text-align: right;
+  }
 }
 
 /* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
@@ -200,6 +235,7 @@
   }
 
   .tocItem,
+  .postNav a,
   .retry {
     display: inline-flex;
     align-items: center;

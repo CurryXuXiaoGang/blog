@@ -243,3 +243,78 @@ test('上一篇与下一篇 / 中间一篇与最新一篇', async ({ page }) => 
   await expect(siblings(page)).toContainText('没有更早的文章了')
   await expect(siblings(page).getByRole('link')).toHaveText(['乙'])
 })
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`上一篇与下一篇 / 标签单独一行，用小号次级文字 — ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    seedPosts([
+      { slug: 'a', title: '甲', publishedAt: '2026-12-12T04:00:00Z' },
+      { slug: 'b', title: '乙', publishedAt: '2026-12-20T04:00:00Z' },
+    ])
+    await page.goto('/posts/b/')
+
+    const muted = PALETTE[scheme].muted
+    for (const name of ['上一篇', '下一篇']) {
+      const label = siblings(page).getByText(name, { exact: true })
+      await expect(label).toHaveCSS('font-size', '13px')
+      await expect(label).toHaveCSS('color', muted)
+    }
+    await expect(siblings(page).getByText('没有更新的文章了')).toHaveCSS('color', muted)
+    const label = await box(siblings(page).getByText('上一篇', { exact: true }))
+    const link = await box(siblings(page).getByRole('link', { name: '甲' }))
+    expect(label.y + label.height).toBeLessThanOrEqual(link.y)
+  })
+}
+
+for (const width of [1280, 375]) {
+  test(`上一篇与下一篇 / 中间一篇的版式 — ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    seedPosts([
+      { slug: 'a', title: '甲', publishedAt: '2026-12-12T04:00:00Z' },
+      { slug: 'b', title: '乙', publishedAt: '2026-12-20T04:00:00Z' },
+      { slug: 'c', title: '丙', publishedAt: '2026-12-27T04:00:00Z' },
+    ])
+    await page.goto('/posts/b/')
+
+    const nav = await box(siblings(page))
+    const [previous, next] = [
+      await box(siblings(page).locator('p').nth(0)),
+      await box(siblings(page).locator('p').nth(1)),
+    ]
+    const nextLink = await box(siblings(page).getByRole('link', { name: '丙' }))
+    expect(Math.abs(previous.x - nav.x)).toBeLessThanOrEqual(1)
+    if (width >= 640) {
+      expect(Math.abs(next.y - previous.y)).toBeLessThanOrEqual(1)
+      expect(next.x).toBeGreaterThanOrEqual(previous.x + previous.width)
+      expect(Math.abs(nextLink.x + nextLink.width - (nav.x + nav.width))).toBeLessThanOrEqual(1)
+    } else {
+      expect(next.y).toBeGreaterThanOrEqual(previous.y + previous.height)
+      expect(Math.abs(next.x - nav.x)).toBeLessThanOrEqual(1)
+      expect(Math.abs(nextLink.x - nav.x)).toBeLessThanOrEqual(1)
+    }
+  })
+}
+
+// ─── 任务列表 ──────────────────────────────────────────────────────────────────
+
+test('Markdown 呈现 / GFM 元素：任务项前没有项目符号，复选框不放大', async ({ page }) => {
+  await open(page, '- [x] 做了\n- [ ] 没做\n\n普通列表：\n\n- 甲')
+
+  const tasks = postBody(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('checkbox') })
+  await expect(tasks).toHaveCount(2)
+  for (const task of await tasks.all()) {
+    await expect(task).toHaveCSS('list-style-type', 'none')
+    const checkbox = task.getByRole('checkbox')
+    await expect(checkbox).toBeDisabled()
+    expect((await box(checkbox)).width).toBeLessThan(20)
+    expect((await box(checkbox)).height).toBeLessThan(20)
+  }
+  await expect(postBody(page).getByRole('checkbox', { name: '已完成' })).toBeChecked()
+  await expect(postBody(page).getByRole('checkbox', { name: '未完成' })).not.toBeChecked()
+  await expect(postBody(page).getByRole('listitem').filter({ hasText: '甲' })).toHaveCSS(
+    'list-style-type',
+    'disc',
+  )
+})

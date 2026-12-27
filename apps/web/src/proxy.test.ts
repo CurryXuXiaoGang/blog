@@ -71,7 +71,7 @@ describe('文章地址与旧地址跳转', () => {
     ['/login/', `${ORIGIN}/login`],
     ['/api/v1/posts/?page_size=3', `${ORIGIN}/api/v1/posts?page_size=3`],
     ['/posts/', `${ORIGIN}/posts`],
-    ['//other.example/', `${ORIGIN}//other.example`],
+    ['//other.example/', `${ORIGIN}/other.example`],
   ])('文章地址与旧地址跳转 / 其他地址 %s 仍以 308 去掉斜杠', async (path, location) => {
     const response = await call(path)
 

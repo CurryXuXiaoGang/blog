@@ -99,7 +99,7 @@ describe('上一篇与下一篇', () => {
     expect(screen.getByRole('link', { name: '甲' }).getAttribute('href')).toBe('/posts/a/')
     expect(screen.getByRole('link', { name: '丙' }).getAttribute('href')).toBe('/posts/c/')
     const nav = screen.getByRole('navigation', { name: '上一篇与下一篇' })
-    expect(nav.textContent).toBe('上一篇：甲下一篇：丙')
+    expect(nav.textContent).toBe('上一篇甲下一篇丙')
   })
 
   it('上一篇与下一篇 / 最新一篇：两端显示文案且没有链接', async () => {

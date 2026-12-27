@@ -15,6 +15,7 @@ const SCHEMES = ['light', 'dark'] as const
 const PALETTE = {
   light: {
     fg: 'rgb(15, 16, 17)',
+    fg2: 'rgb(91, 96, 104)',
     surface: 'rgb(255, 255, 255)',
     border: 'rgb(230, 230, 230)',
     accent: 'rgb(79, 106, 240)',
@@ -22,6 +23,7 @@ const PALETTE = {
   },
   dark: {
     fg: 'rgb(247, 248, 248)',
+    fg2: 'rgb(208, 214, 224)',
     surface: 'rgb(25, 26, 27)',
     border: 'rgb(35, 37, 42)',
     accent: 'rgb(130, 150, 247)',
@@ -189,6 +191,31 @@ for (const scheme of SCHEMES) {
       await expect(card).toHaveCSS('border-radius', '12px')
       await expect(card).toHaveCSS('box-shadow', 'none')
     }
+  })
+}
+
+for (const scheme of SCHEMES) {
+  test(`首页版式 / 卡片样式：摘要与简介用次级文字色，标题下有通栏分隔线 — ${scheme}`, async ({
+    page,
+  }) => {
+    seedPosts(THREE.slice(0, 1))
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto('/')
+    await expect(items(page)).toHaveCount(1)
+
+    const colour = PALETTE[scheme]
+    await expect(page.getByText('第一篇的摘要')).toHaveCSS('color', colour.fg2)
+    await expect(page.getByText(INTRO)).toHaveCSS('color', colour.fg2)
+
+    const title = listCard(page).getByRole('heading', { level: 2 })
+    await expect(title).toHaveCSS('border-bottom-width', '1px')
+    await expect(title).toHaveCSS('border-bottom-style', 'solid')
+    await expect(title).toHaveCSS('border-bottom-color', colour.border)
+    // Inside the card's 1px border, the line runs from edge to edge.
+    const line = await box(title)
+    const card = await box(listCard(page))
+    expect(Math.abs(line.x - (card.x + 1))).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(line.width - (card.width - 2))).toBeLessThanOrEqual(0.5)
   })
 }
 

@@ -15,7 +15,8 @@ const API_POST = /^\/api\/v1\/posts\/([a-z0-9-]{1,100})$/
 /** The same site and query with another path; setting `pathname` cannot change the host. */
 function at(request: NextRequest, pathname: string): URL {
   const url = new URL(request.nextUrl.origin)
-  url.pathname = pathname
+  // A path starting with '//' would read as another host to whatever resolves it.
+  url.pathname = pathname.replace(/^\/+/, '/')
   url.search = request.nextUrl.search
   return url
 }

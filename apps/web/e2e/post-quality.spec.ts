@@ -7,6 +7,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import { OWNER_SAMPLES } from './owner-samples'
 import { clearPosts, compose, seedPosts, type SeedPost } from './seed'
 
 const REQUIREMENT = '文章页手机宽度、可访问性与脚本体积'
@@ -150,6 +151,18 @@ test(`${REQUIREMENT} / 手机上「重试」链接不小于 44px`, async ({ page
   }
 })
 
+test(`${REQUIREMENT} / 手机上列表标题与上下篇链接不小于 44px`, async ({ page }) => {
+  seedPosts(WITH_NEIGHBOURS)
+  await open(page, '/', 375)
+  await expectTappable(page.getByRole('main').getByRole('heading').getByRole('link'), 3)
+
+  await open(page, '/posts/sample/', 375)
+  await expectTappable(
+    page.getByRole('navigation', { name: '上一篇与下一篇' }).getByRole('link'),
+    2,
+  )
+})
+
 // ─── 给 owner 看的截图 ─────────────────────────────────────────────────────────
 
 test.describe('截图', () => {
@@ -163,6 +176,9 @@ test.describe('截图', () => {
   for (const scheme of SCHEMES) {
     test(`截图 / 手机宽度 — ${scheme}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
+      clearPosts()
+      await page.goto('/')
+      await expect(page.getByText('还没有文章')).toBeVisible()
       for (const width of [320, 375]) {
         await shoot(page, '/', `home-empty-${width}-${scheme}`, width)
       }
@@ -178,5 +194,28 @@ test.describe('截图', () => {
     seedPosts(WITH_NEIGHBOURS)
     await shoot(page, '/', 'home-1280-light', 1280)
     await shoot(page, '/posts/sample/', 'article-1280-light', 1280)
+  })
+
+  // The owner's set: the mockup's sample articles, at twice the pixel density.
+  test.describe('给 owner 的样图对照', () => {
+    test.use({ deviceScaleFactor: 2 })
+
+    test('截图 / 样图文章', async ({ page }) => {
+      clearPosts()
+      await page.goto('/')
+      await expect(page.getByText('还没有文章')).toBeVisible()
+      await shoot(page, '/', 'owner/home-empty-375-light', 375)
+
+      seedPosts(OWNER_SAMPLES)
+      for (const [width, scheme] of [
+        [375, 'light'],
+        [375, 'dark'],
+        [1280, 'light'],
+      ] as const) {
+        await page.emulateMedia({ colorScheme: scheme })
+        await shoot(page, '/', `owner/home-${width}-${scheme}`, width)
+        await shoot(page, '/posts/hosting-cost/', `owner/article-${width}-${scheme}`, width)
+      }
+    })
   })
 })
