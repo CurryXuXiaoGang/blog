@@ -243,3 +243,15 @@ async def test_列表接口跨站读取__带Cookie不改变结果(
     assert plain.content == with_cookie.content
     for response in (plain, with_cookie):
         assert "set-cookie" not in response.headers
+
+
+@pytest.mark.parametrize("path", ["/api/v1/posts%2F", "/api/v1/posts/a%2F", "/api/v1/posts/"])
+async def test_文章地址与旧地址跳转__带斜杠的接口地址是404且不跳转(
+    client: AsyncClient, path: str
+) -> None:
+    """A redirect here would name the address the backend listens on inside the task."""
+    response = await client.get(path)
+
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert "location" not in response.headers

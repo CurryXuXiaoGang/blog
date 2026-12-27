@@ -148,3 +148,15 @@ test('文章读取失败 / 接口不可用时 503，恢复后重试', async ({ p
   await expect(page).toHaveURL(/\/posts\/a\/\?from=x$/)
   await expect(page.locator('h1')).toHaveText('恢复后能看到')
 })
+
+// ─── 接口地址不带出内部地址 ────────────────────────────────────────────────────
+
+test('文章地址与旧地址跳转 / 编码斜杠结尾的接口地址不跳到内部地址', async ({ request }) => {
+  for (const path of ['/api/v1/posts%2F', '/api/v1/posts/a%2F']) {
+    const res = await get(request, path)
+
+    expect.soft(res.status(), path).toBe(404)
+    expect.soft(JSON.stringify(res.headers()), path).not.toContain('127.0.0.1')
+    expect.soft(await res.text(), path).not.toContain('127.0.0.1')
+  }
+})
