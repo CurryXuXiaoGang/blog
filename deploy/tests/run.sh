@@ -1124,7 +1124,7 @@ _setup_rollback_responses() {
     # 线上现值故意取与模板默认值不同的数，证明回滚沿用的是现有栈而不是模板
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" "3"
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.5" "512"
-    set_resp "cloudformation__describe_stacks__curryxu-blog-app.6" "1024"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.6" "2048"
     set_resp "cloudformation__deploy" ""
     set_resp "ecs__wait__mysecretary" ""
   else
@@ -1373,7 +1373,7 @@ git_dir="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir"
 _deploy_copy="${_CASE_DIR}/deploy-copy"
 cp -R "$DEPLOY_DIR" "$_deploy_copy"
-_set_template_default "${_deploy_copy}/cfn/app.yaml" WebMemory 1024
+_set_template_default "${_deploy_copy}/cfn/app.yaml" WebMemory 2048
 
 _setup_release_responses "yes" "no" "no"
 _make_deploy_env "$_CASE_DIR"
@@ -1387,7 +1387,7 @@ PATH="$(_run_path)" \
 
 assert_exit "$rc" 0
 assert_called cloudformation deploy "WebCpu=256"
-assert_called cloudformation deploy "WebMemory=1024"
+assert_called cloudformation deploy "WebMemory=2048"
 assert_not_called secretsmanager describe-secret
 assert_no_auth_params
 
@@ -1517,7 +1517,7 @@ assert_called cloudformation deploy "ClusterName=mysecretary"
 assert_called cloudformation deploy "SubnetIds=subnet-aaa111,subnet-bbb222"
 assert_called cloudformation deploy "WebDesiredCount=3"
 assert_called cloudformation deploy "WebCpu=512"
-assert_called cloudformation deploy "WebMemory=1024"
+assert_called cloudformation deploy "WebMemory=2048"
 assert_no_auth_params
 assert_docker_not_called build
 assert_docker_not_called push

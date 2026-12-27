@@ -676,8 +676,8 @@ def test_app_no_secrets_no_auth_config():
         '容器定义里不应有 Secrets，实际：{}'.format(web.get('Secrets'))
 
     env_names = sorted(e.get('Name') for e in web.get('Environment', []))
-    assert env_names == ['HOSTNAME', 'NODE_ENV'], \
-        '环境变量应恰好是 HOSTNAME 与 NODE_ENV，实际：{}'.format(env_names)
+    assert env_names == ['API_INTERNAL_URL', 'HOSTNAME', 'NODE_ENV'], \
+        '环境变量应恰好是 API_INTERNAL_URL、HOSTNAME、NODE_ENV，实际：{}'.format(env_names)
 
     params = t.get('Parameters', {})
     for name in ('AuthServiceKeySecretArn', 'SiteOrigin', 'AuthApiBaseUrl', 'TrustedProxyHops'):
@@ -723,7 +723,7 @@ def test_app_arm64_specs_healthcheck():
     assert rp.get('CpuArchitecture') == 'ARM64', \
         'RuntimePlatform.CpuArchitecture 应为 ARM64，实际：{}'.format(rp.get('CpuArchitecture'))
 
-    # Cpu 和 Memory 来自参数，默认 '256' 和 '512'
+    # Cpu 和 Memory 来自参数，默认 '256' 和 '1024'
     assert td.get('Cpu') == {'Ref': 'WebCpu'}, \
         'TaskDefinition.Cpu 应为 Ref WebCpu，实际：{}'.format(td.get('Cpu'))
     assert td.get('Memory') == {'Ref': 'WebMemory'}, \
@@ -732,8 +732,8 @@ def test_app_arm64_specs_healthcheck():
     assert params['WebCpu'].get('Default') == '256', \
         "WebCpu 默认值应为 '256'，实际：{!r}".format(params['WebCpu'].get('Default'))
     assert 'WebMemory' in params, '参数 WebMemory 不存在'
-    assert params['WebMemory'].get('Default') == '512', \
-        "WebMemory 默认值应为 '512'，实际：{!r}".format(params['WebMemory'].get('Default'))
+    assert params['WebMemory'].get('Default') == '1024', \
+        "WebMemory 默认值应为 '1024'，实际：{!r}".format(params['WebMemory'].get('Default'))
 
     # 容器健康检查访问 http://127.0.0.1:3000/healthz
     hc = web.get('HealthCheck', {})
@@ -744,6 +744,123 @@ def test_app_arm64_specs_healthcheck():
     # 没有 TaskRoleArn
     assert 'TaskRoleArn' not in td, \
         '任务定义不应有 TaskRoleArn（D10：任务不调用 AWS API）'
+
+
+# ---------------------------------------------------------------------------
+# app.yaml：后端容器
+# ---------------------------------------------------------------------------
+
+def _get_api_container(td_props):
+    """取 api 容器定义；它必须整体包在 Fn::If [HasApi, 容器, AWS::NoValue] 里。"""
+    wrapped = [c['Fn::If'] for c in td_props.get('ContainerDefinitions', []) if 'Fn::If' in c]
+    assert len(wrapped) == 1, '应恰有 1 个带条件的容器，实际 {} 个'.format(len(wrapped))
+    condition, api, otherwise = wrapped[0]
+    assert condition == 'HasApi', '条件应为 HasApi，实际：{}'.format(condition)
+    assert otherwise == {'Ref': 'AWS::NoValue'}, \
+        '条件不成立时应为 AWS::NoValue，实际：{}'.format(otherwise)
+    assert api.get('Name') == 'api', '带条件的容器应名为 api，实际：{}'.format(api.get('Name'))
+    return api
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 后端起不来时保持旧版本')
+def test_app_api_container_essential_with_healthcheck():
+    t = _load_app()
+    td = _get_task_def(t)
+    params = t.get('Parameters', {})
+
+    for name in ('ApiImageTag', 'ApiRepositoryUri', 'ApiLogGroupName', 'DbHost', 'DbSecretArn'):
+        assert params.get(name, {}).get('Type') == 'String', '参数 {} 应为 String'.format(name)
+    for name in ('ApiImageTag', 'ApiRepositoryUri', 'DbHost', 'DbSecretArn'):
+        assert params[name].get('Default') == '', "参数 {} 默认值应为 ''".format(name)
+    # 日志组名有非空默认值：cfn-lint 会拿默认值校验日志组名（不看 HasApi）。必须与 base 栈里的日志组一致
+    api_group = _load_base()['Resources']['ApiLogGroup']['Properties']['LogGroupName']
+    assert params['ApiLogGroupName'].get('Default') == api_group, \
+        'ApiLogGroupName 默认值应等于 base.yaml 的后端日志组名 {}，实际：{!r}'.format(
+            api_group, params['ApiLogGroupName'].get('Default'))
+    has_api = t.get('Conditions', {}).get('HasApi')
+    assert has_api == {'Fn::Not': [{'Fn::Equals': [{'Ref': 'ApiImageTag'}, '']}]}, \
+        'HasApi 应为 ApiImageTag 非空，实际：{}'.format(has_api)
+
+    assert len(td.get('ContainerDefinitions', [])) == 2, '任务定义应有 web 与 api 两个容器'
+    api = _get_api_container(td)
+    assert api.get('Essential') is True, 'api 容器应为 Essential'
+    assert api.get('Image') == {'Fn::Sub': '${ApiRepositoryUri}:${ApiImageTag}'}, \
+        'api 镜像不符：{}'.format(api.get('Image'))
+
+    hc = dict(api.get('HealthCheck', {}))
+    cmd = hc.pop('Command', [])
+    assert hc == {'Interval': 30, 'Timeout': 5, 'Retries': 3, 'StartPeriod': 60}, \
+        'api 健康检查时间参数不符：{}'.format(hc)
+    assert cmd == [
+        'CMD-SHELL',
+        'python -c "import urllib.request; '
+        'urllib.request.urlopen(\'http://127.0.0.1:8000/healthz\')"',
+    ], 'api 健康检查命令不符：{}'.format(cmd)
+    assert 'readyz' not in str(cmd), '健康检查不应依赖数据库（readyz）'
+
+    assert api.get('LogConfiguration') == {
+        'LogDriver': 'awslogs',
+        'Options': {
+            'awslogs-group': {'Ref': 'ApiLogGroupName'},
+            'awslogs-region': {'Ref': 'AWS::Region'},
+            'awslogs-stream-prefix': 'api',
+        },
+    }, 'api 日志配置不符：{}'.format(api.get('LogConfiguration'))
+
+
+@register('站点任务只接受来自负载均衡的连接 / 公网直连后端端口失败')
+def test_app_api_listens_on_loopback_only():
+    api = _get_api_container(_get_task_def(_load_app()))
+    assert api.get('Command') == [
+        'uvicorn', 'app.main:create_app', '--factory', '--host', '127.0.0.1', '--port', '8000',
+    ], 'api 启动命令应只监听 127.0.0.1，实际：{}'.format(api.get('Command'))
+    assert 'PortMappings' not in api, 'api 容器不应声明端口映射：{}'.format(api.get('PortMappings'))
+
+
+@register('后端只经校验证书的加密连接访问线上数据库 / api 容器的环境变量与密钥恰为这些')
+def test_app_api_environment_and_secrets_exact():
+    api = _get_api_container(_get_task_def(_load_app()))
+
+    def by_name(entry):
+        return entry['Name']
+
+    # 完整集合：多出 DB_SSLMODE 或 DATABASE_URL 之类的项必须失败
+    assert sorted(api.get('Environment', []), key=by_name) == [
+        {'Name': 'APP_ENV', 'Value': 'production'},
+        {'Name': 'DB_HOST', 'Value': {'Ref': 'DbHost'}},
+        {'Name': 'DB_NAME', 'Value': 'blog'},
+        {'Name': 'DB_PORT', 'Value': '5432'},
+    ], 'api 环境变量不符：{}'.format(api.get('Environment'))
+    assert sorted(api.get('Secrets', []), key=by_name) == [
+        {'Name': 'DB_PASSWORD', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:password::'}},
+        {'Name': 'DB_USER', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:username::'}},
+    ], 'api 密钥不符：{}'.format(api.get('Secrets'))
+    assert 'EnvironmentFiles' not in api, 'api 容器不应从环境文件注入变量'
+
+
+@register('站点任务只接受来自负载均衡的连接 / 站点把接口请求发给任务内的回环地址')
+def test_app_web_environment_exact():
+    web = _get_web_container(_get_task_def(_load_app()))
+    env = sorted(web.get('Environment', []), key=lambda e: e['Name'])
+    assert env == [
+        {'Name': 'API_INTERNAL_URL', 'Value': 'http://127.0.0.1:8000'},
+        {'Name': 'HOSTNAME', 'Value': '0.0.0.0'},
+        {'Name': 'NODE_ENV', 'Value': 'production'},
+    ], 'web 环境变量不符：{}'.format(env)
+
+
+@register('后端进程退出后原地恢复 / 后端进程退出后原地恢复__只给后端开容器重启策略')
+def test_app_restart_policy_only_api():
+    td = _get_task_def(_load_app())
+    api = _get_api_container(td)
+    web = _get_web_container(td)
+
+    assert api.get('RestartPolicy') == {'Enabled': True, 'RestartAttemptPeriod': 60}, \
+        'api RestartPolicy 不符：{}'.format(api.get('RestartPolicy'))
+    assert api.get('Essential') is True, 'api 容器应为 Essential'
+    assert api.get('HealthCheck'), 'api 容器应有 HealthCheck'
+    assert 'RestartPolicy' not in web, 'web 容器不应有 RestartPolicy'
+    assert web.get('Essential') is True, 'web 容器应为 Essential'
 
 
 # ---------------------------------------------------------------------------
