@@ -1,0 +1,159 @@
+# Design
+
+## Context
+
+动机见 proposal.md。现状：
+
+- 线上只有站点一个容器（Fargate ARM 0.25 vCPU / 512 MB），`release.sh` 一段式发布，冒烟 6 项。
+- 后端（FastAPI）只有 `/healthz`、`/readyz` 与空的 `/api/v1` 路由组；配置只认 `DATABASE_URL`；迁移到 0005 后库里没有业务表。
+- 共用 RDS PostgreSQL 16.16（16 系默认强制 TLS），库 `blog`、账号 `blog_app` 已建，密钥 `blog/db`（键 `username`、`password`，默认 KMS 密钥）。
+- 共用栈 `mysecretary-base` 输出 `DbEndpoint`、`BlogDbSecretArn`、`DbSecurityGroupId`。
+- 本地、测试与基线用的是 PostgreSQL 18。
+- 管理员部署 `base`、`ci` 两个栈；CI 角色部署应用栈。
+
+## Goals / Non-Goals
+
+**Goals:** 后端与站点一起运行并连上 blog 库；发布含迁移；任何一步失败线上仍可用；主人只手动操作一次。
+
+**Non-Goals:** 独立的 api 服务与扩缩、ALB 规则与目标组、worker 与 SQS、CloudFront、新增告警、业务接口与表。
+
+## Decisions
+
+**D1 后端作为第二个容器放进现有站点任务，0.25 vCPU / 1024 MB，两个容器都 `Essential`。** 备选：独立 api 服务。理由：月增约 1.6 美元（Fargate ARM 内存）加日志与镜像不超过 0.2；独立服务约 12.65 美元（含公网 IPv4），单价见 deploy/README.md「费用」。来源：Agent 自定（协调）。**偏离基线：arch.md §1「web、api、worker 三个服务」**，需主人 G1 批准。
+
+**D2 不加 ALB 规则与目标组，站点把 `/api/v1/:path*` 与 `/api/readyz`（→ `/readyz`）转给 `http://127.0.0.1:8000`。** 备选：ALB 按路径分流到后端端口。理由：不改共用监听器，后端端口不开放。来源：Agent 自定（协调）。依据 arch.md §7。
+
+**D3 转发用 `next.config.ts` 的 rewrites，目标取构建时的 `API_INTERNAL_URL`，缺省 `http://127.0.0.1:8000`。** 备选：`proxy.ts` 或 route handler 在运行时读变量。理由：standalone 构建下 rewrites 在构建时固化（写进路由清单），而线上目标恒为任务内回环地址，缺省值即正确；不必多一层代码。e2e（API 在 8100）与 `make dev`（`API_PORT` 可改）在构建或启动前导出该变量。任务定义给站点容器设同名变量，供后续服务端渲染取数在运行时读。来源：rewrites 与变量名为 Agent 自定（协调），「构建时读取」为 Agent 自定。说明：worktree 未装前端依赖，依据是 nextjs.org 的 rewrites 与 self-hosting 文档；固化行为由镜像检查实测（D17）。
+
+**D4 任务里后端只监听 `127.0.0.1`（任务定义覆盖启动命令的 `--host`），不声明端口映射。** 备选：沿用镜像的 `0.0.0.0` 只靠安全组。理由：多一层保证。来源：Agent 自定。
+
+**D5 后端容器健康检查用 `/healthz`，ALB 仍只查站点 `/healthz`。** 备选：`/readyz`。理由：数据库抖动不该让整个任务被杀。来源：Agent 自定（协调）。依据 arch.md §8。
+
+**D6 博客 `base` 栈新增：**到共用数据库安全组的 5432 入站（独立的 `SecurityGroupIngress`，源是博客任务安全组）、执行角色只读 `blog/db` 这一个密钥的内联策略、ECR 仓库 `curryxu-blog-api`、日志组 `/ecs/curryxu-blog/api`（14 天），并输出 `ApiRepositoryUri`、`ApiLogGroupName`、`DbHost`、`DbSecretArn`。`infra.sh` 只在这里读共用栈。CI 角色不读共用栈。来源：Agent 自定（协调）。依据 arch.md §7。
+
+**D7 新增的值一律由发布脚本读 `base` 输出后作为栈参数传给应用栈与迁移栈，不新增 `Export` / `ImportValue`。** 备选：导出后 `ImportValue`。理由：被导入的导出改不了（例如恢复数据库后地址变化会卡住 `base` 栈）；`ci` 栈与 `base` 栈的部署先后因此没有依赖；回滚到无后端版本时不需要这些值。任务安全组的 `GroupDescription` 不改（改了会替换资源，而它的导出正被应用栈引用）。来源：Agent 自定。
+
+**D8 数据库连接用 verify-full，根证书包用 RDS ap-southeast-1 区域包，提交进 `apps/api/certs/` 并拷进镜像。** 备选：构建时下载（网络依赖、内容会变）；全球包（大得多）。来源：TLS 要求为 Agent 自定（协调），区域包入库为 Agent 自定。依据 arch.md §7。
+
+**D9 配置：设了 `DB_HOST` 就用分项（`DB_HOST`、`DB_PORT`=5432、`DB_NAME`、`DB_USER`、`DB_PASSWORD`、`DB_SSLMODE`=verify-full、`DB_SSLROOTCERT`），否则用 `DATABASE_URL`。** 密码用 `SecretStr`，校验错误不回显输入。密码经任务定义 `Secrets` 注入。来源：分项与 Secrets 为 Agent 自定（协调），优先级与默认值为 Agent 自定。依据 arch.md §4。
+
+**D10 迁移：先部署只含任务定义的 `curryxu-blog-migrate` 栈，`run-task` 跑 `alembic upgrade head`，等停止后看退出码，非 0 或没有退出码就停。** 备选：容器启动时迁移（并发与失败语义差）；脚本直接注册任务定义（偏离 CloudFormation）。来源：Agent 自定（协调）。依据 arch.md §8。
+
+**D11 迁移超时靠数据库侧与连接参数：`PGCONNECT_TIMEOUT=10`，`PGOPTIONS=-c lock_timeout=30s -c statement_timeout=300s`；脚本等待超时只报任务 ID，不停任务。** 备选：给 CI `ecs:StopTask`。理由：`StopTask` 只能按集群限定，会波及集群里别的项目；DDL 在事务内，超时即回滚。来源：Agent 自定。依据 arch.md §4、§7。
+
+**D12 两个镜像都构建并推送完，才动任何栈。** 来源：Agent 自定。依据 site-deployment「镜像构建失败时不改线上」。
+
+**D13 CI 角色按脚本实际调用补权限。** 来源：Agent 自定（协调）；末两行为 Agent 自定。
+
+| 调用 | 权限与范围 |
+|---|---|
+| 推送与查询后端镜像 | 现有 ECR 动作加仓库 `curryxu-blog-api` |
+| `cloudformation deploy` 迁移栈、查状态与输出 | 现有变更集与 Describe 动作加 `stack/curryxu-blog-migrate/*` |
+| 注册 / 注销任务定义 | 已有（`*`） |
+| 给任务定义打标签 | `ecs:TagResource` 等加 `task-definition/curryxu-blog-migrate:*` |
+| `run-task` | `ecs:RunTask`，资源限迁移任务定义族，条件 `ecs:cluster` 限 `mysecretary` |
+| `wait tasks-stopped`、`describe-tasks` | `ecs:DescribeTasks`，资源 `task/mysecretary/*`，同样的集群条件 |
+| 传执行角色 | 已有 `PassRole` |
+| 首次建迁移栈失败后的清理（`prepare_stack` 删 `ROLLBACK_COMPLETE` 栈） | `cloudformation:DeleteStack` 仅迁移栈 |
+| `run-task --propagate-tags TASK_DEFINITION`（任务带 Project 标签，计入预算） | `ecs:TagResource` 于 `task/mysecretary/*`，条件 `ecs:CreateAction=RunTask` |
+
+应用栈更新、回滚、失败输出（`describe-services`、栈事件）沿用现有权限；回滚在本机用管理员凭证运行。脚本不读日志内容，只打印 `aws logs tail` 命令。
+
+**D14 `release.sh` 在任何写操作前检查 `base` 的四个新输出，缺任一项报错退出并给出两条命令。** 来源：Agent 自定（协调）。
+
+**D15 两个镜像同一标签。** 回滚先查站点镜像（不存在即失败），再查后端镜像：没有（或后端仓库还不存在）就以 `ApiImageTag` 为空部署，只跑站点，并警告。数据库参数取自 `base` 输出（回滚到有后端的版本时必需）。回滚不跑迁移、不降库。回滚后任务内存保持线上现值。来源：Agent 自定（协调）；「警告」与参数来源为 Agent 自定。依据 arch.md §3、§8。
+
+**D16 冒烟加第 7 项 `api-readyz`。** `deploy.yml` 触发路径加 `apps/api/**`、`deploy/cfn/migrate.yaml`，干净检查与镜像标签的 dirty 判断算上 `apps/api`。`base.yaml`、`ci.yaml` 由管理员部署，不进触发路径。来源：Agent 自定（协调）；后半句为 Agent 自定。
+
+**D17 镜像检查加一项双容器转发检查：**后端镜像与站点镜像共享网络命名空间（与 awsvpc 任务一致），后端指向不可达的数据库，经站点请求 `/api/readyz` 应得 503 problem+json，`/api/v1/x` 应得 404 problem+json。来源：Agent 自定。依据 arch.md §5。
+
+**D18 PostgreSQL 统一到 16（镜像 `postgres:16.16`）：**compose、testcontainers、arch.md §1（含 Region 行共三处）。compose 数据卷挂 `/var/lib/postgresql/data` 并改名 `pgdata16`，避免沿用 18 布局的旧卷。现有迁移只用 16 支持的特性，由集成测试从空库升级证明。CI 没有单独的数据库服务，随 testcontainers 与 compose 生效。来源：Agent 自定（协调）；卷改名为 Agent 自定。
+
+**D19 后端镜像基础镜像改用 `public.ecr.aws/docker/library/python:3.14-slim`（与站点一致）。** 理由：发布时也要拉它，避开 Docker Hub 匿名限流。来源：Agent 自定。
+
+**D20 不新增告警。** 现有任务级 CPU、内存告警与 5xx 告警覆盖两个容器；RDS 存储与连接数属共用栈。来源：Agent 自定。
+
+**D21 `/api/readyz` 公开且不限流。** 备选：只在内网检查。理由：冒烟要经公网验证整条链路，响应只含状态。来源：路径为 Agent 自定（协调），不限流为 Agent 自定。
+
+**D22 integration-curryxu 两个场景改为只断言没有账号接口与账号表。** 下一个 change 加接口与表时不必再改。来源：Agent 自定（协调）。场景名「接口契约里只剩探针」与新断言不完全相符但保留：`MODIFIED` 不允许删改场景名（`validate --strict` 报错），改名只能把整条需求删掉重建。来源：Agent 自定。
+
+## Baseline Compliance
+
+| 基线条款 | 本设计如何满足 | 是否偏离及理由 |
+|---|---|---|
+| arch §1 数据库版本 | 改基线为 16 并统一本地与测试（D18） | 基线修改，G1 批准 |
+| arch §1 计算「web、api、worker 三个服务」 | api 为站点任务内的容器，无 worker（D1） | **偏离**：成本；G1 批准 |
+| arch §1 密钥与配置、IaC、CI/CD、Region | 密码放 Secrets Manager；非敏感值在任务定义（沿用已批准偏离）；CloudFormation；OIDC 与手动批准 | 否 |
+| arch §2 绿灯 `make check` | 模板断言、脚本测试、镜像检查随各任务扩充 | 否 |
+| arch §3 分层、接口、数据库约定 | 只改 `core/config` 与 `core/db`；不加接口、表、迁移 | 否 |
+| arch §4 配置、超时、日志、依赖 | 环境变量加 pydantic-settings；连接与语句超时（D11）；不记录密码；无新依赖 | 否 |
+| arch §5 测试分层 | 见 Test Strategy；数据库测试连真实 PostgreSQL | 否 |
+| arch §6 成本、备份 | 月增约 1.8 美元，预算内合计约 12（上限 20）；备份属共用库 | 否 |
+| arch §7 安全 | TLS 校验、最小权限、后端端口不开放；同源访问不需要 CORS | 否 |
+| arch §8 发布、回滚、日志、健康检查 | 迁移先于应用；镜像标签回滚；日志 14 天；`/healthz`、`/readyz` | 否（§8 文字随实施更新） |
+| arch §8 告警（含数据库） | 不新增（D20） | 数据库告警归共用栈，见 Open Questions |
+| arch §9 工具链排除 | 不新增工具目录 | 否 |
+| docs/baseline/design.md | 不涉及界面 | 不适用 |
+| prod §8 AC-1、AC-2、AC-4、AC-5、AC-6 | 无内容展示、登录功能、成本调用、个人数据与页面 | 不适用 |
+| prod §8 AC-3 | 数据库或后端不可用的场景 | 否 |
+
+## Risks / Trade-offs
+
+- [两个容器同生共死：后端崩溃会换掉整个任务] → 启动不连数据库，`/healthz` 不依赖数据库；部署断路器回滚。
+- [0.25 vCPU 两进程，启动变慢] → 保留健康检查 `StartPeriod` 60 秒与宽限 90 秒；CPU、内存告警观察。
+- [1 GB 内存不够] → 现有内存告警；改 `app.yaml` 默认值即可升。
+- [共用小规格数据库连接数] → 单任务、默认连接池，滚动发布时短暂翻倍；后续 change 上业务接口时复核。
+- [RDS 根证书轮换] → 区域包含当前全部根 CA；更换时更新文件并发布。
+- [`/api/readyz` 被刷] → 每次一个 `SELECT 1`、2 秒超时；出现再限流。
+- [迁移成功而应用发布失败] → 迁移按扩展 / 收缩向前兼容，旧版本继续可用。
+
+## Migration Plan
+
+**主人的手动步骤（一次，电脑上，管理员凭证）**：合并 PR 后、批准发布前：
+
+1. 仓库主目录 `git switch main && git pull`。
+2. `deploy/deploy.sh infra`，看到「监听器快照正常」。
+3. `deploy/deploy.sh ci-role`（需要 `gh` 已登录），看到角色 ARN；两个 GitHub secrets 值不变，不用重填。
+4. 手机或电脑打开 GitHub Actions 里停在审批的 `deploy` 运行，批准 `production`；冒烟 7 项通过后，手机打开首页与 `/api/readyz`。
+
+这样足够：`deploy.local.env` 已有 `infra.sh` 需要的值；两条命令之间没有新的跨栈引用（D7），`ci` 栈只导入已存在的执行角色导出，先后颠倒也不会失败，按上面的顺序写进文档即可。合并到批准之间不要批准别的发布。
+
+**停在任何一步线上是什么样**
+
+| 停在 | 线上 | 恢复 |
+|---|---|---|
+| 合并后未做任何事 | 旧版本（只有站点） | — |
+| 没跑 `infra` 就批准 | 旧版本；发布在最前面报缺基础设施 | 跑两条命令，重跑工作流 |
+| 只跑了 `infra` | 旧版本；多了空仓库、日志组、入站规则。批准则在查后端仓库时被拒绝，栈未改 | 跑 `ci-role` 后重跑 |
+| `infra` 中途失败 | 旧版本；CloudFormation 回滚 `base` | 看事件后重跑 |
+| 两条都跑了未批准 | 旧版本 | — |
+| 镜像构建或推送失败 | 旧版本 | 重跑 |
+| 迁移失败或超时 | 旧版本；事务内 DDL 回滚 | 看 `/ecs/curryxu-blog/api` 日志，修复后重跑 |
+| 应用栈更新失败 | 断路器回到旧版本；库已迁移（不影响旧版本） | 修复后重跑 |
+| 冒烟失败 | 新版本在线，页面可用性按失败项判断 | 修复，或 `deploy/deploy.sh rollback <旧标签>`（只剩站点，`api-readyz` 会失败，属预期） |
+
+**删除顺序**：app、migrate、ci，最后 base。
+
+## Test Strategy
+
+| Scenario | 证明层 |
+|---|---|
+| integration 契约无账号接口；探针；账号接口 404 | 后端单元 / 集成（pytest） |
+| integration 两个迁移场景 | 后端集成（真实 PostgreSQL 16） |
+| 就绪经域名；接口由后端应答；其他地址不暴露 | e2e（经站点请求）+ 镜像检查（D17）；线上由冒烟与人工验收 |
+| 后端连不上时页面照常 | 镜像检查（停掉后端容器） |
+| 数据库故障两个场景 | 后端集成 + 镜像检查 |
+| 无 TLS 拒绝；报错不含密码 | 后端集成 / 单元；线上 TLS 成功由冒烟 |
+| 端口不开放（3000、8000） | 模板断言（安全组只放行 3000、后端监听回环）；线上人工 `nc` |
+| 迁移三个场景、基础设施未就绪两个场景 | 部署脚本测试（假 aws） |
+| 发布成功、起不来保持旧版、构建失败 | 模板断言（两容器 essential、断路器）+ 脚本测试；「发布期间无非 200」上线时人工观察 |
+| 回滚三个场景 | 脚本测试；线上演练可选 |
+| 冒烟场景 | 脚本测试（假 curl） |
+
+## Open Questions
+
+- `blog_app` 在库 `blog` 的 `public` schema 是否有建表权限（PostgreSQL 15 起默认没有，除非是库或 schema 的属主）。没有则首次迁移失败、线上不变，需数据库管理员授权。
+- 库 `blog` 当前是否为空；有同名旧表会使迁移失败。
+- 共用栈里是否已有覆盖 RDS 存储与连接数的告警。
+- 账号的成本分配标签是否已激活（影响预算，不影响发布）。
+- 共用数据库当前的连接数余量。
