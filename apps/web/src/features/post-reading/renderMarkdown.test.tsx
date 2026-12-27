@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { renderMarkdown } from './index'
 
@@ -245,5 +246,42 @@ describe('展示前消毒', () => {
     )
     expect(container.querySelector('details > summary')?.textContent).toBe('展开')
     expect(container.querySelector('details strong')?.textContent).toBe('内容')
+  })
+})
+
+/**
+ * The DOM the browser builds from the server HTML must be the one React expects, or hydration
+ * fails (React error 418). Both sides are serialised by the same DOM; only the spelling of
+ * inline styles differs between the server and the client.
+ */
+describe('服务端 HTML 与浏览器解析结果一致', () => {
+  const serialised = (element: Element | DocumentFragment) => {
+    for (const el of element.querySelectorAll('[style]')) {
+      el.setAttribute('style', el.getAttribute('style')!.replace(/:\s+/g, ':').replace(/;$/, ''))
+    }
+    const holder = document.createElement('div')
+    holder.append(...Array.from(element.childNodes, (node) => node.cloneNode(true)))
+    return holder.innerHTML
+  }
+
+  it.each([
+    '<math><mtext><table><mglyph><style>x</style></mglyph></table></mtext></math>',
+    '<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>',
+    '<svg><desc><table><tr><td>甲</td></tr></table></desc></svg>',
+    '<p><math><mtext><div>甲</div></mtext></math></p>',
+    '<p>甲<math><mtext><p>乙</p></mtext></math></p>',
+  ])('Markdown 呈现：畸形嵌套 %s', async (source) => {
+    const { content } = await renderMarkdown(source)
+    const client = render(<div>{content}</div>).container
+    const server = document.createElement('template')
+    server.innerHTML = renderToStaticMarkup(<div>{content}</div>)
+
+    expect(serialised(server.content)).toBe(serialised(client))
+    expect(scriptVectors(client)).toEqual([])
+  })
+
+  it('Markdown 呈现：重整结构不吃掉 pre 开头的空行', async () => {
+    const { container } = await renderPost('<pre>\n\nabc</pre>')
+    expect(container.querySelector('pre')!.textContent).toBe('\nabc')
   })
 })

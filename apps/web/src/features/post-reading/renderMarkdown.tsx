@@ -40,6 +40,20 @@ function textOf(node: Node): string {
   return 'children' in node ? (node.children as Node[]).map(textOf).join('') : ''
 }
 
+/** rehype-raw again, under its own name: unified would merge a second `use` into the first. */
+function rebuild() {
+  const reparse = rehypeRaw()
+  return (tree: Root, file: Parameters<typeof reparse>[1]) => {
+    // The parser swallows a line break right after <pre>; give it one to swallow.
+    for (const el of elements(tree)) {
+      const first = el.children[0]
+      if (el.tagName === 'pre' && first?.type === 'text' && first.value.startsWith('\n'))
+        first.value = `\n${first.value}`
+    }
+    return reparse(tree as Parameters<typeof reparse>[0], file)
+  }
+}
+
 /** The page title is the only h1: if the body has one, every heading moves down a level. */
 function demoteHeadings() {
   return (tree: Root) => {
@@ -127,6 +141,9 @@ const processor = unified()
   })
   .use(rehypeRaw)
   .use(rehypeSanitize, schema)
+  // Unwrapping math or svg can leave blocks inside <p>, which the browser rearranges and React
+  // then rejects. Build the tree by the HTML rules once more; nodes are not re-read as text.
+  .use(rebuild)
   .use(demoteHeadings)
   .use(annotate)
   .use(headingIds)
