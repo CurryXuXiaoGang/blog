@@ -20,7 +20,7 @@
 
 ## Decisions
 
-**D1 后端作为第二个容器放进现有站点任务，0.25 vCPU / 1024 MB，两个容器都 `Essential`。** 备选：独立 api 服务。理由：月增约 1.6 美元（Fargate ARM 内存）加日志与镜像不超过 0.2；独立服务约 12.65 美元（含公网 IPv4），单价见 deploy/README.md「费用」。来源：Agent 自定（协调）。**偏离基线：arch.md §1「web、api、worker 三个服务」**，需主人 G1 批准。
+**D1 后端作为第二个容器放进现有站点任务，0.25 vCPU / 1024 MB，两个容器都 `Essential`。** 备选：独立 api 服务。理由：月增约 1.6 美元（Fargate ARM 内存）加日志与镜像不超过 0.2；独立服务约 12.65 美元（含公网 IPv4），单价见 deploy/README.md「费用」。来源：Agent 自定（协调）；人确认（owner 2026-12-27）。**偏离基线：arch.md §1「web、api、worker 三个服务」**，需主人 G1 批准。
 
 **D2 不加 ALB 规则与目标组，站点把 `/api/v1/:path*` 与 `/api/readyz`（→ `/readyz`）转给 `http://127.0.0.1:8000`。** 备选：ALB 按路径分流到后端端口。理由：不改共用监听器，后端端口不开放。来源：Agent 自定（协调）。依据 arch.md §7。
 
@@ -68,7 +68,7 @@
 
 **D17 镜像检查加一项双容器转发检查：**后端镜像与站点镜像共享网络命名空间（与 awsvpc 任务一致），后端指向不可达的数据库，经站点请求 `/api/readyz` 应得 503 problem+json，`/api/v1/x` 应得 404 problem+json。来源：Agent 自定。依据 arch.md §5。
 
-**D18 PostgreSQL 统一到 16（镜像 `postgres:16.16`）：**compose、testcontainers、arch.md §1（含 Region 行共三处）。compose 数据卷挂 `/var/lib/postgresql/data` 并改名 `pgdata16`，避免沿用 18 布局的旧卷。现有迁移只用 16 支持的特性，由集成测试从空库升级证明。CI 没有单独的数据库服务，随 testcontainers 与 compose 生效。来源：Agent 自定（协调）；卷改名为 Agent 自定。
+**D18 PostgreSQL 统一到 16（镜像 `postgres:16.16`）：**compose、testcontainers、arch.md §1（含 Region 行共三处）。compose 数据卷挂 `/var/lib/postgresql/data` 并改名 `pgdata16`，避免沿用 18 布局的旧卷。现有迁移只用 16 支持的特性，由集成测试从空库升级证明。CI 没有单独的数据库服务，随 testcontainers 与 compose 生效。来源：Agent 自定（协调）；卷改名为 Agent 自定；版本改为 16 经人确认（owner 2026-12-27）。
 
 **D19 基础镜像一律取自 Docker Hub：后端 `python:3.14-slim` 保持不动，`apps/web/Dockerfile` 的两个 `FROM` 改为 `node:26-slim`。** 备选与不选的理由：(a) 发布任务登录 ECR Public（CI 角色加 `ecr-public:GetAuthorizationToken` 与 `sts:GetServiceBearerToken`，us-east-1，费用 0）：只覆盖批准后的发布任务，`deploy.yml` 的 `check` 任务和 `ci.yml` 没有 AWS 凭证，仍是匿名下载；(b) 脚本里重试：同一台机器的 IP 不变，无用。理由（以下事实由协调方提供，协调会话查过官方文档）：
 - 2026-12-25 本仓库 main 上两次 CI 下载 `public.ecr.aws/docker/library/node:26-slim` 报 429「toomanyrequests: Data limit exceeded」；同一次运行里 Docker Hub 的 `python:3.14-slim` 构建成功。
@@ -76,7 +76,7 @@
 - GitHub 托管机拉 Docker Hub 公开镜像不受其限流，自托管机受限（docs.github.com/en/actions/reference/limits）。
 - Docker Hub 匿名下载按 IP 每 6 小时 100 次（Docker 文档），只影响在本机手动发布，够用。
 
-万一仍下载失败：线上不受影响，重跑工作流并重新批准。不加 AWS 权限，不加费用。来源：Agent 自定（协调）。**推翻 `add-site-deployment` D11 里经主人确认（2026-12-22）的镜像源选择（ECR Public），需主人 G1 批准。** 依据 arch.md §4（基础镜像不用 `latest`，标签仍带主版本）。
+万一仍下载失败：线上不受影响，重跑工作流并重新批准。不加 AWS 权限，不加费用。来源：Agent 自定（协调）；人确认（owner 2026-12-27）。**推翻 `add-site-deployment` D11 里经主人确认（2026-12-22）的镜像源选择（ECR Public），需主人 G1 批准。** 依据 arch.md §4（基础镜像不用 `latest`，标签仍带主版本）。
 
 **D20 不新增告警。** 现有任务级 CPU、内存告警与 5xx 告警覆盖两个容器；共用栈已有数据库连接数与存储空间告警。来源：Agent 自定。
 
