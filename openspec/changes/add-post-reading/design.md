@@ -24,7 +24,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 **D4 公开接口与缓存。** `GET /api/v1/posts`、`GET /api/v1/posts/{slug}`。响应模型用 camelCase。ETag 为响应正文的 SHA-256；`If-None-Match` 比较忽略 `W/`。200 与旧 slug 的 301 带 `Cache-Control: no-cache`，404 带 `no-store`。详情的旧 slug 返回 301（相对 `Location`）。`previous` 是更早一篇、`next` 是更新一篇，排序键 `(published_at, id)`。——备选：`max-age=300`（见 D16）；`no-store`（没有 304）——理由：BR-1 立即生效——来源：Agent 自定（协调）：两个接口、ETag、problem+json；具体头值与 301 为 Agent 自定——依据：arch.md §3 接口约定。
 
-**D5 跨站读取只放行列表接口，来源可配置。** 列表路由里判断请求的 `Origin` 与配置项 `CORS_ALLOW_ORIGIN` 完全相等时加 `Access-Control-Allow-Origin`（200 与 304），所有响应带 `Vary: Origin`；不带凭证、不处理预检。——备选：CORS 中间件（会放开全部接口）；curryxu 服务端代取（要改对方后端）；来源写死在代码里（本地联调用不了）——**偏离基线：arch.md §7「只允许本站域名」**——来源：Agent 自定（协调）：只放行 curryxu.com、可配置、不用 `*`、不带凭证；只在列表路由判断为 Agent 自定——依据：arch.md §4、§7。**需主人批准。**
+**D5 跨站读取只放行列表接口，来源可配置。** 列表路由里判断请求的 `Origin` 与配置项 `CORS_ALLOW_ORIGIN` 完全相等时加 `Access-Control-Allow-Origin`（200 与 304），所有响应带 `Vary: Origin`；不带凭证、不处理预检。——备选：CORS 中间件（会放开全部接口）；curryxu 服务端代取（要改对方后端）；来源写死在代码里（本地联调用不了）——**偏离基线：arch.md §7「只允许本站域名」**——来源：Agent 自定（协调）：只放行 curryxu.com、可配置、不用 `*`、不带凭证；只在列表路由判断为 Agent 自定——依据：arch.md §4、§7；人确认（owner 2026-12-27）：允许 curryxu.com 读文章列表。
 
 公开约定（curryxu 仓库按此实现）：
 - 浏览器打开首页时请求 `GET https://blog.curryxu.com/api/v1/posts?page_size=3`，地址不带结尾斜杠；`credentials: 'omit'`；不加任何自定义请求头（含 `If-None-Match`，否则触发预检而失败；浏览器缓存自己发起的校验不受影响）。
@@ -72,9 +72,9 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 **D10 首页版式照样图。** 一级标题在左上角，与站名左对齐。视口 ≥1024px 两栏：左「最新文章」列表卡片，右作者卡片（名字加简介）；更窄单栏，依次为标题、作者卡片、列表卡片。只写一份标记，DOM 顺序为标题、作者卡片（简介）、列表，用网格把作者卡片放到右列。两张卡片用 `surface` 底、`border` 边线、`radius-md`，无阴影，左边缘与站名对齐；空状态与读取失败文案在列表卡片里。作者名字不用 `<p>`，简介仍是 `main` 里第一个 `<p>`。每页 10 篇。与 `site-shell` 现有规格无冲突（它只规定一级标题对齐与页面边距）。——备选：单栏通栏（本规划原方案）——来源：人确认（主人批准的样图，协调方转达）——依据：docs/baseline/design.md §4、§8。
 实现细节（Agent 自定）：右列宽度用新令牌 `--aside-width: 16rem`，列表占其余宽度；文章标题链接保持全站正文链接样式（下划线、链接色），与样图的黑字标题不同，因为 `site-shell`「链接可辨识」要求如此。
 
-**D11 文章页左对齐而非居中。** 正文栏最宽 `42rem`（新增令牌 `--reading-max`），靠左与页眉站名对齐；正文不加卡片底；≥1024px 目录在其右侧的卡片里（宽 `--aside-width`），更窄用默认收起、带边框的 `<details>`（两份标记按断点隐藏其一，不用脚本）。——**偏离基线：docs/baseline/design.md §4「阅读栏居中」**：现有 `site-shell` 规格要求每个页面正文与页眉左对齐，样图也是左对齐。——来源：人确认（主人批准的样图，协调方转达）。
+**D11 文章页左对齐而非居中。** 正文栏最宽 `42rem`（新增令牌 `--reading-max`），靠左与页眉站名对齐；正文不加卡片底；≥1024px 目录在其右侧的卡片里（宽 `--aside-width`），更窄用默认收起、带边框的 `<details>`（两份标记按断点隐藏其一，不用脚本）。——**偏离基线：docs/baseline/design.md §4「阅读栏居中」**：现有 `site-shell` 规格要求每个页面正文与页眉左对齐，样图也是左对齐。——来源：人确认（主人批准的样图，协调方转达）；人确认（owner 2026-12-27）：正文靠左。
 
-**D12 正文里的图片不写宽高**：Markdown 不带尺寸，只加懒加载与 `max-width: 100%`，外链图片照常显示。——**偏离基线：docs/baseline/design.md §5「图片写明宽高」**，由以后的 `media` 能力解决；本期没有写入途径，线上无图。——来源：Agent 自定。
+**D12 正文里的图片不写宽高**：Markdown 不带尺寸，只加懒加载与 `max-width: 100%`，外链图片照常显示。——**偏离基线：docs/baseline/design.md §5「图片写明宽高」**，由以后的 `media` 能力解决；本期没有写入途径，线上无图。——来源：Agent 自定；人确认（owner 2026-12-27）：图片不写尺寸。
 
 **D13 本期不引入 CloudFront，改 arch.md §1 那一行**（实施任务）。
 
@@ -89,7 +89,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | 费用 | 此流量约在免费额度内 | 0 |
 | 收益 | 静态资源就近、源站减负 | 百级用户、并发低于 50，收益很小 |
 
-推荐先不引入；出现性能指标不达标或访问量明显增长时另开 change。——来源：Agent 自定（协调）——**偏离基线：arch.md §1「首个有可缓存内容的 change 引入」**。**需主人批准。**
+推荐先不引入；出现性能指标不达标或访问量明显增长时另开 change。——来源：Agent 自定（协调）——**偏离基线：arch.md §1「首个有可缓存内容的 change 引入」**。人确认（owner 2026-12-27）：不加 CloudFront。
 
 **D14 线上只能看到空状态。** 测试自己插数据；实施时用示例数据生成手机宽度截图给主人看（不入库、不进仓库）。——来源：Agent 自定（协调）。
 
@@ -108,7 +108,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 推荐 `no-cache`：符合 BR-1，不需偏离；代价是 curryxu.com 首页每次打开都向源站问一次（数据没变时回 304、不传正文，但仍查一次库），百级用户下可忽略。
 主人可以换成短缓存：列表接口改 `Cache-Control: public, max-age=300`，5 分钟内的重复请求不再到源站；代价是下线的文章在 curryxu.com 首页最长再留 5 分钟，**偏离 prod.md §4 BR-1**，须主人批准，并改 post-listing 的缓存需求与场景。
-——备选：见上表——来源：Agent 自定（协调方提出可缓存几分钟，并要求比较与推荐）——依据：prod.md §4 BR-1、arch.md §3。
+——备选：见上表——来源：Agent 自定（协调方提出可缓存几分钟，并要求比较与推荐）——依据：prod.md §4 BR-1、arch.md §3；人确认（owner 2026-12-27）：下线立即消失，不做缓存。
 
 **D17 给 curryxu.com 的字段放在现有列表接口上。** 列表与详情的条目加 `url`（`PUBLIC_SITE_URL` + `/posts/<slug>/`）与 `coverImageUrl`（本期恒为 `null`，不加表字段、不做上传，由以后的 `media` 能力填）。——备选：另开一个给 curryxu 用的接口（多一份契约）；让对方自己拼网址——来源：Agent 自定（协调）：完整链接、封面图地址恒空；复用列表接口、详情也带这两个字段为 Agent 自定——依据：arch.md §3。
 
@@ -119,7 +119,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
 |---|---|---|
 | arch.md §1 技术栈 | Next 16、FastAPI、SQLAlchemy 异步、Alembic | 否 |
-| arch.md §1 CloudFront | 本期不引入并改该行 | **偏离**，D13 |
+| arch.md §1 CloudFront | 本期不引入并改该行 | **偏离**，D13（owner 2026-12-27 批准） |
 | arch.md §2 绿灯 | 每个 Task 跑 `make check`，页面行为跑 `make e2e` | 否 |
 | arch.md §3 分层与前端结构 | D3、D8；接口经生成客户端 | 否 |
 | arch.md §3 接口与数据库约定 | 分页、problem+json、ETag、不暴露自增 id、外键索引、只扩展 | 否 |
@@ -129,11 +129,11 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | arch.md §6 JS 预算 | 仅复制按钮；e2e 量体积 | 否 |
 | arch.md §6 Lighthouse、LCP | 服务端渲染、无字体与大脚本；仓库尚无 Lighthouse CI | 基线工具未落地，记入 Open Questions |
 | arch.md §7 消毒 | D8 | 否 |
-| arch.md §7 CORS | D5 | **偏离**，D5 |
+| arch.md §7 CORS | D5 | **偏离**，D5（owner 2026-12-27 批准） |
 | design.md §2 令牌 | 不写死色值字号；仅增 `--reading-max`、`--aside-width` | 否 |
-| design.md §4 阅读栏 | 宽 42rem 但左对齐 | **偏离**，D11 |
+| design.md §4 阅读栏 | 宽 42rem 但左对齐 | **偏离**，D11（owner 2026-12-27 批准） |
 | design.md §4 圆角与层级 | 首页卡片与目录用 `surface`、`border`、`radius-md`，无阴影 | 否 |
-| design.md §5 图片宽高 | 懒加载、限宽 | **偏离**，D12 |
+| design.md §5 图片宽高 | 懒加载、限宽 | **偏离**，D12（owner 2026-12-27 批准） |
 | design.md §5 目录、代码块、分页、卡片 | 按 specs；文章卡片无标签（二期） | 否 |
 | design.md §6–§8 状态、可访问性、响应式 | 空、错误、404 状态码一致；axe；320px | 否 |
 | design.md §9 文案 | 简体中文，日期 `YYYY-MM-DD` | 否 |
