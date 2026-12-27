@@ -118,6 +118,8 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 **D20 样式检查测试为 D19 开一个例外。** plan 的改动清单漏了 `apps/web/src/styles/no-hardcoded-values.test.ts`：它只许页眉样式给链接写 `text-decoration: none`，与 D19 冲突。只放行 `features/post-listing/PostList.module.css` 里的 `.titleLink`，仍要求它有 `:hover` 与 `:focus-visible` 下划线；原有断言不删，另加自检。实施时先提交后提问，今后放宽任何检查须先问。——备选：改类名让检查看不见它（绕过检查，不取）——来源：协调者决定，2026-12-28，见待办 79；G2 请 owner 一并确认——依据：owner 2026-12-27 批准的 D19 与 `site-shell` delta。
 
+**D21 可横向滚动的表格容器与代码块可键盘聚焦，lint 规则按行关闭。** `jsx-a11y/no-noninteractive-tabindex` 与本规划要求的 `tabIndex=0` 冲突：只在 `renderMarkdown.tsx` 的表格容器和 `CodeBlock.tsx` 的 `pre` 两行加 `eslint-disable-next-line`（理由：可横向滚动的内容要能用键盘滚动，axe `scrollable-region-focusable` 要求），`eslint.config.mjs` 不改。两处都用 `role="group"`（不用 `region`：代码块多，会塞满读屏的地标列表）；表格名称「表格」，代码块名称「代码，<语言>」，没有语言时「代码」。——备选：给该规则的 `roles` 加 `region`（放开全仓库）——来源：协调者决定，2026-12-28，见待办 79。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
