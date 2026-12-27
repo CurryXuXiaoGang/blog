@@ -260,12 +260,15 @@ _setup_infra_responses() {
 
   set_resp "sts__get_caller_identity" "111111111111"
 
-  # mysecretary-base 栈查询（5次：status + 4个outputs）
+  # mysecretary-base 栈查询（8次：status + 4个outputs + 数据库的 3个outputs）
   set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
   set_resp "cloudformation__describe_stacks__mysecretary-base.2" "fake-listener-arn"
   set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alb-sg-id"
   set_resp "cloudformation__describe_stacks__mysecretary-base.4" "mysecretary"
   set_resp "cloudformation__describe_stacks__mysecretary-base.5" "fake-alert-topic-arn"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.6" "fake-db-endpoint"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-blog-db-secret-arn"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-db-sg-id"
 
   # ALB describe-load-balancers（2次：DNS/Zone/VPC/Name + subnets）
   set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
@@ -463,6 +466,9 @@ assert_called cloudformation deploy "ClusterName"
 assert_called cloudformation deploy "AlertTopicArn"
 assert_called cloudformation deploy "HostedZoneId"
 assert_called cloudformation deploy "BudgetEmail"
+assert_called cloudformation deploy "DbEndpoint=fake-db-endpoint"
+assert_called cloudformation deploy "BlogDbSecretArn=fake-blog-db-secret-arn"
+assert_called cloudformation deploy "DbSecurityGroupId=fake-db-sg-id"
 # 验证顺序：before-snapshot 在 deploy 之前，after-snapshot（由部署后读 ListenerRuleArn 代表）在 deploy 之后
 assert_output_lacks "$output" "$_FAKE_SECRET"
 assert_order \
@@ -541,6 +547,9 @@ set_resp "cloudformation__describe_stacks__mysecretary-base.2" "fake-listener-ar
 set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alb-sg-id"
 set_resp "cloudformation__describe_stacks__mysecretary-base.4" "mysecretary"
 set_resp "cloudformation__describe_stacks__mysecretary-base.5" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.6" "fake-db-endpoint"
+set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-blog-db-secret-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-db-sg-id"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" "subnet-aaa111	subnet-bbb222"
@@ -837,6 +846,20 @@ assert_contains "$output" "AlbSecurityGroupId"
 assert_not_called cloudformation deploy
 
 end_case
+
+# ================================================================
+# 用例 17b：读不到任一数据库共用输出时停止且不部署
+# ================================================================
+for _missing in 6:DbEndpoint 7:BlogDbSecretArn 8:DbSecurityGroupId; do
+  begin_case "后端只经校验证书的加密连接访问线上数据库 / 读不到共用输出 ${_missing#*:} 时停止且不部署"
+  _setup_infra_responses "NONE" "yes" "" "no" "no"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.${_missing%:*}" "None"
+  _run_infra
+  assert_exit "$rc" 1
+  assert_contains "$output" "的输出 ${_missing#*:}"
+  assert_not_called cloudformation deploy
+  end_case
+done
 
 # ================================================================
 # 用例 18：成本分配标签未激活 → 提示含激活/Project，以 CreateBudget=false 部署
@@ -1631,16 +1654,16 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" "sha-abc123"
 set_resp "ecs__describe_services__mysecretary.4" "1	1"
 
-# lookup_shared_alb for status（mysecretary-base 还需要 5 次 describe-stacks，接 .6~.10）
+# lookup_shared_alb for status（mysecretary-base 还需要 5 次 describe-stacks，接 .9~.13）
 # 以及 describe-load-balancers 的 .3、.4（infra.sh 用了 .1、.2）
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
-set_resp "cloudformation__describe_stacks__mysecretary-base.6" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-listener-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
-set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.11" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.12" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.13" "fake-alert-topic-arn"
 
 set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.5" "forward	fake-secretary-tg-arn"
@@ -2045,11 +2068,11 @@ set_resp "ecs__describe_services__mysecretary.4" "1	1"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
-set_resp "cloudformation__describe_stacks__mysecretary-base.6" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-listener-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
-set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.11" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.12" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.13" "fake-alert-topic-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.5" "forward	fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
@@ -2107,11 +2130,11 @@ set_resp "ecs__describe_services__mysecretary.4" "1	1"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
-set_resp "cloudformation__describe_stacks__mysecretary-base.6" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-listener-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
-set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.11" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.12" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.13" "fake-alert-topic-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.5" "forward	fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"

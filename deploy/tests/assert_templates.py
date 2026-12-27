@@ -282,17 +282,98 @@ def test_ecr_repo_immutable_lifecycle():
 # Task 4 追加：执行角色、日志、告警与预算断言
 # ---------------------------------------------------------------------------
 
-@register('（支撑）执行角色没有任何密钥权限')
-def test_execution_role_no_secrets_access():
+_DB_REQ = '后端只经校验证书的加密连接访问线上数据库'
+
+
+@register(_DB_REQ + ' / 执行角色只能读博客数据库这一个密钥')
+def test_execution_role_reads_only_blog_db_secret():
     t = _load_base()
     # 模板里只能有一个 IAM Role（执行角色），没有任务角色（D10）
     roles = resources_by_type(t, 'AWS::IAM::Role')
     assert len(roles) == 1, \
         '模板里应只有一个 AWS::IAM::Role（执行角色），实际 {} 个：{}'.format(
             len(roles), list(roles.keys()))
+    assert not resources_by_type(t, 'AWS::IAM::Policy'), '不应另外挂 AWS::IAM::Policy'
 
-    actions = _all_actions_flat(_get_all_statements(list(roles.values())[0]))
-    _assert_no_secrets_actions(actions, 'base.yaml 执行角色')
+    props = list(roles.values())[0]['Properties']
+    assert props.get('ManagedPolicyArns') == [
+        {'Fn::Sub': 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'}
+    ], '托管策略应只有 ECS 任务执行策略，实际：{}'.format(props.get('ManagedPolicyArns'))
+    stmts = _get_all_statements(list(roles.values())[0])
+    assert stmts == [{
+        'Effect': 'Allow',
+        'Action': 'secretsmanager:GetSecretValue',
+        'Resource': {'Ref': 'BlogDbSecretArn'},
+    }], '内联语句应只有对 BlogDbSecretArn 的 GetSecretValue，实际：{}'.format(stmts)
+
+
+@register(_DB_REQ + ' / 数据库安全组只向博客任务放行 5432')
+def test_db_ingress_from_web_task():
+    t = _load_base()
+    params = t.get('Parameters', {})
+    assert params.get('DbSecurityGroupId', {}).get('Type') == 'AWS::EC2::SecurityGroup::Id', \
+        '参数 DbSecurityGroupId 类型应为 AWS::EC2::SecurityGroup::Id'
+    rules = resources_by_type(t, 'AWS::EC2::SecurityGroupIngress')
+    assert len(rules) == 1, '期望 1 个 SecurityGroupIngress，实际 {} 个'.format(len(rules))
+    props = dict(list(rules.values())[0]['Properties'])
+    props.pop('Description', None)
+    assert props == {
+        'GroupId': {'Ref': 'DbSecurityGroupId'},
+        'IpProtocol': 'tcp',
+        'FromPort': 5432,
+        'ToPort': 5432,
+        'SourceSecurityGroupId': {'Ref': 'WebTaskSecurityGroup'},
+    }, '数据库入站规则不符：{}'.format(props)
+
+
+@register(_DB_REQ + ' / 任务安全组描述不变（改了会替换安全组）')
+def test_task_sg_description_unchanged():
+    t = _load_base()
+    desc = t['Resources']['WebTaskSecurityGroup']['Properties']['GroupDescription']
+    assert desc == 'Blog web tasks - port 3000 from the shared ALB only', \
+        'GroupDescription 被改了：{}'.format(desc)
+
+
+@register(_DB_REQ + ' / 后端镜像仓库不可变且只保留 10 个镜像')
+def test_api_repository():
+    t = _load_base()
+    repos = {r['Properties'].get('RepositoryName'): r['Properties']
+             for r in resources_by_type(t, 'AWS::ECR::Repository').values()}
+    assert 'curryxu-blog-api' in repos, '缺仓库 curryxu-blog-api，实际：{}'.format(list(repos))
+    props = repos['curryxu-blog-api']
+    assert props.get('ImageTagMutability') == 'IMMUTABLE', 'ImageTagMutability 应为 IMMUTABLE'
+    rule = json.loads(props['LifecyclePolicy']['LifecyclePolicyText'])['rules'][0]
+    assert rule['selection']['countNumber'] == 10 and rule['action']['type'] == 'expire', \
+        '生命周期应只保留 10 个镜像，实际：{}'.format(rule)
+
+
+@register(_DB_REQ + ' / 后端日志组保留 14 天')
+def test_api_log_group():
+    t = _load_base()
+    groups = {r['Properties'].get('LogGroupName'): r['Properties']
+              for r in resources_by_type(t, 'AWS::Logs::LogGroup').values()}
+    assert '/ecs/curryxu-blog/api' in groups, '缺日志组 /ecs/curryxu-blog/api'
+    assert groups['/ecs/curryxu-blog/api'].get('RetentionInDays') == 14, '应保留 14 天'
+
+
+@register(_DB_REQ + ' / base 栈输出后端所需的四个值且不导出')
+def test_api_outputs_not_exported():
+    t = _load_base()
+    params = t.get('Parameters', {})
+    for name in ('DbEndpoint', 'BlogDbSecretArn'):
+        assert params.get(name, {}).get('Type') == 'String', '参数 {} 应为 String'.format(name)
+    outputs = t.get('Outputs', {})
+    expected = {
+        'ApiRepositoryUri': {'Fn::GetAtt': 'ApiRepository.RepositoryUri'},
+        'ApiLogGroupName': {'Ref': 'ApiLogGroup'},
+        'DbHost': {'Ref': 'DbEndpoint'},
+        'DbSecretArn': {'Ref': 'BlogDbSecretArn'},
+    }
+    for name, value in expected.items():
+        assert name in outputs, '缺输出 {}'.format(name)
+        assert outputs[name].get('Value') == value, \
+            '输出 {} 应为 {}，实际：{}'.format(name, value, outputs[name].get('Value'))
+        assert 'Export' not in outputs[name], '输出 {} 不应 Export'.format(name)
 
 
 @register('（支撑）日志组保留 14 天')

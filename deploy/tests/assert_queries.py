@@ -72,7 +72,8 @@ def stack(status, outputs=(), parameters=()):
 
 def stacks(state):
     outputs = [('HttpsListenerArn', LISTENER_ARN), ('AlbSecurityGroupId', 'sg-0alb'),
-               ('ClusterName', 'mysecretary'), ('AlertTopicArn', TOPIC)]
+               ('ClusterName', 'mysecretary'), ('AlertTopicArn', TOPIC),
+               ('DbEndpoint', 'db.example.com'), ('BlogDbSecretArn', 'arn:fake-blog-db'), ('DbSecurityGroupId', 'sg-0db')]
     if state != 'after-step9':
         outputs.append(('TargetGroupArn', SEC_TG))
     return {
