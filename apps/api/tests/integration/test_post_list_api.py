@@ -215,6 +215,7 @@ async def test_列表接口跨站读取__其他来源与其他接口不放行(
 
     for path in (f"{_URL}/a", "/healthz"):
         response = await client.get(path, headers={"Origin": _ORIGIN})
+        assert response.status_code == 200, path
         assert "access-control-allow-origin" not in response.headers, path
 
 

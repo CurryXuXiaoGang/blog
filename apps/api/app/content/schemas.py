@@ -16,6 +16,17 @@ class PostSummary(CamelModel):
     reading_minutes: int
 
 
+class PostLink(CamelModel):
+    slug: str
+    title: str
+
+
+class PostDetail(PostSummary):
+    body_markdown: str
+    previous: PostLink | None
+    next: PostLink | None
+
+
 class PostPage(CamelModel):
     items: list[PostSummary]
     page: int

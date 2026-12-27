@@ -7,8 +7,8 @@ from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
-# scheme://host[:port] only: no wildcard, path or trailing slash
-_ORIGIN_PATTERN = r"^https?://[^/*\s]+$"
+# scheme://host[:port] only: no wildcard, userinfo, path, query or fragment
+_ORIGIN_PATTERN = r"^https?://[^/*?#@\s]+$"
 
 
 class Settings(BaseSettings):

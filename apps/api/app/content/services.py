@@ -1,16 +1,35 @@
 from __future__ import annotations
 
+import re
 from datetime import UTC
 
+from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
 from app.content.models import Post
-from app.content.schemas import PostPage, PostSummary
+from app.content.schemas import PostDetail, PostLink, PostPage, PostSummary
+from app.core.errors import NotFoundError
+
+_HAN = re.compile(r"[\u4e00-\u9fff]")
+_WORD = re.compile(r"[A-Za-z0-9]+")
+# the "](address)" of a link or image; the address may hold one level of parentheses
+_LINK_TARGET = re.compile(r"\]\((?:[^()]|\([^()]*\))*\)")
+# a tag or autolink: "<" followed by a space or digit is ordinary text
+_TAG = re.compile(r"</?[A-Za-z!][^<>]*>")
+# ASCII only, so that Chinese text written right after an address still counts
+_URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
+_SLUG = re.compile(r"[a-z0-9-]{1,100}")
 
 
 def reading_minutes(body_markdown: str) -> int:
-    return 1
+    """400 Chinese characters or 200 words a minute, rounded up, never less than 1."""
+    text = body_markdown
+    for noise, rest in ((_LINK_TARGET, "]"), (_TAG, " "), (_URL, " ")):
+        text = noise.sub(rest, text)
+    # a word weighs two characters, which keeps the rounding in integers
+    weight = len(_HAN.findall(text)) + 2 * len(_WORD.findall(text))
+    return max(1, -(-weight // 400))
 
 
 def _summary(post: Post, slug: str, public_site_url: str) -> PostSummary:
@@ -43,4 +62,28 @@ async def list_posts(
         page=page,
         page_size=page_size,
         total=total,
+    )
+
+
+def _link(row: Row[Post, str] | None) -> PostLink | None:
+    return PostLink(slug=row[1], title=row[0].title) if row else None
+
+
+async def get_post(session: AsyncSession, slug: str, *, public_site_url: str) -> PostDetail | str:
+    """The published post at `slug`, or its current slug when `slug` is a former one."""
+    # anything else cannot be stored, and PostgreSQL rejects NUL in a query parameter
+    row = await repositories.find_published(session, slug) if _SLUG.fullmatch(slug) else None
+    if row is None:
+        # the same answer for unknown, draft and unpublished, so none can be told apart
+        raise NotFoundError("文章不存在", headers={"Cache-Control": "no-store"})
+    post, current_slug = row
+    if current_slug != slug:
+        return current_slug
+    previous = await repositories.find_neighbour(session, post, newer=False)
+    following = await repositories.find_neighbour(session, post, newer=True)
+    return PostDetail(
+        **_summary(post, slug, public_site_url).model_dump(),
+        body_markdown=post.body_markdown,
+        previous=_link(previous),
+        next=_link(following),
     )

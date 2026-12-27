@@ -5,6 +5,64 @@ export type ClientOptions = {
 };
 
 /**
+ * PostDetail
+ */
+export type PostDetail = {
+    /**
+     * Bodymarkdown
+     */
+    bodyMarkdown: string;
+    /**
+     * Coverimageurl
+     */
+    coverImageUrl: string | null;
+    next: PostLink | null;
+    previous: PostLink | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Readingminutes
+     */
+    readingMinutes: number;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Updatedat
+     */
+    updatedAt: string;
+    /**
+     * Url
+     */
+    url: string;
+};
+
+/**
+ * PostLink
+ */
+export type PostLink = {
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
  * PostPage
  */
 export type PostPage = {
@@ -137,6 +195,36 @@ export type ListPostsResponses = {
 };
 
 export type ListPostsResponse = ListPostsResponses[keyof ListPostsResponses];
+
+export type GetPostData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/posts/{slug}';
+};
+
+export type GetPostErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetPostError = GetPostErrors[keyof GetPostErrors];
+
+export type GetPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: PostDetail;
+};
+
+export type GetPostResponse = GetPostResponses[keyof GetPostResponses];
 
 export type HealthzData = {
     body?: never;

@@ -136,7 +136,16 @@ def test_后端只经校验证书的加密连接访问线上数据库__配置不
 
 @pytest.mark.parametrize("field", ["cors_allow_origin", "public_site_url"])
 @pytest.mark.parametrize(
-    "bad_value", ["*", "https://*.curryxu.com", "https://curryxu.com/x", "https://curryxu.com/"]
+    "bad_value",
+    [
+        "*",
+        "https://*.curryxu.com",
+        "https://curryxu.com/x",
+        "https://curryxu.com/",
+        "https://curryxu.com?x",
+        "https://curryxu.com#frag",
+        "https://user@curryxu.com",
+    ],
 )
 def test_列表接口跨站读取__通配来源被拒绝(field: str, bad_value: str) -> None:
     with pytest.raises(ValidationError) as rejected:
