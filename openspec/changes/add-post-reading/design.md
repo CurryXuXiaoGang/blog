@@ -8,7 +8,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 ## Goals / Non-Goals
 
-**Goals:** 三个能力的最小实现；渲染器可被以后的写作后台预览复用；下线立即生效。
+**Goals:** 三个能力的最小实现；渲染器可被以后的写作后台预览复用；下线立即生效；给 curryxu.com 首页提供最近三篇。
 
 **Non-Goals:** 见 proposal.md。另外不做写入接口、种子数据脚本、页面缓存、客户端路由预取。
 
@@ -20,16 +20,19 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 **D3 后端放 `app/content/`**（models、repositories、services、schemas、routers），只依赖 `core`；不加 CORS 中间件。——来源：Agent 自定——依据：arch.md §3。
 
-**D4 公开接口与缓存。** `GET /api/v1/posts`、`GET /api/v1/posts/{slug}`。响应模型用 camelCase。ETag 为响应正文的 SHA-256；`If-None-Match` 比较忽略 `W/`。200 与旧 slug 的 301 带 `Cache-Control: no-cache`，404 带 `no-store`。详情的旧 slug 返回 301（相对 `Location`）。`previous` 是更早一篇、`next` 是更新一篇，排序键 `(published_at, id)`。——备选：`max-age=60`（下线后残留 60 秒）；`no-store`（没有 304）——理由：BR-1 立即生效——来源：Agent 自定（协调）：两个接口、ETag、problem+json；具体头值与 301 为 Agent 自定——依据：arch.md §3 接口约定。
+**D4 公开接口与缓存。** `GET /api/v1/posts`、`GET /api/v1/posts/{slug}`。响应模型用 camelCase。ETag 为响应正文的 SHA-256；`If-None-Match` 比较忽略 `W/`。200 与旧 slug 的 301 带 `Cache-Control: no-cache`，404 带 `no-store`。详情的旧 slug 返回 301（相对 `Location`）。`previous` 是更早一篇、`next` 是更新一篇，排序键 `(published_at, id)`。——备选：`max-age=300`（见 D16）；`no-store`（没有 304）——理由：BR-1 立即生效——来源：Agent 自定（协调）：两个接口、ETag、problem+json；具体头值与 301 为 Agent 自定——依据：arch.md §3 接口约定。
 
-**D5 跨站读取只放行列表接口。** 列表路由里判断 `Origin == https://curryxu.com` 时加 `Access-Control-Allow-Origin`（200 与 304），所有响应带 `Vary: Origin`；不带凭证、不处理预检。——备选：CORS 中间件（会放开全部接口）；curryxu 服务端代取（要改对方后端）——**偏离基线：arch.md §7「只允许本站域名」**——来源：Agent 自定（协调）——依据：arch.md §7。**需主人批准。**
+**D5 跨站读取只放行列表接口，来源可配置。** 列表路由里判断请求的 `Origin` 与配置项 `CORS_ALLOW_ORIGIN` 完全相等时加 `Access-Control-Allow-Origin`（200 与 304），所有响应带 `Vary: Origin`；不带凭证、不处理预检。——备选：CORS 中间件（会放开全部接口）；curryxu 服务端代取（要改对方后端）；来源写死在代码里（本地联调用不了）——**偏离基线：arch.md §7「只允许本站域名」**——来源：Agent 自定（协调）：只放行 curryxu.com、可配置、不用 `*`、不带凭证；只在列表路由判断为 Agent 自定——依据：arch.md §4、§7。**需主人批准。**
 
 公开约定（curryxu 仓库按此实现）：
-- 请求 `GET https://blog.curryxu.com/api/v1/posts?page_size=3`，地址不带结尾斜杠；不加自定义请求头、不带凭证。
-- 返回 `{items:[{slug,title,summary,publishedAt,updatedAt,readingMinutes}],page,pageSize,total}`；时间为 ISO 8601 UTC，展示按 `Asia/Shanghai`。
-- 文章网址 `https://blog.curryxu.com/posts/<slug>/`。
-- `items` 可以为空；请求失败时对方自行隐藏该区块。
+- 浏览器打开首页时请求 `GET https://blog.curryxu.com/api/v1/posts?page_size=3`，地址不带结尾斜杠；`credentials: 'omit'`；不加任何自定义请求头（含 `If-None-Match`，否则触发预检而失败；浏览器缓存自己发起的校验不受影响）。
+- 返回 `{items:[{slug,title,summary,coverImageUrl,url,publishedAt,updatedAt,readingMinutes}],page,pageSize,total}`。
+- `url` 是文章完整网址，直接用作链接。`coverImageUrl` 是字符串或 `null`，本期恒为 `null`，对方按没有封面处理。
+- 时间为 ISO 8601 UTC，展示按 `Asia/Shanghai`。
+- 没有文章时 `items` 为 `[]`；请求失败时对方自行隐藏该区块。
+- 对方不要把结果另存（localStorage、Service Worker 等），否则下线的文章会超出 D16 的时间。
 - 依赖（不在本 change 做）：curryxu 仓库的内容安全策略 `connect-src` 要放行 `https://blog.curryxu.com`。
+- 本地联调：博客侧运行 `CORS_ALLOW_ORIGIN=http://localhost:5174 PUBLIC_SITE_URL=http://localhost:3000 make dev`，主页请求 `http://localhost:8000/api/v1/posts?page_size=3`。
 
 **D6 地址、301 与 404 全部在 `proxy.ts`。** 开 `skipTrailingSlashRedirect`，proxy 匹配除 `_next/` 与 `/healthz` 外的路径：
 - 非 `/posts/` 路径带结尾斜杠（根路径除外）→ 308 去掉斜杠，保持现有行为（也避免后端的斜杠跳转把内部地址带给访客）。
@@ -89,6 +92,25 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 **D15 首页 `page` 不合法或超范围返回 404**（首页在服务端直接 `notFound()`，该页没有 Suspense 与 `loading.js`）。——备选：跳回第 1 页——来源：Agent 自定。
 
+**D16 下线后多久消失：用「不缓存、只用 ETag 校验」。** 时间从下线写入数据库起算。
+
+| 看到文章的地方 | 短缓存（`max-age=300`） | 不缓存、只用 ETag 校验（`no-cache`，推荐） |
+|---|---|---|
+| curryxu.com 首页，重新加载或新打开 | 最长 5 分钟 | 下一次加载即消失 |
+| 博客首页列表、文章页，重新加载或点链接进入 | 页面不缓存（D7），下一次请求即消失 | 同左 |
+| 博客公开接口（短缓存只用于列表接口） | 列表最长 5 分钟，详情下一次请求即消失 | 下一次请求即消失 |
+| 任何已经打开、没刷新的页面 | 直到刷新或关闭 | 同左 |
+
+两个方案下，浏览器「后退」都可能直接显示之前的画面，直到刷新。文章页旧地址的 301 带 `Cache-Control: no-cache`，避免浏览器长期记住跳转。文章与分页链接用普通 `<a>`，不走客户端路由缓存。线上没有 CDN（D13），缓存只在浏览器里。
+
+推荐 `no-cache`：符合 BR-1，不需偏离；代价是 curryxu.com 首页每次打开都向源站问一次（数据没变时回 304、不传正文，但仍查一次库），百级用户下可忽略。
+主人可以换成短缓存：列表接口改 `Cache-Control: public, max-age=300`，5 分钟内的重复请求不再到源站；代价是下线的文章在 curryxu.com 首页最长再留 5 分钟，**偏离 prod.md §4 BR-1**，须主人批准，并改 post-listing 的缓存需求与场景。
+——备选：见上表——来源：Agent 自定（协调方提出可缓存几分钟，并要求比较与推荐）——依据：prod.md §4 BR-1、arch.md §3。
+
+**D17 给 curryxu.com 的字段放在现有列表接口上。** 列表与详情的条目加 `url`（`PUBLIC_SITE_URL` + `/posts/<slug>/`）与 `coverImageUrl`（本期恒为 `null`，不加表字段、不做上传，由以后的 `media` 能力填）。——备选：另开一个给 curryxu 用的接口（多一份契约）；让对方自己拼网址——来源：Agent 自定（协调）：完整链接、封面图地址恒空；复用列表接口、详情也带这两个字段为 Agent 自定——依据：arch.md §3。
+
+**D18 两个配置项与线上注入。** `core/config` 新增 `CORS_ALLOW_ORIGIN`（默认 `https://curryxu.com`）与 `PUBLIC_SITE_URL`（默认 `https://blog.curryxu.com`），只接受 `http(s)://主机[:端口]`，拒绝 `*`、路径与结尾斜杠。线上在 `deploy/cfn/app.yaml` 的 api 容器 `Environment` 里写字面值 `CORS_ALLOW_ORIGIN=https://curryxu.com`；`PUBLIC_SITE_URL` 用默认值。`release.sh`、`rollback.sh` 不改、不多传参数。——备选：模板参数带默认值（更新已有栈时未传的参数沿用旧值，改默认值不生效）；SSM（要加权限）；只靠代码默认值（线上看不出放行了谁）——来源：Agent 自定（协调方要求可配置、尽量不让脚本多传参数）——依据：arch.md §1（非敏感值写任务定义环境变量，已批准偏离）、§4。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
@@ -98,7 +120,8 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | arch.md §2 绿灯 | 每个 Task 跑 `make check`，页面行为跑 `make e2e` | 否 |
 | arch.md §3 分层与前端结构 | D3、D8；接口经生成客户端 | 否 |
 | arch.md §3 接口与数据库约定 | 分页、problem+json、ETag、不暴露自增 id、外键索引、只扩展 | 否 |
-| arch.md §4 编码规范 | 外部调用带超时；无 `dangerouslySetInnerHTML` | 否 |
+| arch.md §4 编码规范 | 外部调用带超时；无 `dangerouslySetInnerHTML`；配置只来自环境变量并校验（D18） | 否 |
+| prod.md §4 BR-1 | 下线后下一次请求即消失（D16） | 否；改用短缓存才偏离 |
 | arch.md §5 测试 | 见 Test Strategy；数据库用真实 PostgreSQL | 否 |
 | arch.md §6 JS 预算 | 仅复制按钮；e2e 量体积 | 否 |
 | arch.md §6 Lighthouse、LCP | 服务端渲染、无字体与大脚本；仓库尚无 Lighthouse CI | 基线工具未落地，记入 Open Questions |
@@ -126,17 +149,17 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 ## Migration Plan
 
-发布顺序由现有流程保证：先迁移（只加两张表），再发应用。回滚应用到上一镜像即可，表保留；不执行降级迁移。新增公开地址 `/posts/<slug>/`、`/?page=N`；现有地址行为不变。主人无需新增手动步骤，只需照常批准 production。
+发布顺序由现有流程保证：先迁移（只加两张表），再发应用。回滚应用到上一镜像即可，表保留；不执行降级迁移。新增公开地址 `/posts/<slug>/`、`/?page=N`；现有地址行为不变。api 容器多一个环境变量（D18），回滚到旧镜像时它被忽略。主人无需新增手动步骤，只需照常批准 production。
 
 ## Test Strategy
 
 | 层 | 证明的场景 |
 |---|---|
-| 后端单元 | 阅读时长（中英混合、极短与空） |
-| 后端集成（真实 PostgreSQL） | post-content 全部场景（对外页面部分见 e2e）；两个接口的字段、分页、参数错误、缓存与 304、下线即时生效、CORS 头、301 与 404、405；迁移升级与 `alembic check` |
+| 后端单元 | 阅读时长（中英混合、极短与空）；来源配置的校验（拒绝 `*`） |
+| 后端集成（真实 PostgreSQL） | post-content 全部场景（对外页面部分见 e2e）；两个接口的字段（含 `url`、`coverImageUrl`）、分页、空列表、参数错误、缓存与 304、下线即时生效、CORS 头（含换来源、带 Cookie）、301 与 404、405；迁移升级与 `alembic check` |
 | 前端单元与组件 | 列表项与日期时区、分页链接、空状态与读取失败文案、Markdown（GFM、标题降级、消毒）、目录数量、上下篇文案、复制成功与失败、proxy 的分支判断 |
 | 端到端（库里插数据） | 首页排序与分页与 404、草稿下线不可见、301 与 404 状态码（含爬虫 UA）、`/healthz` 与 `/login/`、503 与重试、目录断点、剪贴板、320px、axe 双主题、脚本体积、经站点转发的 CORS 头 |
-| 产物检查 | `make api-contract`；站点镜像检查增加「跳转 Location 不含内部主机名」 |
+| 产物检查 | `make api-contract`；模板断言 api 的 `CORS_ALLOW_ORIGIN`；站点镜像检查增加「跳转 Location 不含内部主机名」 |
 
 测试名包含 Requirement 或 Scenario 名称。
 
@@ -146,4 +169,5 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 - 它的 Open Questions（`blog_app` 是否有建表权限、库是否为空）同样决定本次迁移能否成功。
 - 线上 ALB 是否原样传递 `Origin`、`If-None-Match`、`ETag`：上线后用冒烟请求确认。
 - curryxu.com 的内容安全策略改动何时上线。
+- curryxu.com 首页是否也会从 `www` 子域打开且不跳转：会的话那个来源读不到列表（现在只放行一个来源）。
 - arch.md §5、§6 的 Lighthouse CI 尚未落地，由哪个 change 引入。

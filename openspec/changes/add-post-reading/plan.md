@@ -22,6 +22,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 「文章页首屏 JS（gzip，含框架） | ≤ 150 KB」（arch.md §6）
 - 「组件里**禁止写死**色值、字号、间距、圆角，只能引用令牌。」「字重只用 400 与 600。」「最小支持宽度 320px」「日期用 `2026-12-11`」「零阴影零渐变」（docs/baseline/design.md）
 - 页面正文左边缘与页眉站名对齐（site-shell 现有规格）。
+- 跨域只放行配置的一个来源（线上 `https://curryxu.com`），不用 `*`、不带凭证；公开读接口 `Cache-Control: no-cache`（design D5、D16）。
+- 「配置只来自环境变量，用 `pydantic-settings` 加载并校验」（arch.md §4）
 - 每个 Task 走 RED → GREEN → 重构，提交用 Conventional Commits（sdd-standard §4、CLAUDE.md）。
 - 不修改 `site-shell`、`site-deployment`、`integration-curryxu` 的规格与 `openspec/specs/`。
 
@@ -56,21 +58,21 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 2: 列表接口
 
-- OpenSpec tasks: 1.2
+- OpenSpec tasks: 1.2、1.4
 - Proves: post-listing / 公开文章列表接口、列表接口缓存与下线即时生效、列表接口跨站读取
 
 **Files:**
 - Create: `apps/api/app/content/{repositories,services,schemas,routers,caching}.py`
-- Modify: `apps/api/app/router.py`
-- Test: `apps/api/tests/integration/{posts_factory.py,test_post_list_api.py}`
+- Modify: `apps/api/app/router.py`、`apps/api/app/core/config.py`、`deploy/cfn/app.yaml`、`deploy/tests/assert_templates.py`
+- Test: `apps/api/tests/integration/{posts_factory.py,test_post_list_api.py}`、`apps/api/tests/unit/test_config.py`
 
 **Interfaces:**
 - Consumes: Task 1 模型。
-- Produces: `posts_factory.make_post(session, slug, *, status="published", published_at, updated_at=None, title=None, summary="摘要", body="", old_slugs=()) -> Post`；`schemas.PostSummary(CamelModel)` = `slug, title, summary, published_at, updated_at, reading_minutes: int`；`schemas.PostPage` = `items, page, page_size, total`；`caching.cached_json(request, payload: CamelModel, extra_headers: dict[str,str]) -> Response`；路由函数名 `list_posts`。
+- Produces: `posts_factory.make_post(session, slug, *, status="published", published_at, updated_at=None, title=None, summary="摘要", body="", old_slugs=()) -> Post`；`Settings.cors_allow_origin: str = "https://curryxu.com"`、`Settings.public_site_url: str = "https://blog.curryxu.com"`（两者须匹配 `^https?://[^/*\s]+$`）；`schemas.PostSummary(CamelModel)` = `slug, title, summary, cover_image_url: str | None, url: str, published_at, updated_at, reading_minutes: int`；`schemas.PostPage` = `items, page, page_size, total`；`caching.cached_json(request, payload: CamelModel, extra_headers: dict[str,str]) -> Response`；路由函数名 `list_posts`。
 
-- [ ] **Step 1: RED。** `test_取最近三篇`（5 篇，`page_size=3` → 3 项、`total==5`、无 `bodyMarkdown`）；`test_参数超限`（`page_size=51`、`page=0` → 400 problem+json）；`test_内容未变返回304`（含 `W/` 前缀写法）；`test_下线后立即生效`；`test_curryxu_com可以读取`（200 与 304 都有 ACAO、`Vary` 含 `Origin`、无 `Allow-Credentials`）；`test_其他来源与其他接口不放行`；`test_发布时间相同时分页不重不漏`；`test_对外接口不能写入`（POST → 405）。Expected: FAIL 404。
-- [ ] **Step 2: GREEN。** 只查 `status='published'`，联 `is_current` slug，按 `published_at desc, id desc`。`page: ge=1`，`page_size: default 10, ge=1, le=50`。`cached_json`：ETag = `"` + 正文 SHA-256 + `"`，`Cache-Control: no-cache`，`If-None-Match` 按逗号拆分并去 `W/` 后匹配则 304。CORS 头只在本路由按 `Origin == "https://curryxu.com"` 加入 `extra_headers`，`Vary: Origin` 恒加；不用 `CORSMiddleware`。`reading_minutes` 本 Task 调 `services.reading_minutes`，先返回 1（Task 3 实现）。
-- [ ] **Step 3: Verify。** `cd apps/api && uv run pytest tests/integration/test_post_list_api.py tests/unit/test_layering.py` 通过；`make api-client` 后 `make check` 通过。勾 1.2，提交。
+- [ ] **Step 1: RED。** `test_取最近三篇`（5 篇，`page_size=3` → 3 项、`total==5`、无 `bodyMarkdown`）；`test_参数超限`（`page_size=51`、`page=0` → 400 problem+json）；`test_内容未变返回304`（含 `W/` 前缀写法）；`test_下线后立即生效`；`test_curryxu_com可以读取`（200 与 304 都有 ACAO、`Vary` 含 `Origin`、无 `Allow-Credentials`）；`test_其他来源与其他接口不放行`；`test_发布时间相同时分页不重不漏`；`test_对外接口不能写入`（POST → 405）；`test_取最近三篇` 另断言 `url == "https://blog.curryxu.com/posts/<slug>/"`、`coverImageUrl is None`；`test_没有文章`（只有草稿 → `items == []`、`total == 0`）；`test_本地联调换一个来源`（配置 `http://localhost:5174`）；`test_带Cookie不改变结果`。单元 `test_通配来源被拒绝`（`*`、带路径、带结尾斜杠都使 `Settings` 校验失败，错误含 `cors_allow_origin`）。模板断言：api 容器环境含 `CORS_ALLOW_ORIGIN=https://curryxu.com`。Expected: 接口用例 FAIL 404，配置用例与模板断言 FAIL（字段与变量不存在）。
+- [ ] **Step 2: GREEN。** 只查 `status='published'`，联 `is_current` slug，按 `published_at desc, id desc`。`page: ge=1`，`page_size: default 10, ge=1, le=50`。`cached_json`：ETag = `"` + 正文 SHA-256 + `"`，`Cache-Control: no-cache`，`If-None-Match` 按逗号拆分并去 `W/` 后匹配则 304。`url` = `public_site_url + "/posts/" + slug + "/"`，`cover_image_url` 恒 `None`（不加表字段）。`app.yaml` 的 api 容器 `Environment` 加字面值 `CORS_ALLOW_ORIGIN`（不设模板参数，`release.sh`、`rollback.sh` 不改）。CORS 头只在本路由按 `Origin == settings.cors_allow_origin` 加入 `extra_headers`，`Vary: Origin` 恒加；不用 `CORSMiddleware`。`reading_minutes` 本 Task 调 `services.reading_minutes`，先返回 1（Task 3 实现）。
+- [ ] **Step 3: Verify。** `cd apps/api && uv run pytest tests/integration/test_post_list_api.py tests/unit/test_layering.py` 通过；`make api-client` 后 `make check`（含 `deploy-check`）通过。勾 1.2、1.4，提交。
 
 ### Task 3: 详情接口与阅读时长
 
@@ -102,7 +104,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Consumes: `listPosts`。
 - Produces: `lib/api.ts`: `apiOptions(): { baseUrl: string; cache: 'no-store'; signal: AbortSignal }`（`process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8000'`，超时 3000 ms）；`lib/dates.ts`: `formatDate(iso: string): string`（Asia/Shanghai，`YYYY-MM-DD`）；`e2e/seed.ts`: `seedPosts(posts: SeedPost[]): void`、`clearPosts(): void`（经 `E2E_COMPOSE_*` 调 `docker compose exec postgres psql`，字符串用 `psql -v` 变量传入）。
 
-- [ ] **Step 1: RED（Vitest）。** 项含唯一链接 `/posts/<slug>/`、摘要、`约 6 分钟读完`；`formatDate('2026-12-26T17:00:00Z') === '2026-12-27'`；`total=0` 显示「还没有文章」且无分页；取数失败显示「文章暂时读不出来，请稍后重试」与指向 `/` 的「重试」；分页链接 `/?page=2`。更新旧的 h1 测试为异步页面。
+- [ ] **Step 1: RED（Vitest）。** 项含唯一链接 `/posts/<slug>/`（普通 `<a>`，分页链接同样，不用 `next/link`）、摘要、`约 6 分钟读完`；`formatDate('2026-12-26T17:00:00Z') === '2026-12-27'`；`total=0` 显示「还没有文章」且无分页；取数失败显示「文章暂时读不出来，请稍后重试」与指向 `/` 的「重试」；分页链接 `/?page=2`。更新旧的 h1 测试为异步页面。
 - [ ] **Step 2: RED（e2e）。** 倒序三篇且不含草稿与下线文章；11 篇时第二页 1 篇；`?page=3|0|abc` 状态 404；只有草稿显示空状态；320px 配 80 字符无空格标题与含 `<b>&` 的标题无横向滚动、按文本显示；axe 浅深两色、有无文章。读取失败场景：在 spec 里 `docker compose stop api`，结束后 `start`。
 - [ ] **Step 3: GREEN。** `page.tsx` 为 async 服务端组件，读 `searchParams.page`，只接受 `^[1-9][0-9]*$`，超出 `ceil(total/10)`（total 为 0 时上限 1）调 `notFound()`；不加 `loading.js`。h1 与简介原样保留，下接 `<h2>最新文章</h2>`。在 `tokens.css` 新增 `--reading-max: 42rem`，列表用它限宽、靠左。删去 `public-pages.spec.ts` 里对首页 `Cache-Control` 的两条断言（design D7）。
 - [ ] **Step 4: Verify。** `make check`；`make e2e E2E_ARGS="e2e/post-listing.spec.ts e2e/layout.spec.ts e2e/public-pages.spec.ts"` 全部通过。勾 2.1，提交。
@@ -120,8 +122,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Consumes: `getPost`、`apiOptions()`。
 - Produces: `proxy(request: NextRequest): Promise<NextResponse>`；`config.matcher = ['/((?!_next/|healthz$).*)']`；`next.config` 加 `skipTrailingSlashRedirect: true`。
 
-- [ ] **Step 1: RED。** 单测按 design D6 逐分支断言状态与 `Location`，非法 slug（`A_B`、`%2e%2e`、`a%2Fb`、101 字符）时 `getPost` 调用 0 次。e2e（`maxRedirects: 0`）：a→b→c 后 `/posts/a/?from=x` 301 到 `/posts/c/?from=x`、`/posts/b` 301；草稿、下线、不存在在浏览器与 `facebookexternalhit` UA 下都是 404 且 h1「页面不存在」、无 `Location`；`/healthz` 200；`/login/` 308 到 `/login`；`/api/v1/posts/` 的 `Location` 不含 `127.0.0.1`；停 api 时 503 带提示与指向当前地址的「重试」，启动后点击得 200。Expected: FAIL。
-- [ ] **Step 2: GREEN。** 按 D6。`getPost({...apiOptions(), path:{slug}, redirect:'manual'})`。404：`NextResponse.rewrite(new URL('/_post-not-found', request.url), {status: 404})`；503：`NextResponse.rewrite(request.nextUrl, {status: 503})`。`Location` 由 `request.nextUrl` 构造，e2e 断言解析后主机等于请求主机。页面对 API 404 调 `notFound()`，其他错误就地显示提示。
+- [ ] **Step 1: RED。** 单测按 design D6 逐分支断言状态与 `Location`，非法 slug（`A_B`、`%2e%2e`、`a%2Fb`、101 字符）时 `getPost` 调用 0 次。e2e（`maxRedirects: 0`）：a→b→c 后 `/posts/a/?from=x` 301 到 `/posts/c/?from=x`、`/posts/b` 301；草稿、下线、不存在在浏览器与 `facebookexternalhit` UA 下都是 404 且 h1「页面不存在」、无 `Location`；文章地址的 301 带 `Cache-Control: no-cache`；`/healthz` 200；`/login/` 308 到 `/login`；`/api/v1/posts/` 的 `Location` 不含 `127.0.0.1`；停 api 时 503 带提示与指向当前地址的「重试」，启动后点击得 200。Expected: FAIL。
+- [ ] **Step 2: GREEN。** 按 D6。`getPost({...apiOptions(), path:{slug}, redirect:'manual'})`。404：`NextResponse.rewrite(new URL('/_post-not-found', request.url), {status: 404})`；503：`NextResponse.rewrite(request.nextUrl, {status: 503})`。`Location` 由 `request.nextUrl` 构造，e2e 断言解析后主机等于请求主机。301 响应加 `Cache-Control: no-cache`。页面对 API 404 调 `notFound()`，其他错误就地显示提示。
 - [ ] **Step 3:** 若 rewrite 的 `status` 实测不生效，改为 proxy 直接返回同文案的最小 HTML，并在 verification.md 记录。
 - [ ] **Step 4: Verify。** `make check`；`make e2e E2E_ARGS="e2e/post-address.spec.ts e2e/public-pages.spec.ts e2e/not-found.spec.ts"` 通过。勾 3.1，提交。
 
@@ -182,7 +184,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Modify: `docs/baseline/arch.md`（§1 CloudFront 行、§7 CORS 行）、`scripts/check-web-image.sh`
 
 - [ ] **Step 1: RED。** 镜像检查加一项：带 `Host: blog.curryxu.com` 请求 `/login/`，期望 308 且 `Location` 不含 `0.0.0.0`、`127.0.0.1`；`/posts/a/`（容器内无 api）期望 503。先把期望写反运行一次，确认该项会报「失败」。
-- [ ] **Step 2: GREEN。** 改回正确期望。arch.md 前置 change 合入后的 §1 CloudFront 行改为「暂不前置；`add-post-reading` 评估后不引入（公开接口与页面每次回源，下线立即生效），性能指标不达标或访问量明显增长时另开 change」并注明 G1 批准日期；§7 CORS 行追加「例外：`GET /api/v1/posts` 允许 `https://curryxu.com` 不带凭证读取」。
+- [ ] **Step 2: GREEN。** 改回正确期望。arch.md 前置 change 合入后的 §1 CloudFront 行改为「暂不前置；`add-post-reading` 评估后不引入（公开接口与页面每次回源，下线立即生效），性能指标不达标或访问量明显增长时另开 change」并注明 G1 批准日期；§7 CORS 行追加「例外：`GET /api/v1/posts` 允许一个配置的来源（`CORS_ALLOW_ORIGIN`，线上 `https://curryxu.com`）不带凭证读取」。
 - [ ] **Step 3: Verify。** `scripts/check-web-image.sh` 各项「通过」；`git diff docs/baseline` 只有两行；`make check` 通过。勾 4.1、4.2，提交 `test:` 与 `docs:`。
 
 ## Coverage: tasks.md → Plan Task
@@ -192,6 +194,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.1 | 1 |
 | 1.2 | 2 |
 | 1.3 | 3 |
+| 1.4 | 2 |
 | 2.1 | 4 |
 | 3.1 | 5 |
 | 3.2 | 6 |

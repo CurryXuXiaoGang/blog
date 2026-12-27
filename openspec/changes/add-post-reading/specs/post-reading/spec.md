@@ -137,7 +137,7 @@
 - **THEN** 状态码 200，显示文章
 
 ### Requirement: 公开文章详情接口
-GET /api/v1/posts/slug MUST 匿名返回已发布文章的 slug、title、summary、publishedAt、updatedAt、readingMinutes、bodyMarkdown、previous、next（含 slug 与 title，或 null）。历史 slug 返回 301 指向当前 slug 的接口地址；其余返回 404 的 problem+json。200 与 301 带 Cache-Control: no-cache，200 带 ETag 并支持 304。
+GET /api/v1/posts/slug MUST 匿名返回已发布文章的 slug、title、summary、coverImageUrl、url、publishedAt、updatedAt、readingMinutes、bodyMarkdown、previous、next（含 slug 与 title，或 null）。历史 slug 返回 301 指向当前 slug 的接口地址；其余返回 404 的 problem+json。200 与 301 带 Cache-Control: no-cache，200 带 ETag 并支持 304。
 
 #### Scenario: 读取与缓存
 - **GIVEN** 有已发布文章 a

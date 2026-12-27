@@ -46,12 +46,18 @@
 - **THEN** 状态码 200，有标题「curryxu」、提示「文章暂时读不出来，请稍后重试」与指向 / 的「重试」链接
 
 ### Requirement: 公开文章列表接口
-GET /api/v1/posts MUST 匿名返回 items、page、pageSize、total；items 每项含 slug、title、summary、publishedAt、updatedAt、readingMinutes，按首次发布时间倒序。page 默认 1，page_size 默认 10、最大 50；参数不合法时 MUST 返回 400 的 application/problem+json。
+GET /api/v1/posts MUST 匿名返回 items、page、pageSize、total；items 每项含 slug、title、summary、coverImageUrl、url、publishedAt、updatedAt、readingMinutes，按首次发布时间倒序。url 是文章页完整网址；本期 coverImageUrl 恒为 null。page 默认 1，page_size 默认 10、最大 50；参数不合法时 MUST 返回 400 的 application/problem+json。
 
 #### Scenario: 取最近三篇
-- **GIVEN** 有 5 篇已发布文章
+- **GIVEN** 线上配置下有 5 篇已发布文章
 - **WHEN** 匿名请求 GET /api/v1/posts?page_size=3
 - **THEN** 状态 200，items 为最新 3 篇，page 为 1，pageSize 为 3，total 为 5，各项没有正文
+- **AND** 每项 url 为 https://blog.curryxu.com/posts/该项slug/，coverImageUrl 为 null
+
+#### Scenario: 没有文章
+- **GIVEN** 库中只有 1 篇草稿
+- **WHEN** 匿名请求 GET /api/v1/posts?page_size=3
+- **THEN** 状态 200，items 为空数组，total 为 0
 
 #### Scenario: 参数超限
 - **GIVEN** 接口可用
@@ -72,10 +78,10 @@ GET /api/v1/posts MUST 匿名返回 items、page、pageSize、total；items 每�
 - **THEN** 状态 200，items 中没有甲
 
 ### Requirement: 列表接口跨站读取
-仅列表接口 MUST 允许来源 https://curryxu.com 用不带凭证的简单 GET 跨站读取；响应 MUST NOT 带 Access-Control-Allow-Credentials。其他来源与其他接口 MUST NOT 得到 Access-Control-Allow-Origin。
+仅列表接口 MUST 允许一个配置的来源（线上为 https://curryxu.com）用不带凭证的简单 GET 跨站读取；响应 MUST NOT 带 Access-Control-Allow-Credentials，也 MUST NOT 用 * 放行。其他来源与其他接口 MUST NOT 得到 Access-Control-Allow-Origin。
 
 #### Scenario: curryxu.com 可以读取
-- **GIVEN** 站点在运行
+- **GIVEN** 线上配置的站点在运行
 - **WHEN** 带 Origin: https://curryxu.com 请求 GET /api/v1/posts?page_size=3
 - **THEN** 响应的 Access-Control-Allow-Origin 为 https://curryxu.com，Vary 含 Origin，没有 Access-Control-Allow-Credentials；带 If-None-Match 得到的 304 同样带该头
 
@@ -83,6 +89,21 @@ GET /api/v1/posts MUST 匿名返回 items、page、pageSize、total；items 每�
 - **GIVEN** 存在已发布文章 slug 为 a
 - **WHEN** 带 Origin: https://example.com 请求列表接口，带 Origin: https://curryxu.com 请求 /api/v1/posts/a
 - **THEN** 两个响应都没有 Access-Control-Allow-Origin
+
+#### Scenario: 本地联调换一个来源
+- **GIVEN** 允许来源配置为 http://localhost:5174
+- **WHEN** 分别带 Origin: http://localhost:5174 与 Origin: https://curryxu.com 请求列表接口
+- **THEN** 前者的 Access-Control-Allow-Origin 为 http://localhost:5174，后者没有该头
+
+#### Scenario: 通配来源被拒绝
+- **GIVEN** 允许来源配置为 *
+- **WHEN** 启动博客后端
+- **THEN** 启动失败，错误输出指出该配置项
+
+#### Scenario: 带 Cookie 不改变结果
+- **GIVEN** 有 1 篇已发布文章
+- **WHEN** 带任意 Cookie 与不带 Cookie 各请求一次列表接口
+- **THEN** 两个响应正文一致，都没有 Set-Cookie
 
 ### Requirement: 首页手机宽度与可访问性
 首页在 320px 宽时 MUST NOT 出现横向滚动条，浅色与深色下自动化无障碍检查 MUST 没有 serious 或 critical 问题。

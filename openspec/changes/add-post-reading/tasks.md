@@ -3,8 +3,9 @@
 ## 1. 文章内容与公开接口
 
 - [ ] 1.1 核对 main 已含 `add-backend-runtime`，建两张表、约束、触发器与模型（Req: 文章内容与状态、文章别名唯一且不复用、发布时间不可改；Verify: 真实 PostgreSQL 16 集成测试与 `alembic check`）
-- [ ] 1.2 实现列表接口、缓存与只对 curryxu.com 的跨站放行（Req: 公开文章列表接口、列表接口缓存与下线即时生效、列表接口跨站读取；Verify: 接口集成测试）
+- [ ] 1.2 实现列表接口（含完整链接与恒空的封面图地址）、缓存与按配置来源的跨站放行（Req: 公开文章列表接口、列表接口缓存与下线即时生效、列表接口跨站读取；Verify: 单元与接口集成测试）
 - [ ] 1.3 实现详情接口、阅读时长、上下篇与旧 slug 301，更新契约与客户端（Req: 公开文章详情接口、阅读时长、草稿与下线文章永不对外；Verify: 单元与集成测试、`make api-contract`）
+- [ ] 1.4 在应用模板的 api 容器写入允许来源，发布与回滚脚本不改（Req: 列表接口跨站读取；Verify: 模板断言与 `make deploy-check`）
 
 ## 2. 首页列表
 
@@ -26,5 +27,5 @@
 ## Workflow follow-up
 
 - 合并后主人照常批准 `production`，无其他手动步骤
-- 上线后：手机打开首页应显示「还没有文章」；请求 `/api/v1/posts`，带 `Origin: https://curryxu.com` 核对放行头与 ETag；`/posts/nope/` 为 404
+- 上线后：手机打开首页应显示「还没有文章」；请求 `/api/v1/posts?page_size=3`，带 `Origin: https://curryxu.com` 核对放行头、ETag 与空的 `items`；curryxu 侧改动上线后手机打开 curryxu.com 确认区块按空列表显示；`/posts/nope/` 为 404
 - 写作后台上线并发布第一篇后，在线验收文章页
