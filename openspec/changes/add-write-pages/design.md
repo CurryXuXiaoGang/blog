@@ -24,7 +24,7 @@
 
 版本与许可证取自 npm（2026-12-27）。输入法与无障碍两列的库评价是按其实现方式的判断，没有实测。——理由：零依赖、不丢原生输入行为；Markdown 语法高亮不值这些代价——来源：Agent 自定（协调）：比较并倾向 textarea——依据：arch §4、§7 依赖。
 
-**D2 页面与取数。** `/write`（列表，`?page=N`）与 `/write/edit?id=<uuid>[&new=1]`。两页是服务端渲染的空壳（动态渲染，只读环境变量 `AUTH_SERVICE_URL` 并作为属性传给客户端组件，不读任何请求 Cookie 与请求头），数据由浏览器经生成的客户端同源请求 `/api/v1/admin/`。`robots: noindex, nofollow`。`proxy.ts` 不改。——备选：`/write/[id]`（去掉标记时要换路由，组件重挂载丢状态）；服务端取数（要在 Next 里读 `cx_access`）——来源：Agent 自定（协调）：外壳无内容、服务端不读 Cookie、noindex；地址形式为 Agent 自定——依据：隐私承诺、arch §3。
+**D2 页面与取数。** `/write`（列表，`?page=N`）与 `/write/edit?id=<uuid>[&new=1]`。两页是服务端渲染的空壳（动态渲染，只读环境变量 `AUTH_SERVICE_URL` 并作为属性传给客户端组件，不读任何请求 Cookie 与请求头），数据由浏览器经生成的客户端同源请求 `/api/v1/admin/`。`robots: noindex, nofollow`。`proxy.ts` 不改。——备选：`/write/[id]`（去掉标记时要换路由，组件重挂载丢状态）；服务端取数（要在 Next 里读 `cx_access`）——来源：Agent 自定（协调）：外壳无内容、服务端不读 Cookie、noindex；地址形式为 Agent 自定——依据：隐私承诺、arch §3。 人确认（owner 2026-12-27）：文章内容由浏览器取，「文章不存在」「没有权限」只在页面上提示。
 
 **D3 身份与续期放 `lib/`。** `lib/login.ts`：续期（单飞）与登录链接；`lib/admin-api.ts`：调用生成客户端，把结果归成固定几类。续期请求：`POST <AUTH_SERVICE_URL>/api/auth/refresh`，`credentials: 'include'`，无请求体、无自定义头、不带 `X-Client`。续期接口放行博客来源并允许带凭证，这样的请求不触发预检（协调方已核实）。`blog.curryxu.com` 到 `curryxu.com` 是同站，`cx_refresh` 会带上，新 `cx_access` 能被博客同源请求带上；这一段上线后实测。博客现有页面没有内容安全策略限制这个跨域请求，D18 只加 `frame-ancestors`。——来源：Agent 自定（协调）：续期一次、各状态显示什么、链接由读者点击；分层与单飞为 Agent 自定——依据：arch §3、§4。
 
@@ -44,7 +44,7 @@
 
 **D8 冲突界面。** 收到 409 `version_conflict` 后读最新内容，就地列出有差异的字段（别处版本与本机内容上下两块只读文本，手机同样），按钮「用本机内容覆盖」与「改用别处的版本」。本机没有未保存内容时只刷新并说明「内容已在别处改过，请确认后再操作」。不做行级 diff。——备选：自动合并——来源：Agent 自定（协调）：不覆盖、看到两边、作者选——依据：arch §3。
 
-**D9 预览在浏览器里用同一个渲染器。** 点「预览」时动态加载预览组件，它引用 `features/post-reading` 的 `renderMarkdown`。`add-post-reading` 的管线全是纯 JS 包，可在浏览器运行；Task 1 核对实现里没有服务端专用代码。从文章页抽出纯展示组件 `ArticleView`，文章页与预览共用，文章页输出不变。先保存再预览，`readingMinutes` 取保存响应；保存失败时预览当前输入、不显示时长。预览不含上一篇下一篇与更新日期。——备选：新增服务端渲染接口（要让 Next 或后端再处理一次身份）；另写一份前端渲染（两套消毒规则）——来源：Agent 自定（协调）：复用渲染器、按需加载；抽 `ArticleView`、链接开新标签为 Agent 自定——依据：BR-5、arch §3、§4。
+**D9 预览在浏览器里用同一个渲染器。** 点「预览」时动态加载预览组件，它引用 `features/post-reading` 的 `renderMarkdown`。`add-post-reading` 的管线全是纯 JS 包，可在浏览器运行；Task 1 核对实现里没有服务端专用代码。从文章页抽出纯展示组件 `ArticleView`，文章页与预览共用，文章页输出不变。先保存再预览，`readingMinutes` 取保存响应；保存失败时预览当前输入、不显示时长。预览不含上一篇下一篇与更新日期。——备选：新增服务端渲染接口（要让 Next 或后端再处理一次身份）；另写一份前端渲染（两套消毒规则）——来源：Agent 自定（协调）：复用渲染器、按需加载；抽 `ArticleView`、链接开新标签为 Agent 自定——依据：BR-5、arch §3、§4。 人确认（owner 2026-12-27）：文章内容与预览在浏览器处理。
 
 脚本体积（估计，没有实测）：预览按需块 gzip 约 100–150 KB；不预览时写作页比文章页多不超过约 30 KB。文章页 150 KB 预算不适用于写作页，原有的文章页体积测试须照过。Task 9 量实际值记入 verification.md。
 
@@ -63,7 +63,7 @@
 
 **D11 缺替代文字提示。** 发布确认框里统计正文中替代文字为空的 Markdown 图片与无 `alt` 的 `<img>`，只提示。——来源：Agent 自定——依据：design §7。
 
-**D12 手机操作条。** 窄于 1024px 时保存状态（或错误）与「保存」「发布 / 更新」固定在可视区底部，两个按钮并排；「编辑 / 预览」在顶部切换；「删除草稿」「放弃修改」「下线」在正文下面。页面声明 `interactive-widget=resizes-content`，并用 `visualViewport` 补偿 iOS 键盘遮挡；`scroll-padding-bottom` 避免挡住焦点。≥1024px 按钮在右侧卡片，「删除草稿」排最后。——备选：按钮只放正文下方（长文要滚到底）——来源：样图（主人 G1 看到的版本）；1024px 断点与键盘补偿做法为 Agent 自定——依据：design §7、§8。
+**D12 手机操作条。** 窄于 1024px 时保存状态（或错误）与「保存」「发布 / 更新」固定在可视区底部，两个按钮并排；「编辑 / 预览」在顶部切换；「删除草稿」「放弃修改」「下线」在正文下面。页面声明 `interactive-widget=resizes-content`，并用 `visualViewport` 补偿 iOS 键盘遮挡；`scroll-padding-bottom` 避免挡住焦点。≥1024px 按钮在右侧卡片，「删除草稿」排最后。——备选：按钮只放正文下方（长文要滚到底）——来源：人确认（owner 2026-12-27）：手机上保存和发布固定在底部，按样图；1024px 断点与键盘补偿做法为 Agent 自定——依据：design §7、§8。
 
 **D13 测试用假登录服务。** `apps/web/e2e/fake-auth/server.mjs`（只用 `node:crypto` 与 `node:http`）：启动时生成 RSA 密钥，提供 JWKS、按测试 Cookie 值决定结果的续期接口（带与真实服务相同的 CORS 与 Cookie 属性）和测试端点。由 Playwright `webServer` 起，监听 `0.0.0.0`。api 容器经 `host.docker.internal` 取公钥（本机实测可达；compose 里仍写 `host-gateway`，供 Linux 环境用）。`docker-compose.yml` 让 `AUTH_SERVICE_URL`、`AUTHOR_ACCOUNT_ID`、`PUBLIC_SITE_URL` 可由环境变量传入（默认值与现在一致）。e2e 里作者编号是假字符串 `e2e-author`。`add-author-api` 的 `admin-api.spec.ts` 须随之改断言（plan Task 1）。——备选：拦截浏览器请求（测不到真实的 Cookie 与跨域）——来源：Agent 自定（协调）：自签密钥、假 JWKS 与续期——依据：arch §5。
 
@@ -78,15 +78,17 @@ AUTHOR_ACCOUNT_ID=<本地登录库里的编号> WEB_PORT=3001 make dev
 
 **D15 列表页。** 每页 10 项，时间按 `Asia/Shanghai` 显示到分钟：草稿「上次保存」，已发布「发布于」首发日期，下线写「读者看不到」。——来源：Agent 自定；版式按样图（人确认）。
 
-**D16 删除草稿。** 只在 `status` 为 `draft` 且已建到服务器时显示按钮。确认后：控制器进入「删除中」（输入框只读，取消自动保存定时器与排队的写请求）→ 等在途请求结束取最新版本 → `POST /posts/{id}/delete {version}`。204：控制器永久停用（不再发写请求、不再写备份、解除离开确认）→ 删备份 → `location.replace('/write')`。失败时解除只读，在按钮附近说明：409 `version_conflict` 读最新内容，本机无改动只刷新、有改动走 D8；409 `not_draft` 刷新状态并说明只能下线；网络错误说明「没确认删掉，请重试」（重复删除得 204），并等作者下一次输入或点击才恢复保存；404 走 D17；401、403、503 照常处理。——备选：不做删除（空草稿与试写稿永远留在列表）——来源：**协调者建议，待 owner 在 G1 决定**。不批准则去掉按钮、两条删除需求、「正在编辑的草稿已被删除」与相应任务步骤——依据：arch §3。
+**D16 删除草稿。** 只在 `status` 为 `draft` 且已建到服务器时显示按钮。确认后：控制器进入「删除中」（输入框只读，取消自动保存定时器与排队的写请求）→ 等在途请求结束取最新版本 → `POST /posts/{id}/delete {version}`。204：控制器永久停用（不再发写请求、不再写备份、解除离开确认）→ 删备份 → `location.replace('/write')`。失败时解除只读，在按钮附近说明：409 `version_conflict` 读最新内容，本机无改动只刷新、有改动走 D8；409 `not_draft` 刷新状态并说明只能下线；网络错误说明「没确认删掉，请重试」（重复删除得 204），并等作者下一次输入或点击才恢复保存；404 走 D17；401、403、503 照常处理。——备选：不做删除（空草稿与试写稿永远留在列表）——来源：协调者建议；人确认（owner 2026-12-27）：可以删从未发布过的草稿，发布过的只能下线——依据：arch §3。
 
 **D17 编辑中的草稿已被删除。** 保存或发布得 404 `not_found`、`POST` 得 410，或打开地址得 404 而本机有备份（且无 `new=1`）：停自动保存，本机内容与备份保留，给「另存为新草稿」（换新编号 `POST`，成功后删旧备份）与「丢弃本机内容」。绝不自动用新编号重建。——备选：直接丢掉本机内容（丢输入）；自动另存（删掉的草稿自己回来）——来源：Agent 自定（协调要求写全这一情况）——依据：arch §3、design §6。
 
 **D18 写作页面不许被嵌入。** `next.config.ts` 的 `headers()` 只对 `/write` 与 `/write/edit` 加 `Content-Security-Policy: frame-ancestors 'none'`。——备选：全站加（超出本次要求）；`X-Frame-Options`（旧头，不需要两个）——来源：Agent 自定（协调要求）——依据：arch §7。
 
-## 更简单的备选（需主人决定，默认不采用）
+## 更简单的备选（owner 2026-12-27 不采用）
 
 「已发布文章保存即生效」。页面侧少：「更新」「放弃修改」两个按钮、两个确认框、旧内容提示条与相应场景；tasks 4.2 缩小一半，plan Task 7 缩小。后端少什么见 `add-author-api` 同名一节（工作稿表仍需要）。风险：自动保存把写到一半的句子直接给读者；打字中途的地址可能变成永久占用的旧地址。页面侧增加的范围不大，建议不采用。
+
+人确认（owner 2026-12-27）：已发布的文章保存后不立即生效，点「更新」才给读者看；本备选不采用。
 
 ## Baseline Compliance
 
@@ -96,7 +98,7 @@ AUTHOR_ACCOUNT_ID=<本地登录库里的编号> WEB_PORT=3001 make dev
 | arch §2 绿灯 | 每个 Task 跑 `make check`，页面行为跑 `make e2e` | 否 |
 | arch §3 前端结构 | `features/post-authoring`，经 `index.ts` 引用 `post-reading`；接口经生成客户端 | 否 |
 | arch §3 权限在服务端 | 数据与操作全由后端校验；页面外壳无受保护内容 | 否 |
-| arch §4「服务端能做的事不放到客户端」 | 取数与预览渲染在浏览器 | **偏离**：D2、D9，隐私承诺要求 Next 服务端不读 `cx_access`，需 G1 批准 |
+| arch §4「服务端能做的事不放到客户端」 | 取数与预览渲染在浏览器 | **偏离**：D2、D9，隐私承诺要求 Next 服务端不读 `cx_access`，owner 2026-12-27 批准 |
 | arch §4 编码 | 无 `any`；`fetch` 只在 `lib/`；正文经消毒管线转 React 元素 | 否 |
 | arch §5 测试 | Vitest 与 Playwright；不访问真实服务 | 否 |
 | arch §6 文章页 JS 预算 | 渲染器只在写作页按需加载；现有体积测试照跑 | 否 |
@@ -105,7 +107,7 @@ AUTHOR_ACCOUNT_ID=<本地登录库里的编号> WEB_PORT=3001 make dev
 | design §2 令牌 | 只用现有令牌与 `--aside-width` | 否 |
 | design §5 组件 | 带 `label` 的带边框输入框；每屏一个主要按钮；删除按钮是次要按钮样式加 `danger-text` 与 `danger` 边框（样图） | 否 |
 | design §6 状态 | 保存状态、离开确认、二次确认、空与错误状态 | 否 |
-| design §6「HTTP 状态码必须与页面一致」 | 写作页的「文章不存在」「无权」是页内状态，外壳为 200 | **偏离**：身份与数据在浏览器取得，需 G1 批准 |
+| design §6「HTTP 状态码必须与页面一致」 | 写作页的「文章不存在」「无权」是页内状态，外壳为 200 | **偏离**：身份与数据在浏览器取得，owner 2026-12-27 批准 |
 | design §7、§8 可访问性与响应式 | D12、D11；axe、键盘、320px、44px | 否 |
 | design §9 文案 | 简体中文，日期 `YYYY-MM-DD` | 否 |
 | prod §4 BR-1 至 BR-6 | 读者侧只经发布接口改变；预览消毒；地址与时间规则由后端执行 | 否 |
@@ -130,6 +132,8 @@ AUTHOR_ACCOUNT_ID=<本地登录库里的编号> WEB_PORT=3001 make dev
 
 无数据与接口变化。回滚换旧镜像，`/write` 回到 404，工作稿保留。两步验证上线前写作接口一律拒绝，这一点不影响读者。`docker-compose.yml` 的改动只影响本地与测试。
 
+人确认（owner 2026-12-27）：新隐私政策上线后才合并。
+
 ## Test Strategy
 
 | Requirement | 层 |
@@ -149,4 +153,4 @@ AUTHOR_ACCOUNT_ID=<本地登录库里的编号> WEB_PORT=3001 make dev
 
 ## Open Questions
 
-无。删除草稿是否保留由主人在 G1 决定（D16）。
+无。
