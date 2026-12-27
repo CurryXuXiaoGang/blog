@@ -27,6 +27,12 @@ def test_compose__postgres镜像与集成夹具一致() -> None:
     )
 
 
+def test_compose__postgres为16且数据卷挂在data目录() -> None:
+    """本地与测试的 PostgreSQL 与线上同为 16.16（design.md D18）。"""
+    assert POSTGRES_IMAGE == "postgres:16.16"
+    assert "pgdata16:/var/lib/postgresql/data" in _service_block(_compose_text(), "postgres")
+
+
 def test_compose__不含邮件相关服务() -> None:
     """compose 文件不应包含任何邮件相关服务（design.md D5、D6）。"""
     content = _compose_text()
