@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import socket
 import time
+from pathlib import Path
 
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import make_url
 
 from app.core.config import Settings
 from app.main import create_app
+
+CERT_BUNDLE = Path(__file__).parents[2] / "certs" / "rds-ap-southeast-1-bundle.pem"
 
 
 async def test_readyz__真实数据库返回200(client: AsyncClient) -> None:
@@ -69,3 +73,38 @@ async def test_readyz__数据库挂起时2秒内返回503() -> None:
     elapsed = time.monotonic() - start
     assert response.status_code == 503, f"Expected 503, got {response.status_code}"
     assert elapsed < 3.0, f"Response took {elapsed:.2f}s; must be under 3s"
+
+
+async def _readyz_status(settings: Settings) -> int:
+    app = create_app(settings=settings)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as ac,
+    ):
+        response = await ac.get("/readyz")
+    return response.status_code
+
+
+async def test_后端只经校验证书的加密连接访问线上数据库__数据库不支持TLS时拒绝连接(
+    postgres_url: str,
+) -> None:
+    """Split settings default to verify-full, so a server without TLS is refused."""
+    url = make_url(postgres_url)
+
+    settings = Settings(
+        app_env="local",
+        db_host=url.host,
+        db_port=url.port,
+        db_name=url.database,
+        db_user=url.username,
+        db_password=url.password,
+        db_sslrootcert=str(CERT_BUNDLE),
+    )
+
+    assert await _readyz_status(settings) == 503
+    # control: the same server and credentials are reachable without TLS, so TLS caused the 503
+    without_tls = settings.model_copy(update={"db_sslmode": "disable"})
+    assert await _readyz_status(without_tls) == 200

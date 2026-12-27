@@ -2,8 +2,26 @@ import importlib
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import make_url
 
 from app.core.config import Settings
+
+DB_ENV_NAMES = (
+    "DATABASE_URL",
+    "DB_HOST",
+    "DB_PORT",
+    "DB_NAME",
+    "DB_USER",
+    "DB_PASSWORD",
+    "DB_SSLMODE",
+    "DB_SSLROOTCERT",
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_database_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in DB_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_settings__缺少DATABASE_URL时启动失败(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,3 +79,56 @@ def test_settings__忽略已删除的账号环境变量(monkeypatch: pytest.Monk
     assert s.app_env == "production"
     assert not hasattr(s, "mail_backend")
     assert not hasattr(s, "trusted_proxy_hops")
+
+
+def test_config__设了DB_HOST用分项并校验证书(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://other:other@127.0.0.1:1/other")
+    monkeypatch.setenv("DB_HOST", "db.example.test")
+    monkeypatch.setenv("DB_NAME", "blog")
+    monkeypatch.setenv("DB_USER", "blog_app")
+    monkeypatch.setenv("DB_PASSWORD", "not-a-real-password")
+
+    url = make_url(Settings(_env_file=None).sqlalchemy_url())
+
+    assert url.drivername == "postgresql+psycopg"
+    assert url.host == "db.example.test"
+    assert url.port == 5432
+    assert url.database == "blog"
+    assert url.username == "blog_app"
+    assert url.password == "not-a-real-password"
+    assert url.query["sslmode"] == "verify-full"
+    assert url.query["sslrootcert"] == "/app/certs/rds-ap-southeast-1-bundle.pem"
+
+
+def test_config__密码含特殊字符仍原样() -> None:
+    s = Settings(
+        _env_file=None,
+        db_host="db.example.test",
+        db_name="blog",
+        db_user="blog_app",
+        db_password="p@ss:/%w",
+    )
+    assert make_url(s.sqlalchemy_url()).password == "p@ss:/%w"
+
+
+def test_config__只给DATABASE_URL时原样使用() -> None:
+    database_url = "postgresql+psycopg://x:p%40ss@127.0.0.1:1/x"
+    s = Settings(_env_file=None, database_url=database_url)
+    assert s.sqlalchemy_url() == database_url
+
+
+def test_后端只经校验证书的加密连接访问线上数据库__配置不全时的报错不含密码() -> None:
+    with pytest.raises(ValidationError) as incomplete:
+        Settings(
+            _env_file=None,
+            db_host="db.example.test",
+            db_user="blog_app",
+            db_password="not-a-real-password",
+        )
+    assert "DB_NAME" in str(incomplete.value)
+    assert "not-a-real-password" not in str(incomplete.value)
+
+    with pytest.raises(ValidationError) as nothing:
+        Settings(_env_file=None)
+    assert "DATABASE_URL" in str(nothing.value)
+    assert "DB_HOST" in str(nothing.value)
