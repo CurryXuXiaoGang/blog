@@ -1,0 +1,187 @@
+# Design
+
+## Context
+
+动机见 proposal.md。本设计按两个前置 change 的规划写（2026-12-27）：
+
+- `add-backend-runtime`（实施中）：api 是站点任务里的第二个容器，只监听回环；站点 `rewrites` 把 `/api/v1/*` 转过去；`base` 栈有执行角色与输出，新值由 `release.sh`、`rollback.sh` 读输出后作为参数传给应用栈；PostgreSQL 16.16。
+- `add-post-reading`（已批准）：`posts`（标题、摘要非空，非草稿须有 `published_at`，`published_at` 不可改的触发器）与 `post_slugs`（不可删、slug 主键）；公开只读接口；`PUBLIC_SITE_URL`；`proxy.ts` 匹配除 `_next/`、`/healthz` 外的全部路径，`/api` 请求也经过它。
+- 登录约定：curryxu 仓库 `docs/contracts/login.md` 第 3 版，加协调方 2026-12-27 给的 `amr` 约定（对方未上线）。
+
+## Goals / Non-Goals
+
+**Goals:** 写作接口与身份校验；上线后网站看起来不变；为 `add-write-pages` 定下接口约定。
+
+**Non-Goals:** 见 proposal.md。另外不做限流、版本历史、服务端预览渲染（页面复用 `add-post-reading` 的渲染器）。
+
+## Decisions
+
+**D1 身份结果与顺序。** 写请求先查 `Origin`，再验令牌（401 / 503），再查 `mfa`（403 `mfa_required`），最后查作者（403 `not_author`），全部通过才碰文章。作者未配置等同于「没有人是作者」。——备选：非作者也返回 404（页面分不清原因）——来源：Agent 自定（协调）：各状态码、只读 Cookie、只在 admin 做、配置缺失拒绝；先后顺序与 code 取值为 Agent 自定——依据：BR-6、prod §8 AC-2、arch §3。
+
+**D2 写请求必须带等于 `PUBLIC_SITE_URL` 的 `Origin`。** Cookie 的 Domain 是 curryxu.com，各子域发来的请求都带它，SameSite=Lax 挡不住同站子域。非 GET、HEAD、OPTIONS 都算写请求；不加 CORS 头。——来源：Agent 自定（协调）——依据：arch §7。
+
+**D3 站点转发不改。** `/api` 请求经 `proxy.ts` 放行后走 `rewrites`，请求头（含 `Origin`、`Cookie`）原样到后端。有 proxy 时 Next 缓冲请求体，默认上限 10 MB，超出部分**静默截断**（nextjs.org `proxyClientMaxBodySize`，2026-12-27 查阅）；正文上限 10 万字符，JSON 最坏约 600 KB，够用。后端对 admin 请求 `Content-Length` 超 1 MB 返回 413。用 e2e 经站点实证（见 Test Strategy）。——备选：proxy matcher 排除 `/api`（要改前置 change 的行为）——来源：Agent 自定（协调要求核对）；1 MB 与 413 为 Agent 自定。
+
+**D4 作者账号编号放 SSM SecureString `/curryxu-blog/author-account-id`（默认密钥 `aws/ssm`，标准级）。**
+
+| 方案 | 主人手动步骤 | 月费 | 不足 |
+|---|---|---|---|
+| **SSM SecureString（选）** | 一次 `infra.sh`，提示时输入 | 0 | arch §1 把 SSM 定为非敏感配置 |
+| Secrets Manager | 同上 | 约 0.4 美元 | 多费用 |
+| GitHub Environment secret | 网页录入，改 workflow 与脚本传参 | 0 | 会以明文进任务定义与栈参数，日志只靠打码 |
+| 任务定义明文参数 | 同 SSM 或更多 | 0 | 控制台、`describe` 输出可见 |
+
+落法：
+- `infra.sh`：参数不存在时提示输入（不回显），只接受纯数字；值经标准输入交给 `aws ssm put-parameter`，不放命令行参数，不覆盖已有值；直接回车则跳过并说明写作接口会全部拒绝。
+- `base` 栈：执行角色只读这一个参数（`ssm:GetParameters`；默认密钥不需另授 `kms:Decrypt`）；仅当参数存在时输出 `AuthorParameterArn`。
+- `release.sh`、`rollback.sh` 读该输出（可为空）并总是显式传给应用栈；非空时 api 容器经 `Secrets` 注入 `AUTHOR_ACCOUNT_ID`。所以参数不存在时发布照常成功。
+- CI 角色不改：它本来就能读 `base` 输出，没有 SSM 权限，读不到编号。
+- 回滚到不认识该变量的旧镜像时变量被忽略。
+
+——来源：Agent 自定（协调）：倾向 SSM、由 infra 提示写入；条件输出、数字校验、标准输入为 Agent 自定——**偏离基线：arch.md §1「密钥与配置」、§7「密钥放 Secrets Manager」**，需主人 G1 批准。
+
+主人查自己的编号：
+1. 浏览器打开 `https://curryxu.com/login` 登录。
+2. **在同一浏览器的地址栏直接输入** `https://curryxu.com/api/auth/session` 回车。
+3. 页面显示的 JSON 里 `status` 是 `active`，`user.id` 即编号。内容含邮箱，不要截图外传。
+
+依据 login.md：该接口认 `cx_refresh`（`Path=/api/auth`、`SameSite=Strict`、host 限 curryxu.com），GET 不要求 `Origin`，地址栏直接打开会带上它；从别的站点点链接过去不会带（得到 `anonymous`）。「地址栏直接访问带 Strict Cookie」是浏览器行为，约定里没写，以实际结果为准。
+
+**D5 未发布内容放新表 `post_working_copies`。** 字段：`id`（uuid 主键）、`slug`、`title`、`summary`、`body_markdown`（均为非空 text，默认空串）、`version`（int，默认 1）、`created_at`、`updated_at`（即保存时间）。每篇文章一行，永久保留；首次发布时用同一 `id` 建 `posts` 行。状态 = `posts.status`，没有 `posts` 行就是 `draft`。「有未发布修改」由两边比较得出（仅发布过的文章；标题、摘要、地址去首尾空白后比，正文逐字比），不存标志。迁移把已有 `posts` 行回填进来。不建到 `posts` 的外键（草稿没有 `posts` 行，反向外键会让直接插 `posts` 的现有测试失败），两表都不删行。——备选：放宽 `posts` 约束并加 `draft_*` 列（草稿混进公开查询的表，每个约束都要按状态改写）；`posts` 存版本链（超出范围）——理由：`posts`、`post_slugs` 的约束与触发器一条不改，草稿在结构上就进不了公开查询——来源：Agent 自定（协调）：工作稿方向；字段与关系为 Agent 自定——依据：BR-1、BR-4、arch §3。
+
+**D6 发布与时间。** 发布在一个事务里：锁工作稿行 → 查版本 → 校验字段 → 写 `posts` 与 `post_slugs`。首次发布 `published_at = updated_at = now()`。之后只有公开内容或地址有变化才把 `updated_at` 设为 `now()`；下线、重新发布原内容时**显式写回原值**（模型的 `onupdate` 会自动刷新，须用带 `updated_at=posts.updated_at` 的 UPDATE 压住）。已发布且无变化的发布是空操作，版本号不变。换地址先把旧行 `is_current=false` 再插入或启用新行；改回自己用过的地址只翻 `is_current`。地址占用以主键冲突为准，转成 `slug_taken`。——来源：Agent 自定——依据：BR-2、BR-3、BR-4。
+
+**D7 改地址不单设接口。** 地址是编辑内容的一个字段，保存进工作稿，发布时生效并开始 301。——备选：单独接口立即生效（与「点更新才生效」冲突）——来源：Agent 自定（协调补充要求）。
+
+**D8 版本号与冲突。** 工作稿行 `SELECT … FOR UPDATE` 后比对；保存、发布、下线、放弃成功各加 1（空操作除外）。过期返回 409，`current: {version, savedAt, status}`。保存内容与现值完全相同时按成功处理，避免自动保存在丢响应后和自己冲突。——备选：`If-Match` 头（要多放行与解析请求头）——来源：Agent 自定（协调）：版本号与 409；行锁与相同内容例外为 Agent 自定。
+
+**D9 长度与格式。** 保存只限长度与控制字符（标题 120、摘要 300、地址 200、正文 100000，按码点；正文允许换行与制表符；NUL 一律拒绝），不做首尾裁剪；发布时要求四项去首尾空白后非空（标题、摘要、地址裁剪后写入，正文原样写入，免得破坏开头缩进的代码块），地址匹配 `^[a-z0-9-]{1,100}$`。——理由：打到一半的内容自动保存不能失败——备选：保存时就校验地址格式——来源：Agent 自定。
+
+**D10 错误体。** 在现有 problem+json 上加可选字段 `code`、`errors[{field,code,message}]`、`current`；`field` 用接口的 camelCase 名。请求体校验失败仍是 400，同样带 `errors`。地址占用也用 400（与版本冲突的 409 区分）。错误不回显输入值。——来源：Agent 自定（协调）：problem+json 带字段名——依据：arch §3。
+
+**D11 令牌校验放 `app/core/auth.py`。** PyJWT 验签，算法写死 RS256，`aud=curryxu`，要求 `iss`、`aud`、`exp`、`sub`（非空字符串），leeway 30 秒。公钥用异步 httpx 取（超时 3 秒），按 `kid` 缓存 1 小时；遇到未知 `kid` 或过期再取，两次取之间至少 30 秒。取失败时：缓存里有该 `kid` 照用；没有则 503；最近一次取成功而仍没有该 `kid` 则 401。日志只记拒绝的 code 与异常类名。——备选：`PyJWKClient`（同步 urllib，阻塞事件循环）；python-jose（维护少）；自己实现验签——来源：Agent 自定——依据：arch §3 集成适配层、§4。
+
+**D12 配置。** `AUTH_SERVICE_URL`（默认 `https://curryxu.com`，只接受 `http(s)://主机[:端口]`；生产环境要求 https），`iss` 就是它，公钥地址是它加 `/api/auth/jwks.json`。`AUTHOR_ACCOUNT_ID`（`SecretStr`，缺省或空即未配置，不因此启动失败）。线上两者都不需在模板写死默认值。本机联调：`AUTH_SERVICE_URL=http://localhost:5174 PUBLIC_SITE_URL=http://localhost:3001 AUTHOR_ACCOUNT_ID=<本地登录库里的编号>`，全部用 `localhost`，站点跑在 3001。——来源：Agent 自定（协调）：地址可配置；其余 Agent 自定——依据：arch §4、login.md §14。
+
+**D13 依赖。** 版本与体积取自 PyPI（2026-12-27）。
+
+| 包 | 用途 | 版本 | 许可证 | 体积 |
+|---|---|---|---|---|
+| PyJWT[crypto] | 解析与验证 JWT | 2.15.1 | MIT | wheel 34 KB |
+| cryptography | RS256 验签 | 51.0.1 | Apache-2.0 OR BSD-3-Clause | aarch64 wheel 约 4.9 MB |
+| httpx | 取公钥（由开发依赖转运行依赖） | 0.29.0 | BSD-3-Clause | wheel 74 KB |
+
+传递依赖（cffi、pycparser、httpcore 等）的版本与许可证实施时从锁文件记入 verification.md。
+
+**D14 不存作者编号。** 两张表与工作稿都没有 `user_id`：文章是站点内容，不是某个账号的个人数据，站点只有一位作者（prod §9）。——来源：Agent 自定（协调）——依据：BR-9、arch §3。
+
+**D15 列表接口。** `page`、`page_size`（默认 10，最大 50），按工作稿 `updated_at` 倒序再按 `id`；条目不含正文。——来源：Agent 自定——依据：arch §3。
+
+**D16 可先于两步验证上线发布。** 登录服务没发 `amr` 时所有写作请求得 403；登录服务未上线时得 401 或 503。公开页面不受影响，不需要开关。——来源：Agent 自定（协调）。
+
+**D17 `post-content` 改三条需求。** 原文要求每篇文章标题摘要非空、恰有一个 slug、「对外接口不提供写入」，与部分草稿和写作接口冲突。它的主规格在 `add-post-reading` 归档后才存在，实施前须核对。——来源：Agent 自定。
+
+## 给写作页面的接口约定
+
+基址同源 `/api/v1/admin`。浏览器请求自动带 `cx_access`；写请求浏览器自动带 `Origin`。
+
+| 方法与路径 | 请求体 | 成功 |
+|---|---|---|
+| `GET /posts?page&page_size` | — | 200 `{items,page,pageSize,total}` |
+| `POST /posts` | 可选 `slug,title,summary,bodyMarkdown` | 201 `AdminPost` |
+| `GET /posts/{id}` | — | 200 `AdminPost` |
+| `PUT /posts/{id}` | `version` 与四个字段（全量） | 200 `AdminPost` |
+| `POST /posts/{id}/publish` | `{version}` | 200 `AdminPost` |
+| `POST /posts/{id}/unpublish` | `{version}` | 200 `AdminPost` |
+| `POST /posts/{id}/discard` | `{version}` | 200 `AdminPost` |
+
+`AdminPost`：`id, status(draft|published|unpublished), version, slug, title, summary, bodyMarkdown, hasUnpublishedChanges, publishedAt|null, publicUpdatedAt|null, publicSlug|null, publicUrl|null(仅已发布), createdAt, savedAt`。列表条目是它去掉 `bodyMarkdown`。时间为 ISO 8601 UTC，展示按 `Asia/Shanghai`。长度按码点计（JS 用 `[...s].length`）。
+
+| 页面按钮 | 调用 | 读者看到 |
+|---|---|---|
+| 保存修改、自动保存 | `PUT` | 不变 |
+| 预览 | 先保存，再用返回或 `GET` 的内容渲染 | 不变 |
+| 发布 / 更新（二次确认） | 先保存，再 `publish` | 新内容；地址有变则旧地址 301 |
+| 放弃修改（二次确认） | `discard` | 不变 |
+| 下线（二次确认由页面定） | `unpublish` | 404 |
+
+- 确认框的「发布时间从现在算起」只在 `publishedAt` 为 `null`（首次发布）时显示；下线后再发布沿用原时间。
+- 同一篇的请求串行发出，每次用上一次响应的 `version`。
+
+| 状态 | `code` | 页面应做 |
+|---|---|---|
+| 400 | `validation_failed`、`slug_taken` | 按 `errors[].field` 在按钮附近显示 `message`；`errors[].code` 为 `required`、`too_long`、`invalid_format`、`slug_taken` |
+| 401 | `unauthenticated` | 续期，见下 |
+| 403 | `mfa_required` | 不自动跳转，给链接 `https://curryxu.com/login?mfa=1&next=<当前网址>` |
+| 403 | `not_author` | 说明该账号不能写作 |
+| 403 | `origin_not_allowed` | 显示错误（配置问题） |
+| 404 | `not_found` | 文章不存在 |
+| 409 | `version_conflict` | 显示 `current`，让作者选择重新载入；不丢本地输入 |
+| 409 | `not_published` | 刷新状态 |
+| 413 | — | 内容过大 |
+| 503 | `auth_unavailable` | 保留输入，提示稍后重试 |
+
+续期（页面直接调登录服务）：401 时 `POST https://curryxu.com/api/auth/refresh`，`credentials: 'include'`，除 `Content-Type` 外不加请求头、不带 `X-Client`。成功则重发原请求一次；续期返回 401 则跳 `https://curryxu.com/login?next=<当前完整网址>`；续期成功后重发仍 401，显示错误，不再跳登录页。关闭两步验证后续期仍成功但不带 `amr`（得 `mfa_required`）；重置密码后续期 401；已发出的令牌最多再用 15 分 30 秒。开启两步验证前就登录着的会话要重新登录一次。
+
+若页面在服务端取数，只能在写作后台页面把 `cx_access` 原样转给 api，首页与文章页不得读取。
+
+## 更简单的备选（需主人决定，默认不采用）
+
+「已发布文章保存即生效」：少 `discard` 接口、`hasUnpublishedChanges` 字段、「更新」与「放弃修改」两个按钮及其确认框，tasks 3.2 与 plan Task 6 缩小约一半。**工作稿表省不掉**（部分字段的草稿仍需要），版本号也照旧。风险：自动保存会把写到一半的句子直接给读者；改地址打字过程中的值就可能成为永久占用的旧地址（slug 不可删）；「更新」日期随每次保存跳动；已发布文章的保存必须按发布标准校验，未写完就存不上。省得少、风险大，建议不采用。
+
+## Baseline Compliance
+
+| 基线条款 | 本设计如何满足 | 是否偏离及理由 |
+|---|---|---|
+| arch §1 技术栈 | FastAPI、SQLAlchemy 异步、Alembic | 否 |
+| arch §1 密钥与配置、§7「密钥放 Secrets Manager」 | SSM SecureString | **偏离**，D4，需 G1 批准 |
+| arch §1 IaC、CI/CD | CloudFormation 与 `deploy/` 脚本，CI 角色不变 | 否 |
+| arch §2 绿灯 | 每个 Task 跑 `make check`，链路跑 `make e2e` | 否 |
+| arch §3 分层 | `content` 只依赖 `core`；身份在 `core`；SQL 只在 repository | 否 |
+| arch §3「个人数据」user_id 规则 | 不适用：文章不是某账号的个人数据，不存账号编号（D14） | 否 |
+| arch §3 接口约定 | admin 前缀、problem+json、分页、`private, no-store`、OpenAPI 只增 | 否 |
+| arch §3 数据库约定 | 只扩展、`timestamptz`、uuid 对外；无新外键 | 否 |
+| arch §4 编码 | 外部调用超时、配置经 pydantic-settings、不记令牌与请求体 | 否 |
+| arch §5 测试 | 真实 PostgreSQL、假 JWKS 与自签密钥，不访问真实服务 | 否 |
+| arch §6 | 公开读路径不变 | 否 |
+| arch §7 账号与角色 | 权限只在服务端；作者须 TOTP（`amr` 含 `mfa`）；回填 §7 与遗留事项 | 基线修改，G1 批准 |
+| arch §7 输入、依赖、CORS | 参数化查询；展示消毒沿用 `add-post-reading`；D13；admin 不开 CORS | 否 |
+| arch §8 发布与回滚 | 迁移先行、只扩展；回滚不降库 | 否 |
+| arch §9 | 不新增工具目录 | 否 |
+| docs/baseline/design.md | 不涉及界面 | 不适用 |
+| prod §4 BR-1 至 BR-5、BR-9、BR-10 | D5、D6；消毒在展示端；凭据位置见 D4；登录服务故障不影响阅读 | 否 |
+| prod §8 AC-1、AC-2、AC-3、AC-6 | 见三份 spec（AC-6：空列表、503 与 404） | 否 |
+| prod §8 AC-4、AC-5 | 不适用：无按用量计费；不新增个人数据 | 否 |
+
+## Risks / Trade-offs
+
+- [登录服务实际实现与约定不一致] → 上线后按 Workflow follow-up 实测；校验严格，不一致只会拒绝。
+- [参数被删除而栈仍引用它] → 新任务起不来（发布由断路器回滚；任务重启会失败）。README 写明不要删参数；要停用就改成 `0` 再 `restart`。
+- [改了参数值] → 任务启动时才读，须 `deploy/deploy.sh restart`。
+- [`--value file:///dev/stdin` 在本机 AWS CLI 上行为不同] → 脚本写入后核对参数存在；失败即停，不部署。
+- [CI 角色能注册任务定义并传执行角色，理论上可借任务读到参数] → 与现有 `blog/db` 密钥风险同级；发布须手动批准。
+- [手机与电脑冲突时页面处理不当丢输入] → 接口不覆盖；页面行为由 `add-write-pages` 保证。
+- [草稿无法删除而累积] → 本期接受，见 Open Questions。
+- [后端进程重启后首个请求要取公钥] → 3 秒超时，失败返回 503 可重试。
+
+## Migration Plan
+
+发布顺序沿用现有流程：迁移（加 `post_working_copies` 并回填）→ 应用。回滚换旧镜像即可，表保留。主人合并后、批准 `production` 前：更新 main，运行 `deploy/deploy.sh infra`，按 D4 查到编号后输入。`ci-role` 不用重跑。当时跳过的话，以后重跑 `infra` 再重跑发布工作流。
+
+## Test Strategy
+
+| Scenario | 层 |
+|---|---|
+| integration-curryxu「令牌校验」全部、公钥缓存与限频 | 后端单元（自签 RSA、`MockTransport`） |
+| post-authoring 全部；post-content 全部（对外页面部分沿用现有 e2e）；「只在写作接口读取」接口部分；日志与数据库不含令牌和编号；迁移与回填 | 后端集成（真实 PostgreSQL） |
+| 「作者带登录状态看文章」页面部分 | e2e：带 Cookie 与不带比较首页和文章页 |
+| 经站点的 `Origin`、`Cookie`、大请求体 | e2e：api 的 `AUTH_SERVICE_URL` 指向不可达端口；经站点 PUT 10 万汉字：错误 `Origin` 得 403、无 Cookie 得 401、带格式合法的令牌得 503（证明 Cookie 与完整请求体到达，截断会是 400） |
+| 未配置时发布成功；部署输出不含编号 | 部署脚本测试（假 aws）与模板断言；线上人工核对 |
+| 接口契约 | `make api-contract` |
+
+测试名包含 Requirement 或 Scenario 名称。
+
+## Open Questions
+
+- 删除草稿或文章是否需要（本期不做，需主人决定是否另开 change）。
+- 浏览器地址栏直接访问 `/api/auth/session` 的实际结果（D4），登录服务上线后验证。
