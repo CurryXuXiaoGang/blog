@@ -116,6 +116,8 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 **D18 两个配置项与线上注入。** `core/config` 新增 `CORS_ALLOW_ORIGIN`（默认 `https://curryxu.com`）与 `PUBLIC_SITE_URL`（默认 `https://blog.curryxu.com`），只接受 `http(s)://主机[:端口]`，拒绝 `*`、路径与结尾斜杠。线上在 `deploy/cfn/app.yaml` 的 api 容器 `Environment` 里写字面值 `CORS_ALLOW_ORIGIN=https://curryxu.com`；`PUBLIC_SITE_URL` 用默认值。`release.sh`、`rollback.sh` 不改、不多传参数。——备选：模板参数带默认值（更新已有栈时未传的参数沿用旧值，改默认值不生效）；SSM（要加权限）；只靠代码默认值（线上看不出放行了谁）——来源：Agent 自定（协调方要求可配置、尽量不让脚本多传参数）——依据：arch.md §1（非敏感值写任务定义环境变量，已批准偏离）、§4。
 **D19 列表里的文章标题是链接样式的例外，本 change 因此改第 4 个能力 `site-shell`。** `site-shell`「链接可辨识」要求正文链接带下划线并用链接色；MODIFIED 该需求，只给首页文章列表里的标题链接开例外，原有场景全部保留。分页、上一篇与下一篇、目录、正文链接不变。`docs/baseline/design.md` §5「文章卡片」一行随实施修改。——备选：另开一个只改 `site-shell` 的小 change，排在本 change 之后实施，可守住 3 个能力；不选，理由：改动很小，单开一个 change 要多走一轮规划、验证和归档。沿用全局链接样式（不开例外）：owner 不要。——超出 sdd-standard §2 的 3 个能力上限（先例：`update-login-to-curryxu-com` D11）。**偏离：sdd-standard §2（已批准）。** 来源：人确认（owner 2026-12-27）：标题样式与超出 3 个能力的上限。
 
+**D20 样式检查测试为 D19 开一个例外。** plan 的改动清单漏了 `apps/web/src/styles/no-hardcoded-values.test.ts`：它只许页眉样式给链接写 `text-decoration: none`，与 D19 冲突。只放行 `features/post-listing/PostList.module.css` 里的 `.titleLink`，仍要求它有 `:hover` 与 `:focus-visible` 下划线；原有断言不删，另加自检。实施时先提交后提问，今后放宽任何检查须先问。——备选：改类名让检查看不见它（绕过检查，不取）——来源：协调者决定，2026-12-28，见待办 79；G2 请 owner 一并确认——依据：owner 2026-12-27 批准的 D19 与 `site-shell` delta。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
