@@ -63,7 +63,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | rehype-slug | 标题锚点 | 6.0.0 | MIT | 12 KB |
 | rehype-highlight | 代码高亮 | 7.0.2 | MIT | 26 KB |
 | hast-util-to-jsx-runtime | 转 React 元素 | 2.3.7 | MIT | 57 KB |
-| highlight.js（经 lowlight 3.3.0，MIT） | 语法定义 | 11.13.0 | BSD-3-Clause | 5.7 MB |
+| highlight.js（经 lowlight 3.3.0，MIT；它只接受 11.11.x） | 语法定义 | 11.11.2 | BSD-3-Clause | 5.7 MB |
 
 后端无新依赖。
 
