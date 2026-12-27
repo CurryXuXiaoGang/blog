@@ -1646,6 +1646,7 @@ for _missing31 in 3:ApiLogGroupName 4:DbHost 5:DbSecretArn; do
   _run_rollback "prev-sha1"
   assert_exit "$rc" 1
   assert_contains "$output" "输出 ${_missing31#*:}"
+  assert_contains "$output" "deploy/deploy.sh infra"
   assert_not_called cloudformation deploy
   end_case
 done
@@ -2709,6 +2710,8 @@ set_resp "ecs__wait__mysecretary" "Waiter TasksStopped failed: Max attempts exce
 _run_release
 assert_exit "$rc" 1
 assert_contains "$output" "任务 ID：fake-task-id"
+assert_contains "$output" "任务可能还在运行"
+assert_contains "$output" "确认它已经停止再重跑"
 assert_not_called ecs describe-tasks
 assert_not_called ecs stop-task
 _assert_app_untouched

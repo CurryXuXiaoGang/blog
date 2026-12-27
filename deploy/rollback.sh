@@ -3,6 +3,7 @@
 # 站点与后端同一标签；目标版本没有后端镜像（接入后端之前的版本）时只运行站点。不跑迁移、不降库（D15）。
 # 其余参数（集群、子网、期望任务数、规格）从现有栈读取并显式传入，
 # 不需要重新指定；回滚只换镜像，不会把线上规格改回模板里的值。
+# 后端用的值（仓库地址、日志组、数据库地址、密钥 ARN）不沿用现有栈，取自 base 栈输出。
 # 用法：deploy/rollback.sh <标签>
 set -euo pipefail
 # shellcheck source=lib/common.sh
@@ -48,9 +49,15 @@ main() {
     api_log_group="$(stack_output "$BASE_STACK" ApiLogGroupName)"
     db_host="$(stack_output "$BASE_STACK" DbHost)"
     db_secret_arn="$(stack_output "$BASE_STACK" DbSecretArn)"
-    require_value "$api_log_group" "基础栈 ${BASE_STACK} 的输出 ApiLogGroupName"
-    require_value "$db_host" "基础栈 ${BASE_STACK} 的输出 DbHost"
-    require_value "$db_secret_arn" "基础栈 ${BASE_STACK} 的输出 DbSecretArn"
+    local output_name
+    for output_name in \
+      "ApiLogGroupName=${api_log_group}" "DbHost=${db_host}" "DbSecretArn=${db_secret_arn}"; do
+      case "${output_name#*=}" in
+        "" | None)
+          die "基础栈 ${BASE_STACK} 没有输出 ${output_name%%=*}。请管理员先部署基础设施：运行 deploy/deploy.sh infra，然后重新回滚。"
+          ;;
+      esac
+    done
     api_params+=(
       "ApiRepositoryUri=${api_repo_uri}"
       "ApiLogGroupName=${api_log_group}"

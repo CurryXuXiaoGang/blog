@@ -376,7 +376,7 @@ run_migration() {
   log "迁移任务 ID：${task_id}，等它停止…"
 
   aws ecs wait tasks-stopped --cluster "$CLUSTER_NAME" --tasks "$task_arn" ||
-    die "等待迁移任务停止失败或超时，任务 ID：${task_id}（脚本不停止任务）。应用没有更新。查日志：${logs_hint}"
+    die "等待迁移任务停止失败或超时，任务 ID：${task_id}（脚本不停止任务）。任务可能还在运行，确认它已经停止再重跑。应用没有更新。查日志：${logs_hint}"
 
   result="$(aws ecs describe-tasks \
     --cluster "$CLUSTER_NAME" --tasks "$task_arn" \
