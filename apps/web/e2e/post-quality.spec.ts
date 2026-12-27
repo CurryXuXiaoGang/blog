@@ -216,6 +216,11 @@ test.describe('截图', () => {
         await shoot(page, '/', `owner/home-${width}-${scheme}`, width)
         await shoot(page, '/posts/hosting-cost/', `owner/article-${width}-${scheme}`, width)
       }
+
+      // Older samples, enough for a second page, so that the page links show.
+      seedPosts(numbered(8))
+      await page.emulateMedia({ colorScheme: 'light' })
+      await shoot(page, '/', 'owner/home-pages-375-light', 375)
     })
   })
 })

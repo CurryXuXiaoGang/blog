@@ -436,3 +436,66 @@ for (const scheme of SCHEMES) {
     expect(await seriousViolations(page)).toEqual([])
   })
 }
+
+// ─── 样图对齐：空状态、读取失败与翻页居中 ──────────────────────────────────────
+
+/** Distance between the middle of the text (or controls) and the middle of the list card. */
+async function offCentre(page: Page, target: Locator): Promise<number> {
+  const inner = await target.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const { left, right } = range.getBoundingClientRect()
+    return (left + right) / 2
+  })
+  const card = await box(listCard(page))
+  return Math.abs(inner - (card.x + card.width / 2))
+}
+
+for (const width of [375, 1280]) {
+  test(`空状态与读取失败 / 没有文章时提示居中、次要色、上下留白 ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    const message = listCard(page).getByText('还没有文章')
+
+    await expect(message).toHaveCSS('color', PALETTE.light.fg2)
+    expect(await offCentre(page, message)).toBeLessThanOrEqual(1)
+    const [heading, text, card] = await Promise.all([
+      box(listCard(page).getByRole('heading')),
+      box(message),
+      box(listCard(page)),
+    ])
+    // Mockup: more room above than below; the card adds its own padding and border.
+    expect(Math.round(text.y - (heading.y + heading.height))).toBe(24)
+    expect(Math.round(card.y + card.height - (text.y + text.height))).toBe(12 + 16 + 1)
+  })
+
+  test(`首页分页 / 翻页一行居中 ${width}px`, async ({ page }) => {
+    seedPosts(numbered(21))
+    await page.setViewportSize({ width, height: 800 })
+    for (const path of ['/', '/?page=2']) {
+      await page.goto(path)
+      const pager = page.getByRole('navigation', { name: '分页' })
+
+      expect(await offCentre(page, pager), path).toBeLessThanOrEqual(1)
+    }
+  })
+}
+
+test('空状态与读取失败 / 读取失败的提示和「重试」居中', async ({ page }) => {
+  // Stopping and restarting a container, with its health check, takes a while.
+  test.setTimeout(120_000)
+  compose(['stop', 'api'])
+  try {
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/')
+
+      expect(await offCentre(page, listCard(page).getByText(UNREADABLE))).toBeLessThanOrEqual(1)
+      expect(
+        await offCentre(page, listCard(page).getByRole('link', { name: '重试' })),
+      ).toBeLessThanOrEqual(1)
+    }
+  } finally {
+    compose(['up', '-d', '--wait', 'api'])
+  }
+})

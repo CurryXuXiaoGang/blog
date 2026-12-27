@@ -32,14 +32,16 @@ export default async function HomePage({ searchParams }: Props) {
           最新文章
         </h2>
         {!data ? (
-          <>
+          <div className={styles.notice}>
             <p className={styles.status}>文章暂时读不出来，请稍后重试</p>
             <Link className={styles.retry} href="/">
               重试
             </Link>
-          </>
+          </div>
         ) : data.total === 0 ? (
-          <p className={styles.status}>还没有文章</p>
+          <div className={styles.notice}>
+            <p className={`${styles.status} ${styles.empty}`}>还没有文章</p>
+          </div>
         ) : (
           <>
             <PostList posts={data.items} />

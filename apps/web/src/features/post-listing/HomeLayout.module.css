@@ -38,8 +38,18 @@
   line-height: var(--leading-snug);
 }
 
+/* No articles, or none could be read: centred, with more room above than below. */
+.notice {
+  padding: var(--space-6) 0 var(--space-3);
+  text-align: center;
+}
+
 .status {
-  margin: var(--space-4) 0 0;
+  margin: 0;
+}
+
+.empty {
+  color: var(--fg-2);
 }
 
 /* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
