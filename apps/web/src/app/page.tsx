@@ -4,6 +4,7 @@ import { AuthorCard, Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import { apiOptions } from '@/lib/api'
 import { listPosts } from '@/lib/api-client'
+import { logReadFailure } from '@/lib/read-failure'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
 
@@ -17,7 +18,8 @@ export default async function HomePage({ searchParams }: Props) {
   if (!Number.isSafeInteger(page)) notFound()
 
   // No data means the API failed or timed out: the page still answers 200 (design D10).
-  const { data } = await listPosts({ ...apiOptions(), query: { page } })
+  const { data, response, error } = await listPosts({ ...apiOptions(), query: { page } })
+  if (!data) logReadFailure('home', { response, error })
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : null
   if (pages !== null && page > pages) notFound()
 

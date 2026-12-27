@@ -5,7 +5,7 @@
  */
 import { NextRequest } from 'next/server'
 import { getRewrittenUrl, isRewrite } from 'next/experimental/testing/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getPost } from '@/lib/api-client'
 import { config, proxy } from './proxy'
 
@@ -27,9 +27,19 @@ function apiAnswers(status: number | undefined, location?: string): void {
 
 const passedThrough = (response: Response) => response.headers.get('x-middleware-next') === '1'
 
+/** The lines the logger wrote to stdout. */
+let logged: string[]
+
 beforeEach(() => {
   vi.mocked(getPost).mockReset()
+  logged = []
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    logged.push(String(chunk))
+    return true
+  })
 })
+
+afterEach(() => vi.restoreAllMocks())
 
 describe('文章地址与旧地址跳转', () => {
   it('文章地址与旧地址跳转 / 已发布且带斜杠时放行，接口调用不跟随跳转', async () => {
@@ -134,5 +144,61 @@ describe('文章读取失败', () => {
     expect(response.status).toBe(503)
     expect(getRewrittenUrl(response)).toBe(`${ORIGIN}/posts/a/?from=x`)
     expect(response.headers.get('Location')).toBeNull()
+  })
+})
+
+describe('文章读取失败的日志', () => {
+  /** A request and an answer full of things that must stay out of the log. */
+  const request = () =>
+    new NextRequest(`${ORIGIN}/posts/a/?from=query-secret`, {
+      headers: { Cookie: 'cx_access=cookie-secret', 'X-Probe': 'header-secret' },
+    })
+
+  function expectOneWarning(reason: unknown): void {
+    expect(logged).toHaveLength(1)
+    const { time, ...line } = JSON.parse(logged[0]!) as Record<string, unknown>
+    expect(time).toEqual(expect.any(String))
+    // Exactly these fields, so nothing else of the request or the answer can be in it.
+    expect(line).toEqual({
+      level: 'warn',
+      event: 'read-failed',
+      page: 'proxy',
+      reason,
+      slug: 'a',
+    })
+    expect(logged[0]).not.toMatch(/secret/)
+  }
+
+  it('文章读取失败 / proxy 返回 503 时记一条 warn：状态码', async () => {
+    vi.mocked(getPost).mockResolvedValue({
+      error: { detail: 'body-secret' },
+      response: new Response('body-secret', { status: 500 }),
+    } as never)
+    await proxy(request())
+
+    expectOneWarning(500)
+  })
+
+  it('文章读取失败 / proxy 返回 503 时记一条 warn：没有响应时记异常类名', async () => {
+    vi.mocked(getPost).mockResolvedValue({
+      error: new TypeError('message-secret'),
+      response: undefined,
+    } as never)
+    await proxy(request())
+
+    expectOneWarning('TypeError')
+  })
+
+  it.each([200, 404])('文章读取失败 / 接口答 %i 不记日志', async (status) => {
+    apiAnswers(status)
+    await proxy(request())
+
+    expect(logged).toEqual([])
+  })
+
+  it('文章读取失败 / 不合法的 slug 不记日志', async () => {
+    await call('/posts/A_B/')
+
+    expect(logged).toEqual([])
   })
 })

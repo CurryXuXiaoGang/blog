@@ -5,6 +5,7 @@ import { Article } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
 import { apiOptions } from '@/lib/api'
 import { getPost } from '@/lib/api-client'
+import { logReadFailure } from '@/lib/read-failure'
 
 type Props = {
   params: Promise<{ slug: string }>
@@ -25,10 +26,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function PostPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { data, response } = await load(slug)
+  const { data, response, error } = await load(slug)
   if (response?.status === 404) notFound()
 
   if (!data) {
+    logReadFailure('article', { response, error }, slug)
     const query = new URLSearchParams(
       Object.entries(await searchParams).flatMap(([name, value]) =>
         [value ?? []].flat().map((item) => [name, item]),

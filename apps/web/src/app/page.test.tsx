@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { listPosts } from '@/lib/api-client'
 import HomePage from './page'
@@ -33,9 +33,30 @@ function listCard(container: HTMLElement) {
   return within(container.querySelector('section')!)
 }
 
+/** The lines the logger writes to stdout. */
+function captureLog(): string[] {
+  const logged: string[] = []
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    logged.push(String(chunk))
+    return true
+  })
+  return logged
+}
+
+function expectOneWarning(logged: string[], fields: object): void {
+  expect(logged).toHaveLength(1)
+  const { time, ...line } = JSON.parse(logged[0]!) as Record<string, unknown>
+  expect(time).toEqual(expect.any(String))
+  // Exactly these fields, so nothing else of the request or the answer can be in it.
+  expect(line).toEqual({ level: 'warn', event: 'read-failed', ...fields })
+  expect(logged[0]).not.toMatch(/secret/)
+}
+
 beforeEach(() => {
   listPostsMock.mockReset()
 })
+
+afterEach(() => vi.restoreAllMocks())
 
 describe('首页最新文章列表', () => {
   it('首页最新文章列表 / 按发布时间倒序：每项有标题链接、摘要、日期与阅读时长', async () => {
@@ -120,5 +141,26 @@ describe('空状态与读取失败', () => {
     expect(screen.getByText('这是 curry 的个人博客，记录技术思考与学习笔记。')).toBeInTheDocument()
     expect(listCard(container).getByText('文章暂时读不出来，请稍后重试')).toBeInTheDocument()
     expect(listCard(container).getByRole('link', { name: '重试' })).toHaveAttribute('href', '/')
+  })
+})
+
+describe('空状态与读取失败的日志', () => {
+  it.each([
+    [{ error: { detail: 'body-secret' }, response: new Response(null, { status: 500 }) }, 500],
+    [{ error: new TypeError('message-secret') }, 'TypeError'],
+  ])('空状态与读取失败 / 列表读取失败时记一条 warn %#', async (answer, reason) => {
+    listPostsMock.mockResolvedValue(answer as never)
+    const logged = captureLog()
+    await renderHome()
+
+    expectOneWarning(logged, { page: 'home', reason })
+  })
+
+  it('空状态与读取失败 / 读到列表时不记日志', async () => {
+    givenPosts([post('a', '甲')])
+    const logged = captureLog()
+    await renderHome()
+
+    expect(logged).toEqual([])
   })
 })

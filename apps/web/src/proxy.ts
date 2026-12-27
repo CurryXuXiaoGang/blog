@@ -5,11 +5,11 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { apiOptions } from '@/lib/api'
 import { getPost } from '@/lib/api-client'
+import { logReadFailure, SLUG } from '@/lib/read-failure'
 
 export const config = { matcher: ['/((?!_next/|healthz$).*)'] }
 
 const ARTICLE = /^\/posts\/([^/]+)\/?$/
-const SLUG = /^[a-z0-9-]{1,100}$/
 const API_POST = /^\/api\/v1\/posts\/([a-z0-9-]{1,100})$/
 
 /** The same site and query with another path; setting `pathname` cannot change the host. */
@@ -45,7 +45,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
   if (!SLUG.test(slug)) return notFound(request)
 
-  const { response } = await getPost({ ...apiOptions(), path: { slug }, redirect: 'manual' })
+  const { response, error } = await getPost({
+    ...apiOptions(),
+    path: { slug },
+    redirect: 'manual',
+  })
 
   if (response?.status === 200) {
     return pathname.endsWith('/') ? NextResponse.next() : movedTo(request, slug)
@@ -57,5 +61,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (response?.status === 404) return notFound(request)
 
   // The page stays at its address and says the article could not be read.
+  logReadFailure('proxy', { response, error }, slug)
   return NextResponse.rewrite(request.nextUrl, { status: 503 })
 }
