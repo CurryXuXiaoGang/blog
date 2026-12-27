@@ -25,6 +25,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 仓库公开：不写邮箱、AWS 账号 ID、密钥。测试里用现有假账号号码。
 - 固定名称：镜像仓库 `curryxu-blog-api`；日志组 `/ecs/curryxu-blog/api`（14 天）；迁移栈与任务定义族 `curryxu-blog-migrate`；库 `blog`；端口 8000；集群 `mysecretary`。
 - PostgreSQL 镜像 `postgres:16.16`。任务规格 CPU `256`、内存 `1024`。
+- 基础镜像：后端 `python:3.14-slim`（不改）、站点 `node:26-slim`，都取自 Docker Hub（design D19）；不给 CI 角色加 ECR Public 权限。
 - 规格与基线：`openspec/specs/` 不手改；arch.md 只改 Task 1 与 Task 10 点名处。
 - 不调用真实 AWS，不推送。
 
@@ -65,7 +66,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - [ ] RED（集成）：`test_后端只经校验证书的加密连接访问线上数据库__数据库不支持TLS时拒绝连接`：用测试容器（无 TLS）的地址按分项建应用，`GET /readyz` 返回 503。`db_sslrootcert` 指向仓库里的证书包路径。
 - [ ] 运行 `cd apps/api && uv run pytest tests/unit/test_config.py tests/integration/test_readyz.py`，预期 FAIL（无 `sqlalchemy_url`）。
 - [ ] GREEN：用 `model_validator` 校验完整性，错误信息列出缺的变量名；`model_config` 加 `hide_input_in_errors=True`；URL 用 `sqlalchemy.URL.create` 拼后 `render_as_string(hide_password=False)`；`session.py` 与 `env.py` 改调 `sqlalchemy_url()`。
-- [ ] 镜像：Dockerfile 两个 `FROM` 改 `public.ecr.aws/docker/library/python:3.14-slim`，runtime 阶段 `COPY certs/ ./certs/`。
+- [ ] 镜像：runtime 阶段加 `COPY certs/ ./certs/`；两个 `FROM python:3.14-slim` 不改。
 - [ ] Verify：上述 pytest 通过；`docker build -t curryxu-api:local apps/api` 成功；`docker run --rm curryxu-api:local python -c "import ssl; ssl.create_default_context(cafile='/app/certs/rds-ap-southeast-1-bundle.pem')"` 退出码 0。
 - [ ] Commit：`feat(api): 支持分项数据库配置并校验 RDS 证书`
 
@@ -73,12 +74,13 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 - OpenSpec tasks: 3.1, 3.2
 - Proves: site-deployment / 博客后端经站点域名访问 / 四个场景；数据库故障时站点仍可访问 / 两个场景
-- Files: `apps/web/next.config.ts`、`apps/web/src/next-config.test.ts`、`scripts/e2e.sh`、`scripts/dev.sh`、新建 `apps/web/e2e/api-proxy.spec.ts`、`scripts/check-web-image.sh`
+- Files: `apps/web/next.config.ts`、`apps/web/src/next-config.test.ts`、`scripts/e2e.sh`、`scripts/dev.sh`、新建 `apps/web/e2e/api-proxy.spec.ts`、`scripts/check-web-image.sh`、`apps/web/Dockerfile`、`deploy/tests/assert_workflow.py`
 - Interfaces: Produces 环境变量 `API_INTERNAL_URL`（缺省 `http://127.0.0.1:8000`）；rewrites 在 `next build` / `next dev` 启动时读取。
 - [ ] RED（Vitest）：`博客后端经站点域名访问__缺省转给任务内的后端`：未设变量时 `await nextConfig.rewrites!()` 等于 `[{source:'/api/v1/:path*', destination:'http://127.0.0.1:8000/api/v1/:path*'}, {source:'/api/readyz', destination:'http://127.0.0.1:8000/readyz'}]`；另一条 `vi.stubEnv('API_INTERNAL_URL','http://127.0.0.1:8100')` 后目标换端口。预期 FAIL：`rewrites` 未定义。
 - [ ] GREEN：`async rewrites()`，值如上。
 - [ ] RED（e2e）：`api-proxy.spec.ts` 经站点 `baseURL`：`/api/readyz` 为 200、正文 `{"status":"ok"}`、`cache-control: no-store`；`GET /api/v1/no-such-thing` 与 `POST /api/v1/auth/login` 为 404 且 `content-type` 以 `application/problem+json` 开头；`/api/healthz`、`/api/docs`、`/api/openapi.json` 为 404。`make e2e E2E_ARGS="e2e/api-proxy.spec.ts"` 在改脚本前预期 readyz FAIL（目标是 8000）。
 - [ ] GREEN：`e2e.sh` 在 build 之前 `export API_INTERNAL_URL="http://127.0.0.1:${API_PORT}"`；`dev.sh` 缺省同样按 `API_PORT` 导出。
+- [ ] RED（基础镜像）：`assert_workflow.py` 加 `（支撑）基础镜像取自 Docker Hub`：`apps/web/Dockerfile` 的两个 `FROM` 镜像恰为 `node:26-slim`，`apps/api/Dockerfile` 的两个恰为 `python:3.14-slim`。运行 `make deploy-check`，预期 FAIL（站点仍是 `public.ecr.aws/…`）。GREEN：改 `apps/web/Dockerfile` 两个 `FROM`。
 - [ ] 镜像检查 ⑥「转发」：脚本先 `docker build -t curryxu-api:local apps/api`；站点容器发布端口 `$((PORT+3))`，后端容器用 `--network container:<站点容器>`，启动命令带 `--host 127.0.0.1`，`DATABASE_URL` 指向 `127.0.0.1:1`。断言：`/api/readyz` 503 且 problem+json、正文不含 `127.0.0.1`；`/api/v1/x` 404 problem+json；`/`、站点 `/healthz` 200；`docker exec` 后端 `/healthz` 200；停掉后端容器后 `/` 200、`/api/readyz` 状态 ≥ 500。`cleanup` 删两个容器。
 - [ ] Verify：`pnpm --dir apps/web exec vitest run src/next-config.test.ts`、`make e2e`、`make deploy-check` 通过，输出含 `通过 ⑥转发`。
 - [ ] Commit：`feat(web): 站点把接口请求转给任务内的后端`
@@ -98,10 +100,11 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 5: 应用栈双容器
 
 - OpenSpec tasks: 4.2
-- Proves: site-deployment / 发布时新版本通过健康检查才接收流量 / 后端起不来时保持旧版本；站点任务只接受来自负载均衡的连接 / 公网直连后端端口失败
+- Proves: site-deployment / 发布时新版本通过健康检查才接收流量 / 后端起不来时保持旧版本；站点任务只接受来自负载均衡的连接 / 公网直连后端端口失败；后端进程退出后原地恢复 / 三个场景（平台行为，只能由模板断言证明）
 - Files: `deploy/cfn/app.yaml`、`deploy/tests/assert_templates.py`、`deploy/tests/run.sh`（模板默认值用例改用 `2048`）
 - Interfaces: Produces `app.yaml` 参数 `ApiImageTag`、`ApiRepositoryUri`、`ApiLogGroupName`、`DbHost`、`DbSecretArn`（默认均为 `''`）；条件 `HasApi` = `ApiImageTag` 非空；`WebMemory` 默认 `'1024'`。
 - [ ] RED：模板断言：api 容器整体包在 `Fn::If [HasApi, …, AWS::NoValue]`；`Essential: true`；`Command` 为 `uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000`；无 `PortMappings`；环境 `APP_ENV=production`、`DB_HOST`、`DB_PORT='5432'`、`DB_NAME=blog`；`Secrets` 为 `DB_USER`←`${DbSecretArn}:username::`、`DB_PASSWORD`←`…:password::`；健康检查请求 `http://127.0.0.1:8000/healthz`（30/5/3/60），不含 `readyz`；web 环境恰为 `API_INTERNAL_URL=http://127.0.0.1:8000`、`HOSTNAME`、`NODE_ENV`；内存默认 1024。
+- [ ] RED（重启策略）：用例 `后端进程退出后原地恢复__只给后端开容器重启策略`：api 容器 `RestartPolicy` 恰为 `{Enabled: true, RestartAttemptPeriod: 60}`、`Essential: true`、有 `HealthCheck`；web 容器没有 `RestartPolicy` 且 `Essential: true`。
 - [ ] 运行 `make deploy-check`，预期 FAIL（只有 web 容器）。
 - [ ] GREEN：按上述改模板；健康检查命令用 `python -c "import urllib.request; urllib.request.urlopen(...)"`；日志前缀 `api`。
 - [ ] Verify：`make deploy-check` 通过。
@@ -173,7 +176,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 6.1
 - Proves: site-deployment / 可回滚到仓库中保留的任一版本（操作说明）。纯文档，无 RED；以现有 README 用例与 `make check` 验证。
 - Files: `deploy/README.md`、`docs/baseline/arch.md`（§1 计算行与 §2 表后说明里「只有 web」的现状、§8 发布与回滚）
-- [ ] README：新增「启用博客后端的上线步骤」节（照 design.md Migration Plan，含停在各步的线上状态）；更新回滚（无后端版本）、冒烟 7 项、CI 权限、费用（任务 1 GB 约 10.6、合计约 15.8、预算口径约 11.8）、删除顺序（app、migrate、ci、base）、排错（迁移失败、`blog_app` 无建表权限）。不要在同一行同时写 `app.yaml` 与 `deploy.sh infra`（run.sh 用例 50）。
+- [ ] README：新增「启用博客后端的上线步骤」节（照 design.md Migration Plan，含停在各步的线上状态）；更新回滚（无后端版本）、冒烟 7 项、CI 权限、费用（任务 1 GB 约 10.6、合计约 15.8、预算口径约 11.8）、删除顺序（app、migrate、ci、base）、排错（迁移失败、`blog_app` 无建表权限、基础镜像下载失败时重跑工作流并重新批准、后端反复原地重启时查日志并回滚）。上线步骤里写明 `infra` 可能顺带新建博客预算。不要在同一行同时写 `app.yaml` 与 `deploy.sh infra`（run.sh 用例 50）。
 - [ ] arch.md：写明 api 作为站点任务内第二个容器（偏离已于 G1 批准）、发布先跑迁移任务、worker 仍未建。
 - [ ] Verify：`make check` 通过。
 - [ ] Commit：`docs: 补充后端上线、回滚与费用说明`

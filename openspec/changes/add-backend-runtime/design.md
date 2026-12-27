@@ -8,6 +8,7 @@
 - 后端（FastAPI）只有 `/healthz`、`/readyz` 与空的 `/api/v1` 路由组；配置只认 `DATABASE_URL`；迁移到 0005 后库里没有业务表。
 - 共用 RDS PostgreSQL 16.16（16 系默认强制 TLS），库 `blog`、账号 `blog_app` 已建（建库脚本把库属主设为 `blog_app`，见 mysecretary 仓库 `deploy/docker/admin/db-split.js`），密钥 `blog/db`（键 `username`、`password`，默认 KMS 密钥）。
 - 共用栈 `mysecretary-base` 输出 `DbEndpoint`、`BlogDbSecretArn`、`DbSecurityGroupId`。
+- 线上情况（协调方只读查过）：共用数据库是 PostgreSQL 16.16，连接数和存储都有充足余量，共用栈已有连接数和存储空间两条告警；成本分配标签 `Project` 已激活。
 - 本地、测试与基线用的是 PostgreSQL 18。
 - 管理员部署 `base`、`ci` 两个栈；CI 角色部署应用栈。
 
@@ -69,13 +70,25 @@
 
 **D18 PostgreSQL 统一到 16（镜像 `postgres:16.16`）：**compose、testcontainers、arch.md §1（含 Region 行共三处）。compose 数据卷挂 `/var/lib/postgresql/data` 并改名 `pgdata16`，避免沿用 18 布局的旧卷。现有迁移只用 16 支持的特性，由集成测试从空库升级证明。CI 没有单独的数据库服务，随 testcontainers 与 compose 生效。来源：Agent 自定（协调）；卷改名为 Agent 自定。
 
-**D19 后端镜像基础镜像改用 `public.ecr.aws/docker/library/python:3.14-slim`（与站点一致）。** 理由：发布时也要拉它，避开 Docker Hub 匿名限流。来源：Agent 自定。
+**D19 基础镜像一律取自 Docker Hub：后端 `python:3.14-slim` 保持不动，`apps/web/Dockerfile` 的两个 `FROM` 改为 `node:26-slim`。** 备选与不选的理由：(a) 发布任务登录 ECR Public（CI 角色加 `ecr-public:GetAuthorizationToken` 与 `sts:GetServiceBearerToken`，us-east-1，费用 0）：只覆盖批准后的发布任务，`deploy.yml` 的 `check` 任务和 `ci.yml` 没有 AWS 凭证，仍是匿名下载；(b) 脚本里重试：同一台机器的 IP 不变，无用。理由（以下事实由协调方提供，协调会话查过官方文档）：
+- 2026-12-25 本仓库 main 上两次 CI 下载 `public.ecr.aws/docker/library/node:26-slim` 报 429「toomanyrequests: Data limit exceeded」；同一次运行里 Docker Hub 的 `python:3.14-slim` 构建成功。
+- ECR Public 匿名下载按来源 IP 限量（每月 500 GB），登录后按账号 5 TB（aws.amazon.com/ecr/pricing）；GitHub 托管机的 IP 是共用的。
+- GitHub 托管机拉 Docker Hub 公开镜像不受其限流，自托管机受限（docs.github.com/en/actions/reference/limits）。
+- Docker Hub 匿名下载按 IP 每 6 小时 100 次（Docker 文档），只影响在本机手动发布，够用。
 
-**D20 不新增告警。** 现有任务级 CPU、内存告警与 5xx 告警覆盖两个容器；RDS 存储与连接数属共用栈。来源：Agent 自定。
+万一仍下载失败：线上不受影响，重跑工作流并重新批准。不加 AWS 权限，不加费用。来源：Agent 自定（协调）。**推翻 `add-site-deployment` D11 里经主人确认（2026-12-22）的镜像源选择（ECR Public），需主人 G1 批准。** 依据 arch.md §4（基础镜像不用 `latest`，标签仍带主版本）。
+
+**D20 不新增告警。** 现有任务级 CPU、内存告警与 5xx 告警覆盖两个容器；共用栈已有数据库连接数与存储空间告警。来源：Agent 自定。
 
 **D21 `/api/readyz` 公开且不限流。** 备选：只在内网检查。理由：冒烟要经公网验证整条链路，响应只含状态。来源：路径为 Agent 自定（协调），不限流为 Agent 自定。
 
 **D22 integration-curryxu 两个场景改为只断言没有账号接口与账号表。** 下一个 change 加接口与表时不必再改。来源：Agent 自定（协调）。场景名「接口契约里只剩探针」与新断言不完全相符但保留：`MODIFIED` 不允许删改场景名（`validate --strict` 报错），改名只能把整条需求删掉重建。来源：Agent 自定。
+
+**D23 只给后端容器开 ECS 容器重启策略：`RestartPolicy` `Enabled: true`、`RestartAttemptPeriod: 60`，两个容器仍 `Essential`。** 备选：不开（后端一退出就换整个任务，页面跟着中断）；后端改为非 `Essential`（坏版本不再触发断路器）。依据 AWS 文档 container-restart-policy 与 CloudFormation `AWS::ECS::TaskDefinition` 的 `RestartPolicy`（协调会话查过）：Fargate 支持（Windows 除外），`Essential` 容器可用。边界：
+- 容器须运行满 `RestartAttemptPeriod`（可设 60 到 1800 秒）才会原地重启；之内退出照旧按 `Essential` 停掉任务，所以启动即崩的版本仍触发断路器。
+- 只针对进程退出；健康检查判不健康（进程卡死）仍换整个任务。
+
+CI 与执行角色无需新权限，费用 0。仓库固定的 cfn-lint 1.64.0 对这个写法检查通过（协调方验证）。线上没有办法安全地触发后端崩溃，这条行为的证据只到模板断言与 AWS 文档。来源：Agent 自定（协调）。依据 arch.md §6「可用性」。
 
 ## Baseline Compliance
 
@@ -86,12 +99,12 @@
 | arch §1 密钥与配置、IaC、CI/CD、Region | 密码放 Secrets Manager；非敏感值在任务定义（沿用已批准偏离）；CloudFormation；OIDC 与手动批准 | 否 |
 | arch §2 绿灯 `make check` | 模板断言、脚本测试、镜像检查随各任务扩充 | 否 |
 | arch §3 分层、接口、数据库约定 | 只改 `core/config` 与 `core/db`；不加接口、表、迁移 | 否 |
-| arch §4 配置、超时、日志、依赖 | 环境变量加 pydantic-settings；连接与语句超时（D11）；不记录密码；无新依赖 | 否 |
+| arch §4 配置、超时、日志、依赖 | 环境变量加 pydantic-settings；连接与语句超时（D11）；不记录密码；无新依赖；基础镜像带主版本标签（D19） | 否（D19 推翻的是已归档 change 的决定，不是基线条款） |
 | arch §5 测试分层 | 见 Test Strategy；数据库测试连真实 PostgreSQL | 否 |
 | arch §6 成本、备份 | 月增约 1.8 美元，预算内合计约 12（上限 20）；备份属共用库 | 否 |
 | arch §7 安全 | TLS 校验、最小权限、后端端口不开放；同源访问不需要 CORS | 否 |
 | arch §8 发布、回滚、日志、健康检查 | 迁移先于应用；镜像标签回滚；日志 14 天；`/healthz`、`/readyz` | 否（§8 文字随实施更新） |
-| arch §8 告警（含数据库） | 不新增（D20） | 数据库告警归共用栈，见 Open Questions |
+| arch §8 告警（含数据库） | 不新增（D20）；数据库连接数与存储告警已在共用栈 | 否 |
 | arch §9 工具链排除 | 不新增工具目录 | 否 |
 | docs/baseline/design.md | 不涉及界面 | 不适用 |
 | prod §8 AC-1、AC-2、AC-4、AC-5、AC-6 | 无内容展示、登录功能、成本调用、个人数据与页面 | 不适用 |
@@ -99,10 +112,11 @@
 
 ## Risks / Trade-offs
 
-- [两个容器同生共死：后端崩溃会换掉整个任务] → 启动不连数据库，`/healthz` 不依赖数据库；部署断路器回滚。
+- [两个容器同在一个任务：后端出问题会连累页面] → 后端运行满 60 秒后进程退出时只原地重启它（D23）；启动不连数据库，`/healthz` 不依赖数据库。仍会换整个任务的情形：启动 60 秒内退出（部署时由断路器回滚）、进程卡死被健康检查判不健康。
+- [启动 60 秒之后才反复崩溃的版本不触发断路器] → 页面正常、接口间歇不可用，发布可能显示成功；冒烟的 `api-readyz` 只能发现检查那一刻不可用的情况。发现后查后端日志并回滚。
 - [0.25 vCPU 两进程，启动变慢] → 保留健康检查 `StartPeriod` 60 秒与宽限 90 秒；CPU、内存告警观察。
 - [1 GB 内存不够] → 现有内存告警；改 `app.yaml` 默认值即可升。
-- [共用小规格数据库连接数] → 单任务、默认连接池，滚动发布时短暂翻倍；后续 change 上业务接口时复核。
+- [占用共用数据库连接] → 单任务、默认连接池，滚动发布时短暂翻倍；余量充足且共用栈有连接数告警，后续 change 上业务接口时复核。
 - [RDS 根证书轮换] → 区域包含当前全部根 CA；更换时更新文件并发布。
 - [`/api/readyz` 被刷] → 每次一个 `SELECT 1`、2 秒超时；出现再限流。
 - [迁移成功而应用发布失败] → 迁移按扩展 / 收缩向前兼容，旧版本继续可用。
@@ -119,6 +133,8 @@
 
 这样足够：`deploy.local.env` 已有 `infra.sh` 需要的值；两条命令之间没有新的跨栈引用（D7），`ci` 栈只导入已存在的执行角色导出，先后颠倒也不会失败，按上面的顺序写进文档即可。合并到批准之间不要批准别的发布。
 
+**第 2 步可能顺带新建博客预算**：成本分配标签 `Project` 现在已激活，`infra.sh` 会传 `CreateBudget=true`。此前部署时标签未激活、预算还不存在的话，这次会新建 `curryxu-blog-monthly`（上限取 `deploy.local.env` 的 `BUDGET_LIMIT_USD`，缺省 20 美元，超支邮件发到 `BUDGET_EMAIL`）：脚本不再打印「成本分配标签 Project 尚未激活」，部署后在「账单与成本管理 → 预算」里能看到它。预算已存在则没有变化。
+
 **停在任何一步线上是什么样**
 
 | 停在 | 线上 | 恢复 |
@@ -128,7 +144,7 @@
 | 只跑了 `infra` | 旧版本；多了空仓库、日志组、入站规则。批准则在查后端仓库时被拒绝，栈未改 | 跑 `ci-role` 后重跑 |
 | `infra` 中途失败 | 旧版本；CloudFormation 回滚 `base` | 看事件后重跑 |
 | 两条都跑了未批准 | 旧版本 | — |
-| 镜像构建或推送失败 | 旧版本 | 重跑 |
+| 镜像构建或推送失败（含基础镜像下载失败） | 旧版本 | 重跑工作流并重新批准 |
 | 迁移失败或超时 | 旧版本；事务内 DDL 回滚 | 看 `/ecs/curryxu-blog/api` 日志，修复后重跑 |
 | 应用栈更新失败 | 断路器回到旧版本；库已迁移（不影响旧版本） | 修复后重跑 |
 | 冒烟失败 | 新版本在线，页面可用性按失败项判断 | 修复，或 `deploy/deploy.sh rollback <旧标签>`（只剩站点，`api-readyz` 会失败，属预期） |
@@ -149,13 +165,11 @@
 | 迁移三个场景、基础设施未就绪两个场景 | 部署脚本测试（假 aws） |
 | 发布成功、起不来保持旧版、构建失败 | 模板断言（两容器 essential、断路器）+ 脚本测试；「发布期间无非 200」上线时人工观察 |
 | 回滚三个场景 | 脚本测试；线上演练可选 |
+| 后端进程退出后原地恢复三个场景 | 只有模板断言（重启策略、`Essential`、健康检查）加 AWS 文档；线上不演练（D23） |
 | 冒烟场景 | 脚本测试（假 curl） |
 
 **本次发布的验收项**（不写进规格）：上线后页面与之前一致，由现有页面测试与 e2e 原样通过，加主人手机查看首页证明。
 
 ## Open Questions
 
-- 库 `blog` 当前是否为空；有同名旧表会使迁移失败。
-- 共用栈里是否已有覆盖 RDS 存储与连接数的告警。
-- 账号的成本分配标签是否已激活（影响预算，不影响发布）。
-- 共用数据库当前的连接数余量。
+- 库 `blog` 当前是否为空（查不到，以首次迁移为准）；有同名旧表会使迁移失败。
