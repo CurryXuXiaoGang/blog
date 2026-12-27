@@ -59,6 +59,16 @@ test('文章地址与旧地址跳转 / 健康检查与其他地址不受影响',
   expect(target(api.headers()['location'], baseURL)).toBe('/api/v1/posts')
 })
 
+test('文章地址与旧地址跳转 / 双斜杠开头的地址不会跳到站外', async ({ request, baseURL }) => {
+  // A relative '//other.example/' would itself be resolved to that host, so send it in full.
+  const address = `${baseURL}//other.example/`
+  const res = await request.get(address, { maxRedirects: 0 })
+  const location = res.headers()['location']
+
+  expect(res.status()).toBeLessThan(500)
+  if (location) expect(new URL(location, address).host).toBe(new URL(baseURL!).host)
+})
+
 // ─── 不存在与未公开的文章返回 404 ──────────────────────────────────────────────
 
 for (const [name, userAgent] of Object.entries(AGENTS)) {
@@ -106,6 +116,9 @@ test('文章读取失败 / 接口不可用时 503，恢复后重试', async ({ p
     await expect(page.getByText(UNREADABLE)).toBeVisible()
     await expect(page.getByText('页面不存在')).toHaveCount(0)
     await expect(retry).toHaveAttribute('href', '/posts/a/')
+
+    await page.goto('/posts/a/?from=x')
+    await expect(retry).toHaveAttribute('href', '/posts/a/?from=x')
   } finally {
     compose(['up', '-d', '--wait', 'api'])
   }
@@ -115,5 +128,6 @@ test('文章读取失败 / 接口不可用时 503，恢复后重试', async ({ p
     retry.click(),
   ])
   expect(response.status()).toBe(200)
+  await expect(page).toHaveURL(/\/posts\/a\/\?from=x$/)
   await expect(page.locator('h1')).toHaveText('恢复后能看到')
 })

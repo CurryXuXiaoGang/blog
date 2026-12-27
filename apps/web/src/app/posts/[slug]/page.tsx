@@ -1,25 +1,47 @@
+import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { cache } from 'react'
+import { Article } from '@/features/post-reading'
 import { apiOptions } from '@/lib/api'
 import { getPost } from '@/lib/api-client'
 
-type Props = { params: Promise<{ slug: string }> }
+type Props = {
+  params: Promise<{ slug: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}
 
-export default async function PostPage({ params }: Props) {
+// Cached per request, so that the title and the page share one call to the API.
+const load = cache((slug: string) =>
+  getPost({ ...apiOptions(), path: { slug }, redirect: 'manual' }),
+)
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { data } = await load((await params).slug)
+  // Without an article the site title from the layout stays.
+  return data ? { title: data.title } : {}
+}
+
+export default async function PostPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { data, response } = await getPost({ ...apiOptions(), path: { slug }, redirect: 'manual' })
+  const { data, response } = await load(slug)
   if (response?.status === 404) notFound()
 
   if (!data) {
+    const query = new URLSearchParams(
+      Object.entries(await searchParams).flatMap(([name, value]) =>
+        [value ?? []].flat().map((item) => [name, item]),
+      ),
+    ).toString()
     return (
       <>
         <p>文章暂时读不出来，请稍后重试</p>
         {/* A plain link: the retry has to go back through the server for a fresh status. */}
-        <a href={`/posts/${slug}/`} style={{ display: 'inline-block' }}>
+        <a href={`/posts/${slug}/${query && `?${query}`}`} style={{ display: 'inline-block' }}>
           重试
         </a>
       </>
     )
   }
 
-  return <h1>{data.title}</h1>
+  return <Article post={data} />
 }

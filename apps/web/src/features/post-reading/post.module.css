@@ -1,0 +1,207 @@
+/* One reading column, left-aligned with the site name (design D11). */
+.article {
+  display: grid;
+  grid-template-columns: minmax(0, var(--reading-max));
+  align-items: start;
+  column-gap: var(--space-6);
+  row-gap: var(--space-6);
+  overflow-wrap: break-word;
+}
+
+.title {
+  margin: 0;
+}
+
+.meta {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.card {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.tocAside {
+  display: none;
+}
+
+.tocTitle {
+  margin: 0;
+  min-height: var(--space-6);
+  font-weight: 600;
+  cursor: default;
+}
+
+.tocInline .tocTitle {
+  cursor: pointer;
+}
+
+.tocList {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+
+.tocSub {
+  padding-inline-start: var(--space-4);
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+.tocItem {
+  display: inline-block;
+}
+
+.body {
+  min-width: 0;
+  color: var(--fg-reading);
+  font-size: var(--text-reading);
+  line-height: var(--leading-reading);
+}
+
+.body > :first-child {
+  margin-top: 0;
+}
+
+.body :is(h2, h3, h4, h5, h6) {
+  font-size: var(--text-reading);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+.body h2 {
+  font-size: var(--text-xl);
+}
+
+.body h3 {
+  font-size: var(--text-lg);
+}
+
+.body :is(strong, b, th) {
+  font-weight: 600;
+}
+
+/* The footnote section's heading is for screen readers only. */
+.body :global(.sr-only) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.body img {
+  max-width: 100%;
+  height: auto;
+}
+
+.body table {
+  border-collapse: collapse;
+}
+
+.body :is(th, td) {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+}
+
+.body :is(code, pre) {
+  font-family: var(--font-mono);
+}
+
+.codeBlock {
+  margin-block: var(--space-4);
+  background-color: var(--surface-warm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.codeHead {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.copy {
+  padding: var(--space-1) var(--space-3);
+  background-color: transparent;
+  color: var(--fg);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font: inherit;
+  cursor: pointer;
+}
+
+.copy:hover {
+  background-color: var(--surface);
+}
+
+.codeBlock pre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  background-color: var(--surface-warm);
+  border-radius: var(--radius-md);
+}
+
+/* Highlight colours reuse existing tokens (design D8). */
+.body :global(:is(.hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-selector-tag)) {
+  color: var(--accent-text);
+}
+
+.body :global(:is(.hljs-string, .hljs-regexp)) {
+  color: var(--success-text);
+}
+
+.body :global(.hljs-number) {
+  color: var(--warn-text);
+}
+
+.body :global(:is(.hljs-comment, .hljs-quote)) {
+  color: var(--muted);
+}
+
+.postNav {
+  border-top: 1px solid var(--border);
+}
+
+.postNav a {
+  display: inline-block;
+}
+
+@media (min-width: 1024px) {
+  .article {
+    grid-template-columns: minmax(0, var(--reading-max)) var(--aside-width);
+  }
+
+  .header,
+  .body,
+  .postNav {
+    grid-column: 1;
+  }
+
+  .tocInline {
+    display: none;
+  }
+
+  /* Comes before the body in the DOM, and sits to its right. */
+  .tocAside {
+    display: block;
+    grid-column: 2;
+    grid-row: 2 / span 2;
+  }
+
+  .body {
+    grid-row: 2;
+  }
+}

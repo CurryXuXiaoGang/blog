@@ -150,9 +150,13 @@ describe('Markdown 呈现', () => {
     const { container } = await renderPost('```nosuchlang\nabc\n```\n\n```\nplain\n```')
     const [unknown, plain] = container.querySelectorAll('pre')
     expect(unknown.textContent).toBe('abc\n')
-    expect(unknown.previousElementSibling?.textContent).toBe('nosuchlang')
+    expect(unknown.previousElementSibling?.textContent).toBe('nosuchlang复制')
     expect(plain.textContent).toBe('plain\n')
-    expect(plain.previousElementSibling).toBeNull()
+    expect(plain.previousElementSibling?.textContent).toBe('复制')
+    for (const pre of [unknown, plain]) {
+      const buttons = pre.previousElementSibling!.querySelectorAll('button')
+      expect(Array.from(buttons, (button) => button.textContent)).toEqual(['复制'])
+    }
   })
 
   it('Markdown 呈现：代码块是可聚焦的分组，名称含语言名', async () => {
