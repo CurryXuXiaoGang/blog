@@ -465,9 +465,9 @@ deploy/deploy.sh rollback <标签>
 - 有同标签的后端镜像：两个容器一起换到这个版本。这时还要从 `base` 栈读后端日志组、数据库地址和密钥 ARN，读不到就停止，不改线上。
 - 没有（接入后端之前的版本，或后端仓库还不存在）：打印警告，只运行站点，`/api/` 下的地址不可用。
 
-回滚**不运行迁移，也不降级数据库**；迁移按「扩展 / 收缩」保持向前兼容。任务内存等规格保持线上现值。
+回滚**不运行迁移，也不降级数据库**；迁移按「扩展 / 收缩」保持向前兼容。
 
-存在时使用现有栈参数（集群名、子网、期望任务数、规格）直接部署，不需要重新指定；这些参数从线上的栈读出来再显式传入，所以回滚只换镜像，不会把线上规格改回模板里的值。
+其余参数（集群名、子网、期望任务数、规格）从线上的应用栈读出来再显式传入，不需要重新指定，所以回滚只换镜像，任务内存等规格保持线上现值，不会改回模板里的值。后端用的仓库地址、日志组、数据库地址和密钥 ARN 取自 `base` 栈输出。
 
 **限制**：回滚到账号功能下线之前的镜像时，登录、注册、账号等认证页和协议页不可用，因为现在的模板不再给认证配置；公开页与 `/healthz` 不受影响。此时手动运行冒烟检查，`account-link` 与 `login-gone` 会失败，属于预期。回滚到没有后端的版本时，`api-readyz` 会失败，同样属于预期。
 
@@ -604,7 +604,7 @@ CI 角色仅授予发布站点所需的最小权限，严格排除以下危险�
 
 - ECR 登录，推送与查询 `curryxu-blog-web`、`curryxu-blog-api` 两个仓库的镜像。
 - CloudFormation：对 `curryxu-blog-app`、`curryxu-blog-migrate` 两个栈执行变更集；查询这两个栈与 `curryxu-blog-base`；删除仅限迁移栈（首次创建失败后清理重建）。
-- ECS：任务定义注册与打标签、`curryxu-blog-web` 服务更新；`ecs:RunTask` 只限任务定义族 `curryxu-blog-migrate` 且只在集群 `mysecretary`；查询该集群里的任务；只在 RunTask 时给任务打标签。没有 `ecs:StopTask`。
+- ECS：任务定义注册、注销（`ecs:DeregisterTaskDefinition`）与打标签，`curryxu-blog-web` 服务更新与停止部署（`ecs:StopServiceDeployment`）；`ecs:RunTask` 只限任务定义族 `curryxu-blog-migrate` 且只在集群 `mysecretary`；查询该集群里的任务；只在 RunTask 时给任务打标签。没有 `ecs:StopTask`。
 - 只读 IAM（执行角色读取）与执行角色 PassRole、EC2/ELB Describe*。
 
 CI 角色不读共用栈，也不读日志内容。
@@ -633,7 +633,7 @@ aws elbv2 delete-rule --rule-arn "$RULE_ARN"
 
 删除规则后，`blog.curryxu.com` 的 HTTPS 请求走监听器的默认动作（结果取决于默认动作当时的配置），**不会影响「我的秘书」的正常访问**。
 
-删掉的规则**重跑 `deploy/deploy.sh infra` 补不回来**（模板没变，CloudFormation 不会动它），脚本会以「找不到博客的规则」失败。要恢复：按[删除顺序](#删除顺序)删掉 app、ci、base 栈，再运行 `deploy/deploy.sh all` 重建（用 CI 发布的话再运行 `deploy/deploy.sh ci-role`）。重建期间博客下线，两个 ECR 仓库里的旧镜像随 base 栈一起删除。
+删掉的规则**重跑 `deploy/deploy.sh infra` 补不回来**（模板没变，CloudFormation 不会动它），脚本会以「找不到博客的规则」失败。要恢复：按[删除顺序](#删除顺序)删掉 app、migrate、ci、base 栈，再运行 `deploy/deploy.sh all` 重建（用 CI 发布的话再运行 `deploy/deploy.sh ci-role`）。重建期间博客下线，两个 ECR 仓库里的旧镜像随 base 栈一起删除。
 
 ### 完整回退（删博客所有资源）
 
@@ -763,15 +763,25 @@ GitHub Actions 的日志里出现 `Not authorized to perform sts:AssumeRoleWithW
 
 ### 数据库迁移失败或超时
 
-发布输出「数据库迁移失败，退出码 …」「迁移任务没有退出码」「迁移任务没能启动」或「等待迁移任务停止失败或超时」，并带任务 ID。应用没有更新，线上保持旧版本。
+应用没有更新，线上保持旧版本。按发布输出里的报错处理：
 
-**解决**：
+| 报错 | 带任务 ID | 先看什么 |
+|---|---|---|
+| 迁移栈 `curryxu-blog-migrate` 部署失败 | 否 | CloudFormation 里这个栈的事件；任务还没启动 |
+| 启动迁移任务失败 | 否 | `run-task` 调用本身失败，看它上面 AWS CLI 打印的错误（常见是权限或参数） |
+| 迁移任务没能启动 | 否 | 报错里带的原因（ECS 返回的 `failures`） |
+| 等待迁移任务停止失败或超时 | 是 | 任务可能还在运行：脚本不停止任务，先在 ECS 控制台确认它已经停止，再重跑 |
+| 读不到迁移任务的结果 | 是 | `describe-tasks` 调用失败；到 ECS 控制台看这个任务是否已经停止、退出码是多少 |
+| 迁移任务没有退出码 | 是 | 容器没有跑起来，没有日志可查。看报错里打印的 `stoppedReason` 或 ECS 控制台，检查镜像能否拉取、执行角色能否读 `blog/db` 密钥、任务的网络 |
+| 数据库迁移失败，退出码 … | 是 | 迁移日志 |
+
+迁移日志（只有容器跑起来过才有）：
 
 ```bash
 aws logs tail /ecs/curryxu-blog/api --since 30m   # 迁移任务的日志流前缀是 migrate
 ```
 
-修复后重跑工作流（或本机 `deploy/deploy.sh release`）。脚本不停止任务：如果是等待超时，先在 ECS 控制台确认这个任务 ID 已经停止，再重跑。连接超时 10 秒、等锁 30 秒、单条语句 300 秒，超过就失败，事务内的 DDL 回滚。库里若有与迁移同名的旧表，迁移也会失败。
+修复后重跑工作流（或本机 `deploy/deploy.sh release`）。连接超时 10 秒、等锁 30 秒、单条语句 300 秒，超过就失败，事务内的 DDL 回滚。库里若有与迁移同名的旧表，迁移也会失败。
 
 ### 迁移报 blog_app 没有建表权限
 
