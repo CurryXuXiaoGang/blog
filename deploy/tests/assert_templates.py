@@ -1127,6 +1127,112 @@ def test_ci_parameters_and_outputs():
     assert 'RoleArn' in outputs, 'ci.yaml 缺少 RoleArn 输出'
 
 
+_MIGRATE_REQ = '数据库迁移先于应用发布 / 迁移成功后更新应用__CI '
+
+
+def _ci_arn(suffix):
+    """CI 策略里的 ARN 写法：'ecs:task/x' -> !Sub 'arn:…:ecs:区域:账号:task/x'。"""
+    service, rest = suffix.split(':', 1)
+    return {'Fn::Sub': 'arn:${AWS::Partition}:' + service + ':${AWS::Region}:${AWS::AccountId}:' + rest}
+
+
+def _as_list(value):
+    return value if isinstance(value, list) else [value]
+
+
+def _ci_statements_with(action):
+    stmts = _get_all_statements(_get_ci_role(_load_ci()))
+    return [s for s in stmts if action in _as_list(s.get('Action', []))]
+
+
+def _assert_covers(action, *arns):
+    found = _ci_statements_with(action)
+    assert found, 'CI 角色缺动作 {}'.format(action)
+    resources = [r for s in found for r in _as_list(s.get('Resource', []))]
+    for arn in arns:
+        assert _ci_arn(arn) in resources, '{} 的资源应含 {}，实际：{}'.format(action, arn, resources)
+
+
+def _assert_single_statement(action, resource, condition):
+    found = _ci_statements_with(action)
+    assert len(found) == 1, '{} 应恰有 1 条语句，实际 {} 条'.format(action, len(found))
+    s = found[0]
+    assert s.get('Effect') == 'Allow' and _as_list(s['Action']) == [action], \
+        '语句应只允许 {}，实际：{}'.format(action, s)
+    assert _as_list(s.get('Resource')) == [_ci_arn(resource)], \
+        '{} 资源应只有 {}，实际：{}'.format(action, resource, s.get('Resource'))
+    assert s.get('Condition') == condition, \
+        '{} 条件应为 {}，实际：{}'.format(action, condition, s.get('Condition'))
+
+
+def _cluster_condition():
+    return {'ArnEquals': {'ecs:cluster': _ci_arn('ecs:cluster/mysecretary')}}
+
+
+@register(_MIGRATE_REQ + '可推送两个镜像仓库')
+def test_ci_ecr_two_repositories():
+    for action in ('ecr:PutImage', 'ecr:DescribeImages'):
+        found = _ci_statements_with(action)
+        assert len(found) == 1, '{} 应恰有 1 条语句'.format(action)
+        assert found[0]['Resource'] == [
+            _ci_arn('ecr:repository/curryxu-blog-web'),
+            _ci_arn('ecr:repository/curryxu-blog-api'),
+        ], '{} 的仓库应恰为站点与后端两个，实际：{}'.format(action, found[0]['Resource'])
+
+
+@register(_MIGRATE_REQ + '可部署并查询迁移栈')
+def test_ci_migrate_stack_changesets_and_reads():
+    for action in ('cloudformation:CreateChangeSet', 'cloudformation:ExecuteChangeSet',
+                   'cloudformation:DescribeChangeSet', 'cloudformation:DeleteChangeSet',
+                   'cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents'):
+        _assert_covers(action, 'cloudformation:stack/curryxu-blog-migrate/*')
+
+
+@register(_MIGRATE_REQ + '只能删除迁移栈')
+def test_ci_delete_stack_only_migrate():
+    _assert_single_statement('cloudformation:DeleteStack',
+                             'cloudformation:stack/curryxu-blog-migrate/*', None)
+
+
+@register(_MIGRATE_REQ + '可给迁移任务定义打标签')
+def test_ci_tag_migrate_task_definition():
+    _assert_covers('ecs:TagResource', 'ecs:task-definition/curryxu-blog-migrate:*')
+
+
+@register(_MIGRATE_REQ + '只能在共用集群运行迁移任务定义')
+def test_ci_run_task_scoped():
+    _assert_single_statement('ecs:RunTask', 'ecs:task-definition/curryxu-blog-migrate:*',
+                             _cluster_condition())
+
+
+@register(_MIGRATE_REQ + '只能查询共用集群里的任务')
+def test_ci_describe_tasks_scoped():
+    _assert_single_statement('ecs:DescribeTasks', 'ecs:task/mysecretary/*', _cluster_condition())
+
+
+@register(_MIGRATE_REQ + '只能在 RunTask 时给任务打标签')
+def test_ci_tag_task_only_on_run_task():
+    task_arn = _ci_arn('ecs:task/mysecretary/*')
+    found = [s for s in _get_all_statements(_get_ci_role(_load_ci()))
+             if task_arn in _as_list(s.get('Resource', [])) and
+             'ecs:TagResource' in _as_list(s.get('Action', []))]
+    assert len(found) == 1, '给任务打标签应恰有 1 条语句，实际 {} 条'.format(len(found))
+    s = found[0]
+    assert _as_list(s['Action']) == ['ecs:TagResource'] and _as_list(s['Resource']) == [task_arn], \
+        '语句应只有对任务的 ecs:TagResource，实际：{}'.format(s)
+    assert s.get('Condition') == {'StringEquals': {'ecs:CreateAction': 'RunTask'}}, \
+        '条件应为 ecs:CreateAction=RunTask，实际：{}'.format(s.get('Condition'))
+
+
+@register(_MIGRATE_REQ + '没有停任务与通配动作')
+def test_ci_no_stop_task_no_wildcards():
+    actions = _all_actions_flat(_get_all_statements(_get_ci_role(_load_ci())))
+    assert 'ECS:STOPTASK' not in actions, 'CI 角色不应有 ecs:StopTask'
+    wild = [a for a in actions if '*' in a]
+    assert sorted(wild) == ['EC2:DESCRIBE*', 'ELASTICLOADBALANCING:DESCRIBE*'], \
+        '通配动作只允许两个只读 Describe*，实际：{}'.format(wild)
+
+
 # ---------------------------------------------------------------------------
 # 运行器
 # ---------------------------------------------------------------------------
