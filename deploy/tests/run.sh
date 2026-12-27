@@ -1131,10 +1131,13 @@ _setup_release_responses() {
 }
 
 # 设置 rollback.sh 响应
-# $1: tag_exists (yes/no)
+# $1: tag_exists (yes/no)，站点镜像是否在仓库里
+# $2: 回滚目标标签
+# $3: 后端情况 (yes=后端镜像在; missing=后端仓库没有这个标签; norepo=基础栈还没有后端仓库输出)
 _setup_rollback_responses() {
   local tag_exists="${1:-yes}"
   local _tag="${2:-prev-sha1}"
+  local api="${3:-yes}"
 
   set_resp "sts__get_caller_identity" "111111111111"
 
@@ -1143,6 +1146,21 @@ _setup_rollback_responses() {
   # base stack_output WebRepositoryUri
   set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" \
     "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+  # base stack_output ApiRepositoryUri, ApiLogGroupName, DbHost, DbSecretArn
+  if [ "$api" = "norepo" ]; then
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "None"
+  else
+    local n=2 value
+    for value in "${_ECR_PREFIX}/curryxu-blog-api" /ecs/curryxu-blog/api fake-db-host fake-db-secret-arn; do
+      set_resp "cloudformation__describe_stacks__curryxu-blog-base.${n}" "$value"
+      n=$((n + 1))
+    done
+    if [ "$api" = "missing" ]; then
+      set_resp "ecr__describe_images__curryxu-blog-api" "$_IMAGE_MISSING" "1"
+    else
+      set_resp "ecr__describe_images__curryxu-blog-api" ""
+    fi
+  fi
 
   if [ "$tag_exists" = "yes" ]; then
     set_resp "ecr__describe_images__curryxu-blog-web" ""  # rc=0 = exists
@@ -1522,31 +1540,72 @@ end_case
 # ================================================================
 # 用例 31：可回滚到仓库中保留的任一版本 / 回滚到上一个版本
 # ================================================================
-begin_case "可回滚到仓库中保留的任一版本 / 回滚到上一个版本"
+# 跑 rollback.sh <标签>，结果放 output / rc
+_run_rollback() {
+  rc=0
+  output="$(PATH="$(_run_path)" \
+    FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+    DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+    DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+    bash "${DEPLOY_DIR}/rollback.sh" "$1" 2>&1)" || rc=$?
+}
+
+begin_case "可回滚到仓库中保留的任一版本__回滚到上一个版本"
 
 _setup_rollback_responses "yes" "prev-sha1"
 _make_deploy_env "$_CASE_DIR"
-
-rc=0
-PATH="$(_run_path)" \
-  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
-  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  bash "${DEPLOY_DIR}/rollback.sh" "prev-sha1" >/dev/null 2>&1 || rc=$?
+_run_rollback "prev-sha1"
 
 assert_exit "$rc" 0
-# 只有一次 cfn deploy，带正确 WebImageTag，没有 docker build
+# 只有一次 cfn deploy，带正确 WebImageTag，没有 docker build，没有迁移
 assert_called cloudformation deploy "WebImageTag=prev-sha1"
+for _p31 in "ApiImageTag=prev-sha1" \
+  "ApiRepositoryUri=${_ECR_PREFIX}/curryxu-blog-api" "ApiLogGroupName=/ecs/curryxu-blog/api" \
+  "DbHost=fake-db-host" "DbSecretArn=fake-db-secret-arn"; do
+  assert_called cloudformation deploy " ${_p31}"
+done
 # 其余参数显式沿用现有栈的值（回滚只换镜像）
 assert_called cloudformation deploy "ClusterName=mysecretary"
 assert_called cloudformation deploy "SubnetIds=subnet-aaa111,subnet-bbb222"
 assert_called cloudformation deploy "WebDesiredCount=3"
 assert_called cloudformation deploy "WebCpu=512"
 assert_called cloudformation deploy "WebMemory=2048"
+assert_output_lacks "$output" "这个版本没有后端"
 assert_no_auth_params
 assert_docker_not_called build
 assert_docker_not_called push
+assert_not_called ecs run-task
 
+end_case
+
+# 目标版本只跑站点：退出 0、显式传空的 ApiImageTag（不传的话栈会沿用旧值）、给出警告
+_assert_web_only_rollback() {
+  assert_exit "$rc" 0
+  assert_called cloudformation deploy "WebImageTag=prev-sha1"
+  assert_called cloudformation deploy "WebMemory=2048"
+  if ! grep "^aws cloudformation deploy" "$_CASE_LOG" | grep -Eq ' ApiImageTag=( |$)'; then
+    _fail "cfn deploy 没有传空的 ApiImageTag"
+  fi
+  assert_contains "$output" "警告.*这个版本没有后端"
+  assert_docker_not_called build
+  assert_docker_not_called push
+  assert_not_called ecs run-task
+}
+
+begin_case "可回滚到仓库中保留的任一版本__回滚到接入后端之前的版本"
+_setup_rollback_responses "yes" "prev-sha1" "missing"
+_make_deploy_env "$_CASE_DIR"
+_run_rollback "prev-sha1"
+_assert_web_only_rollback
+assert_called ecr describe-images "curryxu-blog-api --image-ids imageTag=prev-sha1"
+end_case
+
+begin_case "可回滚到仓库中保留的任一版本__回滚到接入后端之前的版本（还没有后端仓库）"
+_setup_rollback_responses "yes" "prev-sha1" "norepo"
+_make_deploy_env "$_CASE_DIR"
+_run_rollback "prev-sha1"
+_assert_web_only_rollback
+assert_not_called ecr "describe-images --repository-name curryxu-blog-api"
 end_case
 
 # ================================================================
