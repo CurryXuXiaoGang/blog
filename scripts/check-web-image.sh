@@ -271,11 +271,12 @@ else
   STATUS="$(curl -s -o /dev/null -D "$TMP_BODY" --max-time 15 -w '%{http_code}' \
     -H 'Host: blog.curryxu.com' "http://127.0.0.1:${LISTEN_PORT}/login/")" || true
   LOCATION="$(sed -n 's/^[Ll]ocation: *//p' "$TMP_BODY" | tr -d '\r')"
-  if [ "$STATUS" = "308" ] && [ -n "$LOCATION" ] \
+  if [ "$STATUS" = "308" ] \
+    && [[ "$LOCATION" =~ ^(https?://blog\.curryxu\.com)?/login$ ]] \
     && [[ "$LOCATION" != *0.0.0.0* ]] && [[ "$LOCATION" != *127.0.0.1* ]]; then
     pass "$CASE"
   else
-    fail "$CASE" "/login/ HTTP ${STATUS} Location=${LOCATION:-（空）}，期望 308 且不含监听地址"
+    fail "$CASE" "/login/ HTTP ${STATUS} Location=${LOCATION:-（空）}，期望 308 且指向 /login，不含监听地址"
   fi
 
   CASE="⑦文章地址 文章读取失败 / 接口不可用"

@@ -79,10 +79,25 @@ for (const [name, userAgent] of Object.entries(AGENTS)) {
     test('不存在的地址、草稿与下线文章', async ({ page, request }) => {
       seedPosts([
         { slug: 'draft', title: '草稿', status: 'draft' },
-        { slug: 'gone', title: '下线', status: 'unpublished', publishedAt: PUBLISHED_AT },
+        { slug: 'older', title: '下线', status: 'unpublished', publishedAt: PUBLISHED_AT },
       ])
+      renameSlug('older', 'gone')
 
-      for (const path of ['/posts/nope/', '/posts/nope', '/posts/draft/', '/posts/gone/']) {
+      /** What the reader sees at an address that never existed. */
+      const seen = async (path: string) => {
+        const response = await page.goto(path)
+        expect.soft(response?.status(), path).toBe(404)
+        return { title: await page.title(), text: await page.locator('body').innerText() }
+      }
+      const never = await seen('/posts/never-existed/')
+
+      for (const path of [
+        '/posts/nope/',
+        '/posts/nope',
+        '/posts/draft/',
+        '/posts/gone/',
+        '/posts/older/',
+      ]) {
         const res = await get(request, path)
         expect.soft(res.status(), path).toBe(404)
         expect.soft(res.headers()['location'], path).toBeUndefined()
@@ -90,6 +105,7 @@ for (const [name, userAgent] of Object.entries(AGENTS)) {
         const response = await page.goto(path)
         expect.soft(response?.status(), path).toBe(404)
         await expect(page.locator('h1')).toHaveText('页面不存在')
+        expect.soft(await seen(path), path).toEqual(never)
       }
     })
 

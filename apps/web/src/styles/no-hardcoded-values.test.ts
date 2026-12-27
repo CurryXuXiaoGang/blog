@@ -84,7 +84,8 @@ function findLinkUnderlineViolations(file: string, content: string): string[] {
       if (!isSiteHeader && !isListTitle) {
         // Rule ①: nothing else may set text-decoration: none on link selectors.
         violations.push(
-          `"${sel}" sets text-decoration: none (only allowed in components/SiteHeader.module.css)`,
+          `"${sel}" sets text-decoration: none (only allowed in components/SiteHeader.module.css, ` +
+            'and for the list title .titleLink in features/post-listing/PostList.module.css)',
         )
       } else {
         // Rule ②: must have :hover and :focus-visible counterparts with underline.
