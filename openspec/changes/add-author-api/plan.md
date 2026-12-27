@@ -196,7 +196,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Modify: `deploy/README.md`、`docs/baseline/arch.md`
 
 - [ ] **Step 1:** README 写：D4 的查编号步骤；上线手动步骤（只跑 `infra`）；停在各步时线上状态；不要删参数、要停用改成 `0` 后 `restart`；改值后 `restart`；本机联调变量（design D12）。
-- [ ] **Step 2:** arch.md：§1「密钥与配置」行注明例外「作者账号编号存 SSM SecureString（`add-author-api`，G1 批准日期）」；§7「账号」写后端校验方式（`cx_access`、RS256 与 JWKS、只在 `/api/v1/admin/`）、「角色与权限」写作者判定与 `amr` 含 `mfa`、「密钥与权限」行补该例外；遗留事项「后端识别登录用户」「作者角色与 TOTP」改为已决定并指向本 change。
+- [ ] **Step 2:** arch.md：§1「密钥与配置」行注明例外「作者账号编号存 SSM SecureString（`add-author-api`，owner 2026-12-27 批准）」；§7「账号」写后端校验方式（`cx_access`、RS256 与 JWKS、只在 `/api/v1/admin/`）、「角色与权限」写作者判定与 `amr` 含 `mfa`、「密钥与权限」行补该例外；遗留事项「后端识别登录用户」「作者角色与 TOTP」改为已决定并指向本 change。
 - [ ] **Step 3: Verify。** `git diff docs/baseline/arch.md` 只含上述位置；`make check`。勾 6.1、6.2，提交 `docs:`。
 
 ## Coverage: tasks.md → Plan Task
