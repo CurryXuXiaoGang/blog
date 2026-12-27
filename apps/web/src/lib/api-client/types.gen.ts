@@ -5,6 +5,66 @@ export type ClientOptions = {
 };
 
 /**
+ * PostPage
+ */
+export type PostPage = {
+    /**
+     * Items
+     */
+    items: Array<PostSummary>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * PostSummary
+ */
+export type PostSummary = {
+    /**
+     * Coverimageurl
+     */
+    coverImageUrl: string | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Readingminutes
+     */
+    readingMinutes: number;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Updatedat
+     */
+    updatedAt: string;
+    /**
+     * Url
+     */
+    url: string;
+};
+
+/**
  * ProblemDetails
  *
  * RFC 9457 problem detail schema used by all error responses.
@@ -43,6 +103,40 @@ export type ProblemDetails = {
      */
     type: string;
 };
+
+export type ListPostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/posts';
+};
+
+export type ListPostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+};
+
+export type ListPostsError = ListPostsErrors[keyof ListPostsErrors];
+
+export type ListPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: PostPage;
+};
+
+export type ListPostsResponse = ListPostsResponses[keyof ListPostsResponses];
 
 export type HealthzData = {
     body?: never;

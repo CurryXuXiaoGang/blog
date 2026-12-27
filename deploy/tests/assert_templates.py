@@ -827,6 +827,7 @@ def test_app_api_environment_and_secrets_exact():
     # 完整集合：多出 DB_SSLMODE 或 DATABASE_URL 之类的项必须失败
     assert sorted(api.get('Environment', []), key=by_name) == [
         {'Name': 'APP_ENV', 'Value': 'production'},
+        {'Name': 'CORS_ALLOW_ORIGIN', 'Value': 'https://curryxu.com'},
         {'Name': 'DB_HOST', 'Value': {'Ref': 'DbHost'}},
         {'Name': 'DB_NAME', 'Value': 'blog'},
         {'Name': 'DB_PORT', 'Value': '5432'},

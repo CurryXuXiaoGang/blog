@@ -1,0 +1,23 @@
+from __future__ import annotations
+
+from datetime import datetime
+
+from app.core.schemas import CamelModel
+
+
+class PostSummary(CamelModel):
+    slug: str
+    title: str
+    summary: str
+    cover_image_url: str | None
+    url: str
+    published_at: datetime
+    updated_at: datetime
+    reading_minutes: int
+
+
+class PostPage(CamelModel):
+    items: list[PostSummary]
+    page: int
+    page_size: int
+    total: int

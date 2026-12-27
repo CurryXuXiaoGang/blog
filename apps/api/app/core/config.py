@@ -3,9 +3,12 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
+
+# scheme://host[:port] only: no wildcard, path or trailing slash
+_ORIGIN_PATTERN = r"^https?://[^/*\s]+$"
 
 
 class Settings(BaseSettings):
@@ -20,6 +23,9 @@ class Settings(BaseSettings):
     db_sslmode: str = "verify-full"
     db_sslrootcert: str = "/app/certs/rds-ap-southeast-1-bundle.pem"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    # the one other origin allowed to read the public post list
+    cors_allow_origin: str = Field("https://curryxu.com", pattern=_ORIGIN_PATTERN)
+    public_site_url: str = Field("https://blog.curryxu.com", pattern=_ORIGIN_PATTERN)
 
     # do not read .env files; configuration comes only from environment variables
     # hide_input_in_errors keeps the password out of startup validation errors
