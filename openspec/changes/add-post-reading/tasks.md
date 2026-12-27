@@ -22,8 +22,8 @@
 
 ## 4. 交付
 
-- [ ] 4.1 改 arch.md §1 CloudFront 行与 §7 CORS 行（Req: 列表接口跨站读取；Verify: diff 只含这两行，`make check` 通过）
-- [ ] 4.2 镜像检查增加跳转地址不含内部主机名（Req: 文章地址与旧地址跳转；Verify: `scripts/check-web-image.sh` 全部通过）
+- [x] 4.1 改 arch.md §1 CloudFront 行与 §7 CORS 行（Req: 列表接口跨站读取；Verify: diff 只含这两行，`make check` 通过）
+- [x] 4.2 镜像检查增加跳转地址不含内部主机名（Req: 文章地址与旧地址跳转；Verify: `scripts/check-web-image.sh` 全部通过）
 - [ ] 4.3 用示例数据截首页与文章页的手机宽度图给主人看（Req: 文章页手机宽度、可访问性与脚本体积；Verify: 320px 与 375px 图已发给主人，主人回复记入 verification.md）
 
 ## Workflow follow-up
