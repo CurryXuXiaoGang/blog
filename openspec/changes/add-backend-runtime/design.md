@@ -126,6 +126,8 @@ CI 与执行角色无需新权限，费用 0。仓库固定的 cfn-lint 1.64.0 �
 
 **D27 数据库连接池开 `pool_pre_ping`。** 数据库重启、故障切换或回收空闲连接后，池里的连接已经失效，不检查的话下一次就绪检查返回 503。代价是每次取连接多一次往返。由真实 PostgreSQL 上的集成测试证明。来源：协调者决定，2026-12-27，见待办 79。
 
+**D28 verify 之后的三处修改。**(a) 实施时改了不在 plan Task 4 文件清单里的 `deploy/tests/assert_queries.py`：只给假共用栈加三条假数据（`DbEndpoint`、`BlogDbSecretArn`、`DbSecurityGroupId`），断言未改。(b) D13 漏了 `cloudformation:TagResource`：部署都带 `--tags`，AWS 权限参考表把它列在 `CreateChangeSet`、`ExecuteChangeSet` 之下，CI 角色又是第一次新建带标签的迁移栈。把它加进应用栈与迁移栈的变更集语句，资源范围不变。协调者在线上核对过同类角色带这条权限、博客现有角色没有；加上后的效果要到首次发布才能确认。(c) 发布脚本在构建任何镜像之前先查一次后端仓库，权限被拒时提示运行 `deploy/deploy.sh ci-role` 并说明线上没有变化；不加权限。来源：协调者决定，2026-12-27，见待办 79。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |

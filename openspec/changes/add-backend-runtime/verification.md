@@ -96,7 +96,7 @@
 
 ### 遗留问题（本 change 不做）
 
-- 只跑了 `infra`、没跑 `ci-role` 时，发布在推完站点镜像后才因查后端仓库被拒，报错不提 `ci-role`。
+- 只跑了 `infra`、没跑 `ci-role` 时，发布在推完站点镜像后才因查后端仓库被拒，报错不提 `ci-role`。（verify 之后已修，见「verify 之后的修复」。）
 - 栈停在 `REVIEW_IN_PROGRESS` 时，`prepare_stack` 空等 1 小时才失败。
 - `status.sh` 不显示后端镜像标签。
 - 应用数据库引擎没有显式连接超时；`DB_SSLMODE` 不限取值（任务定义不设它，由模板断言按完整集合保证）。
@@ -139,9 +139,9 @@
 
 1. 迁移栈部署失败、`run-task` 调用失败、`describe-tasks` 失败三条分支没有脚本用例（`deploy/release.sh:87-88`、`deploy/lib/common.sh:362-384`）。本次用假 aws 实跑，结果都对；建议补上用例，防以后改坏。处理：待答复。
 2. 只跑了 `infra` 时的报错是 AWS 的英文 AccessDenied 原文加一句中文，不提 `ci-role`，且站点镜像此时已经推上去了（`deploy/release.sh:75-76`、`deploy/lib/common.sh:325`）。建议在报错里提示运行 `deploy/deploy.sh ci-role`。处理：待答复。
-3. 宽限期 180 秒盖不住后端到第 4 次及以后的健康检查才通过的情形（`deploy/cfn/app.yaml:162`）。超出的后果是任务被替换或断路器回滚，线上仍是旧版本。建议首次发布时记录实际用时。处理：待答复。
+3. 宽限期 180 秒盖不住后端到第 4 次及以后的健康检查才通过的情形（`deploy/cfn/app.yaml:162`）。超出的后果是任务被替换或断路器回滚，线上仍是旧版本。建议首次发布时记录实际用时。处理：协调者同意不改。
 4. 协调者决定第 1 项（`assert_queries.py` 不在 plan 文件清单里）只记在本文件，design.md 的 Decisions 里没有（`openspec/changes/add-backend-runtime/design.md:94-127`）。处理：待答复。
-5. CI 角色里迁移栈的 `DescribeStackEvents`、`DescribeStackResources` 和迁移任务定义的 `UntagResource`、`ListTagsForResource`，脚本没有直接调用（`deploy/cfn/ci.yaml:87-96`、`137-146`）。都是读或标签类，可以保留。处理：待答复。
+5. CI 角色里迁移栈的 `DescribeStackEvents`、`DescribeStackResources` 和迁移任务定义的 `UntagResource`、`ListTagsForResource`，脚本没有直接调用（`deploy/cfn/ci.yaml:87-96`、`137-146`）。都是读或标签类，可以保留。处理：协调者同意不改。
 
 实施方已列的遗留问题本次没有发现需要升级的。
 
@@ -184,6 +184,15 @@
 ### 仍只能上线时确认
 
 CI 角色权限与条件键；`run-task` 与等待；`DependsOn` 与宽限期；对线上数据库的 `verify-full` 握手；库 `blog` 是否为空、`blog_app` 能否建表；公网直连 3000、8000 失败；发布期间无非 200。
+
+### verify 之后的修复（实施方记录，待 verify 会话复查）
+
+| 项 | 提交 | 改动前失败 | 改动后 |
+|---|---|---|---|
+| WARNING 1：`cloudformation:TagResource` | `3a3c491` | `assert_templates.py`：「变更集只限应用栈与迁移栈」「动作集合恰为清单」2 项失败 | 模板断言退出码 0 |
+| SUGGESTION 1：三条失败分支的用例 | `15a342b` | 新用例对现有实现直接通过（101/0）；逐条临时改坏实现（吞掉对应的 `die`）后各 100/1，失败的正是对应的新用例（期望退出码 1，实际 0），随后还原 | 101/0 |
+| SUGGESTION 2：没跑 `ci-role` 的提示与提前检查 | `c5c50a6` | run.sh 101/1（缺提示语） | run.sh 102/0 |
+| SUGGESTION 4：design.md 补决定 | 本次文档提交（design D28） | 纯文档 | — |
 
 ## Baseline Compliance
 
