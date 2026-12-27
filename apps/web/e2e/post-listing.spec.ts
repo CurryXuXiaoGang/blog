@@ -123,6 +123,13 @@ test.describe('首页最新文章列表 / 触屏', () => {
   })
 })
 
+test('首页最新文章列表 / 标题字重只用 600', async ({ page }) => {
+  seedPosts(THREE.slice(0, 1))
+  await page.goto('/')
+
+  await expect(items(page).getByRole('heading', { level: 3 })).toHaveCSS('font-weight', '600')
+})
+
 // ─── 首页版式 ──────────────────────────────────────────────────────────────────
 
 const siteNameX = async (page: Page) => (await box(page.getByRole('link', { name: 'curryxu' }))).x
