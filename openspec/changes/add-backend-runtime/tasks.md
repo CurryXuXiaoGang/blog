@@ -8,8 +8,8 @@
 - [x] 2.1 增加分项数据库配置、verify-full 与根证书包（Req: 后端只经校验证书的加密连接访问线上数据库；Verify: 单元与集成测试覆盖 URL 拼装、无 TLS 返回 503、报错不含密码；`docker build apps/api` 成功）
 
 ## 3. 站点转发
-- [ ] 3.1 增加 `/api/v1/*` 与 `/api/readyz` 转发，并让 `make dev`、`make e2e` 指向各自的后端端口（Req: 博客后端经站点域名访问；Verify: Vitest 与 `make e2e`）
-- [ ] 3.2 把站点基础镜像改为 Docker Hub 的 `node:26-slim`，并在镜像检查里加入双容器转发检查（Req: 博客后端经站点域名访问、数据库故障时站点仍可访问；Verify: `make deploy-check`，含基础镜像来源断言）
+- [x] 3.1 增加 `/api/v1/*` 与 `/api/readyz` 转发，并让 `make dev`、`make e2e` 指向各自的后端端口（Req: 博客后端经站点域名访问；Verify: Vitest 与 `make e2e`）
+- [x] 3.2 把站点基础镜像改为 Docker Hub 的 `node:26-slim`，并在镜像检查里加入双容器转发检查（Req: 博客后端经站点域名访问、数据库故障时站点仍可访问；Verify: `make deploy-check`，含基础镜像来源断言）
 
 ## 4. 基础设施
 - [ ] 4.1 `base` 栈加入站规则、读密钥、后端仓库与日志组、输出，`infra.sh` 读共用栈三个值（Req: 后端只经校验证书的加密连接访问线上数据库；Verify: 模板断言、cfn-lint、脚本测试）
