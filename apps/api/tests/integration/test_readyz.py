@@ -5,7 +5,8 @@ import time
 from pathlib import Path
 
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import make_url
+from sqlalchemy import make_url, text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import Settings
 from app.main import create_app
@@ -108,3 +109,31 @@ async def test_后端只经校验证书的加密连接访问线上数据库__数
     # control: the same server and credentials are reachable without TLS, so TLS caused the 503
     without_tls = settings.model_copy(update={"db_sslmode": "disable"})
     assert await _readyz_status(without_tls) == 200
+
+
+async def test_博客后端经站点域名访问__就绪检查经站点域名返回成功__空闲连接被数据库断开后仍返回200(
+    postgres_url: str,
+) -> None:
+    """A pooled connection closed by the server must not fail the next readiness check."""
+    app = create_app(settings=Settings(app_env="local", database_url=postgres_url))
+    killer = create_async_engine(postgres_url)
+    try:
+        async with (
+            app.router.lifespan_context(app),
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac,
+        ):
+            assert (await ac.get("/readyz")).status_code == 200
+            # the one connection that request left in the pool
+            async with app.state.session_factory() as session:
+                pid = await session.scalar(text("SELECT pg_backend_pid()"))
+            async with killer.connect() as conn:
+                # the second argument waits until the backend process is really gone
+                assert await conn.scalar(
+                    text("SELECT pg_terminate_backend(:pid, 5000)"), {"pid": pid}
+                )
+
+            response = await ac.get("/readyz")
+    finally:
+        await killer.dispose()
+
+    assert response.status_code == 200
