@@ -60,7 +60,21 @@
 
 /* Touch targets below the desktop breakpoint are at least 44px tall (design.md §7). */
 @media (max-width: 1023.98px) {
-  .titleLink,
+  /* Padding, not a minimum height: a title of one line or two gets the same space around it.
+     A line of 22px plus twice 12px is over 44px. */
+  .titleLink {
+    padding-block: var(--space-3);
+  }
+
+  /* With that padding, the title sits evenly between the divider and the summary. */
+  .item {
+    padding-block-start: var(--space-1);
+  }
+
+  .summary {
+    margin-top: var(--space-1);
+  }
+
   .pageStep {
     display: inline-flex;
     align-items: center;

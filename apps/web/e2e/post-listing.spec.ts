@@ -132,6 +132,47 @@ test('首页最新文章列表 / 标题字重只用 600', async ({ page }) => {
   await expect(items(page).getByRole('heading', { level: 3 })).toHaveCSS('font-weight', '600')
 })
 
+test('首页最新文章列表 / 手机上一行与两行标题的间距一样，点击高度不小于 44px', async ({ page }) => {
+  const short = '短标题'
+  const long = '这是一篇标题比较长的文章，在手机上需要换成两行才能放得下'
+  seedPosts([
+    { slug: 'short', title: short, publishedAt: '2026-12-27T04:00:00Z' },
+    { slug: 'long', title: long, publishedAt: '2026-12-20T04:00:00Z' },
+  ])
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/')
+  await expect(titleLinks(page)).toHaveText([short, long])
+
+  const measure = (index: number) =>
+    items(page)
+      .nth(index)
+      .evaluate((item) => {
+        const link = item.querySelector('a')!
+        const range = document.createRange()
+        range.selectNodeContents(link)
+        const lines = [...range.getClientRects()]
+        const inner =
+          item.getBoundingClientRect().top +
+          parseFloat(window.getComputedStyle(item).borderTopWidth)
+        return {
+          lines: lines.length,
+          height: link.getBoundingClientRect().height,
+          above: lines[0]!.top - inner,
+          below: item.querySelector('p')!.getBoundingClientRect().top - lines.at(-1)!.bottom,
+        }
+      })
+  const one = await measure(0)
+  const two = await measure(1)
+
+  expect([one.lines, two.lines]).toEqual([1, 2])
+  expect(one.height).toBeGreaterThanOrEqual(44)
+  expect(two.height).toBeGreaterThanOrEqual(44)
+  expect(Math.abs(one.above - two.above), `above ${one.above} ${two.above}`).toBeLessThanOrEqual(1)
+  expect(Math.abs(one.below - two.below), `below ${one.below} ${two.below}`).toBeLessThanOrEqual(1)
+  // And the title sits evenly between the divider and the summary.
+  expect(Math.abs(one.above - one.below), `${one.above} ${one.below}`).toBeLessThanOrEqual(1)
+})
+
 // ─── 首页版式 ──────────────────────────────────────────────────────────────────
 
 const siteNameX = async (page: Page) => (await box(page.getByRole('link', { name: 'curryxu' }))).x
