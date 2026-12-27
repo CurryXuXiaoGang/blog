@@ -19,7 +19,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 「`strict` 打开；禁止 `any`」「禁止：组件内散落 `fetch`、在渲染路径里改全局状态、未经消毒的 `dangerouslySetInnerHTML`。」「所有外部调用……**必须设置超时**」（arch.md §4；浏览器请求一律 `AbortSignal.timeout(10000)`）
 - 「测试名包含 Requirement 或 Scenario 的名称。」测试不访问真实外部服务（arch.md §5）。
 - 「组件里**禁止写死**色值、字号、间距、圆角，只能引用令牌。」「字重只用 400 与 600。」「移动端按 44 × 44 设计」「最小支持宽度 320px」「日期用 `2026-12-11`」「按钮用动词」（docs/baseline/design.md）
-- Next 服务端与 `proxy.ts` 不读 `cx_access`；不改 `proxy.ts`、后端、`deploy/`、`SiteHeader`。
+- Next 服务端与 `proxy.ts` 不读 `cx_access`；不改 `proxy.ts`、后端、`deploy/`（`deploy/README.md` 除外）、`SiteHeader`。
+- **合并前提（design Migration Plan）**：打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台时才读取」的说明，才能合并 PR；没看到就停下。收尾（finishing-a-development-branch）只开 PR，不做本地合并。PR 描述写明这一前提。
 - 本机备份只含四个内容字段、`baseVersion`、`changedAt`。
 - 仓库公开：不写邮箱、账号 ID、密钥、任何账号编号；测试作者用字符串 `e2e-author`。
 - 每个 Task 走 RED → GREEN → 重构，提交用 Conventional Commits。不手改 `openspec/specs/`。
@@ -30,7 +31,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 2. 保存途中继续打字：返回后不覆盖输入框，随后再存一次（Task 4）。
 3. 本机存储已满或被禁用：编辑与保存照常并说明（Task 5）。
 4. 保存与载入同时 401：只续期一次（Task 2）。
-5. 确认框里连点两次「发布」：只发一次请求（Task 7）。
+5. 删除草稿时自动保存正在途中：删除等它结束，之后不再发任何写请求（Task 7）。
 
 ## Tasks
 
@@ -48,7 +49,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - `e2e/auth.ts`: `signIn(context, kind: 'author'|'no-mfa'|'stranger', opts?: { access?: 'valid'|'expired'|'none'; session?: string }): Promise<void>`、`refreshCount(): Promise<number>`、`resetFakeAuth(): Promise<void>`。
 - e2e 环境：`scripts/e2e.sh` 导出 `AUTH_SERVICE_URL=http://host.docker.internal:5175`、`AUTHOR_ACCOUNT_ID=e2e-author`、`PUBLIC_SITE_URL=http://localhost:3100`（compose 的 api 读它们）；站点进程要浏览器能访问的地址，在 `playwright.config.ts` 站点那条 `webServer` 的 `env` 里覆盖为 `AUTH_SERVICE_URL=http://localhost:5175`。假服务的 `FAKE_ISS` 等于 api 那个值。前置 change 若已在别处设过这些变量（如 `http://127.0.0.1:9`），改掉那一处。现有 e2e 若断言了默认的 `PUBLIC_SITE_URL`，随之改期望。
 
-- [ ] **Step 1: 核对前置，任一不符就停下用 `/openspec-update-change` 修订。** 合入 main 后：`ls openspec/changes/archive` 含 `add-backend-runtime`、`add-post-reading`、`add-author-api`；`apps/web/src/lib/api-client/sdk.gen.ts` 有 `listAdminPosts`、`createAdminPost`、`getAdminPost`、`saveAdminPost`、`publishAdminPost`、`unpublishAdminPost`、`discardAdminPost`；单篇类型含 `readingMinutes`；`features/post-reading/index.ts` 导出 `renderMarkdown` 与 `Article`，其依赖链无 `server-only`、`node:` 导入与 `process.env`。
+- [ ] **Step 1: 核对前置，任一不符就停下用 `/openspec-update-change` 修订。** 合入 main 后：`ls openspec/changes/archive` 含 `add-backend-runtime`、`add-post-reading`、`add-author-api`；`apps/web/src/lib/api-client/sdk.gen.ts` 有 `listAdminPosts`、`createAdminPost`、`getAdminPost`、`saveAdminPost`、`publishAdminPost`、`unpublishAdminPost`、`discardAdminPost`、`deleteAdminPost`（若主人 G1 不批准删除草稿，则没有这一个，并按 design D16 去掉相应内容）；新建请求体类型里 `id` 必填；单篇类型含 `readingMinutes`；`features/post-reading/index.ts` 导出 `renderMarkdown` 与 `Article`，其依赖链无 `server-only`、`node:` 导入与 `process.env`。
 - [ ] **Step 2: RED。** `write-harness.spec.ts`：`作者令牌经站点访问写作接口` —— `signIn(author)` 后 `GET /api/v1/admin/posts` 期望 200；`stranger` 期望 403 `not_author`；`no-mfa` 期望 403 `mfa_required`。Run: `make e2e E2E_ARGS="e2e/write-harness.spec.ts"`，Expected: FAIL。
 - [ ] **Step 3: GREEN。** 实现假服务（`node:crypto` 生成 RSA、手工拼 RS256 JWT）；CORS 只回 `http://localhost:3100` 并带 `Allow-Credentials`，Cookie 属性照 login.md §6、§14（无 `Domain`、无 `Secure`）。`playwright.config.ts` 的 `webServer` 加它。compose 的 api 加 `extra_hosts: ["host.docker.internal:host-gateway"]`，三个变量写成 `${VAR:-现默认值}`（编号默认空）。
 - [ ] **Step 4:** 改 `admin-api.spec.ts`：`Origin` 改 `http://localhost:3100`；带合法格式但未知 `kid` 令牌的大请求期望由 503 改为：用 `e2e-author` 之外的有效令牌得 403 `not_author`（同样证明 Cookie 与完整请求体到达）。
@@ -65,61 +66,62 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 **Interfaces:**
 - `login.ts`: `loginUrl(authUrl: string, currentUrl: string, mfa?: boolean): string`；`renewSession(authUrl: string): Promise<'renewed'|'login_required'|'unavailable'>`。
-- `admin-api.ts`: `type AdminFailure = { kind: 'login_required'|'mfa_required'|'not_author'|'still_unauthenticated'|'auth_unavailable'|'network'|'not_found'|'not_published'|'too_large'|'server' } | { kind: 'conflict'; version: number; savedAt: string; status: string } | { kind: 'validation'; errors: { field: string; code: string; message: string }[] }`；`type AdminResult<T> = { ok: true; data: T } | { ok: false; failure: AdminFailure }`；`createAdminApi(authUrl: string)` 返回 `list(page)`、`create(fields)`、`get(id)`、`save(id, version, fields)`、`publish(id, version)`、`unpublish(id, version)`、`discard(id, version)`，均返回 `Promise<AdminResult<…>>`；`PostFields = { title; summary; slug; bodyMarkdown }`。
+- `admin-api.ts`: `type AdminFailure = { kind: 'login_required'|'mfa_required'|'not_author'|'still_unauthenticated'|'auth_unavailable'|'network'|'not_found'|'not_published'|'too_large'|'server' } | { kind: 'conflict'; version: number; savedAt: string; status: string } | { kind: 'validation'; errors: { field: string; code: string; message: string }[] }`；`type AdminResult<T> = { ok: true; data: T } | { ok: false; failure: AdminFailure }`；`createAdminApi(authUrl: string)` 返回 `list(page)`、`create(id, fields)`（成功带 `existing: boolean`，200 为真、201 为假）、`get(id)`、`save(id, version, fields)`、`publish(id, version)`、`unpublish(id, version)`、`discard(id, version)`、`remove(id, version)`（204），均返回 `Promise<AdminResult<…>>`；`AdminFailure.kind` 另含 `'id_in_use'|'deleted'|'not_draft'`；`PostFields = { title; summary; slug; bodyMarkdown }`。
 
-- [ ] **Step 1: RED。** `静默续期_成功后重发一次`；`静默续期_仍401返回still_unauthenticated且只续期一次`；`静默续期_两个并发401共用一次续期`；续期 401 → `login_required`；续期 503、超时、抛错 → `auth_unavailable`；续期请求恰为 `POST <authUrl>/api/auth/refresh`、`credentials: 'include'`、无 `body` 与 `headers`；403 两种 code、503、404、409 两种、400 带 `errors`（含 `slug_taken`）、413、网络错误各归一类；`loginUrl('https://curryxu.com', 'https://blog.curryxu.com/write/edit?id=x', true)` 得 `https://curryxu.com/login?mfa=1&next=` 加 `encodeURIComponent` 后的网址。Run: `pnpm --dir apps/web exec vitest run src/lib/admin-api.test.ts src/lib/login.test.ts`，Expected: FAIL。
+- [ ] **Step 1: RED。** `静默续期_成功后重发一次`；`静默续期_仍401返回still_unauthenticated且只续期一次`；`静默续期_两个并发401共用一次续期`；续期 401 → `login_required`；续期 503、超时、抛错 → `auth_unavailable`；续期请求恰为 `POST <authUrl>/api/auth/refresh`、`credentials: 'include'`、无 `body` 与 `headers`；403 两种 code、503、404、409 两种、400 带 `errors`（含 `slug_taken`）、413、网络错误各归一类；`create` 的 201 与 200 分出 `existing`、409 `id_in_use`、410 `post_deleted` → `deleted`；`remove` 的 204 为成功、409 `not_draft`；`loginUrl('https://curryxu.com', 'https://blog.curryxu.com/write/edit?id=x', true)` 得 `https://curryxu.com/login?mfa=1&next=` 加 `encodeURIComponent` 后的网址。Run: `pnpm --dir apps/web exec vitest run src/lib/admin-api.test.ts src/lib/login.test.ts`，Expected: FAIL。
 - [ ] **Step 2: GREEN。** 单飞用模块级 `Promise`，结束后清空；生成客户端 `baseUrl: ''`、`signal: AbortSignal.timeout(10000)`。
 - [ ] **Step 3: Verify。** `make check`。勾 1.2，提交 `feat: add admin api session handling`。
 
 ### Task 3: 页面外壳、身份提示与列表
 
 - OpenSpec tasks: 2.1、2.2
-- Proves: post-authoring / 写作页面外壳与收录、身份不够时的页面、文章管理列表、列表的空状态与读取失败；integration-curryxu 四条链接与提示需求
+- Proves: post-authoring / 写作页面外壳与收录、写作页面不许被嵌入、身份不够时的页面、文章管理列表、列表的空状态与读取失败；integration-curryxu 四条链接与提示需求
 
 **Files:**
 - Create: `apps/web/src/app/write/page.tsx`、`apps/web/src/features/post-authoring/{index.ts,AuthNotice.tsx,PostTable.tsx,AuthNotice.test.tsx,PostTable.test.tsx,write.module.css}`、`apps/web/e2e/{write-access.spec.ts,write-list.spec.ts}`
-- Modify: `apps/web/src/lib/dates.ts`
+- Modify: `apps/web/src/lib/dates.ts`、`apps/web/next.config.ts`、`apps/web/src/next-config.test.ts`
 
 **Interfaces:**
+- `next.config.ts` 的 `headers()` 增两条，`source: '/write'` 与 `source: '/write/edit'`，头 `Content-Security-Policy: frame-ancestors 'none'`；现有 HSTS 条目不动。
 - Consumes: `createAdminApi`、`loginUrl`。
 - Produces: `AuthNotice({ failure: AdminFailure; authUrl: string; onRetry(): void })`；`PostTable({ authUrl })`；`formatDateTime(iso): string`（Asia/Shanghai，`YYYY-MM-DD HH:mm`）；页面读 `process.env.AUTH_SERVICE_URL ?? 'https://curryxu.com'`，`export const dynamic = 'force-dynamic'`，`metadata.robots = { index: false, follow: false }`。
 
-- [ ] **Step 1: RED。** 组件：各 `failure` 的文案（「需要登录」「需要两步验证」加「如果刚开启，请重新登录一次」「这个账号没有写作权限」「登录状态无法确认」「暂时无法确认身份」），链接与重试按钮按 spec；列表状态文字、「无标题」、三种时间文案、「还没有文章」、「文章列表读不出来」、超过 1 秒才显示「正在读取」。e2e：integration-curryxu 中打开页面类场景、两个公开页面无 `/write` 链接、带与不带 Cookie 的 `/write` HTML 正文相同且含 noindex、11 篇分页；503 场景假服务造不出来，用 `page.route` 让写作接口返回 503 `auth_unavailable`。Expected: FAIL（404）。
+- [ ] **Step 1: RED。** 组件：各 `failure` 的文案（「需要登录」「需要两步验证」加「如果刚开启，请重新登录一次」「这个账号没有写作权限」「登录状态无法确认」「暂时无法确认身份」），链接与重试按钮按 spec；列表状态文字、「无标题」、三种时间文案、「还没有文章」、「文章列表读不出来」、超过 1 秒才显示「正在读取」。e2e：integration-curryxu 中打开页面类场景、两个公开页面无 `/write` 链接、带与不带 Cookie 的 `/write` HTML 正文相同且含 noindex、11 篇分页；503 场景假服务造不出来，用 `page.route` 让写作接口返回 503 `auth_unavailable`。响应头：`写作页面不许被嵌入_两个写作页面带响应头`（`/write`、`/write/edit?id=<任意 uuid>`）与 `_其他页面不受影响`（首页、一篇文章页、`/api/v1/posts`），单元断言 `headers()` 里只有这两个 `source` 带该头。Expected: FAIL（404）。
 - [ ] **Step 2: GREEN。** h1「写作」；「写新文章」链到 `/write/edit`；列表项链接用 `<a>`，草稿写「继续写」其余「编辑」；`pageshow` 且 `persisted` 时重新读取。
 - [ ] **Step 3: Verify。** `make check`；`make e2e E2E_ARGS="e2e/write-access.spec.ts e2e/write-list.spec.ts"`。勾 2.1、2.2，提交 `feat: add write list page`。
 
 ### Task 4: 编辑页与保存控制器
 
 - OpenSpec tasks: 3.1
-- Proves: post-authoring / 编辑页的新建与载入、自动保存与手动保存、保存状态与错误提示
+- Proves: post-authoring / 编辑页的新建与载入、新建重试不产生重复草稿、自动保存与手动保存、保存状态与错误提示
 
 **Files:**
 - Create: `apps/web/src/app/write/edit/page.tsx`、`apps/web/src/features/post-authoring/{saveController.ts,saveController.test.ts,Editor.tsx,Editor.test.tsx,SaveStatus.tsx}`、`apps/web/e2e/write-edit.spec.ts`
 - Modify: `features/post-authoring/{index.ts,write.module.css}`
 
 **Interfaces:**
-- Produces: `createSaveController({ api, post: AdminPost | null, onChange(state) }): SaveController`，方法 `edit(fields)`、`setComposing(on: boolean)`、`flush(): Promise<boolean>`、`run(op: (id: string, version: number) => Promise<AdminResult<AdminPost>>): Promise<AdminResult<AdminPost>>`、`dispose()`；`state = { phase: 'unsaved'|'saving'|'saved'|'failed'; dirty: boolean; post: AdminPost | null; fields: PostFields; failure?: AdminFailure }`。`Editor({ authUrl, id: string | null })`。
+- Produces: `createSaveController({ api, id: string, post: AdminPost | null, newId: () => string, onIdChange(oldId, newId), onChange(state) }): SaveController`（`post` 为 null 表示还没建，`id` 由页面给），方法 `edit(fields)`、`setComposing(on: boolean)`、`flush(): Promise<boolean>`、`run(op: (id: string, version: number) => Promise<AdminResult<AdminPost>>): Promise<AdminResult<AdminPost>>`、`dispose()`；`state = { phase: 'unsaved'|'saving'|'saved'|'failed'; dirty: boolean; post: AdminPost | null; fields: PostFields; failure?: AdminFailure }`。`Editor({ authUrl, id: string | null, isNew: boolean })`（页面从 `?id=` 与 `?new=1` 读）。
 
-- [ ] **Step 1: RED（假时钟）。** 停 3 秒存一次；持续输入 30 秒内至少一次；`自动保存_组字期间不保存`；`自动保存_返回不覆盖新输入且随后再存`（第二次用新版本号）；全空不调 `create`；首次保存调 `create` 一次、并发触发也只一次；`network` 后下一次改动或 `online` 重试；`conflict`、`login_required`、`mfa_required`、`not_author` 后不再自动保存；`validation` 的字段错误挂到对应输入框（`aria-invalid`、`aria-describedby`）；状态在 `role="status"`。e2e：新文章刷新仍在、只多一篇；空着离开不新增；不存在的 id 显示「文章不存在」；断网保存显示失败、恢复后自动存上。Expected: FAIL。
-- [ ] **Step 2: GREEN。** 四个字段：`input`、`textarea`（摘要）、`input`（地址，`autocapitalize="none"`、`spellcheck={false}`）、`textarea`（正文，`font-mono`）。地址下写完整形式与「只用小写字母、数字和连字符」。创建后 `history.replaceState(null, '', '/write/edit?id=' + id)`。载入失败沿用 `AuthNotice`；编辑途中的失败显示在按钮旁且不卸载表单。长度提示用 `[...s].length`。
+- [ ] **Step 1: RED（假时钟）。** 停 3 秒存一次；持续输入 30 秒内至少一次；`自动保存_组字期间不保存`；`自动保存_返回不覆盖新输入且随后再存`（第二次用新版本号）；全空不调 `create`；首次保存调 `create` 一次、并发触发也只一次；`新建重试_网络失败后用同一编号`；`新建重试_200且内容相同则继续`；`新建重试_200内容不同且版本1则用版本1保存本机内容`；`新建重试_200版本大于1进冲突状态`；`新建重试_id_in_use换编号再建一次且回调onIdChange`，再次失败则停；`network` 后下一次改动或 `online` 重试；`conflict`、`login_required`、`mfa_required`、`not_author` 后不再自动保存；`validation` 的字段错误挂到对应输入框（`aria-invalid`、`aria-describedby`）；状态在 `role="status"`。e2e：打开 `/write/edit` 后地址栏有 `id` 与 `new=1`，刷新编号不变；首次保存后 `new=1` 消失、刷新仍在、只多一篇；空着刷新与离开不新增；不带 `new=1` 的不存在 id 显示「文章不存在」；用 `page.route` 让首个 `POST` 到达服务器但丢掉响应，重试后只有一篇且内容是最后输入的；断网保存显示失败、恢复后自动存上。Expected: FAIL。
+- [ ] **Step 2: GREEN。** 四个字段：`input`、`textarea`（摘要）、`input`（地址，`autocapitalize="none"`、`spellcheck={false}`）、`textarea`（正文，`font-mono`）。地址下写完整形式与「只用小写字母、数字和连字符」。无 `id` 时 `crypto.randomUUID()` 并立即 `history.replaceState(null, '', '/write/edit?id=' + id + '&new=1')`。带 `new=1` 载入先 `get(id)`：`not_found` 显示空白新文章，成功则按已有文章处理。建成后 `replaceState` 去掉 `new=1`；`onIdChange` 换地址栏编号。载入失败沿用 `AuthNotice`；编辑途中的失败显示在按钮旁且不卸载表单。长度提示用 `[...s].length`。
 - [ ] **Step 3: Verify。** `make check`；`make e2e E2E_ARGS="e2e/write-edit.spec.ts"`。勾 3.1，提交 `feat: add post editor with autosave`。
 
 ### Task 5: 本机备份与离开确认
 
 - OpenSpec tasks: 3.2
-- Proves: post-authoring / 未保存内容的本机备份、离开前确认；integration-curryxu / 编辑途中会话失效
+- Proves: post-authoring / 未保存内容的本机备份、从列表找回本机内容、离开前确认；integration-curryxu / 编辑途中会话失效
 
 **Files:**
 - Create: `apps/web/src/features/post-authoring/{backup.ts,backup.test.ts,leaveGuard.ts,leaveGuard.test.ts}`、`apps/web/e2e/write-backup.spec.ts`
-- Modify: `features/post-authoring/{Editor.tsx,Editor.test.tsx}`
+- Modify: `features/post-authoring/{Editor.tsx,Editor.test.tsx,PostTable.tsx,PostTable.test.tsx}`
 
 **Interfaces:**
-- `backup.ts`: `type Backup = PostFields & { baseVersion: number | null; changedAt: string }`；`readBackup(id: string | null): Backup | null`；`writeBackup(id, data: Backup): boolean`；`clearBackup(id): void`；键 `cx-write:backup:${id ?? 'new'}`。
+- `backup.ts`: `type Backup = PostFields & { baseVersion: number | null; changedAt: string }`；`readBackup(id: string): Backup | null`；`writeBackup(id: string, data: Backup): boolean`；`clearBackup(id: string): void`；`listBackups(): { id: string; data: Backup }[]`；键 `cx-write:backup:${id}`。
 - `leaveGuard.ts`: `installLeaveGuard(isDirty: () => boolean): () => void`（`beforeunload` 与 `window` 捕获 `click`，用 `confirm('有还没保存的内容，确定离开？')`）。
-- 控制器加 `restore(data: Backup)`：以 `baseVersion` 作为下次保存的版本号。
+- 控制器加 `restore(data: Backup)`：以 `baseVersion` 作为下次保存的版本号；`baseVersion` 为 null 而服务器已有这篇时，版本 1 用版本 1 保存，版本更大进冲突状态（两种都要单测）。
 
-- [ ] **Step 1: RED。** 备份对象的键恰为六个；`setItem` 抛错返回 `false`、页面显示「本机备份不可用」且照常保存；坏 JSON 当没有；停输 1 秒写、`visibilitychange` 为 hidden 与 `pagehide` 立即写；保存成功且内容一致后删；与服务器相同的备份静默删；不同则显示「恢复」「丢弃」，选择前输入框不可改、不自动保存；载入返回身份错误时不显示备份内容。守卫：脏时点链接取消则 `defaultPrevented`，不脏不询问。e2e：断网输入 → 触发 hidden → 关页 → 重开恢复；页眉「首页」取消与确认两种；会话失效后点登录链接再回来能恢复。Expected: FAIL。
-- [ ] **Step 2: GREEN。** 新文章创建成功后删 `new` 备份位。
+- [ ] **Step 1: RED。** 备份对象的键恰为六个；`setItem` 抛错返回 `false`、页面显示「本机备份不可用」且照常保存；坏 JSON 当没有；停输 1 秒写、`visibilitychange` 为 hidden 与 `pagehide` 立即写；保存成功且内容一致后删；与服务器相同的备份静默删；不同则显示「恢复」「丢弃」，选择前输入框不可改、不自动保存；载入返回身份错误时不显示备份内容；两个编号的备份互不覆盖；`id_in_use` 换号时备份从旧键移到新键；列表读出后显示本机备份（「无标题」与时间、链接按 `baseVersion` 为 null 加 `&new=1`、可丢弃），没有备份不显示这一块，身份不够时不读备份。守卫：脏时点链接取消则 `defaultPrevented`，不脏不询问。e2e：断网输入 → 触发 hidden → 关页 → 重开恢复；页眉「首页」取消与确认两种；会话失效后点登录链接再回来能恢复；两个标签页断网写两篇新文章，联网后得两篇；没建成就关掉的新文章能从 `/write` 找回；未登录打开 `/write` 看不到备份内容。Expected: FAIL。
+- [ ] **Step 2: GREEN。** 列表页的备份块放在列表上方，只在 `list` 成功后读 `localStorage`。
 - [ ] **Step 3: Verify。** `make check`；`make e2e E2E_ARGS="e2e/write-backup.spec.ts"`。勾 3.2，提交 `feat: keep unsaved drafts locally`。
 
 ### Task 6: 版本冲突
@@ -139,22 +141,26 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - [ ] **Step 2: GREEN。** 按上。
 - [ ] **Step 3: Verify。** `make check`；`make e2e E2E_ARGS="e2e/write-conflict.spec.ts"`。勾 3.3，提交 `feat: resolve edit conflicts`。
 
-### Task 7: 发布、更新、下线与放弃修改
+### Task 7: 发布、更新、下线、放弃修改与删除草稿
 
-- OpenSpec tasks: 4.1、4.2
-- Proves: post-authoring / 按文章状态提供操作、发布与更新的确认、下线与放弃修改的确认、保存状态与错误提示
+- OpenSpec tasks: 4.1、4.2、4.3
+- Proves: post-authoring / 按文章状态提供操作、发布与更新的确认、下线与放弃修改的确认、删除草稿的入口与确认、删除草稿的结果处理、正在编辑的草稿已被删除、保存状态与错误提示
 
 **Files:**
-- Create: `apps/web/src/features/post-authoring/{Actions.tsx,ConfirmDialog.tsx,confirmText.ts,confirmText.test.ts,Actions.test.tsx}`、`apps/web/e2e/write-publish.spec.ts`
-- Modify: `features/post-authoring/{Editor.tsx,write.module.css}`
+- Create: `apps/web/src/features/post-authoring/{Actions.tsx,ConfirmDialog.tsx,confirmText.ts,confirmText.test.ts,Actions.test.tsx,DeletedPanel.tsx,DeletedPanel.test.tsx}`、`apps/web/e2e/{write-publish.spec.ts,write-delete.spec.ts}`
+- Modify: `features/post-authoring/{Editor.tsx,saveController.ts,saveController.test.ts,write.module.css}`
 
 **Interfaces:**
-- `confirmText.ts`: `missingAltCount(markdown: string): number`；`publishConfirm(post: AdminPost | null, fields: PostFields): { title: string; lines: string[]; confirm: string; cancel: string }`；`unpublishConfirm()`、`discardConfirm()` 同型。
+- `confirmText.ts`: `missingAltCount(markdown: string): number`；`publishConfirm(post: AdminPost | null, fields: PostFields): { title: string; lines: string[]; confirm: string; cancel: string }`；`unpublishConfirm()`、`discardConfirm()`、`deleteConfirm(title: string)` 同型。
+- 控制器加 `remove(): Promise<AdminResult<void>>`（排空队列后带最新版本删除，成功即永久停用）与 `saveAsNew(): Promise<boolean>`、`abandon(): void`；`state.deleting: boolean`、`state.gone: boolean`。
+- `DeletedPanel({ onSaveAsNew(); onAbandon() })`。
 - `ConfirmDialog({ open, title, lines, confirm, cancel, busy, onConfirm, onCancel })`（原生 `<dialog>` 加 `showModal`）。
 
-- [ ] **Step 1: RED。** 三种状态的按钮集合与禁用原因「没有未更新的修改」（`hasUnpublishedChanges` 为假且本机不脏时才禁用）；新文章四项全空点「发布」不调任何接口，提示「先写点内容再发布」。`publishConfirm` 文案：首次「发布这篇文章？」含 `/posts/<slug>/`、「任何人都能在首页和该地址看到它」「curryxu.com 首页的最近文章里也会出现」「发布时间从现在算起，之后不能改」；再发布含「发布时间仍是 YYYY-MM-DD」（Asia/Shanghai）且不含「从现在算起」；更新「更新给读者看？」含「读者看到修改后的标题、摘要和正文」「发布时间不变」，地址变时含「地址换成 /posts/<新>/，旧地址自动跳过来」；缺替代文字 `![](a.png)` 与 `<img src=b>` 计 2，「有 2 张图片缺替代文字」。下线含「立即生效」「首页、curryxu.com 和文章地址都看不到它」「内容保留，可以再发布」；放弃含「丢掉还没更新的修改」「读者看到的内容不变」。`发布_连点两次只发一次`；取消不发请求；保存失败不调 `publish`。e2e：经公开页面验证 200、301、404、保存后仍旧、放弃后回到线上内容、字段错误两项。Expected: FAIL。
-- [ ] **Step 2: GREEN。** 经控制器 `run` 串行：发布与下线先 `flush()`；放弃先取消待发的自动保存、不 `flush`，成功后用响应替换输入框并 `clearBackup`。
-- [ ] **Step 3: Verify。** `make check`；`make e2e E2E_ARGS="e2e/write-publish.spec.ts"`。勾 4.1、4.2，提交 `feat: publish and unpublish from write page`。
+- [ ] **Step 1: RED。** 三种状态的按钮集合与禁用原因「没有未更新的修改」（`hasUnpublishedChanges` 为假且本机不脏时才禁用）；新文章四项全空点「发布」不调任何接口，提示「先写点内容再发布」。`publishConfirm` 文案：首次「发布这篇文章？」含 `/posts/<slug>/`、「任何人都能在首页和该地址看到它」「curryxu.com 首页的最近文章里也会出现」「发布时间从现在算起，之后不能改」；再发布含「发布时间仍是 YYYY-MM-DD」（Asia/Shanghai）且不含「从现在算起」；更新「更新给读者看？」含「读者看到修改后的标题、摘要和正文」「发布时间不变」，地址变时含「地址换成 /posts/<新>/，旧地址自动跳过来」；缺替代文字 `![](a.png)` 与 `<img src=b>` 计 2，「有 2 张图片缺替代文字」。下线含「立即生效」「首页、curryxu.com 和文章地址都看不到它」「内容保留，可以再发布」；放弃含「丢掉还没更新的修改」「读者看到的内容不变」。`发布_连点两次只发一次`；取消不发请求；保存失败不调 `publish`。e2e：经公开页面验证 200、301、404、保存后仍旧、放弃后回到线上内容、字段错误两项。
+
+  删除与已删除（假时钟）：只有 `draft` 且 `post` 非空时有「删除草稿」；确认文案「删除这篇草稿？」含标题与「删掉后找不回来」，按钮「先不删」「删除草稿」；`删除草稿_取消排队与定时器且等在途保存后删除`；`删除草稿_成功后推进35秒没有任何写请求也不写备份`；成功后删备份、解除离开确认、`location.replace('/write')`；409 冲突显示「内容已在别处改过」且草稿仍在；`not_draft` 显示「已经发布过，不能删除」并刷新状态；网络失败显示「没确认删掉，请重试」，下一次操作前不自动保存。保存或发布得 `not_found`、`create` 得 `deleted`、载入 `not_found` 且有备份且无 `new=1`：停自动保存、保留备份、显示「这篇草稿已经删除」「另存为新草稿」「丢弃本机内容」，不自动重建；另存用新编号，成功后删旧备份。e2e：两个上下文走删除的四个场景与已删除的三个场景。Expected: FAIL。
+- [ ] **Step 2: GREEN。** 经控制器 `run` 串行：发布与下线先 `flush()`；放弃先取消待发的自动保存、不 `flush`，成功后用响应替换输入框并 `clearBackup`。删除中输入框 `readOnly`；按钮按样图用次要样式加 `--danger-text` 文字与 `--danger` 边框，位置在右侧卡片末尾。分两次提交：先发布与下线，后删除。
+- [ ] **Step 3: Verify。** `make check`；`make e2e E2E_ARGS="e2e/write-publish.spec.ts e2e/write-delete.spec.ts"`。勾 4.1、4.2、4.3，提交 `feat: publish from write page`、`feat: delete never-published drafts`。
 
 ### Task 8: 预览
 
@@ -176,7 +182,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 9: 手机、无障碍、体积与截图
 
 - OpenSpec tasks: 6.1
-- Proves: post-authoring / 写作页面的手机与无障碍
+- Proves: post-authoring / 手机上的操作条、写作页面的手机与无障碍
 
 **Files:**
 - Create: `apps/web/src/features/post-authoring/useKeyboardInset.ts`、`apps/web/e2e/write-quality.spec.ts`
@@ -185,7 +191,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 **Interfaces:**
 - `useKeyboardInset(): number`（`max(0, innerHeight - visualViewport.height - visualViewport.offsetTop)`）；编辑页 `export const viewport = { interactiveWidget: 'resizes-content' }`。
 
-- [ ] **Step 1: RED。** e2e：列表、编辑、预览、确认框、身份提示在 320px 无横向滚动；所有 `a, button, input, textarea` 包围盒 ≥44×44（正文内联链接除外）；320×400 焦点在正文时发布与保存按钮在视口内且不盖住正文框光标行；只用键盘走完 spec 场景，确认框关闭后焦点回原按钮；axe 浅深两色无 serious/critical。单元：inset 计算。Expected: FAIL。
+- [ ] **Step 1: RED。** e2e：列表、编辑、预览、确认框、身份提示在 320px 无横向滚动；所有 `a, button, input, textarea` 包围盒 ≥44×44（正文内联链接除外）；320×400 焦点在正文时发布与保存按钮在视口内且不盖住正文框光标行；375px 下保存状态与错误在两个按钮上方、两按钮并排，「删除草稿」「放弃修改」「下线」在正文下面且滚到底时不被操作条遮住，确认框居中；只用键盘走完 spec 场景，确认框关闭后焦点回原按钮；axe 浅深两色无 serious/critical。单元：inset 计算。Expected: FAIL。
 - [ ] **Step 2: GREEN。** <1024px 主操作条 `position: fixed; bottom: <inset>px`，页面留等高内边距与 `scroll-padding-bottom`；≥1024px 右侧卡片（宽 `--aside-width`）。
 - [ ] **Step 3: 记录。** 生产构建下量写作页首屏脚本与预览按需块的 gzip 合计，写入 verification.md。`SCREENSHOTS=1` 时把各屏 320px、375px、1280px 浅深色截图写到 `test-results/screenshots/`，发给主人；请主人在 iPhone 与 Android 真机走一遍中文输入与键盘弹出（本机联调或上线后），结果记入 Human Acceptance。图不提交。
 - [ ] **Step 4: Verify。** `make check`、`make e2e` 全部通过。勾 6.1，提交 `feat: make write pages usable on phones`。
@@ -203,5 +209,6 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 3.3 | 6 |
 | 4.1 | 7 |
 | 4.2 | 7 |
+| 4.3 | 7 |
 | 5.1 | 8 |
 | 6.1 | 9 |
