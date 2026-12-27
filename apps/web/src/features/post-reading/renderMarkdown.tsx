@@ -19,11 +19,14 @@ type Node = Root | Root['children'][number]
 type Element = Extract<Node, { type: 'element' }>
 
 // GitHub's allow list, only ever tightened. The id/name clobber prefix stays on.
+// No `source srcset`: only its first candidate would be checked for `javascript:`.
+const PREFIX = 'user-content-'
 const schema = {
   ...defaultSchema,
+  clobberPrefix: PREFIX,
   // Drop the content too, otherwise a stylesheet shows up as page text.
   strip: ['script', 'style'],
-  protocols: { ...defaultSchema.protocols, srcSet: ['http', 'https'] },
+  attributes: { ...defaultSchema.attributes, source: [] },
 }
 
 function elements(node: Node): Element[] {
@@ -49,13 +52,17 @@ function demoteHeadings() {
   }
 }
 
-/** Lazy images, and a screen reader name for task list checkboxes. */
+/** Lazy images, names for task list checkboxes, and decoded footnote ids. */
 function annotate() {
   return (tree: Root) => {
     for (const el of elements(tree)) {
       if (el.tagName === 'img') el.properties.loading = 'lazy'
       if (el.tagName === 'input')
         el.properties.ariaLabel = el.properties.checked ? '已完成' : '未完成'
+      // Footnote ids arrive percent-encoded; store them decoded, like every other id.
+      const { id } = el.properties
+      if (typeof id === 'string' && id.startsWith(`${PREFIX}footnote-`))
+        el.properties.id = decodeFragment(id)
     }
   }
 }
@@ -68,24 +75,40 @@ function decodeFragment(value: string): string {
   }
 }
 
+/** Slugs for headings, then every heading id made non-empty and unique on the page. */
+function headingIds() {
+  const slug = rehypeSlug({ prefix: PREFIX })
+  // A heading with no letters or digits slugs to nothing, or to the counter alone.
+  const empty = new RegExp(`^${PREFIX}(-\\d+)?$`)
+  return (tree: Root) => {
+    const all = elements(tree)
+    const headings = all.filter((el) => /^h[1-6]$/.test(el.tagName))
+    const authored = headings.filter((el) => el.properties.id !== undefined)
+    const taken = new Set(all.filter((el) => !headings.includes(el)).map((el) => el.properties.id))
+    slug(tree)
+    // Ids written by the author (and the footnote label) keep their name ahead of slugs.
+    for (const el of new Set([...authored, ...headings])) {
+      let base = String(el.properties.id)
+      if (empty.test(base)) base = `${PREFIX}section`
+      let id = base
+      for (let n = 1; taken.has(id); n++) id = `${base}-${n}`
+      taken.add(id)
+      el.properties.id = id
+    }
+  }
+}
+
 /** Sanitising prefixes ids and names but not the links to them; point those links at the new ids. */
 function repairAnchors() {
   return (tree: Root) => {
     const all = elements(tree)
-    // Footnote ids arrive percent-encoded; store them decoded, like every other id.
-    for (const el of all) {
-      const { id } = el.properties
-      if (typeof id === 'string' && id.startsWith(`${schema.clobberPrefix}footnote-`)) {
-        el.properties.id = decodeFragment(id)
-      }
-    }
     const targets = new Set(all.flatMap((el) => [el.properties.id, el.properties.name]))
     for (const el of all) {
       const href = el.properties.href
       if (el.tagName !== 'a' || typeof href !== 'string' || !href.startsWith('#')) continue
       const id = decodeFragment(href.slice(1))
-      if (!targets.has(id) && targets.has(schema.clobberPrefix + id)) {
-        el.properties.href = `#${schema.clobberPrefix}${href.slice(1)}`
+      if (!targets.has(id) && targets.has(PREFIX + id)) {
+        el.properties.href = `#${PREFIX}${href.slice(1)}`
       }
     }
   }
@@ -106,7 +129,7 @@ const processor = unified()
   .use(rehypeSanitize, schema)
   .use(demoteHeadings)
   .use(annotate)
-  .use(rehypeSlug)
+  .use(headingIds)
   .use(repairAnchors)
   .use(rehypeHighlight)
 
@@ -115,8 +138,7 @@ function tableOfContents(tree: Root): TocItem[] {
     const { id } = el.properties
     const depth = el.tagName === 'h2' ? 2 : el.tagName === 'h3' ? 3 : null
     // The footnote section's own heading is not part of the article outline.
-    if (!depth || typeof id !== 'string' || id === `${schema.clobberPrefix}footnote-label`)
-      return []
+    if (!depth || typeof id !== 'string' || id === `${PREFIX}footnote-label`) return []
     return [{ id, text: textOf(el), depth }]
   })
 }

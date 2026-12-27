@@ -91,6 +91,22 @@ describe('Markdown 呈现', () => {
     expect(toc.map((item) => item.id)).toEqual(ids)
   })
 
+  it.each([
+    ['纯标点与表情的标题', '## !!!\n\n## 🎉\n\n## !!!'],
+    ['原始 HTML 已占用同名 id', '<p id="x">占位</p>\n\n## user-content-x\n\n## x'],
+    ['原始 HTML 标题之间同名', '<h2 id="y">甲</h2>\n\n<h2 id="y">乙</h2>\n\n## y'],
+    ['与页面自身及框架的 id 同名', '## main\n\n## \\_\\_next\\_f'],
+    ['与脚注 id 同名', '## footnote-label\n\n## footnote-fn-1\n\n文[^1]\n\n[^1]: 注'],
+  ])('Markdown 呈现：标题锚点非空、唯一且带前缀（%s）', async (_, source) => {
+    const { container, toc } = await renderPost(source)
+    const all = Array.from(container.querySelectorAll('[id]'), (el) => el.id)
+    expect(new Set(all).size).toBe(all.length)
+    expect(all.filter((id) => !/^user-content-./.test(id))).toEqual([])
+    const headings = Array.from(container.querySelectorAll('h2:not(.sr-only)'), (h) => h.id)
+    expect(toc.map((item) => item.id)).toEqual(headings)
+    expect(brokenAnchors(container)).toEqual([])
+  })
+
   it('Markdown 呈现：脚注引用与返回链接都指向存在的 id，脚注标题不进目录', async () => {
     const { container, toc } = await renderPost(
       '## footnote-label\n\n## fn-1\n\n正文[^1]，再引[^1]，中文[^注]。\n\n[^1]: 说明\n[^注]: 中文说明',
@@ -113,7 +129,7 @@ describe('Markdown 呈现', () => {
     )
     expect(brokenAnchors(container)).toEqual([])
     expect(screen.getByRole('link', { name: '到标题' }).getAttribute('href')).toBe(
-      `#${encodeURIComponent('小节')}`,
+      `#user-content-${encodeURIComponent('小节')}`,
     )
     expect(screen.getByRole('link', { name: '到锚点' }).getAttribute('href')).toBe(
       '#user-content-top',
@@ -196,6 +212,7 @@ describe('展示前消毒', () => {
         '<img src="data:image/svg+xml;base64,PHN2Zz4=" alt="辛">',
         '<picture><source srcset="javascript:alert(1)"><img src="/a.png" alt="壬"></picture>',
         '<blockquote cite="javascript:alert(1)">癸</blockquote>',
+        '<picture><source srcset="/a.png 1x, javascript:alert(1) 2x"><img src="/a.png" alt="丑"></picture>',
         '<javascript:alert(1)>',
         '脚注[^a]\n\n[^a]: [子](javascript:alert(1))',
       ].join('\n\n'),
@@ -210,6 +227,12 @@ describe('展示前消毒', () => {
     expect(container.querySelector('p')!.id).toBe('user-content-location')
     expect(container.querySelector('a')!.getAttribute('name')).toBe('user-content-cookie')
     expect(container.querySelector('h2')!.id).toBe('user-content-body')
+  })
+
+  it('危险内容被去掉：段落中间的 style', async () => {
+    const { container } = await renderPost('前<style>body { display: none }</style>后')
+    expect(container.querySelector('style')).toBeNull()
+    expect(container.textContent).toBe('前后')
   })
 
   it('安全的 HTML 保留：details 与 summary', async () => {
