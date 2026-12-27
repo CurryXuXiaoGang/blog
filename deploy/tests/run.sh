@@ -1608,6 +1608,19 @@ _assert_web_only_rollback
 assert_not_called ecr "describe-images --repository-name curryxu-blog-api"
 end_case
 
+# 基础栈第 3~5 次 describe-stacks 依次是带后端回滚要读的三个输出
+for _missing31 in 3:ApiLogGroupName 4:DbHost 5:DbSecretArn; do
+  begin_case "可回滚到仓库中保留的任一版本__回滚到上一个版本（基础栈输出 ${_missing31#*:} 缺失时不改线上）"
+  _setup_rollback_responses "yes" "prev-sha1"
+  set_resp "cloudformation__describe_stacks__curryxu-blog-base.${_missing31%:*}" "None"
+  _make_deploy_env "$_CASE_DIR"
+  _run_rollback "prev-sha1"
+  assert_exit "$rc" 1
+  assert_contains "$output" "输出 ${_missing31#*:}"
+  assert_not_called cloudformation deploy
+  end_case
+done
+
 # ================================================================
 # 用例 32：可回滚到仓库中保留的任一版本 / 目标版本不存在
 # ================================================================
