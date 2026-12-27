@@ -23,7 +23,7 @@
 - [x] 5.4 `deploy.yml` 触发路径、干净检查与镜像标签 dirty 判断算上后端（Req: 发布时新版本通过健康检查才接收流量，失败时保持旧版本；Verify: 工作流断言与脚本测试）
 
 ## 6. 文档
-- [ ] 6.1 更新 deploy/README.md（上线步骤、回滚、费用、删除顺序、权限）与 arch.md §1、§8 的现状说明（Req: 可回滚到仓库中保留的任一版本；Verify: `make check`，README 用例通过）
+- [x] 6.1 更新 deploy/README.md（上线步骤、回滚、费用、删除顺序、权限）与 arch.md §1、§8 的现状说明（Req: 可回滚到仓库中保留的任一版本；Verify: `make check`，README 用例通过）
 
 ## Workflow follow-up
 - 合并后、批准发布前：主人在更新过的 main 上运行 `deploy/deploy.sh infra` 与 `deploy/deploy.sh ci-role`，再批准 `production`
