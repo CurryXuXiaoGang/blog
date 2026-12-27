@@ -129,7 +129,7 @@
 - **THEN** 状态码 404
 
 ### Requirement: 文章读取失败
-读不到文章数据时，文章页 MUST 返回状态码 503，显示「文章暂时读不出来，请稍后重试」与「重试」链接，MUST NOT 显示「页面不存在」。
+读不到文章数据时，文章页 MUST 返回状态码 503，显示「文章暂时读不出来，请稍后重试」与「重试」链接，MUST NOT 显示「页面不存在」。地址检查已经通过、页面随后再次读取才失败时，MAY 返回状态码 200，但 MUST 显示同样的提示与「重试」链接，并声明不被收录（协调者建议，2026-12-28，待 owner 在 G2 确认）。
 
 #### Scenario: 接口不可用
 - **GIVEN** 文章接口不可用
@@ -140,6 +140,11 @@
 - **GIVEN** 读者停在上述页面，接口已恢复
 - **WHEN** 点击「重试」
 - **THEN** 状态码 200，显示文章
+
+#### Scenario: 地址检查通过后读取失败
+- **GIVEN** 地址检查读到了文章，页面随后的读取失败
+- **WHEN** 读者访问 /posts/a/
+- **THEN** 页面显示上述提示与「重试」链接，并声明不被收录
 
 ### Requirement: 公开文章详情接口
 GET /api/v1/posts/slug MUST 匿名返回已发布文章的 slug、title、summary、coverImageUrl、url、publishedAt、updatedAt、readingMinutes、bodyMarkdown、previous、next（含 slug 与 title，或 null）。历史 slug 返回 301 指向当前 slug 的接口地址；其余返回 404 的 problem+json。200 与 301 带 Cache-Control: no-cache，200 带 ETag 并支持 304。

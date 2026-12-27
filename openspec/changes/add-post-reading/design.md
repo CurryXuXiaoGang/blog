@@ -24,7 +24,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 **D4 公开接口与缓存。** `GET /api/v1/posts`、`GET /api/v1/posts/{slug}`。响应模型用 camelCase。ETag 为响应正文的 SHA-256；`If-None-Match` 比较忽略 `W/`。200 与旧 slug 的 301 带 `Cache-Control: no-cache`，404 带 `no-store`。详情的旧 slug 返回 301（相对 `Location`）。`previous` 是更早一篇、`next` 是更新一篇，排序键 `(published_at, id)`。——备选：`max-age=300`（见 D16）；`no-store`（没有 304）——理由：BR-1 立即生效——来源：Agent 自定（协调）：两个接口、ETag、problem+json；具体头值与 301 为 Agent 自定——依据：arch.md §3 接口约定。
 
-**D5 跨站读取只放行列表接口，来源可配置。** 列表路由里判断请求的 `Origin` 与配置项 `CORS_ALLOW_ORIGIN` 完全相等时加 `Access-Control-Allow-Origin`（200 与 304），所有响应带 `Vary: Origin`；不带凭证、不处理预检。——备选：CORS 中间件（会放开全部接口）；curryxu 服务端代取（要改对方后端）；来源写死在代码里（本地联调用不了）——**偏离基线：arch.md §7「只允许本站域名」**——来源：Agent 自定（协调）：只放行 curryxu.com、可配置、不用 `*`、不带凭证；只在列表路由判断为 Agent 自定——依据：arch.md §4、§7；人确认（owner 2026-12-27）：允许 curryxu.com 读文章列表。
+**D5 跨站读取只放行列表接口，来源可配置。** 列表路由里判断请求的 `Origin` 与配置项 `CORS_ALLOW_ORIGIN` 完全相等时加 `Access-Control-Allow-Origin`（200 与 304），200 与 304 带 `Vary: Origin`；不带凭证、不处理预检。——备选：CORS 中间件（会放开全部接口）；curryxu 服务端代取（要改对方后端）；来源写死在代码里（本地联调用不了）——**偏离基线：arch.md §7「只允许本站域名」**——来源：Agent 自定（协调）：只放行 curryxu.com、可配置、不用 `*`、不带凭证；只在列表路由判断为 Agent 自定——依据：arch.md §4、§7；人确认（owner 2026-12-27）：允许 curryxu.com 读文章列表。
 
 公开约定（curryxu 仓库按此实现）：
 - 浏览器打开首页时请求 `GET https://blog.curryxu.com/api/v1/posts?page_size=3`，地址不带结尾斜杠；`credentials: 'omit'`；不加任何自定义请求头（含 `If-None-Match`，否则触发预检而失败；浏览器缓存自己发起的校验不受影响）。
@@ -128,6 +128,12 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 - 文章页：浏览器标题就是文章标题；目录两份都在正文之前（宽屏靠网格放右侧，键盘先经过目录）；脚注区标题视觉隐藏。
 - 手机触控高度：复制按钮、目录、分页、重试、列表标题、上下篇链接在小于 1024px 时高度至少 44px（design.md §7）。
 
+**D23 verify 之前的收尾。**——来源：协调者决定，2026-12-28，见待办 79。
+- 读取失败留日志：proxy 回 503、首页读列表失败、文章页第二次读取失败时各记一条 `warn`（`lib/logging`）。只记事件名、页面、原因（状态码或异常类名）、通过校验的 slug；不记 Cookie、请求头、查询串、响应正文；404 不记。
+- 手机上首页列表：标题链接改用上下内边距凑够 44px（不再用 `min-height`），同时减小条目上下内边距与摘要上边距，一行与两行标题的间距一致。
+- 任务列表的复选框与正文左对齐；嵌套的任务列表仍缩进。
+- 页面第二次读取失败时保留两次读取的做法，加 robots `noindex`（`post-reading` / 文章读取失败；该规格补充：协调者建议，2026-12-28，待 owner 在 G2 确认）。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
@@ -159,8 +165,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 ## Risks / Trade-offs
 
-- [proxy 查到文章、页面二次取数失败时回 200 带读取失败提示，规格要求 503] → D6 两次取数固有，时间窗很小；G2 知悉。
-- [详情以外的 400、405 错误响应不带 `Vary: Origin`，D5 写「所有响应」] → 这些响应没有放行头，也没有共享缓存；未改。
+- [proxy 查到文章、页面二次取数失败时回 200 带读取失败提示，而不是 503] → D6 两次取数固有，时间窗很小；页面加 `noindex`，规格已补场景（D23），待 owner 在 G2 确认。
 - [库只保证每篇至多一个当前 slug，规格要求恰有一个] → 本期没有写入入口；写作后台负责保证。
 - [正文嵌套极深时渲染抛错；阅读时长在个别写法下少算、大量未闭合注释时变慢] → 只有作者能写正文；写作后台开放写入前处理。
 - [文章页本期无法线上验收] → 本地 e2e 加截图；写作后台上线后补验收（写入 Workflow follow-up）。
