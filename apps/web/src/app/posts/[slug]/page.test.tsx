@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react'
+import { NextRequest } from 'next/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getPost } from '@/lib/api-client'
+import { proxy } from '@/proxy'
 import PostPage, { generateMetadata } from './page'
 
 vi.mock('@/lib/api-client', () => ({ getPost: vi.fn() }))
@@ -33,13 +35,31 @@ describe('文章读取失败', () => {
     expect(screen.getByText('文章暂时读不出来，请稍后重试')).toBeTruthy()
     expect(screen.getByRole('link', { name: '重试' }).getAttribute('href')).toBe(href)
   })
+
+  it('文章读取失败 / 地址检查通过后页面读取失败：有提示与「重试」，不被收录', async () => {
+    const answer = (status: number, data?: object) =>
+      ({ data, response: new Response(null, { status }) }) as never
+    vi.mocked(getPost)
+      .mockResolvedValueOnce(answer(200, { title: '乙' }))
+      .mockResolvedValue(answer(500))
+
+    const passed = await proxy(new NextRequest('http://blog.example.test/posts/a/'))
+    expect(passed.headers.get('x-middleware-next')).toBe('1')
+
+    expect((await generateMetadata(props())).robots).toMatchObject({ index: false })
+    render(await PostPage(props()))
+    expect(screen.getByText('文章暂时读不出来，请稍后重试')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '重试' }).getAttribute('href')).toBe('/posts/a/')
+  })
 })
 
 describe('文章页内容', () => {
   it('文章页内容 / 浏览器标题含文章标题', async () => {
     apiAnswers(200, { title: '乙' })
 
-    expect((await generateMetadata(props())).title).toContain('乙')
+    const metadata = await generateMetadata(props())
+    expect(metadata.title).toContain('乙')
+    expect(metadata.robots).toBeUndefined()
     expect(getPost).toHaveBeenCalledWith(
       expect.objectContaining({ path: { slug: 'a' }, redirect: 'manual', cache: 'no-store' }),
     )

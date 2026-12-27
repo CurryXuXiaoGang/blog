@@ -18,8 +18,9 @@ const load = cache((slug: string) =>
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { data } = await load((await params).slug)
-  // Without an article the site title from the layout stays.
-  return data ? { title: data.title } : {}
+  // Without an article the site title from the layout stays, and nothing is to be indexed: this
+  // read can fail after the proxy's one succeeded, and then the status is already 200.
+  return data ? { title: data.title } : { robots: { index: false } }
 }
 
 export default async function PostPage({ params, searchParams }: Props) {
