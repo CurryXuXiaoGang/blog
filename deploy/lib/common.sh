@@ -278,9 +278,9 @@ lookup_shared_alb() {
 
 # ---------------------------------------------------------------- 镜像标签
 
-# 只覆盖进入镜像的路径（apps/web）：其他路径（docs/、deploy/ 等）的改动
+# 只覆盖进入镜像的路径（apps/web、apps/api）：其他路径（docs/、deploy/ 等）的改动
 # 不会让标签带 dirty 后缀，确保不相关的修改不触发重新构建。
-_IMAGE_INPUT_DIR="apps/web"
+_IMAGE_INPUT_DIR=(apps/web apps/api)
 
 # 干净的工作区：git 短 SHA。工作区有改动且涉及 _IMAGE_INPUT_DIR：<sha>-dirty-<哈希>；
 # 仅非镜像路径有改动：仍返回 <sha>（与哈希为空等价）。
@@ -295,9 +295,9 @@ compute_image_tag() {
   fi
   hash="$(
     {
-      git -C "$REPO_ROOT" status --porcelain -- "$_IMAGE_INPUT_DIR"
-      git -C "$REPO_ROOT" diff HEAD -- "$_IMAGE_INPUT_DIR"
-      git -C "$REPO_ROOT" ls-files -o --exclude-standard -z -- "$_IMAGE_INPUT_DIR" \
+      git -C "$REPO_ROOT" status --porcelain -- "${_IMAGE_INPUT_DIR[@]}"
+      git -C "$REPO_ROOT" diff HEAD -- "${_IMAGE_INPUT_DIR[@]}"
+      git -C "$REPO_ROOT" ls-files -o --exclude-standard -z -- "${_IMAGE_INPUT_DIR[@]}" \
         | (cd "$REPO_ROOT" && xargs -0 cat 2>/dev/null) || true
     } | shasum -a 256 | cut -c1-8
   )"

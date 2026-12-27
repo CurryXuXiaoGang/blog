@@ -1538,6 +1538,35 @@ fi
 end_case
 
 # ================================================================
+# 用例 30c：（支撑）脏工作区标签 / 只改 apps/api 时带 -dirty-<哈希>
+# ================================================================
+begin_case "（支撑）脏工作区标签 / 只改 apps/api 时带 -dirty-<哈希>"
+
+git_dir="${_CASE_DIR}/repo"
+_make_git_repo "$git_dir"
+mkdir -p "${git_dir}/apps/api"
+printf 'app = None\n' > "${git_dir}/apps/api/main.py"
+git -C "$git_dir" add apps/api
+git -C "$git_dir" commit -q -m "api"
+_sha="$(git -C "$git_dir" rev-parse --short=8 HEAD)"
+printf 'changed\n' >> "${git_dir}/apps/api/main.py"
+
+_setup_release_responses "no" "no" "no" "$_sha"
+_make_deploy_env "$_CASE_DIR"
+
+rc=0
+PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/release.sh" >/dev/null 2>&1 || rc=$?
+
+assert_exit "$rc" 0
+assert_called cloudformation deploy "WebImageTag=${_sha}-dirty-"
+
+end_case
+
+# ================================================================
 # 用例 31：可回滚到仓库中保留的任一版本 / 回滚到上一个版本
 # ================================================================
 # 跑 rollback.sh <标签>，结果放 output / rc
@@ -1684,7 +1713,7 @@ end_case
 
 # ================================================================
 # 辅助：设置一套健康的 smoke 响应文件（fake curl 专用目录）
-# _setup_smoke_responses <curl_dir> [healthz_status] [hsts_value] [login_status] [home_body]
+# _setup_smoke_responses <curl_dir> [healthz_status] [hsts_value] [login_status] [home_body] [readyz_status]
 # ================================================================
 _setup_smoke_responses() {
   local _cdir="$1"
@@ -1692,6 +1721,7 @@ _setup_smoke_responses() {
   local _hsts_val="${3:-max-age=31536000}"
   local _login_status="${4:-404}"
   local _home_body="${5:-<a href=\"https://curryxu.com/account\">账号</a>}"
+  local _readyz_status="${6:-200}"
   mkdir -p "$_cdir"
 
   # 1. healthz（DNS 探测 + healthz 检查共用同一响应文件）
@@ -1708,6 +1738,9 @@ _setup_smoke_responses() {
 
   # 4. login-gone（/login → 404）
   printf '%s\n' "$_login_status" > "${_cdir}/https__blog_curryxu_com_login"
+
+  # 5. api-readyz（/api/readyz → 200）
+  printf '%s\n' "$_readyz_status" > "${_cdir}/https__blog_curryxu_com_api_readyz"
 }
 
 # ================================================================
@@ -1816,8 +1849,8 @@ output="$(PATH="$(_run_path)" \
 assert_exit "$rc" 0
 _pass_count="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
 _fail_count="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
-if [ "$_pass_count" -ne 6 ]; then
-  _fail "期望 6 项通过，实际 ${_pass_count}；输出：${output}"
+if [ "$_pass_count" -ne 7 ]; then
+  _fail "期望 7 项通过，实际 ${_pass_count}；输出：${output}"
 fi
 if [ "$_fail_count" -ne 0 ]; then
   _fail "期望 0 项失败，实际 ${_fail_count}；输出：${output}"
@@ -1843,10 +1876,34 @@ if [ "$rc" -eq 0 ]; then
 fi
 assert_contains "$output" "healthz"
 assert_contains "$output" "503"
-# 其余 5 项仍应报告
+# 其余 6 项仍应报告
 _pass_count37="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
-if [ "$_pass_count37" -ne 5 ]; then
-  _fail "期望其余 5 项通过，实际 ${_pass_count37}；输出：${output}"
+if [ "$_pass_count37" -ne 6 ]; then
+  _fail "期望其余 6 项通过，实际 ${_pass_count37}；输出：${output}"
+fi
+
+end_case
+
+# ================================================================
+# 用例 37a：发布后自动冒烟检查 / 后端未就绪时冒烟失败
+# ================================================================
+begin_case "发布后自动冒烟检查__后端未就绪时冒烟失败"
+
+_curl_dir37a="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir37a" "200" "max-age=31536000" "404" "" "503"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir37a" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "/api/readyz=503 时 smoke 应以非 0 退出，实际退出码 0；输出：${output}"
+fi
+assert_contains "$output" "失败 api-readyz：HTTP 503"
+_pass_count37a="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
+if [ "$_pass_count37a" -ne 6 ]; then
+  _fail "期望其余 6 项通过，实际 ${_pass_count37a}；输出：${output}"
 fi
 
 end_case
@@ -2048,8 +2105,8 @@ assert_exit "$rc" 0
 assert_contains "$output" "通过 http-redirect"
 _pass_count42a="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
 _fail_count42a="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
-if [ "$_pass_count42a" -ne 6 ]; then
-  _fail "期望 6 项通过，实际 ${_pass_count42a}；输出：${output}"
+if [ "$_pass_count42a" -ne 7 ]; then
+  _fail "期望 7 项通过，实际 ${_pass_count42a}；输出：${output}"
 fi
 if [ "$_fail_count42a" -ne 0 ]; then
   _fail "期望 0 项失败，实际 ${_fail_count42a}；输出：${output}"
@@ -2094,8 +2151,8 @@ for _loc42b in \
     _fail "Location=「${_loc42b}」时输出没有原样显示实际 Location；输出：${output}"
   fi
   _pass_count42b="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
-  if [ "$_pass_count42b" -ne 5 ]; then
-    _fail "Location=「${_loc42b}」时期望其余 5 项通过，实际 ${_pass_count42b}；输出：${output}"
+  if [ "$_pass_count42b" -ne 6 ]; then
+    _fail "Location=「${_loc42b}」时期望其余 6 项通过，实际 ${_pass_count42b}；输出：${output}"
   fi
 done
 
