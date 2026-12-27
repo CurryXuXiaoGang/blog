@@ -95,7 +95,7 @@
 | `POST /posts/{id}/unpublish` | `{version}` | 200 `AdminPost` |
 | `POST /posts/{id}/discard` | `{version}` | 200 `AdminPost` |
 
-`AdminPost`：`id, status(draft|published|unpublished), version, slug, title, summary, bodyMarkdown, hasUnpublishedChanges, publishedAt|null, publicUpdatedAt|null, publicSlug|null, publicUrl|null(仅已发布), createdAt, savedAt`。列表条目是它去掉 `bodyMarkdown`。时间为 ISO 8601 UTC，展示按 `Asia/Shanghai`。长度按码点计（JS 用 `[...s].length`）。
+`AdminPost`：`id, status(draft|published|unpublished), version, slug, title, summary, bodyMarkdown, hasUnpublishedChanges, publishedAt|null, publicUpdatedAt|null, publicSlug|null, publicUrl|null(仅已发布), createdAt, savedAt, readingMinutes`。列表条目是它去掉 `bodyMarkdown` 与 `readingMinutes`。`readingMinutes` 是对当前编辑内容的正文调用 `add-post-reading` 的同一个函数（不另写一份，不入库），页面预览直接显示「约 N 分钟读完」，与发布后一致。时间为 ISO 8601 UTC，展示按 `Asia/Shanghai`。长度按码点计（JS 用 `[...s].length`）。
 
 | 页面按钮 | 调用 | 读者看到 |
 |---|---|---|

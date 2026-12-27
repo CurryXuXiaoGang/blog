@@ -50,7 +50,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 - [ ] **Step 1: 核对前置，任一不符就停下用 `/openspec-update-change` 修订。** 先把 main 合入本分支，然后确认：
   - `add-backend-runtime`、`add-post-reading` 已归档：`ls openspec/changes/archive` 含两者，`openspec/specs/post-content/spec.md` 存在且三条需求名与本 change 的 MODIFIED 一致（场景有出入则以主规格为底重写 delta）。
-  - `apps/api/app/content/{models,repositories,services,schemas,routers}.py`、`Post`、`PostSlug`、`Settings.public_site_url`、`apps/web/src/proxy.ts`、生成客户端 `listPosts` 存在；alembic head 为 0006。
+  - `apps/api/app/content/{models,repositories,services,schemas,routers}.py`、`Post`、`PostSlug`、`services.reading_minutes(markdown: str) -> int`、`Settings.public_site_url`、`apps/web/src/proxy.ts`、生成客户端 `listPosts` 存在；alembic head 为 0006。
   - `deploy/cfn/app.yaml` 有 api 容器及其 `Secrets`（`DB_PASSWORD`）；`deploy/release.sh`、`rollback.sh` 读 `base` 输出当栈参数；`base.yaml` 有 `ExecutionRole`。
 - [ ] **Step 2: RED。** `test_工作稿可以只有部分字段`（只给 id → 其余为 `''`、version 1）；`test_迁移回填已有文章`（升到 0006，插 1 篇 published 加当前与历史 slug，升 head → 工作稿 1 行，id、当前 slug、标题、摘要、正文相同）。Run: `cd apps/api && uv run pytest tests/integration/test_working_copy_schema.py`，Expected: FAIL（无此模型）。
 - [ ] **Step 3: GREEN。** 模型加迁移；回填用 `INSERT … SELECT` 联 `post_slugs.is_current`；`downgrade` 删表。
@@ -105,8 +105,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Modify: `apps/api/app/content/admin_router.py`
 
 **Interfaces:**
-- Produces: `PostInput(slug, title, summary, body_markdown: str = "")`（camelCase、`extra="forbid"`）；`AdminPostSummary` 与 `AdminPost(AdminPostSummary)` 加 `body_markdown`，字段见 design「接口约定」；`AdminPostPage(items, page, page_size, total)`；路由名 `list_admin_posts`、`create_admin_post`、`get_admin_post`；`AdminService.to_admin_post(copy, post | None, public_slug | None) -> AdminPost`。
-- [ ] **Step 1: RED。** `test_只有标题的草稿`（201、`draft`、version 1、`publishedAt`/`publicUpdatedAt`/`publicSlug`/`publicUrl` 为 null、`hasUnpublishedChanges` false）；`test_空列表`；`test_不存在的文章`（404 `not_found`）；按 `savedAt` 倒序、`page_size=51` → 400、条目无 `bodyMarkdown`。Expected: FAIL。
+- Produces: `PostInput(slug, title, summary, body_markdown: str = "")`（camelCase、`extra="forbid"`）；`AdminPostSummary` 与 `AdminPost(AdminPostSummary)` 加 `body_markdown`、`reading_minutes: int`（列表条目不带），字段见 design「接口约定」；`reading_minutes` 由 `to_admin_post` 对工作稿正文调用现有的 `services.reading_minutes` 得出，保存、发布、下线、放弃都经它返回；`AdminPostPage(items, page, page_size, total)`；路由名 `list_admin_posts`、`create_admin_post`、`get_admin_post`；`AdminService.to_admin_post(copy, post | None, public_slug | None) -> AdminPost`。
+- [ ] **Step 1: RED。** `test_只有标题的草稿`（201、`draft`、version 1、`publishedAt`/`publicUpdatedAt`/`publicSlug`/`publicUrl` 为 null、`hasUnpublishedChanges` false）；`test_空列表`；`test_不存在的文章`（404 `not_found`）；按 `savedAt` 倒序、`page_size=51` → 400、条目无 `bodyMarkdown` 与 `readingMinutes`；`test_空正文的阅读时长`（新建与读取都是 1）；读取 600 汉字加 200 英文单词的工作稿得 3。Expected: FAIL。
 - [ ] **Step 2: GREEN。** `id = uuid4()`；状态取 `posts.status`，无行为 `draft`；`hasUnpublishedChanges`：有 `posts` 行且（`title/summary/slug` 去首尾空白后或 `body_markdown` 原文与线上不同）；`publicUrl` 仅 published：`public_site_url + "/posts/" + slug + "/"`。
 - [ ] **Step 3: Verify。** `make check`。勾 2.1，提交。
 
@@ -137,7 +137,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 **Interfaces:**
 - Consumes: `lock_working_copy`、`check_version`、`ValidationFailed`。
 - Produces: `VersionInput(version: int)`；`service.publish(post_id, version) -> AdminPost`；`repository.set_current_slug(post_id, slug)`、`repository.update_post(post_id, *, touch_updated_at: bool, **values)`；路由名 `publish_admin_post`。
-- [ ] **Step 1: RED。** 三个 Requirement 与「更新时间」的 Scenario，经公开接口断言 200、301、404 与时间；Review Focus 2、4、5；已发布且无变化的发布返回 200、版本与更新时间不变；缺字段时 `errors` 一次列全。「下线后再发布」与下线场景先直接改库造数据。Expected: FAIL（404）。
+- [ ] **Step 1: RED。** 三个 Requirement 与「更新时间」的 Scenario，经公开接口断言 200、301、404 与时间；Review Focus 2、4、5；`test_阅读时长按编辑中的正文计算`（线上 10 汉字，保存长正文后 admin 响应为 3、公开详情仍为 1，发布后公开详情为 3）；已发布且无变化的发布返回 200、版本与更新时间不变；缺字段时 `errors` 一次列全。「下线后再发布」与下线场景先直接改库造数据。Expected: FAIL（404）。
 - [ ] **Step 2: GREEN。** 事务内：锁 → 版本 → 校验（`title/summary/slug` 去空白后非空，slug 匹配规则；正文 `strip()` 非空但原样写入）→ 地址归属别的文章则 `slug_taken` → 无 `posts` 行则插入（`id` 同工作稿，`published_at = updated_at = func.now()`）；有则用 Core `update()`，内容或地址无变化时显式 `updated_at=Post.updated_at` 压住 `onupdate` → 换 slug：旧行 `is_current=False` 先 flush，再插入或启用 → 工作稿 `version + 1`。slug 主键 `IntegrityError` 回滚后同样转 `slug_taken`。
 - [ ] **Step 3: Verify。** `make check`。勾 3.1，提交。
 
