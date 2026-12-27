@@ -38,8 +38,11 @@ def test_阅读时长__链接与图片地址和HTML标签不计(noise: str) -> N
         ("见 https://example.com" + "汉" * 799, 2),
         # three numbers push 800 characters just past two minutes
         ("1 < 2 " + "汉" * 800 + " 3 > 2", 3),
+        # "<n" and "<b" look like the start of a tag; a much later ">" must not close it
+        ("当 i<n 时\n" + "汉" * 2000 + "\n\n> 引用", 6),
+        ("`a<b`" + "汉" * 2000 + "x -> y", 6),
     ],
-    ids=["text-after-url", "less-than-sign"],
+    ids=["text-after-url", "less-than-sign", "blockquote-after-less-than", "arrow-after-code"],
 )
 def test_阅读时长__地址和尖括号不吞掉正文(body: str, minutes: int) -> None:
     assert reading_minutes(body) == minutes

@@ -15,8 +15,15 @@ _HAN = re.compile(r"[\u4e00-\u9fff]")
 _WORD = re.compile(r"[A-Za-z0-9]+")
 # the "](address)" of a link or image; the address may hold one level of parentheses
 _LINK_TARGET = re.compile(r"\]\((?:[^()]|\([^()]*\))*\)")
-# a tag or autolink: "<" followed by a space or digit is ordinary text
-_TAG = re.compile(r"</?[A-Za-z!][^<>]*>")
+# real HTML only, so that the "<" of "i<n" cannot reach a ">" further down the text:
+# a tag name with well-formed ASCII attributes, a comment, or a <scheme:...> autolink
+_ATTRIBUTE = r"""\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?"""
+_TAG = re.compile(
+    rf"<[A-Za-z][A-Za-z0-9-]*(?:{_ATTRIBUTE})*\s*/?>"
+    r"|</[A-Za-z][A-Za-z0-9-]*\s*>"
+    r"|<!--(?s:.*?)-->"
+    r"|<[A-Za-z][A-Za-z0-9+.-]+:[^\s<>]*>"
+)
 # ASCII only, so that Chinese text written right after an address still counts
 _URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
 _SLUG = re.compile(r"[a-z0-9-]{1,100}")
