@@ -72,6 +72,12 @@ Resources:
             - '${RepositoryUri}:${WebImageTag}'
             - RepositoryUri: !ImportValue curryxu-blog-base-WebRepositoryUri
           Essential: true
+          # 负载均衡只检查站点：后端健康后才启动站点，新任务因此在两者都健康后才接流量
+          DependsOn: !If
+            - HasApi
+            - - ContainerName: api
+                Condition: HEALTHY
+            - !Ref 'AWS::NoValue'
           StopTimeout: 30
           PortMappings:
             - ContainerPort: 3000
@@ -152,7 +158,8 @@ Resources:
       TaskDefinition: !Ref WebTaskDefinition
       LaunchType: FARGATE
       DesiredCount: !Ref WebDesiredCount
-      HealthCheckGracePeriodSeconds: 90
+      # 站点要等后端首次健康检查通过才启动，宽限期要盖住这段等待（算法见 change add-backend-runtime 的 design.md）
+      HealthCheckGracePeriodSeconds: 180
       DeploymentConfiguration:
         MinimumHealthyPercent: 100
         MaximumPercent: 200

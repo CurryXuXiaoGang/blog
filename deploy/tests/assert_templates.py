@@ -605,8 +605,8 @@ def test_app_circuit_breaker_and_deployment_config():
     assert cb.get('Rollback') is True, \
         'DeploymentCircuitBreaker.Rollback 应为 true，实际：{}'.format(cb.get('Rollback'))
 
-    assert svc.get('HealthCheckGracePeriodSeconds') == 90, \
-        'HealthCheckGracePeriodSeconds 应为 90，实际：{}'.format(
+    assert svc.get('HealthCheckGracePeriodSeconds') == 180, \
+        'HealthCheckGracePeriodSeconds 应为 180，实际：{}'.format(
             svc.get('HealthCheckGracePeriodSeconds'))
 
 
@@ -861,6 +861,20 @@ def test_app_restart_policy_only_api():
     assert api.get('HealthCheck'), 'api 容器应有 HealthCheck'
     assert 'RestartPolicy' not in web, 'web 容器不应有 RestartPolicy'
     assert web.get('Essential') is True, 'web 容器应为 Essential'
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 后端起不来时保持旧版本__站点等后端健康后才启动')
+def test_app_web_depends_on_healthy_api():
+    td = _get_task_def(_load_app())
+    api = _get_api_container(td)
+    web = _get_web_container(td)
+
+    assert web.get('DependsOn') == {'Fn::If': [
+        'HasApi',
+        [{'ContainerName': 'api', 'Condition': 'HEALTHY'}],
+        {'Ref': 'AWS::NoValue'},
+    ]}, 'web 的 DependsOn 应为：HasApi 时只依赖 api/HEALTHY，否则没有，实际：{}'.format(web.get('DependsOn'))
+    assert 'DependsOn' not in api, 'api 不应依赖 web：{}'.format(api.get('DependsOn'))
 
 
 # ---------------------------------------------------------------------------
