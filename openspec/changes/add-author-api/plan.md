@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development。步骤用 `- [ ]` 跟踪。
 
-**Goal:** 作者能经 `/api/v1/admin/` 新建、保存、发布、下线文章；网站看起来不变。
+**Goal:** 作者能经 `/api/v1/admin/` 新建、保存、发布、下线文章与删除草稿；网站看起来不变。
 
 **Architecture:** 身份校验放 `app/core/auth.py`；写作逻辑在 `app/content/`，未发布内容存 `post_working_copies`，发布时写进 `posts` 与 `post_slugs`。作者编号经 SSM SecureString 注入 api 容器。
 
@@ -25,6 +25,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - admin 响应一律 `Cache-Control: private, no-store`；不加 CORS 头。
 - 长度按码点：title 120、summary 300、slug 草稿 200（发布时 `^[a-z0-9-]{1,100}$`）、bodyMarkdown 100000。
 - 每个 Task 走 RED → GREEN → 重构，提交用 Conventional Commits。不手改 `openspec/specs/`。
+- **合并前 MUST 确认新隐私政策已上线**（`https://curryxu.com/legal/privacy` 有「打开写作后台时才读取」的说明）。可以开 PR；不做本地合并，PR 描述写明这一前提（design D16）。
 
 ## Review Focus
 
@@ -46,7 +47,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Modify: `apps/api/app/content/models.py`、`apps/api/tests/integration/test_migrations.py`
 
 **Interfaces:**
-- Produces: `PostWorkingCopy(TimestampMixin, Base)`，表 `post_working_copies`：`id: uuid pk`、`slug, title, summary, body_markdown: str`（非空，server_default `''`）、`version: int`（非空，默认 1，`version >= 1`）。无外键。
+- Produces: `PostWorkingCopy(TimestampMixin, Base)`，表 `post_working_copies`：`id: uuid pk`、`slug, title, summary, body_markdown: str`（非空，server_default `''`）、`version: int`（非空，默认 1，`version >= 1`）、`deleted_at: datetime | None`。无外键。
 
 - [ ] **Step 1: 核对前置，任一不符就停下用 `/openspec-update-change` 修订。** 先把 main 合入本分支，然后确认：
   - `add-backend-runtime`、`add-post-reading` 已归档：`ls openspec/changes/archive` 含两者，`openspec/specs/post-content/spec.md` 存在且三条需求名与本 change 的 MODIFIED 一致（场景有出入则以主规格为底重写 delta）。
@@ -98,16 +99,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 4: 新建、列表、读取
 
 - OpenSpec tasks: 2.1
-- Proves: post-authoring / 新建与读取文章
+- Proves: post-authoring / 新建与读取文章、重复新建不产生重复草稿
 
 **Files:**
 - Create: `apps/api/app/content/{admin_repository,admin_service,admin_schemas}.py`、`apps/api/tests/integration/test_admin_posts.py`
-- Modify: `apps/api/app/content/admin_router.py`
+- Modify: `apps/api/app/content/admin_router.py`、`apps/api/app/core/errors.py`
 
 **Interfaces:**
-- Produces: `PostInput(slug, title, summary, body_markdown: str = "")`（camelCase、`extra="forbid"`）；`AdminPostSummary` 与 `AdminPost(AdminPostSummary)` 加 `body_markdown`、`reading_minutes: int`（列表条目不带），字段见 design「接口约定」；`reading_minutes` 由 `to_admin_post` 对工作稿正文调用现有的 `services.reading_minutes` 得出，保存、发布、下线、放弃都经它返回；`AdminPostPage(items, page, page_size, total)`；路由名 `list_admin_posts`、`create_admin_post`、`get_admin_post`；`AdminService.to_admin_post(copy, post | None, public_slug | None) -> AdminPost`。
-- [ ] **Step 1: RED。** `test_只有标题的草稿`（201、`draft`、version 1、`publishedAt`/`publicUpdatedAt`/`publicSlug`/`publicUrl` 为 null、`hasUnpublishedChanges` false）；`test_空列表`；`test_不存在的文章`（404 `not_found`）；按 `savedAt` 倒序、`page_size=51` → 400、条目无 `bodyMarkdown` 与 `readingMinutes`；`test_空正文的阅读时长`（新建与读取都是 1）；读取 600 汉字加 200 英文单词的工作稿得 3。Expected: FAIL。
-- [ ] **Step 2: GREEN。** `id = uuid4()`；状态取 `posts.status`，无行为 `draft`；`hasUnpublishedChanges`：有 `posts` 行且（`title/summary/slug` 去首尾空白后或 `body_markdown` 原文与线上不同）；`publicUrl` 仅 published：`public_site_url + "/posts/" + slug + "/"`。
+- Produces: `PostInput(slug, title, summary, body_markdown: str = "")`（camelCase、`extra="forbid"`）；`CreateInput(PostInput)` 加 `id: UUID`（必填）；`GoneError(DomainError)` 410；`AdminService.create(data) -> tuple[AdminPost, bool]`（第二项为是否新建，路由据此回 201 或 200）；列表、读取一律排除 `deleted_at` 非空的行；`AdminPostSummary` 与 `AdminPost(AdminPostSummary)` 加 `body_markdown`、`reading_minutes: int`（列表条目不带），字段见 design「接口约定」；`reading_minutes` 由 `to_admin_post` 对工作稿正文调用现有的 `services.reading_minutes` 得出，保存、发布、下线、放弃都经它返回；`AdminPostPage(items, page, page_size, total)`；路由名 `list_admin_posts`、`create_admin_post`、`get_admin_post`；`AdminService.to_admin_post(copy, post | None, public_slug | None) -> AdminPost`。
+- [ ] **Step 1: RED。** `test_只有标题的草稿`（201、`draft`、version 1、`publishedAt`/`publicUpdatedAt`/`publicSlug`/`publicUrl` 为 null、`hasUnpublishedChanges` false）；`test_空列表`；`test_不存在的文章`（404 `not_found`）；按 `savedAt` 倒序、`page_size=51` → 400、条目无 `bodyMarkdown` 与 `readingMinutes`；`test_空正文的阅读时长`（新建与读取都是 1）；读取 600 汉字加 200 英文单词的工作稿得 3；`test_响应丢失后重发`（200、内容与版本不变、总数 1）；`test_两个相同请求同时到达`（201 与 200、一行）；`test_编号不合格`（缺、`abc` → 400，field `id`）；直接插一行无工作稿的 `posts` 后用其 id 新建 → 409 `id_in_use`；直接置 `deleted_at` 后同编号新建 → 410 `post_deleted`、读取 404、列表不含。Expected: FAIL。
+- [ ] **Step 2: GREEN。** 无工作稿而有 `posts` 行 → 409；否则 `INSERT … ON CONFLICT (id) DO NOTHING`，未插入则读已有行：已删 → 410，否则 200。新建路由声明 `problem_responses(400,401,403,409,410,503)`。状态取 `posts.status`，无行为 `draft`；`hasUnpublishedChanges`：有 `posts` 行且（`title/summary/slug` 去首尾空白后或 `body_markdown` 原文与线上不同）；`publicUrl` 仅 published：`public_site_url + "/posts/" + slug + "/"`。
 - [ ] **Step 3: Verify。** `make check`。勾 2.1，提交。
 
 ### Task 5: 保存与版本冲突
@@ -120,7 +121,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Test: `apps/api/tests/integration/test_admin_save.py`
 
 **Interfaces:**
-- Produces: `SaveInput(PostInput)` 加 `version: int`，四个内容字段改为必填；`repository.lock_working_copy(post_id) -> PostWorkingCopy | None`（`FOR UPDATE`）；`service.check_version(copy, version, status) -> None`，抛 `ConflictError(extra={"code":"version_conflict","current":…})`；`ValidationFailed(BadRequestError)` 带 `errors`；路由名 `save_admin_post`。
+- Produces: `SaveInput(PostInput)` 加 `version: int`，四个内容字段改为必填；`repository.lock_working_copy(post_id, include_deleted: bool = False) -> PostWorkingCopy | None`（`FOR UPDATE`；默认把已删行当不存在 → 404，且先于「内容相同即成功」的判断）；`service.check_version(copy, version, status) -> None`，抛 `ConflictError(extra={"code":"version_conflict","current":…})`；`ValidationFailed(BadRequestError)` 带 `errors`；路由名 `save_admin_post`。
 - [ ] **Step 1: RED。** 三个 Requirement 的全部 Scenario；`test_两台设备先后保存`用两个并发请求再断言恰一个 200 一个 409；`test_响应丢失后重发同样内容`（200、version 4）；Review Focus 1、3；标题含 `\n`、摘要含 `\t`、任一字段含 NUL → 400；正文含换行与制表符通过。错误 code 为 `too_long` 或 `invalid_format`，`message` 为中文。「读者看不到」用例经公开接口断言。Expected: FAIL（405）。
 - [ ] **Step 2: GREEN。** 事务：锁行 → 四字段与现值全同则直接返回 200（版本不变）→ 比版本 → 写入、`version + 1` → commit。长度与字符检查在 service，新建接口共用。
 - [ ] **Step 3: Verify。** `make check`。勾 2.2，提交。
@@ -141,10 +142,10 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - [ ] **Step 2: GREEN。** 事务内：锁 → 版本 → 校验（`title/summary/slug` 去空白后非空，slug 匹配规则；正文 `strip()` 非空但原样写入）→ 地址归属别的文章则 `slug_taken` → 无 `posts` 行则插入（`id` 同工作稿，`published_at = updated_at = func.now()`）；有则用 Core `update()`，内容或地址无变化时显式 `updated_at=Post.updated_at` 压住 `onupdate` → 换 slug：旧行 `is_current=False` 先 flush，再插入或启用 → 工作稿 `version + 1`。slug 主键 `IntegrityError` 回滚后同样转 `slug_taken`。
 - [ ] **Step 3: Verify。** `make check`。勾 3.1，提交。
 
-### Task 7: 下线、放弃修改与契约
+### Task 7: 下线、放弃修改、删除草稿与契约
 
 - OpenSpec tasks: 3.2
-- Proves: post-authoring / 下线、放弃修改；post-content / 草稿与下线文章永不对外
+- Proves: post-authoring / 下线、放弃修改、删除草稿；post-content / 草稿与下线文章永不对外
 
 **Files:**
 - Modify: `apps/api/app/content/{admin_repository,admin_service,admin_router}.py`、`apps/api/openapi.json`、`apps/web/src/lib/api-client/`（生成）、`apps/web/src/lib/api-client.test.ts`
@@ -152,9 +153,9 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 **Interfaces:**
 - Consumes: `VersionInput`、`update_post`。
-- Produces: 路由名 `unpublish_admin_post`、`discard_admin_post`；客户端七个 admin 操作。
-- [ ] **Step 1: RED。** 两个 Requirement 的全部 Scenario；过期版本 409（三个操作都测）；`not_published`（草稿下线、草稿放弃、已下线再下线）；下线文章可放弃修改；客户端测试列出七个操作。Expected: FAIL。
-- [ ] **Step 2: GREEN。** 下线只改 `status`，`updated_at` 压住。放弃：工作稿四字段写回 `posts` 与当前 slug 的值，`version + 1`。各路由声明 `responses=problem_responses(400,401,403,404,409,503)`。
+- Produces: 路由名 `unpublish_admin_post`、`discard_admin_post`、`delete_admin_post`（`POST …/delete`，204）；`service.delete_draft(post_id, version) -> None`；客户端八个 admin 操作。
+- [ ] **Step 1: RED。** 三个 Requirement 的全部 Scenario（删除的含：迟到的四项全空保存得 404 而不是 200、重复删除 204、无 Cookie 401、错误 Origin 403）；过期版本 409（四个操作都测）；`not_published`（草稿下线、草稿放弃、已下线再下线）；下线文章可放弃修改；客户端测试列出八个操作。Expected: FAIL。
+- [ ] **Step 2: GREEN。** 下线只改 `status`，`updated_at` 压住。放弃：工作稿四字段写回 `posts` 与当前 slug 的值，`version + 1`。删除：锁行（`include_deleted=True`）→ 已删则 204 → 有 `posts` 行则 409 `not_draft` → 比版本 → 置 `deleted_at`、四字段清空。除新建外各路由声明 `responses=problem_responses(400,401,403,404,409,503)`。
 - [ ] **Step 3: Verify。** `make api-client` 后 `make check`。勾 3.2，提交。
 
 ### Task 8: 隐私与经站点链路

@@ -6,7 +6,8 @@
 
 - `add-backend-runtime`（实施中）：api 是站点任务里的第二个容器，只监听回环；站点 `rewrites` 把 `/api/v1/*` 转过去；`base` 栈有执行角色与输出，新值由 `release.sh`、`rollback.sh` 读输出后作为参数传给应用栈；PostgreSQL 16.16。
 - `add-post-reading`（已批准）：`posts`（标题、摘要非空，非草稿须有 `published_at`，`published_at` 不可改的触发器）与 `post_slugs`（不可删、slug 主键）；公开只读接口；`PUBLIC_SITE_URL`；`proxy.ts` 匹配除 `_next/`、`/healthz` 外的全部路径，`/api` 请求也经过它。
-- 登录约定：curryxu 仓库 `docs/contracts/login.md` 第 3 版，加协调方 2026-12-27 给的 `amr` 约定（对方未上线）。
+- 登录约定：curryxu 仓库 `docs/contracts/login.md` 第 3 版，加协调方 2026-12-27 给的 `amr` 约定。登录服务已经上线；还没上线的只有两步验证（`amr` 与 `?mfa=1`）和新的隐私政策。
+- 线上现行隐私政策写着博客不读取也不保存 `cx_access`，这决定了发布顺序（D16）。
 
 ## Goals / Non-Goals
 
@@ -33,7 +34,7 @@
 
 落法：
 - `infra.sh`：参数不存在时提示输入（不回显），只接受纯数字；值经标准输入交给 `aws ssm put-parameter`，不放命令行参数，不覆盖已有值；直接回车则跳过并说明写作接口会全部拒绝。
-- `base` 栈：执行角色只读这一个参数（`ssm:GetParameters`；默认密钥不需另授 `kms:Decrypt`）；仅当参数存在时输出 `AuthorParameterArn`。
+- `base` 栈：执行角色只读这一个参数（只要 `ssm:GetParameters`；默认密钥的 SecureString 不需要 `kms:Decrypt`，AWS 文档已核实）；仅当参数存在时输出 `AuthorParameterArn`。
 - `release.sh`、`rollback.sh` 读该输出（可为空）并总是显式传给应用栈；非空时 api 容器经 `Secrets` 注入 `AUTHOR_ACCOUNT_ID`。所以参数不存在时发布照常成功。
 - CI 角色不改：它本来就能读 `base` 输出，没有 SSM 权限，读不到编号。
 - 回滚到不认识该变量的旧镜像时变量被忽略。
@@ -45,9 +46,9 @@
 2. **在同一浏览器的地址栏直接输入** `https://curryxu.com/api/auth/session` 回车。
 3. 页面显示的 JSON 里 `status` 是 `active`，`user.id` 即编号。内容含邮箱，不要截图外传。
 
-依据 login.md：该接口认 `cx_refresh`（`Path=/api/auth`、`SameSite=Strict`、host 限 curryxu.com），GET 不要求 `Origin`，地址栏直接打开会带上它；从别的站点点链接过去不会带（得到 `anonymous`）。「地址栏直接访问带 Strict Cookie」是浏览器行为，约定里没写，以实际结果为准。
+协调方已核实：该接口不检查 `Origin`，读 `cx_refresh`，返回 `user`，步骤可行。要在地址栏直接打开：`cx_refresh` 是 `SameSite=Strict`，从别的站点点链接过去不会带（得到 `anonymous`）。地址栏这一步在主人做时确认。
 
-**D5 未发布内容放新表 `post_working_copies`。** 字段：`id`（uuid 主键）、`slug`、`title`、`summary`、`body_markdown`（均为非空 text，默认空串）、`version`（int，默认 1）、`created_at`、`updated_at`（即保存时间）。每篇文章一行，永久保留；首次发布时用同一 `id` 建 `posts` 行。状态 = `posts.status`，没有 `posts` 行就是 `draft`。「有未发布修改」由两边比较得出（仅发布过的文章；标题、摘要、地址去首尾空白后比，正文逐字比），不存标志。迁移把已有 `posts` 行回填进来。不建到 `posts` 的外键（草稿没有 `posts` 行，反向外键会让直接插 `posts` 的现有测试失败），两表都不删行。——备选：放宽 `posts` 约束并加 `draft_*` 列（草稿混进公开查询的表，每个约束都要按状态改写）；`posts` 存版本链（超出范围）——理由：`posts`、`post_slugs` 的约束与触发器一条不改，草稿在结构上就进不了公开查询——来源：Agent 自定（协调）：工作稿方向；字段与关系为 Agent 自定——依据：BR-1、BR-4、arch §3。
+**D5 未发布内容放新表 `post_working_copies`。** 字段：`id`（uuid 主键）、`slug`、`title`、`summary`、`body_markdown`（均为非空 text，默认空串）、`version`（int，默认 1）、`deleted_at`（可空）、`created_at`、`updated_at`（即保存时间）。每篇文章一行，行永久保留（删除草稿只打标记并清空内容，D19）；首次发布时用同一 `id` 建 `posts` 行。状态 = `posts.status`，没有 `posts` 行就是 `draft`。「有未发布修改」由两边比较得出（仅发布过的文章；标题、摘要、地址去首尾空白后比，正文逐字比），不存标志。迁移把已有 `posts` 行回填进来。不建到 `posts` 的外键（草稿没有 `posts` 行，反向外键会让直接插 `posts` 的现有测试失败），两表都不物理删行。——备选：放宽 `posts` 约束并加 `draft_*` 列（草稿混进公开查询的表，每个约束都要按状态改写）；`posts` 存版本链（超出范围）——理由：`posts`、`post_slugs` 的约束与触发器一条不改，草稿在结构上就进不了公开查询——来源：Agent 自定（协调）：工作稿方向；字段与关系为 Agent 自定——依据：BR-1、BR-4、arch §3。
 
 **D6 发布与时间。** 发布在一个事务里：锁工作稿行 → 查版本 → 校验字段 → 写 `posts` 与 `post_slugs`。首次发布 `published_at = updated_at = now()`。之后只有公开内容或地址有变化才把 `updated_at` 设为 `now()`；下线、重新发布原内容时**显式写回原值**（模型的 `onupdate` 会自动刷新，须用带 `updated_at=posts.updated_at` 的 UPDATE 压住）。已发布且无变化的发布是空操作，版本号不变。换地址先把旧行 `is_current=false` 再插入或启用新行；改回自己用过的地址只翻 `is_current`。地址占用以主键冲突为准，转成 `slug_taken`。——来源：Agent 自定——依据：BR-2、BR-3、BR-4。
 
@@ -77,7 +78,11 @@
 
 **D15 列表接口。** `page`、`page_size`（默认 10，最大 50），按工作稿 `updated_at` 倒序再按 `id`；条目不含正文。——来源：Agent 自定——依据：arch §3。
 
-**D16 可先于两步验证上线发布。** 登录服务没发 `amr` 时所有写作请求得 403；登录服务未上线时得 401 或 503。公开页面不受影响，不需要开关。——来源：Agent 自定（协调）。
+**D16 发布顺序：新隐私政策上线后才能合并；两步验证可以晚上线。** 本 change 可以先实施、开 PR，但合并前 MUST 确认新隐私政策已经上线：打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台时才读取」的说明。现行政策写着博客不读取 `cx_access`，而接口一上线就会读。合并即触发发布，不能靠「先不批准 `production`」挡住。归档收尾时只开 PR，不做本地合并。两步验证没上线时没有 `amr`，写作接口一律拒绝（403 `mfa_required`），公开页面不受影响，不需要开关。——备选：加功能开关先合并（多一个配置项和一次手动打开）——来源：人确认（协调方转达的发布顺序要求）——依据：隐私承诺、BR-9。
+
+**D18 新建带客户端编号。** `POST /posts` 必填 `id`（UUID，不合格 400）。首次 201；同一编号再发返回 200 与已有内容，不覆盖、不改版本号，所以新建不带 `version`。并发重复用 `INSERT … ON CONFLICT (id) DO NOTHING` 再读，两个请求一 201 一 200。编号空间只有文章：有 `posts` 行却没有工作稿（只可能是绕过接口写库）返回 409 `id_in_use`，不给它造工作稿；编号属于已删草稿返回 410。页面收到 200 时：内容与所发相同就继续；不同且版本为 1，用版本 1 `PUT` 本机内容；版本大于 1 按冲突处理。——备选：服务端生成编号加 `Idempotency-Key` 头（要另存键与过期规则）——来源：Agent 自定（协调要求带编号；细节 Agent 自定）——依据：arch §3。
+
+**D19 只能删从未发布过的草稿。** `POST /posts/{id}/delete {version}` 返回 204，守卫、`Origin`、行锁与版本规则同其他写请求。有 `posts` 行（含已下线）返回 409 `not_draft`，地址永久保留。删除是打 `deleted_at` 并把四个内容字段清空，行保留：列表与读取当它不存在；之后的保存、发布、下线、放弃得 404；同编号 `POST` 得 410 `post_deleted`；重复删除得 204（响应丢失后重试安全）。所以迟到的自动保存或重试不能让它复活。「已删除」的判断要早于 D8 的「内容相同即成功」，否则四项全空的迟到保存会返回 200。——备选：物理删行（迟到的 `POST` 会把它重建）；另建删除记录表（多一张表）——来源：协调者建议，待 owner 在 G1 决定。不批准则去掉该接口、`deleted_at`、对应需求与测试——依据：arch §3。
 
 **D17 `post-content` 改三条需求。** 原文要求每篇文章标题摘要非空、恰有一个 slug、「对外接口不提供写入」，与部分草稿和写作接口冲突。它的主规格在 `add-post-reading` 归档后才存在，实施前须核对。——来源：Agent 自定。
 
@@ -88,12 +93,13 @@
 | 方法与路径 | 请求体 | 成功 |
 |---|---|---|
 | `GET /posts?page&page_size` | — | 200 `{items,page,pageSize,total}` |
-| `POST /posts` | 可选 `slug,title,summary,bodyMarkdown` | 201 `AdminPost` |
+| `POST /posts` | 必填 `id`（页面生成的 UUID）；可选 `slug,title,summary,bodyMarkdown` | 201 `AdminPost`；重复 200（D18） |
 | `GET /posts/{id}` | — | 200 `AdminPost` |
 | `PUT /posts/{id}` | `version` 与四个字段（全量） | 200 `AdminPost` |
 | `POST /posts/{id}/publish` | `{version}` | 200 `AdminPost` |
 | `POST /posts/{id}/unpublish` | `{version}` | 200 `AdminPost` |
 | `POST /posts/{id}/discard` | `{version}` | 200 `AdminPost` |
+| `POST /posts/{id}/delete` | `{version}` | 204（仅从未发布的草稿） |
 
 `AdminPost`：`id, status(draft|published|unpublished), version, slug, title, summary, bodyMarkdown, hasUnpublishedChanges, publishedAt|null, publicUpdatedAt|null, publicSlug|null, publicUrl|null(仅已发布), createdAt, savedAt, readingMinutes`。列表条目是它去掉 `bodyMarkdown` 与 `readingMinutes`。`readingMinutes` 是对当前编辑内容的正文调用 `add-post-reading` 的同一个函数（不另写一份，不入库），页面预览直接显示「约 N 分钟读完」，与发布后一致。时间为 ISO 8601 UTC，展示按 `Asia/Shanghai`。长度按码点计（JS 用 `[...s].length`）。
 
@@ -104,6 +110,7 @@
 | 发布 / 更新（二次确认） | 先保存，再 `publish` | 新内容；地址有变则旧地址 301 |
 | 放弃修改（二次确认） | `discard` | 不变 |
 | 下线（二次确认由页面定） | `unpublish` | 404 |
+| 删除草稿（二次确认） | `delete` | 不变（本来就看不到） |
 
 - 确认框的「发布时间从现在算起」只在 `publishedAt` 为 `null`（首次发布）时显示；下线后再发布沿用原时间。
 - 同一篇的请求串行发出，每次用上一次响应的 `version`。
@@ -117,17 +124,19 @@
 | 403 | `origin_not_allowed` | 显示错误（配置问题） |
 | 404 | `not_found` | 文章不存在 |
 | 409 | `version_conflict` | 显示 `current`，让作者选择重新载入；不丢本地输入 |
-| 409 | `not_published` | 刷新状态 |
+| 409 | `not_published`、`not_draft` | 刷新状态 |
+| 409 | `id_in_use` | 换一个编号重新新建 |
+| 410 | `post_deleted` | 说明草稿已删除，不自动换编号重建 |
 | 413 | — | 内容过大 |
 | 503 | `auth_unavailable` | 保留输入，提示稍后重试 |
 
-续期（页面直接调登录服务）：401 时 `POST https://curryxu.com/api/auth/refresh`，`credentials: 'include'`，除 `Content-Type` 外不加请求头、不带 `X-Client`。成功则重发原请求一次；续期返回 401 则跳 `https://curryxu.com/login?next=<当前完整网址>`；续期成功后重发仍 401，显示错误，不再跳登录页。关闭两步验证后续期仍成功但不带 `amr`（得 `mfa_required`）；重置密码后续期 401；已发出的令牌最多再用 15 分 30 秒。开启两步验证前就登录着的会话要重新登录一次。
+续期（页面直接调登录服务）：401 时 `POST https://curryxu.com/api/auth/refresh`，`credentials: 'include'`，不带请求体与自定义头、不带 `X-Client`（不触发预检；续期接口放行博客来源并允许带凭证，协调方已核实）。成功则重发原请求一次；续期返回 401 时页面显示登录链接 `https://curryxu.com/login?next=<当前完整网址>`，**不自动跳转**（以 `add-write-pages` 规格为准）；续期成功后重发仍 401，显示错误，不给登录链接。关闭两步验证后续期仍成功但不带 `amr`（得 `mfa_required`）；重置密码后续期 401；已发出的令牌最多再用 15 分 30 秒。开启两步验证前就登录着的会话要重新登录一次。
 
 若页面在服务端取数，只能在写作后台页面把 `cx_access` 原样转给 api，首页与文章页不得读取。
 
 ## 更简单的备选（需主人决定，默认不采用）
 
-「已发布文章保存即生效」：少 `discard` 接口、`hasUnpublishedChanges` 字段、「更新」与「放弃修改」两个按钮及其确认框，tasks 3.2 与 plan Task 6 缩小约一半。**工作稿表省不掉**（部分字段的草稿仍需要），版本号也照旧。风险：自动保存会把写到一半的句子直接给读者；改地址打字过程中的值就可能成为永久占用的旧地址（slug 不可删）；「更新」日期随每次保存跳动；已发布文章的保存必须按发布标准校验，未写完就存不上。省得少、风险大，建议不采用。
+「已发布文章保存即生效」：少 `discard` 接口、`hasUnpublishedChanges` 字段、「更新」与「放弃修改」两个按钮及其确认框，tasks 3.2 与 plan Task 7 缩小。**工作稿表省不掉**（部分字段的草稿仍需要），版本号也照旧。风险：自动保存会把写到一半的句子直接给读者；改地址打字过程中的值就可能成为永久占用的旧地址（slug 不可删）；「更新」日期随每次保存跳动；已发布文章的保存必须按发布标准校验，未写完就存不上。省得少、风险大，建议不采用。
 
 ## Baseline Compliance
 
@@ -152,21 +161,24 @@
 | prod §4 BR-1 至 BR-5、BR-9、BR-10 | D5、D6；消毒在展示端；凭据位置见 D4；登录服务故障不影响阅读 | 否 |
 | prod §8 AC-1、AC-2、AC-3、AC-6 | 见三份 spec（AC-6：空列表、503 与 404） | 否 |
 | prod §8 AC-4、AC-5 | 不适用：无按用量计费；不新增个人数据 | 否 |
+| 隐私政策的对外承诺 | 新政策上线后才合并（D16）；只在写作接口读 `cx_access` | 否 |
 
 ## Risks / Trade-offs
 
-- [登录服务实际实现与约定不一致] → 上线后按 Workflow follow-up 实测；校验严格，不一致只会拒绝。
+- [隐私政策没上线就合并，博客读了它声明不读的 Cookie] → D16：合并前打开线上政策核对；PR 描述写明这一前提，没核对到不合并。
+- [两步验证的实际实现与 `amr` 约定不一致] → 它还没上线，上线后按 Workflow follow-up 实测；校验严格，不一致只会拒绝。
 - [参数被删除而栈仍引用它] → 新任务起不来（发布由断路器回滚；任务重启会失败）。README 写明不要删参数；要停用就改成 `0` 再 `restart`。
 - [改了参数值] → 任务启动时才读，须 `deploy/deploy.sh restart`。
 - [`--value file:///dev/stdin` 在本机 AWS CLI 上行为不同] → 脚本写入后核对参数存在；失败即停，不部署。
 - [CI 角色能注册任务定义并传执行角色，理论上可借任务读到参数] → 与现有 `blog/db` 密钥风险同级；发布须手动批准。
 - [手机与电脑冲突时页面处理不当丢输入] → 接口不覆盖；页面行为由 `add-write-pages` 保证。
-- [草稿无法删除而累积] → 本期接受，见 Open Questions。
+- [删掉的草稿找不回内容] → 页面二次确认；数据库时间点恢复是最后手段。
+- [`add-write-pages` 按旧接口规划（新建不带编号、没有删除）] → 它实施前按本节接口约定更新；`id` 必填，不带会得 400。
 - [后端进程重启后首个请求要取公钥] → 3 秒超时，失败返回 503 可重试。
 
 ## Migration Plan
 
-发布顺序沿用现有流程：迁移（加 `post_working_copies` 并回填）→ 应用。回滚换旧镜像即可，表保留。主人合并后、批准 `production` 前：更新 main，运行 `deploy/deploy.sh infra`，按 D4 查到编号后输入。`ci-role` 不用重跑。当时跳过的话，以后重跑 `infra` 再重跑发布工作流。
+**合并前提（D16）：打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台时才读取」的说明，才能合并 PR。** `add-write-pages` 同样。合并后沿用现有流程：迁移（加 `post_working_copies` 并回填）→ 应用。回滚换旧镜像即可，表保留。主人合并后、批准 `production` 前：更新 main，运行 `deploy/deploy.sh infra`，按 D4 查到编号后输入。`ci-role` 不用重跑。当时跳过的话，以后重跑 `infra` 再重跑发布工作流。
 
 ## Test Strategy
 
@@ -183,5 +195,4 @@
 
 ## Open Questions
 
-- 删除草稿或文章是否需要（本期不做，需主人决定是否另开 change）。
-- 浏览器地址栏直接访问 `/api/auth/session` 的实际结果（D4），登录服务上线后验证。
+无。删除草稿是否保留由主人在 G1 决定（D19）。
