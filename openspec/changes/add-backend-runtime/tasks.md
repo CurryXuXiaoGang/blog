@@ -9,7 +9,7 @@
 
 ## 3. 站点转发
 - [ ] 3.1 增加 `/api/v1/*` 与 `/api/readyz` 转发，并让 `make dev`、`make e2e` 指向各自的后端端口（Req: 博客后端经站点域名访问；Verify: Vitest 与 `make e2e`）
-- [ ] 3.2 在镜像检查里加入双容器转发检查（Req: 博客后端经站点域名访问、数据库故障不影响页面；Verify: `make deploy-check`）
+- [ ] 3.2 在镜像检查里加入双容器转发检查（Req: 博客后端经站点域名访问、数据库故障时站点仍可访问；Verify: `make deploy-check`）
 
 ## 4. 基础设施
 - [ ] 4.1 `base` 栈加入站规则、读密钥、后端仓库与日志组、输出，`infra.sh` 读共用栈三个值（Req: 后端只经校验证书的加密连接访问线上数据库；Verify: 模板断言、cfn-lint、脚本测试）
@@ -27,4 +27,4 @@
 
 ## Workflow follow-up
 - 合并后、批准发布前：主人在更新过的 main 上运行 `deploy/deploy.sh infra` 与 `deploy/deploy.sh ci-role`，再批准 `production`
-- 上线后：冒烟 7 项、手机打开首页与 `/api/readyz`、`nc` 验证 3000 与 8000 不可直连、`mysecretary.curryxu.com/health` 仍为 200
+- 上线后：冒烟 7 项、手机打开首页（本次上线页面与之前一致）与 `/api/readyz`、`nc` 验证 3000 与 8000 不可直连、`mysecretary.curryxu.com/health` 仍为 200

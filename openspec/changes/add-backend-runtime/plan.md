@@ -72,7 +72,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 3: 站点转发与本地联调
 
 - OpenSpec tasks: 3.1, 3.2
-- Proves: site-deployment / 博客后端经站点域名访问 / 四个场景；数据库故障不影响页面 / 两个场景
+- Proves: site-deployment / 博客后端经站点域名访问 / 四个场景；数据库故障时站点仍可访问 / 两个场景
 - Files: `apps/web/next.config.ts`、`apps/web/src/next-config.test.ts`、`scripts/e2e.sh`、`scripts/dev.sh`、新建 `apps/web/e2e/api-proxy.spec.ts`、`scripts/check-web-image.sh`
 - Interfaces: Produces 环境变量 `API_INTERNAL_URL`（缺省 `http://127.0.0.1:8000`）；rewrites 在 `next build` / `next dev` 启动时读取。
 - [ ] RED（Vitest）：`博客后端经站点域名访问__缺省转给任务内的后端`：未设变量时 `await nextConfig.rewrites!()` 等于 `[{source:'/api/v1/:path*', destination:'http://127.0.0.1:8000/api/v1/:path*'}, {source:'/api/readyz', destination:'http://127.0.0.1:8000/readyz'}]`；另一条 `vi.stubEnv('API_INTERNAL_URL','http://127.0.0.1:8100')` 后目标换端口。预期 FAIL：`rewrites` 未定义。

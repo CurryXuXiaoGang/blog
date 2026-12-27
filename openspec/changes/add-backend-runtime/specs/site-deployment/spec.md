@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: 博客后端经站点域名访问
-访客与注册用户 SHALL 能经 `https://blog.curryxu.com` 访问博客后端：`/api/v1/` 下的请求原样交给后端，`/api/readyz` 返回后端的就绪检查结果。后端的其他地址 MUST NOT 经站点域名暴露。页面内容与接入后端前相同。
+访客与注册用户 SHALL 能经 `https://blog.curryxu.com` 访问博客后端：`/api/v1/` 下的请求原样交给后端，`/api/readyz` 返回后端的就绪检查结果。后端的其他地址 MUST NOT 经站点域名暴露。
 
 #### Scenario: 就绪检查经站点域名返回成功
 - **GIVEN** 站点与后端都已运行，博客数据库可连
@@ -17,20 +17,20 @@
 - **WHEN** 客户端依次 GET `/api/healthz`、`/api/docs`、`/api/openapi.json`
 - **THEN** 三个响应状态都是 404
 
-#### Scenario: 后端连不上时页面照常
+#### Scenario: 后端连不上时首页仍返回 200
 - **GIVEN** 站点已运行，后端进程连不上
 - **WHEN** 客户端 GET `/` 与 `/api/readyz`
 - **THEN** `/` 返回 200；`/api/readyz` 返回 5xx
 
-### Requirement: 数据库故障不影响页面
-博客数据库不可用时，系统 SHALL 继续提供站点页面，任务 MUST NOT 因此被判为不健康或被替换；就绪检查 MUST 返回 503。
+### Requirement: 数据库故障时站点仍可访问
+博客数据库不可用时，首页与健康检查 SHALL 仍返回 200，任务 MUST NOT 因此被判为不健康或被替换；就绪检查 MUST 返回 503。
 
 #### Scenario: 就绪检查报告数据库不可用
 - **GIVEN** 站点与后端都已运行，博客数据库不可连
 - **WHEN** 客户端 GET `/api/readyz`
 - **THEN** 响应状态为 503，`Content-Type` 以 `application/problem+json` 开头，正文不含数据库地址、账号与密码
 
-#### Scenario: 页面与存活检查不受影响
+#### Scenario: 首页与存活检查仍返回 200
 - **GIVEN** 博客数据库不可连
 - **WHEN** 客户端 GET 站点的 `/`、`/healthz`，并在任务内请求后端的 `/healthz`
 - **THEN** 三个响应状态都是 200

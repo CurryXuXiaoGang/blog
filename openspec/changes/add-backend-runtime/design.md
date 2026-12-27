@@ -6,7 +6,7 @@
 
 - 线上只有站点一个容器（Fargate ARM 0.25 vCPU / 512 MB），`release.sh` 一段式发布，冒烟 6 项。
 - 后端（FastAPI）只有 `/healthz`、`/readyz` 与空的 `/api/v1` 路由组；配置只认 `DATABASE_URL`；迁移到 0005 后库里没有业务表。
-- 共用 RDS PostgreSQL 16.16（16 系默认强制 TLS），库 `blog`、账号 `blog_app` 已建，密钥 `blog/db`（键 `username`、`password`，默认 KMS 密钥）。
+- 共用 RDS PostgreSQL 16.16（16 系默认强制 TLS），库 `blog`、账号 `blog_app` 已建（建库脚本把库属主设为 `blog_app`，见 mysecretary 仓库 `deploy/docker/admin/db-split.js`），密钥 `blog/db`（键 `username`、`password`，默认 KMS 密钥）。
 - 共用栈 `mysecretary-base` 输出 `DbEndpoint`、`BlogDbSecretArn`、`DbSecurityGroupId`。
 - 本地、测试与基线用的是 PostgreSQL 18。
 - 管理员部署 `base`、`ci` 两个栈；CI 角色部署应用栈。
@@ -106,6 +106,7 @@
 - [RDS 根证书轮换] → 区域包含当前全部根 CA；更换时更新文件并发布。
 - [`/api/readyz` 被刷] → 每次一个 `SELECT 1`、2 秒超时；出现再限流。
 - [迁移成功而应用发布失败] → 迁移按扩展 / 收缩向前兼容，旧版本继续可用。
+- [`blog_app` 没有建表权限（PostgreSQL 15 起非属主默认不能在 `public` 建表）] → 代码层面已确认：建库脚本把库 `blog` 的属主设为 `blog_app`。线上实际执行情况以首次迁移为准；迁移失败时应用不更新，线上保持旧版本。
 
 ## Migration Plan
 
@@ -141,7 +142,7 @@
 | integration 契约无账号接口；探针；账号接口 404 | 后端单元 / 集成（pytest） |
 | integration 两个迁移场景 | 后端集成（真实 PostgreSQL 16） |
 | 就绪经域名；接口由后端应答；其他地址不暴露 | e2e（经站点请求）+ 镜像检查（D17）；线上由冒烟与人工验收 |
-| 后端连不上时页面照常 | 镜像检查（停掉后端容器） |
+| 后端连不上时首页仍返回 200 | 镜像检查（停掉后端容器） |
 | 数据库故障两个场景 | 后端集成 + 镜像检查 |
 | 无 TLS 拒绝；报错不含密码 | 后端集成 / 单元；线上 TLS 成功由冒烟 |
 | 端口不开放（3000、8000） | 模板断言（安全组只放行 3000、后端监听回环）；线上人工 `nc` |
@@ -150,9 +151,10 @@
 | 回滚三个场景 | 脚本测试；线上演练可选 |
 | 冒烟场景 | 脚本测试（假 curl） |
 
+**本次发布的验收项**（不写进规格）：上线后页面与之前一致，由现有页面测试与 e2e 原样通过，加主人手机查看首页证明。
+
 ## Open Questions
 
-- `blog_app` 在库 `blog` 的 `public` schema 是否有建表权限（PostgreSQL 15 起默认没有，除非是库或 schema 的属主）。没有则首次迁移失败、线上不变，需数据库管理员授权。
 - 库 `blog` 当前是否为空；有同名旧表会使迁移失败。
 - 共用栈里是否已有覆盖 RDS 存储与连接数的告警。
 - 账号的成本分配标签是否已激活（影响预算，不影响发布）。
