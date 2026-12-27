@@ -1,0 +1,138 @@
+// @vitest-environment node
+/**
+ * Every branch of design D6.
+ * Proves: 文章地址与旧地址跳转、不存在与未公开的文章返回 404、文章读取失败
+ */
+import { NextRequest } from 'next/server'
+import { getRewrittenUrl, isRewrite } from 'next/experimental/testing/server'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getPost } from '@/lib/api-client'
+import { config, proxy } from './proxy'
+
+vi.mock('@/lib/api-client', () => ({ getPost: vi.fn() }))
+
+const ORIGIN = 'http://blog.example.test'
+
+const call = (path: string) => proxy(new NextRequest(`${ORIGIN}${path}`))
+
+/** What the generated client returns for a given API status (undefined: no response). */
+function apiAnswers(status: number | undefined, location?: string): void {
+  vi.mocked(getPost).mockResolvedValue({
+    response:
+      status === undefined
+        ? undefined
+        : new Response(null, { status, headers: location ? { Location: location } : {} }),
+  } as unknown as Awaited<ReturnType<typeof getPost>>)
+}
+
+const passedThrough = (response: Response) => response.headers.get('x-middleware-next') === '1'
+
+beforeEach(() => {
+  vi.mocked(getPost).mockReset()
+})
+
+describe('文章地址与旧地址跳转', () => {
+  it('文章地址与旧地址跳转 / 已发布且带斜杠时放行，接口调用不跟随跳转', async () => {
+    apiAnswers(200)
+    const response = await call('/posts/a/')
+
+    expect(passedThrough(response)).toBe(true)
+    expect(getPost).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(getPost).mock.calls[0]![0]).toMatchObject({
+      path: { slug: 'a' },
+      redirect: 'manual',
+      cache: 'no-store',
+    })
+    expect(vi.mocked(getPost).mock.calls[0]![0].signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('文章地址与旧地址跳转 / 缺结尾斜杠时 301 到带斜杠地址，保留查询串', async () => {
+    apiAnswers(200)
+    const response = await call('/posts/a?from=x')
+
+    expect(response.status).toBe(301)
+    expect(response.headers.get('Location')).toBe(`${ORIGIN}/posts/a/?from=x`)
+    expect(response.headers.get('Cache-Control')).toBe('no-cache')
+  })
+
+  it.each(['/posts/a/?from=x', '/posts/a?from=x'])(
+    '文章地址与旧地址跳转 / 旧地址一次 301 到当前地址 %s',
+    async (path) => {
+      apiAnswers(301, '/api/v1/posts/c')
+      const response = await call(path)
+
+      expect(response.status).toBe(301)
+      expect(response.headers.get('Location')).toBe(`${ORIGIN}/posts/c/?from=x`)
+      expect(response.headers.get('Cache-Control')).toBe('no-cache')
+    },
+  )
+
+  it.each([
+    ['/login/', `${ORIGIN}/login`],
+    ['/api/v1/posts/?page_size=3', `${ORIGIN}/api/v1/posts?page_size=3`],
+    ['/posts/', `${ORIGIN}/posts`],
+    ['//other.example/', `${ORIGIN}//other.example`],
+  ])('文章地址与旧地址跳转 / 其他地址 %s 仍以 308 去掉斜杠', async (path, location) => {
+    const response = await call(path)
+
+    expect(response.status).toBe(308)
+    expect(response.headers.get('Location')).toBe(location)
+    expect(getPost).not.toHaveBeenCalled()
+  })
+
+  it.each(['/', '/?page=2', '/login', '/api/v1/posts'])(
+    '文章地址与旧地址跳转 / 其他地址 %s 放行',
+    async (path) => {
+      expect(passedThrough(await call(path))).toBe(true)
+      expect(getPost).not.toHaveBeenCalled()
+    },
+  )
+
+  it('文章地址与旧地址跳转 / 健康检查与 _next 不经过 proxy', () => {
+    expect(config.matcher).toEqual(['/((?!_next/|healthz$).*)'])
+  })
+})
+
+const isNotFound = (response: Response) => {
+  expect(response.status).toBe(404)
+  expect(isRewrite(response as never)).toBe(true)
+  expect(getRewrittenUrl(response as never)).toBe(`${ORIGIN}/_post-not-found`)
+  expect(response.headers.get('Location')).toBeNull()
+}
+
+describe('不存在与未公开的文章返回 404', () => {
+  it('不存在与未公开的文章返回 404 / 接口答 404 时改写到 not-found 页', async () => {
+    apiAnswers(404)
+    isNotFound(await call('/posts/nope/'))
+  })
+
+  it.each(['/posts/A_B/', '/posts/A_B', '/posts/a%2Fb/', `/posts/${'a'.repeat(101)}/`])(
+    '不存在与未公开的文章返回 404 / 不合法的 slug %s 不调接口',
+    async (path) => {
+      isNotFound(await call(path))
+      expect(getPost).not.toHaveBeenCalled()
+    },
+  )
+
+  it('不存在与未公开的文章返回 404 / 100 字符的 slug 仍查接口', async () => {
+    apiAnswers(404)
+    await call(`/posts/${'a'.repeat(100)}/`)
+    expect(getPost).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('文章读取失败', () => {
+  it.each([
+    ['接口 500', 500, undefined],
+    ['没有响应或超时', undefined, undefined],
+    ['301 没有 Location', 301, undefined],
+    ['301 指向不合法的 slug', 301, '/api/v1/posts/A_B'],
+  ])('文章读取失败 / %s 时原地址返回 503', async (_name, status, location) => {
+    apiAnswers(status, location)
+    const response = await call('/posts/a/?from=x')
+
+    expect(response.status).toBe(503)
+    expect(getRewrittenUrl(response)).toBe(`${ORIGIN}/posts/a/?from=x`)
+    expect(response.headers.get('Location')).toBeNull()
+  })
+})

@@ -119,7 +119,7 @@ test.describe('首页最新文章列表 / 触屏', () => {
     await expect(item).toHaveCSS('border-top-width', '0px')
 
     await link.tap()
-    await expect(page).toHaveURL(/\/posts\/second\/?$/)
+    await expect(page).toHaveURL(/\/posts\/second\/$/)
   })
 })
 

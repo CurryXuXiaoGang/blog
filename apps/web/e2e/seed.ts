@@ -80,6 +80,16 @@ export function seedPosts(posts: SeedPost[]): void {
   psql(statements.join('\n'), vars)
 }
 
+/** Gives the post a new current slug; the old one stays behind as history. */
+export function renameSlug(from: string, to: string): void {
+  psql(
+    `UPDATE post_slugs SET is_current = false WHERE slug = :'from';
+     INSERT INTO post_slugs (slug, post_id, is_current)
+     SELECT :'to', post_id, true FROM post_slugs WHERE slug = :'from';`,
+    { from, to },
+  )
+}
+
 export function clearPosts(): void {
   // TRUNCATE, because the trigger that keeps used slugs rejects DELETE.
   psql('TRUNCATE post_slugs, posts;')

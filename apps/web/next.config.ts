@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
     agentUpgrade: false,
   },
 
+  // src/proxy.ts handles trailing slashes: article addresses keep theirs.
+  skipTrailingSlashRedirect: true,
+
   // Standalone output is opt-in; the Dockerfile activates it via NEXT_OUTPUT=standalone.
   // Conditional spread avoids assigning `output: undefined` which would
   // violate the strict NextConfig type.
