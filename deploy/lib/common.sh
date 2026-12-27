@@ -312,16 +312,17 @@ compute_image_tag() {
 
 # ---------------------------------------------------------------- ECR 镜像检查与推送
 
-# image_exists <仓库名> <标签>
+# image_exists <仓库名> <标签> [权限被拒时附加的提示]
 # 镜像存在返回 0；ImageNotFoundException 返回 1；其它错误停止。
 image_exists() {
-  local repo_name="$1" tag="$2" out rc=0
+  local repo_name="$1" tag="$2" denied_hint="${3:-}" out rc=0
   out="$(aws ecr describe-images \
     --repository-name "$repo_name" \
     --image-ids "imageTag=${tag}" 2>&1)" || rc=$?
   if [ "$rc" -eq 0 ]; then return 0; fi
   case "$out" in
     *ImageNotFoundException*) return 1 ;;
+    *AccessDenied*) die "查询镜像仓库 ${repo_name} 失败：${out}${denied_hint:+ ${denied_hint}}" ;;
     *) die "查询镜像仓库 ${repo_name} 失败：${out}" ;;
   esac
 }

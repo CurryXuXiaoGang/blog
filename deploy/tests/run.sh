@@ -2768,6 +2768,21 @@ for _missing53 in 7:ApiRepositoryUri 8:ApiLogGroupName 9:DbHost 10:DbSecretArn; 
   done
 done
 
+begin_case "基础设施未就绪时发布不改动线上__只跑了infra没跑ci-role时在构建前停下并提示"
+_prepare_release_case
+set_resp "ecr__describe_images__curryxu-blog-api" \
+  "An error occurred (AccessDeniedException) when calling the DescribeImages operation" "255"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "CI 角色还没有后端仓库的权限，请管理员运行 deploy/deploy.sh ci-role 后重新发布"
+assert_contains "$output" "线上没有任何变化"
+assert_docker_not_called login
+assert_docker_not_called build
+assert_docker_not_called push
+assert_not_called cloudformation deploy
+assert_not_called ecs run-task
+end_case
+
 begin_case "基础设施未就绪时发布不改动线上__基础设施已就绪"
 _prepare_release_case yes
 _run_release

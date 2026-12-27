@@ -70,6 +70,10 @@ main() {
     *-dirty-*) warn "工作区有未提交的改动，镜像标签带 dirty 标记；这个版本无法对应到某一次干净的提交。" ;;
   esac
 
+  # 只跑了 infra、没跑 ci-role 时 CI 角色查不了后端仓库：在构建任何镜像之前就停下
+  image_exists "${api_repo_uri##*/}" "$tag" \
+    "CI 角色还没有后端仓库的权限，请管理员运行 deploy/deploy.sh ci-role 后重新发布。线上没有任何变化。" || true
+
   # 构建并推送镜像（标签已存在就跳过，D9）
   # 两个镜像都推送完才动任何栈（D12）
   push_image_if_needed "$REPO_ROOT/apps/web" "$repo_uri" "$tag"
