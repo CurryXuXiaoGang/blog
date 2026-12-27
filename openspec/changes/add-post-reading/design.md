@@ -114,7 +114,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 **D17 给 curryxu.com 的字段放在现有列表接口上。** 列表与详情的条目加 `url`（`PUBLIC_SITE_URL` + `/posts/<slug>/`）与 `coverImageUrl`（本期恒为 `null`，不加表字段、不做上传，由以后的 `media` 能力填）。——备选：另开一个给 curryxu 用的接口（多一份契约）；让对方自己拼网址——来源：Agent 自定（协调）：完整链接、封面图地址恒空；复用列表接口、详情也带这两个字段为 Agent 自定——依据：arch.md §3。
 
 **D18 两个配置项与线上注入。** `core/config` 新增 `CORS_ALLOW_ORIGIN`（默认 `https://curryxu.com`）与 `PUBLIC_SITE_URL`（默认 `https://blog.curryxu.com`），只接受 `http(s)://主机[:端口]`，拒绝 `*`、路径与结尾斜杠。线上在 `deploy/cfn/app.yaml` 的 api 容器 `Environment` 里写字面值 `CORS_ALLOW_ORIGIN=https://curryxu.com`；`PUBLIC_SITE_URL` 用默认值。`release.sh`、`rollback.sh` 不改、不多传参数。——备选：模板参数带默认值（更新已有栈时未传的参数沿用旧值，改默认值不生效）；SSM（要加权限）；只靠代码默认值（线上看不出放行了谁）——来源：Agent 自定（协调方要求可配置、尽量不让脚本多传参数）——依据：arch.md §1（非敏感值写任务定义环境变量，已批准偏离）、§4。
-**D19 列表里的文章标题是链接样式的例外，本 change 因此改第 4 个能力 `site-shell`。** `site-shell`「链接可辨识」要求正文链接带下划线并用链接色；MODIFIED 该需求，只给首页文章列表里的标题链接开例外，原有场景全部保留。分页、上一篇与下一篇、目录、正文链接不变。`docs/baseline/design.md` §5「文章卡片」一行随实施修改。——备选：另开一个只改 `site-shell` 的小 change，排在本 change 之后实施，可守住 3 个能力；不选，理由：改动很小，单开一个 change 要多走一轮规划、验证和归档。沿用全局链接样式（不开例外）：owner 不要。——超出 sdd-standard §2 的 3 个能力上限（先例：`update-login-to-curryxu-com` D11）。**偏离：sdd-standard §2，需 G1 批准。** 来源：owner 2026-12-27 选定标题样式，因此要改 `site-shell`；超出上限一点尚待 owner 确认。
+**D19 列表里的文章标题是链接样式的例外，本 change 因此改第 4 个能力 `site-shell`。** `site-shell`「链接可辨识」要求正文链接带下划线并用链接色；MODIFIED 该需求，只给首页文章列表里的标题链接开例外，原有场景全部保留。分页、上一篇与下一篇、目录、正文链接不变。`docs/baseline/design.md` §5「文章卡片」一行随实施修改。——备选：另开一个只改 `site-shell` 的小 change，排在本 change 之后实施，可守住 3 个能力；不选，理由：改动很小，单开一个 change 要多走一轮规划、验证和归档。沿用全局链接样式（不开例外）：owner 不要。——超出 sdd-standard §2 的 3 个能力上限（先例：`update-login-to-curryxu-com` D11）。**偏离：sdd-standard §2（已批准）。** 来源：人确认（owner 2026-12-27）：标题样式与超出 3 个能力的上限。
 
 ## Baseline Compliance
 
@@ -133,9 +133,9 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | arch.md §7 消毒 | D8 | 否 |
 | arch.md §7 CORS | D5 | **偏离**，D5（owner 2026-12-27 批准） |
 | design.md §2 令牌 | 不写死色值字号；仅增 `--reading-max`、`--aside-width` | 否 |
-| sdd-standard §2 规模上限 | tasks 14 条、plan 9 个 Task、4 个能力 | **偏离**：4 个能力（D19），待 G1 批准 |
+| sdd-standard §2 规模上限 | tasks 14 条、plan 9 个 Task、4 个能力 | **偏离**：4 个能力（D19），owner 2026-12-27 批准 |
 | design.md §5 链接 | 列表里的文章标题按 D19 例外，其余链接不变 | 否（`site-shell` 规格同步开例外） |
-| design.md §5 文章卡片 | 该行补充标题的颜色与下划线规则 | 基线修改，G1 批准 |
+| design.md §5 文章卡片 | 该行补充标题的颜色与下划线规则 | 基线修改，owner 2026-12-27 批准 |
 | design.md §4 阅读栏 | 宽 42rem 但左对齐 | **偏离**，D11（owner 2026-12-27 批准） |
 | design.md §4 圆角与层级 | 首页卡片与目录用 `surface`、`border`、`radius-md`，无阴影 | 否 |
 | design.md §5 图片宽高 | 懒加载、限宽 | **偏离**，D12（owner 2026-12-27 批准） |
