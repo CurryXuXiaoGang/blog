@@ -82,7 +82,7 @@
 | post-reading · 发布后修改过；当天内没有另一天的更新 | `web/src/features/post-reading/Article.test.tsx` |
 | post-reading · 正文左对齐 | `web/e2e/post-reading.spec.ts` |
 | post-reading · 中英混合；极短与空正文 | `api/tests/unit/test_reading_minutes.py` |
-| post-reading · GFM；一级标题；危险内容；安全的 HTML | `web/src/features/post-reading/markdown/renderMarkdown.test.tsx` |
+| post-reading · GFM；一级标题；危险内容；安全的 HTML | `web/src/features/post-reading/renderMarkdown.test.tsx` |
 | post-reading · 复制代码；剪贴板不可用 | `CopyButton.test.tsx`、`post-reading.spec.ts` |
 | post-reading · 目录两个场景；上下篇两个场景 | `Article.test.tsx`、`post-reading.spec.ts`、`test_post_detail_api.py` |
 | post-reading · 旧地址 301；健康检查与其他地址；不存在的地址；不合法的 slug；接口不可用；恢复后重试 | `web/e2e/post-address.spec.ts`、`web/src/proxy.test.ts`、`page.test.tsx`、`scripts/check-web-image.sh` |
