@@ -91,7 +91,7 @@
 
 CI 与执行角色无需新权限，费用 0。仓库固定的 cfn-lint 1.64.0 对这个写法检查通过（协调方验证）。线上没有办法安全地触发后端崩溃，这条行为的证据只到模板断言与 AWS 文档。来源：Agent 自定（协调）。依据 arch.md §6「可用性」。
 
-**D24 实施中的三处取舍。**(a) 后端仓库 `curryxu-blog-api` 与站点仓库一样保留 `EmptyOnDelete` 与 `ScanOnPush`（删 `base` 栈时后端镜像一并删除，README 已写明）。(b) arch.md §1 数据库行的备注改为「与线上共用 RDS 的主版本一致」，基线版本 v1.3 → v1.4（含本 change 对 §1、§8 的修改）。(c) `app.yaml` 的参数 `ApiLogGroupName` 默认值取 `/ecs/curryxu-blog/api`，偏离 plan 的「默认均为空串」：cfn-lint W1030 不接受空默认值，又不想加忽略规则；发布与回滚仍显式传入，`base` 缺任一新输出时发布照旧失败。来源：协调者决定，2026-12-27，见待办 79。
+**D24 实施中的三处取舍。**(a) 后端仓库 `curryxu-blog-api` 与站点仓库一样保留 `EmptyOnDelete` 与 `ScanOnPush`（删 `base` 栈时后端镜像一并删除，README 已写明）。(b) arch.md §1 数据库行的备注改为「与线上共用 RDS 的主版本一致」，基线版本 v1.3 → v1.4（含本 change 对 §1、§8 的修改）。(c) `app.yaml` 的参数 `ApiLogGroupName` 默认值取 `/ecs/curryxu-blog/api`，偏离 plan 的「默认均为空串」：cfn-lint W1030 不接受空默认值，又不想加忽略规则；发布与回滚仍显式传入，`base` 缺任一新输出时发布照旧失败。来源：协调者决定，owner 2026-12-27 批准，见待办 79。
 
 **D25 实现细节。**
 - `DB_HOST` 为空串视为未设（回落到 `DATABASE_URL`）；`DB_NAME`、`DB_USER`、`DB_PASSWORD` 为空串视为缺失；`DB_SSLMODE` 不限取值（缺省 `verify-full`）。
@@ -108,7 +108,7 @@ CI 与执行角色无需新权限，费用 0。仓库固定的 cfn-lint 1.64.0 �
 - 后端启动即退出仍按 `Essential` 停任务。
 - 后端进程在但一直不健康时站点不启动，任务进不了 `RUNNING`：宽限期内服务调度器忽略健康检查失败，之后按不健康替换任务；Fargate 默认 3 分钟的启动超时是另一道兜底。两条都没有在线上试过。
 
-来源：协调者决定，2026-12-27，见待办 79。
+来源：协调者决定，owner 2026-12-27 批准，见待办 79。
 
 宽限期算法（**由 AWS 文档推断，没有在线上试过**）：
 - 宽限期是任务「first started」之后服务忽略健康检查失败的时间（`healthCheckGracePeriodSeconds`）。文档没写从任务生命周期的哪一刻起算，而负载均衡目标在 `ACTIVATING` 阶段就注册；这里保守地从后端容器启动起算。若实际从 `RUNNING` 起算，余量只会更大。
@@ -124,9 +124,9 @@ CI 与执行角色无需新权限，费用 0。仓库固定的 cfn-lint 1.64.0 �
 - 改宽限期而不缩短后端检查的 `Interval`：单独把它改到 10 秒，第二次通过的情形约为 30 + 30 + 30 = 90 秒，仍没有余量，第三次通过（约 45 秒）就是 105 秒；它还会改变任务整个生命周期里判定卡死的快慢（连续 3 次失败从约 90 秒变约 30 秒），并让 0.25 vCPU 上的检查频率变为 3 倍。代价：新任务健康检查不过时，最多晚 90 秒才被替换。没有删掉任何检查。
 - 首次发布时要看任务从创建到 `RUNNING`、到目标健康各用了多久。
 
-**D27 数据库连接池开 `pool_pre_ping`。** 数据库重启、故障切换或回收空闲连接后，池里的连接已经失效，不检查的话下一次就绪检查返回 503。代价是每次取连接多一次往返。由真实 PostgreSQL 上的集成测试证明。来源：协调者决定，2026-12-27，见待办 79。
+**D27 数据库连接池开 `pool_pre_ping`。** 数据库重启、故障切换或回收空闲连接后，池里的连接已经失效，不检查的话下一次就绪检查返回 503。代价是每次取连接多一次往返。由真实 PostgreSQL 上的集成测试证明。来源：协调者决定，owner 2026-12-27 批准，见待办 79。
 
-**D28 verify 之后的三处修改。**(a) 实施时改了不在 plan Task 4 文件清单里的 `deploy/tests/assert_queries.py`：只给假共用栈加三条假数据（`DbEndpoint`、`BlogDbSecretArn`、`DbSecurityGroupId`），断言未改。(b) D13 漏了 `cloudformation:TagResource`：部署都带 `--tags`，AWS 权限参考表把它列在 `CreateChangeSet`、`ExecuteChangeSet` 之下，CI 角色又是第一次新建带标签的迁移栈。把它加进应用栈与迁移栈的变更集语句，资源范围不变。协调者在线上核对过同类角色带这条权限、博客现有角色没有；加上后的效果要到首次发布才能确认。(c) 发布脚本在构建任何镜像之前先查一次后端仓库，权限被拒时提示运行 `deploy/deploy.sh ci-role` 并说明线上没有变化；不加权限。来源：协调者决定，2026-12-27，见待办 79。
+**D28 verify 之后的三处修改。**(a) 实施时改了不在 plan Task 4 文件清单里的 `deploy/tests/assert_queries.py`：只给假共用栈加三条假数据（`DbEndpoint`、`BlogDbSecretArn`、`DbSecurityGroupId`），断言未改。(b) D13 漏了 `cloudformation:TagResource`：部署都带 `--tags`，AWS 权限参考表把它列在 `CreateChangeSet`、`ExecuteChangeSet` 之下，CI 角色又是第一次新建带标签的迁移栈。把它加进应用栈与迁移栈的变更集语句，资源范围不变。协调者在线上核对过同类角色带这条权限、博客现有角色没有；加上后的效果要到首次发布才能确认。(c) 发布脚本在构建任何镜像之前先查一次后端仓库，权限被拒时提示运行 `deploy/deploy.sh ci-role` 并说明线上没有变化；不加权限。来源：协调者决定，owner 2026-12-27 批准，见待办 79。
 
 ## Baseline Compliance
 

@@ -79,7 +79,7 @@
 | arch §8 发布、回滚、日志、健康检查 | 迁移先于应用；镜像标签回滚；日志 14 天 | 符合 |
 | docs/baseline/design.md | 不涉及界面 | 不适用 |
 
-### 协调者决定（不是 owner 决定；2026-12-27，见待办 79；G2 时请 owner 一并确认）
+### 协调者决定（owner 2026-12-27 批准，见待办 79 的 e1808、e1810）
 
 1. `deploy/tests/assert_queries.py` 不在 plan Task 4 的文件清单里：只给假共用栈加三条假数据，断言未改。
 2. 后端镜像仓库保留 `EmptyOnDelete: true` 与 `ScanOnPush: true`（design D24）。
@@ -102,7 +102,7 @@
 - 应用数据库引擎没有显式连接超时；`DB_SSLMODE` 不限取值（任务定义不设它，由模板断言按完整集合保证）。
 - `scripts/check-web-image.sh` 文件权限 100644，`make web-image-check` 报 Permission denied（改动前就如此）；经 `make deploy-check` 可运行。
 - 「迁移任务没有退出码」的报错仍写「查日志」，README 说这种情况通常没有日志。
-- 测试缺口：迁移栈部署失败、`run-task` 调用失败、`describe-tasks` 失败三条分支没有脚本用例；`dev.sh` 的导出没有测试。
+- 测试缺口：`dev.sh` 的导出没有测试。（迁移三条失败分支的脚本用例已由 `15a342b` 补上。）
 
 ### 还没验证（只能上线时确认）
 
@@ -222,8 +222,8 @@ CI 角色权限与条件键；`run-task` 与等待；`DependsOn` 与宽限期；
 
 **SUGGESTION**
 
-1. `deploy/README.md:146-150` 的「脚本执行流程」没有写构建前先查一次后端仓库权限。处理：待答复。
-2. 本文件「遗留问题」里「三条分支没有脚本用例」（`verification.md:105`）已过时，`15a342b` 已补；其中 `dev.sh` 导出没有测试仍成立。处理：待答复。
+1. `deploy/README.md:146-150` 的「脚本执行流程」没有写构建前先查一次后端仓库权限。处理：已补（归档前的文档提交）。
+2. 本文件「遗留问题」里「三条分支没有脚本用例」（`verification.md:105`）已过时，`15a342b` 已补；其中 `dev.sh` 导出没有测试仍成立。处理：已改准确（同一提交）。
 
 **检查证据**：`lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` 一次通过：pytest 85 passed；Vitest 52 passed；部署脚本测试 102 通过 / 0 失败；`deploy-check 通过`；actionlint 未安装、跳过。本轮没有改 `apps/`，`make e2e` 未重跑。
 
@@ -250,3 +250,12 @@ CI 角色权限与条件键；`run-task` 与等待；`DependsOn` 与宽限期；
 | arch §8 发布、回滚、日志、健康检查 | 迁移先于应用；镜像标签回滚；后端日志保留 14 天；`/healthz`、`/readyz` | 符合 |
 | arch §9 工具链排除、§10 影响清单 | 未新增工具目录；design.md 有迁移、权限、成本与回滚说明 | 符合 |
 | docs/baseline/design.md | 页面代码无改动 | 不适用 |
+
+## Human Acceptance
+
+人工 review 与 G2：**owner 已看过代码**，2026-12-27，见待办 79 的事件 e1808（问题与代码位置）和 e1810（答复）。
+
+- 「第一步的代码看过，那几件事也认可，可以通过验证关卡吗」→「通过，按建议做」
+- 「归档后可以推送分支并开 PR 吗」→「可以，推送并开 PR」
+
+认可的事项见 e1808，对应 design.md 的 D24、D26、D27、D28 与上面的协调者决定。线上验收要到首次发布后进行，尚未做。

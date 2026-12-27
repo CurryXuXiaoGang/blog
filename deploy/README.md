@@ -146,7 +146,7 @@ deploy/deploy.sh release
 脚本执行流程：
 1. 检查 `curryxu-blog-base` 栈就绪，且有后端需要的四个输出（`ApiRepositoryUri`、`ApiLogGroupName`、`DbHost`、`DbSecretArn`）；缺任一项就在任何写操作之前退出
 2. 计算镜像标签（`git rev-parse --short=8 HEAD`，工作区有 `apps/web` 或 `apps/api` 改动时带 `-dirty-<哈希>` 后缀）；站点与后端两个镜像用同一个标签
-3. 依次处理两个镜像：仓库里已有同标签镜像就跳过（幂等），否则 `docker build --platform linux/arm64` 并推送；两个都就绪后才动任何栈
+3. 构建前先查一次后端仓库权限：被拒（通常是跑了 `infra` 还没跑 `ci-role`）就停下并提示，什么都不构建、不推送。然后依次处理两个镜像：仓库里已有同标签镜像就跳过（幂等），否则 `docker build --platform linux/arm64` 并推送；两个都就绪后才动任何栈
 4. 部署 `curryxu-blog-migrate` 栈（只有任务定义），用它运行一次性任务 `alembic upgrade head` 并等它停止；退出码不是 0 就停，应用不更新
 5. 部署 `curryxu-blog-app` 栈（ECS Fargate 服务 + 任务定义 + 目标组注册）
 6. 等待服务稳定（`aws ecs wait services-stable`）
