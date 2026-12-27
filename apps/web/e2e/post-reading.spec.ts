@@ -327,7 +327,7 @@ test('Markdown 呈现 / GFM 元素：任务列表与正文左对齐，嵌套仍�
       '正文段落',
       '- [x] 外层任务\n  - [ ] 内层任务',
       '隔开',
-      '- 普通项\n  - [ ] 普通项下的任务',
+      '- 带子任务的条目\n  - [ ] 条目下的任务',
       '隔开',
       '- [ ] 混排任务\n- 混排普通项',
       '隔开',
@@ -346,7 +346,7 @@ test('Markdown 呈现 / GFM 元素：任务列表与正文左对齐，嵌套仍�
   // Nested task lists are indented from the list they are in.
   expect((await checkboxX('内层任务')) - outer).toBeGreaterThanOrEqual(16)
   expect(
-    (await checkboxX('普通项下的任务')) - (await box(item('普通项'))).x,
+    (await checkboxX('条目下的任务')) - (await box(item('带子任务的条目'))).x,
   ).toBeGreaterThanOrEqual(16)
   // Ordinary lists keep the browser's indent, and an ordinary item beside tasks keeps room for
   // its bullet.
