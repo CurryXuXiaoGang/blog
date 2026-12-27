@@ -1233,6 +1233,81 @@ def test_ci_no_stop_task_no_wildcards():
         '通配动作只允许两个只读 Describe*，实际：{}'.format(wild)
 
 
+def _assert_exact_statement(actions, resources):
+    """actions 里每个动作都只出现在同一条无条件语句里，该语句的动作与资源恰为给定值。"""
+    for action in actions:
+        found = _ci_statements_with(action)
+        assert len(found) == 1, '{} 应恰有 1 条语句，实际 {} 条'.format(action, len(found))
+        s = found[0]
+        assert s.get('Effect') == 'Allow' and sorted(_as_list(s['Action'])) == sorted(actions), \
+            '语句动作应恰为 {}，实际：{}'.format(actions, s.get('Action'))
+        assert _as_list(s.get('Resource')) == [_ci_arn(r) for r in resources], \
+            '{} 资源应恰为 {}，实际：{}'.format(action, resources, s.get('Resource'))
+        assert 'Condition' not in s, '{} 的语句不应有条件：{}'.format(action, s.get('Condition'))
+
+
+@register(_MIGRATE_REQ + '变更集只限应用栈与迁移栈')
+def test_ci_changeset_statement_exact():
+    _assert_exact_statement(
+        ['cloudformation:CreateChangeSet', 'cloudformation:ExecuteChangeSet',
+         'cloudformation:DescribeChangeSet', 'cloudformation:DeleteChangeSet'],
+        ['cloudformation:stack/curryxu-blog-app/*', 'cloudformation:stack/curryxu-blog-migrate/*'])
+
+
+@register(_MIGRATE_REQ + '查栈只限三个博客栈')
+def test_ci_read_stacks_statement_exact():
+    _assert_exact_statement(
+        ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents',
+         'cloudformation:DescribeStackResources'],
+        ['cloudformation:stack/curryxu-blog-app/*', 'cloudformation:stack/curryxu-blog-migrate/*',
+         'cloudformation:stack/curryxu-blog-base/*'])
+
+
+@register(_MIGRATE_REQ + '打标签只有两条限定语句')
+def test_ci_tag_statements_exact():
+    found = _ci_statements_with('ecs:TagResource')
+    assert len(found) == 2, '含 ecs:TagResource 的语句应恰有 2 条，实际 {} 条'.format(len(found))
+    stack_update = [s for s in found if 'Condition' not in s]
+    assert len(stack_update) == 1, '无条件的打标签语句应恰有 1 条，实际 {} 条'.format(len(stack_update))
+    s = stack_update[0]
+    assert s.get('Effect') == 'Allow' and sorted(_as_list(s['Action'])) == \
+        ['ecs:ListTagsForResource', 'ecs:TagResource', 'ecs:UntagResource'], \
+        '语句动作不符：{}'.format(s.get('Action'))
+    assert _as_list(s.get('Resource')) == [
+        _ci_arn('ecs:service/mysecretary/curryxu-blog-web'),
+        _ci_arn('ecs:task-definition/curryxu-blog-web:*'),
+        _ci_arn('ecs:task-definition/curryxu-blog-migrate:*'),
+    ], '打标签资源应恰为服务与两个任务定义族，实际：{}'.format(s.get('Resource'))
+
+
+_CI_ALLOWED_ACTIONS = """
+    ecr:GetAuthorizationToken ecr:BatchCheckLayerAvailability ecr:GetDownloadUrlForLayer
+    ecr:BatchGetImage ecr:PutImage ecr:InitiateLayerUpload ecr:UploadLayerPart
+    ecr:CompleteLayerUpload ecr:DescribeImages
+    cloudformation:CreateChangeSet cloudformation:ExecuteChangeSet cloudformation:DescribeChangeSet
+    cloudformation:DeleteChangeSet cloudformation:GetTemplateSummary cloudformation:DescribeStacks
+    cloudformation:DescribeStackEvents cloudformation:DescribeStackResources cloudformation:DeleteStack
+    ecs:RegisterTaskDefinition ecs:DeregisterTaskDefinition ecs:DescribeTaskDefinition
+    ecs:UpdateService ecs:DescribeServices ecs:StopServiceDeployment ecs:DescribeClusters
+    ecs:TagResource ecs:UntagResource ecs:ListTagsForResource ecs:RunTask ecs:DescribeTasks
+    iam:PassRole iam:GetRole iam:GetRolePolicy iam:ListAttachedRolePolicies iam:ListRolePolicies
+    ec2:Describe* elasticloadbalancing:Describe*
+""".split()
+
+
+@register(_MIGRATE_REQ + '角色的动作集合恰为清单')
+def test_ci_action_set_exact():
+    role = _get_ci_role(_load_ci())
+    props = role['Properties']
+    assert 'ManagedPolicyArns' not in props, 'CI 角色不应挂托管策略'
+    stmts = _get_all_statements(role)
+    for s in stmts:
+        assert 'NotAction' not in s and 'NotResource' not in s, '不应使用 NotAction/NotResource：{}'.format(s)
+    actual = {a for s in stmts for a in _as_list(s.get('Action', []))}
+    extra, missing = actual - set(_CI_ALLOWED_ACTIONS), set(_CI_ALLOWED_ACTIONS) - actual
+    assert not extra and not missing, '动作集合不符，多出 {}，缺少 {}'.format(sorted(extra), sorted(missing))
+
+
 # ---------------------------------------------------------------------------
 # 运行器
 # ---------------------------------------------------------------------------
