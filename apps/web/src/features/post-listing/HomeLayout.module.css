@@ -43,6 +43,15 @@
   display: inline-block;
 }
 
+/* Touch targets below the desktop breakpoint are at least 44px tall (design.md §7). */
+@media (max-width: 1023.98px) {
+  .retry {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-12);
+  }
+}
+
 @media (min-width: 1024px) {
   .home {
     grid-template-columns: minmax(0, 1fr) var(--aside-width);

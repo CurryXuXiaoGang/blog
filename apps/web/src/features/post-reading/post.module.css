@@ -51,9 +51,12 @@
   padding-inline-start: var(--space-4);
 }
 
-/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7).
+   `anywhere`, because an inline-block is sized by its longest word and `break-word` would let
+   that push the page wider than a phone. */
 .tocItem {
   display: inline-block;
+  overflow-wrap: anywhere;
 }
 
 .body {
@@ -177,6 +180,31 @@
 
 .postNav a {
   display: inline-block;
+  overflow-wrap: anywhere;
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+.retry {
+  display: inline-block;
+}
+
+/* Touch targets below the desktop breakpoint are at least 44px tall (design.md §7). */
+@media (max-width: 1023.98px) {
+  .copy {
+    min-height: var(--space-12);
+  }
+
+  /* Line height rather than flex, which would drop the disclosure triangle. */
+  .tocInline .tocTitle {
+    line-height: var(--space-12);
+  }
+
+  .tocItem,
+  .retry {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-12);
+  }
 }
 
 @media (min-width: 1024px) {

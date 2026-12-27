@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { Article } from '@/features/post-reading'
+import styles from '@/features/post-reading/post.module.css'
 import { apiOptions } from '@/lib/api'
 import { getPost } from '@/lib/api-client'
 
@@ -36,7 +37,7 @@ export default async function PostPage({ params, searchParams }: Props) {
       <>
         <p>文章暂时读不出来，请稍后重试</p>
         {/* A plain link: the retry has to go back through the server for a fresh status. */}
-        <a href={`/posts/${slug}/${query && `?${query}`}`} style={{ display: 'inline-block' }}>
+        <a className={styles.retry} href={`/posts/${slug}/${query && `?${query}`}`}>
           重试
         </a>
       </>

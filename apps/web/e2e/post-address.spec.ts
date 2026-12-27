@@ -65,8 +65,9 @@ test('文章地址与旧地址跳转 / 双斜杠开头的地址不会跳到站�
   const res = await request.get(address, { maxRedirects: 0 })
   const location = res.headers()['location']
 
-  expect(res.status()).toBeLessThan(500)
-  if (location) expect(new URL(location, address).host).toBe(new URL(baseURL!).host)
+  expect(res.status()).toBe(308)
+  expect(location).toBeDefined()
+  expect(new URL(location!, address).host).toBe(new URL(baseURL!).host)
 })
 
 // ─── 不存在与未公开的文章返回 404 ──────────────────────────────────────────────

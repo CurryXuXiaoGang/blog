@@ -56,3 +56,12 @@
 .pageStep {
   display: inline-block;
 }
+
+/* Touch targets below the desktop breakpoint are at least 44px tall (design.md §7). */
+@media (max-width: 1023.98px) {
+  .pageStep {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-12);
+  }
+}
