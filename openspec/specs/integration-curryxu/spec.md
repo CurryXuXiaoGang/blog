@@ -66,7 +66,7 @@
 #### Scenario: 接口契约里只剩探针
 - **GIVEN** 导出博客后端的 OpenAPI 契约
 - **WHEN** 列出契约的全部 paths
-- **THEN** paths 恰好是 /healthz 与 /readyz，没有任何 /api/v1 下的路径
+- **THEN** 没有任何以 /api/v1/auth、/api/v1/users、/api/v1/legal 开头的路径，/healthz 与 /readyz 都在其中
 
 #### Scenario: 探针不受影响
 - **GIVEN** 数据库可连
@@ -79,7 +79,7 @@
 #### Scenario: 新库升级后没有账号表
 - **GIVEN** 一个空的 PostgreSQL 数据库
 - **WHEN** 把它升级到最新迁移，并列出 public schema 的全部表
-- **THEN** 只有 alembic_version，没有 users、auth_verification_codes、auth_rate_limits、legal_documents
+- **THEN** 没有 users、auth_verification_codes、auth_rate_limits、legal_documents，alembic_version 记录的是最新迁移号
 
 #### Scenario: 旧库升级后账号表被删除
 - **GIVEN** 数据库停在迁移 0004，users、auth_verification_codes、auth_rate_limits、legal_documents 四张表各有一行数据

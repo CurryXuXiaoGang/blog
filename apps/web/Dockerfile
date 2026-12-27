@@ -4,7 +4,7 @@
 # Install pnpm dependencies from the lockfile.
 # Separated from the build stage so that docker layer caching skips reinstall
 # when only source files change.
-FROM public.ecr.aws/docker/library/node:26-slim AS deps
+FROM node:26-slim AS deps
 
 # corepack was removed from Node.js 25+; install it via npm, then activate pnpm.
 # corepack@0.37.0 is the current release as of the base image pull (2026-12-22).
@@ -30,7 +30,7 @@ RUN pnpm build
 
 # ── runner stage ─────────────────────────────────────────────────────────────
 # Minimal runtime image: only the standalone bundle and compiled static assets.
-FROM public.ecr.aws/docker/library/node:26-slim AS runner
+FROM node:26-slim AS runner
 
 WORKDIR /app
 

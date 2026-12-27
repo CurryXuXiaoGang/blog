@@ -32,6 +32,7 @@ COPY --from=builder /app/.venv /app/.venv
 COPY app/ ./app/
 COPY alembic/ ./alembic/
 COPY alembic.ini ./
+COPY certs/ ./certs/
 
 ENV PATH="/app/.venv/bin:$PATH"
 

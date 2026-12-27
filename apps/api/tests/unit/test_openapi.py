@@ -180,7 +180,10 @@ def test_博客后端不提供账号接口__接口契约里只剩探针() -> Non
     )
     app = create_app(settings)
     paths = set(app.openapi()["paths"])
-    assert paths == {"/healthz", "/readyz"}, f"unexpected paths in spec: {paths}"
+    account_prefixes = ("/api/v1/auth", "/api/v1/users", "/api/v1/legal")
+    account_paths = {p for p in paths if p.startswith(account_prefixes)}
+    assert not account_paths, f"account paths in spec: {account_paths}"
+    assert {"/healthz", "/readyz"} <= paths, f"probes missing from spec: {paths}"
 
 
 class _ProblemResponsesBody(BaseModel):

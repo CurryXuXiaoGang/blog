@@ -19,6 +19,12 @@ main() {
   # ----------------------------------------------------------------
   lookup_shared_alb
 
+  # 后端用的共用数据库值：只有本脚本读（status.sh 不需要，所以不放进 lookup_shared_alb）
+  local db_endpoint db_secret_arn db_sg_id
+  db_endpoint="$(shared_output DbEndpoint)"
+  db_secret_arn="$(shared_output BlogDbSecretArn)"
+  db_sg_id="$(shared_output DbSecurityGroupId)"
+
   # ----------------------------------------------------------------
   # 2. 核查 80 监听器跳转到 HTTPS
   #    443 默认动作指向哪里不限，由部署前后的快照对比保证博客不改它
@@ -172,7 +178,10 @@ main() {
     "AlertTopicArn=${SECRETARY_ALERT_TOPIC}" \
     "BudgetEmail=${BUDGET_EMAIL}" \
     "BudgetLimitUsd=${BUDGET_LIMIT_USD}" \
-    "CreateBudget=${create_budget}"
+    "CreateBudget=${create_budget}" \
+    "DbEndpoint=${db_endpoint}" \
+    "BlogDbSecretArn=${db_secret_arn}" \
+    "DbSecurityGroupId=${db_sg_id}"
 
   # ----------------------------------------------------------------
   # 7. 部署后快照对比（默认动作、已有规则与证书不变，博客规则存在）
