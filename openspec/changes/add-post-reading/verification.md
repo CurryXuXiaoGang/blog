@@ -18,12 +18,12 @@
 
 ### 最终检查结果
 
-记录时间：2026-12-28。代码提交 `caec71c`（之后的提交只改 `openspec/` 下的文档）。以下两条由主控会话自己运行，不是子代理转述。
+记录时间：2026-12-28（verify 前收尾之后）。代码提交 `4651690`。以下两条由主控会话自己运行，不是子代理转述。
 
 | 命令（都经 `lockf -k -t 3600 /tmp/curryxu-full-check.lock`） | 结果 |
 |---|---|
-| `make check` | 退出码 0。接口契约一致；ruff 通过；mypy 61 个文件无问题；ESLint、Prettier、tsc 通过；pytest 155 passed；Vitest 18 个文件 119 passed；前端构建与两个镜像构建通过；deploy 测试通过 102 / 失败 0，`deploy-check 通过`（actionlint 未安装，跳过） |
-| `make e2e` | 退出码 0：122 passed、4 skipped（截图用例，未开 `SCREENSHOTS`）；文章页首屏脚本 140566 字节 / 7 个文件 |
+| `make check` | 退出码 0。接口契约一致；ruff、mypy、ESLint、Prettier、tsc 通过；pytest 155 passed；Vitest 18 个文件 132 passed；前端构建与两个镜像构建通过；deploy 测试通过 102 / 失败 0，`deploy-check 通过`（actionlint 未安装，跳过） |
+| `make e2e` | 退出码 0：124 passed、4 skipped（截图用例，未开 `SCREENSHOTS`）；文章页首屏脚本 140566 字节 / 7 个文件 |
 
 `make check` 包含 arch.md §2 的 `make test`、`make typecheck`、`make lint`、`make build`。
 
@@ -46,6 +46,22 @@
 
 - 脚本体积用例用引入 `rehype-highlight`（189790 字节 > 153600）验证。
 - `//other.example/` 的 e2e 无法靠改坏 `proxy.ts` 弄失败（框架在 proxy 之前就规范化了路径），改用换测试输入验证；proxy 自身的行为由单元用例覆盖。
+
+### verify 前收尾（协调者，2026-12-28）
+
+| 项 | 改实现前 | 改实现后 |
+|---|---|---|
+| 第二次读取失败加 `noindex` | `vitest run src/app/posts`：1 failed、5 passed | 6 passed |
+| 读取失败记日志 | `vitest run src/proxy.test.ts src/app`：7 failed、44 passed（没有日志行） | Vitest 全部 132 passed |
+| 手机列表间距 | e2e：标题上方 29.95px、下方 18.91px，相差 11.05 | e2e 两个文件 51 passed |
+| 任务列表缩进 | e2e：复选框偏右 44px | 同上 |
+| 嵌套缩进用例的选择器（评审发现选错条目） | 改坏实现后 `Expected >= 16, Received 0` | 还原后通过 |
+
+防回归断言（成功读取没有 `noindex`、404 和成功读取不记日志）都临时改坏验证过。
+
+评审：通过，1 个 Important（上表最后一行）已在 `4651690` 修复；现有断言与检查没有放宽。
+
+`noindex`：200 的情形只有单元用例证明，没有在运行中的页面上核对。503 页面上 Next 对大于 400 的状态码本来就加 `noindex`，在那里写 e2e 断言删掉本项目代码也不会失败，所以没有加。
 
 ### 场景与测试
 
@@ -70,6 +86,7 @@
 | post-reading · 复制代码；剪贴板不可用 | `CopyButton.test.tsx`、`post-reading.spec.ts` |
 | post-reading · 目录两个场景；上下篇两个场景 | `Article.test.tsx`、`post-reading.spec.ts`、`test_post_detail_api.py` |
 | post-reading · 旧地址 301；健康检查与其他地址；不存在的地址；不合法的 slug；接口不可用；恢复后重试 | `web/e2e/post-address.spec.ts`、`web/src/proxy.test.ts`、`page.test.tsx`、`scripts/check-web-image.sh` |
+| post-reading · 地址检查通过后读取失败 | `web/src/app/posts/[slug]/page.test.tsx` |
 | post-reading · 详情读取与缓存；下线后立即生效 | `test_post_detail_api.py` |
 | post-reading · 320px 与无障碍；脚本体积 | `web/e2e/post-quality.spec.ts` |
 | site-shell · 正文链接；导航悬停；导航聚焦 | `web/e2e/site-shell.spec.ts` |
@@ -89,7 +106,7 @@
 | prod §4 BR-1 | 下线后下一次请求即消失，有用例 |
 | arch §4 编码规范 | 读接口带超时；新增配置 `CORS_ALLOW_ORIGIN` 启动时校验；无 `dangerouslySetInnerHTML` |
 | arch §5 测试 | 数据库用例连真实 PostgreSQL |
-| arch §6 脚本预算 | 见上文体积表；终审修复后 140566 |
+| arch §6 脚本预算 | 见上文体积表；终审修复后 140566，收尾后 140566（`4651690`） |
 | arch §6 Lighthouse、LCP | 未验证：仓库没有 Lighthouse CI |
 | arch §7 消毒 / CORS | 消毒有用例；CORS 按 D5 例外 |
 | design §2、§4、§5 | 样式检查通过，例外见 D20；阅读栏左对齐按 D11 |
@@ -106,12 +123,11 @@
 
 ### 已知问题
 
-- proxy 检查通过后页面第二次读取失败时，返回 200 加失败文案，而规格要求 503（D6 两次读取固有）。
-- 400、405 响应没有 `Vary: Origin`（D5 写的是所有响应）。
+- proxy 检查通过后页面第二次读取失败时，返回 200 加失败文案（D6 两次读取固有），带 `noindex`；规格已补场景，待 owner 在 G2 确认。
 - 数据库只保证至多一个当前 slug。
 - 嵌套极深的 Markdown 抛 `RangeError`；阅读时长正则有两个边角（属性空白跨空行、大量未闭合注释时变慢）。二者都只有作者能触发。
 - 正文里写原始 HTML 占用 id `footnote-label` 时，「脚注」会进目录。
-- 读文章列表或详情失败时网站侧不记日志。
+- 读取超时在日志里记成 `DOMException`，看不出是超时。
 - 页头、页脚链接手机上不足 44px（改动前就如此）。
 
 ### 尚未验证
