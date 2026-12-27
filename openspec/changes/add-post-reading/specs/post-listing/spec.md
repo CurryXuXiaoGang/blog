@@ -1,0 +1,98 @@
+# Spec Delta
+
+## Purpose
+
+让读者在首页按发布时间从新到旧浏览已发布的文章，并让主站 curryxu.com 能读取最近几篇的标题与摘要；没有文章或读取失败时，读者看到明确的说明。
+
+## ADDED Requirements
+
+### Requirement: 首页最新文章列表
+首页 MUST 依次显示一级标题「curryxu」、一句简介、二级标题「最新文章」与已发布文章列表，按首次发布时间从新到旧。每项 MUST 含指向 /posts/slug/ 的标题链接（该项唯一的链接）、摘要、按 Asia/Shanghai 的发布日期（YYYY-MM-DD）与「约 N 分钟读完」。导航只有「首页」，页面上 MUST NOT 有搜索框、标签栏、归档。
+
+#### Scenario: 按发布时间倒序
+- **GIVEN** 有三篇已发布文章，发布时间为 12-12、12-20、12-27
+- **WHEN** 读者打开首页
+- **THEN** 列表依次为 12-27、12-20、12-12 三篇，每项有标题链接、摘要、日期与阅读时长
+
+#### Scenario: 日期按上海时区
+- **GIVEN** 一篇文章的首次发布时间是 2026-12-26T17:00:00Z
+- **WHEN** 读者打开首页
+- **THEN** 该项日期显示 2026-12-27
+
+### Requirement: 首页分页
+首页 MUST 每页最多 10 篇，用链接「上一页」「下一页」与当前页码翻页，第 N 页地址为 /?page=N。page 不是正整数或超过总页数时 MUST 返回 404；没有文章时第 1 页不算超出。
+
+#### Scenario: 第二页
+- **GIVEN** 有 11 篇已发布文章
+- **WHEN** 读者打开首页并点击「下一页」
+- **THEN** 地址为 /?page=2，列表只有最早的 1 篇，有「上一页」链接、没有「下一页」链接
+
+#### Scenario: 超出范围
+- **GIVEN** 有 11 篇已发布文章
+- **WHEN** 读者分别访问 /?page=3、/?page=0、/?page=abc
+- **THEN** 三个响应状态码都是 404
+
+### Requirement: 空状态与读取失败
+没有已发布文章时，首页 MUST 在列表位置显示「还没有文章」。读不到文章数据时，首页 MUST 仍返回 200 并显示标题与简介，在列表位置显示「文章暂时读不出来，请稍后重试」与「重试」链接。
+
+#### Scenario: 没有文章
+- **GIVEN** 库中只有 1 篇草稿
+- **WHEN** 读者打开首页
+- **THEN** 显示「还没有文章」，没有文章项与分页链接
+
+#### Scenario: 文章数据读不到
+- **GIVEN** 文章接口不可用
+- **WHEN** 读者打开首页
+- **THEN** 状态码 200，有标题「curryxu」、提示「文章暂时读不出来，请稍后重试」与指向 / 的「重试」链接
+
+### Requirement: 公开文章列表接口
+GET /api/v1/posts MUST 匿名返回 items、page、pageSize、total；items 每项含 slug、title、summary、publishedAt、updatedAt、readingMinutes，按首次发布时间倒序。page 默认 1，page_size 默认 10、最大 50；参数不合法时 MUST 返回 400 的 application/problem+json。
+
+#### Scenario: 取最近三篇
+- **GIVEN** 有 5 篇已发布文章
+- **WHEN** 匿名请求 GET /api/v1/posts?page_size=3
+- **THEN** 状态 200，items 为最新 3 篇，page 为 1，pageSize 为 3，total 为 5，各项没有正文
+
+#### Scenario: 参数超限
+- **GIVEN** 接口可用
+- **WHEN** 分别请求 page_size=51、page=0
+- **THEN** 状态都是 400，Content-Type 为 application/problem+json
+
+### Requirement: 列表接口缓存与下线即时生效
+列表接口的 200 响应 MUST 带 ETag 与 Cache-Control: no-cache，使任何缓存在复用前必须向源站确认；If-None-Match 与当前 ETag 相同时 MUST 返回 304。
+
+#### Scenario: 内容未变返回 304
+- **GIVEN** 客户端拿到过 ETag E
+- **WHEN** 带 If-None-Match: E 再次请求，期间数据没变
+- **THEN** 状态 304，没有正文
+
+#### Scenario: 下线后立即生效
+- **GIVEN** 客户端拿到过含文章甲的响应与 ETag E
+- **WHEN** 甲被下线后立即带 If-None-Match: E 请求
+- **THEN** 状态 200，items 中没有甲
+
+### Requirement: 列表接口跨站读取
+仅列表接口 MUST 允许来源 https://curryxu.com 用不带凭证的简单 GET 跨站读取；响应 MUST NOT 带 Access-Control-Allow-Credentials。其他来源与其他接口 MUST NOT 得到 Access-Control-Allow-Origin。
+
+#### Scenario: curryxu.com 可以读取
+- **GIVEN** 站点在运行
+- **WHEN** 带 Origin: https://curryxu.com 请求 GET /api/v1/posts?page_size=3
+- **THEN** 响应的 Access-Control-Allow-Origin 为 https://curryxu.com，Vary 含 Origin，没有 Access-Control-Allow-Credentials；带 If-None-Match 得到的 304 同样带该头
+
+#### Scenario: 其他来源与其他接口不放行
+- **GIVEN** 存在已发布文章 slug 为 a
+- **WHEN** 带 Origin: https://example.com 请求列表接口，带 Origin: https://curryxu.com 请求 /api/v1/posts/a
+- **THEN** 两个响应都没有 Access-Control-Allow-Origin
+
+### Requirement: 首页手机宽度与可访问性
+首页在 320px 宽时 MUST NOT 出现横向滚动条，浅色与深色下自动化无障碍检查 MUST 没有 serious 或 critical 问题。
+
+#### Scenario: 320px 宽的长标题
+- **GIVEN** 视口宽 320px，有一篇标题为 80 个无空格英文字符的文章
+- **WHEN** 读者打开首页
+- **THEN** 页面没有横向滚动条
+
+#### Scenario: 无障碍检查
+- **GIVEN** 分别为有文章与没有文章两种数据
+- **WHEN** 在浅色与深色下打开首页并运行自动化无障碍检查
+- **THEN** 每次都是 0 项 serious 或 critical

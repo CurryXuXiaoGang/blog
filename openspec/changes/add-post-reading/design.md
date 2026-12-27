@@ -1,0 +1,149 @@
+# Design
+
+## Context
+
+见 proposal.md。现状：`content` 模块不存在，`api_v1` 为空路由组；站点首页是静态的标题与简介；线上 api、`/api/v1` 转发、`API_INTERNAL_URL`、发布时迁移与 PostgreSQL 16 由 `add-backend-runtime` 提供（按它 2026-12-27 尚未批准的规划写）：转发是 `next.config.ts` 的 rewrites，目标在构建时固化；回滚不跑迁移、不降库；迁移停在 0005。
+
+Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 308；流式响应一旦开始状态码固定为 200，要真 404 应在 `proxy.ts` 里先判断；`trailingSlash` 默认把带斜杠的地址跳走，`skipTrailingSlashRedirect` 可关掉后自己处理；动态渲染页面自带 `Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate`。
+
+## Goals / Non-Goals
+
+**Goals:** 三个能力的最小实现；渲染器可被以后的写作后台预览复用；下线立即生效。
+
+**Non-Goals:** 见 proposal.md。另外不做写入接口、种子数据脚本、页面缓存、客户端路由预取。
+
+## Decisions
+
+**D1 `integration-curryxu` 不在本 change 改，依赖 `add-backend-runtime` 的 D22。** 现有两个场景（接口契约只剩探针、新库只有 alembic_version）与本次新增接口和表冲突；`add-backend-runtime` 的规划已把它们放宽为「没有账号接口与账号表」。实施前合入 main 后核对，未合入则暂停。——备选：本 change 改第四个能力（超过仓库上限）——来源：Agent 自定——依据：sdd-standard §2。
+
+**D2 表结构。** `posts(id, title, summary, body_markdown, status, published_at, created_at, updated_at)` 与 `post_slugs(slug 主键, post_id 外键带索引, is_current, created_at, updated_at)`，`post_id` 上有 `is_current` 的部分唯一索引。当前与历史 slug 同在一张表，一个主键就保证全站唯一不复用。约束：状态取值、标题与摘要非空、非草稿必须有 `published_at`、slug 匹配 `^[a-z0-9-]{1,100}$`。两个触发器：`published_at` 有值后不可改；`post_slugs` 不可删、不可改 `slug` 与 `post_id`。——备选：`posts.slug` 列加历史表（跨表唯一做不到单一约束）；只在服务层校验（本期没有写入服务）——理由：BR-3、BR-4 在库里落实——来源：Agent 自定（协调）：建历史、表结构落实；两表合一、触发器、100 字符上限为 Agent 自定——依据：BR-2、BR-3、BR-4、arch.md §3 数据库约定。
+
+**D3 后端放 `app/content/`**（models、repositories、services、schemas、routers），只依赖 `core`；不加 CORS 中间件。——来源：Agent 自定——依据：arch.md §3。
+
+**D4 公开接口与缓存。** `GET /api/v1/posts`、`GET /api/v1/posts/{slug}`。响应模型用 camelCase。ETag 为响应正文的 SHA-256；`If-None-Match` 比较忽略 `W/`。200 与旧 slug 的 301 带 `Cache-Control: no-cache`，404 带 `no-store`。详情的旧 slug 返回 301（相对 `Location`）。`previous` 是更早一篇、`next` 是更新一篇，排序键 `(published_at, id)`。——备选：`max-age=60`（下线后残留 60 秒）；`no-store`（没有 304）——理由：BR-1 立即生效——来源：Agent 自定（协调）：两个接口、ETag、problem+json；具体头值与 301 为 Agent 自定——依据：arch.md §3 接口约定。
+
+**D5 跨站读取只放行列表接口。** 列表路由里判断 `Origin == https://curryxu.com` 时加 `Access-Control-Allow-Origin`（200 与 304），所有响应带 `Vary: Origin`；不带凭证、不处理预检。——备选：CORS 中间件（会放开全部接口）；curryxu 服务端代取（要改对方后端）——**偏离基线：arch.md §7「只允许本站域名」**——来源：Agent 自定（协调）——依据：arch.md §7。**需主人批准。**
+
+公开约定（curryxu 仓库按此实现）：
+- 请求 `GET https://blog.curryxu.com/api/v1/posts?page_size=3`，地址不带结尾斜杠；不加自定义请求头、不带凭证。
+- 返回 `{items:[{slug,title,summary,publishedAt,updatedAt,readingMinutes}],page,pageSize,total}`；时间为 ISO 8601 UTC，展示按 `Asia/Shanghai`。
+- 文章网址 `https://blog.curryxu.com/posts/<slug>/`。
+- `items` 可以为空；请求失败时对方自行隐藏该区块。
+- 依赖（不在本 change 做）：curryxu 仓库的内容安全策略 `connect-src` 要放行 `https://blog.curryxu.com`。
+
+**D6 地址、301 与 404 全部在 `proxy.ts`。** 开 `skipTrailingSlashRedirect`，proxy 匹配除 `_next/` 与 `/healthz` 外的路径：
+- 非 `/posts/` 路径带结尾斜杠（根路径除外）→ 308 去掉斜杠，保持现有行为（也避免后端的斜杠跳转把内部地址带给访客）。
+- `/posts/<slug>` 或 `/posts/<slug>/`：slug 不合法 → 404；否则经生成的客户端查详情接口（不跟随跳转，超时 3 秒）。
+  - 200：缺斜杠则 301 到带斜杠地址，否则放行。
+  - 301：直接 301 到 `/posts/<新 slug>/`。
+  - 404：改写到不存在的路由并置状态 404（显示根 not-found 页）。
+  - 其他或超时：改写回原地址并置状态 503，页面就地显示读取失败。
+- 查询串原样保留；`Location` 必须指向本站，不得出现容器内部主机名。
+——备选：页面里 `permanentRedirect` / `notFound`（只能 308；流式下可能 200）；`trailingSlash: true`（全站改地址，`/healthz` 也被跳转）；`next.config` 静态跳转（旧 slug 在库里）——代价：每次看文章查两次接口，流量下可忽略。若实测 `NextResponse.rewrite` 的 `status` 不生效，503 改为 proxy 直接返回一段同文案的 HTML，404 同理，须记入 verification.md——来源：Agent 自定（协调）：301、真 404、保留斜杠；proxy 方案、503 为 Agent 自定——依据：BR-1、BR-2、design.md §6。
+
+**D7 页面动态渲染、不缓存。** 首页与文章页每次请求向接口取数（`cache: 'no-store'`），接受 Next 默认的 `no-store` 响应头。现有 e2e 断言「首页 Cache-Control 不含 private、no-store」随之删去（该断言不对应任何规格场景）。——备选：ISR（下线后有残留）——来源：Agent 自定——依据：BR-1、arch.md §1。
+
+**D8 Markdown 渲染器放 `features/post-reading/`，经 `index.ts` 导出，只在服务端运行。** 管线：`remark-parse` → `remark-gfm` → `remark-rehype` → `rehype-raw` → `rehype-sanitize`（默认 GitHub 白名单）→ 标题降级 → `rehype-slug` → `rehype-highlight` → 转成 React 元素（不用 `dangerouslySetInnerHTML`）。正文出现一级标题时全部标题降一级；目录取降级后的二、三级。任务列表复选框加「已完成 / 未完成」的读屏名称。高亮颜色复用现有令牌（关键字 `accent-text`、字符串 `success-text`、数字 `warn-text`、注释 `muted`，底色 `surface-warm`），不新增颜色。唯一客户端组件是复制按钮。文章链接用普通 `<a>`。——备选：`shiki`（体积大、内联色值绕过令牌）；丢弃全部原始 HTML（CommonMark 不完整）；客户端渲染（超 JS 预算）——来源：Agent 自定（协调）：服务端渲染、可复用；库与管线为 Agent 自定——依据：BR-5、arch.md §4、§6。
+
+新依赖（全部只在服务端，不进浏览器包；版本与解包体积取自 npm，2026-12-27）：
+
+| 包 | 用途 | 版本 | 许可证 | 体积 |
+|---|---|---|---|---|
+| unified | 处理管线 | 11.0.5 | MIT | 146 KB |
+| remark-parse | CommonMark 解析 | 11.0.0 | MIT | 19 KB |
+| remark-gfm | 表格、任务列表、删除线 | 4.0.1 | MIT | 22 KB |
+| remark-rehype | 转 HTML 语法树 | 11.1.2 | MIT | 48 KB |
+| rehype-raw | 解析原始 HTML | 7.0.0 | MIT | 13 KB |
+| rehype-sanitize | 白名单消毒 | 6.0.0 | MIT | 21 KB |
+| rehype-slug | 标题锚点 | 6.0.0 | MIT | 12 KB |
+| rehype-highlight | 代码高亮 | 7.0.2 | MIT | 26 KB |
+| hast-util-to-jsx-runtime | 转 React 元素 | 2.3.7 | MIT | 57 KB |
+| highlight.js（经 lowlight 3.3.0，MIT） | 语法定义 | 11.13.0 | BSD-3-Clause | 5.7 MB |
+
+后端无新依赖。
+
+**D9 阅读时长由后端算**，规则见 post-reading spec，不入库。更新日期仅当它在上海时区晚于发布日期时显示。——来源：Agent 自定。
+
+**D10 版式。** 首页保留标题区（h1 与一句简介）通栏在上，样图右侧作者卡片并入其中，下面是「最新文章」单栏列表，每页 10 篇。——备选：完全照样图（h1 移入侧卡片，须先改 `site-shell` 规格）——来源：Agent 自定（协调）。**需主人决定。**
+
+**D11 文章页左对齐而非居中。** 正文栏最宽 `42rem`（新增令牌 `--reading-max`），靠左与页眉站名对齐；≥1024px 目录在其右侧，更窄用默认收起的 `<details>`（两份标记按断点隐藏其一，不用脚本）。——**偏离基线：docs/baseline/design.md §4「阅读栏居中」**：现有 `site-shell` 规格要求每个页面正文与页眉左对齐，两者冲突时按规格。——来源：Agent 自定。**需主人决定。**
+
+**D12 正文里的图片不写宽高**：Markdown 不带尺寸，只加懒加载与 `max-width: 100%`，外链图片照常显示。——**偏离基线：docs/baseline/design.md §5「图片写明宽高」**，由以后的 `media` 能力解决；本期没有写入途径，线上无图。——来源：Agent 自定。
+
+**D13 本期不引入 CloudFront，改 arch.md §1 那一行**（实施任务）。
+
+| 项 | 这次引入 | 先不引入 |
+|---|---|---|
+| 证书 | 须在 us-east-1 另建 ACM 证书（多一个跨 Region 栈） | 无 |
+| DNS | `blog.curryxu.com` 从 ALB 切到分发，切换有生效窗口 | 不动 |
+| 源站保护 | ALB 与「我的秘书」共用，不能收紧安全组，只能靠规则校验秘密请求头 | 不动 |
+| 下线与 BR-1 | 缓存残留，须靠 `no-cache` 或主动失效 | 天然立即生效 |
+| CI 权限 | 部署角色要加 CloudFront、us-east-1 ACM 权限 | 不变 |
+| 手动步骤 | 主人要重跑权限脚本并核对切换 | 无 |
+| 费用 | 此流量约在免费额度内 | 0 |
+| 收益 | 静态资源就近、源站减负 | 百级用户、并发低于 50，收益很小 |
+
+推荐先不引入；出现性能指标不达标或访问量明显增长时另开 change。——来源：Agent 自定（协调）——**偏离基线：arch.md §1「首个有可缓存内容的 change 引入」**。**需主人批准。**
+
+**D14 线上只能看到空状态。** 测试自己插数据；实施时用示例数据生成手机宽度截图给主人看（不入库、不进仓库）。——来源：Agent 自定（协调）。
+
+**D15 首页 `page` 不合法或超范围返回 404**（首页在服务端直接 `notFound()`，该页没有 Suspense 与 `loading.js`）。——备选：跳回第 1 页——来源：Agent 自定。
+
+## Baseline Compliance
+
+| 基线条款 | 本设计如何满足 | 是否偏离及理由 |
+|---|---|---|
+| arch.md §1 技术栈 | Next 16、FastAPI、SQLAlchemy 异步、Alembic | 否 |
+| arch.md §1 CloudFront | 本期不引入并改该行 | **偏离**，D13 |
+| arch.md §2 绿灯 | 每个 Task 跑 `make check`，页面行为跑 `make e2e` | 否 |
+| arch.md §3 分层与前端结构 | D3、D8；接口经生成客户端 | 否 |
+| arch.md §3 接口与数据库约定 | 分页、problem+json、ETag、不暴露自增 id、外键索引、只扩展 | 否 |
+| arch.md §4 编码规范 | 外部调用带超时；无 `dangerouslySetInnerHTML` | 否 |
+| arch.md §5 测试 | 见 Test Strategy；数据库用真实 PostgreSQL | 否 |
+| arch.md §6 JS 预算 | 仅复制按钮；e2e 量体积 | 否 |
+| arch.md §6 Lighthouse、LCP | 服务端渲染、无字体与大脚本；仓库尚无 Lighthouse CI | 基线工具未落地，记入 Open Questions |
+| arch.md §7 消毒 | D8 | 否 |
+| arch.md §7 CORS | D5 | **偏离**，D5 |
+| design.md §2 令牌 | 不写死色值字号；仅增 `--reading-max` | 否 |
+| design.md §4 阅读栏 | 宽 42rem 但左对齐 | **偏离**，D11 |
+| design.md §5 图片宽高 | 懒加载、限宽 | **偏离**，D12 |
+| design.md §5 目录、代码块、分页、卡片 | 按 specs；文章卡片无标签（二期） | 否 |
+| design.md §6–§8 状态、可访问性、响应式 | 空、错误、404 状态码一致；axe；320px | 否 |
+| design.md §9 文案 | 简体中文，日期 `YYYY-MM-DD` | 否 |
+| prod.md AC-1、AC-6 | 已写场景 | 否 |
+| prod.md AC-2 至 AC-5 | 不适用：无登录功能、无外部服务或长任务、无按用量计费、无个人数据 | 否 |
+
+## Risks / Trade-offs
+
+- [文章页本期无法线上验收] → 本地 e2e 加截图；写作后台上线后补验收（写入 Workflow follow-up）。
+- [框架自身脚本接近 150 KB 预算] → 实施第一个页面任务就量一次；超出则停下报告，不放宽阈值。
+- [Next 改写状态码或相对 Location 行为与文档不符] → e2e 先写失败测试；退路见 D6。
+- [`add-backend-runtime` 的实现与其规划不一致] → 实施第一步核对，不一致先更新本 change 的产物。
+- [回滚到接入后端之前的版本时没有 api] → 那个版本的首页本来就是静态页，不受影响。
+- [highlight.js 增大站点镜像、渲染占 CPU] → 现有镜像资源检查（512 MB）继续把关。
+- [超长正文每次请求都渲染] → 单作者低流量，可接受。
+- [外链图片向第三方暴露读者 IP] → 仅作者能写正文；`media` 能力落地后改为本站图片。
+
+## Migration Plan
+
+发布顺序由现有流程保证：先迁移（只加两张表），再发应用。回滚应用到上一镜像即可，表保留；不执行降级迁移。新增公开地址 `/posts/<slug>/`、`/?page=N`；现有地址行为不变。主人无需新增手动步骤，只需照常批准 production。
+
+## Test Strategy
+
+| 层 | 证明的场景 |
+|---|---|
+| 后端单元 | 阅读时长（中英混合、极短与空） |
+| 后端集成（真实 PostgreSQL） | post-content 全部场景（对外页面部分见 e2e）；两个接口的字段、分页、参数错误、缓存与 304、下线即时生效、CORS 头、301 与 404、405；迁移升级与 `alembic check` |
+| 前端单元与组件 | 列表项与日期时区、分页链接、空状态与读取失败文案、Markdown（GFM、标题降级、消毒）、目录数量、上下篇文案、复制成功与失败、proxy 的分支判断 |
+| 端到端（库里插数据） | 首页排序与分页与 404、草稿下线不可见、301 与 404 状态码（含爬虫 UA）、`/healthz` 与 `/login/`、503 与重试、目录断点、剪贴板、320px、axe 双主题、脚本体积、经站点转发的 CORS 头 |
+| 产物检查 | `make api-contract`；站点镜像检查增加「跳转 Location 不含内部主机名」 |
+
+测试名包含 Requirement 或 Scenario 名称。
+
+## Open Questions
+
+- `add-backend-runtime` 的 `site-deployment` delta 在需求正文写了「页面内容与接入后端前相同」，归档后与本 change 的首页改动矛盾；建议它归档前删去这句（本 change 不改该能力）。
+- 它的 Open Questions（`blog_app` 是否有建表权限、库是否为空）同样决定本次迁移能否成功。
+- 线上 ALB 是否原样传递 `Origin`、`If-None-Match`、`ETag`：上线后用冒烟请求确认。
+- curryxu.com 的内容安全策略改动何时上线。
+- arch.md §5、§6 的 Lighthouse CI 尚未落地，由哪个 change 引入。

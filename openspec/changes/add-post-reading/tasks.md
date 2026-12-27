@@ -1,0 +1,30 @@
+# Tasks
+
+## 1. 文章内容与公开接口
+
+- [ ] 1.1 核对 main 已含 `add-backend-runtime`，建两张表、约束、触发器与模型（Req: 文章内容与状态、文章别名唯一且不复用、发布时间不可改；Verify: 真实 PostgreSQL 16 集成测试与 `alembic check`）
+- [ ] 1.2 实现列表接口、缓存与只对 curryxu.com 的跨站放行（Req: 公开文章列表接口、列表接口缓存与下线即时生效、列表接口跨站读取；Verify: 接口集成测试）
+- [ ] 1.3 实现详情接口、阅读时长、上下篇与旧 slug 301，更新契约与客户端（Req: 公开文章详情接口、阅读时长、草稿与下线文章永不对外；Verify: 单元与集成测试、`make api-contract`）
+
+## 2. 首页列表
+
+- [ ] 2.1 实现标题区下的列表、分页、空状态与读取失败，建 e2e 插数据工具（Req: 首页最新文章列表、首页分页、空状态与读取失败、首页手机宽度与可访问性；Verify: Vitest 与 e2e）
+
+## 3. 文章页
+
+- [ ] 3.1 用 proxy 实现 301、404、503 与斜杠行为（Req: 文章地址与旧地址跳转、不存在与未公开的文章返回 404、文章读取失败；Verify: Vitest 与 e2e 状态码断言）
+- [ ] 3.2 实现服务端 Markdown 渲染器与依赖（Req: Markdown 呈现、展示前消毒；Verify: Vitest）
+- [ ] 3.3 实现文章页头部、高亮复制、目录与上下篇（Req: 文章页内容、代码高亮与复制、文章目录、上一篇与下一篇；Verify: Vitest 与 e2e）
+- [ ] 3.4 验证 320px、双主题无障碍与脚本体积（Req: 文章页手机宽度、可访问性与脚本体积；Verify: e2e）
+
+## 4. 交付
+
+- [ ] 4.1 改 arch.md §1 CloudFront 行与 §7 CORS 行（Req: 列表接口跨站读取；Verify: diff 只含这两行，`make check` 通过）
+- [ ] 4.2 镜像检查增加跳转地址不含内部主机名（Req: 文章地址与旧地址跳转；Verify: `scripts/check-web-image.sh` 全部通过）
+- [ ] 4.3 用示例数据截首页与文章页的手机宽度图给主人看（Req: 文章页手机宽度、可访问性与脚本体积；Verify: 320px 与 375px 图已发给主人，主人回复记入 verification.md）
+
+## Workflow follow-up
+
+- 合并后主人照常批准 `production`，无其他手动步骤
+- 上线后：手机打开首页应显示「还没有文章」；请求 `/api/v1/posts`，带 `Origin: https://curryxu.com` 核对放行头与 ETag；`/posts/nope/` 为 404
+- 写作后台上线并发布第一篇后，在线验收文章页
