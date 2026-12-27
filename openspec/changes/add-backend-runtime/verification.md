@@ -110,3 +110,99 @@
 - 对线上 RDS 的 `verify-full` 握手；库 `blog` 是否为空、`blog_app` 能否建表。
 - `DbEndpoint` 输出是不带端口的主机名（假定）。
 - 公网 `nc` 验证 3000、8000；发布期间 `/healthz` 无非 200。
+
+## OpenSpec Verify
+
+时间：2026-12-27 19:47（CST）起记录。被验证 commit：`14995c1`（与实现证据里的代码 commit `ed5f7c6` 只差 verification.md）。**新上下文：是**，verify 会话没有参与实施。`origin/main`（`a51beb9`）是 HEAD 的祖先；`main..HEAD` 各提交的作者与提交者都是 noreply 邮箱。
+
+### Verification Report: add-backend-runtime
+
+| Dimension    | Status |
+|--------------|--------|
+| Completeness | 13/13 tasks；12 个需求（6 ADDED、6 MODIFIED）都找到了实现 |
+| Correctness  | 12/12 需求有实现；38 个场景都有对应的代码或配置，其中一部分只有静态证明或只能上线确认（见下） |
+| Coherence    | 实现与 design D1–D27 未发现矛盾；代码风格与仓库现有写法一致 |
+
+结论：**CRITICAL 0，WARNING 1，SUGGESTION 5**。没有跳过的检查；没有 CRITICAL，带着上述 WARNING 可以归档，建议归档与合并前先处理它。
+
+本次只核对和记录，没有改代码。下列问题的处理结论一律是**待答复**。
+
+### CRITICAL
+
+无。
+
+### WARNING
+
+1. `deploy/cfn/ci.yaml:68-77`：CI 角色没有 `cloudformation:TagResource`，而所有部署都带 `--tags`（`deploy/lib/common.sh:188-194`），CI 会第一次新建带标签的迁移栈。AWS Service Authorization Reference（list_cloudformation.html 的 API 操作表）把它列在 `CreateChangeSet`、`ExecuteChangeSet` 会检查的动作里。**没有在真实 AWS 上验证过**：CI 现有的成功发布（`gh run list` 查到 4 次）是更新已有的应用栈，不能证明新建带标签的栈可以。若被拒：发布停在迁移栈，应用不更新，线上不变；若拒在执行变更集这一步，新栈可能停在 `REVIEW_IN_PROGRESS`，下次发布要空等 1 小时，并需要管理员删栈。design D13 没有列这一项。建议：合并前给 CI 角色加 `cloudformation:TagResource`，资源限迁移栈，并加模板断言。处理：待答复。
+
+### SUGGESTION
+
+1. 迁移栈部署失败、`run-task` 调用失败、`describe-tasks` 失败三条分支没有脚本用例（`deploy/release.sh:87-88`、`deploy/lib/common.sh:362-384`）。本次用假 aws 实跑，结果都对；建议补上用例，防以后改坏。处理：待答复。
+2. 只跑了 `infra` 时的报错是 AWS 的英文 AccessDenied 原文加一句中文，不提 `ci-role`，且站点镜像此时已经推上去了（`deploy/release.sh:75-76`、`deploy/lib/common.sh:325`）。建议在报错里提示运行 `deploy/deploy.sh ci-role`。处理：待答复。
+3. 宽限期 180 秒盖不住后端到第 4 次及以后的健康检查才通过的情形（`deploy/cfn/app.yaml:162`）。超出的后果是任务被替换或断路器回滚，线上仍是旧版本。建议首次发布时记录实际用时。处理：待答复。
+4. 协调者决定第 1 项（`assert_queries.py` 不在 plan 文件清单里）只记在本文件，design.md 的 Decisions 里没有（`openspec/changes/add-backend-runtime/design.md:94-127`）。处理：待答复。
+5. CI 角色里迁移栈的 `DescribeStackEvents`、`DescribeStackResources` 和迁移任务定义的 `UntagResource`、`ListTagsForResource`，脚本没有直接调用（`deploy/cfn/ci.yaml:87-96`、`137-146`）。都是读或标签类，可以保留。处理：待答复。
+
+实施方已列的遗留问题本次没有发现需要升级的。
+
+### 场景证明的强度
+
+- 只有模板断言加 AWS 文档：后端进程退出后原地恢复的三个场景（design D23 已说明）。
+- 只能部分证明：线上经校验证书的连接成功；经负载均衡访问正常；发布期间无非 200。
+- 「数据库不支持 TLS 时拒绝连接」有集成测试（`apps/api/tests/integration/test_readyz.py:92`），本次另用后端镜像对不带 TLS 的 PostgreSQL 16.16 实跑过迁移，被拒绝。
+
+### 重点核对
+
+1. **失败时线上不变：成立。** 两个镜像都推完才动任何栈；迁移每一步失败都 `die`，脚本另有 `set -e`。用假 aws（`env -i`，PATH 只含假命令与系统目录，无真实凭证）实跑 7 种失败：迁移栈部署失败、`run-task` 失败、`describe-tasks` 失败、迁移栈没有任务定义输出、任务查不到、后端镜像推送失败、旧 CI 角色查后端仓库被拒，全部在应用栈部署前停下。例外情形（不属于三步）：迁移成功而应用部署失败时库已迁移、线上仍是旧版本（本 change 没有新迁移）；发布完成后冒烟失败时新版本在线。三条无测试分支建议补（SUGGESTION 1）。
+2. **只跑了 infra、没跑 ci-role：线上不变。** 预检通过，站点镜像构建并推送，在查后端仓库时被 AccessDenied 拒绝，没有任何栈被改。报错懂技术的人能看懂，但不指向 `ci-role`（SUGGESTION 2）。
+3. **回滚传空镜像标签：AWS CLI 接受。** 依据 AWS CLI 源码 `awscli/customizations/cloudformation/deploy.py`（tag 2.43.0 与本机依赖里的 1.32.49）：`参数名=` 按第一个 `=` 切开得到空字符串，作为 `ParameterValue` 传出，不会变成沿用旧值。模板里 `ApiImageTag` 默认就是空串。
+4. **CI 权限：脚本里的调用都有对应权限。** `run-task` 传的是栈输出里带版本号的完整任务定义 ARN，与策略的 `task-definition/curryxu-blog-migrate:*` 匹配。多给的只有 SUGGESTION 5 那几项读与标签动作。可能漏给 `cloudformation:TagResource`（WARNING 1）。新建不存在的栈所需的变更集、查询动作已覆盖。
+5. **密码不外泄：成立。** 用带特殊字符和记号的假密码实跑后端镜像：缺配置、端口非法、日志级别非法、不支持 TLS、主机解析不了、`sslmode` 非法、密码错误、就绪检查失败（DEBUG 级别），所有输出里记号出现 0 次；带特殊字符的正确密码能完成迁移。发布脚本只经手密钥 ARN。
+6. **180 秒：够用，但依赖后端在前三次健康检查内通过。** 按模板数字（后端检查间隔 30、超时 5、重试 3、启动期 60；站点启动预算 30；负载均衡间隔 30）：后端第 1 次通过约 62 到 90 秒，第 2 次约 130 秒，第 3 次约 165 秒；第 4、5 次才通过的最慢情形约 180 到 210 秒。本机 `--cpus=0.25` 从外部请求测后端 12 到 15 秒可应答（不是 Fargate 的 CPU）。宽限期的起算点是文档推断（SUGGESTION 3）。
+7. **转发范围：成立。** 在与任务一致的双容器环境里发了约 50 种路径（`//`、`%2F`、`..`、`%2e`、`%252e`、`%5c`、反斜杠、`;`、大小写、POST/OPTIONS/HEAD）。直连后端时 `/docs`、`/openapi.json`、`/healthz` 返回 200（对照）；经站点全部到不了，后端访问日志里只出现 `/api/v1…` 与 `/readyz`。`/api/v1/../../healthz` 得到的 200 是站点自己的 `/healthz`。
+8. **改动前就通过的用例：改坏实现后都会失败，还原后工作区干净。**
+   - e2e「后端的其他地址不暴露」：加一条 `/api/:path*` 转发后失败。
+   - 模板「任务安全组描述不变」：改描述后失败。
+   - 两处放宽的账号断言：加一个账号接口、让 0005 迁移不删 users 表后，5 个用例失败（含这两处）。
+   - run.sh「基础设施已就绪」：跳过迁移后失败；把预检条件改错后失败。
+   - 镜像检查停后端那步（`= 500`）：临时让后端停掉时返回 503，只有这一步失败。
+9. **网站看起来不变：成立。** `apps/web/src/app` 没有改动；现有 e2e 与 Vitest 用例没有改，只有新增；站点 Dockerfile 只换基础镜像来源，标签仍是 `node:26-slim`。部署测试里被替换的断言都对应有意的改动（宽限期、内存、环境变量、执行角色改为精确权限断言），没有放宽。
+10. **协调者决定：来源没有写成 owner。** design.md D24、D26、D27 和本文件都写的是协调者决定；第 1 项只在本文件（SUGGESTION 4）。
+
+### 检查证据
+
+| 命令 | 结果 |
+|---|---|
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` | 一次通过，退出码 0：pytest 85 passed；Vitest 52 passed；部署脚本测试 98 通过 / 0 失败；`deploy-check 通过`；actionlint 未安装、跳过 |
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make e2e` | 一次通过，退出码 0：58 passed |
+| `openspec validate add-backend-runtime --strict` | valid |
+
+### 协调者的只读查询结果
+
+以下由协调者只读查过线上后转告，**不是本 verify 会话查的**：共用栈的 `DbEndpoint` 是不带端口的主机名，另两个输出也在；共用数据库强制 TLS，签发证书的 CA 是 RSA2048 G1，仓库里的证书包含它，且与 AWS 官网发布的文件一致；线上没有 `curryxu-blog-migrate` 栈和后端日志组，没有重名风险；博客服务的平台版本是 `LATEST`；线上任务现在是 0.25 vCPU、512 MB，只有站点一个容器。据此，实现证据里「`DbEndpoint` 是不带端口的主机名（假定）」一条已确认。
+
+### 仍只能上线时确认
+
+CI 角色权限与条件键；`run-task` 与等待；`DependsOn` 与宽限期；对线上数据库的 `verify-full` 握手；库 `blog` 是否为空、`blog_app` 能否建表；公网直连 3000、8000 失败；发布期间无非 200。
+
+## Baseline Compliance
+
+对照 commit `14995c1`，逐节核对 `docs/baseline/arch.md`（v1.4）与 `docs/baseline/design.md`，未沿用实现证据里的自检结论。
+
+| 条款 | 依据 | 结论 |
+|---|---|---|
+| arch §1 版本 | `postgres:16.16`（`docker-compose.yml:5`、`apps/api/tests/integration/postgres.py:6`） | 符合（基线改为 16，G1 批准） |
+| arch §1 计算 | api 是站点任务内的第二个容器，无 worker | 已批准的偏离（G1），基线行内已注明 |
+| arch §1 密钥、IaC、CI/CD | 密码经任务定义 `Secrets`；CloudFormation；OIDC 与 `production` 审批未改 | 符合 |
+| arch §2 绿灯与测试不访问真实 AWS | `make check` 通过；部署测试用假 aws | 符合 |
+| arch §3 分层、接口、数据库 | 后端只改 `core/config`、`core/db`、`alembic/env.py`、镜像与证书；无接口、表、迁移变更 | 符合 |
+| arch §4 配置与密钥 | pydantic-settings；`SecretStr`，校验错误不回显输入 | 符合 |
+| arch §4 超时 | 迁移有连接、锁、语句超时；应用引擎没有显式连接超时（改动前就如此，`/readyz` 有 2 秒上限） | 基本符合，遗留项 |
+| arch §4 日志 | 应用日志沿用结构化 JSON 加脱敏（`apps/api/app/core/logging.py`）；本 change 未改；密码实测不出现。迁移任务用 Alembic 自带的文本格式（`apps/api/alembic.ini:39-40`，改动前就如此） | 符合（迁移日志非 JSON，记录在此） |
+| arch §4 依赖与基础镜像 | 无新依赖；镜像带版本标签，不用 `latest` | 符合 |
+| arch §5 测试分层与可追溯 | 数据库测试连真实 PostgreSQL；部分场景只有模板断言或只能上线确认（见上） | 符合，例外已列 |
+| arch §6 成本 | `deploy/README.md` 费用节：博客预算内约 11.8 美元，上限 20 | 符合 |
+| arch §7 安全 | `verify-full`；密钥只授权这一个；后端只监听回环、无端口映射；CI 权限有精确断言；同源访问不需要 CORS | 符合 |
+| arch §8 发布、回滚、日志、健康检查 | 迁移先于应用；镜像标签回滚；后端日志保留 14 天；`/healthz`、`/readyz` | 符合 |
+| arch §9 工具链排除、§10 影响清单 | 未新增工具目录；design.md 有迁移、权限、成本与回滚说明 | 符合 |
+| docs/baseline/design.md | 页面代码无改动 | 不适用 |
