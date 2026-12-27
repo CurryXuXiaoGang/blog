@@ -25,7 +25,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 跨域只放行配置的一个来源（线上 `https://curryxu.com`），不用 `*`、不带凭证；公开读接口 `Cache-Control: no-cache`（design D5、D16）。
 - 「配置只来自环境变量，用 `pydantic-settings` 加载并校验」（arch.md §4）
 - 每个 Task 走 RED → GREEN → 重构，提交用 Conventional Commits（sdd-standard §4、CLAUDE.md）。
-- 不修改 `site-shell`、`site-deployment`、`integration-curryxu` 的规格与 `openspec/specs/`。
+- `site-shell` 只按本 change 的 delta 开「列表标题」这一个例外（design D19）；不修改 `site-deployment`、`integration-curryxu` 的规格，不手改 `openspec/specs/`。
 
 ## Review Focus
 
@@ -93,21 +93,21 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 4: 首页列表
 
-- OpenSpec tasks: 2.1、2.2
-- Proves: post-listing / 首页最新文章列表、首页版式、首页分页、空状态与读取失败、首页手机宽度与可访问性
+- OpenSpec tasks: 2.1、2.2、2.3
+- Proves: post-listing / 首页最新文章列表、首页版式、首页分页、空状态与读取失败、首页手机宽度与可访问性；site-shell / 链接可辨识
 
 **Files:**
 - Create: `apps/web/src/features/post-listing/{index.ts,PostList.tsx,Pagination.tsx,AuthorCard.tsx,HomeLayout.module.css,PostList.module.css}`、`apps/web/src/lib/{api.ts,dates.ts}`、`apps/web/e2e/{seed.ts,post-listing.spec.ts}`
-- Modify: `apps/web/src/styles/tokens.css`、`apps/web/src/app/page.tsx`、`page.test.tsx`、`e2e/public-pages.spec.ts`、`scripts/e2e.sh`（给 `next start` 导出 `API_INTERNAL_URL`，若前置 change 未导出）
+- Modify: `apps/web/src/styles/tokens.css`、`apps/web/src/app/page.tsx`、`page.test.tsx`、`e2e/public-pages.spec.ts`、`docs/baseline/design.md`（§5「文章卡片」行）、`scripts/e2e.sh`（给 `next start` 导出 `API_INTERNAL_URL`，若前置 change 未导出）
 
 **Interfaces:**
 - Consumes: `listPosts`。
 - Produces: `lib/api.ts`: `apiOptions(): { baseUrl: string; cache: 'no-store'; signal: AbortSignal }`（`process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:8000'`，超时 3000 ms）；`lib/dates.ts`: `formatDate(iso: string): string`（Asia/Shanghai，`YYYY-MM-DD`）；`e2e/seed.ts`: `seedPosts(posts: SeedPost[]): void`、`clearPosts(): void`（经 `E2E_COMPOSE_*` 调 `docker compose exec -T postgres psql`，SQL 经 stdin 传入，字符串用 `psql -v` 变量与 `:'name'` 引用）。`clearPosts` 必须用 `TRUNCATE post_slugs, posts`：`DELETE` 会被禁删 slug 的触发器拒绝。每个插数据的用例结束时清库，其他 e2e 按空库断言。
 
 - [ ] **Step 1: RED（Vitest）。** 项含唯一链接 `/posts/<slug>/`（普通 `<a>`，分页链接同样，不用 `next/link`）、摘要、`约 6 分钟读完`；`formatDate('2026-12-26T17:00:00Z') === '2026-12-27'`；`total=0` 显示「还没有文章」且无分页；取数失败显示「文章暂时读不出来，请稍后重试」与指向 `/` 的「重试」；分页链接 `/?page=2`。页面 DOM 顺序为 h1、作者卡片（名字不是 `<p>`，简介是第一个 `<p>`）、列表卡片；空状态与失败文案在列表卡片内。更新旧的 h1 测试为异步页面。
-- [ ] **Step 2: RED（e2e）。** 倒序三篇且不含草稿与下线文章；11 篇时第二页 1 篇；`?page=3|0|abc` 状态 404；只有草稿显示空状态；320px 配 80 字符无空格标题与含 `<b>&` 的标题无横向滚动、按文本显示；axe 浅深两色、有无文章。读取失败场景：在 spec 里 `docker compose stop api`，结束后 `up -d --wait api`。版式按「首页版式」四个场景断言：1280 与 1024px 作者卡片在列表卡片右侧且上缘对齐，1023 与 375px 自上而下 h1、作者卡片、列表卡片；h1 与卡片左缘和站名相差 ≤1px；浅深色下卡片背景、边线、圆角、无阴影。另有一条经站点域名的跨站用例：带 `Origin: https://curryxu.com` 请求站点的 `/api/v1/posts?page_size=3`，响应带同值的 `Access-Control-Allow-Origin` 与 ETag。
-- [ ] **Step 3: GREEN。** `page.tsx` 为 async 服务端组件，读 `searchParams.page`，只接受 `^[1-9][0-9]*$`，超出 `ceil(total/10)`（total 为 0 时上限 1）调 `notFound()`；不加 `loading.js`。h1 与简介文字原样保留。一份标记，DOM 顺序：`h1`、作者卡片（`<div>` 名字「curry」加 `<p>` 简介）、列表卡片（`<section>` 含 `<h2>最新文章</h2>`、列表或状态文案、分页）。`tokens.css` 新增 `--aside-width: 16rem`；≥1024px 用网格 `minmax(0,1fr) var(--aside-width)`，h1 跨两列，作者卡片放第 2 列、列表第 1 列，同一行、顶端对齐；更窄单列按 DOM 顺序。卡片：`--surface` 底、`1px solid var(--border)`、`--radius-md`、无阴影；字重只用 400、600。标题链接沿用全局链接样式（下划线、`--accent-text`）。删去 `public-pages.spec.ts` 里对首页 `Cache-Control` 的两条断言（design D7）。`public-pages.spec.ts` 比较带与不带 Cookie 的整页文本：动态渲染后若只因框架生成的内容而不逐字节相同，改为比较正文文字与链接（与 `integration-curryxu` 场景一致），不得放宽 Cookie 断言。
-- [ ] **Step 4: Verify。** `make check`；`make e2e E2E_ARGS="e2e/post-listing.spec.ts e2e/layout.spec.ts e2e/public-pages.spec.ts e2e/site-shell.spec.ts"` 全部通过。勾 2.1、2.2，提交。
+- [ ] **Step 2: RED（e2e）。** 倒序三篇且不含草稿与下线文章；11 篇时第二页 1 篇；`?page=3|0|abc` 状态 404；只有草稿显示空状态；320px 配 80 字符无空格标题与含 `<b>&` 的标题无横向滚动、按文本显示；axe 浅深两色、有无文章。读取失败场景：在 spec 里 `docker compose stop api`，结束后 `up -d --wait api`。版式按「首页版式」四个场景断言：1280 与 1024px 作者卡片在列表卡片右侧且上缘对齐，1023 与 375px 自上而下 h1、作者卡片、列表卡片；h1 与卡片左缘和站名相差 ≤1px；浅深色下卡片背景、边线、圆角、无阴影。标题链接按 `链接可辨识` 四个新场景断言（先 `page.mouse.move` 移开鼠标；浅深两色的静止 `text-decoration-line: none` 与颜色 `PALETTE.*.fg`、悬停与 Tab 聚焦为 `underline`、聚焦有 2px 焦点环；11 篇时「下一页」静止即带下划线、`accentText`）。375px 下标题 `font-weight: 600`、字号大于摘要、项间 1px 分隔线，`tap` 后到达文章地址。现有 `链接可辨识__正文链接始终带下划线` 用例原样通过（它往 `main` 注入段落链接，不受影响）。另有一条经站点域名的跨站用例：带 `Origin: https://curryxu.com` 请求站点的 `/api/v1/posts?page_size=3`，响应带同值的 `Access-Control-Allow-Origin` 与 ETag。
+- [ ] **Step 3: GREEN。** `page.tsx` 为 async 服务端组件，读 `searchParams.page`，只接受 `^[1-9][0-9]*$`，超出 `ceil(total/10)`（total 为 0 时上限 1）调 `notFound()`；不加 `loading.js`。h1 与简介文字原样保留。一份标记，DOM 顺序：`h1`、作者卡片（`<div>` 名字「curry」加 `<p>` 简介）、列表卡片（`<section>` 含 `<h2>最新文章</h2>`、列表或状态文案、分页）。`tokens.css` 新增 `--aside-width: 16rem`；≥1024px 用网格 `minmax(0,1fr) var(--aside-width)`，h1 跨两列，作者卡片放第 2 列、列表第 1 列，同一行、顶端对齐；更窄单列按 DOM 顺序。卡片：`--surface` 底、`1px solid var(--border)`、`--radius-md`、无阴影；字重只用 400、600。标题链接在 `PostList.module.css` 里单独设样式：`color: var(--fg); text-decoration: none; font-size: var(--text-lg); font-weight: 600`，`:hover` 与 `:focus-visible` 为 `text-decoration: underline`；焦点环沿用全局 `:focus-visible`。只作用于标题的类名，分页链接与其他链接沿用全局样式。`docs/baseline/design.md` §5「文章卡片」行追加「列表里的标题链接用 `fg`，静止无下划线，悬停与键盘聚焦时出现下划线」。删去 `public-pages.spec.ts` 里对首页 `Cache-Control` 的两条断言（design D7）。`public-pages.spec.ts` 比较带与不带 Cookie 的整页文本：动态渲染后若只因框架生成的内容而不逐字节相同，改为比较正文文字与链接（与 `integration-curryxu` 场景一致），不得放宽 Cookie 断言。
+- [ ] **Step 4: Verify。** `make check`；`make e2e E2E_ARGS="e2e/post-listing.spec.ts e2e/layout.spec.ts e2e/public-pages.spec.ts e2e/site-shell.spec.ts"` 全部通过。勾 2.1、2.2、2.3，提交（基线那一行单独用 `docs:`）。
 
 ### Task 5: proxy：301、404、503
 
@@ -185,7 +185,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 - [ ] **Step 1: RED。** 镜像检查加一项：带 `Host: blog.curryxu.com` 请求 `/login/`，期望 308 且 `Location` 不含 `0.0.0.0`、`127.0.0.1`；`/posts/a/`（容器内无 api）期望 503。先把期望写反运行一次，确认该项会报「失败」。
 - [ ] **Step 2: GREEN。** 改回正确期望。arch.md 前置 change 合入后的 §1 CloudFront 行改为「暂不前置；`add-post-reading` 评估后不引入（公开接口与页面每次回源，下线立即生效），性能指标不达标或访问量明显增长时另开 change」并注明 G1 批准日期；§7 CORS 行追加「例外：`GET /api/v1/posts` 允许一个配置的来源（`CORS_ALLOW_ORIGIN`，线上 `https://curryxu.com`）不带凭证读取」。
-- [ ] **Step 3: Verify。** `scripts/check-web-image.sh` 各项「通过」；`git diff docs/baseline` 只有两行；`make check` 通过。勾 4.1、4.2，提交 `test:` 与 `docs:`。
+- [ ] **Step 3: Verify。** `scripts/check-web-image.sh` 各项「通过」；`git diff docs/baseline/arch.md` 只有两行；`make check` 通过。勾 4.1、4.2，提交 `test:` 与 `docs:`。
 
 ## Coverage: tasks.md → Plan Task
 
@@ -197,6 +197,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.4 | 2 |
 | 2.1 | 4 |
 | 2.2 | 4 |
+| 2.3 | 4 |
 | 3.1 | 5 |
 | 3.2 | 6 |
 | 3.3 | 7 |

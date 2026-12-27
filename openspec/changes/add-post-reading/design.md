@@ -16,7 +16,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 ## Decisions
 
-**D1 `integration-curryxu` 不在本 change 改，依赖 `add-backend-runtime` 的 D22。** 现有两个场景（接口契约只剩探针、新库只有 alembic_version）与本次新增接口和表冲突；`add-backend-runtime` 的规划已把它们放宽为「没有账号接口与账号表」。实施前合入 main 后核对，未合入则暂停。——备选：本 change 改第四个能力（超过仓库上限）——来源：Agent 自定——依据：sdd-standard §2。
+**D1 `integration-curryxu` 不在本 change 改，依赖 `add-backend-runtime` 的 D22。** 现有两个场景（接口契约只剩探针、新库只有 alembic_version）与本次新增接口和表冲突；`add-backend-runtime` 的规划已把它们放宽为「没有账号接口与账号表」。实施前合入 main 后核对，未合入则暂停。——备选：本 change 也改它（能力数再加一个）——来源：Agent 自定——依据：sdd-standard §2。
 
 **D2 表结构。** `posts(id, title, summary, body_markdown, status, published_at, created_at, updated_at)` 与 `post_slugs(slug 主键, post_id 外键带索引, is_current, created_at, updated_at)`，`post_id` 上有 `is_current` 的部分唯一索引。当前与历史 slug 同在一张表，一个主键就保证全站唯一不复用。约束：状态取值、标题与摘要非空、非草稿必须有 `published_at`、slug 匹配 `^[a-z0-9-]{1,100}$`。两个触发器：`published_at` 有值后不可改；`post_slugs` 不可删、不可改 `slug` 与 `post_id`。——备选：`posts.slug` 列加历史表（跨表唯一做不到单一约束）；只在服务层校验（本期没有写入服务）——理由：BR-3、BR-4 在库里落实——来源：Agent 自定（协调）：建历史、表结构落实；两表合一、触发器、100 字符上限为 Agent 自定——依据：BR-2、BR-3、BR-4、arch.md §3 数据库约定。
 
@@ -70,7 +70,8 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 **D9 阅读时长由后端算**，规则见 post-reading spec，不入库。更新日期仅当它在上海时区晚于发布日期时显示。——来源：Agent 自定。
 
 **D10 首页版式照样图。** 一级标题在左上角，与站名左对齐。视口 ≥1024px 两栏：左「最新文章」列表卡片，右作者卡片（名字加简介）；更窄单栏，依次为标题、作者卡片、列表卡片。只写一份标记，DOM 顺序为标题、作者卡片（简介）、列表，用网格把作者卡片放到右列。两张卡片用 `surface` 底、`border` 边线、`radius-md`，无阴影，左边缘与站名对齐；空状态与读取失败文案在列表卡片里。作者名字不用 `<p>`，简介仍是 `main` 里第一个 `<p>`。每页 10 篇。与 `site-shell` 现有规格无冲突（它只规定一级标题对齐与页面边距）。——备选：单栏通栏（本规划原方案）——来源：人确认（主人批准的样图，协调方转达）——依据：docs/baseline/design.md §4、§8。
-实现细节（Agent 自定）：右列宽度用新令牌 `--aside-width: 16rem`，列表占其余宽度；文章标题链接保持全站正文链接样式（下划线、链接色），与样图的黑字标题不同，因为 `site-shell`「链接可辨识」要求如此。
+实现细节（Agent 自定）：右列宽度用新令牌 `--aside-width: 16rem`，列表占其余宽度。
+列表里的文章标题链接用 `--fg`（浅色 #0F1011、深色 #F7F8F8）、静止时无下划线，悬停与键盘聚焦时出现下划线，聚焦时照常有焦点环（见 D19）。手机没有悬停，读者靠版式辨认：标题是每项第一行、字重 600、字号比摘要大（`--text-lg` 对 `--text-base`），下面接摘要、日期与阅读时长，项与项之间有分隔线。——来源：人确认（owner 2026-12-27：黑色，鼠标移上去才有下划线）；字号与字重取值为 Agent 自定。
 
 **D11 文章页左对齐而非居中。** 正文栏最宽 `42rem`（新增令牌 `--reading-max`），靠左与页眉站名对齐；正文不加卡片底；≥1024px 目录在其右侧的卡片里（宽 `--aside-width`），更窄用默认收起、带边框的 `<details>`（两份标记按断点隐藏其一，不用脚本）。——**偏离基线：docs/baseline/design.md §4「阅读栏居中」**：现有 `site-shell` 规格要求每个页面正文与页眉左对齐，样图也是左对齐。——来源：人确认（主人批准的样图，协调方转达）；人确认（owner 2026-12-27）：正文靠左。
 
@@ -113,6 +114,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 **D17 给 curryxu.com 的字段放在现有列表接口上。** 列表与详情的条目加 `url`（`PUBLIC_SITE_URL` + `/posts/<slug>/`）与 `coverImageUrl`（本期恒为 `null`，不加表字段、不做上传，由以后的 `media` 能力填）。——备选：另开一个给 curryxu 用的接口（多一份契约）；让对方自己拼网址——来源：Agent 自定（协调）：完整链接、封面图地址恒空；复用列表接口、详情也带这两个字段为 Agent 自定——依据：arch.md §3。
 
 **D18 两个配置项与线上注入。** `core/config` 新增 `CORS_ALLOW_ORIGIN`（默认 `https://curryxu.com`）与 `PUBLIC_SITE_URL`（默认 `https://blog.curryxu.com`），只接受 `http(s)://主机[:端口]`，拒绝 `*`、路径与结尾斜杠。线上在 `deploy/cfn/app.yaml` 的 api 容器 `Environment` 里写字面值 `CORS_ALLOW_ORIGIN=https://curryxu.com`；`PUBLIC_SITE_URL` 用默认值。`release.sh`、`rollback.sh` 不改、不多传参数。——备选：模板参数带默认值（更新已有栈时未传的参数沿用旧值，改默认值不生效）；SSM（要加权限）；只靠代码默认值（线上看不出放行了谁）——来源：Agent 自定（协调方要求可配置、尽量不让脚本多传参数）——依据：arch.md §1（非敏感值写任务定义环境变量，已批准偏离）、§4。
+**D19 列表里的文章标题是链接样式的例外，本 change 因此改第 4 个能力 `site-shell`。** `site-shell`「链接可辨识」要求正文链接带下划线并用链接色；MODIFIED 该需求，只给首页文章列表里的标题链接开例外，原有场景全部保留。分页、上一篇与下一篇、目录、正文链接不变。`docs/baseline/design.md` §5「文章卡片」一行随实施修改。——备选：另开一个只改 `site-shell` 的小 change，排在本 change 之后实施，可守住 3 个能力；不选，理由：改动很小，单开一个 change 要多走一轮规划、验证和归档。沿用全局链接样式（不开例外）：owner 不要。——超出 sdd-standard §2 的 3 个能力上限（先例：`update-login-to-curryxu-com` D11）。**偏离：sdd-standard §2，需 G1 批准。** 来源：owner 2026-12-27 选定标题样式，因此要改 `site-shell`；超出上限一点尚待 owner 确认。
 
 ## Baseline Compliance
 
@@ -131,6 +133,9 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | arch.md §7 消毒 | D8 | 否 |
 | arch.md §7 CORS | D5 | **偏离**，D5（owner 2026-12-27 批准） |
 | design.md §2 令牌 | 不写死色值字号；仅增 `--reading-max`、`--aside-width` | 否 |
+| sdd-standard §2 规模上限 | tasks 14 条、plan 9 个 Task、4 个能力 | **偏离**：4 个能力（D19），待 G1 批准 |
+| design.md §5 链接 | 列表里的文章标题按 D19 例外，其余链接不变 | 否（`site-shell` 规格同步开例外） |
+| design.md §5 文章卡片 | 该行补充标题的颜色与下划线规则 | 基线修改，G1 批准 |
 | design.md §4 阅读栏 | 宽 42rem 但左对齐 | **偏离**，D11（owner 2026-12-27 批准） |
 | design.md §4 圆角与层级 | 首页卡片与目录用 `surface`、`border`、`radius-md`，无阴影 | 否 |
 | design.md §5 图片宽高 | 懒加载、限宽 | **偏离**，D12（owner 2026-12-27 批准） |
@@ -163,7 +168,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 | 后端单元 | 阅读时长（中英混合、极短与空）；来源配置的校验（拒绝 `*`） |
 | 后端集成（真实 PostgreSQL） | post-content 全部场景（对外页面部分见 e2e）；两个接口的字段（含 `url`、`coverImageUrl`）、分页、空列表、参数错误、缓存与 304、下线即时生效、CORS 头（含换来源、带 Cookie）、301 与 404、405；迁移升级与 `alembic check` |
 | 前端单元与组件 | 列表项与日期时区、分页链接、空状态与读取失败文案、Markdown（GFM、标题降级、消毒）、目录数量、上下篇文案、复制成功与失败、proxy 的分支判断 |
-| 端到端（库里插数据） | 首页版式（1280 与 1024px 两栏、1023 与 375px 单栏、对齐、卡片样式、阅读顺序）、首页排序与分页与 404、草稿下线不可见、301 与 404 状态码（含爬虫 UA）、`/healthz` 与 `/login/`、503 与重试、目录断点、剪贴板、320px、axe 双主题、脚本体积、经站点转发的 CORS 头 |
+| 端到端（库里插数据） | 首页版式（1280 与 1024px 两栏、1023 与 375px 单栏、对齐、卡片样式、阅读顺序）、首页排序与分页与 404、草稿下线不可见、301 与 404 状态码（含爬虫 UA）、`/healthz` 与 `/login/`、503 与重试、列表标题链接的颜色与下划线（静止、悬停、聚焦，浅深两色；分页链接仍带下划线）、目录断点、剪贴板、320px、axe 双主题、脚本体积、经站点转发的 CORS 头 |
 | 产物检查 | `make api-contract`；模板断言 api 的 `CORS_ALLOW_ORIGIN`；站点镜像检查增加「跳转 Location 不含内部主机名」 |
 
 测试名包含 Requirement 或 Scenario 名称。

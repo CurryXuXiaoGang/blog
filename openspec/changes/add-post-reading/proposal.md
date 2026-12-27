@@ -5,9 +5,9 @@
 
 ## What Changes
 - 建文章表与 slug 历史；公开只读接口。
-- 首页照样图：分页的「最新文章」与作者卡片，宽屏两栏；有空状态。
+- 首页照样图两栏，分页，有空状态；标题黑色无下划线。
 - 文章页 `/posts/<slug>/`：Markdown、代码高亮与复制、目录、上下篇；旧地址 301，未公开 404。
-- 列表接口放行 `https://curryxu.com`（可配置）跨站读取，每项带完整链接与封面图地址（本期恒为空）。
+- 列表接口放行 `https://curryxu.com`（可配置）跨站读取，带完整链接与封面图地址（恒空）。
 
 ## Capabilities
 ### New Capabilities
@@ -16,7 +16,7 @@
 - `post-reading`: 文章页与公开详情接口
 
 ### Modified Capabilities
-无（冲突场景由 `add-backend-runtime` 放宽）。
+- `site-shell`: 列表标题链接样式例外
 
 ## Impact
 - 用户可见行为：首页多出列表（上线时为空），新增文章页。
