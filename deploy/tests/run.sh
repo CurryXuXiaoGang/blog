@@ -2717,6 +2717,36 @@ assert_not_called ecs stop-task
 _assert_app_untouched
 end_case
 
+begin_case "数据库迁移先于应用发布__迁移栈部署失败时应用不动"
+_prepare_release_case yes
+set_resp "cloudformation__deploy__curryxu-blog-migrate" "Error deploying stack" "1"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "迁移栈 curryxu-blog-migrate 部署失败，应用没有更新"
+assert_not_called ecs run-task
+_assert_app_untouched
+end_case
+
+begin_case "数据库迁移先于应用发布__run-task调用失败时应用不动"
+_prepare_release_case yes
+set_resp "ecs__run_task" "An error occurred (AccessDeniedException) when calling the RunTask operation" "255"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "启动迁移任务失败，应用没有更新"
+assert_not_called ecs wait
+_assert_app_untouched
+end_case
+
+begin_case "数据库迁移先于应用发布__describe-tasks失败时应用不动"
+_prepare_release_case yes
+set_resp "ecs__describe_tasks" "An error occurred (ClientException) when calling the DescribeTasks operation" "255"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "读不到迁移任务的结果"
+assert_contains "$output" "应用没有更新"
+_assert_app_untouched
+end_case
+
 # 基础栈第 7~10 次 describe-stacks 依次是四个新输出
 for _missing53 in 7:ApiRepositoryUri 8:ApiLogGroupName 9:DbHost 10:DbSecretArn; do
   for _value53 in None ""; do
