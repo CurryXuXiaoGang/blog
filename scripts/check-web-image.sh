@@ -356,10 +356,11 @@ else
   site_get /
   HOME_STATUS="$STATUS"
   site_get /api/readyz
-  if [ "$HOME_STATUS" = "200" ] && [ "$STATUS" -ge 500 ]; then
+  # 500 is what the Next.js rewrite proxy answers when nothing listens on the backend port
+  if [ "$HOME_STATUS" = "200" ] && [ "$STATUS" = "500" ]; then
     pass "$CASE"
   else
-    fail "$CASE" "/ HTTP ${HOME_STATUS}，/api/readyz HTTP ${STATUS}，期望 200 与 5xx"
+    fail "$CASE" "/ HTTP ${HOME_STATUS}，/api/readyz HTTP ${STATUS}，期望 200 与 500"
   fi
 fi
 
