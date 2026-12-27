@@ -864,6 +864,78 @@ def test_app_restart_policy_only_api():
 
 
 # ---------------------------------------------------------------------------
+# migrate.yaml 测试
+# ---------------------------------------------------------------------------
+
+def _get_migrate_task_def():
+    t = load_template('migrate')
+    tds = resources_by_type(t, 'AWS::ECS::TaskDefinition')
+    assert len(t.get('Resources', {})) == 1 and len(tds) == 1, \
+        '迁移栈应只含一个任务定义，实际资源：{}'.format(list(t.get('Resources', {})))
+    return t, list(tds.values())[0]['Properties']
+
+
+@register('数据库迁移先于应用发布 / 迁移成功后更新应用__迁移任务定义')
+def test_migrate_task_definition():
+    t, td = _get_migrate_task_def()
+
+    assert td.get('Family') == 'curryxu-blog-migrate', 'Family 不符：{}'.format(td.get('Family'))
+    assert td.get('RequiresCompatibilities') == ['FARGATE']
+    assert td.get('NetworkMode') == 'awsvpc'
+    assert (str(td.get('Cpu')), str(td.get('Memory'))) == ('256', '512'), \
+        '规格应为 256/512，实际：{}/{}'.format(td.get('Cpu'), td.get('Memory'))
+    assert td.get('RuntimePlatform') == {'CpuArchitecture': 'ARM64', 'OperatingSystemFamily': 'LINUX'}
+    assert td.get('ExecutionRoleArn') == {'Ref': 'ExecutionRoleArn'}
+    assert 'TaskRoleArn' not in td, '迁移任务不应有任务角色'
+
+    containers = td.get('ContainerDefinitions', [])
+    assert len(containers) == 1, '应只有一个容器，实际 {} 个'.format(len(containers))
+    c = containers[0]
+    assert c.get('Essential') is True
+    assert c.get('Image') == {'Fn::Sub': '${RepositoryUri}:${ImageTag}'}, \
+        '镜像不符：{}'.format(c.get('Image'))
+    assert c.get('Command') == ['alembic', 'upgrade', 'head'], '命令不符：{}'.format(c.get('Command'))
+    assert c.get('LogConfiguration') == {
+        'LogDriver': 'awslogs',
+        'Options': {
+            'awslogs-group': {'Ref': 'LogGroupName'},
+            'awslogs-region': {'Ref': 'AWS::Region'},
+            'awslogs-stream-prefix': 'migrate',
+        },
+    }, '日志配置不符：{}'.format(c.get('LogConfiguration'))
+
+    for name in ('RepositoryUri', 'ImageTag', 'ExecutionRoleArn', 'LogGroupName', 'DbHost', 'DbSecretArn'):
+        assert t.get('Parameters', {}).get(name, {}).get('Type') == 'String', \
+            '参数 {} 应为 String'.format(name)
+    assert t.get('Outputs', {}).get('TaskDefinitionArn', {}).get('Value') == \
+        {'Ref': list(t['Resources'])[0]}, '输出 TaskDefinitionArn 应为任务定义的 Ref'
+    assert 'Fn::ImportValue' not in json.dumps(t), '迁移栈不应导入其他栈的导出（D7）'
+
+
+@register('后端只经校验证书的加密连接访问线上数据库 / 迁移任务的环境变量与密钥恰为这些')
+def test_migrate_environment_and_secrets_exact():
+    _, td = _get_migrate_task_def()
+    c = td['ContainerDefinitions'][0]
+
+    def by_name(entry):
+        return entry['Name']
+
+    assert sorted(c.get('Environment', []), key=by_name) == [
+        {'Name': 'APP_ENV', 'Value': 'production'},
+        {'Name': 'DB_HOST', 'Value': {'Ref': 'DbHost'}},
+        {'Name': 'DB_NAME', 'Value': 'blog'},
+        {'Name': 'DB_PORT', 'Value': '5432'},
+        {'Name': 'PGCONNECT_TIMEOUT', 'Value': '10'},
+        {'Name': 'PGOPTIONS', 'Value': '-c lock_timeout=30s -c statement_timeout=300s'},
+    ], '迁移环境变量不符：{}'.format(c.get('Environment'))
+    assert sorted(c.get('Secrets', []), key=by_name) == [
+        {'Name': 'DB_PASSWORD', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:password::'}},
+        {'Name': 'DB_USER', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:username::'}},
+    ], '迁移密钥不符：{}'.format(c.get('Secrets'))
+    assert 'EnvironmentFiles' not in c
+
+
+# ---------------------------------------------------------------------------
 # ci.yaml 测试
 # ---------------------------------------------------------------------------
 

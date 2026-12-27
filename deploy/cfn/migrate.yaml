@@ -1,0 +1,64 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  curryxu-blog 数据库迁移任务定义（只有任务定义，不建服务）。release.sh 在更新应用前
+  用它 run-task 跑 alembic upgrade head（D10）。值全部由发布脚本传入（D7）。
+
+Parameters:
+  RepositoryUri:
+    Type: String
+    Description: 后端镜像仓库地址（base 栈输出 ApiRepositoryUri）
+  ImageTag:
+    Type: String
+    Description: 要发布的后端镜像标签
+  ExecutionRoleArn:
+    Type: String
+    Description: 任务执行角色 ARN（base 栈输出 ExecutionRoleArn）
+  LogGroupName:
+    Type: String
+    Description: 后端日志组名（base 栈输出 ApiLogGroupName）
+  DbHost:
+    Type: String
+    Description: 博客数据库地址（base 栈输出 DbHost）
+  DbSecretArn:
+    Type: String
+    Description: 博客数据库账号密钥的 ARN（base 栈输出 DbSecretArn）
+
+Resources:
+  MigrateTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: curryxu-blog-migrate
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: '256'
+      Memory: '512'
+      RuntimePlatform:
+        CpuArchitecture: ARM64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !Ref ExecutionRoleArn
+      ContainerDefinitions:
+        - Name: migrate
+          Image: !Sub '${RepositoryUri}:${ImageTag}'
+          Essential: true
+          Command: [alembic, upgrade, head]
+          Environment:
+            - { Name: APP_ENV, Value: production }
+            - { Name: DB_HOST, Value: !Ref DbHost }
+            - { Name: DB_PORT, Value: '5432' }
+            - { Name: DB_NAME, Value: blog }
+            # 超时靠连接参数与数据库侧（D11）：连不上、等锁、语句过长都会让任务以非 0 退出
+            - { Name: PGCONNECT_TIMEOUT, Value: '10' }
+            - { Name: PGOPTIONS, Value: '-c lock_timeout=30s -c statement_timeout=300s' }
+          Secrets:
+            - { Name: DB_USER, ValueFrom: !Sub '${DbSecretArn}:username::' }
+            - { Name: DB_PASSWORD, ValueFrom: !Sub '${DbSecretArn}:password::' }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroupName
+              awslogs-region: !Ref 'AWS::Region'
+              awslogs-stream-prefix: migrate
+
+Outputs:
+  TaskDefinitionArn:
+    Value: !Ref MigrateTaskDefinition

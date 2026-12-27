@@ -36,8 +36,10 @@ load_config() {
   BASE_STACK="curryxu-blog-base"
   APP_STACK="curryxu-blog-app"
   CI_STACK="curryxu-blog-ci"
+  MIGRATE_STACK="curryxu-blog-migrate"
   SECRETARY_STACK="mysecretary-base"
   LOG_GROUP="/ecs/curryxu-blog/web"
+  API_LOG_GROUP="/ecs/curryxu-blog/api"
   CLUSTER_NAME="mysecretary"
   WEB_SERVICE_NAME="curryxu-blog-web"
   ECR_REPO_NAME="curryxu-blog-web"
@@ -345,6 +347,50 @@ push_image_if_needed() {
   docker push "${repo_uri}:${tag}"
 }
 
+# ---------------------------------------------------------------- 数据库迁移
+
+# run_migration <任务定义 ARN> <子网 CSV> <安全组 ID>
+# 起一次性迁移任务并等它停止；只有容器退出码是 0 才返回，其余情况一律停止（D10）。
+# 等待超时也不停任务，只报任务 ID（D11）。
+run_migration() {
+  local task_definition="$1" subnets="$2" security_group="$3"
+  local tab result task_arn task_id exit_code reason
+  local logs_hint="aws logs tail ${API_LOG_GROUP} --since 30m"
+  tab="$(printf '\t')"
+
+  log "运行数据库迁移任务"
+  result="$(aws ecs run-task \
+    --cluster "$CLUSTER_NAME" \
+    --task-definition "$task_definition" \
+    --launch-type FARGATE \
+    --propagate-tags TASK_DEFINITION \
+    --network-configuration "awsvpcConfiguration={subnets=[${subnets}],securityGroups=[${security_group}],assignPublicIp=ENABLED}" \
+    --query '[tasks[0].taskArn, failures[0].reason]' --output text)" ||
+    die "启动迁移任务失败，应用没有更新。"
+  task_arn="${result%%"$tab"*}"
+  reason="${result#*"$tab"}"
+  case "$task_arn" in
+    "" | None) die "迁移任务没能启动：${reason}。应用没有更新。" ;;
+  esac
+  task_id="${task_arn##*/}"
+  log "迁移任务 ID：${task_id}，等它停止…"
+
+  aws ecs wait tasks-stopped --cluster "$CLUSTER_NAME" --tasks "$task_arn" ||
+    die "等待迁移任务停止失败或超时，任务 ID：${task_id}（脚本不停止任务）。应用没有更新。查日志：${logs_hint}"
+
+  result="$(aws ecs describe-tasks \
+    --cluster "$CLUSTER_NAME" --tasks "$task_arn" \
+    --query '[tasks[0].containers[0].exitCode, tasks[0].stoppedReason]' --output text)" ||
+    die "读不到迁移任务的结果，任务 ID：${task_id}。应用没有更新。查日志：${logs_hint}"
+  exit_code="${result%%"$tab"*}"
+  reason="${result#*"$tab"}"
+  case "$exit_code" in
+    0) log "数据库迁移成功" ;;
+    "" | None) die "迁移任务没有退出码，stoppedReason：${reason}。任务 ID：${task_id}，应用没有更新。查日志：${logs_hint}" ;;
+    *) die "数据库迁移失败，退出码 ${exit_code}。任务 ID：${task_id}，应用没有更新。查日志：${logs_hint}" ;;
+  esac
+}
+
 # ---------------------------------------------------------------- 发布结果检查
 
 # report_failed_rollout：打印栈状态与 ECS 最近 5 条事件，提示查日志
@@ -365,6 +411,7 @@ report_failed_rollout() {
     --cluster "$CLUSTER_NAME" --services "$WEB_SERVICE_NAME" \
     --query 'services[0].events[:5].[message]' --output text >&2 || true
   warn "容器日志：aws logs tail ${LOG_GROUP} --since 30m"
+  warn "后端容器日志：aws logs tail ${API_LOG_GROUP} --since 30m"
 }
 
 # service_on_release <任务定义 ARN>
