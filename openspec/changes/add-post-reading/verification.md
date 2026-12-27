@@ -4,8 +4,8 @@
 
 ### 协调者决定
 
-- 2026-12-28，协调者决定，见待办 79：接受提交 `203e59f` 给 `apps/web/src/styles/no-hardcoded-values.test.ts` 加的例外（只放行 `features/post-listing/PostList.module.css` 的 `.titleLink`，仍要求悬停与聚焦下划线）。依据 owner 2026-12-27 批准的 design D19 与 `site-shell` delta。plan 的改动清单漏了这个测试文件，plan.md 不改。这次是先提交后提问；今后放宽任何检查先问再改。G2 请 owner 一并确认。见 design D20。
-- 2026-12-28，协调者决定，见待办 79：`jsx-a11y/no-noninteractive-tabindex` 只在表格容器与代码块 `pre` 两行关闭（`eslint.config.mjs` 不改），两处用 `role="group"`；highlight.js 用实装的 11.11.2（design D8 已改）。见 design D21。
+- 2026-12-28，协调者决定，见待办 79：接受提交 `203e59f` 给 `apps/web/src/styles/no-hardcoded-values.test.ts` 加的例外（只放行 `features/post-listing/PostList.module.css` 的 `.titleLink`，仍要求悬停与聚焦下划线）。依据 owner 2026-12-27 批准的 design D19 与 `site-shell` delta。plan 的改动清单漏了这个测试文件，plan.md 不改。这次是先提交后提问；今后放宽任何检查先问再改。owner 2026-12-28 批准。见 design D20。
+- 2026-12-28，协调者决定，见待办 79：`jsx-a11y/no-noninteractive-tabindex` 只在表格容器与代码块 `pre` 两行关闭（`eslint.config.mjs` 不改），两处用 `role="group"`；highlight.js 用实装的 11.11.2（design D8 已改）。owner 2026-12-28 批准这两行 lint 关闭。见 design D21。
 
 ### 首屏脚本体积（非 nomodule 的 script[src] 逐个 gzip 求和，上限 153600 字节）
 
@@ -123,7 +123,7 @@
 
 ### 已知问题
 
-- proxy 检查通过后页面第二次读取失败时，返回 200 加失败文案（D6 两次读取固有），带 `noindex`；规格已补场景，待 owner 在 G2 确认。
+- proxy 检查通过后页面第二次读取失败时，返回 200 加失败文案（D6 两次读取固有），带 `noindex`；规格已补场景，owner 2026-12-28 批准。
 - 数据库只保证至多一个当前 slug。
 - 嵌套极深的 Markdown 抛 `RangeError`；阅读时长正则有两个边角（属性空白跨空行、大量未闭合注释时变慢）。二者都只有作者能触发。
 - 正文里写原始 HTML 占用 id `footnote-label` 时，「脚注」会进目录。
@@ -132,9 +132,20 @@
 
 ### 尚未验证
 
-- tasks.md 4.3：owner 对手机截图的回复（截图在 `.superpowers/shots/`，不进仓库）。
 - 线上环境：ALB 对响应头的透传、独立镜像除 ⑦ 以外的行为；还没有写作界面，文章页无法做线上验收。
 - Lighthouse、LCP；真机。
+
+### owner 的批准（2026-12-28）
+
+待办 79，说明与问题在事件 e1977，回答在事件 e1980。原话：
+
+- 「第二步的截图和代码看过，那几件事也认可，可以通过验证关卡吗」→「通过，按建议做」
+- 「修好并复查通过后，可以直接推送分支并开 PR 吗」→「可以，复查通过就推送并开 PR」
+
+- **owner 已看过代码。**
+- tasks.md 4.3：owner 看过手机截图，没有提出要改的地方。看的是 `fa1394f` 时的截图；之后的「还没有文章」居中与翻页居中，在问 owner 的说明里写明了。
+- 认可的事项记为「协调者决定，owner 2026-12-28 批准」：样式检查例外（D20）、两行 lint 关闭（D21）、第二次读取失败可以回 200、读取失败留日志、访问日志去掉查询串、回滚说明、两处居中。
+- D22、D24 及其余标「Agent 自定」的细节仍是 Agent 自定，不算 owner 批准过。
 
 ### verify 之后的修改（协调者决定，2026-12-28，见待办 79）
 

@@ -116,9 +116,9 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 **D18 两个配置项与线上注入。** `core/config` 新增 `CORS_ALLOW_ORIGIN`（默认 `https://curryxu.com`）与 `PUBLIC_SITE_URL`（默认 `https://blog.curryxu.com`），只接受 `http(s)://主机[:端口]`，拒绝 `*`、路径与结尾斜杠。线上在 `deploy/cfn/app.yaml` 的 api 容器 `Environment` 里写字面值 `CORS_ALLOW_ORIGIN=https://curryxu.com`；`PUBLIC_SITE_URL` 用默认值。`release.sh`、`rollback.sh` 不改、不多传参数。——备选：模板参数带默认值（更新已有栈时未传的参数沿用旧值，改默认值不生效）；SSM（要加权限）；只靠代码默认值（线上看不出放行了谁）——来源：Agent 自定（协调方要求可配置、尽量不让脚本多传参数）——依据：arch.md §1（非敏感值写任务定义环境变量，已批准偏离）、§4。
 **D19 列表里的文章标题是链接样式的例外，本 change 因此改第 4 个能力 `site-shell`。** `site-shell`「链接可辨识」要求正文链接带下划线并用链接色；MODIFIED 该需求，只给首页文章列表里的标题链接开例外，原有场景全部保留。分页、上一篇与下一篇、目录、正文链接不变。`docs/baseline/design.md` §5「文章卡片」一行随实施修改。——备选：另开一个只改 `site-shell` 的小 change，排在本 change 之后实施，可守住 3 个能力；不选，理由：改动很小，单开一个 change 要多走一轮规划、验证和归档。沿用全局链接样式（不开例外）：owner 不要。——超出 sdd-standard §2 的 3 个能力上限（先例：`update-login-to-curryxu-com` D11）。**偏离：sdd-standard §2（已批准）。** 来源：人确认（owner 2026-12-27）：标题样式与超出 3 个能力的上限。
 
-**D20 样式检查测试为 D19 开一个例外。** plan 的改动清单漏了 `apps/web/src/styles/no-hardcoded-values.test.ts`：它只许页眉样式给链接写 `text-decoration: none`，与 D19 冲突。只放行 `features/post-listing/PostList.module.css` 里的 `.titleLink`，仍要求它有 `:hover` 与 `:focus-visible` 下划线；原有断言不删，另加自检。实施时先提交后提问，今后放宽任何检查须先问。——备选：改类名让检查看不见它（绕过检查，不取）——来源：协调者决定，2026-12-28，见待办 79；G2 请 owner 一并确认——依据：owner 2026-12-27 批准的 D19 与 `site-shell` delta。
+**D20 样式检查测试为 D19 开一个例外。** plan 的改动清单漏了 `apps/web/src/styles/no-hardcoded-values.test.ts`：它只许页眉样式给链接写 `text-decoration: none`，与 D19 冲突。只放行 `features/post-listing/PostList.module.css` 里的 `.titleLink`，仍要求它有 `:hover` 与 `:focus-visible` 下划线；原有断言不删，另加自检。实施时先提交后提问，今后放宽任何检查须先问。——备选：改类名让检查看不见它（绕过检查，不取）——来源：协调者决定，owner 2026-12-28 批准（待办 79 事件 e1980）——依据：owner 2026-12-27 批准的 D19 与 `site-shell` delta。
 
-**D21 可横向滚动的表格容器与代码块可键盘聚焦，lint 规则按行关闭。** `jsx-a11y/no-noninteractive-tabindex` 与本规划要求的 `tabIndex=0` 冲突：只在 `renderMarkdown.tsx` 的表格容器和 `CodeBlock.tsx` 的 `pre` 两行加 `eslint-disable-next-line`（理由：可横向滚动的内容要能用键盘滚动，axe `scrollable-region-focusable` 要求），`eslint.config.mjs` 不改。两处都用 `role="group"`（不用 `region`：代码块多，会塞满读屏的地标列表）；表格名称「表格」，代码块名称「代码，<语言>」，没有语言时「代码」。——备选：给该规则的 `roles` 加 `region`（放开全仓库）——来源：协调者决定，2026-12-28，见待办 79。
+**D21 可横向滚动的表格容器与代码块可键盘聚焦，lint 规则按行关闭。** `jsx-a11y/no-noninteractive-tabindex` 与本规划要求的 `tabIndex=0` 冲突：只在 `renderMarkdown.tsx` 的表格容器和 `CodeBlock.tsx` 的 `pre` 两行加 `eslint-disable-next-line`（理由：可横向滚动的内容要能用键盘滚动，axe `scrollable-region-focusable` 要求），`eslint.config.mjs` 不改。两处都用 `role="group"`（不用 `region`：代码块多，会塞满读屏的地标列表）；表格名称「表格」，代码块名称「代码，<语言>」，没有语言时「代码」。——备选：给该规则的 `roles` 加 `region`（放开全仓库）——来源：协调者决定，owner 2026-12-28 批准（待办 79 事件 e1980）。
 
 **D22 实施中的细节决定。** 均在规格之内，不改批准的做法与对外约定——来源：Agent 自定，G2 请过目。
 - 接口：超出末页返回空 `items`；时间一律转 UTC；格式不合法的详情 slug 不查库直接 404；来源配置的格式按 D18 收紧（拒绝查询串、片段、用户名段与非法端口）。
@@ -129,10 +129,10 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 - 手机触控高度：复制按钮、目录、分页、重试、列表标题、上下篇链接在小于 1024px 时高度至少 44px（design.md §7）。
 
 **D23 verify 之前的收尾。**——来源：协调者决定，2026-12-28，见待办 79。
-- 读取失败留日志：proxy 回 503、首页读列表失败、文章页第二次读取失败时各记一条 `warn`（`lib/logging`）。只记事件名、页面、原因（状态码或异常类名）、通过校验的 slug；不记 Cookie、请求头、查询串、响应正文；404 不记。
+- 读取失败留日志：proxy 回 503、首页读列表失败、文章页第二次读取失败时各记一条 `warn`（`lib/logging`）。只记事件名、页面、原因（状态码或异常类名）、通过校验的 slug；不记 Cookie、请求头、查询串、响应正文；404 不记。（协调者决定，owner 2026-12-28 批准）
 - 手机上首页列表：标题链接改用上下内边距凑够 44px（不再用 `min-height`），同时减小条目上下内边距与摘要上边距，一行与两行标题的间距一致。
 - 任务列表的复选框与正文左对齐；嵌套的任务列表仍缩进。
-- 页面第二次读取失败时保留两次读取的做法，加 robots `noindex`（`post-reading` / 文章读取失败；该规格补充：协调者建议，2026-12-28，待 owner 在 G2 确认）。
+- 页面第二次读取失败时保留两次读取的做法，加 robots `noindex`（`post-reading` / 文章读取失败；该规格补充：协调者决定，owner 2026-12-28 批准）。
 
 **D24 收尾中的实现细节。**——来源：Agent 自定。
 - 日志辅助与 slug 格式放在 `lib/read-failure.ts`，proxy 与两个页面共用；事件名 `read-failed`，`page` 取 `proxy`、`home`、`article`。
@@ -148,8 +148,8 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 **D26 verify 之后的修改。**——来源：协调者决定，2026-12-28，见待办 79。
 - 后端关掉 FastAPI 的 `redirect_slashes`：带斜杠的接口地址直接回 404 problem+json，不再 307 到任务内地址（D6「`Location` 必须指向本站」）。经站点访问时，`/api/v1/posts/` 仍由 proxy 以 308 去掉斜杠到本站的 `/api/v1/posts`；`/api/v1/posts%2F`、`/api/v1/posts/<slug>%2F` 是 404。后端直连时 `/healthz/`、`/readyz/` 也是 404。
-- 后端访问日志只记路径，不记查询串；方法、状态码与脱敏处理不变。
-- 首页「还没有文章」居中、用 `--fg-2`，上 `--space-6`、下 `--space-3` 留白（样图 22px、12px 取最近的令牌）；读取失败的提示与「重试」同样居中、同样留白，颜色不变；翻页一行居中。只有一页时仍不显示翻页。
+- 后端访问日志只记路径，不记查询串；方法、状态码与脱敏处理不变。（协调者决定，owner 2026-12-28 批准）
+- 首页「还没有文章」居中、用 `--fg-2`，上 `--space-6`、下 `--space-3` 留白（样图 22px、12px 取最近的令牌）；读取失败的提示与「重试」同样居中、同样留白，颜色不变；翻页一行居中。只有一页时仍不显示翻页。（居中两处：协调者决定，owner 2026-12-28 批准）
 
 **D27 畸形嵌套的正文结构。** 消毒去掉 `math`、`svg` 等外层后，可能留下浏览器会改写的结构（如 `<p>` 里套表格），使文章页报 React 418。消毒之后再跑一次已有的 `rehype-raw`，按 HTML 规则重建树：按节点喂给解析器，不重新解析文本，不放宽消毒，不加依赖；`<pre>` 开头的换行先补一个以免被吃掉。——来源：Agent 自定（协调者要求先试、改动小则改）。
 
@@ -184,7 +184,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 ## Risks / Trade-offs
 
-- [proxy 查到文章、页面二次取数失败时回 200 带读取失败提示，而不是 503] → D6 两次取数固有，时间窗很小；页面加 `noindex`，规格已补场景（D23），待 owner 在 G2 确认。
+- [proxy 查到文章、页面二次取数失败时回 200 带读取失败提示，而不是 503] → D6 两次取数固有，时间窗很小；页面加 `noindex`，规格已补场景（D23），owner 2026-12-28 批准。
 - [库只保证每篇至多一个当前 slug，规格要求恰有一个] → 本期没有写入入口；写作后台负责保证。
 - [正文嵌套极深时渲染抛错；阅读时长在个别写法下少算、大量未闭合注释时变慢] → 只有作者能写正文；写作后台开放写入前处理。
 - [文章页本期无法线上验收] → 本地 e2e 加截图；写作后台上线后补验收（写入 Workflow follow-up）。
@@ -201,7 +201,7 @@ Next.js 16 文档（2026-12-27 查阅）确认：`permanentRedirect` 只能给 3
 
 发布顺序由现有流程保证：先迁移（只加两张表），再发应用。回滚应用到上一镜像即可，表保留；不执行降级迁移。新增公开地址 `/posts/<slug>/`、`/?page=N`；现有地址行为不变。api 容器多一个环境变量（D18），回滚到旧镜像时它被忽略。主人无需新增手动步骤，只需照常批准 production。
 
-发布出问题时用 `deploy/deploy.sh rollback` 换回旧镜像。不要整体 revert 合并提交：已经在线上执行过的迁移文件不能从仓库里删掉，否则下一次发布会卡在迁移这一步，线上仍是旧版本。确实要撤掉功能时，保留迁移文件，只撤其他代码。
+发布出问题时用 `deploy/deploy.sh rollback` 换回旧镜像。不要整体 revert 合并提交：已经在线上执行过的迁移文件不能从仓库里删掉，否则下一次发布会卡在迁移这一步，线上仍是旧版本。确实要撤掉功能时，保留迁移文件，只撤其他代码。（协调者决定，owner 2026-12-28 批准）
 
 ## Test Strategy
 
