@@ -6,7 +6,7 @@ import re
 import uuid
 from datetime import UTC
 
-from sqlalchemy import func
+from sqlalchemy import Row, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -74,6 +74,10 @@ def check_version(copy: PostWorkingCopy, version: int, status: PostStatus) -> No
 
 def _not_found() -> NotFoundError:
     return NotFoundError("文章不存在", extra={"code": "not_found"})
+
+
+def _not_published(message: str) -> ConflictError:
+    return ConflictError(message, extra={"code": "not_published"})
 
 
 def _as_published(copy: PostWorkingCopy) -> dict[str, str]:
@@ -221,11 +225,7 @@ class AdminService:
     async def publish(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Show readers the working copy. Publishing what they already see changes nothing."""
         # the lock makes publishes of one post take turns, so the loser sees a newer version
-        if await repositories.lock_working_copy(self.session, post_id) is None:
-            raise _not_found()
-        row = await repositories.find_working_copy(self.session, post_id)
-        assert row  # locked above
-        copy, post, public_slug = row
+        copy, post, public_slug = await self._lock(post_id)
         check_version(copy, version, _status(post))
         content = _as_published(copy)
         _check_publishable(content)
@@ -237,16 +237,7 @@ class AdminService:
             raise _slug_taken()
         try:
             if post is None:
-                self.session.add(
-                    Post(
-                        id=post_id,
-                        **content,
-                        status=PostStatus.PUBLISHED,
-                        published_at=func.now(),
-                        updated_at=func.now(),
-                    )
-                )
-                await self.session.flush()
+                await repositories.insert_post(self.session, post_id, **content)
             else:
                 await repositories.update_post(
                     self.session,
@@ -264,12 +255,64 @@ class AdminService:
             if repositories.is_slug_conflict(error):
                 raise _slug_taken() from None
             raise
+        return await self._commit_next_version(copy)
+
+    async def unpublish(self, post_id: uuid.UUID, version: int) -> AdminPost:
+        """Take the post away from readers; its content, times and addresses stay."""
+        copy, post, _ = await self._lock(post_id)
+        check_version(copy, version, _status(post))
+        if post is None or post.status != PostStatus.PUBLISHED:
+            raise _not_published("文章当前没有公开")
+        await repositories.update_post(
+            self.session, post_id, touch_updated_at=False, status=PostStatus.UNPUBLISHED
+        )
+        return await self._commit_next_version(copy)
+
+    async def discard(self, post_id: uuid.UUID, version: int) -> AdminPost:
+        """Bring the working copy back to what was last published; readers see no change."""
+        copy, post, public_slug = await self._lock(post_id)
+        check_version(copy, version, _status(post))
+        if post is None or post.status == PostStatus.DRAFT:
+            raise _not_published("文章还没有发布过")
+        # only a post written to the database directly has no current slug
+        copy.slug = public_slug or ""
+        copy.title = post.title
+        copy.summary = post.summary
+        copy.body_markdown = post.body_markdown
+        return await self._commit_next_version(copy)
+
+    async def delete_draft(self, post_id: uuid.UUID, version: int) -> None:
+        """Empty a draft that was never published and mark it deleted; the row stays for good."""
+        copy = await repositories.lock_working_copy(self.session, post_id, include_deleted=True)
+        if copy is None:
+            raise _not_found()
+        # already gone: whoever lost the response of the first delete may send it again
+        if copy.deleted_at:
+            return
+        if await repositories.post_exists(self.session, post_id):
+            raise ConflictError("发布过的文章不能删除，只能下线", extra={"code": "not_draft"})
+        check_version(copy, version, PostStatus.DRAFT)
+        copy.deleted_at = func.now()
+        copy.slug = copy.title = copy.summary = copy.body_markdown = ""
+        await self.session.commit()
+
+    async def _lock(self, post_id: uuid.UUID) -> Row[PostWorkingCopy, Post | None, str | None]:
+        """A post that is not deleted, with writers of it held back until the commit."""
+        if await repositories.lock_working_copy(self.session, post_id) is None:
+            raise _not_found()
+        row = await repositories.find_working_copy(self.session, post_id)
+        assert row  # locked above
+        return row
+
+    async def _commit_next_version(self, copy: PostWorkingCopy) -> AdminPost:
+        post_id = copy.id
         copy.version += 1
         await self.session.flush()
         # the database chose the times, so read the three rows back
         self.session.expire_all()
         row = await repositories.find_working_copy(self.session, post_id)
         assert row
-        published = self.to_admin_post(*row)
+        # built before the commit releases the lock, so it shows this write and no later one
+        result = self.to_admin_post(*row)
         await self.session.commit()
-        return published
+        return result

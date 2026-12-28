@@ -71,3 +71,22 @@ async def save_admin_post(post_id: uuid.UUID, data: SaveInput, service: Service)
 @admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409))
 async def publish_admin_post(post_id: uuid.UUID, data: VersionInput, service: Service) -> AdminPost:
     return await service.publish(post_id, data.version)
+
+
+@admin_router.post("/posts/{post_id}/unpublish", responses=problem_responses(404, 409))
+async def unpublish_admin_post(
+    post_id: uuid.UUID, data: VersionInput, service: Service
+) -> AdminPost:
+    return await service.unpublish(post_id, data.version)
+
+
+@admin_router.post("/posts/{post_id}/discard", responses=problem_responses(404, 409))
+async def discard_admin_post(post_id: uuid.UUID, data: VersionInput, service: Service) -> AdminPost:
+    return await service.discard(post_id, data.version)
+
+
+@admin_router.post(
+    "/posts/{post_id}/delete", status_code=204, responses=problem_responses(404, 409)
+)
+async def delete_admin_post(post_id: uuid.UUID, data: VersionInput, service: Service) -> None:
+    await service.delete_draft(post_id, data.version)

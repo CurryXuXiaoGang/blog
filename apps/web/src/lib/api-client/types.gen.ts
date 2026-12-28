@@ -627,6 +627,114 @@ export type SaveAdminPostResponses = {
 
 export type SaveAdminPostResponse = SaveAdminPostResponses[keyof SaveAdminPostResponses];
 
+export type DeleteAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/delete';
+};
+
+export type DeleteAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type DeleteAdminPostError = DeleteAdminPostErrors[keyof DeleteAdminPostErrors];
+
+export type DeleteAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteAdminPostResponse = DeleteAdminPostResponses[keyof DeleteAdminPostResponses];
+
+export type DiscardAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/discard';
+};
+
+export type DiscardAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type DiscardAdminPostError = DiscardAdminPostErrors[keyof DiscardAdminPostErrors];
+
+export type DiscardAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type DiscardAdminPostResponse = DiscardAdminPostResponses[keyof DiscardAdminPostResponses];
+
 export type PublishAdminPostData = {
     body: VersionInput;
     path: {
@@ -680,6 +788,60 @@ export type PublishAdminPostResponses = {
 };
 
 export type PublishAdminPostResponse = PublishAdminPostResponses[keyof PublishAdminPostResponses];
+
+export type UnpublishAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/unpublish';
+};
+
+export type UnpublishAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type UnpublishAdminPostError = UnpublishAdminPostErrors[keyof UnpublishAdminPostErrors];
+
+export type UnpublishAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type UnpublishAdminPostResponse = UnpublishAdminPostResponses[keyof UnpublishAdminPostResponses];
 
 export type ListPostsData = {
     body?: never;

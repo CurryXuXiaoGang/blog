@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import uuid
-from collections.abc import Awaitable, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -15,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Post, PostSlug, PostWorkingCopy
 from tests.integration.admin_client import SITE, admin_client
+from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
 
 _POSTS = "/api/v1/admin/posts"
@@ -451,25 +451,6 @@ async def test_地址变更在发布时生效__别的数据库错误不当作地
     assert await db_session.get(Post, post_id) is None
 
 
-async def _overlapped(
-    session: AsyncSession, *requests: Awaitable[httpx.Response]
-) -> list[httpx.Response]:
-    """Run the requests so that every one is under way before any of them can finish."""
-    # plain reads and row locks pass this lock while updates of a working copy queue behind it,
-    # so nothing commits until each request waits on the lock or on another request
-    await session.execute(text("LOCK TABLE post_working_copies IN SHARE MODE"))
-    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
-    tasks = [asyncio.ensure_future(request) for request in requests]
-    for _ in range(1000):  # about ten seconds
-        if (await session.execute(waiting)).scalar_one() == len(tasks):
-            break
-        await asyncio.sleep(0.01)
-    else:
-        pytest.fail("the requests never waited together")
-    await session.commit()
-    return list(await asyncio.gather(*tasks))
-
-
 @pytest.mark.parametrize("kind", ["首次发布", "发布改地址"])
 async def test_地址变更在发布时生效__同一篇同时发布两次(
     postgres_url: str, db_session: AsyncSession, kind: str
@@ -482,7 +463,7 @@ async def test_地址变更在发布时生效__同一篇同时发布两次(
         expected = {"a": False, "b": True}
 
     async with admin_client(postgres_url) as client:
-        responses = await _overlapped(
+        responses = await overlapped(
             db_session, _publish(client, post_id, 1), _publish(client, post_id, 1)
         )
         public = await client.get(f"{_PUBLIC}/b")
@@ -503,7 +484,7 @@ async def test_文章别名唯一且不复用__两篇同时发布同一地址(
         ids = [await _published(db_session, old, slug="same") for old in ("jia", "yi")]
 
     async with admin_client(postgres_url) as client:
-        responses = await _overlapped(db_session, *(_publish(client, i, 1) for i in ids))
+        responses = await overlapped(db_session, *(_publish(client, i, 1) for i in ids))
         public = await client.get(f"{_PUBLIC}/same")
         listed = await client.get(_PUBLIC)
 
@@ -522,3 +503,28 @@ async def test_文章别名唯一且不复用__两篇同时发布同一地址(
         assert await _slugs(db_session, loser) == {old: True}
     copy = await db_session.get_one(PostWorkingCopy, loser, populate_existing=True)
     assert copy.version == 1
+
+
+@pytest.mark.parametrize("first", ["保存", "发布"])
+async def test_版本冲突不覆盖__同一版本的保存与发布同时到达(
+    postgres_url: str, db_session: AsyncSession, first: str
+) -> None:
+    post_id = await _published(db_session, "hello", title="待发布")
+    edit = {"slug": "hello", "title": "后写", "summary": "摘要", "bodyMarkdown": "正文"}
+
+    async with admin_client(postgres_url) as client:
+        save = client.put(f"{_POSTS}/{post_id}", json={"version": 1, **edit})
+        publish = _publish(client, post_id, 1)
+        ahead, behind = await overlapped(
+            db_session, *((save, publish) if first == "保存" else (publish, save))
+        )
+        public = await client.get(f"{_PUBLIC}/hello")
+        read = await client.get(f"{_POSTS}/{post_id}")
+
+    assert ahead.status_code == 200, ahead.text
+    _assert_problem(behind, 409, "version_conflict")
+    assert read.json()["version"] == 2
+    if first == "保存":
+        assert (read.json()["title"], public.json()["title"]) == ("后写", "标题")
+    else:
+        assert (read.json()["title"], public.json()["title"]) == ("待发布", "待发布")

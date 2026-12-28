@@ -134,6 +134,20 @@ async def find_slug_owner(session: AsyncSession, slug: str) -> uuid.UUID | None:
     return (await session.execute(statement)).scalar_one_or_none()
 
 
+async def insert_post(session: AsyncSession, post_id: uuid.UUID, **content: str) -> None:
+    """The first publication of a working copy: published, and both times are now."""
+    session.add(
+        Post(
+            id=post_id,
+            **content,
+            status=PostStatus.PUBLISHED,
+            published_at=func.now(),
+            updated_at=func.now(),
+        )
+    )
+    await session.flush()
+
+
 async def update_post(
     session: AsyncSession, post_id: uuid.UUID, *, touch_updated_at: bool, **values: object
 ) -> None:
