@@ -315,7 +315,6 @@ async def test_字段限制与错误定位__边界值按码点计(
         pytest.param("summary", "\t", id="summary-制表符"),
         pytest.param("summary", "\r", id="summary-回车"),
         pytest.param("slug", "\n", id="slug-换行"),
-        pytest.param("bodyMarkdown", "\x1b", id="bodyMarkdown-控制字符"),
     ],
 )
 async def test_字段限制与错误定位__不允许的字符(
@@ -348,6 +347,29 @@ async def test_字段限制与错误定位__正文含换行与制表符通过(
 
     assert response.status_code == 200, response.text
     assert await _stored(db_session, post_id) == (_CONTENT | {"bodyMarkdown": body}, 4)
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+async def test_字段限制与错误定位__正文的控制字符逐字保存并公开(
+    postgres_url: str, db_session: AsyncSession, method: str
+) -> None:
+    post_id = await _make_draft(db_session) if method == "PUT" else uuid.uuid4()
+    url = f"{_POSTS}/{post_id}" if method == "PUT" else _POSTS
+    key: dict[str, object] = {"version": 3} if method == "PUT" else {"id": str(post_id)}
+    # every C0 but NUL, DEL and every C1: what a paste can carry along without being seen
+    controls = "".join(map(chr, [*range(0x01, 0x20), *range(0x7F, 0xA0)]))
+    body = f"前{controls}后\n\n```\n{controls}\n```\n"
+
+    async with admin_client(postgres_url) as client:
+        saved = await _send(client, method, url, key | _CONTENT | {"bodyMarkdown": body})
+        assert saved.status_code == (200 if method == "PUT" else 201), saved.text
+        version = saved.json()["version"]
+        published = await client.post(f"{_POSTS}/{post_id}/publish", json={"version": version})
+        public = await client.get(f"{_PUBLIC}/hello")
+
+    assert saved.json()["bodyMarkdown"] == body
+    assert published.status_code == 200, published.text
+    assert public.json()["bodyMarkdown"] == body
 
 
 async def test_版本冲突不覆盖__冲突时带当前状态(

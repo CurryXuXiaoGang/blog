@@ -173,6 +173,47 @@ async def test_放弃修改__草稿不能放弃(postgres_url: str, db_session: A
     assert after == before
 
 
+async def test_放弃修改__没有可放弃的改动时什么都不变(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _published(db_session, "hello", version=2, title="改过的标题")
+
+    async with admin_client(postgres_url) as client:
+        first = await _do(client, "discard", post_id, 2)
+        second = await _do(client, "discard", post_id, 3)
+        read = await client.get(f"{_POSTS}/{post_id}")
+        # the other device still holds the version the second discard was made from
+        saved = await client.put(
+            f"{_POSTS}/{post_id}",
+            json={"version": 3, **_EMPTY, "slug": "hello", "title": "另一台设备"},
+        )
+
+    assert first.json()["version"] == 3
+    _assert_private(second, 200)
+    assert second.json() == first.json() == read.json()
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == 4
+
+
+@pytest.mark.parametrize("status", ["published", "unpublished"])
+async def test_放弃修改__只差首尾空白时工作稿保持原样(
+    postgres_url: str, db_session: AsyncSession, status: str
+) -> None:
+    post_id = await _published(
+        db_session, "hello", status=status, version=2, title=" 标题 ", summary="摘要 "
+    )
+
+    async with admin_client(postgres_url) as client:
+        before = (await client.get(f"{_POSTS}/{post_id}")).json()
+        response = await _do(client, "discard", post_id, 2)
+        after = (await client.get(f"{_POSTS}/{post_id}")).json()
+
+    _assert_private(response, 200)
+    assert before["hasUnpublishedChanges"] is False
+    assert response.json() == before == after
+    assert (after["version"], after["title"], after["summary"]) == (2, " 标题 ", "摘要 ")
+
+
 async def test_版本冲突不覆盖__过期版本不能发布_下线与放弃(
     postgres_url: str, db_session: AsyncSession
 ) -> None:

@@ -23,10 +23,11 @@ from app.content.models import Post, PostStatus, PostWorkingCopy
 from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
 from app.core.schemas import CurrentVersion, FieldError
 
-# Control characters and lone surrogates: the database cannot hold NUL, and a surrogate cannot be
-# encoded at all. A single line also has no break of any kind; the body keeps tabs and newlines.
+# A single line has no break and no control character. The body is kept as it was typed or pasted,
+# refusing only what cannot be stored: the database cannot hold NUL, and a lone surrogate cannot be
+# encoded at all.
 _NOT_IN_A_LINE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
-_NOT_IN_A_BODY = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]")
+_NOT_IN_A_BODY = re.compile(r"[\x00\ud800-\udfff]")
 # attribute, name in the API, most code points, what it must not contain
 _LIMITS = (
     ("slug", "slug", 200, _NOT_IN_A_LINE),
@@ -274,6 +275,9 @@ class AdminService:
         check_version(copy, version, _status(post))
         if post is None or post.status == PostStatus.DRAFT:
             raise _not_published("文章还没有发布过")
+        # nothing to throw away, outer space aside: the version another device holds stays good
+        if not _has_unpublished_changes(copy, post, public_slug):
+            return self.to_admin_post(copy, post, public_slug)
         # only a post written to the database directly has no current slug
         copy.slug = public_slug or ""
         copy.title = post.title
