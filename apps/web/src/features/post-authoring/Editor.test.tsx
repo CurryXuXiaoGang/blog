@@ -1,0 +1,406 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AdminFailure, PostFields } from '@/lib/admin-api'
+import type { AdminPost } from '@/lib/api-client'
+import Editor from './Editor'
+
+const api = { get: vi.fn(), create: vi.fn(), save: vi.fn() }
+
+vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
+
+const ID = '00000000-0000-4000-8000-000000000001'
+const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+
+function post(over: Partial<AdminPost> = {}): AdminPost {
+  return {
+    id: ID,
+    title: '示例',
+    summary: '一句话',
+    slug: 'my-post',
+    bodyMarkdown: '## 小标题',
+    status: 'draft',
+    version: 1,
+    hasUnpublishedChanges: false,
+    publicSlug: null,
+    publicUrl: null,
+    readingMinutes: 1,
+    createdAt: '2026-12-20T00:00:00Z',
+    publishedAt: null,
+    publicUpdatedAt: null,
+    savedAt: '2026-12-27T13:30:00Z',
+    ...over,
+  }
+}
+
+const found = (data: AdminPost) => ({ ok: true, data })
+const failed = (failure: AdminFailure) => ({ ok: false, failure })
+
+const address = () => window.location.pathname + window.location.search
+const field = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name })
+const status = () => screen.getByRole('status')
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+async function open(id: string | null, isNew = false) {
+  window.history.replaceState(
+    null,
+    '',
+    id ? `/write/edit?id=${id}${isNew ? '&new=1' : ''}` : '/write/edit',
+  )
+  const view = render(<Editor authUrl="https://curryxu.com" id={id} isNew={isNew} />)
+  await pass(0)
+  return view
+}
+
+const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } })
+
+/** What a browser does for a keystroke: the text and the caret change, then `input` fires. */
+function keystroke(element: HTMLInputElement, value: string, caret: number) {
+  const prototype = Object.getPrototypeOf(element) as object
+  Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value)
+  element.setSelectionRange(caret, caret)
+  fireEvent.input(element)
+}
+
+const paste = (element: HTMLElement, text: string) =>
+  fireEvent.paste(element, { clipboardData: { getData: () => text } })
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.resetAllMocks()
+  api.create.mockImplementation(async (id: string, fields: PostFields) => ({
+    ok: true,
+    data: { ...post({ id, ...fields }), existing: false },
+  }))
+  api.save.mockImplementation(async (id: string, version: number, fields: PostFields) =>
+    found(post({ id, ...fields, version: version + 1 })),
+  )
+})
+
+afterEach(() => vi.useRealTimers())
+
+describe('编辑页的新建与载入', () => {
+  it('编辑页的新建与载入 / 打开新文章：地址栏立即带编号与标记，四个输入框为空', async () => {
+    await open(null)
+
+    expect(address()).toMatch(new RegExp(`^/write/edit\\?id=${UUID}&new=1$`))
+    expect(api.get).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('编辑文章')
+    for (const name of ['标题', '摘要', '地址', '正文（Markdown）']) {
+      expect(field(name)).toHaveValue('')
+    }
+    expect(field('地址')).toHaveAttribute('autocapitalize', 'none')
+    expect(field('地址')).toHaveAttribute('spellcheck', 'false')
+    expect(status()).toHaveTextContent('尚未保存')
+  })
+
+  it('编辑页的新建与载入 / 首次保存后去掉标记，编号不变', async () => {
+    await open(null)
+    const id = new URLSearchParams(window.location.search).get('id')
+    type('标题', '开头')
+    await pass(3000)
+
+    expect(api.create).toHaveBeenCalledWith(id, {
+      title: '开头',
+      summary: '',
+      slug: '',
+      bodyMarkdown: '',
+    })
+    expect(address()).toBe(`/write/edit?id=${id}`)
+    expect(field('标题')).toHaveValue('开头')
+  })
+
+  it('编辑页的新建与载入 / 带标记刷新且还没建成：空白新文章，编号不变', async () => {
+    api.get.mockResolvedValue(failed({ kind: 'not_found' }))
+
+    await open(ID, true)
+
+    expect(api.get).toHaveBeenCalledWith(ID)
+    expect(field('标题')).toHaveValue('')
+    expect(address()).toBe(`/write/edit?id=${ID}&new=1`)
+  })
+
+  it('编辑页的新建与载入 / 带标记但其实已建成：按已有文章处理并去掉标记', async () => {
+    api.get.mockResolvedValue(found(post()))
+
+    await open(ID, true)
+
+    expect(field('标题')).toHaveValue('示例')
+    expect(address()).toBe(`/write/edit?id=${ID}`)
+  })
+
+  it('编辑页的新建与载入 / 载入已有文章，地址下写完整形式与格式', async () => {
+    api.get.mockResolvedValue(found(post()))
+
+    await open(ID)
+
+    expect(field('摘要')).toHaveValue('一句话')
+    expect(field('正文（Markdown）')).toHaveValue('## 小标题')
+    expect(field('地址')).toHaveAccessibleDescription(
+      'blog.curryxu.com/posts/my-post/ · 只用小写字母、数字和连字符',
+    )
+    expect(status()).toHaveTextContent('已保存 21:30')
+  })
+
+  it.each<AdminFailure>([{ kind: 'not_found' }, { kind: 'validation', errors: [] }])(
+    '编辑页的新建与载入 / 文章不存在：$kind',
+    async (failure) => {
+      api.get.mockResolvedValue(failed(failure))
+
+      await open(ID)
+
+      expect(screen.getByText('文章不存在')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '回到文章列表' })).toHaveAttribute('href', '/write')
+      expect(screen.queryByRole('textbox')).toBeNull()
+    },
+  )
+
+  it('编辑页的新建与载入 / 读不出来时可重试', async () => {
+    api.get.mockResolvedValueOnce(failed({ kind: 'network' })).mockResolvedValue(found(post()))
+    await open(ID)
+    expect(screen.getByText('文章读不出来')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await pass(0)
+
+    expect(field('标题')).toHaveValue('示例')
+  })
+
+  it('编辑页的新建与载入 / 载入超过 1 秒才显示「正在读取」', async () => {
+    api.get.mockReturnValue(new Promise(() => {}))
+    await open(ID)
+    await pass(1000)
+    expect(screen.queryByText('正在读取')).toBeNull()
+    await pass(1)
+
+    expect(screen.getByText('正在读取')).toBeInTheDocument()
+  })
+})
+
+describe('身份不够时的页面', () => {
+  it('身份不够时的页面 / 不是作者：只有原因与回首页链接', async () => {
+    api.get.mockResolvedValue(failed({ kind: 'not_author' }))
+
+    await open(ID)
+
+    expect(screen.getByText('这个账号没有写作权限')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('身份不够时的页面 / 编辑途中失去权限：表单与输入仍在，按钮旁给出提示', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'mfa_required' }))
+    await open(ID)
+    const title = field('标题')
+    type('标题', '改过')
+    await pass(3000)
+
+    expect(field('标题')).toBe(title)
+    expect(title).toHaveValue('改过')
+    expect(status()).toHaveTextContent('保存失败')
+    const actions = screen.getByRole('button', { name: '保存草稿' }).parentElement!
+    expect(within(actions).getByText('需要两步验证')).toBeInTheDocument()
+  })
+})
+
+describe('自动保存与手动保存', () => {
+  it('自动保存与手动保存 / 点保存按钮立即保存', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    type('正文（Markdown）', '新的正文')
+    expect(status()).toHaveTextContent('尚未保存')
+
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    await pass(0)
+
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(status()).toHaveTextContent('已保存 21:30')
+  })
+
+  it('自动保存与手动保存 / 离开页面后不再保存', async () => {
+    api.get.mockResolvedValue(found(post()))
+    const { unmount } = await open(ID)
+    type('标题', '改过')
+    unmount()
+    await pass(60_000)
+
+    expect(api.save).not.toHaveBeenCalled()
+  })
+})
+
+describe('按文章状态提供操作', () => {
+  it.each([
+    ['draft', '编辑文章', '保存草稿', '停止打字几秒后会自动保存'],
+    ['published', '修改已发布的文章', '保存修改', '自动保存和“保存修改”都不会让读者看到'],
+    ['unpublished', '编辑文章', '保存修改', '停止打字几秒后会自动保存'],
+  ] as const)('按文章状态提供操作 / %s 的标题与保存按钮', async (state, heading, button, hint) => {
+    api.get.mockResolvedValue(found(post({ status: state })))
+
+    await open(ID)
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(heading)
+    expect(screen.getByRole('button', { name: button })).toBeInTheDocument()
+    expect(screen.getByText(hint)).toBeInTheDocument()
+  })
+
+  it('按文章状态提供操作 / 已发布且有未发布的修改：状态写「修改已保存」', async () => {
+    api.get.mockResolvedValue(found(post({ status: 'published', hasUnpublishedChanges: true })))
+
+    await open(ID)
+
+    expect(status()).toHaveTextContent('修改已保存 21:30')
+  })
+})
+
+describe('保存状态与错误提示', () => {
+  it('保存状态与错误提示 / 断网时保存：按钮旁写原因，内容仍在', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValueOnce(failed({ kind: 'network' }))
+    await open(ID)
+    type('标题', '改过')
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    await pass(0)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '保存失败：网络断开了。内容还在，联网后点“保存草稿”。',
+    )
+    expect(status()).toHaveTextContent('保存失败')
+    expect(field('标题')).toHaveValue('改过')
+
+    window.dispatchEvent(new Event('online'))
+    await pass(0)
+    expect(status()).toHaveTextContent('已保存')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('保存状态与错误提示 / 字段错误同时标在输入框上', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(
+      failed({
+        kind: 'validation',
+        errors: [{ field: 'summary', code: 'invalid_format', message: '含有不允许的字符' }],
+      }),
+    )
+    await open(ID)
+    type('摘要', '改过')
+    await pass(3000)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('摘要：含有不允许的字符')
+    expect(field('摘要')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('摘要')).toHaveAccessibleDescription('含有不允许的字符')
+    expect(field('标题')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it.each([
+    ['标题', 120],
+    ['摘要', 300],
+    ['地址', 200],
+    ['正文（Markdown）', 100_000],
+  ])('保存状态与错误提示 / %s超过 %i 个字符时说明，表情算一个', async (name, limit) => {
+    await open(null)
+    type(name, '😀'.repeat(limit))
+    expect(screen.queryByText(/最多/)).toBeNull()
+
+    type(name, '😀'.repeat(limit + 1))
+
+    expect(field(name)).toHaveAttribute('aria-invalid', 'true')
+    expect(field(name)).toHaveAccessibleDescription(
+      expect.stringContaining(`现在有 ${limit + 1} 个字符，最多 ${limit} 个`),
+    )
+  })
+})
+
+describe('输入内容里存不进去的字符', () => {
+  it('输入内容里存不进去的字符_组字期间不改输入框', async () => {
+    await open(null)
+    const title = field('标题')
+    fireEvent.compositionStart(title)
+    keystroke(title, '甲\x07', 2)
+    expect(title).toHaveValue('甲\x07')
+
+    fireEvent.compositionEnd(title)
+
+    expect(title).toHaveValue('甲')
+  })
+
+  it('输入内容里存不进去的字符 / 组字期间不自动保存，结束后保存清理过的内容', async () => {
+    await open(null)
+    const title = field('标题')
+    fireEvent.compositionStart(title)
+    keystroke(title, 'jia\x07', 4)
+    await pass(10_000)
+    expect(api.create).not.toHaveBeenCalled()
+    keystroke(title, '甲\x07', 2)
+    fireEvent.compositionEnd(title)
+    await pass(3000)
+
+    expect(api.create).toHaveBeenCalledWith(expect.any(String), {
+      title: '甲',
+      summary: '',
+      slug: '',
+      bodyMarkdown: '',
+    })
+  })
+
+  it('输入内容里存不进去的字符 / 没有收到组字结束就失去焦点，也照常保存', async () => {
+    await open(null)
+    const title = field('标题')
+    fireEvent.compositionStart(title)
+    keystroke(title, '甲', 1)
+    fireEvent.blur(title)
+    await pass(3000)
+
+    expect(api.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('输入内容里存不进去的字符 / 摘要框按回车不换行，组字中的回车不拦', async () => {
+    await open(null)
+    const summary = field('摘要')
+
+    // fireEvent returns false when the default was prevented.
+    expect(fireEvent.keyDown(summary, { key: 'Enter' })).toBe(false)
+    expect(fireEvent.keyDown(field('正文（Markdown）'), { key: 'Enter' })).toBe(true)
+    fireEvent.compositionStart(summary)
+    expect(fireEvent.keyDown(summary, { key: 'Enter' })).toBe(true)
+  })
+
+  it('输入内容里存不进去的字符 / 粘贴两行标题：换行成空格，光标在插入内容之后', async () => {
+    await open(null)
+    const title = field('标题')
+    keystroke(title, '首尾', 1)
+
+    expect(paste(title, '甲\n乙\t丙')).toBe(false)
+
+    expect(title).toHaveValue('首甲 乙 丙尾')
+    expect(title.selectionStart).toBe(6)
+    expect(title.selectionEnd).toBe(6)
+    // Going back to what was there before the paste is a change like any other.
+    keystroke(title, '首尾', 2)
+    await pass(3000)
+    expect(api.create.mock.calls[0]?.[1]).toMatchObject({ title: '首尾' })
+  })
+
+  it('输入内容里存不进去的字符 / 粘贴的内容本来就干净时交给浏览器', async () => {
+    await open(null)
+
+    expect(paste(field('标题'), '甲乙')).toBe(true)
+    expect(paste(field('正文（Markdown）'), '甲\n乙')).toBe(true)
+  })
+
+  it('输入内容里存不进去的字符 / 正文保留换行与制表符，只去掉 NUL', async () => {
+    await open(null)
+    keystroke(field('正文（Markdown）'), '甲\n\t乙\0', 5)
+
+    expect(field('正文（Markdown）')).toHaveValue('甲\n\t乙')
+  })
+
+  it('输入内容里存不进去的字符 / 中间的控制字符被去掉后光标不跳到末尾', async () => {
+    await open(null)
+    const title = field('标题')
+    keystroke(title, '甲乙丙', 3)
+
+    keystroke(title, '甲\x07乙丙', 2)
+
+    expect(title).toHaveValue('甲乙丙')
+    expect(title.selectionStart).toBe(1)
+  })
+})

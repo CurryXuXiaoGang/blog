@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatDate, formatDateTime } from './dates'
+import { formatDate, formatDateTime, formatTime } from './dates'
 
 describe('首页最新文章列表', () => {
   it('首页最新文章列表 / 日期按上海时区', () => {
@@ -14,5 +14,11 @@ describe('文章管理列表', () => {
     ['2026-12-26T16:05:00Z', '2026-12-27 00:05'],
   ])('文章管理列表 / %s 按上海时区显示到分钟', (iso, shown) => {
     expect(formatDateTime(iso)).toBe(shown)
+  })
+})
+
+describe('自动保存与手动保存', () => {
+  it('自动保存与手动保存 / 停止输入后自动保存：保存时间按上海时区只写时分', () => {
+    expect(formatTime('2026-12-27T13:30:00Z')).toBe('21:30')
   })
 })

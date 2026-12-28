@@ -20,5 +20,10 @@ const timeFormatter = new Intl.DateTimeFormat('en-CA', {
 
 /** The same instant to the minute, as YYYY-MM-DD HH:mm. */
 export function formatDateTime(iso: string): string {
-  return `${formatDate(iso)} ${timeFormatter.format(new Date(iso))}`
+  return `${formatDate(iso)} ${formatTime(iso)}`
+}
+
+/** Only the time of day, as HH:mm. */
+export function formatTime(iso: string): string {
+  return timeFormatter.format(new Date(iso))
 }
