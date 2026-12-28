@@ -351,6 +351,36 @@ def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
     }
 
 
+# what a path converter accepts; a plain parameter and {name:uuid} take a UUID
+_CONVERTED = {"path": "a/b", "int": "1", "float": "1.5"}
+
+
+def _address(path: str) -> str:
+    """A real address for a registered path. ``a/b`` keeps a {rest:path} route from being
+    answered by a one-segment route beside it."""
+    return re.sub(
+        r"\{[^}:]+(?::(\w+))?\}",
+        lambda found: _CONVERTED.get(found[1], str(uuid.uuid4())),
+        path,
+    )
+
+
+async def _answers(
+    client: httpx.AsyncClient, operations: set[tuple[str, str]]
+) -> dict[tuple[str, str], tuple[int, str | None, str | None]]:
+    """Status, problem code and cache header of each operation, as this caller gets them."""
+    answers = {}
+    for method, path in sorted(operations):
+        response = await client.request(method, _address(path))
+        is_json = "json" in response.headers.get("content-type", "")
+        answers[method, path] = (
+            response.status_code,
+            response.json().get("code") if is_json else None,
+            response.headers.get("cache-control"),
+        )
+    return answers
+
+
 async def test_写作接口只对作者开放__每一个注册的写作路由都拒绝未登录请求(
     postgres_url: str,
 ) -> None:
@@ -369,12 +399,27 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
         ("POST", f"{one}/delete"),
     }
 
-    answers = {}
     # no cookie; the right Origin, so that writes are refused for the missing login alone
     async with admin_client(postgres_url, cookie=None, app=app) as client:
-        for method, path in sorted(operations):
-            url = re.sub(r"\{[^}]+\}", str(uuid.uuid4()), path)
-            response = await client.request(method, url)
-            answers[method, path] = (response.status_code, response.headers.get("cache-control"))
+        answers = await _answers(client, operations)
 
-    assert answers == dict.fromkeys(operations, (401, _NO_STORE))
+    assert answers == dict.fromkeys(operations, (401, "unauthenticated", _NO_STORE))
+
+
+@pytest.mark.parametrize(
+    ("mfa", "sub", "code"),
+    [(True, STRANGER, "not_author"), (False, AUTHOR, "mfa_required")],
+    ids=["非作者", "作者未过两步验证"],
+)
+async def test_写作接口只对作者开放__每一个注册的写作路由都拒绝无权账号(
+    postgres_url: str, mfa: bool, sub: str, code: str
+) -> None:
+    app = build_app(postgres_url)
+    operations = _admin_operations(app)
+    assert len(operations) >= 8
+
+    # a valid token and the right Origin: only the second factor or the account is wrong
+    async with admin_client(postgres_url, mfa=mfa, sub=sub, app=app) as client:
+        answers = await _answers(client, operations)
+
+    assert answers == dict.fromkeys(operations, (403, code, _NO_STORE))

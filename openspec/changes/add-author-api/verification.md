@@ -88,6 +88,15 @@ verify 之后按协调者要求做的改动（2026-12-28），对应「OpenSpec 
 - S4：协调者转给 `add-write-pages`。
 - `make check` 退出 0：pytest 373 passed，vitest 175 passed，deploy-check 通过 123 / 失败 0，actionlint 未安装跳过。实现与前端未改，`make e2e` 没有重跑。
 
+第 2 次 verify 之后按协调者要求做的改动（2026-12-28），只改测试与一句规格；验证者写的内容不改：
+
+- S7：新增 `…__每一个注册的写作路由都拒绝无权账号`，用有效令牌遍历全部路由与方法，非作者得 403 `not_author`，作者未过两步验证得 403 `mfa_required`。匿名那条同时改为核对 code。
+- S5：路径参数按转换器代入（`path` 代 `a/b`，`int`、`float` 代数字，其余代 UUID）。
+- 先确认会失败：临时加只验登录的 `GET /admin/login-only`，两条无权账号用例失败（2 failed / 1 passed）；临时加不带守卫的 `GET /admin/posts/{rest:path}`，三条全失败。临时加带守卫的 `path`、`int`、`float`、`uuid` 路由，三条通过（无误报）。去掉后 `test_admin_access.py` 33 passed，实现未改。
+- S9：`post-authoring`「版本冲突不覆盖」的例外补上重复删除返回 204。
+- S6（在 `/api/v1` 上挂子应用）、S8（守卫不经 `AuthorRoute`）：协调者决定不做，理由是现在没有这两种写法。
+- `make check` 退出 0：pytest 375 passed，vitest 175 passed，deploy-check 通过 123 / 失败 0，actionlint 未安装跳过。
+
 ### 逐 Task 先失败后通过
 
 取自实施时的各 Task 报告与进度账本（`.superpowers/sdd/plan/`，不入库）。「全量」指当时的 `make check`。
