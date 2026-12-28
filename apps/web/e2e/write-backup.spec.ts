@@ -151,6 +151,125 @@ test.describe('从列表找回本机内容', () => {
   })
 })
 
+test.describe('两个标签页编辑同一篇', () => {
+  /** Two tabs with the same draft open, each with new text that is on this device only. */
+  async function collide(page: Page, context: BrowserContext) {
+    await openNew(page)
+    await title(page).fill('原样')
+    await expect(status(page)).toContainText('已保存')
+    const address = page.url()
+    const other = await context.newPage()
+    await other.goto(address)
+    await expect(title(other)).toHaveValue('原样')
+    await context.setOffline(true)
+    await title(page).fill('第一页写的')
+    await expect(status(page)).toHaveText('保存失败')
+    await title(other).fill('第二页写的')
+    await expect(status(other)).toHaveText('保存失败')
+    expect(await stored(page)).toHaveLength(2)
+    return { other, address }
+  }
+
+  /** Closes both without letting them save, and opens a third tab. */
+  async function reopen(page: Page, context: BrowserContext) {
+    const { other, address } = await collide(page, context)
+    await page.close()
+    await other.close()
+    await context.setOffline(false)
+    return { again: await context.newPage(), address }
+  }
+
+  test('两份都列出，逐份恢复，都不丢', async ({ page, context }) => {
+    const { again } = await reopen(page, context)
+    await again.goto('/write')
+    await expect(backups(again).getByRole('listitem')).toHaveCount(2)
+    await expect(backups(again)).toContainText('第一页写的')
+    await expect(backups(again)).toContainText('第二页写的')
+
+    // The one picked is the one asked about, also when it is not the newest.
+    const row = backups(again).getByRole('listitem').filter({ hasText: '第一页写的' })
+    await row.getByRole('link').click()
+    await expect(button(again, '恢复')).toHaveCount(1)
+    await button(again, '恢复').click()
+    await expect(title(again)).toHaveValue('第一页写的')
+    await expect(status(again)).toContainText('已保存')
+    expect(await stored(again)).toHaveLength(1)
+
+    await again.reload()
+    await expect(button(again, '恢复')).toHaveCount(1)
+    await button(again, '恢复').click()
+    await expect(title(again)).toHaveValue('第二页写的')
+  })
+
+  test('丢弃一份，另一份还在', async ({ page, context }) => {
+    const { again, address } = await reopen(page, context)
+    await again.goto(address)
+    await expect(button(again, '丢弃')).toHaveCount(2)
+    await button(again, '丢弃').first().click()
+    await expect(button(again, '丢弃')).toHaveCount(1)
+    await expect(title(again)).not.toBeEditable()
+
+    await again.goto('/write')
+    await expect(backups(again).getByRole('listitem')).toHaveCount(1)
+    await expect(backups(again)).toContainText('第一页写的')
+  })
+
+  test('保存成功只删本页那一份', async ({ page, context }) => {
+    const { other } = await collide(page, context)
+    await context.setOffline(false)
+    // Whichever saves first, the other then finds the post changed and waits for the author.
+    await expect
+      .poll(async () => (await Promise.all([page, other].map((tab) => stored(tab))))[0]!.length)
+      .toBe(1)
+    const waiting = (await button(page, '用本机内容覆盖').count()) ? '第一页写的' : '第二页写的'
+    const kept = await page.evaluate((key) => localStorage.getItem(key!)!, (await stored(page))[0])
+
+    expect(JSON.parse(kept)).toMatchObject({ title: waiting })
+  })
+
+  test('另一页丢弃了这一页的备份：还没存上就补写回来', async ({ page, context }) => {
+    const { other } = await collide(page, context)
+    const list = await context.newPage()
+    // The two tabs still cannot save, but the list can be read.
+    await page.route(`**${POSTS}/*`, (route) => route.abort())
+    await other.route(`**${POSTS}/*`, (route) => route.abort())
+    await context.setOffline(false)
+    await list.goto('/write')
+    const row = backups(list).getByRole('listitem').filter({ hasText: '第一页写的' })
+    await row.getByRole('button', { name: '丢弃' }).click()
+
+    await expect(row).toHaveCount(0)
+    await expect.poll(() => stored(list)).toHaveLength(2)
+    await list.reload()
+    await expect(row).toHaveCount(1)
+  })
+
+  test('丢弃时已不是显示的那份：不删，改为显示现在的', async ({ page, context }) => {
+    const address = await loseTab(context, '先写的')
+    await page.goto('/write')
+    await expect(backups(page)).toContainText('先写的')
+    const editor = await context.newPage()
+    await editor.goto(address)
+    await expect(button(editor, '丢弃')).toBeVisible()
+    // Another tab writes on, after both were opened.
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((each) => each.startsWith('cx-write:'))!
+      const data = JSON.parse(localStorage.getItem(key)!) as object
+      localStorage.setItem(
+        key,
+        JSON.stringify({ ...data, title: '后写的', changedAt: '2026-12-29T00:00:00.000Z' }),
+      )
+    })
+    await backups(page).getByRole('button', { name: '丢弃' }).click()
+    await expect(backups(page)).toContainText('后写的')
+    await button(editor, '丢弃').click()
+    await expect(editor.locator('main').getByRole('alert')).toContainText('2026-12-29 08:00')
+
+    await button(editor, '恢复').click()
+    await expect(title(editor)).toHaveValue('后写的')
+  })
+})
+
 test.describe('离开前确认', () => {
   test('点页眉链接', async ({ page }) => {
     const asked: string[] = []

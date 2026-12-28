@@ -6,7 +6,7 @@ import { createAdminApi, type AdminApi, type AdminResult } from '@/lib/admin-api
 import type { AdminPostPage, AdminPostSummary } from '@/lib/api-client'
 import { formatDate, formatDateTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
-import { clearBackup, listBackups } from './backup'
+import { discardBackup, listBackups, type StoredBackup } from './backup'
 import StatusBadge from './StatusBadge'
 import styles from './write.module.css'
 
@@ -56,43 +56,52 @@ function Row({ post }: { post: AdminPostSummary }) {
   )
 }
 
-type Backups = ReturnType<typeof listBackups>
-
 /** Unsaved content kept in this browser, each with a way back to it. */
-function BackupList({ backups, onDiscard }: { backups: Backups; onDiscard(id: string): void }) {
+function BackupList({
+  backups,
+  onDiscard,
+}: {
+  backups: StoredBackup[]
+  onDiscard(backup: StoredBackup): void
+}) {
   return (
     <section className={`${styles.card} ${styles.backups}`} aria-labelledby="backups">
       <h2 id="backups" className={styles.subtitle}>
         这台设备上没保存的内容
       </h2>
       <ul className={styles.list}>
-        {backups.map(({ id, data }) => (
-          <li key={id} className={styles.row}>
-            <div className={styles.rowText}>
-              <p id={`backup-${id}`} className={styles.rowTitle}>
-                {data.title.trim() ? data.title : '无标题'}
-              </p>
-              <p className={styles.meta}>最后改动 {formatDateTime(data.changedAt)}</p>
-            </div>
-            <div className={styles.choices}>
-              <a
-                className={styles.button}
-                href={`/write/edit?id=${id}${data.baseVersion === null ? '&new=1' : ''}`}
-                aria-describedby={`backup-${id}`}
-              >
-                继续写
-              </a>
-              <button
-                type="button"
-                className={styles.button}
-                aria-describedby={`backup-${id}`}
-                onClick={() => onDiscard(id)}
-              >
-                丢弃
-              </button>
-            </div>
-          </li>
-        ))}
+        {backups.map((backup) => {
+          const { id, copy, data } = backup
+          const titleId = `backup-${id}-${copy}`
+          const isNew = data.baseVersion === null ? '&new=1' : ''
+          return (
+            <li key={titleId} className={styles.row}>
+              <div className={styles.rowText}>
+                <p id={titleId} className={styles.rowTitle}>
+                  {data.title.trim() ? data.title : '无标题'}
+                </p>
+                <p className={styles.meta}>最后改动 {formatDateTime(data.changedAt)}</p>
+              </div>
+              <div className={styles.choices}>
+                <a
+                  className={styles.button}
+                  href={`/write/edit?id=${id}${isNew}&copy=${copy}`}
+                  aria-describedby={titleId}
+                >
+                  继续写
+                </a>
+                <button
+                  type="button"
+                  className={styles.button}
+                  aria-describedby={titleId}
+                  onClick={() => onDiscard(backup)}
+                >
+                  丢弃
+                </button>
+              </div>
+            </li>
+          )
+        })}
       </ul>
     </section>
   )
@@ -102,7 +111,7 @@ function BackupList({ backups, onDiscard }: { backups: Backups; onDiscard(id: st
 export default function PostTable({ authUrl }: { authUrl: string }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [listing, setListing] = useState<Listing | null>(null)
-  const [backups, setBackups] = useState<Backups>([])
+  const [backups, setBackups] = useState<StoredBackup[]>([])
   const [slow, setSlow] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
@@ -142,8 +151,9 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
   const failure = result && !result.ok ? result.failure : null
   const data = result?.ok ? result.data : null
 
-  function discard(id: string) {
-    clearBackup(id)
+  function discard(backup: StoredBackup) {
+    discardBackup(backup)
+    // Also shows what its page has written there meanwhile, if so.
     setBackups(listBackups())
   }
 

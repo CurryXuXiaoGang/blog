@@ -269,7 +269,7 @@ test.describe('写作页面的手机与无障碍', () => {
             changedAt: '2026-12-28T04:00:00Z',
           }),
         ),
-      [`cx-write:backup:${id}`, LONG],
+      [`cx-write:backup:${id}:another-page`, LONG],
     )
     await page.reload()
     await expect(page.getByRole('region', { name: '这台设备上没保存的内容' })).toBeVisible()

@@ -2,8 +2,13 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPostSummary } from '@/lib/api-client'
-import { readBackup, writeBackup, type Backup } from './backup'
+import { backupsOf, writeBackup as store, type Backup } from './backup'
 import PostTable from './PostTable'
+
+/** A copy as another page keeps it. */
+const writeBackup = (id: string, data: Backup, copy = 'other') => store({ id, copy, data })
+/** The one copy there is, or the last changed. */
+const readBackup = (id: string) => backupsOf(id)[0]?.data ?? null
 
 const list = vi.fn()
 
@@ -228,12 +233,15 @@ describe('从列表找回本机内容', () => {
     const [known, unknown] = within(block()!).getAllByRole('listitem')
     expect(known).toHaveTextContent('路上写的')
     expect(known).toHaveTextContent('2026-12-27 22:05')
-    expect(within(known!).getByRole('link')).toHaveAttribute('href', `/write/edit?id=${post(1).id}`)
+    expect(within(known!).getByRole('link')).toHaveAttribute(
+      'href',
+      `/write/edit?id=${post(1).id}&copy=other`,
+    )
     expect(within(known!).getByRole('link')).toHaveAccessibleDescription('路上写的')
     expect(unknown).toHaveTextContent('无标题')
     expect(within(unknown!).getByRole('link')).toHaveAttribute(
       'href',
-      `/write/edit?id=${post(2).id}&new=1`,
+      `/write/edit?id=${post(2).id}&new=1&copy=other`,
     )
     expect(rows()[2]).toHaveTextContent('示例 3')
   })
@@ -257,6 +265,47 @@ describe('从列表找回本机内容', () => {
 
     expect(block()).toBeNull()
     expect(screen.getByText('还没有文章')).toBeInTheDocument()
+  })
+
+  it('两个标签页编辑同一篇 / 同一篇的两份都列出，丢弃一份留着另一份', async () => {
+    writeBackup(post(1).id, backup({ title: '第一页写的' }))
+    writeBackup(
+      post(1).id,
+      backup({ title: '第二页写的', changedAt: '2026-12-27T14:10:00.000Z' }),
+      'second',
+    )
+    list.mockResolvedValue(found([]))
+    await show()
+
+    const items = within(block()!).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent('第二页写的最后改动 2026-12-27 22:10')
+    expect(items[1]).toHaveTextContent('第一页写的最后改动 2026-12-27 22:05')
+    for (const [index, title] of ['第二页写的', '第一页写的'].entries()) {
+      const link = within(items[index]!).getByRole('link')
+      const copy = ['second', 'other'][index]
+      expect(link).toHaveAttribute('href', `/write/edit?id=${post(1).id}&copy=${copy}`)
+      expect(link).toHaveAccessibleDescription(title)
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: '丢弃', description: '第二页写的' }))
+    expect(block()).not.toHaveTextContent('第二页写的')
+    expect(block()).toHaveTextContent('第一页写的')
+    expect(localStorage.length).toBe(1)
+  })
+
+  it('丢弃前先核对 / 已不是显示的那份：不删，改为显示现在的', async () => {
+    writeBackup(post(1).id, backup())
+    list.mockResolvedValue(found([]))
+    await show()
+    const newer = backup({ title: '又写了', changedAt: '2026-12-27T15:00:00.000Z' })
+    writeBackup(post(1).id, newer)
+    fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
+
+    expect(readBackup(post(1).id)).toEqual(newer)
+    expect(block()).toHaveTextContent('又写了最后改动 2026-12-27 23:00')
+    fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
+    expect(block()).toBeNull()
   })
 
   it('从列表找回本机内容 / 没有备份时不显示这一块', async () => {

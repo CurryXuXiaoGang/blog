@@ -1,6 +1,7 @@
 /**
- * Unsaved content of a post, kept in this browser under the id of the post (design D6), so that a
- * closed tab loses nothing. Only the content: nothing about who wrote it, and no token.
+ * Unsaved content, kept in this browser so that a closed tab loses nothing (design D6). Only the
+ * content: nothing about who wrote it, and no token. Every open page keeps its own copy, so that
+ * no page writes over what another one has not saved (design D32).
  */
 import type { PostFields } from '@/lib/admin-api'
 import { pick, same, type SaveState } from './saveController'
@@ -30,11 +31,16 @@ function parse(stored: string): Backup | null {
   return { title, summary, slug, bodyMarkdown, baseVersion, changedAt }
 }
 
+/** A stored backup: of which post, and under which random string of the page that wrote it. */
+export type StoredBackup = { id: string; copy: string; data: Backup }
+
+const keyOf = ({ id, copy }: Omit<StoredBackup, 'data'>) => `${PREFIX}${id}:${copy}`
+
 // A browser may refuse any use of localStorage, reading included; the page then does without.
 
-export function readBackup(id: string): Backup | null {
+function read(key: string): Backup | null {
   try {
-    const stored = localStorage.getItem(PREFIX + id)
+    const stored = localStorage.getItem(key)
     return stored === null ? null : parse(stored)
   } catch {
     return null
@@ -42,41 +48,47 @@ export function readBackup(id: string): Backup | null {
 }
 
 /** False when the browser did not keep it. */
-export function writeBackup(id: string, data: Backup): boolean {
+export function writeBackup({ data, ...where }: StoredBackup): boolean {
   const { baseVersion, changedAt } = data
   try {
-    localStorage.setItem(PREFIX + id, JSON.stringify({ ...pick(data), baseVersion, changedAt }))
+    localStorage.setItem(keyOf(where), JSON.stringify({ ...pick(data), baseVersion, changedAt }))
     return true
   } catch {
     return false
   }
 }
 
-export function clearBackup(id: string): void {
+/** Removes a backup, unless its page has written something newer there since it was read. */
+export function discardBackup({ data, ...where }: StoredBackup): void {
+  const key = keyOf(where)
+  const stored = read(key)
+  if (!stored || stored.changedAt !== data.changedAt || !same(stored, data)) return
   try {
-    localStorage.removeItem(PREFIX + id)
+    localStorage.removeItem(key)
   } catch {
-    // Nothing could have been written either.
+    // Nothing could have been read either.
   }
 }
 
 /** Every backup in this browser, the last changed first. */
-export function listBackups(): { id: string; data: Backup }[] {
-  let ids: string[]
+export function listBackups(): StoredBackup[] {
+  let keys: string[]
   try {
-    ids = Object.keys(localStorage)
-      .filter((key) => key.startsWith(PREFIX))
-      .map((key) => key.slice(PREFIX.length))
+    keys = Object.keys(localStorage).filter((key) => key.startsWith(PREFIX))
   } catch {
     return []
   }
-  return ids
-    .flatMap((id) => {
-      const data = readBackup(id)
-      return data ? [{ id, data }] : []
+  return keys
+    .flatMap((key) => {
+      const [id, copy] = key.slice(PREFIX.length).split(':')
+      const data = read(key)
+      return id && copy && data ? [{ id, copy, data }] : []
     })
     .sort((a, b) => Date.parse(b.data.changedAt) - Date.parse(a.data.changedAt))
 }
+
+/** The backups of one post, the last changed first. */
+export const backupsOf = (id: string) => listBackups().filter((each) => each.id === id)
 
 type Options = {
   id: string
@@ -88,20 +100,22 @@ type Options = {
 export type BackupKeeper = {
   /** To be called whenever the state may have changed. */
   changed(): void
-  /** Takes over a backup the author restored, to be removed once its content is saved. */
-  adopt(backup: Backup): void
+  /** Takes over a backup the author restored: it goes once this page has its own copy of it. */
+  adopt(backup: StoredBackup): void
   /** The post got another id. */
   move(newId: string): void
   /** Writes what is not written yet, then stops. */
   close(): void
 }
 
-/** Keeps the backup of one open post in step with what is not saved. */
+/** Keeps this page's own backup of one open post in step with what is not saved. */
 export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
+  const copy = crypto.randomUUID()
   let seen: PostFields = read().fields
   let changedAt = ''
-  /** What this page last wrote and under which id; another tab may have written over it since. */
-  let mine: { id: string; data: Backup } | null = null
+  /** What this page last wrote. */
+  let mine: StoredBackup | null = null
+  let restored: StoredBackup | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function write() {
@@ -109,28 +123,18 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     timer = undefined
     const { dirty, fields, baseVersion } = read()
     if (!dirty) return
-    // With nothing new here, what another tab wrote since is the newer of the two.
-    if (mine?.id === id && same(mine.data, fields) && readBackup(id) && !holdsMine()) return
     // Unsaved without a change here: the post was deleted elsewhere.
     changedAt ||= new Date().toISOString()
-    const data = { ...pick(fields), baseVersion, changedAt }
-    const kept = writeBackup(id, data)
+    const next = { id, copy, data: { ...pick(fields), baseVersion, changedAt } }
+    const kept = writeBackup(next)
     if (kept) {
-      // Under an id given up since, now that the new one has it.
-      if (mine && mine.id !== id) removeMine()
-      mine = { id, data }
+      // Only now that the content is here as well, or that the new id has it.
+      if (restored) discardBackup(restored)
+      if (mine && mine.id !== id) discardBackup(mine)
+      restored = null
+      mine = next
     }
     onAvailable(kept)
-  }
-
-  function holdsMine(): boolean {
-    const stored = mine && readBackup(mine.id)
-    return !!mine && !!stored && stored.changedAt === mine.data.changedAt && same(stored, mine.data)
-  }
-
-  function removeMine() {
-    if (mine && holdsMine()) clearBackup(mine.id)
-    mine = null
   }
 
   function changed() {
@@ -142,7 +146,9 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     if (!dirty) {
       clearTimeout(timer)
       timer = undefined
-      removeMine()
+      if (restored) discardBackup(restored)
+      if (mine) discardBackup(mine)
+      restored = mine = null
     } else if (mine && mine.data.baseVersion !== baseVersion) {
       // At once: with the version before its own save, the author would restore into a conflict.
       write()
@@ -152,19 +158,22 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     }
   }
 
-  const hidden = () => {
-    if (document.visibilityState === 'hidden') write()
+  /** Another tab discarded this page's copy, or everything. What is not saved here goes back. */
+  const removed = ({ key, newValue }: StorageEvent) => {
+    if (key === null || (mine && key === keyOf(mine) && newValue === null)) write()
   }
 
-  document.addEventListener('visibilitychange', hidden)
+  // Going to the background; and coming back, as a sleeping page may not hear of a removal.
+  document.addEventListener('visibilitychange', write)
   window.addEventListener('pagehide', write)
+  window.addEventListener('storage', removed)
 
   return {
     changed,
     adopt(backup) {
-      mine = { id, data: backup }
-      seen = pick(backup)
-      changedAt = backup.changedAt
+      restored = backup
+      seen = pick(backup.data)
+      changedAt = backup.data.changedAt
     },
     move(newId) {
       id = newId
@@ -173,8 +182,9 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     },
     close() {
       write()
-      document.removeEventListener('visibilitychange', hidden)
+      document.removeEventListener('visibilitychange', write)
       window.removeEventListener('pagehide', write)
+      window.removeEventListener('storage', removed)
     },
   }
 }

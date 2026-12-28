@@ -1,11 +1,16 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure, PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
-import { readBackup, writeBackup, type Backup } from './backup'
+import { backupsOf, writeBackup as store, type Backup } from './backup'
 import Editor from './Editor'
 // Compiled with this file, not during the first test that opens the preview: it is large.
 import './Preview'
+
+/** A copy as another page keeps it. */
+const writeBackup = (id: string, data: Backup, copy = 'other') => store({ id, copy, data })
+/** The one copy there is, or the last changed. */
+const readBackup = (id: string) => backupsOf(id)[0]?.data ?? null
 
 const api = {
   get: vi.fn(),
@@ -51,11 +56,13 @@ const field = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { 
 const status = () => screen.getByRole('status')
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
-async function open(id: string | null, isNew = false) {
+async function open(id: string | null, isNew = false, copy?: string) {
   window.history.replaceState(
     null,
     '',
-    id ? `/write/edit?id=${id}${isNew ? '&new=1' : ''}` : '/write/edit',
+    id
+      ? `/write/edit?id=${id}${isNew ? '&new=1' : ''}${copy ? `&copy=${copy}` : ''}`
+      : '/write/edit',
   )
   const view = render(<Editor authUrl="https://curryxu.com" />)
   await pass(0)
@@ -641,8 +648,10 @@ function backup(over: Partial<Backup> = {}): Backup {
 }
 
 /** As stored: readBackup leaves out what it does not know. */
-const keptKeys = () =>
-  Object.keys(JSON.parse(localStorage.getItem(`cx-write:backup:${ID}`)!) as Record<string, unknown>)
+function keptKeys() {
+  expect(localStorage.length).toBe(1)
+  return Object.keys(JSON.parse(localStorage.getItem(localStorage.key(0)!)!) as object)
+}
 
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 
@@ -701,6 +710,156 @@ describe('未保存内容的本机备份', () => {
     await pass(1000)
 
     expect(readBackup(ID)).toMatchObject({ title: '接着写', baseVersion: 1 })
+  })
+
+  describe('两个标签页编辑同一篇', () => {
+    const LATER = { title: '第二页写的', changedAt: '2026-12-27T14:10:00.000Z' }
+
+    async function openWithTwo() {
+      writeBackup(ID, backup({ title: '第一页写的' }))
+      writeBackup(ID, backup(LATER), 'second')
+      api.get.mockResolvedValue(found(post()))
+      await open(ID)
+    }
+
+    /** The buttons for the copy last changed at that time. */
+    const clickFor = (time: string, name: string) =>
+      fireEvent.click(screen.getByRole('button', { name, description: new RegExp(time) }))
+
+    it('两个标签页编辑同一篇 / 每一份各有「恢复」「丢弃」，新的在前', async () => {
+      await openWithTwo()
+
+      const [first, second, ...more] = screen.getAllByRole('alert')
+      expect(more).toEqual([])
+      expect(first).toHaveTextContent('最后改动于 2026-12-27 22:10')
+      expect(second).toHaveTextContent('最后改动于 2026-12-27 22:05')
+      expect(screen.getAllByRole('button', { name: '恢复' })).toHaveLength(2)
+      expect(screen.getAllByRole('button', { name: '丢弃' })).toHaveLength(2)
+    })
+
+    it.each([
+      ['22:10', '第二页写的', '第一页写的'],
+      ['22:05', '第一页写的', '第二页写的'],
+    ])('恢复其中一份 / %s 的：存上后只删它，另一份留到下次', async (time, chosen, left) => {
+      await openWithTwo()
+      clickFor(time, '恢复')
+      expect(field('标题')).toHaveValue(chosen)
+      expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
+      await pass(1000)
+      expect(localStorage.length).toBe(2)
+      await pass(2000)
+      expect(status()).toHaveTextContent('已保存')
+      expect(localStorage.length).toBe(1)
+
+      cleanup()
+      api.get.mockResolvedValue(found(post({ title: chosen, version: 2 })))
+      await open(ID)
+      click('恢复')
+      expect(field('标题')).toHaveValue(left)
+    })
+
+    it('丢弃其中一份 / 另一份仍在、仍要先选', async () => {
+      await openWithTwo()
+      clickFor('22:10', '丢弃')
+
+      expect(localStorage.length).toBe(1)
+      expect(screen.getByRole('alert')).toHaveTextContent('22:05')
+      expect(field('标题')).toHaveAttribute('readonly')
+      click('丢弃')
+
+      expect(localStorage.length).toBe(0)
+      expect(field('标题')).not.toHaveAttribute('readonly')
+      expect(field('标题')).toHaveValue('示例')
+    })
+
+    it('丢弃前先核对 / 已不是显示的那份：不删，改为提示现在的', async () => {
+      writeBackup(ID, backup())
+      api.get.mockResolvedValue(found(post()))
+      await open(ID)
+      const newer = backup({ title: '又写了', changedAt: '2026-12-27T15:00:00.000Z' })
+      writeBackup(ID, newer)
+      click('丢弃')
+
+      expect(readBackup(ID)).toEqual(newer)
+      expect(screen.getByRole('alert')).toHaveTextContent('最后改动于 2026-12-27 23:00')
+      click('恢复')
+      expect(field('标题')).toHaveValue('又写了')
+    })
+
+    it('两个标签页编辑同一篇 / 其中一份与服务器相同：只提示另一份', async () => {
+      writeBackup(ID, backup({ title: '示例' }))
+      writeBackup(ID, backup(LATER), 'second')
+      api.get.mockResolvedValue(found(post()))
+      await open(ID)
+
+      expect(screen.getByRole('alert')).toHaveTextContent('22:10')
+      expect(localStorage.length).toBe(1)
+    })
+
+    describe('从列表点进来', () => {
+      const openCopy = async (copy: string) => {
+        writeBackup(ID, backup({ title: '第一页写的' }), 'first')
+        writeBackup(ID, backup(LATER), 'second')
+        api.get.mockResolvedValue(found(post()))
+        await open(ID, false, copy)
+      }
+
+      it.each([
+        ['first', '22:05', '第一页写的'],
+        ['second', '22:10', '第二页写的'],
+      ])('从列表找回本机内容 / 点哪一份就只问哪一份：%s', async (copy, time, title) => {
+        await openCopy(copy)
+
+        expect(screen.getByRole('alert')).toHaveTextContent(time)
+        click('恢复')
+        expect(field('标题')).toHaveValue(title)
+        // Reloading must not look for a copy that is this page's own by now.
+        expect(address()).toBe(`/write/edit?id=${ID}`)
+      })
+
+      it('从列表找回本机内容 / 丢弃点进来的那份后就能写，另一份留着', async () => {
+        await openCopy('first')
+        click('丢弃')
+
+        expect(field('标题')).not.toHaveAttribute('readonly')
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(readBackup(ID)).toEqual(backup(LATER))
+        expect(address()).toBe(`/write/edit?id=${ID}`)
+      })
+
+      it('从列表找回本机内容 / 点进来的那份已经没有了：问其余的', async () => {
+        await openCopy('gone')
+
+        expect(screen.getAllByRole('alert')).toHaveLength(2)
+      })
+
+      it('关掉页面后再打开 / 草稿已删除：显示点进来的那份', async () => {
+        writeBackup(ID, backup({ title: '第一页写的' }), 'first')
+        writeBackup(ID, backup(LATER), 'second')
+        await open(ID, false, 'first')
+
+        expect(field('标题')).toHaveValue('第一页写的')
+        expect(screen.getByRole('alert')).toHaveTextContent('这篇草稿已经删除')
+      })
+    })
+
+    it('关掉页面后再打开 / 草稿已删除且有两份：处理完一份，再打开是另一份', async () => {
+      writeBackup(ID, backup({ title: '第一页写的' }))
+      writeBackup(ID, backup(LATER), 'second')
+      const { unmount } = await open(ID)
+      expect(field('标题')).toHaveValue('第二页写的')
+      watchLeaving()
+      click('丢弃本机内容')
+      expect(localStorage.length).toBe(1)
+      unmount()
+      vi.unstubAllGlobals()
+
+      await open(ID)
+      expect(field('标题')).toHaveValue('第一页写的')
+      click('另存为新草稿')
+      await pass(0)
+      expect(localStorage.length).toBe(0)
+    })
   })
 
   it('未保存内容的本机备份 / 与服务器相同：直接删掉，不提示', async () => {

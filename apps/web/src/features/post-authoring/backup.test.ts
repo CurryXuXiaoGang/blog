@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PostFields } from '@/lib/admin-api'
 import {
-  clearBackup,
+  backupsOf,
+  discardBackup,
   keepBackup,
   listBackups,
-  readBackup,
-  writeBackup,
+  writeBackup as store,
   type Backup,
   type BackupKeeper,
 } from './backup'
@@ -13,7 +13,7 @@ import type { SaveState } from './saveController'
 
 const ID = '00000000-0000-4000-8000-000000000001'
 const OTHER = '00000000-0000-4000-8000-000000000002'
-const KEY = `cx-write:backup:${ID}`
+const KEY = `cx-write:backup:${ID}:other`
 const NOW = '2026-12-27T13:30:00.000Z'
 
 const written = (bodyMarkdown: string): PostFields => ({
@@ -28,6 +28,16 @@ const backup = (body: string, over: Partial<Backup> = {}): Backup => ({
   changedAt: NOW,
   ...over,
 })
+
+/** A copy as another page keeps it. */
+const writeBackup = (id: string, data: Backup, copy = 'other') => store({ id, copy, data })
+/** The one copy there is, or the last changed. */
+const readBackup = (id: string) => backupsOf(id)[0]?.data ?? null
+const clearBackup = (id: string) => backupsOf(id).forEach(discardBackup)
+const bodies = (id = ID) =>
+  backupsOf(id)
+    .map(({ data }) => data.bodyMarkdown)
+    .sort()
 
 function refuseWrites() {
   return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -109,12 +119,14 @@ describe('未保存内容的本机备份', () => {
 describe('从列表找回本机内容', () => {
   it('从列表找回本机内容 / 列出全部备份，新的在前，别的键不算', () => {
     localStorage.setItem('theme', 'dark')
+    // Without the page it is of: written before pages had keys of their own, never released.
+    localStorage.setItem(`cx-write:backup:${ID}`, JSON.stringify(backup('旧键')))
     writeBackup(ID, backup('旧', { changedAt: '2026-12-26T00:00:00.000Z' }))
     writeBackup(OTHER, backup('新', { baseVersion: null }))
 
     expect(listBackups()).toEqual([
-      { id: OTHER, data: backup('新', { baseVersion: null }) },
-      { id: ID, data: backup('旧', { changedAt: '2026-12-26T00:00:00.000Z' }) },
+      { id: OTHER, copy: 'other', data: backup('新', { baseVersion: null }) },
+      { id: ID, copy: 'other', data: backup('旧', { changedAt: '2026-12-26T00:00:00.000Z' }) },
     ])
   })
 })
@@ -245,7 +257,7 @@ describe('未保存内容的本机备份：何时写与删', () => {
     const old = backup('路上写的', { baseVersion: null, changedAt: '2026-12-20T00:00:00.000Z' })
     writeBackup(ID, old)
     start({ baseVersion: null })
-    keeper.adopt(old)
+    keeper.adopt({ id: ID, copy: 'other', data: old })
     type('路上写的')
     vi.advanceTimersByTime(1000)
     hide()
@@ -281,6 +293,7 @@ describe('未保存内容的本机备份：何时写与删', () => {
     expect(listBackups()).toEqual([
       {
         id: OTHER,
+        copy: expect.any(String) as string,
         data: backup('甲乙', { baseVersion: null, changedAt: '2026-12-27T13:30:01.000Z' }),
       },
     ])
@@ -307,7 +320,13 @@ describe('未保存内容的本机备份：何时写与删', () => {
     keeper.changed()
     vi.advanceTimersByTime(1000)
 
-    expect(listBackups()).toEqual([{ id: OTHER, data: backup('甲', { baseVersion: null }) }])
+    expect(listBackups()).toEqual([
+      {
+        id: OTHER,
+        copy: expect.any(String) as string,
+        data: backup('甲', { baseVersion: null }),
+      },
+    ])
   })
 
   it('编号被占用 / 新键一直写不进去，内容存上后旧键也清掉', () => {
@@ -332,7 +351,7 @@ describe('未保存内容的本机备份：何时写与删', () => {
     writeBackup(ID, backup('另一页写的'))
     leave()
 
-    expect(readBackup(ID)?.bodyMarkdown).toBe('另一页写的')
+    expect(bodies()).toEqual(['另一页写的', '甲'])
   })
 
   it('未保存内容的本机备份 / 没有新改动但备份已不在：转入后台时照常写', () => {
@@ -356,5 +375,215 @@ describe('未保存内容的本机备份：何时写与删', () => {
     window.dispatchEvent(new Event('pagehide'))
 
     expect(readBackup(ID)).toBeNull()
+  })
+})
+
+describe('未保存内容的本机备份：同一篇开在几个标签页', () => {
+  const opened: BackupKeeper[] = []
+
+  /** One tab with the post open, its inputs driven by hand. */
+  function tab(id = ID) {
+    let state: SaveState = {
+      phase: 'saved',
+      dirty: false,
+      post: null,
+      baseVersion: 1,
+      fields: written(''),
+      unconfirmed: false,
+      deleting: false,
+      gone: false,
+    }
+    const onAvailable = vi.fn()
+    const keeper = keepBackup({ id, read: () => state, onAvailable })
+    opened.push(keeper)
+    const set = (over: Partial<SaveState>) => {
+      state = { ...state, ...over }
+      keeper.changed()
+    }
+    return {
+      keeper,
+      onAvailable,
+      type(body: string) {
+        set({ fields: written(body), dirty: true })
+        vi.advanceTimersByTime(1000)
+      },
+      saved: () => set({ dirty: false, baseVersion: 2 }),
+    }
+  }
+
+  const leave = () => window.dispatchEvent(new Event('pagehide'))
+  const copyWith = (body: string) => listBackups().find(({ data }) => data.bodyMarkdown === body)!
+
+  /** Removes a copy as another tab does: the browser tells every tab but that one. */
+  function removeElsewhere(body: string) {
+    const { id, copy } = copyWith(body)
+    const key = `cx-write:backup:${id}:${copy}`
+    localStorage.removeItem(key)
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: null }))
+  }
+
+  afterEach(() => opened.splice(0).forEach((keeper) => keeper.close()))
+
+  it('两个标签页编辑同一篇 / 各写各的，谁也不盖掉谁', () => {
+    const [first, second, third] = [tab(), tab(), tab()]
+    first.type('a')
+    second.type('b')
+    third.type('c')
+    expect(bodies()).toEqual(['a', 'b', 'c'])
+    first.type('a2')
+    leave()
+
+    expect(bodies()).toEqual(['a2', 'b', 'c'])
+  })
+
+  it('两个标签页编辑同一篇 / 一个标签页只有一份，随机串只在键里', () => {
+    const page = tab()
+    page.type('a')
+    page.type('a2')
+    leave()
+
+    expect(Object.keys(localStorage)).toEqual([
+      expect.stringMatching(
+        new RegExp(`^cx-write:backup:${ID}:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`),
+      ),
+    ])
+    expect(Object.keys(JSON.parse(Object.values(localStorage)[0] as string) as object)).toEqual([
+      'title',
+      'summary',
+      'slug',
+      'bodyMarkdown',
+      'baseVersion',
+      'changedAt',
+    ])
+  })
+
+  it.each([
+    [0, ['b']],
+    [1, ['a']],
+  ])('保存成功后清除 / 只删本页那一份：第 %i 页保存', (index, left) => {
+    const tabs = [tab(), tab()]
+    tabs[0]!.type('a')
+    tabs[1]!.type('b')
+    tabs[index]!.saved()
+    leave()
+
+    expect(bodies()).toEqual(left)
+  })
+
+  it('恢复其中一份 / 换成本页自己的一份，别的不动；存上后只删它', () => {
+    writeBackup(ID, backup('a'), 'first')
+    writeBackup(ID, backup('b', { changedAt: '2026-12-20T00:00:00.000Z' }), 'second')
+    const page = tab()
+    page.keeper.adopt(copyWith('b'))
+    page.type('b')
+    expect(bodies()).toEqual(['a', 'b'])
+    expect(copyWith('b').copy).not.toBe('second')
+    expect(copyWith('b').data.changedAt).toBe('2026-12-20T00:00:00.000Z')
+    page.type('b2')
+    expect(bodies()).toEqual(['a', 'b2'])
+    page.saved()
+
+    expect(bodies()).toEqual(['a'])
+  })
+
+  it('恢复其中一份 / 本页写不进去时，被恢复的那份留着，存上后才删', () => {
+    writeBackup(ID, backup('a'))
+    const refused = refuseWrites()
+    const page = tab()
+    page.keeper.adopt(copyWith('a'))
+    page.type('a2')
+    expect(bodies()).toEqual(['a'])
+    page.saved()
+    refused.mockRestore()
+
+    expect(bodies()).toEqual([])
+  })
+
+  it('恢复其中一份 / 那份的页面还开着又写了新的：新的不删', () => {
+    const first = tab()
+    first.type('a')
+    const second = tab()
+    second.keeper.adopt(copyWith('a'))
+    first.type('a2')
+    second.type('a')
+    second.saved()
+
+    expect(bodies()).toEqual(['a2'])
+  })
+
+  it('另一页丢弃了这一页的备份 / 内容还没存上：立即补写回来', () => {
+    tab().type('a')
+    tab().type('b')
+    removeElsewhere('a')
+
+    expect(bodies()).toEqual(['a', 'b'])
+  })
+
+  it('另一页丢弃了这一页的备份 / 整个本机存储被清空也补写', () => {
+    tab().type('a')
+    localStorage.clear()
+    window.dispatchEvent(new StorageEvent('storage', { key: null }))
+
+    expect(bodies()).toEqual(['a'])
+  })
+
+  it('另一页丢弃了这一页的备份 / 没收到通知：回到这一页时补写', () => {
+    tab().type('a')
+    localStorage.clear()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(bodies()).toEqual(['a'])
+  })
+
+  it('另一页丢弃了这一页的备份 / 内容已存上，或页面已关：不补写', () => {
+    const [saved, closed] = [tab(), tab()]
+    saved.type('a')
+    saved.saved()
+    closed.type('b')
+    closed.keeper.close()
+    removeElsewhere('b')
+
+    expect(bodies()).toEqual([])
+  })
+
+  it('编号被占用 / 只把本页那一份移到新编号', () => {
+    tab().type('a')
+    const second = tab()
+    second.type('b')
+    second.keeper.move(OTHER)
+
+    expect(bodies()).toEqual(['a'])
+    expect(bodies(OTHER)).toEqual(['b'])
+  })
+
+  it('本机存储不可用 / 写不进去：告知，别的标签页的那份不动', () => {
+    tab().type('a')
+    refuseWrites()
+    const second = tab()
+    second.type('b')
+
+    expect(second.onAvailable).toHaveBeenLastCalledWith(false)
+    expect(bodies()).toEqual(['a'])
+  })
+
+  it('丢弃前先核对 / 还是显示的那份才删，别的留着', () => {
+    tab().type('a')
+    writeBackup(ID, backup('b'))
+    discardBackup(copyWith('b'))
+
+    expect(bodies()).toEqual(['a'])
+  })
+
+  it.each([
+    ['内容不同', backup('更新的')],
+    ['时间不同', backup('显示的', { changedAt: '2026-12-27T14:00:00.000Z' })],
+  ])('丢弃前先核对 / %s就不删', (_, newer) => {
+    writeBackup(ID, backup('显示的'))
+    const [shown] = listBackups()
+    writeBackup(ID, newer)
+    discardBackup(shown!)
+
+    expect(readBackup(ID)).toEqual(newer)
   })
 })

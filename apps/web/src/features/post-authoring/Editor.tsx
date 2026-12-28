@@ -1,12 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { createAdminApi, type AdminFailure, type PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/dates'
 import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
-import { clearBackup, keepBackup, readBackup, type Backup } from './backup'
+import { backupsOf, discardBackup, keepBackup, type StoredBackup } from './backup'
 import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
 import Field from './Field'
@@ -34,12 +34,12 @@ type View =
       controller: SaveController
       state: SaveState
       /** Unsaved content from before; until the author chooses, nothing can be changed. */
-      found?: FoundBackup
+      found: FoundBackup[]
       /** Goes back to the list with nothing kept, once the draft is deleted or given up. */
       leave(): void
     }
 
-type FoundBackup = { changedAt: string; restore(): void; discard(): void }
+type FoundBackup = { key: string; changedAt: string; restore(): void; discard(): void }
 
 /**
  * The post named in the address. Read from the window, not passed by the page: after going back
@@ -47,12 +47,16 @@ type FoundBackup = { changedAt: string; restore(): void; discard(): void }
  */
 function readAddress() {
   const query = new URLSearchParams(window.location.search)
-  return { id: query.get('id'), isNew: query.get('new') === '1' }
+  return { id: query.get('id'), isNew: query.get('new') === '1', copy: query.get('copy') }
 }
 
-/** `new=1` says the post is not on the server yet; reloading keeps the id either way. */
-function setAddress(id: string, isNew: boolean) {
-  window.history.replaceState(null, '', `/write/edit?id=${id}${isNew ? '&new=1' : ''}`)
+/**
+ * `new=1` says the post is not on the server yet; reloading keeps the id either way. `copy` is the
+ * backup the author picked in the list, until they have chosen what to do with it.
+ */
+function setAddress(id: string, isNew: boolean, copy: string | null = null) {
+  const query = `id=${id}${isNew ? '&new=1' : ''}${copy ? `&copy=${encodeURIComponent(copy)}` : ''}`
+  window.history.replaceState(null, '', `/write/edit?${query}`)
 }
 
 /** Reads the post, or starts a new one, and then saves what is typed into it. */
@@ -72,7 +76,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     function edit(
       postId: string,
       post: AdminPost | null,
-      backup: Backup | null = null,
+      backups: StoredBackup[] = [],
       gone = false,
     ) {
       let marked = !post
@@ -96,7 +100,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
             setAddress(postId, false)
           }
           keeper.changed()
-          setView({ kind: 'editing', controller: opened, state, leave })
+          setView({ kind: 'editing', controller: opened, state, found: [], leave })
         },
       })
       function leave() {
@@ -116,39 +120,48 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         keeper.close()
         opened.dispose()
       }
-      if (gone && backup) {
-        // Not a choice to make: there is nothing else to show.
+      function restore(backup: StoredBackup) {
         keeper.adopt(backup)
-        opened.restore(backup)
+        opened.restore(backup.data)
+      }
+      const picked = backups.find(({ copy }) => copy === readAddress().copy)
+      const first = picked ?? backups[0]
+      if (gone && first) {
+        // Not a choice to make: there is nothing else to show. Another one stays for the next time.
+        restore(first)
         return { untouched: () => false }
       }
-      const found = backup && {
-        changedAt: backup.changedAt,
-        restore() {
-          keeper.adopt(backup)
-          opened.restore(backup)
-        },
-        discard() {
-          clearBackup(postId)
-          setView({ kind: 'editing', controller: opened, state: opened.state, leave })
-        },
+      /** About the one picked in the list, or else about each there is. */
+      function ask(stored: StoredBackup[]) {
+        const asked = picked ? stored.filter(({ copy }) => copy === picked.copy) : stored
+        const found = asked.map((backup) => ({
+          key: backup.copy,
+          changedAt: backup.data.changedAt,
+          restore() {
+            setAddress(postId, marked)
+            restore(backup)
+          },
+          discard() {
+            discardBackup(backup)
+            const left = unsaved(postId, post)
+            // Still there if its page has written on meanwhile: then it asks about that.
+            if (!left.some(({ copy }) => copy === backup.copy)) setAddress(postId, marked)
+            ask(left)
+          },
+        }))
+        setView({ kind: 'editing', controller: opened, state: opened.state, found, leave })
       }
-      setView({
-        kind: 'editing',
-        controller: opened,
-        state: opened.state,
-        leave,
-        ...(found ? { found } : {}),
-      })
+      ask(backups)
       return { untouched: () => !touched }
     }
 
     /** What is kept of this post on this device, unless the server has just that. */
     function unsaved(id: string, post: AdminPost | null) {
-      const backup = readBackup(id)
-      if (!backup || !same(backup, post ?? BLANK)) return backup
-      clearBackup(id)
-      return null
+      return backupsOf(id).filter((backup) => {
+        if (!same(backup.data, post ?? BLANK)) return true
+        discardBackup(backup)
+        return false
+      })
     }
 
     /** A new post can be written at once; whoever may not write learns so before starting. */
@@ -169,17 +182,17 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       // a call would drop the state Next needs to come back to this page.
       await Promise.resolve()
       if (!current) return
-      const { id, isNew } = readAddress()
+      const { id, isNew, copy } = readAddress()
       if (!id) return start(crypto.randomUUID())
       const result = await api.get(id)
       if (!current) return
       if (result.ok) {
-        if (isNew) setAddress(id, false)
+        if (isNew) setAddress(id, false, copy)
         edit(id, result.data, unsaved(id, result.data))
       } else if (isNew && result.failure.kind === 'not_found') {
         edit(id, null, unsaved(id, null))
-      } else if (result.failure.kind === 'not_found' && readBackup(id)) {
-        edit(id, null, readBackup(id), true)
+      } else if (result.failure.kind === 'not_found' && backupsOf(id).length > 0) {
+        edit(id, null, backupsOf(id), true)
       } else {
         setView({ kind: 'failed', failure: result.failure })
       }
@@ -251,10 +264,31 @@ function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
   )
 }
 
+/** Asks what to do with unsaved content from before, once for each that is stored. */
+function BackupPrompt({ changedAt, restore, discard }: Omit<FoundBackup, 'key'>) {
+  const textId = useId()
+  return (
+    <div className={styles.tip}>
+      <p id={textId} role="alert" className={styles.text}>
+        这台设备上有没保存的内容，最后改动于 {formatDateTime(changedAt)}
+        。恢复后可以接着写，丢弃后找不回来。
+      </p>
+      <div className={styles.choices}>
+        <button type="button" className={styles.button} aria-describedby={textId} onClick={restore}>
+          恢复
+        </button>
+        <button type="button" className={styles.button} aria-describedby={textId} onClick={discard}>
+          丢弃
+        </button>
+      </div>
+    </div>
+  )
+}
+
 type FormProps = {
   controller: SaveController
   state: SaveState
-  found: FoundBackup | undefined
+  found: FoundBackup[]
   leave(): void
   backupFailed: boolean
   authUrl: string
@@ -264,6 +298,8 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
   const { fields, dirty, failure, post, conflict, gone } = state
   const [previewing, setPreviewing] = useState(false)
   const wide = useWide()
+  /** The author has to choose about unsaved content first. */
+  const asking = found.length > 0
   const published = post?.status === 'published'
   const errors = [...(failure?.kind === 'validation' ? failure.errors : []), ...actionErrors(state)]
   const slug = fields.slug.trim()
@@ -281,14 +317,14 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
   const input = (name: keyof PostFields) => ({
     value: fields[name],
     error: errors.find(({ field }) => field === name)?.message,
-    readOnly: found !== undefined || state.deleting,
+    readOnly: asking || state.deleting,
     // The controller's fields, not those of this render: two events can come before the next one.
     onEdit: (value: string) => controller.edit({ ...controller.state.fields, [name]: value }),
     onComposing: controller.setComposing,
   })
 
   // Like everything else but the choice the author has to make first.
-  const canPreview = !found && !gone
+  const canPreview = !asking && !gone
 
   return (
     <>
@@ -321,22 +357,9 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
         )}
         {/* Hidden, not taken away: the inputs keep their caret and what can be undone. */}
         <div hidden={previewing}>
-          {found && (
-            <div className={styles.tip}>
-              <p role="alert" className={styles.text}>
-                这台设备上有没保存的内容，最后改动于 {formatDateTime(found.changedAt)}
-                。恢复后可以接着写，丢弃后找不回来。
-              </p>
-              <div className={styles.choices}>
-                <button type="button" className={styles.button} onClick={found.restore}>
-                  恢复
-                </button>
-                <button type="button" className={styles.button} onClick={found.discard}>
-                  丢弃
-                </button>
-              </div>
-            </div>
-          )}
+          {found.map(({ key, ...backup }) => (
+            <BackupPrompt key={key} {...backup} />
+          ))}
           {gone && (
             <DeletedPanel
               onSaveAsNew={saveAsNew}
@@ -396,7 +419,7 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
             <Actions
               controller={controller}
               state={state}
-              blocked={found !== undefined}
+              blocked={asking}
               backupFailed={backupFailed}
               authUrl={authUrl}
               onDeleted={leave}
