@@ -387,6 +387,8 @@
 
 .dock {
   position: fixed;
+  /* The footer's links are positioned (.tap-target) and would be painted over the bar. */
+  z-index: 1;
   inset-inline: 0;
   padding: var(--space-2) var(--container-gutter-phone);
   background-color: var(--surface);

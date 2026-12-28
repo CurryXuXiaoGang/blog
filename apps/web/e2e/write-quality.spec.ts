@@ -525,6 +525,28 @@ test.describe('手机上的操作条', () => {
     await context.setOffline(false)
   })
 
+  test('页脚链接滚到操作条后面时，不盖在按钮上', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 400 })
+    await write(page, { body: LINES })
+    const save = button(page, '保存草稿')
+    const link = page.getByRole('contentinfo').getByRole('link').first()
+    // Scrolls until the first footer link lies behind the button.
+    const [from, to] = [await box(link), await box(save)]
+    await page.evaluate((by) => window.scrollBy(0, by), from.y - to.y)
+    const [behind, front] = [await box(link), await box(save)]
+    const x = Math.max(behind.x, front.x) + 2
+    const y = behind.y + behind.height / 2
+    expect(y).toBeGreaterThan(front.y)
+    expect(y).toBeLessThan(front.y + front.height)
+
+    const hit = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x!, y!)?.textContent,
+      [x, y],
+    )
+
+    expect(hit).toBe('保存草稿')
+  })
+
   test('保存状态与错误在两个按钮上方，两个按钮并排', async ({ page, context }) => {
     await page.setViewportSize({ width: 375, height: 800 })
     await write(page)
