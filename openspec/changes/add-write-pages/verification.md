@@ -166,11 +166,20 @@ e2e 的意外失败：Task 4 一次（新用例期望文字写漏）；Task 5 �
 - 按编号打开时也核对身份；保存被拒后改回原样会清掉提示；上一次停在「没确认成功」、下一次第一下就身份失败时只写身份原因。
 - 恢复提示不说明服务器版本是否更新；「本机备份不可用」的位置；预览返回后的滚动位置；操作条提示最多半屏；列表窄于 144px 时链接换行。
 
+### 已知的小问题，没有处理
+
+- 草稿已删除而本机有几份备份时，重新载入后显示的可能换成另一份。
+- 还开着的页面补写回备份后，列表不会自己更新，要重新载入。
+- 备份写不进去之后，存储空出来时不会自己再写，要等下一次改动或页面切换。
+- 恢复一份备份而它原来的页面还开着时，列表里会有两项相同的内容。
+- 同样的内容从别的设备发布时，这里也会显示「已发布」或「已更新」。
+- 「另存为新草稿」成功后，以及点「保存」遇到冲突、按钮变成不可用后，焦点会丢。
+
 ### Scenario 覆盖
 
 以读测试代码得出。原来部分覆盖的 10 项已补齐（两项是「已下线」的实现缺口，八项是缺断言）。
 
-合计 101 个场景（原 87，新增 14）：完整 101，部分 0，无 0。
+合计 104 个场景（原 87，新增 17）：完整 104，部分 0，无 0。
 
 | Requirement | Scenario | tests | coverage |
 |---|---|---|---|
@@ -197,6 +206,8 @@ e2e 的意外失败：Task 4 一次（新用例期望文字写漏）；Task 5 �
 | 编辑页的新建与载入 | 文章不存在 | `apps/web/e2e/write-edit.spec.ts`「文章不存在」 | 完整 |
 | 新建重试不产生重复草稿 | 新建成功但响应丢失 | `apps/web/e2e/write-edit.spec.ts`「新建成功但响应丢失」 | 完整 |
 | 新建重试不产生重复草稿 | 服务器上这篇已被改过 | `apps/web/src/features/post-authoring/saveController.test.ts`「新建重试_200版本大于1进冲突状态」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「服务器上这篇已被改过 / 重试新建时才知道：显示两份内容与两个选项」 | 完整 |
+| 新建重试不产生重复草稿 | 同一个新文章地址开在两个标签页 | `apps/web/e2e/write-backup.spec.ts`「新建重试不产生重复草稿 / 另一个标签页先建成：进冲突，服务器内容不变」<br>`apps/web/src/features/post-authoring/saveController.test.ts`「新建重试_200版本1但不是本页发过的内容则进冲突」 | 完整 |
+| 新建重试不产生重复草稿 | 连着两份都没有回音 | `apps/web/src/features/post-authoring/saveController.test.ts`「新建重试_连着两份都没回音，服务器上是「%s」：认得出来」 | 完整 |
 | 新建重试不产生重复草稿 | 编号被占用 | `apps/web/src/features/post-authoring/saveController.test.ts`「新建重试_id_in_use换编号再建一次且回调onIdChange」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「编号被占用 / 地址栏与本机备份都改用新编号」 | 完整 |
 | 新建重试不产生重复草稿 | 两个标签页同时写新文章 | `apps/web/e2e/write-backup.spec.ts`「两个标签页同时写新文章」 | 完整 |
 | 按文章状态提供操作 | 已发布文章保存后读者看不到 | `apps/web/e2e/write-publish.spec.ts`「已发布文章保存后读者看不到」 | 完整 |
@@ -222,6 +233,7 @@ e2e 的意外失败：Task 4 一次（新用例期望文字写漏）；Task 5 �
 | 保存状态与错误提示 | 字段不合格时发布 | `apps/web/e2e/write-publish.spec.ts`「字段不合格时发布」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「字段不合格时发布 / 同时标在输入框上，改过的不再标」<br>`apps/web/src/features/post-authoring/Actions.test.tsx`「字段不合格时发布 / 列出原因；改过的那一项不再列」<br>`apps/web/e2e/write-publish.spec.ts`「字段不合格时发布」（断言提示紧挨按钮） | 完整 |
 | 保存状态与错误提示 | 空白文章点保存草稿 | `apps/web/e2e/write-edit.spec.ts`「空白文章点保存草稿」 | 完整 |
 | 未保存内容的本机备份 | 标签页被回收后恢复 | `apps/web/e2e/write-backup.spec.ts`「标签页被回收后恢复」 | 完整 |
+| 未保存内容的本机备份 | 恢复没建过的备份而服务器已有这篇 | `apps/web/src/features/post-authoring/Editor.test.tsx`「恢复没建过的备份而服务器已有这篇 / 显示两份内容与两个选项，不保存」<br>`apps/web/src/features/post-authoring/saveController.test.ts`「未保存内容的本机备份 / 备份时没建过而服务器是版本 1：进冲突，不保存」 | 完整 |
 | 未保存内容的本机备份 | 保存成功后清除 | `apps/web/e2e/write-backup.spec.ts`「保存成功后清除」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「保存成功后清除 / 再次打开没有恢复提示」 | 完整 |
 | 未保存内容的本机备份 | 本机存储不可用 | `apps/web/src/features/post-authoring/Editor.test.tsx`「本机存储不可用 / 写明「本机备份不可用」，编辑与保存照常」 | 完整 |
 | 未保存内容的本机备份 | 两个标签页编辑同一篇 | `apps/web/e2e/write-backup.spec.ts`「两份都列出，逐份恢复，都不丢」<br>`apps/web/src/features/post-authoring/backup.test.ts`「两个标签页编辑同一篇 / 各写各的，谁也不盖掉谁」 | 完整 |
