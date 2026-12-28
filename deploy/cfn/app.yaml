@@ -47,9 +47,14 @@ Parameters:
     Type: String
     Default: ''
     Description: 博客数据库账号密钥的 ARN（base 栈输出 DbSecretArn）
+  AuthorParameterArn:
+    Type: String
+    Default: ''
+    Description: 作者账号编号参数的 ARN（base 栈输出 AuthorParameterArn）；空表示没有作者，写作接口全部拒绝
 
 Conditions:
   HasApi: !Not [!Equals [!Ref ApiImageTag, '']]
+  HasAuthor: !Not [!Equals [!Ref AuthorParameterArn, '']]
 
 Resources:
   # ---------------- 站点任务定义 ----------------
@@ -132,6 +137,10 @@ Resources:
             Secrets:
               - { Name: DB_USER, ValueFrom: !Sub '${DbSecretArn}:username::' }
               - { Name: DB_PASSWORD, ValueFrom: !Sub '${DbSecretArn}:password::' }
+              - !If
+                - HasAuthor
+                - { Name: AUTHOR_ACCOUNT_ID, ValueFrom: !Ref AuthorParameterArn }
+                - !Ref 'AWS::NoValue'
             # 用 /healthz（不查数据库）：数据库抖动不该让整个任务被替换。slim 镜像没有 curl
             HealthCheck:
               Command:

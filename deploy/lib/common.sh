@@ -43,6 +43,8 @@ load_config() {
   CLUSTER_NAME="mysecretary"
   WEB_SERVICE_NAME="curryxu-blog-web"
   ECR_REPO_NAME="curryxu-blog-web"
+  # 作者账号编号（SSM SecureString）。名字与 cfn/base.yaml 里的 ARN 一致
+  AUTHOR_PARAMETER_NAME="/curryxu-blog/author-account-id"
 
   export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
 }
@@ -107,6 +109,16 @@ stack_output() {
 stack_parameter() {
   aws cloudformation describe-stacks --stack-name "$1" \
     --query "Stacks[0].Parameters[?ParameterKey=='$2'].ParameterValue | [0]" --output text
+}
+
+# 打印 base 栈输出 AuthorParameterArn；没有这个输出（CLI 打印 None）时打印空行。
+# 读失败必须停下：当成空串传给应用栈会把线上的作者配置去掉。
+author_parameter_arn() {
+  local value
+  value="$(stack_output "$BASE_STACK" AuthorParameterArn)" ||
+    die "读不到栈 ${BASE_STACK} 的输出 AuthorParameterArn，应用栈没有改动。"
+  case "$value" in None) value="" ;; esac
+  printf '%s\n' "$value"
 }
 
 # 读模板 Parameters 里某个参数的 Default（去掉引号）；读不到就什么都不打印。

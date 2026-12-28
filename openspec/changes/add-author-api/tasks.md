@@ -23,8 +23,8 @@
 
 ## 5. 部署
 
-- [ ] 5.1 `infra.sh` 提示写入参数，`base` 栈授读权限与条件输出（Req: 作者配置缺失时一律拒绝、登录凭据与账号编号不外泄；Verify: 脚本测试、模板断言、cfn-lint）
-- [ ] 5.2 应用栈条件注入参数，`release.sh`、`rollback.sh` 传递（Req: 作者配置缺失时一律拒绝；Verify: 脚本测试覆盖有参数与无参数，`make deploy-check`）
+- [x] 5.1 `infra.sh` 提示写入参数，`base` 栈授读权限与条件输出（Req: 作者配置缺失时一律拒绝、登录凭据与账号编号不外泄；Verify: 脚本测试、模板断言、cfn-lint）
+- [x] 5.2 应用栈条件注入参数，`release.sh`、`rollback.sh` 传递（Req: 作者配置缺失时一律拒绝；Verify: 脚本测试覆盖有参数与无参数，`make deploy-check`）
 
 ## 6. 文档与基线
 

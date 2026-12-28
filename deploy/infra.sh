@@ -7,6 +7,60 @@ set -euo pipefail
 # shellcheck source=lib/common.sh
 . "$(dirname "$0")/lib/common.sh"
 
+# 作者账号编号写进 SSM（只在参数还不存在时提示输入）。成功后置 AUTHOR_PARAMETER_EXISTS=true|false。
+# 编号不打印、不进任何命令的参数（printf 是 shell 内置命令），只经标准输入交给 aws。
+ensure_author_parameter() {
+  local out rc=0 value=""
+  out="$(aws ssm get-parameter --name "$AUTHOR_PARAMETER_NAME" \
+    --query Parameter.Name --output text 2>&1)" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    AUTHOR_PARAMETER_EXISTS=true
+    return 0
+  fi
+  case "$out" in
+    *ParameterNotFound*) ;;
+    *) die "查询参数 ${AUTHOR_PARAMETER_NAME} 失败：${out}" ;;
+  esac
+
+  cat >&2 <<EOF
+作者账号编号还没有写入（SSM 参数 ${AUTHOR_PARAMETER_NAME}）。查法：
+  1. 浏览器打开 https://curryxu.com/login 登录。
+  2. 在同一浏览器的地址栏直接输入 https://curryxu.com/api/auth/session 回车（从别的网站点链接过去会得到 anonymous）。
+  3. 页面显示的 JSON 里 status 是 active，user.id 就是编号。内容含邮箱，不要截图外传。
+EOF
+  printf '请输入编号（只有数字，输入时不显示；直接回车跳过）：' >&2
+  # 读到 EOF（没有终端输入）时 read 返回非 0，按跳过处理
+  read -r -s value || true
+  printf '\n' >&2
+
+  if [ -z "$value" ]; then
+    warn "没有写入作者账号编号：写作接口会拒绝所有请求，公开页面不受影响。"
+    warn "以后要写入：重新运行 deploy/deploy.sh infra，再重跑一次发布（deploy 工作流）。"
+    AUTHOR_PARAMETER_EXISTS=false
+    return 0
+  fi
+  case "$value" in
+    *[!0123456789]*) rc=1 ;;
+    *) rc=0 ;;
+  esac
+  if [ "$rc" -ne 0 ] || [ "${#value}" -gt 20 ]; then
+    die "作者账号编号只能是 1 到 20 位数字。没有写入参数，也没有部署；请重新运行 deploy/deploy.sh infra。"
+  fi
+
+  # 不带 --overwrite：已有的值不覆盖。错误信息里如果带着编号，遮掉再打印
+  out="$(printf '%s' "$value" | aws ssm put-parameter \
+    --name "$AUTHOR_PARAMETER_NAME" \
+    --type SecureString \
+    --value file:///dev/stdin \
+    --tags "Key=Project,Value=${PROJECT_NAME}" 2>&1)" ||
+    die "写入参数 ${AUTHOR_PARAMETER_NAME} 失败，没有部署：${out//$value/***}"
+  aws ssm get-parameter --name "$AUTHOR_PARAMETER_NAME" \
+    --query Parameter.Name --output text >/dev/null ||
+    die "写入后查不到参数 ${AUTHOR_PARAMETER_NAME}，没有部署。"
+  log "作者账号编号已写入 ${AUTHOR_PARAMETER_NAME}"
+  AUTHOR_PARAMETER_EXISTS=true
+}
+
 main() {
   load_config
   preflight
@@ -146,6 +200,11 @@ main() {
   fi
 
   # ----------------------------------------------------------------
+  # 作者账号参数：只读检查都过了才提示输入；放在部署前快照之前
+  # ----------------------------------------------------------------
+  ensure_author_parameter
+
+  # ----------------------------------------------------------------
   # 6. 整理栈状态，部署
   # ----------------------------------------------------------------
   prepare_stack "$BASE_STACK"
@@ -181,7 +240,8 @@ main() {
     "CreateBudget=${create_budget}" \
     "DbEndpoint=${db_endpoint}" \
     "BlogDbSecretArn=${db_secret_arn}" \
-    "DbSecurityGroupId=${db_sg_id}"
+    "DbSecurityGroupId=${db_sg_id}" \
+    "AuthorParameterExists=${AUTHOR_PARAMETER_EXISTS}"
 
   # ----------------------------------------------------------------
   # 7. 部署后快照对比（默认动作、已有规则与证书不变，博客规则存在）
