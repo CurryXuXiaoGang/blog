@@ -251,3 +251,117 @@ owner 在**合并前**从本分支运行 `deploy/deploy.sh infra`（D20）。「
 
 - `--value file:///dev/stdin`：AWS CLI v2 的源码（`awscli/paramfile.py` 的 `get_file`）把 `file://` 后面的路径当文件打开来读，没有排除 `ssm put-parameter`。协调者在这台电脑上用管道试过同样的读法，读到的值正确，没有多出换行。真实的 `put-parameter` 仍没有运行过。
 - 执行角色只要 `ssm:GetParameters`：AWS 的 ECS 文档写明只有用自己管理的密钥时才需要 `kms:Decrypt`，默认密钥不用。线上 `base` 栈现在是 `UPDATE_COMPLETE`，执行角色没有权限边界，后端任务的出站没有限制，能访问 `https://curryxu.com` 取公钥。
+
+## OpenSpec Verify
+
+- 时间：2026-12-28（约 14:10–14:45 CST）
+- commit：`27f9ef1`（工作区干净；`origin/main` = `ec265ae`，已包含）
+- 上下文：新上下文，验证者没有参与实施；没有开子代理
+- 结论：**CRITICAL 0，WARNING 2，SUGGESTION 4**。本次只核对和记录，没有改代码。
+
+| 维度 | 结果 |
+|---|---|
+| 完整性 | tasks 13/13；22 条 ADDED / MODIFIED 需求都有实现；61 个场景 |
+| 正确性 | 22/22 需求有实现与实测依据；「登录服务不可达时照常阅读」的两个页面仍是部分直接证明（web 非测试源码不读 Cookie、不调登录服务，靠代码检索） |
+| 一致性 | 按 design 实现；两处规格文字与实现有出入（W2、S2） |
+
+`openspec validate add-author-api --strict`：valid。
+
+### 问题
+
+**WARNING（两条，均待答复）**
+
+- **W1** 新增的写作路由忘了加守卫时没有任何东西兜底：`apps/api/app/core/admin.py:62`（中间件只加缓存头和限请求体）、`apps/api/app/content/admin_router.py:24`（守卫只挂在这个路由组上）。实测另建一个 `/admin` 路由组加 `GET /oops`，后端 372 项测试全部通过。现有八个接口都受保护，问题只在以后新增。建议加一条测试：遍历应用里全部 `/api/v1/admin/` 路由，逐个断言匿名请求被拒。处理结论：待定。
+- **W2** 规格写「版本号不是当前值时 MUST 返回 409 `version_conflict`」（`specs/post-authoring/spec.md:163`，列了删除草稿），实现对发布过的文章带旧版本删除返回 `not_draft`（`apps/api/app/content/admin_service.py:296`）。协调者已认可、design 已记，但规格没写这个例外，归档后主规格会与实现不符。建议归档前用 `/openspec-update-change` 补一句。处理结论：待定。
+
+**SUGGESTION**
+
+- **S1** 合并前提仍引旧的隐私政策字样「打开写作后台时才读取」：`tasks.md:36`、`plan.md:28`、`design.md:81`、`design.md:237`。照字面核对会找不到（偏向不合并，不会误放行）；以 `deploy/README.md` 为准。处理结论：待定。
+- **S2** 「放弃修改」在只差首尾空白时保持工作稿原样（`admin_service.py:279`），规格写「使编辑内容回到线上内容」（`specs/post-authoring/spec.md:245`）。可与 W2 一起补一句。处理结论：待定。
+- **S3** `deploy/README.md:481`「改掉写错的编号」没写在哪个目录运行 `deploy/deploy.sh restart`；应在主检出根目录（账号核对用那里的 `deploy.local.env`）。处理结论：待定。
+- **S4** 发布、下线、放弃的响应丢失后重发得 409 `version_conflict`（符合规格，只有保存有「内容相同即成功」的例外）。`add-write-pages` 要处理，否则作者会看到「内容已在别处修改」。处理结论：转给 `add-write-pages`。
+
+### 重点核对 13 项
+
+实测环境：自己起的 `postgres:16.16` 容器、本分支后端（uvicorn，DEBUG 日志）、自写的假公钥接口和现场生成的 RSA 密钥；站点部分用 `next start`。账号编号全是假值。实测脚本是一次性的，用完已删。
+
+1. **谁能写：通过（兜底缺失见 W1）。** 八个接口逐个试，请求只声明 `Content-Length` 不发请求体：没有令牌、过期 31 秒、`none` / `None`、HS256（公钥 PEM、DER、JWKS 原文当密钥）、别的私钥、`aud` 或 `iss` 不对或缺失、`exp` 缺失、`kid` 缺失 / 空 / 未知、`sub` 缺失 / 非字符串 → 401；`amr` 缺失 / 字符串 / 对象 / 只有 `pwd` → 403 `mfa_required`；别的账号、带尾空格 → 403 `not_author`；作者编号未设或空串 → 403 `not_author`；公钥取不到 → 503 且数据不变。对照：作者的写请求会一直等请求体。数据库语句日志里，整个拒绝阶段没有任何被拒请求查过文章表（仅有的两条来自脚本里那个放行的作者 `GET`）。深层嵌套头部、超长、乱码令牌也是 401。
+2. **冒充：通过。** 六个写接口对 `Origin` 缺失、`null`、`curryxu.com`、`mysecretary.curryxu.com`、全大写、主机大写、`:443`、`:8443`、`http`、尾斜杠、后缀域、尾点、两个值，都是 403 `origin_not_allowed`。直连和经站点的实请求、预检都没有任何 `Access-Control-*` 头。
+3. **草稿不外泄：通过。** 草稿、下线（含旧地址）、已发布文章未更新的修改（含待改地址），在首页、文章页、公开列表、详情、上一篇下一篇里都看不到；对应地址 404、无 `Location`，与从未存在的地址一致。写作接口 200、201、204、400、401、403、404、405、409、413、500、503 都是 `private, no-store`。站点层对 `/api/v1/admin/posts/` 的 308 和对 `/api/v1/admin` 的 404 不带该头，响应里没有内容。
+4. **隐私承诺：通过。** 带作者 Cookie 与不带时首页、文章页、公开列表、详情逐字节相同，无 `Set-Cookie`。后端 DEBUG 日志、全库 `pg_dump`、PostgreSQL 语句日志里没有任何 JWT、账号编号或 `cx_access` 值；数据库停掉时的 500 响应也不含。新增行里没有邮箱、私钥、本机路径、真实账号编号或 AWS 账号 ID（命中的两处是测试假值）。部署脚本输出不含编号由假 aws 用例覆盖。
+5. **不丢稿子：通过。** 用表级 `SHARE` 锁让两个真实请求确实重叠：两台设备同时改（5 轮，一 200 一 409）；原请求在途时重发同样内容（两个 200，版本只加 1）；同编号同时新建（201 + 200，一行）；保存与发布两种先后（后到者 409，不会发布没看过的内容）；删除与保存两种先后；删除与发布两种先后；下线与保存、保存与放弃。删除后迟到的四项全空保存得 404、同编号新建 410、再删 204，不复活。
+6. **发布和地址：通过。** 两篇抢一个地址 5 轮都是一 200 一 400 `slug_taken`，输家仍是草稿；两篇已发布文章同时改到同一地址，输家线上内容与地址不变。换地址旧址 301、换回、下线后两址 404、再发布后首次发布时间与更新时间不变。8 线程对 6 篇做 1200 次随机保存 / 发布 / 下线 / 放弃，同时另一连接采样 507 次：「发布过的文章恰有一个当前地址」从未被破坏，无 500。数据库本身只保证「至多一个」，「至少一个」靠应用事务。
+7. **迁移：通过。** PostgreSQL 16.16 上停在 0006 写入已发布、草稿、下线、带历史地址、无地址的数据后升到 0007：`posts`、`post_slugs` 两表内容指纹前后一致，回填的工作稿逐字相同、时间沿用，`alembic check` 无差异。`ec265ae` 的旧代码和用它构建的镜像（带 `AUTHOR_ACCOUNT_ID`）连升级后的库：`/readyz`、列表、详情、301、404 正常，写作地址 404。
+8. **部署：按代码、模板和假 aws 通过；真实 AWS 未验证。** `base` 只增一个参数、一条条件权限、一个条件输出；`main` 上的脚本不读新输出。没运行 `infra` 时输出为 `None` → 传空串 → 应用栈不注入变量。`release.sh`、`rollback.sh` 读输出失败即停（见第 10 项变异）。`deploy/cfn/ci.yaml` 与工作流文件无改动，CI 角色没有 SSM 权限（有断言）。没有运行任何 aws 命令或 `deploy.sh` 子命令。
+9. **放宽过的检查：没有发现检查被减弱。** 没有新增抑制注释或跳过标记，lint、类型、CI 配置无改动。既有部署断言的删改是改成更严的整列表相等和序号顺延。`admin-api.spec.ts` 里经站点的 503 用例（`2e1330f`）在 `6dd3fe5` 换成另一账号 403 `not_author`：经站点不再覆盖 503，后端集成测试覆盖，本次也实测过；这是协调者决定。`4adc571` 删掉「正文含控制字符得 400」一条用例、换成逐字保存并公开，与 D9 一致。放宽后：写作接口与公开接口对含全部 C0（NUL 除外）、DEL、C1 等的正文逐字返回，NUL 与单独代理项 400，单行字段仍拒绝；文章页与复制由 e2e 覆盖；经写作接口发布 256 组夹控制字符的注入写法，文章页没有脚本、事件属性或危险协议链接。渲染器代码没有改动。
+10. **先失败后通过：抽查 9 条，8 条改坏即失败，1 条是兜底探测。** 每条改完 `git restore`，最后工作区干净。
+
+    | 改坏什么 | 结果 |
+    |---|---|
+    | 去掉作者账号比对 | 3 failed / 27 passed |
+    | 去掉两步验证检查 | 1 failed / 29 passed |
+    | `Origin` 只要带了就放行 | 7 failed / 23 passed |
+    | 去掉 `FOR UPDATE` | 9 failed / 99 passed |
+    | 主键冲突不再转 `slug_taken` | 2 failed / 28 passed |
+    | 去掉放弃修改空操作 | 3 failed / 20 passed |
+    | `release.sh` 读不到输出当空串 | 部署脚本测试 121 / 2 |
+    | 站点请求体上限压到 100 KB | `make e2e E2E_ARGS=e2e/admin-api.spec.ts`：只有长正文一条失败（400），7 通过 |
+    | 加一个不带守卫的 `/admin` 路由 | 372 passed（即 W1） |
+
+11. **依赖：通过。** 安装版本与许可证与上文表一致（PyJWT 2.15.1 MIT、cryptography 51.0.1 Apache-2.0 OR BSD-3-Clause、httpx 0.29.0 BSD-3-Clause 等 11 项）。按 CI 的写法跑 `pip-audit`：No known vulnerabilities found；`pnpm audit --audit-level=high`：No known vulnerabilities found。前端依赖无改动。本机没有 gitleaks，没跑（CI 会跑）。
+12. **记录：没有发现把未批准事项写成 owner 已批准。** 「协调者决定」「Agent 自定」「需 owner 认可」的条目都按原身份记录。写成 owner 批准的是规划阶段的 D4、D16、D19、D20、更简单备选和 `arch.md` 两处 SSM 例外；这些事件本身验证者无法独立核实。`arch.md` §7、§8 的具体措辞仍列在「需 owner 认可」。实施会话先定后记的几项（放弃修改、过期版本删除、控制字符、`savedAt`、文案、改错编号、措辞）按未批准处理。
+13. **上线步骤：命令、目录、预期输出与脚本一致（S1、S3 两处小瑕疵），没有实际运行。** `DEPLOY_ENV_FILE=../../deploy/deploy.local.env` 从本 worktree 根目录指向主检出；`infra.sh` 成功时打印「作者账号编号已写入 …」和「监听器快照正常（…，新增 0 张）」；重跑发布用 `deploy.yml` 的 `mode=release`。线上隐私政策原文、登录页与 `/api/auth/session` 的行为没有访问核实。**第 4 步要用本 worktree：运行 `infra` 之前不要清理它。**
+
+### 检查
+
+| 命令 | 结果 |
+|---|---|
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` | 退出 0，一次通过：pytest 372、vitest 175、部署脚本 123 / 0；actionlint 未安装跳过 |
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make e2e` | 退出 0，一次通过：140 passed、4 skipped |
+
+两次全量没有失败。结束时负载一度到 157（8 核，进程靠前的是本机安全软件扫描）。第 10 项里那次 e2e 子集失败是变异造成的预期结果；其中后端与部署脚本的变异测试（含两次全套）直接运行、没有加锁，当时没有别的重任务由本会话在跑。
+
+`main..HEAD` 的作者与提交者邮箱全是 noreply（唯一非 `users.noreply` 的是 `ec265ae` 合并提交的 GitHub `noreply@github.com`）。
+
+### 过 G2 还需要 owner 做什么
+
+**看这 5 处代码**
+
+| 位置 | 管什么 |
+|---|---|
+| `apps/api/app/core/admin.py:37-44` | 两步验证和「只有作者账号」 |
+| `apps/api/app/core/admin.py:31-35` | 别的网站不能替你写 |
+| `apps/api/app/core/auth.py:69-76` | 登录令牌怎么验真 |
+| `deploy/lib/common.sh:117-121` | 发布时读不到作者配置就停下，不清掉线上的 |
+| `deploy/cfn/base.yaml:226-233` | 线上新增的唯一一条权限 |
+
+**要决定的事**
+
+1. 以后新加写作功能时如果忘了上锁，现在没有自动报警。要不要合并前补一条测试？**推荐：补**（只加测试，不改功能）。
+2. 删一篇发布过的文章时，即使手里是旧版本，系统回答「只能下线」而不是「内容已在别处修改」。**推荐：接受**，并让规格补上这句。
+3. 发布、下线、放弃修改会让这篇文章排到后台列表最前面。**推荐：接受**。
+4. 报错和部署提示的中文文字、标题等单行框不收看不见的控制字符、编号填错时的改法、架构文档的两处措辞：这些是 Agent 自己定的，还没经过你确认。**推荐：接受**。
+5. 有一条浏览器级测试（登录服务连不上）换成了「别人的账号被拒」，前者仍在后端测。**推荐：接受**。
+6. 合并就自动上线、没人点批准；理论上发布流水线的账号能间接读到你的作者编号。编号不是密码，知道它登录不了。**推荐：接受**。
+7. GitHub 上 `main` 的必过检查没有包含 `check`（记录如此，本次没有去 GitHub 核实）。**推荐：加上**。
+
+**要动手的事（按顺序）**：打开线上隐私政策，看到「打开写作后台或在那里操作时，博客会读取它」→ 合并前按 `deploy/README.md`「启用写作接口的上线步骤」在本 worktree 运行 `infra` 并输入编号 → 合并 → 上线后按第 6 步验证。
+
+## Baseline Compliance
+
+核对于 `27f9ef1`。适用：`docs/baseline/arch.md`。`docs/baseline/design.md`（界面规范）不适用：没有界面改动，`apps/web/src` 只改了生成的客户端与测试。
+
+| 条款 | 结果与依据 |
+|---|---|
+| §1 技术栈 | 符合：FastAPI、SQLAlchemy 异步、Alembic |
+| §1、§7 密钥放 Secrets Manager | 偏离：SSM SecureString（D4；记录为 owner 2026-12-27 批准），`arch.md` 两处已注明 |
+| §2 绿灯 | 符合：`make check`、`make e2e` 退出 0 |
+| §3 分层与依赖方向 | 符合：`content` 只依赖 `content` 与 `core`，SQL 语句只在 `repositories.py`，`admin_service.py` 不导入 FastAPI；分层测试通过 |
+| §3 接口约定 | 符合：admin 前缀、problem+json、分页默认 10 最大 50、`private, no-store`；`openapi.json` 相对 `ec265ae` 只增 6 个路径，无删改 |
+| §3 数据库约定 | 符合：只新增 0007（加表、回填），旧迁移未改；`timestamptz`、含 `created_at` 与 `updated_at`、无新外键；`alembic check` 无差异 |
+| §3 个人数据 `user_id` | 不适用（D14） |
+| §4 Python | 符合：ruff、mypy strict 通过；取公钥超时 3 秒；领域异常转 problem+json；无 `print`、拼接 SQL、新增抑制注释；日志实测无令牌与编号 |
+| §4 TypeScript | 符合：eslint、prettier、tsc 通过 |
+| §5 测试 | 基本符合：真实 PostgreSQL、假公钥接口、不访问真实服务；部分用例名不带 Requirement / Scenario 名 |
+| §7 账号、权限、输入、CORS、依赖 | 符合：服务端判权、`amr` 须含 `mfa`、参数化查询、展示端消毒未改且实测、admin 无 CORS 头、依赖扫描无高危 |
+| §8 发布与回滚 | 迁移只扩展、回滚不降库（实测旧版本可用）；「PR 必须通过 `make check`」与 GitHub 必过检查不含 `check` 不一致（记录如此，非本次引入，见决定事项 7） |
