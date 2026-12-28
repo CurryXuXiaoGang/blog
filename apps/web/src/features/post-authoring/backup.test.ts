@@ -293,6 +293,55 @@ describe('未保存内容的本机备份：何时写与删', () => {
     expect(readBackup(ID)?.bodyMarkdown).toBe('甲')
   })
 
+  it('编号被占用 / 新键先写不进去、之后写成了，旧键就清掉', () => {
+    start({ baseVersion: null })
+    type('甲')
+    vi.advanceTimersByTime(1000)
+    const refused = refuseWrites()
+    keeper.move(OTHER)
+    refused.mockRestore()
+    // Not typed since, but the new id has no backup yet.
+    keeper.changed()
+    vi.advanceTimersByTime(1000)
+
+    expect(listBackups()).toEqual([{ id: OTHER, data: backup('甲', { baseVersion: null }) }])
+  })
+
+  it('编号被占用 / 新键一直写不进去，内容存上后旧键也清掉', () => {
+    start({ baseVersion: null })
+    type('甲')
+    vi.advanceTimersByTime(1000)
+    refuseWrites()
+    keeper.move(OTHER)
+    set({ dirty: false, baseVersion: 1 })
+
+    expect(listBackups()).toEqual([])
+  })
+
+  it.each<[string, () => void]>([
+    ['转入后台', hide],
+    ['pagehide', () => window.dispatchEvent(new Event('pagehide'))],
+    ['离开编辑页', () => keeper.close()],
+  ])('未保存内容的本机备份 / %s时，没有新改动就不盖掉另一个标签页写的', (_, leave) => {
+    start()
+    type('甲')
+    vi.advanceTimersByTime(1000)
+    writeBackup(ID, backup('另一页写的'))
+    leave()
+
+    expect(readBackup(ID)?.bodyMarkdown).toBe('另一页写的')
+  })
+
+  it('未保存内容的本机备份 / 没有新改动但备份已不在：转入后台时照常写', () => {
+    start()
+    type('甲')
+    vi.advanceTimersByTime(1000)
+    clearBackup(ID)
+    hide()
+
+    expect(readBackup(ID)).toEqual(backup('甲'))
+  })
+
   it('标签页被回收后恢复 / 离开编辑页时把还没写的写下来，之后不再写', () => {
     start()
     type('甲')

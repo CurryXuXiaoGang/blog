@@ -100,27 +100,35 @@ export type BackupKeeper = {
 export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   let seen: PostFields = read().fields
   let changedAt = ''
-  /** What this page last wrote. Another tab may have written over it, which is not ours to remove. */
-  let mine: Backup | null = null
+  /** What this page last wrote and under which id; another tab may have written over it since. */
+  let mine: { id: string; data: Backup } | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function write(): boolean {
+  function write() {
     clearTimeout(timer)
     timer = undefined
     const { dirty, fields, baseVersion } = read()
-    if (!dirty) return false
+    if (!dirty) return
+    // With nothing new here, what another tab wrote since is the newer of the two.
+    if (mine?.id === id && same(mine.data, fields) && readBackup(id) && !holdsMine()) return
     const data = { ...pick(fields), baseVersion, changedAt }
     const kept = writeBackup(id, data)
-    if (kept) mine = data
+    if (kept) {
+      // Under an id given up since, now that the new one has it.
+      if (mine && mine.id !== id) removeMine()
+      mine = { id, data }
+    }
     onAvailable(kept)
-    return kept
   }
 
-  function remove(from: string, written: Backup) {
-    const stored = readBackup(from)
-    if (stored && stored.changedAt === written.changedAt && same(stored, written)) {
-      clearBackup(from)
-    }
+  function holdsMine(): boolean {
+    const stored = mine && readBackup(mine.id)
+    return !!mine && !!stored && stored.changedAt === mine.data.changedAt && same(stored, mine.data)
+  }
+
+  function removeMine() {
+    if (mine && holdsMine()) clearBackup(mine.id)
+    mine = null
   }
 
   function changed() {
@@ -132,12 +140,11 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     if (!dirty) {
       clearTimeout(timer)
       timer = undefined
-      if (mine) remove(id, mine)
-      mine = null
-    } else if (mine && mine.baseVersion !== baseVersion) {
+      removeMine()
+    } else if (mine && mine.data.baseVersion !== baseVersion) {
       // At once: with the version before its own save, the author would restore into a conflict.
       write()
-    } else if (!mine || !same(mine, fields)) {
+    } else if (mine?.id !== id || !same(mine.data, fields)) {
       // Not put off by further typing, so that someone who never pauses is covered as well.
       timer ??= setTimeout(write, WRITE_AFTER_MS)
     }
@@ -153,15 +160,14 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   return {
     changed,
     adopt(backup) {
-      mine = backup
+      mine = { id, data: backup }
       seen = pick(backup)
       changedAt = backup.changedAt
     },
     move(newId) {
-      const [oldId, written] = [id, mine]
       id = newId
-      // Should the new one be refused, the old one is all there is.
-      if (write() && written) remove(oldId, written)
+      // Should the new one be refused, the old one stays: it is all there is.
+      write()
     },
     close() {
       write()
