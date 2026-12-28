@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from types import EllipsisType
+from typing import Any
 
 import httpx
 from fastapi import FastAPI
@@ -60,7 +61,7 @@ async def admin_client(
         yield client
 
 
-def build_app(postgres_url: str, *, author: str | None = AUTHOR) -> FastAPI:
+def build_app(postgres_url: str, *, author: str | None = AUTHOR, **settings: Any) -> FastAPI:
     # every setting the guard reads is explicit, whatever the developer's shell exports
     return create_app(
         Settings(
@@ -69,5 +70,6 @@ def build_app(postgres_url: str, *, author: str | None = AUTHOR) -> FastAPI:
             public_site_url=SITE,
             auth_service_url=ISSUER,
             author_account_id=None if author is None else SecretStr(author),
+            **settings,
         )
     )

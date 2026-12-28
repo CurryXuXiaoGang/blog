@@ -17,6 +17,8 @@ COMPOSE_PROJECT="curryxu-e2e"
 export POSTGRES_PORT=5532
 export API_PORT=8100
 export WEB_PORT=3100
+# Why: the suite never calls the real login service; nothing listens on this port.
+export AUTH_SERVICE_URL=http://127.0.0.1:9
 
 # Exported for Playwright so test files can read them.
 export API_BASE_URL="http://localhost:${API_PORT}/api/v1"
