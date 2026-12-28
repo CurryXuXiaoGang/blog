@@ -13,7 +13,9 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import PostWorkingCopy
-from tests.integration.admin_client import admin_client
+from app.core.auth import TokenVerifier
+from tests.auth_keys import ISSUER, jwks
+from tests.integration.admin_client import JWK, admin_client, build_app
 from tests.integration.posts_factory import make_post
 
 _POSTS = "/api/v1/admin/posts"
@@ -362,3 +364,57 @@ async def test_版本冲突不覆盖__冲突时带当前状态(
     current = response.json()["current"]
     assert datetime.fromisoformat(current.pop("savedAt")) == _T0 + timedelta(days=1)
     assert current == {"version": 5, "status": "unpublished"}
+
+
+def _keys_timeout(_: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectTimeout("timed out")
+
+
+async def test_身份服务不可用时拒绝__取不到公钥(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _make_draft(db_session)
+    app = build_app(postgres_url)  # just started, so no key is cached
+
+    async with (
+        admin_client(postgres_url, app=app) as client,
+        httpx.AsyncClient(transport=httpx.MockTransport(_keys_timeout)) as keys,
+    ):
+        app.state.token_verifier.http = keys
+        response = await client.put(
+            f"{_POSTS}/{post_id}", json={"version": 3, **_CONTENT, "title": "改过"}
+        )
+        public = await client.get(_PUBLIC)
+
+    _assert_problem(response, 503, "auth_unavailable")
+    assert await _stored(db_session, post_id) == (_CONTENT, 3)
+    assert public.status_code == 200
+
+
+async def test_身份服务不可用时拒绝__恢复后可重试(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _make_draft(db_session)
+    app = build_app(postgres_url)
+    edited = _CONTENT | {"title": "改过"}
+    now = 1000.0
+    reachable = False
+
+    def endpoint(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=jwks(JWK)) if reachable else _keys_timeout(request)
+
+    async with (
+        admin_client(postgres_url, app=app) as client,
+        httpx.AsyncClient(transport=httpx.MockTransport(endpoint)) as keys,
+    ):
+        # the app's own verifier, but on a clock the test moves
+        app.state.token_verifier = TokenVerifier(ISSUER, keys, lambda: now)
+        url = f"{_POSTS}/{post_id}"
+        refused = await client.put(url, json={"version": 3, **edited})
+        reachable = True
+        now += 30
+        retried = await client.put(url, json={"version": 3, **edited})
+
+    _assert_problem(refused, 503, "auth_unavailable")
+    assert retried.status_code == 200, retried.text
+    assert await _stored(db_session, post_id) == (edited, 4)
