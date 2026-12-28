@@ -29,7 +29,7 @@
 
 ## 6. 手机与无障碍
 
-- [ ] 6.1 实现手机底部操作条，检查 320px、44px、键盘、axe，量脚本体积并出截图（Req: 手机上的操作条、写作页面的手机与无障碍；Verify: e2e、verification.md 记体积与真机结果）
+- [x] 6.1 实现手机底部操作条，检查 320px、44px、键盘、axe，量脚本体积并出截图（Req: 手机上的操作条、写作页面的手机与无障碍；Verify: e2e、verification.md 记体积与真机结果）
 
 ## Workflow follow-up
 

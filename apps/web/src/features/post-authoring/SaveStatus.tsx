@@ -4,14 +4,20 @@ import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import type { SaveState } from './saveController'
 import styles from './write.module.css'
 
+type StatusProps = {
+  state: SaveState
+  /** The reason of a failure stands right beside it and begins with the same words. */
+  explained?: boolean
+}
+
 /** Whether the inputs are saved, in words; screen readers hear it change. */
-export default function SaveStatus({ state: { phase, post } }: { state: SaveState }) {
+export default function SaveStatus({ state: { phase, post }, explained }: StatusProps) {
   const changed = post?.status === 'published' && post.hasUnpublishedChanges
   return (
     <p role="status" className={`${styles.status} ${phase === 'failed' ? styles.error : ''}`}>
       {phase === 'unsaved' && '尚未保存'}
       {phase === 'saving' && '保存中'}
-      {phase === 'failed' && '保存失败'}
+      {phase === 'failed' && !explained && '保存失败'}
       {phase === 'saved' && post && (
         <span className={styles.live}>
           <span aria-hidden="true">✓ </span>

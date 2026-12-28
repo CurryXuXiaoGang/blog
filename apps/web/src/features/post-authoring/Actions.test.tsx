@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
 import Actions from './Actions'
@@ -323,5 +323,94 @@ describe('删除草稿的入口与确认', () => {
 
     for (const each of screen.getAllByRole('button')) expect(each).toBeDisabled()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('手机上的操作条', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    )
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const dock = () => button('发布').parentElement!.parentElement!
+  const offline: AdminFailure = { kind: 'network' }
+
+  it('手机上的操作条 / 操作条里先保存后发布，其余按钮在它前面，键盘顺序与看到的一致', () => {
+    show(saved(CHANGED))
+    expect(names()).toEqual(['放弃修改', '下线', '保存修改', '更新'])
+  })
+
+  it('手机上的操作条 / 键盘盖住页面时操作条在键盘上方', () => {
+    vi.stubGlobal('innerHeight', 800)
+    vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { height: 500, offsetTop: 0 }))
+    show(saved(DRAFT))
+
+    expect(dock()).toHaveStyle({ bottom: '300px' })
+  })
+
+  it('手机上的操作条 / 保存状态在按钮上方；保存失败时只写原因，不重复', () => {
+    const { update } = show(saved(DRAFT))
+    expect(within(dock()).getByRole('status')).toHaveTextContent('已保存')
+
+    update({ ...saved(DRAFT), phase: 'failed', dirty: true, failure: offline })
+    expect(within(dock()).getByRole('alert')).toHaveTextContent('保存失败：网络断开了')
+    expect(within(dock()).getByRole('status')).toBeEmptyDOMElement()
+  })
+
+  it.each<['publish' | 'discard' | 'remove', AdminPost, string, boolean]>([
+    ['publish', DRAFT, '发布失败', true],
+    ['discard', { ...OFFLINE, hasUnpublishedChanges: true }, '放弃修改失败', false],
+    ['remove', DRAFT, '删除草稿失败', false],
+  ])('保存状态与错误提示 / %s 没做成：原因写在点过的按钮旁边', (kind, from, text, inDock) => {
+    show({
+      ...saved(from),
+      action: { kind, failure: { kind: 'server', status: 403 }, unsure: false, fields: FIELDS },
+    })
+
+    const notice = screen.getByRole('alert')
+    expect(notice).toHaveTextContent(text)
+    expect(dock().contains(notice)).toBe(inDock)
+  })
+
+  it('没有修改时 / 两个不可用的按钮旁边都写原因', () => {
+    show(saved(PUBLISHED))
+
+    for (const name of ['更新', '放弃修改']) {
+      expect(button(name)).toBeDisabled()
+      expect(button(name)).toHaveAccessibleDescription('没有未更新的修改')
+    }
+    expect(screen.getAllByText('没有未更新的修改')).toHaveLength(2)
+  })
+})
+
+describe('写作页面的手机与无障碍', () => {
+  it('只用键盘发布 / 做完后按钮不可用时仍留住焦点，移开后才真正停用', async () => {
+    const { update } = show(saved(CHANGED))
+    act(() => button('更新').focus())
+    click('更新')
+    act(() => within(dialog()).getByRole('button', { name: '更新' }).focus())
+    update(saved(PUBLISHED))
+    await answer('更新')
+    act(() => button('更新').focus())
+
+    expect(button('更新')).toHaveFocus()
+    expect(button('更新')).toHaveAttribute('aria-disabled', 'true')
+    expect(button('更新')).toHaveAccessibleDescription('没有未更新的修改')
+    click('更新')
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    act(() => button('保存修改').focus())
+    expect(button('更新')).toBeDisabled()
   })
 })

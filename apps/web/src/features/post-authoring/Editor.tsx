@@ -22,6 +22,7 @@ import {
   type SaveState,
 } from './saveController'
 import SaveStatus, { SaveFailure } from './SaveStatus'
+import { useWide } from './useWide'
 import styles from './write.module.css'
 
 type View =
@@ -261,6 +262,7 @@ type FormProps = {
 function EditForm({ controller, state, found, leave, backupFailed, authUrl }: FormProps) {
   const { fields, dirty, failure, post, conflict, gone } = state
   const [previewing, setPreviewing] = useState(false)
+  const wide = useWide()
   const published = post?.status === 'published'
   const errors = [...(failure?.kind === 'validation' ? failure.errors : []), ...actionErrors(state)]
   const slug = fields.slug.trim()
@@ -290,11 +292,27 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
   return (
     <>
       <div className={styles.write}>
+        {/* First in both views, so that it stays where it is. */}
+        <div className={`${styles.choices} ${styles.tabs}`}>
+          <button type="button" className={styles.button} aria-pressed={!previewing} onClick={edit}>
+            编辑
+          </button>
+          <button
+            type="button"
+            className={styles.button}
+            aria-pressed={previewing}
+            disabled={!canPreview}
+            onClick={preview}
+          >
+            预览
+          </button>
+        </div>
         {/* In the preview, the title of the article is the only h1. */}
         {!previewing && (
           <div className={styles.head}>
             <h1 className={styles.title}>{published ? '修改已发布的文章' : '编辑文章'}</h1>
-            <SaveStatus state={state} />
+            {/* On a narrow screen it is by the buttons at the bottom. */}
+            {wide && <SaveStatus state={state} />}
           </div>
         )}
         {/* Hidden, not taken away: the inputs keep their caret and what can be undone. */}
@@ -349,22 +367,6 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
               </p>
             </div>
           )}
-        </div>
-        <div className={`${styles.choices} ${styles.tabs}`}>
-          <button type="button" className={styles.button} aria-pressed={!previewing} onClick={edit}>
-            编辑
-          </button>
-          <button
-            type="button"
-            className={styles.button}
-            aria-pressed={previewing}
-            disabled={!canPreview}
-            onClick={preview}
-          >
-            预览
-          </button>
-        </div>
-        <div hidden={previewing}>
           <div className={styles.edit}>
             <div className={styles.fields}>
               <Field label="标题" kind="title" limit={120} {...input('title')} />

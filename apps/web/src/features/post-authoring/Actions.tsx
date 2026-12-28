@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState, type MouseEvent, type ReactNode } from 'react'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
 import {
@@ -8,6 +8,7 @@ import {
   unpublishConfirm,
   type ConfirmText,
 } from './confirmText'
+import Dock from './Dock'
 import {
   actionErrors,
   BLANK,
@@ -17,7 +18,8 @@ import {
   type SaveController,
   type SaveState,
 } from './saveController'
-import { SaveFailure } from './SaveStatus'
+import SaveStatus, { SaveFailure } from './SaveStatus'
+import { useWide } from './useWide'
 import styles from './write.module.css'
 
 type Props = {
@@ -29,7 +31,7 @@ type Props = {
   authUrl: string
   /** The draft is gone from the server, as the author wanted. */
   onDeleted(): void
-  /** Comes right after the main button. */
+  /** Comes right after the main button, where the buttons stand in a card. */
   children?: ReactNode
 }
 
@@ -54,7 +56,10 @@ export default function Actions(props: Props) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [refusedBlank, setRefusedBlank] = useState(false)
+  /** The button that opened the dialog and gets the focus back when it closes. */
+  const [held, setHeld] = useState<Kind | null>(null)
   const reasonId = useId()
+  const wide = useWide()
 
   const status = post?.status ?? 'draft'
   const saveLabel = status === 'draft' ? '保存草稿' : '保存修改'
@@ -98,11 +103,30 @@ export default function Actions(props: Props) {
     setOpen(false)
   }
 
-  /** Says why it cannot be used, also to screen readers. */
-  const needsChanges = {
-    disabled: blocked || unchanged,
-    'aria-describedby': unchanged ? reasonId : undefined,
+  /**
+   * A button that opens a dialog. With nothing to change it cannot be used and says why, also to
+   * screen readers. A disabled button cannot have the focus though, so the one that gets it back
+   * from the dialog is only really disabled once the focus moves on.
+   */
+  const asking = (kind: Kind, reason?: string) => {
+    const idle = reason !== undefined && unchanged
+    return {
+      type: 'button' as const,
+      disabled: blocked || (idle && held !== kind),
+      'aria-disabled': idle || undefined,
+      'aria-describedby': idle ? reason : undefined,
+      onClick(event: MouseEvent<HTMLButtonElement>) {
+        if (idle) return
+        setHeld(document.activeElement === event.currentTarget ? kind : null)
+        ask(kind)
+      },
+      onBlur() {
+        // Not when the dialog takes the focus: that one comes back.
+        if (!open) setHeld(null)
+      },
+    }
   }
+  const discardReasonId = wide ? reasonId : `${reasonId}-discard`
 
   const notice = action && (
     <ActionNotice
@@ -114,69 +138,96 @@ export default function Actions(props: Props) {
     />
   )
 
-  return (
-    <div className={`${styles.card} ${styles.actions}`}>
+  const notices = (
+    <>
       {failure && !gone && (
         <SaveFailure failure={failure} button={saveLabel} authUrl={authUrl} onRetry={save} />
       )}
-      {action?.kind !== 'remove' && notice}
+      {(wide ? action?.kind !== 'remove' : action?.kind === 'publish') && notice}
       {refreshed && <Notice>内容已在别处改过，请确认后再操作。</Notice>}
       {refusedBlank && blank && <Notice>先写点内容再发布</Notice>}
-      <button
-        type="button"
-        className={styles.primary}
-        {...(status === 'published' ? needsChanges : { disabled: blocked })}
-        onClick={() => ask('publish')}
-      >
-        {publishLabel}
-      </button>
-      {props.children}
-      <button type="button" className={styles.button} disabled={blocked} onClick={save}>
-        {saveLabel}
-      </button>
-      {status !== 'draft' && (
-        <button
-          type="button"
-          className={styles.button}
-          {...needsChanges}
-          onClick={() => ask('discard')}
-        >
-          放弃修改
-        </button>
-      )}
-      {status === 'published' && (
-        <button
-          type="button"
-          className={styles.button}
-          disabled={blocked}
-          onClick={() => ask('unpublish')}
-        >
-          下线
-        </button>
-      )}
-      {unchanged && (
-        <p id={reasonId} className={styles.hint}>
-          没有未更新的修改
-        </p>
-      )}
-      <div aria-live="polite">
-        <p className={styles.hint}>
-          {status === 'published'
-            ? '自动保存和“保存修改”都不会让读者看到'
-            : '停止打字几秒后会自动保存'}
-        </p>
-        {backupFailed && <p className={`${styles.hint} ${styles.changed}`}>本机备份不可用</p>}
-      </div>
-      {action?.kind === 'remove' && notice}
-      {post?.status === 'draft' && (
-        <button
-          type="button"
-          className={`${styles.button} ${styles.danger}`}
-          disabled={blocked}
-          onClick={() => ask('remove')}
-        >
-          删除草稿
-        </button>
+    </>
+  )
+  const noBackup = backupFailed && (
+    <p className={`${styles.hint} ${styles.changed}`}>本机备份不可用</p>
+  )
+  const publishButton = (
+    <button
+      className={styles.primary}
+      {...asking('publish', status === 'published' ? reasonId : undefined)}
+    >
+      {publishLabel}
+    </button>
+  )
+  const saveButton = (
+    <button type="button" className={styles.button} disabled={blocked} onClick={save}>
+      {saveLabel}
+    </button>
+  )
+  const discardButton = status !== 'draft' && (
+    <button className={styles.button} {...asking('discard', discardReasonId)}>
+      放弃修改
+    </button>
+  )
+  const unpublishButton = status === 'published' && (
+    <button className={styles.button} {...asking('unpublish')}>
+      下线
+    </button>
+  )
+  const removeButton = post?.status === 'draft' && (
+    <button className={`${styles.button} ${styles.danger}`} {...asking('remove')}>
+      删除草稿
+    </button>
+  )
+
+  return (
+    <>
+      {wide ? (
+        <div className={`${styles.card} ${styles.actions}`}>
+          {notices}
+          {publishButton}
+          {props.children}
+          {saveButton}
+          {discardButton}
+          {unpublishButton}
+          {unchanged && <Reason id={reasonId} />}
+          <div aria-live="polite">
+            <p className={styles.hint}>
+              {status === 'published'
+                ? '自动保存和“保存修改”都不会让读者看到'
+                : '停止打字几秒后会自动保存'}
+            </p>
+            {noBackup}
+          </div>
+          {action?.kind === 'remove' && notice}
+          {removeButton}
+        </div>
+      ) : (
+        <>
+          {post && (
+            <div className={styles.quiet}>
+              {action && action.kind !== 'publish' && notice}
+              <div className={styles.choices}>
+                {discardButton}
+                {unpublishButton}
+                {removeButton}
+              </div>
+              {unchanged && <Reason id={discardReasonId} />}
+            </div>
+          )}
+          <Dock>
+            <div className={styles.dockNotices}>{notices}</div>
+            <div className={styles.dockLine}>
+              <SaveStatus state={state} explained={!!failure && !gone} />
+              {unchanged && status === 'published' && <Reason id={reasonId} />}
+              <div aria-live="polite">{noBackup}</div>
+            </div>
+            <div className={styles.dockButtons}>
+              {saveButton}
+              {publishButton}
+            </div>
+          </Dock>
+        </>
       )}
       {question && (
         <ConfirmDialog
@@ -188,9 +239,15 @@ export default function Actions(props: Props) {
           onCancel={() => setOpen(false)}
         />
       )}
-    </div>
+    </>
   )
 }
+
+const Reason = ({ id }: { id: string }) => (
+  <p id={id} className={styles.hint}>
+    没有未更新的修改
+  </p>
+)
 
 const Notice = ({ children }: { children: string }) => (
   <div role="alert" className={styles.failure}>

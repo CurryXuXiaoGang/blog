@@ -71,6 +71,11 @@
   border-radius: var(--radius-md);
 }
 
+/* The status in the preview is there for screen readers even when it says nothing. */
+.tip:has(> .text:empty) {
+  gap: 0;
+}
+
 /* Changed in two places: for each field that differs, both contents. */
 .differing {
   margin: 0;
@@ -115,7 +120,9 @@
   border-top: 1px solid var(--border);
 }
 
+/* Long titles wrap beside the link; only without room for a few words does it go below. */
 .rowText {
+  flex: 1 1 calc(3 * var(--space-12));
   min-width: 0;
 }
 
@@ -181,7 +188,7 @@
   background-color: transparent;
 }
 
-.button:disabled {
+.button:is(:disabled, [aria-disabled='true']) {
   color: var(--muted);
   cursor: default;
 }
@@ -191,14 +198,14 @@
   border-color: var(--danger);
 }
 
-.primary:disabled {
+.primary:is(:disabled, [aria-disabled='true']) {
   color: var(--muted);
   background-color: var(--border);
   border-color: var(--border);
   cursor: default;
 }
 
-.button:not(:disabled):hover {
+.button:not(:disabled, [aria-disabled='true']):hover {
   background-color: var(--surface-warm);
 }
 
@@ -209,11 +216,11 @@
   font-weight: 600;
 }
 
-.primary:not(:disabled):hover {
+.primary:not(:disabled, [aria-disabled='true']):hover {
   background-color: var(--accent-hover);
 }
 
-.primary:not(:disabled):active {
+.primary:not(:disabled, [aria-disabled='true']):active {
   background-color: var(--accent-active);
 }
 
@@ -319,10 +326,59 @@
   color: var(--danger-text);
 }
 
+/* On a wide screen the buttons are in a card. */
 .actions {
   display: grid;
   gap: var(--space-2);
   padding-block: var(--space-4);
+}
+
+/* On a narrow one the main two are in a bar at the bottom, the others below the text. */
+.quiet {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.dock {
+  position: fixed;
+  inset-inline: 0;
+  padding: var(--space-2) var(--container-gutter-phone);
+  background-color: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+@media (min-width: 640px) {
+  .dock {
+    padding-inline: var(--container-gutter-tablet);
+  }
+}
+
+/* However much there is to say, half of the screen is left for the text. */
+.dockNotices {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.dockNotices:not(:empty) {
+  margin-bottom: var(--space-2);
+}
+
+.dockLine {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+
+.dockLine:has(p:not(:empty)) {
+  margin-bottom: var(--space-1);
+}
+
+.dockButtons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
 }
 
 .failure {

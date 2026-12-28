@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import EditPage, { dynamic, metadata } from './page'
+import EditPage, { dynamic, metadata, viewport } from './page'
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -20,5 +20,11 @@ describe('写作页面外壳与收录', () => {
 
   it('写作页面外壳与收录 / 编辑页的标签页标题是固定的「编辑文章」', () => {
     expect(metadata.title).toBe('编辑文章')
+  })
+})
+
+describe('手机上的操作条', () => {
+  it('手机上的操作条 / 键盘弹出时页面跟着变矮', () => {
+    expect(viewport).toEqual({ interactiveWidget: 'resizes-content' })
   })
 })
