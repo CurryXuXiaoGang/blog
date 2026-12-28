@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.admin_schemas import AdminPost, AdminPostPage, CreateInput
+from app.content.admin_service import AdminService
 from app.core.admin import AuthorRoute, require_author
-from app.core.errors import NotFoundError
+from app.core.db.session import get_session
 from app.core.problem import problem_responses
 
 admin_router = APIRouter(
@@ -18,20 +22,36 @@ admin_router = APIRouter(
 )
 
 
-# the three routes below stand in until the authoring operations replace them
+def _service(
+    request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> AdminService:
+    return AdminService(session, public_site_url=request.app.state.settings.public_site_url)
+
+
+Service = Annotated[AdminService, Depends(_service)]
+
+
 @admin_router.get("/posts")
 async def list_admin_posts(
+    service: Service,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=50)] = 10,
-) -> dict[str, object]:
-    return {"items": [], "page": page, "pageSize": page_size, "total": 0}
+) -> AdminPostPage:
+    return await service.list_posts(page=page, page_size=page_size)
 
 
-@admin_router.post("/posts", status_code=201)
-async def create_admin_post() -> None:
-    return None
+@admin_router.post(
+    "/posts",
+    status_code=201,
+    responses={200: {"model": AdminPost}, **problem_responses(409, 410)},
+)
+async def create_admin_post(data: CreateInput, service: Service, response: Response) -> AdminPost:
+    post, created = await service.create(data)
+    if not created:
+        response.status_code = 200
+    return post
 
 
 @admin_router.get("/posts/{post_id}", responses=problem_responses(404))
-async def get_admin_post(post_id: str) -> None:
-    raise NotFoundError("文章不存在", extra={"code": "not_found"})
+async def get_admin_post(post_id: uuid.UUID, service: Service) -> AdminPost:
+    return await service.get(post_id)

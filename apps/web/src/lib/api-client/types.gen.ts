@@ -5,6 +5,172 @@ export type ClientOptions = {
 };
 
 /**
+ * AdminPost
+ */
+export type AdminPost = {
+    /**
+     * Bodymarkdown
+     */
+    bodyMarkdown: string;
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Hasunpublishedchanges
+     */
+    hasUnpublishedChanges: boolean;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Publicslug
+     */
+    publicSlug: string | null;
+    /**
+     * Publicupdatedat
+     */
+    publicUpdatedAt: string | null;
+    /**
+     * Publicurl
+     */
+    publicUrl: string | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string | null;
+    /**
+     * Readingminutes
+     */
+    readingMinutes: number;
+    /**
+     * Savedat
+     */
+    savedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    status: PostStatus;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * AdminPostPage
+ */
+export type AdminPostPage = {
+    /**
+     * Items
+     */
+    items: Array<AdminPostSummary>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * AdminPostSummary
+ */
+export type AdminPostSummary = {
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Hasunpublishedchanges
+     */
+    hasUnpublishedChanges: boolean;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Publicslug
+     */
+    publicSlug: string | null;
+    /**
+     * Publicupdatedat
+     */
+    publicUpdatedAt: string | null;
+    /**
+     * Publicurl
+     */
+    publicUrl: string | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string | null;
+    /**
+     * Savedat
+     */
+    savedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    status: PostStatus;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * CreateInput
+ */
+export type CreateInput = {
+    /**
+     * Bodymarkdown
+     */
+    bodyMarkdown?: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Slug
+     */
+    slug?: string;
+    /**
+     * Summary
+     */
+    summary?: string;
+    /**
+     * Title
+     */
+    title?: string;
+};
+
+/**
  * CurrentVersion
  *
  * The stored version that a stale write lost to.
@@ -121,6 +287,11 @@ export type PostPage = {
      */
     total: number;
 };
+
+/**
+ * PostStatus
+ */
+export type PostStatus = 'draft' | 'published' | 'unpublished';
 
 /**
  * PostSummary
@@ -252,19 +423,15 @@ export type ListAdminPostsError = ListAdminPostsErrors[keyof ListAdminPostsError
 
 export type ListAdminPostsResponses = {
     /**
-     * Response List Admin Posts
-     *
      * Successful Response
      */
-    200: {
-        [key: string]: unknown;
-    };
+    200: AdminPostPage;
 };
 
 export type ListAdminPostsResponse = ListAdminPostsResponses[keyof ListAdminPostsResponses];
 
 export type CreateAdminPostData = {
-    body?: never;
+    body: CreateInput;
     path?: never;
     query?: never;
     url: '/api/v1/admin/posts';
@@ -284,6 +451,14 @@ export type CreateAdminPostErrors = {
      */
     403: ProblemDetails;
     /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
@@ -297,10 +472,16 @@ export type CreateAdminPostError = CreateAdminPostErrors[keyof CreateAdminPostEr
 
 export type CreateAdminPostResponses = {
     /**
+     * OK
+     */
+    200: AdminPost;
+    /**
      * Successful Response
      */
-    201: unknown;
+    201: AdminPost;
 };
+
+export type CreateAdminPostResponse = CreateAdminPostResponses[keyof CreateAdminPostResponses];
 
 export type GetAdminPostData = {
     body?: never;
@@ -347,8 +528,10 @@ export type GetAdminPostResponses = {
     /**
      * Successful Response
      */
-    200: unknown;
+    200: AdminPost;
 };
+
+export type GetAdminPostResponse = GetAdminPostResponses[keyof GetAdminPostResponses];
 
 export type ListPostsData = {
     body?: never;

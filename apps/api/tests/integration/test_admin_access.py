@@ -133,7 +133,11 @@ async def test_写作接口只对作者开放__拒绝时不泄露内容是否存
     async with admin_client(postgres_url, cookie=cookie) as client:
         existing = await client.get(f"{_POSTS}/{draft.id}")
         missing = await client.get(f"{_POSTS}/{uuid.uuid4()}")
+    async with admin_client(postgres_url) as author:
+        real = await author.get(f"{_POSTS}/{draft.id}")
 
+    # there is something to leak: the author reads it
+    assert real.status_code == 200 and real.json()["title"] == "草稿 P"
     assert (existing.status_code, missing.status_code) == (status, status)
     assert existing.content == missing.content
 
@@ -151,7 +155,7 @@ async def test_作者配置缺失时一律拒绝__未配置时通过两步验证
 
 async def test_写请求只接受本站来源__本站来源(postgres_url: str) -> None:
     async with admin_client(postgres_url) as client:
-        response = await client.post(_POSTS)
+        response = await client.post(_POSTS, json={"id": str(uuid.uuid4())})
 
     assert response.status_code == 201
     assert response.headers["cache-control"] == _NO_STORE
@@ -249,7 +253,7 @@ async def test_写作接口的响应不被缓存__公开接口的响应头不变
     assert "cache-control" not in invalid.headers
 
 
-async def test_写作接口错误体__请求体超过1MB返回413(postgres_url: str) -> None:
+async def test_字段限制与错误定位__请求体超过1MB返回413(postgres_url: str) -> None:
     app = _probe_app(postgres_url)
     async with admin_client(postgres_url, app=app) as client:
         too_large = await client.post(_PROBE, content=b" " * (_LIMIT + 1))
@@ -272,7 +276,7 @@ def _errors(response: httpx.Response) -> set[tuple[str, str]]:
     return {(e["field"], e["code"]) for e in errors}
 
 
-async def test_写作接口错误体__校验失败带字段名且不回显输入(postgres_url: str) -> None:
+async def test_字段限制与错误定位__校验失败带字段名且不回显输入(postgres_url: str) -> None:
     app = _probe_app(postgres_url)
     async with admin_client(postgres_url, app=app) as client:
         invalid = await client.post(
@@ -301,7 +305,7 @@ async def test_写作接口错误体__校验失败带字段名且不回显输入
         assert "ZZ" not in response.text
 
 
-async def test_写作接口错误体__公开接口错误体不变(postgres_url: str) -> None:
+async def test_字段限制与错误定位__公开接口错误体不变(postgres_url: str) -> None:
     async with admin_client(postgres_url) as client:
         response = await client.get("/api/v1/posts", params={"page_size": 51})
 
@@ -317,7 +321,7 @@ async def test_写作接口错误体__公开接口错误体不变(postgres_url: 
     }
 
 
-def test_写作接口错误体__接口契约里的引用都能解析(postgres_url: str) -> None:
+def test_字段限制与错误定位__接口契约里的引用都能解析(postgres_url: str) -> None:
     spec = build_app(postgres_url).openapi()
     schemas = spec["components"]["schemas"]
 

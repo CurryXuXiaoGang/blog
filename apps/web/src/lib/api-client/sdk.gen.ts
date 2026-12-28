@@ -26,7 +26,14 @@ export const listAdminPosts = <ThrowOnError extends boolean = false>(options?: O
 /**
  * Create Admin Post
  */
-export const createAdminPost = <ThrowOnError extends boolean = false>(options?: Options<CreateAdminPostData, ThrowOnError>): RequestResult<CreateAdminPostResponses, CreateAdminPostErrors, ThrowOnError> => (options?.client ?? client).post<CreateAdminPostResponses, CreateAdminPostErrors, ThrowOnError>({ url: '/api/v1/admin/posts', ...options });
+export const createAdminPost = <ThrowOnError extends boolean = false>(options: Options<CreateAdminPostData, ThrowOnError>): RequestResult<CreateAdminPostResponses, CreateAdminPostErrors, ThrowOnError> => (options.client ?? client).post<CreateAdminPostResponses, CreateAdminPostErrors, ThrowOnError>({
+    url: '/api/v1/admin/posts',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Get Admin Post

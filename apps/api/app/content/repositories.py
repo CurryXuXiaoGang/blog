@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
 
 from sqlalchemy import Row, Select, func, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.content.models import Post, PostSlug, PostStatus
+from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
 
 
 def _published() -> Select[Post, str]:
@@ -53,3 +55,63 @@ async def find_neighbour(
     else:
         statement = statement.where(key < here).order_by(Post.published_at.desc(), Post.id.desc())
     return (await session.execute(statement.limit(1))).one_or_none()
+
+
+# The authoring side: working copies, each with its post and current slug once published.
+
+
+def _with_public() -> Select[PostWorkingCopy, Post | None, str | None]:
+    return (
+        select(PostWorkingCopy, Post, PostSlug.slug)
+        .outerjoin(Post, Post.id == PostWorkingCopy.id)
+        .outerjoin(PostSlug, (PostSlug.post_id == PostWorkingCopy.id) & PostSlug.is_current)
+    )
+
+
+async def count_working_copies(session: AsyncSession) -> int:
+    statement = (
+        select(func.count())
+        .select_from(PostWorkingCopy)
+        .where(PostWorkingCopy.deleted_at.is_(None))
+    )
+    return (await session.execute(statement)).scalar_one()
+
+
+async def list_working_copies(
+    session: AsyncSession, *, offset: int, limit: int
+) -> Sequence[Row[PostWorkingCopy, Post | None, str | None]]:
+    """Last saved first, deleted drafts left out."""
+    statement = (
+        _with_public()
+        .where(PostWorkingCopy.deleted_at.is_(None))
+        .order_by(PostWorkingCopy.updated_at.desc(), PostWorkingCopy.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return (await session.execute(statement)).all()
+
+
+async def find_working_copy(
+    session: AsyncSession, post_id: uuid.UUID
+) -> Row[PostWorkingCopy, Post | None, str | None] | None:
+    """Also finds a deleted draft; the caller decides what that means."""
+    statement = _with_public().where(PostWorkingCopy.id == post_id)
+    return (await session.execute(statement)).one_or_none()
+
+
+async def post_exists(session: AsyncSession, post_id: uuid.UUID) -> bool:
+    statement = select(Post.id).where(Post.id == post_id)
+    return (await session.execute(statement)).first() is not None
+
+
+async def insert_working_copy(
+    session: AsyncSession, post_id: uuid.UUID, content: dict[str, str]
+) -> bool:
+    """False when the id already has a working copy, which is left as it is."""
+    statement = (
+        insert(PostWorkingCopy)
+        .values(id=post_id, **content)
+        .on_conflict_do_nothing(index_elements=[PostWorkingCopy.id])
+        .returning(PostWorkingCopy.id)
+    )
+    return (await session.execute(statement)).first() is not None
