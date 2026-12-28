@@ -82,3 +82,11 @@ describe('写作页面不许被嵌入', () => {
     )
   })
 })
+
+describe('站点日志不记请求地址的查询串', () => {
+  // The image optimiser logs the address in its `url` parameter, which has no '?' to cut at.
+  it('站点日志不记请求地址的查询串__关掉图片优化端点', async () => {
+    const { default: nextConfig } = await import('../next.config')
+    expect(nextConfig.images?.unoptimized).toBe(true)
+  })
+})
