@@ -715,6 +715,27 @@ describe('两处修改的冲突处理', () => {
     expect(save.mock.calls).toEqual([[ID, 2, written('甲')]])
   })
 
+  it('两处修改的冲突处理 / 新建途中改成与别处相同：不把更早的内容存上去', async () => {
+    start(null)
+    const first = later<Awaited<ReturnType<AdminApi['create']>>>()
+    create.mockReturnValueOnce(first.promise)
+    controller.edit(written('甲'))
+    const done = controller.flush()
+    await pass(0)
+    controller.edit(written('别处写的'))
+    first.answer(existing(2, written('别处写的')))
+
+    expect(await done).toBe(true)
+    await pass(60_000)
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      dirty: false,
+      fields: written('别处写的'),
+      baseVersion: 2,
+    })
+  })
+
   it('两处修改的冲突处理 / 别处存的正好相同：不算冲突', async () => {
     start(post(1, written('原样')))
     save.mockResolvedValueOnce(conflict(2))
@@ -738,6 +759,17 @@ describe('两处修改的冲突处理', () => {
       dirty: false,
       baseVersion: 2,
       conflict: undefined,
+    })
+  })
+
+  it('两处修改的冲突处理 / 冲突中改回原文：仍算未保存', async () => {
+    await meet()
+    controller.edit(written('原样'))
+
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      conflict: { theirs: { version: 2 } },
     })
   })
 
@@ -821,6 +853,27 @@ describe('两处修改的冲突处理', () => {
     await pass(3000)
 
     expect(save.mock.calls).toEqual([[ID, 5, written('服务器的，接着写')]])
+  })
+
+  it('两处修改的冲突处理 / 读不到别处的版本后改回服务器的内容，再改不误报冲突', async () => {
+    start(post(5, written('服务器的')))
+    save.mockResolvedValueOnce(conflict(5))
+    get.mockResolvedValueOnce(failed({ kind: 'network' }))
+    controller.restore({
+      ...written('本机'),
+      baseVersion: 3,
+      changedAt: '2026-12-27T13:00:00.000Z',
+    })
+    await pass(3000)
+    controller.edit(written('服务器的'))
+    controller.edit(written('服务器的，接着写'))
+    await pass(3000)
+
+    expect(save.mock.calls.slice(1)).toEqual([[ID, 5, written('服务器的，接着写')]])
+    expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
+    controller.edit(written('服务器的，再写'))
+    await pass(3000)
+    expect(get).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -1058,6 +1111,24 @@ describe('新建重试不产生重复草稿：没收到回音后清空', () => {
     expect(controller.state).toMatchObject({
       fields: BLANK,
       conflict: { theirs: { version: 2 } },
+    })
+  })
+
+  it('新建重试不产生重复草稿 / 查询途中又写成与别处相同：不清空别处的内容', async () => {
+    await loseCreate()
+    const latest = later<Awaited<ReturnType<AdminApi['get']>>>()
+    get.mockReturnValueOnce(latest.promise)
+    await pass(3000)
+    controller.edit(written('别处写的'))
+    latest.answer(found(2, written('别处写的')))
+    await pass(60_000)
+
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      dirty: false,
+      fields: written('别处写的'),
+      baseVersion: 2,
     })
   })
 

@@ -43,7 +43,11 @@ export type SaveController = {
   setComposing(on: boolean): void
   /** Puts back content kept on this device, to be saved over the version it grew from. */
   restore(data: Backup): void
-  /** Saves now; true once the server has what the inputs held. */
+  /**
+   * Saves now; true once the server has what the inputs held. With nothing unsaved it is true
+   * without asking the server, even right after a 409 whose newer version could not be read yet.
+   * So an action that follows (publish and the like) must read first or handle a 409 itself.
+   */
   flush(): Promise<boolean>
   /** In a conflict: saves what is here over the version changed elsewhere. */
   resolveMine(): Promise<boolean>
@@ -75,6 +79,9 @@ export const same = (a: PostFields, b: PostFields) =>
   a.summary === b.summary &&
   a.slug === b.slug &&
   a.bodyMarkdown === b.bodyMarkdown
+
+/** Creating is the whole write, for better or worse, or what was sent still has to be saved over it. */
+type Added = { next: 'save' } | { next: 'nothing'; failure?: AdminFailure | undefined }
 
 /** Whether the write may have been done all the same. */
 const unknownOutcome = (failure: AdminFailure) =>
@@ -115,8 +122,12 @@ export function createSaveController(options: Options): SaveController {
 
   // A post not created yet is compared with a blank one, so an empty one is never created.
   // Content on its way replaces what is stored, so going back to the latter is a change too.
+  // In a conflict nothing counts as saved: what is here waits for the author's choice.
   const isDirty = () =>
-    !stored || !same(fields, stored) || (writing !== null && !same(fields, writing.fields))
+    conflict !== undefined ||
+    !stored ||
+    !same(fields, stored) ||
+    (writing !== null && !same(fields, writing.fields))
 
   function read(): SaveState {
     const dirty = isDirty()
@@ -172,30 +183,34 @@ export function createSaveController(options: Options): SaveController {
     return failure
   }
 
-  /** Creates the post. Undefined with `post` set and other content than `sent`: save that next. */
-  async function add(sent: PostFields): Promise<AdminFailure | undefined> {
+  /** Creates the post, or finds it created by an earlier attempt. */
+  async function add(sent: PostFields): Promise<Added> {
+    const end = (failure?: AdminFailure): Added => ({ next: 'nothing', failure })
     if (same(sent, BLANK)) {
       // Emptied after a creation without an answer. Whether there is a post to empty has to be
       // read: creating it again could make an empty one.
       const latest = await api.get(id)
       if (latest.ok) {
-        if (latest.data.version > 1) return clash(latest.data)
+        if (latest.data.version > 1) return end(clash(latest.data))
         accept(latest.data)
-      } else if (latest.failure.kind === 'not_found') stored = BLANK
-      else return latest.failure
-      return undefined
+        return { next: 'save' }
+      }
+      if (latest.failure.kind !== 'not_found') return end(latest.failure)
+      stored = BLANK
+      return end()
     }
     for (let renamed = false; ; renamed = true) {
       const result = await api.create(id, sent)
       if (result.ok) {
         const answer: AdminPost = result.data
-        // With version 1 an earlier attempt got through; what is here now goes on top.
-        if (!same(answer, sent) && answer.version > 1) return clash(answer)
+        const asSent = same(answer, sent)
+        if (!asSent && answer.version > 1) return end(clash(answer))
         accept(answer)
-        return undefined
+        // Otherwise an earlier attempt got through; what is here now goes on top.
+        return asSent ? end() : { next: 'save' }
       }
       if (unknownOutcome(result.failure)) stored = null
-      if (result.failure.kind !== 'id_in_use' || renamed || disposed) return result.failure
+      if (result.failure.kind !== 'id_in_use' || renamed || disposed) return end(result.failure)
       const oldId = id
       id = newId()
       onIdChange(oldId, id)
@@ -205,8 +220,8 @@ export function createSaveController(options: Options): SaveController {
   /** Sends exactly `sent`: by the second request the inputs may hold a half-composed word. */
   async function write(sent: PostFields): Promise<AdminFailure | undefined> {
     if (!post) {
-      const failure = await add(sent)
-      if (failure || !post || same(post, sent)) return failure
+      const added = await add(sent)
+      if (added.next === 'nothing') return added.failure
     } else if (unanswered || behind) {
       const latest = await api.get(id)
       if (!latest.ok) return latest.failure
@@ -214,6 +229,10 @@ export function createSaveController(options: Options): SaveController {
         accept(latest.data)
       } else if (latest.data.version === unanswered?.version) {
         // Not there, but it may still arrive, so what is stored stays open.
+        post = latest.data
+      } else if (!unanswered && latest.data.version === baseVersion) {
+        // The inputs were brought back to this version since the save that was refused.
+        behind = false
         post = latest.data
       } else {
         return clash(latest.data)
@@ -335,7 +354,7 @@ export function createSaveController(options: Options): SaveController {
       if (conflict && same(fields, conflict.theirs)) settle(conflict.theirs)
       if (!isDirty() && !stopped()) failure = undefined
       // Restored content may have come with an older version; what is here now did not.
-      if (post && !isDirty() && !conflict) baseVersion = post.version
+      if (post && !isDirty()) baseVersion = post.version
       schedule()
       emit()
     },

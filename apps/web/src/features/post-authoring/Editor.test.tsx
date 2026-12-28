@@ -665,6 +665,22 @@ describe('两处修改的冲突处理', () => {
     ])
   })
 
+  it('两处修改的冲突处理 / 冲突中改回原文：备份留着，离开仍要问', async () => {
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    await meet()
+    type('标题', '示例')
+    await pass(1000)
+
+    expect(readBackup(ID)).toMatchObject({ title: '示例', baseVersion: 1 })
+    const link = document.body.appendChild(document.createElement('a'))
+    link.href = '/'
+    fireEvent.click(link)
+    link.remove()
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '用本机内容覆盖' })).toBeInTheDocument()
+  })
+
   it('选择用本机内容 / 覆盖后显示已保存，面板与备份都没了', async () => {
     await meet()
     click('用本机内容覆盖')
