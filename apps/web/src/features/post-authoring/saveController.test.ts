@@ -1418,6 +1418,30 @@ describe('发布、下线与放弃', () => {
     expect(save.mock.invocationCallOrder[1]).toBeGreaterThan(publish.mock.invocationCallOrder[0]!)
   })
 
+  it('发布与更新的确认_发布前服务器上已不是确认时看到的内容：一次都不发，要再确认', async () => {
+    start(CASES.publish.from)
+    const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+    save.mockReturnValueOnce(first.promise)
+    save.mockResolvedValueOnce(answer(post(5, written('乙'))))
+    publish.mockResolvedValue(answer(post(6, written('乙'), ONLINE)))
+    controller.edit(written('更早的'))
+    void controller.flush()
+    await pass(0)
+    controller.edit(written('甲'))
+    // The save of 甲 waits behind the one in flight, and takes what is here when it is its turn.
+    const done = controller.act('publish', controller.state)
+    controller.edit(written('乙'))
+    first.answer(answer(post(4, written('更早的'))))
+
+    expect(await done).toMatchObject({ ok: false, failure: { kind: 'conflict' } })
+    expect(save).toHaveBeenLastCalledWith(ID, 4, written('乙'))
+    expect(publish).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({ refreshed: true, fields: written('乙') })
+
+    await controller.act('publish', controller.state)
+    expect(publish.mock.calls).toEqual([[ID, 5]])
+  })
+
   it('发布_字段不合格：记下原因与当时的内容，仍可接着写', async () => {
     start(CASES.publish.from)
     const failure: AdminFailure = {
