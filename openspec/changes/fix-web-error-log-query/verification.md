@@ -51,6 +51,11 @@
 - S2 proposal 没写图片端点的变化：已补 What Changes 与 Impact。
 - S3 分支落后于 `main`（PR #9）：归档前并入并重跑全量检查与 e2e，见下方「并入 main 之后」。
 
+### 并入 main 之后
+
+commit `a15f075`（并入 `origin/main` 的 `9567aea`，PR #9，无冲突）。`make check && make e2e && scripts/check-web-image.sh`，退出码 0：pytest 375 passed；Vitest 183 passed；部署脚本 123/0；e2e 149 passed、4 skipped；镜像检查两条新用例「通过」。
+第一次跑时 `deploy/tests/assert_queries.py` 里 `deploy/infra.sh`（假 `aws`）超过 60 秒超时，退出码 2；当时本机 8 核负载约 56，本分支与 `main` 的新提交都没有改 `deploy/`；原样重跑通过。
+
 ## Baseline Compliance
 
 verify 在 `3790312` 上核对；`docs/baseline/` 与 sdd-standard 自 `d9d7053` 起无变化。
