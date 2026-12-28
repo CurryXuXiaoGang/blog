@@ -2505,6 +2505,24 @@ describe('正在编辑的草稿已被删除', () => {
     expect(onIdChange).not.toHaveBeenCalled()
   })
 
+  it('正在编辑的草稿已被删除 / 另存没收到回音后清空：不另存空的，写了再用同一个编号存上', async () => {
+    await lose()
+    create.mockResolvedValueOnce(failed({ kind: 'server', status: 500 }))
+    expect(await controller.saveAsNew()).toBe(false)
+    const [first] = create.mock.calls.at(-1)!
+    create.mockClear()
+    controller.edit(BLANK)
+    expect(await controller.saveAsNew()).toBe(false)
+    expect(create).not.toHaveBeenCalled()
+
+    controller.edit(written('重写的'))
+    create.mockResolvedValueOnce(existing(1, written('甲')))
+    expect(await controller.saveAsNew()).toBe(true)
+    await pass(3000)
+    expect(create.mock.calls.map(([id]) => id)).toEqual([first])
+    expect(save).toHaveBeenLastCalledWith(first, 1, written('重写的'))
+  })
+
   it('正在编辑的草稿已被删除 / 没被删除时另存不起作用', async () => {
     start(post(1, written('甲')))
 

@@ -65,6 +65,8 @@ export default function Actions(props: Props) {
   const [held, setHeld] = useState<Kind | null>(null)
   const reasonId = useId()
   const conflictId = conflict ? `${reasonId}-conflict` : undefined
+  /** Which of the two notices names the conflict: an earlier save may have failed otherwise. */
+  const foundByAction = action?.failure.kind === 'conflict' && failure?.kind !== 'conflict'
   const wide = useWide()
 
   const status = post?.status ?? 'draft'
@@ -81,7 +83,8 @@ export default function Actions(props: Props) {
 
   function save() {
     if (blank) setRefusedBlank('save')
-    else void controller.flush()
+    // Also emptied after a creation without an answer: there may be a post to empty.
+    if (!blank || dirty) void controller.flush()
   }
 
   function ask(kind: Kind) {
@@ -141,7 +144,7 @@ export default function Actions(props: Props) {
 
   const notice = action && (
     <ActionNotice
-      id={failure ? undefined : conflictId}
+      id={foundByAction || !failure ? conflictId : undefined}
       action={action}
       state={state}
       button={labels[action.kind]}
@@ -154,7 +157,7 @@ export default function Actions(props: Props) {
     <>
       {failure && !gone && (
         <SaveFailure
-          id={conflictId}
+          id={foundByAction ? undefined : conflictId}
           failure={failure}
           button={saveLabel}
           authUrl={authUrl}
@@ -166,7 +169,7 @@ export default function Actions(props: Props) {
       )}
       {(wide ? action?.kind !== 'remove' : action?.kind === 'publish') && notice}
       {refreshed && <Notice>内容已在别处改过，请确认后再操作。</Notice>}
-      {refusedBlank && blank && (
+      {refusedBlank && blank && (refusedBlank === 'publish' || !dirty) && (
         <Notice>{refusedBlank === 'save' ? BLANK_SAVE : '先写点内容再发布'}</Notice>
       )}
     </>

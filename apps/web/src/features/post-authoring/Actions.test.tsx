@@ -162,6 +162,35 @@ describe('两处修改的冲突处理', () => {
   })
 })
 
+describe('两处修改的冲突处理：由放弃修改发现', () => {
+  it.each<AdminFailure>([
+    { kind: 'network' },
+    { kind: 'validation', errors: [{ field: 'slug', code: 'invalid_format', message: '不对' }] },
+  ])('两处修改的冲突处理 / 先前有保存失败（$kind）：按钮的原因是冲突', (failure) => {
+    const conflict: AdminFailure = {
+      kind: 'conflict',
+      version: 2,
+      savedAt: '2026-12-27T14:00:00Z',
+      status: 'published',
+    }
+    show({
+      ...saved(CHANGED),
+      phase: 'failed',
+      dirty: true,
+      failure,
+      conflict: { theirs: CHANGED },
+      action: { kind: 'discard', failure: conflict, unsure: false, fields: FIELDS },
+    })
+
+    for (const each of screen.getAllByRole('button')) {
+      expect(each).toBeDisabled()
+      expect(each).toHaveAccessibleDescription(
+        '放弃修改失败：内容已在别处改过。请选“用本机内容覆盖”或“改用别处的版本”。',
+      )
+    }
+  })
+})
+
 describe('保存状态与错误提示：空白文章', () => {
   it('保存状态与错误提示 / 空白文章点「保存草稿」：提示先写内容，写了就不再提示', () => {
     const { update } = show(saved(null))
@@ -176,6 +205,18 @@ describe('保存状态与错误提示：空白文章', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     click('保存草稿')
     expect(flush).toHaveBeenCalledTimes(1)
+  })
+
+  it('保存状态与错误提示 / 新建没收到回音后清空：照常保存，查明没建成才提示', () => {
+    // Not known to be created, so what the server may hold still has to be emptied.
+    const { update } = show({ ...saved(null), dirty: true })
+    click('保存草稿')
+
+    expect(flush).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    update(saved(null))
+    expect(screen.getByRole('alert')).toHaveTextContent(/^先写点内容再保存$/)
   })
 
   it('保存状态与错误提示 / 已建过的文章清空后照常保存', () => {

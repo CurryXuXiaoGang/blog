@@ -1256,6 +1256,57 @@ describe('删除草稿的结果处理', () => {
   })
 })
 
+describe('新建没收到回音后清空', () => {
+  const ALL = ['标题', '摘要', '地址', '正文（Markdown）']
+  async function loseCreate() {
+    api.create.mockResolvedValueOnce(failed({ kind: 'server', status: 500 }))
+    await open(null)
+    type('标题', '甲')
+    await pass(3000)
+    expect(status()).toHaveTextContent('保存失败')
+    for (const name of ALL) type(name, '')
+  }
+
+  it('空白文章点保存草稿 / 其实已建成：清空也存上去，不提示', async () => {
+    await loseCreate()
+    api.get.mockResolvedValue(found(post({ title: '甲', summary: '', slug: '', bodyMarkdown: '' })))
+
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    await pass(0)
+
+    expect(api.save.mock.calls.map(([, version, fields]) => [version, fields])).toEqual([
+      [1, { title: '', summary: '', slug: '', bodyMarkdown: '' }],
+    ])
+    expect(status()).toHaveTextContent('已保存')
+    expect(screen.queryByText('先写点内容再保存')).toBeNull()
+  })
+
+  it('空白文章点保存草稿 / 其实没建成：不建空草稿，提示先写内容', async () => {
+    await loseCreate()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    await pass(0)
+
+    expect(screen.getByText('先写点内容再保存')).toBeInTheDocument()
+    expect(api.create).toHaveBeenCalledTimes(1)
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('空白文章点保存草稿 / 写了又删掉、什么都没发过：提示，不发请求', async () => {
+    await open(null)
+    api.get.mockClear()
+    type('标题', '甲')
+    type('标题', '')
+
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    await pass(60_000)
+
+    expect(screen.getByText('先写点内容再保存')).toBeInTheDocument()
+    expect(api.get).not.toHaveBeenCalled()
+    expect(api.create).not.toHaveBeenCalled()
+  })
+})
+
 describe('正在编辑的草稿已被删除', () => {
   it('另一台设备删掉后另存 / 选之前备份留着，另存后换新编号并删旧备份', async () => {
     api.get.mockResolvedValue(found(post()))
