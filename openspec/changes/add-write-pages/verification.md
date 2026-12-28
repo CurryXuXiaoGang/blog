@@ -1,6 +1,88 @@
-# Verification
+# Verification: add-write-pages
 
-## 脚本体积（Task 9，2026-12-28）
+## Implementation Evidence
+
+实施提交到 `cd8230b`。**有一处 spec 要求没有实现，见「与 spec 不一致」，任务 4.2 因此未勾选。**
+
+### 实施前核对
+
+- 生成客户端 8 个函数、`CreateInput.id` 必填、`AdminPost.readingMinutes`、`renderMarkdown` 与 `Article` 导出、渲染器无 `server-only`、`node:`、`process.env`：通过。
+- `add-author-api`：开工时未归档；PR 8（`c9e89e1`）合并后在 Task 2 与 3 之间普通 merge `origin/main`，归档核对补做完成。合并只带来文档、spec 与 `.gitleaks.toml`，delta 与主 spec 无重名冲突，delta 未改；`openspec validate add-write-pages --strict` 通过。
+- 基线在 `x-baseline-rev` 之后有改动（arch v1.4、design 链接行），来自已合并的 change，判断不需要重做规划。
+
+### 新增依赖
+
+无。接口、部署脚本、`proxy.ts` 未改。
+
+### 提交（`c9e89e1` 之后）
+
+- `5cf184c` docs(spec): propose add-write-pages
+- `6bc1880` docs(spec): 按评审修订 add-write-pages 规划
+- `046c393` docs(spec): approve add-write-pages
+- `be94f33` docs(spec): 按写作接口的实际做法修订 add-write-pages
+- `9279df5` Merge branch 'feature/add-author-api' into feature/add-write-pages
+- `bb3b684` test: add fake login service for write pages
+- `4cb0672` feat: add admin api session handling
+- `1e2963f` test: name admin api tests after their requirements
+- `1ee86f3` feat: add write list page
+- `8a5ea21` docs(spec): mark the list page details as waiting for the owner
+- `de15ef9` Merge branch 'main' into feature/add-write-pages
+- `83b2ecb` feat: add post editor with autosave
+- `a90bdf8` fix: keep edits and the address safe in the post editor
+- `18695b4` feat: keep unsaved drafts locally
+- `46f57b6` fix: keep another tab's backup of the same post
+- `af21331` docs(spec): except button-styled links on the writing pages from underlines
+- `b93f654` feat: title the writing pages and drop underlines from button links
+- `e1747ca` feat: resolve edit conflicts
+- `712d53b` fix: never save older content over a version changed elsewhere
+- `7c4d95a` feat: publish from write page
+- `7110c3e` feat: delete never-published drafts
+- `5cb1140` fix: act only on what the author confirmed
+- `b5ed1a5` feat: preview drafts in the browser
+- `7b02c5e` feat: make write pages usable on phones
+- `6c2f82b` test: tighten phone checks
+- `7875bff` fix: keep br line breaks when copying code
+- `cd8230b` fix: keep delete and publish outcomes right after lost replies
+
+提交邮箱全部是 noreply。`Co-Authored-By` 行：13 个写 Claude Sonnet 5.6，12 个写 Claude Opus 5.6（用 Opus 的子代理按自己会话的署名写的）。
+
+### 全量验证
+
+| 命令 | 结果 |
+|---|---|
+| `make check` | 退出码 0：pytest 375；Vitest 38 文件 699；部署脚本 123 通过 0 失败 |
+| `make e2e` | 退出码 0：253 通过，10 跳过（都是只在 `SCREENSHOTS=1` 时跑的截图用例） |
+
+过程中 `make check` 失败过：Task 3 一次（lint：内部链接要用 `next/link`）；D23 一次（格式）；Task 7 一次（测试替身在 node 环境引用 `HTMLDialogElement`）；Task 8 两次（一次格式；一次负载约 10.8 时新用例 5 秒超时，原因判断为渲染器在用例里首次编译，改为文件加载时引入，超时上限未改）。
+
+e2e 的意外失败：Task 4 一次（新用例期望文字写漏）；Task 5 一次没有定位（推测是关标签页时保存请求赶在断网解除后发出，改为先等「保存失败」再关页，之后 6 轮重复 54 项通过）；Task 9 截图轮一次（负载 76，列表顺序与保存先后不符，推测虚拟机时钟回拨，未证实）。`write-list`「三种状态」仍依赖列表顺序，有同样的偶发可能。
+
+### 逐 Task 先失败后通过
+
+| Task | 红 | 绿 |
+|---|---|---|
+| 1.1 假登录服务 | `make e2e E2E_ARGS="e2e/write-harness.spec.ts"`：旧服务 11 项全失败；实现后清理函数为空时 2 失败 | 全量 e2e 152 通过 4 跳过；`make check` 0 |
+| 1.2 续期与归类 | Vitest：两个套件因模块不存在失败 | 41/41；`make check` 0 |
+| 2.1、2.2 外壳与列表 | Vitest 5 文件失败；e2e 14 失败；两条防回归用例临时改坏后失败 | e2e 168 通过 4 跳过；Vitest 242 |
+| D23 列表细节 | 标题 2 失败；下划线 e2e 两轮红；清单守卫临时改坏后失败 | e2e 19；Vitest 412 |
+| 3.1 编辑与保存 | Vitest 36 与 34 失败；e2e 12/12 失败。评审修复：13 单测与 3 e2e 失败 | Vitest 329；e2e 15 |
+| 3.2 备份 | Vitest 40 失败；e2e 7 失败。评审修复：5 失败 | Vitest 409；e2e 9（重复 6 轮 54） |
+| 3.3 冲突 | Vitest 35 失败。e2e 的红是**实现之后**退回源码补跑的（4 失败），顺序不对。评审修复：5 失败 | Vitest 456；e2e 28 |
+| 4.1–4.3 发布、下线、删除 | e2e 23 失败；Vitest 115 与 40 失败。评审修复：24 失败 | e2e 写作页 82；Vitest 645 |
+| 5.1 预览 | Vitest 14 失败；e2e 7 失败 | e2e 119 通过 4 跳过；Vitest 659 |
+| 5.2 复制换行 | Vitest 4 失败（复制得 `甲乙`） | 64/64；Vitest 676 |
+| 6.1 手机 | Vitest 8 失败；e2e 10 失败；已通过的防回归用例靠改坏样式确认会失败 | e2e 全量 248 通过 10 跳过；收紧后写作页 119 |
+| 整分支评审修复 | Vitest 18 失败 | 468/468；写作页 e2e 113 通过 6 跳过；Vitest 699 |
+
+实现后才通过的防回归用例，都临时改坏实现确认过会失败。Task 3.3 有一次 e2e 命令前多了 `uptime;`，不是规定的单行写法。
+
+#### 5.2 为什么改了三条已有期望值
+
+「手写 pre br 1..3」三条的**复制**期望值各多一个开头换行（页面显示的期望值不变）：这些正文以 `<pre><br>` 开头，页面上本来就多一行，旧期望值记的是复制时丢换行的错误行为。换行只在给复制按钮取代码文字时计算，目录文字不变（补了用例，临时改坏后失败）。来源：协调者决定，2026-12-28，见待办 79。这不是 owner 批准。
+
+### 脚本体积
+
+量于 `7b02c5e`（之后只有复制换行与两处逻辑修复）。
 
 量法：`make check` 产出的生产构建用 `next start` 启动；取页面 HTML 里全部带 `src` 的脚本（不含 `nomodule`），逐个下载后用 Node `gzipSync` 默认级别压缩再相加。预览的按需块是在浏览器里第一次点「预览」之后才请求的脚本，同样方法相加。
 
@@ -11,6 +93,168 @@
 | 预览按需块 | 152,409 | 148.8 | 3 |
 
 两页脚本相同。D9 的估计是预览块 100–150 KB、写作页比文章页多不超过约 30 KB：预览块接近上限；写作页比文章页（Task 8 量得 140,569 字节）多 17,731 字节，约 17.3 KB。文章页的 150 KB 预算不适用于写作页。
+
+### 截图
+
+本 worktree 的 `.superpowers/shots/`（不进仓库），66 张：320、375、1280，浅色与深色；量于 `6c2f82b`。`t4/`、`t9/` 是过程中的旧图。与样图不一致：
+1. 手机编辑页有页面标题（样图没有；基线要求每页一个 h1）。
+2. 手机上旧内容提示在「编辑 / 预览」之下（样图在上；D12 要求切换在顶部）。
+3. 手机的提示与确认框用电脑版完整文字（样图缩短）。
+4. 手机预览显示「这是预览…」（样图省略，spec 要求）。
+5. 手机列表时间写全（样图缩写，D23）。
+6. 预览的语言标签在右侧、目录满 3 个标题才出现（与文章页一致）。
+7. 页眉「账号」紧挨「首页」（现有页眉）。
+8. 尺寸按令牌：按钮 48px、正文 15px。
+9. 冲突界面、需要登录、恢复提示没有样图。
+
+### 与 spec 不一致
+
+- **编辑页不显示「已下线」。** spec「下线与放弃修改的确认 / 下线」和「服务器内部错误但其实已成功」要求页面显示「已下线」；编辑页对下线的文章只有标题「编辑文章」，列表页才有「已下线」。样图没画编辑页的这个状态，按规矩先问再做。建议：沿用列表的「已下线」状态标签，放在编辑页标题旁。
+
+### 与计划不一致
+
+- 多出的文件：`Dock.tsx`、`useWide.ts`、`PreviewPane.tsx` 等（见 D29、D30）。
+- 截图存到 `.superpowers/shots/`，不是 `test-results/screenshots/`。
+- `replaceState` 推迟一个微任务；本机备份在首次改动后 1 秒内写（计划写停止输入 1 秒）。
+- 44×44 检查只覆盖 `main`，不含页眉页脚。
+- 其余实现判断见 design.md D23–D31。
+
+### 待 owner 决定（全部未经批准）
+
+**需要先决定的**
+1. 「已下线」放在编辑页哪里（见上）。
+2. 两个标签页编辑同一篇时共用一份本机备份：各自都有新内容时会互相覆盖；「丢弃」还可能删掉比页面显示更新的那份。建议：只在撞上时另存第二份，两份都列出；「丢弃」前核对与显示的是否同一份。
+
+**Task 3 之后实现里已经出现、规划里没写的可见内容**
+- D23（待 owner 确认）：链接文字「去登录」「去用两步验证登录」「回到首页」；「写新文章」的显示时机；`?page` 处理；标题按纯文字；空白标题显示「无标题」；标签页标题「写作」「编辑文章」；按钮样子的链接不加下划线（含 site-shell 的 delta 与设计基线 §5 一句）；两步验证提示句；返回或重试时先清空列表；窄屏换行；手机时间写全。
+- 编辑页：空白文章点「保存草稿」没反应（建议提示「先写点内容再保存」）；保存时间只有时:分（建议非当天加日期）；超限才显示计数；新文章标题也是「编辑文章」；离线提示叫人点保存而其实会自动保存；按编号打开时也核对身份；保存被拒后改回原样会清掉提示；各条保存失败文案。
+- 备份：恢复提示「这台设备上有没保存的内容，最后改动于 <时间>。恢复后可以接着写，丢弃后找不回来。」；列表小标题「这台设备上没保存的内容」、「最后改动 <时间>」、「继续写」；「丢弃」不再确认（建议加确认）；选择前输入框显示服务器内容且保存不可用；黄色提示在输入框上方；「本机备份不可用」的位置；新的在前；提示不说明服务器版本是否更新；列表读取失败时看不到备份。
+- 冲突：空字段显示空框（建议「（空）」）；长正文显示两遍（建议限高滚动）；冲突中「保存草稿」和各操作按钮可点（建议停用）；别处只改了状态也显示内容冲突；冲突中的状态文字与面板文案。
+- 发布与删除：成功后没有提示和链接（建议给文章链接）；别处改了状态后会按原操作再做一次（D20）；「没确认成功」在之后自动保存后仍在；确认框标题「下线这篇文章？」「放弃修改？」、按钮「先不下线」「先不放弃」、「<按钮>失败：…」；自动保存不再清掉「内容已在别处改过」；保存失败时不能下线；`alt=""` 不算缺失；另存失败写「保存失败」；全空时「另存为新草稿」没反应。上一次点击停在「没确认成功」、下一次点击第一下就身份失败时，只写身份原因。
+- 预览：大屏切换后焦点丢失；滚动位置；保存失败原因返回后才看到；「正在读取」「尚未保存」与按钮停用的时机。
+- 手机：输入框 15px，iPhone 会放大（建议窄于 1024px 用 17px）；恢复、丢弃、冲突选择、重试、下线后焦点丢失；页眉页脚链接小于 44px（建议另开 change）；打字时出现错误会盖住光标行；手机预览时没有「保存」「发布」；按钮停用时原因可能滚出视野；「本机备份不可用」放在操作条；操作条提示最多半屏；列表窄于 144px 时链接换行。
+
+### Scenario 覆盖
+
+以读测试代码得出。部分覆盖的 10 项里，「下线」与「服务器内部错误但其实已成功」两项是上面的实现缺口，其余是缺断言。
+
+合计 87 个场景：完整 77，部分 10，无 0。
+
+| Requirement | Scenario | tests | coverage |
+|---|---|---|---|
+| 写作页面静默续期 | 续期后继续保存 | `apps/web/src/lib/admin-api.test.ts`「静默续期_成功后重发一次」<br>`apps/web/e2e/write-access.spec.ts`「续期后继续读取：页面不跳转」 | 部分：没有测试在编辑页让令牌过期后触发自动保存；「续期一次、保存成功」只在接口层断言，「页面不跳转」只在列表读取时断言 |
+| 写作页面静默续期 | 续期后仍 401 | `apps/web/e2e/write-access.spec.ts`「续期后仍 401」<br>`apps/web/src/lib/admin-api.test.ts`「静默续期_仍401返回still_unauthenticated且只续期一次」<br>`apps/web/src/features/post-authoring/AuthNotice.test.tsx`「身份无法确认时可重试 / %s：重试按钮，没有登录链接」 | 完整 |
+| 需要登录时给登录链接 | 未登录打开写作页 | `apps/web/e2e/write-access.spec.ts`「未登录打开写作页」<br>`apps/web/src/features/post-authoring/AuthNotice.test.tsx`「需要登录时给登录链接 / 链接带当前完整网址」 | 完整 |
+| 需要登录时给登录链接 | 编辑途中会话失效 | `apps/web/e2e/write-backup.spec.ts`「编辑途中会话失效」 | 完整 |
+| 未过两步验证时给链接 | 打开写作页 | `apps/web/e2e/write-access.spec.ts`「未登录打开写作页」<br>`apps/web/src/features/post-authoring/AuthNotice.test.tsx`「未过两步验证时给链接 / 说明与带 mfa=1 的链接」 | 完整 |
+| 未过两步验证时给链接 | 关闭两步验证后 | `apps/web/e2e/write-edit.spec.ts`「编辑途中失去权限」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「身份不够时的页面 / 编辑途中失去权限：表单与输入仍在，按钮旁给出提示」 | 部分：「旧令牌已过期、续期成功后才得到两步验证提示」这条链路没有断言（现有测试直接换成未过两步验证的有效令牌） |
+| 身份无法确认时可重试 | 公钥取不到 | `apps/web/e2e/write-access.spec.ts`「公钥取不到」 | 完整 |
+| 身份无法确认时可重试 | 续期接口出错 | `apps/web/e2e/write-access.spec.ts`「续期接口出错」<br>`apps/web/src/lib/admin-api.test.ts`「续期返回 %i 时不重发,归为 %s」<br>`apps/web/src/lib/admin-api.test.ts`「续期抛错归为 auth_unavailable」<br>`apps/web/src/lib/login.test.ts`「身份无法确认时可重试_续期%s」<br>`apps/web/src/features/post-authoring/saveController.test.ts`「保存状态与错误提示 / $kind：不自己重发，下一次改动或联网时重试」<br>`apps/web/src/features/post-authoring/AuthNotice.test.tsx`「身份无法确认时可重试 / %s：重试按钮，没有登录链接」 | 部分：编辑页自动保存时续期失败后，「显示该提示、没有登录链接、输入内容仍在」没有在页面层一起断言（e2e 只打开 /write） |
+| 写作页面的登录服务地址可配置 | 默认地址 | `apps/web/src/app/write/page.test.tsx`「写作页面的登录服务地址可配置 / 默认地址：没有配置时用 https://curryxu.com」<br>`apps/web/src/features/post-authoring/AuthNotice.test.tsx`「需要登录时给登录链接 / 链接带当前完整网址」 | 部分：分两段断言（页面传出默认地址；组件用给定地址拼链接），没有测试在未配置时渲染页面并检查链接 |
+| 写作页面的登录服务地址可配置 | 本机联调地址 | `apps/web/e2e/write-access.spec.ts`「本机联调地址：续期请求与链接都指向配置的地址」<br>`apps/web/src/app/write/page.test.tsx`「写作页面的登录服务地址可配置 / 本机联调地址：按请求时的配置」 | 完整 |
+| 写作页面外壳与收录 | 带与不带登录 Cookie 的初始页面 | `apps/web/e2e/write-access.spec.ts`「带与不带登录 Cookie 的初始页面」 | 完整 |
+| 写作页面外壳与收录 | 公开页面没有入口 | `apps/web/e2e/write-access.spec.ts`「公开页面没有入口」 | 完整 |
+| 写作页面不许被嵌入 | 两个写作页面带响应头 | `apps/web/e2e/write-access.spec.ts`「写作页面不许被嵌入_两个写作页面带响应头」 | 完整 |
+| 写作页面不许被嵌入 | 其他页面不受影响 | `apps/web/e2e/write-access.spec.ts`「写作页面不许被嵌入_其他页面不受影响」 | 完整 |
+| 文章管理列表 | 三种状态 | `apps/web/e2e/write-list.spec.ts`「三种状态」<br>`apps/web/src/features/post-authoring/PostTable.test.tsx`「文章管理列表 / 三种状态：按接口顺序显示状态、时间与编辑链接」 | 完整 |
+| 文章管理列表 | 超过一页 | `apps/web/e2e/write-list.spec.ts`「超过一页」 | 完整 |
+| 列表的空状态与读取失败 | 没有文章 | `apps/web/e2e/write-list.spec.ts`「没有文章」<br>`apps/web/src/features/post-authoring/PostTable.test.tsx`「列表的空状态与读取失败 / 没有文章」 | 完整 |
+| 列表的空状态与读取失败 | 读取失败后重试 | `apps/web/e2e/write-list.spec.ts`「读取失败后重试」 | 完整 |
+| 编辑页的新建与载入 | 首次保存前后刷新 | `apps/web/e2e/write-edit.spec.ts`「首次保存前后刷新」 | 完整 |
+| 编辑页的新建与载入 | 什么都不填 | `apps/web/e2e/write-edit.spec.ts`「什么都不填」<br>`apps/web/src/features/post-authoring/saveController.test.ts`「编辑页的新建与载入 / 什么都不填：不创建草稿」 | 完整 |
+| 编辑页的新建与载入 | 文章不存在 | `apps/web/e2e/write-edit.spec.ts`「文章不存在」 | 完整 |
+| 新建重试不产生重复草稿 | 新建成功但响应丢失 | `apps/web/e2e/write-edit.spec.ts`「新建成功但响应丢失」 | 完整 |
+| 新建重试不产生重复草稿 | 服务器上这篇已被改过 | `apps/web/src/features/post-authoring/saveController.test.ts`「新建重试_200版本大于1进冲突状态」 | 部分：经「重试新建」进入冲突后，页面显示两份内容与两个选项没有断言（只断言控制器状态；界面断言走的是保存 409 路径） |
+| 新建重试不产生重复草稿 | 编号被占用 | `apps/web/src/features/post-authoring/saveController.test.ts`「新建重试_id_in_use换编号再建一次且回调onIdChange」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「编号被占用 / 地址栏与本机备份都改用新编号」 | 完整 |
+| 新建重试不产生重复草稿 | 两个标签页同时写新文章 | `apps/web/e2e/write-backup.spec.ts`「两个标签页同时写新文章」 | 完整 |
+| 按文章状态提供操作 | 已发布文章保存后读者看不到 | `apps/web/e2e/write-publish.spec.ts`「已发布文章保存后读者看不到」 | 完整 |
+| 按文章状态提供操作 | 没有修改时 | `apps/web/e2e/write-publish.spec.ts`「没有修改时」 | 完整 |
+| 删除草稿的入口与确认 | 确认删除 | `apps/web/e2e/write-delete.spec.ts`「取消，再确认删除」 | 完整 |
+| 删除草稿的入口与确认 | 取消 | `apps/web/e2e/write-delete.spec.ts`「取消，再确认删除」 | 完整 |
+| 删除草稿的入口与确认 | 发布过的文章 | `apps/web/e2e/write-delete.spec.ts`「发布过的文章」 | 完整 |
+| 删除草稿的结果处理 | 有待发的自动保存时删除 | `apps/web/e2e/write-delete.spec.ts`「有待发的自动保存时删除」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「确认删除 / 删备份、不再问离开、回到列表，之后不写请求也不写备份」 | 完整 |
+| 删除草稿的结果处理 | 版本过期 | `apps/web/e2e/write-delete.spec.ts`「版本过期」<br>`apps/web/src/features/post-authoring/saveController.test.ts`「版本过期 / 本机没有改动：只刷新，草稿仍在」 | 部分：「按钮附近」的位置没有断言（e2e 只查 main 内有提示，组件单测只查文字） |
+| 删除草稿的结果处理 | 已在别处发布 | `apps/web/e2e/write-delete.spec.ts`「已在别处发布」<br>`apps/web/src/features/post-authoring/Actions.test.tsx`「删除草稿的结果处理 / %s：在按钮旁说明」 | 完整 |
+| 删除草稿的结果处理 | 删除请求网络失败后重试 | `apps/web/e2e/write-delete.spec.ts`「删除请求网络失败后重试」 | 完整 |
+| 正在编辑的草稿已被删除 | 另一台设备删掉后另存 | `apps/web/e2e/write-delete.spec.ts`「另一台设备删掉后另存」 | 完整 |
+| 正在编辑的草稿已被删除 | 丢弃 | `apps/web/e2e/write-delete.spec.ts`「丢弃」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「丢弃 / 删掉本机备份，回到列表，不再问」 | 完整 |
+| 正在编辑的草稿已被删除 | 关掉页面后再打开 | `apps/web/e2e/write-delete.spec.ts`「关掉页面后再打开」 | 完整 |
+| 自动保存与手动保存 | 停止输入后自动保存 | `apps/web/e2e/write-edit.spec.ts`「停止输入后自动保存」<br>`apps/web/src/features/post-authoring/saveController.test.ts`「自动保存_停止输入 3 秒后保存一次」 | 完整 |
+| 自动保存与手动保存 | 保存途中继续输入 | `apps/web/e2e/write-edit.spec.ts`「保存途中继续输入」 | 完整 |
+| 输入内容里存不进去的字符 | 粘贴两行标题 | `apps/web/e2e/write-edit.spec.ts`「输入内容里存不进去的字符_粘贴两行标题」 | 完整 |
+| 输入内容里存不进去的字符 | 摘要框按回车 | `apps/web/e2e/write-edit.spec.ts`「输入内容里存不进去的字符_摘要框按回车」 | 完整 |
+| 输入内容里存不进去的字符 | 正文保留换行与制表符 | `apps/web/e2e/write-edit.spec.ts`「输入内容里存不进去的字符_正文保留换行与制表符」 | 完整 |
+| 保存状态与错误提示 | 断网时保存 | `apps/web/e2e/write-edit.spec.ts`「断网时保存」<br>`apps/web/e2e/write-quality.spec.ts`「保存状态与错误在两个按钮上方，两个按钮并排」 | 完整 |
+| 保存状态与错误提示 | 字段不合格时发布 | `apps/web/e2e/write-publish.spec.ts`「字段不合格时发布」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「字段不合格时发布 / 同时标在输入框上，改过的不再标」<br>`apps/web/src/features/post-authoring/Actions.test.tsx`「字段不合格时发布 / 列出原因；改过的那一项不再列」 | 部分：「按钮附近」的位置没有断言（e2e 只查 main 内有提示，组件单测只查文字） |
+| 未保存内容的本机备份 | 标签页被回收后恢复 | `apps/web/e2e/write-backup.spec.ts`「标签页被回收后恢复」 | 完整 |
+| 未保存内容的本机备份 | 保存成功后清除 | `apps/web/e2e/write-backup.spec.ts`「保存成功后清除」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「保存成功后清除 / 再次打开没有恢复提示」 | 完整 |
+| 未保存内容的本机备份 | 本机存储不可用 | `apps/web/src/features/post-authoring/Editor.test.tsx`「本机存储不可用 / 写明「本机备份不可用」，编辑与保存照常」 | 完整 |
+| 从列表找回本机内容 | 没创建成功就关掉的新文章 | `apps/web/e2e/write-backup.spec.ts`「没创建成功就关掉的新文章」<br>`apps/web/src/features/post-authoring/PostTable.test.tsx`「从列表找回本机内容 / 列表上方列出标题与时间，没建过的链接带标记」 | 完整 |
+| 从列表找回本机内容 | 未登录 | `apps/web/e2e/write-backup.spec.ts`「未登录」<br>`apps/web/src/features/post-authoring/PostTable.test.tsx`「未登录 / 列表得 $kind：不读也不显示备份」 | 完整 |
+| 离开前确认 | 点页眉链接 | `apps/web/e2e/write-backup.spec.ts`「点页眉链接」 | 完整 |
+| 离开前确认 | 已全部保存 | `apps/web/e2e/write-backup.spec.ts`「已全部保存」 | 完整 |
+| 两处修改的冲突处理 | 手机与电脑先后保存 | `apps/web/e2e/write-conflict.spec.ts`「手机与电脑先后保存，再选择用本机内容」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「手机与电脑先后保存 / 显示两份内容与两个选项，按钮附近写原因，备份留着」 | 完整 |
+| 两处修改的冲突处理 | 选择用本机内容 | `apps/web/e2e/write-conflict.spec.ts`「手机与电脑先后保存，再选择用本机内容」 | 完整 |
+| 预览 | 与发布后一致 | `apps/web/e2e/write-preview.spec.ts`「预览 / 与发布后一致 — ${width}px」 | 完整 |
+| 预览 | 预览时保存失败 | `apps/web/e2e/write-preview.spec.ts`「预览 / 预览时保存失败」 | 完整 |
+| 预览 | 渲染脚本加载失败 | `apps/web/e2e/write-preview.spec.ts`「预览 / 渲染脚本加载失败」 | 完整 |
+| 发布与更新的确认 | 首次发布 | `apps/web/e2e/write-publish.spec.ts`「首次发布」 | 完整 |
+| 发布与更新的确认 | 更新并改地址 | `apps/web/e2e/write-publish.spec.ts`「更新并改地址」 | 完整 |
+| 发布与更新的确认 | 再次发布与取消 | `apps/web/e2e/write-publish.spec.ts`「再次发布与取消」 | 完整 |
+| 下线与放弃修改的确认 | 下线 | `apps/web/e2e/write-publish.spec.ts`「下线与放弃修改的确认」 | 部分：编辑页上没有断言出现「已下线」字样，只断言按钮变化与服务器状态；搜索源码也只有列表页渲染该字样，需确认实现是否缺这个状态文字 |
+| 下线与放弃修改的确认 | 放弃修改 | `apps/web/e2e/write-publish.spec.ts`「放弃修改」 | 完整 |
+| 发布、下线与放弃的响应丢失 | 已经成功但响应丢失 | `apps/web/e2e/write-publish.spec.ts`「已经成功但响应丢失」 | 完整 |
+| 发布、下线与放弃的响应丢失 | 请求没有到达服务器 | `apps/web/e2e/write-publish.spec.ts`「请求没有到达服务器」 | 完整 |
+| 发布、下线与放弃的响应丢失 | 别处改过 | `apps/web/e2e/write-publish.spec.ts`「别处改过」 | 完整 |
+| 发布、下线与放弃的响应丢失 | 读不到最新状态 | `apps/web/e2e/write-publish.spec.ts`「读不到最新状态」<br>`apps/web/src/features/post-authoring/Actions.test.tsx`「读不到最新状态 / %s：没确认成功，请重试」 | 部分：「按钮附近」的位置没有断言（e2e 只查 main 内有提示，组件单测只查文字） |
+| 发布、下线与放弃的响应丢失 | 没确认成功后不补发布 | `apps/web/e2e/write-publish.spec.ts`「发布没确认成功_之后自动保存不补发布」 | 完整 |
+| 发布、下线与放弃的响应丢失 | 服务器内部错误但其实已成功 | `apps/web/e2e/write-publish.spec.ts`「服务器内部错误但其实已成功」 | 部分：编辑页上没有断言出现「已下线」字样，只断言按钮变化与服务器状态；搜索源码也只有列表页渲染该字样，需确认实现是否缺这个状态文字 |
+| 保存没收到回音 | 保存已成功但响应丢失后继续输入 | `apps/web/src/features/post-authoring/saveController.test.ts`「保存没收到回音_相同则接着保存：$kind」 | 完整 |
+| 保存没收到回音 | 回音丢失后又断网重试 | `apps/web/e2e/write-conflict.spec.ts`「回音丢失后又断网重试」 | 完整 |
+| 保存没收到回音 | 别处确实改过 | `apps/web/e2e/write-conflict.spec.ts`「别处确实改过」 | 完整 |
+| 身份不够时的页面 | 不是作者 | `apps/web/e2e/write-edit.spec.ts`「身份不够时的页面_不是作者打开新文章」<br>`apps/web/e2e/write-access.spec.ts`「不是作者」 | 完整 |
+| 身份不够时的页面 | 编辑途中失去权限 | `apps/web/e2e/write-edit.spec.ts`「编辑途中失去权限」<br>`apps/web/src/features/post-authoring/Editor.test.tsx`「身份不够时的页面 / 编辑途中失去权限：表单与输入仍在，按钮旁给出提示」 | 完整 |
+| 手机上的操作条 | 长文与输入法 | `apps/web/e2e/write-quality.spec.ts`「长文与输入法」 | 完整 |
+| 手机上的操作条 | 其余按钮位置 | `apps/web/e2e/write-quality.spec.ts`「其余按钮位置」 | 完整 |
+| 写作页面的手机与无障碍 | 320px | `apps/web/e2e/write-quality.spec.ts`「320px」<br>`apps/web/e2e/write-quality.spec.ts`「320px / 出错、找回与删除时」 | 完整（正文段落内的行内链接按例外不计尺寸） |
+| 写作页面的手机与无障碍 | 只用键盘发布 | `apps/web/e2e/write-quality.spec.ts`「只用键盘发布 — ${width}px」 | 完整 |
+| 代码高亮与复制 | 复制代码 | `apps/web/e2e/post-reading.spec.ts`「代码高亮与复制 / 复制代码」<br>`apps/web/src/features/post-reading/CopyButton.test.tsx`「代码高亮与复制 / 复制代码：写入原文并在 aria-live 区域显示「已复制」」 | 完整 |
+| 代码高亮与复制 | 剪贴板不可用 | `apps/web/e2e/post-reading.spec.ts`「代码高亮与复制 / 剪贴板不可用」<br>`apps/web/src/features/post-reading/CopyButton.test.tsx`「代码高亮与复制 / 剪贴板不可用：显示「复制失败」」 | 完整 |
+| 代码高亮与复制 | 手写换行的代码块 | `apps/web/src/features/post-reading/renderMarkdown.test.tsx`「代码高亮与复制_手写换行的代码块」 | 完整 |
+| 链接可辨识 | 正文链接始终带下划线 | `apps/web/e2e/site-shell.spec.ts`「链接可辨识__正文链接始终带下划线」 | 完整 |
+| 链接可辨识 | 导航链接悬停时出现下划线 | `apps/web/e2e/site-shell.spec.ts`「链接可辨识__导航链接悬停时出现下划线」 | 完整 |
+| 链接可辨识 | 导航链接键盘聚焦时出现下划线 | `apps/web/e2e/site-shell.spec.ts`「链接可辨识__导航链接键盘聚焦时出现下划线」 | 完整 |
+| 链接可辨识 | 列表标题静止时 | `apps/web/e2e/post-listing.spec.ts`「链接可辨识 / 列表标题静止时」 | 完整 |
+| 链接可辨识 | 列表标题悬停时出现下划线 | `apps/web/e2e/post-listing.spec.ts`「链接可辨识 / 列表标题悬停时出现下划线 — ${scheme}」 | 完整 |
+| 链接可辨识 | 列表标题键盘聚焦时出现下划线 | `apps/web/e2e/post-listing.spec.ts`「链接可辨识 / 列表标题键盘聚焦时出现下划线 — ${scheme}」 | 完整 |
+| 链接可辨识 | 分页链接不在例外内 | `apps/web/e2e/post-listing.spec.ts`「链接可辨识 / 分页链接不在例外内」 | 完整 |
+| 链接可辨识 | 写作页面里按钮样子的链接 | `apps/web/e2e/write-list.spec.ts`「写作页面里按钮样子的链接：${name}」 | 完整 |
+
+
+### 基线自检
+
+按 design.md「Baseline Compliance」表：arch §1 技术栈、§2 绿灯、§3 前端结构与服务端权限、§4 编码（无 `any`，`fetch` 只在 `lib/`）、§5 测试、§6 体积、§7 权限与个人数据；design §2 令牌、§3 行高、§5–§9；prod §4、§8；隐私政策承诺（Next 服务端与 `proxy.ts` 不读 `cx_access`）。偏离只有表里已批准的两项。另有两处尺寸没用令牌：操作条提示区 `max-height: 50vh`、`Dock.tsx` 的 8px 余量。
+
+### 上线步骤
+
+合并即上线。合并前先确认隐私政策页面已写明博客会读取登录信息（tasks.md Workflow follow-up）。本次没有运行任何 aws 命令或部署脚本。
+
+### 剩余风险与未验证
+
+- 只能在真手机上看：iPhone 与 Android 的中文输入法、键盘弹出时操作条与光标行、输入框放大（`visualViewport` 只用替身测过）。
+- Safari、Firefox、浏览器文字放大 200% 未测。
+- README 的本机联调命令没有对着真实登录服务试过；线上 15 分钟后静默续期、`?mfa=1` 未测。
+- 次要项留待以后：删除请求标记清得偏晚；`renderMarkdown` 出错没有兜底；迟到的 401 会再续期一次；下划线守卫可被其他写法绕过；`leaveGuard` 放行标记保留到下一次离开。
+- 仓库里 `apps/api/tests/integration/test_credential_privacy.py` 有一个假令牌（随 add-author-api 提交），已由 `main` 上的 `.gitleaks.toml` 精确放行，本分支没改两者。
+- 子代理想清理自己在 `/tmp` 的临时文件时被权限检查拒绝，没有绕过，文件还在。
+
+## OpenSpec Verify
+
+（待 verify）
+
+## Baseline Compliance
+
+（待 verify）
 
 ## Human Acceptance
 
