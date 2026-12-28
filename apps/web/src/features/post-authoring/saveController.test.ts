@@ -1559,6 +1559,47 @@ describe('发布、下线与放弃', () => {
       expect(controller.state).toMatchObject({ unconfirmed: false, conflict: undefined })
     })
 
+    it.each(
+      KINDS.flatMap((kind) =>
+        (
+          [
+            'auth_unavailable',
+            'login_required',
+            'still_unauthenticated',
+            'mfa_required',
+            'not_author',
+          ] as const
+        ).map((second) => [kind, second] as const),
+      ),
+    )('%s_响应丢失_再做时得%s：第一次仍可能到，没确认成功', async (kind, second) => {
+      const { from } = CASES[kind]
+      start(from)
+      calls[kind]
+        .mockResolvedValueOnce(failed(NETWORK))
+        .mockResolvedValueOnce(failed({ kind: second }))
+      get.mockResolvedValue(answer(from))
+
+      expect(await controller.act(kind, controller.state)).toEqual(failed({ kind: second }))
+      await pass(60_000)
+
+      expect(calls[kind]).toHaveBeenCalledTimes(2)
+      expect(controller.state).toMatchObject({
+        unconfirmed: true,
+        action: { kind, failure: { kind: second }, unsure: true },
+      })
+    })
+
+    it.each(KINDS)('%s_响应丢失_再做时字段不合格：照常说原因', async (kind) => {
+      const { from } = CASES[kind]
+      start(from)
+      const invalid: AdminFailure = { kind: 'validation', errors: [] }
+      calls[kind].mockResolvedValueOnce(failed(NETWORK)).mockResolvedValueOnce(failed(invalid))
+      get.mockResolvedValue(answer(from))
+      await controller.act(kind, controller.state)
+
+      expect(controller.state).toMatchObject({ action: { failure: invalid, unsure: false } })
+    })
+
     it.each<[string, AdminFailure]>([
       ['网络错误', NETWORK],
       ['500', { kind: 'server', status: 500 }],
@@ -2164,6 +2205,60 @@ describe('删除草稿的结果处理', () => {
       [ID, 1],
       [ID, 2],
     ])
+  })
+
+  it('删除请求网络失败后重试 / 之前的保存也没回音：再确认时已经不在，按删掉处理', async () => {
+    start(post(1, written('')))
+    save.mockResolvedValueOnce(failed(NETWORK))
+    remove.mockResolvedValueOnce(failed(NETWORK))
+    controller.edit(written('甲'))
+    await pass(3000)
+    await controller.remove(controller.state)
+    get.mockResolvedValue(failed({ kind: 'not_found' }))
+
+    expect(await controller.remove(controller.state)).toEqual(GONE)
+    await pass(60_000)
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(writes()).toBe(2)
+    expect(controller.state).toMatchObject({ gone: false, dirty: false, action: undefined })
+  })
+
+  it.each(['not_found', 'deleted'] as const)(
+    '删除请求网络失败后重试 / 再删得 %s：按删掉处理',
+    async (kind) => {
+      start(post(1, written('')))
+      remove.mockResolvedValueOnce(failed(NETWORK)).mockResolvedValue(failed({ kind }))
+      controller.edit(written('甲'))
+      await controller.remove(controller.state)
+
+      expect(await controller.remove(controller.state)).toEqual(GONE)
+      expect(controller.state).toMatchObject({ gone: false, dirty: false })
+    },
+  )
+
+  it('删除草稿_本页没发过删除而别处删掉了：仍说已删除', async () => {
+    start(post(1, written('')))
+    save.mockResolvedValueOnce(failed(NETWORK))
+    controller.edit(written('甲'))
+    await pass(3000)
+    get.mockResolvedValue(failed({ kind: 'not_found' }))
+
+    expect(await controller.remove(controller.state)).toEqual(failed({ kind: 'not_found' }))
+    expect(remove).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({ gone: true, dirty: true, fields: written('甲') })
+  })
+
+  it('删除草稿_另存出的新草稿没发过删除：别处删掉了仍说已删除', async () => {
+    start(post(1, written('')))
+    remove.mockResolvedValueOnce(failed(NETWORK)).mockResolvedValue(failed({ kind: 'not_found' }))
+    save.mockResolvedValue(failed({ kind: 'not_found' }))
+    await controller.remove(controller.state)
+    controller.edit(written('甲'))
+    await pass(3000)
+    expect(await controller.saveAsNew()).toBe(true)
+
+    expect((await controller.remove(controller.state)).ok).toBe(false)
+    expect(controller.state).toMatchObject({ gone: true, dirty: true })
   })
 
   it('删除草稿_需要登录：说明原因，不接着自动保存', async () => {

@@ -4,6 +4,7 @@
  */
 import type { AdminApi, AdminFailure, AdminResult, PostFields } from '@/lib/admin-api'
 import type { AdminPost, FieldError } from '@/lib/api-client'
+import { isIdentityFailure } from './AuthNotice'
 import type { Backup } from './backup'
 
 const IDLE_MS = 3000
@@ -181,6 +182,8 @@ export function createSaveController(options: Options): SaveController {
   let holding = false
   let erasing: Promise<AdminResult<void>> | null = null
   let deleting = false
+  /** A deletion was sent and never answered, so this page may be what deleted the draft. */
+  let removalSent = false
   /** The draft may be deleted: nothing is saved before the author types or clicks again. */
   let paused = false
   let gone = options.gone ?? false
@@ -579,7 +582,8 @@ export function createSaveController(options: Options): SaveController {
         lost = true
         unconfirmed = { kind, before, typed }
       } else if (refused.kind !== 'conflict') {
-        return giveUp(kind, refused, false)
+        // Refused for who is asking, which says nothing about the attempt that got no answer.
+        return giveUp(kind, refused, lost && isIdentityFailure(refused))
       }
 
       const latest = await api.get(id)
@@ -636,29 +640,35 @@ export function createSaveController(options: Options): SaveController {
 
   async function removeNow(): Promise<AdminResult<void>> {
     if (disposed || gone || conflict || !post) return refusal()
+    /** Deleted: nothing is written from here on. */
+    const done = () => {
+      retired = true
+      stop()
+      return { ok: true, data: undefined } as const
+    }
+    // Gone after a deletion without an answer is what the author asked for, not a surprise.
+    const notRemoved = (failure: AdminFailure, unsure: boolean) =>
+      removalSent && isDeleted(failure) ? done() : giveUp('remove', failure, unsure)
     const known = await catchUp()
     if (known.next === 'nothing' && known.failure) {
-      return giveUp('remove', known.failure, unknownOutcome(known.failure))
+      return notRemoved(known.failure, unknownOutcome(known.failure))
     }
     if (baseVersion !== post.version) clash(post)
     if (shifted || conflict) return askAgain('remove', post)
     for (let again = false; ; again = true) {
       if (disposed) return giveUp('remove', { kind: 'network' }, false)
       const result = await api.remove(id, baseVersion!)
-      if (result.ok) {
-        retired = true
-        stop()
-        return result
-      }
+      if (result.ok) return done()
       const refused = result.failure
       if (refused.kind !== 'conflict' && refused.kind !== 'not_draft') {
-        return giveUp('remove', refused, unknownOutcome(refused))
+        removalSent ||= unknownOutcome(refused)
+        return notRemoved(refused, unknownOutcome(refused))
       }
       const latest = await api.get(id)
       if (!latest.ok) {
         behind = true
         const { failure } = refused.kind === 'conflict' ? latest : result
-        return giveUp('remove', failure, unknownOutcome(failure))
+        return notRemoved(failure, unknownOutcome(failure))
       }
       if (refused.kind === 'not_draft') {
         if (stored && same(latest.data, stored)) accept(latest.data)
@@ -711,6 +721,8 @@ export function createSaveController(options: Options): SaveController {
     id = replacement
     replacement = null
     gone = false
+    // Sent for the old draft; this one was never asked to be deleted.
+    removalSent = false
     const answer: AdminPost = result.data
     // An earlier attempt may have got through; then what was typed since goes on top.
     if (answer.version > 1 && !same(answer, sent)) failure = clash(answer)
