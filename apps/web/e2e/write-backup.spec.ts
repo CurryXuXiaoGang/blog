@@ -51,6 +51,17 @@ async function hide(page: Page) {
   })
 }
 
+/**
+ * Closes tabs that have not saved, so that nothing they send on the way out is accepted. Closing a
+ * tab lifts its offline mode, so that last save can reach the server: there it finds no login.
+ */
+async function closeUnsaved(context: BrowserContext, ...pages: Page[]) {
+  await context.clearCookies()
+  for (const page of pages) await page.close()
+  await context.setOffline(false)
+  await signIn(context, 'author')
+}
+
 /** Writes a new post without a network, then loses the tab. Returns its address. */
 async function loseTab(context: BrowserContext, text: string) {
   const page = await context.newPage()
@@ -58,11 +69,10 @@ async function loseTab(context: BrowserContext, text: string) {
   await context.setOffline(true)
   await title(page).fill(text)
   await hide(page)
-  // Going to the background also saves. That has to fail first: closing the tab lifts the offline mode.
+  // Going to the background also saves; let that one fail first.
   await expect(status(page)).toHaveText('保存失败')
   const address = page.url()
-  await page.close()
-  await context.setOffline(false)
+  await closeUnsaved(context, page)
   return address
 }
 
@@ -213,9 +223,7 @@ test.describe('两个标签页编辑同一篇', () => {
   /** Closes both without letting them save, and opens a third tab. */
   async function reopen(page: Page, context: BrowserContext) {
     const { other, address } = await collide(page, context)
-    await page.close()
-    await other.close()
-    await context.setOffline(false)
+    await closeUnsaved(context, page, other)
     return { again: await context.newPage(), address }
   }
 
