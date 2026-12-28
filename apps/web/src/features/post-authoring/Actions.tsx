@@ -50,7 +50,7 @@ const TONES = {
 /** What can be done with the post in its present status, and why the last attempt failed. */
 export default function Actions(props: Props) {
   const { controller, state, backupFailed, authUrl, onDeleted } = props
-  const { post, fields, dirty, failure, conflict, refreshed, action, gone } = state
+  const { post, fields, dirty, failure, conflict, refreshed, action, shown, gone } = state
   /** In a conflict the author has to choose first; the reason by the buttons says so. */
   const blocked = props.blocked || gone || conflict !== undefined
   const [question, setQuestion] = useState<Question | null>(null)
@@ -167,6 +167,28 @@ export default function Actions(props: Props) {
   const noBackup = backupFailed && (
     <p className={`${styles.hint} ${styles.changed}`}>本机备份不可用</p>
   )
+  // Always there, so that screen readers notice when it says something.
+  const result = (
+    <div aria-live="polite" className={styles.result}>
+      {shown && post?.publicSlug && (
+        <>
+          <p className={`${styles.text} ${styles.live}`}>
+            {shown === 'published'
+              ? '已发布，读者现在能看到。'
+              : '已更新，读者现在看到的是新内容。'}
+          </p>
+          <a
+            className={styles.textLink}
+            href={`/posts/${post.publicSlug}/`}
+            target="_blank"
+            rel="noopener"
+          >
+            查看文章
+          </a>
+        </>
+      )}
+    </div>
+  )
   const publishButton = (
     <button
       className={styles.primary}
@@ -207,6 +229,7 @@ export default function Actions(props: Props) {
       {wide ? (
         <div className={`${styles.card} ${styles.actions}`}>
           {notices}
+          {result}
           {publishButton}
           {props.children}
           {saveButton}
@@ -239,6 +262,7 @@ export default function Actions(props: Props) {
           )}
           <Dock>
             <div className={styles.dockNotices}>{notices}</div>
+            {result}
             <div className={styles.dockLine}>
               <SaveStatus state={state} explained={!!failure && !gone} />
               {unchanged && status === 'published' && <Reason id={reasonId} />}

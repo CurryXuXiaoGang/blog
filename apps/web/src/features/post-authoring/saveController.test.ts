@@ -1197,6 +1197,87 @@ describe('发布、下线与放弃', () => {
     expect(onChange).toHaveBeenLastCalledWith(controller.state)
   })
 
+  describe('发布成功后告诉作者', () => {
+    const CHANGED = post(3, written('内容'), { ...ONLINE, hasUnpublishedChanges: true })
+
+    async function succeed(from: AdminPost) {
+      start(from)
+      publish.mockResolvedValue(answer(CASES.publish.wanted))
+      await controller.act('publish', controller.state)
+    }
+
+    it.each([
+      ['首次发布', CASES.publish.from, 'published'],
+      ['下线后再发布', { ...CASES.unpublish.wanted, version: 3 }, 'published'],
+      ['更新', CHANGED, 'updated'],
+    ] as const)('发布与更新的确认_%s成功：记下来，下一次改动后去掉', async (_, from, shown) => {
+      await succeed(from)
+      expect(controller.state.shown).toBe(shown)
+      expect(onChange).toHaveBeenLastCalledWith(controller.state)
+      await controller.flush()
+      expect(controller.state.shown).toBe(shown)
+      controller.edit(written('接着写'))
+
+      expect(controller.state.shown).toBeUndefined()
+      controller.edit(written('内容'))
+      expect(controller.state.shown).toBeUndefined()
+    })
+
+    it.each(['unpublish', 'discard'] as const)('%s_成功：不说已发布', async (kind) => {
+      await succeed(CHANGED)
+      calls[kind].mockResolvedValue(answer(CASES[kind].wanted))
+      await controller.act(kind, controller.state)
+
+      expect(controller.state.shown).toBeUndefined()
+    })
+
+    it('发布与更新的确认_没发布成：不说已发布', async () => {
+      start(CASES.publish.from)
+      publish.mockResolvedValue(failed({ kind: 'server', status: 403 }))
+      await controller.act('publish', controller.state)
+
+      expect(controller.state.shown).toBeUndefined()
+    })
+
+    it.each([
+      [CASES.publish.from, 'published'],
+      [CHANGED, 'updated'],
+    ] as const)('已经成功但响应丢失_同样告诉作者：%#', async (from, shown) => {
+      start(from)
+      publish.mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValue(answer(CASES.publish.wanted))
+      await controller.act('publish', controller.state)
+
+      expect(controller.state.shown).toBe(shown)
+    })
+
+    it('已经成功但响应丢失_先没确认成功、联网后认出来：同样告诉作者', async () => {
+      start(CASES.publish.from)
+      publish.mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValueOnce(failed(NETWORK))
+      await controller.act('publish', controller.state)
+      expect(controller.state.shown).toBeUndefined()
+      get.mockResolvedValue(answer(CASES.publish.wanted))
+      window.dispatchEvent(new Event('online'))
+      await pass(0)
+
+      expect(controller.state).toMatchObject({ shown: 'published', action: undefined })
+    })
+
+    it('已经成功但响应丢失_认出来之前又改过：读者看到的不是现在的内容，不说', async () => {
+      start(CASES.publish.from)
+      publish.mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValueOnce(failed(NETWORK))
+      await controller.act('publish', controller.state)
+      get.mockResolvedValue(answer(CASES.publish.wanted))
+      controller.edit(written('接着写'))
+      await pass(3000)
+
+      expect(controller.state).toMatchObject({ phase: 'saved', action: undefined })
+      expect(controller.state.shown).toBeUndefined()
+    })
+  })
+
   it.each(['publish', 'unpublish'] as const)('%s_先保存再用新版本号做', async (kind) => {
     start(CASES[kind].from)
     save.mockResolvedValue(answer(post(4, written('改过'), { status: CASES[kind].from.status })))

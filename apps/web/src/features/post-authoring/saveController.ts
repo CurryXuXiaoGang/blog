@@ -33,6 +33,8 @@ export type SaveState = {
   unconfirmed: boolean
   /** The last action that was not done, or not known to be. */
   action?: ActionFailure
+  /** Readers see just what the inputs hold since the last click: for the first time, or anew. */
+  shown?: 'published' | 'updated' | undefined
   /** The draft is being deleted, or was: nothing may be typed and nothing is saved. */
   deleting: boolean
   /** Deleted elsewhere. What is here waits for the author: saved as a new draft, or dropped. */
@@ -171,6 +173,7 @@ export function createSaveController(options: Options): SaveController {
   /** The action not known to be done, the post before it and what the inputs held (design D20). */
   let unconfirmed: { kind: ActionKind; before: AdminPost; typed: PostFields } | null = null
   let action: ActionFailure | undefined
+  let shown: SaveState['shown']
   /** What the inputs held before a discard found done replaced it, and the post since then. */
   let replaced: { typed: PostFields; by: AdminPost } | null = null
   /** The author agreed to publish or take offline what is here: a discard found done keeps it. */
@@ -238,6 +241,7 @@ export function createSaveController(options: Options): SaveController {
       refreshed,
       unconfirmed: unconfirmed !== null,
       action,
+      shown,
       deleting,
       gone,
     }
@@ -260,6 +264,12 @@ export function createSaveController(options: Options): SaveController {
     return done
   }
 
+  /** Tells the author that readers have it, unless what is here has changed since. */
+  function announce(kind: ActionKind, latest: AdminPost, before: AdminPost['status']) {
+    const current = kind === 'publish' && same(fields, latest)
+    shown = current ? (before === 'published' ? 'updated' : 'published') : undefined
+  }
+
   function accept(answer: AdminPost) {
     post = answer
     stored = pick(answer)
@@ -275,6 +285,7 @@ export function createSaveController(options: Options): SaveController {
     unanswered = null
     unconfirmed = null
     action = undefined
+    shown = undefined
     behind = false
     if (same(theirs, fields)) {
       accept(theirs)
@@ -300,6 +311,7 @@ export function createSaveController(options: Options): SaveController {
     unconfirmed = null
     behind = false
     action = undefined
+    shown = undefined
     refreshed = false
     clearTimers()
   }
@@ -323,6 +335,7 @@ export function createSaveController(options: Options): SaveController {
     if (!done) return { next: 'save' }
     unconfirmed = null
     action = undefined
+    announce(kind, latest, before.status)
     if (kind !== 'discard' || composing || !same(fields, typed)) return { next: 'save' }
     if (keeping) {
       shifted = true
@@ -621,6 +634,7 @@ export function createSaveController(options: Options): SaveController {
       }
     }
     action = undefined
+    shown = undefined
     refreshed = false
     shifted = false
     keeping = kind !== 'discard'
@@ -632,6 +646,7 @@ export function createSaveController(options: Options): SaveController {
       saved = request(true)
     }
     const result = await enqueue(() => actNow(kind, saved, seen))
+    if (result.ok) announce(kind, result.data, seen.post?.status ?? 'draft')
     holding = false
     keeping = false
     resume()
@@ -758,6 +773,7 @@ export function createSaveController(options: Options): SaveController {
     edit(next) {
       if (same(next, fields)) return
       fields = next
+      shown = undefined
       refreshed = false
       paused = false
       if (conflict && same(fields, conflict.theirs)) settle(conflict.theirs)

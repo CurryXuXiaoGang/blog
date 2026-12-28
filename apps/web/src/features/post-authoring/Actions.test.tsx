@@ -246,6 +246,29 @@ describe('发布与更新的确认', () => {
   })
 })
 
+describe('发布成功后告诉作者', () => {
+  it.each([
+    ['published', '已发布，读者现在能看到。'],
+    ['updated', '已更新，读者现在看到的是新内容。'],
+  ] as const)('首次发布、更新并改地址 / %s：写明结果，文章在新标签页打开', (shown, text) => {
+    const { update } = show(saved(DRAFT))
+    // There before it says something, so that screen readers notice.
+    const regions = [...document.querySelectorAll('[aria-live="polite"]')]
+    update({ ...saved(PUBLISHED), shown })
+
+    const link = screen.getByRole('link', { name: '查看文章' })
+    expect(link).toHaveAttribute('href', '/posts/my-post/')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener')
+    expect(regions).toContain(screen.getByText(text).closest('[aria-live="polite"]'))
+    expect(regions).toContain(link.closest('[aria-live="polite"]'))
+
+    update({ ...saved(PUBLISHED), dirty: true })
+    expect(screen.queryByText(text)).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+})
+
 describe('保存状态与错误提示', () => {
   const failing = (
     kind: 'publish' | 'unpublish' | 'discard' | 'remove',

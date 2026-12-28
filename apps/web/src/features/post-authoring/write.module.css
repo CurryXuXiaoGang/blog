@@ -358,6 +358,19 @@
   padding-block: var(--space-4);
 }
 
+/* What readers have now, with a link to it. */
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+/* There all the time, but without a gap of its own while it says nothing. */
+.actions > .result:empty {
+  margin-bottom: calc(-1 * var(--space-2));
+}
+
 /* On a narrow one the main two are in a bar at the bottom, the others below the text. */
 .quiet {
   display: grid;
