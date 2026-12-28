@@ -35,7 +35,9 @@ def _restore_log_level() -> Generator[None]:
     logging.getLogger().setLevel(level)
 
 
-async def test_公开接口不读登录Cookie(postgres_url: str, db_session: AsyncSession) -> None:
+async def test_只在写作接口读取登录Cookie__公开接口不读它(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
     await make_post(
         db_session,
         "hello",
@@ -145,4 +147,4 @@ async def test_各种结果下的日志与数据库(
     for secret in secrets:
         assert secret not in logged
         assert secret not in stored
-        assert all(secret not in r.text for r in responses)
+        assert all(secret not in r.text for r in [*responses, created])

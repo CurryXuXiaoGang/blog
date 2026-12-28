@@ -45,6 +45,10 @@ services:
       DATABASE_URL: postgresql+psycopg://curryxu:curryxu@postgres:5432/curryxu
       APP_ENV: local
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-https://curryxu.com}
+      # empty means there is no author, so the authoring API refuses everyone
+      AUTHOR_ACCOUNT_ID: ${AUTHOR_ACCOUNT_ID:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:

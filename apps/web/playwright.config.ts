@@ -42,5 +42,14 @@ export default defineConfig({
       stdout: 'pipe',
       stderr: 'pipe',
     },
+    // The login service's public key and test tokens; the api container reaches it through
+    // host.docker.internal (scripts/e2e.sh).
+    {
+      command: 'node e2e/fake-auth/server.mjs',
+      url: 'http://127.0.0.1:5175/api/auth/jwks.json',
+      reuseExistingServer: false,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
   ],
 })

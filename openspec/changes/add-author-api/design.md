@@ -192,7 +192,7 @@
 | integration-curryxu「令牌校验」全部、公钥缓存与限频 | 后端单元（自签 RSA、`MockTransport`） |
 | post-authoring 全部；post-content 全部（对外页面部分沿用现有 e2e）；「只在写作接口读取」接口部分；日志与数据库不含令牌和编号；迁移与回填 | 后端集成（真实 PostgreSQL） |
 | 「作者带登录状态看文章」页面部分 | e2e：带 Cookie 与不带比较首页和文章页 |
-| 经站点的 `Origin`、`Cookie`、大请求体 | e2e：api 的 `AUTH_SERVICE_URL` 指向不可达端口；经站点 PUT 10 万汉字：错误 `Origin` 得 403、无 Cookie 得 401、带格式合法的令牌得 503（证明 Cookie 与完整请求体到达，截断会是 400） |
+| 经站点的 `Origin`、`Cookie`、大请求体 | e2e：api 的 `AUTH_SERVICE_URL` 指向 Playwright 起的假公钥接口（`apps/web/e2e/fake-auth/server.mjs`，密钥启动时生成），`AUTHOR_ACCOUNT_ID=e2e-author`。经站点的拒绝响应证明 `Origin`、`Cookie` 到达后端：错误 `Origin` 得 403、无 Cookie 得 401、另一账号的有效令牌得 403 `not_author`（这三条在读请求体之前就返回，不证明请求体）；完整请求体由另一条用例证明：作者建文章、保存 10 万汉字正文、读回逐字相同。「取不到公钥返回 503」由后端集成测试覆盖。（协调者决定，2026-12-28，见待办 79） |
 | 未配置时发布成功；部署输出不含编号 | 部署脚本测试（假 aws）与模板断言；线上人工核对 |
 | 接口契约 | `make api-contract` |
 
