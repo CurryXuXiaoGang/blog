@@ -1,0 +1,255 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AdminFailure } from '@/lib/admin-api'
+import type { AdminPost } from '@/lib/api-client'
+import Actions from './Actions'
+import { BLANK, type SaveController, type SaveState } from './saveController'
+
+const flush = vi.fn<SaveController['flush']>()
+const perform = vi.fn<SaveController['act']>()
+const controller = { flush, act: perform } as unknown as SaveController
+
+const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文' }
+
+function post(over: Partial<AdminPost> = {}): AdminPost {
+  return {
+    id: '00000000-0000-4000-8000-000000000001',
+    ...FIELDS,
+    status: 'draft',
+    version: 1,
+    hasUnpublishedChanges: false,
+    publicSlug: null,
+    publicUrl: null,
+    readingMinutes: 1,
+    createdAt: '2026-12-20T00:00:00Z',
+    publishedAt: null,
+    publicUpdatedAt: null,
+    savedAt: '2026-12-27T13:30:00Z',
+    ...over,
+  }
+}
+
+const ONLINE = { publicSlug: 'my-post', publishedAt: '2026-12-20T00:00:00Z' }
+const DRAFT = post()
+const PUBLISHED = post({ ...ONLINE, status: 'published' })
+const CHANGED = { ...PUBLISHED, hasUnpublishedChanges: true }
+const OFFLINE = post({ ...ONLINE, status: 'unpublished' })
+
+const saved = (from: AdminPost | null): SaveState => ({
+  phase: from ? 'saved' : 'unsaved',
+  dirty: false,
+  post: from,
+  fields: from ? FIELDS : BLANK,
+  baseVersion: from?.version ?? null,
+  unconfirmed: false,
+})
+
+function show(state: SaveState, blocked = false) {
+  const ui = (now: SaveState) => (
+    <Actions
+      controller={controller}
+      state={now}
+      blocked={blocked}
+      backupFailed={false}
+      authUrl="https://curryxu.com"
+    />
+  )
+  const view = render(ui(state))
+  return { update: (now: SaveState) => view.rerender(ui(now)) }
+}
+
+const names = () => screen.getAllByRole('button').map((button) => button.textContent)
+const button = (name: string) => screen.getByRole('button', { name })
+const click = (name: string) => fireEvent.click(button(name))
+const dialog = () => screen.getByRole('dialog')
+const answer = async (name: string) => {
+  fireEvent.click(within(dialog()).getByRole('button', { name }))
+  await act(async () => {})
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  perform.mockResolvedValue({ ok: true, data: PUBLISHED })
+})
+
+describe('按文章状态提供操作', () => {
+  it.each([
+    ['新文章', null, ['发布', '保存草稿']],
+    ['草稿', DRAFT, ['发布', '保存草稿']],
+    ['已发布', CHANGED, ['更新', '保存修改', '放弃修改', '下线']],
+    ['已下线', OFFLINE, ['发布', '保存修改', '放弃修改']],
+  ])('按文章状态提供操作 / %s', (_, from, expected) => {
+    show(saved(from))
+
+    expect(names().filter((name) => name !== '删除草稿')).toEqual(expected)
+  })
+
+  it.each([
+    ['已发布', PUBLISHED, ['更新', '放弃修改']],
+    ['已下线', OFFLINE, ['放弃修改']],
+  ])('没有修改时 / %s：不可用并说明原因', (_, from, expected) => {
+    show(saved(from))
+
+    for (const name of expected) {
+      expect(button(name)).toBeDisabled()
+      expect(button(name)).toHaveAccessibleDescription('没有未更新的修改')
+    }
+    expect(screen.getAllByRole('button').filter((each) => each.matches(':disabled'))).toHaveLength(
+      expected.length,
+    )
+  })
+
+  it.each([
+    ['服务器上有未发布的修改', CHANGED, false],
+    ['本机有没存的修改', PUBLISHED, true],
+  ])('按文章状态提供操作 / %s：可用，不写原因', (_, from, dirty) => {
+    show({ ...saved(from), dirty })
+
+    expect(button('更新')).toBeEnabled()
+    expect(button('放弃修改')).toBeEnabled()
+    expect(screen.queryByText('没有未更新的修改')).toBeNull()
+  })
+
+  it('按文章状态提供操作 / 还没选恢复或丢弃时都不可用', () => {
+    show(saved(CHANGED), true)
+
+    for (const each of screen.getAllByRole('button')) expect(each).toBeDisabled()
+  })
+})
+
+describe('发布与更新的确认', () => {
+  it('发布与更新的确认 / 新文章四项全空：不问也不调接口，提示先写内容', () => {
+    const { update } = show(saved(null))
+    click('发布')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('先写点内容再发布')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(perform).not.toHaveBeenCalled()
+    expect(flush).not.toHaveBeenCalled()
+
+    update({ ...saved(null), dirty: true, fields: FIELDS })
+    expect(screen.queryByRole('alert')).toBeNull()
+    click('发布')
+    expect(dialog()).toBeInTheDocument()
+  })
+
+  it.each([
+    ['发布', 'publish', DRAFT, '发布这篇文章？', '先不发布'],
+    ['更新', 'publish', CHANGED, '更新给读者看？', '先不更新'],
+    ['下线', 'unpublish', PUBLISHED, '下线这篇文章？', '先不下线'],
+    ['放弃修改', 'discard', CHANGED, '放弃修改？', '先不放弃'],
+  ] as const)(
+    '发布与更新的确认、下线与放弃修改的确认 / %s：确认后才做，取消不发请求',
+    async (name, kind, from, title, cancel) => {
+      show(saved(from))
+      click(name)
+      expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument()
+      await answer(cancel)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(perform).not.toHaveBeenCalled()
+
+      click(name)
+      await answer(name)
+
+      expect(perform.mock.calls).toEqual([[kind]])
+      expect(flush).not.toHaveBeenCalled()
+      expect(screen.queryByRole('dialog')).toBeNull()
+    },
+  )
+
+  it('发布与更新的确认 / 请求中确认框留着且按钮不可用，结束才关', async () => {
+    let finish!: (result: { ok: true; data: AdminPost }) => void
+    perform.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const { update } = show(saved(DRAFT))
+    click('发布')
+    await answer('发布')
+    for (const each of within(dialog()).getAllByRole('button')) expect(each).toBeDisabled()
+
+    // The answer changes the post before the action is over; the question stays as asked.
+    update(saved(PUBLISHED))
+    expect(dialog()).toHaveTextContent('发布这篇文章？')
+    await act(async () => finish({ ok: true, data: PUBLISHED }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('保存状态与错误提示', () => {
+  const failing = (
+    kind: 'publish' | 'unpublish' | 'discard',
+    failure: AdminFailure,
+    unsure = false,
+    from: AdminPost = DRAFT,
+  ): SaveState => ({
+    ...saved(from),
+    unconfirmed: unsure,
+    action: { kind, failure, unsure, fields: FIELDS },
+  })
+
+  it('字段不合格时发布 / 列出原因；改过的那一项不再列', () => {
+    const state = failing('publish', {
+      kind: 'validation',
+      errors: [
+        { field: 'summary', code: 'required', message: '请填写摘要' },
+        { field: 'slug', code: 'invalid_format', message: '格式不对' },
+      ],
+    })
+    const { update } = show(state)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '发布失败：有内容不符合要求，改好后再点“发布”。',
+    )
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '摘要：请填写摘要',
+      '地址：格式不对',
+    ])
+
+    update({ ...state, fields: { ...FIELDS, summary: '写了' } })
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      '地址：格式不对',
+    ])
+    update({ ...state, fields: { ...FIELDS, summary: '写了', slug: 'ok' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['network', { kind: 'network' }],
+    ['500', { kind: 'server', status: 500 }],
+  ] as const)('读不到最新状态 / %s：没确认成功，请重试', (_, failure) => {
+    show(failing('unpublish', failure, true, PUBLISHED))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/^没确认成功，请重试。$/)
+  })
+
+  it('读不到最新状态 / 读取时需要登录：两件事都说', () => {
+    show(failing('unpublish', { kind: 'login_required' }, true, PUBLISHED))
+
+    expect(screen.getByText('没确认成功，请重试。')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '去登录' })).toBeInTheDocument()
+  })
+
+  it('发布、下线与放弃的响应丢失_没确认成功后再点须再确认', async () => {
+    show(failing('publish', { kind: 'network' }, true))
+    click('发布')
+
+    expect(dialog()).toHaveTextContent('发布这篇文章？')
+    expect(perform).not.toHaveBeenCalled()
+    await answer('发布')
+    expect(perform).toHaveBeenCalledTimes(1)
+  })
+
+  it('保存状态与错误提示 / 身份暂时无法确认：点「重试」先再问一次', async () => {
+    show(failing('unpublish', { kind: 'auth_unavailable' }, false, PUBLISHED))
+    click('重试')
+
+    expect(dialog()).toHaveTextContent('下线这篇文章？')
+    expect(perform).not.toHaveBeenCalled()
+  })
+
+  it('保存状态与错误提示 / 其他失败：说明哪个操作失败与下一步', () => {
+    show(failing('publish', { kind: 'server', status: 403 }, false, CHANGED))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '更新失败：服务器出了问题。内容还在，请稍后点“更新”。',
+    )
+  })
+})

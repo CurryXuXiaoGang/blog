@@ -131,6 +131,7 @@ describe('未保存内容的本机备份：何时写与删', () => {
       post: null,
       baseVersion: 1,
       fields: written(''),
+      unconfirmed: false,
       ...over,
     }
     keeper = keepBackup({ id: ID, read: () => state, onAvailable })

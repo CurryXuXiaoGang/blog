@@ -186,6 +186,13 @@
   cursor: default;
 }
 
+.primary:disabled {
+  color: var(--muted);
+  background-color: var(--border);
+  border-color: var(--border);
+  cursor: default;
+}
+
 .button:not(:disabled):hover {
   background-color: var(--surface-warm);
 }
@@ -197,11 +204,11 @@
   font-weight: 600;
 }
 
-.primary:hover {
+.primary:not(:disabled):hover {
   background-color: var(--accent-hover);
 }
 
-.primary:active {
+.primary:not(:disabled):active {
   background-color: var(--accent-active);
 }
 
@@ -298,4 +305,44 @@
 .reasons {
   margin: var(--space-1) 0 0;
   padding-inline-start: var(--space-5);
+}
+
+/* Asking first. */
+.dialog {
+  width: calc(100% - 2 * var(--space-4));
+  max-width: calc(1.5 * var(--aside-width));
+  margin: auto;
+  padding: var(--space-4);
+  color: var(--fg);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.dialog::backdrop {
+  background-color: color-mix(in srgb, var(--fg) 28%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .dialog::backdrop {
+    background-color: color-mix(in srgb, var(--bg) 60%, transparent);
+  }
+}
+
+.dialogTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: round(calc(var(--leading-snug) * 1em), 1px);
+}
+
+.consequences {
+  margin: var(--space-2) 0;
+  padding-inline-start: var(--space-5);
+  color: var(--fg-2);
+}
+
+.answers {
+  justify-content: flex-end;
+  margin-top: var(--space-3);
 }

@@ -29,35 +29,37 @@ export const FIELD_LABELS: Record<string, string> = {
   bodyMarkdown: '正文',
 }
 
-function reason(failure: AdminFailure, saveLabel: string): string {
+function reason(failure: AdminFailure, button: string, saving: boolean): string {
   switch (failure.kind) {
     case 'network':
-      return `网络断开了。内容还在，联网后点“${saveLabel}”。`
+      return `网络断开了。内容还在，联网后点“${button}”。`
     case 'validation':
-      return '有内容不符合要求，改好后会再次保存。'
+      return `有内容不符合要求，改好后${saving ? '会再次保存' : `再点“${button}”`}。`
     case 'too_large':
-      return `内容太多，存不下。删掉一些后点“${saveLabel}”。`
+      return `内容太多，存不下。删掉一些后点“${button}”。`
     case 'conflict':
       return '内容已在别处改过。请选“用本机内容覆盖”或“改用别处的版本”。'
     case 'not_found':
     case 'deleted':
       return '这篇草稿已经删除。这里的内容还在，请先复制下来。'
     case 'id_in_use':
-      return `这篇文章的编号已被占用。内容还在，请再点一次“${saveLabel}”。`
+      return `这篇文章的编号已被占用。内容还在，请再点一次“${button}”。`
     default:
-      return `服务器出了问题。内容还在，请稍后点“${saveLabel}”。`
+      return `服务器出了问题。内容还在，请稍后点“${button}”。`
   }
 }
 
 type FailureProps = {
   failure: AdminFailure
-  saveLabel: string
+  /** What failed, unless it was saving. */
+  what?: string
+  button: string
   authUrl: string
   onRetry(): void
 }
 
-/** Why a save failed and what to do next, shown by the button. */
-export function SaveFailure({ failure, saveLabel, authUrl, onRetry }: FailureProps) {
+/** Why a save or an action failed and what to do next, shown by the button. */
+export function SaveFailure({ failure, what, button, authUrl, onRetry }: FailureProps) {
   if (isIdentityFailure(failure)) {
     return (
       <div role="alert">
@@ -68,7 +70,9 @@ export function SaveFailure({ failure, saveLabel, authUrl, onRetry }: FailurePro
   return (
     // A conflict is announced by its panel.
     <div role={failure.kind === 'conflict' ? undefined : 'alert'} className={styles.failure}>
-      <p className={styles.text}>保存失败：{reason(failure, saveLabel)}</p>
+      <p className={styles.text}>
+        {what ?? '保存'}失败：{reason(failure, button, !what)}
+      </p>
       {failure.kind === 'validation' && failure.errors.length > 0 && (
         <ul className={styles.reasons}>
           {failure.errors.map(({ field, message }) => (

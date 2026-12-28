@@ -5,7 +5,14 @@ import type { AdminPost } from '@/lib/api-client'
 import { readBackup, writeBackup, type Backup } from './backup'
 import Editor from './Editor'
 
-const api = { get: vi.fn(), create: vi.fn(), save: vi.fn() }
+const api = {
+  get: vi.fn(),
+  create: vi.fn(),
+  save: vi.fn(),
+  publish: vi.fn(),
+  unpublish: vi.fn(),
+  discard: vi.fn(),
+}
 
 vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
 
@@ -302,6 +309,94 @@ describe('按文章状态提供操作', () => {
     await open(ID)
 
     expect(status()).toHaveTextContent('修改已保存 21:30')
+  })
+
+  it('已发布文章保存后读者看不到 / 有没更新的修改才提示读者看到的是旧内容', async () => {
+    const tip = '读者现在看到的还是旧内容。点“更新”后才会换成这里的内容。'
+    api.get.mockResolvedValue(found(post({ status: 'published', publicSlug: 'my-post' })))
+    await open(ID)
+    expect(screen.queryByText(tip)).toBeNull()
+
+    type('标题', '新')
+
+    expect(screen.getByText(tip)).toBeInTheDocument()
+  })
+
+  it('按文章状态提供操作 / 草稿与已下线文章不提示旧内容', async () => {
+    api.get.mockResolvedValue(found(post({ status: 'unpublished', hasUnpublishedChanges: true })))
+    await open(ID)
+
+    expect(screen.queryByText(/旧内容/)).toBeNull()
+  })
+
+  it('更新并改地址 / 地址下写现在的地址与更新后会怎样', async () => {
+    api.get.mockResolvedValue(found(post({ status: 'published', publicSlug: 'my-post' })))
+    await open(ID)
+    type('地址', ' my-post ')
+    expect(field('地址')).toHaveAccessibleDescription(/只用小写字母、数字和连字符/)
+
+    type('地址', 'my-new-address')
+
+    expect(field('地址')).toHaveAccessibleDescription(
+      '现在的地址是 /posts/my-post/。点“更新”后换成新地址，旧地址自动跳过来。',
+    )
+  })
+})
+
+describe('发布、下线与放弃', () => {
+  const agree = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }))
+    await pass(0)
+  }
+
+  it('首次发布 / 确认后换成已发布的样子', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.publish.mockResolvedValue(found(post({ status: 'published', version: 2 })))
+    await open(ID)
+    await agree('发布')
+
+    expect(api.publish.mock.calls).toEqual([[ID, 1]])
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('修改已发布的文章')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('字段不合格时发布 / 同时标在输入框上，改过的不再标', async () => {
+    api.get.mockResolvedValue(found(post({ summary: '' })))
+    api.publish.mockResolvedValue(
+      failed({
+        kind: 'validation',
+        errors: [
+          { field: 'summary', code: 'required', message: '请填写摘要' },
+          { field: 'slug', code: 'invalid_format', message: '格式不对' },
+        ],
+      }),
+    )
+    await open(ID)
+    await agree('发布')
+
+    expect(field('摘要')).toHaveAttribute('aria-invalid', 'true')
+    expect(field('摘要')).toHaveAccessibleDescription('请填写摘要')
+    expect(field('地址')).toHaveAttribute('aria-invalid', 'true')
+    type('摘要', '写了')
+    expect(field('摘要')).not.toHaveAttribute('aria-invalid')
+    expect(field('地址')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('放弃修改 / 输入框回到线上内容，本机备份删掉，离开不再问', async () => {
+    const online = { status: 'published', publicSlug: 'my-post' } as const
+    api.get.mockResolvedValue(found(post({ ...online, hasUnpublishedChanges: true })))
+    api.discard.mockResolvedValue(found(post({ ...online, title: '线上', version: 2 })))
+    await open(ID)
+    type('标题', '没存的')
+    await pass(1000)
+    expect(readBackup(ID)).toMatchObject({ title: '没存的' })
+    await agree('放弃修改')
+    await pass(60_000)
+
+    expect(field('标题')).toHaveValue('线上')
+    expect(localStorage.length).toBe(0)
+    expect(api.save).not.toHaveBeenCalled()
   })
 })
 

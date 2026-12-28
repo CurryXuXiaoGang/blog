@@ -2,8 +2,8 @@
  * Saves one post: when to, in which order and with which version (design D4, D5). It never changes
  * what the author typed; answers only bring the version and the status.
  */
-import type { AdminApi, AdminFailure, PostFields } from '@/lib/admin-api'
-import type { AdminPost } from '@/lib/api-client'
+import type { AdminApi, AdminFailure, AdminResult, PostFields } from '@/lib/admin-api'
+import type { AdminPost, FieldError } from '@/lib/api-client'
 import type { Backup } from './backup'
 
 const IDLE_MS = 3000
@@ -25,10 +25,37 @@ export type SaveState = {
   conflict?: { theirs: AdminPost }
   /** The inputs now hold a version changed elsewhere; there was nothing unsaved to choose about. */
   refreshed?: boolean
+  /**
+   * An action may or may not have been done. Until that is known, every write reads the post
+   * first; the action itself is never sent again without the author (design D20).
+   */
+  unconfirmed: boolean
+  /** The last action that was not done, or not known to be. */
+  action?: ActionFailure
+}
+
+export type ActionKind = 'publish' | 'unpublish' | 'discard'
+
+export type ActionFailure = {
+  kind: ActionKind
+  failure: AdminFailure
+  /** It may have been done all the same. */
+  unsure: boolean
+  /** What the inputs held then: a reason about a field no longer counts once it was changed. */
+  fields: PostFields
+}
+
+/** What the server refused about the fields, without those changed since. */
+export function actionErrors({ action, fields }: SaveState): FieldError[] {
+  if (action?.failure.kind !== 'validation') return []
+  return action.failure.errors.filter(({ field }) => {
+    const name = field as keyof PostFields
+    return fields[name] === action.fields[name]
+  })
 }
 
 type Options = {
-  api: Pick<AdminApi, 'create' | 'save' | 'get'>
+  api: Pick<AdminApi, 'create' | 'save' | 'get' | ActionKind>
   id: string
   post: AdminPost | null
   newId: () => string
@@ -53,6 +80,11 @@ export type SaveController = {
   resolveMine(): Promise<boolean>
   /** In a conflict: puts the version changed elsewhere into the inputs. */
   resolveTheirs(): void
+  /**
+   * Publishes, takes offline or discards, after the author agreed to it. The first two save what
+   * the inputs hold now; discarding drops what is not sent yet. A second call joins the first.
+   */
+  act(kind: ActionKind): Promise<AdminResult<AdminPost>>
   dispose(): void
 }
 
@@ -80,12 +112,28 @@ export const same = (a: PostFields, b: PostFields) =>
   a.slug === b.slug &&
   a.bodyMarkdown === b.bodyMarkdown
 
-/** Creating is the whole write, for better or worse, or what was sent still has to be saved over it. */
-type Added = { next: 'save' } | { next: 'nothing'; failure?: AdminFailure | undefined }
+/** The write is over, for better or worse, or what was sent still has to be saved. */
+type Step = { next: 'save' } | { next: 'nothing'; failure?: AdminFailure | undefined }
 
 /** Whether the write may have been done all the same. */
 const unknownOutcome = (failure: AdminFailure) =>
   failure.kind === 'network' || (failure.kind === 'server' && failure.status >= 500)
+
+/** Whether the post is as the action leaves it; what it holds is for the caller to compare. */
+function isDone(kind: ActionKind, latest: AdminPost, before: AdminPost): boolean {
+  if (kind === 'unpublish') return latest.status === 'unpublished'
+  if (latest.hasUnpublishedChanges) return false
+  if (kind === 'publish') return latest.status === 'published'
+  // Published anew elsewhere, it has no unpublished changes either.
+  return latest.publicUpdatedAt === before.publicUpdatedAt
+}
+
+const conflictWith = ({ version, savedAt, status }: AdminPost): AdminFailure => ({
+  kind: 'conflict',
+  version,
+  savedAt,
+  status,
+})
 
 export function createSaveController(options: Options): SaveController {
   const { api, newId, onIdChange, onChange } = options
@@ -100,6 +148,12 @@ export function createSaveController(options: Options): SaveController {
   let unanswered: { fields: PostFields; version: number } | null = null
   /** Changed elsewhere, but what is there could not be read yet: read before writing anything. */
   let behind = false
+  /** The action not known to be done, the post before it and what the inputs held (design D20). */
+  let unconfirmed: { kind: ActionKind; before: AdminPost; typed: PostFields } | null = null
+  let action: ActionFailure | undefined
+  let acting: Promise<AdminResult<AdminPost>> | null = null
+  /** While set, saves are dropped: what is not sent yet is about to be thrown away. */
+  let holding = false
   /** Sent with the next save. Restored content keeps the version it grew from, older or not. */
   let baseVersion = post?.version ?? null
 
@@ -133,7 +187,18 @@ export function createSaveController(options: Options): SaveController {
     const dirty = isDirty()
     const settled = dirty || !post ? 'unsaved' : 'saved'
     const phase = writing ? 'saving' : failure ? 'failed' : settled
-    return { phase, dirty, post, fields, baseVersion, failure, conflict, refreshed }
+    return {
+      phase,
+      dirty,
+      post,
+      fields,
+      baseVersion,
+      failure,
+      conflict,
+      refreshed,
+      unconfirmed: unconfirmed !== null,
+      action,
+    }
   }
 
   function emit() {
@@ -157,6 +222,7 @@ export function createSaveController(options: Options): SaveController {
     post = answer
     stored = pick(answer)
     baseVersion = answer.version
+    behind = false
   }
 
   /**
@@ -165,13 +231,13 @@ export function createSaveController(options: Options): SaveController {
    */
   function clash(theirs: AdminPost): AdminFailure | undefined {
     unanswered = null
+    unconfirmed = null
+    action = undefined
     behind = false
     if (same(theirs, fields)) {
       accept(theirs)
       return undefined
     }
-    const { version, savedAt, status } = theirs
-    const failure: AdminFailure = { kind: 'conflict', version, savedAt, status }
     if (!stored || !same(fields, stored)) conflict = { theirs }
     // An input method at work must not have the text changed under it.
     else if (composing) behind = true
@@ -180,12 +246,52 @@ export function createSaveController(options: Options): SaveController {
       fields = pick(theirs)
       refreshed = true
     }
-    return failure
+    return conflictWith(theirs)
+  }
+
+  /** Takes over what was read when the change is this page's own, made without an answer. */
+  function recognise(latest: AdminPost): Step | null {
+    if (unanswered && same(latest, unanswered.fields)) {
+      accept(latest)
+      return { next: 'save' }
+    }
+    if (unanswered?.version === latest.version) {
+      // Not there, but it may still arrive, so what is stored stays open.
+      post = latest
+      return { next: 'save' }
+    }
+    if (!unconfirmed) return null
+    const { kind, before, typed } = unconfirmed
+    const done = isDone(kind, latest, before)
+    if (!same(latest, before) && !(kind === 'discard' && done)) return null
+    accept(latest)
+    if (!done) return { next: 'save' }
+    unconfirmed = null
+    action = undefined
+    if (kind !== 'discard' || composing || !same(fields, typed)) return { next: 'save' }
+    fields = pick(latest)
+    return { next: 'nothing' }
+  }
+
+  /** Reads the post when what is on the server is in doubt, before anything is written. */
+  async function catchUp(): Promise<Step> {
+    if (!unanswered && !behind && !unconfirmed) return { next: 'save' }
+    const latest = await api.get(id)
+    if (!latest.ok) return { next: 'nothing', failure: latest.failure }
+    const own = recognise(latest.data)
+    if (own) return own
+    if (!unanswered && latest.data.version === baseVersion) {
+      // The inputs were brought back to this version since the save that was refused.
+      behind = false
+      post = latest.data
+      return { next: 'save' }
+    }
+    return { next: 'nothing', failure: clash(latest.data) }
   }
 
   /** Creates the post, or finds it created by an earlier attempt. */
-  async function add(sent: PostFields): Promise<Added> {
-    const end = (failure?: AdminFailure): Added => ({ next: 'nothing', failure })
+  async function add(sent: PostFields): Promise<Step> {
+    const end = (failure?: AdminFailure): Step => ({ next: 'nothing', failure })
     if (same(sent, BLANK)) {
       // Emptied after a creation without an answer. Whether there is a post to empty has to be
       // read: creating it again could make an empty one.
@@ -222,21 +328,9 @@ export function createSaveController(options: Options): SaveController {
     if (!post) {
       const added = await add(sent)
       if (added.next === 'nothing') return added.failure
-    } else if (unanswered || behind) {
-      const latest = await api.get(id)
-      if (!latest.ok) return latest.failure
-      if (unanswered && same(latest.data, unanswered.fields)) {
-        accept(latest.data)
-      } else if (latest.data.version === unanswered?.version) {
-        // Not there, but it may still arrive, so what is stored stays open.
-        post = latest.data
-      } else if (!unanswered && latest.data.version === baseVersion) {
-        // The inputs were brought back to this version since the save that was refused.
-        behind = false
-        post = latest.data
-      } else {
-        return clash(latest.data)
-      }
+    } else {
+      const ready = await catchUp()
+      if (ready.next === 'nothing') return ready.failure
       if (stored && same(stored, sent)) {
         unanswered = null
         return undefined
@@ -244,18 +338,20 @@ export function createSaveController(options: Options): SaveController {
     }
 
     let result = await api.save(id, baseVersion!, sent)
-    if (!result.ok && result.failure.kind === 'conflict' && unanswered) {
+    if (!result.ok && result.failure.kind === 'conflict' && (unanswered || unconfirmed)) {
       // It arrived late, after the reading above. Compared only this once more.
       const latest = await api.get(id)
       if (!latest.ok) return latest.failure
-      if (!same(latest.data, unanswered.fields)) return clash(latest.data)
+      const own = recognise(latest.data)
+      if (!own) return clash(latest.data)
       unanswered = null
-      accept(latest.data)
-      if (same(latest.data, sent)) return undefined
+      if (own.next === 'nothing' || same(latest.data, sent)) return undefined
       result = await api.save(id, latest.data.version, sent)
     }
     if (result.ok) {
       unanswered = null
+      // With a newer version on the server, the action can no longer arrive.
+      if (result.data.version !== baseVersion) unconfirmed = null
       accept(result.data)
       return undefined
     }
@@ -275,19 +371,20 @@ export function createSaveController(options: Options): SaveController {
   function settle(theirs: AdminPost) {
     conflict = undefined
     failure = undefined
+    action = undefined
     accept(theirs)
   }
 
   async function saveNow(): Promise<boolean> {
     const { byHand, done } = waiting!
     waiting = null
-    if (disposed || conflict || (stopped() && !byHand)) return false
+    if (disposed || holding || conflict || (stopped() && !byHand)) return false
     if (composing) {
       overdue = { byHand: byHand || overdue?.byHand === true }
       return false
     }
     clearTimers()
-    if (!isDirty()) return post !== null
+    if (!isDirty() && !unconfirmed) return post !== null
     failure = undefined
     refreshed = false
     writing = { fields, done }
@@ -296,6 +393,10 @@ export function createSaveController(options: Options): SaveController {
     failure = await write(fields)
     writing = null
     const saved = !failure && post !== null
+    // The action failed on who was asking or on the server, and neither is in the way any more.
+    if (saved && action && !action.unsure && action.failure.kind !== 'validation') {
+      action = undefined
+    }
     // What was refused may be gone from the inputs by now.
     if (!isDirty() && !stopped()) failure = undefined
     emit()
@@ -328,7 +429,113 @@ export function createSaveController(options: Options): SaveController {
   function retryOnline() {
     const kind = failure?.kind
     const unread = kind === 'server' && (unanswered !== null || behind)
-    if (kind === 'network' || kind === 'auth_unavailable' || unread) autosave()
+    if (kind === 'network' || kind === 'auth_unavailable' || unread || unconfirmed) autosave()
+  }
+
+  /** Ends an action that was not done, or not known to be. */
+  function giveUp(kind: ActionKind, failure: AdminFailure, unsure: boolean) {
+    // Without a conflict to settle, the inputs only followed; `refreshed` says so already.
+    if (failure.kind !== 'conflict' || conflict || unsure)
+      action = { kind, failure, unsure, fields }
+    return { ok: false, failure } as const
+  }
+
+  /** The post is not what the author agreed to act on, so the action needs their word again. */
+  function askAgain(kind: ActionKind, latest: AdminPost) {
+    if (!conflict) refreshed = true
+    return giveUp(kind, conflictWith(latest), false)
+  }
+
+  function succeed(kind: ActionKind, latest: AdminPost, typed: PostFields) {
+    failure = undefined
+    action = undefined
+    unconfirmed = null
+    accept(latest)
+    // A save without an answer may still arrive, unless the version has moved on.
+    if (unanswered && latest.version !== unanswered.version) unanswered = null
+    if (kind === 'discard' && !composing && same(fields, typed)) fields = pick(latest)
+    return { ok: true, data: latest } as const
+  }
+
+  async function actNow(
+    kind: ActionKind,
+    saved: Promise<boolean> | null,
+    typed: PostFields,
+  ): Promise<AdminResult<AdminPost>> {
+    // That save was queued before this job, so waiting for it cannot hang.
+    const ready = saved === null || (await saved)
+    if (!ready || disposed || conflict || !post) {
+      const refused = failure ?? (post && conflictWith(post))
+      return { ok: false, failure: refused ?? { kind: 'validation', errors: [] } }
+    }
+    const doubtful = unconfirmed !== null
+    const known = await catchUp()
+    if (known.next === 'nothing' && known.failure) {
+      return giveUp(kind, known.failure, doubtful || unknownOutcome(known.failure))
+    }
+    if (baseVersion !== post.version) {
+      // Restored content grew from an older version; the author has not seen the newer one.
+      clash(post)
+      return askAgain(kind, post)
+    }
+    const before = post
+    if (doubtful && isDone(kind, before, before)) return succeed(kind, before, typed)
+    // Readers get exactly what the author saw when agreeing.
+    if (kind === 'publish' && !same(before, typed)) return askAgain(kind, before)
+
+    let lost = false
+    for (let again = false; ; again = true) {
+      if (disposed) return giveUp(kind, { kind: 'network' }, lost)
+      const result = await api[kind](id, baseVersion)
+      if (result.ok) return succeed(kind, result.data, typed)
+      const refused = result.failure
+      if (unknownOutcome(refused)) {
+        lost = true
+        unconfirmed = { kind, before, typed }
+      } else if (refused.kind !== 'conflict') {
+        return giveUp(kind, refused, false)
+      }
+
+      const latest = await api.get(id)
+      if (!latest.ok) {
+        behind = true
+        return giveUp(kind, latest.failure, lost || unknownOutcome(latest.failure))
+      }
+      const own =
+        same(latest.data, before) || (unanswered !== null && same(latest.data, unanswered.fields))
+      if (isDone(kind, latest.data, before) && (own || kind === 'discard')) {
+        return succeed(kind, latest.data, typed)
+      }
+      if (!own) {
+        clash(latest.data)
+        return askAgain(kind, latest.data)
+      }
+      accept(latest.data)
+      // Changed elsewhere, if not in what it holds.
+      if (!lost) return askAgain(kind, latest.data)
+      if (again) return giveUp(kind, refused, true)
+    }
+  }
+
+  async function perform(kind: ActionKind): Promise<AdminResult<AdminPost>> {
+    action = undefined
+    refreshed = false
+    const typed = fields
+    let saved: Promise<boolean> | null = null
+    if (kind === 'discard') {
+      clearTimers()
+      holding = true
+    } else if (isDirty() || !post) {
+      saved = request(true)
+    }
+    const result = await enqueue(() => actNow(kind, saved, typed))
+    holding = false
+    // In doubt or refused for who is asking: left to the next change, `online` or click.
+    const refused = read().action
+    const wait = refused && (refused.unsure || STOPS_AUTOSAVE.has(refused.failure.kind))
+    if (isDirty() && !wait) schedule()
+    emit()
+    return result
   }
 
   function online() {
@@ -396,6 +603,13 @@ export function createSaveController(options: Options): SaveController {
       fields = pick(theirs)
       clearTimers()
       emit()
+    },
+    act(kind) {
+      acting ??= perform(kind).finally(() => {
+        acting = null
+      })
+      emit()
+      return acting
     },
     dispose() {
       disposed = true

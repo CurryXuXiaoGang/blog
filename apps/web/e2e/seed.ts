@@ -90,6 +90,14 @@ export function renameSlug(from: string, to: string): void {
   )
 }
 
+/** Lets the author edit the seeded posts, as the migration did for the posts of that time. */
+export function seedWorkingCopies(): void {
+  psql(`
+    INSERT INTO post_working_copies (id, slug, title, summary, body_markdown)
+    SELECT posts.id, slug, title, summary, body_markdown
+    FROM posts JOIN post_slugs ON post_id = posts.id AND is_current;`)
+}
+
 export function clearPosts(): void {
   // TRUNCATE, because the trigger that keeps used slugs rejects DELETE.
   psql('TRUNCATE post_slugs, posts;')

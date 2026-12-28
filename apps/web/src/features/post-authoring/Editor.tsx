@@ -4,19 +4,21 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createAdminApi, type AdminFailure, type PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/dates'
+import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { clearBackup, keepBackup, readBackup, type Backup } from './backup'
 import ConflictPanel from './ConflictPanel'
 import Field from './Field'
 import { installLeaveGuard } from './leaveGuard'
 import {
+  actionErrors,
   BLANK,
   createSaveController,
   same,
   type SaveController,
   type SaveState,
 } from './saveController'
-import SaveStatus, { SaveFailure } from './SaveStatus'
+import SaveStatus from './SaveStatus'
 import styles from './write.module.css'
 
 type View =
@@ -228,11 +230,11 @@ type FormProps = {
 }
 
 function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps) {
-  const { fields, failure, post, conflict, refreshed } = state
-  const status = post?.status ?? 'draft'
-  const saveLabel = status === 'draft' ? '保存草稿' : '保存修改'
-  const errors = failure?.kind === 'validation' ? failure.errors : []
-  const save = () => void controller.flush()
+  const { fields, dirty, failure, post, conflict } = state
+  const published = post?.status === 'published'
+  const errors = [...(failure?.kind === 'validation' ? failure.errors : []), ...actionErrors(state)]
+  const slug = fields.slug.trim()
+  const moving = published && slug && post.publicSlug && slug !== post.publicSlug
 
   const input = (name: keyof PostFields) => ({
     value: fields[name],
@@ -246,7 +248,7 @@ function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps
   return (
     <div className={styles.write}>
       <div className={styles.head}>
-        <h1 className={styles.title}>{status === 'published' ? '修改已发布的文章' : '编辑文章'}</h1>
+        <h1 className={styles.title}>{published ? '修改已发布的文章' : '编辑文章'}</h1>
         <SaveStatus state={state} />
       </div>
       {found && (
@@ -273,6 +275,11 @@ function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps
           onTheirs={controller.resolveTheirs}
         />
       )}
+      {published && (dirty || post.hasUnpublishedChanges) && (
+        <div className={styles.tip}>
+          <p className={styles.text}>读者现在看到的还是旧内容。点“更新”后才会换成这里的内容。</p>
+        </div>
+      )}
       <div className={styles.edit}>
         <div className={styles.fields}>
           <Field label="标题" kind="title" limit={120} {...input('title')} />
@@ -281,37 +288,22 @@ function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps
             label="地址"
             kind="slug"
             limit={200}
-            hint={`blog.curryxu.com/posts/${fields.slug.trim() || '你填的地址'}/ · 只用小写字母、数字和连字符`}
+            hint={
+              moving
+                ? `现在的地址是 /posts/${post.publicSlug}/。点“更新”后换成新地址，旧地址自动跳过来。`
+                : `blog.curryxu.com/posts/${slug || '你填的地址'}/ · 只用小写字母、数字和连字符`
+            }
             {...input('slug')}
           />
           <Field label="正文（Markdown）" kind="body" limit={100_000} {...input('bodyMarkdown')} />
         </div>
-        <div className={`${styles.card} ${styles.actions}`}>
-          {failure && (
-            <SaveFailure failure={failure} saveLabel={saveLabel} authUrl={authUrl} onRetry={save} />
-          )}
-          {refreshed && (
-            <div role="alert" className={styles.failure}>
-              <p className={styles.text}>内容已在别处改过，请确认后再操作。</p>
-            </div>
-          )}
-          <button
-            type="button"
-            className={styles.button}
-            disabled={found !== undefined}
-            onClick={save}
-          >
-            {saveLabel}
-          </button>
-          <div aria-live="polite">
-            <p className={styles.hint}>
-              {status === 'published'
-                ? '自动保存和“保存修改”都不会让读者看到'
-                : '停止打字几秒后会自动保存'}
-            </p>
-            {backupFailed && <p className={`${styles.hint} ${styles.changed}`}>本机备份不可用</p>}
-          </div>
-        </div>
+        <Actions
+          controller={controller}
+          state={state}
+          blocked={found !== undefined}
+          backupFailed={backupFailed}
+          authUrl={authUrl}
+        />
       </div>
     </div>
   )

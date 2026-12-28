@@ -10,13 +10,16 @@ const BLANK: PostFields = { title: '', summary: '', slug: '', bodyMarkdown: '' }
 const create = vi.fn<AdminApi['create']>()
 const save = vi.fn<AdminApi['save']>()
 const get = vi.fn<AdminApi['get']>()
+const publish = vi.fn<AdminApi['publish']>()
+const unpublish = vi.fn<AdminApi['unpublish']>()
+const discard = vi.fn<AdminApi['discard']>()
 const onIdChange = vi.fn()
 const onChange = vi.fn()
 let controller: SaveController
 
 const written = (body: string): PostFields => ({ ...BLANK, bodyMarkdown: body })
 
-function post(version: number, fields: PostFields): AdminPost {
+function post(version: number, fields: PostFields, over: Partial<AdminPost> = {}): AdminPost {
   return {
     id: ID,
     ...fields,
@@ -30,6 +33,7 @@ function post(version: number, fields: PostFields): AdminPost {
     publishedAt: null,
     publicUpdatedAt: null,
     savedAt: '2026-12-27T13:30:00Z',
+    ...over,
   }
 }
 
@@ -48,7 +52,7 @@ const conflict = (version: number) =>
 function start(from: AdminPost | null) {
   get.mockResolvedValue(from ? { ok: true, data: from } : failed({ kind: 'not_found' }))
   controller = createSaveController({
-    api: { create, save, get },
+    api: { create, save, get, publish, unpublish, discard },
     id: ID,
     post: from,
     newId: () => NEXT_ID,
@@ -1140,5 +1144,629 @@ describe('新建重试不产生重复草稿：没收到回音后清空', () => {
     expect(create).toHaveBeenCalledTimes(1)
     expect(save).not.toHaveBeenCalled()
     expect(controller.state).toMatchObject({ phase: 'failed', dirty: true })
+  })
+})
+
+describe('发布、下线与放弃', () => {
+  const ONLINE = {
+    status: 'published',
+    publicSlug: 'a',
+    publishedAt: '2026-12-20T00:00:00Z',
+    publicUpdatedAt: '2026-12-20T00:00:00Z',
+  } as const
+  const NETWORK: AdminFailure = { kind: 'network' }
+  const answer = (data: AdminPost) => ({ ok: true, data }) as const
+  const calls = { publish, unpublish, discard }
+
+  /** For each action: the post before it, and after it was done. */
+  const CASES = {
+    publish: {
+      from: post(3, written('内容')),
+      wanted: post(4, written('内容'), ONLINE),
+    },
+    unpublish: {
+      from: post(3, written('内容'), ONLINE),
+      wanted: post(4, written('内容'), { ...ONLINE, status: 'unpublished' }),
+    },
+    discard: {
+      from: post(3, written('内容'), { ...ONLINE, hasUnpublishedChanges: true }),
+      wanted: post(4, written('线上'), ONLINE),
+    },
+  } as const
+  const KINDS = ['publish', 'unpublish', 'discard'] as const
+
+  it.each(KINDS)('%s_成功后状态与版本号跟着响应', async (kind) => {
+    const { from, wanted } = CASES[kind]
+    start(from)
+    calls[kind].mockResolvedValue(answer(wanted))
+
+    expect(await controller.act(kind)).toEqual({ ok: true, data: wanted })
+
+    expect(calls[kind].mock.calls).toEqual([[ID, 3]])
+    expect(get).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      dirty: false,
+      unconfirmed: false,
+      post: wanted,
+      fields: written(wanted.bodyMarkdown),
+    })
+    expect(onChange).toHaveBeenLastCalledWith(controller.state)
+  })
+
+  it.each(['publish', 'unpublish'] as const)('%s_先保存再用新版本号做', async (kind) => {
+    start(CASES[kind].from)
+    save.mockResolvedValue(answer(post(4, written('改过'), { status: CASES[kind].from.status })))
+    calls[kind].mockResolvedValue(answer(post(5, written('改过'))))
+    controller.edit(written('改过'))
+
+    await controller.act(kind)
+
+    expect(save.mock.calls).toEqual([[ID, 3, written('改过')]])
+    expect(calls[kind].mock.calls).toEqual([[ID, 4]])
+  })
+
+  it('发布_新文章先建再发', async () => {
+    start(null)
+    publish.mockResolvedValue(answer(post(2, written('甲'), ONLINE)))
+    controller.edit(written('甲'))
+    await controller.act('publish')
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(publish.mock.calls).toEqual([[ID, 1]])
+  })
+
+  it('发布_连点两次只发一次', async () => {
+    start(CASES.publish.from)
+    publish.mockResolvedValue(answer(CASES.publish.wanted))
+
+    await Promise.all([controller.act('publish'), controller.act('publish')])
+
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('发布_保存失败不发布', async () => {
+    start(CASES.publish.from)
+    save.mockResolvedValue(failed(NETWORK))
+    controller.edit(written('改过'))
+
+    expect(await controller.act('publish')).toEqual(failed(NETWORK))
+
+    expect(publish).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({ phase: 'failed', failure: NETWORK, action: undefined })
+  })
+
+  it('发布_只发布确认时的内容，途中新输入的留到之后保存', async () => {
+    start(CASES.publish.from)
+    const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+    save.mockReturnValueOnce(first.promise)
+    publish.mockResolvedValue(answer(post(5, written('确认时'), ONLINE)))
+    controller.edit(written('确认时'))
+    const done = controller.act('publish')
+    controller.edit(written('之后写的'))
+    await pass(3000)
+    first.answer(answer(post(4, written('确认时'))))
+    await done
+
+    expect(publish.mock.calls).toEqual([[ID, 4]])
+    expect(controller.state).toMatchObject({ dirty: true, fields: written('之后写的') })
+    await pass(3000)
+    expect(save).toHaveBeenLastCalledWith(ID, 5, written('之后写的'))
+    expect(save.mock.invocationCallOrder[1]).toBeGreaterThan(publish.mock.invocationCallOrder[0]!)
+  })
+
+  it('发布_字段不合格：记下原因与当时的内容，仍可接着写', async () => {
+    start(CASES.publish.from)
+    const failure: AdminFailure = {
+      kind: 'validation',
+      errors: [{ field: 'summary', code: 'required', message: '请填写摘要' }],
+    }
+    publish.mockResolvedValue(failed(failure))
+
+    expect(await controller.act('publish')).toEqual(failed(failure))
+
+    expect(get).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      unconfirmed: false,
+      action: { kind: 'publish', failure, unsure: false, fields: written('内容') },
+    })
+  })
+
+  it('发布_直接得到 409：读一次，不自己重做', async () => {
+    start(CASES.publish.from)
+    publish.mockResolvedValue(conflict(4))
+    get.mockResolvedValue(answer(post(4, written('内容'), { ...ONLINE, status: 'unpublished' })))
+
+    expect(await controller.act('publish')).toMatchObject({ failure: { kind: 'conflict' } })
+
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      refreshed: true,
+      post: { version: 4, status: 'unpublished' },
+      action: undefined,
+    })
+  })
+
+  it('发布_409 后读不到最新内容：下一次先读', async () => {
+    start(CASES.publish.from)
+    publish.mockResolvedValueOnce(conflict(4))
+    get.mockResolvedValueOnce(failed(NETWORK))
+    await controller.act('publish')
+    get.mockResolvedValue(answer(post(4, written('别处写的'))))
+
+    await controller.act('publish')
+
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({ refreshed: true, fields: written('别处写的') })
+  })
+
+  it.each(KINDS)('%s_冲突没解决时不发请求', async (kind) => {
+    start(CASES[kind].from)
+    save.mockResolvedValue(conflict(4))
+    get.mockResolvedValue(answer(post(4, written('别处写的'))))
+    controller.edit(written('本机'))
+    await pass(3000)
+    expect(controller.state.conflict).toBeDefined()
+
+    expect((await controller.act(kind)).ok).toBe(false)
+
+    expect(calls[kind]).not.toHaveBeenCalled()
+    expect(controller.state.conflict).toBeDefined()
+  })
+
+  it.each(KINDS)('%s_停用后不再发', async (kind) => {
+    start(CASES[kind].from)
+    const done = controller.act(kind)
+    controller.dispose()
+    await done
+
+    expect(calls[kind]).not.toHaveBeenCalled()
+  })
+
+  describe('放弃修改', () => {
+    const { from, wanted } = CASES.discard
+
+    it('放弃修改_取消待发的自动保存，成功后换成响应的内容', async () => {
+      start(from)
+      discard.mockResolvedValue(answer(wanted))
+      controller.edit(written('还没存'))
+
+      await controller.act('discard')
+      await pass(60_000)
+
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({ dirty: false, fields: written('线上') })
+    })
+
+    it('放弃修改_等在途保存结束用它的版本号，排队中的保存不发', async () => {
+      start(from)
+      const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+      save.mockReturnValueOnce(first.promise)
+      discard.mockResolvedValue(answer(post(5, written('线上'), ONLINE)))
+      controller.edit(written('一'))
+      await pass(3000)
+      controller.edit(written('一二'))
+      await pass(3000)
+      const done = controller.act('discard')
+      await pass(0)
+      expect(discard).not.toHaveBeenCalled()
+      first.answer(answer(post(4, written('一'), { ...ONLINE, hasUnpublishedChanges: true })))
+      await done
+      await pass(60_000)
+
+      expect(save).toHaveBeenCalledTimes(1)
+      expect(discard.mock.calls).toEqual([[ID, 4]])
+      expect(controller.state.fields).toEqual(written('线上'))
+    })
+
+    it('放弃修改_没有可放弃的修改：版本号不变，照常用响应替换', async () => {
+      start(post(3, written('线上'), ONLINE))
+      discard.mockResolvedValue(answer(post(3, written('线上'), ONLINE)))
+      controller.edit(written('只在本机'))
+
+      await controller.act('discard')
+
+      expect(controller.state).toMatchObject({
+        phase: 'saved',
+        fields: written('线上'),
+        post: { version: 3 },
+      })
+    })
+
+    it('放弃修改_途中新输入的内容保留并保存', async () => {
+      start(from)
+      const reply = later<Awaited<ReturnType<AdminApi['discard']>>>()
+      discard.mockReturnValueOnce(reply.promise)
+      const done = controller.act('discard')
+      controller.edit(written('新写的'))
+      reply.answer(answer(wanted))
+      await done
+      expect(controller.state).toMatchObject({ dirty: true, fields: written('新写的') })
+      await pass(3000)
+
+      expect(save.mock.calls).toEqual([[ID, 4, written('新写的')]])
+    })
+
+    it('放弃修改_肯定没做成时，没存的内容照常自动保存', async () => {
+      start(from)
+      discard.mockResolvedValue(failed({ kind: 'auth_unavailable' }))
+      controller.edit(written('还没存'))
+      await controller.act('discard')
+      await pass(3000)
+
+      expect(save.mock.calls).toEqual([[ID, 3, written('还没存')]])
+    })
+
+    it('放弃修改_之前的保存没有回音：先读再放弃', async () => {
+      start(from)
+      save.mockResolvedValueOnce(failed(NETWORK))
+      controller.edit(written('一'))
+      await pass(3000)
+      get.mockResolvedValue(
+        answer(post(4, written('一'), { ...ONLINE, hasUnpublishedChanges: true })),
+      )
+      discard.mockResolvedValue(answer(post(5, written('线上'), ONLINE)))
+
+      await controller.act('discard')
+
+      expect(discard.mock.calls).toEqual([[ID, 4]])
+      expect(controller.state).toMatchObject({ phase: 'saved', fields: written('线上') })
+    })
+
+    it('放弃修改_恢复的旧备份而服务器已更新：不丢掉没看过的别处内容', async () => {
+      start(post(5, written('别处写的'), { ...ONLINE, hasUnpublishedChanges: true }))
+      controller.restore({
+        ...written('旧备份'),
+        baseVersion: 3,
+        changedAt: '2026-12-27T13:00:00.000Z',
+      })
+      await controller.act('discard')
+      await pass(60_000)
+
+      expect(discard).not.toHaveBeenCalled()
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({
+        fields: written('旧备份'),
+        conflict: { theirs: { version: 5 } },
+      })
+    })
+
+    it('放弃修改_内容被别处改过而本机有没存的内容：显示两份', async () => {
+      start(from)
+      discard.mockResolvedValue(conflict(4))
+      get.mockResolvedValue(
+        answer(post(4, written('别处写的'), { ...ONLINE, hasUnpublishedChanges: true })),
+      )
+      controller.edit(written('还没存'))
+      await controller.act('discard')
+
+      expect(controller.state).toMatchObject({
+        fields: written('还没存'),
+        conflict: { theirs: { bodyMarkdown: '别处写的' } },
+        action: { kind: 'discard', failure: { kind: 'conflict' } },
+      })
+      controller.resolveTheirs()
+      expect(controller.state.action).toBeUndefined()
+    })
+  })
+
+  describe('发布、下线与放弃的响应丢失', () => {
+    /** The action gets no answer and reading fails as well: 「没确认成功」. */
+    async function lose(kind: (typeof KINDS)[number]) {
+      start(CASES[kind].from)
+      calls[kind].mockResolvedValueOnce(failed(NETWORK))
+      get.mockResolvedValueOnce(failed(NETWORK))
+      const result = await controller.act(kind)
+      expect(result).toEqual(failed(NETWORK))
+      expect(controller.state).toMatchObject({
+        phase: 'saved',
+        unconfirmed: true,
+        action: { kind, unsure: true },
+        fields: written('内容'),
+      })
+      get.mockClear()
+    }
+
+    it.each(KINDS)('%s_响应丢失_已是要的结果按成功处理', async (kind) => {
+      const { from, wanted } = CASES[kind]
+      start(from)
+      calls[kind].mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValue(answer(wanted))
+
+      expect(await controller.act(kind)).toEqual({ ok: true, data: wanted })
+
+      expect(calls[kind]).toHaveBeenCalledTimes(1)
+      expect(controller.state).toMatchObject({
+        phase: 'saved',
+        unconfirmed: false,
+        conflict: undefined,
+        action: undefined,
+        post: wanted,
+        fields: written(wanted.bodyMarkdown),
+      })
+    })
+
+    it.each(KINDS)('%s_响应丢失_没做成且内容未变则用最新版本号再做一次', async (kind) => {
+      const { from } = CASES[kind]
+      start(from)
+      const done = { ...CASES[kind].wanted, version: 6 }
+      calls[kind].mockResolvedValueOnce(failed(NETWORK)).mockResolvedValueOnce(answer(done))
+      get.mockResolvedValue(answer({ ...from, version: 5 }))
+
+      expect(await controller.act(kind)).toEqual({ ok: true, data: done })
+
+      expect(calls[kind].mock.calls).toEqual([
+        [ID, 3],
+        [ID, 5],
+      ])
+      expect(controller.state).toMatchObject({ unconfirmed: false, post: done })
+    })
+
+    it.each(KINDS)('%s_响应丢失_内容被别处改过进冲突且不重做', async (kind) => {
+      const { from } = CASES[kind]
+      start(from)
+      calls[kind].mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValue(answer({ ...from, ...written('别处写的'), version: 4 }))
+
+      expect(await controller.act(kind)).toMatchObject({ failure: { kind: 'conflict' } })
+
+      expect(calls[kind]).toHaveBeenCalledTimes(1)
+      // Nothing here was unsaved, so there is nothing to choose about (design D8).
+      expect(controller.state).toMatchObject({
+        refreshed: true,
+        unconfirmed: false,
+        fields: written('别处写的'),
+      })
+    })
+
+    it('下线_响应丢失_已下线但内容被别处改过：不拿本机旧内容去覆盖', async () => {
+      const { from, wanted } = CASES.unpublish
+      start(from)
+      unpublish.mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValue(answer({ ...wanted, ...written('别处写的'), version: 5 }))
+      await controller.act('unpublish')
+      await pass(60_000)
+
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({
+        refreshed: true,
+        post: { status: 'unpublished' },
+        fields: written('别处写的'),
+      })
+    })
+
+    it.each(KINDS)('%s_响应丢失_再做得到409时重读判断', async (kind) => {
+      const { from, wanted } = CASES[kind]
+      start(from)
+      calls[kind].mockResolvedValueOnce(failed(NETWORK)).mockResolvedValueOnce(conflict(4))
+      get.mockResolvedValueOnce(answer(from)).mockResolvedValueOnce(answer(wanted))
+
+      expect(await controller.act(kind)).toEqual({ ok: true, data: wanted })
+
+      expect(calls[kind]).toHaveBeenCalledTimes(2)
+      expect(controller.state).toMatchObject({ unconfirmed: false, conflict: undefined })
+    })
+
+    it.each<[string, AdminFailure]>([
+      ['网络错误', NETWORK],
+      ['500', { kind: 'server', status: 500 }],
+      ['409', { kind: 'conflict', version: 4, savedAt: '2026-12-27T13:30:00Z', status: 'draft' }],
+    ])('发布_响应丢失_再做又得%s且仍没做成：没确认成功，不做第三次', async (_, second) => {
+      const { from } = CASES.publish
+      start(from)
+      publish.mockResolvedValueOnce(failed(NETWORK)).mockResolvedValueOnce(failed(second))
+
+      expect((await controller.act('publish')).ok).toBe(false)
+
+      expect(publish).toHaveBeenCalledTimes(2)
+      expect(get).toHaveBeenCalledTimes(2)
+      expect(controller.state).toMatchObject({
+        unconfirmed: true,
+        action: { kind: 'publish', unsure: true },
+      })
+    })
+
+    it.each(KINDS)(
+      '%s_响应丢失_读不到时显示「没确认成功，请重试」且下一次保存前先读',
+      async (kind) => {
+        await lose(kind)
+        get.mockResolvedValue(failed(NETWORK))
+        controller.edit(written('接着写'))
+        await pass(3000)
+        expect(get).toHaveBeenCalledTimes(1)
+        expect(save).not.toHaveBeenCalled()
+
+        get.mockResolvedValue(answer(CASES[kind].from))
+        controller.edit(written('接着写完'))
+        await pass(3000)
+
+        expect(save.mock.calls).toEqual([[ID, 3, written('接着写完')]])
+        expect(get.mock.invocationCallOrder[1]).toBeLessThan(save.mock.invocationCallOrder[0]!)
+      },
+    )
+
+    it.each(KINDS)('%s_没确认成功后自动保存不补做', async (kind) => {
+      await lose(kind)
+      get.mockResolvedValue(answer(CASES[kind].from))
+      window.dispatchEvent(new Event('online'))
+      controller.edit(written('接着写'))
+      await pass(60_000)
+      controller.edit(written('接着写完'))
+      await pass(60_000)
+
+      expect(calls[kind]).toHaveBeenCalledTimes(1)
+      expect(save).toHaveBeenCalledTimes(2)
+      expect(controller.state).toMatchObject({ phase: 'saved', unconfirmed: false })
+      // Still true, and the author has to act on it.
+      expect(controller.state.action).toMatchObject({ kind, unsure: true })
+    })
+
+    it.each(['publish', 'unpublish'] as const)(
+      '%s_没确认成功其实已做成：认出来，新输入接着保存',
+      async (kind) => {
+        await lose(kind)
+        get.mockResolvedValue(answer(CASES[kind].wanted))
+        controller.edit(written('接着写'))
+        await pass(3000)
+
+        expect(save.mock.calls).toEqual([[ID, 4, written('接着写')]])
+        expect(controller.state).toMatchObject({
+          phase: 'saved',
+          unconfirmed: false,
+          action: undefined,
+        })
+      },
+    )
+
+    it.each(KINDS)('%s_没确认成功后迟到的请求又到了：再比一次，不误报冲突', async (kind) => {
+      const { from, wanted } = CASES[kind]
+      await lose(kind)
+      get.mockResolvedValueOnce(answer(from)).mockResolvedValueOnce(answer(wanted))
+      save.mockResolvedValueOnce(conflict(4))
+      controller.edit(written('接着写'))
+      await pass(3000)
+
+      expect(save.mock.calls).toEqual([
+        [ID, 3, written('接着写')],
+        [ID, 4, written('接着写')],
+      ])
+      expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
+    })
+
+    it.each(KINDS)('%s_没确认成功后内容被别处改过：下一次保存前进冲突', async (kind) => {
+      await lose(kind)
+      get.mockResolvedValue(answer({ ...CASES[kind].from, ...written('别处写的'), version: 4 }))
+      controller.edit(written('接着写'))
+      await pass(3000)
+
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({
+        conflict: { theirs: { bodyMarkdown: '别处写的' } },
+        unconfirmed: false,
+      })
+    })
+
+    it.each(KINDS)('%s_没确认成功后作者再点：先读，没做成才再做', async (kind) => {
+      const { from, wanted } = CASES[kind]
+      await lose(kind)
+      get.mockResolvedValue(answer(from))
+      calls[kind].mockResolvedValue(answer(wanted))
+      expect(await controller.act(kind)).toEqual({ ok: true, data: wanted })
+      expect(get).toHaveBeenCalledTimes(1)
+      expect(calls[kind]).toHaveBeenCalledTimes(2)
+      expect(controller.state).toMatchObject({ unconfirmed: false, action: undefined })
+    })
+
+    it.each(KINDS)('%s_没确认成功其实已做成，作者再点：不再发第二次', async (kind) => {
+      await lose(kind)
+      get.mockResolvedValue(answer(CASES[kind].wanted))
+
+      expect((await controller.act(kind)).ok).toBe(true)
+
+      expect(calls[kind]).toHaveBeenCalledTimes(1)
+      expect(controller.state.fields).toEqual(written(CASES[kind].wanted.bodyMarkdown))
+    })
+
+    it('发布_没确认成功后再点又读不到：仍是没确认成功，不发布', async () => {
+      await lose('publish')
+      get.mockResolvedValue(failed(NETWORK))
+
+      expect(await controller.act('publish')).toEqual(failed(NETWORK))
+
+      expect(publish).toHaveBeenCalledTimes(1)
+      expect(controller.state).toMatchObject({ unconfirmed: true, action: { unsure: true } })
+    })
+
+    it('放弃_放弃其实已成功且没有新输入则换成服务器内容', async () => {
+      await lose('discard')
+      get.mockResolvedValue(answer(CASES.discard.wanted))
+      window.dispatchEvent(new Event('online'))
+      await pass(0)
+
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({
+        phase: 'saved',
+        dirty: false,
+        unconfirmed: false,
+        action: undefined,
+        fields: written('线上'),
+      })
+    })
+
+    it('放弃_放弃其实已成功，本机没存的内容没再动过：也换成服务器内容，不存上去', async () => {
+      start(CASES.discard.from)
+      controller.edit(written('还没存'))
+      discard.mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValueOnce(failed(NETWORK))
+      await controller.act('discard')
+      await pass(60_000)
+      expect(save).not.toHaveBeenCalled()
+      get.mockResolvedValue(answer(CASES.discard.wanted))
+      await controller.flush()
+
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({ dirty: false, fields: written('线上') })
+    })
+
+    it('放弃_有新输入则保留并保存', async () => {
+      await lose('discard')
+      get.mockResolvedValue(answer(CASES.discard.wanted))
+      controller.edit(written('新写的'))
+      await pass(3000)
+
+      expect(save.mock.calls).toEqual([[ID, 4, written('新写的')]])
+      expect(controller.state).toMatchObject({ phase: 'saved', fields: written('新写的') })
+    })
+
+    it('放弃_没确认成功后别处又更新了文章：不当成放弃成功', async () => {
+      await lose('discard')
+      get.mockResolvedValue(
+        answer({
+          ...CASES.discard.wanted,
+          ...written('别处更新的'),
+          publicUpdatedAt: '2026-12-28T00:00:00Z',
+        }),
+      )
+      controller.edit(written('新写的'))
+      await pass(3000)
+
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state.conflict).toBeDefined()
+    })
+
+    it.each(KINDS)('%s_500按先读处理', async (kind) => {
+      const { from, wanted } = CASES[kind]
+      start(from)
+      calls[kind].mockResolvedValue(failed({ kind: 'server', status: 500 }))
+      get.mockResolvedValue(answer(wanted))
+
+      expect(await controller.act(kind)).toEqual({ ok: true, data: wanted })
+      expect(calls[kind]).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(KINDS)('%s_503auth_unavailable按可重试且不读', async (kind) => {
+      start(CASES[kind].from)
+      calls[kind].mockResolvedValue(failed({ kind: 'auth_unavailable' }))
+      await controller.act(kind)
+      await pass(60_000)
+
+      expect(get).not.toHaveBeenCalled()
+      expect(calls[kind]).toHaveBeenCalledTimes(1)
+      expect(controller.state).toMatchObject({
+        unconfirmed: false,
+        action: { kind, failure: { kind: 'auth_unavailable' }, unsure: false },
+      })
+    })
+
+    it.each(KINDS)('%s_403origin_not_allowed不读', async (kind) => {
+      start(CASES[kind].from)
+      calls[kind].mockResolvedValue(failed({ kind: 'server', status: 403 }))
+      await controller.act(kind)
+
+      expect(get).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({ unconfirmed: false, action: { unsure: false } })
+    })
   })
 })
