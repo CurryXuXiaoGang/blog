@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { clearPosts, deleteWorkingCopy, seedPosts } from './seed'
 
-const SITE = 'https://blog.curryxu.com'
+const SITE = 'http://localhost:3100'
 /** AUTHOR_ACCOUNT_ID in scripts/e2e.sh. */
 const AUTHOR = 'e2e-author'
 const POSTS = '/api/v1/admin/posts'

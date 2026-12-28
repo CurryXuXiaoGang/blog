@@ -99,3 +99,8 @@ export function clearPosts(): void {
 export function deleteWorkingCopy(id: string): void {
   psql(`DELETE FROM post_working_copies WHERE id = :'id';`, { id })
 }
+
+/** Empties the authoring list; `clearPosts` does not. */
+export function clearWorkingCopies(): void {
+  psql('TRUNCATE post_working_copies;')
+}
