@@ -193,10 +193,10 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: 无新行为（纯文档，不走 TDD；以 diff 与 `make check` 验证）
 
 **Files:**
-- Modify: `deploy/README.md`、`docs/baseline/arch.md`
+- Modify: `deploy/README.md`、`docs/baseline/arch.md`、`README.md`
 
-- [ ] **Step 1:** README 写：D4 的查编号步骤；上线手动步骤（只跑 `infra`）；停在各步时线上状态；不要删参数、要停用改成 `0` 后 `restart`；改值后 `restart`；本机联调变量（design D12）。
-- [ ] **Step 2:** arch.md：§1「密钥与配置」行注明例外「作者账号编号存 SSM SecureString（`add-author-api`，owner 2026-12-27 批准）」；§7「账号」写后端校验方式（`cx_access`、RS256 与 JWKS、只在 `/api/v1/admin/`）、「角色与权限」写作者判定与 `amr` 含 `mfa`、「密钥与权限」行补该例外；遗留事项「后端识别登录用户」「作者角色与 TOTP」改为已决定并指向本 change。
+- [ ] **Step 1:** README 写：D4 的查编号步骤；上线手动步骤（design D20：只跑 `infra`，合并前从本分支的 worktree 跑，`DEPLOY_ENV_FILE` 指向主检出的配置文件，不写本机绝对路径）；「production Environment」一节的设置步骤与只读核对的预期输出、排错里「重新批准」那句改成没有必需审批人的现状，「CI 凭证」一节写清审批人已由 owner 去掉、想恢复时怎么加回来（`deploy/tests/run.sh` 要求该节含「必需审批人」，不改用例）；同节写明「只有 `main` 能发布」靠 `production` 的部署分支限制、「进 `main` 的代码都过了检查」靠 `main` 的保护规则（只能经 PR 合并、不能强推与删除、`e2e` 与 `security` 必须通过、审批人数 0、无人可绕过），只读核对命令 `gh api repos/CurryXuXiaoGang/blog/rules/branches/main --jq ".[].type"` 应输出 `deletion`、`non_fast_forward`、`pull_request`、`required_status_checks`（只写进文档，实施时不运行）；只做一次且已完成的旧步骤不重写，注明当时还有审批；`README.md` 的发布说明同改；停在各步时线上状态；不要删参数、要停用改成 `0` 后 `restart`；改值后 `restart`；本机联调变量（design D12）。
+- [ ] **Step 2:** arch.md：§1「密钥与配置」行注明例外「作者账号编号存 SSM SecureString（`add-author-api`，owner 2026-12-27 批准）」；§7「账号」写后端校验方式（`cx_access`、RS256 与 JWKS、只在 `/api/v1/admin/`）、「角色与权限」写作者判定与 `amr` 含 `mfa`、「密钥与权限」行补该例外；遗留事项「后端识别登录用户」「作者角色与 TOTP」改为已决定并指向本 change；§1「CI/CD」行与 §8「发布」一条去掉手动批准，写明合并到 `main` 即发布（owner 2026-12-28，design D20）。
 - [ ] **Step 3: Verify。** `git diff docs/baseline/arch.md` 只含上述位置；`make check`。勾 6.1、6.2，提交 `docs:`。
 
 ## Coverage: tasks.md → Plan Task

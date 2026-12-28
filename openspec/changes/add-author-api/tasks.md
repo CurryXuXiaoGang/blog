@@ -28,13 +28,13 @@
 
 ## 6. 文档与基线
 
-- [ ] 6.1 更新 deploy/README.md：查编号步骤、手动步骤、参数注意事项（Req: 作者配置缺失时一律拒绝；Verify: `make check`）
-- [ ] 6.2 回填 arch.md §1 密钥与配置行、§7 账号与安全、两条遗留事项（Req: 按登录服务约定校验访问令牌；Verify: diff 只含这些位置，`make check`）
+- [ ] 6.1 更新 deploy/README.md：查编号步骤、手动步骤、参数注意事项，并把「发布要手动批准」的说法改成现状；README.md 的发布说明同改（Req: 作者配置缺失时一律拒绝；Verify: `make check`）
+- [ ] 6.2 回填 arch.md §1 密钥与配置行与 CI/CD 行、§7 账号与安全、§8 发布一条、两条遗留事项（Req: 按登录服务约定校验访问令牌；Verify: diff 只含这些位置，`make check`）
 
 ## Workflow follow-up
 
 - **合并 PR 前 MUST 确认新隐私政策已上线**：打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台时才读取」的说明；看不到就不合并（合并即触发发布）。归档收尾只开 PR，不本地合并
-- 合并后、批准 `production` 前：主人更新 main，运行 `deploy/deploy.sh infra` 并输入账号编号
+- **合并前**（PR 检查全过、G2 通过、看过线上隐私政策之后）：主人用管理员 AWS 登录，在本分支的 worktree 里运行 `deploy/deploy.sh infra` 并输入账号编号（`DEPLOY_ENV_FILE` 指向主检出的 `deploy/deploy.local.env`）；随后合并 PR，自动迁移并上线，不用再做别的。忘了先运行就合并：发布照常成功、写作接口全部拒绝，补运行 `infra` 再重跑一次 `deploy` 工作流
 - 上线后：首页与文章页照常；`curl` 不带 Cookie 请求 `/api/v1/admin/posts` 得 401
 - 登录服务两步验证上线后：主人重新登录并开启两步验证，浏览器打开 `/api/v1/admin/posts` 得 200
 - 主人查编号时确认：地址栏直接打开 `/api/auth/session` 能看到 `user.id`
