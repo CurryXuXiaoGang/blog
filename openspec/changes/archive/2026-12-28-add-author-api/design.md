@@ -88,7 +88,7 @@
 
 **D17 `post-content` 改三条需求。** 原文要求每篇文章标题摘要非空、恰有一个 slug、「对外接口不提供写入」，与部分草稿和写作接口冲突。它的主规格在 `add-post-reading` 归档后才存在，实施前须核对。——来源：Agent 自定。
 
-**Agent 自定（实施与终审中补记）。** 下列决定由 Agent 在实施和终审时作出，D1–D20 未写明。标「需 owner 认可」的会被 owner 或使用者看到，尚未经 owner 确认。
+**Agent 自定（实施与终审中补记）。** 下列决定由 Agent 在实施和终审时作出，D1–D20 未写明。标「人确认（owner 2026-12-28）」的是 owner 在 G2 认可的部分（待办 79 事件 e2196，清单见 e2183），同一条里另行注明的部分除外。
 
 数据与迁移
 - Agent 自定：回填的工作稿沿用 `posts.created_at`、`posts.updated_at`，不用迁移时间；没有当前地址的 `posts` 行也回填，地址为空串。
@@ -103,21 +103,21 @@
 - Agent 自定：e2e 经 compose 把 `AUTH_SERVICE_URL` 传给 api（默认 `https://curryxu.com`），并加 `host.docker.internal:host-gateway`。
 
 接口行为与错误
-- Agent 自定（需 owner 认可）：单行字段（标题、摘要、地址）拒绝 C0、DEL、C1 控制字符、U+2028、U+2029 和代理项。
-- 协调者决定（2026-12-28）：正文只拒绝 NUL 与代理项（D9），其余控制字符照存、逐字不变。实施时曾一并拒绝换页符、垂直制表符和 C1，已撤销。依据：含全部 C0（NUL 除外）、DEL、C1 的正文经公开接口逐字返回；渲染器的服务端 HTML 在 jsdom 里与客户端树一致，复制按钮内容不变（`renderMarkdown.test.tsx` 对照用例）；无头 Chromium 解析这些字符不改写（一次性探测）。没有哪一类需要拒绝。回车本来就允许：经接口存进来的单独 CR 在服务端 HTML 里会被解析成换行，与 React 树的文本不同，jsdom 探测与真实浏览器用例（`post-reading.spec.ts`「正文带控制字符」，含正文和代码块里的单独 CR）都没有 hydration 错误，不改。
-- 按 D8（协调者决定，2026-12-28）：没有改动可放弃时（`hasUnpublishedChanges` 为 false，含只差首尾空白），`discard` 返回 200 和当前内容，版本号与 `savedAt` 不变、工作稿保持原样；仍先比版本、再看状态。
-- Agent 自定：`delete` 先看有无 `posts` 行，发布过的文章即使版本过期也得 409 `not_draft`，不是 `version_conflict`（协调者认可，2026-12-28）。
+- 人确认（owner 2026-12-28）：单行字段（标题、摘要、地址）拒绝 C0、DEL、C1 控制字符、U+2028、U+2029 和代理项。
+- 人确认（owner 2026-12-28）；原为协调者决定（2026-12-28）：正文只拒绝 NUL 与代理项（D9），其余控制字符照存、逐字不变。实施时曾一并拒绝换页符、垂直制表符和 C1，已撤销。依据：含全部 C0（NUL 除外）、DEL、C1 的正文经公开接口逐字返回；渲染器的服务端 HTML 在 jsdom 里与客户端树一致，复制按钮内容不变（`renderMarkdown.test.tsx` 对照用例）；无头 Chromium 解析这些字符不改写（一次性探测）。没有哪一类需要拒绝。回车本来就允许：经接口存进来的单独 CR 在服务端 HTML 里会被解析成换行，与 React 树的文本不同，jsdom 探测与真实浏览器用例（`post-reading.spec.ts`「正文带控制字符」，含正文和代码块里的单独 CR）都没有 hydration 错误，不改。
+- 人确认（owner 2026-12-28）；按 D8（原为协调者决定）：没有改动可放弃时（`hasUnpublishedChanges` 为 false，含只差首尾空白），`discard` 返回 200 和当前内容，版本号与 `savedAt` 不变、工作稿保持原样；仍先比版本、再看状态。
+- 人确认（owner 2026-12-28）：`delete` 先看有无 `posts` 行，发布过的文章即使版本过期也得 409 `not_draft`，不是 `version_conflict`。
 - Agent 自定：下线与放弃先比版本再看状态；发布的顺序是版本、字段校验、无变化空操作、地址占用。
 - Agent 自定：404（不存在或已删）先于字段检查；新建时字段检查先于编号占用与重复新建。
 - Agent 自定：`version` 按 pydantic 宽松 `int`（`"3"`、`true` 也接受）；大于当前值同样算冲突。
 - Agent 自定：删除不加版本号。
-- Agent 自定（需 owner 认可）：发布、下线、放弃会刷新工作稿的 `savedAt`，列表顺序随之变化。
+- 人确认（owner 2026-12-28）：发布、下线、放弃会刷新工作稿的 `savedAt`，列表顺序随之变化。
 - Agent 自定：发布只把裁剪后的值写进公开内容，工作稿原样保留。
 - Agent 自定：`PostInput` 四个字段默认空串，`PUT` 要求全部给出；请求体拒绝多余字段；路径编号按 UUID 校验，不合格得 400（`postId`）。
 - Agent 自定：列表同一保存时间按 `id` 升序；页码越界不查条目；下线文章仍返回 `publicSlug`、`publishedAt`、`publicUpdatedAt`，`publicUrl` 为 null。
 - Agent 自定：保存、发布、下线、放弃的响应在事务内组装后再提交；新建先提交再读回。
 - Agent 自定：直接写库才会出现的状态：`posts.status=draft` 且缺 `published_at` 按首次发布处理；该状态下放弃得 `not_published`、删除得 `not_draft`；已发布但没有当前地址时 `publicUrl` 为 null，放弃写空地址，再发布补上。
-- Agent 自定（需 owner 认可）：错误的中文文案（401、403、404、409、410、413、503 与字段错误，以代码为准）；每个字段只报一项，超长优先。
+- 人确认（owner 2026-12-28）：错误的中文文案（401、403、404、409、410、413、503 与字段错误，以代码为准）。Agent 自定：每个字段只报一项，超长优先。
 - Agent 自定：`errors[].code` 只把缺失映射为 `required`、超长映射为 `too_long`，其余为 `invalid_format`；`field` 取第一级字段名，多余字段、坏 JSON、整体错误记为 `body`；无法解码的请求体也补 `code` 与 `errors`；`slug_taken` 同时作顶层与字段的 code；413 不带 code。
 - Agent 自定：契约里 admin 路由声明 400、401、403、413、503；重复新建的 200 与 201 同为 `AdminPost`。
 
@@ -128,19 +128,19 @@
 - Agent 自定：读参数的权限是单独的条件内联策略 `read-author-parameter`；`rollback.sh` 回到没有后端的版本时也照样传 `AuthorParameterArn`。
 
 测试
-- Agent 自定：经站点的大请求体用假登录服务证明（协调者决定，见 Test Strategy）；它的签发接口只接受回环地址（挡得住别的机器；macOS 的 Docker Desktop 下容器的连接也可能是回环）。
+- 人确认（owner 2026-12-28）：经站点的大请求体用提前建的假登录服务证明，经站点的 503 用例换成 403 `not_author`（见 Test Strategy）。Agent 自定：它的签发接口只接受回环地址（挡得住别的机器；macOS 的 Docker Desktop 下容器的连接也可能是回环）。
 - Agent 自定：e2e 用 SQL 清掉自己建的工作稿行（删除接口会保留行）。
 - Agent 自定：部署测试里执行角色策略改为整个列表相等比较（比原来严），api 密钥断言与调用序号随新增项调整。
 - Agent 自定：改接口的任务都用 `make api-client` 重新生成客户端并一并提交（`make check` 含契约检查）。
 - Agent 自定：`verification.md` 的 OpenSpec Verify 与 Baseline Compliance 两节留给 `/openspec-verify-change`，终审时不写。
 
 文档与发布
-- Agent 自定（需 owner 认可）：改错的编号用 `put-parameter --overwrite` 加 `restart`，写入失败不重启；不用「删参数再跑 `infra`」。停用写作是把值改成 `0`。
-- Agent 自定（需 owner 认可）：`arch.md` §7「账号」改为「不接触密码与邮箱」并写明令牌只在 admin 读取；§8 注明触发路径之外的合并不发布；版本号不升。
+- 人确认（owner 2026-12-28）：改错的编号用 `put-parameter --overwrite` 覆盖，再 `restart`。Agent 自定：写入失败不重启；不用「删参数再跑 `infra`」；停用写作是把值改成 `0`。
+- 人确认（owner 2026-12-28）：项目文档按现状改的几句（README；`arch.md` 的发布与账号部分：§7「账号」改为「不接触密码与邮箱」并写明令牌只在 admin 读取，§8 注明触发路径之外的合并不发布）。Agent 自定：`arch.md` 版本号不升。
 - Agent 自定：终审修订 `deploy/README.md`（自动发布、账号确认、停在某步的两种情况、删参数命令、隐私政策引文按线上现行措辞；D16 与 Migration Plan 的引文未改，合并前提不变）。
 
 规格补充（G2 前）
-- 协调者建议，2026-12-28，待 owner 在 G2 确认：`post-authoring` 写明删除发布过的文章不论版本号都得 `not_draft`，以及没有未发布修改时放弃修改不改版本号与保存时间。两句与现有实现一致。
+- 人确认（owner 2026-12-28）；原为协调者建议：`post-authoring` 写明删除发布过的文章不论版本号都得 `not_draft`，以及没有未发布修改时放弃修改不改版本号与保存时间。两句与现有实现一致。
 
 ## 给写作页面的接口约定
 
@@ -229,7 +229,7 @@
 - [参数被删除而栈仍引用它] → 新任务起不来（发布由断路器回滚；任务重启会失败）。README 写明不要删参数；要停用就改成 `0` 再 `restart`。
 - [改了参数值] → 任务启动时才读，须 `deploy/deploy.sh restart`。
 - [`--value file:///dev/stdin` 在本机 AWS CLI 上行为不同] → 脚本写入后核对参数存在；失败即停，不部署。
-- [CI 角色能注册任务定义并传执行角色，理论上可借任务读到参数] → 与现有 `blog/db` 密钥风险同级。发布不再有人工审批（D20）。挡在前面的是两层：`production` 的部署分支限制（只有 `main` 能发布），以及 `main` 的保护规则（只能经 PR 合并，不能强推与删除，`e2e` 与 `security` 两项检查必须通过，无人可绕过，owner 2026-12-28 加，协调会话核对过已生效）。需要的审批人数是 0，所以合并进 `main` 的工作流改动不经第二个人确认就能使用 CI 角色。G2 时请 owner 确认接受。
+- [CI 角色能注册任务定义并传执行角色，理论上可借任务读到参数] → 与现有 `blog/db` 密钥风险同级。发布不再有人工审批（D20）。挡在前面的是两层：`production` 的部署分支限制（只有 `main` 能发布），以及 `main` 的保护规则（只能经 PR 合并，不能强推与删除，`e2e` 与 `security` 两项检查必须通过，无人可绕过，owner 2026-12-28 加，协调会话核对过已生效）。需要的审批人数是 0，所以合并进 `main` 的工作流改动不经第二个人确认就能使用 CI 角色。人确认（owner 2026-12-28）：接受这个风险。
 - [手机与电脑冲突时页面处理不当丢输入] → 接口不覆盖；页面行为由 `add-write-pages` 保证。
 - [删掉的草稿找不回内容] → 页面二次确认；数据库时间点恢复是最后手段。
 - [`add-write-pages` 按旧接口规划（新建不带编号、没有删除）] → 它实施前按本节接口约定更新；`id` 必填，不带会得 400。
