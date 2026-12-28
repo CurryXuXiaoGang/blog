@@ -196,6 +196,32 @@ def test_迁移0005__回滚往返(postgres_url: str) -> None:
         _drop_db(admin_url, dbname)
 
 
+def test_迁移0007__回滚往返(postgres_url: str) -> None:
+    """Downgrade to 0006 drops the working copy table and keeps posts; re-upgrade restores it."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "working_copy_rollback"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "head")
+        assert "post_working_copies" in _list_tables(temp_url)
+
+        command.downgrade(cfg, "0006")
+        tables = _list_tables(temp_url)
+        assert "post_working_copies" not in tables
+        assert "posts" in tables
+
+        command.upgrade(cfg, "head")
+        assert "post_working_copies" in _list_tables(temp_url)
+    finally:
+        _drop_db(admin_url, dbname)
+
+
 def test_migrations__升级到head后alembic_version有记录(postgres_url: str) -> None:
     """After alembic upgrade head, alembic_version table contains the current head revision."""
     from alembic.config import Config

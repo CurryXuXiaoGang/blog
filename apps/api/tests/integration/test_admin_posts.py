@@ -1,0 +1,305 @@
+"""The author creates, lists and reads posts."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.models import PostWorkingCopy
+from tests.integration.admin_client import SITE, admin_client
+from tests.integration.posts_factory import make_post
+
+_POSTS = "/api/v1/admin/posts"
+_T0 = datetime(2026, 1, 1, tzinfo=UTC)
+_SUMMARY_FIELDS = {
+    "id",
+    "status",
+    "version",
+    "slug",
+    "title",
+    "summary",
+    "hasUnpublishedChanges",
+    "publishedAt",
+    "publicUpdatedAt",
+    "publicSlug",
+    "publicUrl",
+    "createdAt",
+    "savedAt",
+}
+
+
+async def _count_copies(session: AsyncSession) -> int:
+    statement = select(func.count()).select_from(PostWorkingCopy)
+    return (await session.scalars(statement)).one()
+
+
+def _assert_problem(response: httpx.Response, status: int, code: str) -> None:
+    assert response.status_code == status, response.text
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == code
+
+
+async def test_新建与读取文章__只有标题的草稿(postgres_url: str) -> None:
+    post_id = str(uuid.uuid4())
+    async with admin_client(postgres_url) as client:
+        created = await client.post(_POSTS, json={"id": post_id, "title": "开头"})
+        read = await client.get(f"{_POSTS}/{post_id}")
+
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert set(body) == _SUMMARY_FIELDS | {"bodyMarkdown", "readingMinutes"}
+    saved_at = body.pop("savedAt")
+    assert saved_at == body.pop("createdAt")
+    assert datetime.fromisoformat(saved_at).utcoffset() == timedelta(0)
+    assert body == {
+        "id": post_id,
+        "status": "draft",
+        "version": 1,
+        "slug": "",
+        "title": "开头",
+        "summary": "",
+        "bodyMarkdown": "",
+        "hasUnpublishedChanges": False,
+        "publishedAt": None,
+        "publicUpdatedAt": None,
+        "publicSlug": None,
+        "publicUrl": None,
+        "readingMinutes": 1,
+    }
+    assert read.status_code == 200
+    assert read.json() == created.json()
+    assert read.headers["cache-control"] == "private, no-store"
+    assert "access-control-allow-origin" not in read.headers
+
+
+async def test_新建与读取文章__空正文的阅读时长(postgres_url: str) -> None:
+    post_id = str(uuid.uuid4())
+    async with admin_client(postgres_url) as client:
+        created = await client.post(_POSTS, json={"id": post_id, "title": "开头"})
+        read = await client.get(f"{_POSTS}/{post_id}")
+
+    assert (created.json()["readingMinutes"], read.json()["readingMinutes"]) == (1, 1)
+
+
+async def test_新建与读取文章__阅读时长按编辑中的正文计算(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    copy = PostWorkingCopy(body_markdown="字" * 600 + " word" * 200)
+    db_session.add(copy)
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        read = await client.get(f"{_POSTS}/{copy.id}")
+
+    assert read.status_code == 200, read.text
+    assert read.json()["readingMinutes"] == 3
+    assert read.json()["bodyMarkdown"] == copy.body_markdown
+
+
+async def test_新建与读取文章__空列表(postgres_url: str) -> None:
+    async with admin_client(postgres_url) as client:
+        response = await client.get(_POSTS)
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "page": 1, "pageSize": 10, "total": 0}
+
+
+async def test_新建与读取文章__不存在的文章(postgres_url: str) -> None:
+    async with admin_client(postgres_url) as client:
+        response = await client.get(f"{_POSTS}/{uuid.uuid4()}")
+
+    _assert_problem(response, 404, "not_found")
+
+
+async def test_新建与读取文章__列表按保存时间倒序分页且不带正文(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    low, high = uuid.UUID(int=1), uuid.UUID(int=2)
+    # creation order is the reverse of saving order, and two share a saving time
+    for post_id, title, created, saved in [
+        (uuid.uuid4(), "最早保存", 3, 1),
+        (high, "同时乙", 2, 2),
+        (low, "同时甲", 2, 2),
+        (uuid.uuid4(), "最近保存", 1, 3),
+    ]:
+        db_session.add(
+            PostWorkingCopy(
+                id=post_id,
+                title=title,
+                body_markdown="正文",
+                created_at=_T0 + timedelta(days=created),
+                updated_at=_T0 + timedelta(days=saved),
+            )
+        )
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        everything = await client.get(_POSTS)
+        second = await client.get(_POSTS, params={"page": 2, "page_size": 3})
+        far = await client.get(_POSTS, params={"page": 10**30})
+        too_big = await client.get(_POSTS, params={"page_size": 51})
+
+    assert everything.status_code == 200, everything.text
+    items = everything.json()["items"]
+    assert [item["title"] for item in items] == ["最近保存", "同时甲", "同时乙", "最早保存"]
+    assert all(set(item) == _SUMMARY_FIELDS for item in items)
+    assert second.json() == {"items": items[3:], "page": 2, "pageSize": 3, "total": 4}
+    assert far.status_code == 200, far.text
+    assert (far.json()["items"], far.json()["total"]) == ([], 4)
+    _assert_problem(too_big, 400, "validation_failed")
+
+
+@pytest.mark.parametrize(
+    ("status", "edits", "changed"),
+    [
+        ("published", {}, False),
+        ("published", {"title": " 标题\n", "summary": "摘要 ", "slug": " hello "}, False),
+        ("published", {"title": "新标题"}, True),
+        ("published", {"summary": "新摘要"}, True),
+        ("published", {"slug": "new-address"}, True),
+        ("published", {"body_markdown": "正文\n"}, True),
+        ("unpublished", {}, False),
+        ("unpublished", {"title": "新标题"}, True),
+    ],
+)
+async def test_新建与读取文章__发布过的文章带线上信息(
+    postgres_url: str,
+    db_session: AsyncSession,
+    status: str,
+    edits: dict[str, str],
+    changed: bool,
+) -> None:
+    post = await make_post(
+        db_session,
+        "hello",
+        status=status,
+        published_at=_T0,
+        updated_at=_T0 + timedelta(days=1),
+        title="标题",
+        body="正文",
+        old_slugs=["former"],
+    )
+    working = {"title": "标题", "summary": "摘要", "slug": "hello", "body_markdown": "正文"}
+    db_session.add(PostWorkingCopy(id=post.id, **(working | edits)))
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        read = await client.get(f"{_POSTS}/{post.id}")
+        listed = await client.get(_POSTS)
+
+    assert read.status_code == 200, read.text
+    body = read.json()
+    assert body["status"] == status
+    assert body["hasUnpublishedChanges"] is changed
+    assert body["publicSlug"] == "hello"
+    assert body["publicUrl"] == (f"{SITE}/posts/hello/" if status == "published" else None)
+    assert datetime.fromisoformat(body["publishedAt"]) == _T0
+    assert datetime.fromisoformat(body["publicUpdatedAt"]) == _T0 + timedelta(days=1)
+    assert listed.json()["total"] == 1
+    assert listed.json()["items"] == [{key: body[key] for key in _SUMMARY_FIELDS}]
+
+
+async def test_重复新建不产生重复草稿__响应丢失后重发(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = uuid.uuid4()
+    original = {"id": str(post_id), "title": "最初", "bodyMarkdown": "最初的正文"}
+    async with admin_client(postgres_url) as client:
+        first = await client.post(_POSTS, json=original)
+        copy = await db_session.get_one(PostWorkingCopy, post_id)
+        copy.title, copy.body_markdown, copy.version = "改过", "改过的正文", 3
+        await db_session.commit()
+        again = await client.post(_POSTS, json=original)
+        listed = await client.get(_POSTS)
+
+    assert (first.status_code, again.status_code) == (201, 200), again.text
+    body = again.json()
+    assert (body["title"], body["bodyMarkdown"], body["version"]) == ("改过", "改过的正文", 3)
+    assert listed.json()["total"] == 1
+
+
+async def test_重复新建不产生重复草稿__两个相同请求同时到达(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    payload = {"id": str(uuid.uuid4()), "title": "开头"}
+    # readers still pass this lock while inserts wait, so both requests see no draft and then
+    # try to insert it at the same moment
+    await db_session.execute(text("LOCK TABLE post_working_copies IN SHARE MODE"))
+    waiting = text(
+        "SELECT count(*) FROM pg_locks "
+        "WHERE NOT granted AND relation = 'post_working_copies'::regclass"
+    )
+
+    async with admin_client(postgres_url) as client:
+        requests = [asyncio.create_task(client.post(_POSTS, json=payload)) for _ in range(2)]
+        for _ in range(1000):  # about ten seconds
+            if (await db_session.execute(waiting)).scalar_one() == 2:
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("the two requests never waited to insert together")
+        await db_session.commit()
+        responses = await asyncio.gather(*requests)
+
+    assert sorted(r.status_code for r in responses) == [200, 201], [r.text for r in responses]
+    assert responses[0].json() == responses[1].json()
+    assert await _count_copies(db_session) == 1
+
+
+@pytest.mark.parametrize("payload", [{}, {"id": "abc"}], ids=["缺编号", "abc"])
+async def test_重复新建不产生重复草稿__编号不合格(
+    postgres_url: str, db_session: AsyncSession, payload: dict[str, str]
+) -> None:
+    async with admin_client(postgres_url) as client:
+        response = await client.post(_POSTS, json={**payload, "title": "开头"})
+
+    _assert_problem(response, 400, "validation_failed")
+    assert [e["field"] for e in response.json()["errors"]] == ["id"]
+    assert await _count_copies(db_session) == 0
+
+
+async def test_字段限制与错误定位__新建拒绝多余字段(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    async with admin_client(postgres_url) as client:
+        response = await client.post(_POSTS, json={"id": str(uuid.uuid4()), "version": 1})
+
+    _assert_problem(response, 400, "validation_failed")
+    assert await _count_copies(db_session) == 0
+
+
+async def test_重复新建不产生重复草稿__编号被没有工作稿的文章占用(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post = await make_post(db_session, "taken", published_at=_T0)
+
+    async with admin_client(postgres_url) as client:
+        response = await client.post(_POSTS, json={"id": str(post.id), "title": "开头"})
+
+    _assert_problem(response, 409, "id_in_use")
+    assert await _count_copies(db_session) == 0
+
+
+async def test_删除草稿__已删除的编号不能新建也读不到(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    copy = PostWorkingCopy(deleted_at=_T0)
+    db_session.add(copy)
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        created = await client.post(_POSTS, json={"id": str(copy.id), "title": "开头"})
+        read = await client.get(f"{_POSTS}/{copy.id}")
+        listed = await client.get(_POSTS)
+
+    _assert_problem(created, 410, "post_deleted")
+    _assert_problem(read, 404, "not_found")
+    assert (listed.json()["items"], listed.json()["total"]) == ([], 0)
+    await db_session.refresh(copy)
+    assert (copy.title, copy.deleted_at) == ("", _T0)

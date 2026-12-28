@@ -68,6 +68,10 @@ main() {
     warn "这个版本没有后端：没有找到标签 ${tag} 的后端镜像，回滚后只运行站点。"
   fi
 
+  # 与后端的其他值一样取自 base 栈；总是显式传（可以为空）
+  local author_arn
+  author_arn="$(author_parameter_arn)"
+
   # 从现有栈读其余参数（D16：其余参数沿用现值）
   local cluster_name subnet_ids desired web_cpu web_memory
   cluster_name="$(stack_parameter "$APP_STACK" ClusterName)"
@@ -84,7 +88,8 @@ main() {
     "WebDesiredCount=${desired}" \
     "WebCpu=${web_cpu}" \
     "WebMemory=${web_memory}" \
-    "${api_params[@]}"; then
+    "${api_params[@]}" \
+    "AuthorParameterArn=${author_arn}"; then
     report_failed_rollout
     die "回滚失败（镜像 ${tag}）。"
   fi

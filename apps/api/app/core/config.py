@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -26,10 +26,25 @@ class Settings(BaseSettings):
     # the one other origin allowed to read the public post list
     cors_allow_origin: str = Field("https://curryxu.com", pattern=_ORIGIN_PATTERN)
     public_site_url: str = Field("https://blog.curryxu.com", pattern=_ORIGIN_PATTERN)
+    # the login service: issuer of the access tokens and source of its public keys
+    auth_service_url: str = Field("https://curryxu.com", pattern=_ORIGIN_PATTERN)
+    # the one account allowed to write; unset means nobody is
+    author_account_id: SecretStr | None = None
 
     # do not read .env files; configuration comes only from environment variables
-    # hide_input_in_errors keeps the password out of startup validation errors
+    # hide_input_in_errors keeps the password and account id out of startup validation errors
     model_config = SettingsConfigDict(env_file=None, hide_input_in_errors=True)
+
+    @field_validator("author_account_id", mode="before")
+    @classmethod
+    def _empty_author_is_unset(cls, value: object) -> object:
+        return None if value == "" else value
+
+    @model_validator(mode="after")
+    def _check_auth_service_url(self) -> Settings:
+        if self.is_production and not self.auth_service_url.startswith("https://"):
+            raise ValueError("AUTH_SERVICE_URL must use https in production")
+        return self
 
     @model_validator(mode="after")
     def _check_database_config(self) -> Settings:

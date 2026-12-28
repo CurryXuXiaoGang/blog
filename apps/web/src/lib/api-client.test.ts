@@ -11,4 +11,19 @@ describe('客户端', () => {
     expect(typeof client.listPosts).toBe('function')
     expect(typeof client.getPost).toBe('function')
   })
+
+  it('写作接口:导出八个 admin 操作', () => {
+    const operations = Object.keys(client).filter((name) => /AdminPosts?$/.test(name))
+
+    expect(operations.sort()).toEqual([
+      'createAdminPost',
+      'deleteAdminPost',
+      'discardAdminPost',
+      'getAdminPost',
+      'listAdminPosts',
+      'publishAdminPost',
+      'saveAdminPost',
+      'unpublishAdminPost',
+    ])
+  })
 })

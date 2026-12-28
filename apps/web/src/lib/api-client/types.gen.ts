@@ -5,6 +5,210 @@ export type ClientOptions = {
 };
 
 /**
+ * AdminPost
+ */
+export type AdminPost = {
+    /**
+     * Bodymarkdown
+     */
+    bodyMarkdown: string;
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Hasunpublishedchanges
+     */
+    hasUnpublishedChanges: boolean;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Publicslug
+     */
+    publicSlug: string | null;
+    /**
+     * Publicupdatedat
+     */
+    publicUpdatedAt: string | null;
+    /**
+     * Publicurl
+     */
+    publicUrl: string | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string | null;
+    /**
+     * Readingminutes
+     */
+    readingMinutes: number;
+    /**
+     * Savedat
+     */
+    savedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    status: PostStatus;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * AdminPostPage
+ */
+export type AdminPostPage = {
+    /**
+     * Items
+     */
+    items: Array<AdminPostSummary>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * AdminPostSummary
+ */
+export type AdminPostSummary = {
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Hasunpublishedchanges
+     */
+    hasUnpublishedChanges: boolean;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Publicslug
+     */
+    publicSlug: string | null;
+    /**
+     * Publicupdatedat
+     */
+    publicUpdatedAt: string | null;
+    /**
+     * Publicurl
+     */
+    publicUrl: string | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string | null;
+    /**
+     * Savedat
+     */
+    savedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    status: PostStatus;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * CreateInput
+ */
+export type CreateInput = {
+    /**
+     * Bodymarkdown
+     */
+    bodyMarkdown?: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Slug
+     */
+    slug?: string;
+    /**
+     * Summary
+     */
+    summary?: string;
+    /**
+     * Title
+     */
+    title?: string;
+};
+
+/**
+ * CurrentVersion
+ *
+ * The stored version that a stale write lost to.
+ */
+export type CurrentVersion = {
+    /**
+     * Savedat
+     */
+    savedAt: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * FieldError
+ */
+export type FieldError = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Field
+     */
+    field: string;
+    /**
+     * Message
+     */
+    message: string;
+};
+
+/**
  * PostDetail
  */
 export type PostDetail = {
@@ -85,6 +289,11 @@ export type PostPage = {
 };
 
 /**
+ * PostStatus
+ */
+export type PostStatus = 'draft' | 'published' | 'unpublished';
+
+/**
  * PostSummary
  */
 export type PostSummary = {
@@ -129,6 +338,11 @@ export type PostSummary = {
  */
 export type ProblemDetails = {
     /**
+     * Code
+     */
+    code?: string | null;
+    current?: CurrentVersion | null;
+    /**
      * Detail
      */
     detail: string;
@@ -136,6 +350,10 @@ export type ProblemDetails = {
      * Error
      */
     error: string;
+    /**
+     * Errors
+     */
+    errors?: Array<FieldError> | null;
     /**
      * Message
      */
@@ -161,6 +379,469 @@ export type ProblemDetails = {
      */
     type: string;
 };
+
+/**
+ * SaveInput
+ *
+ * A save replaces the whole working copy, so nothing may be left out.
+ */
+export type SaveInput = {
+    /**
+     * Bodymarkdown
+     */
+    bodyMarkdown: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * VersionInput
+ *
+ * An action on the stored working copy, naming the version it was decided on.
+ */
+export type VersionInput = {
+    /**
+     * Version
+     */
+    version: number;
+};
+
+export type ListAdminPostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/posts';
+};
+
+export type ListAdminPostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListAdminPostsError = ListAdminPostsErrors[keyof ListAdminPostsErrors];
+
+export type ListAdminPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPostPage;
+};
+
+export type ListAdminPostsResponse = ListAdminPostsResponses[keyof ListAdminPostsResponses];
+
+export type CreateAdminPostData = {
+    body: CreateInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/posts';
+};
+
+export type CreateAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type CreateAdminPostError = CreateAdminPostErrors[keyof CreateAdminPostErrors];
+
+export type CreateAdminPostResponses = {
+    /**
+     * OK
+     */
+    200: AdminPost;
+    /**
+     * Successful Response
+     */
+    201: AdminPost;
+};
+
+export type CreateAdminPostResponse = CreateAdminPostResponses[keyof CreateAdminPostResponses];
+
+export type GetAdminPostData = {
+    body?: never;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}';
+};
+
+export type GetAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetAdminPostError = GetAdminPostErrors[keyof GetAdminPostErrors];
+
+export type GetAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type GetAdminPostResponse = GetAdminPostResponses[keyof GetAdminPostResponses];
+
+export type SaveAdminPostData = {
+    body: SaveInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}';
+};
+
+export type SaveAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type SaveAdminPostError = SaveAdminPostErrors[keyof SaveAdminPostErrors];
+
+export type SaveAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type SaveAdminPostResponse = SaveAdminPostResponses[keyof SaveAdminPostResponses];
+
+export type DeleteAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/delete';
+};
+
+export type DeleteAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type DeleteAdminPostError = DeleteAdminPostErrors[keyof DeleteAdminPostErrors];
+
+export type DeleteAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteAdminPostResponse = DeleteAdminPostResponses[keyof DeleteAdminPostResponses];
+
+export type DiscardAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/discard';
+};
+
+export type DiscardAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type DiscardAdminPostError = DiscardAdminPostErrors[keyof DiscardAdminPostErrors];
+
+export type DiscardAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type DiscardAdminPostResponse = DiscardAdminPostResponses[keyof DiscardAdminPostResponses];
+
+export type PublishAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/publish';
+};
+
+export type PublishAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type PublishAdminPostError = PublishAdminPostErrors[keyof PublishAdminPostErrors];
+
+export type PublishAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type PublishAdminPostResponse = PublishAdminPostResponses[keyof PublishAdminPostResponses];
+
+export type UnpublishAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/unpublish';
+};
+
+export type UnpublishAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type UnpublishAdminPostError = UnpublishAdminPostErrors[keyof UnpublishAdminPostErrors];
+
+export type UnpublishAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type UnpublishAdminPostResponse = UnpublishAdminPostResponses[keyof UnpublishAdminPostResponses];
 
 export type ListPostsData = {
     body?: never;

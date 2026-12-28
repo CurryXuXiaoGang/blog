@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListPostsData, ListPostsErrors, ListPostsResponses, ReadyzData, ReadyzResponses } from './types.gen';
+import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadyzData, ReadyzResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,88 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * List Admin Posts
+ */
+export const listAdminPosts = <ThrowOnError extends boolean = false>(options?: Options<ListAdminPostsData, ThrowOnError>): RequestResult<ListAdminPostsResponses, ListAdminPostsErrors, ThrowOnError> => (options?.client ?? client).get<ListAdminPostsResponses, ListAdminPostsErrors, ThrowOnError>({ url: '/api/v1/admin/posts', ...options });
+
+/**
+ * Create Admin Post
+ */
+export const createAdminPost = <ThrowOnError extends boolean = false>(options: Options<CreateAdminPostData, ThrowOnError>): RequestResult<CreateAdminPostResponses, CreateAdminPostErrors, ThrowOnError> => (options.client ?? client).post<CreateAdminPostResponses, CreateAdminPostErrors, ThrowOnError>({
+    url: '/api/v1/admin/posts',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Admin Post
+ */
+export const getAdminPost = <ThrowOnError extends boolean = false>(options: Options<GetAdminPostData, ThrowOnError>): RequestResult<GetAdminPostResponses, GetAdminPostErrors, ThrowOnError> => (options.client ?? client).get<GetAdminPostResponses, GetAdminPostErrors, ThrowOnError>({ url: '/api/v1/admin/posts/{post_id}', ...options });
+
+/**
+ * Save Admin Post
+ */
+export const saveAdminPost = <ThrowOnError extends boolean = false>(options: Options<SaveAdminPostData, ThrowOnError>): RequestResult<SaveAdminPostResponses, SaveAdminPostErrors, ThrowOnError> => (options.client ?? client).put<SaveAdminPostResponses, SaveAdminPostErrors, ThrowOnError>({
+    url: '/api/v1/admin/posts/{post_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Admin Post
+ */
+export const deleteAdminPost = <ThrowOnError extends boolean = false>(options: Options<DeleteAdminPostData, ThrowOnError>): RequestResult<DeleteAdminPostResponses, DeleteAdminPostErrors, ThrowOnError> => (options.client ?? client).post<DeleteAdminPostResponses, DeleteAdminPostErrors, ThrowOnError>({
+    url: '/api/v1/admin/posts/{post_id}/delete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Discard Admin Post
+ */
+export const discardAdminPost = <ThrowOnError extends boolean = false>(options: Options<DiscardAdminPostData, ThrowOnError>): RequestResult<DiscardAdminPostResponses, DiscardAdminPostErrors, ThrowOnError> => (options.client ?? client).post<DiscardAdminPostResponses, DiscardAdminPostErrors, ThrowOnError>({
+    url: '/api/v1/admin/posts/{post_id}/discard',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Publish Admin Post
+ */
+export const publishAdminPost = <ThrowOnError extends boolean = false>(options: Options<PublishAdminPostData, ThrowOnError>): RequestResult<PublishAdminPostResponses, PublishAdminPostErrors, ThrowOnError> => (options.client ?? client).post<PublishAdminPostResponses, PublishAdminPostErrors, ThrowOnError>({
+    url: '/api/v1/admin/posts/{post_id}/publish',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Unpublish Admin Post
+ */
+export const unpublishAdminPost = <ThrowOnError extends boolean = false>(options: Options<UnpublishAdminPostData, ThrowOnError>): RequestResult<UnpublishAdminPostResponses, UnpublishAdminPostErrors, ThrowOnError> => (options.client ?? client).post<UnpublishAdminPostResponses, UnpublishAdminPostErrors, ThrowOnError>({
+    url: '/api/v1/admin/posts/{post_id}/unpublish',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * List Posts

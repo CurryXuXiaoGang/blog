@@ -357,6 +357,9 @@ fake-http-listener-arn	80"
   # cloudformation deploy
   set_resp "cloudformation__deploy" ""
 
+  # 作者账号参数：默认已经写过
+  set_resp "ssm__get_parameter" "/curryxu-blog/author-account-id"
+
   # describe-listeners（监听器）：.1 反查负载均衡 ARN，.2 部署前快照，.3 部署后快照
   set_resp "elbv2__describe_listeners__fake-listener-arn.1" "fake-alb-arn"
   set_resp "elbv2__describe_listeners__fake-listener-arn.2" "$_SNAP_DEFAULT"
@@ -1047,13 +1050,13 @@ _ECR_PREFIX="111111111111.dkr.ecr.ap-southeast-1.amazonaws.com"
 _MIGRATE_TD="arn:aws:ecs:ap-southeast-1:111111111111:task-definition/curryxu-blog-migrate:1"
 _MIGRATE_TASK="arn:aws:ecs:ap-southeast-1:111111111111:task/mysecretary/fake-task-id"
 
-# release.sh 读 base 栈的 10 次 describe-stacks。
+# release.sh 读 base 栈的 11 次 describe-stacks。
 # $1: 第一次是这个用例里对 base 栈的第几次 describe-stacks
 _set_release_base_outputs() {
   local n="$1" value
   for value in CREATE_COMPLETE mysecretary "subnet-aaa111,subnet-bbb222" \
     "${_ECR_PREFIX}/curryxu-blog-web" fake-execution-role-arn sg-fake-task \
-    "${_ECR_PREFIX}/curryxu-blog-api" /ecs/curryxu-blog/api fake-db-host fake-db-secret-arn; do
+    "${_ECR_PREFIX}/curryxu-blog-api" /ecs/curryxu-blog/api fake-db-host fake-db-secret-arn None; do
     set_resp "cloudformation__describe_stacks__curryxu-blog-base.${n}" "$value"
     n=$((n + 1))
   done
@@ -1161,6 +1164,11 @@ _setup_rollback_responses() {
       set_resp "ecr__describe_images__curryxu-blog-api" ""
     fi
   fi
+
+  # 最后读 AuthorParameterArn：带后端时是第 6 次，否则是第 3 次
+  local author_call=6
+  if [ "$api" != "yes" ]; then author_call=3; fi
+  set_resp "cloudformation__describe_stacks__curryxu-blog-base.${author_call}" "None"
 
   if [ "$tag_exists" = "yes" ]; then
     set_resp "ecr__describe_images__curryxu-blog-web" ""  # rc=0 = exists
@@ -1756,7 +1764,7 @@ _sha35="$(git -C "$git_dir" rev-parse --short=8 HEAD)"
 # --- infra.sh 响应（已有栈 = CREATE_COMPLETE）
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
 
-# --- release.sh 额外响应（base 栈已有 5 次 describe-stacks，接下来用 .6~.15）
+# --- release.sh 额外响应（base 栈已有 5 次 describe-stacks，接下来用 .6~.16）
 _set_release_base_outputs 6
 _set_migration_ok
 set_resp "ecr__describe_images__curryxu-blog-api" "$_IMAGE_MISSING" "1"
@@ -1776,7 +1784,7 @@ set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${td_arn35}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
 
 # --- status.sh 额外响应
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.16" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.17" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -2210,7 +2218,7 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn44"
 set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn44}"
 set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn44}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.16" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.17" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -2270,7 +2278,7 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn45"
 set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn45}"
 set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn45}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.16" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.17" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -2802,6 +2810,193 @@ assert_exit "$rc" 1
 assert_docker_called build "apps/api/Dockerfile"
 assert_not_called cloudformation deploy
 assert_not_called ecs run-task
+end_case
+
+# ================================================================
+# 作者账号参数（add-author-api，D4）
+# 编号一律是假值
+# ================================================================
+_AUTHOR_NAME="/curryxu-blog/author-account-id"
+_AUTHOR_ARN="arn:aws:ssm:ap-southeast-1:111111111111:parameter/curryxu-blog/author-account-id"
+_AUTHOR_ID="42424242424242424242"   # 20 位，长度上限
+_NOT_FOUND="An error occurred (ParameterNotFound) when calling the GetParameter operation: "
+
+# 用给定的标准输入跑 infra.sh。_run_infra_input <输入>
+_run_infra_input() {
+  _make_deploy_env "$_CASE_DIR"
+  rc=0
+  output="$(printf '%s' "$1" | PATH="$(_run_path)" \
+    FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+    DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+    DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+    bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
+}
+
+# 参数查不到；写入后第二次查询能查到
+_setup_author_missing() {
+  _setup_infra_responses "NONE" "yes" "" "no" "no"
+  set_resp "ssm__get_parameter" "$_NOT_FOUND" "254"
+  set_resp "ssm__put_parameter" ""
+}
+
+_assert_nothing_written_or_deployed() {
+  assert_not_called ssm put-parameter
+  assert_not_called cloudformation deploy
+  assert_not_called cloudformation delete-stack
+}
+
+begin_case "登录凭据与账号编号不外泄 / 部署输出__参数已存在时不提示不写入，且查询不解密"
+_setup_infra_responses "NONE" "yes" "" "no" "no"
+_run_infra_input ""
+assert_exit "$rc" 0
+assert_called ssm get-parameter "--name ${_AUTHOR_NAME} --query Parameter.Name"
+if grep -q -- "--with-decryption" "$_CASE_LOG"; then _fail "查询参数时不应解密"; fi
+assert_not_called ssm put-parameter
+assert_output_lacks "$output" "请输入编号"
+assert_called cloudformation deploy " AuthorParameterExists=true"
+end_case
+
+begin_case "登录凭据与账号编号不外泄 / 部署输出__参数不存在时经标准输入写入，编号不进命令行参数与输出"
+_setup_author_missing
+set_resp "ssm__get_parameter.1" "$_NOT_FOUND" "254"
+set_resp "ssm__get_parameter.2" "$_AUTHOR_NAME"
+_run_infra_input "${_AUTHOR_ID}
+"
+assert_exit "$rc" 0
+assert_called ssm put-parameter "--name ${_AUTHOR_NAME} --type SecureString --value file:///dev/stdin --tags Key=Project,Value=curryxu-blog\$"
+if grep -q -- "--overwrite" "$_CASE_LOG"; then _fail "不应覆盖已有参数"; fi
+[ "$(cat "${_CASE_RESPONSES}/ssm__put_parameter.stdin" 2>/dev/null)" = "$_AUTHOR_ID" ] ||
+  _fail "put-parameter 的标准输入应恰为编号"
+if grep -q "$_AUTHOR_ID" "$_CASE_LOG"; then _fail "编号出现在了命令行参数里"; fi
+assert_output_lacks "$output" "$_AUTHOR_ID"
+# 提示里有查编号的三步
+assert_contains "$output" "https://curryxu.com/login"
+assert_contains "$output" "https://curryxu.com/api/auth/session"
+assert_contains "$output" "user.id"
+# 写后再查一次确认存在，然后才部署
+[ "$(grep -c '^aws ssm get-parameter' "$_CASE_LOG")" = "2" ] || _fail "写入后应再查一次参数"
+assert_order "ssm put-parameter" "cloudformation deploy"
+assert_called cloudformation deploy " AuthorParameterExists=true"
+end_case
+
+# 直接回车 / 没有终端输入（EOF）
+for _empty_name in 直接回车 没有终端输入; do
+  begin_case "作者配置缺失时一律拒绝__${_empty_name}时跳过写入、告警并照常部署"
+  _setup_author_missing
+  if [ "$_empty_name" = "直接回车" ]; then
+    _run_infra_input "
+"
+  else
+    _run_infra_input ""
+  fi
+  assert_exit "$rc" 0
+  assert_not_called ssm put-parameter
+  assert_contains "$output" "警告.*写作接口会拒绝所有请求"
+  assert_contains "$output" "deploy/deploy.sh infra"
+  assert_called cloudformation deploy " AuthorParameterExists=false"
+  end_case
+done
+
+# 非数字、超过 20 位、带空格与符号
+for _bad in "abc123secret" "424242424242424242421" "4242 4242" "-4242424242"; do
+  begin_case "登录凭据与账号编号不外泄 / 部署输出__输入不是 1 到 20 位数字（${_bad}）时停止且不写入"
+  _setup_author_missing
+  _run_infra_input "${_bad}
+"
+  assert_exit "$rc" 1
+  assert_contains "$output" "1 到 20 位数字"
+  assert_output_lacks "$output" "$_bad"
+  _assert_nothing_written_or_deployed
+  end_case
+done
+
+begin_case "作者配置缺失时一律拒绝__查询参数出错时停止，不当成不存在"
+_setup_author_missing
+set_resp "ssm__get_parameter" "An error occurred (AccessDeniedException) when calling the GetParameter operation" "254"
+_run_infra_input "${_AUTHOR_ID}
+"
+assert_exit "$rc" 1
+assert_contains "$output" "查询参数 ${_AUTHOR_NAME} 失败"
+assert_output_lacks "$output" "请输入编号"
+_assert_nothing_written_or_deployed
+end_case
+
+begin_case "登录凭据与账号编号不外泄 / 部署输出__写入失败时停止，错误信息里的编号被遮掉"
+_setup_author_missing
+set_resp "ssm__put_parameter" "An error occurred (ValidationException): value '${_AUTHOR_ID}' rejected" "254"
+_run_infra_input "${_AUTHOR_ID}
+"
+assert_exit "$rc" 1
+assert_contains "$output" "写入参数 ${_AUTHOR_NAME} 失败"
+assert_contains "$output" "ValidationException"
+assert_output_lacks "$output" "$_AUTHOR_ID"
+assert_not_called cloudformation deploy
+end_case
+
+begin_case "作者配置缺失时一律拒绝__写入后仍查不到参数时停止且不部署"
+_setup_author_missing
+_run_infra_input "${_AUTHOR_ID}
+"
+assert_exit "$rc" 1
+assert_called ssm put-parameter
+assert_contains "$output" "写入后查不到参数"
+assert_output_lacks "$output" "$_AUTHOR_ID"
+assert_not_called cloudformation deploy
+end_case
+
+# 应用栈收到的 AuthorParameterArn：有输出传 ARN，没有传空串（不能传 None）
+_assert_author_arn() {
+  local line
+  line="$(grep '^aws cloudformation deploy --stack-name curryxu-blog-app' "$_CASE_LOG")"
+  printf '%s\n' "$line" | grep -Eq " AuthorParameterArn=$1( |\$)" ||
+    _fail "应用栈应收到 AuthorParameterArn=$1，实际：${line}"
+}
+
+for _value in "$_AUTHOR_ARN" None; do
+  _expected="$_value"
+  if [ "$_value" = None ]; then _expected=""; fi
+
+  begin_case "作者配置缺失时一律拒绝__发布时把 base 输出传给应用栈（AuthorParameterArn=${_value}）"
+  _prepare_release_case yes
+  set_resp "cloudformation__describe_stacks__curryxu-blog-base.11" "$_value"
+  _run_release
+  assert_exit "$rc" 0
+  assert_called cloudformation "describe-stacks --stack-name curryxu-blog-base --query .*AuthorParameterArn"
+  _assert_author_arn "$_expected"
+  assert_not_called ssm get-parameter
+  end_case
+
+  for _api in yes:6 missing:3 norepo:3; do
+    begin_case "作者配置缺失时一律拒绝__回滚时把 base 输出传给应用栈（AuthorParameterArn=${_value}，后端=${_api%:*}）"
+    _setup_rollback_responses "yes" "prev-sha1" "${_api%:*}"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.${_api#*:}" "$_value"
+    _make_deploy_env "$_CASE_DIR"
+    _run_rollback "prev-sha1"
+    assert_exit "$rc" 0
+    assert_called cloudformation "describe-stacks --stack-name curryxu-blog-base --query .*AuthorParameterArn"
+    _assert_author_arn "$_expected"
+    assert_not_called ssm get-parameter
+    end_case
+  done
+done
+
+begin_case "作者配置缺失时一律拒绝__发布时读输出失败就停下，不当成没有参数"
+_prepare_release_case yes
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.11" "An error occurred (Throttling)" "254"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "AuthorParameterArn"
+assert_not_called cloudformation deploy
+end_case
+
+begin_case "作者配置缺失时一律拒绝__回滚时读输出失败就停下，不当成没有参数"
+_setup_rollback_responses "yes" "prev-sha1"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "An error occurred (Throttling)" "254"
+_make_deploy_env "$_CASE_DIR"
+_run_rollback "prev-sha1"
+assert_exit "$rc" 1
+assert_contains "$output" "AuthorParameterArn"
+assert_not_called cloudformation deploy
 end_case
 
 # ================================================================

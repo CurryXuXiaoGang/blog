@@ -249,6 +249,13 @@ describe('展示前消毒', () => {
   })
 })
 
+/** Every C0 and C1 control the API accepts, tab and line breaks aside: pasted text carries them. */
+const CONTROLS = String.fromCharCode(
+  ...Array.from({ length: 0x9f }, (_, i) => i + 1).filter(
+    (code) => ![9, 10, 13].includes(code) && (code < 0x20 || code >= 0x7f),
+  ),
+)
+
 /**
  * The DOM the browser builds from the server HTML must be the one React expects, or hydration
  * fails (React error 418). Both sides are serialised by the same DOM; only the spelling of
@@ -273,6 +280,8 @@ describe('服务端 HTML 与浏览器解析结果一致', () => {
     '<pre>\n\nabc<b>x</b></pre>',
     '```\n\n\nabc\n```',
     '```js\n\nconst a = 1\n```',
+    `## 甲${CONTROLS}\n\n乙${CONTROLS}丙 [链](/a "题${CONTROLS}")\n\n\`\`\`js\n${CONTROLS}\n\`\`\``,
+    `- 甲${CONTROLS}\n\n| 乙${CONTROLS} |\n|--|\n\n<pre>${CONTROLS}x</pre>`,
   ])('Markdown 呈现：服务端与浏览器一致 %j', async (source) => {
     const { content } = await renderMarkdown(source)
     const client = render(<div>{content}</div>).container
@@ -334,5 +343,13 @@ describe('代码块开头的空行一行都不丢', () => {
 
   it.each(cases)('Markdown 呈现：%s 个空行', async (_name, source, shown, copied) => {
     expect(await shownAndCopied(source)).toEqual({ shown, copied })
+  })
+
+  it('代码高亮与复制：控制字符原样显示、原样复制', async () => {
+    const line = `a${CONTROLS}b`
+    expect(await shownAndCopied(`\`\`\`\n${line}\n\`\`\``)).toEqual({
+      shown: `${line}\n`,
+      copied: line,
+    })
   })
 })

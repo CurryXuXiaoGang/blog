@@ -66,3 +66,25 @@ def test_接口日志不含凭据__脱敏过滤器遮住argon2哈希() -> None:
         assert "price is $5" in output_text
     finally:
         logger.removeHandler(handler)
+
+
+def test_登录凭据与账号编号不外泄__脱敏过滤器遮住cx_access() -> None:
+    output = io.StringIO()
+    handler = logging.StreamHandler(output)
+    handler.setFormatter(logging.Formatter("%(message)s %(cx_access)s", defaults={"cx_access": ""}))
+    handler.addFilter(RedactingFilter())
+    logger = logging.getLogger("test_redaction_unit_cx_access")
+    logger.addHandler(handler)
+    logger.setLevel(logging.DEBUG)
+
+    try:
+        logger.info("cookie cx_access=opaque-value-one; theme=dark")
+        logger.info('{"cx_access": "opaque-value-two"}')
+        logger.info("user action", extra={"cx_access": "opaque-value-three"})
+
+        output_text = output.getvalue()
+
+        assert "opaque-value" not in output_text
+        assert output_text.count("[redacted]") == 3
+    finally:
+        logger.removeHandler(handler)

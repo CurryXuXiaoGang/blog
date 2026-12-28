@@ -1,0 +1,425 @@
+"""Who the authoring API serves, and what a refusal or a failure looks like."""
+
+from __future__ import annotations
+
+import re
+import time
+import uuid
+from typing import Annotated
+
+import httpx
+import pytest
+from fastapi import APIRouter, FastAPI
+from fastapi.routing import iter_route_contexts
+from pydantic import ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.admin_router import admin_router
+from app.content.models import PostWorkingCopy
+from app.core.schemas import CamelModel
+from tests.integration.admin_client import (
+    AUTHOR,
+    SITE,
+    STRANGER,
+    admin_client,
+    build_app,
+    token,
+)
+
+_POSTS = "/api/v1/admin/posts"
+_PROBE = "/api/v1/admin/probe"
+_NO_STORE = "private, no-store"
+_LIMIT = 1024 * 1024
+
+
+class _Body(CamelModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[str, Field(max_length=3)]
+    body_markdown: str
+    version: int
+
+
+def _probe_app(postgres_url: str) -> FastAPI:
+    """The real app plus routes guarded exactly like the authoring ones, with inputs to reject."""
+    app = build_app(postgres_url)
+    probe = APIRouter(
+        prefix=_PROBE,
+        route_class=admin_router.route_class,
+        dependencies=admin_router.dependencies,
+    )
+
+    @probe.post("")
+    async def _probe_body(body: _Body) -> None:
+        return None
+
+    @probe.get("/boom")
+    async def _probe_boom() -> None:
+        raise RuntimeError("boom")
+
+    @probe.get("/{post_id}")
+    async def _probe_path(post_id: uuid.UUID) -> None:
+        return None
+
+    app.include_router(probe)
+    return app
+
+
+def _assert_refused(response: httpx.Response, status: int, code: str) -> None:
+    assert response.status_code == status, response.text
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == code
+    assert response.headers["cache-control"] == _NO_STORE
+    assert "access-control-allow-origin" not in response.headers
+
+
+async def test_写作接口只对作者开放__作者通过两步验证(postgres_url: str) -> None:
+    async with admin_client(postgres_url) as client:
+        response = await client.get(_POSTS)
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "page": 1, "pageSize": 10, "total": 0}
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Cookie": f"cx_access={token(exp=int(time.time()) - 60)}"},
+        {"Cookie": "cx_access=not-a-token"},
+        {"Authorization": f"Bearer {token()}"},
+    ],
+    ids=["不带cx_access", "过期令牌", "无法解析", "只用Authorization"],
+)
+async def test_写作接口只对作者开放__未登录或令牌无效(
+    postgres_url: str, headers: dict[str, str]
+) -> None:
+    async with admin_client(postgres_url, cookie=None) as client:
+        response = await client.get(_POSTS, headers=headers)
+
+    _assert_refused(response, 401, "unauthenticated")
+
+
+@pytest.mark.parametrize(
+    ("mfa", "sub", "code"),
+    [
+        (False, AUTHOR, "mfa_required"),
+        (True, STRANGER, "not_author"),
+        (True, "账号-non-ascii", "not_author"),
+    ],
+    ids=["作者未过两步验证", "非作者", "非ASCII账号"],
+)
+async def test_写作接口只对作者开放__已登录但无权(
+    postgres_url: str, mfa: bool, sub: str, code: str
+) -> None:
+    async with admin_client(postgres_url, mfa=mfa, sub=sub) as client:
+        response = await client.get(_POSTS)
+
+    _assert_refused(response, 403, code)
+    assert AUTHOR not in response.text
+    assert sub not in response.text
+
+
+@pytest.mark.parametrize(
+    ("cookie", "status"),
+    [(None, 401), (token(sub=STRANGER), 403)],
+    ids=["未登录", "非作者"],
+)
+async def test_写作接口只对作者开放__拒绝时不泄露内容是否存在(
+    postgres_url: str, db_session: AsyncSession, cookie: str | None, status: int
+) -> None:
+    draft = PostWorkingCopy(title="草稿 P")
+    db_session.add(draft)
+    await db_session.commit()
+
+    async with admin_client(postgres_url, cookie=cookie) as client:
+        existing = await client.get(f"{_POSTS}/{draft.id}")
+        missing = await client.get(f"{_POSTS}/{uuid.uuid4()}")
+    async with admin_client(postgres_url) as author:
+        real = await author.get(f"{_POSTS}/{draft.id}")
+
+    # there is something to leak: the author reads it
+    assert real.status_code == 200 and real.json()["title"] == "草稿 P"
+    assert (existing.status_code, missing.status_code) == (status, status)
+    assert existing.content == missing.content
+
+
+async def test_作者配置缺失时一律拒绝__未配置时通过两步验证的账号被拒(postgres_url: str) -> None:
+    async with admin_client(postgres_url, author=None) as client:
+        refused = await client.get(_POSTS)
+        written = await client.post(_POSTS)
+        public = await client.get("/api/v1/posts")
+
+    _assert_refused(refused, 403, "not_author")
+    _assert_refused(written, 403, "not_author")
+    assert public.status_code == 200
+
+
+async def test_写请求只接受本站来源__本站来源(postgres_url: str) -> None:
+    async with admin_client(postgres_url) as client:
+        response = await client.post(_POSTS, json={"id": str(uuid.uuid4())})
+
+    assert response.status_code == 201
+    assert response.headers["cache-control"] == _NO_STORE
+    assert "access-control-allow-origin" not in response.headers
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["https://curryxu.com", "https://mysecretary.curryxu.com", "null", None, f"{SITE}/"],
+)
+async def test_写请求只接受本站来源__其他子域或缺失来源(
+    postgres_url: str, origin: str | None
+) -> None:
+    async with admin_client(postgres_url, origin=origin) as client:
+        response = await client.post(_POSTS)
+
+    _assert_refused(response, 403, "origin_not_allowed")
+
+
+async def test_写请求只接受本站来源__来源先于令牌检查(postgres_url: str) -> None:
+    async with admin_client(postgres_url, cookie=None, origin="https://curryxu.com") as client:
+        response = await client.post(_POSTS)
+
+    _assert_refused(response, 403, "origin_not_allowed")
+
+
+async def test_写请求只接受本站来源__读请求不要求Origin(postgres_url: str) -> None:
+    async with admin_client(postgres_url, origin=None) as client:
+        response = await client.get(_POSTS)
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("cookie", "origin", "status", "code"),
+    [
+        (None, SITE, 401, "unauthenticated"),
+        (token(), "https://curryxu.com", 403, "origin_not_allowed"),
+    ],
+    ids=["未登录", "错误来源"],
+)
+@pytest.mark.parametrize("content", [b"{", b"\xff\xfe\x00"], ids=["坏JSON", "非UTF8"])
+async def test_写作接口只对作者开放__拒绝先于解析请求体(
+    postgres_url: str, cookie: str | None, origin: str, status: int, code: str, content: bytes
+) -> None:
+    app = _probe_app(postgres_url)
+    async with admin_client(postgres_url, app=app, cookie=cookie, origin=origin) as client:
+        response = await client.post(
+            _PROBE, content=content, headers={"Content-Type": "application/json"}
+        )
+
+    _assert_refused(response, status, code)
+
+
+async def test_身份服务不可用时拒绝__取不到公钥时写请求503且公开接口照常(postgres_url: str) -> None:
+    def down(_: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("timed out")
+
+    app = build_app(postgres_url)
+    async with (
+        admin_client(postgres_url, app=app) as client,
+        httpx.AsyncClient(transport=httpx.MockTransport(down)) as keys,
+    ):
+        app.state.token_verifier.http = keys
+        response = await client.post(_POSTS)
+        public = await client.get("/api/v1/posts")
+
+    _assert_refused(response, 503, "auth_unavailable")
+    assert public.status_code == 200
+
+
+async def test_写作接口的响应不被缓存__成功与各类错误响应(postgres_url: str) -> None:
+    app = _probe_app(postgres_url)
+    async with admin_client(postgres_url, app=app) as client:
+        responses = [
+            await client.get(_POSTS),
+            await client.get(_POSTS, params={"page": 0}),
+            await client.get("/api/v1/admin/nothing"),
+            await client.delete(_POSTS),
+            await client.get(f"{_PROBE}/boom"),
+        ]
+
+    assert [r.status_code for r in responses] == [200, 400, 404, 405, 500]
+    for response in responses:
+        assert response.headers["cache-control"] == _NO_STORE, response.status_code
+
+
+async def test_写作接口的响应不被缓存__公开接口的响应头不变(postgres_url: str) -> None:
+    app = _probe_app(postgres_url)
+    async with admin_client(postgres_url, app=app) as client:
+        listed = await client.get("/api/v1/posts")
+        invalid = await client.get("/api/v1/posts", params={"page": 0})
+
+    assert listed.headers["cache-control"] == "no-cache"
+    assert "cache-control" not in invalid.headers
+
+
+async def test_字段限制与错误定位__请求体超过1MB返回413(postgres_url: str) -> None:
+    app = _probe_app(postgres_url)
+    async with admin_client(postgres_url, app=app) as client:
+        too_large = await client.post(_PROBE, content=b" " * (_LIMIT + 1))
+        at_limit = await client.post(_PROBE, content=b" " * _LIMIT)
+        public = await client.post("/api/v1/posts", content=b" " * (_LIMIT + 1))
+
+    assert too_large.status_code == 413
+    assert too_large.headers["content-type"].startswith("application/problem+json")
+    assert too_large.headers["cache-control"] == _NO_STORE
+    assert at_limit.status_code == 400
+    assert public.status_code == 405
+
+
+def _errors(response: httpx.Response) -> set[tuple[str, str]]:
+    _assert_refused(response, 400, "validation_failed")
+    errors = response.json()["errors"]
+    # fixed Chinese wording, never pydantic's, which can quote the input
+    assert all(set(e) == {"field", "code", "message"} for e in errors)
+    assert {e["message"] for e in errors} <= {"此项必填", "内容过长", "格式不正确"}
+    return {(e["field"], e["code"]) for e in errors}
+
+
+async def test_字段限制与错误定位__校验失败带字段名且不回显输入(postgres_url: str) -> None:
+    app = _probe_app(postgres_url)
+    async with admin_client(postgres_url, app=app) as client:
+        invalid = await client.post(
+            _PROBE, json={"title": "ZZTITLE", "version": "ZZVERSION", "ZZKEY": "ZZVALUE"}
+        )
+        not_json = await client.post(
+            _PROBE, content=b'{"title": ZZ', headers={"Content-Type": "application/json"}
+        )
+        not_utf8 = await client.post(
+            _PROBE, content=b"\xff\xfeZZ", headers={"Content-Type": "application/json"}
+        )
+        bad_id = await client.get(f"{_PROBE}/ZZID")
+        bad_query = await client.get(_POSTS, params={"page_size": "ZZSIZE"})
+
+    assert _errors(invalid) == {
+        ("title", "too_long"),
+        ("bodyMarkdown", "required"),
+        ("version", "invalid_format"),
+        ("body", "invalid_format"),  # the unknown field, whose name is the client's own text
+    }
+    assert _errors(not_json) == {("body", "invalid_format")}
+    assert _errors(not_utf8) == {("body", "invalid_format")}
+    assert _errors(bad_id) == {("postId", "invalid_format")}
+    assert _errors(bad_query) == {("pageSize", "invalid_format")}
+    for response in (invalid, not_json, not_utf8, bad_id, bad_query):
+        assert "ZZ" not in response.text
+
+
+async def test_字段限制与错误定位__公开接口错误体不变(postgres_url: str) -> None:
+    async with admin_client(postgres_url) as client:
+        response = await client.get("/api/v1/posts", params={"page_size": 51})
+
+    message = ["query.page_size: Input should be less than or equal to 50"]
+    assert response.json() == {
+        "type": "about:blank",
+        "title": "Bad Request",
+        "status": 400,
+        "detail": message[0],
+        "statusCode": 400,
+        "message": message,
+        "error": "Bad Request",
+    }
+
+
+def test_字段限制与错误定位__接口契约里的引用都能解析(postgres_url: str) -> None:
+    spec = build_app(postgres_url).openapi()
+    schemas = spec["components"]["schemas"]
+
+    def refs(node: object) -> list[str]:
+        if isinstance(node, dict):
+            found = [node["$ref"]] if "$ref" in node else []
+            return found + [ref for value in node.values() for ref in refs(value)]
+        if isinstance(node, list):
+            return [ref for value in node for ref in refs(value)]
+        return []
+
+    assert {"code", "errors", "current"} <= set(schemas["ProblemDetails"]["properties"])
+    assert {"FieldError", "CurrentVersion"} <= set(schemas)
+    assert all(ref.removeprefix("#/components/schemas/") in schemas for ref in refs(spec))
+
+
+def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
+    """Every (method, path) under the admin prefix, read from what the app really serves."""
+    return {
+        (method, route.path)
+        for route in iter_route_contexts(app.routes)
+        if route.path and route.path.startswith("/api/v1/admin")
+        # a mount or a websocket has no methods: asked for anyway, so it cannot slip by
+        for method in getattr(route, "methods", None) or ("GET",)
+    }
+
+
+# what a path converter accepts; a plain parameter and {name:uuid} take a UUID
+_CONVERTED = {"path": "a/b", "int": "1", "float": "1.5"}
+
+
+def _address(path: str) -> str:
+    """A real address for a registered path. ``a/b`` keeps a {rest:path} route from being
+    answered by a one-segment route beside it."""
+    return re.sub(
+        r"\{[^}:]+(?::(\w+))?\}",
+        lambda found: _CONVERTED.get(found[1], str(uuid.uuid4())),
+        path,
+    )
+
+
+async def _answers(
+    client: httpx.AsyncClient, operations: set[tuple[str, str]]
+) -> dict[tuple[str, str], tuple[int, str | None, str | None]]:
+    """Status, problem code and cache header of each operation, as this caller gets them."""
+    answers = {}
+    for method, path in sorted(operations):
+        response = await client.request(method, _address(path))
+        is_json = "json" in response.headers.get("content-type", "")
+        answers[method, path] = (
+            response.status_code,
+            response.json().get("code") if is_json else None,
+            response.headers.get("cache-control"),
+        )
+    return answers
+
+
+async def test_写作接口只对作者开放__每一个注册的写作路由都拒绝未登录请求(
+    postgres_url: str,
+) -> None:
+    app = build_app(postgres_url)
+    operations = _admin_operations(app)
+    one = f"{_POSTS}/{{post_id}}"
+    # so that finding nothing cannot pass
+    assert operations >= {
+        ("GET", _POSTS),
+        ("POST", _POSTS),
+        ("GET", one),
+        ("PUT", one),
+        ("POST", f"{one}/publish"),
+        ("POST", f"{one}/unpublish"),
+        ("POST", f"{one}/discard"),
+        ("POST", f"{one}/delete"),
+    }
+
+    # no cookie; the right Origin, so that writes are refused for the missing login alone
+    async with admin_client(postgres_url, cookie=None, app=app) as client:
+        answers = await _answers(client, operations)
+
+    assert answers == dict.fromkeys(operations, (401, "unauthenticated", _NO_STORE))
+
+
+@pytest.mark.parametrize(
+    ("mfa", "sub", "code"),
+    [(True, STRANGER, "not_author"), (False, AUTHOR, "mfa_required")],
+    ids=["非作者", "作者未过两步验证"],
+)
+async def test_写作接口只对作者开放__每一个注册的写作路由都拒绝无权账号(
+    postgres_url: str, mfa: bool, sub: str, code: str
+) -> None:
+    app = build_app(postgres_url)
+    operations = _admin_operations(app)
+    assert len(operations) >= 8
+
+    # a valid token and the right Origin: only the second factor or the account is wrong
+    async with admin_client(postgres_url, mfa=mfa, sub=sub, app=app) as client:
+        answers = await _answers(client, operations)
+
+    assert answers == dict.fromkeys(operations, (403, code, _NO_STORE))

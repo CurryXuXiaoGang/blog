@@ -1,0 +1,322 @@
+"""What the author reads and writes: the working copy, seen next to what readers see."""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import UTC
+
+from sqlalchemy import Row, func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content import repositories, services
+from app.content.admin_schemas import (
+    AdminPost,
+    AdminPostPage,
+    AdminPostSummary,
+    CreateInput,
+    PostInput,
+    SaveInput,
+)
+from app.content.models import Post, PostStatus, PostWorkingCopy
+from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
+from app.core.schemas import CurrentVersion, FieldError
+
+# A single line has no break and no control character. The body is kept as it was typed or pasted,
+# refusing only what cannot be stored: the database cannot hold NUL, and a lone surrogate cannot be
+# encoded at all.
+_NOT_IN_A_LINE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+_NOT_IN_A_BODY = re.compile(r"[\x00\ud800-\udfff]")
+# attribute, name in the API, most code points, what it must not contain
+_LIMITS = (
+    ("slug", "slug", 200, _NOT_IN_A_LINE),
+    ("title", "title", 120, _NOT_IN_A_LINE),
+    ("summary", "summary", 300, _NOT_IN_A_LINE),
+    ("body_markdown", "bodyMarkdown", 100_000, _NOT_IN_A_BODY),
+)
+
+
+def check_fields(data: PostInput) -> None:
+    """What every save must satisfy; half-written content passes."""
+    errors: list[dict[str, str]] = []
+    for attribute, field, limit, forbidden in _LIMITS:
+        value: str = getattr(data, attribute)
+        if len(value) > limit:
+            error = FieldError(field=field, code="too_long", message=f"最多 {limit} 个字符")
+        elif forbidden.search(value):
+            error = FieldError(field=field, code="invalid_format", message="含有不允许的字符")
+        else:
+            continue
+        errors.append(error.model_dump())
+    if errors:
+        raise ValidationFailed(errors)
+
+
+def _status(post: Post | None) -> PostStatus:
+    return PostStatus(post.status) if post else PostStatus.DRAFT
+
+
+def check_version(copy: PostWorkingCopy, version: int, status: PostStatus) -> None:
+    """Refuse a write made from anything but the current version."""
+    if version == copy.version:
+        return
+    current = CurrentVersion(
+        version=copy.version, saved_at=copy.updated_at.astimezone(UTC), status=status
+    )
+    raise ConflictError(
+        "内容已在别处修改",
+        extra={
+            "code": "version_conflict",
+            "current": current.model_dump(mode="json", by_alias=True),
+        },
+    )
+
+
+def _not_found() -> NotFoundError:
+    return NotFoundError("文章不存在", extra={"code": "not_found"})
+
+
+def _not_published(message: str) -> ConflictError:
+    return ConflictError(message, extra={"code": "not_published"})
+
+
+def _as_published(copy: PostWorkingCopy) -> dict[str, str]:
+    """What publishing this working copy would show: short fields trimmed, the body as it is."""
+    return {
+        "slug": copy.slug.strip(),
+        "title": copy.title.strip(),
+        "summary": copy.summary.strip(),
+        "body_markdown": copy.body_markdown,
+    }
+
+
+def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
+    public = {
+        "slug": public_slug,
+        "title": post.title,
+        "summary": post.summary,
+        "body_markdown": post.body_markdown,
+    }
+    return _as_published(copy) != public
+
+
+def _check_publishable(content: dict[str, str]) -> None:
+    """What readers may be shown: nothing blank, and an address that can be linked."""
+    errors: list[dict[str, str]] = []
+    for attribute, field, _, _ in _LIMITS:
+        value = content[attribute]
+        # the body is written as it is, so only here is it looked at without its outer space
+        if not value.strip():
+            error = FieldError(field=field, code="required", message="发布前必须填写")
+        elif attribute == "slug" and not services.SLUG.fullmatch(value):
+            message = "只能用小写字母、数字和连字符，最多 100 个字符"
+            error = FieldError(field=field, code="invalid_format", message=message)
+        else:
+            continue
+        errors.append(error.model_dump())
+    if errors:
+        raise ValidationFailed(errors)
+
+
+def _slug_taken() -> ValidationFailed:
+    error = FieldError(field="slug", code="slug_taken", message="这个地址已被使用")
+    return ValidationFailed([error.model_dump()], code="slug_taken")
+
+
+class AdminService:
+    def __init__(self, session: AsyncSession, *, public_site_url: str) -> None:
+        self.session = session
+        self.public_site_url = public_site_url
+
+    def _summary(
+        self, copy: PostWorkingCopy, post: Post | None, public_slug: str | None
+    ) -> AdminPostSummary:
+        status = _status(post)
+        return AdminPostSummary(
+            id=copy.id,
+            status=status,
+            version=copy.version,
+            slug=copy.slug,
+            title=copy.title,
+            summary=copy.summary,
+            has_unpublished_changes=post is not None
+            and _has_unpublished_changes(copy, post, public_slug),
+            published_at=post.published_at.astimezone(UTC) if post and post.published_at else None,
+            public_updated_at=post.updated_at.astimezone(UTC) if post else None,
+            public_slug=public_slug,
+            public_url=services.public_url(self.public_site_url, public_slug)
+            if status == PostStatus.PUBLISHED and public_slug
+            else None,
+            created_at=copy.created_at.astimezone(UTC),
+            saved_at=copy.updated_at.astimezone(UTC),
+        )
+
+    def to_admin_post(
+        self, copy: PostWorkingCopy, post: Post | None, public_slug: str | None
+    ) -> AdminPost:
+        return AdminPost(
+            **self._summary(copy, post, public_slug).model_dump(),
+            body_markdown=copy.body_markdown,
+            reading_minutes=services.reading_minutes(copy.body_markdown),
+        )
+
+    async def list_posts(self, *, page: int, page_size: int) -> AdminPostPage:
+        total = await repositories.count_working_copies(self.session)
+        offset = (page - 1) * page_size
+        # past the end there is nothing to fetch, and a huge page would overflow the database offset
+        rows = (
+            await repositories.list_working_copies(self.session, offset=offset, limit=page_size)
+            if offset < total
+            else []
+        )
+        return AdminPostPage(
+            items=[self._summary(*row) for row in rows],
+            page=page,
+            page_size=page_size,
+            total=total,
+        )
+
+    async def get(self, post_id: uuid.UUID) -> AdminPost:
+        row = await repositories.find_working_copy(self.session, post_id)
+        if row is None or row[0].deleted_at:
+            raise _not_found()
+        return self.to_admin_post(*row)
+
+    async def create(self, data: CreateInput) -> tuple[AdminPost, bool]:
+        """The post with this id, and whether this call is the one that created it."""
+        check_fields(data)
+        # posts before working copies: a post published in between has its copy by then
+        if await repositories.post_exists(
+            self.session, data.id
+        ) and not await repositories.find_working_copy(self.session, data.id):
+            raise ConflictError("该编号已被使用", extra={"code": "id_in_use"})
+        created = await repositories.insert_working_copy(
+            self.session, data.id, data.model_dump(exclude={"id"})
+        )
+        await self.session.commit()
+        row = await repositories.find_working_copy(self.session, data.id)
+        assert row  # working copies are never removed
+        if row[0].deleted_at:
+            raise GoneError("草稿已删除", extra={"code": "post_deleted"})
+        return self.to_admin_post(*row), created
+
+    async def save(self, post_id: uuid.UUID, data: SaveInput) -> AdminPost:
+        # gone comes first: a late save must not match the emptied content of a deleted draft
+        if await repositories.lock_working_copy(self.session, post_id) is None:
+            raise _not_found()
+        check_fields(data)
+        row = await repositories.find_working_copy(self.session, post_id)
+        assert row  # locked above
+        copy, post, public_slug = row
+        content = data.model_dump(exclude={"version"})
+        # the same content again succeeds, so a save whose response was lost can be resent
+        if any(getattr(copy, name) != value for name, value in content.items()):
+            check_version(copy, data.version, _status(post))
+            for name, value in content.items():
+                setattr(copy, name, value)
+            copy.version += 1
+            await self.session.flush()
+            await self.session.refresh(copy)
+        # built before the commit releases the lock, so it shows this write and no later one
+        saved = self.to_admin_post(copy, post, public_slug)
+        await self.session.commit()
+        return saved
+
+    async def publish(self, post_id: uuid.UUID, version: int) -> AdminPost:
+        """Show readers the working copy. Publishing what they already see changes nothing."""
+        # the lock makes publishes of one post take turns, so the loser sees a newer version
+        copy, post, public_slug = await self._lock(post_id)
+        check_version(copy, version, _status(post))
+        content = _as_published(copy)
+        _check_publishable(content)
+        changed = post is None or _has_unpublished_changes(copy, post, public_slug)
+        if post and post.status == PostStatus.PUBLISHED and not changed:
+            return self.to_admin_post(copy, post, public_slug)
+        slug = content.pop("slug")
+        if await repositories.find_slug_owner(self.session, slug) not in (None, post_id):
+            raise _slug_taken()
+        try:
+            if post is None:
+                await repositories.insert_post(self.session, post_id, **content)
+            else:
+                await repositories.update_post(
+                    self.session,
+                    post_id,
+                    # a first publication counts even if the row already held the content
+                    touch_updated_at=changed or post.published_at is None,
+                    **content,
+                    status=PostStatus.PUBLISHED,
+                )
+            if slug != public_slug:
+                await repositories.set_current_slug(self.session, post_id, slug)
+        except IntegrityError as error:
+            # another post took the slug after it was looked up; nothing of this publish stays
+            await self.session.rollback()
+            if repositories.is_slug_conflict(error):
+                raise _slug_taken() from None
+            raise
+        return await self._commit_next_version(copy)
+
+    async def unpublish(self, post_id: uuid.UUID, version: int) -> AdminPost:
+        """Take the post away from readers; its content, times and addresses stay."""
+        copy, post, _ = await self._lock(post_id)
+        check_version(copy, version, _status(post))
+        if post is None or post.status != PostStatus.PUBLISHED:
+            raise _not_published("文章当前没有公开")
+        await repositories.update_post(
+            self.session, post_id, touch_updated_at=False, status=PostStatus.UNPUBLISHED
+        )
+        return await self._commit_next_version(copy)
+
+    async def discard(self, post_id: uuid.UUID, version: int) -> AdminPost:
+        """Bring the working copy back to what was last published; readers see no change."""
+        copy, post, public_slug = await self._lock(post_id)
+        check_version(copy, version, _status(post))
+        if post is None or post.status == PostStatus.DRAFT:
+            raise _not_published("文章还没有发布过")
+        # nothing to throw away, outer space aside: the version another device holds stays good
+        if not _has_unpublished_changes(copy, post, public_slug):
+            return self.to_admin_post(copy, post, public_slug)
+        # only a post written to the database directly has no current slug
+        copy.slug = public_slug or ""
+        copy.title = post.title
+        copy.summary = post.summary
+        copy.body_markdown = post.body_markdown
+        return await self._commit_next_version(copy)
+
+    async def delete_draft(self, post_id: uuid.UUID, version: int) -> None:
+        """Empty a draft that was never published and mark it deleted; the row stays for good."""
+        copy = await repositories.lock_working_copy(self.session, post_id, include_deleted=True)
+        if copy is None:
+            raise _not_found()
+        # already gone: whoever lost the response of the first delete may send it again
+        if copy.deleted_at:
+            return
+        if await repositories.post_exists(self.session, post_id):
+            raise ConflictError("发布过的文章不能删除，只能下线", extra={"code": "not_draft"})
+        check_version(copy, version, PostStatus.DRAFT)
+        copy.deleted_at = func.now()
+        copy.slug = copy.title = copy.summary = copy.body_markdown = ""
+        await self.session.commit()
+
+    async def _lock(self, post_id: uuid.UUID) -> Row[PostWorkingCopy, Post | None, str | None]:
+        """A post that is not deleted, with writers of it held back until the commit."""
+        if await repositories.lock_working_copy(self.session, post_id) is None:
+            raise _not_found()
+        row = await repositories.find_working_copy(self.session, post_id)
+        assert row  # locked above
+        return row
+
+    async def _commit_next_version(self, copy: PostWorkingCopy) -> AdminPost:
+        post_id = copy.id
+        copy.version += 1
+        await self.session.flush()
+        # the database chose the times, so read the three rows back
+        self.session.expire_all()
+        row = await repositories.find_working_copy(self.session, post_id)
+        assert row
+        # built before the commit releases the lock, so it shows this write and no later one
+        result = self.to_admin_post(*row)
+        await self.session.commit()
+        return result

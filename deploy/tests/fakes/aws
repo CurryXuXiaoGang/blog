@@ -25,6 +25,11 @@ FAKE_RESPONSES="${FAKE_RESPONSES:?FAKE_RESPONSES must be set}"
 # 追加调用日志（原始参数，空格分隔）
 printf 'aws %s\n' "$*" >> "$FAKE_LOG"
 
+# put-parameter 的值走标准输入（不进命令行参数）：单独记下来，供用例核对
+if [ "${1:-} ${2:-}" = "ssm put-parameter" ]; then
+  cat > "${FAKE_RESPONSES}/ssm__put_parameter.stdin"
+fi
+
 # --version
 if [ "${1:-}" = "--version" ]; then
   echo "aws-cli/2.17.0 Python/3.11.0 Darwin/25.0.0 botocore/2.17.0"

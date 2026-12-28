@@ -83,6 +83,7 @@ EXPECTED_PARAMS = {
     'AlbDnsName': 'alb.example.com',
     'AlbCanonicalHostedZoneId': 'ZALB',
     'HostedZoneId': 'ZONE123',
+    'AuthorParameterExists': 'true',
 }
 
 # status.sh 的监听器快照行
@@ -262,6 +263,8 @@ def fake_aws(args):
             {'status': 'PRIMARY', 'rolloutState': 'COMPLETED', 'taskDefinition': WEB_TD}]}]}
     elif op in (('ecs', 'run-task'), ('ecs', 'describe-tasks')):
         data = migration_response(args[1], os.environ['FAKE_MIGRATION'])
+    elif op == ('ssm', 'get-parameter'):
+        data = {'Parameter': {'Name': '/curryxu-blog/author-account-id'}}
     elif op == ('ecr', 'describe-images'):
         return  # 两个镜像都已在仓库里
     else:
@@ -356,6 +359,12 @@ def check_release(outcome):
         want_stacks = ['curryxu-blog-migrate'] + (['curryxu-blog-app'] if want_rc == 0 else [])
         if deployed != want_stacks:
             problems.append('部署的栈是 %r，期望 %r' % (deployed, want_stacks))
+        if want_rc == 0:
+            # base 栈没有 AuthorParameterArn 输出：查询得到 None，传给应用栈的必须是空串
+            with open(os.path.join(tmp, 'deploy.json')) as f:
+                params = dict(p.split('=', 1) for p in json.load(f))
+            if params.get('AuthorParameterArn') != '':
+                problems.append('AuthorParameterArn=%r，期望空串' % params.get('AuthorParameterArn'))
         return problems
 
 

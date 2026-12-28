@@ -72,10 +72,18 @@ Parameters:
   DbSecurityGroupId:
     Type: AWS::EC2::SecurityGroup::Id
     Description: 共用数据库的安全组（mysecretary-base 栈输出）
+  AuthorParameterExists:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: SSM 参数 /curryxu-blog/author-account-id 是否已写入（infra.sh 检查后传入）
 
 Conditions:
   # 成本分配标签未激活时不建预算，infra.sh 检查后以 CreateBudget=false 部署
   BudgetEnabled: !Equals [!Ref CreateBudget, 'true']
+  HasAuthorParameter: !Equals [!Ref AuthorParameterExists, 'true']
 
 Resources:
   # ---------------- 镜像仓库 ----------------
@@ -192,7 +200,7 @@ Resources:
         EvaluateTargetHealth: true
 
   # ---------------- 执行角色：ECS 拉取镜像、写日志、读博客数据库密钥，无任务角色（D10）----------------
-  # 托管策略之外只能读 blog/db 这一个密钥；不建任务角色，任务不调用 AWS API。
+  # 托管策略之外只能读 blog/db 这一个密钥和作者账号参数；不建任务角色，任务不调用 AWS API。
   ExecutionRole:
     Type: AWS::IAM::Role
     Properties:
@@ -213,6 +221,17 @@ Resources:
               - Effect: Allow
                 Action: secretsmanager:GetSecretValue
                 Resource: !Ref BlogDbSecretArn
+        # 只在参数存在时授权，且只读这一个；默认密钥 aws/ssm 的 SecureString 不需要 kms:Decrypt
+        - !If
+          - HasAuthorParameter
+          - PolicyName: read-author-parameter
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action: ssm:GetParameters
+                  Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/curryxu-blog/author-account-id'
+          - !Ref 'AWS::NoValue'
 
   # ---------------- 日志组：站点容器日志，保留 14 天 ----------------
   WebLogGroup:
@@ -388,5 +407,9 @@ Outputs:
     Value: !Ref ClusterName
   AlbSubnetIds:
     Value: !Join [',', !Ref AlbSubnetIds]
+  # 不导出：发布脚本读输出后作为栈参数传给应用栈
+  AuthorParameterArn:
+    Condition: HasAuthorParameter
+    Value: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/curryxu-blog/author-account-id'
   Url:
     Value: !Sub 'https://${DomainName}'

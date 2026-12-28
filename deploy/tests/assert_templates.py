@@ -283,6 +283,25 @@ def test_ecr_repo_immutable_lifecycle():
 # ---------------------------------------------------------------------------
 
 _DB_REQ = '后端只经校验证书的加密连接访问线上数据库'
+_AUTHOR_REQ = '作者配置缺失时一律拒绝'
+_AUTHOR_PARAMETER_ARN = ('arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}'
+                         ':parameter/curryxu-blog/author-account-id')
+
+
+@register(_AUTHOR_REQ + ' / base 栈只在参数存在时输出它的 ARN')
+def test_base_author_parameter_output():
+    t = _load_base()
+    param = dict(t.get('Parameters', {}).get('AuthorParameterExists', {}))
+    param.pop('Description', None)
+    assert param == {'Type': 'String', 'Default': 'false', 'AllowedValues': ['true', 'false']}, \
+        '参数 AuthorParameterExists 不符：{}'.format(param)
+    condition = t.get('Conditions', {}).get('HasAuthorParameter')
+    assert condition == {'Fn::Equals': [{'Ref': 'AuthorParameterExists'}, 'true']}, \
+        '条件 HasAuthorParameter 不符：{}'.format(condition)
+    output = t.get('Outputs', {}).get('AuthorParameterArn')
+    assert output == {'Condition': 'HasAuthorParameter',
+                      'Value': {'Fn::Sub': _AUTHOR_PARAMETER_ARN}}, \
+        '输出 AuthorParameterArn 应带条件且不导出，实际：{}'.format(output)
 
 
 @register(_DB_REQ + ' / 执行角色只能读博客数据库这一个密钥')
@@ -299,12 +318,22 @@ def test_execution_role_reads_only_blog_db_secret():
     assert props.get('ManagedPolicyArns') == [
         {'Fn::Sub': 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'}
     ], '托管策略应只有 ECS 任务执行策略，实际：{}'.format(props.get('ManagedPolicyArns'))
-    stmts = _get_all_statements(list(roles.values())[0])
-    assert stmts == [{
-        'Effect': 'Allow',
-        'Action': 'secretsmanager:GetSecretValue',
-        'Resource': {'Ref': 'BlogDbSecretArn'},
-    }], '内联语句应只有对 BlogDbSecretArn 的 GetSecretValue，实际：{}'.format(stmts)
+    assert props.get('Policies') == [{
+        'PolicyName': 'read-blog-db-secret',
+        'PolicyDocument': {'Version': '2012-10-17', 'Statement': [{
+            'Effect': 'Allow',
+            'Action': 'secretsmanager:GetSecretValue',
+            'Resource': {'Ref': 'BlogDbSecretArn'},
+        }]},
+    }, {'Fn::If': ['HasAuthorParameter', {
+        'PolicyName': 'read-author-parameter',
+        'PolicyDocument': {'Version': '2012-10-17', 'Statement': [{
+            'Effect': 'Allow',
+            'Action': 'ssm:GetParameters',
+            'Resource': {'Fn::Sub': _AUTHOR_PARAMETER_ARN},
+        }]},
+    }, {'Ref': 'AWS::NoValue'}]}], '内联策略应只有数据库密钥与（有参数时）作者账号参数，实际：{}'.format(
+        props.get('Policies'))
 
 
 @register(_DB_REQ + ' / 数据库安全组只向博客任务放行 5432')
@@ -832,7 +861,11 @@ def test_app_api_environment_and_secrets_exact():
         {'Name': 'DB_NAME', 'Value': 'blog'},
         {'Name': 'DB_PORT', 'Value': '5432'},
     ], 'api 环境变量不符：{}'.format(api.get('Environment'))
-    assert sorted(api.get('Secrets', []), key=by_name) == [
+    assert sorted(api.get('Secrets', []), key=lambda e: e.get('Name', '')) == [
+        # 条件项没有 Name，排在最前
+        {'Fn::If': ['HasAuthor',
+                    {'Name': 'AUTHOR_ACCOUNT_ID', 'ValueFrom': {'Ref': 'AuthorParameterArn'}},
+                    {'Ref': 'AWS::NoValue'}]},
         {'Name': 'DB_PASSWORD', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:password::'}},
         {'Name': 'DB_USER', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:username::'}},
     ], 'api 密钥不符：{}'.format(api.get('Secrets'))
@@ -876,6 +909,17 @@ def test_app_web_depends_on_healthy_api():
         {'Ref': 'AWS::NoValue'},
     ]}, 'web 的 DependsOn 应为：HasApi 时只依赖 api/HEALTHY，否则没有，实际：{}'.format(web.get('DependsOn'))
     assert 'DependsOn' not in api, 'api 不应依赖 web：{}'.format(api.get('DependsOn'))
+
+
+@register('作者配置缺失时一律拒绝 / 应用栈只在参数 ARN 非空时注入账号编号')
+def test_app_author_parameter_condition():
+    t = _load_app()
+    param = dict(t.get('Parameters', {}).get('AuthorParameterArn', {}))
+    param.pop('Description', None)
+    assert param == {'Type': 'String', 'Default': ''}, '参数 AuthorParameterArn 不符：{}'.format(param)
+    condition = t.get('Conditions', {}).get('HasAuthor')
+    assert condition == {'Fn::Not': [{'Fn::Equals': [{'Ref': 'AuthorParameterArn'}, '']}]}, \
+        'HasAuthor 应为 AuthorParameterArn 非空，实际：{}'.format(condition)
 
 
 # ---------------------------------------------------------------------------
@@ -1323,6 +1367,13 @@ def test_ci_action_set_exact():
     actual = {a for s in stmts for a in _as_list(s.get('Action', []))}
     extra, missing = actual - set(_CI_ALLOWED_ACTIONS), set(_CI_ALLOWED_ACTIONS) - actual
     assert not extra and not missing, '动作集合不符，多出 {}，缺少 {}'.format(sorted(extra), sorted(missing))
+
+
+@register('登录凭据与账号编号不外泄 / CI 角色没有任何 SSM 权限')
+def test_ci_no_ssm():
+    actions = _all_actions_flat(_get_all_statements(_get_ci_role(_load_ci())))
+    bad = [a for a in actions if a == '*' or a.startswith('SSM:')]
+    assert not bad, 'CI 角色不应有 SSM 权限，实际：{}'.format(bad)
 
 
 # ---------------------------------------------------------------------------

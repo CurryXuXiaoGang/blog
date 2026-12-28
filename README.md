@@ -42,11 +42,19 @@ make api-client # 重新生成前端接口客户端
 POSTGRES_PORT=5433 make dev   # API 仍在 8000，前端在 3000
 ```
 
+**联调写作接口**（`/api/v1/admin/`）：本机另起登录服务（`http://localhost:5174`）后，这样启动，把占位符换成本地登录库里你那个账号的编号：
+
+```
+WEB_PORT=3001 AUTH_SERVICE_URL=http://localhost:5174 PUBLIC_SITE_URL=http://localhost:3001 AUTHOR_ACCOUNT_ID=<本地账号编号> make dev
+```
+
+浏览器里一律用 `localhost`（站点在 `http://localhost:3001`），不要混用 `127.0.0.1`，否则登录 Cookie 带不过来。本地账号同样要通过两步验证，否则写作接口返回 403。
+
 **生成的文件**（不手改）：`apps/api/openapi.json`、`apps/web/src/lib/api-client/`；执行 `make api-client` 更新。
 
 ## 部署
 
-站点 `blog.curryxu.com` 通过 GitHub Actions（OIDC）自动发布；合并到 `main` 后需 `production` Environment 审批。
+站点 `blog.curryxu.com` 通过 GitHub Actions（OIDC）自动发布；合并到 `main` 即发布（改到网站代码或发布脚本时），没有人工审批。
 
 首次部署（base 栈、CI 角色）和应急操作由 owner 在本机用管理员凭证执行。
 

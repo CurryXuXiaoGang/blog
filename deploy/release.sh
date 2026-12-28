@@ -58,6 +58,10 @@ main() {
     esac
   done
 
+  # 作者账号参数的 ARN，可以为空（没写入参数时发布照常进行）
+  local author_arn
+  author_arn="$(author_parameter_arn)"
+
   # 确定镜像标签
   local tag
   if [ "${1:-}" = "--tag" ] && [ -n "${2:-}" ]; then
@@ -112,7 +116,8 @@ main() {
     "ApiRepositoryUri=${api_repo_uri}" \
     "ApiLogGroupName=${api_log_group}" \
     "DbHost=${db_host}" \
-    "DbSecretArn=${db_secret_arn}"; then
+    "DbSecretArn=${db_secret_arn}" \
+    "AuthorParameterArn=${author_arn}"; then
     report_failed_rollout
     die "发布失败（镜像 ${tag}）。"
   fi

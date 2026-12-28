@@ -16,7 +16,7 @@ _ARGON2_HASH_RE = re.compile(r"\$argon2[a-z]*\$\S+")
 # Sensitive key=value or key: value pairs (quoted keys/values as in JSON)
 _SENSITIVE_KV_RE = re.compile(
     r'("?)'
-    r"(password|passwd|code|token|accessToken|refreshToken|secret|authorization)"
+    r"(password|passwd|code|token|accessToken|refreshToken|secret|authorization|cx_access)"
     r'("?)'
     r"(\s*[:=]\s*)"
     r'"?[^\s",}]+'
@@ -26,7 +26,7 @@ _SENSITIVE_KV_RE = re.compile(
 
 # Exact sensitive attribute key names (for LogRecord extra fields)
 _SENSITIVE_KEYS_RE = re.compile(
-    r"^(password|passwd|code|token|accessToken|refreshToken|secret|authorization)$",
+    r"^(password|passwd|code|token|accessToken|refreshToken|secret|authorization|cx_access)$",
     re.IGNORECASE,
 )
 

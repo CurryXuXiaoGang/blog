@@ -54,4 +54,9 @@ regexes = [
   # （提交 65d1d85），改测试里的值抹不掉历史，只能精确放行这一个字符串；用 ^ 与 $ 锁定整串，
   # 放行的是这一个字面量而不是一类密钥，它不是任何真实服务的密钥。
   '''^s3cr3t_k3y_v4lue_xyz$''',
+  # 假 JWT：头部是 {"alg":"RS256","kid":"none"}、载荷是 {}、签名只是 `sig` 的 base64，不是任何密钥签出来的。
+  # 出处是 apps/api/tests/integration/test_credential_privacy.py「登录服务不可达时照常阅读」的用例：要带一个
+  # 写了密钥编号的令牌，才能证明公开接口没有为它去取公钥。它已经在 git 历史里（提交 0c535f2），改测试里的
+  # 值抹不掉历史，只能精确放行这一个字符串；用 ^ 与 $ 锁定整串。
+  '''^eyJhbGciOiJSUzI1NiIsImtpZCI6Im5vbmUifQ\.e30\.c2ln$''',
 ]

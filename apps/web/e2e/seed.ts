@@ -94,3 +94,8 @@ export function clearPosts(): void {
   // TRUNCATE, because the trigger that keeps used slugs rejects DELETE.
   psql('TRUNCATE post_slugs, posts;')
 }
+
+/** Removes a post the authoring API created; `clearPosts` leaves working copies behind. */
+export function deleteWorkingCopy(id: string): void {
+  psql(`DELETE FROM post_working_copies WHERE id = :'id';`, { id })
+}
