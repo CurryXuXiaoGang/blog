@@ -1,0 +1,250 @@
+// @vitest-environment node
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createAdminApi, type PostFields } from './admin-api'
+
+const AUTH = 'https://curryxu.com'
+const SITE = 'http://blog.test'
+const ID = '00000000-0000-4000-8000-000000000001'
+const FIELDS: PostFields = { title: '标题', summary: '摘要', slug: 'a', bodyMarkdown: '正文' }
+const POST = { id: ID, version: 2, status: 'draft', ...FIELDS }
+
+function json(status: number, body: unknown = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+const problem = (status: number, code?: string, extra: object = {}) =>
+  json(status, { status, ...(code ? { code } : {}), ...extra })
+
+/** Requests sent to the API and to the renewal endpoint, each answered in turn. */
+let requests: Request[]
+let renewals: string[]
+
+function answer(api: (() => Response)[], refresh: () => Response = () => json(200)) {
+  vi.stubGlobal('fetch', async (input: Request | string) => {
+    if (typeof input === 'string') {
+      renewals.push(input)
+      return refresh()
+    }
+    requests.push(input)
+    // The last answer repeats.
+    return (api.length > 1 ? api.shift()! : api[0]!)()
+  })
+}
+
+beforeEach(() => {
+  requests = []
+  renewals = []
+  // A browser resolves `/api/...` against the page; Node's Request needs to be told the site.
+  const NodeRequest = Request
+  vi.stubGlobal(
+    'Request',
+    class extends NodeRequest {
+      constructor(input: string, init?: RequestInit) {
+        super(new URL(input, SITE), init)
+      }
+    },
+  )
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const api = createAdminApi(AUTH)
+const failed = (failure: object) => ({ ok: false, failure })
+const expired = () => problem(401, 'unauthenticated')
+
+describe('请求', () => {
+  it('八个操作各发到自己的接口', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    answer([() => json(200, POST)])
+
+    await api.list(3)
+    await api.create(ID, FIELDS)
+    await api.get(ID)
+    await api.save(ID, 2, FIELDS)
+    await api.publish(ID, 2)
+    await api.unpublish(ID, 2)
+    await api.discard(ID, 2)
+    await api.remove(ID, 2)
+
+    const posts = `${SITE}/api/v1/admin/posts`
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      `GET ${posts}?page=3&page_size=10`,
+      `POST ${posts}`,
+      `GET ${posts}/${ID}`,
+      `PUT ${posts}/${ID}`,
+      `POST ${posts}/${ID}/publish`,
+      `POST ${posts}/${ID}/unpublish`,
+      `POST ${posts}/${ID}/discard`,
+      `POST ${posts}/${ID}/delete`,
+    ])
+    await expect(requests[1]!.json()).resolves.toEqual({ id: ID, ...FIELDS })
+    await expect(requests[3]!.json()).resolves.toEqual({ version: 2, ...FIELDS })
+    await expect(requests[4]!.json()).resolves.toEqual({ version: 2 })
+    expect(timeout.mock.calls).toEqual(Array(8).fill([10000]))
+  })
+
+  it('成功带回接口的数据', async () => {
+    answer([() => json(200, POST)])
+
+    await expect(api.get(ID)).resolves.toEqual({ ok: true, data: POST })
+  })
+})
+
+describe('写作页面静默续期', () => {
+  it('静默续期_成功后重发一次', async () => {
+    answer([expired, () => json(200, POST)])
+
+    await expect(api.save(ID, 2, FIELDS)).resolves.toEqual({ ok: true, data: POST })
+
+    expect(renewals).toEqual([`${AUTH}/api/auth/refresh`])
+    expect(requests).toHaveLength(2)
+    await expect(requests[1]!.json()).resolves.toEqual({ version: 2, ...FIELDS })
+  })
+
+  it('静默续期_仍401返回still_unauthenticated且只续期一次', async () => {
+    answer([expired])
+
+    await expect(api.list(1)).resolves.toEqual(failed({ kind: 'still_unauthenticated' }))
+
+    expect(renewals).toHaveLength(1)
+    expect(requests).toHaveLength(2)
+  })
+
+  it('静默续期_两个并发401共用一次续期', async () => {
+    answer([expired, expired, () => json(200, POST)])
+
+    const results = await Promise.all([api.get(ID), api.get(ID)])
+
+    expect(results.map((result) => result.ok)).toEqual([true, true])
+    expect(renewals).toHaveLength(1)
+    expect(requests).toHaveLength(4)
+  })
+
+  it.each([
+    [401, 'login_required'],
+    [503, 'auth_unavailable'],
+  ])('续期返回 %i 时不重发,归为 %s', async (status, kind) => {
+    answer([expired], () => json(status))
+
+    await expect(api.save(ID, 2, FIELDS)).resolves.toEqual(failed({ kind }))
+
+    expect(requests).toHaveLength(1)
+  })
+
+  it('续期抛错归为 auth_unavailable', async () => {
+    answer([expired], () => {
+      throw new TypeError('Failed to fetch')
+    })
+
+    await expect(api.get(ID)).resolves.toEqual(failed({ kind: 'auth_unavailable' }))
+  })
+})
+
+describe('接口结果归类', () => {
+  const current = { version: 5, savedAt: '2026-12-28T01:02:03Z', status: 'published' }
+  const errors = [{ field: 'slug', code: 'slug_taken', message: '这个地址已被使用' }]
+
+  it.each<[string, () => Response, object]>([
+    ['403 mfa_required', () => problem(403, 'mfa_required'), { kind: 'mfa_required' }],
+    ['403 not_author', () => problem(403, 'not_author'), { kind: 'not_author' }],
+    [
+      '403 origin_not_allowed',
+      () => problem(403, 'origin_not_allowed'),
+      { kind: 'server', status: 403 },
+    ],
+    ['503 auth_unavailable', () => problem(503, 'auth_unavailable'), { kind: 'auth_unavailable' }],
+    ['503 无 code', () => problem(503), { kind: 'server', status: 503 }],
+    ['500', () => problem(500), { kind: 'server', status: 500 }],
+    [
+      '转发失败的 502 纯文本',
+      () => new Response('Bad Gateway', { status: 502 }),
+      { kind: 'server', status: 502 },
+    ],
+    ['404 not_found', () => problem(404, 'not_found'), { kind: 'not_found' }],
+    ['404 无 code', () => problem(404), { kind: 'server', status: 404 }],
+    [
+      '409 version_conflict',
+      () => problem(409, 'version_conflict', { current }),
+      { kind: 'conflict', ...current },
+    ],
+    ['409 not_published', () => problem(409, 'not_published'), { kind: 'not_published' }],
+    ['409 not_draft', () => problem(409, 'not_draft'), { kind: 'not_draft' }],
+    ['409 id_in_use', () => problem(409, 'id_in_use'), { kind: 'id_in_use' }],
+    ['410 post_deleted', () => problem(410, 'post_deleted'), { kind: 'deleted' }],
+    [
+      '400 validation_failed',
+      () => problem(400, 'validation_failed', { errors }),
+      { kind: 'validation', errors },
+    ],
+    [
+      '400 slug_taken',
+      () => problem(400, 'slug_taken', { errors }),
+      { kind: 'validation', errors },
+    ],
+    ['400 无 code', () => problem(400), { kind: 'server', status: 400 }],
+    ['413', () => problem(413), { kind: 'too_large' }],
+  ])('%s', async (_, response, failure) => {
+    answer([response])
+
+    await expect(api.save(ID, 2, FIELDS)).resolves.toEqual(failed(failure))
+
+    expect(renewals).toEqual([])
+  })
+
+  it.each<[string, () => Response]>([
+    [
+      '请求发不出去',
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+    ],
+    [
+      '超时',
+      () => {
+        throw new DOMException('timed out', 'TimeoutError')
+      },
+    ],
+    [
+      '成功响应没收全',
+      () => new Response('{"id":', { headers: { 'Content-Type': 'application/json' } }),
+    ],
+  ])('网络错误_%s', async (_, response) => {
+    answer([response])
+
+    await expect(api.save(ID, 2, FIELDS)).resolves.toEqual(failed({ kind: 'network' }))
+  })
+})
+
+describe('新建重试不产生重复草稿', () => {
+  it.each([
+    [201, false],
+    [200, true],
+  ])('create 的 %i 得 existing=%s', async (status, existing) => {
+    answer([() => json(status, POST)])
+
+    await expect(api.create(ID, FIELDS)).resolves.toEqual({
+      ok: true,
+      data: { ...POST, existing },
+    })
+  })
+})
+
+describe('删除草稿的结果处理', () => {
+  it('remove 的 204 为成功', async () => {
+    answer([() => new Response(null, { status: 204 })])
+
+    await expect(api.remove(ID, 2)).resolves.toMatchObject({ ok: true })
+  })
+
+  it('remove 的 409 not_draft', async () => {
+    answer([() => problem(409, 'not_draft')])
+
+    await expect(api.remove(ID, 2)).resolves.toEqual(failed({ kind: 'not_draft' }))
+  })
+})
