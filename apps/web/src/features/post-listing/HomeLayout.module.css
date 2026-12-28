@@ -1,0 +1,88 @@
+/* One column in DOM order: heading, author card, list card (design D10). */
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+.title {
+  margin: 0;
+}
+
+.card {
+  min-width: 0;
+  padding: var(--space-4);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.name {
+  font-weight: 600;
+}
+
+.intro {
+  margin: var(--space-2) 0 0;
+  color: var(--fg-2);
+}
+
+/* The divider under the heading runs to the card's edges, over its padding. */
+.listTitle {
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+/* No articles, or none could be read: centred, with more room above than below. */
+.notice {
+  padding: var(--space-6) 0 var(--space-3);
+  text-align: center;
+}
+
+.status {
+  margin: 0;
+}
+
+.empty {
+  color: var(--fg-2);
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+.retry {
+  display: inline-block;
+}
+
+/* Touch targets below the desktop breakpoint are at least 44px tall (design.md §7). */
+@media (max-width: 1023.98px) {
+  .retry {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-12);
+  }
+}
+
+@media (min-width: 1024px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr) var(--aside-width);
+  }
+
+  .title {
+    grid-column: 1 / -1;
+  }
+
+  /* The author card comes first in the DOM but sits to the right of the list. */
+  .author {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .list {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}

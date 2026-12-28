@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
-  curryxu-blog 应用层（频繁变动）：站点任务定义与 ECS 服务。
+  curryxu-blog 应用层（频繁变动）：站点任务定义（站点与后端两个容器）与 ECS 服务。
   依赖 curryxu-blog-base 栈的导出。在共用集群 mysecretary 里运行。
 
 Parameters:
@@ -23,8 +23,38 @@ Parameters:
     Description: 任务 CPU 单位（Fargate 最小规格 0.25 vCPU，见 D6）
   WebMemory:
     Type: String
-    Default: '512'
-    Description: 任务内存 MiB（Fargate 最小规格 0.5 GB，见 D6）
+    Default: '1024'
+    Description: 任务内存 MiB（站点与后端两个容器共用，1 GB）
+  # 以下五项是后端容器用的值（base 栈输出与镜像标签）。ApiImageTag 为空时不带后端，只运行站点
+  ApiImageTag:
+    Type: String
+    Default: ''
+    Description: 要发布的后端镜像标签；空表示只运行站点
+  ApiRepositoryUri:
+    Type: String
+    Default: ''
+    Description: 后端镜像仓库地址（base 栈输出 ApiRepositoryUri）
+  ApiLogGroupName:
+    Type: String
+    # 唯一有非空默认值的一项：cfn-lint 的 W1030 会拿默认值校验日志组名（不看 HasApi）。与 base.yaml 一致
+    Default: /ecs/curryxu-blog/api
+    Description: 后端日志组名（base 栈输出 ApiLogGroupName）
+  DbHost:
+    Type: String
+    Default: ''
+    Description: 博客数据库地址（base 栈输出 DbHost）
+  DbSecretArn:
+    Type: String
+    Default: ''
+    Description: 博客数据库账号密钥的 ARN（base 栈输出 DbSecretArn）
+  AuthorParameterArn:
+    Type: String
+    Default: ''
+    Description: 作者账号编号参数的 ARN（base 栈输出 AuthorParameterArn）；空表示没有作者，写作接口全部拒绝
+
+Conditions:
+  HasApi: !Not [!Equals [!Ref ApiImageTag, '']]
+  HasAuthor: !Not [!Equals [!Ref AuthorParameterArn, '']]
 
 Resources:
   # ---------------- 站点任务定义 ----------------
@@ -47,6 +77,12 @@ Resources:
             - '${RepositoryUri}:${WebImageTag}'
             - RepositoryUri: !ImportValue curryxu-blog-base-WebRepositoryUri
           Essential: true
+          # 负载均衡只检查站点：后端健康后才启动站点，新任务因此在两者都健康后才接流量
+          DependsOn: !If
+            - HasApi
+            - - ContainerName: api
+                Condition: HEALTHY
+            - !Ref 'AWS::NoValue'
           StopTimeout: 30
           PortMappings:
             - ContainerPort: 3000
@@ -56,6 +92,8 @@ Resources:
             # ECS 运行时会把 HOSTNAME 设成容器主机名，盖过镜像里的 0.0.0.0；
             # 站点就只监听内网地址，下面的容器自检连不上 127.0.0.1（首次发布因此被断路器回滚）
             - { Name: HOSTNAME, Value: '0.0.0.0' }
+            # 后端与站点在同一个任务里，经回环地址访问
+            - { Name: API_INTERNAL_URL, Value: 'http://127.0.0.1:8000' }
           # node:26-slim 没有 curl；用 Node 内置 fetch 检查健康检查端点
           HealthCheck:
             Command:
@@ -71,6 +109,54 @@ Resources:
               awslogs-group: !ImportValue curryxu-blog-base-WebLogGroupName
               awslogs-region: !Ref 'AWS::Region'
               awslogs-stream-prefix: web
+        - !If
+          - HasApi
+          - Name: api
+            Image: !Sub '${ApiRepositoryUri}:${ApiImageTag}'
+            Essential: true
+            # 后端进程退出时只原地重启它；运行不满 60 秒就退出仍按任务故障处理
+            RestartPolicy:
+              Enabled: true
+              RestartAttemptPeriod: 60
+            # 覆盖镜像默认的 0.0.0.0：只监听任务内回环地址，不声明端口映射
+            Command:
+              - uvicorn
+              - app.main:create_app
+              - --factory
+              - --host
+              - 127.0.0.1
+              - --port
+              - '8000'
+            Environment:
+              - { Name: APP_ENV, Value: production }
+              - { Name: DB_HOST, Value: !Ref DbHost }
+              - { Name: DB_PORT, Value: '5432' }
+              - { Name: DB_NAME, Value: blog }
+              # 唯一允许跨站读取文章列表接口的来源
+              - { Name: CORS_ALLOW_ORIGIN, Value: 'https://curryxu.com' }
+            Secrets:
+              - { Name: DB_USER, ValueFrom: !Sub '${DbSecretArn}:username::' }
+              - { Name: DB_PASSWORD, ValueFrom: !Sub '${DbSecretArn}:password::' }
+              - !If
+                - HasAuthor
+                - { Name: AUTHOR_ACCOUNT_ID, ValueFrom: !Ref AuthorParameterArn }
+                - !Ref 'AWS::NoValue'
+            # 用 /healthz（不查数据库）：数据库抖动不该让整个任务被替换。slim 镜像没有 curl
+            HealthCheck:
+              Command:
+                - CMD-SHELL
+                - "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')\""
+              Interval: 30
+              Timeout: 5
+              Retries: 3
+              StartPeriod: 60
+            LogConfiguration:
+              LogDriver: awslogs
+              Options:
+                awslogs-group: !Ref ApiLogGroupName
+                awslogs-region: !Ref 'AWS::Region'
+                awslogs-stream-prefix: api
+          - !Ref 'AWS::NoValue'
 
   # ---------------- 站点 ECS 服务 ----------------
   # 共用集群；子网取 SubnetIds 前两个（与 ALB 所在的两个可用区对齐，见 D6 与 D22）；
@@ -83,7 +169,8 @@ Resources:
       TaskDefinition: !Ref WebTaskDefinition
       LaunchType: FARGATE
       DesiredCount: !Ref WebDesiredCount
-      HealthCheckGracePeriodSeconds: 90
+      # 站点要等后端首次健康检查通过才启动，宽限期要盖住这段等待（算法见 change add-backend-runtime 的 design.md）
+      HealthCheckGracePeriodSeconds: 180
       DeploymentConfiguration:
         MinimumHealthyPercent: 100
         MaximumPercent: 200

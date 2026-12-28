@@ -1,11 +1,16 @@
 import json
 import logging
+import threading
+import time
+import urllib.request
 from datetime import datetime
 
 import pytest
+import uvicorn
 
 from app.core.config import Settings
 from app.core.logging import setup_logging
+from app.main import create_app
 
 
 def _make_settings() -> Settings:
@@ -79,3 +84,28 @@ def test_logging__脱敏过滤器挂在JSON_handler上(capsys: pytest.CaptureFix
     assert "alice@example.com" not in captured.out
     assert "S3cret-pass1" not in captured.out
     assert "[email]" in captured.out
+
+
+def test_logging__访问日志只记路径不记查询串(capsys: pytest.CaptureFixture[str]) -> None:
+    """A real uvicorn server, so that the record is the one uvicorn itself writes."""
+    app = create_app(settings=_make_settings())
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_config=None))
+    thread = threading.Thread(target=server.run)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started:
+            assert time.monotonic() < deadline, "server did not start"
+            time.sleep(0.01)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        # not httpx: its own request log would put the query string into the output
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz?x=secret", timeout=5).close()
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    access = [line["message"] for line in lines if line["logger"] == "uvicorn.access"]
+    assert len(access) == 1
+    assert '"GET /healthz HTTP/1.1" 200' in access[0]
+    assert "secret" not in json.dumps(lines)

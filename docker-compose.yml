@@ -2,7 +2,7 @@ name: curryxu
 
 services:
   postgres:
-    image: postgres:18.7
+    image: postgres:16.16
     environment:
       POSTGRES_USER: curryxu
       POSTGRES_PASSWORD: curryxu
@@ -10,9 +10,7 @@ services:
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
-      # postgres 18+ stores data in a versioned subdirectory under /var/lib/postgresql;
-      # mounting at the parent avoids the old-format detection check at startup.
-      - pgdata:/var/lib/postgresql
+      - pgdata16:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U curryxu -d curryxu"]
       interval: 5s
@@ -46,6 +44,11 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://curryxu:curryxu@postgres:5432/curryxu
       APP_ENV: local
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-https://curryxu.com}
+      # empty means there is no author, so the authoring API refuses everyone
+      AUTHOR_ACCOUNT_ID: ${AUTHOR_ACCOUNT_ID:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     healthcheck:
@@ -56,4 +59,4 @@ services:
       start_period: 30s
 
 volumes:
-  pgdata:
+  pgdata16:

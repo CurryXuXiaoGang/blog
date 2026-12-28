@@ -28,6 +28,49 @@ SEC_TG = ARN + 'targetgroup/mysecretary-tg/111'
 RULE = ARN + 'listener-rule/app/mysecretary-alb/abc123/https443/r'
 TOPIC = 'arn:aws:sns:ap-southeast-1:111111111111:mysecretary-alerts'
 
+ECS = 'arn:aws:ecs:ap-southeast-1:111111111111:'
+ECR = '111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/'
+WEB_TD = ECS + 'task-definition/curryxu-blog-web:1'
+MIGRATE_TD = ECS + 'task-definition/curryxu-blog-migrate:1'
+MIGRATE_TASK = ECS + 'task/mysecretary/fake-task-id'
+
+# release.sh 从 base 栈读的输出
+BASE_OUTPUTS = {
+    'ClusterName': 'mysecretary',
+    'AlbSubnetIds': 'subnet-aaa,subnet-bbb',
+    'WebRepositoryUri': ECR + 'curryxu-blog-web',
+    'ExecutionRoleArn': 'arn:aws:iam::111111111111:role/fake-execution',
+    'WebTaskSecurityGroupId': 'sg-0task',
+    'ApiRepositoryUri': ECR + 'curryxu-blog-api',
+    'ApiLogGroupName': '/ecs/curryxu-blog/api',
+    'DbHost': 'db.example.com',
+    'DbSecretArn': 'arn:fake-blog-db',
+}
+
+# 迁移任务的几种结局（FAKE_MIGRATION） -> release.sh 应以什么退出、输出里应有什么
+MIGRATIONS = {
+    'ok': (0, '迁移成功'),
+    'exit-1': (1, '退出码 1'),
+    'no-exit-code': (1, 'CannotPullContainerError: fake'),
+    'failures': (1, 'RESOURCE:MEMORY'),
+}
+
+
+def migration_response(op, outcome):
+    """按 ECS API 的结构造 run-task / describe-tasks 的响应。"""
+    if op == 'run-task':
+        if outcome == 'failures':
+            return {'tasks': [], 'failures': [{'arn': 'fake', 'reason': 'RESOURCE:MEMORY'}]}
+        return {'tasks': [{'taskArn': MIGRATE_TASK}], 'failures': []}
+    container = {'name': 'migrate', 'lastStatus': 'STOPPED'}
+    reason = 'Essential container in task exited'
+    if outcome == 'no-exit-code':
+        reason = 'CannotPullContainerError: fake'
+    else:
+        container['exitCode'] = 1 if outcome == 'exit-1' else 0
+    return {'tasks': [{'containers': [container], 'stoppedReason': reason}], 'failures': []}
+
+
 # deploy 收到的参数里，来自共用栈与共用 ALB 的那几个
 EXPECTED_PARAMS = {
     'AlbListenerArn': LISTENER_ARN,
@@ -40,6 +83,7 @@ EXPECTED_PARAMS = {
     'AlbDnsName': 'alb.example.com',
     'AlbCanonicalHostedZoneId': 'ZALB',
     'HostedZoneId': 'ZONE123',
+    'AuthorParameterExists': 'true',
 }
 
 # status.sh 的监听器快照行
@@ -72,16 +116,19 @@ def stack(status, outputs=(), parameters=()):
 
 def stacks(state):
     outputs = [('HttpsListenerArn', LISTENER_ARN), ('AlbSecurityGroupId', 'sg-0alb'),
-               ('ClusterName', 'mysecretary'), ('AlertTopicArn', TOPIC)]
+               ('ClusterName', 'mysecretary'), ('AlertTopicArn', TOPIC),
+               ('DbEndpoint', 'db.example.com'), ('BlogDbSecretArn', 'arn:fake-blog-db'), ('DbSecurityGroupId', 'sg-0db')]
     if state != 'after-step9':
         outputs.append(('TargetGroupArn', SEC_TG))
     return {
         'mysecretary-base': stack(
             'IMPORT_COMPLETE' if state == 'after-step9' else 'UPDATE_COMPLETE', outputs),
         'curryxu-blog-base': stack(
-            'UPDATE_COMPLETE', [('ListenerRuleArn', RULE + '100')],
+            'UPDATE_COMPLETE', [('ListenerRuleArn', RULE + '100')] + list(BASE_OUTPUTS.items()),
             [('ListenerRulePriority', '100')]),
-        'curryxu-blog-app': stack('UPDATE_COMPLETE', parameters=[('WebImageTag', 'abc12345')]),
+        'curryxu-blog-app': stack('UPDATE_COMPLETE', [('WebTaskDefinitionArn', WEB_TD)],
+                                  [('WebImageTag', 'abc12345')]),
+        'curryxu-blog-migrate': stack('UPDATE_COMPLETE', [('TaskDefinitionArn', MIGRATE_TD)]),
     }
 
 
@@ -167,6 +214,10 @@ def fake_aws(args):
     if op == ('cloudformation', 'deploy'):
         with open(os.environ['FAKE_DEPLOY_LOG'], 'w') as f:
             json.dump(args[args.index('--parameter-overrides') + 1:], f)
+        with open(os.environ['FAKE_DEPLOY_LOG'] + '.stacks', 'a') as f:
+            f.write(opt('--stack-name') + '\n')
+        return
+    if op == ('ecs', 'wait'):
         return
 
     if op == ('sts', 'get-caller-identity'):
@@ -208,7 +259,14 @@ def fake_aws(args):
     elif op == ('ce', 'list-cost-allocation-tags'):
         data = {'CostAllocationTags': [{'TagKey': 'Project', 'Status': 'Active'}]}
     elif op == ('ecs', 'describe-services'):
-        data = {'services': [{'runningCount': 1, 'desiredCount': 1}]}
+        data = {'services': [{'runningCount': 1, 'desiredCount': 1, 'deployments': [
+            {'status': 'PRIMARY', 'rolloutState': 'COMPLETED', 'taskDefinition': WEB_TD}]}]}
+    elif op in (('ecs', 'run-task'), ('ecs', 'describe-tasks')):
+        data = migration_response(args[1], os.environ['FAKE_MIGRATION'])
+    elif op == ('ssm', 'get-parameter'):
+        data = {'Parameter': {'Name': '/curryxu-blog/author-account-id'}}
+    elif op == ('ecr', 'describe-images'):
+        return  # 两个镜像都已在仓库里
     else:
         unmodeled(args)
     query = opt('--query')
@@ -225,7 +283,7 @@ def write_exe(path, body):
     os.chmod(path, 0o755)
 
 
-def run_script(tmp, state, script, change=None):
+def run_script(tmp, state, script, change=None, migration='ok'):
     env = {
         # 假命令目录排在最前；凭证与配置指向空处，任何情况下都碰不到真实账号
         'PATH': tmp + os.pathsep + os.environ['PATH'],
@@ -237,6 +295,7 @@ def run_script(tmp, state, script, change=None):
         'FAKE_DEPLOY_LOG': os.path.join(tmp, 'deploy.json'),
         'POLL_INTERVAL': '0',
         'FAKE_CHANGE': change or '',
+        'FAKE_MIGRATION': migration,
     }
     proc = subprocess.run(['bash', os.path.join(REPO_ROOT, 'deploy', script)], env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
@@ -277,8 +336,48 @@ def check(state, script, change=None):
         return problems
 
 
+def check_release(outcome):
+    """release.sh 的 --query 对着 ECS / CloudFormation 的真实响应结构执行。"""
+    want_rc, want_text = MIGRATIONS[outcome]
+    with tempfile.TemporaryDirectory() as tmp:
+        write_exe(os.path.join(tmp, 'aws'), 'exec %s %s --fake-aws "$@"' % (
+            shlex.quote(sys.executable), shlex.quote(os.path.abspath(__file__))))
+        write_exe(os.path.join(tmp, 'docker'), 'exit 0')
+        with open(os.path.join(tmp, 'deploy.local.env'), 'w') as f:
+            f.write('BUDGET_EMAIL=test@example.com\n')
+
+        rc, out = run_script(tmp, 'now', 'release.sh', migration=outcome)
+        problems = []
+        if rc != want_rc or want_text not in out:
+            problems.append('期望退出码 %d 且输出含 %r，实际退出码 %d，输出：\n%s'
+                            % (want_rc, want_text, rc, out))
+        stacks_log = os.path.join(tmp, 'deploy.json.stacks')
+        deployed = []
+        if os.path.exists(stacks_log):
+            with open(stacks_log) as f:
+                deployed = f.read().split()
+        want_stacks = ['curryxu-blog-migrate'] + (['curryxu-blog-app'] if want_rc == 0 else [])
+        if deployed != want_stacks:
+            problems.append('部署的栈是 %r，期望 %r' % (deployed, want_stacks))
+        if want_rc == 0:
+            # base 栈没有 AuthorParameterArn 输出：查询得到 None，传给应用栈的必须是空串
+            with open(os.path.join(tmp, 'deploy.json')) as f:
+                params = dict(p.split('=', 1) for p in json.load(f))
+            if params.get('AuthorParameterArn') != '':
+                problems.append('AuthorParameterArn=%r，期望空串' % params.get('AuthorParameterArn'))
+        return problems
+
+
 def main():
     failed = 0
+    for outcome in MIGRATIONS:
+        name = '数据库迁移先于应用发布 / 查询对得上 ECS 的响应结构（%s）' % outcome
+        problems = check_release(outcome)
+        if problems:
+            failed += 1
+            print('失败 %s：%s' % (name, '；'.join(problems)))
+        else:
+            print('通过 %s' % name)
     for state in STATES:
         cases = [('infra.sh', None)] + [('infra.sh', c) for c in CHANGES] + [('status.sh', None)]
         for script, change in cases:

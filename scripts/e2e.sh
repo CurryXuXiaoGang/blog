@@ -17,6 +17,10 @@ COMPOSE_PROJECT="curryxu-e2e"
 export POSTGRES_PORT=5532
 export API_PORT=8100
 export WEB_PORT=3100
+# Why: the suite never calls the real login service. Playwright starts a stand-in on this port
+# (apps/web/e2e/fake-auth/server.mjs), which the api container reaches on the host.
+export AUTH_SERVICE_URL=http://host.docker.internal:5175
+export AUTHOR_ACCOUNT_ID=e2e-author
 
 # Exported for Playwright so test files can read them.
 export API_BASE_URL="http://localhost:${API_PORT}/api/v1"
@@ -92,6 +96,8 @@ _run docker compose -p "${COMPOSE_PROJECT}" --profile full -f "${COMPOSE_FILE}" 
   up -d --build --wait
 
 echo "==> e2e.sh: building web app..."
+# next build reads this for the /api rewrites (next.config.ts).
+export API_INTERNAL_URL="http://127.0.0.1:${API_PORT}"
 _run pnpm --dir "${REPO_ROOT}/apps/web" build
 
 echo "==> e2e.sh: installing Chromium..."

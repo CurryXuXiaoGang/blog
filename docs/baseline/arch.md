@@ -1,6 +1,6 @@
 # 架构基线（arch.md）
 
-> 维护人：curry ｜ 版本：v1.3 ｜ 作用于：design、tasks、plan、apply、verify
+> 维护人：curry ｜ 版本：v1.4 ｜ 作用于：design、tasks、plan、apply、verify
 >
 > 技术栈：React + Python FastAPI + PostgreSQL + AWS。本文件写**每一份设计都必须满足的技术约束**，不写具体的功能实现。版本号于 2026-12 对照 npm、PyPI、endoflife.date 与 AWS 文档核对。引用时写到章节或条款编号，例如「arch.md §3」。遗留事项见文末。
 
@@ -17,25 +17,25 @@
 | 后端框架 | FastAPI + Pydantic v2 + Uvicorn | 当前稳定 | FastAPI 尚未 1.0，升级时看变更日志 |
 | 数据访问 | SQLAlchemy 2.x（异步）+ psycopg 3 + Alembic | 2.x / 3.x | 异步与同步不混用 |
 | 依赖与环境 | uv | 最新稳定 | |
-| 数据库 | PostgreSQL（Amazon RDS） | 18 | RDS 上最新的正式版；19 仍是预览，不用 |
+| 数据库 | PostgreSQL（Amazon RDS） | 16 | 与线上共用 RDS 的主版本一致 |
 
 **AWS 服务选型**
 
 | 用途 | 服务 | 说明 |
 |---|---|---|
-| CDN 与边缘缓存 | CloudFront | 缓存文章页 HTML、公开 GET 接口和媒体；遵循源站的 `Cache-Control`；**带登录态的响应不得被共享缓存**。**当前（`add-site-deployment`）暂不前置 CloudFront，直连共用 ALB，站点目前无需缓存的公开内容；首个有可缓存内容的 change 引入** |
+| CDN 与边缘缓存 | CloudFront | 缓存文章页 HTML、公开 GET 接口和媒体；遵循源站的 `Cache-Control`；**带登录态的响应不得被共享缓存**。**暂不前置；`add-post-reading` 评估后不引入（公开接口与页面每次回源，下线立即生效），性能指标不达标或访问量明显增长时另开 change**（G1 批准：2026-12-27） |
 | 域名与证书 | Route 53 + ACM | 域名由维护人提供；当前站点域名 `blog.curryxu.com` |
-| 计算 | ECS on Fargate：web、api、worker 三个服务，前置 ALB | api 与 worker 用同一份代码，启动命令不同。**当前（`add-site-deployment`）只有 web 一个服务，与「我的秘书」共用 ALB 与集群（`mysecretary`）；api 与 worker 待首个需要它们的 change** |
+| 计算 | ECS on Fargate：web、api、worker 三个服务，前置 ALB | api 与 worker 用同一份代码，启动命令不同。**当前只有一个 ECS 服务，与「我的秘书」共用 ALB 与集群（`mysecretary`）；api 是站点任务内的第二个容器（`add-backend-runtime`，偏离基线，已于 G1 批准）；worker 仍未建，待首个需要它的 change** |
 | 任务队列 | SQS（含死信队列） | 长任务与重计算经队列交给 worker |
-| 数据库 | RDS for PostgreSQL 18 | 起步单可用区；开启加密、自动备份与时间点恢复 |
+| 数据库 | RDS for PostgreSQL 16 | 起步单可用区；开启加密、自动备份与时间点恢复 |
 | 对象存储 | S3 | 媒体与用户导出文件；桶私有，经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
 | 邮件 | Amazon SES | 暂无使用方：账号邮件由 curryxu.com 发送，博客后端不发邮件；首个需要发邮件的 change 启用并改写本行，启用后退信与投诉要监控 |
 | 镜像仓库 | ECR | |
-| 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | **当前（`add-site-deployment`）非敏感配置写在 ECS 任务定义的环境变量里，未使用 SSM（偏离基线，已批准 owner 2026-12-22）** |
+| 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | **当前（`add-site-deployment`）非敏感配置写在 ECS 任务定义的环境变量里，未使用 SSM（偏离基线，已批准 owner 2026-12-22）**。例外：作者账号编号存 SSM SecureString（`add-author-api`，owner 2026-12-27 批准） |
 | 日志与监控 | CloudWatch Logs / Metrics / Alarms | |
 | 基础设施即代码 | CloudFormation + bash 脚本 | Terraform 由 owner 要求改为 CloudFormation（`add-site-deployment`，偏离原定 Terraform，已批准 owner 2026-12-22）；脚本放 `deploy/`，幂等 |
-| CI/CD | GitHub Actions，通过 OIDC 假设 IAM 角色 | 不使用长期访问密钥；发布须 `production` Environment 手动批准 |
-| Region | ap-southeast-1（新加坡） | CloudFront 是全球的，源站放新加坡。各服务（含 RDS 18、SQS；SES 启用时再核对）在该 Region 的可用性，由基础设施 change 用 AWS CLI 核对，不满足时在它的 design.md 里记录并回到这里改 |
+| CI/CD | GitHub Actions，通过 OIDC 假设 IAM 角色 | 不使用长期访问密钥；合并到 `main` 即发布，没有手动批准（owner 2026-12-28，`add-author-api` design D20） |
+| Region | ap-southeast-1（新加坡） | CloudFront 是全球的，源站放新加坡。各服务（含 RDS 16、SQS；SES 启用时再核对）在该 Region 的可用性，由基础设施 change 用 AWS CLI 核对，不满足时在它的 design.md 里记录并回到这里改 |
 
 **AI 供应商**未定，由第一个使用 AI 的 change 决定，但所有 AI 调用必须经 §3 的统一 AI 网关层。
 
@@ -85,7 +85,7 @@
 |---|---|
 | **落地状态** | **已落地**（`chore-bootstrap-site`，2026-12-18）：`make check` 与 `make e2e` 在提交 `9a4f8e2` 上均通过，并在该提交的干净克隆上再次通过；`make dev`、`make migrate`、`make api-client` 也已在最终树上（`d0339f7`，`POSTGRES_PORT=5433`）重跑通过。证据（命令、输出、提交）见 `openspec/changes/archive/2026-12-18-chore-bootstrap-site/verification.md` 的「待补跑执行记录」。`9a4f8e2` 之后只有文档与证据提交，不影响这两条命令。基线维护人（curry）已于 2026-12-18 评审通过本次回填 |
 
-> `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）已实现上述命令。`add-site-deployment`（CloudFormation + bash 部署脚本，2026-12-23）已实现 §1 中的基础设施部分与 §8 的发布流程（站点 `blog.curryxu.com`；api 与 worker 待首个需要它们的 change）。
+> `chore-bootstrap-site`（工程骨架、测试、本地环境、CI 检查）已实现上述命令。`add-site-deployment`（CloudFormation + bash 部署脚本，2026-12-23）已实现 §1 中的基础设施部分与 §8 的发布流程（站点 `blog.curryxu.com`）。`add-backend-runtime` 让 api 作为站点任务内的容器上线；worker 待首个需要它的 change。
 
 ## 3. 分层、目录与依赖规则
 **模块化单体**：一个代码库、一份后端代码，按模块划分边界；不拆微服务。
@@ -205,20 +205,20 @@ tools/<tool>/  每个工具一个模块
 | 月度 AWS 成本 | 上限未定，见遗留事项 | AWS Budgets |
 
 ## 7. 安全与隐私
-- **账号**：账号、登录、会话与协议由 curryxu.com 提供；博客不接触密码、令牌与邮箱，只放指向 curryxu.com 账号页与协议页的链接。后端日后如需识别登录用户，由首个需要它的 change 设计校验并回填本节。
-- **角色与权限**：visitor、user、author 三种角色，**权限只在服务端校验**。作者账号权限最高，**必须启用二次验证（TOTP）**。
+- **账号**：账号、登录、会话与协议由 curryxu.com 提供；博客不接触密码与邮箱，页面只放指向 curryxu.com 账号页与协议页的链接。后端识别登录用户（`add-author-api`）：读登录 Cookie `cx_access`，用 curryxu.com 的公钥（JWKS）验 RS256 签名与声明；**只有 `/api/v1/admin/` 读它**，令牌不入库、不进日志与错误响应。
+- **角色与权限**：visitor、user、author 三种角色，**权限只在服务端校验**。作者账号权限最高，**必须启用二次验证（TOTP）**。作者判定（`add-author-api`）：令牌的账号编号等于配置的作者账号编号（未配置则没有作者），且 `amr` 含 `mfa`。
 - **数据隔离**：BR-7 在代码里的落点见 §3「个人数据的强制规则」。
 - **个人数据**：RDS 与 S3 开启静态加密；全程 HTTPS，开启 HSTS；备份受同样的访问控制。数据导出与账号注销的实现见 §3 的登记制（BR-8）。
 - **输入**：用户与工具产生的内容展示前必须经白名单消毒（BR-5）；上传文件校验类型与大小，文件名随机化；SQL 只用参数化查询。
-- **密钥与权限**：密钥放 Secrets Manager，不进仓库与镜像；IAM 按最小权限；GitHub Actions 用 OIDC，不放长期密钥；S3 桶全部私有。
+- **密钥与权限**：密钥放 Secrets Manager（例外：作者账号编号存 SSM SecureString，`add-author-api`，owner 2026-12-27 批准），不进仓库与镜像；IAM 按最小权限；GitHub Actions 用 OIDC，不放长期密钥；S3 桶全部私有。
 - **依赖**：新增依赖要说明用途、许可证与体积；每个 PR 跑依赖漏洞与密钥泄漏扫描。
 - **隐私**：只收集必要的个人信息（BR-9）；不引入第三方统计或追踪脚本，确需时先写明用途与隐私影响。合规要求见遗留事项。
-- **CORS**：只允许本站域名。
+- **CORS**：只允许本站域名。例外：`GET /api/v1/posts` 允许一个配置的来源（`CORS_ALLOW_ORIGIN`，线上 `https://curryxu.com`）不带凭证读取。
 
 ## 8. 可观测性与运维
 - **环境**：本地（docker compose）和生产两套；暂不建 staging，控制成本。
-- **发布**：PR 必须通过 `make check`；合并到 `main` 后构建镜像并推送 ECR，经 `production` Environment 手动批准后由 `deploy/release.sh` 发布到生产（`add-site-deployment`：一段式发布——推送镜像 → 部署 `curryxu-blog-app` 栈 → 等 ECS 服务稳定 → 冒烟；站点通过共用 ALB 的 host-header 规则接入）。数据库迁移作为独立步骤先于应用部署，且遵守 §3 的兼容规则（当前 `add-site-deployment` 不涉及数据库）。
-- **回滚**：应用回滚到上一个镜像版本（`deploy/rollback.sh <标签>`，用已有的 ECR 镜像重新部署 app 栈）；数据库按「扩展 / 收缩」设计，不依赖回滚迁移。
+- **发布**：PR 必须通过 `make check`；合并到 `main` 即发布，没有手动批准（owner 2026-12-28，`add-author-api` design D20；改动不在 `deploy.yml` 触发路径里的合并不发布），由 `deploy/release.sh` 构建并推送站点与后端两个镜像（同一标签）→ 运行数据库迁移任务（`curryxu-blog-migrate`，失败则应用不更新）→ 部署 `curryxu-blog-app` 栈 → 等 ECS 服务稳定，之后跑冒烟。站点通过共用 ALB 的 host-header 规则接入。数据库迁移作为独立步骤先于应用部署，且遵守 §3 的兼容规则。
+- **回滚**：应用回滚到上一个镜像版本（`deploy/rollback.sh <标签>`，用已有的 ECR 镜像重新部署 app 栈；该标签没有后端镜像时只运行站点）；回滚不运行迁移、不降库，数据库按「扩展 / 收缩」设计。
 - **日志**：应用与 worker 输出结构化 JSON 到 CloudWatch Logs，设置保留期。
 - **告警**：健康检查失败、5xx 比例、数据库存储与连接数、**队列积压与死信队列非空**、**SES 退信与投诉率（启用 SES 后）**、AWS Budgets 超预算。
 - **成本与用量可见**：每个工具的用量与调用成本可统计，用于核对 BR-11 的上限是否合理。
@@ -247,6 +247,6 @@ proposal 的 Impact 在 sdd-standard §3.1 与 prod.md §7 的清单之外，还
 - **AI 供应商**：未定，由第一个使用 AI 的 change 决定（Amazon Bedrock 或第三方 API），并需同时考虑 prod.md 的合规遗留事项。
 - **微信视频号发布能力**：能否由程序发布，需要先核实官方是否开放（BR-10）。核实前，不得为它开 change。
 - **合规**：见 prod.md 的遗留事项。
-- **后端识别登录用户**：后端如何校验 curryxu.com 账号的登录状态，由首个需要后端鉴权的 change 决定并回填 §3、§7。
+- **后端识别登录用户**：已决定（`add-author-api`）：后端校验 `cx_access`，见 §7「账号」与该 change 的 design.md。
 - **账号注销与数据导出的对接**：BR-8 要求注销后 30 天内删除个人数据，curryxu.com 注销账号后如何通知本站、本站如何导出与删除，由首个保存个人数据的 change 与对方确认。
-- **作者角色与 TOTP**：§7 的作者账号由谁认证、TOTP 由谁提供，由首个需要作者后台的 change 决定。
+- **作者角色与 TOTP**：已决定（`add-author-api`）：作者账号由 curryxu.com 认证，TOTP 由它提供，本站按 §7「角色与权限」判定。

@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.models import Post, PostSlug
+
+
+async def make_post(
+    session: AsyncSession,
+    slug: str,
+    *,
+    status: str = "published",
+    published_at: datetime | None,
+    updated_at: datetime | None = None,
+    title: str | None = None,
+    summary: str = "摘要",
+    body: str = "",
+    old_slugs: Sequence[str] = (),
+) -> Post:
+    """Insert and commit one post with its current slug and any former slugs."""
+    post = Post(
+        title=title or slug,
+        summary=summary,
+        body_markdown=body,
+        status=status,
+        published_at=published_at,
+    )
+    # leave the column to its server default when there is nothing to say
+    if stamp := updated_at or published_at:
+        post.updated_at = stamp
+    session.add(post)
+    await session.flush()
+    session.add(PostSlug(slug=slug, post_id=post.id, is_current=True))
+    session.add_all(PostSlug(slug=old, post_id=post.id, is_current=False) for old in old_slugs)
+    await session.commit()
+    return post

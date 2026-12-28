@@ -1,7 +1,7 @@
 # 部署手册
 
 博客站点 `blog.curryxu.com` 的部署脚本说明。
-站点运行在与「我的秘书」共用的 ECS 集群上，接入同一个共用 ALB，共享 HTTPS 证书的 SNI 扩展。
+站点与后端（同一个 ECS 任务里的两个容器）运行在与「我的秘书」共用的 ECS 集群上，接入同一个共用 ALB，共享 HTTPS 证书的 SNI 扩展。
 
 ---
 
@@ -10,7 +10,10 @@
 - [前置条件](#前置条件)
 - [首次部署](#首次部署)
 - [上线后手工验收清单](#上线后手工验收清单)
+- [启用博客后端的上线步骤](#启用博客后端的上线步骤)
 - [账号功能下线的上线步骤](#账号功能下线的上线步骤)
+- [启用写作接口的上线步骤](#启用写作接口的上线步骤)
+- [作者账号编号](#作者账号编号)
 - [日常发布](#日常发布)
 - [回滚](#回滚)
 - [重启](#重启)
@@ -36,7 +39,7 @@
   ```
 
   预期输出含正确的 `Account`、`UserId`、`Arn`；若出现 SSL 错误，参见[排错](#排错)。
-- 凭证对应的 IAM 实体需要的最低权限：CloudFormation 完整权限、ECS/ECR/ELB/Route53/IAM/Budgets 写权限（首次部署由具有管理员权限的 owner 执行）。
+- 凭证对应的 IAM 实体需要的最低权限：CloudFormation 完整权限、ECS/ECR/ELB/Route53/IAM/Budgets/CloudWatch Logs 写权限与安全组规则写权限（首次部署由具有管理员权限的 owner 执行）。
 
 ### Docker 与工具
 
@@ -71,7 +74,7 @@ cp deploy/deploy.example.env deploy/deploy.local.env
 
 「我的秘书」的 `mysecretary-base` 栈必须处于 `CREATE_COMPLETE`、`UPDATE_COMPLETE`、`UPDATE_ROLLBACK_COMPLETE` 或 `IMPORT_COMPLETE` 状态。
 
-脚本会自动从该栈读取 ALB ARN、HTTPS 监听器 ARN、集群名等信息；不会修改「我的秘书」栈的任何资源。
+脚本会自动从该栈读取 ALB ARN、HTTPS 监听器 ARN、集群名等信息，后端另需它的 `DbEndpoint`、`BlogDbSecretArn`、`DbSecurityGroupId` 三个输出；不会修改「我的秘书」栈里的资源。博客 `base` 栈只在它的数据库安全组上加一条独立的入站规则（博客任务到 5432）。
 
 ### 成本分配标签（首次部署前激活）
 
@@ -117,7 +120,7 @@ deploy/deploy.sh infra
 2. 核查 80 监听器是 HTTP_301 到 HTTPS 443
 3. 检查优先级、主机名规则、DNS 记录无冲突
 4. 拍摄部署前监听器快照（默认动作、每张证书的 ARN 与是否默认证书、每条规则的优先级、条件与动作）
-5. 部署 `curryxu-blog-base` 栈（ALB 规则、ACM 证书、目标组、执行角色、预算）
+5. 部署 `curryxu-blog-base` 栈（ALB 规则、ACM 证书、目标组、DNS 记录、镜像仓库 `curryxu-blog-web` 与 `curryxu-blog-api`、日志组 `/ecs/curryxu-blog/web` 与 `/ecs/curryxu-blog/api`、执行角色与它读 `blog/db` 密钥的权限、到共用数据库的入站规则、预算）
 6. 拍摄部署后监听器快照，与部署前整体对比：默认动作与博客以外的每条规则完全一致，博客规则存在，已有证书都还在（首次部署只多 1 张，重复运行不多）
 
 默认动作指向哪里不限（转发或固定响应都可以），博客不修改它。规则条件里含回源密钥，脚本只比较、不打印。
@@ -143,12 +146,13 @@ deploy/deploy.sh release
 ```
 
 脚本执行流程：
-1. 计算镜像标签（`git rev-parse --short=8 HEAD`，工作区有 `apps/web` 改动时带 `-dirty-<哈希>` 后缀）
-2. 若 ECR 仓库已有同标签镜像，跳过构建与推送（幂等）
-3. 否则 `docker build --platform linux/arm64` 并推送
-4. 部署 `curryxu-blog-app` 栈（ECS Fargate 服务 + 任务定义 + 目标组注册）
-5. 等待服务稳定（`aws ecs wait services-stable`）
-6. 确认主部署使用这次发布的任务定义且状态为 COMPLETED；若断路器触发自动回滚则以非 0 退出
+1. 检查 `curryxu-blog-base` 栈就绪，且有后端需要的四个输出（`ApiRepositoryUri`、`ApiLogGroupName`、`DbHost`、`DbSecretArn`）；缺任一项就在任何写操作之前退出
+2. 计算镜像标签（`git rev-parse --short=8 HEAD`，工作区有 `apps/web` 或 `apps/api` 改动时带 `-dirty-<哈希>` 后缀）；站点与后端两个镜像用同一个标签
+3. 构建前先查一次后端仓库权限：被拒（通常是跑了 `infra` 还没跑 `ci-role`）就停下并提示，什么都不构建、不推送。然后依次处理两个镜像：仓库里已有同标签镜像就跳过（幂等），否则 `docker build --platform linux/arm64` 并推送；两个都就绪后才动任何栈
+4. 部署 `curryxu-blog-migrate` 栈（只有任务定义），用它运行一次性任务 `alembic upgrade head` 并等它停止；退出码不是 0 就停，应用不更新
+5. 部署 `curryxu-blog-app` 栈（ECS Fargate 服务 + 任务定义 + 目标组注册）
+6. 等待服务稳定（`aws ecs wait services-stable`）
+7. 确认主部署使用这次发布的任务定义且状态为 COMPLETED；若断路器触发自动回滚则以非 0 退出
 
 预期输出末尾是 `发布完成：镜像 <标签>，运行 1 / 期望 1 个任务`（行首带时间戳）。
 
@@ -195,7 +199,7 @@ SKIP_SMOKE=1 deploy/deploy.sh all
 
 ### 自动冒烟（部署流水线已跑）
 
-- [ ] `deploy/deploy.sh smoke` 6 项全部通过（或 CI `mode: smoke` 通过），含 `account-link`（首页有指向 `https://curryxu.com/account` 的链接）与 `login-gone`（`/login` 返回 404）
+- [ ] `deploy/deploy.sh smoke` 7 项全部通过（或 CI `mode: smoke` 通过），含 `account-link`（首页有指向 `https://curryxu.com/account` 的链接）、`login-gone`（`/login` 返回 404）与 `api-readyz`（`/api/readyz` 返回 200）
 
 ### HTTPS 与基本访问
 
@@ -207,8 +211,9 @@ SKIP_SMOKE=1 deploy/deploy.sh all
 - [ ] 点页眉的「账号」→ 打开 `https://curryxu.com/account`，页面正常
 - [ ] 点页脚的「用户协议」「隐私政策」→ 分别打开 `https://curryxu.com/legal/terms`、`https://curryxu.com/legal/privacy`，页面正常
 - [ ] `GET https://blog.curryxu.com/login` → 404，没有 `Location`，页面显示中文 404 说明
+- [ ] `GET https://blog.curryxu.com/api/readyz` → 200（后端在运行且连得上数据库）
 
-### 任务网络隔离（站点任务只接受来自 ALB 的连接）
+### 任务网络隔离（站点任务只接受来自 ALB 的连接，后端端口不开放）
 
 取得站点任务的公网 IP（只读查询，不调用写接口）：
 
@@ -242,7 +247,10 @@ nc -w 10 <站点任务公网IP> 3000
 echo "nc 退出码：$?"
 ```
 
+后端端口同样验证一次（把命令里的 3000 换成 8000）。
+
 - [ ] `nc -w 10 <任务公网IP> 3000` 退出码非 0（连接不可达）
+- [ ] `nc -w 10 <任务公网IP> 8000` 退出码非 0（连接不可达）
 
 ### 回滚演练
 
@@ -326,9 +334,42 @@ deploy/deploy.sh release
 
 ---
 
+## 启用博客后端的上线步骤
+
+后端（FastAPI）作为站点任务里的第二个容器上线。这一节只在这次改动上线时做一次，做完后日常发布照旧。
+
+这一步已经做过。当时 `production` 发布还要手动批准，下文的「批准」按当时的情况写；现在没有必需审批人（见 [CI 凭证](#ci-凭证)）。
+
+**时机**：PR 合并之后、批准 `production` 发布之前。在电脑上、用管理员凭证做：
+
+1. 在仓库主目录运行 `git switch main && git pull`。
+2. 运行 `deploy/deploy.sh infra`，看到「监听器快照正常」。
+3. 运行 `deploy/deploy.sh ci-role`（需要 `gh` 已登录），看到角色 ARN。两个 GitHub secrets 的值不变，不用重填。
+4. 在手机或电脑打开 GitHub Actions 里停在审批的 `deploy` 运行，批准 `production`。冒烟 7 项通过后，用手机打开首页与 `https://blog.curryxu.com/api/readyz`。
+
+`deploy/deploy.local.env` 已有 `infra` 需要的值。合并到批准之间不要批准别的发布。
+
+### 停在任何一步线上是什么样
+
+| 停在 | 线上 | 恢复 |
+|---|---|---|
+| 合并后未做任何事 | 旧版本（只有站点） | — |
+| 没跑 `infra` 就批准 | 旧版本；发布在最前面报缺基础设施 | 跑第 2、3 步两条命令，重跑工作流 |
+| 只跑了 `infra` | 旧版本；多了空仓库、日志组、入站规则。这时批准，发布会在构建任何镜像之前查询后端仓库时被拒绝，报错提示运行 `ci-role`，线上没有变化 | 跑 `ci-role` 后重跑工作流 |
+| `infra` 中途失败 | 旧版本；CloudFormation 回滚 `base` | 看栈事件后重跑 |
+| 两条都跑了，未批准 | 旧版本 | — |
+| 镜像构建或推送失败（含基础镜像下载失败） | 旧版本 | 重跑工作流并重新批准 |
+| 迁移失败或超时 | 旧版本；事务内的 DDL 回滚 | 见[排错](#数据库迁移失败或超时) |
+| 应用栈更新失败 | 断路器回到旧版本；库已迁移（不影响旧版本） | 修复后重跑 |
+| 冒烟失败 | 新版本在线，页面可用性按失败项判断 | 修复，或 `deploy/deploy.sh rollback <旧标签>`（旧版本没有后端，只剩站点，`api-readyz` 会失败，属预期） |
+
+---
+
 ## 账号功能下线的上线步骤
 
 博客不再自己提供账号，账号与协议页改到 `curryxu.com`。这一节只在这次改动上线时做一次，做完后日常发布照旧。
+
+这一步已经做过。当时 `production` 发布还要手动批准，下文的「批准」按当时的情况写；现在没有必需审批人（见 [CI 凭证](#ci-凭证)）。
 
 前置条件，缺一不可：
 
@@ -338,7 +379,7 @@ deploy/deploy.sh release
 
 **四步的顺序不能颠倒**：线上旧版本的任务还要读密钥，先收回权限或先删密钥，旧任务一旦重启就起不来。所以第 1 步完成之前也不要运行 `deploy/deploy.sh all` 或 `infra`，它们会先收回权限。
 
-1. **合并并批准发布**，确认冒烟 6 项全部通过。这一步必须在「我的秘书」切换账号服务之前完成，否则线上旧的登录、注册、协议页会报错。合并后流水线停在 `production` 审批，合并不等于上线；到要发布时再合并，免得别的合并把它一起带上线。
+1. **合并并批准发布**，确认冒烟 7 项全部通过。这一步必须在「我的秘书」切换账号服务之前完成，否则线上旧的登录、注册、协议页会报错。合并后流水线停在 `production` 审批，合并不等于上线；到要发布时再合并，免得别的合并把它一起带上线。
 
    **发布或冒烟失败就停在这里，不要做第 2–4 步**：线上任务可能仍是旧版本，还要读密钥。回滚到旧镜像只能恢复公开页面；要让认证功能回来，得 revert 本次改动再发布（见下面的[回退](#回退)）。
 
@@ -378,9 +419,95 @@ deploy/deploy.sh release
 
 ---
 
+## 启用写作接口的上线步骤
+
+写作接口（`/api/v1/admin/`）上线要做一次基础设施部署。合并进 `main` 就直接发布，中间没有人工审批，所以**先运行 `infra`，再合并**。
+
+1. PR 检查全部通过，验证（G2）通过。
+2. 打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台或在那里操作时，博客会读取它」的说明。**看不到就不合并**：接口一上线就会读登录 Cookie。
+3. 按[查自己的编号](#查自己的编号)查到账号编号。
+4. 合并之前，用管理员 AWS 登录，在本改动分支（`feature/add-author-api`）的 worktree 根目录运行下面这条。配置文件在主检出里，用 `DEPLOY_ENV_FILE` 指过去（worktree 在主检出的 `.worktrees/<名字>/` 下，所以是 `../../`）：
+
+   ```bash
+   DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
+   ```
+
+   提示时输入编号（输入时不显示）。预期看到「作者账号编号已写入 …」，末尾是「监听器快照正常（…，新增 0 张）」。只需要 `infra`，`ci-role` 不用重跑。
+5. 合并 PR。`deploy` 工作流自动检查、迁移数据库、发布。
+6. 上线后：首页与文章页照常；`curl -si https://blog.curryxu.com/api/v1/admin/posts`（不带 Cookie）返回 401。登录服务的两步验证已在 2026-12-28 上线：用开了两步验证的账号从 `https://curryxu.com/login?mfa=1&next=https://blog.curryxu.com/` 登录，再打开 `https://blog.curryxu.com/api/v1/admin/posts`，应得 200。得 403 `mfa_required`，说明这次登录没过两步验证，重新登录一次。得 403 `not_author`，说明编号写错了（见[改掉写错的编号](#改掉写错的编号)）。
+
+### 停在任何一步线上是什么样
+
+| 停在 | 线上 | 恢复 |
+|---|---|---|
+| PR 开着，还没运行 `infra` | 旧版本，没有写作接口 | — |
+| 只运行了 `infra` | 线上表现不变；`base` 栈多了一个条件权限和一个条件输出，SSM 里多了一个参数 | — |
+| `infra` 提示编号时直接回车 | 同上，但没有参数、权限和输出；这时合并，写作接口全部拒绝 | 重新运行 `infra` 输入编号；已经合并的，再重跑发布（见下） |
+| `infra` 报「写入后查不到参数」 | 旧版本；`base` 栈还没部署 | 直接重新运行 `infra`，重跑是安全的：参数已经写进去就不再提示、继续部署；没写进去会再提示一次。已有的值不会被覆盖 |
+| `infra` 在部署栈时失败 | 旧版本；CloudFormation 回滚 `base`，参数已经写入并保留 | 看栈事件后重新运行 `infra` |
+| 运行过 `infra`，合并前又有人从 `main` 运行了 `infra` | 线上表现不变，但 `base` 栈里本次新增的权限和输出被撤掉了（参数还在） | 回到本分支的 worktree，按第 4 步重跑 |
+| 没运行 `infra` 就合并了 | 发布照常成功，公开页面正常，写作接口全部拒绝 | 在更新后的 `main` 上运行 `deploy/deploy.sh infra`，再重跑发布 |
+| 工作流里的检查、镜像构建或迁移失败 | 旧版本 | 修复后重跑工作流 |
+| 应用栈更新失败 | 断路器回到旧版本；库已迁移（只加了表，不影响旧版本） | 修复后重跑 |
+| 合并后冒烟检查失败 | **新版本已经在线**：冒烟在发布成功之后跑，失败只让工作流变红，不会自动回滚 | 看失败项。可能只是网络问题时，用 Run workflow、`mode` 选 `smoke` 再查一次；确是新版本的问题，在更新后的 `main` 上运行 `deploy/deploy.sh rollback <旧标签>`（见[回滚](#回滚)），修好之前别的合并触发的发布会把新代码再带上线 |
+| `infra` 提示时输错了编号 | 发布照常成功；作者本人得到 403 `not_author` | 按[改掉写错的编号](#改掉写错的编号)；重跑 `infra` 改不了 |
+
+**重跑发布**：GitHub 仓库的 Actions → `deploy` → **Run workflow**，分支选 `main`，`mode` 选 `release`。发布脚本会从 `base` 栈读到参数并传给应用栈。
+
+回滚用 `deploy/deploy.sh rollback <旧标签>`：旧版本没有写作接口，也不读这个编号；新增的表保留。合并之后，不要再从不含本改动的旧分支运行 `infra`：它会收回读参数的权限，之后新任务起不来。
+
+---
+
+## 作者账号编号
+
+写作接口只认一个账号。它的编号存在 SSM 加密参数 `/curryxu-blog/author-account-id` 里，ECS 任务启动时读进后端容器。参数不存在时发布照常成功，写作接口全部拒绝。编号不要写进仓库、日志或 issue。
+
+### 查自己的编号
+
+1. 浏览器打开 `https://curryxu.com/login` 登录。
+2. **在同一浏览器的地址栏直接输入** `https://curryxu.com/api/auth/session` 回车。从别的网站点链接过去不会带登录 Cookie，会看到 `anonymous`。
+3. 页面显示的 JSON 里 `status` 是 `active`，`user.id` 就是编号。内容含邮箱，不要截图外传。
+
+### 改掉写错的编号
+
+`infra` 只在参数不存在时提示输入，参数已存在时**不会覆盖**，重跑它改不了值。编号输错的表现是作者本人也得到 403 `not_author`。用管理员 AWS 登录，直接覆盖参数（不要先删参数）。本节的命令都在主检出的根目录运行。先**单独**运行这一条（和后面的命令一起粘贴的话，下一行可能被当成编号读进去），然后输入正确的编号（只有数字，不显示），回车：
+
+```bash
+read -r -s value
+```
+
+下面的 `aws` 命令是直接运行的，不经过脚本里的 `EXPECTED_ACCOUNT_ID` 检查，先确认当前账号：`aws sts get-caller-identity --query Account --output text` 的结果要和 `deploy/deploy.local.env` 里的 `EXPECTED_ACCOUNT_ID` 一致。
+
+再在同一个终端里运行（写入失败就不会重启）：
+
+```bash
+printf '%s' "$value" | aws ssm put-parameter --region ap-southeast-1 \
+  --name /curryxu-blog/author-account-id --type SecureString \
+  --value file:///dev/stdin --overwrite &&
+  deploy/deploy.sh restart
+unset value
+```
+
+这样编号不会出现在命令行参数和 shell 历史里。命令不检查格式，自己确认是 1 到 20 位数字。任务启动时才读参数，所以改完必须 `restart`。想核对存进去的值，可以在自己的终端运行下面这条（会把编号打印出来，不要截图外传）：
+
+```bash
+aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-account-id \
+  --with-decryption --query Parameter.Value --output text
+```
+
+`restart` 只能让已经带着这个参数的版本读到新值。如果是发布之后才第一次写入参数，要按上一节「重跑发布」，`restart` 不够。
+
+### 停用写作
+
+**不要删这个参数**：线上任务定义还引用它时，新任务会起不来（发布由断路器回滚，任务重启会失败）。要停用，按上面的办法把值改成 `0`，再 `restart`。
+
+---
+
 ## 日常发布
 
-每次推送新功能后只需运行一条命令：
+合并进 `main` 就自动发布，不用手动运行命令：`deploy` 工作流先跑 `make check`，通过后运行 `deploy/release.sh`，再跑冒烟检查，中间没有人工审批。只有改到 `apps/web/`、`apps/api/`、`deploy/cfn/app.yaml`、`deploy/cfn/migrate.yaml`、`deploy/release.sh`、`deploy/smoke.sh` 或 `deploy/lib/` 的合并才触发。冒烟失败时新版本已经在线，工作流不会自动回滚。
+
+要重跑时，在 GitHub 仓库的 Actions → `deploy` → **Run workflow**，分支选 `main`，`mode` 选 `release`。也可以改在本机手动发布（需要管理员 AWS 登录和 Docker，用更新后的 `main`；它不跑冒烟检查，发布后另跑 `deploy/deploy.sh smoke`）：
 
 ```bash
 deploy/deploy.sh release
@@ -392,7 +519,9 @@ deploy/deploy.sh release
 deploy/release.sh
 ```
 
-发布成功后脚本打印运行/期望任务数。
+每次发布都先运行数据库迁移，再更新应用（流程见[发布站点](#2-发布站点首次约-35-分钟)）。发布成功后脚本打印运行/期望任务数。
+
+`deploy/cfn/base.yaml`、`deploy/cfn/ci.yaml` 的改动不会由流水线带上线，要管理员分别运行 `deploy/deploy.sh infra`、`deploy/deploy.sh ci-role`。
 
 ### 指定标签发布
 
@@ -423,10 +552,18 @@ deploy/deploy.sh rollback <标签>
 # 例如：deploy/deploy.sh rollback abc12345
 ```
 
-脚本会先确认目标标签在 ECR 仓库里存在，不存在就非 0 退出（不改线上）。
-存在时使用现有栈参数（集群名、子网、期望任务数、规格）直接部署，不需要重新指定；这些参数从线上的栈读出来再显式传入，所以回滚只换镜像，不会把线上规格改回模板里的值。
+站点与后端的镜像用同一个标签。脚本会先确认目标标签在站点仓库 `curryxu-blog-web` 里存在，不存在就非 0 退出（不改线上）；再查后端仓库 `curryxu-blog-api`：
 
-**限制**：回滚到账号功能下线之前的镜像时，登录、注册、账号等认证页和协议页不可用，因为现在的模板不再给认证配置；公开页与 `/healthz` 不受影响。此时手动运行冒烟检查，`account-link` 与 `login-gone` 会失败，属于预期。
+- 有同标签的后端镜像：两个容器一起换到这个版本。这时还要从 `base` 栈读后端日志组、数据库地址和密钥 ARN，读不到就停止，不改线上。
+- 没有（接入后端之前的版本，或后端仓库还不存在）：打印警告，只运行站点，`/api/` 下的地址不可用。
+
+回滚**不运行迁移，也不降级数据库**；迁移按「扩展 / 收缩」保持向前兼容。
+
+**不要整体 revert 合并提交。** 发布出问题时用上面的 rollback 换回旧镜像。已经在线上执行过的迁移文件（`apps/api/alembic/versions/`）不能从仓库里删掉：线上数据库记着它的版本号，删掉后下一次发布会停在迁移这一步，线上仍是旧版本。确实要撤掉功能时，保留迁移文件，只撤其他代码。
+
+其余参数（集群名、子网、期望任务数、规格）从线上的应用栈读出来再显式传入，不需要重新指定，所以回滚只换镜像，任务内存等规格保持线上现值，不会改回模板里的值。后端用的仓库地址、日志组、数据库地址和密钥 ARN 取自 `base` 栈输出。
+
+**限制**：回滚到账号功能下线之前的镜像时，登录、注册、账号等认证页和协议页不可用，因为现在的模板不再给认证配置；公开页与 `/healthz` 不受影响。此时手动运行冒烟检查，`account-link` 与 `login-gone` 会失败，属于预期。回滚到没有后端的版本时，`api-readyz` 会失败，同样属于预期。
 
 查看仓库中可用的镜像标签：
 
@@ -455,7 +592,7 @@ deploy/deploy.sh restart
 deploy/deploy.sh status
 ```
 
-输出三个栈的状态、当前镜像标签、任务运行/期望数、监听器快照（默认动作、证书数、规则数）、访问地址及 `/healthz` 状态码。
+输出 base、app、ci 三个栈的状态（不含迁移栈 `curryxu-blog-migrate`）、当前镜像标签、任务运行/期望数、监听器快照（默认动作、证书数、规则数）、访问地址及 `/healthz` 状态码。
 
 ---
 
@@ -465,7 +602,7 @@ deploy/deploy.sh status
 deploy/deploy.sh smoke
 ```
 
-发布完成后对 `https://blog.curryxu.com` 执行 6 项匿名检查（不登录、不写入），输出「通过 <名称>」或「失败 <名称>：<原因>」，全部通过退出码 0，任一失败退出码 1。
+发布完成后对 `https://blog.curryxu.com` 执行 7 项匿名检查（不登录、不写入），输出「通过 <名称>」或「失败 <名称>：<原因>」，全部通过退出码 0，任一失败退出码 1。
 
 | 检查项 | 说明 |
 |---|---|
@@ -475,6 +612,7 @@ deploy/deploy.sh smoke
 | `hsts` | `Strict-Transport-Security` 头存在，`max-age ≥ 31536000`，不含 `includeSubDomains` 或 `preload` |
 | `account-link` | `GET /` 的正文含 `href="https://curryxu.com/account"` |
 | `login-gone` | `GET /login` → 404（旧登录页已下线） |
+| `api-readyz` | `GET /api/readyz` → 200（经站点转给后端，后端连得上数据库） |
 
 域名解析失败（curl 退出码 6）时自动重试，间隔 15 秒，最多等待 300 秒，超时报告 `失败 dns：域名解析失败`。
 
@@ -519,12 +657,14 @@ deploy/smoke.sh https://staging.curryxu.com
 
 ### production Environment（「只信 main」靠它）
 
-IAM 信任策略只匹配 `environment:production`，**没有分支条件**。「只有 `main` 能发布」靠 GitHub 上 `production` Environment 的两条规则来保证；不设的话，任何有仓库写权限的人从别的分支手动触发 `deploy.yml`（`workflow_dispatch`）都能让流水线扮演这个 AWS 角色。
+IAM 信任策略只匹配 `environment:production`，**没有分支条件**。「只有 `main` 能发布」靠 GitHub 上 `production` Environment 的部署分支限制来保证；不设的话，任何有仓库写权限的人从别的分支手动触发 `deploy.yml`（`workflow_dispatch`）都能让流水线扮演这个 AWS 角色。
+
+**必需审批人**：owner 已在 2026-12-28 去掉，现在没有，合并进 `main` 就直接发布。想恢复时：Settings → Environments → `production`，勾选 **Required reviewers** 并加上你自己（单人仓库不要勾「Prevent self-review」，否则你批准不了自己触发的发布）。恢复后每次发布都停在那里等批准，本手册和 `docs/baseline/arch.md` 里「没有手动批准」的说法要一起改。
 
 在仓库的 Settings → Environments 里设置：
 
 1. 点 **New environment**，名字写 `production`。
-2. 勾选 **Required reviewers**，加上你自己：每次发布都要你点批准。单人仓库不要勾「Prevent self-review」，否则你批准不了自己触发的发布。
+2. **Required reviewers** 不勾（见上）。
 3. 在 **Deployment branches and tags** 里选 **Selected branches and tags**，添加规则 `main`。
 4. 在这个 Environment 的 secrets 里写入 `AWS_ROLE_ARN` 与 `EXPECTED_ACCOUNT_ID`，命令行写法（运行后按提示粘贴值）：
 
@@ -540,9 +680,17 @@ IAM 信任策略只匹配 `environment:production`，**没有分支条件**。�
    gh api repos/CurryXuXiaoGang/blog/environments/production/deployment-branch-policies --jq '.branch_policies[].name'
    ```
 
-   第一条应看到 `required_reviewers`，且 `custom_branch_policies` 为 `true`；第二条应输出 `main`。
+   第一条不应出现 `required_reviewers`（部署分支限制本身会显示为 `branch_policy`），且 `custom_branch_policies` 为 `true`；第二条应输出 `main`。
 
-**仓库变成私有时的退路**：这个仓库现在是公开的，必需审批人和部署分支限制都可用。私有仓库在 GitHub 免费版上可能没有 Environment 的保护规则（以 GitHub 当时的文档为准）。将来仓库变成私有而账号套餐不支持时，「只信 main」就不成立了。这时先用 `gh workflow disable deploy.yml` 停用流水线，改用本机的管理员凭证发布（`deploy/deploy.sh release`）；要恢复自动发布，要么升级到支持 Environment 保护规则的套餐，要么另开一个 OpenSpec 变更，把信任策略的 `sub` 改成 `…:ref:refs/heads/main` 一类的分支条件，并同步改 `deploy.yml` 与断言。
+**进 `main` 的代码靠 `main` 的保护规则**：只能经 PR 合并，不能强推与删除，`e2e` 与 `security` 两项检查必须通过，需要的审批人数是 0，无人可绕过。`make check` 在 `deploy` 工作流里发布前还会跑一次，不过就不发布。只读核对：
+
+```bash
+gh api repos/CurryXuXiaoGang/blog/rules/branches/main --jq ".[].type"
+```
+
+应输出 `deletion`、`non_fast_forward`、`pull_request`、`required_status_checks`。必须通过哪些检查、审批人数和绕过名单，在仓库 Settings → Rules 里看。审批人数是 0，所以工作流改动合并进 `main` 不经第二个人确认就能使用 CI 角色。
+
+**仓库变成私有时的退路**：这个仓库现在是公开的，部署分支限制、必需审批人和分支保护规则都可用。私有仓库在 GitHub 免费版上可能没有 Environment 的保护规则（以 GitHub 当时的文档为准）。将来仓库变成私有而账号套餐不支持时，「只信 main」就不成立了。这时先用 `gh workflow disable deploy.yml` 停用流水线，改用本机的管理员凭证发布（`deploy/deploy.sh release`）；要恢复自动发布，要么升级到支持 Environment 保护规则的套餐，要么另开一个 OpenSpec 变更，把信任策略的 `sub` 改成 `…:ref:refs/heads/main` 一类的分支条件，并同步改 `deploy.yml` 与断言。
 
 ### CI 角色权限说明
 
@@ -554,9 +702,16 @@ CI 角色仅授予发布站点所需的最小权限，严格排除以下危险�
 | Secrets Manager 的任何操作 | 禁止 |
 | ELB 写操作 | 禁止（仅允许 Describe*） |
 | 修改 `curryxu-blog-base` 栈 | 禁止 |
-| 修改「我的秘书」任何资源 | 禁止（ECS 操作限定在 `curryxu-blog-web` 服务） |
+| 修改「我的秘书」任何资源 | 禁止（在共用集群里只能更新 `curryxu-blog-web` 服务、运行并查询迁移任务） |
 
-允许的操作：ECR 登录与推送 `curryxu-blog-web` 镜像、CloudFormation 对 `curryxu-blog-app` 栈的变更集与查询、ECS 任务定义注册与 `curryxu-blog-web` 服务更新、只读 IAM（执行角色 PassRole 与读取）、EC2/ELB Describe*。
+允许的操作：
+
+- ECR 登录，推送与查询 `curryxu-blog-web`、`curryxu-blog-api` 两个仓库的镜像。
+- CloudFormation：对 `curryxu-blog-app`、`curryxu-blog-migrate` 两个栈执行变更集并打栈标签（`cloudformation:TagResource`，部署带 `Project` 标签）；查询这两个栈与 `curryxu-blog-base`；删除仅限迁移栈（首次创建失败后清理重建）。
+- ECS：任务定义注册、注销（`ecs:DeregisterTaskDefinition`）与打标签，`curryxu-blog-web` 服务更新与停止部署（`ecs:StopServiceDeployment`）；`ecs:RunTask` 只限任务定义族 `curryxu-blog-migrate` 且只在集群 `mysecretary`；查询该集群里的任务；只在 RunTask 时给任务打标签。没有 `ecs:StopTask`。
+- 只读 IAM（执行角色读取）与执行角色 PassRole、EC2/ELB Describe*。
+
+CI 角色不读共用栈，也不读日志内容。
 
 ---
 
@@ -582,7 +737,7 @@ aws elbv2 delete-rule --rule-arn "$RULE_ARN"
 
 删除规则后，`blog.curryxu.com` 的 HTTPS 请求走监听器的默认动作（结果取决于默认动作当时的配置），**不会影响「我的秘书」的正常访问**。
 
-删掉的规则**重跑 `deploy/deploy.sh infra` 补不回来**（模板没变，CloudFormation 不会动它），脚本会以「找不到博客的规则」失败。要恢复：按[删除顺序](#删除顺序)删掉 app、ci、base 栈，再运行 `deploy/deploy.sh all` 重建（用 CI 发布的话再运行 `deploy/deploy.sh ci-role`）。重建期间博客下线，ECR 里的旧镜像随 base 栈一起删除。
+删掉的规则**重跑 `deploy/deploy.sh infra` 补不回来**（模板没变，CloudFormation 不会动它），脚本会以「找不到博客的规则」失败。要恢复：按[删除顺序](#删除顺序)删掉 app、migrate、ci、base 栈，再运行 `deploy/deploy.sh all` 重建（用 CI 发布的话再运行 `deploy/deploy.sh ci-role`）。重建期间博客下线，两个 ECR 仓库里的旧镜像随 base 栈一起删除。
 
 ### 完整回退（删博客所有资源）
 
@@ -593,11 +748,15 @@ aws elbv2 delete-rule --rule-arn "$RULE_ARN"
 aws cloudformation delete-stack --stack-name curryxu-blog-app
 aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-app
 
-# 2. 再删 ci 栈（只有运行过 deploy/deploy.sh ci-role 才有；没部署过就跳过）
+# 2. 再删迁移栈（发布过后端才有；没有就跳过）
+aws cloudformation delete-stack --stack-name curryxu-blog-migrate
+aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-migrate
+
+# 3. 再删 ci 栈（只有运行过 deploy/deploy.sh ci-role 才有；没部署过就跳过）
 aws cloudformation delete-stack --stack-name curryxu-blog-ci
 aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-ci
 
-# 3. 最后删 base 栈（会同时删除 ALB 规则、证书和 Route 53 记录）
+# 4. 最后删 base 栈（会同时删除 ALB 规则、证书、Route 53 记录、两个镜像仓库和里面的镜像）
 aws cloudformation delete-stack --stack-name curryxu-blog-base
 aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-base
 ```
@@ -618,11 +777,11 @@ curl -si https://mysecretary.curryxu.com/health | head -5
 
 ### 月度成本估算
 
-以下估算基于 2026-12 新加坡区按需价，1 个任务 24 × 7 常驻。
+以下估算基于 2026-12 新加坡区按需价，1 个任务 24 × 7 常驻（任务里是站点与后端两个容器）。
 
 | 项目 | 月费（美元） | 说明 |
 |---|---|---|
-| Fargate ARM 站点 0.25 vCPU / 0.5 GB | 9.0 | 24 × 7 常驻，1 个任务 |
+| Fargate ARM 任务 0.25 vCPU / 1 GB | 10.6 | 24 × 7 常驻，1 个任务 |
 | 站点任务的公网 IPv4 × 1 | 3.65 | 每个 0.005 美元/小时；没有 NAT，任务要靠它拉镜像、写日志 |
 | CloudWatch Logs（站点日志，估算低于 1 GB/月） | 约 0.3 | 保留 14 天 |
 | CloudWatch 告警 × 4 | 0–0.4 | 账号内前 10 条标准告警免费，超出每条 0.10 |
@@ -632,11 +791,12 @@ curl -si https://mysecretary.curryxu.com/health | head -5
 | ALB（共用）增量 | 约 0 | 小时费已含在「我的秘书」里；博客流量极小，新增 LCU 可忽略 |
 | ACM 证书、ECS 集群、SNS 邮件、共用的告警主题 | 0 | |
 | 数据传输 | 约 0 | 账号每月前 100 GB 出站免费 |
-| **合计** | **约 14（13.2–14.2）** | 对比全部单建约 84 美元 |
+| 后端的日志与镜像（增量） | 不超过 0.2 | 日志组 `/ecs/curryxu-blog/api` 保留 14 天；仓库 `curryxu-blog-api` |
+| **合计** | **约 15.8** | 对比全部单建约 84 美元 |
 
 ### 预算口径
 
-预算只统计带标签 `Project=curryxu-blog` 的资源：Fargate 9.0 + 日志 0.3 + 告警 ≤ 0.4 + ECR 0.1 约 **10 美元**，在上限 20 之内。
+预算只统计带标签 `Project=curryxu-blog` 的资源：Fargate 10.6、日志、告警、ECR（含后端的增量）合计约 **11.8 美元**，在上限 20 之内。
 
 **不在这条预算里**：站点任务的公网 IPv4（3.65）和共用 ALB（已在「我的秘书」的账号级预算覆盖）。
 
@@ -696,12 +856,59 @@ GitHub Actions 的日志里出现 `Not authorized to perform sts:AssumeRoleWithW
 
 收到 `MemoryUtilization` 超过 80% 的告警，或 ECS 停止原因含 `OutOfMemoryError`。
 
+任务内存由站点与后端两个容器共用，告警按整个任务统计。
+
 **升级路径（按 D6）**：
-1. 先修改 `deploy/cfn/app.yaml` 的 `WebMemory` 参数默认值为 `'1024'`（0.25 vCPU / 1 GB，约 10.6 美元/月），然后运行 `deploy/deploy.sh release` 重新部署服务；
-2. 若 `CPUUtilization` 持续超过 70% 或首页响应明显变慢，再修改 `WebCpu` 为 `'512'`（0.5 vCPU / 1 GB，约 18 美元/月），再运行 `deploy/deploy.sh release`。
+1. `WebMemory` 默认已是 `'1024'`（1 GB）。仍不够时，把 `deploy/cfn/app.yaml` 里 `WebMemory` 的默认值改为 `'2048'`，然后运行 `deploy/deploy.sh release` 重新部署服务；
+2. 若 `CPUUtilization` 持续超过 70% 或首页响应明显变慢，把 `WebCpu` 改为 `'512'`（0.5 vCPU / 1 GB 时约 18 美元/月），再运行 `deploy/deploy.sh release`。
 
 注意：`deploy/cfn/app.yaml` 的修改必须通过 `deploy/deploy.sh release` 才能生效（部署 `curryxu-blog-app` 栈）；`release` 每次都把这些默认值显式传给栈，所以改完再发布一定生效，见[规格与期望任务数](#规格与期望任务数)。`deploy/deploy.sh rollback` 则沿用线上现值，只换镜像。
 `deploy/deploy.sh infra` 部署的是 `deploy/cfn/base.yaml`，不影响服务规格。
+
+### 数据库迁移失败或超时
+
+应用没有更新，线上保持旧版本。按发布输出里的报错处理：
+
+| 报错 | 带任务 ID | 先看什么 |
+|---|---|---|
+| 迁移栈 `curryxu-blog-migrate` 部署失败 | 否 | CloudFormation 里这个栈的事件；任务还没启动 |
+| 启动迁移任务失败 | 否 | `run-task` 调用本身失败，看它上面 AWS CLI 打印的错误（常见是权限或参数） |
+| 迁移任务没能启动 | 否 | 报错里带的原因（ECS 返回的 `failures`） |
+| 等待迁移任务停止失败或超时 | 是 | 任务可能还在运行：脚本不停止任务，先在 ECS 控制台确认它已经停止，再重跑 |
+| 读不到迁移任务的结果 | 是 | `describe-tasks` 调用失败；到 ECS 控制台看这个任务是否已经停止、退出码是多少 |
+| 迁移任务没有退出码 | 是 | 容器没有跑起来，没有日志可查。看报错里打印的 `stoppedReason` 或 ECS 控制台，检查镜像能否拉取、执行角色能否读 `blog/db` 密钥、任务的网络 |
+| 数据库迁移失败，退出码 … | 是 | 迁移日志 |
+
+迁移日志（只有容器跑起来过才有）：
+
+```bash
+aws logs tail /ecs/curryxu-blog/api --since 30m   # 迁移任务的日志流前缀是 migrate
+```
+
+修复后重跑工作流（或本机 `deploy/deploy.sh release`）。连接超时 10 秒、等锁 30 秒、单条语句 300 秒，超过就失败，事务内的 DDL 回滚。库里若有与迁移同名的旧表，迁移也会失败。
+
+### 迁移报 blog_app 没有建表权限
+
+迁移日志里出现 `permission denied for schema public`。PostgreSQL 15 起，非属主账号默认不能在 `public` 里建表；建库脚本应已把库 `blog` 的属主设为 `blog_app`。
+
+**解决**：库与账号归「我的秘书」管，请管理员在那一侧确认库 `blog` 的属主是 `blog_app`（或授予它在 `public` 建对象的权限），然后重跑发布。期间线上保持旧版本。
+
+### 基础镜像下载失败
+
+`check` 或 `release` 任务在 `docker build` 拉基础镜像时失败（例如 `429 Too Many Requests` 或网络超时）。线上不受影响。
+
+**解决**：在 GitHub Actions 里重跑这个工作流（现在没有必需审批人，重跑后直接发布）。本机手动发布遇到 Docker Hub 匿名下载限量时，等一段时间再试。
+
+### 后端反复原地重启
+
+页面正常，但 `/api/readyz` 时好时坏。后端进程运行满 60 秒后退出时，ECS 只原地重启这个容器，不换任务；这种版本不触发断路器，发布可能显示成功。运行不到 60 秒就退出的，仍按任务故障处理（发布时由断路器回滚）。
+
+**解决**：查后端日志，再回滚到上一个稳定标签：
+
+```bash
+aws logs tail /ecs/curryxu-blog/api --since 30m
+deploy/deploy.sh rollback <上一个稳定标签>
+```
 
 ---
 
@@ -716,26 +923,39 @@ GitHub Actions 的日志里出现 `Not authorized to perform sts:AssumeRoleWithW
    aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-app
    ```
 
-2. **删除 ci 栈**（GitHub OIDC 角色）：
+2. **删除 migrate 栈**（数据库迁移任务定义；发布过后端才有）：
+
+   ```bash
+   aws cloudformation delete-stack --stack-name curryxu-blog-migrate
+   aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-migrate
+   ```
+
+3. **删除 ci 栈**（GitHub OIDC 角色）：
 
    ```bash
    aws cloudformation delete-stack --stack-name curryxu-blog-ci
    aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-ci
    ```
 
-3. **删除 base 栈**（ALB 规则、ACM 证书、目标组、DNS 记录、执行角色、日志组、预算）：
+4. **删除 base 栈**（ALB 规则、ACM 证书、目标组、DNS 记录、执行角色、两个日志组、到共用数据库的入站规则、预算，以及 `curryxu-blog-web`、`curryxu-blog-api` 两个镜像仓库；仓库里的镜像会一起删除）：
 
    ```bash
    aws cloudformation delete-stack --stack-name curryxu-blog-base
    aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-base
    ```
 
-博客现在没有密钥。如果 `curryxu-blog/auth-service-key` 还在，按[账号功能下线的上线步骤](#账号功能下线的上线步骤)第 3 步删除。
+作者账号编号的 SSM 参数 `/curryxu-blog/author-account-id` 是 `infra.sh` 直接写的，不属于任何栈，删完栈后要删它得单独删（先用 `aws sts get-caller-identity --query Account --output text` 确认当前账号是 `deploy.local.env` 里的 `EXPECTED_ACCOUNT_ID`）：
+
+```bash
+aws ssm delete-parameter --region ap-southeast-1 --name /curryxu-blog/author-account-id
+```
+
+博客自己不建 Secrets Manager 密钥；后端用的 `blog/db` 密钥和数据库属于「我的秘书」，删博客的栈不会动它们。如果 `curryxu-blog/auth-service-key` 还在，按[账号功能下线的上线步骤](#账号功能下线的上线步骤)第 3 步删除。
 
 ### 顺序的原因
 
 - app 栈和 ci 栈都通过 `Fn::ImportValue` 引用 base 栈的导出（app 栈：执行角色、日志组、目标组、任务安全组、仓库地址；ci 栈：执行角色）。导出被引用时 base 栈删不掉，所以 app、ci 要先删，base 最后删。
-- app 栈与 ci 栈互不引用，它们之间的先后无所谓；上面写成先 app 后 ci 只是习惯。
+- app 栈与 ci 栈互不引用，它们之间的先后无所谓；migrate 栈不引用任何导出。上面写成 app、migrate、ci 只是习惯。
 - base 栈删除后，ALB 监听器恢复到博客接入前的状态，「我的秘书」流量不受影响。
 
 ### 对「我的秘书」的影响

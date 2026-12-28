@@ -1,7 +1,8 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   curryxu-blog 基础设施（有状态、很少变动）：镜像仓库、站点任务安全组、ACM 证书、
-  监听器证书、站点目标组、监听器规则、DNS 记录。
+  监听器证书、站点目标组、监听器规则、DNS 记录，以及后端的镜像仓库、日志组、
+  密钥读取权限与到共用数据库的入站规则。
   对共用 ALB（mysecretary-alb）的写操作只在此栈，CI 角色不碰监听器。
 
 Parameters:
@@ -62,10 +63,27 @@ Parameters:
       - 'true'
       - 'false'
     Description: 是否创建预算（成本分配标签未激活时设为 false，见 D13）
+  DbEndpoint:
+    Type: String
+    Description: 共用数据库地址（mysecretary-base 栈输出）
+  BlogDbSecretArn:
+    Type: String
+    Description: 博客数据库账号密钥的 ARN（mysecretary-base 栈输出）
+  DbSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: 共用数据库的安全组（mysecretary-base 栈输出）
+  AuthorParameterExists:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: SSM 参数 /curryxu-blog/author-account-id 是否已写入（infra.sh 检查后传入）
 
 Conditions:
   # 成本分配标签未激活时不建预算，infra.sh 检查后以 CreateBudget=false 部署
   BudgetEnabled: !Equals [!Ref CreateBudget, 'true']
+  HasAuthorParameter: !Equals [!Ref AuthorParameterExists, 'true']
 
 Resources:
   # ---------------- 镜像仓库 ----------------
@@ -73,6 +91,18 @@ Resources:
     Type: AWS::ECR::Repository
     Properties:
       RepositoryName: curryxu-blog-web
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: true
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"只保留最近 10 个镜像","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+
+  ApiRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: curryxu-blog-api
       ImageTagMutability: IMMUTABLE
       EmptyOnDelete: true
       ImageScanningConfiguration:
@@ -93,6 +123,16 @@ Resources:
           FromPort: 3000
           ToPort: 3000
           SourceSecurityGroupId: !Ref AlbSecurityGroupId
+
+  # 共用数据库安全组只加这一条：博客任务到 5432（独立资源，不接管共用安全组）
+  DbIngressFromWebTask:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DbSecurityGroupId
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref WebTaskSecurityGroup
 
   # ---------------- ACM 证书（DNS 验证记录由 CloudFormation 写进托管区）----------------
   Certificate:
@@ -159,8 +199,8 @@ Resources:
         HostedZoneId: !Ref AlbCanonicalHostedZoneId
         EvaluateTargetHealth: true
 
-  # ---------------- 执行角色：ECS 拉取镜像与写日志，无任务角色（D10）----------------
-  # 只用托管策略，没有密钥权限；不建任务角色，任务不调用 AWS API。
+  # ---------------- 执行角色：ECS 拉取镜像、写日志、读博客数据库密钥，无任务角色（D10）----------------
+  # 托管策略之外只能读 blog/db 这一个密钥和作者账号参数；不建任务角色，任务不调用 AWS API。
   ExecutionRole:
     Type: AWS::IAM::Role
     Properties:
@@ -173,12 +213,37 @@ Resources:
             Action: sts:AssumeRole
       ManagedPolicyArns:
         - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'
+      Policies:
+        - PolicyName: read-blog-db-secret
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref BlogDbSecretArn
+        # 只在参数存在时授权，且只读这一个；默认密钥 aws/ssm 的 SecureString 不需要 kms:Decrypt
+        - !If
+          - HasAuthorParameter
+          - PolicyName: read-author-parameter
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow
+                  Action: ssm:GetParameters
+                  Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/curryxu-blog/author-account-id'
+          - !Ref 'AWS::NoValue'
 
   # ---------------- 日志组：站点容器日志，保留 14 天 ----------------
   WebLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: /ecs/curryxu-blog/web
+      RetentionInDays: 14
+
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/curryxu-blog/api
       RetentionInDays: 14
 
   # ---------------- 告警：目标组不健康主机数 ≥ 1 ----------------
@@ -329,9 +394,22 @@ Outputs:
   WebLogGroupName:
     Value: !Ref WebLogGroup
     Export: { Name: !Sub '${ProjectName}-base-WebLogGroupName' }
+  # 后端用的值不导出（D7）：发布脚本读输出后作为栈参数传下去
+  ApiRepositoryUri:
+    Value: !GetAtt ApiRepository.RepositoryUri
+  ApiLogGroupName:
+    Value: !Ref ApiLogGroup
+  DbHost:
+    Value: !Ref DbEndpoint
+  DbSecretArn:
+    Value: !Ref BlogDbSecretArn
   ClusterName:
     Value: !Ref ClusterName
   AlbSubnetIds:
     Value: !Join [',', !Ref AlbSubnetIds]
+  # 不导出：发布脚本读输出后作为栈参数传给应用栈
+  AuthorParameterArn:
+    Condition: HasAuthorParameter
+    Value: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/curryxu-blog/author-account-id'
   Url:
     Value: !Sub 'https://${DomainName}'

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from testcontainers.community.postgres import PostgresContainer
 
-POSTGRES_IMAGE = "postgres:18.7"
+POSTGRES_IMAGE = "postgres:16.16"
 
 
 def start_postgres() -> tuple[PostgresContainer, str]:

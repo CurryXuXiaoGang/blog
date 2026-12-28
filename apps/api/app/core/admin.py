@@ -1,0 +1,86 @@
+"""Guard of the authoring API: who may call it and what every response of it carries (D1 to D3)."""
+
+from __future__ import annotations
+
+import hmac
+from collections.abc import Callable, Coroutine
+from typing import Any
+
+from fastapi import FastAPI, Request, Response
+from fastapi.routing import APIRoute
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core.errors import ForbiddenError
+from app.core.problem import ADMIN_HEADERS, is_admin_path, problem_response
+
+_MAX_BODY_BYTES = 1024 * 1024
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _forbidden(code: str, message: str) -> ForbiddenError:
+    return ForbiddenError(message, extra={"code": code})
+
+
+async def require_author(request: Request) -> None:
+    """Refuse the request unless it is the author's: origin, token, second factor, account."""
+    if getattr(request.state, "is_author", False):
+        return
+    settings = request.app.state.settings
+    # the cookie reaches every subdomain's requests, so writes must come from this very site
+    if (
+        request.method not in _SAFE_METHODS
+        and request.headers.get("origin") != settings.public_site_url
+    ):
+        raise _forbidden("origin_not_allowed", "请求来源不被允许")
+    identity = await request.app.state.token_verifier.verify(request.cookies.get("cx_access"))
+    if not identity.mfa:
+        raise _forbidden("mfa_required", "请先完成两步验证")
+    author = settings.author_account_id
+    # bytes, because compare_digest rejects non-ASCII text and a claim can hold anything
+    if author is None or not hmac.compare_digest(
+        identity.sub.encode(errors="surrogatepass"), author.get_secret_value().encode()
+    ):
+        raise _forbidden("not_author", "该账号不能写作")
+    request.state.is_author = True
+
+
+class AuthorRoute(APIRoute):
+    """Runs the guard before the body is read: FastAPI answers an unreadable body before it
+    resolves any dependency, which would tell a stranger 400 instead of 401 or 403."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def guarded(request: Request) -> Response:
+            await require_author(request)
+            return await handler(request)
+
+        return guarded
+
+
+class _AdminResponses:
+    """``private, no-store`` on every admin response, and no oversized request body."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not is_admin_path(scope["path"]):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_uncached(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).update(ADMIN_HEADERS)
+            await send(message)
+
+        length = Headers(scope=scope).get("content-length", "")
+        if length.isdigit() and int(length) > _MAX_BODY_BYTES:
+            await problem_response(413, "提交的内容过大")(scope, receive, send_uncached)
+            return
+        await self.app(scope, receive, send_uncached)
+
+
+def install_admin_middleware(app: FastAPI) -> None:
+    app.add_middleware(_AdminResponses)

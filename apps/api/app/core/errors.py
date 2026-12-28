@@ -35,8 +35,20 @@ class BadRequestError(DomainError):
     status_code = 400
 
 
+class ValidationFailed(BadRequestError):
+    """Fields the service refuses; `errors` names each one, never quoting it."""
+
+    def __init__(self, errors: list[dict[str, str]], *, code: str = "validation_failed") -> None:
+        extra: dict[str, object] = {"code": code, "errors": errors}
+        super().__init__("提交的内容不符合要求", extra=extra)
+
+
 class UnauthorizedError(DomainError):
     status_code = 401
+
+
+class ForbiddenError(DomainError):
+    status_code = 403
 
 
 class NotFoundError(DomainError):
@@ -45,6 +57,10 @@ class NotFoundError(DomainError):
 
 class ConflictError(DomainError):
     status_code = 409
+
+
+class GoneError(DomainError):
+    status_code = 410
 
 
 class TooManyRequestsError(DomainError):

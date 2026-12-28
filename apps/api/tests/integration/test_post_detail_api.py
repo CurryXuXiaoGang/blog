@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.models import PostStatus
+from tests.integration.posts_factory import make_post
+
+_URL = "/api/v1/posts"
+_T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
+
+
+async def test_公开文章详情接口__读取与缓存(client: AsyncClient, db_session: AsyncSession) -> None:
+    body = "汉" * 600 + " word" * 200
+    await make_post(db_session, "a", published_at=_T, title="标题", body=body)
+
+    first = await client.get(f"{_URL}/a")
+
+    assert first.status_code == 200
+    assert first.json() == {
+        "slug": "a",
+        "title": "标题",
+        "summary": "摘要",
+        "coverImageUrl": None,
+        "url": "https://blog.curryxu.com/posts/a/",
+        "publishedAt": "2026-01-01T08:00:00Z",
+        "updatedAt": "2026-01-01T08:00:00Z",
+        "readingMinutes": 3,
+        "bodyMarkdown": body,
+        "previous": None,
+        "next": None,
+    }
+    assert first.headers["cache-control"] == "no-cache"
+    etag = first.headers["etag"]
+
+    cached = await client.get(f"{_URL}/a", headers={"If-None-Match": etag})
+
+    assert cached.status_code == 304
+    assert cached.content == b""
+    assert cached.headers["etag"] == etag
+    assert cached.headers["cache-control"] == "no-cache"
+
+
+async def test_公开文章详情接口__下线后立即生效(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    post = await make_post(db_session, "a", published_at=_T)
+    etag = (await client.get(f"{_URL}/a")).headers["etag"]
+
+    post.status = PostStatus.UNPUBLISHED
+    await db_session.commit()
+    response = await client.get(f"{_URL}/a", headers={"If-None-Match": etag})
+
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.headers["cache-control"] == "no-store"
+
+
+async def test_公开文章详情接口__旧地址301(client: AsyncClient, db_session: AsyncSession) -> None:
+    await make_post(db_session, "c", published_at=_T, old_slugs=("a", "b"))
+
+    for old in ("a", "b"):
+        response = await client.get(f"{_URL}/{old}")
+
+        assert response.status_code == 301, old
+        assert response.headers["location"] == f"{_URL}/c"
+        assert response.headers["cache-control"] == "no-cache"
+
+
+async def test_草稿与下线文章永不对外__直接访问与旧地址都是404(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(
+        db_session, "gone", status=PostStatus.UNPUBLISHED, published_at=_T, old_slugs=("older",)
+    )
+    await make_post(
+        db_session, "wip", status=PostStatus.DRAFT, published_at=None, old_slugs=("wip-old",)
+    )
+    missing = await client.get(f"{_URL}/never-existed")
+    assert missing.status_code == 404
+
+    for slug in ("gone", "older", "wip", "wip-old"):
+        response = await client.get(f"{_URL}/{slug}")
+
+        assert response.status_code == 404, slug
+        assert response.content == missing.content, slug
+        assert response.headers["content-type"] == missing.headers["content-type"]
+        assert response.headers["cache-control"] == "no-store"
+        assert "location" not in response.headers
+
+
+async def test_公开文章详情接口__不合法的slug是404(client: AsyncClient) -> None:
+    missing = await client.get(f"{_URL}/never-existed")
+
+    # PostgreSQL text cannot hold NUL, so it must never reach the query
+    for slug in ("%00", "A_B", "a" * 101):
+        response = await client.get(f"{_URL}/{slug}")
+
+        assert response.status_code == 404, slug
+        assert response.content == missing.content, slug
+
+
+async def test_草稿与下线文章永不对外__列表与上下篇里没有未公开文章(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "jia", published_at=_T, title="甲")
+    await make_post(
+        db_session, "yi", status=PostStatus.DRAFT, published_at=_T + timedelta(days=1), title="乙"
+    )
+    await make_post(
+        db_session,
+        "bing",
+        status=PostStatus.UNPUBLISHED,
+        published_at=_T + timedelta(days=2),
+        title="丙",
+    )
+    await make_post(db_session, "ding", published_at=_T + timedelta(days=3), title="丁")
+
+    listed = (await client.get(_URL)).json()
+    first = (await client.get(f"{_URL}/jia")).json()
+    last = (await client.get(f"{_URL}/ding")).json()
+
+    assert [item["slug"] for item in listed["items"]] == ["ding", "jia"]
+    assert first["next"] == {"slug": "ding", "title": "丁"}
+    assert last["previous"] == {"slug": "jia", "title": "甲"}
+
+
+async def test_上一篇与下一篇__中间一篇与最新一篇(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "jia", published_at=_T, title="甲")
+    await make_post(db_session, "yi", published_at=_T + timedelta(days=1), title="乙")
+    await make_post(
+        db_session, "bing", published_at=_T + timedelta(days=2), title="丙", old_slugs=("old",)
+    )
+
+    middle = (await client.get(f"{_URL}/yi")).json()
+    newest = (await client.get(f"{_URL}/bing")).json()
+
+    assert middle["previous"] == {"slug": "jia", "title": "甲"}
+    assert middle["next"] == {"slug": "bing", "title": "丙"}
+    assert newest["previous"] == {"slug": "yi", "title": "乙"}
+    assert newest["next"] is None
+
+
+async def test_上一篇与下一篇__发布时间相同时按列表顺序串起来(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    for n in range(3):
+        await make_post(db_session, f"same{n}", published_at=_T)
+    newest_first = [item["slug"] for item in (await client.get(_URL)).json()["items"]]
+
+    details = [(await client.get(f"{_URL}/{slug}")).json() for slug in newest_first]
+
+    assert [d["previous"] and d["previous"]["slug"] for d in details] == [*newest_first[1:], None]
+    assert [d["next"] and d["next"]["slug"] for d in details] == [None, *newest_first[:-1]]
+
+
+async def test_草稿与下线文章永不对外__对外接口不能写入(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "a", published_at=_T, title="标题")
+    before = (await client.get(f"{_URL}/a")).content
+
+    put = await client.put(f"{_URL}/a", json={"title": "x"})
+    delete = await client.delete(f"{_URL}/a")
+
+    assert (put.status_code, delete.status_code) == (405, 405)
+    assert (await client.get(f"{_URL}/a")).content == before

@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from enum import StrEnum
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.db.base import Base, TimestampMixin
+
+
+class PostStatus(StrEnum):
+    DRAFT = "draft"
+    PUBLISHED = "published"
+    UNPUBLISHED = "unpublished"
+
+
+class Post(TimestampMixin, Base):
+    __tablename__ = "posts"
+    __table_args__ = (
+        CheckConstraint("status in ('draft', 'published', 'unpublished')", name="status"),
+        CheckConstraint("title <> ''", name="title_not_empty"),
+        CheckConstraint("summary <> ''", name="summary_not_empty"),
+        CheckConstraint("status = 'draft' or published_at is not null", name="published_at_set"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    title: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text)
+    body_markdown: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PostSlug(TimestampMixin, Base):
+    __tablename__ = "post_slugs"
+    __table_args__ = (CheckConstraint("slug ~ '^[a-z0-9-]{1,100}$'", name="slug_format"),)
+
+    slug: Mapped[str] = mapped_column(Text, primary_key=True)
+    post_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("posts.id"), index=True)
+    is_current: Mapped[bool]
+
+
+class PostWorkingCopy(TimestampMixin, Base):
+    """What the author is editing; publishing copies it into ``posts`` under the same id."""
+
+    __tablename__ = "post_working_copies"
+    __table_args__ = (CheckConstraint("version >= 1", name="version_positive"),)
+
+    # No foreign key to posts: a draft has no posts row yet.
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    slug: Mapped[str] = mapped_column(Text, server_default="")
+    title: Mapped[str] = mapped_column(Text, server_default="")
+    summary: Mapped[str] = mapped_column(Text, server_default="")
+    body_markdown: Mapped[str] = mapped_column(Text, server_default="")
+    version: Mapped[int] = mapped_column(server_default="1")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# Column expressions rather than text(): SQL strings are reserved for repositories.
+Index(
+    "uq_post_slugs_current_post_id",
+    PostSlug.post_id,
+    unique=True,
+    postgresql_where=PostSlug.is_current,
+)
+Index(
+    "ix_posts_published_at_id",
+    Post.published_at,
+    Post.id,
+    postgresql_where=Post.status == PostStatus.PUBLISHED.value,
+)
