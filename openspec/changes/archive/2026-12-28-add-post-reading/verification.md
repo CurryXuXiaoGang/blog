@@ -378,3 +378,10 @@ R1、R3 只改说法。R2 改代码与用例。
 | arch §5 测试 | 符合 | pytest 159、Vitest 171、e2e 131 passed |
 
 没有未批准的偏离。
+
+## 推送后的 CI 失败与修复（2026-12-28）
+
+- PR #7 的 `ci / e2e` 在 `5f34fff` 上失败 1 条（130 passed、1 failed）：`post-listing.spec.ts`「手机上一行与两行标题的间距一样」，标题上方 17px、下方 18.09px，容差 1px。`check`、`security`、`sdd-check` 通过。
+- 原因：标题行高 17px × 1.3 = 22.1px 是小数，Linux 字体的文字内容高 19px，上半行距向下取整，下方多出 1.09px。macOS 上量不出来，所以本机三次复查都没发现。本机 Linux 容器（Playwright 镜像）里复现出同一组数值。
+- 修法：`PostList.module.css` 的 `.heading` 行高取整到整数像素（`round()`，22px）。测试与容差不改。同一容器里改后为 17px、18px。来源：Agent 自定。
+- 本机 `make check`（pytest 159、Vitest 171、deploy 102/0，actionlint 跳过）与 `make e2e`（131 passed、4 skipped）通过。未推送，CI 未重跑。
