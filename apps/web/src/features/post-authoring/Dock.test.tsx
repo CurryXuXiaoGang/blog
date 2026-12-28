@@ -36,11 +36,23 @@ describe('写作页面的手机与无障碍', () => {
     expect(room()).toBe('')
   })
 
+  it('写作页面的手机与无障碍 / 光标行离窗口上沿也留一格间距', () => {
+    const above = () => document.documentElement.style.scrollPaddingTop
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100)
+
+    const { unmount } = render(<Dock>操作条</Dock>)
+
+    expect(above()).toBe('var(--space-2)')
+    unmount()
+    expect(above()).toBe('')
+  })
+
   it('写作页面的手机与无障碍 / 操作条不显示时不留位置', () => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(0)
 
     render(<Dock>操作条</Dock>)
 
     expect(room()).toBe('')
+    expect(document.documentElement.style.scrollPaddingTop).toBe('')
   })
 })

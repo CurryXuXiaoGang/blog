@@ -411,6 +411,10 @@ commit：第一轮 `d64ab6a`（含 `main` 的 `c9e89e1`）；第二轮 `56ce68e`
 | `/write/edit` 首屏 | 160,133 |
 | 预览按需块（3 个文件） | 152,452 |
 
+### 归档后：PR 11 的 CI 失败与修复
+
+PR 11 在 `608cfba` 上 `e2e` 失败 1 条（284 通过、10 跳过）：`write-quality`「长文与输入法」往上移 40 行后，光标行上沿为 -2px。浏览器只把光标移进视口，光标比行矮；下沿原来已用 `scroll-padding-bottom` 多留一格间距，上沿没有，Linux 的字体取整让它露出 2px（本机 macOS 通过）。修法：操作条显示时 `scroll-padding-top` 也留 `var(--space-2)`。先红后绿：`Dock.test.tsx`「光标行离窗口上沿也留一格间距」改前失败。断言与超时没有放宽。Linux 上是否通过以 PR 11 重跑的 CI 为准。
+
 ## Baseline Compliance
 
 对照 `56ce68e`。

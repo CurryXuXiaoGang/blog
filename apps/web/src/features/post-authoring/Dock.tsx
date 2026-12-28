@@ -15,8 +15,10 @@ export default function Dock({ children }: { children: ReactNode }) {
     function makeRoom() {
       const height = dock.offsetHeight
       body.style.paddingBottom = `${height}px`
-      // A little more: browsers bring the caret into view, which is less high than its line.
+      // A little more, above and below: browsers bring the caret into view, which is less high
+      // than its line.
       root.style.scrollPaddingBottom = height ? `calc(${height + inset}px + var(--space-2))` : ''
+      root.style.scrollPaddingTop = height ? 'var(--space-2)' : ''
     }
     makeRoom()
     const observer = new ResizeObserver(makeRoom)
@@ -25,6 +27,7 @@ export default function Dock({ children }: { children: ReactNode }) {
       observer.disconnect()
       body.style.paddingBottom = ''
       root.style.scrollPaddingBottom = ''
+      root.style.scrollPaddingTop = ''
     }
   }, [inset])
 
