@@ -80,6 +80,14 @@ G2 前协调者要求的三处改动（2026-12-28）：
 - `make check` 退出 0：pytest 372 passed，vitest 175 passed，deploy-check 通过 123 / 失败 0，actionlint 未安装跳过。
 - README、tasks 的两步验证说明按 2026-12-28 已上线改写。
 
+verify 之后按协调者要求做的改动（2026-12-28），对应「OpenSpec Verify」里的问题；该节原文不改：
+
+- W1：新增 `test_admin_access.py::test_写作接口只对作者开放__每一个注册的写作路由都拒绝未登录请求`，从应用实际注册的路由取 `/api/v1/admin` 下的全部路由与方法，实现未改。先确认它会失败：临时在 `api_v1` 挂不带守卫的 `GET /admin/oops`、临时在应用上直接挂 `POST /api/v1/admin/direct`、临时挂载子应用 `/api/v1/admin/files`，三次都失败；去掉后通过。
+- W2、S2：`post-authoring` 补两句和两个 Scenario，对应已有用例 `test_删除草稿__发布过的不能删`、`test_放弃修改__没有可放弃的改动时什么都不变`、`test_放弃修改__只差首尾空白时工作稿保持原样`。来源：协调者建议，2026-12-28，待 owner 在 G2 确认。
+- S1、S3：隐私政策引文改成线上原文；README「改掉写错的编号」写明在主检出根目录运行。
+- S4：协调者转给 `add-write-pages`。
+- `make check` 退出 0：pytest 373 passed，vitest 175 passed，deploy-check 通过 123 / 失败 0，actionlint 未安装跳过。实现与前端未改，`make e2e` 没有重跑。
+
 ### 逐 Task 先失败后通过
 
 取自实施时的各 Task 报告与进度账本（`.superpowers/sdd/plan/`，不入库）。「全量」指当时的 `make check`。
@@ -201,7 +209,7 @@ G2 前协调者要求的三处改动（2026-12-28）：
 - 孤立代理项与 NUL 返回 400（改前实测为 500；plan 只提了 NUL）。
 - 本 change 就加了假公钥接口 `apps/web/e2e/fake-auth/server.mjs`；e2e 的 503 用例换成另一账号 403 `not_author`（503 仍由后端测试覆盖）。来源：协调方决定，2026-12-28，待办 79；**不是 owner 批准**，G2 时由 owner 确认。design 的 Test Strategy 已相应改写。
 - 实施中改了发布顺序（`b31963a`，D20：合并前运行 `infra`）。
-- 终审修订按协调方要求把 `deploy/README.md` 上线步骤第 2 步的隐私政策引文换成线上现行措辞；design 的 D16、Migration Plan 和 `tasks.md` 说明仍是旧引文「打开写作后台时才读取」；合并前提本身不变。
+- 终审修订按协调方要求把 `deploy/README.md` 上线步骤第 2 步的隐私政策引文换成线上现行措辞；design、tasks、plan 里的引文在 verify 之后也已改成线上原文；合并前提本身不变。
 - 没有改动可放弃时，`discard` 按 D8 是空操作（协调者决定，2026-12-28）；plan 字面是总加版本号。
 - plan 文件清单之外的改动：`core/openapi.py`；`FieldError`、`CurrentVersion` 移到 `core/schemas.py`；`GoneError`、`ValidationFailed` 加在 `core/errors.py`；测试辅助 `overlap.py`、`build_app` 的额外参数；`deploy/tests/assert_queries.py`。
 - 其余 Agent 自定项见 design 的 Decisions。

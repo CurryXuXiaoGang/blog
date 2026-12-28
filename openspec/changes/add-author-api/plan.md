@@ -25,7 +25,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - admin 响应一律 `Cache-Control: private, no-store`；不加 CORS 头。
 - 长度按码点：title 120、summary 300、slug 草稿 200（发布时 `^[a-z0-9-]{1,100}$`）、bodyMarkdown 100000。
 - 每个 Task 走 RED → GREEN → 重构，提交用 Conventional Commits。不手改 `openspec/specs/`。
-- **合并前 MUST 确认新隐私政策已上线**（`https://curryxu.com/legal/privacy` 有「打开写作后台时才读取」的说明）。可以开 PR；不做本地合并，PR 描述写明这一前提（design D16）。
+- **合并前 MUST 确认新隐私政策已上线**（`https://curryxu.com/legal/privacy` 有「打开写作后台或在那里操作时，博客会读取它」的说明）。可以开 PR；不做本地合并，PR 描述写明这一前提（design D16）。
 
 ## Review Focus
 

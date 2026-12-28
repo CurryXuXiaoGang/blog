@@ -33,7 +33,7 @@
 
 ## Workflow follow-up
 
-- **合并 PR 前 MUST 确认新隐私政策已上线**：打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台时才读取」的说明；看不到就不合并（合并即触发发布）。归档收尾只开 PR，不本地合并
+- **合并 PR 前 MUST 确认新隐私政策已上线**：打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台或在那里操作时，博客会读取它」的说明；看不到就不合并（合并即触发发布）。归档收尾只开 PR，不本地合并
 - **合并前**（PR 检查全过、G2 通过、看过线上隐私政策之后）：主人用管理员 AWS 登录，在本分支的 worktree 里运行 `deploy/deploy.sh infra` 并输入账号编号（`DEPLOY_ENV_FILE` 指向主检出的 `deploy/deploy.local.env`）；随后合并 PR，自动迁移并上线，不用再做别的。忘了先运行就合并：发布照常成功、写作接口全部拒绝，补运行 `infra` 再重跑一次 `deploy` 工作流
 - 上线后：首页与文章页照常；`curl` 不带 Cookie 请求 `/api/v1/admin/posts` 得 401
 - 上线后（两步验证已于 2026-12-28 上线，主人当天已开启）：主人从 `https://curryxu.com/login?mfa=1&next=https://blog.curryxu.com/` 登录，打开 `/api/v1/admin/posts` 得 200；403 `mfa_required` 就重新登录一次，403 `not_author` 说明编号写错了
