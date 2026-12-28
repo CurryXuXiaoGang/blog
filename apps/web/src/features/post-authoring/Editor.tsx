@@ -3,16 +3,33 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createAdminApi, type AdminFailure, type PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
+import { formatDateTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
+import { clearBackup, keepBackup, readBackup, type Backup } from './backup'
 import Field from './Field'
-import { createSaveController, type SaveController, type SaveState } from './saveController'
+import { installLeaveGuard } from './leaveGuard'
+import {
+  BLANK,
+  createSaveController,
+  same,
+  type SaveController,
+  type SaveState,
+} from './saveController'
 import SaveStatus, { SaveFailure } from './SaveStatus'
 import styles from './write.module.css'
 
 type View =
   | { kind: 'loading' }
   | { kind: 'failed'; failure: AdminFailure }
-  | { kind: 'editing'; controller: SaveController; state: SaveState }
+  | {
+      kind: 'editing'
+      controller: SaveController
+      state: SaveState
+      /** Unsaved content from before; until the author chooses, nothing can be changed. */
+      found?: FoundBackup
+    }
+
+type FoundBackup = { changedAt: string; restore(): void; discard(): void }
 
 /**
  * The post named in the address. Read from the window, not passed by the page: after going back
@@ -34,14 +51,15 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [slow, setSlow] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [backupFailed, setBackupFailed] = useState(false)
 
   useEffect(() => {
     let current = true
-    let controller: SaveController | undefined
+    let close = () => {}
     // Shown only past one second (design.md §6).
     const timer = setTimeout(() => setSlow(true), 1001)
 
-    function edit(postId: string, post: AdminPost | null) {
+    function edit(postId: string, post: AdminPost | null, backup: Backup | null = null) {
       let marked = !post
       let touched = false
       const opened = createSaveController({
@@ -52,6 +70,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         onIdChange(_, newId) {
           postId = newId
           setAddress(newId, true)
+          keeper.move(newId)
         },
         onChange(state) {
           touched = true
@@ -59,12 +78,47 @@ export default function Editor({ authUrl }: { authUrl: string }) {
             marked = false
             setAddress(postId, false)
           }
+          keeper.changed()
           setView({ kind: 'editing', controller: opened, state })
         },
       })
-      controller = opened
-      setView({ kind: 'editing', controller: opened, state: opened.state })
-      return { untouched: () => !touched, close: () => opened.dispose() }
+      const keeper = keepBackup({
+        id: postId,
+        read: () => opened.state,
+        onAvailable: (available) => setBackupFailed(!available),
+      })
+      const removeGuard = installLeaveGuard(() => opened.state.dirty)
+      close = () => {
+        removeGuard()
+        keeper.close()
+        opened.dispose()
+      }
+      const found = backup && {
+        changedAt: backup.changedAt,
+        restore() {
+          keeper.adopt(backup)
+          opened.restore(backup)
+        },
+        discard() {
+          clearBackup(postId)
+          setView({ kind: 'editing', controller: opened, state: opened.state })
+        },
+      }
+      setView({
+        kind: 'editing',
+        controller: opened,
+        state: opened.state,
+        ...(found ? { found } : {}),
+      })
+      return { untouched: () => !touched }
+    }
+
+    /** What is kept of this post on this device, unless the server has just that. */
+    function unsaved(id: string, post: AdminPost | null) {
+      const backup = readBackup(id)
+      if (!backup || !same(backup, post ?? BLANK)) return backup
+      clearBackup(id)
+      return null
     }
 
     /** A new post can be written at once; whoever may not write learns so before starting. */
@@ -76,7 +130,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       const { failure } = result
       // Being unable to tell is no reason to stop anyone; saving will show it.
       if (!isIdentityFailure(failure) || failure.kind === 'auth_unavailable') return
-      editing.close()
+      close()
       setView({ kind: 'failed', failure })
     }
 
@@ -91,9 +145,9 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       if (!current) return
       if (result.ok) {
         if (isNew) setAddress(id, false)
-        edit(id, result.data)
+        edit(id, result.data, unsaved(id, result.data))
       } else if (isNew && result.failure.kind === 'not_found') {
-        edit(id, null)
+        edit(id, null, unsaved(id, null))
       } else {
         setView({ kind: 'failed', failure: result.failure })
       }
@@ -103,7 +157,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     return () => {
       current = false
       clearTimeout(timer)
-      controller?.dispose()
+      close()
     }
   }, [api, attempt])
 
@@ -114,7 +168,16 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   }, [])
 
   if (view.kind === 'editing') {
-    return <EditForm controller={view.controller} state={view.state} authUrl={authUrl} />
+    const { controller, state, found } = view
+    return (
+      <EditForm
+        controller={controller}
+        state={state}
+        found={found}
+        backupFailed={backupFailed}
+        authUrl={authUrl}
+      />
+    )
   }
   return (
     <div className={styles.write}>
@@ -155,9 +218,15 @@ function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
   )
 }
 
-type FormProps = { controller: SaveController; state: SaveState; authUrl: string }
+type FormProps = {
+  controller: SaveController
+  state: SaveState
+  found: FoundBackup | undefined
+  backupFailed: boolean
+  authUrl: string
+}
 
-function EditForm({ controller, state, authUrl }: FormProps) {
+function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps) {
   const { fields, failure, post } = state
   const status = post?.status ?? 'draft'
   const saveLabel = status === 'draft' ? '保存草稿' : '保存修改'
@@ -167,6 +236,7 @@ function EditForm({ controller, state, authUrl }: FormProps) {
   const input = (name: keyof PostFields) => ({
     value: fields[name],
     error: errors.find(({ field }) => field === name)?.message,
+    readOnly: found !== undefined,
     // The controller's fields, not those of this render: two events can come before the next one.
     onEdit: (value: string) => controller.edit({ ...controller.state.fields, [name]: value }),
     onComposing: controller.setComposing,
@@ -178,6 +248,22 @@ function EditForm({ controller, state, authUrl }: FormProps) {
         <h1 className={styles.title}>{status === 'published' ? '修改已发布的文章' : '编辑文章'}</h1>
         <SaveStatus state={state} />
       </div>
+      {found && (
+        <div className={styles.tip}>
+          <p role="alert" className={styles.text}>
+            这台设备上有没保存的内容，最后改动于 {formatDateTime(found.changedAt)}
+            。恢复后可以接着写，丢弃后找不回来。
+          </p>
+          <div className={styles.choices}>
+            <button type="button" className={styles.button} onClick={found.restore}>
+              恢复
+            </button>
+            <button type="button" className={styles.button} onClick={found.discard}>
+              丢弃
+            </button>
+          </div>
+        </div>
+      )}
       <div className={styles.edit}>
         <div className={styles.fields}>
           <Field label="标题" kind="title" limit={120} {...input('title')} />
@@ -195,14 +281,22 @@ function EditForm({ controller, state, authUrl }: FormProps) {
           {failure && (
             <SaveFailure failure={failure} saveLabel={saveLabel} authUrl={authUrl} onRetry={save} />
           )}
-          <button type="button" className={styles.button} onClick={save}>
+          <button
+            type="button"
+            className={styles.button}
+            disabled={found !== undefined}
+            onClick={save}
+          >
             {saveLabel}
           </button>
-          <p className={styles.hint}>
-            {status === 'published'
-              ? '自动保存和“保存修改”都不会让读者看到'
-              : '停止打字几秒后会自动保存'}
-          </p>
+          <div aria-live="polite">
+            <p className={styles.hint}>
+              {status === 'published'
+                ? '自动保存和“保存修改”都不会让读者看到'
+                : '停止打字几秒后会自动保存'}
+            </p>
+            {backupFailed && <p className={`${styles.hint} ${styles.changed}`}>本机备份不可用</p>}
+          </div>
         </div>
       </div>
     </div>

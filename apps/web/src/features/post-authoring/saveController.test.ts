@@ -527,3 +527,81 @@ describe('保存状态与错误提示', () => {
     expect(save).toHaveBeenLastCalledWith(ID, 1, written('原样'))
   })
 })
+
+describe('未保存内容的本机备份', () => {
+  const kept = (body: string, baseVersion: number | null) => ({
+    ...written(body),
+    baseVersion,
+    changedAt: '2026-12-27T13:00:00.000Z',
+  })
+
+  it('未保存内容的本机备份 / 恢复后用备份的版本号保存', async () => {
+    start(post(5, written('别处写的')))
+    controller.restore(kept('本机', 3))
+    expect(controller.state).toMatchObject({
+      phase: 'unsaved',
+      dirty: true,
+      fields: written('本机'),
+      baseVersion: 3,
+    })
+    await pass(3000)
+
+    expect(save.mock.calls).toEqual([[ID, 3, written('本机')]])
+    expect(controller.state).toMatchObject({ phase: 'saved', baseVersion: 4 })
+  })
+
+  it('未保存内容的本机备份 / 恢复旧版本得 409：停下，版本号仍是备份的', async () => {
+    start(post(5, written('别处写的')))
+    save.mockResolvedValue(
+      failed({ kind: 'conflict', version: 5, savedAt: '2026-12-27T13:30:00Z', status: 'draft' }),
+    )
+    controller.restore(kept('本机', 3))
+    await pass(60_000)
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      failure: { kind: 'conflict' },
+      fields: written('本机'),
+      baseVersion: 3,
+    })
+  })
+
+  it('没创建成功就关掉的新文章 / 恢复后新建成一篇', async () => {
+    start(null)
+    controller.restore(kept('路上写的', null))
+    await pass(3000)
+
+    expect(create.mock.calls).toEqual([[ID, written('路上写的')]])
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('未保存内容的本机备份 / 备份时没建过而服务器是版本 1：用版本 1 保存', async () => {
+    start(post(1, written('先到的')))
+    controller.restore(kept('本机', null))
+    expect(controller.state.baseVersion).toBe(1)
+    await pass(3000)
+
+    expect(save.mock.calls).toEqual([[ID, 1, written('本机')]])
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('未保存内容的本机备份 / 备份时没建过而服务器版本更大：进冲突，不保存', async () => {
+    start(post(2, written('别处写的')))
+    controller.restore(kept('本机', null))
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      fields: written('本机'),
+      baseVersion: null,
+      failure: { kind: 'conflict', version: 2 },
+      conflict: { theirs: { version: 2, bodyMarkdown: '别处写的' } },
+    })
+    controller.edit(written('本机再改'))
+    await pass(60_000)
+    expect(await controller.flush()).toBe(false)
+
+    expect(save).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  })
+})

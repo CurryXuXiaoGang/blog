@@ -4,6 +4,7 @@
  */
 import type { AdminApi, AdminFailure, PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
+import type { Backup } from './backup'
 
 const IDLE_MS = 3000
 const LONGEST_WAIT_MS = 30_000
@@ -17,6 +18,8 @@ export type SaveState = {
   /** The post as last answered; null until it is created. */
   post: AdminPost | null
   fields: PostFields
+  /** The version the inputs grew from; null while the post is not known to be created. */
+  baseVersion: number | null
   failure?: AdminFailure
   /** Set when creating found the post already there and changed since. */
   conflict?: { theirs: AdminPost }
@@ -36,6 +39,8 @@ export type SaveController = {
   edit(fields: PostFields): void
   /** While an input method is composing, nothing is saved. */
   setComposing(on: boolean): void
+  /** Puts back content kept on this device, to be saved over the version it grew from. */
+  restore(data: Backup): void
   /** Saves now; true once the server has what the inputs held. */
   flush(): Promise<boolean>
   dispose(): void
@@ -53,14 +58,14 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
   'id_in_use',
 ])
 
-const pick = ({ title, summary, slug, bodyMarkdown }: PostFields): PostFields => ({
+export const pick = ({ title, summary, slug, bodyMarkdown }: PostFields): PostFields => ({
   title,
   summary,
   slug,
   bodyMarkdown,
 })
 
-const same = (a: PostFields, b: PostFields) =>
+export const same = (a: PostFields, b: PostFields) =>
   a.title === b.title &&
   a.summary === b.summary &&
   a.slug === b.slug &&
@@ -74,6 +79,8 @@ export function createSaveController(options: Options): SaveController {
   let stored: PostFields | null = fields
   let failure: AdminFailure | undefined
   let conflict: SaveState['conflict']
+  /** Sent with the next save. Restored content keeps the version it grew from, older or not. */
+  let baseVersion = post?.version ?? null
 
   let composing = false
   /** A save came due while composing; one asked for by hand stays so. */
@@ -100,7 +107,7 @@ export function createSaveController(options: Options): SaveController {
     const dirty = isDirty()
     const settled = dirty || !post ? 'unsaved' : 'saved'
     const phase = writing ? 'saving' : failure ? 'failed' : settled
-    return { phase, dirty, post, fields, failure, conflict }
+    return { phase, dirty, post, fields, baseVersion, failure, conflict }
   }
 
   function emit() {
@@ -123,6 +130,14 @@ export function createSaveController(options: Options): SaveController {
   function accept(answer: AdminPost) {
     post = answer
     stored = pick(answer)
+    baseVersion = answer.version
+  }
+
+  /** The post turned out to exist, changed since: the author has to choose (design D8). */
+  function clash(theirs: AdminPost): AdminFailure {
+    conflict = { theirs }
+    const { version, savedAt, status } = theirs
+    return { kind: 'conflict', version, savedAt, status }
   }
 
   /** Sends exactly `sent`: by the second request the inputs may hold a half-composed word. */
@@ -132,11 +147,7 @@ export function createSaveController(options: Options): SaveController {
       const result = await api.create(id, sent)
       if (result.ok) {
         const answer: AdminPost = result.data
-        if (!same(answer, sent) && answer.version > 1) {
-          conflict = { theirs: answer }
-          const { version, savedAt, status } = answer
-          return { kind: 'conflict', version, savedAt, status }
-        }
+        if (!same(answer, sent) && answer.version > 1) return clash(answer)
         accept(answer)
         if (same(answer, sent)) return undefined
         // An earlier attempt got through with older content; what is here now goes on top.
@@ -148,7 +159,7 @@ export function createSaveController(options: Options): SaveController {
       id = newId()
       onIdChange(oldId, id)
     }
-    const result = await api.save(id, post!.version, sent)
+    const result = await api.save(id, baseVersion!, sent)
     if (result.ok) {
       accept(result.data)
       return undefined
@@ -245,6 +256,17 @@ export function createSaveController(options: Options): SaveController {
       } else if (isDirty()) {
         schedule()
       }
+    },
+    restore(data) {
+      fields = pick(data)
+      baseVersion = data.baseVersion
+      if (post && baseVersion === null) {
+        // Created after all, its answer lost: the same two cases as creating it again (design D4).
+        if (post.version > 1) failure = clash(post)
+        else baseVersion = post.version
+      }
+      schedule()
+      emit()
     },
     flush: () => request(true),
     dispose() {

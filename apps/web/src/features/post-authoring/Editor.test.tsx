@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure, PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
+import { readBackup, writeBackup, type Backup } from './backup'
 import Editor from './Editor'
 
 const api = { get: vi.fn(), create: vi.fn(), save: vi.fn() }
@@ -67,6 +68,7 @@ const paste = (element: HTMLElement, text: string) =>
 beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
+  localStorage.clear()
   api.get.mockResolvedValue(failed({ kind: 'not_found' }))
   api.create.mockImplementation(async (id: string, fields: PostFields) => ({
     ok: true,
@@ -77,7 +79,11 @@ beforeEach(() => {
   )
 })
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 describe('编辑页的新建与载入', () => {
   it('编辑页的新建与载入 / 打开新文章：地址栏立即带编号与标记，四个输入框为空', async () => {
@@ -450,5 +456,203 @@ describe('输入内容里存不进去的字符', () => {
 
     expect(title).toHaveValue('甲乙丙')
     expect(title.selectionStart).toBe(1)
+  })
+})
+
+function backup(over: Partial<Backup> = {}): Backup {
+  return {
+    title: '没保存的标题',
+    summary: '一句话',
+    slug: 'my-post',
+    bodyMarkdown: '## 小标题',
+    baseVersion: 1,
+    changedAt: '2026-12-27T14:05:00.000Z',
+    ...over,
+  }
+}
+
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+
+describe('未保存内容的本机备份', () => {
+  it('未保存内容的本机备份 / 与服务器不同：先选，选之前不可改、不保存', async () => {
+    writeBackup(ID, backup())
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('2026-12-27 22:05')
+    expect(field('标题')).toHaveValue('示例')
+    for (const name of ['标题', '摘要', '地址', '正文（Markdown）']) {
+      expect(field(name)).toHaveAttribute('readonly')
+    }
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled()
+    // The page handles a paste with line breaks itself, so read-only must hold there too.
+    paste(field('标题'), '甲\n乙')
+    expect(field('标题')).toHaveValue('示例')
+    window.dispatchEvent(new Event('pagehide'))
+    await pass(60_000)
+
+    expect(api.save).not.toHaveBeenCalled()
+    expect(readBackup(ID)).toEqual(backup())
+  })
+
+  it('未保存内容的本机备份 / 恢复：换成备份的内容，自动保存后删掉备份', async () => {
+    writeBackup(ID, backup())
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    click('恢复')
+
+    expect(field('标题')).toHaveValue('没保存的标题')
+    expect(field('标题')).not.toHaveAttribute('readonly')
+    expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
+    await pass(1000)
+    expect(readBackup(ID)).toEqual(backup())
+    await pass(2000)
+
+    expect(api.save.mock.calls).toEqual([
+      [ID, 1, expect.objectContaining({ title: '没保存的标题' })],
+    ])
+    expect(status()).toHaveTextContent('已保存')
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('未保存内容的本机备份 / 丢弃：留服务器的内容，删掉备份，可以接着写', async () => {
+    writeBackup(ID, backup())
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    click('丢弃')
+
+    expect(localStorage.length).toBe(0)
+    expect(field('标题')).toHaveValue('示例')
+    expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
+    type('标题', '接着写')
+    await pass(1000)
+
+    expect(readBackup(ID)).toMatchObject({ title: '接着写', baseVersion: 1 })
+  })
+
+  it('未保存内容的本机备份 / 与服务器相同：直接删掉，不提示', async () => {
+    writeBackup(ID, backup({ title: '示例' }))
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+
+    expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('保存成功后清除 / 再次打开没有恢复提示', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    type('标题', '改过')
+    await pass(1000)
+    expect(readBackup(ID)).toMatchObject({ title: '改过' })
+    await pass(2000)
+
+    expect(status()).toHaveTextContent('已保存')
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('没创建成功就关掉的新文章 / 带标记打开：恢复后建成一篇', async () => {
+    writeBackup(ID, backup({ baseVersion: null }))
+    await open(ID, true)
+    click('恢复')
+    await pass(3000)
+
+    expect(api.create.mock.calls).toEqual([
+      [ID, expect.objectContaining({ title: '没保存的标题' })],
+    ])
+    expect(address()).toBe(`/write/edit?id=${ID}`)
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('本机存储不可用 / 写明「本机备份不可用」，编辑与保存照常', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    expect(screen.queryByText('本机备份不可用')).toBeNull()
+    type('标题', '改过')
+    await pass(1000)
+    expect(screen.getByText('本机备份不可用')).toBeInTheDocument()
+    await pass(2000)
+
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(status()).toHaveTextContent('已保存')
+    expect(field('标题')).toHaveValue('改过')
+  })
+
+  it.each<AdminFailure['kind']>([
+    'login_required',
+    'mfa_required',
+    'not_author',
+    'still_unauthenticated',
+    'auth_unavailable',
+  ])('身份不够时的页面 / 载入得 %s：不显示也不删本机备份', async (kind) => {
+    writeBackup(ID, backup())
+    api.get.mockResolvedValue(failed({ kind } as AdminFailure))
+    const { container } = await open(ID)
+
+    expect(container).not.toHaveTextContent('没保存的标题')
+    expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
+    expect(readBackup(ID)).toEqual(backup())
+  })
+
+  it('关掉页面后再打开 / 草稿已不在服务器上时备份留着', async () => {
+    writeBackup(ID, backup())
+    await open(ID)
+
+    expect(readBackup(ID)).toEqual(backup())
+  })
+
+  it('编号被占用 / 地址栏与本机备份都改用新编号', async () => {
+    api.create.mockResolvedValue(failed({ kind: 'id_in_use' }))
+    await open(ID, true)
+    type('标题', '甲')
+    await pass(1000)
+    expect(readBackup(ID)).toMatchObject({ title: '甲' })
+    await pass(2000)
+
+    const id = new URLSearchParams(window.location.search).get('id')!
+    expect(id).not.toBe(ID)
+    expect(readBackup(id)).toMatchObject({ title: '甲', baseVersion: null })
+    expect(readBackup(ID)).toBeNull()
+  })
+})
+
+describe('离开前确认', () => {
+  /** Whether the click got past the guard. */
+  function follow(): boolean {
+    const link = document.body.appendChild(document.createElement('a'))
+    link.href = '/'
+    // The page itself stays: jsdom cannot navigate.
+    let free = false
+    link.addEventListener('click', (event) => {
+      free = !event.defaultPrevented
+      event.preventDefault()
+    })
+    fireEvent.click(link)
+    link.remove()
+    return free
+  }
+
+  it('离开前确认 / 有未保存内容才问，保存后与离开编辑页后都不问', async () => {
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    api.get.mockResolvedValue(found(post()))
+    const { unmount } = await open(ID)
+    expect(follow()).toBe(true)
+
+    type('标题', '改过')
+    expect(follow()).toBe(false)
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(field('标题')).toHaveValue('改过')
+    await pass(3000)
+    expect(follow()).toBe(true)
+
+    type('标题', '又改')
+    unmount()
+    expect(follow()).toBe(true)
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(readBackup(ID)).toMatchObject({ title: '又改' })
   })
 })

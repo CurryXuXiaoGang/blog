@@ -6,6 +6,7 @@ import { createAdminApi, type AdminApi, type AdminResult } from '@/lib/admin-api
 import type { AdminPostPage, AdminPostSummary } from '@/lib/api-client'
 import { formatDate, formatDateTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
+import { clearBackup, listBackups } from './backup'
 import styles from './write.module.css'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
@@ -61,10 +62,53 @@ function Row({ post }: { post: AdminPostSummary }) {
   )
 }
 
+type Backups = ReturnType<typeof listBackups>
+
+/** Unsaved content kept in this browser, each with a way back to it. */
+function BackupList({ backups, onDiscard }: { backups: Backups; onDiscard(id: string): void }) {
+  return (
+    <section className={`${styles.card} ${styles.backups}`} aria-labelledby="backups">
+      <h2 id="backups" className={styles.subtitle}>
+        这台设备上没保存的内容
+      </h2>
+      <ul className={styles.list}>
+        {backups.map(({ id, data }) => (
+          <li key={id} className={styles.row}>
+            <div className={styles.rowText}>
+              <p id={`backup-${id}`} className={styles.rowTitle}>
+                {data.title.trim() ? data.title : '无标题'}
+              </p>
+              <p className={styles.meta}>最后改动 {formatDateTime(data.changedAt)}</p>
+            </div>
+            <div className={styles.choices}>
+              <a
+                className={styles.button}
+                href={`/write/edit?id=${id}${data.baseVersion === null ? '&new=1' : ''}`}
+                aria-describedby={`backup-${id}`}
+              >
+                继续写
+              </a>
+              <button
+                type="button"
+                className={styles.button}
+                aria-describedby={`backup-${id}`}
+                onClick={() => onDiscard(id)}
+              >
+                丢弃
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /** The author's posts, read by the browser. Nothing of them is in the page as served. */
 export default function PostTable({ authUrl }: { authUrl: string }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [listing, setListing] = useState<Listing | null>(null)
+  const [backups, setBackups] = useState<Backups>([])
   const [slow, setSlow] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
@@ -76,6 +120,8 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
       if (!current) return
       clearTimeout(timer)
       setListing(read)
+      // Only now is it known that the author is the one looking.
+      setBackups(read.result.ok ? listBackups() : [])
     })
     return () => {
       current = false
@@ -102,6 +148,11 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
   const failure = result && !result.ok ? result.failure : null
   const data = result?.ok ? result.data : null
 
+  function discard(id: string) {
+    clearBackup(id)
+    setBackups(listBackups())
+  }
+
   return (
     <div className={styles.write}>
       <div className={styles.head}>
@@ -112,6 +163,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
           </a>
         )}
       </div>
+      {data && backups.length > 0 && <BackupList backups={backups} onDiscard={discard} />}
       <div role="status">
         {!listing && slow && <p className={styles.text}>正在读取</p>}
         {failure && <AuthNotice failure={failure} authUrl={authUrl} onRetry={reload} />}

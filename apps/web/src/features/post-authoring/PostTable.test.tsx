@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPostSummary } from '@/lib/api-client'
+import { readBackup, writeBackup, type Backup } from './backup'
 import PostTable from './PostTable'
 
 const list = vi.fn()
@@ -45,10 +46,14 @@ const newLink = () => screen.queryByRole('link', { name: '写新文章' })
 
 beforeEach(() => {
   list.mockReset()
+  localStorage.clear()
   window.history.replaceState(null, '', '/write')
 })
 
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 describe('文章管理列表', () => {
   it('文章管理列表 / 三种状态：按接口顺序显示状态、时间与编辑链接', async () => {
@@ -196,5 +201,85 @@ describe('身份不够时的页面', () => {
     expect(screen.queryByRole('list')).toBeNull()
     expect(newLink()).toBeNull()
     expect(screen.queryByText('文章列表读不出来')).toBeNull()
+  })
+})
+
+describe('从列表找回本机内容', () => {
+  const backup = (over: Partial<Backup> = {}): Backup => ({
+    title: '路上写的',
+    summary: '',
+    slug: '',
+    bodyMarkdown: '正文',
+    baseVersion: 3,
+    changedAt: '2026-12-27T14:05:00.000Z',
+    ...over,
+  })
+  const block = () => screen.queryByRole('region', { name: '这台设备上没保存的内容' })
+
+  it('从列表找回本机内容 / 列表上方列出标题与时间，没建过的链接带标记', async () => {
+    writeBackup(post(1).id, backup())
+    writeBackup(
+      post(2).id,
+      backup({ title: ' ', baseVersion: null, changedAt: '2026-12-27T13:00:00.000Z' }),
+    )
+    list.mockResolvedValue(found([post(3)]))
+    await show()
+
+    const [known, unknown] = within(block()!).getAllByRole('listitem')
+    expect(known).toHaveTextContent('路上写的')
+    expect(known).toHaveTextContent('2026-12-27 22:05')
+    expect(within(known!).getByRole('link')).toHaveAttribute('href', `/write/edit?id=${post(1).id}`)
+    expect(within(known!).getByRole('link')).toHaveAccessibleDescription('路上写的')
+    expect(unknown).toHaveTextContent('无标题')
+    expect(within(unknown!).getByRole('link')).toHaveAttribute(
+      'href',
+      `/write/edit?id=${post(2).id}&new=1`,
+    )
+    expect(rows()[2]).toHaveTextContent('示例 3')
+  })
+
+  it('从列表找回本机内容 / 可以丢弃，丢完就不显示这一块', async () => {
+    writeBackup(post(1).id, backup())
+    writeBackup(post(2).id, backup({ title: '另一篇' }))
+    list.mockResolvedValue(found([]))
+    await show()
+    // Above the list, also when that is only a sentence.
+    expect(
+      screen.getByText('还没有文章').compareDocumentPosition(block()!) &
+        Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '丢弃', description: '路上写的' }))
+    expect(readBackup(post(1).id)).toBeNull()
+    expect(block()).toHaveTextContent('另一篇')
+    expect(block()).not.toHaveTextContent('路上写的')
+    fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
+
+    expect(block()).toBeNull()
+    expect(screen.getByText('还没有文章')).toBeInTheDocument()
+  })
+
+  it('从列表找回本机内容 / 没有备份时不显示这一块', async () => {
+    list.mockResolvedValue(found([post(1)]))
+    await show()
+
+    expect(block()).toBeNull()
+  })
+
+  it.each<AdminFailure>([
+    { kind: 'login_required' },
+    { kind: 'mfa_required' },
+    { kind: 'not_author' },
+    { kind: 'still_unauthenticated' },
+    { kind: 'auth_unavailable' },
+    { kind: 'network' },
+  ])('未登录 / 列表得 $kind：不读也不显示备份', async (failure) => {
+    writeBackup(post(1).id, backup())
+    const read = vi.spyOn(Storage.prototype, 'getItem')
+    list.mockResolvedValue(failed(failure))
+    const { container } = await show()
+
+    expect(container).not.toHaveTextContent('路上写的')
+    expect(read).not.toHaveBeenCalled()
   })
 })

@@ -15,13 +15,14 @@ type Props = {
   limit: number
   error?: string
   hint?: string
+  readOnly?: boolean
   onEdit(value: string): void
   onComposing(on: boolean): void
 }
 
 /** A labelled input that never holds what a save would refuse, except while composing. */
 export default function Field(props: Props) {
-  const { label, value, kind, limit, hint, onEdit, onComposing } = props
+  const { label, value, kind, limit, hint, readOnly, onEdit, onComposing } = props
   const id = useId()
   const composing = useRef(false)
   const clean = kind === 'body' ? cleanBody : cleanLine
@@ -55,6 +56,7 @@ export default function Field(props: Props) {
   }
 
   function paste(event: ClipboardEvent<Input>) {
+    if (readOnly) return
     const input = event.currentTarget
     const pasted = event.clipboardData.getData('text/plain')
     const kept = cleanLine(pasted)
@@ -69,6 +71,7 @@ export default function Field(props: Props) {
   const shared = {
     id,
     value,
+    readOnly,
     'aria-invalid': error ? true : undefined,
     'aria-describedby':
       [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ') || undefined,
