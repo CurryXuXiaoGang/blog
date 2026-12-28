@@ -357,6 +357,74 @@ owner 在**合并前**从本分支运行 `deploy/deploy.sh infra`（D20）。「
 
 **要动手的事（按顺序）**：打开线上隐私政策，看到「打开写作后台或在那里操作时，博客会读取它」→ 合并前按 `deploy/README.md`「启用写作接口的上线步骤」在本 worktree 运行 `infra` 并输入编号 → 合并 → 上线后按第 6 步验证。
 
+### 第 2 次
+
+- 时间：2026-12-28（约 15:10–15:25 CST）
+- commit：`b3a548d`（工作区干净）
+- 上下文：新上下文，验证者没有参与实施和修复；没有开子代理
+- 范围：只查 `d2c087b` 之后的 `0103114`（只加测试）和 `b3a548d`（只改文档）
+- 结论：**CRITICAL 0，WARNING 0，SUGGESTION 5**。只核对和记录，没有改代码。
+
+#### 第 1 次问题的处理结果
+
+| 编号 | 结果 |
+|---|---|
+| W1 新写作路由没有守卫时无兜底 | **已解决**。常见的漏法（挂在 `api_v1`、直接挂在应用上、带路径参数的写接口）都让新用例失败。仍有几种不常见的漏法，见下面 S5–S8 |
+| W2 过期版本删除发布过的文章 | **已解决**。`specs/post-authoring/spec.md:163` 写明例外，Scenario 在 `:180-183`；来源待 owner 在 G2 确认 |
+| S1 合并前提引旧的隐私政策字样 | **已解决**。`tasks.md`、`plan.md`、`design.md` 两处都改成「打开写作后台或在那里操作时，博客会读取它」，与 `deploy/README.md:427` 一致 |
+| S2 只差首尾空白时放弃修改 | **已解决**。`specs/post-authoring/spec.md:250`，Scenario 在 `:261-264`；来源同 W2 |
+| S3 「改掉写错的编号」没写目录 | **已解决**。该小节写明「本节的命令都在主检出的根目录运行」 |
+| S4 发布、下线、放弃的响应丢失 | **已转出**。按协调者转述：已转给写作页面的 worker 并写进它的规划（没收到响应时先读最新状态）。验证者没有去别的 worktree 核对 |
+
+#### 本次问题（都是 SUGGESTION，均待答复）
+
+- **S5** `apps/api/tests/integration/test_admin_access.py:376`：路径参数一律换成 UUID，不带守卫的 `GET /admin/posts/{rest:path}` 会被前面的 `/posts/{post_id}` 接走，用例照样通过（31 passed），而匿名请求 `/api/v1/admin/posts/a/b` 得 200。
+- **S6** `test_admin_access.py:348`：只认以 `/api/v1/admin` 开头的注册路径，挂载在 `/api/v1` 上的子应用里的 `/admin/hidden` 不在清单里（匿名 200），新用例不失败；同文件另有 7 项因该挂载盖住探针路由而失败，这是顺带发现，不是专门的检查。
+- **S7** `test_admin_access.py:374`：只用匿名请求，守卫只验登录、不验两步验证和作者账号的新路由能通过（31 passed，非作者且未过两步验证得 200）。建议以后再补一轮「已登录的非作者得 403」。
+- **S8** `test_admin_access.py:377`：请求不带请求体，只挂 `Depends(require_author)`、没用 `AuthorRoute` 的路由能通过（31 passed）；匿名发坏 JSON 得 400 而不是 401。处理函数没有执行，不是越权。
+- **S9** `specs/post-authoring/spec.md:163`：列出的两个例外之外，重复删除已删草稿不论版本号返回 204（`apps/api/app/content/admin_service.py:294-295`）；`spec.md:123` 已写「重复删除返回 204」，只是两处没有互相指明。
+
+#### 依据
+
+1. **W1 改坏试验**。每种单独做，只跑 `test_admin_access.py`，做完 `git restore`，每次之后 `git status --porcelain` 为空。
+
+   | 临时改动 | 新用例 | 整个文件 |
+   |---|---|---|
+   | `api_v1` 上加 `GET /admin/oops` | 失败（得 200） | 1 failed / 30 passed |
+   | 应用上直接加 `POST /api/v1/admin/direct` | 失败（得 200） | 1 failed / 30 passed |
+   | 加 `DELETE /admin/posts/{post_id}/oops` | 失败（得 200） | 1 failed / 30 passed |
+   | 子应用挂载在 `/api/v1` | 通过（S6） | 7 failed / 24 passed |
+   | `GET /admin/posts/{rest:path}` | 通过（S5） | 31 passed |
+   | 只挂依赖、不用 `AuthorRoute` | 通过（S8） | 31 passed |
+   | 守卫只验登录 | 通过（S7） | 31 passed |
+
+   另试过在 `on_startup` 里注册路由：本应用用 `lifespan`，该路由没有生效（404），不算漏法。
+
+   路由清单取自应用实际注册的路由（`iter_route_contexts(app.routes)`）。用例实际遍历的清单，共 8 个，与 `app.openapi()` 里的 admin 接口一致：`GET /api/v1/admin/posts`、`POST /api/v1/admin/posts`、`GET /api/v1/admin/posts/{post_id}`、`PUT /api/v1/admin/posts/{post_id}`，以及 `POST /api/v1/admin/posts/{post_id}/` 下的 `publish`、`unpublish`、`discard`、`delete`。
+
+2. **W2、S2 规格与实现**。
+   - 删除：`admin_service.py:296-298` 先判断是否发布过、再比版本号。用例 `test_admin_unpublish_discard.py:267` `test_删除草稿__发布过的不能删`：已发布与下线各一篇，当前版本 2，用 2 和 1 删除都得 409 `not_draft`，列表与地址不变。
+   - 放弃修改：`admin_service.py:278-280` 没有修改时直接返回。用例 `test_admin_unpublish_discard.py:176` `test_放弃修改__没有可放弃的改动时什么都不变`（内容相同，已发布），`:199` `test_放弃修改__只差首尾空白时工作稿保持原样`（已发布与下线，断言版本、内容、响应前后一致）。「下线且内容完全相同」没有单独用例，走同一分支。
+   - 来源：`design.md`「规格补充（G2 前）」和「Implementation Evidence」都写「协调者建议，2026-12-28，待 owner 在 G2 确认」，没有写成已批准。
+
+3. **S1、S3 旧字样**。`git grep` 搜「打开写作后台时才读取」和「才读取」，只剩一处：本文件第 1 次的 S1 条目（记录当时发现了什么，按要求不改）。另外「实施前核对」里「design D16 引的字样不同……规划不改」一句没有引旧字样，是实施前的历史记录。
+
+4. **改动范围**。`git diff --numstat d2c087b b3a548d` 共 7 个文件：1 个测试文件（+42）、`deploy/README.md`（1 行）、`openspec/changes/add-author-api/` 下 5 个文档。`apps/api/app`、`apps/web`、`deploy/deploy.sh`、`deploy/lib`、`deploy/cfn`、`deploy/tests`、`scripts`、`.github`、`Makefile` 无差异。「## OpenSpec Verify」起到文件末尾（含「## Baseline Compliance」）在 `d2c087b` 与 `b3a548d` 的 SHA-256 相同。`b3a548d` 对本文件的改动只有两处，都在「Implementation Evidence」：在三处改动之后插入「verify 之后按协调者要求做的改动」8 行；「与计划不一致之处」的隐私政策引文一条改写 1 行（原说旧引文仍在，现说已改）。
+
+#### 检查
+
+| 命令 | 结果 |
+|---|---|
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` | 退出 0：pytest 373 passed，vitest 19 个文件 175 passed，部署脚本 123 / 0；actionlint 未安装跳过 |
+| `openspec validate add-author-api --strict` | valid |
+| `make e2e` | 没有重跑（实现与前端未改；推送后由 CI 跑） |
+
+改坏试验在 `make check` 之前做完，两者没有同时跑。两个提交的作者与提交者邮箱都是 noreply。
+
+#### 对第 1 次「过 G2 还需要 owner 做什么」的更新
+
+决定事项 1（补测试）已做；事项 2 的规格已补，仍待 owner 确认。其余事项和动手步骤不变。
+
 ## Baseline Compliance
 
 核对于 `27f9ef1`。适用：`docs/baseline/arch.md`。`docs/baseline/design.md`（界面规范）不适用：没有界面改动，`apps/web/src` 只改了生成的客户端与测试。
