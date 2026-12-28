@@ -11,10 +11,10 @@ export default function SiteHeader() {
           curryxu
         </Link>
         <nav aria-label="主导航" className={styles.nav}>
-          <Link href="/" className={styles.navLink}>
+          <Link href="/" className={`${styles.navLink} tap-target`}>
             首页
           </Link>
-          <a href={ACCOUNT_URL} className={styles.navLink}>
+          <a href={ACCOUNT_URL} className={`${styles.navLink} tap-target`}>
             账号
           </a>
         </nav>
