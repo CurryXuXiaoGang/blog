@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from sqlalchemy import text
+from sqlalchemy import Text, literal_column, select, table, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.auth_keys import jwks
@@ -116,8 +116,8 @@ async def _everything_stored(session: AsyncSession) -> str:
     )
     rows: list[str] = []
     for name in names.scalars().all():
-        quoted = '"' + str(name).replace('"', '""') + '"'
-        statement = text(f"SELECT t::text FROM {quoted} AS t")  # noqa: S608  # catalog names
+        # t::text is the whole row, so every column is searched; table() quotes the name
+        statement = select(literal_column("t::text", Text)).select_from(table(name).alias("t"))
         rows.extend((await session.execute(statement)).scalars().all())
     return "\n".join(rows)
 

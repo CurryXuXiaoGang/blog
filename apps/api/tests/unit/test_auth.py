@@ -96,7 +96,7 @@ async def test_合格令牌(verifier: TokenVerifier, endpoint: KeyEndpoint) -> N
 
     assert identity == Identity(sub="1001", mfa=True)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        identity.mfa = False  # type: ignore[misc]
+        identity.__setattr__("mfa", False)
     [request] = endpoint.requests
     assert str(request.url) == "https://curryxu.com/api/auth/jwks.json"
     assert set(request.extensions["timeout"].values()) == {3.0}
