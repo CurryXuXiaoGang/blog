@@ -24,6 +24,16 @@ class CreateInput(PostInput):
     id: uuid.UUID  # chosen by the client, so that a repeated request creates nothing new
 
 
+class SaveInput(PostInput):
+    """A save replaces the whole working copy, so nothing may be left out."""
+
+    version: int
+    slug: str
+    title: str
+    summary: str
+    body_markdown: str
+
+
 class AdminPostSummary(CamelModel):
     id: uuid.UUID
     status: PostStatus

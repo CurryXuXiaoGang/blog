@@ -99,6 +99,16 @@ async def find_working_copy(
     return (await session.execute(statement)).one_or_none()
 
 
+async def lock_working_copy(
+    session: AsyncSession, post_id: uuid.UUID, *, include_deleted: bool = False
+) -> PostWorkingCopy | None:
+    """The working copy, locked until the transaction ends, so that writers take turns."""
+    statement = select(PostWorkingCopy).where(PostWorkingCopy.id == post_id).with_for_update()
+    if not include_deleted:
+        statement = statement.where(PostWorkingCopy.deleted_at.is_(None))
+    return (await session.execute(statement)).scalar_one_or_none()
+
+
 async def post_exists(session: AsyncSession, post_id: uuid.UUID) -> bool:
     statement = select(Post.id).where(Post.id == post_id)
     return (await session.execute(statement)).first() is not None

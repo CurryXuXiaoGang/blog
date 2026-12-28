@@ -380,6 +380,34 @@ export type ProblemDetails = {
     type: string;
 };
 
+/**
+ * SaveInput
+ *
+ * A save replaces the whole working copy, so nothing may be left out.
+ */
+export type SaveInput = {
+    /**
+     * Bodymarkdown
+     */
+    bodyMarkdown: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
 export type ListAdminPostsData = {
     body?: never;
     path?: never;
@@ -532,6 +560,60 @@ export type GetAdminPostResponses = {
 };
 
 export type GetAdminPostResponse = GetAdminPostResponses[keyof GetAdminPostResponses];
+
+export type SaveAdminPostData = {
+    body: SaveInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}';
+};
+
+export type SaveAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type SaveAdminPostError = SaveAdminPostErrors[keyof SaveAdminPostErrors];
+
+export type SaveAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type SaveAdminPostResponse = SaveAdminPostResponses[keyof SaveAdminPostResponses];
 
 export type ListPostsData = {
     body?: never;
