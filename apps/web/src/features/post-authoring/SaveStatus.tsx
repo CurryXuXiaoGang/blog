@@ -54,7 +54,18 @@ function reason(failure: AdminFailure, button: string, saving: boolean): string 
   }
 }
 
+export const BLANK_SAVE = '先写点内容再保存'
+
+/** Something the author has to know before going on, by the button. */
+export const Notice = ({ children }: { children: string }) => (
+  <div role="alert" className={styles.failure}>
+    <p className={styles.text}>{children}</p>
+  </div>
+)
+
 type FailureProps = {
+  /** For what the reason keeps from being used. */
+  id?: string | undefined
   failure: AdminFailure
   /** What failed, unless it was saving. */
   what?: string
@@ -64,7 +75,7 @@ type FailureProps = {
 }
 
 /** Why a save or an action failed and what to do next, shown by the button. */
-export function SaveFailure({ failure, what, button, authUrl, onRetry }: FailureProps) {
+export function SaveFailure({ id, failure, what, button, authUrl, onRetry }: FailureProps) {
   if (isIdentityFailure(failure)) {
     return (
       <div role="alert">
@@ -74,7 +85,11 @@ export function SaveFailure({ failure, what, button, authUrl, onRetry }: Failure
   }
   return (
     // A conflict is announced by its panel.
-    <div role={failure.kind === 'conflict' ? undefined : 'alert'} className={styles.failure}>
+    <div
+      id={id}
+      role={failure.kind === 'conflict' ? undefined : 'alert'}
+      className={styles.failure}
+    >
       <p className={styles.text}>
         {what ?? '保存'}失败：{reason(failure, button, !what)}
       </p>

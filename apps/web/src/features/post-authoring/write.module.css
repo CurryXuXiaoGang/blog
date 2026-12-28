@@ -108,6 +108,22 @@
   white-space: pre-wrap;
 }
 
+.version:has(> .longText) {
+  padding: 0;
+}
+
+.longText {
+  display: block;
+  width: 100%;
+  padding: var(--space-3);
+  color: inherit;
+  background-color: transparent;
+  border: 0;
+  border-radius: inherit;
+  font: inherit;
+  resize: none;
+}
+
 .list {
   list-style: none;
   margin: 0;

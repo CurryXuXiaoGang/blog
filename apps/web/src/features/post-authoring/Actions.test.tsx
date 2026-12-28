@@ -122,6 +122,70 @@ describe('按文章状态提供操作', () => {
   })
 })
 
+describe('两处修改的冲突处理', () => {
+  const CONFLICT: AdminFailure = {
+    kind: 'conflict',
+    version: 2,
+    savedAt: '2026-12-27T14:00:00Z',
+    status: 'draft',
+  }
+  const REASON = '内容已在别处改过。请选“用本机内容覆盖”或“改用别处的版本”。'
+
+  it.each([
+    ['草稿', DRAFT, ['发布', '保存草稿', '删除草稿']],
+    ['已发布', CHANGED, ['更新', '保存修改', '放弃修改', '下线']],
+    ['已下线', OFFLINE, ['发布', '保存修改', '放弃修改']],
+  ])('两处修改的冲突处理 / 还没选时都不可用，原因是旁边的红字：%s', (_, from, expected) => {
+    const state = { ...saved(from), dirty: true, conflict: { theirs: from } }
+    const { update } = show({ ...state, phase: 'failed', failure: CONFLICT })
+    expect(names()).toEqual(expected)
+    for (const each of screen.getAllByRole('button')) {
+      expect(each).toBeDisabled()
+      expect(each).toHaveAccessibleDescription(`保存失败：${REASON}`)
+    }
+
+    // Found by an action, not by a save.
+    update({
+      ...state,
+      action: { kind: 'publish', failure: CONFLICT, unsure: false, fields: FIELDS },
+    })
+    for (const each of screen.getAllByRole('button')) {
+      expect(each).toBeDisabled()
+      expect(each).toHaveAccessibleDescription(`${expected[0]}失败：${REASON}`)
+    }
+    update(saved(CHANGED))
+    for (const each of screen.getAllByRole('button')) {
+      expect(each).toBeEnabled()
+      expect(each).not.toHaveAccessibleDescription()
+    }
+  })
+})
+
+describe('保存状态与错误提示：空白文章', () => {
+  it('保存状态与错误提示 / 空白文章点「保存草稿」：提示先写内容，写了就不再提示', () => {
+    const { update } = show(saved(null))
+    click('保存草稿')
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/^先写点内容再保存$/)
+    expect(flush).not.toHaveBeenCalled()
+    click('发布')
+    expect(screen.getByRole('alert')).toHaveTextContent(/^先写点内容再发布$/)
+
+    update({ ...saved(null), dirty: true, fields: FIELDS })
+    expect(screen.queryByRole('alert')).toBeNull()
+    click('保存草稿')
+    expect(flush).toHaveBeenCalledTimes(1)
+  })
+
+  it('保存状态与错误提示 / 已建过的文章清空后照常保存', () => {
+    show({ ...saved(DRAFT), dirty: true, fields: BLANK })
+    click('保存草稿')
+
+    expect(flush).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
 describe('发布与更新的确认', () => {
   it('发布与更新的确认 / 新文章四项全空：不问也不调接口，提示先写内容', () => {
     const { update } = show(saved(null))

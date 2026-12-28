@@ -50,12 +50,34 @@ describe('两处修改的冲突处理', () => {
       '别处版本',
       '本机内容',
     ])
-    expect(screen.getAllByRole('definition').map((text) => text.textContent)).toEqual([
-      '别处摘要',
-      '本机摘要',
-      '甲',
-      '乙\n\n第二段',
+    expect(
+      screen
+        .getAllByRole('definition')
+        .slice(0, 2)
+        .map((text) => text.textContent),
+    ).toEqual(['别处摘要', '本机摘要'])
+    expect(screen.getAllByRole('textbox')).toEqual([
+      screen.getByRole('textbox', { name: '正文 别处版本' }),
+      screen.getByRole('textbox', { name: '正文 本机内容' }),
     ])
+    expect(screen.getByRole('textbox', { name: '正文 别处版本' })).toHaveValue('甲')
+    expect(screen.getByRole('textbox', { name: '正文 本机内容' })).toHaveValue('乙\n\n第二段')
+    for (const text of screen.getAllByRole('textbox')) expect(text).toHaveAttribute('readonly')
+  })
+
+  it('两处修改的冲突处理 / 空的一边写「（空）」，正文也一样', () => {
+    render(
+      <ConflictPanel
+        mine={{ ...mine, summary: '', bodyMarkdown: '' }}
+        theirs={theirs}
+        onMine={vi.fn()}
+        onTheirs={vi.fn()}
+      />,
+    )
+
+    const texts = screen.getAllByRole('definition').map((text) => text.textContent)
+    expect([texts[0], texts[1], texts[3]]).toEqual(['别处摘要', '（空）', '（空）'])
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
   })
 
   it('选择用本机内容 / 两个按钮各做各的', () => {

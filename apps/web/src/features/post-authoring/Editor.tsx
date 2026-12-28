@@ -22,7 +22,7 @@ import {
   type SaveController,
   type SaveState,
 } from './saveController'
-import SaveStatus, { SaveFailure } from './SaveStatus'
+import SaveStatus, { BLANK_SAVE, Notice, SaveFailure } from './SaveStatus'
 import StatusBadge from './StatusBadge'
 import { useWide } from './useWide'
 import styles from './write.module.css'
@@ -305,6 +305,7 @@ type FormProps = {
 function EditForm({ controller, state, found, leave, backupFailed, authUrl }: FormProps) {
   const { fields, dirty, failure, post, conflict, gone } = state
   const [previewing, setPreviewing] = useState(false)
+  const [refusedBlank, setRefusedBlank] = useState(false)
   const wide = useWide()
   /** The author has to choose about unsaved content first. */
   const asking = found.length > 0
@@ -313,7 +314,12 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
   const slug = fields.slug.trim()
   const moving = published && slug && post.publicSlug && slug !== post.publicSlug
 
-  const saveAsNew = () => void controller.saveAsNew()
+  const blank = same(fields, BLANK)
+
+  function saveAsNew() {
+    setRefusedBlank(blank)
+    void controller.saveAsNew()
+  }
 
   /** Shown at once and as it is here; the save only adds the reading time. */
   function preview() {
@@ -377,6 +383,11 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
                 leave()
               }}
             />
+          )}
+          {gone && blank && refusedBlank && (
+            <div className={styles.recreating}>
+              <Notice>{BLANK_SAVE}</Notice>
+            </div>
           )}
           {gone && failure && !isDeleted(failure) && (
             <div className={styles.recreating}>

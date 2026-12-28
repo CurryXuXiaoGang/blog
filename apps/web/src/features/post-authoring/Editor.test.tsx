@@ -1001,6 +1001,7 @@ describe('两处修改的冲突处理', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('内容已在别处改过')
     expect(screen.getAllByRole('definition').map((text) => text.textContent)).toEqual(['甲', '乙'])
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled()
     expect(field('标题')).toHaveValue('乙')
     expect(status()).toHaveTextContent('保存失败')
     const actions = screen.getByRole('button', { name: '保存草稿' }).parentElement!
@@ -1017,6 +1018,30 @@ describe('两处修改的冲突处理', () => {
       'summary',
       'title',
     ])
+  })
+
+  it('服务器上这篇已被改过 / 重试新建时才知道：显示两份内容与两个选项', async () => {
+    api.create.mockResolvedValueOnce(failed({ kind: 'network' })).mockResolvedValue({
+      ok: true,
+      data: { ...post({ title: '电脑上改的', version: 2 }), existing: true },
+    })
+    await open(ID, true)
+    type('标题', '手机上写的')
+    await pass(3000)
+    click('保存草稿')
+    await pass(0)
+
+    expect(screen.getByText(/^内容已在别处改过。别处版本上次保存/)).toBeInTheDocument()
+    expect(
+      screen
+        .getAllByRole('definition')
+        .slice(0, 2)
+        .map((text) => text.textContent),
+    ).toEqual(['电脑上改的', '手机上写的'])
+    expect(screen.getByRole('button', { name: '用本机内容覆盖' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '改用别处的版本' })).toBeEnabled()
+    expect(field('标题')).toHaveValue('手机上写的')
+    expect(api.save).not.toHaveBeenCalled()
   })
 
   it('两处修改的冲突处理 / 冲突中改回原文：备份留着，离开仍要问', async () => {
@@ -1311,6 +1336,24 @@ describe('正在编辑的草稿已被删除', () => {
     await pass(0)
     expect(api.create).toHaveBeenCalledTimes(1)
     expect(localStorage.length).toBe(0)
+  })
+
+  it('正在编辑的草稿已被删除 / 全空时点「另存为新草稿」：提示先写内容，不建草稿', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'not_found' }))
+    await open(ID)
+    for (const name of ['标题', '摘要', '地址', '正文（Markdown）']) type(name, '')
+    await pass(3000)
+    click('另存为新草稿')
+    await pass(0)
+
+    expect(screen.getByText('先写点内容再保存')).toBeInTheDocument()
+    expect(api.create).not.toHaveBeenCalled()
+    type('标题', '写了')
+    expect(screen.queryByText('先写点内容再保存')).toBeNull()
+    click('另存为新草稿')
+    await pass(0)
+    expect(api.create).toHaveBeenCalledTimes(1)
   })
 
   it('正在编辑的草稿已被删除 / 从没改动过、发布时才得知：内容也备份下来', async () => {

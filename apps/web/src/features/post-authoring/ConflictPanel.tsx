@@ -1,3 +1,4 @@
+import { Fragment, useId } from 'react'
 import type { PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/dates'
@@ -10,6 +11,7 @@ const NAMES = ['title', 'summary', 'slug', 'bodyMarkdown'] as const
 
 /** The post was changed elsewhere: both contents where they differ, and the choice (design D8). */
 export default function ConflictPanel({ mine, theirs, onMine, onTheirs }: Props) {
+  const id = useId()
   return (
     <div className={styles.tip}>
       {/* Not around the contents: they change as the author types and would be read out each time. */}
@@ -26,12 +28,34 @@ export default function ConflictPanel({ mine, theirs, onMine, onTheirs }: Props)
       </div>
       {NAMES.filter((name) => mine[name] !== theirs[name]).map((name) => (
         <div key={name}>
-          <h2 className={styles.differing}>{FIELD_LABELS[name]}</h2>
+          <h2 id={`${id}-${name}`} className={styles.differing}>
+            {FIELD_LABELS[name]}
+          </h2>
           <dl className={styles.versions}>
-            <dt>别处版本</dt>
-            <dd className={styles.version}>{theirs[name]}</dd>
-            <dt>本机内容</dt>
-            <dd className={styles.version}>{mine[name]}</dd>
+            {[['别处版本', theirs[name]] as const, ['本机内容', mine[name]] as const].map(
+              ([whose, text]) => {
+                const whoseId = `${id}-${name}-${whose}`
+                return (
+                  <Fragment key={whose}>
+                    <dt id={whoseId}>{whose}</dt>
+                    <dd className={styles.version}>
+                      {name === 'bodyMarkdown' && text ? (
+                        // Long, so it scrolls by itself; as a textarea also by the keyboard.
+                        <textarea
+                          className={styles.longText}
+                          aria-labelledby={`${id}-${name} ${whoseId}`}
+                          rows={8}
+                          readOnly
+                          value={text}
+                        />
+                      ) : (
+                        text || '（空）'
+                      )}
+                    </dd>
+                  </Fragment>
+                )
+              },
+            )}
           </dl>
         </div>
       ))}

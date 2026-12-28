@@ -18,7 +18,7 @@ import {
   type SaveController,
   type SaveState,
 } from './saveController'
-import SaveStatus, { SaveFailure } from './SaveStatus'
+import SaveStatus, { BLANK_SAVE, Notice, SaveFailure } from './SaveStatus'
 import { useWide } from './useWide'
 import styles from './write.module.css'
 
@@ -50,15 +50,18 @@ const TONES = {
 /** What can be done with the post in its present status, and why the last attempt failed. */
 export default function Actions(props: Props) {
   const { controller, state, backupFailed, authUrl, onDeleted } = props
-  const { post, fields, dirty, failure, refreshed, action, gone } = state
-  const blocked = props.blocked || gone
+  const { post, fields, dirty, failure, conflict, refreshed, action, gone } = state
+  /** In a conflict the author has to choose first; the reason by the buttons says so. */
+  const blocked = props.blocked || gone || conflict !== undefined
   const [question, setQuestion] = useState<Question | null>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [refusedBlank, setRefusedBlank] = useState(false)
+  /** What was clicked with nothing written yet. */
+  const [refusedBlank, setRefusedBlank] = useState<'publish' | 'save' | null>(null)
   /** The button that opened the dialog and gets the focus back when it closes. */
   const [held, setHeld] = useState<Kind | null>(null)
   const reasonId = useId()
+  const conflictId = conflict ? `${reasonId}-conflict` : undefined
   const wide = useWide()
 
   const status = post?.status ?? 'draft'
@@ -72,11 +75,15 @@ export default function Actions(props: Props) {
   }
   const blank = !post && same(fields, BLANK)
   const unchanged = status !== 'draft' && !post?.hasUnpublishedChanges && !dirty
-  const save = () => void controller.flush()
+
+  function save() {
+    if (blank) setRefusedBlank('save')
+    else void controller.flush()
+  }
 
   function ask(kind: Kind) {
     if (blank) {
-      setRefusedBlank(true)
+      setRefusedBlank('publish')
       return
     }
     const texts = {
@@ -114,7 +121,7 @@ export default function Actions(props: Props) {
       type: 'button' as const,
       disabled: blocked || (idle && held !== kind),
       'aria-disabled': idle || undefined,
-      'aria-describedby': idle ? reason : undefined,
+      'aria-describedby': conflictId ?? (idle ? reason : undefined),
       onClick(event: MouseEvent<HTMLButtonElement>) {
         if (idle) return
         setHeld(document.activeElement === event.currentTarget ? kind : null)
@@ -130,6 +137,7 @@ export default function Actions(props: Props) {
 
   const notice = action && (
     <ActionNotice
+      id={failure ? undefined : conflictId}
       action={action}
       state={state}
       button={labels[action.kind]}
@@ -141,11 +149,19 @@ export default function Actions(props: Props) {
   const notices = (
     <>
       {failure && !gone && (
-        <SaveFailure failure={failure} button={saveLabel} authUrl={authUrl} onRetry={save} />
+        <SaveFailure
+          id={conflictId}
+          failure={failure}
+          button={saveLabel}
+          authUrl={authUrl}
+          onRetry={save}
+        />
       )}
       {(wide ? action?.kind !== 'remove' : action?.kind === 'publish') && notice}
       {refreshed && <Notice>内容已在别处改过，请确认后再操作。</Notice>}
-      {refusedBlank && blank && <Notice>先写点内容再发布</Notice>}
+      {refusedBlank && blank && (
+        <Notice>{refusedBlank === 'save' ? BLANK_SAVE : '先写点内容再发布'}</Notice>
+      )}
     </>
   )
   const noBackup = backupFailed && (
@@ -160,7 +176,13 @@ export default function Actions(props: Props) {
     </button>
   )
   const saveButton = (
-    <button type="button" className={styles.button} disabled={blocked} onClick={save}>
+    <button
+      type="button"
+      className={styles.button}
+      disabled={blocked}
+      aria-describedby={conflictId}
+      onClick={save}
+    >
       {saveLabel}
     </button>
   )
@@ -249,13 +271,8 @@ const Reason = ({ id }: { id: string }) => (
   </p>
 )
 
-const Notice = ({ children }: { children: string }) => (
-  <div role="alert" className={styles.failure}>
-    <p className={styles.text}>{children}</p>
-  </div>
-)
-
 type NoticeProps = {
+  id: string | undefined
   action: ActionFailure
   state: SaveState
   button: string
@@ -264,7 +281,7 @@ type NoticeProps = {
 }
 
 /** Why the action was not done, or that nobody knows whether it was. */
-function ActionNotice({ action, state, button, authUrl, onRetry }: NoticeProps) {
+function ActionNotice({ id, action, state, button, authUrl, onRetry }: NoticeProps) {
   const { failure, unsure } = action
   if (unsure) {
     return (
@@ -282,6 +299,7 @@ function ActionNotice({ action, state, button, authUrl, onRetry }: NoticeProps) 
   if (failure.kind === 'validation' && failure.errors.length > 0 && errors.length === 0) return null
   return (
     <SaveFailure
+      id={id}
       failure={failure.kind === 'validation' ? { ...failure, errors } : failure}
       what={button}
       button={button}
