@@ -99,7 +99,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       function leave() {
         // With nothing unsaved any more, this removes the backup and writes no other.
         keeper.changed()
-        window.location.replace('/write')
+        // A deletion may be over only after the author went elsewhere.
+        if (current) window.location.replace('/write')
       }
       const keeper = keepBackup({
         id: postId,

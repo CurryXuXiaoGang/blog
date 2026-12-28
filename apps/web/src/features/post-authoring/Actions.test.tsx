@@ -146,7 +146,8 @@ describe('发布与更新的确认', () => {
   ] as const)(
     '发布与更新的确认、下线与放弃修改的确认 / %s：确认后才做，取消不发请求',
     async (name, kind, from, title, cancel) => {
-      show(saved(from))
+      const seen = saved(from)
+      const { update } = show(seen)
       click(name)
       expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument()
       await answer(cancel)
@@ -154,9 +155,11 @@ describe('发布与更新的确认', () => {
       expect(perform).not.toHaveBeenCalled()
 
       click(name)
+      // Read in the background while the question is open.
+      update({ ...seen, fields: { ...FIELDS, title: '别处写的' } })
       await answer(name)
 
-      expect(perform.mock.calls).toEqual([[kind]])
+      expect(perform.mock.calls).toEqual([[kind, seen]])
       expect(flush).not.toHaveBeenCalled()
       expect(screen.queryByRole('dialog')).toBeNull()
     },
@@ -274,11 +277,13 @@ describe('删除草稿的入口与确认', () => {
 
   it('确认删除 / 成功后离开，确认框不关', async () => {
     remove.mockResolvedValue({ ok: true, data: undefined })
-    show(saved(DRAFT))
+    const seen = saved(DRAFT)
+    const { update } = show(seen)
     click('删除草稿')
+    update({ ...seen, fields: { ...FIELDS, title: '别处写的' } })
     await answer('删除草稿')
 
-    expect(remove).toHaveBeenCalledTimes(1)
+    expect(remove.mock.calls).toEqual([[seen]])
     expect(perform).not.toHaveBeenCalled()
     expect(onDeleted).toHaveBeenCalledTimes(1)
     // The page is on its way out: nothing can be typed that would be lost.

@@ -384,6 +384,30 @@ describe('发布、下线与放弃', () => {
     expect(field('地址')).toHaveAttribute('aria-invalid', 'true')
   })
 
+  it('发布前内容已在别处改过 / 确认框开着时读到别处的版本：不发布，说明要再确认', async () => {
+    api.get.mockResolvedValueOnce(found(post())).mockResolvedValueOnce(failed({ kind: 'network' }))
+    api.publish.mockResolvedValue(failed({ kind: 'network' }))
+    await open(ID)
+    const agree = () =>
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '发布' }))
+    click('发布')
+    agree()
+    await pass(0)
+    expect(screen.getByRole('alert')).toHaveTextContent('没确认成功，请重试')
+
+    api.get.mockResolvedValue(found(post({ title: '别处', slug: 'addr-b', version: 2 })))
+    click('发布')
+    expect(screen.getByRole('dialog')).toHaveTextContent('/posts/my-post/')
+    window.dispatchEvent(new Event('online'))
+    await pass(0)
+    expect(field('标题')).toHaveValue('别处')
+    agree()
+    await pass(0)
+
+    expect(api.publish).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('alert')).toHaveTextContent('内容已在别处改过，请确认后再操作')
+  })
+
   it('放弃修改 / 输入框回到线上内容，本机备份删掉，离开不再问', async () => {
     const online = { status: 'published', publicSlug: 'my-post' } as const
     api.get.mockResolvedValue(found(post({ ...online, hasUnpublishedChanges: true })))
@@ -943,6 +967,22 @@ describe('删除草稿的结果处理', () => {
     expect(field('标题')).not.toHaveAttribute('readonly')
     expect(field('标题')).toHaveValue('示例')
     expect(screen.getByRole('alert')).toHaveTextContent('没确认删掉，请重试')
+  })
+
+  it('确认删除 / 删完之前已离开编辑页：不再跳转，备份照样删', async () => {
+    api.get.mockResolvedValue(found(post()))
+    let reply!: (value: unknown) => void
+    api.remove.mockReturnValue(new Promise((resolve) => (reply = resolve)))
+    const view = await open(ID)
+    type('标题', '改过')
+    await pass(1000)
+    const replace = watchLeaving()
+    await agree()
+    view.unmount()
+    await act(async () => reply({ ok: true, data: undefined }))
+
+    expect(replace).not.toHaveBeenCalled()
+    expect(localStorage.length).toBe(0)
   })
 
   it('确认删除 / 另一个标签页写的备份不删', async () => {

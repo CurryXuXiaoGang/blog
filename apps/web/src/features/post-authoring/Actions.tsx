@@ -33,6 +33,9 @@ type Props = {
 
 type Kind = ActionKind | 'remove'
 
+/** What was asked, and what the author saw then: the answer counts for that only. */
+type Question = { kind: Kind; text: ConfirmText; seen: SaveState }
+
 const TONES = {
   publish: 'primary',
   unpublish: 'plain',
@@ -45,7 +48,7 @@ export default function Actions(props: Props) {
   const { controller, state, backupFailed, authUrl, onDeleted } = props
   const { post, fields, dirty, failure, refreshed, action, gone } = state
   const blocked = props.blocked || gone
-  const [question, setQuestion] = useState<{ kind: Kind; text: ConfirmText } | null>(null)
+  const [question, setQuestion] = useState<Question | null>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [refusedBlank, setRefusedBlank] = useState(false)
@@ -76,18 +79,18 @@ export default function Actions(props: Props) {
       remove: () => deleteConfirm(fields.title),
     }
     // Kept as asked: the answer may change the post before the dialog is gone.
-    setQuestion({ kind, text: texts[kind]() })
+    setQuestion({ kind, text: texts[kind](), seen: state })
     setOpen(true)
   }
 
-  async function agree(kind: Kind) {
+  async function agree({ kind, seen }: Question) {
     setBusy(true)
     if (kind === 'remove') {
-      const { ok } = await controller.remove()
+      const { ok } = await controller.remove(seen)
       // The dialog stays until the page is left, so that nothing more is typed.
       if (ok) return onDeleted()
     } else {
-      await controller.act(kind)
+      await controller.act(kind, seen)
     }
     setBusy(false)
     setOpen(false)
@@ -178,7 +181,7 @@ export default function Actions(props: Props) {
           open={open}
           busy={busy}
           tone={TONES[question.kind]}
-          onConfirm={() => void agree(question.kind)}
+          onConfirm={() => void agree(question)}
           onCancel={() => setOpen(false)}
         />
       )}

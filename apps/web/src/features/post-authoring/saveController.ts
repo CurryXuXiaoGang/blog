@@ -40,6 +40,9 @@ export type SaveState = {
 
 export type ActionKind = 'publish' | 'unpublish' | 'discard'
 
+/** What the author saw when the confirmation opened; an action is agreed to for that only. */
+export type Agreed = Pick<SaveState, 'post' | 'fields'>
+
 export type ActionFailure = {
   kind: ActionKind | 'remove'
   failure: AdminFailure
@@ -88,11 +91,12 @@ export type SaveController = {
   resolveTheirs(): void
   /**
    * Publishes, takes offline or discards, after the author agreed to it. The first two save what
-   * the inputs hold now; discarding drops what is not sent yet. A second call joins the first.
+   * the inputs hold; discarding drops what is not sent yet. A second call joins the first.
+   * Not done, but `refreshed`, when the post is no longer what the author agreed to act on.
    */
-  act(kind: ActionKind): Promise<AdminResult<AdminPost>>
+  act(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>>
   /** Deletes the draft. After that this controller never writes again and has nothing unsaved. */
-  remove(): Promise<AdminResult<void>>
+  remove(seen: Agreed): Promise<AdminResult<void>>
   /** Once deleted elsewhere: creates a new draft from what is here. */
   saveAsNew(): Promise<boolean>
   /** Once deleted elsewhere: gives up what is here. */
@@ -166,6 +170,12 @@ export function createSaveController(options: Options): SaveController {
   /** The action not known to be done, the post before it and what the inputs held (design D20). */
   let unconfirmed: { kind: ActionKind; before: AdminPost; typed: PostFields } | null = null
   let action: ActionFailure | undefined
+  /** What the inputs held before a discard found done replaced it, and the post since then. */
+  let replaced: { typed: PostFields; by: AdminPost } | null = null
+  /** The author agreed to publish or take offline what is here: a discard found done keeps it. */
+  let keeping = false
+  /** Since the author agreed, the post turned out not to be what they saw. */
+  let shifted = false
   let acting: Promise<AdminResult<AdminPost>> | null = null
   /** While set, saves are dropped: what is not sent yet is about to be thrown away. */
   let holding = false
@@ -274,6 +284,7 @@ export function createSaveController(options: Options): SaveController {
       accept(theirs)
       fields = pick(theirs)
       refreshed = true
+      shifted = true
     }
     return conflictWith(theirs)
   }
@@ -310,6 +321,11 @@ export function createSaveController(options: Options): SaveController {
     unconfirmed = null
     action = undefined
     if (kind !== 'discard' || composing || !same(fields, typed)) return { next: 'save' }
+    if (keeping) {
+      shifted = true
+      return { next: 'save' }
+    }
+    replaced = { typed, by: latest }
     fields = pick(latest)
     return { next: 'nothing' }
   }
@@ -428,7 +444,8 @@ export function createSaveController(options: Options): SaveController {
     clearTimers()
     if (!isDirty() && !unconfirmed) return post !== null
     failure = undefined
-    refreshed = false
+    // By itself it is no answer to the author, who may not have read the notice yet.
+    if (byHand) refreshed = false
     writing = { fields, done }
     cameOnline = false
     emit()
@@ -515,10 +532,19 @@ export function createSaveController(options: Options): SaveController {
     emit()
   }
 
+  /** Whether the post has become what the author wants, by an earlier attempt or elsewhere. */
+  function isDoneAlready(kind: ActionKind, seen: Agreed): boolean {
+    if (!post || post.version === seen.post?.version) return false
+    return isDone(kind, post, seen.post ?? post) && (kind !== 'publish' || same(post, seen.fields))
+  }
+
+  /** The confirmation says something else for another status. */
+  const sameStatus = (seen: Agreed) => (post?.status ?? 'draft') === (seen.post?.status ?? 'draft')
+
   async function actNow(
     kind: ActionKind,
     saved: Promise<boolean> | null,
-    typed: PostFields,
+    seen: Agreed,
   ): Promise<AdminResult<AdminPost>> {
     // That save was queued before this job, so waiting for it cannot hang.
     const ready = saved === null || (await saved)
@@ -534,9 +560,14 @@ export function createSaveController(options: Options): SaveController {
       return askAgain(kind, post)
     }
     const before = post
-    if (doubtful && isDone(kind, before, before)) return succeed(kind, before, typed)
+    const typed = seen.fields
+    if ((!shifted || kind === 'discard') && isDoneAlready(kind, seen)) {
+      return succeed(kind, before, typed)
+    }
     // Readers get exactly what the author saw when agreeing.
-    if (kind === 'publish' && !same(before, typed)) return askAgain(kind, before)
+    if (shifted || !sameStatus(seen) || (kind === 'publish' && !same(before, typed))) {
+      return askAgain(kind, before)
+    }
 
     let lost = false
     for (let again = false; ; again = true) {
@@ -572,10 +603,23 @@ export function createSaveController(options: Options): SaveController {
     }
   }
 
-  async function perform(kind: ActionKind): Promise<AdminResult<AdminPost>> {
+  async function perform(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>> {
+    if (post && !conflict && !gone && !isDoneAlready(kind, seen)) {
+      const changed = !same(fields, seen.fields)
+      if (changed && kind !== 'discard' && replaced?.by === post && same(fields, post)) {
+        // Thrown away by the earlier discard, but wanted again since.
+        if (same(replaced.typed, seen.fields)) fields = seen.fields
+      }
+      if (changed || !sameStatus(seen)) {
+        const refused = askAgain(kind, post)
+        resume()
+        return refused
+      }
+    }
     action = undefined
     refreshed = false
-    const typed = fields
+    shifted = false
+    keeping = kind !== 'discard'
     let saved: Promise<boolean> | null = null
     if (kind === 'discard') {
       clearTimers()
@@ -583,8 +627,9 @@ export function createSaveController(options: Options): SaveController {
     } else if (isDirty() || !post) {
       saved = request(true)
     }
-    const result = await enqueue(() => actNow(kind, saved, typed))
+    const result = await enqueue(() => actNow(kind, saved, seen))
     holding = false
+    keeping = false
     resume()
     return result
   }
@@ -595,10 +640,8 @@ export function createSaveController(options: Options): SaveController {
     if (known.next === 'nothing' && known.failure) {
       return giveUp('remove', known.failure, unknownOutcome(known.failure))
     }
-    if (baseVersion !== post.version) {
-      clash(post)
-      return askAgain('remove', post)
-    }
+    if (baseVersion !== post.version) clash(post)
+    if (shifted || conflict) return askAgain('remove', post)
     for (let again = false; ; again = true) {
       if (disposed) return giveUp('remove', { kind: 'network' }, false)
       const result = await api.remove(id, baseVersion!)
@@ -633,9 +676,12 @@ export function createSaveController(options: Options): SaveController {
     }
   }
 
-  async function erase(): Promise<AdminResult<void>> {
+  async function erase(seen: Agreed): Promise<AdminResult<void>> {
+    // A changed status is for the server to refuse, with its own reason.
+    if (post && !conflict && !gone && !same(fields, seen.fields)) return askAgain('remove', post)
     action = undefined
     refreshed = false
+    shifted = false
     clearTimers()
     deleting = true
     holding = true
@@ -653,6 +699,8 @@ export function createSaveController(options: Options): SaveController {
     const sent = fields
     replacement ??= newId()
     const result = await api.create(replacement, sent)
+    // The address belongs to another page by now; the backup is still under the old id.
+    if (disposed) return false
     if (!result.ok) {
       failure = result.failure
       // Taken, or deleted in turn: the next attempt needs another one.
@@ -749,15 +797,15 @@ export function createSaveController(options: Options): SaveController {
       clearTimers()
       emit()
     },
-    act(kind) {
-      acting ??= perform(kind).finally(() => {
+    act(kind, seen) {
+      acting ??= perform(kind, seen).finally(() => {
         acting = null
       })
       emit()
       return acting
     },
-    remove() {
-      erasing ??= erase().finally(() => {
+    remove(seen) {
+      erasing ??= erase(seen).finally(() => {
         erasing = null
       })
       emit()
