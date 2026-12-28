@@ -43,7 +43,8 @@
 
 .nav {
   display: flex;
-  gap: var(--space-4);
+  /* Why: wide enough that the two links' tap areas do not overlap. */
+  gap: var(--space-5);
 }
 
 .navLink {
