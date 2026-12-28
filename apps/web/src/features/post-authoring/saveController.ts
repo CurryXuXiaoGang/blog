@@ -32,12 +32,16 @@ export type SaveState = {
   unconfirmed: boolean
   /** The last action that was not done, or not known to be. */
   action?: ActionFailure
+  /** The draft is being deleted, or was: nothing may be typed and nothing is saved. */
+  deleting: boolean
+  /** Deleted elsewhere. What is here waits for the author: saved as a new draft, or dropped. */
+  gone: boolean
 }
 
 export type ActionKind = 'publish' | 'unpublish' | 'discard'
 
 export type ActionFailure = {
-  kind: ActionKind
+  kind: ActionKind | 'remove'
   failure: AdminFailure
   /** It may have been done all the same. */
   unsure: boolean
@@ -55,9 +59,11 @@ export function actionErrors({ action, fields }: SaveState): FieldError[] {
 }
 
 type Options = {
-  api: Pick<AdminApi, 'create' | 'save' | 'get' | ActionKind>
+  api: Pick<AdminApi, 'create' | 'save' | 'get' | 'remove' | ActionKind>
   id: string
   post: AdminPost | null
+  /** Opened with only what is kept on this device: the post itself was deleted. */
+  gone?: boolean
   newId: () => string
   onIdChange(oldId: string, newId: string): void
   onChange(state: SaveState): void
@@ -85,6 +91,12 @@ export type SaveController = {
    * the inputs hold now; discarding drops what is not sent yet. A second call joins the first.
    */
   act(kind: ActionKind): Promise<AdminResult<AdminPost>>
+  /** Deletes the draft. After that this controller never writes again and has nothing unsaved. */
+  remove(): Promise<AdminResult<void>>
+  /** Once deleted elsewhere: creates a new draft from what is here. */
+  saveAsNew(): Promise<boolean>
+  /** Once deleted elsewhere: gives up what is here. */
+  abandon(): void
   dispose(): void
 }
 
@@ -119,6 +131,9 @@ type Step = { next: 'save' } | { next: 'nothing'; failure?: AdminFailure | undef
 const unknownOutcome = (failure: AdminFailure) =>
   failure.kind === 'network' || (failure.kind === 'server' && failure.status >= 500)
 
+/** Whether the failure says that the draft was deleted. */
+export const isDeleted = ({ kind }: AdminFailure) => kind === 'not_found' || kind === 'deleted'
+
 /** Whether the post is as the action leaves it; what it holds is for the caller to compare. */
 function isDone(kind: ActionKind, latest: AdminPost, before: AdminPost): boolean {
   if (kind === 'unpublish') return latest.status === 'unpublished'
@@ -140,7 +155,7 @@ export function createSaveController(options: Options): SaveController {
   let { id, post } = options
   let fields = post ? pick(post) : BLANK
   /** What the server holds; null while a write without an answer leaves that open. */
-  let stored: PostFields | null = fields
+  let stored: PostFields | null = options.gone ? null : fields
   let failure: AdminFailure | undefined
   let conflict: SaveState['conflict']
   let refreshed = false
@@ -154,6 +169,16 @@ export function createSaveController(options: Options): SaveController {
   let acting: Promise<AdminResult<AdminPost>> | null = null
   /** While set, saves are dropped: what is not sent yet is about to be thrown away. */
   let holding = false
+  let erasing: Promise<AdminResult<void>> | null = null
+  let deleting = false
+  /** The draft may be deleted: nothing is saved before the author types or clicks again. */
+  let paused = false
+  let gone = options.gone ?? false
+  /** The id of the new draft, the same for every attempt, so that only one is created. */
+  let replacement: string | null = null
+  let recreating: Promise<boolean> | null = null
+  /** Deleted or given up: what is still here is not wanted any more. */
+  let retired = false
   /** Sent with the next save. Restored content keeps the version it grew from, older or not. */
   let baseVersion = post?.version ?? null
 
@@ -172,21 +197,23 @@ export function createSaveController(options: Options): SaveController {
   let cameOnline = false
 
   const stopped = () =>
-    conflict !== undefined || (failure !== undefined && STOPS_AUTOSAVE.has(failure.kind))
+    gone || conflict !== undefined || (failure !== undefined && STOPS_AUTOSAVE.has(failure.kind))
 
   // A post not created yet is compared with a blank one, so an empty one is never created.
   // Content on its way replaces what is stored, so going back to the latter is a change too.
   // In a conflict nothing counts as saved: what is here waits for the author's choice.
   const isDirty = () =>
-    conflict !== undefined ||
-    !stored ||
-    !same(fields, stored) ||
-    (writing !== null && !same(fields, writing.fields))
+    !retired &&
+    (gone ||
+      conflict !== undefined ||
+      !stored ||
+      !same(fields, stored) ||
+      (writing !== null && !same(fields, writing.fields)))
 
   function read(): SaveState {
     const dirty = isDirty()
     const settled = dirty || !post ? 'unsaved' : 'saved'
-    const phase = writing ? 'saving' : failure ? 'failed' : settled
+    const phase = writing || recreating ? 'saving' : failure ? 'failed' : settled
     return {
       phase,
       dirty,
@@ -198,6 +225,8 @@ export function createSaveController(options: Options): SaveController {
       refreshed,
       unconfirmed: unconfirmed !== null,
       action,
+      deleting,
+      gone,
     }
   }
 
@@ -247,6 +276,18 @@ export function createSaveController(options: Options): SaveController {
       refreshed = true
     }
     return conflictWith(theirs)
+  }
+
+  /** The draft was deleted elsewhere. It is not created again unless the author says so. */
+  function vanish() {
+    gone = true
+    stored = null
+    unanswered = null
+    unconfirmed = null
+    behind = false
+    action = undefined
+    refreshed = false
+    clearTimers()
   }
 
   /** Takes over what was read when the change is this page's own, made without an answer. */
@@ -378,7 +419,8 @@ export function createSaveController(options: Options): SaveController {
   async function saveNow(): Promise<boolean> {
     const { byHand, done } = waiting!
     waiting = null
-    if (disposed || holding || conflict || (stopped() && !byHand)) return false
+    if (disposed || holding || gone || conflict) return false
+    if ((stopped() || paused) && !byHand) return false
     if (composing) {
       overdue = { byHand: byHand || overdue?.byHand === true }
       return false
@@ -392,6 +434,7 @@ export function createSaveController(options: Options): SaveController {
     emit()
     failure = await write(fields)
     writing = null
+    if (failure && isDeleted(failure)) vanish()
     const saved = !failure && post !== null
     // The action failed on who was asking or on the server, and neither is in the way any more.
     if (saved && action && !action.unsure && action.failure.kind !== 'validation') {
@@ -433,15 +476,16 @@ export function createSaveController(options: Options): SaveController {
   }
 
   /** Ends an action that was not done, or not known to be. */
-  function giveUp(kind: ActionKind, failure: AdminFailure, unsure: boolean) {
+  function giveUp(kind: ActionFailure['kind'], failure: AdminFailure, unsure: boolean) {
+    if (isDeleted(failure)) vanish()
     // Without a conflict to settle, the inputs only followed; `refreshed` says so already.
-    if (failure.kind !== 'conflict' || conflict || unsure)
+    else if (failure.kind !== 'conflict' || conflict || unsure)
       action = { kind, failure, unsure, fields }
     return { ok: false, failure } as const
   }
 
   /** The post is not what the author agreed to act on, so the action needs their word again. */
-  function askAgain(kind: ActionKind, latest: AdminPost) {
+  function askAgain(kind: ActionFailure['kind'], latest: AdminPost) {
     if (!conflict) refreshed = true
     return giveUp(kind, conflictWith(latest), false)
   }
@@ -457,6 +501,20 @@ export function createSaveController(options: Options): SaveController {
     return { ok: true, data: latest } as const
   }
 
+  /** Nothing was sent; the state says why already. */
+  function refusal() {
+    const refused = failure ?? (post && conflictWith(post))
+    return { ok: false, failure: refused ?? { kind: 'validation', errors: [] } } as const
+  }
+
+  /** In doubt or refused for who is asking, saving waits for the next change, `online` or click. */
+  function resume() {
+    const refused = read().action
+    const wait = refused && (refused.unsure || STOPS_AUTOSAVE.has(refused.failure.kind))
+    if (isDirty() && !wait) schedule()
+    emit()
+  }
+
   async function actNow(
     kind: ActionKind,
     saved: Promise<boolean> | null,
@@ -464,10 +522,7 @@ export function createSaveController(options: Options): SaveController {
   ): Promise<AdminResult<AdminPost>> {
     // That save was queued before this job, so waiting for it cannot hang.
     const ready = saved === null || (await saved)
-    if (!ready || disposed || conflict || !post) {
-      const refused = failure ?? (post && conflictWith(post))
-      return { ok: false, failure: refused ?? { kind: 'validation', errors: [] } }
-    }
+    if (!ready || disposed || gone || conflict || !post) return refusal()
     const doubtful = unconfirmed !== null
     const known = await catchUp()
     if (known.next === 'nothing' && known.failure) {
@@ -530,12 +585,98 @@ export function createSaveController(options: Options): SaveController {
     }
     const result = await enqueue(() => actNow(kind, saved, typed))
     holding = false
-    // In doubt or refused for who is asking: left to the next change, `online` or click.
-    const refused = read().action
-    const wait = refused && (refused.unsure || STOPS_AUTOSAVE.has(refused.failure.kind))
-    if (isDirty() && !wait) schedule()
-    emit()
+    resume()
     return result
+  }
+
+  async function removeNow(): Promise<AdminResult<void>> {
+    if (disposed || gone || conflict || !post) return refusal()
+    const known = await catchUp()
+    if (known.next === 'nothing' && known.failure) {
+      return giveUp('remove', known.failure, unknownOutcome(known.failure))
+    }
+    if (baseVersion !== post.version) {
+      clash(post)
+      return askAgain('remove', post)
+    }
+    for (let again = false; ; again = true) {
+      if (disposed) return giveUp('remove', { kind: 'network' }, false)
+      const result = await api.remove(id, baseVersion!)
+      if (result.ok) {
+        retired = true
+        stop()
+        return result
+      }
+      const refused = result.failure
+      if (refused.kind !== 'conflict' && refused.kind !== 'not_draft') {
+        return giveUp('remove', refused, unknownOutcome(refused))
+      }
+      const latest = await api.get(id)
+      if (!latest.ok) {
+        behind = true
+        const { failure } = refused.kind === 'conflict' ? latest : result
+        return giveUp('remove', failure, unknownOutcome(failure))
+      }
+      if (refused.kind === 'not_draft') {
+        if (stored && same(latest.data, stored)) accept(latest.data)
+        else clash(latest.data)
+        return giveUp('remove', refused, false)
+      }
+      // This page's own save, arrived late. Compared only this once more.
+      const own = !again && unanswered && same(latest.data, unanswered.fields)
+      if (!own) {
+        clash(latest.data)
+        return askAgain('remove', latest.data)
+      }
+      unanswered = null
+      accept(latest.data)
+    }
+  }
+
+  async function erase(): Promise<AdminResult<void>> {
+    action = undefined
+    refreshed = false
+    clearTimers()
+    deleting = true
+    holding = true
+    const result = await enqueue(removeNow)
+    if (result.ok) return result
+    deleting = false
+    holding = false
+    paused = read().action?.unsure === true
+    resume()
+    return result
+  }
+
+  async function recreate(): Promise<boolean> {
+    if (disposed || !gone || same(fields, BLANK)) return false
+    const sent = fields
+    replacement ??= newId()
+    const result = await api.create(replacement, sent)
+    if (!result.ok) {
+      failure = result.failure
+      // Taken, or deleted in turn: the next attempt needs another one.
+      if (failure.kind === 'id_in_use' || failure.kind === 'deleted') replacement = null
+      return false
+    }
+    const oldId = id
+    id = replacement
+    replacement = null
+    gone = false
+    const answer: AdminPost = result.data
+    // An earlier attempt may have got through; then what was typed since goes on top.
+    if (answer.version > 1 && !same(answer, sent)) failure = clash(answer)
+    else settle(answer)
+    onIdChange(oldId, id)
+    if (isDirty()) schedule()
+    return conflict === undefined
+  }
+
+  function stop() {
+    disposed = true
+    clearTimers()
+    window.removeEventListener('online', online)
+    document.removeEventListener('visibilitychange', hidden)
   }
 
   function online() {
@@ -558,6 +699,7 @@ export function createSaveController(options: Options): SaveController {
       if (same(next, fields)) return
       fields = next
       refreshed = false
+      paused = false
       if (conflict && same(fields, conflict.theirs)) settle(conflict.theirs)
       if (!isDirty() && !stopped()) failure = undefined
       // Restored content may have come with an older version; what is here now did not.
@@ -589,7 +731,10 @@ export function createSaveController(options: Options): SaveController {
       schedule()
       emit()
     },
-    flush: () => request(true),
+    flush() {
+      paused = false
+      return request(true)
+    },
     async resolveMine() {
       if (!conflict) return false
       settle(conflict.theirs)
@@ -611,11 +756,29 @@ export function createSaveController(options: Options): SaveController {
       emit()
       return acting
     },
-    dispose() {
-      disposed = true
-      clearTimers()
-      window.removeEventListener('online', online)
-      document.removeEventListener('visibilitychange', hidden)
+    remove() {
+      erasing ??= erase().finally(() => {
+        erasing = null
+      })
+      emit()
+      return erasing
     },
+    saveAsNew() {
+      if (!gone) return Promise.resolve(false)
+      if (!recreating) {
+        failure = undefined
+        recreating = enqueue(recreate).finally(() => {
+          recreating = null
+          emit()
+        })
+        emit()
+      }
+      return recreating
+    },
+    abandon() {
+      retired = true
+      stop()
+    },
+    dispose: stop,
   }
 }

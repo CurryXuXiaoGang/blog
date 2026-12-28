@@ -39,9 +39,8 @@ function reason(failure: AdminFailure, button: string, saving: boolean): string 
       return `内容太多，存不下。删掉一些后点“${button}”。`
     case 'conflict':
       return '内容已在别处改过。请选“用本机内容覆盖”或“改用别处的版本”。'
-    case 'not_found':
-    case 'deleted':
-      return '这篇草稿已经删除。这里的内容还在，请先复制下来。'
+    case 'not_draft':
+      return '已经发布过，不能删除，只能下线。'
     case 'id_in_use':
       return `这篇文章的编号已被占用。内容还在，请再点一次“${button}”。`
     default:

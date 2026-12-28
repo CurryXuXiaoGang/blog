@@ -6,7 +6,7 @@ type Props = ConfirmText & {
   open: boolean
   /** The answer was yes and is being carried out: nothing can be clicked twice. */
   busy: boolean
-  tone?: 'primary' | 'plain'
+  tone?: 'primary' | 'plain' | 'danger'
   onConfirm(): void
   onCancel(): void
 }
@@ -17,6 +17,11 @@ export default function ConfirmDialog(props: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const [first, ...rest] = lines
+  const tones = {
+    primary: styles.primary,
+    plain: styles.button,
+    danger: `${styles.button} ${styles.danger}`,
+  }
 
   useEffect(() => {
     if (!open) return
@@ -59,12 +64,7 @@ export default function ConfirmDialog(props: Props) {
         <button type="button" className={styles.button} disabled={busy} onClick={onCancel}>
           {cancel}
         </button>
-        <button
-          type="button"
-          className={tone === 'primary' ? styles.primary : styles.button}
-          disabled={busy}
-          onClick={onConfirm}
-        >
+        <button type="button" className={tones[tone]} disabled={busy} onClick={onConfirm}>
           {confirm}
         </button>
       </div>

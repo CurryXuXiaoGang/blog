@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
-import { discardConfirm, missingAltCount, publishConfirm, unpublishConfirm } from './confirmText'
+import {
+  deleteConfirm,
+  discardConfirm,
+  missingAltCount,
+  publishConfirm,
+  unpublishConfirm,
+} from './confirmText'
 
 const FIELDS: PostFields = {
   title: '示例',
@@ -129,5 +135,20 @@ describe('下线与放弃修改的确认', () => {
     expect(confirm.confirm).toBe('放弃修改')
     expect(text(confirm)).toContain('丢掉还没更新的修改')
     expect(text(confirm)).toContain('读者看到的内容不变')
+  })
+})
+
+describe('删除草稿的入口与确认', () => {
+  it('确认删除 / 写明标题与找不回来', () => {
+    expect(deleteConfirm('示例')).toEqual({
+      title: '删除这篇草稿？',
+      lines: ['“示例”删掉后找不回来。'],
+      confirm: '删除草稿',
+      cancel: '先不删',
+    })
+  })
+
+  it('确认删除 / 没有标题的草稿写「无标题」', () => {
+    expect(deleteConfirm(' ').lines).toEqual(['“无标题”删掉后找不回来。'])
   })
 })

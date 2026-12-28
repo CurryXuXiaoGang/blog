@@ -7,7 +7,9 @@ import { BLANK, type SaveController, type SaveState } from './saveController'
 
 const flush = vi.fn<SaveController['flush']>()
 const perform = vi.fn<SaveController['act']>()
-const controller = { flush, act: perform } as unknown as SaveController
+const remove = vi.fn<SaveController['remove']>()
+const onDeleted = vi.fn()
+const controller = { flush, act: perform, remove } as unknown as SaveController
 
 const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文' }
 
@@ -42,6 +44,8 @@ const saved = (from: AdminPost | null): SaveState => ({
   fields: from ? FIELDS : BLANK,
   baseVersion: from?.version ?? null,
   unconfirmed: false,
+  deleting: false,
+  gone: false,
 })
 
 function show(state: SaveState, blocked = false) {
@@ -51,6 +55,7 @@ function show(state: SaveState, blocked = false) {
       state={now}
       blocked={blocked}
       backupFailed={false}
+      onDeleted={onDeleted}
       authUrl="https://curryxu.com"
     />
   )
@@ -75,13 +80,13 @@ beforeEach(() => {
 describe('按文章状态提供操作', () => {
   it.each([
     ['新文章', null, ['发布', '保存草稿']],
-    ['草稿', DRAFT, ['发布', '保存草稿']],
+    ['草稿', DRAFT, ['发布', '保存草稿', '删除草稿']],
     ['已发布', CHANGED, ['更新', '保存修改', '放弃修改', '下线']],
     ['已下线', OFFLINE, ['发布', '保存修改', '放弃修改']],
   ])('按文章状态提供操作 / %s', (_, from, expected) => {
     show(saved(from))
 
-    expect(names().filter((name) => name !== '删除草稿')).toEqual(expected)
+    expect(names()).toEqual(expected)
   })
 
   it.each([
@@ -176,7 +181,7 @@ describe('发布与更新的确认', () => {
 
 describe('保存状态与错误提示', () => {
   const failing = (
-    kind: 'publish' | 'unpublish' | 'discard',
+    kind: 'publish' | 'unpublish' | 'discard' | 'remove',
     failure: AdminFailure,
     unsure = false,
     from: AdminPost = DRAFT,
@@ -251,5 +256,67 @@ describe('保存状态与错误提示', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       '更新失败：服务器出了问题。内容还在，请稍后点“更新”。',
     )
+  })
+})
+
+describe('删除草稿的入口与确认', () => {
+  it('取消 / 写明标题与找不回来，不发请求', async () => {
+    show(saved(DRAFT))
+    click('删除草稿')
+    expect(screen.getByRole('dialog', { name: '删除这篇草稿？' })).toHaveTextContent(
+      '“示例”删掉后找不回来。',
+    )
+    await answer('先不删')
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('确认删除 / 成功后离开，确认框不关', async () => {
+    remove.mockResolvedValue({ ok: true, data: undefined })
+    show(saved(DRAFT))
+    click('删除草稿')
+    await answer('删除草稿')
+
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(perform).not.toHaveBeenCalled()
+    expect(onDeleted).toHaveBeenCalledTimes(1)
+    // The page is on its way out: nothing can be typed that would be lost.
+    expect(dialog()).toBeInTheDocument()
+  })
+
+  it('删除草稿的结果处理 / 失败时关上确认框，不离开', async () => {
+    remove.mockResolvedValue({ ok: false, failure: { kind: 'network' } })
+    show(saved(DRAFT))
+    click('删除草稿')
+    await answer('删除草稿')
+
+    expect(onDeleted).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each<[string, AdminFailure, boolean, string]>([
+    ['删除请求网络失败', { kind: 'network' }, true, '没确认删掉，请重试。'],
+    ['已在别处发布', { kind: 'not_draft' }, false, '已经发布过，不能删除，只能下线。'],
+  ])('删除草稿的结果处理 / %s：在按钮旁说明', (_, failure, unsure, text) => {
+    const state: SaveState = {
+      ...saved(DRAFT),
+      action: { kind: 'remove', failure, unsure, fields: FIELDS },
+    }
+    const { update } = show(state)
+    const notice = screen.getByRole('alert')
+    expect(notice).toHaveTextContent(text)
+    expect(notice.nextElementSibling).toBe(button('删除草稿'))
+
+    update({ ...state, post: PUBLISHED })
+    expect(screen.getByRole('alert')).toHaveTextContent(text)
+    expect(screen.queryByRole('button', { name: '删除草稿' })).toBeNull()
+  })
+
+  it('正在编辑的草稿已被删除 / 其他操作都不可用', () => {
+    show({ ...saved(DRAFT), gone: true, dirty: true, failure: { kind: 'not_found' } })
+
+    for (const each of screen.getAllByRole('button')) expect(each).toBeDisabled()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

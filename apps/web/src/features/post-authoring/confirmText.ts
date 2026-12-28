@@ -66,6 +66,13 @@ export const unpublishConfirm = (): ConfirmText => ({
   cancel: '先不下线',
 })
 
+export const deleteConfirm = (title: string): ConfirmText => ({
+  title: '删除这篇草稿？',
+  lines: [`“${title.trim() || '无标题'}”删掉后找不回来。`],
+  confirm: '删除草稿',
+  cancel: '先不删',
+})
+
 export const discardConfirm = (): ConfirmText => ({
   title: '放弃修改？',
   lines: ['丢掉还没更新的修改，读者看到的内容不变。'],

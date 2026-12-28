@@ -186,6 +186,11 @@
   cursor: default;
 }
 
+.danger:not(:disabled) {
+  color: var(--danger-text);
+  border-color: var(--danger);
+}
+
 .primary:disabled {
   color: var(--muted);
   background-color: var(--border);
@@ -305,6 +310,10 @@
 .reasons {
   margin: var(--space-1) 0 0;
   padding-inline-start: var(--space-5);
+}
+
+.recreating {
+  margin-bottom: var(--space-4);
 }
 
 /* Asking first. */

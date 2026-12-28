@@ -111,6 +111,8 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     if (!dirty) return
     // With nothing new here, what another tab wrote since is the newer of the two.
     if (mine?.id === id && same(mine.data, fields) && readBackup(id) && !holdsMine()) return
+    // Unsaved without a change here: the post was deleted elsewhere.
+    changedAt ||= new Date().toISOString()
     const data = { ...pick(fields), baseVersion, changedAt }
     const kept = writeBackup(id, data)
     if (kept) {

@@ -12,6 +12,7 @@ const api = {
   publish: vi.fn(),
   unpublish: vi.fn(),
   discard: vi.fn(),
+  remove: vi.fn(),
 }
 
 vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
@@ -886,5 +887,152 @@ describe('离开前确认', () => {
     expect(follow()).toBe(true)
     expect(ask).toHaveBeenCalledTimes(1)
     expect(readBackup(ID)).toMatchObject({ title: '又改' })
+  })
+})
+
+/** jsdom cannot navigate; everything else about the address stays. */
+function watchLeaving() {
+  const { href, pathname, search } = window.location
+  const replace = vi.fn()
+  vi.stubGlobal('location', { href, pathname, search, replace })
+  return replace
+}
+
+const asked = () => {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+describe('删除草稿的结果处理', () => {
+  const agree = async () => {
+    click('删除草稿')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '删除草稿' }))
+    await pass(0)
+  }
+
+  it('确认删除 / 删备份、不再问离开、回到列表，之后不写请求也不写备份', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.remove.mockResolvedValue({ ok: true, data: undefined })
+    await open(ID)
+    type('标题', '改过')
+    await pass(1000)
+    expect(readBackup(ID)).toMatchObject({ title: '改过' })
+    const replace = watchLeaving()
+    await agree()
+
+    expect(replace.mock.calls).toEqual([['/write']])
+    expect(localStorage.length).toBe(0)
+    expect(asked()).toBe(false)
+    await pass(35_000)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(localStorage.length).toBe(0)
+    expect(api.save).not.toHaveBeenCalled()
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('确认删除 / 删除途中输入框只读，失败后解除', async () => {
+    api.get.mockResolvedValue(found(post()))
+    let reply!: (value: unknown) => void
+    api.remove.mockReturnValue(new Promise((resolve) => (reply = resolve)))
+    await open(ID)
+    await agree()
+    expect(field('标题')).toHaveAttribute('readonly')
+    await act(async () => reply(failed({ kind: 'network' })))
+
+    expect(field('标题')).not.toHaveAttribute('readonly')
+    expect(field('标题')).toHaveValue('示例')
+    expect(screen.getByRole('alert')).toHaveTextContent('没确认删掉，请重试')
+  })
+
+  it('确认删除 / 另一个标签页写的备份不删', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.remove.mockResolvedValue({ ok: true, data: undefined })
+    await open(ID)
+    writeBackup(ID, backup({ title: '另一页写的' }))
+    watchLeaving()
+    await agree()
+
+    expect(readBackup(ID)).toMatchObject({ title: '另一页写的' })
+  })
+})
+
+describe('正在编辑的草稿已被删除', () => {
+  it('另一台设备删掉后另存 / 选之前备份留着，另存后换新编号并删旧备份', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'not_found' }))
+    await open(ID)
+    type('标题', '手机上写的')
+    await pass(60_000)
+    expect(screen.getByRole('alert')).toHaveTextContent('这篇草稿已经删除')
+    expect(readBackup(ID)).toMatchObject({ title: '手机上写的' })
+    expect(api.create).not.toHaveBeenCalled()
+
+    api.create.mockResolvedValueOnce(failed({ kind: 'network' }))
+    click('另存为新草稿')
+    await pass(0)
+    expect(
+      screen.getByText('保存失败：网络断开了。内容还在，联网后点“另存为新草稿”。'),
+    ).toBeVisible()
+    expect(readBackup(ID)).toMatchObject({ title: '手机上写的' })
+    expect(address()).toBe(`/write/edit?id=${ID}`)
+    click('另存为新草稿')
+    await pass(0)
+
+    const id = new URLSearchParams(window.location.search).get('id')!
+    expect(id).not.toBe(ID)
+    expect(address()).toBe(`/write/edit?id=${id}`)
+    expect(api.create).toHaveBeenLastCalledWith(
+      id,
+      expect.objectContaining({ title: '手机上写的' }),
+    )
+    expect(status()).toHaveTextContent('已保存')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('丢弃 / 删掉本机备份，回到列表，不再问', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'not_found' }))
+    await open(ID)
+    type('标题', '手机上写的')
+    await pass(3000)
+    expect(asked()).toBe(true)
+    const replace = watchLeaving()
+    click('丢弃本机内容')
+
+    expect(replace.mock.calls).toEqual([['/write']])
+    expect(localStorage.length).toBe(0)
+    expect(asked()).toBe(false)
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('关掉页面后再打开 / 仍显示备份内容与两个选项，不自动重建', async () => {
+    writeBackup(ID, backup())
+    await open(ID)
+    await pass(60_000)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('这篇草稿已经删除')
+    expect(field('标题')).toHaveValue('没保存的标题')
+    expect(screen.queryByText('文章不存在')).toBeNull()
+    expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
+    expect(api.create).not.toHaveBeenCalled()
+    expect(readBackup(ID)).toEqual(backup())
+
+    click('另存为新草稿')
+    await pass(0)
+    expect(api.create).toHaveBeenCalledTimes(1)
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('正在编辑的草稿已被删除 / 从没改动过、发布时才得知：内容也备份下来', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.publish.mockResolvedValue(failed({ kind: 'not_found' }))
+    await open(ID)
+    click('发布')
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '发布' }))
+    await pass(1000)
+
+    expect(readBackup(ID)).toMatchObject({ title: '示例', baseVersion: 1 })
   })
 })

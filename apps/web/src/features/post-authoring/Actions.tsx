@@ -1,7 +1,13 @@
 import { useId, useState } from 'react'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
-import { discardConfirm, publishConfirm, unpublishConfirm, type ConfirmText } from './confirmText'
+import {
+  deleteConfirm,
+  discardConfirm,
+  publishConfirm,
+  unpublishConfirm,
+  type ConfirmText,
+} from './confirmText'
 import {
   actionErrors,
   BLANK,
@@ -21,12 +27,25 @@ type Props = {
   blocked: boolean
   backupFailed: boolean
   authUrl: string
+  /** The draft is gone from the server, as the author wanted. */
+  onDeleted(): void
 }
 
+type Kind = ActionKind | 'remove'
+
+const TONES = {
+  publish: 'primary',
+  unpublish: 'plain',
+  discard: 'plain',
+  remove: 'danger',
+} as const
+
 /** What can be done with the post in its present status, and why the last attempt failed. */
-export default function Actions({ controller, state, blocked, backupFailed, authUrl }: Props) {
-  const { post, fields, dirty, failure, refreshed, action } = state
-  const [question, setQuestion] = useState<{ kind: ActionKind; text: ConfirmText } | null>(null)
+export default function Actions(props: Props) {
+  const { controller, state, backupFailed, authUrl, onDeleted } = props
+  const { post, fields, dirty, failure, refreshed, action, gone } = state
+  const blocked = props.blocked || gone
+  const [question, setQuestion] = useState<{ kind: Kind; text: ConfirmText } | null>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [refusedBlank, setRefusedBlank] = useState(false)
@@ -35,12 +54,17 @@ export default function Actions({ controller, state, blocked, backupFailed, auth
   const status = post?.status ?? 'draft'
   const saveLabel = status === 'draft' ? '保存草稿' : '保存修改'
   const publishLabel = status === 'published' ? '更新' : '发布'
-  const labels = { publish: publishLabel, unpublish: '下线', discard: '放弃修改' }
+  const labels = {
+    publish: publishLabel,
+    unpublish: '下线',
+    discard: '放弃修改',
+    remove: '删除草稿',
+  }
   const blank = !post && same(fields, BLANK)
   const unchanged = status !== 'draft' && !post?.hasUnpublishedChanges && !dirty
   const save = () => void controller.flush()
 
-  function ask(kind: ActionKind) {
+  function ask(kind: Kind) {
     if (blank) {
       setRefusedBlank(true)
       return
@@ -49,15 +73,22 @@ export default function Actions({ controller, state, blocked, backupFailed, auth
       publish: () => publishConfirm(post, fields),
       unpublish: unpublishConfirm,
       discard: discardConfirm,
+      remove: () => deleteConfirm(fields.title),
     }
     // Kept as asked: the answer may change the post before the dialog is gone.
     setQuestion({ kind, text: texts[kind]() })
     setOpen(true)
   }
 
-  async function agree(kind: ActionKind) {
+  async function agree(kind: Kind) {
     setBusy(true)
-    await controller.act(kind)
+    if (kind === 'remove') {
+      const { ok } = await controller.remove()
+      // The dialog stays until the page is left, so that nothing more is typed.
+      if (ok) return onDeleted()
+    } else {
+      await controller.act(kind)
+    }
     setBusy(false)
     setOpen(false)
   }
@@ -68,20 +99,22 @@ export default function Actions({ controller, state, blocked, backupFailed, auth
     'aria-describedby': unchanged ? reasonId : undefined,
   }
 
+  const notice = action && (
+    <ActionNotice
+      action={action}
+      state={state}
+      button={labels[action.kind]}
+      authUrl={authUrl}
+      onRetry={() => ask(action.kind)}
+    />
+  )
+
   return (
     <div className={`${styles.card} ${styles.actions}`}>
-      {failure && (
+      {failure && !gone && (
         <SaveFailure failure={failure} button={saveLabel} authUrl={authUrl} onRetry={save} />
       )}
-      {action && (
-        <ActionNotice
-          action={action}
-          state={state}
-          button={labels[action.kind]}
-          authUrl={authUrl}
-          onRetry={() => ask(action.kind)}
-        />
-      )}
+      {action?.kind !== 'remove' && notice}
       {refreshed && <Notice>内容已在别处改过，请确认后再操作。</Notice>}
       {refusedBlank && blank && <Notice>先写点内容再发布</Notice>}
       <button
@@ -128,12 +161,23 @@ export default function Actions({ controller, state, blocked, backupFailed, auth
         </p>
         {backupFailed && <p className={`${styles.hint} ${styles.changed}`}>本机备份不可用</p>}
       </div>
+      {action?.kind === 'remove' && notice}
+      {post?.status === 'draft' && (
+        <button
+          type="button"
+          className={`${styles.button} ${styles.danger}`}
+          disabled={blocked}
+          onClick={() => ask('remove')}
+        >
+          删除草稿
+        </button>
+      )}
       {question && (
         <ConfirmDialog
           {...question.text}
           open={open}
           busy={busy}
-          tone={question.kind === 'publish' ? 'primary' : 'plain'}
+          tone={TONES[question.kind]}
           onConfirm={() => void agree(question.kind)}
           onCancel={() => setOpen(false)}
         />
@@ -162,7 +206,9 @@ function ActionNotice({ action, state, button, authUrl, onRetry }: NoticeProps) 
   if (unsure) {
     return (
       <>
-        <Notice>没确认成功，请重试。</Notice>
+        <Notice>
+          {action.kind === 'remove' ? '没确认删掉，请重试。' : '没确认成功，请重试。'}
+        </Notice>
         {isIdentityFailure(failure) && (
           <AuthNotice failure={failure} authUrl={authUrl} onRetry={onRetry} />
         )}

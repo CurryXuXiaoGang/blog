@@ -8,17 +8,19 @@ import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { clearBackup, keepBackup, readBackup, type Backup } from './backup'
 import ConflictPanel from './ConflictPanel'
+import DeletedPanel from './DeletedPanel'
 import Field from './Field'
 import { installLeaveGuard } from './leaveGuard'
 import {
   actionErrors,
   BLANK,
   createSaveController,
+  isDeleted,
   same,
   type SaveController,
   type SaveState,
 } from './saveController'
-import SaveStatus from './SaveStatus'
+import SaveStatus, { SaveFailure } from './SaveStatus'
 import styles from './write.module.css'
 
 type View =
@@ -30,6 +32,8 @@ type View =
       state: SaveState
       /** Unsaved content from before; until the author chooses, nothing can be changed. */
       found?: FoundBackup
+      /** Goes back to the list with nothing kept, once the draft is deleted or given up. */
+      leave(): void
     }
 
 type FoundBackup = { changedAt: string; restore(): void; discard(): void }
@@ -62,16 +66,23 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     // Shown only past one second (design.md §6).
     const timer = setTimeout(() => setSlow(true), 1001)
 
-    function edit(postId: string, post: AdminPost | null, backup: Backup | null = null) {
+    function edit(
+      postId: string,
+      post: AdminPost | null,
+      backup: Backup | null = null,
+      gone = false,
+    ) {
       let marked = !post
       let touched = false
       const opened = createSaveController({
         api,
         id: postId,
         post,
+        gone,
         newId: () => crypto.randomUUID(),
         onIdChange(_, newId) {
           postId = newId
+          marked = true
           setAddress(newId, true)
           keeper.move(newId)
         },
@@ -82,9 +93,14 @@ export default function Editor({ authUrl }: { authUrl: string }) {
             setAddress(postId, false)
           }
           keeper.changed()
-          setView({ kind: 'editing', controller: opened, state })
+          setView({ kind: 'editing', controller: opened, state, leave })
         },
       })
+      function leave() {
+        // With nothing unsaved any more, this removes the backup and writes no other.
+        keeper.changed()
+        window.location.replace('/write')
+      }
       const keeper = keepBackup({
         id: postId,
         read: () => opened.state,
@@ -96,6 +112,12 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         keeper.close()
         opened.dispose()
       }
+      if (gone && backup) {
+        // Not a choice to make: there is nothing else to show.
+        keeper.adopt(backup)
+        opened.restore(backup)
+        return { untouched: () => false }
+      }
       const found = backup && {
         changedAt: backup.changedAt,
         restore() {
@@ -104,13 +126,14 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         },
         discard() {
           clearBackup(postId)
-          setView({ kind: 'editing', controller: opened, state: opened.state })
+          setView({ kind: 'editing', controller: opened, state: opened.state, leave })
         },
       }
       setView({
         kind: 'editing',
         controller: opened,
         state: opened.state,
+        leave,
         ...(found ? { found } : {}),
       })
       return { untouched: () => !touched }
@@ -151,6 +174,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         edit(id, result.data, unsaved(id, result.data))
       } else if (isNew && result.failure.kind === 'not_found') {
         edit(id, null, unsaved(id, null))
+      } else if (result.failure.kind === 'not_found' && readBackup(id)) {
+        edit(id, null, readBackup(id), true)
       } else {
         setView({ kind: 'failed', failure: result.failure })
       }
@@ -171,12 +196,13 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   }, [])
 
   if (view.kind === 'editing') {
-    const { controller, state, found } = view
+    const { controller, state, found, leave } = view
     return (
       <EditForm
         controller={controller}
         state={state}
         found={found}
+        leave={leave}
         backupFailed={backupFailed}
         authUrl={authUrl}
       />
@@ -225,21 +251,24 @@ type FormProps = {
   controller: SaveController
   state: SaveState
   found: FoundBackup | undefined
+  leave(): void
   backupFailed: boolean
   authUrl: string
 }
 
-function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps) {
-  const { fields, dirty, failure, post, conflict } = state
+function EditForm({ controller, state, found, leave, backupFailed, authUrl }: FormProps) {
+  const { fields, dirty, failure, post, conflict, gone } = state
   const published = post?.status === 'published'
   const errors = [...(failure?.kind === 'validation' ? failure.errors : []), ...actionErrors(state)]
   const slug = fields.slug.trim()
   const moving = published && slug && post.publicSlug && slug !== post.publicSlug
 
+  const saveAsNew = () => void controller.saveAsNew()
+
   const input = (name: keyof PostFields) => ({
     value: fields[name],
     error: errors.find(({ field }) => field === name)?.message,
-    readOnly: found !== undefined,
+    readOnly: found !== undefined || state.deleting,
     // The controller's fields, not those of this render: two events can come before the next one.
     onEdit: (value: string) => controller.edit({ ...controller.state.fields, [name]: value }),
     onComposing: controller.setComposing,
@@ -265,6 +294,25 @@ function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps
               丢弃
             </button>
           </div>
+        </div>
+      )}
+      {gone && (
+        <DeletedPanel
+          onSaveAsNew={saveAsNew}
+          onAbandon={() => {
+            controller.abandon()
+            leave()
+          }}
+        />
+      )}
+      {gone && failure && !isDeleted(failure) && (
+        <div className={styles.recreating}>
+          <SaveFailure
+            failure={failure}
+            button="另存为新草稿"
+            authUrl={authUrl}
+            onRetry={saveAsNew}
+          />
         </div>
       )}
       {conflict && (
@@ -303,6 +351,7 @@ function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps
           blocked={found !== undefined}
           backupFailed={backupFailed}
           authUrl={authUrl}
+          onDeleted={leave}
         />
       </div>
     </div>
