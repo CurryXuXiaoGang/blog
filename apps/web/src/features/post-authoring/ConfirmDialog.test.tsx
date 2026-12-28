@@ -66,6 +66,18 @@ describe('发布与更新的确认', () => {
     expect(onCancel).not.toHaveBeenCalled()
   })
 
+  it('发布与更新的确认 / 请求中按 Esc 连按键本身也拦下，结束后不再拦', () => {
+    // A browser closes the dialog on a second Esc without asking; only the key can be refused.
+    const press = () => fireEvent.keyDown(document.body, { key: 'Escape' })
+    const { update } = show({ busy: true })
+    expect([press(), press()]).toEqual([false, false])
+    expect(fireEvent.keyDown(document.body, { key: 'Tab' })).toBe(true)
+
+    update({ busy: false })
+
+    expect(press()).toBe(true)
+  })
+
   it('发布与更新的确认 / 关上后不再打开着', () => {
     const { update } = show()
     update({ open: false })

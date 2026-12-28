@@ -162,6 +162,27 @@ test.describe('发布与更新的确认', () => {
     expect(await response.text()).toContain('示例')
   })
 
+  test('请求进行中连按两次 Esc：确认框关不掉', async ({ page }) => {
+    await draft(page)
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await intercept(page, 'publish', async (route) => {
+      await held
+      await route.continue()
+    })
+    await button(page, '发布').click()
+    await answer(page, '发布').click()
+    await expect(answer(page, '发布')).toBeDisabled()
+
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(question(page)).toBeVisible()
+
+    release()
+    await expect(question(page)).toHaveCount(0)
+    await expect(page.locator('main')).toContainText(PUBLISHED)
+  })
+
   test('更新并改地址', async ({ page, request }) => {
     await published(page, { slug: 'a' })
     await fill(page, { slug: 'b' })

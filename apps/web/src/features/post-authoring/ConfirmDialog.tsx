@@ -31,6 +31,16 @@ export default function ConfirmDialog(props: Props) {
     return () => dialog.close()
   }, [open])
 
+  // A second Esc closes a modal dialog without asking, so the key itself is refused while busy.
+  useEffect(() => {
+    if (!open || !busy) return
+    const refuse = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') event.preventDefault()
+    }
+    window.addEventListener('keydown', refuse)
+    return () => window.removeEventListener('keydown', refuse)
+  }, [open, busy])
+
   const dismiss = () => {
     if (open && !busy) onCancel()
   }
@@ -44,7 +54,7 @@ export default function ConfirmDialog(props: Props) {
         event.preventDefault()
         dismiss()
       }}
-      // A second Esc closes it whatever the page says.
+      // Should it close all the same, the answer is no.
       onClose={() => {
         if (!ref.current?.open) dismiss()
       }}
