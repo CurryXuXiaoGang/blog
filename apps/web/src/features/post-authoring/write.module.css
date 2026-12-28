@@ -71,6 +71,31 @@
   border-radius: var(--radius-md);
 }
 
+/* Changed in two places: for each field that differs, both contents. */
+.differing {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: round(calc(var(--leading-body) * 1em), 1px);
+}
+
+.versions {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.version {
+  min-height: var(--control-height);
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--fg);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  white-space: pre-wrap;
+}
+
 .list {
   list-style: none;
   margin: 0;

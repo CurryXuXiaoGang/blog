@@ -6,6 +6,7 @@ import type { AdminPost } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { clearBackup, keepBackup, readBackup, type Backup } from './backup'
+import ConflictPanel from './ConflictPanel'
 import Field from './Field'
 import { installLeaveGuard } from './leaveGuard'
 import {
@@ -227,7 +228,7 @@ type FormProps = {
 }
 
 function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps) {
-  const { fields, failure, post } = state
+  const { fields, failure, post, conflict, refreshed } = state
   const status = post?.status ?? 'draft'
   const saveLabel = status === 'draft' ? '保存草稿' : '保存修改'
   const errors = failure?.kind === 'validation' ? failure.errors : []
@@ -264,6 +265,14 @@ function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps
           </div>
         </div>
       )}
+      {conflict && (
+        <ConflictPanel
+          mine={fields}
+          theirs={conflict.theirs}
+          onMine={() => void controller.resolveMine()}
+          onTheirs={controller.resolveTheirs}
+        />
+      )}
       <div className={styles.edit}>
         <div className={styles.fields}>
           <Field label="标题" kind="title" limit={120} {...input('title')} />
@@ -280,6 +289,11 @@ function EditForm({ controller, state, found, backupFailed, authUrl }: FormProps
         <div className={`${styles.card} ${styles.actions}`}>
           {failure && (
             <SaveFailure failure={failure} saveLabel={saveLabel} authUrl={authUrl} onRetry={save} />
+          )}
+          {refreshed && (
+            <div role="alert" className={styles.failure}>
+              <p className={styles.text}>内容已在别处改过，请确认后再操作。</p>
+            </div>
           )}
           <button
             type="button"

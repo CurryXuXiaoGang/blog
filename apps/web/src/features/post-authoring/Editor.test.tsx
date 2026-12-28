@@ -471,6 +471,10 @@ function backup(over: Partial<Backup> = {}): Backup {
   }
 }
 
+/** As stored: readBackup leaves out what it does not know. */
+const keptKeys = () =>
+  Object.keys(JSON.parse(localStorage.getItem(`cx-write:backup:${ID}`)!) as Record<string, unknown>)
+
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
 
 describe('未保存内容的本机备份', () => {
@@ -616,6 +620,123 @@ describe('未保存内容的本机备份', () => {
     expect(id).not.toBe(ID)
     expect(readBackup(id)).toMatchObject({ title: '甲', baseVersion: null })
     expect(readBackup(ID)).toBeNull()
+  })
+})
+
+describe('两处修改的冲突处理', () => {
+  const CONFLICT = failed({
+    kind: 'conflict',
+    version: 2,
+    savedAt: '2026-12-27T14:00:00Z',
+    status: 'draft',
+  })
+
+  /** Another device saved 甲; this one then tries to save 乙. */
+  async function meet() {
+    api.get
+      .mockResolvedValueOnce(found(post()))
+      .mockResolvedValue(found(post({ title: '甲', version: 2 })))
+    api.save.mockResolvedValueOnce(CONFLICT)
+    await open(ID)
+    type('标题', '乙')
+    await pass(3000)
+  }
+
+  it('手机与电脑先后保存 / 显示两份内容与两个选项，按钮附近写原因，备份留着', async () => {
+    await meet()
+
+    expect(screen.getByRole('alert')).toHaveTextContent('内容已在别处改过')
+    expect(screen.getAllByRole('definition').map((text) => text.textContent)).toEqual(['甲', '乙'])
+    expect(field('标题')).toHaveValue('乙')
+    expect(status()).toHaveTextContent('保存失败')
+    const actions = screen.getByRole('button', { name: '保存草稿' }).parentElement!
+    expect(actions).toHaveTextContent(
+      '保存失败：内容已在别处改过。请选“用本机内容覆盖”或“改用别处的版本”。',
+    )
+    const kept = readBackup(ID)!
+    expect(kept).toMatchObject({ title: '乙', baseVersion: 1 })
+    expect(keptKeys().sort()).toEqual([
+      'baseVersion',
+      'bodyMarkdown',
+      'changedAt',
+      'slug',
+      'summary',
+      'title',
+    ])
+  })
+
+  it('选择用本机内容 / 覆盖后显示已保存，面板与备份都没了', async () => {
+    await meet()
+    click('用本机内容覆盖')
+    await pass(0)
+
+    expect(api.save).toHaveBeenLastCalledWith(ID, 2, expect.objectContaining({ title: '乙' }))
+    expect(status()).toHaveTextContent('已保存')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: '用本机内容覆盖' })).toBeNull()
+    expect(localStorage.length).toBe(0)
+  })
+
+  it('改用别处的版本 / 输入框换成别处的，备份删掉', async () => {
+    await meet()
+    click('改用别处的版本')
+    await pass(60_000)
+
+    expect(field('标题')).toHaveValue('甲')
+    expect(status()).toHaveTextContent('已保存')
+    expect(screen.queryByRole('button', { name: '改用别处的版本' })).toBeNull()
+    expect(localStorage.length).toBe(0)
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['用本机内容覆盖', '改用别处的版本'])(
+    '两处修改的冲突处理 / 另一个标签页写的备份留着：%s',
+    async (choice) => {
+      await meet()
+      const other = backup({ title: '另一页写的' })
+      writeBackup(ID, other)
+      click(choice)
+      await pass(60_000)
+
+      expect(readBackup(ID)).toEqual(other)
+    },
+  )
+
+  it('两处修改的冲突处理 / 本机没有未保存内容：只刷新，说明要再确认', async () => {
+    api.get
+      .mockResolvedValueOnce(found(post()))
+      .mockResolvedValue(found(post({ title: '甲', version: 2 })))
+    let answer!: (value: unknown) => void
+    api.save.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    await open(ID)
+    type('标题', '乙')
+    await pass(3000)
+    type('标题', '示例')
+    answer(CONFLICT)
+    await pass(0)
+
+    expect(field('标题')).toHaveValue('甲')
+    expect(status()).toHaveTextContent('已保存')
+    const actions = screen.getByRole('button', { name: '保存草稿' }).parentElement!
+    expect(within(actions).getByRole('alert')).toHaveTextContent('内容已在别处改过，请确认后再操作')
+    expect(screen.queryByRole('button', { name: '用本机内容覆盖' })).toBeNull()
+
+    type('标题', '甲乙')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('保存没收到回音 / 没得到响应的那份不写进备份', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValueOnce(failed({ kind: 'network' }))
+    await open(ID)
+    type('标题', '甲')
+    await pass(3000)
+    type('标题', '甲乙')
+    await pass(1000)
+
+    const kept = readBackup(ID)!
+    expect(kept).toMatchObject({ title: '甲乙', baseVersion: 1 })
+    expect(keptKeys()).toHaveLength(6)
   })
 })
 

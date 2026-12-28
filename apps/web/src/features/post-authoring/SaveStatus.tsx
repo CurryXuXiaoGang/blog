@@ -38,7 +38,7 @@ function reason(failure: AdminFailure, saveLabel: string): string {
     case 'too_large':
       return `内容太多，存不下。删掉一些后点“${saveLabel}”。`
     case 'conflict':
-      return '内容已在别处改过。这里的内容还在，请先复制下来，再重新打开这篇文章。'
+      return '内容已在别处改过。请选“用本机内容覆盖”或“改用别处的版本”。'
     case 'not_found':
     case 'deleted':
       return '这篇草稿已经删除。这里的内容还在，请先复制下来。'
@@ -66,7 +66,8 @@ export function SaveFailure({ failure, saveLabel, authUrl, onRetry }: FailurePro
     )
   }
   return (
-    <div role="alert" className={styles.failure}>
+    // A conflict is announced by its panel.
+    <div role={failure.kind === 'conflict' ? undefined : 'alert'} className={styles.failure}>
       <p className={styles.text}>保存失败：{reason(failure, saveLabel)}</p>
       {failure.kind === 'validation' && failure.errors.length > 0 && (
         <ul className={styles.reasons}>

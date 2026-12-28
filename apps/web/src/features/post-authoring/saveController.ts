@@ -21,12 +21,14 @@ export type SaveState = {
   /** The version the inputs grew from; null while the post is not known to be created. */
   baseVersion: number | null
   failure?: AdminFailure
-  /** Set when creating found the post already there and changed since. */
+  /** Set when the post was changed elsewhere; nothing is saved until the author has chosen. */
   conflict?: { theirs: AdminPost }
+  /** The inputs now hold a version changed elsewhere; there was nothing unsaved to choose about. */
+  refreshed?: boolean
 }
 
 type Options = {
-  api: Pick<AdminApi, 'create' | 'save'>
+  api: Pick<AdminApi, 'create' | 'save' | 'get'>
   id: string
   post: AdminPost | null
   newId: () => string
@@ -43,12 +45,15 @@ export type SaveController = {
   restore(data: Backup): void
   /** Saves now; true once the server has what the inputs held. */
   flush(): Promise<boolean>
+  /** In a conflict: saves what is here over the version changed elsewhere. */
+  resolveMine(): Promise<boolean>
+  /** In a conflict: puts the version changed elsewhere into the inputs. */
+  resolveTheirs(): void
   dispose(): void
 }
 
 /** Failures that trying again by itself cannot mend: only the author's click does. */
 const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
-  'conflict',
   'login_required',
   'mfa_required',
   'not_author',
@@ -71,14 +76,23 @@ export const same = (a: PostFields, b: PostFields) =>
   a.slug === b.slug &&
   a.bodyMarkdown === b.bodyMarkdown
 
+/** Whether the write may have been done all the same. */
+const unknownOutcome = (failure: AdminFailure) =>
+  failure.kind === 'network' || (failure.kind === 'server' && failure.status >= 500)
+
 export function createSaveController(options: Options): SaveController {
   const { api, newId, onIdChange, onChange } = options
   let { id, post } = options
   let fields = post ? pick(post) : BLANK
-  /** What the server holds; null while a save without an answer leaves that open. */
+  /** What the server holds; null while a write without an answer leaves that open. */
   let stored: PostFields | null = fields
   let failure: AdminFailure | undefined
   let conflict: SaveState['conflict']
+  let refreshed = false
+  /** The save that got no answer, to be recognised on the server before the next one (design D22). */
+  let unanswered: { fields: PostFields; version: number } | null = null
+  /** Changed elsewhere, but what is there could not be read yet: read before writing anything. */
+  let behind = false
   /** Sent with the next save. Restored content keeps the version it grew from, older or not. */
   let baseVersion = post?.version ?? null
 
@@ -96,7 +110,8 @@ export function createSaveController(options: Options): SaveController {
   /** The network came back during the write, too late for that write. */
   let cameOnline = false
 
-  const stopped = () => failure !== undefined && STOPS_AUTOSAVE.has(failure.kind)
+  const stopped = () =>
+    conflict !== undefined || (failure !== undefined && STOPS_AUTOSAVE.has(failure.kind))
 
   // A post not created yet is compared with a blank one, so an empty one is never created.
   // Content on its way replaces what is stored, so going back to the latter is a change too.
@@ -107,7 +122,7 @@ export function createSaveController(options: Options): SaveController {
     const dirty = isDirty()
     const settled = dirty || !post ? 'unsaved' : 'saved'
     const phase = writing ? 'saving' : failure ? 'failed' : settled
-    return { phase, dirty, post, fields, baseVersion, failure, conflict }
+    return { phase, dirty, post, fields, baseVersion, failure, conflict, refreshed }
   }
 
   function emit() {
@@ -133,48 +148,121 @@ export function createSaveController(options: Options): SaveController {
     baseVersion = answer.version
   }
 
-  /** The post turned out to exist, changed since: the author has to choose (design D8). */
-  function clash(theirs: AdminPost): AdminFailure {
-    conflict = { theirs }
+  /**
+   * The post was changed elsewhere. The author has to choose (design D8), unless both sides hold
+   * the same, or nothing here is unsaved: then the inputs only follow.
+   */
+  function clash(theirs: AdminPost): AdminFailure | undefined {
+    unanswered = null
+    behind = false
+    if (same(theirs, fields)) {
+      accept(theirs)
+      return undefined
+    }
     const { version, savedAt, status } = theirs
-    return { kind: 'conflict', version, savedAt, status }
+    const failure: AdminFailure = { kind: 'conflict', version, savedAt, status }
+    if (!stored || !same(fields, stored)) conflict = { theirs }
+    // An input method at work must not have the text changed under it.
+    else if (composing) behind = true
+    else {
+      accept(theirs)
+      fields = pick(theirs)
+      refreshed = true
+    }
+    return failure
   }
 
-  /** Sends exactly `sent`: by the second request the inputs may hold a half-composed word. */
-  async function write(sent: PostFields): Promise<AdminFailure | undefined> {
-    let renamed = false
-    while (!post) {
+  /** Creates the post. Undefined with `post` set and other content than `sent`: save that next. */
+  async function add(sent: PostFields): Promise<AdminFailure | undefined> {
+    if (same(sent, BLANK)) {
+      // Emptied after a creation without an answer. Whether there is a post to empty has to be
+      // read: creating it again could make an empty one.
+      const latest = await api.get(id)
+      if (latest.ok) {
+        if (latest.data.version > 1) return clash(latest.data)
+        accept(latest.data)
+      } else if (latest.failure.kind === 'not_found') stored = BLANK
+      else return latest.failure
+      return undefined
+    }
+    for (let renamed = false; ; renamed = true) {
       const result = await api.create(id, sent)
       if (result.ok) {
         const answer: AdminPost = result.data
+        // With version 1 an earlier attempt got through; what is here now goes on top.
         if (!same(answer, sent) && answer.version > 1) return clash(answer)
         accept(answer)
-        if (same(answer, sent)) return undefined
-        // An earlier attempt got through with older content; what is here now goes on top.
-        break
+        return undefined
       }
+      if (unknownOutcome(result.failure)) stored = null
       if (result.failure.kind !== 'id_in_use' || renamed || disposed) return result.failure
-      renamed = true
       const oldId = id
       id = newId()
       onIdChange(oldId, id)
     }
-    const result = await api.save(id, baseVersion!, sent)
+  }
+
+  /** Sends exactly `sent`: by the second request the inputs may hold a half-composed word. */
+  async function write(sent: PostFields): Promise<AdminFailure | undefined> {
+    if (!post) {
+      const failure = await add(sent)
+      if (failure || !post || same(post, sent)) return failure
+    } else if (unanswered || behind) {
+      const latest = await api.get(id)
+      if (!latest.ok) return latest.failure
+      if (unanswered && same(latest.data, unanswered.fields)) {
+        accept(latest.data)
+      } else if (latest.data.version === unanswered?.version) {
+        // Not there, but it may still arrive, so what is stored stays open.
+        post = latest.data
+      } else {
+        return clash(latest.data)
+      }
+      if (stored && same(stored, sent)) {
+        unanswered = null
+        return undefined
+      }
+    }
+
+    let result = await api.save(id, baseVersion!, sent)
+    if (!result.ok && result.failure.kind === 'conflict' && unanswered) {
+      // It arrived late, after the reading above. Compared only this once more.
+      const latest = await api.get(id)
+      if (!latest.ok) return latest.failure
+      if (!same(latest.data, unanswered.fields)) return clash(latest.data)
+      unanswered = null
+      accept(latest.data)
+      if (same(latest.data, sent)) return undefined
+      result = await api.save(id, latest.data.version, sent)
+    }
     if (result.ok) {
+      unanswered = null
       accept(result.data)
       return undefined
     }
     const { failure } = result
-    if (failure.kind === 'network' || (failure.kind === 'server' && failure.status >= 500)) {
+    if (unknownOutcome(failure)) {
       stored = null
+      unanswered = { fields: sent, version: baseVersion! }
+    } else if (failure.kind === 'conflict') {
+      behind = true
+      const latest = await api.get(id)
+      return latest.ok ? clash(latest.data) : latest.failure
     }
     return failure
+  }
+
+  /** Ends a conflict: from here on the inputs count as grown from that version. */
+  function settle(theirs: AdminPost) {
+    conflict = undefined
+    failure = undefined
+    accept(theirs)
   }
 
   async function saveNow(): Promise<boolean> {
     const { byHand, done } = waiting!
     waiting = null
-    if (disposed || failure?.kind === 'conflict' || (stopped() && !byHand)) return false
+    if (disposed || conflict || (stopped() && !byHand)) return false
     if (composing) {
       overdue = { byHand: byHand || overdue?.byHand === true }
       return false
@@ -182,12 +270,13 @@ export function createSaveController(options: Options): SaveController {
     clearTimers()
     if (!isDirty()) return post !== null
     failure = undefined
+    refreshed = false
     writing = { fields, done }
     cameOnline = false
     emit()
     failure = await write(fields)
     writing = null
-    const saved = !failure
+    const saved = !failure && post !== null
     // What was refused may be gone from the inputs by now.
     if (!isDirty() && !stopped()) failure = undefined
     emit()
@@ -218,7 +307,9 @@ export function createSaveController(options: Options): SaveController {
   }
 
   function retryOnline() {
-    if (failure?.kind === 'network' || failure?.kind === 'auth_unavailable') autosave()
+    const kind = failure?.kind
+    const unread = kind === 'server' && (unanswered !== null || behind)
+    if (kind === 'network' || kind === 'auth_unavailable' || unread) autosave()
   }
 
   function online() {
@@ -240,7 +331,11 @@ export function createSaveController(options: Options): SaveController {
     edit(next) {
       if (same(next, fields)) return
       fields = next
+      refreshed = false
+      if (conflict && same(fields, conflict.theirs)) settle(conflict.theirs)
       if (!isDirty() && !stopped()) failure = undefined
+      // Restored content may have come with an older version; what is here now did not.
+      if (post && !isDirty() && !conflict) baseVersion = post.version
       schedule()
       emit()
     },
@@ -269,6 +364,20 @@ export function createSaveController(options: Options): SaveController {
       emit()
     },
     flush: () => request(true),
+    async resolveMine() {
+      if (!conflict) return false
+      settle(conflict.theirs)
+      emit()
+      return request(true)
+    },
+    resolveTheirs() {
+      if (!conflict) return
+      const { theirs } = conflict
+      settle(theirs)
+      fields = pick(theirs)
+      clearTimers()
+      emit()
+    },
     dispose() {
       disposed = true
       clearTimers()
