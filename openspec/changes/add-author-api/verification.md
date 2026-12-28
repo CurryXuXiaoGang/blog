@@ -319,6 +319,8 @@ owner 在**合并前**从本分支运行 `deploy/deploy.sh infra`（D20）。「
 | `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` | 退出 0，一次通过：pytest 372、vitest 175、部署脚本 123 / 0；actionlint 未安装跳过 |
 | `lockf -k -t 3600 /tmp/curryxu-full-check.lock make e2e` | 退出 0，一次通过：140 passed、4 skipped |
 
+派单 worker 补记：第一次开验证会话时根目录错开在主检出（终端的默认目录），约 70 秒后发现并停掉，没有写任何文件；它停掉前约 9 秒在本 worktree 发起过一次 `make check`，随会话一起中断，没有结果，停掉后没有查到它留下的进程、容器或网络。上表是重开后的会话的结果。
+
 两次全量没有失败。结束时负载一度到 157（8 核，进程靠前的是本机安全软件扫描）。第 10 项里那次 e2e 子集失败是变异造成的预期结果；其中后端与部署脚本的变异测试（含两次全套）直接运行、没有加锁，当时没有别的重任务由本会话在跑。
 
 `main..HEAD` 的作者与提交者邮箱全是 noreply（唯一非 `users.noreply` 的是 `ec265ae` 合并提交的 GitHub `noreply@github.com`）。
