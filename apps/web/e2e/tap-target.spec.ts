@@ -51,6 +51,26 @@ async function expectTapTarget(page: Page, link: Locator): Promise<void> {
   expect.soft(height, `「${name}」点击范围高度`).toBeGreaterThanOrEqual(MIN_HIT_SIZE)
 }
 
+/** The ::after rectangle that receives taps, centred on the link's box. */
+async function tapRectOf(link: Locator) {
+  return link.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const after = getComputedStyle(el, '::after')
+    const width = parseFloat(after.width)
+    const height = parseFloat(after.height)
+    const left = box.left + box.width / 2 - width / 2
+    const top = box.top + box.height / 2 - height / 2
+    return { left, top, right: left + width, bottom: top + height }
+  })
+}
+
+// Why: hit testing only covers each link's central 44×44, so it misses overlaps further out.
+async function expectNoOverlap(first: Locator, second: Locator): Promise<void> {
+  const [a, b] = await Promise.all([tapRectOf(first), tapRectOf(second)])
+  const overlaps = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  expect(overlaps, `两个点击范围重叠:${JSON.stringify([a, b])}`).toBe(false)
+}
+
 for (const viewport of [
   { width: 390, height: 844 },
   { width: 320, height: 640 },
@@ -60,6 +80,7 @@ for (const viewport of [
     await page.setViewportSize(viewport)
     await page.goto('/')
     for (const name of ['首页', '账号']) await expectTapTarget(page, headerLink(page, name))
+    await expectNoOverlap(headerLink(page, '首页'), headerLink(page, '账号'))
   })
 }
 
@@ -103,6 +124,7 @@ for (const viewport of [
     await page.setViewportSize(viewport)
     await page.goto('/')
     for (const name of FOOTER_NAMES) await expectTapTarget(page, footerLink(page, name))
+    await expectNoOverlap(footerLink(page, FOOTER_NAMES[0]), footerLink(page, FOOTER_NAMES[1]))
   })
 }
 
@@ -117,6 +139,7 @@ test('页脚链接换行时范围不重叠', async ({ page }) => {
   )
   expect(privacy.y, '两个链接没有换行').not.toBe(terms.y)
   for (const name of FOOTER_NAMES) await expectTapTarget(page, footerLink(page, name))
+  await expectNoOverlap(footerLink(page, FOOTER_NAMES[0]), footerLink(page, FOOTER_NAMES[1]))
   const { scrollWidth, clientWidth } = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
