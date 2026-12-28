@@ -375,3 +375,30 @@ test('代码高亮与复制 / 代码块开头的空行不丢，页面接管时�
   }
   expect(errors).toEqual([])
 })
+
+test('文章页内容 / 正文带控制字符时原样显示，页面接管时不报错', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  // Every C0 and C1 control the API accepts, tab and line breaks aside.
+  const controls = String.fromCharCode(
+    ...Array.from({ length: 0x9f }, (_, i) => i + 1).filter(
+      (code) => ![9, 10, 13].includes(code) && (code < 0x20 || code >= 0x7f),
+    ),
+  )
+  // A carriage return on its own: the server HTML reads it as a line break, React's tree does not.
+  await open(
+    page,
+    `## 甲${controls}\n\n乙${controls}丙\n\n丁\r戊\n\n\`\`\`js\n${controls}\n\`\`\`\n\n\`\`\`\na\rb\n\`\`\``,
+  )
+
+  const text = (el: Element) => el.textContent
+  expect(await postBody(page).locator('p').first().evaluate(text)).toBe(`乙${controls}丙`)
+  expect(await postBody(page).locator('pre').first().evaluate(text)).toBe(`${controls}\n`)
+  await copy(page).first().click()
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(controls)
+  expect(errors).toEqual([])
+})
