@@ -128,6 +128,7 @@ async function conflict(page: Page, browser: Browser) {
   await other.goto(page.url())
   await expect(field(other, '摘要')).toBeEditable()
   await field(other, '摘要').fill('示例：电脑上写的摘要。')
+  await body(other).fill(`${await body(other).inputValue()}\n\n电脑上加的一段。`)
   await button(other, '保存草稿').click()
   await expect(status(other)).toContainText('已保存')
   await context.close()
@@ -279,6 +280,9 @@ test.describe('写作页面的手机与无障碍', () => {
     await expect(button(page, '恢复')).toBeVisible()
     await check(page, '恢复或丢弃')
     await button(page, '丢弃').click()
+    await expect(dialog(page)).toContainText('丢弃后找不回来')
+    await check(page, '丢弃确认框')
+    await answer(page, '丢弃').click()
     await expect(field(page, '标题')).toBeEditable()
 
     const deleted = await page.evaluate(async (url) => {
@@ -324,6 +328,36 @@ test.describe('写作页面的手机与无障碍', () => {
       await eachTrouble(page, context, expectAccessible)
     })
   }
+
+  test('输入框的字号：窄屏或手指操作时 17px', async ({ page, browser }) => {
+    const sizes = (on: Page) =>
+      on
+        .locator('main')
+        .locator('input, textarea')
+        .evaluateAll((all) => [...new Set(all.map((each) => getComputedStyle(each).fontSize))])
+    for (const [width, size] of [
+      [375, '17px'],
+      [1023, '17px'],
+      [1024, '15px'],
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/write/edit')
+      await expect(body(page)).toBeEditable()
+      expect(await sizes(page), `${width}px`).toEqual([size])
+    }
+
+    const tablet = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    await signIn(tablet, 'author')
+    const touched = await tablet.newPage()
+    await touched.goto('/write/edit')
+    await expect(body(touched)).toBeEditable()
+    expect(await sizes(touched)).toEqual(['17px'])
+    await tablet.close()
+  })
 
   for (const [kind, title] of [
     ['none', '需要登录'],
@@ -660,6 +694,28 @@ test.describe('写作页面的手机与无障碍_给 owner 看的截图', () => 
         await conflict(page, browser)
         await page.evaluate(() => window.scrollTo(0, 0))
         await shoot('conflict')
+        await button(page, '改用别处的版本').click()
+
+        await button(page, '发布').click()
+        await answer(page, '发布').click()
+        await expect(page.getByRole('link', { name: '查看文章' })).toBeVisible()
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await shoot('published')
+        await button(page, '下线').click()
+        await answer(page, '下线').click()
+        await expect(button(page, '下线')).toHaveCount(0)
+        await page.evaluate(() => window.scrollTo(0, 0))
+        await shoot('edit-offline')
+
+        await page.route(`**${POSTS}/*`, (route) =>
+          route.request().method() === 'PUT' ? route.abort() : route.fallback(),
+        )
+        await field(page, '摘要').fill('示例：没保存的摘要。')
+        await expect(alert(page)).toContainText('保存失败')
+        page.once('dialog', (leaving) => leaving.accept())
+        await page.reload()
+        await button(page, '丢弃').click()
+        await shoot('confirm-drop')
 
         for (const [kind, name, title] of [
           [null, 'login', '需要登录'],

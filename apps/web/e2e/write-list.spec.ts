@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { signIn } from './auth'
-import { clearPosts, clearWorkingCopies } from './seed'
+import { clearPosts, clearWorkingCopies, setSavedAt } from './seed'
 
 const SITE = 'http://localhost:3100'
 const POSTS = '/api/v1/admin/posts'
@@ -77,23 +77,24 @@ test.describe('列表的空状态与读取失败', () => {
 test.describe('文章管理列表', () => {
   test('三种状态', async ({ page, request }) => {
     const api = await writer(request)
-    // Saved in this order, so listed the other way round.
     const offline = await api.save(await api.create(''), '下线的一篇', 'e2e-offline')
     await api.act(await api.act(offline, 'publish'), 'unpublish')
     const live = await api.save(await api.create(''), '改过的一篇', 'e2e-changed')
     await api.save(await api.act(live, 'publish'), '改过的一篇（新）', 'e2e-changed')
-    await api.create('')
+    const draft = await api.create('')
+    // Not in the order of creation; by the clock of the database it could come out either way.
+    setSavedAt(live.id, '2026-12-03T04:05:00Z')
+    setSavedAt(draft.id, '2026-12-02T04:05:00Z')
+    setSavedAt(offline.id, '2026-12-01T04:05:00Z')
 
     await page.goto('/write')
 
     const rows = page.getByRole('listitem')
     await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toHaveText(
-      new RegExp(`无标题草稿上次保存 ${TIME} \\d{2}:\\d{2}继续写`),
-    )
-    await expect(rows.nth(1)).toHaveText(
       new RegExp(`改过的一篇（新）已发布有未发布的修改发布于 ${TIME}编辑`),
     )
+    await expect(rows.nth(1)).toHaveText('无标题草稿上次保存 2026-12-02 12:05继续写')
     await expect(rows.nth(2)).toHaveText('下线的一篇已下线读者看不到编辑')
     await expect(rows.nth(2).getByRole('link', { name: '编辑' })).toHaveAttribute(
       'href',

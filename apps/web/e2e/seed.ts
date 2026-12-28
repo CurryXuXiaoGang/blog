@@ -103,6 +103,14 @@ export function clearPosts(): void {
   psql('TRUNCATE post_slugs, posts;')
 }
 
+/** Sets when the author last saved a post, so that a test does not depend on the clock. */
+export function setSavedAt(id: string, savedAt: string): void {
+  psql(`UPDATE post_working_copies SET updated_at = :'savedAt'::timestamptz WHERE id = :'id';`, {
+    id,
+    savedAt,
+  })
+}
+
 /** Removes a post the authoring API created; `clearPosts` leaves working copies behind. */
 export function deleteWorkingCopy(id: string): void {
   psql(`DELETE FROM post_working_copies WHERE id = :'id';`, { id })

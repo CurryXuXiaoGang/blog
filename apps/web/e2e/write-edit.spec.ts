@@ -1,8 +1,8 @@
 /** Writing and saving a post on /write/edit (post-authoring), against the real authoring API. */
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { signIn } from './auth'
-import { clearPosts, clearWorkingCopies } from './seed'
+import { refreshCount, resetFakeAuth, signIn } from './auth'
+import { clearPosts, clearWorkingCopies, setSavedAt } from './seed'
 
 const POSTS = '/api/v1/admin/posts'
 const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
@@ -185,7 +185,79 @@ test.describe('自动保存与手动保存', () => {
   })
 })
 
+test.describe('写作页面静默续期', () => {
+  test('续期后继续保存', async ({ page, context }) => {
+    await openNew(page)
+    await resetFakeAuth()
+    await signIn(context, 'author', { access: 'expired' })
+    const visited: string[] = []
+    page.on('framenavigated', (frame) => visited.push(frame.url()))
+    await field(page, '标题').fill('过期后写的')
+    await expect(status(page)).toContainText('已保存')
+
+    expect(await refreshCount()).toBe(1)
+    expect((await saved(page)).title).toBe('过期后写的')
+    await expect(field(page, '标题')).toHaveValue('过期后写的')
+    // Only the mark of a new post left the address; the page was not loaded again.
+    expect(visited.every((url) => url.includes(`/write/edit?id=${idOf(page)}`))).toBe(true)
+  })
+})
+
+test.describe('未过两步验证时给链接', () => {
+  test('关闭两步验证后', async ({ page, context }) => {
+    await openNew(page)
+    await resetFakeAuth()
+    await signIn(context, 'no-mfa', { access: 'expired' })
+    await field(page, '标题').fill('还没保存')
+
+    const notice = page.locator('main').getByRole('alert')
+    await expect(notice).toContainText('需要两步验证')
+    expect(await refreshCount()).toBe(1)
+    await expect(notice.getByRole('link')).toHaveAttribute('href', /\/login\?mfa=1&next=/)
+    await expect(field(page, '标题')).toHaveValue('还没保存')
+  })
+})
+
+test.describe('身份无法确认时可重试', () => {
+  test('续期接口出错', async ({ page, context }) => {
+    await openNew(page)
+    await signIn(context, 'author', { access: 'expired', session: 'down' })
+    await field(page, '标题').fill('还没保存')
+
+    const notice = page.locator('main').getByRole('alert')
+    await expect(notice).toContainText('暂时无法确认身份')
+    await expect(notice.getByRole('button', { name: '重试' })).toBeVisible()
+    await expect(page.locator('main a[href*="/login"]')).toHaveCount(0)
+    await expect(field(page, '标题')).toHaveValue('还没保存')
+
+    await signIn(context, 'author')
+    await notice.getByRole('button', { name: '重试' }).click()
+    await expect(status(page)).toContainText('已保存')
+  })
+})
+
 test.describe('保存状态与错误提示', () => {
+  test('空白文章点保存草稿', async ({ page }) => {
+    await openNew(page)
+    await page.getByRole('button', { name: '保存草稿' }).click()
+
+    await expect(page.locator('main').getByRole('alert')).toHaveText('先写点内容再保存')
+    expect(await total(page)).toBe(0)
+    await field(page, '标题').fill('写了')
+    await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
+  })
+
+  test('保存时间不是今天就带日期', async ({ page }) => {
+    await openNew(page)
+    await field(page, '标题').fill('旧的一篇')
+    await save(page)
+    await expect(status(page)).toHaveText(/已保存 \d{2}:\d{2}$/)
+    setSavedAt(idOf(page)!, '2026-12-02T16:05:00Z')
+    await page.reload()
+
+    await expect(status(page)).toHaveText('✓ 已保存 2026-12-03 00:05')
+  })
+
   test('断网时保存', async ({ page, context }) => {
     await openNew(page)
     await context.setOffline(true)

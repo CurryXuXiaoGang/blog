@@ -11,7 +11,8 @@ const TAKE_THEIRS = '改用别处的版本'
 const body = (page: Page) => page.getByRole('textbox', { name: '正文（Markdown）' })
 const status = (page: Page) => page.getByRole('status')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
-const texts = (page: Page) => page.getByRole('definition')
+const theirs = (page: Page, name: string) => page.getByRole('textbox', { name: `${name} 别处版本` })
+const mine = (page: Page, name: string) => page.getByRole('textbox', { name: `${name} 本机内容` })
 
 /** Reads through the page, so that the browser adds the login cookie. */
 const saved = (page: Page) =>
@@ -79,7 +80,8 @@ test.describe('两处修改的冲突处理', () => {
     await body(phone).fill(long)
 
     await expect(button(phone, OVERWRITE)).toBeVisible()
-    await expect(texts(phone)).toHaveText(['甲', long])
+    await expect(theirs(phone, '正文')).toHaveValue('甲')
+    await expect(mine(phone, '正文')).toHaveValue(long)
     await expect(body(phone)).toHaveValue(long)
     expect(await saved(phone)).toBe('甲')
     expect(
@@ -124,6 +126,48 @@ test.describe('两处修改的冲突处理', () => {
   })
 })
 
+test.describe('两处修改的冲突处理_还没选时', () => {
+  for (const width of [375, 1280]) {
+    test(`两处修改的冲突处理 / 还没选时只有预览可用 — ${width}px`, async ({ page, browser }) => {
+      await page.setViewportSize({ width, height: 800 })
+      const address = await write(page, '原样')
+      const computer = await secondDevice(browser, address, '原样')
+      await computer.getByRole('textbox', { name: '摘要' }).fill('别处写的摘要')
+      await save(computer, '甲')
+      const lines = Array.from({ length: 80 }, (_, i) => `第 ${i + 1} 行`).join('\n')
+      await body(page).fill(lines)
+      await expect(button(page, OVERWRITE)).toBeVisible()
+
+      for (const name of ['保存草稿', '发布', '删除草稿']) {
+        await expect(button(page, name), name).toBeDisabled()
+        await expect(button(page, name), name).toHaveAccessibleDescription(
+          /保存失败：内容已在别处改过。请选“用本机内容覆盖”或“改用别处的版本”。/,
+        )
+      }
+      await expect(page.getByRole('definition').filter({ hasText: '别处写的摘要' })).toBeVisible()
+      await expect(page.getByRole('definition').filter({ hasText: /^（空）$/ })).toBeVisible()
+
+      // Long text scrolls by itself, by the keyboard as well.
+      const text = mine(page, '正文')
+      expect((await text.boundingBox())!.height).toBeLessThan(300)
+      await text.focus()
+      await page.keyboard.press('ControlOrMeta+End')
+      await page.keyboard.press('PageDown')
+      await expect.poll(() => text.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+      await page.keyboard.type('x')
+      await expect(text).toHaveValue(lines)
+
+      await page.locator('main').getByRole('button', { name: '预览' }).first().click()
+      await expect(page.locator('[data-post-body]')).toContainText('第 80 行')
+      await page.getByRole('button', { name: /^(返回编辑|编辑)$/ }).click()
+      await button(page, OVERWRITE).click()
+      await expect(status(page)).toContainText('已保存')
+      await expect(button(page, '保存草稿')).toBeEnabled()
+      await computer.context().close()
+    })
+  }
+})
+
 test.describe('保存没收到回音', () => {
   test('回音丢失后又断网重试', async ({ page }) => {
     await write(page, '原样')
@@ -161,7 +205,8 @@ test.describe('保存没收到回音', () => {
     await body(page).fill('第二次')
 
     await expect(button(page, OVERWRITE)).toBeVisible()
-    await expect(texts(page)).toHaveText(['别处写的', '第二次'])
+    await expect(theirs(page, '正文')).toHaveValue('别处写的')
+    await expect(mine(page, '正文')).toHaveValue('第二次')
     expect(seen.saves).toBe(1)
     expect(await saved(page)).toBe('别处写的')
     await other.context().close()

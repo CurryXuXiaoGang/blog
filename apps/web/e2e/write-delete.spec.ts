@@ -137,7 +137,15 @@ test.describe('删除草稿的结果处理', () => {
     await expect(status(other)).toContainText('已保存')
     await remove(page)
 
-    await expect(page.locator('main').getByRole('alert')).toContainText('内容已在别处改过')
+    const reason = page.locator('main').getByRole('alert')
+    await expect(reason).toContainText('内容已在别处改过')
+    const [text, clicked] = [
+      (await reason.boundingBox())!,
+      (await button(page, '删除草稿').boundingBox())!,
+    ]
+    // In the same card, with nothing but other buttons and their hints between.
+    expect(Math.abs(text.x - clicked.x)).toBeLessThan(clicked.width)
+    expect(Math.abs(text.y - clicked.y)).toBeLessThan(400)
     await expect(title(page)).toBeEditable()
     expect((await posts(page)).map((post) => post.title)).toEqual(['别处写的'])
     await other.context().close()
@@ -203,6 +211,12 @@ test.describe('正在编辑的草稿已被删除', () => {
   test('丢弃', async ({ page, browser }) => {
     await deleteElsewhere(page, browser)
     await button(page, '丢弃本机内容').click()
+    await expect(question(page)).toContainText('“手机上写的”丢弃后找不回来。')
+    await answer(page, '先不丢弃').click()
+    await expect(page.locator('main')).toContainText(DELETED)
+    expect(await stored(page)).toHaveLength(1)
+    await button(page, '丢弃本机内容').click()
+    await answer(page, '丢弃').click()
 
     await expect(page).toHaveURL('/write')
     await expect(page.getByText('还没有文章')).toBeVisible()

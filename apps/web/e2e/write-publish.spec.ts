@@ -28,6 +28,9 @@ const answer = (page: Page, name: string) =>
   question(page).getByRole('button', { name, exact: true })
 /** Beside the title of the page, as in the list. */
 const offline = (page: Page) => heading(page).locator('xpath=following-sibling::*[1]')
+const PUBLISHED = '已发布，读者现在能看到。'
+const UPDATED = '已更新，读者现在看到的是新内容。'
+const article = (page: Page) => page.getByRole('link', { name: '查看文章' })
 const alert = (page: Page) => page.locator('main').getByRole('alert')
 const idOf = (page: Page) => new URL(page.url()).searchParams.get('id')!
 
@@ -62,6 +65,18 @@ async function act(page: Page, name: string) {
   await button(page, name).click()
   await answer(page, name).click()
   await expect(question(page)).toHaveCount(0)
+}
+
+/** The reason is in the same card as the button that was clicked, not somewhere on the page. */
+async function expectBeside(page: Page, name: string) {
+  const [reason, clicked, text] = [
+    (await alert(page).boundingBox())!,
+    (await button(page, name).boundingBox())!,
+    (await body(page).boundingBox())!,
+  ]
+  expect(reason.x).toBeGreaterThan(text.x + text.width)
+  expect(reason.x).toBeCloseTo(clicked.x, 0)
+  expect(Math.abs(reason.y - clicked.y)).toBeLessThan(400)
 }
 
 async function published(page: Page, content: Partial<Content> = {}) {
@@ -134,6 +149,14 @@ test.describe('发布与更新的确认', () => {
 
     await expect(heading(page)).toHaveText('修改已发布的文章')
     await expect(question(page)).toHaveCount(0)
+    await expect(page.locator('main')).toContainText(PUBLISHED)
+    const [tab] = await Promise.all([page.waitForEvent('popup'), article(page).click()])
+    await expect(tab).toHaveURL('/posts/my-post/')
+    await expect(tab.getByRole('heading', { level: 1 })).toHaveText('示例')
+    await tab.close()
+    await fill(page, { title: '示例二' })
+    await expect(page.locator('main')).not.toContainText(PUBLISHED)
+    await expect(article(page)).toHaveCount(0)
     const response = await visit(request, 'my-post')
     expect(response.status()).toBe(200)
     expect(await response.text()).toContain('示例')
@@ -149,6 +172,8 @@ test.describe('发布与更新的确认', () => {
     await expect(question(page)).toContainText('旧地址自动跳过来')
     await answer(page, '更新').click()
     await expect(question(page)).toHaveCount(0)
+    await expect(page.locator('main')).toContainText(UPDATED)
+    await expect(article(page)).toHaveAttribute('href', '/posts/b/')
 
     expect((await visit(request, 'b')).status()).toBe(200)
     const old = await visit(request, 'a')
@@ -262,6 +287,7 @@ test.describe('保存状态与错误提示', () => {
     await act(page, '发布')
 
     await expect(alert(page).getByRole('listitem')).toHaveCount(2)
+    await expectBeside(page, '发布')
     await expect(alert(page)).toContainText('摘要：')
     await expect(alert(page)).toContainText('地址：')
     for (const name of ['摘要', '地址']) {
@@ -277,6 +303,8 @@ test.describe('发布、下线与放弃的响应丢失', () => {
     const publishes = await intercept(page, 'publish', loseAnswer)
     await act(page, '发布')
     await expect(heading(page)).toHaveText('修改已发布的文章')
+    await expect(page.locator('main')).toContainText(PUBLISHED)
+    await expect(article(page)).toBeVisible()
     expect(publishes.count).toBe(1)
     expect((await visit(request, 'my-post')).status()).toBe(200)
 
@@ -330,6 +358,7 @@ test.describe('发布、下线与放弃的响应丢失', () => {
     await act(page, '下线')
 
     await expect(alert(page)).toContainText(UNSURE)
+    await expectBeside(page, '下线')
     await expect(body(page)).toHaveValue('正文')
     await context.setOffline(false)
     expect((await visit(request, 'my-post')).status()).toBe(200)

@@ -1,5 +1,5 @@
 /** Unsaved content kept on this device, and the question before leaving (post-authoring). */
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import { clearPosts, clearWorkingCopies } from './seed'
 
@@ -26,6 +26,16 @@ const posts = async (page: Page) => {
 
 const stored = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('cx-write:')))
+
+/** Discards after being asked first, about that title. */
+async function drop(page: Page, open: Locator, title: string) {
+  await open.click()
+  await expect(page.getByRole('dialog', { name: '丢弃没保存的内容？' })).toContainText(
+    `“${title}”丢弃后找不回来。`,
+  )
+  await page.getByRole('dialog').getByRole('button', { name: '丢弃', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
 
 async function openNew(page: Page) {
   await page.goto('/write/edit')
@@ -134,6 +144,10 @@ test.describe('从列表找回本机内容', () => {
     await loseTab(context, '不要了')
     await page.goto('/write')
     await backups(page).getByRole('button', { name: '丢弃' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '先不丢弃' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await stored(page)).toHaveLength(1)
+    await drop(page, backups(page).getByRole('button', { name: '丢弃' }), '不要了')
 
     await expect(backups(page)).toHaveCount(0)
     await page.reload()
@@ -205,7 +219,7 @@ test.describe('两个标签页编辑同一篇', () => {
     const { again, address } = await reopen(page, context)
     await again.goto(address)
     await expect(button(again, '丢弃')).toHaveCount(2)
-    await button(again, '丢弃').first().click()
+    await drop(again, button(again, '丢弃').first(), '第二页写的')
     await expect(button(again, '丢弃')).toHaveCount(1)
     await expect(title(again)).not.toBeEditable()
 
@@ -236,7 +250,7 @@ test.describe('两个标签页编辑同一篇', () => {
     await context.setOffline(false)
     await list.goto('/write')
     const row = backups(list).getByRole('listitem').filter({ hasText: '第一页写的' })
-    await row.getByRole('button', { name: '丢弃' }).click()
+    await drop(list, row.getByRole('button', { name: '丢弃' }), '第一页写的')
 
     await expect(row).toHaveCount(0)
     await expect.poll(() => stored(list)).toHaveLength(2)
@@ -260,9 +274,9 @@ test.describe('两个标签页编辑同一篇', () => {
         JSON.stringify({ ...data, title: '后写的', changedAt: '2026-12-29T00:00:00.000Z' }),
       )
     })
-    await backups(page).getByRole('button', { name: '丢弃' }).click()
+    await drop(page, backups(page).getByRole('button', { name: '丢弃' }), '先写的')
     await expect(backups(page)).toContainText('后写的')
-    await button(editor, '丢弃').click()
+    await drop(editor, button(editor, '丢弃'), '先写的')
     await expect(editor.locator('main').getByRole('alert')).toContainText('2026-12-29 08:00')
 
     await button(editor, '恢复').click()
