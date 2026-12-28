@@ -1,0 +1,96 @@
+/**
+ * Puts posts into the e2e database: there is no write API yet (design D14).
+ */
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+
+export type SeedPost = {
+  slug: string
+  title: string
+  summary?: string
+  body?: string
+  status?: 'draft' | 'published' | 'unpublished'
+  /** ISO 8601; required unless the post is a draft. */
+  publishedAt?: string
+}
+
+function requireEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) {
+    throw new Error(`环境变量 ${name} 未设置，请通过 scripts/e2e.sh 或 make e2e 运行本测试。`)
+  }
+  return value
+}
+
+/** Runs `docker compose` against the e2e stack. No shell, so nothing is expanded. */
+export function compose(args: string[], input?: string): void {
+  execFileSync(
+    'docker',
+    [
+      'compose',
+      '-p',
+      requireEnv('E2E_COMPOSE_PROJECT'),
+      '-f',
+      requireEnv('E2E_COMPOSE_FILE'),
+      ...args,
+    ],
+    { input, stdio: ['pipe', 'pipe', 'pipe'] },
+  )
+}
+
+/** SQL goes through stdin, where psql expands :'name' into a quoted literal. */
+function psql(sql: string, vars: Record<string, string> = {}): void {
+  compose(
+    [
+      'exec',
+      '-T',
+      'postgres',
+      'psql',
+      '-U',
+      'curryxu',
+      '-d',
+      'curryxu',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '--single-transaction',
+      ...Object.entries(vars).flatMap(([name, value]) => ['-v', `${name}=${value}`]),
+    ],
+    sql,
+  )
+}
+
+export function seedPosts(posts: SeedPost[]): void {
+  const vars: Record<string, string> = {}
+  const statements = posts.map((post, i) => {
+    Object.assign(vars, {
+      [`id${i}`]: randomUUID(),
+      [`slug${i}`]: post.slug,
+      [`title${i}`]: post.title,
+      [`summary${i}`]: post.summary ?? `${post.title}的摘要`,
+      [`body${i}`]: post.body ?? '正文',
+      [`status${i}`]: post.status ?? 'published',
+      [`published${i}`]: post.publishedAt ?? '',
+    })
+    return `
+      INSERT INTO posts (id, title, summary, body_markdown, status, published_at)
+      VALUES (:'id${i}', :'title${i}', :'summary${i}', :'body${i}', :'status${i}',
+              nullif(:'published${i}', '')::timestamptz);
+      INSERT INTO post_slugs (slug, post_id, is_current) VALUES (:'slug${i}', :'id${i}', true);`
+  })
+  psql(statements.join('\n'), vars)
+}
+
+/** Gives the post a new current slug; the old one stays behind as history. */
+export function renameSlug(from: string, to: string): void {
+  psql(
+    `UPDATE post_slugs SET is_current = false WHERE slug = :'from';
+     INSERT INTO post_slugs (slug, post_id, is_current)
+     SELECT :'to', post_id, true FROM post_slugs WHERE slug = :'from';`,
+    { from, to },
+  )
+}
+
+export function clearPosts(): void {
+  // TRUNCATE, because the trigger that keeps used slugs rejects DELETE.
+  psql('TRUNCATE post_slugs, posts;')
+}

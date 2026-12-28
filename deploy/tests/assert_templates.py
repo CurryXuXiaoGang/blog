@@ -282,17 +282,98 @@ def test_ecr_repo_immutable_lifecycle():
 # Task 4 追加：执行角色、日志、告警与预算断言
 # ---------------------------------------------------------------------------
 
-@register('（支撑）执行角色没有任何密钥权限')
-def test_execution_role_no_secrets_access():
+_DB_REQ = '后端只经校验证书的加密连接访问线上数据库'
+
+
+@register(_DB_REQ + ' / 执行角色只能读博客数据库这一个密钥')
+def test_execution_role_reads_only_blog_db_secret():
     t = _load_base()
     # 模板里只能有一个 IAM Role（执行角色），没有任务角色（D10）
     roles = resources_by_type(t, 'AWS::IAM::Role')
     assert len(roles) == 1, \
         '模板里应只有一个 AWS::IAM::Role（执行角色），实际 {} 个：{}'.format(
             len(roles), list(roles.keys()))
+    assert not resources_by_type(t, 'AWS::IAM::Policy'), '不应另外挂 AWS::IAM::Policy'
 
-    actions = _all_actions_flat(_get_all_statements(list(roles.values())[0]))
-    _assert_no_secrets_actions(actions, 'base.yaml 执行角色')
+    props = list(roles.values())[0]['Properties']
+    assert props.get('ManagedPolicyArns') == [
+        {'Fn::Sub': 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'}
+    ], '托管策略应只有 ECS 任务执行策略，实际：{}'.format(props.get('ManagedPolicyArns'))
+    stmts = _get_all_statements(list(roles.values())[0])
+    assert stmts == [{
+        'Effect': 'Allow',
+        'Action': 'secretsmanager:GetSecretValue',
+        'Resource': {'Ref': 'BlogDbSecretArn'},
+    }], '内联语句应只有对 BlogDbSecretArn 的 GetSecretValue，实际：{}'.format(stmts)
+
+
+@register(_DB_REQ + ' / 数据库安全组只向博客任务放行 5432')
+def test_db_ingress_from_web_task():
+    t = _load_base()
+    params = t.get('Parameters', {})
+    assert params.get('DbSecurityGroupId', {}).get('Type') == 'AWS::EC2::SecurityGroup::Id', \
+        '参数 DbSecurityGroupId 类型应为 AWS::EC2::SecurityGroup::Id'
+    rules = resources_by_type(t, 'AWS::EC2::SecurityGroupIngress')
+    assert len(rules) == 1, '期望 1 个 SecurityGroupIngress，实际 {} 个'.format(len(rules))
+    props = dict(list(rules.values())[0]['Properties'])
+    props.pop('Description', None)
+    assert props == {
+        'GroupId': {'Ref': 'DbSecurityGroupId'},
+        'IpProtocol': 'tcp',
+        'FromPort': 5432,
+        'ToPort': 5432,
+        'SourceSecurityGroupId': {'Ref': 'WebTaskSecurityGroup'},
+    }, '数据库入站规则不符：{}'.format(props)
+
+
+@register(_DB_REQ + ' / 任务安全组描述不变（改了会替换安全组）')
+def test_task_sg_description_unchanged():
+    t = _load_base()
+    desc = t['Resources']['WebTaskSecurityGroup']['Properties']['GroupDescription']
+    assert desc == 'Blog web tasks - port 3000 from the shared ALB only', \
+        'GroupDescription 被改了：{}'.format(desc)
+
+
+@register(_DB_REQ + ' / 后端镜像仓库不可变且只保留 10 个镜像')
+def test_api_repository():
+    t = _load_base()
+    repos = {r['Properties'].get('RepositoryName'): r['Properties']
+             for r in resources_by_type(t, 'AWS::ECR::Repository').values()}
+    assert 'curryxu-blog-api' in repos, '缺仓库 curryxu-blog-api，实际：{}'.format(list(repos))
+    props = repos['curryxu-blog-api']
+    assert props.get('ImageTagMutability') == 'IMMUTABLE', 'ImageTagMutability 应为 IMMUTABLE'
+    rule = json.loads(props['LifecyclePolicy']['LifecyclePolicyText'])['rules'][0]
+    assert rule['selection']['countNumber'] == 10 and rule['action']['type'] == 'expire', \
+        '生命周期应只保留 10 个镜像，实际：{}'.format(rule)
+
+
+@register(_DB_REQ + ' / 后端日志组保留 14 天')
+def test_api_log_group():
+    t = _load_base()
+    groups = {r['Properties'].get('LogGroupName'): r['Properties']
+              for r in resources_by_type(t, 'AWS::Logs::LogGroup').values()}
+    assert '/ecs/curryxu-blog/api' in groups, '缺日志组 /ecs/curryxu-blog/api'
+    assert groups['/ecs/curryxu-blog/api'].get('RetentionInDays') == 14, '应保留 14 天'
+
+
+@register(_DB_REQ + ' / base 栈输出后端所需的四个值且不导出')
+def test_api_outputs_not_exported():
+    t = _load_base()
+    params = t.get('Parameters', {})
+    for name in ('DbEndpoint', 'BlogDbSecretArn'):
+        assert params.get(name, {}).get('Type') == 'String', '参数 {} 应为 String'.format(name)
+    outputs = t.get('Outputs', {})
+    expected = {
+        'ApiRepositoryUri': {'Fn::GetAtt': 'ApiRepository.RepositoryUri'},
+        'ApiLogGroupName': {'Ref': 'ApiLogGroup'},
+        'DbHost': {'Ref': 'DbEndpoint'},
+        'DbSecretArn': {'Ref': 'BlogDbSecretArn'},
+    }
+    for name, value in expected.items():
+        assert name in outputs, '缺输出 {}'.format(name)
+        assert outputs[name].get('Value') == value, \
+            '输出 {} 应为 {}，实际：{}'.format(name, value, outputs[name].get('Value'))
+        assert 'Export' not in outputs[name], '输出 {} 不应 Export'.format(name)
 
 
 @register('（支撑）日志组保留 14 天')
@@ -524,8 +605,8 @@ def test_app_circuit_breaker_and_deployment_config():
     assert cb.get('Rollback') is True, \
         'DeploymentCircuitBreaker.Rollback 应为 true，实际：{}'.format(cb.get('Rollback'))
 
-    assert svc.get('HealthCheckGracePeriodSeconds') == 90, \
-        'HealthCheckGracePeriodSeconds 应为 90，实际：{}'.format(
+    assert svc.get('HealthCheckGracePeriodSeconds') == 180, \
+        'HealthCheckGracePeriodSeconds 应为 180，实际：{}'.format(
             svc.get('HealthCheckGracePeriodSeconds'))
 
 
@@ -595,8 +676,8 @@ def test_app_no_secrets_no_auth_config():
         '容器定义里不应有 Secrets，实际：{}'.format(web.get('Secrets'))
 
     env_names = sorted(e.get('Name') for e in web.get('Environment', []))
-    assert env_names == ['HOSTNAME', 'NODE_ENV'], \
-        '环境变量应恰好是 HOSTNAME 与 NODE_ENV，实际：{}'.format(env_names)
+    assert env_names == ['API_INTERNAL_URL', 'HOSTNAME', 'NODE_ENV'], \
+        '环境变量应恰好是 API_INTERNAL_URL、HOSTNAME、NODE_ENV，实际：{}'.format(env_names)
 
     params = t.get('Parameters', {})
     for name in ('AuthServiceKeySecretArn', 'SiteOrigin', 'AuthApiBaseUrl', 'TrustedProxyHops'):
@@ -642,7 +723,7 @@ def test_app_arm64_specs_healthcheck():
     assert rp.get('CpuArchitecture') == 'ARM64', \
         'RuntimePlatform.CpuArchitecture 应为 ARM64，实际：{}'.format(rp.get('CpuArchitecture'))
 
-    # Cpu 和 Memory 来自参数，默认 '256' 和 '512'
+    # Cpu 和 Memory 来自参数，默认 '256' 和 '1024'
     assert td.get('Cpu') == {'Ref': 'WebCpu'}, \
         'TaskDefinition.Cpu 应为 Ref WebCpu，实际：{}'.format(td.get('Cpu'))
     assert td.get('Memory') == {'Ref': 'WebMemory'}, \
@@ -651,8 +732,8 @@ def test_app_arm64_specs_healthcheck():
     assert params['WebCpu'].get('Default') == '256', \
         "WebCpu 默认值应为 '256'，实际：{!r}".format(params['WebCpu'].get('Default'))
     assert 'WebMemory' in params, '参数 WebMemory 不存在'
-    assert params['WebMemory'].get('Default') == '512', \
-        "WebMemory 默认值应为 '512'，实际：{!r}".format(params['WebMemory'].get('Default'))
+    assert params['WebMemory'].get('Default') == '1024', \
+        "WebMemory 默认值应为 '1024'，实际：{!r}".format(params['WebMemory'].get('Default'))
 
     # 容器健康检查访问 http://127.0.0.1:3000/healthz
     hc = web.get('HealthCheck', {})
@@ -663,6 +744,210 @@ def test_app_arm64_specs_healthcheck():
     # 没有 TaskRoleArn
     assert 'TaskRoleArn' not in td, \
         '任务定义不应有 TaskRoleArn（D10：任务不调用 AWS API）'
+
+
+# ---------------------------------------------------------------------------
+# app.yaml：后端容器
+# ---------------------------------------------------------------------------
+
+def _get_api_container(td_props):
+    """取 api 容器定义；它必须整体包在 Fn::If [HasApi, 容器, AWS::NoValue] 里。"""
+    wrapped = [c['Fn::If'] for c in td_props.get('ContainerDefinitions', []) if 'Fn::If' in c]
+    assert len(wrapped) == 1, '应恰有 1 个带条件的容器，实际 {} 个'.format(len(wrapped))
+    condition, api, otherwise = wrapped[0]
+    assert condition == 'HasApi', '条件应为 HasApi，实际：{}'.format(condition)
+    assert otherwise == {'Ref': 'AWS::NoValue'}, \
+        '条件不成立时应为 AWS::NoValue，实际：{}'.format(otherwise)
+    assert api.get('Name') == 'api', '带条件的容器应名为 api，实际：{}'.format(api.get('Name'))
+    return api
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 后端起不来时保持旧版本')
+def test_app_api_container_essential_with_healthcheck():
+    t = _load_app()
+    td = _get_task_def(t)
+    params = t.get('Parameters', {})
+
+    for name in ('ApiImageTag', 'ApiRepositoryUri', 'ApiLogGroupName', 'DbHost', 'DbSecretArn'):
+        assert params.get(name, {}).get('Type') == 'String', '参数 {} 应为 String'.format(name)
+    for name in ('ApiImageTag', 'ApiRepositoryUri', 'DbHost', 'DbSecretArn'):
+        assert params[name].get('Default') == '', "参数 {} 默认值应为 ''".format(name)
+    # 日志组名有非空默认值：cfn-lint 会拿默认值校验日志组名（不看 HasApi）。必须与 base 栈里的日志组一致
+    api_group = _load_base()['Resources']['ApiLogGroup']['Properties']['LogGroupName']
+    assert params['ApiLogGroupName'].get('Default') == api_group, \
+        'ApiLogGroupName 默认值应等于 base.yaml 的后端日志组名 {}，实际：{!r}'.format(
+            api_group, params['ApiLogGroupName'].get('Default'))
+    has_api = t.get('Conditions', {}).get('HasApi')
+    assert has_api == {'Fn::Not': [{'Fn::Equals': [{'Ref': 'ApiImageTag'}, '']}]}, \
+        'HasApi 应为 ApiImageTag 非空，实际：{}'.format(has_api)
+
+    assert len(td.get('ContainerDefinitions', [])) == 2, '任务定义应有 web 与 api 两个容器'
+    api = _get_api_container(td)
+    assert api.get('Essential') is True, 'api 容器应为 Essential'
+    assert api.get('Image') == {'Fn::Sub': '${ApiRepositoryUri}:${ApiImageTag}'}, \
+        'api 镜像不符：{}'.format(api.get('Image'))
+
+    hc = dict(api.get('HealthCheck', {}))
+    cmd = hc.pop('Command', [])
+    assert hc == {'Interval': 30, 'Timeout': 5, 'Retries': 3, 'StartPeriod': 60}, \
+        'api 健康检查时间参数不符：{}'.format(hc)
+    assert cmd == [
+        'CMD-SHELL',
+        'python -c "import urllib.request; '
+        'urllib.request.urlopen(\'http://127.0.0.1:8000/healthz\')"',
+    ], 'api 健康检查命令不符：{}'.format(cmd)
+    assert 'readyz' not in str(cmd), '健康检查不应依赖数据库（readyz）'
+
+    assert api.get('LogConfiguration') == {
+        'LogDriver': 'awslogs',
+        'Options': {
+            'awslogs-group': {'Ref': 'ApiLogGroupName'},
+            'awslogs-region': {'Ref': 'AWS::Region'},
+            'awslogs-stream-prefix': 'api',
+        },
+    }, 'api 日志配置不符：{}'.format(api.get('LogConfiguration'))
+
+
+@register('站点任务只接受来自负载均衡的连接 / 公网直连后端端口失败')
+def test_app_api_listens_on_loopback_only():
+    api = _get_api_container(_get_task_def(_load_app()))
+    assert api.get('Command') == [
+        'uvicorn', 'app.main:create_app', '--factory', '--host', '127.0.0.1', '--port', '8000',
+    ], 'api 启动命令应只监听 127.0.0.1，实际：{}'.format(api.get('Command'))
+    assert 'PortMappings' not in api, 'api 容器不应声明端口映射：{}'.format(api.get('PortMappings'))
+
+
+@register('后端只经校验证书的加密连接访问线上数据库 / api 容器的环境变量与密钥恰为这些')
+def test_app_api_environment_and_secrets_exact():
+    api = _get_api_container(_get_task_def(_load_app()))
+
+    def by_name(entry):
+        return entry['Name']
+
+    # 完整集合：多出 DB_SSLMODE 或 DATABASE_URL 之类的项必须失败
+    assert sorted(api.get('Environment', []), key=by_name) == [
+        {'Name': 'APP_ENV', 'Value': 'production'},
+        {'Name': 'CORS_ALLOW_ORIGIN', 'Value': 'https://curryxu.com'},
+        {'Name': 'DB_HOST', 'Value': {'Ref': 'DbHost'}},
+        {'Name': 'DB_NAME', 'Value': 'blog'},
+        {'Name': 'DB_PORT', 'Value': '5432'},
+    ], 'api 环境变量不符：{}'.format(api.get('Environment'))
+    assert sorted(api.get('Secrets', []), key=by_name) == [
+        {'Name': 'DB_PASSWORD', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:password::'}},
+        {'Name': 'DB_USER', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:username::'}},
+    ], 'api 密钥不符：{}'.format(api.get('Secrets'))
+    assert 'EnvironmentFiles' not in api, 'api 容器不应从环境文件注入变量'
+
+
+@register('站点任务只接受来自负载均衡的连接 / 站点把接口请求发给任务内的回环地址')
+def test_app_web_environment_exact():
+    web = _get_web_container(_get_task_def(_load_app()))
+    env = sorted(web.get('Environment', []), key=lambda e: e['Name'])
+    assert env == [
+        {'Name': 'API_INTERNAL_URL', 'Value': 'http://127.0.0.1:8000'},
+        {'Name': 'HOSTNAME', 'Value': '0.0.0.0'},
+        {'Name': 'NODE_ENV', 'Value': 'production'},
+    ], 'web 环境变量不符：{}'.format(env)
+
+
+@register('后端进程退出后原地恢复 / 后端进程退出后原地恢复__只给后端开容器重启策略')
+def test_app_restart_policy_only_api():
+    td = _get_task_def(_load_app())
+    api = _get_api_container(td)
+    web = _get_web_container(td)
+
+    assert api.get('RestartPolicy') == {'Enabled': True, 'RestartAttemptPeriod': 60}, \
+        'api RestartPolicy 不符：{}'.format(api.get('RestartPolicy'))
+    assert api.get('Essential') is True, 'api 容器应为 Essential'
+    assert api.get('HealthCheck'), 'api 容器应有 HealthCheck'
+    assert 'RestartPolicy' not in web, 'web 容器不应有 RestartPolicy'
+    assert web.get('Essential') is True, 'web 容器应为 Essential'
+
+
+@register('发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 后端起不来时保持旧版本__站点等后端健康后才启动')
+def test_app_web_depends_on_healthy_api():
+    td = _get_task_def(_load_app())
+    api = _get_api_container(td)
+    web = _get_web_container(td)
+
+    assert web.get('DependsOn') == {'Fn::If': [
+        'HasApi',
+        [{'ContainerName': 'api', 'Condition': 'HEALTHY'}],
+        {'Ref': 'AWS::NoValue'},
+    ]}, 'web 的 DependsOn 应为：HasApi 时只依赖 api/HEALTHY，否则没有，实际：{}'.format(web.get('DependsOn'))
+    assert 'DependsOn' not in api, 'api 不应依赖 web：{}'.format(api.get('DependsOn'))
+
+
+# ---------------------------------------------------------------------------
+# migrate.yaml 测试
+# ---------------------------------------------------------------------------
+
+def _get_migrate_task_def():
+    t = load_template('migrate')
+    tds = resources_by_type(t, 'AWS::ECS::TaskDefinition')
+    assert len(t.get('Resources', {})) == 1 and len(tds) == 1, \
+        '迁移栈应只含一个任务定义，实际资源：{}'.format(list(t.get('Resources', {})))
+    return t, list(tds.values())[0]['Properties']
+
+
+@register('数据库迁移先于应用发布 / 迁移成功后更新应用__迁移任务定义')
+def test_migrate_task_definition():
+    t, td = _get_migrate_task_def()
+
+    assert td.get('Family') == 'curryxu-blog-migrate', 'Family 不符：{}'.format(td.get('Family'))
+    assert td.get('RequiresCompatibilities') == ['FARGATE']
+    assert td.get('NetworkMode') == 'awsvpc'
+    assert (str(td.get('Cpu')), str(td.get('Memory'))) == ('256', '512'), \
+        '规格应为 256/512，实际：{}/{}'.format(td.get('Cpu'), td.get('Memory'))
+    assert td.get('RuntimePlatform') == {'CpuArchitecture': 'ARM64', 'OperatingSystemFamily': 'LINUX'}
+    assert td.get('ExecutionRoleArn') == {'Ref': 'ExecutionRoleArn'}
+    assert 'TaskRoleArn' not in td, '迁移任务不应有任务角色'
+
+    containers = td.get('ContainerDefinitions', [])
+    assert len(containers) == 1, '应只有一个容器，实际 {} 个'.format(len(containers))
+    c = containers[0]
+    assert c.get('Essential') is True
+    assert c.get('Image') == {'Fn::Sub': '${RepositoryUri}:${ImageTag}'}, \
+        '镜像不符：{}'.format(c.get('Image'))
+    assert c.get('Command') == ['alembic', 'upgrade', 'head'], '命令不符：{}'.format(c.get('Command'))
+    assert c.get('LogConfiguration') == {
+        'LogDriver': 'awslogs',
+        'Options': {
+            'awslogs-group': {'Ref': 'LogGroupName'},
+            'awslogs-region': {'Ref': 'AWS::Region'},
+            'awslogs-stream-prefix': 'migrate',
+        },
+    }, '日志配置不符：{}'.format(c.get('LogConfiguration'))
+
+    for name in ('RepositoryUri', 'ImageTag', 'ExecutionRoleArn', 'LogGroupName', 'DbHost', 'DbSecretArn'):
+        assert t.get('Parameters', {}).get(name, {}).get('Type') == 'String', \
+            '参数 {} 应为 String'.format(name)
+    assert t.get('Outputs', {}).get('TaskDefinitionArn', {}).get('Value') == \
+        {'Ref': list(t['Resources'])[0]}, '输出 TaskDefinitionArn 应为任务定义的 Ref'
+    assert 'Fn::ImportValue' not in json.dumps(t), '迁移栈不应导入其他栈的导出（D7）'
+
+
+@register('后端只经校验证书的加密连接访问线上数据库 / 迁移任务的环境变量与密钥恰为这些')
+def test_migrate_environment_and_secrets_exact():
+    _, td = _get_migrate_task_def()
+    c = td['ContainerDefinitions'][0]
+
+    def by_name(entry):
+        return entry['Name']
+
+    assert sorted(c.get('Environment', []), key=by_name) == [
+        {'Name': 'APP_ENV', 'Value': 'production'},
+        {'Name': 'DB_HOST', 'Value': {'Ref': 'DbHost'}},
+        {'Name': 'DB_NAME', 'Value': 'blog'},
+        {'Name': 'DB_PORT', 'Value': '5432'},
+        {'Name': 'PGCONNECT_TIMEOUT', 'Value': '10'},
+        {'Name': 'PGOPTIONS', 'Value': '-c lock_timeout=30s -c statement_timeout=300s'},
+    ], '迁移环境变量不符：{}'.format(c.get('Environment'))
+    assert sorted(c.get('Secrets', []), key=by_name) == [
+        {'Name': 'DB_PASSWORD', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:password::'}},
+        {'Name': 'DB_USER', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:username::'}},
+    ], '迁移密钥不符：{}'.format(c.get('Secrets'))
+    assert 'EnvironmentFiles' not in c
 
 
 # ---------------------------------------------------------------------------
@@ -855,6 +1140,189 @@ def test_ci_parameters_and_outputs():
 
     outputs = t.get('Outputs', {})
     assert 'RoleArn' in outputs, 'ci.yaml 缺少 RoleArn 输出'
+
+
+_MIGRATE_REQ = '数据库迁移先于应用发布 / 迁移成功后更新应用__CI '
+
+
+def _ci_arn(suffix):
+    """CI 策略里的 ARN 写法：'ecs:task/x' -> !Sub 'arn:…:ecs:区域:账号:task/x'。"""
+    service, rest = suffix.split(':', 1)
+    return {'Fn::Sub': 'arn:${AWS::Partition}:' + service + ':${AWS::Region}:${AWS::AccountId}:' + rest}
+
+
+def _as_list(value):
+    return value if isinstance(value, list) else [value]
+
+
+def _ci_statements_with(action):
+    stmts = _get_all_statements(_get_ci_role(_load_ci()))
+    return [s for s in stmts if action in _as_list(s.get('Action', []))]
+
+
+def _assert_covers(action, *arns):
+    found = _ci_statements_with(action)
+    assert found, 'CI 角色缺动作 {}'.format(action)
+    resources = [r for s in found for r in _as_list(s.get('Resource', []))]
+    for arn in arns:
+        assert _ci_arn(arn) in resources, '{} 的资源应含 {}，实际：{}'.format(action, arn, resources)
+
+
+def _assert_single_statement(action, resource, condition):
+    found = _ci_statements_with(action)
+    assert len(found) == 1, '{} 应恰有 1 条语句，实际 {} 条'.format(action, len(found))
+    s = found[0]
+    assert s.get('Effect') == 'Allow' and _as_list(s['Action']) == [action], \
+        '语句应只允许 {}，实际：{}'.format(action, s)
+    assert _as_list(s.get('Resource')) == [_ci_arn(resource)], \
+        '{} 资源应只有 {}，实际：{}'.format(action, resource, s.get('Resource'))
+    assert s.get('Condition') == condition, \
+        '{} 条件应为 {}，实际：{}'.format(action, condition, s.get('Condition'))
+
+
+def _cluster_condition():
+    return {'ArnEquals': {'ecs:cluster': _ci_arn('ecs:cluster/mysecretary')}}
+
+
+@register(_MIGRATE_REQ + '可推送两个镜像仓库')
+def test_ci_ecr_two_repositories():
+    for action in ('ecr:PutImage', 'ecr:DescribeImages'):
+        found = _ci_statements_with(action)
+        assert len(found) == 1, '{} 应恰有 1 条语句'.format(action)
+        assert found[0]['Resource'] == [
+            _ci_arn('ecr:repository/curryxu-blog-web'),
+            _ci_arn('ecr:repository/curryxu-blog-api'),
+        ], '{} 的仓库应恰为站点与后端两个，实际：{}'.format(action, found[0]['Resource'])
+
+
+@register(_MIGRATE_REQ + '可部署并查询迁移栈')
+def test_ci_migrate_stack_changesets_and_reads():
+    for action in ('cloudformation:CreateChangeSet', 'cloudformation:ExecuteChangeSet',
+                   'cloudformation:DescribeChangeSet', 'cloudformation:DeleteChangeSet',
+                   'cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents'):
+        _assert_covers(action, 'cloudformation:stack/curryxu-blog-migrate/*')
+
+
+@register(_MIGRATE_REQ + '只能删除迁移栈')
+def test_ci_delete_stack_only_migrate():
+    _assert_single_statement('cloudformation:DeleteStack',
+                             'cloudformation:stack/curryxu-blog-migrate/*', None)
+
+
+@register(_MIGRATE_REQ + '可给迁移任务定义打标签')
+def test_ci_tag_migrate_task_definition():
+    _assert_covers('ecs:TagResource', 'ecs:task-definition/curryxu-blog-migrate:*')
+
+
+@register(_MIGRATE_REQ + '只能在共用集群运行迁移任务定义')
+def test_ci_run_task_scoped():
+    _assert_single_statement('ecs:RunTask', 'ecs:task-definition/curryxu-blog-migrate:*',
+                             _cluster_condition())
+
+
+@register(_MIGRATE_REQ + '只能查询共用集群里的任务')
+def test_ci_describe_tasks_scoped():
+    _assert_single_statement('ecs:DescribeTasks', 'ecs:task/mysecretary/*', _cluster_condition())
+
+
+@register(_MIGRATE_REQ + '只能在 RunTask 时给任务打标签')
+def test_ci_tag_task_only_on_run_task():
+    task_arn = _ci_arn('ecs:task/mysecretary/*')
+    found = [s for s in _get_all_statements(_get_ci_role(_load_ci()))
+             if task_arn in _as_list(s.get('Resource', [])) and
+             'ecs:TagResource' in _as_list(s.get('Action', []))]
+    assert len(found) == 1, '给任务打标签应恰有 1 条语句，实际 {} 条'.format(len(found))
+    s = found[0]
+    assert _as_list(s['Action']) == ['ecs:TagResource'] and _as_list(s['Resource']) == [task_arn], \
+        '语句应只有对任务的 ecs:TagResource，实际：{}'.format(s)
+    assert s.get('Condition') == {'StringEquals': {'ecs:CreateAction': 'RunTask'}}, \
+        '条件应为 ecs:CreateAction=RunTask，实际：{}'.format(s.get('Condition'))
+
+
+@register(_MIGRATE_REQ + '没有停任务与通配动作')
+def test_ci_no_stop_task_no_wildcards():
+    actions = _all_actions_flat(_get_all_statements(_get_ci_role(_load_ci())))
+    assert 'ECS:STOPTASK' not in actions, 'CI 角色不应有 ecs:StopTask'
+    wild = [a for a in actions if '*' in a]
+    assert sorted(wild) == ['EC2:DESCRIBE*', 'ELASTICLOADBALANCING:DESCRIBE*'], \
+        '通配动作只允许两个只读 Describe*，实际：{}'.format(wild)
+
+
+def _assert_exact_statement(actions, resources):
+    """actions 里每个动作都只出现在同一条无条件语句里，该语句的动作与资源恰为给定值。"""
+    for action in actions:
+        found = _ci_statements_with(action)
+        assert len(found) == 1, '{} 应恰有 1 条语句，实际 {} 条'.format(action, len(found))
+        s = found[0]
+        assert s.get('Effect') == 'Allow' and sorted(_as_list(s['Action'])) == sorted(actions), \
+            '语句动作应恰为 {}，实际：{}'.format(actions, s.get('Action'))
+        assert _as_list(s.get('Resource')) == [_ci_arn(r) for r in resources], \
+            '{} 资源应恰为 {}，实际：{}'.format(action, resources, s.get('Resource'))
+        assert 'Condition' not in s, '{} 的语句不应有条件：{}'.format(action, s.get('Condition'))
+
+
+@register(_MIGRATE_REQ + '变更集只限应用栈与迁移栈')
+def test_ci_changeset_statement_exact():
+    _assert_exact_statement(
+        ['cloudformation:CreateChangeSet', 'cloudformation:ExecuteChangeSet',
+         'cloudformation:DescribeChangeSet', 'cloudformation:DeleteChangeSet',
+         'cloudformation:TagResource'],
+        ['cloudformation:stack/curryxu-blog-app/*', 'cloudformation:stack/curryxu-blog-migrate/*'])
+
+
+@register(_MIGRATE_REQ + '查栈只限三个博客栈')
+def test_ci_read_stacks_statement_exact():
+    _assert_exact_statement(
+        ['cloudformation:DescribeStacks', 'cloudformation:DescribeStackEvents',
+         'cloudformation:DescribeStackResources'],
+        ['cloudformation:stack/curryxu-blog-app/*', 'cloudformation:stack/curryxu-blog-migrate/*',
+         'cloudformation:stack/curryxu-blog-base/*'])
+
+
+@register(_MIGRATE_REQ + '打标签只有两条限定语句')
+def test_ci_tag_statements_exact():
+    found = _ci_statements_with('ecs:TagResource')
+    assert len(found) == 2, '含 ecs:TagResource 的语句应恰有 2 条，实际 {} 条'.format(len(found))
+    stack_update = [s for s in found if 'Condition' not in s]
+    assert len(stack_update) == 1, '无条件的打标签语句应恰有 1 条，实际 {} 条'.format(len(stack_update))
+    s = stack_update[0]
+    assert s.get('Effect') == 'Allow' and sorted(_as_list(s['Action'])) == \
+        ['ecs:ListTagsForResource', 'ecs:TagResource', 'ecs:UntagResource'], \
+        '语句动作不符：{}'.format(s.get('Action'))
+    assert _as_list(s.get('Resource')) == [
+        _ci_arn('ecs:service/mysecretary/curryxu-blog-web'),
+        _ci_arn('ecs:task-definition/curryxu-blog-web:*'),
+        _ci_arn('ecs:task-definition/curryxu-blog-migrate:*'),
+    ], '打标签资源应恰为服务与两个任务定义族，实际：{}'.format(s.get('Resource'))
+
+
+_CI_ALLOWED_ACTIONS = """
+    ecr:GetAuthorizationToken ecr:BatchCheckLayerAvailability ecr:GetDownloadUrlForLayer
+    ecr:BatchGetImage ecr:PutImage ecr:InitiateLayerUpload ecr:UploadLayerPart
+    ecr:CompleteLayerUpload ecr:DescribeImages
+    cloudformation:CreateChangeSet cloudformation:ExecuteChangeSet cloudformation:DescribeChangeSet
+    cloudformation:DeleteChangeSet cloudformation:GetTemplateSummary cloudformation:DescribeStacks
+    cloudformation:DescribeStackEvents cloudformation:DescribeStackResources cloudformation:DeleteStack
+    cloudformation:TagResource
+    ecs:RegisterTaskDefinition ecs:DeregisterTaskDefinition ecs:DescribeTaskDefinition
+    ecs:UpdateService ecs:DescribeServices ecs:StopServiceDeployment ecs:DescribeClusters
+    ecs:TagResource ecs:UntagResource ecs:ListTagsForResource ecs:RunTask ecs:DescribeTasks
+    iam:PassRole iam:GetRole iam:GetRolePolicy iam:ListAttachedRolePolicies iam:ListRolePolicies
+    ec2:Describe* elasticloadbalancing:Describe*
+""".split()
+
+
+@register(_MIGRATE_REQ + '角色的动作集合恰为清单')
+def test_ci_action_set_exact():
+    role = _get_ci_role(_load_ci())
+    props = role['Properties']
+    assert 'ManagedPolicyArns' not in props, 'CI 角色不应挂托管策略'
+    stmts = _get_all_statements(role)
+    for s in stmts:
+        assert 'NotAction' not in s and 'NotResource' not in s, '不应使用 NotAction/NotResource：{}'.format(s)
+    actual = {a for s in stmts for a in _as_list(s.get('Action', []))}
+    extra, missing = actual - set(_CI_ALLOWED_ACTIONS), set(_CI_ALLOWED_ACTIONS) - actual
+    assert not extra and not missing, '动作集合不符，多出 {}，缺少 {}'.format(sorted(extra), sorted(missing))
 
 
 # ---------------------------------------------------------------------------

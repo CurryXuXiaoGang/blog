@@ -18,7 +18,10 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 : "${WEB_PORT:=3000}"
 : "${DATABASE_URL:=postgresql+psycopg://curryxu:curryxu@localhost:${POSTGRES_PORT}/curryxu}"
 
-export APP_ENV POSTGRES_PORT API_PORT WEB_PORT DATABASE_URL
+# next dev forwards /api requests here (next.config.ts).
+: "${API_INTERNAL_URL:=http://127.0.0.1:${API_PORT}}"
+
+export APP_ENV POSTGRES_PORT API_PORT WEB_PORT DATABASE_URL API_INTERNAL_URL
 
 # ---------------------------------------------------------------------------
 # 1. Start postgres via docker compose (honours $POSTGRES_PORT).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 构建 linux/arm64 镜像（标签 = git 提交，工作区有改动时带 dirty 标记），
-# 标签不在仓库里才推送，部署 app 栈并等服务稳定。
+# 构建站点与后端的 linux/arm64 镜像（同一标签 = git 提交，工作区有改动时带 dirty 标记），
+# 标签不在仓库里才推送；两个镜像都就绪后才动栈：先迁移数据库，成功后部署 app 栈并等服务稳定。
 # 发布失败或被回滚时以非 0 退出。冒烟由调用方运行（D9）。
 # 用法：deploy/release.sh [--tag <标签>]
 set -euo pipefail
@@ -37,6 +37,26 @@ main() {
   cluster_name="$(stack_output "$BASE_STACK" ClusterName)"
   subnet_ids="$(stack_output "$BASE_STACK" AlbSubnetIds)"
   repo_uri="$(stack_output "$BASE_STACK" WebRepositoryUri)"
+  local execution_role_arn task_security_group
+  execution_role_arn="$(stack_output "$BASE_STACK" ExecutionRoleArn)"
+  task_security_group="$(stack_output "$BASE_STACK" WebTaskSecurityGroupId)"
+
+  # 后端用的四个输出：缺任一项说明基础设施还是旧版本，在任何写操作前停下（D14）
+  local api_repo_uri api_log_group db_host db_secret_arn output_name output_value
+  api_repo_uri="$(stack_output "$BASE_STACK" ApiRepositoryUri)"
+  api_log_group="$(stack_output "$BASE_STACK" ApiLogGroupName)"
+  db_host="$(stack_output "$BASE_STACK" DbHost)"
+  db_secret_arn="$(stack_output "$BASE_STACK" DbSecretArn)"
+  for output_name in \
+    "ApiRepositoryUri=${api_repo_uri}" "ApiLogGroupName=${api_log_group}" \
+    "DbHost=${db_host}" "DbSecretArn=${db_secret_arn}"; do
+    output_value="${output_name#*=}"
+    case "$output_value" in
+      "" | None)
+        die "基础栈 ${BASE_STACK} 没有输出 ${output_name%%=*}。请管理员先部署基础设施：依次运行 deploy/deploy.sh infra 与 deploy/deploy.sh ci-role，然后重新发布。"
+        ;;
+    esac
+  done
 
   # 确定镜像标签
   local tag
@@ -50,8 +70,32 @@ main() {
     *-dirty-*) warn "工作区有未提交的改动，镜像标签带 dirty 标记；这个版本无法对应到某一次干净的提交。" ;;
   esac
 
+  # 只跑了 infra、没跑 ci-role 时 CI 角色查不了后端仓库：在构建任何镜像之前就停下
+  image_exists "${api_repo_uri##*/}" "$tag" \
+    "CI 角色还没有后端仓库的权限，请管理员运行 deploy/deploy.sh ci-role 后重新发布。线上没有任何变化。" || true
+
   # 构建并推送镜像（标签已存在就跳过，D9）
+  # 两个镜像都推送完才动任何栈（D12）
   push_image_if_needed "$REPO_ROOT/apps/web" "$repo_uri" "$tag"
+  push_image_if_needed "$REPO_ROOT/apps/api" "$api_repo_uri" "$tag"
+
+  # 先迁移数据库，成功后才更新应用（D10）
+  prepare_stack "$MIGRATE_STACK"
+  log "部署栈 ${MIGRATE_STACK}（镜像 ${tag}）"
+  cfn_deploy "$MIGRATE_STACK" "$DEPLOY_DIR/cfn/migrate.yaml" \
+    "RepositoryUri=${api_repo_uri}" \
+    "ImageTag=${tag}" \
+    "ExecutionRoleArn=${execution_role_arn}" \
+    "LogGroupName=${api_log_group}" \
+    "DbHost=${db_host}" \
+    "DbSecretArn=${db_secret_arn}" ||
+    die "迁移栈 ${MIGRATE_STACK} 部署失败，应用没有更新。"
+  local migrate_task_definition
+  migrate_task_definition="$(stack_output "$MIGRATE_STACK" TaskDefinitionArn)"
+  require_value "$migrate_task_definition" "栈 ${MIGRATE_STACK} 的输出 TaskDefinitionArn"
+  # 与应用服务一样只用前两个子网（app.yaml）
+  run_migration "$migrate_task_definition" \
+    "$(printf '%s' "$subnet_ids" | cut -d, -f1,2)" "$task_security_group"
 
   # 部署 app 栈
   prepare_stack "$APP_STACK"
@@ -63,7 +107,12 @@ main() {
     "WebImageTag=${tag}" \
     "WebDesiredCount=${desired}" \
     "WebCpu=${web_cpu}" \
-    "WebMemory=${web_memory}"; then
+    "WebMemory=${web_memory}" \
+    "ApiImageTag=${tag}" \
+    "ApiRepositoryUri=${api_repo_uri}" \
+    "ApiLogGroupName=${api_log_group}" \
+    "DbHost=${db_host}" \
+    "DbSecretArn=${db_secret_arn}"; then
     report_failed_rollout
     die "发布失败（镜像 ${tag}）。"
   fi

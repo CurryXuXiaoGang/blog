@@ -5,6 +5,124 @@ export type ClientOptions = {
 };
 
 /**
+ * PostDetail
+ */
+export type PostDetail = {
+    /**
+     * Bodymarkdown
+     */
+    bodyMarkdown: string;
+    /**
+     * Coverimageurl
+     */
+    coverImageUrl: string | null;
+    next: PostLink | null;
+    previous: PostLink | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Readingminutes
+     */
+    readingMinutes: number;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Updatedat
+     */
+    updatedAt: string;
+    /**
+     * Url
+     */
+    url: string;
+};
+
+/**
+ * PostLink
+ */
+export type PostLink = {
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * PostPage
+ */
+export type PostPage = {
+    /**
+     * Items
+     */
+    items: Array<PostSummary>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * PostSummary
+ */
+export type PostSummary = {
+    /**
+     * Coverimageurl
+     */
+    coverImageUrl: string | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Readingminutes
+     */
+    readingMinutes: number;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Updatedat
+     */
+    updatedAt: string;
+    /**
+     * Url
+     */
+    url: string;
+};
+
+/**
  * ProblemDetails
  *
  * RFC 9457 problem detail schema used by all error responses.
@@ -43,6 +161,70 @@ export type ProblemDetails = {
      */
     type: string;
 };
+
+export type ListPostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/posts';
+};
+
+export type ListPostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+};
+
+export type ListPostsError = ListPostsErrors[keyof ListPostsErrors];
+
+export type ListPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: PostPage;
+};
+
+export type ListPostsResponse = ListPostsResponses[keyof ListPostsResponses];
+
+export type GetPostData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/posts/{slug}';
+};
+
+export type GetPostErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetPostError = GetPostErrors[keyof GetPostErrors];
+
+export type GetPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: PostDetail;
+};
+
+export type GetPostResponse = GetPostResponses[keyof GetPostResponses];
 
 export type HealthzData = {
     body?: never;

@@ -1,0 +1,286 @@
+/* One reading column, left-aligned with the site name (design D11). */
+.article {
+  display: grid;
+  grid-template-columns: minmax(0, var(--reading-max));
+  align-items: start;
+  column-gap: var(--space-6);
+  row-gap: var(--space-6);
+  overflow-wrap: break-word;
+}
+
+.title {
+  margin: 0;
+}
+
+.meta {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.card {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.tocAside {
+  display: none;
+}
+
+.tocTitle {
+  margin: 0;
+  min-height: var(--space-6);
+  font-weight: 600;
+  cursor: default;
+}
+
+.tocInline .tocTitle {
+  cursor: pointer;
+}
+
+.tocList {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+
+.tocSub {
+  padding-inline-start: var(--space-4);
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7).
+   `anywhere`, because an inline-block is sized by its longest word and `break-word` would let
+   that push the page wider than a phone. */
+.tocItem {
+  display: inline-block;
+  overflow-wrap: anywhere;
+}
+
+.body {
+  min-width: 0;
+  color: var(--fg-reading);
+  font-size: var(--text-reading);
+  line-height: var(--leading-reading);
+}
+
+.body > :first-child {
+  margin-top: 0;
+}
+
+.body :is(h2, h3, h4, h5, h6) {
+  font-size: var(--text-reading);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+.body h2 {
+  font-size: var(--text-xl);
+}
+
+.body h3 {
+  font-size: var(--text-lg);
+}
+
+.body :is(strong, b, th) {
+  font-weight: 600;
+}
+
+/* The footnote section's heading is for screen readers only. */
+.body :global(.sr-only) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.body img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* A task list starts at the text's left edge: its checkboxes stand where the bullets would. */
+.body :global(.contains-task-list) {
+  padding-inline-start: 0;
+}
+
+/* Nested in another list, it is still indented. */
+.body li :global(.contains-task-list) {
+  padding-inline-start: var(--space-6);
+}
+
+.body :global(.task-list-item) {
+  list-style: none;
+}
+
+/* An ordinary item beside task items needs room for its bullet. */
+.body :global(.contains-task-list > li:not(.task-list-item)) {
+  margin-inline-start: var(--space-6);
+}
+
+/* Disabled, so not a target: drop the global minimum size of controls. */
+.body :global(.task-list-item input) {
+  min-width: 0;
+  min-height: 0;
+  margin-inline-start: 0;
+}
+
+.body table {
+  border-collapse: collapse;
+}
+
+.body :is(th, td) {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+}
+
+.body :is(code, pre) {
+  font-family: var(--font-mono);
+}
+
+.codeBlock {
+  margin-block: var(--space-4);
+  background-color: var(--surface-warm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.codeHead {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.copy {
+  padding: var(--space-1) var(--space-3);
+  background-color: transparent;
+  color: var(--fg);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font: inherit;
+  cursor: pointer;
+}
+
+.copy:hover {
+  background-color: var(--surface);
+}
+
+.codeBlock pre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  background-color: var(--surface-warm);
+  border-radius: var(--radius-md);
+}
+
+/* Highlight colours reuse existing tokens (design D8). */
+.body :global(:is(.hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-selector-tag)) {
+  color: var(--accent-text);
+}
+
+.body :global(:is(.hljs-string, .hljs-regexp)) {
+  color: var(--success-text);
+}
+
+.body :global(.hljs-number) {
+  color: var(--warn-text);
+}
+
+.body :global(:is(.hljs-comment, .hljs-quote)) {
+  color: var(--muted);
+}
+
+/* One column; previous and next side by side from 640px. */
+.postNav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.postNav a {
+  display: inline-block;
+  overflow-wrap: anywhere;
+}
+
+.navLabel {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.navNone {
+  color: var(--muted);
+}
+
+@media (min-width: 640px) {
+  .postNav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .postNav p:last-child {
+    text-align: right;
+  }
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+.retry {
+  display: inline-block;
+}
+
+/* Touch targets below the desktop breakpoint are at least 44px tall (design.md §7). */
+@media (max-width: 1023.98px) {
+  .copy {
+    min-height: var(--space-12);
+  }
+
+  /* Line height rather than flex, which would drop the disclosure triangle. */
+  .tocInline .tocTitle {
+    line-height: var(--space-12);
+  }
+
+  .tocItem,
+  .postNav a,
+  .retry {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-12);
+  }
+}
+
+@media (min-width: 1024px) {
+  .article {
+    grid-template-columns: minmax(0, var(--reading-max)) var(--aside-width);
+  }
+
+  .header,
+  .body,
+  .postNav {
+    grid-column: 1;
+  }
+
+  .tocInline {
+    display: none;
+  }
+
+  /* Comes before the body in the DOM, and sits to its right. */
+  .tocAside {
+    display: block;
+    grid-column: 2;
+    grid-row: 2 / span 2;
+  }
+
+  .body {
+    grid-row: 2;
+  }
+}

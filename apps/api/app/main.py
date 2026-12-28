@@ -32,7 +32,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await dispose_session_factory(factory)
 
-    app = FastAPI(lifespan=lifespan, generate_unique_id_function=operation_id)
+    # A slash redirect is absolute and, behind the site's proxy, would name the address inside the
+    # task (design D26): an address with a slash too many is simply not found.
+    app = FastAPI(
+        lifespan=lifespan, generate_unique_id_function=operation_id, redirect_slashes=False
+    )
     app.state.settings = _settings
     app.include_router(probes.router)
     app.include_router(api_v1)

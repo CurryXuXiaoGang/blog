@@ -260,12 +260,15 @@ _setup_infra_responses() {
 
   set_resp "sts__get_caller_identity" "111111111111"
 
-  # mysecretary-base 栈查询（5次：status + 4个outputs）
+  # mysecretary-base 栈查询（8次：status + 4个outputs + 数据库的 3个outputs）
   set_resp "cloudformation__describe_stacks__mysecretary-base.1" "CREATE_COMPLETE"
   set_resp "cloudformation__describe_stacks__mysecretary-base.2" "fake-listener-arn"
   set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alb-sg-id"
   set_resp "cloudformation__describe_stacks__mysecretary-base.4" "mysecretary"
   set_resp "cloudformation__describe_stacks__mysecretary-base.5" "fake-alert-topic-arn"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.6" "fake-db-endpoint"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-blog-db-secret-arn"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-db-sg-id"
 
   # ALB describe-load-balancers（2次：DNS/Zone/VPC/Name + subnets）
   set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
@@ -463,6 +466,9 @@ assert_called cloudformation deploy "ClusterName"
 assert_called cloudformation deploy "AlertTopicArn"
 assert_called cloudformation deploy "HostedZoneId"
 assert_called cloudformation deploy "BudgetEmail"
+assert_called cloudformation deploy "DbEndpoint=fake-db-endpoint"
+assert_called cloudformation deploy "BlogDbSecretArn=fake-blog-db-secret-arn"
+assert_called cloudformation deploy "DbSecurityGroupId=fake-db-sg-id"
 # 验证顺序：before-snapshot 在 deploy 之前，after-snapshot（由部署后读 ListenerRuleArn 代表）在 deploy 之后
 assert_output_lacks "$output" "$_FAKE_SECRET"
 assert_order \
@@ -541,6 +547,9 @@ set_resp "cloudformation__describe_stacks__mysecretary-base.2" "fake-listener-ar
 set_resp "cloudformation__describe_stacks__mysecretary-base.3" "fake-alb-sg-id"
 set_resp "cloudformation__describe_stacks__mysecretary-base.4" "mysecretary"
 set_resp "cloudformation__describe_stacks__mysecretary-base.5" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.6" "fake-db-endpoint"
+set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-blog-db-secret-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-db-sg-id"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.1" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.2" "subnet-aaa111	subnet-bbb222"
@@ -839,6 +848,20 @@ assert_not_called cloudformation deploy
 end_case
 
 # ================================================================
+# 用例 17b：读不到任一数据库共用输出时停止且不部署
+# ================================================================
+for _missing in 6:DbEndpoint 7:BlogDbSecretArn 8:DbSecurityGroupId; do
+  begin_case "后端只经校验证书的加密连接访问线上数据库 / 读不到共用输出 ${_missing#*:} 时停止且不部署"
+  _setup_infra_responses "NONE" "yes" "" "no" "no"
+  set_resp "cloudformation__describe_stacks__mysecretary-base.${_missing%:*}" "None"
+  _run_infra
+  assert_exit "$rc" 1
+  assert_contains "$output" "的输出 ${_missing#*:}"
+  assert_not_called cloudformation deploy
+  end_case
+done
+
+# ================================================================
 # 用例 18：成本分配标签未激活 → 提示含激活/Project，以 CreateBudget=false 部署
 # ================================================================
 begin_case "成本分配标签未激活时提示含激活和Project且以CreateBudget=false部署"
@@ -1019,6 +1042,34 @@ _make_git_repo() {
 # release / rollback / restart / status 公用响应设置辅助
 # ----------------------------------------------------------------
 
+_IMAGE_MISSING="An error occurred (ImageNotFoundException) when calling the DescribeImages operation"
+_ECR_PREFIX="111111111111.dkr.ecr.ap-southeast-1.amazonaws.com"
+_MIGRATE_TD="arn:aws:ecs:ap-southeast-1:111111111111:task-definition/curryxu-blog-migrate:1"
+_MIGRATE_TASK="arn:aws:ecs:ap-southeast-1:111111111111:task/mysecretary/fake-task-id"
+
+# release.sh 读 base 栈的 10 次 describe-stacks。
+# $1: 第一次是这个用例里对 base 栈的第几次 describe-stacks
+_set_release_base_outputs() {
+  local n="$1" value
+  for value in CREATE_COMPLETE mysecretary "subnet-aaa111,subnet-bbb222" \
+    "${_ECR_PREFIX}/curryxu-blog-web" fake-execution-role-arn sg-fake-task \
+    "${_ECR_PREFIX}/curryxu-blog-api" /ecs/curryxu-blog/api fake-db-host fake-db-secret-arn; do
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.${n}" "$value"
+    n=$((n + 1))
+  done
+}
+
+# 迁移栈首次创建、迁移任务以 0 退出
+_set_migration_ok() {
+  set_resp "cloudformation__describe_stacks__curryxu-blog-migrate.1" \
+    "Stack with id curryxu-blog-migrate does not exist" "1"
+  set_resp "cloudformation__describe_stacks__curryxu-blog-migrate.2" "$_MIGRATE_TD"
+  set_resp "cloudformation__deploy" ""
+  set_resp "ecs__run_task" "${_MIGRATE_TASK}	None"
+  set_resp "ecs__wait__mysecretary" ""
+  set_resp "ecs__describe_tasks" "0	Essential container in task exited"
+}
+
 # 设置 release.sh 完整 happy-path 响应
 # $1: image_found (yes=镜像已存在/跳过构建; no=需要构建)
 # $2: deploy_fails (yes=cfn deploy 失败; no=成功)
@@ -1032,36 +1083,36 @@ _setup_release_responses() {
 
   set_resp "sts__get_caller_identity" "111111111111"
 
-  # base 栈依次：stack_status / stack_output ClusterName / AlbSubnetIds / WebRepositoryUri
-  set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" "CREATE_COMPLETE"
-  set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "mysecretary"
-  set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "subnet-aaa111,subnet-bbb222"
-  set_resp "cloudformation__describe_stacks__curryxu-blog-base.4" \
-    "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+  _set_release_base_outputs 1
 
   if [ "$image_found" = "yes" ]; then
     set_resp "ecr__describe_images__curryxu-blog-web" ""
+    set_resp "ecr__describe_images__curryxu-blog-api" ""
   else
-    set_resp "ecr__describe_images__curryxu-blog-web" \
-      "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
+    set_resp "ecr__describe_images__curryxu-blog-web" "$_IMAGE_MISSING" "1"
+    set_resp "ecr__describe_images__curryxu-blog-api" "$_IMAGE_MISSING" "1"
     set_resp "ecr__get_login_password" "mypassword"
   fi
+
+  _set_migration_ok
 
   # app 栈 prepare_stack → NONE
   set_resp "cloudformation__describe_stacks__curryxu-blog-app.1" \
     "Stack with id curryxu-blog-app does not exist" "1"
 
   if [ "$deploy_fails" = "yes" ]; then
-    set_resp "cloudformation__deploy" "Error deploying stack" "1"
+    # 迁移栈照常成功，只让应用栈的 deploy 失败
+    set_resp "cloudformation__deploy__curryxu-blog-app" "Error deploying stack" "1"
     # report_failed_rollout: stack_status(app) + ecs describe-services
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "UPDATE_ROLLBACK_COMPLETE"
     set_resp "ecs__describe_services__mysecretary.1" ""
     return 0
   fi
-  set_resp "cloudformation__deploy" ""
 
   if [ "$wait_fails" = "yes" ]; then
-    set_resp "ecs__wait__mysecretary" "" "1"
+    # 第 1 次 wait 是等迁移任务停止，第 2 次才是等服务稳定
+    set_resp "ecs__wait__mysecretary.1" ""
+    set_resp "ecs__wait__mysecretary.2" "" "1"
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "UPDATE_ROLLBACK_COMPLETE"
     set_resp "ecs__describe_services__mysecretary.1" ""
     return 0
@@ -1080,10 +1131,13 @@ _setup_release_responses() {
 }
 
 # 设置 rollback.sh 响应
-# $1: tag_exists (yes/no)
+# $1: tag_exists (yes/no)，站点镜像是否在仓库里
+# $2: 回滚目标标签
+# $3: 后端情况 (yes=后端镜像在; missing=后端仓库没有这个标签; norepo=基础栈还没有后端仓库输出)
 _setup_rollback_responses() {
   local tag_exists="${1:-yes}"
   local _tag="${2:-prev-sha1}"
+  local api="${3:-yes}"
 
   set_resp "sts__get_caller_identity" "111111111111"
 
@@ -1092,6 +1146,21 @@ _setup_rollback_responses() {
   # base stack_output WebRepositoryUri
   set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" \
     "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+  # base stack_output ApiRepositoryUri, ApiLogGroupName, DbHost, DbSecretArn
+  if [ "$api" = "norepo" ]; then
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "None"
+  else
+    local n=2 value
+    for value in "${_ECR_PREFIX}/curryxu-blog-api" /ecs/curryxu-blog/api fake-db-host fake-db-secret-arn; do
+      set_resp "cloudformation__describe_stacks__curryxu-blog-base.${n}" "$value"
+      n=$((n + 1))
+    done
+    if [ "$api" = "missing" ]; then
+      set_resp "ecr__describe_images__curryxu-blog-api" "$_IMAGE_MISSING" "1"
+    else
+      set_resp "ecr__describe_images__curryxu-blog-api" ""
+    fi
+  fi
 
   if [ "$tag_exists" = "yes" ]; then
     set_resp "ecr__describe_images__curryxu-blog-web" ""  # rc=0 = exists
@@ -1101,7 +1170,7 @@ _setup_rollback_responses() {
     # 线上现值故意取与模板默认值不同的数，证明回滚沿用的是现有栈而不是模板
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" "3"
     set_resp "cloudformation__describe_stacks__curryxu-blog-app.5" "512"
-    set_resp "cloudformation__describe_stacks__curryxu-blog-app.6" "1024"
+    set_resp "cloudformation__describe_stacks__curryxu-blog-app.6" "2048"
     set_resp "cloudformation__deploy" ""
     set_resp "ecs__wait__mysecretary" ""
   else
@@ -1219,15 +1288,17 @@ _setup_release_responses "no" "no" "yes"  # wait_fails=yes
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
-PATH="$(_run_path)" \
+output="$(PATH="$(_run_path)" \
   FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
   DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  bash "${DEPLOY_DIR}/release.sh" >/dev/null 2>&1 || rc=$?
+  bash "${DEPLOY_DIR}/release.sh" 2>&1)" || rc=$?
 
 assert_exit "$rc" 1
 # report_failed_rollout: 应调用 ecs describe-services
 assert_called ecs describe-services
+assert_contains "$output" "aws logs tail /ecs/curryxu-blog/web"
+assert_contains "$output" "aws logs tail /ecs/curryxu-blog/api"
 
 end_case
 
@@ -1254,7 +1325,7 @@ assert_exit "$rc" 1
 # report_failed_rollout 应打印 ECS 事件标题
 assert_contains "$output" "ECS 最近的事件"
 # 栈部署失败时不应调用 ecs wait services-stable
-assert_not_called ecs wait
+assert_not_called ecs "wait services-stable"
 
 end_case
 
@@ -1267,13 +1338,11 @@ git_dir="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir"
 
 set_resp "sts__get_caller_identity" "111111111111"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "mysecretary"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "subnet-aaa111,subnet-bbb222"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.4" \
-  "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+_set_release_base_outputs 1
+_set_migration_ok
 # 镜像已存在，跳过构建
 set_resp "ecr__describe_images__curryxu-blog-web" ""
+set_resp "ecr__describe_images__curryxu-blog-api" ""
 # app 栈不存在 → prepare_stack 允许首次创建
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.1" \
   "Stack with id curryxu-blog-app does not exist" "1"
@@ -1350,7 +1419,7 @@ git_dir="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir"
 _deploy_copy="${_CASE_DIR}/deploy-copy"
 cp -R "$DEPLOY_DIR" "$_deploy_copy"
-_set_template_default "${_deploy_copy}/cfn/app.yaml" WebMemory 1024
+_set_template_default "${_deploy_copy}/cfn/app.yaml" WebMemory 2048
 
 _setup_release_responses "yes" "no" "no"
 _make_deploy_env "$_CASE_DIR"
@@ -1364,7 +1433,7 @@ PATH="$(_run_path)" \
 
 assert_exit "$rc" 0
 assert_called cloudformation deploy "WebCpu=256"
-assert_called cloudformation deploy "WebMemory=1024"
+assert_called cloudformation deploy "WebMemory=2048"
 assert_not_called secretsmanager describe-secret
 assert_no_auth_params
 
@@ -1437,13 +1506,10 @@ printf 'changed\n' >> "${git_dir}/apps/web/index.ts"
 
 # 不知道具体 dirty hash，所以只设 ecr__describe_images 返回"不存在"
 set_resp "sts__get_caller_identity" "111111111111"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "mysecretary"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.3" "subnet-aaa111,subnet-bbb222"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.4" \
-  "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
-set_resp "ecr__describe_images__curryxu-blog-web" \
-  "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
+_set_release_base_outputs 1
+_set_migration_ok
+set_resp "ecr__describe_images__curryxu-blog-web" "$_IMAGE_MISSING" "1"
+set_resp "ecr__describe_images__curryxu-blog-api" "$_IMAGE_MISSING" "1"
 set_resp "ecr__get_login_password" "mypassword"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.1" \
   "Stack with id curryxu-blog-app does not exist" "1"
@@ -1472,34 +1538,118 @@ fi
 end_case
 
 # ================================================================
-# 用例 31：可回滚到仓库中保留的任一版本 / 回滚到上一个版本
+# 用例 30c：（支撑）脏工作区标签 / 只改 apps/api 时带 -dirty-<哈希>
 # ================================================================
-begin_case "可回滚到仓库中保留的任一版本 / 回滚到上一个版本"
+begin_case "（支撑）脏工作区标签 / 只改 apps/api 时带 -dirty-<哈希>"
 
-_setup_rollback_responses "yes" "prev-sha1"
+git_dir="${_CASE_DIR}/repo"
+_make_git_repo "$git_dir"
+mkdir -p "${git_dir}/apps/api"
+printf 'app = None\n' > "${git_dir}/apps/api/main.py"
+git -C "$git_dir" add apps/api
+git -C "$git_dir" commit -q -m "api"
+_sha="$(git -C "$git_dir" rev-parse --short=8 HEAD)"
+printf 'changed\n' >> "${git_dir}/apps/api/main.py"
+
+_setup_release_responses "no" "no" "no" "$_sha"
 _make_deploy_env "$_CASE_DIR"
 
 rc=0
 PATH="$(_run_path)" \
   FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
-  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
   DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
-  bash "${DEPLOY_DIR}/rollback.sh" "prev-sha1" >/dev/null 2>&1 || rc=$?
+  bash "${DEPLOY_DIR}/release.sh" >/dev/null 2>&1 || rc=$?
 
 assert_exit "$rc" 0
-# 只有一次 cfn deploy，带正确 WebImageTag，没有 docker build
+assert_called cloudformation deploy "WebImageTag=${_sha}-dirty-"
+
+end_case
+
+# ================================================================
+# 用例 31：可回滚到仓库中保留的任一版本 / 回滚到上一个版本
+# ================================================================
+# 跑 rollback.sh <标签>，结果放 output / rc
+_run_rollback() {
+  rc=0
+  output="$(PATH="$(_run_path)" \
+    FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+    DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+    DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+    bash "${DEPLOY_DIR}/rollback.sh" "$1" 2>&1)" || rc=$?
+}
+
+begin_case "可回滚到仓库中保留的任一版本__回滚到上一个版本"
+
+_setup_rollback_responses "yes" "prev-sha1"
+_make_deploy_env "$_CASE_DIR"
+_run_rollback "prev-sha1"
+
+assert_exit "$rc" 0
+# 只有一次 cfn deploy，带正确 WebImageTag，没有 docker build，没有迁移
 assert_called cloudformation deploy "WebImageTag=prev-sha1"
+for _p31 in "ApiImageTag=prev-sha1" \
+  "ApiRepositoryUri=${_ECR_PREFIX}/curryxu-blog-api" "ApiLogGroupName=/ecs/curryxu-blog/api" \
+  "DbHost=fake-db-host" "DbSecretArn=fake-db-secret-arn"; do
+  assert_called cloudformation deploy " ${_p31}"
+done
 # 其余参数显式沿用现有栈的值（回滚只换镜像）
 assert_called cloudformation deploy "ClusterName=mysecretary"
 assert_called cloudformation deploy "SubnetIds=subnet-aaa111,subnet-bbb222"
 assert_called cloudformation deploy "WebDesiredCount=3"
 assert_called cloudformation deploy "WebCpu=512"
-assert_called cloudformation deploy "WebMemory=1024"
+assert_called cloudformation deploy "WebMemory=2048"
+assert_output_lacks "$output" "这个版本没有后端"
 assert_no_auth_params
 assert_docker_not_called build
 assert_docker_not_called push
+assert_not_called ecs run-task
 
 end_case
+
+# 目标版本只跑站点：退出 0、显式传空的 ApiImageTag（不传的话栈会沿用旧值）、给出警告
+_assert_web_only_rollback() {
+  assert_exit "$rc" 0
+  assert_called cloudformation deploy "WebImageTag=prev-sha1"
+  assert_called cloudformation deploy "WebMemory=2048"
+  if ! grep "^aws cloudformation deploy" "$_CASE_LOG" | grep -Eq ' ApiImageTag=( |$)'; then
+    _fail "cfn deploy 没有传空的 ApiImageTag"
+  fi
+  assert_contains "$output" "警告.*这个版本没有后端"
+  assert_docker_not_called build
+  assert_docker_not_called push
+  assert_not_called ecs run-task
+}
+
+begin_case "可回滚到仓库中保留的任一版本__回滚到接入后端之前的版本"
+_setup_rollback_responses "yes" "prev-sha1" "missing"
+_make_deploy_env "$_CASE_DIR"
+_run_rollback "prev-sha1"
+_assert_web_only_rollback
+assert_called ecr describe-images "curryxu-blog-api --image-ids imageTag=prev-sha1"
+end_case
+
+begin_case "可回滚到仓库中保留的任一版本__回滚到接入后端之前的版本（还没有后端仓库）"
+_setup_rollback_responses "yes" "prev-sha1" "norepo"
+_make_deploy_env "$_CASE_DIR"
+_run_rollback "prev-sha1"
+_assert_web_only_rollback
+assert_not_called ecr "describe-images --repository-name curryxu-blog-api"
+end_case
+
+# 基础栈第 3~5 次 describe-stacks 依次是带后端回滚要读的三个输出
+for _missing31 in 3:ApiLogGroupName 4:DbHost 5:DbSecretArn; do
+  begin_case "可回滚到仓库中保留的任一版本__回滚到上一个版本（基础栈输出 ${_missing31#*:} 缺失时不改线上）"
+  _setup_rollback_responses "yes" "prev-sha1"
+  set_resp "cloudformation__describe_stacks__curryxu-blog-base.${_missing31%:*}" "None"
+  _make_deploy_env "$_CASE_DIR"
+  _run_rollback "prev-sha1"
+  assert_exit "$rc" 1
+  assert_contains "$output" "输出 ${_missing31#*:}"
+  assert_contains "$output" "deploy/deploy.sh infra"
+  assert_not_called cloudformation deploy
+  end_case
+done
 
 # ================================================================
 # 用例 32：可回滚到仓库中保留的任一版本 / 目标版本不存在
@@ -1564,7 +1714,7 @@ end_case
 
 # ================================================================
 # 辅助：设置一套健康的 smoke 响应文件（fake curl 专用目录）
-# _setup_smoke_responses <curl_dir> [healthz_status] [hsts_value] [login_status] [home_body]
+# _setup_smoke_responses <curl_dir> [healthz_status] [hsts_value] [login_status] [home_body] [readyz_status]
 # ================================================================
 _setup_smoke_responses() {
   local _cdir="$1"
@@ -1572,6 +1722,7 @@ _setup_smoke_responses() {
   local _hsts_val="${3:-max-age=31536000}"
   local _login_status="${4:-404}"
   local _home_body="${5:-<a href=\"https://curryxu.com/account\">账号</a>}"
+  local _readyz_status="${6:-200}"
   mkdir -p "$_cdir"
 
   # 1. healthz（DNS 探测 + healthz 检查共用同一响应文件）
@@ -1588,6 +1739,9 @@ _setup_smoke_responses() {
 
   # 4. login-gone（/login → 404）
   printf '%s\n' "$_login_status" > "${_cdir}/https__blog_curryxu_com_login"
+
+  # 5. api-readyz（/api/readyz → 200）
+  printf '%s\n' "$_readyz_status" > "${_cdir}/https__blog_curryxu_com_api_readyz"
 }
 
 # ================================================================
@@ -1602,12 +1756,10 @@ _sha35="$(git -C "$git_dir" rev-parse --short=8 HEAD)"
 # --- infra.sh 响应（已有栈 = CREATE_COMPLETE）
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
 
-# --- release.sh 额外响应（base 栈已有 5 次 describe-stacks，接下来用 .6~.9）
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "mysecretary"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" "subnet-aaa111,subnet-bbb222"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" \
-  "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+# --- release.sh 额外响应（base 栈已有 5 次 describe-stacks，接下来用 .6~.15）
+_set_release_base_outputs 6
+_set_migration_ok
+set_resp "ecr__describe_images__curryxu-blog-api" "$_IMAGE_MISSING" "1"
 
 set_resp "ecr__describe_images__curryxu-blog-web" \
   "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
@@ -1624,23 +1776,23 @@ set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${td_arn35}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
 
 # --- status.sh 额外响应
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.10" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.16" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.4" "sha-abc123"
 set_resp "ecs__describe_services__mysecretary.4" "1	1"
 
-# lookup_shared_alb for status（mysecretary-base 还需要 5 次 describe-stacks，接 .6~.10）
+# lookup_shared_alb for status（mysecretary-base 还需要 5 次 describe-stacks，接 .9~.13）
 # 以及 describe-load-balancers 的 .3、.4（infra.sh 用了 .1、.2）
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
-set_resp "cloudformation__describe_stacks__mysecretary-base.6" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-listener-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
-set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.11" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.12" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.13" "fake-alert-topic-arn"
 
 set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.5" "forward	fake-secretary-tg-arn"
@@ -1698,8 +1850,8 @@ output="$(PATH="$(_run_path)" \
 assert_exit "$rc" 0
 _pass_count="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
 _fail_count="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
-if [ "$_pass_count" -ne 6 ]; then
-  _fail "期望 6 项通过，实际 ${_pass_count}；输出：${output}"
+if [ "$_pass_count" -ne 7 ]; then
+  _fail "期望 7 项通过，实际 ${_pass_count}；输出：${output}"
 fi
 if [ "$_fail_count" -ne 0 ]; then
   _fail "期望 0 项失败，实际 ${_fail_count}；输出：${output}"
@@ -1725,10 +1877,34 @@ if [ "$rc" -eq 0 ]; then
 fi
 assert_contains "$output" "healthz"
 assert_contains "$output" "503"
-# 其余 5 项仍应报告
+# 其余 6 项仍应报告
 _pass_count37="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
-if [ "$_pass_count37" -ne 5 ]; then
-  _fail "期望其余 5 项通过，实际 ${_pass_count37}；输出：${output}"
+if [ "$_pass_count37" -ne 6 ]; then
+  _fail "期望其余 6 项通过，实际 ${_pass_count37}；输出：${output}"
+fi
+
+end_case
+
+# ================================================================
+# 用例 37a：发布后自动冒烟检查 / 后端未就绪时冒烟失败
+# ================================================================
+begin_case "发布后自动冒烟检查__后端未就绪时冒烟失败"
+
+_curl_dir37a="${_CASE_DIR}/curl"
+_setup_smoke_responses "$_curl_dir37a" "200" "max-age=31536000" "404" "" "503"
+
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_CURL_DIR="$_curl_dir37a" \
+  bash "${DEPLOY_DIR}/smoke.sh" 2>&1)" || rc=$?
+
+if [ "$rc" -eq 0 ]; then
+  _fail "/api/readyz=503 时 smoke 应以非 0 退出，实际退出码 0；输出：${output}"
+fi
+assert_contains "$output" "失败 api-readyz：HTTP 503"
+_pass_count37a="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
+if [ "$_pass_count37a" -ne 6 ]; then
+  _fail "期望其余 6 项通过，实际 ${_pass_count37a}；输出：${output}"
 fi
 
 end_case
@@ -1930,8 +2106,8 @@ assert_exit "$rc" 0
 assert_contains "$output" "通过 http-redirect"
 _pass_count42a="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
 _fail_count42a="$(printf '%s\n' "$output" | grep -c '^失败 ' || true)"
-if [ "$_pass_count42a" -ne 6 ]; then
-  _fail "期望 6 项通过，实际 ${_pass_count42a}；输出：${output}"
+if [ "$_pass_count42a" -ne 7 ]; then
+  _fail "期望 7 项通过，实际 ${_pass_count42a}；输出：${output}"
 fi
 if [ "$_fail_count42a" -ne 0 ]; then
   _fail "期望 0 项失败，实际 ${_fail_count42a}；输出：${output}"
@@ -1976,8 +2152,8 @@ for _loc42b in \
     _fail "Location=「${_loc42b}」时输出没有原样显示实际 Location；输出：${output}"
   fi
   _pass_count42b="$(printf '%s\n' "$output" | grep -c '^通过 ' || true)"
-  if [ "$_pass_count42b" -ne 5 ]; then
-    _fail "Location=「${_loc42b}」时期望其余 5 项通过，实际 ${_pass_count42b}；输出：${output}"
+  if [ "$_pass_count42b" -ne 6 ]; then
+    _fail "Location=「${_loc42b}」时期望其余 6 项通过，实际 ${_pass_count42b}；输出：${output}"
   fi
 done
 
@@ -2020,11 +2196,9 @@ git_dir44="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir44"
 
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "mysecretary"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" "subnet-aaa111,subnet-bbb222"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" \
-  "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+_set_release_base_outputs 6
+_set_migration_ok
+set_resp "ecr__describe_images__curryxu-blog-api" "$_IMAGE_MISSING" "1"
 set_resp "ecr__describe_images__curryxu-blog-web" \
   "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
 set_resp "ecr__get_login_password" "mypassword"
@@ -2036,7 +2210,7 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn44"
 set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn44}"
 set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn44}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.10" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.16" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -2045,11 +2219,11 @@ set_resp "ecs__describe_services__mysecretary.4" "1	1"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
-set_resp "cloudformation__describe_stacks__mysecretary-base.6" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-listener-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
-set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.11" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.12" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.13" "fake-alert-topic-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.5" "forward	fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
@@ -2082,11 +2256,9 @@ git_dir45="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir45"
 
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.7" "mysecretary"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" "subnet-aaa111,subnet-bbb222"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.9" \
-  "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
+_set_release_base_outputs 6
+_set_migration_ok
+set_resp "ecr__describe_images__curryxu-blog-api" "$_IMAGE_MISSING" "1"
 set_resp "ecr__describe_images__curryxu-blog-web" \
   "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" "1"
 set_resp "ecr__get_login_password" "mypassword"
@@ -2098,7 +2270,7 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn45"
 set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn45}"
 set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn45}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.10" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.16" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -2107,11 +2279,11 @@ set_resp "ecs__describe_services__mysecretary.4" "1	1"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.3" \
   "alb.example.com	ALBZONEID123	vpc-abc123	fake-alb-arn	mysecretary-alb"
 set_resp "elbv2__describe_load_balancers__fake-alb-arn.4" "subnet-aaa111	subnet-bbb222"
-set_resp "cloudformation__describe_stacks__mysecretary-base.6" "CREATE_COMPLETE"
-set_resp "cloudformation__describe_stacks__mysecretary-base.7" "fake-listener-arn"
-set_resp "cloudformation__describe_stacks__mysecretary-base.8" "fake-alb-sg-id"
-set_resp "cloudformation__describe_stacks__mysecretary-base.9" "mysecretary"
-set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-alert-topic-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.9" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__mysecretary-base.10" "fake-listener-arn"
+set_resp "cloudformation__describe_stacks__mysecretary-base.11" "fake-alb-sg-id"
+set_resp "cloudformation__describe_stacks__mysecretary-base.12" "mysecretary"
+set_resp "cloudformation__describe_stacks__mysecretary-base.13" "fake-alert-topic-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.4" "fake-alb-arn"
 set_resp "elbv2__describe_listeners__fake-listener-arn.5" "forward	fake-secretary-tg-arn"
 set_resp "elbv2__describe_listener_certificates__fake-listener-arn.3" "2"
@@ -2435,6 +2607,201 @@ for _kw52 in "$_cmd52" 'process.exit(1)' "起不来" "UPDATE_ROLLBACK_COMPLETE" 
   grep -qF -- "$_kw52" "$_accept52" || _fail "README 验收清单缺少「新版本起不来时保持旧版本」这一步：${_kw52}"
 done
 
+end_case
+
+# ================================================================
+# 用例 53：数据库迁移与基础设施检查（release.sh）
+# ================================================================
+
+# 建 git 仓库、设好 happy path 响应；设置 git_dir 与 _sha
+_prepare_release_case() {
+  git_dir="${_CASE_DIR}/repo"
+  _make_git_repo "$git_dir"
+  _sha="$(git -C "$git_dir" rev-parse --short=8 HEAD)"
+  _setup_release_responses "${1:-no}"
+  _make_deploy_env "$_CASE_DIR"
+}
+
+# 跑 release.sh，结果放 output / rc
+_run_release() {
+  rc=0
+  output="$(PATH="$(_run_path)" \
+    FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+    DEPLOY_REPO_ROOT="$git_dir" POLL_INTERVAL=0 \
+    DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+    bash "${DEPLOY_DIR}/release.sh" 2>&1)" || rc=$?
+}
+
+_assert_app_untouched() {
+  if grep -q "^aws cloudformation deploy --stack-name curryxu-blog-app" "$_CASE_LOG"; then
+    _fail "应用栈被部署了"
+  fi
+}
+
+begin_case "数据库迁移先于应用发布__迁移成功后更新应用"
+_prepare_release_case
+_run_release
+assert_exit "$rc" 0
+assert_line_order \
+  "^docker push .*/curryxu-blog-web:${_sha}" \
+  "^docker push .*/curryxu-blog-api:${_sha}" \
+  "^aws cloudformation deploy --stack-name curryxu-blog-migrate" \
+  "^aws ecs run-task" \
+  "^aws ecs wait tasks-stopped" \
+  "^aws ecs describe-tasks" \
+  "^aws cloudformation deploy --stack-name curryxu-blog-app"
+assert_docker_called build "apps/api/Dockerfile"
+for _p53 in "RepositoryUri=${_ECR_PREFIX}/curryxu-blog-api" "ImageTag=${_sha}" \
+  "ExecutionRoleArn=fake-execution-role-arn" "LogGroupName=/ecs/curryxu-blog/api" \
+  "DbHost=fake-db-host" "DbSecretArn=fake-db-secret-arn"; do
+  assert_called cloudformation "deploy --stack-name curryxu-blog-migrate" " ${_p53}"
+done
+for _p53 in "--cluster mysecretary" "--task-definition ${_MIGRATE_TD}" "--launch-type FARGATE" \
+  "--propagate-tags TASK_DEFINITION" "subnets=\[subnet-aaa111,subnet-bbb222\]" \
+  "securityGroups=\[sg-fake-task\]" "assignPublicIp=ENABLED"; do
+  assert_called ecs run-task "$_p53"
+done
+assert_called ecs "wait tasks-stopped" "$_MIGRATE_TASK"
+assert_called ecs describe-tasks "$_MIGRATE_TASK"
+for _p53 in "WebImageTag=${_sha}" "ApiImageTag=${_sha}" \
+  "ApiRepositoryUri=${_ECR_PREFIX}/curryxu-blog-api" "ApiLogGroupName=/ecs/curryxu-blog/api" \
+  "DbHost=fake-db-host" "DbSecretArn=fake-db-secret-arn"; do
+  assert_called cloudformation "deploy --stack-name curryxu-blog-app" " ${_p53}"
+done
+_ok53="$(printf '%s\n' "$output" | grep -n '迁移成功' | head -1 | cut -d: -f1)"
+_app53="$(printf '%s\n' "$output" | grep -n '部署栈 curryxu-blog-app' | head -1 | cut -d: -f1)"
+if [ -z "$_ok53" ] || [ -z "$_app53" ] || [ "$_ok53" -ge "$_app53" ]; then
+  _fail "输出里应先报迁移成功再更新应用；输出：${output}"
+fi
+end_case
+
+begin_case "数据库迁移先于应用发布__迁移失败时应用不动"
+_prepare_release_case yes
+set_resp "ecs__describe_tasks" "1	Essential container in task exited"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "退出码 1"
+assert_contains "$output" "aws logs tail /ecs/curryxu-blog/api"
+_assert_app_untouched
+end_case
+
+begin_case "数据库迁移先于应用发布__迁移任务没能启动"
+_prepare_release_case yes
+set_resp "ecs__describe_tasks" "None	CannotPullContainerError: fake pull failure"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "CannotPullContainerError: fake pull failure"
+_assert_app_untouched
+end_case
+
+begin_case "数据库迁移先于应用发布__run-task只返回failures"
+_prepare_release_case yes
+set_resp "ecs__run_task" "None	RESOURCE:MEMORY"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "RESOURCE:MEMORY"
+assert_not_called ecs wait
+_assert_app_untouched
+end_case
+
+begin_case "数据库迁移先于应用发布__等待超时打印任务ID"
+_prepare_release_case yes
+set_resp "ecs__wait__mysecretary" "Waiter TasksStopped failed: Max attempts exceeded" "255"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "任务 ID：fake-task-id"
+assert_contains "$output" "任务可能还在运行"
+assert_contains "$output" "确认它已经停止再重跑"
+assert_not_called ecs describe-tasks
+assert_not_called ecs stop-task
+_assert_app_untouched
+end_case
+
+begin_case "数据库迁移先于应用发布__迁移栈部署失败时应用不动"
+_prepare_release_case yes
+set_resp "cloudformation__deploy__curryxu-blog-migrate" "Error deploying stack" "1"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "迁移栈 curryxu-blog-migrate 部署失败，应用没有更新"
+assert_not_called ecs run-task
+_assert_app_untouched
+end_case
+
+begin_case "数据库迁移先于应用发布__run-task调用失败时应用不动"
+_prepare_release_case yes
+set_resp "ecs__run_task" "An error occurred (AccessDeniedException) when calling the RunTask operation" "255"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "启动迁移任务失败，应用没有更新"
+assert_not_called ecs wait
+_assert_app_untouched
+end_case
+
+begin_case "数据库迁移先于应用发布__describe-tasks失败时应用不动"
+_prepare_release_case yes
+set_resp "ecs__describe_tasks" "An error occurred (ClientException) when calling the DescribeTasks operation" "255"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "读不到迁移任务的结果"
+assert_contains "$output" "应用没有更新"
+_assert_app_untouched
+end_case
+
+# 基础栈第 7~10 次 describe-stacks 依次是四个新输出
+for _missing53 in 7:ApiRepositoryUri 8:ApiLogGroupName 9:DbHost 10:DbSecretArn; do
+  for _value53 in None ""; do
+    begin_case "基础设施未就绪时发布不改动线上__管理员还没部署基础设施（${_missing53#*:}=${_value53:-空}）"
+    _prepare_release_case
+    set_resp "cloudformation__describe_stacks__curryxu-blog-base.${_missing53%:*}" "$_value53"
+    _run_release
+    assert_exit "$rc" 1
+    assert_contains "$output" "${_missing53#*:}"
+    assert_contains "$output" "deploy/deploy.sh infra"
+    assert_contains "$output" "deploy/deploy.sh ci-role"
+    assert_docker_not_called build
+    assert_docker_not_called push
+    assert_docker_not_called login
+    assert_not_called cloudformation deploy
+    assert_not_called cloudformation delete-stack
+    assert_not_called ecs run-task
+    end_case
+  done
+done
+
+begin_case "基础设施未就绪时发布不改动线上__只跑了infra没跑ci-role时在构建前停下并提示"
+_prepare_release_case
+set_resp "ecr__describe_images__curryxu-blog-api" \
+  "An error occurred (AccessDeniedException) when calling the DescribeImages operation" "255"
+_run_release
+assert_exit "$rc" 1
+assert_contains "$output" "CI 角色还没有后端仓库的权限，请管理员运行 deploy/deploy.sh ci-role 后重新发布"
+assert_contains "$output" "线上没有任何变化"
+assert_docker_not_called login
+assert_docker_not_called build
+assert_docker_not_called push
+assert_not_called cloudformation deploy
+assert_not_called ecs run-task
+end_case
+
+begin_case "基础设施未就绪时发布不改动线上__基础设施已就绪"
+_prepare_release_case yes
+_run_release
+assert_exit "$rc" 0
+assert_output_lacks "$output" "deploy/deploy.sh ci-role"
+assert_called ecs run-task
+assert_called cloudformation "deploy --stack-name curryxu-blog-app"
+end_case
+
+begin_case "发布时新版本通过健康检查才接收流量，失败时保持旧版本 / 镜像构建失败时不改线上（后端镜像）"
+_prepare_release_case
+# 站点镜像已在仓库，只有后端需要构建，让它失败
+set_resp "ecr__describe_images__curryxu-blog-web" "" "0"
+printf '1' > "${_CASE_RESPONSES}/docker__build.rc"
+_run_release
+assert_exit "$rc" 1
+assert_docker_called build "apps/api/Dockerfile"
+assert_not_called cloudformation deploy
+assert_not_called ecs run-task
 end_case
 
 # ================================================================
