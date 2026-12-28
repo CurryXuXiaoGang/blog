@@ -147,6 +147,8 @@
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
+  /* Some of these are links: they look like buttons, so without the underline (site-shell). */
+  text-decoration: none;
 }
 
 .button {

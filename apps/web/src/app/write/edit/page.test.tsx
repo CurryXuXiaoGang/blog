@@ -17,4 +17,8 @@ describe('写作页面外壳与收录', () => {
   it('写作页面外壳与收录 / 编辑页声明不被搜索引擎收录', () => {
     expect(metadata.robots).toEqual({ index: false, follow: false })
   })
+
+  it('写作页面外壳与收录 / 编辑页的标签页标题是固定的「编辑文章」', () => {
+    expect(metadata.title).toBe('编辑文章')
+  })
 })

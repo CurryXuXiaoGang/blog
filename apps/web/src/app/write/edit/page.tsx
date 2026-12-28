@@ -5,6 +5,7 @@ import { Editor } from '@/features/post-authoring'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
+  title: '编辑文章',
   robots: { index: false, follow: false },
 }
 

@@ -23,4 +23,8 @@ describe('写作页面外壳与收录', () => {
   it('写作页面外壳与收录 / 声明不被搜索引擎收录', () => {
     expect(metadata.robots).toEqual({ index: false, follow: false })
   })
+
+  it('写作页面外壳与收录 / 写作的标签页标题是固定的「写作」', () => {
+    expect(metadata.title).toBe('写作')
+  })
 })

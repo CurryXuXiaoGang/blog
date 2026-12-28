@@ -92,6 +92,7 @@ test.describe('需要登录时给登录链接', () => {
     await expect(page.getByText('需要登录')).toBeVisible()
     expect(page.url()).toBe(`${SITE}/write`)
     await expect(loginLink(page)).toHaveAttribute('href', `${AUTH}/login?next=${next(page)}`)
+    await expect(loginLink(page)).toHaveCSS('text-decoration-line', 'underline')
     await expect(page.getByRole('main')).not.toContainText('秘密草稿')
     await expect(page.getByRole('link', { name: '写新文章' })).toHaveCount(0)
   })
@@ -139,6 +140,7 @@ test.describe('未过两步验证时给链接', () => {
     await expect(page.getByText('需要两步验证')).toBeVisible()
     await expect(page.getByText(/如果刚开启，请重新登录一次/)).toBeVisible()
     await expect(loginLink(page)).toHaveAttribute('href', `${AUTH}/login?mfa=1&next=${next(page)}`)
+    await expect(loginLink(page)).toHaveCSS('text-decoration-line', 'underline')
     expect(page.url()).toBe(`${SITE}/write`)
     await expect(page.getByRole('main')).not.toContainText('秘密草稿')
     expect(await refreshCount()).toBe(0)
@@ -154,6 +156,10 @@ test.describe('身份不够时的页面', () => {
     await expect(page.getByText('这个账号没有写作权限')).toBeVisible()
     await expect(page.getByRole('main').getByRole('link')).toHaveCount(1)
     await expect(page.getByRole('main').getByRole('link')).toHaveAttribute('href', '/')
+    await expect(page.getByRole('main').getByRole('link')).toHaveCSS(
+      'text-decoration-line',
+      'underline',
+    )
     await expect(page.getByRole('main')).not.toContainText('秘密草稿')
   })
 })

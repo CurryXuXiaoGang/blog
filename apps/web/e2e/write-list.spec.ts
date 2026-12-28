@@ -8,6 +8,8 @@ const SITE = 'http://localhost:3100'
 const POSTS = '/api/v1/admin/posts'
 const LIST_REQUEST = '**/api/v1/admin/posts?*'
 const TIME = String.raw`\d{4}-\d{2}-\d{2}`
+/** The hover background of a secondary button, light scheme. */
+const WARM = 'rgb(243, 244, 245)'
 
 /** Writes to the authoring API as the author. */
 async function writer(request: APIRequestContext) {
@@ -111,5 +113,56 @@ test.describe('文章管理列表', () => {
     await expect(page.getByRole('listitem')).toHaveCount(1)
     await expect(page.getByRole('listitem')).toContainText('示例：第 1 篇')
     expect(page.url()).toBe(`${SITE}/write?page=2`)
+  })
+})
+
+test.describe('链接可辨识', () => {
+  const links = [
+    {
+      name: '写新文章',
+      rest: ['background-color', 'rgb(79, 106, 240)'],
+      hover: 'rgb(66, 89, 216)',
+    },
+    { name: '继续写', rest: ['border-top-color', 'rgb(128, 134, 143)'], hover: WARM },
+  ]
+  for (const { name, rest, hover } of links) {
+    test(`写作页面里按钮样子的链接：${name}`, async ({ page, request }) => {
+      await (await writer(request)).create('示例草稿')
+      await page.goto('/write')
+
+      const link = page.getByRole('link', { name })
+      await expect.soft(link).toHaveCSS('text-decoration-line', 'none')
+      await expect.soft(link).toHaveCSS('border-top-width', '1px')
+      await expect.soft(link).toHaveCSS('border-top-style', 'solid')
+      await expect.soft(link).toHaveCSS(rest[0], rest[1])
+
+      await link.hover()
+      await expect.soft(link).toHaveCSS('background-color', hover)
+      await expect.soft(link).toHaveCSS('text-decoration-line', 'none')
+      await page.mouse.move(0, 0)
+
+      // Reached by the keyboard, so that the browser shows its focus ring.
+      await page.locator('body').click({ position: { x: 1, y: 1 } })
+      for (let i = 0; i < 20; i += 1) {
+        await page.keyboard.press('Tab')
+        if (await link.evaluate((element) => element === document.activeElement)) break
+      }
+      await expect(link).toBeFocused()
+      await expect.soft(link).toHaveCSS('outline', '2px solid rgb(79, 106, 240)')
+      await expect.soft(link).toHaveCSS('outline-offset', '2px')
+      await expect.soft(link).toHaveCSS('text-decoration-line', 'none')
+    })
+  }
+
+  test('已发布文章的「编辑」链接', async ({ page, request }) => {
+    const api = await writer(request)
+    const post = await api.save(await api.create(''), '发布的一篇', 'e2e-link-style')
+    await api.act(post, 'publish')
+    await page.goto('/write')
+
+    const link = page.getByRole('link', { name: '编辑' })
+    await expect(link).toHaveCSS('text-decoration-line', 'none')
+    await link.hover()
+    await expect(link).toHaveCSS('background-color', WARM)
   })
 })

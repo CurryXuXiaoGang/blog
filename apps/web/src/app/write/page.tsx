@@ -5,6 +5,7 @@ import { PostTable } from '@/features/post-authoring'
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
+  title: '写作',
   robots: { index: false, follow: false },
 }
 
