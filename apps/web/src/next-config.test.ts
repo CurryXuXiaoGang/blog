@@ -62,6 +62,27 @@ describe('博客后端经站点域名访问', () => {
   })
 })
 
+describe('写作页面不许被嵌入', () => {
+  beforeEach(() => {
+    vi.resetModules()
+  })
+
+  it('写作页面不许被嵌入__只有两个写作页面带 frame-ancestors', async () => {
+    const { default: nextConfig } = await import('../next.config')
+    const rules = await nextConfig.headers!()
+    const framed = rules.filter((rule) =>
+      rule.headers.some((header) => header.key === 'Content-Security-Policy'),
+    )
+
+    expect(framed).toEqual(
+      ['/write', '/write/edit'].map((source) => ({
+        source,
+        headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
+      })),
+    )
+  })
+})
+
 describe('站点日志不记请求地址的查询串', () => {
   // The image optimiser logs the address in its `url` parameter, which has no '?' to cut at.
   it('站点日志不记请求地址的查询串__关掉图片优化端点', async () => {

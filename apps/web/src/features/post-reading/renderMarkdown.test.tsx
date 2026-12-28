@@ -84,6 +84,11 @@ describe('Markdown 呈现', () => {
     ])
   })
 
+  it('Markdown 呈现：标题里手写的换行不进目录文字', async () => {
+    const { toc } = await renderPost('## 甲<br>乙')
+    expect(toc.map((item) => item.text)).toEqual(['甲乙'])
+  })
+
   it('Markdown 呈现：同名中文标题锚点唯一，目录与之对应', async () => {
     const { container, toc } = await renderPost('## 总结\n\n## 总结\n\n## 纯中文')
     const ids = Array.from(container.querySelectorAll('h2'), (h) => h.id)
@@ -337,12 +342,19 @@ describe('代码块开头的空行一行都不丢', () => {
       [`手写 pre ${n}`, `<pre>${blank}abc</pre>`, `${blank.slice(1)}abc`, `${blank.slice(1)}abc`],
       [`手写 pre code ${n}`, `<pre><code>${blank}abc</code></pre>`, copy, copy],
       [`手写 pre b ${n}`, `<pre><b>${blank}abc</b></pre>`, copy, copy],
-      [`手写 pre br ${n}`, `<pre><br>${blank}abc</pre>`, copy, copy],
+      [`手写 pre br ${n}`, `<pre><br>${blank}abc</pre>`, copy, `\n${copy}`],
     ]
   })
 
   it.each(cases)('Markdown 呈现：%s 个空行', async (_name, source, shown, copied) => {
     expect(await shownAndCopied(source)).toEqual({ shown, copied })
+  })
+
+  it('代码高亮与复制_手写换行的代码块', async () => {
+    expect(await shownAndCopied('<pre>甲<br>乙</pre>')).toEqual({
+      shown: '甲乙',
+      copied: '甲\n乙',
+    })
   })
 
   it('代码高亮与复制：控制字符原样显示、原样复制', async () => {

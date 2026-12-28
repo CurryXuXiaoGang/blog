@@ -14,6 +14,7 @@
 - [账号功能下线的上线步骤](#账号功能下线的上线步骤)
 - [启用写作接口的上线步骤](#启用写作接口的上线步骤)
 - [作者账号编号](#作者账号编号)
+- [本机联调写作页面](#本机联调写作页面)
 - [日常发布](#日常发布)
 - [回滚](#回滚)
 - [重启](#重启)
@@ -500,6 +501,24 @@ aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-accoun
 ### 停用写作
 
 **不要删这个参数**：线上任务定义还引用它时，新任务会起不来（发布由断路器回滚，任务重启会失败）。要停用，按上面的办法把值改成 `0`，再 `restart`。
+
+---
+
+## 本机联调写作页面
+
+本机把写作页面和真实的登录服务（`curryxu` 仓库）一起跑。全部用 `localhost`，不要混用 `127.0.0.1`，否则登录 Cookie 带不过去。
+
+1. **先启动**登录服务与主页（`curryxu` 仓库），地址是 `http://localhost:5174`。博客取公钥、续期都经过它。登录服务里「博客的地址」填 `http://localhost:3001`。
+2. 在本仓库根目录启动博客：
+
+   ```bash
+   AUTH_SERVICE_URL=http://localhost:5174 PUBLIC_SITE_URL=http://localhost:3001 \
+   AUTHOR_ACCOUNT_ID=<本地登录库里的编号> WEB_PORT=3001 make dev
+   ```
+
+3. 在 `http://localhost:5174` 用开启了两步验证的账号登录，再打开 `http://localhost:3001/write`。
+
+站点与后端读同名变量。线上的 `AUTH_SERVICE_URL` 和 `PUBLIC_SITE_URL` 都用默认值，不用改部署模板。
 
 ---
 

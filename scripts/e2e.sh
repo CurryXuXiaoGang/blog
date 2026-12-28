@@ -21,6 +21,8 @@ export WEB_PORT=3100
 # (apps/web/e2e/fake-auth/server.mjs), which the api container reaches on the host.
 export AUTH_SERVICE_URL=http://host.docker.internal:5175
 export AUTHOR_ACCOUNT_ID=e2e-author
+# The api accepts writes only with this Origin.
+export PUBLIC_SITE_URL="http://localhost:${WEB_PORT}"
 
 # Exported for Playwright so test files can read them.
 export API_BASE_URL="http://localhost:${API_PORT}/api/v1"

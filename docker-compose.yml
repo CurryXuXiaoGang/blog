@@ -47,6 +47,8 @@ services:
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-https://curryxu.com}
       # empty means there is no author, so the authoring API refuses everyone
       AUTHOR_ACCOUNT_ID: ${AUTHOR_ACCOUNT_ID:-}
+      # the site's own address; writes must carry it as Origin
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://blog.curryxu.com}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

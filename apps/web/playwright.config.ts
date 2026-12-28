@@ -39,10 +39,13 @@ export default defineConfig({
       // Why: reuseExistingServer: true silently tests a stale server on
       // 3100 locally; always start fresh so test results are deterministic.
       reuseExistingServer: false,
+      // The browser cannot reach host.docker.internal, the address the api and the fake login
+      // service are given.
+      env: { AUTH_SERVICE_URL: 'http://localhost:5175' },
       stdout: 'pipe',
       stderr: 'pipe',
     },
-    // The login service's public key and test tokens; the api container reaches it through
+    // The fake login service; the api container reaches it through
     // host.docker.internal (scripts/e2e.sh).
     {
       command: 'node e2e/fake-auth/server.mjs',

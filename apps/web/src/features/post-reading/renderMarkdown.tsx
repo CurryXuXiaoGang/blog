@@ -35,9 +35,12 @@ function elements(node: Node): Element[] {
   return node.type === 'element' ? [node, ...below] : below
 }
 
-function textOf(node: Node): string {
+/** `lineBreak` is what a <br> stands for: nothing in a heading, a new line in copied code. */
+function textOf(node: Node, lineBreak = ''): string {
   if (node.type === 'text') return node.value
-  return 'children' in node ? (node.children as Node[]).map(textOf).join('') : ''
+  if (node.type === 'element' && node.tagName === 'br') return lineBreak
+  const children = 'children' in node ? (node.children as Node[]) : []
+  return children.map((child) => textOf(child, lineBreak)).join('')
 }
 
 /**
@@ -187,7 +190,7 @@ function tableOfContents(tree: Root): TocItem[] {
   })
 }
 
-/** Server only: Markdown from the database to sanitised React elements. */
+/** Markdown to sanitised React elements: on the server, and in the browser for the preview. */
 export async function renderMarkdown(
   source: string,
 ): Promise<{ content: ReactNode; toc: TocItem[] }> {
@@ -206,7 +209,7 @@ export async function renderMarkdown(
           .find((name) => name.startsWith('language-'))
           ?.slice('language-'.length)
         return (
-          <CodeBlock code={node ? textOf(node).replace(/\n$/, '') : ''} language={language}>
+          <CodeBlock code={node ? textOf(node, '\n').replace(/\n$/, '') : ''} language={language}>
             {children}
           </CodeBlock>
         )

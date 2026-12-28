@@ -90,12 +90,33 @@ export function renameSlug(from: string, to: string): void {
   )
 }
 
+/** Lets the author edit the seeded posts, as the migration did for the posts of that time. */
+export function seedWorkingCopies(): void {
+  psql(`
+    INSERT INTO post_working_copies (id, slug, title, summary, body_markdown)
+    SELECT posts.id, slug, title, summary, body_markdown
+    FROM posts JOIN post_slugs ON post_id = posts.id AND is_current;`)
+}
+
 export function clearPosts(): void {
   // TRUNCATE, because the trigger that keeps used slugs rejects DELETE.
   psql('TRUNCATE post_slugs, posts;')
 }
 
+/** Sets when the author last saved a post, so that a test does not depend on the clock. */
+export function setSavedAt(id: string, savedAt: string): void {
+  psql(`UPDATE post_working_copies SET updated_at = :'savedAt'::timestamptz WHERE id = :'id';`, {
+    id,
+    savedAt,
+  })
+}
+
 /** Removes a post the authoring API created; `clearPosts` leaves working copies behind. */
 export function deleteWorkingCopy(id: string): void {
   psql(`DELETE FROM post_working_copies WHERE id = :'id';`, { id })
+}
+
+/** Empties the authoring list; `clearPosts` does not. */
+export function clearWorkingCopies(): void {
+  psql('TRUNCATE post_working_copies;')
 }

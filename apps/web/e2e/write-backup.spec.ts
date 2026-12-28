@@ -1,0 +1,387 @@
+/** Unsaved content kept on this device, and the question before leaving (post-authoring). */
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { signIn } from './auth'
+import { clearPosts, clearWorkingCopies } from './seed'
+
+const POSTS = '/api/v1/admin/posts'
+const QUESTION = '有还没保存的内容，确定离开？'
+const NEW_ADDRESS = /\/write\/edit\?id=[0-9a-f-]{36}&new=1$/
+
+type Post = { id: string; title: string }
+
+const title = (page: Page) => page.getByRole('textbox', { name: '标题' })
+const status = (page: Page) => page.getByRole('status')
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const backups = (page: Page) => page.getByRole('region', { name: '这台设备上没保存的内容' })
+const home = (page: Page) => page.getByRole('link', { name: '首页' })
+
+/** Reads through the page, so that the browser adds the login cookie. */
+const posts = async (page: Page) => {
+  const answer = await page.evaluate(
+    async (url) => (await (await fetch(url)).json()) as unknown,
+    POSTS,
+  )
+  return (answer as { items: Post[] }).items
+}
+
+const stored = (page: Page) =>
+  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('cx-write:')))
+
+/** Discards after being asked first, about that title. */
+async function drop(page: Page, open: Locator, title: string) {
+  await open.click()
+  await expect(page.getByRole('dialog', { name: '丢弃没保存的内容？' })).toContainText(
+    `“${title}”丢弃后找不回来。`,
+  )
+  await page.getByRole('dialog').getByRole('button', { name: '丢弃', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+async function openNew(page: Page) {
+  await page.goto('/write/edit')
+  await expect(title(page)).toBeEditable()
+  await expect(page).toHaveURL(NEW_ADDRESS)
+}
+
+/** What the browser reports when the author switches to another app. */
+async function hide(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+}
+
+/**
+ * Closes tabs that have not saved, so that nothing they send on the way out is accepted. Closing a
+ * tab lifts its offline mode, so that last save can reach the server: there it finds no login.
+ */
+async function closeUnsaved(context: BrowserContext, ...pages: Page[]) {
+  await context.clearCookies()
+  for (const page of pages) await page.close()
+  await context.setOffline(false)
+  await signIn(context, 'author')
+}
+
+/** Writes a new post without a network, then loses the tab. Returns its address. */
+async function loseTab(context: BrowserContext, text: string) {
+  const page = await context.newPage()
+  await openNew(page)
+  await context.setOffline(true)
+  await title(page).fill(text)
+  await hide(page)
+  // Going to the background also saves; let that one fail first.
+  await expect(status(page)).toHaveText('保存失败')
+  const address = page.url()
+  await closeUnsaved(context, page)
+  return address
+}
+
+test.beforeEach(async ({ context }) => {
+  clearPosts()
+  clearWorkingCopies()
+  await signIn(context, 'author')
+})
+
+test.afterAll(() => {
+  clearPosts()
+  clearWorkingCopies()
+})
+
+test.describe('未保存内容的本机备份', () => {
+  test('标签页被回收后恢复', async ({ page, context }) => {
+    const address = await loseTab(context, '没保存的话')
+    await page.goto(address)
+    await expect(page.locator('main').getByRole('alert')).toBeVisible()
+    await expect(title(page)).not.toBeEditable()
+
+    await button(page, '恢复').click()
+    await expect(title(page)).toHaveValue('没保存的话')
+    await expect(status(page)).toContainText('已保存')
+
+    expect((await posts(page)).map((post) => post.title)).toEqual(['没保存的话'])
+    expect(await stored(page)).toEqual([])
+    await page.reload()
+    await expect(title(page)).toHaveValue('没保存的话')
+    await expect(button(page, '恢复')).toHaveCount(0)
+  })
+
+  test('保存成功后清除', async ({ page }) => {
+    await openNew(page)
+    await title(page).fill('写一点')
+    await expect.poll(() => stored(page)).toHaveLength(1)
+    await expect(status(page)).toContainText('已保存')
+
+    expect(await stored(page)).toEqual([])
+  })
+})
+
+test.describe('新建重试不产生重复草稿', () => {
+  test('两个标签页同时写新文章', async ({ page, context }) => {
+    const other = await context.newPage()
+    await openNew(page)
+    await openNew(other)
+    await context.setOffline(true)
+    await title(page).fill('第一篇')
+    await title(other).fill('第二篇')
+    await expect.poll(() => stored(page)).toHaveLength(2)
+    await context.setOffline(false)
+
+    await expect(status(page)).toContainText('已保存')
+    await expect(status(other)).toContainText('已保存')
+
+    expect((await posts(page)).map((post) => post.title).sort()).toEqual(['第一篇', '第二篇'])
+    await expect(title(page)).toHaveValue('第一篇')
+    await expect(title(other)).toHaveValue('第二篇')
+  })
+})
+
+test.describe('同一个新文章地址开在两个标签页', () => {
+  test('新建重试不产生重复草稿 / 另一个标签页先建成：进冲突，服务器内容不变', async ({
+    page,
+    context,
+  }) => {
+    await openNew(page)
+    const late = await context.newPage()
+    await late.goto(page.url())
+    await expect(title(late)).toBeEditable()
+    // Only this tab is offline: the other one goes on saving.
+    await late.route(`**${POSTS}**`, (route) => route.abort())
+    await title(late).fill('后到的')
+    await expect(status(late)).toHaveText('保存失败')
+    await title(page).fill('先建成的')
+    await expect(status(page)).toContainText('已保存')
+
+    await late.unroute(`**${POSTS}**`)
+    await late.evaluate(() => window.dispatchEvent(new Event('online')))
+
+    await expect(button(late, '用本机内容覆盖')).toBeVisible()
+    await expect(late.getByRole('definition').filter({ hasText: '先建成的' })).toBeVisible()
+    await expect(late.getByRole('definition').filter({ hasText: '后到的' })).toBeVisible()
+    expect((await posts(page)).map((post) => post.title)).toEqual(['先建成的'])
+  })
+})
+
+test.describe('从列表找回本机内容', () => {
+  test('没创建成功就关掉的新文章', async ({ page, context }) => {
+    await loseTab(context, '路上写的')
+    await page.goto('/write')
+    await expect(backups(page)).toContainText('路上写的')
+    await backups(page).getByRole('link').click()
+    await button(page, '恢复').click()
+    await expect(status(page)).toContainText('已保存')
+
+    await page.goto('/write')
+    await expect(page.getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('listitem')).toContainText('路上写的')
+    await expect(backups(page)).toHaveCount(0)
+  })
+
+  test('从列表找回本机内容_丢弃', async ({ page, context }) => {
+    await loseTab(context, '不要了')
+    await page.goto('/write')
+    await backups(page).getByRole('button', { name: '丢弃' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '先不丢弃' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await stored(page)).toHaveLength(1)
+    await drop(page, backups(page).getByRole('button', { name: '丢弃' }), '不要了')
+
+    await expect(backups(page)).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByText('还没有文章')).toBeVisible()
+    await expect(backups(page)).toHaveCount(0)
+  })
+
+  test('未登录', async ({ page, context }) => {
+    await loseTab(context, '秘密草稿')
+    await context.clearCookies()
+    await page.goto('/write')
+
+    await expect(page.getByText('需要登录')).toBeVisible()
+    await expect(page.locator('main')).not.toContainText('秘密草稿')
+  })
+})
+
+test.describe('两个标签页编辑同一篇', () => {
+  /** Two tabs with the same draft open, each with new text that is on this device only. */
+  async function collide(page: Page, context: BrowserContext) {
+    await openNew(page)
+    await title(page).fill('原样')
+    await expect(status(page)).toContainText('已保存')
+    const address = page.url()
+    const other = await context.newPage()
+    await other.goto(address)
+    await expect(title(other)).toHaveValue('原样')
+    await context.setOffline(true)
+    await title(page).fill('第一页写的')
+    await expect(status(page)).toHaveText('保存失败')
+    await title(other).fill('第二页写的')
+    await expect(status(other)).toHaveText('保存失败')
+    expect(await stored(page)).toHaveLength(2)
+    return { other, address }
+  }
+
+  /** Closes both without letting them save, and opens a third tab. */
+  async function reopen(page: Page, context: BrowserContext) {
+    const { other, address } = await collide(page, context)
+    await closeUnsaved(context, page, other)
+    return { again: await context.newPage(), address }
+  }
+
+  test('两份都列出，逐份恢复，都不丢', async ({ page, context }) => {
+    const { again } = await reopen(page, context)
+    await again.goto('/write')
+    await expect(backups(again).getByRole('listitem')).toHaveCount(2)
+    await expect(backups(again)).toContainText('第一页写的')
+    await expect(backups(again)).toContainText('第二页写的')
+
+    // The one picked is the one asked about, also when it is not the newest.
+    const row = backups(again).getByRole('listitem').filter({ hasText: '第一页写的' })
+    await row.getByRole('link').click()
+    await expect(button(again, '恢复')).toHaveCount(1)
+    await button(again, '恢复').click()
+    await expect(title(again)).toHaveValue('第一页写的')
+    await expect(status(again)).toContainText('已保存')
+    expect(await stored(again)).toHaveLength(1)
+
+    await again.reload()
+    await expect(button(again, '恢复')).toHaveCount(1)
+    await button(again, '恢复').click()
+    await expect(title(again)).toHaveValue('第二页写的')
+  })
+
+  test('丢弃一份，另一份还在', async ({ page, context }) => {
+    const { again, address } = await reopen(page, context)
+    await again.goto(address)
+    await expect(button(again, '丢弃')).toHaveCount(2)
+    await drop(again, button(again, '丢弃').first(), '第二页写的')
+    await expect(button(again, '丢弃')).toHaveCount(1)
+    await expect(title(again)).not.toBeEditable()
+
+    await again.goto('/write')
+    await expect(backups(again).getByRole('listitem')).toHaveCount(1)
+    await expect(backups(again)).toContainText('第一页写的')
+  })
+
+  test('保存成功只删本页那一份', async ({ page, context }) => {
+    const { other } = await collide(page, context)
+    await context.setOffline(false)
+    // Whichever saves first, the other then finds the post changed and waits for the author.
+    await expect
+      .poll(async () => (await Promise.all([page, other].map((tab) => stored(tab))))[0]!.length)
+      .toBe(1)
+    const waiting = (await button(page, '用本机内容覆盖').count()) ? '第一页写的' : '第二页写的'
+    const kept = await page.evaluate((key) => localStorage.getItem(key!)!, (await stored(page))[0])
+
+    expect(JSON.parse(kept)).toMatchObject({ title: waiting })
+  })
+
+  test('另一页丢弃了这一页的备份：还没存上就补写回来', async ({ page, context }) => {
+    const { other } = await collide(page, context)
+    const list = await context.newPage()
+    // The two tabs still cannot save, but the list can be read.
+    await page.route(`**${POSTS}/*`, (route) => route.abort())
+    await other.route(`**${POSTS}/*`, (route) => route.abort())
+    await context.setOffline(false)
+    await list.goto('/write')
+    const row = backups(list).getByRole('listitem').filter({ hasText: '第一页写的' })
+    await drop(list, row.getByRole('button', { name: '丢弃' }), '第一页写的')
+
+    await expect(row).toHaveCount(0)
+    await expect.poll(() => stored(list)).toHaveLength(2)
+    await list.reload()
+    await expect(row).toHaveCount(1)
+  })
+
+  test('丢弃时已不是显示的那份：不删，改为显示现在的', async ({ page, context }) => {
+    const address = await loseTab(context, '先写的')
+    await page.goto('/write')
+    await expect(backups(page)).toContainText('先写的')
+    const editor = await context.newPage()
+    await editor.goto(address)
+    await expect(button(editor, '丢弃')).toBeVisible()
+    // Another tab writes on, after both were opened.
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((each) => each.startsWith('cx-write:'))!
+      const data = JSON.parse(localStorage.getItem(key)!) as object
+      localStorage.setItem(
+        key,
+        JSON.stringify({ ...data, title: '后写的', changedAt: '2026-12-29T00:00:00.000Z' }),
+      )
+    })
+    await drop(page, backups(page).getByRole('button', { name: '丢弃' }), '先写的')
+    await expect(backups(page)).toContainText('后写的')
+    await drop(editor, button(editor, '丢弃'), '先写的')
+    await expect(editor.locator('main').getByRole('alert')).toContainText('2026-12-29 08:00')
+
+    await button(editor, '恢复').click()
+    await expect(title(editor)).toHaveValue('后写的')
+  })
+})
+
+test.describe('离开前确认', () => {
+  test('点页眉链接', async ({ page }) => {
+    const asked: string[] = []
+    let leave = false
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.message())
+      return leave ? dialog.accept() : dialog.dismiss()
+    })
+    await openNew(page)
+    await title(page).fill('还没保存')
+    await home(page).click()
+    expect(asked).toEqual([QUESTION])
+    await expect(page).toHaveURL(NEW_ADDRESS)
+    await expect(title(page)).toHaveValue('还没保存')
+
+    leave = true
+    await home(page).click()
+
+    await expect(page).toHaveURL('/')
+    expect(asked).toEqual([QUESTION, QUESTION])
+  })
+
+  test('已全部保存', async ({ page }) => {
+    const asked: string[] = []
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.message())
+      return dialog.dismiss()
+    })
+    await openNew(page)
+    await title(page).fill('写完了')
+    await expect(status(page)).toContainText('已保存')
+    await home(page).click()
+
+    await expect(page).toHaveURL('/')
+    expect(asked).toEqual([])
+  })
+})
+
+test.describe('需要登录时给登录链接', () => {
+  test('编辑途中会话失效', async ({ page, context }) => {
+    const asked: string[] = []
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.type())
+      return dialog.accept()
+    })
+    await openNew(page)
+    const address = page.url()
+    await signIn(context, 'author', { access: 'expired', session: 'expired' })
+    await title(page).fill('重置密码前写的')
+    const login = page.locator('main').getByRole('alert').getByRole('link')
+    await expect(login).toBeVisible()
+    await login.click()
+
+    await page.waitForURL(/\/login\?next=/)
+    // One question, not a second one from the browser.
+    expect(asked).toEqual(['confirm'])
+    const next = new URL(page.url()).searchParams.get('next')!
+    expect(next).toBe(address)
+    await signIn(context, 'author')
+    await page.goto(next)
+    await button(page, '恢复').click()
+
+    await expect(title(page)).toHaveValue('重置密码前写的')
+    await expect(status(page)).toContainText('已保存')
+    expect((await posts(page)).map((post) => post.title)).toEqual(['重置密码前写的'])
+  })
+})

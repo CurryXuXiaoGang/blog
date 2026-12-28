@@ -1,0 +1,487 @@
+/* Line heights are whole pixels, so that fonts rounding differently lay the page out alike. */
+.write {
+  overflow-wrap: anywhere;
+  line-height: round(calc(var(--leading-body) * 1em), 1px);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.titleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.title {
+  margin: 0;
+  line-height: round(calc(var(--leading-tight) * 1em), 1px);
+}
+
+.card {
+  padding: 0 var(--space-4);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+}
+
+.noticeTitle {
+  margin: 0;
+  font-weight: 600;
+}
+
+.text {
+  margin: 0;
+}
+
+/* Unsaved content kept on this device. */
+.backups {
+  margin-bottom: var(--space-4);
+}
+
+.subtitle {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: round(calc(var(--leading-snug) * 1em), 1px);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.tip {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  color: var(--warn-text);
+  background-color: var(--warn-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+/* The status in the preview is there for screen readers even when it says nothing. */
+.tip:has(> .text:empty) {
+  gap: 0;
+}
+
+/* Changed in two places: for each field that differs, both contents. */
+.differing {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: round(calc(var(--leading-body) * 1em), 1px);
+}
+
+.versions {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+}
+
+.version {
+  min-height: var(--control-height);
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--fg);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  white-space: pre-wrap;
+}
+
+.version:has(> .longText) {
+  padding: 0;
+}
+
+.longText {
+  display: block;
+  width: 100%;
+  padding: var(--space-3);
+  color: inherit;
+  background-color: transparent;
+  border: 0;
+  border-radius: inherit;
+  font: inherit;
+  resize: none;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+}
+
+.row + .row {
+  border-top: 1px solid var(--border);
+}
+
+/* Long titles wrap beside the link; only without room for a few words does it go below. */
+.rowText {
+  flex: 1 1 calc(3 * var(--space-12));
+  min-width: 0;
+}
+
+.rowTitle {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: round(calc(var(--leading-snug) * 1em), 1px);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: round(calc(var(--leading-body) * 1em), 1px);
+}
+
+.badge {
+  padding-inline: var(--space-2);
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+  line-height: round(calc(var(--leading-body) * 1em), 1px);
+  background-color: var(--surface-warm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.live {
+  color: var(--success-text);
+}
+
+.changed {
+  color: var(--warn-text);
+}
+
+/* Buttons, and the links that look like one: 48px high, over the 44px a finger needs. */
+.button,
+.primary,
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--space-12);
+  min-width: var(--space-12);
+}
+
+.button,
+.primary {
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  /* Some of these are links: they look like buttons, so without the underline (site-shell). */
+  text-decoration: none;
+}
+
+.button {
+  color: var(--fg);
+  background-color: transparent;
+}
+
+.button:is(:disabled, [aria-disabled='true']) {
+  color: var(--muted);
+  cursor: default;
+}
+
+.danger:not(:disabled) {
+  color: var(--danger-text);
+  border-color: var(--danger);
+}
+
+.primary:is(:disabled, [aria-disabled='true']) {
+  color: var(--muted);
+  background-color: var(--border);
+  border-color: var(--border);
+  cursor: default;
+}
+
+.button:not(:disabled, [aria-disabled='true']):hover {
+  background-color: var(--surface-warm);
+}
+
+.primary {
+  color: var(--accent-on);
+  background-color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.primary:not(:disabled, [aria-disabled='true']):hover {
+  background-color: var(--accent-hover);
+}
+
+.primary:not(:disabled, [aria-disabled='true']):active {
+  background-color: var(--accent-active);
+}
+
+/* On a narrow screen the switch at the top; on a wide one, buttons in the card and below. */
+.tabs {
+  margin-bottom: var(--space-4);
+}
+
+.tabs .button[aria-pressed='true'] {
+  background-color: var(--surface-warm);
+  font-weight: 600;
+}
+
+.back {
+  margin-top: var(--space-6);
+}
+
+@media (max-width: 1023.98px) {
+  .wideOnly {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .tabs {
+    display: none;
+  }
+}
+
+/* The editor: inputs, and beside them on a wide screen the buttons. */
+.edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+@media (min-width: 1024px) {
+  .edit {
+    grid-template-columns: minmax(0, 1fr) var(--aside-width);
+  }
+}
+
+.fields {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.label {
+  color: var(--fg-2);
+  font-weight: 600;
+}
+
+.input {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: var(--space-3);
+  color: var(--fg);
+  background-color: var(--surface);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font: inherit;
+  resize: vertical;
+}
+
+.input:focus {
+  border-color: var(--accent);
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.body {
+  font-family: var(--font-mono);
+}
+
+/* An iPhone zooms in on anything smaller than 16px when it gets the focus. */
+@media (max-width: 1023.98px), (pointer: coarse) {
+  .input,
+  .longText {
+    font-size: var(--text-lg);
+  }
+}
+
+.hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: round(calc(var(--leading-body) * 1em), 1px);
+}
+
+.status {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: round(calc(var(--leading-body) * 1em), 1px);
+}
+
+.hint.changed {
+  color: var(--warn-text);
+}
+
+.hint.error,
+.status.error {
+  color: var(--danger-text);
+}
+
+/* On a wide screen the buttons are in a card. */
+.actions {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-4);
+}
+
+/* What readers have now, with a link to it. */
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+}
+
+/* There all the time, but without a gap of its own while it says nothing. */
+.actions > .result:empty {
+  margin-bottom: calc(-1 * var(--space-2));
+}
+
+/* On a narrow one the main two are in a bar at the bottom, the others below the text. */
+.quiet {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.dock {
+  position: fixed;
+  /* The footer's links are positioned (.tap-target) and would be painted over the bar. */
+  z-index: 1;
+  inset-inline: 0;
+  padding: var(--space-2) var(--container-gutter-phone);
+  background-color: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+@media (min-width: 640px) {
+  .dock {
+    padding-inline: var(--container-gutter-tablet);
+  }
+}
+
+/* However much there is to say, half of the screen is left for the text. */
+.dockNotices {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.dockNotices:not(:empty) {
+  margin-bottom: var(--space-2);
+}
+
+.dockLine {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+
+.dockLine:has(p:not(:empty)) {
+  margin-bottom: var(--space-1);
+}
+
+.dockButtons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.failure {
+  padding: var(--space-2) var(--space-3);
+  color: var(--danger-text);
+  background-color: var(--danger-soft);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+}
+
+.reasons {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-5);
+}
+
+.recreating {
+  margin-bottom: var(--space-4);
+}
+
+/* Asking first. */
+.dialog {
+  width: calc(100% - 2 * var(--space-4));
+  max-width: calc(1.5 * var(--aside-width));
+  margin: auto;
+  padding: var(--space-4);
+  color: var(--fg);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.dialog::backdrop {
+  background-color: color-mix(in srgb, var(--fg) 28%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .dialog::backdrop {
+    background-color: color-mix(in srgb, var(--bg) 60%, transparent);
+  }
+}
+
+.dialogTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: round(calc(var(--leading-snug) * 1em), 1px);
+}
+
+.consequences {
+  margin: var(--space-2) 0;
+  padding-inline-start: var(--space-5);
+  color: var(--fg-2);
+}
+
+.answers {
+  justify-content: flex-end;
+  margin-top: var(--space-3);
+}

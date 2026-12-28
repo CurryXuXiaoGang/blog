@@ -23,3 +23,13 @@ configure({
     return result
   },
 })
+
+// jsdom has <dialog> but not the methods that open it as a modal; some tests run without jsdom.
+if (typeof HTMLDialogElement !== 'undefined') {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false
+  }
+}

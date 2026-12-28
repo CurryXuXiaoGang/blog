@@ -119,6 +119,53 @@ function collectVarReferences(css: string): string[] {
   return results
 }
 
+/**
+ * Every rule that may leave something without the underline it would otherwise have, as
+ * `file selector`. Matching is by declaration, not by class name, so a link cannot slip past
+ * rule ① by being called something else. A new entry needs the design baseline to allow it.
+ */
+const NO_UNDERLINE = [
+  'components/SiteHeader.module.css .navLink',
+  'components/SiteHeader.module.css .siteName',
+  // Links styled as buttons on the writing pages, with a border or background instead.
+  'features/post-authoring/write.module.css .button',
+  'features/post-authoring/write.module.css .primary',
+  'features/post-listing/PostList.module.css .titleLink',
+]
+
+/**
+ * Selectors of the rules that take a line decoration away: `none`, and whatever else ends up
+ * as none, such as a shorthand naming only a colour, `initial`, `unset`, a variable or `all`.
+ */
+function findUnderlineRemovals(css: string): string[] {
+  const found: string[] = []
+  const open: string[] = []
+  const parts = css.replace(/\/\*[\s\S]*?\*\//g, '').split(/([{};])/)
+  for (let i = 0; i < parts.length; i += 2) {
+    const text = parts[i].trim()
+    if (parts[i + 1] === '{') {
+      open.push(text)
+      continue
+    }
+    const [, property = '', value = ''] = /^([-a-z]+)\s*:([\s\S]*)$/i.exec(text) ?? []
+    const removes =
+      (/^(-webkit-)?text-decoration(-line)?$/i.test(property) &&
+        !/\b(underline|overline|line-through)\b/i.test(value)) ||
+      (/^all$/i.test(property) && /\b(initial|unset)\b/i.test(value))
+    if (removes) found.push(...(open.at(-1) ?? '').split(',').map((s) => s.trim()))
+    if (parts[i + 1] === '}') open.pop()
+  }
+  return found
+}
+
+function findSourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const fullPath = join(dir, entry.name)
+    if (entry.isDirectory()) return findSourceFiles(fullPath)
+    return /\.(css|tsx?)$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [fullPath] : []
+  })
+}
+
 describe('样式约束', () => {
   it('样式文件不写死颜色与像素字号', () => {
     // Self-test: verify the regexes can actually detect bad patterns
@@ -244,5 +291,40 @@ describe('样式约束', () => {
     }
 
     expect(failures, failures.join('\n')).toEqual([])
+  })
+
+  it('去掉下划线的地方只有清单里的几处（site-shell / 链接可辨识）', () => {
+    // Self-test: each way of losing the underline is seen, also inside an at-rule.
+    for (const declaration of [
+      'text-decoration: none',
+      'TEXT-DECORATION: NONE !important',
+      'text-decoration-line: none',
+      '-webkit-text-decoration: none',
+      'text-decoration: none solid',
+      'text-decoration: var(--fg)',
+      'text-decoration: unset',
+      'all: unset',
+    ]) {
+      expect(findUnderlineRemovals(`.x { ${declaration}; }`), declaration).toEqual(['.x'])
+    }
+    expect(
+      findUnderlineRemovals('@media print { .x, .y:hover { text-decoration: none } }'),
+    ).toEqual(['.x', '.y:hover'])
+    expect(
+      findUnderlineRemovals('.x { text-decoration: underline; text-decoration-thickness: 2px; }'),
+    ).toEqual([])
+
+    const found: string[] = []
+    for (const file of findSourceFiles(SRC_DIR)) {
+      const content = readFileSync(file, 'utf-8')
+      const relPath = relative(SRC_DIR, file)
+      if (relPath.endsWith('.css')) {
+        found.push(...findUnderlineRemovals(content).map((selector) => `${relPath} ${selector}`))
+      } else {
+        // Inline styles would not be seen by the rules above.
+        expect(content, `${relPath} sets textDecoration inline`).not.toMatch(/textDecoration/)
+      }
+    }
+    expect(found.sort()).toEqual([...NO_UNDERLINE].sort())
   })
 })

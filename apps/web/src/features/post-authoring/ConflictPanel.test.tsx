@@ -1,0 +1,93 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { AdminPost } from '@/lib/api-client'
+import ConflictPanel from './ConflictPanel'
+
+const mine = {
+  title: '同一个标题',
+  summary: '本机摘要',
+  slug: 'my-post',
+  bodyMarkdown: '乙\n\n第二段',
+}
+
+const theirs: AdminPost = {
+  id: '00000000-0000-4000-8000-000000000001',
+  title: '同一个标题',
+  summary: '别处摘要',
+  slug: 'my-post',
+  bodyMarkdown: '甲',
+  status: 'draft',
+  version: 2,
+  hasUnpublishedChanges: false,
+  publicSlug: null,
+  publicUrl: null,
+  readingMinutes: 1,
+  createdAt: '2026-12-20T00:00:00Z',
+  publishedAt: null,
+  publicUpdatedAt: null,
+  savedAt: '2026-12-27T14:05:00Z',
+}
+
+describe('两处修改的冲突处理', () => {
+  it('手机与电脑先后保存 / 说明原因与别处版本的保存时间', () => {
+    render(<ConflictPanel mine={mine} theirs={theirs} onMine={vi.fn()} onTheirs={vi.fn()} />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '内容已在别处改过。别处版本上次保存 2026-12-27 22:05。',
+    )
+  })
+
+  it('手机与电脑先后保存 / 只列不同的字段，别处版本在上，本机内容在下', () => {
+    render(<ConflictPanel mine={mine} theirs={theirs} onMine={vi.fn()} onTheirs={vi.fn()} />)
+
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      '摘要',
+      '正文',
+    ])
+    expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual([
+      '别处版本',
+      '本机内容',
+      '别处版本',
+      '本机内容',
+    ])
+    expect(
+      screen
+        .getAllByRole('definition')
+        .slice(0, 2)
+        .map((text) => text.textContent),
+    ).toEqual(['别处摘要', '本机摘要'])
+    expect(screen.getAllByRole('textbox')).toEqual([
+      screen.getByRole('textbox', { name: '正文 别处版本' }),
+      screen.getByRole('textbox', { name: '正文 本机内容' }),
+    ])
+    expect(screen.getByRole('textbox', { name: '正文 别处版本' })).toHaveValue('甲')
+    expect(screen.getByRole('textbox', { name: '正文 本机内容' })).toHaveValue('乙\n\n第二段')
+    for (const text of screen.getAllByRole('textbox')) expect(text).toHaveAttribute('readonly')
+  })
+
+  it('两处修改的冲突处理 / 空的一边写「（空）」，正文也一样', () => {
+    render(
+      <ConflictPanel
+        mine={{ ...mine, summary: '', bodyMarkdown: '' }}
+        theirs={theirs}
+        onMine={vi.fn()}
+        onTheirs={vi.fn()}
+      />,
+    )
+
+    const texts = screen.getAllByRole('definition').map((text) => text.textContent)
+    expect([texts[0], texts[1], texts[3]]).toEqual(['别处摘要', '（空）', '（空）'])
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
+  })
+
+  it('选择用本机内容 / 两个按钮各做各的', () => {
+    const onMine = vi.fn()
+    const onTheirs = vi.fn()
+    render(<ConflictPanel mine={mine} theirs={theirs} onMine={onMine} onTheirs={onTheirs} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '用本机内容覆盖' }))
+    expect([onMine.mock.calls.length, onTheirs.mock.calls.length]).toEqual([1, 0])
+    fireEvent.click(screen.getByRole('button', { name: '改用别处的版本' }))
+    expect([onMine.mock.calls.length, onTheirs.mock.calls.length]).toEqual([1, 1])
+  })
+})
