@@ -424,7 +424,7 @@ deploy/deploy.sh release
 写作接口（`/api/v1/admin/`）上线要做一次基础设施部署。合并进 `main` 就直接发布，中间没有人工审批，所以**先运行 `infra`，再合并**。
 
 1. PR 检查全部通过，验证（G2）通过。
-2. 打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台时才读取」的说明。**看不到就不合并**：接口一上线就会读登录 Cookie。
+2. 打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台或在那里操作时，博客会读取它」的说明。**看不到就不合并**：接口一上线就会读登录 Cookie。
 3. 按[查自己的编号](#查自己的编号)查到账号编号。
 4. 合并之前，用管理员 AWS 登录，在本改动分支（`feature/add-author-api`）的 worktree 根目录运行下面这条。配置文件在主检出里，用 `DEPLOY_ENV_FILE` 指过去（worktree 在主检出的 `.worktrees/<名字>/` 下，所以是 `../../`）：
 
@@ -434,7 +434,7 @@ deploy/deploy.sh release
 
    提示时输入编号（输入时不显示）。预期看到「作者账号编号已写入 …」，末尾是「监听器快照正常（…，新增 0 张）」。只需要 `infra`，`ci-role` 不用重跑。
 5. 合并 PR。`deploy` 工作流自动检查、迁移数据库、发布。
-6. 上线后：首页与文章页照常；`curl -si https://blog.curryxu.com/api/v1/admin/posts`（不带 Cookie）返回 401。登录服务的两步验证上线后，重新登录并开启两步验证，浏览器打开 `https://blog.curryxu.com/api/v1/admin/posts` 得 200。在那之前写作接口一律返回 403 `mfa_required`，公开页面不受影响。
+6. 上线后：首页与文章页照常；`curl -si https://blog.curryxu.com/api/v1/admin/posts`（不带 Cookie）返回 401。登录服务的两步验证上线后，重新登录并开启两步验证，浏览器打开 `https://blog.curryxu.com/api/v1/admin/posts` 得 200。在那之前，登录后访问写作接口一律返回 403 `mfa_required`（不带 Cookie 仍是 401），公开页面不受影响。编号输错也藏在这个 403 后面，到两步验证上线才会露出来；要提前核对，用[改掉写错的编号](#改掉写错的编号)里的 `get-parameter` 命令，和 `user.id` 比一下。
 
 ### 停在任何一步线上是什么样
 
@@ -449,6 +449,8 @@ deploy/deploy.sh release
 | 没运行 `infra` 就合并了 | 发布照常成功，公开页面正常，写作接口全部拒绝 | 在更新后的 `main` 上运行 `deploy/deploy.sh infra`，再重跑发布 |
 | 工作流里的检查、镜像构建或迁移失败 | 旧版本 | 修复后重跑工作流 |
 | 应用栈更新失败 | 断路器回到旧版本；库已迁移（只加了表，不影响旧版本） | 修复后重跑 |
+| 合并后冒烟检查失败 | **新版本已经在线**：冒烟在发布成功之后跑，失败只让工作流变红，不会自动回滚 | 看失败项。可能只是网络问题时，用 Run workflow、`mode` 选 `smoke` 再查一次；确是新版本的问题，在更新后的 `main` 上运行 `deploy/deploy.sh rollback <旧标签>`（见[回滚](#回滚)），修好之前别的合并触发的发布会把新代码再带上线 |
+| `infra` 提示时输错了编号 | 发布照常成功；作者本人得到 403 `not_author`（两步验证上线前看到的是 `mfa_required`，看不出来） | 按[改掉写错的编号](#改掉写错的编号)；重跑 `infra` 改不了 |
 
 **重跑发布**：GitHub 仓库的 Actions → `deploy` → **Run workflow**，分支选 `main`，`mode` 选 `release`。发布脚本会从 `base` 栈读到参数并传给应用栈。
 
@@ -468,20 +470,22 @@ deploy/deploy.sh release
 
 ### 改掉写错的编号
 
-`infra` 只在参数不存在时提示输入，参数已存在时**不会覆盖**，重跑它改不了值。编号输错的表现是作者本人也得到 403 `not_author`。用管理员 AWS 登录，直接覆盖参数（不要先删参数）。先**单独**运行这一条（和后面的命令一起粘贴的话，下一行可能被当成编号读进去），然后输入正确的编号（只有数字，不显示），回车：
+`infra` 只在参数不存在时提示输入，参数已存在时**不会覆盖**，重跑它改不了值。编号输错的表现是作者本人也得到 403 `not_author`；两步验证上线之前，这个错误藏在 403 `mfa_required` 后面，只能用本节最后的 `get-parameter` 命令把存的值和 `user.id` 比对。用管理员 AWS 登录，直接覆盖参数（不要先删参数）。先**单独**运行这一条（和后面的命令一起粘贴的话，下一行可能被当成编号读进去），然后输入正确的编号（只有数字，不显示），回车：
 
 ```bash
 read -r -s value
 ```
 
-再在同一个终端里运行：
+下面的 `aws` 命令是直接运行的，不经过脚本里的 `EXPECTED_ACCOUNT_ID` 检查，先确认当前账号：`aws sts get-caller-identity --query Account --output text` 的结果要和 `deploy/deploy.local.env` 里的 `EXPECTED_ACCOUNT_ID` 一致。
+
+再在同一个终端里运行（写入失败就不会重启）：
 
 ```bash
 printf '%s' "$value" | aws ssm put-parameter --region ap-southeast-1 \
   --name /curryxu-blog/author-account-id --type SecureString \
-  --value file:///dev/stdin --overwrite
+  --value file:///dev/stdin --overwrite &&
+  deploy/deploy.sh restart
 unset value
-deploy/deploy.sh restart
 ```
 
 这样编号不会出现在命令行参数和 shell 历史里。命令不检查格式，自己确认是 1 到 20 位数字。任务启动时才读参数，所以改完必须 `restart`。想核对存进去的值，可以在自己的终端运行下面这条（会把编号打印出来，不要截图外传）：
@@ -501,7 +505,9 @@ aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-accoun
 
 ## 日常发布
 
-每次推送新功能后只需运行一条命令：
+合并进 `main` 就自动发布，不用手动运行命令：`deploy` 工作流先跑 `make check`，通过后运行 `deploy/release.sh`，再跑冒烟检查，中间没有人工审批。只有改到 `apps/web/`、`apps/api/`、`deploy/cfn/app.yaml`、`deploy/cfn/migrate.yaml`、`deploy/release.sh`、`deploy/smoke.sh` 或 `deploy/lib/` 的合并才触发。冒烟失败时新版本已经在线，工作流不会自动回滚。
+
+要重跑时，在 GitHub 仓库的 Actions → `deploy` → **Run workflow**，分支选 `main`，`mode` 选 `release`。也可以改在本机手动发布（需要管理员 AWS 登录和 Docker，用更新后的 `main`；它不跑冒烟检查，发布后另跑 `deploy/deploy.sh smoke`）：
 
 ```bash
 deploy/deploy.sh release
@@ -938,7 +944,13 @@ deploy/deploy.sh rollback <上一个稳定标签>
    aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-base
    ```
 
-作者账号编号的 SSM 参数 `/curryxu-blog/author-account-id` 是 `infra.sh` 直接写的，不属于任何栈，删完栈后要删它得单独删。博客自己不建 Secrets Manager 密钥；后端用的 `blog/db` 密钥和数据库属于「我的秘书」，删博客的栈不会动它们。如果 `curryxu-blog/auth-service-key` 还在，按[账号功能下线的上线步骤](#账号功能下线的上线步骤)第 3 步删除。
+作者账号编号的 SSM 参数 `/curryxu-blog/author-account-id` 是 `infra.sh` 直接写的，不属于任何栈，删完栈后要删它得单独删（先用 `aws sts get-caller-identity --query Account --output text` 确认当前账号是 `deploy.local.env` 里的 `EXPECTED_ACCOUNT_ID`）：
+
+```bash
+aws ssm delete-parameter --region ap-southeast-1 --name /curryxu-blog/author-account-id
+```
+
+博客自己不建 Secrets Manager 密钥；后端用的 `blog/db` 密钥和数据库属于「我的秘书」，删博客的栈不会动它们。如果 `curryxu-blog/auth-service-key` 还在，按[账号功能下线的上线步骤](#账号功能下线的上线步骤)第 3 步删除。
 
 ### 顺序的原因
 

@@ -29,7 +29,7 @@ ensure_author_parameter() {
   3. 页面显示的 JSON 里 status 是 active，user.id 就是编号。内容含邮箱，不要截图外传。
 EOF
   printf '请输入编号（只有数字，输入时不显示；直接回车跳过）：' >&2
-  # 读到 EOF（没有终端输入）时 read 返回非 0，按跳过处理
+  # 读到 EOF 时 read 返回非 0：什么都没读到就按跳过处理；数字后面没有换行时内容已读进 value，照常写入
   read -r -s value || true
   printf '\n' >&2
 

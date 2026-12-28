@@ -43,7 +43,8 @@ createServer((request, response) => {
   }
 
   if (url.pathname === '/api/auth/jwks.json') return reply(200, jwks)
-  // The api container reaches this server from outside; only the tests may have tokens signed.
+  // Tokens are for the tests. The loopback check keeps other machines out; it does not keep out
+  // the api container, whose connection can arrive as loopback (Docker Desktop on macOS).
   const sub = url.searchParams.get('sub')
   if (url.pathname === '/e2e/token' && sub && LOOPBACK.has(request.socket.remoteAddress)) {
     return reply(200, { token: token(sub) })
