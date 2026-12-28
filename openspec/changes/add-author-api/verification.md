@@ -72,6 +72,14 @@ c506c86 feat: create, list and read posts for the author
 
 本分支曾在两个测试文件里加过行内抑制（`test_auth.py` 的 `# type: ignore[misc]`、`test_credential_privacy.py` 的 `# noqa: S608`），`befa216` 已去掉：冻结断言改调 `identity.__setattr__`，全表扫描改用 SQLAlchemy 的 `table()` / `literal_column()` / `select()`（临时用例逐表比对新旧查询结果一致，含需加引号的表名）。变异确认后还原、`apps/api/app` 无差异：去掉 `Identity` 的 `frozen` 后冻结断言失败，在测试里向表中临时写入令牌、账号编号后隐私用例分别失败；`make check` 退出 0（pytest 369 passed，vitest 172 passed，deploy-check 通过 123 / 失败 0，actionlint 未安装跳过）。
 
+G2 前协调者要求的三处改动（2026-12-28）：
+
+- **放弃修改空操作**（D8）与**正文只拒绝 NUL、代理项**（D9）：改实现前运行 `test_admin_save.py`、`test_admin_unpublish_discard.py`，5 failed / 73 passed（新用例：`POST`、`PUT` 带控制字符的正文得 400；两次放弃与只差首尾空白的放弃加了版本号）；改后 78 passed。
+- 渲染器对照用例新增 3 条（服务端与浏览器一致两条、复制一条），改前即通过（渲染器未改）。临时让渲染器把 U+0001 换成回车、复制内容丢掉 U+0002 后 3 条失败 / 59 通过，还原后 62 通过。
+- `post-reading.spec.ts` 新增「正文带控制字符时原样显示，页面接管时不报错」；`make e2e E2E_ARGS="e2e/post-reading.spec.ts"` 23 passed。全量 `make e2e` 没有在这次改动后重跑，留给 verify。
+- `make check` 退出 0：pytest 372 passed，vitest 175 passed，deploy-check 通过 123 / 失败 0，actionlint 未安装跳过。
+- README、tasks 的两步验证说明按 2026-12-28 已上线改写。
+
 ### 逐 Task 先失败后通过
 
 取自实施时的各 Task 报告与进度账本（`.superpowers/sdd/plan/`，不入库）。「全量」指当时的 `make check`。
@@ -194,7 +202,7 @@ c506c86 feat: create, list and read posts for the author
 - 本 change 就加了假公钥接口 `apps/web/e2e/fake-auth/server.mjs`；e2e 的 503 用例换成另一账号 403 `not_author`（503 仍由后端测试覆盖）。来源：协调方决定，2026-12-28，待办 79；**不是 owner 批准**，G2 时由 owner 确认。design 的 Test Strategy 已相应改写。
 - 实施中改了发布顺序（`b31963a`，D20：合并前运行 `infra`）。
 - 终审修订按协调方要求把 `deploy/README.md` 上线步骤第 2 步的隐私政策引文换成线上现行措辞；design 的 D16、Migration Plan 和 `tasks.md` 说明仍是旧引文「打开写作后台时才读取」；合并前提本身不变。
-- 没有改动可放弃时，`discard` 仍把版本号加 1（照 plan 字面），与 D8「空操作除外」不一致，待 owner 定。
+- 没有改动可放弃时，`discard` 按 D8 是空操作（协调者决定，2026-12-28）；plan 字面是总加版本号。
 - plan 文件清单之外的改动：`core/openapi.py`；`FieldError`、`CurrentVersion` 移到 `core/schemas.py`；`GoneError`、`ValidationFailed` 加在 `core/errors.py`；测试辅助 `overlap.py`、`build_app` 的额外参数；`deploy/tests/assert_queries.py`。
 - 其余 Agent 自定项见 design 的 Decisions。
 
@@ -219,7 +227,7 @@ owner 在**合并前**从本分支运行 `deploy/deploy.sh infra`（D20）。「
 
 未验证
 
-- `--value file:///dev/stdin` 未在真实 AWS CLI 上试过。
+- 真实的 `aws ssm put-parameter --value file:///dev/stdin` 没有运行过（已有的旁证见下「协调者查证」）。
 - 真实的 CloudFormation 变更集、IAM 生效、ECS 注入。
 - `host.docker.internal:host-gateway` 在 Linux CI 上（只在 macOS 验证过）。
 - 线上栈状态；文档里的 aws、gh、deploy 命令从未执行。
@@ -232,8 +240,14 @@ owner 在**合并前**从本分支运行 `deploy/deploy.sh infra`（D20）。「
 - 公钥集合里只有不可用的键时算取成功，之后得 401（design 已记为决定）。
 - 1 MB 上限只看 `Content-Length`，分块请求不受限（D3）；`is_admin_path` 用原始 scope path（未设 `root_path`）；超长数字的 `Content-Length` 会让 `int()` 报错（记录为仅内存传输可达）。
 - `savedAt` 取事务开始时间，锁等待时顺序可能略有偏差。
-- 正文拒绝换页符等控制字符，需要告知 `add-write-pages`。
-- `discard` 无改动也加版本号；发布过的文章带过期版本删除得 `not_draft`。
+- 发布过的文章带过期版本删除得 `not_draft`（协调者认可）。
 - 下线、发布等测试里有重复的辅助函数。
 - 日志脱敏只认完整 JWT，单独记录某一段会漏过（现有路径有用例查）。
 - `infra.sh` 对「数字后没有换行」的输入没有用例；写后查不到参数的错误文案未说明可以安全重跑（`deploy/README.md` 表里写了）。
+
+### 协调者查证，2026-12-28
+
+以下两条是协调者查的，不是本实施验证的。
+
+- `--value file:///dev/stdin`：AWS CLI v2 的源码（`awscli/paramfile.py` 的 `get_file`）把 `file://` 后面的路径当文件打开来读，没有排除 `ssm put-parameter`。协调者在这台电脑上用管道试过同样的读法，读到的值正确，没有多出换行。真实的 `put-parameter` 仍没有运行过。
+- 执行角色只要 `ssm:GetParameters`：AWS 的 ECS 文档写明只有用自己管理的密钥时才需要 `kms:Decrypt`，默认密钥不用。线上 `base` 栈现在是 `UPDATE_COMPLETE`，执行角色没有权限边界，后端任务的出站没有限制，能访问 `https://curryxu.com` 取公钥。
