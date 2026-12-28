@@ -100,5 +100,16 @@ test.describe('只在写作接口读取登录 Cookie / 作者带登录状态看�
       expect(html).toContain('隐私样例')
       expect(html).not.toMatch(/href="[^"]*\/(write|admin)\b/)
     })
+
+    test(`${path} 带任意 cx_access 时照常打开，正文不变`, async ({ request }) => {
+      const main = (html: string) => /<main id="main">[\s\S]*<\/main>/.exec(html)?.[0]
+      const anonymous = await request.get(path)
+      const withCookie = await request.get(path, { headers: { Cookie: 'cx_access=anything' } })
+
+      expect(anonymous.status()).toBe(200)
+      expect(withCookie.status()).toBe(200)
+      expect(main(await anonymous.text())).toContain('隐私样例')
+      expect(main(await withCookie.text())).toBe(main(await anonymous.text()))
+    })
   }
 })

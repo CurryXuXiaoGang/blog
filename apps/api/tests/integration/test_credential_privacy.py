@@ -72,6 +72,43 @@ async def test_只在写作接口读取登录Cookie__公开接口不读它(
         assert len(fetched) == 1
 
 
+@pytest.mark.parametrize(
+    "arbitrary",
+    # the second names a key id, so reading it would mean asking the login service
+    ["not-a-token", "eyJhbGciOiJSUzI1NiIsImtpZCI6Im5vbmUifQ.e30.c2ln"],
+    ids=["乱码", "带kid的伪令牌"],
+)
+async def test_登录服务不可达时照常阅读__公开接口(
+    postgres_url: str, db_session: AsyncSession, arbitrary: str
+) -> None:
+    await make_post(
+        db_session,
+        "hello",
+        published_at=datetime(2026, 1, 1, tzinfo=UTC),
+        title="标题",
+        body="正文",
+    )
+    requested: list[str] = []
+
+    def down(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        raise httpx.ConnectTimeout("timed out")
+
+    app = build_app(postgres_url)
+    async with (
+        admin_client(postgres_url, app=app, cookie=arbitrary, origin=None) as client,
+        httpx.AsyncClient(transport=httpx.MockTransport(down)) as keys,
+    ):
+        app.state.token_verifier.http = keys
+        listed = await client.get(_PUBLIC)
+        detail = await client.get(f"{_PUBLIC}/hello")
+
+    assert (listed.status_code, detail.status_code) == (200, 200)
+    assert [item["slug"] for item in listed.json()["items"]] == ["hello"]
+    assert detail.json()["title"] == "标题"
+    assert requested == []
+
+
 async def _everything_stored(session: AsyncSession) -> str:
     """Every row of every table as text."""
     names = await session.execute(
