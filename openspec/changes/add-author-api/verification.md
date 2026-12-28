@@ -86,7 +86,7 @@ c506c86 feat: create, list and read posts for the author
 | 9 部署参数与权限 | `deploy/tests/run.sh` 102 / 21；模板断言 4 条、查询断言 19 条失败 | run.sh 123 / 0；全量 api 365、web 172 | 4 项。CI 角色那项第一次改出的 YAML 不合法，不算证据，重做 | 通过 | 无。另有一次 heredoc 解析失败（未执行任何内容），随后的无效测试运行被停止 |
 | 10 文档与基线 | 纯文档，不适用 TDD | 全量 api 367、web 172、deploy 123 / 0 | — | 通过 | 无 |
 
-终审（`ec265ae..d9d7053`）：代码无 Critical / Important；文档 Important 由 `d4738c4`、`ff396f8` 修订（`make check` 367 / 172 / 123，`validate --strict` valid）；之后 `eda4b41` 只改 design.md 两处。账本未记录对这几个提交的独立复审。
+终审（`ec265ae..d9d7053`）：代码无 Critical / Important；文档 Important 由 `d4738c4`、`ff396f8` 修订（`make check` 367 / 172 / 123，`validate --strict` valid）；之后 `eda4b41` 只改 design.md 两处。`d4738c4`、`ff396f8` 经一次限定范围的独立复审通过；复审指出一处决定记录与代码不符，由 `eda4b41` 改正（`eda4b41` 与其后的测试提交 `2c67499` 没有再单独复审）。账本未记这次复审。
 
 ### Scenario 覆盖
 
