@@ -63,6 +63,10 @@ for (const viewport of [
   })
 }
 
+function footerLink(page: Page, name: string) {
+  return page.getByRole('contentinfo').getByRole('link', { name })
+}
+
 test.describe('页眉链接的点击范围 / 390×844', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
@@ -87,4 +91,42 @@ test.describe('页眉链接的点击范围 / 390×844', () => {
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 - 18)
     await expect(page).toHaveURL((url) => url.pathname === '/')
   })
+})
+
+const FOOTER_NAMES = ['用户协议', '隐私政策']
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 320, height: 640 },
+]) {
+  test(`手机宽度下页脚链接的点击范围 / ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/')
+    for (const name of FOOTER_NAMES) await expectTapTarget(page, footerLink(page, name))
+  })
+}
+
+test('页脚链接换行时范围不重叠', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/')
+  await page.addStyleTag({ content: 'html { font-size: 48px; }' })
+  await expect(page.locator('html')).toHaveCSS('font-size', '48px')
+  const [terms, privacy] = await Promise.all(
+    FOOTER_NAMES.map((name) => boxOf(footerLink(page, name))),
+  )
+  expect(privacy.y, '两个链接没有换行').not.toBe(terms.y)
+  for (const name of FOOTER_NAMES) await expectTapTarget(page, footerLink(page, name))
+  const { scrollWidth, clientWidth } = await page
+    .getByRole('contentinfo')
+    .evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }))
+  expect(scrollWidth, '页脚出现横向滚动').toBeLessThanOrEqual(clientWidth)
+})
+
+test('页脚外观不变', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  expect((await boxOf(page.getByRole('contentinfo'))).height).toBe(57)
+  for (const name of FOOTER_NAMES) {
+    expect((await boxOf(footerLink(page, name))).height).toBe(24)
+  }
 })
