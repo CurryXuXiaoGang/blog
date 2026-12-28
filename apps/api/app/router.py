@@ -2,5 +2,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from app.content.routers import router as posts_router
+
 # downstream changes attach their routers here via include_router
 api_v1 = APIRouter(prefix="/api/v1")
+api_v1.include_router(posts_router)

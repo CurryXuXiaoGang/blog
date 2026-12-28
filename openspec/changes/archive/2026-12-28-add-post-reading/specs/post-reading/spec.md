@@ -1,0 +1,173 @@
+# Spec Delta
+
+## Purpose
+
+让读者用固定地址阅读一篇已发布的文章：正文按 Markdown 安全地呈现，代码易读可复制，有目录与上下篇导航，手机上也能完整阅读；旧地址能找到新地址。
+
+## ADDED Requirements
+
+### Requirement: 文章页内容
+/posts/slug/ MUST 返回 200 并显示唯一的一级标题（文章标题）、发布日期、「约 N 分钟读完」与正文；更新时间的日期晚于发布日期时 MUST 另显示更新日期。日期按 Asia/Shanghai，格式 YYYY-MM-DD。浏览器标题含文章标题。
+
+#### Scenario: 发布后修改过
+- **GIVEN** 文章 12-20 发布，12-28 更新
+- **WHEN** 读者打开它
+- **THEN** 显示「发布 2026-12-20」「更新 2026-12-28」，一级标题只有文章标题
+
+#### Scenario: 当天内没有另一天的更新
+- **GIVEN** 文章发布与更新时间在上海时区同一天
+- **WHEN** 读者打开它
+- **THEN** 只显示发布日期，页面上没有「更新」日期
+
+#### Scenario: 正文左对齐且不加卡片底
+- **GIVEN** 视口宽 1280px，有一篇已发布文章
+- **WHEN** 读者打开它
+- **THEN** 一级标题与正文的左边缘与页眉站名对齐（相差不超过 1px），正文没有背景色与边框
+
+### Requirement: 阅读时长
+阅读时长 MUST 由正文计算：汉字数除以 400，加上英文单词与数字串数除以 200，向上取整，最少 1 分钟；链接与图片地址、HTML 标签不计。页面与接口给出同一个值。
+
+#### Scenario: 中英混合
+- **GIVEN** 正文含 600 个汉字与 200 个英文单词
+- **WHEN** 读者打开文章页并请求详情接口
+- **THEN** 页面显示「约 3 分钟读完」，readingMinutes 为 3
+
+#### Scenario: 极短与空正文
+- **GIVEN** 两篇文章，正文分别为 10 个汉字与空
+- **WHEN** 读者打开它们
+- **THEN** 都显示「约 1 分钟读完」
+
+### Requirement: Markdown 呈现
+正文 MUST 按 CommonMark 与 GFM 呈现，含表格、任务列表、删除线与带语言标注的代码块。正文中的标题级别 MUST 低于页面一级标题。宽表格在自身容器内横向滚动。
+
+#### Scenario: GFM 元素
+- **GIVEN** 正文含表格、已勾与未勾的任务项、删除线
+- **WHEN** 读者打开文章页
+- **THEN** 分别呈现为表格、两个不可操作且读屏可辨「已完成」「未完成」的复选框、带删除线的文字
+
+#### Scenario: 正文里写了一级标题
+- **GIVEN** 正文含「# 甲」与「## 乙」
+- **WHEN** 读者打开文章页
+- **THEN** 页面只有 1 个一级标题，甲为二级，乙为三级
+
+### Requirement: 展示前消毒
+正文中的原始 HTML MUST 经白名单过滤后才呈现：脚本、事件属性、样式、内嵌框架、表单与 javascript: 链接 MUST NOT 出现在页面中；白名单内的元素照常呈现。
+
+#### Scenario: 危险内容被去掉
+- **GIVEN** 正文含 script 标签、带 onerror 的图片、iframe、href 为 javascript: 的链接
+- **WHEN** 读者打开文章页
+- **THEN** 页面里没有这些脚本、事件属性、框架与 javascript: 地址，也没有脚本被执行
+
+#### Scenario: 安全的 HTML 保留
+- **GIVEN** 正文含 details 与 summary 标签
+- **WHEN** 读者打开文章页
+- **THEN** 呈现为可展开的区块
+
+### Requirement: 代码高亮与复制
+每个代码块 MUST 显示语言名（未标注时不显示）与「复制」按钮，按语言着色，长行在块内横向滚动。点击后把代码原文写入剪贴板并显示「已复制」；失败时显示「复制失败」。
+
+#### Scenario: 复制代码
+- **GIVEN** 文章含一个标注为 bash 的两行代码块
+- **WHEN** 读者点击「复制」
+- **THEN** 剪贴板内容与两行原文一致，按钮旁显示「已复制」且能被读屏读出
+
+#### Scenario: 剪贴板不可用
+- **GIVEN** 浏览器拒绝写剪贴板
+- **WHEN** 读者点击「复制」
+- **THEN** 显示「复制失败」，代码仍可手动选中
+
+### Requirement: 文章目录
+正文的二级与三级标题合计不少于 3 个时 MUST 显示目录，各项链接到对应标题。视口宽 1024px 及以上在正文右侧；更窄时位于正文开头且默认收起。
+
+#### Scenario: 宽屏与手机
+- **GIVEN** 正文有 3 个二级标题
+- **WHEN** 分别在 1280px 与 375px 宽打开
+- **THEN** 1280px 时目录在正文右侧；375px 时正文前有收起的「目录」，展开后点第 2 项跳到第 2 个标题
+
+#### Scenario: 标题不足
+- **GIVEN** 正文只有 2 个二级标题
+- **WHEN** 读者打开文章页
+- **THEN** 页面上没有目录
+
+### Requirement: 上一篇与下一篇
+文章页末尾 MUST 按首次发布时间给出上一篇（更早）与下一篇（更新）的已发布文章链接；没有时显示「没有更早的文章了」或「没有更新的文章了」。
+
+#### Scenario: 中间一篇
+- **GIVEN** 三篇已发布文章甲、乙、丙按时间先后
+- **WHEN** 读者打开乙
+- **THEN** 上一篇链接到甲，下一篇链接到丙
+
+#### Scenario: 最新一篇
+- **GIVEN** 同上
+- **WHEN** 读者打开丙
+- **THEN** 下一篇位置显示「没有更新的文章了」，没有链接
+
+### Requirement: 文章地址与旧地址跳转
+已发布文章的地址 MUST 为 /posts/slug/。访问它的历史地址 MUST 以状态码 301 跳到当前地址（一次到达）；缺少结尾斜杠 MUST 以 301 跳到带斜杠的地址；查询参数保留。其他页面与健康检查地址的行为不变。
+
+#### Scenario: 旧地址 301
+- **GIVEN** 已发布文章的 slug 由 a 改为 b，又改为 c
+- **WHEN** 不跟随跳转地请求 /posts/a/?from=x 与 /posts/b
+- **THEN** 两个响应状态都是 301，Location 指向本站的 /posts/c/（前者带 from=x）
+
+#### Scenario: 健康检查与其他地址不受影响
+- **GIVEN** 站点在运行
+- **WHEN** 请求 /healthz，以及不跟随跳转地请求 /login/
+- **THEN** /healthz 直接返回 200；/login/ 仍以 308 跳到 /login
+
+### Requirement: 不存在与未公开的文章返回 404
+不存在、草稿或下线的文章地址，响应状态码 MUST 是 404（不是 200 的说明页），显示站点的「页面不存在」页。
+
+#### Scenario: 不存在的地址
+- **GIVEN** 没有 slug 为 nope 的文章
+- **WHEN** 分别以浏览器与爬虫的 User-Agent 请求 /posts/nope/
+- **THEN** 状态码都是 404，一级标题是「页面不存在」
+
+#### Scenario: 不合法的 slug
+- **GIVEN** 站点在运行
+- **WHEN** 请求 /posts/A_B/
+- **THEN** 状态码 404
+
+### Requirement: 文章读取失败
+读不到文章数据时，文章页 MUST 返回状态码 503，显示「文章暂时读不出来，请稍后重试」与「重试」链接，MUST NOT 显示「页面不存在」。地址检查已经通过、页面随后再次读取才失败时，MAY 返回状态码 200，但 MUST 显示同样的提示与「重试」链接，并声明不被收录（协调者决定，owner 2026-12-28 批准）。
+
+#### Scenario: 接口不可用
+- **GIVEN** 文章接口不可用
+- **WHEN** 读者访问 /posts/a/
+- **THEN** 状态码 503，显示上述提示与指向当前地址的「重试」链接
+
+#### Scenario: 恢复后重试
+- **GIVEN** 读者停在上述页面，接口已恢复
+- **WHEN** 点击「重试」
+- **THEN** 状态码 200，显示文章
+
+#### Scenario: 地址检查通过后读取失败
+- **GIVEN** 地址检查读到了文章，页面随后的读取失败
+- **WHEN** 读者访问 /posts/a/
+- **THEN** 页面显示上述提示与「重试」链接，并声明不被收录
+
+### Requirement: 公开文章详情接口
+GET /api/v1/posts/slug MUST 匿名返回已发布文章的 slug、title、summary、coverImageUrl、url、publishedAt、updatedAt、readingMinutes、bodyMarkdown、previous、next（含 slug 与 title，或 null）。历史 slug 返回 301 指向当前 slug 的接口地址；其余返回 404 的 problem+json。200 与 301 带 Cache-Control: no-cache，200 带 ETag 并支持 304。
+
+#### Scenario: 读取与缓存
+- **GIVEN** 有已发布文章 a
+- **WHEN** 请求详情，再带 If-None-Match 请求
+- **THEN** 先得到 200 与上述字段及 ETag，再得到 304
+
+#### Scenario: 下线后立即生效
+- **GIVEN** 客户端拿到过 a 的 ETag
+- **WHEN** a 下线后立即带 If-None-Match 请求
+- **THEN** 状态 404，Content-Type 为 application/problem+json
+
+### Requirement: 文章页手机宽度、可访问性与脚本体积
+文章页在 320px 宽时 MUST NOT 出现页面级横向滚动条；浅色与深色下自动化无障碍检查 MUST 没有 serious 或 critical 问题；首屏脚本（含框架，gzip 合计）MUST ≤ 150 KB。测量数据：含长代码行、宽表格、长链接、3 个代码块的示例文章，生产构建。
+
+#### Scenario: 320px 与无障碍
+- **GIVEN** 上述示例文章，视口宽 320px
+- **WHEN** 读者打开它并在浅色与深色下运行无障碍检查
+- **THEN** 页面没有横向滚动条，0 项 serious 或 critical
+
+#### Scenario: 脚本体积
+- **GIVEN** 上述示例文章的生产构建
+- **WHEN** 对页面引用的全部脚本（不含仅旧浏览器加载的）逐个 gzip 后求和
+- **THEN** 合计不超过 153600 字节

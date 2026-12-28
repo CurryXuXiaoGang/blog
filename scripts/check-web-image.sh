@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Proves: site-deployment / 六项镜像检查
-# Six checks:
+# Proves: site-deployment / 六项镜像检查；post-reading / 文章地址与旧地址跳转、文章读取失败
+# Seven checks:
 #   ① docker build 成功且 Config.User = 10001
 #   ② 容器 /healthz 返回 200（不给任何认证配置也能启动）
 #   ③ 旧账号地址 /login 返回 404
@@ -9,6 +9,8 @@
 #      容器内自检命令退出码 0，容器外经映射端口 /healthz 返回 200
 #   ⑥ 转发：后端容器与站点容器共用网络、只监听 127.0.0.1，数据库连不上；
 #      站点把 /api/readyz 与 /api/v1/ 转给后端，首页与健康检查仍 200，停掉后端后首页仍 200
+#   ⑦ 文章地址（复用 ⑤ 的容器，没有后端）：带线上 Host 时 /login/ 返回 308 且 Location
+#      不指向监听地址，/posts/a/ 返回 503
 #
 # Usage:   scripts/check-web-image.sh [IMAGE]
 # Env:     WEB_IMAGE_CHECK_PORT  default 3300（用到 PORT 到 PORT+3 四个端口）
@@ -252,12 +254,38 @@ done
 
 if [ "$LISTEN_READY" = "0" ]; then
   fail "⑤监听所有接口" "容器内自检在 30s 内未通过"
+  fail "⑦文章地址" "容器未就绪，跳过"
 else
   LISTEN_STATUS="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${LISTEN_PORT}/healthz")"
   if [ "$LISTEN_STATUS" = "200" ]; then
     pass "⑤监听所有接口"
   else
     fail "⑤监听所有接口" "容器外 HTTP ${LISTEN_STATUS}，期望 200"
+  fi
+
+  # ------------------------------------------------------------------
+  # ⑦ Article addresses, in the same container: it has the task definition's
+  # HOSTNAME and no backend. A redirect must not leak the listen address.
+  # ------------------------------------------------------------------
+  CASE="⑦文章地址 健康检查与其他地址不受影响"
+  STATUS="$(curl -s -o /dev/null -D "$TMP_BODY" --max-time 15 -w '%{http_code}' \
+    -H 'Host: blog.curryxu.com' "http://127.0.0.1:${LISTEN_PORT}/login/")" || true
+  LOCATION="$(sed -n 's/^[Ll]ocation: *//p' "$TMP_BODY" | tr -d '\r')"
+  if [ "$STATUS" = "308" ] \
+    && [[ "$LOCATION" =~ ^(https?://blog\.curryxu\.com)?/login$ ]] \
+    && [[ "$LOCATION" != *0.0.0.0* ]] && [[ "$LOCATION" != *127.0.0.1* ]]; then
+    pass "$CASE"
+  else
+    fail "$CASE" "/login/ HTTP ${STATUS} Location=${LOCATION:-（空）}，期望 308 且指向 /login，不含监听地址"
+  fi
+
+  CASE="⑦文章地址 文章读取失败 / 接口不可用"
+  STATUS="$(curl -s -o /dev/null --max-time 15 -w '%{http_code}' \
+    -H 'Host: blog.curryxu.com' "http://127.0.0.1:${LISTEN_PORT}/posts/a/")" || true
+  if [ "$STATUS" = "503" ]; then
+    pass "$CASE"
+  else
+    fail "$CASE" "/posts/a/ HTTP ${STATUS}，期望 503"
   fi
 fi
 

@@ -1,8 +1,54 @@
-export default function HomePage() {
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { AuthorCard, Pagination, PostList } from '@/features/post-listing'
+import styles from '@/features/post-listing/HomeLayout.module.css'
+import { apiOptions } from '@/lib/api'
+import { listPosts } from '@/lib/api-client'
+import { logReadFailure } from '@/lib/read-failure'
+
+const PAGE_NUMBER = /^[1-9][0-9]*$/
+
+type Props = { searchParams: Promise<{ page?: string | string[] }> }
+
+export default async function HomePage({ searchParams }: Props) {
+  const { page: raw = '1' } = await searchParams
+  if (typeof raw !== 'string' || !PAGE_NUMBER.test(raw)) notFound()
+  const page = Number(raw)
+  // Larger numbers would reach the API in exponent form and be rejected as invalid.
+  if (!Number.isSafeInteger(page)) notFound()
+
+  // No data means the API failed or timed out: the page still answers 200 (design D10).
+  const { data, response, error } = await listPosts({ ...apiOptions(), query: { page } })
+  if (!data) logReadFailure('home', { response, error })
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : null
+  if (pages !== null && page > pages) notFound()
+
   return (
-    <article>
-      <h1>curryxu</h1>
-      <p>这是 curry 的个人博客，记录技术思考与学习笔记。</p>
-    </article>
+    <div className={styles.home}>
+      <h1 className={styles.title}>curryxu</h1>
+      <AuthorCard />
+      <section className={`${styles.card} ${styles.list}`} aria-labelledby="latest-posts">
+        <h2 id="latest-posts" className={styles.listTitle}>
+          最新文章
+        </h2>
+        {!data ? (
+          <div className={styles.notice}>
+            <p className={styles.status}>文章暂时读不出来，请稍后重试</p>
+            <Link className={styles.retry} href="/">
+              重试
+            </Link>
+          </div>
+        ) : data.total === 0 ? (
+          <div className={styles.notice}>
+            <p className={`${styles.status} ${styles.empty}`}>还没有文章</p>
+          </div>
+        ) : (
+          <>
+            <PostList posts={data.items} />
+            <Pagination page={page} pages={pages!} />
+          </>
+        )}
+      </section>
+    </div>
   )
 }

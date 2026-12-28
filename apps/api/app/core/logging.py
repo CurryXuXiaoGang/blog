@@ -12,6 +12,17 @@ from app.core.log_redaction import install_log_redaction
 _HANDLER_MARKER = "_curryxu_json_handler"
 
 
+class _DropQueryString(logging.Filter):
+    """Keep only the path in uvicorn's access line: a query string can carry anything."""
+
+    def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003
+        # uvicorn logs (client, method, path with query, HTTP version, status).
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            client, method, path, version, status = record.args
+            record.args = (client, method, str(path).partition("?")[0], version, status)
+        return True
+
+
 def setup_logging(settings: Settings) -> None:
     """Install exactly one JSON stdout handler on the root logger.
 
@@ -50,3 +61,8 @@ def setup_logging(settings: Settings) -> None:
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers.clear()
         uvicorn_logger.propagate = True
+
+    # on the logger, so it runs before the handler's redaction formats the message
+    access = logging.getLogger("uvicorn.access")
+    access.filters = [f for f in access.filters if not isinstance(f, _DropQueryString)]
+    access.addFilter(_DropQueryString())

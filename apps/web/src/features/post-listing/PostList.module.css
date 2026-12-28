@@ -1,0 +1,86 @@
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.item {
+  padding-block: var(--space-4);
+}
+
+.item + .item {
+  border-top: 1px solid var(--border);
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  /* Whole pixels (22, not 22.1): with a fraction, some fonts put the title a pixel higher than
+     the middle of its line, and the space around it on a phone is no longer even. */
+  line-height: round(calc(var(--leading-snug) * 1em), 1px);
+}
+
+/* The one exception to underlined links (site-shell / 链接可辨识): a list title looks like
+   a heading at rest and is underlined on hover and keyboard focus. */
+.titleLink {
+  display: inline-block;
+  color: var(--fg);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.titleLink:hover,
+.titleLink:focus-visible {
+  text-decoration: underline;
+}
+
+.summary {
+  margin: var(--space-2) 0;
+  color: var(--fg-2);
+}
+
+.meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+.pageStep {
+  display: inline-block;
+}
+
+/* Touch targets below the desktop breakpoint are at least 44px tall (design.md §7). */
+@media (max-width: 1023.98px) {
+  /* Padding, not a minimum height: a title of one line or two gets the same space around it.
+     A line of 22px plus twice 12px is over 44px. */
+  .titleLink {
+    padding-block: var(--space-3);
+  }
+
+  /* With that padding, the title sits evenly between the divider and the summary. */
+  .item {
+    padding-block-start: var(--space-1);
+  }
+
+  .summary {
+    margin-top: var(--space-1);
+  }
+
+  .pageStep {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-12);
+  }
+}

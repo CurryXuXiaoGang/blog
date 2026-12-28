@@ -132,3 +132,45 @@ def test_后端只经校验证书的加密连接访问线上数据库__配置不
         Settings(_env_file=None)
     assert "DATABASE_URL" in str(nothing.value)
     assert "DB_HOST" in str(nothing.value)
+
+
+@pytest.mark.parametrize("field", ["cors_allow_origin", "public_site_url"])
+@pytest.mark.parametrize(
+    "bad_value",
+    [
+        "*",
+        "https://*.curryxu.com",
+        "https://curryxu.com/x",
+        "https://curryxu.com/",
+        "https://curryxu.com?x",
+        "https://curryxu.com#frag",
+        "https://user@curryxu.com",
+        "https://curryxu.com:abc",
+        "https://:80",
+        "https://curryxu.com\\x",
+        "https://curryxu.com,b",
+    ],
+)
+def test_列表接口跨站读取__通配来源被拒绝(field: str, bad_value: str) -> None:
+    with pytest.raises(ValidationError) as rejected:
+        Settings.model_validate(
+            {"database_url": "postgresql+psycopg://x:x@127.0.0.1:1/x", field: bad_value}
+        )
+    # the pattern itself must reject it, not merely an unknown field name
+    errors = [(e["loc"], e["type"]) for e in rejected.value.errors()]
+    assert errors == [((field,), "string_pattern_mismatch")]
+    assert field in str(rejected.value)
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["https://curryxu.com", "http://localhost:5174", "http://127.0.0.1:3000", "http://[::1]:3000"],
+)
+def test_列表接口跨站读取__主机加端口的来源可配置(origin: str) -> None:
+    settings = Settings(
+        database_url="postgresql+psycopg://x:x@127.0.0.1:1/x",
+        cors_allow_origin=origin,
+        public_site_url=origin,
+    )
+
+    assert (settings.cors_allow_origin, settings.public_site_url) == (origin, origin)
