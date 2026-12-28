@@ -15,7 +15,7 @@
 G1 批准来源：owner 2026-12-28 授权（次日早上班前有效，由协调者在任务指令中转达，记在待办 91）：需要 owner 批准规划或合并的关口按该授权处理。owner 本人没有逐个阅读这些产物。
 
 - **D1 在 Next 的启动钩子 `src/instrumentation.ts` 里包一层 `console.error`** —— 备选：(a) 用自写的路由处理器替换 `rewrites`；(b) Dockerfile 里 `node --require` 预加载脚本；(c) 只靠日志侧过滤 —— 理由：Next 没有配置项控制这句日志；(a) 改变请求头、流式正文与超时行为，范围大；(b) 只在镜像里生效，本机与 e2e 走不到；(c) 查询串仍然写进 CloudWatch。D26 当时认为改写全局 console 风险大于收益，本次按任务要求处理，并用 D2 把影响限定在两句日志 —— 来源：Agent 自定 —— 依据：arch.md §4 日志。
-- **D2 只处理以 `Failed to proxy ` 或 `Failed to handle request for ` 开头的字符串参数，从第一个 `?` 起整段截掉** —— 备选：用正则清洗所有日志参数里的网址 —— 理由：这两句的参数就是「固定开头 + 地址」，截断没有歧义；通用清洗会误伤堆栈与其他信息 —— 来源：Agent 自定。
+- **D2 只处理含 `Failed to proxy ` 或 `Failed to handle request for ` 的字符串参数，从该标记之后的第一个 `?` 起整段截掉** —— 备选：用正则清洗所有日志参数里的网址 —— 理由：这两句的参数就是「固定文字 + 地址」，截断没有歧义；不能按开头匹配，因为 Next 的 `Log.error` 把图标前缀（开颜色时还有 ANSI 码）和消息拼成一个字符串（任务评审实测发现，2026-12-29）；通用清洗会误伤堆栈与其他信息 —— 来源：Agent 自定。
 - **D3 不处理错误对象参数** —— 备选：递归清洗 —— 理由：实测连接失败的错误对象只含地址、端口与错误码 —— 来源：Agent 自定。
 - **D4 回归靠单元测试加镜像检查** —— 备选：只做单元测试 —— 理由：Next 升级改了日志措辞时单元测试不会失败；`scripts/check-web-image.sh` 第 ⑥ 项本来就停掉后端，在那里查容器日志能发现 —— 来源：Agent 自定 —— 依据：arch.md §5。
 - **D5 在协调者给的 Orca worktree 里开 `feature/fix-web-error-log-query`** —— 备选：`new-change.sh` 建 `.worktrees/` —— 理由：会话启动目录就是这个独立 worktree —— 来源：Agent 自定 —— 依据：CLAUDE.md 硬性规则 4、12（目录不在 `.worktrees/` 下，分支命名一致）。

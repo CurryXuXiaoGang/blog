@@ -26,7 +26,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - Create: `apps/web/src/instrumentation.ts`、`apps/web/src/instrumentation.test.ts`
   - Modify: `scripts/check-web-image.sh`（第 ⑥ 项末尾「后端连不上时」之后、删除容器之前；头部注释 ⑥ 补一句）
 - Interfaces:
-  - `stripQuery(arg: unknown): unknown`：仅当 `arg` 是以 `Failed to proxy ` 或 `Failed to handle request for ` 开头的字符串时，返回第一个 `?` 之前的部分；没有 `?` 或其他任何值原样返回。
+  - `stripQuery(arg: unknown): unknown`：仅当 `arg` 是含 `Failed to proxy ` 或 `Failed to handle request for ` 的字符串时，返回该标记之后第一个 `?` 之前的部分（Next 的 `Log.error` 会在消息前拼上 `⨯ ` 前缀）；没有 `?` 或其他任何值原样返回。
   - `register(): void`：`instrumentation.ts` 的导出，把 `console.error` 换成「逐个参数过 `stripQuery` 后调原函数」。
 - RED:
   - `strip-query.test.ts`（`// @vitest-environment node`，describe 名含「站点日志不记请求地址的查询串」）：

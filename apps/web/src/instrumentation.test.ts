@@ -1,20 +1,33 @@
 // @vitest-environment node
-import { describe, it, expect, vi } from 'vitest'
+import { error as nextError, prefixes } from 'next/dist/build/output/log'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { register } from './instrumentation'
 
 describe('站点日志不记请求地址的查询串', () => {
-  it('启动后 console.error 收到的地址不含查询串，其他参数原样', () => {
-    const original = console.error
-    const spy = vi.fn()
-    console.error = spy
-    try {
-      register()
-      const err = new Error('connect ECONNREFUSED')
-      console.error(' ⨯', 'Failed to handle request for /a?x=q91marker', err)
+  const original = console.error
+  const spy = vi.fn()
 
-      expect(spy).toHaveBeenCalledWith(' ⨯', 'Failed to handle request for /a', err)
-    } finally {
-      console.error = original
-    }
+  beforeEach(() => {
+    spy.mockClear()
+    console.error = spy
+    register()
+  })
+
+  afterEach(() => {
+    console.error = original
+  })
+
+  // Next's own logger glues its icon onto the message, so the real one is called here.
+  it('Next 记请求处理失败时，console.error 收到的地址不含查询串', () => {
+    nextError('Failed to handle request for /a?x=q91marker')
+
+    expect(spy).toHaveBeenCalledWith(`${prefixes.error} Failed to handle request for /a`)
+  })
+
+  it('Next 记转发失败时，地址不含查询串，错误对象原样', () => {
+    const err = new Error('connect ECONNREFUSED')
+    console.error('Failed to proxy http://127.0.0.1:8000/readyz?x=q91marker', err)
+
+    expect(spy).toHaveBeenCalledWith('Failed to proxy http://127.0.0.1:8000/readyz', err)
   })
 })

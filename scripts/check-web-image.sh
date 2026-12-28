@@ -399,10 +399,11 @@ else
   site_get '/api/readyz?probe=q91marker'
   site_get '/api/v1/posts?a=q91marker?b=%E4%B8%AD&c=q91tail'
   docker logs "$PROXY_CTR" >"$TMP_BODY" 2>&1
+  # Two readyz lines: the query-less request above logged the first one.
   if grep -qE 'q91marker|q91tail' "$TMP_BODY"; then
     fail "$CASE" "站点日志含查询串：$(grep -m 1 -E 'q91marker|q91tail' "$TMP_BODY")"
   elif ! grep -qF 'Failed to proxy http://127.0.0.1:8000/api/v1/posts' "$TMP_BODY" \
-    || ! grep -qF 'Failed to proxy http://127.0.0.1:8000/readyz' "$TMP_BODY" \
+    || [ "$(grep -cF 'Failed to proxy http://127.0.0.1:8000/readyz' "$TMP_BODY")" -lt 2 ] \
     || ! grep -qF 'ECONNREFUSED' "$TMP_BODY"; then
     fail "$CASE" "站点日志缺请求路径或连接失败原因"
   else

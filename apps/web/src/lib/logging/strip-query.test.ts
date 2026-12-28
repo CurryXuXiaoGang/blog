@@ -15,6 +15,12 @@ describe('站点日志不记请求地址的查询串', () => {
     )
   })
 
+  it('图标前缀与 ANSI 码拼在消息前面时照样截掉', () => {
+    expect(
+      stripQuery('\u001b[31m\u001b[1m⨯\u001b[22m\u001b[39m Failed to handle request for /a?x=1'),
+    ).toBe('\u001b[31m\u001b[1m⨯\u001b[22m\u001b[39m Failed to handle request for /a')
+  })
+
   it('查询串里含多个问号与编码字符时从第一个问号起整段截掉', () => {
     expect(
       stripQuery(
