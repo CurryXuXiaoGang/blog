@@ -61,3 +61,11 @@ describe('博客后端经站点域名访问', () => {
     expect(await nextConfig.rewrites!()).toEqual(rules('http://127.0.0.1:8100'))
   })
 })
+
+describe('站点日志不记请求地址的查询串', () => {
+  // The image optimiser logs the address in its `url` parameter, which has no '?' to cut at.
+  it('站点日志不记请求地址的查询串__关掉图片优化端点', async () => {
+    const { default: nextConfig } = await import('../next.config')
+    expect(nextConfig.images?.unoptimized).toBe(true)
+  })
+})

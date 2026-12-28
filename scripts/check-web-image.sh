@@ -10,6 +10,7 @@
 #   ⑥ 转发：后端容器与站点容器共用网络、只监听 127.0.0.1，数据库连不上；
 #      站点把 /api/readyz 与 /api/v1/ 转给后端，首页与健康检查仍 200，停掉后端后首页仍 200
 #      且站点日志记下请求路径与失败原因、不含查询串
+#      图片优化端点 /_next/image 已关闭（404），它的 url 参数不进日志
 #   ⑦ 文章地址（复用 ⑤ 的容器，没有后端）：带线上 Host 时 /login/ 返回 308 且 Location
 #      不指向监听地址，/posts/a/ 返回 503
 #
@@ -406,6 +407,17 @@ else
     || [ "$(grep -cF 'Failed to proxy http://127.0.0.1:8000/readyz' "$TMP_BODY")" -lt 2 ] \
     || ! grep -qF 'ECONNREFUSED' "$TMP_BODY"; then
     fail "$CASE" "站点日志缺请求路径或连接失败原因"
+  else
+    pass "$CASE"
+  fi
+
+  CASE="⑥转发 站点日志不记请求地址的查询串 / 后端连不上时访问图片优化端点"
+  site_get '/_next/image?url=%2Fapi%2Fv1%2Fq91image&w=640&q=75'
+  docker logs "$PROXY_CTR" >"$TMP_BODY" 2>&1
+  if grep -qF 'q91image' "$TMP_BODY"; then
+    fail "$CASE" "站点日志含 url 参数：$(grep -m 1 -F 'q91image' "$TMP_BODY")"
+  elif [ "$STATUS" != "404" ]; then
+    fail "$CASE" "/_next/image HTTP ${STATUS}，期望 404"
   else
     pass "$CASE"
   fi
