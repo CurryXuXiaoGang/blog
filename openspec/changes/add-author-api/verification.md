@@ -32,6 +32,7 @@
 `git log --first-parent --oneline ec265ae..HEAD`（新到旧）。`4a3f3e2` 是合并 origin/main，无冲突、无文件变化。
 
 ```
+befa216 test: drop the two inline check suppressions added by add-author-api
 2c67499 test: prove a save survives an unreachable key endpoint and can be retried
 eda4b41 docs(spec): make two recorded decisions match the code
 ff396f8 docs(spec): record the agent decisions made while implementing add-author-api
@@ -68,6 +69,8 @@ c506c86 feat: create, list and read posts for the author
 | `openspec validate add-author-api --strict` | valid |
 
 之后补两条接口层用例（`2c67499`，只改测试）：`make check` 退出 0（pytest 369 passed，vitest 172 passed，deploy-check 通过 123 / 失败 0，actionlint 未安装跳过）。变异确认后还原、`apps/api/app` 无差异：503 时仍执行保存处理函数，「取不到公钥」失败（版本号 4 而非 3）；取公钥最小间隔由 30 改为 31 秒，「恢复后可重试」失败（得 503）。
+
+本分支曾在两个测试文件里加过行内抑制（`test_auth.py` 的 `# type: ignore[misc]`、`test_credential_privacy.py` 的 `# noqa: S608`），`befa216` 已去掉：冻结断言改调 `identity.__setattr__`，全表扫描改用 SQLAlchemy 的 `table()` / `literal_column()` / `select()`（临时用例逐表比对新旧查询结果一致，含需加引号的表名）。变异确认后还原、`apps/api/app` 无差异：去掉 `Identity` 的 `frozen` 后冻结断言失败，在测试里向表中临时写入令牌、账号编号后隐私用例分别失败；`make check` 退出 0（pytest 369 passed，vitest 172 passed，deploy-check 通过 123 / 失败 0，actionlint 未安装跳过）。
 
 ### 逐 Task 先失败后通过
 
