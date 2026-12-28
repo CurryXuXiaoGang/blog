@@ -22,6 +22,7 @@ import {
   type SaveState,
 } from './saveController'
 import SaveStatus, { SaveFailure } from './SaveStatus'
+import StatusBadge from './StatusBadge'
 import { useWide } from './useWide'
 import styles from './write.module.css'
 
@@ -310,7 +311,10 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
         {/* In the preview, the title of the article is the only h1. */}
         {!previewing && (
           <div className={styles.head}>
-            <h1 className={styles.title}>{published ? '修改已发布的文章' : '编辑文章'}</h1>
+            <div className={styles.titleLine}>
+              <h1 className={styles.title}>{published ? '修改已发布的文章' : '编辑文章'}</h1>
+              {post?.status === 'unpublished' && <StatusBadge status={post.status} />}
+            </div>
             {/* On a narrow screen it is by the buttons at the bottom. */}
             {wide && <SaveStatus state={state} />}
           </div>

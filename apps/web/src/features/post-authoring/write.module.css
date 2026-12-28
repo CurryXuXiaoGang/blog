@@ -13,6 +13,13 @@
   margin-bottom: var(--space-4);
 }
 
+.titleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
 .title {
   margin: 0;
   line-height: round(calc(var(--leading-tight) * 1em), 1px);
@@ -147,6 +154,8 @@
 .badge {
   padding-inline: var(--space-2);
   color: var(--fg-2);
+  font-size: var(--text-sm);
+  line-height: round(calc(var(--leading-body) * 1em), 1px);
   background-color: var(--surface-warm);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

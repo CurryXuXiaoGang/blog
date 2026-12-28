@@ -26,6 +26,8 @@ const button = (page: Page, name: string) =>
 const question = (page: Page) => page.getByRole('dialog')
 const answer = (page: Page, name: string) =>
   question(page).getByRole('button', { name, exact: true })
+/** Beside the title of the page, as in the list. */
+const offline = (page: Page) => heading(page).locator('xpath=following-sibling::*[1]')
 const alert = (page: Page) => page.locator('main').getByRole('alert')
 const idOf = (page: Page) => new URL(page.url()).searchParams.get('id')!
 
@@ -209,11 +211,33 @@ test.describe('下线与放弃修改的确认', () => {
     await published(page)
     await act(page, '下线')
 
+    await expect(offline(page)).toHaveText('已下线')
     await expect(button(page, '发布')).toBeVisible()
     await expect(button(page, '下线')).toHaveCount(0)
     await expect(body(page)).toHaveValue('正文')
     expect((await visit(request, 'my-post')).status()).toBe(404)
     expect((await saved(page)).status).toBe('unpublished')
+
+    await expect(heading(page)).toHaveText('编辑文章')
+    await page.reload()
+    for (const width of [320, 375, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect(offline(page)).toHaveText('已下线')
+      await expect(offline(page)).toBeInViewport({ ratio: 1 })
+    }
+    const look = (each: Element) => {
+      const { color, backgroundColor, borderColor, fontSize, lineHeight } = getComputedStyle(each)
+      return { color, backgroundColor, borderColor, fontSize, lineHeight }
+    }
+    const here = await offline(page).evaluate(look)
+    await act(page, '发布')
+    await expect(heading(page)).toHaveText('修改已发布的文章')
+    await expect(page.getByText('已下线')).toHaveCount(0)
+
+    await act(page, '下线')
+    await expect(offline(page)).toHaveText('已下线')
+    await page.goto('/write')
+    expect(await page.getByText('已下线', { exact: true }).evaluate(look)).toEqual(here)
   })
 
   test('放弃修改', async ({ page, request }) => {
@@ -339,9 +363,11 @@ test.describe('发布、下线与放弃的响应丢失', () => {
     })
     await act(page, '下线')
 
+    await expect(offline(page)).toHaveText('已下线')
     await expect(button(page, '下线')).toHaveCount(0)
     await expect(button(page, '发布')).toBeVisible()
     await expect(alert(page)).toHaveCount(0)
+    await expect(button(page, OVERWRITE)).toHaveCount(0)
     expect(unpublishes.count).toBe(1)
     expect((await visit(request, 'my-post')).status()).toBe(404)
   })

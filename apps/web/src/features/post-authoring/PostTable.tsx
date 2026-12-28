@@ -7,15 +7,10 @@ import type { AdminPostPage, AdminPostSummary } from '@/lib/api-client'
 import { formatDate, formatDateTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { clearBackup, listBackups } from './backup'
+import StatusBadge from './StatusBadge'
 import styles from './write.module.css'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
-
-const STATUS = {
-  draft: { label: '草稿', tone: undefined },
-  published: { label: '已发布', tone: styles.live },
-  unpublished: { label: '已下线', tone: styles.changed },
-}
 
 type Listing = { page: number; result: AdminResult<AdminPostPage> }
 
@@ -39,7 +34,6 @@ function when({ status, savedAt, publishedAt }: AdminPostSummary): string {
 
 function Row({ post }: { post: AdminPostSummary }) {
   const titleId = `post-${post.id}`
-  const { label, tone } = STATUS[post.status]
   return (
     <li className={styles.row}>
       <div className={styles.rowText}>
@@ -47,7 +41,7 @@ function Row({ post }: { post: AdminPostSummary }) {
           {post.title.trim() ? post.title : '无标题'}
         </p>
         <p className={styles.meta}>
-          <span className={`${styles.badge} ${tone ?? ''}`}>{label}</span>
+          <StatusBadge status={post.status} />
           {post.status === 'published' && post.hasUnpublishedChanges && (
             <span className={`${styles.badge} ${styles.changed}`}>有未发布的修改</span>
           )}

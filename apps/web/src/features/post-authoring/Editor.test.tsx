@@ -346,6 +346,27 @@ describe('按文章状态提供操作', () => {
   })
 })
 
+describe('下线与放弃修改的确认：编辑页的状态标签', () => {
+  const badge = () => screen.queryByText('已下线')
+
+  it('下线 / 打开已下线的文章：标题旁有「已下线」，标题文字不变', async () => {
+    api.get.mockResolvedValue(found(post({ status: 'unpublished' })))
+    await open(ID)
+
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading).toHaveTextContent(/^编辑文章$/)
+    expect(heading.nextElementSibling).toBe(badge())
+    expect(badge()).toBeVisible()
+  })
+
+  it.each(['draft', 'published'] as const)('下线 / %s 的文章没有「已下线」', async (state) => {
+    api.get.mockResolvedValue(found(post({ status: state })))
+    await open(ID)
+
+    expect(badge()).toBeNull()
+  })
+})
+
 describe('发布、下线与放弃', () => {
   const agree = async (name: string) => {
     fireEvent.click(screen.getByRole('button', { name }))
@@ -362,6 +383,32 @@ describe('发布、下线与放弃', () => {
     expect(api.publish.mock.calls).toEqual([[ID, 1]])
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('修改已发布的文章')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('下线 / 确认后标题旁出现「已下线」且内容仍在，再发布后消失', async () => {
+    api.get.mockResolvedValue(found(post({ status: 'published' })))
+    api.unpublish.mockResolvedValue(found(post({ status: 'unpublished', version: 2 })))
+    api.publish.mockResolvedValue(found(post({ status: 'published', version: 3 })))
+    await open(ID)
+    await agree('下线')
+
+    expect(screen.getByText('已下线')).toBeVisible()
+    expect(field('正文（Markdown）')).toHaveValue('## 小标题')
+    await agree('发布')
+    expect(screen.queryByText('已下线')).toBeNull()
+  })
+
+  it('服务器内部错误但其实已成功 / 显示「已下线」，不显示冲突', async () => {
+    api.get
+      .mockResolvedValueOnce(found(post({ status: 'published' })))
+      .mockResolvedValue(found(post({ status: 'unpublished', version: 2 })))
+    api.unpublish.mockResolvedValue(failed({ kind: 'server', status: 500 }))
+    await open(ID)
+    await agree('下线')
+
+    expect(screen.getByText('已下线')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button', { name: '用本机内容覆盖' })).toBeNull()
   })
 
   it('字段不合格时发布 / 同时标在输入框上，改过的不再标', async () => {
