@@ -3,9 +3,11 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 
 from app import probes
+from app.core.auth import TokenVerifier
 from app.core.config import Settings, get_settings
 from app.core.db.session import create_session_factory, dispose_session_factory
 from app.core.logging import setup_logging
@@ -28,7 +30,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         factory = create_session_factory(_settings)
         app.state.session_factory = factory
         try:
-            yield
+            async with httpx.AsyncClient() as http:
+                app.state.token_verifier = TokenVerifier(_settings.auth_service_url, http)
+                yield
         finally:
             await dispose_session_factory(factory)
 

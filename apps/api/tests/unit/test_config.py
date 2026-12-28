@@ -174,3 +174,60 @@ def test_列表接口跨站读取__主机加端口的来源可配置(origin: str
     )
 
     assert (settings.cors_allow_origin, settings.public_site_url) == (origin, origin)
+
+
+_DATABASE_URL = "postgresql+psycopg://x:x@127.0.0.1:1/x"
+
+
+def test_按登录服务约定校验访问令牌__配置缺省值(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("APP_ENV", "AUTH_SERVICE_URL", "AUTHOR_ACCOUNT_ID"):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings(database_url=_DATABASE_URL)
+
+    assert settings.auth_service_url == "https://curryxu.com"
+    assert settings.author_account_id is None
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    ["https://curryxu.com/api", "https://curryxu.com/", "curryxu.com", "https://u@curryxu.com"],
+)
+def test_按登录服务约定校验访问令牌__登录服务地址只能是主机加端口(
+    monkeypatch: pytest.MonkeyPatch, bad_value: str
+) -> None:
+    monkeypatch.setenv("AUTH_SERVICE_URL", bad_value)
+    with pytest.raises(ValidationError) as rejected:
+        Settings(app_env="local", database_url=_DATABASE_URL)
+    errors = [(e["loc"], e["type"]) for e in rejected.value.errors()]
+    assert errors == [(("auth_service_url",), "string_pattern_mismatch")]
+
+
+def test_按登录服务约定校验访问令牌__生产环境要求https(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTH_SERVICE_URL", "http://localhost:5174")
+    monkeypatch.setenv("AUTHOR_ACCOUNT_ID", "90909")
+
+    with pytest.raises(ValidationError) as rejected:
+        Settings(app_env="production", database_url=_DATABASE_URL)
+    assert "AUTH_SERVICE_URL" in str(rejected.value)
+    assert "90909" not in str(rejected.value)
+
+    local = Settings(app_env="local", database_url=_DATABASE_URL)
+    assert local.auth_service_url == "http://localhost:5174"
+
+
+def test_作者配置缺失时一律拒绝__空串视为未配置(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTHOR_ACCOUNT_ID", "")
+
+    assert Settings(database_url=_DATABASE_URL).author_account_id is None
+
+
+def test_登录凭据与账号编号不外泄__配置不显示账号编号(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTHOR_ACCOUNT_ID", "90909")
+
+    settings = Settings(database_url=_DATABASE_URL)
+
+    assert settings.author_account_id is not None
+    assert settings.author_account_id.get_secret_value() == "90909"
+    assert "90909" not in repr(settings)
+    assert "90909" not in str(settings.model_dump())
