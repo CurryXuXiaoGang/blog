@@ -12,6 +12,8 @@
 - [上线后手工验收清单](#上线后手工验收清单)
 - [启用博客后端的上线步骤](#启用博客后端的上线步骤)
 - [账号功能下线的上线步骤](#账号功能下线的上线步骤)
+- [启用写作接口的上线步骤](#启用写作接口的上线步骤)
+- [作者账号编号](#作者账号编号)
 - [日常发布](#日常发布)
 - [回滚](#回滚)
 - [重启](#重启)
@@ -336,6 +338,8 @@ deploy/deploy.sh release
 
 后端（FastAPI）作为站点任务里的第二个容器上线。这一节只在这次改动上线时做一次，做完后日常发布照旧。
 
+这一步已经做过。当时 `production` 发布还要手动批准，下文的「批准」按当时的情况写；现在没有必需审批人（见 [CI 凭证](#ci-凭证)）。
+
 **时机**：PR 合并之后、批准 `production` 发布之前。在电脑上、用管理员凭证做：
 
 1. 在仓库主目录运行 `git switch main && git pull`。
@@ -364,6 +368,8 @@ deploy/deploy.sh release
 ## 账号功能下线的上线步骤
 
 博客不再自己提供账号，账号与协议页改到 `curryxu.com`。这一节只在这次改动上线时做一次，做完后日常发布照旧。
+
+这一步已经做过。当时 `production` 发布还要手动批准，下文的「批准」按当时的情况写；现在没有必需审批人（见 [CI 凭证](#ci-凭证)）。
 
 前置条件，缺一不可：
 
@@ -410,6 +416,86 @@ deploy/deploy.sh release
   - revert 后不要运行 `deploy/deploy.sh all`：旧的 `all` 会运行 `secrets.sh`，它需要第 3 步已经删掉的本机密钥文件，会在发布之前失败。
 
 - **「我的秘书」切换之后**：不回退认证功能，有问题就在现有版本上修。
+
+---
+
+## 启用写作接口的上线步骤
+
+写作接口（`/api/v1/admin/`）上线要做一次基础设施部署。合并进 `main` 就直接发布，中间没有人工审批，所以**先运行 `infra`，再合并**。
+
+1. PR 检查全部通过，验证（G2）通过。
+2. 打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台时才读取」的说明。**看不到就不合并**：接口一上线就会读登录 Cookie。
+3. 按[查自己的编号](#查自己的编号)查到账号编号。
+4. 合并之前，用管理员 AWS 登录，在本改动分支（`feature/add-author-api`）的 worktree 根目录运行下面这条。配置文件在主检出里，用 `DEPLOY_ENV_FILE` 指过去（worktree 在主检出的 `.worktrees/<名字>/` 下，所以是 `../../`）：
+
+   ```bash
+   DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
+   ```
+
+   提示时输入编号（输入时不显示）。预期看到「作者账号编号已写入 …」，末尾是「监听器快照正常（…，新增 0 张）」。只需要 `infra`，`ci-role` 不用重跑。
+5. 合并 PR。`deploy` 工作流自动检查、迁移数据库、发布。
+6. 上线后：首页与文章页照常；`curl -si https://blog.curryxu.com/api/v1/admin/posts`（不带 Cookie）返回 401。登录服务的两步验证上线后，重新登录并开启两步验证，浏览器打开 `https://blog.curryxu.com/api/v1/admin/posts` 得 200。在那之前写作接口一律返回 403 `mfa_required`，公开页面不受影响。
+
+### 停在任何一步线上是什么样
+
+| 停在 | 线上 | 恢复 |
+|---|---|---|
+| PR 开着，还没运行 `infra` | 旧版本，没有写作接口 | — |
+| 只运行了 `infra` | 线上表现不变；`base` 栈多了一个条件权限和一个条件输出，SSM 里多了一个参数 | — |
+| `infra` 提示编号时直接回车 | 同上，但没有参数、权限和输出；这时合并，写作接口全部拒绝 | 重新运行 `infra` 输入编号；已经合并的，再重跑发布（见下） |
+| `infra` 报「写入后查不到参数」 | 旧版本；`base` 栈还没部署 | 直接重新运行 `infra`，重跑是安全的：参数已经写进去就不再提示、继续部署；没写进去会再提示一次。已有的值不会被覆盖 |
+| `infra` 在部署栈时失败 | 旧版本；CloudFormation 回滚 `base`，参数已经写入并保留 | 看栈事件后重新运行 `infra` |
+| 运行过 `infra`，合并前又有人从 `main` 运行了 `infra` | 线上表现不变，但 `base` 栈里本次新增的权限和输出被撤掉了（参数还在） | 回到本分支的 worktree，按第 4 步重跑 |
+| 没运行 `infra` 就合并了 | 发布照常成功，公开页面正常，写作接口全部拒绝 | 在更新后的 `main` 上运行 `deploy/deploy.sh infra`，再重跑发布 |
+| 工作流里的检查、镜像构建或迁移失败 | 旧版本 | 修复后重跑工作流 |
+| 应用栈更新失败 | 断路器回到旧版本；库已迁移（只加了表，不影响旧版本） | 修复后重跑 |
+
+**重跑发布**：GitHub 仓库的 Actions → `deploy` → **Run workflow**，分支选 `main`，`mode` 选 `release`。发布脚本会从 `base` 栈读到参数并传给应用栈。
+
+回滚用 `deploy/deploy.sh rollback <旧标签>`：旧版本没有写作接口，也不读这个编号；新增的表保留。合并之后，不要再从不含本改动的旧分支运行 `infra`：它会收回读参数的权限，之后新任务起不来。
+
+---
+
+## 作者账号编号
+
+写作接口只认一个账号。它的编号存在 SSM 加密参数 `/curryxu-blog/author-account-id` 里，ECS 任务启动时读进后端容器。参数不存在时发布照常成功，写作接口全部拒绝。编号不要写进仓库、日志或 issue。
+
+### 查自己的编号
+
+1. 浏览器打开 `https://curryxu.com/login` 登录。
+2. **在同一浏览器的地址栏直接输入** `https://curryxu.com/api/auth/session` 回车。从别的网站点链接过去不会带登录 Cookie，会看到 `anonymous`。
+3. 页面显示的 JSON 里 `status` 是 `active`，`user.id` 就是编号。内容含邮箱，不要截图外传。
+
+### 改掉写错的编号
+
+`infra` 只在参数不存在时提示输入，参数已存在时**不会覆盖**，重跑它改不了值。编号输错的表现是作者本人也得到 403 `not_author`。用管理员 AWS 登录，直接覆盖参数（不要先删参数）。先**单独**运行这一条（和后面的命令一起粘贴的话，下一行可能被当成编号读进去），然后输入正确的编号（只有数字，不显示），回车：
+
+```bash
+read -r -s value
+```
+
+再在同一个终端里运行：
+
+```bash
+printf '%s' "$value" | aws ssm put-parameter --region ap-southeast-1 \
+  --name /curryxu-blog/author-account-id --type SecureString \
+  --value file:///dev/stdin --overwrite
+unset value
+deploy/deploy.sh restart
+```
+
+这样编号不会出现在命令行参数和 shell 历史里。命令不检查格式，自己确认是 1 到 20 位数字。任务启动时才读参数，所以改完必须 `restart`。想核对存进去的值，可以在自己的终端运行下面这条（会把编号打印出来，不要截图外传）：
+
+```bash
+aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-account-id \
+  --with-decryption --query Parameter.Value --output text
+```
+
+`restart` 只能让已经带着这个参数的版本读到新值。如果是发布之后才第一次写入参数，要按上一节「重跑发布」，`restart` 不够。
+
+### 停用写作
+
+**不要删这个参数**：线上任务定义还引用它时，新任务会起不来（发布由断路器回滚，任务重启会失败）。要停用，按上面的办法把值改成 `0`，再 `restart`。
 
 ---
 
@@ -565,12 +651,14 @@ deploy/smoke.sh https://staging.curryxu.com
 
 ### production Environment（「只信 main」靠它）
 
-IAM 信任策略只匹配 `environment:production`，**没有分支条件**。「只有 `main` 能发布」靠 GitHub 上 `production` Environment 的两条规则来保证；不设的话，任何有仓库写权限的人从别的分支手动触发 `deploy.yml`（`workflow_dispatch`）都能让流水线扮演这个 AWS 角色。
+IAM 信任策略只匹配 `environment:production`，**没有分支条件**。「只有 `main` 能发布」靠 GitHub 上 `production` Environment 的部署分支限制来保证；不设的话，任何有仓库写权限的人从别的分支手动触发 `deploy.yml`（`workflow_dispatch`）都能让流水线扮演这个 AWS 角色。
+
+**必需审批人**：owner 已在 2026-12-28 去掉，现在没有，合并进 `main` 就直接发布。想恢复时：Settings → Environments → `production`，勾选 **Required reviewers** 并加上你自己（单人仓库不要勾「Prevent self-review」，否则你批准不了自己触发的发布）。恢复后每次发布都停在那里等批准，本手册和 `docs/baseline/arch.md` 里「没有手动批准」的说法要一起改。
 
 在仓库的 Settings → Environments 里设置：
 
 1. 点 **New environment**，名字写 `production`。
-2. 勾选 **Required reviewers**，加上你自己：每次发布都要你点批准。单人仓库不要勾「Prevent self-review」，否则你批准不了自己触发的发布。
+2. **Required reviewers** 不勾（见上）。
 3. 在 **Deployment branches and tags** 里选 **Selected branches and tags**，添加规则 `main`。
 4. 在这个 Environment 的 secrets 里写入 `AWS_ROLE_ARN` 与 `EXPECTED_ACCOUNT_ID`，命令行写法（运行后按提示粘贴值）：
 
@@ -586,9 +674,17 @@ IAM 信任策略只匹配 `environment:production`，**没有分支条件**。�
    gh api repos/CurryXuXiaoGang/blog/environments/production/deployment-branch-policies --jq '.branch_policies[].name'
    ```
 
-   第一条应看到 `required_reviewers`，且 `custom_branch_policies` 为 `true`；第二条应输出 `main`。
+   第一条不应出现 `required_reviewers`（部署分支限制本身会显示为 `branch_policy`），且 `custom_branch_policies` 为 `true`；第二条应输出 `main`。
 
-**仓库变成私有时的退路**：这个仓库现在是公开的，必需审批人和部署分支限制都可用。私有仓库在 GitHub 免费版上可能没有 Environment 的保护规则（以 GitHub 当时的文档为准）。将来仓库变成私有而账号套餐不支持时，「只信 main」就不成立了。这时先用 `gh workflow disable deploy.yml` 停用流水线，改用本机的管理员凭证发布（`deploy/deploy.sh release`）；要恢复自动发布，要么升级到支持 Environment 保护规则的套餐，要么另开一个 OpenSpec 变更，把信任策略的 `sub` 改成 `…:ref:refs/heads/main` 一类的分支条件，并同步改 `deploy.yml` 与断言。
+**进 `main` 的代码靠 `main` 的保护规则**：只能经 PR 合并，不能强推与删除，`e2e` 与 `security` 两项检查必须通过，需要的审批人数是 0，无人可绕过。`make check` 在 `deploy` 工作流里发布前还会跑一次，不过就不发布。只读核对：
+
+```bash
+gh api repos/CurryXuXiaoGang/blog/rules/branches/main --jq ".[].type"
+```
+
+应输出 `deletion`、`non_fast_forward`、`pull_request`、`required_status_checks`。必须通过哪些检查、审批人数和绕过名单，在仓库 Settings → Rules 里看。审批人数是 0，所以工作流改动合并进 `main` 不经第二个人确认就能使用 CI 角色。
+
+**仓库变成私有时的退路**：这个仓库现在是公开的，部署分支限制、必需审批人和分支保护规则都可用。私有仓库在 GitHub 免费版上可能没有 Environment 的保护规则（以 GitHub 当时的文档为准）。将来仓库变成私有而账号套餐不支持时，「只信 main」就不成立了。这时先用 `gh workflow disable deploy.yml` 停用流水线，改用本机的管理员凭证发布（`deploy/deploy.sh release`）；要恢复自动发布，要么升级到支持 Environment 保护规则的套餐，要么另开一个 OpenSpec 变更，把信任策略的 `sub` 改成 `…:ref:refs/heads/main` 一类的分支条件，并同步改 `deploy.yml` 与断言。
 
 ### CI 角色权限说明
 
@@ -795,7 +891,7 @@ aws logs tail /ecs/curryxu-blog/api --since 30m   # 迁移任务的日志流前�
 
 `check` 或 `release` 任务在 `docker build` 拉基础镜像时失败（例如 `429 Too Many Requests` 或网络超时）。线上不受影响。
 
-**解决**：在 GitHub Actions 里重跑这个工作流，并重新批准 `production`。本机手动发布遇到 Docker Hub 匿名下载限量时，等一段时间再试。
+**解决**：在 GitHub Actions 里重跑这个工作流（现在没有必需审批人，重跑后直接发布）。本机手动发布遇到 Docker Hub 匿名下载限量时，等一段时间再试。
 
 ### 后端反复原地重启
 
@@ -842,7 +938,7 @@ deploy/deploy.sh rollback <上一个稳定标签>
    aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-base
    ```
 
-博客自己不建密钥；后端用的 `blog/db` 密钥和数据库属于「我的秘书」，删博客的栈不会动它们。如果 `curryxu-blog/auth-service-key` 还在，按[账号功能下线的上线步骤](#账号功能下线的上线步骤)第 3 步删除。
+作者账号编号的 SSM 参数 `/curryxu-blog/author-account-id` 是 `infra.sh` 直接写的，不属于任何栈，删完栈后要删它得单独删。博客自己不建 Secrets Manager 密钥；后端用的 `blog/db` 密钥和数据库属于「我的秘书」，删博客的栈不会动它们。如果 `curryxu-blog/auth-service-key` 还在，按[账号功能下线的上线步骤](#账号功能下线的上线步骤)第 3 步删除。
 
 ### 顺序的原因
 

@@ -28,8 +28,8 @@
 
 ## 6. 文档与基线
 
-- [ ] 6.1 更新 deploy/README.md：查编号步骤、手动步骤、参数注意事项，并把「发布要手动批准」的说法改成现状；README.md 的发布说明同改（Req: 作者配置缺失时一律拒绝；Verify: `make check`）
-- [ ] 6.2 回填 arch.md §1 密钥与配置行与 CI/CD 行、§7 账号与安全、§8 发布一条、两条遗留事项（Req: 按登录服务约定校验访问令牌；Verify: diff 只含这些位置，`make check`）
+- [x] 6.1 更新 deploy/README.md：查编号步骤、手动步骤、参数注意事项，并把「发布要手动批准」的说法改成现状；README.md 的发布说明同改（Req: 作者配置缺失时一律拒绝；Verify: `make check`）
+- [x] 6.2 回填 arch.md §1 密钥与配置行与 CI/CD 行、§7 账号与安全、§8 发布一条、两条遗留事项（Req: 按登录服务约定校验访问令牌；Verify: diff 只含这些位置，`make check`）
 
 ## Workflow follow-up
 
