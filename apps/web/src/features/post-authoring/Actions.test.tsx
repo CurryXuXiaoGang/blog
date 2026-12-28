@@ -343,7 +343,16 @@ describe('手机上的操作条', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  const dock = () => button('发布').parentElement!.parentElement!
+  /** The one bar, with both main buttons in it. */
+  const dock = () => {
+    const docks = document.querySelectorAll<HTMLElement>('[data-dock]')
+    expect(docks).toHaveLength(1)
+    expect(within(docks[0]!).getAllByRole('button').slice(-2)).toEqual([
+      screen.getByRole('button', { name: /^保存/ }),
+      button('发布'),
+    ])
+    return docks[0]!
+  }
   const offline: AdminFailure = { kind: 'network' }
 
   it('手机上的操作条 / 操作条里先保存后发布，其余按钮在它前面，键盘顺序与看到的一致', () => {

@@ -3,7 +3,14 @@
  * the screenshots the owner reviews (`make e2e SCREENSHOTS=1`).
  */
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test'
 import { join } from 'node:path'
 import { signIn, type Kind } from './auth'
 import { clearPosts, clearWorkingCopies, seedPosts, seedWorkingCopies } from './seed'
@@ -11,6 +18,8 @@ import { clearPosts, clearWorkingCopies, seedPosts, seedWorkingCopies } from './
 const POSTS = '/api/v1/admin/posts'
 const SCHEMES = ['light', 'dark'] as const
 const LONG = `示例：${'ASampleTitleWithoutAnySpaces'.repeat(3)}`
+/** Published, then changed without telling the readers. */
+const CHANGED = '示例：改过的一篇'
 const LINES = Array.from({ length: 60 }, (_, i) => `第 ${i + 1} 行`).join('\n')
 
 const SAMPLE = `## 示例小标题
@@ -47,7 +56,7 @@ const scrollToEnd = (page: Page) =>
   page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
 
 /** Saved in this order, so listed the other way round: a draft, a changed post, one taken offline. */
-async function seedList(page: Page, titles = ['示例：下线的一篇', '示例：改过的一篇', LONG]) {
+async function seedList(page: Page, titles = ['示例：下线的一篇', CHANGED, LONG]) {
   const [offline, live, draft] = titles as [string, string, string]
   seedPosts([
     {
@@ -68,12 +77,14 @@ async function seedList(page: Page, titles = ['示例：下线的一篇', '示�
   await page.goto('/write')
   await page.evaluate(
     async ([url, liveTitle, draftTitle]) => {
-      const send = (path: string, method: string, data: object) =>
-        fetch(url + path, {
+      async function send(path: string, method: string, data: object) {
+        const response = await fetch(url + path, {
           method,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(data),
         })
+        if (!response.ok) throw new Error(`${method} ${path}: ${response.status}`)
+      }
       const { items } = (await (await fetch(url)).json()) as {
         items: { id: string; title: string }[]
       }
@@ -92,11 +103,11 @@ async function seedList(page: Page, titles = ['示例：下线的一篇', '示�
   )
 }
 
-/** Opens the post of the sample list with this link text and position. */
-async function openFromList(page: Page, name: '继续写' | '编辑', nth = 0) {
+/** Opens a post by its title, not by where it is in the list: that depends on the clock. */
+async function openFromList(page: Page, title: string) {
   await page.goto('/write')
-  await page.getByRole('link', { name, exact: true }).nth(nth).click()
-  await expect(field(page, '标题')).toBeEditable()
+  await page.getByRole('listitem').filter({ hasText: title }).getByRole('link').click()
+  await expect(field(page, '标题')).toHaveValue(title)
 }
 
 async function write(page: Page, content: Partial<Record<'title' | 'body', string>> = {}) {
@@ -125,15 +136,35 @@ async function conflict(page: Page, browser: Browser) {
   await expect(button(page, '用本机内容覆盖')).toBeVisible()
 }
 
-/** Small targets of this page: everything but links within the text of an article. */
+/** Small targets of this page. Only links within the text of an article may be small. */
 const small = (page: Page) =>
   page.locator('main').evaluate((main) =>
     [...main.querySelectorAll<HTMLElement>('a, button, input, textarea, summary')]
-      .filter((each) => each.checkVisibility() && !each.closest('[data-post-body] :is(p, li, td)'))
+      .filter(
+        (each) => each.checkVisibility() && !each.matches('[data-post-body] :is(p, li, td) a'),
+      )
       .map((each) => ({ text: each.innerText || each.id, box: each.getBoundingClientRect() }))
       .filter(({ box }) => box.width < 44 || box.height < 44)
       .map(({ text, box }) => `${text} ${box.width}×${box.height}`),
   )
+
+/**
+ * The bar and the open dialog, and what is in them, that reach past the sides of the window.
+ * Neither is in the flow of the page, so they need not make it scroll.
+ */
+const outside = (page: Page) =>
+  page.locator('main').evaluate((main) => {
+    const { clientWidth } = document.documentElement
+    return [...main.querySelectorAll<HTMLElement>('[data-dock], dialog[open]')]
+      .flatMap((each) => [each, ...each.querySelectorAll<HTMLElement>('*')])
+      .filter((each) => each.checkVisibility())
+      .map((each) => ({ each, box: each.getBoundingClientRect() }))
+      .filter(
+        ({ each, box }) =>
+          box.left < 0 || box.right > clientWidth || each.scrollWidth > each.clientWidth + 1,
+      )
+      .map(({ each, box }) => `${each.tagName} ${each.innerText} ${box.left}–${box.right}`)
+  })
 
 /** What every screen has to hold at 320px. */
 async function expectFits(page: Page, screen: string) {
@@ -143,6 +174,7 @@ async function expectFits(page: Page, screen: string) {
   })
   expect.soft(content, `${screen}：横向滚动`).toBeLessThanOrEqual(visible!)
   expect.soft(await small(page), `${screen}：小于 44×44`).toEqual([])
+  expect.soft(await outside(page), `${screen}：超出左右边`).toEqual([])
 }
 
 async function expectAccessible(page: Page, screen: string) {
@@ -183,7 +215,7 @@ test.describe('写作页面的手机与无障碍', () => {
     await expect(page.getByRole('listitem')).toHaveCount(3)
     await check(page, '列表')
 
-    await openFromList(page, '编辑')
+    await openFromList(page, CHANGED)
     await expect(page.locator('main')).toContainText('读者现在看到的还是旧内容')
     await check(page, '编辑已发布的文章')
     await button(page, '更新').click()
@@ -201,18 +233,95 @@ test.describe('写作页面的手机与无障碍', () => {
     await check(page, '冲突')
   }
 
+  /** Calls `check` where something went wrong, may be lost or is left over from before. */
+  async function eachTrouble(
+    page: Page,
+    context: BrowserContext,
+    check: (page: Page, screen: string) => Promise<void>,
+  ) {
+    await write(page, { title: LONG })
+    await button(page, '删除草稿').click()
+    await expect(dialog(page)).toContainText('删掉后找不回来')
+    await check(page, '删除确认框')
+    await answer(page, '先不删').click()
+
+    await context.setOffline(true)
+    await field(page, '摘要').fill('示例：断网时写的。')
+    await button(page, '保存草稿').click()
+    await expect(alert(page)).toContainText('保存失败')
+    await check(page, '保存失败')
+    await context.setOffline(false)
+    await expect(status(page)).toContainText('已保存')
+
+    const id = new URL(page.url()).searchParams.get('id')!
+    const address = page.url()
+    await page.goto('/write')
+    await page.evaluate(
+      ([key, title]) =>
+        localStorage.setItem(
+          key!,
+          JSON.stringify({
+            title,
+            summary: '示例：没保存的。',
+            slug: 'my-example-post',
+            bodyMarkdown: '示例：没保存的正文。',
+            baseVersion: 1,
+            changedAt: '2026-12-28T04:00:00Z',
+          }),
+        ),
+      [`cx-write:backup:${id}`, LONG],
+    )
+    await page.reload()
+    await expect(page.getByRole('region', { name: '这台设备上没保存的内容' })).toBeVisible()
+    await check(page, '列表里有本机内容')
+
+    await page.goto(address)
+    await expect(button(page, '恢复')).toBeVisible()
+    await check(page, '恢复或丢弃')
+    await button(page, '丢弃').click()
+    await expect(field(page, '标题')).toBeEditable()
+
+    const deleted = await page.evaluate(async (url) => {
+      const { version } = (await (await fetch(url)).json()) as { version: number }
+      const { status } = await fetch(`${url}/delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version }),
+      })
+      return status
+    }, `${POSTS}/${id}`)
+    expect(deleted).toBe(204)
+    await field(page, '摘要').fill('示例：删掉之后写的。')
+    await button(page, '保存草稿').click()
+    await expect(button(page, '另存为新草稿')).toBeVisible()
+    await check(page, '草稿已被删除')
+  }
+
   test('320px', async ({ page, browser }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await eachScreen(page, browser, expectFits)
   })
 
-  for (const width of [375, 1280]) {
+  test('320px / 出错、找回与删除时', async ({ page, context }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await eachTrouble(page, context, expectFits)
+  })
+
+  for (const width of [320, 375, 1280]) {
     test(`写作页面的手机与无障碍 / 浅色与深色下无障碍检查 — ${width}px`, async ({
       page,
       browser,
     }) => {
       await page.setViewportSize({ width, height: 800 })
       await eachScreen(page, browser, expectAccessible)
+    })
+
+    test(`写作页面的手机与无障碍 / 出错、找回与删除时的无障碍检查 — ${width}px`, async ({
+      page,
+      context,
+    }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await eachTrouble(page, context, expectAccessible)
     })
   }
 
@@ -239,7 +348,7 @@ test.describe('写作页面的手机与无障碍', () => {
     await seedList(page)
     await page.goto('/write')
 
-    const row = page.getByRole('listitem').first()
+    const row = page.getByRole('listitem').filter({ hasText: LONG })
     const [title, link] = [await box(row.getByText(LONG)), await box(row.getByRole('link'))]
     expect(link.x).toBeGreaterThanOrEqual(title.x + title.width)
     expect(link.y).toBeLessThan(title.y + title.height)
@@ -424,7 +533,7 @@ test.describe('手机上的操作条', () => {
   test('其余按钮位置', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 })
     await seedList(page)
-    await openFromList(page, '编辑')
+    await openFromList(page, CHANGED)
     await scrollToEnd(page)
     const end = await box(body(page))
     for (const name of ['放弃修改', '下线']) {
@@ -433,7 +542,7 @@ test.describe('手机上的操作条', () => {
     }
     await expectUncovered(page, page.getByRole('contentinfo').getByRole('link').first())
 
-    await openFromList(page, '继续写')
+    await openFromList(page, LONG)
     await scrollToEnd(page)
     const text = await box(body(page))
     expect((await box(button(page, '删除草稿'))).y).toBeGreaterThanOrEqual(text.y + text.height)
@@ -443,7 +552,7 @@ test.describe('手机上的操作条', () => {
   test('编辑与预览的切换在提示之上，两边位置相同', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 })
     await seedList(page)
-    await openFromList(page, '编辑')
+    await openFromList(page, CHANGED)
     const switches = page.locator('main button[aria-pressed]')
     const at = await box(switches.first())
     expect(at.y).toBeLessThan((await box(heading(page))).y)
@@ -494,17 +603,20 @@ test.describe('手机上的操作条', () => {
   })
 })
 
-test.describe('截图', () => {
+test.describe('写作页面的手机与无障碍_给 owner 看的截图', () => {
   test.skip(!process.env['SCREENSHOTS'], '只在 SCREENSHOTS=1 时生成')
   test.use({ deviceScaleFactor: 2 })
 
-  const SHOTS = join(import.meta.dirname, '../../../.superpowers/shots/t9')
+  const SHOTS = join(import.meta.dirname, '../../../.superpowers/shots')
   const TITLES = ['示例：三个网站共用一套登录', '示例：把个人博客搬上 AWS', '示例：还没写完的一篇']
 
   for (const scheme of SCHEMES) {
     for (const width of [320, 375, 1280]) {
-      test(`截图 / ${width}px — ${scheme}`, async ({ page, browser, context }) => {
-        test.setTimeout(90_000)
+      test(`写作页面的手机与无障碍 / 截图 ${width}px — ${scheme}`, async ({
+        page,
+        browser,
+        context,
+      }) => {
         const height = width < 1024 ? 740 : 800
         await page.setViewportSize({ width, height })
         await page.emulateMedia({ colorScheme: scheme })
@@ -517,7 +629,7 @@ test.describe('截图', () => {
         await expect(page.getByRole('listitem')).toHaveCount(3)
         await shoot('list')
 
-        await openFromList(page, '编辑')
+        await openFromList(page, TITLES[1]!)
         await expect(status(page)).toContainText('修改已保存')
         await shoot('edit-published')
         await scrollToEnd(page)
