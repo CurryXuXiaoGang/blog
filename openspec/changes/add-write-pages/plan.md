@@ -23,7 +23,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - **合并前提（design Migration Plan）**：打开 `https://curryxu.com/legal/privacy`，看到「打开写作后台或在那里操作时，博客会读取它」的说明，才能合并 PR；没看到就停下。合并即上线，没有人工审批；`main` 只能经 PR 合并，`e2e` 与 `security` 必须通过。收尾（finishing-a-development-branch）只开 PR，不做本地合并。PR 描述写明这一前提。不需要运行 `infra`。
 - 新样式的行高取整数像素：`line-height: round(calc(var(--leading-…) * 1em), 1px)`（GitHub 检查在 Linux 上跑，字体取整与 macOS 不同）。
 - 接口以 `apps/api/openapi.json` 与生成客户端为准；页面请求超时 10 秒，须长于后端取公钥的 3 秒。
-- 本机备份只含四个内容字段、`baseVersion`、`changedAt`。
+- 本机备份只含四个内容字段、`baseVersion`、`changedAt`；每个打开的编辑页一份，随机串只在键里（design D32）。
 - 仓库公开：不写邮箱、账号 ID、密钥、任何账号编号；测试作者用字符串 `e2e-author`。
 - 每个 Task 走 RED → GREEN → 重构，提交用 Conventional Commits。不手改 `openspec/specs/`。
 
@@ -122,7 +122,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Modify: `features/post-authoring/{Editor.tsx,Editor.test.tsx,PostTable.tsx,PostTable.test.tsx}`
 
 **Interfaces:**
-- `backup.ts`: `type Backup = PostFields & { baseVersion: number | null; changedAt: string }`；`readBackup(id: string): Backup | null`；`writeBackup(id: string, data: Backup): boolean`；`clearBackup(id: string): void`；`listBackups(): { id: string; data: Backup }[]`；键 `cx-write:backup:${id}`。
+- `backup.ts`（按 design D32 修订）: `type Backup = PostFields & { baseVersion: number | null; changedAt: string }`；`type StoredBackup = { id: string; copy: string; data: Backup }`；`writeBackup(stored: StoredBackup): boolean`；`discardBackup(stored: StoredBackup): void`（存着的与传入的相同才删）；`listBackups(): StoredBackup[]`（新的在前）；`backupsOf(id: string): StoredBackup[]`；`keepBackup({ id, read, onAvailable })` 返回 `changed`、`adopt(stored)`、`move(id)`、`close`；键 `cx-write:backup:${id}:${copy}`，`copy` 是每个编辑页打开时生成的随机串。列表链接带 `&copy=`。
 - `leaveGuard.ts`: `installLeaveGuard(isDirty: () => boolean): () => void`（`beforeunload` 与 `window` 捕获 `click`，用 `confirm('有还没保存的内容，确定离开？')`）。
 - 控制器加 `restore(data: Backup)`：以 `baseVersion` 作为下次保存的版本号；`baseVersion` 为 null 而服务器已有这篇时，版本 1 用版本 1 保存，版本更大进冲突状态（两种都要单测）。
 
@@ -207,6 +207,24 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - [ ] **Step 3: 记录。** 生产构建下量写作页首屏脚本与预览按需块的 gzip 合计，写入 verification.md。`SCREENSHOTS=1` 时把各屏 320px、375px、1280px 浅深色截图写到 `test-results/screenshots/`，发给主人；请主人在 iPhone 与 Android 真机走一遍中文输入与键盘弹出（本机联调或上线后），结果记入 Human Acceptance。图不提交。
 - [ ] **Step 4: Verify。** `make check`、`make e2e` 全部通过。勾 6.1，提交 `feat: make write pages usable on phones`。
 
+### Task 10: 实施后补定的行为（design D32、D33）
+
+来源：协调者决定，2026-12-28，待 owner 确认。
+
+- OpenSpec tasks: 4.2、7.1、7.2、7.3
+- Proves: post-authoring / 未保存内容的本机备份、从列表找回本机内容、两处修改的冲突处理、发布成功后告诉作者、键盘焦点的去处、写作页面的手机与无障碍，以及「已下线」
+
+**Files:**
+- Create: `apps/web/src/features/post-authoring/{StatusBadge.tsx,DiscardButton.tsx,useHeading.ts,SaveStatus.test.tsx,Dock.test.tsx}`、`apps/web/e2e/write-focus.spec.ts`
+- Modify: `features/post-authoring/` 的 `backup.ts`、`saveController.ts`、`Editor.tsx`、`PostTable.tsx`、`Actions.tsx`、`ConflictPanel.tsx`、`DeletedPanel.tsx`、`Preview.tsx`、`SaveStatus.tsx`、`Dock.tsx`、`confirmText.ts`、`write.module.css` 与各自的测试；`apps/web/e2e/{seed.ts,write-*.spec.ts}`
+
+**Interfaces:**
+- `SaveState.shown?: 'published' | 'updated'`；`dropConfirm(title: string)`；`useHeading(): [ref, { focus(): void; rescue(): void }]`；`setSavedAt(id, iso)`（`e2e/seed.ts`）。
+
+- [x] **Step 1: RED。** 每一条先写单元测试与 e2e，确认因行为缺失而失败；`write-list`「三种状态」的保存时间用 SQL 写定；补齐 8 个只部分覆盖的场景。
+- [x] **Step 2: GREEN。** 按 D32、D33；逐条提交。
+- [x] **Step 3: Verify。** `make check`；`make e2e` 定向跑写作页面与 `post-reading`；重出截图。完整 `make e2e` 由 verify 时跑。
+
 ## Coverage: tasks.md → Plan Task
 
 | tasks.md | Plan Task |
@@ -224,3 +242,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 5.1 | 8 |
 | 5.2 | 8 |
 | 6.1 | 9 |
+| 4.2（「已下线」）、7.1–7.3 | 10 |
