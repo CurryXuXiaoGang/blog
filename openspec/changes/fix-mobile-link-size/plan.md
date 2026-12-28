@@ -56,7 +56,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 1.2
 - Proves: site-shell / 页脚链接的点击范围 / 三个 Scenario
 - Files:
-  - Modify: `apps/web/e2e/tap-target.spec.ts`、`apps/web/src/components/SiteFooter.tsx`、`apps/web/src/components/SiteFooter.module.css`
+  - Modify: `apps/web/e2e/tap-target.spec.ts`、`apps/web/src/components/SiteFooter.tsx`
 - Interfaces:
   - Consumes: 全局类 `tap-target`、`expectTapTarget(page, link)`
 - RED:

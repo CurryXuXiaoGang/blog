@@ -67,3 +67,70 @@ G1 与合并按 owner 2026-12-28 的授权（明早上班前有效）处理，�
 - 真机手机上的点按与外观（含 iOS Safari 的焦点环）：未做，由主人上线后查看。
 - Safari、Firefox：未做，e2e 只用 Chromium。
 - 代码人工审阅：未做。
+
+## OpenSpec Verify
+
+- 时间：2026-12-29 02:27:04 CST
+- 验证的提交：`32e444f`（代码与测试同 `41475ff`，之后只改了本文件）
+- 新上下文：是（验证者未参与实施）
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | tasks 2/2；ADDED 需求 2 条均有实现；无 REMOVED / RENAMED |
+| Correctness | 需求 2/2；Scenario 5/5 有对应 e2e 用例 |
+| Coherence | design.md D1–D5 与代码一致；D6、D7 是流程决定 |
+
+全量套件未重跑，沿用上文在 `41475ff` 上的记录。本次运行了 `openspec validate fix-mobile-link-size --strict`（`Change 'fix-mobile-link-size' is valid`）。
+
+### CRITICAL
+
+无
+
+### WARNING
+
+无
+
+### SUGGESTION
+
+1. `apps/web/e2e/tap-target.spec.ts` 的 `expectNoOverlap`：伪元素不存在时 `::after` 的宽高是 `auto`，`parseFloat` 得 `NaN`，判断恒为「不重叠」。现有用例里 `expectTapTarget` 会同时失败，所以不会整体漏过。可加一条断言要求宽高是有限数。处理：未改（验证者不改测试），不阻塞归档。
+2. `plan.md` Task 2 的 Files 仍列 `SiteFooter.module.css`，实际没有改（design.md D3 已撤掉行间距）。处理：已改（归档前从 plan.md 删掉该文件）。
+3. spec 要求下划线与焦点环不变，但没有自动化用例直接比较扩大前后的外观（现有 Scenario 只量盒子与页眉页脚高度）。处理：本次用仓库外的临时脚本在 Chromium 里比较（见下），不阻塞归档。
+
+### 重叠断言（`41475ff`）能否失败、是否正确
+
+用仓库外的临时 Playwright 脚本，套用 `globals.css` 里的 `.tap-target` 规则和用例中的矩形算法，在最小页面上量（不是站点页面）：
+
+| 情形 | 判定 | 含义 |
+|---|---|---|
+| 间距 20px | 不重叠 | 与现状一致 |
+| 间距 16px（改前） | 重叠 | 断言能失败 |
+| 间距 18px（两个范围刚好相接） | 不重叠 | 严格小于，边界正确 |
+| 伪元素宽 `calc(100% + 40px)` | 重叠 | 能发现中心 44×44 以外的重叠 |
+| 去掉 `tap-target` 类 | 不重叠（`NaN`） | 即 SUGGESTION 1 |
+
+结论：算法正确（伪元素以链接盒子为中心，`getComputedStyle` 给出的是计入 `min-width` / `min-height` 后的尺寸），能失败。同一脚本里，聚焦并带下划线时，加与不加 `tap-target` 类的截图逐字节相同。
+
+### 结论
+
+无 CRITICAL、无 WARNING，3 条 SUGGESTION。可以归档。真机与非 Chromium 浏览器不在本次验证范围内。
+
+## Baseline Compliance
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch.md §2 绿灯 = `make check` | Implementation Evidence：`41475ff` 上退出码 0；本次未重跑 | 符合 |
+| arch.md §3 目录与依赖规则 | diff 只改 `components/`、`app/globals.css`、`styles/tokens.css` 与 `e2e/` | 符合 |
+| arch.md §4 编码规范（TypeScript、注释只写为什么） | 组件只加 className；新增注释都说明原因 | 符合 |
+| arch.md §5 测试分层与可追溯 | e2e 在 `apps/web/e2e/`，5 个 Scenario 名都出现在用例名或分组名里 | 符合 |
+| arch.md §7 依赖 | diff 无依赖与锁文件变化 | 符合 |
+| design.md §2.1 令牌 | 44px 只写在 `tokens.css` 的 `--tap-target`，间距用 `--space-5` | 符合 |
+| design.md §2.3、§7 焦点环 | 焦点样式未改；临时脚本截图一致 | 符合 |
+| design.md §5 链接 | 下划线与悬停规则未改；悬停范围随点击范围变大（design.md Risks 已记） | 符合 |
+| design.md §7 移动端目标尺寸 44×44 | e2e 命中测试与上文量值 | 四个链接符合；站名链接在 Non-goals，本次不涉及 |
+| design.md §8 320px 无横向滚动 | 页眉外观用例量 390px；页脚换行用例量 320px 并断言无横向滚动；`layout.spec.ts` 随 `make e2e` 通过 | 符合 |
+| design.md §8 浏览器范围 | e2e 只用 Chromium | Firefox、Safari（含 iOS）未验证 |
+
+## Human Acceptance
+
+主人手机验收：未做。
+代码人工审阅：未做。
