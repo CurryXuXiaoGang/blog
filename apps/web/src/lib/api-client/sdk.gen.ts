@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListPostsData, ListPostsErrors, ListPostsResponses, ReadyzData, ReadyzResponses } from './types.gen';
+import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, ReadyzData, ReadyzResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,21 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * List Admin Posts
+ */
+export const listAdminPosts = <ThrowOnError extends boolean = false>(options?: Options<ListAdminPostsData, ThrowOnError>): RequestResult<ListAdminPostsResponses, ListAdminPostsErrors, ThrowOnError> => (options?.client ?? client).get<ListAdminPostsResponses, ListAdminPostsErrors, ThrowOnError>({ url: '/api/v1/admin/posts', ...options });
+
+/**
+ * Create Admin Post
+ */
+export const createAdminPost = <ThrowOnError extends boolean = false>(options?: Options<CreateAdminPostData, ThrowOnError>): RequestResult<CreateAdminPostResponses, CreateAdminPostErrors, ThrowOnError> => (options?.client ?? client).post<CreateAdminPostResponses, CreateAdminPostErrors, ThrowOnError>({ url: '/api/v1/admin/posts', ...options });
+
+/**
+ * Get Admin Post
+ */
+export const getAdminPost = <ThrowOnError extends boolean = false>(options: Options<GetAdminPostData, ThrowOnError>): RequestResult<GetAdminPostResponses, GetAdminPostErrors, ThrowOnError> => (options.client ?? client).get<GetAdminPostResponses, GetAdminPostErrors, ThrowOnError>({ url: '/api/v1/admin/posts/{post_id}', ...options });
 
 /**
  * List Posts

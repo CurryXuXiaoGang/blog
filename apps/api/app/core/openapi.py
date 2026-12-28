@@ -55,9 +55,12 @@ def install_custom_openapi(app: FastAPI) -> None:
 
         schemas_section = schema.setdefault("components", {}).setdefault("schemas", {})
         if "ProblemDetails" not in schemas_section:
-            schemas_section["ProblemDetails"] = ProblemDetails.model_json_schema(
-                mode="serialization"
+            problem = ProblemDetails.model_json_schema(
+                mode="serialization", ref_template="#/components/schemas/{model}"
             )
+            # the models it nests are components too, not local $defs
+            schemas_section.update(problem.pop("$defs", {}))
+            schemas_section["ProblemDetails"] = problem
 
         # Remove 422 responses — validation failures return 400 problem+json here.
         for path_item in schema.get("paths", {}).values():

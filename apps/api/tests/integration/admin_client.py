@@ -1,0 +1,73 @@
+"""The real app as the author's browser sees it; only the login service's key endpoint is fake."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from types import EllipsisType
+
+import httpx
+from fastapi import FastAPI
+from pydantic import SecretStr
+
+from app.core.config import Settings
+from app.main import create_app
+from tests.auth_keys import ISSUER, jwks, make_keypair, sign
+
+# fake account ids
+AUTHOR = "900000000123"
+STRANGER = "900000000456"
+SITE = "https://blog.curryxu.com"
+
+KEY, JWK = make_keypair("admin")
+
+
+def token(*, mfa: bool = True, sub: str = AUTHOR, **claims: object) -> str:
+    return sign(KEY, "admin", sub=sub, amr=["pwd", "otp", "mfa"] if mfa else ..., **claims)
+
+
+def _serve_keys(_: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json=jwks(JWK))
+
+
+@asynccontextmanager
+async def admin_client(
+    postgres_url: str,
+    *,
+    mfa: bool = True,
+    sub: str = AUTHOR,
+    origin: str | None = SITE,
+    author: str | None = AUTHOR,
+    cookie: str | EllipsisType | None = ...,  # ... is a token built from mfa and sub
+    app: FastAPI | None = None,
+) -> AsyncIterator[httpx.AsyncClient]:
+    """Requests carry the cx_access cookie and Origin unless given as None."""
+    app = app or build_app(postgres_url, author=author)
+    headers = {}
+    if cookie is ...:
+        cookie = token(mfa=mfa, sub=sub)
+    if cookie is not None:
+        headers["Cookie"] = f"cx_access={cookie}"
+    if origin is not None:
+        headers["Origin"] = origin
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.MockTransport(_serve_keys)) as keys,
+        httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers) as client,
+    ):
+        app.state.token_verifier.http = keys
+        yield client
+
+
+def build_app(postgres_url: str, *, author: str | None = AUTHOR) -> FastAPI:
+    # every setting the guard reads is explicit, whatever the developer's shell exports
+    return create_app(
+        Settings(
+            app_env="local",
+            database_url=postgres_url,
+            public_site_url=SITE,
+            auth_service_url=ISSUER,
+            author_account_id=None if author is None else SecretStr(author),
+        )
+    )

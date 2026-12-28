@@ -5,6 +5,44 @@ export type ClientOptions = {
 };
 
 /**
+ * CurrentVersion
+ *
+ * The stored version that a stale write lost to.
+ */
+export type CurrentVersion = {
+    /**
+     * Savedat
+     */
+    savedAt: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Version
+     */
+    version: number;
+};
+
+/**
+ * FieldError
+ */
+export type FieldError = {
+    /**
+     * Code
+     */
+    code: string;
+    /**
+     * Field
+     */
+    field: string;
+    /**
+     * Message
+     */
+    message: string;
+};
+
+/**
  * PostDetail
  */
 export type PostDetail = {
@@ -129,6 +167,11 @@ export type PostSummary = {
  */
 export type ProblemDetails = {
     /**
+     * Code
+     */
+    code?: string | null;
+    current?: CurrentVersion | null;
+    /**
      * Detail
      */
     detail: string;
@@ -136,6 +179,10 @@ export type ProblemDetails = {
      * Error
      */
     error: string;
+    /**
+     * Errors
+     */
+    errors?: Array<FieldError> | null;
     /**
      * Message
      */
@@ -160,6 +207,147 @@ export type ProblemDetails = {
      * Type
      */
     type: string;
+};
+
+export type ListAdminPostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/posts';
+};
+
+export type ListAdminPostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListAdminPostsError = ListAdminPostsErrors[keyof ListAdminPostsErrors];
+
+export type ListAdminPostsResponses = {
+    /**
+     * Response List Admin Posts
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type ListAdminPostsResponse = ListAdminPostsResponses[keyof ListAdminPostsResponses];
+
+export type CreateAdminPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/posts';
+};
+
+export type CreateAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type CreateAdminPostError = CreateAdminPostErrors[keyof CreateAdminPostErrors];
+
+export type CreateAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: unknown;
+};
+
+export type GetAdminPostData = {
+    body?: never;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}';
+};
+
+export type GetAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetAdminPostError = GetAdminPostErrors[keyof GetAdminPostErrors];
+
+export type GetAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
 };
 
 export type ListPostsData = {

@@ -7,6 +7,7 @@ import httpx
 from fastapi import FastAPI
 
 from app import probes
+from app.core.admin import install_admin_middleware
 from app.core.auth import TokenVerifier
 from app.core.config import Settings, get_settings
 from app.core.db.session import create_session_factory, dispose_session_factory
@@ -45,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)
+    install_admin_middleware(app)
     install_custom_openapi(app)
 
     return app
