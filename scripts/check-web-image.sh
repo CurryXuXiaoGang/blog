@@ -9,6 +9,7 @@
 #      容器内自检命令退出码 0，容器外经映射端口 /healthz 返回 200
 #   ⑥ 转发：后端容器与站点容器共用网络、只监听 127.0.0.1，数据库连不上；
 #      站点把 /api/readyz 与 /api/v1/ 转给后端，首页与健康检查仍 200，停掉后端后首页仍 200
+#      且站点日志记下请求路径与失败原因、不含查询串
 #   ⑦ 文章地址（复用 ⑤ 的容器，没有后端）：带线上 Host 时 /login/ 返回 308 且 Location
 #      不指向监听地址，/posts/a/ 返回 503
 #
@@ -389,6 +390,23 @@ else
     pass "$CASE"
   else
     fail "$CASE" "/ HTTP ${HOME_STATUS}，/api/readyz HTTP ${STATUS}，期望 200 与 500"
+  fi
+
+  # Next itself logs the failed target, so only the container's output can tell
+  # whether a Next upgrade has slipped past src/instrumentation.ts.
+  CASE="⑥转发 站点日志不记请求地址的查询串 / 后端连不上时访问带查询串的接口地址"
+  site_get '/api/v1/posts?probe=q91marker'
+  site_get '/api/readyz?probe=q91marker'
+  site_get '/api/v1/posts?a=q91marker?b=%E4%B8%AD&c=q91tail'
+  docker logs "$PROXY_CTR" >"$TMP_BODY" 2>&1
+  if grep -qE 'q91marker|q91tail' "$TMP_BODY"; then
+    fail "$CASE" "站点日志含查询串：$(grep -m 1 -E 'q91marker|q91tail' "$TMP_BODY")"
+  elif ! grep -qF 'Failed to proxy http://127.0.0.1:8000/api/v1/posts' "$TMP_BODY" \
+    || ! grep -qF 'Failed to proxy http://127.0.0.1:8000/readyz' "$TMP_BODY" \
+    || ! grep -qF 'ECONNREFUSED' "$TMP_BODY"; then
+    fail "$CASE" "站点日志缺请求路径或连接失败原因"
+  else
+    pass "$CASE"
   fi
 fi
 
