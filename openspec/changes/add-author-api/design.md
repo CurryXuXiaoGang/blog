@@ -88,6 +88,57 @@
 
 **D17 `post-content` 改三条需求。** 原文要求每篇文章标题摘要非空、恰有一个 slug、「对外接口不提供写入」，与部分草稿和写作接口冲突。它的主规格在 `add-post-reading` 归档后才存在，实施前须核对。——来源：Agent 自定。
 
+**Agent 自定（实施与终审中补记）。** 下列决定由 Agent 在实施和终审时作出，D1–D20 未写明。标「需 owner 认可」的会被 owner 或使用者看到，尚未经 owner 确认。
+
+数据与迁移
+- Agent 自定：回填的工作稿沿用 `posts.created_at`、`posts.updated_at`，不用迁移时间；没有当前地址的 `posts` 行也回填，地址为空串。
+- Agent 自定：admin 的 SQL 放进现有的 `content/repositories.py`，不新建 `admin_repository.py`（分层测试按文件名放行，不放宽检查）。
+
+身份校验与配置
+- Agent 自定：守卫用自定义 `APIRoute`，早于请求体解析，坏 JSON 也先得 401 或 403。
+- Agent 自定：返回 200 但不是 JSON 对象或没有可用公钥、以及中途取消的取公钥，都算取失败（占用 30 秒窗口，旧公钥保留）；取成功则整组替换，撤下的公钥最多 1 小时后失效。
+- Agent 自定：只缓存 `kty=RSA` 且带 `kid` 的公钥；`kid` 或 `sub` 为空串得 401。
+- Agent 自定：`AUTHOR_ACCOUNT_ID` 不去空白、不查格式；账号按 UTF-8 字节做常数时间比较。
+- Agent 自定：认证日志只记 code 与原因或异常类名，401 为 info，503 为 warning。
+- Agent 自定：e2e 经 compose 把 `AUTH_SERVICE_URL` 传给 api（默认 `https://curryxu.com`），并加 `host.docker.internal:host-gateway`。
+
+接口行为与错误
+- Agent 自定（需 owner 认可）：单行字段（标题、摘要、地址）拒绝 C0、DEL、C1 控制字符、U+2028、U+2029 和代理项。
+- Agent 自定（需 owner 认可）：正文拒绝制表、换行、回车以外的控制字符（含换页符、垂直制表符、C1）和代理项。
+- Agent 自定（需 owner 认可）：没有改动可放弃时，`discard` 仍把版本号加 1（照 plan 字面）；D8 写的是空操作除外，待 owner 定。
+- Agent 自定（需 owner 认可）：`delete` 先看有无 `posts` 行，发布过的文章即使版本过期也得 409 `not_draft`，不是 `version_conflict`。
+- Agent 自定：下线与放弃先比版本再看状态；发布的顺序是版本、字段校验、无变化空操作、地址占用。
+- Agent 自定：404（不存在或已删）先于字段检查；新建时字段检查先于编号占用与重复新建。
+- Agent 自定：`version` 按 pydantic 宽松 `int`（`"3"`、`true` 也接受）；大于当前值同样算冲突。
+- Agent 自定：删除不加版本号。
+- Agent 自定（需 owner 认可）：发布、下线、放弃会刷新工作稿的 `savedAt`，列表顺序随之变化。
+- Agent 自定：发布只把裁剪后的值写进公开内容，工作稿原样保留。
+- Agent 自定：`PostInput` 四个字段默认空串，`PUT` 要求全部给出；请求体拒绝多余字段；路径编号按 UUID 校验，不合格得 400（`postId`）。
+- Agent 自定：列表同一保存时间按 `id` 升序；页码越界不查条目；下线文章仍返回 `publicSlug`、`publishedAt`、`publicUpdatedAt`，`publicUrl` 为 null。
+- Agent 自定：响应在事务内组装后再提交。
+- Agent 自定：直接写库才会出现的状态：`posts.status=draft` 且缺 `published_at` 按首次发布处理；该状态下放弃得 `not_published`、删除得 `not_draft`；已发布但没有当前地址时 `publicUrl` 为 null，放弃写空地址，再发布补上。
+- Agent 自定（需 owner 认可）：错误的中文文案（401、403、404、409、410、413、503 与字段错误，以代码为准）；每个字段只报一项，超长优先。
+- Agent 自定：`errors[].code` 只把缺失映射为 `required`、超长映射为 `too_long`，其余为 `invalid_format`；`field` 取第一级字段名，多余字段、坏 JSON、整体错误记为 `body`；无法解码的请求体也补 `code` 与 `errors`；`slug_taken` 同时作顶层与字段的 code；413 不带 code。
+- Agent 自定：契约里 admin 路由声明 400、401、403、413、503；重复新建的 200 与 201 同为 `AdminPost`。
+
+部署脚本与模板
+- Agent 自定（需 owner 认可）：`infra.sh` 的提示、告警与错误文案；输入非法直接停，不重问、不回显；首尾空白由 `read` 去掉，编号限 1 到 20 位数字。
+- Agent 自定：「没有终端输入」按 `read` 读到 EOF 判断，不另查是不是终端，从管道喂数字也会写入。
+- Agent 自定：`put-parameter` 的错误输出先遮掉编号再打印；提示放在只读检查之后、部署前快照之前。
+- Agent 自定：读参数的权限是单独的条件内联策略 `read-author-parameter`；`rollback.sh` 回到没有后端的版本时也照样传 `AuthorParameterArn`。
+
+测试
+- Agent 自定：经站点的大请求体用假登录服务证明（协调者决定，见 Test Strategy）；它的签发接口只接受回环地址（挡得住别的机器；macOS 的 Docker Desktop 下容器的连接也可能是回环）。
+- Agent 自定：e2e 用 SQL 清掉自己建的工作稿行（删除接口会保留行）。
+- Agent 自定：部署测试里执行角色策略改为整个列表相等比较（比原来严），api 密钥断言与调用序号随新增项调整。
+- Agent 自定：改接口的任务都用 `make api-client` 重新生成客户端并一并提交（`make check` 含契约检查）。
+- Agent 自定：`verification.md` 的 OpenSpec Verify 与 Baseline Compliance 两节留给 `/openspec-verify-change`，终审时不写。
+
+文档与发布
+- Agent 自定（需 owner 认可）：改错的编号用 `put-parameter --overwrite` 加 `restart`，写入失败不重启；不用「删参数再跑 `infra`」。停用写作是把值改成 `0`。
+- Agent 自定（需 owner 认可）：`arch.md` §7「账号」改为「不接触密码与邮箱」并写明令牌只在 admin 读取；§8 注明触发路径之外的合并不发布；版本号不升。
+- Agent 自定：终审修订 `deploy/README.md`（自动发布、账号确认、停在某步的两种情况、删参数命令、隐私政策引文按线上现行措辞；D16 与 Migration Plan 的引文未改，合并前提不变）。
+
 ## 给写作页面的接口约定
 
 基址同源 `/api/v1/admin`。浏览器请求自动带 `cx_access`；写请求浏览器自动带 `Origin`。
