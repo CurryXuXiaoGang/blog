@@ -83,7 +83,7 @@ G2 前协调者要求的三处改动（2026-12-28）：
 verify 之后按协调者要求做的改动（2026-12-28），对应「OpenSpec Verify」里的问题；该节原文不改：
 
 - W1：新增 `test_admin_access.py::test_写作接口只对作者开放__每一个注册的写作路由都拒绝未登录请求`，从应用实际注册的路由取 `/api/v1/admin` 下的全部路由与方法，实现未改。先确认它会失败：临时在 `api_v1` 挂不带守卫的 `GET /admin/oops`、临时在应用上直接挂 `POST /api/v1/admin/direct`、临时挂载子应用 `/api/v1/admin/files`，三次都失败；去掉后通过。
-- W2、S2：`post-authoring` 补两句和两个 Scenario，对应已有用例 `test_删除草稿__发布过的不能删`、`test_放弃修改__没有可放弃的改动时什么都不变`、`test_放弃修改__只差首尾空白时工作稿保持原样`。来源：协调者建议，2026-12-28，待 owner 在 G2 确认。
+- W2、S2：`post-authoring` 补两句和两个 Scenario，对应已有用例 `test_删除草稿__发布过的不能删`、`test_放弃修改__没有可放弃的改动时什么都不变`、`test_放弃修改__只差首尾空白时工作稿保持原样`。来源：人确认（owner 2026-12-28），原为协调者建议；见下文「owner 对 G2 的答复」。
 - S1、S3：隐私政策引文改成线上原文；README「改掉写错的编号」写明在主检出根目录运行。
 - S4：协调者转给 `add-write-pages`。
 - `make check` 退出 0：pytest 373 passed，vitest 175 passed，deploy-check 通过 123 / 失败 0，actionlint 未安装跳过。实现与前端未改，`make e2e` 没有重跑。
@@ -433,6 +433,43 @@ owner 在**合并前**从本分支运行 `deploy/deploy.sh infra`（D20）。「
 #### 对第 1 次「过 G2 还需要 owner 做什么」的更新
 
 决定事项 1（补测试）已做；事项 2 的规格已补，仍待 owner 确认。其余事项和动手步骤不变。
+
+### 第 3 次
+
+- 时间：2026-12-28
+- commit：`6f5cace`（工作区干净）
+- 上下文：派单 worker 自己核对，没有另开会话；没有参与实施和修复
+- 范围：只查 `6f5cace`（守卫用例加两轮、规格补半句、实施记录）
+- 结论：**CRITICAL 0，WARNING 0，SUGGESTION 1**。通过。
+
+依据：
+
+- `git show --stat 6f5cace` 只有 `test_admin_access.py`、`specs/post-authoring/spec.md`、`verification.md`，实现没有改动。
+- 临时在 `api_v1` 上加只验登录的 `GET /admin/login-only`，跑 `test_admin_access.py -k 每一个注册`：非作者、作者未过两步验证两条失败，匿名一条通过（2 failed / 1 passed）。`git restore` 后 `git status --porcelain` 为空。
+- 规格半句「重复删除已删除的草稿返回 204」与同文件「删除草稿」的「重复删除返回 204」一致。第 2 次的 S5、S7、S9 已处理，S6、S8 按实施记录由协调者决定不做。
+- SUGGESTION：`test_admin_access.py:378` 在路由返回 JSON `null` 时以 `AttributeError` 失败，不是断言失败；照样拦得住，只是报错不直观。
+- `make e2e` 没有重跑。
+
+### owner 对 G2 的答复
+
+待办 79 事件 e2196（2026-12-28），原话：
+
+> 写作接口的代码看过，那 9 件小事也认可，可以通过验证关卡吗? → 通过，按建议做
+> 复查通过后，可以推送写作接口的分支并开 PR 吗? → 可以，推送并开 PR
+
+认可的 9 件（e2183 列出，对应来源已在 `design.md` 改为「人确认（owner 2026-12-28）」）：
+
+1. 发布过的文章删除，不论版本号都是 `not_draft`。
+2. 只差首尾空白算没有修改。
+3. 发布、下线、放弃会刷新 `savedAt`，列表顺序随之变化。
+4. 标题、摘要、地址不许有换行和控制字符；正文只拒绝存不进去的。
+5. 接口错误的中文文案。
+6. 改错编号用覆盖参数加 `restart`。
+7. 测试用的假登录服务提前建，经站点的 503 用例换成 403 `not_author`。
+8. 没有人工审批后，合并进 `main` 的工作流改动理论上能读到作者账号编号，接受这个风险。
+9. 项目文档按现状改的几句（README、`arch.md` 的发布和账号部分）。
+
+没有列出的决定保持原来源；`infra.sh` 的提示文案没有单独列给 owner，仍是「Agent 自定」。上文第 1、2 次记录里的「待确认」「待定」是当时的状态，没有回改。
 
 ## Baseline Compliance
 
