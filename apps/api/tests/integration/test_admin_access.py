@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from typing import Annotated
@@ -9,6 +10,7 @@ from typing import Annotated
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
+from fastapi.routing import iter_route_contexts
 from pydantic import ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -336,3 +338,43 @@ def test_字段限制与错误定位__接口契约里的引用都能解析(postg
     assert {"code", "errors", "current"} <= set(schemas["ProblemDetails"]["properties"])
     assert {"FieldError", "CurrentVersion"} <= set(schemas)
     assert all(ref.removeprefix("#/components/schemas/") in schemas for ref in refs(spec))
+
+
+def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
+    """Every (method, path) under the admin prefix, read from what the app really serves."""
+    return {
+        (method, route.path)
+        for route in iter_route_contexts(app.routes)
+        if route.path and route.path.startswith("/api/v1/admin")
+        # a mount or a websocket has no methods: asked for anyway, so it cannot slip by
+        for method in getattr(route, "methods", None) or ("GET",)
+    }
+
+
+async def test_写作接口只对作者开放__每一个注册的写作路由都拒绝未登录请求(
+    postgres_url: str,
+) -> None:
+    app = build_app(postgres_url)
+    operations = _admin_operations(app)
+    one = f"{_POSTS}/{{post_id}}"
+    # so that finding nothing cannot pass
+    assert operations >= {
+        ("GET", _POSTS),
+        ("POST", _POSTS),
+        ("GET", one),
+        ("PUT", one),
+        ("POST", f"{one}/publish"),
+        ("POST", f"{one}/unpublish"),
+        ("POST", f"{one}/discard"),
+        ("POST", f"{one}/delete"),
+    }
+
+    answers = {}
+    # no cookie; the right Origin, so that writes are refused for the missing login alone
+    async with admin_client(postgres_url, cookie=None, app=app) as client:
+        for method, path in sorted(operations):
+            url = re.sub(r"\{[^}]+\}", str(uuid.uuid4()), path)
+            response = await client.request(method, url)
+            answers[method, path] = (response.status_code, response.headers.get("cache-control"))
+
+    assert answers == dict.fromkeys(operations, (401, _NO_STORE))
