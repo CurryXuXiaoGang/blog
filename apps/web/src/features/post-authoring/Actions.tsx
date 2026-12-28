@@ -19,6 +19,7 @@ import {
   type SaveState,
 } from './saveController'
 import SaveStatus, { BLANK_SAVE, Notice, SaveFailure } from './SaveStatus'
+import type { Heading } from './useHeading'
 import { useWide } from './useWide'
 import styles from './write.module.css'
 
@@ -31,6 +32,8 @@ type Props = {
   authUrl: string
   /** The draft is gone from the server, as the author wanted. */
   onDeleted(): void
+  /** Where the focus goes when the button it was on is gone. */
+  heading: Heading
   /** Comes right after the main button, where the buttons stand in a card. */
   children?: ReactNode
 }
@@ -49,7 +52,7 @@ const TONES = {
 
 /** What can be done with the post in its present status, and why the last attempt failed. */
 export default function Actions(props: Props) {
-  const { controller, state, backupFailed, authUrl, onDeleted } = props
+  const { controller, state, backupFailed, authUrl, onDeleted, heading } = props
   const { post, fields, dirty, failure, conflict, refreshed, action, shown, gone } = state
   /** In a conflict the author has to choose first; the reason by the buttons says so. */
   const blocked = props.blocked || gone || conflict !== undefined
@@ -108,6 +111,7 @@ export default function Actions(props: Props) {
     }
     setBusy(false)
     setOpen(false)
+    heading.rescue()
   }
 
   /**
@@ -154,7 +158,10 @@ export default function Actions(props: Props) {
           failure={failure}
           button={saveLabel}
           authUrl={authUrl}
-          onRetry={save}
+          onRetry={() => {
+            heading.focus()
+            save()
+          }}
         />
       )}
       {(wide ? action?.kind !== 'remove' : action?.kind === 'publish') && notice}

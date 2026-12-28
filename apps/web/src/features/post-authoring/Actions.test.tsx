@@ -56,6 +56,7 @@ function show(state: SaveState, blocked = false) {
       blocked={blocked}
       backupFailed={false}
       onDeleted={onDeleted}
+      heading={{ focus() {}, rescue() {} }}
       authUrl="https://curryxu.com"
     />
   )

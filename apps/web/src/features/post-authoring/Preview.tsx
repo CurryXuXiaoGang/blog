@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArticleView, renderMarkdown } from '@/features/post-reading'
 import type { PostFields } from '@/lib/admin-api'
+import { focusHeading } from './useHeading'
 import styles from './write.module.css'
 
 type Props = {
@@ -30,6 +31,9 @@ export default function Preview({ fields, publishedAt, readingMinutes, unsaved }
       current = false
     }
   }, [bodyMarkdown])
+
+  // The button that led here is hidden, unless it was the switch above.
+  useEffect(() => focusHeading(article.current!.querySelector('h1'), true), [])
 
   // On the elements, not in the renderer: readers' links open in the same tab.
   useEffect(() => {

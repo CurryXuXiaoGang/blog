@@ -357,3 +357,55 @@ describe('从列表找回本机内容', () => {
     expect(read).not.toHaveBeenCalled()
   })
 })
+
+describe('按钮消失后焦点在标题上', () => {
+  const heading = () => screen.getByRole('heading', { level: 1 })
+  const press = (name: string) => {
+    screen.getByRole('button', { name }).focus()
+    fireEvent.click(screen.getByRole('button', { name }))
+  }
+
+  it.each<AdminFailure>([{ kind: 'network' }, { kind: 'auth_unavailable' }])(
+    '按钮消失后焦点在标题上 / 列表重试：$kind',
+    async (failure) => {
+      list.mockResolvedValueOnce(failed(failure)).mockResolvedValue(found([post(1)]))
+      await show()
+
+      press('重试')
+      await act(async () => {})
+
+      expect(rows()).toHaveLength(1)
+      expect(heading()).toHaveFocus()
+      expect(heading()).toHaveAttribute('tabindex', '-1')
+    },
+  )
+
+  it('按钮消失后焦点在标题上 / 列表里的丢弃', async () => {
+    list.mockResolvedValue(found([]))
+    writeBackup(post(1).id, {
+      title: '没保存的',
+      summary: '',
+      slug: '',
+      bodyMarkdown: '',
+      baseVersion: 1,
+      changedAt: '2026-12-27T13:00:00Z',
+    })
+    await show()
+
+    press('丢弃')
+    answer('丢弃')
+
+    expect(screen.queryByText('没保存的')).toBeNull()
+    expect(heading()).toHaveFocus()
+  })
+
+  it('按钮消失后焦点在标题上 / 浏览器后退回来时不动焦点', async () => {
+    list.mockResolvedValue(found([post(1)]))
+    await show()
+
+    fireEvent(window, Object.assign(new Event('pageshow'), { persisted: true }))
+    await act(async () => {})
+
+    expect(document.body).toHaveFocus()
+  })
+})

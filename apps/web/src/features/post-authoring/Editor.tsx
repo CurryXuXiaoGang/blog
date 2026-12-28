@@ -1,6 +1,15 @@
 'use client'
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
 import { createAdminApi, type AdminFailure, type PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/dates'
@@ -24,6 +33,7 @@ import {
 } from './saveController'
 import SaveStatus, { BLANK_SAVE, Notice, SaveFailure } from './SaveStatus'
 import StatusBadge from './StatusBadge'
+import { focusHeading, useHeading, type Heading } from './useHeading'
 import { useWide } from './useWide'
 import styles from './write.module.css'
 
@@ -73,6 +83,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   const [slow, setSlow] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [backupFailed, setBackupFailed] = useState(false)
+  const [headingRef, heading] = useHeading()
 
   useEffect(() => {
     let current = true
@@ -218,7 +229,14 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     setView({ kind: 'loading' })
     setSlow(false)
     setAttempt((n) => n + 1)
-  }, [])
+    heading.focus()
+  }, [heading])
+
+  // The form comes with a title of its own, in the place of the one that has the focus.
+  const editing = view.kind === 'editing'
+  useEffect(() => {
+    if (editing && attempt > 0) focusHeading(headingRef.current, true)
+  }, [editing, attempt, headingRef])
 
   if (view.kind === 'editing') {
     const { controller, state, found, leave } = view
@@ -230,13 +248,17 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         leave={leave}
         backupFailed={backupFailed}
         authUrl={authUrl}
+        headingRef={headingRef}
+        heading={heading}
       />
     )
   }
   return (
     <div className={styles.write}>
       <div className={styles.head}>
-        <h1 className={styles.title}>编辑文章</h1>
+        <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
+          编辑文章
+        </h1>
       </div>
       <div role="status">
         {view.kind === 'loading' && slow && <p className={styles.text}>正在读取</p>}
@@ -300,9 +322,12 @@ type FormProps = {
   leave(): void
   backupFailed: boolean
   authUrl: string
+  headingRef: RefObject<HTMLHeadingElement | null>
+  heading: Heading
 }
 
-function EditForm({ controller, state, found, leave, backupFailed, authUrl }: FormProps) {
+function EditForm(props: FormProps) {
+  const { controller, state, found, leave, backupFailed, authUrl, headingRef, heading } = props
   const { fields, dirty, failure, post, conflict, gone } = state
   const [previewing, setPreviewing] = useState(false)
   const [refusedBlank, setRefusedBlank] = useState(false)
@@ -327,6 +352,17 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
     setPreviewing(true)
   }
   const edit = () => setPreviewing(false)
+
+  /** On a wide screen; there the button that led to the preview gets the focus back. */
+  const previewButton = useRef<HTMLButtonElement>(null)
+  const [returned, giveBack] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    if (returned) previewButton.current?.focus()
+  }, [returned])
+  function back() {
+    edit()
+    giveBack()
+  }
 
   const input = (name: keyof PostFields) => ({
     value: fields[name],
@@ -362,7 +398,9 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
         {!previewing && (
           <div className={styles.head}>
             <div className={styles.titleLine}>
-              <h1 className={styles.title}>{published ? '修改已发布的文章' : '编辑文章'}</h1>
+              <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
+                {published ? '修改已发布的文章' : '编辑文章'}
+              </h1>
               {post?.status === 'unpublished' && <StatusBadge status={post.status} />}
             </div>
             {/* On a narrow screen it is by the buttons at the bottom. */}
@@ -371,8 +409,20 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
         )}
         {/* Hidden, not taken away: the inputs keep their caret and what can be undone. */}
         <div hidden={previewing}>
-          {found.map(({ key, ...backup }) => (
-            <BackupPrompt key={key} {...backup} />
+          {found.map(({ key, title, changedAt, restore, discard }) => (
+            <BackupPrompt
+              key={key}
+              title={title}
+              changedAt={changedAt}
+              restore={() => {
+                heading.focus()
+                restore()
+              }}
+              discard={() => {
+                discard()
+                heading.rescue()
+              }}
+            />
           ))}
           {gone && (
             <DeletedPanel
@@ -395,7 +445,10 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
                 failure={failure}
                 button="另存为新草稿"
                 authUrl={authUrl}
-                onRetry={saveAsNew}
+                onRetry={() => {
+                  heading.focus()
+                  saveAsNew()
+                }}
               />
             </div>
           )}
@@ -403,8 +456,14 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
             <ConflictPanel
               mine={fields}
               theirs={conflict.theirs}
-              onMine={() => void controller.resolveMine()}
-              onTheirs={controller.resolveTheirs}
+              onMine={() => {
+                heading.focus()
+                void controller.resolveMine()
+              }}
+              onTheirs={() => {
+                heading.focus()
+                controller.resolveTheirs()
+              }}
             />
           )}
           {published && (dirty || post.hasUnpublishedChanges) && (
@@ -443,8 +502,10 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
               backupFailed={backupFailed}
               authUrl={authUrl}
               onDeleted={leave}
+              heading={heading}
             >
               <button
+                ref={previewButton}
                 type="button"
                 className={`${styles.button} ${styles.wideOnly}`}
                 disabled={!canPreview}
@@ -457,7 +518,7 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
         </div>
       </div>
       {/* Outside, so that the article does not take over the text styles of this page. */}
-      {previewing && <PreviewPane state={state} onBack={edit} />}
+      {previewing && <PreviewPane state={state} onBack={back} />}
     </>
   )
 }

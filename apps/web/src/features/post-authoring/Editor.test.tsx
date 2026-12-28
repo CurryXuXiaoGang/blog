@@ -1488,3 +1488,145 @@ describe('预览', () => {
     for (const each of screen.getAllByRole('button', { name: '预览' })) expect(each).toBeDisabled()
   })
 })
+
+describe('按钮消失后焦点在标题上', () => {
+  const heading = () => screen.getByRole('heading', { level: 1 })
+  const button = (name: string) => screen.getAllByRole('button', { name }).at(-1)!
+  /** By the keyboard: the button has the focus when it is used. */
+  const press = (name: string) => {
+    button(name).focus()
+    fireEvent.click(button(name))
+  }
+  const BACKUP: Backup = {
+    title: '没保存的',
+    summary: '',
+    slug: '',
+    bodyMarkdown: '',
+    baseVersion: 1,
+    changedAt: '2026-12-27T13:00:00Z',
+  }
+  const CONFLICT: AdminFailure = {
+    kind: 'conflict',
+    version: 5,
+    savedAt: '2026-12-27T13:30:00Z',
+    status: 'draft',
+  }
+
+  it('按钮消失后焦点在标题上 / 恢复', async () => {
+    api.get.mockResolvedValue(found(post()))
+    writeBackup(ID, BACKUP)
+    await open(ID)
+
+    press('恢复')
+
+    expect(heading()).toHaveFocus()
+    expect(heading()).toHaveAttribute('tabindex', '-1')
+  })
+
+  it('按钮消失后焦点在标题上 / 丢弃', async () => {
+    api.get.mockResolvedValue(found(post()))
+    writeBackup(ID, BACKUP)
+    await open(ID)
+
+    press('丢弃')
+    answer('丢弃')
+
+    expect(heading()).toHaveFocus()
+  })
+
+  it.each(['用本机内容覆盖', '改用别处的版本'])('按钮消失后焦点在标题上 / %s', async (choice) => {
+    api.get.mockResolvedValueOnce(found(post())).mockResolvedValue(found(post({ version: 5 })))
+    api.save.mockResolvedValueOnce(failed(CONFLICT))
+    await open(ID)
+    type('标题', '这里写的')
+    await pass(3000)
+
+    press(choice)
+    await pass(0)
+
+    expect(screen.queryByRole('button', { name: choice })).toBeNull()
+    expect(heading()).toHaveFocus()
+  })
+
+  it('按钮消失后焦点在标题上 / 读取失败后重试：读取中与读出来之后都在', async () => {
+    let arrive!: (value: unknown) => void
+    api.get
+      .mockResolvedValueOnce(failed({ kind: 'network' }))
+      .mockReturnValue(new Promise((resolve) => (arrive = resolve)))
+    await open(ID)
+
+    press('重试')
+    expect(heading()).toHaveFocus()
+    arrive(found(post()))
+    await pass(0)
+
+    expect(field('标题')).toHaveValue('示例')
+    expect(heading()).toHaveFocus()
+  })
+
+  it('按钮消失后焦点在标题上 / 平常打开时不动焦点', async () => {
+    api.get.mockResolvedValue(found(post()))
+
+    await open(ID)
+
+    expect(document.body).toHaveFocus()
+  })
+
+  it('按钮消失后焦点在标题上 / 保存时身份没确认，重试', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValueOnce(failed({ kind: 'auth_unavailable' }))
+    await open(ID)
+    type('标题', '改过')
+    await pass(3000)
+
+    press('重试')
+    await pass(0)
+
+    expect(status()).toHaveTextContent('已保存')
+    expect(heading()).toHaveFocus()
+  })
+
+  it('按钮消失后焦点在标题上 / 下线', async () => {
+    api.get.mockResolvedValue(found(post({ status: 'published', publicSlug: 'my-post' })))
+    api.unpublish.mockResolvedValue(
+      found(post({ status: 'unpublished', publicSlug: 'my-post', version: 2 })),
+    )
+    await open(ID)
+
+    press('下线')
+    answer('下线')
+    await pass(0)
+
+    expect(screen.queryByRole('button', { name: '下线' })).toBeNull()
+    expect(heading()).toHaveFocus()
+  })
+
+  it('进出预览 / 进去在文章标题上，返回在「预览」上', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+
+    press('预览')
+    await pass(0)
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('示例'))
+    expect(heading()).toHaveFocus()
+    expect(heading()).toHaveAttribute('tabindex', '-1')
+
+    press('返回编辑')
+    expect(button('预览')).toHaveFocus()
+  })
+
+  it('进出预览 / 用顶部的切换按钮时焦点留在它上面', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    const [preview] = screen.getAllByRole('button', { name: '预览' })
+    preview!.focus()
+    fireEvent.click(preview!)
+    await pass(0)
+    await vi.waitFor(() => expect(heading()).toHaveTextContent('示例'))
+    expect(preview).toHaveFocus()
+
+    press('编辑')
+
+    expect(screen.getByRole('button', { name: '编辑' })).toHaveFocus()
+  })
+})

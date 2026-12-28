@@ -9,6 +9,7 @@ import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { discardBackup, listBackups, type StoredBackup } from './backup'
 import DiscardButton from './DiscardButton'
 import StatusBadge from './StatusBadge'
+import { useHeading } from './useHeading'
 import styles from './write.module.css'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
@@ -114,6 +115,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
   const [backups, setBackups] = useState<StoredBackup[]>([])
   const [slow, setSlow] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [headingRef, heading] = useHeading()
 
   useEffect(() => {
     let current = true
@@ -147,6 +149,11 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
     return () => window.removeEventListener('pageshow', restored)
   }, [reload])
 
+  function retry() {
+    heading.focus()
+    reload()
+  }
+
   const result = listing?.result
   const failure = result && !result.ok ? result.failure : null
   const data = result?.ok ? result.data : null
@@ -155,12 +162,15 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
     discardBackup(backup)
     // Also shows what its page has written there meanwhile, if so.
     setBackups(listBackups())
+    heading.rescue()
   }
 
   return (
     <div className={styles.write}>
       <div className={styles.head}>
-        <h1 className={styles.title}>写作</h1>
+        <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
+          写作
+        </h1>
         {result && !(failure && isIdentityFailure(failure)) && (
           <a className={styles.primary} href="/write/edit">
             写新文章
@@ -170,11 +180,11 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
       {data && backups.length > 0 && <BackupList backups={backups} onDiscard={discard} />}
       <div role="status">
         {!listing && slow && <p className={styles.text}>正在读取</p>}
-        {failure && <AuthNotice failure={failure} authUrl={authUrl} onRetry={reload} />}
+        {failure && <AuthNotice failure={failure} authUrl={authUrl} onRetry={retry} />}
         {failure && !isIdentityFailure(failure) && (
           <div className={`${styles.card} ${styles.notice}`}>
             <p className={styles.text}>文章列表读不出来</p>
-            <button type="button" className={styles.button} onClick={reload}>
+            <button type="button" className={styles.button} onClick={retry}>
               重试
             </button>
           </div>
