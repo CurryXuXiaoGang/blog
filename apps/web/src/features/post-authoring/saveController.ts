@@ -168,6 +168,8 @@ export function createSaveController(options: Options): SaveController {
   let refreshed = false
   /** The save that got no answer, to be recognised on the server before the next one (design D22). */
   let unanswered: { fields: PostFields; version: number } | null = null
+  /** Every creation that got no answer: a first version holding none of them is not this page's. */
+  let attempts: PostFields[] = []
   /** Changed elsewhere, but what is there could not be read yet: read before writing anything. */
   let behind = false
   /** The action not known to be done, the post before it and what the inputs held (design D20). */
@@ -362,6 +364,10 @@ export function createSaveController(options: Options): SaveController {
     return { next: 'nothing', failure: clash(latest.data) }
   }
 
+  /** Whether what is here may go on top of a post found created (design D4). */
+  const isOwn = (found: AdminPost) =>
+    found.version === 1 && attempts.some((attempt) => same(attempt, found))
+
   /** Creates the post, or finds it created by an earlier attempt. */
   async function add(sent: PostFields): Promise<Step> {
     const end = (failure?: AdminFailure): Step => ({ next: 'nothing', failure })
@@ -370,7 +376,7 @@ export function createSaveController(options: Options): SaveController {
       // read: creating it again could make an empty one.
       const latest = await api.get(id)
       if (latest.ok) {
-        if (latest.data.version > 1) return end(clash(latest.data))
+        if (!isOwn(latest.data)) return end(clash(latest.data))
         accept(latest.data)
         return { next: 'save' }
       }
@@ -383,15 +389,19 @@ export function createSaveController(options: Options): SaveController {
       if (result.ok) {
         const answer: AdminPost = result.data
         const asSent = same(answer, sent)
-        if (!asSent && answer.version > 1) return end(clash(answer))
+        if (!asSent && !isOwn(answer)) return end(clash(answer))
         accept(answer)
         // Otherwise an earlier attempt got through; what is here now goes on top.
         return asSent ? end() : { next: 'save' }
       }
-      if (unknownOutcome(result.failure)) stored = null
+      if (unknownOutcome(result.failure)) {
+        stored = null
+        attempts.push(sent)
+      }
       if (result.failure.kind !== 'id_in_use' || renamed || disposed) return end(result.failure)
       const oldId = id
       id = newId()
+      attempts = []
       onIdChange(oldId, id)
     }
   }
@@ -799,11 +809,8 @@ export function createSaveController(options: Options): SaveController {
     restore(data) {
       fields = pick(data)
       baseVersion = data.baseVersion
-      if (post && baseVersion === null) {
-        // Created after all, its answer lost: the same two cases as creating it again (design D4).
-        if (post.version > 1) failure = clash(post)
-        else baseVersion = post.version
-      }
+      // Created after all, but this page did not send it: the author has to choose (design D4).
+      if (post && baseVersion === null) failure = clash(post)
       schedule()
       emit()
     },

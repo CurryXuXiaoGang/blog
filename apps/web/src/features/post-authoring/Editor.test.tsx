@@ -1256,6 +1256,33 @@ describe('删除草稿的结果处理', () => {
   })
 })
 
+describe('恢复没建过的备份', () => {
+  it('恢复没建过的备份而服务器已有这篇 / 显示两份内容与两个选项，不保存', async () => {
+    api.get.mockResolvedValue(found(post()))
+    writeBackup(ID, {
+      title: '本机写的',
+      summary: '一句话',
+      slug: 'my-post',
+      bodyMarkdown: '## 小标题',
+      baseVersion: null,
+      changedAt: '2026-12-27T13:00:00Z',
+    })
+    await open(ID, true)
+    fireEvent.click(screen.getByRole('button', { name: '恢复' }))
+    await pass(60_000)
+
+    expect(screen.getAllByRole('definition').map((text) => text.textContent)).toEqual([
+      '示例',
+      '本机写的',
+    ])
+    expect(screen.getByRole('button', { name: '用本机内容覆盖' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '改用别处的版本' })).toBeEnabled()
+    expect(api.save).not.toHaveBeenCalled()
+    expect(api.create).not.toHaveBeenCalled()
+    expect(readBackup(ID)).toMatchObject({ title: '本机写的' })
+  })
+})
+
 describe('新建没收到回音后清空', () => {
   const ALL = ['标题', '摘要', '地址', '正文（Markdown）']
   async function loseCreate() {

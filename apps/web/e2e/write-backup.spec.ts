@@ -125,6 +125,32 @@ test.describe('新建重试不产生重复草稿', () => {
   })
 })
 
+test.describe('同一个新文章地址开在两个标签页', () => {
+  test('新建重试不产生重复草稿 / 另一个标签页先建成：进冲突，服务器内容不变', async ({
+    page,
+    context,
+  }) => {
+    await openNew(page)
+    const late = await context.newPage()
+    await late.goto(page.url())
+    await expect(title(late)).toBeEditable()
+    // Only this tab is offline: the other one goes on saving.
+    await late.route(`**${POSTS}**`, (route) => route.abort())
+    await title(late).fill('后到的')
+    await expect(status(late)).toHaveText('保存失败')
+    await title(page).fill('先建成的')
+    await expect(status(page)).toContainText('已保存')
+
+    await late.unroute(`**${POSTS}**`)
+    await late.evaluate(() => window.dispatchEvent(new Event('online')))
+
+    await expect(button(late, '用本机内容覆盖')).toBeVisible()
+    await expect(late.getByRole('definition').filter({ hasText: '先建成的' })).toBeVisible()
+    await expect(late.getByRole('definition').filter({ hasText: '后到的' })).toBeVisible()
+    expect((await posts(page)).map((post) => post.title)).toEqual(['先建成的'])
+  })
+})
+
 test.describe('从列表找回本机内容', () => {
   test('没创建成功就关掉的新文章', async ({ page, context }) => {
     await loseTab(context, '路上写的')

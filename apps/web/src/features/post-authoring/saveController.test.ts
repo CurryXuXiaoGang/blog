@@ -376,15 +376,73 @@ describe('新建重试不产生重复草稿', () => {
     expect(controller.state).toMatchObject({ phase: 'saved', post: { version: 3 } })
   })
 
-  it('新建重试_200内容不同且版本1则用版本1保存本机内容', async () => {
+  it('新建重试_200版本1但不是本页发过的内容则进冲突', async () => {
     start(null)
-    create.mockResolvedValue(existing(1, written('甲')))
+    create.mockResolvedValue(existing(1, written('另一页写的')))
     controller.edit(written('甲乙'))
 
-    expect(await controller.flush()).toBe(true)
+    expect(await controller.flush()).toBe(false)
+    controller.edit(written('甲乙丙'))
+    await pass(60_000)
 
-    expect(save.mock.calls).toEqual([[ID, 1, written('甲乙')]])
-    expect(controller.state).toMatchObject({ phase: 'saved', post: { version: 2 } })
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      fields: written('甲乙丙'),
+      conflict: { theirs: { version: 1, bodyMarkdown: '另一页写的' } },
+    })
+    expect(await controller.resolveMine()).toBe(true)
+    expect(save.mock.calls).toEqual([[ID, 1, written('甲乙丙')]])
+  })
+
+  it.each<AdminFailure>([{ kind: 'network' }, { kind: 'server', status: 500 }])(
+    '新建重试_第一份到了没回音、第二份内容不同：接着保存：$kind',
+    async (failure) => {
+      start(null)
+      create
+        .mockResolvedValueOnce(failed(failure))
+        .mockResolvedValueOnce(existing(1, written('甲')))
+      controller.edit(written('甲'))
+      await pass(3000)
+      controller.edit(written('甲乙'))
+      await pass(3000)
+
+      expect(save.mock.calls).toEqual([[ID, 1, written('甲乙')]])
+      expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
+    },
+  )
+
+  it.each(['甲', '甲乙'])(
+    '新建重试_连着两份都没回音，服务器上是「%s」：认得出来',
+    async (arrived) => {
+      start(null)
+      create
+        .mockResolvedValueOnce(failed({ kind: 'network' }))
+        .mockResolvedValueOnce(failed({ kind: 'server', status: 502 }))
+        .mockResolvedValueOnce(existing(1, written(arrived)))
+      for (const text of ['甲', '甲乙', '甲乙丙']) {
+        controller.edit(written(text))
+        await pass(3000)
+      }
+
+      expect(save.mock.calls).toEqual([[ID, 1, written('甲乙丙')]])
+      expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
+    },
+  )
+
+  it('新建重试_肯定没建成的那份不算本页发过的', async () => {
+    start(null)
+    create
+      .mockResolvedValueOnce(failed({ kind: 'auth_unavailable' }))
+      .mockResolvedValueOnce(existing(1, written('甲')))
+    controller.edit(written('甲'))
+    await pass(3000)
+    controller.edit(written('甲乙'))
+    await pass(3000)
+
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state.conflict).toMatchObject({ theirs: { bodyMarkdown: '甲' } })
   })
 
   it('新建重试_200版本大于1进冲突状态', async () => {
@@ -592,14 +650,20 @@ describe('未保存内容的本机备份', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
-  it('未保存内容的本机备份 / 备份时没建过而服务器是版本 1：用版本 1 保存', async () => {
+  it('未保存内容的本机备份 / 备份时没建过而服务器是版本 1：进冲突，不保存', async () => {
     start(post(1, written('先到的')))
     controller.restore(kept('本机', null))
-    expect(controller.state.baseVersion).toBe(1)
-    await pass(3000)
+    await pass(60_000)
 
-    expect(save.mock.calls).toEqual([[ID, 1, written('本机')]])
+    expect(save).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      fields: written('本机'),
+      baseVersion: null,
+      conflict: { theirs: { version: 1, bodyMarkdown: '先到的' } },
+    })
   })
 
   it('未保存内容的本机备份 / 备份时没建过而服务器版本更大：进冲突，不保存', async () => {
@@ -1106,6 +1170,18 @@ describe('新建重试不产生重复草稿：没收到回音后清空', () => {
       dirty: false,
       post: null,
       failure: undefined,
+    })
+  })
+
+  it('新建重试不产生重复草稿 / 版本 1 是另一页建的：清空时进冲突', async () => {
+    await loseCreate()
+    get.mockResolvedValue(found(1, written('另一页写的')))
+    await pass(60_000)
+
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      fields: BLANK,
+      conflict: { theirs: { version: 1, bodyMarkdown: '另一页写的' } },
     })
   })
 
