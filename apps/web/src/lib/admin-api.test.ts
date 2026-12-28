@@ -58,7 +58,7 @@ const api = createAdminApi(AUTH)
 const failed = (failure: object) => ({ ok: false, failure })
 const expired = () => problem(401, 'unauthenticated')
 
-describe('请求', () => {
+describe('按文章状态提供操作', () => {
   it('八个操作各发到自己的接口', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     answer([() => json(200, POST)])
@@ -151,44 +151,68 @@ describe('接口结果归类', () => {
   const errors = [{ field: 'slug', code: 'slug_taken', message: '这个地址已被使用' }]
 
   it.each<[string, () => Response, object]>([
-    ['403 mfa_required', () => problem(403, 'mfa_required'), { kind: 'mfa_required' }],
-    ['403 not_author', () => problem(403, 'not_author'), { kind: 'not_author' }],
     [
-      '403 origin_not_allowed',
+      '未过两步验证时给链接_403 mfa_required',
+      () => problem(403, 'mfa_required'),
+      { kind: 'mfa_required' },
+    ],
+    ['身份不够时的页面_403 not_author', () => problem(403, 'not_author'), { kind: 'not_author' }],
+    [
+      '保存状态与错误提示_403 origin_not_allowed',
       () => problem(403, 'origin_not_allowed'),
       { kind: 'server', status: 403 },
     ],
-    ['503 auth_unavailable', () => problem(503, 'auth_unavailable'), { kind: 'auth_unavailable' }],
-    ['503 无 code', () => problem(503), { kind: 'server', status: 503 }],
-    ['500', () => problem(500), { kind: 'server', status: 500 }],
     [
-      '转发失败的 502 纯文本',
+      '身份无法确认时可重试_503 auth_unavailable',
+      () => problem(503, 'auth_unavailable'),
+      { kind: 'auth_unavailable' },
+    ],
+    ['保存状态与错误提示_503 无 code', () => problem(503), { kind: 'server', status: 503 }],
+    ['保存状态与错误提示_500', () => problem(500), { kind: 'server', status: 500 }],
+    [
+      '保存状态与错误提示_转发失败的 502 纯文本',
       () => new Response('Bad Gateway', { status: 502 }),
       { kind: 'server', status: 502 },
     ],
-    ['404 not_found', () => problem(404, 'not_found'), { kind: 'not_found' }],
-    ['404 无 code', () => problem(404), { kind: 'server', status: 404 }],
     [
-      '409 version_conflict',
+      '正在编辑的草稿已被删除_404 not_found',
+      () => problem(404, 'not_found'),
+      { kind: 'not_found' },
+    ],
+    ['保存状态与错误提示_404 无 code', () => problem(404), { kind: 'server', status: 404 }],
+    [
+      '两处修改的冲突处理_409 version_conflict',
       () => problem(409, 'version_conflict', { current }),
       { kind: 'conflict', ...current },
     ],
-    ['409 not_published', () => problem(409, 'not_published'), { kind: 'not_published' }],
-    ['409 not_draft', () => problem(409, 'not_draft'), { kind: 'not_draft' }],
-    ['409 id_in_use', () => problem(409, 'id_in_use'), { kind: 'id_in_use' }],
-    ['410 post_deleted', () => problem(410, 'post_deleted'), { kind: 'deleted' }],
     [
-      '400 validation_failed',
+      '按文章状态提供操作_409 not_published',
+      () => problem(409, 'not_published'),
+      { kind: 'not_published' },
+    ],
+    ['删除草稿的结果处理_409 not_draft', () => problem(409, 'not_draft'), { kind: 'not_draft' }],
+    [
+      '新建重试不产生重复草稿_409 id_in_use',
+      () => problem(409, 'id_in_use'),
+      { kind: 'id_in_use' },
+    ],
+    [
+      '正在编辑的草稿已被删除_410 post_deleted',
+      () => problem(410, 'post_deleted'),
+      { kind: 'deleted' },
+    ],
+    [
+      '保存状态与错误提示_400 validation_failed',
       () => problem(400, 'validation_failed', { errors }),
       { kind: 'validation', errors },
     ],
     [
-      '400 slug_taken',
+      '保存状态与错误提示_400 slug_taken',
       () => problem(400, 'slug_taken', { errors }),
       { kind: 'validation', errors },
     ],
-    ['400 无 code', () => problem(400), { kind: 'server', status: 400 }],
-    ['413', () => problem(413), { kind: 'too_large' }],
+    ['保存状态与错误提示_400 无 code', () => problem(400), { kind: 'server', status: 400 }],
+    ['保存状态与错误提示_413', () => problem(413), { kind: 'too_large' }],
   ])('%s', async (_, response, failure) => {
     answer([response])
 
@@ -214,7 +238,7 @@ describe('接口结果归类', () => {
       '成功响应没收全',
       () => new Response('{"id":', { headers: { 'Content-Type': 'application/json' } }),
     ],
-  ])('网络错误_%s', async (_, response) => {
+  ])('保存状态与错误提示_网络错误_%s', async (_, response) => {
     answer([response])
 
     await expect(api.save(ID, 2, FIELDS)).resolves.toEqual(failed({ kind: 'network' }))
