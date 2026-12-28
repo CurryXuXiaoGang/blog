@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, ReadyzData, ReadyzResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses } from './types.gen';
+import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadyzData, ReadyzResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -45,6 +45,18 @@ export const getAdminPost = <ThrowOnError extends boolean = false>(options: Opti
  */
 export const saveAdminPost = <ThrowOnError extends boolean = false>(options: Options<SaveAdminPostData, ThrowOnError>): RequestResult<SaveAdminPostResponses, SaveAdminPostErrors, ThrowOnError> => (options.client ?? client).put<SaveAdminPostResponses, SaveAdminPostErrors, ThrowOnError>({
     url: '/api/v1/admin/posts/{post_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Publish Admin Post
+ */
+export const publishAdminPost = <ThrowOnError extends boolean = false>(options: Options<PublishAdminPostData, ThrowOnError>): RequestResult<PublishAdminPostResponses, PublishAdminPostErrors, ThrowOnError> => (options.client ?? client).post<PublishAdminPostResponses, PublishAdminPostErrors, ThrowOnError>({
+    url: '/api/v1/admin/posts/{post_id}/publish',
     ...options,
     headers: {
         'Content-Type': 'application/json',

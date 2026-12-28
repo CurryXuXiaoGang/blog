@@ -408,6 +408,18 @@ export type SaveInput = {
     version: number;
 };
 
+/**
+ * VersionInput
+ *
+ * An action on the stored working copy, naming the version it was decided on.
+ */
+export type VersionInput = {
+    /**
+     * Version
+     */
+    version: number;
+};
+
 export type ListAdminPostsData = {
     body?: never;
     path?: never;
@@ -614,6 +626,60 @@ export type SaveAdminPostResponses = {
 };
 
 export type SaveAdminPostResponse = SaveAdminPostResponses[keyof SaveAdminPostResponses];
+
+export type PublishAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/publish';
+};
+
+export type PublishAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type PublishAdminPostError = PublishAdminPostErrors[keyof PublishAdminPostErrors];
+
+export type PublishAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type PublishAdminPostResponse = PublishAdminPostResponses[keyof PublishAdminPostResponses];
 
 export type ListPostsData = {
     body?: never;

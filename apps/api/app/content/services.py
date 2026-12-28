@@ -26,7 +26,7 @@ _TAG = re.compile(
 )
 # ASCII only, so that Chinese text written right after an address still counts
 _URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
-_SLUG = re.compile(r"[a-z0-9-]{1,100}")
+SLUG = re.compile(r"[a-z0-9-]{1,100}")
 
 
 def reading_minutes(body_markdown: str) -> int:
@@ -39,6 +39,10 @@ def reading_minutes(body_markdown: str) -> int:
     return max(1, -(-weight // 400))
 
 
+def public_url(public_site_url: str, slug: str) -> str:
+    return f"{public_site_url}/posts/{slug}/"
+
+
 def _summary(post: Post, slug: str, public_site_url: str) -> PostSummary:
     assert post.published_at  # the published_at_set constraint covers published posts
     return PostSummary(
@@ -46,7 +50,7 @@ def _summary(post: Post, slug: str, public_site_url: str) -> PostSummary:
         title=post.title,
         summary=post.summary,
         cover_image_url=None,
-        url=f"{public_site_url}/posts/{slug}/",
+        url=public_url(public_site_url, slug),
         published_at=post.published_at.astimezone(UTC),
         updated_at=post.updated_at.astimezone(UTC),
         reading_minutes=reading_minutes(post.body_markdown),
@@ -79,7 +83,7 @@ def _link(row: Row[Post, str] | None) -> PostLink | None:
 async def get_post(session: AsyncSession, slug: str, *, public_site_url: str) -> PostDetail | str:
     """The published post at `slug`, or its current slug when `slug` is a former one."""
     # anything else cannot be stored, and PostgreSQL rejects NUL in a query parameter
-    row = await repositories.find_published(session, slug) if _SLUG.fullmatch(slug) else None
+    row = await repositories.find_published(session, slug) if SLUG.fullmatch(slug) else None
     if row is None:
         # the same answer for unknown, draft and unpublished, so none can be told apart
         raise NotFoundError("文章不存在", headers={"Cache-Control": "no-store"})

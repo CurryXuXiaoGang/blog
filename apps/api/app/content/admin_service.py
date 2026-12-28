@@ -6,6 +6,8 @@ import re
 import uuid
 from datetime import UTC
 
+from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories, services
@@ -19,7 +21,7 @@ from app.content.admin_schemas import (
 )
 from app.content.models import Post, PostStatus, PostWorkingCopy
 from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
-from app.core.problem import CurrentVersion, FieldError
+from app.core.schemas import CurrentVersion, FieldError
 
 # Control characters and lone surrogates: the database cannot hold NUL, and a surrogate cannot be
 # encoded at all. A single line also has no break of any kind; the body keeps tabs and newlines.
@@ -74,10 +76,47 @@ def _not_found() -> NotFoundError:
     return NotFoundError("文章不存在", extra={"code": "not_found"})
 
 
+def _as_published(copy: PostWorkingCopy) -> dict[str, str]:
+    """What publishing this working copy would show: short fields trimmed, the body as it is."""
+    return {
+        "slug": copy.slug.strip(),
+        "title": copy.title.strip(),
+        "summary": copy.summary.strip(),
+        "body_markdown": copy.body_markdown,
+    }
+
+
 def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
-    # publishing trims the three short fields and copies the body as it is
-    edited = (copy.title.strip(), copy.summary.strip(), copy.slug.strip(), copy.body_markdown)
-    return edited != (post.title, post.summary, public_slug, post.body_markdown)
+    public = {
+        "slug": public_slug,
+        "title": post.title,
+        "summary": post.summary,
+        "body_markdown": post.body_markdown,
+    }
+    return _as_published(copy) != public
+
+
+def _check_publishable(content: dict[str, str]) -> None:
+    """What readers may be shown: nothing blank, and an address that can be linked."""
+    errors: list[dict[str, str]] = []
+    for attribute, field, _, _ in _LIMITS:
+        value = content[attribute]
+        # the body is written as it is, so only here is it looked at without its outer space
+        if not value.strip():
+            error = FieldError(field=field, code="required", message="发布前必须填写")
+        elif attribute == "slug" and not services.SLUG.fullmatch(value):
+            message = "只能用小写字母、数字和连字符，最多 100 个字符"
+            error = FieldError(field=field, code="invalid_format", message=message)
+        else:
+            continue
+        errors.append(error.model_dump())
+    if errors:
+        raise ValidationFailed(errors)
+
+
+def _slug_taken() -> ValidationFailed:
+    error = FieldError(field="slug", code="slug_taken", message="这个地址已被使用")
+    return ValidationFailed([error.model_dump()], code="slug_taken")
 
 
 class AdminService:
@@ -101,8 +140,8 @@ class AdminService:
             published_at=post.published_at.astimezone(UTC) if post and post.published_at else None,
             public_updated_at=post.updated_at.astimezone(UTC) if post else None,
             public_slug=public_slug,
-            public_url=f"{self.public_site_url}/posts/{public_slug}/"
-            if status == PostStatus.PUBLISHED
+            public_url=services.public_url(self.public_site_url, public_slug)
+            if status == PostStatus.PUBLISHED and public_slug
             else None,
             created_at=copy.created_at.astimezone(UTC),
             saved_at=copy.updated_at.astimezone(UTC),
@@ -178,3 +217,59 @@ class AdminService:
         saved = self.to_admin_post(copy, post, public_slug)
         await self.session.commit()
         return saved
+
+    async def publish(self, post_id: uuid.UUID, version: int) -> AdminPost:
+        """Show readers the working copy. Publishing what they already see changes nothing."""
+        # the lock makes publishes of one post take turns, so the loser sees a newer version
+        if await repositories.lock_working_copy(self.session, post_id) is None:
+            raise _not_found()
+        row = await repositories.find_working_copy(self.session, post_id)
+        assert row  # locked above
+        copy, post, public_slug = row
+        check_version(copy, version, _status(post))
+        content = _as_published(copy)
+        _check_publishable(content)
+        changed = post is None or _has_unpublished_changes(copy, post, public_slug)
+        if post and post.status == PostStatus.PUBLISHED and not changed:
+            return self.to_admin_post(copy, post, public_slug)
+        slug = content.pop("slug")
+        if await repositories.find_slug_owner(self.session, slug) not in (None, post_id):
+            raise _slug_taken()
+        try:
+            if post is None:
+                self.session.add(
+                    Post(
+                        id=post_id,
+                        **content,
+                        status=PostStatus.PUBLISHED,
+                        published_at=func.now(),
+                        updated_at=func.now(),
+                    )
+                )
+                await self.session.flush()
+            else:
+                await repositories.update_post(
+                    self.session,
+                    post_id,
+                    # a first publication counts even if the row already held the content
+                    touch_updated_at=changed or post.published_at is None,
+                    **content,
+                    status=PostStatus.PUBLISHED,
+                )
+            if slug != public_slug:
+                await repositories.set_current_slug(self.session, post_id, slug)
+        except IntegrityError as error:
+            # another post took the slug after it was looked up; nothing of this publish stays
+            await self.session.rollback()
+            if repositories.is_slug_conflict(error):
+                raise _slug_taken() from None
+            raise
+        copy.version += 1
+        await self.session.flush()
+        # the database chose the times, so read the three rows back
+        self.session.expire_all()
+        row = await repositories.find_working_copy(self.session, post_id)
+        assert row
+        published = self.to_admin_post(*row)
+        await self.session.commit()
+        return published

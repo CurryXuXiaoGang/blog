@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import http
 import logging
-from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -12,7 +11,7 @@ from pydantic.alias_generators import to_camel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.errors import DomainError
-from app.core.schemas import CamelModel
+from app.core.schemas import CamelModel, CurrentVersion, FieldError
 
 logger = logging.getLogger(__name__)
 
@@ -29,20 +28,6 @@ _ERROR_MESSAGES = {"required": "此项必填", "too_long": "内容过长", "inva
 
 def is_admin_path(path: str) -> bool:
     return path.startswith(_ADMIN_PREFIX)
-
-
-class FieldError(CamelModel):
-    field: str
-    code: str
-    message: str
-
-
-class CurrentVersion(CamelModel):
-    """The stored version that a stale write lost to."""
-
-    version: int
-    saved_at: datetime
-    status: str
 
 
 class ProblemDetails(CamelModel):

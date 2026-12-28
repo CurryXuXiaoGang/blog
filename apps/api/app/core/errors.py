@@ -38,8 +38,8 @@ class BadRequestError(DomainError):
 class ValidationFailed(BadRequestError):
     """Fields the service refuses; `errors` names each one, never quoting it."""
 
-    def __init__(self, errors: list[dict[str, str]]) -> None:
-        extra: dict[str, object] = {"code": "validation_failed", "errors": errors}
+    def __init__(self, errors: list[dict[str, str]], *, code: str = "validation_failed") -> None:
+        extra: dict[str, object] = {"code": code, "errors": errors}
         super().__init__("提交的内容不符合要求", extra=extra)
 
 

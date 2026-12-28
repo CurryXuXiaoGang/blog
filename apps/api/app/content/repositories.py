@@ -3,8 +3,9 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import Row, Select, func, select, tuple_
+from sqlalchemy import Row, Select, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -125,3 +126,51 @@ async def insert_working_copy(
         .returning(PostWorkingCopy.id)
     )
     return (await session.execute(statement)).first() is not None
+
+
+async def find_slug_owner(session: AsyncSession, slug: str) -> uuid.UUID | None:
+    """The post that uses or once used `slug`."""
+    statement = select(PostSlug.post_id).where(PostSlug.slug == slug)
+    return (await session.execute(statement)).scalar_one_or_none()
+
+
+async def update_post(
+    session: AsyncSession, post_id: uuid.UUID, *, touch_updated_at: bool, **values: object
+) -> None:
+    """Write the public content; `updated_at` moves only when readers see something new."""
+    statement = (
+        update(Post)
+        .where(Post.id == post_id)
+        .values(
+            **values,
+            # set once: a row that already has it keeps it
+            published_at=func.coalesce(Post.published_at, func.now()),
+            # naming the column keeps its onupdate from refreshing it
+            updated_at=func.now() if touch_updated_at else Post.updated_at,
+        )
+    )
+    await session.execute(statement)
+
+
+async def set_current_slug(session: AsyncSession, post_id: uuid.UUID, slug: str) -> None:
+    """Make `slug` the post's only current one; a slug it used before is taken up again."""
+    # demoted first: a post can have only one current slug at any moment
+    await session.execute(
+        update(PostSlug)
+        .where(PostSlug.post_id == post_id, PostSlug.is_current)
+        .values(is_current=False)
+    )
+    reused = await session.execute(
+        update(PostSlug)
+        .where(PostSlug.post_id == post_id, PostSlug.slug == slug)
+        .values(is_current=True)
+        .returning(PostSlug.slug)
+    )
+    if reused.first() is None:
+        await session.execute(insert(PostSlug).values(slug=slug, post_id=post_id, is_current=True))
+
+
+def is_slug_conflict(error: IntegrityError) -> bool:
+    """Whether another post got the slug first; no other integrity error means that."""
+    diagnostics = getattr(error.orig, "diag", None)
+    return getattr(diagnostics, "constraint_name", None) == "pk_post_slugs"

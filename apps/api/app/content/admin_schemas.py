@@ -34,6 +34,14 @@ class SaveInput(PostInput):
     body_markdown: str
 
 
+class VersionInput(CamelModel):
+    """An action on the stored working copy, naming the version it was decided on."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+
+
 class AdminPostSummary(CamelModel):
     id: uuid.UUID
     status: PostStatus

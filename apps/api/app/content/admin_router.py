@@ -8,7 +8,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.admin_schemas import AdminPost, AdminPostPage, CreateInput, SaveInput
+from app.content.admin_schemas import (
+    AdminPost,
+    AdminPostPage,
+    CreateInput,
+    SaveInput,
+    VersionInput,
+)
 from app.content.admin_service import AdminService
 from app.core.admin import AuthorRoute, require_author
 from app.core.db.session import get_session
@@ -60,3 +66,8 @@ async def get_admin_post(post_id: uuid.UUID, service: Service) -> AdminPost:
 @admin_router.put("/posts/{post_id}", responses=problem_responses(404, 409))
 async def save_admin_post(post_id: uuid.UUID, data: SaveInput, service: Service) -> AdminPost:
     return await service.save(post_id, data)
+
+
+@admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409))
+async def publish_admin_post(post_id: uuid.UUID, data: VersionInput, service: Service) -> AdminPost:
+    return await service.publish(post_id, data.version)
