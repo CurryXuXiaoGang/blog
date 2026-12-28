@@ -85,6 +85,39 @@ test.describe('编辑页的新建与载入', () => {
     await expect(page.getByText('还没有文章')).toBeVisible()
   })
 
+  test('编辑页的新建与载入_保存后去首页再后退，还是同一篇', async ({ page }) => {
+    await openNew(page)
+    const id = idOf(page)
+    await field(page, '标题').fill('开头')
+    await save(page)
+
+    await page.getByRole('link', { name: '首页' }).click()
+    await expect(page).toHaveURL('/')
+    await expect(page.getByRole('textbox')).toHaveCount(0)
+    await page.goBack()
+
+    await expect(field(page, '标题')).toHaveValue('开头')
+    await expect(page).toHaveURL(new RegExp(`/write/edit\\?id=${id}$`))
+    expect(await total(page)).toBe(1)
+  })
+
+  test('编辑页的新建与载入_没保存就去首页再后退，编号不变', async ({ page }) => {
+    await openNew(page)
+    const id = idOf(page)
+
+    await page.getByRole('link', { name: '首页' }).click()
+    await expect(page).toHaveURL('/')
+    await expect(page.getByRole('textbox')).toHaveCount(0)
+    await page.goBack()
+
+    await expect(field(page, '标题')).toHaveValue('')
+    await expect(page).toHaveURL(new RegExp(`/write/edit\\?id=${id}&new=1$`))
+    await field(page, '标题').fill('接着写')
+    await save(page)
+    await expect(page).toHaveURL(new RegExp(`/write/edit\\?id=${id}$`))
+    expect(await total(page)).toBe(1)
+  })
+
   test('文章不存在', async ({ page }) => {
     await page.goto(`/write/edit?id=${randomUUID()}`)
 
@@ -178,6 +211,14 @@ test.describe('身份不够时的页面', () => {
     await expect(notice).toContainText('需要两步验证')
     await expect(notice.getByRole('link')).toHaveAttribute('href', /\/login\?mfa=1&next=/)
     await expect(field(page, '标题')).toHaveValue('还没保存')
+  })
+
+  test('身份不够时的页面_不是作者打开新文章', async ({ page, context }) => {
+    await signIn(context, 'stranger')
+    await page.goto('/write/edit')
+
+    await expect(page.locator('main')).toHaveText('编辑文章这个账号没有写作权限回到首页')
+    await expect(page).toHaveURL(NEW_ADDRESS)
   })
 
   test('不是作者', async ({ page, context }) => {

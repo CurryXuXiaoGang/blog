@@ -76,8 +76,8 @@ export function createSaveController(options: Options): SaveController {
   let conflict: SaveState['conflict']
 
   let composing = false
-  /** A save came due while composing. */
-  let overdue = false
+  /** A save came due while composing; one asked for by hand stays so. */
+  let overdue: { byHand: boolean } | null = null
   let disposed = false
   let idle: ReturnType<typeof setTimeout> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
@@ -86,11 +86,15 @@ export function createSaveController(options: Options): SaveController {
   let queue: Promise<unknown> = Promise.resolve()
   let waiting: { byHand: boolean; done: Promise<boolean> } | null = null
   let writing: { fields: PostFields; done: Promise<boolean> } | null = null
+  /** The network came back during the write, too late for that write. */
+  let cameOnline = false
 
   const stopped = () => failure !== undefined && STOPS_AUTOSAVE.has(failure.kind)
 
   // A post not created yet is compared with a blank one, so an empty one is never created.
-  const isDirty = () => !stored || !same(fields, stored)
+  // Content on its way replaces what is stored, so going back to the latter is a change too.
+  const isDirty = () =>
+    !stored || !same(fields, stored) || (writing !== null && !same(fields, writing.fields))
 
   function read(): SaveState {
     const dirty = isDirty()
@@ -109,6 +113,7 @@ export function createSaveController(options: Options): SaveController {
     idle = deadline = undefined
   }
 
+  // A job must never wait for flush(): that is queued behind the job itself, so both would hang.
   function enqueue<T>(job: () => Promise<T>): Promise<T> {
     const done = queue.then(job)
     queue = done.catch(() => {})
@@ -160,18 +165,23 @@ export function createSaveController(options: Options): SaveController {
     waiting = null
     if (disposed || failure?.kind === 'conflict' || (stopped() && !byHand)) return false
     if (composing) {
-      overdue = true
+      overdue = { byHand: byHand || overdue?.byHand === true }
       return false
     }
     clearTimers()
     if (!isDirty()) return post !== null
     failure = undefined
     writing = { fields, done }
+    cameOnline = false
     emit()
     failure = await write(fields)
     writing = null
+    const saved = !failure
+    // What was refused may be gone from the inputs by now.
+    if (!isDirty() && !stopped()) failure = undefined
     emit()
-    return !failure
+    if (cameOnline) retryOnline()
+    return saved
   }
 
   function request(byHand: boolean): Promise<boolean> {
@@ -196,8 +206,13 @@ export function createSaveController(options: Options): SaveController {
     }, LONGEST_WAIT_MS)
   }
 
-  function online() {
+  function retryOnline() {
     if (failure?.kind === 'network' || failure?.kind === 'auth_unavailable') autosave()
+  }
+
+  function online() {
+    if (writing) cameOnline = true
+    else retryOnline()
   }
 
   function hidden() {
@@ -224,8 +239,9 @@ export function createSaveController(options: Options): SaveController {
       if (on) {
         clearTimeout(idle)
       } else if (overdue) {
-        overdue = false
-        autosave()
+        const { byHand } = overdue
+        overdue = null
+        void request(byHand)
       } else if (isDirty()) {
         schedule()
       }

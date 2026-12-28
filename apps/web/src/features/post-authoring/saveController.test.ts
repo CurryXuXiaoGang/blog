@@ -188,6 +188,44 @@ describe('自动保存与手动保存', () => {
     expect(save.mock.calls[1]).toEqual([ID, 2, written('原样')])
   })
 
+  it('自动保存_保存途中改回原样仍算未保存，转入后台时排队再存', async () => {
+    start(post(1, written('原样')))
+    const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+    save.mockReturnValueOnce(first.promise)
+    controller.edit(written('改过'))
+    await pass(3000)
+    expect(controller.state).toMatchObject({ phase: 'saving', dirty: true })
+
+    controller.edit(written('原样'))
+    expect(controller.state).toMatchObject({ phase: 'saving', dirty: true })
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    hidden.mockRestore()
+    first.answer({ ok: true, data: post(2, written('改过')) })
+    await pass(0)
+
+    expect(save.mock.calls[1]).toEqual([ID, 2, written('原样')])
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('手动保存_组字中点了保存，组字结束后仍按手动保存', async () => {
+    start(post(1, written('')))
+    save.mockResolvedValueOnce(failed({ kind: 'login_required' }))
+    controller.edit(written('甲'))
+    await pass(3000)
+    controller.setComposing(true)
+    controller.edit(written('甲yi'))
+    expect(await controller.flush()).toBe(false)
+    expect(save).toHaveBeenCalledTimes(1)
+
+    controller.edit(written('甲乙'))
+    controller.setComposing(false)
+    await pass(0)
+
+    expect(save).toHaveBeenLastCalledWith(ID, 1, written('甲乙'))
+    expect(controller.state.phase).toBe('saved')
+  })
+
   it('自动保存_保存很久才返回后，连续输入仍最迟 30 秒保存', async () => {
     start(post(1, written('')))
     const first = later<Awaited<ReturnType<AdminApi['save']>>>()
@@ -408,6 +446,40 @@ describe('保存状态与错误提示', () => {
       expect(controller.state.failure).toBeUndefined()
     },
   )
+
+  it.each<AdminFailure>([{ kind: 'network' }, { kind: 'auth_unavailable' }])(
+    '保存状态与错误提示 / $kind：保存途中联过网，失败后再试一次，只一次',
+    async (failure) => {
+      start(post(1, written('')))
+      const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+      save.mockReturnValueOnce(first.promise).mockResolvedValue(failed(failure))
+      controller.edit(written('甲'))
+      await pass(3000)
+      window.dispatchEvent(new Event('online'))
+      await pass(0)
+      expect(save).toHaveBeenCalledTimes(1)
+
+      first.answer(failed(failure))
+      await pass(60_000)
+
+      expect(save).toHaveBeenCalledTimes(2)
+      expect(controller.state.phase).toBe('failed')
+    },
+  )
+
+  it('保存状态与错误提示 / 保存途中改回原样、那次又不合格：不留下失败', async () => {
+    start(post(1, written('原样')))
+    const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+    save.mockReturnValueOnce(first.promise)
+    controller.edit(written('改过'))
+    await pass(3000)
+    controller.edit(written('原样'))
+    first.answer(failed({ kind: 'validation', errors: [] }))
+    await pass(60_000)
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false, failure: undefined })
+  })
 
   it.each<AdminFailure>([
     { kind: 'conflict', version: 2, savedAt: '2026-12-27T13:30:00Z', status: 'draft' },

@@ -9,12 +9,19 @@ import { createSaveController, type SaveController, type SaveState } from './sav
 import SaveStatus, { SaveFailure } from './SaveStatus'
 import styles from './write.module.css'
 
-type Props = { authUrl: string; id: string | null; isNew: boolean }
-
 type View =
   | { kind: 'loading' }
   | { kind: 'failed'; failure: AdminFailure }
   | { kind: 'editing'; controller: SaveController; state: SaveState }
+
+/**
+ * The post named in the address. Read from the window, not passed by the page: after going back
+ * to this page, Next shows it as it was first served, before the address got its id.
+ */
+function readAddress() {
+  const query = new URLSearchParams(window.location.search)
+  return { id: query.get('id'), isNew: query.get('new') === '1' }
+}
 
 /** `new=1` says the post is not on the server yet; reloading keeps the id either way. */
 function setAddress(id: string, isNew: boolean) {
@@ -22,7 +29,7 @@ function setAddress(id: string, isNew: boolean) {
 }
 
 /** Reads the post, or starts a new one, and then saves what is typed into it. */
-export default function Editor({ authUrl, id, isNew }: Props) {
+export default function Editor({ authUrl }: { authUrl: string }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [slow, setSlow] = useState(false)
@@ -36,6 +43,7 @@ export default function Editor({ authUrl, id, isNew }: Props) {
 
     function edit(postId: string, post: AdminPost | null) {
       let marked = !post
+      let touched = false
       const opened = createSaveController({
         api,
         id: postId,
@@ -46,6 +54,7 @@ export default function Editor({ authUrl, id, isNew }: Props) {
           setAddress(newId, true)
         },
         onChange(state) {
+          touched = true
           if (marked && state.post) {
             marked = false
             setAddress(postId, false)
@@ -55,17 +64,29 @@ export default function Editor({ authUrl, id, isNew }: Props) {
       })
       controller = opened
       setView({ kind: 'editing', controller: opened, state: opened.state })
+      return { untouched: () => !touched, close: () => opened.dispose() }
+    }
+
+    /** A new post can be written at once; whoever may not write learns so before starting. */
+    async function start(newId: string) {
+      setAddress(newId, true)
+      const editing = edit(newId, null)
+      const result = await api.get(newId)
+      if (!current || result.ok || !editing.untouched()) return
+      const { failure } = result
+      // Being unable to tell is no reason to stop anyone; saving will show it.
+      if (!isIdentityFailure(failure) || failure.kind === 'auth_unavailable') return
+      editing.close()
+      setView({ kind: 'failed', failure })
     }
 
     async function open() {
-      if (!id) {
-        const newId = crypto.randomUUID()
-        setAddress(newId, true)
-        // Not in the effect itself: the first render stands before the inputs appear.
-        await Promise.resolve()
-        if (current) edit(newId, null)
-        return
-      }
+      // Next takes over history.replaceState in an effect that runs after this one. Before that,
+      // a call would drop the state Next needs to come back to this page.
+      await Promise.resolve()
+      if (!current) return
+      const { id, isNew } = readAddress()
+      if (!id) return start(crypto.randomUUID())
       const result = await api.get(id)
       if (!current) return
       if (result.ok) {
@@ -84,7 +105,7 @@ export default function Editor({ authUrl, id, isNew }: Props) {
       clearTimeout(timer)
       controller?.dispose()
     }
-  }, [api, id, isNew, attempt])
+  }, [api, attempt])
 
   const reload = useCallback(() => {
     setView({ kind: 'loading' })

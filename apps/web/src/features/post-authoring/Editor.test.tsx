@@ -46,7 +46,7 @@ async function open(id: string | null, isNew = false) {
     '',
     id ? `/write/edit?id=${id}${isNew ? '&new=1' : ''}` : '/write/edit',
   )
-  const view = render(<Editor authUrl="https://curryxu.com" id={id} isNew={isNew} />)
+  const view = render(<Editor authUrl="https://curryxu.com" />)
   await pass(0)
   return view
 }
@@ -67,6 +67,7 @@ const paste = (element: HTMLElement, text: string) =>
 beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
+  api.get.mockResolvedValue(failed({ kind: 'not_found' }))
   api.create.mockImplementation(async (id: string, fields: PostFields) => ({
     ok: true,
     data: { ...post({ id, ...fields }), existing: false },
@@ -83,7 +84,6 @@ describe('编辑页的新建与载入', () => {
     await open(null)
 
     expect(address()).toMatch(new RegExp(`^/write/edit\\?id=${UUID}&new=1$`))
-    expect(api.get).not.toHaveBeenCalled()
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('编辑文章')
     for (const name of ['标题', '摘要', '地址', '正文（Markdown）']) {
       expect(field(name)).toHaveValue('')
@@ -184,6 +184,54 @@ describe('身份不够时的页面', () => {
 
     expect(screen.getByText('这个账号没有写作权限')).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it.each([
+    ['login_required', '需要登录'],
+    ['mfa_required', '需要两步验证'],
+    ['not_author', '这个账号没有写作权限'],
+    ['still_unauthenticated', '登录状态无法确认'],
+  ] as const)('身份不够时的页面 / 打开新文章时 %s：换成原因', async (kind, title) => {
+    api.get.mockResolvedValue(failed({ kind }))
+
+    await open(null)
+
+    expect(api.get.mock.calls).toEqual([[new URLSearchParams(window.location.search).get('id')]])
+    expect(screen.getByText(title)).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(address()).toMatch(new RegExp(`\\?id=${UUID}&new=1$`))
+  })
+
+  it('身份不够时的页面 / 打开新文章：不等查询结果就能写，写了之后不换掉', async () => {
+    let answer!: (value: unknown) => void
+    api.get.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    api.create.mockResolvedValue(failed({ kind: 'mfa_required' }))
+    await open(null)
+    type('标题', '甲')
+
+    answer(failed({ kind: 'mfa_required' }))
+    await pass(0)
+    expect(field('标题')).toHaveValue('甲')
+    expect(screen.queryByText('需要两步验证')).toBeNull()
+    await pass(3000)
+
+    expect(field('标题')).toHaveValue('甲')
+    expect(screen.getByRole('alert')).toHaveTextContent('需要两步验证')
+  })
+
+  it.each<AdminFailure>([
+    { kind: 'not_found' },
+    { kind: 'network' },
+    { kind: 'auth_unavailable' },
+    { kind: 'server', status: 500 },
+  ])('身份不够时的页面 / 打开新文章时查询得 $kind：仍是空白编辑器', async (failure) => {
+    api.get.mockResolvedValue(failed(failure))
+
+    await open(null)
+
+    expect(api.get).toHaveBeenCalledTimes(1)
+    expect(field('标题')).toHaveValue('')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('身份不够时的页面 / 编辑途中失去权限：表单与输入仍在，按钮旁给出提示', async () => {

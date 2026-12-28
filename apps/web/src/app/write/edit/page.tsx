@@ -8,16 +8,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> }
-
-/** An empty shell: the browser reads the post itself, so no cookie is read here (design D2). */
-export default async function EditPage({ searchParams }: Props) {
-  const { id, new: marker } = await searchParams
-  return (
-    <Editor
-      authUrl={process.env['AUTH_SERVICE_URL'] ?? 'https://curryxu.com'}
-      id={typeof id === 'string' && id ? id : null}
-      isNew={marker === '1'}
-    />
-  )
+/** An empty shell: the browser reads the address and the post, so no cookie is read (design D2). */
+export default function EditPage() {
+  return <Editor authUrl={process.env['AUTH_SERVICE_URL'] ?? 'https://curryxu.com'} />
 }
