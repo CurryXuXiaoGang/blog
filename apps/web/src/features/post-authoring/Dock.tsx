@@ -2,8 +2,6 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { useKeyboardInset } from './useKeyboardInset'
 import styles from './write.module.css'
 
-const MARGIN = 8
-
 /** The bar at the bottom of a narrow screen, above the on-screen keyboard (design D12). */
 export default function Dock({ children }: { children: ReactNode }) {
   const inset = useKeyboardInset()
@@ -18,7 +16,7 @@ export default function Dock({ children }: { children: ReactNode }) {
       const height = dock.offsetHeight
       body.style.paddingBottom = `${height}px`
       // A little more: browsers bring the caret into view, which is less high than its line.
-      root.style.scrollPaddingBottom = height ? `${height + inset + MARGIN}px` : ''
+      root.style.scrollPaddingBottom = height ? `calc(${height + inset}px + var(--space-2))` : ''
     }
     makeRoom()
     const observer = new ResizeObserver(makeRoom)
