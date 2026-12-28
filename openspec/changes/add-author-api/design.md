@@ -96,7 +96,7 @@
 
 身份校验与配置
 - Agent 自定：守卫用自定义 `APIRoute`，早于请求体解析，坏 JSON 也先得 401 或 403。
-- Agent 自定：返回 200 但不是 JSON 对象或没有可用公钥、以及中途取消的取公钥，都算取失败（占用 30 秒窗口，旧公钥保留）；取成功则整组替换，撤下的公钥最多 1 小时后失效。
+- Agent 自定：返回 200 但不是 JSON 对象或被 PyJWT 整组拒绝、以及中途取消的取公钥，都算取失败（占用 30 秒窗口，旧公钥保留）；只含非 RSA 公钥的集合算取成功，之后得 401；取成功则整组替换，撤下的公钥最多 1 小时后失效。
 - Agent 自定：只缓存 `kty=RSA` 且带 `kid` 的公钥；`kid` 或 `sub` 为空串得 401。
 - Agent 自定：`AUTHOR_ACCOUNT_ID` 不去空白、不查格式；账号按 UTF-8 字节做常数时间比较。
 - Agent 自定：认证日志只记 code 与原因或异常类名，401 为 info，503 为 warning。
@@ -115,7 +115,7 @@
 - Agent 自定：发布只把裁剪后的值写进公开内容，工作稿原样保留。
 - Agent 自定：`PostInput` 四个字段默认空串，`PUT` 要求全部给出；请求体拒绝多余字段；路径编号按 UUID 校验，不合格得 400（`postId`）。
 - Agent 自定：列表同一保存时间按 `id` 升序；页码越界不查条目；下线文章仍返回 `publicSlug`、`publishedAt`、`publicUpdatedAt`，`publicUrl` 为 null。
-- Agent 自定：响应在事务内组装后再提交。
+- Agent 自定：保存、发布、下线、放弃的响应在事务内组装后再提交；新建先提交再读回。
 - Agent 自定：直接写库才会出现的状态：`posts.status=draft` 且缺 `published_at` 按首次发布处理；该状态下放弃得 `not_published`、删除得 `not_draft`；已发布但没有当前地址时 `publicUrl` 为 null，放弃写空地址，再发布补上。
 - Agent 自定（需 owner 认可）：错误的中文文案（401、403、404、409、410、413、503 与字段错误，以代码为准）；每个字段只报一项，超长优先。
 - Agent 自定：`errors[].code` 只把缺失映射为 `required`、超长映射为 `too_long`，其余为 `invalid_format`；`field` 取第一级字段名，多余字段、坏 JSON、整体错误记为 `body`；无法解码的请求体也补 `code` 与 `errors`；`slug_taken` 同时作顶层与字段的 code；413 不带 code。
