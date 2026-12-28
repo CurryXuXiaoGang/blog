@@ -103,6 +103,7 @@
   --container-gutter-desktop: 24px;
   --container-gutter-tablet: 16px;
   --container-gutter-phone: 12px;
+  --tap-target: 44px; /* 触屏点击范围下限（设计基线 §7） */
 }
 
 /* 深色：只覆盖颜色类令牌与 focus-ring（设计基线 §2.5） */
