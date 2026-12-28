@@ -61,9 +61,9 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - Consumes: 全局类 `tap-target`、`expectTapTarget(page, link)`
 - RED:
   - 「手机宽度下页脚链接的点击范围」：390×844、320×640，两链接调用 `expectTapTarget`
-  - 「页脚链接换行时范围不重叠」：320×640，`addStyleTag('html { font-size: 48px; }')`；先断言两链接 y 不同（确实换行），再各调用 `expectTapTarget`；`scrollWidth <= clientWidth` 只针对页脚元素
+  - 「页脚链接换行时范围不重叠」：320×640，`addStyleTag('footer a { font-size: 3rem; }')`（只放大页脚链接）；先断言两链接 y 不同（确实换行），再各调用 `expectTapTarget`；页面 `scrollWidth <= clientWidth`
   - 「页脚外观不变」：390×844；页脚（`contentinfo`）高 57；链接盒子高 24（此条实现前后都应通过，是回归守卫）
-- GREEN: 两个链接 className 追加 `tap-target`；`.inner` 增加 `row-gap: var(--space-5)`
+- GREEN: 两个链接 className 追加 `tap-target`
 - Verify: 同 Task 1 命令全部通过；提交 `fix: give the footer links a 44px tap area`
 
 ## Coverage: tasks.md → Plan Task
