@@ -39,6 +39,10 @@ const found = (items: AdminPostSummary[], total = items.length, page = 1) => ({
 })
 const failed = (failure: AdminFailure) => ({ ok: false, failure })
 
+/** The answer to the question that is open. */
+const answer = (name: string) =>
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }))
+
 /** Renders the list and lets the answer arrive. */
 async function show() {
   const view = render(<PostTable authUrl="https://curryxu.com" />)
@@ -258,10 +262,12 @@ describe('从列表找回本机内容', () => {
     ).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: '丢弃', description: '路上写的' }))
+    answer('丢弃')
     expect(readBackup(post(1).id)).toBeNull()
     expect(block()).toHaveTextContent('另一篇')
     expect(block()).not.toHaveTextContent('路上写的')
     fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
+    answer('丢弃')
 
     expect(block()).toBeNull()
     expect(screen.getByText('还没有文章')).toBeInTheDocument()
@@ -289,6 +295,7 @@ describe('从列表找回本机内容', () => {
     }
 
     fireEvent.click(screen.getByRole('button', { name: '丢弃', description: '第二页写的' }))
+    answer('丢弃')
     expect(block()).not.toHaveTextContent('第二页写的')
     expect(block()).toHaveTextContent('第一页写的')
     expect(localStorage.length).toBe(1)
@@ -301,11 +308,29 @@ describe('从列表找回本机内容', () => {
     const newer = backup({ title: '又写了', changedAt: '2026-12-27T15:00:00.000Z' })
     writeBackup(post(1).id, newer)
     fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
+    answer('丢弃')
 
     expect(readBackup(post(1).id)).toEqual(newer)
     expect(block()).toHaveTextContent('又写了最后改动 2026-12-27 23:00')
     fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
+    answer('丢弃')
     expect(block()).toBeNull()
+  })
+
+  it('丢弃前确认 / 列表：写明是哪一份，点「先不丢弃」什么都不变', async () => {
+    writeBackup(post(1).id, backup())
+    writeBackup(post(2).id, backup({ title: ' ' }))
+    list.mockResolvedValue(found([]))
+    await show()
+    fireEvent.click(screen.getByRole('button', { name: '丢弃', description: '无标题' }))
+    expect(screen.getByRole('dialog', { name: '丢弃没保存的内容？' })).toHaveTextContent(
+      '“无标题”丢弃后找不回来。',
+    )
+    answer('先不丢弃')
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(localStorage.length).toBe(2)
+    expect(within(block()!).getAllByRole('listitem')).toHaveLength(2)
   })
 
   it('从列表找回本机内容 / 没有备份时不显示这一块', async () => {

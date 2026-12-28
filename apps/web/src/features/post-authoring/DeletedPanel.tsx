@@ -1,9 +1,10 @@
+import DiscardButton from './DiscardButton'
 import styles from './write.module.css'
 
-type Props = { onSaveAsNew(): void; onAbandon(): void }
+type Props = { title: string; onSaveAsNew(): void; onAbandon(): void }
 
 /** The draft was deleted elsewhere; what is written here is all there is of it (design D17). */
-export default function DeletedPanel({ onSaveAsNew, onAbandon }: Props) {
+export default function DeletedPanel({ title, onSaveAsNew, onAbandon }: Props) {
   return (
     <div className={styles.tip}>
       <p role="alert" className={styles.text}>
@@ -13,9 +14,9 @@ export default function DeletedPanel({ onSaveAsNew, onAbandon }: Props) {
         <button type="button" className={styles.button} onClick={onSaveAsNew}>
           另存为新草稿
         </button>
-        <button type="button" className={styles.button} onClick={onAbandon}>
+        <DiscardButton title={title} onDiscard={onAbandon}>
           丢弃本机内容
-        </button>
+        </DiscardButton>
       </div>
     </div>
   )

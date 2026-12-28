@@ -9,6 +9,7 @@ import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { backupsOf, discardBackup, keepBackup, type StoredBackup } from './backup'
 import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
+import DiscardButton from './DiscardButton'
 import Field from './Field'
 import { installLeaveGuard } from './leaveGuard'
 import PreviewPane from './PreviewPane'
@@ -39,7 +40,13 @@ type View =
       leave(): void
     }
 
-type FoundBackup = { key: string; changedAt: string; restore(): void; discard(): void }
+type FoundBackup = {
+  key: string
+  title: string
+  changedAt: string
+  restore(): void
+  discard(): void
+}
 
 /**
  * The post named in the address. Read from the window, not passed by the page: after going back
@@ -136,6 +143,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         const asked = picked ? stored.filter(({ copy }) => copy === picked.copy) : stored
         const found = asked.map((backup) => ({
           key: backup.copy,
+          title: backup.data.title,
           changedAt: backup.data.changedAt,
           restore() {
             setAddress(postId, marked)
@@ -265,7 +273,7 @@ function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
 }
 
 /** Asks what to do with unsaved content from before, once for each that is stored. */
-function BackupPrompt({ changedAt, restore, discard }: Omit<FoundBackup, 'key'>) {
+function BackupPrompt({ title, changedAt, restore, discard }: Omit<FoundBackup, 'key'>) {
   const textId = useId()
   return (
     <div className={styles.tip}>
@@ -277,9 +285,9 @@ function BackupPrompt({ changedAt, restore, discard }: Omit<FoundBackup, 'key'>)
         <button type="button" className={styles.button} aria-describedby={textId} onClick={restore}>
           恢复
         </button>
-        <button type="button" className={styles.button} aria-describedby={textId} onClick={discard}>
+        <DiscardButton title={title} describedBy={textId} onDiscard={discard}>
           丢弃
-        </button>
+        </DiscardButton>
       </div>
     </div>
   )
@@ -362,6 +370,7 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
           ))}
           {gone && (
             <DeletedPanel
+              title={fields.title}
               onSaveAsNew={saveAsNew}
               onAbandon={() => {
                 controller.abandon()

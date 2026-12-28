@@ -6,6 +6,7 @@ import {
   discardConfirm,
   missingAltCount,
   publishConfirm,
+  dropConfirm,
   unpublishConfirm,
 } from './confirmText'
 
@@ -150,5 +151,17 @@ describe('删除草稿的入口与确认', () => {
 
   it('确认删除 / 没有标题的草稿写「无标题」', () => {
     expect(deleteConfirm(' ').lines).toEqual(['“无标题”删掉后找不回来。'])
+  })
+})
+
+describe('未保存内容的本机备份', () => {
+  it('丢弃前确认 / 写明标题与找不回来，没有标题写「无标题」', () => {
+    expect(dropConfirm('示例')).toEqual({
+      title: '丢弃没保存的内容？',
+      lines: ['“示例”丢弃后找不回来。'],
+      confirm: '丢弃',
+      cancel: '先不丢弃',
+    })
+    expect(dropConfirm(' ').lines).toEqual(['“无标题”丢弃后找不回来。'])
   })
 })

@@ -7,6 +7,7 @@ import type { AdminPostPage, AdminPostSummary } from '@/lib/api-client'
 import { formatDate, formatDateTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { discardBackup, listBackups, type StoredBackup } from './backup'
+import DiscardButton from './DiscardButton'
 import StatusBadge from './StatusBadge'
 import styles from './write.module.css'
 
@@ -90,14 +91,13 @@ function BackupList({
                 >
                   继续写
                 </a>
-                <button
-                  type="button"
-                  className={styles.button}
-                  aria-describedby={titleId}
-                  onClick={() => onDiscard(backup)}
+                <DiscardButton
+                  title={data.title}
+                  describedBy={titleId}
+                  onDiscard={() => onDiscard(backup)}
                 >
                   丢弃
-                </button>
+                </DiscardButton>
               </div>
             </li>
           )

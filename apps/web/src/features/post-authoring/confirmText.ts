@@ -73,6 +73,14 @@ export const deleteConfirm = (title: string): ConfirmText => ({
   cancel: '先不删',
 })
 
+/** For content kept on this device that was never saved, unlike changes readers do not see yet. */
+export const dropConfirm = (title: string): ConfirmText => ({
+  title: '丢弃没保存的内容？',
+  lines: [`“${title.trim() || '无标题'}”丢弃后找不回来。`],
+  confirm: '丢弃',
+  cancel: '先不丢弃',
+})
+
 export const discardConfirm = (): ConfirmText => ({
   title: '放弃修改？',
   lines: ['丢掉还没更新的修改，读者看到的内容不变。'],

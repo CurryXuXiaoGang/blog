@@ -79,6 +79,10 @@ function keystroke(element: HTMLInputElement, value: string, caret: number) {
   fireEvent.input(element)
 }
 
+/** The answer to the question that is open. */
+const answer = (name: string) =>
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }))
+
 const paste = (element: HTMLElement, text: string) =>
   fireEvent.paste(element, { clipboardData: { getData: () => text } })
 
@@ -702,6 +706,7 @@ describe('未保存内容的本机备份', () => {
     api.get.mockResolvedValue(found(post()))
     await open(ID)
     click('丢弃')
+    answer('丢弃')
 
     expect(localStorage.length).toBe(0)
     expect(field('标题')).toHaveValue('示例')
@@ -761,11 +766,14 @@ describe('未保存内容的本机备份', () => {
     it('丢弃其中一份 / 另一份仍在、仍要先选', async () => {
       await openWithTwo()
       clickFor('22:10', '丢弃')
+      expect(screen.getByRole('dialog')).toHaveTextContent('“第二页写的”丢弃后找不回来。')
+      answer('丢弃')
 
       expect(localStorage.length).toBe(1)
       expect(screen.getByRole('alert')).toHaveTextContent('22:05')
       expect(field('标题')).toHaveAttribute('readonly')
       click('丢弃')
+      answer('丢弃')
 
       expect(localStorage.length).toBe(0)
       expect(field('标题')).not.toHaveAttribute('readonly')
@@ -779,6 +787,7 @@ describe('未保存内容的本机备份', () => {
       const newer = backup({ title: '又写了', changedAt: '2026-12-27T15:00:00.000Z' })
       writeBackup(ID, newer)
       click('丢弃')
+      answer('丢弃')
 
       expect(readBackup(ID)).toEqual(newer)
       expect(screen.getByRole('alert')).toHaveTextContent('最后改动于 2026-12-27 23:00')
@@ -820,6 +829,7 @@ describe('未保存内容的本机备份', () => {
       it('从列表找回本机内容 / 丢弃点进来的那份后就能写，另一份留着', async () => {
         await openCopy('first')
         click('丢弃')
+        answer('丢弃')
 
         expect(field('标题')).not.toHaveAttribute('readonly')
         expect(screen.queryByRole('alert')).toBeNull()
@@ -850,6 +860,7 @@ describe('未保存内容的本机备份', () => {
       expect(field('标题')).toHaveValue('第二页写的')
       watchLeaving()
       click('丢弃本机内容')
+      answer('丢弃')
       expect(localStorage.length).toBe(1)
       unmount()
       vi.unstubAllGlobals()
@@ -860,6 +871,21 @@ describe('未保存内容的本机备份', () => {
       await pass(0)
       expect(localStorage.length).toBe(0)
     })
+  })
+
+  it('丢弃前确认 / 编辑页：写明备份的标题，点「先不丢弃」什么都不变', async () => {
+    writeBackup(ID, backup())
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    click('丢弃')
+    expect(screen.getByRole('dialog', { name: '丢弃没保存的内容？' })).toHaveTextContent(
+      '“没保存的标题”丢弃后找不回来。',
+    )
+    answer('先不丢弃')
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(readBackup(ID)).toEqual(backup())
+    expect(screen.getByRole('button', { name: '恢复' })).toBeInTheDocument()
   })
 
   it('未保存内容的本机备份 / 与服务器相同：直接删掉，不提示', async () => {
@@ -1248,11 +1274,25 @@ describe('正在编辑的草稿已被删除', () => {
     expect(asked()).toBe(true)
     const replace = watchLeaving()
     click('丢弃本机内容')
+    answer('丢弃')
 
     expect(replace.mock.calls).toEqual([['/write']])
     expect(localStorage.length).toBe(0)
     expect(asked()).toBe(false)
     expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('丢弃前确认 / 「丢弃本机内容」：写明标题，点「先不丢弃」留在原处', async () => {
+    writeBackup(ID, backup())
+    await open(ID)
+    const replace = watchLeaving()
+    click('丢弃本机内容')
+    expect(screen.getByRole('dialog')).toHaveTextContent('“没保存的标题”丢弃后找不回来。')
+    answer('先不丢弃')
+
+    expect(replace).not.toHaveBeenCalled()
+    expect(readBackup(ID)).toEqual(backup())
+    expect(field('标题')).toHaveValue('没保存的标题')
   })
 
   it('关掉页面后再打开 / 仍显示备份内容与两个选项，不自动重建', async () => {
