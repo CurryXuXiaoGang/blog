@@ -53,8 +53,12 @@
 - `cd31597` fix: enlarge the inputs on touch, take the caret margin from the tokens
 - `6aec136` fix: keep the keyboard's place when its button goes away
 - `ce1cfd9` test: cover the later decisions on the writing pages in the browser
+- `788e110` docs(spec): record the coordinator's later decisions on the writing pages
+- `4f4398b` fix: save an emptied post that may exist, name the conflict as the reason
+- `6c9b650` fix: never take another tab's new post for this page's own
+- `6dd4e78` docs(spec): let the author choose when a first version is not this page's
 
-提交邮箱全部是 noreply。到 `ce1cfd9` 为止，`Co-Authored-By` 行 15 个写 Claude Sonnet 5.6，21 个写 Claude Opus 5.6（用 Opus 的子代理按自己会话的署名写的）。
+提交邮箱全部是 noreply。到 `6dd4e78` 为止，`Co-Authored-By` 行 15 个写 Claude Sonnet 5.6，25 个写 Claude Opus 5.6（用 Opus 的子代理按自己会话的署名写的）。
 
 ### 全量验证（实施到 `cd8230b` 时；补改后的结果见「实施后补定」）
 
@@ -119,6 +123,33 @@ e2e 的意外失败：Task 4 一次（新用例期望文字写漏）；Task 5 �
 
 完整 `make e2e` 没有在补改后跑，留给 verify。`E2E_ARGS="write-"` 会匹配到 worktree 目录名而跑全部用例，所以写成 `e2e/write-`。
 
+### 独立评审后的修改
+
+来源：清空后保存与冲突原因两条是协调者决定，2026-12-28，待 owner 确认；版本 1 的规则是协调者决定，2026-12-29，待 owner 确认（design D34）。
+
+| 项 | 红 | 绿 |
+|---|---|---|
+| 新建没收到回音后清空，点「保存草稿」 | Vitest 2 失败（没有发保存） | 556 |
+| 先前有保存失败时，由「放弃修改」发现的冲突：按钮的原因 | Vitest 2 失败（说明的是先前那次失败） | 556 |
+| 同一个新文章地址开在两个标签页 | Vitest 1 失败；e2e 1 失败（没有冲突界面，内容被盖掉） | Vitest 563；e2e 见下 |
+| 肯定没建成的那份不算发过 | Vitest 1 失败 | 563 |
+| 恢复没建过的备份进冲突 | Vitest 控制器 1、页面 1 失败 | 563 |
+| 清空分支进冲突 | Vitest 1 失败 | 563 |
+| 第一份到了没回音、第二份不同；连着两份都没回音 | 旧规则一律覆盖，所以在旧代码上就通过；临时改成只记最近一份、或都不记，分别 1 条、5 条失败 | 563 |
+
+另存为新草稿没收到回音后清空：检查过，不另存空的，写了内容再点用同一个编号存上；补了用例，写完即通过。
+
+`saveController.test.ts` 里写着旧规则的两条（新建时版本 1、恢复备份时版本 1）改了期望值：是规则改了，不是放宽。
+
+| 命令 | 结果 |
+|---|---|
+| `make check`（`6dd4e78`） | 退出码 0，一次通过：pytest 375；Vitest 40 文件 795；部署脚本 123 通过 0 失败 |
+| `make e2e SCREENSHOTS=1 E2E_ARGS="e2e/write- e2e/post-reading"`（`6dd4e78`） | 第一次 163 通过、1 失败（7.1 分钟；排队时负载约 295，运行中约 155 到 214）；没有改动，重跑 164 通过、0 失败，退出码 0（6.3 分钟，结束时负载约 31） |
+
+第一次失败的是 `write-backup.spec.ts`「标签页被回收后恢复」：等不到「恢复」提示。失败时的页面显示「已保存」，标题就是没保存的那句，说明新建请求到了服务器，内容没丢，所以没有可恢复的。从代码推断：关掉标签页时页面会再存一次，而关页同时解除了测试里的断网，这次保存偶尔会送到；这段代码和测试的写法这一轮都没有改。没有复现过，测试也没有改，以后可能还会偶尔失败。
+
+检查前 `git fetch origin`，`origin/main` 没有新提交，没有合并。
+
 ### 脚本体积
 
 量于 `7b02c5e`，补改后没有重量。
@@ -135,7 +166,7 @@ e2e 的意外失败：Task 4 一次（新用例期望文字写漏）；Task 5 �
 
 ### 截图
 
-本 worktree 的 `.superpowers/shots/`（不进仓库），84 张：320、375、1280，浅色与深色；补改后全部重出（代码同 `ce1cfd9`），新增 `edit-offline`（已下线的编辑页）、`published`（发布成功）、`confirm-drop`（丢弃确认）。`t4/`、`t9/` 是过程中的旧图。与样图不一致：
+本 worktree 的 `.superpowers/shots/`（不进仓库），84 张：320、375、1280，浅色与深色；补改后全部重出（最后一次在 `6dd4e78`），新增 `edit-offline`（已下线的编辑页）、`published`（发布成功）、`confirm-drop`（丢弃确认）。`t4/`、`t9/` 是过程中的旧图。与样图不一致：
 1. 手机编辑页有页面标题（样图没有；基线要求每页一个 h1）。
 2. 手机上旧内容提示在「编辑 / 预览」之下（样图在上；D12 要求切换在顶部）。
 3. 手机的提示与确认框用电脑版完整文字（样图缩短）。
@@ -156,7 +187,7 @@ e2e 的意外失败：Task 4 一次（新用例期望文字写漏）；Task 5 �
 
 ### 待 owner 确认
 
-**协调者决定，2026-12-28，待 owner 确认**：下面「实施后补定」的 13 项（design D32、D33），以及照现状保留的以下各项。
+**协调者决定，2026-12-28，待 owner 确认**：上面「实施后补定」的 13 项（design D32、D33），以及照现状保留的以下各项。版本 1 的规则（design D34）是协调者决定，2026-12-29，同样待 owner 确认。
 
 - D23 全部；恢复提示与列表小标题的文案；选择前显示服务器内容、保存不可用；断网提示照样图；超限才显示计数；新文章标题也是「编辑文章」；手机预览没有「保存」「发布」，电脑的「返回编辑」在最下面。
 - 「内容已在别处改过」不被自动保存清掉；「没确认成功」在自动保存后仍留着；别处只改状态也进冲突界面；列表读不出时不显示备份；`alt=""` 不算缺失；其余确认框和失败文案；与样图不一致的 9 处。
