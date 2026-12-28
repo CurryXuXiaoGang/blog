@@ -1,0 +1,76 @@
+import { useEffect, useState } from 'react'
+import type Preview from './Preview'
+import type { SaveState } from './saveController'
+import styles from './write.module.css'
+
+type View = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; Component: typeof Preview }
+
+type Props = { state: SaveState; onBack(): void }
+
+/** What the inputs hold right now, saved or not, once the script that renders it is here. */
+export default function PreviewPane({ state, onBack }: Props) {
+  const { post, fields, dirty } = state
+  const [view, setView] = useState<View>({ kind: 'loading' })
+  const [slow, setSlow] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let current = true
+    // Shown only past one second (design.md §6).
+    const timer = setTimeout(() => setSlow(true), 1001)
+    async function load() {
+      try {
+        const { default: Component } = await import('./Preview')
+        if (current) setView({ kind: 'ready', Component })
+      } catch {
+        if (current) setView({ kind: 'failed' })
+      }
+      clearTimeout(timer)
+    }
+    void load()
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [attempt])
+
+  function retry() {
+    setView({ kind: 'loading' })
+    setSlow(false)
+    setAttempt((n) => n + 1)
+  }
+
+  // With nothing unsaved, the post holds what the inputs do, and so does its reading time.
+  const saved = dirty ? null : post
+  return (
+    <>
+      {view.kind === 'ready' ? (
+        <view.Component
+          fields={fields}
+          publishedAt={post?.publishedAt ?? null}
+          readingMinutes={saved?.readingMinutes ?? null}
+          unsaved={!saved}
+        />
+      ) : (
+        <div role="status" className={styles.write}>
+          {view.kind === 'loading' && slow && <p className={styles.text}>正在读取</p>}
+          {view.kind === 'failed' && (
+            <div className={`${styles.card} ${styles.notice}`}>
+              <p className={styles.text}>预览加载失败</p>
+              <button type="button" className={styles.button} onClick={retry}>
+                重试
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        className={`${styles.button} ${styles.back} ${styles.wideOnly}`}
+        onClick={onBack}
+      >
+        返回编辑
+      </button>
+    </>
+  )
+}

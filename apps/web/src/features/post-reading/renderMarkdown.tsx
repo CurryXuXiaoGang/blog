@@ -187,7 +187,7 @@ function tableOfContents(tree: Root): TocItem[] {
   })
 }
 
-/** Server only: Markdown from the database to sanitised React elements. */
+/** Markdown to sanitised React elements: on the server, and in the browser for the preview. */
 export async function renderMarkdown(
   source: string,
 ): Promise<{ content: ReactNode; toc: TocItem[] }> {

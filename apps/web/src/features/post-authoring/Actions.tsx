@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
 import {
@@ -29,6 +29,8 @@ type Props = {
   authUrl: string
   /** The draft is gone from the server, as the author wanted. */
   onDeleted(): void
+  /** Comes right after the main button. */
+  children?: ReactNode
 }
 
 type Kind = ActionKind | 'remove'
@@ -128,6 +130,7 @@ export default function Actions(props: Props) {
       >
         {publishLabel}
       </button>
+      {props.children}
       <button type="button" className={styles.button} disabled={blocked} onClick={save}>
         {saveLabel}
       </button>

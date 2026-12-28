@@ -4,6 +4,8 @@ import type { AdminFailure, PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
 import { readBackup, writeBackup, type Backup } from './backup'
 import Editor from './Editor'
+// Compiled with this file, not during the first test that opens the preview: it is large.
+import './Preview'
 
 const api = {
   get: vi.fn(),
@@ -1074,5 +1076,126 @@ describe('正在编辑的草稿已被删除', () => {
     await pass(1000)
 
     expect(readBackup(ID)).toMatchObject({ title: '示例', baseVersion: 1 })
+  })
+})
+
+describe('预览', () => {
+  const heading = () => screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)
+  const bodyShown = () => document.querySelector('[data-post-body]')
+  const card = () => screen.getByRole('button', { name: /^保存/ }).parentElement!
+  /** The one in the card of buttons; a narrow screen shows the switch at the top instead. */
+  const cardPreview = () => within(card()).getByRole('button', { name: '预览' })
+  const pressed = () =>
+    screen
+      .getAllByRole('button')
+      .filter((each) => each.getAttribute('aria-pressed') === 'true')
+      .map((each) => each.textContent)
+
+  async function preview() {
+    fireEvent.click(cardPreview())
+    await vi.dynamicImportSettled()
+    await pass(0)
+  }
+
+  it('按文章状态提供操作 / 「预览」排在主要按钮之后', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+
+    expect(
+      within(card())
+        .getAllByRole('button')
+        .map((each) => each.textContent),
+    ).toEqual(['发布', '预览', '保存草稿', '删除草稿'])
+  })
+
+  it('预览 / 先保存再显示，阅读时长取自保存结果；返回后输入框还是原来那个', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockImplementation(async (id: string, version: number, fields: PostFields) =>
+      found(post({ id, ...fields, version: version + 1, readingMinutes: 7 })),
+    )
+    await open(ID)
+    type('标题', '改过的')
+    const input = field('标题')
+    expect(pressed()).toEqual(['编辑'])
+    await preview()
+
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(heading()).toEqual(['改过的'])
+    expect(document.body).toHaveTextContent('约 7 分钟读完')
+    expect(screen.queryByText('尚未保存')).toBeNull()
+    expect(input).not.toBeVisible()
+    expect(pressed()).toEqual(['预览'])
+
+    click('返回编辑')
+    expect(heading()).toEqual(['编辑文章'])
+    expect(field('标题')).toBe(input)
+    expect(input).toHaveValue('改过的')
+    expect(bodyShown()).toBeNull()
+  })
+
+  it('预览 / 顶部的「编辑」「预览」也能切换', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    const [top] = screen.getAllByRole('button', { name: '预览' })
+    fireEvent.click(top!)
+    await vi.dynamicImportSettled()
+    await pass(0)
+    expect(heading()).toEqual(['示例'])
+
+    click('编辑')
+    expect(heading()).toEqual(['编辑文章'])
+  })
+
+  it('预览时保存失败 / 显示当前输入与「尚未保存」，不显示阅读时长，返回后内容不变', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'network' }))
+    await open(ID)
+    type('正文（Markdown）', '断网写的')
+    await preview()
+
+    expect(bodyShown()).toHaveTextContent('断网写的')
+    expect(screen.getByRole('status')).toHaveTextContent('尚未保存')
+    expect(document.body).not.toHaveTextContent('分钟读完')
+
+    click('返回编辑')
+    expect(field('正文（Markdown）')).toHaveValue('断网写的')
+    expect(screen.getByRole('alert')).toHaveTextContent('网络断开了')
+  })
+
+  it('预览 / 内容已在别处改过、还没选：仍显示这里的内容', async () => {
+    api.get.mockResolvedValueOnce(found(post()))
+    await open(ID)
+    api.get.mockResolvedValue(found(post({ bodyMarkdown: '别处的', version: 5 })))
+    api.save.mockResolvedValue(
+      failed({ kind: 'conflict', version: 5, savedAt: '2026-12-28T00:00:00Z', status: 'draft' }),
+    )
+    type('正文（Markdown）', '这里的')
+    await preview()
+
+    expect(bodyShown()).toHaveTextContent('这里的')
+    expect(screen.getByRole('status')).toHaveTextContent('尚未保存')
+    click('返回编辑')
+    expect(screen.getByRole('button', { name: '用本机内容覆盖' })).toBeInTheDocument()
+  })
+
+  it('预览 / 空白的新文章：显示「尚未保存」，不建草稿', async () => {
+    await open(null)
+    await preview()
+
+    expect(screen.getByRole('status')).toHaveTextContent('尚未保存')
+    expect(bodyShown()).toBeInTheDocument()
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('未保存内容的本机备份 / 还没选恢复或丢弃时「预览」不可用', async () => {
+    api.get.mockResolvedValue(found(post()))
+    writeBackup(ID, {
+      ...post({ bodyMarkdown: '本机的' }),
+      baseVersion: 1,
+      changedAt: '2026-12-27T14:00:00Z',
+    })
+    await open(ID)
+
+    for (const each of screen.getAllByRole('button', { name: '预览' })) expect(each).toBeDisabled()
   })
 })

@@ -11,6 +11,7 @@ import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
 import Field from './Field'
 import { installLeaveGuard } from './leaveGuard'
+import PreviewPane from './PreviewPane'
 import {
   actionErrors,
   BLANK,
@@ -259,12 +260,20 @@ type FormProps = {
 
 function EditForm({ controller, state, found, leave, backupFailed, authUrl }: FormProps) {
   const { fields, dirty, failure, post, conflict, gone } = state
+  const [previewing, setPreviewing] = useState(false)
   const published = post?.status === 'published'
   const errors = [...(failure?.kind === 'validation' ? failure.errors : []), ...actionErrors(state)]
   const slug = fields.slug.trim()
   const moving = published && slug && post.publicSlug && slug !== post.publicSlug
 
   const saveAsNew = () => void controller.saveAsNew()
+
+  /** Shown at once and as it is here; the save only adds the reading time. */
+  function preview() {
+    void controller.flush()
+    setPreviewing(true)
+  }
+  const edit = () => setPreviewing(false)
 
   const input = (name: keyof PostFields) => ({
     value: fields[name],
@@ -275,86 +284,131 @@ function EditForm({ controller, state, found, leave, backupFailed, authUrl }: Fo
     onComposing: controller.setComposing,
   })
 
+  // Like everything else but the choice the author has to make first.
+  const canPreview = !found && !gone
+
   return (
-    <div className={styles.write}>
-      <div className={styles.head}>
-        <h1 className={styles.title}>{published ? '修改已发布的文章' : '编辑文章'}</h1>
-        <SaveStatus state={state} />
-      </div>
-      {found && (
-        <div className={styles.tip}>
-          <p role="alert" className={styles.text}>
-            这台设备上有没保存的内容，最后改动于 {formatDateTime(found.changedAt)}
-            。恢复后可以接着写，丢弃后找不回来。
-          </p>
-          <div className={styles.choices}>
-            <button type="button" className={styles.button} onClick={found.restore}>
-              恢复
-            </button>
-            <button type="button" className={styles.button} onClick={found.discard}>
-              丢弃
-            </button>
+    <>
+      <div className={styles.write}>
+        {/* In the preview, the title of the article is the only h1. */}
+        {!previewing && (
+          <div className={styles.head}>
+            <h1 className={styles.title}>{published ? '修改已发布的文章' : '编辑文章'}</h1>
+            <SaveStatus state={state} />
+          </div>
+        )}
+        {/* Hidden, not taken away: the inputs keep their caret and what can be undone. */}
+        <div hidden={previewing}>
+          {found && (
+            <div className={styles.tip}>
+              <p role="alert" className={styles.text}>
+                这台设备上有没保存的内容，最后改动于 {formatDateTime(found.changedAt)}
+                。恢复后可以接着写，丢弃后找不回来。
+              </p>
+              <div className={styles.choices}>
+                <button type="button" className={styles.button} onClick={found.restore}>
+                  恢复
+                </button>
+                <button type="button" className={styles.button} onClick={found.discard}>
+                  丢弃
+                </button>
+              </div>
+            </div>
+          )}
+          {gone && (
+            <DeletedPanel
+              onSaveAsNew={saveAsNew}
+              onAbandon={() => {
+                controller.abandon()
+                leave()
+              }}
+            />
+          )}
+          {gone && failure && !isDeleted(failure) && (
+            <div className={styles.recreating}>
+              <SaveFailure
+                failure={failure}
+                button="另存为新草稿"
+                authUrl={authUrl}
+                onRetry={saveAsNew}
+              />
+            </div>
+          )}
+          {conflict && (
+            <ConflictPanel
+              mine={fields}
+              theirs={conflict.theirs}
+              onMine={() => void controller.resolveMine()}
+              onTheirs={controller.resolveTheirs}
+            />
+          )}
+          {published && (dirty || post.hasUnpublishedChanges) && (
+            <div className={styles.tip}>
+              <p className={styles.text}>
+                读者现在看到的还是旧内容。点“更新”后才会换成这里的内容。
+              </p>
+            </div>
+          )}
+        </div>
+        <div className={`${styles.choices} ${styles.tabs}`}>
+          <button type="button" className={styles.button} aria-pressed={!previewing} onClick={edit}>
+            编辑
+          </button>
+          <button
+            type="button"
+            className={styles.button}
+            aria-pressed={previewing}
+            disabled={!canPreview}
+            onClick={preview}
+          >
+            预览
+          </button>
+        </div>
+        <div hidden={previewing}>
+          <div className={styles.edit}>
+            <div className={styles.fields}>
+              <Field label="标题" kind="title" limit={120} {...input('title')} />
+              <Field label="摘要" kind="summary" limit={300} {...input('summary')} />
+              <Field
+                label="地址"
+                kind="slug"
+                limit={200}
+                hint={
+                  moving
+                    ? `现在的地址是 /posts/${post.publicSlug}/。点“更新”后换成新地址，旧地址自动跳过来。`
+                    : `blog.curryxu.com/posts/${slug || '你填的地址'}/ · 只用小写字母、数字和连字符`
+                }
+                {...input('slug')}
+              />
+              <Field
+                label="正文（Markdown）"
+                kind="body"
+                limit={100_000}
+                {...input('bodyMarkdown')}
+              />
+            </div>
+            <Actions
+              controller={controller}
+              state={state}
+              blocked={found !== undefined}
+              backupFailed={backupFailed}
+              authUrl={authUrl}
+              onDeleted={leave}
+            >
+              <button
+                type="button"
+                className={`${styles.button} ${styles.wideOnly}`}
+                disabled={!canPreview}
+                onClick={preview}
+              >
+                预览
+              </button>
+            </Actions>
           </div>
         </div>
-      )}
-      {gone && (
-        <DeletedPanel
-          onSaveAsNew={saveAsNew}
-          onAbandon={() => {
-            controller.abandon()
-            leave()
-          }}
-        />
-      )}
-      {gone && failure && !isDeleted(failure) && (
-        <div className={styles.recreating}>
-          <SaveFailure
-            failure={failure}
-            button="另存为新草稿"
-            authUrl={authUrl}
-            onRetry={saveAsNew}
-          />
-        </div>
-      )}
-      {conflict && (
-        <ConflictPanel
-          mine={fields}
-          theirs={conflict.theirs}
-          onMine={() => void controller.resolveMine()}
-          onTheirs={controller.resolveTheirs}
-        />
-      )}
-      {published && (dirty || post.hasUnpublishedChanges) && (
-        <div className={styles.tip}>
-          <p className={styles.text}>读者现在看到的还是旧内容。点“更新”后才会换成这里的内容。</p>
-        </div>
-      )}
-      <div className={styles.edit}>
-        <div className={styles.fields}>
-          <Field label="标题" kind="title" limit={120} {...input('title')} />
-          <Field label="摘要" kind="summary" limit={300} {...input('summary')} />
-          <Field
-            label="地址"
-            kind="slug"
-            limit={200}
-            hint={
-              moving
-                ? `现在的地址是 /posts/${post.publicSlug}/。点“更新”后换成新地址，旧地址自动跳过来。`
-                : `blog.curryxu.com/posts/${slug || '你填的地址'}/ · 只用小写字母、数字和连字符`
-            }
-            {...input('slug')}
-          />
-          <Field label="正文（Markdown）" kind="body" limit={100_000} {...input('bodyMarkdown')} />
-        </div>
-        <Actions
-          controller={controller}
-          state={state}
-          blocked={found !== undefined}
-          backupFailed={backupFailed}
-          authUrl={authUrl}
-          onDeleted={leave}
-        />
       </div>
-    </div>
+      {/* Outside, so that the article does not take over the text styles of this page. */}
+      {previewing && <PreviewPane state={state} onBack={edit} />}
+    </>
   )
 }

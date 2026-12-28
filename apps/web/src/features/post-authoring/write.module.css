@@ -217,6 +217,32 @@
   background-color: var(--accent-active);
 }
 
+/* On a narrow screen the switch at the top; on a wide one, buttons in the card and below. */
+.tabs {
+  margin-bottom: var(--space-4);
+}
+
+.tabs .button[aria-pressed='true'] {
+  background-color: var(--surface-warm);
+  font-weight: 600;
+}
+
+.back {
+  margin-top: var(--space-6);
+}
+
+@media (max-width: 1023.98px) {
+  .wideOnly {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .tabs {
+    display: none;
+  }
+}
+
 /* The editor: inputs, and beside them on a wide screen the buttons. */
 .edit {
   display: grid;
