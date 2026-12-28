@@ -87,7 +87,7 @@ const paste = (element: HTMLElement, text: string) =>
   fireEvent.paste(element, { clipboardData: { getData: () => text } })
 
 beforeEach(() => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ now: new Date('2026-12-27T14:00:00Z') })
   vi.resetAllMocks()
   localStorage.clear()
   api.get.mockResolvedValue(failed({ kind: 'not_found' }))

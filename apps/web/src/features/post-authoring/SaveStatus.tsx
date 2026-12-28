@@ -1,8 +1,28 @@
+import { useEffect, useReducer } from 'react'
 import type { AdminFailure } from '@/lib/admin-api'
-import { formatTime } from '@/lib/dates'
+import { formatDate, formatDateTime, formatTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import type { SaveState } from './saveController'
 import styles from './write.module.css'
+
+/** The time is enough for something saved today, in Asia/Shanghai like every date here. */
+function savedTime(savedAt: string): string {
+  const today = formatDate(savedAt) === formatDate(new Date().toISOString())
+  return today ? formatTime(savedAt) : formatDateTime(savedAt)
+}
+
+const DAY = 24 * 60 * 60 * 1000
+/** Asia/Shanghai is always eight hours ahead. */
+const OFFSET = 8 * 60 * 60 * 1000
+
+/** Renders again at midnight, when what was saved today no longer was. */
+function useToday() {
+  const [day, next] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    const timer = setTimeout(next, DAY - ((Date.now() + OFFSET) % DAY))
+    return () => clearTimeout(timer)
+  }, [day])
+}
 
 type StatusProps = {
   state: SaveState
@@ -12,6 +32,7 @@ type StatusProps = {
 
 /** Whether the inputs are saved, in words; screen readers hear it change. */
 export default function SaveStatus({ state: { phase, post }, explained }: StatusProps) {
+  useToday()
   const changed = post?.status === 'published' && post.hasUnpublishedChanges
   return (
     <p role="status" className={`${styles.status} ${phase === 'failed' ? styles.error : ''}`}>
@@ -21,7 +42,7 @@ export default function SaveStatus({ state: { phase, post }, explained }: Status
       {phase === 'saved' && post && (
         <span className={styles.live}>
           <span aria-hidden="true">✓ </span>
-          {changed ? '修改已保存' : '已保存'} {formatTime(post.savedAt)}
+          {changed ? '修改已保存' : '已保存'} {savedTime(post.savedAt)}
         </span>
       )}
     </p>
