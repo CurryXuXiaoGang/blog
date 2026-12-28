@@ -35,7 +35,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
     - `Failed to handle request for /a?x=1` → `Failed to handle request for /a`
     - `Failed to proxy http://127.0.0.1:8000/api/v1/posts?a=q91marker?b=%E4%B8%AD&c=q91tail` → `Failed to proxy http://127.0.0.1:8000/api/v1/posts`
     - 不变：`Failed to proxy http://127.0.0.1:8000/api/readyz`、`读取失败?x=1`、一个 `Error` 对象（同一引用）、`undefined`
-  - `instrumentation.test.ts`：spy 住 `console.error` 后调 `register()`，再 经 Next 自己的 `build/output/log` 的 `error()` 打 `Failed to handle request for /a?x=q91marker`，断言原函数收到的字符串在 `/a` 处结束；测试后还原 `console.error`。
+  - `instrumentation.test.ts`：spy 住 `console.error` 后调 `register()`，再经 Next 自己的 `build/output/log` 的 `error()` 打 `Failed to handle request for /a?x=q91marker`，断言原函数收到的字符串在 `/a` 处结束；测试后还原 `console.error`。
   - `check-web-image.sh`：用例名 `⑥转发 站点日志不记请求地址的查询串 / 后端连不上时访问带查询串的接口地址`。后端已停时请求 `/api/v1/posts?probe=q91marker`、`/api/readyz?probe=q91marker`、`/api/v1/posts?a=q91marker?b=%E4%B8%AD&c=q91tail`，再取 `docker logs "$PROXY_CTR"`（含 stderr）。通过条件：有 `Failed to proxy http://127.0.0.1:8000/api/v1/posts`、`http://127.0.0.1:8000/readyz`（至少 2 行，`/api/readyz` 被改写成它）与 `ECONNREFUSED`（或实际的连接错误码），且没有 `q91marker`、`q91tail`。
   - 预期失败：单元测试因模块不存在而失败；镜像检查（用未修复代码构建的镜像）新用例「失败」，原因是日志含 `q91marker`。
 - GREEN: 按 Interfaces 实现两个文件。
