@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { renderMarkdown } from './index'
 
 async function renderPost(source: string) {
@@ -270,7 +270,10 @@ describe('服务端 HTML 与浏览器解析结果一致', () => {
     '<svg><desc><table><tr><td>甲</td></tr></table></desc></svg>',
     '<p><math><mtext><div>甲</div></mtext></math></p>',
     '<p>甲<math><mtext><p>乙</p></mtext></math></p>',
-  ])('Markdown 呈现：畸形嵌套 %s', async (source) => {
+    '<pre>\n\nabc<b>x</b></pre>',
+    '```\n\n\nabc\n```',
+    '```js\n\nconst a = 1\n```',
+  ])('Markdown 呈现：服务端与浏览器一致 %j', async (source) => {
     const { content } = await renderMarkdown(source)
     const client = render(<div>{content}</div>).container
     const server = document.createElement('template')
@@ -283,5 +286,53 @@ describe('服务端 HTML 与浏览器解析结果一致', () => {
   it('Markdown 呈现：重整结构不吃掉 pre 开头的空行', async () => {
     const { container } = await renderPost('<pre>\n\nabc</pre>')
     expect(container.querySelector('pre')!.textContent).toBe('\nabc')
+  })
+})
+
+describe('代码块开头的空行一行都不丢', () => {
+  /** What the page shows in the block, and what its copy button puts on the clipboard. */
+  async function shownAndCopied(source: string) {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { container } = await renderPost(source)
+    fireEvent.click(screen.getByRole('button', { name: '复制' }))
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalled())
+    return {
+      shown: container.querySelector('pre')!.textContent,
+      copied: writeText.mock.calls[0]![0] as string,
+    }
+  }
+
+  const indented = (prefix: string, block: string) =>
+    block
+      .split('\n')
+      .map((line) => `${prefix}${line}`)
+      .join('\n')
+
+  type Case = [name: string, source: string, shown: string, copied: string]
+
+  const cases = [1, 2, 3].flatMap((n): Case[] => {
+    const blank = '\n'.repeat(n)
+    // A fence with `n` empty lines and then `abc`.
+    const fence = (language: string) => `\`\`\`${language}\n${blank}abc\n\`\`\``
+    const kept = `${blank}abc\n`
+    const copy = `${blank}abc`
+    return [
+      [`围栏，有语言 ${n}`, fence('js'), kept, copy],
+      [`围栏，没语言 ${n}`, fence(''), kept, copy],
+      [`围栏，在列表里 ${n}`, `- 项\n\n${indented('  ', fence(''))}`, kept, copy],
+      [`围栏，在引用里 ${n}`, indented('> ', fence('')), kept, copy],
+      // remark reads a fence holding one empty line as it reads an empty fence: nothing to show.
+      [`围栏，只有空行 ${n}`, `\`\`\`\n${blank}\`\`\``, n === 1 ? '' : blank, '\n'.repeat(n - 1)],
+      // HTML itself drops one line break right after <pre>.
+      [`手写 pre ${n}`, `<pre>${blank}abc</pre>`, `${blank.slice(1)}abc`, `${blank.slice(1)}abc`],
+      [`手写 pre code ${n}`, `<pre><code>${blank}abc</code></pre>`, copy, copy],
+      [`手写 pre b ${n}`, `<pre><b>${blank}abc</b></pre>`, copy, copy],
+      [`手写 pre br ${n}`, `<pre><br>${blank}abc</pre>`, copy, copy],
+    ]
+  })
+
+  it.each(cases)('Markdown 呈现：%s 个空行', async (_name, source, shown, copied) => {
+    expect(await shownAndCopied(source)).toEqual({ shown, copied })
   })
 })

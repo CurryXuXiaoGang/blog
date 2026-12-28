@@ -40,17 +40,42 @@ function textOf(node: Node): string {
   return 'children' in node ? (node.children as Node[]).map(textOf).join('') : ''
 }
 
+/**
+ * The HTML parser drops the first line break that follows <pre>, even one inside a tag it
+ * feeds in between, such as <code>. Give every <pre> a line break of its own to lose.
+ */
+function spareLineBreaks(tree: Root) {
+  for (const el of elements(tree)) {
+    if (el.tagName === 'pre') el.children.unshift({ type: 'text', value: '\n' })
+  }
+}
+
+/** Before the first parse: only the <pre> made from Markdown is an element by then. */
+function guardPre() {
+  return spareLineBreaks
+}
+
 /** rehype-raw again, under its own name: unified would merge a second `use` into the first. */
 function rebuild() {
   const reparse = rehypeRaw()
   return (tree: Root, file: Parameters<typeof reparse>[1]) => {
-    // The parser swallows a line break right after <pre>; give it one to swallow.
-    for (const el of elements(tree)) {
-      const first = el.children[0]
-      if (el.tagName === 'pre' && first?.type === 'text' && first.value.startsWith('\n'))
-        first.value = `\n${first.value}`
-    }
+    spareLineBreaks(tree)
     return reparse(tree as Parameters<typeof reparse>[0], file)
+  }
+}
+
+/**
+ * React repeats a leading line break only when it is all a <pre> holds. Beside other nodes it
+ * would end up right after the tag in the server HTML, where the browser drops it.
+ */
+function wrapPreStart() {
+  return (tree: Root) => {
+    for (const el of elements(tree)) {
+      const [first, ...rest] = el.children
+      if (el.tagName !== 'pre' || first?.type !== 'text') continue
+      if (rest.length === 0 || !first.value.startsWith('\n')) continue
+      el.children[0] = { type: 'element', tagName: 'span', properties: {}, children: [first] }
+    }
   }
 }
 
@@ -139,6 +164,7 @@ const processor = unified()
     footnoteBackLabel: (index: number, rereference: number) =>
       `返回引用 ${index + 1}${rereference > 1 ? `-${rereference}` : ''}`,
   })
+  .use(guardPre)
   .use(rehypeRaw)
   .use(rehypeSanitize, schema)
   // Unwrapping math or svg can leave blocks inside <p>, which the browser rearranges and React
@@ -149,6 +175,7 @@ const processor = unified()
   .use(headingIds)
   .use(repairAnchors)
   .use(rehypeHighlight)
+  .use(wrapPreStart)
 
 function tableOfContents(tree: Root): TocItem[] {
   return elements(tree).flatMap((el): TocItem[] => {

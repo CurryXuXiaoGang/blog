@@ -353,3 +353,25 @@ test('Markdown 呈现 / GFM 元素：任务列表与正文左对齐，嵌套仍�
   expect(Math.abs((await box(item('甲'))).x - textX - 40)).toBeLessThanOrEqual(1)
   expect((await box(item('混排普通项'))).x - textX).toBeGreaterThanOrEqual(16)
 })
+
+// ─── 代码块开头的空行 ──────────────────────────────────────────────────────────
+
+test('代码高亮与复制 / 代码块开头的空行不丢，页面接管时不报错', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  await open(page, '```js\n\n\nconst a = 1\n```\n\n<pre>\n\nabc<b>x</b></pre>')
+
+  const blocks = postBody(page).locator('pre')
+  expect.soft(await blocks.nth(0).evaluate((el) => el.textContent)).toBe('\n\nconst a = 1\n')
+  expect.soft(await blocks.nth(1).evaluate((el) => el.textContent)).toBe('\nabcx')
+
+  for (const [index, text] of ['\n\nconst a = 1', '\nabcx'].entries()) {
+    await copy(page).nth(index).click()
+    await expect.soft.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text)
+  }
+  expect(errors).toEqual([])
+})
