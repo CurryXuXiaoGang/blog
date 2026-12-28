@@ -42,6 +42,22 @@ class PostSlug(TimestampMixin, Base):
     is_current: Mapped[bool]
 
 
+class PostWorkingCopy(TimestampMixin, Base):
+    """What the author is editing; publishing copies it into ``posts`` under the same id."""
+
+    __tablename__ = "post_working_copies"
+    __table_args__ = (CheckConstraint("version >= 1", name="version_positive"),)
+
+    # No foreign key to posts: a draft has no posts row yet.
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    slug: Mapped[str] = mapped_column(Text, server_default="")
+    title: Mapped[str] = mapped_column(Text, server_default="")
+    summary: Mapped[str] = mapped_column(Text, server_default="")
+    body_markdown: Mapped[str] = mapped_column(Text, server_default="")
+    version: Mapped[int] = mapped_column(server_default="1")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 # Column expressions rather than text(): SQL strings are reserved for repositories.
 Index(
     "uq_post_slugs_current_post_id",
