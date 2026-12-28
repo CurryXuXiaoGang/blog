@@ -10,3 +10,15 @@ const formatter = new Intl.DateTimeFormat('en-CA', {
 export function formatDate(iso: string): string {
   return formatter.format(new Date(iso))
 }
+
+const timeFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Shanghai',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** The same instant to the minute, as YYYY-MM-DD HH:mm. */
+export function formatDateTime(iso: string): string {
+  return `${formatDate(iso)} ${timeFormatter.format(new Date(iso))}`
+}

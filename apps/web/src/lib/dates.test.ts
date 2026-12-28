@@ -1,8 +1,18 @@
 import { describe, it, expect } from 'vitest'
-import { formatDate } from './dates'
+import { formatDate, formatDateTime } from './dates'
 
 describe('首页最新文章列表', () => {
   it('首页最新文章列表 / 日期按上海时区', () => {
     expect(formatDate('2026-12-26T17:00:00Z')).toBe('2026-12-27')
+  })
+})
+
+describe('文章管理列表', () => {
+  it.each([
+    ['2026-12-27T13:30:00Z', '2026-12-27 21:30'],
+    // Midnight in Shanghai is written 00, not 24.
+    ['2026-12-26T16:05:00Z', '2026-12-27 00:05'],
+  ])('文章管理列表 / %s 按上海时区显示到分钟', (iso, shown) => {
+    expect(formatDateTime(iso)).toBe(shown)
   })
 })

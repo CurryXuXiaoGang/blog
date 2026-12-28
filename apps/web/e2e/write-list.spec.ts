@@ -1,0 +1,115 @@
+/** The author's list of posts on /write (post-authoring), written through the authoring API. */
+import { randomUUID } from 'node:crypto'
+import { expect, test, type APIRequestContext } from '@playwright/test'
+import { signIn } from './auth'
+import { clearPosts, clearWorkingCopies } from './seed'
+
+const SITE = 'http://localhost:3100'
+const POSTS = '/api/v1/admin/posts'
+const LIST_REQUEST = '**/api/v1/admin/posts?*'
+const TIME = String.raw`\d{4}-\d{2}-\d{2}`
+
+/** Writes to the authoring API as the author. */
+async function writer(request: APIRequestContext) {
+  const token = await request.get('http://127.0.0.1:5175/e2e/token?sub=e2e-author')
+  const headers = {
+    Origin: SITE,
+    Cookie: `cx_access=${((await token.json()) as { token: string }).token}`,
+  }
+  async function send(method: 'post' | 'put', path: string, data: object) {
+    const response = await request[method](`${POSTS}${path}`, { headers, data })
+    expect(response.ok(), `${method} ${path}: ${response.status()}`).toBe(true)
+    return (await response.json()) as { id: string; version: number }
+  }
+  return {
+    create: (title: string) => send('post', '', { id: randomUUID(), title }),
+    save: (post: { id: string; version: number }, title: string, slug: string) =>
+      send('put', `/${post.id}`, {
+        version: post.version,
+        title,
+        summary: '摘要',
+        slug,
+        bodyMarkdown: '正文',
+      }),
+    act: (post: { id: string; version: number }, action: 'publish' | 'unpublish') =>
+      send('post', `/${post.id}/${action}`, { version: post.version }),
+  }
+}
+
+test.beforeEach(async ({ context }) => {
+  clearPosts()
+  clearWorkingCopies()
+  await signIn(context, 'author')
+})
+
+test.afterAll(() => {
+  clearPosts()
+  clearWorkingCopies()
+})
+
+test.describe('列表的空状态与读取失败', () => {
+  test('没有文章', async ({ page }) => {
+    await page.goto('/write')
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('写作')
+    await expect(page.getByText('还没有文章')).toBeVisible()
+    await expect(page.getByRole('link', { name: '写新文章' })).toHaveAttribute(
+      'href',
+      '/write/edit',
+    )
+  })
+
+  test('读取失败后重试', async ({ page, request }) => {
+    await (await writer(request)).create('读得出来的一篇')
+    await page.route(LIST_REQUEST, (route) => route.abort())
+    await page.goto('/write')
+
+    await expect(page.getByText('文章列表读不出来')).toBeVisible()
+    await page.unroute(LIST_REQUEST)
+    await page.getByRole('button', { name: '重试' }).click()
+
+    await expect(page.getByRole('listitem')).toContainText('读得出来的一篇')
+  })
+})
+
+test.describe('文章管理列表', () => {
+  test('三种状态', async ({ page, request }) => {
+    const api = await writer(request)
+    // Saved in this order, so listed the other way round.
+    const offline = await api.save(await api.create(''), '下线的一篇', 'e2e-offline')
+    await api.act(await api.act(offline, 'publish'), 'unpublish')
+    const live = await api.save(await api.create(''), '改过的一篇', 'e2e-changed')
+    await api.save(await api.act(live, 'publish'), '改过的一篇（新）', 'e2e-changed')
+    await api.create('')
+
+    await page.goto('/write')
+
+    const rows = page.getByRole('listitem')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toHaveText(
+      new RegExp(`无标题草稿上次保存 ${TIME} \\d{2}:\\d{2}继续写`),
+    )
+    await expect(rows.nth(1)).toHaveText(
+      new RegExp(`改过的一篇（新）已发布有未发布的修改发布于 ${TIME}编辑`),
+    )
+    await expect(rows.nth(2)).toHaveText('下线的一篇已下线读者看不到编辑')
+    await expect(rows.nth(2).getByRole('link', { name: '编辑' })).toHaveAttribute(
+      'href',
+      `/write/edit?id=${offline.id}`,
+    )
+  })
+
+  test('超过一页', async ({ page, request }) => {
+    const api = await writer(request)
+    for (let i = 1; i <= 11; i += 1) await api.create(`示例：第 ${i} 篇`)
+
+    await page.goto('/write')
+
+    await expect(page.getByRole('listitem')).toHaveCount(10)
+    await page.getByRole('link', { name: '下一页' }).click()
+
+    await expect(page.getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('listitem')).toContainText('示例：第 1 篇')
+    expect(page.url()).toBe(`${SITE}/write?page=2`)
+  })
+})
