@@ -109,17 +109,19 @@ for (const viewport of [
 test('页脚链接换行时范围不重叠', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/')
-  await page.addStyleTag({ content: 'html { font-size: 48px; }' })
-  await expect(page.locator('html')).toHaveCSS('font-size', '48px')
+  // Why: only the links grow, so that they wrap while the rest of the page keeps its size.
+  await page.addStyleTag({ content: 'footer a { font-size: 3rem; }' })
+  await expect(footerLink(page, FOOTER_NAMES[0])).toHaveCSS('font-size', '48px')
   const [terms, privacy] = await Promise.all(
     FOOTER_NAMES.map((name) => boxOf(footerLink(page, name))),
   )
   expect(privacy.y, '两个链接没有换行').not.toBe(terms.y)
   for (const name of FOOTER_NAMES) await expectTapTarget(page, footerLink(page, name))
-  const { scrollWidth, clientWidth } = await page
-    .getByRole('contentinfo')
-    .evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }))
-  expect(scrollWidth, '页脚出现横向滚动').toBeLessThanOrEqual(clientWidth)
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }))
+  expect(scrollWidth, '页面出现横向滚动').toBeLessThanOrEqual(clientWidth)
 })
 
 test('页脚外观不变', async ({ page }) => {

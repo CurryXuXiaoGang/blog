@@ -15,8 +15,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4);
-  /* Why: keeps the tap areas apart when the links wrap onto two lines. */
-  row-gap: var(--space-5);
   font-size: var(--text-sm);
 }
 
