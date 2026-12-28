@@ -494,5 +494,5 @@ owner 在**合并前**从本分支运行 `deploy/deploy.sh infra`（D20）。「
 
 - `check`、`e2e`、`sdd-check` 通过；`security` 失败：gitleaks 在 478 个提交里报 1 处，`apps/api/tests/integration/test_credential_privacy.py:78`（提交 `0c535f2`）。解开是假令牌（头部 `{"alg":"RS256","kid":"none"}`、载荷 `{}`、签名为 `sig`），不是密钥。同一作业里排在它后面的 actionlint 因此没有运行。
 - 此前各轮验证本机没装 gitleaks，没有发现。
-- Agent 自定（待协调者与 owner 认可，这是对扫描放宽一个字面量）：按仓库已有写法，在 `.gitleaks.toml` 只放行这一个完整字符串。历史里的值改测试抹不掉，改写历史需要强制推送，不采用。
+- 人确认（owner 2026-12-28，待办 79 事件 e2204）：按仓库已有写法，在 `.gitleaks.toml` 只放行这一个完整字符串。历史里的值改测试抹不掉，改写历史需要强制推送，不采用。
 - 本地用校验过的 gitleaks v8.30.1 复扫：改前 1 处，改后无；另一个只差签名的假令牌仍报 1 处。
