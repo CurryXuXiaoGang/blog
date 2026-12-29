@@ -35,7 +35,7 @@ _MB = 1024 * 1024
 _FILE_LIMIT = 5 * _MB
 _TOTAL_LIMIT = 2 * 1024**3
 _DAY_FULL = "今天已传满 50 张，明天 00:00 后恢复"
-_FULL = "删掉不用的图片，30 天后腾出空间"
+_FULL = "图片已用 1.99 GB（上限 2 GB）。删掉不用的图片，30 天后腾出空间"
 # 23:00 in Shanghai on 1 January 2030
 _NOW = datetime(2030, 1, 1, 15, 0, tzinfo=UTC)
 
@@ -404,7 +404,7 @@ async def test_上传上限__按上海自然日计数(
 @pytest.mark.parametrize(
     "deleted_at", [None, _NOW - timedelta(days=29)], ids=["在用", "删除29天仍可恢复"]
 )
-async def test_上传上限__总量满了返回409并带已用量(
+async def test_上传上限__总量满了返回409并说明已用量(
     author: httpx.AsyncClient,
     db_session: AsyncSession,
     bucket: Any,
@@ -423,7 +423,6 @@ async def test_上传上限__总量满了返回409并带已用量(
 
     _assert_problem(response, 409, "storage_full")
     assert response.json()["message"] == _FULL
-    assert response.json()["usedBytes"] == used
     assert await _count(db_session) == 2
     assert _keys(bucket) == []
 

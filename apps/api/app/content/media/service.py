@@ -33,6 +33,14 @@ def media_url(media: Media) -> str:
     return f"/media/{media.id.hex}-{media.width}x{media.height}.{media.ext}"
 
 
+def size_text(size: int) -> str:
+    """Rounded down, so that an amount under a limit never reads as the limit."""
+    if size < 1024**3:
+        return f"{size // 1024**2} MB"
+    hundredths = size * 100 // 1024**3
+    return f"{hundredths // 100}.{hundredths % 100:02d} GB"
+
+
 def _day_start(now: datetime) -> datetime:
     return now.astimezone(_ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
 
@@ -70,8 +78,9 @@ class MediaService:
             raise PayloadTooLargeError
         if usage.total_bytes + size > TOTAL_LIMIT_BYTES:
             raise ConflictError(
+                f"图片已用 {size_text(usage.total_bytes)}（上限 2 GB）。"
                 "删掉不用的图片，30 天后腾出空间",
-                extra={"code": "storage_full", "usedBytes": usage.total_bytes},
+                extra={"code": "storage_full"},
             )
 
         await self._storage.put(

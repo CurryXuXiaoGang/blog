@@ -30,7 +30,7 @@ from tests.image_samples import (
 
 MESSAGES = {
     "unsupported_type": "只支持 JPEG、PNG、WebP、GIF",
-    "animated": "不支持动画 PNG 或 WebP",
+    "animated": "会动的图片只支持 GIF",
     "too_large_dimensions": "图片尺寸超出限制",
     "corrupt": "图片文件不完整",
 }

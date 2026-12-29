@@ -427,10 +427,6 @@ export type ProblemDetails = {
      * Type
      */
     type: string;
-    /**
-     * Usedbytes
-     */
-    usedBytes?: number | null;
 };
 
 /**

@@ -70,7 +70,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Files: Create `apps/api/app/core/images.py`、`apps/api/tests/unit/test_images.py`、`apps/api/tests/image_samples.py`（用字节构造样本，不提交真实照片）
 - Interfaces:
   - `@dataclass(frozen=True) class CleanImage: ext: Literal["jpg", "png", "webp", "gif"]; width: int; height: int; data: bytes`
-  - `clean_image(data: bytes) -> CleanImage`，拒绝时抛 `ValidationFailed([...])`，`field="file"`，code 与消息：`unsupported_type`「只支持 JPEG、PNG、WebP、GIF」、`animated`「不支持动画 PNG 或 WebP」、`too_large_dimensions`「图片尺寸超出限制」、`corrupt`「图片文件不完整」
+  - `clean_image(data: bytes) -> CleanImage`，拒绝时抛 `ValidationFailed([...])`，`field="file"`，code 与消息：`unsupported_type`「只支持 JPEG、PNG、WebP、GIF」、`animated`「会动的图片只支持 GIF」、`too_large_dimensions`「图片尺寸超出限制」、`corrupt`「图片文件不完整」
   - `image_samples.py`：`jpeg(w, h, *, exif_gps=False, comment=False, trailing=b"")`、`png(w, h, *, text=False, exif=False, animated=False)`、`webp(w, h, *, exif=False, animated=False)`、`gif(w, h, *, frames=1, comment=False) -> bytes`
 - RED: `test_可接受的图片_各类型读出宽高`、`test_可接受的图片_拒绝SVG文本动画与超尺寸`（含宽 1601 的 PNG、4097 的 GIF、800 万像素超 1）、`test_去掉附带信息_输出不含EXIF文本块注释和尾部数据`、`test_去掉附带信息_动图仍是3帧并循环`、`test_截断的文件_报corrupt而不是500`（逐个前缀长度喂入，只允许 `ValidationFailed` 或成功）
 - GREEN: 白名单保留，其余丢弃；文件结束标记之后的字节丢弃。JPEG：APP0、APP2(ICC_PROFILE)、APP14、DQT、DHT、SOFn、DRI、SOS 与扫描数据。PNG：IHDR、PLTE、IDAT、IEND、tRNS、gAMA、cHRM、sRGB、iCCP、sBIT、pHYs、bKGD；见 acTL 即 `animated`。WebP：VP8、VP8L、VP8X、ALPH、ICCP，清 VP8X 的 EXIF、XMP 标志并重写 RIFF 长度；见 ANIM、ANMF 即 `animated`。GIF：图像块、图形控制扩展、NETSCAPE2.0 循环扩展

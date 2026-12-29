@@ -690,18 +690,6 @@
           "type": {
             "title": "Type",
             "type": "string"
-          },
-          "usedBytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Usedbytes"
           }
         },
         "required": [

@@ -44,7 +44,6 @@ class ProblemDetails(CamelModel):
     code: str | None = None
     errors: list[FieldError] | None = None
     current: CurrentVersion | None = None
-    used_bytes: int | None = None
 
 
 def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
