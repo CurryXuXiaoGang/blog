@@ -207,9 +207,28 @@ describe('正文图片', () => {
     others.forEach((src, i) => expect(attributes(`图${i}`)).toEqual([src, null, null, 'lazy']))
   })
 
-  it('作者自己写了宽或高的，照他写的', async () => {
-    await renderPost(`<img src="${local}" width="200" alt="甲">`)
-    expect(attributes('甲')).toEqual([local, '200', null, 'lazy'])
+  it('作者只写了宽或高的，另一边按地址里的比例补上', async () => {
+    await renderPost(
+      `<img src="${local}" width="200" alt="甲">\n\n<img src="${local}" height="90" alt="乙">\n\n` +
+        `<img src="/media/${HEX}-1600x1067.jpg" width="200" alt="丙">`,
+    )
+    expect(attributes('甲')).toEqual([local, '200', '150', 'lazy'])
+    expect(attributes('乙')).toEqual([local, '120', '90', 'lazy'])
+    // Not rounded: the room kept is the room the image takes once it is here.
+    expect(attributes('丙')).toEqual([`/media/${HEX}-1600x1067.jpg`, '200', '133.375', 'lazy'])
+  })
+
+  it('作者宽高都写了、写的不是像素数、或是外部图片的，照他写的', async () => {
+    const other = 'https://example.com/a.png'
+    await renderPost(
+      `<img src="${local}" width="200" height="200" alt="甲">\n\n` +
+        `<img src="${local}" width="50%" alt="乙">\n\n<img src="${other}" width="200" alt="丙">\n\n` +
+        `<img src="${local}" width="" alt="丁">`,
+    )
+    expect(attributes('甲')).toEqual([local, '200', '200', 'lazy'])
+    expect(attributes('乙')).toEqual([local, '50%', null, 'lazy'])
+    expect(attributes('丙')).toEqual([other, '200', null, 'lazy'])
+    expect(attributes('丁')[2]).toBeNull()
   })
 
   it('imageSrc 换掉图片地址，宽高仍按原地址', async () => {

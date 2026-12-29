@@ -97,12 +97,20 @@ function demoteHeadings() {
 /** The address of an uploaded image says how large it is (design D2). */
 const SITE_IMAGE = /^\/media\/[0-9a-f]{32}-(\d+)x(\d+)\.(jpg|png|webp|gif)$/
 
-/** So that the page keeps room for the image before it is here. A size the author gave stays. */
+/**
+ * So that the page keeps room for the image before it is here. A size the author gave stays; with
+ * only one side given, in pixels, the other follows the ratio in the address.
+ */
 function reserveRoom(img: Element) {
   const size = SITE_IMAGE.exec(String(img.properties.src))
+  if (!size) return
+  const [w, h] = [Number(size[1]), Number(size[2])]
   const { width, height } = img.properties
-  if (size && width === undefined && height === undefined)
-    Object.assign(img.properties, { width: Number(size[1]), height: Number(size[2]) })
+  const pixels = (value: unknown) => /^\d+$/.test(String(value))
+  if (width === undefined && height === undefined)
+    Object.assign(img.properties, { width: w, height: h })
+  else if (height === undefined && pixels(width)) img.properties.height = (Number(width) * h) / w
+  else if (width === undefined && pixels(height)) img.properties.width = (Number(height) * w) / h
 }
 
 /** Lazy, sized images, names for task list checkboxes, and decoded footnote ids. */
