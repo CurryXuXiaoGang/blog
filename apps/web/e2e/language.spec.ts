@@ -77,6 +77,7 @@ test('语言按钮 / 切到英文再切回', async ({ page }) => {
 
 test('选择只保留到浏览器关闭 / 换页、刷新与新标签页', async ({ page, context }) => {
   await page.goto('/')
+  await page.waitForLoadState('networkidle')
   await languageButton(page, 'English').click()
   await expectEnglish(page)
 
@@ -108,6 +109,7 @@ test('回到旧页面时跟上选择 / 后退回来', async ({ page }) => {
   await expectChinese(page)
   await page.getByRole('link', { name: '长文样例' }).click()
   await expect(page).toHaveURL('/posts/long/')
+  await page.waitForLoadState('networkidle')
   await languageButton(page, 'English').click()
   await expectEnglish(page)
 
@@ -122,10 +124,34 @@ test('回到旧页面时跟上选择 / 另一个标签页', async ({ page, conte
   await other.goto('/')
   await expectChinese(other)
 
+  await page.waitForLoadState('networkidle')
   await languageButton(page, 'English').click()
   await expectEnglish(page)
   await other.reload()
   await expectEnglish(other)
+})
+
+test('语言按钮 / 浏览器禁用 Cookie', async ({ page, context }) => {
+  // Writing a cookie does nothing and raises nothing, as in a browser that blocks the site's cookies.
+  await page.addInitScript(() => {
+    const { get } = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie')!
+    Object.defineProperty(document, 'cookie', { get, set: () => {} })
+  })
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await languageButton(page, 'English').click()
+  await expectEnglish(page)
+  expect(await context.cookies()).toEqual([])
+
+  await page.reload({ waitUntil: 'networkidle' })
+  await expectChinese(page)
+  expect(errors).toEqual([])
 })
 
 test.describe('浏览器语言为 en-US', () => {
@@ -141,6 +167,7 @@ test.describe('浏览器语言为 en-US', () => {
 
   test('界面语言的决定 / 点过的优先', async ({ page }) => {
     await page.goto('/')
+    await page.waitForLoadState('networkidle')
     await languageButton(page, '中文').click()
     await expectChinese(page)
     await page.goto('/posts/long/')
@@ -236,7 +263,8 @@ test.describe('写作页面固定中文', () => {
 test.describe('首屏与浏览器一致', () => {
   test.use({ locale: 'en-US' })
 
-  // A page drawn in the browser in another language than the server's reports an error here.
+  // Text the browser draws in another language than the server's reports a hydration error here.
+  // A difference in attributes only, such as an accessible name, is not reported.
   for (const [path, heading] of [
     ['/', 'Blog'],
     ['/posts/long/', '长文样例'],

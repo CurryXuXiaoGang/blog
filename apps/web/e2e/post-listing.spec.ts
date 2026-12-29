@@ -220,6 +220,7 @@ test.describe('首页的浏览器标签标题 / 英文界面', () => {
     for (const path of ['/', '/?page=2']) {
       await page.goto(path)
       await expect(page, path).toHaveTitle(EN_TAB)
+      await page.waitForLoadState('networkidle')
       await toChinese(page).click()
       await expect(page, path).toHaveTitle(HOME_TAB)
       await toEnglish(page).click()
@@ -263,9 +264,20 @@ test.describe('首页的浏览器标签标题 / 英文界面', () => {
     seedPosts(numbered(11))
     await page.goto('/?page=999')
     await expect(page).toHaveTitle('curryxu')
+    await page.waitForLoadState('networkidle')
     await toChinese(page).click()
     await expect(page).toHaveTitle('curryxu')
   })
+})
+
+test('搜索引擎看到的语言 / 地址不随语言变化', async ({ page }) => {
+  seedPosts(numbered(11))
+  await page.goto('/?page=2')
+  await page.waitForLoadState('networkidle')
+  await page.getByRole('button', { name: 'English', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 2, name: 'Latest posts' })).toBeVisible()
+  await expect(page).toHaveURL('/?page=2')
+  await expect(page.locator('link[hreflang]')).toHaveCount(0)
 })
 
 // ─── 首页版式 ──────────────────────────────────────────────────────────────────

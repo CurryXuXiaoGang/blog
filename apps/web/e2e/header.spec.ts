@@ -92,6 +92,7 @@ test.describe(() => {
   test('页眉导航入口与主页一致 / 用键盘打开「博客」后焦点留在原处', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/posts/a/')
+    await page.waitForLoadState('networkidle')
     const blog = nav(page).getByRole('link', { name: '博客' })
     await blog.focus()
     await page.keyboard.press('Enter')
@@ -224,6 +225,7 @@ test.describe('手机页眉的菜单', () => {
   test('用键盘打开「博客」后，下一次 Tab 不回到页面开头', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/posts/a/')
+    await page.waitForLoadState('networkidle')
     await menuButton(page).focus()
     await page.keyboard.press('Enter')
     await page.keyboard.press('Tab')
