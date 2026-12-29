@@ -95,8 +95,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `export function parseRecord(value: string | undefined): { lang: Lang; from: 'here' } | { lang: Lang; from: 'account' } | { lang: Lang; from: 'unsaved'; was: Lang | 'none' } | null`
   - `export function settle(record: ReturnType<typeof parseRecord>, account: Account): { record: string | null; lang: Lang | null }`（`lang` 为 `null` 表示用浏览器语言）
   - `pickLang` 与 `POST /ui-language` 认上述全部值；`{"value": null}` 回 204 与 `Max-Age=0`；`remember(value: string | null)`
-  - `useI18n()` 增加 `follow(account: Account): void`；`setLang(lang)` 记 `lang`，已登录时记 `lang.unsaved.<账号值>` 并返回需要保存；`saved(lang)` 把记录改为 `lang.account`
-- [ ] RED：`settle` 逐行断言：已登录且账号 `en`：记录空、`zh`、`zh.account` 都得 `en.account`/`en`；`en.unsaved.zh` 遇账号 `zh` 保持不变/`en`，遇账号 `en` 得 `en.account`；`en.unsaved.none` 遇账号 `null` 保持，遇 `zh` 得 `zh.account`。已登录账号 `null`：`en` 保持，`en.account` 与别人的 `en.unsaved.zh` 删除/浏览器语言。未登录：`en` 保持，带后缀的删除。路由与 `pickLang` 用例覆盖后缀值、`fr.account`（400 / 忽略）与删除。Provider：`follow` 换字不重载；本页点过后 `follow` 不改语言；`/write` 下记录照写、显示中文。
+  - `useI18n()` 增加 `follow(account: Account): void`；`setLang(lang)` 记 `lang`，已登录时记 `lang.unsaved.<账号值>` 并返回需要保存；`saved(lang)` 把记录改为 `lang.account`；本页点过而登录状态当时未知的，`follow` 收到已登录时先把记录写成 `lang.unsaved.<账号值>` 并触发一次保存（不走 `settle`），收到未登录时记录保持不带后缀
+- [ ] RED：`settle` 逐行断言：已登录且账号 `en`：记录空、`zh`、`zh.account` 都得 `en.account`/`en`；`en.unsaved.zh` 遇账号 `zh` 保持不变/`en`，遇账号 `en` 得 `en.account`；`en.unsaved.none` 遇账号 `null` 保持，遇 `zh` 得 `zh.account`。已登录账号 `null`：`en` 保持，`en.account` 与别人的 `en.unsaved.zh` 删除/浏览器语言。未登录：`en` 保持，带后缀的删除。路由与 `pickLang` 用例覆盖后缀值、`fr.account`（400 / 忽略）与删除。Provider：`follow` 换字不重载；本页点过后 `follow` 不改语言；`/write` 下记录照写、显示中文；答复前点 `en`、答复账号 `zh` 时记录为 `en.unsaved.zh` 且触发保存。
 - [ ] GREEN：按上述实现；问不到时调用方不调 `follow`。
 - [ ] Verify：上述单元与 `make typecheck` 通过。提交 `feat: let the account language lead and remember where it came from`。
 
