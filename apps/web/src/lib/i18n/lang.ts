@@ -9,7 +9,7 @@ function preferred(acceptLanguage: string): string {
   let bestWeight = 0
   for (const item of acceptLanguage.split(',')) {
     const [tag, ...params] = item.split(';').map((part) => part.trim())
-    const q = params.find((param) => param.startsWith('q='))
+    const q = params.find((param) => param.toLowerCase().startsWith('q='))
     const weight = q ? Number(q.slice(2)) : 1
     if (weight > bestWeight) [best, bestWeight] = [tag, weight]
   }

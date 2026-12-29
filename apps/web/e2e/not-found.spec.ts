@@ -2,7 +2,8 @@
  * e2e tests for the 404 page (site-shell / 不存在的地址显示中文说明页).
  */
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
+import { clearPosts, seedPosts } from './seed'
 
 test('不存在的地址显示中文说明页 / 打开不存在的地址', async ({ page }) => {
   const response = await page.goto('/no-such-page')
@@ -64,33 +65,124 @@ test.describe('英文界面的 404', () => {
 })
 
 // Why: an address that differs from the home page only in its query keeps Next's not-found page.
-for (const { locale, blog, home, heading, title } of [
-  { locale: 'zh-CN', blog: '博客', home: '回到博客首页', heading: '博客', title: '博客 · curryxu' },
+for (const { locale, blog, menu, home, title } of [
+  { locale: 'zh-CN', blog: '博客', menu: '菜单', home: '回到博客首页', title: '博客 · curryxu' },
   {
     locale: 'en-US',
     blog: 'Blog',
+    menu: 'Menu',
     home: 'Back to the blog home',
-    heading: 'Blog',
     title: 'Blog · curryxu',
   },
 ]) {
-  test.describe(`页眉导航入口与主页一致 / 在打不开的分页地址点「${blog}」`, () => {
+  test.describe(`不存在的地址显示中文说明页 / 从说明页回到首页 — ${locale}`, () => {
     test.use({ locale })
 
-    for (const [area, name] of [
-      ['banner', blog],
-      ['main', home],
-    ] as const) {
-      test(`页面上的「${name}」打开博客首页`, async ({ page }) => {
-        await page.goto('/?page=99', { waitUntil: 'networkidle' })
-        await expect(page.locator('h1')).not.toHaveText(heading)
+    test.beforeEach(() => {
+      clearPosts()
+      seedPosts([{ slug: 'first', title: '第一篇', publishedAt: '2026-01-01T00:00:00Z' }])
+    })
+    test.afterEach(() => clearPosts())
 
-        await page.getByRole(area).getByRole('link', { name, exact: true }).click()
+    const WAYS = [
+      {
+        way: `电脑页眉的「${blog}」`,
+        width: 1280,
+        click: (page: Page) =>
+          page.getByRole('banner').getByRole('link', { name: blog, exact: true }).click(),
+      },
+      {
+        way: `手机菜单的「${blog}」`,
+        width: 375,
+        click: async (page: Page) => {
+          await page.getByRole('button', { name: menu, exact: true }).click()
+          await page.getByRole('banner').getByRole('link', { name: blog, exact: true }).click()
+        },
+      },
+      {
+        way: `正文的「${home}」`,
+        width: 1280,
+        click: (page: Page) =>
+          page.getByRole('main').getByRole('link', { name: home, exact: true }).click(),
+      },
+    ]
 
-        await expect(page).toHaveURL('/')
-        await expect(page.locator('h1')).toHaveText(heading)
-        await expect(page).toHaveTitle(title)
-      })
+    for (const address of ['/?page=99', '/?page=abc', '/no-such-page']) {
+      for (const { way, width, click } of WAYS) {
+        test(`在 ${address} 点${way}`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 800 })
+          await page.goto(address, { waitUntil: 'networkidle' })
+          await expect(page.getByRole('link', { name: '第一篇' })).toHaveCount(0)
+
+          await click(page)
+
+          await expect(page).toHaveURL('/')
+          await expect(page.getByRole('link', { name: '第一篇' })).toBeVisible()
+          await expect(page.locator('h1')).toHaveText(blog)
+          await expect(page).toHaveTitle(title)
+        })
+      }
     }
   })
 }
+
+test.describe('不存在的地址显示中文说明页 / 从说明页回到首页不反复重载', () => {
+  test.beforeEach(() => {
+    clearPosts()
+    seedPosts([{ slug: 'first', title: '第一篇', publishedAt: '2026-01-01T00:00:00Z' }])
+  })
+  test.afterEach(() => clearPosts())
+
+  /** Every document the tab loads from now on; a second of quiet rules out a reload loop. */
+  function countLoads(page: Page): () => Promise<number> {
+    let loads = 0
+    page.on('load', () => (loads += 1))
+    return async () => {
+      await page.waitForTimeout(1000)
+      return loads
+    }
+  }
+
+  const heading = (page: Page) => page.locator('h1')
+
+  test('换到另一个打不开的分页地址只重载一次，后退和前进各一次', async ({ page }) => {
+    await page.goto('/?page=99', { waitUntil: 'networkidle' })
+    const loads = countLoads(page)
+
+    // No link leads there; pushState tells Next's router about the new address as a link would.
+    await page.evaluate(() => history.pushState(null, '', '/?page=98'))
+    expect(await loads()).toBe(1)
+    await expect(page).toHaveURL('/?page=98')
+    await expect(heading(page)).toHaveText('页面不存在')
+
+    await page.goBack()
+    await expect(page).toHaveURL('/?page=99')
+    await expect(heading(page)).toHaveText('页面不存在')
+    expect(await loads()).toBe(2)
+
+    await page.goForward()
+    await expect(page).toHaveURL('/?page=98')
+    await expect(heading(page)).toHaveText('页面不存在')
+    expect(await loads()).toBe(3)
+  })
+
+  test('点「博客」回到首页后，后退和前进都显示对应的页面', async ({ page }) => {
+    await page.goto('/?page=99', { waitUntil: 'networkidle' })
+    const loads = countLoads(page)
+
+    await page.getByRole('banner').getByRole('link', { name: '博客', exact: true }).click()
+    await expect(page.getByRole('link', { name: '第一篇' })).toBeVisible()
+    expect(await loads()).toBe(1)
+
+    await page.goBack()
+    await expect(page).toHaveURL('/?page=99')
+    await expect(heading(page)).toHaveText('页面不存在')
+    // The browser still counts both addresses as one document, so going back loads nothing.
+    expect(await loads()).toBe(1)
+
+    await page.goForward()
+    await expect(page).toHaveURL('/')
+    await expect(page.getByRole('link', { name: '第一篇' })).toBeVisible()
+    expect(await loads()).toBe(2)
+  })
+})

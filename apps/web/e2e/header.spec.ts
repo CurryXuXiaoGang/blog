@@ -85,7 +85,12 @@ test.describe(() => {
       )
     const account = (await accountLink(page).boundingBox())!
     const language = (await languageButton(page).boundingBox())!
-    expect(language.x, '语言按钮在「账号」右侧').toBeGreaterThanOrEqual(account.x + account.width)
+    // Next to each other: the button's own margin and the row's gap, 16 + 12 at this width.
+    const between = language.x - (account.x + account.width)
+    expect(
+      Math.abs(between - 28),
+      `语言按钮紧挨着「账号」，实际相隔 ${between}`,
+    ).toBeLessThanOrEqual(1)
     expect(Math.abs(language.x + language.width - contentRight)).toBeLessThanOrEqual(1)
   })
 
