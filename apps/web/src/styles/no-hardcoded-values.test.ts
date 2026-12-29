@@ -125,6 +125,7 @@ function collectVarReferences(css: string): string[] {
  * rule ① by being called something else. A new entry needs the design baseline to allow it.
  */
 const NO_UNDERLINE = [
+  'components/SiteHeader.module.css .dropdownLink',
   'components/SiteHeader.module.css .navLink',
   'components/SiteHeader.module.css .siteName',
   // Links styled as buttons on the writing pages, with a border or background instead.

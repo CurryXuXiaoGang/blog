@@ -20,6 +20,7 @@ describe('SiteHeader', () => {
       ['博客', '/'],
       ['我的秘书', 'https://mysecretary.curryxu.com'],
       ['每日 AI 新闻', 'https://curryxu.com/news'],
+      ['我的秘书用说话就能管日程的 AI 秘书', 'https://curryxu.com/download'],
       ['账号', 'https://curryxu.com/account'],
     ])
     for (const link of links) expect(link).not.toHaveAttribute('target')

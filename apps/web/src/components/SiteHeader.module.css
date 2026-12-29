@@ -43,6 +43,10 @@
   text-decoration: none;
 }
 
+.nav {
+  display: block;
+}
+
 .navList {
   list-style: none;
   margin: 0;
@@ -53,6 +57,13 @@
 }
 
 .navLink {
+  /* Why: 「下载」 is a button that looks like the links beside it. */
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  gap: var(--space-2);
   color: var(--fg-2);
   font-size: var(--text-sm);
   text-decoration: none;
@@ -73,4 +84,54 @@
 
 .navLink:hover {
   color: var(--fg);
+}
+
+.group {
+  position: relative;
+}
+
+.chevron {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: translateY(-25%) rotate(45deg);
+}
+
+.dropdown {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  right: 0;
+  width: calc(var(--space-12) * 6);
+  margin: 0;
+  padding: var(--space-2);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  list-style: none;
+}
+
+.dropdownLink {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.dropdownLink:hover,
+.dropdownLink:focus-visible {
+  background-color: var(--surface-warm);
+  text-decoration: underline;
+}
+
+.itemLabel {
+  font-weight: 600;
+}
+
+.itemDescription {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
