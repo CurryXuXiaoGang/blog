@@ -144,6 +144,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `write-images.spec.ts`：多选两张后继续打字，自动保存内容与输入框一致；断网失败后重试，图片总数 1；插入后发布，读者页可见；离开页面有提示
 - GREEN: 插入走 `setRangeText` 后 `dispatchEvent(new Event('input', { bubbles: true }))`。文件框 `accept={ACCEPT} multiple`，按钮文字「插入图片」，拖入与粘贴监听挂在正文框上。离开提示改现有那一处：`installLeaveGuard(() => opened.state.dirty || pendingUploads.current())`，不另装第二个守卫。冲突后调现有 `heading.rescue()`。错误文案：网络「没传上去」，429、409、413 与校验错误用接口返回的中文
 - Verify: `pnpm --dir apps/web exec vitest run src/features/post-authoring` 与 `make e2e E2E_ARGS="e2e/write-images.spec.ts e2e/image-processing.spec.ts"` → 全过
+- 实施中由协调者定（2026-12-29），以 design D40、D41 为准：插入前后各一个空行，`insertImage` 返回插入结果或 `null`（放不下时），`removeImage` 连带收掉多出来的空行；拖到正文框外给提示
 - 实施中由协调者定（2026-12-29），以 design D34 为准：按钮与状态在正文标签和正文框之间（`Field.tsx` 加 `tools`，新增 `KeepInPlace.tsx`）；「语法已被手动删掉时不重插」扩展为收起、回来再显示；「从正文删掉」与描述框作用于每一处
 
 ### Task 9: 阅读页宽高、预览与可点区域
