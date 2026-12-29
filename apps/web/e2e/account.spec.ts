@@ -390,6 +390,40 @@ test('点过的语言记到账号 / 进后退缓存时还没发出的保存不�
   await expect.poll(() => record(context)).toBe('en.account')
 })
 
+// A known gap, pinned as it is (design, Risks): the second save waits behind the first and dies
+// with the page, and the next page reads the account before the first one has taken effect.
+test('点过的语言记到账号 / 很快点两次就离开且保存慢时，最后一次点击丢掉', async ({
+  page,
+  context,
+}) => {
+  await signIn(context, 'author')
+  await setAccount({ language: 'zh' })
+  const held: string[] = []
+  // The first save is on its way and has not reached the account yet.
+  await context.route(SAVE, (route) => {
+    held.push(route.request().postData() ?? '')
+  })
+  await open(page)
+
+  await languageButton(page, 'English').click()
+  await expect.poll(() => held).toHaveLength(1)
+  await languageButton(page, '中文').click()
+  expect(await record(context)).toBe('zh.unsaved')
+  await page.getByRole('link', { name: '账号样例' }).click()
+  await expect(page).toHaveURL('/posts/a/')
+
+  // The account still says zh, which looks as if the last click had been saved (design D19).
+  await expect.poll(() => record(context)).toBe('zh.account')
+  expect(held).toEqual(['{"language":"en"}'])
+
+  // The first save takes effect now; the second never went out.
+  await setAccount({ language: 'en' })
+  await open(page)
+  await expectLanguage(page, 'en')
+  expect(await record(context)).toBe('en.account')
+  expect(await accountLanguage(context)).toBe('en')
+})
+
 test('退出登录后忘掉账号语言 / 退出后下一个人', async ({ page, context }) => {
   await putRecord(context, 'en.account')
 
