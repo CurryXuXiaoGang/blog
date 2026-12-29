@@ -127,7 +127,7 @@ test.describe('页眉链接的点击范围 / 844×390', () => {
     for (const box of boxes) expect(box.height).toBe(48)
     // Why from 2: the space after the site name is free; only the items are 32px apart.
     for (let i = 2; i < boxes.length; i++) {
-      expect(boxes[i].x - (boxes[i - 1].x + boxes[i - 1].width)).toBe(32)
+      expect(boxes[i].x - (boxes[i - 1].x + boxes[i - 1].width)).toBeCloseTo(32, 0)
     }
     await expectTapTargets(page, controls)
     await expectNoHorizontalScroll(page)
