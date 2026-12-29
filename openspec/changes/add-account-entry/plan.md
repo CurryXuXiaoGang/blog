@@ -53,7 +53,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] `openspec validate add-account-entry --strict` 不再有「Archive would refuse」提示；主规格里本 change 的 MODIFIED 原文与 delta 的差异只有账号相关句子。
   - [ ] `curl -si -H 'Origin: https://blog.curryxu.com' https://curryxu.com/api/auth/signed-in`：状态 200，`Access-Control-Allow-Origin: https://blog.curryxu.com`，`Access-Control-Allow-Credentials: true`，`Cache-Control: no-store`，没有 `Set-Cookie`，正文 `{"signedIn":false,"language":null}`；字段名与 curryxu 仓库 `docs/contracts/login.md`（只读）一致。
   - [ ] `curl -si -X OPTIONS -H 'Origin: https://blog.curryxu.com' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' https://curryxu.com/api/auth/language` 放行该来源、带凭证与 `Content-Type`。
-  - [ ] `curl -s https://curryxu.com/api/legal/privacy` 的 `html` 版本 ≥ V3.4，含 `blog_lang`、`unsaved`、「关掉浏览器」、「是否已登录」、「保存到您的账号」和 `cx_refresh` 行的新写法（change design.md「浏览器里存什么与隐私政策」）。
+  - [ ] `curl -s https://curryxu.com/api/legal/privacy` 的 正文含「V3.4」、 `blog_lang`、`unsaved`、「关掉浏览器」、「是否已登录」、「保存到您的账号」和 `cx_refresh` 行的新写法（change design.md「浏览器里存什么与隐私政策」）。
   - [ ] `add-image-upload` 是否已合入；合入了就看它新增的端到端用例里有没有按「账号」查找的。
   - [ ] `git diff --quiet af21331 HEAD -- docs/baseline docs/sdd/sdd-standard.md`；有变化则列出（前置 change 的基线改动属预期）。
 

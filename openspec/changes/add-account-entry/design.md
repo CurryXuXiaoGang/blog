@@ -22,6 +22,15 @@ owner 2026-12-29（e2653「可以，就这样」，回答 e2651）：没登录�
 - 我的秘书（mysecretary main，只读）让本机点过的优先于账号，登录时把本机选择写回账号；博客按 owner「以账号为准」和登录服务的约定不这样做。
 - `deploy/smoke.sh` 要求首页 HTML 里有 `href="https://curryxu.com/account"`。
 
+实施前核对（2026-12-29，代码已合入 `add-english-ui` 与 `update-site-nav`），与规划时不同的地方：
+
+- 登录服务两个接口与隐私政策 V3.4 已于 2026-12-29 22:11 上线。约定以 curryxu 仓库 main 的 `docs/contracts/login.md` 第 7 版为准：signed-in 不按 IP 限流、不记日志；保存语言的接口放行博客，401 会清掉两个登录 Cookie，403 也带跨域头；**博客保存成功后不续期**；访问令牌多带 `language`、`language_rev`，博客后端不看。
+- 站内换页不再重新挂载导航，菜单与下拉改为路径变化时收起。
+- `DocumentTitle` 已经会监看标题并改回页面语言。
+- 「页面不存在」页在查询串变化时整页重载。
+- 导航条目的标识是文字表的键（账号项为 `account`）。
+- `lib/login.ts` 已有 `loginUrl(authUrl, currentUrl)`，「登录」的地址用它。
+
 ## Goals / Non-Goals
 
 **Goals:** 页眉按登录状态显示「登录」或「账号」；账号语言生效且同一次浏览器会话里第二页起不闪，已登录时点的语言记进账号；登录服务慢或不通时阅读不受影响；「是否已登录」不离开打开着的页面。
@@ -33,7 +42,7 @@ owner 2026-12-29（e2653「可以，就这样」，回答 e2651）：没登录�
 - **D1 按登录状态显示「登录」或「账号」** —— 备选：固定「账号」 —— owner：「账号也可以变成登录啊」 —— 人确认（e2585） —— 依据 arch.md §7。
 - **D2 由浏览器直接问登录服务，博客服务器不参与** —— 备选：博客服务器代问 —— `cx_refresh` 到不了博客服务器 —— Agent 自定（照与登录服务的约定） —— 依据 arch.md §7、prod.md §4 BR-10。
 - **D3 请求放在 `lib/account/`，用原生 `fetch`** —— 备选：走生成的接口客户端 —— 它不在博客的 OpenAPI 里，生成不出来 —— Agent 自定 —— 依据 arch.md §3、§4。`credentials: 'include'`、`cache: 'no-store'`、不加请求头；10 秒后放弃（`AbortSignal.timeout`），免得请求一直挂着；失败、非 200、形状不对都当作「问不到」。
-- **D4 状态放在外层版式的 `AccountEntryProvider` 里，页眉只读它** —— 备选：放在导航组件里 —— `SiteNav` 换页即重挂，会重复询问并闪一次空白 —— Agent 自定 —— 依据 arch.md §4。没有 Provider 时按「答复之前」渲染，现有组件测试不受影响。
+- **D4 状态放在外层版式的 `AccountEntryProvider` 里，页眉只读它** —— 备选：放在导航组件里 —— 「是否已登录」还要给语言上下文用，宽屏与手机菜单两处共用一次询问 —— Agent 自定 —— 依据 arch.md §4。没有 Provider 时按「答复之前」渲染，现有组件测试不受影响。
 - **D5 查到前占位不可见，1 秒后显示「登录」，晚到的答复仍生效** —— 备选：先显示「账号」 —— 主页做法，且约定写明超过 1 秒或失败显示「登录」 —— Agent 自定 —— 依据 design.md §6。两个词叠在同一格占位。1 秒从请求发出算起。
 - **D6 服务器画的初始内容是「账号」链接加隐藏样式，关闭脚本时样式不生效** —— 备选：服务器不画这一项 —— 关闭脚本时仍有入口，部署冒烟也照旧通过 —— Agent 自定；关闭脚本时写「账号」为人确认（e2653） —— 依据 design.md §8。用 `.pending { visibility: hidden }` 加 `@media (scripting: none)` 复原。
 - **D7 「登录」的 `next` 取浏览器当前完整网址** —— 备选：服务器按请求拼 —— 只有浏览器知道完整网址 —— Agent 自定 —— 依据 design.md §6。路径变化时更新，指针按下与获得焦点时再取一次（站内换页可能只变查询参数）。
@@ -51,10 +60,11 @@ owner 2026-12-29（e2653「可以，就这样」，回答 e2651）：没登录�
 
   没有记录时：账号选过语言就记 `.account`，否则不记。表只管页面载入前就有的值，本页刚点的按 D10e。
   `.unsaved` 在账号语言于别处改过后仍然生效，到关掉浏览器或退出为止；会话期很短，不再记当时的账号语言。
-- **D10b 保存用 `POST {AUTH_SERVICE_URL}/api/auth/language`**：`credentials: 'include'`、只加 `Content-Type: application/json`、正文 `{"language"}`，10 秒超时，请求放 `lib/account/`，多次点击按先后排队。备选：失败时提示 —— 阅读页面不为此打扰 —— Agent 自定（照约定：403 不提示） —— 依据 design.md §6。
+- **D10b 保存用 `POST {AUTH_SERVICE_URL}/api/auth/language`**：`credentials: 'include'`、只加 `Content-Type: application/json`、正文 `{"language"}`，10 秒超时，请求放 `lib/account/`，多次点击按先后排队；保存成功后不续期（约定第 7 版）。备选：失败时提示 —— 阅读页面不为此打扰 —— Agent 自定（照约定：403 不提示） —— 依据 design.md §6。
 - **D10e 本页刚点的盖过后到的答复** —— 登录时点按钮：马上换，先记 `x.unsaved` 再存账号，成功且记录仍是 `x.unsaved` 时改为 `x.account`（页面中途离开也不丢这次选择）。答复之前点的：记 `x`；答复为已登录时照上面补存最后一次，不套用 D10a 的表；未登录时保持 `x`。后退缓存恢复算重新开始：先按当前 Cookie，再按新答复 —— Agent 自定 —— 依据 design.md §6。
 - **D11 只在整页载入和后退缓存恢复时问** —— 备选：标签页重新可见时再问 —— 主页也不这样做 —— Agent 自定，人确认（e2653：别的标签页登录或退出后本页刷新才变） —— 依据 design.md §6。
 - **D12 端到端用现有假登录服务加一个接口** —— 备选：在浏览器里拦截 —— 要证明 Cookie 与跨域头确实可用 —— Agent 自定 —— 依据 arch.md §2。`cx_refresh` 为 `author`、`no-mfa`、`stranger`、`stale` 算已登录；账号语言与延迟由只给测试用的 `/e2e/` 地址设置。
+- **D14 归档按场景名核对，两个旧场景名保留、内容改写** —— site-shell「已登录时名称不变」、site-language「没点过就不记」；另把 `add-english-ui` 新增的场景「在打不开的分页地址点「博客」」照录进 delta —— 备选：删掉或改名（归档会拒绝丢场景）—— Agent 自定 —— 依据 sdd-standard。
 - **D13 同一分支改基线** —— arch.md §7「账号」加一句：公开页面由读者的浏览器向登录服务询问是否已登录与界面语言，博客服务器不调用登录服务、不保存；账号语言经 Cookie `blog_lang` 让博客服务器看到；本偏离 owner 2026-12-29 批准（e2653）；prod.md §3 `integration-curryxu` 的说明同步 —— 备选：只记偏离 —— 这两行与新行为直接冲突 —— Agent 自定 —— 偏离基线：docs/baseline/arch.md §7，已批准。
 
 ### 各情形下显示什么
@@ -72,7 +82,7 @@ owner 2026-12-29（e2653「可以，就这样」，回答 e2651）：没登录�
 
 ## 浏览器里存什么与隐私政策
 
-两个 change 合起来只有一个会话 Cookie `blog_lang`，不用 localStorage、sessionStorage。政策文字一次写全（V3.4，只重新同意一次），由 owner 转登录服务；`add-english-ui` 上线前就要上线。
+两个 change 合起来只有一个会话 Cookie `blog_lang`，不用 localStorage、sessionStorage。政策文字一次写全（V3.4，只重新同意一次），已上线。
 
 | 项 | 内容 |
 |---|---|
@@ -84,37 +94,37 @@ owner 2026-12-29（e2653「可以，就这样」，回答 e2651）：没登录�
 | 什么时候设 | 读者点语言按钮时；问到账号选过语言时（记 `.account`） |
 | 什么时候清 | 问到账号没选过语言时清 `.account`；问到没登录时清 `.account`、`.unsaved`；关掉浏览器；读者自己清 |
 
-以下是 V3.3 要改动的全部段落。
+以下是线上 V3.4 里与博客有关的原文（2026-12-29 22:11 北京时间上线，逐字照录；核对结果见 verification.md）。
 
 ### 中文
 
-**（二）在「退出登录时，这两个 Cookie 会被清除……」那一段之后新增：**
-博客另有一个不用于登录的 Cookie blog_lang，只发给 blog.curryxu.com，记住博客用中文还是英文显示，网页脚本可以读写。内容是 zh 或 en：您在博客点选的语言；或您账号里选的语言（带 account 标记）；或您登录时点选、但没能存进账号的语言（带 unsaved 标记）。关掉浏览器它就删除（有的浏览器恢复上次的标签页时会一并恢复）。博客页面发现您已退出登录时，删除带标记的内容；发现账号里没有选过语言时，删除带 account 标记的内容。
+**第一条第（二）项：**
+博客支持切换中英文后，还会用一个不用于登录的 Cookie：blog_lang。它只发给 blog.curryxu.com，网页脚本可以读写，用来记住博客用中文还是英文显示。内容是 zh 或 en，有的还带一个标记：没有标记的，是您在博客点选的语言；带 account 标记的，是您账号里的语言；带 unsaved 标记的，是您登录后点选、还没存进账号的语言。关掉浏览器时它会被删除，但有的浏览器恢复上次的标签页时会一并恢复。博客页面发现您没有登录时，删除带标记的内容；发现您已登录但账号里没有语言时，删除带 account 标记的内容。
 
-**（二）表格 cx_refresh 一行「发给谁」改为：**
+**第一条第（二）项表格 cx_refresh 一行「发给哪些站」：**
 只发给 curryxu.com 的登录接口（三个站的网页向这个接口续期或退出时，以及博客页面询问您是否已登录、保存界面语言时，也会带上）
 
-**（十一）整项改为：**
-（十一）博客：阅读博客不需要登录，没有评论，也不要求您填写任何内容。打开博客的页面时，您的浏览器会问 curryxu.com 的登录接口您是否已登录、账号里选的是哪种语言，用来决定显示「登录」还是「账号」、用哪种语言。是否已登录这个答复，博客不保存，也不发给博客的服务器。博客的服务器能从 Cookie blog_lang（见第（二）项）看到语言是中文还是英文、是否来自账号。您登录后在博客切换语言，会保存到您的账号，curryxu.com 和博客在您的其他设备上也会使用。
+**第一条第（十一）项：**
+（十一）博客：阅读博客不需要登录，没有评论，也不要求您填写任何内容。从博客按登录状态显示「登录」或「账号」时起，您登录后在博客切换语言，会保存到您的账号（见第（一）项）；打开博客的页面时，您的浏览器会问 curryxu.com 的登录接口：您是否已登录、账号里选的是哪种语言。答复用来决定显示「登录」还是「账号」、用哪种语言显示。博客的页面不保存答复里的「是否已登录」，也不把它发给博客的服务器；账号里的语言会记进 Cookie blog_lang（见第（二）项），博客的服务器能从它看到语言和标记，从标记能看出您登录过账号。
 和访问其他网站一样，第（八）项所说的访问日志仍会记录；如果您已登录，浏览器会把 cx_access 一并发给博客。看文章时，博客不读取它；打开写作后台或在那里操作时，博客会读取它，用来确认您是不是博客作者、是否通过了两步验证。博客不保存它。以后博客增加评论等功能时，我们会先更新本政策。
 
-**「本次更新的主要变化」加：**
-博客支持中英文切换，用 Cookie blog_lang 记住语言；打开博客页面时会询问您是否已登录；登录后在博客切换语言会保存到账号。
+**「本次更新的主要变化」：**
+本次更新（V3.4）的主要变化：博客将支持切换中英文，用一个 Cookie 记住语言，并询问您是否已登录；登录后选的界面语言将由 curryxu.com、博客和我的秘书共用；写清楚了注销后哪些记录还带您的用户编号、您的其他设备上的数据何时删除、发给 DeepSeek 的内容包括界面语言，以及公开的错误信息包含什么。
 
 ### English
 
-**(2) Add after the paragraph "Both cookies are cleared when you log out...":**
-The blog also has a cookie that is not used for logging in, blog_lang. It is sent only to blog.curryxu.com, remembers whether the blog is shown in Chinese or English, and can be read and written by page scripts. It contains zh or en: the language you picked on the blog; or the language chosen in your account (marked "account"); or a language you picked while logged in that could not be saved to your account (marked "unsaved"). It is deleted when you close your browser (some browsers bring it back when they restore your previous tabs). When a blog page finds that you have logged out, it deletes marked content; when it finds that your account has no chosen language, it deletes content marked "account".
+**Section 1(2):**
+Once the blog can be switched between Chinese and English, it also uses a cookie that is not for logging in: blog_lang. It is sent only to blog.curryxu.com, can be read and written by page scripts, and remembers whether the blog is shown in Chinese or English. It contains zh or en, sometimes with a marker: without a marker, it is the language you picked on the blog; marked "account", it is the language in your account; marked "unsaved", it is a language you picked while logged in that has not been saved to your account. It is deleted when you close your browser, although some browsers bring it back when they restore your previous tabs. When a blog page finds that you are not logged in, it deletes marked content; when it finds that you are logged in but your account has no language, it deletes content marked "account".
 
-**(2) Table row cx_refresh, "Sent to" becomes:**
+**Section 1(2), table row cx_refresh, "Sent to":**
 Only the login endpoints on curryxu.com (it is also sent when a page on any of the three sites renews or ends your session there, and when a blog page asks whether you are logged in or saves your interface language)
 
-**(11) Replace with:**
-(11) Blog: you do not need to log in to read the blog, there are no comments, and you are not asked to enter anything. When you open a page of the blog, your browser asks the login endpoint on curryxu.com whether you are logged in and which language your account has chosen, to decide whether to show "Sign in" or "Account" and which language to use. The blog does not store whether you are logged in and does not send it to the blog's server. The blog's server can see from the blog_lang cookie (see item (2)) whether the language is Chinese or English and whether it came from an account. A language you choose on the blog while logged in is saved to your account and is also used by curryxu.com and the blog on your other devices.
+**Section 1(11):**
+(11) Blog: you do not need to log in to read the blog, there are no comments, and you are not asked to enter anything. Once the blog shows "Sign in" or "Account" depending on whether you are logged in, a language you choose on the blog while logged in is saved to your account (see item (1)), and when you open a page of the blog, your browser asks the login endpoint on curryxu.com whether you are logged in and which language your account has chosen. The answer decides whether "Sign in" or "Account" is shown and which language is used. The blog's pages do not store the part of the answer that says whether you are logged in, and do not send it to the blog's server. The language in your account is recorded in the blog_lang cookie (see item (2)); from it, the blog's server can see the language and its marker, and a marker shows that you have logged in to an account.
 As with any website, the access logs described in item (8) are still recorded; if you are logged in, your browser also sends cx_access to the blog. When you read posts, the blog does not read it; when you open the writing dashboard or do something there, the blog reads it to check whether you are the blog author and whether you passed two-step verification. The blog does not store it. If the blog adds comments or similar features later, we will update this Policy first.
 
-**"Main changes in this update", add:**
-The blog can be shown in Chinese or English and remembers the language in the blog_lang cookie; blog pages ask whether you are logged in; and a language you choose on the blog while logged in is saved to your account.
+**Main changes in this update:**
+Main changes in this update (V3.4): the blog will be available in Chinese and English, remember the language in a cookie, and ask whether you are logged in; the interface language you choose while logged in will be shared by curryxu.com, the blog, and mysecretary; and this version makes clear which records still carry your user ID after you delete your account, when data on your other devices is deleted, that what is sent to DeepSeek includes your interface language, and what published error information contains.
 
 ## Baseline Compliance
 
@@ -140,7 +150,6 @@ The blog can be shown in Chinese or English and remembers the language in the bl
 
 ## Risks / Trade-offs
 
-- [接口或政策没上线就合并] 合并即发布，人人看到「登录」且政策不实 → plan Task 1 核对两项，缺一即停。
 - [登录服务不通时点了语言] 记为不带标记的值、不存账号；下次问到账号语言就以账号为准。
 - [共用设备] 上一个人退出后、没关浏览器时，第一次打开博客仍先用他的语言画一屏；若他退出后下一个人直接登录、博客没见过「没登录」，他的 `.unsaved` 会留到关掉浏览器。
 - [带标记的 Cookie 让博客服务器看得出登录过账号] → 政策如实写。
@@ -150,7 +159,7 @@ The blog can be shown in Chinese or English and remembers the language in the bl
 - [会话已失效时点语言] 接口返回 401 并清掉两个登录 Cookie，页眉下次整页载入显示「登录」。
 - [要重新同意协议的作者] 页眉写「账号」，写作页续期却返回 401 显示「需要登录」（契约 §5）；点登录链接同意后即恢复。
 - [只看博客的读者] 本接口不续期，30 天没续期后显示「登录」，即使浏览器里还有 Cookie。
-- [站内换页后首页标签标题] 服务器给的标题按浏览器语言，可能盖掉账号语言的标题 → Task 里用端到端守住。
+- [站内换页后首页标签标题] 服务器给的标题按浏览器语言；现有 `DocumentTitle` 会改回页面语言 → Task 里用端到端守住。
 - [现有端到端按名称找「账号」] 没登录时变「登录」，一批用例要改。
 - [与 `add-image-upload`] 它改 arch.md §1、§2，本 change 改 §7；它改 `next.config.ts`，本 change 不改。它不写本 change 的三个能力。后合并的一方先合入 main，写作页新增的「图片」页自动带上新页眉。
 

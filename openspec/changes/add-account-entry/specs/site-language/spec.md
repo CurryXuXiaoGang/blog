@@ -88,7 +88,7 @@
 - **THEN** 三次看到的都是英文界面
 - **AND** `blog_lang` 的值是 en，没有 Max-Age、Expires 与 Domain
 
-#### Scenario: 没点过也没登录就不记
+#### Scenario: 没点过就不记
 - **GIVEN** 首选语言为 en-US 的浏览器，没有任何 Cookie，读者没登录
 - **WHEN** 打开首页与一篇文章
 - **THEN** 浏览器里没有本站写的任何 Cookie
