@@ -1,0 +1,282 @@
+"""The upload's only look at a file: what it is, how big it is, and what is left out of it."""
+
+from __future__ import annotations
+
+import contextlib
+import random
+import struct
+import tracemalloc
+
+import pytest
+
+from app.core.errors import ValidationFailed
+from app.core.images import clean_image
+from tests.image_samples import (
+    COMMENT,
+    EXIF_MARK,
+    exif_tiff,
+    gif,
+    gif_blocks,
+    jpeg,
+    jpeg_segment,
+    png,
+    png_chunk,
+    riff_chunk,
+    riff_webp,
+    vp8l,
+    vp8x,
+    webp,
+)
+
+MESSAGES = {
+    "unsupported_type": "只支持 JPEG、PNG、WebP、GIF",
+    "animated": "会动的图片只支持 GIF",
+    "too_large_dimensions": "图片尺寸超出限制",
+    "corrupt": "图片文件不完整",
+}
+SECRET = b"private words"
+
+
+def refused(data: bytes) -> str:
+    with pytest.raises(ValidationFailed) as caught:
+        clean_image(data)
+    assert caught.value.extra is not None
+    errors = caught.value.extra["errors"]
+    assert isinstance(errors, list)
+    [error] = errors
+    assert error == {"field": "file", "code": error["code"], "message": MESSAGES[error["code"]]}
+    return str(error["code"])
+
+
+def after_header(data: bytes, offset: int, extra: bytes) -> bytes:
+    return data[:offset] + extra + data[offset:]
+
+
+def jpeg_with(*segments: bytes) -> bytes:
+    return after_header(jpeg(16, 8), 2, b"".join(segments))
+
+
+def png_with(*chunks: bytes) -> bytes:
+    return after_header(png(4, 4), 33, b"".join(chunks))  # signature + IHDR
+
+
+def vp8(w: int, h: int) -> bytes:
+    """Only the key frame header; nothing here decodes the picture."""
+    return riff_chunk(b"VP8 ", b"\x10\x00\x00\x9d\x01\x2a" + struct.pack("<HH", w, h) + bytes(9))
+
+
+@pytest.mark.parametrize(
+    ("data", "ext", "width", "height"),
+    [
+        (jpeg(1600, 1200), "jpg", 1600, 1200),
+        (png(800, 600), "png", 800, 600),
+        (webp(640, 480), "webp", 640, 480),
+        (webp(640, 480, exif=True), "webp", 640, 480),
+        (riff_webp(vp8(320, 200)), "webp", 320, 200),
+        (gif(300, 200), "gif", 300, 200),
+        (b"GIF87a" + gif(3, 2)[6:], "gif", 3, 2),
+        (png(1600, 5000), "png", 1600, 5000),
+        (gif(4096, 4096), "gif", 4096, 4096),
+    ],
+)
+def test_可接受的图片_各类型读出宽高(data: bytes, ext: str, width: int, height: int) -> None:
+    image = clean_image(data)
+    assert (image.ext, image.width, image.height) == (ext, width, height)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [jpeg(16, 8), png(4, 4), webp(5, 3), gif(3, 2), gif(3, 2, frames=3)],
+)
+def test_可接受的图片_没有附带信息时原样保留(data: bytes) -> None:
+    assert clean_image(data).data == data
+
+
+@pytest.mark.parametrize(
+    ("data", "code"),
+    [
+        (b'<svg xmlns="http://www.w3.org/2000/svg"></svg>', "unsupported_type"),
+        (b"plain text renamed to .jpg", "unsupported_type"),
+        (b"", "unsupported_type"),
+        (b"RIFF\x04\x00\x00\x00WAVE", "unsupported_type"),
+        (png(4, 4, animated=True), "animated"),
+        (webp(4, 4, animated=True), "animated"),
+        (riff_webp(vp8x(4, 4, 0x02), vp8l(4, 4)), "animated"),
+        (png(1601, 1), "too_large_dimensions"),
+        (png(1600, 5001), "too_large_dimensions"),
+        (jpeg(1601, 8), "too_large_dimensions"),
+        (webp(1601, 1), "too_large_dimensions"),
+        (gif(4097, 1), "too_large_dimensions"),
+        (gif(1, 4097), "too_large_dimensions"),
+        # a small screen with a frame that reaches past the limit
+        (gif(1, 1).replace(struct.pack("<HHHH", 0, 0, 1, 1), struct.pack("<HHHH", 0, 0, 4097, 1)),
+         "too_large_dimensions"),
+        (png(0, 4), "corrupt"),
+        (gif(0, 4), "corrupt"),
+        # a second header must not replace the size that was checked
+        (png_with(png_chunk(b"IHDR", struct.pack(">IIBBBBB", 9000, 9000, 8, 0, 0, 0, 0))),
+         "corrupt"),
+        (jpeg_with(jpeg_segment(0xC0, struct.pack(">BHHB", 8, 9000, 9000, 1) + b"\x01\x11\x00")),
+         "corrupt"),
+        (riff_webp(vp8x(4, 4, 0), vp8l(9000, 9000)), "corrupt"),
+        (riff_webp(vp8l(4, 4), vp8l(9000, 9000)), "corrupt"),
+        (riff_webp(vp8x(4, 4, 0)), "corrupt"),
+        (b"\xff\xd8\xff\xd9", "corrupt"),
+        (b"GIF89a\x01\x00\x01\x00\x00\x00\x00\x3b", "corrupt"),
+    ],
+)  # fmt: skip
+def test_可接受的图片_拒绝SVG文本动画与超尺寸(data: bytes, code: str) -> None:
+    assert refused(data) == code
+
+
+def test_去掉附带信息_输出不含EXIF文本块注释和尾部数据() -> None:
+    trailing = b"after the end " + SECRET
+    samples = [
+        jpeg(16, 8, exif_gps=True, comment=True, trailing=trailing),
+        jpeg_with(
+            jpeg_segment(0xE1, b"http://ns.adobe.com/xap/1.0/\x00" + SECRET),  # XMP
+            jpeg_segment(0xED, b"Photoshop 3.0\x00" + SECRET),  # IPTC
+            jpeg_segment(0xE2, b"MPF\x00" + SECRET),
+            jpeg_segment(0xE0, b"JFXX\x00" + SECRET),
+            jpeg_segment(0xEE, b"other" + SECRET),
+        ),
+        png(4, 4, text=True, exif=True) + trailing,
+        png_with(
+            png_chunk(b"iTXt", b"XML:com.adobe.xmp\x00\x00\x00\x00\x00" + SECRET),
+            png_chunk(b"zTXt", SECRET),
+            png_chunk(b"tIME", bytes(7)),
+            png_chunk(b"prVt", SECRET),
+        ),
+        png(4, 4)[:-12] + png_chunk(b"IEND", SECRET),
+        webp(5, 3, exif=True) + trailing,
+        riff_webp(vp8x(5, 3, 0x0C), vp8l(5, 3), riff_chunk(b"XMP ", SECRET)),
+        riff_webp(vp8x(5, 3, 0), vp8l(5, 3), riff_chunk(b"JUNK", SECRET)),
+        gif(3, 2, comment=True) + trailing,
+        after_header(gif(3, 2), 19, b"\x21\xff\x0bXMP DataXMP" + gif_blocks(SECRET)),
+        after_header(gif(3, 2), 19, b"\x21\x01" + gif_blocks(SECRET)),  # plain text
+        after_header(gif(3, 2), 19, b"\x21\xff\x0bNETSCAPE2.0" + gif_blocks(SECRET)),
+    ]
+    for data in samples:
+        out = clean_image(data).data
+        for mark in (SECRET, COMMENT, EXIF_MARK, exif_tiff(), b"Exif", b"EXIF", b"XMP"):
+            assert mark not in out, (data[:4], mark)
+        assert clean_image(out).data == out
+
+
+def test_去掉附带信息_缩略图和JFIF之外的尾巴也去掉() -> None:
+    jfif = b"JFIF\x00\x01\x02\x00\x00\x01\x00\x01\x01\x01" + b"rgb" + SECRET
+    adobe = b"Adobe\x00\x64\x00\x00\x00\x00\x00"
+    data = jpeg(16, 8)
+    start = data.index(b"\xff\xdb")
+    out = clean_image(
+        b"\xff\xd8" + jpeg_segment(0xE0, jfif) + jpeg_segment(0xEE, adobe + SECRET) + data[start:]
+    ).data
+    plain = jpeg_segment(0xE0, jfif[:12] + b"\x00\x00")
+    assert out == b"\xff\xd8" + plain + jpeg_segment(0xEE, adobe) + data[start:]
+
+
+def test_去掉附带信息_颜色配置和透明度保留() -> None:
+    icc_jpeg = jpeg_segment(0xE2, b"ICC_PROFILE\x00\x01\x01profile")
+    assert icc_jpeg in clean_image(jpeg_with(icc_jpeg)).data
+
+    kept = [b"PLTE", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"sBIT", b"pHYs", b"bKGD"]
+    chunks = [png_chunk(kind, b"value") for kind in kept]
+    assert clean_image(png_with(*chunks)).data == png_with(*chunks)
+
+    data = riff_webp(
+        vp8x(5, 3, 0x3C),
+        riff_chunk(b"ICCP", b"profile"),
+        riff_chunk(b"ALPH", b"alpha"),
+        vp8l(5, 3),
+        riff_chunk(b"EXIF", exif_tiff()),
+    )
+    assert clean_image(data).data == riff_webp(
+        vp8x(5, 3, 0x30),
+        riff_chunk(b"ICCP", b"profile"),
+        riff_chunk(b"ALPH", b"alpha"),
+        vp8l(5, 3),
+    )
+
+
+def test_去掉附带信息_JPEG扫描数据里的填充与重启标记保留() -> None:
+    data = jpeg(16, 8)[:-2] + b"\xff\x00\xff\xd0\x00\xff\xff\xd9"
+    assert clean_image(data).data == data
+
+
+@pytest.mark.parametrize("name", [b"NETSCAPE2.0", b"ANIMEXTS1.0"])
+@pytest.mark.parametrize("buffering_first", [True, False])
+def test_去掉附带信息_两种循环扩展都只留循环次数(name: bytes, buffering_first: bool) -> None:
+    identifier = b"\x0b" + name
+    count = b"\x03\x01\x07\x00"  # loop seven times
+    buffering = b"\x05\x02\x00\x00\x01\x00"
+    blocks = [buffering, count] if buffering_first else [count, buffering]
+    comment = bytes([len(SECRET)]) + SECRET
+    extension = b"\x21\xff" + identifier + b"".join(blocks) + comment + b"\x00"
+    out = clean_image(after_header(gif(3, 2), 19, extension)).data
+    assert out == after_header(gif(3, 2), 19, b"\x21\xff" + identifier + count + b"\x00")
+
+
+def many(part: bytes) -> bytes:
+    """About a megabyte of one tiny part over and over."""
+    return part * ((1 << 20) // len(part))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        jpeg(8, 8)[:-2] + many(b"\xff\xda\x00\x02") + b"\xff\xd9",
+        after_header(jpeg(8, 8), 2, many(b"\xff\xdb\x00\x02")),
+        png(1, 1)[:-12] + many(png_chunk(b"IDAT", b"")) + png_chunk(b"IEND", b""),
+        riff_webp(many(riff_chunk(b"ALPH", b"")), vp8l(4, 4)),
+        gif(1, 1)[:-2] + many(b"\x01a") + b"\x00\x3b",
+        after_header(gif(1, 1), 19, b"\x21\xfe" + many(b"\x01a") + b"\x00"),
+        after_header(gif(1, 1), 19, b"\x21\xff\x0bNETSCAPE2.0" + many(b"\x01a") + b"\x00"),
+    ],
+    ids=["jpeg-scans", "jpeg-tables", "png-chunks", "webp-chunks", "gif-frame", "gif-comment",
+         "gif-loop"],
+)  # fmt: skip
+def test_海量小段_内存用量不随段数膨胀(data: bytes) -> None:
+    tracemalloc.start()
+    try:
+        clean_image(data)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    # the output and one copy of it; a Python object for every part would be twenty times the input
+    assert peak < 8 * len(data), f"{peak / len(data):.1f} times the input"
+
+
+def test_去掉附带信息_动图仍是3帧并循环() -> None:
+    out = clean_image(gif(3, 2, frames=3, comment=True)).data
+    assert out == gif(3, 2, frames=3)
+    assert out.count(b"\x21\xf9\x04") == 3
+    assert b"NETSCAPE2.0\x03\x01\x00\x00\x00" in out
+
+
+EVERY_KIND = [
+    jpeg(16, 8, exif_gps=True, comment=True),
+    png(4, 4, text=True, exif=True),
+    webp(5, 3, exif=True),
+    riff_webp(vp8(32, 20)),
+    gif(3, 2, frames=3, comment=True),
+]
+
+
+@pytest.mark.parametrize("data", EVERY_KIND)
+def test_截断的文件_报corrupt而不是500(data: bytes) -> None:
+    for length in range(len(data)):
+        # twelve bytes are enough to know the type; before that it may still be unknown
+        expected = ("corrupt",) if length >= 12 else ("corrupt", "unsupported_type")
+        assert refused(data[:length]) in expected, length
+
+
+@pytest.mark.parametrize("data", EVERY_KIND + [png(4, 4, animated=True), webp(4, 4, animated=True)])
+def test_改坏的字节_只会被拒绝或照常处理(data: bytes) -> None:
+    rng = random.Random(0)
+    for _ in range(4000):
+        broken = bytearray(data)
+        for _ in range(rng.randint(1, 4)):
+            position = rng.randrange(len(broken))
+            broken[position] = rng.choice([0, 1, 0x3B, 0x7F, 0xFF, rng.randrange(256)])
+        with contextlib.suppress(ValidationFailed):
+            clean_image(bytes(broken))

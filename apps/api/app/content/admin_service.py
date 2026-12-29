@@ -19,6 +19,8 @@ from app.content.admin_schemas import (
     PostInput,
     SaveInput,
 )
+from app.content.media import repositories as media_repositories
+from app.content.media.service import local_media_addresses, media_url
 from app.content.models import Post, PostStatus, PostWorkingCopy
 from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
 from app.core.schemas import CurrentVersion, FieldError
@@ -230,6 +232,7 @@ class AdminService:
         check_version(copy, version, _status(post))
         content = _as_published(copy)
         _check_publishable(content)
+        await self._check_images(content["body_markdown"])
         changed = post is None or _has_unpublished_changes(copy, post, public_slug)
         if post and post.status == PostStatus.PUBLISHED and not changed:
             return self.to_admin_post(copy, post, public_slug)
@@ -299,6 +302,18 @@ class AdminService:
         copy.deleted_at = func.now()
         copy.slug = copy.title = copy.summary = copy.body_markdown = ""
         await self.session.commit()
+
+    async def _check_images(self, body: str) -> None:
+        """Readers must not be shown a picture that never arrived or has been deleted."""
+        wanted = local_media_addresses(body)
+        if not wanted:
+            return
+        found = await media_repositories.find_in_use(self.session, set(wanted.values()))
+        # the whole address: a wrong size or extension is served as 404 too (design D2)
+        if wanted.keys() - {media_url(media) for media in found}:
+            message = "正文里有没传上去或已删除的图片"
+            error = FieldError(field="bodyMarkdown", code="missing_image", message=message)
+            raise ValidationFailed([error.model_dump()])
 
     async def _lock(self, post_id: uuid.UUID) -> Row[PostWorkingCopy, Post | None, str | None]:
         """A post that is not deleted, with writers of it held back until the commit."""

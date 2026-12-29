@@ -58,4 +58,12 @@ WEB_PORT=3001 AUTH_SERVICE_URL=http://localhost:5174 PUBLIC_SITE_URL=http://loca
 
 首次部署（base 栈、CI 角色）和应急操作由 owner 在本机用管理员凭证执行。
 
+图片上传上线时顺序固定，前两步由 owner 在合并**之前**从本改动分支运行：
+
+1. `deploy/deploy.sh infra`（建图片桶与任务角色）
+2. `deploy/deploy.sh ci-role`（允许 CI 把任务角色传给 ECS）
+3. 合并 PR，自动发布
+
+删掉 base 栈后图片桶会保留，重建前要先把它导入回栈。步骤见 [deploy/README.md「启用图片上传的上线步骤」与「图片桶」](deploy/README.md#启用图片上传的上线步骤)。
+
 完整说明见 [deploy/README.md](deploy/README.md)，涵盖：前置条件、首次部署步骤、上线后手工验收、日常发布、回滚、费用估算与排错。

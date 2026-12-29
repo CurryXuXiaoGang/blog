@@ -22,7 +22,9 @@ const api = {
   remove: vi.fn(),
 }
 
-vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
+// 插入图片区打开时读一次用量；这些用例不管它
+const images = async () => ({ ok: false })
+vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ ...api, images }) }))
 
 const ID = '00000000-0000-4000-8000-000000000001'
 const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}'
@@ -532,7 +534,7 @@ describe('保存状态与错误提示', () => {
   ])('保存状态与错误提示 / %s超过 %i 个字符时说明，表情算一个', async (name, limit) => {
     await open(null)
     type(name, '😀'.repeat(limit))
-    expect(screen.queryByText(/最多/)).toBeNull()
+    expect(screen.queryByText(/个字符，最多/)).toBeNull()
 
     type(name, '😀'.repeat(limit + 1))
 

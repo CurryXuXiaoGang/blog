@@ -28,7 +28,7 @@
 | 计算 | ECS on Fargate：web、api、worker 三个服务，前置 ALB | api 与 worker 用同一份代码，启动命令不同。**当前只有一个 ECS 服务，与「我的秘书」共用 ALB 与集群（`mysecretary`）；api 是站点任务内的第二个容器（`add-backend-runtime`，偏离基线，已于 G1 批准）；worker 仍未建，待首个需要它的 change** |
 | 任务队列 | SQS（含死信队列） | 长任务与重计算经队列交给 worker |
 | 数据库 | RDS for PostgreSQL 16 | 起步单可用区；开启加密、自动备份与时间点恢复 |
-| 对象存储 | S3 | 媒体与用户导出文件；桶私有，经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
+| 对象存储 | S3 | 媒体与用户导出文件；桶私有。文章图片经站点地址 `/media/…` 由 api 从桶里读出发给读者，浏览器不直接访问 S3（`add-image-upload`，偏离原定「经 CloudFront OAC 或预签名链接访问」，owner 2026-12-29 批准）；其他文件仍经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
 | 邮件 | Amazon SES | 暂无使用方：账号邮件由 curryxu.com 发送，博客后端不发邮件；首个需要发邮件的 change 启用并改写本行，启用后退信与投诉要监控 |
 | 镜像仓库 | ECR | |
 | 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | **当前（`add-site-deployment`）非敏感配置写在 ECS 任务定义的环境变量里，未使用 SSM（偏离基线，已批准 owner 2026-12-22）**。例外：作者账号编号存 SSM SecureString（`add-author-api`，owner 2026-12-27 批准） |
@@ -51,7 +51,7 @@
 | 构建 | `make build` | 前端生产构建（`pnpm build`）+ 后端容器镜像构建（`docker build`）+ 站点镜像构建（`docker build apps/web`，`add-site-deployment` 新增） |
 | CloudFormation 离线检查 | `make deploy-check` | `cfn-lint` 模板语法、模板断言、镜像检查、`bash deploy/tests/run.sh`；shellcheck 与 actionlint「有则运行、没有就跳过」（actionlint 在 CI 里由 `ci.yml` 的 `security` 作业另行下载运行）（`add-site-deployment` 新增） |
 | 端到端 | `make e2e` | `scripts/e2e.sh`：独立 compose 项目（`curryxu-e2e`）起 PostgreSQL（5532）与 API（8100）；站点由 Playwright `webServer` 以 `next start` 起（端口 3100）；含可访问性检查；`E2E_ARGS` 可传单个用例路径 |
-| 本地运行 | `make dev` | `scripts/dev.sh`：docker compose 起 PostgreSQL；`make migrate`；并行起 API 热更新（`APP_ENV=local`，端口 8000）与前端热更新开发服务（端口 3000）；Ctrl-C 同时退出两者、留下 postgres。不起邮件捕获工具；邮件发送、SQS 本地模拟、MinIO、worker 由首个用到它们的 change 加入并同步改写本行 |
+| 本地运行 | `make dev` | `scripts/dev.sh`：docker compose 起 PostgreSQL 与 S3 替身 moto（端口 9100，内存存储，只用占位凭据）；`make migrate`；并行起 API 热更新（`APP_ENV=local`，端口 8000）与前端热更新开发服务（端口 3000）；Ctrl-C 同时退出两者、留下 postgres 与 s3。不起邮件捕获工具；邮件发送、SQS 本地模拟、worker 由首个用到它们的 change 加入并同步改写本行 |
 | 数据库迁移 | `make migrate` | `cd apps/api && uv run alembic upgrade head` |
 | 重新生成接口客户端 | `make api-client` | 导出 `apps/api/openapi.json`，生成 `apps/web/src/lib/api-client/`（`scripts/api-client.sh`） |
 | 接口契约检查 | `make api-contract` | 记录两处内容哈希，重新生成，比较前后（`scripts/check-api-contract.sh`） |

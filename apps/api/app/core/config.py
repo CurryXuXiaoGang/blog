@@ -30,14 +30,19 @@ class Settings(BaseSettings):
     auth_service_url: str = Field("https://curryxu.com", pattern=_ORIGIN_PATTERN)
     # the one account allowed to write; unset means nobody is
     author_account_id: SecretStr | None = None
+    # image storage: no bucket means uploads are unavailable. The endpoint is for local stand-ins
+    # only; without it boto3 talks to AWS, which only production may do (core/storage.py)
+    media_bucket: str | None = None
+    s3_endpoint_url: str | None = None
+    aws_region: str = "ap-southeast-1"
 
     # do not read .env files; configuration comes only from environment variables
     # hide_input_in_errors keeps the password and account id out of startup validation errors
     model_config = SettingsConfigDict(env_file=None, hide_input_in_errors=True)
 
-    @field_validator("author_account_id", mode="before")
+    @field_validator("author_account_id", "media_bucket", "s3_endpoint_url", mode="before")
     @classmethod
-    def _empty_author_is_unset(cls, value: object) -> object:
+    def _empty_is_unset(cls, value: object) -> object:
         return None if value == "" else value
 
     @model_validator(mode="after")

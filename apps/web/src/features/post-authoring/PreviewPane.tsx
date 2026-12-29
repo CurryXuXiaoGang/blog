@@ -5,10 +5,10 @@ import styles from './write.module.css'
 
 type View = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; Component: typeof Preview }
 
-type Props = { state: SaveState; onBack(): void }
+type Props = { state: SaveState; authUrl: string; onBack(): void }
 
 /** What the inputs hold right now, saved or not, once the script that renders it is here. */
-export default function PreviewPane({ state, onBack }: Props) {
+export default function PreviewPane({ state, authUrl, onBack }: Props) {
   const { post, fields, dirty } = state
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [slow, setSlow] = useState(false)
@@ -50,6 +50,7 @@ export default function PreviewPane({ state, onBack }: Props) {
           publishedAt={post?.publishedAt ?? null}
           readingMinutes={saved?.readingMinutes ?? null}
           unsaved={!saved}
+          authUrl={authUrl}
         />
       ) : (
         <div role="status" className={styles.write}>

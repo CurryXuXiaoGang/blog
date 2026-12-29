@@ -1,0 +1,404 @@
+"""Keeping uploaded images and serving them, within the limits (design D3, D8, D12)."""
+
+from __future__ import annotations
+
+import asyncio
+import html
+import logging
+import re
+import uuid
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from functools import partial
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.media import repositories
+from app.content.media.models import Media
+from app.content.media.schemas import (
+    AdminMedia,
+    AdminMediaItem,
+    AdminMediaPage,
+    AdminMediaPost,
+    MediaUsage,
+)
+from app.core.errors import (
+    ConflictError,
+    GoneError,
+    NotFoundError,
+    PayloadTooLargeError,
+    TooManyRequestsError,
+)
+from app.core.images import clean_image
+from app.core.quota import (
+    ByteBudget,
+    DailyByteCounter,
+    day_start,
+    lock_quota,
+    seconds_to_next_day,
+)
+from app.core.storage import ObjectStorage, StorageUnavailable
+
+MAX_FILE_BYTES = 5 * 1024 * 1024
+TOTAL_LIMIT_BYTES = 2 * 1024**3
+DAILY_LIMIT = 50
+# how long a deleted image can be restored, and so still takes up room
+RECOVERY = timedelta(days=30)
+_CONTENT_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
+# The relative address only: preceded by part of a host or of a longer path, it is someone else's.
+# Any size and extension, so that an address that will not be served is seen too.
+_LOCAL_IMAGE = re.compile(
+    r"(?<![A-Za-z0-9._-])/media/([0-9A-Fa-f]{32})-[0-9]+x[0-9]+(?:\.[A-Za-z0-9]+)+"
+)
+# the name in a public address, as far as the id in it; the rest is compared with the stored image
+_PUBLIC_NAME = re.compile(r"([0-9a-f]{32})-")
+
+# an image written in Markdown or as a tag, to read its alternative text
+_MARKDOWN_IMAGE = r"!\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]\(\s*<?"
+_IMG_TAG = re.compile(r"""<img\b(?:"[^"]*"|'[^']*'|[^<>"'])*>""", re.IGNORECASE)
+_ALT_ATTRIBUTE = re.compile(r"""\salt\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+_MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+logger = logging.getLogger(__name__)
+
+
+def media_url(media: Media) -> str:
+    """Relative, and fixed for good: posts keep it in their text."""
+    return f"/media/{media.id.hex}-{media.width}x{media.height}.{media.ext}"
+
+
+def size_text(size: int) -> str:
+    """Rounded down, so that an amount under a limit never reads as the limit."""
+    if size < 1024**3:
+        return f"{size // 1024**2} MB"
+    hundredths = size * 100 // 1024**3
+    return f"{hundredths // 100}.{hundredths % 100:02d} GB"
+
+
+def local_media_addresses(body: str) -> dict[str, uuid.UUID]:
+    """The addresses of this site's images in a post's text, code included (design D3), and ids."""
+    return {found[0]: uuid.UUID(found[1]) for found in _LOCAL_IMAGE.finditer(body)}
+
+
+def local_media_ids(body: str) -> set[uuid.UUID]:
+    """The images of this site that a post's text refers to."""
+    return set(local_media_addresses(body).values())
+
+
+def _alts(body: str, reference: str) -> list[str]:
+    """The alternative texts given to one image in a post's text, in the order written."""
+    found = [
+        (match.start(), _MARKDOWN_ESCAPE.sub(r"\1", match[1]))
+        for match in re.finditer(_MARKDOWN_IMAGE + re.escape(reference), body)
+    ]
+    source = re.compile(rf"""\ssrc\s*=\s*["']{re.escape(reference)}""", re.IGNORECASE)
+    for tag in _IMG_TAG.finditer(body):
+        alt = _ALT_ATTRIBUTE.search(tag[0])
+        if alt and source.search(tag[0]):
+            found.append((tag.start(), html.unescape(alt[1] or alt[2] or "")))
+    return [text.strip() for _, text in sorted(found)]
+
+
+def _not_found(headers: dict[str, str] | None = None) -> NotFoundError:
+    return NotFoundError("图片不存在", headers=headers, extra={"code": "not_found"})
+
+
+def _public_not_found() -> NotFoundError:
+    """One answer for every reason, so that a draft's image cannot be told from no image."""
+    return _not_found({"Cache-Control": "no-store"})
+
+
+def _traffic_used_up(now: datetime) -> TooManyRequestsError:
+    """A limit that was set, not a fault: a 503 would count towards the server-error alarm."""
+    return TooManyRequestsError(
+        "今天的图片流量已用完，明天 00:00 后恢复",
+        seconds_to_next_day(now),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _gone() -> GoneError:
+    return GoneError("这张图片已经找不回", extra={"code": "media_gone"})
+
+
+def _key(media: Media) -> str:
+    return f"media/{media.id.hex}.{media.ext}"
+
+
+def _trash_key(media: Media) -> str:
+    """Where a deleted image waits; the bucket empties it after 30 days (design D11)."""
+    return f"trash/{media.id.hex}.{media.ext}"
+
+
+@dataclass
+class Reading:
+    """An image in memory, holding its share of the byte budget until `release` is called."""
+
+    data: bytes
+    content_type: str
+    release: Callable[[], None]
+
+
+@dataclass
+class _Referrer:
+    """A post, as far as it matters to the images it refers to."""
+
+    title: str
+    working_body: str = ""
+    public_body: str = ""  # empty unless readers see the post
+
+
+class MediaService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        storage: ObjectStorage,
+        clock: Callable[[], datetime],
+        memory: ByteBudget,
+    ) -> None:
+        self._session = session
+        self._storage = storage
+        self._clock = clock
+        self._memory = memory
+
+    async def upload(self, media_id: uuid.UUID, data: bytes) -> tuple[AdminMedia, bool]:
+        """The stored image, and whether this request is the one that stored it."""
+        # held until commit, over the write to storage too: uploads queue, and none slips past
+        await lock_quota(self._session, "media")
+        now = self._clock()
+        existing = await repositories.find(self._session, media_id)
+        if existing:
+            if existing.deleted_at:
+                raise ConflictError("该编号已被使用", extra={"code": "id_in_use"})
+            return self._view(existing, await self._usage(now)), False
+
+        usage = await self._usage(now)
+        if usage.today_count >= DAILY_LIMIT:
+            raise TooManyRequestsError(
+                f"今天已传满 {DAILY_LIMIT} 张，明天 00:00 后恢复",
+                seconds_to_next_day(now),
+            )
+        image = await asyncio.to_thread(clean_image, data)
+        size = len(image.data)
+        # cleaning can add a padding byte to what was received
+        if size > MAX_FILE_BYTES:
+            raise PayloadTooLargeError
+        if usage.total_bytes + size > TOTAL_LIMIT_BYTES:
+            raise ConflictError(
+                f"图片已用 {size_text(usage.total_bytes)}（上限 2 GB）。"
+                "删掉不用的图片，30 天后腾出空间",
+                extra={"code": "storage_full"},
+            )
+
+        media = Media(
+            id=media_id,
+            ext=image.ext,
+            width=image.width,
+            height=image.height,
+            size_bytes=size,
+            # the clock that the daily count is read against
+            created_at=now,
+            updated_at=now,
+        )
+        await self._storage.put(_key(media), image.data, _CONTENT_TYPES[image.ext])
+        self._session.add(media)
+        await self._session.commit()
+        usage.total_bytes += size
+        usage.today_count += 1
+        return self._view(media, usage), True
+
+    async def find_public(self, name: str) -> Media:
+        """The image at /media/`name`, if readers may see it; reads no bytes."""
+        matched = _PUBLIC_NAME.match(name)
+        media = matched and await repositories.find_public(self._session, uuid.UUID(matched[1]))
+        if not media or media_url(media) != f"/media/{name}":
+            raise _public_not_found()
+        return media
+
+    async def read_public(self, media: Media, traffic: DailyByteCounter) -> Reading:
+        """The bytes and type of an image found by `find_public`, within the day's traffic."""
+        now = self._clock()
+        # asked before the read, so that nothing is loaded only to be refused
+        if not traffic.fits(media.size_bytes, now):
+            raise _traffic_used_up(now)
+        reading = await self._read(media, _key(media))
+        if reading is None:
+            raise _public_not_found()
+        # other reads may have used up the day meanwhile
+        if not traffic.allow(len(reading.data), now):
+            reading.release()
+            raise _traffic_used_up(now)
+        return reading
+
+    async def read_for_author(self, media_id: uuid.UUID, *, deleted: bool = False) -> Reading:
+        """Any image that is not deleted, published or not; with `deleted`, also one that can
+        still be restored, which the images page shows so that the author can tell which it is."""
+        media = await repositories.find(self._session, media_id)
+        if media is None:
+            raise _not_found()
+        key = _key(media)
+        if media.deleted_at:
+            if not deleted or media.deleted_at < self._clock() - RECOVERY:
+                raise _not_found()
+            key = _trash_key(media)
+        reading = await self._read(media, key)
+        if reading is None:
+            raise _not_found()
+        return reading
+
+    async def list_images(self, *, page: int, page_size: int) -> AdminMediaPage:
+        now = self._clock()
+        deleted_after = now - RECOVERY
+        total = await repositories.count_listed(self._session, deleted_after=deleted_after)
+        offset = (page - 1) * page_size
+        # past the end there is nothing to fetch, and a huge page would overflow the database offset
+        images = (
+            await repositories.list_listed(
+                self._session, deleted_after=deleted_after, offset=offset, limit=page_size
+            )
+            if offset < total
+            else []
+        )
+        return AdminMediaPage(
+            items=await self._items(images),
+            page=page,
+            page_size=page_size,
+            total=total,
+            usage=await self._usage(now),
+        )
+
+    async def delete(self, media_id: uuid.UUID) -> None:
+        """Hide the image at once and keep its bytes while it can come back."""
+        media = await repositories.lock(self._session, media_id)
+        if media is None:
+            raise _not_found()
+        # already gone, perhaps with the original left behind: deleting again tries that once more
+        if media.deleted_at:
+            await self._remove(media_id, _key(media), if_deleted=True)
+            return
+        # "no source" can also be "access denied": either way there is nothing to restore from
+        if not await self._storage.copy(_key(media), _trash_key(media)):
+            logger.error("image object not copied: %s", _key(media))
+            raise StorageUnavailable
+        media.deleted_at = self._clock()
+        await self._session.commit()
+        await self._remove(media_id, _key(media), if_deleted=True)
+
+    async def restore(self, media_id: uuid.UUID) -> AdminMedia:
+        media = await repositories.lock(self._session, media_id)
+        if media is None:
+            raise _not_found()
+        now = self._clock()
+        if media.deleted_at:
+            if media.deleted_at < now - RECOVERY:
+                raise _gone()
+            if not await self._storage.copy(_trash_key(media), _key(media)):
+                logger.error("image object missing: %s", _trash_key(media))
+                raise _gone()
+            media.deleted_at = None
+            await self._session.commit()
+        # also when nothing was deleted: an earlier restore may have left the copy behind
+        await self._remove(media_id, _trash_key(media), if_deleted=False)
+        return self._view(media, await self._usage(now))
+
+    async def _remove(self, media_id: uuid.UUID, key: str, *, if_deleted: bool) -> None:
+        """Drop the copy that a committed delete or restore left behind. Locked (again), because
+        the opposite action may have come in between and need it."""
+        media = await repositories.lock(self._session, media_id)
+        if media and (media.deleted_at is not None) == if_deleted:
+            try:
+                await self._storage.delete(key)
+            except StorageUnavailable:
+                # the change stands: the row decides who sees the image
+                logger.error("image object not removed: %s", key)
+        await self._session.commit()
+
+    async def _items(self, images: Sequence[Media]) -> list[AdminMediaItem]:
+        if not images:
+            return []
+        referrers = await self._referrers([media.id for media in images])
+        items = []
+        for media in images:
+            reference = repositories.reference(media.id)
+            posts, alts = [], []
+            for post_id, post in referrers:
+                published = reference in post.public_body
+                if not published and reference not in post.working_body:
+                    continue
+                posts.append(AdminMediaPost(id=post_id, title=post.title, published=published))
+                alts += _alts(post.working_body, reference) + _alts(post.public_body, reference)
+            items.append(
+                AdminMediaItem(
+                    id=media.id,
+                    url=media_url(media),
+                    width=media.width,
+                    height=media.height,
+                    size_bytes=media.size_bytes,
+                    created_at=media.created_at.astimezone(UTC),
+                    deleted_at=media.deleted_at.astimezone(UTC) if media.deleted_at else None,
+                    alt=next((alt for alt in alts if alt), ""),
+                    posts=posts,
+                )
+            )
+        return items
+
+    async def _referrers(self, media_ids: list[uuid.UUID]) -> list[tuple[uuid.UUID, _Referrer]]:
+        """The posts that refer to any of the images, last saved first."""
+        public = {
+            row.id: row
+            for row in await repositories.find_public_referrers(self._session, media_ids)
+        }
+        working = await repositories.find_working_referrers(
+            self._session, media_ids, also=list(public)
+        )
+        found = {}
+        for row in working:
+            post = found[row.id] = _Referrer(row.title, working_body=row.body_markdown)
+            if row.id in public:
+                post.public_body = public[row.id].body_markdown
+        # a post written to the database directly has no working copy
+        for post_id, row in public.items():
+            if post_id not in found:
+                found[post_id] = _Referrer(row.title, public_body=row.body_markdown)
+        return list(found.items())
+
+    async def _read(self, media: Media, key: str) -> Reading | None:
+        # the connection goes back first: neither the queue nor a slow read may keep one from
+        # the pages
+        await self._session.close()
+        size = media.size_bytes
+        # taken before the read, so that what is being read counts too
+        if not await self._memory.acquire(size):
+            raise StorageUnavailable(headers={"Cache-Control": "no-store"})
+        release = partial(self._memory.release, size)
+        try:
+            data = await self._storage.get(key)
+        except BaseException:
+            release()
+            raise
+        if data is None:
+            release()
+            logger.error("image object missing: %s", key)
+            return None
+        return Reading(data, _CONTENT_TYPES[media.ext], release)
+
+    async def _usage(self, now: datetime) -> MediaUsage:
+        return MediaUsage(
+            total_bytes=await repositories.stored_bytes(
+                self._session, deleted_after=now - RECOVERY
+            ),
+            total_limit_bytes=TOTAL_LIMIT_BYTES,
+            today_count=await repositories.count_created_since(self._session, day_start(now)),
+            daily_limit=DAILY_LIMIT,
+        )
+
+    def _view(self, media: Media, usage: MediaUsage) -> AdminMedia:
+        return AdminMedia(
+            id=media.id,
+            url=media_url(media),
+            width=media.width,
+            height=media.height,
+            size_bytes=media.size_bytes,
+            usage=usage,
+        )

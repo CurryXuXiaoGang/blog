@@ -1,4 +1,4 @@
-import { useId, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
 import {
@@ -34,6 +34,8 @@ type Props = {
   onDeleted(): void
   /** Where the focus goes when the button it was on is gone. */
   heading: Heading
+  /** Told while the author is asked about publishing, taking offline or discarding. */
+  onConfirming?(open: boolean): void
   /** Comes right after the main button, where the buttons stand in a card. */
   children?: ReactNode
 }
@@ -81,7 +83,20 @@ export default function Actions(props: Props) {
   const blank = !post && same(fields, BLANK)
   const unchanged = status !== 'draft' && !post?.hasUnpublishedChanges && !dirty
 
+  const confirming = open && question?.kind !== 'remove'
+  const { onConfirming } = props
+  useEffect(() => onConfirming?.(confirming), [confirming, onConfirming])
+
+  /** The author clicked save: a conflict it finds takes the button, and the focus, with it. */
+  const clickedSave = useRef(false)
+  useEffect(() => {
+    if (!conflict || !clickedSave.current) return
+    clickedSave.current = false
+    heading.rescue()
+  }, [conflict, heading])
+
   function save() {
+    clickedSave.current = true
     if (blank) setRefusedBlank('save')
     // Also emptied after a creation without an answer: there may be a post to empty.
     if (!blank || dirty) void controller.flush()

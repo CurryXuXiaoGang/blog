@@ -106,7 +106,12 @@ async function seedList(page: Page, titles = ['示例：下线的一篇', CHANGE
 /** Opens a post by its title, not by where it is in the list: that depends on the clock. */
 async function openFromList(page: Page, title: string) {
   await page.goto('/write')
-  await page.getByRole('listitem').filter({ hasText: title }).getByRole('link').click()
+  await page
+    .getByRole('main')
+    .getByRole('listitem')
+    .filter({ hasText: title })
+    .getByRole('link')
+    .click()
   await expect(field(page, '标题')).toHaveValue(title)
 }
 
@@ -382,7 +387,7 @@ test.describe('写作页面的手机与无障碍', () => {
     await seedList(page)
     await page.goto('/write')
 
-    const row = page.getByRole('listitem').filter({ hasText: LONG })
+    const row = page.getByRole('main').getByRole('listitem').filter({ hasText: LONG })
     const [title, link] = [await box(row.getByText(LONG)), await box(row.getByRole('link'))]
     expect(link.x).toBeGreaterThanOrEqual(title.x + title.width)
     expect(link.y).toBeLessThan(title.y + title.height)

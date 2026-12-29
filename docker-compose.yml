@@ -32,6 +32,18 @@ services:
       APP_ENV: local
     restart: "no"
 
+  # Stand-in for S3 (design D14). Objects live in memory: a restart empties it.
+  s3:
+    image: motoserver/moto:5.2.7
+    ports:
+      - "127.0.0.1:${S3_PORT:-9100}:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/moto-api/')"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
   api:
     profiles: ["full"]
     build:
@@ -41,6 +53,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      s3:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgresql+psycopg://curryxu:curryxu@postgres:5432/curryxu
       APP_ENV: local
@@ -49,6 +63,16 @@ services:
       AUTHOR_ACCOUNT_ID: ${AUTHOR_ACCOUNT_ID:-}
       # the site's own address; writes must carry it as Origin
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://blog.curryxu.com}
+      # images go to the s3 service above; the credentials are placeholders, never a real login
+      MEDIA_BUCKET: curryxu-media-local
+      S3_ENDPOINT_URL: http://s3:5000
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+      AWS_CONFIG_FILE: /nonexistent/aws-config
+      AWS_SHARED_CREDENTIALS_FILE: /nonexistent/aws-credentials
+      AWS_EC2_METADATA_DISABLED: "true"
+      # a client built without an endpoint goes nowhere; S3_ENDPOINT_URL above still wins
+      AWS_ENDPOINT_URL_S3: http://s3.invalid
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

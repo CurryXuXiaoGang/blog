@@ -63,12 +63,21 @@ class GoneError(DomainError):
     status_code = 410
 
 
+class PayloadTooLargeError(DomainError):
+    status_code = 413
+
+    def __init__(self) -> None:
+        super().__init__("提交的内容过大")
+
+
 class TooManyRequestsError(DomainError):
     status_code = 429
 
-    def __init__(self, message: str, retry_after_seconds: int) -> None:
+    def __init__(
+        self, message: str, retry_after_seconds: int, *, headers: dict[str, str] | None = None
+    ) -> None:
         extra: dict[str, object] = {"retryAfterSeconds": retry_after_seconds}
-        headers: dict[str, str] = {"Retry-After": str(retry_after_seconds)}
+        headers = {**(headers or {}), "Retry-After": str(retry_after_seconds)}
         super().__init__(message, extra=extra, headers=headers)
 
 

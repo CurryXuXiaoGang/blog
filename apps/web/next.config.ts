@@ -13,8 +13,9 @@ const nextConfig: NextConfig = {
   // src/proxy.ts handles trailing slashes: article addresses keep theirs.
   skipTrailingSlashRedirect: true,
 
-  // The site does not use next/image. Its endpoint logs the address in the `url` parameter
-  // when the backend is down, and that one has no '?' to cut at; off, the endpoint answers 404.
+  // next/image is only used for local thumbnails of images being uploaded, each `unoptimized`.
+  // Its optimizing endpoint logs the address in the `url` parameter when the backend is down,
+  // and that one has no '?' to cut at; off, the endpoint answers 404.
   images: { unoptimized: true },
 
   // Standalone output is opt-in; the Dockerfile activates it via NEXT_OUTPUT=standalone.
@@ -22,13 +23,15 @@ const nextConfig: NextConfig = {
   // violate the strict NextConfig type.
   ...(process.env['NEXT_OUTPUT'] === 'standalone' ? { output: 'standalone' } : {}),
 
-  // 接口请求转给任务内的后端；只列这两条，后端的其他地址不经站点暴露。
+  // 接口与图片请求转给任务内的后端；只列这三条，后端的其他地址不经站点暴露。
   // next build / next dev 启动时读取 API_INTERNAL_URL。
   async rewrites() {
     const api = process.env['API_INTERNAL_URL'] ?? 'http://127.0.0.1:8000'
     return [
       { source: '/api/v1/:path*', destination: `${api}/api/v1/:path*` },
       { source: '/api/readyz', destination: `${api}/readyz` },
+      // the address posts keep in their text (design D2)
+      { source: '/media/:name', destination: `${api}/api/v1/media/:name` },
     ]
   },
 
@@ -41,7 +44,7 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }],
       },
       // Why: the writing pages act with the author's login, so no page may frame them.
-      ...['/write', '/write/edit'].map((source) => ({
+      ...['/write', '/write/edit', '/write/images'].map((source) => ({
         source,
         headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
       })),

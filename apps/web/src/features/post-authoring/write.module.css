@@ -354,6 +354,11 @@
   color: var(--warn-text);
 }
 
+/* Words that move to the next line together rather than leave one behind. */
+.phrase {
+  display: inline-block;
+}
+
 .hint.error,
 .status.error {
   color: var(--danger-text);
@@ -484,4 +489,110 @@
 .answers {
   justify-content: flex-end;
   margin-top: var(--space-3);
+}
+
+/* Images being put into the body, above it. */
+.images {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.imagesLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.upload {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+}
+
+.upload + .upload {
+  border-top: 1px solid var(--border);
+}
+
+.uploadHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.uploadHead > :last-child {
+  min-width: 0;
+}
+
+.thumb {
+  flex: none;
+  width: var(--space-12);
+  height: var(--space-12);
+  object-fit: cover;
+  background-color: var(--surface-warm);
+  border-radius: var(--radius-sm);
+}
+
+/*
+ * The preview is the article as readers get it, but for what is pressed there: at every width it
+ * is at least 44px both ways (post-authoring). The article page keeps its own sizes.
+ */
+.preview article > :is(nav, details) a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--space-12);
+  min-height: var(--space-12);
+}
+
+/* 「复制」 looks as it will: only the area that answers to it is larger. */
+.preview [data-post-body] button {
+  position: relative;
+}
+
+.preview [data-post-body] button::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--space-12));
+  height: max(100%, var(--space-12));
+  transform: translate(-50%, -50%);
+}
+
+/* The 「图片」 page: a card for each image, its button below to the right. */
+.usage {
+  margin-bottom: var(--space-4);
+}
+
+.library {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Cards in a gap of their own, not the lines of one card. */
+.library > .upload {
+  border-top: 1px solid var(--border);
+}
+
+.imageHead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.imageHead > :last-child {
+  min-width: 0;
+}
+
+.imageThumb {
+  flex: none;
+  width: calc(1.5 * var(--space-12));
+  height: calc(1.125 * var(--space-12));
+  object-fit: cover;
+  background-color: var(--surface-warm);
+  border-radius: var(--radius-sm);
+}
+
+.imageActions {
+  justify-content: flex-end;
 }

@@ -47,6 +47,7 @@ describe('博客后端经站点域名访问', () => {
   const rules = (origin: string) => [
     { source: '/api/v1/:path*', destination: `${origin}/api/v1/:path*` },
     { source: '/api/readyz', destination: `${origin}/readyz` },
+    { source: '/media/:name', destination: `${origin}/api/v1/media/:name` },
   ]
 
   it('博客后端经站点域名访问__缺省转给任务内的后端', async () => {
@@ -67,7 +68,7 @@ describe('写作页面不许被嵌入', () => {
     vi.resetModules()
   })
 
-  it('写作页面不许被嵌入__只有两个写作页面带 frame-ancestors', async () => {
+  it('写作页面不许被嵌入__只有三个写作页面带 frame-ancestors', async () => {
     const { default: nextConfig } = await import('../next.config')
     const rules = await nextConfig.headers!()
     const framed = rules.filter((rule) =>
@@ -75,7 +76,7 @@ describe('写作页面不许被嵌入', () => {
     )
 
     expect(framed).toEqual(
-      ['/write', '/write/edit'].map((source) => ({
+      ['/write', '/write/edit', '/write/images'].map((source) => ({
         source,
         headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
       })),

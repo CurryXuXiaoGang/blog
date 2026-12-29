@@ -96,9 +96,9 @@ describe('发布与更新的确认', () => {
     const bodyMarkdown = '![](a.png)\n\n<img src=b>'
 
     expect(publishConfirm(null, { ...FIELDS, bodyMarkdown }).lines.at(-1)).toBe(
-      '有 2 张图片缺替代文字',
+      '有 2 张图片没写描述',
     )
-    expect(text(publishConfirm(null, FIELDS))).not.toContain('替代文字')
+    expect(text(publishConfirm(null, FIELDS))).not.toContain('没写描述')
   })
 
   it.each([
@@ -163,5 +163,18 @@ describe('未保存内容的本机备份', () => {
       cancel: '先不丢弃',
     })
     expect(dropConfirm(' ').lines).toEqual(['“无标题”丢弃后找不回来。'])
+  })
+})
+
+describe('缺描述张数：转义的字符不算记号', () => {
+  it.each([
+    ['![a\\`](/a.jpg) ![](/b.jpg) `', 1],
+    ['![\\<img src=x>](/a.jpg)', 0],
+    ['![\\<!-- x](/a.jpg) ![](/b.jpg) -->', 1],
+    ['\\\\<img src=x>', 1],
+    ['`a\\` ![](/b.jpg)', 1],
+    ['\\``![](/b.jpg)`', 0],
+  ])('%j 缺 %i 个', (markdown, count) => {
+    expect(missingAltCount(markdown)).toBe(count)
   })
 })

@@ -8,6 +8,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type ComponentProps,
   type RefObject,
 } from 'react'
 import { createAdminApi, type AdminFailure, type PostFields } from '@/lib/admin-api'
@@ -20,6 +21,7 @@ import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
 import Field from './Field'
+import ImagePanel from './ImagePanel'
 import { installLeaveGuard } from './leaveGuard'
 import PreviewPane from './PreviewPane'
 import {
@@ -84,6 +86,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   const [attempt, setAttempt] = useState(0)
   const [backupFailed, setBackupFailed] = useState(false)
   const [headingRef, heading] = useHeading()
+  /** Whether images are still on their way, or failed and are waiting for the author. */
+  const pendingUploadsRef = useRef(() => false)
 
   useEffect(() => {
     let current = true
@@ -99,6 +103,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     ) {
       let marked = !post
       let touched = false
+      let left = false
       const opened = createSaveController({
         api,
         id: postId,
@@ -122,6 +127,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         },
       })
       function leave() {
+        // The post is given up, and its images with it.
+        left = true
         // With nothing unsaved any more, this removes the backup and writes no other.
         keeper.changed()
         // A deletion may be over only after the author went elsewhere.
@@ -132,7 +139,9 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         read: () => opened.state,
         onAvailable: (available) => setBackupFailed(!available),
       })
-      const removeGuard = installLeaveGuard(() => opened.state.dirty)
+      const removeGuard = installLeaveGuard(
+        () => opened.state.dirty || (!left && pendingUploadsRef.current()),
+      )
       close = () => {
         removeGuard()
         keeper.close()
@@ -248,6 +257,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         leave={leave}
         backupFailed={backupFailed}
         authUrl={authUrl}
+        api={api}
+        pendingUploadsRef={pendingUploadsRef}
         headingRef={headingRef}
         heading={heading}
       />
@@ -322,15 +333,21 @@ type FormProps = {
   leave(): void
   backupFailed: boolean
   authUrl: string
+  api: ComponentProps<typeof ImagePanel>['api']
+  pendingUploadsRef: ComponentProps<typeof ImagePanel>['pendingRef']
   headingRef: RefObject<HTMLHeadingElement | null>
   heading: Heading
 }
 
 function EditForm(props: FormProps) {
   const { controller, state, found, leave, backupFailed, authUrl, headingRef, heading } = props
+  const { api, pendingUploadsRef } = props
+  const bodyRef = useRef<HTMLTextAreaElement>(null)
   const { fields, dirty, failure, post, conflict, gone } = state
   const [previewing, setPreviewing] = useState(false)
   const [refusedBlank, setRefusedBlank] = useState(false)
+  /** A confirmation about what readers get is open: the body stays as it is meanwhile. */
+  const [confirming, setConfirming] = useState(false)
   const wide = useWide()
   /** The author has to choose about unsaved content first. */
   const asking = found.length > 0
@@ -492,7 +509,21 @@ function EditForm(props: FormProps) {
                 label="正文（Markdown）"
                 kind="body"
                 limit={100_000}
+                inputRef={bodyRef}
                 {...input('bodyMarkdown')}
+                tools={
+                  <ImagePanel
+                    api={api}
+                    authUrl={authUrl}
+                    inputRef={bodyRef}
+                    body={fields.bodyMarkdown}
+                    currentBody={() => controller.state.fields.bodyMarkdown}
+                    readOnly={asking || state.deleting}
+                    held={confirming}
+                    pendingRef={pendingUploadsRef}
+                    onComposing={controller.setComposing}
+                  />
+                }
               />
             </div>
             <Actions
@@ -503,6 +534,7 @@ function EditForm(props: FormProps) {
               authUrl={authUrl}
               onDeleted={leave}
               heading={heading}
+              onConfirming={setConfirming}
             >
               <button
                 ref={previewButton}
@@ -518,7 +550,7 @@ function EditForm(props: FormProps) {
         </div>
       </div>
       {/* Outside, so that the article does not take over the text styles of this page. */}
-      {previewing && <PreviewPane state={state} onBack={back} />}
+      {previewing && <PreviewPane state={state} authUrl={authUrl} onBack={back} />}
     </>
   )
 }

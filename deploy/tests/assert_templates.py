@@ -163,9 +163,15 @@ def test_no_lb_no_listener_one_rule_one_cert():
 def test_no_deletion_policy_retain():
     t = _load_base()
     for lid, res in t.get('Resources', {}).items():
-        policy = res.get('DeletionPolicy')
-        assert policy != 'Retain', \
-            '资源 {} 有 DeletionPolicy: Retain，删栈时不会删除'.format(lid)
+        # 只有图片桶可以且必须保留（删基础设施时不删图片）
+        if lid == 'MediaBucket':
+            continue
+        for key in ('DeletionPolicy', 'UpdateReplacePolicy'):
+            assert res.get(key) != 'Retain', \
+                '资源 {} 有 {}: Retain，删栈时不会删除'.format(lid, key)
+    bucket = t.get('Resources', {}).get('MediaBucket', {})
+    assert bucket.get('DeletionPolicy') == 'Retain', '图片桶 DeletionPolicy 应为 Retain'
+    assert bucket.get('UpdateReplacePolicy') == 'Retain', '图片桶 UpdateReplacePolicy 应为 Retain'
 
 
 @register('站点任务只接受来自负载均衡的连接 / 公网直连站点任务失败')
@@ -307,14 +313,13 @@ def test_base_author_parameter_output():
 @register(_DB_REQ + ' / 执行角色只能读博客数据库这一个密钥')
 def test_execution_role_reads_only_blog_db_secret():
     t = _load_base()
-    # 模板里只能有一个 IAM Role（执行角色），没有任务角色（D10）
+    # 模板里只有执行角色与任务角色两个 IAM Role
     roles = resources_by_type(t, 'AWS::IAM::Role')
-    assert len(roles) == 1, \
-        '模板里应只有一个 AWS::IAM::Role（执行角色），实际 {} 个：{}'.format(
-            len(roles), list(roles.keys()))
+    assert sorted(roles) == ['ExecutionRole', 'TaskRole'], \
+        '模板里应只有 ExecutionRole 与 TaskRole 两个 AWS::IAM::Role，实际：{}'.format(list(roles.keys()))
     assert not resources_by_type(t, 'AWS::IAM::Policy'), '不应另外挂 AWS::IAM::Policy'
 
-    props = list(roles.values())[0]['Properties']
+    props = roles['ExecutionRole']['Properties']
     assert props.get('ManagedPolicyArns') == [
         {'Fn::Sub': 'arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy'}
     ], '托管策略应只有 ECS 任务执行策略，实际：{}'.format(props.get('ManagedPolicyArns'))
@@ -587,6 +592,75 @@ def test_no_hardcoded_wrong_project_tag():
                     '资源 {} 写死了 Project 标签值 {}（应由栈标签统一传入）'.format(lid, val)
 
 
+_MEDIA_REQ = '删除基础设施时保留图片'
+_MEDIA_BUCKET_NAME = 'curryxu-blog-media-${AWS::AccountId}-${AWS::Region}'
+
+
+@register(_MEDIA_REQ + ' / 图片桶私有、加密、只走 TLS、保留')
+def test_media_bucket_private_encrypted_retained():
+    t = _load_base()
+    buckets = resources_by_type(t, 'AWS::S3::Bucket')
+    assert list(buckets) == ['MediaBucket'], '应只有一个桶 MediaBucket，实际：{}'.format(list(buckets))
+    bucket = buckets['MediaBucket']
+    assert bucket.get('DeletionPolicy') == 'Retain', 'DeletionPolicy 应为 Retain'
+    assert bucket.get('UpdateReplacePolicy') == 'Retain', 'UpdateReplacePolicy 应为 Retain'
+    assert 'Condition' not in bucket, '图片桶不应带条件'
+
+    props = bucket['Properties']
+    assert props == {
+        'BucketName': {'Fn::Sub': _MEDIA_BUCKET_NAME},
+        'PublicAccessBlockConfiguration': {
+            'BlockPublicAcls': True, 'BlockPublicPolicy': True,
+            'IgnorePublicAcls': True, 'RestrictPublicBuckets': True,
+        },
+        'BucketEncryption': {'ServerSideEncryptionConfiguration': [
+            {'ServerSideEncryptionByDefault': {'SSEAlgorithm': 'AES256'}}]},
+        'OwnershipControls': {'Rules': [{'ObjectOwnership': 'BucketOwnerEnforced'}]},
+        'LifecycleConfiguration': {'Rules': [
+            {'Id': 'expire-trash', 'Status': 'Enabled', 'Prefix': 'trash/', 'ExpirationInDays': 30}]},
+    }, '图片桶属性不符：{}'.format(props)
+
+    policies = resources_by_type(t, 'AWS::S3::BucketPolicy')
+    assert len(policies) == 1, '应恰有 1 个桶策略，实际 {} 个'.format(len(policies))
+    policy = list(policies.values())[0]['Properties']
+    assert policy.get('Bucket') == {'Ref': 'MediaBucket'}, '桶策略应挂在图片桶上'
+    assert policy.get('PolicyDocument') == {'Version': '2012-10-17', 'Statement': [{
+        'Effect': 'Deny',
+        'Principal': '*',
+        'Action': 's3:*',
+        'Resource': [{'Fn::GetAtt': 'MediaBucket.Arn'}, {'Fn::Sub': '${MediaBucket.Arn}/*'}],
+        'Condition': {'Bool': {'aws:SecureTransport': 'false'}},
+    }]}, '桶策略应只有拒绝非 TLS 一条，实际：{}'.format(policy.get('PolicyDocument'))
+
+    assert t.get('Outputs', {}).get('MediaBucketName') == {'Value': {'Ref': 'MediaBucket'}}, \
+        '输出 MediaBucketName 不符：{}'.format(t.get('Outputs', {}).get('MediaBucketName'))
+
+
+@register('（支撑）任务角色只能读、写、删图片桶里的对象')
+def test_task_role_object_access_only():
+    t = _load_base()
+    role = t.get('Resources', {}).get('TaskRole', {})
+    assert role.get('Type') == 'AWS::IAM::Role', '缺任务角色 TaskRole'
+    assert role['Properties'] == {
+        'AssumeRolePolicyDocument': {'Version': '2012-10-17', 'Statement': [{
+            'Effect': 'Allow',
+            'Principal': {'Service': 'ecs-tasks.amazonaws.com'},
+            'Action': 'sts:AssumeRole',
+        }]},
+        'Policies': [{'PolicyName': 'media-objects', 'PolicyDocument': {
+            'Version': '2012-10-17', 'Statement': [{
+                'Effect': 'Allow',
+                'Action': ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
+                'Resource': {'Fn::Sub': '${MediaBucket.Arn}/*'},
+            }]}}],
+    }, '任务角色属性不符：{}'.format(role['Properties'])
+
+    assert t.get('Outputs', {}).get('TaskRoleArn') == {
+        'Value': {'Fn::GetAtt': 'TaskRole.Arn'},
+        'Export': {'Name': {'Fn::Sub': '${ProjectName}-base-TaskRoleArn'}},
+    }, '输出 TaskRoleArn 不符：{}'.format(t.get('Outputs', {}).get('TaskRoleArn'))
+
+
 # ---------------------------------------------------------------------------
 # app.yaml 测试
 # ---------------------------------------------------------------------------
@@ -770,9 +844,6 @@ def test_app_arm64_specs_healthcheck():
     assert any('http://127.0.0.1:3000/healthz' in str(c) for c in cmd), \
         '容器健康检查命令应访问 http://127.0.0.1:3000/healthz，实际：{}'.format(cmd)
 
-    # 没有 TaskRoleArn
-    assert 'TaskRoleArn' not in td, \
-        '任务定义不应有 TaskRoleArn（D10：任务不调用 AWS API）'
 
 
 # ---------------------------------------------------------------------------
@@ -860,6 +931,7 @@ def test_app_api_environment_and_secrets_exact():
         {'Name': 'DB_HOST', 'Value': {'Ref': 'DbHost'}},
         {'Name': 'DB_NAME', 'Value': 'blog'},
         {'Name': 'DB_PORT', 'Value': '5432'},
+        {'Name': 'MEDIA_BUCKET', 'Value': {'Ref': 'MediaBucketName'}},
     ], 'api 环境变量不符：{}'.format(api.get('Environment'))
     assert sorted(api.get('Secrets', []), key=lambda e: e.get('Name', '')) == [
         # 条件项没有 Name，排在最前
@@ -920,6 +992,22 @@ def test_app_author_parameter_condition():
     condition = t.get('Conditions', {}).get('HasAuthor')
     assert condition == {'Fn::Not': [{'Fn::Equals': [{'Ref': 'AuthorParameterArn'}, '']}]}, \
         'HasAuthor 应为 AuthorParameterArn 非空，实际：{}'.format(condition)
+
+
+@register('（支撑）应用栈只在任务角色 ARN 非空时带任务角色')
+def test_app_task_role_condition():
+    t = _load_app()
+    for name in ('TaskRoleArn', 'MediaBucketName'):
+        param = dict(t.get('Parameters', {}).get(name, {}))
+        param.pop('Description', None)
+        assert param == {'Type': 'String', 'Default': ''}, '参数 {} 不符：{}'.format(name, param)
+    condition = t.get('Conditions', {}).get('HasTaskRole')
+    assert condition == {'Fn::Not': [{'Fn::Equals': [{'Ref': 'TaskRoleArn'}, '']}]}, \
+        'HasTaskRole 应为 TaskRoleArn 非空，实际：{}'.format(condition)
+    td = _get_task_def(t)
+    assert td.get('TaskRoleArn') == {'Fn::If': [
+        'HasTaskRole', {'Ref': 'TaskRoleArn'}, {'Ref': 'AWS::NoValue'},
+    ]}, '任务定义的 TaskRoleArn 不符：{}'.format(td.get('TaskRoleArn'))
 
 
 # ---------------------------------------------------------------------------
@@ -1094,7 +1182,7 @@ def test_ci_no_iam_write_no_secrets():
                     'ECS 服务写动作不应使用 Resource: * （实际：{}）'.format(a)
 
 
-@register('（支撑）CI 角色 PassRole 只限执行角色')
+@register('（支撑）CI 角色 PassRole 只给 ECS 任务')
 def test_ci_passrole_limited():
     t = _load_ci()
     role = _get_ci_role(t)
@@ -1135,6 +1223,22 @@ def test_ci_passrole_limited():
             passed_to = cond_op.get('iam:PassedToService')
     assert passed_to == 'ecs-tasks.amazonaws.com', \
         'PassRole 条件 iam:PassedToService 应为 ecs-tasks.amazonaws.com，实际：{}'.format(passed_to)
+
+
+@register('（支撑）CI 角色 PassRole 恰为执行角色与任务角色，只读 IAM 调用也恰为这两个角色')
+def test_ci_passrole_includes_task_role():
+    execution = {'Fn::ImportValue': 'curryxu-blog-base-ExecutionRoleArn'}
+    task = {'Fn::ImportValue': 'curryxu-blog-base-TaskRoleArn'}
+    found = _ci_statements_with('iam:PassRole')
+    assert len(found) == 1, 'PassRole 应恰有 1 条语句，实际 {} 条'.format(len(found))
+    assert found[0].get('Resource') == [execution, task], \
+        'PassRole 资源应恰为两个角色，实际：{}'.format(found[0].get('Resource'))
+    reads = _ci_statements_with('iam:GetRole')
+    assert len(reads) == 1 and reads[0].get('Resource') == [execution, task], \
+        '只读 IAM 调用应恰为两个角色，实际：{}'.format(reads)
+    assert reads[0].get('Action') == ['iam:GetRole', 'iam:GetRolePolicy',
+                                      'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies'], \
+        '只读 IAM 动作应恰为 4 个，实际：{}'.format(reads[0].get('Action'))
 
 
 @register('（支撑）CI 角色信任策略 sub 和 aud 正确')

@@ -1,0 +1,309 @@
+"""What an uploaded file is, how big it is, and the same picture with nothing else in it.
+
+No pixel is decoded: the container is walked, a whitelist of its parts is copied out and the rest
+is dropped, along with whatever follows the end mark. The bytes are hostile, so every read is
+bounded and every walk moves forward.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Literal
+
+from app.core.errors import ValidationFailed
+from app.core.schemas import FieldError
+
+MAX_WIDTH = 1600
+MAX_PIXELS = 8_000_000
+MAX_GIF_SIDE = 4096
+
+_MESSAGES = {
+    "unsupported_type": "只支持 JPEG、PNG、WebP、GIF",
+    "animated": "会动的图片只支持 GIF",
+    "too_large_dimensions": "图片尺寸超出限制",
+    "corrupt": "图片文件不完整",
+}
+
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_PNG_KEPT = frozenset(b"IHDR PLTE IDAT IEND tRNS gAMA cHRM sRGB iCCP sBIT pHYs bKGD".split())
+_PNG_END = b"\x00\x00\x00\x00IEND\xae\x42\x60\x82"
+# frame headers: SOF0-SOF15 without DHT (C4), JPG (C8) and DAC (CC)
+_JPEG_FRAMES = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+_JPEG_TABLES = frozenset({0xC4, 0xDB, 0xDD})  # DHT, DQT, DRI
+# in scan data FF is followed by 00 or a restart number; anything else ends the scan
+_JPEG_MARKER = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
+_JPEG_FILL = re.compile(rb"\xff*")
+
+
+@dataclass(frozen=True)
+class CleanImage:
+    ext: Literal["jpg", "png", "webp", "gif"]
+    width: int
+    height: int
+    data: bytes
+
+
+def clean_image(data: bytes) -> CleanImage:
+    """Raises ValidationFailed, on field "file", for anything that may not be stored."""
+    if data.startswith(b"\xff\xd8\xff"):
+        image = _jpeg(data)
+    elif data.startswith(_PNG_SIGNATURE):
+        image = _png(data)
+    elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        image = _webp(data)
+    elif data.startswith((b"GIF87a", b"GIF89a")):
+        image = _gif(data)
+    else:
+        raise _refused("unsupported_type")
+
+    if not image.width or not image.height:
+        raise _refused("corrupt")
+    if image.ext == "gif":
+        _check_gif_side(image.width, image.height)
+    elif image.width > MAX_WIDTH or image.width * image.height > MAX_PIXELS:
+        raise _refused("too_large_dimensions")
+    return image
+
+
+def _refused(code: str) -> ValidationFailed:
+    error = FieldError(field="file", code=code, message=_MESSAGES[code])
+    return ValidationFailed([error.model_dump()])
+
+
+def _take(data: bytes, start: int, length: int) -> bytes:
+    """Exactly `length` bytes from `start`; a file that ends sooner is not complete."""
+    if start + length > len(data):
+        raise _refused("corrupt")
+    return data[start : start + length]
+
+
+def _jpeg(data: bytes) -> CleanImage:
+    out = bytearray(b"\xff\xd8")
+    size: tuple[int, int] | None = None
+    scanned = False
+    position = 2
+    while True:
+        if _take(data, position, 1) != b"\xff":
+            raise _refused("corrupt")
+        fill = _JPEG_FILL.match(data, position)
+        position = fill.end() if fill else position
+        marker = _take(data, position, 1)[0]
+        position += 1
+        if marker == 0xD9:  # end of image
+            break
+        length = int.from_bytes(_take(data, position, 2))
+        # 00 is not a marker; restarts and a second start have no place between segments
+        if marker == 0x00 or 0xD0 <= marker <= 0xD8 or length < 2:
+            raise _refused("corrupt")
+        payload = _take(data, position + 2, length - 2)
+        position += length
+
+        kept: bytes | None = None
+        if marker in _JPEG_TABLES:
+            kept = payload
+        elif marker in _JPEG_FRAMES:
+            if size or len(payload) < 6:
+                raise _refused("corrupt")
+            size = int.from_bytes(payload[3:5]), int.from_bytes(payload[1:3])
+            kept = payload
+        elif marker == 0xDA:  # start of scan
+            if not size:
+                raise _refused("corrupt")
+            kept = payload
+        elif marker == 0xE0 and payload.startswith(b"JFIF\x00") and len(payload) >= 14:
+            kept = payload[:12] + b"\x00\x00"  # without its thumbnail, a second picture
+        elif marker == 0xE2 and payload.startswith(b"ICC_PROFILE\x00"):
+            kept = payload
+        elif marker == 0xEE and payload.startswith(b"Adobe") and len(payload) >= 12:
+            kept = payload[:12]  # says how the colours are coded
+        if kept is None:
+            continue
+        out += bytes([0xFF, marker]) + (len(kept) + 2).to_bytes(2) + kept
+
+        if marker == 0xDA:
+            end = _JPEG_MARKER.search(data, position)
+            if not end:
+                raise _refused("corrupt")
+            out += data[position : end.start()]
+            position = end.start()
+            scanned = True
+
+    if not size or not scanned:
+        raise _refused("corrupt")
+    out += b"\xff\xd9"
+    return CleanImage("jpg", *size, bytes(out))
+
+
+def _png(data: bytes) -> CleanImage:
+    out = bytearray(_PNG_SIGNATURE)
+    size: tuple[int, int] | None = None
+    pixels = False
+    position = len(_PNG_SIGNATURE)
+    while True:
+        head = _take(data, position, 8)
+        length, kind = int.from_bytes(head[:4]), head[4:]
+        chunk = _take(data, position, length + 12)
+        position += length + 12
+        # the header comes first and only once, so the size checked is the size shown
+        if (kind == b"IHDR") != (size is None) or (kind == b"IHDR" and length != 13):
+            raise _refused("corrupt")
+        if kind == b"IHDR":
+            size = int.from_bytes(chunk[8:12]), int.from_bytes(chunk[12:16])
+        elif kind == b"acTL":
+            raise _refused("animated")
+        elif kind == b"IDAT":
+            pixels = True
+        elif kind == b"IEND":
+            break
+        if kind in _PNG_KEPT:
+            out += chunk
+
+    if not size or not pixels:
+        raise _refused("corrupt")
+    out += _PNG_END
+    return CleanImage("png", *size, bytes(out))
+
+
+def _webp(data: bytes) -> CleanImage:
+    end = 8 + int.from_bytes(data[4:8], "little")
+    if end > len(data):
+        raise _refused("corrupt")
+    riff = data[:end]
+    out = bytearray(b"RIFF\0\0\0\0WEBP")  # the length is written last
+    canvas: tuple[int, int] | None = None
+    size: tuple[int, int] | None = None
+    position = 12
+    while position < end:
+        head = _take(riff, position, 8)
+        kind, length = head[:4], int.from_bytes(head[4:], "little")
+        payload = _take(riff, position + 8, length)
+        first = position == 12
+        position += 8 + length + length % 2
+
+        if kind in (b"ANIM", b"ANMF"):
+            raise _refused("animated")
+        if kind == b"VP8X":
+            if not first or length != 10:
+                raise _refused("corrupt")
+            if payload[0] & 0x02:
+                raise _refused("animated")
+            canvas = (
+                int.from_bytes(payload[4:7], "little") + 1,
+                int.from_bytes(payload[7:], "little") + 1,
+            )
+            # only the colour profile and transparency flags stay: not EXIF, not XMP
+            payload = bytes([payload[0] & 0x30, 0, 0, 0]) + payload[4:]
+        elif kind in (b"VP8 ", b"VP8L"):
+            if size:
+                raise _refused("corrupt")
+            size = _vp8_size(payload) if kind == b"VP8 " else _vp8l_size(payload)
+        elif kind not in (b"ALPH", b"ICCP"):
+            continue
+        for part in (kind, head[4:], payload, bytes(length % 2)):
+            out += part
+
+    if not size or (canvas and canvas != size):
+        raise _refused("corrupt")
+    out[4:8] = (len(out) - 8).to_bytes(4, "little")
+    return CleanImage("webp", *size, bytes(out))
+
+
+def _vp8_size(payload: bytes) -> tuple[int, int]:
+    header = _take(payload, 0, 10)
+    if header[0] & 1 or header[3:6] != b"\x9d\x01\x2a":  # a still picture is a key frame
+        raise _refused("corrupt")
+    return (
+        int.from_bytes(header[6:8], "little") & 0x3FFF,
+        int.from_bytes(header[8:], "little") & 0x3FFF,
+    )
+
+
+def _vp8l_size(payload: bytes) -> tuple[int, int]:
+    header = _take(payload, 0, 5)
+    if header[0] != 0x2F:
+        raise _refused("corrupt")
+    bits = int.from_bytes(header[1:], "little")
+    return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+
+
+def _check_gif_side(width: int, height: int) -> None:
+    if width > MAX_GIF_SIDE or height > MAX_GIF_SIDE:
+        raise _refused("too_large_dimensions")
+
+
+def _gif_table(data: bytes, position: int, packed: int) -> bytes:
+    """The colour table a screen or frame says follows it, or nothing."""
+    return _take(data, position, 3 * 2 ** ((packed & 7) + 1)) if packed & 0x80 else b""
+
+
+def _gif_blocks(data: bytes, position: int) -> tuple[bytes, int]:
+    """The run of sub-blocks up to and including the empty one, as it lies in the file."""
+    start = position
+    while True:
+        length = _take(data, position, 1)[0]
+        position += length + 1
+        if not length:
+            return data[start:position], position
+
+
+def _loop_count(blocks: bytes) -> bytes:
+    """The loop extension with its repeat count and nothing besides, or nothing at all."""
+    identifier = blocks[:12]
+    if identifier not in (b"\x0bNETSCAPE2.0", b"\x0bANIMEXTS1.0"):
+        return b""
+    position = len(identifier)
+    while length := blocks[position]:
+        if length == 3 and blocks[position + 1] == 1:
+            return b"\x21\xff" + identifier + blocks[position : position + 4] + b"\x00"
+        position += length + 1
+    return b""
+
+
+def _gif(data: bytes) -> CleanImage:
+    screen = _take(data, 6, 7)
+    width = int.from_bytes(screen[:2], "little")
+    height = int.from_bytes(screen[2:4], "little")
+    colours = _gif_table(data, 13, screen[4])
+    out = bytearray(data[:6] + screen + colours)
+    control = b""  # waits for the frame it describes
+    framed = False
+    position = 13 + len(colours)
+    while True:
+        introducer = _take(data, position, 1)
+        position += 1
+        if introducer == b"\x3b":
+            break
+        if introducer == b"\x2c":  # a frame
+            descriptor = _take(data, position, 9)
+            left, top, frame_width, frame_height = (
+                int.from_bytes(descriptor[i : i + 2], "little") for i in (0, 2, 4, 6)
+            )
+            # a frame reaching past the screen widens what a browser draws
+            _check_gif_side(left + frame_width, top + frame_height)
+            table = _gif_table(data, position + 9, descriptor[8])
+            position += 9 + len(table)
+            code_size = _take(data, position, 1)
+            blocks, position = _gif_blocks(data, position + 1)
+            for part in (control, introducer, descriptor, table, code_size, blocks):
+                out += part
+            control = b""
+            framed = True
+        elif introducer == b"\x21":  # an extension
+            label = _take(data, position, 1)
+            blocks, position = _gif_blocks(data, position + 1)
+            if label == b"\xf9":  # graphic control: delay, disposal, transparent colour
+                if len(blocks) != 6 or blocks[0] != 4:  # one sub-block of four bytes
+                    raise _refused("corrupt")
+                control = b"\x21\xf9" + blocks
+            elif label == b"\x01":  # plain text takes its control block with it
+                control = b""
+            elif label == b"\xff":
+                out += _loop_count(blocks)
+        else:
+            raise _refused("corrupt")
+
+    if not framed:
+        raise _refused("corrupt")
+    out += b"\x3b"
+    return CleanImage("gif", width, height, bytes(out))

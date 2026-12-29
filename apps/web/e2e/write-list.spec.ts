@@ -55,7 +55,7 @@ test.describe('列表的空状态与读取失败', () => {
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('写作')
     await expect(page.getByText('还没有文章')).toBeVisible()
-    await expect(page.getByRole('link', { name: '写新文章' })).toHaveAttribute(
+    await expect(page.getByRole('main').getByRole('link', { name: '写新文章' })).toHaveAttribute(
       'href',
       '/write/edit',
     )
@@ -109,7 +109,7 @@ test.describe('文章管理列表', () => {
     await page.goto('/write')
 
     await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(10)
-    await page.getByRole('link', { name: '下一页' }).click()
+    await page.getByRole('main').getByRole('link', { name: '下一页' }).click()
 
     await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1)
     await expect(page.getByRole('main').getByRole('listitem')).toContainText('示例：第 1 篇')
@@ -131,7 +131,7 @@ test.describe('链接可辨识', () => {
       await (await writer(request)).create('示例草稿')
       await page.goto('/write')
 
-      const link = page.getByRole('link', { name })
+      const link = page.getByRole('main').getByRole('link', { name })
       await expect.soft(link).toHaveCSS('text-decoration-line', 'none')
       await expect.soft(link).toHaveCSS('border-top-width', '1px')
       await expect.soft(link).toHaveCSS('border-top-style', 'solid')
@@ -161,7 +161,7 @@ test.describe('链接可辨识', () => {
     await api.act(post, 'publish')
     await page.goto('/write')
 
-    const link = page.getByRole('link', { name: '编辑' })
+    const link = page.getByRole('main').getByRole('link', { name: '编辑' })
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     await link.hover()
     await expect(link).toHaveCSS('background-color', WARM)

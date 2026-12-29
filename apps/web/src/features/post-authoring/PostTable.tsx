@@ -172,9 +172,14 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
           写作
         </h1>
         {result && !(failure && isIdentityFailure(failure)) && (
-          <a className={styles.primary} href="/write/edit">
-            写新文章
-          </a>
+          <div className={styles.choices}>
+            <a className={styles.button} href="/write/images">
+              图片
+            </a>
+            <a className={styles.primary} href="/write/edit">
+              写新文章
+            </a>
+          </div>
         )}
       </div>
       {data && backups.length > 0 && <BackupList backups={backups} onDiscard={discard} />}

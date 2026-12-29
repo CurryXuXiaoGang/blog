@@ -82,6 +82,7 @@ describe('文章管理列表', () => {
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('写作')
     expect(newLink()).toHaveAttribute('href', '/write/edit')
+    expect(screen.getByRole('link', { name: '图片' })).toHaveAttribute('href', '/write/images')
     const [draft, published, unpublished] = rows()
     expect(draft).toHaveTextContent('示例 1草稿上次保存 2026-12-27 21:30')
     expect(published).toHaveTextContent('示例 2已发布有未发布的修改发布于 2026-12-20')

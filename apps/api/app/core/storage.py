@@ -1,0 +1,143 @@
+"""Object storage for images: S3, or a local stand-in (design D13, D14).
+
+boto3 blocks, so every call runs in a thread. Credentials are never configured here: in production
+they come from the task role.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+from collections.abc import Callable
+from typing import Any
+
+import boto3
+from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
+
+from app.core.config import Settings
+from app.core.errors import ServiceUnavailableError
+
+logger = logging.getLogger(__name__)
+
+_CLIENT_CONFIG = Config(
+    connect_timeout=3,
+    read_timeout=10,
+    retries={"total_max_attempts": 2, "mode": "standard"},
+)
+# Whole objects are read into memory. This bounds the concurrent bucket reads only; what is held
+# until it is sent is bounded by the byte budget of the readers (design D38).
+_MAX_CONCURRENT_READS = 8
+# without ListBucket, S3 answers AccessDenied for a key that does not exist (design D15)
+_ABSENT = frozenset({"NoSuchKey", "AccessDenied"})
+
+
+class StorageUnavailable(ServiceUnavailableError):
+    def __init__(self, *, headers: dict[str, str] | None = None) -> None:
+        super().__init__(
+            "图片存储暂时不可用", headers=headers, extra={"code": "storage_unavailable"}
+        )
+
+
+def _error_code(error: ClientError) -> str:
+    return str(error.response.get("Error", {}).get("Code", ""))
+
+
+class ObjectStorage:
+    def __init__(self, bucket: str | None, *, endpoint_url: str | None, region: str) -> None:
+        self._bucket = bucket
+        self._endpoint_url = endpoint_url
+        self._region = region
+        self._client: Any = None
+        self._client_lock = threading.Lock()
+        self._reads = asyncio.Semaphore(_MAX_CONCURRENT_READS)
+
+    async def put(self, key: str, data: bytes, content_type: str) -> None:
+        await self._run(
+            lambda bucket: self._s3().put_object(
+                Bucket=bucket, Key=key, Body=data, ContentType=content_type
+            )
+        )
+
+    async def get(self, key: str) -> bytes | None:
+        """The whole object, or None when there is none."""
+        async with self._reads:
+            return await self._run(lambda bucket: self._read(bucket, key))
+
+    async def copy(self, source: str, target: str) -> bool:
+        """False when there is no source object."""
+
+        def copy_object(bucket: str) -> bool:
+            try:
+                self._s3().copy_object(
+                    Bucket=bucket, Key=target, CopySource={"Bucket": bucket, "Key": source}
+                )
+            except ClientError as error:
+                if _error_code(error) in _ABSENT:
+                    return False
+                raise
+            return True
+
+        return await self._run(copy_object)
+
+    async def delete(self, key: str) -> None:
+        await self._run(lambda bucket: self._s3().delete_object(Bucket=bucket, Key=key))
+
+    async def ensure_bucket(self) -> None:
+        """For local stand-ins, which start empty. Production's bucket already exists."""
+
+        def create(bucket: str) -> None:
+            location: dict[str, Any] = {}
+            if self._region != "us-east-1":  # which S3 refuses to be named
+                location["CreateBucketConfiguration"] = {"LocationConstraint": self._region}
+            try:
+                self._s3().create_bucket(Bucket=bucket, **location)
+            except ClientError as error:
+                if _error_code(error) != "BucketAlreadyOwnedByYou":
+                    raise
+
+        await self._run(create)
+
+    async def _run[T](self, operation: Callable[[str], T]) -> T:
+        bucket = self._bucket
+        if bucket is None:
+            raise StorageUnavailable
+        try:
+            return await asyncio.to_thread(operation, bucket)
+        except (BotoCoreError, ClientError) as error:
+            reason = _error_code(error) if isinstance(error, ClientError) else type(error).__name__
+            logger.warning("object storage failed: %s", reason)
+            raise StorageUnavailable from error
+
+    def _read(self, bucket: str, key: str) -> bytes | None:
+        try:
+            response = self._s3().get_object(Bucket=bucket, Key=key)
+        except ClientError as error:
+            if _error_code(error) in _ABSENT:
+                return None
+            raise
+        data: bytes = response["Body"].read()
+        return data
+
+    def _s3(self) -> Any:
+        """Built on first use: an app that never touches images needs no AWS configuration."""
+        with self._client_lock:
+            if self._client is None:
+                self._client = boto3.session.Session().client(
+                    "s3",
+                    region_name=self._region,
+                    endpoint_url=self._endpoint_url,
+                    config=_CLIENT_CONFIG,
+                )
+            return self._client
+
+
+def storage_from_settings(settings: Settings) -> ObjectStorage:
+    """Outside production, no endpoint means no storage: never a request to real AWS."""
+    usable = settings.is_production or settings.s3_endpoint_url is not None
+    return ObjectStorage(
+        settings.media_bucket if usable else None,
+        endpoint_url=settings.s3_endpoint_url,
+        region=settings.aws_region,
+    )

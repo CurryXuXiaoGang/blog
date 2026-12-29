@@ -1,10 +1,19 @@
-import { act, render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renewSession } from '@/lib/login'
 import Preview from './Preview'
+
+vi.mock('@/lib/login', () => ({ renewSession: vi.fn() }))
 
 const NOTE = '这是预览，只有你看得到。样子和发布后一样。'
 const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文' }
-const SAVED = { fields: FIELDS, publishedAt: null, readingMinutes: 3, unsaved: false }
+const SAVED = {
+  fields: FIELDS,
+  publishedAt: null,
+  readingMinutes: 3,
+  unsaved: false,
+  authUrl: 'https://auth.example',
+}
 
 async function show(over: Partial<Parameters<typeof Preview>[0]> = {}) {
   const view = render(<Preview {...SAVED} {...over} />)
@@ -75,5 +84,133 @@ describe('预览', () => {
 
     await update(withBody('[链](https://example.org/)'))
     expect(screen.getByRole('link', { name: '链' })).toHaveAttribute('target', '_blank')
+  })
+})
+
+describe('预览里的图片', () => {
+  const HEX = '0123456789abcdef0123456789abcdef'
+  const AUTHOR = '/api/v1/admin/media/01234567-89ab-cdef-0123-456789abcdef/content'
+  const read = vi.fn<(url: string) => Promise<Response>>()
+  /** Every time an address is put on an image: that is what makes the browser load it again. */
+  let loads: string[]
+
+  beforeEach(() => {
+    loads = []
+    read.mockReset()
+    vi.mocked(renewSession).mockReset().mockResolvedValue('renewed')
+    vi.stubGlobal('fetch', read)
+    vi.spyOn(HTMLImageElement.prototype, 'src', 'set').mockImplementation((src) => {
+      loads.push(src)
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  const answer = (status: number) => read.mockResolvedValue(new Response(null, { status }))
+  /** Renders, and forgets the loading that rendering itself asks for. */
+  async function opened() {
+    await show(body)
+    loads.length = 0
+  }
+  const fail = async (name = '图') => {
+    fireEvent.error(screen.getByRole('img', { name }))
+    await act(async () => {})
+  }
+  const body = withBody(`![图](/media/${HEX}-10x20.png)\n\n![外](https://example.com/a.png)`)
+
+  it('本站图片改读作者接口，外部图片不变', async () => {
+    await show(body)
+    const image = screen.getByRole('img', { name: '图' })
+    expect(image).toHaveAttribute('src', AUTHOR)
+    expect([image.getAttribute('width'), image.getAttribute('height')]).toEqual(['10', '20'])
+    expect(screen.getByRole('img', { name: '外' })).toHaveAttribute(
+      'src',
+      'https://example.com/a.png',
+    )
+  })
+
+  it('已删的图在预览里仍按已删除处理：不带 deleted，404 后不续期、不重新载入', async () => {
+    answer(404)
+    await opened()
+
+    await fail()
+
+    expect(screen.getByRole('img', { name: '图' }).getAttribute('src')).toBe(AUTHOR)
+    expect(read.mock.calls.map(([url]) => url)).toEqual([AUTHOR])
+    expect(renewSession).not.toHaveBeenCalled()
+    expect(loads).toEqual([])
+  })
+
+  it('续期后仍是 401：不重新载入', async () => {
+    answer(401)
+    await opened()
+    await fail()
+
+    expect(renewSession).toHaveBeenCalledOnce()
+    expect(loads).toEqual([])
+  })
+
+  it('401 时续期一次后重新载入；再失败不再试', async () => {
+    answer(200)
+    read.mockResolvedValueOnce(new Response(null, { status: 401 }))
+    await opened()
+    await fail()
+
+    expect(read.mock.calls[0]?.[0]).toBe(AUTHOR)
+    expect(renewSession).toHaveBeenCalledExactlyOnceWith('https://auth.example')
+    expect(loads).toEqual([AUTHOR])
+
+    await fail()
+    expect(renewSession).toHaveBeenCalledOnce()
+    expect(loads).toHaveLength(1)
+    expect(screen.getByRole('img', { name: '图' })).toHaveAttribute('alt', '图')
+  })
+
+  it('续期不成就不重新载入', async () => {
+    answer(401)
+    vi.mocked(renewSession).mockResolvedValue('login_required')
+    await opened()
+    await fail()
+
+    expect(loads).toEqual([])
+  })
+
+  it('问的时候图片换了地址：不把旧地址放回去', async () => {
+    let respond!: (response: Response) => void
+    read.mockReturnValue(new Promise((resolve) => (respond = resolve)))
+    await opened()
+    await fail()
+    const image = screen.getByRole('img', { name: '图' })
+    image.setAttribute('src', 'https://example.com/b.png')
+    await act(async () => respond(new Response(null, { status: 200 })))
+
+    expect(loads).toEqual([])
+  })
+
+  it('别的图片已经续过期：直接重新载入', async () => {
+    answer(200)
+    await opened()
+    await fail()
+
+    expect(renewSession).not.toHaveBeenCalled()
+    expect(loads).toEqual([AUTHOR])
+  })
+
+  it('图片已删除或读不到：不续期，不重新载入', async () => {
+    answer(404)
+    await opened()
+    await fail()
+    expect(renewSession).not.toHaveBeenCalled()
+    expect(loads).toEqual([])
+  })
+
+  it('外部图片打不开：什么也不做', async () => {
+    await opened()
+    await fail('外')
+
+    expect(read).not.toHaveBeenCalled()
   })
 })

@@ -14,6 +14,8 @@ const TITLES: Record<IdentityKind, string> = {
   auth_unavailable: '暂时无法确认身份',
 }
 
+export const identityTitle = (kind: IdentityKind) => TITLES[kind]
+
 /** Whether the request failed on who is asking, rather than on what was asked. */
 export function isIdentityFailure(
   failure: AdminFailure,
@@ -21,25 +23,36 @@ export function isIdentityFailure(
   return Object.hasOwn(TITLES, failure.kind)
 }
 
-type Props = { failure: AdminFailure; authUrl: string; onRetry(): void }
+type Props = {
+  failure: AdminFailure
+  authUrl: string
+  onRetry(): void
+  /** The page holds something that leaving would lose: log in beside it. */
+  newTab?: boolean
+}
 
 /** Why the author cannot go on, and what to do about it. The browser never goes there by itself. */
-export default function AuthNotice({ failure, authUrl, onRetry }: Props) {
+export default function AuthNotice({ failure, authUrl, onRetry, newTab }: Props) {
   if (!isIdentityFailure(failure)) return null
   const { kind } = failure
+  const tab = newTab ? { target: '_blank', rel: 'noopener' } : {}
   return (
     <div className={`${styles.card} ${styles.notice}`}>
       <p className={styles.noticeTitle}>{TITLES[kind]}</p>
       {kind === 'login_required' && (
         // Rendered only after a request failed, so there is always a window to read.
-        <a className={styles.textLink} href={loginUrl(authUrl, window.location.href)}>
+        <a className={styles.textLink} href={loginUrl(authUrl, window.location.href)} {...tab}>
           去登录
         </a>
       )}
       {kind === 'mfa_required' && (
         <>
           <p className={styles.text}>写作后台要求用两步验证登录。如果刚开启，请重新登录一次。</p>
-          <a className={styles.textLink} href={loginUrl(authUrl, window.location.href, true)}>
+          <a
+            className={styles.textLink}
+            href={loginUrl(authUrl, window.location.href, true)}
+            {...tab}
+          >
             去用两步验证登录
           </a>
         </>

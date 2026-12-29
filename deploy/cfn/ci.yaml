@@ -106,7 +106,7 @@ Resources:
                   - !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/curryxu-blog-migrate/*'
 
               # 任务定义的注册/注销/查询：这几个动作只能写 Resource: *，这里没有 Condition，
-              # IAM 不限制任务定义的 family；可被用到的执行角色由下面的 PassRole 限定，
+              # IAM 不限制任务定义的 family；可被用到的角色由下面的 PassRole 限定，
               # 能更新的服务只有 curryxu-blog-web
               - Sid: EcsTaskDefinitions
                 Effect: Allow
@@ -180,19 +180,22 @@ Resources:
                   StringEquals:
                     ecs:CreateAction: RunTask
 
-              # 把 base 导出的执行角色传给 ECS（只能传给 ecs-tasks.amazonaws.com）
-              - Sid: PassExecutionRoleToEcs
+              # 把 base 导出的执行角色与任务角色传给 ECS（只能传给 ecs-tasks.amazonaws.com）
+              - Sid: PassTaskRolesToEcs
                 Effect: Allow
                 Action:
                   - iam:PassRole
                 Resource:
                   - !ImportValue curryxu-blog-base-ExecutionRoleArn
+                  - !ImportValue curryxu-blog-base-TaskRoleArn
                 Condition:
                   StringEquals:
                     iam:PassedToService: ecs-tasks.amazonaws.com
 
-              # CloudFormation 更新任务定义时代发的 4 个只读 IAM 调用
-              - Sid: ReadExecutionRole
+              # CloudFormation 发布任务定义时用本角色代发的 4 个只读 IAM 调用，执行角色和任务角色都要。
+              # 依据：AWS::ECS::TaskDefinition 资源结构里 create、update、delete 处理器都要 iam:GetRole；
+              # 同类带任务角色的发布流程里，这 4 个调用都发生在任务角色上。
+              - Sid: ReadTaskRoles
                 Effect: Allow
                 Action:
                   - iam:GetRole
@@ -201,6 +204,7 @@ Resources:
                   - iam:ListRolePolicies
                 Resource:
                   - !ImportValue curryxu-blog-base-ExecutionRoleArn
+                  - !ImportValue curryxu-blog-base-TaskRoleArn
 
               # 读取 VPC、子网、安全组供脚本查询（describe 只读）
               - Sid: ReadNetworkForStackUpdate

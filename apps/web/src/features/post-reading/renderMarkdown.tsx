@@ -105,11 +105,33 @@ function demoteHeadings() {
   }
 }
 
-/** Lazy images, and decoded footnote ids. */
+/** The address of an uploaded image says how large it is (design D2). */
+const SITE_IMAGE = /^\/media\/[0-9a-f]{32}-(\d+)x(\d+)\.(jpg|png|webp|gif)$/
+
+/**
+ * So that the page keeps room for the image before it is here. A size the author gave stays; with
+ * only one side given, in pixels, the other follows the ratio in the address.
+ */
+function reserveRoom(img: Element) {
+  const size = SITE_IMAGE.exec(String(img.properties.src))
+  if (!size) return
+  const [w, h] = [Number(size[1]), Number(size[2])]
+  const { width, height } = img.properties
+  const pixels = (value: unknown) => /^\d+$/.test(String(value))
+  if (width === undefined && height === undefined)
+    Object.assign(img.properties, { width: w, height: h })
+  else if (height === undefined && pixels(width)) img.properties.height = (Number(width) * h) / w
+  else if (width === undefined && pixels(height)) img.properties.width = (Number(height) * w) / h
+}
+
+/** Lazy, sized images, and decoded footnote ids. */
 function annotate() {
   return (tree: Root) => {
     for (const el of elements(tree)) {
-      if (el.tagName === 'img') el.properties.loading = 'lazy'
+      if (el.tagName === 'img') {
+        el.properties.loading = 'lazy'
+        reserveRoom(el)
+      }
       // Footnote ids arrive percent-encoded; store them decoded, like every other id.
       const { id } = el.properties
       if (typeof id === 'string' && id.startsWith(`${PREFIX}footnote-`))
@@ -217,6 +239,8 @@ const heading = (Tag: 'h2' | 'h3') =>
 /** Markdown to sanitised React elements: on the server, and in the browser for the preview. */
 export async function renderMarkdown(
   source: string,
+  /** `imageSrc` says where each image is to be read from, instead of its own address. */
+  { imageSrc }: { imageSrc?: (src: string) => string } = {},
 ): Promise<{ content: ReactNode; toc: TocItem[] }> {
   const tree = (await processor.run(processor.parse(source))) as Root
   const content = toJsxRuntime(tree, {
@@ -225,6 +249,12 @@ export async function renderMarkdown(
     jsxs,
     passNode: true,
     components: {
+      img: ({ node, src, alt, ...props }) => {
+        void node // hast node, not a DOM attribute
+        const from = typeof src === 'string' && imageSrc ? imageSrc(src) : src
+        // eslint-disable-next-line @next/next/no-img-element -- the body's own image, as written
+        return <img {...props} src={from} alt={alt} />
+      },
       pre: ({ node, children }) => {
         const code = node && elements(node).find((el) => el.tagName === 'code')
         const language = [code?.properties.className]

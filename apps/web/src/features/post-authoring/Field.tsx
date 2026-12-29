@@ -1,6 +1,13 @@
 'use client'
 
-import { useId, useRef, type ClipboardEvent, type KeyboardEvent } from 'react'
+import {
+  useId,
+  useRef,
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import { cleanBody, cleanLine } from './cleanText'
 import styles from './write.module.css'
 
@@ -16,13 +23,17 @@ type Props = {
   error?: string
   hint?: string
   readOnly?: boolean
+  /** The textarea of the body, where images are put in. */
+  inputRef?: Ref<HTMLTextAreaElement>
+  /** Stands between the label and the body. */
+  tools?: ReactNode
   onEdit(value: string): void
   onComposing(on: boolean): void
 }
 
 /** A labelled input that never holds what a save would refuse, except while composing. */
 export default function Field(props: Props) {
-  const { label, value, kind, limit, hint, readOnly, onEdit, onComposing } = props
+  const { label, value, kind, limit, hint, readOnly, inputRef, tools, onEdit, onComposing } = props
   const id = useId()
   const composing = useRef(false)
   const clean = kind === 'body' ? cleanBody : cleanLine
@@ -87,8 +98,14 @@ export default function Field(props: Props) {
       <label className={styles.label} htmlFor={id}>
         {label}
       </label>
+      {tools}
       {kind === 'body' && (
-        <textarea {...shared} className={`${styles.input} ${styles.body}`} rows={20} />
+        <textarea
+          {...shared}
+          ref={inputRef}
+          className={`${styles.input} ${styles.body}`}
+          rows={20}
+        />
       )}
       {kind === 'summary' && (
         <textarea

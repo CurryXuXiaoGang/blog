@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { ArticleView, renderMarkdown } from '@/features/post-reading'
-import type { PostFields } from '@/lib/admin-api'
+import { createAdminApi, type PostFields } from '@/lib/admin-api'
 import { focusHeading } from './useHeading'
 import styles from './write.module.css'
 
@@ -10,21 +10,33 @@ type Props = {
   /** Counted by the server, so only known for what it has. */
   readingMinutes: number | null
   unsaved: boolean
+  authUrl: string
 }
 
 type Rendered = Awaited<ReturnType<typeof renderMarkdown>>
 
 const NOTHING: Rendered = { content: null, toc: [] }
 
+const AUTHOR_IMAGES = '/api/v1/admin/media/'
+const PUBLIC_IMAGE = /^\/media\/([0-9a-f]{32})-\d+x\d+\.(jpg|png|webp|gif)$/
+
+/** Readers get only published images; the author reads each of theirs by its id (design D4). */
+function asAuthor(src: string) {
+  const id = PUBLIC_IMAGE.exec(src)?.[1]
+  if (!id) return src
+  return `${AUTHOR_IMAGES}${id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-')}/content`
+}
+
 /** The article as readers will see it. Loaded on demand: the renderer is large (design D9). */
-export default function Preview({ fields, publishedAt, readingMinutes, unsaved }: Props) {
+export default function Preview(props: Props) {
+  const { fields, publishedAt, readingMinutes, unsaved, authUrl } = props
   const { title, bodyMarkdown } = fields
   const [rendered, setRendered] = useState(NOTHING)
   const article = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let current = true
-    void renderMarkdown(bodyMarkdown).then((next) => {
+    void renderMarkdown(bodyMarkdown, { imageSrc: asAuthor }).then((next) => {
       if (current) setRendered(next)
     })
     return () => {
@@ -48,6 +60,21 @@ export default function Preview({ fields, publishedAt, readingMinutes, unsaved }
     }
   }, [rendered])
 
+  /**
+   * An image does not say why it failed, so ask. An expired login is renewed, and the image
+   * loaded once more; if it still fails, its description stands there.
+   */
+  async function retryImage({ target }: SyntheticEvent) {
+    if (!(target instanceof HTMLImageElement)) return
+    const src = target.getAttribute('src')
+    if (!src?.startsWith(AUTHOR_IMAGES) || target.dataset.retried === src) return
+    target.dataset.retried = src
+    // Also true without a renewal here, when another image has just had the login renewed.
+    const readable = await createAdminApi(authUrl).imageReadable(src)
+    // The body may have changed while we asked, and this element may show another image now.
+    if (readable && target.getAttribute('src') === src) target.src = src
+  }
+
   return (
     <>
       <div className={`${styles.write} ${styles.tip}`}>
@@ -56,7 +83,7 @@ export default function Preview({ fields, publishedAt, readingMinutes, unsaved }
           {unsaved && '尚未保存'}
         </p>
       </div>
-      <div ref={article}>
+      <div ref={article} className={styles.preview} onErrorCapture={retryImage}>
         <ArticleView
           title={title}
           publishedAt={publishedAt}

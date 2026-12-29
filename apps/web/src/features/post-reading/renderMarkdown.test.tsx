@@ -186,6 +186,65 @@ describe('Markdown 呈现', () => {
   })
 })
 
+describe('正文图片', () => {
+  const HEX = '0123456789abcdef0123456789abcdef'
+  const local = `/media/${HEX}-1600x1200.jpg`
+  const attributes = (name: string) => {
+    const image = screen.getByRole('img', { name })
+    return ['src', 'width', 'height', 'loading'].map((each) => image.getAttribute(each))
+  }
+
+  it('本站图片按地址写上宽高，懒加载', async () => {
+    await renderPost(`![甲](${local})\n\n<img src="/media/${HEX}-30x40.webp" alt="乙">`)
+    expect(attributes('甲')).toEqual([local, '1600', '1200', 'lazy'])
+    expect(attributes('乙')).toEqual([`/media/${HEX}-30x40.webp`, '30', '40', 'lazy'])
+  })
+
+  it('外部图片和形状不对的地址不加宽高、不改地址', async () => {
+    const others = [
+      `https://example.com${local}`,
+      '/media/abc-10x10.png',
+      `/media/${HEX}-10x10.svg`,
+      `/media/${HEX}-10x10.png?x=1`,
+    ]
+    await renderPost(others.map((src, i) => `![图${i}](${src})`).join('\n\n'))
+    others.forEach((src, i) => expect(attributes(`图${i}`)).toEqual([src, null, null, 'lazy']))
+  })
+
+  it('作者只写了宽或高的，另一边按地址里的比例补上', async () => {
+    await renderPost(
+      `<img src="${local}" width="200" alt="甲">\n\n<img src="${local}" height="90" alt="乙">\n\n` +
+        `<img src="/media/${HEX}-1600x1067.jpg" width="200" alt="丙">`,
+    )
+    expect(attributes('甲')).toEqual([local, '200', '150', 'lazy'])
+    expect(attributes('乙')).toEqual([local, '120', '90', 'lazy'])
+    // Not rounded: the room kept is the room the image takes once it is here.
+    expect(attributes('丙')).toEqual([`/media/${HEX}-1600x1067.jpg`, '200', '133.375', 'lazy'])
+  })
+
+  it('作者宽高都写了、写的不是像素数、或是外部图片的，照他写的', async () => {
+    const other = 'https://example.com/a.png'
+    await renderPost(
+      `<img src="${local}" width="200" height="200" alt="甲">\n\n` +
+        `<img src="${local}" width="50%" alt="乙">\n\n<img src="${other}" width="200" alt="丙">\n\n` +
+        `<img src="${local}" width="" alt="丁">`,
+    )
+    expect(attributes('甲')).toEqual([local, '200', '200', 'lazy'])
+    expect(attributes('乙')).toEqual([local, '50%', null, 'lazy'])
+    expect(attributes('丙')).toEqual([other, '200', null, 'lazy'])
+    expect(attributes('丁')[2]).toBeNull()
+  })
+
+  it('imageSrc 换掉图片地址，宽高仍按原地址', async () => {
+    const { content } = await renderMarkdown(`![甲](${local})\n\n[链](${local})`, {
+      imageSrc: (src) => `/changed${src}`,
+    })
+    render(<div>{content}</div>)
+    expect(attributes('甲')).toEqual([`/changed${local}`, '1600', '1200', 'lazy'])
+    expect(screen.getByRole('link', { name: '链' })).toHaveAttribute('href', local)
+  })
+})
+
 describe('展示前消毒', () => {
   it('危险内容被去掉：脚本、事件属性、样式、框架、表单', async () => {
     const { container } = await renderPost(

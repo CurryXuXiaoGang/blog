@@ -272,3 +272,115 @@ describe('删除草稿的结果处理', () => {
     await expect(api.remove(ID, 2)).resolves.toEqual(failed({ kind: 'not_draft' }))
   })
 })
+
+describe('上传图片', () => {
+  const blob = new Blob(['x'])
+  const media = { id: ID, url: '/media/a.jpg' }
+
+  it('按字节 PUT 到图片编号，超时 60 秒', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    answer([() => json(201, media)])
+
+    await expect(api.uploadImage(ID, blob)).resolves.toEqual({ ok: true, data: media })
+
+    const [request] = requests
+    expect(`${request!.method} ${request!.url}`).toBe(`PUT ${SITE}/api/v1/admin/media/${ID}`)
+    expect(request!.headers.get('Content-Type')).toBe('application/octet-stream')
+    expect(await request!.text()).toBe('x')
+    expect(timeout).toHaveBeenCalledWith(60000)
+  })
+
+  it.each([
+    [429, undefined, { detail: '今天已传满 50 张，明天 00:00 后恢复' }],
+    [
+      409,
+      'storage_full',
+      { detail: '图片已用 1.99 GB（上限 2 GB）。删掉不用的图片，30 天后腾出空间' },
+    ],
+    [409, 'id_in_use', { detail: '该编号已被使用' }],
+    [413, undefined, { detail: '提交的内容过大' }],
+  ])('%i %s：带出接口的中文原因', async (status, code, extra) => {
+    answer([() => problem(status, code, extra)])
+
+    // 当天张数用完时后面的也传不了
+    const stops = status === 429 ? { stops: true } : {}
+    await expect(api.uploadImage(ID, blob)).resolves.toEqual(
+      failed({ kind: 'refused', message: extra.detail, ...stops }),
+    )
+  })
+
+  it('校验错误带出那一条的原因', async () => {
+    const errors = [{ field: 'file', code: 'corrupt', message: '图片已损坏' }]
+    answer([() => problem(400, 'validation_failed', { detail: '提交的内容不符合要求', errors })])
+
+    await expect(api.uploadImage(ID, blob)).resolves.toEqual(
+      failed({ kind: 'refused', message: '图片已损坏' }),
+    )
+  })
+
+  it('存储不可用带出接口的中文原因', async () => {
+    const detail = '图片存储暂时不可用'
+    answer([() => problem(503, 'storage_unavailable', { detail })])
+
+    await expect(api.uploadImage(ID, blob)).resolves.toEqual(
+      failed({ kind: 'refused', message: detail }),
+    )
+  })
+
+  it.each([500, 503])('其他错误 %i 不带出接口原文', async (status) => {
+    answer([() => problem(status, undefined, { detail: 'Internal server error' })])
+
+    await expect(api.uploadImage(ID, blob)).resolves.toEqual(failed({ kind: 'server', status }))
+  })
+
+  it('登录过期先续期再传一次', async () => {
+    answer([expired, () => json(201, media)])
+
+    await expect(api.uploadImage(ID, blob)).resolves.toEqual({ ok: true, data: media })
+    expect(renewals).toHaveLength(1)
+    expect(await requests[1]!.text()).toBe('x')
+  })
+
+  it('连不上与超时分开', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('offline')
+    })
+    await expect(api.uploadImage(ID, blob)).resolves.toEqual(failed({ kind: 'network' }))
+
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort())
+    await expect(api.uploadImage(ID, blob)).resolves.toEqual(failed({ kind: 'timeout' }))
+  })
+
+  it('读图片列表', async () => {
+    answer([() => json(200, { items: [] })])
+
+    await api.images(2)
+    await api.images(1, 1)
+
+    expect(requests.map((request) => request.url)).toEqual([
+      `${SITE}/api/v1/admin/media?page=2&page_size=10`,
+      `${SITE}/api/v1/admin/media?page=1&page_size=1`,
+    ])
+  })
+
+  it('删除与恢复各发到自己的接口', async () => {
+    answer([() => new Response(null, { status: 204 }), () => json(200, { id: ID })])
+
+    await expect(api.removeImage(ID)).resolves.toEqual({ ok: true, data: null })
+    await expect(api.restoreImage(ID)).resolves.toEqual({ ok: true, data: { id: ID } })
+
+    const media = `${SITE}/api/v1/admin/media/${ID}`
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      `POST ${media}/delete`,
+      `POST ${media}/restore`,
+    ])
+  })
+
+  it('找不回的图片带出接口的原因', async () => {
+    answer([() => problem(410, 'media_gone', { detail: '这张图片已经找不回' })])
+
+    await expect(api.restoreImage(ID)).resolves.toEqual(
+      failed({ kind: 'refused', message: '这张图片已经找不回' }),
+    )
+  })
+})

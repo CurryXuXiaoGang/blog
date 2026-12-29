@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadyzData, ReadyzResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses } from './types.gen';
+import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminMediaData, DeleteAdminMediaErrors, DeleteAdminMediaResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminMediaData, ListAdminMediaErrors, ListAdminMediaResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadAdminMediaData, ReadAdminMediaErrors, ReadAdminMediaResponses, ReadMediaData, ReadMediaErrors, ReadMediaResponses, ReadyzData, ReadyzResponses, RestoreAdminMediaData, RestoreAdminMediaErrors, RestoreAdminMediaResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses, UploadAdminMediaData, UploadAdminMediaErrors, UploadAdminMediaResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,41 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * List Admin Media
+ */
+export const listAdminMedia = <ThrowOnError extends boolean = false>(options?: Options<ListAdminMediaData, ThrowOnError>): RequestResult<ListAdminMediaResponses, ListAdminMediaErrors, ThrowOnError> => (options?.client ?? client).get<ListAdminMediaResponses, ListAdminMediaErrors, ThrowOnError>({ url: '/api/v1/admin/media', ...options });
+
+/**
+ * Upload Admin Media
+ */
+export const uploadAdminMedia = <ThrowOnError extends boolean = false>(options: Options<UploadAdminMediaData, ThrowOnError>): RequestResult<UploadAdminMediaResponses, UploadAdminMediaErrors, ThrowOnError> => (options.client ?? client).put<UploadAdminMediaResponses, UploadAdminMediaErrors, ThrowOnError>({
+    bodySerializer: null,
+    url: '/api/v1/admin/media/{media_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/octet-stream',
+        ...options.headers
+    }
+});
+
+/**
+ * Read Admin Media
+ *
+ * `deleted` is for the images page only: the writing preview leaves it out.
+ */
+export const readAdminMedia = <ThrowOnError extends boolean = false>(options: Options<ReadAdminMediaData, ThrowOnError>): RequestResult<ReadAdminMediaResponses, ReadAdminMediaErrors, ThrowOnError> => (options.client ?? client).get<ReadAdminMediaResponses, ReadAdminMediaErrors, ThrowOnError>({ url: '/api/v1/admin/media/{media_id}/content', ...options });
+
+/**
+ * Delete Admin Media
+ */
+export const deleteAdminMedia = <ThrowOnError extends boolean = false>(options: Options<DeleteAdminMediaData, ThrowOnError>): RequestResult<DeleteAdminMediaResponses, DeleteAdminMediaErrors, ThrowOnError> => (options.client ?? client).post<DeleteAdminMediaResponses, DeleteAdminMediaErrors, ThrowOnError>({ url: '/api/v1/admin/media/{media_id}/delete', ...options });
+
+/**
+ * Restore Admin Media
+ */
+export const restoreAdminMedia = <ThrowOnError extends boolean = false>(options: Options<RestoreAdminMediaData, ThrowOnError>): RequestResult<RestoreAdminMediaResponses, RestoreAdminMediaErrors, ThrowOnError> => (options.client ?? client).post<RestoreAdminMediaResponses, RestoreAdminMediaErrors, ThrowOnError>({ url: '/api/v1/admin/media/{media_id}/restore', ...options });
 
 /**
  * List Admin Posts
@@ -99,6 +134,11 @@ export const unpublishAdminPost = <ThrowOnError extends boolean = false>(options
         ...options.headers
     }
 });
+
+/**
+ * Read Media
+ */
+export const readMedia = <ThrowOnError extends boolean = false>(options: Options<ReadMediaData, ThrowOnError>): RequestResult<ReadMediaResponses, ReadMediaErrors, ThrowOnError> => (options.client ?? client).get<ReadMediaResponses, ReadMediaErrors, ThrowOnError>({ url: '/api/v1/media/{name}', ...options });
 
 /**
  * List Posts

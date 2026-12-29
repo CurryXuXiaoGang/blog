@@ -222,6 +222,32 @@ def test_迁移0007__回滚往返(postgres_url: str) -> None:
         _drop_db(admin_url, dbname)
 
 
+def test_迁移0008__回滚往返(postgres_url: str) -> None:
+    """Downgrade to 0007 drops the image table and keeps posts; re-upgrade restores it."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "media_rollback"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "head")
+        assert "media" in _list_tables(temp_url)
+
+        command.downgrade(cfg, "0007")
+        tables = _list_tables(temp_url)
+        assert "media" not in tables
+        assert "post_working_copies" in tables
+
+        command.upgrade(cfg, "head")
+        assert "media" in _list_tables(temp_url)
+    finally:
+        _drop_db(admin_url, dbname)
+
+
 def test_migrations__升级到head后alembic_version有记录(postgres_url: str) -> None:
     """After alembic upgrade head, alembic_version table contains the current head revision."""
     from alembic.config import Config
