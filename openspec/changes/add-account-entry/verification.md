@@ -190,3 +190,5 @@ C1 不挡合并的理由（协调者，2026-12-30）：
 
 只改了测试与规格、设计文字；`apps/web/src` 相对 70fe654 只多了 `AccountLink.test.tsx` 的一条用例，产品代码没动，所以整套 `make e2e` 不重跑。`e2e/account.spec.ts` 34 passed。`make check` 结果见归档前后的记录。
 
+
+归档门禁的例外（2026-12-30）：门禁要求最新一次 verify 的 CRITICAL 为 0，本次记 1 条（C1）。协调者看过以后判定不挡合并，并要求照 CRITICAL 记、接着归档；这是协调者定的，不是 owner 批准。门禁其余几项符合：tasks 14/14、基线无未批准的偏离、工作区干净、已包含 origin/main（47f0717）。
