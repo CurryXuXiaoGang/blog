@@ -129,6 +129,14 @@ describe('图片页', () => {
     ])
   })
 
+  it('图片页 / 不到 1 MB 时「已用」后面不空格', async () => {
+    images.mockResolvedValue(found([image(1)], { ...USAGE, totalBytes: 1000 }))
+
+    await show()
+
+    expect(screen.getByText('已用不到 1 MB / 2 GB')).toBeInTheDocument()
+  })
+
   it('图片页 / 八成提示', async () => {
     images.mockResolvedValue(
       found([], { ...USAGE, totalBytes: 1.65 * 1024 ** 3 + 1024 ** 2, todayCount: 40 }),
