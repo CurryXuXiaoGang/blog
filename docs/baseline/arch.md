@@ -28,7 +28,7 @@
 | 计算 | ECS on Fargate：web、api、worker 三个服务，前置 ALB | api 与 worker 用同一份代码，启动命令不同。**当前只有一个 ECS 服务，与「我的秘书」共用 ALB 与集群（`mysecretary`）；api 是站点任务内的第二个容器（`add-backend-runtime`，偏离基线，已于 G1 批准）；worker 仍未建，待首个需要它的 change** |
 | 任务队列 | SQS（含死信队列） | 长任务与重计算经队列交给 worker |
 | 数据库 | RDS for PostgreSQL 16 | 起步单可用区；开启加密、自动备份与时间点恢复 |
-| 对象存储 | S3 | 媒体与用户导出文件；桶私有，经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
+| 对象存储 | S3 | 媒体与用户导出文件；桶私有。文章图片经站点地址 `/media/…` 由 api 从桶里读出发给读者，浏览器不直接访问 S3（`add-image-upload`，偏离原定「经 CloudFront OAC 或预签名链接访问」，owner 2026-12-29 批准）；其他文件仍经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
 | 邮件 | Amazon SES | 暂无使用方：账号邮件由 curryxu.com 发送，博客后端不发邮件；首个需要发邮件的 change 启用并改写本行，启用后退信与投诉要监控 |
 | 镜像仓库 | ECR | |
 | 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | **当前（`add-site-deployment`）非敏感配置写在 ECS 任务定义的环境变量里，未使用 SSM（偏离基线，已批准 owner 2026-12-22）**。例外：作者账号编号存 SSM SecureString（`add-author-api`，owner 2026-12-27 批准） |
