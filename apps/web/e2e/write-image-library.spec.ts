@@ -86,7 +86,7 @@ async function expectFits(page: Page, screen: string) {
 
 test('从写作页进来：没有图片，读取失败后重试', async ({ page }) => {
   await page.goto('/write')
-  await page.getByRole('link', { name: '图片' }).click()
+  await page.getByRole('main').getByRole('link', { name: '图片' }).click()
   await expect(page.getByText('还没有图片')).toBeVisible()
   expect(page.url()).toBe(`${SITE}/write/images`)
 
@@ -97,6 +97,22 @@ test('从写作页进来：没有图片，读取失败后重试', async ({ page 
   await page.getByRole('button', { name: '重试' }).click()
   await expect(page.getByText('还没有图片')).toBeVisible()
 })
+
+for (const [layout, width] of [
+  ['电脑', 1280],
+  ['手机菜单', 390],
+] as const) {
+  test(`「图片」页带着导航栏 — ${layout}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto('/write/images')
+    await expect(page.getByRole('heading', { level: 1, name: '图片' })).toBeVisible()
+    if (width < 768) await page.getByRole('button', { name: '菜单' }).click()
+
+    const nav = page.getByRole('navigation', { name: '主导航' })
+    await expect(nav.getByRole('link', { name: '博客' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: '账号' })).toBeVisible()
+  })
+}
 
 test('删除在用的图片后读者看不到，恢复后又能看到', async ({ page }) => {
   await page.goto('/write/images')

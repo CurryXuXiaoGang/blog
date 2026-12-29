@@ -5,6 +5,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { signIn } from './auth'
+import { stubExternalSites } from './external'
 import { screenshot } from './image-samples'
 import { clearMedia, clearPosts, clearWorkingCopies } from './seed'
 
@@ -113,6 +114,85 @@ test('断网失败后离开有提示，重试后图片总数为 1', async ({ pag
   await expect(images(page)).toContainText('已传好')
   expect(await total(page)).toBe(1)
   expect(await asksBeforeLeaving(page)).toBe(false)
+})
+
+/** An image still on its way, in a post that is otherwise saved: only the image holds the author. */
+async function holdAnUpload(page: Page) {
+  await page.goto('/write/edit')
+  await body(page).fill('甲')
+  // Never answered, so the upload is under way for as long as the test lasts.
+  await page.route(UPLOADS, () => {})
+  await picker(page).setInputFiles(await sample(page))
+  await expect(images(page)).toContainText('上传中')
+  await expect.poll(() => savedBody(page)).toContain('/media/')
+  await expect(status(page)).toContainText('已保存')
+  return page.url()
+}
+
+/** Cancels every question, and records the kind of each. */
+function refuseToLeave(page: Page) {
+  const asked: string[] = []
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type())
+    return dialog.dismiss()
+  })
+  return asked
+}
+
+const mainNav = (page: Page) => page.getByRole('navigation', { name: '主导航' })
+const siteName = (page: Page) => page.getByRole('banner').getByRole('link', { name: 'curryxu' })
+
+test('图片没传完时点导航栏的每个入口都先问 — 电脑', async ({ page, context }) => {
+  await stubExternalSites(context)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const asked = refuseToLeave(page)
+  const address = await holdAnUpload(page)
+  const downloadLink = mainNav(page).getByRole('link', { name: /我的秘书.*AI 秘书/ })
+  const entries = [
+    siteName(page),
+    mainNav(page).getByRole('link', { name: '博客' }),
+    mainNav(page).getByRole('link', { name: '我的秘书', exact: true }),
+    mainNav(page).getByRole('link', { name: '每日 AI 新闻' }),
+    mainNav(page).getByRole('link', { name: '账号' }),
+    downloadLink,
+  ]
+
+  for (const [index, entry] of entries.entries()) {
+    if (entry === downloadLink) await mainNav(page).getByRole('button', { name: '下载' }).click()
+    await entry.click()
+
+    expect(asked, `第 ${index + 1} 个入口`).toEqual(Array(index + 1).fill('confirm'))
+    await expect(page).toHaveURL(address)
+    await expect(images(page)).toContainText('上传中')
+  }
+})
+
+test('图片没传完时点导航栏的每个入口都先问 — 手机菜单', async ({ page, context }) => {
+  await stubExternalSites(context)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const asked = refuseToLeave(page)
+  const address = await holdAnUpload(page)
+  const menu = page.getByRole('button', { name: '菜单' })
+  const inMenu = (name: string) => mainNav(page).getByRole('link', { name, exact: true })
+  const entries = [
+    siteName(page),
+    inMenu('博客'),
+    // The first of the two is the entry of its own; the other is the one under 「下载」.
+    inMenu('我的秘书').first(),
+    inMenu('每日 AI 新闻'),
+    inMenu('账号'),
+    mainNav(page).getByRole('list', { name: '下载' }).getByRole('link', { name: '我的秘书' }),
+  ]
+
+  for (const [index, entry] of entries.entries()) {
+    // Picking an entry closes the menu; the site name is outside it.
+    if (index > 0) await menu.click()
+    await entry.click()
+
+    expect(asked, `第 ${index + 1} 个入口`).toEqual(Array(index + 1).fill('confirm'))
+    await expect(page).toHaveURL(address)
+    await expect(images(page)).toContainText('上传中')
+  }
 })
 
 test('拖入与粘贴图片', async ({ page }) => {
