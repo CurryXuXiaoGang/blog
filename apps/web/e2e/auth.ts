@@ -21,6 +21,23 @@ async function call(path: string, init?: RequestInit): Promise<unknown> {
   return response.json()
 }
 
+/** Sets what the fake login service says of the account; what is left out stays as it was. */
+export async function setAccount(opts: {
+  language?: 'zh' | 'en' | null
+  delay?: number
+  terms?: boolean
+}): Promise<void> {
+  const query = new URLSearchParams()
+  if (opts.language !== undefined) query.set('language', opts.language ?? 'none')
+  if (opts.delay !== undefined) query.set('delay', String(opts.delay))
+  if (opts.terms !== undefined) query.set('terms', opts.terms ? '1' : '0')
+  await call(`/e2e/account?${query}`, { method: 'POST' })
+}
+
+export async function signedInCount(): Promise<number> {
+  return ((await call('/e2e/signed-in-count')) as { count: number }).count
+}
+
 /**
  * `access` is the state of cx_access; `session` replaces the cx_refresh value, which decides what
  * the refresh endpoint answers (`stale`, `expired`, `down`).

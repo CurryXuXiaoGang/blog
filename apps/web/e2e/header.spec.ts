@@ -36,6 +36,20 @@ test('页眉账号入口指向 curryxu.com / 账号链接点击目标不小于 2
   expect(box!.height, '账号链接高度小于 24px').toBeGreaterThanOrEqual(24)
 })
 
+// The stand-in for the login service: the browser needs its cookies and CORS headers to work.
+test('浏览器向登录服务询问登录状态 / 带上登录 Cookie 问到已登录', async ({ page, context }) => {
+  const address = 'http://localhost:5175/api/auth/signed-in'
+  await signIn(context, 'author')
+  // Asked outside the page first: the page cannot read the status of an answer CORS blocks.
+  expect((await context.request.get(address)).status()).toBe(200)
+  await page.goto('/')
+  const answer = await page.evaluate(
+    (url) => fetch(url, { credentials: 'include' }).then((r) => r.json()),
+    address,
+  )
+  expect(answer).toMatchObject({ signedIn: true })
+})
+
 test.describe(() => {
   test.beforeEach(() => {
     clearPosts()
