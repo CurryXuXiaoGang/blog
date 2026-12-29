@@ -97,7 +97,7 @@ owner 2026-12-29 之后的决定（经协调者转达）：
 - **D8 关闭脚本时按服务器画的语言显示，隐藏按钮** —— 备选：按钮做成表单提交到服务器 —— 为此新增写 Cookie 的接口不值得 —— Agent 自定 —— 依据 design.md §8。
 - **D9 日期两种语言都用 YYYY-MM-DD；英文阅读时长写「N min read」** —— 备选：英文写 Dec 20, 2026 —— 主页的文章日期两种语言也是 YYYY-MM-DD —— Agent 自定 —— 依据 prod.md §6、design.md §9。
 - **D10 其他规格里写明的中文文字按「中文界面」理解，用一条需求说明** —— 备选：逐条 MODIFIED 四个能力 —— 超过 3 个能力的上限，且行为没变 —— Agent 自定 —— 依据 sdd-standard §2。
-- **D11 本分支改基线**：prod.md §1 与「已确认的默认值」去掉「不做多语言」、能力地图加 `site-language`；design.md §7「语言」与 §9 改为中英两套 —— 备选：只记偏离 —— 基线与 owner 的话直接冲突 —— Agent 自定（改法），做英文本身人确认 —— 偏离基线：docs/baseline/prod.md §1、docs/baseline/design.md §7 §9，需基线维护人在 G1 批准。
+- **D11 本分支改基线**：prod.md §1 与「已确认的默认值」去掉「不做多语言」、能力地图加 `site-language`；design.md §7「语言」与 §9 改为中英两套 —— 备选：只记偏离 —— 基线与 owner 的话直接冲突 —— Agent 自定（改法），做英文本身人确认 —— 偏离基线：docs/baseline/prod.md §1、docs/baseline/design.md §7 §9，owner 2026-12-29 批准（e2653）。
 - **D12 拆成两个 change**：本 change（语言）在先；`add-account-entry`（登录 / 账号与账号语言）在后 —— 备选：合成一个 —— 能力超过 3 个、任务超过 15 条，且后者要等登录服务 —— Agent 自定 —— 依据 sdd-standard §2。
 - **D13 从后退缓存恢复时重读 `blog_lang`；其他打开的标签页下次载入时跟上** —— 备选：跨标签页实时同步 —— 主页也不做实时同步 —— Agent 自定 —— 依据 design.md §6。
 - **D14 服务器怎么知道是写作页**：现有请求代理给 `/write` 下的请求加内部请求头 `x-ui-fixed`，外层版式据此写 `html lang`；浏览器内换页后按当前路径判断 —— 备选：只在浏览器里改 `lang`（首屏标错） —— Agent 自定 —— 依据 arch.md §4。
@@ -220,3 +220,8 @@ The blog can be shown in Chinese or English and remembers the language in the bl
 ## Open Questions
 
 没有。中英对照表没有提出修改。
+
+## G1 记录
+
+- 16e67fa 曾提交批准，当时输入来源未经确认，1075f8f 写明作废。owner 之后确认规划窗口里 13:31 到 13:40 的话是他说的；规划又按 e2618、e2653 改过。
+- 现依据 e2653「可以，就这样」重新批准本规划（含 D11 的基线偏离）。
