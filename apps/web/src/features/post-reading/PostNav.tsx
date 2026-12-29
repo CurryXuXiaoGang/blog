@@ -1,23 +1,36 @@
 import type { PostLink } from '@/lib/api-client'
+import { LabelledNav } from '@/lib/i18n/LabelledNav'
+import type { MessageKey } from '@/lib/i18n/messages'
+import { T } from '@/lib/i18n/T'
 import styles from './post.module.css'
 
 type Props = { previous: PostLink | null; next: PostLink | null }
 
-function Neighbour({ label, post, none }: { label: string; post: PostLink | null; none: string }) {
+type NeighbourProps = { label: MessageKey; post: PostLink | null; none: MessageKey }
+
+function Neighbour({ label, post, none }: NeighbourProps) {
   return (
     <p className={post ? undefined : styles.navNone}>
-      <span className={styles.navLabel}>{label}</span>
+      <span className={styles.navLabel}>
+        <T k={label} />
+      </span>
       {/* A plain anchor: every visit asks the server, so unpublishing shows at once. */}
-      {post ? <a href={`/posts/${post.slug}/`}>{post.title}</a> : none}
+      {post ? (
+        <a href={`/posts/${post.slug}/`} lang="zh-CN">
+          {post.title}
+        </a>
+      ) : (
+        <T k={none} />
+      )}
     </p>
   )
 }
 
 export default function PostNav({ previous, next }: Props) {
   return (
-    <nav className={styles.postNav} aria-label="上一篇与下一篇">
-      <Neighbour label="上一篇" post={previous} none="没有更早的文章了" />
-      <Neighbour label="下一篇" post={next} none="没有更新的文章了" />
-    </nav>
+    <LabelledNav k="postNav" className={styles.postNav}>
+      <Neighbour label="previousPost" post={previous} none="noEarlier" />
+      <Neighbour label="nextPost" post={next} none="noNewer" />
+    </LabelledNav>
   )
 }

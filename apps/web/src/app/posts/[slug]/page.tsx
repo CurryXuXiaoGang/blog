@@ -5,6 +5,7 @@ import { Article } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
 import { apiOptions } from '@/lib/api'
 import { getPost } from '@/lib/api-client'
+import { T } from '@/lib/i18n/T'
 import { logReadFailure } from '@/lib/read-failure'
 
 type Props = {
@@ -38,10 +39,12 @@ export default async function PostPage({ params, searchParams }: Props) {
     ).toString()
     return (
       <>
-        <p>文章暂时读不出来，请稍后重试</p>
+        <p>
+          <T k="readFailed" />
+        </p>
         {/* A plain link: the retry has to go back through the server for a fresh status. */}
         <a className={styles.retry} href={`/posts/${slug}/${query && `?${query}`}`}>
-          重试
+          <T k="retry" />
         </a>
       </>
     )

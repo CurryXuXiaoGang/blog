@@ -6,6 +6,10 @@ import { AuthorCard, Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import { apiOptions } from '@/lib/api'
 import { listPosts } from '@/lib/api-client'
+import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
+import { translate } from '@/lib/i18n/messages'
+import { requestLang } from '@/lib/i18n/server'
+import { T } from '@/lib/i18n/T'
 import { logReadFailure } from '@/lib/read-failure'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
@@ -36,7 +40,8 @@ async function openHome(searchParams: Props['searchParams']) {
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   // No title of its own leaves the site's, as on every other page that is not found.
-  return (await openHome(searchParams)) ? { title: '博客 · curryxu' } : {}
+  if (!(await openHome(searchParams))) return {}
+  return { title: translate(await requestLang(), 'homeTitle') }
 }
 
 export default async function HomePage({ searchParams }: Props) {
@@ -46,22 +51,29 @@ export default async function HomePage({ searchParams }: Props) {
 
   return (
     <div className={styles.home}>
-      <h1 className={styles.title}>博客</h1>
+      <DocumentTitle k="homeTitle" />
+      <h1 className={styles.title}>
+        <T k="blog" />
+      </h1>
       <AuthorCard />
       <section className={`${styles.card} ${styles.list}`} aria-labelledby="latest-posts">
         <h2 id="latest-posts" className={styles.listTitle}>
-          最新文章
+          <T k="latestPosts" />
         </h2>
         {!data ? (
           <div className={styles.notice}>
-            <p className={styles.status}>文章暂时读不出来，请稍后重试</p>
+            <p className={styles.status}>
+              <T k="readFailed" />
+            </p>
             <Link className={styles.retry} href="/">
-              重试
+              <T k="retry" />
             </Link>
           </div>
         ) : data.total === 0 ? (
           <div className={styles.notice}>
-            <p className={`${styles.status} ${styles.empty}`}>还没有文章</p>
+            <p className={`${styles.status} ${styles.empty}`}>
+              <T k="noPosts" />
+            </p>
           </div>
         ) : (
           <>

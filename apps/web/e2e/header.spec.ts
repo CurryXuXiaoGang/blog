@@ -1,5 +1,5 @@
 /**
- * e2e tests for the header links (site-shell, integration-curryxu / 页眉账号入口指向 curryxu.com).
+ * e2e tests for the header (site-shell, integration-curryxu / 页眉账号入口指向 curryxu.com).
  *
  * External links are never followed: tests do not visit external sites, and stubExternalSites
  * answers in the browser if one ever is.
@@ -15,6 +15,8 @@ const nav = (page: Page) => page.getByRole('navigation', { name: '主导航' })
 function accountLink(page: Page) {
   return nav(page).getByRole('link', { name: '账号' })
 }
+
+const languageButton = (page: Page) => page.getByRole('button', { name: 'English' })
 
 test.beforeEach(({ context }) => stubExternalSites(context))
 
@@ -34,14 +36,14 @@ test('页眉账号入口指向 curryxu.com / 账号链接点击目标不小于 2
   expect(box!.height, '账号链接高度小于 24px').toBeGreaterThanOrEqual(24)
 })
 
-test.describe('页眉站名与导航', () => {
+test.describe(() => {
   test.beforeEach(() => {
     clearPosts()
     seedPosts([{ slug: 'a', title: '页眉样例', publishedAt: '2026-01-01T00:00:00Z' }])
   })
   test.afterEach(() => clearPosts())
 
-  test('各页的站名链接指向 curryxu.com 主页', async ({ page, context }) => {
+  test('页眉站名回到 curryxu 主页 / 各页的站名链接', async ({ page, context }) => {
     await signIn(context, 'author')
     for (const path of ['/', '/posts/a/', '/no-such-page', '/write', '/write/edit']) {
       await page.goto(path)
@@ -51,13 +53,13 @@ test.describe('页眉站名与导航', () => {
     }
   })
 
-  test('在文章页点「博客」回博客首页', async ({ page }) => {
+  test('页眉导航入口与主页一致 / 点「博客」回博客首页', async ({ page }) => {
     await page.goto('/posts/a/')
     await nav(page).getByRole('link', { name: '博客' }).click()
     await expect(page).toHaveURL('/')
   })
 
-  test('宽屏上导航依次为三个链接、按钮「下载」、链接「账号」，靠右', async ({ page }) => {
+  test('页眉导航入口与主页一致 / 宽屏上的顺序与地址', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/posts/a/')
     const items = nav(page).locator(':scope > ul > li > :is(a, button)')
@@ -73,7 +75,7 @@ test.describe('页眉站名与导航', () => {
       ['A', '账号', 'https://curryxu.com/account'],
     ])
     expect(await nav(page).locator('a[target]').count()).toBe(0)
-    await expect(page.getByRole('banner')).not.toContainText(/首页|登录|English/)
+    await expect(page.getByRole('banner')).not.toContainText(/首页|登录/)
 
     const contentRight = await page
       .getByRole('banner')
@@ -82,10 +84,31 @@ test.describe('页眉站名与导航', () => {
         (n) => n.getBoundingClientRect().right - parseFloat(getComputedStyle(n).paddingRight),
       )
     const account = (await accountLink(page).boundingBox())!
-    expect(Math.abs(account.x + account.width - contentRight)).toBeLessThanOrEqual(1)
+    const language = (await languageButton(page).boundingBox())!
+    // Next to each other: the button's own margin and the row's gap, 16 + 12 at this width.
+    const between = language.x - (account.x + account.width)
+    expect(
+      Math.abs(between - 28),
+      `语言按钮紧挨着「账号」，实际相隔 ${between}`,
+    ).toBeLessThanOrEqual(1)
+    expect(Math.abs(language.x + language.width - contentRight)).toBeLessThanOrEqual(1)
   })
 
-  test('「下载」展开与收起，面板与按钮右对齐', async ({ page }) => {
+  test('页眉导航入口与主页一致 / 用键盘打开「博客」后焦点留在原处', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/posts/a/')
+    await page.waitForLoadState('networkidle')
+    const blog = nav(page).getByRole('link', { name: '博客' })
+    await blog.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('/')
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible()
+    await expect(blog).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(nav(page).getByRole('link', { name: '我的秘书' })).toBeFocused()
+  })
+
+  test('下载下拉 / 展开与收起，面板与按钮右对齐', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')
     const button = nav(page).getByRole('button', { name: '下载' })
@@ -109,7 +132,7 @@ test.describe('页眉站名与导航', () => {
     await expect(link).toBeHidden()
   })
 
-  test('「下载」按 Esc、点正文、Tab 移到「账号」都收起', async ({ page }) => {
+  test('下载下拉 / 按 Esc、点正文、Tab 移到「账号」都收起', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')
     const button = nav(page).getByRole('button', { name: '下载' })
@@ -136,7 +159,10 @@ test.describe('页眉站名与导航', () => {
     await expect(button).toHaveAttribute('aria-expanded', 'false')
   })
 
-  test('已登录时仍写「账号」，不向账号服务发请求', async ({ page, context }) => {
+  test('页眉导航入口与主页一致 / 已登录时名称不变，不向账号服务发请求', async ({
+    page,
+    context,
+  }) => {
     await signIn(context, 'author')
     const requested: URL[] = []
     page.on('request', (request) => requested.push(new URL(request.url())))
@@ -201,6 +227,22 @@ test.describe('手机页眉的菜单', () => {
     await expectMenuClosed(page)
   })
 
+  test('用键盘打开「博客」后，下一次 Tab 不回到页面开头', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/posts/a/')
+    await page.waitForLoadState('networkidle')
+    await menuButton(page).focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    await expect(nav(page).getByRole('link', { name: '博客' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('/')
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible()
+    await expectMenuClosed(page)
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('main').locator(':focus')).toHaveCount(1)
+  })
+
   test('按 Esc、点正文、Tab 移到正文都收起', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 })
     await page.goto('/posts/a/')
@@ -244,17 +286,22 @@ test.describe('手机页眉的菜单', () => {
           ),
           '横向滚动',
         ).toBeLessThanOrEqual(0)
-        const name = (await page
-          .getByRole('banner')
-          .getByRole('link', { name: 'curryxu' })
-          .boundingBox())!
+        const siteName = page.getByRole('banner').getByRole('link', { name: 'curryxu' })
+        const name = (await siteName.boundingBox())!
         const button = (await menuButton(page).boundingBox())!
-        const apart =
-          name.x + name.width <= button.x ||
-          button.x + button.width <= name.x ||
-          name.y + name.height <= button.y ||
-          button.y + button.height <= name.y
-        expect(apart, '站名与「菜单」重叠').toBe(true)
+        const language = (await languageButton(page).boundingBox())!
+        for (const [a, b, label] of [
+          [name, button, '站名与「菜单」重叠'],
+          [name, language, '站名与语言按钮重叠'],
+          [language, button, '语言按钮与「菜单」重叠'],
+        ] as const) {
+          const apart =
+            a.x + a.width <= b.x ||
+            b.x + b.width <= a.x ||
+            a.y + a.height <= b.y ||
+            b.y + b.height <= a.y
+          expect(apart, label).toBe(true)
+        }
       }
 
       await expectFits()
@@ -310,7 +357,7 @@ test.describe('手机页眉的菜单', () => {
   }
 })
 
-test.describe('放大字号', () => {
+test.describe('页眉版式与主页一致 / 放大字号时换行', () => {
   test('768px 根字号 32px：导航换行后靠右，不重叠不超宽', async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 })
     await page.goto('/')
@@ -377,7 +424,7 @@ test.describe('放大字号', () => {
   })
 })
 
-test.describe('关闭脚本', () => {
+test.describe('关闭脚本时页眉入口仍可用', () => {
   test.use({ javaScriptEnabled: false })
   test.beforeEach(() => {
     clearPosts()
@@ -412,6 +459,7 @@ test.describe('关闭脚本', () => {
       ])
       await expect(page.getByRole('button', { name: '菜单' })).toBeHidden()
       await expect(page.getByRole('button', { name: '下载' })).toBeHidden()
+      await expect(languageButton(page)).toBeHidden()
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

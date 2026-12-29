@@ -2,10 +2,15 @@ import { render, screen } from '@testing-library/react'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getPost } from '@/lib/api-client'
+import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { proxy } from '@/proxy'
 import PostPage, { generateMetadata } from './page'
 
 vi.mock('@/lib/api-client', () => ({ getPost: vi.fn() }))
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  usePathname: () => '/posts/a/',
+}))
 
 const props = (query: Record<string, string | string[]> = {}) => ({
   params: Promise.resolve({ slug: 'a' }),
@@ -55,6 +60,15 @@ describe('文章读取失败', () => {
 
     expect(screen.getByText('文章暂时读不出来，请稍后重试')).toBeTruthy()
     expect(screen.getByRole('link', { name: '重试' }).getAttribute('href')).toBe(href)
+  })
+
+  it('英文界面的文字 / 读取失败：英文提示与「Try again」', async () => {
+    apiAnswers(undefined)
+    captureLog()
+    render(<LanguageProvider initialLang="en">{await PostPage(props())}</LanguageProvider>)
+
+    expect(screen.getByText('This can’t be loaded right now. Please try again later.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Try again' }).getAttribute('href')).toBe('/posts/a/')
   })
 
   it('文章读取失败 / 地址检查通过后页面读取失败：有提示与「重试」，不被收录', async () => {
