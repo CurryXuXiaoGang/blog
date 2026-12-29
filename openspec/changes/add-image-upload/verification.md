@@ -116,3 +116,23 @@
 - `make check`：退出码 0；后端 pytest 587 passed；前端 vitest 49 个文件、1036 tests passed。
 - `make e2e`：退出码 0；354 passed、10 skipped。
 - 后端镜像 `curryxu-api:local`：本 change 之前 370MB，现在 426MB。
+
+## 过程记录：先做后问
+
+D29、D31、D32、D33、D36 里有作者看得到的做法（D29 还有读者看得到的），按要求应当先问，当时没有先问就做了。协调者事后认可（D42）。D40、D41 里标「Agent 自定」的细节同样没有先问，待确认。
+
+## 协调者答复之后的修改（note-6）
+
+- CI 只读权限：模板断言改为两个角色、四个动作，改模板前失败（只有执行角色），改后通过。
+- 后端（补清、已删缩略图接口、在途字节上限）：`test_media_library.py` 改前 5 failed、27 passed，改后 32 passed；上限的路由用例接入前 9 条失败。告警只测算：当日流量超限的 503 经站点代理算目标 5xx，会触发 `Alarm5xxCount`；告警没改。
+- 前端（空行、已删卡片、不到 1 MB、框外拖放、390 换行）与评审修复：修复轮改前 8 failed、107 passed。
+- 撤销：插图不进浏览器撤销栈，撤销再重做在 Chromium 里可能出现重复文字；改动前就如此，没有修。
+
+## note-6 之后最终树的 make check / make e2e
+
+在 commit `1589633` 上运行，`lockf` 单行写法。
+
+- `make check` 第一次退出码 2：`deploy/tests/run.sh` 128 通过、1 失败（「域名尚未解析时重试」只调用了 1 次）。当时 1 分钟负载约 19–23，推断是 2 秒重试窗口在第一次调用里就用完；`deploy/smoke.sh` 本分支没改。负载降到 8 以下后原样重跑，用例与超时没动。
+- `make check` 第二次退出码 0：pytest 608 passed；vitest 49 个文件、1073 passed；run.sh 129 通过、0 失败。
+- `make e2e`：退出码 0；356 passed、10 skipped。
+- `curryxu-api:local` 这个标签之后被别的 worktree 重建过；426MB 是本分支构建时量的数。
