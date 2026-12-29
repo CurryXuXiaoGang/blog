@@ -5,6 +5,7 @@
  * answers in the browser if one ever is.
  */
 import { test, expect, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
 import { signIn } from './auth'
 import { stubExternalSites } from './external'
 import { clearPosts, seedPosts } from './seed'
@@ -148,4 +149,163 @@ test.describe('页眉站名与导航', () => {
       requested.filter((url) => url.hostname !== 'localhost' || url.port === '5175').map(String),
     ).toEqual([])
   })
+})
+
+test.describe('手机页眉的菜单', () => {
+  test.beforeEach(() => {
+    clearPosts()
+    seedPosts([
+      {
+        slug: 'a',
+        title: '页眉样例',
+        body: '[正文链接](#end)\n\n' + '一段正文。\n\n'.repeat(40),
+        publishedAt: '2026-01-01T00:00:00Z',
+      },
+    ])
+  })
+  test.afterEach(() => clearPosts())
+
+  const menuButton = (page: Page) => page.getByRole('button', { name: '菜单' })
+  // Below 768px the wide navigation is not displayed, so 「主导航」 is the menu sheet.
+  const downloadLink = (page: Page) => nav(page).getByRole('link', { name: '我的秘书' }).last()
+
+  async function expectMenuClosed(page: Page) {
+    await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'false')
+    await expect(nav(page)).toBeHidden()
+  }
+
+  test('展开后依次是四个链接与「下载」分组，点「博客」回首页并收起', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/posts/a/')
+    await expectMenuClosed(page)
+    await menuButton(page).click()
+
+    const items = nav(page).locator('a, p')
+    expect(
+      await items.evaluateAll((nodes) =>
+        nodes.map((n) => [n.tagName, n.textContent, n.getAttribute('href')]),
+      ),
+    ).toEqual([
+      ['A', '博客', '/'],
+      ['A', '我的秘书', 'https://mysecretary.curryxu.com'],
+      ['A', '每日 AI 新闻', 'https://curryxu.com/news'],
+      ['A', '账号', 'https://curryxu.com/account'],
+      ['P', '下载', null],
+      ['A', '我的秘书', 'https://curryxu.com/download'],
+    ])
+    const tops = await items.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().top))
+    expect(tops).toEqual([...tops].sort((a, b) => a - b))
+
+    await nav(page).getByRole('link', { name: '博客' }).click()
+    await expect(page).toHaveURL('/')
+    await expectMenuClosed(page)
+  })
+
+  test('按 Esc、点正文、Tab 移到正文都收起', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/posts/a/')
+
+    await menuButton(page).click()
+    await page.keyboard.press('Tab')
+    await expect(nav(page).getByRole('link', { name: '博客' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expectMenuClosed(page)
+    await expect(menuButton(page)).toBeFocused()
+
+    await menuButton(page).click()
+    const sheet = (await nav(page).boundingBox())!
+    expect(sheet.y + sheet.height, '点击处在菜单之下').toBeLessThan(600)
+    expect(
+      await page.evaluate(() => !!document.elementFromPoint(160, 600)?.closest('main')),
+      '点击处在正文里',
+    ).toBe(true)
+    await page.mouse.click(160, 600)
+    await expectMenuClosed(page)
+
+    await menuButton(page).focus()
+    await page.keyboard.press('Enter')
+    for (let i = 0; i < 5; i++) await page.keyboard.press('Tab')
+    await expect(downloadLink(page)).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('main').locator(':focus')).toHaveCount(1)
+    await expectMenuClosed(page)
+  })
+
+  for (const rootSize of [16, 32]) {
+    test(`320px 根字号 ${rootSize}px 收起与展开都无横向滚动、不重叠`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 640 })
+      await page.goto('/')
+      await page.addStyleTag({ content: `html { font-size: ${rootSize}px !important }` })
+
+      async function expectFits() {
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          ),
+          '横向滚动',
+        ).toBeLessThanOrEqual(0)
+        const name = (await page
+          .getByRole('banner')
+          .getByRole('link', { name: 'curryxu' })
+          .boundingBox())!
+        const button = (await menuButton(page).boundingBox())!
+        const apart =
+          name.x + name.width <= button.x ||
+          button.x + button.width <= name.x ||
+          name.y + name.height <= button.y ||
+          button.y + button.height <= name.y
+        expect(apart, '站名与「菜单」重叠').toBe(true)
+      }
+
+      await expectFits()
+      await menuButton(page).click()
+      await expect(nav(page)).toBeVisible()
+      await expectFits()
+    })
+  }
+
+  test('展开后拉到 1280px，只剩一套导航', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/')
+    await menuButton(page).click()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(1)
+    await expect(nav(page).getByRole('button', { name: '下载' })).toBeVisible()
+    await expect(page.locator('header nav:visible')).toHaveCount(1)
+    await expect(page.locator('header button[aria-label="菜单"]')).toBeHidden()
+  })
+
+  test('横屏小手机能滚到并点到最后的「我的秘书」', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 })
+    await page.goto('/posts/a/')
+    await menuButton(page).click()
+    await downloadLink(page).scrollIntoViewIfNeeded()
+    await expect(downloadLink(page)).toBeInViewport()
+    await downloadLink(page).click()
+    await expect(page).toHaveURL('https://curryxu.com/download')
+    await expect(page.getByText('占位页')).toBeVisible()
+  })
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`菜单与下拉展开时无严重可访问性问题（${colorScheme}）`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme })
+      async function serious() {
+        const { violations } = await new AxeBuilder({ page }).analyze()
+        return violations
+          .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+          .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+      }
+
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto('/')
+      await menuButton(page).click()
+      await expect(nav(page)).toBeVisible()
+      expect(await serious(), '菜单展开').toEqual([])
+
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/')
+      await nav(page).getByRole('button', { name: '下载' }).click()
+      expect(await serious(), '下拉展开').toEqual([])
+    })
+  }
 })

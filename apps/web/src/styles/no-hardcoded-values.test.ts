@@ -127,6 +127,7 @@ function collectVarReferences(css: string): string[] {
 const NO_UNDERLINE = [
   'components/SiteHeader.module.css .dropdownLink',
   'components/SiteHeader.module.css .navLink',
+  'components/SiteHeader.module.css .sheetLink',
   'components/SiteHeader.module.css .siteName',
   // Links styled as buttons on the writing pages, with a border or background instead.
   'features/post-authoring/write.module.css .button',

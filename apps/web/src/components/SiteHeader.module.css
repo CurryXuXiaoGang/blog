@@ -138,10 +138,82 @@
   font-size: var(--text-sm);
 }
 
-/* In dark mode the header and its panel take the page background, as on curryxu.com (D4). */
+.menuButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-12);
+  height: var(--space-12);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.menuIcon {
+  width: var(--space-6);
+  height: var(--space-3);
+  border-block: 2px solid currentcolor;
+}
+
+.sheet {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  inset-inline: 0;
+  padding: var(--space-3) var(--page-gutter) var(--space-6);
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.sheetList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sheetLink {
+  display: flex;
+  align-items: center;
+  min-height: var(--space-12);
+  color: var(--fg);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sheetLink:hover,
+.sheetLink:focus-visible {
+  text-decoration: underline;
+}
+
+.groupTitle {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The wide navigation and the phone menu swap at the baseline breakpoint. */
+@media (min-width: 768px) {
+  .menuButton,
+  .sheet {
+    display: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .nav {
+    display: none;
+  }
+}
+
+/* In dark mode the header and its panels take the page background, as on curryxu.com (D4). */
 @media (prefers-color-scheme: dark) {
   .header,
-  .dropdown {
+  .dropdown,
+  .sheet {
     background-color: var(--bg);
   }
 }

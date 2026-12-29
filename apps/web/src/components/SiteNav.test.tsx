@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SiteNav from './SiteNav'
@@ -100,5 +100,88 @@ describe('SiteNav「下载」下拉', () => {
       </>,
     )
     expectClosed()
+  })
+})
+
+const menuButton = () => screen.getByRole('button', { name: '菜单' })
+const sheet = () => document.getElementById(menuButton().getAttribute('aria-controls')!)!
+
+function expectMenuClosed() {
+  expect(menuButton()).toHaveAttribute('aria-expanded', 'false')
+  expect(sheet()).not.toBeVisible()
+}
+
+async function renderMenu() {
+  const user = userEvent.setup()
+  render(
+    <>
+      <SiteNav />
+      <p>正文</p>
+    </>,
+  )
+  await user.click(menuButton())
+  expect(menuButton()).toHaveAttribute('aria-expanded', 'true')
+  return { user }
+}
+
+describe('SiteNav 手机菜单', () => {
+  it('默认收起', () => {
+    render(<SiteNav />)
+    expectMenuClosed()
+  })
+
+  it('依次列出链接，「下载」单独分组且不带说明', async () => {
+    await renderMenu()
+    expect(sheet()).toHaveAccessibleName('主导航')
+    const links = within(sheet()).getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual([
+      '博客',
+      '我的秘书',
+      '每日 AI 新闻',
+      '账号',
+      '我的秘书',
+    ])
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '/',
+      'https://mysecretary.curryxu.com',
+      'https://curryxu.com/news',
+      'https://curryxu.com/account',
+      'https://curryxu.com/download',
+    ])
+    const group = links[4].closest('ul')!
+    expect(group).toHaveAccessibleName('下载')
+    expect(group).not.toHaveTextContent('用说话就能管日程的 AI 秘书')
+  })
+
+  it('再点按钮收起', async () => {
+    const { user } = await renderMenu()
+    await user.click(menuButton())
+    expectMenuClosed()
+  })
+
+  it('按 Esc 收起，焦点回到按钮', async () => {
+    const { user } = await renderMenu()
+    await user.tab()
+    expect(within(sheet()).getByRole('link', { name: '博客' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expectMenuClosed()
+    expect(menuButton()).toHaveFocus()
+  })
+
+  it.each([
+    ['pointerdown', fireEvent.pointerDown],
+    ['focusin', fireEvent.focusIn],
+  ])('菜单外的 %s 收起，菜单内的不收起', async (_name, fire) => {
+    await renderMenu()
+    fire(within(sheet()).getByRole('link', { name: '账号' }))
+    expect(menuButton()).toHaveAttribute('aria-expanded', 'true')
+    fire(screen.getByText('正文'))
+    expectMenuClosed()
+  })
+
+  it.each([0, 1, 2, 3, 4])('点菜单里第 %i 个链接后收起', async (index) => {
+    const { user } = await renderMenu()
+    await user.click(within(sheet()).getAllByRole('link')[index])
+    expectMenuClosed()
   })
 })
