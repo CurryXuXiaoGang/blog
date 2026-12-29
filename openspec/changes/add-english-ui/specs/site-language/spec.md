@@ -2,12 +2,12 @@
 
 ## Purpose
 
-规定博客公开页面的界面语言：按读者这次访问的选择和浏览器语言决定显示中文还是英文，读者可以随时切换；文章本身保持作者写的语言，读屏软件和搜索引擎能分清界面与内容各是什么语言。
+规定博客公开页面的界面语言：按读者记住的选择和浏览器语言决定显示中文还是英文，读者可以随时切换；文章本身保持作者写的语言，读屏软件和搜索引擎能分清界面与内容各是什么语言。
 
 ## ADDED Requirements
 
 ### Requirement: 界面语言的决定
-公开页面 MUST 按此顺序决定界面语言：读者这次访问里点过的语言；没有则看浏览器首选语言列表的第一项，以 zh 开头用中文，其他语言用英文；取不到首选语言时用中文。
+公开页面 MUST 按此顺序决定界面语言：这个浏览器里记住的语言；没有则看浏览器首选语言列表的第一项，以 zh 开头用中文，其他语言用英文；取不到首选语言时用中文。
 
 #### Scenario: 按浏览器语言
 - **GIVEN** 没有点过语言按钮
@@ -38,22 +38,35 @@
 - **WHEN** 点「English」
 - **THEN** 当前页面变为英文；刷新后回到中文，页面没有报错
 
-### Requirement: 选择只保留到浏览器关闭
-点过的语言 MUST 记在本站的 Cookie `blog_lang` 里，值只能是 zh 或 en，不设过期时间，不指定 Domain，只在点语言按钮时写入。刷新、换页和新开标签页 MUST 沿用它。
+### Requirement: 选择长期记住
+点过的语言 MUST 记在本站的 Cookie `blog_lang` 里，值只能是 zh 或 en，有效期 400 天，不指定 Domain。MUST 只由博客服务器在响应头里写（POST /ui-language），脚本 MUST NOT 写。保存请求答复之后打开的页面 MUST 是该语言。整页载入时已有 `blog_lang` 的，MUST 请服务器按原值续期；没有的 MUST NOT 写。刷新、换页、新开标签页和关掉浏览器再打开 MUST 沿用它。
 
-#### Scenario: 换页、刷新与新标签页
+#### Scenario: 换页、刷新与重开浏览器
 - **GIVEN** 读者在首页点了「English」
-- **WHEN** 点开一篇文章、刷新、再在新标签页打开首页
+- **WHEN** 点开一篇文章、刷新、关掉浏览器再打开首页
 - **THEN** 三次看到的都是英文界面
-- **AND** `blog_lang` 的值是 en，没有 Max-Age、Expires 与 Domain
+- **AND** `blog_lang` 的值是 en，约 400 天后过期，没有 Domain
+
+#### Scenario: 服务器写长期 Cookie
+- **WHEN** 点「English」
+- **THEN** POST /ui-language 返回 204，带 `Set-Cookie: blog_lang=en`，含 `Max-Age=34560000`、`Path=/`、`SameSite=Lax`
+
+#### Scenario: 服务器保存失败
+- **GIVEN** /ui-language 无法访问
+- **WHEN** 点「English」
+- **THEN** 当前页面是英文，没有错误提示；点开一篇文章按此前的记录或浏览器语言显示
+
+#### Scenario: 不认识的请求
+- **WHEN** 向 /ui-language 发送语言为 fr 的请求，或发送表单编码的请求
+- **THEN** 依次返回 400 与 415，都没有 Set-Cookie
 
 #### Scenario: 没点过就不记
 - **GIVEN** 首选语言为 en-US 的浏览器，没有任何 Cookie
 - **WHEN** 打开首页与一篇文章
-- **THEN** 浏览器里没有本站写的任何 Cookie
+- **THEN** 浏览器里没有本站写的任何 Cookie，没有发往 /ui-language 的请求
 
 ### Requirement: 回到旧页面时跟上选择
-从浏览器后退缓存恢复页面时，界面 MUST 换成当时记录的语言。其他已经打开的标签页不要求立即变化，下次载入时 MUST 使用记录的语言。
+从浏览器后退缓存恢复页面时，界面 MUST 换成当时记录的语言。其他已经打开的标签页不要求立即变化，下次载入时 MUST 使用记录的语言。两个标签页点得不一样时，后点的那次 MUST 是记录下来的语言。
 
 #### Scenario: 后退回来
 - **GIVEN** 读者在中文首页点开一篇文章，在文章页点「English」

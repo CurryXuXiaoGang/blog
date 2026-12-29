@@ -6,9 +6,9 @@ Spec: openspec/changes/add-english-ui/
 Execution: superpowers:subagent-driven-development（禁止 Native / executing-plans）
 Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
-**Goal:** 博客公开页面可在中文与英文之间切换，第一屏就是目标语言。
+**Goal:** 博客公开页面可在中文与英文之间切换，选择长期记住，第一屏就是目标语言。
 
-**Architecture:** `lib/i18n` 放文字表、取语言函数和语言上下文。外层版式按 Cookie 与 `Accept-Language` 定初始语言并交给上下文；会换的文字用客户端小组件 `<T>`，点按钮只在浏览器里换字并写 `blog_lang`。`/write` 下强制中文。
+**Architecture:** `lib/i18n` 放文字表、取语言函数和语言上下文。外层版式按 Cookie 与 `Accept-Language` 定初始语言并交给上下文；会换的文字用客户端小组件 `<T>`，点按钮在浏览器里换字，经 `POST /ui-language` 由服务器写长期 Cookie `blog_lang`。`/write` 下强制中文。
 
 **Tech Stack:** Next.js 16、React 19、CSS Modules、Vitest + Testing Library、Playwright。不加依赖。
 
@@ -23,8 +23,9 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - arch.md §2：「绿灯 = `make check` 通过。」
 - sdd-standard §4：「每个 plan Task 都按 RED → GREEN → 重构推进」
 - 英文文字逐字照 change design.md「中英对照表」；撇号用 ’。
-- Cookie：名 `blog_lang`，值 `zh`|`en`，`Path=/; SameSite=Lax`，https 下加 `Secure`，无 `Domain`、`Max-Age`、`Expires`。
-- design.md Open Questions Q1 至 Q3 在 G1 由 owner 定；任一项改了，先用 /openspec-update-change 改产物再实施。
+- Cookie：名 `blog_lang`，值 `zh`|`en`，`Path=/; Max-Age=34560000; SameSite=Lax`，https 下加 `Secure`，无 `Domain`、`HttpOnly`。只有服务器写。
+- 组件测试里断言「写了 Cookie」处改为断言发出的请求。
+- design.md Open Questions Q1 在 G1 由 owner 定；任一项改了，先用 /openspec-update-change 改产物再实施。
 
 下文路径省略前缀 `apps/web/`。单元命令 `pnpm --dir apps/web exec vitest run 文件路径`；端到端命令 `make e2e E2E_ARGS="e2e/文件名"`。
 
@@ -45,10 +46,10 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Files: Create `openspec/changes/add-english-ui/verification.md`
 - Interfaces: 产出「可以开工 / 停」的结论
 - 任一项不满足就停下报告，不往下做：
-  - [ ] G1 已过，Q1 至 Q3 的回答与 specs 一致。
-  - [ ] `git fetch` 后 `ls openspec/changes/archive | grep update-site-nav` 有结果，`git merge-base --is-ancestor origin/main HEAD` 退出码 0；`src/components/SiteNav.tsx` 存在，文件名与接口和本计划 Task 4 所写一致。
+  - [ ] G1 已过，Q1 的回答与 specs 一致。
+  - [ ] `git fetch` 后 `ls openspec/changes/archive | grep update-site-nav` 有结果，`git merge-base --is-ancestor origin/main HEAD` 退出码 0；`src/components/SiteNav.tsx` 存在；对照 Task 4 的接口：2026-12-29 在 ed63a09 上 `NAV` 的项以中文 `label` 作 React key，账号项只是指向 /account 的普通链接，手机菜单尚未实现，以归档后的代码为准。
   - [ ] `openspec validate add-english-ui --strict` 不再有「Archive would refuse」提示；`openspec/specs/site-shell/spec.md` 里两条 MODIFIED 的原文与本 change 的差异只有语言按钮相关句子。
-  - [ ] `curl -s https://curryxu.com/api/legal/privacy` 的 `html` 含 `blog_lang`。
+  - [ ] `curl -s https://curryxu.com/api/legal/privacy` 的 `html` 含 `blog_lang` 与「最长保存 400 天」（全文见 change design.md「浏览器里存什么与隐私政策」）。
   - [ ] `add-image-upload` 是否已合入：已合入则核对 `renderMarkdown.tsx` 的现状与 Task 7。
   - [ ] `git diff --quiet af21331 HEAD -- docs/baseline docs/sdd/sdd-standard.md`；有变化则列出（`add-image-upload` 改 arch.md §2 属预期）。
 
@@ -70,27 +71,29 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 3: 语言上下文与 html 语言
 
-- OpenSpec tasks: 1.3
-- Proves: site-language / 打开时直接是目标语言、写作页面固定中文、内容保持原文并标明语言（切换后 html 语言跟着变）
-- Files: Create `src/lib/i18n/server.ts`、`LanguageProvider.tsx`、`T.tsx`、`LanguageProvider.test.tsx`；Modify `src/app/layout.tsx`、`layout.test.tsx`、`src/proxy.ts`、`proxy.test.ts`
+- OpenSpec tasks: 1.3、2.3
+- Proves: site-language / 选择长期记住（服务器写长期 Cookie、服务器保存失败、不认识的请求、没点过就不记）、打开时直接是目标语言、写作页面固定中文、内容保持原文并标明语言（切换后 html 语言跟着变）
+- Files: Create `src/lib/i18n/server.ts`、`LanguageProvider.tsx`、`T.tsx`、`LanguageProvider.test.tsx`；Modify `src/app/layout.tsx`、`layout.test.tsx`、`src/proxy.ts`、`proxy.test.ts`；Create `src/app/ui-language/route.ts`、`route.test.ts`、`src/lib/i18n/remember.ts`、`remember.test.ts`
 - Interfaces: Consumes `pickLang`、`translate`。Produces
   - `export async function requestLang(): Promise<Lang>`（`cookies()`、`headers()`）
   - `export function LanguageProvider(props: { initialLang: Lang; children: React.ReactNode })`
   - `export function useI18n(): { lang: Lang; fixed: boolean; t(key, values?): string; setLang(lang: Lang): void }`；没有 Provider 时返回中文（现有组件测试不用改）
   - `export function T(props: { k: MessageKey; v?: Record<string, string | number> })`
+  - `export function remember(lang: Lang): void`（`remember.ts`）：把 `POST /ui-language`（`Content-Type: application/json`、`keepalive: true`、正文 `{"value"}`）排在上一个请求之后发；不写 `document.cookie`；从不抛错。`setLang` 调它；Provider 整页载入时若已有合法的 `blog_lang` 且不在写作页，按原值调一次
+  - `export async function POST(request: Request): Promise<Response>`（`route.ts`）
   - 代理：路径为 `/write` 或以 `/write/` 开头时转发请求头 `x-ui-fixed: zh`
-- [ ] RED：组件测试：`initialLang='en'` 时 `<T k="latestPosts"/>` 为「Latest posts」；`setLang('zh')` 后换字、`document.documentElement.lang==='zh-CN'`、`document.cookie` 含 `blog_lang=zh`；`usePathname` 模拟 `/write` 时 `lang==='zh'`、`fixed===true`、不写 Cookie；触发 `pageshow`（`persisted: true`）按当时 Cookie 换语言，没有 Cookie 时不变；`document.cookie` 写入抛错时仍换字。`proxy.test.ts` 断言 `/write/edit` 带该请求头、`/` 不带。
-- [ ] GREEN：`layout.tsx` 改为 async，`<html lang={fixed ? 'zh-CN' : htmlLang(lang)}>`；Provider 的有效语言 = 写作路径 ? `'zh'` : 偏好；`useLayoutEffect` 同步 `documentElement.lang`。
+- [ ] RED：组件测试：`initialLang='en'` 时 `<T k="latestPosts"/>` 为「Latest posts」；`setLang('zh')` 后换字、`document.documentElement.lang==='zh-CN'`、发出 `POST /ui-language`（正文 `{"value":"zh"}`）、`document.cookie` 不变；`usePathname` 模拟 `/write` 时 `lang==='zh'`、`fixed===true`、不发请求；触发 `pageshow`（`persisted: true`）按当时 Cookie 换语言，没有 Cookie 时不变；`fetch` 抛错时仍换字。`proxy.test.ts` 断言 `/write/edit` 带该请求头、`/` 不带。`remember.test.ts`：调用后 `document.cookie` 没变；连点两次时第二个请求在第一个结束后才发，最后一次是后点的值；`fetch` 抛错不外抛。Provider 测试：有记录时载入发一次续期，没有记录或在 `/write` 时不发。`route.test.ts`：`{"value":"en"}` 得 204 与 `Set-Cookie`（属性同 Global Constraints，带 `x-forwarded-proto: https` 时有 `Secure`）；`fr` 得 400；表单编码得 415；都不读其他 Cookie。
+- [ ] GREEN：按上述实现；`layout.tsx` 改为 async，`<html lang={fixed ? 'zh-CN' : htmlLang(lang)}>`；Provider 的有效语言 = 写作路径 ? `'zh'` : 偏好；`useLayoutEffect` 同步 `documentElement.lang`。
 - [ ] Verify：上述单元通过。提交 `feat: pick the interface language per request`。
 
 ### Task 4: 页眉、页脚与语言按钮
 
 - OpenSpec tasks: 2.1、2.2
-- Proves: site-language / 语言按钮、选择只保留到浏览器关闭、回到旧页面时跟上选择、英文界面的文字（页眉与页脚）；site-shell 两条 MODIFIED；integration-curryxu / 点语言按钮只写一个 Cookie
+- Proves: site-language / 语言按钮、选择长期记住（换页、刷新与重开浏览器）、回到旧页面时跟上选择、英文界面的文字（页眉与页脚）；site-shell 两条 MODIFIED；integration-curryxu / 点语言按钮只写一个 Cookie
 - Files: Modify `src/components/nav.ts`、`SiteNav.tsx`、`SiteHeader.tsx`、`SiteHeader.module.css`、`SiteFooter.tsx` 及三者测试、`src/app/layout.tsx`、`playwright.config.ts`、`e2e/header.spec.ts`、`e2e/public-pages.spec.ts`；Create `e2e/language.spec.ts`
 - Interfaces: Consumes `useI18n`、`T`。`NAV` 的 `label`、`description` 类型改为 `MessageKey`。按钮是宽屏导航与菜单按钮之间的并列子元素 `<button type="button" className={styles.language} lang={…另一种语言}>`
 - [ ] 先在 `playwright.config.ts` 的 `use` 里固定 `locale: 'zh-CN'`。
-- [ ] RED：组件测试中英各一遍断言对照表里页眉页脚的文字与按钮文字；`/write` 下没有按钮。`e2e/header.spec.ts`（1280px）：原「账号」右边缘贴内容区的断言改为：语言按钮在「账号」右侧，按钮右边缘与内容区右边缘差 ≤ 1px。`language.spec.ts`：长文中部点「English」后文字换、`scrollY` 不变、没有新的文档请求；Cookie 属性（`expires === -1`、`domain` 为本机主机名、`sameSite` Lax）；刷新、点文章、新页面沿用；后退后首页是英文；没点过时 `context.cookies()` 为空。预期找不到「English」按钮。
+- [ ] RED：组件测试中英各一遍断言对照表里页眉页脚的文字与按钮文字；`/write` 下没有按钮。`e2e/header.spec.ts`（1280px）：原「账号」右边缘贴内容区的断言改为：语言按钮在「账号」右侧，按钮右边缘与内容区右边缘差 ≤ 1px。`language.spec.ts`：长文中部点「English」后文字换、`scrollY` 不变、没有新的文档请求；Cookie 属性（`expires` 距现在 399 至 400 天、`domain` 为本机主机名、`sameSite` Lax）；`/ui-language` 的响应是 204 且带 `Set-Cookie`；拦掉该请求时当前页仍是英文且无提示；用 `storageState` 开新上下文仍是英文；刷新、点文章、新页面沿用；后退后首页是英文；没点过时 `context.cookies()` 为空。预期找不到「English」按钮。
 - [ ] GREEN：样式照主页 `.language`：`min-height: calc(var(--space-12) - var(--space-1))`、`padding: var(--space-1) var(--space-4)`、`margin-inline-start: var(--space-4)`、`1px solid var(--border-input)`、`radius-pill`、`color: var(--fg)`，悬停 `var(--surface-warm)`；`@media (scripting: none)` 下 `display: none`。
 - [ ] Verify：`src/components` 单元与 `language`、`header`、`public-pages`、`site-shell`、`tap-target`、`keyboard` 端到端通过；其中 768px、根字号 32px 的现有用例（导航右边缘贴内容区）不改断言即通过，失败就停下，按 design.md Risks 处理。提交 `feat: add the language button`。
 
@@ -159,7 +162,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 |---|---|
 | 1.1 | 1 |
 | 1.2 | 2 |
-| 1.3 | 3 |
+| 1.3、2.3 | 3 |
 | 2.1、2.2 | 4 |
 | 3.1 | 5、8 |
 | 4.1 | 6 |
