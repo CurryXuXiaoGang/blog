@@ -45,17 +45,17 @@
 - **THEN** 页眉有链接「账号」，地址是 https://curryxu.com/account
 
 ### Requirement: 登录状态的答复不保存不回传
-博客 MUST 只把答复留在打开着的页面里（读者自己点的语言另按 site-language 记到账号），MUST NOT 把答复或由它得出的值写进 Cookie、浏览器存储或地址，MUST NOT 发给博客服务器或任何第三方。
+博客 MUST 只把「是否已登录」留在打开着的页面里，MUST NOT 把它写进 Cookie、浏览器存储或地址，MUST NOT 发给博客服务器或任何第三方。账号语言只按 site-language 记进 `blog_lang`。
 
 #### Scenario: 已登录读者看一圈之后
 - **GIVEN** 读者已登录，账号语言是 en，没点过语言按钮
 - **WHEN** 打开首页、一篇文章页，再站内换回首页
-- **THEN** 本站的 Cookie、localStorage、sessionStorage 都是空的
-- **AND** 发给博客服务器的请求里没有答复中的值
+- **THEN** localStorage、sessionStorage 是空的，本站写的 Cookie 只有 `blog_lang`，值 en.account
+- **AND** 发给博客服务器的请求里没有 signedIn
 
-#### Scenario: 发给博客服务器的请求头
+#### Scenario: 发给博客服务器的请求
 - **WHEN** 同上，收集发往博客自身地址的全部请求
-- **THEN** 这些请求的地址、正文都不含 signedIn 与账号语言
+- **THEN** 只有 /ui-language 的正文带语言值；所有请求的地址与正文都不含 signedIn
 
 ## MODIFIED Requirements
 
@@ -83,7 +83,7 @@
 - **THEN** 到达登录页的地址里 next 是首页完整网址，不含 page=2
 
 ### Requirement: 公开页面不依赖登录状态
-博客服务器对公开页面的请求 MUST 返回与登录 Cookie 无关的相同内容，MUST NOT 为渲染页面调用任何账号服务，MUST NOT 写 Cookie。页面只在读者点语言按钮时写语言 Cookie `blog_lang`，MUST NOT 写其他 Cookie。浏览器向登录服务询问登录状态不受此限。
+博客服务器对公开页面的请求 MUST 返回与登录 Cookie 无关的相同内容，MUST NOT 为渲染页面调用任何账号服务，页面响应 MUST NOT 带 Set-Cookie。博客只写语言 Cookie `blog_lang`，MUST NOT 写其他 Cookie；处理保存语言的请求时 MUST NOT 读取登录 Cookie。浏览器向登录服务询问登录状态不受此限。
 
 #### Scenario: 带登录 Cookie 的请求得到相同页面
 - **GIVEN** 请求带 Cookie `cx_access=anything`
