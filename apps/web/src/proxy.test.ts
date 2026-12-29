@@ -202,3 +202,29 @@ describe('文章读取失败的日志', () => {
     expect(logged).toEqual([])
   })
 })
+
+describe('写作页面固定中文', () => {
+  /** How Next records a request header that the proxy hands on to the page. */
+  const forwarded = (response: Response, name: string) =>
+    response.headers.get(`x-middleware-request-${name}`)
+
+  it.each(['/write', '/write/edit', '/write/new?from=x'])(
+    '写作页面固定中文 / %s 放行并带请求头 x-ui-fixed，原有请求头保留',
+    async (path) => {
+      const response = await proxy(
+        new NextRequest(`${ORIGIN}${path}`, { headers: { Cookie: 'blog_lang=en' } }),
+      )
+
+      expect(passedThrough(response)).toBe(true)
+      expect(forwarded(response, 'x-ui-fixed')).toBe('zh')
+      expect(forwarded(response, 'cookie')).toBe('blog_lang=en')
+      expect(response.headers.get('x-middleware-override-headers')!.split(',')).toContain(
+        'x-ui-fixed',
+      )
+    },
+  )
+
+  it.each(['/', '/writer', '/login'])('写作页面固定中文 / %s 不带该请求头', async (path) => {
+    expect(forwarded(await call(path), 'x-ui-fixed')).toBeNull()
+  })
+})

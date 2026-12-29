@@ -1,3 +1,6 @@
+'use client'
+
+import { useI18n } from '@/lib/i18n/LanguageProvider'
 import styles from './PostList.module.css'
 
 type Props = {
@@ -8,18 +11,19 @@ type Props = {
 }
 
 export default function Pagination({ page, pages, base = '/' }: Props) {
+  const { t } = useI18n()
   if (pages <= 1) return null
   return (
-    <nav className={styles.pagination} aria-label="分页">
+    <nav className={styles.pagination} aria-label={t('pagination')}>
       {page > 1 && (
         <a className={styles.pageStep} href={`${base}?page=${page - 1}`}>
-          上一页
+          {t('previousPage')}
         </a>
       )}
-      <span>第 {page} 页</span>
+      <span>{t('pageNumber', { n: page })}</span>
       {page < pages && (
         <a className={styles.pageStep} href={`${base}?page=${page + 1}`}>
-          下一页
+          {t('nextPage')}
         </a>
       )}
     </nav>

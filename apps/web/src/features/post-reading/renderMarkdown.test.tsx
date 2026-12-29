@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
+import type { Lang } from '@/lib/i18n/lang'
+import { LanguageProvider, useI18n } from '@/lib/i18n/LanguageProvider'
 import { renderMarkdown } from './index'
+
+vi.mock('next/navigation', () => ({ usePathname: () => '/posts/a/' }))
 
 async function renderPost(source: string) {
   const { content, toc } = await renderMarkdown(source)
@@ -363,5 +367,140 @@ describe('代码块开头的空行一行都不丢', () => {
       shown: `${line}\n`,
       copied: line,
     })
+  })
+})
+
+/** The language of the nearest element that names one. */
+const langOf = (el: Element) => el.closest('[lang]')?.getAttribute('lang')
+
+function Switch({ to }: { to: Lang }) {
+  const { setLang } = useI18n()
+  return <button onClick={() => setLang(to)}>switch</button>
+}
+
+/** As ArticleView shows it: the interface around, the body marked as Chinese. */
+async function renderIn(lang: Lang, source: string) {
+  const { content, toc } = await renderMarkdown(source)
+  const { container } = render(
+    <LanguageProvider initialLang={lang}>
+      <Switch to={lang === 'en' ? 'zh' : 'en'} />
+      <div data-post-body lang="zh-CN">
+        {content}
+      </div>
+    </LanguageProvider>,
+  )
+  return { body: container.querySelector<HTMLElement>('[data-post-body]')!, toc }
+}
+
+describe('正文里生成的控件跟随界面语言', () => {
+  const POST = [
+    '```bash\necho one\n```',
+    '```\nplain\n```',
+    '- [x] 做了\n- [ ] 没做',
+    '| 甲 |\n| - |\n| 1 |',
+    '正文[^1]，再引[^1]，又[^2]。\n\n[^1]: 说明\n[^2]: 又一条',
+  ].join('\n\n')
+
+  const NAMES = {
+    zh: {
+      htmlLang: 'zh-CN',
+      groups: ['代码，bash', '代码', '表格'],
+      copy: '复制',
+      done: '已完成',
+      notDone: '未完成',
+      footnotes: '脚注',
+      back: ['返回引用 1', '返回引用 1-2', '返回引用 2'],
+    },
+    en: {
+      htmlLang: 'en',
+      groups: ['Code, bash', 'Code', 'Table'],
+      copy: 'Copy',
+      done: 'Completed',
+      notDone: 'Not completed',
+      footnotes: 'Footnotes',
+      back: ['Back to reference 1', 'Back to reference 1-2', 'Back to reference 2'],
+    },
+  }
+
+  it.each(['zh', 'en'] as const)('英文界面的文字 / 读屏名称 — %s', async (lang) => {
+    const { body } = await renderIn(lang, POST)
+    const names = NAMES[lang]
+
+    const groups = names.groups.map((name) => screen.getByRole('group', { name }))
+    const copies = screen.getAllByRole('button', { name: names.copy })
+    expect(copies).toHaveLength(2)
+    const done = screen.getByRole<HTMLInputElement>('checkbox', { name: names.done })
+    const notDone = screen.getByRole<HTMLInputElement>('checkbox', { name: names.notDone })
+    expect([done.checked, notDone.checked]).toEqual([true, false])
+    const heading = screen.getByRole('heading', { name: names.footnotes })
+    const back = names.back.map((name) => screen.getByRole('link', { name }))
+    expect(back.map((a) => a.textContent)).toEqual(['↩', '↩2', '↩'])
+
+    const controls = [...groups, ...copies, done, notDone, heading, ...back]
+    for (const el of controls) expect(el.getAttribute('lang'), el.outerHTML).toBe(names.htmlLang)
+    for (const el of body.querySelectorAll('[aria-live]')) expect(langOf(el)).toBe(names.htmlLang)
+    const content = [...body.querySelectorAll('code, table, td, p')]
+    expect(content).toHaveLength(7)
+    for (const el of content) expect(langOf(el), el.outerHTML).toBe('zh-CN')
+    expect(brokenAnchors(body)).toEqual([])
+  })
+
+  it.each([
+    [() => Promise.resolve(), 'Copied', '已复制'],
+    [() => Promise.reject(new Error('denied')), 'Copy failed', '复制失败'],
+  ])('英文界面的文字 / 复制结果：换语言后状态文字跟着换 %#', async (writeText, en, zh) => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const { body } = await renderIn('en', '```\nabc\n```')
+    const live = body.querySelector('[aria-live="polite"]')!
+    expect(live.textContent).toBe('')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    await vi.waitFor(() => expect(live.textContent).toBe(en))
+    fireEvent.click(screen.getByRole('button', { name: 'switch' }))
+
+    expect(live.textContent).toBe(zh)
+    expect(langOf(live)).toBe('zh-CN')
+  })
+
+  it('内容保持原文并标明语言 / 手写 pre 里的文字是内容', async () => {
+    const { body } = await renderIn('en', '<pre>甲<b>乙</b>丙</pre>')
+
+    const pre = body.querySelector('pre')!
+    expect(pre.lang).toBe('en')
+    const texts = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT)
+    const seen: string[] = []
+    while (texts.nextNode()) {
+      seen.push(texts.currentNode.nodeValue!)
+      expect(langOf(texts.currentNode.parentElement!)).toBe('zh-CN')
+    }
+    expect(seen).toEqual(['甲', '乙', '丙'])
+  })
+
+  it('英文界面的文字 / 正文有一级标题时，降为三级的脚注标题也翻译', async () => {
+    await renderIn('en', '# 甲\n\n文[^1]\n\n[^1]: 注')
+
+    const heading = screen.getByRole('heading', { name: 'Footnotes' })
+    expect([heading.tagName, heading.lang]).toEqual(['H3', 'en'])
+  })
+
+  it('内容保持原文并标明语言 / 作者自己写的标题与链接不当成脚注控件', async () => {
+    const { body } = await renderIn(
+      'en',
+      [
+        '## footnote-label',
+        '## 脚注',
+        '<h2 class="sr-only">作者的标题</h2>',
+        '<a href="#x" data-footnote-backref aria-label="作者的链接">甲</a>',
+        '<a href="#x" data-footnote-backref aria-label="返回引用 资料">乙</a>',
+        '<a href="#x" data-footnote-backref aria-label="返回引用 1 的资料">丙</a>',
+      ].join('\n\n'),
+    )
+
+    const headings = [...body.querySelectorAll('h2')]
+    expect(headings.map((h) => h.textContent)).toEqual(['footnote-label', '脚注', '作者的标题'])
+    const links = ['作者的链接', '返回引用 资料', '返回引用 1 的资料'].map((name) =>
+      screen.getByRole('link', { name }),
+    )
+    for (const el of [...headings, ...links]) expect(langOf(el)).toBe('zh-CN')
   })
 })

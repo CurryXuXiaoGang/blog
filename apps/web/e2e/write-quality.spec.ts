@@ -213,7 +213,7 @@ test.describe('写作页面的手机与无障碍', () => {
   ) {
     await seedList(page)
     await page.goto('/write')
-    await expect(page.getByRole('listitem')).toHaveCount(3)
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3)
     await check(page, '列表')
 
     await openFromList(page, CHANGED)
@@ -682,7 +682,7 @@ test.describe('写作页面的手机与无障碍_给 owner 看的截图', () => 
 
         await seedList(page, TITLES)
         await page.goto('/write')
-        await expect(page.getByRole('listitem')).toHaveCount(3)
+        await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(3)
         await shoot('list')
 
         await openFromList(page, TITLES[1]!)

@@ -18,6 +18,11 @@
   font-size: var(--text-sm);
 }
 
+/* English makes the line long enough to wrap; a date must not break at its hyphens. */
+.meta time {
+  white-space: nowrap;
+}
+
 .card {
   min-width: 0;
   padding: var(--space-3) var(--space-4);
