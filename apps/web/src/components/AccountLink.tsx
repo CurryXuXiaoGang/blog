@@ -2,6 +2,7 @@
 
 import { usePathname } from 'next/navigation'
 import { useEffect, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import { useI18n } from '@/lib/i18n/LanguageProvider'
 import { loginUrl } from '@/lib/login'
@@ -36,7 +37,12 @@ export function AccountLink({ className, onClick }: { className: string; onClick
     <a
       href={signedOut ? loginUrl(authUrl, current) : `${authUrl}/account`}
       className={entry === 'pending' ? `${className} ${styles.pending}` : className}
-      onClick={onClick}
+      // A click may come alone (assistive technology). The browser follows the href as soon as
+      // the handlers are done, so the new one has to be in the page before then.
+      onClick={() => {
+        flushSync(readAgain)
+        onClick?.()
+      }}
       onPointerDown={readAgain}
       onFocus={readAgain}
     >

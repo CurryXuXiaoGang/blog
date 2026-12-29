@@ -99,6 +99,26 @@ describe('AccountLink', () => {
     expect(link('登录')).toHaveAttribute('href', loginAt())
   })
 
+  // Assistive technology may send the click alone, with no pointerdown or focus before it.
+  it('只改查询参数后只来一个 click，这次跳转用的就是新地址', () => {
+    go('/?page=2', '/')
+    is('signed-out')
+    render(tree())
+    go('/', '/')
+    // What the browser would follow: the href once the link's own handlers are done.
+    let followed = ''
+    const follow = (event: Event) => {
+      followed = (event.target as Element).closest('a')!.href
+      event.preventDefault()
+    }
+    document.addEventListener('click', follow)
+
+    fireEvent.click(link('登录'))
+    document.removeEventListener('click', follow)
+
+    expect(followed).toBe(loginAt())
+  })
+
   it.each([
     ['signed-out', 'Sign in'],
     ['signed-in', 'Account'],

@@ -279,6 +279,19 @@ test.describe('next 是当前完整网址', () => {
     expect(await nextOfSignIn(page)).toBe(`${SITE}/`)
   })
 
+  test('页眉账号入口指向 curryxu.com / 只改查询参数后只发 click 也带新地址', async ({ page }) => {
+    await page.goto('/?page=2')
+    await expect(signInLink(page)).toHaveAttribute('href', loginAt(`${SITE}/?page=2`))
+    // As a change of query within the site: the path stays, and nothing is announced.
+    await page.evaluate(() => window.history.pushState(null, '', '/?page=2&x=1'))
+
+    // The click alone, as assistive technology may send it: no pointerdown, no focus.
+    await signInLink(page).evaluate((link: HTMLAnchorElement) => link.click())
+
+    await page.waitForURL(`${AUTH}/login?**`)
+    expect(new URL(page.url()).searchParams.get('next')).toBe(`${SITE}/?page=2&x=1`)
+  })
+
   test('带查询、锚点与中文的网址原样带回', async ({ page }) => {
     await page.goto('/posts/a/?x=1&y=中文#部署')
     const address = page.url()
