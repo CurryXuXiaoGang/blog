@@ -24,3 +24,10 @@ export function pickLang(cookie: string | undefined, acceptLanguage: string | nu
 }
 
 export const htmlLang = (lang: Lang) => (lang === 'zh' ? 'zh-CN' : 'en')
+
+/** The writing pages are always Chinese and leave the recorded language alone (design D5). */
+export const isWritePath = (pathname: string) =>
+  pathname === '/write' || pathname.startsWith('/write/')
+
+/** Request header by which the proxy tells the layout that this is a writing page (design D14). */
+export const FIXED_HEADER = 'x-ui-fixed'
