@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { listPosts } from '@/lib/api-client'
-import HomePage, { metadata } from './page'
+import HomePage, { generateMetadata } from './page'
 
 vi.mock('@/lib/api-client', () => ({ listPosts: vi.fn() }))
 
@@ -78,9 +78,22 @@ describe('首页最新文章列表', () => {
 })
 
 describe('首页的浏览器标签标题', () => {
-  it('首页的浏览器标签标题 / 首页与分页：标题是「博客 · curryxu」', () => {
-    expect(metadata.title).toBe('博客 · curryxu')
+  const tab = async (page?: string) =>
+    (await generateMetadata({ searchParams: Promise.resolve(page ? { page } : {}) })).title
+
+  it('首页的浏览器标签标题 / 首页与分页：标题是「博客 · curryxu」', async () => {
+    givenPosts([post('a', '甲')], 11)
+    expect(await tab()).toBe('博客 · curryxu')
+    expect(await tab('2')).toBe('博客 · curryxu')
   })
+
+  it.each(['3', '999', 'abc', '0'])(
+    '首页的浏览器标签标题 / 打不开的分页地址：?page=%s 不设自己的标题',
+    async (page) => {
+      givenPosts([], 11)
+      expect(await tab(page)).toBeUndefined()
+    },
+  )
 })
 
 describe('首页版式', () => {

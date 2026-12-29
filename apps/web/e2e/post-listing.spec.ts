@@ -186,6 +186,15 @@ test('首页的浏览器标签标题 / 首页与分页', async ({ page }) => {
   }
 })
 
+test('首页的浏览器标签标题 / 打不开的分页地址', async ({ page }) => {
+  seedPosts(numbered(11))
+  for (const path of ['/?page=999', '/?page=3', '/?page=abc', '/?page=0']) {
+    const response = await page.goto(path)
+    expect(response!.status(), path).toBe(404)
+    await expect(page, path).toHaveTitle('curryxu')
+  }
+})
+
 test('首页的浏览器标签标题 / 其他页面不变', async ({ page, context }) => {
   seedPosts([{ slug: 'jia', title: '甲', publishedAt: '2026-12-12T04:00:00Z' }])
   await signIn(context, 'author')

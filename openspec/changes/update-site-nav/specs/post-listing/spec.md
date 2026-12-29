@@ -3,12 +3,17 @@
 ## ADDED Requirements
 
 ### Requirement: 首页的浏览器标签标题
-博客首页（含分页）的浏览器标签标题 MUST 是「博客 · curryxu」；其他页面的标签标题规则 MUST 保持不变。
+博客首页（含分页）的浏览器标签标题 MUST 是「博客 · curryxu」；返回 404 的分页地址与其他找不到的页面一样，标签标题 MUST 是「curryxu」；其他页面的标签标题规则 MUST 保持不变。
 
 #### Scenario: 首页与分页
 - **GIVEN** 有 11 篇已发布文章
 - **WHEN** 读者分别打开 / 与 /?page=2
 - **THEN** 两页的标签标题都是「博客 · curryxu」
+
+#### Scenario: 打不开的分页地址
+- **GIVEN** 有 11 篇已发布文章
+- **WHEN** 读者分别打开 /?page=999、/?page=3、/?page=abc 与 /?page=0
+- **THEN** 响应状态都是 404，标签标题都是「curryxu」
 
 #### Scenario: 其他页面不变
 - **GIVEN** 有 1 篇标题为「甲」的已发布文章
