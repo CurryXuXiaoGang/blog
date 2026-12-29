@@ -155,7 +155,7 @@ async def read_admin_media(
     responses={
         200: {"content": _IMAGE_CONTENT},
         304: {"description": "Not Modified"},
-        **problem_responses(404, 503),
+        **problem_responses(404, 429, 503),
     },
 )
 async def read_media(name: str, request: Request, service: Service) -> Response:

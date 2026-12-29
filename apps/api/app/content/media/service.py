@@ -28,7 +28,6 @@ from app.core.errors import (
     GoneError,
     NotFoundError,
     PayloadTooLargeError,
-    ServiceUnavailableError,
     TooManyRequestsError,
 )
 from app.core.images import clean_image
@@ -110,12 +109,12 @@ def _public_not_found() -> NotFoundError:
     return _not_found({"Cache-Control": "no-store"})
 
 
-def _traffic_used_up(now: datetime) -> ServiceUnavailableError:
-    wait = seconds_to_next_day(now)
-    return ServiceUnavailableError(
+def _traffic_used_up(now: datetime) -> TooManyRequestsError:
+    """A limit that was set, not a fault: a 503 would count towards the server-error alarm."""
+    return TooManyRequestsError(
         "今天的图片流量已用完，明天 00:00 后恢复",
-        headers={"Retry-After": str(wait)},
-        extra={"retryAfterSeconds": wait},
+        seconds_to_next_day(now),
+        headers={"Cache-Control": "no-store"},
     )
 
 

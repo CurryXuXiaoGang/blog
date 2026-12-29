@@ -357,7 +357,7 @@ async def test_公开读取__读桶时不占数据库连接(
     assert held == [0]
 
 
-async def test_读者流量上限__超限503复验照常次日恢复(
+async def test_读者流量上限__超限429复验照常次日恢复(
     app: FastAPI, author: httpx.AsyncClient, reader: httpx.AsyncClient
 ) -> None:
     assert app.state.reader_traffic.limit == 3 * 1024**3
@@ -376,7 +376,9 @@ async def test_读者流量上限__超限503复验照常次日恢复(
 
     assert [first.status_code, second.status_code] == [200, 200]
     assert [r.status_code for r in revalidated] == [304, 304, 304]
-    assert refused.status_code == 503, refused.text
+    # a limit that was set, not a fault: not counted among the server errors the alarm watches
+    assert refused.status_code == 429, refused.text
+    assert refused.headers["cache-control"] == "no-store"
     assert refused.headers["content-type"].startswith("application/problem+json")
     # one hour to midnight in Shanghai
     assert refused.headers["retry-after"] == "3600"
@@ -503,7 +505,8 @@ async def test_读者流量上限__超限后不读桶(
 
     refused = await reader.get(f"{_PUBLIC}/{name}")
 
-    assert refused.status_code == 503, refused.text
+    assert refused.status_code == 429, refused.text
+    assert refused.headers["cache-control"] == "no-store"
     assert reads == []
 
 
