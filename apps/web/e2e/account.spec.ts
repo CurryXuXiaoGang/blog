@@ -66,7 +66,11 @@ async function clickAndSave(page: Page, name: 'English' | '中文'): Promise<num
       response.url() === `${AUTH}/api/auth/language` && response.request().method() === 'POST',
   )
   await languageButton(page, name).click()
-  return (await answered).status()
+  const status = (await answered).status()
+  // Why a pause: what the page does with a refused save (a prompt, a retry) would come after the
+  // response, and nothing on screen says when it has been handled.
+  await page.waitForTimeout(500)
+  return status
 }
 
 /** A failed save shows the reader nothing. */
@@ -108,12 +112,17 @@ test('账号语言的应用 / 第一次换一次，站内换页沿用', async ({
   const article = page.waitForResponse((response) => response.url().endsWith('/posts/a/'))
   await page.getByRole('link', { name: '账号样例' }).click()
   expect(await (await article).text()).toContain('<html lang="en"')
+  await expect(page).toHaveURL('/posts/a/')
+  await expect(languageButton(page, '中文')).toBeVisible()
   await page.waitForLoadState('networkidle')
   await page.getByRole('banner').getByRole('link', { name: 'Blog', exact: true }).click()
   await expect(page).toHaveURL('/')
   await expectLanguage(page, 'en')
   await page.waitForLoadState('networkidle')
   await expect(page).toHaveTitle('Blog · curryxu')
+  // Why a pause: the page stays loaded here, so networkidle returns at once, and a question that
+  // should not be asked would not have arrived yet.
+  await page.waitForTimeout(500)
   expect(documents).toHaveLength(2)
   expect(await signedInCount()).toBe(2)
 })
