@@ -1,9 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cookies, headers } from 'next/headers'
 import { listPosts } from '@/lib/api-client'
+import { LanguageProvider, useI18n } from '@/lib/i18n/LanguageProvider'
+import type { Lang } from '@/lib/i18n/lang'
 import HomePage, { generateMetadata } from './page'
 
 vi.mock('@/lib/api-client', () => ({ listPosts: vi.fn() }))
+vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  usePathname: () => '/',
+}))
 
 const listPostsMock = vi.mocked(listPosts)
 
@@ -26,6 +34,26 @@ function givenPosts(items: ReturnType<typeof post>[], total = items.length, page
 
 async function renderHome(page?: string) {
   return render(await HomePage({ searchParams: Promise.resolve(page ? { page } : {}) }))
+}
+
+function givenRequest(acceptLanguage: string | null) {
+  vi.mocked(cookies).mockResolvedValue({ get: () => undefined } as never)
+  vi.mocked(headers).mockResolvedValue({ get: () => acceptLanguage } as never)
+}
+
+function SwitchTo({ lang }: { lang: Lang }) {
+  const { setLang } = useI18n()
+  return <button onClick={() => setLang(lang)}>to {lang}</button>
+}
+
+async function renderEnglish(page?: string) {
+  const home = await HomePage({ searchParams: Promise.resolve(page ? { page } : {}) })
+  return render(
+    <LanguageProvider initialLang="en">
+      <SwitchTo lang="zh" />
+      {home}
+    </LanguageProvider>,
+  )
 }
 
 /** The list card is the only section on the home page. */
@@ -54,6 +82,8 @@ function expectOneWarning(logged: string[], fields: object): void {
 
 beforeEach(() => {
   listPostsMock.mockReset()
+  givenRequest('zh-CN')
+  document.title = ''
 })
 
 afterEach(() => vi.restoreAllMocks())
@@ -90,6 +120,87 @@ describe('首页的浏览器标签标题', () => {
   it.each(['3', '999', 'abc', '0'])(
     '首页的浏览器标签标题 / 打不开的分页地址：?page=%s 不设自己的标题',
     async (page) => {
+      givenPosts([], 11)
+      expect(await tab(page)).toBeUndefined()
+    },
+  )
+})
+
+describe('英文界面的首页', () => {
+  const tab = async (page?: string) =>
+    (await generateMetadata({ searchParams: Promise.resolve(page ? { page } : {}) })).title
+
+  it('英文界面的文字 / 首页：标题、简介、列表、分页与标签标题', async () => {
+    givenPosts([{ ...post('a', '甲'), readingMinutes: 1 }], 11)
+    await renderEnglish()
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Blog' })).toBeInTheDocument()
+    expect(
+      screen.getByText('curry’s personal blog, with notes on technology and things I’m learning.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Latest posts' })).toBeInTheDocument()
+    expect(screen.getByRole('listitem')).toHaveTextContent('2026-12-27 · 1 min read')
+    const pager = within(screen.getByRole('navigation', { name: 'Pagination' }))
+    expect(pager.getByText('Page 1')).toBeInTheDocument()
+    expect(pager.getByRole('link', { name: 'Next' })).toBeInTheDocument()
+    expect(document.title).toBe('Blog · curryxu')
+  })
+
+  it('英文界面的文字 / 首页：第 2 页有「Previous」', async () => {
+    givenPosts([post('k', '甲')], 11, 2)
+    await renderEnglish('2')
+
+    expect(screen.getByRole('link', { name: 'Previous' })).toBeInTheDocument()
+    expect(screen.getByText('Page 2')).toBeInTheDocument()
+  })
+
+  it('英文界面的文字 / 没有文章', async () => {
+    givenPosts([], 0)
+    await renderEnglish()
+
+    expect(screen.getByText('No posts yet')).toBeInTheDocument()
+  })
+
+  it('英文界面的文字 / 读取失败', async () => {
+    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+    captureLog()
+    await renderEnglish()
+
+    expect(
+      screen.getByText('This can’t be loaded right now. Please try again later.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Try again' })).toHaveAttribute('href', '/')
+  })
+
+  it('内容保持原文并标明语言：标题与摘要是 zh-CN，换语言只换界面文字与标签', async () => {
+    givenPosts([post('a', '甲')])
+    await renderEnglish()
+
+    const title = screen.getByRole('heading', { level: 3, name: '甲' })
+    const summary = screen.getByText('甲的摘要')
+    expect(title).toHaveAttribute('lang', 'zh-CN')
+    expect(summary).toHaveAttribute('lang', 'zh-CN')
+    expect(screen.getByRole('listitem')).not.toHaveAttribute('lang')
+
+    fireEvent.click(screen.getByRole('button', { name: 'to zh' }))
+
+    expect(screen.getByRole('heading', { level: 2, name: '最新文章' })).toBeInTheDocument()
+    expect(title).toHaveTextContent('甲')
+    expect(summary).toHaveAttribute('lang', 'zh-CN')
+    expect(document.title).toBe('博客 · curryxu')
+  })
+
+  it('首页的浏览器标签标题 / 英文请求的标题是「Blog · curryxu」', async () => {
+    givenRequest('en-US')
+    givenPosts([post('a', '甲')], 11)
+    expect(await tab()).toBe('Blog · curryxu')
+    expect(await tab('2')).toBe('Blog · curryxu')
+  })
+
+  it.each(['3', 'abc'])(
+    '首页的浏览器标签标题 / 英文下打不开的分页地址：?page=%s 不设自己的标题',
+    async (page) => {
+      givenRequest('en-US')
       givenPosts([], 11)
       expect(await tab(page)).toBeUndefined()
     },
