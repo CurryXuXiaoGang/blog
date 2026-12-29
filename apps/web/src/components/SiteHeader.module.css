@@ -55,6 +55,7 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   column-gap: var(--space-8);
 }
 
@@ -215,5 +216,22 @@
   .dropdown,
   .sheet {
     background-color: var(--bg);
+  }
+}
+
+/* Without scripts the buttons do nothing: list every entry in the header, below the site name.
+   Stays last, to win over the width queries and the `hidden` attribute. */
+@media (scripting: none) {
+  .nav,
+  .menuButton {
+    display: none;
+  }
+
+  .sheet {
+    display: block;
+    position: static;
+    flex-basis: 100%;
+    padding-inline: 0;
+    border-bottom: 0;
   }
 }

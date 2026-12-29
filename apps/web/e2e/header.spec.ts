@@ -309,3 +309,119 @@ test.describe('手机页眉的菜单', () => {
     })
   }
 })
+
+test.describe('放大字号', () => {
+  test('768px 根字号 32px：导航换行后靠右，不重叠不超宽', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 })
+    await page.goto('/')
+    await page.addStyleTag({ content: 'html { font-size: 32px !important }' })
+    const overflow = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+    expect(await overflow(), '横向滚动').toBeLessThanOrEqual(0)
+
+    const banner = page.getByRole('banner')
+    const contentRight = await banner
+      .locator(':scope > div')
+      .evaluate(
+        (n) => n.getBoundingClientRect().right - parseFloat(getComputedStyle(n).paddingRight),
+      )
+    const name = (await banner.getByRole('link', { name: 'curryxu' }).boundingBox())!
+    const box = (await nav(page).boundingBox())!
+    const apart =
+      name.x + name.width <= box.x ||
+      box.x + box.width <= name.x ||
+      name.y + name.height <= box.y ||
+      box.y + box.height <= name.y
+    expect(apart, '站名与导航重叠').toBe(true)
+    expect(Math.abs(box.x + box.width - contentRight), '导航右边缘').toBeLessThanOrEqual(1)
+
+    const button = nav(page).getByRole('button', { name: '下载' })
+    await button.click()
+    const panel = (await page
+      .locator(`[id="${await button.getAttribute('aria-controls')}"]`)
+      .boundingBox())!
+    expect(panel.x, '面板左边缘').toBeGreaterThanOrEqual(0)
+    expect(panel.x + panel.width, '面板右边缘').toBeLessThanOrEqual(768)
+    expect(await overflow(), '展开后横向滚动').toBeLessThanOrEqual(0)
+  })
+
+  // At 32px the items still fit on one line; at 48px they wrap among themselves.
+  test('768px 根字号 48px：换行后的每一行导航都靠右', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 1024 })
+    await page.goto('/')
+    await page.addStyleTag({ content: 'html { font-size: 48px !important }' })
+    const contentRight = await page
+      .getByRole('banner')
+      .locator(':scope > div')
+      .evaluate(
+        (n) => n.getBoundingClientRect().right - parseFloat(getComputedStyle(n).paddingRight),
+      )
+    // The right edge of the last item on each line, by the line's top.
+    const lineEnds = await nav(page)
+      .locator(':scope > ul > li > :is(a, button)')
+      .evaluateAll((nodes) => {
+        const ends = new Map<number, number>()
+        for (const node of nodes) {
+          const { top, right } = node.getBoundingClientRect()
+          const line = Math.round(top)
+          ends.set(line, Math.max(ends.get(line) ?? 0, right))
+        }
+        return [...ends.values()]
+      })
+    expect(lineEnds.length, '导航应当换行').toBeGreaterThan(1)
+    for (const end of lineEnds) {
+      expect(Math.abs(end - contentRight), `各行右边缘 ${lineEnds}`).toBeLessThanOrEqual(1)
+    }
+  })
+})
+
+test.describe('关闭脚本', () => {
+  test.use({ javaScriptEnabled: false })
+  test.beforeEach(() => {
+    clearPosts()
+    seedPosts([{ slug: 'a', title: '页眉样例', publishedAt: '2026-01-01T00:00:00Z' }])
+  })
+  test.afterEach(() => clearPosts())
+
+  for (const { width, height, path } of [
+    { width: 320, height: 640, path: '/' },
+    { width: 1280, height: 800, path: '/posts/a/' },
+  ]) {
+    test(`${width}px 直接列出全部入口，没有按钮`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.goto(path)
+      const banner = page.getByRole('banner')
+
+      const links = banner.getByRole('link')
+      await expect(links).toHaveText([
+        'curryxu',
+        '博客',
+        '我的秘书',
+        '每日 AI 新闻',
+        '账号',
+        '我的秘书',
+      ])
+      // The hidden wide navigation has the same word on its button.
+      await expect(banner.getByText('下载', { exact: true }).filter({ visible: true })).toHaveText(
+        '下载',
+      )
+      await expect(page.getByRole('button', { name: '菜单' })).toBeHidden()
+      await expect(page.getByRole('button', { name: '下载' })).toBeHidden()
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+        '横向滚动',
+      ).toBeLessThanOrEqual(0)
+
+      const header = (await banner.boundingBox())!
+      const main = (await page.getByRole('main').boundingBox())!
+      // Half a pixel of rounding.
+      expect(main.y, '列表盖住正文').toBeGreaterThanOrEqual(header.y + header.height - 0.5)
+
+      for (const link of await links.all()) await link.click({ trial: true })
+    })
+  }
+})
