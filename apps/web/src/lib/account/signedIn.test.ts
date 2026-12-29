@@ -35,6 +35,7 @@ describe('浏览器向登录服务询问登录状态', () => {
       signal: expect.any(AbortSignal),
     })
     expect(timeout).toHaveBeenCalledWith(10_000)
+    expect(fetch.mock.calls[0][1].signal).toBe(timeout.mock.results[0].value)
   })
 
   it.each([
@@ -86,6 +87,7 @@ describe('把语言存进账号', () => {
       signal: expect.any(AbortSignal),
     })
     expect(timeout).toHaveBeenCalledWith(10_000)
+    expect(fetch.mock.calls[0][1].signal).toBe(timeout.mock.results[0].value)
   })
 
   it('连点两次按先后发:上一次有结果了才发下一次', async () => {

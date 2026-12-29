@@ -385,8 +385,9 @@ test('查到登录状态之前与查不到时 / 超时后又收到答复', async
   await expect(signInLink(page)).toHaveCount(0)
 })
 
-// What the browser gets instead of an answer. The CORS headers let the page read the made-up
-// bodies, so that it is their content and not the browser that has to reject them.
+// What the browser gets instead of an answer. The CORS headers are spelled out, not required:
+// Playwright adds origin and credentials headers to a cross-origin fulfill that lacks them. That
+// the page does read these bodies, and so rejects them for their content, the control case shows.
 const CORS = {
   'access-control-allow-origin': SITE,
   'access-control-allow-credentials': 'true',
