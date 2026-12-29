@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
 import { formatDate } from '@/lib/dates'
+import { LabelledNav } from '@/lib/i18n/LabelledNav'
+import { T } from '@/lib/i18n/T'
 import styles from './post.module.css'
 import type { TocItem } from './renderMarkdown'
 import Toc from './Toc'
@@ -21,27 +23,31 @@ export default function ArticleView(props: Props) {
   const { title, publishedAt, updatedAt, readingMinutes, content, toc, children } = props
   const published = publishedAt && formatDate(publishedAt)
   const updated = updatedAt && formatDate(updatedAt)
-  const minutes = readingMinutes !== null && `约 ${readingMinutes} 分钟读完`
+  const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
 
   return (
     <article className={styles.article}>
       <header className={styles.header}>
-        <h1 className={styles.title}>{title}</h1>
+        {/* The author's words, never translated. */}
+        <h1 className={styles.title} lang="zh-CN">
+          {title}
+        </h1>
         {(publishedAt || minutes) && (
           <p className={styles.meta}>
             {publishedAt && (
               <>
-                发布 <time dateTime={publishedAt}>{published}</time>
+                <T k="published" /> <time dateTime={publishedAt}>{published}</time>
               </>
             )}
             {/* YYYY-MM-DD strings sort like the dates they name. */}
             {updatedAt && published && updated && updated > published && (
               <>
-                {' · 更新 '}
-                <time dateTime={updatedAt}>{updated}</time>
+                {' · '}
+                <T k="updated" /> <time dateTime={updatedAt}>{updated}</time>
               </>
             )}
-            {minutes && (publishedAt ? ` · ${minutes}` : minutes)}
+            {minutes && publishedAt && ' · '}
+            {minutes}
           </p>
         )}
       </header>
@@ -49,16 +55,20 @@ export default function ArticleView(props: Props) {
         <>
           {/* Two copies, one per width; the stylesheet hides the other, so no script. */}
           <details className={`${styles.card} ${styles.tocInline}`}>
-            <summary className={styles.tocTitle}>目录</summary>
+            <summary className={styles.tocTitle}>
+              <T k="contents" />
+            </summary>
             <Toc items={toc} />
           </details>
-          <nav className={`${styles.card} ${styles.tocAside}`} aria-label="目录">
-            <p className={styles.tocTitle}>目录</p>
+          <LabelledNav k="contents" className={`${styles.card} ${styles.tocAside}`}>
+            <p className={styles.tocTitle}>
+              <T k="contents" />
+            </p>
             <Toc items={toc} />
-          </nav>
+          </LabelledNav>
         </>
       )}
-      <div className={styles.body} data-post-body>
+      <div className={styles.body} data-post-body lang="zh-CN">
         {content}
       </div>
       {children}

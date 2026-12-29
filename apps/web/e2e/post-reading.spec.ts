@@ -402,3 +402,42 @@ test('文章页内容 / 正文带控制字符时原样显示，页面接管时�
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(controls)
   expect(errors).toEqual([])
 })
+
+// ─── 英文界面 ──────────────────────────────────────────────────────────────────
+
+test.describe('英文界面的文章页', () => {
+  test.use({ locale: 'en-US' })
+
+  test('内容保持原文并标明语言 / 英文界面看中文文章', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    seedPosts([article(WITH_TOC)])
+    await page.goto('/posts/a/', { waitUntil: 'networkidle' })
+
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    const header = page.locator('main header p')
+    await expect(header).toHaveText(
+      /^Published 2026-12-20( · Updated \d{4}-\d{2}-\d{2})? · \d+ min read$/,
+    )
+    // A date is one word: it does not break at its hyphens.
+    for (const time of await header.locator('time').all()) {
+      await expect(time).toHaveCSS('white-space', 'nowrap')
+    }
+    await expect(page.locator('h1')).toHaveAttribute('lang', 'zh-CN')
+    await expect(postBody(page)).toHaveAttribute('lang', 'zh-CN')
+    await inlineToc(page).getByText('Contents', { exact: true }).click()
+    await expect(inlineToc(page).locator('ul')).toHaveAttribute('lang', 'zh-CN')
+    const nav = page.getByRole('navigation', { name: 'Previous and next posts' })
+    await expect(nav.locator('p')).toHaveText([
+      'Previous postNo earlier posts',
+      'Next postNo newer posts',
+    ])
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true)
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(page.locator('main').getByRole('navigation', { name: 'Contents' })).toBeVisible()
+  })
+})

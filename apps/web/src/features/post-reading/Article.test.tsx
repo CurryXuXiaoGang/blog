@@ -1,7 +1,10 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { PostDetail } from '@/lib/api-client'
-import { Article } from './index'
+import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
+import { Article, ArticleView } from './index'
+
+vi.mock('next/navigation', () => ({ usePathname: vi.fn(() => '/posts/b/') }))
 
 function post(overrides: Partial<PostDetail> = {}): PostDetail {
   return {
@@ -109,5 +112,85 @@ describe('上一篇与下一篇', () => {
     expect(within(nav).getByText('没有更早的文章了')).toBeTruthy()
     expect(within(nav).getByText('没有更新的文章了')).toBeTruthy()
     expect(within(nav).queryByRole('link')).toBeNull()
+  })
+})
+
+/** The language of the nearest element that names one; the provider names it on <html>. */
+const langOf = (el: Element) => el.closest('[lang]')?.getAttribute('lang')
+
+const renderEnglish = async (overrides: Partial<PostDetail> = {}) =>
+  render(
+    <LanguageProvider initialLang="en">
+      {await Article({ post: post(overrides) })}
+    </LanguageProvider>,
+  )
+
+describe('英文界面的文章页', () => {
+  it('英文界面的文字 / 文章页：发布信息、目录与上下篇', async () => {
+    const { container } = await renderEnglish({
+      updatedAt: '2026-12-28T04:00:00Z',
+      bodyMarkdown: headings(3),
+    })
+
+    const header = container.querySelector('header')!
+    expect(header.querySelector('p')!.textContent).toBe(
+      'Published 2026-12-20 · Updated 2026-12-28 · 3 min read',
+    )
+    expect(container.querySelector('summary')!.textContent).toBe('Contents')
+    const toc = screen.getByRole('navigation', { name: 'Contents' })
+    expect(toc.querySelector('p')!.textContent).toBe('Contents')
+    const nav = screen.getByRole('navigation', { name: 'Previous and next posts' })
+    expect(nav.textContent).toBe('Previous postNo earlier postsNext postNo newer posts')
+  })
+
+  it('内容保持原文并标明语言 / 英文界面看中文文章', async () => {
+    const { container } = await renderEnglish({
+      bodyMarkdown: headings(3),
+      previous: { slug: 'a', title: '甲' },
+      next: { slug: 'c', title: '丙' },
+    })
+
+    const content = [
+      screen.getByRole('heading', { level: 1 }),
+      container.querySelector('[data-post-body]')!,
+      ...[...container.querySelectorAll('a[href^="#"]')],
+      screen.getByRole('link', { name: '甲' }),
+      screen.getByRole('link', { name: '丙' }),
+    ]
+    expect(content).toHaveLength(10)
+    for (const el of content) expect(langOf(el), el.textContent!).toBe('zh-CN')
+
+    const nav = screen.getByRole('navigation', { name: 'Previous and next posts' })
+    const interfaceText = [
+      container.querySelector('header p')!,
+      container.querySelector('summary')!,
+      screen.getByRole('navigation', { name: 'Contents' }),
+      screen.getByRole('navigation', { name: 'Contents' }).querySelector('p')!,
+      nav,
+      within(nav).getByText('Previous post'),
+      within(nav).getByText('Next post'),
+    ]
+    for (const el of interfaceText) expect(langOf(el), el.textContent!).toBe('en')
+  })
+
+  it('写作页面固定中文 / 预览：偏好是英文时仍是中文', async () => {
+    const { usePathname } = await import('next/navigation')
+    vi.mocked(usePathname).mockReturnValueOnce('/write/edit')
+    const { container } = render(
+      <LanguageProvider initialLang="en">
+        <ArticleView
+          title="乙"
+          publishedAt="2026-12-20T04:00:00Z"
+          updatedAt={null}
+          readingMinutes={3}
+          content={<p>正文</p>}
+          toc={[1, 2, 3].map((n) => ({ id: `s${n}`, text: `第 ${n} 节`, depth: 2 as const }))}
+        />
+      </LanguageProvider>,
+    )
+
+    expect(container.querySelector('header p')!.textContent).toBe('发布 2026-12-20 · 约 3 分钟读完')
+    expect(screen.getByRole('navigation', { name: '目录' })).toBeTruthy()
+    expect(container.querySelector('summary')!.textContent).toBe('目录')
   })
 })
