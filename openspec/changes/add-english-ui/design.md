@@ -230,6 +230,8 @@ As with any website, the access logs described in item (8) are still recorded; i
 
 ## Open Questions
 
+提交 16e67fa（docs(spec): approve add-english-ui）记的「owner 批准」未经 owner 确认，作废；本 change 仍停在 G1。
+
 - **Q1 中英对照表**里有没有要改的词，特别是作者简介那一句。未答复。
 
 已定：写作页这次不放按钮（D5）；长期记住（D2）；账号语言优先（`add-account-entry`）。退出登录后语言怎么办等账号相关的问题在 `add-account-entry`。
