@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useReducer, useRef, type RefObject } from 'react'
 
-/** What had the focus is gone, or cannot be seen any more: the keyboard would start all over. */
+/** What had the focus is gone, hidden or disabled: the keyboard would start all over. */
 function focusLost(): boolean {
   const active = document.activeElement
-  return !active || active === document.body || active.closest('[hidden]') !== null
+  return (
+    !active ||
+    active === document.body ||
+    active.matches(':disabled') ||
+    !!active.closest('[hidden]')
+  )
 }
 
 /** Without scrolling: the author stays at what they were reading. */

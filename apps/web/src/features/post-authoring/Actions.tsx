@@ -1,4 +1,4 @@
-import { useId, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
 import {
@@ -81,7 +81,16 @@ export default function Actions(props: Props) {
   const blank = !post && same(fields, BLANK)
   const unchanged = status !== 'draft' && !post?.hasUnpublishedChanges && !dirty
 
+  /** The author clicked save: a conflict it finds takes the button, and the focus, with it. */
+  const clickedSave = useRef(false)
+  useEffect(() => {
+    if (!conflict || !clickedSave.current) return
+    clickedSave.current = false
+    heading.rescue()
+  }, [conflict, heading])
+
   function save() {
+    clickedSave.current = true
     if (blank) setRefusedBlank('save')
     // Also emptied after a creation without an answer: there may be a post to empty.
     if (!blank || dirty) void controller.flush()

@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest'
+import { getAlt, insertImage, removeImage, replaceBody, setAlt } from './imageMarkdown'
+
+const URL = '/media/00000000000040008000000000000001-800x600.jpg'
+const OTHER = '/media/00000000000040008000000000000002-800x600.png'
+
+function textarea(value: string, at = value.length, end = at) {
+  const input = document.createElement('textarea')
+  input.value = value
+  input.setSelectionRange(at, end)
+  return input
+}
+
+describe('在写作页插入图片 / 插入语法', () => {
+  it.each([
+    ['', 0, `![](${URL})\n`],
+    ['甲', 1, `甲\n![](${URL})\n`],
+    ['甲\n', 2, `甲\n![](${URL})\n`],
+    ['甲乙', 1, `甲\n![](${URL})\n乙`],
+    ['甲\n\n乙', 2, `甲\n![](${URL})\n乙`],
+    ['甲\n乙', 1, `甲\n![](${URL})\n乙`],
+  ])('%j 在 %i 处独占一行插入，光标停在它后面', (before, at, after) => {
+    const input = textarea(before, at)
+    const typed = vi.fn()
+    input.addEventListener('input', typed)
+
+    expect(insertImage(input, URL)).toBe(true)
+
+    expect(input.value).toBe(after)
+    expect(input.selectionStart).toBe(after.indexOf(`![](${URL})`) + `![](${URL})\n`.length)
+    expect(typed).toHaveBeenCalledOnce()
+  })
+
+  it('选中的文字不会被替换掉', () => {
+    const input = textarea('甲乙丙', 0, 2)
+    insertImage(input, URL)
+    expect(input.value).toBe(`甲乙\n![](${URL})\n丙`)
+  })
+
+  it('插入后超过 100 000 个字符时不插入', () => {
+    const line = `![](${URL})\n`
+    const room = 100_000 - line.length - 1
+    // 按字符数算，表情算一个
+    const fits = textarea('🌲'.repeat(room))
+    expect(insertImage(fits, URL)).toBe(true)
+
+    const full = textarea('字'.repeat(room + 1))
+    expect(insertImage(full, URL)).toBe(false)
+    expect(full.value).toBe('字'.repeat(room + 1))
+  })
+})
+
+describe('填写描述文字 / 改语法里的替代文字', () => {
+  it('只改这一张的方括号', () => {
+    const body = `甲\n![](${OTHER})\n![旧](${URL})\n乙`
+    expect(setAlt(body, URL, '示例树林')).toBe(`甲\n![](${OTHER})\n![示例树林](${URL})\n乙`)
+    expect(getAlt(body, URL)).toBe('旧')
+  })
+
+  it('剔除方括号和换行', () => {
+    expect(setAlt(`![](${URL})`, URL, '[一]\r\n二\n')).toBe(`![一二](${URL})`)
+  })
+
+  it('反斜杠不会吃掉右方括号，读回来是原样', () => {
+    const body = setAlt(`![](${URL})`, URL, 'a\\')
+    expect(body).toBe(`![a\\\\](${URL})`)
+    expect(getAlt(body, URL)).toBe('a\\')
+  })
+
+  it('语法已经不在时原样返回', () => {
+    expect(setAlt('甲', URL, '树')).toBe('甲')
+    expect(getAlt('甲', URL)).toBeNull()
+  })
+})
+
+describe('上传进度与失败 / 从正文删掉', () => {
+  it.each([
+    [`甲\n![](${URL})\n乙`, '甲\n乙'],
+    [`![树](${URL})\n乙`, '乙'],
+    [`甲\n![](${URL})`, '甲'],
+    [`甲\n![](${URL})\n`, '甲\n'],
+    [`甲![](${URL})乙`, '甲乙'],
+    [`![](${OTHER})\n![](${URL} "题")\n`, `![](${OTHER})\n`],
+    ['甲', '甲'],
+  ])('%j 只删那一段', (before, after) => {
+    expect(removeImage(before, URL)).toBe(after)
+  })
+})
+
+describe('在写作页插入图片 / 改动经输入框写回', () => {
+  it('只改变化的那一段，光标不跳到末尾', () => {
+    const input = textarea(`甲\n![](${URL})\n乙`, 1)
+    const typed = vi.fn()
+    input.addEventListener('input', typed)
+
+    replaceBody(input, `甲\n![树](${URL})\n乙`)
+
+    expect(input.value).toBe(`甲\n![树](${URL})\n乙`)
+    expect(input.selectionStart).toBe(1)
+    expect(typed).toHaveBeenCalledOnce()
+  })
+})

@@ -219,7 +219,7 @@ test.describe('发布与更新的确认', () => {
     await button(page, '发布').click()
 
     await expect(question(page)).toContainText('发布时间仍是 2026-12-20')
-    await expect(question(page)).toContainText('有 1 张图片缺替代文字')
+    await expect(question(page)).toContainText('有 1 张图片没写描述')
     await expect(question(page)).not.toContainText('从现在算起')
     await answer(page, '先不发布').click()
 

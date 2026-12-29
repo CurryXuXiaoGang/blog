@@ -7,10 +7,14 @@ import {
   deleteAdminPost,
   discardAdminPost,
   getAdminPost,
+  listAdminMedia,
   listAdminPosts,
   publishAdminPost,
   saveAdminPost,
   unpublishAdminPost,
+  uploadAdminMedia,
+  type AdminMedia,
+  type AdminMediaPage,
   type AdminPost,
   type AdminPostPage,
   type FieldError,
@@ -33,7 +37,10 @@ export type AdminFailure =
         | 'id_in_use'
         | 'deleted'
         | 'not_draft'
+        | 'timeout'
     }
+  /** An upload refused for a reason the API words for the author. */
+  | { kind: 'refused'; message: string }
   | { kind: 'server'; status: number }
   | { kind: 'conflict'; version: number; savedAt: string; status: string }
   | { kind: 'validation'; errors: FieldError[] }
@@ -72,10 +79,23 @@ function classify(status: number, error: unknown): AdminFailure {
   return { kind: 'server', status }
 }
 
+/** Of an upload, the refusals whose own wording the author gets to see (design D25). */
+function classifyUpload(status: number, error: unknown): AdminFailure {
+  const { code, detail, errors } = (error ?? {}) as Partial<ProblemDetails>
+  const worded =
+    status === 400 && code === 'validation_failed'
+      ? errors?.[0]?.message
+      : status === 409 || status === 413 || status === 429
+        ? detail
+        : undefined
+  return worded ? { kind: 'refused', message: worded } : classify(status, error)
+}
+
 export function createAdminApi(authUrl: string) {
   async function call<T, R = T>(
     send: () => Promise<Outcome<T>>,
     read: (data: T, status: number) => R = (data) => data as unknown as R,
+    refusal = classify,
   ): Promise<AdminResult<R>> {
     const failed = (failure: AdminFailure) => ({ ok: false, failure }) as const
     let outcome = await send()
@@ -89,14 +109,34 @@ export function createAdminApi(authUrl: string) {
     const { data, error, response } = outcome
     // A success whose body never arrived in full is no answer either.
     if (!response || (response.ok && error !== undefined)) return failed({ kind: 'network' })
-    if (!response.ok) return failed(classify(response.status, error))
+    if (!response.ok) return failed(refusal(response.status, error))
     return { ok: true, data: read(data as T, response.status) }
   }
 
   const act = (action: typeof publishAdminPost, id: string, version: number) =>
     call<AdminPost>(() => action({ ...options(), path: { post_id: id }, body: { version } }))
 
+  /** Longer than the others, and telling a slow network apart from none. */
+  async function uploadImage(id: string, blob: Blob): Promise<AdminResult<AdminMedia>> {
+    let signal: AbortSignal | undefined
+    const result = await call<AdminMedia>(
+      () => {
+        signal = AbortSignal.timeout(60000)
+        return uploadAdminMedia({ baseUrl: '', signal, path: { media_id: id }, body: blob })
+      },
+      undefined,
+      classifyUpload,
+    )
+    const late = !result.ok && result.failure.kind === 'network' && signal?.aborted
+    return late ? { ok: false, failure: { kind: 'timeout' } } : result
+  }
+
   return {
+    uploadImage,
+    images: (page: number, pageSize = 10) =>
+      call<AdminMediaPage>(() =>
+        listAdminMedia({ ...options(), query: { page, page_size: pageSize } }),
+      ),
     list: (page: number) =>
       call<AdminPostPage>(() => listAdminPosts({ ...options(), query: { page, page_size: 10 } })),
     /** `existing` says the id was already there: an earlier attempt got through. */

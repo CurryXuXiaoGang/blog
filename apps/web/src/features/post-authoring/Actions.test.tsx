@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
 import Actions from './Actions'
+import { useHeading } from './useHeading'
 import { BLANK, type SaveController, type SaveState } from './saveController'
 
 const flush = vi.fn<SaveController['flush']>()
@@ -550,5 +551,58 @@ describe('写作页面的手机与无障碍', () => {
 
     act(() => button('保存修改').focus())
     expect(button('更新')).toBeDisabled()
+  })
+})
+
+/** The buttons under a title of their own, as on the editing page. */
+function WithTitle({ state }: { state: SaveState }) {
+  const [ref, heading] = useHeading()
+  return (
+    <>
+      <h1 ref={ref} tabIndex={-1}>
+        编辑文章
+      </h1>
+      <textarea aria-label="正文" />
+      <Actions
+        controller={controller}
+        state={state}
+        blocked={false}
+        backupFailed={false}
+        onDeleted={onDeleted}
+        heading={heading}
+        authUrl="https://curryxu.com"
+      />
+    </>
+  )
+}
+
+describe('保存冲突后焦点不丢', () => {
+  const conflicted = { ...saved(DRAFT), dirty: true, conflict: { theirs: DRAFT } }
+  const title = () => screen.getByRole('heading', { level: 1 })
+
+  function save() {
+    const view = render(<WithTitle state={{ ...saved(DRAFT), dirty: true }} />)
+    button('保存草稿').focus()
+    fireEvent.click(button('保存草稿'))
+    return view
+  }
+
+  it('键盘保存遇到冲突：焦点到页面标题，页面不滚动', () => {
+    const view = save()
+    const spy = vi.spyOn(title(), 'focus')
+
+    view.rerender(<WithTitle state={conflicted} />)
+
+    expect(title()).toHaveFocus()
+    expect(spy).toHaveBeenCalledWith({ preventScroll: true })
+  })
+
+  it('返回前已点进正文：焦点不动', () => {
+    const view = save()
+    screen.getByRole('textbox', { name: '正文' }).focus()
+
+    view.rerender(<WithTitle state={conflicted} />)
+
+    expect(screen.getByRole('textbox', { name: '正文' })).toHaveFocus()
   })
 })

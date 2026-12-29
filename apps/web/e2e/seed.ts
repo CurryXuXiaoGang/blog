@@ -120,3 +120,8 @@ export function deleteWorkingCopy(id: string): void {
 export function clearWorkingCopies(): void {
   psql('TRUNCATE post_working_copies;')
 }
+
+/** Forgets the uploaded images; their objects stay in the stand-in for S3 until it is restarted. */
+export function clearMedia(): void {
+  psql('TRUNCATE media;')
+}

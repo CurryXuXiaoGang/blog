@@ -21,7 +21,7 @@ export function missingAltCount(markdown: string): number {
 export function publishConfirm(post: AdminPost | null, fields: PostFields): ConfirmText {
   const slug = fields.slug.trim()
   const missing = missingAltCount(fields.bodyMarkdown)
-  const alt = missing > 0 ? [`有 ${missing} 张图片缺替代文字`] : []
+  const alt = missing > 0 ? [`有 ${missing} 张图片没写描述`] : []
   const moved =
     post?.publicSlug && slug && slug !== post.publicSlug
       ? [`地址换成 /posts/${slug}/，旧地址自动跳过来`]

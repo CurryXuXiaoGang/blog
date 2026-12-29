@@ -1,0 +1,191 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ProcessedImage } from './processImage'
+import { createUploadQueue, type UploadItem } from './uploadQueue'
+
+const HEX = (n: number) => `0000000000004000800000000000000${n}`
+const ID = (n: number) => `00000000-0000-4000-8000-00000000000${n}`
+const URL_OF = (n: number) => `/media/${HEX(n)}-800x600.jpg`
+
+let log: string[]
+let items: UploadItem[]
+let uploads: ((result: unknown) => void)[]
+let processed: (file: File) => Promise<ProcessedImage>
+let inserted: boolean
+let ids: number
+
+const good = (): ProcessedImage => ({
+  ok: true,
+  blob: new Blob(['x']),
+  width: 800,
+  height: 600,
+  ext: 'jpg',
+})
+const done = { ok: true, data: { usage: { totalBytes: 1 } } }
+const settle = () => new Promise((resolve) => setTimeout(resolve))
+const file = (name: string) => new File(['x'], name)
+const statuses = () => items.map((item) => item.status)
+
+const usage = vi.fn()
+
+function queue() {
+  return createUploadQueue({
+    process: (given) => {
+      log.push(`process ${given.name}`)
+      return processed(given)
+    },
+    insert: async (url) => {
+      log.push(`insert ${url}`)
+      return inserted
+    },
+    upload: (id) => {
+      log.push(`upload ${id}`)
+      return new Promise((resolve) => uploads.push(resolve as never))
+    },
+    newId: () => ID(++ids),
+    onChange: (next) => (items = next),
+    preview: () => `blob:${ids}`,
+    release: (url) => log.push(`release ${url}`),
+    onUsage: usage,
+  })
+}
+
+async function answer(result: unknown = done) {
+  uploads.shift()!(result)
+  await settle()
+}
+
+beforeEach(() => {
+  log = []
+  items = []
+  uploads = []
+  ids = 0
+  inserted = true
+  processed = async () => good()
+  usage.mockReset()
+})
+
+describe('在写作页插入图片 / 上传队列', () => {
+  it('逐张处理、插入，插入在上传请求之前；上传一张接一张', async () => {
+    const uploading = queue()
+    expect(uploading.add([file('a'), file('b')])).toBe(true)
+    await settle()
+
+    expect(log).toEqual([
+      'process a',
+      `insert ${URL_OF(1)}`,
+      `upload ${ID(1)}`,
+      'process b',
+      `insert ${URL_OF(2)}`,
+    ])
+    expect(statuses()).toEqual(['uploading', 'waiting'])
+    expect(items.map((item) => item.n)).toEqual([1, 2])
+
+    await answer()
+    expect(log.at(-1)).toBe(`upload ${ID(2)}`)
+    expect(statuses()).toEqual(['done', 'uploading'])
+    expect(usage).toHaveBeenCalledWith({ totalBytes: 1 })
+    await answer()
+    expect(statuses()).toEqual(['done', 'done'])
+    expect(uploading.pending()).toBe(false)
+  })
+
+  it('一次超过 10 张：一张也不处理', async () => {
+    const uploading = queue()
+    expect(uploading.add(Array.from({ length: 11 }, (_, i) => file(`${i}`)))).toBe(false)
+    await settle()
+    expect(log).toEqual([])
+    expect(items).toEqual([])
+  })
+
+  it('10 张可以', () => {
+    processed = () => new Promise(() => {})
+    expect(queue().add(Array.from({ length: 10 }, (_, i) => file(`${i}`)))).toBe(true)
+  })
+
+  it('dispose() 之后回来的处理结果不插入', async () => {
+    let finish!: (result: ProcessedImage) => void
+    processed = () => new Promise((resolve) => (finish = resolve))
+    const uploading = queue()
+    uploading.add([file('a'), file('b')])
+    await settle()
+
+    uploading.dispose()
+    finish(good())
+    await settle()
+
+    expect(log).toEqual(['process a'])
+  })
+
+  it('处理这一步没通过：只留原因，不插入不上传，不算没传完', async () => {
+    processed = async () => ({ ok: false, message: '只支持 JPEG、PNG、WebP、GIF' })
+    const uploading = queue()
+    uploading.add([file('a.svg')])
+    expect(uploading.pending()).toBe(true)
+    await settle()
+
+    expect(items).toMatchObject([{ status: 'failed', message: '只支持 JPEG、PNG、WebP、GIF' }])
+    expect(items[0]!.url).toBeUndefined()
+    expect(log).toEqual(['process a.svg'])
+    expect(uploading.pending()).toBe(false)
+  })
+
+  it('正文放不下：不插入不上传', async () => {
+    inserted = false
+    const uploading = queue()
+    uploading.add([file('a')])
+    await settle()
+
+    expect(items).toMatchObject([{ status: 'failed', message: '正文太长，插不进图片' }])
+    expect(items[0]!.url).toBeUndefined()
+    expect(uploads).toHaveLength(0)
+    expect(uploading.pending()).toBe(false)
+  })
+
+  it.each([
+    [{ kind: 'network' }, '网络断了'],
+    [{ kind: 'timeout' }, '网速太慢，超时了'],
+    [{ kind: 'server', status: 500 }, '服务器出了问题'],
+    [
+      { kind: 'refused', message: '今天已传满 50 张，明天 00:00 后恢复' },
+      '今天已传满 50 张，明天 00:00 后恢复',
+    ],
+    [{ kind: 'login_required' }, '需要登录'],
+  ])('上传失败 %o 的原因', async (failure, message) => {
+    const uploading = queue()
+    uploading.add([file('a')])
+    await settle()
+    await answer({ ok: false, failure })
+
+    expect(items).toMatchObject([{ status: 'failed', message, url: URL_OF(1) }])
+    expect(uploading.pending()).toBe(true)
+  })
+
+  it('重试只上传，不再处理和插入（语法被手动删掉也不重插），编号不变', async () => {
+    const uploading = queue()
+    uploading.add([file('a')])
+    await settle()
+    await answer({ ok: false, failure: { kind: 'network' } })
+    log = []
+
+    uploading.retry(items[0]!.id)
+    await settle()
+    await answer()
+
+    expect(log).toEqual([`upload ${ID(1)}`])
+    expect(statuses()).toEqual(['done'])
+  })
+
+  it('移走失败的一项后不再算没传完', async () => {
+    const uploading = queue()
+    uploading.add([file('a')])
+    await settle()
+    await answer({ ok: false, failure: { kind: 'network' } })
+
+    expect(items[0]!.preview).toBe('blob:1')
+    uploading.remove(items[0]!.id)
+
+    expect(log.at(-1)).toBe('release blob:1')
+    expect(items).toEqual([])
+    expect(uploading.pending()).toBe(false)
+  })
+})

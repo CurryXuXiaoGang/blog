@@ -96,9 +96,9 @@ describe('发布与更新的确认', () => {
     const bodyMarkdown = '![](a.png)\n\n<img src=b>'
 
     expect(publishConfirm(null, { ...FIELDS, bodyMarkdown }).lines.at(-1)).toBe(
-      '有 2 张图片缺替代文字',
+      '有 2 张图片没写描述',
     )
-    expect(text(publishConfirm(null, FIELDS))).not.toContain('替代文字')
+    expect(text(publishConfirm(null, FIELDS))).not.toContain('没写描述')
   })
 
   it.each([

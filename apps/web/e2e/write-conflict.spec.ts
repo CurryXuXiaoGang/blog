@@ -107,6 +107,21 @@ test.describe('两处修改的冲突处理', () => {
     await computer.context().close()
   })
 
+  test('键盘保存遇到冲突：焦点到页面标题，页面不滚动', async ({ page: phone, browser }) => {
+    const address = await write(phone, '原样')
+    const computer = await secondDevice(browser, address, '原样')
+    await save(computer, '甲')
+    await body(phone).fill('乙')
+    await button(phone, '保存草稿').focus()
+    const before = await phone.evaluate(() => window.scrollY)
+    await phone.keyboard.press('Enter')
+
+    await expect(button(phone, OVERWRITE)).toBeAttached()
+    await expect(phone.getByRole('heading', { level: 1 })).toBeFocused()
+    expect(await phone.evaluate(() => window.scrollY)).toBe(before)
+    await computer.context().close()
+  })
+
   test('手机与电脑先后保存，再改用别处的版本', async ({ page: phone, browser }) => {
     const address = await write(phone, '原样')
     const computer = await secondDevice(browser, address, '原样')

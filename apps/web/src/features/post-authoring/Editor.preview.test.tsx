@@ -22,7 +22,10 @@ const POST: AdminPost = {
 }
 
 vi.mock('@/lib/admin-api', () => ({
-  createAdminApi: () => ({ get: async () => ({ ok: true, data: POST }) }),
+  createAdminApi: () => ({
+    get: async () => ({ ok: true, data: POST }),
+    images: async () => ({ ok: false }),
+  }),
 }))
 
 /** Answers the request for the script: nothing happens until a test decides. */
