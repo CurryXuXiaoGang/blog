@@ -6,15 +6,15 @@ Spec: openspec/changes/add-account-entry/
 Execution: superpowers:subagent-driven-development（禁止 Native / executing-plans）
 Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
-**Goal:** 页眉按登录状态显示「登录」或「账号」，账号里选的语言在博客生效。
+**Goal:** 页眉按登录状态显示「登录」或「账号」，账号里选的语言在博客生效，已登录时点的语言记进账号。
 
-**Architecture:** 外层版式里的 `AccountEntryProvider` 由浏览器向登录服务问一次，页眉的 `AccountLink` 只读结果，答复里的语言经 `follow()` 交给语言上下文。博客服务器不参与，答复只在内存里。
+**Architecture:** 外层版式里的 `AccountEntryProvider` 由浏览器向登录服务问一次，页眉的 `AccountLink` 只读结果，答复里的语言经 `follow()` 交给语言上下文。已登录时点语言按钮，浏览器把所选语言 POST 给登录服务。博客服务器不参与，答复只在内存里。
 
 **Tech Stack:** Next.js 16、React 19、CSS Modules、Vitest + Testing Library、Playwright。不加依赖。
 
 ## Global Constraints
 
-- arch.md §3：「所有后端调用经 `lib/` 里**生成的**接口客户端，不在组件里散落 `fetch`。」（本请求不是博客后端，见 change design.md D3）
+- arch.md §3：「所有后端调用经 `lib/` 里**生成的**接口客户端，不在组件里散落 `fetch`。」（本请求不是博客后端，见 change design.md D3、D10b）
 - arch.md §3：「`features` 之间只能通过各自的 `index.ts` 互相引用，**工具之间不得互相引用**；`components` 不得导入 `features`。」
 - arch.md §4：「`strict` 打开；禁止 `any`（确需时用 `unknown` 加收窄，或写明理由）。」
 - arch.md §2：「绿灯 = `make check` 通过。」「测试**不得访问真实的 AWS 资源、外部服务与 AI**：外部服务用假实现」
@@ -50,7 +50,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] 对照实际代码：`src/components/SiteNav.tsx`（账号项在哪里渲染、是否仍以路径作 `key`、条目标识是否为 `'account'`）；`src/lib/i18n/` 的 `Lang`、`LANG_COOKIE`、`useI18n()`、`LanguageProvider` 的 `initialLang`、`messages.ts`。
   - [ ] `openspec validate add-account-entry --strict` 不再有「Archive would refuse」提示；主规格里本 change 的 MODIFIED 原文与 delta 的差异只有账号相关句子。
   - [ ] `curl -si -H 'Origin: https://blog.curryxu.com' https://curryxu.com/api/auth/signed-in`：状态 200，`Access-Control-Allow-Origin: https://blog.curryxu.com`，`Access-Control-Allow-Credentials: true`，`Cache-Control: no-store`，没有 `Set-Cookie`，正文 `{"signedIn":false,"language":null}`；字段名与 curryxu 仓库 `docs/contracts/login.md`（只读）一致。
-  - [ ] `curl -s https://curryxu.com/api/legal/privacy` 的 `html` 版本 ≥ V3.4，含「是否已登录」那句和 `cx_refresh` 行的新写法（change design.md「浏览器里存什么与隐私政策」）。
+  - [ ] `curl -si -X OPTIONS -H 'Origin: https://blog.curryxu.com' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' https://curryxu.com/api/auth/language` 放行该来源、带凭证与 `Content-Type`。
+  - [ ] `curl -s https://curryxu.com/api/legal/privacy` 的 `html` 版本 ≥ V3.4，含「是否已登录」与「保存到您的账号」两句和 `cx_refresh` 行的新写法（change design.md「浏览器里存什么与隐私政策」）。
   - [ ] `add-image-upload` 是否已合入；合入了就看它新增的端到端用例里有没有按「账号」查找的。
   - [ ] `git diff --quiet af21331 HEAD -- docs/baseline docs/sdd/sdd-standard.md`；有变化则列出（前置 change 的基线改动属预期）。
 
@@ -62,7 +63,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Interfaces: Consumes `Lang`。Produces
   - `export type SignedIn = { signedIn: boolean; language: Lang | null }`
   - `export async function fetchSignedIn(authUrl: string): Promise<SignedIn | null>`（`null` 表示问不到；从不抛错）
-- [ ] RED：桩掉 `fetch`，断言调用参数为 `` `${authUrl}/api/auth/signed-in` `` 与 `{ credentials: 'include', cache: 'no-store', signal: expect.any(AbortSignal) }`，没有 `headers`；`{"signedIn":true,"language":"en"}` 原样返回；`language` 为 `"fr"` 或缺失时返回 `language: null`；`signedIn` 缺失或为字符串、正文不是 JSON、状态 503、`fetch` 抛错，都返回 `null`。预期因模块不存在失败。
+  - `export async function saveLanguage(authUrl: string, language: Lang): Promise<void>`（从不抛错）
+- [ ] RED：桩掉 `fetch`，断言调用参数为 `` `${authUrl}/api/auth/signed-in` `` 与 `{ credentials: 'include', cache: 'no-store', signal: expect.any(AbortSignal) }`，没有 `headers`；`{"signedIn":true,"language":"en"}` 原样返回；`language` 为 `"fr"` 或缺失时返回 `language: null`；`signedIn` 缺失或为字符串、正文不是 JSON、状态 503、`fetch` 抛错，都返回 `null`。`saveLanguage` 以 `POST`、`credentials: 'include'`、`Content-Type: application/json`、正文 `{"language":"en"}` 调 `/api/auth/language`，403 与抛错都不抛出。预期因模块不存在失败。
 - [ ] GREEN：实现；超时用 `AbortSignal.timeout(10_000)`。
 - [ ] Verify：该文件与 `make typecheck` 通过。提交 `feat: ask the login service whether the reader is signed in`。
 
@@ -73,6 +75,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Files: Modify `e2e/fake-auth/server.mjs`、`e2e/auth.ts`、`e2e/header.spec.ts`
 - Interfaces: Produces
   - `GET /api/auth/signed-in`：`Origin` 是 `http://localhost:3100` 时带两个 CORS 头；总带 `Cache-Control: no-store`；不写 Cookie。`cx_refresh` 为 `author`、`no-mfa`、`stranger`、`stale` 时 `signedIn: true`；`down` 返回 503；其余 `{ signedIn: false, language: null }`
+  - `OPTIONS` 与 `POST /api/auth/language`：预检允许 `Content-Type` 与带凭证；`cx_refresh` 有效时记下语言（之后 signed-in 返回它），`stale` 返回 403，不认识返回 401
   - `POST /e2e/account?language=zh|en&delay=毫秒`、`GET /e2e/signed-in-count`；`/e2e/reset` 清掉这三样。同样只认回环地址
   - `e2e/auth.ts`：`setAccount(opts: { language?: 'zh' | 'en'; delay?: number }): Promise<void>`、`signedInCount(): Promise<number>`
 - [ ] RED：`header.spec.ts` 加用例：`signIn(context, 'author')` 后在首页 `page.evaluate` 带凭证请求 `http://localhost:5175/api/auth/signed-in`，得 `signedIn: true`。预期 404 失败。
@@ -81,24 +84,24 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 4: 语言上下文的账号语言入口
 
-- OpenSpec tasks: 3.1
-- Proves: site-language / 账号语言的应用（这次点过的优先）、界面语言的决定（账号没选过语言）
+- OpenSpec tasks: 3.1、3.3
+- Proves: site-language / 账号语言的应用（账号里后来改过）、界面语言的决定（账号没选过语言）
 - Files: Modify `src/lib/i18n/LanguageProvider.tsx`、`LanguageProvider.test.tsx`
-- Interfaces: Consumes `LANG_COOKIE`。Produces `useI18n()` 增加 `follow(language: Lang | null): void`
-- [ ] RED：`initialLang='zh'`：`follow('en')` 后换英文、`document.documentElement.lang === 'en'`、`document.cookie` 为空、`localStorage` 与 `sessionStorage` 长度为 0；`follow(null)` 回到 `zh`；`setLang('zh')` 后 `follow('en')` 不变；先写入 `blog_lang=zh` 再 `follow('en')` 不变；Cookie 写入抛错时点过仍优先；`usePathname` 模拟 `/write` 下 `follow('en')` 仍显示中文，改成 `/` 后显示英文。预期 `follow` 不是函数。
-- [ ] GREEN：`follow` 在本页点过或 Cookie 有合法值时直接返回，否则把偏好设为 `language ?? initialLang`；不看是否写作页（显示层已固定中文）；引用保持稳定（`useCallback`）。
+- Interfaces: Consumes `LANG_COOKIE`。Produces `useI18n()` 增加 `follow(language: Lang | null): void`；`LanguageProvider` 增加 `onPick?: (language: Lang) => void`，每次 `setLang` 时调用
+- [ ] RED：`initialLang='zh'`：`follow('en')` 后换英文、`document.documentElement.lang === 'en'`、`document.cookie` 为空、`localStorage` 与 `sessionStorage` 长度为 0；`follow(null)` 回到 `zh`；`setLang('zh')` 后 `follow('en')` 不变；先写入 `blog_lang=zh` 再 `follow('en')` 换英文且 Cookie 仍是 zh；有 `blog_lang=zh` 时 `follow(null)` 保持中文；`setLang` 调 `onPick`；`usePathname` 模拟 `/write` 下 `follow('en')` 仍显示中文，改成 `/` 后显示英文。预期 `follow` 不是函数。
+- [ ] GREEN：`follow` 在本页点过时直接返回，否则把偏好设为 `language ?? Cookie 里的合法值 ?? initialLang`；不看是否写作页（显示层已固定中文）；引用保持稳定（`useCallback`）。
 - [ ] Verify：该文件通过。提交 `feat: let the account language join the language order`。
 
 ### Task 5: 账号状态上下文
 
-- OpenSpec tasks: 2.1
+- OpenSpec tasks: 2.1、3.3
 - Proves: integration-curryxu / 浏览器向登录服务询问登录状态（一次整页载入只问一次、从后退缓存回来）、查到登录状态之前与查不到时（超时后又收到答复）；site-language / 账号语言的应用（退出登录后回来、问不到时不动语言）
 - Files: Create `src/lib/account/AccountEntryProvider.tsx`、`AccountEntryProvider.test.tsx`；Modify `src/app/layout.tsx`、`layout.test.tsx`
-- Interfaces: Consumes `fetchSignedIn`、`useI18n().follow`。Produces
+- Interfaces: Consumes `fetchSignedIn`、`saveLanguage`、`useI18n().follow`、`LanguageProvider` 的 `onPick`（经上下文订阅点击）。Produces
   - `export type AccountEntry = 'pending' | 'signed-in' | 'signed-out'`
   - `export function AccountEntryProvider(props: { authUrl: string; children: React.ReactNode })`
   - `export function useAccountEntry(): { entry: AccountEntry; authUrl: string }`；没有 Provider 时为 `{ entry: 'pending', authUrl: 'https://curryxu.com' }`
-- [ ] RED（假时钟、桩掉 `fetchSignedIn`）：初值 `pending`；999ms 仍 `pending`，1000ms 为 `signed-out`，之后答复 `signedIn: true` 变 `signed-in` 并调 `follow(language)`；答复 `null` 为 `signed-out` 且不调 `follow`；`signedIn: false` 调 `follow(null)`；`<StrictMode>` 下只调用一次；`pageshow`（`persisted: true`）后再调一次，答复前保持原值；两次恢复后旧答复后到被丢弃；`persisted: false` 不重问。`layout.test.tsx` 断言 `authUrl` 默认 `https://curryxu.com`、设了 `AUTH_SERVICE_URL` 用它。
+- [ ] RED（假时钟、桩掉 `fetchSignedIn`）：初值 `pending`；999ms 仍 `pending`，1000ms 为 `signed-out`，之后答复 `signedIn: true` 变 `signed-in` 并调 `follow(language)`；答复 `null` 为 `signed-out` 且不调 `follow`；`signedIn: false` 调 `follow(null)`；`<StrictMode>` 下只调用一次；`pageshow`（`persisted: true`）后再调一次，答复前保持原值；两次恢复后旧答复后到被丢弃；`persisted: false` 不重问；已登录时点语言调一次 `saveLanguage`，没登录不调；答复前点了，答复为已登录后补调最后一次，且不被答复里的旧语言盖掉。`layout.test.tsx` 断言 `authUrl` 默认 `https://curryxu.com`、设了 `AUTH_SERVICE_URL` 用它。
 - [ ] GREEN：照主页 `useAccountEntry` 的请求次数与作废写法；Provider 放在 `LanguageProvider` 里面、页眉外面，不随路径作 `key`。
 - [ ] Verify：上述单元通过。提交 `feat: keep the sign-in state above the header`。
 
@@ -114,11 +117,11 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 7: 账号语言端到端
 
-- OpenSpec tasks: 3.2
-- Proves: site-language / 账号语言的应用（账号语言与浏览器语言不同、答复到达前点了按钮）、打开时直接是目标语言（账号语言先后两次显示）
+- OpenSpec tasks: 3.2、3.3
+- Proves: site-language / 账号语言的应用（账号语言与浏览器语言不同、账号里后来改过、答复到达前点了按钮）、点过的语言记到账号（三个场景）、打开时直接是目标语言（账号语言先后两次显示）
 - Files: Create `e2e/account.spec.ts`；需要时改 `src/lib/i18n/DocumentTitle.tsx`
 - Interfaces: Consumes `signIn`、`setAccount`、`signedInCount`
-- [ ] RED：`locale: 'zh-CN'`、账号语言 en：直接请求首页 HTML 含「最新文章」；页面答复后为英文且只有一次文档请求；点文章、点页眉「Blog」回首页仍英文，`page.title()` 为「Blog · curryxu」，`signedInCount()` 为 1；`delay: 1000` 时先点「English」（账号语言 zh），答复后仍英文；打开 `/write` 全中文，点「博客」后首页英文。
+- [ ] RED：`locale: 'zh-CN'`、账号语言 en：直接请求首页 HTML 含「最新文章」；页面答复后为英文且只有一次文档请求；点文章、点页眉「Blog」回首页仍英文，`page.title()` 为「Blog · curryxu」，`signedInCount()` 为 1；`delay: 1000` 时先点「English」（账号语言 zh），答复后仍英文且账号记为 en；已登录点「English」后换一个 `zh-CN` 的浏览器上下文登录，显示英文；没登录点按钮没有 `/api/auth/language` 请求；`cx_refresh=stale` 点按钮只换本页、没有提示；打开 `/write` 全中文，点「博客」后首页英文。
 - [ ] GREEN：前面的 Task 正确时多数应直接通过。标题若被服务器给的中文标题盖掉，让 `DocumentTitle` 在标题被换掉后重写（观察 `document.head` 的变化），语言不变时不动别的页面的标题。
 - [ ] Verify：`account`、`language` 通过。提交 `test: follow the account language across pages`。
 
@@ -148,7 +151,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: 全部
 - Files: Modify `docs/baseline/arch.md`（§7「账号」）、`docs/baseline/prod.md`（§3 `integration-curryxu` 一行）、`docs/baseline/design.md`（§5「顶部导航」一行若只写「账号」则改为「登录 / 账号」）（仓库根目录）、`openspec/changes/add-account-entry/verification.md`
 - Interfaces: 无
-- [ ] 纯文档（TDD 例外，替代验证为阅读 diff）：arch.md §7 账号加「公开页面由读者的浏览器向 curryxu.com 询问是否已登录与界面语言；博客服务器不调用它，收不到、不保存答复」；prod.md §3 把该能力的说明改为「页眉按登录状态显示「登录」或「账号」、页脚协议链接、旧账号地址返回 404；博客服务器的公开页面不依赖登录状态，不保存账号信息」。
+- [ ] 纯文档（TDD 例外，替代验证为阅读 diff）：arch.md §7 账号加「公开页面由读者的浏览器向 curryxu.com 询问是否已登录与界面语言；博客服务器不调用它，收不到、不保存答复；已登录读者点语言时，浏览器把所选语言记到账号」；prod.md §3 把该能力的说明改为「页眉按登录状态显示「登录」或「账号」、页脚协议链接、旧账号地址返回 404；博客服务器的公开页面不依赖登录状态，不保存账号信息」。
 - [ ] Verify：`make check`（含 `deploy/tests` 的 account-link 用例）、`make e2e` 通过，输出摘要与提交号写入 verification.md。提交 `docs: let the public pages ask whether the reader is signed in`。
 
 ## Coverage: tasks.md → Plan Task
@@ -162,6 +165,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 2.2、2.3 | 6 |
 | 3.1 | 4 |
 | 3.2 | 7 |
+| 3.3 | 4、5、7 |
 | 4.1、4.2 | 8 |
 | 4.3 | 9 |
 | 4.4、4.5 | 10 |

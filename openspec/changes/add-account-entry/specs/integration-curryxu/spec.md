@@ -45,7 +45,7 @@
 - **THEN** 页眉有链接「账号」，地址是 https://curryxu.com/account
 
 ### Requirement: 登录状态的答复不保存不回传
-博客 MUST 只把答复留在打开着的页面里，MUST NOT 把答复或由它得出的值写进 Cookie、浏览器存储或地址，MUST NOT 发给博客服务器或任何第三方。
+博客 MUST 只把答复留在打开着的页面里（读者自己点的语言另按 site-language 记到账号），MUST NOT 把答复或由它得出的值写进 Cookie、浏览器存储或地址，MUST NOT 发给博客服务器或任何第三方。
 
 #### Scenario: 已登录读者看一圈之后
 - **GIVEN** 读者已登录，账号语言是 en，没点过语言按钮
