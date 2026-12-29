@@ -20,6 +20,8 @@ export default defineConfig({
 
   use: {
     baseURL: `http://localhost:${WEB_PORT}`,
+    // The interface follows the browser's language; the specs read the Chinese one.
+    locale: 'zh-CN',
   },
 
   // projects is an array so downstream changes can append more (D15).

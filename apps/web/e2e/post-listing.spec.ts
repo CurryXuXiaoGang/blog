@@ -208,6 +208,78 @@ test('首页的浏览器标签标题 / 其他页面不变', async ({ page, conte
   }
 })
 
+test.describe('首页的浏览器标签标题 / 英文界面', () => {
+  test.use({ locale: 'en-US' })
+
+  const EN_TAB = 'Blog · curryxu'
+  const toChinese = (page: Page) => page.getByRole('button', { name: '中文', exact: true })
+  const toEnglish = (page: Page) => page.getByRole('button', { name: 'English', exact: true })
+
+  test('首页与分页的标签随语言按钮换', async ({ page }) => {
+    seedPosts(numbered(11))
+    for (const path of ['/', '/?page=2']) {
+      await page.goto(path)
+      await expect(page, path).toHaveTitle(EN_TAB)
+      await page.waitForLoadState('networkidle')
+      await toChinese(page).click()
+      await expect(page, path).toHaveTitle(HOME_TAB)
+      await toEnglish(page).click()
+      await expect(page, path).toHaveTitle(EN_TAB)
+    }
+  })
+
+  test('不换页面回到首页后标签仍随语言按钮换', async ({ page }) => {
+    seedPosts(THREE.slice(0, 1))
+    await page.goto('/posts/first/')
+    await page.waitForLoadState('networkidle')
+    // Gone after a full page load.
+    await page.evaluate(() => Object.assign(window, { sameDocument: true }))
+    const home = (name: string) => page.getByRole('banner').getByRole('link', { name, exact: true })
+
+    await home('Blog').click()
+    await expect(page).toHaveURL('/')
+    await expect(page).toHaveTitle(EN_TAB)
+    await toChinese(page).click()
+    await expect(page).toHaveTitle(HOME_TAB)
+
+    // Home to home: Next writes the title again.
+    await home('博客').click()
+    await page.waitForLoadState('networkidle')
+    await expect(page).toHaveTitle(HOME_TAB)
+    await toEnglish(page).click()
+    await expect(page).toHaveTitle(EN_TAB)
+
+    // Back and forward show pages Next has kept, drawn in the earlier language.
+    await page.goBack()
+    await expect(page).toHaveURL('/posts/first/')
+    await toChinese(page).click()
+    await page.goForward()
+    await expect(page).toHaveURL('/')
+    await page.waitForLoadState('networkidle')
+    await expect(page).toHaveTitle(HOME_TAB)
+    expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true)
+  })
+
+  test('打不开的分页地址仍是站点默认标题', async ({ page }) => {
+    seedPosts(numbered(11))
+    await page.goto('/?page=999')
+    await expect(page).toHaveTitle('curryxu')
+    await page.waitForLoadState('networkidle')
+    await toChinese(page).click()
+    await expect(page).toHaveTitle('curryxu')
+  })
+})
+
+test('搜索引擎看到的语言 / 地址不随语言变化', async ({ page }) => {
+  seedPosts(numbered(11))
+  await page.goto('/?page=2')
+  await page.waitForLoadState('networkidle')
+  await page.getByRole('button', { name: 'English', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 2, name: 'Latest posts' })).toBeVisible()
+  await expect(page).toHaveURL('/?page=2')
+  await expect(page.locator('link[hreflang]')).toHaveCount(0)
+})
+
 // ─── 首页版式 ──────────────────────────────────────────────────────────────────
 
 const siteNameX = async (page: Page) => (await box(page.getByRole('link', { name: 'curryxu' }))).x
@@ -409,11 +481,9 @@ for (const scheme of SCHEMES) {
   test(`链接可辨识 / 列表标题键盘聚焦时出现下划线 — ${scheme}`, async ({ page }) => {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
-    // Skip link and the header links come first.
-    for (let i = 0; i < 8; i++) {
-      await page.keyboard.press('Tab')
-      if (await link.evaluate((el) => el === document.activeElement)) break
-    }
+    // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
+    // 7 账号, 8 English, 9 the post title.
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)

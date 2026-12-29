@@ -1,8 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
 import { useId, type RefObject } from 'react'
+import { htmlLang } from '@/lib/i18n/lang'
+import { useI18n } from '@/lib/i18n/LanguageProvider'
 import { NAV, type NavItem } from './nav'
 import styles from './SiteHeader.module.css'
 import { useDisclosure } from './useDisclosure'
@@ -16,14 +17,11 @@ const LINKS = NAV.filter((item) => item.kind === 'link')
 const GROUPS = NAV.filter((item) => item.kind === 'group')
 
 export default function SiteNav() {
-  // Why the key: the header stays mounted across pages; a page change starts it closed again.
-  return <Nav key={usePathname()} />
-}
+  const { t } = useI18n()
 
-function Nav() {
   return (
     <>
-      <nav aria-label="主导航" className={styles.nav}>
+      <nav aria-label={t('mainNav')} className={styles.nav}>
         <ul className={styles.navList}>
           {NAV.map((item) =>
             item.kind === 'group' ? (
@@ -36,27 +34,49 @@ function Nav() {
           )}
         </ul>
       </nav>
+      <LanguageButton />
       <MobileMenu />
     </>
   )
 }
 
+/** Named after the other language, which it switches to. The writing pages have none. */
+function LanguageButton() {
+  const { lang, fixed, t, setLang } = useI18n()
+  if (fixed) return null
+  const other = lang === 'zh' ? 'en' : 'zh'
+
+  return (
+    <button
+      type="button"
+      // Why tap-target: the rounded ends alone would cut into the 44×44 tap area.
+      className={`${styles.language} tap-target`}
+      lang={htmlLang(other)}
+      onClick={() => setLang(other)}
+    >
+      {t('otherLanguage')}
+    </button>
+  )
+}
+
 function NavLink(props: { item: LinkItem; className: string; onClick?: () => void }) {
   const { item, ...rest } = props
+  const { t } = useI18n()
   // 「博客」 is this site: no full page load.
   return item.href === '/' ? (
     <Link href={item.href} {...rest}>
-      {item.label}
+      {t(item.label)}
     </Link>
   ) : (
     <a href={item.href} {...rest}>
-      {item.label}
+      {t(item.label)}
     </a>
   )
 }
 
 /** Below 768px: every entry behind one button, the groups after the links. */
 function MobileMenu() {
+  const { t } = useI18n()
   const { open, toggle, close, buttonRef, panelRef } = useDisclosure()
   const sheetId = useId()
 
@@ -67,14 +87,20 @@ function MobileMenu() {
         type="button"
         // Why tap-target: the rounded corners alone would cut into the 44×44 tap area.
         className={`${styles.menuButton} tap-target`}
-        aria-label="菜单"
+        aria-label={t('menu')}
         aria-expanded={open}
         aria-controls={sheetId}
         onClick={toggle}
       >
         <span className={styles.menuIcon} aria-hidden="true" />
       </button>
-      <nav id={sheetId} ref={panelRef} aria-label="主导航" className={styles.sheet} hidden={!open}>
+      <nav
+        id={sheetId}
+        ref={panelRef}
+        aria-label={t('mainNav')}
+        className={styles.sheet}
+        hidden={!open}
+      >
         <ul className={styles.sheetList}>
           {LINKS.map((item) => (
             <li key={item.label}>
@@ -91,18 +117,19 @@ function MobileMenu() {
 }
 
 function MenuGroup({ group, onPick }: { group: Group; onPick: () => void }) {
+  const { t } = useI18n()
   const titleId = useId()
 
   return (
     <li>
       <p id={titleId} className={styles.groupTitle}>
-        {group.label}
+        {t(group.label)}
       </p>
       <ul aria-labelledby={titleId} className={styles.sheetList}>
         {group.items.map((item) => (
           <li key={item.href}>
             <a href={item.href} className={styles.sheetLink} onClick={onPick}>
-              {item.label}
+              {t(item.label)}
             </a>
           </li>
         ))}
@@ -112,6 +139,7 @@ function MenuGroup({ group, onPick }: { group: Group; onPick: () => void }) {
 }
 
 function DropdownGroup({ group }: { group: Group }) {
+  const { t } = useI18n()
   const { open, toggle, close, buttonRef, panelRef } = useDisclosure()
   const panelId = useId()
 
@@ -125,7 +153,7 @@ function DropdownGroup({ group }: { group: Group }) {
         aria-controls={panelId}
         onClick={toggle}
       >
-        {group.label}
+        {t(group.label)}
         <span className={styles.chevron} aria-hidden="true" />
       </button>
       <ul
@@ -137,8 +165,8 @@ function DropdownGroup({ group }: { group: Group }) {
         {group.items.map((item) => (
           <li key={item.href}>
             <a href={item.href} className={styles.dropdownLink} onClick={close}>
-              <span className={styles.itemLabel}>{item.label}</span>
-              <span className={styles.itemDescription}>{item.description}</span>
+              <span className={styles.itemLabel}>{t(item.label)}</span>
+              <span className={styles.itemDescription}>{t(item.description)}</span>
             </a>
           </li>
         ))}

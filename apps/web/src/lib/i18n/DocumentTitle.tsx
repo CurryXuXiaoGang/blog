@@ -1,0 +1,26 @@
+'use client'
+
+import { useLayoutEffect } from 'react'
+import { useI18n } from './LanguageProvider'
+import type { MessageKey } from './messages'
+
+/**
+ * The tab title follows the language the page is using. generateMetadata answers in the language
+ * of the cookie, and its title lands after a change of page — an old prefetched copy, or another
+ * tab having changed the cookie — so it is put back whenever it does.
+ */
+export function DocumentTitle({ k }: { k: MessageKey }) {
+  const title = useI18n().t(k)
+  // A layout effect: it stops watching in the same commit that leaves the page, before the next
+  // page's title could be taken for a stale one.
+  useLayoutEffect(() => {
+    const keep = () => {
+      if (document.title !== title) document.title = title
+    }
+    keep()
+    const watcher = new MutationObserver(keep)
+    watcher.observe(document.head, { childList: true, characterData: true, subtree: true })
+    return () => watcher.disconnect()
+  }, [title])
+  return null
+}

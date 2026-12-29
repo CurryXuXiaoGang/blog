@@ -101,6 +101,15 @@ describe('SiteNav「下载」下拉', () => {
     )
     expectClosed()
   })
+
+  it('换页后焦点留在刚点过的「博客」上', () => {
+    const { rerender } = render(<SiteNav />)
+    const blog = screen.getByRole('link', { name: '博客' })
+    blog.focus()
+    pathname = '/posts/a/'
+    rerender(<SiteNav />)
+    expect(blog).toHaveFocus()
+  })
 })
 
 const menuButton = () => screen.getByRole('button', { name: '菜单' })
@@ -113,7 +122,7 @@ function expectMenuClosed() {
 
 async function renderMenu() {
   const user = userEvent.setup()
-  render(
+  const view = render(
     <>
       <SiteNav />
       <p>正文</p>
@@ -121,7 +130,7 @@ async function renderMenu() {
   )
   await user.click(menuButton())
   expect(menuButton()).toHaveAttribute('aria-expanded', 'true')
-  return { user }
+  return { user, ...view }
 }
 
 describe('SiteNav 手机菜单', () => {
@@ -182,6 +191,13 @@ describe('SiteNav 手机菜单', () => {
   it.each([0, 1, 2, 3, 4])('点菜单里第 %i 个链接后收起', async (index) => {
     const { user } = await renderMenu()
     await user.click(within(sheet()).getAllByRole('link')[index])
+    expectMenuClosed()
+  })
+
+  it('换页后收起', async () => {
+    const { rerender } = await renderMenu()
+    pathname = '/posts/a/'
+    rerender(<SiteNav />)
     expectMenuClosed()
   })
 })
