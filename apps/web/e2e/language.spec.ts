@@ -1,10 +1,14 @@
 /**
  * e2e tests for the interface language (site-language).
  */
-import { test, expect, type Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { get } from 'node:http'
+import { join } from 'node:path'
 import { signIn } from './auth'
-import { clearPosts, seedPosts } from './seed'
+import { clearPosts, seedPosts, type SeedPost } from './seed'
+import { expectNoOverlap, expectTapTarget } from './tap'
 
 const languageButton = (page: Page, name: 'English' | '中文') =>
   page.getByRole('banner').getByRole('button', { name, exact: true })
@@ -263,5 +267,103 @@ test.describe('首屏与浏览器一致', () => {
       else await expect(page.getByRole('textbox', { name: '标题' })).toBeVisible()
       expect(errors).toEqual([])
     })
+  }
+})
+
+/** Eleven posts, so the list has a second page; the sample article has a post on either side. */
+const NARROW_POSTS: SeedPost[] = Array.from({ length: 11 }, (_, i) => {
+  const post = {
+    slug: `post-${i + 1}`,
+    title: `示例：${'ASampleTitleWithoutAnySpaces'.repeat(3)} ${i + 1}`,
+    publishedAt: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(),
+  }
+  return i === 9
+    ? { ...post, body: readFileSync(join(import.meta.dirname, 'sample-post.md'), 'utf-8') }
+    : post
+})
+const ARTICLE = '/posts/post-10/'
+
+async function expectNoHorizontalScroll(page: Page, path: string): Promise<void> {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }))
+  expect.soft(scrollWidth, `${path} 出现横向滚动`).toBeLessThanOrEqual(clientWidth)
+}
+
+async function expectApart(controls: Locator[]): Promise<void> {
+  for (const [index, first] of controls.entries()) {
+    for (const second of controls.slice(index + 1)) await expectNoOverlap(first, second)
+  }
+}
+
+test.describe('英文界面的窄屏与点击范围', () => {
+  test.use({ locale: 'en-US' })
+
+  test.beforeEach(() => {
+    clearPosts()
+    seedPosts(NARROW_POSTS)
+  })
+
+  test('英文界面的窄屏与点击范围 / 320px 的英文页面', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    // With each page, the texts of its page links and page number.
+    for (const [path, heading, pageItems] of [
+      ['/', 'Blog', ['Page 1', 'Next']],
+      ['/?page=2', 'Blog', ['Previous', 'Page 2']],
+      [ARTICLE, NARROW_POSTS[9].title, []],
+      ['/no-such-page', 'Page not found', []],
+    ] as const) {
+      await page.goto(path, { waitUntil: 'networkidle' })
+      await expect(page.locator('h1')).toHaveText(heading)
+      await expect(page.locator('html')).toHaveCSS('font-size', '16px')
+      await expectNoHorizontalScroll(page, path)
+
+      const header = page.getByRole('banner')
+      const language = languageButton(page, '中文')
+      await expectTapTarget(page, language)
+      await expectApart([
+        header.getByRole('link', { name: 'curryxu' }),
+        language,
+        header.getByRole('button', { name: 'Menu', exact: true }),
+      ])
+
+      const items = page.getByRole('navigation', { name: 'Pagination' }).locator(':scope > *')
+      await expect(items).toHaveText([...pageItems])
+      await expectApart(await items.all())
+    }
+  })
+
+  for (const { width, fontSize } of [
+    { width: 320, fontSize: '32px' },
+    { width: 1280, fontSize: '16px' },
+  ]) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      const name = `放大字号与无障碍 — ${width}px、根字号 ${fontSize}、${colorScheme}`
+      test(`英文界面的窄屏与点击范围 / ${name}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 })
+        await page.emulateMedia({ colorScheme })
+        for (const [path, heading] of [
+          ['/', 'Blog'],
+          [ARTICLE, NARROW_POSTS[9].title],
+        ]) {
+          await page.goto(path, { waitUntil: 'networkidle' })
+          await expect(page.locator('h1')).toHaveText(heading)
+          await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+          await page.addStyleTag({ content: `html { font-size: ${fontSize}; }` })
+          await expect(page.locator('html')).toHaveCSS('font-size', fontSize)
+
+          await expectNoHorizontalScroll(page, path)
+          const { violations } = await new AxeBuilder({ page }).analyze()
+          const bad = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+          expect
+            .soft(
+              bad.map((v) => v.id),
+              path,
+            )
+            .toEqual([])
+        }
+      })
+    }
   }
 })
