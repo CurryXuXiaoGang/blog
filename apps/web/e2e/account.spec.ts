@@ -419,16 +419,27 @@ for (const [name, handle] of [
 
     await expect(signInLink(page)).toBeVisible()
     await expect(accountLink(page)).toHaveCount(0)
-    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
     // Why a pause: an error or a change of language would come after the answer, and nothing on
     // screen says when the page has handled it.
     await page.waitForTimeout(500)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
     await expectNoAlert(page)
     expect(shown).toEqual([])
     expect(await record(context)).toBeUndefined()
     expect(asked, '问的是被替换掉的地址').toBeGreaterThan(0)
   })
 }
+
+// The control for the made-up bodies above: one that says the reader is signed in changes the
+// entry, so the page does read what the browser is given in place of an answer.
+test('查到登录状态之前与查不到时 / 替身的正文读得到（登录入口对照）', async ({ page, context }) => {
+  await context.route(ASK, answerWith('{"signedIn":true,"language":null}'))
+
+  await page.goto('/')
+
+  await expect(accountLink(page)).toBeVisible()
+  await expect(signInLink(page)).toHaveCount(0)
+})
 
 test('查到登录状态之前与查不到时 / 登录服务返回 503 时照常阅读', async ({ page, context }) => {
   await signIn(context, 'author', { session: 'down' })
