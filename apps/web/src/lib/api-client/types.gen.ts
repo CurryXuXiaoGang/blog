@@ -527,6 +527,56 @@ export type UploadAdminMediaResponses = {
 
 export type UploadAdminMediaResponse = UploadAdminMediaResponses[keyof UploadAdminMediaResponses];
 
+export type ReadAdminMediaData = {
+    body?: never;
+    path: {
+        /**
+         * Media Id
+         */
+        media_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/media/{media_id}/content';
+};
+
+export type ReadAdminMediaErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadAdminMediaError = ReadAdminMediaErrors[keyof ReadAdminMediaErrors];
+
+export type ReadAdminMediaResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type ReadAdminMediaResponse = ReadAdminMediaResponses[keyof ReadAdminMediaResponses];
+
 export type ListAdminPostsData = {
     body?: never;
     path?: never;
@@ -949,6 +999,40 @@ export type UnpublishAdminPostResponses = {
 };
 
 export type UnpublishAdminPostResponse = UnpublishAdminPostResponses[keyof UnpublishAdminPostResponses];
+
+export type ReadMediaData = {
+    body?: never;
+    path: {
+        /**
+         * Name
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/v1/media/{name}';
+};
+
+export type ReadMediaErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadMediaError = ReadMediaErrors[keyof ReadMediaErrors];
+
+export type ReadMediaResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type ReadMediaResponse = ReadMediaResponses[keyof ReadMediaResponses];
 
 export type ListPostsData = {
     body?: never;

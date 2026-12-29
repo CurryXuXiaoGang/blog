@@ -16,10 +16,14 @@ from app.core.db.session import create_session_factory, dispose_session_factory
 from app.core.logging import setup_logging
 from app.core.openapi import install_custom_openapi, operation_id
 from app.core.problem import install_error_handlers
+from app.core.quota import DailyByteCounter
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
 logger = logging.getLogger(__name__)
+
+# what readers may be sent of images in a day (design D12)
+_DAILY_IMAGE_TRAFFIC_BYTES = 3 * 1024**3
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -56,6 +60,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = _settings
     app.state.storage = storage_from_settings(_settings)
     app.state.clock = lambda: datetime.now(UTC)
+    app.state.reader_traffic = DailyByteCounter(_DAILY_IMAGE_TRAFFIC_BYTES)
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)

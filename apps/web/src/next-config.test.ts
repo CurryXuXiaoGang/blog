@@ -47,6 +47,7 @@ describe('博客后端经站点域名访问', () => {
   const rules = (origin: string) => [
     { source: '/api/v1/:path*', destination: `${origin}/api/v1/:path*` },
     { source: '/api/readyz', destination: `${origin}/readyz` },
+    { source: '/media/:name', destination: `${origin}/api/v1/media/:name` },
   ]
 
   it('博客后端经站点域名访问__缺省转给任务内的后端', async () => {

@@ -22,13 +22,15 @@ const nextConfig: NextConfig = {
   // violate the strict NextConfig type.
   ...(process.env['NEXT_OUTPUT'] === 'standalone' ? { output: 'standalone' } : {}),
 
-  // 接口请求转给任务内的后端；只列这两条，后端的其他地址不经站点暴露。
+  // 接口与图片请求转给任务内的后端；只列这三条，后端的其他地址不经站点暴露。
   // next build / next dev 启动时读取 API_INTERNAL_URL。
   async rewrites() {
     const api = process.env['API_INTERNAL_URL'] ?? 'http://127.0.0.1:8000'
     return [
       { source: '/api/v1/:path*', destination: `${api}/api/v1/:path*` },
       { source: '/api/readyz', destination: `${api}/readyz` },
+      // the address posts keep in their text (design D2)
+      { source: '/media/:name', destination: `${api}/api/v1/media/:name` },
     ]
   },
 

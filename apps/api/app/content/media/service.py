@@ -1,21 +1,29 @@
-"""Keeping uploaded images, within the author's limits (design D8, D12)."""
+"""Keeping uploaded images and serving them, within the limits (design D3, D8, D12)."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
+import re
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
+from http import HTTPStatus
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.media import repositories
 from app.content.media.models import Media
 from app.content.media.schemas import AdminMedia, MediaUsage
-from app.core.errors import ConflictError, PayloadTooLargeError, TooManyRequestsError
+from app.core.errors import (
+    ConflictError,
+    NotFoundError,
+    PayloadTooLargeError,
+    ServiceUnavailableError,
+    TooManyRequestsError,
+)
 from app.core.images import clean_image
-from app.core.quota import lock_quota
+from app.core.quota import DailyByteCounter, day_start, lock_quota, seconds_to_next_day
 from app.core.storage import ObjectStorage
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -23,9 +31,15 @@ TOTAL_LIMIT_BYTES = 2 * 1024**3
 DAILY_LIMIT = 50
 # how long a deleted image can be restored, and so still takes up room
 RECOVERY = timedelta(days=30)
-# the author's day
-_ZONE = ZoneInfo("Asia/Shanghai")
 _CONTENT_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
+# the relative address only: preceded by part of a host or of a longer path, it is someone else's
+_LOCAL_IMAGE = re.compile(
+    r"(?<![A-Za-z0-9._-])/media/([0-9a-f]{32})-[0-9]+x[0-9]+\.(?:jpg|png|webp|gif)"
+)
+# the name in a public address, as far as the id in it; the rest is compared with the stored image
+_PUBLIC_NAME = re.compile(r"([0-9a-f]{32})-")
+
+logger = logging.getLogger(__name__)
 
 
 def media_url(media: Media) -> str:
@@ -41,8 +55,22 @@ def size_text(size: int) -> str:
     return f"{hundredths // 100}.{hundredths % 100:02d} GB"
 
 
-def _day_start(now: datetime) -> datetime:
-    return now.astimezone(_ZONE).replace(hour=0, minute=0, second=0, microsecond=0)
+def local_media_ids(body: str) -> set[uuid.UUID]:
+    """The images of this site that a post's text refers to, code included (design D3)."""
+    return {uuid.UUID(found) for found in _LOCAL_IMAGE.findall(body)}
+
+
+def _not_found(headers: dict[str, str] | None = None) -> NotFoundError:
+    return NotFoundError("图片不存在", headers=headers, extra={"code": "not_found"})
+
+
+def _public_not_found() -> NotFoundError:
+    """One answer for every reason, so that a draft's image cannot be told from no image."""
+    return _not_found({"Cache-Control": "no-store"})
+
+
+def _key(media: Media) -> str:
+    return f"media/{media.id.hex}.{media.ext}"
 
 
 class MediaService:
@@ -66,10 +94,9 @@ class MediaService:
 
         usage = await self._usage(now)
         if usage.today_count >= DAILY_LIMIT:
-            midnight = _day_start(now) + timedelta(days=1)
             raise TooManyRequestsError(
                 f"今天已传满 {DAILY_LIMIT} 张，明天 00:00 后恢复",
-                int((midnight - now).total_seconds()),
+                seconds_to_next_day(now),
             )
         image = await asyncio.to_thread(clean_image, data)
         size = len(image.data)
@@ -83,9 +110,6 @@ class MediaService:
                 extra={"code": "storage_full"},
             )
 
-        await self._storage.put(
-            f"media/{media_id.hex}.{image.ext}", image.data, _CONTENT_TYPES[image.ext]
-        )
         media = Media(
             id=media_id,
             ext=image.ext,
@@ -96,11 +120,53 @@ class MediaService:
             created_at=now,
             updated_at=now,
         )
+        await self._storage.put(_key(media), image.data, _CONTENT_TYPES[image.ext])
         self._session.add(media)
         await self._session.commit()
         usage.total_bytes += size
         usage.today_count += 1
         return self._view(media, usage), True
+
+    async def find_public(self, name: str) -> Media:
+        """The image at /media/`name`, if readers may see it; reads no bytes."""
+        matched = _PUBLIC_NAME.match(name)
+        media = matched and await repositories.find_public(self._session, uuid.UUID(matched[1]))
+        if not media or media_url(media) != f"/media/{name}":
+            raise _public_not_found()
+        return media
+
+    async def read_public(self, media: Media, traffic: DailyByteCounter) -> tuple[bytes, str]:
+        """The bytes and type of an image found by `find_public`, within the day's traffic."""
+        data = await self._read(media)
+        if data is None:
+            raise _public_not_found()
+        now = self._clock()
+        if not traffic.allow(len(data), now):
+            wait = seconds_to_next_day(now)
+            raise ServiceUnavailableError(
+                HTTPStatus.SERVICE_UNAVAILABLE.phrase,
+                headers={"Retry-After": str(wait)},
+                extra={"retryAfterSeconds": wait},
+            )
+        return data, _CONTENT_TYPES[media.ext]
+
+    async def read_for_author(self, media_id: uuid.UUID) -> tuple[bytes, str]:
+        """Any image that is not deleted, published or not."""
+        media = await repositories.find(self._session, media_id)
+        if media is None or media.deleted_at:
+            raise _not_found()
+        data = await self._read(media)
+        if data is None:
+            raise _not_found()
+        return data, _CONTENT_TYPES[media.ext]
+
+    async def _read(self, media: Media) -> bytes | None:
+        # the connection goes back first: a slow read must not keep one from the pages
+        await self._session.close()
+        data = await self._storage.get(_key(media))
+        if data is None:
+            logger.error("image object missing: %s", _key(media))
+        return data
 
     async def _usage(self, now: datetime) -> MediaUsage:
         return MediaUsage(
@@ -108,7 +174,7 @@ class MediaService:
                 self._session, deleted_after=now - RECOVERY
             ),
             total_limit_bytes=TOTAL_LIMIT_BYTES,
-            today_count=await repositories.count_created_since(self._session, _day_start(now)),
+            today_count=await repositories.count_created_since(self._session, day_start(now)),
             daily_limit=DAILY_LIMIT,
         )
 

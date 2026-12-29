@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadyzData, ReadyzResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses, UploadAdminMediaData, UploadAdminMediaErrors, UploadAdminMediaResponses } from './types.gen';
+import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadAdminMediaData, ReadAdminMediaErrors, ReadAdminMediaResponses, ReadMediaData, ReadMediaErrors, ReadMediaResponses, ReadyzData, ReadyzResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses, UploadAdminMediaData, UploadAdminMediaErrors, UploadAdminMediaResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -30,6 +30,11 @@ export const uploadAdminMedia = <ThrowOnError extends boolean = false>(options: 
         ...options.headers
     }
 });
+
+/**
+ * Read Admin Media
+ */
+export const readAdminMedia = <ThrowOnError extends boolean = false>(options: Options<ReadAdminMediaData, ThrowOnError>): RequestResult<ReadAdminMediaResponses, ReadAdminMediaErrors, ThrowOnError> => (options.client ?? client).get<ReadAdminMediaResponses, ReadAdminMediaErrors, ThrowOnError>({ url: '/api/v1/admin/media/{media_id}/content', ...options });
 
 /**
  * List Admin Posts
@@ -112,6 +117,11 @@ export const unpublishAdminPost = <ThrowOnError extends boolean = false>(options
         ...options.headers
     }
 });
+
+/**
+ * Read Media
+ */
+export const readMedia = <ThrowOnError extends boolean = false>(options: Options<ReadMediaData, ThrowOnError>): RequestResult<ReadMediaResponses, ReadMediaErrors, ThrowOnError> => (options.client ?? client).get<ReadMediaResponses, ReadMediaErrors, ThrowOnError>({ url: '/api/v1/media/{name}', ...options });
 
 /**
  * List Posts

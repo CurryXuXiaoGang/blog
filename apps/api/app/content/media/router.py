@@ -1,4 +1,7 @@
-"""Images in the authoring API. Every route here is the author's only (app.core.admin)."""
+"""Images: the authoring API, the author's only (app.core.admin), and the public address.
+
+The public route reads no cookie and sets none (design D4).
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.caching import is_cached
 from app.content.media.schemas import AdminMedia
 from app.content.media.service import MAX_FILE_BYTES, MediaService
 from app.core.admin import AuthorRoute, require_author
@@ -31,6 +35,13 @@ def _service(
 
 
 Service = Annotated[MediaService, Depends(_service)]
+
+public_media_router = APIRouter(prefix="/media")
+
+_IMAGE_CONTENT: dict[str, object] = {
+    content_type: {"schema": {"type": "string", "format": "binary"}}
+    for content_type in ("image/jpeg", "image/png", "image/webp", "image/gif")
+}
 
 
 async def _read_file(request: Request) -> bytes:
@@ -63,3 +74,40 @@ async def upload_admin_media(
     if not created:
         response.status_code = 200
     return media
+
+
+@media_router.get(
+    "/{media_id}/content",
+    response_class=Response,
+    responses={200: {"content": _IMAGE_CONTENT}, **problem_responses(404)},
+)
+async def read_admin_media(media_id: uuid.UUID, service: Service) -> Response:
+    data, content_type = await service.read_for_author(media_id)
+    return Response(
+        data,
+        media_type=content_type,
+        headers={
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@public_media_router.get(
+    "/{name}",
+    response_class=Response,
+    responses={
+        200: {"content": _IMAGE_CONTENT},
+        304: {"description": "Not Modified"},
+        **problem_responses(404, 503),
+    },
+)
+async def read_media(name: str, request: Request, service: Service) -> Response:
+    media = await service.find_public(name)
+    # the bytes under an id never change, so the id names them
+    etag = f'"{media.id.hex}"'
+    headers = {"ETag": etag, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+    if is_cached(request, etag):
+        return Response(status_code=304, headers=headers)
+    data, content_type = await service.read_public(media, request.app.state.reader_traffic)
+    return Response(data, media_type=content_type, headers=headers)

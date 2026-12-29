@@ -3,14 +3,31 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.media.models import Media
+from app.content.models import Post, PostStatus
 
 
 async def find(session: AsyncSession, media_id: uuid.UUID) -> Media | None:
     return await session.get(Media, media_id)
+
+
+async def find_public(session: AsyncSession, media_id: uuid.UUID) -> Media | None:
+    """The image, if it is not deleted and what readers see of some post refers to it."""
+    referred_to = exists().where(
+        Post.status == PostStatus.PUBLISHED,
+        Post.body_markdown.contains(f"/media/{media_id.hex}"),
+    )
+    statement = select(Media).where(Media.id == media_id, Media.deleted_at.is_(None), referred_to)
+    return (await session.execute(statement)).scalar_one_or_none()
+
+
+async def ids_in_use(session: AsyncSession, media_ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    """Those of `media_ids` that exist and are not deleted."""
+    statement = select(Media.id).where(Media.id.in_(media_ids), Media.deleted_at.is_(None))
+    return set((await session.execute(statement)).scalars())
 
 
 async def count_created_since(session: AsyncSession, since: datetime) -> int:
