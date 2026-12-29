@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 首页最新文章列表
-首页 MUST 含一级标题「curryxu」、一句简介、二级标题「最新文章」与已发布文章列表，阅读顺序依次为标题、简介、列表；列表按首次发布时间从新到旧。每项 MUST 含指向 /posts/slug/ 的标题链接（该项唯一的链接，样式按 site-shell「链接可辨识」的列表标题例外）、摘要、按 Asia/Shanghai 的发布日期（YYYY-MM-DD）与「约 N 分钟读完」。
+首页 MUST 含一级标题「博客」、一句简介、二级标题「最新文章」与已发布文章列表，阅读顺序依次为标题、简介、列表；列表按首次发布时间从新到旧。每项 MUST 含指向 /posts/slug/ 的标题链接（该项唯一的链接，样式按 site-shell「链接可辨识」的列表标题例外）、摘要、按 Asia/Shanghai 的发布日期（YYYY-MM-DD）与「约 N 分钟读完」。
 
 #### Scenario: 按发布时间倒序
 - **GIVEN** 有三篇已发布文章，发布时间为 12-12、12-20、12-27
@@ -45,7 +45,7 @@
 #### Scenario: 阅读顺序不随版式改变
 - **GIVEN** 视口宽 1280px
 - **WHEN** 按页面结构顺序读首页正文（读屏的顺序）
-- **THEN** 依次读到一级标题「curryxu」、简介、二级标题「最新文章」与文章项
+- **THEN** 依次读到一级标题「博客」、简介、二级标题「最新文章」与文章项
 
 ### Requirement: 首页分页
 首页 MUST 每页最多 10 篇，用链接「上一页」「下一页」与当前页码翻页，第 N 页地址为 /?page=N。page 不是正整数或超过总页数时 MUST 返回 404；没有文章时第 1 页不算超出。
@@ -71,7 +71,7 @@
 #### Scenario: 文章数据读不到
 - **GIVEN** 文章接口不可用
 - **WHEN** 读者打开首页
-- **THEN** 状态码 200，有标题「curryxu」与简介，列表卡片里有提示「文章暂时读不出来，请稍后重试」与指向 / 的「重试」链接
+- **THEN** 状态码 200，有标题「博客」与简介，列表卡片里有提示「文章暂时读不出来，请稍后重试」与指向 / 的「重试」链接
 
 ### Requirement: 公开文章列表接口
 GET /api/v1/posts MUST 匿名返回 items、page、pageSize、total；items 每项含 slug、title、summary、coverImageUrl、url、publishedAt、updatedAt、readingMinutes，按首次发布时间倒序。url 是文章页完整网址；本期 coverImageUrl 恒为 null。page 默认 1，page_size 默认 10、最大 50；参数不合法时 MUST 返回 400 的 application/problem+json。
@@ -145,3 +145,21 @@ GET /api/v1/posts MUST 匿名返回 items、page、pageSize、total；items 每�
 - **GIVEN** 分别为有文章与没有文章两种数据
 - **WHEN** 在浅色与深色下打开首页并运行自动化无障碍检查
 - **THEN** 每次都是 0 项 serious 或 critical
+
+### Requirement: 首页的浏览器标签标题
+博客首页（含分页）的浏览器标签标题 MUST 是「博客 · curryxu」；返回 404 的分页地址与其他找不到的页面一样，标签标题 MUST 是「curryxu」；其他页面的标签标题规则 MUST 保持不变。
+
+#### Scenario: 首页与分页
+- **GIVEN** 有 11 篇已发布文章
+- **WHEN** 读者分别打开 / 与 /?page=2
+- **THEN** 两页的标签标题都是「博客 · curryxu」
+
+#### Scenario: 打不开的分页地址
+- **GIVEN** 有 11 篇已发布文章
+- **WHEN** 读者分别打开 /?page=999、/?page=3、/?page=abc 与 /?page=0
+- **THEN** 响应状态都是 404，标签标题都是「curryxu」
+
+#### Scenario: 其他页面不变
+- **GIVEN** 有 1 篇标题为「甲」的已发布文章
+- **WHEN** 读者分别打开它的文章页、/no-such-page 与 /write
+- **THEN** 标签标题依次是「甲」「curryxu」「写作」
