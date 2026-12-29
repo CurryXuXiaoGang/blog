@@ -302,8 +302,10 @@ describe('上传图片', () => {
   ])('%i %s：带出接口的中文原因', async (status, code, extra) => {
     answer([() => problem(status, code, extra)])
 
+    // 当天张数用完时后面的也传不了
+    const stops = status === 429 ? { stops: true } : {}
     await expect(api.uploadImage(ID, blob)).resolves.toEqual(
-      failed({ kind: 'refused', message: extra.detail }),
+      failed({ kind: 'refused', message: extra.detail, ...stops }),
     )
   })
 

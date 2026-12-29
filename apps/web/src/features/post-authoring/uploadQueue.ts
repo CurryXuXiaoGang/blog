@@ -25,12 +25,23 @@ export type UploadItem = {
   /** 缩略图地址 */
   preview?: string
   failure?: AdminFailure
+  /** 轮到它传时语法不在正文里：回来了再传 */
+  deferred?: boolean
 }
+
+/** 拖进来时松手的位置，和当时的正文 */
+export type Place = { at: number; text: string }
+
+/** 这样的失败，后面排队的试了也一样 */
+export const stopsQueue = (failure: AdminFailure | undefined) =>
+  failure?.kind === 'login_required' || (failure?.kind === 'refused' && failure.stops === true)
 
 type Deps = {
   process(file: File): Promise<ProcessedImage>
   /** 插进正文；正文放不下时为 false。输入法组字时等它结束。 */
-  insert(url: string): Promise<boolean>
+  insert(url: string, place?: Place): Promise<boolean>
+  /** 正文里此刻还有没有这个地址 */
+  present(url: string): boolean
   upload(id: string, blob: Blob): Promise<AdminResult<AdminMedia>>
   newId(): string
   preview(blob: Blob): string
@@ -50,6 +61,8 @@ export function createUploadQueue(deps: Deps) {
   let items: UploadItem[] = []
   let count = 0
   let disposed = false
+  /** 让后面的都不必再试的那次失败 */
+  let blocked: AdminFailure | undefined
   let processing: Promise<unknown> = Promise.resolve()
   let uploading: Promise<unknown> = Promise.resolve()
 
@@ -64,11 +77,20 @@ export function createUploadQueue(deps: Deps) {
     emit()
   }
 
+  const fail = (id: string, failure: AdminFailure) =>
+    update(id, { status: 'failed', failure, message: reason(failure) })
+
+  /** 语法被去掉的那些：收起来，不算没传完 */
+  const hidden = ({ url }: UploadItem) => url !== undefined && !deps.present(url)
+
   function upload(id: string) {
     uploading = uploading
       .then(async () => {
-        const blob = find(id)?.blob
+        const item = find(id)
+        const blob = item?.blob
         if (disposed || !blob) return
+        if (hidden(item)) return update(id, { status: 'waiting', deferred: true })
+        if (blocked) return fail(id, blocked)
         update(id, { status: 'uploading' })
         const result = await deps.upload(id, blob)
         if (disposed) return
@@ -76,21 +98,26 @@ export function createUploadQueue(deps: Deps) {
           update(id, { status: 'done' })
           deps.onUsage(result.data.usage)
         } else {
-          const { failure } = result
-          update(id, { status: 'failed', failure, message: reason(failure) })
+          if (stopsQueue(result.failure)) blocked = result.failure
+          fail(id, result.failure)
         }
       })
       .catch(() => update(id, { status: 'failed', message: '服务器出了问题' }))
   }
 
-  async function prepare(id: string, file: File) {
+  function again(id: string) {
+    update(id, { status: 'waiting', message: undefined, failure: undefined })
+    upload(id)
+  }
+
+  async function prepare(id: string, file: File, place?: Place) {
     if (disposed) return
     update(id, { status: 'processing' })
     const image = await deps.process(file)
     if (disposed) return
     if (!image.ok) return update(id, { status: 'failed', message: image.message })
     const url = `/media/${id.replaceAll('-', '')}-${image.width}x${image.height}.${image.ext}`
-    const inserted = await deps.insert(url)
+    const inserted = await deps.insert(url, place)
     if (disposed) return
     if (!inserted) return update(id, { status: 'failed', message: '正文太长，插不进图片' })
     update(id, { status: 'waiting', url, blob: image.blob, preview: deps.preview(image.blob) })
@@ -99,13 +126,15 @@ export function createUploadQueue(deps: Deps) {
 
   return {
     /** 超过 10 张时一张也不收 */
-    add(files: File[]): boolean {
+    add(files: File[], place?: Place): boolean {
       if (files.length > AT_MOST) return false
+      // 作者又选了图：再试一次
+      blocked = undefined
       for (const file of files) {
         const id = deps.newId()
         items = [...items, { id, n: ++count, name: file.name, status: 'waiting' }]
         processing = processing
-          .then(() => prepare(id, file))
+          .then(() => prepare(id, file, place))
           // 意外出错的这一张按读不了处理，不留在「处理中」
           .catch(() => update(id, { status: 'failed', message: CANNOT_READ }))
       }
@@ -115,8 +144,20 @@ export function createUploadQueue(deps: Deps) {
     retry(id: string) {
       const item = find(id)
       if (item?.status !== 'failed' || !item.url) return
-      update(id, { status: 'waiting', message: undefined, failure: undefined })
-      upload(id)
+      blocked = undefined
+      again(id)
+    },
+    retryAll() {
+      blocked = undefined
+      for (const { id, status, url } of items) if (status === 'failed' && url) again(id)
+    },
+    /** 正文改过以后叫一次：语法回来了的、还没传过的接着传 */
+    sync() {
+      for (const item of items) {
+        if (!item.deferred || hidden(item)) continue
+        update(item.id, { deferred: false })
+        upload(item.id)
+      }
     },
     remove(id: string) {
       const preview = find(id)?.preview
@@ -126,7 +167,10 @@ export function createUploadQueue(deps: Deps) {
     },
     /** 还有没传完或上传失败的图片；处理这一步就没通过的不算 */
     pending(): boolean {
-      return items.some(({ status, url }) => status !== 'done' && (status !== 'failed' || !!url))
+      return items.some(
+        (item) =>
+          !hidden(item) && item.status !== 'done' && (item.status !== 'failed' || !!item.url),
+      )
     },
     dispose() {
       disposed = true

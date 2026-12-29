@@ -380,7 +380,7 @@ describe('上传进度与失败', () => {
     await open()
     await choose(file())
 
-    const link = within(list()).getByRole('link', { name: '去登录' })
+    const link = screen.getByRole('link', { name: '去登录' })
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener')
     expect(list()).toHaveTextContent('没传上去：需要登录。')
@@ -412,16 +412,6 @@ describe('填写描述文字', () => {
       expect.objectContaining({ bodyMarkdown: body().value }),
     )
   })
-
-  it('正文里手动删掉语法后不再给描述框', async () => {
-    await open()
-    await choose(file())
-
-    fireEvent.change(body(), { target: { value: '甲' } })
-
-    expect(screen.queryByRole('textbox', { name: '描述（看不见图片的人读到它）' })).toBeNull()
-    expect(list()).toHaveTextContent('已传好')
-  })
 })
 
 describe('上传上限', () => {
@@ -440,5 +430,246 @@ describe('上传上限', () => {
     await choose(file())
 
     expect(screen.getByText('图片已用 1.65 GB，上限 2 GB')).toBeInTheDocument()
+  })
+})
+
+const items = () => screen.queryByRole('list', { name: '插入的图片' })
+const paste = (files: File[], text: string) =>
+  fireEvent.paste(body(), { clipboardData: { files, getData: () => text } })
+const type = (value: string) => fireEvent.change(body(), { target: { value } })
+
+describe('位置：在标签和正文框之间', () => {
+  it('按钮和状态在「正文（Markdown）」标签后、正文框前', async () => {
+    await open()
+    await choose(file())
+    const label = screen.getByText('正文（Markdown）')
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+    for (const each of [button('插入图片'), list()]) {
+      expect(follows(label, each)).toBe(true)
+      expect(follows(each, body())).toBe(true)
+    }
+  })
+})
+
+describe('插在哪里', () => {
+  it('打开以后没点过正文：插在末尾', async () => {
+    await open({ bodyMarkdown: '甲\n乙' })
+    body().setSelectionRange(0, 0)
+
+    await choose(file())
+
+    expect(body().value).toMatch(/^甲\n乙\n!\[\]/)
+  })
+
+  it('写过又离开：插在上次光标处', async () => {
+    await open({ bodyMarkdown: '甲\n乙' })
+    act(() => body().focus())
+    body().setSelectionRange(1, 1)
+    act(() => body().blur())
+
+    await choose(file())
+
+    expect(body().value).toMatch(/^甲\n!\[\].*\n乙$/)
+  })
+
+  const drop = async (files: File[]) => {
+    fireEvent.drop(body(), { dataTransfer: { files }, clientX: 5, clientY: 5 })
+    await pass()
+  }
+  const pointAt = (offset: number) => {
+    document.caretPositionFromPoint = () =>
+      ({ offsetNode: body(), offset }) as unknown as CaretPosition
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'caretPositionFromPoint')
+  })
+
+  it('浏览器说得出落点：插在落点，几张依次排下去，光标不动', async () => {
+    await open({ bodyMarkdown: '甲\n乙' })
+    body().setSelectionRange(3, 3)
+    act(() => body().focus())
+    pointAt(1)
+
+    await drop([file(), file('b.jpg')])
+
+    expect(body().value.split('\n')).toEqual([
+      '甲',
+      expect.stringMatching(URL_OF),
+      expect.stringMatching(URL_OF),
+      '乙',
+    ])
+    expect(body().selectionStart).toBe(body().value.length)
+  })
+
+  it('处理期间在落点前面打了字：落点跟着挪', async () => {
+    let finish!: (image: ProcessedImage) => void
+    processImage.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    await open({ bodyMarkdown: '甲\n乙' })
+    pointAt(1)
+    await drop([file()])
+
+    type('前前甲\n乙')
+    finish(good)
+    await pass()
+
+    expect(body().value).toMatch(/^前前甲\n!\[\].*\n乙$/)
+  })
+
+  it('浏览器说不出落点：插在光标处', async () => {
+    await open({ bodyMarkdown: '甲\n乙' })
+    act(() => body().focus())
+    body().setSelectionRange(1, 1)
+
+    await drop([file()])
+
+    expect(body().value).toMatch(/^甲\n!\[\].*\n乙$/)
+  })
+})
+
+describe('剪贴板', () => {
+  it('有真正的文字：只贴文字', async () => {
+    await open()
+
+    const allowed = paste([file()], '一段文字')
+    await pass()
+
+    expect(allowed).toBe(true)
+    expect(processImage).not.toHaveBeenCalled()
+  })
+
+  it.each(['a.jpg', 'a.jpg\r\nb.jpg', 'a.jpg\n'])('文字只是文件名 %j：只插图片', async (text) => {
+    await open()
+
+    const allowed = paste([file(), file('b.jpg')], text)
+    await pass()
+
+    expect(allowed).toBe(false)
+    expect(processImage).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('语法没了又回来', () => {
+  it('收起、不提示离开；回来了重新显示和「重试」，图片数据还在', async () => {
+    api.uploadImage.mockResolvedValueOnce(failed({ kind: 'network' }))
+    await open()
+    await choose(file())
+    const written = body().value
+
+    type('乙')
+    expect(items()).toBeNull()
+    expect(asksBeforeLeaving()).toBe(true) // 正文还没存上
+    await pass(3000)
+    expect(asksBeforeLeaving()).toBe(false)
+
+    type(written)
+    await pass(3000)
+    expect(list()).toHaveTextContent('没传上去')
+    expect(asksBeforeLeaving()).toBe(true)
+
+    click('重试')
+    await pass()
+    expect(api.uploadImage.mock.calls[1]![1]).toBe(good.ok && good.blob)
+  })
+
+  it('还没传的：轮到时语法不在就跳过，回来了再传', async () => {
+    let finish!: (value: unknown) => void
+    api.uploadImage.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    await open()
+    await choose(file(), file('b.jpg'))
+    const written = body().value
+
+    type(written.split('\n').slice(0, 2).join('\n'))
+    finish(stored())
+    await pass(3000)
+    expect(api.uploadImage).toHaveBeenCalledOnce()
+    expect(within(list()).getAllByRole('listitem')).toHaveLength(1)
+    expect(asksBeforeLeaving()).toBe(false)
+
+    type(written)
+    await pass(3000)
+    expect(api.uploadImage).toHaveBeenCalledTimes(2)
+    expect(within(list()).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  it('「从正文删掉」删掉每一处；另一处版本把语法带回来时这一条又出现', async () => {
+    api.uploadImage.mockResolvedValue(failed({ kind: 'network' }))
+    await open()
+    await choose(file())
+    const written = body().value
+    type(`${written}${written}`)
+
+    click('从正文删掉')
+
+    expect(body().value).not.toMatch(URL_OF)
+    expect(items()).toBeNull()
+    type(written)
+    expect(list()).toHaveTextContent('没传上去')
+  })
+})
+
+describe('确认框开着时', () => {
+  const published = {
+    status: 'published',
+    hasUnpublishedChanges: true,
+    publicSlug: 'my-post',
+    publishedAt: '2026-12-20T00:00:00Z',
+  } as const
+
+  it.each([
+    ['发布', '先不发布', {}],
+    ['下线', '先不下线', published],
+    ['放弃修改', '先不放弃', published],
+  ] as const)('%s：先不插，描述不可改，关掉后再插', async (name, cancel, over) => {
+    await open(over)
+    await choose(file())
+    let finish!: (image: ProcessedImage) => void
+    processImage.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    await choose(file('b.jpg'))
+    const before = body().value
+
+    click(name)
+    finish(good)
+    await pass()
+
+    expect(body()).toHaveValue(before)
+    expect(
+      screen.getByRole('textbox', { name: '描述（看不见图片的人读到它）', hidden: true }),
+    ).toHaveAttribute('readonly')
+
+    fireEvent.click(screen.getByRole('button', { name: cancel }))
+    await pass()
+    expect(body().value.match(new RegExp(URL_OF, 'g'))).toHaveLength(2)
+  })
+})
+
+describe('登录过期与当天张数用完', () => {
+  it.each<AdminFailure>([
+    { kind: 'login_required' },
+    { kind: 'refused', message: '今天已传满 50 张，明天 00:00 后恢复', stops: true },
+  ])('$kind：后面的不再尝试，说明只有一次，「全部重试」接着传', async (failure) => {
+    api.uploadImage.mockResolvedValueOnce(failed(failure))
+    await open()
+
+    await choose(file(), file('b.jpg'), file('c.jpg'))
+
+    expect(api.uploadImage).toHaveBeenCalledOnce()
+    expect(within(list()).getAllByRole('listitem')).toHaveLength(3)
+    expect(screen.queryAllByRole('link', { name: '去登录' })).toHaveLength(
+      failure.kind === 'login_required' ? 1 : 0,
+    )
+
+    click('全部重试')
+    await pass()
+    expect(api.uploadImage).toHaveBeenCalledTimes(4)
+    expect(screen.queryByRole('button', { name: '全部重试' })).toBeNull()
+  })
+
+  it('网络失败没有「全部重试」', async () => {
+    api.uploadImage.mockResolvedValue(failed({ kind: 'network' }))
+    await open()
+    await choose(file())
+    expect(screen.queryByRole('button', { name: '全部重试' })).toBeNull()
   })
 })

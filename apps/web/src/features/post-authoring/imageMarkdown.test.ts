@@ -2,7 +2,7 @@ import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { describe, expect, it, vi } from 'vitest'
-import { getAlt, insertImage, removeImage, replaceBody, setAlt } from './imageMarkdown'
+import { getAlt, insertImage, removeImage, replaceBody, setAlt, shifted } from './imageMarkdown'
 
 const URL = '/media/00000000000040008000000000000001-800x600.jpg'
 const OTHER = '/media/00000000000040008000000000000002-800x600.png'
@@ -140,5 +140,38 @@ describe('填写描述文字 / 手写的方括号与记号', () => {
 
     expect(imagesOf(tree)).toMatchObject([{ url: URL, alt: typed }])
     expect(getAlt(body, URL)).toBe(typed)
+  })
+})
+
+describe('在写作页插入图片 / 插在指定位置', () => {
+  it('不在光标处插入时，光标留在原处，返回下一张该插的位置', () => {
+    const input = textarea('甲\n乙', 0)
+
+    expect(insertImage(input, URL, 3)).toBe(true)
+
+    expect(input.value).toBe(`甲\n乙\n![](${URL})\n`)
+    expect(input.selectionStart).toBe(0)
+  })
+
+  it.each([
+    ['甲乙', '甲乙丙', 2, 2],
+    ['甲乙', '前甲乙', 2, 3],
+    ['前甲乙', '甲乙', 2, 1],
+    ['甲乙丙', '甲', 2, 1],
+  ])('%j 改成 %j 后，原来的位置 %i 移到 %i', (before, after, at, moved) => {
+    expect(shifted(before, after, at)).toBe(moved)
+  })
+})
+
+describe('同一张图有几处语法', () => {
+  const body = `![一](${URL})\n甲\n![二](${URL})\n![](${OTHER})`
+
+  it('描述框显示第一处的，改的时候每一处都改', () => {
+    expect(getAlt(body, URL)).toBe('一')
+    expect(setAlt(body, URL, '树')).toBe(`![树](${URL})\n甲\n![树](${URL})\n![](${OTHER})`)
+  })
+
+  it('从正文删掉删掉每一处', () => {
+    expect(removeImage(body, URL)).toBe(`甲\n![](${OTHER})`)
   })
 })

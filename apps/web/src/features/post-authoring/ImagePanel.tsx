@@ -7,10 +7,17 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import type { AdminApi } from '@/lib/admin-api'
 import type { MediaUsage } from '@/lib/api-client'
 import AuthNotice from './AuthNotice'
-import { getAlt, insertImage, removeImage, replaceBody, setAlt } from './imageMarkdown'
+import { getAlt, insertImage, removeImage, replaceBody, setAlt, shifted } from './imageMarkdown'
+import KeepInPlace from './KeepInPlace'
 import { ACCEPT, processImage } from './processImage'
 import { Notice } from './SaveStatus'
-import { createUploadQueue, type UploadItem, type UploadQueue } from './uploadQueue'
+import {
+  createUploadQueue,
+  stopsQueue,
+  type Place,
+  type UploadItem,
+  type UploadQueue,
+} from './uploadQueue'
 import { usageHints } from './usage'
 import { useWide } from './useWide'
 import styles from './write.module.css'
@@ -24,6 +31,8 @@ type Props = {
   /** 此刻的正文；比画面上的新时，先等画面跟上 */
   currentBody(): string
   readOnly: boolean
+  /** 发布、下线、放弃修改的确认框开着：先不改正文 */
+  held: boolean
   /** 离开页面前问它：还有没有没传完的图片 */
   pendingRef: RefObject<() => boolean>
   /** 描述框里输入法组字时不保存，和别的输入框一样 */
@@ -42,16 +51,32 @@ function useInsertion(props: Props) {
   const latest = useRef(props)
   const composing = useRef(false)
   /** 排着队等的插入；处理是一张接一张的，所以至多一个 */
-  const waiting = useRef<{ url: string; done(inserted: boolean): void } | null>(null)
+  const waiting = useRef<{ url: string; place?: Place; done(inserted: boolean): void } | null>(null)
+  /** 打开这一页以后正文框有没有得到过焦点；没有的话光标在哪里不算数 */
+  const focused = useRef(false)
 
   const flush = useRef(() => {
     const input = latest.current.inputRef.current
     const next = waiting.current
-    if (!next || !input || composing.current || latest.current.readOnly) return
+    const { readOnly, held } = latest.current
+    if (!next || !input || composing.current || readOnly || held) return
     // 输入框总是把换行读成 \n；只比较时归一，正文本身不改
     if (input.value !== latest.current.currentBody().replace(/\r\n?/g, '\n')) return
     waiting.current = null
-    next.done(insertImage(input, next.url))
+    const { url, place } = next
+    const at = place
+      ? shifted(place.text, input.value, place.at)
+      : focused.current
+        ? input.selectionEnd
+        : input.value.length
+    const length = input.value.length
+    const inserted = insertImage(input, url, at)
+    // 同一次拖进来的下一张接在它后面
+    if (inserted && place) {
+      place.at = at + input.value.length - length
+      place.text = input.value
+    }
+    next.done(inserted)
   })
 
   useEffect(() => {
@@ -71,11 +96,17 @@ function useInsertion(props: Props) {
       // 等这次组字的文字先进正文
       setTimeout(flush.current)
     }
+    const focus = () => {
+      focused.current = true
+    }
+    if (document.activeElement === input) focus()
+    input.addEventListener('focus', focus)
     input.addEventListener('compositionstart', start)
     input.addEventListener('compositionend', end)
     // 不是每个浏览器在失去焦点时都报组字结束
     input.addEventListener('blur', end)
     return () => {
+      input.removeEventListener('focus', focus)
       input.removeEventListener('compositionstart', start)
       input.removeEventListener('compositionend', end)
       input.removeEventListener('blur', end)
@@ -83,9 +114,9 @@ function useInsertion(props: Props) {
   }, [inputRef])
 
   return useCallback(
-    (url: string) =>
+    (url: string, place?: Place) =>
       new Promise<boolean>((done) => {
-        waiting.current = { url, done }
+        waiting.current = { url, place, done }
         flush.current()
       }),
     [],
@@ -93,7 +124,7 @@ function useInsertion(props: Props) {
 }
 
 export default function ImagePanel(props: Props) {
-  const { api, authUrl, inputRef, body, readOnly, pendingRef, onComposing } = props
+  const { api, authUrl, inputRef, body, readOnly, held, pendingRef, onComposing } = props
   const insert = useInsertion(props)
   const [items, setItems] = useState<UploadItem[]>([])
   const [usage, setUsage] = useState<MediaUsage | null>(null)
@@ -103,12 +134,18 @@ export default function ImagePanel(props: Props) {
   const button = useRef<HTMLButtonElement>(null)
   const hintId = useId()
   const wide = useWide()
+  const { currentBody } = props
+  const latest = useRef(currentBody)
+  useEffect(() => {
+    latest.current = currentBody
+  })
 
   // 一个编辑页一条队列：离开这篇文章后，还在路上的结果不再写进任何正文
   useEffect(() => {
     const made = createUploadQueue({
       process: processImage,
       insert,
+      present: (url) => latest.current().includes(url),
       upload: (id, blob) => api.uploadImage(id, blob),
       newId: () => crypto.randomUUID(),
       // 本机处理结果的小图
@@ -125,6 +162,8 @@ export default function ImagePanel(props: Props) {
     }
   }, [api, insert, pendingRef])
 
+  useEffect(() => queue.current?.sync(), [body])
+
   useEffect(() => {
     let current = true
     void api.images(1, 1).then((result) => {
@@ -136,8 +175,8 @@ export default function ImagePanel(props: Props) {
     }
   }, [api])
 
-  const add = useCallback((files: File[]) => {
-    if (files.length > 0) setTooMany(queue.current?.add(files) === false)
+  const add = useCallback((files: File[], place?: Place) => {
+    if (files.length > 0) setTooMany(queue.current?.add(files, place) === false)
   }, [])
 
   const locked = useRef(readOnly)
@@ -151,8 +190,10 @@ export default function ImagePanel(props: Props) {
     function paste(event: ClipboardEvent) {
       const files = [...(event.clipboardData?.files ?? [])]
       if (files.length === 0 || locked.current) return
-      // 同时带着文字时，文字照常粘贴
-      if (!event.clipboardData!.getData('text/plain')) event.preventDefault()
+      // 有真正的文字就只贴文字；从文件夹复制图片带的那行文件名不算
+      const lines = event.clipboardData!.getData('text/plain').split(/[\r\n]+/)
+      if (!lines.every((line) => !line || files.some(({ name }) => name === line))) return
+      event.preventDefault()
       add(files)
     }
     function over(event: DragEvent) {
@@ -163,7 +204,12 @@ export default function ImagePanel(props: Props) {
       if (files.length === 0) return
       // 不然浏览器会离开这一页去打开文件
       event.preventDefault()
-      if (!locked.current) add(files)
+      if (locked.current) return
+      // 浏览器说得出松手处在正文的第几个字时插在那里，说不出时插在光标处
+      const point = document.caretPositionFromPoint?.(event.clientX, event.clientY)
+      const here =
+        point?.offsetNode === input ? { at: point.offset, text: input!.value } : undefined
+      add(files, here)
     }
     input.addEventListener('paste', paste)
     input.addEventListener('dragover', over)
@@ -191,8 +237,8 @@ export default function ImagePanel(props: Props) {
     // 地址还在却认不出那段语法：什么也删不掉，这一条留着
     if (next === input.value && next.includes(item.url!)) return
     focusButton()
+    // 只改正文：这一条随语法收起，图片数据留着，语法回来时还能重试
     replaceBody(input, next)
-    queue.current?.remove(item.id)
   }
 
   /** 这一条连同它的按钮要消失了，焦点先移到「插入图片」 */
@@ -201,8 +247,15 @@ export default function ImagePanel(props: Props) {
     queue.current?.remove(item.id)
   }
 
+  /** 语法被去掉的收起来，数据还留着 */
+  const shown = items.filter((item) => !item.url || body.includes(item.url))
+  const stopped = shown.some((item) => stopsQueue(item.failure))
+  const login = shown.find(
+    ({ failure }) => failure?.kind === 'login_required' || failure?.kind === 'mfa_required',
+  )?.failure
+
   return (
-    <div className={styles.images}>
+    <KeepInPlace anchor={inputRef} className={styles.images}>
       <div className={styles.imagesLine}>
         <button
           ref={button}
@@ -242,15 +295,35 @@ export default function ImagePanel(props: Props) {
         ))}
       {/* 一直在，读屏才听得到里面的变化 */}
       <div aria-live="polite">
-        {items.length > 0 && (
+        {/* 同样的原因只说明一次 */}
+        {login && (
+          <AuthNotice
+            failure={login}
+            authUrl={authUrl}
+            onRetry={() => queue.current?.retryAll()}
+            newTab
+          />
+        )}
+        {stopped && (
+          <button
+            type="button"
+            className={styles.button}
+            onClick={() => {
+              focusButton()
+              queue.current?.retryAll()
+            }}
+          >
+            全部重试
+          </button>
+        )}
+        {shown.length > 0 && (
           <ul className={styles.list} aria-label="插入的图片">
-            {items.map((item) => (
+            {shown.map((item) => (
               <Upload
                 key={item.id}
                 item={item}
                 alt={item.url ? getAlt(body, item.url) : null}
-                authUrl={authUrl}
-                readOnly={readOnly}
+                readOnly={readOnly || held}
                 onAlt={(alt) => write((now) => setAlt(now, item.url!, alt))}
                 onComposing={onComposing}
                 onRetry={() => {
@@ -264,7 +337,7 @@ export default function ImagePanel(props: Props) {
           </ul>
         )}
       </div>
-    </div>
+    </KeepInPlace>
   )
 }
 
@@ -272,7 +345,6 @@ type UploadProps = {
   item: UploadItem
   /** 正文里现在的描述；语法不在时为 null */
   alt: string | null
-  authUrl: string
   readOnly: boolean
   onAlt(alt: string): void
   onComposing(on: boolean): void
@@ -281,9 +353,9 @@ type UploadProps = {
   onDismiss(): void
 }
 
-function Upload({ item, alt, authUrl, readOnly, ...on }: UploadProps) {
+function Upload({ item, alt, readOnly, ...on }: UploadProps) {
   const altId = useId()
-  const { status, url, message, failure } = item
+  const { status, url, message } = item
   const inserted = url !== undefined
   return (
     <li className={styles.upload}>
@@ -308,10 +380,6 @@ function Upload({ item, alt, authUrl, readOnly, ...on }: UploadProps) {
           </p>
         </div>
       </div>
-      {status === 'failed' &&
-        (failure?.kind === 'login_required' || failure?.kind === 'mfa_required') && (
-          <AuthNotice failure={failure} authUrl={authUrl} onRetry={on.onRetry} newTab />
-        )}
       {alt !== null && (
         <div className={styles.field}>
           <label className={styles.label} htmlFor={altId}>

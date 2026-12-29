@@ -346,6 +346,8 @@ function EditForm(props: FormProps) {
   const { fields, dirty, failure, post, conflict, gone } = state
   const [previewing, setPreviewing] = useState(false)
   const [refusedBlank, setRefusedBlank] = useState(false)
+  /** A confirmation about what readers get is open: the body stays as it is meanwhile. */
+  const [confirming, setConfirming] = useState(false)
   const wide = useWide()
   /** The author has to choose about unsaved content first. */
   const asking = found.length > 0
@@ -509,16 +511,19 @@ function EditForm(props: FormProps) {
                 limit={100_000}
                 inputRef={bodyRef}
                 {...input('bodyMarkdown')}
-              />
-              <ImagePanel
-                api={api}
-                authUrl={authUrl}
-                inputRef={bodyRef}
-                body={fields.bodyMarkdown}
-                currentBody={() => controller.state.fields.bodyMarkdown}
-                readOnly={asking || state.deleting}
-                pendingRef={pendingUploadsRef}
-                onComposing={controller.setComposing}
+                tools={
+                  <ImagePanel
+                    api={api}
+                    authUrl={authUrl}
+                    inputRef={bodyRef}
+                    body={fields.bodyMarkdown}
+                    currentBody={() => controller.state.fields.bodyMarkdown}
+                    readOnly={asking || state.deleting}
+                    held={confirming}
+                    pendingRef={pendingUploadsRef}
+                    onComposing={controller.setComposing}
+                  />
+                }
               />
             </div>
             <Actions
@@ -529,6 +534,7 @@ function EditForm(props: FormProps) {
               authUrl={authUrl}
               onDeleted={leave}
               heading={heading}
+              onConfirming={setConfirming}
             >
               <button
                 ref={previewButton}

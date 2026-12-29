@@ -15,19 +15,33 @@ function change(
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-/** 在光标处另起一行插入 `![](url)`；选中的文字不替换。放不下时什么也不改。 */
-export function insertImage(input: HTMLTextAreaElement, url: string): boolean {
-  const at = input.selectionEnd
+/**
+ * 在 `at`（默认是光标处，有选区时是它末尾）另起一行插入 `![](url)`，不替换任何文字。
+ * 不是插在光标处时，光标留在作者那里。放不下时什么也不改。
+ */
+export function insertImage(
+  input: HTMLTextAreaElement,
+  url: string,
+  at = input.selectionEnd,
+): boolean {
   const before = input.value.slice(0, at)
   const after = input.value.slice(at)
   const lead = before && !before.endsWith('\n') ? '\n' : ''
   const trail = after.startsWith('\n') ? '' : '\n'
   const text = `${lead}![](${url})${trail}`
   if ([...input.value, ...text].length > LIMIT) return false
-  change(input, text, at, at, 'end')
+  const atCaret = at === input.selectionEnd
+  change(input, text, at, at, atCaret ? 'end' : 'preserve')
   // 后面本来就有换行时也停到下一行，接着打字不会挤在图片那一行
-  if (!trail) input.setSelectionRange(input.selectionEnd + 1, input.selectionEnd + 1)
+  if (atCaret && !trail) input.setSelectionRange(input.selectionEnd + 1, input.selectionEnd + 1)
   return true
+}
+
+/** 原来在 `then` 里的位置 `at`，正文改成 `now` 以后在哪里 */
+export function shifted(then: string, now: string, at: number): number {
+  let same = 0
+  while (same < at && then[same] === now[same]) same++
+  return same === at ? at : Math.max(same, at + now.length - then.length)
 }
 
 /** 把输入框改成 `next`，只动不同的那一段，光标留在原处 */
@@ -64,10 +78,11 @@ function opening(body: string, close: number): number | null {
   return null
 }
 
-/** 第一处指向 `url` 的图片语法：整段与方括号里内容的起止位置 */
-function syntax(body: string, url: string) {
+/** 从 `from` 起第一处指向 `url` 的图片语法：整段与方括号里内容的起止位置 */
+function syntax(body: string, url: string, from = 0) {
   const address = url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const target = new RegExp(String.raw`\]\(${address}(?:[ \t][^)\n]*)?\)`, 'g')
+  target.lastIndex = from
   for (let found = target.exec(body); found; found = target.exec(body)) {
     const altEnd = found.index
     const open = escaped(body, altEnd) ? null : opening(body, altEnd)
@@ -78,28 +93,34 @@ function syntax(body: string, url: string) {
   return null
 }
 
-/** 这张图现在的描述；语法已经不在时为 null */
+/** 这张图现在的描述（第一处的）；语法已经不在时为 null */
 export function getAlt(body: string, url: string): string | null {
   const found = syntax(body, url)
   if (!found) return null
   return body.slice(found.altStart, found.altEnd).replace(/\\([!-/:-@[-`{-~])/g, '$1')
 }
 
+/** 改这张图的每一处描述 */
 export function setAlt(body: string, url: string, alt: string): string {
-  const found = syntax(body, url)
-  if (!found) return body
   // 会被当成记号的字符写成转义，读者那边读到的还是原样
   const written = alt.replace(/[[\]\r\n]/g, '').replace(/[\\`*_~<&]/g, '\\$&')
-  return body.slice(0, found.altStart) + written + body.slice(found.altEnd)
+  let next = body
+  for (let found = syntax(next, url); found;) {
+    next = next.slice(0, found.altStart) + written + next.slice(found.altEnd)
+    found = syntax(next, url, found.altStart + written.length + 1)
+  }
+  return next
 }
 
-/** 只删这一段语法；它独占一行时连这一行一起删 */
+/** 删掉这张图的每一处语法；独占一行时连这一行一起删 */
 export function removeImage(body: string, url: string): string {
-  const found = syntax(body, url)
-  if (!found) return body
-  let { start, end } = found
-  const alone = (start === 0 || body[start - 1] === '\n') && (body[end] ?? '\n') === '\n'
-  if (alone && body[end] === '\n') end++
-  else if (alone && start > 0) start--
-  return body.slice(0, start) + body.slice(end)
+  let next = body
+  for (let found = syntax(next, url); found; found = syntax(next, url)) {
+    let { start, end } = found
+    const alone = (start === 0 || next[start - 1] === '\n') && (next[end] ?? '\n') === '\n'
+    if (alone && next[end] === '\n') end++
+    else if (alone && start > 0) start--
+    next = next.slice(0, start) + next.slice(end)
+  }
+  return next
 }

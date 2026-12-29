@@ -40,7 +40,7 @@ export type AdminFailure =
         | 'timeout'
     }
   /** An upload refused for a reason the API words for the author. */
-  | { kind: 'refused'; message: string }
+  | { kind: 'refused'; message: string; stops?: boolean }
   | { kind: 'server'; status: number }
   | { kind: 'conflict'; version: number; savedAt: string; status: string }
   | { kind: 'validation'; errors: FieldError[] }
@@ -88,7 +88,10 @@ function classifyUpload(status: number, error: unknown): AdminFailure {
       : status === 409 || status === 413 || status === 429
         ? detail
         : undefined
-  return worded ? { kind: 'refused', message: worded } : classify(status, error)
+  if (!worded) return classify(status, error)
+  // The daily number is used up: the ones after it would be refused the same way.
+  const stops = status === 429 ? { stops: true } : {}
+  return { kind: 'refused', message: worded, ...stops }
 }
 
 export function createAdminApi(authUrl: string) {

@@ -175,3 +175,107 @@ test('320px：没有横向滚动，按钮与输入框够大，无障碍检查通
     ).toEqual([])
   }
 })
+
+test('拖到正文的某一行上：插在落点，不是光标处', async ({ page }) => {
+  await page.goto('/write/edit')
+  await body(page).fill('第一行\n第二行\n第三行')
+  const file = await sample(page)
+  await body(page).scrollIntoViewIfNeeded()
+
+  await body(page).evaluate(
+    (input, bytes) => {
+      const style = getComputedStyle(input)
+      const box = input.getBoundingClientRect()
+      const data = new DataTransfer()
+      data.items.add(new File([new Uint8Array(bytes)], 'a.png', { type: 'image/png' }))
+      input.dispatchEvent(
+        new DragEvent('drop', {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: data,
+          // The very start of the second line, whatever the font.
+          clientX: box.x + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) + 1,
+          clientY:
+            box.y +
+            parseFloat(style.borderTopWidth) +
+            parseFloat(style.paddingTop) +
+            parseFloat(style.lineHeight) * 1.5,
+        }),
+      )
+    },
+    [...file.buffer],
+  )
+
+  await expect(body(page)).toHaveValue(/^第一行\n!\[\]\(\/media\/[^)]+\)\n第二行\n第三行$/)
+})
+
+for (const width of [375, 1280]) {
+  test(`打字时状态出现和收起，正文框在屏幕上不动 — ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await page.goto('/write/edit')
+    await body(page).fill(Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 行`).join('\n'))
+    await body(page).focus()
+    const top = () => body(page).evaluate((input) => input.getBoundingClientRect().top)
+    /** Scrolls the page so that the text starts 100px below the top of the window. */
+    await body(page).evaluate((input) =>
+      window.scrollBy(0, input.getBoundingClientRect().top - 100),
+    )
+    const before = await top()
+    const unmoved = async (when: string) => {
+      await expect.poll(async () => Math.abs((await top()) - before), when).toBeLessThanOrEqual(1)
+      // Still so once everything has settled.
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      )
+      expect(Math.abs((await top()) - before), when).toBeLessThanOrEqual(1)
+      await expect(body(page)).toBeFocused()
+    }
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route(UPLOADS, async (route) => {
+      await held
+      await route.continue()
+    })
+
+    await picker(page).setInputFiles({
+      name: 'a.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    })
+    await expect(images(page)).toContainText('只支持')
+    await unmoved('a file is refused')
+    await picker(page).setInputFiles(await sample(page))
+    await expect(images(page)).toContainText('上传中')
+    await unmoved('uploading')
+    release()
+    await expect(images(page)).toContainText('已传好')
+    await unmoved('the description box appears')
+
+    // Taking the text away takes the image's entry with it.
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('短')
+    await expect(images(page).getByRole('textbox')).toHaveCount(0)
+    await unmoved('the entry goes')
+  })
+
+  test(`页面已在最顶上时收起状态，正文框也不动 — ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1400 })
+    await page.goto('/write/edit')
+    await picker(page).setInputFiles(await sample(page))
+    await expect(images(page)).toContainText('已传好')
+    await body(page).focus()
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+    const top = async () => (await body(page).boundingBox())!.y
+    const before = await top()
+
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('Backspace')
+
+    await expect(images(page)).toHaveCount(0)
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1)
+
+    // Once the author has left the text, the room held open for it is given back.
+    await page.getByRole('heading', { level: 1 }).click()
+    await expect.poll(top).toBeLessThan(before - 40)
+  })
+}

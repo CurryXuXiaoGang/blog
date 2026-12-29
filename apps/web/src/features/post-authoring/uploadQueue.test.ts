@@ -11,6 +11,7 @@ let items: UploadItem[]
 let uploads: ((result: unknown) => void)[]
 let processed: (file: File) => Promise<ProcessedImage>
 let inserted: boolean
+let gone: Set<string>
 let ids: number
 
 const good = (): ProcessedImage => ({
@@ -43,6 +44,7 @@ function queue() {
     },
     newId: () => ID(++ids),
     onChange: (next) => (items = next),
+    present: (url) => !gone.has(url),
     preview: () => `blob:${ids}`,
     release: (url) => log.push(`release ${url}`),
     onUsage: usage,
@@ -60,6 +62,7 @@ beforeEach(() => {
   uploads = []
   ids = 0
   inserted = true
+  gone = new Set()
   processed = async () => good()
   usage.mockReset()
 })
@@ -206,5 +209,73 @@ describe('在写作页插入图片 / 上传队列', () => {
     expect(statuses()[1]).toBe('uploading')
     await answer()
     expect(uploading.pending()).toBe(false)
+  })
+
+  it('轮到时语法已经不在：不传、不算没传完；语法回来了再传', async () => {
+    const uploading = queue()
+    uploading.add([file('a'), file('b')])
+    await settle()
+    gone.add(URL_OF(2))
+    await answer()
+
+    expect(log.filter((line) => line.startsWith('upload'))).toEqual([`upload ${ID(1)}`])
+    expect(uploading.pending()).toBe(false)
+
+    gone.clear()
+    uploading.sync()
+    uploading.sync()
+    await settle()
+    expect(log.filter((line) => line === `upload ${ID(2)}`)).toHaveLength(1)
+    expect(uploading.pending()).toBe(true)
+    await answer()
+    expect(statuses()).toEqual(['done', 'done'])
+  })
+
+  it('失败的一项语法不在时不算没传完，回来了又算', async () => {
+    const uploading = queue()
+    uploading.add([file('a')])
+    await settle()
+    await answer({ ok: false, failure: { kind: 'network' } })
+
+    gone.add(URL_OF(1))
+    uploading.sync()
+    expect(uploading.pending()).toBe(false)
+    gone.clear()
+    uploading.sync()
+    await settle()
+    expect(uploading.pending()).toBe(true)
+    expect(statuses()).toEqual(['failed'])
+    expect(uploads).toHaveLength(0)
+  })
+
+  it.each([
+    [{ kind: 'login_required' }, '需要登录'],
+    [{ kind: 'refused', message: '今天已传满', stops: true }, '今天已传满'],
+  ])('%o 之后排队的不再尝试，全部重试能接着传', async (failure, message) => {
+    const uploading = queue()
+    uploading.add([file('a'), file('b'), file('c')])
+    await settle()
+    await answer({ ok: false, failure })
+
+    expect(statuses()).toEqual(['failed', 'failed', 'failed'])
+    expect(items.map((item) => item.message)).toEqual([message, message, message])
+    expect(log.filter((line) => line.startsWith('upload'))).toHaveLength(1)
+
+    log = []
+    uploading.retryAll()
+    await settle()
+    await answer()
+    await answer()
+    await answer()
+    expect(log).toEqual([1, 2, 3].map((n) => `upload ${ID(n)}`))
+    expect(statuses()).toEqual(['done', 'done', 'done'])
+  })
+
+  it('别的原因失败后，排队的照常尝试', async () => {
+    const uploading = queue()
+    uploading.add([file('a'), file('b')])
+    await settle()
+    await answer({ ok: false, failure: { kind: 'network' } })
+    expect(statuses()).toEqual(['failed', 'uploading'])
   })
 })
