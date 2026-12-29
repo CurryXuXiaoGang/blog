@@ -1,6 +1,7 @@
 /**
  * Stands in for the login service in e2e: publishes a public key, signs the tokens the tests
- * ask for and renews the browser's login. The key pair is made at start-up and lives only in this process.
+ * ask for, renews the browser's login, says whether the reader is signed in and keeps the
+ * account's language. The key pair is made at start-up and lives only in this process.
  */
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -58,24 +59,69 @@ const SESSIONS = {
 const ACCESS = 'Path=/; HttpOnly; SameSite=Lax'
 const REFRESH = 'Path=/api/auth; HttpOnly; SameSite=Strict'
 
+// Only the site may read an answer: a credentialed request needs its exact origin.
+const corsFor = (request) =>
+  request.headers.origin === SITE
+    ? { 'Access-Control-Allow-Origin': SITE, 'Access-Control-Allow-Credentials': 'true' }
+    : {}
+
+const sessionOf = (request) =>
+  /(?:^|;\s*)cx_refresh=([^;]*)/.exec(request.headers.cookie ?? '')?.[1]
+
+const works = (session) => Boolean(session) && Object.hasOwn(SESSIONS, session)
+
+/** A session that no longer works also loses its cookies. */
+function unknownSession(reply, cors) {
+  const cleared = [`cx_access=; ${ACCESS}; Max-Age=0`, `cx_refresh=; ${REFRESH}; Max-Age=0`]
+  return reply(401, {}, { ...cors, 'Set-Cookie': cleared })
+}
+
 let refreshCount = 0
 
 function refresh(request, reply) {
   refreshCount += 1
-  // Only the site may read the answer: a credentialed request needs its exact origin.
-  const cors =
-    request.headers.origin === SITE
-      ? { 'Access-Control-Allow-Origin': SITE, 'Access-Control-Allow-Credentials': 'true' }
-      : {}
-  const session = /(?:^|;\s*)cx_refresh=([^;]*)/.exec(request.headers.cookie ?? '')?.[1]
+  const cors = corsFor(request)
+  const session = sessionOf(request)
   if (session === 'down') return reply(503, {}, cors)
-  if (!session || !Object.hasOwn(SESSIONS, session)) {
-    // A session that no longer works also loses its cookies.
-    const cleared = [`cx_access=; ${ACCESS}; Max-Age=0`, `cx_refresh=; ${REFRESH}; Max-Age=0`]
-    return reply(401, {}, { ...cors, 'Set-Cookie': cleared })
-  }
+  if (!works(session)) return unknownSession(reply, cors)
   const cookie = `cx_access=${SESSIONS[session]()}; ${ACCESS}; Max-Age=900`
   return reply(200, { success: true }, { ...cors, 'Set-Cookie': cookie })
+}
+
+// What the tests set with /e2e/account: the account's language, how late the sign-in answer
+// comes, how late the answer to a save comes, and whether the current terms still wait for the
+// reader's agreement.
+const newAccount = () => ({ language: null, delay: 0, saveDelay: 0, terms: false })
+let account = newAccount()
+let signedInCount = 0
+
+function signedIn(request, reply) {
+  signedInCount += 1
+  const headers = { ...corsFor(request), 'Cache-Control': 'no-store' }
+  const session = sessionOf(request)
+  setTimeout(() => {
+    if (session === 'down') return reply(503, {}, headers)
+    const known = works(session)
+    reply(200, { signedIn: known, language: known ? account.language : null }, headers)
+  }, account.delay)
+}
+
+async function saveLanguage(request, reply) {
+  const cors = corsFor(request)
+  const session = sessionOf(request)
+  if (session === 'down') return reply(503, {}, cors)
+  if (!works(session)) return unknownSession(reply, cors)
+  if (account.terms || session === 'stale') return reply(403, {}, cors)
+  let body = ''
+  for await (const chunk of request) body += chunk
+  let language
+  try {
+    ;({ language } = JSON.parse(body))
+  } catch {
+    return reply(400, {}, cors)
+  }
+  account.language = language
+  setTimeout(() => reply(200, { language }, cors), account.saveDelay)
 }
 
 createServer((request, response) => {
@@ -89,6 +135,20 @@ createServer((request, response) => {
   if (url.pathname === '/api/auth/refresh' && request.method === 'POST') {
     return refresh(request, reply)
   }
+  if (url.pathname === '/api/auth/signed-in' && request.method === 'GET') {
+    return signedIn(request, reply)
+  }
+  if (url.pathname === '/api/auth/language' && request.method === 'OPTIONS') {
+    response.writeHead(204, {
+      ...corsFor(request),
+      'Access-Control-Allow-Methods': 'POST',
+      'Access-Control-Allow-Headers': 'Content-Type',
+    })
+    return response.end()
+  }
+  if (url.pathname === '/api/auth/language' && request.method === 'POST') {
+    return saveLanguage(request, reply)
+  }
   // The /e2e/ addresses are for the tests. The loopback check keeps other machines out; it does
   // not keep out the api container, whose connection can arrive as loopback (Docker Desktop on
   // macOS).
@@ -100,8 +160,20 @@ createServer((request, response) => {
     return reply(200, { token: token(sub, { mfa, expired }) })
   }
   if (url.pathname === '/e2e/refresh-count') return reply(200, { count: refreshCount })
+  if (url.pathname === '/e2e/signed-in-count') return reply(200, { count: signedInCount })
+  if (url.pathname === '/e2e/account' && request.method === 'POST') {
+    // Only what the address names changes.
+    const { language, delay, saveDelay, terms } = Object.fromEntries(url.searchParams)
+    if (language) account.language = language === 'none' ? null : language
+    if (delay) account.delay = Number(delay)
+    if (saveDelay) account.saveDelay = Number(saveDelay)
+    if (terms) account.terms = terms === '1'
+    return reply(200, {})
+  }
   if (url.pathname === '/e2e/reset' && request.method === 'POST') {
     refreshCount = 0
+    signedInCount = 0
+    account = newAccount()
     return reply(200, {})
   }
   return reply(404, {})

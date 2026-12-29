@@ -2,13 +2,13 @@
  * e2e tests for the interface language (site-language).
  */
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { get } from 'node:http'
 import { join } from 'node:path'
-import { signIn } from './auth'
+import { resetFakeAuth, signIn } from './auth'
 import { clearPosts, seedPosts, type SeedPost } from './seed'
-import { expectNoOverlap, expectTapTarget } from './tap'
+import { boxOf, expectNoOverlap, expectTapTarget } from './tap'
 
 const languageButton = (page: Page, name: 'English' | '中文') =>
   page.getByRole('banner').getByRole('button', { name, exact: true })
@@ -43,7 +43,9 @@ const read = (baseURL: string, path: string, headers: Record<string, string> = {
     }).on('error', reject)
   })
 
-test.beforeEach(() => {
+test.beforeEach(async () => {
+  // A signed-in click is saved to the fake account, which would carry into the next test.
+  await resetFakeAuth()
   clearPosts()
   seedPosts([
     {
@@ -54,7 +56,10 @@ test.beforeEach(() => {
     },
   ])
 })
-test.afterEach(() => clearPosts())
+test.afterEach(async () => {
+  clearPosts()
+  await resetFakeAuth()
+})
 
 test('语言按钮 / 切到英文再切回', async ({ page }) => {
   await page.goto('/posts/long/')
@@ -518,4 +523,119 @@ test.describe('首页的标签标题跟着页面语言', () => {
     await expectChinese(page)
     expect(await page.title()).toBe(TITLE.zh)
   })
+})
+
+// The sign-in entry and the header around it in both languages. That no other entry moves between
+// the two states is in site-shell.spec.ts.
+test.describe('登录入口在两种语言下', () => {
+  const TEXTS = {
+    zh: { nav: '主导航', menu: '菜单', other: 'English', out: '登录', in: '账号' },
+    en: { nav: 'Main', menu: 'Menu', other: '中文', out: 'Sign in', in: 'Account' },
+  } as const
+  type Lang = keyof typeof TEXTS
+
+  async function prepare(context: BrowserContext, lang: Lang, signedIn: boolean): Promise<void> {
+    await context.addCookies([{ name: 'blog_lang', value: lang, url: 'http://localhost:3100' }])
+    if (signedIn) await signIn(context, 'author')
+  }
+
+  const state = (signedIn: boolean) => (signedIn ? '已登录' : '没登录')
+  const entryOf = (page: Page, lang: Lang, signedIn: boolean) =>
+    page.getByRole('banner').getByRole('link', {
+      name: TEXTS[lang][signedIn ? 'in' : 'out'],
+      exact: true,
+    })
+
+  for (const lang of ['zh', 'en'] as const) {
+    for (const signedIn of [false, true]) {
+      test(`登录入口在两种语言下 / 1280px 语言按钮贴内容区右边缘（${lang}、${state(signedIn)}）`, async ({
+        page,
+        context,
+      }) => {
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await prepare(context, lang, signedIn)
+        await page.goto('/')
+        await expect(entryOf(page, lang, signedIn)).toBeVisible()
+
+        const contentRight = await page
+          .getByRole('banner')
+          .locator(':scope > div')
+          .evaluate(
+            (n) => n.getBoundingClientRect().right - parseFloat(getComputedStyle(n).paddingRight),
+          )
+        const button = await boxOf(languageButton(page, TEXTS[lang].other))
+        expect(Math.abs(button.x + button.width - contentRight)).toBeLessThanOrEqual(1)
+      })
+    }
+  }
+
+  // Chinese and signed out is in header.spec.ts.
+  const OTHERS = [
+    { lang: 'zh', signedIn: true },
+    { lang: 'en', signedIn: false },
+    { lang: 'en', signedIn: true },
+  ] as const
+
+  for (const { lang, signedIn } of OTHERS) {
+    for (const fontSize of ['16px', '32px']) {
+      test(`登录入口在两种语言下 / 320px 根字号 ${fontSize} 收起与展开菜单（${lang}、${state(signedIn)}）`, async ({
+        page,
+        context,
+      }) => {
+        await page.setViewportSize({ width: 320, height: 640 })
+        await prepare(context, lang, signedIn)
+        await page.goto('/', { waitUntil: 'networkidle' })
+        await page.addStyleTag({ content: `html { font-size: ${fontSize} !important; }` })
+        await expect(page.locator('html')).toHaveCSS('font-size', fontSize)
+
+        const header = page.getByRole('banner')
+        const menu = header.getByRole('button', { name: TEXTS[lang].menu, exact: true })
+        const controls = [
+          header.getByRole('link', { name: 'curryxu' }),
+          languageButton(page, TEXTS[lang].other),
+          menu,
+        ]
+        await expectNoHorizontalScroll(page, '菜单收起')
+        await expectApart(controls)
+
+        await menu.click()
+        await expect(entryOf(page, lang, signedIn)).toBeVisible()
+        await expectNoHorizontalScroll(page, '菜单展开')
+        await expectApart(controls)
+      })
+    }
+
+    for (const colorScheme of ['light', 'dark'] as const) {
+      test(`登录入口在两种语言下 / 无严重可访问性问题（${lang}、${state(signedIn)}、${colorScheme}）`, async ({
+        page,
+        context,
+      }) => {
+        await page.emulateMedia({ colorScheme })
+        await prepare(context, lang, signedIn)
+        async function serious(): Promise<string[]> {
+          const { violations } = await new AxeBuilder({ page }).analyze()
+          return violations
+            .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+            .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+        }
+
+        await page.setViewportSize({ width: 1280, height: 800 })
+        await page.goto('/', { waitUntil: 'networkidle' })
+        await expect(entryOf(page, lang, signedIn)).toBeVisible()
+        expect(await serious(), '宽屏页眉').toEqual([])
+
+        await page.setViewportSize({ width: 390, height: 844 })
+        await page
+          .getByRole('banner')
+          .getByRole('button', { name: TEXTS[lang].menu, exact: true })
+          .click()
+        await expect(
+          page
+            .getByRole('navigation', { name: TEXTS[lang].nav, exact: true })
+            .getByRole('link', { name: TEXTS[lang][signedIn ? 'in' : 'out'], exact: true }),
+        ).toBeVisible()
+        expect(await serious(), '菜单展开').toEqual([])
+      })
+    }
+  }
 })

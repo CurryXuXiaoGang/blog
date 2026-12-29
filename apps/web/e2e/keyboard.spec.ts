@@ -17,7 +17,7 @@ test('键盘与目标尺寸 / 首页页眉与页脚的链接不小于 24 × 24 C
 
   await assertMinSize(page.getByRole('link', { name: 'curryxu' }), '站名')
   await assertMinSize(nav.getByRole('link', { name: '博客' }), '博客')
-  await assertMinSize(nav.getByRole('link', { name: '账号' }), '账号')
+  await assertMinSize(nav.getByRole('link', { name: '登录' }), '登录')
   await assertMinSize(footer.getByRole('link', { name: '用户协议' }), '用户协议')
   await assertMinSize(footer.getByRole('link', { name: '隐私政策' }), '隐私政策')
 })

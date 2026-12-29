@@ -11,8 +11,28 @@ const SITE = 'http://localhost:3100'
 const AUTH = 'http://localhost:5175'
 const LIST_REQUEST = '**/api/v1/admin/posts?*'
 
-const loginLink = (page: Page) => page.locator(`a[href^="${AUTH}/login"]`)
+// The header has a 「登录」 of its own when signed out, so the page's notices are looked for
+// everywhere outside it, and the header's entry is checked by itself.
+const loginLink = (page: Page) => page.locator(`a[href^="${AUTH}/login"]:not(body > header a)`)
+const headerLoginLinks = (page: Page) => page.locator(`body > header a[href^="${AUTH}/login"]`)
+const headerAccountLinks = (page: Page) => page.locator(`body > header a[href="${AUTH}/account"]`)
 const next = (page: Page) => encodeURIComponent(page.url())
+
+/** Settled on 「登录」: one link in the wide navigation and one in the menu, both back to here. */
+async function expectHeaderSignedOut(page: Page): Promise<void> {
+  await expect(page.getByRole('banner').getByRole('link', { name: '登录' })).toBeVisible()
+  await expect(headerLoginLinks(page)).toHaveCount(2)
+  for (const link of await headerLoginLinks(page).all()) {
+    await expect(link).toHaveAttribute('href', `${AUTH}/login?next=${next(page)}`)
+  }
+}
+
+/** Settled on 「账号」: the same two places, and no login link among them. */
+async function expectHeaderSignedIn(page: Page): Promise<void> {
+  await expect(page.getByRole('banner').getByRole('link', { name: '账号' })).toBeVisible()
+  await expect(headerAccountLinks(page)).toHaveCount(2)
+  await expect(headerLoginLinks(page)).toHaveCount(0)
+}
 
 async function authorCookie(request: APIRequestContext): Promise<string> {
   const response = await request.get('http://127.0.0.1:5175/e2e/token?sub=e2e-author')
@@ -91,6 +111,7 @@ test.describe('需要登录时给登录链接', () => {
 
     await expect(page.getByText('需要登录')).toBeVisible()
     expect(page.url()).toBe(`${SITE}/write`)
+    await expectHeaderSignedOut(page)
     await expect(loginLink(page)).toHaveAttribute('href', `${AUTH}/login?next=${next(page)}`)
     await expect(loginLink(page)).toHaveCSS('text-decoration-line', 'underline')
     await expect(page.getByRole('main')).not.toContainText('秘密草稿')
@@ -104,6 +125,7 @@ test.describe('写作页面的登录服务地址可配置', () => {
     await page.goto('/write')
 
     expect((await renewal).url()).toBe(`${AUTH}/api/auth/refresh`)
+    await expectHeaderSignedOut(page)
     await expect(loginLink(page)).toHaveCount(1)
   })
 })
@@ -126,6 +148,7 @@ test.describe('写作页面静默续期', () => {
 
     await expect(page.getByText('登录状态无法确认')).toBeVisible()
     await expect(page.getByRole('button', { name: '重试' })).toBeVisible()
+    await expectHeaderSignedIn(page)
     await expect(loginLink(page)).toHaveCount(0)
     expect(await refreshCount()).toBe(1)
   })
@@ -139,6 +162,7 @@ test.describe('未过两步验证时给链接', () => {
 
     await expect(page.getByText('需要两步验证')).toBeVisible()
     await expect(page.getByText(/如果刚开启，请重新登录一次/)).toBeVisible()
+    await expectHeaderSignedIn(page)
     await expect(loginLink(page)).toHaveAttribute('href', `${AUTH}/login?mfa=1&next=${next(page)}`)
     await expect(loginLink(page)).toHaveCSS('text-decoration-line', 'underline')
     expect(page.url()).toBe(`${SITE}/write`)
@@ -178,6 +202,7 @@ test.describe('身份无法确认时可重试', () => {
     await page.goto('/write')
 
     await expect(page.getByText('暂时无法确认身份')).toBeVisible()
+    await expectHeaderSignedIn(page)
     await expect(loginLink(page)).toHaveCount(0)
     await page.unroute(LIST_REQUEST)
     await page.getByRole('button', { name: '重试' }).click()
@@ -191,6 +216,7 @@ test.describe('身份无法确认时可重试', () => {
     await page.goto('/write')
 
     await expect(page.getByText('暂时无法确认身份')).toBeVisible()
+    await expectHeaderSignedOut(page)
     await expect(loginLink(page)).toHaveCount(0)
   })
 })
