@@ -27,6 +27,14 @@ describe('界面语言的决定', () => {
     expect(pickLang(undefined, 'en-US;q=0.8, zh-CN')).toBe('zh')
   })
 
+  it('界面语言的决定 / 权重写成大写 Q', () => {
+    expect(pickLang(undefined, 'zh-CN;Q=0.5, en-US')).toBe('en')
+  })
+
+  it('界面语言的决定 / 权重相同取最先的一项', () => {
+    expect(pickLang(undefined, 'en-US, zh-CN')).toBe('en')
+  })
+
   it('界面语言的决定 / 点过的优先', () => {
     expect(LANG_COOKIE).toBe('blog_lang')
     expect(pickLang('zh', 'en-US')).toBe('zh')

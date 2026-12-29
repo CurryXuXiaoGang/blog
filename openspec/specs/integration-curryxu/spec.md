@@ -43,7 +43,7 @@
 - **THEN** 响应状态是 404，响应没有 Set-Cookie 头
 
 ### Requirement: 公开页面不依赖登录状态
-博客的公开页面 MUST 对带与不带登录 Cookie 的请求返回相同内容，MUST NOT 写 Cookie，也 MUST NOT 为渲染页面调用任何账号服务。
+博客的公开页面 MUST 对带与不带登录 Cookie 的请求返回相同内容，MUST NOT 为渲染页面调用任何账号服务。服务器 MUST NOT 写 Cookie；页面只在读者点语言按钮时写语言 Cookie `blog_lang`，MUST NOT 写其他 Cookie。
 
 #### Scenario: 带登录 Cookie 的请求得到相同页面
 - **GIVEN** 请求带 Cookie `cx_access=anything`
@@ -54,6 +54,11 @@
 - **GIVEN** 站点所在环境无法连接任何外部账号服务，且没有任何认证配置
 - **WHEN** 访客打开首页
 - **THEN** 响应状态是 200
+
+#### Scenario: 点语言按钮只写一个 Cookie
+- **GIVEN** 浏览器没有本站写的 Cookie
+- **WHEN** 打开首页后点「English」
+- **THEN** 本站新增的 Cookie 只有 `blog_lang`
 
 ### Requirement: 博客后端不提供账号接口
 系统 MUST NOT 在博客后端提供注册、登录、续期、退出、当前用户、验证码、协议文档与协议同意接口；账号与鉴权由 curryxu.com 提供。博客后端的 /healthz 与 /readyz MUST 保持可用。
