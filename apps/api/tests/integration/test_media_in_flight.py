@@ -257,7 +257,7 @@ async def test_在途字节__出错也归还(
         with pytest.raises(OSError, match="connection reset"):
             await app(scope, receive, send)
     else:
-        status = {"读桶出错": 503, "对象不在": 404, "读完时当日流量已满": 503}[failure]
+        status = {"读桶出错": 503, "对象不在": 404, "读完时当日流量已满": 429}[failure]
         assert (await reader.get(f"{_PUBLIC}/{name}")).status_code == status
 
     assert held == [_SIZE]
