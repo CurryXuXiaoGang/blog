@@ -8,11 +8,11 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.caching import is_cached
-from app.content.media.schemas import AdminMedia
+from app.content.media.schemas import AdminMedia, AdminMediaPage
 from app.content.media.service import MAX_FILE_BYTES, MediaService
 from app.core.admin import AuthorRoute, require_author
 from app.core.db.session import get_session
@@ -52,6 +52,30 @@ async def _read_file(request: Request) -> bytes:
         if len(data) > MAX_FILE_BYTES:
             raise PayloadTooLargeError
     return bytes(data)
+
+
+@media_router.get("")
+async def list_admin_media(
+    service: Service,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> AdminMediaPage:
+    return await service.list_images(page=page, page_size=page_size)
+
+
+@media_router.post(
+    "/{media_id}/delete",
+    status_code=204,
+    response_class=Response,
+    responses=problem_responses(404),
+)
+async def delete_admin_media(media_id: uuid.UUID, service: Service) -> None:
+    await service.delete(media_id)
+
+
+@media_router.post("/{media_id}/restore", responses=problem_responses(404, 410))
+async def restore_admin_media(media_id: uuid.UUID, service: Service) -> AdminMedia:
+    return await service.restore(media_id)
 
 
 @media_router.put(

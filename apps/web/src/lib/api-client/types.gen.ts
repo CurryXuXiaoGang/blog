@@ -32,6 +32,91 @@ export type AdminMedia = {
 };
 
 /**
+ * AdminMediaItem
+ */
+export type AdminMediaItem = {
+    /**
+     * Alt
+     */
+    alt: string;
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Deletedat
+     */
+    deletedAt: string | null;
+    /**
+     * Height
+     */
+    height: number;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Posts
+     */
+    posts: Array<AdminMediaPost>;
+    /**
+     * Sizebytes
+     */
+    sizeBytes: number;
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Width
+     */
+    width: number;
+};
+
+/**
+ * AdminMediaPage
+ */
+export type AdminMediaPage = {
+    /**
+     * Items
+     */
+    items: Array<AdminMediaItem>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+    usage: MediaUsage;
+};
+
+/**
+ * AdminMediaPost
+ *
+ * A post whose working copy or public version refers to the image.
+ */
+export type AdminMediaPost = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Published
+     */
+    published: boolean;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
  * AdminPost
  */
 export type AdminPost = {
@@ -469,6 +554,56 @@ export type VersionInput = {
     version: number;
 };
 
+export type ListAdminMediaData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/media';
+};
+
+export type ListAdminMediaErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListAdminMediaError = ListAdminMediaErrors[keyof ListAdminMediaErrors];
+
+export type ListAdminMediaResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminMediaPage;
+};
+
+export type ListAdminMediaResponse = ListAdminMediaResponses[keyof ListAdminMediaResponses];
+
 export type UploadAdminMediaData = {
     body: Blob | File;
     path: {
@@ -576,6 +711,110 @@ export type ReadAdminMediaResponses = {
 };
 
 export type ReadAdminMediaResponse = ReadAdminMediaResponses[keyof ReadAdminMediaResponses];
+
+export type DeleteAdminMediaData = {
+    body?: never;
+    path: {
+        /**
+         * Media Id
+         */
+        media_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/media/{media_id}/delete';
+};
+
+export type DeleteAdminMediaErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type DeleteAdminMediaError = DeleteAdminMediaErrors[keyof DeleteAdminMediaErrors];
+
+export type DeleteAdminMediaResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteAdminMediaResponse = DeleteAdminMediaResponses[keyof DeleteAdminMediaResponses];
+
+export type RestoreAdminMediaData = {
+    body?: never;
+    path: {
+        /**
+         * Media Id
+         */
+        media_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/media/{media_id}/restore';
+};
+
+export type RestoreAdminMediaErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Gone
+     */
+    410: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type RestoreAdminMediaError = RestoreAdminMediaErrors[keyof RestoreAdminMediaErrors];
+
+export type RestoreAdminMediaResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminMedia;
+};
+
+export type RestoreAdminMediaResponse = RestoreAdminMediaResponses[keyof RestoreAdminMediaResponses];
 
 export type ListAdminPostsData = {
     body?: never;

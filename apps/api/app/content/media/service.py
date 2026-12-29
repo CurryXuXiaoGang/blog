@@ -3,19 +3,28 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import re
 import uuid
-from collections.abc import Callable
-from datetime import datetime, timedelta
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.media import repositories
 from app.content.media.models import Media
-from app.content.media.schemas import AdminMedia, MediaUsage
+from app.content.media.schemas import (
+    AdminMedia,
+    AdminMediaItem,
+    AdminMediaPage,
+    AdminMediaPost,
+    MediaUsage,
+)
 from app.core.errors import (
     ConflictError,
+    GoneError,
     NotFoundError,
     PayloadTooLargeError,
     ServiceUnavailableError,
@@ -23,7 +32,7 @@ from app.core.errors import (
 )
 from app.core.images import clean_image
 from app.core.quota import DailyByteCounter, day_start, lock_quota, seconds_to_next_day
-from app.core.storage import ObjectStorage
+from app.core.storage import ObjectStorage, StorageUnavailable
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 TOTAL_LIMIT_BYTES = 2 * 1024**3
@@ -38,6 +47,12 @@ _LOCAL_IMAGE = re.compile(
 )
 # the name in a public address, as far as the id in it; the rest is compared with the stored image
 _PUBLIC_NAME = re.compile(r"([0-9a-f]{32})-")
+
+# an image written in Markdown or as a tag, to read its alternative text
+_MARKDOWN_IMAGE = r"!\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]\(\s*<?"
+_IMG_TAG = re.compile(r"""<img\b(?:"[^"]*"|'[^']*'|[^<>"'])*>""", re.IGNORECASE)
+_ALT_ATTRIBUTE = re.compile(r"""\salt\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE)
+_MARKDOWN_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +80,20 @@ def local_media_ids(body: str) -> set[uuid.UUID]:
     return set(local_media_addresses(body).values())
 
 
+def _alts(body: str, reference: str) -> list[str]:
+    """The alternative texts given to one image in a post's text, in the order written."""
+    found = [
+        (match.start(), _MARKDOWN_ESCAPE.sub(r"\1", match[1]))
+        for match in re.finditer(_MARKDOWN_IMAGE + re.escape(reference), body)
+    ]
+    source = re.compile(rf"""\ssrc\s*=\s*["']{re.escape(reference)}""", re.IGNORECASE)
+    for tag in _IMG_TAG.finditer(body):
+        alt = _ALT_ATTRIBUTE.search(tag[0])
+        if alt and source.search(tag[0]):
+            found.append((tag.start(), html.unescape(alt[1] or alt[2] or "")))
+    return [text.strip() for _, text in sorted(found)]
+
+
 def _not_found(headers: dict[str, str] | None = None) -> NotFoundError:
     return NotFoundError("图片不存在", headers=headers, extra={"code": "not_found"})
 
@@ -83,8 +112,26 @@ def _traffic_used_up(now: datetime) -> ServiceUnavailableError:
     )
 
 
+def _gone() -> GoneError:
+    return GoneError("这张图片已经找不回", extra={"code": "media_gone"})
+
+
 def _key(media: Media) -> str:
     return f"media/{media.id.hex}.{media.ext}"
+
+
+def _trash_key(media: Media) -> str:
+    """Where a deleted image waits; the bucket empties it after 30 days (design D11)."""
+    return f"trash/{media.id.hex}.{media.ext}"
+
+
+@dataclass
+class _Referrer:
+    """A post, as far as it matters to the images it refers to."""
+
+    title: str
+    working_body: str = ""
+    public_body: str = ""  # empty unless readers see the post
 
 
 class MediaService:
@@ -172,6 +219,120 @@ class MediaService:
         if data is None:
             raise _not_found()
         return data, _CONTENT_TYPES[media.ext]
+
+    async def list_images(self, *, page: int, page_size: int) -> AdminMediaPage:
+        now = self._clock()
+        deleted_after = now - RECOVERY
+        total = await repositories.count_listed(self._session, deleted_after=deleted_after)
+        offset = (page - 1) * page_size
+        # past the end there is nothing to fetch, and a huge page would overflow the database offset
+        images = (
+            await repositories.list_listed(
+                self._session, deleted_after=deleted_after, offset=offset, limit=page_size
+            )
+            if offset < total
+            else []
+        )
+        return AdminMediaPage(
+            items=await self._items(images),
+            page=page,
+            page_size=page_size,
+            total=total,
+            usage=await self._usage(now),
+        )
+
+    async def delete(self, media_id: uuid.UUID) -> None:
+        """Hide the image at once and keep its bytes while it can come back."""
+        media = await repositories.lock(self._session, media_id)
+        if media is None:
+            raise _not_found()
+        # already gone: whoever lost the response of the first delete may send it again
+        if media.deleted_at:
+            return
+        # "no source" can also be "access denied": either way there is nothing to restore from
+        if not await self._storage.copy(_key(media), _trash_key(media)):
+            logger.error("image object not copied: %s", _key(media))
+            raise StorageUnavailable
+        media.deleted_at = self._clock()
+        await self._session.commit()
+        await self._remove(media_id, _key(media), if_deleted=True)
+
+    async def restore(self, media_id: uuid.UUID) -> AdminMedia:
+        media = await repositories.lock(self._session, media_id)
+        if media is None:
+            raise _not_found()
+        now = self._clock()
+        if media.deleted_at:
+            if media.deleted_at < now - RECOVERY:
+                raise _gone()
+            if not await self._storage.copy(_trash_key(media), _key(media)):
+                logger.error("image object missing: %s", _trash_key(media))
+                raise _gone()
+            media.deleted_at = None
+            await self._session.commit()
+            await self._remove(media_id, _trash_key(media), if_deleted=False)
+        return self._view(media, await self._usage(now))
+
+    async def _remove(self, media_id: uuid.UUID, key: str, *, if_deleted: bool) -> None:
+        """Drop the copy that a committed delete or restore left behind. Locked again, because the
+        opposite action may have come in between and need it."""
+        media = await repositories.lock(self._session, media_id)
+        if media and (media.deleted_at is not None) == if_deleted:
+            try:
+                await self._storage.delete(key)
+            except StorageUnavailable:
+                # the change stands: the row decides who sees the image
+                logger.error("image object not removed: %s", key)
+        await self._session.commit()
+
+    async def _items(self, images: Sequence[Media]) -> list[AdminMediaItem]:
+        if not images:
+            return []
+        referrers = await self._referrers([media.id for media in images])
+        items = []
+        for media in images:
+            reference = repositories.reference(media.id)
+            posts, alts = [], []
+            for post_id, post in referrers:
+                published = reference in post.public_body
+                if not published and reference not in post.working_body:
+                    continue
+                posts.append(AdminMediaPost(id=post_id, title=post.title, published=published))
+                alts += _alts(post.working_body, reference) + _alts(post.public_body, reference)
+            items.append(
+                AdminMediaItem(
+                    id=media.id,
+                    url=media_url(media),
+                    width=media.width,
+                    height=media.height,
+                    size_bytes=media.size_bytes,
+                    created_at=media.created_at.astimezone(UTC),
+                    deleted_at=media.deleted_at.astimezone(UTC) if media.deleted_at else None,
+                    alt=next((alt for alt in alts if alt), ""),
+                    posts=posts,
+                )
+            )
+        return items
+
+    async def _referrers(self, media_ids: list[uuid.UUID]) -> list[tuple[uuid.UUID, _Referrer]]:
+        """The posts that refer to any of the images, last saved first."""
+        public = {
+            row.id: row
+            for row in await repositories.find_public_referrers(self._session, media_ids)
+        }
+        working = await repositories.find_working_referrers(
+            self._session, media_ids, also=list(public)
+        )
+        found = {}
+        for row in working:
+            post = found[row.id] = _Referrer(row.title, working_body=row.body_markdown)
+            if row.id in public:
+                post.public_body = public[row.id].body_markdown
+        # a post written to the database directly has no working copy
+        for post_id, row in public.items():
+            if post_id not in found:
+                found[post_id] = _Referrer(row.title, public_body=row.body_markdown)
+        return list(found.items())
 
     async def _read(self, media: Media) -> bytes | None:
         # the connection goes back first: a slow read must not keep one from the pages
