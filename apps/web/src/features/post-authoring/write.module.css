@@ -553,3 +553,41 @@
   height: max(100%, var(--space-12));
   transform: translate(-50%, -50%);
 }
+
+/* The 「图片」 page: a card for each image, its button below to the right. */
+.usage {
+  margin-bottom: var(--space-4);
+}
+
+.library {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Cards in a gap of their own, not the lines of one card. */
+.library > .upload {
+  border-top: 1px solid var(--border);
+}
+
+.imageHead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.imageHead > :last-child {
+  min-width: 0;
+}
+
+.imageThumb {
+  flex: none;
+  width: calc(1.5 * var(--space-12));
+  height: calc(1.125 * var(--space-12));
+  object-fit: cover;
+  background-color: var(--surface-warm);
+  border-radius: var(--radius-sm);
+}
+
+.imageActions {
+  justify-content: flex-end;
+}

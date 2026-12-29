@@ -353,4 +353,25 @@ describe('上传图片', () => {
       `${SITE}/api/v1/admin/media?page=1&page_size=1`,
     ])
   })
+
+  it('删除与恢复各发到自己的接口', async () => {
+    answer([() => new Response(null, { status: 204 }), () => json(200, { id: ID })])
+
+    await expect(api.removeImage(ID)).resolves.toEqual({ ok: true, data: null })
+    await expect(api.restoreImage(ID)).resolves.toEqual({ ok: true, data: { id: ID } })
+
+    const media = `${SITE}/api/v1/admin/media/${ID}`
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      `POST ${media}/delete`,
+      `POST ${media}/restore`,
+    ])
+  })
+
+  it('找不回的图片带出接口的原因', async () => {
+    answer([() => problem(410, 'media_gone', { detail: '这张图片已经找不回' })])
+
+    await expect(api.restoreImage(ID)).resolves.toEqual(
+      failed({ kind: 'refused', message: '这张图片已经找不回' }),
+    )
+  })
 })

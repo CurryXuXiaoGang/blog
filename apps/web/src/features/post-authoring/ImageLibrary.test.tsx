@@ -1,0 +1,299 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AdminFailure } from '@/lib/admin-api'
+import type { AdminMediaItem, MediaUsage } from '@/lib/api-client'
+import ImageLibrary from './ImageLibrary'
+
+const images = vi.fn()
+const removeImage = vi.fn()
+const restoreImage = vi.fn()
+
+vi.mock('@/lib/admin-api', () => ({
+  createAdminApi: () => ({ images, removeImage, restoreImage }),
+}))
+
+const USAGE: MediaUsage = {
+  totalBytes: 120 * 1024 ** 2,
+  totalLimitBytes: 2 * 1024 ** 3,
+  todayCount: 1,
+  dailyLimit: 50,
+}
+
+function image(n: number, over: Partial<AdminMediaItem> = {}): AdminMediaItem {
+  return {
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    url: `/media/0000000000004000800000000000000${n}-1600x1200.png`,
+    width: 1600,
+    height: 1200,
+    sizeBytes: 320 * 1024,
+    createdAt: '2026-12-28T17:00:00Z',
+    deletedAt: null,
+    alt: `示例图 ${n}`,
+    posts: [],
+    ...over,
+  }
+}
+
+const use = (n: number, title: string, published: boolean) => ({
+  id: `10000000-0000-4000-8000-00000000000${n}`,
+  title,
+  published,
+})
+
+const found = (items: AdminMediaItem[], usage = USAGE, total = items.length, page = 1) => ({
+  ok: true,
+  data: { items, total, page, pageSize: 10, usage },
+})
+const ok = { ok: true, data: undefined }
+const failed = (failure: AdminFailure) => ({ ok: false, failure })
+
+async function show() {
+  const view = render(<ImageLibrary authUrl="https://curryxu.com" />)
+  await act(async () => {})
+  return view
+}
+
+const cards = () =>
+  within(screen.getByRole('list', { name: '图片' }))
+    .getAllByRole('listitem')
+    .filter((each) => each.parentElement?.getAttribute('aria-label') === '图片')
+const press = async (name: string, within_: HTMLElement = document.body) => {
+  await act(async () => {
+    fireEvent.click(within(within_).getByRole('button', { name }))
+  })
+}
+const dialog = () => screen.getByRole('dialog')
+
+beforeEach(() => {
+  images.mockReset()
+  removeImage.mockReset()
+  restoreImage.mockReset()
+  window.history.replaceState(null, '', '/write/images')
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe('图片页', () => {
+  it('图片页 / 列出缩略图、描述、日期、尺寸、大小与用在哪里', async () => {
+    images.mockResolvedValue(
+      found([
+        image(1, { posts: [use(1, '示例：爬山', true), use(2, '', false)] }),
+        image(2, { alt: '', sizeBytes: 10, width: 1179, height: 2556 }),
+      ]),
+    )
+
+    const view = await show()
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('图片')
+    expect(screen.getByRole('link', { name: '回到文章列表' })).toHaveAttribute('href', '/write')
+    expect(screen.getByText('已用 120 MB / 2 GB')).toBeInTheDocument()
+    const [first, second] = cards()
+    expect(within(first!).getByText('示例图 1')).toBeInTheDocument()
+    expect(first).toHaveTextContent('2026-12-29 上传 · 1600×1200 · 320 KB')
+    expect(first).toHaveTextContent('用在：《示例：爬山》（已发布）、《无标题》')
+    expect(first).not.toHaveTextContent('《无标题》（')
+    expect(within(second!).getByText('没有描述')).toBeInTheDocument()
+    expect(second).toHaveTextContent('2026-12-29 上传 · 1179×2556 · 1 KB')
+    expect(second).toHaveTextContent('没有文章用到')
+    const thumbs = [...view.container.querySelectorAll('img')].map((img) => img.getAttribute('src'))
+    expect(thumbs).toEqual([
+      `/api/v1/admin/media/${image(1).id}/content`,
+      `/api/v1/admin/media/${image(2).id}/content`,
+    ])
+  })
+
+  it('图片页 / 已删除的图片给出找不回的日期与「恢复」，不取缩略图', async () => {
+    images.mockResolvedValue(found([image(1, { deletedAt: '2026-12-27T02:00:00Z' })]))
+
+    const view = await show()
+
+    const [card] = cards()
+    expect(card).toHaveTextContent('已删除2026-12-27 删除，2027-01-26 以后找不回')
+    expect(within(card!).getByRole('button', { name: '恢复' })).toBeInTheDocument()
+    expect(within(card!).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+    expect(view.container.querySelector('img')).toBeNull()
+  })
+
+  it('图片页 / 八成提示', async () => {
+    images.mockResolvedValue(
+      found([], { ...USAGE, totalBytes: 1.65 * 1024 ** 3 + 1024 ** 2, todayCount: 40 }),
+    )
+
+    await show()
+
+    expect(screen.getByText('今天已传 40 张，上限 50 张')).toBeInTheDocument()
+    expect(screen.getByText('图片已用 1.65 GB，上限 2 GB')).toBeInTheDocument()
+  })
+
+  it('空状态与读取失败 / 还没有图片；读不出来时重试', async () => {
+    images.mockResolvedValueOnce(found([]))
+    const view = await show()
+    expect(screen.getByText('还没有图片')).toBeInTheDocument()
+    view.unmount()
+
+    images.mockResolvedValueOnce(failed({ kind: 'network' }))
+    await show()
+    expect(screen.getByText('图片列表读不出来')).toBeInTheDocument()
+    images.mockResolvedValue(found([image(1)]))
+    await press('重试')
+
+    expect(cards()).toHaveLength(1)
+    expect(screen.queryByText('图片列表读不出来')).not.toBeInTheDocument()
+  })
+
+  it('超过一秒才写「正在读取」', async () => {
+    vi.useFakeTimers()
+    images.mockReturnValue(new Promise(() => {}))
+    render(<ImageLibrary authUrl="https://curryxu.com" />)
+    act(() => void vi.advanceTimersByTime(1000))
+    expect(screen.queryByText('正在读取')).not.toBeInTheDocument()
+    act(() => void vi.advanceTimersByTime(1))
+    expect(screen.getByText('正在读取')).toBeInTheDocument()
+  })
+
+  it('分页：每页的链接，超过末页时取末页', async () => {
+    window.history.replaceState(null, '', '/write/images?page=9')
+    images
+      .mockResolvedValueOnce(found([], USAGE, 11, 9))
+      .mockResolvedValue(found([image(1)], USAGE, 11, 2))
+
+    await show()
+
+    expect(images.mock.calls).toEqual([[9], [2]])
+    expect(screen.getByRole('link', { name: '上一页' })).toHaveAttribute(
+      'href',
+      '/write/images?page=1',
+    )
+  })
+
+  it.each([
+    ['login_required', '需要登录'],
+    ['not_author', '这个账号没有写作权限'],
+  ] as const)('%s 时只给现有写作页的提示', async (kind, title) => {
+    images.mockResolvedValue(failed({ kind }))
+
+    await show()
+
+    expect(screen.getByText(title)).toBeInTheDocument()
+    expect(screen.queryByText('图片列表读不出来')).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: '图片' })).not.toBeInTheDocument()
+  })
+})
+
+describe('删除与恢复', () => {
+  const used = image(1, { posts: [use(1, '甲', true), use(2, '乙', false)] })
+
+  it('删除在用的图片：列出文章名，已发布的写明读者马上看不到；「先不删」不发请求', async () => {
+    images.mockResolvedValue(found([used]))
+    await show()
+
+    await press('删除')
+
+    expect(within(dialog()).getByRole('heading')).toHaveTextContent('删除这张图片？')
+    expect(dialog()).toHaveTextContent('这些文章还在用它：')
+    expect(
+      within(dialog())
+        .getAllByRole('listitem')
+        .map((each) => each.textContent),
+    ).toEqual(['甲（已发布，读者马上看不到这张图）', '乙'])
+    expect(dialog()).toHaveTextContent('30 天内可以恢复。')
+    await press('先不删', dialog())
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(removeImage).not.toHaveBeenCalled()
+  })
+
+  it('没有文章用到的图片：确认框不写「这些文章还在用它」', async () => {
+    images.mockResolvedValue(found([image(1)]))
+    await show()
+
+    await press('删除')
+
+    expect(dialog()).not.toHaveTextContent('这些文章还在用它')
+    expect(within(dialog()).queryByRole('list')).not.toBeInTheDocument()
+    expect(dialog()).toHaveTextContent('30 天内可以恢复。')
+  })
+
+  it('确认删除后重新读列表，键盘落回标题', async () => {
+    images.mockResolvedValueOnce(found([used]))
+    images.mockResolvedValue(found([image(1, { deletedAt: '2026-12-29T02:00:00Z' })]))
+    removeImage.mockResolvedValue(ok)
+    await show()
+
+    await press('删除')
+    await press('删除图片', dialog())
+
+    expect(removeImage.mock.calls).toEqual([[used.id]])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(cards()[0]).toHaveTextContent('已删除')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+  })
+
+  it('删除进行中两个按钮都点不了', async () => {
+    images.mockResolvedValue(found([used]))
+    removeImage.mockReturnValue(new Promise(() => {}))
+    await show()
+
+    await press('删除')
+    await press('删除图片', dialog())
+
+    expect(within(dialog()).getByRole('button', { name: '删除图片' })).toBeDisabled()
+    expect(within(dialog()).getByRole('button', { name: '先不删' })).toBeDisabled()
+  })
+
+  it('没删成时在那一张上说明', async () => {
+    images.mockResolvedValue(found([used]))
+    removeImage.mockResolvedValue(failed({ kind: 'server', status: 503 }))
+    await show()
+
+    await press('删除')
+    await press('删除图片', dialog())
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(within(cards()[0]!).getByRole('alert')).toHaveTextContent('没删成，请稍后再试')
+  })
+
+  it('删除时登录过期：给登录提示，不写「没删成」', async () => {
+    images.mockResolvedValue(found([used]))
+    removeImage.mockResolvedValue(failed({ kind: 'login_required' }))
+    await show()
+
+    await press('删除')
+    await press('删除图片', dialog())
+
+    expect(within(cards()[0]!).getByRole('link', { name: '去登录' })).toBeInTheDocument()
+    expect(screen.queryByText('没删成，请稍后再试')).not.toBeInTheDocument()
+  })
+
+  const deleted = image(1, { deletedAt: '2026-12-27T02:00:00Z' })
+
+  it('恢复后重新读列表', async () => {
+    images.mockResolvedValueOnce(found([deleted]))
+    images.mockResolvedValue(found([image(1)]))
+    restoreImage.mockResolvedValue(ok)
+    await show()
+
+    await press('恢复')
+
+    expect(restoreImage.mock.calls).toEqual([[deleted.id]])
+    expect(cards()[0]).toHaveTextContent('示例图 1')
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+  })
+
+  it.each([
+    [{ kind: 'refused', message: '这张图片已经找不回' }, '这张图片已经找不回'],
+    [{ kind: 'network' }, '没恢复成，请稍后再试'],
+  ] as const)('恢复失败：%o', async (failure, message) => {
+    images.mockResolvedValue(found([deleted]))
+    restoreImage.mockResolvedValue(failed(failure))
+    await show()
+
+    await press('恢复')
+
+    expect(within(cards()[0]!).getByRole('alert')).toHaveTextContent(message)
+    expect(within(cards()[0]!).getByRole('button', { name: '恢复' })).toBeEnabled()
+  })
+})

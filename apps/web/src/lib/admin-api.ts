@@ -4,12 +4,14 @@
  */
 import {
   createAdminPost,
+  deleteAdminMedia,
   deleteAdminPost,
   discardAdminPost,
   getAdminPost,
   listAdminMedia,
   listAdminPosts,
   publishAdminPost,
+  restoreAdminMedia,
   saveAdminPost,
   unpublishAdminPost,
   uploadAdminMedia,
@@ -39,7 +41,7 @@ export type AdminFailure =
         | 'not_draft'
         | 'timeout'
     }
-  /** An upload refused for a reason the API words for the author. */
+  /** An upload or restore refused for a reason the API words for the author. */
   | { kind: 'refused'; message: string; stops?: boolean }
   | { kind: 'server'; status: number }
   | { kind: 'conflict'; version: number; savedAt: string; status: string }
@@ -92,6 +94,13 @@ function classifyUpload(status: number, error: unknown): AdminFailure {
   // The daily number is used up: the ones after it would be refused the same way.
   const stops = status === 429 ? { stops: true } : {}
   return { kind: 'refused', message: worded, ...stops }
+}
+
+/** An image past restoring is said so in the API's own words. */
+function classifyRestore(status: number, error: unknown): AdminFailure {
+  const { code, detail } = (error ?? {}) as Partial<ProblemDetails>
+  if (status === 410 && code === 'media_gone' && detail) return { kind: 'refused', message: detail }
+  return classify(status, error)
 }
 
 export function createAdminApi(authUrl: string) {
@@ -148,6 +157,14 @@ export function createAdminApi(authUrl: string) {
   return {
     imageReadable,
     uploadImage,
+    removeImage: (id: string) =>
+      call<void>(() => deleteAdminMedia({ ...options(), path: { media_id: id } })),
+    restoreImage: (id: string) =>
+      call<AdminMedia>(
+        () => restoreAdminMedia({ ...options(), path: { media_id: id } }),
+        undefined,
+        classifyRestore,
+      ),
     images: (page: number, pageSize = 10) =>
       call<AdminMediaPage>(() =>
         listAdminMedia({ ...options(), query: { page, page_size: pageSize } }),

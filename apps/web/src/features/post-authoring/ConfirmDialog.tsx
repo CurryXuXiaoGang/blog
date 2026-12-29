@@ -4,6 +4,8 @@ import styles from './write.module.css'
 
 type Props = ConfirmText & {
   open: boolean
+  /** Said after the list. */
+  closing?: string
   /** The answer was yes and is being carried out: nothing can be clicked twice. */
   busy: boolean
   tone?: 'primary' | 'plain' | 'danger'
@@ -13,7 +15,18 @@ type Props = ConfirmText & {
 
 /** Asks before something that cannot simply be taken back. The rest of the page waits. */
 export default function ConfirmDialog(props: Props) {
-  const { open, title, lines, confirm, cancel, busy, tone = 'primary', onConfirm, onCancel } = props
+  const {
+    open,
+    title,
+    lines,
+    closing,
+    confirm,
+    cancel,
+    busy,
+    tone = 'primary',
+    onConfirm,
+    onCancel,
+  } = props
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const [first, ...rest] = lines
@@ -65,11 +78,13 @@ export default function ConfirmDialog(props: Props) {
       <p className={styles.text}>{first}</p>
       {rest.length > 0 && (
         <ul className={styles.consequences}>
-          {rest.map((line) => (
-            <li key={line}>{line}</li>
+          {rest.map((line, index) => (
+            // two posts can have the same title
+            <li key={index}>{line}</li>
           ))}
         </ul>
       )}
+      {closing && <p className={styles.text}>{closing}</p>}
       <div className={`${styles.choices} ${styles.answers}`}>
         <button type="button" className={styles.button} disabled={busy} onClick={onCancel}>
           {cancel}

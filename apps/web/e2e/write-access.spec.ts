@@ -69,8 +69,8 @@ test.describe('写作页面外壳与收录', () => {
 })
 
 test.describe('写作页面不许被嵌入', () => {
-  test('写作页面不许被嵌入_两个写作页面带响应头', async ({ request }) => {
-    for (const path of ['/write', `/write/edit?id=${randomUUID()}`]) {
+  test('写作页面不许被嵌入_三个写作页面带响应头', async ({ request }) => {
+    for (const path of ['/write', `/write/edit?id=${randomUUID()}`, '/write/images']) {
       const response = await request.get(path)
       expect(response.headers()['content-security-policy'], path).toBe("frame-ancestors 'none'")
     }
