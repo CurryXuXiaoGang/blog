@@ -99,6 +99,7 @@ export function LanguageProvider({
   // The record is written here, before any save starts, so leaving the page does not lose it.
   const save = useCallback((next: Lang) => {
     remember({ lang: next, mark: 'unsaved' })
+    fromAccount.current = true
     const click = ++saves.current
     subscribers.current.forEach((fn) => fn(next, click))
   }, [])

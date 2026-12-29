@@ -461,6 +461,21 @@ describe('账号语言', () => {
     expect(text('state')).toBe('zh false')
   })
 
+  it.each([
+    ['已登录时点的', true],
+    ['答复前点、答复到了补存的', false],
+  ])('从后退缓存回来 / %s，记录在别处删掉后换回浏览器语言', (_, answeredFirst) => {
+    mount('zh')
+    if (answeredFirst) follow(signedIn('zh'))
+    click('en')
+    if (!answeredFirst) follow(signedIn('zh'))
+    clearCookie()
+    pageshow(true)
+    follow(SIGNED_OUT)
+
+    expect(text('state')).toBe('zh false')
+  })
+
   it('换语言后 follow 等函数不变，可以放进副作用的依赖', () => {
     mount('zh')
     const { follow: first, subscribeSave, saved } = i18n
