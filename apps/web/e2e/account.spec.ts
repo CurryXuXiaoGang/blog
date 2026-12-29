@@ -1,8 +1,10 @@
 /**
  * e2e tests for the account's language (site-language): applied once the login service answers,
  * forgotten on sign-out, and saved when a signed-in reader clicks the language button.
+ * Below that (integration-curryxu): reading with a slow, unreachable or confused login service or
+ * without scripts, and the sign-in answer staying in the page.
  */
-import { test, expect, type BrowserContext, type Page } from '@playwright/test'
+import { test, expect, type BrowserContext, type Page, type Route } from '@playwright/test'
 import { resetFakeAuth, setAccount, signedInCount, signIn } from './auth'
 import { clearPosts, seedPosts } from './seed'
 
@@ -346,4 +348,192 @@ test('账号语言的应用 / 写作页全中文，点「博客」后是账号�
   await page.getByRole('navigation').getByRole('link', { name: '博客', exact: true }).click()
   await expect(page).toHaveURL('/')
   await expectLanguage(page, 'en')
+})
+
+// ─── 慢、不通、关脚本与不外传（integration-curryxu） ──────────────────────────
+
+const SITE = 'http://localhost:3100'
+const ASK = `${AUTH}/api/auth/signed-in`
+
+const banner = (page: Page) => page.getByRole('banner')
+const signInLink = (page: Page) => banner(page).getByRole('link', { name: '登录', exact: true })
+const accountLink = (page: Page) => banner(page).getByRole('link', { name: '账号', exact: true })
+
+/** The list, then the article behind its link. */
+async function read(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { level: 2, name: '最新文章' })).toBeVisible()
+  await page.getByRole('link', { name: '账号样例' }).click()
+  await expect(page).toHaveURL('/posts/a/')
+  await expect(page.getByRole('heading', { level: 1, name: '账号样例' })).toBeVisible()
+}
+
+test('查到登录状态之前与查不到时 / 超时后又收到答复', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ delay: 3000 })
+  let answered = false
+  page.on('response', (response) => {
+    if (response.url() === ASK) answered = true
+  })
+
+  await page.goto('/')
+
+  await expect(page.getByRole('link', { name: '账号样例' })).toBeVisible()
+  await expect(signInLink(page)).toBeVisible()
+  expect(answered, '「登录」要出现在答复之前').toBe(false)
+  await expect(accountLink(page)).toBeVisible()
+  expect(answered).toBe(true)
+  await expect(signInLink(page)).toHaveCount(0)
+})
+
+// What the browser gets instead of an answer. The CORS headers let the page read the made-up
+// bodies, so that it is their content and not the browser that has to reject them.
+const CORS = {
+  'access-control-allow-origin': SITE,
+  'access-control-allow-credentials': 'true',
+}
+const answerWith = (body: string) => (route: Route) =>
+  route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body })
+
+for (const [name, handle] of [
+  ['连不上', (route: Route) => route.abort('connectionrefused')],
+  ['一直不答复', () => {}],
+  ['200 但不是 JSON', answerWith('<html>维护中</html>')],
+  ['200 但没有 signedIn', answerWith('{"language":"en"}')],
+  ['200 但 signedIn 是字符串', answerWith('{"signedIn":"true","language":"en"}')],
+  ['200 但正文是 null', answerWith('null')],
+] as const) {
+  test(`查到登录状态之前与查不到时 / 登录服务不通时照常阅读（${name}）`, async ({
+    page,
+    context,
+  }) => {
+    let asked = 0
+    await context.route(ASK, (route) => {
+      asked += 1
+      return handle(route)
+    })
+    const shown = prompts(page)
+
+    await page.goto('/')
+    await expect(signInLink(page)).toBeVisible()
+    await read(page)
+
+    await expect(signInLink(page)).toBeVisible()
+    await expect(accountLink(page)).toHaveCount(0)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+    // Why a pause: an error or a change of language would come after the answer, and nothing on
+    // screen says when the page has handled it.
+    await page.waitForTimeout(500)
+    await expectNoAlert(page)
+    expect(shown).toEqual([])
+    expect(await record(context)).toBeUndefined()
+    expect(asked, '问的是被替换掉的地址').toBeGreaterThan(0)
+  })
+}
+
+test('查到登录状态之前与查不到时 / 登录服务返回 503 时照常阅读', async ({ page, context }) => {
+  await signIn(context, 'author', { session: 'down' })
+  const shown = prompts(page)
+  const answered = page.waitForResponse(ASK)
+
+  await page.goto('/')
+  expect((await answered).status()).toBe(503)
+  await expect(signInLink(page)).toBeVisible()
+  await read(page)
+
+  await expect(signInLink(page)).toBeVisible()
+  // Why a pause: as above.
+  await page.waitForTimeout(500)
+  await expectNoAlert(page)
+  expect(shown).toEqual([])
+})
+
+test.describe(() => {
+  test.use({ javaScriptEnabled: false })
+
+  test('查到登录状态之前与查不到时 / 关闭脚本', async ({ page }) => {
+    await page.goto('/')
+
+    await expect(accountLink(page)).toBeVisible()
+    await expect(accountLink(page)).toHaveAttribute('href', `${AUTH}/account`)
+    await expect(signInLink(page)).toHaveCount(0)
+    expect(await signedInCount()).toBe(0)
+  })
+})
+
+test('登录状态的答复不保存不回传 / 已登录读者看一圈之后', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ language: 'en' })
+  const given = await context.cookies()
+  const sent: Promise<string>[] = []
+  const elsewhere: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.origin === AUTH) return
+    if (url.origin !== SITE) return void elsewhere.push(request.url())
+    sent.push(
+      request
+        .allHeaders()
+        .then((headers) =>
+          [request.url(), JSON.stringify(headers), request.postData() ?? ''].join('\n'),
+        ),
+    )
+  })
+  const printed: string[] = []
+  page.on('console', (message) => printed.push(message.text()))
+
+  await open(page)
+  await expect(banner(page).getByRole('link', { name: 'Account' })).toBeVisible()
+  await page.getByRole('link', { name: '账号样例' }).click()
+  await expect(page).toHaveURL('/posts/a/')
+  await expect(banner(page).getByRole('link', { name: 'Account' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await banner(page).getByRole('link', { name: 'Blog', exact: true }).click()
+  await expectLanguage(page, 'en')
+  await expect(page).toHaveURL('/')
+  await page.waitForLoadState('networkidle')
+  // Why a pause: what should not be stored, sent or printed would not show on screen.
+  await page.waitForTimeout(500)
+
+  // The two the stand-in set are as they were; the site added the language and nothing else.
+  const cookies = await context.cookies()
+  expect(cookies.filter((cookie) => cookie.name !== 'blog_lang')).toEqual(given)
+  expect(cookies.filter((cookie) => cookie.name === 'blog_lang')).toMatchObject([
+    { value: 'en.account', expires: -1, path: '/', sameSite: 'Lax' },
+  ])
+  expect(
+    await page.evaluate(async () => ({
+      local: localStorage.length,
+      session: sessionStorage.length,
+      databases: (await indexedDB.databases()).length,
+      caches: (await caches.keys()).length,
+    })),
+  ).toEqual({ local: 0, session: 0, databases: 0, caches: 0 })
+  const requests = await Promise.all(sent)
+  expect(requests.length).toBeGreaterThan(0)
+  expect(requests.filter((request) => /signed.?in/i.test(request))).toEqual([])
+  expect(elsewhere).toEqual([])
+  expect(printed).toEqual([])
+})
+
+test('浏览器向登录服务询问登录状态 / 从后退缓存回来（手动派发 pageshow）', async ({
+  page,
+  context,
+}) => {
+  await open(page)
+  await expect(signInLink(page)).toBeVisible()
+
+  await signIn(context, 'author')
+  await setAccount({ delay: 1500 })
+  // Playwright's Chromium keeps no back-forward cache, so the page is told it was restored.
+  await page.evaluate(() => {
+    for (const type of ['pagehide', 'pageshow']) {
+      window.dispatchEvent(new PageTransitionEvent(type, { persisted: true }))
+    }
+  })
+  // Why a pause: an entry emptied by the restore would be empty by now; the answer is not due.
+  await page.waitForTimeout(500)
+  await expect(signInLink(page)).toBeVisible({ timeout: 0 })
+
+  await expect(accountLink(page)).toBeVisible()
+  expect(await signedInCount()).toBe(2)
 })
