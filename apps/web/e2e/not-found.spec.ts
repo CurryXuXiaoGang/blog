@@ -62,3 +62,35 @@ test.describe('英文界面的 404', () => {
     }
   })
 })
+
+// Why: an address that differs from the home page only in its query keeps Next's not-found page.
+for (const { locale, blog, home, heading, title } of [
+  { locale: 'zh-CN', blog: '博客', home: '回到博客首页', heading: '博客', title: '博客 · curryxu' },
+  {
+    locale: 'en-US',
+    blog: 'Blog',
+    home: 'Back to the blog home',
+    heading: 'Blog',
+    title: 'Blog · curryxu',
+  },
+]) {
+  test.describe(`页眉导航入口与主页一致 / 在打不开的分页地址点「${blog}」`, () => {
+    test.use({ locale })
+
+    for (const [area, name] of [
+      ['banner', blog],
+      ['main', home],
+    ] as const) {
+      test(`页面上的「${name}」打开博客首页`, async ({ page }) => {
+        await page.goto('/?page=99', { waitUntil: 'networkidle' })
+        await expect(page.locator('h1')).not.toHaveText(heading)
+
+        await page.getByRole(area).getByRole('link', { name, exact: true }).click()
+
+        await expect(page).toHaveURL('/')
+        await expect(page.locator('h1')).toHaveText(heading)
+        await expect(page).toHaveTitle(title)
+      })
+    }
+  })
+}
