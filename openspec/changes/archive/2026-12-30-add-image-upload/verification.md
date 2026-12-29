@@ -238,3 +238,10 @@ D29、D31、D32、D33、D36 里有作者看得到的做法（D29 还有读者看
 | design §7 可访问性 | 键盘、焦点、live region、axe、目标尺寸见证据第 12 项 |
 | design §8 响应式 | 320px 无横向滚动 |
 | design §9 文案与语言 | 写作页、图片页固定中文；正文内容区标 `zh-CN`；公开页面没有新增界面文字 |
+
+## 归档
+
+- 时间：2026-12-30。归档提交 `0e054bc`；归档前 `origin/main` 没有新提交。
+- 主规格同步：同步前 125 条 requirement、360 个 scenario，同步后 150 条、425 个（新增 25 条、修改 5 条）；逐条比对，原有的 requirement 与 scenario 没有丢，delta 之外的块一字未变。`openspec validate --all --strict`：10 passed、0 failed。
+- 归档后 `make check`（`lockf` 单行写法，`0e054bc`）：退出码 0；pytest 608 passed；vitest 51 个文件、1162 passed；部署脚本测试 129 通过、0 失败；`actionlint` 未安装，跳过。
+- 归档后没有重跑 `make e2e`：`d909eb3` 之后只改了 `openspec/` 下的文件。
