@@ -110,7 +110,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Interfaces:
   - `GET /api/v1/admin/media?page&page_size` → `AdminMediaPage{items, page, pageSize, total, usage}`；项 `AdminMediaItem{id, url, width, height, sizeBytes, createdAt, deletedAt: datetime | None, alt: str, posts: list[{id, title, published: bool}]}`；分页字段名与现有 `AdminPostPage` 一致
   - `POST /api/v1/admin/media/{media_id}/delete` → 204；`POST /api/v1/admin/media/{media_id}/restore` → 200 `AdminMedia`
-- RED: 按上传时间倒序与分页；`posts` 含草稿工作稿与公开正文的引用，`published` 只看公开正文；`alt` 取引用正文里第一个非空替代文字；删除后公开与作者读取都 404；恢复后字节相同、文章未改；31 天前删除的恢复 410「这张图片已经找不回」且不在列表、不计总量；复制失败时删除返回 503 且记录未标删；删原对象失败仍 204 且读取 404；恢复时 `trash/` 里没有对象得 410；无人引用的图片不会被任何接口自动删除
+- RED: 按上传时间倒序与分页；`posts` 含草稿工作稿与公开正文的引用，`published` 只看公开正文；`alt` 取引用正文里第一个非空替代文字；删除后公开与作者读取都 404（例外：图片页带 `?deleted=true` 的作者读取，30 天内仍返回原图，见 design D39）；恢复后字节相同、文章未改；31 天前删除的恢复 410「这张图片已经找不回」且不在列表、不计总量；复制失败时删除返回 503 且记录未标删；删原对象失败仍 204 且读取 404；恢复时 `trash/` 里没有对象得 410；无人引用的图片不会被任何接口自动删除
 - GREEN: 删除顺序：锁行 → `copy(media/…, trash/…)` → 提交 `deleted_at` → `delete(media/…)`（失败只记日志）。恢复：锁行 → 期限 → `copy(trash/…, media/…)` → 清 `deleted_at` → 删 `trash/` 对象
 - Verify: `cd apps/api && uv run pytest tests/integration/test_media_library.py` → 全过；`make api-contract` 通过
 

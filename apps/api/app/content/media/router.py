@@ -67,7 +67,6 @@ class _ImageResponse(Response):
                 }
             )
             for start in range(0, len(self.body), _SEND_CHUNK_BYTES):
-                # a copy: a view would keep the whole image alive until the last chunk is gone
                 chunk = bytes(self.body[start : start + _SEND_CHUNK_BYTES])
                 await send({"type": "http.response.body", "body": chunk, "more_body": True})
             await send({"type": "http.response.body", "body": b""})

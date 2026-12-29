@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 # what readers may be sent of images in a day (design D12)
 _DAILY_IMAGE_TRAFFIC_BYTES = 3 * 1024**3
 # image bytes held until they are sent, and how long a read waits for room among them (design D38);
-# the wait is below the 30 seconds after which the site's proxy gives up with a 500
+# the site's proxy gives up after 30 idle seconds with a plain 500: the wait alone is below that,
+# but the wait followed by a slow bucket read (up to about 26 s with its retry) can exceed it
 _IMAGE_MEMORY_BYTES = 64 * 1024**2
 _IMAGE_MEMORY_WAIT_SECONDS = 10
 
