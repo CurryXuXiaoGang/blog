@@ -25,7 +25,7 @@
 - [x] 5.1 验证首屏语言、关闭脚本与爬虫请求（Req: 打开时直接是目标语言、搜索引擎看到的语言；Verify: 端到端用例）
 - [x] 5.2 验证 320px、放大字号与无障碍（Req: 英文界面的窄屏与点击范围；Verify: 端到端量尺寸与 axe）
 - [x] 5.3 改产品与设计基线（Req: 英文界面的文字；Verify: 阅读 diff）
-- [ ] 5.4 运行 `make check` 与 `make e2e`（Req: 全部；Verify: 两条命令通过，结果写入 verification.md）
+- [x] 5.4 运行 `make check` 与 `make e2e`（Req: 全部；Verify: 两条命令通过，结果写入 verification.md）
 
 ## Workflow follow-up
 
