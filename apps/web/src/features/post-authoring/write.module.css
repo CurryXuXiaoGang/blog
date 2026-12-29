@@ -527,3 +527,29 @@
   background-color: var(--surface-warm);
   border-radius: var(--radius-sm);
 }
+
+/*
+ * The preview is the article as readers get it, but for what is pressed there: at every width it
+ * is at least 44px both ways (post-authoring). The article page keeps its own sizes.
+ */
+.preview article > :is(nav, details) a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--space-12);
+  min-height: var(--space-12);
+}
+
+/* 「复制」 looks as it will: only the area that answers to it is larger. */
+.preview [data-post-body] button {
+  position: relative;
+}
+
+.preview [data-post-body] button::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--space-12));
+  height: max(100%, var(--space-12));
+  transform: translate(-50%, -50%);
+}

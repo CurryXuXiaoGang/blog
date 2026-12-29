@@ -134,7 +134,19 @@ export function createAdminApi(authUrl: string) {
     return late ? { ok: false, failure: { kind: 'timeout' } } : result
   }
 
+  /**
+   * For an image that did not load: whether it can be read now, after renewing an expired login.
+   */
+  async function imageReadable(url: string) {
+    // Only the status is wanted; the browser loads the image itself.
+    const send = async () => ({
+      response: await fetch(url, { signal: AbortSignal.timeout(60000) }).catch(() => undefined),
+    })
+    return (await call(send)).ok
+  }
+
   return {
+    imageReadable,
     uploadImage,
     images: (page: number, pageSize = 10) =>
       call<AdminMediaPage>(() =>

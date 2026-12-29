@@ -550,7 +550,7 @@ function EditForm(props: FormProps) {
         </div>
       </div>
       {/* Outside, so that the article does not take over the text styles of this page. */}
-      {previewing && <PreviewPane state={state} onBack={back} />}
+      {previewing && <PreviewPane state={state} authUrl={authUrl} onBack={back} />}
     </>
   )
 }

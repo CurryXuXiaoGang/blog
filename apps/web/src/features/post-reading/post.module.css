@@ -103,6 +103,16 @@
   height: auto;
 }
 
+/*
+ * This site's images (in the preview, read through the author's address) keep their room when they
+ * fail to load too: inline, the browser would shrink one to its words. At the bottom of the line,
+ * because a failed one takes its baseline from those words, and what follows would move.
+ */
+.body img:is([src^='/media/'], [src^='/api/v1/admin/media/'])[width][height] {
+  display: inline-block;
+  vertical-align: bottom;
+}
+
 /* A task list starts at the text's left edge: its checkboxes stand where the bullets would. */
 .body :global(.contains-task-list) {
   padding-inline-start: 0;

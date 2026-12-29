@@ -94,11 +94,25 @@ function demoteHeadings() {
   }
 }
 
-/** Lazy images, names for task list checkboxes, and decoded footnote ids. */
+/** The address of an uploaded image says how large it is (design D2). */
+const SITE_IMAGE = /^\/media\/[0-9a-f]{32}-(\d+)x(\d+)\.(jpg|png|webp|gif)$/
+
+/** So that the page keeps room for the image before it is here. A size the author gave stays. */
+function reserveRoom(img: Element) {
+  const size = SITE_IMAGE.exec(String(img.properties.src))
+  const { width, height } = img.properties
+  if (size && width === undefined && height === undefined)
+    Object.assign(img.properties, { width: Number(size[1]), height: Number(size[2]) })
+}
+
+/** Lazy, sized images, names for task list checkboxes, and decoded footnote ids. */
 function annotate() {
   return (tree: Root) => {
     for (const el of elements(tree)) {
-      if (el.tagName === 'img') el.properties.loading = 'lazy'
+      if (el.tagName === 'img') {
+        el.properties.loading = 'lazy'
+        reserveRoom(el)
+      }
       if (el.tagName === 'input')
         el.properties.ariaLabel = el.properties.checked ? '已完成' : '未完成'
       // Footnote ids arrive percent-encoded; store them decoded, like every other id.
@@ -193,6 +207,8 @@ function tableOfContents(tree: Root): TocItem[] {
 /** Markdown to sanitised React elements: on the server, and in the browser for the preview. */
 export async function renderMarkdown(
   source: string,
+  /** `imageSrc` says where each image is to be read from, instead of its own address. */
+  { imageSrc }: { imageSrc?: (src: string) => string } = {},
 ): Promise<{ content: ReactNode; toc: TocItem[] }> {
   const tree = (await processor.run(processor.parse(source))) as Root
   const content = toJsxRuntime(tree, {
@@ -201,6 +217,12 @@ export async function renderMarkdown(
     jsxs,
     passNode: true,
     components: {
+      img: ({ node, src, alt, ...props }) => {
+        void node // hast node, not a DOM attribute
+        const from = typeof src === 'string' && imageSrc ? imageSrc(src) : src
+        // eslint-disable-next-line @next/next/no-img-element -- the body's own image, as written
+        return <img {...props} src={from} alt={alt} />
+      },
       pre: ({ node, children }) => {
         const code = node && elements(node).find((el) => el.tagName === 'code')
         const language = [code?.properties.className]
