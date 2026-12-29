@@ -2,6 +2,7 @@
 
 /* Outer element: full-bleed background and bottom border (site-shell spec, D18). */
 .header {
+  position: relative;
   background-color: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -12,10 +13,12 @@
   --page-gutter: var(--container-gutter-phone);
   max-width: var(--container-max);
   margin-inline: auto;
-  padding: var(--space-4) var(--page-gutter);
+  padding: var(--space-2) var(--page-gutter);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-6);
+  justify-content: flex-end;
+  column-gap: var(--space-3);
 }
 
 @media (min-width: 640px) {
@@ -31,10 +34,11 @@
 }
 
 .siteName {
+  margin-inline-end: auto;
   color: var(--fg);
-  font-size: var(--text-base);
+  font-size: var(--text-xl);
   font-weight: 600;
-  min-height: var(--space-6);
+  min-height: var(--space-12);
   min-width: var(--space-6);
   display: inline-flex;
   align-items: center;
@@ -42,16 +46,30 @@
 }
 
 .nav {
+  display: block;
+}
+
+.navList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
-  /* Why: wide enough that the two links' tap areas do not overlap. */
-  gap: var(--space-5);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: var(--space-8);
 }
 
 .navLink {
+  /* Why: 「下载」 is a button that looks like the links beside it. */
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  gap: var(--space-2);
   color: var(--fg-2);
-  font-size: var(--text-sm);
   text-decoration: none;
-  min-height: var(--space-6);
+  min-height: var(--space-12);
   min-width: var(--space-6);
   display: inline-flex;
   align-items: center;
@@ -66,6 +84,154 @@
   text-decoration: underline;
 }
 
-.navLink:hover {
+.navLink:hover,
+.navLink:focus-visible {
   color: var(--fg);
+}
+
+.group {
+  position: relative;
+}
+
+.chevron {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: translateY(-25%) rotate(45deg);
+}
+
+.dropdown {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  right: 0;
+  width: calc(var(--space-12) * 6);
+  margin: 0;
+  padding: var(--space-2);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  list-style: none;
+}
+
+.dropdownLink {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.dropdownLink:hover,
+.dropdownLink:focus-visible {
+  background-color: var(--surface-warm);
+  text-decoration: underline;
+}
+
+.itemLabel {
+  font-weight: 600;
+}
+
+.itemDescription {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.menuButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-12);
+  height: var(--space-12);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.menuIcon {
+  width: var(--space-6);
+  height: var(--space-3);
+  border-block: 2px solid currentcolor;
+}
+
+.sheet {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  inset-inline: 0;
+  padding: var(--space-3) var(--page-gutter) var(--space-6);
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.sheetList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sheetLink {
+  display: flex;
+  align-items: center;
+  min-height: var(--space-12);
+  color: var(--fg);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sheetLink:hover,
+.sheetLink:focus-visible {
+  text-decoration: underline;
+}
+
+.groupTitle {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The wide navigation and the phone menu swap at the baseline breakpoint. */
+@media (min-width: 768px) {
+  .menuButton,
+  .sheet {
+    display: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .nav {
+    display: none;
+  }
+}
+
+/* In dark mode the header and its panels take the page background, as on curryxu.com (D4). */
+@media (prefers-color-scheme: dark) {
+  .header,
+  .dropdown,
+  .sheet {
+    background-color: var(--bg);
+  }
+}
+
+/* Without scripts the buttons do nothing: list every entry in the header, below the site name.
+   Stays last, to win over the width queries and the `hidden` attribute. */
+@media (scripting: none) {
+  .nav,
+  .menuButton {
+    display: none;
+  }
+
+  .sheet {
+    display: block;
+    position: static;
+    flex-basis: 100%;
+    padding-inline: 0;
+    border-bottom: 0;
+  }
 }

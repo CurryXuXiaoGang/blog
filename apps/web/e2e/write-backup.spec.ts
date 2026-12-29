@@ -1,6 +1,7 @@
 /** Unsaved content kept on this device, and the question before leaving (post-authoring). */
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
+import { stubExternalSites } from './external'
 import { clearPosts, clearWorkingCopies } from './seed'
 
 const POSTS = '/api/v1/admin/posts'
@@ -13,7 +14,8 @@ const title = (page: Page) => page.getByRole('textbox', { name: '标题' })
 const status = (page: Page) => page.getByRole('status')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const backups = (page: Page) => page.getByRole('region', { name: '这台设备上没保存的内容' })
-const home = (page: Page) => page.getByRole('link', { name: '首页' })
+const home = (page: Page) =>
+  page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '博客' })
 
 /** Reads through the page, so that the browser adds the login cookie. */
 const posts = async (page: Page) => {
@@ -171,8 +173,8 @@ test.describe('从列表找回本机内容', () => {
     await expect(status(page)).toContainText('已保存')
 
     await page.goto('/write')
-    await expect(page.getByRole('listitem')).toHaveCount(1)
-    await expect(page.getByRole('listitem')).toContainText('路上写的')
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('main').getByRole('listitem')).toContainText('路上写的')
     await expect(backups(page)).toHaveCount(0)
   })
 
@@ -384,4 +386,114 @@ test.describe('需要登录时给登录链接', () => {
     await expect(status(page)).toContainText('已保存')
     expect((await posts(page)).map((post) => post.title)).toEqual(['重置密码前写的'])
   })
+})
+
+test.describe('离开前确认：页眉的各个入口', () => {
+  test.beforeEach(({ context }) => stubExternalSites(context))
+
+  const banner = (page: Page) => page.getByRole('banner')
+  const siteName = (page: Page) => banner(page).getByRole('link', { name: 'curryxu' })
+  const nav = (page: Page) => page.getByRole('navigation', { name: '主导航' })
+  const expanded = (page: Page) => banner(page).locator('[aria-expanded="true"]')
+
+  /** A new post with content that the server does not have: saving fails from here on. */
+  async function writeUnsaved(page: Page) {
+    await openNew(page)
+    // Only writes: after going back, the page still has to learn that the post was never made.
+    await page.route('**/api/v1/admin/**', (route) =>
+      route.request().method() === 'GET' ? route.fallback() : route.abort(),
+    )
+    await title(page).fill('路上写的')
+    // In the alert: the phone layout leaves the status empty when saving fails.
+    await expect(page.locator('main')).toContainText('保存失败')
+    return page.url()
+  }
+
+  /** Answers every question the same way, and records the kind of each. */
+  function answer(page: Page, leave: boolean) {
+    const asked: string[] = []
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.type())
+      return leave ? dialog.accept() : dialog.dismiss()
+    })
+    return asked
+  }
+
+  test('点通往别的网站的入口并取消', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const asked = answer(page, false)
+    const address = await writeUnsaved(page)
+    const download = nav(page).getByRole('button', { name: '下载' })
+    const downloadLink = nav(page).getByRole('link', { name: /我的秘书.*AI 秘书/ })
+    const entries = [
+      siteName(page),
+      home(page),
+      nav(page).getByRole('link', { name: '我的秘书', exact: true }),
+      nav(page).getByRole('link', { name: '每日 AI 新闻' }),
+      nav(page).getByRole('link', { name: '账号' }),
+      downloadLink,
+    ]
+
+    for (const [index, entry] of entries.entries()) {
+      if (entry === downloadLink) await download.click()
+      await entry.click()
+
+      expect(asked, `第 ${index + 1} 个入口`).toEqual(Array(index + 1).fill('confirm'))
+      await expect(page).toHaveURL(address)
+      await expect(title(page)).toHaveValue('路上写的')
+      await expect(expanded(page)).toHaveCount(0)
+      await expect(downloadLink).toBeHidden()
+    }
+  })
+
+  test('手机菜单里的链接', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const asked = answer(page, false)
+    const address = await writeUnsaved(page)
+
+    await page.getByRole('button', { name: '菜单' }).click()
+    await nav(page)
+      .getByRole('list', { name: '下载' })
+      .getByRole('link', { name: '我的秘书' })
+      .click()
+
+    expect(asked).toEqual(['confirm'])
+    await expect(page).toHaveURL(address)
+    await expect(title(page)).toHaveValue('路上写的')
+    await expect(expanded(page)).toHaveCount(0)
+  })
+
+  // The site name unloads the page; 「博客」 changes page inside the application.
+  for (const { entry, link, destination } of [
+    { entry: 'curryxu', link: siteName, destination: 'https://curryxu.com/' },
+    { entry: '博客', link: home, destination: '/' },
+  ]) {
+    test(`确认离开：点「${entry}」后稿子还在本机`, async ({ page, context }) => {
+      const asked = answer(page, true)
+      const address = await writeUnsaved(page)
+
+      await link(page).click()
+
+      await expect(page).toHaveURL(destination)
+      if (entry === 'curryxu') await expect(page.getByText('占位页')).toBeVisible()
+      expect(asked).toEqual(['confirm'])
+
+      await page.goBack()
+      await expect(page).toHaveURL(address)
+      const recover = button(page, '恢复')
+      await expect
+        .poll(async () => (await recover.count()) > 0 || (await title(page).inputValue()) !== '')
+        .toBe(true)
+      await expect(expanded(page)).toHaveCount(0)
+      if (await recover.count()) await recover.click()
+      await expect(title(page)).toHaveValue('路上写的')
+
+      await closeUnsaved(context, page)
+      const again = await context.newPage()
+      await again.goto(address)
+      await button(again, '恢复').click()
+      await expect(title(again)).toHaveValue('路上写的')
+      await expect(status(again)).toContainText('已保存')
+    })
+  }
 })

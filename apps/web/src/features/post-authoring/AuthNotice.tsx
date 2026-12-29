@@ -46,7 +46,7 @@ export default function AuthNotice({ failure, authUrl, onRetry }: Props) {
       )}
       {kind === 'not_author' && (
         <Link className={styles.textLink} href="/">
-          回到首页
+          回到博客首页
         </Link>
       )}
       {(kind === 'still_unauthenticated' || kind === 'auth_unavailable') && (

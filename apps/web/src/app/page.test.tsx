@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { listPosts } from '@/lib/api-client'
-import HomePage from './page'
+import HomePage, { generateMetadata } from './page'
 
 vi.mock('@/lib/api-client', () => ({ listPosts: vi.fn() }))
 
@@ -77,6 +77,25 @@ describe('首页最新文章列表', () => {
   })
 })
 
+describe('首页的浏览器标签标题', () => {
+  const tab = async (page?: string) =>
+    (await generateMetadata({ searchParams: Promise.resolve(page ? { page } : {}) })).title
+
+  it('首页的浏览器标签标题 / 首页与分页：标题是「博客 · curryxu」', async () => {
+    givenPosts([post('a', '甲')], 11)
+    expect(await tab()).toBe('博客 · curryxu')
+    expect(await tab('2')).toBe('博客 · curryxu')
+  })
+
+  it.each(['3', '999', 'abc', '0'])(
+    '首页的浏览器标签标题 / 打不开的分页地址：?page=%s 不设自己的标题',
+    async (page) => {
+      givenPosts([], 11)
+      expect(await tab(page)).toBeUndefined()
+    },
+  )
+})
+
 describe('首页版式', () => {
   it('首页版式 / 阅读顺序不随版式改变：h1、作者卡片、列表卡片', async () => {
     givenPosts([post('a', '甲')])
@@ -84,7 +103,7 @@ describe('首页版式', () => {
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
 
-    const h1 = screen.getByRole('heading', { level: 1, name: 'curryxu' })
+    const h1 = screen.getByRole('heading', { level: 1, name: '博客' })
     const author = h1.nextElementSibling!
     const list = author.nextElementSibling!
     expect(author.tagName).toBe('DIV')
@@ -137,7 +156,7 @@ describe('空状态与读取失败', () => {
     listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
     const { container } = await renderHome()
 
-    expect(screen.getByRole('heading', { level: 1, name: 'curryxu' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '博客' })).toBeInTheDocument()
     expect(screen.getByText('这是 curry 的个人博客，记录技术思考与学习笔记。')).toBeInTheDocument()
     expect(listCard(container).getByText('文章暂时读不出来，请稍后重试')).toBeInTheDocument()
     expect(listCard(container).getByRole('link', { name: '重试' })).toHaveAttribute('href', '/')

@@ -70,7 +70,7 @@ test.describe('列表的空状态与读取失败', () => {
     await page.unroute(LIST_REQUEST)
     await page.getByRole('button', { name: '重试' }).click()
 
-    await expect(page.getByRole('listitem')).toContainText('读得出来的一篇')
+    await expect(page.getByRole('main').getByRole('listitem')).toContainText('读得出来的一篇')
   })
 })
 
@@ -89,7 +89,7 @@ test.describe('文章管理列表', () => {
 
     await page.goto('/write')
 
-    const rows = page.getByRole('listitem')
+    const rows = page.getByRole('main').getByRole('listitem')
     await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toHaveText(
       new RegExp(`改过的一篇（新）已发布有未发布的修改发布于 ${TIME}编辑`),
@@ -108,11 +108,11 @@ test.describe('文章管理列表', () => {
 
     await page.goto('/write')
 
-    await expect(page.getByRole('listitem')).toHaveCount(10)
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(10)
     await page.getByRole('link', { name: '下一页' }).click()
 
-    await expect(page.getByRole('listitem')).toHaveCount(1)
-    await expect(page.getByRole('listitem')).toContainText('示例：第 1 篇')
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('main').getByRole('listitem')).toContainText('示例：第 1 篇')
     expect(page.url()).toBe(`${SITE}/write?page=2`)
   })
 })
