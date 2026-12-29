@@ -9,7 +9,7 @@
 | G1 批准提交 | b462451 `docs(spec): approve add-english-ui`（依据 e2653） |
 | 导航 change 已归档合入 | `openspec/changes/archive/2026-12-29-update-site-nav` 存在；已普通合并 origin/main 4bb48dd（9fc8090，无冲突）；`SiteNav.tsx` 存在 |
 | 规格增量 | `openspec validate add-english-ui --strict` 输出 `Change 'add-english-ui' is valid`；site-shell 两条 MODIFIED 与主规格的差异只在语言按钮相关句子 |
-| 线上隐私政策含 `blog_lang` | **未能核对**：`curl https://curryxu.com/api/legal/privacy` 两次被连接重置（curl 35），另一次没有返回内容。这是合并的前提（见下），合并前必须查到 |
+| 线上隐私政策含 `blog_lang` | 本机读不到，合并前由协调者核对。原因是这台电脑连不上 curryxu.com |
 | `add-image-upload` | 尚未合入 origin/main，`renderMarkdown.tsx` 是本分支现状 |
 | 基线 | `git diff af21331 HEAD -- docs/baseline docs/sdd/sdd-standard.md` 只有 design.md §7「顶部导航」一行，来自已归档的 `update-site-nav`，本规划本来就按它做 |
 
