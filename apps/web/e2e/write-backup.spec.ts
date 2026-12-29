@@ -446,6 +446,32 @@ test.describe('离开前确认：页眉的各个入口', () => {
     }
   })
 
+  test('点「登录」并取消', async ({ page, context }) => {
+    // The session the login service no longer knows: the header says 「登录」, the post still loads.
+    await signIn(context, 'author', { session: 'expired' })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const asked = answer(page, false)
+    const address = await writeUnsaved(page)
+
+    await nav(page).getByRole('link', { name: '登录' }).click()
+
+    expect(asked).toEqual(['confirm'])
+    await expect(page).toHaveURL(address)
+    await expect(title(page)).toHaveValue('路上写的')
+  })
+
+  test('确认离开：点「登录」后带着写作页的网址', async ({ page, context }) => {
+    await signIn(context, 'author', { session: 'expired' })
+    const asked = answer(page, true)
+    const address = await writeUnsaved(page)
+
+    await nav(page).getByRole('link', { name: '登录' }).click()
+
+    await page.waitForURL(/\/login\?next=/)
+    expect(asked).toEqual(['confirm'])
+    expect(new URL(page.url()).searchParams.get('next')).toBe(address)
+  })
+
   test('手机菜单里的链接', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     const asked = answer(page, false)

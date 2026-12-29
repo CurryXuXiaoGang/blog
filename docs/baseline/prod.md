@@ -46,7 +46,7 @@ proposal 的 capability 名称优先取自这里；一个 capability 对应 `ope
 | 内容站 | `site-language` | 公开页面的界面语言（中文、英文）：按什么决定、语言切换按钮、内容的语言标注 |
 | 运维 | `site-deployment` | 站点 `blog.curryxu.com` 的线上地址与 HTTPS、与「我的秘书」共用 ALB（不影响其正常访问）、一段式发布与镜像标签回滚 |
 | 账号 | `account` | **已下线，由 curryxu.com 提供**（原含注册、登录、重置密码、会话、账号资料、数据导出与注销） |
-| 账号 | `integration-curryxu` | 账号与协议交给 curryxu.com 后博客的行为：页眉账号链接、页脚协议链接、旧账号地址返回 404、公开页面与博客自身数据不依赖也不保存账号信息 |
+| 账号 | `integration-curryxu` | 账号与协议交给 curryxu.com 后博客的行为：页眉按登录状态显示「登录」或「账号」、页脚协议链接、旧账号地址返回 404；博客服务器的公开页面不依赖登录状态，不保存账号信息 |
 | 工具 | `tool-hub` | 工具集的入口：工具列表、按角色显示、统一的权限与用量入口 |
 | 工具 | 各个工具 | 以工具的功能命名，例如 `vocab-trainer`（命名示例，不代表已确定要做） |
 | 工具 | 各个集成 | 命名为 `integration-<对象>`，例如 `integration-secretary`（命名示例） |

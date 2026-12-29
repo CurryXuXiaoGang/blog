@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { signIn } from './auth'
 import { clearPosts, seedPosts } from './seed'
 
 type Scheme = 'light' | 'dark'
@@ -126,6 +127,40 @@ test('配色取值__下载下拉与页眉同一底色', async ({ page }) => {
 /** The five entries of the header navigation: four links and the 「下载」 button. */
 const navItems = (page: Page) =>
   page.getByRole('navigation', { name: '主导航' }).locator(':scope > ul > li > :is(a, button)')
+
+for (const { lang, out, signedIn } of [
+  { lang: 'zh', out: '登录', signedIn: '账号' },
+  { lang: 'en', out: 'Sign in', signedIn: 'Account' },
+]) {
+  test(`页眉导航入口与主页一致__「${out}」与「${signedIn}」占同样的位置`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await context.addCookies([{ name: 'blog_lang', value: lang, url: baseURL! }])
+    const header = page.getByRole('banner')
+    const entry = (name: string) => header.getByRole('link', { name, exact: true })
+    /** The left edges of the five entries and of the language button after them. */
+    async function lefts(name: string) {
+      await page.goto('/')
+      await expect(entry(name)).toBeVisible()
+      const controls = header.locator(
+        'nav:visible > ul > li > :is(a, button), nav:visible + button',
+      )
+      await expect(controls).toHaveCount(6)
+      return controls.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().left))
+    }
+
+    const before = await lefts(out)
+    await signIn(context, 'author')
+    const after = await lefts(signedIn)
+
+    for (const [index, left] of after.entries()) {
+      expect(Math.abs(left - before[index]), `第 ${index + 1} 项`).toBeLessThanOrEqual(1)
+    }
+  })
+}
 
 test('页眉版式与主页一致__宽屏尺寸', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })

@@ -1,8 +1,10 @@
 import React from 'react'
 import { render } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
-import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import SiteFooter from '@/components/SiteFooter'
+import SiteHeader from '@/components/SiteHeader'
+import { AccountEntryProvider } from '@/lib/account/AccountEntryProvider'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import RootLayout from './layout'
 
@@ -19,7 +21,8 @@ function request(cookie?: string, sent: Record<string, string> = {}): void {
   )
 }
 
-type Provider = React.ReactElement<{ initialLang: string; children: React.ReactElement[] }>
+type Account = React.ReactElement<{ authUrl: string; children: React.ReactElement[] }>
+type Provider = React.ReactElement<{ initialLang: string; children: Account }>
 
 /** Calls the layout directly — do not render <html> into jsdom. */
 async function layout() {
@@ -28,10 +31,14 @@ async function layout() {
   })) as React.ReactElement<{ lang: string; children: React.ReactElement<{ children: Provider }> }>
   const body = element.props.children
   const provider = body.props.children
-  return { element, body, provider, bodyChildren: provider.props.children }
+  const account = provider.props.children
+  return { element, body, provider, account, bodyChildren: account.props.children }
 }
 
 beforeEach(() => request())
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 describe('布局', () => {
   it('布局：html 的 lang 为 zh-CN，跳到正文是 body 的第一个子元素', async () => {
@@ -44,7 +51,7 @@ describe('布局', () => {
     // <body> is the single child of <html>
     expect(body.type).toBe('body')
 
-    // The provider renders no element of its own, so its children are <body>'s
+    // Neither provider renders an element of its own, so the inner one's children are <body>'s
     expect(provider.type).toBe(LanguageProvider)
 
     // First child of <body> is the skip link
@@ -62,6 +69,19 @@ describe('布局', () => {
       <LanguageProvider initialLang={lang}>{bodyChildren[0]}</LanguageProvider>,
     )
     expect(container).toHaveTextContent(text)
+  })
+
+  it.each([
+    [undefined, 'https://curryxu.com'],
+    ['http://localhost:5174', 'http://localhost:5174'],
+  ])('账号状态在语言里面、页眉外面：AUTH_SERVICE_URL 为 %s 时用 %s', async (set, authUrl) => {
+    vi.stubEnv('AUTH_SERVICE_URL', set)
+    const { account, bodyChildren } = await layout()
+
+    expect(account.type).toBe(AccountEntryProvider)
+    expect(account.key).toBeNull()
+    expect(account.props.authUrl).toBe(authUrl)
+    expect(bodyChildren.map((child) => child.type)).toContain(SiteHeader)
   })
 
   it('布局：body 的最后一个子元素是页脚', async () => {
