@@ -141,7 +141,7 @@ D29、D31、D32、D33、D36 里有作者看得到的做法（D29 还有读者看
 
 - 时间：2026-12-30（Asia/Shanghai）。commit：`d909eb3`（已用普通 merge 合入 origin/main `47f0717`）。
 - 上下文：**新上下文**，本会话没有参与实施。
-- 结论：CRITICAL 0、WARNING 1、SUGGESTION 2。WARNING 与 SUGGESTION 均未改代码或决定记录，等协调者答复。
+- 结论：CRITICAL 0、WARNING 1、SUGGESTION 2。代码未改；协调者 2026-12-30 答复后，W1 已改记录，S1、S2 留到以后的 change（见下面各条）。
 
 | 维度 | 结果 |
 |---|---|
