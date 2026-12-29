@@ -90,9 +90,9 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Files: Modify `src/components/nav.ts`、`SiteNav.tsx`、`SiteHeader.tsx`、`SiteHeader.module.css`、`SiteFooter.tsx` 及三者测试、`src/app/layout.tsx`、`playwright.config.ts`、`e2e/header.spec.ts`、`e2e/public-pages.spec.ts`；Create `e2e/language.spec.ts`
 - Interfaces: Consumes `useI18n`、`T`。`NAV` 的 `label`、`description` 类型改为 `MessageKey`。按钮是宽屏导航与菜单按钮之间的并列子元素 `<button type="button" className={styles.language} lang={…另一种语言}>`
 - [ ] 先在 `playwright.config.ts` 的 `use` 里固定 `locale: 'zh-CN'`。
-- [ ] RED：组件测试中英各一遍断言对照表里页眉页脚的文字与按钮文字；`/write` 下没有按钮。`language.spec.ts`：长文中部点「English」后文字换、`scrollY` 不变、没有新的文档请求；Cookie 属性（`expires === -1`、`domain` 为本机主机名、`sameSite` Lax）；刷新、点文章、新页面沿用；后退后首页是英文；没点过时 `context.cookies()` 为空。预期找不到「English」按钮。
-- [ ] GREEN：样式照主页 `.language`：`min-height: calc(var(--space-12) - var(--space-1))`、`padding: var(--space-1) var(--space-4)`、`1px solid var(--border-input)`、`radius-pill`、`color: var(--fg)`，悬停 `var(--surface-warm)`；`@media (scripting: none)` 下 `display: none`。
-- [ ] Verify：`src/components` 单元与 `language`、`header`、`public-pages`、`site-shell`、`tap-target`、`keyboard` 端到端通过。提交 `feat: add the language button`。
+- [ ] RED：组件测试中英各一遍断言对照表里页眉页脚的文字与按钮文字；`/write` 下没有按钮。`e2e/header.spec.ts`（1280px）：原「账号」右边缘贴内容区的断言改为：语言按钮在「账号」右侧，按钮右边缘与内容区右边缘差 ≤ 1px。`language.spec.ts`：长文中部点「English」后文字换、`scrollY` 不变、没有新的文档请求；Cookie 属性（`expires === -1`、`domain` 为本机主机名、`sameSite` Lax）；刷新、点文章、新页面沿用；后退后首页是英文；没点过时 `context.cookies()` 为空。预期找不到「English」按钮。
+- [ ] GREEN：样式照主页 `.language`：`min-height: calc(var(--space-12) - var(--space-1))`、`padding: var(--space-1) var(--space-4)`、`margin-inline-start: var(--space-4)`、`1px solid var(--border-input)`、`radius-pill`、`color: var(--fg)`，悬停 `var(--surface-warm)`；`@media (scripting: none)` 下 `display: none`。
+- [ ] Verify：`src/components` 单元与 `language`、`header`、`public-pages`、`site-shell`、`tap-target`、`keyboard` 端到端通过；其中 768px、根字号 32px 的现有用例（导航右边缘贴内容区）不改断言即通过，失败就停下，按 design.md Risks 处理。提交 `feat: add the language button`。
 
 ### Task 5: 首页
 
