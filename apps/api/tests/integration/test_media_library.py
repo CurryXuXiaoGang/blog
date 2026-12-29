@@ -362,6 +362,122 @@ async def test_删除与恢复__删原对象失败仍204且读取404(
 
 
 @pytest.mark.parametrize("action", ["delete", "restore"])
+async def test_删除与恢复__清理失败后再做一次会补清(
+    app: FastAPI,
+    author: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    media_id, name, _ = await _published(app, author)
+    if action == "restore":
+        assert (await _delete(author, media_id)).status_code == 204
+    act = _delete if action == "delete" else _restore
+    real = app.state.storage.delete
+
+    async def failing(key: str) -> None:
+        raise StorageUnavailable
+
+    monkeypatch.setattr(app.state.storage, "delete", failing)
+    assert (await act(author, media_id)).status_code in (200, 204)
+    assert _keys(bucket) == {_key(media_id), _key(media_id, "trash")}
+    monkeypatch.setattr(app.state.storage, "delete", real)
+    app.state.clock = lambda: _NOW + timedelta(days=1)
+
+    again = await act(author, media_id)
+
+    if action == "delete":
+        assert again.status_code == 204, again.text
+        assert _keys(bucket) == {_key(media_id, "trash")}
+        assert await _deleted_at(db_session, media_id) == _NOW
+    else:
+        assert again.status_code == 200, again.text
+        assert _keys(bucket) == {_key(media_id)}
+        assert (await reader.get(f"{_PUBLIC}/{name}")).content == _DATA
+
+
+async def test_删除与恢复__补清原对象途中恢复图片仍在(
+    app: FastAPI,
+    author: httpx.AsyncClient,
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    media_id, _ = await _upload(app, author)
+    assert (await _delete(author, media_id)).status_code == 204
+    gate = _Gate(app, monkeypatch, "delete", _key(media_id))
+
+    deleted, restored = await _while_held(
+        db_session, gate, _delete(author, media_id), _restore(author, media_id)
+    )
+
+    assert (deleted.status_code, restored.status_code) == (204, 200)
+    assert _keys(bucket) == {_key(media_id)}
+
+
+async def test_删除与恢复__补清回收区途中再删除仍可找回(
+    app: FastAPI,
+    author: httpx.AsyncClient,
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    media_id, _ = await _upload(app, author)
+    gate = _Gate(app, monkeypatch, "delete", _key(media_id, "trash"))
+
+    restored, deleted = await _while_held(
+        db_session, gate, _restore(author, media_id), _delete(author, media_id)
+    )
+
+    assert (restored.status_code, deleted.status_code) == (200, 204)
+    assert _keys(bucket) == {_key(media_id, "trash")}
+
+
+async def test_删除与恢复__已删的图只有图片页读得到缩略图直到不能恢复(
+    app: FastAPI,
+    author: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    bucket: Any,
+    db_session: AsyncSession,
+) -> None:
+    media_id, name, _ = await _published(app, author)
+    content = f"{_MEDIA}/{media_id}/content"
+    wanted = {"deleted": "true"}
+    # the images page may still ask this way for one that was restored meanwhile
+    assert (await author.get(content, params=wanted)).content == _DATA
+    assert (await _delete(author, media_id)).status_code == 204
+
+    app.state.clock = lambda: _NOW + timedelta(days=30)
+    kept = await author.get(content, params=wanted)
+
+    assert (kept.status_code, kept.content) == (200, _DATA), kept.text
+    assert kept.headers["content-type"] == "image/png"
+    assert kept.headers["cache-control"] == "private, no-store"
+    # the writing preview asks without it, and readers have no such way
+    assert (await author.get(content)).status_code == 404
+    assert (await reader.get(f"{_PUBLIC}/{name}", params=wanted)).status_code == 404
+    app.state.clock = lambda: _NOW + timedelta(days=30, seconds=1)
+    assert (await author.get(content, params=wanted)).status_code == 404
+    app.state.clock = lambda: _NOW
+    bucket.delete_object(Bucket=BUCKET, Key=_key(media_id, "trash"))
+    assert (await author.get(content, params=wanted)).status_code == 404
+
+
+async def test_只有作者能上传和管理图片__读已删的图同样被拒(
+    app: FastAPI, postgres_url: str, author: httpx.AsyncClient
+) -> None:
+    media_id, _ = await _upload(app, author)
+    assert (await _delete(author, media_id)).status_code == 204
+
+    async with admin_client(postgres_url, app=app, sub=STRANGER) as client:
+        response = await client.get(f"{_MEDIA}/{media_id}/content", params={"deleted": "true"})
+
+    assert response.status_code == 403, response.text
+
+
+@pytest.mark.parametrize("action", ["delete", "restore"])
 async def test_删除与恢复__不存在的图片404(author: httpx.AsyncClient, action: str) -> None:
     response = await author.post(f"{_MEDIA}/{uuid.uuid4()}/{action}")
 

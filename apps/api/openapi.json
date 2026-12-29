@@ -1104,6 +1104,7 @@
     },
     "/api/v1/admin/media/{media_id}/content": {
       "get": {
+        "description": "`deleted` is for the images page only: the writing preview leaves it out.",
         "operationId": "read_admin_media",
         "parameters": [
           {
@@ -1114,6 +1115,16 @@
               "format": "uuid",
               "title": "Media Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
             }
           }
         ],

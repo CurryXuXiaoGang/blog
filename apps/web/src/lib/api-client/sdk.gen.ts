@@ -38,6 +38,8 @@ export const uploadAdminMedia = <ThrowOnError extends boolean = false>(options: 
 
 /**
  * Read Admin Media
+ *
+ * `deleted` is for the images page only: the writing preview leaves it out.
  */
 export const readAdminMedia = <ThrowOnError extends boolean = false>(options: Options<ReadAdminMediaData, ThrowOnError>): RequestResult<ReadAdminMediaResponses, ReadAdminMediaErrors, ThrowOnError> => (options.client ?? client).get<ReadAdminMediaResponses, ReadAdminMediaErrors, ThrowOnError>({ url: '/api/v1/admin/media/{media_id}/content', ...options });
 

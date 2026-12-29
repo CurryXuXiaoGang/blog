@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,7 +32,13 @@ from app.core.errors import (
     TooManyRequestsError,
 )
 from app.core.images import clean_image
-from app.core.quota import DailyByteCounter, day_start, lock_quota, seconds_to_next_day
+from app.core.quota import (
+    ByteBudget,
+    DailyByteCounter,
+    day_start,
+    lock_quota,
+    seconds_to_next_day,
+)
 from app.core.storage import ObjectStorage, StorageUnavailable
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -126,6 +133,15 @@ def _trash_key(media: Media) -> str:
 
 
 @dataclass
+class Reading:
+    """An image in memory, holding its share of the byte budget until `release` is called."""
+
+    data: bytes
+    content_type: str
+    release: Callable[[], None]
+
+
+@dataclass
 class _Referrer:
     """A post, as far as it matters to the images it refers to."""
 
@@ -136,11 +152,16 @@ class _Referrer:
 
 class MediaService:
     def __init__(
-        self, session: AsyncSession, storage: ObjectStorage, clock: Callable[[], datetime]
+        self,
+        session: AsyncSession,
+        storage: ObjectStorage,
+        clock: Callable[[], datetime],
+        memory: ByteBudget,
     ) -> None:
         self._session = session
         self._storage = storage
         self._clock = clock
+        self._memory = memory
 
     async def upload(self, media_id: uuid.UUID, data: bytes) -> tuple[AdminMedia, bool]:
         """The stored image, and whether this request is the one that stored it."""
@@ -196,29 +217,36 @@ class MediaService:
             raise _public_not_found()
         return media
 
-    async def read_public(self, media: Media, traffic: DailyByteCounter) -> tuple[bytes, str]:
+    async def read_public(self, media: Media, traffic: DailyByteCounter) -> Reading:
         """The bytes and type of an image found by `find_public`, within the day's traffic."""
         now = self._clock()
         # asked before the read, so that nothing is loaded only to be refused
         if not traffic.fits(media.size_bytes, now):
             raise _traffic_used_up(now)
-        data = await self._read(media)
-        if data is None:
+        reading = await self._read(media, _key(media))
+        if reading is None:
             raise _public_not_found()
         # other reads may have used up the day meanwhile
-        if not traffic.allow(len(data), now):
+        if not traffic.allow(len(reading.data), now):
+            reading.release()
             raise _traffic_used_up(now)
-        return data, _CONTENT_TYPES[media.ext]
+        return reading
 
-    async def read_for_author(self, media_id: uuid.UUID) -> tuple[bytes, str]:
-        """Any image that is not deleted, published or not."""
+    async def read_for_author(self, media_id: uuid.UUID, *, deleted: bool = False) -> Reading:
+        """Any image that is not deleted, published or not; with `deleted`, also one that can
+        still be restored, which the images page shows so that the author can tell which it is."""
         media = await repositories.find(self._session, media_id)
-        if media is None or media.deleted_at:
+        if media is None:
             raise _not_found()
-        data = await self._read(media)
-        if data is None:
+        key = _key(media)
+        if media.deleted_at:
+            if not deleted or media.deleted_at < self._clock() - RECOVERY:
+                raise _not_found()
+            key = _trash_key(media)
+        reading = await self._read(media, key)
+        if reading is None:
             raise _not_found()
-        return data, _CONTENT_TYPES[media.ext]
+        return reading
 
     async def list_images(self, *, page: int, page_size: int) -> AdminMediaPage:
         now = self._clock()
@@ -246,8 +274,9 @@ class MediaService:
         media = await repositories.lock(self._session, media_id)
         if media is None:
             raise _not_found()
-        # already gone: whoever lost the response of the first delete may send it again
+        # already gone, perhaps with the original left behind: deleting again tries that once more
         if media.deleted_at:
+            await self._remove(media_id, _key(media), if_deleted=True)
             return
         # "no source" can also be "access denied": either way there is nothing to restore from
         if not await self._storage.copy(_key(media), _trash_key(media)):
@@ -270,12 +299,13 @@ class MediaService:
                 raise _gone()
             media.deleted_at = None
             await self._session.commit()
-            await self._remove(media_id, _trash_key(media), if_deleted=False)
+        # also when nothing was deleted: an earlier restore may have left the copy behind
+        await self._remove(media_id, _trash_key(media), if_deleted=False)
         return self._view(media, await self._usage(now))
 
     async def _remove(self, media_id: uuid.UUID, key: str, *, if_deleted: bool) -> None:
-        """Drop the copy that a committed delete or restore left behind. Locked again, because the
-        opposite action may have come in between and need it."""
+        """Drop the copy that a committed delete or restore left behind. Locked (again), because
+        the opposite action may have come in between and need it."""
         media = await repositories.lock(self._session, media_id)
         if media and (media.deleted_at is not None) == if_deleted:
             try:
@@ -334,13 +364,25 @@ class MediaService:
                 found[post_id] = _Referrer(row.title, public_body=row.body_markdown)
         return list(found.items())
 
-    async def _read(self, media: Media) -> bytes | None:
-        # the connection goes back first: a slow read must not keep one from the pages
+    async def _read(self, media: Media, key: str) -> Reading | None:
+        # the connection goes back first: neither the queue nor a slow read may keep one from
+        # the pages
         await self._session.close()
-        data = await self._storage.get(_key(media))
+        size = media.size_bytes
+        # taken before the read, so that what is being read counts too
+        if not await self._memory.acquire(size):
+            raise StorageUnavailable(headers={"Cache-Control": "no-store"})
+        release = partial(self._memory.release, size)
+        try:
+            data = await self._storage.get(key)
+        except BaseException:
+            release()
+            raise
         if data is None:
-            logger.error("image object missing: %s", _key(media))
-        return data
+            release()
+            logger.error("image object missing: %s", key)
+            return None
+        return Reading(data, _CONTENT_TYPES[media.ext], release)
 
     async def _usage(self, now: datetime) -> MediaUsage:
         return MediaUsage(

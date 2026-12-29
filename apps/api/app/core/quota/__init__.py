@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.core.quota.repositories import lock_quota
 
-__all__ = ["DailyByteCounter", "day_start", "lock_quota", "seconds_to_next_day"]
+__all__ = ["ByteBudget", "DailyByteCounter", "day_start", "lock_quota", "seconds_to_next_day"]
 
 _ZONE = ZoneInfo("Asia/Shanghai")
 
@@ -41,3 +42,32 @@ class DailyByteCounter:
             return False
         self._used += size
         return True
+
+
+class ByteBudget:
+    """Bytes held in memory at one time, for this process. Who does not fit queues, first come
+    first served, and gives up after `wait_seconds`."""
+
+    def __init__(self, limit: int, *, wait_seconds: float) -> None:
+        self.limit = limit
+        self.wait_seconds = wait_seconds
+        self.used = 0
+        self._turn = asyncio.Lock()  # wakes its waiters in the order they came
+        self._freed = asyncio.Event()
+
+    async def acquire(self, size: int) -> bool:
+        """False when there was no room in time; otherwise `release(size)` is the caller's."""
+        try:
+            async with asyncio.timeout(self.wait_seconds), self._turn:
+                while self.used + size > self.limit:
+                    self._freed.clear()
+                    await self._freed.wait()
+                # nothing is awaited from here on, so no time-out can lose what is taken
+                self.used += size
+        except TimeoutError:
+            return False
+        return True
+
+    def release(self, size: int) -> None:
+        self.used -= size
+        self._freed.set()

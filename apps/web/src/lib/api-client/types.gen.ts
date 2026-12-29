@@ -670,7 +670,12 @@ export type ReadAdminMediaData = {
          */
         media_id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Deleted
+         */
+        deleted?: boolean;
+    };
     url: '/api/v1/admin/media/{media_id}/content';
 };
 

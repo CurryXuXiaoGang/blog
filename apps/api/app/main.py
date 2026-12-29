@@ -16,7 +16,7 @@ from app.core.db.session import create_session_factory, dispose_session_factory
 from app.core.logging import setup_logging
 from app.core.openapi import install_custom_openapi, operation_id
 from app.core.problem import install_error_handlers
-from app.core.quota import DailyByteCounter
+from app.core.quota import ByteBudget, DailyByteCounter
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -24,6 +24,10 @@ logger = logging.getLogger(__name__)
 
 # what readers may be sent of images in a day (design D12)
 _DAILY_IMAGE_TRAFFIC_BYTES = 3 * 1024**3
+# image bytes held until they are sent, and how long a read waits for room among them (design D38);
+# the wait is below the 30 seconds after which the site's proxy gives up with a 500
+_IMAGE_MEMORY_BYTES = 64 * 1024**2
+_IMAGE_MEMORY_WAIT_SECONDS = 10
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -61,6 +65,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.storage = storage_from_settings(_settings)
     app.state.clock = lambda: datetime.now(UTC)
     app.state.reader_traffic = DailyByteCounter(_DAILY_IMAGE_TRAFFIC_BYTES)
+    app.state.reader_memory = ByteBudget(
+        _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
+    )
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)

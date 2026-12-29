@@ -10,10 +10,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Receive, Scope, Send
 
 from app.content.caching import is_cached
 from app.content.media.schemas import AdminMedia, AdminMediaPage
-from app.content.media.service import MAX_FILE_BYTES, MediaService
+from app.content.media.service import MAX_FILE_BYTES, MediaService, Reading
 from app.core.admin import AuthorRoute, require_author
 from app.core.db.session import get_session
 from app.core.errors import PayloadTooLargeError
@@ -31,7 +32,7 @@ def _service(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> MediaService:
     state = request.app.state
-    return MediaService(session, state.storage, state.clock)
+    return MediaService(session, state.storage, state.clock, state.reader_memory)
 
 
 Service = Annotated[MediaService, Depends(_service)]
@@ -42,6 +43,36 @@ _IMAGE_CONTENT: dict[str, object] = {
     content_type: {"schema": {"type": "string", "format": "binary"}}
     for content_type in ("image/jpeg", "image/png", "image/webp", "image/gif")
 }
+
+
+# the server waits for the connection to drain between messages, not inside one
+_SEND_CHUNK_BYTES = 64 * 1024
+
+
+class _ImageResponse(Response):
+    """Sent a chunk at a time, so that the bytes stay counted until the connection has taken
+    them; given back however the sending ends (design D38)."""
+
+    def __init__(self, reading: Reading, headers: dict[str, str]) -> None:
+        super().__init__(reading.data, media_type=reading.content_type, headers=headers)
+        self._release = reading.release
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": self.status_code,
+                    "headers": self.raw_headers,
+                }
+            )
+            for start in range(0, len(self.body), _SEND_CHUNK_BYTES):
+                # a copy: a view would keep the whole image alive until the last chunk is gone
+                chunk = bytes(self.body[start : start + _SEND_CHUNK_BYTES])
+                await send({"type": "http.response.body", "body": chunk, "more_body": True})
+            await send({"type": "http.response.body", "body": b""})
+        finally:
+            self._release()
 
 
 async def _read_file(request: Request) -> bytes:
@@ -105,11 +136,13 @@ async def upload_admin_media(
     response_class=Response,
     responses={200: {"content": _IMAGE_CONTENT}, **problem_responses(404)},
 )
-async def read_admin_media(media_id: uuid.UUID, service: Service) -> Response:
-    data, content_type = await service.read_for_author(media_id)
-    return Response(
-        data,
-        media_type=content_type,
+async def read_admin_media(
+    media_id: uuid.UUID, service: Service, deleted: bool = False
+) -> Response:
+    """`deleted` is for the images page only: the writing preview leaves it out."""
+    reading = await service.read_for_author(media_id, deleted=deleted)
+    return _ImageResponse(
+        reading,
         headers={
             "Cross-Origin-Resource-Policy": "same-origin",
             "X-Content-Type-Options": "nosniff",
@@ -133,5 +166,5 @@ async def read_media(name: str, request: Request, service: Service) -> Response:
     headers = {"ETag": etag, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
     if is_cached(request, etag):
         return Response(status_code=304, headers=headers)
-    data, content_type = await service.read_public(media, request.app.state.reader_traffic)
-    return Response(data, media_type=content_type, headers=headers)
+    reading = await service.read_public(media, request.app.state.reader_traffic)
+    return _ImageResponse(reading, headers)

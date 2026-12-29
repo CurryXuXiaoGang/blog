@@ -26,16 +26,18 @@ _CLIENT_CONFIG = Config(
     read_timeout=10,
     retries={"total_max_attempts": 2, "mode": "standard"},
 )
-# Whole objects are read into memory. This bounds the concurrent bucket reads only, not the memory
-# held in total: what has been read stays in memory until its response is sent.
+# Whole objects are read into memory. This bounds the concurrent bucket reads only; what is held
+# until it is sent is bounded by the byte budget of the readers (design D38).
 _MAX_CONCURRENT_READS = 8
 # without ListBucket, S3 answers AccessDenied for a key that does not exist (design D15)
 _ABSENT = frozenset({"NoSuchKey", "AccessDenied"})
 
 
 class StorageUnavailable(ServiceUnavailableError):
-    def __init__(self) -> None:
-        super().__init__("图片存储暂时不可用", extra={"code": "storage_unavailable"})
+    def __init__(self, *, headers: dict[str, str] | None = None) -> None:
+        super().__init__(
+            "图片存储暂时不可用", headers=headers, extra={"code": "storage_unavailable"}
+        )
 
 
 def _error_code(error: ClientError) -> str:
