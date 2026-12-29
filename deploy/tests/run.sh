@@ -1050,13 +1050,14 @@ _ECR_PREFIX="111111111111.dkr.ecr.ap-southeast-1.amazonaws.com"
 _MIGRATE_TD="arn:aws:ecs:ap-southeast-1:111111111111:task-definition/curryxu-blog-migrate:1"
 _MIGRATE_TASK="arn:aws:ecs:ap-southeast-1:111111111111:task/mysecretary/fake-task-id"
 
-# release.sh 读 base 栈的 11 次 describe-stacks。
+# release.sh 读 base 栈的 13 次 describe-stacks。
 # $1: 第一次是这个用例里对 base 栈的第几次 describe-stacks
 _set_release_base_outputs() {
   local n="$1" value
   for value in CREATE_COMPLETE mysecretary "subnet-aaa111,subnet-bbb222" \
     "${_ECR_PREFIX}/curryxu-blog-web" fake-execution-role-arn sg-fake-task \
-    "${_ECR_PREFIX}/curryxu-blog-api" /ecs/curryxu-blog/api fake-db-host fake-db-secret-arn None; do
+    "${_ECR_PREFIX}/curryxu-blog-api" /ecs/curryxu-blog/api fake-db-host fake-db-secret-arn \
+    fake-media-bucket fake-task-role-arn None; do
     set_resp "cloudformation__describe_stacks__curryxu-blog-base.${n}" "$value"
     n=$((n + 1))
   done
@@ -1149,12 +1150,13 @@ _setup_rollback_responses() {
   # base stack_output WebRepositoryUri
   set_resp "cloudformation__describe_stacks__curryxu-blog-base.1" \
     "111111111111.dkr.ecr.ap-southeast-1.amazonaws.com/curryxu-blog-web"
-  # base stack_output ApiRepositoryUri, ApiLogGroupName, DbHost, DbSecretArn
+  # base stack_output ApiRepositoryUri, ApiLogGroupName, DbHost, DbSecretArn, MediaBucketName, TaskRoleArn
   if [ "$api" = "norepo" ]; then
     set_resp "cloudformation__describe_stacks__curryxu-blog-base.2" "None"
   else
     local n=2 value
-    for value in "${_ECR_PREFIX}/curryxu-blog-api" /ecs/curryxu-blog/api fake-db-host fake-db-secret-arn; do
+    for value in "${_ECR_PREFIX}/curryxu-blog-api" /ecs/curryxu-blog/api fake-db-host fake-db-secret-arn \
+      fake-media-bucket fake-task-role-arn; do
       set_resp "cloudformation__describe_stacks__curryxu-blog-base.${n}" "$value"
       n=$((n + 1))
     done
@@ -1165,8 +1167,8 @@ _setup_rollback_responses() {
     fi
   fi
 
-  # 最后读 AuthorParameterArn：带后端时是第 6 次，否则是第 3 次
-  local author_call=6
+  # 最后读 AuthorParameterArn：带后端时是第 8 次，否则是第 3 次
+  local author_call=8
   if [ "$api" != "yes" ]; then author_call=3; fi
   set_resp "cloudformation__describe_stacks__curryxu-blog-base.${author_call}" "None"
 
@@ -1598,7 +1600,8 @@ assert_exit "$rc" 0
 assert_called cloudformation deploy "WebImageTag=prev-sha1"
 for _p31 in "ApiImageTag=prev-sha1" \
   "ApiRepositoryUri=${_ECR_PREFIX}/curryxu-blog-api" "ApiLogGroupName=/ecs/curryxu-blog/api" \
-  "DbHost=fake-db-host" "DbSecretArn=fake-db-secret-arn"; do
+  "DbHost=fake-db-host" "DbSecretArn=fake-db-secret-arn" \
+  "MediaBucketName=fake-media-bucket" "TaskRoleArn=fake-task-role-arn"; do
   assert_called cloudformation deploy " ${_p31}"
 done
 # 其余参数显式沿用现有栈的值（回滚只换镜像）
@@ -1623,6 +1626,13 @@ _assert_web_only_rollback() {
   if ! grep "^aws cloudformation deploy" "$_CASE_LOG" | grep -Eq ' ApiImageTag=( |$)'; then
     _fail "cfn deploy 没有传空的 ApiImageTag"
   fi
+  # 只运行站点时不带任务角色：两个值都显式传空，不沿用栈里的旧值
+  local _empty
+  for _empty in MediaBucketName TaskRoleArn; do
+    if ! grep "^aws cloudformation deploy" "$_CASE_LOG" | grep -Eq " ${_empty}=( |\$)"; then
+      _fail "cfn deploy 没有传空的 ${_empty}"
+    fi
+  done
   assert_contains "$output" "警告.*这个版本没有后端"
   assert_docker_not_called build
   assert_docker_not_called push
@@ -1645,8 +1655,8 @@ _assert_web_only_rollback
 assert_not_called ecr "describe-images --repository-name curryxu-blog-api"
 end_case
 
-# 基础栈第 3~5 次 describe-stacks 依次是带后端回滚要读的三个输出
-for _missing31 in 3:ApiLogGroupName 4:DbHost 5:DbSecretArn; do
+# 基础栈第 3~7 次 describe-stacks 依次是带后端回滚要读的五个输出
+for _missing31 in 3:ApiLogGroupName 4:DbHost 5:DbSecretArn 6:MediaBucketName 7:TaskRoleArn; do
   begin_case "可回滚到仓库中保留的任一版本__回滚到上一个版本（基础栈输出 ${_missing31#*:} 缺失时不改线上）"
   _setup_rollback_responses "yes" "prev-sha1"
   set_resp "cloudformation__describe_stacks__curryxu-blog-base.${_missing31%:*}" "None"
@@ -1764,7 +1774,7 @@ _sha35="$(git -C "$git_dir" rev-parse --short=8 HEAD)"
 # --- infra.sh 响应（已有栈 = CREATE_COMPLETE）
 _setup_infra_responses "CREATE_COMPLETE" "yes" "" "no" "no"
 
-# --- release.sh 额外响应（base 栈已有 5 次 describe-stacks，接下来用 .6~.16）
+# --- release.sh 额外响应（base 栈已有 5 次 describe-stacks，接下来用 .6~.18）
 _set_release_base_outputs 6
 _set_migration_ok
 set_resp "ecr__describe_images__curryxu-blog-api" "$_IMAGE_MISSING" "1"
@@ -1784,7 +1794,7 @@ set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${td_arn35}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
 
 # --- status.sh 额外响应
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.17" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.19" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -2218,7 +2228,7 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn44"
 set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn44}"
 set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn44}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.17" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.19" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -2278,7 +2288,7 @@ set_resp "cloudformation__describe_stacks__curryxu-blog-app.2" "$_td_arn45"
 set_resp "ecs__describe_services__mysecretary.1" "PRIMARY	COMPLETED	${_td_arn45}"
 set_resp "ecs__describe_services__mysecretary.2" "PRIMARY	COMPLETED	${_td_arn45}"
 set_resp "ecs__describe_services__mysecretary.3" "1	1"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.17" "CREATE_COMPLETE"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.19" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-app.3" "CREATE_COMPLETE"
 set_resp "cloudformation__describe_stacks__curryxu-blog-ci.1" \
   "Stack with id curryxu-blog-ci does not exist" "1"
@@ -2673,7 +2683,8 @@ assert_called ecs "wait tasks-stopped" "$_MIGRATE_TASK"
 assert_called ecs describe-tasks "$_MIGRATE_TASK"
 for _p53 in "WebImageTag=${_sha}" "ApiImageTag=${_sha}" \
   "ApiRepositoryUri=${_ECR_PREFIX}/curryxu-blog-api" "ApiLogGroupName=/ecs/curryxu-blog/api" \
-  "DbHost=fake-db-host" "DbSecretArn=fake-db-secret-arn"; do
+  "DbHost=fake-db-host" "DbSecretArn=fake-db-secret-arn" \
+  "MediaBucketName=fake-media-bucket" "TaskRoleArn=fake-task-role-arn"; do
   assert_called cloudformation "deploy --stack-name curryxu-blog-app" " ${_p53}"
 done
 _ok53="$(printf '%s\n' "$output" | grep -n '迁移成功' | head -1 | cut -d: -f1)"
@@ -2755,8 +2766,9 @@ assert_contains "$output" "应用没有更新"
 _assert_app_untouched
 end_case
 
-# 基础栈第 7~10 次 describe-stacks 依次是四个新输出
-for _missing53 in 7:ApiRepositoryUri 8:ApiLogGroupName 9:DbHost 10:DbSecretArn; do
+# 基础栈第 7~12 次 describe-stacks 依次是后端要用的六个输出
+for _missing53 in 7:ApiRepositoryUri 8:ApiLogGroupName 9:DbHost 10:DbSecretArn \
+  11:MediaBucketName 12:TaskRoleArn; do
   for _value53 in None ""; do
     begin_case "基础设施未就绪时发布不改动线上__管理员还没部署基础设施（${_missing53#*:}=${_value53:-空}）"
     _prepare_release_case
@@ -2958,7 +2970,7 @@ for _value in "$_AUTHOR_ARN" None; do
 
   begin_case "作者配置缺失时一律拒绝__发布时把 base 输出传给应用栈（AuthorParameterArn=${_value}）"
   _prepare_release_case yes
-  set_resp "cloudformation__describe_stacks__curryxu-blog-base.11" "$_value"
+  set_resp "cloudformation__describe_stacks__curryxu-blog-base.13" "$_value"
   _run_release
   assert_exit "$rc" 0
   assert_called cloudformation "describe-stacks --stack-name curryxu-blog-base --query .*AuthorParameterArn"
@@ -2966,7 +2978,7 @@ for _value in "$_AUTHOR_ARN" None; do
   assert_not_called ssm get-parameter
   end_case
 
-  for _api in yes:6 missing:3 norepo:3; do
+  for _api in yes:8 missing:3 norepo:3; do
     begin_case "作者配置缺失时一律拒绝__回滚时把 base 输出传给应用栈（AuthorParameterArn=${_value}，后端=${_api%:*}）"
     _setup_rollback_responses "yes" "prev-sha1" "${_api%:*}"
     set_resp "cloudformation__describe_stacks__curryxu-blog-base.${_api#*:}" "$_value"
@@ -2982,7 +2994,7 @@ done
 
 begin_case "作者配置缺失时一律拒绝__发布时读输出失败就停下，不当成没有参数"
 _prepare_release_case yes
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.11" "An error occurred (Throttling)" "254"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.13" "An error occurred (Throttling)" "254"
 _run_release
 assert_exit "$rc" 1
 assert_contains "$output" "AuthorParameterArn"
@@ -2991,7 +3003,7 @@ end_case
 
 begin_case "作者配置缺失时一律拒绝__回滚时读输出失败就停下，不当成没有参数"
 _setup_rollback_responses "yes" "prev-sha1"
-set_resp "cloudformation__describe_stacks__curryxu-blog-base.6" "An error occurred (Throttling)" "254"
+set_resp "cloudformation__describe_stacks__curryxu-blog-base.8" "An error occurred (Throttling)" "254"
 _make_deploy_env "$_CASE_DIR"
 _run_rollback "prev-sha1"
 assert_exit "$rc" 1

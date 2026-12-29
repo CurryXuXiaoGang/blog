@@ -41,15 +41,18 @@ main() {
   execution_role_arn="$(stack_output "$BASE_STACK" ExecutionRoleArn)"
   task_security_group="$(stack_output "$BASE_STACK" WebTaskSecurityGroupId)"
 
-  # 后端用的四个输出：缺任一项说明基础设施还是旧版本，在任何写操作前停下（D14）
-  local api_repo_uri api_log_group db_host db_secret_arn output_name output_value
+  # 后端用的六个输出：缺任一项说明基础设施还是旧版本，在任何写操作前停下（D14）
+  local api_repo_uri api_log_group db_host db_secret_arn media_bucket task_role_arn output_name output_value
   api_repo_uri="$(stack_output "$BASE_STACK" ApiRepositoryUri)"
   api_log_group="$(stack_output "$BASE_STACK" ApiLogGroupName)"
   db_host="$(stack_output "$BASE_STACK" DbHost)"
   db_secret_arn="$(stack_output "$BASE_STACK" DbSecretArn)"
+  media_bucket="$(stack_output "$BASE_STACK" MediaBucketName)"
+  task_role_arn="$(stack_output "$BASE_STACK" TaskRoleArn)"
   for output_name in \
     "ApiRepositoryUri=${api_repo_uri}" "ApiLogGroupName=${api_log_group}" \
-    "DbHost=${db_host}" "DbSecretArn=${db_secret_arn}"; do
+    "DbHost=${db_host}" "DbSecretArn=${db_secret_arn}" \
+    "MediaBucketName=${media_bucket}" "TaskRoleArn=${task_role_arn}"; do
     output_value="${output_name#*=}"
     case "$output_value" in
       "" | None)
@@ -117,6 +120,8 @@ main() {
     "ApiLogGroupName=${api_log_group}" \
     "DbHost=${db_host}" \
     "DbSecretArn=${db_secret_arn}" \
+    "MediaBucketName=${media_bucket}" \
+    "TaskRoleArn=${task_role_arn}" \
     "AuthorParameterArn=${author_arn}"; then
     report_failed_rollout
     die "发布失败（镜像 ${tag}）。"

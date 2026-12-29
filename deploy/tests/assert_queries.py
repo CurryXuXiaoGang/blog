@@ -45,6 +45,8 @@ BASE_OUTPUTS = {
     'ApiLogGroupName': '/ecs/curryxu-blog/api',
     'DbHost': 'db.example.com',
     'DbSecretArn': 'arn:fake-blog-db',
+    'MediaBucketName': 'fake-media-bucket',
+    'TaskRoleArn': 'arn:aws:iam::111111111111:role/fake-task',
 }
 
 # 迁移任务的几种结局（FAKE_MIGRATION） -> release.sh 应以什么退出、输出里应有什么

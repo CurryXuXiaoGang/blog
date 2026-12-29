@@ -25,7 +25,7 @@ Parameters:
     Type: String
     Default: '1024'
     Description: 任务内存 MiB（站点与后端两个容器共用，1 GB）
-  # 以下五项是后端容器用的值（base 栈输出与镜像标签）。ApiImageTag 为空时不带后端，只运行站点
+  # 以下是后端容器用的值（base 栈输出与镜像标签）。ApiImageTag 为空时不带后端，只运行站点
   ApiImageTag:
     Type: String
     Default: ''
@@ -51,14 +51,23 @@ Parameters:
     Type: String
     Default: ''
     Description: 作者账号编号参数的 ARN（base 栈输出 AuthorParameterArn）；空表示没有作者，写作接口全部拒绝
+  TaskRoleArn:
+    Type: String
+    Default: ''
+    Description: 任务角色 ARN（base 栈输出 TaskRoleArn）；空表示不带任务角色
+  MediaBucketName:
+    Type: String
+    Default: ''
+    Description: 图片桶名（base 栈输出 MediaBucketName）；空表示没有图片存储
 
 Conditions:
   HasApi: !Not [!Equals [!Ref ApiImageTag, '']]
   HasAuthor: !Not [!Equals [!Ref AuthorParameterArn, '']]
+  HasTaskRole: !Not [!Equals [!Ref TaskRoleArn, '']]
 
 Resources:
   # ---------------- 站点任务定义 ----------------
-  # 执行角色与日志组用 base 栈导出；无任务角色（D10：任务不调用 AWS API）。
+  # 执行角色与日志组用 base 栈导出；任务角色（访问图片桶）与桶名经参数传入。
   WebTaskDefinition:
     Type: AWS::ECS::TaskDefinition
     Properties:
@@ -71,6 +80,7 @@ Resources:
         CpuArchitecture: ARM64
         OperatingSystemFamily: LINUX
       ExecutionRoleArn: !ImportValue curryxu-blog-base-ExecutionRoleArn
+      TaskRoleArn: !If [HasTaskRole, !Ref TaskRoleArn, !Ref 'AWS::NoValue']
       ContainerDefinitions:
         - Name: web
           Image: !Sub
@@ -134,6 +144,7 @@ Resources:
               - { Name: DB_NAME, Value: blog }
               # 唯一允许跨站读取文章列表接口的来源
               - { Name: CORS_ALLOW_ORIGIN, Value: 'https://curryxu.com' }
+              - { Name: MEDIA_BUCKET, Value: !Ref MediaBucketName }
             Secrets:
               - { Name: DB_USER, ValueFrom: !Sub '${DbSecretArn}:username::' }
               - { Name: DB_PASSWORD, ValueFrom: !Sub '${DbSecretArn}:password::' }

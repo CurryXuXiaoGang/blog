@@ -2,7 +2,7 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   curryxu-blog 基础设施（有状态、很少变动）：镜像仓库、站点任务安全组、ACM 证书、
   监听器证书、站点目标组、监听器规则、DNS 记录，以及后端的镜像仓库、日志组、
-  密钥读取权限与到共用数据库的入站规则。
+  密钥读取权限与到共用数据库的入站规则，以及私有图片桶和读写它的任务角色。
   对共用 ALB（mysecretary-alb）的写操作只在此栈，CI 角色不碰监听器。
 
 Parameters:
@@ -199,8 +199,8 @@ Resources:
         HostedZoneId: !Ref AlbCanonicalHostedZoneId
         EvaluateTargetHealth: true
 
-  # ---------------- 执行角色：ECS 拉取镜像、写日志、读博客数据库密钥，无任务角色（D10）----------------
-  # 托管策略之外只能读 blog/db 这一个密钥和作者账号参数；不建任务角色，任务不调用 AWS API。
+  # ---------------- 执行角色：ECS 拉取镜像、写日志、读博客数据库密钥 ----------------
+  # 托管策略之外只能读 blog/db 这一个密钥和作者账号参数。程序调用 AWS API 用下面的任务角色。
   ExecutionRole:
     Type: AWS::IAM::Role
     Properties:
@@ -232,6 +232,73 @@ Resources:
                   Action: ssm:GetParameters
                   Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/curryxu-blog/author-account-id'
           - !Ref 'AWS::NoValue'
+
+  # ---------------- 图片桶：私有，只有任务角色能读写对象 ----------------
+  # 删掉本栈时桶与图片保留；重建前要先用「导入资源」接回同名桶（deploy/README.md「图片桶」）
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'curryxu-blog-media-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-trash
+            Status: Enabled
+            Prefix: trash/
+            ExpirationInDays: 30
+
+  MediaBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref MediaBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt MediaBucket.Arn
+              - !Sub '${MediaBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+
+  # ---------------- 任务角色：程序只能读、写、删图片桶里的对象（没有 ListBucket）----------------
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: media-objects
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub '${MediaBucket.Arn}/*'
 
   # ---------------- 日志组：站点容器日志，保留 14 天 ----------------
   WebLogGroup:
@@ -391,6 +458,9 @@ Outputs:
   ExecutionRoleArn:
     Value: !GetAtt ExecutionRole.Arn
     Export: { Name: !Sub '${ProjectName}-base-ExecutionRoleArn' }
+  TaskRoleArn:
+    Value: !GetAtt TaskRole.Arn
+    Export: { Name: !Sub '${ProjectName}-base-TaskRoleArn' }
   WebLogGroupName:
     Value: !Ref WebLogGroup
     Export: { Name: !Sub '${ProjectName}-base-WebLogGroupName' }
@@ -403,6 +473,8 @@ Outputs:
     Value: !Ref DbEndpoint
   DbSecretArn:
     Value: !Ref BlogDbSecretArn
+  MediaBucketName:
+    Value: !Ref MediaBucket
   ClusterName:
     Value: !Ref ClusterName
   AlbSubnetIds:

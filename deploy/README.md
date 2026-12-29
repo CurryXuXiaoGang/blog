@@ -13,6 +13,8 @@
 - [启用博客后端的上线步骤](#启用博客后端的上线步骤)
 - [账号功能下线的上线步骤](#账号功能下线的上线步骤)
 - [启用写作接口的上线步骤](#启用写作接口的上线步骤)
+- [启用图片上传的上线步骤](#启用图片上传的上线步骤)
+- [图片桶](#图片桶)
 - [作者账号编号](#作者账号编号)
 - [本机联调写作页面](#本机联调写作页面)
 - [日常发布](#日常发布)
@@ -121,7 +123,7 @@ deploy/deploy.sh infra
 2. 核查 80 监听器是 HTTP_301 到 HTTPS 443
 3. 检查优先级、主机名规则、DNS 记录无冲突
 4. 拍摄部署前监听器快照（默认动作、每张证书的 ARN 与是否默认证书、每条规则的优先级、条件与动作）
-5. 部署 `curryxu-blog-base` 栈（ALB 规则、ACM 证书、目标组、DNS 记录、镜像仓库 `curryxu-blog-web` 与 `curryxu-blog-api`、日志组 `/ecs/curryxu-blog/web` 与 `/ecs/curryxu-blog/api`、执行角色与它读 `blog/db` 密钥的权限、到共用数据库的入站规则、预算）
+5. 部署 `curryxu-blog-base` 栈（ALB 规则、ACM 证书、目标组、DNS 记录、镜像仓库 `curryxu-blog-web` 与 `curryxu-blog-api`、日志组 `/ecs/curryxu-blog/web` 与 `/ecs/curryxu-blog/api`、执行角色与它读 `blog/db` 密钥的权限、私有图片桶与读写它的任务角色、到共用数据库的入站规则、预算）
 6. 拍摄部署后监听器快照，与部署前整体对比：默认动作与博客以外的每条规则完全一致，博客规则存在，已有证书都还在（首次部署只多 1 张，重复运行不多）
 
 默认动作指向哪里不限（转发或固定响应都可以），博客不修改它。规则条件里含回源密钥，脚本只比较、不打印。
@@ -147,7 +149,7 @@ deploy/deploy.sh release
 ```
 
 脚本执行流程：
-1. 检查 `curryxu-blog-base` 栈就绪，且有后端需要的四个输出（`ApiRepositoryUri`、`ApiLogGroupName`、`DbHost`、`DbSecretArn`）；缺任一项就在任何写操作之前退出
+1. 检查 `curryxu-blog-base` 栈就绪，且有后端需要的六个输出（`ApiRepositoryUri`、`ApiLogGroupName`、`DbHost`、`DbSecretArn`、`MediaBucketName`、`TaskRoleArn`）；缺任一项就在任何写操作之前退出
 2. 计算镜像标签（`git rev-parse --short=8 HEAD`，工作区有 `apps/web` 或 `apps/api` 改动时带 `-dirty-<哈希>` 后缀）；站点与后端两个镜像用同一个标签
 3. 构建前先查一次后端仓库权限：被拒（通常是跑了 `infra` 还没跑 `ci-role`）就停下并提示，什么都不构建、不推送。然后依次处理两个镜像：仓库里已有同标签镜像就跳过（幂等），否则 `docker build --platform linux/arm64` 并推送；两个都就绪后才动任何栈
 4. 部署 `curryxu-blog-migrate` 栈（只有任务定义），用它运行一次性任务 `alembic upgrade head` 并等它停止；退出码不是 0 就停，应用不更新
@@ -459,6 +461,40 @@ deploy/deploy.sh release
 
 ---
 
+## 启用图片上传的上线步骤
+
+顺序固定。前两步在合并**之前**由 owner 在自己的电脑上、用管理员凭证做，在本改动分支（`feature/add-image-upload`）的 worktree 根目录运行（配置文件在主检出里）：
+
+1. `DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra`：建图片桶、任务角色与输出。线上旧版本不受影响。
+2. `DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh ci-role`：允许 CI 角色把任务角色传给 ECS。必须在第 1 步之后（模板引用第 1 步的导出）。
+3. 合并 PR。发布流水线先迁移数据库，再让应用栈带上任务角色与 `MEDIA_BUCKET`。
+
+| 漏掉 | 结果 | 恢复 |
+|---|---|---|
+| 第 1 步 | 发布在构建镜像之前停下，报缺基础设施；线上不变 | 跑第 1、2 步，重跑工作流 |
+| 第 2 步 | 应用栈更新因无权传递任务角色而失败并回滚，线上仍是旧版本 | 跑第 2 步，重跑工作流 |
+
+合并之后，不要再从不含本改动的旧分支运行 `infra` 或 `ci-role`：它会撤掉任务角色或传递它的权限。
+
+---
+
+## 图片桶
+
+上传的图片在私有 S3 桶 `curryxu-blog-media-<账号>-<区域>` 里，由 `base` 栈创建，只有站点任务的任务角色能读写。删掉 `base` 栈（或栈更新要替换这个桶）时，桶和图片**保留**。
+
+### 删掉 base 栈后重建
+
+桶名是固定的，同名桶还在时，带着这个桶直接运行 `infra` 会因重名失败。要先建出不含图片桶的 `base` 栈，再用 CloudFormation 的「导入资源」把桶接回来。不要直接用导入去新建一个只含桶的 `curryxu-blog-base` 栈：`infra` 会把它当成已有的完整栈，读不到监听器规则而停止。
+
+1. 在本机临时改 `deploy/cfn/base.yaml`（不提交）：删掉资源 `MediaBucket`、`MediaBucketPolicy`、`TaskRole` 和输出 `MediaBucketName`、`TaskRoleArn`。运行 `deploy/deploy.sh infra`。
+2. 在同一个临时模板里只加回 `MediaBucket` 整段（含 `DeletionPolicy: Retain`）。
+3. CloudFormation 控制台（区域 ap-southeast-1）打开 `curryxu-blog-base` 栈，选「堆栈操作」→「将资源导入堆栈」，上传第 2 步的模板，`BucketName` 填上面的桶名，执行导入。
+4. 运行 `git restore deploy/cfn/base.yaml` 还原模板，再运行 `deploy/deploy.sh infra` 补回桶策略、任务角色与输出；之后按需运行 `ci-role` 与发布。
+
+彻底不要图片时，清空并删除这个桶即可（不可恢复）。
+
+---
+
 ## 作者账号编号
 
 写作接口只认一个账号。它的编号存在 SSM 加密参数 `/curryxu-blog/author-account-id` 里，ECS 任务启动时读进后端容器。参数不存在时发布照常成功，写作接口全部拒绝。编号不要写进仓库、日志或 issue。
@@ -573,7 +609,7 @@ deploy/deploy.sh rollback <标签>
 
 站点与后端的镜像用同一个标签。脚本会先确认目标标签在站点仓库 `curryxu-blog-web` 里存在，不存在就非 0 退出（不改线上）；再查后端仓库 `curryxu-blog-api`：
 
-- 有同标签的后端镜像：两个容器一起换到这个版本。这时还要从 `base` 栈读后端日志组、数据库地址和密钥 ARN，读不到就停止，不改线上。
+- 有同标签的后端镜像：两个容器一起换到这个版本。这时还要从 `base` 栈读后端日志组、数据库地址、密钥 ARN、图片桶名和任务角色 ARN，读不到就停止，不改线上。
 - 没有（接入后端之前的版本，或后端仓库还不存在）：打印警告，只运行站点，`/api/` 下的地址不可用。
 
 回滚**不运行迁移，也不降级数据库**；迁移按「扩展 / 收缩」保持向前兼容。
@@ -728,7 +764,7 @@ CI 角色仅授予发布站点所需的最小权限，严格排除以下危险�
 - ECR 登录，推送与查询 `curryxu-blog-web`、`curryxu-blog-api` 两个仓库的镜像。
 - CloudFormation：对 `curryxu-blog-app`、`curryxu-blog-migrate` 两个栈执行变更集并打栈标签（`cloudformation:TagResource`，部署带 `Project` 标签）；查询这两个栈与 `curryxu-blog-base`；删除仅限迁移栈（首次创建失败后清理重建）。
 - ECS：任务定义注册、注销（`ecs:DeregisterTaskDefinition`）与打标签，`curryxu-blog-web` 服务更新与停止部署（`ecs:StopServiceDeployment`）；`ecs:RunTask` 只限任务定义族 `curryxu-blog-migrate` 且只在集群 `mysecretary`；查询该集群里的任务；只在 RunTask 时给任务打标签。没有 `ecs:StopTask`。
-- 只读 IAM（执行角色读取）与执行角色 PassRole、EC2/ELB Describe*。
+- 只读 IAM（执行角色读取）、执行角色与任务角色 PassRole、EC2/ELB Describe*。
 
 CI 角色不读共用栈，也不读日志内容。
 
@@ -756,7 +792,7 @@ aws elbv2 delete-rule --rule-arn "$RULE_ARN"
 
 删除规则后，`blog.curryxu.com` 的 HTTPS 请求走监听器的默认动作（结果取决于默认动作当时的配置），**不会影响「我的秘书」的正常访问**。
 
-删掉的规则**重跑 `deploy/deploy.sh infra` 补不回来**（模板没变，CloudFormation 不会动它），脚本会以「找不到博客的规则」失败。要恢复：按[删除顺序](#删除顺序)删掉 app、migrate、ci、base 栈，再运行 `deploy/deploy.sh all` 重建（用 CI 发布的话再运行 `deploy/deploy.sh ci-role`）。重建期间博客下线，两个 ECR 仓库里的旧镜像随 base 栈一起删除。
+删掉的规则**重跑 `deploy/deploy.sh infra` 补不回来**（模板没变，CloudFormation 不会动它），脚本会以「找不到博客的规则」失败。要恢复：按[删除顺序](#删除顺序)删掉 app、migrate、ci、base 栈，[把保留的图片桶导入回来](#图片桶)，再运行 `deploy/deploy.sh all` 重建（用 CI 发布的话再运行 `deploy/deploy.sh ci-role`）。重建期间博客下线，两个 ECR 仓库里的旧镜像随 base 栈一起删除。
 
 ### 完整回退（删博客所有资源）
 
@@ -775,7 +811,7 @@ aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-migrate
 aws cloudformation delete-stack --stack-name curryxu-blog-ci
 aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-ci
 
-# 4. 最后删 base 栈（会同时删除 ALB 规则、证书、Route 53 记录、两个镜像仓库和里面的镜像）
+# 4. 最后删 base 栈（会同时删除 ALB 规则、证书、Route 53 记录、两个镜像仓库和里面的镜像；图片桶保留）
 aws cloudformation delete-stack --stack-name curryxu-blog-base
 aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-base
 ```
@@ -956,7 +992,7 @@ deploy/deploy.sh rollback <上一个稳定标签>
    aws cloudformation wait stack-delete-complete --stack-name curryxu-blog-ci
    ```
 
-4. **删除 base 栈**（ALB 规则、ACM 证书、目标组、DNS 记录、执行角色、两个日志组、到共用数据库的入站规则、预算，以及 `curryxu-blog-web`、`curryxu-blog-api` 两个镜像仓库；仓库里的镜像会一起删除）：
+4. **删除 base 栈**（ALB 规则、ACM 证书、目标组、DNS 记录、执行角色、任务角色、两个日志组、到共用数据库的入站规则、预算，以及 `curryxu-blog-web`、`curryxu-blog-api` 两个镜像仓库；仓库里的镜像会一起删除。图片桶和里面的图片保留，见[图片桶](#图片桶)）：
 
    ```bash
    aws cloudformation delete-stack --stack-name curryxu-blog-base
@@ -973,7 +1009,7 @@ aws ssm delete-parameter --region ap-southeast-1 --name /curryxu-blog/author-acc
 
 ### 顺序的原因
 
-- app 栈和 ci 栈都通过 `Fn::ImportValue` 引用 base 栈的导出（app 栈：执行角色、日志组、目标组、任务安全组、仓库地址；ci 栈：执行角色）。导出被引用时 base 栈删不掉，所以 app、ci 要先删，base 最后删。
+- app 栈和 ci 栈都通过 `Fn::ImportValue` 引用 base 栈的导出（app 栈：执行角色、日志组、目标组、任务安全组、仓库地址；ci 栈：执行角色、任务角色）。导出被引用时 base 栈删不掉，所以 app、ci 要先删，base 最后删。
 - app 栈与 ci 栈互不引用，它们之间的先后无所谓；migrate 栈不引用任何导出。上面写成 app、migrate、ci 只是习惯。
 - base 栈删除后，ALB 监听器恢复到博客接入前的状态，「我的秘书」流量不受影响。
 
