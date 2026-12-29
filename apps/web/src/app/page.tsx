@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { AuthorCard, Pagination, PostList } from '@/features/post-listing'
@@ -5,6 +6,8 @@ import styles from '@/features/post-listing/HomeLayout.module.css'
 import { apiOptions } from '@/lib/api'
 import { listPosts } from '@/lib/api-client'
 import { logReadFailure } from '@/lib/read-failure'
+
+export const metadata: Metadata = { title: '博客 · curryxu' }
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
 
@@ -25,7 +28,7 @@ export default async function HomePage({ searchParams }: Props) {
 
   return (
     <div className={styles.home}>
-      <h1 className={styles.title}>curryxu</h1>
+      <h1 className={styles.title}>博客</h1>
       <AuthorCard />
       <section className={`${styles.card} ${styles.list}`} aria-labelledby="latest-posts">
         <h2 id="latest-posts" className={styles.listTitle}>
