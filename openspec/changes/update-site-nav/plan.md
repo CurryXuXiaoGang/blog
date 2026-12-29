@@ -23,7 +23,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - sdd-standard §4：「每个 plan Task 都按 RED → GREEN → 重构推进」
 - 测试不向 curryxu.com、mysecretary.curryxu.com 发出请求（change design.md D12）。
 - 不加依赖。文字与地址逐字照 specs。
-- D1a、D7、D8、D9、D10 在 G1 由 owner 定；任一项改了，先用 /openspec-update-change 改产物再实施。
+- D1a、D7、D9、D10 在 G1 由 owner 定；任一项改了，先用 /openspec-update-change 改产物再实施。
 
 下文路径省略前缀 `apps/web/`。端到端命令 `make e2e E2E_ARGS="e2e/文件名"`；单元命令 `pnpm --dir apps/web exec vitest run 文件路径`。Task 1 到 Task 5 之间窄屏排版是过渡状态，`tap-target` 端到端到 Task 6 才更新。
 
@@ -127,8 +127,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 4.1
 - Proves: post-listing / 首页的浏览器标签标题、首页最新文章列表、首页版式（阅读顺序）、空状态与读取失败；site-shell 里以标题「博客」为对象的场景
 - Files: `src/app/page.tsx`、`page.test.tsx`、`e2e/post-listing.spec.ts`
-- Interfaces: Produces `export const metadata: Metadata = { title: 'curryxu 的博客' }`（`app/page.tsx`）。`app/layout.tsx` 的默认标题不改。
-- [ ] RED：`page.test.tsx` 两处 `name: 'curryxu'` 改「博客」，并断言 `metadata.title` 为「curryxu 的博客」。`post-listing.spec.ts` 第 82、273、322 行改「博客」；加用例 `/`、`/?page=2` 标题「curryxu 的博客」，文章页「甲」、`/no-such-page`「curryxu」、`/write`「写作」。预期文字不符。
+- Interfaces: Produces `export const metadata: Metadata = { title: '博客 · curryxu' }`（`app/page.tsx`）。`app/layout.tsx` 的默认标题不改。
+- [ ] RED：`page.test.tsx` 两处 `name: 'curryxu'` 改「博客」，并断言 `metadata.title` 为「博客 · curryxu」。`post-listing.spec.ts` 第 82、273、322 行改「博客」；加用例 `/`、`/?page=2` 标题「博客 · curryxu」，文章页「甲」、`/no-such-page`「curryxu」、`/write`「写作」。预期文字不符。
 - [ ] GREEN：`<h1>博客</h1>`，导出 `metadata`。
 - [ ] Verify：单元与 `post-listing`、`layout`、`site-shell` 端到端通过。提交 `feat: call the home page the blog`。
 
