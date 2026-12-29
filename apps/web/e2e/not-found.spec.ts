@@ -37,3 +37,28 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
   })
 }
+
+test.describe('英文界面的 404', () => {
+  test.use({ locale: 'en-US' })
+
+  test('英文界面的文字 / 页面不存在', async ({ page }) => {
+    for (const path of ['/no-such-page', '/posts/no-such-post/']) {
+      const response = await page.goto(path)
+      expect(response?.status(), path).toBe(404)
+
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+      await expect(page.locator('h1')).toHaveText('Page not found')
+      await expect(
+        page.getByRole('main').getByRole('link', { name: 'Back to the blog home' }),
+      ).toHaveAttribute('href', '/')
+    }
+  })
+
+  test('其他规格的中文文字 / 英文界面的状态码不变', async ({ page }) => {
+    for (const path of ['/no-such-page', '/?page=abc']) {
+      const response = await page.goto(path)
+      expect(response?.status(), path).toBe(404)
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    }
+  })
+})
