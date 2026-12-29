@@ -532,7 +532,7 @@ test('浏览器向登录服务询问登录状态 / 从后退缓存回来（手�
   })
   // Why a pause: an entry emptied by the restore would be empty by now; the answer is not due.
   await page.waitForTimeout(500)
-  await expect(signInLink(page)).toBeVisible({ timeout: 0 })
+  expect(await signInLink(page).isVisible()).toBe(true)
 
   await expect(accountLink(page)).toBeVisible()
   expect(await signedInCount()).toBe(2)
