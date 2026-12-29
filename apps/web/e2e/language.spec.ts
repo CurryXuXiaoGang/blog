@@ -395,3 +395,127 @@ test.describe('英文界面的窄屏与点击范围', () => {
     }
   }
 })
+
+/** The tab title and the page's text must be in the same language, the one the page is using. */
+test.describe('首页的标签标题跟着页面语言', () => {
+  const TITLE = { zh: '博客 · curryxu', en: 'Blog · curryxu' }
+
+  // Eleven posts in all, so that /?page=2 is a page of the list.
+  test.beforeEach(() => {
+    seedPosts(
+      Array.from({ length: 10 }, (_, i) => ({
+        slug: `older-${i + 1}`,
+        title: `旧文 ${i + 1}`,
+        publishedAt: new Date(Date.UTC(2025, 0, 1 + i)).toISOString(),
+      })),
+    )
+  })
+
+  /** Clicks 「博客」 in the header and waits for the server's answer, title included. */
+  async function clickBlog(page: Page, name: '博客' | 'Blog'): Promise<void> {
+    await page.evaluate(() => Object.assign(window, { sameDocument: true }))
+    const answered = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/' &&
+        response.request().headers()['rsc'] === '1' &&
+        !response.request().headers()['next-router-prefetch'],
+    )
+    await page.getByRole('banner').getByRole('link', { name, exact: true }).click()
+    await (await answered).finished()
+    await expect(page).toHaveURL('/')
+    // Why a pause: the title arrives after the page text and nothing on screen says when.
+    await page.waitForTimeout(1000)
+    expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true)
+  }
+
+  for (const from of ['/', '/posts/long/']) {
+    test(`首页的标签标题跟着页面语言 / 另一个标签页改过语言，从 ${from} 点博客`, async ({
+      page,
+      context,
+    }) => {
+      await page.goto(from, { waitUntil: 'networkidle' })
+      const other = await context.newPage()
+      await other.goto('/', { waitUntil: 'networkidle' })
+      await languageButton(other, 'English').click()
+      await expectEnglish(other)
+
+      await page.bringToFront()
+      await clickBlog(page, '博客')
+
+      await expectChinese(page)
+      expect(await page.title()).toBe(TITLE.zh)
+    })
+  }
+
+  for (const from of ['/', '/?page=2', '/posts/long/']) {
+    test(`首页的标签标题跟着页面语言 / 在 ${from} 点 English 后马上点博客`, async ({ page }) => {
+      await page.goto(from, { waitUntil: 'networkidle' })
+      await languageButton(page, 'English').click()
+      await clickBlog(page, 'Blog')
+
+      await expectEnglish(page)
+      expect(await page.title()).toBe(TITLE.en)
+
+      // Leaving the home page gives the title back to the page that is shown.
+      if (from === '/posts/long/') {
+        await page.goBack()
+        await expect(page).toHaveURL(from)
+        await expect(page.locator('h1')).toHaveText('长文样例')
+        await expect(page).toHaveTitle('长文样例')
+      }
+    })
+  }
+
+  // The link prefetches the home page, title included, while the cookie still says Chinese. Such
+  // a copy expires, or may not have arrived yet; then the title is the one the cookie asks for now.
+  for (const from of ['/', '/?page=2', '/posts/long/', '/write']) {
+    test(`首页的标签标题跟着页面语言 / 另一个标签页改过语言且没有预取到，从 ${from} 点博客`, async ({
+      page,
+      context,
+    }) => {
+      if (from === '/write') await signIn(context, 'author')
+      await page.route('**/*', (route) =>
+        route.request().headers()['next-router-prefetch'] ? route.abort() : route.continue(),
+      )
+      await page.goto(from, { waitUntil: 'networkidle' })
+      const other = await context.newPage()
+      await other.goto('/', { waitUntil: 'networkidle' })
+      await languageButton(other, 'English').click()
+      await expectEnglish(other)
+
+      await page.bringToFront()
+      await clickBlog(page, '博客')
+
+      await expectChinese(page)
+      expect(await page.title()).toBe(TITLE.zh)
+    })
+  }
+
+  test('首页的标签标题跟着页面语言 / 从写作页点博客', async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: 'blog_lang', value: 'en', url: baseURL! }])
+    await signIn(context, 'author')
+    await page.goto('/write', { waitUntil: 'networkidle' })
+    await clickBlog(page, '博客')
+
+    await expectEnglish(page)
+    expect(await page.title()).toBe(TITLE.en)
+  })
+
+  test('首页的标签标题跟着页面语言 / 写作页开着时另一个标签页改过语言', async ({
+    page,
+    context,
+  }) => {
+    await signIn(context, 'author')
+    await page.goto('/write', { waitUntil: 'networkidle' })
+    const other = await context.newPage()
+    await other.goto('/', { waitUntil: 'networkidle' })
+    await languageButton(other, 'English').click()
+    await expectEnglish(other)
+
+    await page.bringToFront()
+    await clickBlog(page, '博客')
+
+    await expectChinese(page)
+    expect(await page.title()).toBe(TITLE.zh)
+  })
+})
