@@ -245,3 +245,16 @@ D29、D31、D32、D33、D36 里有作者看得到的做法（D29 还有读者看
 - 主规格同步：同步前 125 条 requirement、360 个 scenario，同步后 150 条、425 个（新增 25 条、修改 5 条）；逐条比对，原有的 requirement 与 scenario 没有丢，delta 之外的块一字未变。`openspec validate --all --strict`：10 passed、0 failed。
 - 归档后 `make check`（`lockf` 单行写法，`0e054bc`）：退出码 0；pytest 608 passed；vitest 51 个文件、1162 passed；部署脚本测试 129 通过、0 失败；`actionlint` 未安装，跳过。
 - 归档后没有重跑 `make e2e`：`d909eb3` 之后只改了 `openspec/` 下的文件。
+
+## 合并 add-account-entry 之后（PR 15，main `ff0449f`）
+
+- 时间：2026-12-30。普通 merge（`d04a3b9`），没有文字冲突；之后只加了一个端到端用例文件 `apps/web/e2e/write-images-account.spec.ts`（`f783d62`），没有改实现。
+- 页眉「登录」「账号」：原有写作页、图片页用例按「账号」找链接、数链接、数 Tab 的地方不用改，全量 e2e 通过；找页面里登录链接的写法随 main 限定在页眉以外。
+- 新增用例：图片没传完时点页眉「登录」先问（电脑、手机菜单）；编辑页登录过期时页眉与提示框的登录链接都带回本页；图片页删除时与重载后，页眉、卡片内、列表上方的登录链接都带回本页；账号语言为英文时图片页仍中文，点「博客」后首页为英文。点「账号」先问的情形原有用例已覆盖。这些用例是对现有行为的回归覆盖，没有先失败的一步。
+- 假登录服务：本分支没改 `e2e/fake-auth/server.mjs` 与 `e2e/auth.ts`，取 main 的版本。
+- 基线：`arch.md` 两边的改动都在；`design.md`、`prod.md` 只有 main 改了，内容在。
+- 主规格：合并前本分支 150 条 requirement、425 个 scenario，main 131 条、391 个；合并后 156 条、456 个，与按共同基点推算的结果逐条一致，没有缺少、多出或内容不同。`openspec validate --all --strict`：10 passed、0 failed。
+- `git diff ff0449f -- deploy` 只有本分支原来的改动（合并前后 `deploy/` 没有变化）。
+- `make check`（`lockf` 单行写法，`f783d62`）：退出码 0；pytest 608 passed；vitest 54 个文件、1267 passed；部署脚本测试 129 通过、0 失败。
+- `make e2e`（全量，`f783d62`）：退出码 0；485 passed、10 skipped（只在截图时运行）。
+- 文章页首屏脚本：146,007 字节（gzip，8 个文件，`f783d62`），上限 153,600；main 记录的是 146,038（add-account-entry 的 verification.md），本分支没有增加。
