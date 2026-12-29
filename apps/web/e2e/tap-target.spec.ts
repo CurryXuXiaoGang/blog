@@ -1,7 +1,7 @@
 /**
  * e2e tests for the tap areas of the header and footer links (site-shell / 页眉链接的点击范围).
  *
- * Only the internal 「博客」 link is ever clicked: tests do not visit external sites.
+ * The only link ever clicked is the internal 「博客」; external sites are stubbed there in case it misses.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { stubExternalSites } from './external'
@@ -127,7 +127,7 @@ test.describe('页眉链接的点击范围 / 844×390', () => {
     for (const box of boxes) expect(box.height).toBe(48)
     // Why from 2: the space after the site name is free; only the items are 32px apart.
     for (let i = 2; i < boxes.length; i++) {
-      expect(boxes[i].x - (boxes[i - 1].x + boxes[i - 1].width)).toBeCloseTo(32, 0)
+      expect(boxes[i].x - (boxes[i - 1].x + boxes[i - 1].width)).toBe(32)
     }
     await expectTapTargets(page, controls)
     await expectNoHorizontalScroll(page)
