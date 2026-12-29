@@ -60,7 +60,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `class ObjectStorage(bucket: str | None, *, endpoint_url: str | None, region: str)`：`async put(key: str, data: bytes, content_type: str) -> None`、`async get(key: str) -> bytes | None`、`async copy(source: str, target: str) -> bool`、`async delete(key: str) -> None`、`async ensure_bucket() -> None`
   - `class StorageUnavailable(ServiceUnavailableError)`，消息「图片存储暂时不可用」，`extra={"code": "storage_unavailable"}`
   - `app.state.storage: ObjectStorage`
-- RED: `test_storage.py`（进程内 `moto.mock_aws`）：往返一致；`get` 缺失键与 AccessDenied 都返回 `None`；`copy` 缺源返回 `False`；`bucket=None` 与端点连不上时抛 `StorageUnavailable`。失败原因：模块不存在
+- RED: `test_storage.py`（进程内 `moto.mock_aws`，端点 `http://s3.invalid` 配 `MOTO_S3_CUSTOM_ENDPOINTS`，D26）：非生产没设端点时抛 `StorageUnavailable` 且不发请求；mock 没生效时请求连不出去；测试、`make dev`、`make e2e` 用假凭据，`AWS_CONFIG_FILE`、`AWS_SHARED_CREDENTIALS_FILE` 指到不存在的路径、清掉 `AWS_PROFILE`、`AWS_EC2_METADATA_DISABLED=true`（有用例）；往返一致；`get` 缺失键与 AccessDenied 都返回 `None`；`copy` 缺源返回 `False`；`bucket=None` 与端点连不上时抛 `StorageUnavailable`。失败原因：模块不存在
 - GREEN: boto3 经 `asyncio.to_thread`；`connect_timeout=3`、`read_timeout=10`、总尝试 2 次；`get` 用信号量限 8 个并发。`ensure_bucket` 只在非生产且设了端点时于 lifespan 调用。运行依赖加 `boto3`（Apache-2.0），开发依赖加 `moto[s3]==5.2.7`；mypy 对 `boto3`、`botocore` 配 `ignore_missing_imports`。compose 加服务 `s3`（`motoserver/moto:5.2.7`，发布 `127.0.0.1:${S3_PORT:-9100}`，容器内端口 5000，带 healthcheck；不用宿主 5000，macOS 占用它）；api 服务与 `dev.sh` 设 `MEDIA_BUCKET`、`S3_ENDPOINT_URL` 和占位凭据（值 `local`）；`dev.sh` 一并启动 `s3`；`e2e.sh` 设 `S3_PORT=9200`
 - Verify: `cd apps/api && uv run pytest tests/integration/test_storage.py` → 全过；`make dev` 启动无错；把镜像构建前后的大小记进 verification.md
 
@@ -79,7 +79,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 4: `media` 表、上传接口与上限
 - OpenSpec tasks: 2.2
 - Proves: media / 只有作者能上传和管理图片（上传部分）；media / 可接受的图片 / 合格图片；media / 上传可安全重试；media / 图片地址稳定 / 地址形式；media / 上传上限
-- Files: Create `apps/api/app/content/media_{models,schemas,repositories,service,router}.py`、`apps/api/app/core/quota.py`、`apps/api/alembic/versions/20261229_0008_media.py`、`apps/api/tests/integration/test_media_upload.py`；Modify `apps/api/app/models.py`、`app/router.py`、`app/main.py`、`app/core/admin.py`；重生成 `apps/api/openapi.json` 与 `apps/web/src/lib/api-client/`
+- Files: Create `apps/api/app/content/media/{__init__,models,schemas,repositories,service,router}.py`、`apps/api/app/core/quota/{__init__,repositories}.py`（D23）、`apps/api/alembic/versions/20261229_0008_media.py`、`apps/api/tests/integration/test_media_upload.py`；Modify `apps/api/app/models.py`、`app/router.py`、`app/main.py`、`app/core/admin.py`；重生成 `apps/api/openapi.json` 与 `apps/web/src/lib/api-client/`
 - Interfaces:
   - 表 `media`：`id uuid` 主键、`ext text`、`width int`、`height int`、`size_bytes int`、`deleted_at timestamptz null`、`created_at`、`updated_at`
   - `media_url(media) -> str` = `/media/{id.hex}-{width}x{height}.{ext}`
@@ -94,7 +94,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 5: 读取、可见性、流量上限与发布核对
 - OpenSpec tasks: 3.1、3.2
 - Proves: media / 只有已发布文章的图片对外；公开读取不涉及登录；读者流量上限；post-authoring / 发布时图片必须在
-- Files: Create `apps/api/tests/integration/test_media_serving.py`；Modify `media_{repositories,service,router}.py`、`app/router.py`、`app/content/admin_service.py`、`app/core/quota.py`、`apps/web/next.config.ts`
+- Files: Create `apps/api/tests/integration/test_media_serving.py`；Modify `content/media/{repositories,service,router}.py`、`app/router.py`、`app/content/admin_service.py`、`app/core/quota/__init__.py`、`apps/web/next.config.ts`
 - Interfaces:
   - `GET /api/v1/media/{name}`（公开）、`GET /api/v1/admin/media/{media_id}/content`（作者）
   - `class DailyByteCounter(limit: int)`：`allow(size: int, now: datetime) -> bool`，按 Asia/Shanghai 日期归零
@@ -106,7 +106,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 6: 列表、删除、恢复接口
 - OpenSpec tasks: 4.1
 - Proves: media / 删除与恢复；media / 只有作者能上传和管理图片（其余接口）
-- Files: Create `apps/api/tests/integration/test_media_library.py`；Modify `media_{schemas,repositories,service,router}.py`；重生成接口客户端
+- Files: Create `apps/api/tests/integration/test_media_library.py`；Modify `content/media/{schemas,repositories,service,router}.py`；重生成接口客户端
 - Interfaces:
   - `GET /api/v1/admin/media?page&page_size` → `AdminMediaPage{items, page, pageSize, total, usage}`；项 `AdminMediaItem{id, url, width, height, sizeBytes, createdAt, deletedAt: datetime | None, alt: str, posts: list[{id, title, published: bool}]}`；分页字段名与现有 `AdminPostPage` 一致
   - `POST /api/v1/admin/media/{media_id}/delete` → 204；`POST /api/v1/admin/media/{media_id}/restore` → 200 `AdminMedia`
@@ -130,17 +130,17 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 8: 写作页插入与上传状态
 - OpenSpec tasks: 5.2、5.3、6.2（焦点部分）
 - Proves: post-authoring / 在写作页插入图片；上传进度与失败；填写描述文字；保存冲突后焦点不丢；media / 上传上限（八成提示，写作页）
-- Files: Create `apps/web/src/features/post-authoring/{uploadQueue.ts,uploadQueue.test.ts,ImagePanel.tsx,ImagePanel.test.tsx,imageMarkdown.ts,imageMarkdown.test.ts}`、`apps/web/e2e/write-images.spec.ts`；Modify `Editor.tsx`、`Field.tsx`（加可选 `inputRef`）、`Actions.tsx`、`confirmText.ts`、`write.module.css`、`apps/web/src/lib/admin-api.ts`
+- Files: Create `apps/web/src/features/post-authoring/{uploadQueue.ts,uploadQueue.test.ts,ImagePanel.tsx,ImagePanel.test.tsx,imageMarkdown.ts,imageMarkdown.test.ts}`、`apps/web/e2e/write-images.spec.ts`；Modify `Editor.tsx`、`Field.tsx`（加可选 `inputRef`）、`Actions.tsx`、`confirmText.ts`、`write.module.css`、`apps/web/src/lib/admin-api.ts`（带出已知错误码的中文原因，D25）
 - Interfaces:
   - `createAdminApi().uploadImage(id: string, blob: Blob): Promise<AdminResult<AdminMedia>>`（超时 60 秒，不用现有 `options()` 的 10 秒）、`.images(page: number, pageSize?: number)`
-  - `insertImage(input: HTMLTextAreaElement, url: string): boolean`、`setAlt(body: string, url: string, alt: string): string`、`removeImage(body: string, url: string): string`、`countMissingAlt(body: string): number`
+  - `insertImage(input: HTMLTextAreaElement, url: string): boolean`、`setAlt(body: string, url: string, alt: string): string`、`removeImage(body: string, url: string): string`（缺描述张数沿用 `confirmText.ts` 的 `missingAltCount`，D22）
   - `createUploadQueue(deps)`：项 `{ id, name, status: 'processing' | 'waiting' | 'uploading' | 'done' | 'failed', message?, url? }`；`add(files: File[])`、`retry(id)`、`remove(id)`、`pending(): boolean`、`dispose()`
 - RED:
   - `imageMarkdown.test.ts`：在光标处插入 `![](url)` 并独占一行；`setAlt` 剔除 `[`、`]`、换行；`removeImage` 只删那一段；超过 100 000 字符时 `insertImage` 返回 `false`
   - `uploadQueue.test.ts`：依次处理与上传；插入发生在上传请求之前；11 张一张不插、提示「一次最多 10 张」；`dispose()` 后回来的结果不插入；语法已被手动删掉时不重插
   - `ImagePanel.test.tsx`：状态项在 live region；失败项「重试」「从正文删掉」；`login_required` 显示新标签页登录链接并保留队列；组字期间不插、组字结束后插；`readOnly` 时按钮不可用；粘贴纯文字不发上传；用量 ≥80% 有提示
   - `Actions.test.tsx`：键盘保存遇到冲突后焦点在页面标题、`scrollY` 不变；返回前已点进正文则焦点不动
-  - 发布确认框含「有 2 张图片没写描述」
+  - 发布确认框含「有 2 张图片没写描述」且没有「缺替代文字」（改 `confirmText.test.ts`、`write-publish.spec.ts` 的旧文字，D22）
   - `write-images.spec.ts`：多选两张后继续打字，自动保存内容与输入框一致；断网失败后重试，图片总数 1；插入后发布，读者页可见；离开页面有提示
 - GREEN: 插入走 `setRangeText` 后 `dispatchEvent(new Event('input', { bubbles: true }))`。文件框 `accept={ACCEPT} multiple`，按钮文字「插入图片」，拖入与粘贴监听挂在正文框上。离开提示改现有那一处：`installLeaveGuard(() => opened.state.dirty || pendingUploads.current())`，不另装第二个守卫。冲突后调现有 `heading.rescue()`。错误文案：网络「没传上去」，429、409、413 与校验错误用接口返回的中文
 - Verify: `pnpm --dir apps/web exec vitest run src/features/post-authoring` 与 `make e2e E2E_ARGS="e2e/write-images.spec.ts e2e/image-processing.spec.ts"` → 全过
@@ -148,7 +148,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 9: 阅读页宽高、预览与可点区域
 - OpenSpec tasks: 6.1、6.2（可点区域部分）
 - Proves: post-reading / 正文图片不让页面跳动、外部图片照常显示；post-authoring / 预览显示未发布的图片、预览里的可点区域
-- Files: Modify `apps/web/src/features/post-reading/renderMarkdown.tsx`、`apps/web/src/features/post-authoring/Preview.tsx`、`write.module.css`；Test `renderMarkdown` 现有测试文件、`Preview.test.tsx`；Create `apps/web/e2e/post-images.spec.ts`
+- Files: Modify `apps/web/src/features/post-reading/renderMarkdown.tsx`、`apps/web/src/features/post-authoring/Preview.tsx`、`PreviewPane.tsx`、`Editor.tsx`（传续期地址，D25）、`write.module.css`；Test `renderMarkdown` 现有测试文件、`Preview.test.tsx`；Create `apps/web/e2e/post-images.spec.ts`
 - Interfaces: `renderMarkdown(source: string, options?: { imageSrc?: (src: string) => string })`
 - RED: 本站地址得到 `width`、`height`、`loading="lazy"`；外部地址不加宽高、不改；`imageSrc` 只在预览把 `/media/<hex>-…` 换成 `/api/v1/admin/media/<uuid>/content`；预览图 401 时续期一次后重载，仍失败显示描述文字；e2e：拦图片 3 秒后放行，下方段落纵坐标差 0（375px），3000px 外部图在 320px 无横向滚动；404 时显示描述；草稿预览可见而公开地址 404；预览里「复制」与目录链接在 320、375、1280 均 ≥44×44；文章页「复制」高度与改动前一致
 - GREEN: 在 `annotate()` 里按 `^/media/[0-9a-f]{32}-(\d+)x(\d+)\.(jpg|png|webp|gif)$` 写宽高；地址替换放 `components.img`。可点区域只在预览外层加样式（`write.module.css`），不改 `post.module.css`
@@ -157,7 +157,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 10: 「图片」页与整体验收
 - OpenSpec tasks: 4.2
 - Proves: media / 图片页
-- Files: Create `apps/web/src/app/write/images/page.tsx`、`apps/web/src/features/post-authoring/{ImageLibrary.tsx,ImageLibrary.test.tsx}`、`apps/web/e2e/write-image-library.spec.ts`；Modify `apps/web/src/app/write/page.tsx`（入口链接）、`apps/web/next.config.ts`（`/write/images` 加 `frame-ancestors 'none'`）、`features/post-authoring/index.ts`、`admin-api.ts`（`removeImage`、`restoreImage`）
+- Files: Create `apps/web/src/app/write/images/page.tsx`、`apps/web/src/features/post-authoring/{ImageLibrary.tsx,ImageLibrary.test.tsx}`、`apps/web/e2e/write-image-library.spec.ts`；Modify `apps/web/src/features/post-authoring/PostTable.tsx`（入口链接，D24）、`apps/web/next.config.ts`（`/write/images` 加 `frame-ancestors 'none'`）、`features/post-authoring/index.ts`、`admin-api.ts`（`removeImage`、`restoreImage`）
 - Interfaces: 用 Task 6 的接口；缩略图 `src` 为作者读取接口
 - RED: 空状态「还没有图片」；失败「图片列表读不出来」与「重试」；删除确认列出文章名并写「读者马上看不到这张图」「30 天内可以恢复」，「先不删」不发请求；可恢复项有「恢复」；显示已用总量与八成提示；未登录与非作者走现有写作页的提示；e2e：320px 无横向滚动、按钮 ≥44×44、axe 无 serious / critical
 - GREEN: 照 `app/write/page.tsx` 的结构与现有 `ConfirmDialog`，分页默认 10
