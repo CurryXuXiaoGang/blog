@@ -49,6 +49,14 @@ describe('AccountLink', () => {
     expect(link('登录')).not.toHaveAttribute('target')
   })
 
+  it('网址里自带的 next 参数不算数：next 仍是当前完整网址', () => {
+    go('/posts/a/?next=https%3A%2F%2Fevil.example%2F', '/posts/a/')
+    is('signed-out')
+    render(tree())
+
+    expect(new URL(link('登录').getAttribute('href')!).searchParams.get('next')).toBe(location.href)
+  })
+
   it('已登录：「账号」指向账号页', () => {
     is('signed-in')
     render(tree())

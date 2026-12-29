@@ -5,7 +5,7 @@
  * without scripts, and the sign-in answer staying in the page.
  */
 import { test, expect, type BrowserContext, type Page, type Route } from '@playwright/test'
-import { resetFakeAuth, setAccount, signedInCount, signIn } from './auth'
+import { refreshCount, resetFakeAuth, setAccount, signedInCount, signIn } from './auth'
 import { clearPosts, seedPosts } from './seed'
 
 // The stand-in for the login service.
@@ -129,6 +129,7 @@ test('账号语言的应用 / 第一次换一次，站内换页沿用', async ({
   await page.waitForTimeout(500)
   expect(documents).toHaveLength(2)
   expect(await signedInCount()).toBe(2)
+  expect(await refreshCount()).toBe(0)
 })
 
 test('账号语言的应用 / 账号里后来改过，第二次直接是英文', async ({ page, context }) => {
@@ -388,6 +389,34 @@ test('点过的语言记到账号 / 进后退缓存时还没发出的保存不�
   expect(await clickAndSave(page, 'English')).toBe(200)
   expect(posts()).toHaveLength(2)
   await expect.poll(() => record(context)).toBe('en.account')
+})
+
+// A known gap, pinned as it is (design, Risks): until the answer the page does not know the
+// reader is signed in, so a click is recorded without a mark and nothing is saved.
+test('点过的语言记到账号 / 答复到达前点了就换页，这次点击不进账号', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ language: 'zh', delay: 5000 })
+  const sent = languageRequests(page)
+  let answered = false
+  page.on('response', (response) => {
+    if (response.url() === ASK) answered = true
+  })
+  const asked = page.waitForRequest(ASK)
+  await page.goto('/')
+  await asked
+
+  await languageButton(page, 'English').click()
+  expect(await record(context)).toBe('en')
+  expect(answered, '要在答复之前点并离开').toBe(false)
+  // Only the page left behind waits for its answer.
+  await setAccount({ delay: 0 })
+  await page.getByRole('link', { name: '账号样例' }).click()
+  await expect(page).toHaveURL('/posts/a/')
+
+  await expect.poll(() => record(context)).toBe('zh.account')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+  expect(sent).toEqual([])
+  expect(await accountLanguage(context)).toBe('zh')
 })
 
 // A known gap, pinned as it is (design, Risks): the second save waits behind the first and dies
