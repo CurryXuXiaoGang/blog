@@ -46,32 +46,58 @@ export function replaceBody(input: HTMLTextAreaElement, next: string): void {
   change(input, next.slice(start, next.length - end), start, now.length - end, 'preserve')
 }
 
-/** 第一处指向 `url` 的图片语法；第 1 组是方括号里的内容 */
-function syntax(url: string): RegExp {
+/** 这个位置前面有奇数个反斜杠：它被转义了 */
+function escaped(text: string, at: number): boolean {
+  let slashes = 0
+  while (text[at - 1 - slashes] === '\\') slashes++
+  return slashes % 2 === 1
+}
+
+/** `]` 在 `close` 处，往回找与它配对的 `[`；方括号里可以再有成对的方括号，不跨行 */
+function opening(body: string, close: number): number | null {
+  let depth = 0
+  for (let at = close; at >= 0 && body[at] !== '\n'; at--) {
+    if ((body[at] !== '[' && body[at] !== ']') || escaped(body, at)) continue
+    depth += body[at] === ']' ? 1 : -1
+    if (depth === 0) return at
+  }
+  return null
+}
+
+/** 第一处指向 `url` 的图片语法：整段与方括号里内容的起止位置 */
+function syntax(body: string, url: string) {
   const address = url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(String.raw`!\[((?:\\.|[^\[\]\\\n])*)\]\(${address}(?:[ \t][^)\n]*)?\)`)
+  const target = new RegExp(String.raw`\]\(${address}(?:[ \t][^)\n]*)?\)`, 'g')
+  for (let found = target.exec(body); found; found = target.exec(body)) {
+    const altEnd = found.index
+    const open = escaped(body, altEnd) ? null : opening(body, altEnd)
+    if (open !== null && body[open - 1] === '!') {
+      return { start: open - 1, altStart: open + 1, altEnd, end: target.lastIndex }
+    }
+  }
+  return null
 }
 
 /** 这张图现在的描述；语法已经不在时为 null */
 export function getAlt(body: string, url: string): string | null {
-  const found = syntax(url).exec(body)
-  return found ? found[1]!.replace(/\\([!-/:-@[-`{-~])/g, '$1') : null
+  const found = syntax(body, url)
+  if (!found) return null
+  return body.slice(found.altStart, found.altEnd).replace(/\\([!-/:-@[-`{-~])/g, '$1')
 }
 
 export function setAlt(body: string, url: string, alt: string): string {
-  const found = syntax(url).exec(body)
+  const found = syntax(body, url)
   if (!found) return body
-  const written = alt.replace(/[[\]\r\n]/g, '').replace(/\\/g, '\\\\')
-  const from = found.index + 2
-  return body.slice(0, from) + written + body.slice(from + found[1]!.length)
+  // 会被当成记号的字符写成转义，读者那边读到的还是原样
+  const written = alt.replace(/[[\]\r\n]/g, '').replace(/[\\`*_~<&]/g, '\\$&')
+  return body.slice(0, found.altStart) + written + body.slice(found.altEnd)
 }
 
 /** 只删这一段语法；它独占一行时连这一行一起删 */
 export function removeImage(body: string, url: string): string {
-  const found = syntax(url).exec(body)
+  const found = syntax(body, url)
   if (!found) return body
-  let start = found.index
-  let end = start + found[0].length
+  let { start, end } = found
   const alone = (start === 0 || body[start - 1] === '\n') && (body[end] ?? '\n') === '\n'
   if (alone && body[end] === '\n') end++
   else if (alone && start > 0) start--

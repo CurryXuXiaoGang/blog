@@ -1,3 +1,6 @@
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
 import { describe, expect, it, vi } from 'vitest'
 import { getAlt, insertImage, removeImage, replaceBody, setAlt } from './imageMarkdown'
 
@@ -98,5 +101,44 @@ describe('在写作页插入图片 / 改动经输入框写回', () => {
     expect(input.value).toBe(`甲\n![树](${URL})\n乙`)
     expect(input.selectionStart).toBe(1)
     expect(typed).toHaveBeenCalledOnce()
+  })
+})
+
+describe('填写描述文字 / 手写的方括号与记号', () => {
+  it('描述里有成对的嵌套方括号：读得出、改得了、删得掉', () => {
+    const body = `甲\n![一 [二 [三]] 四](${URL})\n乙`
+    expect(getAlt(body, URL)).toBe('一 [二 [三]] 四')
+    expect(setAlt(body, URL, '树')).toBe(`甲\n![树](${URL})\n乙`)
+    expect(removeImage(body, URL)).toBe('甲\n乙')
+  })
+
+  it('前面别的方括号不会被一起删掉', () => {
+    expect(removeImage(`[注] ![a](${URL})`, URL)).toBe('[注] ')
+    expect(removeImage(`![未闭合 ![a](${URL})`, URL)).toBe('![未闭合 ')
+    expect(removeImage(`a](${URL})`, URL)).toBe(`a](${URL})`)
+  })
+
+  type Node = { type: string; alt?: string; url?: string; children?: Node[] }
+  const imagesOf = (node: Node): Node[] => [
+    ...(node.type === 'image' ? [node] : []),
+    ...(node.children ?? []).flatMap(imagesOf),
+  ]
+
+  it.each([
+    'a`b`c',
+    '`',
+    '*斜* **粗**',
+    '_下划线_ __两个__',
+    '~~删~~ ~一~',
+    '<b>x</b> <https://example.com>',
+    '&amp; &lt; &#1234;',
+    'a\\*b\\',
+    'www.example.com a@example.com',
+  ])('描述 %j：渲染器解析出的替代文字与输入的一致', (typed) => {
+    const body = setAlt(`![](${URL})\n后文 \` 与 * 收尾`, URL, typed)
+    const tree = unified().use(remarkParse).use(remarkGfm).parse(body) as Node
+
+    expect(imagesOf(tree)).toMatchObject([{ url: URL, alt: typed }])
+    expect(getAlt(body, URL)).toBe(typed)
   })
 })

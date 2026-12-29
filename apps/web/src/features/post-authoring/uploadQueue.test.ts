@@ -188,4 +188,23 @@ describe('在写作页插入图片 / 上传队列', () => {
     expect(items).toEqual([])
     expect(uploading.pending()).toBe(false)
   })
+
+  it('处理时意外出错：这一张按读不了处理，不算没传完，后面的照常', async () => {
+    processed = async (given) => {
+      if (given.name === 'a') throw new Error('boom')
+      return good()
+    }
+    const uploading = queue()
+    uploading.add([file('a'), file('b')])
+    await settle()
+
+    expect(items[0]).toMatchObject({
+      status: 'failed',
+      message: '这个浏览器读不了这种图片，请换成 JPG 或 PNG',
+    })
+    expect(items[0]!.url).toBeUndefined()
+    expect(statuses()[1]).toBe('uploading')
+    await answer()
+    expect(uploading.pending()).toBe(false)
+  })
 })

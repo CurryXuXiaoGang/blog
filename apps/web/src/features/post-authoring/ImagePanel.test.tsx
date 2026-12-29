@@ -22,6 +22,7 @@ vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
 const processImage = vi.fn<(file: File) => Promise<ProcessedImage>>()
 vi.mock('./processImage', () => ({
   ACCEPT: 'image/jpeg,image/png,image/webp,image/gif',
+  CANNOT_READ: '这个浏览器读不了这种图片，请换成 JPG 或 PNG',
   processImage: (file: File) => processImage(file),
 }))
 
@@ -205,6 +206,15 @@ describe('在写作页插入图片', () => {
     expect(api.uploadImage).toHaveBeenCalledOnce()
   })
 
+  it('别处写进来的 \\r\\n 换行不挡住插入', async () => {
+    await open({ bodyMarkdown: '甲\r\n乙' })
+
+    await choose(file())
+
+    expect(body().value).toMatch(URL_OF)
+    expect(api.uploadImage).toHaveBeenCalledOnce()
+  })
+
   it('要先决定本机没保存的内容时，不能插入', async () => {
     localStorage.setItem(
       `cx-write:backup:${ID}:other`,
@@ -289,6 +299,58 @@ describe('上传进度与失败', () => {
     expect(screen.queryByRole('list', { name: '插入的图片' })).toBeNull()
     expect(asksBeforeLeaving()).toBe(false)
     expect(button('插入图片')).toHaveFocus()
+  })
+
+  it('从正文删掉删不动时，这一条留着', async () => {
+    api.uploadImage.mockResolvedValue(failed({ kind: 'network' }))
+    await open()
+    await choose(file())
+    const written = body().value.replace('![]', '![两\n行]')
+    fireEvent.change(body(), { target: { value: written } })
+
+    click('从正文删掉')
+
+    expect(body()).toHaveValue(written)
+    expect(list()).toHaveTextContent('没传上去')
+    expect(asksBeforeLeaving()).toBe(true)
+  })
+
+  it('从正文删掉：改正文之前焦点已经在「插入图片」上', async () => {
+    api.uploadImage.mockResolvedValue(failed({ kind: 'network' }))
+    await open()
+    await choose(file())
+    let focused: Element | null = null
+    body().addEventListener('input', () => (focused = document.activeElement))
+    button('从正文删掉').focus()
+
+    click('从正文删掉')
+
+    expect(focused).toBe(button('插入图片'))
+  })
+
+  it('移焦点不滚动页面', async () => {
+    api.uploadImage.mockResolvedValueOnce(failed({ kind: 'network' }))
+    processImage.mockResolvedValueOnce({ ok: false, message: '只支持 JPEG、PNG、WebP、GIF' })
+    await open()
+    await choose(file('a.svg'), file())
+    const focus = vi.spyOn(button('插入图片'), 'focus')
+
+    click('知道了')
+    click('重试')
+    await pass()
+    fireEvent.change(picker(), { target: { files: [] } })
+
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }], [{ preventScroll: true }]])
+  })
+
+  it('读屏把第几张和状态一起读', async () => {
+    await open()
+    await choose(file())
+
+    const atomic = within(list()).getByText('已传好').closest('[aria-atomic="true"]')
+
+    expect(atomic).toHaveTextContent('第 1 张已传好')
+    expect(within(atomic as HTMLElement).queryByRole('button')).toBeNull()
   })
 
   it('处理这一步就没通过：只有原因和「知道了」，不提示离开', async () => {

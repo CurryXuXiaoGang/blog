@@ -5,7 +5,7 @@
 import type { AdminFailure, AdminResult } from '@/lib/admin-api'
 import type { AdminMedia, MediaUsage } from '@/lib/api-client'
 import { identityTitle, isIdentityFailure } from './AuthNotice'
-import type { ProcessedImage } from './processImage'
+import { CANNOT_READ, type ProcessedImage } from './processImage'
 
 const AT_MOST = 10
 
@@ -104,7 +104,10 @@ export function createUploadQueue(deps: Deps) {
       for (const file of files) {
         const id = deps.newId()
         items = [...items, { id, n: ++count, name: file.name, status: 'waiting' }]
-        processing = processing.then(() => prepare(id, file)).catch(() => {})
+        processing = processing
+          .then(() => prepare(id, file))
+          // 意外出错的这一张按读不了处理，不留在「处理中」
+          .catch(() => update(id, { status: 'failed', message: CANNOT_READ }))
       }
       emit()
       return true

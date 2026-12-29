@@ -12,7 +12,7 @@ const SOURCE_TOO_LARGE = '原文件超过 40 MB，请缩小后再传'
 const GIF_TOO_LARGE = 'GIF 超过 5 MB，请换一张小一点的'
 const RESULT_TOO_LARGE = '处理后还是超过 5 MB，请换一张'
 const CANNOT_DRAW = '这张图太大，处理不了，请缩小后再传'
-const CANNOT_READ = '这个浏览器读不了这种图片，请换成 JPG 或 PNG'
+export const CANNOT_READ = '这个浏览器读不了这种图片，请换成 JPG 或 PNG'
 
 /** 选图框不列 HEIC：这样 Safari 会把选中的 HEIC 转成 JPEG 再交给页面 */
 export const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'

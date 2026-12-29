@@ -48,7 +48,8 @@ function useInsertion(props: Props) {
     const input = latest.current.inputRef.current
     const next = waiting.current
     if (!next || !input || composing.current || latest.current.readOnly) return
-    if (input.value !== latest.current.currentBody()) return
+    // 输入框总是把换行读成 \n；只比较时归一，正文本身不改
+    if (input.value !== latest.current.currentBody().replace(/\r\n?/g, '\n')) return
     waiting.current = null
     next.done(insertImage(input, next.url))
   })
@@ -179,9 +180,24 @@ export default function ImagePanel(props: Props) {
     if (input) replaceBody(input, next(input.value))
   }
 
+  function focusButton() {
+    button.current?.focus({ preventScroll: true })
+  }
+
+  function removeFromBody(item: UploadItem) {
+    const input = inputRef.current
+    if (!input) return
+    const next = removeImage(input.value, item.url!)
+    // 地址还在却认不出那段语法：什么也删不掉，这一条留着
+    if (next === input.value && next.includes(item.url!)) return
+    focusButton()
+    replaceBody(input, next)
+    queue.current?.remove(item.id)
+  }
+
   /** 这一条连同它的按钮要消失了，焦点先移到「插入图片」 */
   function dismiss(item: UploadItem) {
-    button.current?.focus()
+    focusButton()
     queue.current?.remove(item.id)
   }
 
@@ -238,13 +254,10 @@ export default function ImagePanel(props: Props) {
                 onAlt={(alt) => write((now) => setAlt(now, item.url!, alt))}
                 onComposing={onComposing}
                 onRetry={() => {
-                  button.current?.focus()
+                  focusButton()
                   queue.current?.retry(item.id)
                 }}
-                onRemove={() => {
-                  write((now) => removeImage(now, item.url!))
-                  dismiss(item)
-                }}
+                onRemove={() => removeFromBody(item)}
                 onDismiss={() => dismiss(item)}
               />
             ))}
@@ -286,7 +299,7 @@ function Upload({ item, alt, authUrl, readOnly, ...on }: UploadProps) {
             unoptimized
           />
         )}
-        <div>
+        <div aria-atomic="true">
           <p className={styles.text}>第 {item.n} 张</p>
           <p className={`${styles.hint} ${status === 'failed' ? styles.error : ''}`}>
             {status !== 'failed' && STATUS[status]}
