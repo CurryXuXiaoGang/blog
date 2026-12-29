@@ -194,6 +194,33 @@ describe('在写作页插入图片', () => {
     expect(body().value.match(new RegExp(URL_OF, 'g'))).toHaveLength(2)
   })
 
+  it('确认框开着时处理完的两张：关掉后依次插在光标处，不跑到末尾', async () => {
+    let finish!: (image: ProcessedImage) => void
+    processImage.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    await open({ bodyMarkdown: '甲\n乙' })
+    act(() => body().focus())
+    body().setSelectionRange(1, 1)
+    await choose(file(), file('b.jpg'))
+
+    click('发布')
+    finish(good)
+    await pass()
+    fireEvent.click(screen.getByRole('button', { name: '先不发布' }))
+    await pass()
+    await pass()
+
+    expect(body().value.split('\n')).toEqual([
+      '甲',
+      '',
+      expect.stringMatching(URL_OF),
+      '',
+      expect.stringMatching(URL_OF),
+      '',
+      '乙',
+    ])
+    expect(body().selectionStart).toBe(body().value.indexOf('乙'))
+  })
+
   it('组字期间不插，组字结束后插', async () => {
     await open()
     fireEvent.compositionStart(body())

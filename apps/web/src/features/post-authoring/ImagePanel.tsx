@@ -91,7 +91,8 @@ function useInsertion(props: Props) {
 
   useEffect(() => {
     latest.current = props
-    flush.current()
+    // 提交过程中改输入框，React 会先把旧值放回去，光标就丢了：等提交完再插
+    if (waiting.current) setTimeout(flush.current)
   })
 
   const { inputRef } = props
@@ -267,7 +268,9 @@ export default function ImagePanel(props: Props) {
   function removeFromBody(item: UploadItem) {
     const input = inputRef.current
     if (!input) return
-    const next = removeImage(input.value, item.url!, items)
+    const next = removeImage(input.value, item.url!, items, (url, added) =>
+      queue.current?.record(url, added),
+    )
     // 地址还在却认不出那段语法：什么也删不掉，这一条留着
     if (next === input.value && next.includes(item.url!)) return
     focusButton()

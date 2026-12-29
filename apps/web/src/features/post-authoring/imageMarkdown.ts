@@ -19,8 +19,10 @@ function change(
 export type Added = {
   /** 插入让正文多了几个空行；图片占掉作者的一个空行时是 -1 */
   lines: number
-  /** 插入时它后面的第一行文字；后面没有文字时为 undefined */
+  /** 插入时它前面、后面最近的那行文字（没有时为 undefined），和两者之间原有几个空行 */
+  prev: string | undefined
   next: string | undefined
+  gap: number
 }
 
 /** 一段插进正文的图：插完的正文、下一张该插的位置，和删它时要用的 */
@@ -62,8 +64,27 @@ export function insertImage(
   else if (at === selectionStart && selectionEnd > at) {
     input.setSelectionRange(at + text.length, selectionEnd + text.length, selectionDirection)
   }
-  const next = after.split('\n').find((line) => !BLANK.test(line))
-  return { text: written, end, added: { lines: blanks(written) - blanks(old), next } }
+  return {
+    text: written,
+    end,
+    added: { lines: blanks(written) - blanks(old), ...around(before, after) },
+  }
+}
+
+/** 插入处前后的文字与原有空行。光标那一行被分成 `before` 的末段和 `after` 的首段 */
+function around(before: string, after: string) {
+  const above = before.split('\n')
+  const below = after.split('\n')
+  let trailing = 0
+  while (trailing < above.length && BLANK.test(above[above.length - 1 - trailing]!)) trailing++
+  let leading = 0
+  while (leading < below.length && BLANK.test(below[leading]!)) leading++
+  return {
+    prev: above[above.length - 1 - trailing],
+    next: below[leading],
+    // 两边都数到了光标那一行，减掉一次
+    gap: Math.max(0, trailing + leading - 1),
+  }
 }
 
 /** 找落点时两边各比这么多个字 */
@@ -163,48 +184,84 @@ export function setAlt(body: string, url: string, alt: string): string {
   return next
 }
 
-/** 插进正文的一张图；`added` 会随别的图被删而改 */
+/** 本页插进正文的一张图 */
 type Placed = { url?: string; added?: Added }
+/** 删掉一张以后，紧跟着它插的那张图的记录要换成这一份 */
+type Inherit = (url: string, added: Added) => void
 
-/** 删掉独占一行的第 `at` 行图片，连同插入它时多出来的空行。不删任何有文字的行。 */
-function collect(body: string, at: number, url: string, inserted: readonly Placed[]): string {
-  const added = inserted.find((each) => each.url === url)!.added!
-  const lines = body.split('\n')
-  lines.splice(at, 1)
-  let from = at
-  while (from > 0 && BLANK.test(lines[from - 1]!)) from--
-  let to = at
-  while (to < lines.length && BLANK.test(lines[to]!)) to++
-  const run = to - from
-  const rest = Math.max(0, run - added.lines)
-  let keep = rest
-  // 后面的文字不是插入时就在那里的（后来写的，或是另一张图）：两段之间仍留一个空行
-  if (from > 0 && to < lines.length && bare(lines[to]) !== bare(added.next)) {
-    keep = Math.max(rest, Math.min(run, 1))
-    // 这次没收掉的，记给后面那张图，删它时一起收
-    const heir = inserted.find((each) => each.url && lines[to]!.includes(`](${each.url}`))
-    if (heir?.added) heir.added.lines += keep - (run - added.lines)
+/** 独占一行的 `url` 图片在第几行 */
+function standalone(body: string, url: string): number[] {
+  const found: number[] = []
+  for (let each = syntax(body, url); each; each = syntax(body, url, each.end)) {
+    const { start, end } = each
+    const alone = (start === 0 || body[start - 1] === '\n') && (body[end] ?? '\n') === '\n'
+    if (alone) found.push(body.slice(0, start).split('\n').length - 1)
   }
-  if (keep < run) lines.splice(from + keep, run - keep)
-  else lines.splice(to, 0, ...Array<string>(keep - run).fill(''))
-  return lines.join('\n')
+  return found
+}
+
+/** 第 `at` 行上下最近的文字，和中间那一段空行的起止（不含第 `at` 行本身） */
+function neighbours(lines: string[], at: number) {
+  const rest = lines.toSpliced(at, 1)
+  let from = at
+  while (from > 0 && BLANK.test(rest[from - 1]!)) from--
+  let to = at
+  while (to < rest.length && BLANK.test(rest[to]!)) to++
+  return { rest, from, to, prev: rest[from - 1], next: rest[to] }
+}
+
+const unchanged = (now: ReturnType<typeof neighbours>, added: Added) =>
+  bare(now.prev) === bare(added.prev) && bare(now.next) === bare(added.next)
+
+/**
+ * 删掉插进来的那一行图片，连同插入时多出来的空行；不删任何有文字的行，也不删作者的空行。
+ * 同一张图抄成几行时，前后文字和插入时一样的那行算插进来的，认不出时算第一行。
+ */
+function collect(
+  body: string,
+  url: string,
+  inserted: readonly Placed[],
+  inherit?: Inherit,
+): string {
+  const added = inserted.find((each) => each.url === url)?.added
+  const found = added ? standalone(body, url) : []
+  if (!added || found.length === 0) return body
+  const lines = body.split('\n')
+  const at = found.find((each) => unchanged(neighbours(lines, each), added)) ?? found[0]!
+  const now = neighbours(lines, at)
+  const { rest, from, to, prev, next } = now
+  const run = to - from
+  const ours = Math.max(0, run - added.lines)
+  const between = prev !== undefined && next !== undefined
+  // 前后都没动过：回到原来的空行数。动过了：两段文字之间至少留一个
+  const keep = unchanged(now, added)
+    ? Math.max(added.gap, ours)
+    : Math.max(ours, between ? Math.max(added.gap, 1) : 0)
+  // 后面紧跟着的是接在它后面插的图：这次没收掉的和原来的前文记给那一张
+  const heir = inserted.find((each) => each.url && next?.includes(`](${each.url}`))
+  if (heir?.added && bare(heir.added.prev) === bare(lines[at]) && bare(prev) === bare(added.prev)) {
+    const extra = heir.added.lines + keep - (run - added.lines)
+    inherit?.(heir.url!, { ...heir.added, lines: extra, prev: added.prev, gap: added.gap })
+  }
+  if (keep < run) rest.splice(from + keep, run - keep)
+  else rest.splice(to, 0, ...Array<string>(keep - run).fill(''))
+  return rest.join('\n')
 }
 
 /**
  * 删掉这张图的每一处语法；独占一行时连这一行一起删。本页插入的那张（在 `inserted` 里），
- * 第一处独占一行的还收掉插入时多出来的空行。
+ * 还收掉插入时多出来的空行。
  */
-export function removeImage(body: string, url: string, inserted: readonly Placed[] = []): string {
-  let next = body
-  let added = inserted.find((each) => each.url === url)?.added
+export function removeImage(
+  body: string,
+  url: string,
+  inserted: readonly Placed[] = [],
+  inherit?: Inherit,
+): string {
+  let next = collect(body, url, inserted, inherit)
   for (let found = syntax(next, url); found; found = syntax(next, url)) {
     let { start, end } = found
     const alone = (start === 0 || next[start - 1] === '\n') && (next[end] ?? '\n') === '\n'
-    if (alone && added) {
-      next = collect(next, next.slice(0, start).split('\n').length - 1, url, inserted)
-      added = undefined
-      continue
-    }
     if (alone && next[end] === '\n') end++
     else if (alone && start > 0) start--
     next = next.slice(0, start) + next.slice(end)

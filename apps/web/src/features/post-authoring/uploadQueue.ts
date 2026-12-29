@@ -163,6 +163,11 @@ export function createUploadQueue(deps: Deps) {
         upload(item.id)
       }
     },
+    /** 删掉别的图以后，换上这张图新的收空行记录 */
+    record(url: string, added: Added) {
+      const item = items.find((each) => each.url === url)
+      if (item) update(item.id, { added })
+    },
     remove(id: string) {
       const preview = find(id)?.preview
       if (preview) deps.release(preview)

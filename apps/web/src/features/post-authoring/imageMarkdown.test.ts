@@ -66,6 +66,46 @@ describe('上传进度与失败 / 从正文删掉时收掉插入时多出来的�
     return { url, added: insertImage(input, url, at)!.added }
   }
 
+  /** 像面板那样删：别的图的记录要改时换上返回的那份 */
+  function remove(body: string, url: string, records: ReturnType<typeof put>[]) {
+    return removeImage(body, url, records, (other, added) => {
+      records.find((each) => each.url === other)!.added = added
+    })
+  }
+
+  const IMG = `![](${URL})`
+
+  it.each([
+    ['删了图上面的空行', '甲\n\n乙', 2, `甲\n${IMG}\n\n乙`, '甲\n\n乙'],
+    ['删了图下面的空行', '甲\n\n乙', 2, `甲\n\n${IMG}\n乙`, '甲\n\n乙'],
+    ['在图上面写了一段', '甲\n乙', 1, `甲\n\n新\n${IMG}\n\n乙`, '甲\n\n新\n\n乙'],
+    ['在开头的图上一行打字', '乙', 0, `前\n${IMG}\n\n乙`, '前\n\n乙'],
+    ['上面两个空行，一个没动', '甲\n\n\n乙', 2, `甲\n${IMG}\n\n乙`, '甲\n\n\n乙'],
+  ])('插入后作者%s：不删作者的空行，段落不并到一起', (_, before, at, edited, after) => {
+    const input = textarea(before, at)
+    const one = put(input, URL)
+    expect(remove(edited, URL, [one])).toBe(after)
+  })
+
+  it('删一张不改另一张原来的记录', () => {
+    const input = textarea('甲\n乙', 1)
+    const both = [put(input, URL), put(input, OTHER)]
+    const second = both[1]!.added
+    const was = { ...second }
+
+    remove(input.value, URL, both)
+
+    expect(second).toEqual(was)
+    expect(both[1]!.added).not.toEqual(was)
+  })
+
+  it('作者把这张图另抄了一行在前面：收空行的是插进来的那一张', () => {
+    const input = textarea('甲\n乙', 1)
+    const one = put(input, URL)
+    const edited = `${IMG}\n\n丙\n\n${input.value}`
+    expect(remove(edited, URL, [one])).toBe('\n丙\n\n甲\n乙')
+  })
+
   it.each([
     ['', 0, ''],
     ['甲', 1, '甲'],
@@ -104,7 +144,7 @@ describe('上传进度与失败 / 从正文删掉时收掉插入时多出来的�
       const input = textarea(before, at)
       const both = [put(input, URL), put(input, OTHER)]
       let body = input.value
-      for (const url of order) body = removeImage(body, url, both)
+      for (const url of order) body = remove(body, url, both)
       expect(body).toBe(after)
     }
   })
@@ -112,7 +152,7 @@ describe('上传进度与失败 / 从正文删掉时收掉插入时多出来的�
   it('两张删掉一张：另一张仍独占一段', () => {
     const input = textarea('甲\n乙', 1)
     const both = [put(input, URL), put(input, OTHER)]
-    expect(removeImage(input.value, URL, both)).toBe(`甲\n\n![](${OTHER})\n\n乙`)
+    expect(remove(input.value, URL, both)).toBe(`甲\n\n![](${OTHER})\n\n乙`)
   })
 })
 
