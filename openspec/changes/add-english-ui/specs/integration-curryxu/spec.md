@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: 公开页面不依赖登录状态
-博客的公开页面 MUST 对带与不带登录 Cookie 的请求返回相同内容，MUST NOT 为渲染页面调用任何账号服务。页面响应 MUST NOT 带 Set-Cookie。博客只写语言 Cookie `blog_lang`（点语言按钮时，以及给已有记录续期时），MUST NOT 写其他 Cookie；处理保存语言的请求时 MUST NOT 读取登录 Cookie。
+博客的公开页面 MUST 对带与不带登录 Cookie 的请求返回相同内容，MUST NOT 为渲染页面调用任何账号服务。服务器 MUST NOT 写 Cookie；页面只在读者点语言按钮时写语言 Cookie `blog_lang`，MUST NOT 写其他 Cookie。
 
 #### Scenario: 带登录 Cookie 的请求得到相同页面
 - **GIVEN** 请求带 Cookie `cx_access=anything`
