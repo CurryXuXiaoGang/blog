@@ -6,32 +6,37 @@
  */
 import { test, expect, type Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
-import { signIn } from './auth'
+import { resetFakeAuth, setAccount, signIn } from './auth'
 import { stubExternalSites } from './external'
 import { clearPosts, seedPosts } from './seed'
 
 const nav = (page: Page) => page.getByRole('navigation', { name: '主导航' })
 
-function accountLink(page: Page) {
-  return nav(page).getByRole('link', { name: '账号' })
-}
+// The stand-in for the login service, and the site Playwright serves.
+const AUTH = 'http://localhost:5175'
+const SITE = 'http://localhost:3100'
+const loginAt = (next: string) => `${AUTH}/login?next=${encodeURIComponent(next)}`
+
+/** The entry of a reader who is not signed in; `accountLink` is that of one who is. */
+const signInLink = (page: Page) => nav(page).getByRole('link', { name: '登录' })
+const accountLink = (page: Page) => nav(page).getByRole('link', { name: '账号' })
 
 const languageButton = (page: Page) => page.getByRole('button', { name: 'English' })
 
 test.beforeEach(({ context }) => stubExternalSites(context))
 
 for (const path of ['/', '/no-such-page']) {
-  test(`页眉账号入口指向 curryxu.com / ${path} 上的账号链接`, async ({ page }) => {
+  test(`页眉账号入口指向 curryxu.com / 没登录时 ${path} 上的「登录」`, async ({ page }) => {
     await page.goto(path)
-    await expect(accountLink(page)).toHaveAttribute('href', 'https://curryxu.com/account')
-    expect(await accountLink(page).getAttribute('target')).toBeNull()
+    await expect(signInLink(page)).toHaveAttribute('href', loginAt(`${SITE}${path}`))
+    expect(await signInLink(page).getAttribute('target')).toBeNull()
   })
 }
 
 test('页眉账号入口指向 curryxu.com / 账号链接点击目标不小于 24×24 CSS px', async ({ page }) => {
   await page.goto('/')
-  const box = await accountLink(page).boundingBox()
-  expect(box, '找不到「账号」链接').not.toBeNull()
+  const box = await signInLink(page).boundingBox()
+  expect(box, '找不到「登录」链接').not.toBeNull()
   expect(box!.width, '账号链接宽度小于 24px').toBeGreaterThanOrEqual(24)
   expect(box!.height, '账号链接高度小于 24px').toBeGreaterThanOrEqual(24)
 })
@@ -76,6 +81,7 @@ test.describe(() => {
   test('页眉导航入口与主页一致 / 宽屏上的顺序与地址', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/posts/a/')
+    await expect(signInLink(page)).toBeVisible()
     const items = nav(page).locator(':scope > ul > li > :is(a, button)')
     expect(
       await items.evaluateAll((nodes) =>
@@ -86,10 +92,10 @@ test.describe(() => {
       ['A', '我的秘书', 'https://mysecretary.curryxu.com'],
       ['A', '每日 AI 新闻', 'https://curryxu.com/news'],
       ['BUTTON', '下载', null],
-      ['A', '账号', 'https://curryxu.com/account'],
+      ['A', '登录', loginAt(`${SITE}/posts/a/`)],
     ])
     expect(await nav(page).locator('a[target]').count()).toBe(0)
-    await expect(page.getByRole('banner')).not.toContainText(/首页|登录/)
+    await expect(page.getByRole('banner')).not.toContainText('首页')
 
     const contentRight = await page
       .getByRole('banner')
@@ -97,9 +103,9 @@ test.describe(() => {
       .evaluate(
         (n) => n.getBoundingClientRect().right - parseFloat(getComputedStyle(n).paddingRight),
       )
-    const account = (await accountLink(page).boundingBox())!
+    const account = (await signInLink(page).boundingBox())!
     const language = (await languageButton(page).boundingBox())!
-    expect(language.x, '语言按钮在「账号」右侧').toBeGreaterThanOrEqual(account.x + account.width)
+    expect(language.x, '语言按钮在「登录」右侧').toBeGreaterThanOrEqual(account.x + account.width)
     expect(Math.abs(language.x + language.width - contentRight)).toBeLessThanOrEqual(1)
   })
 
@@ -141,9 +147,11 @@ test.describe(() => {
     await expect(link).toBeHidden()
   })
 
-  test('下载下拉 / 按 Esc、点正文、Tab 移到「账号」都收起', async ({ page }) => {
+  test('下载下拉 / 按 Esc、点正文、Tab 移到「登录」都收起', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')
+    // Until the answer the entry cannot take the focus.
+    await expect(signInLink(page)).toBeVisible()
     const button = nav(page).getByRole('button', { name: '下载' })
     const link = nav(page).getByRole('link', { name: /我的秘书.*AI 秘书/ })
 
@@ -163,26 +171,108 @@ test.describe(() => {
     await page.keyboard.press('Tab')
     await expect(link).toBeVisible()
     await page.keyboard.press('Tab')
-    await expect(accountLink(page)).toBeFocused()
+    await expect(signInLink(page)).toBeFocused()
     await expect(link).toBeHidden()
     await expect(button).toHaveAttribute('aria-expanded', 'false')
   })
 
-  test('页眉导航入口与主页一致 / 已登录时名称不变，不向账号服务发请求', async ({
-    page,
-    context,
-  }) => {
+  test('页眉账号入口指向 curryxu.com / 已登录是「账号」，指向账号页', async ({ page, context }) => {
     await signIn(context, 'author')
-    const requested: URL[] = []
-    page.on('request', (request) => requested.push(new URL(request.url())))
+    await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('/')
-    await page.waitForLoadState('networkidle')
-    await expect(accountLink(page)).toHaveAttribute('href', 'https://curryxu.com/account')
-    expect(requested.length).toBeGreaterThan(0)
-    // 5175 is the stand-in for the login service (e2e/fake-auth), also on localhost.
-    expect(
-      requested.filter((url) => url.hostname !== 'localhost' || url.port === '5175').map(String),
-    ).toEqual([])
+    await expect(accountLink(page)).toHaveAttribute('href', `${AUTH}/account`)
+    expect(await accountLink(page).getAttribute('target')).toBeNull()
+    await expect(nav(page).locator(':scope > ul > li > :is(a, button)')).toHaveText([
+      '博客',
+      '我的秘书',
+      '每日 AI 新闻',
+      '下载',
+      '账号',
+    ])
+    await expect(signInLink(page)).toHaveCount(0)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: '菜单' }).click()
+    await expect(nav(page).locator('a, p')).toHaveText([
+      '博客',
+      '我的秘书',
+      '每日 AI 新闻',
+      '账号',
+      '下载',
+      '我的秘书',
+    ])
+  })
+})
+
+test.describe('查到登录状态之前', () => {
+  test.beforeEach(() => resetFakeAuth())
+  test.afterEach(() => resetFakeAuth())
+
+  test('答复之前看不到「登录」「账号」，答复后其他项不移动', async ({ page, context }) => {
+    await signIn(context, 'author')
+    await setAccount({ delay: 500 })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+    // Every entry but the account one, which is the last of the navigation.
+    const others = [
+      page.getByRole('banner').getByRole('link', { name: 'curryxu' }),
+      nav(page).getByRole('link', { name: '博客' }),
+      nav(page).getByRole('link', { name: '我的秘书', exact: true }),
+      nav(page).getByRole('link', { name: '每日 AI 新闻' }),
+      nav(page).getByRole('button', { name: '下载' }),
+      languageButton(page),
+    ]
+    const lefts = () => Promise.all(others.map(async (item) => (await item.boundingBox())!.x))
+    const before = await lefts()
+    await expect(signInLink(page)).toHaveCount(0)
+    await expect(accountLink(page)).toHaveCount(0)
+
+    await expect(accountLink(page)).toBeVisible()
+
+    for (const [index, left] of (await lefts()).entries()) {
+      expect(Math.abs(left - before[index]), `第 ${index + 1} 项`).toBeLessThanOrEqual(1)
+    }
+  })
+})
+
+test.describe('next 是当前完整网址', () => {
+  test.beforeEach(() => {
+    clearPosts()
+    seedPosts(
+      Array.from({ length: 11 }, (_, i) => ({
+        slug: i === 0 ? 'a' : `p${i}`,
+        title: `页眉样例 ${i}`,
+        publishedAt: `2026-01-${String(i + 1).padStart(2, '0')}T00:00:00Z`,
+      })),
+    )
+  })
+  test.afterEach(() => clearPosts())
+
+  /** Clicks 「登录」 and returns the `next` the login page is given. */
+  async function nextOfSignIn(page: Page) {
+    await signInLink(page).click()
+    await page.waitForURL(`${AUTH}/login?**`)
+    return new URL(page.url()).searchParams.get('next')
+  }
+
+  test('页眉账号入口指向 curryxu.com / 站内换页后点登录', async ({ page }) => {
+    await page.goto('/?page=2')
+    await expect(signInLink(page)).toHaveAttribute('href', loginAt(`${SITE}/?page=2`))
+    await nav(page).getByRole('link', { name: '博客' }).click()
+    await expect(page).toHaveURL('/')
+
+    expect(await nextOfSignIn(page)).toBe(`${SITE}/`)
+  })
+
+  test('带查询、锚点与中文的网址原样带回', async ({ page }) => {
+    await page.goto('/posts/a/?x=1&y=中文#部署')
+    const address = page.url()
+    await expect(signInLink(page)).toBeVisible()
+
+    const next = await nextOfSignIn(page)
+
+    expect(next).toBe(address)
+    expect(decodeURIComponent(next!)).toBe(`${SITE}/posts/a/?x=1&y=中文#部署`)
   })
 })
 
@@ -214,6 +304,7 @@ test.describe('手机页眉的菜单', () => {
     await page.goto('/posts/a/')
     await expectMenuClosed(page)
     await menuButton(page).click()
+    await expect(signInLink(page)).toBeVisible()
 
     const items = nav(page).locator('a, p')
     expect(
@@ -224,7 +315,7 @@ test.describe('手机页眉的菜单', () => {
       ['A', '博客', '/'],
       ['A', '我的秘书', 'https://mysecretary.curryxu.com'],
       ['A', '每日 AI 新闻', 'https://curryxu.com/news'],
-      ['A', '账号', 'https://curryxu.com/account'],
+      ['A', '登录', loginAt(`${SITE}/posts/a/`)],
       ['P', '下载', null],
       ['A', '我的秘书', 'https://curryxu.com/download'],
     ])
@@ -275,6 +366,7 @@ test.describe('手机页眉的菜单', () => {
 
     await menuButton(page).focus()
     await page.keyboard.press('Enter')
+    await expect(signInLink(page)).toBeVisible()
     for (let i = 0; i < 5; i++) await page.keyboard.press('Tab')
     await expect(downloadLink(page)).toBeFocused()
     await page.keyboard.press('Tab')

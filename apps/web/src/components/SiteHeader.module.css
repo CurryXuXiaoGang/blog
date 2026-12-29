@@ -85,6 +85,27 @@
   color: var(--fg);
 }
 
+/* 「登录」 and 「账号」 share one cell, as on curryxu.com: the entry is as wide as the wider word. */
+.accountLabel {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.accountLabel > span,
+.accountLabel::after {
+  grid-area: 1 / 1;
+}
+
+.accountLabel::after {
+  content: attr(data-other);
+  visibility: hidden;
+}
+
+/* Holds the place until the answer: unseen, unfocusable, not in the accessibility tree. */
+.pending {
+  visibility: hidden;
+}
+
 .group {
   position: relative;
 }
@@ -239,6 +260,11 @@
   .language,
   .menuButton {
     display: none;
+  }
+
+  /* No answer will come: show the link to the account page. */
+  .pending {
+    visibility: visible;
   }
 
   .sheet {

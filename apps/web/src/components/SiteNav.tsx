@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useId, type RefObject } from 'react'
 import { htmlLang } from '@/lib/i18n/lang'
 import { useI18n } from '@/lib/i18n/LanguageProvider'
+import { AccountLink } from './AccountLink'
 import { NAV, type NavItem } from './nav'
 import styles from './SiteHeader.module.css'
 import { useDisclosure } from './useDisclosure'
@@ -62,6 +63,8 @@ function LanguageButton() {
 function NavLink(props: { item: LinkItem; className: string; onClick?: () => void }) {
   const { item, ...rest } = props
   const { t } = useI18n()
+  // The one entry whose word and address depend on whether the reader is signed in.
+  if (item.label === 'account') return <AccountLink {...rest} />
   // 「博客」 is this site: no full page load.
   return item.href === '/' ? (
     <Link href={item.href} {...rest}>

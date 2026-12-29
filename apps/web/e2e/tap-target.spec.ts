@@ -46,7 +46,7 @@ for (const viewport of [
 
     await menuButton(page).click()
     const links = mainNav(page).getByRole('link')
-    await expect(links).toHaveText(['博客', '我的秘书', '每日 AI 新闻', '账号', '我的秘书'])
+    await expect(links).toHaveText(['博客', '我的秘书', '每日 AI 新闻', '登录', '我的秘书'])
     await expectTapTargets(page, await links.all())
   })
 }
@@ -58,7 +58,7 @@ test.describe('页眉链接的点击范围 / 844×390', () => {
     await page.goto('/')
     expect((await boxOf(page.getByRole('banner'))).height).toBe(65)
     const items = mainNav(page).getByRole('listitem').locator(':scope > a, :scope > button')
-    await expect(items).toHaveText(['博客', '我的秘书', '每日 AI 新闻', '下载', '账号'])
+    await expect(items).toHaveText(['博客', '我的秘书', '每日 AI 新闻', '下载', '登录'])
     const controls = [siteName(page), ...(await items.all())]
     const boxes = await Promise.all(controls.map(boxOf))
     for (const box of boxes) expect(box.height).toBe(48)
