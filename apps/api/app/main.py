@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 import httpx
 from fastapi import FastAPI
@@ -54,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = _settings
     app.state.storage = storage_from_settings(_settings)
+    app.state.clock = lambda: datetime.now(UTC)
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)

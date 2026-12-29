@@ -1,6 +1,44 @@
 {
   "components": {
     "schemas": {
+      "AdminMedia": {
+        "properties": {
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "title": "Sizebytes",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/MediaUsage"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "width",
+          "height",
+          "sizeBytes",
+          "usage"
+        ],
+        "title": "AdminMedia",
+        "type": "object"
+      },
       "AdminPost": {
         "properties": {
           "bodyMarkdown": {
@@ -335,6 +373,34 @@
         "title": "FieldError",
         "type": "object"
       },
+      "MediaUsage": {
+        "properties": {
+          "dailyLimit": {
+            "title": "Dailylimit",
+            "type": "integer"
+          },
+          "todayCount": {
+            "title": "Todaycount",
+            "type": "integer"
+          },
+          "totalBytes": {
+            "title": "Totalbytes",
+            "type": "integer"
+          },
+          "totalLimitBytes": {
+            "title": "Totallimitbytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "totalBytes",
+          "totalLimitBytes",
+          "todayCount",
+          "dailyLimit"
+        ],
+        "title": "MediaUsage",
+        "type": "object"
+      },
       "PostDetail": {
         "properties": {
           "bodyMarkdown": {
@@ -624,6 +690,18 @@
           "type": {
             "title": "Type",
             "type": "string"
+          },
+          "usedBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Usedbytes"
           }
         },
         "required": [
@@ -696,6 +774,127 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/media/{media_id}": {
+      "put": {
+        "operationId": "upload_admin_media",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Media Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMedia"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminMedia"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Upload Admin Media"
+      }
+    },
     "/api/v1/admin/posts": {
       "get": {
         "operationId": "list_admin_posts",

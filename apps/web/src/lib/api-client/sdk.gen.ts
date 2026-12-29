@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadyzData, ReadyzResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses } from './types.gen';
+import type { CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetPostData, GetPostErrors, GetPostResponses, HealthzData, HealthzResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadyzData, ReadyzResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses, UploadAdminMediaData, UploadAdminMediaErrors, UploadAdminMediaResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,19 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * Upload Admin Media
+ */
+export const uploadAdminMedia = <ThrowOnError extends boolean = false>(options: Options<UploadAdminMediaData, ThrowOnError>): RequestResult<UploadAdminMediaResponses, UploadAdminMediaErrors, ThrowOnError> => (options.client ?? client).put<UploadAdminMediaResponses, UploadAdminMediaErrors, ThrowOnError>({
+    bodySerializer: null,
+    url: '/api/v1/admin/media/{media_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/octet-stream',
+        ...options.headers
+    }
+});
 
 /**
  * List Admin Posts

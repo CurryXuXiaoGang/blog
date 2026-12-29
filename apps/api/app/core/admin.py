@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import re
 from collections.abc import Callable, Coroutine
 from typing import Any
 
@@ -15,6 +16,9 @@ from app.core.errors import ForbiddenError
 from app.core.problem import ADMIN_HEADERS, is_admin_path, problem_response
 
 _MAX_BODY_BYTES = 1024 * 1024
+# the one request that carries a file; its route counts the bytes that really arrive
+_UPLOAD_PATH = re.compile(r"/api/v1/admin/media/[^/]+")
+_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -76,7 +80,9 @@ class _AdminResponses:
             await send(message)
 
         length = Headers(scope=scope).get("content-length", "")
-        if length.isdigit() and int(length) > _MAX_BODY_BYTES:
+        upload = scope["method"] == "PUT" and _UPLOAD_PATH.fullmatch(scope["path"])
+        limit = _MAX_UPLOAD_BYTES if upload else _MAX_BODY_BYTES
+        if length.isdigit() and int(length) > limit:
             await problem_response(413, "提交的内容过大")(scope, receive, send_uncached)
             return
         await self.app(scope, receive, send_uncached)

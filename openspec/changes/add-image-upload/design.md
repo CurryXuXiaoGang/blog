@@ -84,6 +84,8 @@
 
 **D26 测试用解析不了的假端点 `s3.invalid`（配 `MOTO_S3_CUSTOM_ENDPOINTS`）** —— 备选：不设端点 —— 理由：非生产环境没设 `S3_ENDPOINT_URL` 时一律当作没有配置存储；假端点保证 mock 没生效时也连不出去，另有用例证明这一点且不读本机的 AWS 配置 —— 实施前核对时定（2026-12-29，协调者）。
 
+**D27 上传接口实施时补的细节** —— 409 `storage_full` 的已用量放在错误体的 `usedBytes` 字段（`ProblemDetails` 加可选字段），中文原因照 specs 原文；`id_in_use` 的提示沿用文章接口的「该编号已被使用」；413 沿用「提交的内容过大」；429 带 `Retry-After`（到次日 00:00 的秒数），不设 `code` —— Agent 自定。
+
 **记录：** `2026-12-29-add-write-pages` 归档的 design 里 D23、D32、D33、D34 仍标着「待 owner 确认」，owner 已在 2026-12-29（待办 79，e2422）认可。归档文件不改。
 
 ## 浏览器限制（iOS Safari）

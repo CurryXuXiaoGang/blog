@@ -63,6 +63,13 @@ class GoneError(DomainError):
     status_code = 410
 
 
+class PayloadTooLargeError(DomainError):
+    status_code = 413
+
+    def __init__(self) -> None:
+        super().__init__("提交的内容过大")
+
+
 class TooManyRequestsError(DomainError):
     status_code = 429
 

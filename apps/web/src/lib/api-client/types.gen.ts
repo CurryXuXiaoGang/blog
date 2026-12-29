@@ -5,6 +5,33 @@ export type ClientOptions = {
 };
 
 /**
+ * AdminMedia
+ */
+export type AdminMedia = {
+    /**
+     * Height
+     */
+    height: number;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Sizebytes
+     */
+    sizeBytes: number;
+    /**
+     * Url
+     */
+    url: string;
+    usage: MediaUsage;
+    /**
+     * Width
+     */
+    width: number;
+};
+
+/**
  * AdminPost
  */
 export type AdminPost = {
@@ -209,6 +236,28 @@ export type FieldError = {
 };
 
 /**
+ * MediaUsage
+ */
+export type MediaUsage = {
+    /**
+     * Dailylimit
+     */
+    dailyLimit: number;
+    /**
+     * Todaycount
+     */
+    todayCount: number;
+    /**
+     * Totalbytes
+     */
+    totalBytes: number;
+    /**
+     * Totallimitbytes
+     */
+    totalLimitBytes: number;
+};
+
+/**
  * PostDetail
  */
 export type PostDetail = {
@@ -378,6 +427,10 @@ export type ProblemDetails = {
      * Type
      */
     type: string;
+    /**
+     * Usedbytes
+     */
+    usedBytes?: number | null;
 };
 
 /**
@@ -419,6 +472,64 @@ export type VersionInput = {
      */
     version: number;
 };
+
+export type UploadAdminMediaData = {
+    body: Blob | File;
+    path: {
+        /**
+         * Media Id
+         */
+        media_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/media/{media_id}';
+};
+
+export type UploadAdminMediaErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type UploadAdminMediaError = UploadAdminMediaErrors[keyof UploadAdminMediaErrors];
+
+export type UploadAdminMediaResponses = {
+    /**
+     * OK
+     */
+    200: AdminMedia;
+    /**
+     * Successful Response
+     */
+    201: AdminMedia;
+};
+
+export type UploadAdminMediaResponse = UploadAdminMediaResponses[keyof UploadAdminMediaResponses];
 
 export type ListAdminPostsData = {
     body?: never;
