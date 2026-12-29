@@ -91,7 +91,10 @@ test.describe('编辑页的新建与载入', () => {
     await field(page, '标题').fill('开头')
     await save(page)
 
-    await page.getByRole('link', { name: '首页' }).click()
+    await page
+      .getByRole('navigation', { name: '主导航' })
+      .getByRole('link', { name: '博客' })
+      .click()
     await expect(page).toHaveURL('/')
     await expect(page.getByRole('textbox')).toHaveCount(0)
     await page.goBack()
@@ -105,7 +108,10 @@ test.describe('编辑页的新建与载入', () => {
     await openNew(page)
     const id = idOf(page)
 
-    await page.getByRole('link', { name: '首页' }).click()
+    await page
+      .getByRole('navigation', { name: '主导航' })
+      .getByRole('link', { name: '博客' })
+      .click()
     await expect(page).toHaveURL('/')
     await expect(page.getByRole('textbox')).toHaveCount(0)
     await page.goBack()

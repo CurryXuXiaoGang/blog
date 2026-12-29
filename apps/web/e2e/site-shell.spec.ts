@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
+import { clearPosts, seedPosts } from './seed'
 
 type Scheme = 'light' | 'dark'
 
@@ -92,21 +93,96 @@ test('配色取值__浅色下的页眉', async ({ page }) => {
   await expect(header).toHaveCSS('border-bottom-color', PALETTE.light.border)
   await expect(page.getByRole('link', { name: 'curryxu' })).toHaveCSS('color', PALETTE.light.fg)
   await expect(
-    page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页' }),
+    page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '博客' }),
   ).toHaveCSS('color', PALETTE.light.fg2)
 })
 
 test('配色取值__深色下的页眉', async ({ page }) => {
   await openHome(page, 'dark')
   const header = page.locator('header')
-  await expect(header).toHaveCSS('background-color', PALETTE.dark.surface)
+  await expect(header).toHaveCSS('background-color', PALETTE.dark.bg)
   await expect(header).toHaveCSS('border-bottom-width', '1px')
   await expect(header).toHaveCSS('border-bottom-style', 'solid')
   await expect(header).toHaveCSS('border-bottom-color', PALETTE.dark.border)
   await expect(page.getByRole('link', { name: 'curryxu' })).toHaveCSS('color', PALETTE.dark.fg)
   await expect(
-    page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页' }),
+    page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '博客' }),
   ).toHaveCSS('color', PALETTE.dark.fg2)
+})
+
+test('配色取值__下载下拉与页眉同一底色', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openHome(page, 'light')
+  const button = page.getByRole('button', { name: '下载' })
+  await button.click()
+  const panel = page.locator(`[id="${await button.getAttribute('aria-controls')}"]`)
+  await expect(panel).toHaveCSS('background-color', PALETTE.light.surface)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(panel).toHaveCSS('background-color', PALETTE.dark.bg)
+})
+
+// ─── 页眉版式与主页一致 ─────────────────────────────────────────────────────
+
+/** The five entries of the header navigation: four links and the 「下载」 button. */
+const navItems = (page: Page) =>
+  page.getByRole('navigation', { name: '主导航' }).locator(':scope > ul > li > :is(a, button)')
+
+test('页眉版式与主页一致__宽屏尺寸', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openHome(page, 'light')
+  // Why rounded: fonts and sub-pixel layout differ between macOS and Linux.
+  const header = (await page.locator('header').boundingBox())!
+  expect(Math.round(header.height), '页眉高').toBe(65)
+
+  const siteName = page.getByRole('link', { name: 'curryxu' })
+  await expect(siteName).toHaveCSS('font-size', '20px')
+  await expect(siteName).toHaveCSS('line-height', '30px')
+  expect(Math.round((await siteName.boundingBox())!.height), '站名高').toBe(48)
+
+  const items = await navItems(page).all()
+  expect(items).toHaveLength(5)
+  for (const item of items) {
+    await expect(item).toHaveCSS('font-size', '15px')
+    await expect(item).toHaveCSS('line-height', '22.5px')
+  }
+  const boxes = await Promise.all(items.map(async (item) => (await item.boundingBox())!))
+  expect(boxes.map((box) => Math.round(box.height))).toEqual([48, 48, 48, 48, 48])
+  const gaps = boxes.slice(1).map((box, i) => Math.round(box.x - (boxes[i].x + boxes[i].width)))
+  expect(gaps, '相邻项间距').toEqual([32, 32, 32, 32])
+})
+
+test('页眉版式与主页一致__在博客首页', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openHome(page, 'light')
+  await page.mouse.move(0, 400)
+  const looks = await navItems(page).evaluateAll((nodes) =>
+    nodes.map((n) => [getComputedStyle(n).color, getComputedStyle(n).textDecorationLine]),
+  )
+  expect(looks).toEqual(Array(5).fill([PALETTE.light.fg2, 'none']))
+})
+
+test.describe('页眉版式与主页一致__滚动', () => {
+  test.beforeEach(() => {
+    clearPosts()
+    seedPosts([
+      {
+        slug: 'long',
+        title: '长文样例',
+        body: '一段正文。\n\n'.repeat(80),
+        publishedAt: '2026-01-01T00:00:00Z',
+      },
+    ])
+  })
+  test.afterEach(() => clearPosts())
+
+  test('页眉随页面滚走', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/posts/long/')
+    // Why the role: the article has a <header> of its own; only the site's is the banner.
+    await expect(page.getByRole('banner')).toBeInViewport()
+    await page.evaluate(() => window.scrollTo(0, 400))
+    await expect(page.getByRole('banner')).not.toBeInViewport()
+  })
 })
 
 // ─── 文字与控件边界对比度 ────────────────────────────────────────────────────
@@ -142,8 +218,8 @@ test('键盘焦点可见__浅色下的焦点环', async ({ page }) => {
   await openHome(page, 'light')
   const navLink = page
     .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '首页' })
-  expect(await tabUntilFocused(page, navLink), '「首页」链接在5次Tab内未获得焦点').toBe(true)
+    .getByRole('link', { name: '博客' })
+  expect(await tabUntilFocused(page, navLink), '「博客」链接在5次Tab内未获得焦点').toBe(true)
   await expect(navLink).toHaveCSS('outline-style', 'solid')
   await expect(navLink).toHaveCSS('outline-width', '2px')
   await expect(navLink).toHaveCSS('outline-offset', '2px')
@@ -154,8 +230,8 @@ test('键盘焦点可见__深色下的焦点环', async ({ page }) => {
   await openHome(page, 'dark')
   const navLink = page
     .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '首页' })
-  expect(await tabUntilFocused(page, navLink), '「首页」链接在5次Tab内未获得焦点').toBe(true)
+    .getByRole('link', { name: '博客' })
+  expect(await tabUntilFocused(page, navLink), '「博客」链接在5次Tab内未获得焦点').toBe(true)
   await expect(navLink).toHaveCSS('outline-style', 'solid')
   await expect(navLink).toHaveCSS('outline-width', '2px')
   await expect(navLink).toHaveCSS('outline-offset', '2px')
@@ -201,7 +277,7 @@ test('链接可辨识__导航链接悬停时出现下划线', async ({ page }) =
   await openHome(page, 'light')
   const navLink = page
     .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '首页' })
+    .getByRole('link', { name: '博客' })
   // Move mouse away so the link is not in hover state.
   await page.mouse.move(0, 400)
   await expect(navLink).toHaveCSS('text-decoration-line', 'none')
@@ -214,7 +290,7 @@ test('链接可辨识__导航链接悬停时文字变为前景色', async ({ pag
   await openHome(page, 'light')
   const navLink = page
     .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '首页' })
+    .getByRole('link', { name: '博客' })
   await page.mouse.move(0, 400)
   await expect(navLink).toHaveCSS('color', PALETTE.light.fg2)
   await navLink.hover()
@@ -227,13 +303,14 @@ test('链接可辨识__导航链接键盘聚焦时出现下划线', async ({ pag
   await openHome(page, 'light')
   const navLink = page
     .getByRole('navigation', { name: '主导航' })
-    .getByRole('link', { name: '首页' })
+    .getByRole('link', { name: '博客' })
   // Before focus: no underline at rest.
   await expect(navLink).toHaveCSS('text-decoration-line', 'none')
   // Tab to the nav link; underline appears on keyboard focus (docs/baseline/design.md §5).
-  expect(await tabUntilFocused(page, navLink), '「首页」链接在5次Tab内未获得焦点').toBe(true)
+  expect(await tabUntilFocused(page, navLink), '「博客」链接在5次Tab内未获得焦点').toBe(true)
   await expect(navLink).toHaveCSS('text-decoration-line', 'underline')
   await expect(navLink).toHaveCSS('outline-width', '2px')
+  await expect(navLink).toHaveCSS('color', PALETTE.light.fg)
 })
 
 // ─── 层级不靠阴影与渐变 ─────────────────────────────────────────────────────

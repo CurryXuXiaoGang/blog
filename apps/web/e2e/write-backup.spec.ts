@@ -13,7 +13,8 @@ const title = (page: Page) => page.getByRole('textbox', { name: '标题' })
 const status = (page: Page) => page.getByRole('status')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const backups = (page: Page) => page.getByRole('region', { name: '这台设备上没保存的内容' })
-const home = (page: Page) => page.getByRole('link', { name: '首页' })
+const home = (page: Page) =>
+  page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '博客' })
 
 /** Reads through the page, so that the browser adds the login cookie. */
 const posts = async (page: Page) => {
