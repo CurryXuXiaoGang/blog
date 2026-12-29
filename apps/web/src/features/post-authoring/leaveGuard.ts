@@ -30,7 +30,7 @@ export function installLeaveGuard(isDirty: () => boolean): () => void {
     agreed = false
   }
 
-  // Capturing, to come before the links of the header: those never unload the page.
+  // Capturing, to cancel the click before the link's own handler acts on it.
   window.addEventListener('click', click, true)
   window.addEventListener('beforeunload', unload)
   return () => {

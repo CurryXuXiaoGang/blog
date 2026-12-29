@@ -53,7 +53,7 @@ describe('发布与更新的确认', () => {
     })
     expect(confirm.lines).toEqual([
       '发布后立即生效：',
-      '任何人都能在首页和 /posts/my-post/ 看到它',
+      '任何人都能在博客首页和 /posts/my-post/ 看到它',
       'curryxu.com 首页的最近文章里也会出现',
       '发布时间从现在算起，之后不能改',
     ])
@@ -123,7 +123,7 @@ describe('下线与放弃修改的确认', () => {
     expect(confirm.confirm).toBe('下线')
     for (const part of [
       '立即生效',
-      '首页、curryxu.com 和文章地址都看不到它',
+      '博客首页、curryxu.com 和文章地址都看不到它',
       '内容保留，可以再发布',
     ]) {
       expect(text(confirm)).toContain(part)

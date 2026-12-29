@@ -51,7 +51,7 @@ export function publishConfirm(post: AdminPost | null, fields: PostFields): Conf
     title: '发布这篇文章？',
     lines: [
       '发布后立即生效：',
-      `任何人都能在首页和 /posts/${slug || '你填的地址'}/ 看到它`,
+      `任何人都能在博客首页和 /posts/${slug || '你填的地址'}/ 看到它`,
       'curryxu.com 首页的最近文章里也会出现',
       ...moved,
       post?.publishedAt
@@ -67,7 +67,7 @@ export function publishConfirm(post: AdminPost | null, fields: PostFields): Conf
 export const unpublishConfirm = (): ConfirmText => ({
   title: '下线这篇文章？',
   lines: [
-    '下线后立即生效，首页、curryxu.com 和文章地址都看不到它，地址打开是“页面不存在”。内容保留，可以再发布。',
+    '下线后立即生效，博客首页、curryxu.com 和文章地址都看不到它，地址打开是“页面不存在”。内容保留，可以再发布。',
   ],
   confirm: '下线',
   cancel: '先不下线',

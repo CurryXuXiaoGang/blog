@@ -1,5 +1,7 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { cache } from 'react'
 import { AuthorCard, Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import { apiOptions } from '@/lib/api'
@@ -10,22 +12,41 @@ const PAGE_NUMBER = /^[1-9][0-9]*$/
 
 type Props = { searchParams: Promise<{ page?: string | string[] }> }
 
-export default async function HomePage({ searchParams }: Props) {
-  const { page: raw = '1' } = await searchParams
-  if (typeof raw !== 'string' || !PAGE_NUMBER.test(raw)) notFound()
-  const page = Number(raw)
-  // Larger numbers would reach the API in exponent form and be rejected as invalid.
-  if (!Number.isSafeInteger(page)) notFound()
-
-  // No data means the API failed or timed out: the page still answers 200 (design D10).
+// Why cache: the title and the page both need the answer; the API is asked once per request.
+const readPage = cache(async (page: number) => {
   const { data, response, error } = await listPosts({ ...apiOptions(), query: { page } })
   if (!data) logReadFailure('home', { response, error })
+  return data
+})
+
+/** What the address opens, or null when it names no page of the list. */
+async function openHome(searchParams: Props['searchParams']) {
+  const { page: raw = '1' } = await searchParams
+  if (typeof raw !== 'string' || !PAGE_NUMBER.test(raw)) return null
+  const page = Number(raw)
+  // Larger numbers would reach the API in exponent form and be rejected as invalid.
+  if (!Number.isSafeInteger(page)) return null
+
+  // No data means the API failed or timed out: the page still answers 200 (design D10).
+  const data = await readPage(page)
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : null
-  if (pages !== null && page > pages) notFound()
+  if (pages !== null && page > pages) return null
+  return { page, data, pages }
+}
+
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  // No title of its own leaves the site's, as on every other page that is not found.
+  return (await openHome(searchParams)) ? { title: '博客 · curryxu' } : {}
+}
+
+export default async function HomePage({ searchParams }: Props) {
+  const opened = await openHome(searchParams)
+  if (!opened) notFound()
+  const { page, data, pages } = opened
 
   return (
     <div className={styles.home}>
-      <h1 className={styles.title}>curryxu</h1>
+      <h1 className={styles.title}>博客</h1>
       <AuthorCard />
       <section className={`${styles.card} ${styles.list}`} aria-labelledby="latest-posts">
         <h2 id="latest-posts" className={styles.listTitle}>
