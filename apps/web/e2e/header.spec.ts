@@ -407,6 +407,9 @@ test.describe('关闭脚本', () => {
       await expect(banner.getByText('下载', { exact: true }).filter({ visible: true })).toHaveText(
         '下载',
       )
+      await expect(banner.getByRole('list', { name: '下载' }).getByRole('link')).toHaveText([
+        '我的秘书',
+      ])
       await expect(page.getByRole('button', { name: '菜单' })).toBeHidden()
       await expect(page.getByRole('button', { name: '下载' })).toBeHidden()
       expect(

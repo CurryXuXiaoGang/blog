@@ -204,7 +204,7 @@ describe('编辑页的新建与载入', () => {
 })
 
 describe('身份不够时的页面', () => {
-  it('身份不够时的页面 / 不是作者：只有原因与回首页链接', async () => {
+  it('身份不够时的页面 / 不是作者：只有原因与回博客首页链接', async () => {
     api.get.mockResolvedValue(failed({ kind: 'not_author' }))
 
     await open(ID)
