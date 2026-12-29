@@ -380,6 +380,7 @@ async def test_读者流量上限__超限503复验照常次日恢复(
     assert refused.headers["content-type"].startswith("application/problem+json")
     # one hour to midnight in Shanghai
     assert refused.headers["retry-after"] == "3600"
+    assert refused.json()["message"] == "今天的图片流量已用完，明天 00:00 后恢复"
     assert "etag" not in refused.headers
     still = await reader.get(address, headers={"If-None-Match": first.headers["etag"]})
     assert still.status_code == 304
@@ -492,3 +493,65 @@ async def test_发布时图片必须在__内容没变但图片已删除时也拒
 
     assert refused.status_code == 400, refused.text
     assert refused.json()["errors"] == [_MISSING]
+
+
+async def test_读者流量上限__超限后不读桶(
+    app: FastAPI, author: httpx.AsyncClient, reader: httpx.AsyncClient, reads: list[str]
+) -> None:
+    _, name, _ = await _published(author)
+    app.state.reader_traffic = DailyByteCounter(len(_DATA) - 1)
+
+    refused = await reader.get(f"{_PUBLIC}/{name}")
+
+    assert refused.status_code == 503, refused.text
+    assert reads == []
+
+
+async def test_公开读取不涉及登录__删除后带ETag复验得404(
+    author: httpx.AsyncClient, reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    media_id, name, _ = await _published(author)
+    etag = (await reader.get(f"{_PUBLIC}/{name}")).headers["etag"]
+
+    await _mark_deleted(db_session, media_id, _NOW)
+
+    _assert_not_found(await reader.get(f"{_PUBLIC}/{name}", headers={"If-None-Match": etag}))
+
+
+@pytest.mark.parametrize(
+    "altered",
+    [
+        "{hex}-1x1.png",
+        "{hex}-020x10.png",
+        "{hex}-20x10.jpg",
+        "{hex}-20x10.jpeg",
+        "{hex}-20x10.PNG",
+        "{hex}-20x10.png.png",
+        "{upper}-20x10.png",
+    ],
+)
+async def test_发布时图片必须在__地址与图片不符时拒绝发布(
+    author: httpx.AsyncClient, altered: str
+) -> None:
+    media_id, name = await _upload(author)
+    wrong = altered.format(hex=media_id.hex, upper=media_id.hex.upper())
+    # beside a right address of the same image, which must not excuse the wrong one
+    post = await _Post(author).create(_body(name, wrong))
+
+    refused = await post.send("publish")
+
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["errors"] == [_MISSING]
+
+
+async def test_发布时图片必须在__地址后接标点或查询串照常发布(
+    author: httpx.AsyncClient,
+) -> None:
+    _, name = await _upload(author)
+    body = (
+        f"![树](/media/{name}?v=1)\n\n见 /media/{name}. 以及 /media/{name}。\n"
+        f'<img src="/media/{name}">'
+    )
+    post = await _Post(author).create(body)
+
+    await post.publish()

@@ -27,3 +27,14 @@ def test_读者流量上限__按上海日期归零() -> None:
     assert counter.allow(10, _at("2030-01-01T16:00:00Z"))
     # a new UTC day is still the same Shanghai day
     assert not counter.allow(1, _at("2030-01-02T00:00:00Z"))
+
+
+def test_读者流量上限__只问放不放得下不计数() -> None:
+    counter = DailyByteCounter(10)
+    now = _at("2030-01-01T01:00:00Z")
+
+    assert [counter.fits(10, now) for _ in range(2)] == [True, True]
+    assert counter.allow(6, now)
+    assert (counter.fits(4, now), counter.fits(5, now)) == (True, False)
+    # the next Shanghai day starts from nothing
+    assert counter.fits(10, _at("2030-01-01T16:00:00Z"))

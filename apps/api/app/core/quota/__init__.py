@@ -28,12 +28,16 @@ class DailyByteCounter:
         self._day: date | None = None
         self._used = 0
 
-    def allow(self, size: int, now: datetime) -> bool:
-        """Whether `size` more bytes fit today; if they do, they are counted."""
+    def fits(self, size: int, now: datetime) -> bool:
+        """Whether `size` more bytes fit today; counts nothing."""
         day = day_start(now).date()
         if day != self._day:
             self._day, self._used = day, 0
-        if self._used + size > self.limit:
+        return self._used + size <= self.limit
+
+    def allow(self, size: int, now: datetime) -> bool:
+        """`fits`, and the bytes that do are counted."""
+        if not self.fits(size, now):
             return False
         self._used += size
         return True

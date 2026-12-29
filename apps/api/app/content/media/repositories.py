@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy import exists, func, or_, select
@@ -24,10 +25,10 @@ async def find_public(session: AsyncSession, media_id: uuid.UUID) -> Media | Non
     return (await session.execute(statement)).scalar_one_or_none()
 
 
-async def ids_in_use(session: AsyncSession, media_ids: set[uuid.UUID]) -> set[uuid.UUID]:
+async def find_in_use(session: AsyncSession, media_ids: set[uuid.UUID]) -> Sequence[Media]:
     """Those of `media_ids` that exist and are not deleted."""
-    statement = select(Media.id).where(Media.id.in_(media_ids), Media.deleted_at.is_(None))
-    return set((await session.execute(statement)).scalars())
+    statement = select(Media).where(Media.id.in_(media_ids), Media.deleted_at.is_(None))
+    return (await session.execute(statement)).scalars().all()
 
 
 async def count_created_since(session: AsyncSession, since: datetime) -> int:

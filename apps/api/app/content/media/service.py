@@ -8,7 +8,6 @@ import re
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from http import HTTPStatus
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,9 +31,10 @@ DAILY_LIMIT = 50
 # how long a deleted image can be restored, and so still takes up room
 RECOVERY = timedelta(days=30)
 _CONTENT_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
-# the relative address only: preceded by part of a host or of a longer path, it is someone else's
+# The relative address only: preceded by part of a host or of a longer path, it is someone else's.
+# Any size and extension, so that an address that will not be served is seen too.
 _LOCAL_IMAGE = re.compile(
-    r"(?<![A-Za-z0-9._-])/media/([0-9a-f]{32})-[0-9]+x[0-9]+\.(?:jpg|png|webp|gif)"
+    r"(?<![A-Za-z0-9._-])/media/([0-9A-Fa-f]{32})-[0-9]+x[0-9]+(?:\.[A-Za-z0-9]+)+"
 )
 # the name in a public address, as far as the id in it; the rest is compared with the stored image
 _PUBLIC_NAME = re.compile(r"([0-9a-f]{32})-")
@@ -55,9 +55,14 @@ def size_text(size: int) -> str:
     return f"{hundredths // 100}.{hundredths % 100:02d} GB"
 
 
+def local_media_addresses(body: str) -> dict[str, uuid.UUID]:
+    """The addresses of this site's images in a post's text, code included (design D3), and ids."""
+    return {found[0]: uuid.UUID(found[1]) for found in _LOCAL_IMAGE.finditer(body)}
+
+
 def local_media_ids(body: str) -> set[uuid.UUID]:
-    """The images of this site that a post's text refers to, code included (design D3)."""
-    return {uuid.UUID(found) for found in _LOCAL_IMAGE.findall(body)}
+    """The images of this site that a post's text refers to."""
+    return set(local_media_addresses(body).values())
 
 
 def _not_found(headers: dict[str, str] | None = None) -> NotFoundError:
@@ -67,6 +72,15 @@ def _not_found(headers: dict[str, str] | None = None) -> NotFoundError:
 def _public_not_found() -> NotFoundError:
     """One answer for every reason, so that a draft's image cannot be told from no image."""
     return _not_found({"Cache-Control": "no-store"})
+
+
+def _traffic_used_up(now: datetime) -> ServiceUnavailableError:
+    wait = seconds_to_next_day(now)
+    return ServiceUnavailableError(
+        "今天的图片流量已用完，明天 00:00 后恢复",
+        headers={"Retry-After": str(wait)},
+        extra={"retryAfterSeconds": wait},
+    )
 
 
 def _key(media: Media) -> str:
@@ -137,17 +151,16 @@ class MediaService:
 
     async def read_public(self, media: Media, traffic: DailyByteCounter) -> tuple[bytes, str]:
         """The bytes and type of an image found by `find_public`, within the day's traffic."""
+        now = self._clock()
+        # asked before the read, so that nothing is loaded only to be refused
+        if not traffic.fits(media.size_bytes, now):
+            raise _traffic_used_up(now)
         data = await self._read(media)
         if data is None:
             raise _public_not_found()
-        now = self._clock()
+        # other reads may have used up the day meanwhile
         if not traffic.allow(len(data), now):
-            wait = seconds_to_next_day(now)
-            raise ServiceUnavailableError(
-                HTTPStatus.SERVICE_UNAVAILABLE.phrase,
-                headers={"Retry-After": str(wait)},
-                extra={"retryAfterSeconds": wait},
-            )
+            raise _traffic_used_up(now)
         return data, _CONTENT_TYPES[media.ext]
 
     async def read_for_author(self, media_id: uuid.UUID) -> tuple[bytes, str]:

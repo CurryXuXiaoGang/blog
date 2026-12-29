@@ -20,7 +20,7 @@ from app.content.admin_schemas import (
     SaveInput,
 )
 from app.content.media import repositories as media_repositories
-from app.content.media.service import local_media_ids
+from app.content.media.service import local_media_addresses, media_url
 from app.content.models import Post, PostStatus, PostWorkingCopy
 from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
 from app.core.schemas import CurrentVersion, FieldError
@@ -305,8 +305,12 @@ class AdminService:
 
     async def _check_images(self, body: str) -> None:
         """Readers must not be shown a picture that never arrived or has been deleted."""
-        wanted = local_media_ids(body)
-        if wanted and wanted - await media_repositories.ids_in_use(self.session, wanted):
+        wanted = local_media_addresses(body)
+        if not wanted:
+            return
+        found = await media_repositories.find_in_use(self.session, set(wanted.values()))
+        # the whole address: a wrong size or extension is served as 404 too (design D2)
+        if wanted.keys() - {media_url(media) for media in found}:
             message = "正文里有没传上去或已删除的图片"
             error = FieldError(field="bodyMarkdown", code="missing_image", message=message)
             raise ValidationFailed([error.model_dump()])
