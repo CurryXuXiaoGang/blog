@@ -11,8 +11,10 @@ function stubFetch(answer: Answer) {
   return fetch
 }
 
-const reply = (body: unknown, status = 200) => async () =>
-  new Response(JSON.stringify(body), { status })
+const reply =
+  (body: unknown, status = 200) =>
+  async () =>
+    new Response(JSON.stringify(body), { status })
 
 afterEach(() => {
   vi.unstubAllGlobals()
