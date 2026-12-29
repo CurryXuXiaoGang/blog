@@ -410,7 +410,7 @@ test.describe('英文界面的文章页', () => {
 
   test('内容保持原文并标明语言 / 英文界面看中文文章', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 })
-    seedPosts([article(WITH_TOC)])
+    seedPosts([article(`${WITH_TOC}\n\n${BASH}`)])
     await page.goto('/posts/a/', { waitUntil: 'networkidle' })
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
@@ -424,6 +424,10 @@ test.describe('英文界面的文章页', () => {
     }
     await expect(page.locator('h1')).toHaveAttribute('lang', 'zh-CN')
     await expect(postBody(page)).toHaveAttribute('lang', 'zh-CN')
+    const copyButton = postBody(page).getByRole('button', { name: 'Copy', exact: true })
+    await expect(copyButton).toHaveAttribute('lang', 'en')
+    await expect(page.getByRole('group', { name: 'Code, bash' })).toHaveAttribute('lang', 'en')
+    await expect(postBody(page).locator('pre code')).toHaveAttribute('lang', 'zh-CN')
     await inlineToc(page).getByText('Contents', { exact: true }).click()
     await expect(inlineToc(page).locator('ul')).toHaveAttribute('lang', 'zh-CN')
     const nav = page.getByRole('navigation', { name: 'Previous and next posts' })

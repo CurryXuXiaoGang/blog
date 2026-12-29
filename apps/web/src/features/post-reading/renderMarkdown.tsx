@@ -1,5 +1,5 @@
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeRaw from 'rehype-raw'
@@ -10,6 +10,7 @@ import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
 import CodeBlock from './CodeBlock'
+import { FootnoteBackref, FootnoteHeading, TableScroll, TaskCheckbox } from './MarkdownLabels'
 
 export type TocItem = { id: string; text: string; depth: 2 | 3 }
 
@@ -28,6 +29,11 @@ const schema = {
   strip: ['script', 'style'],
   attributes: { ...defaultSchema.attributes, source: [] },
 }
+
+// Articles do not record their language; all are Chinese for now (design D6).
+const CONTENT_LANG = 'zh-CN'
+const FOOTNOTES = '脚注'
+const BACK_TO = '返回引用 '
 
 function elements(node: Node): Element[] {
   const children = 'children' in node ? (node.children as Node[]) : []
@@ -68,16 +74,20 @@ function rebuild() {
 }
 
 /**
- * React repeats a leading line break only when it is all a <pre> holds. Beside other nodes it
- * would end up right after the tag in the server HTML, where the browser drops it.
+ * A <pre> carries the interface language, for its name; what it holds is the author's, so every
+ * child is marked as Chinese. Text needs an element for that, which also keeps a leading line
+ * break: right after the tag in the server HTML, the browser would drop it.
  */
-function wrapPreStart() {
+function markPreContent() {
   return (tree: Root) => {
     for (const el of elements(tree)) {
-      const [first, ...rest] = el.children
-      if (el.tagName !== 'pre' || first?.type !== 'text') continue
-      if (rest.length === 0 || !first.value.startsWith('\n')) continue
-      el.children[0] = { type: 'element', tagName: 'span', properties: {}, children: [first] }
+      if (el.tagName !== 'pre') continue
+      el.children = el.children.map((child) => {
+        if (child.type === 'element') child.properties.lang ??= CONTENT_LANG
+        if (child.type !== 'text') return child
+        const properties = { lang: CONTENT_LANG }
+        return { type: 'element', tagName: 'span', properties, children: [child] }
+      })
     }
   }
 }
@@ -94,13 +104,11 @@ function demoteHeadings() {
   }
 }
 
-/** Lazy images, names for task list checkboxes, and decoded footnote ids. */
+/** Lazy images, and decoded footnote ids. */
 function annotate() {
   return (tree: Root) => {
     for (const el of elements(tree)) {
       if (el.tagName === 'img') el.properties.loading = 'lazy'
-      if (el.tagName === 'input')
-        el.properties.ariaLabel = el.properties.checked ? '已完成' : '未完成'
       // Footnote ids arrive percent-encoded; store them decoded, like every other id.
       const { id } = el.properties
       if (typeof id === 'string' && id.startsWith(`${PREFIX}footnote-`))
@@ -163,9 +171,10 @@ const processor = unified()
     allowDangerousHtml: true,
     // Sanitising adds `user-content-` to these ids; a second one here would double it.
     clobberPrefix: 'footnote-',
-    footnoteLabel: '脚注',
+    // Both are found again by this text when the elements are made, and shown translated.
+    footnoteLabel: FOOTNOTES,
     footnoteBackLabel: (index: number, rereference: number) =>
-      `返回引用 ${index + 1}${rereference > 1 ? `-${rereference}` : ''}`,
+      `${BACK_TO}${index + 1}${rereference > 1 ? `-${rereference}` : ''}`,
   })
   .use(guardPre)
   .use(rehypeRaw)
@@ -178,7 +187,7 @@ const processor = unified()
   .use(headingIds)
   .use(repairAnchors)
   .use(rehypeHighlight)
-  .use(wrapPreStart)
+  .use(markPreContent)
 
 function tableOfContents(tree: Root): TocItem[] {
   return elements(tree).flatMap((el): TocItem[] => {
@@ -189,6 +198,20 @@ function tableOfContents(tree: Root): TocItem[] {
     return [{ id, text: textOf(el), depth }]
   })
 }
+
+/** The hidden heading the footnotes come with, not one the author wrote. */
+const isFootnoteHeading = (el: Element | undefined) =>
+  el !== undefined &&
+  [el.properties.className].flat().includes('sr-only') &&
+  textOf(el) === FOOTNOTES
+
+type HeadingProps = ComponentProps<'h2'> & { node?: Element }
+
+/** h3 too: the footnote heading moves down with the others when the body has an h1. */
+const heading = (Tag: 'h2' | 'h3') =>
+  function Heading({ node, ...props }: HeadingProps) {
+    return isFootnoteHeading(node) ? <FootnoteHeading as={Tag} {...props} /> : <Tag {...props} />
+  }
 
 /** Markdown to sanitised React elements: on the server, and in the browser for the preview. */
 export async function renderMarkdown(
@@ -217,10 +240,26 @@ export async function renderMarkdown(
       table: ({ node, ...props }) => {
         void node // hast node, not a DOM attribute
         return (
-          // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- horizontally scrollable content must be keyboard-scrollable, required by axe scrollable-region-focusable
-          <div role="group" aria-label="表格" tabIndex={0} style={{ overflowX: 'auto' }}>
-            <table {...props} />
-          </div>
+          <TableScroll>
+            <table lang={CONTENT_LANG} {...props} />
+          </TableScroll>
+        )
+      },
+      input: ({ node, ...props }) => {
+        void node
+        return <TaskCheckbox {...props} />
+      },
+      h2: heading('h2'),
+      h3: heading('h3'),
+      a: ({ node, children, ...props }) => {
+        const label = String(node?.properties.ariaLabel ?? '')
+        // Anyone may write the attribute; only a generated label ends in a number to keep.
+        const generated = props['data-footnote-backref'] !== undefined && label.startsWith(BACK_TO)
+        if (!generated) return <a {...props}>{children}</a>
+        return (
+          <FootnoteBackref {...props} reference={label.slice(BACK_TO.length)}>
+            {children}
+          </FootnoteBackref>
         )
       },
     },

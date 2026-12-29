@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { PostDetail } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
-import { Article, ArticleView } from './index'
+import { Article, ArticleView, renderMarkdown } from './index'
 
 vi.mock('next/navigation', () => ({ usePathname: vi.fn(() => '/posts/b/') }))
 
@@ -176,6 +176,7 @@ describe('英文界面的文章页', () => {
   it('写作页面固定中文 / 预览：偏好是英文时仍是中文', async () => {
     const { usePathname } = await import('next/navigation')
     vi.mocked(usePathname).mockReturnValueOnce('/write/edit')
+    const { content } = await renderMarkdown('```bash\nexit 0\n```\n\n- [x] 做了')
     const { container } = render(
       <LanguageProvider initialLang="en">
         <ArticleView
@@ -183,7 +184,7 @@ describe('英文界面的文章页', () => {
           publishedAt="2026-12-20T04:00:00Z"
           updatedAt={null}
           readingMinutes={3}
-          content={<p>正文</p>}
+          content={content}
           toc={[1, 2, 3].map((n) => ({ id: `s${n}`, text: `第 ${n} 节`, depth: 2 as const }))}
         />
       </LanguageProvider>,
@@ -192,5 +193,8 @@ describe('英文界面的文章页', () => {
     expect(container.querySelector('header p')!.textContent).toBe('发布 2026-12-20 · 约 3 分钟读完')
     expect(screen.getByRole('navigation', { name: '目录' })).toBeTruthy()
     expect(container.querySelector('summary')!.textContent).toBe('目录')
+    expect(screen.getByRole('button', { name: '复制' }).lang).toBe('zh-CN')
+    expect(screen.getByRole('group', { name: '代码，bash' })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: '已完成' })).toBeTruthy()
   })
 })
