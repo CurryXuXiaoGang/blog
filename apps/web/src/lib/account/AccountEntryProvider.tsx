@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../i18n/LanguageProvider'
-import { fetchSignedIn, saveLanguage, type SignedIn } from './signedIn'
+import { dropUnsentSaves, fetchSignedIn, saveLanguage, type SignedIn } from './signedIn'
 
 export type AccountEntry = 'pending' | 'signed-in' | 'signed-out'
 
@@ -66,7 +66,10 @@ export function AccountEntryProvider({
   useEffect(() => {
     // Dropped on the way into the cache: its answer can arrive before pageshow does.
     const leave = (event: PageTransitionEvent) => {
-      if (event.persisted) question.current = null
+      if (!event.persisted) return
+      question.current = null
+      // Someone else may be signed in by the restore (design D20).
+      dropUnsentSaves()
     }
     const restore = (event: PageTransitionEvent) => {
       if (!event.persisted) return

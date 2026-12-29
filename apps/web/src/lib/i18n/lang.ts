@@ -23,7 +23,8 @@ export function parseRecord(value: string | undefined): LangRecord | null {
  */
 export function settle(record: LangRecord | null, account: Account): LangRecord | null {
   if (!account.signedIn) return record?.mark === '' ? record : null
-  if (record?.mark === 'unsaved') return record
+  // An unsaved click the account already holds was saved after all (design D19).
+  if (record?.mark === 'unsaved' && record.lang !== account.language) return record
   if (account.language) return { lang: account.language, mark: 'account' }
   return record?.mark === 'account' ? null : record
 }

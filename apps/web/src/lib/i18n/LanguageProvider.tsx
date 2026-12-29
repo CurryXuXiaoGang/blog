@@ -37,7 +37,10 @@ interface I18n {
    * succeeds, pass both arguments to saved(). Returns the way to stop.
    */
   subscribeSave: (fn: (lang: Lang, click: number) => void) => () => void
-  /** Marks the record as the account's, unless a later save has been asked for. */
+  /**
+   * Marks the record as the account's, unless a later save has been asked for or the page has
+   * been in the back-forward cache since.
+   */
   saved: (lang: Lang, click: number) => void
 }
 
@@ -160,14 +163,24 @@ export function LanguageProvider({
       return found
     }
     look()
+    // Someone else may be signed in by the restore, so a save sent before it no longer counts
+    // (design D20). Also on the way in: its answer can arrive before pageshow does.
+    const leave = (event: PageTransitionEvent) => {
+      if (event.persisted) saves.current++
+    }
     const restore = (event: PageTransitionEvent) => {
       if (!event.persisted) return
+      saves.current++
       visit.current = { clicked: null, signedIn: false }
       const found = look()
       if (found) setPreference(found.lang)
     }
+    window.addEventListener('pagehide', leave)
     window.addEventListener('pageshow', restore)
-    return () => window.removeEventListener('pageshow', restore)
+    return () => {
+      window.removeEventListener('pagehide', leave)
+      window.removeEventListener('pageshow', restore)
+    }
   }, [])
 
   const value = useMemo<I18n>(

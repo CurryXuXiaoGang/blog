@@ -10,7 +10,11 @@ import { AccountEntryProvider, useAccountEntry } from './AccountEntryProvider'
 import { fetchSignedIn, saveLanguage, type SignedIn } from './signedIn'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/' }))
-vi.mock('./signedIn', () => ({ fetchSignedIn: vi.fn(), saveLanguage: vi.fn() }))
+vi.mock('./signedIn', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./signedIn')>()),
+  fetchSignedIn: vi.fn(),
+  saveLanguage: vi.fn(),
+}))
 
 const AUTH = 'http://auth.test'
 
@@ -68,6 +72,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('账号状态上下文', () => {
@@ -131,6 +136,22 @@ describe('账号状态上下文', () => {
     await page('pageshow')
     expect(fetchSignedIn).toHaveBeenCalledTimes(2)
     await wait(1000)
+    expect(text('entry')).toBe('signed-in')
+
+    await answer(1, { signedIn: false, language: null })
+    expect(text('entry')).toBe('signed-out')
+  })
+
+  it('从后退缓存回来后答复很慢，答复前一直保持原值', async () => {
+    render(tree())
+    await answer(0, { signedIn: true, language: null })
+
+    await page('pagehide')
+    await page('pageshow')
+    for (let waited = 0; waited < 3000; waited += 500) {
+      expect(text('entry')).toBe('signed-in')
+      await wait(500)
+    }
     expect(text('entry')).toBe('signed-in')
 
     await answer(1, { signedIn: false, language: null })
@@ -208,5 +229,90 @@ describe('账号状态上下文', () => {
     expect(saveLanguage).toHaveBeenCalledExactlyOnceWith(AUTH, 'en')
     expect(text('lang')).toBe('en')
     expect(document.cookie).toBe('blog_lang=en.account')
+  })
+})
+
+/** The real queue, with the login service's answers to the saves given by the test. */
+describe('保存与离开页面', () => {
+  let posts: { language: string; answer: (status: number) => Promise<void> }[] = []
+
+  beforeEach(async () => {
+    posts = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_: string, init: RequestInit) =>
+          new Promise<Response>((resolve) => {
+            const { language } = JSON.parse(String(init.body)) as { language: string }
+            const answer = (status: number) =>
+              act(async () => resolve(new Response('{}', { status })))
+            posts.push({ language, answer })
+          }),
+      ),
+    )
+    const real = await vi.importActual<typeof import('./signedIn')>('./signedIn')
+    vi.mocked(saveLanguage).mockImplementation(real.saveLanguage)
+  })
+
+  // The queue outlives a test: answer what is left, and what that lets out.
+  afterEach(async () => {
+    for (const post of posts) await post.answer(500)
+  })
+
+  const sent = () => posts.map((post) => post.language)
+
+  it('进后退缓存时还没发出的保存不再发出，已发出的结果不改记录，之后点的照常保存', async () => {
+    render(tree())
+    await answer(0, { signedIn: true, language: 'zh' })
+    await click('en')
+    await click('zh')
+    await click('en')
+    expect(sent()).toEqual(['en'])
+
+    await page('pagehide')
+    await page('pageshow')
+    await posts[0]!.answer(200)
+    await wait(0)
+    expect(sent()).toEqual(['en'])
+    expect(document.cookie).toBe('blog_lang=en.unsaved')
+
+    await answer(1, { signedIn: true, language: 'zh' })
+    expect(text('lang')).toBe('en')
+    expect(document.cookie).toBe('blog_lang=en.unsaved')
+    await click('zh')
+    expect(sent()).toEqual(['en', 'zh'])
+    await posts[1]!.answer(200)
+    expect(document.cookie).toBe('blog_lang=zh.account')
+  })
+
+  it('恢复后点的排在还没答复的那次后面，照常保存', async () => {
+    render(tree())
+    await answer(0, { signedIn: true, language: null })
+    await click('en')
+    await click('zh')
+    await page('pagehide')
+    await page('pageshow')
+    await answer(1, { signedIn: true, language: null })
+    await click('en')
+    expect(sent()).toEqual(['en'])
+
+    await posts[0]!.answer(200)
+    expect(document.cookie).toBe('blog_lang=en.unsaved')
+    expect(sent()).toEqual(['en', 'en'])
+    await posts[1]!.answer(200)
+    expect(document.cookie).toBe('blog_lang=en.account')
+  })
+
+  it('不进后退缓存的 pagehide 不丢排队的保存', async () => {
+    render(tree())
+    await answer(0, { signedIn: true, language: null })
+    await click('en')
+    await click('zh')
+    await page('pagehide', false)
+
+    await posts[0]!.answer(200)
+    expect(sent()).toEqual(['en', 'zh'])
+    await posts[1]!.answer(200)
+    expect(document.cookie).toBe('blog_lang=zh.account')
   })
 })

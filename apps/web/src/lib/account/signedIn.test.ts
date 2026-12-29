@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchSignedIn, saveLanguage } from './signedIn'
+import { dropUnsentSaves, fetchSignedIn, saveLanguage } from './signedIn'
 
 const AUTH = 'https://curryxu.com'
 
@@ -105,6 +105,26 @@ describe('把语言存进账号', () => {
     expect(fetch.mock.calls.map(([, init]) => init.body)).toEqual([
       '{"language":"en"}',
       '{"language":"zh"}',
+    ])
+  })
+
+  it('丢掉排队的:已发出的不中止,没发出的不再发,之后存的照发', async () => {
+    let answerFirst!: (response: Response) => void
+    const fetch = stubFetch(reply({}))
+    fetch.mockImplementationOnce(() => new Promise<Response>((resolve) => (answerFirst = resolve)))
+
+    const sent = saveLanguage(AUTH, 'en')
+    const queued = saveLanguage(AUTH, 'zh')
+    await new Promise((resolve) => setTimeout(resolve))
+    dropUnsentSaves()
+    const later = saveLanguage(AUTH, 'en')
+    expect(fetch.mock.calls[0][1].signal?.aborted).toBe(false)
+
+    answerFirst(new Response('{}', { status: 200 }))
+    await expect(Promise.all([sent, queued, later])).resolves.toEqual([true, false, true])
+    expect(fetch.mock.calls.map(([, init]) => init.body)).toEqual([
+      '{"language":"en"}',
+      '{"language":"en"}',
     ])
   })
 

@@ -103,6 +103,7 @@ describe('账号语言的应用 / 答复与记录', () => {
     ['账号选过，记录是点的', clicked, chose, theirs],
     ['账号选过，记录是账号的', copied, chose, theirs],
     ['账号选过，记录是没存进的', unsaved, chose, unsaved],
+    ['账号选过，记录是没存进的、和账号相同', { lang: 'zh', mark: 'unsaved' }, chose, theirs],
     ['账号选过，没有记录', null, chose, theirs],
     ['账号没选过，记录是点的', clicked, none, clicked],
     ['账号没选过，记录是账号的', copied, none, null],

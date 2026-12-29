@@ -23,12 +23,22 @@ export async function fetchSignedIn(authUrl: string): Promise<SignedIn | null> {
 }
 
 let saving: Promise<unknown> = Promise.resolve()
+let drops = 0
 
-/** Saves go out one at a time, so the account ends with the last click. Never throws. */
+/**
+ * Saves go out one at a time, so the account ends with the last click. false when it was not
+ * saved, or was dropped before it went out. Never throws.
+ */
 export function saveLanguage(authUrl: string, language: Lang): Promise<boolean> {
-  const saved = saving.then(() => post(authUrl, language))
+  const asked = drops
+  const saved = saving.then(() => asked === drops && post(authUrl, language))
   saving = saved
   return saved
+}
+
+/** Saves still waiting their turn never go out. The one already sent is left alone. */
+export function dropUnsentSaves(): void {
+  drops += 1
 }
 
 async function post(authUrl: string, language: Lang): Promise<boolean> {

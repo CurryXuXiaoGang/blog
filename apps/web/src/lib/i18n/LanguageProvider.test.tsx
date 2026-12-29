@@ -40,11 +40,12 @@ const tree = (initialLang: Lang) => (
 const text = (id: string) => screen.getByTestId(id).textContent
 const click = (name: Lang) => fireEvent.click(screen.getByRole('button', { name }))
 
-function pageshow(persisted: boolean): void {
+function transition(type: 'pageshow' | 'pagehide', persisted: boolean): void {
   act(() => {
-    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }))
+    window.dispatchEvent(Object.assign(new Event(type), { persisted }))
   })
 }
+const pageshow = (persisted: boolean) => transition('pageshow', persisted)
 
 const clearCookie = () => {
   document.cookie = 'blog_lang=; Path=/; Max-Age=0'
@@ -394,6 +395,40 @@ describe('账号语言', () => {
     expect(record()).toBeUndefined()
     expect(text('state')).toBe('zh false')
   })
+
+  it('账号语言的应用 / 没存进账号的和账号相同时改记 .account，之后跟着账号变', () => {
+    mount('en', 'en.unsaved')
+    follow(signedIn('en'))
+    expect(recorded()).toBe('en.account')
+    expect(text('state')).toBe('en false')
+
+    pageshow(true)
+    follow(signedIn('zh'))
+    expect(recorded()).toBe('zh.account')
+    expect(text('state')).toBe('zh false')
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each(['pageshow', 'pagehide'] as const)(
+    '从后退缓存回来 / %s 之后才到的保存结果不改记录，之后点的照常算数',
+    (type) => {
+      mount('zh')
+      follow(signedIn('zh'))
+      click('en')
+      transition(type, true)
+
+      act(() => i18n.saved('en', numberOf(0)))
+      expect(recorded()).toBe('en.unsaved')
+
+      if (type === 'pagehide') pageshow(true)
+      follow(signedIn('zh'))
+      click('en')
+      act(() => i18n.saved('en', numberOf(0)))
+      expect(recorded()).toBe('en.unsaved')
+      act(() => i18n.saved('en', numberOf(1)))
+      expect(recorded()).toBe('en.account')
+    },
+  )
 
   it('从后退缓存回来 / 记录已删掉时，答复到了换回浏览器语言', () => {
     mount('zh')
