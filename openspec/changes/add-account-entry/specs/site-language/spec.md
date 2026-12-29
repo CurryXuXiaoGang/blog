@@ -65,7 +65,7 @@
 - **THEN** 仍是英文
 
 ### Requirement: 点过的语言记到账号
-已登录的读者点语言按钮时，浏览器 MUST 带凭证把所选语言 POST 到登录服务的 /api/auth/language，只带 Content-Type 头；点在答复到达前的，答复为已登录后 MUST 补记一次。没登录时 MUST NOT 发出该请求。保存成功 MUST 记为带 account 标记，没有成功 MUST 记为带 unsaved 标记；失败 MUST NOT 打断阅读、显示错误或自动重试。带 unsaved 标记的语言 MUST 继续生效，直到读者退出登录、关掉浏览器，或问到账号语言与它相同（此时改记为带 account 标记）。
+已登录的读者点语言按钮时，浏览器 MUST 带凭证把所选语言 POST 到登录服务的 /api/auth/language，只带 Content-Type 头；点在答复到达前的，答复为已登录后 MUST 补记一次。没登录时 MUST NOT 发出该请求。保存成功 MUST 记为带 account 标记，没有成功 MUST 记为带 unsaved 标记；失败 MUST NOT 打断阅读、显示错误或自动重试。带 unsaved 标记的语言 MUST 继续生效，直到读者退出登录、关掉浏览器，或问到账号语言与它相同（此时改记为带 account 标记）。例外：页面进后退缓存时还没发出的保存 MUST NOT 再发出，那次点击留 unsaved 标记；恢复以后才到的保存答复 MUST NOT 改记录。
 
 #### Scenario: 换设备跟着走
 - **GIVEN** 读者在一台设备上登录，账号语言为空
