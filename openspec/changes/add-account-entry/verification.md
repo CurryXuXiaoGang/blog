@@ -43,3 +43,62 @@
 | 主要变化：用一个 Cookie 记语言，询问是否已登录 | 只有 `blog_lang` | 一致 |
 
 另注：政策第一条第（二）项有一句通用的「网页还会用浏览器本地存储记住界面语言等偏好」；博客不用本地存储，做得比政策说的少。
+
+## Implementation Evidence
+
+时间 2026-12-30（北京时间）。代码与测试的提交号 6134705（之后只有本文件与 tasks.md）。
+
+### 命令与结果
+
+| 命令 | 结果 |
+|---|---|
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` | 退出码 0：ruff 通过；mypy 78 个源文件无问题；后端 375 passed；前端 48 个文件 1000 passed；两个镜像构建成功；部署检查在内 |
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make e2e` | 退出码 0：437 passed、10 skipped（只在截图时运行的用例），无失败、无重试 |
+| `openspec validate add-account-entry --strict` | valid |
+| 文章页首屏脚本（`post-quality` 输出） | 146038 字节（gzip，8 个文件），上限 153600；main（add-english-ui 归档记录 248a41e）144333，多 1705 |
+
+类型检查、lint、构建都含在 `make check` 里。
+
+### 跑重命令时出过的事
+
+- 2026-12-30 零点锁文件被系统清理后重建，本 change 00:02 那次 e2e 与 add-image-upload 的 e2e 撞在一起：对方那次的容器、卷、网络被本次重建并删掉，对方需要重跑（已告知协调者）。本 change 00:02（端口被占，没跑用例）与 00:04（1 failed、35 passed，落在作废时段）两次不算数。之后按 touch、ps、lockf 三步。
+- Task 8 第一次跑时 `write-access.spec.ts` 3 条旧用例失败：页眉按规格在写作页多了「登录」。经协调者同意改为查页眉以外的链接，并另外断言页眉链接的个数与地址，原有断言不删不改。
+
+### 先失败后通过
+
+| 部分 | 失败证据 | 通过 |
+|---|---|---|
+| 询问与保存请求（eca6f6c） | 模块不存在 | 单元 17 |
+| 假登录服务（8bffe4a） | e2e 404 | header、write-access 36 |
+| 语言记录（5ba7ea1、abddae6、3bcb3e9） | 47 failed；评审两处各 2 failed | i18n 76 |
+| 账号状态上下文（c3fe0e0） | 空壳实现下 23 failed | 前端 979 |
+| 页眉（0d8b091、da49d10） | 旧页眉下 e2e 19 failed；离开确认与「不向外发请求」改坏后失败 | 114、69 |
+| 账号语言端到端（acfb708、be2fe2e） | 一次即过，15 条逐条改坏后失败 | 50 |
+| 慢、不通、不外传（d3e782e、121c45d、f3d0b99） | 一次即过，改坏后失败；「没有第三方请求」与 blog_lang 属性两条断言没单独改坏 | 177 passed、6 skipped |
+| 位置、窄屏、无障碍（e9a26f9） | 一次即过，改坏样式后 16 条失败；不重叠断言没单独改坏 | 89 passed、4 skipped；Linux 浏览器镜像里位置用例 18 passed |
+| 评审小项（7491254、6a5c53c） | 组件与浏览器用例先失败；超时信号改坏后失败 | 49 |
+| 评审三项决定（e634fe3、0db2c66） | 单元与组件 10 failed；e2e 6 failed（其中 4 条靠临时改坏） | 111；失败保存用例里「不发保存请求」一句没单独见红 |
+
+### Scenario → 测试
+
+| Scenario | 测试 |
+|---|---|
+| 一次整页载入只问一次、从后退缓存回来（含答复很慢）、答复形状不对 | `signedIn.test.ts`、`AccountEntryProvider.test.tsx`、`e2e/account.spec.ts` |
+| 答复之前、超时后又收到答复、服务不通、关闭脚本 | `e2e/header.spec.ts`、`e2e/account.spec.ts`、组件测试（假时钟） |
+| 登录状态不保存不回传（两条） | `e2e/account.spec.ts` |
+| 账号链接四条（首页、404、已登录、站内换页后点登录） | `AccountLink.test.tsx`、`e2e/header.spec.ts` |
+| 公开页面不依赖登录状态、只在写作接口读取 Cookie | `e2e/public-pages.spec.ts`、`e2e/admin-api.spec.ts`（未改） |
+| site-language 账号语言、退出后忘掉、点过的语言记到账号 | `lang.test.ts`、`LanguageProvider.test.tsx`、`e2e/account.spec.ts` |
+| site-language 决定顺序、记录保留、目标语言、中英文字 | `lang.test.ts`、`e2e/language.spec.ts` |
+| site-shell 顺序与地址、占同样位置、手机菜单、窄屏 | `e2e/header.spec.ts`、`e2e/site-shell.spec.ts`、`e2e/language.spec.ts` |
+
+### 基线自检（design.md 的 Baseline Compliance 表）
+
+- 偏离项只有 arch.md §7 账号一条，已批准（D13、e2653），基线已改（2702ad1）。
+- 依赖清单、`apps/api`、`deploy/`、`.github`、Makefile、compose、`next.config.ts`、Playwright 配置相对 main 没有改动。
+- 新代码没有 localStorage、sessionStorage、console 调用；页眉样式没有写死色值。
+- 分层、令牌守卫、类型由 `make check` 覆盖；320px、axe、脚本体积由 `make e2e` 覆盖。
+
+### 没有验证的
+
+线上登录服务与政策文字（本机连不上，用协调者给的结论）；真实的后退缓存（用例手动派发事件）；Safari；Linux 上的整套 e2e（只在浏览器镜像里跑过位置用例）。
