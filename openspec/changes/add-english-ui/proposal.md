@@ -22,6 +22,7 @@
 
 - `site-shell`：页眉出现语言按钮。
 - `integration-curryxu`：公开页面允许写语言 Cookie。
+- `post-authoring`：只改叫法，「回首页链接」写作「回博客首页链接」，行为不变（verify 时补，协调者要求）。
 
 ## Impact
 
