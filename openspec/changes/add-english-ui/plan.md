@@ -43,11 +43,11 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: 实施前提（不改代码，TDD 例外；以命令输出为证据）
 - Files: Create `openspec/changes/add-english-ui/verification.md`
 - Interfaces: 产出「可以开工 / 停」的结论
-- 任一项不满足就停下报告，不往下做：
+- 除隐私政策一项外，任一项不满足就停下报告，不往下做：
   - [ ] 分支上有依据 e2653 的 `docs(spec): approve add-english-ui` 提交。
   - [ ] `git fetch` 后 `ls openspec/changes/archive | grep update-site-nav` 有结果，`git merge-base --is-ancestor origin/main HEAD` 退出码 0；`src/components/SiteNav.tsx` 存在；对照 Task 4 的接口（在 ed63a09 上 `NAV` 的项以中文 `label` 作 React key、手机菜单尚未实现），以归档后的代码为准。
   - [ ] `openspec validate add-english-ui --strict` 不再有「Archive would refuse」提示；`openspec/specs/site-shell/spec.md` 里两条 MODIFIED 的原文与本 change 的差异只有语言按钮相关句子。
-  - [ ] `curl -s https://curryxu.com/api/legal/privacy` 的 `html` 含 `blog_lang`（全文见 change design.md「浏览器里存什么与隐私政策」）。
+  - [ ] 查 `curl -s https://curryxu.com/api/legal/privacy` 的 `html` 是否含 `blog_lang`（做法见 change design.md「浏览器里存什么与隐私政策」），结果记下。协调者 2026-12-29 改定：这一项是**合并的前提**，不是开工的前提——合并就会上线，所以政策生效之前绝不合并；写代码、测试、复查可以先做。查不到时不停工。
   - [ ] `add-image-upload` 是否已合入：已合入则核对 `renderMarkdown.tsx` 的现状与 Task 7。
   - [ ] `git diff --quiet af21331 HEAD -- docs/baseline docs/sdd/sdd-standard.md`；有变化则列出（`add-image-upload` 改 arch.md §2 属预期）。
 

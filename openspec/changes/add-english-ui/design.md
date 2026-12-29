@@ -118,7 +118,7 @@ owner 2026-12-29 之后的决定（经协调者转达）：
 
 ## 浏览器里存什么与隐私政策
 
-两个 change 合起来只有一个会话 Cookie `blog_lang`，不用 localStorage、sessionStorage。政策文字一次写全（V3.4，只重新同意一次），由 owner 转登录服务；本 change 上线前要先上线。
+两个 change 合起来只有一个会话 Cookie `blog_lang`，不用 localStorage、sessionStorage。政策文字一次写全（V3.4，只重新同意一次），由 owner 转登录服务；本 change 上线（合并）前要先上线。定稿与下面的草稿措辞不完全一样、做法一致，上线后再把线上原文同步到这里。
 
 | 项 | 内容 |
 |---|---|
@@ -186,7 +186,7 @@ The blog can be shown in Chinese or English and remembers the language in the bl
 
 ## Risks / Trade-offs
 
-- [隐私政策没先上线就合并] 合并即发布 → plan Task 1 与任务 1.1 要求先确认线上政策含上面那段；没有就停。
+- [隐私政策没先上线就合并] 合并即发布 → 线上政策含 `blog_lang` 说明是**合并的前提**：没有生效就绝不合并。编写、测试、复查不必等它（协调者 2026-12-29：这些不会让读者看到任何变化）。
 - [英文浏览器的读者上线当天就看到英文界面、中文文章] → 这是顺序规则的结果，点「中文」即可。
 - [主页上点了 English，来博客仍可能是中文] 两个站各记各的，主页记在它自己的标签页里 → 登录且账号里有语言时由下一个 change 带过来；访客不带。
 - [主页按标签页记，博客按浏览器记] 同一浏览器两个标签页想看不同语言做不到，后点的为准。
@@ -198,7 +198,7 @@ The blog can be shown in Chinese or English and remembers the language in the bl
 
 ## Migration Plan
 
-没有数据、接口、地址变化。顺序：隐私政策含 Cookie 说明并上线 → `update-site-nav` 归档上线 → 本 change。回滚：回滚到上一个镜像；浏览器里剩下的 `blog_lang` 无人读取，关闭浏览器即消失。
+没有数据、接口、地址变化。顺序：`update-site-nav` 归档上线（已完成）→ 本 change 编写、测试、复查 → 隐私政策含 Cookie 说明并上线 → 本 change 合并上线。政策上线与否只挡合并，不挡编写（协调者 2026-12-29）。回滚：回滚到上一个镜像；浏览器里剩下的 `blog_lang` 无人读取，关闭浏览器即消失。
 
 ## Test Strategy
 
