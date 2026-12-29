@@ -30,18 +30,45 @@ export function insertImage(
   const trail = after.startsWith('\n') ? '' : '\n'
   const text = `${lead}![](${url})${trail}`
   if ([...input.value, ...text].length > LIMIT) return false
-  const atCaret = at === input.selectionEnd
+  const { selectionStart, selectionEnd, selectionDirection } = input
+  const atCaret = at === selectionEnd
   change(input, text, at, at, atCaret ? 'end' : 'preserve')
+  // 正好插在选区开头时浏览器会把它算进选区
+  if (!atCaret && at === selectionStart && selectionEnd > at) {
+    input.setSelectionRange(at + text.length, selectionEnd + text.length, selectionDirection)
+  }
   // 后面本来就有换行时也停到下一行，接着打字不会挤在图片那一行
   if (atCaret && !trail) input.setSelectionRange(input.selectionEnd + 1, input.selectionEnd + 1)
   return true
 }
 
-/** 原来在 `then` 里的位置 `at`，正文改成 `now` 以后在哪里 */
+/** 找落点时两边各比这么多个字 */
+const CONTEXT = 200
+
+/**
+ * 原来在 `then` 里的位置 `at`，正文改成 `now` 以后在哪里：前后的文字对得最多的地方，
+ * 一样多时取离原处近的。前后都改过也认得出来。不落在图片语法中间。
+ */
 export function shifted(then: string, now: string, at: number): number {
-  let same = 0
-  while (same < at && then[same] === now[same]) same++
-  return same === at ? at : Math.max(same, at + now.length - then.length)
+  let best = 0
+  let most = -1
+  for (let to = 0; to <= now.length; to++) {
+    let left = 0
+    while (left < Math.min(at, to, CONTEXT) && then[at - 1 - left] === now[to - 1 - left]) left++
+    let right = 0
+    const rest = Math.min(then.length - at, now.length - to, CONTEXT)
+    while (right < rest && then[at + right] === now[to + right]) right++
+    const same = left + right
+    if (same > most || (same === most && Math.abs(to - at) < Math.abs(best - at))) {
+      best = to
+      most = same
+    }
+  }
+  for (const found of now.matchAll(/!\[[^\n]*?\]\([^)\n]*\)/g)) {
+    const end = found.index + found[0].length
+    if (found.index < best && best < end) return end
+  }
+  return best
 }
 
 /** 把输入框改成 `next`，只动不同的那一段，光标留在原处 */

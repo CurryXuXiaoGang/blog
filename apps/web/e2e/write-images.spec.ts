@@ -279,3 +279,140 @@ for (const width of [375, 1280]) {
     await expect.poll(top).toBeLessThan(before - 40)
   })
 }
+
+for (const [width, height] of [
+  [1920, 1300],
+  [1280, 1400],
+] as const) {
+  test(`页面比窗口短时状态出现，正文框也不动 — ${width}×${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.goto('/write/edit')
+    await body(page).fill('一行')
+    const top = async () => (await body(page).boundingBox())!.y
+    const before = await top()
+
+    await picker(page).setInputFiles({
+      name: 'a.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+    })
+    await expect(images(page)).toContainText('只支持')
+    expect(Math.abs((await top()) - before), 'a file is refused').toBeLessThanOrEqual(1)
+
+    // Once the image is in, it is the caret line that stays: the box itself goes up a line.
+    const row = await caretRow(page)
+    expect(row).not.toBeNaN()
+    await picker(page).setInputFiles(await sample(page))
+    await expect(images(page)).toContainText('已传好')
+    await expect(images(page).getByRole('textbox')).toBeVisible()
+    expect(Math.abs((await caretRow(page)) - row), 'an image is in').toBeLessThanOrEqual(2)
+    await expect(body(page)).toBeFocused()
+
+    // The room added to scroll into goes away once the author has left the text box.
+    const room = () => page.evaluate(() => document.documentElement.style.minHeight)
+    expect(await room()).not.toBe('')
+    await page.getByRole('heading', { level: 1 }).click()
+    await expect.poll(room).toBe('')
+  })
+}
+
+/**
+ * Where the line with the caret is on the screen, asked of the browser itself: the first row at
+ * the left edge of the text that belongs to that line. The caret is never left on the image syntax,
+ * the one line here long enough to wrap.
+ */
+const caretRow = (page: Page) =>
+  body(page).evaluate((input: HTMLTextAreaElement) => {
+    const style = getComputedStyle(input)
+    const box = input.getBoundingClientRect()
+    const x = box.x + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) + 1
+    const start = input.value.lastIndexOf('\n', input.selectionEnd - 1) + 1
+    const rows: number[] = []
+    // The padding above the text answers for the first line, so start below it.
+    const text = box.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop)
+    for (let y = Math.max(text, 0); y < Math.min(box.bottom, window.innerHeight); y++) {
+      const point = document.caretPositionFromPoint(x, y)
+      if (point?.offsetNode === input && point.offset === start) rows.push(y)
+    }
+    // The first of them: under an empty last line, every row below answers the same.
+    return rows[0] ?? NaN
+  })
+
+/** Puts the caret at the end of the numbered line, and that line at the bottom of the text box. */
+const caretAtEndOf = (page: Page, line: number, atBottom: boolean) =>
+  body(page).evaluate(
+    (input: HTMLTextAreaElement, { line, atBottom }) => {
+      const at = input.value.split('\n').slice(0, line).join('\n').length
+      input.focus()
+      input.setSelectionRange(at, at)
+      const style = getComputedStyle(input)
+      const bottom = parseFloat(style.paddingTop) + line * parseFloat(style.lineHeight)
+      input.scrollTop = bottom - (atBottom ? input.clientHeight : input.clientHeight / 2)
+      // The line in the middle of the window.
+      const row = input.getBoundingClientRect().top + bottom - input.scrollTop
+      window.scrollBy(0, row - window.innerHeight / 2)
+    },
+    { line, atBottom },
+  )
+
+const lines = (count: number) =>
+  Array.from({ length: count }, (_, i) => `第 ${i + 1} 行`).join('\n')
+
+for (const width of [375, 1280]) {
+  for (const [name, count, line, atBottom] of [
+    ['长正文，光标在看得见的最后一行', 60, 40, true],
+    ['长正文，光标在中间', 60, 30, false],
+    ['短正文，光标在末尾', 3, 3, false],
+  ] as const) {
+    test(`插入图片时光标那一行在屏幕上不动：${name} — ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/write/edit')
+      await body(page).fill(lines(count))
+      await caretAtEndOf(page, line, atBottom)
+      const before = await caretRow(page)
+      expect(before).not.toBeNaN()
+
+      await picker(page).setInputFiles([await sample(page), await sample(page)])
+      await expect(images(page).getByText('已传好')).toHaveCount(2)
+
+      await expect(body(page)).toHaveValue(/!\[\]\([\s\S]*!\[\]\(/)
+      await expect(body(page)).toBeFocused()
+      expect(Math.abs((await caretRow(page)) - before)).toBeLessThanOrEqual(2)
+    })
+  }
+
+  test(`拖到光标上面时光标那一行也不动 — ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/write/edit')
+    await body(page).fill(lines(60))
+    await caretAtEndOf(page, 30, false)
+    const before = await caretRow(page)
+    expect(before).not.toBeNaN()
+    const file = await sample(page)
+
+    await body(page).evaluate(
+      (input: HTMLTextAreaElement, bytes) => {
+        const style = getComputedStyle(input)
+        const box = input.getBoundingClientRect()
+        const data = new DataTransfer()
+        data.items.add(new File([new Uint8Array(bytes)], 'a.png', { type: 'image/png' }))
+        // Five rows above the caret, at the start of the line.
+        const caret = window.innerHeight / 2
+        input.dispatchEvent(
+          new DragEvent('drop', {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: data,
+            clientX: box.x + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) + 1,
+            clientY: caret - 5 * parseFloat(style.lineHeight),
+          }),
+        )
+      },
+      [...file.buffer],
+    )
+
+    await expect(images(page)).toContainText('已传好')
+    await expect(body(page)).toHaveValue(/!\[\]\([\s\S]*第 30 行/)
+    expect(Math.abs((await caretRow(page)) - before)).toBeLessThanOrEqual(2)
+  })
+}

@@ -175,3 +175,29 @@ describe('同一张图有几处语法', () => {
     expect(removeImage(body, URL)).toBe(`甲\n![](${OTHER})`)
   })
 })
+
+describe('拖入的落点：等处理时正文前后都改过', () => {
+  it.each([
+    ['ABCD', 'xxABCDyyy', 2, 4],
+    ['ABCD', 'AB新CD旧', 2, 2],
+    ['前文\n落点后', '新的前文\n落点后\n新的后文', 3, 5],
+  ])('%j 改成 %j：位置 %i 移到 %i', (before, after, at, moved) => {
+    expect(shifted(before, after, at)).toBe(moved)
+  })
+
+  it('不落在图片语法中间', () => {
+    const body = `甲![树](${URL})乙`
+    expect(shifted(body, body, 8)).toBe(body.length - 1)
+    expect(shifted(body, body, 2)).toBe(body.length - 1)
+    expect(shifted(body, body, 1)).toBe(1)
+    expect(shifted('甲乙', `前![](${URL})甲乙后`, 1)).toBe(`前![](${URL})甲`.length)
+  })
+
+  it('落在选区开头：图片不进选区', () => {
+    const input = textarea('甲\n选中\n乙', 2, 4)
+
+    insertImage(input, URL, 2)
+
+    expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe('选中')
+  })
+})

@@ -1,5 +1,5 @@
 /**
- * 正文框下面的「插入图片」：选图、拖入、粘贴，逐张的状态与描述（design D9、D17、D28）。
+ * 正文标签和正文框之间的「插入图片」：选图、拖入、粘贴，逐张的状态与描述（design D9、D17、D28）。
  * 图片语法插进正文后就是普通正文，自动保存、备份和冲突处理照旧。
  */
 import Image from 'next/image'
@@ -8,6 +8,7 @@ import type { AdminApi } from '@/lib/admin-api'
 import type { MediaUsage } from '@/lib/api-client'
 import AuthNotice from './AuthNotice'
 import { getAlt, insertImage, removeImage, replaceBody, setAlt, shifted } from './imageMarkdown'
+import { keepCaretLine } from './keepCaretLine'
 import KeepInPlace from './KeepInPlace'
 import { ACCEPT, processImage } from './processImage'
 import { Notice } from './SaveStatus'
@@ -70,7 +71,7 @@ function useInsertion(props: Props) {
         ? input.selectionEnd
         : input.value.length
     const length = input.value.length
-    const inserted = insertImage(input, url, at)
+    const inserted = keepCaretLine(input, () => insertImage(input, url, at))
     // 同一次拖进来的下一张接在它后面
     if (inserted && place) {
       place.at = at + input.value.length - length

@@ -3,6 +3,7 @@
  * 只有类组件能在改动上屏之前量到原来的位置。
  */
 import { Component, createRef, type ReactNode, type RefObject } from 'react'
+import { hasRoom, releaseRoom, scrollPage } from './keepCaretLine'
 
 type Props = {
   /** 要留在原处的输入框 */
@@ -23,12 +24,14 @@ export default class KeepInPlace extends Component<Props> {
 
   /** 作者离开输入框后收起空白；等这次点按做完，免得按钮在手指下面挪走 */
   private left = (event: FocusEvent) => {
-    if (event.target !== this.props.anchor.current || !this.spare) return
+    if (event.target !== this.props.anchor.current || (!this.spare && !hasRoom())) return
     const release = () => {
       document.removeEventListener('pointerup', release)
       document.removeEventListener('keyup', release)
       setTimeout(() => {
-        if (document.activeElement !== this.props.anchor.current) this.pad(0)
+        if (document.activeElement === this.props.anchor.current) return
+        this.pad(0)
+        releaseRoom()
       })
     }
     document.addEventListener('pointerup', release)
@@ -41,6 +44,7 @@ export default class KeepInPlace extends Component<Props> {
 
   componentWillUnmount() {
     document.removeEventListener('focusout', this.left)
+    releaseRoom()
   }
 
   getSnapshotBeforeUpdate(): number | null {
@@ -54,7 +58,7 @@ export default class KeepInPlace extends Component<Props> {
     // 先用掉之前垫的空白，再滚动页面
     if (this.spare && moved() > 0) this.pad(Math.max(0, this.spare - moved()))
     if (Math.abs(moved()) < 0.5) return
-    window.scrollBy({ top: moved(), behavior: 'instant' })
+    scrollPage(moved())
     if (moved() < -0.5) this.pad(this.spare - moved())
   }
 

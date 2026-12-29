@@ -6,14 +6,21 @@ import { formatDate } from '@/lib/dates'
 /** The first line introduces the others, or says it all. */
 export type ConfirmText = { title: string; lines: string[]; confirm: string; cancel: string }
 
+/**
+ * Read left to right, so whichever starts first wins: an escaped character, a comment, a fenced
+ * block, a code span, or backticks that open nothing.
+ */
+const NOT_MARKUP =
+  /\\[!-/:-@[-`{-~]|<!--[\s\S]*?-->|^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|(`+)(?!`)[\s\S]*?(?<!`)\2(?!`)|`+/gm
+
 /** Images a screen reader could say nothing about; `alt=""` marks a decorative one on purpose. */
 export function missingAltCount(markdown: string): number {
-  const text = markdown
-    .replace(/<!--[\s\S]*?-->/g, '')
-    // Code only shows an image being written.
-    .replace(/^ {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, '')
-    .replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '')
-  const images = text.match(/(?<!\\)!\[\s*\][([]/g) ?? []
+  // An escaped character is only text; code only shows an image being written.
+  const text = markdown.replace(NOT_MARKUP, (found) => {
+    if (found.startsWith('\\')) return '_'
+    return /^`+$/.test(found) ? found : ''
+  })
+  const images = text.match(/!\[\s*\][([]/g) ?? []
   const tags = text.match(/<img\b(?:"[^"]*"|'[^']*'|[^<>"'])*>/gi) ?? []
   return images.length + tags.filter((tag) => !/[\s"']alt(?=[\s=/>])/i.test(tag)).length
 }

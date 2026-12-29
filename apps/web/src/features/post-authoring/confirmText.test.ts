@@ -165,3 +165,16 @@ describe('未保存内容的本机备份', () => {
     expect(dropConfirm(' ').lines).toEqual(['“无标题”丢弃后找不回来。'])
   })
 })
+
+describe('缺描述张数：转义的字符不算记号', () => {
+  it.each([
+    ['![a\\`](/a.jpg) ![](/b.jpg) `', 1],
+    ['![\\<img src=x>](/a.jpg)', 0],
+    ['![\\<!-- x](/a.jpg) ![](/b.jpg) -->', 1],
+    ['\\\\<img src=x>', 1],
+    ['`a\\` ![](/b.jpg)', 1],
+    ['\\``![](/b.jpg)`', 0],
+  ])('%j 缺 %i 个', (markdown, count) => {
+    expect(missingAltCount(markdown)).toBe(count)
+  })
+})
