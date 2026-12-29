@@ -13,8 +13,9 @@ const nextConfig: NextConfig = {
   // src/proxy.ts handles trailing slashes: article addresses keep theirs.
   skipTrailingSlashRedirect: true,
 
-  // The site does not use next/image. Its endpoint logs the address in the `url` parameter
-  // when the backend is down, and that one has no '?' to cut at; off, the endpoint answers 404.
+  // next/image is only used for local thumbnails of images being uploaded, each `unoptimized`.
+  // Its optimizing endpoint logs the address in the `url` parameter when the backend is down,
+  // and that one has no '?' to cut at; off, the endpoint answers 404.
   images: { unoptimized: true },
 
   // Standalone output is opt-in; the Dockerfile activates it via NEXT_OUTPUT=standalone.

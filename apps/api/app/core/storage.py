@@ -26,7 +26,8 @@ _CLIENT_CONFIG = Config(
     read_timeout=10,
     retries={"total_max_attempts": 2, "mode": "standard"},
 )
-# whole objects are read into memory, so this bounds it
+# Whole objects are read into memory. This bounds the concurrent bucket reads only, not the memory
+# held in total: what has been read stays in memory until its response is sent.
 _MAX_CONCURRENT_READS = 8
 # without ListBucket, S3 answers AccessDenied for a key that does not exist (design D15)
 _ABSENT = frozenset({"NoSuchKey", "AccessDenied"})
