@@ -104,4 +104,8 @@
 
 ## 最终树的 make check / make e2e
 
-（待补）
+2026-12-29，由主控会话在 commit `62d7347` 上运行（两条都是 `lockf` 单行写法）。
+
+- `make check`：退出码 0；后端 pytest 587 passed；前端 vitest 49 个文件、1036 tests passed。
+- `make e2e`：退出码 0；354 passed、10 skipped。
+- 后端镜像 `curryxu-api:local`：本 change 之前 370MB，现在 426MB。
