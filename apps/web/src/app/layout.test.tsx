@@ -1,4 +1,5 @@
 import React from 'react'
+import { render } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
 import { beforeEach, describe, it, expect, vi } from 'vitest'
 import SiteFooter from '@/components/SiteFooter'
@@ -6,6 +7,7 @@ import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import RootLayout from './layout'
 
 vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
+vi.mock('next/navigation', () => ({ usePathname: () => '/' }))
 
 /** What the request carries: the blog_lang cookie and the request headers. */
 function request(cookie?: string, sent: Record<string, string> = {}): void {
@@ -46,13 +48,20 @@ describe('布局', () => {
     expect(provider.type).toBe(LanguageProvider)
 
     // First child of <body> is the skip link
-    const skipLink = bodyChildren[0] as React.ReactElement<{
-      href: string
-      children: string
-    }>
+    const skipLink = bodyChildren[0] as React.ReactElement<{ href: string }>
     expect(skipLink.type).toBe('a')
     expect(skipLink.props.href).toBe('#main')
-    expect(skipLink.props.children).toBe('跳到正文')
+  })
+
+  it.each([
+    ['zh', '跳到正文'],
+    ['en', 'Skip to content'],
+  ] as const)('%s 界面的跳转链接写「%s」', async (lang, text) => {
+    const { bodyChildren } = await layout()
+    const { container } = render(
+      <LanguageProvider initialLang={lang}>{bodyChildren[0]}</LanguageProvider>,
+    )
+    expect(container).toHaveTextContent(text)
   })
 
   it('布局：body 的最后一个子元素是页脚', async () => {

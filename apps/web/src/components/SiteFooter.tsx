@@ -1,3 +1,4 @@
+import { T } from '@/lib/i18n/T'
 import styles from './SiteFooter.module.css'
 
 const TERMS_URL = 'https://curryxu.com/legal/terms'
@@ -8,10 +9,10 @@ export default function SiteFooter() {
     <footer className={styles.footer}>
       <div className={styles.inner}>
         <a href={TERMS_URL} className={`${styles.link} tap-target`}>
-          用户协议
+          <T k="terms" />
         </a>
         <a href={PRIVACY_URL} className={`${styles.link} tap-target`}>
-          隐私政策
+          <T k="privacy" />
         </a>
       </div>
     </footer>

@@ -1,3 +1,4 @@
+import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 
 /** Open/closed state of a button and its panel, closing the way curryxu.com's header does. */
@@ -5,6 +6,14 @@ export function useDisclosure() {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLElement>(null)
+
+  // Why: the header stays mounted across pages; a page change starts it closed again.
+  const pathname = usePathname()
+  const [page, setPage] = useState(pathname)
+  if (page !== pathname) {
+    setPage(pathname)
+    setOpen(false)
+  }
 
   useEffect(() => {
     if (!open) return

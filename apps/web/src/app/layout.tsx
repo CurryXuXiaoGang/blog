@@ -7,6 +7,7 @@ import SiteHeader from '@/components/SiteHeader'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { FIXED_HEADER, htmlLang } from '@/lib/i18n/lang'
 import { requestLang } from '@/lib/i18n/server'
+import { T } from '@/lib/i18n/T'
 
 export const metadata: Metadata = {
   title: 'curryxu',
@@ -22,7 +23,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {/* The preference, not the forced language: leaving /write brings it back. */}
         <LanguageProvider initialLang={lang}>
           <a href="#main" className="skip-link">
-            跳到正文
+            <T k="skipToContent" />
           </a>
           <SiteHeader />
           <main id="main">{children}</main>

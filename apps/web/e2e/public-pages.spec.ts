@@ -79,3 +79,11 @@ test('公开页面不依赖登录状态 / 账号服务不可达时首页照常',
   const res = await request.get('/')
   expect(res.status()).toBe(200)
 })
+
+test('公开页面不依赖登录状态 / 点语言按钮只写一个 Cookie', async ({ page, context }) => {
+  await page.goto('/')
+  expect(await context.cookies()).toEqual([])
+  await page.getByRole('button', { name: 'English' }).click()
+  await expect(page.getByRole('button', { name: '中文' })).toBeVisible()
+  expect((await context.cookies()).map((cookie) => cookie.name)).toEqual(['blog_lang'])
+})

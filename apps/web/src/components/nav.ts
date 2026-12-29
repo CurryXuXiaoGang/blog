@@ -1,22 +1,28 @@
+import type { MessageKey } from '@/lib/i18n/messages'
+
 /** The header entries of curryxu.com, in its order (site-shell, design 入口与去处). */
 export type NavItem =
-  | { kind: 'link'; label: string; href: string }
-  | { kind: 'group'; label: string; items: { label: string; description: string; href: string }[] }
+  | { kind: 'link'; label: MessageKey; href: string }
+  | {
+      kind: 'group'
+      label: MessageKey
+      items: { label: MessageKey; description: MessageKey; href: string }[]
+    }
 
 export const NAV: NavItem[] = [
-  { kind: 'link', label: '博客', href: '/' },
-  { kind: 'link', label: '我的秘书', href: 'https://mysecretary.curryxu.com' },
-  { kind: 'link', label: '每日 AI 新闻', href: 'https://curryxu.com/news' },
+  { kind: 'link', label: 'blog', href: '/' },
+  { kind: 'link', label: 'secretary', href: 'https://mysecretary.curryxu.com' },
+  { kind: 'link', label: 'dailyNews', href: 'https://curryxu.com/news' },
   {
     kind: 'group',
-    label: '下载',
+    label: 'download',
     items: [
       {
-        label: '我的秘书',
-        description: '用说话就能管日程的 AI 秘书',
+        label: 'secretary',
+        description: 'secretaryTagline',
         href: 'https://curryxu.com/download',
       },
     ],
   },
-  { kind: 'link', label: '账号', href: 'https://curryxu.com/account' },
+  { kind: 'link', label: 'account', href: 'https://curryxu.com/account' },
 ]
