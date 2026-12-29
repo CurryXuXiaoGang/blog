@@ -192,8 +192,10 @@ Resources:
                   StringEquals:
                     iam:PassedToService: ecs-tasks.amazonaws.com
 
-              # CloudFormation 更新任务定义时代发的 4 个只读 IAM 调用
-              - Sid: ReadExecutionRole
+              # CloudFormation 发布任务定义时用本角色代发的 4 个只读 IAM 调用，执行角色和任务角色都要。
+              # 依据：AWS::ECS::TaskDefinition 资源结构里 create、update、delete 处理器都要 iam:GetRole；
+              # 同类带任务角色的发布流程里，这 4 个调用都发生在任务角色上。
+              - Sid: ReadTaskRoles
                 Effect: Allow
                 Action:
                   - iam:GetRole
@@ -202,6 +204,7 @@ Resources:
                   - iam:ListRolePolicies
                 Resource:
                   - !ImportValue curryxu-blog-base-ExecutionRoleArn
+                  - !ImportValue curryxu-blog-base-TaskRoleArn
 
               # 读取 VPC、子网、安全组供脚本查询（describe 只读）
               - Sid: ReadNetworkForStackUpdate

@@ -466,14 +466,13 @@ deploy/deploy.sh release
 顺序固定。前两步在合并**之前**由 owner 在自己的电脑上、用管理员凭证做，在本改动分支（`feature/add-image-upload`）的 worktree 根目录运行（配置文件在主检出里）：
 
 1. `DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra`：建图片桶、任务角色与输出。线上旧版本不受影响。
-2. `DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh ci-role`：允许 CI 角色把任务角色传给 ECS。必须在第 1 步之后（模板引用第 1 步的导出）。
+2. `DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh ci-role`：允许 CI 角色读取任务角色、并把它传给 ECS。必须在第 1 步之后（模板引用第 1 步的导出）。
 3. 合并 PR。发布流水线先迁移数据库，再让应用栈带上任务角色与 `MEDIA_BUCKET`。
 
 | 漏掉 | 结果 | 恢复 |
 |---|---|---|
 | 第 1 步 | 发布在构建镜像之前停下，报缺基础设施；线上不变 | 跑第 1、2 步，重跑工作流 |
 | 第 2 步 | 应用栈更新因无权传递任务角色而失败并回滚，线上仍是旧版本 | 跑第 2 步，重跑工作流 |
-| 两步都做了，但应用栈更新因读不了任务角色（`iam:GetRole` 等只读 IAM 调用被拒绝）而失败 | 应用栈回滚到旧版本。迁移已经执行过，只加了表，和旧版本兼容 | 经 owner 同意后，给 CI 角色补上对任务角色的这项只读权限（`deploy/cfn/ci.yaml` 的 `ReadExecutionRole`），重跑第 2 步，再重新发布 |
 
 从做完第 1 步起，不要再从不含本改动的旧分支运行 `infra` 或 `ci-role`：旧分支的 `ci-role` 会撤掉传递任务角色的权限；旧分支的 `infra` 会把图片桶和任务角色从 `base` 栈里去掉（任务角色被删除；图片桶设了保留，桶和图片还在，但脱离了栈，之后直接运行 `infra` 会因重名失败，要按下面「[删掉 base 栈后重建](#删掉-base-栈后重建)」的导入步骤接回来）。
 
@@ -765,7 +764,7 @@ CI 角色仅授予发布站点所需的最小权限，严格排除以下危险�
 - ECR 登录，推送与查询 `curryxu-blog-web`、`curryxu-blog-api` 两个仓库的镜像。
 - CloudFormation：对 `curryxu-blog-app`、`curryxu-blog-migrate` 两个栈执行变更集并打栈标签（`cloudformation:TagResource`，部署带 `Project` 标签）；查询这两个栈与 `curryxu-blog-base`；删除仅限迁移栈（首次创建失败后清理重建）。
 - ECS：任务定义注册、注销（`ecs:DeregisterTaskDefinition`）与打标签，`curryxu-blog-web` 服务更新与停止部署（`ecs:StopServiceDeployment`）；`ecs:RunTask` 只限任务定义族 `curryxu-blog-migrate` 且只在集群 `mysecretary`；查询该集群里的任务；只在 RunTask 时给任务打标签。没有 `ecs:StopTask`。
-- 只读 IAM（执行角色读取）、执行角色与任务角色 PassRole、EC2/ELB Describe*。
+- 只读 IAM（读取执行角色与任务角色）、执行角色与任务角色 PassRole、EC2/ELB Describe*。
 
 CI 角色不读共用栈，也不读日志内容。
 

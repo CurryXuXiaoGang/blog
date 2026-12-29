@@ -185,6 +185,8 @@
 - 预览里的图片打不开时先用同一地址问一次状态（走 `admin-api` 现有的 401 续期一次），能读到了才重新载入，每个地址只试一次；404 不续期。
 - 预览里的「复制」外观大小不变（与文章页一样），只用透明的伪元素把可点区域扩到 44×44 以上；直接放大按钮会让预览与发布后的代码块不一样高（现有用例「预览 / 与发布后一致」）。目录链接实际放大。
 
+**D37 CI 角色对任务角色的只读 IAM 调用** —— 实施中由协调者定（2026-12-29）：`ReadTaskRoles`（原 `ReadExecutionRole`）的 4 个只读动作（`iam:GetRole`、`iam:GetRolePolicy`、`iam:ListAttachedRolePolicies`、`iam:ListRolePolicies`）的资源是执行角色与任务角色。依据：`AWS::ECS::TaskDefinition` 资源结构里 create、update、delete 处理器都要 `iam:GetRole`；同类带任务角色的发布流程里，这 4 个调用都发生在任务角色上。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |

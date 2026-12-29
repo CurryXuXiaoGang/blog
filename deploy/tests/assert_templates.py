@@ -1225,7 +1225,7 @@ def test_ci_passrole_limited():
         'PassRole 条件 iam:PassedToService 应为 ecs-tasks.amazonaws.com，实际：{}'.format(passed_to)
 
 
-@register('（支撑）CI 角色 PassRole 恰为执行角色与任务角色，只读 IAM 调用仍只限执行角色')
+@register('（支撑）CI 角色 PassRole 恰为执行角色与任务角色，只读 IAM 调用也恰为这两个角色')
 def test_ci_passrole_includes_task_role():
     execution = {'Fn::ImportValue': 'curryxu-blog-base-ExecutionRoleArn'}
     task = {'Fn::ImportValue': 'curryxu-blog-base-TaskRoleArn'}
@@ -1234,8 +1234,11 @@ def test_ci_passrole_includes_task_role():
     assert found[0].get('Resource') == [execution, task], \
         'PassRole 资源应恰为两个角色，实际：{}'.format(found[0].get('Resource'))
     reads = _ci_statements_with('iam:GetRole')
-    assert len(reads) == 1 and reads[0].get('Resource') == [execution], \
-        '只读 IAM 调用应仍只限执行角色，实际：{}'.format(reads)
+    assert len(reads) == 1 and reads[0].get('Resource') == [execution, task], \
+        '只读 IAM 调用应恰为两个角色，实际：{}'.format(reads)
+    assert reads[0].get('Action') == ['iam:GetRole', 'iam:GetRolePolicy',
+                                      'iam:ListAttachedRolePolicies', 'iam:ListRolePolicies'], \
+        '只读 IAM 动作应恰为 4 个，实际：{}'.format(reads[0].get('Action'))
 
 
 @register('（支撑）CI 角色信任策略 sub 和 aud 正确')
