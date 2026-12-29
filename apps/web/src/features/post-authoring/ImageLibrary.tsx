@@ -144,13 +144,13 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
   )
 }
 
-/** The uploaded images, read by the browser. Nothing of them is in the page as served. */
 /** 数字前空一格，「不到 1 MB」这种以汉字开头的不空 */
 function usedText(bytes: number): string {
   const size = sizeText(bytes)
   return `已用${/^\d/.test(size) ? ' ' : ''}${size}`
 }
 
+/** The uploaded images, read by the browser. Nothing of them is in the page as served. */
 export default function ImageLibrary({ authUrl }: { authUrl: string }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [listing, setListing] = useState<Listing | null>(null)
