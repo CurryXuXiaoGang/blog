@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure, PostFields } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
+import { writeBackup } from './backup'
 import Editor from './Editor'
 import type { ProcessedImage } from './processImage'
 
@@ -91,6 +92,24 @@ async function open(over: Partial<AdminPost> = {}) {
   render(<Editor authUrl="https://curryxu.com" />)
   await pass()
   body().setSelectionRange(body().value.length, body().value.length)
+}
+
+/** 本机有一份没保存的备份：作者选恢复或丢弃之前，正文只读 */
+async function openReadOnly() {
+  writeBackup({
+    id: ID,
+    copy: 'other-page',
+    data: {
+      title: '示例',
+      summary: '一句话',
+      slug: 'my-post',
+      bodyMarkdown: '没保存的',
+      baseVersion: 1,
+      changedAt: '2026-12-27T13:59:00Z',
+    },
+  })
+  await open()
+  expect(body()).toHaveAttribute('readonly')
 }
 
 beforeEach(() => {
@@ -609,6 +628,21 @@ describe('拖到正文框外', () => {
 
     expect(screen.queryByText(HINT)).toBeNull()
     expect(body().value).toMatch(URL_OF)
+  })
+
+  it.each([
+    ['页面空白处', () => document.body],
+    ['正文框里', () => body()],
+  ])('正文只读时拖到%s：只是不打开文件，不提示', async (_, target) => {
+    // 同一篇在别处改过：正文只读，等作者选哪一份
+    await openReadOnly()
+
+    expect(fireEvent.dragOver(target(), { dataTransfer: files() })).toBe(false)
+    expect(fireEvent.drop(target(), { dataTransfer: files() })).toBe(false)
+    await pass()
+
+    expect(screen.queryByText(HINT)).toBeNull()
+    expect(processImage).not.toHaveBeenCalled()
   })
 
   it('拖文字不受影响', async () => {

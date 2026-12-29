@@ -194,6 +194,11 @@ export default function ImagePanel(props: Props) {
     setTooMany(queue.current?.add(files, place) === false)
   }, [])
 
+  const locked = useRef(readOnly)
+  useEffect(() => {
+    locked.current = readOnly
+  }, [readOnly])
+
   // 落在正文框外的文件：浏览器默认会打开它、离开这一页
   useEffect(() => {
     const outside = (event: DragEvent) =>
@@ -204,7 +209,8 @@ export default function ImagePanel(props: Props) {
     function drop(event: DragEvent) {
       if (!outside(event)) return
       event.preventDefault()
-      setMissed(true)
+      // 只读时拖进正文框也插不进去，不叫作者拖过去
+      if (!locked.current) setMissed(true)
     }
     window.addEventListener('dragover', over)
     window.addEventListener('drop', drop)
@@ -213,11 +219,6 @@ export default function ImagePanel(props: Props) {
       window.removeEventListener('drop', drop)
     }
   }, [inputRef])
-
-  const locked = useRef(readOnly)
-  useEffect(() => {
-    locked.current = readOnly
-  }, [readOnly])
 
   useEffect(() => {
     const input = inputRef.current
