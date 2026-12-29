@@ -172,8 +172,8 @@ test.describe('从列表找回本机内容', () => {
     await expect(status(page)).toContainText('已保存')
 
     await page.goto('/write')
-    await expect(page.getByRole('listitem')).toHaveCount(1)
-    await expect(page.getByRole('listitem')).toContainText('路上写的')
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('main').getByRole('listitem')).toContainText('路上写的')
     await expect(backups(page)).toHaveCount(0)
   })
 
