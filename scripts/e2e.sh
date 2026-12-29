@@ -17,6 +17,8 @@ COMPOSE_PROJECT="curryxu-e2e"
 export POSTGRES_PORT=5532
 export API_PORT=8100
 export WEB_PORT=3100
+export S3_PORT=9200
+. "${SCRIPT_DIR}/aws-local-env.sh"
 # Why: the suite never calls the real login service. Playwright starts a stand-in on this port
 # (apps/web/e2e/fake-auth/server.mjs), which the api container reaches on the host.
 export AUTH_SERVICE_URL=http://host.docker.internal:5175

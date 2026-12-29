@@ -16,6 +16,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 API_DIR="$REPO_ROOT/apps/api"
 WEB_DIR="$REPO_ROOT/apps/web"
 
+# The export imports the app, and with it boto3.
+. "$SCRIPT_DIR/aws-local-env.sh"
+
 echo "==> Exporting OpenAPI spec..."
 cd "$API_DIR"
 uv run python -m scripts.export_openapi

@@ -3,7 +3,7 @@
 ## 1. 部署与本地存储
 
 - [x] 1.1 在模板里加私有图片桶、任务角色与输出，应用栈接上角色与环境变量，CI 角色可传递它，发布与回滚脚本传这两个值，README 写明 infra、ci-role、合并的顺序（Req: 删除基础设施时保留图片；Verify: `make deploy-check` 通过）
-- [ ] 1.2 加存储适配器与配置，本地与 e2e 用 moto，改 arch.md §2 一行（Req: 上传可安全重试；Verify: 适配器单元测试，`make dev` 能上传）
+- [x] 1.2 加存储适配器与配置，本地与 e2e 用 moto，改 arch.md §2 一行（Req: 上传可安全重试；Verify: 适配器单元测试，`make dev` 能上传）
 
 ## 2. 上传
 

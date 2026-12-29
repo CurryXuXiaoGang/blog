@@ -231,3 +231,25 @@ def test_登录凭据与账号编号不外泄__配置不显示账号编号(monke
     assert settings.author_account_id.get_secret_value() == "90909"
     assert "90909" not in repr(settings)
     assert "90909" not in str(settings.model_dump())
+
+
+def test_存储配置__缺省没有桶与端点(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("MEDIA_BUCKET", "S3_ENDPOINT_URL", "AWS_REGION"):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings(database_url=_DATABASE_URL)
+
+    assert (settings.media_bucket, settings.s3_endpoint_url) == (None, None)
+    assert settings.aws_region == "ap-southeast-1"
+
+
+def test_存储配置__从环境读取且空串视为未配置(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MEDIA_BUCKET", "")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "")
+    empty = Settings(database_url=_DATABASE_URL)
+    assert (empty.media_bucket, empty.s3_endpoint_url) == (None, None)
+
+    monkeypatch.setenv("MEDIA_BUCKET", "some-bucket")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "http://s3.invalid")
+    given = Settings(database_url=_DATABASE_URL)
+    assert (given.media_bucket, given.s3_endpoint_url) == ("some-bucket", "http://s3.invalid")

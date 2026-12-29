@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Why: starts the full local dev stack – postgres (compose), then api (uvicorn
+# Why: starts the full local dev stack – postgres and s3 (compose), then api (uvicorn
 # hot-reload) and web (next dev) in separate process groups – and cleans them
-# up on INT/TERM/EXIT, leaving postgres running for the next dev session.
+# up on INT/TERM/EXIT, leaving postgres and s3 running for the next dev session.
 #
 # bash 3.2 compatible (macOS system bash); no associative arrays, no wait -n,
 # no ${var,,}, no mapfile.
@@ -16,6 +16,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 : "${POSTGRES_PORT:=5432}"
 : "${API_PORT:=8000}"
 : "${WEB_PORT:=3000}"
+: "${S3_PORT:=9100}"
 : "${DATABASE_URL:=postgresql+psycopg://curryxu:curryxu@localhost:${POSTGRES_PORT}/curryxu}"
 
 # next dev forwards /api requests here (next.config.ts).
@@ -23,11 +24,17 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 export APP_ENV POSTGRES_PORT API_PORT WEB_PORT DATABASE_URL API_INTERNAL_URL
 
+# Images go to the local S3 stand-in, never to AWS. The endpoint is not inherited from the shell.
+. "$SCRIPT_DIR/aws-local-env.sh"
+: "${MEDIA_BUCKET:=curryxu-media-local}"
+S3_ENDPOINT_URL="http://127.0.0.1:${S3_PORT}"
+export S3_PORT MEDIA_BUCKET S3_ENDPOINT_URL
+
 # ---------------------------------------------------------------------------
-# 1. Start postgres via docker compose (honours $POSTGRES_PORT).
+# 1. Start postgres and s3 via docker compose (honours $POSTGRES_PORT, $S3_PORT).
 # ---------------------------------------------------------------------------
 cd "$REPO_ROOT"
-docker compose up -d --wait postgres
+docker compose up -d --wait postgres s3
 
 # ---------------------------------------------------------------------------
 # 2. Run database migrations.
@@ -52,7 +59,7 @@ pnpm --dir apps/web exec next dev --port "$WEB_PORT" &
 WEB_PID=$!
 
 # ---------------------------------------------------------------------------
-# 4. Cleanup: kill both process groups, leave postgres running.
+# 4. Cleanup: kill both process groups, leave postgres and s3 running.
 # ---------------------------------------------------------------------------
 _cleaned=false
 
@@ -65,7 +72,7 @@ _cleanup() {
     kill -TERM -"${WEB_PID}" 2>/dev/null || true
     wait "${API_PID}" 2>/dev/null || true
     wait "${WEB_PID}" 2>/dev/null || true
-    echo "==> dev.sh: postgres is still running (docker compose down to stop it)." >&2
+    echo "==> dev.sh: postgres and s3 are still running (docker compose down to stop it)." >&2
 }
 
 # EXIT trap covers all exit paths.  INT/TERM set the exit code and call exit

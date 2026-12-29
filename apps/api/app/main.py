@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -14,7 +15,10 @@ from app.core.db.session import create_session_factory, dispose_session_factory
 from app.core.logging import setup_logging
 from app.core.openapi import install_custom_openapi, operation_id
 from app.core.problem import install_error_handlers
+from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -31,6 +35,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         factory = create_session_factory(_settings)
         app.state.session_factory = factory
         try:
+            # a local stand-in starts empty; production's bucket comes from CloudFormation
+            if not _settings.is_production and _settings.s3_endpoint_url:
+                try:
+                    await app.state.storage.ensure_bucket()
+                except StorageUnavailable:
+                    logger.warning("the local image bucket could not be created")
             async with httpx.AsyncClient() as http:
                 app.state.token_verifier = TokenVerifier(_settings.auth_service_url, http)
                 yield
@@ -43,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan, generate_unique_id_function=operation_id, redirect_slashes=False
     )
     app.state.settings = _settings
+    app.state.storage = storage_from_settings(_settings)
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)
