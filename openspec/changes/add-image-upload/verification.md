@@ -2,6 +2,13 @@
 
 ## 实现证据
 
+### Task 1：部署模板与脚本
+
+- RED（只改测试时）：`assert_templates.py` 46 项通过、7 项失败；`bash deploy/tests/run.sh` 113 通过、16 失败。
+- GREEN：`make deploy-check` 退出码 0；`run.sh` 129 通过、0 失败；cfn-lint、shellcheck 通过。actionlint 本机未安装，按脚本原逻辑跳过。
+- 改前就成立的「只读 IAM 调用只限执行角色」：临时把任务角色加进 `ReadExecutionRole` 后该用例失败，已还原。
+- 删 `base` 栈后导入图片桶的步骤没有在 AWS 上演练。
+
 ### Task 2：存储适配器与本地 S3（2026-12-29）
 
 - 后端镜像大小（`docker image ls curryxu-api:local`，DISK USAGE / CONTENT SIZE）：加 boto3 前 370MB；`make build` 后 426MB / 97.1MB，增加 56MB。
@@ -76,7 +83,7 @@
 ### Task 10：「图片」页与整体验收（2026-12-29）
 
 - 先失败：`npx vitest run ImageLibrary PostTable admin-api next-config`，4 个文件失败（`ImageLibrary` 模块不存在；删除与恢复接口、`/write/images` 的 frame-ancestors、写作页入口共 4 条用例不通过）；实现后通过。
-- e2e 尺寸检查能否失败：临时把「图片」页按钮改成 400×20，`make e2e E2E_ARGS="e2e/write-image-library.spec.ts"` 中 320px 用例失败（页面宽 446 > 320，按钮小于 44×44）；还原后通过。无障碍检查没有单独做过改坏验证。
+- e2e 尺寸检查能否失败：临时把「图片」页按钮改成 400×20，`make e2e E2E_ARGS="e2e/write-image-library.spec.ts"` 中 320px 用例失败（页面宽 446 > 320，按钮小于 44×44）；还原后通过。无障碍检查当时没有单独做过改坏验证（后来做了，见「D35 补丁」一节）。
 - `make check`：退出码 0；后端 pytest 587 passed；前端 vitest 48 个文件、1001 passed；`deploy-check` 与网站镜像检查通过。
 - `make e2e`：退出码 0；320 passed、10 skipped（18.4 分钟，运行时本机负载很高，1 分钟负载曾到 74）；含 `write-image-library.spec.ts` 3 条。
 - 评审修复第 1 轮（确认框先重读列表、已删除卡片补描述与尺寸大小）：改实现前 `npx vitest run ImageLibrary` 8 条失败、16 条通过；改后 `ImageLibrary`、`ConfirmDialog`、`PostTable` 60 passed，eslint、tsc、prettier 通过；`make e2e E2E_ARGS="e2e/write-image-library.spec.ts"` 3 passed。本轮之后没有重跑全量 `make check` 与 `make e2e`。
