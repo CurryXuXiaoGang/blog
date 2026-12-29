@@ -140,7 +140,7 @@ owner 2026-12-29（e2618）：
 ### 中文
 
 **（二）表格和「退出登录时……」一段之后，新增一段：**
-博客另有一个与登录无关的 Cookie blog_lang，只发给 blog.curryxu.com，用来记住博客用中文还是英文显示，网页脚本可以读取它。里面是 zh 或 en：您没登录时在博客点选的语言；或者您账号里选的语言（带 account 标记）；或者您登录时在博客点选、但还没能存进账号的语言（带 unsaved 标记，并记下当时账号里的语言）。它在浏览器里最长保存 400 天，每次打开博客重新计算。博客页面发现您已退出登录时，会删除带标记的内容；发现您已登录但账号里没有选过语言时，会删除账号留下的内容。您也可以在浏览器里清除它。
+博客另有一个与登录无关的 Cookie blog_lang，只发给 blog.curryxu.com，用来记住博客用中文还是英文显示，网页脚本可以读取它。里面是 zh 或 en：您在博客点选的语言（不带标记）；或者您账号里选的语言（带 account 标记）；或者您登录时在博客点选、但还没能存进账号的语言（带 unsaved 标记，并记下当时账号里的语言）。它在浏览器里最长保存 400 天，每次打开博客重新计算。博客页面发现您已退出登录时，会删除带标记的内容；发现您已登录但账号里没有选过语言时，会删除账号留下的内容。您也可以在浏览器里清除它。
 
 **（二）`cx_refresh` 一行「发给谁」改为：** 只发给 curryxu.com 的登录接口（三个站的网页向这个接口续期或退出时，以及博客页面询问您是否已登录、保存界面语言时，也会带上）
 
@@ -156,7 +156,7 @@ owner 2026-12-29（e2618）：
 ### English
 
 **(2) Add a paragraph after the cookie table and "Both cookies are cleared when you log out...":**
-The blog also has a cookie that is not used for logging in, blog_lang. It is sent only to blog.curryxu.com, remembers whether the blog is shown in Chinese or English, and can be read by page scripts. It contains zh or en: the language you picked on the blog while not logged in; or the language chosen in your account (marked "account"); or a language you picked on the blog while logged in that could not yet be saved to your account (marked "unsaved", together with the language your account had then). It is kept in the browser for up to 400 days, counted again each time you open the blog. When a blog page finds that you have logged out, it deletes marked content; when it finds that you are logged in but your account has no chosen language, it deletes what an account left behind. You can also clear it in your browser.
+The blog also has a cookie that is not used for logging in, blog_lang. It is sent only to blog.curryxu.com, remembers whether the blog is shown in Chinese or English, and can be read by page scripts. It contains zh or en: the language you picked on the blog (unmarked); or the language chosen in your account (marked "account"); or a language you picked on the blog while logged in that could not yet be saved to your account (marked "unsaved", together with the language your account had then). It is kept in the browser for up to 400 days, counted again each time you open the blog. When a blog page finds that you have logged out, it deletes marked content; when it finds that you are logged in but your account has no chosen language, it deletes what an account left behind. You can also clear it in your browser.
 
 **(2) `cx_refresh`, "Sent to" becomes:** Only the login endpoints on curryxu.com (it is also sent when a page on any of the three sites renews or ends your session there, and when a blog page asks whether you are logged in or saves your interface language)
 
