@@ -113,7 +113,12 @@ async function saveLanguage(request, reply) {
   if (account.terms || session === 'stale') return reply(403, {}, cors)
   let body = ''
   for await (const chunk of request) body += chunk
-  const { language } = JSON.parse(body)
+  let language
+  try {
+    ;({ language } = JSON.parse(body))
+  } catch {
+    return reply(400, {}, cors)
+  }
   account.language = language
   return reply(200, { language }, cors)
 }

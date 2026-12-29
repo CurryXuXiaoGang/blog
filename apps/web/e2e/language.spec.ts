@@ -6,7 +6,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { get } from 'node:http'
 import { join } from 'node:path'
-import { signIn } from './auth'
+import { resetFakeAuth, signIn } from './auth'
 import { clearPosts, seedPosts, type SeedPost } from './seed'
 import { expectNoOverlap, expectTapTarget } from './tap'
 
@@ -43,7 +43,9 @@ const read = (baseURL: string, path: string, headers: Record<string, string> = {
     }).on('error', reject)
   })
 
-test.beforeEach(() => {
+test.beforeEach(async () => {
+  // A signed-in click is saved to the fake account, which would carry into the next test.
+  await resetFakeAuth()
   clearPosts()
   seedPosts([
     {
@@ -54,7 +56,10 @@ test.beforeEach(() => {
     },
   ])
 })
-test.afterEach(() => clearPosts())
+test.afterEach(async () => {
+  clearPosts()
+  await resetFakeAuth()
+})
 
 test('语言按钮 / 切到英文再切回', async ({ page }) => {
   await page.goto('/posts/long/')

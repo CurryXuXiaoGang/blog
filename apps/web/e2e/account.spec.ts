@@ -1,0 +1,340 @@
+/**
+ * e2e tests for the account's language (site-language): applied once the login service answers,
+ * forgotten on sign-out, and saved when a signed-in reader clicks the language button.
+ */
+import { test, expect, type BrowserContext, type Page } from '@playwright/test'
+import { resetFakeAuth, setAccount, signedInCount, signIn } from './auth'
+import { clearPosts, seedPosts } from './seed'
+
+// The stand-in for the login service.
+const AUTH = 'http://localhost:5175'
+
+test.beforeEach(async () => {
+  await resetFakeAuth()
+  clearPosts()
+  seedPosts([{ slug: 'a', title: '账号样例', publishedAt: '2026-01-01T00:00:00Z' }])
+})
+test.afterEach(async () => {
+  clearPosts()
+  await resetFakeAuth()
+})
+
+const languageButton = (page: Page, name: 'English' | '中文') =>
+  page.getByRole('banner').getByRole('button', { name, exact: true })
+
+async function expectLanguage(page: Page, lang: 'zh' | 'en'): Promise<void> {
+  const heading = lang === 'en' ? 'Latest posts' : '最新文章'
+  await expect(page.getByRole('heading', { level: 2, name: heading })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang', lang === 'en' ? 'en' : 'zh-CN')
+}
+
+/** The value of blog_lang; undefined when there is no record. */
+const record = async (context: BrowserContext) =>
+  (await context.cookies()).find((cookie) => cookie.name === 'blog_lang')?.value
+
+const putRecord = (context: BrowserContext, value: string) =>
+  context.addCookies([{ name: 'blog_lang', value, url: 'http://localhost:3100' }])
+
+/** What the account holds, as the login service tells the signed-in browser. */
+async function accountLanguage(context: BrowserContext): Promise<unknown> {
+  const response = await context.request.get(`${AUTH}/api/auth/signed-in`)
+  return ((await response.json()) as { language: unknown }).language
+}
+
+/** Loads the page, waits for the login service's answer and returns what the server sent. */
+async function open(page: Page, path = '/'): Promise<string> {
+  const response = await page.goto(path)
+  // Read at once: the body is gone if the page leaves, and a test should fail on what it asserts.
+  const html = await response!.text()
+  await page.waitForLoadState('networkidle')
+  return html
+}
+
+/** The addresses of the language requests the page sends. */
+function languageRequests(page: Page): string[] {
+  const sent: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/auth/language') sent.push(request.method())
+  })
+  return sent
+}
+
+/** Clicks a language button and waits for the login service's answer to the save. */
+async function clickAndSave(page: Page, name: 'English' | '中文'): Promise<number> {
+  const answered = page.waitForResponse(
+    (response) =>
+      response.url() === `${AUTH}/api/auth/language` && response.request().method() === 'POST',
+  )
+  await languageButton(page, name).click()
+  return (await answered).status()
+}
+
+/** A failed save shows the reader nothing. */
+function prompts(page: Page): string[] {
+  const shown: string[] = []
+  page.on('pageerror', (error) => shown.push(error.message))
+  page.on('dialog', (dialog) => {
+    shown.push(dialog.message())
+    void dialog.dismiss()
+  })
+  return shown
+}
+
+async function expectNoAlert(page: Page): Promise<void> {
+  await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+test('账号语言的应用 / 第一次换一次，站内换页沿用', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ language: 'en' })
+  const documents: string[] = []
+  page.on('request', (request) => {
+    if (request.resourceType() === 'document') documents.push(request.url())
+  })
+
+  const sent = await open(page)
+  expect(sent).toContain('最新文章')
+  await expectLanguage(page, 'en')
+  await expect(page).toHaveTitle('Blog · curryxu')
+  expect(await record(context)).toBe('en.account')
+
+  // The first switch: no second request for the page.
+  expect(documents).toHaveLength(1)
+  expect(await signedInCount()).toBe(1)
+
+  // The article link loads a whole page, which the server now draws in English and which asks
+  // once more; the way back through the header stays in that page and does not ask.
+  const article = page.waitForResponse((response) => response.url().endsWith('/posts/a/'))
+  await page.getByRole('link', { name: '账号样例' }).click()
+  expect(await (await article).text()).toContain('<html lang="en"')
+  await page.waitForLoadState('networkidle')
+  await page.getByRole('banner').getByRole('link', { name: 'Blog', exact: true }).click()
+  await expect(page).toHaveURL('/')
+  await expectLanguage(page, 'en')
+  await page.waitForLoadState('networkidle')
+  await expect(page).toHaveTitle('Blog · curryxu')
+  expect(documents).toHaveLength(2)
+  expect(await signedInCount()).toBe(2)
+})
+
+test('账号语言的应用 / 账号里后来改过，第二次直接是英文', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await putRecord(context, 'zh.account')
+  await setAccount({ language: 'en' })
+
+  expect(await open(page)).toContain('最新文章')
+  await expectLanguage(page, 'en')
+
+  const second = await open(page)
+  expect(second).toContain('Latest posts')
+  expect(second).not.toContain('最新文章')
+  await expectLanguage(page, 'en')
+})
+
+test('账号语言的应用 / 账号语言盖过浏览器里点的', async ({ page, context }) => {
+  await open(page)
+  await languageButton(page, 'English').click()
+  await languageButton(page, '中文').click()
+  expect(await record(context)).toBe('zh')
+
+  await signIn(context, 'author')
+  await setAccount({ language: 'en' })
+  await open(page)
+
+  await expectLanguage(page, 'en')
+  expect(await record(context)).toBe('en.account')
+})
+
+test('账号语言的应用 / 账号没选过语言', async ({ page, context }) => {
+  await putRecord(context, 'en')
+  await signIn(context, 'author')
+  const sent = languageRequests(page)
+
+  await open(page)
+
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Account' })).toBeVisible()
+  await expectLanguage(page, 'en')
+  expect(await record(context)).toBe('en')
+  expect(sent).toEqual([])
+})
+
+test('账号语言的应用 / 答复到达前点了按钮', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ language: 'zh', delay: 1000 })
+  let answered = false
+  page.on('response', (response) => {
+    if (response.url() === `${AUTH}/api/auth/signed-in`) answered = true
+  })
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url() === `${AUTH}/api/auth/language` && response.request().method() === 'POST',
+  )
+
+  await page.goto('/')
+  await languageButton(page, 'English').click()
+  expect(answered, '点击要在答复之前').toBe(false)
+  expect((await saved).status()).toBe(200)
+
+  await expectLanguage(page, 'en')
+  await expect.poll(() => record(context)).toBe('en.account')
+  await setAccount({ delay: 0 })
+  expect(await accountLanguage(context)).toBe('en')
+})
+
+test('账号语言的应用 / 问不到时不动语言', async ({ page, context }) => {
+  await putRecord(context, 'en.account')
+  await signIn(context, 'author', { session: 'down' })
+  const answered = page.waitForResponse(`${AUTH}/api/auth/signed-in`)
+
+  await open(page)
+
+  expect((await answered).status()).toBe(503)
+  await expectLanguage(page, 'en')
+  expect(await record(context)).toBe('en.account')
+})
+
+test('点过的语言记到账号 / 换设备跟着走', async ({ page, context, browser, baseURL }) => {
+  await signIn(context, 'author')
+  await open(page)
+  expect(await clickAndSave(page, 'English')).toBe(200)
+  await expect.poll(() => record(context)).toBe('en.account')
+
+  const device = await browser.newContext({ baseURL, locale: 'zh-CN' })
+  try {
+    await signIn(device, 'author')
+    const second = await device.newPage()
+    expect(await open(second)).toContain('最新文章')
+    await expectLanguage(second, 'en')
+  } finally {
+    await device.close()
+  }
+})
+
+test('点过的语言记到账号 / 没登录不发请求', async ({ page, context }) => {
+  const sent = languageRequests(page)
+  await open(page)
+
+  await languageButton(page, 'English').click()
+  await expectLanguage(page, 'en')
+  await page.waitForLoadState('networkidle')
+  // Why a pause: nothing on screen would show a request that should not be there.
+  await page.waitForTimeout(500)
+
+  expect(sent).toEqual([])
+  expect(await record(context)).toBe('en')
+})
+
+test('点过的语言记到账号 / 续期换不出可用凭证时只换本页', async ({ page, context }) => {
+  await signIn(context, 'author', { session: 'stale' })
+  await setAccount({ language: 'zh' })
+  const shown = prompts(page)
+  const sent = languageRequests(page)
+  await open(page)
+
+  expect(await clickAndSave(page, 'English')).toBe(403)
+  await page.waitForLoadState('networkidle')
+
+  await expectLanguage(page, 'en')
+  await expectNoAlert(page)
+  expect(shown).toEqual([])
+  expect(sent.filter((method) => method === 'POST')).toHaveLength(1)
+  expect(await record(context)).toBe('en.unsaved')
+  expect(await accountLanguage(context)).toBe('zh')
+})
+
+test('点过的语言记到账号 / 会话已失效', async ({ page, context }) => {
+  await signIn(context, 'author')
+  const shown = prompts(page)
+  await open(page)
+  // The session ends elsewhere, after this page has heard that the reader is signed in.
+  await signIn(context, 'author', { session: 'ended', access: 'none' })
+
+  expect(await clickAndSave(page, 'English')).toBe(401)
+  await page.waitForLoadState('networkidle')
+  await expectLanguage(page, 'en')
+  await expectNoAlert(page)
+  expect(shown).toEqual([])
+
+  await open(page)
+  await expectLanguage(page, 'zh')
+  expect(await record(context)).toBeUndefined()
+})
+
+test('点过的语言记到账号 / 要重新同意协议', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ language: 'zh', terms: true })
+  const shown = prompts(page)
+  await open(page)
+
+  expect(await clickAndSave(page, 'English')).toBe(403)
+  await expectNoAlert(page)
+  expect(await record(context)).toBe('en.unsaved')
+
+  await open(page)
+  await expectLanguage(page, 'en')
+  await open(page, '/posts/a/')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(languageButton(page, '中文')).toBeVisible()
+  expect(await record(context)).toBe('en.unsaved')
+  expect(shown).toEqual([])
+
+  await setAccount({ terms: false })
+  expect(await clickAndSave(page, '中文')).toBe(200)
+  expect(await clickAndSave(page, 'English')).toBe(200)
+  await expect.poll(() => record(context)).toBe('en.account')
+  expect(await accountLanguage(context)).toBe('en')
+})
+
+test('退出登录后忘掉账号语言 / 退出后下一个人', async ({ page, context }) => {
+  await putRecord(context, 'en.account')
+
+  expect(await open(page)).toContain('Latest posts')
+  await expectLanguage(page, 'zh')
+  expect(await record(context)).toBeUndefined()
+
+  expect(await open(page)).toContain('最新文章')
+  await expectLanguage(page, 'zh')
+})
+
+test('退出登录后忘掉账号语言 / 从后退缓存回来', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ language: 'en' })
+  await open(page)
+  await expectLanguage(page, 'en')
+
+  await context.clearCookies({ name: /^cx_/ })
+  // Playwright's Chromium keeps no back-forward cache, so the page is told it was restored.
+  await page.evaluate(() => {
+    for (const type of ['pagehide', 'pageshow']) {
+      window.dispatchEvent(new PageTransitionEvent(type, { persisted: true }))
+    }
+  })
+
+  await expectLanguage(page, 'zh')
+  expect(await record(context)).toBeUndefined()
+})
+
+test('退出登录后忘掉账号语言 / 自己点的记录保留', async ({ page, context }) => {
+  await putRecord(context, 'en')
+
+  await open(page)
+
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await expectLanguage(page, 'en')
+  expect(await record(context)).toBe('en')
+})
+
+test('账号语言的应用 / 写作页全中文，点「博客」后是账号语言', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ language: 'en' })
+
+  await open(page, '/write')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+  await expect(page.getByRole('main').getByRole('link', { name: '写新文章' })).toBeVisible()
+  await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText(['用户协议', '隐私政策'])
+
+  await page.getByRole('navigation').getByRole('link', { name: '博客', exact: true }).click()
+  await expect(page).toHaveURL('/')
+  await expectLanguage(page, 'en')
+})
