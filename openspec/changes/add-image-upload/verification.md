@@ -24,3 +24,4 @@
 - e2e 尺寸检查能否失败：临时把「图片」页按钮改成 400×20，`make e2e E2E_ARGS="e2e/write-image-library.spec.ts"` 中 320px 用例失败（页面宽 446 > 320，按钮小于 44×44）；还原后通过。无障碍检查没有单独做过改坏验证。
 - `make check`：退出码 0；后端 pytest 587 passed；前端 vitest 48 个文件、1001 passed；`deploy-check` 与网站镜像检查通过。
 - `make e2e`：退出码 0；320 passed、10 skipped（18.4 分钟，运行时本机负载很高，1 分钟负载曾到 74）；含 `write-image-library.spec.ts` 3 条。
+- 评审修复第 1 轮（确认框先重读列表、已删除卡片补描述与尺寸大小）：改实现前 `npx vitest run ImageLibrary` 8 条失败、16 条通过；改后 `ImageLibrary`、`ConfirmDialog`、`PostTable` 60 passed，eslint、tsc、prettier 通过；`make e2e E2E_ARGS="e2e/write-image-library.spec.ts"` 3 passed。本轮之后没有重跑全量 `make check` 与 `make e2e`。

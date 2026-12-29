@@ -105,13 +105,18 @@ describe('图片页', () => {
     ])
   })
 
-  it('图片页 / 已删除的图片给出找不回的日期与「恢复」，不取缩略图', async () => {
-    images.mockResolvedValue(found([image(1, { deletedAt: '2026-12-27T02:00:00Z' })]))
+  it('图片页 / 已删除的图片给出描述、尺寸、大小、找不回的日期与「恢复」，不取缩略图', async () => {
+    // 17:00Z is already the next day in Shanghai
+    const deletedAt = '2026-12-27T17:00:00Z'
+    images.mockResolvedValue(found([image(1, { deletedAt }), image(2, { deletedAt, alt: '' })]))
 
     const view = await show()
 
-    const [card] = cards()
-    expect(card).toHaveTextContent('已删除2026-12-27 删除，2027-01-26 以后找不回')
+    const [card, bare] = cards()
+    expect(card).toHaveTextContent(
+      '已删除示例图 11600×1200 · 320 KB2026-12-28 删除，2027-01-27 以后找不回',
+    )
+    expect(bare).toHaveTextContent('已删除没有描述1600×1200 · 320 KB')
     expect(within(card!).getByRole('button', { name: '恢复' })).toBeInTheDocument()
     expect(within(card!).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
     expect(view.container.querySelector('img')).toBeNull()
@@ -218,7 +223,8 @@ describe('删除与恢复', () => {
   })
 
   it('确认删除后重新读列表，键盘落回标题', async () => {
-    images.mockResolvedValueOnce(found([used]))
+    // on opening the page, and again on 「删除」
+    images.mockResolvedValueOnce(found([used])).mockResolvedValueOnce(found([used]))
     images.mockResolvedValue(found([image(1, { deletedAt: '2026-12-29T02:00:00Z' })]))
     removeImage.mockResolvedValue(ok)
     await show()
@@ -295,5 +301,80 @@ describe('删除与恢复', () => {
 
     expect(within(cards()[0]!).getByRole('alert')).toHaveTextContent(message)
     expect(within(cards()[0]!).getByRole('button', { name: '恢复' })).toBeEnabled()
+  })
+
+  it('点「删除」时重新读列表：期间发布的文章也列出来', async () => {
+    images.mockResolvedValueOnce(found([image(1)]))
+    images.mockResolvedValue(found([image(1, { posts: [use(1, '刚发布的', true)] })]))
+    await show()
+
+    await press('删除')
+
+    expect(dialog()).toHaveTextContent('刚发布的（已发布，读者马上看不到这张图）')
+  })
+
+  it('重新读列表时按钮点不了；读完焦点回到「删除」再开确认框', async () => {
+    images.mockResolvedValueOnce(found([image(1), image(2)]))
+    let arrive!: (value: unknown) => void
+    images.mockReturnValue(new Promise((resolve) => (arrive = resolve)))
+    await show()
+    const [button, other] = screen.getAllByRole('button', { name: '删除' })
+    button!.focus()
+
+    await press('删除', cards()[0]!)
+
+    expect(button).toBeDisabled()
+    expect(other).toBeDisabled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // a browser takes the focus off a button that is disabled
+    button!.blur()
+    await act(async () => arrive(found([image(1), image(2)])))
+
+    expect(button).toHaveFocus()
+    expect(dialog()).toBeInTheDocument()
+    expect(within(cards()[1]!).getByRole('button', { name: '删除' })).toBeEnabled()
+  })
+
+  it.each([
+    [{ kind: 'network' }, () => screen.getByRole('alert'), '没删成，请稍后再试'],
+    [{ kind: 'login_required' }, () => screen.getByRole('link', { name: '去登录' }), '去登录'],
+  ] as const)('重新读列表失败：%o，不给确认框', async (failure, shown, text) => {
+    images.mockResolvedValueOnce(found([image(1)]))
+    images.mockResolvedValue(failed(failure))
+    await show()
+
+    await press('删除')
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(shown()).toHaveTextContent(text)
+    expect(cards()).toHaveLength(1)
+    expect(removeImage).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['已经删掉', [image(1, { deletedAt: '2026-12-29T02:00:00Z' })], '已删除'],
+    ['不在了', [image(2)], '示例图 2'],
+  ])('重新读到这张图%s：只显示新列表', async (_, items, text) => {
+    images.mockResolvedValueOnce(found([image(1)]))
+    images.mockResolvedValue(found(items))
+    await show()
+
+    await press('删除')
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(cards()[0]).toHaveTextContent(text)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('页面被后退键带回来时，开着的确认框收起', async () => {
+    images.mockResolvedValue(found([image(1)]))
+    await show()
+    await press('删除')
+
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    })
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

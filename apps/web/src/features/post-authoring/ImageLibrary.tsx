@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Pagination } from '@/features/post-listing'
 import { createAdminApi, type AdminApi, type AdminFailure, type AdminResult } from '@/lib/admin-api'
 import type { AdminMediaItem, AdminMediaPage } from '@/lib/api-client'
@@ -60,7 +61,7 @@ type CardProps = {
   /** Why the last delete or restore of this image did not go through. */
   failure: AdminFailure | null
   busy: boolean
-  onDelete(): void
+  onDelete(button: HTMLButtonElement): void
   onRestore(): void
   onRetry(): void
 }
@@ -68,6 +69,8 @@ type CardProps = {
 function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: CardProps) {
   const { id, alt, deletedAt, width, height } = image
   const titleId = `image-${id}`
+  const described = alt || '没有描述'
+  const measures = `${width}×${height} · ${fileSize(image.sizeBytes)}`
   return (
     <li className={`${styles.card} ${styles.upload}`}>
       <div className={styles.imageHead}>
@@ -85,17 +88,21 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
         )}
         <div>
           <p id={titleId} className={styles.noticeTitle}>
-            {deletedAt ? '已删除' : alt || '没有描述'}
+            {deletedAt ? '已删除' : described}
           </p>
           {deletedAt ? (
-            <p className={styles.hint}>
-              {formatDate(deletedAt)} 删除，
-              {formatDate(new Date(Date.parse(deletedAt) + RECOVERY_MS).toISOString())} 以后找不回
-            </p>
+            <>
+              <p className={styles.hint}>{described}</p>
+              <p className={styles.hint}>{measures}</p>
+              <p className={styles.hint}>
+                {formatDate(deletedAt)} 删除，
+                {formatDate(new Date(Date.parse(deletedAt) + RECOVERY_MS).toISOString())} 以后找不回
+              </p>
+            </>
           ) : (
             <>
               <p className={styles.hint}>
-                {formatDate(image.createdAt)} 上传 · {width}×{height} · {fileSize(image.sizeBytes)}
+                {formatDate(image.createdAt)} 上传 · {measures}
               </p>
               <p className={styles.hint}>{usedIn(image.posts)}</p>
             </>
@@ -115,8 +122,10 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
         </p>
       )}
       <div className={`${styles.choices} ${styles.imageActions}`}>
+        {/* Keyed apart: the focus must not pass from one action to its opposite. */}
         {deletedAt ? (
           <button
+            key="restore"
             type="button"
             className={styles.button}
             aria-describedby={titleId}
@@ -127,11 +136,12 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
           </button>
         ) : (
           <button
+            key="delete"
             type="button"
             className={`${styles.button} ${styles.danger}`}
             aria-describedby={titleId}
             disabled={busy}
-            onClick={onDelete}
+            onClick={(event) => onDelete(event.currentTarget)}
           >
             删除
           </button>
@@ -161,6 +171,7 @@ export default function ImageLibrary({ authUrl }: { authUrl: string }) {
 
   const reload = useCallback(() => {
     setListing(null)
+    setAsking(null)
     setRefused(null)
     setSlow(false)
     void read()
@@ -189,6 +200,29 @@ export default function ImageLibrary({ authUrl }: { authUrl: string }) {
   function retry() {
     heading.focus()
     reload()
+  }
+
+  /** Asks only about what is true now: a post may have been published since the page was read. */
+  async function ask(id: string, button: HTMLButtonElement) {
+    setWorking(id)
+    setRefused(null)
+    const turn = ++latest.current
+    const answer = await readImages(api)
+    // The page was read again meanwhile: nothing to ask about.
+    if (turn !== latest.current) return setWorking(null)
+    if (!answer.result.ok) {
+      setRefused({ id, failure: answer.result.failure })
+      return setWorking(null)
+    }
+    const image = answer.result.data.items.find((each) => each.id === id)
+    // Enabled again before the dialog opens, which gives the focus back to it on closing.
+    flushSync(() => {
+      setListing(answer)
+      setWorking(null)
+    })
+    if (!image || image.deletedAt) return heading.rescue()
+    button.focus()
+    setAsking(image)
   }
 
   async function change(id: string, send: () => Promise<AdminResult<unknown>>) {
@@ -256,7 +290,7 @@ export default function ImageLibrary({ authUrl }: { authUrl: string }) {
                 authUrl={authUrl}
                 failure={refused?.id === image.id ? refused.failure : null}
                 busy={working !== null}
-                onDelete={() => setAsking(image)}
+                onDelete={(button) => void ask(image.id, button)}
                 onRestore={() => void change(image.id, () => api.restoreImage(image.id))}
                 onRetry={retry}
               />

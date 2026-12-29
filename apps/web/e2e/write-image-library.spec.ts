@@ -115,6 +115,7 @@ test('删除在用的图片后读者看不到，恢复后又能看到', async ({
   await expect(page.getByRole('dialog')).toContainText('甲（已发布，读者马上看不到这张图）')
   await page.getByRole('button', { name: '先不删' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '删除', exact: true })).toBeFocused()
   expect(await asReader()).toBe(200)
 
   await page.getByRole('button', { name: '删除', exact: true }).click()
