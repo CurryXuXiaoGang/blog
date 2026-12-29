@@ -3,6 +3,31 @@ export type Lang = 'zh' | 'en'
 
 export const LANG_COOKIE = 'blog_lang'
 
+/** What the login service says about the reader. */
+export type Account = { signedIn: boolean; language: Lang | null }
+
+/** Where a record came from: a click, a copy of the account's, a click not saved to it. */
+export type Mark = '' | 'account' | 'unsaved'
+
+export type LangRecord = { lang: Lang; mark: Mark }
+
+/** The cookie's value, read; null when it is not one this site writes. */
+export function parseRecord(value: string | undefined): LangRecord | null {
+  const found = /^(zh|en)(?:\.(account|unsaved))?$/.exec(value ?? '')
+  return found ? { lang: found[1] as Lang, mark: (found[2] ?? '') as Mark } : null
+}
+
+/**
+ * The record after an answer (design D10a), for what was there before this page; a click on this
+ * page is the provider's to keep. null: no record, the browser's language.
+ */
+export function settle(record: LangRecord | null, account: Account): LangRecord | null {
+  if (!account.signedIn) return record?.mark === '' ? record : null
+  if (record?.mark === 'unsaved') return record
+  if (account.language) return { lang: account.language, mark: 'account' }
+  return record?.mark === 'account' ? null : record
+}
+
 /** The first language of the highest weight in Accept-Language, as navigator.languages[0] is. */
 function preferred(acceptLanguage: string): string {
   let best = ''
@@ -16,9 +41,10 @@ function preferred(acceptLanguage: string): string {
   return best.toLowerCase()
 }
 
-/** What the reader clicked, else the browser's first language, else Chinese. */
+/** The recorded language, else the browser's first language, else Chinese. */
 export function pickLang(cookie: string | undefined, acceptLanguage: string | null): Lang {
-  if (cookie === 'zh' || cookie === 'en') return cookie
+  const record = parseRecord(cookie)
+  if (record) return record.lang
   const first = preferred(acceptLanguage ?? '')
   return !first || first === '*' || first.startsWith('zh') ? 'zh' : 'en'
 }

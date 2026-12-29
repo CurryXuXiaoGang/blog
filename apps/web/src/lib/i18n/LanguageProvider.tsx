@@ -1,8 +1,27 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import { htmlLang, isWritePath, LANG_COOKIE, type Lang } from './lang'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import {
+  htmlLang,
+  isWritePath,
+  LANG_COOKIE,
+  parseRecord,
+  pickLang,
+  settle,
+  type Account,
+  type Lang,
+  type LangRecord,
+} from './lang'
 import { translate, type MessageKey } from './messages'
 
 interface I18n {
@@ -11,6 +30,15 @@ interface I18n {
   fixed: boolean
   t: (key: MessageKey, values?: Record<string, string | number>) => string
   setLang: (lang: Lang) => void
+  /** Takes the login service's answer. Not to be called when there was none. */
+  follow: (account: Account) => void
+  /**
+   * fn is asked to save a click to the account, after it is recorded as unsaved. When the save
+   * succeeds, pass both arguments to saved(). Returns the way to stop.
+   */
+  subscribeSave: (fn: (lang: Lang, click: number) => void) => () => void
+  /** Marks the record as the account's, unless a later save has been asked for. */
+  saved: (lang: Lang, click: number) => void
 }
 
 const Context = createContext<I18n>({
@@ -18,27 +46,33 @@ const Context = createContext<I18n>({
   fixed: false,
   t: (key, values) => translate('zh', key, values),
   setLang: () => {},
+  follow: () => {},
+  subscribeSave: () => () => {},
+  saved: () => {},
 })
 
 export const useI18n = () => useContext(Context)
 
-/** A session cookie, written only on a click (design D2). The page works without it. */
-function remember(lang: Lang): void {
+function writeCookie(value: string, extra = ''): void {
   const secure = location.protocol === 'https:' ? '; Secure' : ''
   try {
-    document.cookie = `${LANG_COOKIE}=${lang}; Path=/; SameSite=Lax${secure}`
+    document.cookie = `${LANG_COOKIE}=${value}; Path=/${extra}; SameSite=Lax${secure}`
   } catch {
     // Cookies are blocked: the choice lasts as long as this page.
   }
 }
 
-function remembered(): Lang | undefined {
+/** A session cookie, written on a click and on the login service's answer (design D10a). */
+const remember = ({ lang, mark }: LangRecord) => writeCookie(mark ? `${lang}.${mark}` : lang)
+
+const forget = () => writeCookie('', '; Max-Age=0')
+
+function remembered(): LangRecord | null {
   try {
     const found = document.cookie.split('; ').find((c) => c.startsWith(`${LANG_COOKIE}=`))
-    const value = found?.slice(LANG_COOKIE.length + 1)
-    return value === 'zh' || value === 'en' ? value : undefined
+    return parseRecord(found?.slice(LANG_COOKIE.length + 1))
   } catch {
-    return undefined
+    return null
   }
 }
 
@@ -52,17 +86,70 @@ export function LanguageProvider({
   const [preference, setPreference] = useState(initialLang)
   const fixed = isWritePath(usePathname())
   const lang = fixed ? 'zh' : preference
+  // Since the page was loaded or restored: the last click, and whether the answer was signed in.
+  const visit = useRef<{ clicked: Lang | null; signedIn: boolean }>({
+    clicked: null,
+    signedIn: false,
+  })
+  const subscribers = useRef(new Set<(lang: Lang, click: number) => void>())
+  const saves = useRef(0)
+
+  // The record is written here, before any save starts, so leaving the page does not lose it.
+  const save = useCallback((next: Lang) => {
+    remember({ lang: next, mark: 'unsaved' })
+    const click = ++saves.current
+    subscribers.current.forEach((fn) => fn(next, click))
+  }, [])
+
+  const follow = useCallback(
+    (account: Account) => {
+      const { clicked, signedIn } = visit.current
+      visit.current.signedIn = account.signedIn
+      // A click on this page beats the answer; one made before it is saved now (design D10e).
+      if (clicked) {
+        if (account.signedIn && !signedIn) save(clicked)
+        return
+      }
+      const record = remembered()
+      const next = settle(record, account)
+      if (!next) {
+        if (record) forget()
+        setPreference(pickLang(undefined, navigator.languages?.[0] ?? null))
+        return
+      }
+      if (next.lang !== record?.lang || next.mark !== record.mark) remember(next)
+      setPreference(next.lang)
+    },
+    [save],
+  )
+
+  const subscribeSave = useCallback((fn: (lang: Lang, click: number) => void) => {
+    subscribers.current.add(fn)
+    return () => {
+      subscribers.current.delete(fn)
+    }
+  }, [])
+
+  const saved = useCallback((done: Lang, click: number) => {
+    const record = remembered()
+    if (click === saves.current && record?.lang === done && record.mark === 'unsaved') {
+      remember({ lang: done, mark: 'account' })
+    }
+  }, [])
 
   // The layout is not drawn again on a change of page or language, so <html> is set from here.
   useLayoutEffect(() => {
     document.documentElement.lang = htmlLang(lang)
   }, [lang])
 
-  // A page restored from the back-forward cache still shows the language it was left in.
+  // A page restored from the back-forward cache still shows the language it was left in, and
+  // starts over: the record now, then the next answer.
   useEffect(() => {
     const restore = (event: PageTransitionEvent) => {
-      const found = event.persisted ? remembered() : undefined
-      if (found) setPreference(found)
+      if (!event.persisted) return
+      visit.current = { clicked: null, signedIn: false }
+      const found = remembered()
+      if (found) setPreference(found.lang)
     }
     window.addEventListener('pageshow', restore)
     return () => window.removeEventListener('pageshow', restore)
@@ -76,10 +163,15 @@ export function LanguageProvider({
       setLang: (next) => {
         if (fixed) return
         setPreference(next)
-        remember(next)
+        visit.current.clicked = next
+        if (visit.current.signedIn) save(next)
+        else remember({ lang: next, mark: '' })
       },
+      follow,
+      subscribeSave,
+      saved,
     }),
-    [lang, fixed],
+    [lang, fixed, save, follow, subscribeSave, saved],
   )
 
   return <Context.Provider value={value}>{children}</Context.Provider>

@@ -4,9 +4,10 @@
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { usePathname } from 'next/navigation'
+import { useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LanguageProvider, useI18n } from './LanguageProvider'
-import type { Lang } from './lang'
+import type { Account, Lang } from './lang'
 import { T } from './T'
 
 vi.mock('next/navigation', () => ({ usePathname: vi.fn() }))
@@ -163,5 +164,262 @@ describe('语言上下文', () => {
     click('en')
     expect(text('text')).toBe('最新文章')
     expect(document.cookie).toBe('')
+  })
+})
+
+let i18n: ReturnType<typeof useI18n>
+
+/** Hands the context to the test, as the account provider will have it. */
+function Spy() {
+  const value = useI18n()
+  useLayoutEffect(() => {
+    i18n = value
+  })
+  return null
+}
+
+const SIGNED_OUT: Account = { signedIn: false, language: null }
+const signedIn = (language: Lang | null): Account => ({ signedIn: true, language })
+
+const record = () => document.cookie.split('; ').find((c) => c.startsWith('blog_lang='))
+const recorded = () => record()?.slice('blog_lang='.length)
+const follow = (account: Account) => act(() => i18n.follow(account))
+
+describe('账号语言', () => {
+  const save = vi.fn<(lang: Lang, click: number, cookie: string | undefined) => void>()
+  const asked = () => save.mock.calls.map(([lang, , cookie]) => [lang, cookie])
+  /** The number the provider gave the n-th save it asked for. */
+  const numberOf = (n: number) => save.mock.calls[n][1]
+
+  function mount(initialLang: Lang, cookie?: string) {
+    if (cookie) document.cookie = `blog_lang=${cookie}; Path=/`
+    const view = render(
+      <LanguageProvider initialLang={initialLang}>
+        <Probe />
+        <Spy />
+      </LanguageProvider>,
+    )
+    const stop = i18n.subscribeSave((lang, click) => save(lang, click, recorded()))
+    return { ...view, stop }
+  }
+
+  beforeEach(() => {
+    save.mockReset()
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['zh-CN', 'en'])
+  })
+
+  it('账号语言的应用 / 换字并记为 .account，不写进账号', () => {
+    mount('zh')
+    follow(signedIn('en'))
+
+    expect(text('text')).toBe('Latest posts')
+    expect(document.documentElement.lang).toBe('en')
+    expect(recorded()).toBe('en.account')
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['en.account', SIGNED_OUT],
+    ['en.unsaved', SIGNED_OUT],
+    ['en.account', signedIn(null)],
+  ])('退出登录后忘掉账号语言 / %s 删掉并换回浏览器语言', (cookie, account) => {
+    mount('en', cookie)
+    follow(account)
+
+    expect(record()).toBeUndefined()
+    expect(text('state')).toBe('zh false')
+  })
+
+  it.each([
+    ['http:', 'blog_lang=; Path=/; Max-Age=0; SameSite=Lax'],
+    ['https:', 'blog_lang=; Path=/; Max-Age=0; SameSite=Lax; Secure'],
+  ])('退出登录后忘掉账号语言 / %s 下删除的写法', (protocol, written) => {
+    document.cookie = 'blog_lang=en.account; Path=/'
+    vi.stubGlobal('location', { protocol })
+    const set = vi.spyOn(document, 'cookie', 'set')
+    mount('en')
+    follow(SIGNED_OUT)
+
+    expect(set.mock.calls).toEqual([[written]])
+  })
+
+  it.each([
+    ['en', SIGNED_OUT],
+    ['en.unsaved', signedIn('zh')],
+    ['en.account', signedIn('en')],
+  ])('账号语言的应用 / %s 不用改时不写 Cookie', (cookie, account) => {
+    document.cookie = `blog_lang=${cookie}; Path=/`
+    const set = vi.spyOn(document, 'cookie', 'set')
+    mount('en')
+    follow(account)
+
+    expect(set).not.toHaveBeenCalled()
+    expect(text('state')).toBe('en false')
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('选择只保留到浏览器关闭 / 没点过、没登录就不记', () => {
+    const set = vi.spyOn(document, 'cookie', 'set')
+    mount('zh')
+    follow(SIGNED_OUT)
+
+    expect(set).not.toHaveBeenCalled()
+    expect(text('state')).toBe('zh false')
+  })
+
+  it('点过的语言记到账号 / 已登录时点：先记 .unsaved，再通知保存', () => {
+    mount('zh')
+    follow(signedIn('zh'))
+    click('en')
+
+    expect(recorded()).toBe('en.unsaved')
+    expect(asked()).toEqual([['en', 'en.unsaved']])
+
+    act(() => i18n.saved('en', numberOf(0)))
+    expect(recorded()).toBe('en.account')
+    expect(text('state')).toBe('en false')
+  })
+
+  it('点过的语言记到账号 / 没登录不通知保存', () => {
+    mount('zh')
+    click('en')
+    follow(SIGNED_OUT)
+    click('zh')
+
+    expect(recorded()).toBe('zh')
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('点过的语言记到账号 / 只有最后一次点击的保存结果算数', () => {
+    mount('zh')
+    follow(signedIn(null))
+    click('en')
+    click('zh')
+    click('en')
+
+    act(() => i18n.saved('en', numberOf(0)))
+    expect(recorded()).toBe('en.unsaved')
+    act(() => i18n.saved('zh', numberOf(1)))
+    expect(recorded()).toBe('en.unsaved')
+    act(() => i18n.saved('en', numberOf(2)))
+    expect(recorded()).toBe('en.account')
+  })
+
+  it('点过的语言记到账号 / 记录已经不在时，保存结果不写回', () => {
+    mount('zh')
+    follow(signedIn(null))
+    click('en')
+    clearCookie()
+    act(() => i18n.saved('en', numberOf(0)))
+
+    expect(record()).toBeUndefined()
+  })
+
+  it.each([signedIn('zh'), signedIn('en'), signedIn(null)])(
+    '账号语言的应用 / 答复前点的盖过答复 %j，补存最后一次',
+    (account) => {
+      mount('zh')
+      click('zh')
+      click('en')
+      expect(recorded()).toBe('en')
+      expect(save).not.toHaveBeenCalled()
+
+      follow(account)
+      expect(text('state')).toBe('en false')
+      expect(recorded()).toBe('en.unsaved')
+      expect(asked()).toEqual([['en', 'en.unsaved']])
+
+      act(() => i18n.saved('en', numberOf(0)))
+      expect(recorded()).toBe('en.account')
+    },
+  )
+
+  it('账号语言的应用 / 本页点过后，答复不改语言', () => {
+    mount('zh')
+    follow(signedIn('zh'))
+    click('en')
+    follow(signedIn('zh'))
+
+    expect(text('state')).toBe('en false')
+    expect(recorded()).toBe('en.unsaved')
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
+  it('点过的语言记到账号 / 退订后不再通知', () => {
+    const { stop } = mount('zh')
+    follow(signedIn(null))
+    stop()
+    click('en')
+
+    expect(save).not.toHaveBeenCalled()
+    expect(recorded()).toBe('en.unsaved')
+  })
+
+  it('写作页照样记录，显示中文', () => {
+    vi.mocked(usePathname).mockReturnValue('/write')
+    const { rerender } = mount('zh')
+    follow(signedIn('en'))
+
+    expect(recorded()).toBe('en.account')
+    expect(text('state')).toBe('zh true')
+
+    vi.mocked(usePathname).mockReturnValue('/')
+    rerender(
+      <LanguageProvider initialLang="zh">
+        <Probe />
+        <Spy />
+      </LanguageProvider>,
+    )
+    expect(text('state')).toBe('en false')
+  })
+
+  it.each(['en.account', 'en.unsaved'])('从后退缓存回来 / 先按当时的记录 %s', (cookie) => {
+    mount('zh')
+    document.cookie = `blog_lang=${cookie}; Path=/`
+    pageshow(true)
+
+    expect(text('state')).toBe('en false')
+  })
+
+  it('从后退缓存回来 / 本页点过的不再盖过新答复', () => {
+    mount('zh')
+    follow(signedIn('zh'))
+    click('en')
+    pageshow(true)
+    follow(SIGNED_OUT)
+
+    expect(record()).toBeUndefined()
+    expect(text('state')).toBe('zh false')
+  })
+
+  it('从后退缓存回来 / 记录已删掉时，答复到了换回浏览器语言', () => {
+    mount('zh')
+    follow(signedIn('en'))
+    clearCookie()
+    pageshow(true)
+    follow(SIGNED_OUT)
+
+    expect(text('state')).toBe('zh false')
+  })
+
+  it('从后退缓存回来 / 答复前点的按没问到算，问到后补存', () => {
+    mount('zh')
+    follow(signedIn('zh'))
+    pageshow(true)
+    click('en')
+    expect(recorded()).toBe('en')
+    expect(save).not.toHaveBeenCalled()
+
+    follow(signedIn('zh'))
+    expect(asked()).toEqual([['en', 'en.unsaved']])
+  })
+
+  it('换语言后 follow 等函数不变，可以放进副作用的依赖', () => {
+    mount('zh')
+    const { follow: first, subscribeSave, saved } = i18n
+    click('en')
+
+    expect([i18n.follow, i18n.subscribeSave, i18n.saved]).toEqual([first, subscribeSave, saved])
+    expect(i18n.follow).toBe(first)
   })
 })
