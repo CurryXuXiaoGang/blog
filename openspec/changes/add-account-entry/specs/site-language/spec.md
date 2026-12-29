@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 账号语言的应用
-问到已登录且账号选过语言时，页面 MUST 用账号语言（浏览器里记住的不同也一样），MUST NOT 重新载入，站内换页 MUST 沿用；并 MUST 记为 `blog_lang` 的 `zh.account` 或 `en.account`，使关掉浏览器前打开的下一页直接是该语言。本页上刚点的语言和没能存进账号的点击除外。账号没选过语言时 MUST 用浏览器里自己点的记录或浏览器语言。博客 MUST NOT 因答复修改账号里的语言。
+问到已登录且账号选过语言时，页面 MUST 用账号语言（浏览器里记住的不同也一样），MUST NOT 重新载入，站内换页 MUST 沿用；并 MUST 记为 `blog_lang` 的 `zh.account` 或 `en.account`，使关掉浏览器前打开的下一页直接是该语言。本页上刚点的语言和没能存进账号的点击除外；带 unsaved 标记的语言与账号语言相同时说明账号里已经是它，MUST 改记为带 account 标记。账号没选过语言时 MUST 用浏览器里自己点的记录或浏览器语言。博客 MUST NOT 因答复修改账号里的语言。
 
 #### Scenario: 第一次换一次，之后不闪
 - **GIVEN** 浏览器首选 zh-CN，没有记录，读者已登录且账号语言 en
@@ -30,6 +30,17 @@
 - **WHEN** 打开首页后立即点「English」
 - **THEN** 答复到达后界面仍是英文，账号语言记为 en，记录为 en.account
 
+#### Scenario: 存上了但页面没等到答复
+- **GIVEN** 已登录读者账号语言 zh，点「English」后不等答复就整页打开一篇文章，保存实际成功
+- **WHEN** 文章页问到账号语言 en
+- **THEN** 记录是 en.account
+- **AND** 之后账号语言在别处改成 zh，再打开博客跟着显示中文
+
+#### Scenario: 没存上的点击继续生效
+- **GIVEN** 记录是 en.unsaved，账号语言是 zh
+- **WHEN** 打开首页与一篇文章
+- **THEN** 两页都是英文，记录仍是 en.unsaved，没有发往 /api/auth/language 的请求
+
 #### Scenario: 问不到时不动语言
 - **GIVEN** 记录是 en.account
 - **WHEN** 打开首页而询问失败
@@ -54,7 +65,7 @@
 - **THEN** 仍是英文
 
 ### Requirement: 点过的语言记到账号
-已登录的读者点语言按钮时，浏览器 MUST 带凭证把所选语言 POST 到登录服务的 /api/auth/language，只带 Content-Type 头；点在答复到达前的，答复为已登录后 MUST 补记一次。没登录时 MUST NOT 发出该请求。保存成功 MUST 记为带 account 标记，没有成功 MUST 记为带 unsaved 标记；失败 MUST NOT 打断阅读、显示错误或自动重试。带 unsaved 标记的语言 MUST 继续生效，直到读者退出登录或关掉浏览器。
+已登录的读者点语言按钮时，浏览器 MUST 带凭证把所选语言 POST 到登录服务的 /api/auth/language，只带 Content-Type 头；点在答复到达前的，答复为已登录后 MUST 补记一次。没登录时 MUST NOT 发出该请求。保存成功 MUST 记为带 account 标记，没有成功 MUST 记为带 unsaved 标记；失败 MUST NOT 打断阅读、显示错误或自动重试。带 unsaved 标记的语言 MUST 继续生效，直到读者退出登录、关掉浏览器，或问到账号语言与它相同（此时改记为带 account 标记）。
 
 #### Scenario: 换设备跟着走
 - **GIVEN** 读者在一台设备上登录，账号语言为空
