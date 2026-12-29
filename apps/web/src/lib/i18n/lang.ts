@@ -51,7 +51,10 @@ export function pickLang(cookie: string | undefined, acceptLanguage: string | nu
 
 export const htmlLang = (lang: Lang) => (lang === 'zh' ? 'zh-CN' : 'en')
 
-/** The writing pages are always Chinese and leave the recorded language alone (design D5). */
+/**
+ * The writing pages are always Chinese (design D5). Their language buttons do nothing; the login
+ * service's answer still rewrites or deletes the record there (design D9).
+ */
 export const isWritePath = (pathname: string) =>
   pathname === '/write' || pathname.startsWith('/write/')
 

@@ -1,3 +1,7 @@
+/**
+ * Proves: site-language / 界面语言的决定（含带标记的记录）、选择只保留到浏览器关闭、
+ * 账号语言的应用、退出登录后忘掉账号语言、搜索引擎看到的语言、英文界面的文字
+ */
 import { describe, it, expect } from 'vitest'
 import {
   htmlLang,

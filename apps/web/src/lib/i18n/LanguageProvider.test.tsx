@@ -1,6 +1,7 @@
 /**
  * Proves: site-language / 打开时直接是目标语言、写作页面固定中文、切换后 html 语言跟着变、
- * 回到旧页面时跟上选择、浏览器禁用 Cookie
+ * 回到旧页面时跟上选择、浏览器禁用 Cookie、账号语言的应用、退出登录后忘掉账号语言、
+ * 选择只保留到浏览器关闭、点过的语言记到账号（含要重新同意协议）、界面语言的决定
  */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { usePathname } from 'next/navigation'
@@ -57,6 +58,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  // Spying on both the getter and the setter leaves an own property behind after the restore.
+  Reflect.deleteProperty(document, 'cookie')
   vi.unstubAllGlobals()
 })
 
@@ -414,12 +417,55 @@ describe('账号语言', () => {
     expect(asked()).toEqual([['en', 'en.unsaved']])
   })
 
+  /** A browser that refuses cookies: nothing is kept, nothing can be read. */
+  function blockCookies() {
+    vi.spyOn(document, 'cookie', 'get').mockReturnValue('')
+    vi.spyOn(document, 'cookie', 'set').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError')
+    })
+  }
+
+  it('浏览器禁用 Cookie / 点过的语言在后退缓存回来、答复未登录后还在', () => {
+    blockCookies()
+    mount('zh')
+    click('en')
+    pageshow(true)
+    follow(SIGNED_OUT)
+
+    expect(text('state')).toBe('en false')
+  })
+
+  it('浏览器禁用 Cookie / 账号语言在退出登录后仍换回浏览器语言', () => {
+    blockCookies()
+    mount('zh')
+    follow(signedIn('en'))
+    pageshow(true)
+    follow(SIGNED_OUT)
+
+    expect(text('state')).toBe('zh false')
+  })
+
+  it('界面语言的决定 / 没有记录、没登录时不改服务器选的语言', () => {
+    mount('en')
+    follow(SIGNED_OUT)
+
+    expect(text('state')).toBe('en false')
+  })
+
+  it('从后退缓存回来 / 打开时就是账号语言，记录在别处删掉后换回浏览器语言', () => {
+    mount('en', 'en.account')
+    clearCookie()
+    pageshow(true)
+    follow(SIGNED_OUT)
+
+    expect(text('state')).toBe('zh false')
+  })
+
   it('换语言后 follow 等函数不变，可以放进副作用的依赖', () => {
     mount('zh')
     const { follow: first, subscribeSave, saved } = i18n
     click('en')
 
     expect([i18n.follow, i18n.subscribeSave, i18n.saved]).toEqual([first, subscribeSave, saved])
-    expect(i18n.follow).toBe(first)
   })
 })

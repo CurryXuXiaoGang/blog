@@ -93,6 +93,8 @@ export function LanguageProvider({
   })
   const subscribers = useRef(new Set<(lang: Lang, click: number) => void>())
   const saves = useRef(0)
+  // The language shown is the account's, or from a marked record: not this browser's to keep.
+  const fromAccount = useRef(false)
 
   // The record is written here, before any save starts, so leaving the page does not lose it.
   const save = useCallback((next: Lang) => {
@@ -113,10 +115,15 @@ export function LanguageProvider({
       const record = remembered()
       const next = settle(record, account)
       if (!next) {
-        if (record) forget()
-        setPreference(pickLang(undefined, navigator.languages?.[0] ?? null))
+        // With neither, what is shown is the server's choice or a click that could not be kept.
+        if (record || fromAccount.current) {
+          if (record) forget()
+          setPreference(pickLang(undefined, navigator.languages?.[0] ?? null))
+        }
+        fromAccount.current = false
         return
       }
+      fromAccount.current = next.mark !== ''
       if (next.lang !== record?.lang || next.mark !== record.mark) remember(next)
       setPreference(next.lang)
     },
@@ -145,10 +152,17 @@ export function LanguageProvider({
   // A page restored from the back-forward cache still shows the language it was left in, and
   // starts over: the record now, then the next answer.
   useEffect(() => {
+    // Without a record (deleted elsewhere, or cookies blocked) what is known stays.
+    const look = () => {
+      const found = remembered()
+      if (found) fromAccount.current = found.mark !== ''
+      return found
+    }
+    look()
     const restore = (event: PageTransitionEvent) => {
       if (!event.persisted) return
       visit.current = { clicked: null, signedIn: false }
-      const found = remembered()
+      const found = look()
       if (found) setPreference(found.lang)
     }
     window.addEventListener('pageshow', restore)
@@ -164,6 +178,7 @@ export function LanguageProvider({
         if (fixed) return
         setPreference(next)
         visit.current.clicked = next
+        fromAccount.current = false
         if (visit.current.signedIn) save(next)
         else remember({ lang: next, mark: '' })
       },
