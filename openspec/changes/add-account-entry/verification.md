@@ -14,6 +14,8 @@
 | `add-image-upload` | 未合入 origin/main |
 | 基线变化（af21331..HEAD） | `docs/baseline/design.md`、`prod.md`，来自前置 change，属预期；`arch.md`、`sdd-standard.md` 无变化 |
 
+2026-12-30 补：`add-english-ui` 经 PR 13 进 main（47f0717）后，普通合并 origin/main，合并提交 d9c30a9；一处冲突在 `e2e/header.spec.ts`，用 main 更严的间距断言（相隔 28±1px），名称改「登录」。MODIFIED 按最新主规格逐条比对，只删掉已挪走的那一场景；`openspec validate add-account-entry --strict` 通过，归档提示已消失。
+
 协调者给的结论（主页那边来信转述的线上读数，本会话未自行验证）：
 - 两个接口与隐私政策 V3.4 于 2026-12-29 22:11（北京时间）上线。
 - `GET /api/auth/signed-in` 没登录时 200、`{"signedIn":false,"language":null}`；来源为 https://blog.curryxu.com 时带跨域头与凭证许可，别的来源没有。
