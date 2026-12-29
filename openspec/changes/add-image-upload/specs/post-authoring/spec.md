@@ -140,3 +140,77 @@
 - **GIVEN** 12-20 首次发布的下线文章，正文有一张无替代文字的图片
 - **WHEN** 点「发布」后点「先不发布」
 - **THEN** 确认框写「发布时间仍是 2026-12-20」和「有 1 张图片没写描述」；文章仍下线
+
+### Requirement: 离开前确认
+有未保存内容，或有还没传完、已插进正文而上传失败的图片时，点击页面里会离开本页的链接（含指向别的网站的链接，页眉下拉与手机菜单里的也算）、关闭或刷新页面 MUST 先要求确认（以浏览器支持为限）；确认离开后，未保存内容 MUST 留在本机备份里；图片本身不进备份。图片语法已不在正文里的项、在处理这一步就没通过而没有插入正文的文件（见「上传进度与失败」），以及本篇已删除或丢弃后剩下的图片都不算。没有未保存内容、也没有这样的图片时 MUST NOT 询问。
+
+#### Scenario: 点页眉链接
+- **GIVEN** 有未保存内容
+- **WHEN** 作者点页眉「博客」并选择取消
+- **THEN** 仍在编辑页，内容不变
+
+#### Scenario: 已全部保存
+- **GIVEN** 状态为「已保存」，没有未传完或上传失败的图片
+- **WHEN** 点页眉「博客」
+- **THEN** 不询问，直接到博客首页
+
+#### Scenario: 点通往别的网站的入口并取消
+- **GIVEN** 有未保存内容，视口宽 1280px
+- **WHEN** 作者依次点「curryxu」「我的秘书」「每日 AI 新闻」「账号」，以及「下载」里的「我的秘书」，每次选择取消
+- **THEN** 每次都询问，仍在编辑页，内容不变
+
+#### Scenario: 手机菜单里的链接
+- **GIVEN** 有未保存内容，视口 390×844
+- **WHEN** 作者展开菜单，点「下载」分组下的「我的秘书」并取消
+- **THEN** 询问过一次，仍在编辑页，内容不变
+
+#### Scenario: 确认离开
+- **GIVEN** 断网中有未保存内容「路上写的」
+- **WHEN** 作者点页眉「curryxu」并确认离开，联网后重新打开这篇的编辑地址
+- **THEN** 只询问过一次，页面给出「恢复」，恢复后内容是「路上写的」
+
+#### Scenario: 图片没传完时从导航栏离开
+- **GIVEN** 状态为「已保存」，有一张图还在上传
+- **WHEN** 作者依次点页眉与手机菜单里的每个导航入口，每次选择取消
+- **THEN** 每次都询问，仍在编辑页
+
+#### Scenario: 图片上传失败时点链接
+- **GIVEN** 状态为「已保存」，正文里有一张上传失败的图
+- **WHEN** 作者点页眉「博客」并选择取消
+- **THEN** 询问过一次，仍在编辑页，该项仍可重试
+
+#### Scenario: 不算没传完的项
+- **GIVEN** 状态为「已保存」，只有一个处理这一步就没通过的文件和一张语法已从正文去掉的失败图片
+- **WHEN** 作者点页眉「博客」
+- **THEN** 不询问
+
+### Requirement: 写作页面外壳与收录
+站点 MUST 在 /write、/write/edit 与 /write/images 提供写作页面。页面的初始 HTML MUST NOT 含任何文章内容，且与请求是否带登录 Cookie 无关；三页 MUST 声明不被搜索引擎收录。页眉、页脚与公开页面 MUST NOT 链接到它们。
+
+#### Scenario: 带与不带登录 Cookie 的初始页面
+- **GIVEN** 库中有草稿「秘密草稿」
+- **WHEN** 分别带作者 Cookie 与不带 Cookie 请求 /write 的 HTML
+- **THEN** 两份正文文字相同，都不含「秘密草稿」，都带 robots noindex
+
+#### Scenario: 公开页面没有入口
+- **WHEN** 打开首页与一篇文章页
+- **THEN** 没有任何指向 /write 的链接
+
+#### Scenario: 图片页不收录
+- **WHEN** 请求 /write/images 的 HTML
+- **THEN** 带 robots noindex
+
+### Requirement: 写作页面不许被嵌入
+/write、/write/edit 与 /write/images 的响应 MUST 带 Content-Security-Policy 响应头，值为 frame-ancestors 'none'。其他页面与接口 MUST NOT 因本要求带这个头。
+
+#### Scenario: 两个写作页面带响应头
+- **WHEN** 请求 /write 与带任意编号的 /write/edit
+- **THEN** 两个响应的 Content-Security-Policy 都是 frame-ancestors 'none'
+
+#### Scenario: 图片页带响应头
+- **WHEN** 请求 /write/images
+- **THEN** 响应的 Content-Security-Policy 是 frame-ancestors 'none'
+
+#### Scenario: 其他页面不受影响
+- **WHEN** 请求首页、一篇文章页与公开文章列表接口
+- **THEN** 三个响应都没有 Content-Security-Policy 响应头

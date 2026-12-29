@@ -16,7 +16,8 @@
 - `media`: 图片上传、处理、读取、可见性、删除与上限。
 
 ### Modified Capabilities
-- `post-authoring`: 插入与预览图片、发布前检查、两处小修。
+- `post-authoring`: 插入与预览图片、发布前检查、两处小修；离开前确认算上没传完的图片；「图片」页按写作页面对待（不收录、不许嵌入）。
+- `site-shell`: 「图片」页里按钮样子的链接同样不带下划线。
 - `post-reading`: 正文图片预留位置、不超出屏幕。
 
 ## Impact
