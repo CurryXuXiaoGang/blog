@@ -89,8 +89,9 @@ function refresh(request, reply) {
 }
 
 // What the tests set with /e2e/account: the account's language, how late the sign-in answer
-// comes, and whether the current terms still wait for the reader's agreement.
-const newAccount = () => ({ language: null, delay: 0, terms: false })
+// comes, how late the answer to a save comes, and whether the current terms still wait for the
+// reader's agreement.
+const newAccount = () => ({ language: null, delay: 0, saveDelay: 0, terms: false })
 let account = newAccount()
 let signedInCount = 0
 
@@ -120,7 +121,7 @@ async function saveLanguage(request, reply) {
     return reply(400, {}, cors)
   }
   account.language = language
-  return reply(200, { language }, cors)
+  setTimeout(() => reply(200, { language }, cors), account.saveDelay)
 }
 
 createServer((request, response) => {
@@ -162,9 +163,10 @@ createServer((request, response) => {
   if (url.pathname === '/e2e/signed-in-count') return reply(200, { count: signedInCount })
   if (url.pathname === '/e2e/account' && request.method === 'POST') {
     // Only what the address names changes.
-    const { language, delay, terms } = Object.fromEntries(url.searchParams)
+    const { language, delay, saveDelay, terms } = Object.fromEntries(url.searchParams)
     if (language) account.language = language === 'none' ? null : language
     if (delay) account.delay = Number(delay)
+    if (saveDelay) account.saveDelay = Number(saveDelay)
     if (terms) account.terms = terms === '1'
     return reply(200, {})
   }

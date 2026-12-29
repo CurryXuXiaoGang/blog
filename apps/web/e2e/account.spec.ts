@@ -10,6 +10,8 @@ import { clearPosts, seedPosts } from './seed'
 
 // The stand-in for the login service.
 const AUTH = 'http://localhost:5175'
+const ASK = `${AUTH}/api/auth/signed-in`
+const SAVE = `${AUTH}/api/auth/language`
 
 test.beforeEach(async () => {
   await resetFakeAuth()
@@ -297,6 +299,97 @@ test('点过的语言记到账号 / 要重新同意协议', async ({ page, conte
   expect(await accountLanguage(context)).toBe('en')
 })
 
+test('账号语言的应用 / 存上了但页面没等到答复', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ language: 'zh', saveDelay: 5000 })
+  await open(page)
+  let answered = false
+  page.on('response', (response) => {
+    if (response.url() === SAVE && response.request().method() === 'POST') answered = true
+  })
+
+  await languageButton(page, 'English').click()
+  // The save has arrived and is kept; its answer is still to come.
+  await expect.poll(() => accountLanguage(context)).toBe('en')
+  expect(await record(context)).toBe('en.unsaved')
+  await page.getByRole('link', { name: '账号样例' }).click()
+  await expect(page).toHaveURL('/posts/a/')
+  await expect(languageButton(page, '中文')).toBeVisible()
+  expect(answered, '要在保存的答复之前离开').toBe(false)
+  await expect.poll(() => record(context)).toBe('en.account')
+
+  // Changed elsewhere later: the blog follows.
+  await setAccount({ language: 'zh' })
+  await open(page)
+  await expectLanguage(page, 'zh')
+  expect(await record(context)).toBe('zh.account')
+})
+
+for (const [name, refuse] of [
+  ['403', () => setAccount({ terms: true })],
+  ['断网', (context: BrowserContext) => context.route(SAVE, (route) => route.abort())],
+] as const) {
+  test(`账号语言的应用 / 没存上的点击继续生效（${name}）`, async ({ page, context }) => {
+    await signIn(context, 'author')
+    await setAccount({ language: 'zh' })
+    await refuse(context)
+    const sent = languageRequests(page)
+    await open(page)
+    await languageButton(page, 'English').click()
+    await expect.poll(() => sent).toContain('POST')
+    // Why a pause: nothing on screen says when the page has handled the refusal.
+    await page.waitForTimeout(500)
+    expect(await record(context)).toBe('en.unsaved')
+    sent.length = 0
+
+    await open(page)
+    await expectLanguage(page, 'en')
+    await open(page, '/posts/a/')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(languageButton(page, '中文')).toBeVisible()
+
+    expect(await record(context)).toBe('en.unsaved')
+    expect(sent).toEqual([])
+    expect(await accountLanguage(context)).toBe('zh')
+  })
+}
+
+test('点过的语言记到账号 / 进后退缓存时还没发出的保存不再发出', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await setAccount({ saveDelay: 2000 })
+  const sent = languageRequests(page)
+  const posts = () => sent.filter((method) => method === 'POST')
+  await open(page)
+
+  const firstAnswer = page.waitForResponse(
+    (response) => response.url() === SAVE && response.request().method() === 'POST',
+  )
+  await languageButton(page, 'English').click()
+  await expect.poll(posts).toHaveLength(1)
+  await languageButton(page, '中文').click()
+  const askedAgain = page.waitForResponse(ASK)
+  // Playwright's Chromium keeps no back-forward cache, so the page is told it was restored.
+  await page.evaluate(() => {
+    for (const type of ['pagehide', 'pageshow']) {
+      window.dispatchEvent(new PageTransitionEvent(type, { persisted: true }))
+    }
+  })
+  await askedAgain
+  expect((await firstAnswer).status()).toBe(200)
+  // Why a pause: nothing on screen would show a save that should not be sent.
+  await page.waitForTimeout(500)
+
+  expect(posts()).toHaveLength(1)
+  expect(await accountLanguage(context)).toBe('en')
+  expect(await record(context)).toBe('zh.unsaved')
+  await expectLanguage(page, 'zh')
+
+  await setAccount({ saveDelay: 0 })
+  expect(await clickAndSave(page, 'English')).toBe(200)
+  expect(posts()).toHaveLength(2)
+  await expect.poll(() => record(context)).toBe('en.account')
+})
+
 test('退出登录后忘掉账号语言 / 退出后下一个人', async ({ page, context }) => {
   await putRecord(context, 'en.account')
 
@@ -353,7 +446,6 @@ test('账号语言的应用 / 写作页全中文，点「博客」后是账号�
 // ─── 慢、不通、关脚本与不外传（integration-curryxu） ──────────────────────────
 
 const SITE = 'http://localhost:3100'
-const ASK = `${AUTH}/api/auth/signed-in`
 
 const banner = (page: Page) => page.getByRole('banner')
 const signInLink = (page: Page) => banner(page).getByRole('link', { name: '登录', exact: true })
@@ -548,4 +640,33 @@ test('浏览器向登录服务询问登录状态 / 从后退缓存回来（手�
 
   await expect(accountLink(page)).toBeVisible()
   expect(await signedInCount()).toBe(2)
+})
+
+test('查到登录状态之前与查不到时 / 从后退缓存回来时答复很慢', async ({ page, context }) => {
+  await signIn(context, 'author')
+  await open(page)
+  await expect(accountLink(page)).toBeVisible()
+
+  // Signed out elsewhere, so the late answer shows when it comes.
+  await context.clearCookies({ name: /^cx_/ })
+  await setAccount({ delay: 3000 })
+  let answered = false
+  page.on('response', (response) => {
+    if (response.url() === ASK) answered = true
+  })
+  // Playwright's Chromium keeps no back-forward cache, so the page is told it was restored.
+  await page.evaluate(() => {
+    for (const type of ['pagehide', 'pageshow']) {
+      window.dispatchEvent(new PageTransitionEvent(type, { persisted: true }))
+    }
+  })
+  // Past the second after which a page load would show the sign-in link.
+  for (let looks = 0; looks < 4; looks += 1) {
+    await page.waitForTimeout(500)
+    expect(await accountLink(page).isVisible()).toBe(true)
+  }
+  expect(answered, '要在答复之前看').toBe(false)
+
+  await expect(signInLink(page)).toBeVisible()
+  expect(answered).toBe(true)
 })
