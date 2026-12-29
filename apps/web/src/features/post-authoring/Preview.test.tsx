@@ -166,6 +166,18 @@ describe('预览里的图片', () => {
     expect(loads).toEqual([])
   })
 
+  it('问的时候图片换了地址：不把旧地址放回去', async () => {
+    let respond!: (response: Response) => void
+    read.mockReturnValue(new Promise((resolve) => (respond = resolve)))
+    await opened()
+    await fail()
+    const image = screen.getByRole('img', { name: '图' })
+    image.setAttribute('src', 'https://example.com/b.png')
+    await act(async () => respond(new Response(null, { status: 200 })))
+
+    expect(loads).toEqual([])
+  })
+
   it('别的图片已经续过期：直接重新载入', async () => {
     answer(200)
     await opened()

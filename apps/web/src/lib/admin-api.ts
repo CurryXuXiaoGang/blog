@@ -89,7 +89,9 @@ function classifyUpload(status: number, error: unknown): AdminFailure {
       ? errors?.[0]?.message
       : status === 409 || status === 413 || status === 429
         ? detail
-        : undefined
+        : status === 503 && code === 'storage_unavailable'
+          ? detail
+          : undefined
   if (!worded) return classify(status, error)
   // The daily number is used up: the ones after it would be refused the same way.
   const stops = status === 429 ? { stops: true } : {}

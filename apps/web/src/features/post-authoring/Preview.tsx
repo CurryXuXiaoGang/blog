@@ -70,7 +70,9 @@ export default function Preview(props: Props) {
     if (!src?.startsWith(AUTHOR_IMAGES) || target.dataset.retried === src) return
     target.dataset.retried = src
     // Also true without a renewal here, when another image has just had the login renewed.
-    if (await createAdminApi(authUrl).imageReadable(src)) target.src = src
+    const readable = await createAdminApi(authUrl).imageReadable(src)
+    // The body may have changed while we asked, and this element may show another image now.
+    if (readable && target.getAttribute('src') === src) target.src = src
   }
 
   return (

@@ -318,6 +318,15 @@ describe('上传图片', () => {
     )
   })
 
+  it('存储不可用带出接口的中文原因', async () => {
+    const detail = '图片存储暂时不可用'
+    answer([() => problem(503, 'storage_unavailable', { detail })])
+
+    await expect(api.uploadImage(ID, blob)).resolves.toEqual(
+      failed({ kind: 'refused', message: detail }),
+    )
+  })
+
   it.each([500, 503])('其他错误 %i 不带出接口原文', async (status) => {
     answer([() => problem(status, undefined, { detail: 'Internal server error' })])
 
