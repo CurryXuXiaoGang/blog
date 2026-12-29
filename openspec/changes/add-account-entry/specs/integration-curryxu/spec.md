@@ -55,7 +55,7 @@
 
 #### Scenario: 发给博客服务器的请求
 - **WHEN** 同上，收集发往博客自身地址的全部请求
-- **THEN** 只有 /ui-language 的正文带语言值；所有请求的地址与正文都不含 signedIn
+- **THEN** 所有请求的地址与正文都不含 signedIn
 
 ## MODIFIED Requirements
 
@@ -83,7 +83,7 @@
 - **THEN** 到达登录页的地址里 next 是首页完整网址，不含 page=2
 
 ### Requirement: 公开页面不依赖登录状态
-博客服务器对公开页面的请求 MUST 返回与登录 Cookie 无关的相同内容，MUST NOT 为渲染页面调用任何账号服务，页面响应 MUST NOT 带 Set-Cookie。博客只写语言 Cookie `blog_lang`，MUST NOT 写其他 Cookie；处理保存语言的请求时 MUST NOT 读取登录 Cookie。浏览器向登录服务询问登录状态不受此限。
+博客服务器对公开页面的请求 MUST 返回与登录 Cookie 无关的相同内容，MUST NOT 为渲染页面调用任何账号服务，MUST NOT 写 Cookie。页面脚本只写语言 Cookie `blog_lang`（见 site-language），MUST NOT 写其他 Cookie。浏览器向登录服务询问登录状态不受此限。
 
 #### Scenario: 带登录 Cookie 的请求得到相同页面
 - **GIVEN** 请求带 Cookie `cx_access=anything`

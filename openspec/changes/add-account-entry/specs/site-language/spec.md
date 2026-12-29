@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 账号语言的应用
-问到已登录且账号选过语言时，页面 MUST 用账号语言（浏览器里记住的不同也一样），MUST NOT 重新载入，站内换页 MUST 沿用；并 MUST 记为 `blog_lang` 的 `zh.account` 或 `en.account`，使下次打开的页面直接是该语言。账号没选过语言时 MUST 用浏览器里自己点的记录或浏览器语言。博客 MUST NOT 因答复修改账号里的语言。
+问到已登录且账号选过语言时，页面 MUST 用账号语言（浏览器里记住的不同也一样），MUST NOT 重新载入，站内换页 MUST 沿用；并 MUST 记为 `blog_lang` 的 `zh.account` 或 `en.account`，使关掉浏览器前打开的下一页直接是该语言。本页上刚点的语言和没能存进账号的点击除外。账号没选过语言时 MUST 用浏览器里自己点的记录或浏览器语言。博客 MUST NOT 因答复修改账号里的语言。
 
 #### Scenario: 第一次换一次，之后不闪
 - **GIVEN** 浏览器首选 zh-CN，没有记录，读者已登录且账号语言 en
@@ -36,7 +36,7 @@
 - **THEN** 界面是英文，记录不变
 
 ### Requirement: 退出登录后忘掉账号语言
-问到「未登录」时，页面 MUST 删除来自账号或登录时点的记录（带 account、unsaved 标记的值）并换回浏览器语言；没登录时自己点的记录 MUST 保留。问到已登录但账号没选过语言时，MUST 同样删除 account 标记的记录。
+问到「未登录」时，页面 MUST 删除带 account、unsaved 标记的记录并换回浏览器语言；不带标记的记录 MUST 保留。问到已登录但账号没选过语言时，MUST 删除带 account 标记的记录，保留其他记录。
 
 #### Scenario: 退出后下一个人
 - **GIVEN** 记录是 en.account，浏览器首选 zh-CN，读者已退出登录
@@ -54,7 +54,7 @@
 - **THEN** 仍是英文
 
 ### Requirement: 点过的语言记到账号
-已登录的读者点语言按钮时，浏览器 MUST 带凭证把所选语言 POST 到登录服务的 /api/auth/language，只带 Content-Type 头；点在答复到达前的，答复为已登录后 MUST 补记一次。没登录时 MUST NOT 发出该请求。保存失败 MUST NOT 打断阅读或显示错误；所选语言在本浏览器 MUST 继续生效，直到账号里的语言被改成别的值或读者退出登录。博客 MUST NOT 自动重试保存。
+已登录的读者点语言按钮时，浏览器 MUST 带凭证把所选语言 POST 到登录服务的 /api/auth/language，只带 Content-Type 头；点在答复到达前的，答复为已登录后 MUST 补记一次。没登录时 MUST NOT 发出该请求。保存成功 MUST 记为带 account 标记，没有成功 MUST 记为带 unsaved 标记；失败 MUST NOT 打断阅读、显示错误或自动重试。带 unsaved 标记的语言 MUST 继续生效，直到读者退出登录或关掉浏览器。
 
 #### Scenario: 换设备跟着走
 - **GIVEN** 读者在一台设备上登录，账号语言为空
@@ -69,21 +69,32 @@
 #### Scenario: 要重新同意协议
 - **GIVEN** 账号语言 zh，账号没同意当前协议
 - **WHEN** 点「English」后刷新，再点开一篇文章
-- **THEN** 接口返回 403，没有提示；两页问到账号语言 zh 后仍是英文
-- **AND** 同意协议后再点一次「English」，账号语言变为 en
-
-#### Scenario: 存不进之后在别处改过
-- **GIVEN** 记录是 en.unsaved.none（当时账号没选过语言），读者之后在主页把账号语言改成 zh
-- **WHEN** 打开博客首页
-- **THEN** 答复到达后界面是中文，记录改为 zh.account
+- **THEN** 接口返回 403，没有提示；记录是 en.unsaved，两页问到账号语言 zh 后仍是英文
+- **AND** 同意协议后再点一次「中文」再点「English」，账号语言变为 en，记录为 en.account
 
 #### Scenario: 会话已失效
 - **GIVEN** 会话已在别处失效
 - **WHEN** 点「English」，接口返回 401
-- **THEN** 当前页面是英文，没有提示；下次打开问到未登录，删掉该记录
+- **THEN** 当前页面是英文，没有提示；下次打开问到未登录，删掉记录
+
+## MODIFIED Requirements
+
+### Requirement: 选择只保留到浏览器关闭
+语言记录 MUST 是本站的 Cookie `blog_lang`，值只能是 zh、en，或它们带 `.account`、`.unsaved` 标记；不设过期时间，不指定 Domain；只在读者点语言按钮时和问到账号状态时由页面改写或删除。刷新、换页和新开标签页 MUST 沿用它。
+
+#### Scenario: 换页、刷新与新标签页
+- **GIVEN** 没登录的读者在首页点了「English」
+- **WHEN** 点开一篇文章、刷新、再在新标签页打开首页
+- **THEN** 三次看到的都是英文界面
+- **AND** `blog_lang` 的值是 en，没有 Max-Age、Expires 与 Domain
+
+#### Scenario: 没点过也没登录就不记
+- **GIVEN** 首选语言为 en-US 的浏览器，没有任何 Cookie，读者没登录
+- **WHEN** 打开首页与一篇文章
+- **THEN** 浏览器里没有本站写的任何 Cookie
 
 ### Requirement: 界面语言的决定
-公开页面 MUST 按此顺序决定界面语言：本页上刚点的语言；已登录账号里选的语言（未能存进账号的那次点击按「点过的语言记到账号」）；这个浏览器里记住的语言；浏览器首选语言列表的第一项，以 zh 开头用中文，其他语言用英文；取不到首选语言时用中文。
+公开页面 MUST 按此顺序决定界面语言：本页上刚点的语言；已登录账号里选的语言（没能存进账号的点击优先于它）；这个浏览器里记住的语言；浏览器首选语言列表的第一项，以 zh 开头用中文，其他语言用英文；取不到首选语言时用中文。
 
 #### Scenario: 按浏览器语言
 - **GIVEN** 没有点过语言按钮，没登录
