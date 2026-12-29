@@ -6,6 +6,7 @@
  */
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { signIn } from './auth'
 import { clearPosts, compose, seedPosts, type SeedPost } from './seed'
 
 const INTRO = '这是 curry 的个人博客，记录技术思考与学习笔记。'
@@ -79,7 +80,7 @@ test('首页最新文章列表 / 按发布时间倒序，不含草稿与下线�
   ])
   await page.goto('/')
 
-  await expect(page.locator('h1')).toHaveText('curryxu')
+  await expect(page.locator('h1')).toHaveText('博客')
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('最新文章')
   await expect(titleLinks(page)).toHaveText(['第三篇', '第二篇', '第一篇'])
   const newest = items(page).first()
@@ -171,6 +172,40 @@ test('首页最新文章列表 / 手机上一行与两行标题的间距一样�
   expect(Math.abs(one.below - two.below), `below ${one.below} ${two.below}`).toBeLessThanOrEqual(1)
   // And the title sits evenly between the divider and the summary.
   expect(Math.abs(one.above - one.below), `${one.above} ${one.below}`).toBeLessThanOrEqual(1)
+})
+
+// ─── 首页的浏览器标签标题 ──────────────────────────────────────────────────────
+
+const HOME_TAB = '博客 · curryxu'
+
+test('首页的浏览器标签标题 / 首页与分页', async ({ page }) => {
+  seedPosts(numbered(11))
+  for (const path of ['/', '/?page=2']) {
+    await page.goto(path)
+    await expect(page, path).toHaveTitle(HOME_TAB)
+  }
+})
+
+test('首页的浏览器标签标题 / 打不开的分页地址', async ({ page }) => {
+  seedPosts(numbered(11))
+  for (const path of ['/?page=999', '/?page=3', '/?page=abc', '/?page=0']) {
+    const response = await page.goto(path)
+    expect(response!.status(), path).toBe(404)
+    await expect(page, path).toHaveTitle('curryxu')
+  }
+})
+
+test('首页的浏览器标签标题 / 其他页面不变', async ({ page, context }) => {
+  seedPosts([{ slug: 'jia', title: '甲', publishedAt: '2026-12-12T04:00:00Z' }])
+  await signIn(context, 'author')
+  for (const [path, title] of [
+    ['/posts/jia/', '甲'],
+    ['/no-such-page', 'curryxu'],
+    ['/write', '写作'],
+  ] as const) {
+    await page.goto(path)
+    await expect(page, path).toHaveTitle(title)
+  }
 })
 
 // ─── 首页版式 ──────────────────────────────────────────────────────────────────
@@ -270,7 +305,7 @@ test('首页版式 / 阅读顺序不随版式改变', async ({ page }) => {
     .locator('main')
     .locator('h1, h2, p, li')
     .evaluateAll((elements) => elements.map((el) => el.textContent?.trim() ?? ''))
-  expect(order.slice(0, 3)).toEqual(['curryxu', INTRO, '最新文章'])
+  expect(order.slice(0, 3)).toEqual(['博客', INTRO, '最新文章'])
   expect(order[3]).toContain('第一篇')
 })
 
@@ -319,7 +354,12 @@ test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
     const response = await page.goto('/')
 
     expect(response?.status()).toBe(200)
-    await expect(page.locator('h1')).toHaveText('curryxu')
+    await expect(page.locator('h1')).toHaveText('博客')
+    // site-shell / 读不到文章时
+    await expect(page.getByRole('banner').getByRole('link', { name: 'curryxu' })).toHaveAttribute(
+      'href',
+      'https://curryxu.com/',
+    )
     await expect(page.getByText(INTRO)).toBeVisible()
     await expect(listCard(page).getByText(UNREADABLE)).toBeVisible()
     await expect(listCard(page).getByRole('link', { name: '重试' })).toHaveAttribute('href', '/')

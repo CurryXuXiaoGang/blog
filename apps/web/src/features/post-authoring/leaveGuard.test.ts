@@ -58,6 +58,17 @@ describe('离开前确认', () => {
     expect(unload()).toBe(true)
   })
 
+  it('点通往别的网站的入口并取消 / 取消不跟随，确认后跟随且浏览器不再问', () => {
+    const link = '<a href="https://curryxu.com/">curryxu</a>'
+    expect(click(link)).toBe(false)
+
+    ask.mockReturnValue(true)
+
+    expect(click(link)).toBe(true)
+    expect(unload()).toBe(false)
+    expect(ask.mock.calls).toEqual([[QUESTION], [QUESTION]])
+  })
+
   it('离开前确认 / 关闭或刷新时交给浏览器询问', () => {
     expect(unload()).toBe(true)
   })

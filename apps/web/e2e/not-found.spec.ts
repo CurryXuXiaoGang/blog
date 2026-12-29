@@ -10,16 +10,16 @@ test('不存在的地址显示中文说明页 / 打开不存在的地址', async
 
   await expect(page.locator('h1')).toHaveCount(1)
   await expect(page.locator('h1')).toHaveText('页面不存在')
-  await expect(page.getByRole('main').getByRole('link', { name: '回到首页' })).toHaveAttribute(
+  await expect(page.getByRole('main').getByRole('link', { name: '回到博客首页' })).toHaveAttribute(
     'href',
     '/',
   )
   await expect(page.getByRole('contentinfo')).toBeVisible()
 })
 
-test('不存在的地址显示中文说明页 / 回到首页链接的点击区域至少 24×24', async ({ page }) => {
+test('不存在的地址显示中文说明页 / 回到博客首页链接的点击区域至少 24×24', async ({ page }) => {
   await page.goto('/no-such-page')
-  const box = await page.getByRole('main').getByRole('link', { name: '回到首页' }).boundingBox()
+  const box = await page.getByRole('main').getByRole('link', { name: '回到博客首页' }).boundingBox()
   expect(box?.width).toBeGreaterThanOrEqual(24)
   expect(box?.height).toBeGreaterThanOrEqual(24)
 })

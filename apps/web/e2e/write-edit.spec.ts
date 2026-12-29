@@ -91,7 +91,10 @@ test.describe('编辑页的新建与载入', () => {
     await field(page, '标题').fill('开头')
     await save(page)
 
-    await page.getByRole('link', { name: '首页' }).click()
+    await page
+      .getByRole('navigation', { name: '主导航' })
+      .getByRole('link', { name: '博客' })
+      .click()
     await expect(page).toHaveURL('/')
     await expect(page.getByRole('textbox')).toHaveCount(0)
     await page.goBack()
@@ -105,7 +108,10 @@ test.describe('编辑页的新建与载入', () => {
     await openNew(page)
     const id = idOf(page)
 
-    await page.getByRole('link', { name: '首页' }).click()
+    await page
+      .getByRole('navigation', { name: '主导航' })
+      .getByRole('link', { name: '博客' })
+      .click()
     await expect(page).toHaveURL('/')
     await expect(page.getByRole('textbox')).toHaveCount(0)
     await page.goBack()
@@ -289,7 +295,7 @@ test.describe('身份不够时的页面', () => {
     await signIn(context, 'stranger')
     await page.goto('/write/edit')
 
-    await expect(page.locator('main')).toHaveText('编辑文章这个账号没有写作权限回到首页')
+    await expect(page.locator('main')).toHaveText('编辑文章这个账号没有写作权限回到博客首页')
     await expect(page).toHaveURL(NEW_ADDRESS)
   })
 
@@ -302,7 +308,7 @@ test.describe('身份不够时的页面', () => {
 
     for (const id of [existing, randomUUID()]) {
       await page.goto(`/write/edit?id=${id}`)
-      await expect(page.locator('main')).toHaveText('编辑文章这个账号没有写作权限回到首页')
+      await expect(page.locator('main')).toHaveText('编辑文章这个账号没有写作权限回到博客首页')
     }
   })
 })
