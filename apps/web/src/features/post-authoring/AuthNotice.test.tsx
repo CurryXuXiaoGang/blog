@@ -40,8 +40,8 @@ describe('身份不够时的页面', () => {
   it('身份不够时的页面 / 不是作者：只有原因与回首页链接', () => {
     const { container } = show('not_author')
 
-    expect(container.textContent).toBe('这个账号没有写作权限回到首页')
-    expect(screen.getByRole('link', { name: '回到首页' })).toHaveAttribute('href', '/')
+    expect(container.textContent).toBe('这个账号没有写作权限回到博客首页')
+    expect(screen.getByRole('link', { name: '回到博客首页' })).toHaveAttribute('href', '/')
     expect(screen.queryByRole('button')).toBeNull()
   })
 })
