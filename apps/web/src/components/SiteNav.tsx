@@ -65,7 +65,8 @@ function MobileMenu() {
       <button
         ref={buttonRef}
         type="button"
-        className={styles.menuButton}
+        // Why tap-target: the rounded corners alone would cut into the 44×44 tap area.
+        className={`${styles.menuButton} tap-target`}
         aria-label="菜单"
         aria-expanded={open}
         aria-controls={sheetId}

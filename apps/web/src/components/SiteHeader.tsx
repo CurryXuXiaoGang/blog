@@ -7,7 +7,7 @@ export default function SiteHeader() {
   return (
     <header className={styles.header}>
       <div className={styles.inner}>
-        <a href={HOME_URL} className={styles.siteName}>
+        <a href={HOME_URL} className={`${styles.siteName} tap-target`}>
           curryxu
         </a>
         <SiteNav />

@@ -1,16 +1,26 @@
 /**
  * e2e tests for the tap areas of the header and footer links (site-shell / 页眉链接的点击范围).
  *
- * Only the internal 「首页」 link is ever clicked: tests do not visit external sites.
+ * Only the internal 「博客」 link is ever clicked: tests do not visit external sites.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { stubExternalSites } from './external'
 
 // Why: the spec asks for 44×44; hit testing in 0.25px steps can fall short by up to half a pixel.
 const MIN_HIT_SIZE = 43.5
 const PROBE_OFFSETS = [-21.5, 0, 21.5]
 
-function headerLink(page: Page, name: string) {
-  return page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name })
+function siteName(page: Page) {
+  return page.getByRole('banner').getByRole('link', { name: 'curryxu' })
+}
+
+function menuButton(page: Page) {
+  return page.getByRole('banner').getByRole('button', { name: '菜单' })
+}
+
+/** The one navigation that is shown: the wide row, or the open phone menu. */
+function mainNav(page: Page) {
+  return page.getByRole('navigation', { name: '主导航' })
 }
 
 async function boxOf(locator: Locator) {
@@ -25,7 +35,8 @@ async function expectTapTarget(page: Page, link: Locator): Promise<void> {
   const box = await boxOf(link)
   const { width, height, misses } = await link.evaluate(
     (el, { cx, cy, offsets }) => {
-      const hits = (x: number, y: number) => document.elementFromPoint(x, y)?.closest('a') === el
+      const hits = (x: number, y: number) =>
+        document.elementFromPoint(x, y)?.closest('a, button') === el
       const reach = (dx: number, dy: number) => {
         let distance = 0
         while (distance < 500 && hits(cx + dx * (distance + 0.25), cy + dy * (distance + 0.25))) {
@@ -43,7 +54,7 @@ async function expectTapTarget(page: Page, link: Locator): Promise<void> {
     },
     { cx: box.x + box.width / 2, cy: box.y + box.height / 2, offsets: PROBE_OFFSETS },
   )
-  const name = await link.innerText()
+  const name = (await link.getAttribute('aria-label')) ?? (await link.innerText())
   const viewport = page.viewportSize()!
   console.log(`tap area ${name} @ ${viewport.width}×${viewport.height}: ${width}×${height}`)
   expect.soft(misses, `「${name}」以下偏移点没有命中`).toEqual([])
@@ -51,13 +62,14 @@ async function expectTapTarget(page: Page, link: Locator): Promise<void> {
   expect.soft(height, `「${name}」点击范围高度`).toBeGreaterThanOrEqual(MIN_HIT_SIZE)
 }
 
-/** The ::after rectangle that receives taps, centred on the link's box. */
+/** The rectangle that receives taps: the link's box, widened by its ::after if it has one. */
 async function tapRectOf(link: Locator) {
   return link.evaluate((el) => {
     const box = el.getBoundingClientRect()
     const after = getComputedStyle(el, '::after')
-    const width = parseFloat(after.width)
-    const height = parseFloat(after.height)
+    const hasAfter = after.content !== 'none'
+    const width = Math.max(box.width, hasAfter ? parseFloat(after.width) : 0)
+    const height = Math.max(box.height, hasAfter ? parseFloat(after.height) : 0)
     const left = box.left + box.width / 2 - width / 2
     const top = box.top + box.height / 2 - height / 2
     return { left, top, right: left + width, bottom: top + height }
@@ -71,48 +83,72 @@ async function expectNoOverlap(first: Locator, second: Locator): Promise<void> {
   expect(overlaps, `两个点击范围重叠:${JSON.stringify([a, b])}`).toBe(false)
 }
 
+async function expectTapTargets(page: Page, controls: Locator[]): Promise<void> {
+  for (const control of controls) await expectTapTarget(page, control)
+  for (const [index, first] of controls.entries()) {
+    for (const second of controls.slice(index + 1)) await expectNoOverlap(first, second)
+  }
+}
+
+async function expectNoHorizontalScroll(page: Page): Promise<void> {
+  const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }))
+  expect(scrollWidth, '页面出现横向滚动').toBeLessThanOrEqual(clientWidth)
+}
+
 for (const viewport of [
   { width: 390, height: 844 },
   { width: 320, height: 640 },
-  { width: 844, height: 390 },
 ]) {
   test(`手机宽度下页眉链接的点击范围 / ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await page.goto('/')
-    for (const name of ['首页', '账号']) await expectTapTarget(page, headerLink(page, name))
-    await expectNoOverlap(headerLink(page, '首页'), headerLink(page, '账号'))
+    await expectTapTargets(page, [siteName(page), menuButton(page)])
+
+    await menuButton(page).click()
+    const links = mainNav(page).getByRole('link')
+    await expect(links).toHaveText(['博客', '我的秘书', '每日 AI 新闻', '账号', '我的秘书'])
+    await expectTapTargets(page, await links.all())
   })
 }
+
+test.describe('页眉链接的点击范围 / 844×390', () => {
+  test.use({ viewport: { width: 844, height: 390 } })
+
+  test('页眉外观不变', async ({ page }) => {
+    await page.goto('/')
+    expect((await boxOf(page.getByRole('banner'))).height).toBe(65)
+    const items = mainNav(page).getByRole('listitem').locator(':scope > a, :scope > button')
+    await expect(items).toHaveText(['博客', '我的秘书', '每日 AI 新闻', '下载', '账号'])
+    const controls = [siteName(page), ...(await items.all())]
+    const boxes = await Promise.all(controls.map(boxOf))
+    for (const box of boxes) expect(box.height).toBe(48)
+    // Why from 2: the space after the site name is free; only the items are 32px apart.
+    for (let i = 2; i < boxes.length; i++) {
+      expect(boxes[i].x - (boxes[i - 1].x + boxes[i - 1].width)).toBeCloseTo(32, 0)
+    }
+    await expectTapTargets(page, controls)
+    await expectNoHorizontalScroll(page)
+  })
+
+  for (const offset of [-18, 18]) {
+    test(`扩大区域里点击生效 / 中心偏移 ${offset}px`, async ({ page, context }) => {
+      // Why: a click that misses could land on an entry that leaves the site.
+      await stubExternalSites(context)
+      await page.goto('/no-such-page')
+      const box = await boxOf(mainNav(page).getByRole('link', { name: '博客' }))
+      expect(box.width / 2, '点击处没有超出链接本身').toBeLessThan(Math.abs(offset))
+      await page.mouse.click(box.x + box.width / 2 + offset, box.y + box.height / 2)
+      await expect(page).toHaveURL((url) => url.pathname === '/')
+    })
+  }
+})
 
 function footerLink(page: Page, name: string) {
   return page.getByRole('contentinfo').getByRole('link', { name })
 }
-
-test.describe('页眉链接的点击范围 / 390×844', () => {
-  test.use({ viewport: { width: 390, height: 844 } })
-
-  test('页眉外观不变', async ({ page }) => {
-    await page.goto('/')
-    expect((await boxOf(page.getByRole('banner'))).height).toBe(57)
-    const home = await boxOf(headerLink(page, '首页'))
-    const account = await boxOf(headerLink(page, '账号'))
-    expect(home.height).toBe(24)
-    expect(account.height).toBe(24)
-    expect(account.x - (home.x + home.width)).toBe(20)
-    const { scrollWidth, clientWidth } = await page.evaluate(() => ({
-      scrollWidth: document.documentElement.scrollWidth,
-      clientWidth: document.documentElement.clientWidth,
-    }))
-    expect(scrollWidth, '页面出现横向滚动').toBeLessThanOrEqual(clientWidth)
-  })
-
-  test('手机宽度下页眉链接的点击范围 / 扩大区域里点击生效', async ({ page }) => {
-    await page.goto('/no-such-page')
-    const box = await boxOf(headerLink(page, '首页'))
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 - 18)
-    await expect(page).toHaveURL((url) => url.pathname === '/')
-  })
-})
 
 const FOOTER_NAMES = ['用户协议', '隐私政策']
 
