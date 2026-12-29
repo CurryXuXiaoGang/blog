@@ -469,11 +469,9 @@ for (const scheme of SCHEMES) {
   test(`链接可辨识 / 列表标题键盘聚焦时出现下划线 — ${scheme}`, async ({ page }) => {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
-    // Skip link, the header links and the language button come first.
-    for (let i = 0; i < 9; i++) {
-      await page.keyboard.press('Tab')
-      if (await link.evaluate((el) => el === document.activeElement)) break
-    }
+    // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
+    // 7 账号, 8 English, 9 the post title.
+    for (let i = 0; i < 9; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)
