@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import os
+import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -23,10 +24,31 @@ CLEARED = ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_SESSION_TOKEN", "AWS_SECUR
 
 
 def test_aws隔离__pytest进程只用假凭据() -> None:
-    assert {name: os.environ.get(name) for name in FAKE_ENV} == FAKE_ENV
-    assert [name for name in CLEARED if name in os.environ] == []
-    assert not Path(os.environ["AWS_CONFIG_FILE"]).exists()
-    assert not Path(os.environ["AWS_SHARED_CREDENTIALS_FILE"]).exists()
+    """Imported into a process that already carries a login: every value must be overwritten."""
+    cleared = [*CLEARED, "AWS_ENDPOINT_URL", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"]
+    cleared += ["MEDIA_BUCKET", "S3_ENDPOINT_URL"]
+    expected = {**FAKE_ENV, "AWS_ENDPOINT_URL_S3": "http://s3.invalid"}
+    leaked = dict.fromkeys((*expected, *cleared), "from-the-developer")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import json, os, tests.conftest; print(json.dumps(dict(os.environ)))",
+        ],
+        cwd=REPO_ROOT / "apps" / "api",
+        env={"PATH": "/usr/bin:/bin", **leaked},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    seen = json.loads(result.stdout)
+
+    assert {name: seen.get(name) for name in expected} == expected
+    assert [name for name in cleared if name in seen] == []
+    assert not Path(seen["AWS_CONFIG_FILE"]).exists()
+    assert not Path(seen["AWS_SHARED_CREDENTIALS_FILE"]).exists()
 
 
 def _environment_seen_by(tmp_path: Path, script: str, tool: str) -> tuple[dict[str, str], str]:
@@ -46,7 +68,7 @@ def _environment_seen_by(tmp_path: Path, script: str, tool: str) -> tuple[dict[s
     )
     stand_in.chmod(0o755)
     # what a logged-in developer's shell might carry
-    leaked = dict.fromkeys((*FAKE_ENV, *CLEARED), "from-the-developer")
+    leaked = dict.fromkeys((*FAKE_ENV, *CLEARED, "S3_ENDPOINT_URL"), "from-the-developer")
     subprocess.run(
         ["/bin/bash", str(REPO_ROOT / "scripts" / script)],
         env={"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), **leaked},

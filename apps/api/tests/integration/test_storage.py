@@ -6,6 +6,7 @@ The endpoint does not resolve, so a test that forgot the mock could not reach an
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 from collections.abc import Iterator
@@ -183,6 +184,13 @@ def test_存储__凭据只来自占位值() -> None:
     assert (credentials.access_key, credentials.secret_key) == ("local", "local")
 
 
+def test_存储__测试进程里没给端点也连不到真实AWS() -> None:
+    # building a client sends nothing; this is where its requests would go
+    client = boto3.session.Session().client("s3", region_name=REGION)
+
+    assert client.meta.endpoint_url == ENDPOINT
+
+
 def test_存储__超时与重试上限() -> None:
     config = _storage()._s3().meta.config
 
@@ -250,3 +258,7 @@ async def test_本地存储__替身没起来时应用照常启动(
 
     async with app.router.lifespan_context(app):
         pass
+
+    assert ("app.main", logging.WARNING, "the local image bucket could not be created") in (
+        caplog.record_tuples
+    )
