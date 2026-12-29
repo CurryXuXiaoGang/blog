@@ -79,7 +79,7 @@ def _take(data: bytes, start: int, length: int) -> bytes:
 
 
 def _jpeg(data: bytes) -> CleanImage:
-    out = [b"\xff\xd8"]
+    out = bytearray(b"\xff\xd8")
     size: tuple[int, int] | None = None
     scanned = False
     position = 2
@@ -119,24 +119,24 @@ def _jpeg(data: bytes) -> CleanImage:
             kept = payload[:12]  # says how the colours are coded
         if kept is None:
             continue
-        out += [bytes([0xFF, marker]), (len(kept) + 2).to_bytes(2), kept]
+        out += bytes([0xFF, marker]) + (len(kept) + 2).to_bytes(2) + kept
 
         if marker == 0xDA:
             end = _JPEG_MARKER.search(data, position)
             if not end:
                 raise _refused("corrupt")
-            out.append(data[position : end.start()])
+            out += data[position : end.start()]
             position = end.start()
             scanned = True
 
     if not size or not scanned:
         raise _refused("corrupt")
-    out.append(b"\xff\xd9")
-    return CleanImage("jpg", *size, b"".join(out))
+    out += b"\xff\xd9"
+    return CleanImage("jpg", *size, bytes(out))
 
 
 def _png(data: bytes) -> CleanImage:
-    out = [_PNG_SIGNATURE]
+    out = bytearray(_PNG_SIGNATURE)
     size: tuple[int, int] | None = None
     pixels = False
     position = len(_PNG_SIGNATURE)
@@ -157,12 +157,12 @@ def _png(data: bytes) -> CleanImage:
         elif kind == b"IEND":
             break
         if kind in _PNG_KEPT:
-            out.append(chunk)
+            out += chunk
 
     if not size or not pixels:
         raise _refused("corrupt")
-    out.append(_PNG_END)
-    return CleanImage("png", *size, b"".join(out))
+    out += _PNG_END
+    return CleanImage("png", *size, bytes(out))
 
 
 def _webp(data: bytes) -> CleanImage:
@@ -170,7 +170,7 @@ def _webp(data: bytes) -> CleanImage:
     if end > len(data):
         raise _refused("corrupt")
     riff = data[:end]
-    out = [b"WEBP"]
+    out = bytearray(b"RIFF\0\0\0\0WEBP")  # the length is written last
     canvas: tuple[int, int] | None = None
     size: tuple[int, int] | None = None
     position = 12
@@ -200,12 +200,13 @@ def _webp(data: bytes) -> CleanImage:
             size = _vp8_size(payload) if kind == b"VP8 " else _vp8l_size(payload)
         elif kind not in (b"ALPH", b"ICCP"):
             continue
-        out += [kind, length.to_bytes(4, "little"), payload, bytes(length % 2)]
+        for part in (kind, head[4:], payload, bytes(length % 2)):
+            out += part
 
     if not size or (canvas and canvas != size):
         raise _refused("corrupt")
-    body = b"".join(out)
-    return CleanImage("webp", *size, b"RIFF" + len(body).to_bytes(4, "little") + body)
+    out[4:8] = (len(out) - 8).to_bytes(4, "little")
+    return CleanImage("webp", *size, bytes(out))
 
 
 def _vp8_size(payload: bytes) -> tuple[int, int]:
@@ -236,25 +237,27 @@ def _gif_table(data: bytes, position: int, packed: int) -> bytes:
     return _take(data, position, 3 * 2 ** ((packed & 7) + 1)) if packed & 0x80 else b""
 
 
-def _gif_blocks(data: bytes, position: int) -> tuple[list[bytes], int]:
-    """Sub-blocks, each with its length byte, up to and including the empty one."""
-    blocks: list[bytes] = []
+def _gif_blocks(data: bytes, position: int) -> tuple[bytes, int]:
+    """The run of sub-blocks up to and including the empty one, as it lies in the file."""
+    start = position
     while True:
         length = _take(data, position, 1)[0]
-        blocks.append(_take(data, position, length + 1))
         position += length + 1
         if not length:
-            return blocks, position
+            return data[start:position], position
 
 
-def _is_loop_count(blocks: list[bytes]) -> bool:
-    """NETSCAPE2.0 saying how often to repeat, and nothing besides."""
-    return (
-        len(blocks) == 3
-        and blocks[0] == b"\x0bNETSCAPE2.0"
-        and len(blocks[1]) == 4
-        and blocks[1][1] == 1
-    )
+def _loop_count(blocks: bytes) -> bytes:
+    """The loop extension with its repeat count and nothing besides, or nothing at all."""
+    identifier = blocks[:12]
+    if identifier not in (b"\x0bNETSCAPE2.0", b"\x0bANIMEXTS1.0"):
+        return b""
+    position = len(identifier)
+    while length := blocks[position]:
+        if length == 3 and blocks[position + 1] == 1:
+            return b"\x21\xff" + identifier + blocks[position : position + 4] + b"\x00"
+        position += length + 1
+    return b""
 
 
 def _gif(data: bytes) -> CleanImage:
@@ -262,7 +265,7 @@ def _gif(data: bytes) -> CleanImage:
     width = int.from_bytes(screen[:2], "little")
     height = int.from_bytes(screen[2:4], "little")
     colours = _gif_table(data, 13, screen[4])
-    out = [data[:6], screen, colours]
+    out = bytearray(data[:6] + screen + colours)
     control = b""  # waits for the frame it describes
     framed = False
     position = 13 + len(colours)
@@ -282,24 +285,25 @@ def _gif(data: bytes) -> CleanImage:
             position += 9 + len(table)
             code_size = _take(data, position, 1)
             blocks, position = _gif_blocks(data, position + 1)
-            out += [control, introducer, descriptor, table, code_size, *blocks]
+            for part in (control, introducer, descriptor, table, code_size, blocks):
+                out += part
             control = b""
             framed = True
         elif introducer == b"\x21":  # an extension
             label = _take(data, position, 1)
             blocks, position = _gif_blocks(data, position + 1)
             if label == b"\xf9":  # graphic control: delay, disposal, transparent colour
-                if len(blocks) != 2 or len(blocks[0]) != 5:
+                if len(blocks) != 6 or blocks[0] != 4:  # one sub-block of four bytes
                     raise _refused("corrupt")
-                control = b"\x21\xf9" + blocks[0] + b"\x00"
+                control = b"\x21\xf9" + blocks
             elif label == b"\x01":  # plain text takes its control block with it
                 control = b""
-            elif label == b"\xff" and _is_loop_count(blocks):
-                out += [b"\x21\xff", *blocks]
+            elif label == b"\xff":
+                out += _loop_count(blocks)
         else:
             raise _refused("corrupt")
 
     if not framed:
         raise _refused("corrupt")
-    out.append(b"\x3b")
-    return CleanImage("gif", width, height, b"".join(out))
+    out += b"\x3b"
+    return CleanImage("gif", width, height, bytes(out))

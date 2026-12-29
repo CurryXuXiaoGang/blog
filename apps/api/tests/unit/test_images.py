@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import random
 import struct
+import tracemalloc
 
 import pytest
 
@@ -200,6 +201,49 @@ def test_去掉附带信息_颜色配置和透明度保留() -> None:
 def test_去掉附带信息_JPEG扫描数据里的填充与重启标记保留() -> None:
     data = jpeg(16, 8)[:-2] + b"\xff\x00\xff\xd0\x00\xff\xff\xd9"
     assert clean_image(data).data == data
+
+
+@pytest.mark.parametrize("name", [b"NETSCAPE2.0", b"ANIMEXTS1.0"])
+@pytest.mark.parametrize("buffering_first", [True, False])
+def test_去掉附带信息_两种循环扩展都只留循环次数(name: bytes, buffering_first: bool) -> None:
+    identifier = b"\x0b" + name
+    count = b"\x03\x01\x07\x00"  # loop seven times
+    buffering = b"\x05\x02\x00\x00\x01\x00"
+    blocks = [buffering, count] if buffering_first else [count, buffering]
+    comment = bytes([len(SECRET)]) + SECRET
+    extension = b"\x21\xff" + identifier + b"".join(blocks) + comment + b"\x00"
+    out = clean_image(after_header(gif(3, 2), 19, extension)).data
+    assert out == after_header(gif(3, 2), 19, b"\x21\xff" + identifier + count + b"\x00")
+
+
+def many(part: bytes) -> bytes:
+    """About a megabyte of one tiny part over and over."""
+    return part * ((1 << 20) // len(part))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        jpeg(8, 8)[:-2] + many(b"\xff\xda\x00\x02") + b"\xff\xd9",
+        after_header(jpeg(8, 8), 2, many(b"\xff\xdb\x00\x02")),
+        png(1, 1)[:-12] + many(png_chunk(b"IDAT", b"")) + png_chunk(b"IEND", b""),
+        riff_webp(many(riff_chunk(b"ALPH", b"")), vp8l(4, 4)),
+        gif(1, 1)[:-2] + many(b"\x01a") + b"\x00\x3b",
+        after_header(gif(1, 1), 19, b"\x21\xfe" + many(b"\x01a") + b"\x00"),
+        after_header(gif(1, 1), 19, b"\x21\xff\x0bNETSCAPE2.0" + many(b"\x01a") + b"\x00"),
+    ],
+    ids=["jpeg-scans", "jpeg-tables", "png-chunks", "webp-chunks", "gif-frame", "gif-comment",
+         "gif-loop"],
+)  # fmt: skip
+def test_海量小段_内存用量不随段数膨胀(data: bytes) -> None:
+    tracemalloc.start()
+    try:
+        clean_image(data)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    # the output and one copy of it; a Python object for every part would be twenty times the input
+    assert peak < 8 * len(data), f"{peak / len(data):.1f} times the input"
 
 
 def test_去掉附带信息_动图仍是3帧并循环() -> None:
