@@ -491,12 +491,16 @@ describe('正文里生成的控件跟随界面语言', () => {
         '## 脚注',
         '<h2 class="sr-only">作者的标题</h2>',
         '<a href="#x" data-footnote-backref aria-label="作者的链接">甲</a>',
+        '<a href="#x" data-footnote-backref aria-label="返回引用 资料">乙</a>',
+        '<a href="#x" data-footnote-backref aria-label="返回引用 1 的资料">丙</a>',
       ].join('\n\n'),
     )
 
     const headings = [...body.querySelectorAll('h2')]
     expect(headings.map((h) => h.textContent)).toEqual(['footnote-label', '脚注', '作者的标题'])
-    const link = screen.getByRole('link', { name: '作者的链接' })
-    for (const el of [...headings, link]) expect(langOf(el)).toBe('zh-CN')
+    const links = ['作者的链接', '返回引用 资料', '返回引用 1 的资料'].map((name) =>
+      screen.getByRole('link', { name }),
+    )
+    for (const el of [...headings, ...links]) expect(langOf(el)).toBe('zh-CN')
   })
 })

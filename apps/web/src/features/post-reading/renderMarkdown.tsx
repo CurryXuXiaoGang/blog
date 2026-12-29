@@ -34,6 +34,7 @@ const schema = {
 const CONTENT_LANG = 'zh-CN'
 const FOOTNOTES = '脚注'
 const BACK_TO = '返回引用 '
+const GENERATED_BACK_LABEL = new RegExp(`^${BACK_TO}(\\d+(?:-\\d+)?)$`)
 
 function elements(node: Node): Element[] {
   const children = 'children' in node ? (node.children as Node[]) : []
@@ -252,12 +253,13 @@ export async function renderMarkdown(
       h2: heading('h2'),
       h3: heading('h3'),
       a: ({ node, children, ...props }) => {
+        // Anyone may write the attribute and a label; only the generated form is translated.
         const label = String(node?.properties.ariaLabel ?? '')
-        // Anyone may write the attribute; only a generated label ends in a number to keep.
-        const generated = props['data-footnote-backref'] !== undefined && label.startsWith(BACK_TO)
-        if (!generated) return <a {...props}>{children}</a>
+        const reference = GENERATED_BACK_LABEL.exec(label)?.[1]
+        if (props['data-footnote-backref'] === undefined || !reference)
+          return <a {...props}>{children}</a>
         return (
-          <FootnoteBackref {...props} reference={label.slice(BACK_TO.length)}>
+          <FootnoteBackref {...props} reference={reference}>
             {children}
           </FootnoteBackref>
         )
