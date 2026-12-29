@@ -105,21 +105,28 @@ describe('图片页', () => {
     ])
   })
 
-  it('图片页 / 已删除的图片给出描述、尺寸、大小、找不回的日期与「恢复」，不取缩略图', async () => {
+  it('图片页 / 已删除的图片有缩略图、上传日期、用在哪里、找不回的日期与「恢复」', async () => {
     // 17:00Z is already the next day in Shanghai
     const deletedAt = '2026-12-27T17:00:00Z'
-    images.mockResolvedValue(found([image(1, { deletedAt }), image(2, { deletedAt, alt: '' })]))
+    const posts = [use(1, '甲', true)]
+    images.mockResolvedValue(
+      found([image(1, { deletedAt, posts }), image(2, { deletedAt, alt: '' })]),
+    )
 
     const view = await show()
 
     const [card, bare] = cards()
     expect(card).toHaveTextContent(
-      '已删除示例图 11600×1200 · 320 KB2026-12-28 删除，2027-01-27 以后找不回',
+      '已删除示例图 12026-12-29 上传 · 1600×1200 · 320 KB用在：《甲》（已发布）2026-12-28 删除，2027-01-27 以后找不回',
     )
-    expect(bare).toHaveTextContent('已删除没有描述1600×1200 · 320 KB')
+    expect(bare).toHaveTextContent('已删除没有描述2026-12-29 上传 · 1600×1200 · 320 KB没有文章用到')
     expect(within(card!).getByRole('button', { name: '恢复' })).toBeInTheDocument()
     expect(within(card!).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
-    expect(view.container.querySelector('img')).toBeNull()
+    const thumbs = [...view.container.querySelectorAll('img')].map((img) => img.getAttribute('src'))
+    expect(thumbs).toEqual([
+      `/api/v1/admin/media/${image(1).id}/content?deleted=true`,
+      `/api/v1/admin/media/${image(2).id}/content?deleted=true`,
+    ])
   })
 
   it('图片页 / 八成提示', async () => {

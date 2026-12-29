@@ -132,6 +132,18 @@ describe('预览里的图片', () => {
     )
   })
 
+  it('已删的图在预览里仍按已删除处理：不带 deleted，404 后不续期、不重新载入', async () => {
+    answer(404)
+    await opened()
+
+    await fail()
+
+    expect(screen.getByRole('img', { name: '图' }).getAttribute('src')).toBe(AUTHOR)
+    expect(read.mock.calls.map(([url]) => url)).toEqual([AUTHOR])
+    expect(renewSession).not.toHaveBeenCalled()
+    expect(loads).toEqual([])
+  })
+
   it('续期后仍是 401：不重新载入', async () => {
     answer(401)
     await opened()

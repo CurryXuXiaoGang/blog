@@ -65,7 +65,7 @@ test('多选两张后继续打字，填描述，发布后读者看得到', async
   await expect(images(page).getByText('已传好')).toHaveCount(2)
 
   await expect(body(page)).toHaveValue(
-    /^甲\n!\[\]\(\/media\/[0-9a-f]{32}-600x400\.png\)\n!\[\]\(\/media\/[0-9a-f]{32}-600x400\.png\)\n乙$/,
+    /^甲\n\n!\[\]\(\/media\/[0-9a-f]{32}-600x400\.png\)\n\n!\[\]\(\/media\/[0-9a-f]{32}-600x400\.png\)\n\n乙$/,
   )
   await expect(status(page)).toContainText('已保存')
   expect(await savedBody(page)).toBe(await body(page).inputValue())
@@ -104,7 +104,7 @@ test('断网失败后离开有提示，重试后图片总数为 1', async ({ pag
   await picker(page).setInputFiles(await sample(page))
 
   await expect(images(page)).toContainText('没传上去：网络断了。正文和图片都还在。')
-  await expect(body(page)).toHaveValue(/^甲\n!\[\]\(\/media\//)
+  await expect(body(page)).toHaveValue(/^甲\n\n!\[\]\(\/media\//)
   await expect(status(page)).toContainText('已保存')
   expect(await asksBeforeLeaving(page)).toBe(true)
 
@@ -286,7 +286,29 @@ test('拖到正文的某一行上：插在落点，不是光标处', async ({ pa
     [...file.buffer],
   )
 
-  await expect(body(page)).toHaveValue(/^第一行\n!\[\]\(\/media\/[^)]+\)\n第二行\n第三行$/)
+  await expect(body(page)).toHaveValue(/^第一行\n\n!\[\]\(\/media\/[^)]+\)\n\n第二行\n第三行$/)
+})
+
+test('拖到正文框外：不打开文件、不离开页面，提示拖到正文里', async ({ page }) => {
+  await page.goto('/write/edit')
+  await body(page).fill('甲')
+  const file = await sample(page)
+
+  const opened = await field(page, '标题').evaluate(
+    (input, bytes) => {
+      const data = new DataTransfer()
+      data.items.add(new File([new Uint8Array(bytes)], 'a.png', { type: 'image/png' }))
+      const init = { bubbles: true, cancelable: true, dataTransfer: data }
+      // true would let the browser open the file in place of this page.
+      return ['dragover', 'drop'].map((type) => input.dispatchEvent(new DragEvent(type, init)))
+    },
+    [...file.buffer],
+  )
+
+  expect(opened).toEqual([false, false])
+  await expect(page.locator('main').getByRole('alert')).toHaveText('请把图片拖到正文里')
+  await expect(body(page)).toHaveValue('甲')
+  await expect(images(page)).toHaveCount(0)
 })
 
 for (const width of [375, 1280]) {

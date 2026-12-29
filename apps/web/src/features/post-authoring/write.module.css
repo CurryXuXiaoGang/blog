@@ -354,6 +354,11 @@
   color: var(--warn-text);
 }
 
+/* Words that move to the next line together rather than leave one behind. */
+.phrase {
+  display: inline-block;
+}
+
 .hint.error,
 .status.error {
   color: var(--danger-text);

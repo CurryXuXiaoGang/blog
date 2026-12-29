@@ -74,38 +74,31 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
   return (
     <li className={`${styles.card} ${styles.upload}`}>
       <div className={styles.imageHead}>
-        {deletedAt ? (
-          // A deleted image cannot be read, not even by the author.
-          <span className={styles.imageThumb} />
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element -- read with the login cookie
-          <img
-            className={styles.imageThumb}
-            src={`/api/v1/admin/media/${id}/content`}
-            alt=""
-            loading="lazy"
-          />
-        )}
+        {/* A deleted one stays visible here, so that the author knows what to restore. */}
+        {/* eslint-disable-next-line @next/next/no-img-element -- read with the login cookie */}
+        <img
+          className={styles.imageThumb}
+          src={`/api/v1/admin/media/${id}/content${deletedAt ? '?deleted=true' : ''}`}
+          alt=""
+          loading="lazy"
+        />
         <div>
           <p id={titleId} className={styles.noticeTitle}>
             {deletedAt ? '已删除' : described}
           </p>
-          {deletedAt ? (
-            <>
-              <p className={styles.hint}>{described}</p>
-              <p className={styles.hint}>{measures}</p>
-              <p className={styles.hint}>
-                {formatDate(deletedAt)} 删除，
+          {deletedAt && <p className={styles.hint}>{described}</p>}
+          <p className={styles.hint}>
+            {formatDate(image.createdAt)} 上传 · {measures}
+          </p>
+          <p className={styles.hint}>{usedIn(image.posts)}</p>
+          {deletedAt && (
+            <p className={styles.hint}>
+              {formatDate(deletedAt)} 删除，
+              {/* Kept together: on a narrow screen it goes to the next line as a whole. */}
+              <span className={styles.phrase}>
                 {formatDate(new Date(Date.parse(deletedAt) + RECOVERY_MS).toISOString())} 以后找不回
-              </p>
-            </>
-          ) : (
-            <>
-              <p className={styles.hint}>
-                {formatDate(image.createdAt)} 上传 · {measures}
-              </p>
-              <p className={styles.hint}>{usedIn(image.posts)}</p>
-            </>
+              </span>
+            </p>
           )}
         </div>
       </div>

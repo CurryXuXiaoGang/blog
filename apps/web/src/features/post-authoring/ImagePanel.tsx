@@ -7,7 +7,15 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import type { AdminApi } from '@/lib/admin-api'
 import type { MediaUsage } from '@/lib/api-client'
 import AuthNotice from './AuthNotice'
-import { getAlt, insertImage, removeImage, replaceBody, setAlt, shifted } from './imageMarkdown'
+import {
+  getAlt,
+  insertImage,
+  removeImage,
+  replaceBody,
+  setAlt,
+  shifted,
+  type Added,
+} from './imageMarkdown'
 import { keepCaretLine } from './keepCaretLine'
 import KeepInPlace from './KeepInPlace'
 import { ACCEPT, processImage } from './processImage'
@@ -52,7 +60,9 @@ function useInsertion(props: Props) {
   const latest = useRef(props)
   const composing = useRef(false)
   /** 排着队等的插入；处理是一张接一张的，所以至多一个 */
-  const waiting = useRef<{ url: string; place?: Place; done(inserted: boolean): void } | null>(null)
+  const waiting = useRef<{ url: string; place?: Place; done(added: Added | null): void } | null>(
+    null,
+  )
   /** 打开这一页以后正文框有没有得到过焦点；没有的话光标在哪里不算数 */
   const focused = useRef(false)
 
@@ -70,14 +80,13 @@ function useInsertion(props: Props) {
       : focused.current
         ? input.selectionEnd
         : input.value.length
-    const length = input.value.length
     const inserted = keepCaretLine(input, () => insertImage(input, url, at))
     // 同一次拖进来的下一张接在它后面
     if (inserted && place) {
-      place.at = at + input.value.length - length
-      place.text = input.value
+      place.at = inserted.end
+      place.text = inserted.text
     }
-    next.done(inserted)
+    next.done(inserted?.added ?? null)
   })
 
   useEffect(() => {
@@ -116,7 +125,7 @@ function useInsertion(props: Props) {
 
   return useCallback(
     (url: string, place?: Place) =>
-      new Promise<boolean>((done) => {
+      new Promise<Added | null>((done) => {
         waiting.current = { url, place, done }
         flush.current()
       }),
@@ -130,6 +139,8 @@ export default function ImagePanel(props: Props) {
   const [items, setItems] = useState<UploadItem[]>([])
   const [usage, setUsage] = useState<MediaUsage | null>(null)
   const [tooMany, setTooMany] = useState(false)
+  /** 有文件落在正文框外 */
+  const [missed, setMissed] = useState(false)
   const queue = useRef<UploadQueue | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -177,8 +188,30 @@ export default function ImagePanel(props: Props) {
   }, [api])
 
   const add = useCallback((files: File[], place?: Place) => {
-    if (files.length > 0) setTooMany(queue.current?.add(files, place) === false)
+    if (files.length === 0) return
+    setMissed(false)
+    setTooMany(queue.current?.add(files, place) === false)
   }, [])
+
+  // 落在正文框外的文件：浏览器默认会打开它、离开这一页
+  useEffect(() => {
+    const outside = (event: DragEvent) =>
+      event.target !== inputRef.current && event.dataTransfer?.types.includes('Files')
+    function over(event: DragEvent) {
+      if (outside(event)) event.preventDefault()
+    }
+    function drop(event: DragEvent) {
+      if (!outside(event)) return
+      event.preventDefault()
+      setMissed(true)
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('drop', drop)
+    }
+  }, [inputRef])
 
   const locked = useRef(readOnly)
   useEffect(() => {
@@ -234,7 +267,7 @@ export default function ImagePanel(props: Props) {
   function removeFromBody(item: UploadItem) {
     const input = inputRef.current
     if (!input) return
-    const next = removeImage(input.value, item.url!)
+    const next = removeImage(input.value, item.url!, items)
     // 地址还在却认不出那段语法：什么也删不掉，这一条留着
     if (next === input.value && next.includes(item.url!)) return
     focusButton()
@@ -288,6 +321,7 @@ export default function ImagePanel(props: Props) {
         }}
       />
       {tooMany && <Notice>一次最多 10 张</Notice>}
+      {missed && <Notice>请把图片拖到正文里</Notice>}
       {usage &&
         usageHints(usage).map((hint) => (
           <p key={hint} className={`${styles.hint} ${styles.changed}`}>

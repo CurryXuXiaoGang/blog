@@ -15,31 +15,55 @@ function change(
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
+/** 删掉这张图时，要跟着收掉什么 */
+export type Added = {
+  /** 插入让正文多了几个空行；图片占掉作者的一个空行时是 -1 */
+  lines: number
+  /** 插入时它后面的第一行文字；后面没有文字时为 undefined */
+  next: string | undefined
+}
+
+/** 一段插进正文的图：插完的正文、下一张该插的位置，和删它时要用的 */
+export type Inserted = { text: string; end: number; added: Added }
+
+const BLANK = /^[ \t]*$/
+const blanks = (text: string) => text.split('\n').filter((line) => BLANK.test(line)).length
+/** 比较两行是不是同一行：图片的描述改了不算 */
+const bare = (line: string | undefined) => line?.replace(/!\[[^\]]*\]/g, '![]')
+
 /**
- * 在 `at`（默认是光标处，有选区时是它末尾）另起一行插入 `![](url)`，不替换任何文字。
- * 不是插在光标处时，光标留在作者那里。放不下时什么也不改。
+ * 在 `at`（默认是光标处，有选区时是它末尾）插入 `![](url)`，前后各留一个空行（已有的不再加），
+ * 不替换任何文字。下一张从空行后面接着插；插在光标处时光标也停在那里，否则光标留在作者那里。
+ * 放不下时什么也不改，返回 null。
  */
 export function insertImage(
   input: HTMLTextAreaElement,
   url: string,
   at = input.selectionEnd,
-): boolean {
-  const before = input.value.slice(0, at)
-  const after = input.value.slice(at)
-  const lead = before && !before.endsWith('\n') ? '\n' : ''
-  const trail = after.startsWith('\n') ? '' : '\n'
-  const text = `${lead}![](${url})${trail}`
-  if ([...input.value, ...text].length > LIMIT) return false
+): Inserted | null {
+  const old = input.value
+  const before = old.slice(0, at)
+  const after = old.slice(at)
+  const lead =
+    !before || /(^|\n)[ \t]*\n$/.test(before) ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+  const trail = /^\n[ \t]*\n/.test(after) ? '' : after.startsWith('\n') ? '\n' : '\n\n'
+  const image = `![](${url})`
+  const text = `${lead}${image}${trail}`
+  if ([...old, ...text].length > LIMIT) return null
   const { selectionStart, selectionEnd, selectionDirection } = input
   const atCaret = at === selectionEnd
   change(input, text, at, at, atCaret ? 'end' : 'preserve')
+  // 越过图片后面的空行。按自己拼出来的正文算：在 React 提交过程中改输入框，值要等下一次画面才换过来
+  const written = `${before}${text}${after}`
+  const imageEnd = at + lead.length + image.length
+  const end = imageEnd + /^\n[ \t]*\n/.exec(written.slice(imageEnd))![0].length
+  if (atCaret) input.setSelectionRange(end, end)
   // 正好插在选区开头时浏览器会把它算进选区
-  if (!atCaret && at === selectionStart && selectionEnd > at) {
+  else if (at === selectionStart && selectionEnd > at) {
     input.setSelectionRange(at + text.length, selectionEnd + text.length, selectionDirection)
   }
-  // 后面本来就有换行时也停到下一行，接着打字不会挤在图片那一行
-  if (atCaret && !trail) input.setSelectionRange(input.selectionEnd + 1, input.selectionEnd + 1)
-  return true
+  const next = after.split('\n').find((line) => !BLANK.test(line))
+  return { text: written, end, added: { lines: blanks(written) - blanks(old), next } }
 }
 
 /** 找落点时两边各比这么多个字 */
@@ -139,12 +163,48 @@ export function setAlt(body: string, url: string, alt: string): string {
   return next
 }
 
-/** 删掉这张图的每一处语法；独占一行时连这一行一起删 */
-export function removeImage(body: string, url: string): string {
+/** 插进正文的一张图；`added` 会随别的图被删而改 */
+type Placed = { url?: string; added?: Added }
+
+/** 删掉独占一行的第 `at` 行图片，连同插入它时多出来的空行。不删任何有文字的行。 */
+function collect(body: string, at: number, url: string, inserted: readonly Placed[]): string {
+  const added = inserted.find((each) => each.url === url)!.added!
+  const lines = body.split('\n')
+  lines.splice(at, 1)
+  let from = at
+  while (from > 0 && BLANK.test(lines[from - 1]!)) from--
+  let to = at
+  while (to < lines.length && BLANK.test(lines[to]!)) to++
+  const run = to - from
+  const rest = Math.max(0, run - added.lines)
+  let keep = rest
+  // 后面的文字不是插入时就在那里的（后来写的，或是另一张图）：两段之间仍留一个空行
+  if (from > 0 && to < lines.length && bare(lines[to]) !== bare(added.next)) {
+    keep = Math.max(rest, Math.min(run, 1))
+    // 这次没收掉的，记给后面那张图，删它时一起收
+    const heir = inserted.find((each) => each.url && lines[to]!.includes(`](${each.url}`))
+    if (heir?.added) heir.added.lines += keep - (run - added.lines)
+  }
+  if (keep < run) lines.splice(from + keep, run - keep)
+  else lines.splice(to, 0, ...Array<string>(keep - run).fill(''))
+  return lines.join('\n')
+}
+
+/**
+ * 删掉这张图的每一处语法；独占一行时连这一行一起删。本页插入的那张（在 `inserted` 里），
+ * 第一处独占一行的还收掉插入时多出来的空行。
+ */
+export function removeImage(body: string, url: string, inserted: readonly Placed[] = []): string {
   let next = body
+  let added = inserted.find((each) => each.url === url)?.added
   for (let found = syntax(next, url); found; found = syntax(next, url)) {
     let { start, end } = found
     const alone = (start === 0 || next[start - 1] === '\n') && (next[end] ?? '\n') === '\n'
+    if (alone && added) {
+      next = collect(next, next.slice(0, start).split('\n').length - 1, url, inserted)
+      added = undefined
+      continue
+    }
     if (alone && next[end] === '\n') end++
     else if (alone && start > 0) start--
     next = next.slice(0, start) + next.slice(end)

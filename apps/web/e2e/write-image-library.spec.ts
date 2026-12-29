@@ -138,10 +138,53 @@ test('删除在用的图片后读者看不到，恢复后又能看到', async ({
   await page.getByRole('button', { name: '删除图片' }).click()
   await expect(cards(page)).toContainText('以后找不回')
   expect(await asReader()).toBe(404)
+  // Readers have lost it; the author still sees which one it is, and where it was used.
+  await page.reload()
+  await expect(cards(page)).toContainText('用在：《甲》（已发布）')
+  await expect
+    .poll(() => page.locator('main img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBe(600)
 
   await page.getByRole('button', { name: '恢复' }).click()
+  await expect(page.getByRole('button', { name: '删除', exact: true })).toBeVisible()
   await expect(cards(page)).toContainText('用在：《甲》（已发布）')
   expect(await asReader()).toBe(200)
+})
+
+test('390px：已删除卡片上「…以后找不回」整段在同一行', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/write/images')
+  await seedImage(page)
+  await page.reload()
+  await page.getByRole('button', { name: '删除', exact: true }).click()
+  await page.getByRole('button', { name: '删除图片' }).click()
+  await expect(cards(page)).toContainText('以后找不回')
+
+  // The boxes of the text from the date to the last character: one row means one height.
+  const rows = await cards(page)
+    .getByText('以后找不回')
+    .last()
+    .evaluate((element) => {
+      const walker = document.createTreeWalker(element.closest('li')!, NodeFilter.SHOW_TEXT)
+      const texts: Text[] = []
+      while (walker.nextNode()) texts.push(walker.currentNode as Text)
+      const whole = texts.map((each) => each.data).join('')
+      const tops = new Set<number>()
+      let at = 0
+      const from = whole.indexOf(' 以后找不回') - '2027-01-01'.length
+      const to = whole.indexOf('以后找不回') + '以后找不回'.length
+      for (const text of texts) {
+        for (let i = 0; i < text.length; i++, at++) {
+          if (at < from || at >= to) continue
+          const range = document.createRange()
+          range.setStart(text, i)
+          range.setEnd(text, i + 1)
+          tops.add(Math.round(range.getClientRects()[0]!.top))
+        }
+      }
+      return tops.size
+    })
+  expect(rows).toBe(1)
 })
 
 test('320px：列表、确认框、出错与已删除', async ({ page }) => {

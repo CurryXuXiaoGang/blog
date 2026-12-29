@@ -15,41 +15,104 @@ function textarea(value: string, at = value.length, end = at) {
 }
 
 describe('在写作页插入图片 / 插入语法', () => {
+  const IMAGE = `![](${URL})`
+
   it.each([
-    ['', 0, `![](${URL})\n`],
-    ['甲', 1, `甲\n![](${URL})\n`],
-    ['甲\n', 2, `甲\n![](${URL})\n`],
-    ['甲乙', 1, `甲\n![](${URL})\n乙`],
-    ['甲\n\n乙', 2, `甲\n![](${URL})\n乙`],
-    ['甲\n乙', 1, `甲\n![](${URL})\n乙`],
-  ])('%j 在 %i 处独占一行插入，光标停在它后面', (before, at, after) => {
+    ['', 0, `${IMAGE}\n\n`],
+    ['甲', 1, `甲\n\n${IMAGE}\n\n`],
+    ['甲\n', 2, `甲\n\n${IMAGE}\n\n`],
+    ['甲\n\n', 3, `甲\n\n${IMAGE}\n\n`],
+    ['甲乙', 1, `甲\n\n${IMAGE}\n\n乙`],
+    ['甲\n乙', 1, `甲\n\n${IMAGE}\n\n乙`],
+    ['甲\n乙', 2, `甲\n\n${IMAGE}\n\n乙`],
+    ['甲\n\n乙', 2, `甲\n\n${IMAGE}\n\n乙`],
+    ['甲\n\n乙', 3, `甲\n\n${IMAGE}\n\n乙`],
+    ['甲\n \n乙', 1, `甲\n\n${IMAGE}\n \n乙`],
+  ])('%j 在 %i 处插入：前后各一个空行，光标停在空行后面', (before, at, after) => {
     const input = textarea(before, at)
     const typed = vi.fn()
     input.addEventListener('input', typed)
 
-    expect(insertImage(input, URL)).toBe(true)
+    expect(insertImage(input, URL)).not.toBeNull()
 
     expect(input.value).toBe(after)
-    expect(input.selectionStart).toBe(after.indexOf(`![](${URL})`) + `![](${URL})\n`.length)
+    const image = after.indexOf(IMAGE) + IMAGE.length
+    const skipped = /^\n[ \t]*\n/.exec(after.slice(image))![0]
+    expect(input.selectionStart).toBe(image + skipped.length)
     expect(typed).toHaveBeenCalledOnce()
   })
 
   it('选中的文字不会被替换掉', () => {
     const input = textarea('甲乙丙', 0, 2)
     insertImage(input, URL)
-    expect(input.value).toBe(`甲乙\n![](${URL})\n丙`)
+    expect(input.value).toBe(`甲乙\n\n${IMAGE}\n\n丙`)
   })
 
-  it('插入后超过 100 000 个字符时不插入', () => {
-    const line = `![](${URL})\n`
-    const room = 100_000 - line.length - 1
+  it('插入后超过 100 000 个字符时不插入，补的空行也算', () => {
+    const room = 100_000 - `\n\n${IMAGE}\n\n`.length
     // 按字符数算，表情算一个
     const fits = textarea('🌲'.repeat(room))
-    expect(insertImage(fits, URL)).toBe(true)
+    expect(insertImage(fits, URL)).not.toBeNull()
 
     const full = textarea('字'.repeat(room + 1))
-    expect(insertImage(full, URL)).toBe(false)
+    expect(insertImage(full, URL)).toBeNull()
     expect(full.value).toBe('字'.repeat(room + 1))
+  })
+})
+
+describe('上传进度与失败 / 从正文删掉时收掉插入时多出来的空行', () => {
+  /** 插一张图，记下删它时要用的 */
+  function put(input: HTMLTextAreaElement, url: string, at?: number) {
+    return { url, added: insertImage(input, url, at)!.added }
+  }
+
+  it.each([
+    ['', 0, ''],
+    ['甲', 1, '甲'],
+    ['甲', 0, '甲'],
+    ['甲\n', 2, '甲\n'],
+    ['甲\n\n', 3, '甲\n\n'],
+    ['甲乙', 1, '甲\n乙'],
+    ['甲\n乙', 1, '甲\n乙'],
+    ['甲\n\n乙', 2, '甲\n\n乙'],
+    ['甲\n\n乙', 3, '甲\n\n乙'],
+    ['甲\n\n\n\n乙', 3, '甲\n\n\n\n乙'],
+  ])('%j 在 %i 处插入再删掉：得到 %j', (before, at, after) => {
+    const input = textarea(before, at)
+    const one = put(input, URL)
+    expect(removeImage(input.value, URL, [one])).toBe(after)
+  })
+
+  it.each([
+    ['甲', 1, '甲\n\n乙'],
+    ['', 0, '乙'],
+  ])('%j 末尾插入后接着写：删掉图片，写下的文字还在、段落不并到一起', (before, at, after) => {
+    const input = textarea(before, at)
+    const one = put(input, URL)
+    expect(removeImage(`${input.value}乙`, URL, [one])).toBe(after)
+  })
+
+  it.each([
+    ['甲', 1, '甲'],
+    ['甲\n乙', 1, '甲\n乙'],
+    ['甲\n\n乙', 2, '甲\n\n乙'],
+  ])('%j 连插两张，不论先删哪一张，两张删完都回到 %j', (before, at, after) => {
+    for (const order of [
+      [URL, OTHER],
+      [OTHER, URL],
+    ]) {
+      const input = textarea(before, at)
+      const both = [put(input, URL), put(input, OTHER)]
+      let body = input.value
+      for (const url of order) body = removeImage(body, url, both)
+      expect(body).toBe(after)
+    }
+  })
+
+  it('两张删掉一张：另一张仍独占一段', () => {
+    const input = textarea('甲\n乙', 1)
+    const both = [put(input, URL), put(input, OTHER)]
+    expect(removeImage(input.value, URL, both)).toBe(`甲\n\n![](${OTHER})\n\n乙`)
   })
 })
 
@@ -147,9 +210,9 @@ describe('在写作页插入图片 / 插在指定位置', () => {
   it('不在光标处插入时，光标留在原处，返回下一张该插的位置', () => {
     const input = textarea('甲\n乙', 0)
 
-    expect(insertImage(input, URL, 3)).toBe(true)
+    expect(insertImage(input, URL, 3)?.end).toBe(input.value.length)
 
-    expect(input.value).toBe(`甲\n乙\n![](${URL})\n`)
+    expect(input.value).toBe(`甲\n乙\n\n![](${URL})\n\n`)
     expect(input.selectionStart).toBe(0)
   })
 

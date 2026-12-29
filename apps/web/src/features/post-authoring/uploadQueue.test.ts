@@ -36,7 +36,7 @@ function queue() {
     },
     insert: async (url) => {
       log.push(`insert ${url}`)
-      return inserted
+      return inserted ? { lines: 0, next: undefined } : null
     },
     upload: (id) => {
       log.push(`upload ${id}`)

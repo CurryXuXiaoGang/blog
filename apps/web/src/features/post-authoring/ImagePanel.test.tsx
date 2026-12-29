@@ -132,8 +132,11 @@ describe('在写作页插入图片', () => {
     const lines = body().value.split('\n')
     expect(lines).toEqual([
       '甲',
+      '',
       expect.stringMatching(URL_OF),
+      '',
       expect.stringMatching(URL_OF),
+      '',
       '乙',
     ])
     expect(api.save).toHaveBeenLastCalledWith(
@@ -295,10 +298,25 @@ describe('上传进度与失败', () => {
     click('从正文删掉')
     await pass(3000)
 
-    expect(body()).toHaveValue('甲\n乙')
+    // 「乙」是插完以后在下一段写的，仍是两段
+    expect(body()).toHaveValue('甲\n\n乙')
     expect(screen.queryByRole('list', { name: '插入的图片' })).toBeNull()
     expect(asksBeforeLeaving()).toBe(false)
     expect(button('插入图片')).toHaveFocus()
+  })
+
+  it('插在两行中间再删掉两张：插入时多出来的空行一起收掉', async () => {
+    api.uploadImage.mockResolvedValue(failed({ kind: 'network' }))
+    await open({ bodyMarkdown: '甲\n乙' })
+    act(() => body().focus())
+    body().setSelectionRange(1, 1)
+    await choose(file(), file('b.jpg'))
+
+    fireEvent.click(screen.getAllByRole('button', { name: '从正文删掉' })[0]!)
+    expect(body().value.split('\n')).toEqual(['甲', '', expect.stringMatching(URL_OF), '', '乙'])
+    click('从正文删掉')
+
+    expect(body()).toHaveValue('甲\n乙')
   })
 
   it('从正文删掉删不动时，这一条留着', async () => {
@@ -460,7 +478,7 @@ describe('插在哪里', () => {
 
     await choose(file())
 
-    expect(body().value).toMatch(/^甲\n乙\n!\[\]/)
+    expect(body().value).toMatch(/^甲\n乙\n\n!\[\]/)
   })
 
   it('写过又离开：插在上次光标处', async () => {
@@ -471,7 +489,7 @@ describe('插在哪里', () => {
 
     await choose(file())
 
-    expect(body().value).toMatch(/^甲\n!\[\].*\n乙$/)
+    expect(body().value).toMatch(/^甲\n\n!\[\].*\n\n乙$/)
   })
 
   const drop = async (files: File[]) => {
@@ -496,8 +514,11 @@ describe('插在哪里', () => {
 
     expect(body().value.split('\n')).toEqual([
       '甲',
+      '',
       expect.stringMatching(URL_OF),
+      '',
       expect.stringMatching(URL_OF),
+      '',
       '乙',
     ])
     expect(body().selectionStart).toBe(body().value.length)
@@ -514,7 +535,7 @@ describe('插在哪里', () => {
     finish(good)
     await pass()
 
-    expect(body().value).toMatch(/^前前甲\n!\[\].*\n乙$/)
+    expect(body().value).toMatch(/^前前甲\n\n!\[\].*\n\n乙$/)
   })
 
   it('浏览器说不出落点：插在光标处', async () => {
@@ -524,7 +545,52 @@ describe('插在哪里', () => {
 
     await drop([file()])
 
-    expect(body().value).toMatch(/^甲\n!\[\].*\n乙$/)
+    expect(body().value).toMatch(/^甲\n\n!\[\].*\n\n乙$/)
+  })
+})
+
+describe('拖到正文框外', () => {
+  const HINT = '请把图片拖到正文里'
+  const files = () => ({ types: ['Files'], files: [file()] })
+  const title = () => screen.getByRole('textbox', { name: '标题' })
+
+  it('不打开文件、不插入，提示拖到正文里；再选图后收起', async () => {
+    await open()
+
+    // false：默认动作（打开文件、离开本页）被拦下
+    expect(fireEvent.dragOver(title(), { dataTransfer: files() })).toBe(false)
+    expect(screen.queryByText(HINT)).toBeNull()
+    expect(fireEvent.drop(title(), { dataTransfer: files() })).toBe(false)
+    await pass()
+
+    expect(screen.getByRole('alert')).toHaveTextContent(HINT)
+    expect(processImage).not.toHaveBeenCalled()
+    expect(body()).toHaveValue('甲')
+
+    await choose(file())
+    expect(screen.queryByText(HINT)).toBeNull()
+  })
+
+  it('落在页面空白处一样；落在正文框里照常插入、不提示', async () => {
+    await open()
+
+    expect(fireEvent.drop(document.body, { dataTransfer: files() })).toBe(false)
+    expect(screen.getByRole('alert')).toHaveTextContent(HINT)
+
+    fireEvent.drop(body(), { dataTransfer: files() })
+    await pass()
+
+    expect(screen.queryByText(HINT)).toBeNull()
+    expect(body().value).toMatch(URL_OF)
+  })
+
+  it('拖文字不受影响', async () => {
+    await open()
+    const text = { types: ['text/plain'], files: [] }
+
+    expect(fireEvent.dragOver(title(), { dataTransfer: text })).toBe(true)
+    expect(fireEvent.drop(title(), { dataTransfer: text })).toBe(true)
+    expect(screen.queryByText(HINT)).toBeNull()
   })
 })
 
@@ -580,7 +646,7 @@ describe('语法没了又回来', () => {
     await choose(file(), file('b.jpg'))
     const written = body().value
 
-    type(written.split('\n').slice(0, 2).join('\n'))
+    type(written.split('\n').slice(0, 3).join('\n'))
     finish(stored())
     await pass(3000)
     expect(api.uploadImage).toHaveBeenCalledOnce()
@@ -623,6 +689,7 @@ describe('确认框开着时', () => {
     ['放弃修改', '先不放弃', published],
   ] as const)('%s：先不插，描述不可改，关掉后再插', async (name, cancel, over) => {
     await open(over)
+    act(() => body().focus())
     await choose(file())
     let finish!: (image: ProcessedImage) => void
     processImage.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
@@ -641,6 +708,9 @@ describe('确认框开着时', () => {
     fireEvent.click(screen.getByRole('button', { name: cancel }))
     await pass()
     expect(body().value.match(new RegExp(URL_OF, 'g'))).toHaveLength(2)
+    // 光标跟到第二张后面的空行之后，不被甩到别处
+    expect(body().selectionStart).toBe(body().value.length)
+    expect(body().value).toMatch(/\)\n\n$/)
   })
 })
 

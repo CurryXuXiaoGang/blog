@@ -5,6 +5,7 @@
 import type { AdminFailure, AdminResult } from '@/lib/admin-api'
 import type { AdminMedia, MediaUsage } from '@/lib/api-client'
 import { identityTitle, isIdentityFailure } from './AuthNotice'
+import type { Added } from './imageMarkdown'
 import { CANNOT_READ, type ProcessedImage } from './processImage'
 
 const AT_MOST = 10
@@ -20,6 +21,8 @@ export type UploadItem = {
   message?: string
   /** 正文里的地址；插进正文之后才有 */
   url?: string
+  /** 从正文删掉它时要一起收掉的空行 */
+  added?: Added
   /** 处理结果，重试时再传它 */
   blob?: Blob
   /** 缩略图地址 */
@@ -38,8 +41,8 @@ export const stopsQueue = (failure: AdminFailure | undefined) =>
 
 type Deps = {
   process(file: File): Promise<ProcessedImage>
-  /** 插进正文；正文放不下时为 false。输入法组字时等它结束。 */
-  insert(url: string, place?: Place): Promise<boolean>
+  /** 插进正文；正文放不下时为 null。输入法组字时等它结束。 */
+  insert(url: string, place?: Place): Promise<Added | null>
   /** 正文里此刻还有没有这个地址 */
   present(url: string): boolean
   upload(id: string, blob: Blob): Promise<AdminResult<AdminMedia>>
@@ -117,10 +120,11 @@ export function createUploadQueue(deps: Deps) {
     if (disposed) return
     if (!image.ok) return update(id, { status: 'failed', message: image.message })
     const url = `/media/${id.replaceAll('-', '')}-${image.width}x${image.height}.${image.ext}`
-    const inserted = await deps.insert(url, place)
+    const added = await deps.insert(url, place)
     if (disposed) return
-    if (!inserted) return update(id, { status: 'failed', message: '正文太长，插不进图片' })
-    update(id, { status: 'waiting', url, blob: image.blob, preview: deps.preview(image.blob) })
+    if (!added) return update(id, { status: 'failed', message: '正文太长，插不进图片' })
+    const preview = deps.preview(image.blob)
+    update(id, { status: 'waiting', url, added, blob: image.blob, preview })
     upload(id)
   }
 
