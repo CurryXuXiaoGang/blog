@@ -166,6 +166,7 @@ Main changes in this update (V3.4): the blog will be available in Chinese and En
 - [站内换页后首页标签标题] 服务器给的标题按浏览器语言；现有 `DocumentTitle` 会改回页面语言 → Task 里用端到端守住。
 - [现有端到端按名称找「账号」] 没登录时变「登录」，一批用例要改。
 - [与 `add-image-upload`] 它改 arch.md §1、§2，本 change 改 §7；它改 `next.config.ts`，本 change 不改。它不写本 change 的三个能力。后合并的一方先合入 main，写作页新增的「图片」页自动带上新页眉。
+- [答复到达前点了语言，接着整页换页] 这次点击记成不带标记的值，和没登录时点的分不开；下一页问到账号语言后以账号为准，这次点击不会存进账号。规格只要求本页上的这种点击生效。
 
 ## Migration Plan
 
