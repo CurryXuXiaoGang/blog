@@ -71,6 +71,8 @@ services:
       AWS_CONFIG_FILE: /nonexistent/aws-config
       AWS_SHARED_CREDENTIALS_FILE: /nonexistent/aws-credentials
       AWS_EC2_METADATA_DISABLED: "true"
+      # a client built without an endpoint goes nowhere; S3_ENDPOINT_URL above still wins
+      AWS_ENDPOINT_URL_S3: http://s3.invalid
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

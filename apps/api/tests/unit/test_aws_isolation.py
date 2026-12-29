@@ -19,16 +19,23 @@ FAKE_ENV = {
     "AWS_CONFIG_FILE": "/nonexistent/aws-config",
     "AWS_SHARED_CREDENTIALS_FILE": "/nonexistent/aws-credentials",
     "AWS_EC2_METADATA_DISABLED": "true",
+    # anything built without an explicit endpoint goes nowhere instead of to real AWS
+    "AWS_ENDPOINT_URL_S3": "http://s3.invalid",
 }
-CLEARED = ("AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN")
+CLEARED = (
+    "AWS_PROFILE",
+    "AWS_DEFAULT_PROFILE",
+    "AWS_SESSION_TOKEN",
+    "AWS_SECURITY_TOKEN",
+    "AWS_ENDPOINT_URL",
+    "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",  # would switch AWS_ENDPOINT_URL_S3 off
+)
 
 
 def test_aws隔离__pytest进程只用假凭据() -> None:
     """Imported into a process that already carries a login: every value must be overwritten."""
-    cleared = [*CLEARED, "AWS_ENDPOINT_URL", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"]
-    cleared += ["MEDIA_BUCKET", "S3_ENDPOINT_URL"]
-    expected = {**FAKE_ENV, "AWS_ENDPOINT_URL_S3": "http://s3.invalid"}
-    leaked = dict.fromkeys((*expected, *cleared), "from-the-developer")
+    cleared = (*CLEARED, "MEDIA_BUCKET", "S3_ENDPOINT_URL")
+    leaked = dict.fromkeys((*FAKE_ENV, *cleared), "from-the-developer")
 
     result = subprocess.run(
         [
@@ -45,7 +52,7 @@ def test_aws隔离__pytest进程只用假凭据() -> None:
     )
     seen = json.loads(result.stdout)
 
-    assert {name: seen.get(name) for name in expected} == expected
+    assert {name: seen.get(name) for name in FAKE_ENV} == FAKE_ENV
     assert [name for name in cleared if name in seen] == []
     assert not Path(seen["AWS_CONFIG_FILE"]).exists()
     assert not Path(seen["AWS_SHARED_CREDENTIALS_FILE"]).exists()
