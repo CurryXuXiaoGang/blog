@@ -304,3 +304,79 @@ describe('拖入的落点：等处理时正文前后都改过', () => {
     expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe('选中')
   })
 })
+
+describe('在写作页插入图片 / 光标在列表或代码块里', () => {
+  const IMAGE = `![](${URL})`
+
+  /** `|` 是光标 */
+  function insert(marked: string) {
+    const at = marked.indexOf('|')
+    const input = textarea(marked.slice(0, at) + marked.slice(at + 1), at)
+    insertImage(input, URL)
+    const caret = input.selectionStart
+    return `${input.value.slice(0, caret)}|${input.value.slice(caret)}`
+  }
+
+  it.each([
+    ['第一项的末尾', '- 一|\n- 二\n\n后文', `- 一\n- 二\n\n${IMAGE}\n\n|后文`],
+    ['一项的中间', '1. 一|二\n2. 三', `1. 一二\n2. 三\n\n${IMAGE}\n\n|`],
+    ['后一项的行首', '- 一\n|- 二', `- 一\n- 二\n\n${IMAGE}\n\n|`],
+    ['子列表里', '- 一\n  - 子|项\n- 二', `- 一\n  - 子项\n- 二\n\n${IMAGE}\n\n|`],
+    ['项的续行', '- 一\n  续|行\n- 二', `- 一\n  续行\n- 二\n\n${IMAGE}\n\n|`],
+    ['项之间的空行', '- 一\n|\n- 二', `- 一\n\n- 二\n\n${IMAGE}\n\n|`],
+    ['带表情的列表', '- 🌲🌲|\n- 二\n\n后', `- 🌲🌲\n- 二\n\n${IMAGE}\n\n|后`],
+  ])('列表：光标在%s，图放在整个列表后面', (_, before, after) => {
+    expect(insert(before)).toBe(after)
+  })
+
+  it.each([
+    [
+      '中间',
+      '```js\nconst a|b = 1\n```\n后文',
+      `\`\`\`js\nconst ab = 1\n\`\`\`\n\n${IMAGE}\n\n|后文`,
+    ],
+    ['开头那行', '``|`\ncode\n```', `\`\`\`\ncode\n\`\`\`\n\n${IMAGE}\n\n|`],
+    ['~~~ 围栏里', '~~~\n|x\n~~~', `~~~\nx\n~~~\n\n${IMAGE}\n\n|`],
+    ['引用里的围栏', '> ```\n> a|\n> ```\n\n后', `> \`\`\`\n> a\n> \`\`\`\n\n${IMAGE}\n\n|后`],
+    ['列表里的围栏', '- ```\n  a|\n  ```\n- 二', `- \`\`\`\n  a\n  \`\`\`\n- 二\n\n${IMAGE}\n\n|`],
+  ])('代码块：光标在%s，图放在代码块后面', (_, before, after) => {
+    expect(insert(before)).toBe(after)
+  })
+
+  it.each([
+    ['中间', '前\n\n```\nab|c\n\nd', `前\n\n${IMAGE}\n\n|\`\`\`\nabc\n\nd`],
+    ['最后', '前\n\n```\nabc\n|', `前\n\n${IMAGE}\n\n|\`\`\`\nabc\n`],
+    ['和开头同一行', '```|', `${IMAGE}\n\n|\`\`\``],
+  ])('没写完的代码块：光标在%s，后面没有地方，图放在它前面', (_, before, after) => {
+    expect(insert(before)).toBe(after)
+  })
+
+  it.each([
+    ['代码块开头之前', '|```\na\n```', `${IMAGE}\n\n|\`\`\`\na\n\`\`\``],
+    ['代码块收尾之后', '```\na\n```|', `\`\`\`\na\n\`\`\`\n\n${IMAGE}\n\n|`],
+    ['列表开头之前', '|- 一\n- 二', `${IMAGE}\n\n|- 一\n- 二`],
+    ['列表后面的段落里', '- 一\n\n后|文', `- 一\n\n后\n\n${IMAGE}\n\n|文`],
+  ])('不在里面（%s）时照原来插在光标处', (_, before, after) => {
+    expect(insert(before)).toBe(after)
+  })
+
+  it('两张依次插在同一个列表里：顺序不倒，删掉后回到原样', () => {
+    const input = textarea('- 一\n- 二\n\n后', 3)
+    const one = insertImage(input, URL)!
+    insertImage(input, OTHER)
+
+    expect(input.value).toBe(`- 一\n- 二\n\n${IMAGE}\n\n![](${OTHER})\n\n后`)
+    const records = [
+      { url: URL, added: one.added },
+      { url: OTHER, added: undefined },
+    ]
+    expect(removeImage(`- 一\n- 二\n\n${IMAGE}\n\n后`, URL, records)).toBe('- 一\n- 二\n\n后')
+  })
+
+  it('拖进代码块里也放到后面', () => {
+    const input = textarea('甲\n\n```\na\n```', 0)
+    insertImage(input, URL, 8)
+    expect(input.value).toBe(`甲\n\n\`\`\`\na\n\`\`\`\n\n${IMAGE}\n\n`)
+    expect(input.selectionStart).toBe(0)
+  })
+})

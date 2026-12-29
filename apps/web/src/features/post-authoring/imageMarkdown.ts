@@ -1,4 +1,6 @@
 /** 正文里本站图片语法的插入与改动（design D9、D17）。改动都经输入框写回，走自动保存的同一条路。 */
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
 
 /** 与接口和 Field 一样按字符数算，一个表情算一个 */
 const LIMIT = 100_000
@@ -33,10 +35,48 @@ const blanks = (text: string) => text.split('\n').filter((line) => BLANK.test(li
 /** 比较两行是不是同一行：图片的描述改了不算 */
 const bare = (line: string | undefined) => line?.replace(/!\[[^\]]*\]/g, '![]')
 
+/** 语法树节点里用得到的部分 */
+type Block = {
+  type: string
+  position?: { start: { offset?: number }; end: { offset?: number } }
+  children?: Block[]
+}
+
+/** `at` 是否落在这一块或它里面某个代码块的中间 */
+function inCode(node: Block, at: number): boolean {
+  const { start, end } = node.position!
+  if (node.type === 'code') return at > start.offset! && at < end.offset!
+  return node.children?.some((child) => inCode(child, at)) ?? false
+}
+
+/** 代码块用 ``` 或 ~~~ 开了头、还没收尾：它一直延续到正文末尾 */
+function unclosed(source: string): boolean {
+  const fence = /^(`{3,}|~{3,})/.exec(source)?.[1]
+  if (!fence) return false
+  const lines = source.trimEnd().split('\n')
+  const last = lines.at(-1)!.trim()
+  return lines.length < 2 || !(last.startsWith(fence) && last === fence[0]!.repeat(last.length))
+}
+
+/**
+ * 光标在列表或代码块里时，插在整个列表或代码块后面：插在中间会把列表拆成两段、把图写进代码。
+ * 没写完的代码块后面没有地方，插在它前面。别处原样返回 `at`。
+ */
+function outsideBlocks(body: string, at: number): number {
+  for (const block of unified().use(remarkParse).parse(body).children) {
+    const { start, end } = block.position!
+    const from = body.lastIndexOf('\n', start.offset! - 1) + 1
+    if (at <= from) break
+    if (block.type === 'code' && unclosed(body.slice(start.offset, end.offset))) return from
+    if (at < end.offset! && (block.type === 'list' || inCode(block, at))) return end.offset!
+  }
+  return at
+}
+
 /**
  * 在 `at`（默认是光标处，有选区时是它末尾）插入 `![](url)`，前后各留一个空行（已有的不再加），
  * 不替换任何文字。下一张从空行后面接着插；插在光标处时光标也停在那里，否则光标留在作者那里。
- * 放不下时什么也不改，返回 null。
+ * `at` 在列表或代码块里时，实际插在它外面（见 `outsideBlocks`）。放不下时什么也不改，返回 null。
  */
 export function insertImage(
   input: HTMLTextAreaElement,
@@ -44,6 +84,9 @@ export function insertImage(
   at = input.selectionEnd,
 ): Inserted | null {
   const old = input.value
+  const { selectionStart, selectionEnd, selectionDirection } = input
+  const atCaret = at === selectionEnd
+  at = outsideBlocks(old, at)
   const before = old.slice(0, at)
   const after = old.slice(at)
   const lead =
@@ -52,8 +95,6 @@ export function insertImage(
   const image = `![](${url})`
   const text = `${lead}${image}${trail}`
   if ([...old, ...text].length > LIMIT) return null
-  const { selectionStart, selectionEnd, selectionDirection } = input
-  const atCaret = at === selectionEnd
   change(input, text, at, at, atCaret ? 'end' : 'preserve')
   // 越过图片后面的空行。按自己拼出来的正文算：在 React 提交过程中改输入框，值要等下一次画面才换过来
   const written = `${before}${text}${after}`
