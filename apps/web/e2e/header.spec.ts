@@ -181,9 +181,15 @@ test.describe(() => {
     await expect(button).toHaveAttribute('aria-expanded', 'false')
   })
 
-  test('页眉账号入口指向 curryxu.com / 已登录是「账号」，指向账号页', async ({ page, context }) => {
+  // site-shell「已登录时名称不变」 is one of the two scenarios here.
+  test('页眉账号入口指向 curryxu.com / 已登录是「账号」（已登录时名称不变）', async ({
+    page,
+    context,
+  }) => {
     await signIn(context, 'author')
     await page.setViewportSize({ width: 1280, height: 800 })
+    const requested: URL[] = []
+    page.on('request', (request) => requested.push(new URL(request.url())))
     await page.goto('/')
     await expect(accountLink(page)).toHaveAttribute('href', `${AUTH}/account`)
     expect(await accountLink(page).getAttribute('target')).toBeNull()
@@ -195,6 +201,10 @@ test.describe(() => {
       '账号',
     ])
     await expect(signInLink(page)).toHaveCount(0)
+    // Nothing leaves this machine: the site, its api and the stand-in are all on localhost.
+    await page.waitForLoadState('networkidle')
+    expect(requested.length).toBeGreaterThan(0)
+    expect(requested.filter((url) => url.hostname !== 'localhost').map(String)).toEqual([])
 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByRole('button', { name: '菜单' }).click()
