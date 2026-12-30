@@ -11,6 +11,7 @@ import {
   settle,
   type Account,
   type LangRecord,
+  CONTENT_LANG,
 } from './lang'
 import { translate } from './messages'
 
@@ -119,5 +120,11 @@ describe('账号语言的应用 / 答复与记录', () => {
 
   it('没登录时不理会答复里的语言', () => {
     expect(settle(null, { signedIn: false, language: 'zh' })).toBeNull()
+  })
+})
+
+describe('作者写的内容不翻译', () => {
+  it('作者写的内容不翻译 / 内容语言是 zh-CN', () => {
+    expect(CONTENT_LANG).toBe('zh-CN')
   })
 })

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SiteNav from './SiteNav'
@@ -199,5 +199,30 @@ describe('SiteNav 手机菜单', () => {
     pathname = '/posts/a/'
     rerender(<SiteNav />)
     expectMenuClosed()
+  })
+})
+
+describe('切换语言不影响稿子', () => {
+  const languageButton = () => screen.getByRole('button', { name: 'English' })
+
+  it('切换语言不影响稿子 / 语言按钮的 mousedown 被阻止默认行为', () => {
+    render(<SiteNav />)
+    const event = createEvent.mouseDown(languageButton())
+    fireEvent(languageButton(), event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('切换语言不影响稿子 / 点语言按钮，输入框不失焦', async () => {
+    const user = userEvent.setup()
+    render(
+      <>
+        <SiteNav />
+        <input aria-label="稿子" />
+      </>,
+    )
+    const input = screen.getByRole('textbox', { name: '稿子' })
+    await user.click(input)
+    await user.click(languageButton())
+    expect(input).toHaveFocus()
   })
 })

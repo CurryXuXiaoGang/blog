@@ -1,5 +1,5 @@
 /**
- * Proves: site-language / 语言按钮、英文界面的文字（页眉）、写作页面固定中文；
+ * Proves: site-language / 语言按钮、英文界面的文字（页眉）、写作页面的界面语言；
  * site-shell / 页眉导航入口与主页一致
  */
 import { readFileSync } from 'node:fs'
@@ -111,12 +111,14 @@ describe('SiteHeader', () => {
     expect(button).toHaveFocus()
   })
 
-  it.each(['/write', '/write/edit'])('写作页面固定中文 / %s 没有语言按钮', (path) => {
-    vi.mocked(usePathname).mockReturnValue(path)
-    renderIn('en')
-    expect(screen.getByRole('navigation', { name: '主导航' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /English|中文/ })).toBeNull()
-  })
+  it.each(['/write', '/write/edit', '/write/images'])(
+    '写作页面的界面语言 / %s 的页眉跟界面语言，有语言按钮',
+    (path) => {
+      vi.mocked(usePathname).mockReturnValue(path)
+      renderIn('en')
+      expectHeaderIn('en')
+    },
+  )
 
   it('components/SiteHeader.tsx 不导入 @/features（arch.md §3）', () => {
     const src = readFileSync(join(import.meta.dirname, 'SiteHeader.tsx'), 'utf-8')
