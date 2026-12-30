@@ -29,6 +29,8 @@ os.environ.update(
         "AWS_EC2_METADATA_DISABLED": "true",
         # a client built without an endpoint would otherwise go to real AWS
         "AWS_ENDPOINT_URL_S3": "http://s3.invalid",
+        # nor may asking who the caller is; a test standing in for STS removes this inside mock_aws
+        "AWS_ENDPOINT_URL_STS": "http://sts.invalid",
         # lets moto recognise the unresolvable test endpoint; read when moto is first imported
         "MOTO_S3_CUSTOM_ENDPOINTS": "http://s3.invalid",
     }

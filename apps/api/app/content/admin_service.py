@@ -103,7 +103,7 @@ def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str
     return _as_published(copy) != public
 
 
-def _check_publishable(content: dict[str, str]) -> None:
+def check_publishable(content: dict[str, str]) -> None:
     """What readers may be shown: nothing blank, and an address that can be linked."""
     errors: list[dict[str, str]] = []
     for attribute, field, _, _ in _LIMITS:
@@ -119,6 +119,18 @@ def _check_publishable(content: dict[str, str]) -> None:
         errors.append(error.model_dump())
     if errors:
         raise ValidationFailed(errors)
+
+
+def is_untouched_channel_draft(copy: PostWorkingCopy, post: Post | None) -> bool:
+    """Stored from a package and never changed nor published since.
+
+    A package's draft has an id made from its content (version 5); the writing page makes random
+    ones. Saving a change, publishing and unpublishing each raise the version.
+    """
+    return copy.id.version == 5 and copy.version == 1 and post is None
+
+
+DRAFT_CHANGED = "这个地址的草稿改过或是手写的，没有覆盖"
 
 
 def _slug_taken() -> ValidationFailed:
@@ -231,8 +243,8 @@ class AdminService:
         copy, post, public_slug = await self._lock(post_id)
         check_version(copy, version, _status(post))
         content = _as_published(copy)
-        _check_publishable(content)
-        await self._check_images(content["body_markdown"])
+        check_publishable(content)
+        await self.check_images(content["body_markdown"])
         changed = post is None or _has_unpublished_changes(copy, post, public_slug)
         if post and post.status == PostStatus.PUBLISHED and not changed:
             return self.to_admin_post(copy, post, public_slug)
@@ -299,11 +311,48 @@ class AdminService:
         if await repositories.post_exists(self.session, post_id):
             raise ConflictError("发布过的文章不能删除，只能下线", extra={"code": "not_draft"})
         check_version(copy, version, PostStatus.DRAFT)
-        copy.deleted_at = func.now()
-        copy.slug = copy.title = copy.summary = copy.body_markdown = ""
+        self._empty(copy)
         await self.session.commit()
 
-    async def _check_images(self, body: str) -> None:
+    async def replace_drafts(self, data: CreateInput, old_ids: set[uuid.UUID]) -> bool:
+        """Delete the drafts `data` takes the place of and store it, in one commit.
+
+        They are `old_ids` and whatever is at its address now. Unless every one still there is an
+        untouched channel draft, raises ConflictError `draft_changed`. False, with nothing changed,
+        when the id of `data` already has a working copy.
+        """
+        check_fields(data)
+        rows = await repositories.list_draft_addresses(self.session)
+        address = data.slug.strip()
+        wanted = old_ids | {row.id for row in rows if row.slug.strip() == address}
+        old = []
+        # one order for everyone who locks several; the row of the new draft is never emptied
+        for post_id in sorted(wanted - {data.id}):
+            copy = await repositories.lock_working_copy(self.session, post_id)
+            if copy is None:  # deleted: nothing of it is left to keep or to replace
+                continue
+            # read only now that the lock is held, so a publication before it is seen
+            row = await repositories.find_working_copy(self.session, post_id)
+            assert row  # locked above
+            if not is_untouched_channel_draft(copy, row[1]):
+                raise ConflictError(DRAFT_CHANGED, extra={"code": "draft_changed"})
+            old.append(copy)
+        for copy in old:
+            self._empty(copy)
+        if not await repositories.insert_working_copy(
+            self.session, data.id, data.model_dump(exclude={"id"})
+        ):
+            await self.session.rollback()
+            return False
+        await self.session.commit()
+        return True
+
+    def _empty(self, copy: PostWorkingCopy) -> None:
+        """Delete a draft as of the commit; the row stays for good."""
+        copy.deleted_at = func.now()
+        copy.slug = copy.title = copy.summary = copy.body_markdown = ""
+
+    async def check_images(self, body: str) -> None:
         """Readers must not be shown a picture that never arrived or has been deleted."""
         wanted = local_media_addresses(body)
         if not wanted:

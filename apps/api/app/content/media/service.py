@@ -7,7 +7,7 @@ import html
 import logging
 import re
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -74,6 +74,13 @@ def size_text(size: int) -> str:
         return f"{size // 1024**2} MB"
     hundredths = size * 100 // 1024**3
     return f"{hundredths // 100}.{hundredths % 100:02d} GB"
+
+
+def _storage_full(total_bytes: int) -> ConflictError:
+    return ConflictError(
+        f"图片已用 {size_text(total_bytes)}（上限 2 GB）。删掉不用的图片，30 天后腾出空间",
+        extra={"code": "storage_full", "params": {"usedBytes": total_bytes}},
+    )
 
 
 def local_media_addresses(body: str) -> dict[str, uuid.UUID]:
@@ -186,11 +193,7 @@ class MediaService:
         if size > MAX_FILE_BYTES:
             raise PayloadTooLargeError
         if usage.total_bytes + size > TOTAL_LIMIT_BYTES:
-            raise ConflictError(
-                f"图片已用 {size_text(usage.total_bytes)}（上限 2 GB）。"
-                "删掉不用的图片，30 天后腾出空间",
-                extra={"code": "storage_full", "params": {"usedBytes": usage.total_bytes}},
-            )
+            raise _storage_full(usage.total_bytes)
 
         media = Media(
             id=media_id,
@@ -208,6 +211,29 @@ class MediaService:
         usage.total_bytes += size
         usage.today_count += 1
         return self._view(media, usage), True
+
+    async def room_for(self, sizes: Mapping[uuid.UUID, int]) -> None:
+        """Refuse now if those of `sizes` (bytes by id) not stored yet would pass a limit.
+
+        Nothing is held: `upload` still checks each one.
+        """
+        new = [
+            size
+            for media_id, size in sizes.items()
+            if await repositories.find(self._session, media_id) is None
+        ]
+        if not new:
+            return
+        now = self._clock()
+        usage = await self._usage(now)
+        if usage.today_count + len(new) > DAILY_LIMIT:
+            left = max(DAILY_LIMIT - usage.today_count, 0)
+            raise TooManyRequestsError(
+                f"今天还能传 {left} 张，本包要 {len(new)} 张，明天 00:00 后恢复",
+                seconds_to_next_day(now),
+            )
+        if usage.total_bytes + sum(new) > TOTAL_LIMIT_BYTES:
+            raise _storage_full(usage.total_bytes)
 
     async def find_public(self, name: str) -> Media:
         """The image at /media/`name`, if readers may see it; reads no bytes."""
