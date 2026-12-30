@@ -560,7 +560,14 @@ export function createSaveController(options: Options): SaveController {
   }
 
   /** Sends exactly `sent`: by the second request the inputs may hold a half-composed word. */
-  async function write(sent: PostFields): Promise<AdminFailure | undefined> {
+  async function write(typed: PostFields): Promise<AdminFailure | undefined> {
+    let sent = typed
+    // Noted before any reading: tags set during one are in the inputs, not in `sent`.
+    const unseen = !sure && !mine
+    /** Once the server's tags are known, `sent` has those where it said nothing about them. */
+    const fillIn = () => {
+      if (unseen && sure) sent = { ...sent, tags: known! }
+    }
     if (!post) {
       const added = await add(sent)
       if (added.next === 'nothing') return added.failure
@@ -574,6 +581,7 @@ export function createSaveController(options: Options): SaveController {
         if (!sure) return { kind: 'server', status: 503 }
       }
       if (surprise) return clash(surprise)
+      fillIn()
       if (stored && !tagsOpen && same(stored, sent)) {
         unanswered = null
         return undefined
@@ -588,6 +596,8 @@ export function createSaveController(options: Options): SaveController {
       const own = recognise(latest.data)
       if (!own) return clash(latest.data)
       unanswered = null
+      if (surprise) return clash(surprise)
+      fillIn()
       if (own.next === 'nothing' || same(latest.data, sent)) return undefined
       ;({ result, elsewhere, held } = await send(latest.data.version, sent))
     }

@@ -2892,7 +2892,7 @@ describe('新旧接口混着的一次编辑', () => {
     publish.mockImplementation(async (_, version) => {
       if (version !== held!.version) return conflict(held!.version)
       held = { ...held!, status: 'published', version: version + 1 }
-      return { ok: true, data: answer() }
+      return reply({ ok: true, data: answer() } as const)
     })
     return {
       use(next: 'old' | 'new') {
@@ -3189,5 +3189,136 @@ describe('新旧接口混着的一次编辑', () => {
 
     expect(result.ok).toBe(true)
     expect(server.held().tags).toEqual(['原'])
+  })
+
+  /** Opened over the old API, then a save of the body alone that gets no answer. */
+  async function loseBodySave(landed: boolean) {
+    const server = rollout(post(1, tagged('文', '原')), 'old')
+    if (landed) server.loseNext()
+    else save.mockResolvedValueOnce(lost)
+    await type(tagged('改'))
+    expect(controller.state).toMatchObject({ dirty: true, tagsUnknown: true })
+    return server
+  }
+
+  it.each([
+    ['其实存上了', true],
+    ['没有存上', false],
+  ])('F1 只改正文的保存没回音（%s），重试时才见到标签：不清掉', async (_, landed) => {
+    const server = await loseBodySave(landed)
+    server.use('new')
+    await controller.flush()
+
+    expect(server.held()).toMatchObject({ bodyMarkdown: '改', tags: ['原'] })
+    expect(sent().filter((fields) => 'tags' in fields)).toEqual([])
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    expect(controller.state.fields).toEqual(tagged('改', '原'))
+  })
+
+  it.each([
+    ['内容没变', '文'],
+    ['又改了正文', '改'],
+  ])('F1 发布没确认，之后保存时才见到标签（%s）：不清掉', async (_, body) => {
+    const server = rollout(post(1, tagged('文', '原')), 'old')
+    server.loseNext()
+    get.mockResolvedValueOnce(lost)
+    await controller.act('publish', controller.state)
+    expect(controller.state.unconfirmed).toBe(true)
+    server.use('new')
+    controller.edit(tagged(body))
+    await controller.flush()
+
+    expect(server.held()).toMatchObject({ bodyMarkdown: body, tags: ['原'] })
+    expect(controller.state).toMatchObject({ dirty: false, unconfirmed: false })
+    expect(controller.state.fields.tags).toEqual(['原'])
+  })
+
+  /** The lost save arrives just before the next one, which is refused; the new API answers then. */
+  function arriveLate(server: ReturnType<typeof rollout>) {
+    save.mockImplementationOnce(async () => {
+      server.elsewhere(tagged('改', '原'))
+      server.use('new')
+      return conflict(server.held().version)
+    })
+  }
+
+  it('F1 没回音的保存晚到引出 409，再读时才见到标签：第二次发送不清掉', async () => {
+    const server = await loseBodySave(false)
+    arriveLate(server)
+    controller.edit(tagged('再改'))
+    await controller.flush()
+
+    expect(save).toHaveBeenCalledTimes(3)
+    expect(server.held()).toMatchObject({ bodyMarkdown: '再改', tags: ['原'] })
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  /** Holds the next answer to a read back until the returned function is called. */
+  function holdRead(server: ReturnType<typeof rollout>) {
+    const answer = later<Awaited<ReturnType<AdminApi['get']>>>()
+    get.mockReturnValueOnce(answer.promise)
+    return () => answer.answer({ ok: true, data: server.held() })
+  }
+
+  it.each([
+    ['其实存上了', true],
+    ['没有存上', false],
+  ])('F1 重试的回读途中加了标签（%s）：进冲突，两边的标签都在', async (_, landed) => {
+    const server = await loseBodySave(landed)
+    server.use('new')
+    const answer = holdRead(server)
+    const saving = controller.flush()
+    await pass(0)
+    controller.edit(tagged('改', '新'))
+    answer()
+    await saving
+    await pass(3000)
+
+    expect(controller.state.conflict?.theirs.tags).toEqual(['原'])
+    expect(controller.state.fields).toEqual(tagged('改', '新'))
+    expect(server.held().tags).toEqual(['原'])
+  })
+
+  it('F1 409 之后的回读途中加了标签：进冲突，两边的标签都在', async () => {
+    const server = await loseBodySave(false)
+    arriveLate(server)
+    controller.edit(tagged('再改'))
+    const answer = later<void>()
+    get.mockImplementationOnce(async () => ({
+      ok: true,
+      data: stripped(server.held()),
+    }))
+    get.mockImplementationOnce(async () => {
+      await answer.promise
+      return { ok: true, data: server.held() }
+    })
+    const saving = controller.flush()
+    await pass(0)
+    controller.edit(tagged('再改', '新'))
+    answer.answer()
+    await saving
+    await pass(3000)
+
+    expect(controller.state.conflict?.theirs.tags).toEqual(['原'])
+    expect(controller.state.fields).toEqual(tagged('再改', '新'))
+    expect(server.held().tags).toEqual(['原'])
+  })
+
+  it('F1 回读途中加了标签而服务器没有标签：正文与新标签都存上', async () => {
+    const server = rollout(post(1, tagged('文')), 'old')
+    save.mockResolvedValueOnce(lost)
+    await type(tagged('改'))
+    server.use('new')
+    const answer = holdRead(server)
+    const saving = controller.flush()
+    await pass(0)
+    controller.edit(tagged('改', '新'))
+    answer()
+    await saving
+    await pass(3000)
+
+    expect(controller.state.conflict).toBeUndefined()
+    expect(server.held()).toMatchObject({ bodyMarkdown: '改', tags: ['新'] })
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
   })
 })
