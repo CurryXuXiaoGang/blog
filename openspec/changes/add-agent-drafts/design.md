@@ -131,7 +131,7 @@
 - [某个包一直暂时失败时，后面的包跟着等，直到它过期（7 天）] → 接受，这是保先后的代价；只有存储与数据库不可用算暂时失败，其余错误写 failed 后删包。
 - [包让进程崩溃后每次重启又被处理] → 大小上限约束内存；7 天过期兜底。
 - [半途失败留下没人用的图] → 读者看不到，计入额度；同一包重试复用。
-- [`add-write-english`（待办 125）并行] → 两边都改了 `app/content/media/service.py` 里图片空间用完的报错和 `docs/baseline/prod.md` 相邻的两行，合并时会有冲突；它还要求后端每句中文原因都登记。谁后合并谁处理：报错带上它加的 `params.usedBytes`，本 change 的原因句子登记为不翻译，再重跑测试。
+- [`add-write-english`（待办 125）并行] → 两边都改了 `app/content/media/service.py` 里图片空间用完的报错和 `docs/baseline/prod.md` 相邻的两行，合并时会有冲突；它还要求后端每句中文原因都登记。谁后合并谁处理：报错带上它加的 `params.usedBytes`，本 change 的原因句子登记为不翻译，再重跑测试。它已先合并，本分支合 main 时照此处理；合入的基线变化只有能力地图里 `site-language` 的措辞，规划不用调整。
 - [从不含本改动的旧分支运行 `infra`] → 授权与生命周期会被撤掉，重跑本分支或 main 的 `infra` 即恢复。
 
 ## Migration Plan

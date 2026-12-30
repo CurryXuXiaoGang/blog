@@ -71,6 +71,22 @@
 
 未做的验收：桶策略与任务角色的真实权限只能在 owner 运行 `infra` 并上线后人工验收。
 
+### 第一段复查之后的改动
+
+第一段复查与本地试用之后所改，测试都先失败后通过（部署脚本与 Python 测试）。
+
+| 改了什么 | 守住它的测试 |
+|---|---|
+| 命令出错时写明传上去没有、下一步做什么；一条原因只印一遍 | `test_agent_draft_tool.py` 的 `投递工具_下一步_*`、`投递方得到结果_一条原因只印一遍` |
+| 列收件处或读投递包被拒绝时记警告 | `收件处理_列收件处被拒绝时每轮记一行`、`收件处理_读取被拒绝的包跳过` |
+| 文件名不合规、重名时写出文件名 | `投递包必须完整且合格_不合规的文件名写出来`、`_重名的文件写出来` |
+| 占位名前面紧挨着字符时拒绝 | `_占位名前面紧挨着字`、`_两个占位名紧挨着`、`_占位名前面的正常写法` |
+| 没有列举权限、不存在即拒绝访问时整条路走通 | `test_agent_draft_whole_path.py`（分别去掉 api 与命令对 AccessDenied 的处理，各失败一次） |
+| 任务角色的列举写进 media 规格 | `assert_templates.py` 的 `task_role_object_access_only` |
+| `infra` 部署前写明投递开没开 | `deploy/tests/run.sh`「通道权限最多只能存草稿」两例 |
+| 读一张图的步数上限 | `test_images.py` 的 `分段过多按读不了拒绝`、`超过步数就停下不走完`、`EXIF目录项也计步数`、`分段多的正常图片照收` |
+| 合入 main：图片空间用完的报错带 `params.usedBytes`，本 change 的中文原因登记为不翻译 | `test_media_upload.py`、`test_reasons_registered.py` |
+
 ## OpenSpec Verify
 
 ## Baseline Compliance
