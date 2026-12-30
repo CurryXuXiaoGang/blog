@@ -4,7 +4,8 @@
  */
 import type { AdminFailure, AdminResult } from '@/lib/admin-api'
 import type { AdminMedia, MediaUsage } from '@/lib/api-client'
-import { identityTitle, isIdentityFailure } from './AuthNotice'
+import { identityKey, isIdentityFailure } from './AuthNotice'
+import { write } from './messages'
 import type { Added } from './imageMarkdown'
 import { CANNOT_READ, type ProcessedImage } from './processImage'
 
@@ -57,7 +58,7 @@ function reason(failure: AdminFailure): string {
   if (failure.kind === 'refused') return failure.message
   if (failure.kind === 'network') return '网络断了'
   if (failure.kind === 'timeout') return '网速太慢，超时了'
-  return isIdentityFailure(failure) ? identityTitle(failure.kind) : '服务器出了问题'
+  return isIdentityFailure(failure) ? write('zh', identityKey(failure.kind)) : '服务器出了问题'
 }
 
 export function createUploadQueue(deps: Deps) {
