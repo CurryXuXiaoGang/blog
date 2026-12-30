@@ -163,8 +163,16 @@ test.describe('浏览页的手机宽度与可访问性__长标签与点击范围
   test('30 个字符的标签换行，一个字的标签也够大', async ({ page }) => {
     const long = 'a'.repeat(30)
     seedPosts([tagged('a', '甲', 1, [long, '云'])])
-    for (const address of ['/tags', addressOf(long), addressOf('云'), '/posts/a/']) {
+    const inPost = page.locator('article header').getByRole('link', { name: long, exact: true })
+    for (const [address, shown] of [
+      ['/tags', page.getByRole('link', { name: `${long} 1 篇`, exact: true })],
+      [addressOf(long), heading(page).filter({ hasText: `标签：${long}` })],
+      [addressOf('云'), heading(page).filter({ hasText: '标签：云' })],
+      ['/posts/a/', inPost],
+    ] as const) {
       await page.goto(address)
+      // An error page has nothing to scroll either.
+      await expect(shown, address).toBeVisible()
       await expectNoSidewaysScroll(page, address)
     }
     await page.goto('/posts/a/')

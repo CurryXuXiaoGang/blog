@@ -5,6 +5,7 @@ import { backupsOf, writeBackup as store, type Backup } from './backup'
 import Editor from './Editor'
 // Compiled with this file, not during the first test that opens the preview: it is large.
 import './Preview'
+import { zh } from './messages'
 import { renderIn } from './testLang'
 import type { Lang } from '@/lib/i18n/lang'
 
@@ -2261,10 +2262,12 @@ describe('编辑页里的标签', () => {
     focus(update())
 
     expect(screen.queryByRole('button', { name: '删除标签 示例' })).toBeNull()
-    expect(screen.queryByText('读者现在看到的仍是更新前的内容。')).toBeNull()
+    expect(screen.queryByText(zh.oldContentShown)).toBeNull()
     fireEvent.mouseUp(update())
     fireEvent.click(update())
     expect(screen.getByRole('dialog')).toBeInTheDocument()
+    // Added now, so the tip that must not move the button during the press is there.
+    expect(screen.getByText(zh.oldContentShown)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除标签 示例', hidden: true })).toBeInTheDocument()
   })
 
