@@ -187,7 +187,9 @@ def _footnote_definition(state: StateBlock, line: int, end_line: int, silent: bo
 
     label = _label(found[1])
     state.env.setdefault("footnotes", set()).add(label)
-    state.push("footnote_open", "", 1).meta["label"] = label
+    opening = state.push("footnote_open", "", 1)
+    opening.meta["label"] = label
+    opening.map = [line, line + 1]
     before = state.bMarks[line], state.tShift[line], state.sCount[line], state.parentType
     state.blkIndent += _FOOTNOTE_INDENT
     # the line now begins at its text; however far that is from the colon, it is not indented code

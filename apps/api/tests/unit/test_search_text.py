@@ -262,6 +262,7 @@ def test_按读者看到的文字匹配__地址与注释的各种写法搜不到
         # an empty item does not end a paragraph or indented code
         ("    甲\n\n1.     \n        乙 <!-- y -->", "甲 1. 乙"),
         ("甲\n> -     \n>        <b>乙</b>", "甲 - 乙"),
+        ("    甲\n\n[^a]: -     \n          **乙**\n\n[^a]", "甲 1 - 乙"),
         ("甲\n\n-\n  乙", "甲 乙"),
         # a tag alone that leaves a quote or list is a block of one line, unlike <div>
         ("1. 甲\n<br>\n`乙` ![丙](/zzz.png)", "甲 乙 丙"),
