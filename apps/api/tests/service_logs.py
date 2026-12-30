@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import socket
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from urllib.parse import quote
@@ -42,6 +43,16 @@ async def served(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
             await running
             for logger, level in zip(_CLIENT_LOGGERS, levels, strict=True):
                 logger.setLevel(level)
+
+
+async def leave_once(client: httpx.AsyncClient, path: str, started: threading.Event) -> None:
+    """A reader who asks for `path` and goes away as soon as `started` is set."""
+    request = asyncio.create_task(client.get(path, timeout=None))
+    has_started = await asyncio.to_thread(started.wait, 10)
+    request.cancel()
+    await asyncio.wait([request])
+    assert has_started
+    assert request.cancelled()
 
 
 def traces_of(word: str, logged: str) -> list[str]:

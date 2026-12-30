@@ -2,7 +2,8 @@
 
 The site is the standard: it turns Markdown (GFM) into HTML, reads that again by the HTML rules
 and drops what its allow list does not hold. The same three steps happen here, on text alone.
-Where the two cannot agree, less is found rather than something the page does not show.
+For broken Markdown and rare nesting the two may differ, and more or less is found than the page
+shows (design D5).
 """
 
 from __future__ import annotations

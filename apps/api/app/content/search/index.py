@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 # for one post; ordinary ones take a few hundredths of a second (design D16)
 _CPU_SECONDS = 2.0
+# for the queries of one request, which every other one waits for (design D18)
+_READ_SECONDS = 5.0
 
 
 @dataclass(frozen=True)
@@ -59,16 +61,18 @@ class SearchIndex:
         """Every published post, newest first. Ends the transaction of `session`."""
         # taken before the first query, so that waiting requests hold no database connection
         async with self._lock:
-            versions = await repositories.list_published_versions(session)
-            missing = {
-                post_id: updated_at
-                for post_id, updated_at, _, _ in versions
-                if (post_id, updated_at) not in self._texts
-            }
-            rows = await repositories.list_contents(session, list(missing)) if missing else []
-            # everything is read: the connection goes back before the work in threads, the
-            # caller's matching and ranking included
-            await session.rollback()
+            # a database that never answers must not keep the lock; building may take longer
+            async with asyncio.timeout(_READ_SECONDS):
+                versions = await repositories.list_published_versions(session)
+                missing = {
+                    post_id: updated_at
+                    for post_id, updated_at, _, _ in versions
+                    if (post_id, updated_at) not in self._texts
+                }
+                rows = await repositories.list_contents(session, list(missing)) if missing else []
+                # everything is read: the connection goes back before the work in threads, the
+                # caller's matching and ranking included
+                await session.rollback()
             if missing:
                 built = await asyncio.to_thread(_texts, rows)
                 known = self._texts | {(key, missing[key]): text for key, text in built.items()}
@@ -106,11 +110,14 @@ def _texts(rows: Sequence[Row[uuid.UUID, str, str, str]]) -> dict[uuid.UUID, _Te
         try:
             body = plain_text(markdown, budget)
             weighed = features(title, summary, body, budget)
-        except OverBudgetError:
-            # kept like any other result: trying again would slow every search down
-            logger.warning(
-                "post %s: body left out of search after %.1f s of CPU time", post_id, budget.used()
-            )
+        except Exception as error:
+            # Kept like any other result: trying again would slow every search down, and one post
+            # must not take the others with it. The message of the error may quote the post.
+            if isinstance(error, OverBudgetError):
+                reason = f"{budget.used():.1f} s of CPU time"
+            else:
+                reason = type(error).__name__
+            logger.warning("post %s: body left out of search after %s", post_id, reason)
             body = ""
             weighed = features(title, summary, body)
         texts[post_id] = _Text(title, summary, body, weighed)

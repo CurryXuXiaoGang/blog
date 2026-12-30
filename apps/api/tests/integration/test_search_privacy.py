@@ -7,21 +7,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from urllib.parse import quote
 
-import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.content.search import service
+from app.content.search.index import IndexedPost, SearchIndex
 from app.content.search.text import term_patterns
 from tests.integration.admin_client import build_app
 from tests.integration.posts_factory import make_post
-from tests.service_logs import served, traces_of
+from tests.service_logs import leave_once, served, traces_of
 
 _URL = "/api/v1/search"
 _WORD = "绝密词丙"
@@ -83,23 +84,37 @@ async def test_搜索词不进服务日志__数据库收到的内容(
     assert traces_of(_WORD, log) == []
 
 
+@pytest.mark.parametrize(
+    ("database_ms", "service_seconds", "error"),
+    [(300, 60, "QueryCanceled"), (0, 0.3, "TimeoutError")],  # 0 is no limit
+    ids=["数据库先放弃", "后端先放弃"],
+)
 async def test_搜索词不进服务日志__数据库太慢直到超时(
+    database_ms: int,
+    service_seconds: float,
+    error: str,
     postgres_url: str,
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    app = build_app(_with_option(postgres_url, "statement_timeout=300"), log_level="DEBUG")
+    monkeypatch.setattr("app.content.search.index._READ_SECONDS", service_seconds)
+    url = _with_option(postgres_url, f"statement_timeout={database_ms}")
+    app = build_app(url, log_level="DEBUG")
     await db_session.execute(text("LOCK TABLE posts IN ACCESS EXCLUSIVE MODE"))
 
     async with served(app) as client:
         for query in (_UPPER, _LOWER):
             assert (await client.get(f"{_URL}?q={query}")).status_code == 500
-    await db_session.rollback()
+        await db_session.rollback()
+        monkeypatch.setattr("app.content.search.index._READ_SECONDS", 60)
+        # nothing is left behind that holds up the next search
+        assert (await client.get(f"{_URL}?q={_UPPER}")).status_code == 200
 
     captured = capsys.readouterr()
     logged = captured.out + captured.err + caplog.text
-    assert "QueryCanceled" in logged
+    assert error in logged
     assert f'"GET {_URL} HTTP/1.1" 500' in logged
     assert traces_of(_WORD, logged) == []
 
@@ -120,15 +135,25 @@ async def test_搜索词不进服务日志__数据库太慢读者先离开(
         searched.append(query)
         return term_patterns(query)
 
+    asked = threading.Event()
+    snapshot = SearchIndex.snapshot
+
+    async def signalling(index: SearchIndex, session: AsyncSession) -> list[IndexedPost]:
+        asked.set()
+        return await snapshot(index, session)
+
     monkeypatch.setattr(service, "term_patterns", watched)
+    monkeypatch.setattr(SearchIndex, "snapshot", signalling)
+    # the time limit of the service itself has a test of its own
+    monkeypatch.setattr("app.content.search.index._READ_SECONDS", 60)
     timeout = 1500 if fails else 0  # 0 is no limit
     app = build_app(_with_option(postgres_url, f"statement_timeout={timeout}"), log_level="DEBUG")
     await db_session.execute(text("LOCK TABLE posts IN ACCESS EXCLUSIVE MODE"))
 
     async with served(app) as client:
         for query in (_UPPER, _LOWER):
-            with pytest.raises(httpx.ReadTimeout):
-                await client.get(f"{_URL}?q={query}", timeout=0.3)
+            asked.clear()
+            await leave_once(client, f"{_URL}?q={query}", asked)
         if not fails:
             await db_session.rollback()
     # leaving `served` waited for the searches still running
