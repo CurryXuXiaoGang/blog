@@ -3,14 +3,21 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 
 from fastapi import Request
+from sqlalchemy import Connection, event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.orm import Session, SessionTransaction
 
 from app.core.config import Settings
+from app.core.db.repositories import set_local_timeouts
+
+# for inbox processing only; each far longer than the largest package takes
+INBOX_LOCK_TIMEOUT_SECONDS = 600
+INBOX_STATEMENT_TIMEOUT_SECONDS = 660
 
 
 def create_session_factory(settings: Settings) -> async_sessionmaker[AsyncSession]:
@@ -27,6 +34,33 @@ def create_session_factory(settings: Settings) -> async_sessionmaker[AsyncSessio
 async def dispose_session_factory(factory: async_sessionmaker[AsyncSession]) -> None:
     engine: AsyncEngine = factory.kw["bind"]
     await engine.dispose()
+
+
+def create_inbox_session_factory(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    lock_timeout: float = INBOX_LOCK_TIMEOUT_SECONDS,
+    statement_timeout: float = INBOX_STATEMENT_TIMEOUT_SECONDS,
+) -> async_sessionmaker[AsyncSession]:
+    """Sessions on the same pool whose every transaction bounds its waits (seconds).
+
+    The sessions of `factory` itself are not affected.
+    """
+
+    class BoundedSession(Session):
+        pass
+
+    def bound(_: Session, __: SessionTransaction, connection: Connection) -> None:
+        set_local_timeouts(
+            connection,
+            lock_ms=int(lock_timeout * 1000),
+            statement_ms=int(statement_timeout * 1000),
+        )
+
+    event.listen(BoundedSession, "after_begin", bound)
+    return async_sessionmaker(
+        **factory.kw, class_=factory.class_, sync_session_class=BoundedSession
+    )
 
 
 async def get_session(request: Request) -> AsyncGenerator[AsyncSession]:

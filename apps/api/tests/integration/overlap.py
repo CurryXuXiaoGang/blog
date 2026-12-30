@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable
+from typing import Any
 
-import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-async def overlapped(
-    session: AsyncSession, *requests: Awaitable[httpx.Response]
-) -> list[httpx.Response]:
+async def overlapped(session: AsyncSession, *requests: Awaitable[Any]) -> list[Any]:
     """Run the requests so that every one is under way before any of them can finish.
 
     Each starts once the one before it is waiting, so the first is ahead of the second.
@@ -22,7 +20,7 @@ async def overlapped(
     # so nothing commits until each request waits on the lock or on an earlier request
     await session.execute(text("LOCK TABLE post_working_copies IN SHARE MODE"))
     waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
-    tasks: list[asyncio.Future[httpx.Response]] = []
+    tasks: list[asyncio.Future[Any]] = []
     for request in requests:
         tasks.append(asyncio.ensure_future(request))
         for _ in range(1000):  # about ten seconds

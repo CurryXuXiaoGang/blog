@@ -6,11 +6,13 @@ import contextlib
 import random
 import struct
 import tracemalloc
+from collections.abc import Callable, Iterator
 
 import pytest
 
+from app.core import images
 from app.core.errors import ValidationFailed
-from app.core.images import clean_image
+from app.core.images import clean_image, exif_orientation, read_image
 from tests.image_samples import (
     COMMENT,
     EXIF_MARK,
@@ -18,14 +20,18 @@ from tests.image_samples import (
     gif,
     gif_blocks,
     jpeg,
+    jpeg_oriented,
     jpeg_segment,
+    orientation_tiff,
     png,
     png_chunk,
+    png_oriented,
     riff_chunk,
     riff_webp,
     vp8l,
     vp8x,
     webp,
+    webp_oriented,
 )
 
 MESSAGES = {
@@ -235,7 +241,10 @@ def many(part: bytes) -> bytes:
     ids=["jpeg-scans", "jpeg-tables", "png-chunks", "webp-chunks", "gif-frame", "gif-comment",
          "gif-loop"],
 )  # fmt: skip
-def test_海量小段_内存用量不随段数膨胀(data: bytes) -> None:
+def test_海量小段_内存用量不随段数膨胀(data: bytes, monkeypatch: pytest.MonkeyPatch) -> None:
+    # with the limit on steps out of the way, so that the whole of each file is still walked
+    monkeypatch.setattr(images, "_BASE_STEPS", 10_000_000)
+    monkeypatch.setattr(images, "_GIF_BASE_STEPS", 10_000_000, raising=False)
     tracemalloc.start()
     try:
         clean_image(data)
@@ -280,3 +289,219 @@ def test_改坏的字节_只会被拒绝或照常处理(data: bytes) -> None:
             broken[position] = rng.choice([0, 1, 0x3B, 0x7F, 0xFF, rng.randrange(256)])
         with contextlib.suppress(ValidationFailed):
             clean_image(bytes(broken))
+
+
+ORIENTED = [jpeg_oriented, png_oriented, webp_oriented]
+
+
+@pytest.mark.parametrize("order", ["<", ">"], ids=["little-endian", "big-endian"])
+@pytest.mark.parametrize("make", ORIENTED)
+def test_图片按现有规则处理_读出拍摄方向(make: Callable[[int, str], bytes], order: str) -> None:
+    for orientation in range(1, 9):
+        assert exif_orientation(make(orientation, order)) == orientation
+
+
+@pytest.mark.parametrize("make", ORIENTED)
+def test_图片按现有规则处理_清理后不再带拍摄方向(make: Callable[[int], bytes]) -> None:
+    assert exif_orientation(clean_image(make(6)).data) == 1
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        jpeg_with(
+            jpeg_segment(0xE1, b"http://ns.adobe.com/xap/1.0/\x00" + SECRET),
+            jpeg_segment(0xE1, EXIF_MARK + orientation_tiff(6)),
+        ),
+        jpeg_with(b"\xff\xff" + jpeg_segment(0xE1, EXIF_MARK + orientation_tiff(6))),
+        png(4, 4)[:-12] + png_chunk(b"eXIf", orientation_tiff(6)) + png_chunk(b"IEND", b""),
+        riff_webp(vp8l(5, 3), riff_chunk(b"EXIF", EXIF_MARK + orientation_tiff(6))),
+        riff_webp(riff_chunk(b"JUNK", b"odd"), riff_chunk(b"EXIF", orientation_tiff(6))),
+    ],
+    ids=["jpeg-after-xmp", "jpeg-fill-bytes", "png-after-pixels", "webp-prefixed", "webp-padded"],
+)
+def test_图片按现有规则处理_拍摄方向不在开头也读得出(data: bytes) -> None:
+    assert exif_orientation(data) == 6
+
+
+def bad_tiffs() -> dict[str, bytes]:
+    good = orientation_tiff(6)
+    return {
+        "empty": b"",
+        "unknown-order": b"XX" + good[2:],
+        "not-tiff": b"II+\x00" + good[4:],
+        "directory-past-end": good[:4] + struct.pack("<I", 0xFFFFFFFF) + good[8:],
+        "directory-at-end": good[:4] + struct.pack("<I", len(good)) + good[8:],
+        "entry-cut-short": good[:18],
+        "count-without-entries": good[:8] + struct.pack("<H", 0xFFFF),
+        "no-orientation-tag": exif_tiff(),
+        "value-zero": orientation_tiff(0),
+        "value-nine": orientation_tiff(9),
+        "text-type": good[:12] + struct.pack("<H", 2) + good[14:],
+        "two-values": good[:14] + struct.pack("<I", 2) + good[18:],
+    }
+
+
+@pytest.mark.parametrize("tiff", bad_tiffs().values(), ids=bad_tiffs().keys())
+def test_图片按现有规则处理_读不出的拍摄方向按正常算(tiff: bytes) -> None:
+    samples = [
+        jpeg_with(jpeg_segment(0xE1, EXIF_MARK + tiff)),
+        png_with(png_chunk(b"eXIf", tiff)),
+        riff_webp(vp8l(5, 3), riff_chunk(b"EXIF", tiff)),
+    ]
+    for data in samples:
+        assert exif_orientation(data) == 1
+
+
+@pytest.mark.parametrize(
+    "data",
+    [jpeg(16, 8), png(4, 4), webp(5, 3), gif(3, 2), b"", b"text", b"\xff\xd8\xff",
+     b"\xff\xd8\xff\xe1\x00\x00", b"\x89PNG\r\n\x1a\n\xff\xff\xff\xffeXIf",
+     b"RIFF\xff\xff\xff\xffWEBPEXIF\xff\xff\xff\xff"],
+)  # fmt: skip
+def test_图片按现有规则处理_没有拍摄方向按正常算(data: bytes) -> None:
+    assert exif_orientation(data) == 1
+
+
+@pytest.mark.parametrize("order", ["<", ">"], ids=["little-endian", "big-endian"])
+@pytest.mark.parametrize("make", ORIENTED)
+def test_图片按现有规则处理_拍摄方向遇截断和改坏的字节不出错(
+    make: Callable[[int, str], bytes], order: str
+) -> None:
+    data = make(6, order)
+    for length in range(len(data)):
+        assert exif_orientation(data[:length]) in (1, 6), length
+    rng = random.Random(0)
+    for _ in range(4000):
+        broken = bytearray(data)
+        for _ in range(rng.randint(1, 4)):
+            position = rng.randrange(len(broken))
+            broken[position] = rng.choice([0, 1, 0x3B, 0x7F, 0xFF, rng.randrange(256)])
+        assert 1 <= exif_orientation(bytes(broken)) <= 8
+
+
+def test_图片按现有规则处理_超宽图仍读得出尺寸() -> None:
+    image = read_image(png(1601, 10))
+    assert (image.ext, image.width, image.height) == ("png", 1601, 10)
+    assert read_image(png(1600, 5001)).height == 5001
+    assert read_image(gif(4097, 1)).width == 4097
+    assert read_image(png(4, 4, text=True)).data == png(4, 4)
+    with pytest.raises(ValidationFailed):
+        read_image(png(0, 4))
+
+
+# A file may be walked in only so many steps: 10 000, and one more for every 100 bytes.
+
+
+def crowded(part: bytes, count: int = 20_000) -> bytes:
+    return part * count
+
+
+# a GIF may be walked in more steps: a long recording has many small frames
+GIF_CROWD = 50_000
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        after_header(jpeg(8, 8), 2, crowded(b"\xff\xdb\x00\x02")),
+        jpeg(8, 8)[:-2] + crowded(b"\xff\xda\x00\x02") + b"\xff\xd9",
+        png(1, 1)[:-12] + crowded(png_chunk(b"tEXt", b"")) + png_chunk(b"IEND", b""),
+        png(1, 1)[:-12] + crowded(png_chunk(b"IDAT", b"")) + png_chunk(b"IEND", b""),
+        riff_webp(crowded(riff_chunk(b"JUNK", b"")), vp8l(4, 4)),
+        gif(1, 1)[:-2] + crowded(b"\x01a", GIF_CROWD) + b"\x00\x3b",
+        after_header(gif(1, 1), 19, b"\x21\xfe" + crowded(b"\x01a", GIF_CROWD) + b"\x00"),
+        after_header(
+            gif(1, 1), 19, b"\x21\xff\x0bNETSCAPE2.0" + crowded(b"\x01a", GIF_CROWD) + b"\x00"
+        ),
+        after_header(gif(1, 1), 19, crowded(b"\x21\xfe\x00")),
+    ],
+    ids=["jpeg-tables", "jpeg-scans", "png-chunks", "png-pixel-chunks", "webp-chunks",
+         "gif-sub-blocks", "gif-comment", "gif-loop", "gif-extensions"],
+)  # fmt: skip
+def test_图片按现有规则处理_分段过多按读不了拒绝(data: bytes) -> None:
+    assert refused(data) == "corrupt"
+    assert exif_orientation(data) == 1
+
+
+@pytest.mark.parametrize(
+    ("data", "base"),
+    [
+        (gif(1, 1)[:-2] + b"\x01a" * 500_000 + b"\x00\x3b", 36_000),
+        (png(1, 1)[:-12] + png_chunk(b"tEXt", b"") * 100_000 + png_chunk(b"IEND", b""), 10_000),
+    ],
+    ids=["gif", "png"],
+)
+def test_图片按现有规则处理_超过步数就停下不走完(
+    monkeypatch: pytest.MonkeyPatch, data: bytes, base: int
+) -> None:
+    taken = 0
+    real = images._step
+
+    def counted(budget: Iterator[int]) -> None:
+        nonlocal taken
+        taken += 1
+        real(budget)
+
+    monkeypatch.setattr(images, "_step", counted)
+
+    with pytest.raises(ValidationFailed):
+        read_image(data)
+
+    assert taken == base + len(data) // 100 + 1
+
+
+def test_图片按现有规则处理_极小帧很多子块很少也计步数() -> None:
+    """20 000 frames of no sub-blocks: each takes only a step of the outer walk and one more."""
+    frame = b"\x2c" + bytes(4) + b"\x01\x00\x01\x00\x00\x02\x00"
+    data = after_header(gif(1, 1), 19, frame * 20_000)
+
+    assert refused(data) == "corrupt"
+
+
+def test_图片按现有规则处理_方向标记排在太多空段之后() -> None:
+    exif = jpeg_segment(0xE1, EXIF_MARK + orientation_tiff(6))
+
+    assert exif_orientation(jpeg_with(b"\xff\xdb\x00\x02" * 20_000, exif)) == 1
+
+
+def test_图片按现有规则处理_EXIF目录项也计步数() -> None:
+    """The orientation is the last of more entries than the file may be walked through."""
+    entry = struct.pack("<HHIHH", 0x0100, 3, 1, 1, 0)
+    last = struct.pack("<HHIHH", 0x0112, 3, 1, 6, 0)
+    count = 20_000
+    tiff = b"II*\x00" + struct.pack("<IH", 8, count) + entry * (count - 1) + last + bytes(4)
+
+    assert exif_orientation(png_with(png_chunk(b"eXIf", tiff))) == 1
+
+
+def _large_gif(block: int) -> bytes:
+    """About 5 MB of picture data in sub-blocks of `block` bytes."""
+    part = bytes([block]) + bytes(block)
+    return gif(1600, 1200)[:-2] + part * (5_000_000 // len(part)) + b"\x00\x3b"
+
+
+def _restarts(scan: bytes) -> bytes:
+    return jpeg(16, 8)[:-2] + scan + b"\xff\xd9"
+
+
+NORMAL = {
+    # 255 is what encoders write; the second leaves room for one that writes less
+    "gif-5MB": _large_gif(255),
+    "gif-5MB-small-blocks": _large_gif(100),
+    "gif-500-frames": gif(3, 2, frames=500),
+    # a terminal recording: 4 minutes at 25 frames a second, or 10 minutes at 10
+    "gif-6000-frames": gif(3, 2, frames=6000),
+    "png-5MB-1KB-chunks": png(4, 4)[:-12]
+    + png_chunk(b"IDAT", bytes(1024)) * 4_800
+    + png_chunk(b"IEND", b""),
+    "jpeg-fill-and-restarts": _restarts((bytes(200) + b"\xff\x00\xff\xd0\xff\xff\x00") * 20_000),
+    "jpeg-progressive": _restarts((jpeg_segment(0xC4, bytes(20)) + jpeg_segment(0xDA, bytes(6))
+                                   + bytes(1000)) * 30),
+    "webp-5MB": riff_webp(vp8l(5, 3), riff_chunk(b"JUNK", bytes(5_000_000))),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("data", NORMAL.values(), ids=NORMAL.keys())
+def test_图片按现有规则处理_分段多的正常图片照收(data: bytes) -> None:
+    clean_image(data)
