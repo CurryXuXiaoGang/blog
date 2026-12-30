@@ -33,7 +33,7 @@
 - **D12 月份**：首次发布时间在 Asia/Shanghai 的年月（`to_char(published_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM')`），与文章页「发布」日期一致。依据 prod.md BR-4。
 - **D13 首页入口**：「最新文章」标题行右侧两个链接「标签」「归档」。备选：作者卡片下另放一张卡（手机上会把列表往下推）。导航栏不加：人确认（待办 112）。
 - **D14 列表项不显示标签**：首页、标签页、归档页的列表项保持现状。偏离基线：docs/baseline/design.md §5「文章卡片」。理由：不改 `post-listing`，能力数守在 3 个；列为后续。
-- **D15 标签输入**：放在摘要与地址之间；标签按钮带「删除标签 X」的名称；下面列「用过的标签」（随输入过滤，最多 10 个），手机上点选最省事。回车判断 `event.nativeEvent.isComposing || event.keyCode === 229` 时忽略（[MDN keydown](https://developer.mozilla.org/en-US/docs/Web/API/Element/keydown_event) 的 IME 写法）；点建议项时阻止输入框失焦；焦点移到标签区内别处不自动添加。输入框的占位灰字用 `--muted`、不减淡（深色下对 `--surface` 约 5.4:1）；「用过的标签」每项前的「＋」只给眼睛看，可访问名称仍是标签名。
+- **D15 标签输入**：放在摘要与地址之间；标签按钮带「删除标签 X」的名称；下面列「用过的标签」（随输入过滤，最多 10 个），手机上点选最省事。回车判断 `event.nativeEvent.isComposing || event.keyCode === 229` 时忽略（[MDN keydown](https://developer.mozilla.org/en-US/docs/Web/API/Element/keydown_event) 的 IME 写法）；点建议项时阻止输入框失焦；焦点移到标签区内别处不自动添加。输入框的占位灰字用 `--muted`、不减淡（深色下对 `--surface` 约 5.4:1）；「用过的标签」每项前的「+」只给眼睛看，可访问名称仍是标签名。
 - **D16 本机备份**：`tags` 可缺。旧备份没有它时，比较与恢复都沿用这篇当前的标签，不会把标签清空。
 - **D17 搜索引擎**：两页可收录，只给浏览器标签标题，不加 description、sitemap（与现有页面一致）。
 - **D18 代存草稿带标签：这次不做**。建议后续单开小 change：稿件包清单加可选 `tags`，沿用 D3 校验。

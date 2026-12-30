@@ -18,6 +18,23 @@
 
 文章页首屏脚本：改动前 146058 字节，改动后 146275 字节（gzip，8 个文件），上限 153600。
 
+### 复查前的三处小改（2026-12-31）
+
+代码 commit：`6fac0a9`。内容：组字中转入后台不添加（D27 改）；标签输入框的占位灰字（深色对比度 5.36，浅色 4.98）；「用过的标签」前的加号。
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run`（`TagField.test.tsx`、`Editor.test.tsx`，改代码前） | 12 failed、208 passed：新用例按预期失败 |
+| `vitest run src/features/post-authoring src/styles` | 1555 passed |
+| `make e2e`（临时截图用例、`post-browsing`、`write-quality` / `write-edit` / `write-backup` / `write-conflict` / `write-focus`，代码 `b684836`） | 111 passed，6 skipped |
+| `make check`（第一次） | **失败**在 lint：全角「＋」被「界面文字不写死中文」拦下（`uptime` 14.56 / 15.15 / 14.02）。改用半角 `+`（`6fac0a9`），没有改规则 |
+| `make check`（`6fac0a9`） | 通过：pytest 1095、vitest 2061，deploy-check 131 通过 / 0 失败 |
+| `make e2e`（临时截图用例、`post-browsing`，`6fac0a9`） | 29 passed |
+
+改用半角加号后，`write-*` 几个文件没有重跑。完整 e2e 两片按协调者的要求没有重跑。公开页没有改动，首屏脚本没有重量。
+
+错误原因的读出：标签框下的提示只用 `aria-describedby` 关联；播报靠按钮旁 `SaveFailure` 的 `role="alert"`，里面写「标签：最多 30 个字符」。`Editor.test.tsx`「服务器拒绝标签时原因写在标签下」现在断言这一点（临时去掉 `role="alert"` 时它失败）。真实读屏软件没有试。
+
 ### 两件「先证明」
 
 - 旧版本能在新表上照常写：`0009` 迁移后，不带新列的写入集成测试通过（加列之前先看到失败）。
