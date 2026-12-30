@@ -103,7 +103,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Interfaces: 用 `e2e/seed.ts` 的 `seedPosts`；标题一律以「示例」开头
 - RED: 360px 首页输入后回车到 `/search?q=…`，后退回首页；`javaScriptEnabled: false` 结果相同；只输入不提交时没有发往 `/search` 的请求；320px 无横向滚动、浅深色 axe 无 serious/critical；乙下线后甲页面无乙
 - GREEN: 只修测试暴露的问题
-- Verify: 本机 `make e2e E2E_ARGS="e2e/post-search.spec.ts"` 与 `make check` 通过；完整 `make e2e` 由草稿 PR 的 GitHub 检查跑（本机一次只能跑一套，几个 change 同时在做）。临时脚本在集成测试库插 300 篇各 1 万字示例文章，记首次与后续耗时（不提交脚本）；后续请求超过 300 ms 就停下报告
+- Verify: 本机 `make e2e E2E_ARGS="e2e/post-search.spec.ts"` 与 `make check` 通过；完整 `make e2e` 在 `make check` 通过后也在本机跑，分两片，一片完了再跑下一片（`E2E_ARGS=--shard=1/2`、`E2E_ARGS=--shard=2/2`；协调者定 2026-12-31，原因是 GitHub 暂时推不上去），推送后 GitHub 再跑一遍，合并前必须过。临时脚本在集成测试库插 300 篇各 1 万字示例文章，记首次与后续耗时（不提交脚本）；后续请求超过 300 ms 就停下报告
 
 ## Review Focus
 
