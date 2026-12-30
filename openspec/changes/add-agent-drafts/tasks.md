@@ -19,8 +19,8 @@
 
 ## 4. 权限与部署
 
-- [ ] 4.1 在 base 模板加参数、授权、两条过期规则与任务角色的列举权限（Req: 通道权限最多只能存草稿、收件内容按期清除；Verify: `make deploy-check`，记录 cfn-lint 结果）
-- [ ] 4.2 让 `infra.sh` 每次传调用方参数，更新示例配置与部署说明（Req: 通道权限最多只能存草稿；Verify: `make deploy-check`）
+- [x] 4.1 在 base 模板加参数、授权、两条过期规则与任务角色的列举权限（Req: 通道权限最多只能存草稿、收件内容按期清除；Verify: `make deploy-check`，记录 cfn-lint 结果）
+- [x] 4.2 让 `infra.sh` 每次传调用方参数，更新示例配置与部署说明（Req: 通道权限最多只能存草稿；Verify: `make deploy-check`）
 
 ## 5. 投递工具与说明
 
