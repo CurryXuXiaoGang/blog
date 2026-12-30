@@ -54,6 +54,8 @@ docker exec -d <容器> sh -c 'while true; do python -c "<CHECK>" && echo >>/tmp
 
 `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check`，代码在 `1ab7ceb`，跑 1 次，退出 0，失败 0 次：接口契约通过；ruff、eslint、prettier、mypy、tsc 通过；pytest 610 passed；vitest 1839 passed（57 个文件）；前端与两个镜像构建成功；`deploy-check` 通过（脚本测试 129 / 0，`check-web-image.sh` 各项「通过」）。actionlint 未安装，跳过。`make e2e` 没有在本机跑，由 PR 上的 CI 跑。
 
+上面这次 `make check` 是在合入 `origin/main` 之前的提交上跑的。之后以普通 merge 合入 `19f4028`（无冲突），本机只重跑了 `lockf -k -t 3600 /tmp/curryxu-full-check.lock scripts/check-web-image.sh`：退出 0，各项「通过」（含上表两条）。合并后的完整 `make check` 与 `make e2e` 由 PR 上的 CI 跑。
+
 ### Scenario → 测试
 
 | Scenario | 测试 |
