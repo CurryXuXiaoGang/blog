@@ -3,7 +3,7 @@
 ## 1. 投递包与本地检查
 
 - [x] 1.1 增加读取图片拍摄方向的检查（Req: 图片按现有规则处理；Verify: `tests/unit/test_images.py`）
-- [ ] 1.2 实现解包、格式与字段检查、内容编号和占位名替换（Req: 投递包必须完整且合格；Verify: `tests/unit/test_draft_package.py`）
+- [x] 1.2 实现解包、格式与字段检查、内容编号和占位名替换（Req: 投递包必须完整且合格；Verify: `tests/unit/test_draft_package.py`）
 
 ## 2. 存成草稿
 
