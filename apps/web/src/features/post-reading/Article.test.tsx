@@ -64,6 +64,43 @@ describe('文章页内容', () => {
   })
 })
 
+describe('文章页的标签', () => {
+  const NAMES = ['示例', 'C# / 机器学习?']
+
+  it('文章页的标签 / 点标签：按作者的顺序在日期下，链接到该标签的列表', async () => {
+    const { container } = await renderArticle({ tags: NAMES })
+
+    const list = within(container.querySelector('header')!).getByRole('list')
+    expect(list.previousElementSibling!.textContent).toContain('发布 2026-12-20')
+    const links = within(list).getAllByRole('link')
+    expect(links.map((a) => a.textContent)).toEqual(NAMES)
+    for (const [i, a] of links.entries()) {
+      const url = new URL(a.getAttribute('href')!, 'https://blog.example')
+      expect([url.pathname, url.searchParams.get('name'), url.hash]).toEqual([
+        '/tags',
+        NAMES[i],
+        '',
+      ])
+      expect(langOf(a)).toBe('zh-CN')
+    }
+  })
+
+  it('文章页的标签 / 没有标签：标题区没有列表', async () => {
+    const { container } = await renderArticle()
+
+    expect(container.querySelector('header ul')).toBeNull()
+  })
+
+  it('文章页的标签 / 旧接口的回应没有 tags：照常显示，没有列表', async () => {
+    const old: Partial<PostDetail> = post()
+    delete old.tags
+    const { container } = render(await Article({ post: old as PostDetail }))
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('乙')
+    expect(container.querySelector('header ul')).toBeNull()
+  })
+})
+
 describe('文章目录', () => {
   it('文章目录 / 宽屏与手机：二三级标题不少于 3 个时有两份目录，各项链接到标题', async () => {
     const { container } = await renderArticle({
@@ -185,6 +222,7 @@ describe('英文界面的文章页', () => {
           publishedAt="2026-12-20T04:00:00Z"
           updatedAt={null}
           readingMinutes={3}
+          tags={[]}
           content={content}
           toc={[1, 2, 3].map((n) => ({ id: `s${n}`, text: `第 ${n} 节`, depth: 2 as const }))}
         />

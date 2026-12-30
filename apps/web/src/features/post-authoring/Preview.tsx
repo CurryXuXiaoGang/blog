@@ -91,6 +91,7 @@ export default function Preview(props: Props) {
           publishedAt={publishedAt}
           updatedAt={null}
           readingMinutes={readingMinutes}
+          tags={fields.tags}
           {...rendered}
         />
       </div>

@@ -11,6 +11,9 @@ type Props = {
   publishedAt: string | null
   updatedAt: string | null
   readingMinutes: number | null
+  tags: string[]
+  /** Off in the preview: the author would leave the editor. */
+  linkTags?: boolean
   /** The rendered body, with its table of contents. */
   content: ReactNode
   toc: TocItem[]
@@ -21,6 +24,7 @@ type Props = {
 /** How an article looks, on its own page and in the preview; whatever is null is not shown. */
 export default function ArticleView(props: Props) {
   const { title, publishedAt, updatedAt, readingMinutes, content, toc, children } = props
+  const { tags, linkTags } = props
   const published = publishedAt && formatDate(publishedAt)
   const updated = updatedAt && formatDate(updatedAt)
   const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
@@ -49,6 +53,21 @@ export default function ArticleView(props: Props) {
             {minutes && publishedAt && ' · '}
             {minutes}
           </p>
+        )}
+        {tags.length > 0 && (
+          <ul className={styles.tags} lang="zh-CN">
+            {tags.map((name) => (
+              <li key={name}>
+                {linkTags ? (
+                  <a className={styles.tag} href={`/tags?${new URLSearchParams({ name })}`}>
+                    {name}
+                  </a>
+                ) : (
+                  <span className={styles.tag}>{name}</span>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </header>
       {toc.length >= 3 && (

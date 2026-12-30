@@ -8,6 +8,9 @@ export default async function Article({ post }: { post: PostDetail }) {
   return (
     <ArticleView
       {...{ title, publishedAt, updatedAt, readingMinutes }}
+      // An API from before tags sends none, during a release or after a rollback.
+      tags={post.tags ?? []}
+      linkTags
       {...await renderMarkdown(post.bodyMarkdown)}
     >
       <PostNav previous={previous} next={next} />

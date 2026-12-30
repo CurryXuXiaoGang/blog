@@ -61,6 +61,19 @@ describe('预览', () => {
     expect(postBody(container)).toHaveTextContent('正文')
   })
 
+  it('文章页的标签 / 预览：编辑中的标签按序显示，是文字不是链接', async () => {
+    const { container } = await show({ fields: { ...FIELDS, tags: ['示例', '机器学习'] } })
+
+    const list = within(container.querySelector('header')!).getByRole('list')
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['示例', '机器学习'])
+    expect(within(list).queryByRole('link')).toBeNull()
+    expect(list.closest('[lang]')).toHaveAttribute('lang', 'zh-CN')
+  })
+
   it('预览 / 内容变了就跟着变', async () => {
     const { container, update } = await show()
     await update(withBody('改过的'))
