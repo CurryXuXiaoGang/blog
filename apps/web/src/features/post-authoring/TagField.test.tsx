@@ -59,7 +59,7 @@ const tags = () =>
 const offered = () =>
   within(screen.getByRole('group', { name: '用过的标签' }))
     .getAllByRole('button')
-    .map((b) => b.textContent!.replace('＋', ''))
+    .map((b) => b.textContent!.replace('+', ''))
 
 const focus = (element: HTMLElement) => act(() => element.focus())
 function type(text: string) {
@@ -610,7 +610,7 @@ describe('占位灰字与加号', () => {
 
     const pick = screen.getByRole('button', { name: 'FastAPI' })
 
-    expect(pick).toHaveTextContent('＋FastAPI')
-    expect(within(pick).getByText('＋')).toHaveAttribute('aria-hidden', 'true')
+    expect(pick).toHaveTextContent('+FastAPI')
+    expect(within(pick).getByText('+')).toHaveAttribute('aria-hidden', 'true')
   })
 })

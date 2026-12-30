@@ -332,7 +332,7 @@ export default function TagField(props: Props) {
                 onPointerDown={keepFocus}
                 onClick={(event) => pick(tag, event)}
               >
-                <span aria-hidden="true">＋</span>
+                <span aria-hidden="true">+</span>
                 {tag}
               </button>
             ))}
