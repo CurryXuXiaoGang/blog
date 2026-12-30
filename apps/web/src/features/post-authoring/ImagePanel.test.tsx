@@ -18,6 +18,7 @@ const api = {
   remove: vi.fn(),
   uploadImage: vi.fn(),
   images: vi.fn(),
+  tags: vi.fn(),
 }
 vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
 
@@ -127,6 +128,7 @@ beforeEach(() => {
   )
   processImage.mockResolvedValue(good)
   api.uploadImage.mockResolvedValue(stored())
+  api.tags.mockResolvedValue({ ok: true, data: { items: [] } })
   api.images.mockResolvedValue({ ok: true, data: { usage: usage() } })
   api.save.mockImplementation(async (id: string, version: number, fields: PostFields) => ({
     ok: true,

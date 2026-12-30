@@ -27,6 +27,7 @@ vi.mock('@/lib/admin-api', () => ({
   createAdminApi: () => ({
     get: async () => ({ ok: true, data: POST }),
     images: async () => ({ ok: false }),
+    tags: async () => ({ ok: true, data: { items: [] } }),
   }),
 }))
 

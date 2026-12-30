@@ -1,0 +1,405 @@
+/** Proves: post-authoring / 编辑标签、标签的限制、用过的标签只给作者 */
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import { useState } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Lang } from '@/lib/i18n/lang'
+import TagField from './TagField'
+import { tagKey } from './tagKey'
+import { renderIn } from './testLang'
+
+const edits = vi.fn()
+
+type Setup = {
+  tags?: string[]
+  used?: string[] | null
+  readOnly?: boolean
+  error?: string
+  lang?: Lang
+}
+
+function Harness({ tags = [], used = [], readOnly = false, error }: Setup) {
+  const [value, setValue] = useState(tags)
+  return (
+    <>
+      <TagField
+        value={value}
+        used={used}
+        readOnly={readOnly}
+        {...(error && { error })}
+        onEdit={(next) => {
+          edits(next)
+          setValue(next)
+        }}
+      />
+      <button type="button">别处</button>
+    </>
+  )
+}
+
+const show = (setup: Setup = {}) => renderIn(setup.lang ?? 'zh', <Harness {...setup} />)
+
+const input = () => screen.getByRole<HTMLInputElement>('textbox', { name: '标签' })
+const button = (name: string) => screen.getByRole('button', { name })
+const queryButton = (name: string) => screen.queryByRole('button', { name })
+const said = () => document.querySelector('[aria-live="polite"]')!.textContent
+const tags = () =>
+  screen
+    .queryAllByRole('button', { name: /^删除标签 / })
+    .map((b) => b.getAttribute('aria-label')!.slice('删除标签 '.length))
+const offered = () =>
+  within(screen.getByRole('group', { name: '用过的标签' }))
+    .getAllByRole('button')
+    .map((b) => b.textContent)
+
+const focus = (element: HTMLElement) => act(() => element.focus())
+function type(text: string) {
+  focus(input())
+  fireEvent.change(input(), { target: { value: text } })
+}
+/** False when the key press was taken over. */
+const enter = (init: object = {}) => fireEvent.keyDown(input(), { key: 'Enter', ...init })
+
+beforeEach(() => vi.resetAllMocks())
+
+describe('同一个标签', () => {
+  it('编辑标签 / 全角半角、大小写与空白不同的是同一个，中英文不互认', () => {
+    expect(tagKey('ｆａｓｔ　api')).toBe(tagKey('FastAPI'))
+    expect(tagKey('机器 学习')).toBe(tagKey('机器学习'))
+    expect(tagKey('machine learning')).not.toBe(tagKey('机器学习'))
+  })
+})
+
+describe('添加标签', () => {
+  it('编辑标签 / 回车添加，整理首尾与连续空白，并读出', () => {
+    show()
+
+    type('  机器   学习 ')
+    expect(enter()).toBe(false)
+
+    expect(tags()).toEqual(['机器 学习'])
+    expect(input()).toHaveValue('')
+    expect(said()).toBe('已添加 机器 学习')
+  })
+
+  it.each([',', '，', '、'])('编辑标签 / 输入 %s 添加', (separator) => {
+    show()
+
+    type(`示例${separator}`)
+
+    expect(tags()).toEqual(['示例'])
+    expect(input()).toHaveValue('')
+  })
+
+  it('编辑标签 / 粘贴带分隔符的一串时逐个添加', () => {
+    show()
+
+    type('甲,乙，丙')
+
+    expect(tags()).toEqual(['甲', '乙', '丙'])
+    expect(edits.mock.calls).toEqual([[['甲', '乙', '丙']]])
+    expect(input()).toHaveValue('')
+    expect(said()).toBe('已添加 甲已添加 乙已添加 丙')
+  })
+
+  it('编辑标签 / 点「添加」', () => {
+    show()
+
+    type('示例')
+    focus(button('添加'))
+    expect(tags()).toEqual([])
+    fireEvent.click(button('添加'))
+
+    expect(tags()).toEqual(['示例'])
+    expect(input()).toHaveValue('')
+  })
+
+  it('编辑标签 / 焦点离开标签区时添加', () => {
+    show()
+
+    type('示例')
+    focus(button('别处'))
+
+    expect(tags()).toEqual(['示例'])
+  })
+
+  it('编辑标签 / 焦点在标签区内移动后再离开，同样添加', () => {
+    show()
+
+    type('示例')
+    focus(button('添加'))
+    focus(button('别处'))
+
+    expect(tags()).toEqual(['示例'])
+  })
+
+  it('编辑标签 / 只是窗口失去焦点、输入框仍持有焦点时不添加', () => {
+    show()
+
+    type('机器学')
+    fireEvent.focusOut(input())
+
+    expect(tags()).toEqual([])
+    expect(input()).toHaveValue('机器学')
+  })
+
+  // A tap on a button does not move the focus on an iPhone.
+  it('编辑标签 / 点了别处而焦点没有移走时也添加', () => {
+    show()
+
+    type('示例')
+    fireEvent.click(button('别处'))
+
+    expect(tags()).toEqual(['示例'])
+  })
+
+  it('编辑标签 / 只有空白时不添加', () => {
+    show()
+
+    type('   ')
+    enter()
+
+    expect(edits).not.toHaveBeenCalled()
+    expect(input()).toHaveValue('')
+  })
+})
+
+describe('拼音组字时回车', () => {
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }],
+  ])('编辑标签 / %s 的回车不添加，之后再按才添加', (_, init) => {
+    show()
+
+    type('biaoqian')
+    enter(init)
+
+    expect(tags()).toEqual([])
+    expect(input()).toHaveValue('biaoqian')
+    enter()
+    expect(tags()).toEqual(['biaoqian'])
+  })
+
+  it('编辑标签 / 组字中的逗号不添加，组字结束后才处理', () => {
+    show()
+    focus(input())
+
+    fireEvent.compositionStart(input())
+    fireEvent.change(input(), { target: { value: '示例，' } })
+    expect(tags()).toEqual([])
+    expect(input()).toHaveValue('示例，')
+    fireEvent.compositionEnd(input())
+
+    expect(tags()).toEqual(['示例'])
+    expect(input()).toHaveValue('')
+  })
+
+  it('编辑标签 / 组字结束时没有分隔符就不添加', () => {
+    show()
+    focus(input())
+
+    fireEvent.compositionStart(input())
+    fireEvent.change(input(), { target: { value: '示例' } })
+    fireEvent.compositionEnd(input())
+
+    expect(tags()).toEqual([])
+  })
+})
+
+describe('不添加并写出原因', () => {
+  it('编辑标签 / 与已有的相同：不重复添加，输入留着', () => {
+    show({ tags: ['FastAPI'] })
+
+    type('ｆａｓｔ api')
+    enter()
+
+    expect(tags()).toEqual(['FastAPI'])
+    expect(said()).toBe('已经有这个标签')
+    expect(input()).toHaveValue('ｆａｓｔ api')
+    expect(edits).not.toHaveBeenCalled()
+  })
+
+  it('标签的限制 / 超过 30 个码点不添加，30 个表情可以', () => {
+    show()
+
+    type('𠮷'.repeat(31))
+    enter()
+    expect(tags()).toEqual([])
+    expect(said()).toBe('每个标签最多 30 个字符')
+    expect(input()).toHaveValue('𠮷'.repeat(31))
+
+    type('😀'.repeat(30))
+    enter()
+    expect(tags()).toEqual(['😀'.repeat(30)])
+  })
+
+  it('标签的限制 / 页面上到上限', () => {
+    show({ tags: ['1', '2', '3', '4', '5'] })
+
+    type('6')
+    enter()
+
+    expect(tags()).toHaveLength(5)
+    expect(said()).toBe('最多 5 个标签')
+    expect(input()).toHaveValue('6')
+  })
+
+  it('标签的限制 / 一串里放不下的留在输入框', () => {
+    show({ tags: ['1', '2', '3', '4'] })
+
+    type('甲,乙,丙')
+
+    expect(tags()).toEqual(['1', '2', '3', '4', '甲'])
+    expect(input()).toHaveValue('乙、丙')
+  })
+
+  it('编辑标签 / 再输入时收起原因，同样的原因能再读出', () => {
+    show({ tags: ['示例'] })
+    type('示例')
+    enter()
+
+    type('示例2')
+
+    expect(said()).toBe('')
+  })
+
+  it('编辑标签 / 服务器拒绝的原因与输入框关联', () => {
+    show({ error: '最多 30 个字符' })
+
+    expect(input()).toHaveAccessibleDescription('最多 30 个字符')
+    expect(input()).toBeInvalid()
+  })
+})
+
+describe('删除标签', () => {
+  it('编辑标签 / 单独删除并读出', () => {
+    show({ tags: ['甲', '乙'] })
+
+    fireEvent.click(button('删除标签 甲'))
+
+    expect(tags()).toEqual(['乙'])
+    expect(said()).toBe('已删除 甲')
+  })
+
+  it('编辑标签 / 键盘删除后焦点到输入框，输入里没加的字不受影响', () => {
+    show({ tags: ['甲'] })
+    type('乙')
+
+    focus(button('删除标签 甲'))
+    fireEvent.click(button('删除标签 甲'))
+
+    expect(input()).toHaveFocus()
+    expect(input()).toHaveValue('乙')
+    expect(tags()).toEqual([])
+  })
+
+  it('编辑标签 / 指针按下删除按钮不让输入框失焦', () => {
+    show({ tags: ['甲'] })
+
+    expect(fireEvent.pointerDown(button('删除标签 甲'))).toBe(false)
+  })
+})
+
+describe('用过的标签', () => {
+  const used = ['FastAPI', '机器学习', '示例']
+
+  it('编辑标签 / 列出来，去掉本篇已有的，随输入过滤', () => {
+    show({ used, tags: ['示例'] })
+    expect(offered()).toEqual(['FastAPI', '机器学习'])
+
+    type('fast')
+    expect(offered()).toEqual(['FastAPI'])
+
+    type('没有这个')
+    expect(screen.queryByRole('group')).toBeNull()
+  })
+
+  it('编辑标签 / 最多列 10 个', () => {
+    show({ used: Array.from({ length: 12 }, (_, i) => `标签${i}`) })
+
+    expect(offered()).toHaveLength(10)
+  })
+
+  it('编辑标签 / 点选用过的标签，再输入同一个时读出已经有', () => {
+    show({ used })
+    type('fa')
+
+    expect(fireEvent.pointerDown(button('FastAPI'))).toBe(false)
+    fireEvent.click(button('FastAPI'))
+
+    expect(tags()).toEqual(['FastAPI'])
+    expect(edits.mock.calls).toEqual([[['FastAPI']]])
+    expect(input()).toHaveValue('')
+    expect(queryButton('FastAPI')).toBeNull()
+    type('fastapi')
+    enter()
+    expect(tags()).toEqual(['FastAPI'])
+    expect(said()).toBe('已经有这个标签')
+  })
+
+  it('编辑标签 / 键盘点选后焦点到输入框', () => {
+    show({ used })
+
+    focus(button('FastAPI'))
+    fireEvent.click(button('FastAPI'))
+
+    expect(input()).toHaveFocus()
+  })
+
+  it('编辑标签 / 与用过的相同时用已有写法', () => {
+    show({ used })
+
+    type('fast api')
+    enter()
+
+    expect(tags()).toEqual(['FastAPI'])
+    expect(said()).toBe('已添加 FastAPI')
+  })
+
+  it('用过的标签只给作者 / 列表读不到', () => {
+    show({ used: null })
+
+    type('示例')
+    enter()
+
+    expect(tags()).toEqual(['示例'])
+    expect(screen.getByText('用过的标签读不出来')).toBeInTheDocument()
+  })
+})
+
+describe('英文界面与只读', () => {
+  it('编辑标签 / 英文界面，已有标签不翻译', () => {
+    show({ lang: 'en', tags: ['示例'], used: ['机器学习'] })
+    const box = screen.getByRole('textbox', { name: 'Tags' })
+    expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Used before' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove tag 示例' })).toHaveTextContent('示例')
+
+    fireEvent.change(box, { target: { value: '示例,' } })
+    expect(said()).toBe('Already added')
+    fireEvent.change(box, { target: { value: '甲,' } })
+    expect(said()).toBe('Added 甲')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove tag 甲' }))
+    expect(said()).toBe('Removed 甲')
+    fireEvent.change(box, { target: { value: `${'a'.repeat(31)},` } })
+    expect(said()).toBe('Each tag can have up to 30 characters')
+    fireEvent.change(box, { target: { value: '乙,丙,丁,戊,己,' } })
+    expect(said()).toContain('Up to 5 tags')
+  })
+
+  it('编辑标签 / 英文界面读不到用过的标签', () => {
+    show({ lang: 'en', used: null })
+
+    expect(screen.getByText('Couldn’t load used tags')).toBeInTheDocument()
+  })
+
+  it('编辑标签 / 只读时不能增删', () => {
+    show({ readOnly: true, tags: ['甲'], used: ['乙'] })
+
+    expect(input()).toHaveAttribute('readonly')
+    expect(button('添加')).toBeDisabled()
+    expect(button('删除标签 甲')).toBeDisabled()
+    expect(button('乙')).toBeDisabled()
+    enter()
+    expect(edits).not.toHaveBeenCalled()
+  })
+})

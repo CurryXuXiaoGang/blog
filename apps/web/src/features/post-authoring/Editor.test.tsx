@@ -21,6 +21,7 @@ const api = {
   unpublish: vi.fn(),
   discard: vi.fn(),
   remove: vi.fn(),
+  tags: vi.fn(),
 }
 
 // 插入图片区打开时读一次用量；这些用例不管它
@@ -94,6 +95,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-27T14:00:00Z') })
   vi.resetAllMocks()
   localStorage.clear()
+  api.tags.mockResolvedValue({ ok: true, data: { items: [] } })
   api.get.mockResolvedValue(failed({ kind: 'not_found' }))
   api.create.mockImplementation(async (id: string, fields: PostFields) => ({
     ok: true,
@@ -2079,5 +2081,133 @@ describe('回应里没有标签时的备份', () => {
 
     expect(screen.getByRole('button', { name: '恢复' })).toBeInTheDocument()
     expect(readBackup(ID)?.tags).toEqual(tags)
+  })
+})
+
+describe('编辑页里的标签', () => {
+  const tagBox = () => screen.getByRole<HTMLInputElement>('textbox', { name: '标签' })
+  const focus = (element: HTMLElement) => act(() => element.focus())
+  function typeTag(value: string) {
+    focus(tagBox())
+    fireEvent.change(tagBox(), { target: { value } })
+  }
+  const confirm = () =>
+    fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button')[1]!)
+  const published = post({
+    status: 'published',
+    publicSlug: 'my-post',
+    hasUnpublishedChanges: true,
+  })
+
+  it('编辑标签 / 标签在摘要与地址之间', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+
+    const inOrder = screen.getAllByRole('textbox').map((box) => box.id)
+    const at = (element: HTMLElement) => inOrder.indexOf(element.id)
+    expect(at(tagBox())).toBe(at(field('摘要')) + 1)
+    expect(at(field('地址'))).toBe(at(tagBox()) + 1)
+  })
+
+  it('编辑标签 / 加上的标签随自动保存发出，删掉后同样', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+
+    typeTag('示例')
+    fireEvent.keyDown(tagBox(), { key: 'Enter' })
+    await pass(3000)
+    expect(api.save).toHaveBeenLastCalledWith(ID, 1, expect.objectContaining({ tags: ['示例'] }))
+
+    fireEvent.click(screen.getByRole('button', { name: '删除标签 示例' }))
+    await pass(3000)
+    expect(api.save).toHaveBeenLastCalledWith(ID, 2, expect.objectContaining({ tags: [] }))
+  })
+
+  it.each([
+    ['发布', '焦点移到按钮上', post(), true],
+    ['发布', '焦点没有移走', post(), false],
+    ['更新', '焦点移到按钮上', published, true],
+    ['更新', '焦点没有移走', published, false],
+  ])('编辑标签 / 没添加的文字直接点「%s」（%s）也发出去', async (name, _, opened, moves) => {
+    api.get.mockResolvedValue(found(opened))
+    api.save.mockImplementation(async (id: string, version: number, fields: PostFields) =>
+      found({ ...opened, id, ...fields, version: version + 1 }),
+    )
+    api.publish.mockResolvedValue(found(post({ status: 'published', version: 3 })))
+    await open(ID)
+
+    typeTag('示例')
+    const clicked = screen.getByRole('button', { name })
+    if (moves) focus(clicked)
+    fireEvent.click(clicked)
+    confirm()
+    await pass(0)
+
+    expect(api.save).toHaveBeenCalledWith(ID, 1, expect.objectContaining({ tags: ['示例'] }))
+    expect(api.publish).toHaveBeenCalledWith(ID, 2)
+    expect(api.save.mock.invocationCallOrder[0]!).toBeLessThan(
+      api.publish.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  it('用过的标签只给作者 / 进编辑页读一次，点选后加上', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.tags.mockResolvedValue({ ok: true, data: { items: ['FastAPI'] } })
+    await open(ID)
+
+    fireEvent.click(screen.getByRole('button', { name: 'FastAPI' }))
+    await pass(3000)
+
+    expect(screen.getByRole('button', { name: '删除标签 FastAPI' })).toBeInTheDocument()
+    expect(api.tags).toHaveBeenCalledTimes(1)
+  })
+
+  it('用过的标签只给作者 / 列表读不到时照常添加', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.tags.mockResolvedValue(failed({ kind: 'network' }))
+    await open(ID)
+
+    typeTag('示例')
+    fireEvent.keyDown(tagBox(), { key: 'Enter' })
+
+    expect(screen.getByRole('button', { name: '删除标签 示例' })).toBeInTheDocument()
+    expect(screen.getByText('用过的标签读不出来')).toBeInTheDocument()
+  })
+
+  it('编辑标签 / 还在读用过的标签时不说读不出来', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.tags.mockReturnValue(new Promise(() => {}))
+    await open(ID)
+
+    expect(screen.queryByText('用过的标签读不出来')).toBeNull()
+  })
+
+  it('编辑标签 / 有没处理的本机备份时不能改标签', async () => {
+    api.get.mockResolvedValue(found(post()))
+    writeBackup(ID, {
+      title: '没保存的话',
+      summary: '一句话',
+      slug: 'my-post',
+      bodyMarkdown: '## 小标题',
+      baseVersion: 1,
+      changedAt: '2026-12-27T13:00:00Z',
+    })
+    await open(ID)
+
+    expect(tagBox()).toHaveAttribute('readonly')
+  })
+
+  it('编辑标签 / 服务器拒绝标签时原因写在标签下', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(
+      failed({ kind: 'validation', errors: [{ field: 'tags', code: 'too_long' }] as never }),
+    )
+    await open(ID)
+
+    typeTag('示例')
+    fireEvent.keyDown(tagBox(), { key: 'Enter' })
+    await pass(3000)
+
+    expect(tagBox()).toHaveAccessibleDescription('最多 30 个字符')
   })
 })

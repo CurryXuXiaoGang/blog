@@ -11,7 +11,13 @@ import {
   type ComponentProps,
   type RefObject,
 } from 'react'
-import { createAdminApi, type AdminFailure, type AdminPost, type PostFields } from '@/lib/admin-api'
+import {
+  createAdminApi,
+  type AdminApi,
+  type AdminFailure,
+  type AdminPost,
+  type PostFields,
+} from '@/lib/admin-api'
 import { formatDateTime } from '@/lib/dates'
 import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
@@ -35,6 +41,7 @@ import {
 } from './saveController'
 import SaveStatus, { Notice, SaveFailure } from './SaveStatus'
 import StatusBadge from './StatusBadge'
+import TagField from './TagField'
 import { focusHeading, useHeading, type Heading } from './useHeading'
 import { useWide } from './useWide'
 import { useWriteText } from './useWriteText'
@@ -346,10 +353,25 @@ type FormProps = {
   leave(): void
   backupFailed: boolean
   authUrl: string
-  api: ComponentProps<typeof ImagePanel>['api']
+  api: AdminApi
   pendingUploadsRef: ComponentProps<typeof ImagePanel>['pendingRef']
   headingRef: RefObject<HTMLHeadingElement | null>
   heading: Heading
+}
+
+/** The tags to pick from, read once; null when they could not be. None are offered meanwhile. */
+function useUsedTags(api: AdminApi) {
+  const [used, setUsed] = useState<string[] | null>([])
+  useEffect(() => {
+    let current = true
+    void api.tags().then((result) => {
+      if (current) setUsed(result.ok ? result.data.items : null)
+    })
+    return () => {
+      current = false
+    }
+  }, [api])
+  return used
 }
 
 function EditForm(props: FormProps) {
@@ -363,6 +385,7 @@ function EditForm(props: FormProps) {
   const [confirming, setConfirming] = useState(false)
   const wide = useWide()
   const t = useWriteText()
+  const usedTags = useUsedTags(api)
   /** The author has to choose about unsaved content first. */
   const asking = found.length > 0
   const published = post?.status === 'published'
@@ -396,7 +419,7 @@ function EditForm(props: FormProps) {
   }
 
   type TextField = Exclude<keyof PostFields, 'tags'>
-  const errorOf = (name: TextField) => {
+  const errorOf = (name: keyof PostFields) => {
     const error = errors.find(({ field }) => field === name)
     if (!error) return undefined
     const { key, values } = fieldProblem(error)
@@ -514,6 +537,13 @@ function EditForm(props: FormProps) {
             <div className={styles.fields}>
               <Field label={t('fieldTitle')} kind="title" limit={120} {...input('title')} />
               <Field label={t('fieldSummary')} kind="summary" limit={300} {...input('summary')} />
+              <TagField
+                value={fields.tags}
+                used={usedTags}
+                readOnly={asking || state.deleting}
+                {...(errorOf('tags') && { error: errorOf('tags')! })}
+                onEdit={(tags) => controller.edit({ ...controller.state.fields, tags })}
+              />
               <Field
                 label={t('fieldSlug')}
                 kind="slug"

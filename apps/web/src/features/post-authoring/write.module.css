@@ -343,6 +343,33 @@
   }
 }
 
+/* The tags: the input takes the line, with 「添加」 beside it while there is room. */
+.tagEntry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.tagEntry > .input {
+  flex: 1 1 calc(3 * var(--space-12));
+  width: auto;
+  min-width: 0;
+}
+
+/* A long tag wraps inside its button rather than reach past a narrow screen. */
+.tagField {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tagItem,
+.tag {
+  max-width: 100%;
+}
+
+.tag {
+  gap: var(--space-2);
+}
+
 /* An iPhone zooms in on anything smaller than 16px when it gets the focus. */
 @media (max-width: 1023.98px), (pointer: coarse) {
   .input,
