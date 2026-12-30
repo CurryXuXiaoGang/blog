@@ -9,30 +9,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content import repositories
 from app.content.models import Post
 from app.content.schemas import PostDetail, PostLink, PostPage, PostSummary
+from app.content.search.text import TAG, URL
 from app.core.errors import NotFoundError
 
 _HAN = re.compile(r"[\u4e00-\u9fff]")
 _WORD = re.compile(r"[A-Za-z0-9]+")
 # the "](address)" of a link or image; the address may hold one level of parentheses
 _LINK_TARGET = re.compile(r"\]\((?:[^()]|\([^()]*\))*\)")
-# real HTML only, so that the "<" of "i<n" cannot reach a ">" further down the text:
-# a tag name with well-formed ASCII attributes, a comment, or a <scheme:...> autolink
-_ATTRIBUTE = r"""\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?"""
-_TAG = re.compile(
-    rf"<[A-Za-z][A-Za-z0-9-]*(?:{_ATTRIBUTE})*\s*/?>"
-    r"|</[A-Za-z][A-Za-z0-9-]*\s*>"
-    r"|<!--(?s:.*?)-->"
-    r"|<[A-Za-z][A-Za-z0-9+.-]+:[^\s<>]*>"
-)
-# ASCII only, so that Chinese text written right after an address still counts
-_URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
 SLUG = re.compile(r"[a-z0-9-]{1,100}")
 
 
 def reading_minutes(body_markdown: str) -> int:
     """400 Chinese characters or 200 words a minute, rounded up, never less than 1."""
     text = body_markdown
-    for noise, rest in ((_LINK_TARGET, "]"), (_TAG, " "), (_URL, " ")):
+    for noise, rest in ((_LINK_TARGET, "]"), (TAG, " "), (URL, " ")):
         text = noise.sub(rest, text)
     # a word weighs two characters, which keeps the rounding in integers
     weight = len(_HAN.findall(text)) + 2 * len(_WORD.findall(text))
