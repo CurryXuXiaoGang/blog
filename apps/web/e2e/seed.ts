@@ -12,7 +12,12 @@ export type SeedPost = {
   status?: 'draft' | 'published' | 'unpublished'
   /** ISO 8601; required unless the post is a draft. */
   publishedAt?: string
+  /** The tags readers see, as the author spells them. */
+  tags?: string[]
 }
+
+/** The api's match key, close enough for the names these specs seed. */
+const tagKey = (name: string) => name.normalize('NFKC').toLowerCase().replace(/\s/g, '')
 
 function requireEnv(name: string): string {
   const value = process.env[name]
@@ -70,11 +75,15 @@ export function seedPosts(posts: SeedPost[]): void {
       [`body${i}`]: post.body ?? '正文',
       [`status${i}`]: post.status ?? 'published',
       [`published${i}`]: post.publishedAt ?? '',
+      [`tags${i}`]: JSON.stringify(post.tags ?? []),
+      [`keys${i}`]: JSON.stringify((post.tags ?? []).map(tagKey)),
     })
     return `
-      INSERT INTO posts (id, title, summary, body_markdown, status, published_at)
+      INSERT INTO posts (id, title, summary, body_markdown, status, published_at, tags, tag_keys)
       VALUES (:'id${i}', :'title${i}', :'summary${i}', :'body${i}', :'status${i}',
-              nullif(:'published${i}', '')::timestamptz);
+              nullif(:'published${i}', '')::timestamptz,
+              ARRAY(SELECT jsonb_array_elements_text(:'tags${i}'::jsonb)),
+              ARRAY(SELECT jsonb_array_elements_text(:'keys${i}'::jsonb)));
       INSERT INTO post_slugs (slug, post_id, is_current) VALUES (:'slug${i}', :'id${i}', true);`
   })
   psql(statements.join('\n'), vars)

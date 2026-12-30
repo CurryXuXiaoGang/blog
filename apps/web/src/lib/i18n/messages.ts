@@ -49,6 +49,14 @@ export const zh = {
   writeTitle: '写作',
   editTitle: '编辑文章',
   imagesTitle: '图片',
+  tags: '标签',
+  allTags: '全部标签',
+  tagHeading: '标签：{name}',
+  postCount: '{n} 篇',
+  onePost: '{n} 篇',
+  noTags: '还没有标签',
+  tagsTitle: '标签 · curryxu',
+  tagTitle: '标签：{name} · curryxu',
 }
 
 export type MessageKey = keyof typeof zh
@@ -101,6 +109,14 @@ export const en: Record<MessageKey, string> = {
   writeTitle: 'Write',
   editTitle: 'Edit post',
   imagesTitle: 'Images',
+  tags: 'Tags',
+  allTags: 'All tags',
+  tagHeading: 'Tag: {name}',
+  postCount: '{n} posts',
+  onePost: '{n} post',
+  noTags: 'No tags yet',
+  tagsTitle: 'Tags · curryxu',
+  tagTitle: 'Tag: {name} · curryxu',
 }
 
 const tables = { zh, en }
