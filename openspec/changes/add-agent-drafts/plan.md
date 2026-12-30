@@ -151,7 +151,7 @@ async def test_半途失败_第三张写不进():   # store 抛 StorageUnavailab
 - Files: Modify `app/content/admin_service.py`、`app/content/inbox/service.py`；Test `tests/integration/test_agent_drafts.py`
 - Interfaces:
   - Consumes: `Package.replace`、`is_untouched_channel_draft`、`list_draft_addresses`、`lock_working_copy`
-  - Produces: `AdminService.replace_drafts(data: CreateInput, old_ids: set[uuid.UUID]) -> None`：按编号顺序 `lock_working_copy`「`old_ids` ∪ 此刻同地址（strip 后）的未删草稿」（已删的跳过），逐篇复核，任一不满足抛 `ConflictError(code="draft_changed")`；全部清空标记删除、插入 `data`，只提交一次。清空逻辑从 `delete_draft` 提成共用的 `_empty(copy)`。
+  - Produces: `AdminService.replace_drafts(data: CreateInput, old_ids: set[uuid.UUID]) -> bool`（False 表示新稿编号已存在、什么都没改）：按编号顺序 `lock_working_copy`「`old_ids` ∪ 此刻同地址（strip 后）的未删草稿」（已删的跳过），逐篇复核，任一不满足抛 `ConflictError(code="draft_changed")`；全部清空标记删除、插入 `data`，只提交一次。清空逻辑从 `delete_draft` 提成共用的 `_empty(copy)`。
 - RED：
 ```python
 async def test_按要求替换_旧稿换新():          # "saved"；旧稿 deleted_at 非空且内容为空；对旧稿保存 404 not_found
@@ -161,10 +161,11 @@ async def test_按要求替换_已发布含旧地址不换()
 async def test_按要求替换_存图时作者改了旧稿():  # upload 之间保存旧稿（含只改地址）→ "rejected"，修改在，无新稿
 async def test_按要求替换_中途失败旧稿还在():    # 存储故障与插入失败两种；恢复后只剩新稿
 async def test_按要求替换_内容相同不换():        # "exists"
+async def test_按要求替换_新稿编号已存在():      # 直接调 replace_drafts → False，旧稿与新稿都原样
 async def test_按要求替换_提交后重试():          # 再调一次 → "exists"，只有一篇
 async def test_重复投递_只删了图片后替换():      # "saved"，只剩图片完整的新稿
 ```
-- GREEN：`package.replace` 时，上传前任一同地址草稿不满足条件即拒绝；上传后在新会话调 `replace_drafts`。上传前的检查不代替事务内复核。
+- GREEN：`package.replace` 时，上传前任一同地址草稿不满足条件即拒绝；上传后在新会话调 `replace_drafts`。上传前的检查不代替事务内复核。事务内锁定与清空的行一律排除编号等于 `data.id` 的那一行；`insert_working_copy` 返回 False 时回滚整个事务（不清空任何旧稿）并返回 False，`store` 回 `exists`。
 - Verify：`uv run pytest tests/integration/test_agent_drafts.py`
 
 ### Task 6: 处理一轮收件
