@@ -33,3 +33,21 @@ class PostPage(CamelModel):
     page: int
     page_size: int
     total: int
+
+
+class TagCount(CamelModel):
+    name: str
+    count: int
+
+
+class TagList(CamelModel):
+    items: list[TagCount]
+
+
+class MonthCount(CamelModel):
+    month: str
+    count: int
+
+
+class MonthList(CamelModel):
+    items: list[MonthCount]

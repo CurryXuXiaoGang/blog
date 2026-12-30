@@ -365,6 +365,30 @@ export type MediaUsage = {
 };
 
 /**
+ * MonthCount
+ */
+export type MonthCount = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Month
+     */
+    month: string;
+};
+
+/**
+ * MonthList
+ */
+export type MonthList = {
+    /**
+     * Items
+     */
+    items: Array<MonthCount>;
+};
+
+/**
  * PostDetail
  */
 export type PostDetail = {
@@ -576,6 +600,30 @@ export type SaveInput = {
      * Version
      */
     version: number;
+};
+
+/**
+ * TagCount
+ */
+export type TagCount = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * TagList
+ */
+export type TagList = {
+    /**
+     * Items
+     */
+    items: Array<TagCount>;
 };
 
 /**
@@ -1359,6 +1407,22 @@ export type ReadMediaResponses = {
 
 export type ReadMediaResponse = ReadMediaResponses[keyof ReadMediaResponses];
 
+export type ListMonthsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/months';
+};
+
+export type ListMonthsResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonthList;
+};
+
+export type ListMonthsResponse = ListMonthsResponses[keyof ListMonthsResponses];
+
 export type ListPostsData = {
     body?: never;
     path?: never;
@@ -1371,6 +1435,14 @@ export type ListPostsData = {
          * Page Size
          */
         page_size?: number;
+        /**
+         * Tag
+         */
+        tag?: string | null;
+        /**
+         * Month
+         */
+        month?: string | null;
     };
     url: '/api/v1/posts';
 };
@@ -1422,6 +1494,27 @@ export type GetPostResponses = {
 };
 
 export type GetPostResponse = GetPostResponses[keyof GetPostResponses];
+
+export type ListTagsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Name
+         */
+        name?: string | null;
+    };
+    url: '/api/v1/tags';
+};
+
+export type ListTagsResponses = {
+    /**
+     * Successful Response
+     */
+    200: TagList;
+};
+
+export type ListTagsResponse = ListTagsResponses[keyof ListTagsResponses];
 
 export type HealthzData = {
     body?: never;

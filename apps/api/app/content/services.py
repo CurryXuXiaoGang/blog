@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import UTC
 
 from sqlalchemy import Row
@@ -8,7 +9,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
 from app.content.models import Post
-from app.content.schemas import PostDetail, PostLink, PostPage, PostSummary
+from app.content.schemas import (
+    MonthCount,
+    MonthList,
+    PostDetail,
+    PostLink,
+    PostPage,
+    PostSummary,
+    TagCount,
+    TagList,
+)
+from app.content.tags import tag_key
 from app.core.errors import NotFoundError
 
 _HAN = re.compile(r"[\u4e00-\u9fff]")
@@ -57,14 +68,31 @@ def _summary(post: Post, slug: str, public_site_url: str) -> PostSummary:
     )
 
 
+def _wanted_key(name: str) -> str:
+    """The match key a reader asks for; empty, which no stored tag has, for a name that cannot
+    be one (PostgreSQL also rejects NUL in a query parameter)."""
+    if any(unicodedata.category(char) == "Cc" for char in name):
+        return ""
+    return tag_key(name)
+
+
 async def list_posts(
-    session: AsyncSession, *, page: int, page_size: int, public_site_url: str
+    session: AsyncSession,
+    *,
+    page: int,
+    page_size: int,
+    public_site_url: str,
+    tag: str | None = None,
+    month: str | None = None,
 ) -> PostPage:
-    total = await repositories.count_published(session)
+    key = None if tag is None else _wanted_key(tag)
+    total = await repositories.count_published(session, tag_key=key, month=month)
     offset = (page - 1) * page_size
     # past the end there is nothing to fetch, and a huge page would overflow the database offset
     rows = (
-        await repositories.list_published(session, offset=offset, limit=page_size)
+        await repositories.list_published(
+            session, offset=offset, limit=page_size, tag_key=key, month=month
+        )
         if offset < total
         else []
     )
@@ -74,6 +102,17 @@ async def list_posts(
         page_size=page_size,
         total=total,
     )
+
+
+async def list_tags(session: AsyncSession, *, name: str | None) -> TagList:
+    key = None if name is None else _wanted_key(name)
+    rows = await repositories.count_published_tags(session, tag_key=key)
+    return TagList(items=[TagCount(name=spelling, count=count) for spelling, count in rows])
+
+
+async def list_months(session: AsyncSession) -> MonthList:
+    rows = await repositories.count_published_months(session)
+    return MonthList(items=[MonthCount(month=month, count=count) for month, count in rows])
 
 
 def _link(row: Row[Post, str] | None) -> PostLink | None:
