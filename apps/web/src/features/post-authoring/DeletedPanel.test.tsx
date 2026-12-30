@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import DeletedPanel from './DeletedPanel'
+import { renderIn } from './testLang'
 
 describe('正在编辑的草稿已被删除', () => {
   it('正在编辑的草稿已被删除 / 写明已经删除，给两个选项', () => {
@@ -17,5 +18,15 @@ describe('正在编辑的草稿已被删除', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('“示例”丢弃后找不回来。')
     fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
     expect(onAbandon).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('写作页面的英文界面', () => {
+  it('写作页面的英文界面 / 草稿已删除的面板', () => {
+    renderIn('en', <DeletedPanel title="示例" onSaveAsNew={vi.fn()} onAbandon={vi.fn()} />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('This draft has been deleted.')
+    expect(screen.getByRole('button', { name: 'Save as a new draft' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Discard my copy' })).toBeInTheDocument()
   })
 })

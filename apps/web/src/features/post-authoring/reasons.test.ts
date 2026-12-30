@@ -88,7 +88,12 @@ describe('服务器原因用界面语言', () => {
 
   // One code for both refusals: only the API's sentence tells them apart (design D8).
   it.each([
-    ['含有控制字符', zh.forbiddenChars, '含有不允许的字符', 'Contains characters that aren’t allowed'],
+    [
+      '含有控制字符',
+      zh.forbiddenChars,
+      '含有不允许的字符',
+      'Contains characters that aren’t allowed',
+    ],
     [
       '格式不对',
       zh.slugRule,
