@@ -1,4 +1,5 @@
-"""A package stored as a draft: nothing already there is changed, and sending again adds nothing.
+"""A package stored as a draft: sending again adds nothing, and nothing already there is changed
+but a draft nobody touched, which a package may ask to replace.
 
 Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve (design D26).
 """
@@ -6,7 +7,7 @@ Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve 
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Coroutine, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -19,16 +20,20 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content import repositories
+from app.content.admin_schemas import CreateInput
+from app.content.admin_service import AdminService
 from app.content.inbox.package import Package, PackageImage, media_id, post_id
 from app.content.inbox.service import DraftStore, Outcome
 from app.content.media.models import Media
 from app.content.media.service import TOTAL_LIMIT_BYTES, MediaService
-from app.content.models import PostWorkingCopy
+from app.content.models import Post, PostStatus, PostWorkingCopy
 from app.core.errors import ConflictError, TooManyRequestsError
 from app.core.images import clean_image
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import SITE, admin_client, build_app
+from tests.integration.overlap import overlapped
 
 ENDPOINT = "http://s3.invalid"
 REGION = "ap-southeast-1"
@@ -75,7 +80,9 @@ def store(author: httpx.AsyncClient, app: FastAPI) -> DraftStore:
     return DraftStore(state.session_factory, state.storage, state.clock, state.reader_memory, SITE)
 
 
-def _package(body: str = _BODY, images: dict[str, bytes] | None = None) -> Package:
+def _package(
+    body: str = _BODY, images: dict[str, bytes] | None = None, *, replace: bool = False
+) -> Package:
     pictures = {"home": _DATA} if images is None else images
     return Package(
         slug="hello",
@@ -83,7 +90,13 @@ def _package(body: str = _BODY, images: dict[str, bytes] | None = None) -> Packa
         summary="一句话",
         body=body,
         images=tuple(PackageImage(name, f"{name}.png", data) for name, data in pictures.items()),
+        replace=replace,
     )
+
+
+def _next_version() -> Package:
+    """What the robot sends after changing the body, asking to replace."""
+    return _package(_BODY + "改过的一版\n", replace=True)
 
 
 async def _draft(author: httpx.AsyncClient, draft_id: uuid.UUID) -> dict[str, Any]:
@@ -561,3 +574,428 @@ async def test_半途失败_第三张写不进(
 
     assert outcome.status == "saved", outcome
     assert await _counts(db_session) == (1, today + 3)
+
+
+# Replacing a stored draft nobody touched. This is the only path that deletes content.
+
+
+async def _copy(session: AsyncSession, draft_id: uuid.UUID) -> PostWorkingCopy | None:
+    """The row as committed now, deleted or not."""
+    row = await session.get(PostWorkingCopy, draft_id, populate_existing=True)
+    if row is not None:
+        session.expunge(row)
+    await session.rollback()
+    return row
+
+
+async def _rows(session: AsyncSession) -> dict[uuid.UUID, tuple[Any, ...]]:
+    """Every working copy, deleted ones too, with everything a write could change."""
+    columns = (
+        PostWorkingCopy.id,
+        PostWorkingCopy.version,
+        PostWorkingCopy.slug,
+        PostWorkingCopy.title,
+        PostWorkingCopy.summary,
+        PostWorkingCopy.body_markdown,
+        PostWorkingCopy.updated_at,
+        PostWorkingCopy.deleted_at,
+    )
+    rows = (await session.execute(select(*columns))).all()
+    await session.rollback()
+    return {row.id: tuple(row) for row in rows}
+
+
+def _assert_emptied(copy: PostWorkingCopy | None) -> None:
+    assert copy is not None
+    assert copy.deleted_at is not None
+    assert (copy.slug, copy.title, copy.summary, copy.body_markdown) == ("", "", "", "")
+
+
+async def _stored(store: DraftStore) -> uuid.UUID:
+    outcome = await store.store(_package())
+    assert outcome.status == "saved", outcome
+    assert outcome.post_id
+    return outcome.post_id
+
+
+def _two_channel_ids() -> list[uuid.UUID]:
+    return sorted(uuid.uuid5(uuid.NAMESPACE_URL, name) for name in ("一", "二"))
+
+
+async def _channel_draft(author: httpx.AsyncClient, draft_id: uuid.UUID) -> None:
+    """A second draft at the address, as the channel would have left it."""
+    fields = {"slug": "hello", "title": "代存", "summary": "摘要", "bodyMarkdown": "正文"}
+    response = await author.post(_POSTS, json={"id": str(draft_id)} | fields)
+    assert response.status_code == 201, response.text
+
+
+async def test_按要求替换_旧稿换新(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    old = await _stored(store)
+    content = await _draft(author, old)
+    package = _next_version()
+
+    outcome = await store.store(package)
+
+    assert (outcome.status, outcome.post_id) == ("saved", post_id(package)), outcome
+    _assert_emptied(await _copy(db_session, old))
+    assert "改过的一版" in (await _draft(author, post_id(package)))["bodyMarkdown"]
+    names = ("version", "slug", "title", "summary", "bodyMarkdown")
+    late = await author.put(f"{_POSTS}/{old}", json={name: content[name] for name in names})
+    assert (late.status_code, late.json()["code"]) == (404, "not_found")
+
+
+async def test_按要求替换_同地址的几篇都没改过就一起换(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    for draft_id in _two_channel_ids():
+        await _channel_draft(author, draft_id)
+
+    outcome = await store.store(_next_version())
+
+    assert outcome.status == "saved", outcome
+    for draft_id in _two_channel_ids():
+        _assert_emptied(await _copy(db_session, draft_id))
+
+
+@pytest.mark.parametrize("state", ["edited", "handwritten", "one_of_two_edited"])
+async def test_按要求替换_改过或手写不换(
+    state: str,
+    store: DraftStore,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    if state == "edited":
+        await _save(author, await _stored(store), title="作者改的")
+    elif state == "handwritten":
+        await _write(author)
+    else:
+        first, second = _two_channel_ids()
+        await _channel_draft(author, first)
+        await _channel_draft(author, second)
+        await _save(author, second, title="作者改的")
+    before = await _rows(db_session)
+    counts = await _counts(db_session)
+
+    outcome = await store.store(_next_version())
+
+    _assert_rejected(outcome, "slug", "draft_changed")
+    assert "没有覆盖" in outcome.message
+    assert await _rows(db_session) == before
+    assert await _counts(db_session) == counts
+
+
+@pytest.mark.parametrize("state", ["published", "unpublished", "old_address"])
+async def test_按要求替换_已发布含旧地址不换(
+    state: str, store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    old = await _stored(store)
+    await _act(author, old, "publish")
+    if state == "unpublished":
+        await _act(author, old, "unpublish")
+    if state == "old_address":
+        await _save(author, old, slug="moved")
+        await _act(author, old, "publish")
+    before = await _rows(db_session)
+    counts = await _counts(db_session)
+
+    outcome = await store.store(_next_version())
+
+    _assert_rejected(outcome, "slug", "slug_taken")
+    assert await _rows(db_session) == before
+    assert await _counts(db_session) == counts
+
+
+@pytest.mark.parametrize(
+    "change", [{"title": "作者改的"}, {"slug": "moved"}], ids=["title", "address_only"]
+)
+async def test_按要求替换_存图时作者改了旧稿(
+    change: dict[str, str],
+    store: DraftStore,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old = await _stored(store)
+    real = store._upload
+    saved: list[dict[uuid.UUID, tuple[Any, ...]]] = []
+
+    async def meanwhile(data: bytes) -> str:
+        await _save(author, old, **change)
+        saved.append(await _rows(db_session))
+        return await real(data)
+
+    monkeypatch.setattr(store, "_upload", meanwhile)
+
+    outcome = await store.store(_next_version())
+
+    _assert_rejected(outcome, "slug", "draft_changed")
+    assert "没有覆盖" in outcome.message
+    assert await _rows(db_session) == saved[0]
+
+
+@pytest.mark.parametrize("failure", ["storage", "insert"])
+async def test_按要求替换_中途失败旧稿还在(
+    failure: str,
+    store: DraftStore,
+    app: FastAPI,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    old = await _stored(store)
+    before = await _rows(db_session)
+    package = _package(images={"home": png(30, 10)}, replace=True)
+    error: Exception = StorageUnavailable()
+    if failure == "insert":
+        error = OperationalError("insert", None, Exception("gone"))
+
+    async def broken(*args: object) -> None:
+        raise error
+
+    with pytest.MonkeyPatch.context() as patch:
+        if failure == "storage":
+            patch.setattr(app.state.storage, "put", broken)
+        else:
+            patch.setattr(repositories, "insert_working_copy", broken)
+        with pytest.raises(type(error)):
+            await store.store(package)
+
+    assert await _rows(db_session) == before
+
+    outcome = await store.store(package)
+
+    assert outcome.status == "saved", outcome
+    _assert_emptied(await _copy(db_session, old))
+    listed = (await author.get(_POSTS)).json()["items"]
+    assert [item["id"] for item in listed] == [str(post_id(package))]
+
+
+async def test_按要求替换_任何时刻地址上都有稿(
+    store: DraftStore,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What another connection sees just before the new draft goes in, and after it."""
+    old = await _stored(store)
+    real = repositories.insert_working_copy
+    seen: list[PostWorkingCopy | None] = []
+
+    async def watched(session: AsyncSession, draft_id: uuid.UUID, content: dict[str, str]) -> bool:
+        await session.flush()
+        seen.append(await _copy(db_session, old))
+        return await real(session, draft_id, content)
+
+    monkeypatch.setattr(repositories, "insert_working_copy", watched)
+
+    assert (await store.store(_next_version())).status == "saved"
+
+    assert seen[0] is not None
+    assert seen[0].deleted_at is None
+    assert seen[0].body_markdown
+
+
+async def test_按要求替换_内容相同不换(store: DraftStore, db_session: AsyncSession) -> None:
+    old = await _stored(store)
+    before = await _rows(db_session)
+
+    outcome = await store.store(_package(replace=True))
+
+    assert (outcome.status, outcome.post_id) == ("exists", old)
+    assert await _rows(db_session) == before
+
+
+@pytest.mark.parametrize("state", ["untouched", "edited"])
+async def test_按要求替换_新稿编号已存在(
+    state: str,
+    store: DraftStore,
+    app: FastAPI,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    old, new = _two_channel_ids()
+    await _channel_draft(author, old)
+    await _channel_draft(author, new)
+    if state == "edited":
+        await _save(author, new, title="作者改的")
+    before = await _rows(db_session)
+    data = CreateInput(id=new, slug="hello", title="新", summary="新", body_markdown="新")
+
+    async with app.state.session_factory() as session:
+        replaced = await AdminService(session, public_site_url=SITE).replace_drafts(
+            data, {old, new}
+        )
+
+    assert replaced is False
+    assert await _rows(db_session) == before
+
+
+async def test_按要求替换_复核以锁住时的内容为准(
+    app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    """A session that read the draft before the owner saved it must not judge what it read."""
+    old, new = _two_channel_ids()
+    await _channel_draft(author, old)
+    data = CreateInput(id=new, slug="hello", title="新", summary="新", body_markdown="新")
+
+    async with app.state.session_factory() as session:
+        assert (await session.get_one(PostWorkingCopy, old)).version == 1
+        await _save(author, old, title="作者改的")
+        before = await _rows(db_session)
+        with pytest.raises(ConflictError) as refused:
+            await AdminService(session, public_site_url=SITE).replace_drafts(data, {old})
+
+    assert refused.value.extra == {"code": "draft_changed"}
+    assert await _rows(db_session) == before
+
+
+async def test_按要求替换_有发布记录的稿不换_即使版本没变(
+    store: DraftStore, db_session: AsyncSession
+) -> None:
+    """Publishing raises the version too; the post row alone must also be enough."""
+    old = await _stored(store)
+    db_session.add(
+        Post(
+            id=old,
+            title="题",
+            summary="摘",
+            body_markdown="文",
+            status=PostStatus.UNPUBLISHED,
+            published_at=_NOW,
+        )
+    )
+    await db_session.commit()
+    before = await _rows(db_session)
+
+    outcome = await store.store(_next_version())
+
+    _assert_rejected(outcome, "slug", "draft_changed")
+    assert await _rows(db_session) == before
+
+
+async def test_按要求替换_提交后重试(store: DraftStore, author: httpx.AsyncClient) -> None:
+    await _stored(store)
+    package = _next_version()
+    assert (await store.store(package)).status == "saved"
+
+    again = await store.store(package)
+
+    assert (again.status, again.post_id) == ("exists", post_id(package))
+    listed = (await author.get(_POSTS)).json()["items"]
+    assert [item["id"] for item in listed] == [str(post_id(package))]
+
+
+async def test_重复投递_只删了图片后替换(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    old = await _stored(store)
+    await _delete_image(author, media_id(_DATA))
+
+    outcome = await store.store(_package(replace=True))
+
+    assert (outcome.status, outcome.post_id) == ("saved", post_id(_package(), 1)), outcome
+    _assert_emptied(await _copy(db_session, old))
+    body = (await _draft(author, post_id(_package(), 1)))["bodyMarkdown"]
+    assert media_id(_DATA, 1).hex in body
+    assert (await author.get(f"{_MEDIA}/{media_id(_DATA, 1)}/content")).status_code == 200
+
+
+# The owner writes while the replacement is under way: both transactions are open at once.
+
+
+def _owner_request(
+    action: str, author: httpx.AsyncClient, draft: dict[str, Any]
+) -> Coroutine[Any, Any, httpx.Response]:
+    address = f"{_POSTS}/{draft['id']}"
+    if action in ("publish", "delete"):
+        return author.post(f"{address}/{action}", json={"version": draft["version"]})
+    names = ("version", "slug", "title", "summary", "bodyMarkdown")
+    content = {name: draft[name] for name in names}
+    change = {"slug": "moved"} if action == "slug" else {"title": "作者改的"}
+    return author.put(address, json=content | change)
+
+
+@pytest.mark.parametrize("action", ["save", "slug", "publish", "delete"])
+async def test_按要求替换_作者先写_两个事务重叠(
+    action: str,
+    store: DraftStore,
+    author: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    old = await _stored(store)
+    draft = await _draft(author, old)
+    package = _next_version()
+
+    response, outcome = await overlapped(
+        db_session, _owner_request(action, author, draft), store.store(package)
+    )
+
+    new = await _copy(db_session, post_id(package))
+    if action == "delete":
+        # the owner threw the old one away, which leaves nothing that may not be replaced
+        assert response.status_code == 204, response.text
+        assert outcome.status == "saved", outcome
+        _assert_emptied(await _copy(db_session, old))
+        assert new is not None
+        assert new.deleted_at is None
+        return
+    assert response.status_code == 200, response.text
+    _assert_rejected(outcome, "slug", "draft_changed")
+    assert "没有覆盖" in outcome.message
+    assert new is None
+    kept = await _draft(author, old)
+    assert kept == response.json()
+    assert kept["bodyMarkdown"] == draft["bodyMarkdown"]
+    if action == "publish":
+        shown = await reader.get("/api/v1/posts/hello")
+        assert shown.json()["bodyMarkdown"] == draft["bodyMarkdown"]
+
+
+@pytest.mark.parametrize("action", ["save", "slug", "publish", "delete"])
+async def test_按要求替换_替换先写_两个事务重叠(
+    action: str,
+    store: DraftStore,
+    author: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    old = await _stored(store)
+    draft = await _draft(author, old)
+    package = _next_version()
+
+    outcome, response = await overlapped(
+        db_session, store.store(package), _owner_request(action, author, draft)
+    )
+
+    assert outcome.status == "saved", outcome
+    if action == "delete":
+        assert response.status_code == 204, response.text
+    else:
+        assert (response.status_code, response.json()["code"]) == (404, "not_found")
+    _assert_emptied(await _copy(db_session, old))
+    assert "改过的一版" in (await _draft(author, post_id(package)))["bodyMarkdown"]
+    assert (await reader.get("/api/v1/posts/hello")).status_code == 404
+    assert (await db_session.execute(select(func.count()).select_from(Post))).scalar_one() == 0
+
+
+@pytest.mark.parametrize("edited", [0, 1])
+async def test_按要求替换_两篇里一篇正被改_两个事务重叠(
+    edited: int, store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    ids = _two_channel_ids()
+    for draft_id in ids:
+        await _channel_draft(author, draft_id)
+    before = await _rows(db_session)
+    draft = await _draft(author, ids[edited])
+
+    response, outcome = await overlapped(
+        db_session, _owner_request("save", author, draft), store.store(_next_version())
+    )
+
+    assert response.status_code == 200, response.text
+    _assert_rejected(outcome, "slug", "draft_changed")
+    after = await _rows(db_session)
+    assert after.keys() == before.keys()
+    assert after[ids[1 - edited]] == before[ids[1 - edited]]
+    assert await _draft(author, ids[edited]) == response.json()

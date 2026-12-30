@@ -1,8 +1,9 @@
 """Storing an accepted package as a draft (design D5, D6).
 
-Nothing already stored is changed: the only writes are uploads and one insert that leaves an
-existing id as it is. Each step has its own session, because an upload holds the quota lock until
-its session ends. Unavailable storage or database raises; sending again then reuses what was stored.
+The only writes are uploads and one transaction for the draft, which leaves an existing id as it
+is. The one thing it may delete is a draft nobody touched, when the package asks to replace it.
+Each step has its own session, because an upload holds the quota lock until its session ends.
+Unavailable storage or database raises; sending again then reuses what was stored.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.content import repositories
 from app.content.admin_schemas import CreateInput
-from app.content.admin_service import AdminService, is_untouched_channel_draft
+from app.content.admin_service import DRAFT_CHANGED, AdminService, is_untouched_channel_draft
 from app.content.inbox.package import Package, media_id, post_id, render_body
 from app.content.media import repositories as media_repositories
 from app.content.media.service import MediaService, local_media_ids
@@ -57,9 +58,9 @@ class DraftStore:
             draft_id, broken = await self._draft_id(session, package)
             if draft_id is None:
                 return _exists(broken[-1])
-            refusal = await self._refusal(session, package, broken)
-        if refusal:
-            return refusal
+            old_ids = await self._check_address(session, package, broken)
+        if isinstance(old_ids, Outcome):
+            return old_ids
 
         urls = {}
         try:
@@ -81,7 +82,16 @@ class DraftStore:
             body_markdown=render_body(package.body, urls),
         )
         async with self._sessions() as session:
-            _, created = await self._admin(session).create(data)
+            if package.replace:
+                # what was seen before the uploads is checked again, under lock
+                try:
+                    created = await self._admin(session).replace_drafts(data, old_ids)
+                except ConflictError as error:
+                    if not error.extra or error.extra.get("code") != "draft_changed":
+                        raise
+                    return _slug_refused("draft_changed", error.message)
+            else:
+                _, created = await self._admin(session).create(data)
         # not created: someone else stored it meanwhile, and theirs is left as it is
         return Outcome("saved", "已保存", draft_id) if created else _exists(draft_id)
 
@@ -111,10 +121,10 @@ class DraftStore:
                 broken.append(draft_id)
             n += 1
 
-    async def _refusal(
+    async def _check_address(
         self, session: AsyncSession, package: Package, broken: list[uuid.UUID]
-    ) -> Outcome | None:
-        """Why a package not yet stored may not be, if so."""
+    ) -> Outcome | set[uuid.UUID]:
+        """Why a package not yet stored may not be; else the drafts it is to replace."""
         try:
             # addresses written by hand; the placeholders are not addresses yet
             await self._admin(session).check_images(package.body)
@@ -132,7 +142,14 @@ class DraftStore:
             if row.slug.strip() == package.slug
         ]
         if not holders:
-            return None
+            return set()
+        if package.replace:
+            for holder in holders:
+                row = await repositories.find_working_copy(session, holder)
+                assert row  # working copies are never removed
+                if not is_untouched_channel_draft(row[0], row[1]):
+                    return _slug_refused("draft_changed", DRAFT_CHANGED)
+            return set(holders)
         if set(holders) <= set(broken):
             return _slug_refused("draft_image_deleted", "草稿里有图片已删，加 --replace 重存")
         message = "这个地址被另一篇草稿占用；要换掉没改过的代存草稿请加 --replace"

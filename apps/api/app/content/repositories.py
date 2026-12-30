@@ -115,6 +115,8 @@ async def lock_working_copy(
     statement = select(PostWorkingCopy).where(PostWorkingCopy.id == post_id).with_for_update()
     if not include_deleted:
         statement = statement.where(PostWorkingCopy.deleted_at.is_(None))
+    # what was committed while waiting for the lock, not what this session read before
+    statement = statement.execution_options(populate_existing=True)
     return (await session.execute(statement)).scalar_one_or_none()
 
 
