@@ -7,8 +7,8 @@
 
 ## 2. 服务器原因
 
-- [ ] 2.1 给 `daily_limit` 代码和 `params` 数字，重新生成接口客户端（Req: 服务器原因用界面语言；Verify: pytest 集成测试与 `make api-contract`）
-- [ ] 2.2 按代码翻译字段错误与拒绝原因，登记后端中文并两端核对（Req: 服务器原因用界面语言；Verify: Vitest 与 pytest 的登记检查）
+- [x] 2.1 给 `daily_limit` 代码和 `params` 数字，重新生成接口客户端（Req: 服务器原因用界面语言；Verify: pytest 集成测试与 `make api-contract`）
+- [x] 2.2 按代码翻译字段错误与拒绝原因，登记后端中文并两端核对（Req: 服务器原因用界面语言；Verify: Vitest 与 pytest 的登记检查）
 
 ## 3. 界面文字
 

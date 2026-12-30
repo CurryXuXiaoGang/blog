@@ -305,7 +305,7 @@ describe('删除与恢复', () => {
   })
 
   it.each([
-    [{ kind: 'refused', message: '这张图片已经找不回' }, '这张图片已经找不回'],
+    [{ kind: 'refused', code: 'media_gone' }, '这张图片已经找不回'],
     [{ kind: 'network' }, '没恢复成，请稍后再试'],
   ] as const)('恢复失败：%o', async (failure, message) => {
     images.mockResolvedValue(found([deleted]))

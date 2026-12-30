@@ -1,0 +1,49 @@
+/**
+ * The reasons the API gives, worded here from their codes so that they follow the language
+ * (design D7, D8). A code not known here gets the general line, never the API's own sentence.
+ */
+import type { FieldError } from '@/lib/api-client'
+import type { Problem, WriteKey } from './messages'
+import { sizeText } from './usage'
+
+const UNKNOWN: Problem = { key: 'serverBroke' }
+
+const REFUSALS = new Map<string, WriteKey>([
+  ['unsupported_type', 'unsupportedType'],
+  ['animated', 'animatedNotGif'],
+  ['too_large_dimensions', 'dimensionsTooLarge'],
+  ['corrupt', 'incompleteFile'],
+  ['too_large', 'tooLarge'],
+  ['id_in_use', 'idInUse'],
+  ['media_gone', 'mediaGone'],
+  ['storage_unavailable', 'storageUnavailable'],
+  ['slug_taken', 'slugTaken'],
+  ['missing_image', 'missingImage'],
+])
+
+const TOO_LONG = new Map<string, Problem>([
+  ['title', { key: 'maxChars', values: { n: 120 } }],
+  ['summary', { key: 'maxChars', values: { n: 300 } }],
+  ['slug', { key: 'maxChars', values: { n: 200 } }],
+  ['bodyMarkdown', { key: 'maxBodyChars' }],
+])
+
+/** Why an upload or restore was refused. An API from before `params` sends none. */
+export function refusalProblem(code: string, params?: Record<string, number>): Problem {
+  // always over 1 MB when storage is full, so the size reads the same in both languages
+  if (code === 'storage_full' && params?.usedBytes !== undefined) {
+    return { key: 'storageFull', values: { used: sizeText(params.usedBytes) } }
+  }
+  if (code === 'daily_limit' && params?.limit !== undefined) {
+    return { key: 'dailyLimit', values: { n: params.limit } }
+  }
+  const key = REFUSALS.get(code)
+  return key ? { key } : UNKNOWN
+}
+
+export function fieldProblem({ field, code }: FieldError): Problem {
+  if (code === 'required') return { key: 'requiredToPublish' }
+  if (code === 'too_long') return TOO_LONG.get(field) ?? UNKNOWN
+  if (code === 'invalid_format') return { key: field === 'slug' ? 'slugRule' : 'forbiddenChars' }
+  return refusalProblem(code)
+}

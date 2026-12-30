@@ -149,7 +149,7 @@ describe('在写作页插入图片 / 上传队列', () => {
     [{ kind: 'timeout' }, '网速太慢，超时了'],
     [{ kind: 'server', status: 500 }, '服务器出了问题'],
     [
-      { kind: 'refused', message: '今天已传满 50 张，明天 00:00 后恢复' },
+      { kind: 'refused', code: 'daily_limit', params: { limit: 50 } },
       '今天已传满 50 张，明天 00:00 后恢复',
     ],
     [{ kind: 'login_required' }, '需要登录'],
@@ -250,7 +250,10 @@ describe('在写作页插入图片 / 上传队列', () => {
 
   it.each([
     [{ kind: 'login_required' }, '需要登录'],
-    [{ kind: 'refused', message: '今天已传满', stops: true }, '今天已传满'],
+    [
+      { kind: 'refused', code: 'daily_limit', params: { limit: 50 }, stops: true },
+      '今天已传满 50 张，明天 00:00 后恢复',
+    ],
   ])('%o 之后排队的不再尝试，全部重试能接着传', async (failure, message) => {
     const uploading = queue()
     uploading.add([file('a'), file('b'), file('c')])

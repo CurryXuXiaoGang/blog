@@ -34,6 +34,25 @@ export const zh = {
   signIn: '去登录',
   mfaExplained: '写作后台要求用两步验证登录。如果刚开启，请重新登录一次。',
   mfaSignIn: '去用两步验证登录',
+  serverBroke: '服务器出了问题',
+  tooLarge: '提交的内容过大',
+  unsupportedType: '只支持 JPEG、PNG、WebP、GIF',
+  animatedNotGif: '会动的图片只支持 GIF',
+  dimensionsTooLarge: '图片尺寸超出限制',
+  incompleteFile: '图片文件不完整',
+  storageUnavailable: '图片存储暂时不可用',
+  idInUse: '该编号已被使用',
+  mediaGone: '这张图片已经找不回',
+  dailyLimit: '今天已传满 {n} 张，明天 00:00 后恢复',
+  storageFull: '图片已用 {used}（上限 2 GB）。删掉不用的图片，30 天后腾出空间',
+  requiredToPublish: '发布前必须填写',
+  slugRule: '只能用小写字母、数字和连字符，最多 100 个字符',
+  slugTaken: '这个地址已被使用',
+  forbiddenChars: '含有不允许的字符',
+  maxChars: '最多 {n} 个字符',
+  // apart from maxChars: English writes this number with a separator
+  maxBodyChars: '最多 100000 个字符',
+  missingImage: '正文里有没传上去或已删除的图片',
 }
 
 export type WriteKey = keyof typeof zh
@@ -69,6 +88,25 @@ export const en: Record<WriteKey, string> = {
   mfaExplained:
     'Writing requires signing in with two-step verification. If you just turned it on, sign in again.',
   mfaSignIn: 'Sign in with two-step verification',
+  serverBroke: 'Something went wrong on the server',
+  tooLarge: 'The upload is too large',
+  unsupportedType: 'Only JPEG, PNG, WebP and GIF are supported',
+  animatedNotGif: 'Animated images must be GIF',
+  dimensionsTooLarge: 'The image dimensions are over the limit',
+  incompleteFile: 'The image file is incomplete',
+  storageUnavailable: 'Image storage is unavailable right now',
+  idInUse: 'That ID is already in use',
+  mediaGone: 'This image can no longer be recovered',
+  dailyLimit: 'You’ve reached today’s limit of {n} images. Uploads resume after 00:00 tomorrow',
+  storageFull:
+    'Images use {used} (limit 2 GB). Delete unused ones; the space is freed after 30 days',
+  requiredToPublish: 'Required before publishing',
+  slugRule: 'Use lowercase letters, numbers and hyphens, up to 100 characters',
+  slugTaken: 'This address is already taken',
+  forbiddenChars: 'Contains characters that aren’t allowed',
+  maxChars: 'At most {n} characters',
+  maxBodyChars: 'At most 100,000 characters',
+  missingImage: 'The body has an image that didn’t upload or was deleted',
 }
 
 const tables = { zh, en }

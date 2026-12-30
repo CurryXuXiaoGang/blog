@@ -778,7 +778,7 @@ describe('确认框开着时', () => {
 describe('登录过期与当天张数用完', () => {
   it.each<AdminFailure>([
     { kind: 'login_required' },
-    { kind: 'refused', message: '今天已传满 50 张，明天 00:00 后恢复', stops: true },
+    { kind: 'refused', code: 'daily_limit', params: { limit: 50 }, stops: true },
   ])('$kind：后面的不再尝试，说明只有一次，「全部重试」接着传', async (failure) => {
     api.uploadImage.mockResolvedValueOnce(failed(failure))
     await open()

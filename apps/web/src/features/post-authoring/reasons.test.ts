@@ -1,0 +1,92 @@
+/** Proves: site-language / 服务器原因用界面语言 */
+import { describe, expect, it } from 'vitest'
+import { write, zh, type Problem, type WriteKey } from './messages'
+import { fieldProblem, refusalProblem } from './reasons'
+import serverReasons from './serverReasons.json'
+
+const shown = ({ key, values }: Problem, lang: 'zh' | 'en') => write(lang, key, values)
+const field = (name: string, code: string) =>
+  fieldProblem({ field: name, code, message: '后端原句' })
+
+describe('服务器原因用界面语言', () => {
+  const registered = Object.entries(serverReasons as Record<string, string | null>).filter(
+    (entry): entry is [string, string] => entry[1] !== null,
+  )
+
+  it.each(registered)('服务器原因用界面语言 / 「%s」的中文逐字相同', (sentence, key) => {
+    expect(zh).toHaveProperty(key)
+    expect(zh[key as WriteKey].replace(/\{\w+\}/g, '{}')).toBe(sentence)
+  })
+
+  it('服务器原因用界面语言 / 不认识的原因是通用说明', () => {
+    for (const code of ['nope', '', 'constructor']) {
+      expect(refusalProblem(code)).toEqual({ key: 'serverBroke' })
+      expect(field('title', code)).toEqual({ key: 'serverBroke' })
+    }
+    expect(shown(refusalProblem('nope'), 'en')).toBe('Something went wrong on the server')
+  })
+
+  it.each(['storage_full', 'daily_limit'])(
+    '服务器原因用界面语言 / 带数字的原因：%s 没有 params 时是通用说明',
+    (code) => {
+      expect(refusalProblem(code)).toEqual({ key: 'serverBroke' })
+      expect(refusalProblem(code, {})).toEqual({ key: 'serverBroke' })
+    },
+  )
+
+  it('服务器原因用界面语言 / 带数字的原因保留数字', () => {
+    const full = refusalProblem('storage_full', { usedBytes: 2136746230 })
+    expect(shown(full, 'en')).toBe(
+      'Images use 1.99 GB (limit 2 GB). Delete unused ones; the space is freed after 30 days',
+    )
+    expect(shown(full, 'zh')).toBe('图片已用 1.99 GB（上限 2 GB）。删掉不用的图片，30 天后腾出空间')
+    const day = refusalProblem('daily_limit', { limit: 50 })
+    expect(shown(day, 'en')).toBe(
+      'You’ve reached today’s limit of 50 images. Uploads resume after 00:00 tomorrow',
+    )
+    expect(shown(day, 'zh')).toBe('今天已传满 50 张，明天 00:00 后恢复')
+  })
+
+  it.each([
+    ['unsupported_type', 'Only JPEG, PNG, WebP and GIF are supported'],
+    ['animated', 'Animated images must be GIF'],
+    ['too_large_dimensions', 'The image dimensions are over the limit'],
+    ['corrupt', 'The image file is incomplete'],
+    ['too_large', 'The upload is too large'],
+    ['id_in_use', 'That ID is already in use'],
+    ['media_gone', 'This image can no longer be recovered'],
+    ['storage_unavailable', 'Image storage is unavailable right now'],
+  ])('服务器原因用界面语言 / 拒绝原因 %s', (code, text) => {
+    expect(shown(refusalProblem(code), 'en')).toBe(text)
+  })
+
+  it.each([
+    ['title', 'required', '发布前必须填写', 'Required before publishing'],
+    ['title', 'too_long', '最多 120 个字符', 'At most 120 characters'],
+    ['summary', 'too_long', '最多 300 个字符', 'At most 300 characters'],
+    ['slug', 'too_long', '最多 200 个字符', 'At most 200 characters'],
+    ['bodyMarkdown', 'too_long', '最多 100000 个字符', 'At most 100,000 characters'],
+    ['title', 'invalid_format', '含有不允许的字符', 'Contains characters that aren’t allowed'],
+    [
+      'slug',
+      'invalid_format',
+      '只能用小写字母、数字和连字符，最多 100 个字符',
+      'Use lowercase letters, numbers and hyphens, up to 100 characters',
+    ],
+    ['slug', 'slug_taken', '这个地址已被使用', 'This address is already taken'],
+    [
+      'bodyMarkdown',
+      'missing_image',
+      '正文里有没传上去或已删除的图片',
+      'The body has an image that didn’t upload or was deleted',
+    ],
+    ['file', 'corrupt', '图片文件不完整', 'The image file is incomplete'],
+  ])('服务器原因用界面语言 / 字段错误 %s %s', (name, code, chinese, english) => {
+    expect(shown(field(name, code), 'zh')).toBe(chinese)
+    expect(shown(field(name, code), 'en')).toBe(english)
+  })
+
+  it('服务器原因用界面语言 / 没有上限的字段说超长时是通用说明', () => {
+    expect(field('body', 'too_long')).toEqual({ key: 'serverBroke' })
+  })
+})

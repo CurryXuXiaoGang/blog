@@ -9,6 +9,8 @@ import { formatDate } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
 import { sizeText, usageHints } from './usage'
+import { write } from './messages'
+import { refusalProblem } from './reasons'
 import { useHeading } from './useHeading'
 import styles from './write.module.css'
 
@@ -108,7 +110,7 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
       {failure && !isIdentityFailure(failure) && (
         <p role="alert" className={`${styles.text} ${styles.failure}`}>
           {failure.kind === 'refused'
-            ? failure.message
+            ? refusedText(failure)
             : deletedAt
               ? '没恢复成，请稍后再试'
               : '没删成，请稍后再试'}
@@ -142,6 +144,11 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
       </div>
     </li>
   )
+}
+
+function refusedText({ code, params }: AdminFailure & { kind: 'refused' }): string {
+  const { key, values } = refusalProblem(code, params)
+  return write('zh', key, values)
 }
 
 /** 数字前空一格，「不到 1 MB」这种以汉字开头的不空 */
