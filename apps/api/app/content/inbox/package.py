@@ -22,7 +22,7 @@ from typing import Any
 
 from app.content.admin_schemas import PostInput
 from app.content.admin_service import check_fields, check_publishable
-from app.content.media.service import MAX_FILE_BYTES
+from app.content.media.service import MAX_FILE_BYTES, local_media_addresses
 from app.core.errors import ValidationFailed
 from app.core.images import (
     MAX_GIF_SIDE,
@@ -49,6 +49,9 @@ _REQUIRED = frozenset({"version", "slug", "title", "summary", "images"})
 _PLACEHOLDER_NAME = r"[a-z0-9_-]{1,40}"
 _PLACEHOLDER = re.compile(r"\{\{(" + _PLACEHOLDER_NAME + r")\}\}")
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+# of a refused name, what is enough to find the file by
+_SHOWN_NAME = 60
+_JOINED_BEFORE = "前面不能直接接英文字母、数字、点、下划线、连字符或另一张图片"
 # as long as the address of a stored picture can be, to measure the body as it will be saved
 _LONGEST_ADDRESS = f"/media/{'0' * 32}-{MAX_GIF_SIDE}x{MAX_GIF_SIDE}.webp"
 
@@ -103,6 +106,10 @@ def read_package(data: bytes) -> Package:
         _error("body", "invalid_format", f"{{{{{name}}}}} 后面不能直接接扩展名、字母或数字")
         for name in names
         if name in extended
+    ]
+    errors += [
+        _error("body", "invalid_format", f"{{{{{name}}}}} {_JOINED_BEFORE}")
+        for name in _joined_before(body, names)
     ]
     images = []
     for placeholder, file in names.items():
@@ -172,6 +179,28 @@ def _unreadable(code: str = "corrupt", message: str = "不是完好的 zip 包")
     return _rejected("package", code, message)
 
 
+def _shown(name: str) -> str:
+    """Quoted, so that no character of it acts on the line it is printed in."""
+    if len(name) <= _SHOWN_NAME:
+        return repr(name)
+    return f"{name[:_SHOWN_NAME]!r}…"
+
+
+def _joined_before(body: str, names: Mapping[str, str]) -> list[str]:
+    """Names whose address, once put in, publishing would not know as a picture's."""
+    urls = {name: f"/media/{n:032x}-1x1.png" for n, name in enumerate(names)}
+    rendered = render_body(body, urls)
+    return [
+        name
+        for name, url in urls.items()
+        # one character before an address is all the publishing rule looks at
+        if any(
+            not local_media_addresses(rendered[max(found.start() - 1, 0) : found.end()])
+            for found in re.finditer(re.escape(url), rendered)
+        )
+    ]
+
+
 def _unpack(data: bytes) -> dict[str, bytes]:
     """Every entry by name. Only plain files, stored or deflated, within the size limits."""
     if len(data) > MAX_PACKAGE_BYTES:
@@ -187,10 +216,14 @@ def _unpack(data: bytes) -> dict[str, bytes]:
                 # the name as written: `filename` is already cut at a NUL
                 name = info.orig_filename
                 if not _FILE_NAME.fullmatch(name):
-                    message = "包里只能平铺放文件，文件名只用字母、数字、点、下划线和连字符"
+                    message = (
+                        f"文件名 {_shown(name)} 不能用：包里只能平铺放文件，"
+                        "文件名以字母或数字开头，只用英文字母、数字、点、下划线和连字符，"
+                        "最多 100 个字符"
+                    )
                     raise _unreadable("invalid_name", message)
                 if name in files:
-                    raise _unreadable("duplicate_name", "包里有重名的文件")
+                    raise _unreadable("duplicate_name", f"包里有重名的文件 {_shown(name)}")
                 if info.flag_bits & 0x1:
                     raise _unreadable("encrypted", "不接受加密的 zip 包")
                 if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):

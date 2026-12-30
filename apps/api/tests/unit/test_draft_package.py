@@ -32,6 +32,7 @@ from app.content.inbox.package import (
     render_body,
     unlisted_placeholders,
 )
+from app.content.media.service import local_media_addresses
 from tests import image_samples
 
 PICTURE = image_samples.png(16, 8)
@@ -447,3 +448,63 @@ def test_投递包必须完整且合格_占位名后面跟扩展名(extension: s
 )
 def test_投递包必须完整且合格_占位名后面的句点与没列出的名字照常接受(body: str) -> None:
     assert read_package(pack(body=body)).body == body
+
+
+@pytest.mark.parametrize(
+    ("files", "code", "shown"),
+    [
+        ({"首页 截图.png": PICTURE}, "invalid_name", "'首页 截图.png'"),
+        ({"a" * 101: b""}, "invalid_name", "'" + "a" * 60 + "'…"),
+        ({"a\nb.png": b""}, "invalid_name", "'a\\nb.png'"),
+    ],
+    ids=["中文", "过长截断", "换行"],
+)
+def test_投递包必须完整且合格_不合规的文件名写出来(
+    files: dict[str, bytes], code: str, shown: str
+) -> None:
+    [error] = rejected(pack(files=files))
+
+    assert (error["field"], error["code"]) == ("package", code)
+    assert error["message"] == (
+        f"文件名 {shown} 不能用：包里只能平铺放文件，文件名以字母或数字开头，"
+        "只用英文字母、数字、点、下划线和连字符，最多 100 个字符"
+    )
+
+
+def test_投递包必须完整且合格_重名的文件写出来() -> None:
+    [error] = rejected(pack(extra_entries=(("home-zh.png", PICTURE),)))
+
+    assert (error["code"], error["message"]) == ("duplicate_name", "包里有重名的文件 'home-zh.png'")
+
+
+_PICTURE_ADDRESS = "/media/" + "a" * 32 + "-16x8.png"
+
+
+@pytest.mark.parametrize("before", ["x", "Z", "9", ".", "_", "-"])
+def test_投递包必须完整且合格_占位名前面紧挨着字(before: str) -> None:
+    body = before + "{{home}}\n"
+
+    [error] = rejected(pack(body=body))
+
+    assert (error["field"], error["code"]) == ("body", "invalid_format")
+    reason = "前面不能直接接英文字母、数字、点、下划线、连字符或另一张图片"
+    assert error["message"] == "{{home}} " + reason
+    # the publishing rules would not know this as a picture's address
+    assert not local_media_addresses(render_body(body, {"home": _PICTURE_ADDRESS}))
+
+
+def test_投递包必须完整且合格_两个占位名紧挨着() -> None:
+    [error] = rejected(pack(body="{{home}}{{home}}\n"))
+
+    assert (error["field"], error["code"]) == ("body", "invalid_format")
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["", "\n", " ", "(", "![图](", '<img src="', "<img src='", "[", "<", "图", "：", "{{other}}"],
+)
+def test_投递包必须完整且合格_占位名前面的正常写法(before: str) -> None:
+    body = before + "{{home}}\n"
+
+    assert read_package(pack(body=body)).body == body
+    assert local_media_addresses(render_body(body, {"home": _PICTURE_ADDRESS}))
