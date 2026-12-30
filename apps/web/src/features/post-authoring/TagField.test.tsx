@@ -22,9 +22,11 @@ type Setup = {
   lang?: Lang
   /** The controller's tags, where they are ahead of what was rendered. */
   current?: () => string[]
+  /** A confirmation is open over the page. */
+  asked?: boolean
 }
 
-function Harness({ tags = [], used = [], readOnly = false, error, current }: Setup) {
+function Harness({ tags = [], used = [], readOnly = false, error, current, asked }: Setup) {
   const [value, setValue] = useState(tags)
   return (
     <>
@@ -42,6 +44,11 @@ function Harness({ tags = [], used = [], readOnly = false, error, current }: Set
         }}
       />
       <button type="button">别处</button>
+      {asked && (
+        <dialog open>
+          <button type="button">确认框里</button>
+        </dialog>
+      )}
     </>
   )
 }
@@ -582,6 +589,98 @@ describe('没添加的文字', () => {
 
     expect(pending).toHaveBeenLastCalledWith(addable)
     expect(pendingRef.current()).toBe(text.trim() !== '')
+  })
+})
+
+describe('确认框开着时', () => {
+  const inDialog = () => button('确认框里')
+  /** As on an iPhone: the input keeps the focus until the dialog takes it. */
+  function ask(view: ReturnType<typeof show>) {
+    view.rerender(<Harness asked />)
+    focus(inDialog())
+  }
+
+  it('编辑标签 / 焦点移进确认框时不添加，文字留着', () => {
+    const view = show()
+    focus(input())
+    fireEvent.compositionStart(input())
+    fireEvent.change(input(), { target: { value: 'shili' } })
+
+    ask(view)
+
+    expect(tags()).toEqual([])
+    expect(input()).toHaveValue('shili')
+    expect(edits).not.toHaveBeenCalled()
+  })
+
+  it('编辑标签 / 确认框开着时转入后台也不添加', () => {
+    const view = show()
+    focus(input())
+    fireEvent.compositionStart(input())
+    fireEvent.change(input(), { target: { value: '示例' } })
+    ask(view)
+    // Some browsers tell the end of composing once the focus has gone.
+    fireEvent.compositionEnd(input())
+
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => void document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+    state.mockRestore()
+
+    expect(tags()).toEqual([])
+    expect(input()).toHaveValue('示例')
+  })
+})
+
+describe('看不见的字符', () => {
+  const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
+  const unseen = ['\u200B', '\u200C', '\u200E', '\u200F', '\u2060', '\uFEFF']
+
+  it.each(unseen)('标签的限制 / 整理时去掉 %j，匹配键不受影响', (char) => {
+    show({ tags: ['示例'] })
+
+    expect(tagKey(`Fast${char}API`)).toBe('fastapi')
+    type(`${char}甲${char}乙${char}`)
+    enter()
+    expect(tags()).toEqual(['示例', '甲乙'])
+    type(`示${char}例`)
+    enter()
+    expect(said()).toBe('已经有这个标签')
+  })
+
+  it('标签的限制 / 组合表情保持原样', () => {
+    show()
+
+    type(family)
+    enter()
+    type('\u2764\uFE0F')
+    enter()
+
+    expect(tags()).toEqual([family, '\u2764\uFE0F'])
+  })
+
+  it.each(['\u200B', '\u200D', '\uFE0F', '\u200D \uFE0F\u2060'])(
+    '标签的限制 / 只有 %j 当作没填',
+    (text) => {
+      show()
+
+      type(text)
+      expect(pendingRef.current()).toBe(false)
+      enter()
+
+      expect(tagKey(text)).toBe('')
+      expect(edits).not.toHaveBeenCalled()
+      expect(input()).toHaveValue('')
+      expect(said()).toBe('')
+    },
+  )
+
+  it('标签的限制 / 长度按整理后的内容算', () => {
+    show()
+
+    type([...'a'.repeat(30)].join('\u200B'))
+    enter()
+
+    expect(tags()).toEqual(['a'.repeat(30)])
   })
 })
 

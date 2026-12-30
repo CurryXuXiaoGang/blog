@@ -15,7 +15,7 @@ import { flushSync } from 'react-dom'
 import { CONTENT_LANG } from '@/lib/i18n/lang'
 import { cleanLine } from './cleanText'
 import type { WriteKey } from './messages'
-import { tagKey } from './tagKey'
+import { cleanTag, tagKey } from './tagKey'
 import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
@@ -46,13 +46,19 @@ type Said = { key: WriteKey; values?: Record<string, string | number> }
 /** A press on these buttons leaves the focus, and so what is typed, where it is. */
 const keepFocus = (event: PointerEvent) => event.preventDefault()
 
+/**
+ * A confirmation is open: it says what was there when it was asked for, so nothing is added under
+ * it. On an iPhone it is the dialog that takes the focus from the input, after the tap.
+ */
+const confirming = () => document.querySelector('dialog[open]') !== null
+
 /** Which of `names` can follow the tags `before`, and why the others cannot. */
 function sort(names: string[], before: string[], used: string[] | null) {
   const tags = [...before]
   const refused: string[] = []
   const notes: Said[] = []
   for (const given of names) {
-    const typed = cleanLine(given).replace(/\s+/g, ' ').trim()
+    const typed = cleanTag(cleanLine(given))
     const key = tagKey(typed)
     if (!key) continue
     const name = used?.find((tag) => tagKey(tag) === key) ?? typed
@@ -129,7 +135,7 @@ export default function TagField(props: Props) {
   const addable = !readOnly && sort(text.split(SEPARATORS), value, used).tags.length > value.length
   useEffect(() => onPending(addable), [addable, onPending])
   useEffect(() => {
-    pendingRef.current = () => text.trim() !== ''
+    pendingRef.current = () => cleanTag(text) !== ''
   }, [pendingRef, text])
   useEffect(
     () => () => {
@@ -169,7 +175,7 @@ export default function TagField(props: Props) {
     }
     // Before the backup is written, which listens on the document.
     function hidden() {
-      if (document.visibilityState !== 'hidden') return
+      if (document.visibilityState !== 'hidden' || confirming()) return
       composing.current = false
       // Half-composed pinyin stays in the input, to be finished on coming back.
       if (!unfinished.current) commit()
@@ -191,7 +197,7 @@ export default function TagField(props: Props) {
   function left(event: FocusEvent) {
     // Not every browser reports the end of composing when the input loses focus.
     composing.current = false
-    if (event.currentTarget.contains(event.relatedTarget)) return
+    if (event.currentTarget.contains(event.relatedTarget) || confirming()) return
     // The window lost the focus, not the tag area: the input still has it.
     if (document.activeElement === event.target) return
     // A tag or a tip that appears during a press moves the button away from under it.
