@@ -7,10 +7,13 @@ Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve 
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
 import io
 import json
 import logging
 import threading
+import time
 import uuid
 import zipfile
 from collections.abc import Callable, Coroutine, Iterator
@@ -18,6 +21,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import boto3
+import httpx
 import pytest
 from botocore.exceptions import ClientError
 from fastapi import FastAPI
@@ -30,10 +34,11 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from urllib3.exceptions import SSLError
 
+from app import main
 from app.content import repositories
 from app.content.inbox import processor
 from app.content.inbox.package import MAX_PACKAGE_BYTES, Package, post_id, read_package
-from app.content.inbox.processor import INBOX_PREFIX, RESULT_PREFIX, process_inbox
+from app.content.inbox.processor import INBOX_PREFIX, RESULT_PREFIX, process_inbox, run_inbox
 from app.content.inbox.service import DraftStore, Outcome
 from app.content.media.models import Media
 from app.content.models import PostWorkingCopy
@@ -46,7 +51,7 @@ from app.core.db.session import (
 from app.core.quota import lock_quota
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
-from tests.integration.admin_client import SITE, build_app
+from tests.integration.admin_client import SITE, admin_client, build_app
 
 ENDPOINT = "http://s3.invalid"
 REGION = "ap-southeast-1"
@@ -834,3 +839,219 @@ async def test_收件处理不影响读者和写作_连不上数据库保留包(
     assert _keys(bucket, INBOX_PREFIX) == [_key("a")]
     assert _keys(bucket, RESULT_PREFIX) == []
     assert "status=deferred error=OperationalError" in caplog.text
+
+
+def _inbox_app(postgres_url: str, **settings: Any) -> FastAPI:
+    app = build_app(postgres_url, **settings)
+    app.state.clock = lambda: _START
+    return app
+
+
+def _run_often(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app's own loop, without the minute between rounds."""
+    monkeypatch.setattr(main, "run_inbox", functools.partial(run_inbox, interval=0.02))
+
+
+async def _until(seen: Callable[[], object]) -> None:
+    for _ in range(1000):
+        if seen():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("it did not happen")
+
+
+@pytest.mark.parametrize("error", [StorageUnavailable(), RuntimeError("boom")])
+async def test_收件处理不影响读者和写作_收件处读不出来下一轮继续(
+    error: Exception,
+    postgres_url: str,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _run_often(monkeypatch)
+    app = _inbox_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+    listing = app.state.storage.list_keys
+    broken, failures = True, 0
+
+    async def list_keys(prefix: str) -> list[str]:
+        nonlocal failures
+        if broken:
+            failures += 1
+            raise error
+        keys: list[str] = await listing(prefix)
+        return keys
+
+    monkeypatch.setattr(app.state.storage, "list_keys", list_keys)
+    _send(bucket, _key("a"), _zip())
+
+    async with admin_client(postgres_url, app=app) as author:
+        await _until(lambda: failures)
+        draft = {"id": str(uuid.uuid4()), "slug": "public", "title": "公开", "summary": "一句话"}
+        created = await author.post("/api/v1/admin/posts", json={**draft, "bodyMarkdown": "正文"})
+        assert created.status_code == 201, created.text
+        published = await author.post(
+            f"/api/v1/admin/posts/{draft['id']}/publish",
+            json={"version": created.json()["version"]},
+        )
+        assert published.status_code == 200, published.text
+
+        seen = failures
+        await _until(lambda: failures > seen)
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as reader:
+            assert (await reader.get("/api/v1/posts/public")).status_code == 200
+        saved = await author.put(
+            f"/api/v1/admin/posts/{draft['id']}",
+            json={
+                "version": published.json()["version"],
+                "slug": "public",
+                "title": "公开",
+                "summary": "一句话",
+                "bodyMarkdown": "改过",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+
+        broken = False
+        await _until(lambda: _keys(bucket, RESULT_PREFIX))
+
+    assert _result(bucket, _key("a"))["status"] == "saved"
+    assert "boom" not in caplog.text
+
+
+async def test_收件处理不影响读者和写作_启动后先等一个周期再查(
+    app: FastAPI,
+    sessions: async_sessionmaker[AsyncSession],
+    store: DraftStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    async def list_keys(prefix: str) -> list[str]:
+        calls.append(prefix)
+        return []
+
+    monkeypatch.setattr(app.state.storage, "list_keys", list_keys)
+    assert inspect.signature(run_inbox).parameters["interval"].default == 60
+    task = asyncio.create_task(run_inbox(app.state.storage, sessions, store))
+    await asyncio.sleep(0.05)
+
+    assert calls == []
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.parametrize("configured", [True, False])
+async def test_收件处理_lifespan启停(
+    configured: bool, postgres_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    tasks: list[asyncio.Task[Any] | None] = []
+
+    async def run(*args: object) -> None:
+        tasks.append(asyncio.current_task())
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(0.05)  # what a cancelled round still has to put away
+            events.append("inbox stopped")
+
+    async def disposing(factory: async_sessionmaker[AsyncSession]) -> None:
+        events.append("database released")
+        await dispose_session_factory(factory)
+
+    monkeypatch.setattr(main, "run_inbox", run)
+    monkeypatch.setattr(main, "dispose_session_factory", disposing)
+    settings = {"media_bucket": BUCKET, "s3_endpoint_url": ENDPOINT} if configured else {}
+    app = _inbox_app(postgres_url, **settings)
+    # an unreachable stand-in only costs a warning at startup, and takes a while to give up
+    monkeypatch.setattr(app.state.storage, "ensure_bucket", _raising(StorageUnavailable()))
+
+    async with app.router.lifespan_context(app):
+        await asyncio.sleep(0.01)
+        assert len(tasks) == configured
+        assert not any(task is None or task.done() for task in tasks)
+
+    assert all(task is not None and task.cancelled() for task in tasks)
+    assert events == ["inbox stopped"] * configured + ["database released"]
+
+
+async def test_收件处理不影响读者和写作_只有收件的会话限时(
+    postgres_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: list[Any] = []
+
+    async def run(*args: object) -> None:
+        given.extend(args)
+
+    monkeypatch.setattr(main, "run_inbox", run)
+    app = _inbox_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+    monkeypatch.setattr(app.state.storage, "ensure_bucket", _raising(StorageUnavailable()))
+
+    async with app.router.lifespan_context(app):
+        await asyncio.sleep(0.01)
+        storage, sessions, store = given
+        for factory in (sessions, store._sessions):
+            async with factory() as session:
+                assert (await _settings_of(session))[1:] == ("10min", "11min")
+        # what web requests use
+        async with app.state.session_factory() as session:
+            assert (await _settings_of(session))[1:] == ("0", "0")
+
+    assert storage is app.state.storage
+
+
+@pytest.mark.parametrize("waiting_for", ["database", "storage"])
+async def test_收件处理不影响读者和写作_处理到一半停机(
+    waiting_for: str,
+    postgres_url: str,
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _run_often(monkeypatch)
+    app = _inbox_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+    reading = threading.Event()
+    if waiting_for == "database":
+        # held against the store, which runs under the inbox lock
+        await db_session.execute(text("LOCK TABLE post_working_copies IN ACCESS EXCLUSIVE MODE"))
+    else:
+
+        async def get_limited(key: str, limit: int) -> bytes | None:
+            if key.startswith(RESULT_PREFIX):
+                return None
+
+            def slow() -> None:
+                reading.set()
+                time.sleep(0.5)
+
+            await asyncio.to_thread(slow)
+            return _zip()
+
+        monkeypatch.setattr(app.state.storage, "get_limited", get_limited)
+    _send(bucket, _key("a"), _zip())
+
+    async with asyncio.timeout(20):
+        async with app.router.lifespan_context(app):
+            if waiting_for == "database":
+                waits = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+                async with app.state.session_factory() as session:
+                    for _ in range(1000):
+                        if (await session.execute(waits)).scalar_one():
+                            break
+                        await asyncio.sleep(0.01)
+                    else:
+                        raise AssertionError("the round never waited for the database")
+            else:
+                await _until(reading.is_set)
+
+    await db_session.rollback()
+    assert _keys(bucket, INBOX_PREFIX) == [_key("a")]
+    assert _keys(bucket, RESULT_PREFIX) == []
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR or r.exc_info] == []
+    # the inbox lock went with the stopped round
+    async with asyncio.timeout(5):
+        await lock_quota(db_session, "agent-inbox")
+    await db_session.rollback()

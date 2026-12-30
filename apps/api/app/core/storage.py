@@ -31,8 +31,7 @@ _CLIENT_CONFIG = Config(
 _MAX_CONCURRENT_READS = 8
 # without ListBucket, S3 answers AccessDenied for a key that does not exist (design D15)
 _ABSENT = frozenset({"NoSuchKey", "AccessDenied"})
-# reading the same object again gets the same answer: it is archived, or was stored so that a plain
-# read is refused
+# reading the same object again gets the same answer
 _UNREADABLE = frozenset({"InvalidObjectState", "InvalidRequest"})
 
 

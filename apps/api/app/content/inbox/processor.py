@@ -71,6 +71,25 @@ async def process_inbox(
         logger.warning("inbox: key=%r status=deferred error=%s", key, type(error).__name__)
 
 
+async def run_inbox(
+    storage: ObjectStorage,
+    sessions: async_sessionmaker[AsyncSession],
+    store: DraftStore,
+    *,
+    interval: float = 60,
+) -> None:
+    """A round every `interval` seconds, the first one `interval` after the start, until cancelled.
+
+    No error of a round ends it.
+    """
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await process_inbox(storage, sessions, store)
+        except Exception as error:
+            logger.error("inbox: status=round_failed error=%s", type(error).__name__)
+
+
 async def _process(storage: ObjectStorage, store: DraftStore, key: str, result_key: str) -> None:
     if await _exists(storage, result_key):
         await storage.delete(key)
