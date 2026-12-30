@@ -120,13 +120,13 @@ describe('在写作页插入图片 / 上传队列', () => {
   })
 
   it('处理这一步没通过：只留原因，不插入不上传，不算没传完', async () => {
-    processed = async () => ({ ok: false, message: '只支持 JPEG、PNG、WebP、GIF' })
+    processed = async () => ({ ok: false, reason: 'unsupportedType' })
     const uploading = queue()
     uploading.add([file('a.svg')])
     expect(uploading.pending()).toBe(true)
     await settle()
 
-    expect(items).toMatchObject([{ status: 'failed', message: '只支持 JPEG、PNG、WebP、GIF' }])
+    expect(items).toMatchObject([{ status: 'failed', problem: { key: 'unsupportedType' } }])
     expect(items[0]!.url).toBeUndefined()
     expect(log).toEqual(['process a.svg'])
     expect(uploading.pending()).toBe(false)
@@ -138,28 +138,28 @@ describe('在写作页插入图片 / 上传队列', () => {
     uploading.add([file('a')])
     await settle()
 
-    expect(items).toMatchObject([{ status: 'failed', message: '正文太长，插不进图片' }])
+    expect(items).toMatchObject([{ status: 'failed', problem: { key: 'bodyTooLongForImage' } }])
     expect(items[0]!.url).toBeUndefined()
     expect(uploads).toHaveLength(0)
     expect(uploading.pending()).toBe(false)
   })
 
   it.each([
-    [{ kind: 'network' }, '网络断了'],
-    [{ kind: 'timeout' }, '网速太慢，超时了'],
-    [{ kind: 'server', status: 500 }, '服务器出了问题'],
+    [{ kind: 'network' }, { key: 'noConnection' }],
+    [{ kind: 'timeout' }, { key: 'slowTimeout' }],
+    [{ kind: 'server', status: 500 }, { key: 'serverBroke' }],
     [
       { kind: 'refused', code: 'daily_limit', params: { limit: 50 } },
-      '今天已传满 50 张，明天 00:00 后恢复',
+      { key: 'dailyLimit', values: { n: 50 } },
     ],
-    [{ kind: 'login_required' }, '需要登录'],
-  ])('上传失败 %o 的原因', async (failure, message) => {
+    [{ kind: 'login_required' }, { key: 'signInRequired' }],
+  ])('上传失败 %o 的原因', async (failure, problem) => {
     const uploading = queue()
     uploading.add([file('a')])
     await settle()
     await answer({ ok: false, failure })
 
-    expect(items).toMatchObject([{ status: 'failed', message, url: URL_OF(1) }])
+    expect(items).toMatchObject([{ status: 'failed', problem, url: URL_OF(1) }])
     expect(uploading.pending()).toBe(true)
   })
 
@@ -203,7 +203,7 @@ describe('在写作页插入图片 / 上传队列', () => {
 
     expect(items[0]).toMatchObject({
       status: 'failed',
-      message: '这个浏览器读不了这种图片，请换成 JPG 或 PNG',
+      problem: { key: 'cannotRead' },
     })
     expect(items[0]!.url).toBeUndefined()
     expect(statuses()[1]).toBe('uploading')
@@ -249,19 +249,19 @@ describe('在写作页插入图片 / 上传队列', () => {
   })
 
   it.each([
-    [{ kind: 'login_required' }, '需要登录'],
+    [{ kind: 'login_required' }, { key: 'signInRequired' }],
     [
       { kind: 'refused', code: 'daily_limit', params: { limit: 50 }, stops: true },
-      '今天已传满 50 张，明天 00:00 后恢复',
+      { key: 'dailyLimit', values: { n: 50 } },
     ],
-  ])('%o 之后排队的不再尝试，全部重试能接着传', async (failure, message) => {
+  ])('%o 之后排队的不再尝试，全部重试能接着传', async (failure, problem) => {
     const uploading = queue()
     uploading.add([file('a'), file('b'), file('c')])
     await settle()
     await answer({ ok: false, failure })
 
     expect(statuses()).toEqual(['failed', 'failed', 'failed'])
-    expect(items.map((item) => item.message)).toEqual([message, message, message])
+    expect(items.map((item) => item.problem)).toEqual([problem, problem, problem])
     expect(log.filter((line) => line.startsWith('upload'))).toHaveLength(1)
 
     log = []

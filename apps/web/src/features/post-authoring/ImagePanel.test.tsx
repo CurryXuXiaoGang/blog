@@ -6,6 +6,7 @@ import type { AdminPost } from '@/lib/api-client'
 import { writeBackup } from './backup'
 import Editor from './Editor'
 import type { ProcessedImage } from './processImage'
+import { renderIn } from './testLang'
 
 const api = {
   get: vi.fn(),
@@ -23,7 +24,6 @@ vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
 const processImage = vi.fn<(file: File) => Promise<ProcessedImage>>()
 vi.mock('./processImage', () => ({
   ACCEPT: 'image/jpeg,image/png,image/webp,image/gif',
-  CANNOT_READ: '这个浏览器读不了这种图片，请换成 JPG 或 PNG',
   processImage: (file: File) => processImage(file),
 }))
 
@@ -394,7 +394,7 @@ describe('上传进度与失败', () => {
 
   it('移焦点不滚动页面', async () => {
     api.uploadImage.mockResolvedValueOnce(failed({ kind: 'network' }))
-    processImage.mockResolvedValueOnce({ ok: false, message: '只支持 JPEG、PNG、WebP、GIF' })
+    processImage.mockResolvedValueOnce({ ok: false, reason: 'unsupportedType' })
     await open()
     await choose(file('a.svg'), file())
     const focus = vi.spyOn(button('插入图片'), 'focus')
@@ -418,7 +418,7 @@ describe('上传进度与失败', () => {
   })
 
   it('处理这一步就没通过：只有原因和「知道了」，不提示离开', async () => {
-    processImage.mockResolvedValue({ ok: false, message: '只支持 JPEG、PNG、WebP、GIF' })
+    processImage.mockResolvedValue({ ok: false, reason: 'unsupportedType' })
     await open()
 
     await choose(file('a.svg', 'image/svg+xml'))
@@ -802,5 +802,151 @@ describe('登录过期与当天张数用完', () => {
     await open()
     await choose(file())
     expect(screen.queryByRole('button', { name: '全部重试' })).toBeNull()
+  })
+})
+
+describe('切换语言与插入图片', () => {
+  const HAN = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/
+  const added = () => screen.getByRole('list', { name: 'Added images' })
+  /** 插图区整块；作者写的描述在输入框的值里，不算进文字 */
+  const panel = () => button('Add images').parentElement!.parentElement!
+
+  async function openIn(lang: 'zh' | 'en') {
+    api.get.mockResolvedValue({ ok: true, data: post() })
+    window.history.replaceState(null, '', `/write/edit?id=${ID}`)
+    const view = renderIn(lang, <Editor authUrl="https://curryxu.com" />)
+    await pass()
+    return view
+  }
+
+  it('切换语言不影响稿子 / 图片上传中切换：条目还在、状态换成英文、每张只传一次', async () => {
+    const finish: ((value: unknown) => void)[] = []
+    api.uploadImage.mockImplementation(() => new Promise((resolve) => finish.push(resolve)))
+    const { switchTo } = await openIn('zh')
+    await choose(file(), file('b.jpg'), file('c.jpg'))
+    finish[0]!(stored())
+    await pass()
+    const rows = within(list()).getAllByRole('listitem')
+    const written = document.querySelector('textarea[rows="20"]')!.textContent
+    expect(api.uploadImage).toHaveBeenCalledTimes(2)
+
+    switchTo('en')
+    await pass()
+
+    const after = within(added()).getAllByRole('listitem')
+    expect(after).toHaveLength(3)
+    after.forEach((row, at) => expect(row).toBe(rows[at]))
+    expect(after[0]).toHaveTextContent('Image 1Uploaded')
+    expect(after[1]).toHaveTextContent('Image 2Uploading…')
+    expect(after[2]).toHaveTextContent('Image 3Waiting to upload')
+    expect(api.uploadImage).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('textarea[rows="20"]')!.textContent).toBe(written)
+
+    finish[1]!(stored())
+    await pass()
+    finish[2]!(stored())
+    await pass()
+    expect(processImage).toHaveBeenCalledTimes(3)
+    expect(api.uploadImage).toHaveBeenCalledTimes(3)
+    expect(new Set(api.uploadImage.mock.calls.map(([id]) => id)).size).toBe(3)
+    for (const row of after) expect(row).toHaveTextContent('Uploaded')
+  })
+
+  it('切换语言不影响稿子 / 组字中切换：组字结束后图片语法只插一次', async () => {
+    const { switchTo } = await openIn('zh')
+    const area = document.querySelector<HTMLTextAreaElement>('textarea[rows="20"]')!
+    fireEvent.compositionStart(area)
+    await choose(file())
+
+    switchTo('en')
+    await pass(5000)
+    expect(area).toHaveValue('甲')
+    expect(api.uploadImage).not.toHaveBeenCalled()
+
+    fireEvent.compositionEnd(area)
+    await pass()
+    await pass(3000)
+    expect(area.value.match(new RegExp(URL_OF, 'g'))).toHaveLength(1)
+    expect(api.uploadImage).toHaveBeenCalledOnce()
+  })
+
+  it('服务器原因用界面语言 / 带数字的原因', async () => {
+    api.uploadImage.mockResolvedValue(
+      failed({
+        kind: 'refused',
+        code: 'storage_full',
+        params: { usedBytes: 2 * GB - 1 },
+        stops: true,
+      }),
+    )
+    await openIn('en')
+
+    await choose(file())
+
+    expect(added()).toHaveTextContent(
+      'Not uploaded: Images use 1.99 GB (limit 2 GB). Delete unused ones; the space is freed after 30 days. Your text and the image are still here.',
+    )
+    expect(panel().textContent).not.toMatch(HAN)
+  })
+
+  it('写作页面的英文界面 / 插图区的按钮、提示、描述框', async () => {
+    api.uploadImage.mockResolvedValue(failed({ kind: 'login_required' }))
+    await openIn('en')
+    expect(button('Add images')).toHaveAccessibleDescription(
+      'Up to 10 at a time. You can also drag them into the body or paste',
+    )
+
+    await choose(...Array.from({ length: 11 }, (_, i) => file(`${i}.jpg`)))
+    expect(screen.getByRole('alert')).toHaveTextContent('Up to 10 at a time')
+    fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [file()] } })
+    expect(panel()).toHaveTextContent('Drop images into the body')
+
+    await choose(file())
+    const alt = screen.getByRole('textbox', {
+      name: 'Description (read to people who can’t see the image)',
+    })
+    expect(alt).toHaveAttribute('placeholder', 'Optional. You’ll be reminded before publishing')
+    expect(alt).toHaveAttribute('lang', 'zh-CN')
+    expect(added()).toHaveTextContent('Not uploaded: Sign-in required.')
+    for (const name of ['Try all again', 'Try again', 'Remove from body']) button(name)
+    expect(panel().textContent).not.toMatch(HAN)
+  })
+
+  it.each([
+    ['unsupportedType', 'Only JPEG, PNG, WebP and GIF are supported'],
+    ['animatedNotGif', 'Animated images must be GIF'],
+    ['sourceTooLarge', 'The file is over 40 MB. Make it smaller and try again'],
+    ['gifTooLarge', 'The GIF is over 5 MB. Choose a smaller one'],
+    ['resultTooLarge', 'Still over 5 MB after processing. Choose another one'],
+    ['cannotDraw', 'This image is too large to process. Make it smaller and try again'],
+    ['cannotRead', 'This browser can’t read this image type. Use JPG or PNG'],
+  ] as const)('服务器原因用界面语言 / 显示后再切换：处理失败 %s', async (reason, english) => {
+    processImage.mockResolvedValue({ ok: false, reason })
+    const { switchTo } = await openIn('zh')
+    await choose(file())
+
+    switchTo('en')
+
+    expect(added()).toHaveTextContent(`Image 1${english}`)
+    button('OK')
+    expect(processImage).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    [{ kind: 'network' }, 'No connection'],
+    [{ kind: 'timeout' }, 'The connection is too slow and timed out'],
+    [{ kind: 'server', status: 500 }, 'Something went wrong on the server'],
+  ] as const)('服务器原因用界面语言 / 显示后再切换：上传失败 %o', async (failure, english) => {
+    api.uploadImage.mockResolvedValue(failed(failure))
+    const { switchTo } = await openIn('zh')
+    await choose(file())
+
+    switchTo('en')
+    await pass()
+
+    expect(added()).toHaveTextContent(
+      `Not uploaded: ${english}. Your text and the image are still here.`,
+    )
+    expect(api.uploadImage).toHaveBeenCalledOnce()
   })
 })

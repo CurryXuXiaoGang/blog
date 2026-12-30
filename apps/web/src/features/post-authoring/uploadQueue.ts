@@ -5,9 +5,9 @@
 import type { AdminFailure, AdminResult } from '@/lib/admin-api'
 import type { AdminMedia, MediaUsage } from '@/lib/api-client'
 import { identityKey, isIdentityFailure } from './AuthNotice'
-import { write } from './messages'
+import type { Problem } from './messages'
 import type { Added } from './imageMarkdown'
-import { CANNOT_READ, type ProcessedImage } from './processImage'
+import type { ProcessedImage } from './processImage'
 import { refusalProblem } from './reasons'
 
 const AT_MOST = 10
@@ -20,7 +20,7 @@ export type UploadItem = {
   name: string
   status: 'processing' | 'waiting' | 'uploading' | 'done' | 'failed'
   /** 失败的原因 */
-  message?: string
+  problem?: Problem
   /** 正文里的地址；插进正文之后才有 */
   url?: string
   /** 从正文删掉它时要一起收掉的空行 */
@@ -55,14 +55,11 @@ type Deps = {
   onUsage(usage: MediaUsage): void
 }
 
-function reason(failure: AdminFailure): string {
-  if (failure.kind === 'refused') {
-    const { key, values } = refusalProblem(failure.code, failure.params)
-    return write('zh', key, values)
-  }
-  if (failure.kind === 'network') return '网络断了'
-  if (failure.kind === 'timeout') return '网速太慢，超时了'
-  return isIdentityFailure(failure) ? write('zh', identityKey(failure.kind)) : '服务器出了问题'
+function reason(failure: AdminFailure): Problem {
+  if (failure.kind === 'refused') return refusalProblem(failure.code, failure.params)
+  if (failure.kind === 'network') return { key: 'noConnection' }
+  if (failure.kind === 'timeout') return { key: 'slowTimeout' }
+  return { key: isIdentityFailure(failure) ? identityKey(failure.kind) : 'serverBroke' }
 }
 
 export function createUploadQueue(deps: Deps) {
@@ -86,7 +83,7 @@ export function createUploadQueue(deps: Deps) {
   }
 
   const fail = (id: string, failure: AdminFailure) =>
-    update(id, { status: 'failed', failure, message: reason(failure) })
+    update(id, { status: 'failed', failure, problem: reason(failure) })
 
   /** 语法被去掉的那些：收起来，不算没传完 */
   const hidden = ({ url }: UploadItem) => url !== undefined && !deps.present(url)
@@ -110,11 +107,11 @@ export function createUploadQueue(deps: Deps) {
           fail(id, result.failure)
         }
       })
-      .catch(() => update(id, { status: 'failed', message: '服务器出了问题' }))
+      .catch(() => update(id, { status: 'failed', problem: { key: 'serverBroke' } }))
   }
 
   function again(id: string) {
-    update(id, { status: 'waiting', message: undefined, failure: undefined })
+    update(id, { status: 'waiting', problem: undefined, failure: undefined })
     upload(id)
   }
 
@@ -123,11 +120,11 @@ export function createUploadQueue(deps: Deps) {
     update(id, { status: 'processing' })
     const image = await deps.process(file)
     if (disposed) return
-    if (!image.ok) return update(id, { status: 'failed', message: image.message })
+    if (!image.ok) return update(id, { status: 'failed', problem: { key: image.reason } })
     const url = `/media/${id.replaceAll('-', '')}-${image.width}x${image.height}.${image.ext}`
     const added = await deps.insert(url, place)
     if (disposed) return
-    if (!added) return update(id, { status: 'failed', message: '正文太长，插不进图片' })
+    if (!added) return update(id, { status: 'failed', problem: { key: 'bodyTooLongForImage' } })
     const preview = deps.preview(image.blob)
     update(id, { status: 'waiting', url, added, blob: image.blob, preview })
     upload(id)
@@ -145,7 +142,7 @@ export function createUploadQueue(deps: Deps) {
         processing = processing
           .then(() => prepare(id, file, place))
           // 意外出错的这一张按读不了处理，不留在「处理中」
-          .catch(() => update(id, { status: 'failed', message: CANNOT_READ }))
+          .catch(() => update(id, { status: 'failed', problem: { key: 'cannotRead' } }))
       }
       emit()
       return true

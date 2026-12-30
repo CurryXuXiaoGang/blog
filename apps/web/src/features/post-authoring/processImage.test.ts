@@ -172,12 +172,12 @@ describe('浏览器先处理再上传', () => {
   })
 
   it.each([
-    ['SVG', svg, '只支持 JPEG、PNG、WebP、GIF'],
-    ['认不出的内容', ascii('just text'), '只支持 JPEG、PNG、WebP、GIF'],
-    ['动画 PNG', apng, '会动的图片只支持 GIF'],
-    ['动画 WebP', animatedWebp, '会动的图片只支持 GIF'],
-  ])('%s 被拒且不解码', async (_, bytes, message) => {
-    expect(await processImage(file(bytes, 'x.jpg'))).toEqual({ ok: false, message })
+    ['SVG', svg, 'unsupportedType'],
+    ['认不出的内容', ascii('just text'), 'unsupportedType'],
+    ['动画 PNG', apng, 'animatedNotGif'],
+    ['动画 WebP', animatedWebp, 'animatedNotGif'],
+  ])('%s 被拒且不解码', async (_, bytes, reason) => {
+    expect(await processImage(file(bytes, 'x.jpg'))).toEqual({ ok: false, reason })
     expect(browser.decoded).toBe(0)
   })
 
@@ -187,7 +187,7 @@ describe('浏览器先处理再上传', () => {
     const read = vi.spyOn(big, 'arrayBuffer')
     expect(await processImage(big)).toEqual({
       ok: false,
-      message: '原文件超过 40 MB，请缩小后再传',
+      reason: 'sourceTooLarge',
     })
     expect(read).not.toHaveBeenCalled()
   })
@@ -202,7 +202,7 @@ describe('浏览器先处理再上传', () => {
     browser.decodes = false
     expect(await processImage(file(jpeg))).toEqual({
       ok: false,
-      message: '这个浏览器读不了这种图片，请换成 JPG 或 PNG',
+      reason: 'cannotRead',
     })
     expect(browser.revoked).toEqual(['blob:1'])
   })
@@ -256,11 +256,11 @@ describe('浏览器先处理再上传', () => {
     browser.outputs = outputs
     expect(await processImage(file(bytes))).toEqual({
       ok: false,
-      message: '处理后还是超过 5 MB，请换一张',
+      reason: 'resultTooLarge',
     })
   })
 
-  const tooBig = { ok: false, message: '这张图太大，处理不了，请缩小后再传' }
+  const tooBig = { ok: false, reason: 'cannotDraw' }
 
   it('画布读回探针失败时返回错误，不编码', async () => {
     browser.canvasWorks = false
@@ -292,14 +292,14 @@ describe('浏览器先处理再上传', () => {
     Object.defineProperty(big, 'size', { value: 5 * MB + 1 })
     expect(await processImage(big)).toEqual({
       ok: false,
-      message: 'GIF 超过 5 MB，请换一张小一点的',
+      reason: 'gifTooLarge',
     })
   })
 
   it('文件头不完整的 GIF 按读不了处理', async () => {
     expect(await processImage(file(ascii('GIF89a')))).toMatchObject({
       ok: false,
-      message: '这个浏览器读不了这种图片，请换成 JPG 或 PNG',
+      reason: 'cannotRead',
     })
   })
 })
