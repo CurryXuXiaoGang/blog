@@ -27,7 +27,7 @@ from moto.s3.models import s3_backends
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from urllib3.exceptions import SSLError
 
 from app.content import repositories
@@ -37,6 +37,12 @@ from app.content.inbox.processor import INBOX_PREFIX, RESULT_PREFIX, process_inb
 from app.content.inbox.service import DraftStore, Outcome
 from app.content.media.models import Media
 from app.content.models import PostWorkingCopy
+from app.core.config import Settings
+from app.core.db.session import (
+    create_inbox_session_factory,
+    create_session_factory,
+    dispose_session_factory,
+)
 from app.core.quota import lock_quota
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
@@ -68,15 +74,23 @@ async def app(postgres_url: str, bucket: Any) -> Any:
 
 
 @pytest.fixture
-def store(app: FastAPI) -> DraftStore:
-    state = app.state
-    return DraftStore(state.session_factory, state.storage, state.clock, state.reader_memory, SITE)
+def sessions(app: FastAPI) -> async_sessionmaker[AsyncSession]:
+    """What the inbox is processed with."""
+    return create_inbox_session_factory(app.state.session_factory)
 
 
 @pytest.fixture
-def run(app: FastAPI, store: DraftStore) -> Callable[[], Coroutine[Any, Any, None]]:
+def store(app: FastAPI, sessions: async_sessionmaker[AsyncSession]) -> DraftStore:
+    state = app.state
+    return DraftStore(sessions, state.storage, state.clock, state.reader_memory, SITE)
+
+
+@pytest.fixture
+def run(
+    app: FastAPI, sessions: async_sessionmaker[AsyncSession], store: DraftStore
+) -> Callable[[], Coroutine[Any, Any, None]]:
     """One round."""
-    return lambda: process_inbox(app.state.storage, app.state.session_factory, store)
+    return lambda: process_inbox(app.state.storage, sessions, store)
 
 
 def _zip(body: str = _BODY, *, replace: bool = False, title: str = "你好") -> bytes:
@@ -472,6 +486,7 @@ async def test_重复投递_两个处理者并发(
 
 async def test_按要求替换_两个处理者各拿一版(
     app: FastAPI,
+    sessions: async_sessionmaker[AsyncSession],
     store: DraftStore,
     bucket: Any,
     db_session: AsyncSession,
@@ -503,7 +518,7 @@ async def test_按要求替换_两个处理者各拿一版(
     monkeypatch.setattr(repositories, "insert_working_copy", together)
 
     def round_() -> Coroutine[Any, Any, None]:
-        return process_inbox(storage, app.state.session_factory, store)
+        return process_inbox(storage, sessions, store)
 
     first = asyncio.ensure_future(round_())
     await asyncio.wait_for(first_in.wait(), 10)
@@ -657,7 +672,7 @@ async def test_收件处理不影响读者和写作_一个包等得太久就结�
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    assert processor.PACKAGE_TIMEOUT_SECONDS == 600
+    assert processor.PACKAGE_TIMEOUT_SECONDS == 900
     _send(bucket, _key("a"), _zip())
     with monkeypatch.context() as patch:
         patch.setattr(processor, "PACKAGE_TIMEOUT_SECONDS", 0.5)
@@ -693,3 +708,129 @@ async def test_收件处理_外来的键在日志里加引号(
 
     messages = [r.getMessage() for r in caplog.records if r.name == processor.__name__]
     assert messages == [f"inbox: key={key!r} status=discarded"]
+
+
+async def test_收件处理_读取被拒绝的包跳过(
+    run: Callable[[], Coroutine[Any, Any, None]],
+    app: FastAPI,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AccessDenied also answers for an object that is not there: it is never a rejection."""
+    _send(bucket, _key("a"), _zip())
+    _send(bucket, _key("b"), _zip(), after=1)
+    client = app.state.storage._s3()
+    real = client.get_object
+
+    def get_object(**request: Any) -> Any:
+        if request["Key"] == _key("a"):
+            raise ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+        return real(**request)
+
+    monkeypatch.setattr(client, "get_object", get_object)
+
+    await run()
+
+    assert _keys(bucket, INBOX_PREFIX) == [_key("a")]
+    assert _keys(bucket, RESULT_PREFIX) == [_result_key(_key("b"))]
+    assert _result(bucket, _key("b"))["status"] == "saved"
+
+
+# The database waits of inbox processing are bounded; nothing else's are changed.
+
+
+async def _settings_of(session: AsyncSession) -> tuple[int, str, str]:
+    """The connection and its two time limits, as this transaction sees them."""
+    query = text(
+        "SELECT pg_backend_pid(), current_setting('lock_timeout'), "
+        "current_setting('statement_timeout')"
+    )
+    row = (await session.execute(query)).one()
+    return row[0], row[1], row[2]
+
+
+async def test_收件处理不影响读者和写作_每个事务都限时(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    async with sessions() as session:
+        first = await _settings_of(session)
+        await session.commit()
+        second = await _settings_of(session)
+        await session.rollback()
+        third = await _settings_of(session)
+
+    assert [seen[1:] for seen in (first, second, third)] == [("10min", "11min")] * 3
+
+
+@pytest.mark.parametrize("end", ["commit", "rollback"])
+async def test_收件处理不影响读者和写作_限时不随连接带给别的会话(
+    end: str, app: FastAPI, sessions: async_sessionmaker[AsyncSession]
+) -> None:
+    ordinary = app.state.session_factory
+    async with ordinary() as session:
+        before = await _settings_of(session)
+    async with sessions() as session:
+        inbox = await _settings_of(session)
+        await getattr(session, end)()
+    async with ordinary() as session:
+        after = await _settings_of(session)
+
+    assert inbox[0] == after[0]  # the same pooled connection
+    assert inbox[1:] != before[1:]
+    assert after[1:] == before[1:]
+
+
+@pytest.mark.parametrize("limit", ["lock", "statement"])
+async def test_收件处理不影响读者和写作_数据库等待超时按暂时失败(
+    limit: str,
+    app: FastAPI,
+    bucket: Any,
+    db_session: AsyncSession,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A held lock makes the round wait; each limit on its own ends it."""
+    state = app.state
+    short = create_inbox_session_factory(
+        state.session_factory,
+        lock_timeout=0.3 if limit == "lock" else 60,
+        statement_timeout=0.3 if limit == "statement" else 60,
+    )
+    store = DraftStore(short, state.storage, state.clock, state.reader_memory, SITE)
+    _send(bucket, _key("a"), _zip())
+    _send(bucket, _key("b"), _zip(title="另一篇"), after=1)
+    if limit == "lock":
+        await lock_quota(db_session, "agent-inbox")
+    else:
+        # held against the store, which runs after the inbox lock is taken
+        await db_session.execute(text("LOCK TABLE post_working_copies IN ACCESS EXCLUSIVE MODE"))
+
+    await asyncio.wait_for(process_inbox(state.storage, short, store), 10)
+
+    assert _keys(bucket, INBOX_PREFIX) == [_key("a"), _key("b")]
+    assert _keys(bucket, RESULT_PREFIX) == []
+    assert f"key='{_key('a')}' status=deferred error=OperationalError" in caplog.text
+    await db_session.rollback()
+
+    await process_inbox(state.storage, short, store)
+
+    # the oldest first: it takes the address
+    assert _result(bucket, _key("a"))["status"] == "saved"
+    assert _result(bucket, _key("b"))["status"] == "rejected"
+
+
+async def test_收件处理不影响读者和写作_连不上数据库保留包(
+    app: FastAPI, store: DraftStore, bucket: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = Settings(app_env="local", database_url="postgresql+psycopg://x:x@127.0.0.1:1/x")
+    unreachable = create_session_factory(settings)
+    _send(bucket, _key("a"), _zip())
+    try:
+        await asyncio.wait_for(
+            process_inbox(app.state.storage, create_inbox_session_factory(unreachable), store), 30
+        )
+    finally:
+        await dispose_session_factory(unreachable)
+
+    assert _keys(bucket, INBOX_PREFIX) == [_key("a")]
+    assert _keys(bucket, RESULT_PREFIX) == []
+    assert "status=deferred error=OperationalError" in caplog.text

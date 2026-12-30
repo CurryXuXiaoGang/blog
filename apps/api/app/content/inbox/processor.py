@@ -41,14 +41,18 @@ RESULT_PREFIX = "inbox-results/"
 _PACKAGE_KEY = re.compile(INBOX_PREFIX + r"([0-9a-f]{32})\.zip")
 # more than a result comes to; one is only looked for, not used
 _MAX_RESULT_BYTES = 64 * 1024
-# for one package, the wait for the lock included: nothing else bounds that wait or the database
-PACKAGE_TIMEOUT_SECONDS: float = 600
+# for one package, for what the database's own time limits cannot end, such as connecting
+PACKAGE_TIMEOUT_SECONDS: float = 900
 
 
 async def process_inbox(
     storage: ObjectStorage, sessions: async_sessionmaker[AsyncSession], store: DraftStore
 ) -> None:
-    """Returns when storage or the database is unavailable: the next round tries again."""
+    """Returns when storage or the database is unavailable: the next round tries again.
+
+    `sessions`, and those of `store`, are to come from `create_inbox_session_factory`, so that no
+    wait on the database is without end.
+    """
     key = INBOX_PREFIX  # what is being worked on, for the log
     try:
         for key in await storage.list_keys(INBOX_PREFIX):
