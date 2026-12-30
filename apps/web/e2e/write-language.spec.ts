@@ -359,7 +359,10 @@ test('写作页面的首屏 / 带不带登录 Cookie 一样', async ({ context, 
   }
 })
 
-/** Nothing reaches past the window, no label past its button, and no two neighbours overlap. */
+/**
+ * Nothing reaches past the window, no label past its button, no word of a label is broken
+ * across two lines, and no two neighbours overlap. An address in a hint may break anywhere.
+ */
 async function expectFits(page: Page, screen: string) {
   const found = await page.evaluate(() => {
     const { scrollWidth, clientWidth } = document.documentElement
@@ -368,7 +371,22 @@ async function expectFits(page: Page, screen: string) {
     )
     const boxes = controls.map((each) => ({ each, box: each.getBoundingClientRect() }))
     const name = (each: HTMLElement) => each.innerText || each.getAttribute('aria-label')
+    function brokenWords(control: HTMLElement) {
+      const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT)
+      const broken: string[] = []
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const word of node.textContent!.matchAll(/[A-Za-z]+/g)) {
+          const range = document.createRange()
+          range.setStart(node, word.index)
+          range.setEnd(node, word.index + word[0].length)
+          const lines = new Set([...range.getClientRects()].map(({ top }) => Math.round(top)))
+          if (lines.size > 1) broken.push(word[0])
+        }
+      }
+      return broken
+    }
     return {
+      split: controls.flatMap((each) => brokenWords(each).map((word) => `${name(each)}：${word}`)),
       sideways: scrollWidth - clientWidth,
       outside: boxes
         .filter(
@@ -394,6 +412,7 @@ async function expectFits(page: Page, screen: string) {
   expect.soft(found.sideways, `${screen}：横向滚动`).toBeLessThanOrEqual(0)
   expect.soft(found.outside, `${screen}：按钮超出屏幕或文字超出按钮`).toEqual([])
   expect.soft(found.overlapping, `${screen}：按钮重叠`).toEqual([])
+  expect.soft(found.split, `${screen}：单词从中间断开`).toEqual([])
 }
 
 async function expectAccessible(page: Page, screen: string) {
@@ -439,6 +458,30 @@ test.describe('写作页面英文界面的窄屏', () => {
         document.head.append(style)
       })
     }, fontSize)
+
+  // The words are as the owner approved them, so the grey line in the box has to make room.
+  test('写作页面英文界面的窄屏 / 图片描述框的提示放得下', async ({ page }) => {
+    await withImages(page)
+    for (const width of [390, 375]) {
+      await page.setViewportSize({ width, height: 800 })
+      const box = page.getByPlaceholder('Optional. You’ll be reminded before publishing').first()
+      const { text, room, typed } = await box.evaluate((input: HTMLInputElement) => {
+        const hint = getComputedStyle(input, '::placeholder')
+        const { paddingLeft, paddingRight, fontSize } = getComputedStyle(input)
+        const context = document.createElement('canvas').getContext('2d')!
+        context.font = `${hint.fontWeight} ${hint.fontSize} ${hint.fontFamily}`
+        return {
+          text: context.measureText(input.placeholder).width,
+          room: input.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
+          typed: parseFloat(fontSize),
+        }
+      })
+      // Room to spare: fonts on Linux run wider than these.
+      expect.soft(text, `宽 ${width}：提示文字`).toBeLessThanOrEqual(room * 0.92)
+      // An iPhone zooms in on anything smaller when it gets the focus.
+      expect(typed).toBeGreaterThanOrEqual(16)
+    }
+  })
 
   for (const fontSize of ['16px', '32px']) {
     // Where the longest labels are: what went wrong or is left over, and who may not write.
@@ -507,6 +550,7 @@ test.describe('写作页面英文界面的窄屏', () => {
       await expect(button(page, 'Restore')).toBeVisible()
       await check('恢复或丢弃')
       await button(page, 'Discard').click()
+      await check('丢弃本机内容确认框')
       await answer(page, 'Discard').click()
       await expect(textbox(page, 'Title')).toBeEditable()
 
@@ -557,6 +601,29 @@ test.describe('写作页面英文界面的窄屏', () => {
       await button(page, 'Publish').click()
       await expect(dialog(page)).toContainText('Publish this post?')
       await check('发布确认框')
+      await answer(page, 'Cancel').click()
+      await button(page, 'Delete draft').click()
+      await check('删除草稿确认框')
+      await answer(page, 'Cancel').click()
+
+      await page.goto('/write', { waitUntil: 'networkidle' })
+      await page
+        .getByRole('listitem')
+        .filter({ hasText: '示例：已发布' })
+        .getByRole('link', { name: 'Edit', exact: true })
+        .click()
+      await englishBody(page).fill('改过的正文')
+      await expect(status(page)).toContainText('Changes saved')
+      await expect(button(page, 'Save changes')).toBeVisible()
+      await check('发布后改过正文')
+      await button(page, 'Update').click()
+      await check('更新确认框')
+      await answer(page, 'Cancel').click()
+      await button(page, 'Unpublish').click()
+      await check('下线确认框')
+      await answer(page, 'Cancel').click()
+      await button(page, 'Discard changes').click()
+      await check('放弃修改确认框')
       await answer(page, 'Cancel').click()
 
       await page.goto('/write/images', { waitUntil: 'networkidle' })

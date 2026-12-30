@@ -329,6 +329,20 @@
   font-family: var(--font-mono);
 }
 
+/*
+ * The English hint is longer than a phone's box. What is typed stays large (see below), and
+ * starts where it does in the other boxes.
+ */
+@media (max-width: 639.98px) {
+  :global(html[lang='en']) .input.alt {
+    padding-inline-end: var(--space-1);
+  }
+
+  :global(html[lang='en']) .alt::placeholder {
+    font-size: var(--text-sm);
+  }
+}
+
 /* An iPhone zooms in on anything smaller than 16px when it gets the focus. */
 @media (max-width: 1023.98px), (pointer: coarse) {
   .input,
@@ -433,6 +447,17 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
+  container-type: inline-size;
+}
+
+/*
+ * A bar holding only a few letters of this size (320px wide, text doubled): less padding keeps
+ * the English words whole. In rem, so that it follows the reader's text size.
+ */
+@container (max-width: 9.75rem) {
+  :global(html[lang='en']) .dockButtons > button {
+    padding-inline: var(--space-2);
+  }
 }
 
 .failure {

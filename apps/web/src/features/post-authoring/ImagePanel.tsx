@@ -432,7 +432,7 @@ function Upload({ item, alt, readOnly, ...on }: UploadProps) {
           </label>
           <input
             id={altId}
-            className={styles.input}
+            className={`${styles.input} ${styles.alt}`}
             type="text"
             lang={CONTENT_LANG}
             value={alt}
