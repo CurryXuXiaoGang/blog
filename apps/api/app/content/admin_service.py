@@ -103,7 +103,7 @@ def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str
     return _as_published(copy) != public
 
 
-def _check_publishable(content: dict[str, str]) -> None:
+def check_publishable(content: dict[str, str]) -> None:
     """What readers may be shown: nothing blank, and an address that can be linked."""
     errors: list[dict[str, str]] = []
     for attribute, field, _, _ in _LIMITS:
@@ -231,7 +231,7 @@ class AdminService:
         copy, post, public_slug = await self._lock(post_id)
         check_version(copy, version, _status(post))
         content = _as_published(copy)
-        _check_publishable(content)
+        check_publishable(content)
         await self._check_images(content["body_markdown"])
         changed = post is None or _has_unpublished_changes(copy, post, public_slug)
         if post and post.status == PostStatus.PUBLISHED and not changed:

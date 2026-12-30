@@ -1,0 +1,348 @@
+"""The package a draft arrives in: a zip from outside, taken whole or not at all."""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import random
+import struct
+import uuid
+import warnings
+import zipfile
+from collections.abc import Mapping
+from typing import Any
+
+import pytest
+
+from app.content.inbox.package import (
+    MAX_BODY_BYTES,
+    MAX_IMAGES,
+    MAX_MANIFEST_BYTES,
+    MAX_PACKAGE_BYTES,
+    MAX_UNPACKED_BYTES,
+    PackageRejected,
+    media_id,
+    post_id,
+    read_package,
+    render_body,
+    unlisted_placeholders,
+)
+from tests import image_samples
+
+PICTURE = image_samples.png(16, 8)
+BODY = "开头\n\n![示意图]({{home}})\n"
+
+
+def manifest(**changes: Any) -> dict[str, Any]:
+    base = {
+        "version": 1,
+        "slug": "hello",
+        "title": "你好",
+        "summary": "一句话",
+        "images": {"home": "home-zh.png"},
+    }
+    return base | changes
+
+
+def pack(
+    manifest: Any = None,
+    body: str | bytes = BODY,
+    files: Mapping[str, bytes] | None = None,
+    *,
+    compression: int = zipfile.ZIP_DEFLATED,
+    year: int = 2026,
+    manifest_prefix: bytes = b"",
+    extra_entries: tuple[tuple[str, bytes], ...] = (),
+) -> bytes:
+    """A zip; pass `manifest` as bytes to write it as it is."""
+    if manifest is None:
+        manifest = globals()["manifest"]()
+    if not isinstance(manifest, bytes):
+        manifest = json.dumps(manifest).encode()
+    body = body.encode() if isinstance(body, str) else body
+    if files is None:
+        files = {"home-zh.png": PICTURE}
+    entries = [("manifest.json", manifest_prefix + manifest), ("body.md", body)]
+    entries += [*files.items(), *extra_entries]
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive, warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # a repeated name is what some cases are about
+        for name, data in entries:
+            info = zipfile.ZipInfo(name, date_time=(year, 1, 1, 0, 0, 0))
+            info.compress_type = compression
+            archive.writestr(info, data)
+    return out.getvalue()
+
+
+def many_images(count: int) -> bytes:
+    names = {f"p{i}": f"{i}.png" for i in range(count)}
+    body = "".join(f"![图]({{{{{name}}}}})\n" for name in names)
+    return pack(manifest(images=names), body, {file: PICTURE for file in names.values()})
+
+
+def patched(data: bytes, *, central: int, local: int | None, value: bytes) -> bytes:
+    """Overwrite a header field of the last entry, at these offsets into its two headers."""
+    out = bytearray(data)
+    at = out.rfind(b"PK\x01\x02")
+    out[at + central : at + central + len(value)] = value
+    if local is not None:
+        header = int.from_bytes(out[at + 42 : at + 46], "little")
+        out[header + local : header + local + len(value)] = value
+    return bytes(out)
+
+
+def rejected(data: bytes) -> list[dict[str, str]]:
+    with pytest.raises(PackageRejected) as caught:
+        read_package(data)
+    errors = caught.value.errors
+    assert errors
+    for error in errors:
+        assert set(error) == {"field", "code", "message"}
+        assert all(error.values())
+        "".join(error.values()).encode()  # fit to be written into a result
+    return errors
+
+
+def fields(data: bytes) -> list[str]:
+    return [error["field"] for error in rejected(data)]
+
+
+def test_投递包必须完整且合格_合格包() -> None:
+    p = read_package(pack())
+    assert (p.slug, p.images[0].placeholder, p.images[0].file) == ("hello", "home", "home-zh.png")
+    assert (p.title, p.summary, p.body, p.replace) == ("你好", "一句话", BODY, False)
+    assert p.images[0].data == PICTURE
+
+
+def test_投递包必须完整且合格_短字段去掉首尾空白_可要求替换_图片可以没有() -> None:
+    given = manifest(slug=" hello\n", title=" 你好 ", summary="\t一句话 ", images={}, replace=True)
+    p = read_package(pack(given, "正文", {}, compression=zipfile.ZIP_STORED))
+    assert (p.slug, p.title, p.summary, p.images, p.replace) == (
+        "hello",
+        "你好",
+        "一句话",
+        (),
+        True,
+    )
+
+
+def test_投递包必须完整且合格_二十张图通过() -> None:
+    assert len(read_package(many_images(MAX_IMAGES)).images) == 20
+
+
+missing = {key: value for key, value in manifest().items() if key != "title"}
+
+
+@pytest.mark.parametrize(
+    ("data", "field"),
+    [
+        pytest.param(pack(files={}), "images/home-zh.png", id="缺文件"),
+        pytest.param(
+            pack(files={"home-zh.png": PICTURE, "extra.png": PICTURE}), "extra.png", id="多一个文件"
+        ),
+        pytest.param(pack(manifest(replace="true")), "manifest", id="replace是字符串"),
+        pytest.param(pack(body="没有图"), "images", id="列了但正文没用的占位名"),
+        pytest.param(pack(manifest(draft=True)), "manifest", id="清单多一个字段"),
+        pytest.param(pack(missing), "manifest", id="清单缺字段"),
+        pytest.param(pack(manifest(version=2)), "manifest", id="版本不认识"),
+        pytest.param(pack(manifest(version=True)), "manifest", id="版本是布尔"),
+        pytest.param(pack(manifest(title="字" * 121)), "title", id="标题121字"),
+        pytest.param(pack(manifest(summary=" ")), "summary", id="摘要为空"),
+        pytest.param(pack(manifest(slug="a/b")), "slug", id="地址不合格"),
+        pytest.param(pack(manifest(title="a\ud800")), "title", id="标题含代理字符"),
+        pytest.param(pack(manifest(summary="a\x00b")), "summary", id="摘要含NUL"),
+        pytest.param(pack(body="a\x00{{home}}"), "body", id="正文含NUL"),
+        pytest.param(pack(body=" \n", files={}, manifest=manifest(images={})), "body", id="空正文"),
+        pytest.param(pack(body="{{home}}" + "字" * 100_000), "body", id="正文超长"),
+        # short as written, too long once the placeholders are addresses
+        pytest.param(pack(body="{{home}}" * 2000), "body", id="换成地址后超长"),
+        pytest.param(pack(body=b"x" * (MAX_BODY_BYTES + 1)), "body", id="正文超过512KB"),
+        pytest.param(pack(body=b"\xff{{home}}"), "body", id="正文非UTF8"),
+        pytest.param(many_images(21), "images", id="图21张"),
+        pytest.param(pack(files={"a/home-zh.png": PICTURE}), "package", id="文件名带目录"),
+        pytest.param(pack(files={"../x.png": PICTURE}), "package", id="文件名向上"),
+        pytest.param(pack(files={".hidden": b""}), "package", id="点开头"),
+        pytest.param(pack(files={"图.png": PICTURE}), "package", id="非ASCII文件名"),
+        pytest.param(pack(files={"a" * 101: b""}), "package", id="文件名过长"),
+        pytest.param(pack(files={"sub/": b""}), "package", id="目录条目"),
+        pytest.param(pack(extra_entries=(("home-zh.png", PICTURE),)), "package", id="重名条目"),
+        pytest.param(b"not a zip", "package", id="不是zip"),
+        pytest.param(b"", "package", id="空对象"),
+        pytest.param(pack()[:-30], "package", id="截断"),
+        pytest.param(b"x" * (MAX_PACKAGE_BYTES + 1), "package", id="超过20MB"),
+        pytest.param(
+            pack(files={f"{i}.png": bytes(MAX_UNPACKED_BYTES // 4 + 1) for i in range(4)}),
+            "package",
+            id="解开超过30MB",
+        ),
+        pytest.param(pack(files={f"{i}": b"" for i in range(200)}), "package", id="条目太多"),
+        pytest.param(pack(compression=zipfile.ZIP_BZIP2), "package", id="bzip2"),
+        pytest.param(pack(compression=zipfile.ZIP_LZMA), "package", id="lzma"),
+        pytest.param(patched(pack(), central=8, local=6, value=b"\x01\x00"), "package", id="加密"),
+        pytest.param(
+            patched(pack(), central=6, local=4, value=b"\xff\x00"), "package", id="版本过高"
+        ),
+        pytest.param(
+            patched(pack(), central=24, local=22, value=struct.pack("<I", 10)),
+            "package",
+            id="声明大小偏小",
+        ),
+        pytest.param(
+            patched(pack(), central=16, local=14, value=bytes(4)), "package", id="校验和不符"
+        ),
+        pytest.param(pack(manifest(title=1)), "manifest", id="标题是数字"),
+        pytest.param(pack(manifest(images=["home-zh.png"])), "manifest", id="images是数组"),
+        pytest.param(pack(manifest(images={"home": 1})), "manifest", id="文件名是数字"),
+        pytest.param(pack(manifest=b"[]"), "manifest", id="清单是数组"),
+        pytest.param(pack(manifest=b"{"), "manifest", id="清单不是JSON"),
+        pytest.param(pack(manifest=b"\xff"), "manifest", id="清单非UTF8"),
+        pytest.param(pack(manifest=b"[" * 8000 + b"]" * 8000), "manifest", id="清单嵌套很深"),
+        pytest.param(pack(manifest=b"[" * 16000), "manifest", id="清单嵌套不闭合"),
+        pytest.param(pack(manifest=b"1" * 10_000), "manifest", id="清单超长数字"),
+        pytest.param(
+            pack(manifest=b" " * MAX_MANIFEST_BYTES + b"{}"), "manifest", id="清单超过16KB"
+        ),
+        pytest.param(pack(manifest(images={"Home": "home-zh.png"})), "images", id="占位名不合规"),
+        pytest.param(pack(manifest(images={"home": "../a.png"})), "images", id="清单文件名不合规"),
+        pytest.param(pack(manifest(images={"home": "body.md"})), "images", id="图片指向正文"),
+        pytest.param(
+            pack(
+                manifest(images={"home": "home-zh.png", "b": "home-zh.png"}),
+                "{{home}} {{b}}",
+            ),
+            "images",
+            id="两个占位名一个文件",
+        ),
+    ],
+)
+def test_投递包必须完整且合格_拒绝(data: bytes, field: str) -> None:
+    assert field in fields(data)
+
+
+@pytest.mark.parametrize("name", ["manifest.json", "body.md"])
+def test_投递包必须完整且合格_没有清单或正文(name: str) -> None:
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(pack())) as source, zipfile.ZipFile(out, "w") as archive:
+        for info in source.infolist():
+            if info.filename != name:
+                archive.writestr(info, source.read(info))
+    assert name.split(".")[0] in fields(out.getvalue())
+
+
+def test_投递包必须完整且合格_损坏的压缩流() -> None:
+    data = bytearray(pack(body="{{home}}" + "abc" * 1000))
+    start = data.find(b"body.md") + len(b"body.md")
+    data[start : start + 4] = b"\xff\xff\xff\xff"  # not a deflate block type
+    assert fields(bytes(data)) == ["package"]
+
+
+def test_投递包必须完整且合格_任意损坏只会拒绝() -> None:
+    rng = random.Random(20261230)
+    good = pack()
+    for _ in range(2000):
+        data = bytearray(good)
+        for _ in range(rng.randint(1, 8)):
+            data[rng.randrange(len(data))] = rng.randrange(256)
+        with contextlib.suppress(PackageRejected):
+            read_package(bytes(data))
+
+
+def test_投递包必须完整且合格_逐条指出() -> None:
+    data = pack(manifest(title="", summary=""), files={"other.png": PICTURE})
+    assert set(fields(data)) == {"title", "summary", "images/home-zh.png", "other.png"}
+
+
+def test_图片按现有规则处理_超宽逐张列出尺寸() -> None:
+    wide = image_samples.png(1601, 10)
+    data = pack(
+        manifest(images={"a": "a.png", "b": "b.png"}),
+        "{{a}} {{b}}",
+        {"a.png": wide, "b.png": wide},
+    )
+    errors = rejected(data)
+    assert [error["field"] for error in errors] == ["images/a.png", "images/b.png"]
+    for error in errors:
+        assert error["code"] == "too_large_dimensions"
+        assert "1601×10" in error["message"]
+
+
+@pytest.mark.parametrize(
+    "picture",
+    [
+        image_samples.jpeg_oriented(6),
+        image_samples.png_oriented(3),
+        image_samples.webp_oriented(8),
+    ],
+    ids=["jpeg", "png", "webp"],
+)
+def test_图片按现有规则处理_方向标记拒绝(picture: bytes) -> None:
+    [error] = rejected(pack(files={"home-zh.png": picture}))
+    assert (error["field"], error["code"]) == ("images/home-zh.png", "rotated")
+    assert "转正" in error["message"]
+
+
+def test_图片按现有规则处理_超过5MB写出大小() -> None:
+    big = image_samples.jpeg(16, 8, trailing=bytes(6 * 1024 * 1024))
+    [error] = rejected(pack(files={"home-zh.png": big}))
+    assert (error["field"], error["code"]) == ("images/home-zh.png", "too_large")
+    assert "6.1 MB" in error["message"]
+
+
+@pytest.mark.parametrize(
+    ("picture", "code"),
+    [
+        (b"<svg/>", "unsupported_type"),
+        (PICTURE[:20], "corrupt"),
+        (image_samples.png(16, 8, animated=True), "animated"),
+        (image_samples.gif(5000, 10), "too_large_dimensions"),
+    ],
+    ids=["类型", "损坏", "动图", "超大GIF"],
+)
+def test_图片按现有规则处理_类型与完整性(picture: bytes, code: str) -> None:
+    [error] = rejected(pack(files={"home-zh.png": picture}))
+    assert (error["field"], error["code"]) == ("images/home-zh.png", code)
+
+
+def test_投递包必须完整且合格_清单带BOM() -> None:
+    assert read_package(pack(manifest_prefix=b"\xef\xbb\xbf")).slug == "hello"
+
+
+def test_重复投递_编号只由内容与序号决定() -> None:
+    first = read_package(pack())
+    again = read_package(pack(manifest(replace=True), year=2027, compression=zipfile.ZIP_STORED))
+    changed = read_package(pack(body=BODY + "改"))
+    other_picture = read_package(pack(files={"home-zh.png": image_samples.png(16, 9)}))
+
+    assert post_id(first) == post_id(again)
+    assert post_id(first).version == 5
+    assert len({post_id(p) for p in (first, changed, other_picture)}) == 3
+    assert post_id(first) != post_id(first, 1)
+
+    assert media_id(PICTURE) == media_id(bytes(PICTURE))
+    assert media_id(PICTURE).version == 5
+    assert media_id(PICTURE) != media_id(PICTURE, 1)
+    assert media_id(PICTURE) != media_id(image_samples.png(16, 9))
+
+
+def test_重复投递_编号的算法固定() -> None:
+    """A later release must arrive at the same ids, or the same package is stored twice."""
+    p = read_package(pack())
+    namespace = uuid.uuid5(uuid.NAMESPACE_URL, "https://blog.curryxu.com/agent-drafts")
+    digest = hashlib.sha256(PICTURE).hexdigest()
+    canonical = (
+        '{"body":' + json.dumps(BODY) + ',"images":{"home":"' + digest + '"},"n":0,'
+        '"slug":"hello","summary":"\\u4e00\\u53e5\\u8bdd",'
+        '"title":"\\u4f60\\u597d","version":1}'
+    )
+    assert post_id(p) == uuid.uuid5(namespace, canonical)
+    assert media_id(PICTURE, 2) == uuid.uuid5(namespace, f"{digest}:2")
+
+
+def test_投递包必须完整且合格_没列出的占位名保留() -> None:
+    body = "{{home}} {{name}} {{name}} {{Not A Name}}"
+    p = read_package(pack(body=body))
+    assert unlisted_placeholders(p) == ["name"]
+    rendered = render_body(p.body, {"home": "/media/x.png"})
+    assert rendered == "/media/x.png {{name}} {{name}} {{Not A Name}}"
