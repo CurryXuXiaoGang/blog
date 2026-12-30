@@ -7,12 +7,15 @@ The cases that need a database that answers are in tests/integration/test_search
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
+import os
 import re
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import quote
 
 import httpx
@@ -63,12 +66,12 @@ def _restore_log_level() -> Iterator[None]:
     logging.getLogger().setLevel(level)
 
 
-def _app() -> FastAPI:
+def _app(log_level: Literal["DEBUG", "INFO"] = "DEBUG") -> FastAPI:
     """Call it in the test itself: the log handler keeps the stdout of that moment."""
     app = create_app(
         Settings(
             app_env="local",
-            log_level="DEBUG",
+            log_level=log_level,
             # nothing listens there
             database_url="postgresql+psycopg://nobody@127.0.0.1:1/none",
         )
@@ -148,6 +151,39 @@ async def test_搜索词不进服务日志__词写在路径里(logged: Logged, t
 
     log = logged()
     assert log.count(f'"GET {_URL} HTTP/1.1" 404') >= 2
+    assert traces_of(_WORD, log) == []
+
+
+@pytest.mark.parametrize(
+    ("target", "path"),
+    [
+        (f"{_URL}?q={{}}", _URL),
+        (f"{_URL}/{{}}", _URL),
+        (f"{_URL}%2F{{}}?q={{}}", _URL),
+        ("/api/v1/posts/none?q={}", "/api/v1/posts/none"),
+    ],
+)
+async def test_搜索词不进服务日志__WebSocket握手(logged: Logged, target: str, path: str) -> None:
+    # at DEBUG the websockets library also writes down everything it receives
+    app = _app("INFO")
+    async with served(app) as client:
+        # made at run time: a key written out here reads as a secret to the secret scan
+        key = base64.b64encode(os.urandom(16)).decode()
+        for query in _spellings(_WORD):
+            reader, writer = await asyncio.open_connection(
+                client.base_url.host, client.base_url.port
+            )
+            writer.write(
+                f"GET {target.replace('{}', query)} HTTP/1.1\r\nHost: x\r\n"
+                "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                f"Sec-WebSocket-Key: {key}\r\n\r\n".encode()
+            )
+            async with asyncio.timeout(10):
+                assert b" 403 " in await reader.readline()
+            writer.close()
+
+    log = logged()
+    assert f'"WebSocket {path}" 403' in log
     assert traces_of(_WORD, log) == []
 
 

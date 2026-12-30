@@ -39,13 +39,22 @@ def _loggable(target: str) -> str:
 
 
 class _DropQueryString(logging.Filter):
-    """Keep only the path in uvicorn's access line: a query string can carry anything."""
+    """Keep only the path in the lines uvicorn writes about a request: a query can carry anything.
+
+    One is the access line; the other is about a WebSocket handshake and comes from uvicorn.error.
+    """
 
     def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003
-        # uvicorn logs (client, method, path with query, HTTP version, status).
-        if isinstance(record.args, tuple) and len(record.args) == 5:
+        if not isinstance(record.args, tuple):
+            return True
+        # (client, method, path with query, HTTP version, status)
+        if record.name == "uvicorn.access" and len(record.args) == 5:
             client, method, target, version, status = record.args
             record.args = (client, method, _loggable(str(target)), version, status)
+        # (client, path with query), and a status unless the text already says how it ended
+        elif str(record.msg).startswith('%s - "WebSocket %s"'):
+            client, target, *rest = record.args
+            record.args = (client, _loggable(str(target)), *rest)
         return True
 
 
@@ -88,7 +97,8 @@ def setup_logging(settings: Settings) -> None:
         uvicorn_logger.handlers.clear()
         uvicorn_logger.propagate = True
 
-    # on the logger, so it runs before the handler's redaction formats the message
-    access = logging.getLogger("uvicorn.access")
-    access.filters = [f for f in access.filters if not isinstance(f, _DropQueryString)]
-    access.addFilter(_DropQueryString())
+    # on the loggers, so it runs before the handler's redaction formats the message
+    for name in ("uvicorn.error", "uvicorn.access"):
+        writer = logging.getLogger(name)
+        writer.filters = [f for f in writer.filters if not isinstance(f, _DropQueryString)]
+        writer.addFilter(_DropQueryString())
