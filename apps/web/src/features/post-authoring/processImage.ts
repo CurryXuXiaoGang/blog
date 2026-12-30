@@ -1,4 +1,5 @@
 /** 上传前在浏览器里处理图片（design D7、D20、D28）：摆正、缩小、重新编码。 */
+import type { WriteKey } from './messages'
 
 const MB = 1024 * 1024
 const MAX_SOURCE_BYTES = 40 * MB
@@ -6,20 +7,12 @@ const MAX_BYTES = 5 * MB
 const MAX_WIDTH = 1600
 const MAX_PIXELS = 8_000_000
 
-const UNSUPPORTED = '只支持 JPEG、PNG、WebP、GIF'
-const ANIMATED = '会动的图片只支持 GIF'
-const SOURCE_TOO_LARGE = '原文件超过 40 MB，请缩小后再传'
-const GIF_TOO_LARGE = 'GIF 超过 5 MB，请换一张小一点的'
-const RESULT_TOO_LARGE = '处理后还是超过 5 MB，请换一张'
-const CANNOT_DRAW = '这张图太大，处理不了，请缩小后再传'
-export const CANNOT_READ = '这个浏览器读不了这种图片，请换成 JPG 或 PNG'
-
 /** 选图框不列 HEIC：这样 Safari 会把选中的 HEIC 转成 JPEG 再交给页面 */
 export const ACCEPT = 'image/jpeg,image/png,image/webp,image/gif'
 
 export type ProcessedImage =
   | { ok: true; blob: Blob; width: number; height: number; ext: 'jpg' | 'png' | 'gif' }
-  | { ok: false; message: string }
+  | { ok: false; reason: WriteKey }
 
 export function targetSize(width: number, height: number): { width: number; height: number } {
   const scale = Math.min(1, MAX_WIDTH / width, Math.sqrt(MAX_PIXELS / (width * height)))
@@ -64,19 +57,19 @@ function hasChunk(bytes: Uint8Array, from: number, riff: boolean, wanted: string
   return false
 }
 
-const refused = (message: string): ProcessedImage => ({ ok: false, message })
+const refused = (reason: WriteKey): ProcessedImage => ({ ok: false, reason })
 
 export async function processImage(file: File): Promise<ProcessedImage> {
-  if (file.size > MAX_SOURCE_BYTES) return refused(SOURCE_TOO_LARGE)
+  if (file.size > MAX_SOURCE_BYTES) return refused('sourceTooLarge')
   let bytes: Uint8Array
   try {
     bytes = new Uint8Array(await file.arrayBuffer())
   } catch {
-    return refused(CANNOT_READ)
+    return refused('cannotRead')
   }
   const kind = sniff(bytes)
-  if (kind === 'svg' || kind === 'other') return refused(UNSUPPORTED)
-  if (kind === 'animated') return refused(ANIMATED)
+  if (kind === 'svg' || kind === 'other') return refused('unsupportedType')
+  if (kind === 'animated') return refused('animatedNotGif')
   if (kind === 'gif') return keepGif(file, bytes)
 
   const url = URL.createObjectURL(file)
@@ -86,7 +79,7 @@ export async function processImage(file: File): Promise<ProcessedImage> {
     try {
       await image.decode()
     } catch {
-      return refused(CANNOT_READ)
+      return refused('cannotRead')
     }
     return await redraw(image, kind === 'png')
   } finally {
@@ -96,11 +89,11 @@ export async function processImage(file: File): Promise<ProcessedImage> {
 
 /** GIF 不经画布，否则只剩一帧；宽高和服务器一样取自文件头 */
 function keepGif(file: File, bytes: Uint8Array): ProcessedImage {
-  if (file.size > MAX_BYTES) return refused(GIF_TOO_LARGE)
+  if (file.size > MAX_BYTES) return refused('gifTooLarge')
   const [w0 = 0, w1 = 0, h0 = 0, h1 = 0] = bytes.subarray(6, 10)
   const width = w0 | (w1 << 8)
   const height = h0 | (h1 << 8)
-  if (!width || !height) return refused(CANNOT_READ)
+  if (!width || !height) return refused('cannotRead')
   return { ok: true, blob: file.slice(0, file.size, 'image/gif'), width, height, ext: 'gif' }
 }
 
@@ -111,7 +104,7 @@ async function redraw(image: HTMLImageElement, isPng: boolean): Promise<Processe
     canvas.width = width
     canvas.height = height
     const context = canvas.getContext('2d')
-    if (!context || !canDraw(context, width, height)) return refused(CANNOT_DRAW)
+    if (!context || !canDraw(context, width, height)) return refused('cannotDraw')
 
     const encode = (type: 'image/png' | 'image/jpeg', quality?: number) => {
       // JPEG 没有透明度：先铺白，否则透明处变黑
@@ -129,11 +122,11 @@ async function redraw(image: HTMLImageElement, isPng: boolean): Promise<Processe
       ext = 'jpg'
       blob = await encode('image/jpeg', 0.9)
     }
-    if (!blob) return refused(CANNOT_DRAW)
-    if (blob.size > MAX_BYTES) return refused(RESULT_TOO_LARGE)
+    if (!blob) return refused('cannotDraw')
+    if (blob.size > MAX_BYTES) return refused('resultTooLarge')
     return { ok: true, blob, width, height, ext }
   } catch {
-    return refused(CANNOT_DRAW)
+    return refused('cannotDraw')
   } finally {
     canvas.width = 0
     canvas.height = 0

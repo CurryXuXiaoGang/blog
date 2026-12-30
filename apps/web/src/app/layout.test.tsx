@@ -105,11 +105,11 @@ describe('布局', () => {
     },
   )
 
-  it('写作页面固定中文：带 x-ui-fixed 时 html 为 zh-CN，偏好照旧交给上下文', async () => {
+  it('写作页面的界面语言 / 请求带 x-ui-fixed 无效，html 照记录的语言', async () => {
     request('en', { 'x-ui-fixed': 'zh' })
     const { element, provider } = await layout()
 
-    expect(element.props.lang).toBe('zh-CN')
+    expect(element.props.lang).toBe('en')
     expect(provider.props.initialLang).toBe('en')
   })
 })

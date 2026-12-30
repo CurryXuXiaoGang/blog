@@ -5,7 +5,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { apiOptions } from '@/lib/api'
 import { getPost } from '@/lib/api-client'
-import { FIXED_HEADER, isWritePath } from '@/lib/i18n/lang'
 import { logReadFailure, SLUG } from '@/lib/read-failure'
 
 export const config = { matcher: ['/((?!_next/|healthz$).*)'] }
@@ -34,13 +33,6 @@ function notFound(request: NextRequest): NextResponse {
   return NextResponse.rewrite(new URL('/_post-not-found', request.url), { status: 404 })
 }
 
-/** Passes a writing page on, telling the layout to draw it in Chinese. */
-function writingPage(request: NextRequest): NextResponse {
-  const headers = new Headers(request.headers)
-  headers.set(FIXED_HEADER, 'zh')
-  return NextResponse.next({ request: { headers } })
-}
-
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl
   const slug = ARTICLE.exec(pathname)?.[1]
@@ -50,7 +42,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     if (pathname !== '/' && pathname.endsWith('/')) {
       return NextResponse.redirect(at(request, pathname.replace(/\/+$/, '')), 308)
     }
-    return isWritePath(pathname) ? writingPage(request) : NextResponse.next()
+    return NextResponse.next()
   }
   if (!SLUG.test(slug)) return notFound(request)
 

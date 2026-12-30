@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { AdminPost } from '@/lib/api-client'
 import ConflictPanel from './ConflictPanel'
+import { renderIn } from './testLang'
 
 const mine = {
   title: '同一个标题',
@@ -89,5 +90,39 @@ describe('两处修改的冲突处理', () => {
     expect([onMine.mock.calls.length, onTheirs.mock.calls.length]).toEqual([1, 0])
     fireEvent.click(screen.getByRole('button', { name: '改用别处的版本' }))
     expect([onMine.mock.calls.length, onTheirs.mock.calls.length]).toEqual([1, 1])
+  })
+})
+
+describe('写作页面的英文界面', () => {
+  it('写作页面的英文界面 / 冲突面板是英文，两份内容标中文', () => {
+    renderIn(
+      'en',
+      <ConflictPanel
+        mine={{ ...mine, summary: '' }}
+        theirs={theirs}
+        onMine={vi.fn()}
+        onTheirs={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This post was changed elsewhere. The other version was last saved 2026-12-27 22:05.',
+    )
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      'Summary',
+      'Body',
+    ])
+    expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual([
+      'Other version',
+      'Mine',
+      'Other version',
+      'Mine',
+    ])
+    const [theirSummary, mySummary] = screen.getAllByRole('definition')
+    expect(theirSummary).toHaveAttribute('lang', 'zh-CN')
+    expect(mySummary).toHaveTextContent('(empty)')
+    expect(mySummary).not.toHaveAttribute('lang')
+    for (const text of screen.getAllByRole('textbox')) expect(text).toHaveAttribute('lang', 'zh-CN')
+    expect(screen.getByRole('button', { name: 'Use the other version' })).toBeInTheDocument()
   })
 })

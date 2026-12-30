@@ -1,15 +1,18 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Pagination } from '@/features/post-listing'
 import { createAdminApi, type AdminApi, type AdminFailure, type AdminResult } from '@/lib/admin-api'
-import type { AdminMediaItem, AdminMediaPage } from '@/lib/api-client'
+import type { AdminMediaItem, AdminMediaPage, MediaUsage } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
+import { CONTENT_LANG } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
 import { sizeText, usageHints } from './usage'
+import { refusalProblem } from './reasons'
 import { useHeading } from './useHeading'
+import { useWriteText, type Translate } from './useWriteText'
 import styles from './write.module.css'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
@@ -30,29 +33,54 @@ async function readImages(api: AdminApi): Promise<Listing> {
   return { page, result }
 }
 
-const postTitle = (title: string) => (title.trim() ? title : '无标题')
-
 /** One image always in KB: processed images are 5 MB at most. */
 const fileSize = (bytes: number) => `${Math.max(1, Math.floor(bytes / 1024))} KB`
 
-function usedIn(posts: AdminMediaItem['posts']): string {
-  if (posts.length === 0) return '没有文章用到'
-  const names = posts.map(
-    ({ title, published }) => `《${postTitle(title)}》${published ? '（已发布）' : ''}`,
+type Posts = AdminMediaItem['posts']
+
+/** What the author wrote is marked so that it is read as it is; the fallback is the page's own. */
+function PostTitle({ title }: { title: string }) {
+  const t = useWriteText()
+  return title.trim() ? <span lang={CONTENT_LANG}>{title}</span> : t('untitled')
+}
+
+function UsedIn({ posts }: { posts: Posts }) {
+  const t = useWriteText()
+  if (posts.length === 0) return t('unused')
+  const [lead, tail] = t('usedIn').split('{posts}')
+  const [open, close] = t('quotedTitle').split('{title}')
+  return (
+    <>
+      {lead}
+      {posts.map(({ id, title, published }, index) => (
+        <Fragment key={id}>
+          {index > 0 && t('listSeparator')}
+          {open}
+          <PostTitle title={title} />
+          {close}
+          {published && t('publishedNote')}
+        </Fragment>
+      ))}
+      {tail}
+    </>
   )
-  return `用在：${names.join('、')}`
 }
 
 /** What the dialog says: who still uses the image, then that it can be undone. */
-function deleteText(posts: AdminMediaItem['posts']) {
-  const undo = '30 天内可以恢复。'
-  const text = { title: '删除这张图片？', confirm: '删除图片', cancel: '先不删' }
-  if (posts.length === 0) return { ...text, lines: [undo] }
-  const uses = posts.map(
-    ({ title, published }) =>
-      `${postTitle(title)}${published ? '（已发布，读者马上看不到这张图）' : ''}`,
-  )
-  return { ...text, lines: ['这些文章还在用它：', ...uses], closing: undo }
+function deleteText(posts: Posts, t: Translate) {
+  const text = {
+    title: t('deleteImageQuestion'),
+    confirm: t('deleteImage'),
+    cancel: t('deleteCancel'),
+  }
+  if (posts.length === 0) return { ...text, lines: [t('undoWithin')] }
+  const uses = posts.map(({ title, published }) => (
+    <>
+      <PostTitle title={title} />
+      {published && t('unseenAtOnce')}
+    </>
+  ))
+  return { ...text, lines: [t('stillUsedBy'), ...uses], closing: t('undoWithin') }
 }
 
 type CardProps = {
@@ -67,9 +95,11 @@ type CardProps = {
 }
 
 function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: CardProps) {
+  const t = useWriteText()
   const { id, alt, deletedAt, width, height } = image
   const titleId = `image-${id}`
-  const described = alt || '没有描述'
+  const described = alt || t('noDescription')
+  const describedLang = alt ? CONTENT_LANG : undefined
   const measures = `${width}×${height} · ${fileSize(image.sizeBytes)}`
   return (
     <li className={`${styles.card} ${styles.upload}`}>
@@ -83,20 +113,32 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
           loading="lazy"
         />
         <div>
-          <p id={titleId} className={styles.noticeTitle}>
-            {deletedAt ? '已删除' : described}
+          <p
+            id={titleId}
+            className={styles.noticeTitle}
+            lang={deletedAt ? undefined : describedLang}
+          >
+            {deletedAt ? t('deleted') : described}
           </p>
-          {deletedAt && <p className={styles.hint}>{described}</p>}
+          {deletedAt && (
+            <p className={styles.hint} lang={describedLang}>
+              {described}
+            </p>
+          )}
           <p className={styles.hint}>
-            {formatDate(image.createdAt)} 上传 · {measures}
+            {t('uploadedOn', { date: formatDate(image.createdAt) })} · {measures}
           </p>
-          <p className={styles.hint}>{usedIn(image.posts)}</p>
+          <p className={styles.hint}>
+            <UsedIn posts={image.posts} />
+          </p>
           {deletedAt && (
             <p className={styles.hint}>
-              {formatDate(deletedAt)} 删除，
+              {t('deletedOn', { date: formatDate(deletedAt) })}
               {/* Kept together: on a narrow screen it goes to the next line as a whole. */}
               <span className={styles.phrase}>
-                {formatDate(new Date(Date.parse(deletedAt) + RECOVERY_MS).toISOString())} 以后找不回
+                {t('goneAfter', {
+                  date: formatDate(new Date(Date.parse(deletedAt) + RECOVERY_MS).toISOString()),
+                })}
               </span>
             </p>
           )}
@@ -108,10 +150,8 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
       {failure && !isIdentityFailure(failure) && (
         <p role="alert" className={`${styles.text} ${styles.failure}`}>
           {failure.kind === 'refused'
-            ? failure.message
-            : deletedAt
-              ? '没恢复成，请稍后再试'
-              : '没删成，请稍后再试'}
+            ? refusedText(failure, t)
+            : t(deletedAt ? 'restoreImageFailed' : 'deleteImageFailed')}
         </p>
       )}
       <div className={`${styles.choices} ${styles.imageActions}`}>
@@ -125,7 +165,7 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
             disabled={busy}
             onClick={onRestore}
           >
-            恢复
+            {t('restore')}
           </button>
         ) : (
           <button
@@ -136,7 +176,7 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
             disabled={busy}
             onClick={(event) => onDelete(event.currentTarget)}
           >
-            删除
+            {t('deleteAction')}
           </button>
         )}
       </div>
@@ -144,15 +184,21 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
   )
 }
 
-/** 数字前空一格，「不到 1 MB」这种以汉字开头的不空 */
-function usedText(bytes: number): string {
-  const size = sizeText(bytes)
-  return `已用${/^\d/.test(size) ? ' ' : ''}${size}`
+function refusedText({ code, params }: AdminFailure & { kind: 'refused' }, t: Translate): string {
+  const { key, values } = refusalProblem(code, params)
+  return t(key, values)
+}
+
+function totalText({ totalBytes, totalLimitBytes }: MediaUsage, t: Translate): string {
+  const used = sizeText(totalBytes, t)
+  const key = /^\d/.test(used) ? 'usageTotal' : 'usageTotalUnder'
+  return t(key, { used, limit: totalLimitBytes / 1024 ** 3 })
 }
 
 /** The uploaded images, read by the browser. Nothing of them is in the page as served. */
 export default function ImageLibrary({ authUrl }: { authUrl: string }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
+  const t = useWriteText()
   const [listing, setListing] = useState<Listing | null>(null)
   const [slow, setSlow] = useState(false)
   const [asking, setAsking] = useState<AdminMediaItem | null>(null)
@@ -243,45 +289,44 @@ export default function ImageLibrary({ authUrl }: { authUrl: string }) {
     <div className={styles.write}>
       <div className={styles.head}>
         <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
-          图片
+          {t('images')}
         </h1>
         {/* A plain link: leaving the writing pages reloads the document (design D7). */}
         <a className={styles.button} href="/write">
-          回到文章列表
+          {t('backToList')}
         </a>
       </div>
       {data && (
         <div className={styles.usage}>
-          <p className={styles.hint}>
-            {usedText(data.usage.totalBytes)} / {data.usage.totalLimitBytes / 1024 ** 3} GB
-          </p>
-          {usageHints(data.usage).map((hint) => (
-            <p key={hint} className={`${styles.hint} ${styles.changed}`}>
+          <p className={styles.hint}>{totalText(data.usage, t)}</p>
+          {usageHints(data.usage, t).map((hint, index) => (
+            // not keyed by the sentence: it is the same line in the other language
+            <p key={index} className={`${styles.hint} ${styles.changed}`}>
               {hint}
             </p>
           ))}
         </div>
       )}
       <div role="status">
-        {!listing && slow && <p className={styles.text}>正在读取</p>}
+        {!listing && slow && <p className={styles.text}>{t('loading')}</p>}
         {failure && <AuthNotice failure={failure} authUrl={authUrl} onRetry={retry} />}
         {failure && !isIdentityFailure(failure) && (
           <div className={`${styles.card} ${styles.notice}`}>
-            <p className={styles.text}>图片列表读不出来</p>
+            <p className={styles.text}>{t('imageListFailed')}</p>
             <button type="button" className={styles.button} onClick={retry}>
-              重试
+              {t('retry')}
             </button>
           </div>
         )}
         {data?.total === 0 && (
           <div className={`${styles.card} ${styles.notice}`}>
-            <p className={styles.text}>还没有图片</p>
+            <p className={styles.text}>{t('noImages')}</p>
           </div>
         )}
       </div>
       {data && data.total > 0 && (
         <>
-          <ul className={`${styles.list} ${styles.library}`} aria-label="图片">
+          <ul className={`${styles.list} ${styles.library}`} aria-label={t('images')}>
             {data.items.map((image) => (
               <Card
                 key={image.id}
@@ -303,7 +348,7 @@ export default function ImageLibrary({ authUrl }: { authUrl: string }) {
         </>
       )}
       <ConfirmDialog
-        {...deleteText(asking?.posts ?? [])}
+        {...deleteText(asking?.posts ?? [], t)}
         open={asking !== null}
         busy={working !== null}
         tone="danger"

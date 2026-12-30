@@ -493,6 +493,12 @@ export type ProblemDetails = {
      */
     message: string | Array<string>;
     /**
+     * Params
+     */
+    params?: {
+        [key: string]: number;
+    } | null;
+    /**
      * Retryafterseconds
      */
     retryAfterSeconds?: number | null;

@@ -10,6 +10,9 @@ const nextTypescript = require('eslint-config-next/typescript')
 const jsxA11y = require('eslint-plugin-jsx-a11y')
 const reactHooks = require('eslint-plugin-react-hooks')
 
+// 中文与全角标点
+const CHINESE = '/[\\u3000-\\u303f\\u4e00-\\u9fff\\uff00-\\uffef]/'
+
 const config = [
   // Global ignores (D17, arch.md §9: explicit, not implicit)
   {
@@ -71,6 +74,29 @@ const config = [
     rules: {
       'no-restricted-globals': 'off',
       'no-restricted-properties': 'off',
+    },
+  },
+  // 界面文字一律走文字表，写死的中文在英文界面里会原样露出来。
+  // flat config 里同名规则后者整条覆盖前者：再加 no-restricted-syntax 要并进这一条。
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: [
+      '**/*.test.{ts,tsx}',
+      'src/lib/i18n/messages.ts',
+      'src/features/post-authoring/messages.ts',
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...[
+          `Literal[value=${CHINESE}]`,
+          `TemplateElement[value.cooked=${CHINESE}]`,
+          `JSXText[value=${CHINESE}]`,
+        ].map((selector) => ({
+          selector,
+          message: '界面文字不写死中文，请放进文字表（messages.ts）',
+        })),
+      ],
     },
   },
 ]

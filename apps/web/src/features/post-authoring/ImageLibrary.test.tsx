@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminMediaItem, MediaUsage } from '@/lib/api-client'
 import ImageLibrary from './ImageLibrary'
+import { renderIn } from './testLang'
 
 const images = vi.fn()
 const removeImage = vi.fn()
@@ -305,7 +306,7 @@ describe('删除与恢复', () => {
   })
 
   it.each([
-    [{ kind: 'refused', message: '这张图片已经找不回' }, '这张图片已经找不回'],
+    [{ kind: 'refused', code: 'media_gone' }, '这张图片已经找不回'],
     [{ kind: 'network' }, '没恢复成，请稍后再试'],
   ] as const)('恢复失败：%o', async (failure, message) => {
     images.mockResolvedValue(found([deleted]))
@@ -391,5 +392,152 @@ describe('删除与恢复', () => {
     })
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('写作页面的英文界面', () => {
+  async function showEn() {
+    const view = renderIn('en', <ImageLibrary authUrl="https://curryxu.com" />)
+    await act(async () => {})
+    return view
+  }
+  const enCards = () =>
+    within(screen.getByRole('list', { name: 'Images' }))
+      .getAllByRole('listitem')
+      .filter((each) => each.parentElement?.getAttribute('aria-label') === 'Images')
+  const deletedAt = '2026-12-27T17:00:00Z'
+  const used = image(1, { posts: [use(1, '示例：爬山', true), use(2, '', false)] })
+
+  it('写作页面的英文界面 / 图片页：卡片、用量与用在哪里', async () => {
+    images.mockResolvedValue(
+      found([used, image(2, { alt: '' })], { ...USAGE, totalBytes: 1000, todayCount: 40 }),
+    )
+
+    await showEn()
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Images')
+    expect(screen.getByRole('link', { name: 'Back to posts' })).toHaveAttribute('href', '/write')
+    expect(screen.getByText('under 1 MB of 2 GB used')).toBeInTheDocument()
+    expect(screen.getByText('40 of 50 uploads used today')).toBeInTheDocument()
+    const [first, second] = enCards()
+    expect(first).toHaveTextContent('Uploaded 2026-12-29 · 1600×1200 · 320 KB')
+    expect(first).toHaveTextContent('Used in: “示例：爬山” (published), “Untitled”')
+    expect(within(first!).getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+    expect(within(second!).getByText('No description')).not.toHaveAttribute('lang')
+    expect(second).toHaveTextContent('Not used in any post')
+  })
+
+  it('作者写的内容不翻译 / 图片描述与用在哪里的标题标为中文', async () => {
+    images.mockResolvedValue(found([used, image(2, { deletedAt })]))
+
+    await showEn()
+
+    expect(screen.getByText('示例图 1')).toHaveAttribute('lang', 'zh-CN')
+    expect(screen.getByText('示例图 2')).toHaveAttribute('lang', 'zh-CN')
+    expect(screen.getByText('示例：爬山')).toHaveAttribute('lang', 'zh-CN')
+    const marked = [...document.querySelectorAll('[lang="zh-CN"]')].map((each) => each.textContent)
+    expect(marked).not.toContain('Untitled')
+    expect(screen.getByText('Deleted')).not.toHaveAttribute('lang')
+  })
+
+  it('写作页面的英文界面 / 图片页：已删除的图片', async () => {
+    images.mockResolvedValue(found([image(1, { deletedAt })]))
+
+    await showEn()
+
+    expect(enCards()[0]).toHaveTextContent('Deleted 2026-12-28. Can’t be restored after 2027-01-27')
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument()
+  })
+
+  it('写作页面的英文界面 / 图片页：删除确认框，标题标为中文', async () => {
+    images.mockResolvedValue(found([used]))
+    await showEn()
+
+    await press('Delete')
+
+    expect(within(dialog()).getByRole('heading')).toHaveTextContent('Delete this image?')
+    expect(dialog()).toHaveTextContent('These posts still use it:')
+    expect(
+      within(dialog())
+        .getAllByRole('listitem')
+        .map((each) => each.textContent),
+    ).toEqual([
+      '示例：爬山 (published; readers will stop seeing this image right away)',
+      'Untitled',
+    ])
+    expect(within(dialog()).getByText('示例：爬山')).toHaveAttribute('lang', 'zh-CN')
+    expect(within(dialog()).getByText('Untitled').closest('[lang]')).toBe(document.documentElement)
+    expect(dialog()).toHaveTextContent('You can restore it within 30 days.')
+    expect(within(dialog()).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    expect(within(dialog()).getByRole('button', { name: 'Delete image' })).toBeInTheDocument()
+  })
+
+  it('切换语言不影响稿子 / 删除进行中换语言：框不关，两个按钮仍不可点', async () => {
+    images.mockResolvedValue(found([used]))
+    removeImage.mockReturnValue(new Promise(() => {}))
+    const view = renderIn('zh', <ImageLibrary authUrl="https://curryxu.com" />)
+    await act(async () => {})
+    await press('删除')
+    await press('删除图片', dialog())
+    const open = dialog()
+    const reads = images.mock.calls.length
+
+    view.switchTo('en')
+
+    expect(dialog()).toBe(open)
+    expect(within(open).getByRole('heading')).toHaveTextContent('Delete this image?')
+    expect(within(open).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(within(open).getByRole('button', { name: 'Delete image' })).toBeDisabled()
+    expect(removeImage).toHaveBeenCalledTimes(1)
+    expect(images).toHaveBeenCalledTimes(reads)
+  })
+
+  it.each([
+    [{ kind: 'network' }, 'Delete', 'Couldn’t delete it. Try again later'],
+    [{ kind: 'network' }, 'Restore', 'Couldn’t restore it. Try again later'],
+    [{ kind: 'refused', code: 'media_gone' }, 'Restore', 'This image can no longer be recovered'],
+  ] as const)('服务器原因用界面语言 / 图片页：%o %s', async (failure, action, message) => {
+    images.mockResolvedValue(found([image(1, action === 'Restore' ? { deletedAt } : {})]))
+    removeImage.mockResolvedValue(failed(failure))
+    restoreImage.mockResolvedValue(failed(failure))
+    await showEn()
+
+    await press(action)
+    if (action === 'Delete') await press('Delete image', dialog())
+
+    expect(within(enCards()[0]!).getByRole('alert')).toHaveTextContent(message)
+  })
+
+  it('服务器原因用界面语言 / 已经显示的原因跟着换', async () => {
+    images.mockResolvedValue(found([image(1, { deletedAt })]))
+    restoreImage.mockResolvedValue(failed({ kind: 'refused', code: 'media_gone' }))
+    const view = renderIn('zh', <ImageLibrary authUrl="https://curryxu.com" />)
+    await act(async () => {})
+    await press('恢复')
+
+    view.switchTo('en')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('This image can no longer be recovered')
+    expect(restoreImage).toHaveBeenCalledTimes(1)
+  })
+
+  it('写作页面的英文界面 / 空状态与读取失败', async () => {
+    images.mockResolvedValueOnce(found([]))
+    const view = await showEn()
+    expect(screen.getByText('No images yet')).toBeInTheDocument()
+    view.unmount()
+
+    images.mockResolvedValueOnce(failed({ kind: 'network' }))
+    await showEn()
+    expect(screen.getByText('The image list can’t be loaded')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('写作页面的英文界面 / 图片页：超过一秒的读取中', () => {
+    vi.useFakeTimers()
+    images.mockReturnValue(new Promise(() => {}))
+    renderIn('en', <ImageLibrary authUrl="https://curryxu.com" />)
+    act(() => void vi.advanceTimersByTime(1001))
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
   })
 })

@@ -6,6 +6,7 @@ import Image from 'next/image'
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import type { AdminApi } from '@/lib/admin-api'
 import type { MediaUsage } from '@/lib/api-client'
+import { CONTENT_LANG } from '@/lib/i18n/lang'
 import AuthNotice from './AuthNotice'
 import {
   getAlt,
@@ -18,6 +19,7 @@ import {
 } from './imageMarkdown'
 import { keepCaretLine } from './keepCaretLine'
 import KeepInPlace from './KeepInPlace'
+import type { WriteKey } from './messages'
 import { ACCEPT, processImage } from './processImage'
 import { Notice } from './SaveStatus'
 import {
@@ -29,6 +31,7 @@ import {
 } from './uploadQueue'
 import { usageHints } from './usage'
 import { useWide } from './useWide'
+import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
 type Props = {
@@ -48,11 +51,11 @@ type Props = {
   onComposing(on: boolean): void
 }
 
-const STATUS = {
-  processing: '处理中……',
-  waiting: '等待上传',
-  uploading: '上传中……',
-  done: '已传好',
+const STATUS: Record<Exclude<UploadItem['status'], 'failed'>, WriteKey> = {
+  processing: 'processing',
+  waiting: 'waitingUpload',
+  uploading: 'uploading',
+  done: 'uploaded',
 }
 
 /** 决定什么时候能往正文框里写：不在组字、不是只读、画面上的正文已经是最新的 */
@@ -137,6 +140,7 @@ function useInsertion(props: Props) {
 export default function ImagePanel(props: Props) {
   const { api, authUrl, inputRef, body, readOnly, held, pendingRef, onComposing } = props
   const insert = useInsertion(props)
+  const t = useWriteText()
   const [items, setItems] = useState<UploadItem[]>([])
   const [usage, setUsage] = useState<MediaUsage | null>(null)
   const [tooMany, setTooMany] = useState(false)
@@ -303,10 +307,10 @@ export default function ImagePanel(props: Props) {
           aria-describedby={hintId}
           onClick={() => picker.current?.click()}
         >
-          插入图片
+          {t('addImages')}
         </button>
         <p id={hintId} className={styles.hint}>
-          一次最多 10 张{wide && '，也可以拖进正文或直接粘贴'}
+          {t(wide ? 'upToTenWide' : 'upToTen')}
         </p>
       </div>
       <input
@@ -324,11 +328,12 @@ export default function ImagePanel(props: Props) {
           input.value = ''
         }}
       />
-      {tooMany && <Notice>一次最多 10 张</Notice>}
-      {missed && <Notice>请把图片拖到正文里</Notice>}
+      {tooMany && <Notice>{t('upToTen')}</Notice>}
+      {missed && <Notice>{t('dropIntoBody')}</Notice>}
       {usage &&
-        usageHints(usage).map((hint) => (
-          <p key={hint} className={`${styles.hint} ${styles.changed}`}>
+        usageHints(usage, t).map((hint, index) => (
+          // 不用句子当 key：换语言时还是同一行
+          <p key={index} className={`${styles.hint} ${styles.changed}`}>
             {hint}
           </p>
         ))}
@@ -352,11 +357,11 @@ export default function ImagePanel(props: Props) {
               queue.current?.retryAll()
             }}
           >
-            全部重试
+            {t('retryAllUploads')}
           </button>
         )}
         {shown.length > 0 && (
-          <ul className={styles.list} aria-label="插入的图片">
+          <ul className={styles.list} aria-label={t('addedImages')}>
             {shown.map((item) => (
               <Upload
                 key={item.id}
@@ -394,8 +399,10 @@ type UploadProps = {
 
 function Upload({ item, alt, readOnly, ...on }: UploadProps) {
   const altId = useId()
-  const { status, url, message } = item
+  const t = useWriteText()
+  const { status, url, problem } = item
   const inserted = url !== undefined
+  const why = problem && t(problem.key, problem.values)
   return (
     <li className={styles.upload}>
       <div className={styles.uploadHead}>
@@ -411,26 +418,26 @@ function Upload({ item, alt, readOnly, ...on }: UploadProps) {
           />
         )}
         <div aria-atomic="true">
-          <p className={styles.text}>第 {item.n} 张</p>
+          <p className={styles.text}>{t('imageN', { n: item.n })}</p>
           <p className={`${styles.hint} ${status === 'failed' ? styles.error : ''}`}>
-            {status !== 'failed' && STATUS[status]}
-            {status === 'failed' &&
-              (inserted ? `没传上去：${message}。正文和图片都还在。` : message)}
+            {status !== 'failed' && t(STATUS[status])}
+            {status === 'failed' && (inserted ? t('notUploaded', { reason: why! }) : why)}
           </p>
         </div>
       </div>
       {alt !== null && (
         <div className={styles.field}>
           <label className={styles.label} htmlFor={altId}>
-            描述（看不见图片的人读到它）
+            {t('altLabel')}
           </label>
           <input
             id={altId}
-            className={styles.input}
+            className={`${styles.input} ${styles.alt}`}
             type="text"
+            lang={CONTENT_LANG}
             value={alt}
             readOnly={readOnly}
-            placeholder="不填也能发布，发布前会提醒"
+            placeholder={t('altPlaceholder')}
             onChange={(event) => on.onAlt(event.currentTarget.value)}
             onCompositionStart={() => on.onComposing(true)}
             onCompositionEnd={() => on.onComposing(false)}
@@ -443,7 +450,7 @@ function Upload({ item, alt, readOnly, ...on }: UploadProps) {
           {inserted ? (
             <>
               <button type="button" className={styles.button} onClick={on.onRetry}>
-                重试
+                {t('retry')}
               </button>
               <button
                 type="button"
@@ -451,12 +458,12 @@ function Upload({ item, alt, readOnly, ...on }: UploadProps) {
                 disabled={readOnly}
                 onClick={on.onRemove}
               >
-                从正文删掉
+                {t('removeFromBody')}
               </button>
             </>
           ) : (
             <button type="button" className={styles.button} onClick={on.onDismiss}>
-              知道了
+              {t('gotIt')}
             </button>
           )}
         </div>

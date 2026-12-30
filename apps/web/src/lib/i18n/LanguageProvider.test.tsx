@@ -1,5 +1,5 @@
 /**
- * Proves: site-language / 打开时直接是目标语言、写作页面固定中文、切换后 html 语言跟着变、
+ * Proves: site-language / 打开时直接是目标语言、写作页面的界面语言、切换后 html 语言跟着变、
  * 回到旧页面时跟上选择、浏览器禁用 Cookie、账号语言的应用、退出登录后忘掉账号语言、
  * 选择只保留到浏览器关闭、点过的语言记到账号（含要重新同意协议）、界面语言的决定
  */
@@ -14,10 +14,10 @@ import { T } from './T'
 vi.mock('next/navigation', () => ({ usePathname: vi.fn() }))
 
 function Probe() {
-  const { lang, fixed, t, setLang } = useI18n()
+  const { lang, t, setLang } = useI18n()
   return (
     <>
-      <p data-testid="state">{`${lang} ${fixed}`}</p>
+      <p data-testid="state">{lang}</p>
       <p data-testid="text">
         <T k="latestPosts" />
       </p>
@@ -68,7 +68,7 @@ describe('语言上下文', () => {
   it('按初始语言显示，html 语言一致，没点过不写 Cookie', () => {
     render(tree('en'))
 
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
     expect(text('text')).toBe('Latest posts')
     expect(text('value')).toBe('Page 2')
     expect(text('filled')).toBe('3 min read')
@@ -102,7 +102,8 @@ describe('语言上下文', () => {
     expect(set.mock.calls).toEqual([[written]])
   })
 
-  it('Cookie 写入抛错时仍换字', () => {
+  it.each(['/', '/write'])('%s：Cookie 写入抛错时仍换语言', (path) => {
+    vi.mocked(usePathname).mockReturnValue(path)
     const set = vi.spyOn(document, 'cookie', 'set').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError')
     })
@@ -113,30 +114,23 @@ describe('语言上下文', () => {
     expect(text('text')).toBe('Latest posts')
   })
 
-  it.each(['/write', '/write/edit'])('%s 固定中文，不写 Cookie，不改偏好', (path) => {
-    vi.mocked(usePathname).mockReturnValue(path)
-    const { rerender } = render(tree('en'))
+  it.each(['/write', '/write/edit', '/write/images'])(
+    '写作页面的界面语言 / %s 按初始语言显示，点过的写记录',
+    (path) => {
+      vi.mocked(usePathname).mockReturnValue(path)
+      render(tree('en'))
 
-    expect(text('state')).toBe('zh true')
-    expect(text('text')).toBe('最新文章')
-    expect(document.documentElement.lang).toBe('zh-CN')
+      expect(text('state')).toBe('en')
+      expect(text('text')).toBe('Latest posts')
+      expect(document.documentElement.lang).toBe('en')
+      expect(document.cookie).toBe('')
 
-    click('zh')
-    expect(document.cookie).toBe('')
-
-    // Back to the blog in the browser: the layout stays, only the path changes.
-    vi.mocked(usePathname).mockReturnValue('/')
-    rerender(tree('en'))
-    expect(text('state')).toBe('en false')
-    expect(document.documentElement.lang).toBe('en')
-  })
-
-  it('/writer 不算写作页', () => {
-    vi.mocked(usePathname).mockReturnValue('/writer')
-    render(tree('en'))
-
-    expect(text('state')).toBe('en false')
-  })
+      click('zh')
+      expect(text('state')).toBe('zh')
+      expect(document.documentElement.lang).toBe('zh-CN')
+      expect(document.cookie).toContain('blog_lang=zh')
+    },
+  )
 
   it('从后退缓存恢复时按当时的 Cookie 换语言', () => {
     render(tree('zh'))
@@ -144,10 +138,10 @@ describe('语言上下文', () => {
     document.cookie = 'blog_lang=en; Path=/'
 
     pageshow(false)
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
 
     pageshow(true)
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
     expect(document.documentElement.lang).toBe('en')
     document.cookie = 'other=; Path=/; Max-Age=0'
   })
@@ -157,13 +151,13 @@ describe('语言上下文', () => {
     if (value) document.cookie = `blog_lang=${value}; Path=/`
     pageshow(true)
 
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
   })
 
   it('没有 Provider 时是中文', () => {
     render(<Probe />)
 
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
     expect(text('text')).toBe('最新文章')
     click('en')
     expect(text('text')).toBe('最新文章')
@@ -231,7 +225,7 @@ describe('账号语言', () => {
     follow(account)
 
     expect(record()).toBeUndefined()
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
   })
 
   it.each([
@@ -258,7 +252,7 @@ describe('账号语言', () => {
     follow(account)
 
     expect(set).not.toHaveBeenCalled()
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -268,7 +262,7 @@ describe('账号语言', () => {
     follow(SIGNED_OUT)
 
     expect(set).not.toHaveBeenCalled()
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
   })
 
   it('点过的语言记到账号 / 已登录时点：先记 .unsaved，再通知保存', () => {
@@ -281,7 +275,7 @@ describe('账号语言', () => {
 
     act(() => i18n.saved('en', numberOf(0)))
     expect(recorded()).toBe('en.account')
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
   })
 
   it('点过的语言记到账号 / 没登录不通知保存', () => {
@@ -329,7 +323,7 @@ describe('账号语言', () => {
       expect(save).not.toHaveBeenCalled()
 
       follow(account)
-      expect(text('state')).toBe('en false')
+      expect(text('state')).toBe('en')
       expect(recorded()).toBe('en.unsaved')
       expect(asked()).toEqual([['en', 'en.unsaved']])
 
@@ -344,7 +338,7 @@ describe('账号语言', () => {
     click('en')
     follow(signedIn('zh'))
 
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
     expect(recorded()).toBe('en.unsaved')
     expect(save).toHaveBeenCalledTimes(1)
   })
@@ -359,22 +353,13 @@ describe('账号语言', () => {
     expect(recorded()).toBe('en.unsaved')
   })
 
-  it('写作页照样记录，显示中文', () => {
+  it('写作页面的界面语言 / 写作页换成账号语言并记录', () => {
     vi.mocked(usePathname).mockReturnValue('/write')
-    const { rerender } = mount('zh')
+    mount('zh')
     follow(signedIn('en'))
 
     expect(recorded()).toBe('en.account')
-    expect(text('state')).toBe('zh true')
-
-    vi.mocked(usePathname).mockReturnValue('/')
-    rerender(
-      <LanguageProvider initialLang="zh">
-        <Probe />
-        <Spy />
-      </LanguageProvider>,
-    )
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
   })
 
   it.each(['en.account', 'en.unsaved'])('从后退缓存回来 / 先按当时的记录 %s', (cookie) => {
@@ -382,7 +367,7 @@ describe('账号语言', () => {
     document.cookie = `blog_lang=${cookie}; Path=/`
     pageshow(true)
 
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
   })
 
   it('从后退缓存回来 / 本页点过的不再盖过新答复', () => {
@@ -393,19 +378,19 @@ describe('账号语言', () => {
     follow(SIGNED_OUT)
 
     expect(record()).toBeUndefined()
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
   })
 
   it('账号语言的应用 / 没存进账号的和账号相同时改记 .account，之后跟着账号变', () => {
     mount('en', 'en.unsaved')
     follow(signedIn('en'))
     expect(recorded()).toBe('en.account')
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
 
     pageshow(true)
     follow(signedIn('zh'))
     expect(recorded()).toBe('zh.account')
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -437,7 +422,7 @@ describe('账号语言', () => {
     pageshow(true)
     follow(SIGNED_OUT)
 
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
   })
 
   it('从后退缓存回来 / 答复前点的按没问到算，问到后补存', () => {
@@ -467,7 +452,7 @@ describe('账号语言', () => {
     pageshow(true)
     follow(SIGNED_OUT)
 
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
   })
 
   it('浏览器禁用 Cookie / 账号语言在退出登录后仍换回浏览器语言', () => {
@@ -477,14 +462,14 @@ describe('账号语言', () => {
     pageshow(true)
     follow(SIGNED_OUT)
 
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
   })
 
   it('界面语言的决定 / 没有记录、没登录时不改服务器选的语言', () => {
     mount('en')
     follow(SIGNED_OUT)
 
-    expect(text('state')).toBe('en false')
+    expect(text('state')).toBe('en')
   })
 
   it('从后退缓存回来 / 打开时就是账号语言，记录在别处删掉后换回浏览器语言', () => {
@@ -493,7 +478,7 @@ describe('账号语言', () => {
     pageshow(true)
     follow(SIGNED_OUT)
 
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
   })
 
   it.each([
@@ -508,7 +493,7 @@ describe('账号语言', () => {
     pageshow(true)
     follow(SIGNED_OUT)
 
-    expect(text('state')).toBe('zh false')
+    expect(text('state')).toBe('zh')
   })
 
   it('换语言后 follow 等函数不变，可以放进副作用的依赖', () => {

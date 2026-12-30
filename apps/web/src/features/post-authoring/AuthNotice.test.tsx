@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import AuthNotice from './AuthNotice'
+import { renderIn } from './testLang'
 
 const AUTH = 'https://curryxu.com'
 
@@ -58,5 +59,26 @@ describe('身份无法确认时可重试', () => {
     expect(screen.queryByRole('link')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(onRetry).toHaveBeenCalledOnce()
+  })
+})
+
+describe('写作页面的英文界面', () => {
+  const english = (
+    kind: Parameters<typeof show>[0] | 'still_unauthenticated' | 'auth_unavailable',
+  ) => renderIn('en', <AuthNotice failure={{ kind }} authUrl={AUTH} onRetry={vi.fn()} />)
+
+  it.each([
+    ['login_required', 'Sign-in requiredSign in'],
+    [
+      'mfa_required',
+      'Two-step verification requiredWriting requires signing in with two-step verification. If you just turned it on, sign in again.Sign in with two-step verification',
+    ],
+    ['not_author', 'This account can’t write postsBack to the blog home'],
+    ['still_unauthenticated', 'Couldn’t confirm your sign-inTry again'],
+    ['auth_unavailable', 'Can’t verify who you are right nowTry again'],
+  ] as const)('写作页面的英文界面 / 没有权限：%s', (kind, text) => {
+    const { container } = english(kind)
+
+    expect(container.textContent).toBe(text)
   })
 })

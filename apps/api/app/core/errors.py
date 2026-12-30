@@ -74,9 +74,14 @@ class TooManyRequestsError(DomainError):
     status_code = 429
 
     def __init__(
-        self, message: str, retry_after_seconds: int, *, headers: dict[str, str] | None = None
+        self,
+        message: str,
+        retry_after_seconds: int,
+        *,
+        headers: dict[str, str] | None = None,
+        extra: dict[str, object] | None = None,
     ) -> None:
-        extra: dict[str, object] = {"retryAfterSeconds": retry_after_seconds}
+        extra = {**(extra or {}), "retryAfterSeconds": retry_after_seconds}
         headers = {**(headers or {}), "Retry-After": str(retry_after_seconds)}
         super().__init__(message, extra=extra, headers=headers)
 

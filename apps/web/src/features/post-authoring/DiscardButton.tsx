@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import ConfirmDialog from './ConfirmDialog'
 import { dropConfirm } from './confirmText'
+import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
 type Props = {
@@ -14,6 +15,7 @@ type Props = {
 /** Throws away unsaved content of this device, once the author has said so. */
 export default function DiscardButton({ title, children, describedBy, onDiscard }: Props) {
   const [open, setOpen] = useState(false)
+  const t = useWriteText()
   return (
     <>
       <button
@@ -25,7 +27,8 @@ export default function DiscardButton({ title, children, describedBy, onDiscard 
         {children}
       </button>
       <ConfirmDialog
-        {...dropConfirm(title)}
+        {...dropConfirm(title, t)}
+        authored={title.trim()}
         open={open}
         busy={false}
         tone="danger"

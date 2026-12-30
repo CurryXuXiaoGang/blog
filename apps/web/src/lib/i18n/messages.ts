@@ -46,6 +46,9 @@ export const zh = {
   notFound: '页面不存在',
   backHome: '回到博客首页',
   homeTitle: '博客 · curryxu',
+  writeTitle: '写作',
+  editTitle: '编辑文章',
+  imagesTitle: '图片',
 }
 
 export type MessageKey = keyof typeof zh
@@ -95,6 +98,9 @@ export const en: Record<MessageKey, string> = {
   notFound: 'Page not found',
   backHome: 'Back to the blog home',
   homeTitle: 'Blog · curryxu',
+  writeTitle: 'Write',
+  editTitle: 'Edit post',
+  imagesTitle: 'Images',
 }
 
 const tables = { zh, en }

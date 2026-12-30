@@ -291,39 +291,44 @@ describe('上传图片', () => {
   })
 
   it.each([
-    [429, undefined, { detail: '今天已传满 50 张，明天 00:00 后恢复' }],
+    [429, 'daily_limit', { detail: '今天已传满', params: { limit: 50 } }, 'daily_limit'],
     [
       409,
       'storage_full',
-      { detail: '图片已用 1.99 GB（上限 2 GB）。删掉不用的图片，30 天后腾出空间' },
+      { detail: '图片已用', params: { usedBytes: 2136746230 } },
+      'storage_full',
     ],
-    [409, 'id_in_use', { detail: '该编号已被使用' }],
-    [413, undefined, { detail: '提交的内容过大' }],
-  ])('%i %s：带出接口的中文原因', async (status, code, extra) => {
+    [409, 'id_in_use', { detail: '该编号已被使用' }, 'id_in_use'],
+    [410, 'media_gone', { detail: '这张图片已经找不回' }, 'media_gone'],
+    [413, undefined, { detail: '提交的内容过大' }, 'too_large'],
+    // an API from before the codes: still refused, and worded as the general line
+    [429, undefined, { detail: '今天已传满' }, ''],
+  ])('服务器原因用界面语言 / 上传 %i %s：带出代号与数字', async (status, code, extra, expected) => {
     answer([() => problem(status, code, extra)])
 
     // 当天张数用完时后面的也传不了
     const stops = status === 429 ? { stops: true } : {}
-    await expect(api.uploadImage(ID, blob)).resolves.toEqual(
-      failed({ kind: 'refused', message: extra.detail, ...stops }),
+    const params = 'params' in extra ? { params: extra.params } : {}
+    await expect(api.uploadImage(ID, blob)).resolves.toStrictEqual(
+      failed({ kind: 'refused', code: expected, ...params, ...stops }),
     )
   })
 
-  it('校验错误带出那一条的原因', async () => {
+  it('服务器原因用界面语言 / 校验错误带出那一条的代号', async () => {
     const errors = [{ field: 'file', code: 'corrupt', message: '图片已损坏' }]
     answer([() => problem(400, 'validation_failed', { detail: '提交的内容不符合要求', errors })])
 
     await expect(api.uploadImage(ID, blob)).resolves.toEqual(
-      failed({ kind: 'refused', message: '图片已损坏' }),
+      failed({ kind: 'refused', code: 'corrupt' }),
     )
   })
 
-  it('存储不可用带出接口的中文原因', async () => {
+  it('服务器原因用界面语言 / 存储不可用带出代号', async () => {
     const detail = '图片存储暂时不可用'
     answer([() => problem(503, 'storage_unavailable', { detail })])
 
     await expect(api.uploadImage(ID, blob)).resolves.toEqual(
-      failed({ kind: 'refused', message: detail }),
+      failed({ kind: 'refused', code: 'storage_unavailable' }),
     )
   })
 
@@ -380,7 +385,7 @@ describe('上传图片', () => {
     answer([() => problem(410, 'media_gone', { detail: '这张图片已经找不回' })])
 
     await expect(api.restoreImage(ID)).resolves.toEqual(
-      failed({ kind: 'refused', message: '这张图片已经找不回' }),
+      failed({ kind: 'refused', code: 'media_gone' }),
     )
   })
 })

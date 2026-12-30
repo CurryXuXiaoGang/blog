@@ -23,6 +23,7 @@ import DiscardButton from './DiscardButton'
 import Field from './Field'
 import ImagePanel from './ImagePanel'
 import { installLeaveGuard } from './leaveGuard'
+import { fieldProblem } from './reasons'
 import PreviewPane from './PreviewPane'
 import {
   actionErrors,
@@ -33,10 +34,11 @@ import {
   type SaveController,
   type SaveState,
 } from './saveController'
-import SaveStatus, { BLANK_SAVE, Notice, SaveFailure } from './SaveStatus'
+import SaveStatus, { Notice, SaveFailure } from './SaveStatus'
 import StatusBadge from './StatusBadge'
 import { focusHeading, useHeading, type Heading } from './useHeading'
 import { useWide } from './useWide'
+import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
 type View =
@@ -86,8 +88,15 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   const [attempt, setAttempt] = useState(0)
   const [backupFailed, setBackupFailed] = useState(false)
   const [headingRef, heading] = useHeading()
+  const t = useWriteText()
   /** Whether images are still on their way, or failed and are waiting for the author. */
   const pendingUploadsRef = useRef(() => false)
+  // Through a ref: the guard is installed with the controller, which a new language must not remake.
+  const leaveQuestionRef = useRef('')
+  const leaveQuestion = t('leaveQuestion')
+  useEffect(() => {
+    leaveQuestionRef.current = leaveQuestion
+  }, [leaveQuestion])
 
   useEffect(() => {
     let current = true
@@ -141,6 +150,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       })
       const removeGuard = installLeaveGuard(
         () => opened.state.dirty || (!left && pendingUploadsRef.current()),
+        () => leaveQuestionRef.current,
       )
       close = () => {
         removeGuard()
@@ -268,11 +278,11 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     <div className={styles.write}>
       <div className={styles.head}>
         <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
-          编辑文章
+          {t('editPost')}
         </h1>
       </div>
       <div role="status">
-        {view.kind === 'loading' && slow && <p className={styles.text}>正在读取</p>}
+        {view.kind === 'loading' && slow && <p className={styles.text}>{t('loading')}</p>}
         {view.kind === 'failed' && (
           <LoadFailure failure={view.failure} authUrl={authUrl} onRetry={reload} />
         )}
@@ -284,6 +294,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
 type LoadFailureProps = { failure: AdminFailure; authUrl: string; onRetry(): void }
 
 function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
+  const t = useWriteText()
   if (isIdentityFailure(failure)) {
     return <AuthNotice failure={failure} authUrl={authUrl} onRetry={onRetry} />
   }
@@ -291,14 +302,14 @@ function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
   const missing = failure.kind === 'not_found' || failure.kind === 'validation'
   return (
     <div className={`${styles.card} ${styles.notice}`}>
-      <p className={styles.text}>{missing ? '文章不存在' : '文章读不出来'}</p>
+      <p className={styles.text}>{t(missing ? 'postMissing' : 'postFailed')}</p>
       {missing ? (
         <a className={styles.textLink} href="/write">
-          回到文章列表
+          {t('backToList')}
         </a>
       ) : (
         <button type="button" className={styles.button} onClick={onRetry}>
-          重试
+          {t('retry')}
         </button>
       )}
     </div>
@@ -308,18 +319,18 @@ function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
 /** Asks what to do with unsaved content from before, once for each that is stored. */
 function BackupPrompt({ title, changedAt, restore, discard }: Omit<FoundBackup, 'key'>) {
   const textId = useId()
+  const t = useWriteText()
   return (
     <div className={styles.tip}>
       <p id={textId} role="alert" className={styles.text}>
-        这台设备上有没保存的内容，最后改动于 {formatDateTime(changedAt)}
-        。恢复后可以接着写，丢弃后找不回来。
+        {t('backupFound', { time: formatDateTime(changedAt) })}
       </p>
       <div className={styles.choices}>
         <button type="button" className={styles.button} aria-describedby={textId} onClick={restore}>
-          恢复
+          {t('restore')}
         </button>
         <DiscardButton title={title} describedBy={textId} onDiscard={discard}>
-          丢弃
+          {t('discard')}
         </DiscardButton>
       </div>
     </div>
@@ -349,6 +360,7 @@ function EditForm(props: FormProps) {
   /** A confirmation about what readers get is open: the body stays as it is meanwhile. */
   const [confirming, setConfirming] = useState(false)
   const wide = useWide()
+  const t = useWriteText()
   /** The author has to choose about unsaved content first. */
   const asking = found.length > 0
   const published = post?.status === 'published'
@@ -381,9 +393,16 @@ function EditForm(props: FormProps) {
     giveBack()
   }
 
+  const errorOf = (name: keyof PostFields) => {
+    const error = errors.find(({ field }) => field === name)
+    if (!error) return undefined
+    const { key, values } = fieldProblem(error)
+    return t(key, values)
+  }
+
   const input = (name: keyof PostFields) => ({
     value: fields[name],
-    error: errors.find(({ field }) => field === name)?.message,
+    error: errorOf(name),
     readOnly: asking || state.deleting,
     // The controller's fields, not those of this render: two events can come before the next one.
     onEdit: (value: string) => controller.edit({ ...controller.state.fields, [name]: value }),
@@ -399,7 +418,7 @@ function EditForm(props: FormProps) {
         {/* First in both views, so that it stays where it is. */}
         <div className={`${styles.choices} ${styles.tabs}`}>
           <button type="button" className={styles.button} aria-pressed={!previewing} onClick={edit}>
-            编辑
+            {t('edit')}
           </button>
           <button
             type="button"
@@ -408,7 +427,7 @@ function EditForm(props: FormProps) {
             disabled={!canPreview}
             onClick={preview}
           >
-            预览
+            {t('preview')}
           </button>
         </div>
         {/* In the preview, the title of the article is the only h1. */}
@@ -416,7 +435,7 @@ function EditForm(props: FormProps) {
           <div className={styles.head}>
             <div className={styles.titleLine}>
               <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
-                {published ? '修改已发布的文章' : '编辑文章'}
+                {t(published ? 'editPublished' : 'editPost')}
               </h1>
               {post?.status === 'unpublished' && <StatusBadge status={post.status} />}
             </div>
@@ -453,14 +472,14 @@ function EditForm(props: FormProps) {
           )}
           {gone && blank && refusedBlank && (
             <div className={styles.recreating}>
-              <Notice>{BLANK_SAVE}</Notice>
+              <Notice>{t('writeBeforeSaving')}</Notice>
             </div>
           )}
           {gone && failure && !isDeleted(failure) && (
             <div className={styles.recreating}>
               <SaveFailure
                 failure={failure}
-                button="另存为新草稿"
+                button={t('saveAsNew')}
                 authUrl={authUrl}
                 onRetry={() => {
                   heading.focus()
@@ -485,28 +504,26 @@ function EditForm(props: FormProps) {
           )}
           {published && (dirty || post.hasUnpublishedChanges) && (
             <div className={styles.tip}>
-              <p className={styles.text}>
-                读者现在看到的还是旧内容。点“更新”后才会换成这里的内容。
-              </p>
+              <p className={styles.text}>{t('oldContentShown')}</p>
             </div>
           )}
           <div className={styles.edit}>
             <div className={styles.fields}>
-              <Field label="标题" kind="title" limit={120} {...input('title')} />
-              <Field label="摘要" kind="summary" limit={300} {...input('summary')} />
+              <Field label={t('fieldTitle')} kind="title" limit={120} {...input('title')} />
+              <Field label={t('fieldSummary')} kind="summary" limit={300} {...input('summary')} />
               <Field
-                label="地址"
+                label={t('fieldSlug')}
                 kind="slug"
                 limit={200}
                 hint={
                   moving
-                    ? `现在的地址是 /posts/${post.publicSlug}/。点“更新”后换成新地址，旧地址自动跳过来。`
-                    : `blog.curryxu.com/posts/${slug || '你填的地址'}/ · 只用小写字母、数字和连字符`
+                    ? t('addressMoves', { slug: post.publicSlug! })
+                    : t('addressHint', { slug: slug || t('yourAddress') })
                 }
                 {...input('slug')}
               />
               <Field
-                label="正文（Markdown）"
+                label={t('bodyLabel')}
                 kind="body"
                 limit={100_000}
                 inputRef={bodyRef}
@@ -543,7 +560,7 @@ function EditForm(props: FormProps) {
                 disabled={!canPreview}
                 onClick={preview}
               >
-                预览
+                {t('preview')}
               </button>
             </Actions>
           </div>

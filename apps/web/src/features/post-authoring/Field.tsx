@@ -8,7 +8,9 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
+import { CONTENT_LANG } from '@/lib/i18n/lang'
 import { cleanBody, cleanLine } from './cleanText'
+import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
 type Input = HTMLInputElement | HTMLTextAreaElement
@@ -35,12 +37,14 @@ type Props = {
 export default function Field(props: Props) {
   const { label, value, kind, limit, hint, readOnly, inputRef, tools, onEdit, onComposing } = props
   const id = useId()
+  const t = useWriteText()
   const composing = useRef(false)
   const clean = kind === 'body' ? cleanBody : cleanLine
 
   // Code points, as the API counts: an emoji is one.
   const length = [...value].length
-  const error = length > limit ? `现在有 ${length} 个字符，最多 ${limit} 个` : props.error
+  const tooLong = kind === 'body' ? 'overBodyLimit' : 'overLimit'
+  const error = length > limit ? t(tooLong, { n: length, m: limit }) : props.error
 
   function take(input: Input) {
     const typed = input.value
@@ -83,6 +87,7 @@ export default function Field(props: Props) {
     id,
     value,
     readOnly,
+    lang: CONTENT_LANG,
     'aria-invalid': error ? true : undefined,
     'aria-describedby':
       [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ') || undefined,

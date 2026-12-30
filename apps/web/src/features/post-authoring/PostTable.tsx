@@ -5,11 +5,13 @@ import { Pagination } from '@/features/post-listing'
 import { createAdminApi, type AdminApi, type AdminResult } from '@/lib/admin-api'
 import type { AdminPostPage, AdminPostSummary } from '@/lib/api-client'
 import { formatDate, formatDateTime } from '@/lib/dates'
+import { CONTENT_LANG } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { discardBackup, listBackups, type StoredBackup } from './backup'
 import DiscardButton from './DiscardButton'
 import StatusBadge from './StatusBadge'
 import { useHeading } from './useHeading'
+import { useWriteText, type Translate } from './useWriteText'
 import styles from './write.module.css'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
@@ -28,31 +30,41 @@ async function readList(api: AdminApi): Promise<Listing> {
   return { page, result }
 }
 
-function when({ status, savedAt, publishedAt }: AdminPostSummary): string {
-  if (status === 'draft') return `上次保存 ${formatDateTime(savedAt)}`
-  if (status === 'unpublished') return '读者看不到'
-  return `发布于 ${formatDate(publishedAt!)}`
+function when({ status, savedAt, publishedAt }: AdminPostSummary, t: Translate): string {
+  if (status === 'draft') return t('lastSaved', { time: formatDateTime(savedAt) })
+  if (status === 'unpublished') return t('hidden')
+  return t('publishedOn', { date: formatDate(publishedAt!) })
+}
+
+/** A post's title in the author's words, or the interface's word for having none. */
+function RowTitle({ id, title }: { id: string; title: string }) {
+  const t = useWriteText()
+  const written = title.trim() !== ''
+  return (
+    <p id={id} className={styles.rowTitle} lang={written ? CONTENT_LANG : undefined}>
+      {written ? title : t('untitled')}
+    </p>
+  )
 }
 
 function Row({ post }: { post: AdminPostSummary }) {
+  const t = useWriteText()
   const titleId = `post-${post.id}`
   return (
     <li className={styles.row}>
       <div className={styles.rowText}>
-        <p id={titleId} className={styles.rowTitle}>
-          {post.title.trim() ? post.title : '无标题'}
-        </p>
+        <RowTitle id={titleId} title={post.title} />
         <p className={styles.meta}>
           <StatusBadge status={post.status} />
           {post.status === 'published' && post.hasUnpublishedChanges && (
-            <span className={`${styles.badge} ${styles.changed}`}>有未发布的修改</span>
+            <span className={`${styles.badge} ${styles.changed}`}>{t('hasChanges')}</span>
           )}
-          <span>{when(post)}</span>
+          <span>{when(post, t)}</span>
         </p>
       </div>
       {/* A plain link: leaving the writing pages reloads the document (design D7). */}
       <a className={styles.button} href={`/write/edit?id=${post.id}`} aria-describedby={titleId}>
-        {post.status === 'draft' ? '继续写' : '编辑'}
+        {t(post.status === 'draft' ? 'keepWriting' : 'edit')}
       </a>
     </li>
   )
@@ -66,10 +78,11 @@ function BackupList({
   backups: StoredBackup[]
   onDiscard(backup: StoredBackup): void
 }) {
+  const t = useWriteText()
   return (
     <section className={`${styles.card} ${styles.backups}`} aria-labelledby="backups">
       <h2 id="backups" className={styles.subtitle}>
-        这台设备上没保存的内容
+        {t('unsavedHere')}
       </h2>
       <ul className={styles.list}>
         {backups.map((backup) => {
@@ -79,10 +92,10 @@ function BackupList({
           return (
             <li key={titleId} className={styles.row}>
               <div className={styles.rowText}>
-                <p id={titleId} className={styles.rowTitle}>
-                  {data.title.trim() ? data.title : '无标题'}
+                <RowTitle id={titleId} title={data.title} />
+                <p className={styles.meta}>
+                  {t('lastChanged', { time: formatDateTime(data.changedAt) })}
                 </p>
-                <p className={styles.meta}>最后改动 {formatDateTime(data.changedAt)}</p>
               </div>
               <div className={styles.choices}>
                 <a
@@ -90,14 +103,14 @@ function BackupList({
                   href={`/write/edit?id=${id}${isNew}&copy=${copy}`}
                   aria-describedby={titleId}
                 >
-                  继续写
+                  {t('keepWriting')}
                 </a>
                 <DiscardButton
                   title={data.title}
                   describedBy={titleId}
                   onDiscard={() => onDiscard(backup)}
                 >
-                  丢弃
+                  {t('discard')}
                 </DiscardButton>
               </div>
             </li>
@@ -116,6 +129,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
   const [slow, setSlow] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [headingRef, heading] = useHeading()
+  const t = useWriteText()
 
   useEffect(() => {
     let current = true
@@ -169,34 +183,34 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
     <div className={styles.write}>
       <div className={styles.head}>
         <h1 ref={headingRef} tabIndex={-1} className={styles.title}>
-          写作
+          {t('write')}
         </h1>
         {result && !(failure && isIdentityFailure(failure)) && (
           <div className={styles.choices}>
             <a className={styles.button} href="/write/images">
-              图片
+              {t('images')}
             </a>
             <a className={styles.primary} href="/write/edit">
-              写新文章
+              {t('newPost')}
             </a>
           </div>
         )}
       </div>
       {data && backups.length > 0 && <BackupList backups={backups} onDiscard={discard} />}
       <div role="status">
-        {!listing && slow && <p className={styles.text}>正在读取</p>}
+        {!listing && slow && <p className={styles.text}>{t('loading')}</p>}
         {failure && <AuthNotice failure={failure} authUrl={authUrl} onRetry={retry} />}
         {failure && !isIdentityFailure(failure) && (
           <div className={`${styles.card} ${styles.notice}`}>
-            <p className={styles.text}>文章列表读不出来</p>
+            <p className={styles.text}>{t('listFailed')}</p>
             <button type="button" className={styles.button} onClick={retry}>
-              重试
+              {t('retry')}
             </button>
           </div>
         )}
         {data?.total === 0 && (
           <div className={`${styles.card} ${styles.notice}`}>
-            <p className={styles.text}>还没有文章</p>
+            <p className={styles.text}>{t('noPosts')}</p>
           </div>
         )}
       </div>

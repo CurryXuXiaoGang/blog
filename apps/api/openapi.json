@@ -789,6 +789,21 @@
             ],
             "title": "Message"
           },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Params"
+          },
           "retryAfterSeconds": {
             "anyOf": [
               {
