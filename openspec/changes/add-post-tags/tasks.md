@@ -6,7 +6,7 @@
 - [ ] 1.3 提供用过的标签接口并重新生成接口客户端（Req: 用过的标签只给作者；Verify: 集成测试、`make api-contract`）
 
 ## 2. 编辑页
-- [ ] 2.1 让标签进入自动保存、冲突、放弃与本机备份（Req: 标签随发布生效、未保存内容的本机备份、编辑页的新建与载入、正在编辑的草稿已被删除；Verify: saveController、backup、ConflictPanel 测试）
+- [x] 2.1 让标签进入自动保存、冲突、放弃与本机备份（Req: 标签随发布生效、未保存内容的本机备份、编辑页的新建与载入、正在编辑的草稿已被删除；Verify: saveController、backup、ConflictPanel 测试）
 - [ ] 2.2 做标签输入，含输入法、点选、读屏与中英文字（Req: 编辑标签；Verify: 组件测试）
 
 ## 3. 读者看标签
