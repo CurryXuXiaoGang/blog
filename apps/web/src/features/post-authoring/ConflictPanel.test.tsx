@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import type { AdminPost } from '@/lib/api-client'
+import type { AdminPost } from '@/lib/admin-api'
 import ConflictPanel from './ConflictPanel'
 import { renderIn } from './testLang'
 
@@ -9,6 +9,7 @@ const mine = {
   summary: '本机摘要',
   slug: 'my-post',
   bodyMarkdown: '乙\n\n第二段',
+  tags: [] as string[],
 }
 
 const theirs: AdminPost = {
@@ -124,5 +125,45 @@ describe('写作页面的英文界面', () => {
     expect(mySummary).not.toHaveAttribute('lang')
     for (const text of screen.getAllByRole('textbox')) expect(text).toHaveAttribute('lang', 'zh-CN')
     expect(screen.getByRole('button', { name: 'Use the other version' })).toBeInTheDocument()
+  })
+})
+
+describe('两台设备改标签', () => {
+  const same = { ...mine, summary: '别处摘要', bodyMarkdown: '甲' }
+  const texts = () => screen.getAllByRole('definition').map((text) => text.textContent)
+  const names = () => screen.queryAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+  const panel = (mineTags: string[], theirTags?: string[]) => (
+    <ConflictPanel
+      mine={{ ...same, tags: mineTags }}
+      theirs={theirTags ? { ...theirs, tags: theirTags } : theirs}
+      onMine={vi.fn()}
+      onTheirs={vi.fn()}
+    />
+  )
+
+  it('两台设备改标签 / 列出两组标签，用「、」连接', () => {
+    render(panel(['乙', '丙'], ['甲', 'FastAPI']))
+
+    expect(names()).toEqual(['标签'])
+    expect(texts()).toEqual(['甲、FastAPI', '乙、丙'])
+  })
+
+  it('两台设备改标签 / 空的一边写「（空）」', () => {
+    render(panel(['乙']))
+
+    expect(texts()).toEqual(['（空）', '乙'])
+  })
+
+  it('两台设备改标签 / 英文界面用逗号连接', () => {
+    renderIn('en', panel(['乙', '丙'], []))
+
+    expect(names()).toEqual(['Tags'])
+    expect(texts()).toEqual(['(empty)', '乙, 丙'])
+  })
+
+  it('两台设备改标签 / 回应没有 tags 与没有标签相同，不列出', () => {
+    render(panel([]))
+
+    expect(names()).toEqual([])
   })
 })

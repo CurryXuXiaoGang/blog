@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AdminApi, AdminFailure, PostFields } from '@/lib/admin-api'
-import type { AdminPost } from '@/lib/api-client'
-import { createSaveController, type SaveController } from './saveController'
+import type { AdminApi, AdminFailure, AdminPost, PostFields } from '@/lib/admin-api'
+import { actionErrors, createSaveController, type SaveController } from './saveController'
 
 const ID = '00000000-0000-4000-8000-000000000001'
 const NEXT_ID = '00000000-0000-4000-8000-000000000002'
-const BLANK: PostFields = { title: '', summary: '', slug: '', bodyMarkdown: '' }
+const BLANK: PostFields = { title: '', summary: '', slug: '', bodyMarkdown: '', tags: [] }
 
 const create = vi.fn<AdminApi['create']>()
 const save = vi.fn<AdminApi['save']>()
@@ -51,10 +50,21 @@ const conflict = (version: number) =>
   failed({ kind: 'conflict', version, savedAt: '2026-12-27T13:30:00Z', status: 'draft' })
 
 /** Unless a test says otherwise, the server still holds what the page was opened with. */
-function start(from: AdminPost | null) {
+function start(from: AdminPost | null, raw = false) {
   get.mockResolvedValue(from ? { ok: true, data: from } : failed({ kind: 'not_found' }))
   controller = createSaveController({
-    api: { create, save, get, publish, unpublish, discard, remove },
+    api: {
+      // Untagged posts leave `tags` out of the request; put back, so that the answers hold it.
+      create: raw ? create : (id, fields) => create(id, { ...fields, tags: fields.tags ?? [] }),
+      save: raw
+        ? save
+        : (id, version, fields) => save(id, version, { ...fields, tags: fields.tags ?? [] }),
+      get,
+      publish,
+      unpublish,
+      discard,
+      remove,
+    },
     id: ID,
     post: from,
     newId,
@@ -78,10 +88,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
   newId.mockReturnValue(NEXT_ID)
-  create.mockImplementation(async (_, fields) => created(fields))
+  create.mockImplementation(async (_, fields) => created({ tags: [], ...fields }))
   save.mockImplementation(async (_, version, fields) => ({
     ok: true,
-    data: post(version + 1, fields),
+    data: post(version + 1, { tags: [], ...fields }),
   }))
 })
 
@@ -2639,5 +2649,198 @@ describe('正在编辑的草稿已被删除', () => {
     expect(controller.state.dirty).toBe(false)
     expect(save).toHaveBeenCalledTimes(1)
     expect(create).not.toHaveBeenCalled()
+  })
+})
+
+describe('标签随发布生效', () => {
+  const tagged = (body: string, ...tags: string[]): PostFields => ({ ...written(body), tags })
+
+  /** Behaves as the API does: omitted tags stay, and the same content again succeeds. */
+  function serve(from: AdminPost) {
+    let held = from
+    start(from, true)
+    get.mockImplementation(async () => ({ ok: true, data: held }))
+    const write: AdminApi['save'] = async (_, version, fields) => {
+      const differs = Object.entries(fields).some(
+        ([name, value]) => JSON.stringify(held[name as keyof AdminPost]) !== JSON.stringify(value),
+      )
+      if (differs) {
+        if (version !== held.version) return conflict(held.version)
+        held = { ...held, ...fields, version: version + 1 }
+      }
+      return { ok: true, data: held }
+    }
+    save.mockImplementation(write)
+    return {
+      write,
+      elsewhere(fields: PostFields) {
+        held = { ...held, ...fields, version: held.version + 1 }
+      },
+      tags: () => held.tags,
+    }
+  }
+
+  const sent = () => save.mock.calls.map(([, , fields]) => fields)
+
+  it('标签随发布生效 / 只改标签即未保存，保存时带上标签', async () => {
+    serve(post(1, tagged('文', '旧')))
+    controller.edit(tagged('文', '新'))
+    expect(controller.state).toMatchObject({ phase: 'unsaved', dirty: true })
+    await pass(3000)
+
+    expect(sent()).toEqual([tagged('文', '新')])
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('标签随发布生效 / 比较标签内容而不是数组本身', async () => {
+    serve(post(1, tagged('文', '甲')))
+    controller.edit(tagged('文', '甲'))
+    await pass(60_000)
+
+    expect(controller.state.dirty).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('标签随发布生效 / 没改过标签的保存不带 tags', async () => {
+    const server = serve(post(1, tagged('文', '甲')))
+    controller.edit(tagged('改过', '甲'))
+    await pass(3000)
+
+    expect(Object.keys(sent()[0]!)).not.toContain('tags')
+    expect(server.tags()).toEqual(['甲'])
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('编辑页的新建与载入 / 只有标签的新文章会创建', async () => {
+    start(null, true)
+    controller.edit(tagged('', '甲'))
+    await pass(3000)
+
+    expect(create.mock.calls).toEqual([[ID, tagged('', '甲')]])
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('编辑页的新建与载入 / 没有标签的新建不带 tags', async () => {
+    start(null, true)
+    create.mockImplementation(async (_, fields) => created({ ...written(''), ...fields }))
+    controller.edit(written('文'))
+    await pass(3000)
+
+    expect(Object.keys(create.mock.calls[0]![1])).not.toContain('tags')
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('标签随发布生效 / 旧接口的回应没有 tags，不算冲突，也不一直未保存', async () => {
+    const old = post(1, written('旧'))
+    delete old.tags
+    serve(old)
+    controller.edit(written('新'))
+    await pass(3000)
+
+    expect(Object.keys(sent()[0]!)).not.toContain('tags')
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    expect(controller.state.conflict).toBeUndefined()
+    const published = { ...post(3, written('新'), { status: 'published' }) }
+    delete published.tags
+    publish.mockResolvedValue({ ok: true, data: published })
+    const result = await controller.act('publish', controller.state)
+
+    expect(result.ok).toBe(true)
+    expect(controller.state).toMatchObject({ dirty: false, shown: 'published' })
+  })
+
+  it('标签随发布生效 / 旧接口拒收 tags 时内容还在，之后仍带着标签发', async () => {
+    serve(post(1, written('文')))
+    save.mockResolvedValue(
+      failed({
+        kind: 'validation',
+        errors: [{ field: 'tags', code: 'invalid', message: '不认识' }],
+      }),
+    )
+    controller.edit(tagged('文', '甲'))
+    await pass(3000)
+
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      fields: tagged('文', '甲'),
+    })
+    expect(save).toHaveBeenCalledTimes(1)
+    await controller.flush()
+    expect(sent()[1]).toEqual(tagged('文', '甲'))
+  })
+
+  it('两台设备改标签 / 别处先改了标签：出现冲突，服务器不变', async () => {
+    const server = serve(post(1, written('文')))
+    server.elsewhere(tagged('文', '甲'))
+    controller.edit(tagged('文', '乙'))
+    await pass(3000)
+
+    expect(controller.state.conflict?.theirs.tags).toEqual(['甲'])
+    expect(controller.state.fields.tags).toEqual(['乙'])
+    expect(server.tags()).toEqual(['甲'])
+  })
+
+  it('两台设备改标签 / 不带 tags 的保存回应出别处的标签：按冲突处理，不静默盖掉', async () => {
+    const server = serve(post(1, written('旧')))
+    server.elsewhere(tagged('新', '甲'))
+    controller.edit(written('新'))
+    await pass(3000)
+
+    expect(controller.state.conflict?.theirs.tags).toEqual(['甲'])
+    expect(controller.state.dirty).toBe(true)
+    controller.edit(written('新的'))
+    await pass(60_000)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(server.tags()).toEqual(['甲'])
+
+    // Chosen by the author, so what is here goes over it, tags included.
+    await controller.resolveMine()
+    expect(server.tags()).toEqual([])
+  })
+
+  it('两台设备改标签 / 带标签的保存没收到回音后改回原标签：仍带上标签', async () => {
+    const server = serve(post(1, written('文')))
+    save.mockResolvedValueOnce(failed({ kind: 'network' }))
+    controller.edit(tagged('文', '甲'))
+    await pass(3000)
+    controller.edit(written('文改'))
+    await pass(3000)
+
+    expect(sent()[1]).toEqual(written('文改'))
+    expect(server.tags()).toEqual([])
+  })
+
+  it('两台设备改标签 / 不带标签的保存没收到回音，之后仍不带 tags', async () => {
+    serve(post(1, written('文')))
+    save.mockResolvedValueOnce(failed({ kind: 'network' }))
+    controller.edit(written('文一'))
+    await pass(3000)
+    controller.edit(written('文二'))
+    await pass(3000)
+
+    expect(Object.keys(sent()[1]!)).not.toContain('tags')
+    expect(controller.state.phase).toBe('saved')
+  })
+
+  it('标签随发布生效 / 发布被拒的标签原因，改回同样的标签后仍算数', async () => {
+    serve(post(1, tagged('文', '甲'), { status: 'published' }))
+    const errors = [{ field: 'tags', code: 'too_long', message: '太长' }]
+    publish.mockResolvedValue(failed({ kind: 'validation', errors }))
+    await controller.act('publish', controller.state)
+    controller.edit(tagged('文', '乙'))
+    controller.edit(tagged('文', '甲'))
+
+    expect(actionErrors(controller.state)).toEqual(errors)
+  })
+
+  it('正在编辑的草稿已被删除 / 只有标签也能另存，带上标签', async () => {
+    serve(post(1, tagged('', '甲')))
+    save.mockResolvedValueOnce(failed({ kind: 'deleted' }))
+    controller.edit(tagged('', '乙'))
+    await pass(3000)
+    await controller.saveAsNew()
+
+    expect(create.mock.calls).toEqual([[NEXT_ID, tagged('', '乙')]])
   })
 })

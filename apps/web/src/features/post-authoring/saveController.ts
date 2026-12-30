@@ -2,15 +2,22 @@
  * Saves one post: when to, in which order and with which version (design D4, D5). It never changes
  * what the author typed; answers only bring the version and the status.
  */
-import type { AdminApi, AdminFailure, AdminResult, PostFields } from '@/lib/admin-api'
-import type { AdminPost, FieldError } from '@/lib/api-client'
+import type {
+  AdminApi,
+  AdminFailure,
+  AdminPost,
+  AdminResult,
+  PostFields,
+  PostInputFields,
+} from '@/lib/admin-api'
+import type { FieldError } from '@/lib/api-client'
 import { isIdentityFailure } from './AuthNotice'
 import type { Backup } from './backup'
 
 const IDLE_MS = 3000
 const LONGEST_WAIT_MS = 30_000
 
-export const BLANK: PostFields = { title: '', summary: '', slug: '', bodyMarkdown: '' }
+export const BLANK: PostFields = { title: '', summary: '', slug: '', bodyMarkdown: '', tags: [] }
 
 export type SaveState = {
   phase: 'unsaved' | 'saving' | 'saved' | 'failed'
@@ -60,7 +67,8 @@ export function actionErrors({ action, fields }: SaveState): FieldError[] {
   if (action?.failure.kind !== 'validation') return []
   return action.failure.errors.filter(({ field }) => {
     const name = field as keyof PostFields
-    return fields[name] === action.fields[name]
+    // By content: the tags are a list, made anew by every change.
+    return JSON.stringify(fields[name]) === JSON.stringify(action.fields[name])
   })
 }
 
@@ -118,18 +126,30 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
   'id_in_use',
 ])
 
-export const pick = ({ title, summary, slug, bodyMarkdown }: PostFields): PostFields => ({
+/** The content of a post, or of an answer or a backup from before tags. */
+type Content = PostInputFields
+
+export const pick = ({ title, summary, slug, bodyMarkdown, tags = [] }: Content): PostFields => ({
   title,
   summary,
   slug,
   bodyMarkdown,
+  tags,
 })
 
-export const same = (a: PostFields, b: PostFields) =>
+export const sameTags = (a: string[] = [], b: string[] = []) =>
+  a.length === b.length && a.every((tag, i) => tag === b[i])
+
+export const same = (a: Content, b: Content) =>
   a.title === b.title &&
   a.summary === b.summary &&
   a.slug === b.slug &&
-  a.bodyMarkdown === b.bodyMarkdown
+  a.bodyMarkdown === b.bodyMarkdown &&
+  sameTags(a.tags, b.tags)
+
+/** A new post without tags says nothing about them. */
+const toCreate = ({ tags, ...rest }: PostFields): PostInputFields =>
+  tags.length > 0 ? { ...rest, tags } : rest
 
 /** The write is over, for better or worse, or what was sent still has to be saved. */
 type Step = { next: 'save' } | { next: 'nothing'; failure?: AdminFailure | undefined }
@@ -168,6 +188,8 @@ export function createSaveController(options: Options): SaveController {
   let refreshed = false
   /** The save that got no answer, to be recognised on the server before the next one (design D22). */
   let unanswered: { fields: PostFields; version: number } | null = null
+  /** A save that changed the tags got no answer, so which ones the server has is open. */
+  let tagsOpen = false
   /** Every creation that got no answer: a first version holding none of them is not this page's. */
   let attempts: PostFields[] = []
   /** Changed elsewhere, but what is there could not be read yet: read before writing anything. */
@@ -277,6 +299,7 @@ export function createSaveController(options: Options): SaveController {
     stored = pick(answer)
     baseVersion = answer.version
     behind = false
+    tagsOpen = false
   }
 
   /**
@@ -385,7 +408,7 @@ export function createSaveController(options: Options): SaveController {
       return end()
     }
     for (let renamed = false; ; renamed = true) {
-      const result = await api.create(id, sent)
+      const result = await api.create(id, toCreate(sent))
       if (result.ok) {
         const answer: AdminPost = result.data
         const asSent = same(answer, sent)
@@ -406,6 +429,21 @@ export function createSaveController(options: Options): SaveController {
     }
   }
 
+  /**
+   * Saves over `version`. `tags` goes along only when they are not the ones the server is known to
+   * have, so that a page which never touched them cannot undo a change made elsewhere.
+   */
+  async function send(version: number, sent: PostFields) {
+    const { tags, ...rest } = sent
+    const changed = tagsOpen || !sameTags(tags, (stored ?? post!).tags)
+    const result = await api.save(id, version, changed ? sent : rest)
+    if (changed && !result.ok && unknownOutcome(result.failure)) tagsOpen = true
+    // Left out, yet the answer holds others: they were changed elsewhere.
+    const elsewhere =
+      !changed && result.ok && result.data.tags !== undefined && !sameTags(result.data.tags, tags)
+    return { result, elsewhere }
+  }
+
   /** Sends exactly `sent`: by the second request the inputs may hold a half-composed word. */
   async function write(sent: PostFields): Promise<AdminFailure | undefined> {
     if (!post) {
@@ -420,7 +458,7 @@ export function createSaveController(options: Options): SaveController {
       }
     }
 
-    let result = await api.save(id, baseVersion!, sent)
+    let { result, elsewhere } = await send(baseVersion!, sent)
     if (!result.ok && result.failure.kind === 'conflict' && (unanswered || unconfirmed)) {
       // It arrived late, after the reading above. Compared only this once more.
       const latest = await api.get(id)
@@ -429,10 +467,11 @@ export function createSaveController(options: Options): SaveController {
       if (!own) return clash(latest.data)
       unanswered = null
       if (own.next === 'nothing' || same(latest.data, sent)) return undefined
-      result = await api.save(id, latest.data.version, sent)
+      ;({ result, elsewhere } = await send(latest.data.version, sent))
     }
     if (result.ok) {
       unanswered = null
+      if (elsewhere) return clash(result.data)
       // With a newer version on the server, the action can no longer arrive.
       if (result.data.version !== baseVersion) unconfirmed = null
       accept(result.data)
@@ -733,7 +772,7 @@ export function createSaveController(options: Options): SaveController {
     if (disposed || !gone || same(fields, BLANK)) return false
     const sent = fields
     replacement ??= newId()
-    const result = await api.create(replacement, sent)
+    const result = await api.create(replacement, toCreate(sent))
     // The address belongs to another page by now; the backup is still under the old id.
     if (disposed) return false
     if (!result.ok) {
@@ -807,7 +846,8 @@ export function createSaveController(options: Options): SaveController {
       }
     },
     restore(data) {
-      fields = pick(data)
+      // Kept before there were tags, it says nothing about them: the ones here stay.
+      fields = pick({ ...data, tags: data.tags ?? fields.tags })
       baseVersion = data.baseVersion
       // Created after all, but this page did not send it: the author has to choose (design D4).
       if (post && baseVersion === null) failure = clash(post)

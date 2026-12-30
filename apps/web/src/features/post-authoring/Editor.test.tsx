@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AdminFailure, PostFields } from '@/lib/admin-api'
-import type { AdminPost } from '@/lib/api-client'
+import type { AdminFailure, AdminPost, PostFields } from '@/lib/admin-api'
 import { backupsOf, writeBackup as store, type Backup } from './backup'
 import Editor from './Editor'
 // Compiled with this file, not during the first test that opens the preview: it is large.
@@ -699,7 +698,7 @@ describe('未保存内容的本机备份', () => {
     expect(field('标题')).not.toHaveAttribute('readonly')
     expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
     await pass(1000)
-    expect(readBackup(ID)).toEqual(backup())
+    expect(readBackup(ID)).toEqual(backup({ tags: [] }))
     await pass(2000)
 
     expect(api.save.mock.calls).toEqual([
@@ -1024,6 +1023,7 @@ describe('两处修改的冲突处理', () => {
       'changedAt',
       'slug',
       'summary',
+      'tags',
       'title',
     ])
   })
@@ -1139,7 +1139,7 @@ describe('两处修改的冲突处理', () => {
 
     const kept = readBackup(ID)!
     expect(kept).toMatchObject({ title: '甲乙', baseVersion: 1 })
-    expect(keptKeys()).toHaveLength(6)
+    expect(keptKeys()).toHaveLength(7)
   })
 })
 
@@ -1416,7 +1416,7 @@ describe('正在编辑的草稿已被删除', () => {
     expect(screen.queryByText('文章不存在')).toBeNull()
     expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
     expect(api.create).not.toHaveBeenCalled()
-    expect(readBackup(ID)).toEqual(backup())
+    expect(readBackup(ID)).toEqual(backup({ tags: [] }))
 
     click('另存为新草稿')
     await pass(0)
@@ -2018,5 +2018,48 @@ describe('预览用作者的界面语言', () => {
     expect(code).toHaveTextContent('exit 0')
     expect(api.get).toHaveBeenCalledTimes(1)
     expect(api.save).not.toHaveBeenCalled()
+  })
+})
+
+describe('恢复标签', () => {
+  const stored = () => Object.keys(localStorage)
+
+  it('恢复标签 / 没有 tags 的旧备份与服务器其余相同：静默丢弃', async () => {
+    const server = post({ tags: ['示例'] })
+    const { title, summary, slug, bodyMarkdown } = server
+    writeBackup(ID, backup({ title, summary, slug, bodyMarkdown }))
+    api.get.mockResolvedValue(found(server))
+    await open(ID)
+
+    expect(screen.queryByRole('button', { name: '恢复' })).not.toBeInTheDocument()
+    expect(stored()).toEqual([])
+  })
+
+  it('恢复标签 / 恢复没有 tags 的旧备份：保存不清掉当前标签', async () => {
+    api.get.mockResolvedValue(found(post({ tags: ['示例'] })))
+    api.save.mockImplementation(async (_, version, fields) =>
+      found(post({ ...fields, tags: ['示例'], version: version + 1 })),
+    )
+    writeBackup(ID, backup())
+    await open(ID)
+    click('恢复')
+    await pass(3000)
+
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(Object.keys(api.save.mock.calls[0]![2])).not.toContain('tags')
+    expect(stored()).toEqual([])
+  })
+
+  it('恢复标签 / 带标签的备份恢复后带标签保存', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockImplementation(async (_, version, fields) =>
+      found(post({ ...fields, version: version + 1 })),
+    )
+    writeBackup(ID, backup({ tags: ['示例'] }))
+    await open(ID)
+    click('恢复')
+    await pass(3000)
+
+    expect(api.save.mock.calls[0]![2]).toMatchObject({ tags: ['示例'] })
   })
 })

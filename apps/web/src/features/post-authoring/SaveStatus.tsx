@@ -58,6 +58,7 @@ export default function SaveStatus({ state: { phase, post }, explained }: Status
 export const FIELD_KEYS: Record<string, WriteKey> = {
   title: 'fieldTitle',
   summary: 'fieldSummary',
+  tags: 'fieldTags',
   slug: 'fieldSlug',
   bodyMarkdown: 'fieldBody',
 }

@@ -17,7 +17,7 @@ import {
   uploadAdminMedia,
   type AdminMedia,
   type AdminMediaPage,
-  type AdminPost,
+  type AdminPost as ApiPost,
   type AdminPostPage,
   type FieldError,
   type ProblemDetails,
@@ -49,7 +49,19 @@ export type AdminFailure =
 
 export type AdminResult<T> = { ok: true; data: T } | { ok: false; failure: AdminFailure }
 
-export type PostFields = { title: string; summary: string; slug: string; bodyMarkdown: string }
+export type PostFields = {
+  title: string
+  summary: string
+  slug: string
+  bodyMarkdown: string
+  tags: string[]
+}
+
+/** As sent. Without `tags` the server keeps the ones it has, and an API from before them takes it. */
+export type PostInputFields = Omit<PostFields, 'tags'> & { tags?: string[] }
+
+/** An answer from an API from before tags holds none, which counts as no tags. */
+export type AdminPost = ApiPost & { tags?: string[] }
 
 /** What the generated client resolves to; without a response the request got no answer. */
 type Outcome<T> = { data?: T; error?: unknown; response?: Response }
@@ -177,14 +189,14 @@ export function createAdminApi(authUrl: string) {
     list: (page: number) =>
       call<AdminPostPage>(() => listAdminPosts({ ...options(), query: { page, page_size: 10 } })),
     /** `existing` says the id was already there: an earlier attempt got through. */
-    create: (id: string, fields: PostFields) =>
+    create: (id: string, fields: PostInputFields) =>
       call(
         () => createAdminPost({ ...options(), body: { id, ...fields } }),
         (post: AdminPost, status) => ({ ...post, existing: status === 200 }),
       ),
     get: (id: string) =>
       call<AdminPost>(() => getAdminPost({ ...options(), path: { post_id: id } })),
-    save: (id: string, version: number, fields: PostFields) =>
+    save: (id: string, version: number, fields: PostInputFields) =>
       call<AdminPost>(() =>
         saveAdminPost({ ...options(), path: { post_id: id }, body: { version, ...fields } }),
       ),

@@ -5,7 +5,13 @@ import { createAdminApi, type PostFields } from './admin-api'
 const AUTH = 'https://curryxu.com'
 const SITE = 'http://blog.test'
 const ID = '00000000-0000-4000-8000-000000000001'
-const FIELDS: PostFields = { title: '标题', summary: '摘要', slug: 'a', bodyMarkdown: '正文' }
+const FIELDS: PostFields = {
+  title: '标题',
+  summary: '摘要',
+  slug: 'a',
+  bodyMarkdown: '正文',
+  tags: ['示例'],
+}
 const POST = { id: ID, version: 2, status: 'draft', ...FIELDS }
 
 function json(status: number, body: unknown = {}) {

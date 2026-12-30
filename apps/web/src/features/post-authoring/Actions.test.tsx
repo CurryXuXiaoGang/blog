@@ -13,7 +13,7 @@ const remove = vi.fn<SaveController['remove']>()
 const onDeleted = vi.fn()
 const controller = { flush, act: perform, remove } as unknown as SaveController
 
-const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文' }
+const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文', tags: [] }
 
 function post(over: Partial<AdminPost> = {}): AdminPost {
   return {

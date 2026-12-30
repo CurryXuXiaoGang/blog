@@ -11,8 +11,7 @@ import {
   type ComponentProps,
   type RefObject,
 } from 'react'
-import { createAdminApi, type AdminFailure, type PostFields } from '@/lib/admin-api'
-import type { AdminPost } from '@/lib/api-client'
+import { createAdminApi, type AdminFailure, type AdminPost, type PostFields } from '@/lib/admin-api'
 import { formatDateTime } from '@/lib/dates'
 import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
@@ -196,7 +195,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     /** What is kept of this post on this device, unless the server has just that. */
     function unsaved(id: string, post: AdminPost | null) {
       return backupsOf(id).filter((backup) => {
-        if (!same(backup.data, post ?? BLANK)) return true
+        const tags = backup.data.tags ?? post?.tags
+        if (!same({ ...backup.data, tags }, post ?? BLANK)) return true
         discardBackup(backup)
         return false
       })
@@ -393,14 +393,15 @@ function EditForm(props: FormProps) {
     giveBack()
   }
 
-  const errorOf = (name: keyof PostFields) => {
+  type TextField = Exclude<keyof PostFields, 'tags'>
+  const errorOf = (name: TextField) => {
     const error = errors.find(({ field }) => field === name)
     if (!error) return undefined
     const { key, values } = fieldProblem(error)
     return t(key, values)
   }
 
-  const input = (name: keyof PostFields) => ({
+  const input = (name: TextField) => ({
     value: fields[name],
     error: errorOf(name),
     readOnly: asking || state.deleting,

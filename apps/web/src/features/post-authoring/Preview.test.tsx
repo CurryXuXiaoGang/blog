@@ -7,7 +7,7 @@ import { renderIn } from './testLang'
 vi.mock('@/lib/login', () => ({ renewSession: vi.fn() }))
 
 const NOTE = '这是预览，只有你看得到。发布后，「复制」「目录」等按读者的语言显示。'
-const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文' }
+const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文', tags: [] }
 const SAVED = {
   fields: FIELDS,
   publishedAt: null,
