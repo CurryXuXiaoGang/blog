@@ -92,6 +92,14 @@ async def list_working_copies(
     return (await session.execute(statement)).all()
 
 
+async def list_draft_addresses(session: AsyncSession) -> Sequence[Row[uuid.UUID, str]]:
+    """Id and address, as typed, of every working copy that is not deleted."""
+    statement = select(PostWorkingCopy.id, PostWorkingCopy.slug).where(
+        PostWorkingCopy.deleted_at.is_(None)
+    )
+    return (await session.execute(statement)).all()
+
+
 async def find_working_copy(
     session: AsyncSession, post_id: uuid.UUID
 ) -> Row[PostWorkingCopy, Post | None, str | None] | None:

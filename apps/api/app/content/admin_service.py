@@ -121,6 +121,15 @@ def check_publishable(content: dict[str, str]) -> None:
         raise ValidationFailed(errors)
 
 
+def is_untouched_channel_draft(copy: PostWorkingCopy, post: Post | None) -> bool:
+    """Stored from a package and never changed nor published since.
+
+    A package's draft has an id made from its content (version 5); the writing page makes random
+    ones. Saving a change, publishing and unpublishing each raise the version.
+    """
+    return copy.id.version == 5 and copy.version == 1 and post is None
+
+
 def _slug_taken() -> ValidationFailed:
     error = FieldError(field="slug", code="slug_taken", message="这个地址已被使用")
     return ValidationFailed([error.model_dump()], code="slug_taken")
@@ -232,7 +241,7 @@ class AdminService:
         check_version(copy, version, _status(post))
         content = _as_published(copy)
         check_publishable(content)
-        await self._check_images(content["body_markdown"])
+        await self.check_images(content["body_markdown"])
         changed = post is None or _has_unpublished_changes(copy, post, public_slug)
         if post and post.status == PostStatus.PUBLISHED and not changed:
             return self.to_admin_post(copy, post, public_slug)
@@ -303,7 +312,7 @@ class AdminService:
         copy.slug = copy.title = copy.summary = copy.body_markdown = ""
         await self.session.commit()
 
-    async def _check_images(self, body: str) -> None:
+    async def check_images(self, body: str) -> None:
         """Readers must not be shown a picture that never arrived or has been deleted."""
         wanted = local_media_addresses(body)
         if not wanted:
