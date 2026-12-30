@@ -482,8 +482,9 @@ def _show_line(tokens: list[Token], page: _Page) -> None:
 
 
 def _description(image: Token) -> str:
+    """The alt text. Tags stay as written, as on the site; comments, which it keeps too, do not."""
     return "".join(
         _description(token) if token.type == "image" else token.content
         for token in image.children or []
-        if token.type != "html_inline"
+        if not (token.type == "html_inline" and token.content.startswith("<!--"))
     )

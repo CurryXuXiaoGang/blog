@@ -105,6 +105,13 @@ List<String> names; <!-- x -->
 """
 
 
+def test_按读者看到的文字匹配__图片描述里的尖括号搜得到而注释搜不到() -> None:
+    found = plain_text("![List<String> 的示意图<!-- 内部备忘 -->](/media/x.webp)")
+
+    assert matches(term_patterns("List<String>"), found)
+    assert not matches(term_patterns("内部备忘"), found)
+
+
 @pytest.mark.parametrize("query", ["List<String>", "官方文档", "示例树林", "<!-- x -->"])
 def test_按读者看到的文字匹配__代码与描述能搜到(query: str) -> None:
     assert matches(term_patterns(query), plain_text(_BODY))
