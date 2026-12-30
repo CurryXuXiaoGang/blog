@@ -90,9 +90,13 @@ export default function TagField(props: Props) {
   /** Typed and not added yet. */
   const [text, setText] = useState('')
   const [said, setSaid] = useState<Said[]>([])
+  /** Counts the additions tried, so that the same reason is put in anew and read out again. */
+  const [tries, setTries] = useState(0)
   const composing = useRef(false)
   /** What the input held when composing began. */
   const composedFrom = useRef('')
+  /** What going to the background took from a composition, and what of it stayed in the input. */
+  const cutOff = useRef<{ letters: string; left: string } | null>(null)
   /** A press outside is under way, and what it blurred waits for its end. */
   const pressing = useRef(false)
   const deferred = useRef(false)
@@ -105,14 +109,18 @@ export default function TagField(props: Props) {
     const { tags, refused, notes } = sort(names, before, used)
     if (tags.length > before.length) onEdit(tags)
     setSaid(notes)
+    setTries((n) => n + 1)
     return refused.join(t('listSeparator'))
   }
 
-  const addTyped = (typed: string) => setText(add(typed.split(SEPARATORS)))
-
-  function commit() {
-    if (!readOnly && text) addTyped(text)
+  function addTyped(typed: string) {
+    const left = add(typed.split(SEPARATORS))
+    setText(left)
+    return left
   }
+
+  /** Returns what is left in the input. */
+  const commit = () => (!readOnly && text ? addTyped(text) : text)
 
   const addable = !readOnly && sort(text.split(SEPARATORS), value, used).tags.length > value.length
   useEffect(() => onPending(addable), [addable, onPending])
@@ -157,7 +165,11 @@ export default function TagField(props: Props) {
     }
     // Before the backup is written, which listens on the document.
     function hidden() {
-      if (document.visibilityState === 'hidden') commit()
+      if (document.visibilityState !== 'hidden') return
+      const half = composing.current
+      composing.current = false
+      const left = commit()
+      if (half) cutOff.current = { letters: text, left }
     }
     document.addEventListener('mousedown', down, true)
     document.addEventListener('mouseup', released, true)
@@ -197,6 +209,17 @@ export default function TagField(props: Props) {
     // has just come in: what was refused may hold some, and deleting from it adds nothing.
     if (!composing.current && SEPARATORS.test(inserted(before, value))) addTyped(value)
     else setText(value)
+  }
+
+  function composed(field: HTMLInputElement) {
+    composing.current = false
+    const cut = cutOff.current
+    cutOff.current = null
+    if (field.value !== cut?.letters) return typed(field.value, composedFrom.current)
+    // Told late: these letters were dealt with when the page went to the background. The input
+    // method may have written them back without React knowing.
+    field.value = cut.left
+    setText(cut.left)
   }
 
   /** The button goes away with what it did; the focus of a keyboard user goes to the input. */
@@ -264,11 +287,9 @@ export default function TagField(props: Props) {
           onCompositionStart={() => {
             composing.current = true
             composedFrom.current = text
+            cutOff.current = null
           }}
-          onCompositionEnd={(event) => {
-            composing.current = false
-            typed(event.currentTarget.value, composedFrom.current)
-          }}
+          onCompositionEnd={(event) => composed(event.currentTarget)}
         />
         <button type="button" className={styles.button} disabled={readOnly} onClick={commit}>
           {t('addTag')}
@@ -285,7 +306,7 @@ export default function TagField(props: Props) {
       */}
       <div aria-live="polite">
         {said.map(({ key, values }, i) => (
-          <p key={i} className={styles.hint}>
+          <p key={`${tries}-${i}`} className={styles.hint}>
             {t(key, values)}
           </p>
         ))}

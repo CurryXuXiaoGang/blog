@@ -186,6 +186,62 @@ describe('拼音组字时回车', () => {
     expect(tags()).toEqual(['biaoqian'])
   })
 
+  /** The page goes to the background while the letters are still being composed. */
+  function hideWhileComposing(letters: string) {
+    focus(input())
+    fireEvent.compositionStart(input())
+    fireEvent.change(input(), { target: { value: letters } })
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => void document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+    state.mockRestore()
+  }
+
+  it.each([
+    ['直接结束', false],
+    ['先把字母写回输入框再结束', true],
+  ])('编辑标签 / 组字中转入后台，迟到的组字结束不把字母放回来（%s）', (_, writes) => {
+    show()
+    hideWhileComposing('biaoqian')
+    expect(tags()).toEqual(['biaoqian'])
+    expect(input()).toHaveValue('')
+
+    if (writes) fireEvent.change(input(), { target: { value: 'biaoqian' } })
+    fireEvent.compositionEnd(input(), { target: { value: 'biaoqian' } })
+
+    expect(input()).toHaveValue('')
+    expect(pendingRef.current()).toBe(false)
+    expect(tags()).toEqual(['biaoqian'])
+  })
+
+  it('编辑标签 / 组字中转入后台时放不下的字母，迟到的组字结束后仍留着', () => {
+    show({ tags: ['1', '2', '3', '4', '5'] })
+    hideWhileComposing('biaoqian')
+
+    fireEvent.compositionEnd(input(), { target: { value: 'biaoqian' } })
+
+    expect(input()).toHaveValue('biaoqian')
+    expect(said()).toBe('最多 5 个标签')
+  })
+
+  it('编辑标签 / 组字中转入后台，迟到的组字结束带来别的字时留着', () => {
+    show()
+    hideWhileComposing('biaoqian')
+
+    fireEvent.compositionEnd(input(), { target: { value: '标签' } })
+
+    expect(input()).toHaveValue('标签')
+  })
+
+  it('编辑标签 / 组字中转入后台而没有收到组字结束，之后的逗号照样添加', () => {
+    show()
+    hideWhileComposing('biaoqian')
+
+    type('示例，')
+
+    expect(tags()).toEqual(['biaoqian', '示例'])
+    expect(input()).toHaveValue('')
+  })
+
   it('编辑标签 / 组字中的逗号不添加，组字结束后才处理', () => {
     show()
     focus(input())
@@ -265,8 +321,28 @@ describe('不添加并写出原因', () => {
     enter()
 
     type('示例2')
-
     expect(said()).toBe('')
+
+    type('示例')
+    enter()
+    expect(said()).toBe('已经有这个标签')
+  })
+
+  it('编辑标签 / 同样被拒的文字再按一次回车：文字不变，再读出一次', () => {
+    show({ tags: ['示例'] })
+    type('示例')
+    enter()
+    const region = document.querySelector('[aria-live="polite"]')!
+    // A screen reader reads what is added to the region; the same text left in place is silent.
+    const seen = new MutationObserver(() => {})
+    seen.observe(region, { childList: true, subtree: true, characterData: true })
+
+    enter()
+
+    const added = seen.takeRecords().flatMap(({ addedNodes }) => [...addedNodes])
+    expect(added.map((node) => node.textContent)).toEqual(['已经有这个标签'])
+    expect(said()).toBe('已经有这个标签')
+    expect(document.querySelector('[aria-live="polite"]')).toBe(region)
   })
 
   it('编辑标签 / 服务器拒绝的原因与输入框关联', () => {
