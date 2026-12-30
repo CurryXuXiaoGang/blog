@@ -3,7 +3,7 @@
  * (design D7, D8). A code not known here gets the general line, never the API's own sentence.
  */
 import type { FieldError } from '@/lib/api-client'
-import type { Problem, WriteKey } from './messages'
+import { zh, type Problem, type WriteKey } from './messages'
 import { sizeText } from './usage'
 
 const UNKNOWN: Problem = { key: 'serverBroke' }
@@ -41,9 +41,13 @@ export function refusalProblem(code: string, params?: Record<string, number>): P
   return key ? { key } : UNKNOWN
 }
 
-export function fieldProblem({ field, code }: FieldError): Problem {
+export function fieldProblem({ field, code, message }: FieldError): Problem {
   if (code === 'required') return { key: 'requiredToPublish' }
   if (code === 'too_long') return TOO_LONG.get(field) ?? UNKNOWN
-  if (code === 'invalid_format') return { key: field === 'slug' ? 'slugRule' : 'forbiddenChars' }
+  if (code === 'invalid_format') {
+    // The API has this one code for both: only its sentence tells them apart (design D8).
+    const address = field === 'slug' && message !== zh.forbiddenChars
+    return { key: address ? 'slugRule' : 'forbiddenChars' }
+  }
   return refusalProblem(code)
 }

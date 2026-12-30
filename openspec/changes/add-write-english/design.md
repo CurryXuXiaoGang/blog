@@ -41,6 +41,7 @@
 - 「今天已传满」加 `code: daily_limit`；413 按状态码认，不改后端。
 - `ProblemDetails` 加可选 `params: dict[str, int]`：`storage_full` 给 `usedBytes`，`daily_limit` 给 `limit`。`detail` 原样保留。
 - 字段错误按 `(field, code)` 翻；长度上限按字段取（标题 120、摘要 300、地址 200、正文 100000）；`slug` 的 `invalid_format` 用地址规则那句。
+- `slug` 的 `invalid_format` 有一处例外：服务器原句正好是「含有不允许的字符」时显示这句，否则用地址规则那句。原因：两种拒绝同一个代码，而中文界面要与现在逐字相同 —— 协调者确认，2026-12-30。
 - 认不出的代码显示「服务器出了问题 / Something went wrong on the server」。
 - 中文界面也走前端对照，中文与后端现在的句子逐字相同。
 

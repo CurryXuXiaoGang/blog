@@ -86,6 +86,27 @@ describe('服务器原因用界面语言', () => {
     expect(shown(field(name, code), 'en')).toBe(english)
   })
 
+  // One code for both refusals: only the API's sentence tells them apart (design D8).
+  it.each([
+    ['含有控制字符', zh.forbiddenChars, '含有不允许的字符', 'Contains characters that aren’t allowed'],
+    [
+      '格式不对',
+      zh.slugRule,
+      '只能用小写字母、数字和连字符，最多 100 个字符',
+      'Use lowercase letters, numbers and hyphens, up to 100 characters',
+    ],
+    [
+      '不认识的原句',
+      '后端原句',
+      '只能用小写字母、数字和连字符，最多 100 个字符',
+      'Use lowercase letters, numbers and hyphens, up to 100 characters',
+    ],
+  ])('服务器原因用界面语言 / 地址的 invalid_format：%s', (_, message, chinese, english) => {
+    const problem = fieldProblem({ field: 'slug', code: 'invalid_format', message })
+    expect(shown(problem, 'zh')).toBe(chinese)
+    expect(shown(problem, 'en')).toBe(english)
+  })
+
   it('服务器原因用界面语言 / 没有上限的字段说超长时是通用说明', () => {
     expect(field('body', 'too_long')).toEqual({ key: 'serverBroke' })
   })
