@@ -95,8 +95,11 @@ export default function TagField(props: Props) {
   const composing = useRef(false)
   /** What the input held when composing began. */
   const composedFrom = useRef('')
-  /** What going to the background took from a composition, and what of it stayed in the input. */
-  const cutOff = useRef<{ letters: string; left: string } | null>(null)
+  /**
+   * A composition not seen to finish: its letters may still be half typed. Unlike `composing`,
+   * losing the window, a click elsewhere or going to the background leave this set.
+   */
+  const unfinished = useRef(false)
   /** A press outside is under way, and what it blurred waits for its end. */
   const pressing = useRef(false)
   const deferred = useRef(false)
@@ -114,6 +117,7 @@ export default function TagField(props: Props) {
   }
 
   function addTyped(typed: string) {
+    unfinished.current = false
     const left = add(typed.split(SEPARATORS))
     setText(left)
     return left
@@ -166,10 +170,9 @@ export default function TagField(props: Props) {
     // Before the backup is written, which listens on the document.
     function hidden() {
       if (document.visibilityState !== 'hidden') return
-      const half = composing.current
       composing.current = false
-      const left = commit()
-      if (half) cutOff.current = { letters: text, left }
+      // Half-composed pinyin stays in the input, to be finished on coming back.
+      if (!unfinished.current) commit()
     }
     document.addEventListener('mousedown', down, true)
     document.addEventListener('mouseup', released, true)
@@ -211,15 +214,11 @@ export default function TagField(props: Props) {
     else setText(value)
   }
 
-  function composed(field: HTMLInputElement) {
+  function composed(value: string) {
+    // Told after the page was left, the end does not show that the letters were finished.
+    if (composing.current) unfinished.current = false
     composing.current = false
-    const cut = cutOff.current
-    cutOff.current = null
-    if (field.value !== cut?.letters) return typed(field.value, composedFrom.current)
-    // Told late: these letters were dealt with when the page went to the background. The input
-    // method may have written them back without React knowing.
-    field.value = cut.left
-    setText(cut.left)
+    typed(value, composedFrom.current)
   }
 
   /** The button goes away with what it did; the focus of a keyboard user goes to the input. */
@@ -279,6 +278,7 @@ export default function TagField(props: Props) {
           readOnly={readOnly}
           lang={CONTENT_LANG}
           autoComplete="off"
+          placeholder={t('tagPlaceholder')}
           enterKeyHint="enter"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
@@ -287,9 +287,9 @@ export default function TagField(props: Props) {
           onCompositionStart={() => {
             composing.current = true
             composedFrom.current = text
-            cutOff.current = null
+            unfinished.current = true
           }}
-          onCompositionEnd={(event) => composed(event.currentTarget)}
+          onCompositionEnd={(event) => composed(event.currentTarget.value)}
         />
         <button type="button" className={styles.button} disabled={readOnly} onClick={commit}>
           {t('addTag')}
@@ -332,6 +332,7 @@ export default function TagField(props: Props) {
                 onPointerDown={keepFocus}
                 onClick={(event) => pick(tag, event)}
               >
+                <span aria-hidden="true">＋</span>
                 {tag}
               </button>
             ))}

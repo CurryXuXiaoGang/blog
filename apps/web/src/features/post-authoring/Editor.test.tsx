@@ -2309,5 +2309,7 @@ describe('编辑页里的标签', () => {
     await pass(3000)
 
     expect(tagBox()).toHaveAccessibleDescription('最多 30 个字符')
+    // The hint by the input is no live region: the alert by the buttons reads the reason out.
+    expect(screen.getByRole('alert')).toHaveTextContent('标签：最多 30 个字符')
   })
 })

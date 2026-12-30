@@ -356,6 +356,12 @@
   min-width: 0;
 }
 
+/* Some browsers fade placeholders, which would take this one below the contrast needed. */
+.tagEntry > .input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 /* A long tag wraps inside its button rather than reach past a narrow screen. */
 .tagField {
   grid-template-columns: minmax(0, 1fr);

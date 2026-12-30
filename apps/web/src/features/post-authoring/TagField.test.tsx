@@ -1,8 +1,11 @@
 /** Proves: post-authoring / 编辑标签、标签的限制、用过的标签只给作者 */
 import { act, fireEvent, screen, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Lang } from '@/lib/i18n/lang'
+import { contrastRatio, parseColor, readTokens } from '@/styles/contrast'
 import TagField from './TagField'
 import { tagKey } from './tagKey'
 import { renderIn } from './testLang'
@@ -56,7 +59,7 @@ const tags = () =>
 const offered = () =>
   within(screen.getByRole('group', { name: '用过的标签' }))
     .getAllByRole('button')
-    .map((b) => b.textContent)
+    .map((b) => b.textContent!.replace('＋', ''))
 
 const focus = (element: HTMLElement) => act(() => element.focus())
 function type(text: string) {
@@ -186,59 +189,71 @@ describe('拼音组字时回车', () => {
     expect(tags()).toEqual(['biaoqian'])
   })
 
-  /** The page goes to the background while the letters are still being composed. */
-  function hideWhileComposing(letters: string) {
+  const compose = (letters: string) => {
     focus(input())
     fireEvent.compositionStart(input())
     fireEvent.change(input(), { target: { value: letters } })
+  }
+  /** The page goes to the background. */
+  function hide() {
     const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     act(() => void document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
     state.mockRestore()
   }
+  const end = (value: string) => fireEvent.compositionEnd(input(), { target: { value } })
+  /** The window loses the focus; the input stays the focused element of the page. */
+  const blurWindow = () => fireEvent.focusOut(input())
 
   it.each([
-    ['直接结束', false],
-    ['先把字母写回输入框再结束', true],
-  ])('编辑标签 / 组字中转入后台，迟到的组字结束不把字母放回来（%s）', (_, writes) => {
+    ['直接切后台', () => hide()],
+    ['切后台后组字结束才到', () => (hide(), end('biaoqian'))],
+    ['窗口先失焦再切后台', () => (blurWindow(), hide())],
+    ['失焦、组字结束、再切后台', () => (blurWindow(), end('biaoqian'), hide())],
+    ['切后台两次', () => (hide(), hide())],
+    ['点了别处再切后台', () => (fireEvent.click(button('别处')), hide())],
+  ])('拼音组字时回车 / 组字中%s：不添加半截拼音，文字留着', (_, leave) => {
     show()
-    hideWhileComposing('biaoqian')
-    expect(tags()).toEqual(['biaoqian'])
-    expect(input()).toHaveValue('')
+    compose('biaoqian')
 
-    if (writes) fireEvent.change(input(), { target: { value: 'biaoqian' } })
-    fireEvent.compositionEnd(input(), { target: { value: 'biaoqian' } })
+    leave()
 
-    expect(input()).toHaveValue('')
-    expect(pendingRef.current()).toBe(false)
-    expect(tags()).toEqual(['biaoqian'])
-  })
-
-  it('编辑标签 / 组字中转入后台时放不下的字母，迟到的组字结束后仍留着', () => {
-    show({ tags: ['1', '2', '3', '4', '5'] })
-    hideWhileComposing('biaoqian')
-
-    fireEvent.compositionEnd(input(), { target: { value: 'biaoqian' } })
-
+    expect(tags()).toEqual([])
     expect(input()).toHaveValue('biaoqian')
-    expect(said()).toBe('最多 5 个标签')
+    expect(pendingRef.current()).toBe(true)
   })
 
-  it('编辑标签 / 组字中转入后台，迟到的组字结束带来别的字时留着', () => {
+  it('编辑标签 / 组字结束后转入后台照旧添加', () => {
     show()
-    hideWhileComposing('biaoqian')
+    compose('示例')
+    end('示例')
 
-    fireEvent.compositionEnd(input(), { target: { value: '标签' } })
+    hide()
 
-    expect(input()).toHaveValue('标签')
+    expect(tags()).toEqual(['示例'])
+    expect(input()).toHaveValue('')
+  })
+
+  it('编辑标签 / 切后台时没加的半截拼音，回来加上后，下一次切后台照旧添加', () => {
+    show()
+    compose('biaoqian')
+    hide()
+    enter()
+    expect(tags()).toEqual(['biaoqian'])
+
+    type('示例')
+    hide()
+
+    expect(tags()).toEqual(['biaoqian', '示例'])
   })
 
   it('编辑标签 / 组字中转入后台而没有收到组字结束，之后的逗号照样添加', () => {
     show()
-    hideWhileComposing('biaoqian')
+    compose('biaoqian')
+    hide()
 
     type('示例，')
 
-    expect(tags()).toEqual(['biaoqian', '示例'])
+    expect(tags()).toEqual(['示例'])
     expect(input()).toHaveValue('')
   })
 
@@ -567,5 +582,35 @@ describe('没添加的文字', () => {
 
     expect(pending).toHaveBeenLastCalledWith(addable)
     expect(pendingRef.current()).toBe(text.trim() !== '')
+  })
+})
+
+describe('占位灰字与加号', () => {
+  it.each([
+    ['zh', '标签', '输入标签'],
+    ['en', 'Tags', 'Add a tag'],
+  ] as const)('编辑标签 / 输入框的占位灰字（%s）', (lang, name, placeholder) => {
+    show({ lang })
+
+    expect(screen.getByRole('textbox', { name })).toHaveAttribute('placeholder', placeholder)
+  })
+
+  it.each(['light', 'dark'] as const)('编辑标签 / 占位灰字在%s下对比度够', (scheme) => {
+    const read = (file: string) => readFileSync(join(import.meta.dirname, file), 'utf-8')
+    const rule = /\.tagEntry > \.input::placeholder \{([^}]*)\}/.exec(read('write.module.css'))?.[1]
+    expect(rule).toContain('color: var(--muted);')
+    expect(rule).toContain('opacity: 1;')
+    const tokens = readTokens(read('../../styles/tokens.css'), scheme)
+    const ratio = contrastRatio(parseColor(tokens.muted!), parseColor(tokens.surface!))
+    expect(ratio).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('用过的标签只给作者 / 每项前有只给眼睛看的加号', () => {
+    show({ used: ['FastAPI'] })
+
+    const pick = screen.getByRole('button', { name: 'FastAPI' })
+
+    expect(pick).toHaveTextContent('＋FastAPI')
+    expect(within(pick).getByText('＋')).toHaveAttribute('aria-hidden', 'true')
   })
 })
