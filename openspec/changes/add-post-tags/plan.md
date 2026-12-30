@@ -130,7 +130,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Interfaces: 无新增
 - RED: 手机视口完整流程（加标签 → 发布 → 点标签 → 归档）；320px 宽、根字号 16px 与 32px 下，30 字符长标签在两页、文章页与编辑页换行且无横向滚动；两页有数据与空数据在深浅色下 axe 无 serious / critical；首页两链接 ≥ 44×44
 - GREEN: 只修这些用例暴露的样式问题
-- Verify: `make check` 通过，本机单独跑 `e2e/post-browsing.spec.ts`，结果写入 verification.md；完整 `make e2e` 由草稿 PR 上的 GitHub 检查跑（本机一次只能跑一套，几个 change 同时在做）
+- Verify: `make check` 通过，本机单独跑 `e2e/post-browsing.spec.ts`，结果写入 verification.md；完整 `make e2e` 由草稿 PR 上的 GitHub 检查跑（本机一次只能跑一套，几个 change 同时在做。实施时 GitHub 暂时推不上去，另在本机分两半跑过完整 e2e；GitHub 那次合并前仍要过）
 
 ## Coverage: tasks.md → Plan Task
 

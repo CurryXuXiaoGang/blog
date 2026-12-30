@@ -20,8 +20,8 @@
 - [x] 4.5 加首页两个入口链接（Req: 首页入口；Verify: 页面测试与端到端）
 
 ## 5. 整体核对
-- [x] 5.1 补端到端：写作到浏览全流程、320px、深浅色无障碍（Req: 浏览页的手机宽度与可访问性；Verify: 本机单独跑 `e2e/post-browsing.spec.ts`；完整 `make e2e` 由草稿 PR 上的 GitHub 检查跑，本机一次只能跑一套、几个 change 同时在做）
-- [ ] 5.2 跑全量检查（Req: 全部；Verify: `make check`）
+- [x] 5.1 补端到端：写作到浏览全流程、320px、深浅色无障碍（Req: 浏览页的手机宽度与可访问性；Verify: 本机单独跑 `e2e/post-browsing.spec.ts`；完整 `make e2e` 由草稿 PR 上的 GitHub 检查跑，本机一次只能跑一套、几个 change 同时在做。实施时 GitHub 暂时推不上去，另在本机分两半跑过完整 e2e，见 verification.md；GitHub 那次合并前仍要过）
+- [x] 5.2 跑全量检查（Req: 全部；Verify: `make check`）
 
 ## Workflow follow-up
 - 部署后按 design.md「验收」用示例文章走一遍。
