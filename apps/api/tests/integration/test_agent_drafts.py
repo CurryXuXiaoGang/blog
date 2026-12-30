@@ -397,3 +397,20 @@ async def test_重复投递_手写的图片地址后来删掉_已存过的仍是
     outcome = await store.store(package)
 
     assert (outcome.status, outcome.post_id) == ("exists", post_id(package))
+
+
+async def test_重复投递_没改过的草稿里手写的图片后来删掉(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    image_id, url = await _upload(author, png(30, 10))
+    package = _package(f"{_BODY}![树]({url})\n")
+    assert (await store.store(package)).status == "saved"
+    before = await _draft(author, post_id(package))
+    await _delete_image(author, image_id)
+    counts = await _counts(db_session)
+
+    outcome = await store.store(package)
+
+    _assert_rejected(outcome, "body", "missing_image")
+    assert await _draft(author, post_id(package)) == before
+    assert await _counts(db_session) == counts

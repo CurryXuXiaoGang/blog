@@ -424,3 +424,20 @@ def test_投递包必须完整且合格_没列出的占位名保留() -> None:
     assert unlisted_placeholders(p) == ["name"]
     rendered = render_body(p.body, {"home": "/media/x.png"})
     assert rendered == "/media/x.png {{name}} {{name}} {{Not A Name}}"
+
+
+@pytest.mark.parametrize("extension", [".png", ".1"])
+def test_投递包必须完整且合格_占位名后面跟扩展名(extension: str) -> None:
+    [error] = rejected(pack(body=f"![示意图]({{{{home}}}}{extension})\n"))
+
+    assert (error["field"], error["code"]) == ("body", "invalid_format")
+    assert error["message"] == "{{home}} 后面不要再加扩展名"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [BODY + "见 {{home}}.\n", BODY + "{{home}}.然后\n", BODY + "{{other}}.png\n"],
+    ids=["句末", "后接中文", "没列出的占位名"],
+)
+def test_投递包必须完整且合格_占位名后面的句点与没列出的名字照常接受(body: str) -> None:
+    assert read_package(pack(body=body)).body == body
