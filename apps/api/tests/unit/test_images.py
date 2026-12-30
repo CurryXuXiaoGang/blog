@@ -6,10 +6,11 @@ import contextlib
 import random
 import struct
 import tracemalloc
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import pytest
 
+from app.core import images
 from app.core.errors import ValidationFailed
 from app.core.images import clean_image, exif_orientation, read_image
 from tests.image_samples import (
@@ -240,7 +241,9 @@ def many(part: bytes) -> bytes:
     ids=["jpeg-scans", "jpeg-tables", "png-chunks", "webp-chunks", "gif-frame", "gif-comment",
          "gif-loop"],
 )  # fmt: skip
-def test_海量小段_内存用量不随段数膨胀(data: bytes) -> None:
+def test_海量小段_内存用量不随段数膨胀(data: bytes, monkeypatch: pytest.MonkeyPatch) -> None:
+    # with the limit on steps out of the way, so that the whole of each file is still walked
+    monkeypatch.setattr(images, "_BASE_STEPS", 10_000_000)
     tracemalloc.start()
     try:
         clean_image(data)
@@ -384,3 +387,88 @@ def test_图片按现有规则处理_超宽图仍读得出尺寸() -> None:
     assert read_image(png(4, 4, text=True)).data == png(4, 4)
     with pytest.raises(ValidationFailed):
         read_image(png(0, 4))
+
+
+# A file may be walked in only so many steps: 10 000, and one more for every 100 bytes.
+
+
+def crowded(part: bytes) -> bytes:
+    return part * 20_000
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        after_header(jpeg(8, 8), 2, crowded(b"\xff\xdb\x00\x02")),
+        jpeg(8, 8)[:-2] + crowded(b"\xff\xda\x00\x02") + b"\xff\xd9",
+        png(1, 1)[:-12] + crowded(png_chunk(b"tEXt", b"")) + png_chunk(b"IEND", b""),
+        png(1, 1)[:-12] + crowded(png_chunk(b"IDAT", b"")) + png_chunk(b"IEND", b""),
+        riff_webp(crowded(riff_chunk(b"JUNK", b"")), vp8l(4, 4)),
+        gif(1, 1)[:-2] + crowded(b"\x01a") + b"\x00\x3b",
+        after_header(gif(1, 1), 19, b"\x21\xfe" + crowded(b"\x01a") + b"\x00"),
+        after_header(gif(1, 1), 19, b"\x21\xff\x0bNETSCAPE2.0" + crowded(b"\x01a") + b"\x00"),
+        after_header(gif(1, 1), 19, crowded(b"\x21\xfe\x00")),
+    ],
+    ids=["jpeg-tables", "jpeg-scans", "png-chunks", "png-pixel-chunks", "webp-chunks",
+         "gif-sub-blocks", "gif-comment", "gif-loop", "gif-extensions"],
+)  # fmt: skip
+def test_图片按现有规则处理_分段过多按读不了拒绝(data: bytes) -> None:
+    assert refused(data) == "corrupt"
+    assert exif_orientation(data) == 1
+
+
+def test_图片按现有规则处理_超过步数就停下不走完(monkeypatch: pytest.MonkeyPatch) -> None:
+    taken = 0
+    real = images._step
+
+    def counted(budget: Iterator[int]) -> None:
+        nonlocal taken
+        taken += 1
+        real(budget)
+
+    monkeypatch.setattr(images, "_step", counted)
+    data = gif(1, 1)[:-2] + b"\x01a" * 500_000 + b"\x00\x3b"
+
+    refused(data)
+
+    assert taken == 10_000 + len(data) // 100 + 1
+
+
+def test_图片按现有规则处理_EXIF目录项也计步数() -> None:
+    """The orientation is the last of more entries than the file may be walked through."""
+    entry = struct.pack("<HHIHH", 0x0100, 3, 1, 1, 0)
+    last = struct.pack("<HHIHH", 0x0112, 3, 1, 6, 0)
+    count = 20_000
+    tiff = b"II*\x00" + struct.pack("<IH", 8, count) + entry * (count - 1) + last + bytes(4)
+
+    assert exif_orientation(png_with(png_chunk(b"eXIf", tiff))) == 1
+
+
+def _large_gif(block: int) -> bytes:
+    """About 5 MB of picture data in sub-blocks of `block` bytes."""
+    part = bytes([block]) + bytes(block)
+    return gif(1600, 1200)[:-2] + part * (5_000_000 // len(part)) + b"\x00\x3b"
+
+
+def _restarts(scan: bytes) -> bytes:
+    return jpeg(16, 8)[:-2] + scan + b"\xff\xd9"
+
+
+NORMAL = {
+    # 255 is what encoders write; the second leaves room for one that writes less
+    "gif-5MB": _large_gif(255),
+    "gif-5MB-small-blocks": _large_gif(100),
+    "gif-500-frames": gif(3, 2, frames=500),
+    "png-5MB-1KB-chunks": png(4, 4)[:-12]
+    + png_chunk(b"IDAT", bytes(1024)) * 4_800
+    + png_chunk(b"IEND", b""),
+    "jpeg-fill-and-restarts": _restarts((bytes(200) + b"\xff\x00\xff\xd0\xff\xff\x00") * 20_000),
+    "jpeg-progressive": _restarts((jpeg_segment(0xC4, bytes(20)) + jpeg_segment(0xDA, bytes(6))
+                                   + bytes(1000)) * 30),
+    "webp-5MB": riff_webp(vp8l(5, 3), riff_chunk(b"JUNK", bytes(5_000_000))),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("data", NORMAL.values(), ids=NORMAL.keys())
+def test_图片按现有规则处理_分段多的正常图片照收(data: bytes) -> None:
+    clean_image(data)

@@ -2,12 +2,13 @@
 
 No pixel is decoded: the container is walked, a whitelist of its parts is copied out and the rest
 is dropped, along with whatever follows the end mark. The bytes are hostile, so every read is
-bounded and every walk moves forward.
+bounded, every walk moves forward, and a file may be walked in only so many steps.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
 
@@ -17,6 +18,10 @@ from app.core.schemas import FieldError
 MAX_WIDTH = 1600
 MAX_PIXELS = 8_000_000
 MAX_GIF_SIDE = 4096
+# Steps one walk of a file may take: a segment, chunk, block or directory entry is one each. A
+# 5 MB GIF of the usual 255-byte sub-blocks takes about 20 000 of the 62 000 it is allowed.
+_BASE_STEPS = 10_000
+_BYTES_PER_STEP = 100
 
 _MESSAGES = {
     "unsupported_type": "只支持 JPEG、PNG、WebP、GIF",
@@ -81,22 +86,37 @@ def exif_orientation(data: bytes) -> int:
 
     Never raises: a short slice reads as a small number or fails a comparison.
     """
-    if data.startswith(b"\xff\xd8\xff"):
-        tiff = _jpeg_exif(data)
-    elif data.startswith(_PNG_SIGNATURE):
-        tiff = _png_exif(data)
-    elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        tiff = _webp_exif(data)
-    else:
+    budget = _budget(data)
+    try:
+        if data.startswith(b"\xff\xd8\xff"):
+            tiff = _jpeg_exif(data, budget)
+        elif data.startswith(_PNG_SIGNATURE):
+            tiff = _png_exif(data, budget)
+        elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+            tiff = _webp_exif(data, budget)
+        else:
+            return 1
+        # some writers keep the JPEG prefix inside the PNG or WebP block as well
+        return _tiff_orientation(tiff.removeprefix(_EXIF_PREFIX), budget)
+    except ValidationFailed:  # out of steps
         return 1
-    # some writers keep the JPEG prefix inside the PNG or WebP block as well
-    return _tiff_orientation(tiff.removeprefix(_EXIF_PREFIX))
 
 
-def _jpeg_exif(data: bytes) -> bytes:
+def _budget(data: bytes) -> Iterator[int]:
+    return iter(range(_BASE_STEPS + len(data) // _BYTES_PER_STEP))
+
+
+def _step(budget: Iterator[int]) -> None:
+    """A file that takes more steps than it is allowed is one that cannot be read."""
+    if next(budget, None) is None:
+        raise _refused("corrupt")
+
+
+def _jpeg_exif(data: bytes, budget: Iterator[int]) -> bytes:
     """The first APP1 segment before the picture that holds EXIF, or nothing."""
     position = 2
     while data[position : position + 1] == b"\xff":
+        _step(budget)
         fill = _JPEG_FILL.match(data, position)
         position = fill.end() if fill else position
         marker = data[position : position + 1]
@@ -110,9 +130,10 @@ def _jpeg_exif(data: bytes) -> bytes:
     return b""
 
 
-def _png_exif(data: bytes) -> bytes:
+def _png_exif(data: bytes, budget: Iterator[int]) -> bytes:
     position = len(_PNG_SIGNATURE)
     while position + 8 <= len(data):
+        _step(budget)
         length = int.from_bytes(data[position : position + 4])
         if data[position + 4 : position + 8] == b"eXIf":
             return data[position + 8 : position + 8 + length]
@@ -120,9 +141,10 @@ def _png_exif(data: bytes) -> bytes:
     return b""
 
 
-def _webp_exif(data: bytes) -> bytes:
+def _webp_exif(data: bytes, budget: Iterator[int]) -> bytes:
     position = 12
     while position + 8 <= len(data):
+        _step(budget)
         length = int.from_bytes(data[position + 4 : position + 8], "little")
         if data[position : position + 4] == b"EXIF":
             return data[position + 8 : position + 8 + length]
@@ -130,7 +152,7 @@ def _webp_exif(data: bytes) -> bytes:
     return b""
 
 
-def _tiff_orientation(tiff: bytes) -> int:
+def _tiff_orientation(tiff: bytes, budget: Iterator[int]) -> int:
     """Tag 0x0112 of the first directory: one SHORT or LONG."""
     order: Literal["little", "big"]
     if tiff.startswith(b"II*\x00"):
@@ -145,6 +167,7 @@ def _tiff_orientation(tiff: bytes) -> int:
 
     directory = number(4, 4)
     for index in range(number(directory, 2)):
+        _step(budget)
         entry = directory + 2 + 12 * index
         if entry + 12 > len(tiff):
             break
@@ -174,7 +197,9 @@ def _jpeg(data: bytes) -> CleanImage:
     size: tuple[int, int] | None = None
     scanned = False
     position = 2
+    budget = _budget(data)
     while True:
+        _step(budget)
         if _take(data, position, 1) != b"\xff":
             raise _refused("corrupt")
         fill = _JPEG_FILL.match(data, position)
@@ -231,7 +256,9 @@ def _png(data: bytes) -> CleanImage:
     size: tuple[int, int] | None = None
     pixels = False
     position = len(_PNG_SIGNATURE)
+    budget = _budget(data)
     while True:
+        _step(budget)
         head = _take(data, position, 8)
         length, kind = int.from_bytes(head[:4]), head[4:]
         chunk = _take(data, position, length + 12)
@@ -265,7 +292,9 @@ def _webp(data: bytes) -> CleanImage:
     canvas: tuple[int, int] | None = None
     size: tuple[int, int] | None = None
     position = 12
+    budget = _budget(data)
     while position < end:
+        _step(budget)
         head = _take(riff, position, 8)
         kind, length = head[:4], int.from_bytes(head[4:], "little")
         payload = _take(riff, position + 8, length)
@@ -328,23 +357,25 @@ def _gif_table(data: bytes, position: int, packed: int) -> bytes:
     return _take(data, position, 3 * 2 ** ((packed & 7) + 1)) if packed & 0x80 else b""
 
 
-def _gif_blocks(data: bytes, position: int) -> tuple[bytes, int]:
+def _gif_blocks(data: bytes, position: int, budget: Iterator[int]) -> tuple[bytes, int]:
     """The run of sub-blocks up to and including the empty one, as it lies in the file."""
     start = position
     while True:
+        _step(budget)
         length = _take(data, position, 1)[0]
         position += length + 1
         if not length:
             return data[start:position], position
 
 
-def _loop_count(blocks: bytes) -> bytes:
+def _loop_count(blocks: bytes, budget: Iterator[int]) -> bytes:
     """The loop extension with its repeat count and nothing besides, or nothing at all."""
     identifier = blocks[:12]
     if identifier not in (b"\x0bNETSCAPE2.0", b"\x0bANIMEXTS1.0"):
         return b""
     position = len(identifier)
     while length := blocks[position]:
+        _step(budget)
         if length == 3 and blocks[position + 1] == 1:
             return b"\x21\xff" + identifier + blocks[position : position + 4] + b"\x00"
         position += length + 1
@@ -360,7 +391,9 @@ def _gif(data: bytes) -> CleanImage:
     control = b""  # waits for the frame it describes
     framed = False
     position = 13 + len(colours)
+    budget = _budget(data)
     while True:
+        _step(budget)
         introducer = _take(data, position, 1)
         position += 1
         if introducer == b"\x3b":
@@ -375,14 +408,14 @@ def _gif(data: bytes) -> CleanImage:
             table = _gif_table(data, position + 9, descriptor[8])
             position += 9 + len(table)
             code_size = _take(data, position, 1)
-            blocks, position = _gif_blocks(data, position + 1)
+            blocks, position = _gif_blocks(data, position + 1, budget)
             for part in (control, introducer, descriptor, table, code_size, blocks):
                 out += part
             control = b""
             framed = True
         elif introducer == b"\x21":  # an extension
             label = _take(data, position, 1)
-            blocks, position = _gif_blocks(data, position + 1)
+            blocks, position = _gif_blocks(data, position + 1, budget)
             if label == b"\xf9":  # graphic control: delay, disposal, transparent colour
                 if len(blocks) != 6 or blocks[0] != 4:  # one sub-block of four bytes
                     raise _refused("corrupt")
@@ -390,7 +423,7 @@ def _gif(data: bytes) -> CleanImage:
             elif label == b"\x01":  # plain text takes its control block with it
                 control = b""
             elif label == b"\xff":
-                out += _loop_count(blocks)
+                out += _loop_count(blocks, budget)
         else:
             raise _refused("corrupt")
 
