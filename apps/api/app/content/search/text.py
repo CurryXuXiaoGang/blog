@@ -1,7 +1,17 @@
 import html
 import re
 from bisect import bisect_left, bisect_right
+from collections.abc import Callable
+from itertools import accumulate
 from typing import NamedTuple
+
+from app.content.search.blocks import (
+    CLOSE_TAG,
+    OPEN_TAG,
+    Line,
+    paragraph_breaks,
+    split_blocks,
+)
 
 _HAN = r"\u4e00-\u9fff"
 _BOUNDARY = re.compile(rf"(?<=[{_HAN}])(?=[A-Za-z0-9])|(?<=[A-Za-z0-9])(?=[{_HAN}])")
@@ -11,11 +21,9 @@ _SNIPPET_LENGTH = 96
 _SNIPPET_LEAD = 30
 
 # real HTML only, so that the "<" of "i<n" cannot reach a ">" further down the text:
-# a tag name with well-formed ASCII attributes, a comment, or a <scheme:...> autolink
-_ATTRIBUTE = r"""\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?"""
+# a tag, a comment, or a <scheme:...> autolink
 TAG = re.compile(
-    rf"<[A-Za-z][A-Za-z0-9-]*(?:{_ATTRIBUTE})*\s*/?>"
-    r"|</[A-Za-z][A-Za-z0-9-]*\s*>"
+    rf"{OPEN_TAG}|{CLOSE_TAG}"
     r"|<!--(?s:.*?)-->"
     r"|<[A-Za-z][A-Za-z0-9+.-]+:[^\s<>]*>"
 )
@@ -28,18 +36,19 @@ URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
 _CONSTRUCT = re.compile(
     "|".join(
         (
-            r"^(?P<quote>(?:[ ]{0,3}>)*)"
-            r"(?P<lead>[ ]{0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]{1,4})?[ ]{0,3})"
-            r"(?P<fence>`{3,}(?=[^`\n]*$)|~{3,})",
+            # a footnote definition the block scan did not place: never let it through
+            r"^[ \t>]*\[\^[^\[\]\s]{1,999}\]:[^<\n]*$",
             # a reference definition
-            r"^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[(?!\^)(?:\\.|[^\[\]\\]){1,999}\]:"
+            r"^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*"
+            r"\[(?!\^)(?:\\.|[^\[\]\\]){1,999}\]:"
             r"[ \t]*(?:\n[ \t>]*)?(?:<[^<>\n]*>|\S+)"
-            r"""(?:(?:[ \t]+|[ \t]*\n[ \t>]*)(?:"[^"]{0,999}"|'[^']{0,999}'|\([^()]{0,999}\)))?"""
+            r"(?:(?:[ \t]+|[ \t]*\n[ \t>]*)"
+            r"""(?:"(?:\\.|[^"\\]){0,999}"|'(?:\\.|[^'\\]){0,999}'|\([^()]{0,999}\)))?"""
             r"[ \t]*$",
             r"\\(?P<escaped>[!-/:-@\[-`{-~])",
             r"(?P<ticks>`+)",
-            # a browser hides everything after an unclosed comment or script, so so do we
-            r"<!--(?s:.*?)(?:-->|\Z)",
+            r"(?P<comment><!--)",
+            # a browser hides everything after an unclosed script, so so do we
             r"(?i:<(?P<raw>script|style)(?![A-Za-z0-9-])(?s:.*?)(?:</(?P=raw)(?![A-Za-z0-9-])"
             r"[^<>]*>|\Z))",
             r"<[^\s<>@]+@[^\s<>]+>",
@@ -49,23 +58,12 @@ _CONSTRUCT = re.compile(
             # malformed tags that a browser still accepts, and so never shows
             r"<[A-Za-z][^<>\s]*\s[^<>]*(?i:href|src)\s*=[^<>]*>",
             r"(?P<target>\]\()",
-            r"(?P<label>\]\[[^\[\]]*\])",
+            r"(?P<label>\]\[(?!\^)[^\[\]]*\])",
             rf"(?i:{URL.pattern}|www\.[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+)",
         )
     ),
     re.MULTILINE,
 )
-# where a paragraph ends, which no inline code can cross
-_BREAK = re.compile(r"\n(?=[ \t]*(?:$|[#>|<]|[-*+][ \t]|\d{1,9}[.)][ \t]|```|~~~))", re.MULTILINE)
-# raw HTML up to the next blank line: a backtick in it is not code, so it must not shield a comment
-_HTML_BLOCK = re.compile(
-    r"^(?:[ ]{0,3}(?:>|[-*+][ ]|\d{1,9}[.)][ ]))*[ ]{0,3}"
-    r"</?(?:address|article|aside|blockquote|caption|center|dd|details|dialog|div|dl|dt"
-    r"|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|menu|nav|ol|p|pre|section"
-    r"|summary|table|tbody|td|tfoot|th|thead|tr|ul)(?![A-Za-z0-9-])",
-    re.MULTILINE | re.IGNORECASE,
-)
-_BLANK_LINE = re.compile(r"^[ \t]*$", re.MULTILINE)
 _SPACE = re.compile(r"\s*")
 _ANGLE_ADDRESS = re.compile(r"<[^<>\n]*>")
 _PARENTHESIS = re.compile(r"[()]|\s+")
@@ -76,8 +74,12 @@ _BLOCK_MARK = re.compile(
 # rules, setext underlines and table delimiter rows
 _RULE = re.compile(r"^[ \t|:=*_-]+$", re.MULTILINE)
 # underscores inside a word, as in snake_case, are not emphasis
-_EMPHASIS = re.compile(r"\*+|~~|(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])|(?<!\S)\||\|(?!\S)")
+# a "*" with spaces on both sides is a times sign, not emphasis
+_EMPHASIS = re.compile(
+    r"(?<![\s*])\*+|(?<!\*)\*+(?![\s*])|~~|(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])|(?<!\S)\||\|(?!\S)"
+)
 _BRACKET = re.compile(r"!?\[|\]\x01?")
+_FOOTNOTE_REF = re.compile(r"\[\^([^\[\]\s]{1,999})\]")
 _KEPT = re.compile(r"\x00(\d+)\x00")
 
 
@@ -121,50 +123,83 @@ def snippet(patterns: list[re.Pattern[str]], body: str, summary: str) -> list[Se
 def plain_text(markdown: str) -> str:
     """What a reader sees: code verbatim, everything else without markup and addresses."""
     # NUL and SOH mark places below, so the body must not bring its own
-    source = markdown.replace("\r\n", "\n").replace("\x00", "").replace("\x01", "")
+    source = markdown.removeprefix("\ufeff").replace("\r\n", "\n")
+    source = source.replace("\x00", "").replace("\x01", "")
     kept: list[str] = []  # code and escaped characters, which markup removal must not touch
-    pieces: list[str] = []
 
-    def keep(text: str) -> None:
-        pieces.append(f"\x00{len(kept)}\x00")
+    def keep(text: str) -> str:
         kept.append(text)
+        return f"\x00{len(kept) - 1}\x00"
+
+    body, notes = split_blocks(source, keep)
+    shown: set[str] = set()
+
+    def reference(found: re.Match[str]) -> str:
+        label = found[1].casefold()
+        if label not in notes:
+            return found[0]  # without a definition it is ordinary text
+        shown.add(label)
+        return ""
+
+    text = _FOOTNOTE_REF.sub(reference, _inline(body, keep))
+    # only what the body itself refers to: the page shows no other footnote
+    for label in [label for label in notes if label in shown]:
+        text += "\n\n" + _FOOTNOTE_REF.sub(reference, _inline(notes[label], keep))
+    for noise, rest in ((_RULE, " "), (_BLOCK_MARK, ""), (_EMPHASIS, "")):
+        text = noise.sub(rest, text)
+    text = html.unescape(_without_link_brackets(text))
+    text = _KEPT.sub(lambda m: kept[int(m[1])], text)
+    return " ".join(text.split())
+
+
+def _inline(lines: list[Line], keep: Callable[[str], str]) -> str:
+    """Drop comments, tags and addresses from these lines, setting inline code aside."""
+    source = "\n".join(line.text for line in lines)
+    starts = list(accumulate((len(line.text) + 1 for line in lines), initial=0))
+    pieces: list[str] = []
 
     runs: dict[int, list[int]] = {}
     for run in re.finditer("`+", source):
         runs.setdefault(len(run[0]), []).append(run.start())
-    breaks = [m.start() for m in _BREAK.finditer(source)]
+    breaks = sorted(starts[number] - 1 for number in paragraph_breaks(lines) if number)
     closers = _closing_parentheses(source)
-    html_starts = [m.start() for m in _HTML_BLOCK.finditer(source)]
-    blanks = [m.start() for m in _BLANK_LINE.finditer(source)]
-
-    def in_html_block(at: int) -> bool:
-        block = bisect_right(html_starts, at)
-        blank = bisect_right(blanks, at)
-        return block > 0 and (blank == 0 or html_starts[block - 1] > blanks[blank - 1])
+    last_comment_end = source.rfind("-->")
 
     done = 0
     while found := _CONSTRUCT.search(source, done):
         pieces.append(source[done : found.start()])
         done = found.end()
-        if (found["fence"] or found["ticks"]) and in_html_block(found.start()):
-            pieces.append(" ")
-        elif found["fence"]:
-            code, done = _fenced_code(source, found)
-            pieces.append(" ")
-            keep(code)
-            pieces.append(" ")
-        elif found["escaped"]:
-            keep(found["escaped"])
+        raw = (found["ticks"] or found["escaped"] or found["comment"]) and (
+            lines[bisect_right(starts, found.start()) - 1].raw
+        )
+        if found["escaped"]:
+            if raw:
+                pieces.append("\\")
+                done = found.start() + 1
+            else:
+                pieces.append(keep(found["escaped"]))
         elif ticks := found["ticks"]:
             same = runs.get(len(ticks), [])
             index = bisect_left(same, done)
             close = same[index] if index < len(same) else None
             next_break = bisect_left(breaks, done)
-            if close is None or (next_break < len(breaks) and breaks[next_break] < close):
-                keep(ticks)
+            if raw:
+                pieces.append(ticks)
+            elif close is None or (next_break < len(breaks) and breaks[next_break] < close):
+                pieces.append(keep(ticks))
             else:
-                keep(source[done:close])
+                pieces.append(keep(source[done:close]))
                 done = close + len(ticks)
+        elif found["comment"]:
+            # "<!-->" is already a whole comment; the check keeps unclosed ones from rescanning
+            after = found.start() + 2
+            if last_comment_end >= after:
+                done = source.find("-->", after) + 3
+                pieces.append(" ")
+            elif raw:
+                done = len(source)
+            else:
+                pieces.append(found["comment"])  # in running text the reader sees it
         elif found["target"]:
             end = _target_end(source, done, closers)
             pieces.append("]\x01" if end else "](")
@@ -174,36 +209,7 @@ def plain_text(markdown: str) -> str:
         else:
             pieces.append(" ")
     pieces.append(source[done:])
-
-    text = "".join(pieces)
-    for noise, rest in ((_RULE, " "), (_BLOCK_MARK, ""), (_EMPHASIS, "")):
-        text = noise.sub(rest, text)
-    text = html.unescape(_without_link_brackets(text))
-    text = _KEPT.sub(lambda m: kept[int(m[1])], text)
-    return " ".join(text.split())
-
-
-def _fenced_code(source: str, opening: re.Match[str]) -> tuple[str, int]:
-    """The code of the block that `opening` starts, and where the block ends."""
-    quote = re.compile(rf"(?:[ ]{{0,3}}>){{{opening['quote'].count('>')}}}")
-    indent = len(opening["lead"])
-    fence = opening["fence"]
-    closing = re.compile(rf"[ ]{{0,3}}{fence[0]}{{{len(fence)},}}[ \t]*$")
-    lines: list[str] = []
-    end = source.find("\n", opening.end()) + 1 or len(source)
-    while end < len(source):
-        stop = source.find("\n", end) + 1 or len(source)
-        line = source[end:stop].rstrip("\n")
-        prefix = quote.match(line)
-        rest = line[prefix.end() :] if prefix else ""
-        # leaving the quote or list item ends the block even without a closing fence
-        if not prefix or (rest.strip() and rest[:indent].strip()):
-            break
-        end = stop
-        if closing.match(rest[indent:]):
-            break
-        lines.append(rest[indent:])
-    return "\n".join(lines), end
+    return "".join(pieces)
 
 
 def _closing_parentheses(source: str) -> dict[int, int]:
