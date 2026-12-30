@@ -1,9 +1,11 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { CONTENT_LANG } from '@/lib/i18n/lang'
 import type { ConfirmText } from './confirmText'
 import styles from './write.module.css'
 
-type Props = ConfirmText & {
+type Props = Omit<ConfirmText, 'lines'> & {
+  /** The first is a paragraph, the rest a list. */
+  lines: ReactNode[]
   open: boolean
   /** Said after the list. */
   closing?: string
@@ -35,7 +37,7 @@ export default function ConfirmDialog(props: Props) {
   const titleId = useId()
   const [first = '', ...rest] = lines
   // A closed dialog is not shown, and its copy of a title must not pass for the one on the page.
-  const at = open && authored ? first.indexOf(authored) : -1
+  const at = open && authored && typeof first === 'string' ? first.indexOf(authored) : -1
   const tones = {
     primary: styles.primary,
     plain: styles.button,
@@ -82,7 +84,7 @@ export default function ConfirmDialog(props: Props) {
         {title}
       </h2>
       <p className={styles.text}>
-        {authored && at >= 0 ? (
+        {authored && typeof first === 'string' && at >= 0 ? (
           <>
             {first.slice(0, at)}
             <span lang={CONTENT_LANG}>{authored}</span>

@@ -819,6 +819,20 @@ describe('切换语言与插入图片', () => {
     return view
   }
 
+  it('写作页面的英文界面 / 八成提示是英文，切换后跟着换', async () => {
+    api.images.mockResolvedValue({ ok: true, data: { usage: usage(40, 1.65 * GB) } })
+    const view = await openIn('en')
+
+    expect(screen.getByText('40 of 50 uploads used today')).toBeInTheDocument()
+    expect(screen.getByText('Images use 1.65 GB of 2 GB')).toBeInTheDocument()
+
+    view.switchTo('zh')
+
+    expect(screen.getByText('今天已传 40 张，上限 50 张')).toBeInTheDocument()
+    expect(screen.getByText('图片已用 1.65 GB，上限 2 GB')).toBeInTheDocument()
+    expect(screen.queryByText(/uploads used today/)).toBeNull()
+  })
+
   it('切换语言不影响稿子 / 图片上传中切换：条目还在、状态换成英文、每张只传一次', async () => {
     const finish: ((value: unknown) => void)[] = []
     api.uploadImage.mockImplementation(() => new Promise((resolve) => finish.push(resolve)))

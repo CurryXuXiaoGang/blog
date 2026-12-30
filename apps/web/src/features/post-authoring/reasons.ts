@@ -4,7 +4,7 @@
  */
 import type { FieldError } from '@/lib/api-client'
 import { zh, type Problem, type WriteKey } from './messages'
-import { sizeText } from './usage'
+import { wholeSize } from './usage'
 
 const UNKNOWN: Problem = { key: 'serverBroke' }
 
@@ -32,7 +32,7 @@ const TOO_LONG = new Map<string, Problem>([
 export function refusalProblem(code: string, params?: Record<string, number>): Problem {
   // always over 1 MB when storage is full, so the size reads the same in both languages
   if (code === 'storage_full' && params?.usedBytes !== undefined) {
-    return { key: 'storageFull', values: { used: sizeText(params.usedBytes) } }
+    return { key: 'storageFull', values: { used: wholeSize(params.usedBytes) } }
   }
   if (code === 'daily_limit' && params?.limit !== undefined) {
     return { key: 'dailyLimit', values: { n: params.limit } }

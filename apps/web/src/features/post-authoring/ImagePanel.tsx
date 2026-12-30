@@ -331,8 +331,9 @@ export default function ImagePanel(props: Props) {
       {tooMany && <Notice>{t('upToTen')}</Notice>}
       {missed && <Notice>{t('dropIntoBody')}</Notice>}
       {usage &&
-        usageHints(usage).map((hint) => (
-          <p key={hint} className={`${styles.hint} ${styles.changed}`}>
+        usageHints(usage, t).map((hint, index) => (
+          // 不用句子当 key：换语言时还是同一行
+          <p key={index} className={`${styles.hint} ${styles.changed}`}>
             {hint}
           </p>
         ))}
