@@ -521,6 +521,34 @@ export type ProblemDetails = {
 };
 
 /**
+ * RelatedPost
+ */
+export type RelatedPost = {
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * RelatedPosts
+ */
+export type RelatedPosts = {
+    /**
+     * Items
+     */
+    items: Array<RelatedPost>;
+};
+
+/**
  * SaveInput
  *
  * A save replaces the whole working copy, so nothing may be left out.
@@ -1411,6 +1439,36 @@ export type GetPostResponses = {
 };
 
 export type GetPostResponse = GetPostResponses[keyof GetPostResponses];
+
+export type RelatedPostsData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/posts/{slug}/related';
+};
+
+export type RelatedPostsErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type RelatedPostsError = RelatedPostsErrors[keyof RelatedPostsErrors];
+
+export type RelatedPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: RelatedPosts;
+};
+
+export type RelatedPostsResponse = RelatedPostsResponses[keyof RelatedPostsResponses];
 
 export type SearchPostsData = {
     body?: never;

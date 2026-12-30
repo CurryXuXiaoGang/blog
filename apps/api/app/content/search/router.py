@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.caching import cached_json
 from app.content.search import service
-from app.content.search.schemas import SearchPage
+from app.content.search.schemas import RelatedPosts, SearchPage
 from app.core.db.session import get_session
 from app.core.errors import TooManyRequestsError
 from app.core.problem import problem_responses
@@ -31,4 +31,12 @@ async def search_posts(
     found = await service.search_posts(
         session, state.search_index, query, page=page, page_size=page_size
     )
+    return cached_json(request, found, {})
+
+
+@router.get("/posts/{slug}/related", response_model=RelatedPosts, responses=problem_responses(404))
+async def related_posts(
+    request: Request, session: Annotated[AsyncSession, Depends(get_session)], slug: str
+) -> Response:
+    found = await service.related_posts(session, request.app.state.search_index, slug)
     return cached_json(request, found, {})
