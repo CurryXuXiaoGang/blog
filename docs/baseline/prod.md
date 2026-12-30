@@ -43,6 +43,7 @@ proposal 的 capability 名称优先取自这里；一个 capability 对应 `ope
 | 内容站 | `site-search` | 站内搜索 |
 | 内容站 | `site-shell` | 站点外壳：导航、页脚、主题（跟随系统）、404 与错误页 |
 | 内容站 | `media` | 图片上传与托管 |
+| 内容站 | `agent-drafts` | 作者自己的机器人把文章连同图片投递成草稿；只能存草稿，发布仍由作者做 |
 | 内容站 | `site-language` | 公开页面的界面语言（中文、英文）：按什么决定、语言切换按钮、内容的语言标注 |
 | 运维 | `site-deployment` | 站点 `blog.curryxu.com` 的线上地址与 HTTPS、与「我的秘书」共用 ALB（不影响其正常访问）、一段式发布与镜像标签回滚 |
 | 账号 | `account` | **已下线，由 curryxu.com 提供**（原含注册、登录、重置密码、会话、账号资料、数据导出与注销） |
