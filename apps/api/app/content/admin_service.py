@@ -22,6 +22,7 @@ from app.content.admin_schemas import (
 from app.content.media import repositories as media_repositories
 from app.content.media.service import local_media_addresses, media_url
 from app.content.models import Post, PostStatus, PostWorkingCopy
+from app.content.tags import clean_tags
 from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
 from app.core.schemas import CurrentVersion, FieldError
 
@@ -37,6 +38,23 @@ _LIMITS = (
     ("summary", "summary", 300, _NOT_IN_A_LINE),
     ("body_markdown", "bodyMarkdown", 100_000, _NOT_IN_A_BODY),
 )
+_MOST_TAGS = 5
+_LONGEST_TAG = 30
+# as sent, before runs of space are joined
+_LONGEST_TYPED_TAG = 150
+
+
+def _tags_error(tags: list[str]) -> FieldError | None:
+    if len(tags) > _MOST_TAGS:
+        message = f"最多 {_MOST_TAGS} 个标签"
+        return FieldError(field="tags", code="too_many", message=message)
+    for tag in tags:
+        if _NOT_IN_A_LINE.search(tag):
+            return FieldError(field="tags", code="invalid_format", message="含有不允许的字符")
+        if len(tag) > _LONGEST_TYPED_TAG or len(" ".join(tag.split())) > _LONGEST_TAG:
+            message = f"最多 {_LONGEST_TAG} 个字符"
+            return FieldError(field="tags", code="too_long", message=message)
+    return None
 
 
 def check_fields(data: PostInput) -> None:
@@ -51,6 +69,8 @@ def check_fields(data: PostInput) -> None:
         else:
             continue
         errors.append(error.model_dump())
+    if data.tags is not None and (refused := _tags_error(data.tags)):
+        errors.append(refused.model_dump())
     if errors:
         raise ValidationFailed(errors)
 
@@ -93,7 +113,8 @@ def _as_published(copy: PostWorkingCopy) -> dict[str, str]:
     }
 
 
-def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
+def _content_changed(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
+    """Whether publishing would change the address or the text: what moves the update time."""
     public = {
         "slug": public_slug,
         "title": post.title,
@@ -101,6 +122,10 @@ def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str
         "body_markdown": post.body_markdown,
     }
     return _as_published(copy) != public
+
+
+def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
+    return _content_changed(copy, post, public_slug) or clean_tags(copy.tags)[0] != post.tags
 
 
 def check_publishable(content: dict[str, str]) -> None:
@@ -154,6 +179,7 @@ class AdminService:
             slug=copy.slug,
             title=copy.title,
             summary=copy.summary,
+            tags=copy.tags,
             has_unpublished_changes=post is not None
             and _has_unpublished_changes(copy, post, public_slug),
             published_at=post.published_at.astimezone(UTC) if post and post.published_at else None,
@@ -223,7 +249,8 @@ class AdminService:
         row = await repositories.find_working_copy(self.session, post_id)
         assert row  # locked above
         copy, post, public_slug = row
-        content = data.model_dump(exclude={"version"})
+        # tags left out are not among what is compared or written
+        content = data.model_dump(exclude={"version"}, exclude_none=True)
         # the same content again succeeds, so a save whose response was lost can be resent
         if any(getattr(copy, name) != value for name, value in content.items()):
             check_version(copy, data.version, _status(post))
@@ -248,19 +275,25 @@ class AdminService:
         changed = post is None or _has_unpublished_changes(copy, post, public_slug)
         if post and post.status == PostStatus.PUBLISHED and not changed:
             return self.to_admin_post(copy, post, public_slug)
+        content_changed = post is None or _content_changed(copy, post, public_slug)
+        tags, tag_keys = clean_tags(copy.tags)
         slug = content.pop("slug")
         if await repositories.find_slug_owner(self.session, slug) not in (None, post_id):
             raise _slug_taken()
         try:
             if post is None:
-                await repositories.insert_post(self.session, post_id, **content)
+                await repositories.insert_post(
+                    self.session, post_id, **content, tags=tags, tag_keys=tag_keys
+                )
             else:
                 await repositories.update_post(
                     self.session,
                     post_id,
                     # a first publication counts even if the row already held the content
-                    touch_updated_at=changed or post.published_at is None,
+                    touch_updated_at=content_changed or post.published_at is None,
                     **content,
+                    tags=tags,
+                    tag_keys=tag_keys,
                     status=PostStatus.PUBLISHED,
                 )
             if slug != public_slug:
@@ -298,6 +331,7 @@ class AdminService:
         copy.title = post.title
         copy.summary = post.summary
         copy.body_markdown = post.body_markdown
+        copy.tags = list(post.tags)
         return await self._commit_next_version(copy)
 
     async def delete_draft(self, post_id: uuid.UUID, version: int) -> None:
@@ -351,6 +385,7 @@ class AdminService:
         """Delete a draft as of the commit; the row stays for good."""
         copy.deleted_at = func.now()
         copy.slug = copy.title = copy.summary = copy.body_markdown = ""
+        copy.tags = []
 
     async def check_images(self, body: str) -> None:
         """Readers must not be shown a picture that never arrived or has been deleted."""

@@ -50,6 +50,7 @@ export const zh = {
   slugTaken: '这个地址已被使用',
   forbiddenChars: '含有不允许的字符',
   maxChars: '最多 {n} 个字符',
+  tagLimit: '最多 {n} 个标签',
   // apart from maxChars: English writes this number with a separator
   maxBodyChars: '最多 100000 个字符',
   missingImage: '正文里有没传上去或已删除的图片',
@@ -256,6 +257,7 @@ export const en: Record<WriteKey, string> = {
   slugTaken: 'This address is already taken',
   forbiddenChars: 'Contains characters that aren’t allowed',
   maxChars: 'At most {n} characters',
+  tagLimit: 'Up to {n} tags',
   maxBodyChars: 'At most 100,000 characters',
   missingImage: 'The body has an image that didn’t upload or was deleted',
   editPost: 'Edit post',

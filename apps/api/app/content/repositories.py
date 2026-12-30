@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from sqlalchemy import Row, Select, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
@@ -126,12 +126,13 @@ async def post_exists(session: AsyncSession, post_id: uuid.UUID) -> bool:
 
 
 async def insert_working_copy(
-    session: AsyncSession, post_id: uuid.UUID, content: dict[str, str]
+    session: AsyncSession, post_id: uuid.UUID, content: Mapping[str, object]
 ) -> bool:
     """False when the id already has a working copy, which is left as it is."""
     statement = (
         insert(PostWorkingCopy)
-        .values(id=post_id, **content)
+        # None says nothing about a column, which then takes its default
+        .values(id=post_id, **{name: v for name, v in content.items() if v is not None})
         .on_conflict_do_nothing(index_elements=[PostWorkingCopy.id])
         .returning(PostWorkingCopy.id)
     )
@@ -144,7 +145,7 @@ async def find_slug_owner(session: AsyncSession, slug: str) -> uuid.UUID | None:
     return (await session.execute(statement)).scalar_one_or_none()
 
 
-async def insert_post(session: AsyncSession, post_id: uuid.UUID, **content: str) -> None:
+async def insert_post(session: AsyncSession, post_id: uuid.UUID, **content: object) -> None:
     """The first publication of a working copy: published, and both times are now."""
     session.add(
         Post(

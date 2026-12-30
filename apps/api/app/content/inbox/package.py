@@ -353,7 +353,8 @@ def _text_errors(short: Mapping[str, str], body: str) -> list[dict[str, str]]:
     """The rules for saving a draft, then those for publishing it."""
     try:
         # not validated by the model: `check_fields` judges any text, surrogates included
-        check_fields(PostInput.model_construct(None, **short, body_markdown=body))
+        fields: dict[str, Any] = {**short, "body_markdown": body}
+        check_fields(PostInput.model_construct(None, **fields))
         check_publishable({**short, "body_markdown": body})
     except ValidationFailed as refused:
         assert refused.extra
