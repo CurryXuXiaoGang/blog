@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import zipfile
@@ -15,7 +16,11 @@ from typing import Any
 
 import boto3
 import pytest
-from botocore.exceptions import EndpointConnectionError
+from botocore.exceptions import (
+    ConnectionClosedError,
+    EndpointConnectionError,
+    ReadTimeoutError,
+)
 from moto import mock_aws
 from moto.core.models import DEFAULT_ACCOUNT_ID
 
@@ -552,3 +557,139 @@ def test_投递工具_服务端错误只给代码(aws: Aws, tmp_path: Path) -> N
     assert code == 1
     assert "AccessDenied" in out
     assert "secret" not in out and BUCKET not in out
+
+
+def _on(aws: Aws, operation: str, happen: Callable[[], Any]) -> Callable[[str], Any]:
+    """Sessions whose `operation` on S3 does `happen` instead of being sent."""
+
+    def session(profile: str) -> Any:
+        made = aws.session(profile)
+        made.events.register(f"before-send.s3.{operation}", lambda **_: happen())
+        return made
+
+    return session
+
+
+def _raise(error: Exception) -> Any:
+    raise error
+
+
+_RERUN = "直接重跑同一条命令，同样的内容不会多出一篇。"
+
+
+def test_投递工具_下一步_上传被拒绝(aws: Aws, tmp_path: Path) -> None:
+    session = _on(aws, "PutObject", lambda: _answer_with(403, "AccessDenied"))
+
+    code, out = run(aws, folder_of(tmp_path), session_factory=session)
+
+    assert code == 1
+    assert out == (
+        "没有传上去（AccessDenied）。"
+        "请作者确认部署配置里的 AGENT_UPLOADER_USER 填了这个 IAM 用户名，"
+        "并且运行过 deploy/deploy.sh infra，然后重跑。\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("happen", "code_shown"),
+    [
+        (lambda: _answer_with(500, "InternalError"), "InternalError"),
+        (lambda: _answer_with(503, "SlowDown"), "SlowDown"),
+        (lambda: _raise(ReadTimeoutError(endpoint_url="http://s3.invalid")), "ReadTimeoutError"),
+        (
+            lambda: _raise(ConnectionClosedError(endpoint_url="http://s3.invalid")),
+            "ConnectionClosedError",
+        ),
+        # botocore does not wrap everything the connection underneath can raise
+        (lambda: _raise(ssl.SSLError("secret detail")), "SSLError"),
+    ],
+    ids=["500", "503", "超时", "断开", "未包装的错误"],
+)
+def test_投递工具_下一步_可能已经传上去(
+    aws: Aws, tmp_path: Path, happen: Callable[[], Any], code_shown: str
+) -> None:
+    session = _on(aws, "PutObject", happen)
+
+    code, out = run(aws, folder_of(tmp_path), session_factory=session)
+
+    assert code == 1
+    assert out == f"上传出错（{code_shown}），包可能已经传上去了。{_RERUN}\n"
+
+
+def test_投递工具_下一步_别的4xx(aws: Aws, tmp_path: Path) -> None:
+    session = _on(aws, "PutObject", lambda: _answer_with(400, "InvalidRequest"))
+
+    code, out = run(aws, folder_of(tmp_path), session_factory=session)
+
+    assert code == 1
+    assert out == "没有传上去（InvalidRequest）。重跑一次；一直这样，把这个错误代码交给作者。\n"
+
+
+@pytest.mark.parametrize(
+    ("happen", "code_shown"),
+    [
+        (lambda: _answer_with(500, "InternalError"), "InternalError"),
+        (lambda: _raise(ssl.SSLError("secret detail")), "SSLError"),
+    ],
+    ids=["500", "未包装的错误"],
+)
+def test_投递工具_下一步_读结果出错(
+    aws: Aws, tmp_path: Path, happen: Callable[[], Any], code_shown: str
+) -> None:
+    session = _on(aws, "GetObject", happen)
+
+    code, out = run(aws, folder_of(tmp_path), session_factory=session)
+
+    assert code == 1
+    assert out == (
+        f"已上传，等处理结果。\n已上传，但读结果出错（{code_shown}）。"
+        "过几分钟重跑同一条命令看结果，不会多出一篇。\n"
+    )
+
+
+def _key_sent(aws: Aws) -> str:
+    [key] = [key for key in aws.objects() if key.startswith("inbox/")]
+    return key
+
+
+def test_投递工具_下一步_等不到(aws: Aws, tmp_path: Path) -> None:
+    code, out = run(aws, folder_of(tmp_path))
+
+    assert code == 3
+    assert out == (
+        "已上传，等处理结果。\n还没处理：已上传，180 秒内没有等到结果。"
+        "包最多留 7 天，博客可能稍后才处理。过几分钟重跑同一条命令；"
+        f"一直这样，请作者看 api 的日志（包 {_key_sent(aws)}）。\n"
+    )
+
+
+def test_投递工具_下一步_博客处理出错(aws: Aws, tmp_path: Path) -> None:
+    clock = Clock(aws.answer(Outcome("failed", "处理投递包时出错")))
+
+    code, out = run(aws, folder_of(tmp_path), clock=clock)
+
+    assert code == 1
+    assert out == (
+        "已上传，等处理结果。\n失败：处理投递包时出错\n草稿是否存了不能确定。"
+        "重跑一次同一条命令，同样的内容不会多出一篇；"
+        f"还是这样，请作者看 api 的日志（包 {_key_sent(aws)}）。\n"
+    )
+
+
+def test_投递工具_下一步_结果读不懂(aws: Aws, tmp_path: Path) -> None:
+    code, out = run(aws, folder_of(tmp_path), clock=Clock(aws.answer(b"[]")))
+
+    assert code == 1
+    assert out == (
+        "已上传，等处理结果。\n已上传，但结果读不懂。过几分钟重跑同一条命令看结果，不会多出一篇。\n"
+    )
+
+
+def test_投递方得到结果_一条原因只印一遍(aws: Aws, tmp_path: Path) -> None:
+    errors = [{"field": "slug", "code": "slug_taken", "message": "这个地址已被使用"}]
+    clock = Clock(aws.answer(Outcome("rejected", "这个地址已被使用", errors=errors)))
+
+    code, out = run(aws, folder_of(tmp_path), clock=clock)
+
+    assert code == 1
+    assert out == "已上传，等处理结果。\n拒绝：slug：这个地址已被使用\n"

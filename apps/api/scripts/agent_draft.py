@@ -54,6 +54,13 @@ _MAX_RESULT_BYTES = 64 * 1024
 _NOT_THERE = frozenset({"NoSuchKey", "AccessDenied"})
 _LABELS = {"saved": "已保存", "exists": "已存在", "rejected": "拒绝", "failed": "失败"}
 _MANIFEST = "manifest.json"
+# what the sender, often a robot, is to do next
+_NO_UPLOAD_GRANT = (
+    "请作者确认部署配置里的 AGENT_UPLOADER_USER 填了这个 IAM 用户名，"
+    "并且运行过 deploy/deploy.sh infra，然后重跑。"
+)
+_RERUN = "直接重跑同一条命令，同样的内容不会多出一篇。"
+_RERUN_LATER = "过几分钟重跑同一条命令看结果，不会多出一篇。"
 
 _OK, _REFUSED, _USAGE, _NO_RESULT = 0, 1, 2, 3
 
@@ -223,10 +230,12 @@ def _deliver(
     # both requests refuse a bucket of that name that is someone else's
     owned = {"Bucket": f"curryxu-blog-media-{account}-{_REGION}", "ExpectedBucketOwner": account}
     name = uuid.uuid4().hex
+    key = f"{INBOX_PREFIX}{name}.zip"
     try:
-        s3.put_object(Key=f"{INBOX_PREFIX}{name}.zip", Body=package, **owned)
-    except (BotoCoreError, ClientError) as error:
-        raise _Stop(_REFUSED, f"上传失败：{_code(error)}") from None
+        s3.put_object(Key=key, Body=package, **owned)
+    # not only botocore's own: the connection underneath raises some errors unwrapped
+    except Exception as error:
+        raise _Stop(_REFUSED, _upload_failed(error)) from None
     out.write("已上传，等处理结果。\n")
     out.flush()
 
@@ -236,19 +245,36 @@ def _deliver(
             body = s3.get_object(Key=f"{RESULT_PREFIX}{name}.json", **owned)["Body"]
             data = body.read(_MAX_RESULT_BYTES + 1)
             break
-        except ClientError as error:
-            if _code(error) not in _NOT_THERE:
-                raise _Stop(_REFUSED, f"已上传，但读结果失败：{_code(error)}") from None
-        except BotoCoreError as error:
-            raise _Stop(_REFUSED, f"已上传，但读结果失败：{_code(error)}") from None
+        except Exception as error:
+            if not (isinstance(error, ClientError) and _code(error) in _NOT_THERE):
+                message = f"已上传，但读结果出错（{_code(error)}）。{_RERUN_LATER}"
+                raise _Stop(_REFUSED, message) from None
         if monotonic() >= deadline:
-            raise _Stop(_NO_RESULT, f"还没处理：已上传，{_WAIT_SECONDS} 秒内没有等到结果。")
+            message = (
+                f"还没处理：已上传，{_WAIT_SECONDS} 秒内没有等到结果。"
+                "包最多留 7 天，博客可能稍后才处理。过几分钟重跑同一条命令；"
+                f"一直这样，请作者看 api 的日志（包 {key}）。"
+            )
+            raise _Stop(_NO_RESULT, message)
         sleep(_POLL_SECONDS)
-    return _report(data, out)
+    return _report(data, key, out)
 
 
-def _report(data: bytes, out: TextIO) -> int:
-    unreadable = _Stop(_REFUSED, "已上传，但结果读不懂。")
+def _upload_failed(error: Exception) -> str:
+    """Only an answer below 500 says for certain that nothing was stored."""
+    code = _code(error)
+    status = None
+    if isinstance(error, ClientError):
+        status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    if status is None or status >= 500:
+        return f"上传出错（{code}），包可能已经传上去了。{_RERUN}"
+    if code == "AccessDenied":
+        return f"没有传上去（{code}）。{_NO_UPLOAD_GRANT}"
+    return f"没有传上去（{code}）。重跑一次；一直这样，把这个错误代码交给作者。"
+
+
+def _report(data: bytes, key: str, out: TextIO) -> int:
+    unreadable = _Stop(_REFUSED, f"已上传，但结果读不懂。{_RERUN_LATER}")
     if len(data) > _MAX_RESULT_BYTES:
         raise unreadable
     try:
@@ -258,9 +284,19 @@ def _report(data: bytes, out: TextIO) -> int:
         errors = [f"{error['field']}：{error['message']}" for error in result.get("errors", [])]
     except ValueError, RecursionError, KeyError, TypeError:
         raise unreadable from None
-    out.write(f"{label}\n" if message == label else f"{label}：{message}\n")
-    for line in errors:
-        out.write(f"{line}\n")
+    # one reason that is also the message is told once, with its field
+    if len(errors) == 1 and result["errors"][0]["message"] == message:
+        out.write(f"{label}：{errors[0]}\n")
+    else:
+        out.write(f"{label}\n" if message == label else f"{label}：{message}\n")
+        for line in errors:
+            out.write(f"{line}\n")
+    if status == "failed":
+        # the draft may have been committed before whatever went wrong
+        out.write(
+            "草稿是否存了不能确定。重跑一次同一条命令，同样的内容不会多出一篇；"
+            f"还是这样，请作者看 api 的日志（包 {key}）。\n"
+        )
     if edit_url := result.get("editUrl"):
         out.write(f"编辑地址：{edit_url}\n")
     return _OK if status in ("saved", "exists") else _REFUSED
