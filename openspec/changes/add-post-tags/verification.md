@@ -31,11 +31,11 @@
 
 ### Scenario → 测试覆盖
 
-51 条都有自动化测试。后端在 `apps/api/tests/integration/`，web 单元测试在 `apps/web/src/`，端到端在 `apps/web/e2e/`。名字省去 `test_` 前缀。
+52 条都有自动化测试。后端在 `apps/api/tests/integration/`，web 单元测试在 `apps/web/src/`，端到端在 `apps/web/e2e/`。名字省去 `test_` 前缀。
 
 | Scenario（post-authoring） | 测试 |
 |---|---|
-| 点选用过的标签、拼音组字时回车、不点添加直接离开、英文界面、页面上到上限 | `TagField.test.tsx` |
+| 点选用过的标签、拼音组字时回车、组字中切到后台、不点添加直接离开、英文界面、页面上到上限 | `TagField.test.tsx` |
 | 超限；旧页面保存不清掉标签 | `test_admin_save.py` 的 `标签的限制__超限`、`__旧页面保存不清掉标签` |
 | 长标签换行 | `post-browsing.spec.ts`「标签的限制__长标签换行」 |
 | 保存后读者看不到；只改标签后更新 | `test_admin_publish.py`、`test_post_detail_api.py`、`test_post_browsing_api.py` |
@@ -65,9 +65,9 @@
 对照 design.md 的 Baseline Compliance 表。偏离共四项：
 
 - design §5 文章卡片不带标签（D14，已在 G1 批准）。
-- design §7 归档页宽屏的键盘顺序与视觉顺序不一致（**待批准**）。
-- design §7 标签框的错误提示本身不是 live region（**待批准**）。
-- arch §3 `/admin/tags` 返回全量，不分页（**待批准**）。
+- design §7 归档页宽屏的键盘顺序与视觉顺序不一致（协调者 2026-12-31 定接受）。
+- design §7 标签框的错误提示本身不是 live region（协调者 2026-12-31 定接受；原因由按钮旁的 `role="alert"` 读出）。
+- arch §3 `/admin/tags` 返回全量，不分页（协调者 2026-12-31 定接受）。
 
 轻微项：几处文档注释说的是「是什么」；归档页的月份索引用 `div` 而不是地标元素；编辑页的标签按钮沿用现有按钮样式（`radius-md`），公开页的标签按基线。
 
@@ -75,7 +75,7 @@
 
 ### 还没验证
 
-- 真实 iPhone、Android 输入法：组字中切到后台、先失焦再切后台时拼音字母是否会回到输入框；后台自动添加后 iOS 是否把拼音再插回来。
+- 真实 iPhone、Android 输入法：组字中切到后台、先失焦再切后台时字母是否留在输入框、能否接着打；浏览器若在页面失焦和转后台**之前**就结束组字，页面分不出这和打好了，仍会添加。
 - 真实读屏软件对重复错误的播报。
 - 新旧版本混跑与回滚只在单元、集成测试里模拟过，没有在部署环境试。
 - 上线后按 design.md「验收」走一遍。
