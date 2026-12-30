@@ -105,9 +105,13 @@ async def test_搜索词不进服务日志__数据库太慢直到超时(
     await db_session.execute(text("LOCK TABLE posts IN ACCESS EXCLUSIVE MODE"))
 
     async with served(app) as client:
-        for query in (_UPPER, _LOWER):
-            assert (await client.get(f"{_URL}?q={query}")).status_code == 500
-        await db_session.rollback()
+        try:
+            for query in (_UPPER, _LOWER):
+                answer = await client.get(f"{_URL}?q={query}", timeout=10)
+                assert answer.status_code == 500
+        finally:
+            # also when the service never gave up: shutting it down would wait for the lock
+            await db_session.rollback()
         monkeypatch.setattr("app.content.search.index._READ_SECONDS", 60)
         # nothing is left behind that holds up the next search
         assert (await client.get(f"{_URL}?q={_UPPER}")).status_code == 200
