@@ -2,7 +2,7 @@
 
 ## Implementation Evidence
 
-时间：2026-12-31。耗时与镜像在 `5400658` 上量；那以后 `apps/api/app` 改了日志过滤（`core/logging.py`），又在 `9c4ab11`、`e7c4a32` 加了读数据库的 5 秒时限、解析出错时只搜标题和摘要、相关文章的最低相似度；这些改动之后没有重新量耗时和镜像。`make check` 与完整 e2e 的结果由协调者另外补在这里。
+时间：2026-12-31。耗时与镜像在 `5400658` 上量；那以后 `apps/api/app` 改了日志过滤（`core/logging.py`），又在 `c4db060`、`a4d2bb0` 加了读数据库的 5 秒时限、解析出错时只搜标题和摘要、相关文章的最低相似度；这些改动之后没有重新量耗时和镜像。`make check` 与完整 e2e 的结果由协调者另外补在这里。
 
 ### 300 篇示例文章的耗时
 
@@ -51,11 +51,11 @@
 | | 字节 | 文件数 |
 |---|---|---|
 | 改前（代码与 `a2ad476` 相同） | 146,058 | 8 |
-| 改后（`5c77e67`） | 146,460（多 402，离上限还有 7,140） | 8 |
+| 改后（`f77583e`） | 146,460（多 402，离上限还有 7,140） | 8 |
 
 ### 搜索词不进日志
 
-- 后端：`tests/unit/test_search_privacy.py` 用真的 uvicorn、日志级别 DEBUG 跑全部用例，含 WebSocket 握手；数据库的几种情况在 `tests/integration/test_search_privacy.py`。DEBUG 下会打印整行请求的是 WebSocket 库，经 `uvicorn.error` 打印，现在这个日志器最低只到 INFO（`d0eefd2`，改之前 4 个用例失败）。uvicorn 自己的 TRACE 级别 `LOG_LEVEL` 选不到。
+- 后端：`tests/unit/test_search_privacy.py` 用真的 uvicorn、日志级别 DEBUG 跑全部用例，含 WebSocket 握手；数据库的几种情况在 `tests/integration/test_search_privacy.py`。DEBUG 下会打印整行请求的是 WebSocket 库，经 `uvicorn.error` 打印，现在这个日志器最低只到 INFO（`eb0e7ea`，改之前 4 个用例失败）。uvicorn 自己的 TRACE 级别 `LOG_LEVEL` 选不到。
 - 站点：`app/search/logs.test.tsx`、`lib/logging/strip-query.test.ts`。
 - 线上构建（`next start`）：单独跑搜索 e2e 时站点的全部输出里，搜过的词（缓存、索引、火星、huancun、++）原文和网址编码（大小写）都是 0 处；那次站点只打印了启动信息。后端容器的日志这次没有收集。
 
@@ -80,9 +80,9 @@
 | 英文界面 | `SearchForm.test.tsx`、`RelatedPosts.test.tsx`、`app/search/page.test.tsx`、`app/page.test.tsx` |
 | 窄屏与无障碍 | e2e，浅色与深色各一次 |
 
-单独跑 `make e2e E2E_ARGS="e2e/post-search.spec.ts"`（`5c77e67`，2026-12-31）：6 passed，一次通过，没有因它改过页面代码。
+单独跑 `make e2e E2E_ARGS="e2e/post-search.spec.ts"`（`f77583e`，2026-12-31）：6 passed，一次通过，没有因它改过页面代码。
 
-整分支评审的修改（`9c4ab11`、`e7c4a32`、`441bd71`，2026-12-31）之后：
+整分支评审的修改（`c4db060`、`a4d2bb0`、`c565c0d`，2026-12-31）之后：
 
 - 后端单元测试 862 passed；ruff、mypy 无问题；Vitest 1946 passed。
 - 集成测试只跑了搜索、相关文章、草稿的 5 个文件（`test_search_first_build.py`、`test_search_privacy.py`、`test_related_api.py`、`test_search_api.py`、`test_agent_drafts.py`）：102 passed。第一次跑有 1 个失败：样例文章只有一个常见词相同，不再算相关；改了样例，没有放宽最低相似度。
