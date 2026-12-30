@@ -23,7 +23,7 @@
 
 **D4 语言不进任何有副作用的依赖** —— 建保存控制器、上传队列、备份、离开拦截的 effect MUST NOT 依赖 `t` 或 `lang`：一重建就丢稿、丢上传。离开提醒经 ref 在点击时取句子。元素的 `key` 与 `id` 不用译文（冲突面板现在用中文当 `key`，要改）。切换因此只是一次重渲染：输入框是同一个节点，光标、撤销记录、定时器都不动 —— Agent 自定。
 
-**D5 语言按钮在 `mousedown` 上 `preventDefault`**（全站同一个按钮） —— 备选：点完把焦点放回去（手机键盘会收起再弹，组字会断） —— 焦点留在输入框；键盘 Tab 过去按回车照常，焦点在按钮上 —— Agent 自定 —— design 基线（可访问性）。
+**D5 语言按钮在 `mousedown` 上 `preventDefault`**（全站同一个按钮） —— 备选：点完把焦点放回去（手机键盘会收起再弹，组字会断） —— 焦点留在输入框；键盘 Tab 过去按回车照常，焦点在按钮上 —— Agent 自定 —— design 基线（可访问性）。已在待办 125 告诉 owner。
 
 **D6 删掉固定中文机制**：`x-ui-fixed`、`isWritePath`、`fixed` 一并删除，外部带这个请求头从此无效 —— Agent 自定。
 
@@ -63,19 +63,26 @@
 | 选文件按钮 | 原生按钮已隐藏，用自己的按钮 | 已能翻 |
 | iOS 的照片选择面板 | 不能；按系统语言（一手资料未查到明文） | 照旧，真机确认 |
 
-保留 `confirm`：换成自制对话框要改拦截时序 —— Agent 自定。
+保留 `confirm`：换成自制对话框要改拦截时序 —— owner 2026-12-30 确认。
 
-**D11 预览按作者现在的界面语言** —— 备选：固定中文；另加一个预览语言开关 —— 发布后控件本来就按各读者的语言显示，没有唯一的「发布后的样子」；正文、目录项、阅读时长逐字一致，作者用语言按钮就能看另一种。说明句写明这一点 —— Agent 自定（列给 owner）。
+**D11 预览按作者现在的界面语言** —— 备选：固定中文；另加一个预览语言开关 —— 发布后控件本来就按各读者的语言显示，没有唯一的「发布后的样子」；正文、目录项、阅读时长逐字一致，作者用语言按钮就能看另一种。说明句写明这一点 —— owner 2026-12-30 确认。
 
 **D12 内容语言一个常量**：写作页显示或编辑内容的元素用 `lib/i18n/lang.ts` 的 `CONTENT_LANG`（不从渲染器引，免得列表页带上它）。待办 126 做时换成文章字段即可 —— Agent 自定。
 
 **D13 写法**：日期 `YYYY-MM-DD`、时间 `HH:mm`（北京时间），与公开页面一致；单复数用两个 key（`_one`、`_other`）；英文字数上限写 `100,000`，其他数字不加分隔；大小写作 `850 KB`、`12 MB`、`1.99 GB`、`under 1 MB`；尺寸 `1600×1200`；英文引号用弯引号；英文原因句尾不加句号 —— Agent 自定。
 
-**D14 按钮允许换行**：`.button`、`.primary` 去掉 `white-space: nowrap`，文字居中。中文只在放不下时换行 —— Agent 自定 —— design 基线（320px、44×44）。
+**D14 按钮允许换行**：`.button`、`.primary` 去掉 `white-space: nowrap`，文字居中。中文只在放不下时换行 —— Agent 自定 —— design 基线（320px、44×44）。已在待办 125 告诉 owner。
 
 **D15 能力地图**：`prod.md` §3 `site-language` 一行「公开页面」改为「公开页面与写作页面」 —— 偏离：无；改基线随本 PR 由维护人评审 —— Agent 自定。
 
 人确认（owner 2026-12-29 原话）：「写作页先不放「English」，一直用中文。那里约有 120 处文字，图片上传还在改，现在翻会翻两遍。 写作业可以不放，但是整个系统是支持中英文切换的。」「英语也要做的」。
+
+人确认（owner 2026-12-30，待办 125，回答两个问题）：
+
+- 「英文措辞和上面三处，都照这样做吗？」→「可以，都照这样做」
+- 「做好并通过测试和独立复查后，由我推送、开 PR 并合并上线，可以吗？」→「可以，由你推送并合并上线」（指由协调者推送和合并，不是对代码的认可）
+
+owner 看到的是样图、160 句对照、三处决定（措辞；预览按作者当时的语言显示，说明句的中文一并改；离开提醒沿用浏览器的框）和两个小变化（点语言按钮光标不动，全站一样；英文按钮太长时换行），以及标签页标题跟着变。因此 D10、D11 与下面的中英对照表为 owner 2026-12-30 确认；其余决定仍是 Agent 或协调者定的。
 
 ## 隐私政策
 
@@ -83,7 +90,7 @@
 
 ## 中英对照表
 
-`{…}` 是数字或作者的内容。左列就是现在页面上的字。
+owner 2026-12-30 确认。`{…}` 是数字或作者的内容。左列是现在页面上的字（预览说明除外）。
 
 **页面与导航**
 
@@ -145,10 +152,10 @@
 | 保存草稿 / 保存修改 | Save draft / Save changes |
 | 发布 / 更新 / 下线 | Publish / Update / Unpublish |
 | 放弃修改 / 删除草稿 | Discard changes / Delete draft |
-| 尚未保存 / 保存中 / 保存失败 | Not saved yet / Saving… / Save failed |
+| 尚未保存 / 保存中 / 保存失败 | Not saved yet / Saving… / Couldn’t save |
 | 已保存 {时间} / 修改已保存 {时间} | Saved {time} / Changes saved {time} |
 | 停止打字几秒后会自动保存 | Saves automatically a few seconds after you stop typing |
-| 自动保存和“保存修改”都不会让读者看到 | Neither autosave nor “Save changes” shows readers anything |
+| 自动保存和“保存修改”都不会让读者看到 | Autosave and “Save changes” don’t change what readers see |
 | 没有未更新的修改 | No changes to update |
 | 本机备份不可用 | Can’t back up on this device |
 | 已发布，读者现在能看到。 | Published. Readers can see it now. |
@@ -163,11 +170,16 @@
 
 | 中文 | English |
 |---|---|
-| {动作}失败：{原因}（动作＝保存、发布、更新、下线、放弃修改、删除草稿） | {action} failed: {reason}（Save, Publish, Update, Unpublish, Discard changes, Delete draft） |
+| 保存失败：{原因} | Couldn’t save: {reason} |
+| 发布失败：{原因} | Couldn’t publish: {reason} |
+| 更新失败：{原因} | Couldn’t update: {reason} |
+| 下线失败：{原因} | Couldn’t unpublish: {reason} |
+| 放弃修改失败：{原因} | Couldn’t discard the changes: {reason} |
+| 删除草稿失败：{原因} | Couldn’t delete the draft: {reason} |
 | 网络断开了。内容还在，联网后点“{按钮}”。 | You’re offline. Your text is still here; select “{button}” once you’re back online. |
 | 有内容不符合要求，改好后会再次保存。 | Some fields need fixing. It will save again once you fix them. |
 | 有内容不符合要求，改好后再点“{按钮}”。 | Some fields need fixing. Fix them, then select “{button}” again. |
-| 内容太多，存不下。删掉一些后点“{按钮}”。 | It’s too long to save. Remove some, then select “{button}”. |
+| 内容太多，存不下。删掉一些后点“{按钮}”。 | This is too long to save. Shorten it, then select “{button}”. |
 | 内容已在别处改过。请选“用本机内容覆盖”或“改用别处的版本”。 | It was changed elsewhere. Choose “Overwrite with mine” or “Use the other version”. |
 | 已经发布过，不能删除，只能下线。 | It has been published, so it can’t be deleted, only unpublished. |
 | 这篇文章的编号已被占用。内容还在，请再点一次“{按钮}”。 | This post’s ID is already taken. Your text is still here; select “{button}” again. |
@@ -188,18 +200,18 @@
 | 中文 | English |
 |---|---|
 | 发布这篇文章？ | Publish this post? |
-| 发布后立即生效： | Once published, right away: |
+| 发布后立即生效： | As soon as you publish: |
 | 任何人都能在博客首页和 /posts/{地址}/ 看到它 | Anyone can see it on the blog home and at /posts/{slug}/ |
 | curryxu.com 首页的最近文章里也会出现 | It also appears under recent posts on the curryxu.com home page |
 | 地址换成 /posts/{地址}/，旧地址自动跳过来 | The address changes to /posts/{slug}/, and the old one redirects to it |
-| 发布时间仍是 {日期} | The publish date stays {date} |
+| 发布时间仍是 {日期} | The publish date is still {date} |
 | 发布时间从现在算起，之后不能改 | The publish date is set now and can’t be changed later |
 | 有 {n} 张图片没写描述 | 1 image has no description / {n} images have no description |
 | 先不发布 / 发布 | Cancel / Publish |
 | 更新给读者看？ | Update what readers see? |
-| 立即生效： | Right away: |
+| 立即生效： | As soon as you update: |
 | 读者看到修改后的标题、摘要和正文 | Readers see the new title, summary and body |
-| 发布时间不变，页面上显示更新日期 | The publish date stays, and the page shows an updated date |
+| 发布时间不变，页面上显示更新日期 | The publish date stays the same, and the page shows when it was updated |
 | 先不更新 / 更新 | Cancel / Update |
 | 下线这篇文章？ | Unpublish this post? |
 | 下线后立即生效，博客首页、curryxu.com 和文章地址都看不到它，地址打开是“页面不存在”。内容保留，可以再发布。 | It disappears right away from the blog home, curryxu.com and its own address, which will show “Page not found”. The content is kept and can be published again. |
@@ -211,12 +223,12 @@
 | “{标题}”丢弃后找不回来。 | “{title}” can’t be recovered after it’s discarded. |
 | 先不丢弃 / 丢弃 | Cancel / Discard |
 | 放弃修改？ | Discard changes? |
-| 丢掉还没更新的修改，读者看到的内容不变。 | This throws away changes you haven’t updated yet. What readers see stays the same. |
+| 丢掉还没更新的修改，读者看到的内容不变。 | This removes the changes you haven’t published yet. What readers see stays the same. |
 | 先不放弃 / 放弃修改 | Cancel / Discard changes |
 | 删除这张图片？ | Delete this image? |
 | 30 天内可以恢复。 | You can restore it within 30 days. |
 | 这些文章还在用它： | These posts still use it: |
-| {标题}（已发布，读者马上看不到这张图） | {title} (published: readers lose this image right away) |
+| {标题}（已发布，读者马上看不到这张图） | {title} (published; readers will stop seeing this image right away) |
 | 先不删 / 删除图片 | Cancel / Delete image |
 | 有还没保存的内容，确定离开？ | You have unsaved work. Leave this page? |
 
@@ -250,14 +262,14 @@
 | 原文件超过 40 MB，请缩小后再传 | The file is over 40 MB. Make it smaller and try again |
 | GIF 超过 5 MB，请换一张小一点的 | The GIF is over 5 MB. Choose a smaller one |
 | 处理后还是超过 5 MB，请换一张 | Still over 5 MB after processing. Choose another one |
-| 这张图太大，处理不了，请缩小后再传 | This image is too big to process. Make it smaller and try again |
+| 这张图太大，处理不了，请缩小后再传 | This image is too large to process. Make it smaller and try again |
 | 这个浏览器读不了这种图片，请换成 JPG 或 PNG | This browser can’t read this image type. Use JPG or PNG |
 
 **服务器给的原因**
 
 | 中文 | English |
 |---|---|
-| 提交的内容过大 | What you sent is too large |
+| 提交的内容过大 | The upload is too large |
 | 图片尺寸超出限制 | The image dimensions are over the limit |
 | 图片文件不完整 | The image file is incomplete |
 | 图片存储暂时不可用 | Image storage is unavailable right now |
@@ -281,7 +293,7 @@
 | 没有文章用到 | Not used in any post |
 | 用在：《{标题}》（已发布）、… | Used in: “{title}” (published), … |
 | {日期} 删除， | Deleted {date}. |
-| {日期} 以后找不回 | Gone for good after {date} |
+| {日期} 以后找不回 | Can’t be restored after {date} |
 | 删除 / 恢复 | Delete / Restore |
 | 没删成，请稍后再试 / 没恢复成，请稍后再试 | Couldn’t delete it. Try again later / Couldn’t restore it. Try again later |
 | 已用 {大小} / 2 GB | {size} of 2 GB used |
@@ -297,7 +309,7 @@
 | 需要登录 / 需要两步验证 | Sign-in required / Two-step verification required |
 | 这个账号没有写作权限 | This account can’t write posts |
 | 登录状态无法确认 | Couldn’t confirm your sign-in |
-| 暂时无法确认身份 | Can’t check who you are right now |
+| 暂时无法确认身份 | Can’t verify who you are right now |
 | 去登录 | Sign in |
 | 写作后台要求用两步验证登录。如果刚开启，请重新登录一次。 | Writing requires signing in with two-step verification. If you just turned it on, sign in again. |
 | 去用两步验证登录 | Sign in with two-step verification |
@@ -306,10 +318,10 @@
 
 | 中文 | English |
 |---|---|
-| 这是预览，只有你看得到。样子和发布后一样。（改为：这是预览，只有你看得到。发布后，「复制」「目录」等按读者的语言显示。） | This is a preview only you can see. Once published, controls like “Copy” and “Contents” follow each reader’s language. |
-| 预览加载失败 | The preview couldn’t load |
+| 这是预览，只有你看得到。发布后，「复制」「目录」等按读者的语言显示。 | This is a preview only you can see. Once published, controls like “Copy” and “Contents” follow each reader’s language. |
+| 预览加载失败 | Couldn’t load the preview |
 
-预览说明的中文改了一句（D11）。页眉、页脚沿用公开页面已有的文字。
+预览说明的中文改了一句（D11），原句是「这是预览，只有你看得到。样子和发布后一样。」。六句「…失败」各用一个 key，不拼接。页眉、页脚沿用公开页面已有的文字。
 
 ## Baseline Compliance
 
@@ -352,4 +364,4 @@
 
 ## Open Questions
 
-无。对照表措辞在 G1 由 owner 过目。
+无。对照表措辞已由 owner 2026-12-30 确认。
