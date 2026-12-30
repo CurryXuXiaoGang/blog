@@ -31,7 +31,10 @@ const schema = {
   attributes: { ...defaultSchema.attributes, source: [] },
 }
 
+// 下面两个是占位词，渲染时按读者语言替换掉
+// eslint-disable-next-line no-restricted-syntax
 const FOOTNOTES = '脚注'
+// eslint-disable-next-line no-restricted-syntax
 const BACK_TO = '返回引用 '
 const GENERATED_BACK_LABEL = new RegExp(`^${BACK_TO}(\\d+(?:-\\d+)?)$`)
 
