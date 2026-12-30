@@ -3148,6 +3148,39 @@ describe('新旧接口混着的一次编辑', () => {
     expect(controller.state.fields).toEqual(tagged('改'))
   })
 
+  it('M1 发布途中加标签，回应带出别处的标签：之后仍进冲突，不盖掉', async () => {
+    const server = rollout(post(1, tagged('文', '原')), 'old')
+    server.use('new')
+    const answer = later<Awaited<ReturnType<AdminApi['publish']>>>()
+    publish.mockReturnValueOnce(answer.promise)
+    const publishing = controller.act('publish', controller.state)
+    await pass(0)
+    controller.edit(tagged('文', '新'))
+    answer.answer({
+      ok: true,
+      data: post(2, tagged('文', '原'), { status: 'published' }),
+    })
+    await publishing
+    await pass(3000)
+
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state.conflict?.theirs.tags).toEqual(['原'])
+  })
+
+  it('M2 没见过标签引出冲突时关掉页面，恢复后仍进冲突', async () => {
+    const server = post(1, tagged('文', '原'))
+    const fake = rollout(server, 'old')
+    fake.use('new')
+    await type(tagged('文', '新'))
+    expect(controller.state.conflict).toBeDefined()
+    const data = kept()
+    expect(data).toMatchObject({ tags: ['新'], baseVersion: 0 })
+    await reopenAndRestore(server, data)
+
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state.conflict?.theirs.tags).toEqual(['原'])
+  })
+
   it('C3 从旧接口打开后直接发布，标签到了不算别处改过', async () => {
     const server = rollout(post(1, tagged('文', '原')), 'old')
     server.use('new')

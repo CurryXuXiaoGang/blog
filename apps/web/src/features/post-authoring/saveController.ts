@@ -699,13 +699,14 @@ export function createSaveController(options: Options): SaveController {
     failure = undefined
     action = undefined
     unconfirmed = null
-    surprise = null
     accept(latest)
     // A save without an answer may still arrive, unless the version has moved on.
     if (unanswered && latest.version !== unanswered.version) unanswered = null
     if (kind === 'discard' && !composing && same(fields, typed)) {
       fields = pick(latest)
       mine = false
+      // The tags that came as a surprise went with the inputs.
+      surprise = null
     }
     return { ok: true, data: latest } as const
   }

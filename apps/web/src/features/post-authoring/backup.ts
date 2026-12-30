@@ -120,7 +120,9 @@ export type BackupKeeper = {
 }
 
 /** No version is 0: restored, such a copy is compared with the server before anything is saved. */
-const versionOf = ({ tagsUnchecked, baseVersion }: SaveState) => (tagsUnchecked ? 0 : baseVersion)
+const versionOf = ({ tagsUnchecked, conflict, baseVersion }: SaveState) =>
+  // A conflict over that very version is about tags the page had not seen: it must come back.
+  tagsUnchecked || conflict?.theirs.version === baseVersion ? 0 : baseVersion
 
 /** Keeps this page's own backup of one open post in step with what is not saved. */
 export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
