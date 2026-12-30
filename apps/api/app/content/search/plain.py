@@ -88,6 +88,10 @@ def _html_block(state: StateBlock, line: int, end_line: int, silent: bool) -> bo
         and _TAG_ALONE.match(state.src, state.bMarks[line] + state.tShift[line])
     ):
         return True
+    # right below a reference the site reads on as a paragraph, which not every tag can end
+    below_reference = not silent and _below_reference(state, line)
+    if below_reference and not html_block(state, line, end_line, True):
+        return False
     return html_block(state, line, end_line, silent)
 
 
@@ -140,13 +144,17 @@ def _one_column_table(state: StateBlock, line: int, end_line: int, silent: bool)
 def _reference(state: StateBlock, line: int, end_line: int, silent: bool) -> bool:
     found = reference(state, line, end_line, silent)
     if found and not silent:
-        state.env["after_reference"] = state.line
+        state.env["after_reference"] = state.line, state.level
     return found
+
+
+def _below_reference(state: StateBlock, line: int) -> bool:
+    return bool(state.env.get("after_reference") == (line, state.level))
 
 
 def _code(state: StateBlock, line: int, end_line: int, silent: bool) -> bool:
     """Not right below the address of a reference, where the site reads on as a paragraph."""
-    return state.env.get("after_reference") != line and code(state, line, end_line, silent)
+    return not _below_reference(state, line) and code(state, line, end_line, silent)
 
 
 def _footnote_definition(state: StateBlock, line: int, end_line: int, silent: bool) -> bool:
