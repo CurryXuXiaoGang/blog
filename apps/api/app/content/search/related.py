@@ -16,6 +16,11 @@ _KEPT_FEATURES = 200
 _CHECKED_EVERY = 1000
 _MIN_PUBLISHED = 3
 _TAG_WEIGHT = 0.2
+# Posts less alike than this share only everyday words. Measured with `features` and `_cosine`:
+# short posts on different subjects 0.010-0.012, two on the same one 0.103; the sample posts
+# 0.005-0.006 when unrelated, 0.024 and 0.056 when related; 32 project documents against 4 posts
+# of daily life at most 0.016, while 444 of the 496 pairs of those documents stay (design D12).
+_LEAST_SIMILARITY = 0.02
 
 
 def features(title: str, summary: str, body: str, budget: CpuBudget | None = None) -> Counter[str]:
@@ -46,7 +51,7 @@ def rank_related(
     scored: list[tuple[float, IndexedPost]] = []
     for post in others:
         similarity = _cosine(current.features, post.features, idf)
-        if similarity > 0:
+        if similarity >= _LEAST_SIMILARITY:
             scored.append((similarity + _TAG_WEIGHT * _jaccard(current.tags, post.tags), post))
     scored.sort(key=lambda entry: (entry[0], entry[1].published_at), reverse=True)
     return [post for _, post in scored[:limit]]
