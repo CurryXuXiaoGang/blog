@@ -46,6 +46,8 @@ export type SaveState = {
   deleting: boolean
   /** Deleted elsewhere. What is here waits for the author: saved as a new draft, or dropped. */
   gone: boolean
+  /** No answer has held tags and none were typed here, so `fields.tags` says nothing. */
+  tagsUnknown?: boolean
 }
 
 export type ActionKind = 'publish' | 'unpublish' | 'discard'
@@ -129,7 +131,19 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
 /** The content of a post, or of an answer or a backup from before tags. */
 type Content = PostInputFields
 
-export const pick = ({ title, summary, slug, bodyMarkdown, tags = [] }: Content): PostFields => ({
+/**
+ * Stands in the inputs for tags nobody has seen: no answer held any and none were typed. Known by
+ * identity: tags the author took away again are another empty list.
+ */
+const UNSEEN: string[] = []
+
+export const pick = ({
+  title,
+  summary,
+  slug,
+  bodyMarkdown,
+  tags = UNSEEN,
+}: Content): PostFields => ({
   title,
   summary,
   slug,
@@ -140,12 +154,13 @@ export const pick = ({ title, summary, slug, bodyMarkdown, tags = [] }: Content)
 export const sameTags = (a: string[] = [], b: string[] = []) =>
   a.length === b.length && a.every((tag, i) => tag === b[i])
 
-export const same = (a: Content, b: Content) =>
+const sameText = (a: Content, b: Content) =>
   a.title === b.title &&
   a.summary === b.summary &&
   a.slug === b.slug &&
-  a.bodyMarkdown === b.bodyMarkdown &&
-  sameTags(a.tags, b.tags)
+  a.bodyMarkdown === b.bodyMarkdown
+
+export const same = (a: Content, b: Content) => sameText(a, b) && sameTags(a.tags, b.tags)
 
 /** A new post without tags says nothing about them. */
 const toCreate = ({ tags, ...rest }: PostFields): PostInputFields =>
@@ -178,7 +193,7 @@ const conflictWith = ({ version, savedAt, status }: AdminPost): AdminFailure => 
 })
 
 export function createSaveController(options: Options): SaveController {
-  const { api, newId, onIdChange, onChange } = options
+  const { newId, onIdChange, onChange } = options
   let { id, post } = options
   let fields = post ? pick(post) : BLANK
   /** What the server holds; null while a write without an answer leaves that open. */
@@ -187,11 +202,23 @@ export function createSaveController(options: Options): SaveController {
   let conflict: SaveState['conflict']
   let refreshed = false
   /** The save that got no answer, to be recognised on the server before the next one (design D22). */
-  let unanswered: { fields: PostFields; version: number } | null = null
-  /** A save that changed the tags got no answer, so which ones the server has is open. */
+  let unanswered: { fields: PostInputFields; version: number } | null = null
+  /** A write that held tags got no answer, so which ones the server has is open. */
   let tagsOpen = false
+  /*
+   * An API from before tags answers without any, which says nothing about them. `known` is what the
+   * server was last reported to have, undefined while no answer held them; a post not created yet
+   * has none.
+   */
+  let known: string[] | undefined = post ? post.tags : []
+  /** The answers that came without tags, and got the known ones. */
+  const unreported = new WeakSet<AdminPost>()
+  /** Every list of tags this page has sent, to tell its own from others'. */
+  const sentTags: string[][] = []
+  /** The first answer with tags holds others than the author has set meanwhile. */
+  let surprise: AdminPost | null = null
   /** Every creation that got no answer: a first version holding none of them is not this page's. */
-  let attempts: PostFields[] = []
+  let attempts: PostInputFields[] = []
   /** Changed elsewhere, but what is there could not be read yet: read before writing anything. */
   let behind = false
   /** The action not known to be done, the post before it and what the inputs held (design D20). */
@@ -247,6 +274,7 @@ export function createSaveController(options: Options): SaveController {
     (gone ||
       conflict !== undefined ||
       !stored ||
+      tagsOpen ||
       !same(fields, stored) ||
       (writing !== null && !same(fields, writing.fields)))
 
@@ -268,6 +296,7 @@ export function createSaveController(options: Options): SaveController {
       shown,
       deleting,
       gone,
+      tagsUnknown: known === undefined && fields.tags === UNSEEN,
     }
   }
 
@@ -294,12 +323,70 @@ export function createSaveController(options: Options): SaveController {
     shown = current ? (before === 'published' ? 'updated' : 'published') : undefined
   }
 
+  /** Every answer about the post passes through here before anything looks at it. */
+  function learn<T extends AdminPost>(answer: T): T {
+    const { tags } = answer
+    if (tags === undefined) {
+      const carried = known === undefined ? { ...answer } : { ...answer, tags: known }
+      unreported.add(carried)
+      return carried
+    }
+    if (known === undefined) {
+      if (stored) stored = { ...stored, tags }
+      if (post) post = { ...post, tags }
+      if (fields.tags === UNSEEN) {
+        // The page never showed any: they go into it, and nothing here was changed.
+        fields = { ...fields, tags }
+        if (unconfirmed) {
+          const { before, typed } = unconfirmed
+          unconfirmed.before = { ...before, tags }
+          unconfirmed.typed = { ...typed, tags }
+        }
+      } else if (
+        tags.length > 0 &&
+        !sameTags(tags, fields.tags) &&
+        !sentTags.some((sent) => sameTags(sent, tags))
+      ) {
+        surprise = answer
+      }
+    }
+    known = tags
+    return answer
+  }
+
+  type Answering<T> = Promise<AdminResult<T>>
+  async function heard<T extends AdminPost>(answering: Answering<T>): Answering<T> {
+    const result = await answering
+    return result.ok ? { ...result, data: learn(result.data) } : result
+  }
+  const api: Options['api'] = {
+    create: (postId, sent) => heard(options.api.create(postId, sent)),
+    save: (postId, version, sent) => heard(options.api.save(postId, version, sent)),
+    get: (postId) => heard(options.api.get(postId)),
+    publish: (postId, version) => heard(options.api.publish(postId, version)),
+    unpublish: (postId, version) => heard(options.api.unpublish(postId, version)),
+    discard: (postId, version) => heard(options.api.discard(postId, version)),
+    remove: (postId, version) => options.api.remove(postId, version),
+  }
+
+  /**
+   * Whether the post holds what was compared or sent. Where the answer came without tags, or the
+   * other side has none to speak of, they are not compared.
+   */
+  const matches = (answer: AdminPost, other: Content) =>
+    sameText(answer, other) &&
+    (unreported.has(answer) || other.tags === undefined || sameTags(answer.tags, other.tags))
+
+  /** What the author agreed to, with the tags that have since arrived in a page without any. */
+  const asSeen = (seen: Agreed): PostFields =>
+    seen.fields.tags === UNSEEN ? { ...seen.fields, tags: fields.tags } : seen.fields
+
   function accept(answer: AdminPost) {
     post = answer
     stored = pick(answer)
     baseVersion = answer.version
     behind = false
-    tagsOpen = false
+    if (!unreported.has(answer)) tagsOpen = false
   }
 
   /**
@@ -312,6 +399,7 @@ export function createSaveController(options: Options): SaveController {
     action = undefined
     shown = undefined
     behind = false
+    surprise = null
     if (same(theirs, fields)) {
       accept(theirs)
       return undefined
@@ -343,7 +431,7 @@ export function createSaveController(options: Options): SaveController {
 
   /** Takes over what was read when the change is this page's own, made without an answer. */
   function recognise(latest: AdminPost): Step | null {
-    if (unanswered && same(latest, unanswered.fields)) {
+    if (unanswered && matches(latest, unanswered.fields)) {
       accept(latest)
       return { next: 'save' }
     }
@@ -355,7 +443,7 @@ export function createSaveController(options: Options): SaveController {
     if (!unconfirmed) return null
     const { kind, before, typed } = unconfirmed
     const done = isDone(kind, latest, before)
-    if (!same(latest, before) && !(kind === 'discard' && done)) return null
+    if (!matches(latest, before) && !(kind === 'discard' && done)) return null
     accept(latest)
     if (!done) return { next: 'save' }
     unconfirmed = null
@@ -389,7 +477,7 @@ export function createSaveController(options: Options): SaveController {
 
   /** Whether what is here may go on top of a post found created (design D4). */
   const isOwn = (found: AdminPost) =>
-    found.version === 1 && attempts.some((attempt) => same(attempt, found))
+    found.version === 1 && attempts.some((attempt) => matches(found, attempt))
 
   /** Creates the post, or finds it created by an earlier attempt. */
   async function add(sent: PostFields): Promise<Step> {
@@ -408,18 +496,21 @@ export function createSaveController(options: Options): SaveController {
       return end()
     }
     for (let renamed = false; ; renamed = true) {
-      const result = await api.create(id, toCreate(sent))
+      const body = toCreate(sent)
+      if (body.tags) sentTags.push(body.tags)
+      const result = await api.create(id, body)
       if (result.ok) {
         const answer: AdminPost = result.data
         const asSent = same(answer, sent)
-        if (!asSent && !isOwn(answer)) return end(clash(answer))
+        if (!matches(answer, sent) && !isOwn(answer)) return end(clash(answer))
         accept(answer)
         // Otherwise an earlier attempt got through; what is here now goes on top.
-        return asSent ? end() : { next: 'save' }
+        return asSent && !tagsOpen ? end() : { next: 'save' }
       }
       if (unknownOutcome(result.failure)) {
         stored = null
         attempts.push(sent)
+        if (body.tags) tagsOpen = true
       }
       if (result.failure.kind !== 'id_in_use' || renamed || disposed) return end(result.failure)
       const oldId = id
@@ -429,19 +520,29 @@ export function createSaveController(options: Options): SaveController {
     }
   }
 
+  /** Whether `tags` has to go with a save: they are not the ones the server is known to have. */
+  const changesTags = (sent: PostFields) =>
+    sent.tags !== UNSEEN && (tagsOpen || !sameTags(sent.tags, (stored ?? post!).tags))
+
   /**
-   * Saves over `version`. `tags` goes along only when they are not the ones the server is known to
-   * have, so that a page which never touched them cannot undo a change made elsewhere.
+   * Saves over `version`. Tags not changed here are left out, so that a page cannot undo a change
+   * made elsewhere.
    */
   async function send(version: number, sent: PostFields) {
     const { tags, ...rest } = sent
-    const changed = tagsOpen || !sameTags(tags, (stored ?? post!).tags)
-    const result = await api.save(id, version, changed ? sent : rest)
+    const changed = changesTags(sent)
+    const base = (stored ?? post!).tags
+    const reported = known !== undefined
+    const body = changed ? sent : rest
+    if (changed) sentTags.push(tags)
+    const result = await api.save(id, version, body)
     if (changed && !result.ok && unknownOutcome(result.failure)) tagsOpen = true
     // Left out, yet the answer holds others: they were changed elsewhere.
     const elsewhere =
-      !changed && result.ok && result.data.tags !== undefined && !sameTags(result.data.tags, tags)
-    return { result, elsewhere }
+      !changed && result.ok && (reported ? !sameTags(result.data.tags, base) : surprise !== null)
+    // What the request held, or would have left as it is.
+    const held: PostInputFields = changed ? sent : { ...rest, ...(reported && { tags: base }) }
+    return { result, elsewhere, held }
   }
 
   /** Sends exactly `sent`: by the second request the inputs may hold a half-composed word. */
@@ -452,13 +553,19 @@ export function createSaveController(options: Options): SaveController {
     } else {
       const ready = await catchUp()
       if (ready.next === 'nothing') return ready.failure
-      if (stored && same(stored, sent)) {
+      // Set here without having seen the server's: read them before writing over them.
+      if (known === undefined && changesTags(sent)) {
+        const latest = await api.get(id)
+        if (!latest.ok) return latest.failure
+      }
+      if (surprise) return clash(surprise)
+      if (stored && !tagsOpen && same(stored, sent)) {
         unanswered = null
         return undefined
       }
     }
 
-    let { result, elsewhere } = await send(baseVersion!, sent)
+    let { result, elsewhere, held } = await send(baseVersion!, sent)
     if (!result.ok && result.failure.kind === 'conflict' && (unanswered || unconfirmed)) {
       // It arrived late, after the reading above. Compared only this once more.
       const latest = await api.get(id)
@@ -467,7 +574,7 @@ export function createSaveController(options: Options): SaveController {
       if (!own) return clash(latest.data)
       unanswered = null
       if (own.next === 'nothing' || same(latest.data, sent)) return undefined
-      ;({ result, elsewhere } = await send(latest.data.version, sent))
+      ;({ result, elsewhere, held } = await send(latest.data.version, sent))
     }
     if (result.ok) {
       unanswered = null
@@ -480,7 +587,7 @@ export function createSaveController(options: Options): SaveController {
     const { failure } = result
     if (unknownOutcome(failure)) {
       stored = null
-      unanswered = { fields: sent, version: baseVersion! }
+      unanswered = { fields: held, version: baseVersion! }
     } else if (failure.kind === 'conflict') {
       behind = true
       const latest = await api.get(id)
@@ -492,6 +599,7 @@ export function createSaveController(options: Options): SaveController {
   /** Ends a conflict: from here on the inputs count as grown from that version. */
   function settle(theirs: AdminPost) {
     conflict = undefined
+    surprise = null
     failure = undefined
     action = undefined
     accept(theirs)
@@ -625,7 +733,7 @@ export function createSaveController(options: Options): SaveController {
       return askAgain(kind, post)
     }
     const before = post
-    const typed = seen.fields
+    const typed = asSeen(seen)
     if ((!shifted || kind === 'discard') && isDoneAlready(kind, seen)) {
       return succeed(kind, before, typed)
     }
@@ -654,7 +762,8 @@ export function createSaveController(options: Options): SaveController {
         return giveUp(kind, latest.failure, lost || unknownOutcome(latest.failure))
       }
       const own =
-        same(latest.data, before) || (unanswered !== null && same(latest.data, unanswered.fields))
+        matches(latest.data, before) ||
+        (unanswered !== null && matches(latest.data, unanswered.fields))
       if (isDone(kind, latest.data, before) && (own || kind === 'discard')) {
         return succeed(kind, latest.data, typed)
       }
@@ -671,7 +780,7 @@ export function createSaveController(options: Options): SaveController {
 
   async function perform(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>> {
     if (post && !conflict && !gone && !isDoneAlready(kind, seen)) {
-      const changed = !same(fields, seen.fields)
+      const changed = !same(fields, asSeen(seen))
       if (changed && kind !== 'discard' && replaced?.by === post && same(fields, post)) {
         // Thrown away by the earlier discard, but wanted again since.
         if (same(replaced.typed, seen.fields)) fields = seen.fields
@@ -735,12 +844,12 @@ export function createSaveController(options: Options): SaveController {
         return notRemoved(failure, unknownOutcome(failure))
       }
       if (refused.kind === 'not_draft') {
-        if (stored && same(latest.data, stored)) accept(latest.data)
+        if (stored && matches(latest.data, stored)) accept(latest.data)
         else clash(latest.data)
         return giveUp('remove', refused, false)
       }
       // This page's own save, arrived late. Compared only this once more.
-      const own = !again && unanswered && same(latest.data, unanswered.fields)
+      const own = !again && unanswered && matches(latest.data, unanswered.fields)
       if (!own) {
         clash(latest.data)
         return askAgain('remove', latest.data)
@@ -752,7 +861,7 @@ export function createSaveController(options: Options): SaveController {
 
   async function erase(seen: Agreed): Promise<AdminResult<void>> {
     // A changed status is for the server to refuse, with its own reason.
-    if (post && !conflict && !gone && !same(fields, seen.fields)) return askAgain('remove', post)
+    if (post && !conflict && !gone && !same(fields, asSeen(seen))) return askAgain('remove', post)
     action = undefined
     refreshed = false
     shifted = false
@@ -772,6 +881,8 @@ export function createSaveController(options: Options): SaveController {
     if (disposed || !gone || same(fields, BLANK)) return false
     const sent = fields
     replacement ??= newId()
+    // A new post: whatever the old one had, this one has none.
+    known = []
     const result = await api.create(replacement, toCreate(sent))
     // The address belongs to another page by now; the backup is still under the old id.
     if (disposed) return false
@@ -789,7 +900,7 @@ export function createSaveController(options: Options): SaveController {
     removalSent = false
     const answer: AdminPost = result.data
     // An earlier attempt may have got through; then what was typed since goes on top.
-    if (answer.version > 1 && !same(answer, sent)) failure = clash(answer)
+    if (answer.version > 1 && !matches(answer, sent)) failure = clash(answer)
     else settle(answer)
     onIdChange(oldId, id)
     if (isDirty()) schedule()
@@ -821,7 +932,9 @@ export function createSaveController(options: Options): SaveController {
     },
     edit(next) {
       if (same(next, fields)) return
-      fields = next
+      // From none to none is no change to the tags.
+      const untouched = fields.tags === UNSEEN && next.tags.length === 0
+      fields = untouched ? { ...next, tags: UNSEEN } : next
       shown = undefined
       refreshed = false
       paused = false

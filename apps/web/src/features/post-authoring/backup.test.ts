@@ -650,3 +650,16 @@ describe('未保存内容的本机备份：标签', () => {
     keeper.close()
   })
 })
+
+describe('未保存内容的本机备份：标签还不知道时', () => {
+  it('恢复标签 / 页面从没见过标签时，备份不写 tags', () => {
+    let now = { dirty: false, baseVersion: 1, fields: written('') } as SaveState
+    const keeper = keepBackup({ id: ID, read: () => now, onAvailable: vi.fn() })
+    now = { ...now, dirty: true, fields: written('甲'), tagsUnknown: true }
+    keeper.changed()
+    vi.advanceTimersByTime(1000)
+
+    expect(readBackup(ID)).not.toHaveProperty('tags')
+    keeper.close()
+  })
+})

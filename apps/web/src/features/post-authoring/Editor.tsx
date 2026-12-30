@@ -195,6 +195,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     /** What is kept of this post on this device, unless the server has just that. */
     function unsaved(id: string, post: AdminPost | null) {
       return backupsOf(id).filter((backup) => {
+        // Where the server's tags were not reported, the backup's cannot be called the same.
+        if (backup.data.tags && post && post.tags === undefined) return true
         const tags = backup.data.tags ?? post?.tags
         if (!same({ ...backup.data, tags }, post ?? BLANK)) return true
         discardBackup(backup)

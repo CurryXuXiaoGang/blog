@@ -37,6 +37,7 @@ function post(over: Partial<AdminPost> = {}): AdminPost {
     summary: '一句话',
     slug: 'my-post',
     bodyMarkdown: '## 小标题',
+    tags: [],
     status: 'draft',
     version: 1,
     hasUnpublishedChanges: false,
@@ -2061,5 +2062,22 @@ describe('恢复标签', () => {
     await pass(3000)
 
     expect(api.save.mock.calls[0]![2]).toMatchObject({ tags: ['示例'] })
+  })
+})
+
+describe('回应里没有标签时的备份', () => {
+  it.each([
+    ['带着标签', ['示例']],
+    ['标签删空了', []],
+  ])('I4 备份%s、服务器没报标签：不当成一样丢掉', async (_, tags) => {
+    const { title, summary, slug, bodyMarkdown } = post()
+    writeBackup(ID, backup({ title, summary, slug, bodyMarkdown, tags }))
+    const unreported = post()
+    delete unreported.tags
+    api.get.mockResolvedValue(found(unreported))
+    await open(ID)
+
+    expect(screen.getByRole('button', { name: '恢复' })).toBeInTheDocument()
+    expect(readBackup(ID)?.tags).toEqual(tags)
   })
 })

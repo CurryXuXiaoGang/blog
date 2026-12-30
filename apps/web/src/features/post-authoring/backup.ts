@@ -129,11 +129,13 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   function write() {
     clearTimeout(timer)
     timer = undefined
-    const { dirty, fields, baseVersion } = read()
+    const { dirty, fields, baseVersion, tagsUnknown } = read()
     if (!dirty) return
     // Unsaved without a change here: the post was deleted elsewhere.
     changedAt ||= new Date().toISOString()
-    const next = { id, copy, data: { ...pick(fields), baseVersion, changedAt } }
+    // Tags the page never showed are not to be restored over the server's.
+    const tags = tagsUnknown ? undefined : fields.tags
+    const next = { id, copy, data: { ...pick(fields), tags, baseVersion, changedAt } }
     const kept = writeBackup(next)
     if (kept) {
       // Only now that the content is here as well, or that the new id has it.

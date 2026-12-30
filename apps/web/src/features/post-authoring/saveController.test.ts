@@ -19,6 +19,8 @@ const onChange = vi.fn()
 let controller: SaveController
 
 const written = (body: string): PostFields => ({ ...BLANK, bodyMarkdown: body })
+/** As sent: without `tags` while the author has not changed them. */
+const wrote = (bodyMarkdown: string) => ({ title: '', summary: '', slug: '', bodyMarkdown })
 
 function post(version: number, fields: PostFields, over: Partial<AdminPost> = {}): AdminPost {
   return {
@@ -50,21 +52,10 @@ const conflict = (version: number) =>
   failed({ kind: 'conflict', version, savedAt: '2026-12-27T13:30:00Z', status: 'draft' })
 
 /** Unless a test says otherwise, the server still holds what the page was opened with. */
-function start(from: AdminPost | null, raw = false) {
+function start(from: AdminPost | null) {
   get.mockResolvedValue(from ? { ok: true, data: from } : failed({ kind: 'not_found' }))
   controller = createSaveController({
-    api: {
-      // Untagged posts leave `tags` out of the request; put back, so that the answers hold it.
-      create: raw ? create : (id, fields) => create(id, { ...fields, tags: fields.tags ?? [] }),
-      save: raw
-        ? save
-        : (id, version, fields) => save(id, version, { ...fields, tags: fields.tags ?? [] }),
-      get,
-      publish,
-      unpublish,
-      discard,
-      remove,
-    },
+    api: { create, save, get, publish, unpublish, discard, remove },
     id: ID,
     post: from,
     newId,
@@ -110,7 +101,7 @@ describe('自动保存与手动保存', () => {
     expect(save).not.toHaveBeenCalled()
     await pass(1)
 
-    expect(save.mock.calls).toEqual([[ID, 4, written('新')]])
+    expect(save.mock.calls).toEqual([[ID, 4, wrote('新')]])
     expect(controller.state).toMatchObject({ phase: 'saved', dirty: false, post: { version: 5 } })
     expect(onChange).toHaveBeenLastCalledWith(controller.state)
     await pass(60_000)
@@ -140,7 +131,7 @@ describe('自动保存与手动保存', () => {
     controller.setComposing(false)
     await pass(3000)
 
-    expect(save.mock.calls).toEqual([[ID, 1, written('甲拼')]])
+    expect(save.mock.calls).toEqual([[ID, 1, wrote('甲拼')]])
   })
 
   it('自动保存_组字超过 30 秒则组字一结束就保存', async () => {
@@ -154,7 +145,7 @@ describe('自动保存与手动保存', () => {
     controller.setComposing(false)
     await pass(0)
 
-    expect(save.mock.calls).toEqual([[ID, 1, written('拼')]])
+    expect(save.mock.calls).toEqual([[ID, 1, wrote('拼')]])
   })
 
   it('自动保存_排队时开始组字则等组字结束', async () => {
@@ -175,7 +166,7 @@ describe('自动保存与手动保存', () => {
     controller.setComposing(false)
     await pass(3000)
 
-    expect(save.mock.calls[1]).toEqual([ID, 2, written('一二三')])
+    expect(save.mock.calls[1]).toEqual([ID, 2, wrote('一二三')])
   })
 
   it('自动保存_返回不覆盖新输入且随后再存', async () => {
@@ -196,7 +187,7 @@ describe('自动保存与手动保存', () => {
     })
     await pass(3000)
 
-    expect(save.mock.calls[1]).toEqual([ID, 2, written('前面后续')])
+    expect(save.mock.calls[1]).toEqual([ID, 2, wrote('前面后续')])
     expect(controller.state.phase).toBe('saved')
   })
 
@@ -210,7 +201,7 @@ describe('自动保存与手动保存', () => {
     first.answer({ ok: true, data: post(2, written('改过')) })
     await pass(3000)
 
-    expect(save.mock.calls[1]).toEqual([ID, 2, written('原样')])
+    expect(save.mock.calls[1]).toEqual([ID, 2, wrote('原样')])
   })
 
   it('自动保存_保存途中改回原样仍算未保存，转入后台时排队再存', async () => {
@@ -229,7 +220,7 @@ describe('自动保存与手动保存', () => {
     first.answer({ ok: true, data: post(2, written('改过')) })
     await pass(0)
 
-    expect(save.mock.calls[1]).toEqual([ID, 2, written('原样')])
+    expect(save.mock.calls[1]).toEqual([ID, 2, wrote('原样')])
     expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
   })
 
@@ -247,7 +238,7 @@ describe('自动保存与手动保存', () => {
     controller.setComposing(false)
     await pass(0)
 
-    expect(save).toHaveBeenLastCalledWith(ID, 1, written('甲乙'))
+    expect(save).toHaveBeenLastCalledWith(ID, 1, wrote('甲乙'))
     expect(controller.state.phase).toBe('saved')
   })
 
@@ -354,8 +345,8 @@ describe('编辑页的新建与载入', () => {
     first.answer(created(written('甲')))
     await pass(3000)
 
-    expect(create.mock.calls).toEqual([[ID, written('甲')]])
-    expect(save.mock.calls).toEqual([[ID, 1, written('甲乙')]])
+    expect(create.mock.calls).toEqual([[ID, wrote('甲')]])
+    expect(save.mock.calls).toEqual([[ID, 1, wrote('甲乙')]])
   })
 })
 
@@ -369,8 +360,8 @@ describe('新建重试不产生重复草稿', () => {
     await pass(3000)
 
     expect(create.mock.calls).toEqual([
-      [ID, written('甲')],
-      [ID, written('甲乙')],
+      [ID, wrote('甲')],
+      [ID, wrote('甲乙')],
     ])
     expect(controller.state.phase).toBe('saved')
   })
@@ -403,7 +394,7 @@ describe('新建重试不产生重复草稿', () => {
       conflict: { theirs: { version: 1, bodyMarkdown: '另一页写的' } },
     })
     expect(await controller.resolveMine()).toBe(true)
-    expect(save.mock.calls).toEqual([[ID, 1, written('甲乙丙')]])
+    expect(save.mock.calls).toEqual([[ID, 1, wrote('甲乙丙')]])
   })
 
   it.each<AdminFailure>([{ kind: 'network' }, { kind: 'server', status: 500 }])(
@@ -418,7 +409,7 @@ describe('新建重试不产生重复草稿', () => {
       controller.edit(written('甲乙'))
       await pass(3000)
 
-      expect(save.mock.calls).toEqual([[ID, 1, written('甲乙')]])
+      expect(save.mock.calls).toEqual([[ID, 1, wrote('甲乙')]])
       expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
     },
   )
@@ -436,7 +427,7 @@ describe('新建重试不产生重复草稿', () => {
         await pass(3000)
       }
 
-      expect(save.mock.calls).toEqual([[ID, 1, written('甲乙丙')]])
+      expect(save.mock.calls).toEqual([[ID, 1, wrote('甲乙丙')]])
       expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
     },
   )
@@ -485,12 +476,12 @@ describe('新建重试不产生重复草稿', () => {
 
     expect(onIdChange.mock.calls).toEqual([[ID, NEXT_ID]])
     expect(create.mock.calls).toEqual([
-      [ID, written('甲')],
-      [NEXT_ID, written('甲')],
+      [ID, wrote('甲')],
+      [NEXT_ID, wrote('甲')],
     ])
     controller.edit(written('甲乙'))
     await controller.flush()
-    expect(save).toHaveBeenCalledWith(NEXT_ID, 1, written('甲乙'))
+    expect(save).toHaveBeenCalledWith(NEXT_ID, 1, wrote('甲乙'))
   })
 
   it('新建重试_换编号后仍被占用则停', async () => {
@@ -524,7 +515,7 @@ describe('保存状态与错误提示', () => {
 
       window.dispatchEvent(new Event('online'))
       await pass(0)
-      expect(save).toHaveBeenLastCalledWith(ID, 1, written('甲乙'))
+      expect(save).toHaveBeenLastCalledWith(ID, 1, wrote('甲乙'))
       expect(controller.state.phase).toBe('saved')
       expect(controller.state.failure).toBeUndefined()
     },
@@ -608,7 +599,7 @@ describe('保存状态与错误提示', () => {
     expect(controller.state.dirty).toBe(true)
     await pass(3000)
 
-    expect(save).toHaveBeenLastCalledWith(ID, 1, written('原样'))
+    expect(save).toHaveBeenLastCalledWith(ID, 1, wrote('原样'))
   })
 })
 
@@ -630,7 +621,7 @@ describe('未保存内容的本机备份', () => {
     })
     await pass(3000)
 
-    expect(save.mock.calls).toEqual([[ID, 3, written('本机')]])
+    expect(save.mock.calls).toEqual([[ID, 3, wrote('本机')]])
     expect(controller.state).toMatchObject({ phase: 'saved', baseVersion: 4 })
   })
 
@@ -656,7 +647,7 @@ describe('未保存内容的本机备份', () => {
     controller.restore(kept('路上写的', null))
     await pass(3000)
 
-    expect(create.mock.calls).toEqual([[ID, written('路上写的')]])
+    expect(create.mock.calls).toEqual([[ID, wrote('路上写的')]])
     expect(save).not.toHaveBeenCalled()
   })
 
@@ -733,11 +724,11 @@ describe('两处修改的冲突处理', () => {
     expect(controller.state).toMatchObject({ dirty: true, baseVersion: 2, conflict: undefined })
     expect(await done).toBe(true)
 
-    expect(save).toHaveBeenLastCalledWith(ID, 2, written('乙丙'))
+    expect(save).toHaveBeenLastCalledWith(ID, 2, wrote('乙丙'))
     expect(controller.state).toMatchObject({ phase: 'saved', dirty: false, failure: undefined })
     controller.edit(written('乙丙丁'))
     await pass(3000)
-    expect(save).toHaveBeenLastCalledWith(ID, 3, written('乙丙丁'))
+    expect(save).toHaveBeenLastCalledWith(ID, 3, wrote('乙丙丁'))
   })
 
   it('选择用本机内容 / 其间别处又改过：再进冲突，不覆盖', async () => {
@@ -771,7 +762,7 @@ describe('两处修改的冲突处理', () => {
     expect(save).toHaveBeenCalledTimes(1)
     controller.edit(written('甲乙'))
     await pass(3000)
-    expect(save).toHaveBeenLastCalledWith(ID, 2, written('甲乙'))
+    expect(save).toHaveBeenLastCalledWith(ID, 2, wrote('甲乙'))
   })
 
   it('两处修改的冲突处理 / 没有冲突时两个选择都不起作用', async () => {
@@ -793,7 +784,7 @@ describe('两处修改的冲突处理', () => {
     expect(await controller.resolveMine()).toBe(true)
 
     expect(create).toHaveBeenCalledTimes(1)
-    expect(save.mock.calls).toEqual([[ID, 2, written('甲')]])
+    expect(save.mock.calls).toEqual([[ID, 2, wrote('甲')]])
   })
 
   it('两处修改的冲突处理 / 新建途中改成与别处相同：不把更早的内容存上去', async () => {
@@ -903,7 +894,7 @@ describe('两处修改的冲突处理', () => {
     controller.edit(written('甲乙'))
     expect(controller.state.refreshed).toBe(false)
     await pass(3000)
-    expect(save).toHaveBeenLastCalledWith(ID, 2, written('甲乙'))
+    expect(save).toHaveBeenLastCalledWith(ID, 2, wrote('甲乙'))
   })
 
   it('两处修改的冲突处理 / 正在组字时不换掉输入内容', async () => {
@@ -933,7 +924,7 @@ describe('两处修改的冲突处理', () => {
     controller.edit(written('服务器的，接着写'))
     await pass(3000)
 
-    expect(save.mock.calls).toEqual([[ID, 5, written('服务器的，接着写')]])
+    expect(save.mock.calls).toEqual([[ID, 5, wrote('服务器的，接着写')]])
   })
 
   it('两处修改的冲突处理 / 读不到别处的版本后改回服务器的内容，再改不误报冲突', async () => {
@@ -950,7 +941,7 @@ describe('两处修改的冲突处理', () => {
     controller.edit(written('服务器的，接着写'))
     await pass(3000)
 
-    expect(save.mock.calls.slice(1)).toEqual([[ID, 5, written('服务器的，接着写')]])
+    expect(save.mock.calls.slice(1)).toEqual([[ID, 5, wrote('服务器的，接着写')]])
     expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
     controller.edit(written('服务器的，再写'))
     await pass(3000)
@@ -967,7 +958,7 @@ describe('保存没收到回音', () => {
     save.mockResolvedValueOnce(failed(failure))
     controller.edit(written('甲'))
     await pass(3000)
-    expect(save.mock.calls).toEqual([[ID, 1, written('甲')]])
+    expect(save.mock.calls).toEqual([[ID, 1, wrote('甲')]])
     expect(get).not.toHaveBeenCalled()
   }
 
@@ -983,7 +974,7 @@ describe('保存没收到回音', () => {
 
       expect(get).toHaveBeenCalledTimes(1)
       expect(save).toHaveBeenCalledTimes(2)
-      expect(save).toHaveBeenLastCalledWith(ID, 2, written('甲乙'))
+      expect(save).toHaveBeenLastCalledWith(ID, 2, wrote('甲乙'))
       expect(controller.state.post?.version).toBe(2)
       answer.answer({ ok: true, data: post(3, written('甲乙')) })
       await pass(0)
@@ -1016,7 +1007,7 @@ describe('保存没收到回音', () => {
     await pass(3000)
 
     expect(get).toHaveBeenCalledTimes(1)
-    expect(save).toHaveBeenLastCalledWith(ID, 1, written('甲乙'))
+    expect(save).toHaveBeenLastCalledWith(ID, 1, wrote('甲乙'))
     expect(controller.state.phase).toBe('saved')
   })
 
@@ -1050,7 +1041,7 @@ describe('保存没收到回音', () => {
     window.dispatchEvent(new Event('online'))
     await pass(0)
 
-    expect(save.mock.calls.slice(1)).toEqual([[ID, 2, written('甲乙丙')]])
+    expect(save.mock.calls.slice(1)).toEqual([[ID, 2, wrote('甲乙丙')]])
     expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
   })
 
@@ -1078,8 +1069,8 @@ describe('保存没收到回音', () => {
 
     expect(get).toHaveBeenCalledTimes(2)
     expect(save.mock.calls.slice(1)).toEqual([
-      [ID, 1, written('甲乙')],
-      [ID, 2, written('甲乙')],
+      [ID, 1, wrote('甲乙')],
+      [ID, 2, wrote('甲乙')],
     ])
     expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
   })
@@ -1122,7 +1113,7 @@ describe('保存没收到回音', () => {
     controller.edit(written('甲乙丙'))
     await pass(3000)
 
-    expect(save).toHaveBeenLastCalledWith(ID, 3, written('甲乙丙'))
+    expect(save).toHaveBeenLastCalledWith(ID, 3, wrote('甲乙丙'))
     expect(controller.state.phase).toBe('saved')
   })
 
@@ -1135,7 +1126,7 @@ describe('保存没收到回音', () => {
     expect(controller.state.dirty).toBe(true)
     await pass(3000)
 
-    expect(save).toHaveBeenLastCalledWith(ID, 1, written('原样'))
+    expect(save).toHaveBeenLastCalledWith(ID, 1, wrote('原样'))
   })
 
   it('保存没收到回音_503auth_unavailable不记', async () => {
@@ -1144,7 +1135,7 @@ describe('保存没收到回音', () => {
     await pass(3000)
 
     expect(get).not.toHaveBeenCalled()
-    expect(save).toHaveBeenLastCalledWith(ID, 1, written('甲乙'))
+    expect(save).toHaveBeenLastCalledWith(ID, 1, wrote('甲乙'))
   })
 })
 
@@ -1164,7 +1155,7 @@ describe('新建重试不产生重复草稿：没收到回音后清空', () => {
     await pass(3000)
 
     expect(create).toHaveBeenCalledTimes(1)
-    expect(save.mock.calls).toEqual([[ID, 1, BLANK]])
+    expect(save.mock.calls).toEqual([[ID, 1, wrote('')]])
     expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
   })
 
@@ -1372,7 +1363,7 @@ describe('发布、下线与放弃', () => {
 
     await controller.act(kind, controller.state)
 
-    expect(save.mock.calls).toEqual([[ID, 3, written('改过')]])
+    expect(save.mock.calls).toEqual([[ID, 3, wrote('改过')]])
     expect(calls[kind].mock.calls).toEqual([[ID, 4]])
   })
 
@@ -1424,7 +1415,7 @@ describe('发布、下线与放弃', () => {
     expect(publish.mock.calls).toEqual([[ID, 4]])
     expect(controller.state).toMatchObject({ dirty: true, fields: written('之后写的') })
     await pass(3000)
-    expect(save).toHaveBeenLastCalledWith(ID, 5, written('之后写的'))
+    expect(save).toHaveBeenLastCalledWith(ID, 5, wrote('之后写的'))
     expect(save.mock.invocationCallOrder[1]).toBeGreaterThan(publish.mock.invocationCallOrder[0]!)
   })
 
@@ -1444,7 +1435,7 @@ describe('发布、下线与放弃', () => {
     first.answer(answer(post(4, written('更早的'))))
 
     expect(await done).toMatchObject({ ok: false, failure: { kind: 'conflict' } })
-    expect(save).toHaveBeenLastCalledWith(ID, 4, written('乙'))
+    expect(save).toHaveBeenLastCalledWith(ID, 4, wrote('乙'))
     expect(publish).not.toHaveBeenCalled()
     expect(controller.state).toMatchObject({ refreshed: true, fields: written('乙') })
 
@@ -1585,7 +1576,7 @@ describe('发布、下线与放弃', () => {
       expect(controller.state).toMatchObject({ dirty: true, fields: written('新写的') })
       await pass(3000)
 
-      expect(save.mock.calls).toEqual([[ID, 4, written('新写的')]])
+      expect(save.mock.calls).toEqual([[ID, 4, wrote('新写的')]])
     })
 
     it('放弃修改_肯定没做成时，没存的内容照常自动保存', async () => {
@@ -1595,7 +1586,7 @@ describe('发布、下线与放弃', () => {
       await controller.act('discard', controller.state)
       await pass(3000)
 
-      expect(save.mock.calls).toEqual([[ID, 3, written('还没存')]])
+      expect(save.mock.calls).toEqual([[ID, 3, wrote('还没存')]])
     })
 
     it('放弃修改_之前的保存没有回音：先读再放弃', async () => {
@@ -1824,7 +1815,7 @@ describe('发布、下线与放弃', () => {
         controller.edit(written('接着写完'))
         await pass(3000)
 
-        expect(save.mock.calls).toEqual([[ID, 3, written('接着写完')]])
+        expect(save.mock.calls).toEqual([[ID, 3, wrote('接着写完')]])
         expect(get.mock.invocationCallOrder[1]).toBeLessThan(save.mock.invocationCallOrder[0]!)
       },
     )
@@ -1853,7 +1844,7 @@ describe('发布、下线与放弃', () => {
         controller.edit(written('接着写'))
         await pass(3000)
 
-        expect(save.mock.calls).toEqual([[ID, 4, written('接着写')]])
+        expect(save.mock.calls).toEqual([[ID, 4, wrote('接着写')]])
         expect(controller.state).toMatchObject({
           phase: 'saved',
           unconfirmed: false,
@@ -1871,8 +1862,8 @@ describe('发布、下线与放弃', () => {
       await pass(3000)
 
       expect(save.mock.calls).toEqual([
-        [ID, 3, written('接着写')],
-        [ID, 4, written('接着写')],
+        [ID, 3, wrote('接着写')],
+        [ID, 4, wrote('接着写')],
       ])
       expect(controller.state).toMatchObject({ phase: 'saved', conflict: undefined })
     })
@@ -1958,7 +1949,7 @@ describe('发布、下线与放弃', () => {
       controller.edit(written('新写的'))
       await pass(3000)
 
-      expect(save.mock.calls).toEqual([[ID, 4, written('新写的')]])
+      expect(save.mock.calls).toEqual([[ID, 4, wrote('新写的')]])
       expect(controller.state).toMatchObject({ phase: 'saved', fields: written('新写的') })
     })
 
@@ -2058,7 +2049,7 @@ describe('发布、下线与放弃', () => {
       async function expectKept(kind: 'publish' | 'unpublish', mine: string) {
         expect(controller.state).toMatchObject({ refreshed: true, fields: written(mine) })
         await pass(60_000)
-        expect(save.mock.calls).toEqual([[ID, 4, written(mine)]])
+        expect(save.mock.calls).toEqual([[ID, 4, wrote(mine)]])
         expect(calls[kind]).not.toHaveBeenCalled()
         // The notice must outlast the save, or the author takes it for done.
         expect(controller.state).toMatchObject({
@@ -2314,7 +2305,7 @@ describe('删除草稿的结果处理', () => {
       action: { kind: 'remove', failure: { kind: 'not_draft' }, unsure: false },
     })
     await pass(3000)
-    expect(save.mock.calls).toEqual([[ID, 2, written('本机')]])
+    expect(save.mock.calls).toEqual([[ID, 2, wrote('本机')]])
   })
 
   it('已在别处发布 / 那边还改了内容：本机没有改动时一起换掉', async () => {
@@ -2535,7 +2526,7 @@ describe('正在编辑的草稿已被删除', () => {
 
     expect(await controller.saveAsNew()).toBe(true)
 
-    expect(create.mock.calls).toEqual([[NEXT_ID, written('甲乙')]])
+    expect(create.mock.calls).toEqual([[NEXT_ID, wrote('甲乙')]])
     expect(onIdChange.mock.calls).toEqual([[ID, NEXT_ID]])
     expect(controller.state).toMatchObject({
       phase: 'saved',
@@ -2547,7 +2538,7 @@ describe('正在编辑的草稿已被删除', () => {
     save.mockResolvedValue(found(2, written('甲乙丙')))
     controller.edit(written('甲乙丙'))
     await pass(3000)
-    expect(save).toHaveBeenLastCalledWith(NEXT_ID, 1, written('甲乙丙'))
+    expect(save).toHaveBeenLastCalledWith(NEXT_ID, 1, wrote('甲乙丙'))
   })
 
   it('另一台设备删掉后另存 / 失败时两个选项还在，再点用同一个新编号', async () => {
@@ -2569,7 +2560,7 @@ describe('正在编辑的草稿已被删除', () => {
     expect(create.mock.calls.map(([id]) => id)).toEqual([NEXT_ID, NEXT_ID])
     save.mockResolvedValue(found(2, written('甲乙')))
     await pass(3000)
-    expect(save).toHaveBeenLastCalledWith(NEXT_ID, 1, written('甲乙'))
+    expect(save).toHaveBeenLastCalledWith(NEXT_ID, 1, wrote('甲乙'))
   })
 
   it('另一台设备删掉后另存 / 新编号被占用：再点换一个', async () => {
@@ -2599,7 +2590,7 @@ describe('正在编辑的草稿已被删除', () => {
     await pass(3000)
 
     expect(create).toHaveBeenCalledTimes(1)
-    expect(save).toHaveBeenLastCalledWith(NEXT_ID, 1, written('甲乙'))
+    expect(save).toHaveBeenLastCalledWith(NEXT_ID, 1, wrote('甲乙'))
   })
 
   it('另一台设备删掉后另存 / 途中离开了页面：不再改地址', async () => {
@@ -2630,7 +2621,7 @@ describe('正在编辑的草稿已被删除', () => {
     expect(await controller.saveAsNew()).toBe(true)
     await pass(3000)
     expect(create.mock.calls.map(([id]) => id)).toEqual([first])
-    expect(save).toHaveBeenLastCalledWith(first, 1, written('重写的'))
+    expect(save).toHaveBeenLastCalledWith(first, 1, wrote('重写的'))
   })
 
   it('正在编辑的草稿已被删除 / 没被删除时另存不起作用', async () => {
@@ -2658,7 +2649,7 @@ describe('标签随发布生效', () => {
   /** Behaves as the API does: omitted tags stay, and the same content again succeeds. */
   function serve(from: AdminPost) {
     let held = from
-    start(from, true)
+    start(from)
     get.mockImplementation(async () => ({ ok: true, data: held }))
     const write: AdminApi['save'] = async (_, version, fields) => {
       const differs = Object.entries(fields).some(
@@ -2712,7 +2703,7 @@ describe('标签随发布生效', () => {
   })
 
   it('编辑页的新建与载入 / 只有标签的新文章会创建', async () => {
-    start(null, true)
+    start(null)
     controller.edit(tagged('', '甲'))
     await pass(3000)
 
@@ -2721,7 +2712,7 @@ describe('标签随发布生效', () => {
   })
 
   it('编辑页的新建与载入 / 没有标签的新建不带 tags', async () => {
-    start(null, true)
+    start(null)
     create.mockImplementation(async (_, fields) => created({ ...written(''), ...fields }))
     controller.edit(written('文'))
     await pass(3000)
@@ -2842,5 +2833,204 @@ describe('标签随发布生效', () => {
     await controller.saveAsNew()
 
     expect(create.mock.calls).toEqual([[NEXT_ID, tagged('', '乙')]])
+  })
+})
+
+describe('新旧接口混着的一次编辑', () => {
+  const tagged = (body: string, ...tags: string[]): PostFields => ({ ...written(body), tags })
+  const stripped = (held: AdminPost) => {
+    const answer = { ...held }
+    delete answer.tags
+    return answer
+  }
+  const lost = failed({ kind: 'network' })
+
+  /**
+   * One post behind two APIs, switched at will: the old one reports no `tags` and refuses them.
+   * `null` is a post not created yet.
+   */
+  function rollout(from: AdminPost | null, opened: 'old' | 'new') {
+    let held = from
+    let api = opened
+    let losing = false
+    const answer = () => (api === 'old' ? stripped(held!) : held!)
+    const refused = (fields: object) => api === 'old' && 'tags' in fields
+    const refusal = () => failed({ kind: 'validation', errors: [] })
+    /** Applies what was sent, then answers, unless this answer is to be lost. */
+    const reply = <T>(result: T) => {
+      if (!losing) return result
+      losing = false
+      return lost
+    }
+    start(from && (opened === 'old' ? stripped(from) : from))
+    get.mockImplementation(async () =>
+      held ? { ok: true, data: answer() } : failed({ kind: 'not_found' }),
+    )
+    create.mockImplementation(async (_, fields) => {
+      if (refused(fields)) return refusal()
+      const existing = held !== null
+      held ??= post(1, { ...written(''), ...fields })
+      return reply({ ok: true, data: { ...answer(), existing } } as const)
+    })
+    save.mockImplementation(async (_, version, fields) => {
+      if (refused(fields)) return refusal()
+      const differs = Object.entries(fields).some(
+        ([name, value]) => JSON.stringify(held![name as keyof AdminPost]) !== JSON.stringify(value),
+      )
+      if (differs) {
+        if (version !== held!.version) return conflict(held!.version)
+        held = { ...held!, ...fields, version: version + 1 }
+      }
+      return reply({ ok: true, data: answer() } as const)
+    })
+    publish.mockImplementation(async (_, version) => {
+      if (version !== held!.version) return conflict(held!.version)
+      held = { ...held!, status: 'published', version: version + 1 }
+      return { ok: true, data: answer() }
+    })
+    return {
+      use(next: 'old' | 'new') {
+        api = next
+      },
+      loseNext() {
+        losing = true
+      },
+      elsewhere(fields: PostFields) {
+        held = { ...held!, ...fields, version: held!.version + 1 }
+      },
+      held: () => held!,
+    }
+  }
+
+  const sent = () => save.mock.calls.map(([, , fields]) => fields)
+
+  async function type(fields: PostFields) {
+    controller.edit(fields)
+    await pass(3000)
+  }
+
+  it('C1 旧接口回应过保存之后，删掉标签照样存上', async () => {
+    const server = rollout(post(1, tagged('文', '甲')), 'new')
+    server.use('old')
+    await type(tagged('改', '甲'))
+    server.use('new')
+    await type(tagged('改'))
+
+    expect(server.held().tags).toEqual([])
+    expect(controller.state).toMatchObject({ dirty: false })
+  })
+
+  it('I1 旧接口回应过保存之后，只改正文仍不带 tags', async () => {
+    const server = rollout(post(1, tagged('文', '甲')), 'new')
+    server.use('old')
+    await type(tagged('改', '甲'))
+    await type(tagged('再改', '甲'))
+
+    expect(sent().filter((fields) => 'tags' in fields)).toEqual([])
+    expect(server.held()).toMatchObject({ bodyMarkdown: '再改', tags: ['甲'] })
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('I2 保存没回音、回读来自旧接口：认得出是自己的，之后标签照样存上', async () => {
+    const server = rollout(post(1, tagged('文')), 'new')
+    server.loseNext()
+    await type(tagged('改', '甲'))
+    server.use('old')
+    await controller.flush()
+
+    expect(controller.state.conflict).toBeUndefined()
+    server.use('new')
+    await controller.flush()
+    expect(server.held().tags).toEqual(['甲'])
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('I2 新建没回音、旧接口回应已建过：认得出是自己的，删掉的标签不丢', async () => {
+    const server = rollout(null, 'new')
+    server.loseNext()
+    await type(tagged('文', '甲'))
+    server.use('old')
+    await type(tagged('改'))
+
+    expect(controller.state.conflict).toBeUndefined()
+    server.use('new')
+    await controller.flush()
+    expect(server.held()).toMatchObject({ bodyMarkdown: '改', tags: [] })
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('I3 旧接口回应过保存之后发布，不说别处改过', async () => {
+    const server = rollout(post(1, tagged('文', '甲')), 'new')
+    server.use('old')
+    await type(tagged('改', '甲'))
+    const result = await controller.act('publish', controller.state)
+
+    expect(result.ok).toBe(true)
+    expect(controller.state).toMatchObject({ refreshed: false, shown: 'published' })
+  })
+
+  it('C2 从旧接口打开后加标签，服务器另有标签：进冲突，不盖掉', async () => {
+    const server = rollout(post(1, tagged('文', '原')), 'old')
+    server.use('new')
+    await type(tagged('文', '新'))
+
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state.conflict?.theirs.tags).toEqual(['原'])
+    expect(controller.state.fields.tags).toEqual(['新'])
+    expect(server.held().tags).toEqual(['原'])
+  })
+
+  it('C2 从旧接口打开后加了又删，回应带出标签：进冲突，不清掉', async () => {
+    const server = rollout(post(1, tagged('文', '原')), 'old')
+    server.use('new')
+    controller.edit(tagged('文', '新'))
+    await type(tagged('改'))
+
+    expect(controller.state.conflict?.theirs.tags).toEqual(['原'])
+    await type(tagged('再改'))
+    expect(server.held().tags).toEqual(['原'])
+  })
+
+  it('C2 回读仍是旧接口：照常带标签保存，内容不丢', async () => {
+    const server = rollout(post(1, tagged('文', '原')), 'old')
+    await type(tagged('文', '新'))
+
+    expect(sent()).toEqual([tagged('文', '新')])
+    expect(controller.state).toMatchObject({ phase: 'failed', dirty: true })
+    expect(server.held().tags).toEqual(['原'])
+  })
+
+  it('C3 从旧接口打开、没动标签：回应带出的标签直接进页面，不进冲突', async () => {
+    const server = rollout(post(1, tagged('文', '原')), 'old')
+    expect(controller.state.tagsUnknown).toBe(true)
+    server.use('new')
+    await type(tagged('改'))
+
+    expect(controller.state.conflict).toBeUndefined()
+    expect(controller.state).toMatchObject({ dirty: false, tagsUnknown: false })
+    expect(controller.state.fields.tags).toEqual(['原'])
+    expect(server.held()).toMatchObject({ bodyMarkdown: '改', tags: ['原'] })
+  })
+
+  it('C3 从旧接口打开后遇到冲突，选本机内容不清掉没见过的标签', async () => {
+    const server = rollout(post(1, tagged('文')), 'old')
+    server.elsewhere(tagged('别处', '原'))
+    server.use('new')
+    await type(tagged('改'))
+    expect(controller.state.conflict?.theirs.tags).toEqual(['原'])
+    await controller.resolveMine()
+
+    expect(server.held()).toMatchObject({ bodyMarkdown: '改', tags: ['原'] })
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('C3 从旧接口打开后直接发布，标签到了不算别处改过', async () => {
+    const server = rollout(post(1, tagged('文', '原')), 'old')
+    server.use('new')
+    controller.edit(tagged('改'))
+    const result = await controller.act('publish', controller.state)
+
+    expect(result.ok).toBe(true)
+    expect(server.held().tags).toEqual(['原'])
   })
 })
