@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections import Counter
 from collections.abc import Sequence
@@ -11,8 +12,14 @@ from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
+from app.content.search.budget import CpuBudget, OverBudgetError
+from app.content.search.plain import plain_text
 from app.content.search.related import features
-from app.content.search.text import plain_text
+
+logger = logging.getLogger(__name__)
+
+# for one post; ordinary ones take a few hundredths of a second (design D16)
+_CPU_SECONDS = 2.0
 
 
 @dataclass(frozen=True)
@@ -95,6 +102,16 @@ class SearchIndex:
 def _texts(rows: Sequence[Row[uuid.UUID, str, str, str]]) -> dict[uuid.UUID, _Text]:
     texts: dict[uuid.UUID, _Text] = {}
     for post_id, title, summary, markdown in rows:
-        body = plain_text(markdown)
-        texts[post_id] = _Text(title, summary, body, features(title, summary, body))
+        budget = CpuBudget(_CPU_SECONDS)
+        try:
+            body = plain_text(markdown, budget)
+            weighed = features(title, summary, body, budget)
+        except OverBudgetError:
+            # kept like any other result: trying again would slow every search down
+            logger.warning(
+                "post %s: body left out of search after %.1f s of CPU time", post_id, budget.used()
+            )
+            body = ""
+            weighed = features(title, summary, body)
+        texts[post_id] = _Text(title, summary, body, weighed)
     return texts

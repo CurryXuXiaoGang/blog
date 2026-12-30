@@ -1,15 +1,22 @@
+import contextlib
 import time
 
 import pytest
 
+from app.content.search.budget import CpuBudget, OverBudgetError
+from app.content.search.plain import plain_text as _plain_text
+from app.content.search.related import features
 from app.content.search.text import (
     Segment,
     mark,
     matches,
-    plain_text,
     snippet,
     term_patterns,
 )
+
+
+def plain_text(markdown: str) -> str:
+    return _plain_text(markdown, CpuBudget(20))
 
 
 @pytest.mark.parametrize(
@@ -134,7 +141,6 @@ def test_按读者看到的文字匹配__地址与注释搜不到(query: str) ->
         "[![i](/zzz.png)](/zzz)",
         '<a href="/zzz">x</a>',
         '<img\n  src="/zzz.png">',
-        '<a href="/a"title="zzz">x</a>',
         '<span title="`">x</span> <!-- zzz --> `',
         "<![CDATA[zzz]]>",
         "`a\n\n<!-- zzz -->`",
@@ -148,6 +154,10 @@ def test_按读者看到的文字匹配__地址与注释搜不到(query: str) ->
         "<div>`<!-- zzz -->`</div>",
         "<DETAILS>\n<summary>x</summary>\n`<a href=/zzz>`",
         "</div zzz>",
+        "文\n\u3000\n    <!-- zzz -->",
+        "<div>\n\u3000\n`<!-- zzz -->`\n</div>",
+        "文 <!--\nzzz --> 尾",
+        "文\n<!--\n\nzzz\n\n-->",
         "`\n<br/>\n`<!-- zzz -->`",
         "` q\n2. `<!-- zzz -->`",
         "`\n| q |\n`<!-- zzz -->`",
@@ -184,7 +194,6 @@ def test_按读者看到的文字匹配__地址与注释搜不到(query: str) ->
         "[^a]\n\n[^a]: x\n\n    <!-- zzz -->",
         "文\n\n<!-- zzz",
         "> <!-- zzz",
-        "<div>\na <!-- zzz\n\nzzz",
         "<span>\n`<!-- zzz -->`",
         "<div>\n\\<!-- zzz -->",
         "> <div>`<!-- zzz -->`</div>",
@@ -198,9 +207,9 @@ def test_按读者看到的文字匹配__地址与注释的各种写法搜不到
 @pytest.mark.parametrize(
     ("body", "text"),
     [
-        ("# 标题\n\n> - **粗**与_斜_和~~删~~", "标题 粗与斜和删"),
+        ("# 标题\n\n> - **粗**与 _斜_ 和~~删~~与~删~", "标题 粗与 斜 和删与删"),
         ("1. 见[官方文档](/a)后", "见官方文档后"),
-        ("[官方文档][r]与[`List`](/a)", "官方文档与List"),
+        ("[官方文档][r]与[`List`](/a)\n\n[r]: /b", "官方文档与List"),
         ("| a | b |\n| --- | :-: |\n| c | d |", "a b c d"),
         ("snake_case 与 `a*b_` 与 \\*星\\*", "snake_case 与 a*b_ 与 *星*"),
         ("`` a`b `` &amp; `&amp;`", "a`b & &amp;"),
@@ -209,8 +218,8 @@ def test_按读者看到的文字匹配__地址与注释的各种写法搜不到
         ("```\n<script>\n", "<script>"),
         ("- ```\n  <b>\n\n  [r]: /a\n  ```\n后", "<b> [r]: /a 后"),
         ("<div>\n\n`<b>`", "<b>"),
-        ("见[^1]\n\n[^1]: 脚注", "见 脚注"),
-        ("甲[^A][^b]\n\n[^a]: 一\n\n    续[x](/zzz)\n\n[^B]: 二\n\n后", "甲 后 一 续x 二"),
+        ("见[^1]\n\n[^1]: 脚注", "见1 脚注"),
+        ("甲[^A][^b]\n\n[^a]: 一\n\n    续[x](/zzz)\n\n[^B]: 二\n\n后", "甲12 后 一 续x 二"),
         ("见[^无定义]", "见[^无定义]"),
         (
             "文\n\n    List<String> a = x;\n    <div>hi</div>\n\n后",
@@ -231,9 +240,29 @@ def test_按读者看到的文字匹配__地址与注释的各种写法搜不到
         ("1. a\n   ```\n   code\n```\n\n<!-- y -->", "a code <!-- y -->"),
         ("\ufeff```\n<b>\n```", "<b>"),
         ("a <!-- 半截\n\n后文", "a <!-- 半截 后文"),
+        ("<div>\na <!-- x\n\n后文", "a 后文"),
+        # not a tag in Markdown, so the page shows it
+        ('<a href="/a"title="t">x', '<a href="/a"title="t">x'),
+        # `~` and `~~` do not pair with each other
+        ("~甲 ~~乙~", "甲 ~~乙"),
+        # an unfinished script ends with the paragraph around it
+        ("用 <script> 标签\n\n后文", "用 后文"),
         ("5 * 3 与 **粗**", "5 * 3 与 粗"),
+        (
+            "用 <!-- 开头表示注释 A\n\n后文 B\n\n<!-- c -->\n\n尾",
+            "用 <!-- 开头表示注释 A 后文 B 尾",
+        ),
+        ("用 <!-- 开头 A\n\n后文 `-->` B", "用 <!-- 开头 A 后文 --> B"),
         ("见 `a\n<b>` 与 `c\n2. <d>`", "见 a <b> 与 c 2. <d>"),
         ("-     <b>", "<b>"),
+        # a table of one column needs no "|" in its heading
+        ("甲\n-|\n乙|丙\n<b>\n`<!-- y -->`", "甲 乙 ``"),
+        ("甲\n---\n乙", "甲 乙"),
+        ("# 甲\n-|\n乙", "甲 -| 乙"),
+        # an empty item does not end a paragraph or indented code
+        ("    甲\n\n1.     \n        乙 <!-- y -->", "甲 1. 乙"),
+        ("甲\n> -     \n>        <b>乙</b>", "甲 - 乙"),
+        ("甲\n\n-\n  乙", "甲 乙"),
         ("> -\t\t<b>\n后", "<b> 后"),
     ],
 )
@@ -241,51 +270,68 @@ def test_按读者看到的文字匹配__去掉记号后的文字(body: str, tex
     assert plain_text(body) == text
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        "<a " * 100_000,
-        "```\n" + "<a " * 100_000,
-        "<!--" * 100_000,
-        "<script " * 100_000,
-        "<script></script " * 30_000,
-        "`a``" * 50_000,
-        "](" * 100_000,
-        "](x (" * 50_000,
-        '](x "' * 50_000,
-        "[[]" * 100_000,
-        "<!" * 100_000,
-        "[a]: " * 100_000,
-        "> " * 100_000,
-        "- " * 100_000,
-        "- " * 50_000 + "\n" * 50_000,
-        "> " * 50_000 + "\n" + "> a\n" * 20_000,
-        "a <!--" * 50_000,
-        "[^a]: x\n" * 20_000,
-        "[^" * 100_000,
-        "- a\n\n      b\n" * 10_000,
-        "```\n```\n" * 20_000,
-        "* " * 100_000 + "x",
-        "|-" + " " * 100_000 + "x",
-        "a\n-|" + " " * 100_000 + "x",
-        "|-" * 100_000 + "x",
-        "-" * 100_000 + "x",
-        "- - " + " " * 100_000 + "x",
-        "<b>" + " " * 100_000 + "x",
-        "1." + " " * 100_000 + "x",
-        "\t" * 100_000 + "x",
-        "`\n" * 50_000,
-        "[^a]" * 50_000 + "\n\n[^a]: x",
-        "".join(f"[^{n}]: x\n" for n in range(20_000)),
-        "*" * 200_000,
-        "<div>\n" * 30_000 + "`x`" * 30_000,
-        "\n" * 100_000,
-        " " * 100_000,
-        "<a" + " " * 100_000,
-    ],
-    ids=lambda body: repr(body[:10]),
-)
+_HOSTILE = [
+    "<a " * 100_000,
+    "```\n" + "<a " * 100_000,
+    "<!--" * 100_000,
+    "<script " * 100_000,
+    "<script></script " * 30_000,
+    "`a``" * 50_000,
+    "](" * 100_000,
+    "](x (" * 50_000,
+    '](x "' * 50_000,
+    "[[]" * 100_000,
+    "<!" * 100_000,
+    "[a]: " * 100_000,
+    "> " * 100_000,
+    "- " * 100_000,
+    "- " * 50_000 + "\n" * 50_000,
+    "> " * 50_000 + "\n" + "> a\n" * 20_000,
+    "a <!--" * 50_000,
+    "[^a]: x\n" * 20_000,
+    "[^" * 100_000,
+    "- a\n\n      b\n" * 10_000,
+    "```\n```\n" * 20_000,
+    "* " * 100_000 + "x",
+    "|-" + " " * 100_000 + "x",
+    "a\n-|" + " " * 100_000 + "x",
+    "|-" * 100_000 + "x",
+    "-" * 100_000 + "x",
+    "- - " + " " * 100_000 + "x",
+    "<b>" + " " * 100_000 + "x",
+    "1." + " " * 100_000 + "x",
+    "\t" * 100_000 + "x",
+    "`\n" * 50_000,
+    "[^a]" * 50_000 + "\n\n[^a]: x",
+    "".join(f"[^{n}]: x\n" for n in range(20_000)),
+    "*" * 200_000,
+    "<div>\n" * 30_000 + "`x`" * 30_000,
+    "\n" * 100_000,
+    " " * 100_000,
+    "<a" + " " * 100_000,
+    "<a " + "href=" * 60_000,
+    "<a " + "src= " * 60_000,
+    "a<b " + "src=x " * 50_000,
+    "a <!--" * 50_000 + "\n\n-->",
+]
+
+
+@pytest.mark.parametrize("body", _HOSTILE, ids=lambda body: repr(body[:10]))
 def test_按读者看到的文字匹配__刁钻输入不拖慢(body: str) -> None:
-    started = time.perf_counter()
+    started = time.thread_time()
     plain_text(body)
-    assert time.perf_counter() - started < 1
+    # 1.5 s for 100 KB (design D16); the bodies here are up to 700 KB
+    assert time.thread_time() - started < 1.5 * max(1, len(body) / 100_000)
+
+
+@pytest.mark.parametrize("body", _HOSTILE, ids=lambda body: repr(body[:10]))
+def test_按读者看到的文字匹配__任何输入都能中途停下(body: str) -> None:
+    budget = CpuBudget(0.1)
+    with contextlib.suppress(OverBudgetError):  # some are done by then
+        features("", "", _plain_text(body, budget), budget)
+    assert budget.used() < 0.6
+
+
+def test_按读者看到的文字匹配__算相关文章的特征也能中途停下() -> None:
+    with pytest.raises(OverBudgetError):
+        features("", "", "缓存" * 500_000, CpuBudget(0.01))

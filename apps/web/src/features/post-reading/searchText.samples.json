@@ -1,0 +1,84 @@
+[
+  {
+    "name": "表格",
+    "body": "前文\n\n| 名称 | **值** |\n| --- | :-: |\n| `a|b` | [甲](/x) |\n| 只有一格 |\n\n后文",
+    "page": "前文 名称 值 `a b` 只有一格 后文"
+  },
+  {
+    "name": "只有一列的表格",
+    "body": "标题\n-|\n甲 <!-- 备忘 -->\n乙|丙",
+    "page": "标题 甲 乙"
+  },
+  {
+    "name": "任务列表",
+    "body": "- [ ] 待办 **一**\n- [x] 已办\n  - [ ] 子项\n- [z] 不是任务",
+    "page": "待办 一 已办 子项 [z] 不是任务"
+  },
+  {
+    "name": "脚注",
+    "body": "甲[^A][^b]，再提[^a]\n\n[^a]: 一\n\n    续[x](/zzz)\n\n[^B]: 二 <!-- 备忘 -->\n[^c]: 没人提到\n\n后[^无定义]",
+    "page": "甲12，再提1 后[^无定义] 一 续x 二"
+  },
+  {
+    "name": "删除线",
+    "body": "~~删~~与~删~，~甲 ~~乙~，a~~b",
+    "page": "删与删，甲 ~~乙，a~~b"
+  },
+  {
+    "name": "自动链接",
+    "body": "见 https://example.com/a?b=c 与 www.example.com/d、<https://example.com/e>，写信到 someone@mail.example 问",
+    "page": "见 https://example.com/a?b=c 与 www.example.com/d、https://example.com/e，写信到 someone@mail.example 问",
+    "found": "见 与 、 ，写信到 someone@mail.example 问"
+  },
+  {
+    "name": "嵌套列表里的代码块",
+    "body": "1. 步骤\n   - 子项\n\n     ```java\n     List<String> a;\n\n     int b; // <!-- 代码里的注释 -->\n     ```\n\n         <b>缩进代码</b>\n   - 下一项\n\n后文",
+    "page": "步骤 子项 List<String> a; int b; // <!-- 代码里的注释 --> <b>缩进代码</b> 下一项 后文"
+  },
+  {
+    "name": "没闭合的注释",
+    "body": "前文\n\n<!-- 备忘\n\n一直到文末 **也不显示**",
+    "page": "前文"
+  },
+  {
+    "name": "段落里没闭合的注释",
+    "body": "用 <!-- 开头表示注释 A\n\n后文 B\n\n<!-- 备忘 -->\n\n尾",
+    "page": "用 <!-- 开头表示注释 A 后文 B 尾"
+  },
+  {
+    "name": "没闭合的代码块",
+    "body": "前文\n\n```html\n<b>甲</b>\n<!-- 代码里的注释 -->\n\n[x](/y)",
+    "page": "前文 <b>甲</b> <!-- 代码里的注释 --> [x](/y)"
+  },
+  {
+    "name": "标签里夹 Markdown",
+    "body": "<details>\n<summary>点开 **不加粗**</summary>\n\n里面 **加粗** 与 `<b>`\n\n</details>\n\n<div>\n[不是链接](/a) `x`\n</div>\n\n行内 <b>*斜体*</b> 与 <kbd>Ctrl</kbd>",
+    "page": "点开 **不加粗** 里面 加粗 与 <b> [不是链接](/a) `x` 行内 斜体 与 Ctrl"
+  },
+  {
+    "name": "注释、脚本与样式",
+    "body": "甲<!-- 备忘 -->乙\n\n<script>\nlet 脚本 = 1\n</script>\n\n<style>\n.样式 {}\n</style>\n\n丙 <script>脚本</script> 丁",
+    "page": "甲乙 丙 丁"
+  },
+  {
+    "name": "不在白名单里的标签",
+    "body": "<foo>甲</foo>乙 <iframe src=\"/x\"></iframe><font>丙</font> <未知>",
+    "page": "甲乙 丙 <未知>",
+    "found": "甲 乙 丙 <未知>"
+  },
+  {
+    "name": "图片与链接",
+    "body": "![示例树林](/media/abc.webp) [官方**文档**](/a \"提示\") [`List`][r] [r]\n\n[r]: /b '标题'\n\n<img src=\"/c.png\" alt=\"原始标签的描述\">",
+    "page": "示例树林 官方文档 List r 原始标签的描述"
+  },
+  {
+    "name": "引用与嵌套",
+    "body": "> 引用\n> > 里层\n接着写\n>\n> - 项 <!-- 备忘 -->\n\n# 标题 `code`\n\n---\n\n尾",
+    "page": "引用 里层 接着写 项 标题 code 尾"
+  },
+  {
+    "name": "转义与实体",
+    "body": "\\*星\\* &amp; &lt;b&gt; `&amp;` snake_case 5 * 3 i<n",
+    "page": "*星* & <b> &amp; snake_case 5 * 3 i<n"
+  }
+]

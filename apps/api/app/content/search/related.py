@@ -5,22 +5,30 @@ import re
 from collections import Counter
 from typing import TYPE_CHECKING
 
+from app.content.search.budget import CpuBudget
+
 if TYPE_CHECKING:
     from app.content.search.index import IndexedPost  # it imports this module
 
 # two neighbouring Chinese characters, overlapping, or a word or number of two or more
 _FEATURE = re.compile(r"(?=([\u4e00-\u9fff]{2}))|([a-z0-9]{2,})")
 _KEPT_FEATURES = 200
+_CHECKED_EVERY = 1000
 _MIN_PUBLISHED = 3
 _TAG_WEIGHT = 0.2
 
 
-def features(title: str, summary: str, body: str) -> Counter[str]:
-    """What a post is about: its heaviest words and pairs of characters (design D12)."""
+def features(title: str, summary: str, body: str, budget: CpuBudget | None = None) -> Counter[str]:
+    """What a post is about: its heaviest words and pairs of characters (design D12).
+
+    Raises OverBudgetError when it takes longer than `budget`, if there is one.
+    """
     counts: Counter[str] = Counter()
     for text, weight in ((title, 3), (summary, 2), (body, 1)):
-        for pair, word in _FEATURE.findall(text.lower()):
-            counts[pair or word] += weight
+        for number, found in enumerate(_FEATURE.finditer(text.lower())):
+            if budget and number % _CHECKED_EVERY == 0:
+                budget.check()
+            counts[found[1] or found[2]] += weight
     return Counter(dict(counts.most_common(_KEPT_FEATURES)))
 
 
