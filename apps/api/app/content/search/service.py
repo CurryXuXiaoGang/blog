@@ -51,7 +51,7 @@ async def search_posts(
 
 def _search(posts: list[IndexedPost], query: str, page: int, page_size: int) -> SearchPage:
     try:
-        patterns = term_patterns(query)
+        patterns = term_patterns(_distinct(query))
         found = [p for p in posts if matches(patterns, p.title, p.summary, p.body)]
         found.sort(key=lambda post: (_score(patterns, post), post.published_at), reverse=True)
         offset = (page - 1) * page_size
@@ -65,6 +65,11 @@ def _search(posts: list[IndexedPost], query: str, page: int, page_size: int) -> 
         # Unhandled errors are logged, and the message of this one may quote the query or a
         # pattern made from it: only its type and where it happened go on.
         raise SearchFailed(type(error).__name__).with_traceback(error.__traceback__) from None
+
+
+def _distinct(query: str) -> str:
+    """Each term once, whatever its case: a repeated one would weigh more (design D4)."""
+    return " ".join({term.lower(): term for term in query.split()}.values())
 
 
 def _score(patterns: list[re.Pattern[str]], post: IndexedPost) -> int:

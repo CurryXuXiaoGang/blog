@@ -5,6 +5,7 @@ import logging
 import uuid
 from collections.abc import Generator, Sequence
 from datetime import UTC, datetime, timedelta
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -13,12 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
 from app.content.models import PostStatus, PostWorkingCopy
+from app.content.search import index, service
 from tests.integration.admin_client import admin_client, build_app
 from tests.integration.posts_factory import make_post
 from tests.integration.test_credential_privacy import _everything_stored
 from tests.service_logs import served, traces_of
 
 _URL = "/api/v1/search"
+_ADMIN = "/api/v1/admin/posts"
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 
 
@@ -81,6 +84,67 @@ async def test_搜索与推荐只含已发布内容__发布与更新即时生效
 
     assert await _slugs(client, "火星") == ["a", "b"]
     assert await _slugs(client, "地球") == []
+
+
+async def test_搜索与推荐只含已发布内容__作者发布更新后搜到新内容(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = str(uuid.uuid4())
+    address = f"{_ADMIN}/{post_id}"
+    content = {"slug": "a", "title": "标题", "summary": "摘要", "bodyMarkdown": "地球"}
+
+    async with admin_client(postgres_url) as client:
+
+        async def publish(saved: Response) -> None:
+            assert saved.is_success, saved.text
+            version = {"version": saved.json()["version"]}
+            response = await client.post(f"{address}/publish", json=version)
+            assert response.status_code == 200, response.text
+
+        await publish(await client.post(_ADMIN, json={"id": post_id, **content}))
+        assert await _slugs(client, "地球") == ["a"]
+
+        version = (await client.get(address)).json()["version"]
+        edited = {**content, "bodyMarkdown": "火星", "version": version}
+        saved = await client.put(address, json=edited)
+        assert await _slugs(client, "火星") == []
+
+        await publish(saved)
+        assert await _slugs(client, "火星") == ["a"]
+        assert await _slugs(client, "地球") == []
+
+
+async def test_搜索与推荐只含已发布内容__计算时不占数据库连接(
+    postgres_url: str, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_post(db_session, "a", published_at=_T, body="缓存")
+    app = build_app(postgres_url)
+    held: list[tuple[str, int]] = []
+
+    def watch(module: ModuleType, name: str) -> None:
+        real = getattr(module, name)
+
+        def watched(*args: object) -> Any:
+            held.append((name, app.state.session_factory.kw["bind"].pool.checkedout()))
+            return real(*args)
+
+        monkeypatch.setattr(module, name, watched)
+
+    watch(index, "plain_text")
+    watch(service, "term_patterns")
+    watch(service, "rank_related")
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as client:
+        assert await _slugs(client, "缓存") == ["a"]
+        assert await _slugs(client, "缓存") == ["a"]  # nothing to build this time
+        assert (await client.get("/api/v1/posts/a/related")).status_code == 200
+
+    assert held == [
+        ("plain_text", 0),
+        ("term_patterns", 0),
+        ("term_patterns", 0),
+        ("rank_related", 0),
+    ]
 
 
 async def test_搜索与推荐只含已发布内容__只读取变了的文章(

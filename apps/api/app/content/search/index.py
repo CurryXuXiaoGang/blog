@@ -49,7 +49,7 @@ class SearchIndex:
         self._lock = asyncio.Lock()
 
     async def snapshot(self, session: AsyncSession) -> list[IndexedPost]:
-        """Every published post, newest first."""
+        """Every published post, newest first. Ends the transaction of `session`."""
         # taken before the first query, so that waiting requests hold no database connection
         async with self._lock:
             versions = await repositories.list_published_versions(session)
@@ -58,8 +58,11 @@ class SearchIndex:
                 for post_id, updated_at, _, _ in versions
                 if (post_id, updated_at) not in self._texts
             }
+            rows = await repositories.list_contents(session, list(missing)) if missing else []
+            # everything is read: the connection goes back before the work in threads, the
+            # caller's matching and ranking included
+            await session.rollback()
             if missing:
-                rows = await repositories.list_contents(session, list(missing))
                 built = await asyncio.to_thread(_texts, rows)
                 known = self._texts | {(key, missing[key]): text for key, text in built.items()}
             else:
