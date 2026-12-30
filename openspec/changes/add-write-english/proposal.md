@@ -20,6 +20,7 @@
 ### Modified Capabilities
 
 - `site-language`: 界面语言扩到写作页面；去掉「写作页面固定中文」。
+- `site-shell`: 「手机页眉的菜单」去掉语言按钮后的「写作页面没有」。
 
 ## Impact
 

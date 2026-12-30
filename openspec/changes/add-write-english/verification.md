@@ -153,7 +153,7 @@
 | Correctness | 场景都有测试；`openspec validate add-write-english --strict` 通过 |
 | Coherence | 实现与 D1–D16 一致；主规格有一处归档后会自相矛盾（W1） |
 
-**CRITICAL 0，WARNING 1，SUGGESTION 7。W1 处理前不归档。**
+**CRITICAL 0，WARNING 1（已处理），SUGGESTION 7。**
 
 ### CRITICAL
 
@@ -163,7 +163,7 @@
 
 | # | 问题 | 处理 |
 |---|---|---|
-| W1 | `openspec/specs/site-shell/spec.md:323` 仍写「语言按钮（写作页面没有）」。本 change 让写作页有了语言按钮，增量里没有 site-shell 的 MODIFIED，归档后主规格互相矛盾 | 等协调者答复；建议用 `/openspec-update-change` 补一条 MODIFIED，去掉括号里的话。复查的人没有改 |
+| W1 | `openspec/specs/site-shell/spec.md:323` 仍写「语言按钮（写作页面没有）」。本 change 让写作页有了语言按钮，增量里没有 site-shell 的 MODIFIED，归档后主规格互相矛盾 | 已处理：协调者 2026-12-30 决定用 `/openspec-update-change` 补 site-shell 的 MODIFIED，只删括号里的话（design D17；不是 owner 批准）。`openspec/specs` 里另搜「写作页」「English」「zh-CN」逐条看过，没有别的矛盾句子 |
 
 ### SUGGESTION
 
@@ -176,6 +176,8 @@
 | S5 | 图片描述框标 `zh-CN`，英文占位提示也带上这个标记（`ImagePanel.tsx:437`、`:440`，D16） | 只告知 |
 | S6 | 320 宽加 32px 时中文「保存修改」折成「保存修 / 改」（D14 已定中文放不下时换行） | 只告知 |
 | S7 | 图片页用量不到 1 MB 时显示 “under 1 MB of 2 GB used”，句首小写（`messages.ts:404`–`405`，与对照表一致） | 只告知 |
+
+协调者 2026-12-30 答复：7 条都不改代码；S1（读屏再念一遍）接受；S2（深色下对比度）与 S7（句首小写）记下，以后另开 change；S3 已把 D16 写准。
 
 ### 检查命令
 
