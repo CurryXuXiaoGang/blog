@@ -76,3 +76,52 @@ docker exec -d <容器> sh -c 'while true; do python -c "<CHECK>" && echo >>/tmp
 ### 结论范围
 
 这个改动消掉本机测到的这一处增长。线上涨幅约三成原因不明，上线后看走势。
+
+## OpenSpec Verify
+
+时间 2026-12-31。核对的提交 `d881f5c`。新上下文：是（验证者没有参与实施）。结论：CRITICAL 0、WARNING 0、SUGGESTION 2。
+
+| 维度 | 结论 |
+|---|---|
+| 完整性 | tasks 3/3；新增需求 1 条，已实现 |
+| 正确性 | 1/1 需求、2/2 场景有实现与检查 |
+| 一致性 | D1–D4 与实现一致；新增内容沿用既有写法 |
+
+**CRITICAL**：无。**WARNING**：无。
+
+**SUGGESTION**
+1. design D7：plan 的 Task 2 由主会话执行，没有派子代理和单独的任务评审，与 CLAUDE.md 硬性规则 3 不一致。已记为「Agent 自定」，该任务没有代码。处理：不改，如实保留。
+2. 镜像检查的新用例直接 `docker exec … python`，任务定义用的是 `CMD-SHELL`。经 `/bin/sh -c` 的情况本次手工确认过，同样读到该变量。处理：不改。
+
+### 独立复核
+
+本机 colima，容器用 `--no-healthcheck`。改前镜像用 `origin/main` 的 Dockerfile 构建。
+
+- 改动范围：与 `origin/main` 相比，OpenSpec 记录之外只有 `apps/api/Dockerfile` 与 `scripts/check-web-image.sh`。
+- 120 次健康检查（每次 `docker exec … /bin/sh -c` 执行任务定义里的那条命令），全部成功。`slab_reclaimable`：改前 1895384 → 5719736（+3824352，约 3.6 MiB）；改后 1681568 → 1685120（+3552）。
+- 经 `/bin/sh -c` 起的进程：改后 `sys.dont_write_bytecode` 为 `True`、变量为 `1`；改前为 `False`、未设置。ECS 上没有实测。
+- 迁移与稿件处理（改后镜像，临时 postgres 与本地 S3 替身 moto）：`alembic upgrade head` 到 `0008 (head)`；应用 `/readyz` 通过；投一个带一张图的稿件包，结果 `saved`，`media` 表 1 行。
+- 启动时间（`docker run` 到 `/healthz` 首个 200，改前与改后交替各 3 次，秒）：改前 2.46、2.51、2.35；改后 2.23、2.37、2.31。没有变慢。
+- 新检查：去掉 `PYTHONDONTWRITEBYTECODE=1` 后 `scripts/check-web-image.sh` 退出 1，只有「容器里新起的进程不写编译缓存」失败；还原后各项「通过」。
+- 内存上限（改前镜像，上限 150687744 字节 = 启动后用量 + 40 MiB，连续检查 180 s）：135 s 时 `slab_reclaimable` 25704656，150 s 时降到 1299600，`memory.events` 的 max 由 0 变 1；oom 0、oom_kill 0，容器仍在运行，检查成功 1013 次、失败 0 次。只代表本机内核与这种节奏，线上 Fargate 没有测。
+- 公开仓库：分支新增内容与提交说明里没有个人邮箱、密钥、账号编号、个人本机路径、花费；提交邮箱全是 noreply。
+
+### PR 18 上的 GitHub 检查（提交 `d881f5c`）
+
+- ci：`check`、`e2e`、`security` 通过，https://github.com/CurryXuXiaoGang/blog/actions/runs/52788756446
+- sdd-check：通过，https://github.com/CurryXuXiaoGang/blog/actions/runs/52788756451
+
+### 还没验证
+
+- 线上效果：要上线以后看内存走势。按换算这一处约占线上涨幅的七成，约三成原因没查清；线上涨幅数字取自待办 131 的排查，本次没有复核。
+- ECS 的健康检查进程、Fargate 到上限时是否回收内存。
+
+## Baseline Compliance
+
+| 条款 | 依据 | 结论 |
+|---|---|---|
+| arch.md §2 绿灯与 e2e | 上面的 GitHub 检查 | 符合 |
+| arch.md §4 注释只写为什么、配置来自环境变量 | Dockerfile 一行 `ENV` 与两处注释 | 符合 |
+| arch.md §5 可追溯 | 两个场景各有带名称的用例 | 符合 |
+| arch.md §3、§8、§10 | 目录、健康检查命令、依赖、`deploy/`、迁移都没有改 | 符合 |
+| docs/baseline/design.md | 不涉及界面 | 不适用 |
