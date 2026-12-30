@@ -97,4 +97,5 @@ async def get_post(session: AsyncSession, slug: str, *, public_site_url: str) ->
         body_markdown=post.body_markdown,
         previous=_link(previous),
         next=_link(following),
+        tags=post.tags,
     )

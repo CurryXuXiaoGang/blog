@@ -25,6 +25,7 @@ class PostDetail(PostSummary):
     body_markdown: str
     previous: PostLink | None
     next: PostLink | None
+    tags: list[str]
 
 
 class PostPage(CamelModel):

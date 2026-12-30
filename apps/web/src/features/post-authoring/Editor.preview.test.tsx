@@ -10,6 +10,7 @@ const POST: AdminPost = {
   summary: '一句话',
   slug: 'my-post',
   bodyMarkdown: '写好的',
+  tags: [],
   status: 'draft',
   version: 1,
   hasUnpublishedChanges: false,

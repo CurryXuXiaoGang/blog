@@ -170,6 +170,10 @@ export type AdminPost = {
      */
     summary: string;
     /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
      * Title
      */
     title: string;
@@ -247,6 +251,10 @@ export type AdminPostSummary = {
      */
     summary: string;
     /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
      * Title
      */
     title: string;
@@ -254,6 +262,16 @@ export type AdminPostSummary = {
      * Version
      */
     version: number;
+};
+
+/**
+ * AdminTags
+ */
+export type AdminTags = {
+    /**
+     * Items
+     */
+    items: Array<string>;
 };
 
 /**
@@ -276,6 +294,10 @@ export type CreateInput = {
      * Summary
      */
     summary?: string;
+    /**
+     * Tags
+     */
+    tags?: Array<string> | null;
     /**
      * Title
      */
@@ -372,6 +394,10 @@ export type PostDetail = {
      * Summary
      */
     summary: string;
+    /**
+     * Tags
+     */
+    tags: Array<string>;
     /**
      * Title
      */
@@ -523,7 +549,7 @@ export type ProblemDetails = {
 /**
  * SaveInput
  *
- * A save replaces the whole working copy, so nothing may be left out.
+ * A save replaces the whole working copy, so nothing but the tags may be left out.
  */
 export type SaveInput = {
     /**
@@ -538,6 +564,10 @@ export type SaveInput = {
      * Summary
      */
     summary: string;
+    /**
+     * Tags
+     */
+    tags?: Array<string> | null;
     /**
      * Title
      */
@@ -1249,6 +1279,47 @@ export type UnpublishAdminPostResponses = {
 };
 
 export type UnpublishAdminPostResponse = UnpublishAdminPostResponses[keyof UnpublishAdminPostResponses];
+
+export type ListAdminTagsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/tags';
+};
+
+export type ListAdminTagsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListAdminTagsError = ListAdminTagsErrors[keyof ListAdminTagsErrors];
+
+export type ListAdminTagsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminTags;
+};
+
+export type ListAdminTagsResponse = ListAdminTagsResponses[keyof ListAdminTagsResponses];
 
 export type ReadMediaData = {
     body?: never;

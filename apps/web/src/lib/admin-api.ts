@@ -10,6 +10,7 @@ import {
   getAdminPost,
   listAdminMedia,
   listAdminPosts,
+  listAdminTags,
   publishAdminPost,
   restoreAdminMedia,
   saveAdminPost,
@@ -19,6 +20,7 @@ import {
   type AdminMediaPage,
   type AdminPost as ApiPost,
   type AdminPostPage,
+  type AdminTags,
   type FieldError,
   type ProblemDetails,
 } from '@/lib/api-client'
@@ -61,7 +63,7 @@ export type PostFields = {
 export type PostInputFields = Omit<PostFields, 'tags'> & { tags?: string[] }
 
 /** An answer from an API from before tags holds none, which counts as no tags. */
-export type AdminPost = ApiPost & { tags?: string[] }
+export type AdminPost = Omit<ApiPost, 'tags'> & { tags?: string[] }
 
 /** What the generated client resolves to; without a response the request got no answer. */
 type Outcome<T> = { data?: T; error?: unknown; response?: Response }
@@ -188,6 +190,8 @@ export function createAdminApi(authUrl: string) {
       ),
     list: (page: number) =>
       call<AdminPostPage>(() => listAdminPosts({ ...options(), query: { page, page_size: 10 } })),
+    /** The tags used so far. An API from before them answers 404, a failure like any other. */
+    tags: () => call<AdminTags>(() => listAdminTags(options())),
     /** `existing` says the id was already there: an earlier attempt got through. */
     create: (id: string, fields: PostInputFields) =>
       call(

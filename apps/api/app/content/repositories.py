@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 
 from sqlalchemy import Row, Select, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
@@ -96,6 +97,25 @@ async def list_draft_addresses(session: AsyncSession) -> Sequence[Row[uuid.UUID,
     """Id and address, as typed, of every working copy that is not deleted."""
     statement = select(PostWorkingCopy.id, PostWorkingCopy.slug).where(
         PostWorkingCopy.deleted_at.is_(None)
+    )
+    return (await session.execute(statement)).all()
+
+
+async def list_used_tags(
+    session: AsyncSession,
+) -> Sequence[Row[list[str], list[str] | None, str | None, datetime | None]]:
+    """The tags of every post that is not deleted, last saved first: the working copy's as
+    `tags`, and what was published as `public_tags`, `status` and `published_at`."""
+    statement = (
+        select(
+            PostWorkingCopy.tags,
+            Post.tags.label("public_tags"),
+            Post.status,
+            Post.published_at,
+        )
+        .outerjoin(Post, Post.id == PostWorkingCopy.id)
+        .where(PostWorkingCopy.deleted_at.is_(None))
+        .order_by(PostWorkingCopy.updated_at.desc(), PostWorkingCopy.id)
     )
     return (await session.execute(statement)).all()
 

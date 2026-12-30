@@ -71,3 +71,7 @@ class AdminPostPage(CamelModel):
     page: int
     page_size: int
     total: int
+
+
+class AdminTags(CamelModel):
+    items: list[str]

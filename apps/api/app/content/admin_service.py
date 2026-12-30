@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections import Counter
 from datetime import UTC
 
 from sqlalchemy import Row, func
@@ -15,6 +16,7 @@ from app.content.admin_schemas import (
     AdminPost,
     AdminPostPage,
     AdminPostSummary,
+    AdminTags,
     CreateInput,
     PostInput,
     SaveInput,
@@ -216,6 +218,24 @@ class AdminService:
             page_size=page_size,
             total=total,
         )
+
+    async def used_tags(self) -> AdminTags:
+        """Every tag of a post that is not deleted, the one on the most posts first."""
+        rows = await repositories.list_used_tags(self.session)
+        names: dict[str, str] = {}
+        # a tag is written as readers see it on the newest publication that has it ...
+        public = [row for row in rows if row.status == PostStatus.PUBLISHED]
+        for row in sorted(public, key=lambda row: row.published_at, reverse=True):
+            for name, key in zip(*clean_tags(row.public_tags), strict=True):
+                names.setdefault(key, name)
+        # ... and one no reader sees, as it was saved last
+        posts: Counter[str] = Counter()
+        for row in rows:
+            for name, key in zip(*clean_tags([*row.tags, *(row.public_tags or [])]), strict=True):
+                names.setdefault(key, name)
+                posts[key] += 1
+        ordered = sorted(posts, key=lambda key: (-posts[key], key))
+        return AdminTags(items=[names[key] for key in ordered])
 
     async def get(self, post_id: uuid.UUID) -> AdminPost:
         row = await repositories.find_working_copy(self.session, post_id)

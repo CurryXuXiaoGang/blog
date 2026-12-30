@@ -17,6 +17,7 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
     updatedAt: '2026-12-20T04:00:00Z',
     readingMinutes: 3,
     bodyMarkdown: '正文',
+    tags: [],
     previous: null,
     next: null,
     ...overrides,

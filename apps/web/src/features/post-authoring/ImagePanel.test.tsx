@@ -37,6 +37,7 @@ const post = (over: Partial<AdminPost> = {}): AdminPost => ({
   summary: '一句话',
   slug: 'my-post',
   bodyMarkdown: '甲',
+  tags: [],
   status: 'draft',
   version: 1,
   hasUnpublishedChanges: false,
