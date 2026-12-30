@@ -630,3 +630,19 @@ def test_投递包记下清理后的大小() -> None:
     [image] = read_package(pack(files={"home-zh.png": picture})).images
 
     assert image.clean_size == len(clean_image(picture).data) < len(picture)
+
+
+@pytest.mark.parametrize(
+    ("file", "picture"),
+    [
+        # 50 000 and 20 000 steps: past what one picture may take, far within the package's
+        ("big.gif", _busy(25_000)),
+        ("big.jpg", image_samples.jpeg(16, 8)[:2] + b"\xff\xdb\x00\x02" * 20_000
+         + image_samples.jpeg(16, 8)[2:]),
+    ],
+    ids=["gif", "jpeg"],
+)  # fmt: skip
+def test_投递包必须完整且合格_整包上限之内单张上限照旧(file: str, picture: bytes) -> None:
+    [error] = rejected(pack(files={file: picture}, manifest=manifest(images={"home": file})))
+
+    assert (error["field"], error["code"]) == (f"images/{file}", "corrupt")

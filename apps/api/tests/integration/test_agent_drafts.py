@@ -6,7 +6,10 @@ Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve 
 
 from __future__ import annotations
 
+import io
+import json
 import uuid
+import zipfile
 from collections.abc import AsyncIterator, Coroutine, Iterator
 from datetime import UTC, datetime
 from typing import Any
@@ -24,7 +27,7 @@ from app.content import repositories
 from app.content.admin_schemas import CreateInput
 from app.content.admin_service import AdminService
 from app.content.inbox import service as inbox_service
-from app.content.inbox.package import Package, PackageImage, media_id, post_id
+from app.content.inbox.package import Package, PackageImage, media_id, post_id, read_package
 from app.content.inbox.service import DraftStore, Outcome
 from app.content.media.models import Media
 from app.content.media.service import TOTAL_LIMIT_BYTES, MediaService
@@ -512,6 +515,32 @@ async def test_用量上限_总量不够(store: DraftStore, db_session: AsyncSes
     assert "2 GB" in outcome.message
     assert await _counts(db_session) == (0, 1)
     assert bucket.list_objects_v2(Bucket=BUCKET)["KeyCount"] == 0
+
+
+async def test_用量上限_总量按清理后的大小算(store: DraftStore, db_session: AsyncSession) -> None:
+    """A picture with a location in it is larger as sent than as it is stored."""
+    picture = png(16, 8, exif=True)
+    cleaned = len(clean_image(picture).data)
+    assert cleaned < len(picture)
+    manifest = {
+        "version": 1,
+        "slug": "hello",
+        "title": "你好",
+        "summary": "一句话",
+        "images": {"home": "home.png"},
+    }
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(manifest))
+        archive.writestr("body.md", _BODY)
+        archive.writestr("home.png", picture)
+    # room for it as stored, not for it as sent
+    await _stored_today(db_session, 1, TOTAL_LIMIT_BYTES - (cleaned + len(picture)) // 2)
+
+    outcome = await store.store(read_package(buffer.getvalue()))
+
+    assert outcome.status == "saved"
+    assert await _counts(db_session) == (1, 2)
 
 
 async def test_用量上限_删过的图片换编号后也计入额度(
