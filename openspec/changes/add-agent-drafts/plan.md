@@ -92,7 +92,7 @@ def test_投递包必须完整且合格_没列出的占位名保留(): # 通过�
   - zip 只许 stored / deflated、无加密；逐条 `read(上限+1)`，不信声明大小。
   - 字段检查：用最长形式的图片地址替换占位名后跑 `check_fields` 与 `check_publishable`（短字段先 strip），错误转成 `PackageRejected`。
   - 每张图：原始与清理后都 ≤5 MB；`clean_image` 失败时超尺寸的 message 写出 `宽×高`，超大的写出 MB 数。
-  - `NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "https://blog.curryxu.com/agent-drafts")`；`post_id` 取 slug、title、summary、body、{占位名: 图片 SHA-256}、n 的键排序 JSON；`media_id` 取 SHA-256 与 n。
+  - `NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "https://blog.curryxu.com/agent-drafts")`；`post_id` 取清单的 version、slug、title、summary、body、{占位名: 图片 SHA-256}、n 的键排序 JSON；`media_id` 取 SHA-256 与 n。
 - Verify：`uv run pytest tests/unit/test_draft_package.py`
 
 ### Task 3: 存成草稿
@@ -174,7 +174,7 @@ async def test_重复投递_只删了图片后替换():      # "saved"，只剩�
 - Files: Modify `app/core/storage.py`；Create `app/content/inbox/processor.py`；Test `tests/integration/test_storage.py`、`tests/integration/test_agent_inbox.py`
 - Interfaces:
   - Consumes: `read_package`、`DraftStore.store`、`Outcome`
-  - Produces: `ObjectStorage.list_keys(prefix: str, *, limit: int = 100) -> list[str]`（AccessDenied 返回 []）、`get_limited(key: str, limit: int) -> bytes | None`（超限抛 `ObjectTooLarge`）、`configured: bool`；`INBOX_PREFIX = "inbox/"`、`RESULT_PREFIX = "inbox-results/"`、`async process_inbox(storage, sessions: async_sessionmaker[AsyncSession], store: DraftStore) -> None`
+  - Produces: `ObjectStorage.list_keys(prefix: str, *, limit: int = 100) -> list[str]`（按 LastModified 从早到晚、时刻相同按键名排好；AccessDenied 返回 []）、`get_limited(key: str, limit: int) -> bytes | None`（超限抛 `ObjectTooLarge`）、`configured: bool`；`INBOX_PREFIX = "inbox/"`、`RESULT_PREFIX = "inbox-results/"`、`async process_inbox(storage, sessions: async_sessionmaker[AsyncSession], store: DraftStore) -> None`
 - RED：
 ```python
 async def test_storage_list_keys_无列举权限返回空()
@@ -188,8 +188,11 @@ async def test_收件处理_损坏的包不挡后面的():   # 一个 "rejected"
 async def test_收件处理_不合规的键直接删()
 async def test_收件内容按期清除_结果已在只删包():  # store 未被调用，结果不变
 async def test_重复投递_两个处理者并发():       # asyncio.gather 两轮 → 一篇草稿、每图一行
+async def test_按要求替换_倒序列出也按投递先后():  # 后投的键名在前、列举也先给它 → 最后只剩新版
+async def test_按要求替换_前一版暂时失败后一个不先处理(): # 第一轮前一版 StorageUnavailable → 两个包都在、无结果、无草稿；
+                                              # 恢复后下一轮 → 只剩新版
 ```
-- GREEN：只处理 `inbox/[0-9a-f]{32}\.zip`；每个包开一个会话持 `lock_quota(session, "agent-inbox")`，覆盖查结果、读包、保存、写结果、删包；结果已在只删包，包已不在则跳过；`read_package` 放 `asyncio.to_thread`；结果 `{"status","message","editUrl"?,"errors"}`（`application/json`）先写后删；超限对象记 rejected。日志只记键、状态、异常类型名。
+- GREEN：只处理 `inbox/[0-9a-f]{32}\.zip`；每个包开一个会话持 `lock_quota(session, "agent-inbox")`，覆盖查结果、读包、保存、写结果、删包；按 `list_keys` 给的顺序逐个处理；结果已在只删包，包已不在则跳过；暂时失败（存储或数据库不可用，含取锁、查结果、删包时）即结束本轮，不处理后面的；拒绝与失败继续；`read_package` 放 `asyncio.to_thread`；结果 `{"status","message","editUrl"?,"errors"}`（`application/json`）先写后删；超限对象记 rejected。日志只记键、状态、异常类型名。
 - Verify：`uv run pytest tests/integration/test_storage.py tests/integration/test_agent_inbox.py`
 
 ### Task 7: 定时运行
