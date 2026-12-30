@@ -59,6 +59,7 @@ export const zh = {
   searchBusy: '搜索的人有点多，请一分钟后再试',
   searchFailed: '搜索暂时用不了，请稍后重试',
   searchTitle: '搜索 · curryxu',
+  relatedPosts: '相关文章',
 }
 
 export type MessageKey = keyof typeof zh
@@ -121,6 +122,7 @@ export const en: Record<MessageKey, string> = {
   searchBusy: 'Too many searches. Please try again in a minute.',
   searchFailed: 'Search isn’t available right now. Please try again later.',
   searchTitle: 'Search · curryxu',
+  relatedPosts: 'Related posts',
 }
 
 const tables = { zh, en }

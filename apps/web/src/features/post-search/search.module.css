@@ -127,6 +127,26 @@
   background-color: var(--accent-soft);
 }
 
+/* Between an article and its neighbours, in the reading column of the article's grid. */
+.related {
+  grid-column: 1;
+  min-width: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.relatedTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+.relatedItem {
+  padding-block: var(--space-2);
+}
+
 /* Touch targets below the desktop breakpoint are at least 44px tall (design.md §7). */
 @media (max-width: 1023.98px) {
   .title,
