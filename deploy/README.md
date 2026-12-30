@@ -500,7 +500,7 @@ deploy/deploy.sh release
 
 指定的 IAM 用户可以把一个投递包放进图片桶的 `inbox/`，后端把它存成草稿，结果写到 `inbox-results/`；发布仍由作者在写作页做。这个用户经桶策略只多两项权限：向 `inbox/` 放对象、读 `inbox-results/` 里的对象。收件处理完即删；两个前缀里的对象都在 7 天后自动过期。
 
-**开**：在 `deploy/deploy.local.env` 里写 `AGENT_UPLOADER_USER=<用户名>`（本账号的 IAM 用户，不带路径），然后运行 `deploy/deploy.sh infra`。在 worktree 里运行时，配置文件在主检出里：
+**开**：在 `deploy/deploy.local.env` 里写 `AGENT_UPLOADER_USER=<用户名>`（本账号的 IAM 用户，不带路径），然后运行 `deploy/deploy.sh infra`。这个 IAM 用户要先建好，否则桶策略更新会失败。用户删掉重建后，要先清空这一行并运行 `infra`，再填回来运行一次（S3 把授权绑在旧用户的内部编号上）。在 worktree 里运行时，配置文件在主检出里：
 
 ```bash
 DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
