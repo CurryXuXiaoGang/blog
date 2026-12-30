@@ -97,6 +97,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   const t = useWriteText()
   /** Whether images are still on their way, or failed and are waiting for the author. */
   const pendingUploadsRef = useRef(() => false)
+  /** Whether a tag is typed and not added yet. */
+  const pendingTagRef = useRef(() => false)
   // Through a ref: the guard is installed with the controller, which a new language must not remake.
   const leaveQuestionRef = useRef('')
   const leaveQuestion = t('leaveQuestion')
@@ -155,7 +157,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         onAvailable: (available) => setBackupFailed(!available),
       })
       const removeGuard = installLeaveGuard(
-        () => opened.state.dirty || (!left && pendingUploadsRef.current()),
+        () =>
+          opened.state.dirty || (!left && (pendingUploadsRef.current() || pendingTagRef.current())),
         () => leaveQuestionRef.current,
       )
       close = () => {
@@ -278,6 +281,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         authUrl={authUrl}
         api={api}
         pendingUploadsRef={pendingUploadsRef}
+        pendingTagRef={pendingTagRef}
         headingRef={headingRef}
         heading={heading}
       />
@@ -355,6 +359,7 @@ type FormProps = {
   authUrl: string
   api: AdminApi
   pendingUploadsRef: ComponentProps<typeof ImagePanel>['pendingRef']
+  pendingTagRef: ComponentProps<typeof TagField>['pendingRef']
   headingRef: RefObject<HTMLHeadingElement | null>
   heading: Heading
 }
@@ -376,7 +381,7 @@ function useUsedTags(api: AdminApi) {
 
 function EditForm(props: FormProps) {
   const { controller, state, found, leave, backupFailed, authUrl, headingRef, heading } = props
-  const { api, pendingUploadsRef } = props
+  const { api, pendingUploadsRef, pendingTagRef } = props
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const { fields, dirty, failure, post, conflict, gone } = state
   const [previewing, setPreviewing] = useState(false)
@@ -386,6 +391,8 @@ function EditForm(props: FormProps) {
   const wide = useWide()
   const t = useWriteText()
   const usedTags = useUsedTags(api)
+  /** Typed tag text would add a tag: there is something to publish. */
+  const [tagPending, setTagPending] = useState(false)
   /** The author has to choose about unsaved content first. */
   const asking = found.length > 0
   const published = post?.status === 'published'
@@ -539,6 +546,9 @@ function EditForm(props: FormProps) {
               <Field label={t('fieldSummary')} kind="summary" limit={300} {...input('summary')} />
               <TagField
                 value={fields.tags}
+                current={() => controller.state.fields.tags}
+                onPending={setTagPending}
+                pendingRef={pendingTagRef}
                 used={usedTags}
                 readOnly={asking || state.deleting}
                 {...(errorOf('tags') && { error: errorOf('tags')! })}
@@ -580,6 +590,7 @@ function EditForm(props: FormProps) {
               controller={controller}
               state={state}
               blocked={asking}
+              tagPending={tagPending}
               backupFailed={backupFailed}
               authUrl={authUrl}
               onDeleted={leave}

@@ -8,6 +8,8 @@ import { tagKey } from './tagKey'
 import { renderIn } from './testLang'
 
 const edits = vi.fn()
+const pending = vi.fn()
+const pendingRef = { current: () => false }
 
 type Setup = {
   tags?: string[]
@@ -15,9 +17,11 @@ type Setup = {
   readOnly?: boolean
   error?: string
   lang?: Lang
+  /** The controller's tags, where they are ahead of what was rendered. */
+  current?: () => string[]
 }
 
-function Harness({ tags = [], used = [], readOnly = false, error }: Setup) {
+function Harness({ tags = [], used = [], readOnly = false, error, current }: Setup) {
   const [value, setValue] = useState(tags)
   return (
     <>
@@ -26,6 +30,9 @@ function Harness({ tags = [], used = [], readOnly = false, error }: Setup) {
         used={used}
         readOnly={readOnly}
         {...(error && { error })}
+        current={current ?? (() => value)}
+        onPending={pending}
+        pendingRef={pendingRef}
         onEdit={(next) => {
           edits(next)
           setValue(next)
@@ -401,5 +408,88 @@ describe('英文界面与只读', () => {
     expect(button('乙')).toBeDisabled()
     enter()
     expect(edits).not.toHaveBeenCalled()
+  })
+})
+
+describe('没添加的文字', () => {
+  const away = () => button('别处')
+
+  // A tag or a tip appearing at the press would move the button before the release.
+  it('编辑标签 / 按住别处期间什么都不变，点下去时才添加', () => {
+    show()
+    type('示例')
+
+    fireEvent.mouseDown(away())
+    focus(away())
+    expect(tags()).toEqual([])
+    fireEvent.mouseUp(away())
+    fireEvent.click(away())
+
+    expect(tags()).toEqual(['示例'])
+  })
+
+  it('编辑标签 / 按下后没有形成点击，松开后添加', () => {
+    vi.useFakeTimers()
+    show()
+    type('示例')
+
+    fireEvent.mouseDown(away())
+    focus(away())
+    fireEvent.mouseUp(away())
+    act(() => vi.runAllTimers())
+    vi.useRealTimers()
+
+    expect(tags()).toEqual(['示例'])
+  })
+
+  it('拼音组字时回车 / 组字中点了别处而焦点没走，不添加半截拼音', () => {
+    show()
+    focus(input())
+    fireEvent.compositionStart(input())
+    fireEvent.change(input(), { target: { value: 'biaoq' } })
+
+    fireEvent.click(away())
+
+    expect(tags()).toEqual([])
+    expect(input()).toHaveValue('biaoq')
+    // The end of composing may never be told: the next separator still counts.
+    fireEvent.change(input(), { target: { value: 'biaoq,' } })
+    expect(tags()).toEqual(['biaoq'])
+  })
+
+  it('编辑标签 / 留下的放不下的文字，不因删字而被重新添加', () => {
+    show({ tags: ['1', '2', '3', '4'] })
+    type('甲,乙,丙')
+    fireEvent.click(button('删除标签 1'))
+
+    fireEvent.change(input(), { target: { value: '乙、' } })
+
+    expect(tags()).toEqual(['2', '3', '4', '甲'])
+    expect(input()).toHaveValue('乙、')
+    fireEvent.change(input(), { target: { value: '乙、丁,' } })
+    expect(tags()).toEqual(['2', '3', '4', '甲', '乙'])
+  })
+
+  it('编辑标签 / 添加与删除以控制器里现有的标签为准', () => {
+    show({ current: () => ['甲'] })
+
+    type('乙')
+    enter()
+
+    expect(edits).toHaveBeenLastCalledWith(['甲', '乙'])
+  })
+
+  it.each([
+    ['示例', true],
+    ['已有', false],
+    ['a'.repeat(31), false],
+    ['   ', false],
+  ])('编辑标签 / 报告「%s」能否添加', (text, addable) => {
+    show({ tags: ['已有'] })
+
+    type(text)
+
+    expect(pending).toHaveBeenLastCalledWith(addable)
+    expect(pendingRef.current()).toBe(text.trim() !== '')
   })
 })

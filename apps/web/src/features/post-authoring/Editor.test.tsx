@@ -2197,6 +2197,103 @@ describe('编辑页里的标签', () => {
     expect(tagBox()).toHaveAttribute('readonly')
   })
 
+  const clean = post({ status: 'published', publicSlug: 'my-post' })
+  async function openClean(tags: string[] = []) {
+    const opened = { ...clean, tags }
+    api.get.mockResolvedValue(found(opened))
+    api.save.mockImplementation(async (id: string, version: number, fields: PostFields) =>
+      found({ ...opened, id, ...fields, version: version + 1, hasUnpublishedChanges: true }),
+    )
+    api.publish.mockResolvedValue(found({ ...opened, version: 3 }))
+    await open(ID)
+  }
+  const update = () => screen.getByRole('button', { name: '更新' })
+
+  it.each([
+    ['焦点移到按钮上', true],
+    ['焦点没有移走', false],
+  ])('编辑标签 / 没有未更新的修改时打了标签也能直接点「更新」（%s）', async (_, moves) => {
+    await openClean()
+    expect(update()).toBeDisabled()
+
+    typeTag('示例')
+    expect(update()).toBeEnabled()
+    if (moves) focus(update())
+    fireEvent.click(update())
+    confirm()
+    await pass(0)
+
+    expect(api.save).toHaveBeenCalledWith(ID, 1, expect.objectContaining({ tags: ['示例'] }))
+    expect(api.publish).toHaveBeenCalledWith(ID, 2)
+  })
+
+  it.each([
+    ['重复', ['示例'], '示例'],
+    ['超长', [], 'a'.repeat(31)],
+    ['第六个', ['1', '2', '3', '4', '5'], '6'],
+  ])('编辑标签 / 放不进的文字（%s）不让「更新」可点', async (_, tags, value) => {
+    await openClean(tags)
+
+    typeTag(value)
+    expect(update()).toBeDisabled()
+    fireEvent.click(update())
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(tagBox()).toHaveValue(value)
+  })
+
+  it('编辑标签 / 组字中直接点「更新」而焦点没走，不弹确认', async () => {
+    await openClean()
+    focus(tagBox())
+    fireEvent.compositionStart(tagBox())
+    fireEvent.change(tagBox(), { target: { value: 'biaoq' } })
+
+    fireEvent.click(update())
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('编辑标签 / 按下「更新」到松开之间页面不动', async () => {
+    await openClean()
+    typeTag('示例')
+
+    fireEvent.mouseDown(update())
+    focus(update())
+
+    expect(screen.queryByRole('button', { name: '删除标签 示例' })).toBeNull()
+    expect(screen.queryByText('读者现在看到的仍是更新前的内容。')).toBeNull()
+    fireEvent.mouseUp(update())
+    fireEvent.click(update())
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '删除标签 示例', hidden: true })).toBeInTheDocument()
+  })
+
+  it('编辑标签 / 没添加的文字也让离开前先问', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    const leaving = () => {
+      const event = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(leaving()).toBe(false)
+
+    typeTag('示例')
+
+    expect(leaving()).toBe(true)
+  })
+
+  it('编辑标签 / 页面转入后台时添加，并写进本机备份', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    typeTag('示例')
+
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => void document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+
+    expect(readBackup(ID)?.tags).toEqual(['示例'])
+  })
+
   it('编辑标签 / 服务器拒绝标签时原因写在标签下', async () => {
     api.get.mockResolvedValue(found(post()))
     api.save.mockResolvedValue(
