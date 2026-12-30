@@ -492,16 +492,20 @@ test('退出登录后忘掉账号语言 / 自己点的记录保留', async ({ pa
   expect(await record(context)).toBe('en')
 })
 
-test('账号语言的应用 / 写作页全中文，点「博客」后是账号语言', async ({ page, context }) => {
+test('账号语言的应用 / 写作页与首页都是账号语言', async ({ page, context }) => {
   await signIn(context, 'author')
   await setAccount({ language: 'en' })
 
   await open(page, '/write')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
-  await expect(page.getByRole('main').getByRole('link', { name: '写新文章' })).toBeVisible()
-  await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText(['用户协议', '隐私政策'])
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(page.getByRole('main').getByRole('link', { name: 'New post' })).toBeVisible()
+  await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText([
+    'Terms of Service',
+    'Privacy Policy',
+  ])
+  expect(await record(context)).toBe('en.account')
 
-  await page.getByRole('navigation').getByRole('link', { name: '博客', exact: true }).click()
+  await page.getByRole('navigation').getByRole('link', { name: 'Blog', exact: true }).click()
   await expect(page).toHaveURL('/')
   await expectLanguage(page, 'en')
 })

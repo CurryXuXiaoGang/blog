@@ -21,9 +21,9 @@
 ## 4. 守住
 
 - [x] 4.1 加中文字面量 lint 检查并清零（Req: 写作页面的英文界面；Verify: `lint-rules.test.ts` 与 `make lint`）
-- [ ] 4.2 端到端验证切换不碰稿子与首屏（Req: 切换语言不影响稿子、写作页面的首屏；Verify: `make e2e E2E_ARGS="e2e/write-language.spec.ts"`）
-- [ ] 4.3 端到端验证英文页面、320px 与无障碍，改写旧的固定中文用例（Req: 写作页面英文界面的窄屏、其他规格的中文文字；Verify: `make e2e`）
-- [ ] 4.4 更新能力地图 `site-language` 一行（Req: 写作页面的界面语言；Verify: `git diff` 只改这一行）
+- [x] 4.2 端到端验证切换不碰稿子与首屏（Req: 切换语言不影响稿子、写作页面的首屏；Verify: `make e2e E2E_ARGS="e2e/write-language.spec.ts"`）
+- [x] 4.3 端到端验证英文页面、320px 与无障碍，改写旧的固定中文用例（Req: 写作页面英文界面的窄屏、其他规格的中文文字；Verify: `make e2e`）
+- [x] 4.4 更新能力地图 `site-language` 一行（Req: 写作页面的界面语言；Verify: `git diff` 只改这一行）
 
 ## Workflow follow-up
 

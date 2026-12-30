@@ -198,11 +198,12 @@
 
 .button,
 .primary {
-  padding: 0 var(--space-4);
+  /* A long label wraps rather than reach past a narrow screen; the padding is for its lines. */
+  padding: var(--space-2) var(--space-4);
   border: 1px solid var(--border-input);
   border-radius: var(--radius-md);
   font: inherit;
-  white-space: nowrap;
+  text-align: center;
   cursor: pointer;
   /* Some of these are links: they look like buttons, so without the underline (site-shell). */
   text-decoration: none;

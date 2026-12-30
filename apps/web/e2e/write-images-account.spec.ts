@@ -118,17 +118,18 @@ test('图片页登录过期：页眉、卡片里与列表上方的登录链接�
   await expect(cards).toHaveCount(0)
 })
 
-test('账号语言是英文：图片页仍是中文，点「博客」后首页是英文', async ({ page, context }) => {
+test('写作页面的界面语言 / 账号语言是英文：图片页与首页都是英文', async ({ page, context }) => {
   await setAccount({ language: 'en' })
   await signIn(context, 'author')
   await page.goto('/write/images')
 
-  await expect(nav(page).getByRole('link', { name: '账号' })).toBeVisible()
-  await expect(page.getByRole('heading', { level: 1, name: '图片' })).toBeVisible()
-  await expect(page.getByText('还没有图片')).toBeVisible()
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
+  const english = page.getByRole('navigation', { name: 'Main' })
+  await expect(english.getByRole('link', { name: 'Account' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Images' })).toBeVisible()
+  await expect(page.getByText('No images yet')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
 
-  await nav(page).getByRole('link', { name: '博客' }).click()
+  await english.getByRole('link', { name: 'Blog' }).click()
 
   await expect(page).toHaveURL('http://localhost:3100/')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
