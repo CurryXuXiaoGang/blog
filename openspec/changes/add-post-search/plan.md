@@ -59,7 +59,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 4: 限流与日志
 - OpenSpec tasks: 2.2
-- Proves: site-search / 限流与搜索失败 / 超过限流；搜索词不进服务日志 / 正常搜索
+- Proves: site-search / 限流与搜索失败 / 超过限流；搜索词不进服务日志（后端侧全部 Scenario）
 - Files: Modify `core/quota/__init__.py`、`app/main.py`、`search/router.py`；Test `tests/unit/test_window_counter.py`、`tests/integration/test_search_api.py`
 - Interfaces: `WindowCounter(limit: int, window_seconds: int).take(now: datetime) -> int`（0 表示放行，否则为还要等的秒数），挂 `app.state.search_rate = WindowCounter(60, 60)`
 - RED: 第 61 次返回正数，过 60 秒返回 0；接口第 61 次 429、`code=search_busy`、带 `Retry-After`；无效输入不计数。日志测试仿 `test_credential_privacy.py` 捕获输出，搜「绝密词甲」后断言原文与百分号编码都不出现
@@ -80,10 +80,10 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 6: 搜索表单、首页入口与 /search 页面
 - OpenSpec tasks: 4.1、4.2
-- Proves: site-search / 搜索入口与表单；结果的排序与显示；无法搜索的输入与空结果；限流与搜索失败 / 接口不可用；搜索词不进服务日志 / 读取失败；搜索页不被收录；搜索界面的语言与可访问性 / 英文界面
+- Proves: site-search / 搜索入口与表单；结果的排序与显示；无法搜索的输入与空结果；限流与搜索失败 / 接口不可用；搜索词不进服务日志（站点侧全部 Scenario）；搜索页不被收录；搜索界面的语言与可访问性 / 英文界面
 - Files: Create `apps/web/src/features/post-search/{index.ts,SearchForm.tsx,SearchResults.tsx,search.module.css}`、`app/search/page.tsx`；Modify `app/page.tsx`、`features/post-listing/HomeLayout.module.css`、`lib/i18n/messages.ts`、`lib/read-failure.ts`；Test `features/post-search/SearchForm.test.tsx`、`app/search/page.test.tsx`、`app/page.test.tsx`、`lib/logging` 相关断言
 - Interfaces: `SearchForm({ defaultValue?: string })`（`'use client'`，为了切换语言时更新 `placeholder` 与标签）；`SearchResults({ page: SearchPage })`；`logReadFailure` 的页面名加 `'search' | 'related'`
-- RED: 表单是 `role="search"`、`action="/search"`、`method="get"`，输入框 `name="q"`、`type="search"`、`enterKeyHint="search"`、`maxLength=50`、有标签、无 `autoFocus`、无 `onChange` 请求；页面对空白 `q` 不调接口；`q` 为数组取第一个；三种 400、429、网络失败分别显示 D15 的句子（中英各断言）；`hit` 段画 `<mark>`；标题与片段 `lang="zh-CN"`；`total>20` 显示上限句；`generateMetadata` 返回 `robots: {index:false, follow:false}` 且标题不含 `q`；失败日志不含 `q`
+- RED: 表单是 `role="search"`、`action="/search"`、`method="get"`，输入框 `name="q"`、`type="search"`、`enterKeyHint="search"`、`maxLength=50`、有标签、无 `autoFocus`、无 `onChange` 请求；页面对空白 `q` 不调接口；`q` 为数组取第一个；三种 400、429、网络失败分别显示 D15 的句子（中英各断言）；`hit` 段画 `<mark>`；标题与片段 `lang="zh-CN"`；`total>20` 显示上限句；`generateMetadata` 返回 `robots: {index:false, follow:false}` 且标题不含 `q`；站点日志不含 `q`（原文与网址编码），逐一覆盖：正常、没有结果、超长、只有符号、被限流、后端 500、连不上、等太久、中途断开、404、参数格式不对、渲染出错时 Next 自己打印的错误
 - GREEN: 页面调 `searchPosts({...apiOptions(), query: {q, page_size: 20}})`；重试链接 `/search?q=${encodeURIComponent(q)}`。首页用 `.titleRow`（flex、换行、两端对齐）包住 `h1` 与表单，宽屏占整行。输入框 `font-size: var(--text-reading)`、`min-height: var(--tap-target)`、边框 `var(--border-input)`；按钮用主按钮样式；`mark` 用 `var(--accent-soft)` 底、`var(--fg)` 字
 - Verify: `pnpm --dir apps/web exec vitest run src/features/post-search src/app/search src/app/page.test.tsx` 全过
 
