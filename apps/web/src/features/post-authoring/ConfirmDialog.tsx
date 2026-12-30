@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
+import { CONTENT_LANG } from '@/lib/i18n/lang'
 import type { ConfirmText } from './confirmText'
 import styles from './write.module.css'
 
@@ -6,6 +7,8 @@ type Props = ConfirmText & {
   open: boolean
   /** Said after the list. */
   closing?: string
+  /** What the author wrote, quoted in the first line: marked so that it is read as it is. */
+  authored?: string
   /** The answer was yes and is being carried out: nothing can be clicked twice. */
   busy: boolean
   tone?: 'primary' | 'plain' | 'danger'
@@ -20,6 +23,7 @@ export default function ConfirmDialog(props: Props) {
     title,
     lines,
     closing,
+    authored,
     confirm,
     cancel,
     busy,
@@ -29,7 +33,9 @@ export default function ConfirmDialog(props: Props) {
   } = props
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
-  const [first, ...rest] = lines
+  const [first = '', ...rest] = lines
+  // A closed dialog is not shown, and its copy of a title must not pass for the one on the page.
+  const at = open && authored ? first.indexOf(authored) : -1
   const tones = {
     primary: styles.primary,
     plain: styles.button,
@@ -75,7 +81,17 @@ export default function ConfirmDialog(props: Props) {
       <h2 id={titleId} className={styles.dialogTitle}>
         {title}
       </h2>
-      <p className={styles.text}>{first}</p>
+      <p className={styles.text}>
+        {authored && at >= 0 ? (
+          <>
+            {first.slice(0, at)}
+            <span lang={CONTENT_LANG}>{authored}</span>
+            {first.slice(at + authored.length)}
+          </>
+        ) : (
+          first
+        )}
+      </p>
       {rest.length > 0 && (
         <ul className={styles.consequences}>
           {rest.map((line, index) => (

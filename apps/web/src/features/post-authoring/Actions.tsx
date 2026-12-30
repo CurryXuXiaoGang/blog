@@ -3,13 +3,7 @@
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
-import {
-  deleteConfirm,
-  discardConfirm,
-  publishConfirm,
-  unpublishConfirm,
-  type ConfirmText,
-} from './confirmText'
+import { deleteConfirm, discardConfirm, publishConfirm, unpublishConfirm } from './confirmText'
 import Dock from './Dock'
 import type { WriteKey } from './messages'
 import {
@@ -46,8 +40,11 @@ type Props = {
 
 type Kind = ActionKind | 'remove'
 
-/** What was asked, and what the author saw then: the answer counts for that only. */
-type Question = { kind: Kind; text: ConfirmText; seen: SaveState }
+/**
+ * What was asked, and what the author saw then: the answer counts for that only. Worded from it on
+ * every render, so that an open dialog follows the language.
+ */
+type Question = { kind: Kind; seen: SaveState }
 
 const TONES = {
   publish: 'primary',
@@ -118,15 +115,16 @@ export default function Actions(props: Props) {
       setRefusedBlank('publish')
       return
     }
-    const texts = {
-      publish: () => publishConfirm(post, fields),
-      unpublish: unpublishConfirm,
-      discard: discardConfirm,
-      remove: () => deleteConfirm(fields.title),
-    }
-    // Kept as asked: the answer may change the post before the dialog is gone.
-    setQuestion({ kind, text: texts[kind](), seen: state })
+    // Kept as it is now: the answer may change the post before the dialog is gone.
+    setQuestion({ kind, seen: state })
     setOpen(true)
+  }
+
+  function wording({ kind, seen }: Question) {
+    if (kind === 'publish') return publishConfirm(seen.post, seen.fields, t)
+    if (kind === 'unpublish') return unpublishConfirm(t)
+    if (kind === 'discard') return discardConfirm(t)
+    return deleteConfirm(seen.fields.title, t)
   }
 
   async function agree({ kind, seen }: Question) {
@@ -312,7 +310,8 @@ export default function Actions(props: Props) {
       )}
       {question && (
         <ConfirmDialog
-          {...question.text}
+          {...wording(question)}
+          authored={question.kind === 'remove' ? question.seen.fields.title.trim() : undefined}
           open={open}
           busy={busy}
           tone={TONES[question.kind]}

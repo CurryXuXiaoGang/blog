@@ -456,9 +456,9 @@ describe('写作页面的英文界面', () => {
     expect(unpublished).toHaveTextContent('UnpublishedHidden from readers')
     expect(within(draft!).getByRole('link', { name: 'Keep writing' })).toBeInTheDocument()
     expect(within(published!).getByRole('link', { name: 'Edit' })).toBeInTheDocument()
-    // Only what the author wrote may still be Chinese. The confirm dialogs are tasks.md 3.2.
+    // Only what the author wrote may still be Chinese.
     const chrome = container.cloneNode(true) as HTMLElement
-    chrome.querySelectorAll('[lang="zh-CN"], dialog').forEach((node) => node.remove())
+    chrome.querySelectorAll('[lang="zh-CN"]').forEach((node) => node.remove())
     expect(chrome.textContent).not.toMatch(/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/)
   })
 

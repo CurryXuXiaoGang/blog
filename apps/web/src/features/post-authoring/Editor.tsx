@@ -91,6 +91,12 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   const t = useWriteText()
   /** Whether images are still on their way, or failed and are waiting for the author. */
   const pendingUploadsRef = useRef(() => false)
+  // Through a ref: the guard is installed with the controller, which a new language must not remake.
+  const leaveQuestionRef = useRef('')
+  const leaveQuestion = t('leaveQuestion')
+  useEffect(() => {
+    leaveQuestionRef.current = leaveQuestion
+  }, [leaveQuestion])
 
   useEffect(() => {
     let current = true
@@ -144,6 +150,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       })
       const removeGuard = installLeaveGuard(
         () => opened.state.dirty || (!left && pendingUploadsRef.current()),
+        () => leaveQuestionRef.current,
       )
       close = () => {
         removeGuard()

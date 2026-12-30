@@ -9,6 +9,11 @@ import {
   dropConfirm,
   unpublishConfirm,
 } from './confirmText'
+import { write } from './messages'
+import type { Translate } from './useWriteText'
+
+const zh: Translate = (key, values) => write('zh', key, values)
+const en: Translate = (key, values) => write('en', key, values)
 
 const FIELDS: PostFields = {
   title: '示例',
@@ -44,7 +49,7 @@ describe('发布与更新的确认', () => {
     ['还没建过', null],
     ['草稿', post({ status: 'draft', publicSlug: null, publishedAt: null })],
   ])('首次发布 / %s：写明地址、对外变化与发布时间', (_, from) => {
-    const confirm = publishConfirm(from, FIELDS)
+    const confirm = publishConfirm(from, FIELDS, zh)
 
     expect(confirm).toMatchObject({
       title: '发布这篇文章？',
@@ -60,7 +65,7 @@ describe('发布与更新的确认', () => {
   })
 
   it('再次发布 / 写原来的发布日期（上海时间），不写从现在算起', () => {
-    const confirm = publishConfirm(post({ status: 'unpublished' }), FIELDS)
+    const confirm = publishConfirm(post({ status: 'unpublished' }), FIELDS, zh)
 
     expect(confirm.title).toBe('发布这篇文章？')
     expect(text(confirm)).toContain('发布时间仍是 2026-12-20')
@@ -69,13 +74,13 @@ describe('发布与更新的确认', () => {
   })
 
   it('再次发布 / 地址改过时写明跳转', () => {
-    const confirm = publishConfirm(post({ status: 'unpublished' }), { ...FIELDS, slug: 'b' })
+    const confirm = publishConfirm(post({ status: 'unpublished' }), { ...FIELDS, slug: 'b' }, zh)
 
     expect(confirm.lines).toContain('地址换成 /posts/b/，旧地址自动跳过来')
   })
 
   it('更新并改地址 / 写明新地址、跳转与发布时间不变', () => {
-    expect(publishConfirm(post(), { ...FIELDS, slug: 'b' })).toEqual({
+    expect(publishConfirm(post(), { ...FIELDS, slug: 'b' }, zh)).toEqual({
       title: '更新给读者看？',
       lines: [
         '立即生效：',
@@ -89,16 +94,16 @@ describe('发布与更新的确认', () => {
   })
 
   it('发布与更新的确认 / 地址只差首尾空白不算改', () => {
-    expect(text(publishConfirm(post(), FIELDS))).not.toContain('旧地址')
+    expect(text(publishConfirm(post(), FIELDS, zh))).not.toContain('旧地址')
   })
 
   it('发布与更新的确认 / 缺替代文字的图片只提示数量', () => {
     const bodyMarkdown = '![](a.png)\n\n<img src=b>'
 
-    expect(publishConfirm(null, { ...FIELDS, bodyMarkdown }).lines.at(-1)).toBe(
+    expect(publishConfirm(null, { ...FIELDS, bodyMarkdown }, zh).lines.at(-1)).toBe(
       '有 2 张图片没写描述',
     )
-    expect(text(publishConfirm(null, FIELDS))).not.toContain('没写描述')
+    expect(text(publishConfirm(null, FIELDS, zh))).not.toContain('没写描述')
   })
 
   it.each([
@@ -118,7 +123,7 @@ describe('发布与更新的确认', () => {
 
 describe('下线与放弃修改的确认', () => {
   it('下线 / 立即生效、哪里看不到、内容保留', () => {
-    const confirm = unpublishConfirm()
+    const confirm = unpublishConfirm(zh)
 
     expect(confirm.confirm).toBe('下线')
     for (const part of [
@@ -131,7 +136,7 @@ describe('下线与放弃修改的确认', () => {
   })
 
   it('放弃修改 / 丢掉什么、读者看到的不变', () => {
-    const confirm = discardConfirm()
+    const confirm = discardConfirm(zh)
 
     expect(confirm.confirm).toBe('放弃修改')
     expect(text(confirm)).toContain('丢掉还没更新的修改')
@@ -141,7 +146,7 @@ describe('下线与放弃修改的确认', () => {
 
 describe('删除草稿的入口与确认', () => {
   it('确认删除 / 写明标题与找不回来', () => {
-    expect(deleteConfirm('示例')).toEqual({
+    expect(deleteConfirm('示例', zh)).toEqual({
       title: '删除这篇草稿？',
       lines: ['“示例”删掉后找不回来。'],
       confirm: '删除草稿',
@@ -150,19 +155,19 @@ describe('删除草稿的入口与确认', () => {
   })
 
   it('确认删除 / 没有标题的草稿写「无标题」', () => {
-    expect(deleteConfirm(' ').lines).toEqual(['“无标题”删掉后找不回来。'])
+    expect(deleteConfirm(' ', zh).lines).toEqual(['“无标题”删掉后找不回来。'])
   })
 })
 
 describe('未保存内容的本机备份', () => {
   it('丢弃前确认 / 写明标题与找不回来，没有标题写「无标题」', () => {
-    expect(dropConfirm('示例')).toEqual({
+    expect(dropConfirm('示例', zh)).toEqual({
       title: '丢弃没保存的内容？',
       lines: ['“示例”丢弃后找不回来。'],
       confirm: '丢弃',
       cancel: '先不丢弃',
     })
-    expect(dropConfirm(' ').lines).toEqual(['“无标题”丢弃后找不回来。'])
+    expect(dropConfirm(' ', zh).lines).toEqual(['“无标题”丢弃后找不回来。'])
   })
 })
 
@@ -176,5 +181,94 @@ describe('缺描述张数：转义的字符不算记号', () => {
     ['\\``![](/b.jpg)`', 0],
   ])('%j 缺 %i 个', (markdown, count) => {
     expect(missingAltCount(markdown)).toBe(count)
+  })
+})
+
+describe('写作页面的英文界面：确认框', () => {
+  const draft = post({ status: 'draft', publicSlug: null, publishedAt: null })
+  const images = (n: number) => ({ ...FIELDS, bodyMarkdown: '![](a.png)\n'.repeat(n) })
+
+  it('写作页面的英文界面 / 发布确认框：首次发布，1 张图片没写描述', () => {
+    expect(publishConfirm(draft, images(1), en)).toEqual({
+      title: 'Publish this post?',
+      lines: [
+        'As soon as you publish:',
+        'Anyone can see it on the blog home and at /posts/my-post/',
+        'It also appears under recent posts on the curryxu.com home page',
+        'The publish date is set now and can’t be changed later',
+        '1 image has no description',
+      ],
+      confirm: 'Publish',
+      cancel: 'Cancel',
+    })
+  })
+
+  it('写作页面的英文界面 / 发布确认框：2 张图片没写描述用复数', () => {
+    expect(publishConfirm(draft, images(2), en).lines.at(-1)).toBe('2 images have no description')
+  })
+
+  it('写作页面的英文界面 / 发布确认框：没填地址；再次发布写原来的日期与新地址', () => {
+    expect(publishConfirm(null, { ...FIELDS, slug: '' }, en).lines[1]).toBe(
+      'Anyone can see it on the blog home and at /posts/your-address/',
+    )
+    const again = publishConfirm(post({ status: 'unpublished' }), { ...FIELDS, slug: 'b' }, en)
+
+    expect(again.lines).toContain(
+      'The address changes to /posts/b/, and the old one redirects to it',
+    )
+    expect(again.lines).toContain('The publish date is still 2026-12-20')
+  })
+
+  it('写作页面的英文界面 / 发布确认框：更新', () => {
+    expect(publishConfirm(post(), FIELDS, en)).toEqual({
+      title: 'Update what readers see?',
+      lines: [
+        'As soon as you update:',
+        'Readers see the new title, summary and body',
+        'The publish date stays the same, and the page shows when it was updated',
+      ],
+      confirm: 'Update',
+      cancel: 'Cancel',
+    })
+  })
+
+  it('写作页面的英文界面 / 下线与放弃修改的确认框', () => {
+    expect(unpublishConfirm(en)).toEqual({
+      title: 'Unpublish this post?',
+      lines: [
+        'It disappears right away from the blog home, curryxu.com and its own address, which will show “Page not found”. The content is kept and can be published again.',
+      ],
+      confirm: 'Unpublish',
+      cancel: 'Cancel',
+    })
+    expect(discardConfirm(en)).toEqual({
+      title: 'Discard changes?',
+      lines: [
+        'This removes the changes you haven’t published yet. What readers see stays the same.',
+      ],
+      confirm: 'Discard changes',
+      cancel: 'Cancel',
+    })
+  })
+
+  it('写作页面的英文界面 / 删除与丢弃的确认框：标题原样，没有标题写 Untitled', () => {
+    expect(deleteConfirm('{slug}$&', en)).toEqual({
+      title: 'Delete this draft?',
+      lines: ['“{slug}$&” can’t be recovered after it’s deleted.'],
+      confirm: 'Delete draft',
+      cancel: 'Cancel',
+    })
+    expect(dropConfirm('{slug}$&', en)).toEqual({
+      title: 'Discard unsaved work?',
+      lines: ['“{slug}$&” can’t be recovered after it’s discarded.'],
+      confirm: 'Discard',
+      cancel: 'Cancel',
+    })
+    expect(deleteConfirm(' ', en).lines).toEqual([
+      '“Untitled” can’t be recovered after it’s deleted.',
+    ])
+    expect(dropConfirm(' ', en).lines).toEqual([
+      '“Untitled” can’t be recovered after it’s discarded.',
+    ])
   })
 })

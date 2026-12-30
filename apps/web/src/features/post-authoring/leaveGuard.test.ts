@@ -4,6 +4,7 @@ import { installLeaveGuard } from './leaveGuard'
 const QUESTION = '有还没保存的内容，确定离开？'
 
 let dirty = true
+let question = QUESTION
 let uninstall: () => void
 const ask = vi.fn<(question?: string) => boolean>()
 
@@ -31,9 +32,13 @@ function unload(): boolean {
 
 beforeEach(() => {
   dirty = true
+  question = QUESTION
   ask.mockReset().mockReturnValue(false)
   vi.stubGlobal('confirm', ask)
-  uninstall = installLeaveGuard(() => dirty)
+  uninstall = installLeaveGuard(
+    () => dirty,
+    () => question,
+  )
 })
 
 afterEach(() => {
@@ -95,6 +100,14 @@ describe('离开前确认', () => {
   ])('离开前确认 / %s不离开本页，不询问', (_, html, init) => {
     expect(click(html, init)).toBe(true)
     expect(ask).not.toHaveBeenCalled()
+  })
+
+  it('写作页面的英文界面 / 离开未保存的页面：句子在点击时取', () => {
+    question = 'You have unsaved work. Leave this page?'
+
+    click('<a href="/">Blog</a>')
+
+    expect(ask.mock.calls).toEqual([['You have unsaved work. Leave this page?']])
   })
 
   it('离开前确认 / 撤掉后不再询问', () => {

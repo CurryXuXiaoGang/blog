@@ -1798,6 +1798,46 @@ describe('切换语言不影响稿子', () => {
   })
 })
 
+describe('切换语言不影响稿子：确认框与离开提醒', () => {
+  it('写作页面的英文界面 / 离开未保存的页面：问的句子是当前语言的，保存照常', async () => {
+    api.get.mockResolvedValue(found(post()))
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    const { switchTo } = await openIn('zh')
+    type('标题', '改过')
+    await pass(1000)
+
+    switchTo('en')
+    const link = document.body.appendChild(document.createElement('a'))
+    link.href = '/'
+    fireEvent.click(link)
+    link.remove()
+
+    expect(ask.mock.calls).toEqual([['You have unsaved work. Leave this page?']])
+    await pass(2000)
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('切换语言不影响稿子 / 确认框开着时账号答复到达：丢弃框仍开着，丢的是那一份', async () => {
+    writeBackup(ID, backup({ title: '没保存的 {time}' }))
+    api.get.mockResolvedValue(found(post()))
+    const { switchTo } = await openIn('zh')
+    click('丢弃')
+    const box = screen.getByRole('dialog')
+
+    switchTo('en')
+
+    expect(screen.getByRole('dialog')).toBe(box)
+    expect(box).toHaveAccessibleName('Discard unsaved work?')
+    expect(box).toHaveTextContent('“没保存的 {time}” can’t be recovered after it’s discarded.')
+    expect(within(box).getByText('没保存的 {time}')).toHaveAttribute('lang', 'zh-CN')
+    expect(readBackup(ID)).not.toBeNull()
+    fireEvent.click(within(box).getByRole('button', { name: 'Discard' }))
+    await pass(0)
+    expect(readBackup(ID)).toBeNull()
+  })
+})
+
 describe('写作页面的英文界面', () => {
   it('写作页面的英文界面 / 列表与编辑页：标题、输入框、提示与按钮', async () => {
     api.get.mockResolvedValue(

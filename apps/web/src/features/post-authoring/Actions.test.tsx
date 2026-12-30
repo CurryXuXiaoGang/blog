@@ -703,3 +703,55 @@ describe('写作页面的英文界面', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(text)
   })
 })
+
+describe('切换语言不影响稿子：确认框', () => {
+  const element = (state: SaveState) => (
+    <Actions
+      controller={controller}
+      state={state}
+      blocked={false}
+      backupFailed={false}
+      onDeleted={onDeleted}
+      heading={{ focus() {}, rescue() {} }}
+      authUrl="https://curryxu.com"
+    />
+  )
+
+  it('切换语言不影响稿子 / 确认框开着时账号答复到达：框仍开着，发布打开时的那份内容', async () => {
+    const opened = saved(DRAFT)
+    const view = renderIn('zh', element(opened))
+    click('发布')
+    const box = dialog()
+    // The post has moved on behind the dialog.
+    view.rerender(element({ ...opened, fields: { ...FIELDS, slug: 'later' } }))
+
+    view.switchTo('en')
+
+    expect(dialog()).toBe(box)
+    expect(box).toHaveAccessibleName('Publish this post?')
+    expect(box).toHaveTextContent('/posts/my-post/')
+    expect(perform).not.toHaveBeenCalled()
+    await answer('Publish')
+    expect(perform.mock.calls).toEqual([['publish', opened]])
+  })
+
+  it('作者写的内容不翻译 / 确认框里的标题原样显示并标 zh-CN', () => {
+    const state = saved(DRAFT)
+    const view = renderIn('zh', element({ ...state, fields: { ...FIELDS, title: ' {slug}$& ' } }))
+    click('删除草稿')
+
+    view.switchTo('en')
+
+    expect(dialog()).toHaveTextContent('“{slug}$&” can’t be recovered after it’s deleted.')
+    expect(within(dialog()).getByText('{slug}$&')).toHaveAttribute('lang', 'zh-CN')
+  })
+
+  it('作者写的内容不翻译 / 没有标题：确认框里的 Untitled 不标 zh-CN', () => {
+    const state = saved(DRAFT)
+    renderIn('en', element({ ...state, fields: { ...FIELDS, title: ' ' } }))
+    click('Delete draft')
+
+    expect(dialog()).toHaveTextContent('“Untitled” can’t be recovered')
+    expect(dialog().querySelector('[lang]')).toBeNull()
+  })
+})
