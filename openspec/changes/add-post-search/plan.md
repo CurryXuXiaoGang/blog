@@ -6,7 +6,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 **Goal:** 读者能用中英文搜到已发布文章，文章页下方显示相关文章。
 
-**Architecture:** 后端进程缓存已发布文章的纯文字与特征，每次请求按当前已发布清单匹配和排序；站点服务端渲染结果，表单是原生 GET。不加迁移、扩展、依赖。
+**Architecture:** 后端进程缓存已发布文章的纯文字与特征，每次请求按当前已发布清单匹配和排序；站点服务端渲染结果，表单是原生 GET。不加迁移、扩展；加一个依赖 `markdown-it-py`（design D5，协调者定 2026-12-31，不是 owner 批准）。
 
 ## Global Constraints
 
@@ -38,10 +38,10 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 2: 正文转纯文字
 - OpenSpec tasks: 1.2
 - Proves: site-search / 按读者看到的文字匹配
-- Files: Modify `search/text.py`；Test `tests/unit/test_search_text.py`
-- Interfaces: `plain_text(markdown: str) -> str`（空白合并为单个空格）
-- RED: spec 两条 Scenario；代码块内的 `<!-- x -->` 与 `<String>` 保留；`<script>甲</script>`、`[r]: https://example.com/zzz`、裸网址被去掉；10 万个 `<a ` 与未闭合的代码围栏在 1 秒内返回
-- GREEN: 用一条从左到右的交替正则先认出围栏代码、行内代码、注释三者（先开始者赢）；代码原样保留，其余按 design D5 去除。可复用 `services.py` 里 `_LINK_TARGET`、`_TAG`、`_URL` 的写法（搬进 `text.py` 共用，不复制）
+- Files: Create `search/plain.py`、`search/budget.py`、`apps/web/src/features/post-reading/searchText.samples.json`；Modify `search/index.py`、`search/related.py`、`pyproject.toml`、`uv.lock`；Test `tests/unit/test_search_text.py`、`test_search_parity.py`、`test_search_index.py`、`tests/integration/test_search_first_build.py`、`post-reading/searchText.test.tsx`
+- Interfaces: `plain_text(markdown: str, budget: CpuBudget) -> str`（空白合并为单个空格；超时抛 `OverBudgetError`）
+- RED: spec 两条 Scenario；代码块内的 `<!-- x -->` 与 `<String>` 保留；`<script>甲</script>`、`[r]: https://example.com/zzz`、裸网址被去掉；与站点渲染的对照样例一致；刁钻输入每 100 KB 不超过 1.5 秒，且都能中途停下；超时那篇只搜标题和摘要、不重算、日志无正文（design D16）
+- GREEN: `markdown-it-py`（嵌套上限 20）认出 Markdown，原始 HTML 交给 `html.parser`，按站点白名单的结果取字（design D5）；每篇 2 秒 CPU 上限（design D16）。首版的手写正则已删除
 - Verify: 同 Task 1，外加 `tests/unit/test_reading_minutes.py` 仍全过
 
 ### Task 3: 缓存与搜索接口
