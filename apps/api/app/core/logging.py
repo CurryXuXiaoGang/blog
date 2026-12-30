@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 
 from pythonjsonlogger.json import JsonFormatter
@@ -12,14 +13,39 @@ from app.core.log_redaction import install_log_redaction
 _HANDLER_MARKER = "_curryxu_json_handler"
 
 
+_SEARCH = "/api/v1/search"
+# an escaped ASCII character, its percent sign escaped any number of times (%2F, %252F)
+_ESCAPED = re.compile("%(?:25)*([0-7][0-9a-f])", re.IGNORECASE)
+
+
+def _loggable(target: str) -> str:
+    """The path alone, and of one below the search address only that address.
+
+    What someone typed there by hand may be the words they were looking for. The site has the
+    same rule in apps/web/src/lib/logging/strip-query.ts.
+    """
+    path = target.partition("?")[0]
+    plain = _ESCAPED.sub(lambda code: chr(int(code[1], 16)), path)
+    above: list[str] = []
+    for part in re.split(r"[/\\?#]+", plain):
+        # uvicorn takes the "api" of //api/v1/... for a host and leaves it out
+        if part and above in (["api", "v1", "search"], ["v1", "search"]):
+            return _SEARCH
+        if part == "..":
+            del above[-1:]
+        elif part not in ("", "."):
+            above.append(part.lower())
+    return path
+
+
 class _DropQueryString(logging.Filter):
     """Keep only the path in uvicorn's access line: a query string can carry anything."""
 
     def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003
         # uvicorn logs (client, method, path with query, HTTP version, status).
         if isinstance(record.args, tuple) and len(record.args) == 5:
-            client, method, path, version, status = record.args
-            record.args = (client, method, str(path).partition("?")[0], version, status)
+            client, method, target, version, status = record.args
+            record.args = (client, method, _loggable(str(target)), version, status)
         return True
 
 

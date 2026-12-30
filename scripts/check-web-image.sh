@@ -10,6 +10,7 @@
 #   ⑥ 转发：后端容器与站点容器共用网络、只监听 127.0.0.1，数据库连不上；
 #      站点把 /api/readyz 与 /api/v1/ 转给后端，首页与健康检查仍 200，停掉后端后首页仍 200
 #      且站点日志记下请求路径与失败原因、不含查询串
+#      写在搜索网址路径里的词，后端正常与连不上时都不进两边的日志
 #      图片优化端点 /_next/image 已关闭（404），它的 url 参数不进日志
 #   ⑦ 文章地址（复用 ⑤ 的容器，没有后端）：带线上 Host 时 /login/ 返回 308 且 Location
 #      不指向监听地址，/posts/a/ 返回 503
@@ -381,6 +382,31 @@ else
     fail "$CASE" "/ HTTP ${HOME_STATUS}，/healthz HTTP ${SITE_STATUS}，后端 /healthz 通过=${API_ALIVE}"
   fi
 
+  # A word typed into the path of a search address, with the backend up and later without it.
+  ask_search_paths() {
+    local word at
+    for word in q91path %E7%BB%9D%E5%AF%86 %e7%bb%9d%e5%af%86; do
+      for at in /api/v1/search /search; do
+        site_get "${at}/${word}"
+        site_get "${at}/${word}/deeper"
+        site_get "${at}/${word}/"
+        site_get "${at}%2F${word}"
+      done
+      site_get "/api/v1//search/${word}"
+    done
+  }
+
+  CASE="⑥转发 搜索词不进服务日志 / 词写在网址路径里，后端正常"
+  ask_search_paths
+  { docker logs "$PROXY_CTR"; docker logs "$API_CTR"; } >"$TMP_BODY" 2>&1
+  if grep -qiE 'q91path|%E7%BB%9D' "$TMP_BODY"; then
+    fail "$CASE" "日志含路径里的词：$(grep -m 1 -iE 'q91path|%E7%BB%9D' "$TMP_BODY")"
+  elif ! grep -qF 'GET /api/v1/search HTTP/1.1' "$TMP_BODY"; then
+    fail "$CASE" "后端访问日志缺 /api/v1/search"
+  else
+    pass "$CASE"
+  fi
+
   CASE="⑥转发 博客后端经站点域名访问 / 后端连不上时首页仍返回 200"
   docker stop "$API_CTR" >/dev/null
   site_get /
@@ -407,6 +433,17 @@ else
     || [ "$(grep -cF 'Failed to proxy http://127.0.0.1:8000/readyz' "$TMP_BODY")" -lt 2 ] \
     || ! grep -qF 'ECONNREFUSED' "$TMP_BODY"; then
     fail "$CASE" "站点日志缺请求路径或连接失败原因"
+  else
+    pass "$CASE"
+  fi
+
+  CASE="⑥转发 搜索词不进服务日志 / 词写在网址路径里，后端连不上"
+  ask_search_paths
+  docker logs "$PROXY_CTR" >"$TMP_BODY" 2>&1
+  if grep -qiE 'q91path|%E7%BB%9D' "$TMP_BODY"; then
+    fail "$CASE" "站点日志含路径里的词：$(grep -m 1 -iE 'q91path|%E7%BB%9D' "$TMP_BODY")"
+  elif ! grep -qE 'Failed to proxy http://127\.0\.0\.1:8000/api/v1/search( |$)' "$TMP_BODY"; then
+    fail "$CASE" "站点日志缺转发失败的搜索地址"
   else
     pass "$CASE"
   fi

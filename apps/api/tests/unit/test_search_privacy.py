@@ -120,6 +120,57 @@ async def test_搜索词不进服务日志__答复了的请求(
     assert traces_of(word[:4], log) == []
 
 
+@pytest.mark.parametrize(
+    "target",
+    [
+        f"{_URL}/{{}}",
+        f"{_URL}/{{}}/deeper",
+        f"{_URL}/{{}}/",
+        f"{_URL}/{{}}?page=1",
+        f"{_URL}//{{}}",
+        "/api/v1//search/{}",
+        "//api/v1/search/{}",
+        f"{_URL}%2F{{}}",
+        f"{_URL}%2f{{}}",
+        f"{_URL}%252F{{}}",
+        f"{_URL}%5C{{}}",
+        f"{_URL}%3Fq={{}}",
+        f"{_URL}%23{{}}",
+        "/api/v1/%73earch/{}",
+        "/api/v1/Search/{}",
+        "/api/v1/x/%2E%2E/search/{}",
+    ],
+)
+async def test_搜索词不进服务日志__词写在路径里(logged: Logged, target: str) -> None:
+    app = _app()
+    async with served(app) as client:
+        assert await _ask(client, target, _WORD) == [404, 404]
+
+    log = logged()
+    assert log.count(f'"GET {_URL} HTTP/1.1" 404') >= 2
+    assert traces_of(_WORD, log) == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{_URL}/",
+        "/api/v1/searches/abc",
+        "/api/v1/search-old/abc",
+        "/api/v1/posts/search/abc",
+        "/api/v1/posts/%E7%BB%9D%2Fabc",
+        "/search/abc",
+        "/api/v1//posts/abc%20d/",
+    ],
+)
+async def test_访问日志__别的路径照旧原样记(logged: Logged, path: str) -> None:
+    app = _app()
+    async with served(app) as client:
+        assert (await client.get(path)).status_code == 404
+
+    assert f'"GET {path} HTTP/1.1" 404' in logged()
+
+
 async def test_搜索词不进服务日志__被限流(logged: Logged) -> None:
     app = _app()
     async with served(app) as client:
