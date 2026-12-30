@@ -735,6 +735,35 @@ async def test_按要求替换_存图时作者改了旧稿(
     assert await _rows(db_session) == saved[0]
 
 
+@pytest.mark.parametrize("arrival", ["new_draft", "moved_here"])
+async def test_按要求替换_存图时这个地址多了手写稿(
+    arrival: str,
+    store: DraftStore,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _stored(store)
+    elsewhere = await _write(author, slug="other") if arrival == "moved_here" else None
+    real = store._upload
+    seen: list[dict[uuid.UUID, tuple[Any, ...]]] = []
+
+    async def meanwhile(data: bytes) -> str:
+        if elsewhere:
+            await _save(author, elsewhere, slug="hello")
+        else:
+            await _write(author)
+        seen.append(await _rows(db_session))
+        return await real(data)
+
+    monkeypatch.setattr(store, "_upload", meanwhile)
+
+    outcome = await store.store(_next_version())
+
+    _assert_rejected(outcome, "slug", "draft_changed")
+    assert await _rows(db_session) == seen[0]
+
+
 @pytest.mark.parametrize("failure", ["storage", "insert"])
 async def test_按要求替换_中途失败旧稿还在(
     failure: str,
@@ -839,7 +868,9 @@ async def test_按要求替换_复核以锁住时的内容为准(
     data = CreateInput(id=new, slug="hello", title="新", summary="新", body_markdown="新")
 
     async with app.state.session_factory() as session:
-        assert (await session.get_one(PostWorkingCopy, old)).version == 1
+        # kept: the session forgets an object nobody holds
+        read_before = await session.get_one(PostWorkingCopy, old)
+        assert read_before.version == 1
         await _save(author, old, title="作者改的")
         before = await _rows(db_session)
         with pytest.raises(ConflictError) as refused:
@@ -850,7 +881,7 @@ async def test_按要求替换_复核以锁住时的内容为准(
 
 
 async def test_按要求替换_有发布记录的稿不换_即使版本没变(
-    store: DraftStore, db_session: AsyncSession
+    store: DraftStore, app: FastAPI, db_session: AsyncSession
 ) -> None:
     """Publishing raises the version too; the post row alone must also be enough."""
     old = await _stored(store)
@@ -870,6 +901,14 @@ async def test_按要求替换_有发布记录的稿不换_即使版本没变(
     outcome = await store.store(_next_version())
 
     _assert_rejected(outcome, "slug", "draft_changed")
+    assert await _rows(db_session) == before
+    # and by itself inside the replacing transaction, without the check made before the uploads
+    data = CreateInput(
+        id=_two_channel_ids()[0], slug="hello", title="新", summary="新", body_markdown="新"
+    )
+    async with app.state.session_factory() as session:
+        with pytest.raises(ConflictError):
+            await AdminService(session, public_site_url=SITE).replace_drafts(data, {old})
     assert await _rows(db_session) == before
 
 
