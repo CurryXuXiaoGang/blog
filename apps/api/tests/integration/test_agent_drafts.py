@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content import repositories
 from app.content.admin_schemas import CreateInput
 from app.content.admin_service import AdminService
+from app.content.inbox import service as inbox_service
 from app.content.inbox.package import Package, PackageImage, media_id, post_id
 from app.content.inbox.service import DraftStore, Outcome
 from app.content.media.models import Media
@@ -89,7 +90,10 @@ def _package(
         title="你好",
         summary="一句话",
         body=body,
-        images=tuple(PackageImage(name, f"{name}.png", data) for name, data in pictures.items()),
+        images=tuple(
+            PackageImage(name, f"{name}.png", data, len(clean_image(data).data))
+            for name, data in pictures.items()
+        ),
         replace=replace,
     )
 
@@ -467,6 +471,22 @@ async def _stored_today(session: AsyncSession, count: int, size_bytes: int = 100
         for _ in range(count)
     )
     await session.commit()
+
+
+async def test_用量上限_查额度时不再清理图片(
+    store: DraftStore, monkeypatch: pytest.MonkeyPatch, db_session: AsyncSession
+) -> None:
+    """The size after cleaning was found when the package was read."""
+
+    def cleaned(data: bytes) -> Any:
+        raise AssertionError("the room check cleaned a picture")
+
+    monkeypatch.setattr(inbox_service, "clean_image", cleaned, raising=False)
+
+    outcome = await store.store(_package())
+
+    assert outcome.status == "saved"
+    assert await _counts(db_session) == (1, 1)
 
 
 async def test_用量上限_当天额度不够(store: DraftStore, db_session: AsyncSession) -> None:

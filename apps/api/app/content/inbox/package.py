@@ -16,7 +16,7 @@ import struct
 import uuid
 import zipfile
 import zlib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,6 +28,7 @@ from app.core.images import (
     MAX_GIF_SIDE,
     MAX_PIXELS,
     MAX_WIDTH,
+    OverAllowance,
     clean_image,
     exif_orientation,
     read_image,
@@ -51,6 +52,9 @@ _PLACEHOLDER = re.compile(r"\{\{(" + _PLACEHOLDER_NAME + r")\}\}")
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 # of a refused name, what is enough to find the file by
 _SHOWN_NAME = 60
+# steps all the pictures of a package may be walked in together (`app.core.images`): five
+# recordings of 6000 frames take about 180 000, an article's screenshots a few hundred
+MAX_PACKAGE_STEPS = 200_000
 # the address of a Markdown link or picture, and that of a picture written as a tag
 _DESTINATION = re.compile(r"\]\(\s*(?:<([^<>\n]*)>|([^\s)]*))")
 _IMG_TAG = re.compile(r"""<img\b(?:"[^"]*"|'[^']*'|[^<>"'])*>""", re.IGNORECASE)
@@ -67,6 +71,7 @@ class PackageImage:
     placeholder: str
     file: str
     data: bytes
+    clean_size: int  # what uploading would store, in bytes
 
 
 @dataclass(frozen=True)
@@ -123,14 +128,22 @@ def read_package(data: bytes) -> Package:
         if name not in extended and name not in joined
     ]
     images = []
+    allowance = iter(range(MAX_PACKAGE_STEPS))
     for placeholder, file in names.items():
         picture = files.get(file)
         if picture is None:
             errors.append(_error(f"images/{file}", "missing_file", f"包里缺少图片 {file}"))
-        elif error := _picture_error(f"images/{file}", picture):
-            errors.append(error)
         else:
-            images.append(PackageImage(placeholder, file, picture))
+            try:
+                checked = _check_picture(f"images/{file}", picture, allowance)
+            except OverAllowance:
+                message = "图片加起来太复杂，超过整包的上限；请减少图片，或者拆成两篇"
+                errors.append(_error("images", "too_complex", message))
+                break
+            if isinstance(checked, int):
+                images.append(PackageImage(placeholder, file, picture, checked))
+            else:
+                errors.append(checked)
     listed = {_MANIFEST, _BODY, *names.values()}
     errors += [
         _error(file, "extra_file", f"清单没有列出文件 {file}")
@@ -358,8 +371,9 @@ def _megabytes(size: int) -> str:
     return f"{math.ceil(size * 10 / 1024**2) / 10:.1f} MB"
 
 
-def _picture_error(field: str, data: bytes) -> dict[str, str] | None:
-    """What uploading would refuse, and a photograph that would show on its side."""
+def _check_picture(field: str, data: bytes, allowance: Iterator[int]) -> int | dict[str, str]:
+    """The size uploading would store, or why the picture is not taken: what uploading would
+    refuse, and a photograph that would show on its side."""
     size = len(data)
     if size <= MAX_FILE_BYTES:
         if exif_orientation(data) != 1:
@@ -367,7 +381,7 @@ def _picture_error(field: str, data: bytes) -> dict[str, str] | None:
             return _error(field, "rotated", message)
         try:
             # cleaning can add a padding byte to what was received
-            size = len(clean_image(data).data)
+            size = len(clean_image(data, allowance).data)
         except ValidationFailed as refused:
             assert refused.extra
             errors: list[dict[str, str]] = refused.extra["errors"]  # type: ignore[assignment]
@@ -377,7 +391,7 @@ def _picture_error(field: str, data: bytes) -> dict[str, str] | None:
             return _error(field, error["code"], error["message"])
     if size > MAX_FILE_BYTES:
         return _error(field, "too_large", f"图片 {_megabytes(size)}，超过单张 5 MB")
-    return None
+    return size
 
 
 def _dimensions_message(data: bytes) -> str:

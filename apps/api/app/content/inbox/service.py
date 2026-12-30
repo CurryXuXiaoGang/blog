@@ -24,7 +24,6 @@ from app.content.inbox.package import Package, media_id, post_id, render_body
 from app.content.media import repositories as media_repositories
 from app.content.media.service import MediaService, local_media_ids
 from app.core.errors import ConflictError, TooManyRequestsError, ValidationFailed
-from app.core.images import clean_image
 from app.core.quota import ByteBudget
 from app.core.storage import ObjectStorage
 
@@ -172,8 +171,7 @@ class DraftStore:
                     if row is None or not row.deleted_at:
                         break
                     n += 1
-                cleaned = await asyncio.to_thread(clean_image, image.data)
-                sizes[image_id] = len(cleaned.data)
+                sizes[image_id] = image.clean_size
             service = MediaService(session, self._storage, self._clock, self._memory)
             await service.room_for(sizes)
 

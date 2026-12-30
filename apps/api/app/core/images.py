@@ -44,6 +44,10 @@ _JPEG_FILL = re.compile(rb"\xff*")
 _EXIF_PREFIX = b"Exif\x00\x00"
 
 
+class OverAllowance(Exception):
+    """The walks that share an allowance have used it up."""
+
+
 @dataclass(frozen=True)
 class CleanImage:
     ext: Literal["jpg", "png", "webp", "gif"]
@@ -52,9 +56,13 @@ class CleanImage:
     data: bytes
 
 
-def clean_image(data: bytes) -> CleanImage:
-    """Raises ValidationFailed, on field "file", for anything that may not be stored."""
-    image = read_image(data)
+def clean_image(data: bytes, allowance: Iterator[int] | None = None) -> CleanImage:
+    """Raises ValidationFailed, on field "file", for anything that may not be stored.
+
+    With an `allowance`, shared among several pictures, each step is also taken from it, and
+    OverAllowance raised once it is used up.
+    """
+    image = read_image(data, allowance)
     if image.ext == "gif":
         _check_gif_side(image.width, image.height)
     elif image.width > MAX_WIDTH or image.width * image.height > MAX_PIXELS:
@@ -62,19 +70,19 @@ def clean_image(data: bytes) -> CleanImage:
     return image
 
 
-def read_image(data: bytes) -> CleanImage:
+def read_image(data: bytes, allowance: Iterator[int] | None = None) -> CleanImage:
     """`clean_image` without the limit on the picture's size, for saying how big a refused one is.
 
     A GIF frame that reaches past `MAX_GIF_SIDE` is still refused while the file is walked.
     """
     if data.startswith(b"\xff\xd8\xff"):
-        image = _jpeg(data)
+        image = _jpeg(data, allowance)
     elif data.startswith(_PNG_SIGNATURE):
-        image = _png(data)
+        image = _png(data, allowance)
     elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        image = _webp(data)
+        image = _webp(data, allowance)
     elif data.startswith((b"GIF87a", b"GIF89a")):
-        image = _gif(data)
+        image = _gif(data, allowance)
     else:
         raise _refused("unsupported_type")
 
@@ -104,8 +112,18 @@ def exif_orientation(data: bytes) -> int:
         return 1
 
 
-def _budget(data: bytes, base: int | None = None) -> Iterator[int]:
-    return iter(range((base or _BASE_STEPS) + len(data) // _BYTES_PER_STEP))
+def _budget(
+    data: bytes, base: int | None = None, allowance: Iterator[int] | None = None
+) -> Iterator[int]:
+    own = iter(range((base or _BASE_STEPS) + len(data) // _BYTES_PER_STEP))
+    return own if allowance is None else _drawing_on(own, allowance)
+
+
+def _drawing_on(own: Iterator[int], allowance: Iterator[int]) -> Iterator[int]:
+    for step in own:
+        if next(allowance, None) is None:
+            raise OverAllowance
+        yield step
 
 
 def _step(budget: Iterator[int]) -> None:
@@ -194,12 +212,12 @@ def _take(data: bytes, start: int, length: int) -> bytes:
     return data[start : start + length]
 
 
-def _jpeg(data: bytes) -> CleanImage:
+def _jpeg(data: bytes, allowance: Iterator[int] | None) -> CleanImage:
     out = bytearray(b"\xff\xd8")
     size: tuple[int, int] | None = None
     scanned = False
     position = 2
-    budget = _budget(data)
+    budget = _budget(data, allowance=allowance)
     while True:
         _step(budget)
         if _take(data, position, 1) != b"\xff":
@@ -253,12 +271,12 @@ def _jpeg(data: bytes) -> CleanImage:
     return CleanImage("jpg", *size, bytes(out))
 
 
-def _png(data: bytes) -> CleanImage:
+def _png(data: bytes, allowance: Iterator[int] | None) -> CleanImage:
     out = bytearray(_PNG_SIGNATURE)
     size: tuple[int, int] | None = None
     pixels = False
     position = len(_PNG_SIGNATURE)
-    budget = _budget(data)
+    budget = _budget(data, allowance=allowance)
     while True:
         _step(budget)
         head = _take(data, position, 8)
@@ -285,7 +303,7 @@ def _png(data: bytes) -> CleanImage:
     return CleanImage("png", *size, bytes(out))
 
 
-def _webp(data: bytes) -> CleanImage:
+def _webp(data: bytes, allowance: Iterator[int] | None) -> CleanImage:
     end = 8 + int.from_bytes(data[4:8], "little")
     if end > len(data):
         raise _refused("corrupt")
@@ -294,7 +312,7 @@ def _webp(data: bytes) -> CleanImage:
     canvas: tuple[int, int] | None = None
     size: tuple[int, int] | None = None
     position = 12
-    budget = _budget(data)
+    budget = _budget(data, allowance=allowance)
     while position < end:
         _step(budget)
         head = _take(riff, position, 8)
@@ -384,7 +402,7 @@ def _loop_count(blocks: bytes, budget: Iterator[int]) -> bytes:
     return b""
 
 
-def _gif(data: bytes) -> CleanImage:
+def _gif(data: bytes, allowance: Iterator[int] | None) -> CleanImage:
     screen = _take(data, 6, 7)
     width = int.from_bytes(screen[:2], "little")
     height = int.from_bytes(screen[2:4], "little")
@@ -393,7 +411,7 @@ def _gif(data: bytes) -> CleanImage:
     control = b""  # waits for the frame it describes
     framed = False
     position = 13 + len(colours)
-    budget = _budget(data, _GIF_BASE_STEPS)
+    budget = _budget(data, _GIF_BASE_STEPS, allowance)
     while True:
         _step(budget)
         introducer = _take(data, position, 1)

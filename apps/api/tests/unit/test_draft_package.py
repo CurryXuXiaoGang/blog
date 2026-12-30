@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from app.content.inbox import package as package_module
 from app.content.inbox.package import (
     MAX_BODY_BYTES,
     MAX_IMAGES,
@@ -33,6 +34,8 @@ from app.content.inbox.package import (
     unlisted_placeholders,
 )
 from app.content.media.service import local_media_addresses
+from app.core import images
+from app.core.images import clean_image
 from tests import image_samples
 
 PICTURE = image_samples.png(16, 8)
@@ -555,3 +558,75 @@ def test_投递包必须完整且合格_图片地址里多了别的字(body: str
 )
 def test_投递包必须完整且合格_图片地址的正常写法(body: str) -> None:
     assert read_package(pack(body=body + "\n")).body == body + "\n"
+
+
+# All the pictures of a package together may be walked in only so many steps.
+
+_TOO_COMPLEX = "图片加起来太复杂，超过整包的上限；请减少图片，或者拆成两篇"
+
+
+def _busy(frames: int) -> bytes:
+    """A GIF within the limit on one picture: a step for each frame, and one for its data."""
+    plain = image_samples.gif(1, 1)
+    frame = b"\x2c" + bytes(4) + b"\x01\x00\x01\x00\x00\x02\x00"
+    return plain[:19] + frame * frames + plain[19:]
+
+
+def _with_pictures(pictures: list[bytes]) -> bytes:
+    names = {f"p{i}": f"{i}.gif" for i in range(len(pictures))}
+    body = "".join(f"![图]({{{{{name}}}}})\n" for name in names)
+    files = dict(zip(names.values(), pictures, strict=True))
+    return pack(manifest(images=names), body, files)
+
+
+def test_投递包必须完整且合格_图片加起来步数超过整包上限() -> None:
+    # 38 000 steps each, so five are within the limit and six are past it
+    assert read_package(_with_pictures([_busy(19_000)] * 5)).images
+
+    [error] = rejected(_with_pictures([_busy(19_000)] * 6))
+
+    assert (error["field"], error["code"], error["message"]) == (
+        "images",
+        "too_complex",
+        _TOO_COMPLEX,
+    )
+
+
+def test_投递包必须完整且合格_超过整包上限后不再看后面的图(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[int] = []
+    real = images.exif_orientation
+
+    def looked_at(data: bytes, *args: Any) -> int:
+        seen.append(len(data))
+        return real(data, *args)
+
+    monkeypatch.setattr(package_module, "exif_orientation", looked_at)
+    # the last is no picture at all, which would be told if it were looked at
+    errors = rejected(_with_pictures([_busy(19_000)] * 8 + [b"not a picture"]))
+
+    assert [error["code"] for error in errors] == ["too_complex"]
+    assert len(seen) <= 6
+
+
+def test_投递包必须完整且合格_被单张上限拒掉的图也计入整包() -> None:
+    errors = rejected(_with_pictures([_busy(60_000)] * 8))
+
+    assert errors[-1]["code"] == "too_complex"
+    assert [error["code"] for error in errors].count("corrupt") < 8
+
+
+def test_投递包必须完整且合格_步数多的正常包照收() -> None:
+    """Five terminal recordings of 6000 frames each."""
+    recording = image_samples.gif(3, 2, frames=6000)
+
+    assert len(read_package(_with_pictures([recording] * 5)).images) == 5
+
+
+def test_投递包记下清理后的大小() -> None:
+    picture = image_samples.png(16, 8, text=True)
+
+    [image] = read_package(pack(files={"home-zh.png": picture})).images
+
+    assert image.clean_size == len(clean_image(picture).data) < len(picture)
