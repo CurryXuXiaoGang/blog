@@ -1798,6 +1798,28 @@ describe('切换语言不影响稿子', () => {
   })
 })
 
+describe('切换语言不影响稿子：换语言后的冲突选择', () => {
+  it('切换语言不影响稿子 / 冲突与恢复提示：换语言后“改用别处的版本”效果不变', async () => {
+    api.get
+      .mockResolvedValueOnce(found(post()))
+      .mockResolvedValue(found(post({ title: '甲', version: 2 })))
+    api.save.mockResolvedValueOnce(failed({ kind: 'conflict' } as AdminFailure))
+    const { switchTo } = await openIn('zh')
+    type('标题', '乙')
+    await pass(3000)
+    expect(readBackup(ID)).toMatchObject({ title: '乙' })
+
+    switchTo('en')
+    click('Use the other version')
+    await pass(60_000)
+
+    expect(field('Title')).toHaveValue('甲')
+    expect(screen.queryByRole('button', { name: 'Use the other version' })).toBeNull()
+    expect(localStorage.length).toBe(0)
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('切换语言不影响稿子：确认框与离开提醒', () => {
   it('写作页面的英文界面 / 离开未保存的页面：问的句子是当前语言的，保存照常', async () => {
     api.get.mockResolvedValue(found(post()))

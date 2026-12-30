@@ -282,6 +282,8 @@ test.describe('浏览器语言为 en-US', () => {
         'Privacy Policy',
       ])
     }
+    const recorded = (await context.cookies()).find(({ name }) => name === 'blog_lang')
+    expect(recorded?.value).toBe('en')
 
     await page.getByRole('navigation').getByRole('link', { name: 'Blog', exact: true }).click()
     await expect(page).toHaveURL('/')
