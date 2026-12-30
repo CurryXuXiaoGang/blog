@@ -195,12 +195,12 @@ def _unpack(data: bytes) -> dict[str, bytes]:
                 room -= len(content)
                 files[name] = content
     # what zipfile and zlib raise for damaged, cut off or unknown input
+    # (RuntimeError includes NotImplementedError)
     except (
         zipfile.BadZipFile,
         zlib.error,
         struct.error,
         EOFError,
-        NotImplementedError,
         OSError,
         OverflowError,
         RuntimeError,

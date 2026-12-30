@@ -8,10 +8,13 @@ import io
 import json
 import random
 import struct
+import threading
+import tracemalloc
 import uuid
 import warnings
 import zipfile
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -171,7 +174,15 @@ missing = {key: value for key, value in manifest().items() if key != "title"}
         pytest.param(b"not a zip", "package", id="不是zip"),
         pytest.param(b"", "package", id="空对象"),
         pytest.param(pack()[:-30], "package", id="截断"),
-        pytest.param(b"x" * (MAX_PACKAGE_BYTES + 1), "package", id="超过20MB"),
+        # a sound zip, so that nothing but its size is wrong with it as a package
+        pytest.param(
+            pack(
+                files={"home-zh.png": PICTURE, "x.bin": bytes(MAX_PACKAGE_BYTES)},
+                compression=zipfile.ZIP_STORED,
+            ),
+            "package",
+            id="超过20MB",
+        ),
         pytest.param(
             pack(files={f"{i}.png": bytes(MAX_UNPACKED_BYTES // 4 + 1) for i in range(4)}),
             "package",
@@ -219,6 +230,73 @@ missing = {key: value for key, value in manifest().items() if key != "title"}
 )
 def test_投递包必须完整且合格_拒绝(data: bytes, field: str) -> None:
     assert field in fields(data)
+
+
+@pytest.mark.parametrize(
+    ("data", "field", "code"),
+    [
+        # each of these would still be refused on the same field, for another reason
+        pytest.param(
+            patched(pack(), central=8, local=6, value=b"\x01\x00"),
+            "package",
+            "encrypted",
+            id="加密",
+        ),
+        pytest.param(
+            pack(manifest=b" " * MAX_MANIFEST_BYTES + json.dumps(manifest()).encode()),
+            "manifest",
+            "too_large",
+            id="清单超过16KB",
+        ),
+        pytest.param(
+            pack(body=b"{{home}}" + b"x" * MAX_BODY_BYTES), "body", "too_large", id="正文超过512KB"
+        ),
+    ],
+)
+def test_投递包必须完整且合格_拒绝原因(data: bytes, field: str, code: str) -> None:
+    assert [(error["field"], error["code"]) for error in rejected(data)] == [(field, code)]
+
+
+def test_投递包必须完整且合格_小线程栈里的深层清单() -> None:
+    """A thread with a small stack gives up on nesting that the main thread would read."""
+    data = pack(manifest=b"[" * 8000 + b"]" * 8000)
+    before = threading.stack_size(256 * 1024)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            refused = pool.submit(read_package, data).exception()
+    finally:
+        threading.stack_size(before)
+    assert isinstance(refused, PackageRejected)
+
+
+def test_投递包必须完整且合格_条目太多时不解析zip(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Opening a zip builds an object for every entry, so the count has to come first."""
+    data = pack(files={f"{i}": b"" for i in range(200)})
+
+    def opened(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the zip was opened")
+
+    monkeypatch.setattr(zipfile, "ZipFile", opened)
+    assert [error["code"] for error in rejected(data)] == ["too_many"]
+
+
+def test_投递包必须完整且合格_压缩炸弹只解到上限() -> None:
+    out = io.BytesIO()
+    with (
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive,
+        archive.open("bomb", "w") as entry,
+    ):
+        for _ in range(200):
+            entry.write(bytes(1024**2))
+    data = out.getvalue()
+    tracemalloc.start()
+    try:
+        [error] = rejected(data)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert error["code"] == "too_large"
+    assert peak < 3 * MAX_UNPACKED_BYTES
 
 
 @pytest.mark.parametrize("name", ["manifest.json", "body.md"])
