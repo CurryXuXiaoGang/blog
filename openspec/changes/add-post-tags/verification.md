@@ -96,3 +96,66 @@
 - 真实读屏软件对重复错误的播报。
 - 新旧版本混跑与回滚只在单元、集成测试里模拟过，没有在部署环境试。
 - 上线后按 design.md「验收」走一遍。
+
+## OpenSpec Verify
+
+时间：2026-12-31 07:01。commit：`ae89912`（代码同 `6fac0a9`）。**新上下文**，验证者没有参与实施。`openspec validate add-post-tags --strict` 通过；`git fetch` 后 `origin/main` 仍是 `19f4028`，已在分支里。
+
+### Summary
+
+| Dimension    | Status |
+|--------------|--------|
+| Completeness | 13/13 tasks；16 条 ADDED / MODIFIED 要求都有实现 |
+| Correctness  | 52 个场景都有测试；4 条 MODIFIED 完整复制了主规格原文，只多标签相关改动 |
+| Coherence    | 按 design.md 实现；1 条 WARNING |
+
+### CRITICAL（0）
+
+无。
+
+### WARNING（1）
+
+- **W1 手机上拼音没选字就点「发布」，发布被拒并说错原因。** `apps/web/src/features/post-authoring/TagField.tsx:191`。模拟 iPhone（点按钮不让输入框失焦）：点「发布」时不加标签，确认框打开后焦点移进确认框，`left()` 才把字母加成标签；确认框里同意的内容与现在的不一致，发布被拒，提示「内容已在别处改过，请确认后再操作」，再点一次发布会带上这个字母标签。组字结束事件缺失时（never-ended）正常打好的字同样如此。没有丢稿、没有误发。
+  处理：协调者 2026-12-31 定，上线前改（焦点移进确认框时不加标签，字留在框里，发布照常成功）。**待实施者修改、待复核。**
+
+### 协调者 2026-12-31 定接受的现象（不是 owner 批准）
+
+- 组字时切到后台，回来选好字，再切一次后台，不会自动添加；字还在框里，回车、「添加」、「发布」都能加上。
+- 组字时点到正文框，字母会加成标签，可以删（D27）。
+
+### SUGGESTION（4）
+
+- S1 英文分页链接 "Next" 只有 32px 宽（应不小于 44）：`apps/web/src/features/post-listing/PostList.module.css:81` 只设了最小高度。样式本分支没改，main 上首页就是这样；以后一起修。
+- S2 零宽字符不算空白：只含 U+200B 的项会成为看不见的标签，夹带它的同名标签算两个（`apps/api/app/content/tags.py:6`）。只有作者能输入。
+- S3 `specs/post-authoring/spec.md:6` 写「转入后台时 MUST 加上已打好还没添加的文字」，没写 D27 的例外（组字结束发生在页面离开之后的那段文字不自动加）。归档后主规格会比实现说得满。
+- S4 `apps/web/e2e/write-list.spec.ts:105` 依赖数据库时钟单调；见下。
+
+### 本次核对的证据
+
+| 项 | 结果 |
+|---|---|
+| 完整 e2e 第一片 | 278 passed，4 skipped（开跑前 1/5/15 分钟负载 225.95 / 87.10 / 45.90） |
+| 完整 e2e 第二片，第一次 | 248 passed，6 skipped，**1 failed**：`write-list.spec.ts`「超过一页」，第 2 页是第 6 篇而不是第 1 篇（失败后负载 44.34 / 35.25 / 38.01） |
+| 完整 e2e 第二片，第二次 | 249 passed，6 skipped |
+| `make check` | 没有重跑；沿用实施记录里 `6fac0a9` 那次（之后只有文档提交） |
+| 改坏实现抽查 | 页面 8 条、接口 9 条，每条都有对应用例失败，之后 `git restore` |
+| 旧版本在新结构上 | `origin/main` 的接口测试跑在含 0009 的真实 PostgreSQL 上：1023 passed，1 failed（`alembic check`，旧模型没有新列，预期） |
+| 不外泄 | 草稿、下线、未「更新」的标签在 `/api/v1/tags`、`/months`、`/posts`、详情接口、首页、`/tags`、`/archive`、文章页都查不到；`/admin/tags` 未登录 401、非作者 403 |
+| 长度与地址 | 30 个增补平面汉字 201、31 个 400；13 个带符号的名称经 `/tags` 点击都返回 200 且标题一致 |
+| 输入法（Chromium CDP） | 组字中回车（isComposing、229）与逗号不添加；切后台字母留在框里 |
+| 读屏树 | 重复、超长原因在 `aria-live="polite"` 区；服务器拒绝时 `role="alert"` 读出「标签：最多 30 个字符」，输入框有 `aria-describedby` |
+| 版面 | 7 种页面 × 320 / 390 / 768 / 1280 × 16 / 32px × 浅深 × 中英，共 224 个状态：无横向滚动、无截断、axe 无 serious / critical；小于 44px 的只有 S1 |
+| 文章页首屏脚本 | 146275 字节（8 个文件），上限 153600 |
+
+第二片那次失败：列表按数据库的保存时间排序，列表代码与这条用例本分支都没改。colima 虚拟机每 20 秒按宿主机校时，每次约 101ms，05:58 前后有两次；用例连续建 11 篇，时钟在第 5、6 篇之间回拨即可得到这个顺序。这是吻合的推断，没有逐毫秒对上。没有改用例、没有调大上限。
+
+## Baseline Compliance
+
+对照 `docs/baseline/arch.md` 与 `docs/baseline/design.md`，与 design.md 的 Baseline Compliance 表一致：
+
+- 分层：SQL 只在 repositories；`features/post-browsing` 经 `post-listing/index.ts` 引用列表组件。
+- 迁移只加三列、有默认值；查询参数化；公开读带 ETag；无新增依赖；`deploy/`、Dockerfile、`scripts/`、环境变量、权限无改动。
+- 中英两套：新文字与 design.md 措辞表逐句一致，中文原有文字未改；写死中文被 ESLint 拦下（临时改坏验证过）。
+- 公开仓库：新增内容与提交说明里没有邮箱（除 noreply）、密钥、账号 ID、本机路径、花费；提交邮箱全是 noreply。
+- 偏离四项不变（D14 列表项不带标签，G1 批准；归档页键盘顺序、标签错误行不是 live region、`/admin/tags` 不分页，协调者定接受）。
+- 另有 S1（原有分页链接宽度）。
