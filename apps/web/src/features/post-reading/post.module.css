@@ -299,7 +299,9 @@
   a.tag {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     min-height: var(--tap-target);
+    min-width: var(--tap-target);
   }
 }
 
