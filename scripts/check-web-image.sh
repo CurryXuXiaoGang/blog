@@ -391,6 +391,13 @@ else
     fail "$CASE" "sys.dont_write_bytecode=${NO_BYTECODE:-（空）}，期望 True"
   fi
 
+  CASE="⑥转发 后端容器里的进程不写编译缓存 / 不写编译缓存时健康检查仍通过"
+  if docker exec "$API_CTR" python -c "$API_CHECK" >/dev/null 2>&1; then
+    pass "$CASE"
+  else
+    fail "$CASE" "后端容器内请求 /healthz 失败"
+  fi
+
   CASE="⑥转发 博客后端经站点域名访问 / 后端连不上时首页仍返回 200"
   docker stop "$API_CTR" >/dev/null
   site_get /
