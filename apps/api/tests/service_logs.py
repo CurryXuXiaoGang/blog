@@ -30,7 +30,12 @@ async def served(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
         address = f"http://127.0.0.1:{listener.getsockname()[1]}"
         running = asyncio.create_task(server.serve(sockets=[listener]))
         try:
-            async with httpx.AsyncClient(base_url=address, trust_env=False) as client:
+            # a new connection each time: uvicorn closes one after an unhandled error, and the next
+            # request could still be sent on it
+            no_reuse = httpx.Limits(max_keepalive_connections=0)
+            async with httpx.AsyncClient(
+                base_url=address, trust_env=False, limits=no_reuse
+            ) as client:
                 yield client
         finally:
             server.should_exit = True
