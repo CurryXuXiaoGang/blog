@@ -22,7 +22,8 @@ from app.content.admin_service import AdminService, is_untouched_channel_draft
 from app.content.inbox.package import Package, media_id, post_id, render_body
 from app.content.media import repositories as media_repositories
 from app.content.media.service import MediaService, local_media_ids
-from app.core.errors import ConflictError, ValidationFailed
+from app.core.errors import ConflictError, TooManyRequestsError, ValidationFailed
+from app.core.images import clean_image
 from app.core.quota import ByteBudget
 from app.core.storage import ObjectStorage
 
@@ -61,8 +62,16 @@ class DraftStore:
             return refusal
 
         urls = {}
-        for image in package.images:
-            urls[image.placeholder] = await self._upload(image.data)
+        try:
+            await self._check_room(package)
+            for image in package.images:
+                urls[image.placeholder] = await self._upload(image.data)
+        except TooManyRequestsError as error:
+            return _over_limit("daily_limit", error.message)
+        except ConflictError as error:
+            if not error.extra or error.extra.get("code") != "storage_full":
+                raise
+            return _over_limit("storage_full", error.message)
 
         data = CreateInput(
             id=draft_id,
@@ -129,6 +138,24 @@ class DraftStore:
         message = "这个地址被另一篇草稿占用；要换掉没改过的代存草稿请加 --replace"
         return _slug_refused("slug_taken", message)
 
+    async def _check_room(self, package: Package) -> None:
+        """Before anything is uploaded: the limits must have room for the whole package."""
+        async with self._sessions() as session:
+            sizes = {}
+            for image in package.images:
+                n = 0
+                while True:
+                    image_id = await asyncio.to_thread(media_id, image.data, n)
+                    row = await media_repositories.find(session, image_id)
+                    # a deleted one keeps its id: `_upload` will pass over it too
+                    if row is None or not row.deleted_at:
+                        break
+                    n += 1
+                cleaned = await asyncio.to_thread(clean_image, image.data)
+                sizes[image_id] = len(cleaned.data)
+            service = MediaService(session, self._storage, self._clock, self._memory)
+            await service.room_for(sizes)
+
     async def _upload(self, data: bytes) -> str:
         """The address of the stored picture; a deleted one is stored again under another id."""
         n = 0
@@ -163,6 +190,10 @@ def _exists(draft_id: uuid.UUID) -> Outcome:
 
 def _rejected(errors: list[dict[str, str]]) -> Outcome:
     return Outcome("rejected", errors[0]["message"], errors=errors)
+
+
+def _over_limit(code: str, message: str) -> Outcome:
+    return _rejected([{"field": "images", "code": code, "message": message}])
 
 
 def _slug_refused(code: str, message: str) -> Outcome:

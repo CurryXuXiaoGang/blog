@@ -16,14 +16,17 @@ import pytest
 from fastapi import FastAPI
 from moto import mock_aws
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.inbox.package import Package, PackageImage, media_id, post_id
 from app.content.inbox.service import DraftStore, Outcome
 from app.content.media.models import Media
-from app.content.media.service import MediaService
+from app.content.media.service import TOTAL_LIMIT_BYTES, MediaService
 from app.content.models import PostWorkingCopy
-from app.core.errors import ConflictError
+from app.core.errors import ConflictError, TooManyRequestsError
+from app.core.images import clean_image
+from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import SITE, admin_client, build_app
 
@@ -414,3 +417,147 @@ async def test_重复投递_没改过的草稿里手写的图片后来删掉(
     _assert_rejected(outcome, "body", "missing_image")
     assert await _draft(author, post_id(package)) == before
     assert await _counts(db_session) == counts
+
+
+def _pictures(count: int) -> Package:
+    images = {f"p{i}": png(20 + i, 10) for i in range(count)}
+    return _package("".join(f"![图]({{{{{name}}}}})\n" for name in images), images)
+
+
+async def _stored_today(session: AsyncSession, count: int, size_bytes: int = 100) -> None:
+    """Image rows, as if uploaded today."""
+    session.add_all(
+        Media(
+            id=uuid.uuid4(),
+            ext="png",
+            width=1,
+            height=1,
+            size_bytes=size_bytes,
+            created_at=_NOW,
+            updated_at=_NOW,
+        )
+        for _ in range(count)
+    )
+    await session.commit()
+
+
+async def test_用量上限_当天额度不够(store: DraftStore, db_session: AsyncSession) -> None:
+    await _stored_today(db_session, 45)
+
+    outcome = await store.store(_pictures(10))
+
+    _assert_rejected(outcome, "images", "daily_limit")
+    for part in ("还能传 5 张", "本包要 10 张", "00:00"):
+        assert part in outcome.message
+    assert await _counts(db_session) == (0, 45)
+
+
+async def test_用量上限_总量不够(store: DraftStore, db_session: AsyncSession, bucket: Any) -> None:
+    package = _pictures(2)
+    first = len(clean_image(package.images[0].data).data)
+    # room for the first picture, not for both
+    await _stored_today(db_session, 1, TOTAL_LIMIT_BYTES - first)
+
+    outcome = await store.store(package)
+
+    _assert_rejected(outcome, "images", "storage_full")
+    assert "2 GB" in outcome.message
+    assert await _counts(db_session) == (0, 1)
+    assert bucket.list_objects_v2(Bucket=BUCKET)["KeyCount"] == 0
+
+
+async def test_用量上限_删过的图片换编号后也计入额度(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    assert (await store.store(_package())).status == "saved"
+    await _act(author, post_id(_package()), "delete")
+    await _delete_image(author, media_id(_DATA))
+    await _stored_today(db_session, 48)
+    package = _package("![一]({{a}})\n![二]({{b}})\n", {"a": png(30, 10), "b": _DATA})
+
+    outcome = await store.store(package)
+
+    _assert_rejected(outcome, "images", "daily_limit")
+    assert "本包要 2 张" in outcome.message
+    assert await _counts(db_session) == (1, 49)
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (TooManyRequestsError("今天已传满 50 张，明天 00:00 后恢复", 3600), "daily_limit"),
+        (ConflictError("图片已用 2.00 GB", extra={"code": "storage_full"}), "storage_full"),
+    ],
+)
+async def test_用量上限_检查之后额度被别人用掉(
+    error: Exception,
+    code: str,
+    store: DraftStore,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def refused(self: MediaService, image_id: uuid.UUID, data: bytes) -> Any:
+        raise error
+
+    monkeypatch.setattr(MediaService, "upload", refused)
+
+    outcome = await store.store(_package())
+
+    _assert_rejected(outcome, "images", code)
+    assert outcome.message == str(error)
+    assert await _counts(db_session) == (0, 0)
+
+
+async def test_半途失败_数据库不可用时原样抛出(
+    store: DraftStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = OperationalError("select 1", None, Exception("gone"))
+
+    async def broken(self: MediaService, image_id: uuid.UUID, data: bytes) -> Any:
+        raise error
+
+    monkeypatch.setattr(MediaService, "upload", broken)
+
+    with pytest.raises(OperationalError) as raised:
+        await store.store(_package())
+
+    assert raised.value is error
+
+
+@pytest.mark.parametrize("today", [0, 47])
+async def test_半途失败_第三张写不进(
+    today: int,
+    store: DraftStore,
+    reader: httpx.AsyncClient,
+    app: FastAPI,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At 47 the retry has room for the one missing picture only: the two stored are reused."""
+    await _stored_today(db_session, today)
+    package = _pictures(3)
+    storage = app.state.storage
+    real = storage.put
+    written: list[str] = []
+
+    async def third_fails(key: str, data: bytes, content_type: str) -> None:
+        if len(written) == 2:
+            raise StorageUnavailable
+        written.append(key)
+        await real(key, data, content_type)
+
+    monkeypatch.setattr(storage, "put", third_fails)
+
+    with pytest.raises(StorageUnavailable):
+        await store.store(package)
+
+    assert await _counts(db_session) == (0, today + 2)
+    for i, image in enumerate(package.images[:2]):
+        name = f"{media_id(image.data).hex}-{20 + i}x10.png"
+        assert (await reader.get(f"{_PUBLIC}/{name}")).status_code == 404
+
+    monkeypatch.setattr(storage, "put", real)
+    outcome = await store.store(package)
+
+    assert outcome.status == "saved", outcome
+    assert await _counts(db_session) == (1, today + 3)
