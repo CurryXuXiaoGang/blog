@@ -28,14 +28,35 @@
   color: var(--fg-2);
 }
 
-/* The divider under the heading runs to the card's edges, over its padding. */
-.listTitle {
+/* The heading and the links to tags and months. The divider under them runs to the card's
+   edges, over its padding. */
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
   margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border);
+}
+
+.listTitle {
+  margin: 0;
   font-size: var(--text-xl);
   font-weight: 600;
   line-height: var(--leading-snug);
+}
+
+.entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+.entry {
+  display: inline-block;
 }
 
 /* No articles, or none could be read: centred, with more room above than below. */
@@ -63,6 +84,19 @@
     display: inline-flex;
     align-items: center;
     min-height: var(--space-12);
+  }
+
+  /* The links are 44px tall here, so the row needs less padding of its own. */
+  .titleRow {
+    padding-block: var(--space-1);
+  }
+
+  .entry {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--tap-target);
+    min-width: var(--tap-target);
   }
 }
 

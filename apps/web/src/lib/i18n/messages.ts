@@ -57,6 +57,9 @@ export const zh = {
   noTags: '还没有标签',
   tagsTitle: '标签 · curryxu',
   tagTitle: '标签：{name} · curryxu',
+  archive: '归档',
+  archiveTitle: '归档 · curryxu',
+  monthName: '{year} 年 {number} 月',
 }
 
 export type MessageKey = keyof typeof zh
@@ -117,6 +120,9 @@ export const en: Record<MessageKey, string> = {
   noTags: 'No tags yet',
   tagsTitle: 'Tags · curryxu',
   tagTitle: 'Tag: {name} · curryxu',
+  archive: 'Archive',
+  archiveTitle: 'Archive · curryxu',
+  monthName: '{name} {year}',
 }
 
 const tables = { zh, en }

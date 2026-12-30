@@ -7,9 +7,8 @@ import { listPosts, listTags } from '@/lib/api-client'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
+import { pageNumber } from '@/lib/page-number'
 import { logReadFailure } from '@/lib/read-failure'
-
-const PAGE_NUMBER = /^[1-9][0-9]*$/
 
 type Props = {
   searchParams: Promise<{ name?: string | string[]; page?: string | string[] }>
@@ -34,10 +33,8 @@ async function openTags(searchParams: Props['searchParams']) {
   const { name, page: raw } = await searchParams
   if (name === undefined) return { index: true as const, tags: await readTags() }
   if (typeof name !== 'string' || name === '') return null
-  if (raw !== undefined && (typeof raw !== 'string' || !PAGE_NUMBER.test(raw))) return null
-  const page = Number(raw ?? 1)
-  // Larger numbers would reach the API in exponent form and be rejected as invalid.
-  if (!Number.isSafeInteger(page)) return null
+  const page = pageNumber(raw)
+  if (page === null) return null
 
   const base = `/tags?${new URLSearchParams({ name })}`
   const here = raw === undefined ? base : `${base}&page=${page}`

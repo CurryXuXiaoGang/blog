@@ -10,7 +10,7 @@ const logger = createLogger()
  * string, response body or error message. A 404 is an answer, not a failure.
  */
 export function logReadFailure(
-  page: 'proxy' | 'home' | 'article' | 'tags',
+  page: 'proxy' | 'home' | 'article' | 'tags' | 'archive',
   { response, error }: { response?: Response; error?: unknown },
   slug?: string,
 ): void {

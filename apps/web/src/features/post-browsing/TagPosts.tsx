@@ -1,8 +1,7 @@
-import { Pagination, PostList } from '@/features/post-listing'
 import type { PostPage } from '@/lib/api-client'
 import { T } from '@/lib/i18n/T'
 import styles from './browse.module.css'
-import ReadFailed from './ReadFailed'
+import PostCardBody from './PostCardBody'
 
 type Props = {
   /** The tag as the API spells it; unknown when the tags could not be read. */
@@ -36,14 +35,7 @@ export default function TagPosts({ spelling, base, here, page, posts }: Props) {
         </a>
       </p>
       <div className={styles.card}>
-        {!posts ? (
-          <ReadFailed href={here} />
-        ) : (
-          <>
-            <PostList posts={posts.items} heading="h2" />
-            <Pagination page={page} pages={Math.ceil(posts.total / posts.pageSize)} base={base} />
-          </>
-        )}
+        <PostCardBody posts={posts} heading="h2" page={page} base={base} here={here} />
       </div>
     </div>
   )

@@ -12,6 +12,8 @@ export type SeedPost = {
   status?: 'draft' | 'published' | 'unpublished'
   /** ISO 8601; required unless the post is a draft. */
   publishedAt?: string
+  /** ISO 8601; the database's now() when not given. */
+  updatedAt?: string
   /** The tags readers see, as the author spells them. */
   tags?: string[]
 }
@@ -75,6 +77,7 @@ export function seedPosts(posts: SeedPost[]): void {
       [`body${i}`]: post.body ?? '正文',
       [`status${i}`]: post.status ?? 'published',
       [`published${i}`]: post.publishedAt ?? '',
+      [`updated${i}`]: post.updatedAt ?? '',
       [`tags${i}`]: JSON.stringify(post.tags ?? []),
       [`keys${i}`]: JSON.stringify((post.tags ?? []).map(tagKey)),
     })
@@ -84,7 +87,9 @@ export function seedPosts(posts: SeedPost[]): void {
               nullif(:'published${i}', '')::timestamptz,
               ARRAY(SELECT jsonb_array_elements_text(:'tags${i}'::jsonb)),
               ARRAY(SELECT jsonb_array_elements_text(:'keys${i}'::jsonb)));
-      INSERT INTO post_slugs (slug, post_id, is_current) VALUES (:'slug${i}', :'id${i}', true);`
+      INSERT INTO post_slugs (slug, post_id, is_current) VALUES (:'slug${i}', :'id${i}', true);
+      UPDATE posts SET updated_at = coalesce(nullif(:'updated${i}', '')::timestamptz, updated_at)
+      WHERE id = :'id${i}';`
   })
   psql(statements.join('\n'), vars)
 }
