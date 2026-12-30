@@ -1,10 +1,13 @@
 """One round of the inbox (design D8).
 
-Packages are taken in the order they were sent, each under the inbox lock from the check for its
-result to its deletion: rounds running at once take turns, so no package is handled twice at
-once and no later version overtakes an earlier one. `DraftStore` relies on that when replacing.
+Each package is handled under the inbox lock from the check for its result to its deletion:
+rounds running at once take turns, so no package is handled twice at once. `DraftStore` relies on
+that when replacing. The packages of one listing are taken in the order they were sent, so a later
+version does not overtake an earlier one among them. A listing holds at most 100, the first by
+name: past that, one not listed may have been sent before one that is.
 
-Unavailable storage or database keeps the package and ends the round. Anything else gives the
+Unavailable storage or database keeps the package and ends the round, and so does a package that
+takes too long. Anything else gives the
 package a result, so that it cannot stop the ones behind it. Logs name the key, the status and
 the type of an error, never its text or what the package holds.
 """
@@ -23,7 +26,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.content.inbox.package import MAX_PACKAGE_BYTES, PackageRejected, read_package
 from app.content.inbox.service import DraftStore, Outcome
 from app.core.quota import lock_quota
-from app.core.storage import ObjectStorage, ObjectTooLarge, StorageUnavailable
+from app.core.storage import (
+    ObjectStorage,
+    ObjectTooLarge,
+    ObjectUnreadable,
+    StorageUnavailable,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +41,8 @@ RESULT_PREFIX = "inbox-results/"
 _PACKAGE_KEY = re.compile(INBOX_PREFIX + r"([0-9a-f]{32})\.zip")
 # more than a result comes to; one is only looked for, not used
 _MAX_RESULT_BYTES = 64 * 1024
+# for one package, the wait for the lock included: nothing else bounds that wait or the database
+PACKAGE_TIMEOUT_SECONDS: float = 600
 
 
 async def process_inbox(
@@ -45,16 +55,16 @@ async def process_inbox(
             named = _PACKAGE_KEY.fullmatch(key)
             if named is None:
                 await storage.delete(key)
-                logger.warning("inbox: key=%s status=discarded", key)
+                logger.warning("inbox: key=%r status=discarded", key)
                 continue
             # the lock lasts as long as the session, which nothing else uses
-            async with sessions() as session:
+            async with asyncio.timeout(PACKAGE_TIMEOUT_SECONDS), sessions() as session:
                 await lock_quota(session, "agent-inbox")
                 await _process(storage, store, key, f"{RESULT_PREFIX}{named[1]}.json")
     except Exception as error:
         if not _is_temporary(error):
             raise
-        logger.warning("inbox: key=%s status=deferred error=%s", key, type(error).__name__)
+        logger.warning("inbox: key=%r status=deferred error=%s", key, type(error).__name__)
 
 
 async def _process(storage: ObjectStorage, store: DraftStore, key: str, result_key: str) -> None:
@@ -69,6 +79,10 @@ async def _process(storage: ObjectStorage, store: DraftStore, key: str, result_k
     except ObjectTooLarge:
         outcome = _rejected(
             [{"field": "package", "code": "too_large", "message": "投递包超过 20 MB"}]
+        )
+    except ObjectUnreadable:
+        outcome = _rejected(
+            [{"field": "package", "code": "unreadable", "message": "读不了这个投递包，请重新投递"}]
         )
     except PackageRejected as refused:
         outcome = _rejected(refused.errors)
@@ -86,7 +100,7 @@ async def _process(storage: ObjectStorage, store: DraftStore, key: str, result_k
 async def _exists(storage: ObjectStorage, key: str) -> bool:
     try:
         return await storage.get_limited(key, _MAX_RESULT_BYTES) is not None
-    except ObjectTooLarge:
+    except ObjectTooLarge, ObjectUnreadable:
         return True
 
 

@@ -19,6 +19,7 @@ from typing import Any
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from fastapi import FastAPI
 from moto import mock_aws
 from moto.core.models import DEFAULT_ACCOUNT_ID
@@ -27,6 +28,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
+from urllib3.exceptions import SSLError
 
 from app.content import repositories
 from app.content.inbox import processor
@@ -35,6 +37,7 @@ from app.content.inbox.processor import INBOX_PREFIX, RESULT_PREFIX, process_inb
 from app.content.inbox.service import DraftStore, Outcome
 from app.content.media.models import Media
 from app.content.models import PostWorkingCopy
+from app.core.quota import lock_quota
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import SITE, build_app
@@ -568,3 +571,125 @@ async def test_收件处理_日志不含包里的内容(
 
     assert f"key={_key('a')} status=saved" in caplog.text
     assert "不该进日志的标题" not in caplog.text
+
+
+async def test_收件处理_读不了的对象拒绝(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any, db_session: AsyncSession
+) -> None:
+    """An archived object cannot be read however often it is tried."""
+    bucket.put_object(Bucket=BUCKET, Key=_key("a"), Body=_zip(), StorageClass="GLACIER")
+    stored = s3_backends[DEFAULT_ACCOUNT_ID]["aws"].buckets[BUCKET].keys[_key("a")]
+    stored.last_modified = _START.replace(tzinfo=None)
+    _send(bucket, _key("b"), _zip(), after=1)
+
+    await run()
+
+    result = _result(bucket, _key("a"))
+    assert result == {
+        "status": "rejected",
+        "message": "读不了这个投递包，请重新投递",
+        "errors": [
+            {"field": "package", "code": "unreadable", "message": "读不了这个投递包，请重新投递"}
+        ],
+    }
+    assert _result(bucket, _key("b"))["status"] == "saved"
+    assert _keys(bucket, INBOX_PREFIX) == []
+    assert len(await _drafts(db_session)) == 1
+
+
+async def test_收件内容按期清除_读不了的结果也算已有(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any, db_session: AsyncSession
+) -> None:
+    _send(bucket, _key("a"), _zip())
+    bucket.put_object(Bucket=BUCKET, Key=_result_key(_key("a")), Body=b"{}", StorageClass="GLACIER")
+
+    await run()
+
+    assert _keys(bucket, INBOX_PREFIX) == []
+    assert await _drafts(db_session) == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ClientError({"Error": {"Code": "SlowDown"}}, "GetObject"), SSLError("cut off")],
+    ids=["throttled", "while_reading"],
+)
+async def test_投递方得到结果_读包暂时失败保留包(
+    error: Exception,
+    run: Callable[[], Coroutine[Any, Any, None]],
+    app: FastAPI,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _send(bucket, _key("a"), _zip())
+    client = app.state.storage._s3()
+    real = client.get_object
+
+    class Broken:
+        def read(self, amount: int) -> bytes:
+            raise error
+
+        def close(self) -> None:
+            pass
+
+    def get_object(**request: Any) -> Any:
+        if not request["Key"].startswith(INBOX_PREFIX):
+            return real(**request)
+        if isinstance(error, ClientError):
+            raise error
+        return {"Body": Broken(), "ContentLength": 3}
+
+    monkeypatch.setattr(client, "get_object", get_object)
+
+    await run()
+
+    assert _keys(bucket, INBOX_PREFIX) == [_key("a")]
+    assert _keys(bucket, RESULT_PREFIX) == []
+
+
+@pytest.mark.parametrize("stuck", ["lock", "store"])
+async def test_收件处理不影响读者和写作_一个包等得太久就结束本轮(
+    stuck: str,
+    run: Callable[[], Coroutine[Any, Any, None]],
+    store: DraftStore,
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert processor.PACKAGE_TIMEOUT_SECONDS == 600
+    _send(bucket, _key("a"), _zip())
+    with monkeypatch.context() as patch:
+        patch.setattr(processor, "PACKAGE_TIMEOUT_SECONDS", 0.5)
+        if stuck == "lock":
+            await lock_quota(db_session, "agent-inbox")  # held by someone else
+        else:
+
+            async def never(package: Package) -> Outcome:
+                await asyncio.Event().wait()
+                raise AssertionError
+
+            patch.setattr(store, "store", never)
+
+        await asyncio.wait_for(run(), 10)
+
+    assert _keys(bucket, INBOX_PREFIX) == [_key("a")]
+    assert _keys(bucket, RESULT_PREFIX) == []
+    assert f"key='{_key('a')}' status=deferred error=TimeoutError" in caplog.text
+    await db_session.rollback()
+
+    await run()  # nothing is left held
+
+    assert _result(bucket, _key("a"))["status"] == "saved"
+
+
+async def test_收件处理_外来的键在日志里加引号(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    key = "inbox/a status=saved\nb"
+    _send(bucket, key, b"")
+
+    await run()
+
+    messages = [r.getMessage() for r in caplog.records if r.name == processor.__name__]
+    assert messages == [f"inbox: key={key!r} status=discarded"]

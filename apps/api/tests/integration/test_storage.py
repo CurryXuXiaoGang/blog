@@ -18,11 +18,13 @@ import boto3
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from moto import mock_aws
+from urllib3.exceptions import SSLError
 
 from app.core.config import Settings
 from app.core.storage import (
     ObjectStorage,
     ObjectTooLarge,
+    ObjectUnreadable,
     StorageUnavailable,
     storage_from_settings,
 )
@@ -388,3 +390,63 @@ async def test_storage_get_limited_读到整个对象或没有(storage: ObjectSt
 def test_storage_configured_有没有配置桶() -> None:
     assert _storage().configured is True
     assert _storage(bucket=None).configured is False
+
+
+def _failing(storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    def fail(**_: object) -> None:
+        raise error
+
+    client = storage._s3()
+    monkeypatch.setattr(client, "get_object", fail)
+    monkeypatch.setattr(client, "copy_object", fail)
+
+
+@pytest.mark.parametrize("code", ["InvalidObjectState", "InvalidRequest"])
+async def test_storage_get_limited_读不了的对象单独报出(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    _failing(storage, monkeypatch, ClientError({"Error": {"Code": code}}, "GetObject"))
+
+    with pytest.raises(ObjectUnreadable):
+        await storage.get_limited("k", 10)
+    # the reads and copies the site makes answer as before
+    with pytest.raises(StorageUnavailable):
+        await storage.get("k")
+    with pytest.raises(StorageUnavailable):
+        await storage.copy("k", "l")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        *(
+            ClientError({"Error": {"Code": code}}, "GetObject")
+            for code in ("SlowDown", "InternalError", "ServiceUnavailable", "RequestTimeout", "New")
+        ),
+        EndpointConnectionError(endpoint_url=ENDPOINT),
+    ],
+    ids=["SlowDown", "InternalError", "ServiceUnavailable", "RequestTimeout", "New", "connection"],
+)
+async def test_storage_get_limited_其他错误按存储不可用(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    _failing(storage, monkeypatch, error)
+
+    with pytest.raises(StorageUnavailable):
+        await storage.get_limited("k", 10)
+
+
+async def test_storage_get_limited_读内容时任何错误按存储不可用(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Broken(_Body):
+        def read(self, amount: int) -> bytes:
+            raise SSLError("cut off")  # not one of botocore's
+
+    body = Broken(b"")
+    _answer(storage, monkeypatch, body, 3)
+
+    with pytest.raises(StorageUnavailable):
+        await storage.get_limited("k", 10)
+
+    assert body.closed

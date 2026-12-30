@@ -31,10 +31,17 @@ _CLIENT_CONFIG = Config(
 _MAX_CONCURRENT_READS = 8
 # without ListBucket, S3 answers AccessDenied for a key that does not exist (design D15)
 _ABSENT = frozenset({"NoSuchKey", "AccessDenied"})
+# reading the same object again gets the same answer: it is archived, or was stored so that a plain
+# read is refused
+_UNREADABLE = frozenset({"InvalidObjectState", "InvalidRequest"})
 
 
 class ObjectTooLarge(Exception):
     """The object is larger than the reader takes."""
+
+
+class ObjectUnreadable(Exception):
+    """The object cannot be read, however often it is tried."""
 
 
 class StorageUnavailable(ServiceUnavailableError):
@@ -71,7 +78,7 @@ class ObjectStorage:
 
     async def get_limited(self, key: str, limit: int) -> bytes | None:
         """`get` for an object someone else wrote: ObjectTooLarge past `limit` bytes, having
-        read at most one more than that."""
+        read at most one more than that; ObjectUnreadable when trying again cannot help."""
         async with self._reads:
             return await self._run(lambda bucket: self._read_limited(bucket, key, limit))
 
@@ -152,7 +159,12 @@ class ObjectStorage:
         return data
 
     def _read_limited(self, bucket: str, key: str, limit: int) -> bytes | None:
-        response = self._open(bucket, key)
+        try:
+            response = self._open(bucket, key)
+        except ClientError as error:
+            if _error_code(error) in _UNREADABLE:
+                raise ObjectUnreadable from error
+            raise
         if response is None:
             return None
         body = response["Body"]
@@ -160,9 +172,14 @@ class ObjectStorage:
             if response["ContentLength"] > limit:
                 raise ObjectTooLarge
             data = bytearray()
-            # a read may return less than asked for; only an empty one is the end
-            while len(data) <= limit and (chunk := body.read(limit + 1 - len(data))):
-                data += chunk
+            try:
+                # a read may return less than asked for; only an empty one is the end
+                while len(data) <= limit and (chunk := body.read(limit + 1 - len(data))):
+                    data += chunk
+            # botocore does not wrap everything the connection underneath can raise
+            except Exception as error:
+                logger.warning("object storage failed: %s", type(error).__name__)
+                raise StorageUnavailable from error
             if len(data) > limit:
                 raise ObjectTooLarge
             return bytes(data)
