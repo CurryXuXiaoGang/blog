@@ -13,8 +13,8 @@
 
 ## 3. 收件处理
 
-- [ ] 3.1 给存储适配器加列举收件与限长读取（Req: 收件处理不影响读者和写作；Verify: `tests/integration/test_storage.py`）
-- [ ] 3.2 处理一轮收件：写结果、删包、暂时失败保留（Req: 投递方得到结果、收件内容按期清除；Verify: `tests/integration/test_agent_inbox.py`）
+- [x] 3.1 给存储适配器加列举收件与限长读取（Req: 收件处理不影响读者和写作；Verify: `tests/integration/test_storage.py`）
+- [x] 3.2 处理一轮收件：写结果、删包、暂时失败保留（Req: 投递方得到结果、收件内容按期清除；Verify: `tests/integration/test_agent_inbox.py`）
 - [ ] 3.3 在 lifespan 里每 60 秒运行一轮，错误不外溢、不停止（Req: 收件处理不影响读者和写作；Verify: 同上文件）
 
 ## 4. 权限与部署
