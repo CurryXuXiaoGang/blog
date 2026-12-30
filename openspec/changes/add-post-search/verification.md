@@ -2,7 +2,7 @@
 
 ## Implementation Evidence
 
-时间：2026-12-31。耗时与镜像在 `5400658` 上量；那以后 `apps/api/app` 只改了日志过滤（`core/logging.py`）。`make check` 与完整 e2e 的结果由协调者另外补在这里。
+时间：2026-12-31。耗时与镜像在 `5400658` 上量；那以后 `apps/api/app` 改了日志过滤（`core/logging.py`），又在 `9c4ab11`、`e7c4a32` 加了读数据库的 5 秒时限、解析出错时只搜标题和摘要、相关文章的最低相似度；这些改动之后没有重新量耗时和镜像。`make check` 与完整 e2e 的结果由协调者另外补在这里。
 
 ### 300 篇示例文章的耗时
 
@@ -75,12 +75,18 @@
 | 超过限流、接口不可用 | `test_window_counter.py`、`test_search_api.py` 的 `限流与搜索失败__超过限流`；`app/search/page.test.tsx` |
 | 搜索词不进服务日志（各场景） | 见上一节 |
 | 带词的结果页、不带词的搜索页 | `app/search/page.test.tsx` 的「搜索页不被收录」 |
-| 相似的排在前面、没有共同内容 | `test_related.py`、`test_related_api.py`；`RelatedPosts.test.tsx`、`app/posts/[slug]/page.test.tsx` |
+| 相似的排在前面、没有共同内容、只有几个常见的字相同 | `test_related.py`、`test_related_api.py`；`RelatedPosts.test.tsx`、`app/posts/[slug]/page.test.tsx` |
 | 只有两篇、读取失败、下线后消失 | `test_related_api.py`、`app/posts/[slug]/page.test.tsx`；「下线后消失」另有 e2e |
 | 英文界面 | `SearchForm.test.tsx`、`RelatedPosts.test.tsx`、`app/search/page.test.tsx`、`app/page.test.tsx` |
 | 窄屏与无障碍 | e2e，浅色与深色各一次 |
 
 单独跑 `make e2e E2E_ARGS="e2e/post-search.spec.ts"`（`5c77e67`，2026-12-31）：6 passed，一次通过，没有因它改过页面代码。
+
+整分支评审的修改（`9c4ab11`、`e7c4a32`、`441bd71`，2026-12-31）之后：
+
+- 后端单元测试 862 passed；ruff、mypy 无问题；Vitest 1946 passed。
+- 集成测试只跑了搜索、相关文章、草稿的 5 个文件（`test_search_first_build.py`、`test_search_privacy.py`、`test_related_api.py`、`test_search_api.py`、`test_agent_drafts.py`）：102 passed。第一次跑有 1 个失败：样例文章只有一个常见词相同，不再算相关；改了样例，没有放宽最低相似度。
+- 搜索 e2e 7 passed，同一次另跑了截图用的 4 个临时用例（不入库）。
 
 ## OpenSpec Verify
 
