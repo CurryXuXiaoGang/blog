@@ -55,9 +55,9 @@ _NOT_THERE = frozenset({"NoSuchKey", "AccessDenied"})
 _LABELS = {"saved": "已保存", "exists": "已存在", "rejected": "拒绝", "failed": "失败"}
 _MANIFEST = "manifest.json"
 # what the sender, often a robot, is to do next
-_NO_UPLOAD_GRANT = (
+_CHECK_GRANT = (
     "请作者确认部署配置里的 AGENT_UPLOADER_USER 填了这个 IAM 用户名，"
-    "并且运行过 deploy/deploy.sh infra，然后重跑。"
+    "并且运行过 deploy/deploy.sh infra"
 )
 _RERUN = "直接重跑同一条命令，同样的内容不会多出一篇。"
 _RERUN_LATER = "过几分钟重跑同一条命令看结果，不会多出一篇。"
@@ -92,6 +92,7 @@ def main(
     monotonic: Callable[[], float] = time.monotonic,
     out: TextIO,
 ) -> int:
+    sent: list[str] = []  # the key of the package, once it is in the inbox
     try:
         args = _arguments(argv, out)
         package = _pack(Path(args.folder), replace=args.replace)
@@ -100,7 +101,7 @@ def main(
             out.write("试跑通过：只做了本地检查，没有访问 AWS。\n")
             return _OK
         s3, account = _sign_in(session_factory, args.profile, args.expect_user)
-        return _deliver(s3, account, package, sleep=sleep, monotonic=monotonic, out=out)
+        return _deliver(s3, account, package, sent, sleep=sleep, monotonic=monotonic, out=out)
     except _Stop as stop:
         out.write(f"{stop.message}\n")
         return stop.status
@@ -109,7 +110,8 @@ def main(
         return int(done.code or 0)
     # the last resort: neither a traceback nor the text of an error, which may name the request
     except Exception as error:
-        out.write(f"出错：{_code(error)}\n")
+        where = f"包已经传上去了（包 {sent[0]}）。{_RERUN_LATER}" if sent else "没有上传任何内容。"
+        out.write(f"出错：{_code(error)}。{where}\n")
         return _REFUSED
 
 
@@ -222,6 +224,7 @@ def _deliver(
     s3: Any,
     account: str,
     package: bytes,
+    sent: list[str],
     *,
     sleep: Callable[[float], None],
     monotonic: Callable[[], float],
@@ -236,6 +239,7 @@ def _deliver(
     # not only botocore's own: the connection underneath raises some errors unwrapped
     except Exception as error:
         raise _Stop(_REFUSED, _upload_failed(error)) from None
+    sent.append(key)
     out.write("已上传，等处理结果。\n")
     out.flush()
 
@@ -261,15 +265,19 @@ def _deliver(
 
 
 def _upload_failed(error: Exception) -> str:
-    """Only an answer below 500 says for certain that nothing was stored."""
+    """Only a refusal of the one attempt made says for certain that nothing was stored."""
     code = _code(error)
-    status = None
+    status, retries = None, 0
     if isinstance(error, ClientError):
-        status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-    if status is None or status >= 500:
-        return f"上传出错（{code}），包可能已经传上去了。{_RERUN}"
+        answer = error.response.get("ResponseMetadata", {})
+        status, retries = answer.get("HTTPStatusCode"), answer.get("RetryAttempts", 0)
+    refused = status is not None and status < 500
+    if not refused or retries:
+        # an earlier attempt may have stored it before it failed
+        grant = f"一直被拒绝，{_CHECK_GRANT}。" if code == "AccessDenied" else ""
+        return f"上传出错（{code}），包可能已经传上去了。{_RERUN}{grant}"
     if code == "AccessDenied":
-        return f"没有传上去（{code}）。{_NO_UPLOAD_GRANT}"
+        return f"没有传上去（{code}）。{_CHECK_GRANT}，然后重跑。"
     return f"没有传上去（{code}）。重跑一次；一直这样，把这个错误代码交给作者。"
 
 

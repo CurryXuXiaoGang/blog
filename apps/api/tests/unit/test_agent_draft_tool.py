@@ -693,3 +693,60 @@ def test_投递方得到结果_一条原因只印一遍(aws: Aws, tmp_path: Path
 
     assert code == 1
     assert out == "已上传，等处理结果。\n拒绝：slug：这个地址已被使用\n"
+
+
+def _in_turn(*answers: Callable[[], Any]) -> Callable[[], Any]:
+    """The first answer for the first attempt, the next for the retry."""
+    left = list(answers)
+    return lambda: left.pop(0)()
+
+
+@pytest.mark.parametrize(
+    ("code_shown", "status", "grant_hint"),
+    [
+        (
+            "AccessDenied",
+            403,
+            "一直被拒绝，请作者确认部署配置里的 AGENT_UPLOADER_USER 填了这个 IAM 用户名，"
+            "并且运行过 deploy/deploy.sh infra。",
+        ),
+        ("InvalidRequest", 400, ""),
+    ],
+)
+def test_投递工具_下一步_重试后被拒绝也可能已经传上去(
+    aws: Aws, tmp_path: Path, code_shown: str, status: int, grant_hint: str
+) -> None:
+    """The first attempt may have stored the package before it answered 500."""
+    happen = _in_turn(
+        lambda: _answer_with(500, "InternalError"), lambda: _answer_with(status, code_shown)
+    )
+
+    code, out = run(aws, folder_of(tmp_path), session_factory=_on(aws, "PutObject", happen))
+
+    assert code == 1
+    assert out == f"上传出错（{code_shown}），包可能已经传上去了。{_RERUN}{grant_hint}\n"
+
+
+@pytest.mark.parametrize("error", [ssl.SSLError("secret detail"), PermissionError("secret detail")])
+def test_投递工具_下一步_上传前的意外错误(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    monkeypatch.setattr(agent_draft, "_pack", lambda *_, **__: _raise(error))
+
+    code, out = run(None, folder_of(tmp_path))
+
+    assert code == 1
+    assert out == f"出错：{type(error).__name__}。没有上传任何内容。\n"
+
+
+def test_投递工具_下一步_上传后的意外错误(aws: Aws, tmp_path: Path) -> None:
+    def fail() -> None:
+        raise ValueError("secret detail")
+
+    code, out = run(aws, folder_of(tmp_path), clock=Clock(fail))
+
+    assert code == 1
+    assert out == (
+        "已上传，等处理结果。\n出错：ValueError。包已经传上去了"
+        f"（包 {_key_sent(aws)}）。过几分钟重跑同一条命令看结果，不会多出一篇。\n"
+    )
