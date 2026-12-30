@@ -1,0 +1,570 @@
+"""One round of the inbox: each package gets a result and leaves, unless storage or the database
+is unavailable. A round holds the inbox lock per package, so two of them cannot cross.
+
+Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve (design D26).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import logging
+import threading
+import uuid
+import zipfile
+from collections.abc import Callable, Coroutine, Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import boto3
+import pytest
+from fastapi import FastAPI
+from moto import mock_aws
+from moto.core.models import DEFAULT_ACCOUNT_ID
+from moto.s3.models import s3_backends
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content import repositories
+from app.content.inbox import processor
+from app.content.inbox.package import MAX_PACKAGE_BYTES, Package, post_id, read_package
+from app.content.inbox.processor import INBOX_PREFIX, RESULT_PREFIX, process_inbox
+from app.content.inbox.service import DraftStore, Outcome
+from app.content.media.models import Media
+from app.content.models import PostWorkingCopy
+from app.core.storage import StorageUnavailable
+from tests.image_samples import png
+from tests.integration.admin_client import SITE, build_app
+
+ENDPOINT = "http://s3.invalid"
+REGION = "ap-southeast-1"
+BUCKET = "curryxu-media-test"
+_BODY = "开头\n\n![示意图]({{home}})\n"
+_START = datetime(2030, 1, 1, 15, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def bucket() -> Iterator[Any]:
+    with mock_aws():
+        client = boto3.session.Session().client("s3", region_name=REGION, endpoint_url=ENDPOINT)
+        client.create_bucket(
+            Bucket=BUCKET, CreateBucketConfiguration={"LocationConstraint": REGION}
+        )
+        yield client
+
+
+@pytest.fixture
+async def app(postgres_url: str, bucket: Any) -> Any:
+    app = build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+    app.state.clock = lambda: _START
+    async with app.router.lifespan_context(app):
+        yield app
+
+
+@pytest.fixture
+def store(app: FastAPI) -> DraftStore:
+    state = app.state
+    return DraftStore(state.session_factory, state.storage, state.clock, state.reader_memory, SITE)
+
+
+@pytest.fixture
+def run(app: FastAPI, store: DraftStore) -> Callable[[], Coroutine[Any, Any, None]]:
+    """One round."""
+    return lambda: process_inbox(app.state.storage, app.state.session_factory, store)
+
+
+def _zip(body: str = _BODY, *, replace: bool = False, title: str = "你好") -> bytes:
+    manifest: dict[str, object] = {
+        "version": 1,
+        "slug": "hello",
+        "title": title,
+        "summary": "一句话",
+        "images": {"home": "home.png"},
+    }
+    if replace:
+        manifest["replace"] = True
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("manifest.json", json.dumps(manifest))
+        archive.writestr("body.md", body)
+        archive.writestr("home.png", png(20, 10))
+    return buffer.getvalue()
+
+
+def _package(data: bytes) -> Package:
+    return read_package(data)
+
+
+def _key(digit: str) -> str:
+    return f"{INBOX_PREFIX}{digit * 32}.zip"
+
+
+def _result_key(key: str) -> str:
+    return RESULT_PREFIX + key.removeprefix(INBOX_PREFIX).removesuffix(".zip") + ".json"
+
+
+def _send(bucket: Any, key: str, data: bytes, *, after: int = 0) -> None:
+    """Put an object as if it arrived `after` seconds past the start."""
+    bucket.put_object(Bucket=BUCKET, Key=key, Body=data)
+    stored = s3_backends[DEFAULT_ACCOUNT_ID]["aws"].buckets[BUCKET].keys[key]
+    stored.last_modified = (_START + timedelta(seconds=after)).replace(tzinfo=None)
+
+
+def _keys(bucket: Any, prefix: str) -> list[str]:
+    listed = bucket.list_objects_v2(Bucket=BUCKET, Prefix=prefix)
+    return [entry["Key"] for entry in listed.get("Contents", [])]
+
+
+def _result(bucket: Any, key: str) -> dict[str, Any]:
+    response = bucket.get_object(Bucket=BUCKET, Key=_result_key(key))
+    assert response["ContentType"] == "application/json"
+    result: dict[str, Any] = json.loads(response["Body"].read())
+    return result
+
+
+async def _drafts(session: AsyncSession) -> list[str]:
+    """The bodies of the drafts that are not deleted."""
+    query = select(PostWorkingCopy.body_markdown).where(PostWorkingCopy.deleted_at.is_(None))
+    bodies = list((await session.execute(query)).scalars())
+    await session.rollback()
+    return bodies
+
+
+async def _images(session: AsyncSession) -> int:
+    count = (await session.execute(select(func.count()).select_from(Media))).scalar_one()
+    await session.rollback()
+    return count
+
+
+def _raising(error: BaseException) -> Callable[..., Coroutine[Any, Any, Any]]:
+    async def broken(*args: object, **kwargs: object) -> Any:
+        raise error
+
+    return broken
+
+
+async def test_收件内容按期清除_处理完即删(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any, db_session: AsyncSession
+) -> None:
+    _send(bucket, _key("a"), _zip())
+
+    await run()
+
+    assert _keys(bucket, INBOX_PREFIX) == []
+    draft_id = post_id(_package(_zip()))
+    assert _result(bucket, _key("a")) == {
+        "status": "saved",
+        "message": "已保存",
+        "editUrl": f"{SITE}/write/edit?id={draft_id}",
+        "errors": [],
+    }
+    assert len(await _drafts(db_session)) == 1
+
+
+async def test_投递方得到结果_已存在带同一编辑地址(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any
+) -> None:
+    _send(bucket, _key("a"), _zip())
+    _send(bucket, _key("b"), _zip(), after=1)
+
+    await run()
+
+    first, second = _result(bucket, _key("a")), _result(bucket, _key("b"))
+    assert (first["status"], second["status"]) == ("saved", "exists")
+    assert second["editUrl"] == first["editUrl"]
+
+
+async def test_投递方得到结果_意外错误(
+    run: Callable[[], Coroutine[Any, Any, None]],
+    store: DraftStore,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(store, "store", _raising(RuntimeError("boom")))
+    _send(bucket, _key("a"), _zip())
+
+    await run()
+
+    result = _result(bucket, _key("a"))
+    assert result == {"status": "failed", "message": "处理投递包时出错", "errors": []}
+    assert _keys(bucket, INBOX_PREFIX) == []
+    logged = [r.getMessage() for r in caplog.records if r.name == processor.__name__]
+    assert any(_key("a") in line and "RuntimeError" in line for line in logged)
+    assert "boom" not in caplog.text
+    assert all(r.exc_info is None for r in caplog.records)
+
+
+async def test_投递方得到结果_数据库拒绝写入不算暂时失败(
+    run: Callable[[], Coroutine[Any, Any, None]],
+    store: DraftStore,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = IntegrityError("insert", None, Exception("boom"))
+    monkeypatch.setattr(store, "store", _raising(error))
+    _send(bucket, _key("a"), _zip())
+
+    await run()
+
+    assert _result(bucket, _key("a"))["status"] == "failed"
+    assert _keys(bucket, INBOX_PREFIX) == []
+
+
+def _temporary() -> dict[str, BaseException]:
+    gone = Exception("gone")
+    return {
+        "storage": StorageUnavailable(),
+        "operational": OperationalError("select 1", None, gone),
+        "interface": InterfaceError("select 1", None, gone),
+        "pool": PoolTimeoutError("pool exhausted"),
+        "invalidated": IntegrityError("select 1", None, gone, connection_invalidated=True),
+        "os": ConnectionResetError("gone"),
+    }
+
+
+@pytest.mark.parametrize("kind", list(_temporary()))
+async def test_投递方得到结果_暂时失败保留包(
+    kind: str,
+    run: Callable[[], Coroutine[Any, Any, None]],
+    store: DraftStore,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[Package] = []
+
+    async def broken(package: Package) -> Outcome:
+        calls.append(package)
+        raise _temporary()[kind]
+
+    monkeypatch.setattr(store, "store", broken)
+    _send(bucket, _key("a"), _zip())
+    _send(bucket, _key("b"), _zip(title="另一篇"), after=1)
+
+    await run()
+
+    assert _keys(bucket, INBOX_PREFIX) == [_key("a"), _key("b")]
+    assert _keys(bucket, RESULT_PREFIX) == []
+    assert len(calls) == 1  # the round ended there
+
+
+@pytest.mark.parametrize("step", ["list_keys", "lock", "check", "read", "write_result", "delete"])
+async def test_收件处理不影响读者和写作_哪一步暂时失败都不抛出(
+    step: str,
+    run: Callable[[], Coroutine[Any, Any, None]],
+    app: FastAPI,
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _send(bucket, _key("a"), _zip())
+    _send(bucket, _key("b"), _zip(title="另一篇"), after=1)
+    storage = app.state.storage
+    with monkeypatch.context() as patch:
+        if step == "lock":
+            gone = OperationalError("select 1", None, Exception("gone"))
+            patch.setattr(processor, "lock_quota", _raising(gone))
+        else:
+            name = {
+                "list_keys": "list_keys",
+                "check": "get_limited",
+                "read": "get_limited",
+                "write_result": "put",
+                "delete": "delete",
+            }[step]
+            real = getattr(storage, name)
+
+            async def broken(key: str, *args: Any, **kwargs: Any) -> Any:
+                ours = {
+                    "check": key.startswith(RESULT_PREFIX),
+                    "read": key.startswith(INBOX_PREFIX),
+                    "write_result": key.startswith(RESULT_PREFIX),
+                }
+                if ours.get(step, True):
+                    raise StorageUnavailable
+                return await real(key, *args, **kwargs)
+
+            patch.setattr(storage, name, broken)
+
+        await run()
+
+    assert _keys(bucket, INBOX_PREFIX) == [_key("a"), _key("b")]
+    assert _keys(bucket, RESULT_PREFIX) == ([_result_key(_key("a"))] if step == "delete" else [])
+
+    await run()  # the next round carries on
+
+    assert _keys(bucket, INBOX_PREFIX) == []
+    # stored before the result could not be written: the retry finds it
+    first = "exists" if step == "write_result" else "saved"
+    assert _result(bucket, _key("a"))["status"] == first
+    assert _result(bucket, _key("b"))["status"] == "rejected"  # the address is taken
+    assert len(await _drafts(db_session)) == 1
+
+
+async def test_收件处理_损坏的包不挡后面的(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any, db_session: AsyncSession
+) -> None:
+    _send(bucket, _key("a"), b"not a zip")
+    _send(bucket, _key("b"), _zip(), after=1)
+
+    await run()
+
+    broken = _result(bucket, _key("a"))
+    assert broken["status"] == "rejected"
+    assert "editUrl" not in broken
+    assert [(e["field"], e["code"]) for e in broken["errors"]] == [("package", "corrupt")]
+    assert broken["message"] == broken["errors"][0]["message"]
+    assert _result(bucket, _key("b"))["status"] == "saved"
+    assert _keys(bucket, INBOX_PREFIX) == []
+    assert len(await _drafts(db_session)) == 1
+
+
+async def test_收件处理_超限对象记拒绝(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any
+) -> None:
+    _send(bucket, _key("a"), bytes(MAX_PACKAGE_BYTES + 1))
+
+    await run()
+
+    result = _result(bucket, _key("a"))
+    assert result["status"] == "rejected"
+    assert [(e["field"], e["code"]) for e in result["errors"]] == [("package", "too_large")]
+    assert _keys(bucket, INBOX_PREFIX) == []
+
+
+async def test_收件处理不影响读者和写作_解包不在事件循环上(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    threads: list[threading.Thread] = []
+
+    def watched(data: bytes) -> Package:
+        threads.append(threading.current_thread())
+        return read_package(data)
+
+    monkeypatch.setattr(processor, "read_package", watched)
+    _send(bucket, _key("a"), _zip())
+
+    await run()
+
+    assert len(threads) == 1
+    assert threads[0] is not threading.current_thread()
+
+
+async def test_收件处理_不合规的键直接删(
+    run: Callable[[], Coroutine[Any, Any, None]],
+    store: DraftStore,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(store, "store", _raising(AssertionError("must not be stored")))
+    name = "a" * 32
+    for key in (
+        "inbox/",
+        "inbox/readme.txt",
+        f"inbox/{'A' * 32}.zip",
+        f"inbox/{'a' * 31}.zip",
+        f"inbox/sub/{name}.zip",
+        f"inbox/{name}.zip.bak",
+        f"inbox/{name}.zip\n",
+    ):
+        _send(bucket, key, _zip())
+
+    await run()
+
+    assert _keys(bucket, INBOX_PREFIX) == []
+    assert _keys(bucket, RESULT_PREFIX) == []
+
+
+async def test_收件内容按期清除_结果已在只删包(
+    run: Callable[[], Coroutine[Any, Any, None]],
+    store: DraftStore,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[Package] = []
+
+    async def stored(package: Package) -> Outcome:
+        calls.append(package)
+        return Outcome("saved", "已保存", uuid.uuid4())
+
+    monkeypatch.setattr(store, "store", stored)
+    _send(bucket, _key("a"), _zip())
+    bucket.put_object(Bucket=BUCKET, Key=_result_key(_key("a")), Body=b"as it was")
+
+    await run()
+
+    assert calls == []
+    assert _keys(bucket, INBOX_PREFIX) == []
+    response = bucket.get_object(Bucket=BUCKET, Key=_result_key(_key("a")))
+    assert response["Body"].read() == b"as it was"
+
+
+async def test_收件处理_列到后已不在的包跳过(
+    run: Callable[[], Coroutine[Any, Any, None]],
+    app: FastAPI,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def listed(prefix: str, *, limit: int = 100) -> list[str]:
+        return [_key("a"), _key("b")]
+
+    monkeypatch.setattr(app.state.storage, "list_keys", listed)
+    _send(bucket, _key("b"), _zip())
+
+    await run()
+
+    assert _keys(bucket, RESULT_PREFIX) == [_result_key(_key("b"))]
+
+
+async def _until_both(session: AsyncSession, arrived: Callable[[], bool]) -> None:
+    """Until the second processor is here too, or is held back by a lock."""
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    for _ in range(1000):  # about ten seconds
+        held = (await session.execute(waiting)).scalar_one()
+        await session.rollback()
+        if held or arrived():
+            return
+        await asyncio.sleep(0.01)
+    pytest.fail("the second processor never got going")
+
+
+async def test_重复投递_两个处理者并发(
+    run: Callable[[], Coroutine[Any, Any, None]],
+    store: DraftStore,
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two packages of the same content, and two rounds that both list both."""
+    real = store.store
+    entered = 0
+    first_in = asyncio.Event()
+
+    async def together(package: Package) -> Outcome:
+        nonlocal entered
+        entered += 1
+        if entered == 1:
+            first_in.set()
+            await _until_both(db_session, lambda: entered > 1)
+        return await real(package)
+
+    monkeypatch.setattr(store, "store", together)
+    _send(bucket, _key("a"), _zip())
+    _send(bucket, _key("b"), _zip(), after=1)
+
+    first = asyncio.ensure_future(run())
+    await asyncio.wait_for(first_in.wait(), 10)
+    await asyncio.gather(first, run())
+
+    assert len(await _drafts(db_session)) == 1
+    assert await _images(db_session) == 1
+    assert entered == 2  # each package once
+    statuses = [_result(bucket, _key(digit))["status"] for digit in "ab"]
+    assert statuses == ["saved", "exists"]
+    assert _keys(bucket, INBOX_PREFIX) == []
+
+
+async def test_按要求替换_两个处理者各拿一版(
+    app: FastAPI,
+    store: DraftStore,
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One round listed before the next version arrived, the other has only that one left."""
+    older, newer = _zip(replace=True), _zip(_BODY + "改过的一版\n", replace=True)
+    _send(bucket, _key("a"), older)
+    _send(bucket, _key("b"), newer, after=1)
+    storage = app.state.storage
+    listings = [[_key("a")], [_key("b")]]
+
+    async def listed(prefix: str, *, limit: int = 100) -> list[str]:
+        return listings.pop(0)
+
+    monkeypatch.setattr(storage, "list_keys", listed)
+    real = repositories.insert_working_copy
+    inserting = 0
+    first_in = asyncio.Event()
+
+    async def together(session: AsyncSession, draft_id: uuid.UUID, content: dict[str, str]) -> bool:
+        nonlocal inserting
+        inserting += 1
+        if inserting == 1:
+            first_in.set()
+            await _until_both(db_session, lambda: inserting > 1)
+        return await real(session, draft_id, content)
+
+    monkeypatch.setattr(repositories, "insert_working_copy", together)
+
+    def round_() -> Coroutine[Any, Any, None]:
+        return process_inbox(storage, app.state.session_factory, store)
+
+    first = asyncio.ensure_future(round_())
+    await asyncio.wait_for(first_in.wait(), 10)
+    await asyncio.gather(first, round_())
+
+    [body] = await _drafts(db_session)
+    assert "改过的一版" in body
+    assert [_result(bucket, _key(digit))["status"] for digit in "ab"] == ["saved", "saved"]
+
+
+async def test_按要求替换_倒序列出也按投递先后(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any, db_session: AsyncSession
+) -> None:
+    # the later one has the smaller name, so the bucket lists it first
+    _send(bucket, _key("f"), _zip(replace=True))
+    _send(bucket, _key("0"), _zip(_BODY + "改过的一版\n", replace=True), after=1)
+    assert _keys(bucket, INBOX_PREFIX) == [_key("0"), _key("f")]
+
+    await run()
+
+    [body] = await _drafts(db_session)
+    assert "改过的一版" in body
+
+
+async def test_按要求替换_前一版暂时失败后一个不先处理(
+    run: Callable[[], Coroutine[Any, Any, None]],
+    app: FastAPI,
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _send(bucket, _key("f"), _zip(replace=True))
+    _send(bucket, _key("0"), _zip(_BODY + "改过的一版\n", replace=True), after=1)
+    storage = app.state.storage
+    real = storage.put
+    failures = [StorageUnavailable()]  # once: the next version would get through
+
+    async def put(key: str, data: bytes, content_type: str) -> None:
+        if failures:
+            raise failures.pop()
+        await real(key, data, content_type)
+
+    monkeypatch.setattr(storage, "put", put)
+
+    await run()
+
+    assert _keys(bucket, INBOX_PREFIX) == [_key("0"), _key("f")]
+    assert _keys(bucket, RESULT_PREFIX) == []
+    assert await _drafts(db_session) == []
+
+    await run()
+
+    [body] = await _drafts(db_session)
+    assert "改过的一版" in body
+    assert _keys(bucket, INBOX_PREFIX) == []
+
+
+async def test_收件处理_日志不含包里的内容(
+    run: Callable[[], Coroutine[Any, Any, None]], bucket: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="app")
+    _send(bucket, _key("a"), _zip(title="不该进日志的标题"))
+
+    await run()
+
+    assert f"key={_key('a')} status=saved" in caplog.text
+    assert "不该进日志的标题" not in caplog.text

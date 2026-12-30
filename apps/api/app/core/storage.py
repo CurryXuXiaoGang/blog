@@ -33,6 +33,10 @@ _MAX_CONCURRENT_READS = 8
 _ABSENT = frozenset({"NoSuchKey", "AccessDenied"})
 
 
+class ObjectTooLarge(Exception):
+    """The object is larger than the reader takes."""
+
+
 class StorageUnavailable(ServiceUnavailableError):
     def __init__(self, *, headers: dict[str, str] | None = None) -> None:
         super().__init__(
@@ -64,6 +68,36 @@ class ObjectStorage:
         """The whole object, or None when there is none."""
         async with self._reads:
             return await self._run(lambda bucket: self._read(bucket, key))
+
+    async def get_limited(self, key: str, limit: int) -> bytes | None:
+        """`get` for an object someone else wrote: ObjectTooLarge past `limit` bytes, having
+        read at most one more than that."""
+        async with self._reads:
+            return await self._run(lambda bucket: self._read_limited(bucket, key, limit))
+
+    async def list_keys(self, prefix: str, *, limit: int = 100) -> list[str]:
+        """Keys under `prefix`, the longest waiting first; those of one instant by name.
+
+        One request: past `limit` objects, only the first `limit` by name are seen. Empty when
+        listing is not allowed.
+        """
+
+        def listed(bucket: str) -> list[str]:
+            try:
+                response = self._s3().list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=limit)
+            except ClientError as error:
+                if _error_code(error) == "AccessDenied":
+                    return []
+                raise
+            entries = response.get("Contents", [])
+            entries.sort(key=lambda entry: (entry["LastModified"], entry["Key"]))
+            return [entry["Key"] for entry in entries]
+
+        return await self._run(listed)
+
+    @property
+    def configured(self) -> bool:
+        return self._bucket is not None
 
     async def copy(self, source: str, target: str) -> bool:
         """False when there is no source object."""
@@ -111,14 +145,38 @@ class ObjectStorage:
             raise StorageUnavailable from error
 
     def _read(self, bucket: str, key: str) -> bytes | None:
+        response = self._open(bucket, key)
+        if response is None:
+            return None
+        data: bytes = response["Body"].read()
+        return data
+
+    def _read_limited(self, bucket: str, key: str, limit: int) -> bytes | None:
+        response = self._open(bucket, key)
+        if response is None:
+            return None
+        body = response["Body"]
         try:
-            response = self._s3().get_object(Bucket=bucket, Key=key)
+            if response["ContentLength"] > limit:
+                raise ObjectTooLarge
+            data = bytearray()
+            # a read may return less than asked for; only an empty one is the end
+            while len(data) <= limit and (chunk := body.read(limit + 1 - len(data))):
+                data += chunk
+            if len(data) > limit:
+                raise ObjectTooLarge
+            return bytes(data)
+        finally:
+            body.close()
+
+    def _open(self, bucket: str, key: str) -> Any:
+        """The response to reading the object, or None when there is none."""
+        try:
+            return self._s3().get_object(Bucket=bucket, Key=key)
         except ClientError as error:
             if _error_code(error) in _ABSENT:
                 return None
             raise
-        data: bytes = response["Body"].read()
-        return data
 
     def _s3(self) -> Any:
         """Built on first use: an app that never touches images needs no AWS configuration."""

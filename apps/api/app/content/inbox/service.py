@@ -52,6 +52,10 @@ class DraftStore:
         self._memory = memory
         self._public_site_url = public_site_url
 
+    @property
+    def public_site_url(self) -> str:
+        return self._public_site_url
+
     async def store(self, package: Package) -> Outcome:
         """`package` as `read_package` returns it: checked, its short fields trimmed."""
         async with self._sessions() as session:
