@@ -95,7 +95,7 @@ async def _process(storage: ObjectStorage, store: DraftStore, key: str, result_k
         await storage.delete(key)
         return
     try:
-        data = await storage.get_limited(key, MAX_PACKAGE_BYTES)
+        data = await storage.get_limited(key, MAX_PACKAGE_BYTES, warn_if_refused=True)
         if data is None:
             return
         outcome = await store.store(await asyncio.to_thread(read_package, data))

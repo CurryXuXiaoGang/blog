@@ -75,11 +75,18 @@ class ObjectStorage:
         async with self._reads:
             return await self._run(lambda bucket: self._read(bucket, key))
 
-    async def get_limited(self, key: str, limit: int) -> bytes | None:
+    async def get_limited(
+        self, key: str, limit: int, *, warn_if_refused: bool = False
+    ) -> bytes | None:
         """`get` for an object someone else wrote: ObjectTooLarge past `limit` bytes, having
-        read at most one more than that; ObjectUnreadable when trying again cannot help."""
+        read at most one more than that; ObjectUnreadable when trying again cannot help.
+
+        `warn_if_refused` is for an object known to be there, so that AccessDenied is worth a
+        line in the log: for a missing one it is the ordinary answer."""
         async with self._reads:
-            return await self._run(lambda bucket: self._read_limited(bucket, key, limit))
+            return await self._run(
+                lambda bucket: self._read_limited(bucket, key, limit, warn_if_refused)
+            )
 
     async def list_keys(self, prefix: str, *, limit: int = 100) -> list[str]:
         """Keys under `prefix`, the longest waiting first; those of one instant by name.
@@ -93,6 +100,9 @@ class ObjectStorage:
                 response = self._s3().list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=limit)
             except ClientError as error:
                 if _error_code(error) == "AccessDenied":
+                    logger.warning(
+                        "object storage: list skipped error=AccessDenied prefix=%r", prefix
+                    )
                     return []
                 raise
             entries = response.get("Contents", [])
@@ -157,9 +167,11 @@ class ObjectStorage:
         data: bytes = response["Body"].read()
         return data
 
-    def _read_limited(self, bucket: str, key: str, limit: int) -> bytes | None:
+    def _read_limited(
+        self, bucket: str, key: str, limit: int, warn_if_refused: bool
+    ) -> bytes | None:
         try:
-            response = self._open(bucket, key)
+            response = self._open(bucket, key, warn_if_refused=warn_if_refused)
         except ClientError as error:
             if _error_code(error) in _UNREADABLE:
                 raise ObjectUnreadable from error
@@ -185,12 +197,14 @@ class ObjectStorage:
         finally:
             body.close()
 
-    def _open(self, bucket: str, key: str) -> Any:
+    def _open(self, bucket: str, key: str, *, warn_if_refused: bool = False) -> Any:
         """The response to reading the object, or None when there is none."""
         try:
             return self._s3().get_object(Bucket=bucket, Key=key)
         except ClientError as error:
             if _error_code(error) in _ABSENT:
+                if warn_if_refused and _error_code(error) == "AccessDenied":
+                    logger.warning("object storage: read skipped error=AccessDenied key=%r", key)
                 return None
             raise
 

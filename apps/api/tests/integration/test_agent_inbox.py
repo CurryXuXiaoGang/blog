@@ -720,6 +720,7 @@ async def test_收件处理_读取被拒绝的包跳过(
     app: FastAPI,
     bucket: Any,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """AccessDenied also answers for an object that is not there: it is never a rejection."""
     _send(bucket, _key("a"), _zip())
@@ -739,6 +740,36 @@ async def test_收件处理_读取被拒绝的包跳过(
     assert _keys(bucket, INBOX_PREFIX) == [_key("a")]
     assert _keys(bucket, RESULT_PREFIX) == [_result_key(_key("b"))]
     assert _result(bucket, _key("b"))["status"] == "saved"
+    # one line for the package that could not be read, none for the results not there yet
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [r.getMessage() for r in warnings] == [
+        f"object storage: read skipped error=AccessDenied key={_key('a')!r}"
+    ]
+    assert warnings[0].exc_info is None
+
+
+async def test_收件处理_列收件处被拒绝时每轮记一行(
+    run: Callable[[], Coroutine[Any, Any, None]],
+    app: FastAPI,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _send(bucket, _key("a"), _zip())
+
+    def refused(**_: Any) -> Any:
+        raise ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2")
+
+    monkeypatch.setattr(app.state.storage._s3(), "list_objects_v2", refused)
+
+    await run()
+    await run()
+
+    assert _keys(bucket, INBOX_PREFIX) == [_key("a")]
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    line = "object storage: list skipped error=AccessDenied prefix='inbox/'"
+    assert [r.getMessage() for r in warnings] == [line, line]
+    assert all(r.exc_info is None for r in warnings)
 
 
 # The database waits of inbox processing are bounded; nothing else's are changed.
@@ -1019,7 +1050,7 @@ async def test_收件处理不影响读者和写作_处理到一半停机(
         await db_session.execute(text("LOCK TABLE post_working_copies IN ACCESS EXCLUSIVE MODE"))
     else:
 
-        async def get_limited(key: str, limit: int) -> bytes | None:
+        async def get_limited(key: str, limit: int, **_: bool) -> bytes | None:
             if key.startswith(RESULT_PREFIX):
                 return None
 
