@@ -49,6 +49,16 @@ export const zh = {
   writeTitle: '写作',
   editTitle: '编辑文章',
   imagesTitle: '图片',
+  search: '搜索',
+  searchPosts: '搜索文章',
+  found: '找到 {n} 篇',
+  foundFirst: '找到 {n} 篇，只显示前 20 篇',
+  noMatches: '没有找到相关的文章，换个词试试',
+  searchNoText: '请输入文字或数字',
+  searchTooLong: '搜索词最多 50 个字',
+  searchBusy: '搜索的人有点多，请一分钟后再试',
+  searchFailed: '搜索暂时用不了，请稍后重试',
+  searchTitle: '搜索 · curryxu',
 }
 
 export type MessageKey = keyof typeof zh
@@ -101,6 +111,16 @@ export const en: Record<MessageKey, string> = {
   writeTitle: 'Write',
   editTitle: 'Edit post',
   imagesTitle: 'Images',
+  search: 'Search',
+  searchPosts: 'Search posts',
+  found: 'Found: {n}',
+  foundFirst: 'Showing the first 20 of {n}',
+  noMatches: 'No posts matched. Try another word.',
+  searchNoText: 'Enter some letters or numbers.',
+  searchTooLong: 'Use 50 characters or fewer.',
+  searchBusy: 'Too many searches. Please try again in a minute.',
+  searchFailed: 'Search isn’t available right now. Please try again later.',
+  searchTitle: 'Search · curryxu',
 }
 
 const tables = { zh, en }
