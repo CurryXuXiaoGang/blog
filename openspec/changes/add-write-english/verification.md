@@ -140,3 +140,86 @@
 - iPhone 上组字、打字时点语言按钮，键盘与光标（tasks.md 的 Workflow follow-up）。
 - 部署后的线上页面。
 - GitHub 的 Linux 检查：只用本机 Playwright Linux 浏览器跑过新用例文件（Task 10，16 passed），站点和 API 仍在 macOS 上。
+
+## OpenSpec Verify
+
+时间：2026-12-30。提交：`e18bca6`（`origin/main` `d826a87` 已在其中，结束前再 fetch 一次，没有变化）。上下文：新上下文（没有参与实施）。
+
+### 结论
+
+| 维度 | 状态 |
+|---|---|
+| Completeness | 13/13 任务；ADDED 8 条、MODIFIED 1 条都有实现；REMOVED「写作页面固定中文」确认已去掉 |
+| Correctness | 场景都有测试；`openspec validate add-write-english --strict` 通过 |
+| Coherence | 实现与 D1–D16 一致；主规格有一处归档后会自相矛盾（W1） |
+
+**CRITICAL 0，WARNING 1，SUGGESTION 7。W1 处理前不归档。**
+
+### CRITICAL
+
+无。
+
+### WARNING
+
+| # | 问题 | 处理 |
+|---|---|---|
+| W1 | `openspec/specs/site-shell/spec.md:323` 仍写「语言按钮（写作页面没有）」。本 change 让写作页有了语言按钮，增量里没有 site-shell 的 MODIFIED，归档后主规格互相矛盾 | 等协调者答复；建议用 `/openspec-update-change` 补一条 MODIFIED，去掉括号里的话。复查的人没有改 |
+
+### SUGGESTION
+
+| # | 问题 | 处理 |
+|---|---|---|
+| S1 | 切换语言时，页面上已有的状态与提示换字，读屏会再念一遍（`SaveStatus.tsx:44`、`:86`，`ImagePanel.tsx:341`）。design.md:359 已写明接受（不是 owner 定的） | 只告知 |
+| S2 | 图片描述框占位提示在深色下对比度 3.78（浅色 4.61），低于 4.5；是浏览器默认颜色，main 上相同，axe 不查（`write.module.css:332`） | 建议另开小改动 |
+| S3 | 根字号 32px 时占位提示在 320、390 宽都被截断（中文也是）；16px 时只有 320 宽被截。D16（design.md:92）只提了 320 | 只告知 |
+| S4 | 中文界面有两处看得见的行为变化：非 problem+json 的上传 413 改显示“提交的内容过大”；通用校验 400 改显示通用说明。上线期间新页面配旧后端时，日限额、容量满只显示通用说明（D16，`reasons.ts:9`） | 只告知 |
+| S5 | 图片描述框标 `zh-CN`，英文占位提示也带上这个标记（`ImagePanel.tsx:437`、`:440`，D16） | 只告知 |
+| S6 | 320 宽加 32px 时中文「保存修改」折成「保存修 / 改」（D14 已定中文放不下时换行） | 只告知 |
+| S7 | 图片页用量不到 1 MB 时显示 “under 1 MB of 2 GB used”，句首小写（`messages.ts:404`–`405`，与对照表一致） | 只告知 |
+
+### 检查命令
+
+| 命令 | 结果 |
+|---|---|
+| `make check`（第一次） | **失败**：pytest 610、vitest 1839、lint、类型、构建等通过后，`deploy/tests/run.sh` 被它自己的单例 90 秒看门狗结束（`Terminated: 15`，`make: *** [deploy-check] Error 143`）。当时负载约 68–87。本 change 没改 `deploy/`，没改上限 |
+| `make check`（第二次，负载约 7–10） | 退出码 0：pytest 610 passed；vitest 57 个文件、1839 passed；deploy-check 129 通过、0 失败；actionlint 未安装、跳过 |
+| `make e2e --shard=1/2`、`2/2` | 251 passed、4 skipped；249 passed、6 skipped；合计 500 passed、10 skipped、0 failed |
+| Linux 浏览器（`playwright:v1.66.0-noble`，写作页、语言、账号用例，加复查用的 18 条临时探针） | 296 passed、6 skipped；站点和 API 仍在 macOS 上 |
+
+跳过的 10 条都是给 owner 看的截图用例（`post-quality.spec.ts:169`、`write-quality.spec.ts:668`，只在 `SCREENSHOTS=1` 时跑），main 上同样跳过。
+
+### 复查做过的独立核对
+
+- **稿子不丢**（生产构建、假登录、真浏览器）：正文与摘要框的撤销序列切换与不切换一致；保存进行中连点只有 1 次 PUT；账号答复晚 3 秒时切与不切都是 1 次 PUT、时间相同、焦点不动；CDP 组字中点按钮只有 `compositionstart`，文字完整；带失败项的上传队列切换后 4 个上传各一次。
+- **语言规则**：没登录是会话 Cookie、没有保存请求；账号语言优先且不写回；点一次只发 1 次 POST；A 退出后 B（账号没选过语言）不会被写入；只有 `blog_lang`、`cx_access`、`cx_refresh` 三个 Cookie，localStorage、sessionStorage、IndexedDB 为空。
+- **服务器原因**：错误响应只多 `code`、`params`；旧接口的响应形状与不认识的 code 显示通用说明，没有中文。
+- **公开页面**：首页、文章页、不存在页面的脚本里 180 条写作页文字 0 条；文章页首屏脚本 146058 字节。
+- **版面**：中英 × 320/390/768/1280 × 16/32px，浅色深色：没有横向滚动、断词、小于 44 的目标、固定栏遮挡、axe serious/critical。两处后加的版面修改只对英文、只在放不下时生效；320 宽来回切换按钮不跳、光标不动。Linux 上 “changes” 113px、可用 126px。
+- **先失败后通过**：临时改坏 13 处（含控制器依赖、队列依赖、冲突面板 key、账号答复即保存、原因 code、后端漏 code、登记检查、标签标题、按钮失焦、离开提醒、确认框文字、内容 `lang`、写死中文），对应检查都失败，还原后工作区干净。
+- **上线影响**：改动只在 `apps/api`、`apps/web`、`docs/baseline/prod.md`、`openspec`；没有 infra、迁移、环境变量、权限、依赖变化；7 项冒烟检查不受影响；换回旧镜像即可退回。
+- **公开仓库**：新增内容与提交说明里没有邮箱（除协作者署名的 noreply）、密钥、账号编号、本机路径、局域网地址；作者与提交者邮箱全是 noreply。
+
+### 没核到的
+
+- 真 iPhone 上组字与键盘；Safari、Firefox；线上登录服务；部署后的页面；GitHub 上的检查。
+- 隐私政策里 `cx_access` 的内容与 15 分钟、`cx_refresh` 的 400 天与 30 天由登录服务决定，本仓库核不了。
+
+## Baseline Compliance
+
+提交 `e18bca6`，2026-12-30。
+
+| 条款 | 依据 | 结论 |
+|---|---|---|
+| arch §2 绿灯 = `make check` | 第二次退出码 0（第一次见上） | 符合 |
+| arch §3 分层、接口契约 | 契约检查通过；错误响应只加字段 | 符合 |
+| arch §4 Python（ruff、mypy、无 `print`） | `make check`；改动未引入 | 符合 |
+| arch §4 TS（strict、无 `any`、组件内不散落 `fetch`） | tsc、lint 通过；改动未引入 | 符合 |
+| arch §5 场景可追溯 | 测试名带 Requirement / Scenario | 符合 |
+| arch §6 文章页首屏脚本 ≤ 150 KB | 146058 ≤ 153600 | 符合 |
+| arch §7 只有 `/api/v1/admin/` 读 `cx_access` | `app/core/admin.py:40` 是唯一读取处 | 符合 |
+| design §2 令牌 | 新样式用令牌；只有断点 `639.98px` 与容器阈值 `9.75rem` 是数字 | 符合 |
+| design §2.4、§7 对比度 | axe 通过；占位提示深色 3.78（S2，main 上就有） | 既有不足 |
+| design §7 键盘、焦点、44×44、语言标记 | 实测 | 符合（S1、S5） |
+| design §8 320px、200% 字号 | 实测矩阵 | 符合（S3、S6） |
+| design §9 文案 | 英文逐句对照 design.md 的表；中文只改预览说明一句 | 符合（S7） |
+| design §10 其余项（链接、标题层级、图片、表单 label、动效） | 本 change 未改结构与动效 | 符合 |
