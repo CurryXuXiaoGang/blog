@@ -3028,6 +3028,7 @@ output="$(PATH="$(_run_path)" \
   bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
 assert_exit "$rc" 0
 assert_called cloudformation deploy " AgentUploaderUser=fake-agent-user\( \|$\)"
+assert_contains "$output" "机器人投递：开给 IAM 用户 fake-agent-user"
 end_case
 
 begin_case "通道权限最多只能存草稿 / 未指定即关闭（infra.sh 显式传空值）"
@@ -3035,6 +3036,7 @@ _setup_infra_responses "NONE" "yes" "" "no" "no"
 _run_infra
 assert_exit "$rc" 0
 assert_called cloudformation deploy " AgentUploaderUser=\( \|$\)"
+assert_contains "$output" "机器人投递：没有设置 AGENT_UPLOADER_USER，这次不开；原来开着的会关掉"
 end_case
 
 # ================================================================

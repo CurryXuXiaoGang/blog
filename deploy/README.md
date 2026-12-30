@@ -508,6 +508,8 @@ DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
 
 **关**：把这一行清空（`AGENT_UPLOADER_USER=`），重新运行 `deploy/deploy.sh infra`。
 
+`infra` 部署前会打印一行「机器人投递：…」，写明这次开给哪个 IAM 用户，或者不开。看到不开而你本想开，就是配置文件里少了上面那一行。
+
 `infra` 每次都按当前配置文件传这个值：用没有这一行的配置文件运行，授权会被撤掉。从不含本功能的旧分支运行 `infra`，授权和两条过期规则也会被撤掉；回到本分支或更新后的 `main` 重跑一次即恢复。
 
 ---
