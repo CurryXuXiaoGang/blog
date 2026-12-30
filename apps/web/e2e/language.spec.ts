@@ -216,55 +216,6 @@ test.describe('关闭脚本', () => {
   })
 })
 
-test.describe('写作页面固定中文', () => {
-  test.use({ locale: 'en-US' })
-
-  test.beforeEach(async ({ context, baseURL }) => {
-    await context.addCookies([{ name: 'blog_lang', value: 'en', url: baseURL! }])
-    await signIn(context, 'author')
-  })
-
-  test('写作页面固定中文 / 选了英文后进写作页', async ({ page, context, baseURL }) => {
-    for (const path of ['/write', '/write/edit']) {
-      const { html } = await read(baseURL!, path, {
-        Cookie: 'blog_lang=en',
-        'Accept-Language': 'en-US',
-      })
-      expect(html, path).toContain('<html lang="zh-CN"')
-
-      await page.goto(path, { waitUntil: 'networkidle' })
-      await expect(page.locator('html'), path).toHaveAttribute('lang', 'zh-CN')
-      await expect(page.getByRole('navigation', { name: '主导航', exact: true })).toBeVisible()
-      await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText([
-        '用户协议',
-        '隐私政策',
-      ])
-      await expect(
-        page.getByRole('banner').getByRole('button', { name: /^(中文|English)$/ }),
-      ).toHaveCount(0)
-      await expect(
-        path === '/write'
-          ? page.getByRole('main').getByRole('link', { name: '写新文章' })
-          : page.getByRole('textbox', { name: '标题' }),
-      ).toBeVisible()
-    }
-    const recorded = (await context.cookies()).find((cookie) => cookie.name === 'blog_lang')
-    expect(recorded?.value).toBe('en')
-
-    await page.goto('/')
-    await expectEnglish(page)
-  })
-
-  test('写作页面固定中文 / 从写作页点回博客', async ({ page }) => {
-    await page.goto('/write', { waitUntil: 'networkidle' })
-    await page.getByRole('navigation').getByRole('link', { name: '博客', exact: true }).click()
-
-    await expect(page).toHaveURL('/')
-    await expect(page.getByRole('heading', { level: 2, name: 'Latest posts' })).toBeVisible()
-    await expectEnglish(page)
-  })
-})
-
 test.describe('首屏与浏览器一致', () => {
   test.use({ locale: 'en-US' })
 
@@ -276,7 +227,7 @@ test.describe('首屏与浏览器一致', () => {
     ['/no-such-page', 'Page not found'],
     ['/posts/nope/', 'Page not found'],
     ['/?page=abc', 'Page not found'],
-    ['/write', '写作'],
+    ['/write', 'Write'],
     ['/write/edit', null],
   ] as const) {
     test(`打开时直接是目标语言 / ${path} 没有控制台错误`, async ({ page, context }) => {
@@ -297,7 +248,7 @@ test.describe('首屏与浏览器一致', () => {
       await page.goto(path, { waitUntil: 'networkidle' })
 
       if (heading) await expect(page.locator('h1')).toHaveText(heading)
-      else await expect(page.getByRole('textbox', { name: '标题' })).toBeVisible()
+      else await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible()
       expect(errors).toEqual([])
     })
   }
@@ -500,7 +451,7 @@ test.describe('首页的标签标题跟着页面语言', () => {
     await context.addCookies([{ name: 'blog_lang', value: 'en', url: baseURL! }])
     await signIn(context, 'author')
     await page.goto('/write', { waitUntil: 'networkidle' })
-    await clickBlog(page, '博客')
+    await clickBlog(page, 'Blog')
 
     await expectEnglish(page)
     expect(await page.title()).toBe(TITLE.en)

@@ -4,6 +4,7 @@ import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPostSummary } from '@/lib/api-client'
 import { backupsOf, writeBackup as store, type Backup } from './backup'
 import PostTable from './PostTable'
+import { renderIn } from './testLang'
 
 /** A copy as another page keeps it. */
 const writeBackup = (id: string, data: Backup, copy = 'other') => store({ id, copy, data })
@@ -408,5 +409,130 @@ describe('按钮消失后焦点在标题上', () => {
     await act(async () => {})
 
     expect(document.body).toHaveFocus()
+  })
+})
+
+describe('写作页面的英文界面', () => {
+  /** Renders the list in English and lets the answer arrive. */
+  async function showEnglish() {
+    const view = renderIn('en', <PostTable authUrl="https://curryxu.com" />)
+    await act(async () => {})
+    return view
+  }
+
+  it('写作页面的英文界面 / 列表与编辑页：列表的标题、状态、时间与链接', async () => {
+    writeBackup(post(1).id, {
+      title: '',
+      summary: '',
+      slug: '',
+      bodyMarkdown: '',
+      baseVersion: 1,
+      changedAt: '2026-12-27T14:05:00.000Z',
+    })
+    list.mockResolvedValue(
+      found([
+        post(1),
+        post(2, {
+          status: 'published',
+          hasUnpublishedChanges: true,
+          publishedAt: '2026-12-19T17:00:00Z',
+        }),
+        post(3, { status: 'unpublished', publishedAt: '2026-12-19T17:00:00Z' }),
+      ]),
+    )
+
+    const { container } = await showEnglish()
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Write')
+    expect(screen.getByRole('link', { name: 'Images' })).toHaveAttribute('href', '/write/images')
+    expect(screen.getByRole('link', { name: 'New post' })).toHaveAttribute('href', '/write/edit')
+    const backups = screen.getByRole('region', { name: 'Unsaved work on this device' })
+    expect(backups).toHaveTextContent('UntitledLast changed 2026-12-27 22:05')
+    expect(within(backups).getByRole('link', { name: 'Keep writing' })).toBeInTheDocument()
+    expect(within(backups).getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+    const [, draft, published, unpublished] = rows()
+    expect(draft).toHaveTextContent('DraftLast saved 2026-12-27 21:30')
+    expect(published).toHaveTextContent('PublishedUnpublished changesPublished 2026-12-20')
+    expect(unpublished).toHaveTextContent('UnpublishedHidden from readers')
+    expect(within(draft!).getByRole('link', { name: 'Keep writing' })).toBeInTheDocument()
+    expect(within(published!).getByRole('link', { name: 'Edit' })).toBeInTheDocument()
+    // Only what the author wrote may still be Chinese.
+    const chrome = container.cloneNode(true) as HTMLElement
+    chrome.querySelectorAll('[lang="zh-CN"]').forEach((node) => node.remove())
+    expect(chrome.textContent).not.toMatch(/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/)
+  })
+
+  it('作者写的内容不翻译 / 没有标题：Untitled 是界面的字，写过的标题标 zh-CN', async () => {
+    const data = {
+      summary: '',
+      slug: '',
+      bodyMarkdown: '',
+      baseVersion: 1,
+      changedAt: '2026-12-27T14:05:00.000Z',
+    }
+    writeBackup(post(3).id, { ...data, title: '路上写的' })
+    writeBackup(post(4).id, { ...data, title: ' ', changedAt: '2026-12-27T13:00:00.000Z' })
+    list.mockResolvedValue(found([post(1), post(2, { title: ' ' })]))
+
+    await showEnglish()
+
+    expect(screen.getByText('示例 1')).toHaveAttribute('lang', 'zh-CN')
+    expect(screen.getByText('路上写的')).toHaveAttribute('lang', 'zh-CN')
+    const untitled = screen.getAllByText('Untitled')
+    expect(untitled).toHaveLength(2)
+    for (const node of untitled) expect(node.closest('[lang="zh-CN"]')).toBeNull()
+  })
+
+  it('写作页面的英文界面 / 空状态与读取失败：没有文章', async () => {
+    list.mockResolvedValue(found([]))
+
+    await showEnglish()
+
+    expect(screen.getByText('No posts yet')).toBeInTheDocument()
+  })
+
+  it('写作页面的英文界面 / 空状态与读取失败：读不到列表', async () => {
+    list.mockResolvedValue(failed({ kind: 'network' }))
+
+    await showEnglish()
+
+    expect(screen.getByText('The post list can’t be loaded')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('写作页面的英文界面 / 空状态与读取失败：正在读取', () => {
+    vi.useFakeTimers()
+    list.mockReturnValue(new Promise(() => {}))
+    renderIn('en', <PostTable authUrl="https://curryxu.com" />)
+
+    act(() => {
+      vi.advanceTimersByTime(1001)
+    })
+
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['login_required', 'Sign-in required'],
+    ['not_author', 'This account can’t write posts'],
+  ] as const)('写作页面的英文界面 / 没有权限：%s', async (kind, text) => {
+    list.mockResolvedValue(failed({ kind }))
+
+    await showEnglish()
+
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.queryByRole('list')).toBeNull()
+  })
+
+  it('切换语言不影响稿子 / 列表换语言只换字，不重新读取', async () => {
+    list.mockResolvedValue(found([post(1)]))
+    const view = await showEnglish()
+    const [row] = rows()
+
+    view.switchTo('zh')
+
+    expect(rows()[0]).toBe(row)
+    expect(row).toHaveTextContent('草稿上次保存 2026-12-27 21:30')
+    expect(list).toHaveBeenCalledTimes(1)
   })
 })

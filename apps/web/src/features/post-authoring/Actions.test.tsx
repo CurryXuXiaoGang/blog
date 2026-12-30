@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPost } from '@/lib/api-client'
 import Actions from './Actions'
+import { renderIn } from './testLang'
 import { useHeading } from './useHeading'
 import { BLANK, type SaveController, type SaveState } from './saveController'
 
@@ -328,8 +329,12 @@ describe('保存状态与错误提示', () => {
     const state = failing('publish', {
       kind: 'validation',
       errors: [
-        { field: 'summary', code: 'required', message: '请填写摘要' },
-        { field: 'slug', code: 'invalid_format', message: '格式不对' },
+        { field: 'summary', code: 'required', message: '发布前必须填写' },
+        {
+          field: 'slug',
+          code: 'invalid_format',
+          message: '只能用小写字母、数字和连字符，最多 100 个字符',
+        },
       ],
     })
     const { update } = show(state)
@@ -337,13 +342,13 @@ describe('保存状态与错误提示', () => {
       '发布失败：有内容不符合要求，改好后再点“发布”。',
     )
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      '摘要：请填写摘要',
-      '地址：格式不对',
+      '摘要：发布前必须填写',
+      '地址：只能用小写字母、数字和连字符，最多 100 个字符',
     ])
 
     update({ ...state, fields: { ...FIELDS, summary: '写了' } })
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      '地址：格式不对',
+      '地址：只能用小写字母、数字和连字符，最多 100 个字符',
     ])
     update({ ...state, fields: { ...FIELDS, summary: '写了', slug: 'ok' } })
     expect(screen.queryByRole('alert')).toBeNull()
@@ -604,5 +609,149 @@ describe('保存冲突后焦点不丢', () => {
     view.rerender(<WithTitle state={conflicted} />)
 
     expect(screen.getByRole('textbox', { name: '正文' })).toHaveFocus()
+  })
+})
+
+describe('写作页面的英文界面', () => {
+  function inEnglish(state: SaveState, backupFailed = false) {
+    renderIn(
+      'en',
+      <Actions
+        controller={controller}
+        state={state}
+        blocked={false}
+        backupFailed={backupFailed}
+        onDeleted={onDeleted}
+        heading={{ focus() {}, rescue() {} }}
+        authUrl="https://curryxu.com"
+      />,
+    )
+  }
+
+  it.each([
+    [DRAFT, ['Publish', 'Save draft', 'Delete draft']],
+    [PUBLISHED, ['Update', 'Save changes', 'Discard changes', 'Unpublish']],
+    [OFFLINE, ['Publish', 'Save changes', 'Discard changes']],
+  ])('写作页面的英文界面 / 按状态的按钮 %#', (from, labels) => {
+    inEnglish(saved(from))
+
+    for (const label of labels) expect(button(label)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('写作页面的英文界面 / 提示、没有修改与本机备份', () => {
+    inEnglish(saved(PUBLISHED), true)
+
+    expect(
+      screen.getByText('Autosave and “Save changes” don’t change what readers see'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('No changes to update')).toBeInTheDocument()
+    expect(screen.getByText('Can’t back up on this device')).toBeInTheDocument()
+  })
+
+  it('写作页面的英文界面 / 空白时点保存与发布', () => {
+    inEnglish(saved(null))
+    expect(
+      screen.getByText('Saves automatically a few seconds after you stop typing'),
+    ).toBeInTheDocument()
+
+    click('Save draft')
+    expect(screen.getByRole('alert')).toHaveTextContent('Write something before saving')
+    click('Publish')
+    expect(screen.getByRole('alert')).toHaveTextContent('Write something before publishing')
+  })
+
+  it.each([
+    ['published', 'Published. Readers can see it now.'],
+    ['updated', 'Updated. Readers now see the new version.'],
+  ] as const)('写作页面的英文界面 / %s 之后', (shown, text) => {
+    inEnglish({ ...saved(PUBLISHED), shown, refreshed: true })
+
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View post' })).toBeInTheDocument()
+    expect(
+      screen.getByText('This post was changed elsewhere. Check it, then try again.'),
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    ['publish', DRAFT, 'Couldn’t publish: ', 'Publish'],
+    ['publish', PUBLISHED, 'Couldn’t update: ', 'Update'],
+    ['unpublish', PUBLISHED, 'Couldn’t unpublish: ', 'Unpublish'],
+    ['discard', CHANGED, 'Couldn’t discard the changes: ', 'Discard changes'],
+    ['remove', DRAFT, 'Couldn’t delete the draft: ', 'Delete draft'],
+  ] as const)('写作页面的英文界面 / %s 失败 %#', (kind, from, start, label) => {
+    inEnglish({
+      ...saved(from),
+      action: { kind, failure: { kind: 'network' }, unsure: false, fields: FIELDS },
+    })
+
+    expect(screen.getByRole('alert').textContent).toBe(
+      `${start}You’re offline. Your text is still here; select “${label}” once you’re back online.`,
+    )
+  })
+
+  it.each([
+    ['remove', 'Couldn’t confirm it was deleted. Please try again.'],
+    ['publish', 'Couldn’t confirm it worked. Please try again.'],
+  ] as const)('写作页面的英文界面 / %s 没确认', (kind, text) => {
+    inEnglish({
+      ...saved(DRAFT),
+      action: { kind, failure: { kind: 'network' }, unsure: true, fields: FIELDS },
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(text)
+  })
+})
+
+describe('切换语言不影响稿子：确认框', () => {
+  const element = (state: SaveState) => (
+    <Actions
+      controller={controller}
+      state={state}
+      blocked={false}
+      backupFailed={false}
+      onDeleted={onDeleted}
+      heading={{ focus() {}, rescue() {} }}
+      authUrl="https://curryxu.com"
+    />
+  )
+
+  it('切换语言不影响稿子 / 确认框开着时账号答复到达：框仍开着，发布打开时的那份内容', async () => {
+    const opened = saved(DRAFT)
+    const view = renderIn('zh', element(opened))
+    click('发布')
+    const box = dialog()
+    // The post has moved on behind the dialog.
+    view.rerender(element({ ...opened, fields: { ...FIELDS, slug: 'later' } }))
+
+    view.switchTo('en')
+
+    expect(dialog()).toBe(box)
+    expect(box).toHaveAccessibleName('Publish this post?')
+    expect(box).toHaveTextContent('/posts/my-post/')
+    expect(perform).not.toHaveBeenCalled()
+    await answer('Publish')
+    expect(perform.mock.calls).toEqual([['publish', opened]])
+  })
+
+  it('作者写的内容不翻译 / 确认框里的标题原样显示并标 zh-CN', () => {
+    const state = saved(DRAFT)
+    const view = renderIn('zh', element({ ...state, fields: { ...FIELDS, title: ' {slug}$& ' } }))
+    click('删除草稿')
+
+    view.switchTo('en')
+
+    expect(dialog()).toHaveTextContent('“{slug}$&” can’t be recovered after it’s deleted.')
+    expect(within(dialog()).getByText('{slug}$&')).toHaveAttribute('lang', 'zh-CN')
+  })
+
+  it('作者写的内容不翻译 / 没有标题：确认框里的 Untitled 不标 zh-CN', () => {
+    const state = saved(DRAFT)
+    renderIn('en', element({ ...state, fields: { ...FIELDS, title: ' ' } }))
+    click('Delete draft')
+
+    expect(dialog()).toHaveTextContent('“Untitled” can’t be recovered')
+    expect(dialog().querySelector('[lang]')).toBeNull()
   })
 })

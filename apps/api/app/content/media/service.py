@@ -79,7 +79,7 @@ def size_text(size: int) -> str:
 def _storage_full(total_bytes: int) -> ConflictError:
     return ConflictError(
         f"图片已用 {size_text(total_bytes)}（上限 2 GB）。删掉不用的图片，30 天后腾出空间",
-        extra={"code": "storage_full"},
+        extra={"code": "storage_full", "params": {"usedBytes": total_bytes}},
     )
 
 
@@ -185,6 +185,7 @@ class MediaService:
             raise TooManyRequestsError(
                 f"今天已传满 {DAILY_LIMIT} 张，明天 00:00 后恢复",
                 seconds_to_next_day(now),
+                extra={"code": "daily_limit", "params": {"limit": DAILY_LIMIT}},
             )
         image = await asyncio.to_thread(clean_image, data)
         size = len(image.data)

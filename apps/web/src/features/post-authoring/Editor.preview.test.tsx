@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminPost } from '@/lib/api-client'
 import Editor from './Editor'
+import { renderIn } from './testLang'
 
 const POST: AdminPost = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -56,6 +57,41 @@ beforeEach(() => {
 })
 
 afterEach(() => vi.useRealTimers())
+
+// Before the case whose script arrives: an arrived module stays cached, and could not fail again.
+describe('预览用作者的界面语言', () => {
+  const shown = (text: string) => expect(screen.getByText(text)).toBeInTheDocument()
+  const button = (name: string) => screen.getByRole('button', { name })
+
+  it('预览用作者的界面语言 / 脚本迟到与加载失败：提示、重试与返回按钮跟着语言', async () => {
+    const { switchTo } = renderIn('en', <Editor authUrl="https://curryxu.com" />)
+    await pass(0)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Preview' })[0]!)
+    await pass(1001)
+    shown('Loading…')
+    expect(button('Back to editing')).toBeInTheDocument()
+    switchTo('zh')
+    shown('正在读取')
+    expect(button('返回编辑')).toBeInTheDocument()
+
+    switchTo('en')
+    script.fail(new Error('offline'))
+    await settle()
+    shown('Couldn’t load the preview')
+    expect(button('Try again')).toBeInTheDocument()
+    switchTo('zh')
+    shown('预览加载失败')
+    expect(button('重试')).toBeInTheDocument()
+
+    switchTo('en')
+    fireEvent.click(button('Try again'))
+    await settle()
+    script.fail(new Error('offline'))
+    await settle()
+    fireEvent.click(button('Back to editing'))
+    expect(screen.getByRole('textbox', { name: 'Body (Markdown)' })).toHaveValue('写好的')
+  })
+})
 
 describe('预览', () => {
   it('渲染脚本加载失败 / 超过 1 秒才显示「正在读取」；失败后可重试，输入内容不变', async () => {

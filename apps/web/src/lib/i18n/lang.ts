@@ -52,12 +52,5 @@ export function pickLang(cookie: string | undefined, acceptLanguage: string | nu
 
 export const htmlLang = (lang: Lang) => (lang === 'zh' ? 'zh-CN' : 'en')
 
-/**
- * The writing pages are always Chinese (design D5). Their language buttons do nothing; the login
- * service's answer still rewrites or deletes the record there (design D9).
- */
-export const isWritePath = (pathname: string) =>
-  pathname === '/write' || pathname.startsWith('/write/')
-
-/** Request header by which the proxy tells the layout that this is a writing page (design D14). */
-export const FIXED_HEADER = 'x-ui-fixed'
+/** The language of what the author wrote, on the writing pages; posts carry none yet. */
+export const CONTENT_LANG = 'zh-CN'

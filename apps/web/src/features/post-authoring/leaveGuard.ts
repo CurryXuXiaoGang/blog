@@ -1,7 +1,5 @@
 /** Asks before the author leaves something unsaved behind (design D7). */
 
-const QUESTION = '有还没保存的内容，确定离开？'
-
 /** Whether following the link takes this tab away from the page. */
 function leaves(event: MouseEvent, link: HTMLAnchorElement): boolean {
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
@@ -13,15 +11,18 @@ function leaves(event: MouseEvent, link: HTMLAnchorElement): boolean {
   return !(samePage && link.hash)
 }
 
-/** Returns what takes the guard away again. */
-export function installLeaveGuard(isDirty: () => boolean): () => void {
+/**
+ * Returns what takes the guard away again. The question is asked for at the click, so that a change
+ * of language needs no new guard.
+ */
+export function installLeaveGuard(isDirty: () => boolean, question: () => string): () => void {
   /** The author has just agreed to leave, so the browser need not ask as well. */
   let agreed = false
 
   function click(event: MouseEvent) {
     const link = event.target instanceof Element ? event.target.closest('a') : null
     if (!link || !leaves(event, link) || !isDirty()) return
-    agreed = window.confirm(QUESTION)
+    agreed = window.confirm(question())
     if (!agreed) event.preventDefault()
   }
 

@@ -79,6 +79,53 @@ describe('ESLint rules', () => {
     expect(ruleIds).toContain('jsx-a11y/alt-text')
   })
 
+  describe('写作页面的英文界面：源码里不许写死中文', () => {
+    const chineseReports = async (code: string, file: string) => {
+      const results = await eslint.lintText(code, { filePath: resolve(WEB_ROOT, file) })
+      return results
+        .flatMap((r) => r.messages)
+        .filter((m) => m.ruleId === 'no-restricted-syntax')
+        .map((m) => m.line)
+    }
+
+    it.each([
+      ['字符串', "export const a = '保存'\n"],
+      ['模板', 'export const a = (n: number) => `${n} 张`\n'],
+      ['JSX 文字', 'export function A() {\n  return <p>保存</p>\n}\n'],
+      ['JSX 属性', 'export function A() {\n  return <p title="保存">x</p>\n}\n'],
+      ['全角标点', "export const a = 'a，b'\n"],
+      ['中文标点', "export const a = 'a。'\n"],
+      ['转义写法', 'export const a = `\\u4fdd`\n'],
+    ])('%s 报一次', async (_name, code) => {
+      expect(await chineseReports(code, 'src/components/Chinese.tsx')).toHaveLength(1)
+    })
+
+    it('src/lib 下的其他文件同样报错', async () => {
+      expect(await chineseReports("export const a = '保存'\n", 'src/lib/other.ts')).toHaveLength(1)
+    })
+
+    it('注释里的中文不报', async () => {
+      const code = [
+        '// 注释，。',
+        '/* 注释 */',
+        'export function A() {',
+        '  return <p>{/* 注释 */}x</p>',
+        '}',
+        '',
+      ].join('\n')
+      expect(await chineseReports(code, 'src/components/Comment.tsx')).toEqual([])
+    })
+
+    it.each([
+      'src/lib/i18n/messages.ts',
+      'src/features/post-authoring/messages.ts',
+      'src/components/Some.test.ts',
+      'src/components/Some.test.tsx',
+    ])('%s 不报', async (file) => {
+      expect(await chineseReports("export const a = '保存'\n", file)).toEqual([])
+    })
+  })
+
   it('排除：src/lib/api-client 下的文件被忽略', async () => {
     const ignored = await eslint.isPathIgnored(resolve(WEB_ROOT, 'src/lib/api-client/index.ts'))
     expect(ignored).toBe(true)

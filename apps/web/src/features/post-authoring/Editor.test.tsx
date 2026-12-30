@@ -6,6 +6,8 @@ import { backupsOf, writeBackup as store, type Backup } from './backup'
 import Editor from './Editor'
 // Compiled with this file, not during the first test that opens the preview: it is large.
 import './Preview'
+import { renderIn } from './testLang'
+import type { Lang } from '@/lib/i18n/lang'
 
 /** A copy as another page keeps it. */
 const writeBackup = (id: string, data: Backup, copy = 'other') => store({ id, copy, data })
@@ -430,8 +432,12 @@ describe('发布、下线与放弃', () => {
       failed({
         kind: 'validation',
         errors: [
-          { field: 'summary', code: 'required', message: '请填写摘要' },
-          { field: 'slug', code: 'invalid_format', message: '格式不对' },
+          { field: 'summary', code: 'required', message: '发布前必须填写' },
+          {
+            field: 'slug',
+            code: 'invalid_format',
+            message: '只能用小写字母、数字和连字符，最多 100 个字符',
+          },
         ],
       }),
     )
@@ -439,7 +445,7 @@ describe('发布、下线与放弃', () => {
     await agree('发布')
 
     expect(field('摘要')).toHaveAttribute('aria-invalid', 'true')
-    expect(field('摘要')).toHaveAccessibleDescription('请填写摘要')
+    expect(field('摘要')).toHaveAccessibleDescription('发布前必须填写')
     expect(field('地址')).toHaveAttribute('aria-invalid', 'true')
     type('摘要', '写了')
     expect(field('摘要')).not.toHaveAttribute('aria-invalid')
@@ -1708,5 +1714,309 @@ describe('按钮消失后焦点在标题上', () => {
     press('编辑')
 
     expect(screen.getByRole('button', { name: '编辑' })).toHaveFocus()
+  })
+})
+
+async function openIn(lang: Lang, id: string | null = ID) {
+  window.history.replaceState(null, '', id ? `/write/edit?id=${id}` : '/write/edit')
+  const view = renderIn(lang, <Editor authUrl="https://curryxu.com" />)
+  await pass(0)
+  return view
+}
+
+describe('切换语言不影响稿子', () => {
+  it('切换语言不影响稿子 / 写到一半切换：同一个正文框，内容、选区、焦点不变，不重新读取', async () => {
+    api.get.mockResolvedValue(found(post()))
+    const { switchTo } = await openIn('zh')
+    const body = field('正文（Markdown）')
+    act(() => body.focus())
+    keystroke(body, '一二三四五六', 6)
+    body.setSelectionRange(1, 4)
+
+    switchTo('en')
+
+    expect(field('Body (Markdown)')).toBe(body)
+    expect(body).toHaveValue('一二三四五六')
+    expect([body.selectionStart, body.selectionEnd]).toEqual([1, 4])
+    expect(body).toHaveFocus()
+    expect(api.get).toHaveBeenCalledTimes(1)
+  })
+
+  it('切换语言不影响稿子 / 自动保存时机不变：停打 1 秒后换语言，第 3 秒恰好保存 1 次', async () => {
+    api.get.mockResolvedValue(found(post()))
+    const { switchTo } = await openIn('zh')
+    type('标题', '改过')
+    await pass(1000)
+
+    switchTo('en')
+
+    await pass(1999)
+    expect(api.save).not.toHaveBeenCalled()
+    await pass(1)
+    await pass(5000)
+    expect(api.save.mock.calls).toEqual([[ID, 1, expect.objectContaining({ title: '改过' })]])
+  })
+
+  it('切换语言不影响稿子 / 冲突与恢复提示：冲突面板换语言后只读正文框还是原来那个', async () => {
+    api.get
+      .mockResolvedValueOnce(found(post()))
+      .mockResolvedValue(found(post({ bodyMarkdown: '别处写的', version: 2 })))
+    api.save.mockResolvedValueOnce(failed({ kind: 'conflict' } as AdminFailure))
+    const { switchTo } = await openIn('zh')
+    type('正文（Markdown）', '本机写的')
+    await pass(3000)
+    const theirs = screen.getByRole('textbox', { name: '正文 别处版本' })
+    const mine = screen.getByRole('textbox', { name: '正文 本机内容' })
+
+    switchTo('en')
+
+    expect(screen.getByRole('textbox', { name: 'Body Other version' })).toBe(theirs)
+    expect(screen.getByRole('textbox', { name: 'Body Mine' })).toBe(mine)
+    click('Overwrite with mine')
+    await pass(0)
+    expect(api.save).toHaveBeenLastCalledWith(
+      ID,
+      2,
+      expect.objectContaining({ bodyMarkdown: '本机写的' }),
+    )
+  })
+
+  it('切换语言不影响稿子 / 冲突与恢复提示：恢复提示换语言后，恢复仍是那一份', async () => {
+    writeBackup(ID, backup())
+    api.get.mockResolvedValue(found(post()))
+    const { switchTo } = await openIn('zh')
+
+    switchTo('en')
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'There’s unsaved work on this device, last changed 2026-12-27 22:05. ' +
+        'Restore it to keep writing. If you discard it, it can’t be recovered.',
+    )
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument()
+    click('Restore')
+    expect(field('Title')).toHaveValue('没保存的标题')
+  })
+})
+
+describe('切换语言不影响稿子：换语言后的冲突选择', () => {
+  it('切换语言不影响稿子 / 冲突与恢复提示：换语言后“改用别处的版本”效果不变', async () => {
+    api.get
+      .mockResolvedValueOnce(found(post()))
+      .mockResolvedValue(found(post({ title: '甲', version: 2 })))
+    api.save.mockResolvedValueOnce(failed({ kind: 'conflict' } as AdminFailure))
+    const { switchTo } = await openIn('zh')
+    type('标题', '乙')
+    await pass(3000)
+    expect(readBackup(ID)).toMatchObject({ title: '乙' })
+
+    switchTo('en')
+    click('Use the other version')
+    await pass(60_000)
+
+    expect(field('Title')).toHaveValue('甲')
+    expect(screen.queryByRole('button', { name: 'Use the other version' })).toBeNull()
+    expect(localStorage.length).toBe(0)
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('切换语言不影响稿子：确认框与离开提醒', () => {
+  it('写作页面的英文界面 / 离开未保存的页面：问的句子是当前语言的，保存照常', async () => {
+    api.get.mockResolvedValue(found(post()))
+    const ask = vi.fn(() => false)
+    vi.stubGlobal('confirm', ask)
+    const { switchTo } = await openIn('zh')
+    type('标题', '改过')
+    await pass(1000)
+
+    switchTo('en')
+    const link = document.body.appendChild(document.createElement('a'))
+    link.href = '/'
+    fireEvent.click(link)
+    link.remove()
+
+    expect(ask.mock.calls).toEqual([['You have unsaved work. Leave this page?']])
+    await pass(2000)
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('切换语言不影响稿子 / 确认框开着时账号答复到达：丢弃框仍开着，丢的是那一份', async () => {
+    writeBackup(ID, backup({ title: '没保存的 {time}' }))
+    api.get.mockResolvedValue(found(post()))
+    const { switchTo } = await openIn('zh')
+    click('丢弃')
+    const box = screen.getByRole('dialog')
+
+    switchTo('en')
+
+    expect(screen.getByRole('dialog')).toBe(box)
+    expect(box).toHaveAccessibleName('Discard unsaved work?')
+    expect(box).toHaveTextContent('“没保存的 {time}” can’t be recovered after it’s discarded.')
+    expect(within(box).getByText('没保存的 {time}')).toHaveAttribute('lang', 'zh-CN')
+    expect(readBackup(ID)).not.toBeNull()
+    fireEvent.click(within(box).getByRole('button', { name: 'Discard' }))
+    await pass(0)
+    expect(readBackup(ID)).toBeNull()
+  })
+})
+
+describe('写作页面的英文界面', () => {
+  it('写作页面的英文界面 / 列表与编辑页：标题、输入框、提示与按钮', async () => {
+    api.get.mockResolvedValue(
+      found(post({ status: 'published', publicSlug: 'my-post', hasUnpublishedChanges: true })),
+    )
+    await openIn('en')
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Edit published post')
+    for (const name of ['Title', 'Summary', 'Address', 'Body (Markdown)']) {
+      expect(field(name)).toHaveAttribute('lang', 'zh-CN')
+    }
+    for (const name of [
+      'Edit',
+      'Preview',
+      'Save changes',
+      'Update',
+      'Discard changes',
+      'Unpublish',
+    ]) {
+      expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0)
+    }
+    expect(field('Address')).toHaveAccessibleDescription(
+      'blog.curryxu.com/posts/my-post/ · lowercase letters, numbers and hyphens only',
+    )
+    expect(
+      screen.getByText(
+        'Readers still see the old version. Select “Update” to replace it with what’s here.',
+      ),
+    ).toBeInTheDocument()
+    type('Address', 'new-one')
+    expect(field('Address')).toHaveAccessibleDescription(
+      'The current address is /posts/my-post/. “Update” switches to the new one, and the old one redirects to it.',
+    )
+  })
+
+  it('写作页面的英文界面 / 没填地址时的示例地址', async () => {
+    await openIn('en', null)
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Edit post')
+    expect(field('Address')).toHaveAccessibleDescription(
+      'blog.curryxu.com/posts/your-address/ · lowercase letters, numbers and hyphens only',
+    )
+  })
+
+  it('写作页面的英文界面 / 超长的说明随语言换', async () => {
+    api.get.mockResolvedValue(found(post()))
+    const { switchTo } = await openIn('zh')
+    type('标题', '长'.repeat(121))
+    expect(field('标题')).toHaveAccessibleDescription('现在有 121 个字符，最多 120 个')
+
+    switchTo('en')
+
+    expect(field('Title')).toHaveAccessibleDescription('121 characters; the limit is 120')
+  })
+
+  it('写作页面的英文界面 / 正文超长：英文上限写 100,000，实际字数与中文不加分隔', async () => {
+    api.get.mockResolvedValue(found(post()))
+    const { switchTo } = await openIn('en')
+    type('Body (Markdown)', 'a'.repeat(100_001))
+
+    expect(field('Body (Markdown)')).toHaveAccessibleDescription(
+      '100001 characters; the limit is 100,000',
+    )
+    switchTo('zh')
+    expect(field('正文（Markdown）')).toHaveAccessibleDescription(
+      '现在有 100001 个字符，最多 100000 个',
+    )
+  })
+
+  it.each([
+    [{ kind: 'not_found' } as const, 'Post not found', 'Back to posts', 'link'],
+    [{ kind: 'network' } as const, 'This post can’t be loaded', 'Try again', 'button'],
+  ])('写作页面的英文界面 / 读不到文章：%o', async (failure, text, name, role) => {
+    api.get.mockResolvedValue(failed(failure))
+
+    await openIn('en')
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Edit post')
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.getByRole(role, { name })).toBeInTheDocument()
+  })
+
+  it('写作页面的英文界面 / 正在读取', async () => {
+    api.get.mockReturnValue(new Promise(() => {}))
+    await openIn('en')
+    await pass(1001)
+
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+  })
+
+  it('写作页面的英文界面 / 另存空白内容时的提示', async () => {
+    writeBackup(ID, backup({ title: '', summary: '', slug: '', bodyMarkdown: '' }))
+    await openIn('en')
+    click('Save as a new draft')
+
+    expect(screen.getByText('Write something before saving')).toBeInTheDocument()
+  })
+})
+
+describe('服务器原因用界面语言', () => {
+  it('服务器原因用界面语言 / 显示后再切换：字段下与按钮旁一起换，没有新请求', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(
+      failed({
+        kind: 'validation',
+        errors: [{ field: 'slug', code: 'slug_taken', message: '这个地址已被使用' }],
+      }),
+    )
+    const { switchTo } = await openIn('zh')
+    type('地址', 'taken')
+    await pass(3000)
+    expect(screen.getByText('地址：这个地址已被使用')).toBeInTheDocument()
+    expect(field('地址')).toHaveAccessibleDescription(/这个地址已被使用/)
+    const requests = [api.get.mock.calls.length, api.save.mock.calls.length]
+
+    switchTo('en')
+
+    expect(screen.getByText('Address: This address is already taken')).toBeInTheDocument()
+    expect(field('Address')).toHaveAccessibleDescription(/^This address is already taken /)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Couldn’t save: Some fields need fixing. It will save again once you fix them.',
+    )
+    expect([api.get.mock.calls.length, api.save.mock.calls.length]).toEqual(requests)
+  })
+})
+
+describe('预览用作者的界面语言', () => {
+  const BODY = '## 一\n\n## 二\n\n## 三\n\n```bash\nexit 0\n```'
+
+  it('预览用作者的界面语言 / 英文预览与预览中切换；作者写的内容不翻译 / 英文界面编辑中文文章', async () => {
+    api.get.mockResolvedValue(found(post({ bodyMarkdown: BODY })))
+    const { switchTo } = await openIn('en')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Preview' })[0]!)
+    await vi.dynamicImportSettled()
+    await pass(0)
+
+    const body = document.querySelector<HTMLElement>('[data-post-body]')!
+    const title = screen.getByRole('heading', { level: 1, name: '示例' })
+    const section = within(body).getByRole('heading', { name: '一' })
+    const code = body.querySelector('code')!
+    expect(screen.getByRole('navigation', { name: 'Contents' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to editing' })).toBeInTheDocument()
+    expect(screen.getByText(/^This is a preview only you can see\./)).toBeInTheDocument()
+    expect([title.lang, body.lang, code.lang]).toEqual(['zh-CN', 'zh-CN', 'zh-CN'])
+
+    switchTo('zh')
+
+    expect(screen.getByRole('navigation', { name: '目录' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回编辑' })).toBeInTheDocument()
+    expect(screen.getByText(/^这是预览，只有你看得到。/)).toBeInTheDocument()
+    expect(document.querySelector('[data-post-body]')).toBe(body)
+    expect(within(body).getByRole('heading', { name: '一' })).toBe(section)
+    expect(body.querySelector('code')).toBe(code)
+    expect(code).toHaveTextContent('exit 0')
+    expect(api.get).toHaveBeenCalledTimes(1)
+    expect(api.save).not.toHaveBeenCalled()
   })
 })

@@ -9,6 +9,7 @@ import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
+import { CONTENT_LANG } from '@/lib/i18n/lang'
 import CodeBlock from './CodeBlock'
 import { FootnoteBackref, FootnoteHeading, TableScroll, TaskCheckbox } from './MarkdownLabels'
 
@@ -30,9 +31,10 @@ const schema = {
   attributes: { ...defaultSchema.attributes, source: [] },
 }
 
-// Articles do not record their language; all are Chinese for now (design D6).
-const CONTENT_LANG = 'zh-CN'
+// 下面两个是占位词，渲染时按读者语言替换掉
+// eslint-disable-next-line no-restricted-syntax
 const FOOTNOTES = '脚注'
+// eslint-disable-next-line no-restricted-syntax -- 占位词，读者看到的是按语言替换后的字
 const BACK_TO = '返回引用 '
 const GENERATED_BACK_LABEL = new RegExp(`^${BACK_TO}(\\d+(?:-\\d+)?)$`)
 

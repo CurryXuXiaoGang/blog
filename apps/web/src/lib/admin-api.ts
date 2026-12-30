@@ -41,8 +41,8 @@ export type AdminFailure =
         | 'not_draft'
         | 'timeout'
     }
-  /** An upload or restore refused for a reason the API words for the author. */
-  | { kind: 'refused'; message: string; stops?: boolean }
+  /** An upload or restore refused for a reason the author gets to see, as the API's code. */
+  | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
   | { kind: 'conflict'; version: number; savedAt: string; status: string }
   | { kind: 'validation'; errors: FieldError[] }
@@ -81,27 +81,30 @@ function classify(status: number, error: unknown): AdminFailure {
   return { kind: 'server', status }
 }
 
-/** Of an upload, the refusals whose own wording the author gets to see (design D25). */
+/** Of an upload, the refusals whose reason the author gets to see (design D25). */
 function classifyUpload(status: number, error: unknown): AdminFailure {
-  const { code, detail, errors } = (error ?? {}) as Partial<ProblemDetails>
-  const worded =
+  const { code, detail, errors, params } = (error ?? {}) as Partial<ProblemDetails>
+  // Known by the status alone, which a proxy in front of the API also answers with.
+  if (status === 413) return { kind: 'refused', code: 'too_large' }
+  // The daily number is used up: the ones after it would be refused the same way. An API from
+  // before `daily_limit` words it without a code.
+  if (status === 429 && (code || detail)) {
+    return { kind: 'refused', code: code ?? '', ...(params && { params }), stops: true }
+  }
+  const reason =
     status === 400 && code === 'validation_failed'
-      ? errors?.[0]?.message
-      : status === 409 || status === 413 || status === 429
-        ? detail
-        : status === 503 && code === 'storage_unavailable'
-          ? detail
-          : undefined
-  if (!worded) return classify(status, error)
-  // The daily number is used up: the ones after it would be refused the same way.
-  const stops = status === 429 ? { stops: true } : {}
-  return { kind: 'refused', message: worded, ...stops }
+      ? errors?.[0]?.code
+      : status === 409 || status === 410 || (status === 503 && code === 'storage_unavailable')
+        ? code
+        : undefined
+  if (!reason) return classify(status, error)
+  return { kind: 'refused', code: reason, ...(params && { params }) }
 }
 
-/** An image past restoring is said so in the API's own words. */
+/** An image past restoring is said so. */
 function classifyRestore(status: number, error: unknown): AdminFailure {
-  const { code, detail } = (error ?? {}) as Partial<ProblemDetails>
-  if (status === 410 && code === 'media_gone' && detail) return { kind: 'refused', message: detail }
+  const { code } = (error ?? {}) as Partial<ProblemDetails>
+  if (status === 410 && code === 'media_gone') return { kind: 'refused', code }
   return classify(status, error)
 }
 

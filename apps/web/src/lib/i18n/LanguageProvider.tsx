@@ -1,6 +1,5 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
 import {
   createContext,
   useCallback,
@@ -13,7 +12,6 @@ import {
 } from 'react'
 import {
   htmlLang,
-  isWritePath,
   LANG_COOKIE,
   parseRecord,
   pickLang,
@@ -26,8 +24,6 @@ import { translate, type MessageKey } from './messages'
 
 interface I18n {
   lang: Lang
-  /** A writing page: always Chinese, no language button. */
-  fixed: boolean
   t: (key: MessageKey, values?: Record<string, string | number>) => string
   setLang: (lang: Lang) => void
   /** Takes the login service's answer. Not to be called when there was none. */
@@ -46,7 +42,6 @@ interface I18n {
 
 const Context = createContext<I18n>({
   lang: 'zh',
-  fixed: false,
   t: (key, values) => translate('zh', key, values),
   setLang: () => {},
   follow: () => {},
@@ -86,9 +81,7 @@ export function LanguageProvider({
   initialLang: Lang
   children: React.ReactNode
 }) {
-  const [preference, setPreference] = useState(initialLang)
-  const fixed = isWritePath(usePathname())
-  const lang = fixed ? 'zh' : preference
+  const [lang, setLang] = useState(initialLang)
   // Since the page was loaded or restored: the last click, and whether the answer was signed in.
   const visit = useRef<{ clicked: Lang | null; signedIn: boolean }>({
     clicked: null,
@@ -122,14 +115,14 @@ export function LanguageProvider({
         // With neither, what is shown is the server's choice or a click that could not be kept.
         if (record || fromAccount.current) {
           if (record) forget()
-          setPreference(pickLang(undefined, navigator.languages?.[0] ?? null))
+          setLang(pickLang(undefined, navigator.languages?.[0] ?? null))
         }
         fromAccount.current = false
         return
       }
       fromAccount.current = next.mark !== ''
       if (next.lang !== record?.lang || next.mark !== record.mark) remember(next)
-      setPreference(next.lang)
+      setLang(next.lang)
     },
     [save],
   )
@@ -173,7 +166,7 @@ export function LanguageProvider({
       saves.current++
       visit.current = { clicked: null, signedIn: false }
       const found = look()
-      if (found) setPreference(found.lang)
+      if (found) setLang(found.lang)
     }
     window.addEventListener('pagehide', leave)
     window.addEventListener('pageshow', restore)
@@ -186,11 +179,9 @@ export function LanguageProvider({
   const value = useMemo<I18n>(
     () => ({
       lang,
-      fixed,
       t: (key, values) => translate(lang, key, values),
       setLang: (next) => {
-        if (fixed) return
-        setPreference(next)
+        setLang(next)
         visit.current.clicked = next
         fromAccount.current = false
         if (visit.current.signedIn) save(next)
@@ -200,7 +191,7 @@ export function LanguageProvider({
       subscribeSave,
       saved,
     }),
-    [lang, fixed, save, follow, subscribeSave, saved],
+    [lang, save, follow, subscribeSave, saved],
   )
 
   return <Context.Provider value={value}>{children}</Context.Provider>

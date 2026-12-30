@@ -173,7 +173,7 @@ describe('英文界面的文章页', () => {
     for (const el of interfaceText) expect(langOf(el), el.textContent!).toBe('en')
   })
 
-  it('写作页面固定中文 / 预览：偏好是英文时仍是中文', async () => {
+  it('预览用作者的界面语言 / 英文预览：控件跟界面语言，正文不变', async () => {
     const { usePathname } = await import('next/navigation')
     vi.mocked(usePathname).mockReturnValueOnce('/write/edit')
     const { content } = await renderMarkdown('```bash\nexit 0\n```\n\n- [x] 做了')
@@ -190,11 +190,16 @@ describe('英文界面的文章页', () => {
       </LanguageProvider>,
     )
 
-    expect(container.querySelector('header p')!.textContent).toBe('发布 2026-12-20 · 约 3 分钟读完')
-    expect(screen.getByRole('navigation', { name: '目录' })).toBeTruthy()
-    expect(container.querySelector('summary')!.textContent).toBe('目录')
-    expect(screen.getByRole('button', { name: '复制' }).lang).toBe('zh-CN')
-    expect(screen.getByRole('group', { name: '代码，bash' })).toBeTruthy()
-    expect(screen.getByRole('checkbox', { name: '已完成' })).toBeTruthy()
+    expect(container.querySelector('header p')!.textContent).toBe(
+      'Published 2026-12-20 · 3 min read',
+    )
+    expect(screen.getByRole('navigation', { name: 'Contents' })).toBeTruthy()
+    expect(container.querySelector('summary')!.textContent).toBe('Contents')
+    expect(screen.getByRole('button', { name: 'Copy' }).lang).toBe('en')
+    expect(screen.getByRole('group', { name: 'Code, bash' })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: 'Completed' })).toBeTruthy()
+    expect(
+      screen.getByRole('checkbox', { name: 'Completed' }).closest('li')!.textContent,
+    ).toContain('做了')
   })
 })

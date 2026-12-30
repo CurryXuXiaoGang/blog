@@ -1,14 +1,11 @@
+'use client'
+
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
-import {
-  deleteConfirm,
-  discardConfirm,
-  publishConfirm,
-  unpublishConfirm,
-  type ConfirmText,
-} from './confirmText'
+import { deleteConfirm, discardConfirm, publishConfirm, unpublishConfirm } from './confirmText'
 import Dock from './Dock'
+import type { WriteKey } from './messages'
 import {
   actionErrors,
   BLANK,
@@ -18,9 +15,10 @@ import {
   type SaveController,
   type SaveState,
 } from './saveController'
-import SaveStatus, { BLANK_SAVE, Notice, SaveFailure } from './SaveStatus'
+import SaveStatus, { Notice, SaveFailure } from './SaveStatus'
 import type { Heading } from './useHeading'
 import { useWide } from './useWide'
+import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
 type Props = {
@@ -42,8 +40,11 @@ type Props = {
 
 type Kind = ActionKind | 'remove'
 
-/** What was asked, and what the author saw then: the answer counts for that only. */
-type Question = { kind: Kind; text: ConfirmText; seen: SaveState }
+/**
+ * What was asked, and what the author saw then: the answer counts for that only. Worded from it on
+ * every render, so that an open dialog follows the language.
+ */
+type Question = { kind: Kind; seen: SaveState }
 
 const TONES = {
   publish: 'primary',
@@ -66,19 +67,26 @@ export default function Actions(props: Props) {
   /** The button that opened the dialog and gets the focus back when it closes. */
   const [held, setHeld] = useState<Kind | null>(null)
   const reasonId = useId()
+  const t = useWriteText()
   const conflictId = conflict ? `${reasonId}-conflict` : undefined
   /** Which of the two notices names the conflict: an earlier save may have failed otherwise. */
   const foundByAction = action?.failure.kind === 'conflict' && failure?.kind !== 'conflict'
   const wide = useWide()
 
   const status = post?.status ?? 'draft'
-  const saveLabel = status === 'draft' ? '保存草稿' : '保存修改'
-  const publishLabel = status === 'published' ? '更新' : '发布'
+  const saveLabel = t(status === 'draft' ? 'saveDraft' : 'saveChanges')
+  const publishLabel = t(status === 'published' ? 'update' : 'publish')
   const labels = {
     publish: publishLabel,
-    unpublish: '下线',
-    discard: '放弃修改',
-    remove: '删除草稿',
+    unpublish: t('unpublish'),
+    discard: t('discardChanges'),
+    remove: t('deleteDraft'),
+  }
+  const failed: Record<Kind, WriteKey> = {
+    publish: status === 'published' ? 'updateFailed' : 'publishFailed',
+    unpublish: 'unpublishFailed',
+    discard: 'discardFailed',
+    remove: 'deleteFailed',
   }
   const blank = !post && same(fields, BLANK)
   const unchanged = status !== 'draft' && !post?.hasUnpublishedChanges && !dirty
@@ -107,15 +115,16 @@ export default function Actions(props: Props) {
       setRefusedBlank('publish')
       return
     }
-    const texts = {
-      publish: () => publishConfirm(post, fields),
-      unpublish: unpublishConfirm,
-      discard: discardConfirm,
-      remove: () => deleteConfirm(fields.title),
-    }
-    // Kept as asked: the answer may change the post before the dialog is gone.
-    setQuestion({ kind, text: texts[kind](), seen: state })
+    // Kept as it is now: the answer may change the post before the dialog is gone.
+    setQuestion({ kind, seen: state })
     setOpen(true)
+  }
+
+  function wording({ kind, seen }: Question) {
+    if (kind === 'publish') return publishConfirm(seen.post, seen.fields, t)
+    if (kind === 'unpublish') return unpublishConfirm(t)
+    if (kind === 'discard') return discardConfirm(t)
+    return deleteConfirm(seen.fields.title, t)
   }
 
   async function agree({ kind, seen }: Question) {
@@ -162,6 +171,7 @@ export default function Actions(props: Props) {
       id={foundByAction || !failure ? conflictId : undefined}
       action={action}
       state={state}
+      what={failed[action.kind]}
       button={labels[action.kind]}
       authUrl={authUrl}
       onRetry={() => ask(action.kind)}
@@ -183,14 +193,16 @@ export default function Actions(props: Props) {
         />
       )}
       {(wide ? action?.kind !== 'remove' : action?.kind === 'publish') && notice}
-      {refreshed && <Notice>内容已在别处改过，请确认后再操作。</Notice>}
+      {refreshed && <Notice>{t('changedElsewhere')}</Notice>}
       {refusedBlank && blank && (refusedBlank === 'publish' || !dirty) && (
-        <Notice>{refusedBlank === 'save' ? BLANK_SAVE : '先写点内容再发布'}</Notice>
+        <Notice>
+          {t(refusedBlank === 'save' ? 'writeBeforeSaving' : 'writeBeforePublishing')}
+        </Notice>
       )}
     </>
   )
   const noBackup = backupFailed && (
-    <p className={`${styles.hint} ${styles.changed}`}>本机备份不可用</p>
+    <p className={`${styles.hint} ${styles.changed}`}>{t('noBackup')}</p>
   )
   // Always there, so that screen readers notice when it says something.
   const result = (
@@ -198,9 +210,7 @@ export default function Actions(props: Props) {
       {shown && post?.publicSlug && (
         <>
           <p className={`${styles.text} ${styles.live}`}>
-            {shown === 'published'
-              ? '已发布，读者现在能看到。'
-              : '已更新，读者现在看到的是新内容。'}
+            {t(shown === 'published' ? 'publishedNow' : 'updatedNow')}
           </p>
           <a
             className={styles.textLink}
@@ -208,7 +218,7 @@ export default function Actions(props: Props) {
             target="_blank"
             rel="noopener"
           >
-            查看文章
+            {t('viewPost')}
           </a>
         </>
       )}
@@ -235,17 +245,17 @@ export default function Actions(props: Props) {
   )
   const discardButton = status !== 'draft' && (
     <button className={styles.button} {...asking('discard', discardReasonId)}>
-      放弃修改
+      {t('discardChanges')}
     </button>
   )
   const unpublishButton = status === 'published' && (
     <button className={styles.button} {...asking('unpublish')}>
-      下线
+      {t('unpublish')}
     </button>
   )
   const removeButton = post?.status === 'draft' && (
     <button className={`${styles.button} ${styles.danger}`} {...asking('remove')}>
-      删除草稿
+      {t('deleteDraft')}
     </button>
   )
 
@@ -263,9 +273,7 @@ export default function Actions(props: Props) {
           {unchanged && <Reason id={reasonId} />}
           <div aria-live="polite">
             <p className={styles.hint}>
-              {status === 'published'
-                ? '自动保存和“保存修改”都不会让读者看到'
-                : '停止打字几秒后会自动保存'}
+              {t(status === 'published' ? 'autosaveHidden' : 'autosaves')}
             </p>
             {noBackup}
           </div>
@@ -302,7 +310,8 @@ export default function Actions(props: Props) {
       )}
       {question && (
         <ConfirmDialog
-          {...question.text}
+          {...wording(question)}
+          authored={question.kind === 'remove' ? question.seen.fields.title.trim() : undefined}
           open={open}
           busy={busy}
           tone={TONES[question.kind]}
@@ -314,30 +323,33 @@ export default function Actions(props: Props) {
   )
 }
 
-const Reason = ({ id }: { id: string }) => (
-  <p id={id} className={styles.hint}>
-    没有未更新的修改
-  </p>
-)
+function Reason({ id }: { id: string }) {
+  const t = useWriteText()
+  return (
+    <p id={id} className={styles.hint}>
+      {t('nothingToUpdate')}
+    </p>
+  )
+}
 
 type NoticeProps = {
   id: string | undefined
   action: ActionFailure
   state: SaveState
+  what: WriteKey
   button: string
   authUrl: string
   onRetry(): void
 }
 
 /** Why the action was not done, or that nobody knows whether it was. */
-function ActionNotice({ id, action, state, button, authUrl, onRetry }: NoticeProps) {
+function ActionNotice({ id, action, state, what, button, authUrl, onRetry }: NoticeProps) {
+  const t = useWriteText()
   const { failure, unsure } = action
   if (unsure) {
     return (
       <>
-        <Notice>
-          {action.kind === 'remove' ? '没确认删掉，请重试。' : '没确认成功，请重试。'}
-        </Notice>
+        <Notice>{t(action.kind === 'remove' ? 'unsureDeleted' : 'unsureDone')}</Notice>
         {isIdentityFailure(failure) && (
           <AuthNotice failure={failure} authUrl={authUrl} onRetry={onRetry} />
         )}
@@ -350,7 +362,7 @@ function ActionNotice({ id, action, state, button, authUrl, onRetry }: NoticePro
     <SaveFailure
       id={id}
       failure={failure.kind === 'validation' ? { ...failure, errors } : failure}
-      what={button}
+      what={what}
       button={button}
       authUrl={authUrl}
       onRetry={onRetry}

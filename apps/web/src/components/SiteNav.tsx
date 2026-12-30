@@ -41,10 +41,9 @@ export default function SiteNav() {
   )
 }
 
-/** Named after the other language, which it switches to. The writing pages have none. */
+/** Named after the other language, which it switches to. */
 function LanguageButton() {
-  const { lang, fixed, t, setLang } = useI18n()
-  if (fixed) return null
+  const { lang, t, setLang } = useI18n()
   const other = lang === 'zh' ? 'en' : 'zh'
 
   return (
@@ -53,6 +52,8 @@ function LanguageButton() {
       // Why tap-target: the rounded ends alone would cut into the 44×44 tap area.
       className={`${styles.language} tap-target`}
       lang={htmlLang(other)}
+      // Why: the box being typed in keeps the focus, the selection and an input method's text.
+      onMouseDown={(event) => event.preventDefault()}
       onClick={() => setLang(other)}
     >
       {t('otherLanguage')}

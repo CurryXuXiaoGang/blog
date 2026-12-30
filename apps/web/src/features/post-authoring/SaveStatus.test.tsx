@@ -2,7 +2,8 @@ import { act, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminPost } from '@/lib/api-client'
 import { BLANK, type SaveState } from './saveController'
-import SaveStatus from './SaveStatus'
+import SaveStatus, { SaveFailure } from './SaveStatus'
+import { renderIn } from './testLang'
 
 const POST: AdminPost = {
   ...BLANK,
@@ -66,5 +67,89 @@ describe('自动保存与手动保存', () => {
     act(() => vi.advanceTimersByTime(60_000))
 
     expect(status.textContent).toBe('✓ 已保存 2026-12-27 21:30')
+  })
+})
+
+describe('写作页面的英文界面', () => {
+  const state = (over: Partial<SaveState>): SaveState => ({
+    phase: 'saved',
+    dirty: false,
+    post: POST,
+    fields: BLANK,
+    baseVersion: 1,
+    unconfirmed: false,
+    deleting: false,
+    gone: false,
+    ...over,
+  })
+
+  it.each([
+    ['unsaved', POST, 'Not saved yet'],
+    ['saving', POST, 'Saving…'],
+    ['failed', POST, 'Couldn’t save'],
+    ['saved', POST, '✓ Saved 21:30'],
+    [
+      'saved',
+      { ...POST, status: 'published', hasUnpublishedChanges: true },
+      '✓ Changes saved 21:30',
+    ],
+  ] as const)('写作页面的英文界面 / 保存状态 %s %#', (phase, post, text) => {
+    vi.setSystemTime('2026-12-27T14:00:00Z')
+
+    renderIn('en', <SaveStatus state={state({ phase, post })} />)
+
+    expect(screen.getByRole('status').textContent).toBe(text)
+  })
+
+  it.each([
+    [
+      { kind: 'validation', errors: [] },
+      'Some fields need fixing. It will save again once you fix them.',
+    ],
+    [{ kind: 'too_large' }, 'This is too long to save. Shorten it, then select “Save draft”.'],
+    [
+      { kind: 'conflict' },
+      'It was changed elsewhere. Choose “Overwrite with mine” or “Use the other version”.',
+    ],
+    [{ kind: 'not_draft' }, 'It has been published, so it can’t be deleted, only unpublished.'],
+    [
+      { kind: 'id_in_use' },
+      'This post’s ID is already taken. Your text is still here; select “Save draft” again.',
+    ],
+    [
+      { kind: 'server', status: 500 },
+      'Something went wrong on the server. Your text is still here; select “Save draft” later.',
+    ],
+  ] as const)('写作页面的英文界面 / 保存失败的原因 %#', (failure, reason) => {
+    renderIn(
+      'en',
+      <SaveFailure
+        failure={failure as never}
+        button="Save draft"
+        authUrl="https://curryxu.com"
+        onRetry={() => {}}
+      />,
+    )
+
+    expect(screen.getByText(/./, { selector: 'p' }).textContent).toBe(`Couldn’t save: ${reason}`)
+  })
+
+  it('写作页面的英文界面 / 操作里有内容不符合要求', () => {
+    renderIn(
+      'en',
+      <SaveFailure
+        failure={{ kind: 'validation', errors: [] }}
+        what="publishFailed"
+        button="Publish"
+        authUrl="https://curryxu.com"
+        onRetry={() => {}}
+      />,
+    )
+
+    expect(
+      screen.getByText(
+        'Couldn’t publish: Some fields need fixing. Fix them, then select “Publish” again.',
+      ),
+    ).toBeInTheDocument()
   })
 })
