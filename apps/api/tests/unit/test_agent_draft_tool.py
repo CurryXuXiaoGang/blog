@@ -750,3 +750,86 @@ def test_投递工具_下一步_上传后的意外错误(aws: Aws, tmp_path: Pat
         "已上传，等处理结果。\n出错：ValueError。包已经传上去了"
         f"（包 {_key_sent(aws)}）。过几分钟重跑同一条命令看结果，不会多出一篇。\n"
     )
+
+
+@pytest.mark.parametrize("step", ["sts", "s3"])
+def test_投递工具_下一步_登录阶段的意外错误(aws: Aws, tmp_path: Path, step: str) -> None:
+    def session(profile: str) -> Any:
+        made = aws.session(profile)
+        real = made.client
+
+        def client(service: str, **kwargs: Any) -> Any:
+            if service == step:
+                raise ssl.SSLError("secret detail")
+            return real(service, **kwargs)
+
+        made.client = client
+        return made
+
+    code, out = run(aws, folder_of(tmp_path), session_factory=session)
+
+    assert code == 1
+    assert out == "出错：SSLError。没有上传任何内容。\n"
+    assert aws.objects() == []
+
+
+def test_投递工具_下一步_图片读不了(tmp_path: Path) -> None:
+    folder = folder_of(tmp_path)
+    (folder / "home-zh.png").chmod(0)
+
+    code, out = run(None, folder, "--dry-run")
+
+    assert code == 1
+    assert out == "读不了文件 'home-zh.png'（PermissionError）。没有上传任何内容。\n"
+
+
+@pytest.mark.parametrize(
+    ("happen", "status", "message"),
+    [
+        (
+            lambda: _raise(EndpointConnectionError(endpoint_url="http://sts.invalid")),
+            1,
+            "核对身份时连不上：EndpointConnectionError。没有上传任何内容。过一会儿重跑。",
+        ),
+        (
+            lambda: _sts_refuses("InvalidClientTokenId"),
+            2,
+            "登录配置 'default' 用不了：InvalidClientTokenId。"
+            "没有上传任何内容。请检查这个登录配置。",
+        ),
+    ],
+    ids=["连不上", "用不了"],
+)
+def test_投递工具_下一步_登录失败(
+    aws: Aws, tmp_path: Path, happen: Callable[[], Any], status: int, message: str
+) -> None:
+    def session(profile: str) -> Any:
+        made = aws.session(profile)
+        made.events.register("before-send.sts.GetCallerIdentity", lambda **_: happen())
+        return made
+
+    code, out = run(aws, folder_of(tmp_path), session_factory=session)
+
+    assert (code, out) == (status, message + "\n")
+
+
+def test_投递工具_下一步_身份不符(aws: Aws, tmp_path: Path) -> None:
+    login = ("--profile", "default", "--expect-user", "someone-else")
+
+    code, out = run(aws, folder_of(tmp_path), login=login)
+
+    assert code == 2
+    assert out == (
+        "身份不符：这个登录不是 IAM 用户 'someone-else'。没有上传任何内容。"
+        "请换成对的 --profile 或 --expect-user。\n"
+    )
+
+
+def _sts_refuses(code: str) -> Any:
+    from botocore.awsrequest import AWSResponse
+
+    class Raw:
+        def stream(self) -> Iterator[bytes]:
+            yield f"<ErrorResponse><Error><Code>{code}</Code></Error></ErrorResponse>".encode()
+
+    return AWSResponse("http://sts.invalid/", 403, {}, Raw())

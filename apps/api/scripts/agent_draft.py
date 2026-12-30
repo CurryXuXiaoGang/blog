@@ -160,7 +160,11 @@ def _pack(folder: Path, *, replace: bool) -> bytes:
     room = MAX_UNPACKED_BYTES
     with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, path in files:
-            data = _read(path, room + 1)
+            try:
+                data = _read(path, room + 1)
+            except OSError as error:
+                message = f"读不了文件 {name!r}（{type(error).__name__}）。没有上传任何内容。"
+                raise _Stop(_REFUSED, message) from None
             # it may have grown since it was looked at
             if len(data) > room:
                 raise _Stop(_REFUSED, "文件夹里的文件合计超过 30 MB")
@@ -209,13 +213,19 @@ def _sign_in(
         sts = session.client("sts", region_name=_REGION, config=_CLIENT_CONFIG)
         identity = sts.get_caller_identity()
     except (BotoConnectionError, HTTPClientError) as error:
-        raise _Stop(_REFUSED, f"核对身份时连不上：{_code(error)}。没有上传任何内容。") from None
+        message = f"核对身份时连不上：{_code(error)}。没有上传任何内容。过一会儿重跑。"
+        raise _Stop(_REFUSED, message) from None
     except (BotoCoreError, ClientError) as error:
-        message = f"登录配置 {profile!r} 用不了：{_code(error)}。没有上传任何内容。"
+        message = (
+            f"登录配置 {profile!r} 用不了：{_code(error)}。没有上传任何内容。请检查这个登录配置。"
+        )
         raise _Stop(_USAGE, message) from None
     account = identity["Account"]
     if identity["Arn"] != f"arn:aws:iam::{account}:user/{expected_user}":
-        message = f"身份不符：这个登录不是 IAM 用户 {expected_user!r}。没有上传任何内容。"
+        message = (
+            f"身份不符：这个登录不是 IAM 用户 {expected_user!r}。没有上传任何内容。"
+            "请换成对的 --profile 或 --expect-user。"
+        )
         raise _Stop(_USAGE, message)
     return session.client("s3", region_name=_REGION, config=_CLIENT_CONFIG), account
 
