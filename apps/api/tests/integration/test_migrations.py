@@ -248,6 +248,45 @@ def test_迁移0008__回滚往返(postgres_url: str) -> None:
         _drop_db(admin_url, dbname)
 
 
+def test_标签随发布生效__旧版本的写法在新结构上仍可写(postgres_url: str) -> None:
+    """A rolled back application does not name the tag columns, yet can still insert and update."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "tags_old_writes"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "head")
+
+        async def _write_and_read() -> list[list[object]]:
+            engine = create_async_engine(temp_url)
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "INSERT INTO posts (id, title, summary, body_markdown, status)"
+                        " VALUES (gen_random_uuid(), 't', 's', 'b', 'draft')"
+                    )
+                )
+                await conn.execute(text("UPDATE posts SET title = 't2'"))
+                await conn.execute(
+                    text("INSERT INTO post_working_copies (id) VALUES (gen_random_uuid())")
+                )
+                await conn.execute(text("UPDATE post_working_copies SET title = 't2', version = 2"))
+                posts = await conn.execute(text("SELECT title, tags, tag_keys FROM posts"))
+                copies = await conn.execute(text("SELECT title, tags FROM post_working_copies"))
+                rows = [list(row) for row in (*posts.fetchall(), *copies.fetchall())]
+            await engine.dispose()
+            return rows
+
+        assert asyncio.run(_write_and_read()) == [["t2", [], []], ["t2", []]]
+    finally:
+        _drop_db(admin_url, dbname)
+
+
 def test_migrations__升级到head后alembic_version有记录(postgres_url: str) -> None:
     """After alembic upgrade head, alembic_version table contains the current head revision."""
     from alembic.config import Config
