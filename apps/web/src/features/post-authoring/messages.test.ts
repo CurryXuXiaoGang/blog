@@ -22,4 +22,23 @@ describe('写作页面的英文界面', () => {
     expect(write('en', 'lastSaved', { time: '{time} $&' })).toBe('Last saved {time} $&')
     expect(write('zh', 'lastSaved', { time: '12:00' })).toBe('上次保存 12:00')
   })
+
+  // Sentences as they read before the queue and the image processing stored keys instead.
+  it.each<[WriteKey, string, Record<string, number>?]>([
+    ['unsupportedType', '只支持 JPEG、PNG、WebP、GIF'],
+    ['animatedNotGif', '会动的图片只支持 GIF'],
+    ['sourceTooLarge', '原文件超过 40 MB，请缩小后再传'],
+    ['gifTooLarge', 'GIF 超过 5 MB，请换一张小一点的'],
+    ['resultTooLarge', '处理后还是超过 5 MB，请换一张'],
+    ['cannotDraw', '这张图太大，处理不了，请缩小后再传'],
+    ['cannotRead', '这个浏览器读不了这种图片，请换成 JPG 或 PNG'],
+    ['noConnection', '网络断了'],
+    ['slowTimeout', '网速太慢，超时了'],
+    ['serverBroke', '服务器出了问题'],
+    ['bodyTooLongForImage', '正文太长，插不进图片'],
+    ['signInRequired', '需要登录'],
+    ['dailyLimit', '今天已传满 50 张，明天 00:00 后恢复', { n: 50 }],
+  ])('写作页面的英文界面 / 中文与原句逐字相同：%s', (key, sentence, values) => {
+    expect(write('zh', key, values)).toBe(sentence)
+  })
 })
