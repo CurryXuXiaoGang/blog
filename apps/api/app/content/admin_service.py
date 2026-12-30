@@ -24,7 +24,7 @@ from app.content.admin_schemas import (
 from app.content.media import repositories as media_repositories
 from app.content.media.service import local_media_addresses, media_url
 from app.content.models import Post, PostStatus, PostWorkingCopy
-from app.content.tags import clean_tags
+from app.content.tags import clean_name, clean_tags
 from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
 from app.core.schemas import CurrentVersion, FieldError
 
@@ -53,7 +53,7 @@ def _tags_error(tags: list[str]) -> FieldError | None:
     for tag in tags:
         if _NOT_IN_A_LINE.search(tag):
             return FieldError(field="tags", code="invalid_format", message="含有不允许的字符")
-        if len(tag) > _LONGEST_TYPED_TAG or len(" ".join(tag.split())) > _LONGEST_TAG:
+        if len(tag) > _LONGEST_TYPED_TAG or len(clean_name(tag)) > _LONGEST_TAG:
             message = f"最多 {_LONGEST_TAG} 个字符"
             return FieldError(field="tags", code="too_long", message=message)
     return None
