@@ -18,9 +18,11 @@ from app.core.schemas import FieldError
 MAX_WIDTH = 1600
 MAX_PIXELS = 8_000_000
 MAX_GIF_SIDE = 4096
-# Steps one walk of a file may take: a segment, chunk, block or directory entry is one each. A
-# 5 MB GIF of the usual 255-byte sub-blocks takes about 20 000 of the 62 000 it is allowed.
+# Steps one walk of a file may take: a segment, chunk, block or directory entry is one each.
+# A GIF is allowed more: a recording of 6000 small frames takes about 36 000 steps, and a 5 MB
+# GIF of the usual 255-byte sub-blocks about 20 000 of its 86 000.
 _BASE_STEPS = 10_000
+_GIF_BASE_STEPS = 36_000
 _BYTES_PER_STEP = 100
 
 _MESSAGES = {
@@ -102,8 +104,8 @@ def exif_orientation(data: bytes) -> int:
         return 1
 
 
-def _budget(data: bytes) -> Iterator[int]:
-    return iter(range(_BASE_STEPS + len(data) // _BYTES_PER_STEP))
+def _budget(data: bytes, base: int | None = None) -> Iterator[int]:
+    return iter(range((base or _BASE_STEPS) + len(data) // _BYTES_PER_STEP))
 
 
 def _step(budget: Iterator[int]) -> None:
@@ -391,7 +393,7 @@ def _gif(data: bytes) -> CleanImage:
     control = b""  # waits for the frame it describes
     framed = False
     position = 13 + len(colours)
-    budget = _budget(data)
+    budget = _budget(data, _GIF_BASE_STEPS)
     while True:
         _step(budget)
         introducer = _take(data, position, 1)

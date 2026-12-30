@@ -244,6 +244,7 @@ def many(part: bytes) -> bytes:
 def test_海量小段_内存用量不随段数膨胀(data: bytes, monkeypatch: pytest.MonkeyPatch) -> None:
     # with the limit on steps out of the way, so that the whole of each file is still walked
     monkeypatch.setattr(images, "_BASE_STEPS", 10_000_000)
+    monkeypatch.setattr(images, "_GIF_BASE_STEPS", 10_000_000, raising=False)
     tracemalloc.start()
     try:
         clean_image(data)
@@ -392,8 +393,12 @@ def test_图片按现有规则处理_超宽图仍读得出尺寸() -> None:
 # A file may be walked in only so many steps: 10 000, and one more for every 100 bytes.
 
 
-def crowded(part: bytes) -> bytes:
-    return part * 20_000
+def crowded(part: bytes, count: int = 20_000) -> bytes:
+    return part * count
+
+
+# a GIF may be walked in more steps: a long recording has many small frames
+GIF_CROWD = 50_000
 
 
 @pytest.mark.parametrize(
@@ -404,9 +409,11 @@ def crowded(part: bytes) -> bytes:
         png(1, 1)[:-12] + crowded(png_chunk(b"tEXt", b"")) + png_chunk(b"IEND", b""),
         png(1, 1)[:-12] + crowded(png_chunk(b"IDAT", b"")) + png_chunk(b"IEND", b""),
         riff_webp(crowded(riff_chunk(b"JUNK", b"")), vp8l(4, 4)),
-        gif(1, 1)[:-2] + crowded(b"\x01a") + b"\x00\x3b",
-        after_header(gif(1, 1), 19, b"\x21\xfe" + crowded(b"\x01a") + b"\x00"),
-        after_header(gif(1, 1), 19, b"\x21\xff\x0bNETSCAPE2.0" + crowded(b"\x01a") + b"\x00"),
+        gif(1, 1)[:-2] + crowded(b"\x01a", GIF_CROWD) + b"\x00\x3b",
+        after_header(gif(1, 1), 19, b"\x21\xfe" + crowded(b"\x01a", GIF_CROWD) + b"\x00"),
+        after_header(
+            gif(1, 1), 19, b"\x21\xff\x0bNETSCAPE2.0" + crowded(b"\x01a", GIF_CROWD) + b"\x00"
+        ),
         after_header(gif(1, 1), 19, crowded(b"\x21\xfe\x00")),
     ],
     ids=["jpeg-tables", "jpeg-scans", "png-chunks", "png-pixel-chunks", "webp-chunks",
@@ -417,7 +424,17 @@ def test_图片按现有规则处理_分段过多按读不了拒绝(data: bytes)
     assert exif_orientation(data) == 1
 
 
-def test_图片按现有规则处理_超过步数就停下不走完(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("data", "base"),
+    [
+        (gif(1, 1)[:-2] + b"\x01a" * 500_000 + b"\x00\x3b", 36_000),
+        (png(1, 1)[:-12] + png_chunk(b"tEXt", b"") * 100_000 + png_chunk(b"IEND", b""), 10_000),
+    ],
+    ids=["gif", "png"],
+)
+def test_图片按现有规则处理_超过步数就停下不走完(
+    monkeypatch: pytest.MonkeyPatch, data: bytes, base: int
+) -> None:
     taken = 0
     real = images._step
 
@@ -427,11 +444,11 @@ def test_图片按现有规则处理_超过步数就停下不走完(monkeypatch:
         real(budget)
 
     monkeypatch.setattr(images, "_step", counted)
-    data = gif(1, 1)[:-2] + b"\x01a" * 500_000 + b"\x00\x3b"
 
-    refused(data)
+    with pytest.raises(ValidationFailed):
+        read_image(data)
 
-    assert taken == 10_000 + len(data) // 100 + 1
+    assert taken == base + len(data) // 100 + 1
 
 
 def test_图片按现有规则处理_EXIF目录项也计步数() -> None:
@@ -459,6 +476,8 @@ NORMAL = {
     "gif-5MB": _large_gif(255),
     "gif-5MB-small-blocks": _large_gif(100),
     "gif-500-frames": gif(3, 2, frames=500),
+    # a terminal recording: 4 minutes at 25 frames a second, or 10 minutes at 10
+    "gif-6000-frames": gif(3, 2, frames=6000),
     "png-5MB-1KB-chunks": png(4, 4)[:-12]
     + png_chunk(b"IDAT", bytes(1024)) * 4_800
     + png_chunk(b"IEND", b""),
