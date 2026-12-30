@@ -17,6 +17,7 @@ import boto3
 import pytest
 from botocore.exceptions import EndpointConnectionError
 from moto import mock_aws
+from moto.core import DEFAULT_ACCOUNT_ID
 
 from app.content.inbox.processor import _result
 from app.content.inbox.service import Outcome
@@ -24,7 +25,7 @@ from scripts import agent_draft
 from tests import image_samples
 
 API_ROOT = Path(__file__).resolve().parents[2]
-ACCOUNT = "123456789012"
+ACCOUNT = DEFAULT_ACCOUNT_ID
 BUCKET = f"curryxu-blog-media-{ACCOUNT}-ap-southeast-1"
 USER = "robot"
 SITE = "https://blog.example.test"

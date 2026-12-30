@@ -384,6 +384,21 @@ async def test_地址被占用时不覆盖_首尾空白(
     assert await _counts(db_session) == (1, 0)
 
 
+async def test_地址被占用时不覆盖_改稿时旧草稿还在(
+    store: DraftStore, db_session: AsyncSession
+) -> None:
+    await _stored(store)
+    before = await _rows(db_session)
+    counts = await _counts(db_session)
+
+    outcome = await store.store(_package(_BODY + "改过的一版\n"))
+
+    _assert_rejected(outcome, "slug", "slug_taken")
+    assert "--replace" in outcome.message
+    assert await _rows(db_session) == before
+    assert await _counts(db_session) == counts
+
+
 @pytest.mark.parametrize("state", ["never_uploaded", "deleted"])
 async def test_投递包必须完整且合格_手写的图片地址不存在或已删除(
     state: str, store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
