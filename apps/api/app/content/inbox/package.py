@@ -97,10 +97,10 @@ def read_package(data: bytes) -> Package:
         for name in names
         if name not in used
     ]
-    # a stored picture's address already ends in one, and publishing refuses a second
-    extended = set(re.findall(_PLACEHOLDER.pattern + r"\.[A-Za-z0-9]", body))
+    # a stored picture's address ends in its extension; publishing refuses anything added to it
+    extended = set(re.findall(_PLACEHOLDER.pattern + r"\.?[A-Za-z0-9]", body))
     errors += [
-        _error("body", "invalid_format", f"{{{{{name}}}}} 后面不要再加扩展名")
+        _error("body", "invalid_format", f"{{{{{name}}}}} 后面不能直接接扩展名、字母或数字")
         for name in names
         if name in extended
     ]
