@@ -87,12 +87,28 @@ def _html_block(state: StateBlock, line: int, end_line: int, silent: bool) -> bo
         and not state.is_code_block(line)
         and _TAG_ALONE.match(state.src, state.bMarks[line] + state.tShift[line])
     ):
+        # <div> and the like are ordinary blocks, which may end any paragraph
+        if state.parentType != "table" and not html_block(state, line, end_line, True):
+            state.env["left_by_tag"] = line, state.blkIndent
+        return True
+    left_at, indent = state.env.get("left_by_tag", (-1, 0))
+    if not silent and left_at == line and not _goes_back(state, line + 1, end_line, indent):
+        # there the tag is a block of one line, unless the next line is in the quote or list again
+        state.line = line + 1
+        state.push("html_block", "", 0).content = state.getLines(line, line + 1, 0, True)
         return True
     # right below a reference the site reads on as a paragraph, which not every tag can end
     below_reference = not silent and _below_reference(state, line)
     if below_reference and not html_block(state, line, end_line, True):
         return False
     return html_block(state, line, end_line, silent)
+
+
+def _goes_back(state: StateBlock, line: int, end_line: int, indent: int) -> bool:
+    if line >= end_line or state.isEmpty(line):
+        return False
+    begin = state.bMarks[line] + state.tShift[line]
+    return state.src[begin] == ">" or 0 < indent <= state.sCount[line]
 
 
 _EMPTY_ITEM = re.compile(r"(?:[-+*]|\d{1,9}[.)])[ \t]*$", re.MULTILINE)
@@ -149,7 +165,8 @@ def _reference(state: StateBlock, line: int, end_line: int, silent: bool) -> boo
 
 
 def _below_reference(state: StateBlock, line: int) -> bool:
-    return bool(state.env.get("after_reference") == (line, state.level))
+    after, level = state.env.get("after_reference", (-1, 0))
+    return bool(after == line and state.level <= level)  # not in a list that opens on this line
 
 
 def _code(state: StateBlock, line: int, end_line: int, silent: bool) -> bool:

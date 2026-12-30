@@ -263,6 +263,11 @@ def test_按读者看到的文字匹配__地址与注释的各种写法搜不到
         ("    甲\n\n1.     \n        乙 <!-- y -->", "甲 1. 乙"),
         ("甲\n> -     \n>        <b>乙</b>", "甲 - 乙"),
         ("甲\n\n-\n  乙", "甲 乙"),
+        # a tag alone that leaves a quote or list is a block of one line, unlike <div>
+        ("1. 甲\n<br>\n`乙` ![丙](/zzz.png)", "甲 乙 丙"),
+        ("> 甲\n<br>\n# 乙", "甲 乙"),
+        ("- 甲\n<div>\n`<!-- y -->`", "甲 ``"),
+        ("> [r]: /a\n    乙 ![丙](/zzz.png)", "乙 丙"),
         # right below a reference only some blocks can start
         ("[r]: /a\n<br>\n![甲](/zzz.png)", "甲"),
         ("[r]: /a\n- -     <b>", "<b>"),
