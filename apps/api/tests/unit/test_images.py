@@ -451,6 +451,20 @@ def test_图片按现有规则处理_超过步数就停下不走完(
     assert taken == base + len(data) // 100 + 1
 
 
+def test_图片按现有规则处理_极小帧很多子块很少也计步数() -> None:
+    """20 000 frames of no sub-blocks: each takes only a step of the outer walk and one more."""
+    frame = b"\x2c" + bytes(4) + b"\x01\x00\x01\x00\x00\x02\x00"
+    data = after_header(gif(1, 1), 19, frame * 20_000)
+
+    assert refused(data) == "corrupt"
+
+
+def test_图片按现有规则处理_方向标记排在太多空段之后() -> None:
+    exif = jpeg_segment(0xE1, EXIF_MARK + orientation_tiff(6))
+
+    assert exif_orientation(jpeg_with(b"\xff\xdb\x00\x02" * 20_000, exif)) == 1
+
+
 def test_图片按现有规则处理_EXIF目录项也计步数() -> None:
     """The orientation is the last of more entries than the file may be walked through."""
     entry = struct.pack("<HHIHH", 0x0100, 3, 1, 1, 0)

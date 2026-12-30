@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import logging
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -180,6 +181,7 @@ async def test_投递走完整条路_没有列举权限时不存在的对象答�
     refusals: list[Refusal],
     db_session: AsyncSession,
     tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     state = app.state
     sessions = create_inbox_session_factory(state.session_factory)
@@ -237,3 +239,5 @@ async def test_投递走完整条路_没有列举权限时不存在的对象答�
         ("api", "GetObject", "inbox-results", True),
         ("uploader", "GetObject", "inbox-results", True),
     }
+    # which for a result not there yet is the ordinary answer: nothing is warned about
+    assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
