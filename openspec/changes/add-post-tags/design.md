@@ -78,6 +78,9 @@
 | design §5 标签、分页 | 小号、`radius-sm`、链接；分页沿用现有组件 | 否 |
 | design §5 文章卡片 | 列表项不带标签 | 偏离基线：docs/baseline/design.md §5（D14） |
 | design §7、§8 | 44px 触屏目标、live region、320px | 否 |
+| design §7 Tab 顺序与视觉顺序一致 | 归档页的月份列表在文档里排在文章前，窄屏在上方；宽屏它排到右栏 | 偏离基线：docs/baseline/design.md §7（实现后自检发现，Agent 自定保留现状，**待人批准**）：宽屏键盘先到右栏月份、再回左栏文章 |
+| design §7 错误出现时通知读屏 | 标签框下的错误用 `aria-describedby` 关联，添加与删除另有 live region | 偏离基线：标签错误与「用过的标签读不出来」两行本身不是 live region，与现有表单字段做法一致（Agent 自定，**待人批准**） |
+| arch §3 列表分页 | `/admin/tags` 返回全部用过的标签 | 偏离基线：docs/baseline/arch.md §3（只给作者，条目数很少；Agent 自定，**待人批准**） |
 
 ## Risks / Trade-offs
 
