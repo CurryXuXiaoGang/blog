@@ -387,9 +387,9 @@ function EditForm(props: FormProps) {
   }
 
   const errorOf = (name: keyof PostFields) => {
-    const found = errors.find(({ field }) => field === name)
-    if (!found) return undefined
-    const { key, values } = fieldProblem(found)
+    const error = errors.find(({ field }) => field === name)
+    if (!error) return undefined
+    const { key, values } = fieldProblem(error)
     return t(key, values)
   }
 

@@ -1853,6 +1853,20 @@ describe('写作页面的英文界面', () => {
     expect(field('Title')).toHaveAccessibleDescription('121 characters; the limit is 120')
   })
 
+  it('写作页面的英文界面 / 正文超长：英文上限写 100,000，实际字数与中文不加分隔', async () => {
+    api.get.mockResolvedValue(found(post()))
+    const { switchTo } = await openIn('en')
+    type('Body (Markdown)', 'a'.repeat(100_001))
+
+    expect(field('Body (Markdown)')).toHaveAccessibleDescription(
+      '100001 characters; the limit is 100,000',
+    )
+    switchTo('zh')
+    expect(field('正文（Markdown）')).toHaveAccessibleDescription(
+      '现在有 100001 个字符，最多 100000 个',
+    )
+  })
+
   it.each([
     [{ kind: 'not_found' } as const, 'Post not found', 'Back to posts', 'link'],
     [{ kind: 'network' } as const, 'This post can’t be loaded', 'Try again', 'button'],

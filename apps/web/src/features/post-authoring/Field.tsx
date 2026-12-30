@@ -43,7 +43,8 @@ export default function Field(props: Props) {
 
   // Code points, as the API counts: an emoji is one.
   const length = [...value].length
-  const error = length > limit ? t('overLimit', { n: length, m: limit }) : props.error
+  const tooLong = kind === 'body' ? 'overBodyLimit' : 'overLimit'
+  const error = length > limit ? t(tooLong, { n: length, m: limit }) : props.error
 
   function take(input: Input) {
     const typed = input.value

@@ -66,6 +66,8 @@ export const zh = {
   addressHint: 'blog.curryxu.com/posts/{slug}/ · 只用小写字母、数字和连字符',
   yourAddress: '你填的地址',
   overLimit: '现在有 {n} 个字符，最多 {m} 个',
+  // apart from overLimit for the same reason as maxBodyChars
+  overBodyLimit: '现在有 {n} 个字符，最多 100000 个',
   oldContentShown: '读者现在看到的还是旧内容。点“更新”后才会换成这里的内容。',
   postMissing: '文章不存在',
   postFailed: '文章读不出来',
@@ -187,6 +189,7 @@ export const en: Record<WriteKey, string> = {
   addressHint: 'blog.curryxu.com/posts/{slug}/ · lowercase letters, numbers and hyphens only',
   yourAddress: 'your-address',
   overLimit: '{n} characters; the limit is {m}',
+  overBodyLimit: '{n} characters; the limit is 100,000',
   oldContentShown:
     'Readers still see the old version. Select “Update” to replace it with what’s here.',
   postMissing: 'Post not found',
