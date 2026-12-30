@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -56,6 +57,27 @@ def test_aws隔离__pytest进程只用假凭据() -> None:
     assert [name for name in cleared if name in seen] == []
     assert not Path(seen["AWS_CONFIG_FILE"]).exists()
     assert not Path(seen["AWS_SHARED_CREDENTIALS_FILE"]).exists()
+
+
+def test_aws隔离__pytest进程的sts也指向不存在的端点() -> None:
+    """The delivery command asks STS who it is: that must not reach real AWS either."""
+    assert os.environ.get("AWS_ENDPOINT_URL_STS") == "http://sts.invalid"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import os, tests.conftest; print(os.environ['AWS_ENDPOINT_URL_STS'])",
+        ],
+        cwd=REPO_ROOT / "apps" / "api",
+        env={"PATH": "/usr/bin:/bin", "AWS_ENDPOINT_URL_STS": "from-the-developer"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+
+    assert result.stdout.strip() == "http://sts.invalid"
 
 
 def _environment_seen_by(tmp_path: Path, script: str, tool: str) -> tuple[dict[str, str], str]:

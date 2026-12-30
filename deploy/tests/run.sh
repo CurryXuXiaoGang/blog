@@ -3012,6 +3012,34 @@ assert_not_called cloudformation deploy
 end_case
 
 # ================================================================
+# 投递通道：infra.sh 总是传 AgentUploaderUser（空值即关闭）
+# ================================================================
+unset AGENT_UPLOADER_USER
+
+begin_case "通道权限最多只能存草稿 / 指定了调用方（infra.sh 传入配置的用户名）"
+_setup_infra_responses "NONE" "yes" "" "no" "no"
+_make_deploy_env "$_CASE_DIR"
+printf 'AGENT_UPLOADER_USER=fake-agent-user\n' >> "${_CASE_DIR}/deploy.local.env"
+rc=0
+output="$(PATH="$(_run_path)" \
+  FAKE_LOG="$_CASE_LOG" FAKE_RESPONSES="$_CASE_RESPONSES" \
+  DEPLOY_REPO_ROOT="$REPO_ROOT" POLL_INTERVAL=0 \
+  DEPLOY_ENV_FILE="${_CASE_DIR}/deploy.local.env" \
+  bash "${DEPLOY_DIR}/infra.sh" 2>&1)" || rc=$?
+assert_exit "$rc" 0
+assert_called cloudformation deploy " AgentUploaderUser=fake-agent-user\( \|$\)"
+assert_contains "$output" "机器人投递：开给 IAM 用户 fake-agent-user"
+end_case
+
+begin_case "通道权限最多只能存草稿 / 未指定即关闭（infra.sh 显式传空值）"
+_setup_infra_responses "NONE" "yes" "" "no" "no"
+_run_infra
+assert_exit "$rc" 0
+assert_called cloudformation deploy " AgentUploaderUser=\( \|$\)"
+assert_contains "$output" "机器人投递：没有设置 AGENT_UPLOADER_USER，这次不开；原来开着的会关掉"
+end_case
+
+# ================================================================
 # 结果汇总
 # ================================================================
 printf '\n--- 测试结果：通过 %d / 失败 %d ---\n' "$_PASS" "$_FAIL"

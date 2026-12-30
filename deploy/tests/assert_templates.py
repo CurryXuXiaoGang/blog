@@ -9,6 +9,7 @@ assert_templates.py — CloudFormation 模板断言测试套件
 import sys
 import os
 import json
+import re
 import yaml
 
 # ---------------------------------------------------------------------------
@@ -594,6 +595,44 @@ def test_no_hardcoded_wrong_project_tag():
 
 _MEDIA_REQ = '删除基础设施时保留图片'
 _MEDIA_BUCKET_NAME = 'curryxu-blog-media-${AWS::AccountId}-${AWS::Region}'
+_AGENT_REQ = '通道权限最多只能存草稿'
+
+
+def _agent_uploader_statement(action, resource):
+    return {'Fn::If': ['HasAgentUploader', {
+        'Effect': 'Allow',
+        'Principal': {'AWS': {'Fn::Sub':
+                      'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/${AgentUploaderUser}'}},
+        'Action': action,
+        'Resource': {'Fn::Sub': resource},
+    }, {'Ref': 'AWS::NoValue'}]}
+
+
+@register(_AGENT_REQ + ' / 未指定即关闭')
+def test_agent_uploader_parameter_and_condition():
+    t = _load_base()
+    param = dict(t.get('Parameters', {}).get('AgentUploaderUser') or {})
+    param.pop('Description', None)
+    pattern = param.pop('AllowedPattern', None)
+    assert param == {'Type': 'String', 'Default': ''}, 'AgentUploaderUser 参数不符：{}'.format(param)
+    assert pattern, 'AgentUploaderUser 缺 AllowedPattern'
+    for ok in ('', 'robot', 'a.b_c-d+e=f,g@h', 'u' * 64):
+        assert re.fullmatch(pattern, ok), 'AllowedPattern 应接受 {!r}'.format(ok)
+    for bad in ('path/robot', '*', 'ro?bot', 'a b', 'a:b', '${AWS::AccountId}', 'u' * 65):
+        assert not re.fullmatch(pattern, bad), 'AllowedPattern 不应接受 {!r}'.format(bad)
+    condition = t.get('Conditions', {}).get('HasAgentUploader')
+    assert condition == {'Fn::Not': [{'Fn::Equals': [{'Ref': 'AgentUploaderUser'}, '']}]}, \
+        'HasAgentUploader 应为 AgentUploaderUser 非空，实际：{}'.format(condition)
+
+
+@register(_AGENT_REQ + ' / 指定了调用方')
+def test_agent_uploader_has_no_other_grant():
+    # 投递方的授权只能在桶策略里（内容由桶策略断言钉住），不能另挂身份策略
+    t = _load_base()
+    for kind in ('User', 'Group', 'Policy', 'ManagedPolicy', 'UserPolicy', 'GroupPolicy',
+                 'RolePolicy', 'AccessKey'):
+        found = list(resources_by_type(t, 'AWS::IAM::' + kind))
+        assert not found, '不应有 AWS::IAM::{}：{}'.format(kind, found)
 
 
 @register(_MEDIA_REQ + ' / 图片桶私有、加密、只走 TLS、保留')
@@ -617,7 +656,10 @@ def test_media_bucket_private_encrypted_retained():
             {'ServerSideEncryptionByDefault': {'SSEAlgorithm': 'AES256'}}]},
         'OwnershipControls': {'Rules': [{'ObjectOwnership': 'BucketOwnerEnforced'}]},
         'LifecycleConfiguration': {'Rules': [
-            {'Id': 'expire-trash', 'Status': 'Enabled', 'Prefix': 'trash/', 'ExpirationInDays': 30}]},
+            {'Id': 'expire-trash', 'Status': 'Enabled', 'Prefix': 'trash/', 'ExpirationInDays': 30},
+            {'Id': 'expire-inbox', 'Status': 'Enabled', 'Prefix': 'inbox/', 'ExpirationInDays': 7},
+            {'Id': 'expire-inbox-results', 'Status': 'Enabled', 'Prefix': 'inbox-results/',
+             'ExpirationInDays': 7}]},
     }, '图片桶属性不符：{}'.format(props)
 
     policies = resources_by_type(t, 'AWS::S3::BucketPolicy')
@@ -630,13 +672,16 @@ def test_media_bucket_private_encrypted_retained():
         'Action': 's3:*',
         'Resource': [{'Fn::GetAtt': 'MediaBucket.Arn'}, {'Fn::Sub': '${MediaBucket.Arn}/*'}],
         'Condition': {'Bool': {'aws:SecureTransport': 'false'}},
-    }]}, '桶策略应只有拒绝非 TLS 一条，实际：{}'.format(policy.get('PolicyDocument'))
+    },
+        _agent_uploader_statement('s3:PutObject', '${MediaBucket.Arn}/inbox/*'),
+        _agent_uploader_statement('s3:GetObject', '${MediaBucket.Arn}/inbox-results/*'),
+    ]}, '桶策略应只有拒绝非 TLS 与两条投递方授权，实际：{}'.format(policy.get('PolicyDocument'))
 
     assert t.get('Outputs', {}).get('MediaBucketName') == {'Value': {'Ref': 'MediaBucket'}}, \
         '输出 MediaBucketName 不符：{}'.format(t.get('Outputs', {}).get('MediaBucketName'))
 
 
-@register('（支撑）任务角色只能读、写、删图片桶里的对象')
+@register('（支撑）任务角色只能读、写、删图片桶里的对象，列举只限收件前缀')
 def test_task_role_object_access_only():
     t = _load_base()
     role = t.get('Resources', {}).get('TaskRole', {})
@@ -652,6 +697,11 @@ def test_task_role_object_access_only():
                 'Effect': 'Allow',
                 'Action': ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
                 'Resource': {'Fn::Sub': '${MediaBucket.Arn}/*'},
+            }, {
+                'Effect': 'Allow',
+                'Action': 's3:ListBucket',
+                'Resource': {'Fn::GetAtt': 'MediaBucket.Arn'},
+                'Condition': {'StringEquals': {'s3:prefix': 'inbox/'}},
             }]}}],
     }, '任务角色属性不符：{}'.format(role['Properties'])
 

@@ -220,6 +220,11 @@ main() {
   local snap_before
   snap_before="$(listener_snapshot)" || die "拍不到部署前的监听器快照，没有部署。"
 
+  if [ -n "$AGENT_UPLOADER_USER" ]; then
+    log "机器人投递：开给 IAM 用户 ${AGENT_UPLOADER_USER}"
+  else
+    log "机器人投递：没有设置 AGENT_UPLOADER_USER，这次不开；原来开着的会关掉"
+  fi
   log "部署栈 ${BASE_STACK}（首次约 5–10 分钟，之后没有变化就是几秒）"
   cfn_deploy "$BASE_STACK" "$DEPLOY_DIR/cfn/base.yaml" \
     "ProjectName=${PROJECT_NAME}" \
@@ -241,7 +246,8 @@ main() {
     "DbEndpoint=${db_endpoint}" \
     "BlogDbSecretArn=${db_secret_arn}" \
     "DbSecurityGroupId=${db_sg_id}" \
-    "AuthorParameterExists=${AUTHOR_PARAMETER_EXISTS}"
+    "AuthorParameterExists=${AUTHOR_PARAMETER_EXISTS}" \
+    "AgentUploaderUser=${AGENT_UPLOADER_USER}"
 
   # ----------------------------------------------------------------
   # 7. 部署后快照对比（默认动作、已有规则与证书不变，博客规则存在）

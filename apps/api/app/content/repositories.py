@@ -92,6 +92,14 @@ async def list_working_copies(
     return (await session.execute(statement)).all()
 
 
+async def list_draft_addresses(session: AsyncSession) -> Sequence[Row[uuid.UUID, str]]:
+    """Id and address, as typed, of every working copy that is not deleted."""
+    statement = select(PostWorkingCopy.id, PostWorkingCopy.slug).where(
+        PostWorkingCopy.deleted_at.is_(None)
+    )
+    return (await session.execute(statement)).all()
+
+
 async def find_working_copy(
     session: AsyncSession, post_id: uuid.UUID
 ) -> Row[PostWorkingCopy, Post | None, str | None] | None:
@@ -107,6 +115,8 @@ async def lock_working_copy(
     statement = select(PostWorkingCopy).where(PostWorkingCopy.id == post_id).with_for_update()
     if not include_deleted:
         statement = statement.where(PostWorkingCopy.deleted_at.is_(None))
+    # what was committed while waiting for the lock, not what this session read before
+    statement = statement.execution_options(populate_existing=True)
     return (await session.execute(statement)).scalar_one_or_none()
 
 
