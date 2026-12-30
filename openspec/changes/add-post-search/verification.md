@@ -2,7 +2,26 @@
 
 ## Implementation Evidence
 
-时间：2026-12-31。耗时与镜像在 `5400658` 上量；那以后 `apps/api/app` 改了日志过滤（`core/logging.py`），又在 `c4db060`、`a4d2bb0` 加了读数据库的 5 秒时限、解析出错时只搜标题和摘要、相关文章的最低相似度；这些改动之后没有重新量耗时和镜像。`make check` 与完整 e2e 的结果由协调者另外补在这里。
+### 全量检查与完整 e2e
+
+2026-12-31，提交 `392f4fa`，开发机，排共享锁跑。之后的提交只改本 change 的文档。
+
+| 命令 | 结果 | 对照 main |
+|---|---|---|
+| `make check` | 退出码 0；后端 1385 passed，Vitest 1946 passed（62 个文件），deploy-check 通过 131、失败 0 | 后端 1024，Vitest 1839 |
+| `make e2e E2E_ARGS=--shard=1/2` | 退出码 0；258 passed，4 skipped | 两片合计 507 passed、10 skipped；main 是 500 passed、10 skipped |
+| `make e2e E2E_ARGS=--shard=2/2` | 退出码 0；249 passed，6 skipped | 同上 |
+
+- 三条命令各跑一次就通过。更早在改写前的提交上起过一次 `make check`，因为要改写历史，中途停掉了，不计。
+- 第 1 片里的脚本体积检查：文章页 146,460 字节，8 个文件。
+- 推送前改写过历史：握手测试里写死的示例 `Sec-WebSocket-Key` 改成运行时生成，避免密钥扫描报警。改写前后只有 `test_search_privacy.py` 一个文件不同。
+- 本机没有装 gitleaks，CI 的密钥扫描没有在本地跑过。推送以后 GitHub 的完整检查仍是合并前必须过的。
+
+### 基线自查
+
+按 design.md 的 Baseline Compliance 表：偏离一处（design 基线 §5 文章卡片的标题样式，协调者定）；prod §3 能力地图的改动需批准；加依赖由协调者定。独立的基线核对留给 verify，写在下面的 Baseline Compliance。
+
+时间：2026-12-31。耗时与镜像在 `5400658` 上量；那以后 `apps/api/app` 改了日志过滤（`core/logging.py`），又在 `c4db060`、`a4d2bb0` 加了读数据库的 5 秒时限、解析出错时只搜标题和摘要、相关文章的最低相似度；这些改动之后没有重新量耗时和镜像。`make check` 与完整 e2e 的结果见下面第一节。
 
 ### 300 篇示例文章的耗时
 

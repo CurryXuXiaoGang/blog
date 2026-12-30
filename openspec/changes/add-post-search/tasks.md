@@ -23,7 +23,7 @@
 ## 5. 整体验收
 
 - [x] 5.1 补端到端、无障碍与 320px 检查（Req: 搜索界面的语言与可访问性、搜索入口与表单；Verify: make e2e）
-- [ ] 5.2 测 300 篇示例数据的耗时，更新 prod.md 能力表（Req: 限流与搜索失败；Verify: 耗时写入 verification.md，make check 通过）
+- [x] 5.2 测 300 篇示例数据的耗时，更新 prod.md 能力表（Req: 限流与搜索失败；Verify: 耗时写入 verification.md，make check 通过）
 
 ## Workflow follow-up
 
