@@ -13,7 +13,7 @@
 ## Capabilities
 
 ### New Capabilities
-- `post-browsing`: 按标签、按月份浏览已发布文章
+- `taxonomy`: 按标签、按月份浏览已发布文章
 
 ### Modified Capabilities
 - `post-authoring`: 编辑标签

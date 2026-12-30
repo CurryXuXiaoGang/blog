@@ -21,7 +21,7 @@
 
 - **D1 标签存为数组列**：迁移 `0009` 给 `posts` 加 `tags`、`tag_keys`，给 `post_working_copies` 加 `tags`，都是 `text[] NOT NULL DEFAULT '{}'`。备选：标签表加关联表。理由：草稿版与发布版天然分开；没有文章用的标签自动消失；旧版本插入时吃默认值、更新时不碰。依据 arch.md §3「扩展」。
 - **D2 何为同一个标签**：匹配键 = NFKC 归一、`casefold`、去掉全部空白。`FastAPI`、`ｆａｓｔ　api` 同一个；`机器 学习` 与 `机器学习` 同一个；中英文不互译、不算同一个。显示保留作者写法（只去首尾、合并连续空白）。备选：保留词间空格的差别。键只在 api 计算并存 `tag_keys`，查询用 `tag_keys @> ARRAY[键]`；不建索引（文章量百级以内）。
-- **D3 上限**：每篇 5 个、每个整理后 20 个码点（接口另拒收原文超过 100 码点的项）。备选 10 个、30 字。`/write` 文章列表与发布确认框不显示标签。
+- **D3 上限**：每篇 5 个、每个整理后 30 个码点（接口另拒收原文超过 150 码点的项）；30 个无空格字符在 320px 宽、根字号 32px 时换行显示。备选 10 个、20 字（放不下 `machine learning basics` 这类常见英文标签）。协调者 2026-12-30 定 30；人确认（待办 110 e3054）。`/write` 文章列表与发布确认框不显示标签。
 - **D4 写法与改名**：没有改名功能。改名就是逐篇改标签再「更新」；旧地址没人用时 404，不跳转。几篇写法不同时，/tags 与标签页显示首次发布时间最新那篇的写法；文章页显示本篇写法。编辑页点选或输入到用过的标签时用已有写法。
 - **D5 整理只在发布时做**：工作稿按发来的原样存（同标题）；发布时整理空白、按键去重，算 `tag_keys`。「有未发布修改」比较整理后的值。理由：服务端改写保存内容会让现有「回应与所发不同 = 冲突」的判断误报（`saveController.ts`）。
 - **D6 只改标签不动更新时间**：`post-content`「更新时间只随公开内容变化」列的是标题、摘要、正文、地址，保持不变；`updated_at` 仍只看这四项。
@@ -37,24 +37,24 @@
 - **D16 本机备份**：`tags` 可缺。旧备份没有它时，比较与恢复都沿用这篇当前的标签，不会把标签清空。
 - **D17 搜索引擎**：两页可收录，只给浏览器标签标题，不加 description、sitemap（与现有页面一致）。
 - **D18 代存草稿带标签：这次不做**。建议后续单开小 change：稿件包清单加可选 `tags`，沿用 D3 校验。
-- **D19 能力名 `post-browsing`**（协调方指定）：prod.md §3 能力地图原写 `taxonomy`，本 change 同一 PR 改成 `post-browsing`。需基线维护人在 G1 同意。
+- **D19 能力名 `taxonomy`**（协调者定）：docs/baseline/prod.md §3 已预留这个名字，不改基线。代码目录仍是 `features/post-browsing`。
 - **D20 中英两套、标签不翻译**：人确认（待办 113、125）。
 
-界面措辞（中 / 英）：标签 / Tags；归档 / Archive；全部标签 / All tags；标签：{name} / Tag: {name}；{n} 篇 / {n} posts（1 篇时 1 post）；还没有标签 / No tags yet；添加 / Add；删除标签 {name} / Remove tag {name}；用过的标签 / Used before；已添加 {name} / Added {name}；已删除 {name} / Removed {name}；已经有这个标签 / Already added；最多 5 个标签 / Up to 5 tags；每个标签最多 20 个字符 / Each tag can have up to 20 characters；用过的标签读不出来 / Couldn’t load used tags。
+界面措辞（中 / 英）：标签 / Tags；归档 / Archive；全部标签 / All tags；标签：{name} / Tag: {name}；{n} 篇 / {n} posts（1 篇时 1 post）；还没有标签 / No tags yet；添加 / Add；删除标签 {name} / Remove tag {name}；用过的标签 / Used before；已添加 {name} / Added {name}；已删除 {name} / Removed {name}；已经有这个标签 / Already added；最多 5 个标签 / Up to 5 tags；每个标签最多 30 个字符 / Each tag can have up to 30 characters；用过的标签读不出来 / Couldn’t load used tags。
 
 ## 和同时进行的 change 的关系
 
 | change | 碰到什么 | 假定对方怎么做 | 谁先合并、另一边改什么 |
 |---|---|---|---|
-| add-agent-drafts（代存草稿，会先合并） | `admin_service.py`（`check_publishable`、`check_images` 改名，新增 `_empty`、`replace_drafts`）、`repositories.py`、`serverReasons.json`、prod.md | 按分支现状 | 本 change 后合并：`_empty` 里多清 `tags`；标签整理不放进 `check_publishable` 的四字段循环；`serverReasons.json` 合并两边条目。D7 保证它的 `CreateInput` 不用改 |
-| add-post-language | `models.py`、迁移编号、`admin_schemas.py`、`PostFields` / `BLANK` / `same`、`backup.ts`、`ConflictPanel`、`ArticleView` 标题区、`PostDetail`、post-authoring 与 post-reading 规格 | 同样加列、随草稿与发布走 | 后合并的一方：迁移改号并接在先合并者之后（两个 `0009` 会让迁移任务失败）；按最新主规格重写 MODIFIED；重新生成接口客户端。语言后合并时，还要给 /tags、/archive 和标签链接标内容语言 |
-| add-post-search | 首页列表卡片标题行、`PostList`、`Pagination`、`GET /api/v1/posts`、`routers.py`、迁移编号、prod.md 能力地图 | 搜索另开接口与页面，相关文章不依赖标签 | 后合并的一方解决标题行与 `Pagination` 的合并、迁移接号。相关文章若想用标签，读 `posts.tag_keys`，须排在本 change 之后 |
+| add-agent-drafts（代存草稿，会先合并） | `admin_service.py`（`check_publishable`、`check_images` 改名，新增 `_empty`、`replace_drafts`）、`repositories.py`、`serverReasons.json` | 按分支现状 | 本 change 后合并：`_empty` 里多清 `tags`；标签整理不放进 `check_publishable` 的四字段循环；`serverReasons.json` 合并两边条目。D7 保证它的 `CreateInput` 不用改 |
+| add-post-language | `models.py`、迁移编号、`admin_schemas.py`、`PostFields` / `BLANK` / `same`、`backup.ts`、`ConflictPanel`、`ArticleView` 标题区、`PostDetail`、post-authoring 与 post-reading 规格 | 同样加列、随草稿与发布走 | 后合并的一方：`0009` 归本 change，文章语言排在其后并接号（协调者定；两个 `0009` 会让迁移任务失败）；按最新主规格重写 MODIFIED；重新生成接口客户端。语言后合并时，还要给 /tags、/archive 和标签链接标内容语言 |
+| add-post-search | 首页列表卡片标题行、`PostList`、`Pagination`、`GET /api/v1/posts`、`routers.py`、迁移编号、文章页、`messages.ts`、生成的接口客户端 | 搜索另开接口与页面，相关文章不依赖标签 | 后合并的一方解决标题行与 `Pagination` 的合并、迁移接号。相关文章若想用标签，读 `posts.tag_keys`，须排在本 change 之后 |
 
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
 |---|---|---|
-| arch §3 分层与依赖 | SQL 只在 repositories；`post-browsing` 经 `post-listing/index.ts` 用列表组件 | 否 |
+| arch §3 分层与依赖 | SQL 只在 repositories；`features/post-browsing` 经 `post-listing/index.ts` 用列表组件 | 否 |
 | arch §3 接口约定 | problem+json、page / page_size、公开读带 ETag | 否；`/tags`、`/months` 条目数很少，不分页 |
 | arch §3 数据库约定 | 只加列、已应用迁移不改 | 否 |
 | arch §4、§7 | 标签作为文本渲染；参数化查询；`/admin/tags` 走现有作者校验 | 否 |
@@ -64,7 +64,7 @@
 | prod AC-2 | `/admin/tags` 的未登录与无权由现有要求覆盖并加测试 | 否 |
 | prod AC-6 | 空状态、读取失败均有 Scenario | 否 |
 | prod AC-3 到 AC-5 | 无外部服务与长任务、无按量成本、无个人数据 | 不适用 |
-| prod §3 能力地图 | `taxonomy` 改为 `post-browsing` | 偏离基线：docs/baseline/prod.md §3（D19） |
+| prod §3 能力地图 | 用预留的 `taxonomy`（D19） | 否 |
 | design §5 标签、分页 | 小号、`radius-sm`、链接；分页沿用现有组件 | 否 |
 | design §5 文章卡片 | 列表项不带标签 | 偏离基线：docs/baseline/design.md §5（D14） |
 | design §7、§8 | 44px 触屏目标、live region、320px | 否 |
@@ -86,9 +86,11 @@
 | 层 | 证明的 Scenario |
 |---|---|
 | 后端单元 | 匹配键与整理、上限 |
-| 后端集成（真实 PostgreSQL） | 迁移与「不带新列也能写」；post-authoring 的限制、随发布生效、用过的标签；post-browsing 的统计、时区分月、分页与 404 的接口部分；详情接口 |
+| 后端集成（真实 PostgreSQL） | 迁移与「不带新列也能写」；post-authoring 的限制、随发布生效、用过的标签；taxonomy 的统计、时区分月、分页与 404 的接口部分；详情接口 |
 | 前端单元与组件 | 标签输入（组字回车、失焦、读屏、英文）、冲突与备份、浏览页各状态、文章页标签行 |
 | 端到端与 axe | 中文与带符号标签的地址往返、状态码、首页入口、320px、深浅色、完整写作流程 |
+
+本机只单独跑 `e2e/post-browsing.spec.ts`；完整的 `make e2e` 由草稿 PR 上的 GitHub 检查跑。原因：本机一次只能跑一套完整测试，几个 change 同时在做（协调者定）。
 
 ## 验收（示例文章）
 
@@ -101,3 +103,9 @@
 ## Open Questions
 
 无。
+
+## 批准记录
+
+- G1：人确认（待办 110 e3054，回答 e3049，2026-12-30，协调者转达）：「标签和归档照这样做，可以吗？」答「可以，都照这样做，先开草稿 PR」。
+- owner 看到的是 e3049 的说明与三张样图：文章页标签行；首页「标签」「归档」两个链接、归档按月列出、导航栏不变；编辑页「摘要」下的标签框、可点选、拼音回车不误加；点「更新」后读者才看到；每篇 5 个、每个 30 个字，只差大小写或空格算同一个；没有改名；只改标签不动更新日期；首页列表不显示标签（D14，偏离设计规范）；代存稿件先不带标签。
+- 其余决定是 Agent 或协调者定的，owner 没有逐条确认。

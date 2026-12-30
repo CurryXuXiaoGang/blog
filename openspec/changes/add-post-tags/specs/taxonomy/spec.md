@@ -102,9 +102,9 @@
 /tags 与 /archive 在 320px 宽时 MUST NOT 出现页面级横向滚动条；浅色与深色下自动化无障碍检查 MUST 没有 serious 或 critical 问题。
 
 #### Scenario: 长标签
-- **GIVEN** 有一个 20 个无空格英文字符的标签
-- **WHEN** 在 320px 打开 /tags 与该标签页
-- **THEN** 没有横向滚动条
+- **GIVEN** 有一个 30 个无空格英文字符的标签
+- **WHEN** 在 320px 宽、根字号 16px 与 32px 打开 /tags、该标签页与带它的文章页
+- **THEN** 标签换行显示，没有横向滚动条
 
 #### Scenario: 无障碍检查
 - **WHEN** 在浅色与深色下对有数据与空数据的两页做检查
