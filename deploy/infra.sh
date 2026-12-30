@@ -241,7 +241,8 @@ main() {
     "DbEndpoint=${db_endpoint}" \
     "BlogDbSecretArn=${db_secret_arn}" \
     "DbSecurityGroupId=${db_sg_id}" \
-    "AuthorParameterExists=${AUTHOR_PARAMETER_EXISTS}"
+    "AuthorParameterExists=${AUTHOR_PARAMETER_EXISTS}" \
+    "AgentUploaderUser=${AGENT_UPLOADER_USER}"
 
   # ----------------------------------------------------------------
   # 7. 部署后快照对比（默认动作、已有规则与证书不变，博客规则存在）

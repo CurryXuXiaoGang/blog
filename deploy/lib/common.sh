@@ -32,6 +32,7 @@ load_config() {
   : "${BUDGET_LIMIT_USD:=20}"
   : "${EXPECTED_ACCOUNT_ID:=}"
   : "${SKIP_SMOKE:=}"
+  : "${AGENT_UPLOADER_USER:=}"
 
   BASE_STACK="curryxu-blog-base"
   APP_STACK="curryxu-blog-app"
