@@ -18,6 +18,18 @@
 
 容器用 `--no-healthcheck` 启动，一次检查 = `docker exec` 执行任务定义里后端的那条命令。改前镜像由 `3084b72` 的 Dockerfile 构建。
 
+命令（`CHECK` = `import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')`，数据库指向无人监听的端口）：
+
+```
+docker run -d --no-healthcheck -e DATABASE_URL=… <镜像> uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8000
+docker exec <容器> python -c "$CHECK"                       # 就绪后等 10 s，再连做 120 次
+docker exec <容器> cat /sys/fs/cgroup/memory.stat           # 前后各读一次
+docker update --memory <上限> --memory-swap <上限> <容器>    # 仅内存上限一项
+docker exec -d <容器> sh -c 'while true; do python -c "<CHECK>" && echo >>/tmp/ok || echo >>/tmp/bad; done'
+```
+
+内存上限一项每 15 s 读一次 `memory.current`、`memory.stat`、`memory.events` 与成功、失败计数。
+
 120 次检查前后（字节）：
 
 | 镜像 | `slab_reclaimable` | `anon` | `memory.current` | 耗时 |
@@ -56,7 +68,7 @@
 | arch.md §2 绿灯 | 上面的 `make check` | 符合（e2e 待 CI） |
 | arch.md §4 注释只写为什么 | Dockerfile 与脚本的两处注释都写原因 | 符合 |
 | arch.md §5 可追溯 | 上表 | 符合 |
-| arch.md §8、§9、§10 | 代码改动只有 `apps/api/Dockerfile` 与 `scripts/check-web-image.sh`；健康检查、目录、依赖、`deploy/` 不变 | 符合 |
+| arch.md §3、§8、§10 | 代码改动只有 `apps/api/Dockerfile` 与 `scripts/check-web-image.sh`；健康检查、目录、依赖、`deploy/` 不变 | 符合 |
 | docs/baseline/design.md、prod.md §8 | 不涉及界面与数据 | 不适用 |
 
 ### 结论范围
