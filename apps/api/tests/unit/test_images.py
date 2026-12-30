@@ -6,11 +6,12 @@ import contextlib
 import random
 import struct
 import tracemalloc
+from collections.abc import Callable
 
 import pytest
 
 from app.core.errors import ValidationFailed
-from app.core.images import clean_image
+from app.core.images import clean_image, exif_orientation, read_image
 from tests.image_samples import (
     COMMENT,
     EXIF_MARK,
@@ -18,14 +19,18 @@ from tests.image_samples import (
     gif,
     gif_blocks,
     jpeg,
+    jpeg_oriented,
     jpeg_segment,
+    orientation_tiff,
     png,
     png_chunk,
+    png_oriented,
     riff_chunk,
     riff_webp,
     vp8l,
     vp8x,
     webp,
+    webp_oriented,
 )
 
 MESSAGES = {
@@ -280,3 +285,102 @@ def test_改坏的字节_只会被拒绝或照常处理(data: bytes) -> None:
             broken[position] = rng.choice([0, 1, 0x3B, 0x7F, 0xFF, rng.randrange(256)])
         with contextlib.suppress(ValidationFailed):
             clean_image(bytes(broken))
+
+
+ORIENTED = [jpeg_oriented, png_oriented, webp_oriented]
+
+
+@pytest.mark.parametrize("order", ["<", ">"], ids=["little-endian", "big-endian"])
+@pytest.mark.parametrize("make", ORIENTED)
+def test_图片按现有规则处理_读出拍摄方向(make: Callable[[int, str], bytes], order: str) -> None:
+    for orientation in range(1, 9):
+        assert exif_orientation(make(orientation, order)) == orientation
+
+
+@pytest.mark.parametrize("make", ORIENTED)
+def test_图片按现有规则处理_清理后不再带拍摄方向(make: Callable[[int], bytes]) -> None:
+    assert exif_orientation(clean_image(make(6)).data) == 1
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        jpeg_with(
+            jpeg_segment(0xE1, b"http://ns.adobe.com/xap/1.0/\x00" + SECRET),
+            jpeg_segment(0xE1, EXIF_MARK + orientation_tiff(6)),
+        ),
+        jpeg_with(b"\xff\xff" + jpeg_segment(0xE1, EXIF_MARK + orientation_tiff(6))),
+        png(4, 4)[:-12] + png_chunk(b"eXIf", orientation_tiff(6)) + png_chunk(b"IEND", b""),
+        riff_webp(vp8l(5, 3), riff_chunk(b"EXIF", EXIF_MARK + orientation_tiff(6))),
+        riff_webp(riff_chunk(b"JUNK", b"odd"), riff_chunk(b"EXIF", orientation_tiff(6))),
+    ],
+    ids=["jpeg-after-xmp", "jpeg-fill-bytes", "png-after-pixels", "webp-prefixed", "webp-padded"],
+)
+def test_图片按现有规则处理_拍摄方向不在开头也读得出(data: bytes) -> None:
+    assert exif_orientation(data) == 6
+
+
+def bad_tiffs() -> dict[str, bytes]:
+    good = orientation_tiff(6)
+    return {
+        "empty": b"",
+        "unknown-order": b"XX" + good[2:],
+        "not-tiff": b"II+\x00" + good[4:],
+        "directory-past-end": good[:4] + struct.pack("<I", 0xFFFFFFFF) + good[8:],
+        "directory-at-end": good[:4] + struct.pack("<I", len(good)) + good[8:],
+        "entry-cut-short": good[:18],
+        "count-without-entries": good[:8] + struct.pack("<H", 0xFFFF),
+        "no-orientation-tag": exif_tiff(),
+        "value-zero": orientation_tiff(0),
+        "value-nine": orientation_tiff(9),
+        "text-type": good[:12] + struct.pack("<H", 2) + good[14:],
+        "two-values": good[:14] + struct.pack("<I", 2) + good[18:],
+    }
+
+
+@pytest.mark.parametrize("tiff", bad_tiffs().values(), ids=bad_tiffs().keys())
+def test_图片按现有规则处理_读不出的拍摄方向按正常算(tiff: bytes) -> None:
+    samples = [
+        jpeg_with(jpeg_segment(0xE1, EXIF_MARK + tiff)),
+        png_with(png_chunk(b"eXIf", tiff)),
+        riff_webp(vp8l(5, 3), riff_chunk(b"EXIF", tiff)),
+    ]
+    for data in samples:
+        assert exif_orientation(data) == 1
+
+
+@pytest.mark.parametrize(
+    "data",
+    [jpeg(16, 8), png(4, 4), webp(5, 3), gif(3, 2), b"", b"text", b"\xff\xd8\xff",
+     b"\xff\xd8\xff\xe1\x00\x00", b"\x89PNG\r\n\x1a\n\xff\xff\xff\xffeXIf",
+     b"RIFF\xff\xff\xff\xffWEBPEXIF\xff\xff\xff\xff"],
+)  # fmt: skip
+def test_图片按现有规则处理_没有拍摄方向按正常算(data: bytes) -> None:
+    assert exif_orientation(data) == 1
+
+
+@pytest.mark.parametrize("order", ["<", ">"], ids=["little-endian", "big-endian"])
+@pytest.mark.parametrize("make", ORIENTED)
+def test_图片按现有规则处理_拍摄方向遇截断和改坏的字节不出错(
+    make: Callable[[int, str], bytes], order: str
+) -> None:
+    data = make(6, order)
+    for length in range(len(data)):
+        assert exif_orientation(data[:length]) in (1, 6), length
+    rng = random.Random(0)
+    for _ in range(4000):
+        broken = bytearray(data)
+        for _ in range(rng.randint(1, 4)):
+            position = rng.randrange(len(broken))
+            broken[position] = rng.choice([0, 1, 0x3B, 0x7F, 0xFF, rng.randrange(256)])
+        assert 1 <= exif_orientation(bytes(broken)) <= 8
+
+
+def test_图片按现有规则处理_超宽图仍读得出尺寸() -> None:
+    image = read_image(png(1601, 10))
+    assert (image.ext, image.width, image.height) == ("png", 1601, 10)
+    assert read_image(png(1600, 5001)).height == 5001
+    assert read_image(gif(4097, 1)).width == 4097
+    assert read_image(png(4, 4, text=True)).data == png(4, 4)
+    with pytest.raises(ValidationFailed):
+        read_image(png(0, 4))

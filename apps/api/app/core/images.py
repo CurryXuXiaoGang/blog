@@ -34,6 +34,7 @@ _JPEG_TABLES = frozenset({0xC4, 0xDB, 0xDD})  # DHT, DQT, DRI
 # in scan data FF is followed by 00 or a restart number; anything else ends the scan
 _JPEG_MARKER = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 _JPEG_FILL = re.compile(rb"\xff*")
+_EXIF_PREFIX = b"Exif\x00\x00"
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,19 @@ class CleanImage:
 
 def clean_image(data: bytes) -> CleanImage:
     """Raises ValidationFailed, on field "file", for anything that may not be stored."""
+    image = read_image(data)
+    if image.ext == "gif":
+        _check_gif_side(image.width, image.height)
+    elif image.width > MAX_WIDTH or image.width * image.height > MAX_PIXELS:
+        raise _refused("too_large_dimensions")
+    return image
+
+
+def read_image(data: bytes) -> CleanImage:
+    """`clean_image` without the limit on the picture's size, for saying how big a refused one is.
+
+    A GIF frame that reaches past `MAX_GIF_SIDE` is still refused while the file is walked.
+    """
     if data.startswith(b"\xff\xd8\xff"):
         image = _jpeg(data)
     elif data.startswith(_PNG_SIGNATURE):
@@ -59,11 +73,88 @@ def clean_image(data: bytes) -> CleanImage:
 
     if not image.width or not image.height:
         raise _refused("corrupt")
-    if image.ext == "gif":
-        _check_gif_side(image.width, image.height)
-    elif image.width > MAX_WIDTH or image.width * image.height > MAX_PIXELS:
-        raise _refused("too_large_dimensions")
     return image
+
+
+def exif_orientation(data: bytes) -> int:
+    """How the EXIF block says to turn the picture, 1 to 8; 1 (as it lies) if there is no telling.
+
+    Never raises: a short slice reads as a small number or fails a comparison.
+    """
+    if data.startswith(b"\xff\xd8\xff"):
+        tiff = _jpeg_exif(data)
+    elif data.startswith(_PNG_SIGNATURE):
+        tiff = _png_exif(data)
+    elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        tiff = _webp_exif(data)
+    else:
+        return 1
+    # some writers keep the JPEG prefix inside the PNG or WebP block as well
+    return _tiff_orientation(tiff.removeprefix(_EXIF_PREFIX))
+
+
+def _jpeg_exif(data: bytes) -> bytes:
+    """The first APP1 segment before the picture that holds EXIF, or nothing."""
+    position = 2
+    while data[position : position + 1] == b"\xff":
+        fill = _JPEG_FILL.match(data, position)
+        position = fill.end() if fill else position
+        marker = data[position : position + 1]
+        length = int.from_bytes(data[position + 1 : position + 3])
+        if marker in (b"", b"\xd9", b"\xda") or length < 2:
+            break
+        payload = data[position + 3 : position + 1 + length]
+        if marker == b"\xe1" and payload.startswith(_EXIF_PREFIX):
+            return payload
+        position += 1 + length
+    return b""
+
+
+def _png_exif(data: bytes) -> bytes:
+    position = len(_PNG_SIGNATURE)
+    while position + 8 <= len(data):
+        length = int.from_bytes(data[position : position + 4])
+        if data[position + 4 : position + 8] == b"eXIf":
+            return data[position + 8 : position + 8 + length]
+        position += length + 12
+    return b""
+
+
+def _webp_exif(data: bytes) -> bytes:
+    position = 12
+    while position + 8 <= len(data):
+        length = int.from_bytes(data[position + 4 : position + 8], "little")
+        if data[position : position + 4] == b"EXIF":
+            return data[position + 8 : position + 8 + length]
+        position += 8 + length + length % 2
+    return b""
+
+
+def _tiff_orientation(tiff: bytes) -> int:
+    """Tag 0x0112 of the first directory: one SHORT or LONG."""
+    order: Literal["little", "big"]
+    if tiff.startswith(b"II*\x00"):
+        order = "little"
+    elif tiff.startswith(b"MM\x00*"):
+        order = "big"
+    else:
+        return 1
+
+    def number(start: int, length: int) -> int:
+        return int.from_bytes(tiff[start : start + length], order)
+
+    directory = number(4, 4)
+    for index in range(number(directory, 2)):
+        entry = directory + 2 + 12 * index
+        if entry + 12 > len(tiff):
+            break
+        if number(entry, 2) == 0x0112:
+            size = {3: 2, 4: 4}.get(number(entry + 2, 2))
+            if size is None or number(entry + 4, 4) != 1:
+                break
+            value = number(entry + 8, size)
+            return value if 1 <= value <= 8 else 1
+    return 1
 
 
 def _refused(code: str) -> ValidationFailed:
