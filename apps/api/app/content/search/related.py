@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.content.search.index import IndexedPost  # it imports this module
+
+# two neighbouring Chinese characters, overlapping, or a word or number of two or more
+_FEATURE = re.compile(r"(?=([\u4e00-\u9fff]{2}))|([a-z0-9]{2,})")
+_KEPT_FEATURES = 200
+_MIN_PUBLISHED = 3
+_TAG_WEIGHT = 0.2
+
+
+def features(title: str, summary: str, body: str) -> Counter[str]:
+    """What a post is about: its heaviest words and pairs of characters (design D12)."""
+    counts: Counter[str] = Counter()
+    for text, weight in ((title, 3), (summary, 2), (body, 1)):
+        for pair, word in _FEATURE.findall(text.lower()):
+            counts[pair or word] += weight
+    return Counter(dict(counts.most_common(_KEPT_FEATURES)))
+
+
+def rank_related(
+    current: IndexedPost, others: list[IndexedPost], limit: int = 3
+) -> list[IndexedPost]:
+    """The posts most like `current`; shared tags reorder them but never add one."""
+    others = [post for post in others if post.id != current.id]
+    published = len(others) + 1
+    if published < _MIN_PUBLISHED:
+        return []
+    frequency = Counter(feature for post in (current, *others) for feature in post.features)
+    # N + 1 keeps a word that every post has above zero, which matters while there are few posts
+    idf = {feature: math.log((published + 1) / df) for feature, df in frequency.items()}
+    scored: list[tuple[float, IndexedPost]] = []
+    for post in others:
+        similarity = _cosine(current.features, post.features, idf)
+        if similarity > 0:
+            scored.append((similarity + _TAG_WEIGHT * _jaccard(current.tags, post.tags), post))
+    scored.sort(key=lambda entry: (entry[0], entry[1].published_at), reverse=True)
+    return [post for _, post in scored[:limit]]
+
+
+def _cosine(a: Counter[str], b: Counter[str], idf: dict[str, float]) -> float:
+    # fsum does not depend on the order, so equally similar posts tie exactly
+    dot = math.fsum(a[feature] * b[feature] * idf[feature] ** 2 for feature in a.keys() & b.keys())
+    return dot / (_length(a, idf) * _length(b, idf)) if dot else 0.0
+
+
+def _length(counts: Counter[str], idf: dict[str, float]) -> float:
+    return math.sqrt(math.fsum((count * idf[feature]) ** 2 for feature, count in counts.items()))
+
+
+def _jaccard(a: frozenset[str], b: frozenset[str]) -> float:
+    return len(a & b) / len(a | b) if a and b else 0.0

@@ -549,6 +549,66 @@ export type SaveInput = {
 };
 
 /**
+ * SearchHit
+ */
+export type SearchHit = {
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Snippet
+     */
+    snippet: Array<Segment>;
+    /**
+     * Title
+     */
+    title: Array<Segment>;
+};
+
+/**
+ * SearchPage
+ */
+export type SearchPage = {
+    /**
+     * Items
+     */
+    items: Array<SearchHit>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * Segment
+ *
+ * A piece of text; `hit` marks what matched the search.
+ */
+export type Segment = {
+    /**
+     * Hit
+     */
+    hit: boolean;
+    /**
+     * Text
+     */
+    text: string;
+};
+
+/**
  * VersionInput
  *
  * An action on the stored working copy, naming the version it was decided on.
@@ -1351,6 +1411,48 @@ export type GetPostResponses = {
 };
 
 export type GetPostResponse = GetPostResponses[keyof GetPostResponses];
+
+export type SearchPostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Q
+         */
+        q?: string;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/search';
+};
+
+export type SearchPostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+};
+
+export type SearchPostsError = SearchPostsErrors[keyof SearchPostsErrors];
+
+export type SearchPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchPage;
+};
+
+export type SearchPostsResponse = SearchPostsResponses[keyof SearchPostsResponses];
 
 export type HealthzData = {
     body?: never;

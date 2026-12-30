@@ -9,6 +9,7 @@ import httpx
 from fastapi import FastAPI
 
 from app import probes
+from app.content.search.index import SearchIndex
 from app.core.admin import install_admin_middleware
 from app.core.auth import TokenVerifier
 from app.core.config import Settings, get_settings
@@ -16,7 +17,7 @@ from app.core.db.session import create_session_factory, dispose_session_factory
 from app.core.logging import setup_logging
 from app.core.openapi import install_custom_openapi, operation_id
 from app.core.problem import install_error_handlers
-from app.core.quota import ByteBudget, DailyByteCounter
+from app.core.quota import ByteBudget, DailyByteCounter, WindowCounter
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -69,6 +70,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reader_memory = ByteBudget(
         _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
+    app.state.search_index = SearchIndex()
+    app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)

@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import Row
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content import repositories
+from app.content.search.related import features
+from app.content.search.text import plain_text
+
+
+@dataclass(frozen=True)
+class IndexedPost:
+    """A published post as readers see it now."""
+
+    id: uuid.UUID
+    slug: str
+    published_at: datetime
+    title: str
+    summary: str
+    body: str  # plain text, no Markdown
+    features: Counter[str]
+    tags: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class _Text:
+    title: str
+    summary: str
+    body: str
+    features: Counter[str]
+
+
+class SearchIndex:
+    """The text of every published post, held in the process (design D2).
+
+    Which posts are published is asked of the database every time, so publishing, updating and
+    unpublishing count from the next request on; only content that changed is read again.
+    """
+
+    def __init__(self) -> None:
+        self._texts: dict[tuple[uuid.UUID, datetime], _Text] = {}
+        self._lock = asyncio.Lock()
+
+    async def snapshot(self, session: AsyncSession) -> list[IndexedPost]:
+        """Every published post, newest first."""
+        # taken before the first query, so that waiting requests hold no database connection
+        async with self._lock:
+            versions = await repositories.list_published_versions(session)
+            missing = {
+                post_id: updated_at
+                for post_id, updated_at, _, _ in versions
+                if (post_id, updated_at) not in self._texts
+            }
+            if missing:
+                rows = await repositories.list_contents(session, list(missing))
+                built = await asyncio.to_thread(_texts, rows)
+                known = self._texts | {(key, missing[key]): text for key, text in built.items()}
+            else:
+                known = self._texts
+            # unpublished posts and older versions are let go
+            current = ((post_id, updated_at) for post_id, updated_at, _, _ in versions)
+            self._texts = {key: known[key] for key in current if key in known}
+            texts = self._texts
+
+        posts: list[IndexedPost] = []
+        for post_id, updated_at, published_at, slug in versions:
+            text = texts.get((post_id, updated_at))
+            if text is None:
+                continue  # unpublished between the two queries
+            assert published_at  # the published_at_set constraint covers published posts
+            posts.append(
+                IndexedPost(
+                    id=post_id,
+                    slug=slug,
+                    published_at=published_at,
+                    title=text.title,
+                    summary=text.summary,
+                    body=text.body,
+                    features=text.features,
+                )
+            )
+        return posts
+
+
+def _texts(rows: Sequence[Row[uuid.UUID, str, str, str]]) -> dict[uuid.UUID, _Text]:
+    texts: dict[uuid.UUID, _Text] = {}
+    for post_id, title, summary, markdown in rows:
+        body = plain_text(markdown)
+        texts[post_id] = _Text(title, summary, body, features(title, summary, body))
+    return texts

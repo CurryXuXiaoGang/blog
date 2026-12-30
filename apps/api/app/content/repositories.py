@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 
 from sqlalchemy import Row, Select, func, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
@@ -56,6 +57,28 @@ async def find_neighbour(
     else:
         statement = statement.where(key < here).order_by(Post.published_at.desc(), Post.id.desc())
     return (await session.execute(statement.limit(1))).one_or_none()
+
+
+async def list_published_versions(
+    session: AsyncSession,
+) -> Sequence[Row[uuid.UUID, datetime, datetime | None, str]]:
+    """What search needs to tell which published posts are new to it, newest first."""
+    statement = (
+        _published()
+        .with_only_columns(Post.id, Post.updated_at, Post.published_at, PostSlug.slug)
+        .order_by(Post.published_at.desc(), Post.id.desc())
+    )
+    return (await session.execute(statement)).all()
+
+
+async def list_contents(
+    session: AsyncSession, ids: Sequence[uuid.UUID]
+) -> Sequence[Row[uuid.UUID, str, str, str]]:
+    """The content of those of `ids` that are published now, in no particular order."""
+    statement = select(Post.id, Post.title, Post.summary, Post.body_markdown).where(
+        Post.id.in_(ids), Post.status == PostStatus.PUBLISHED
+    )
+    return (await session.execute(statement)).all()
 
 
 # The authoring side: working copies, each with its post and current slug once published.
