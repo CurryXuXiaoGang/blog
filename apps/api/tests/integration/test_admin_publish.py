@@ -135,6 +135,10 @@ async def test_标签随发布生效__保存后读者看不到_只改标签后�
         before = await _live_tags(db_session, post_id)
         updated = await _publish(client, post_id, 3)
         again = await _publish(client, post_id, 4)
+        public_tags = await client.get("/api/v1/tags")
+        old_tag = await client.get("/api/v1/tags", params={"name": "旧"})
+        old_posts = await client.get(_PUBLIC, params={"tag": "旧"})
+        public_post = await client.get(f"{_PUBLIC}/hello")
 
     assert first.status_code == saved.status_code == 200, saved.text
     assert saved.json()["hasUnpublishedChanges"] is True
@@ -146,6 +150,11 @@ async def test_标签随发布生效__保存后读者看不到_只改标签后�
     assert updated.json()["publicUpdatedAt"] == first.json()["publicUpdatedAt"]
     assert again.json() == updated.json()
     assert await _live_tags(db_session, post_id) == (["新"], ["新"])
+    # readers get the new tag only; the web page turns the empty answer for 旧 into its 404
+    assert public_tags.json()["items"] == [{"name": "新", "count": 1}]
+    assert old_tag.json()["items"] == []
+    assert old_posts.json()["items"] == []
+    assert public_post.json()["tags"] == ["新"]
 
 
 async def test_发布与更新__首次发布草稿(postgres_url: str, db_session: AsyncSession) -> None:

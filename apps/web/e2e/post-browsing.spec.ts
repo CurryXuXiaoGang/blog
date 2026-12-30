@@ -5,7 +5,7 @@
  * assert against an empty database.
  */
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import { clearPosts, clearWorkingCopies, compose, seedPosts, type SeedPost } from './seed'
 import { expectTapTarget } from './tap'
@@ -174,6 +174,8 @@ test.describe('浏览页的手机宽度与可访问性__长标签与点击范围
       // An error page has nothing to scroll either.
       await expect(shown, address).toBeVisible()
       await expectNoSidewaysScroll(page, address)
+      // The root is still at twice its size. The page for 云 does not show the long tag.
+      if (address !== addressOf('云')) await expectWrappedWhole(shown, long, address)
     }
     await page.goto('/posts/a/')
     const short = page.locator('article header').getByRole('link', { name: '云', exact: true })
@@ -321,6 +323,31 @@ async function expectNoSidewaysScroll(page: Page, address: string): Promise<void
     )
     expect(overflow, `${address} at ${size}`).toBeLessThanOrEqual(0)
   }
+}
+
+/** `text`, somewhere inside `shown`, takes more than one line and none of it is cut off. */
+async function expectWrappedWhole(shown: Locator, text: string, where: string): Promise<void> {
+  const seen = await shown.evaluate((root, wanted) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    let node = walker.nextNode()
+    while (node && !node.textContent!.includes(wanted)) node = walker.nextNode()
+    if (!node) return null
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const lines = new Set([...range.getClientRects()].map((rect) => Math.round(rect.top)))
+    // An inline element has no width of its own to overflow.
+    let holder = node.parentElement!
+    while (getComputedStyle(holder).display === 'inline') holder = holder.parentElement!
+    return {
+      lines: lines.size,
+      overflow: holder.scrollWidth - holder.clientWidth,
+      textOverflow: getComputedStyle(holder).textOverflow,
+    }
+  }, text)
+  expect(seen, where).not.toBeNull()
+  expect(seen!.lines, where).toBeGreaterThan(1)
+  expect(seen!.overflow, where).toBeLessThanOrEqual(0)
+  expect(seen!.textOverflow, where).not.toBe('ellipsis')
 }
 
 test.describe('首页入口__320px', () => {
@@ -479,6 +506,7 @@ test.describe('编辑标签到浏览', () => {
 
       await expectNoSidewaysScroll(page, '/write/edit')
       // The root is still at twice its size.
+      await expectWrappedWhole(added, long, '/write/edit')
       const box = (await added.boundingBox())!
       expect(box.x + box.width).toBeLessThanOrEqual(320)
     })
