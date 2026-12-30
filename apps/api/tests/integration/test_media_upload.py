@@ -327,6 +327,9 @@ async def test_上传上限__当天用完时并发两个只成一个(
     assert sorted(r.status_code for r in responses) == [201, 429]
     refused = next(r for r in responses if r.status_code == 429)
     assert refused.json()["message"] == _DAY_FULL
+    # server reasons in the interface language: the page words it from these
+    assert refused.json()["code"] == "daily_limit"
+    assert refused.json()["params"] == {"limit": 50}
     # one hour to midnight in Shanghai
     assert refused.headers["retry-after"] == "3600"
     assert await _count(db_session) == 50
@@ -423,6 +426,7 @@ async def test_上传上限__总量满了返回409并说明已用量(
 
     _assert_problem(response, 409, "storage_full")
     assert response.json()["message"] == _FULL
+    assert response.json()["params"] == {"usedBytes": used}
     assert await _count(db_session) == 2
     assert _keys(bucket) == []
 

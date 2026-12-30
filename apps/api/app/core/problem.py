@@ -42,6 +42,7 @@ class ProblemDetails(CamelModel):
     error: str
     retry_after_seconds: int | None = None
     code: str | None = None
+    params: dict[str, int] | None = None
     errors: list[FieldError] | None = None
     current: CurrentVersion | None = None
 
