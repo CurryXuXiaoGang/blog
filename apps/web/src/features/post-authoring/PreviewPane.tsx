@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type Preview from './Preview'
 import type { SaveState } from './saveController'
+import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
 type View = { kind: 'loading' } | { kind: 'failed' } | { kind: 'ready'; Component: typeof Preview }
@@ -13,6 +14,7 @@ export default function PreviewPane({ state, authUrl, onBack }: Props) {
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [slow, setSlow] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const t = useWriteText()
 
   useEffect(() => {
     let current = true
@@ -54,12 +56,12 @@ export default function PreviewPane({ state, authUrl, onBack }: Props) {
         />
       ) : (
         <div role="status" className={styles.write}>
-          {view.kind === 'loading' && slow && <p className={styles.text}>正在读取</p>}
+          {view.kind === 'loading' && slow && <p className={styles.text}>{t('loading')}</p>}
           {view.kind === 'failed' && (
             <div className={`${styles.card} ${styles.notice}`}>
-              <p className={styles.text}>预览加载失败</p>
+              <p className={styles.text}>{t('previewFailed')}</p>
               <button type="button" className={styles.button} onClick={retry}>
-                重试
+                {t('retry')}
               </button>
             </div>
           )}
@@ -70,7 +72,7 @@ export default function PreviewPane({ state, authUrl, onBack }: Props) {
         className={`${styles.button} ${styles.back} ${styles.wideOnly}`}
         onClick={onBack}
       >
-        返回编辑
+        {t('backToEditing')}
       </button>
     </>
   )

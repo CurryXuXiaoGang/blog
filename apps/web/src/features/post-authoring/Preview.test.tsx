@@ -2,10 +2,11 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renewSession } from '@/lib/login'
 import Preview from './Preview'
+import { renderIn } from './testLang'
 
 vi.mock('@/lib/login', () => ({ renewSession: vi.fn() }))
 
-const NOTE = '这是预览，只有你看得到。样子和发布后一样。'
+const NOTE = '这是预览，只有你看得到。发布后，「复制」「目录」等按读者的语言显示。'
 const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文' }
 const SAVED = {
   fields: FIELDS,
@@ -84,6 +85,25 @@ describe('预览', () => {
 
     await update(withBody('[链](https://example.org/)'))
     expect(screen.getByRole('link', { name: '链' })).toHaveAttribute('target', '_blank')
+  })
+})
+
+describe('预览用作者的界面语言', () => {
+  it('预览用作者的界面语言 / 预览中切换：说明与「尚未保存」跟着语言，正文节点不变', async () => {
+    const { container, switchTo } = renderIn('en', <Preview {...SAVED} unsaved />)
+    await act(async () => {})
+    const body = postBody(container)
+
+    const note =
+      'This is a preview only you can see. Once published, controls like “Copy” and “Contents” follow each reader’s language.'
+    expect(screen.getByText(note)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Not saved yet')
+
+    switchTo('zh')
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('尚未保存')
+    expect(postBody(container)).toBe(body)
+    expect(body).toHaveTextContent(/^正文$/)
   })
 })
 

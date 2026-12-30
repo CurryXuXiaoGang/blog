@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { ArticleView, renderMarkdown } from '@/features/post-reading'
 import { createAdminApi, type PostFields } from '@/lib/admin-api'
 import { focusHeading } from './useHeading'
+import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
 type Props = {
@@ -33,6 +34,7 @@ export default function Preview(props: Props) {
   const { title, bodyMarkdown } = fields
   const [rendered, setRendered] = useState(NOTHING)
   const article = useRef<HTMLDivElement>(null)
+  const t = useWriteText()
 
   useEffect(() => {
     let current = true
@@ -78,9 +80,9 @@ export default function Preview(props: Props) {
   return (
     <>
       <div className={`${styles.write} ${styles.tip}`}>
-        <p className={styles.text}>这是预览，只有你看得到。样子和发布后一样。</p>
+        <p className={styles.text}>{t('previewNote')}</p>
         <p role="status" className={styles.text}>
-          {unsaved && '尚未保存'}
+          {unsaved && t('notSaved')}
         </p>
       </div>
       <div ref={article} className={styles.preview} onErrorCapture={retryImage}>

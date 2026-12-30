@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import { clearPosts, clearWorkingCopies } from './seed'
 
-const NOTE = '这是预览，只有你看得到。样子和发布后一样。'
+const NOTE = '这是预览，只有你看得到。发布后，「复制」「目录」等按读者的语言显示。'
 const SCRIPTS = '**/_next/static/**'
 /** In the renderer's code only: the prefix it gives every id. */
 const RENDERER = 'user-content-'

@@ -1963,3 +1963,38 @@ describe('服务器原因用界面语言', () => {
     expect([api.get.mock.calls.length, api.save.mock.calls.length]).toEqual(requests)
   })
 })
+
+describe('预览用作者的界面语言', () => {
+  const BODY = '## 一\n\n## 二\n\n## 三\n\n```bash\nexit 0\n```'
+
+  it('预览用作者的界面语言 / 英文预览与预览中切换；作者写的内容不翻译 / 英文界面编辑中文文章', async () => {
+    api.get.mockResolvedValue(found(post({ bodyMarkdown: BODY })))
+    const { switchTo } = await openIn('en')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Preview' })[0]!)
+    await vi.dynamicImportSettled()
+    await pass(0)
+
+    const body = document.querySelector<HTMLElement>('[data-post-body]')!
+    const title = screen.getByRole('heading', { level: 1, name: '示例' })
+    const section = within(body).getByRole('heading', { name: '一' })
+    const code = body.querySelector('code')!
+    expect(screen.getByRole('navigation', { name: 'Contents' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back to editing' })).toBeInTheDocument()
+    expect(screen.getByText(/^This is a preview only you can see\./)).toBeInTheDocument()
+    expect([title.lang, body.lang, code.lang]).toEqual(['zh-CN', 'zh-CN', 'zh-CN'])
+
+    switchTo('zh')
+
+    expect(screen.getByRole('navigation', { name: '目录' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回编辑' })).toBeInTheDocument()
+    expect(screen.getByText(/^这是预览，只有你看得到。/)).toBeInTheDocument()
+    expect(document.querySelector('[data-post-body]')).toBe(body)
+    expect(within(body).getByRole('heading', { name: '一' })).toBe(section)
+    expect(body.querySelector('code')).toBe(code)
+    expect(code).toHaveTextContent('exit 0')
+    expect(api.get).toHaveBeenCalledTimes(1)
+    expect(api.save).not.toHaveBeenCalled()
+  })
+})
