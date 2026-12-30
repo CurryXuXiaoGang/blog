@@ -24,7 +24,7 @@
 
 ## 5. 投递工具与说明
 
-- [ ] 5.1 写投递命令：试跑、身份核对、上传、等结果（Req: 投递工具只用指定的登录、投递方得到结果；Verify: `tests/unit/test_agent_draft_tool.py`）
+- [x] 5.1 写投递命令：试跑、身份核对、上传、等结果（Req: 投递工具只用指定的登录、投递方得到结果；Verify: `tests/unit/test_agent_draft_tool.py`）
 - [ ] 5.2 写用法页，更新能力地图与架构基线的偏离记录（Req: 投递的文章存成草稿；Verify: 按用法页的示例文件夹试跑通过，`make check` 与 `make e2e` 通过）
 
 ## Workflow follow-up
