@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminApi, AdminFailure, AdminPost, PostFields } from '@/lib/admin-api'
+import { keepBackup, listBackups, type Backup } from './backup'
 import { actionErrors, createSaveController, type SaveController } from './saveController'
 
 const ID = '00000000-0000-4000-8000-000000000001'
@@ -2883,6 +2884,11 @@ describe('新旧接口混着的一次编辑', () => {
       }
       return reply({ ok: true, data: answer() } as const)
     })
+    discard.mockImplementation(async (_, version) => {
+      if (version !== held!.version) return conflict(held!.version)
+      held = { ...held!, version: version + 1 }
+      return { ok: true, data: answer() }
+    })
     publish.mockImplementation(async (_, version) => {
       if (version !== held!.version) return conflict(held!.version)
       held = { ...held!, status: 'published', version: version + 1 }
@@ -2991,12 +2997,20 @@ describe('新旧接口混着的一次编辑', () => {
     expect(server.held().tags).toEqual(['原'])
   })
 
-  it('C2 回读仍是旧接口：照常带标签保存，内容不丢', async () => {
+  it('C2 回读仍是旧接口：不发送，内容还在，新接口回来后进冲突', async () => {
     const server = rollout(post(1, tagged('文', '原')), 'old')
     await type(tagged('文', '新'))
 
-    expect(sent()).toEqual([tagged('文', '新')])
-    expect(controller.state).toMatchObject({ phase: 'failed', dirty: true })
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      fields: tagged('文', '新'),
+      failure: { kind: 'server', status: 503 },
+    })
+    server.use('new')
+    await controller.flush()
+    expect(controller.state.conflict?.theirs.tags).toEqual(['原'])
     expect(server.held().tags).toEqual(['原'])
   })
 
@@ -3022,6 +3036,116 @@ describe('新旧接口混着的一次编辑', () => {
 
     expect(server.held()).toMatchObject({ bodyMarkdown: '改', tags: ['原'] })
     expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  /** What this page keeps on the device when it goes away now. */
+  function kept() {
+    localStorage.clear()
+    const keeper = keepBackup({ id: ID, read: () => controller.state, onAvailable: vi.fn() })
+    keeper.changed()
+    window.dispatchEvent(new Event('pagehide'))
+    keeper.close()
+    return listBackups()[0]!.data
+  }
+
+  /** The page is closed and the post opened again, over the new API, and the backup restored. */
+  async function reopenAndRestore(server: AdminPost, data: Backup) {
+    controller.dispose()
+    save.mockClear()
+    rollout(server, 'new')
+    controller.restore(data)
+    await pass(3000)
+  }
+
+  it.each([
+    ['加了标签', [tagged('文', '乙')], ['乙']],
+    ['加了又删', [tagged('文', '乙'), tagged('改')], []],
+  ])('N1 没见过标签时%s的备份，恢复后进冲突而不是盖掉', async (_, edits, mine) => {
+    const server = post(1, tagged('文', '甲'))
+    rollout(server, 'old')
+    edits.forEach((fields) => controller.edit(fields))
+    const data = kept()
+    expect(data).toMatchObject({ tags: mine, baseVersion: 0 })
+    await reopenAndRestore(server, data)
+
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state.conflict?.theirs.tags).toEqual(['甲'])
+    expect(controller.state.fields.tags).toEqual(mine)
+  })
+
+  it('N1 这样的备份与服务器相同：恢复后不进冲突，接着能保存', async () => {
+    rollout(post(1, tagged('文', '原')), 'old')
+    controller.edit(tagged('改', '乙'))
+    await reopenAndRestore(post(2, tagged('改', '乙')), kept())
+
+    expect(controller.state).toMatchObject({ dirty: false, baseVersion: 2 })
+    expect(controller.state.conflict).toBeUndefined()
+    await type(tagged('再改', '乙'))
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false, baseVersion: 3 })
+  })
+
+  it('N2 别处改了标签后旧接口回应冲突，选本机内容不把旧标签盖上去', async () => {
+    const server = rollout(post(1, tagged('文', '甲')), 'new')
+    server.elsewhere(tagged('别处', '乙'))
+    server.use('old')
+    await type(tagged('改', '甲'))
+    server.use('new')
+    await controller.resolveMine()
+
+    expect(server.held()).toMatchObject({ bodyMarkdown: '改', tags: ['乙'] })
+    expect(controller.state.conflict).toBeUndefined()
+    expect(controller.state.fields.tags).toEqual(['乙'])
+  })
+
+  it('N2 标签没法确认时改标签：回读仍旧则不发，新接口回来后进冲突', async () => {
+    const server = rollout(post(1, tagged('文', '甲')), 'new')
+    server.elsewhere(tagged('别处', '乙'))
+    server.use('old')
+    await type(tagged('改', '甲'))
+    await controller.resolveMine()
+    save.mockClear()
+    await type(tagged('改', '甲', '丙'))
+
+    expect(save).not.toHaveBeenCalled()
+    server.use('new')
+    await controller.flush()
+    expect(controller.state.conflict?.theirs.tags).toEqual(['乙'])
+    expect(server.held().tags).toEqual(['乙'])
+  })
+
+  it('N3 带标签的新建没成后全部清空：不再算未保存', async () => {
+    rollout(null, 'new')
+    create.mockResolvedValueOnce(lost)
+    await type(tagged('文', '甲'))
+    await type(tagged(''))
+
+    expect(controller.state.dirty).toBe(false)
+  })
+
+  it('N4 放弃修改成功后，之前记下的别处标签不再引出冲突', async () => {
+    const server = rollout(post(1, tagged('文', '原'), { status: 'published' }), 'old')
+    controller.edit(tagged('文', '新'))
+    server.use('new')
+    const result = await controller.act('discard', controller.state)
+    expect(result.ok).toBe(true)
+    await type({ ...controller.state.fields, bodyMarkdown: '改' })
+
+    expect(controller.state.conflict).toBeUndefined()
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    expect(server.held()).toMatchObject({ bodyMarkdown: '改', tags: ['原'] })
+  })
+
+  it('N5 标签还没了结时别处改过：进冲突，不当成没有未保存的内容', async () => {
+    const server = rollout(post(1, tagged('文')), 'new')
+    server.loseNext()
+    await type(tagged('改', '甲'))
+    server.use('old')
+    await type(tagged('改'))
+    server.elsewhere(tagged('别处', '甲'))
+    await controller.flush()
+
+    expect(controller.state.conflict).toBeDefined()
+    expect(controller.state.fields).toEqual(tagged('改'))
   })
 
   it('C3 从旧接口打开后直接发布，标签到了不算别处改过', async () => {

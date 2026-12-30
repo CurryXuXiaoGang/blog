@@ -9,7 +9,10 @@ import { pick, same, type SaveState } from './saveController'
 const PREFIX = 'cx-write:backup:'
 const WRITE_AFTER_MS = 1000
 
-/** `baseVersion` is the version the content grew from; null when the post was not created yet. */
+/**
+ * `baseVersion` is the version the content grew from; null when the post was not created yet, 0 when
+ * its tags were set without having seen the server's, so that restoring compares the two.
+ */
 // `tags` is missing in what was kept before there were any.
 export type Backup = PostInputFields & { baseVersion: number | null; changedAt: string }
 
@@ -116,6 +119,9 @@ export type BackupKeeper = {
   close(): void
 }
 
+/** No version is 0: restored, such a copy is compared with the server before anything is saved. */
+const versionOf = ({ tagsUnchecked, baseVersion }: SaveState) => (tagsUnchecked ? 0 : baseVersion)
+
 /** Keeps this page's own backup of one open post in step with what is not saved. */
 export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   const copy = crypto.randomUUID()
@@ -129,13 +135,18 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   function write() {
     clearTimeout(timer)
     timer = undefined
-    const { dirty, fields, baseVersion, tagsUnknown } = read()
+    const state = read()
+    const { dirty, fields, tagsUnknown } = state
     if (!dirty) return
     // Unsaved without a change here: the post was deleted elsewhere.
     changedAt ||= new Date().toISOString()
     // Tags the page never showed are not to be restored over the server's.
     const tags = tagsUnknown ? undefined : fields.tags
-    const next = { id, copy, data: { ...pick(fields), tags, baseVersion, changedAt } }
+    const next = {
+      id,
+      copy,
+      data: { ...pick(fields), tags, baseVersion: versionOf(state), changedAt },
+    }
     const kept = writeBackup(next)
     if (kept) {
       // Only now that the content is here as well, or that the new id has it.
@@ -148,7 +159,8 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   }
 
   function changed() {
-    const { dirty, fields, baseVersion } = read()
+    const state = read()
+    const { dirty, fields } = state
     if (!same(fields, seen)) {
       seen = fields
       changedAt = new Date().toISOString()
@@ -159,7 +171,7 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
       if (restored) discardBackup(restored)
       if (mine) discardBackup(mine)
       restored = mine = null
-    } else if (mine && mine.data.baseVersion !== baseVersion) {
+    } else if (mine && mine.data.baseVersion !== versionOf(state)) {
       // At once: with the version before its own save, the author would restore into a conflict.
       write()
     } else if (mine?.id !== id || !same(mine.data, fields)) {
