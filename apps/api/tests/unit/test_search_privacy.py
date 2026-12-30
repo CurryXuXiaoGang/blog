@@ -15,7 +15,6 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
-from typing import Literal
 from urllib.parse import quote
 
 import httpx
@@ -66,12 +65,15 @@ def _restore_log_level() -> Iterator[None]:
     logging.getLogger().setLevel(level)
 
 
-def _app(log_level: Literal["DEBUG", "INFO"] = "DEBUG") -> FastAPI:
-    """Call it in the test itself: the log handler keeps the stdout of that moment."""
+def _app() -> FastAPI:
+    """Call it in the test itself: the log handler keeps the stdout of that moment.
+
+    At DEBUG, where the libraries under the service write the most.
+    """
     app = create_app(
         Settings(
             app_env="local",
-            log_level=log_level,
+            log_level="DEBUG",
             # nothing listens there
             database_url="postgresql+psycopg://nobody@127.0.0.1:1/none",
         )
@@ -164,8 +166,7 @@ async def test_搜索词不进服务日志__词写在路径里(logged: Logged, t
     ],
 )
 async def test_搜索词不进服务日志__WebSocket握手(logged: Logged, target: str, path: str) -> None:
-    # at DEBUG the websockets library also writes down everything it receives
-    app = _app("INFO")
+    app = _app()
     async with served(app) as client:
         # made at run time: a key written out here reads as a secret to the secret scan
         key = base64.b64encode(os.urandom(16)).decode()

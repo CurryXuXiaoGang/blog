@@ -89,7 +89,10 @@ def setup_logging(settings: Settings) -> None:
     install_log_redaction([handler])
 
     root.addHandler(handler)
-    root.setLevel(getattr(logging, settings.log_level))
+    level = getattr(logging, settings.log_level)
+    root.setLevel(level)
+    # at DEBUG the WebSocket library writes every request line and header it receives here
+    logging.getLogger("uvicorn.error").setLevel(max(level, logging.INFO))
 
     # merge uvicorn loggers into the root handler; clear their own handlers
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
