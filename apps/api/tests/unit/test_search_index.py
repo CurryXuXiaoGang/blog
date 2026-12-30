@@ -95,6 +95,43 @@ async def test_按读者看到的文字匹配__太费时的正文只搜标题和
     assert "![" not in caplog.text
 
 
+async def test_按读者看到的文字匹配__写坏的Markdown也不出错(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = [
+        "火星 <!-- 没闭合的注释",
+        "火星 <b class='没闭合的标签",
+        "火星 <svg><select><textarea><![CDATA[ 几样叠在一起",
+        "火星 [没闭合的括号](https://example.com/zzz",
+        "火星 ![[[[ 图片](a](b",
+        "```\n火星 没闭合的代码块",
+        "火星\n\n" + "> " * 60 + "很深的引用",
+        "火星\n\n" + "\n".join("  " * n + "- 很深的列表" for n in range(60)),
+        "火星\n\n[^1]: [^1]\n[r]: <\n</p></div>",
+        "火星 \x00\ufffd\u202e",
+    ]
+    ids = [uuid.uuid4() for _ in [*broken, "good"]]
+    bodies = dict(zip(ids, [*broken, "地球上的火星"], strict=True))
+    monkeypatch.setattr(
+        repositories,
+        "list_published_versions",
+        AsyncMock(return_value=[(post_id, _T, _T, str(post_id)) for post_id in ids]),
+    )
+    monkeypatch.setattr(
+        repositories,
+        "list_contents",
+        AsyncMock(
+            return_value=[(post_id, "怪文", "摘要", body) for post_id, body in bodies.items()]
+        ),
+    )
+    index = SearchIndex()
+
+    assert [post.id for post in await _search(index, "地球")] == [ids[-1]]
+    # the broken ones are listed too, by their titles and by the words before the fault
+    assert [post.id for post in await _search(index, "怪文")] == ids
+    assert [post.id for post in await _search(index, "火星")] == ids
+
+
 async def _search(index: SearchIndex, word: str) -> list[IndexedPost]:
     patterns = term_patterns(word)
     posts = await index.snapshot(AsyncMock(spec=AsyncSession))
