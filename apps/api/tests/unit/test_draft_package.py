@@ -508,3 +508,50 @@ def test_投递包必须完整且合格_占位名前面的正常写法(before: s
 
     assert read_package(pack(body=body)).body == body
     assert local_media_addresses(render_body(body, {"home": _PICTURE_ADDRESS}))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "![图]({{home}}图)",
+        "![图]({{home}}_)",
+        "![图]({{home}}-)",
+        "![图]({{home}}/)",
+        "![图]({{home}}?x=1)",
+        "![图](/{{home}})",
+        "![图]( <{{home}}#a> )",
+        '![图]({{home}}图 "标题")',
+        '<img src="{{home}}图" alt="图">',
+        "<img alt='图' src='/{{home}}'>",
+        "<img src={{home}}/>",
+    ],
+)
+def test_投递包必须完整且合格_图片地址里多了别的字(body: str) -> None:
+    [error] = rejected(pack(body=body + "\n"))
+
+    assert (error["field"], error["code"]) == ("body", "invalid_format")
+    assert error["message"] == "{{home}} 放在图片或链接的地址里时，地址只能是它本身"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "![图]({{home}})",
+        "![图]( {{home}} )",
+        "![图](<{{home}}>)",
+        '![图]({{home}} "标题")',
+        "![图]({{home}} '标题')",
+        "![图]({{home}}\n)",
+        "![图]({{home}} (标题))",
+        '<img src="{{home}}" alt="图" width="200">',
+        "<img src=' {{home}} '>",
+        "<img src={{home}}>",
+        '<img data-src=x src = "{{home}}">',
+        "[![图]({{home}})](https://example.test/)",
+        "看这张{{home}}图",
+        "![图]({{home}})（{{home}}图）",
+        "![{{home}}图](https://example.test/a.png) {{home}}",
+    ],
+)
+def test_投递包必须完整且合格_图片地址的正常写法(body: str) -> None:
+    assert read_package(pack(body=body + "\n")).body == body + "\n"

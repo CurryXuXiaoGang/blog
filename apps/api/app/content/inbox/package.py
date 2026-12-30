@@ -51,6 +51,10 @@ _PLACEHOLDER = re.compile(r"\{\{(" + _PLACEHOLDER_NAME + r")\}\}")
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 # of a refused name, what is enough to find the file by
 _SHOWN_NAME = 60
+# the address of a Markdown link or picture, and that of a picture written as a tag
+_DESTINATION = re.compile(r"\]\(\s*(?:<([^<>\n]*)>|([^\s)]*))")
+_IMG_TAG = re.compile(r"""<img\b(?:"[^"]*"|'[^']*'|[^<>"'])*>""", re.IGNORECASE)
+_SRC = re.compile(r"""(?<![\w-])src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.IGNORECASE)
 _JOINED_BEFORE = "前面不能直接接英文字母、数字、点、下划线、连字符或另一张图片"
 # as long as the address of a stored picture can be, to measure the body as it will be saved
 _LONGEST_ADDRESS = f"/media/{'0' * 32}-{MAX_GIF_SIDE}x{MAX_GIF_SIDE}.webp"
@@ -107,9 +111,16 @@ def read_package(data: bytes) -> Package:
         for name in names
         if name in extended
     ]
+    joined = _joined_before(body, names)
     errors += [
-        _error("body", "invalid_format", f"{{{{{name}}}}} {_JOINED_BEFORE}")
-        for name in _joined_before(body, names)
+        _error("body", "invalid_format", f"{{{{{name}}}}} {_JOINED_BEFORE}") for name in joined
+    ]
+    errors += [
+        _error(
+            "body", "invalid_format", f"{{{{{name}}}}} 放在图片或链接的地址里时，地址只能是它本身"
+        )
+        for name in _inside_an_address(body, names)
+        if name not in extended and name not in joined
     ]
     images = []
     for placeholder, file in names.items():
@@ -197,6 +208,24 @@ def _joined_before(body: str, names: Mapping[str, str]) -> list[str]:
         if any(
             not local_media_addresses(rendered[max(found.start() - 1, 0) : found.end()])
             for found in re.finditer(re.escape(url), rendered)
+        )
+    ]
+
+
+def _inside_an_address(body: str, names: Mapping[str, str]) -> list[str]:
+    """Names written into an address with something else: what is stored there would not open."""
+    addresses = [found[1] or found[2] or "" for found in _DESTINATION.finditer(body)]
+    addresses += [
+        found[1] or found[2] or found[3] or ""
+        for tag in _IMG_TAG.finditer(body)
+        for found in _SRC.finditer(tag[0])
+    ]
+    return [
+        name
+        for name in names
+        if any(
+            f"{{{{{name}}}}}" in address and address.strip() != f"{{{{{name}}}}}"
+            for address in addresses
         )
     ]
 
