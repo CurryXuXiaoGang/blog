@@ -12,7 +12,7 @@
 ## Capabilities
 
 ### New Capabilities
-- `post-search`: 搜索已发布文章与推荐相关文章
+- `site-search`: 搜索已发布文章与推荐相关文章
 
 ### Modified Capabilities
 

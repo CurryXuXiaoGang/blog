@@ -24,7 +24,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 1: 匹配与片段（先证明，再往下做）
 - OpenSpec tasks: 1.1
-- Proves: post-search / 匹配规则（两个 Scenario）；结果的排序与显示 / 正文很长时的片段
+- Proves: site-search / 匹配规则（两个 Scenario）；结果的排序与显示 / 正文很长时的片段
 - Files: Create `apps/api/app/content/search/__init__.py`、`search/text.py`；Test `apps/api/tests/unit/test_search_text.py`
 - Interfaces:
   - `term_patterns(query: str) -> list[re.Pattern[str]]`
@@ -37,7 +37,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 2: 正文转纯文字
 - OpenSpec tasks: 1.2
-- Proves: post-search / 按读者看到的文字匹配
+- Proves: site-search / 按读者看到的文字匹配
 - Files: Modify `search/text.py`；Test `tests/unit/test_search_text.py`
 - Interfaces: `plain_text(markdown: str) -> str`（空白合并为单个空格）
 - RED: spec 两条 Scenario；代码块内的 `<!-- x -->` 与 `<String>` 保留；`<script>甲</script>`、`[r]: https://example.com/zzz`、裸网址被去掉；10 万个 `<a ` 与未闭合的代码围栏在 1 秒内返回
@@ -46,7 +46,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 3: 缓存与搜索接口
 - OpenSpec tasks: 2.1
-- Proves: post-search / 搜索与推荐只含已发布内容；结果的排序与显示；无法搜索的输入与空结果（接口部分）
+- Proves: site-search / 搜索与推荐只含已发布内容；结果的排序与显示；无法搜索的输入与空结果（接口部分）
 - Files: Create `search/index.py`、`search/service.py`、`search/router.py`、`search/schemas.py`；Modify `content/repositories.py`、`app/router.py`、`app/main.py`；Regenerate `apps/api/openapi.json`、`apps/web/src/lib/api-client/`；Test `tests/integration/test_search_api.py`
 - Interfaces:
   - `repositories.list_published_versions(session)` → `(id, updated_at, published_at, slug)` 行；`repositories.list_contents(session, ids)` → `(id, title, summary, body_markdown)` 行，两者都只取已发布
@@ -59,7 +59,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 4: 限流与日志
 - OpenSpec tasks: 2.2
-- Proves: post-search / 限流与搜索失败 / 超过限流；搜索词不进服务日志 / 正常搜索
+- Proves: site-search / 限流与搜索失败 / 超过限流；搜索词不进服务日志 / 正常搜索
 - Files: Modify `core/quota/__init__.py`、`app/main.py`、`search/router.py`；Test `tests/unit/test_window_counter.py`、`tests/integration/test_search_api.py`
 - Interfaces: `WindowCounter(limit: int, window_seconds: int).take(now: datetime) -> int`（0 表示放行，否则为还要等的秒数），挂 `app.state.search_rate = WindowCounter(60, 60)`
 - RED: 第 61 次返回正数，过 60 秒返回 0；接口第 61 次 429、`code=search_busy`、带 `Retry-After`；无效输入不计数。日志测试仿 `test_credential_privacy.py` 捕获输出，搜「绝密词甲」后断言原文与百分号编码都不出现
@@ -68,7 +68,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 5: 相关文章接口
 - OpenSpec tasks: 3.1
-- Proves: post-search / 相关文章；相关文章的更新与缺省（接口部分）
+- Proves: site-search / 相关文章；相关文章的更新与缺省（接口部分）
 - Files: Create `search/related.py`；Modify `search/index.py`、`search/router.py`、`search/schemas.py`；Regenerate 客户端；Test `tests/unit/test_related.py`、`tests/integration/test_related_api.py`
 - Interfaces:
   - `features(title: str, summary: str, body: str) -> Counter[str]`（design D12，留前 200）
@@ -80,7 +80,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 6: 搜索表单、首页入口与 /search 页面
 - OpenSpec tasks: 4.1、4.2
-- Proves: post-search / 搜索入口与表单；结果的排序与显示；无法搜索的输入与空结果；限流与搜索失败 / 接口不可用；搜索词不进服务日志 / 读取失败；搜索页不被收录；搜索界面的语言与可访问性 / 英文界面
+- Proves: site-search / 搜索入口与表单；结果的排序与显示；无法搜索的输入与空结果；限流与搜索失败 / 接口不可用；搜索词不进服务日志 / 读取失败；搜索页不被收录；搜索界面的语言与可访问性 / 英文界面
 - Files: Create `apps/web/src/features/post-search/{index.ts,SearchForm.tsx,SearchResults.tsx,search.module.css}`、`app/search/page.tsx`；Modify `app/page.tsx`、`features/post-listing/HomeLayout.module.css`、`lib/i18n/messages.ts`、`lib/read-failure.ts`；Test `features/post-search/SearchForm.test.tsx`、`app/search/page.test.tsx`、`app/page.test.tsx`、`lib/logging` 相关断言
 - Interfaces: `SearchForm({ defaultValue?: string })`（`'use client'`，为了切换语言时更新 `placeholder` 与标签）；`SearchResults({ page: SearchPage })`；`logReadFailure` 的页面名加 `'search' | 'related'`
 - RED: 表单是 `role="search"`、`action="/search"`、`method="get"`，输入框 `name="q"`、`type="search"`、`enterKeyHint="search"`、`maxLength=50`、有标签、无 `autoFocus`、无 `onChange` 请求；页面对空白 `q` 不调接口；`q` 为数组取第一个；三种 400、429、网络失败分别显示 D15 的句子（中英各断言）；`hit` 段画 `<mark>`；标题与片段 `lang="zh-CN"`；`total>20` 显示上限句；`generateMetadata` 返回 `robots: {index:false, follow:false}` 且标题不含 `q`；失败日志不含 `q`
@@ -89,7 +89,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 7: 文章页相关文章
 - OpenSpec tasks: 4.3
-- Proves: post-search / 相关文章的更新与缺省 / 只有两篇、读取失败
+- Proves: site-search / 相关文章的更新与缺省 / 只有两篇、读取失败
 - Files: Create `features/post-search/RelatedPosts.tsx`；Modify `features/post-search/index.ts`、`features/post-reading/Article.tsx`、`app/posts/[slug]/page.tsx`；Test `app/posts/[slug]/page.test.tsx`、`features/post-search/RelatedPosts.test.tsx`
 - Interfaces: `RelatedPosts({ posts: RelatedPost[] })`（空数组返回 `null`）；`Article` 新增可选 `related?: ReactNode`，渲染在 `PostNav` 之前（`features` 之间不互相引用，由页面传入）
 - RED: 有 3 项时出现二级标题「相关文章」与链接，位置在上下篇之前；空、500、超时时没有区块且正文照常
@@ -98,12 +98,12 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 8: 端到端、耗时与基线
 - OpenSpec tasks: 5.1、5.2
-- Proves: post-search / 搜索入口与表单（从首页搜索并后退、打字途中、关闭脚本）；搜索界面的语言与可访问性 / 窄屏与无障碍；相关文章的更新与缺省 / 下线后消失
-- Files: Create `apps/web/e2e/post-search.spec.ts`；Modify `docs/baseline/prod.md`（`site-search` 行改为 `post-search`，说明写「搜索与相关文章」）、本 change 的 `verification.md`
+- Proves: site-search / 搜索入口与表单（从首页搜索并后退、打字途中、关闭脚本）；搜索界面的语言与可访问性 / 窄屏与无障碍；相关文章的更新与缺省 / 下线后消失
+- Files: Create `apps/web/e2e/post-search.spec.ts`；Modify `docs/baseline/prod.md`（`site-search` 行名字不变，说明补成「站内搜索与相关文章」）、本 change 的 `verification.md`
 - Interfaces: 用 `e2e/seed.ts` 的 `seedPosts`；标题一律以「示例」开头
 - RED: 360px 首页输入后回车到 `/search?q=…`，后退回首页；`javaScriptEnabled: false` 结果相同；只输入不提交时没有发往 `/search` 的请求；320px 无横向滚动、浅深色 axe 无 serious/critical；乙下线后甲页面无乙
 - GREEN: 只修测试暴露的问题
-- Verify: `make e2e E2E_ARGS="e2e/post-search.spec.ts"`，再 `make e2e` 全量与 `make check` 通过。临时脚本在集成测试库插 300 篇各 1 万字示例文章，记首次与后续耗时（不提交脚本）；后续请求超过 300 ms 就停下报告
+- Verify: 本机 `make e2e E2E_ARGS="e2e/post-search.spec.ts"` 与 `make check` 通过；完整 `make e2e` 由草稿 PR 的 GitHub 检查跑（本机一次只能跑一套，几个 change 同时在做）。临时脚本在集成测试库插 300 篇各 1 万字示例文章，记首次与后续耗时（不提交脚本）；后续请求超过 300 ms 就停下报告
 
 ## Review Focus
 
