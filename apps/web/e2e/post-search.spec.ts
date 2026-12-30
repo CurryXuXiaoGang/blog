@@ -105,6 +105,23 @@ test('搜索入口与表单 / 关闭脚本', async ({ browser, page }) => {
   expect(withScripts).toContain('<mark>索引</mark>')
 })
 
+// ─── 无法搜索的输入与空结果 ────────────────────────────────────────────────────
+
+test('无法搜索的输入与空结果 / 超长与无结果：提示与首页「还没有文章」同样', async ({ page }) => {
+  const look = (text: string) =>
+    page.getByText(text, { exact: true }).evaluate((message) => {
+      const { color, font, margin } = getComputedStyle(message)
+      const { textAlign, padding, backgroundColor } = getComputedStyle(message.parentElement!)
+      return { color, font, margin, textAlign, padding, backgroundColor }
+    })
+  await page.goto(`/search?q=${encodeURIComponent('火星')}`)
+  const noMatches = await look('没有找到相关的文章，换个词试试')
+
+  clearPosts()
+  await page.goto('/')
+  expect(noMatches).toEqual(await look('还没有文章'))
+})
+
 // ─── 搜索界面的语言与可访问性 ──────────────────────────────────────────────────
 
 for (const scheme of ['light', 'dark'] as const) {

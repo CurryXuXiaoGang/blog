@@ -219,11 +219,11 @@ describe('限流与搜索失败', () => {
       await open('甲 &')
 
       expect(screen.getByRole('searchbox')).toHaveValue('甲 &')
-      expect(screen.getByText('搜索暂时用不了，请稍后重试')).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: '重试' })).toHaveAttribute(
-        'href',
-        '/search?q=%E7%94%B2%20%26',
-      )
+      const retry = screen.getByRole('link', { name: '重试' })
+      expect(retry).toHaveAttribute('href', '/search?q=%E7%94%B2%20%26')
+      // One block with the message, as on the home page.
+      expect(screen.getByText('搜索暂时用不了，请稍后重试').parentElement).toBe(retry.parentElement)
+      expect(retry.parentElement!.childNodes).toHaveLength(2)
       expect(logged).toHaveLength(1)
       const { time, ...line } = JSON.parse(logged[0]!) as Record<string, unknown>
       expect(time).toEqual(expect.any(String))

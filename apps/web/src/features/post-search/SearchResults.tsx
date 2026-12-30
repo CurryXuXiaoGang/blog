@@ -13,14 +13,16 @@ function Marked({ segments }: { segments: Segment[] }) {
 export default function SearchResults({ page: { items, total } }: { page: SearchPage }) {
   if (total === 0) {
     return (
-      <p className={styles.notice}>
-        <T k="noMatches" />
-      </p>
+      <div className={styles.notice}>
+        <p className={`${styles.status} ${styles.empty}`}>
+          <T k="noMatches" />
+        </p>
+      </div>
     )
   }
   return (
     <>
-      <p className={styles.notice}>
+      <p className={styles.count}>
         <T k={total > MOST_RESULTS ? 'foundFirst' : 'found'} v={{ n: total }} />
       </p>
       <ul className={styles.list}>

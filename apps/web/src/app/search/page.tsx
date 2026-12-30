@@ -56,15 +56,17 @@ export default async function SearchPage({ searchParams }: Props) {
       </h1>
       <SearchForm defaultValue={q} problemId={rejected ? NOTICE_ID : undefined} />
       {notice && (
-        <p id={NOTICE_ID} className={styles.notice}>
-          <T k={notice} />
-        </p>
-      )}
-      {notice === 'searchFailed' && (
-        // A plain link: it loads the page again even though the address stays the same.
-        <a className={styles.retry} href={`/search?q=${encodeURIComponent(q)}`}>
-          <T k="retry" />
-        </a>
+        <div className={styles.notice}>
+          <p id={NOTICE_ID} className={styles.status}>
+            <T k={notice} />
+          </p>
+          {notice === 'searchFailed' && (
+            // A plain link: it loads the page again even though the address stays the same.
+            <a className={styles.retry} href={`/search?q=${encodeURIComponent(q)}`}>
+              <T k="retry" />
+            </a>
+          )}
+        </div>
       )}
       {found && <SearchResults page={found} />}
     </div>
