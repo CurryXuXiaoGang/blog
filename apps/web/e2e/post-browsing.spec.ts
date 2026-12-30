@@ -4,8 +4,10 @@
  * Every test that inserts posts empties the tables afterwards: the other specs
  * assert against an empty database.
  */
+import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Page } from '@playwright/test'
-import { clearPosts, compose, seedPosts, type SeedPost } from './seed'
+import { signIn } from './auth'
+import { clearPosts, clearWorkingCopies, compose, seedPosts, type SeedPost } from './seed'
 import { expectTapTarget } from './tap'
 
 const UNREADABLE = '文章暂时读不出来，请稍后重试'
@@ -161,16 +163,15 @@ test.describe('浏览页的手机宽度与可访问性__长标签与点击范围
   test('30 个字符的标签换行，一个字的标签也够大', async ({ page }) => {
     const long = 'a'.repeat(30)
     seedPosts([tagged('a', '甲', 1, [long, '云'])])
-    for (const address of ['/tags', addressOf(long), addressOf('云')]) {
+    for (const address of ['/tags', addressOf(long), addressOf('云'), '/posts/a/']) {
       await page.goto(address)
-      for (const size of ['16px', '32px']) {
-        await page.evaluate((value) => (document.documentElement.style.fontSize = value), size)
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        )
-        expect(overflow, `${address} at ${size}`).toBeLessThanOrEqual(0)
-      }
+      await expectNoSidewaysScroll(page, address)
     }
+    await page.goto('/posts/a/')
+    const short = page.locator('article header').getByRole('link', { name: '云', exact: true })
+    const tag = (await short.boundingBox())!
+    expect(tag.width).toBeGreaterThanOrEqual(44)
+    expect(tag.height).toBeGreaterThanOrEqual(44)
     await page.goto('/tags')
     for (const link of await tagLinks(page).all()) {
       const box = (await link.boundingBox())!
@@ -359,4 +360,141 @@ test('首页入口__导航不变', async ({ page }) => {
     '登录',
     '我的秘书',
   ])
+})
+
+// ─── 浅色与深色下的无障碍检查 ──────────────────────────────────────────────────
+
+async function seriousViolations(page: Page): Promise<string[]> {
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  return violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => v.id)
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`浏览页的手机宽度与可访问性__无障碍检查：有数据 — ${scheme}`, async ({ page }) => {
+    seedPosts(eleven())
+    await page.emulateMedia({ colorScheme: scheme })
+    for (const address of ['/tags', addressOf('示例'), '/archive']) {
+      await page.goto(address)
+      await expect(page.locator('main li').first()).toBeVisible()
+      expect(await seriousViolations(page), address).toEqual([])
+    }
+  })
+
+  test(`浏览页的手机宽度与可访问性__无障碍检查：空数据 — ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    for (const [address, message] of [
+      ['/tags', '还没有标签'],
+      ['/archive', '还没有文章'],
+    ] as const) {
+      await page.goto(address)
+      await expect(page.getByText(message)).toBeVisible()
+      expect(await seriousViolations(page), address).toEqual([])
+    }
+  })
+}
+
+// ─── 从编辑页写标签到读者按标签浏览 ────────────────────────────────────────────
+
+const textbox = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true })
+const button = (page: Page, name: string) =>
+  page.locator('main').getByRole('button', { name, exact: true })
+const dialog = (page: Page) => page.getByRole('dialog')
+const answer = (page: Page, name: string) => dialog(page).getByRole('button', { name, exact: true })
+const headerTag = (page: Page, name: string) =>
+  page.locator('article header').getByRole('link', { name, exact: true })
+
+async function writePost(page: Page, title: string, slug: string): Promise<void> {
+  await page.goto('/write/edit')
+  await textbox(page, '标题').fill(title)
+  await textbox(page, '摘要').fill('示例：一两句话说明这篇讲什么。')
+  await textbox(page, '地址').fill(slug)
+  await textbox(page, '正文（Markdown）').fill('示例正文。')
+}
+
+async function publish(page: Page): Promise<void> {
+  await button(page, '保存草稿').click()
+  await expect(page.locator('main').getByRole('status')).toContainText('已保存')
+  await button(page, '发布').click()
+  await answer(page, '发布').click()
+  await expect(heading(page)).toHaveText('修改已发布的文章')
+  await expect(dialog(page)).toHaveCount(0)
+}
+
+test.describe('编辑标签到浏览', () => {
+  test.beforeEach(async ({ context }) => {
+    clearWorkingCopies()
+    await signIn(context, 'author')
+  })
+
+  test.afterEach(() => clearWorkingCopies())
+
+  test.describe('手机', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+    test('文章页的标签__加标签、发布、点标签、归档', async ({ page }) => {
+      await writePost(page, '示例：第一篇', 'sample-tags-1')
+      await textbox(page, '标签').fill('示例')
+      await textbox(page, '标签').press('Enter')
+      await textbox(page, '标签').fill('FastAPI')
+      await button(page, '添加').tap()
+      for (const name of ['示例', 'FastAPI']) {
+        await expect(button(page, `删除标签 ${name}`)).toBeVisible()
+      }
+      await publish(page)
+
+      await page.goto('/posts/sample-tags-1/')
+      await expect(headerTag(page, 'FastAPI')).toBeVisible()
+      await headerTag(page, '示例').tap()
+      await expect(page).toHaveURL(addressOf('示例'))
+      await expect(heading(page)).toHaveText('标签：示例')
+      await expect(titles(page)).toHaveText(['示例：第一篇'])
+
+      await page.goto('/')
+      await page.locator('main').getByRole('link', { name: '归档', exact: true }).tap()
+      await expect(page).toHaveURL('/archive')
+      await expect(archived(page)).toHaveText(['示例：第一篇'])
+    })
+  })
+
+  test.describe('320px', () => {
+    test.use({ viewport: { width: 320, height: 640 } })
+
+    test('标签的限制__长标签换行', async ({ page }) => {
+      const long = 'a'.repeat(30)
+      await page.goto('/write/edit')
+      await textbox(page, '标签').fill(long)
+      await textbox(page, '标签').press('Enter')
+      const added = button(page, `删除标签 ${long}`)
+      await expect(added).toBeVisible()
+
+      await expectNoSidewaysScroll(page, '/write/edit')
+      // The root is still at twice its size.
+      const box = (await added.boundingBox())!
+      expect(box.x + box.width).toBeLessThanOrEqual(320)
+    })
+  })
+
+  test.describe('宽屏', () => {
+    test.use({ viewport: { width: 1280, height: 800 } })
+
+    test('编辑标签__打着字直接点「更新」，一次点击就出确认框', async ({ page }) => {
+      await writePost(page, '示例：第二篇', 'sample-tags-2')
+      await publish(page)
+      await page.reload()
+      await expect(textbox(page, '标签')).toBeEditable()
+      await expect(button(page, '更新')).toBeDisabled()
+
+      await textbox(page, '标签').fill('示例')
+      await button(page, '更新').click()
+
+      await expect(dialog(page)).toContainText('更新给读者看？')
+      await answer(page, '更新').click()
+      await expect(dialog(page)).toHaveCount(0)
+      await expect(page.locator('main')).toContainText('已更新，读者现在看到的是新内容。')
+      await page.goto('/posts/sample-tags-2/')
+      await expect(headerTag(page, '示例')).toBeVisible()
+    })
+  })
 })
