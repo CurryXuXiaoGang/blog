@@ -11,15 +11,23 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from typing import Any
 
 import boto3
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from moto import mock_aws
+from urllib3.exceptions import SSLError
 
 from app.core.config import Settings
-from app.core.storage import ObjectStorage, StorageUnavailable, storage_from_settings
+from app.core.storage import (
+    ObjectStorage,
+    ObjectTooLarge,
+    ObjectUnreadable,
+    StorageUnavailable,
+    storage_from_settings,
+)
 from app.main import create_app
 
 ENDPOINT = "http://s3.invalid"
@@ -107,7 +115,9 @@ async def test_存储__桶已存在时再建不报错(storage: ObjectStorage) ->
     await storage.ensure_bucket()
 
 
-@pytest.mark.parametrize("operation", ["put", "get", "copy", "delete", "ensure_bucket"])
+@pytest.mark.parametrize(
+    "operation", ["put", "get", "get_limited", "list_keys", "copy", "delete", "ensure_bucket"]
+)
 async def test_存储不可用__没有配置桶时不建客户端(
     operation: str, client_creations: list[str]
 ) -> None:
@@ -115,6 +125,8 @@ async def test_存储不可用__没有配置桶时不建客户端(
     arguments: dict[str, tuple[object, ...]] = {
         "put": ("k", b"", "image/png"),
         "get": ("k",),
+        "get_limited": ("k", 1),
+        "list_keys": ("inbox/",),
         "copy": ("k", "l"),
         "delete": ("k",),
         "ensure_bucket": (),
@@ -262,3 +274,179 @@ async def test_本地存储__替身没起来时应用照常启动(
     assert ("app.main", logging.WARNING, "the local image bucket could not be created") in (
         caplog.record_tuples
     )
+
+
+async def test_storage_list_keys_按时间从早到晚_时刻相同按键名(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    early, late = datetime(2030, 1, 1, tzinfo=UTC), datetime(2030, 1, 2, tzinfo=UTC)
+    asked: list[dict[str, object]] = []
+
+    def listed(**request: object) -> dict[str, object]:
+        asked.append(request)
+        entries = [("inbox/a", late), ("inbox/c", early), ("inbox/b", early)]
+        return {"Contents": [{"Key": key, "LastModified": when} for key, when in entries]}
+
+    monkeypatch.setattr(storage._s3(), "list_objects_v2", listed)
+
+    assert await storage.list_keys("inbox/", limit=7) == ["inbox/b", "inbox/c", "inbox/a"]
+    assert asked == [{"Bucket": BUCKET, "Prefix": "inbox/", "MaxKeys": 7}]
+
+
+async def test_storage_list_keys_只列前缀下的键(storage: ObjectStorage) -> None:
+    assert await storage.list_keys("inbox/") == []
+    await storage.put("inbox/a", b"", "text/plain")
+    await storage.put("inbox-results/a", b"", "text/plain")
+
+    assert await storage.list_keys("inbox/") == ["inbox/a"]
+
+
+async def test_storage_list_keys_无列举权限返回空(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(**_: object) -> None:
+        raise ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2")
+
+    monkeypatch.setattr(storage._s3(), "list_objects_v2", refuse)
+
+    assert await storage.list_keys("inbox/") == []
+
+
+async def test_storage_list_keys_其他错误按存储不可用(mocked: None) -> None:
+    with pytest.raises(StorageUnavailable):
+        await _storage().list_keys("inbox/")  # no such bucket
+
+
+class _Body:
+    """A response body that notes how much was asked of it."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.asked: list[int] = []
+        self.closed = False
+
+    def read(self, amount: int) -> bytes:
+        self.asked.append(amount)
+        # as a socket may: less than was asked for
+        chunk, self.data = self.data[: min(amount, 4)], self.data[min(amount, 4) :]
+        return chunk
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _answer(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch, body: _Body, length: int
+) -> None:
+    def get_object(**_: object) -> dict[str, object]:
+        return {"Body": body, "ContentLength": length}
+
+    monkeypatch.setattr(storage._s3(), "get_object", get_object)
+
+
+async def test_storage_get_limited_超限不读内容(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = _Body(b"x" * 11)
+    _answer(storage, monkeypatch, body, 11)
+
+    with pytest.raises(ObjectTooLarge):
+        await storage.get_limited("k", 10)
+
+    assert body.asked == []
+    assert body.closed
+
+
+async def test_storage_get_limited_实际更大时至多读上限加一(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = _Body(b"x" * 100)
+    _answer(storage, monkeypatch, body, 3)  # the declared size is not believed
+
+    with pytest.raises(ObjectTooLarge):
+        await storage.get_limited("k", 10)
+
+    assert len(body.data) == 100 - 11
+    assert body.closed
+
+
+async def test_storage_get_limited_分段到达也读全(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _answer(storage, monkeypatch, _Body(b"0123456789"), 10)
+
+    assert await storage.get_limited("k", 10) == b"0123456789"
+
+
+async def test_storage_get_limited_读到整个对象或没有(storage: ObjectStorage) -> None:
+    await storage.put("k", b"12345", "text/plain")
+
+    assert await storage.get_limited("k", 5) == b"12345"
+    with pytest.raises(ObjectTooLarge):
+        await storage.get_limited("k", 4)
+    assert await storage.get_limited("missing", 5) is None
+
+
+def test_storage_configured_有没有配置桶() -> None:
+    assert _storage().configured is True
+    assert _storage(bucket=None).configured is False
+
+
+def _failing(storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    def fail(**_: object) -> None:
+        raise error
+
+    client = storage._s3()
+    monkeypatch.setattr(client, "get_object", fail)
+    monkeypatch.setattr(client, "copy_object", fail)
+
+
+@pytest.mark.parametrize("code", ["InvalidObjectState", "InvalidRequest"])
+async def test_storage_get_limited_读不了的对象单独报出(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    _failing(storage, monkeypatch, ClientError({"Error": {"Code": code}}, "GetObject"))
+
+    with pytest.raises(ObjectUnreadable):
+        await storage.get_limited("k", 10)
+    # the reads and copies the site makes answer as before
+    with pytest.raises(StorageUnavailable):
+        await storage.get("k")
+    with pytest.raises(StorageUnavailable):
+        await storage.copy("k", "l")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        *(
+            ClientError({"Error": {"Code": code}}, "GetObject")
+            for code in ("SlowDown", "InternalError", "ServiceUnavailable", "RequestTimeout", "New")
+        ),
+        EndpointConnectionError(endpoint_url=ENDPOINT),
+    ],
+    ids=["SlowDown", "InternalError", "ServiceUnavailable", "RequestTimeout", "New", "connection"],
+)
+async def test_storage_get_limited_其他错误按存储不可用(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    _failing(storage, monkeypatch, error)
+
+    with pytest.raises(StorageUnavailable):
+        await storage.get_limited("k", 10)
+
+
+async def test_storage_get_limited_读内容时任何错误按存储不可用(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Broken(_Body):
+        def read(self, amount: int) -> bytes:
+            raise SSLError("cut off")  # not one of botocore's
+
+    body = Broken(b"")
+    _answer(storage, monkeypatch, body, 3)
+
+    with pytest.raises(StorageUnavailable):
+        await storage.get_limited("k", 10)
+
+    assert body.closed

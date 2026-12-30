@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -9,10 +10,16 @@ import httpx
 from fastapi import FastAPI
 
 from app import probes
+from app.content.inbox.processor import run_inbox
+from app.content.inbox.service import DraftStore
 from app.core.admin import install_admin_middleware
 from app.core.auth import TokenVerifier
 from app.core.config import Settings, get_settings
-from app.core.db.session import create_session_factory, dispose_session_factory
+from app.core.db.session import (
+    create_inbox_session_factory,
+    create_session_factory,
+    dispose_session_factory,
+)
 from app.core.logging import setup_logging
 from app.core.openapi import install_custom_openapi, operation_id
 from app.core.problem import install_error_handlers
@@ -44,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         factory = create_session_factory(_settings)
         app.state.session_factory = factory
+        inbox: asyncio.Task[None] | None = None
         try:
             # a local stand-in starts empty; production's bucket comes from CloudFormation
             if not _settings.is_production and _settings.s3_endpoint_url:
@@ -53,8 +61,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     logger.warning("the local image bucket could not be created")
             async with httpx.AsyncClient() as http:
                 app.state.token_verifier = TokenVerifier(_settings.auth_service_url, http)
+                if app.state.storage.configured:
+                    # its own sessions: their waits on the database are bounded, a request's are not
+                    sessions = create_inbox_session_factory(factory)
+                    store = DraftStore(
+                        sessions,
+                        app.state.storage,
+                        app.state.clock,
+                        app.state.reader_memory,
+                        _settings.public_site_url,
+                    )
+                    inbox = asyncio.create_task(run_inbox(app.state.storage, sessions, store))
                 yield
         finally:
+            if inbox is not None:
+                inbox.cancel()
+                # not `await inbox`: that would raise the cancellation just asked for
+                await asyncio.wait([inbox])
             await dispose_session_factory(factory)
 
     # A slash redirect is absolute and, behind the site's proxy, would name the address inside the

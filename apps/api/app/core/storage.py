@@ -31,6 +31,16 @@ _CLIENT_CONFIG = Config(
 _MAX_CONCURRENT_READS = 8
 # without ListBucket, S3 answers AccessDenied for a key that does not exist (design D15)
 _ABSENT = frozenset({"NoSuchKey", "AccessDenied"})
+# reading the same object again gets the same answer
+_UNREADABLE = frozenset({"InvalidObjectState", "InvalidRequest"})
+
+
+class ObjectTooLarge(Exception):
+    """The object is larger than the reader takes."""
+
+
+class ObjectUnreadable(Exception):
+    """The object cannot be read, however often it is tried."""
 
 
 class StorageUnavailable(ServiceUnavailableError):
@@ -64,6 +74,46 @@ class ObjectStorage:
         """The whole object, or None when there is none."""
         async with self._reads:
             return await self._run(lambda bucket: self._read(bucket, key))
+
+    async def get_limited(
+        self, key: str, limit: int, *, warn_if_refused: bool = False
+    ) -> bytes | None:
+        """`get` for an object someone else wrote: ObjectTooLarge past `limit` bytes, having
+        read at most one more than that; ObjectUnreadable when trying again cannot help.
+
+        `warn_if_refused` is for an object known to be there, so that AccessDenied is worth a
+        line in the log: for a missing one it is the ordinary answer."""
+        async with self._reads:
+            return await self._run(
+                lambda bucket: self._read_limited(bucket, key, limit, warn_if_refused)
+            )
+
+    async def list_keys(self, prefix: str, *, limit: int = 100) -> list[str]:
+        """Keys under `prefix`, the longest waiting first; those of one instant by name.
+
+        One request: past `limit` objects, only the first `limit` by name are seen. Empty when
+        listing is not allowed.
+        """
+
+        def listed(bucket: str) -> list[str]:
+            try:
+                response = self._s3().list_objects_v2(Bucket=bucket, Prefix=prefix, MaxKeys=limit)
+            except ClientError as error:
+                if _error_code(error) == "AccessDenied":
+                    logger.warning(
+                        "object storage: list skipped error=AccessDenied prefix=%r", prefix
+                    )
+                    return []
+                raise
+            entries = response.get("Contents", [])
+            entries.sort(key=lambda entry: (entry["LastModified"], entry["Key"]))
+            return [entry["Key"] for entry in entries]
+
+        return await self._run(listed)
+
+    @property
+    def configured(self) -> bool:
+        return self._bucket is not None
 
     async def copy(self, source: str, target: str) -> bool:
         """False when there is no source object."""
@@ -111,14 +161,52 @@ class ObjectStorage:
             raise StorageUnavailable from error
 
     def _read(self, bucket: str, key: str) -> bytes | None:
-        try:
-            response = self._s3().get_object(Bucket=bucket, Key=key)
-        except ClientError as error:
-            if _error_code(error) in _ABSENT:
-                return None
-            raise
+        response = self._open(bucket, key)
+        if response is None:
+            return None
         data: bytes = response["Body"].read()
         return data
+
+    def _read_limited(
+        self, bucket: str, key: str, limit: int, warn_if_refused: bool
+    ) -> bytes | None:
+        try:
+            response = self._open(bucket, key, warn_if_refused=warn_if_refused)
+        except ClientError as error:
+            if _error_code(error) in _UNREADABLE:
+                raise ObjectUnreadable from error
+            raise
+        if response is None:
+            return None
+        body = response["Body"]
+        try:
+            if response["ContentLength"] > limit:
+                raise ObjectTooLarge
+            data = bytearray()
+            try:
+                # a read may return less than asked for; only an empty one is the end
+                while len(data) <= limit and (chunk := body.read(limit + 1 - len(data))):
+                    data += chunk
+            # botocore does not wrap everything the connection underneath can raise
+            except Exception as error:
+                logger.warning("object storage failed: %s", type(error).__name__)
+                raise StorageUnavailable from error
+            if len(data) > limit:
+                raise ObjectTooLarge
+            return bytes(data)
+        finally:
+            body.close()
+
+    def _open(self, bucket: str, key: str, *, warn_if_refused: bool = False) -> Any:
+        """The response to reading the object, or None when there is none."""
+        try:
+            return self._s3().get_object(Bucket=bucket, Key=key)
+        except ClientError as error:
+            if _error_code(error) in _ABSENT:
+                if warn_if_refused and _error_code(error) == "AccessDenied":
+                    logger.warning("object storage: read skipped error=AccessDenied key=%r", key)
+                return None
+            raise
 
     def _s3(self) -> Any:
         """Built on first use: an app that never touches images needs no AWS configuration."""

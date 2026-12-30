@@ -21,6 +21,13 @@ def exif_tiff() -> bytes:
     return b"II*\x00" + struct.pack("<I", 8) + ifd0 + gps + latitude
 
 
+def orientation_tiff(orientation: int, order: str = "<") -> bytes:
+    """A TIFF block saying only which way up the picture was taken; `order` is "<" or ">"."""
+    head = b"II*\x00" if order == "<" else b"MM\x00*"
+    entry = struct.pack(f"{order}HHIHH", 0x0112, 3, 1, orientation, 0)  # one SHORT, padded
+    return head + struct.pack(f"{order}IH", 8, 1) + entry + bytes(4)  # no next directory
+
+
 def jpeg_segment(marker: int, payload: bytes) -> bytes:
     return bytes([0xFF, marker]) + struct.pack(">H", len(payload) + 2) + payload
 
@@ -152,3 +159,20 @@ def gif(w: int, h: int, *, frames: int = 1, comment: bool = False) -> bytes:
         out.append(b"\x02" + gif_blocks(code.to_bytes(2, "little")))
     out.append(b"\x3b")
     return b"".join(out)
+
+
+def jpeg_oriented(orientation: int, order: str = "<") -> bytes:
+    data = jpeg(16, 8)
+    exif = jpeg_segment(0xE1, EXIF_MARK + orientation_tiff(orientation, order))
+    return data[:2] + exif + data[2:]
+
+
+def png_oriented(orientation: int, order: str = "<") -> bytes:
+    data = png(4, 4)
+    exif = png_chunk(b"eXIf", orientation_tiff(orientation, order))
+    return data[:33] + exif + data[33:]  # after the signature and IHDR
+
+
+def webp_oriented(orientation: int, order: str = "<") -> bytes:
+    exif = riff_chunk(b"EXIF", orientation_tiff(orientation, order))
+    return riff_webp(vp8x(5, 3, 0x08), vp8l(5, 3), exif)
