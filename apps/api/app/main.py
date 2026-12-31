@@ -95,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
+    app.state.feed_rate = WindowCounter(120, 60)  # both addresses, all readers (design D21)
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)
