@@ -10,14 +10,17 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.writers import AuthorAccount
 from app.main import create_app
 from tests.auth_keys import ISSUER, jwks, make_keypair, sign
 
 # fake account ids
 AUTHOR = "900000000123"
 STRANGER = "900000000456"
+WRITER = "900000000789"  # invited, so only let in while listed
 SITE = "https://blog.curryxu.com"
 
 KEY, JWK = make_keypair("admin")
@@ -25,6 +28,11 @@ KEY, JWK = make_keypair("admin")
 
 def token(*, mfa: bool = True, sub: str = AUTHOR, **claims: object) -> str:
     return sign(KEY, "admin", sub=sub, amr=["pwd", "otp", "mfa"] if mfa else ..., **claims)
+
+
+async def add_writer(session: AsyncSession, user_id: str) -> None:
+    session.add(AuthorAccount(user_id=user_id))
+    await session.commit()
 
 
 def _serve_keys(_: httpx.Request) -> httpx.Response:

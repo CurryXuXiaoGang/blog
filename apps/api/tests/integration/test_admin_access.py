@@ -9,18 +9,24 @@ from typing import Annotated
 
 import httpx
 import pytest
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import iter_route_contexts
 from pydantic import ConfigDict, Field
+from sqlalchemy import delete
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.admin_router import admin_router
 from app.content.models import PostWorkingCopy
+from app.core import admin
 from app.core.schemas import CamelModel
+from app.core.writers import AuthorAccount
 from tests.integration.admin_client import (
     AUTHOR,
     SITE,
     STRANGER,
+    WRITER,
+    add_writer,
     admin_client,
     build_app,
     token,
@@ -153,6 +159,98 @@ async def test_作者配置缺失时一律拒绝__未配置时通过两步验证
     _assert_refused(refused, 403, "not_author")
     _assert_refused(written, 403, "not_author")
     assert public.status_code == 200
+
+
+async def test_写作接口只对作者开放__名单里的作者(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+
+    async with admin_client(postgres_url, sub=WRITER) as client:
+        listed = await client.get(_POSTS)
+        await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == WRITER))
+        await db_session.commit()
+        removed = await client.get(_POSTS)
+
+    assert listed.status_code == 200, listed.text
+    _assert_refused(removed, 403, "not_author")
+
+
+async def test_写作接口只对作者开放__站长也在名单里仍是站长(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, AUTHOR)
+    db_session.add(PostWorkingCopy(title="站长的草稿"))  # no user_id: the owner's
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        response = await client.get(_POSTS)
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+
+
+async def test_写作接口只对作者开放__没配置站长时名单里的账号也拒绝(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+
+    async with admin_client(postgres_url, sub=WRITER, author=None) as client:
+        response = await client.get(_POSTS)
+
+    _assert_refused(response, 403, "not_author")
+
+
+async def test_写作接口只对作者开放__名单查询失败不放行(
+    postgres_url: str, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await add_writer(db_session, WRITER)
+
+    async def unreachable(session: AsyncSession, user_id: str) -> bool:
+        raise OperationalError("SELECT", {}, ConnectionError("database is gone"))
+
+    monkeypatch.setattr(admin, "is_listed", unreachable)
+
+    async with admin_client(postgres_url, sub=WRITER) as client:
+        response = await client.get(_POSTS)
+    async with admin_client(postgres_url) as client:
+        owner = await client.get(_POSTS)
+
+    assert response.status_code >= 500, response.text
+    assert response.json().get("code") != "not_author"
+    # the owner is named by the configuration and needs no list
+    assert owner.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("sub", "owner_id", "is_owner"),
+    [(AUTHOR, None, True), (WRITER, WRITER, False)],
+    ids=["站长", "名单里的作者"],
+)
+async def test_写作接口只对作者开放__放行后带出归属(
+    postgres_url: str, db_session: AsyncSession, sub: str, owner_id: str | None, is_owner: bool
+) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, AUTHOR)  # listing the owner changes nothing
+    app = build_app(postgres_url)
+    probe = APIRouter(
+        prefix=_PROBE,
+        route_class=admin_router.route_class,
+        dependencies=admin_router.dependencies,
+    )
+
+    @probe.get("/writer")
+    async def _probe_writer(request: Request) -> tuple[str | None, bool]:
+        writer = admin.current_writer(request)
+        return writer.owner_id, writer.is_owner
+
+    app.include_router(probe)
+
+    async with admin_client(postgres_url, sub=sub, app=app) as client:
+        response = await client.get(f"{_PROBE}/writer")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == [owner_id, is_owner]
 
 
 async def test_写请求只接受本站来源__本站来源(postgres_url: str) -> None:
