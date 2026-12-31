@@ -275,6 +275,7 @@ describe('文章页的简介与规范地址', () => {
     ['zh', 'zh_CN'],
     ['en', 'en_US'],
     [undefined, 'zh_CN'],
+    ['fr', 'zh_CN'],
   ])('分享卡片字段 / 语言取值：文章语言 %s', async (language, locale) => {
     apiAnswers(200, { title: '第一篇', language })
 

@@ -19,8 +19,6 @@ export function defaultShareImage(): ShareImage {
   return { url: `${siteUrl()}/og-default.png`, width: 1200, height: 630, alt: 'curryxu' }
 }
 
-const LOCALES: Record<Lang, string> = { zh: 'zh_CN', en: 'en_US' }
-
 /**
  * The metadata of a page that may be indexed; `url` is its canonical address. Next merges metadata
  * shallowly, so the feed link has to be given again wherever `alternates` is set (design D10).
@@ -42,7 +40,8 @@ export function pageMetadata(o: {
     description: o.description,
     url: o.url,
     siteName: 'curryxu',
-    locale: LOCALES[o.lang],
+    // As htmlLang: anything but 'en' is Chinese.
+    locale: o.lang === 'en' ? 'en_US' : 'zh_CN',
     images: [o.image ?? defaultShareImage()],
   }
   return {

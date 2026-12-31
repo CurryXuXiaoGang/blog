@@ -16,7 +16,6 @@ _ATOM = "http://www.w3.org/2005/Atom"
 _FEED_LENGTH = 20
 # the date of a feed that has no entry to take one from
 _NEVER = datetime(1970, 1, 1, tzinfo=UTC)
-_LANGUAGE_TAGS = {"zh": "zh-CN", "en": "en"}
 
 
 # everything XML 1.0 cannot hold, which input validation lets through in part
@@ -29,6 +28,11 @@ def clean_xml(text: str) -> str:
 
 def rfc3339(at: datetime) -> str:
     return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def language_tag(language: str | None) -> str:
+    """The xml:lang of a post: anything but "en" is Chinese."""
+    return "en" if language == "en" else "zh-CN"
 
 
 def _serialize(root: ElementTree.Element) -> bytes:
@@ -74,7 +78,7 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
     """The newest published posts by their summaries, the same for every reader."""
     rows = await repositories.list_feed_entries(session, limit=_FEED_LENGTH)
     home = f"{public_site_url}/"
-    feed = ElementTree.Element("feed", {"xmlns": _ATOM, "xml:lang": _LANGUAGE_TAGS["zh"]})
+    feed = ElementTree.Element("feed", {"xmlns": _ATOM, "xml:lang": language_tag("zh")})
     _add_text(feed, "title", "curryxu")
     _add_text(feed, "subtitle", "curry 的博客")
     _add_text(feed, "id", home)
@@ -83,7 +87,7 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
     _add_link(feed, "self", f"{public_site_url}/feed.xml")
     for post_id, slug, title, summary, language, published_at, updated_at in rows:
         assert published_at  # the published_at_set constraint covers published posts
-        entry = ElementTree.SubElement(feed, "entry", {"xml:lang": _LANGUAGE_TAGS[language]})
+        entry = ElementTree.SubElement(feed, "entry", {"xml:lang": language_tag(language)})
         _add_text(entry, "id", f"urn:uuid:{post_id}")
         _add_text(entry, "title", title)
         _add_link(entry, "alternate", services.public_url(public_site_url, slug))

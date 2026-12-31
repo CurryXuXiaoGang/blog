@@ -32,6 +32,7 @@ describe('文章结构化数据', () => {
   it.each([
     ['en', 'en'],
     [undefined, 'zh-CN'],
+    ['fr', 'zh-CN'],
   ])('字段取值：文章语言 %s', (language, inLanguage) => {
     const json = articleJsonLd({ ...post, language } as PostDetail, canonical, image)
 
