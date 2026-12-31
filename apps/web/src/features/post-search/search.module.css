@@ -130,6 +130,12 @@
   font-size: var(--text-sm);
 }
 
+/* Room for the 44px tap area of the author's link, so that it stays off the title above and the
+   next one below: 12px would leave it 1px over the title. */
+.byline {
+  padding-block: var(--space-4);
+}
+
 .snippet {
   margin: var(--space-2) 0 0;
   color: var(--fg-2);

@@ -302,3 +302,29 @@ describe('搜索界面的语言与可访问性', () => {
     expect(screen.getByText('片段')).toHaveAttribute('lang', 'zh-CN')
   })
 })
+
+describe('搜索结果与相关文章署名', () => {
+  it('搜索结果与相关文章署名 / 结果带笔名：链到作者主页，不在标着语言的元素里，排在日期前', async () => {
+    givenFound([{ ...hit('a'), author: { name: '林一', handle: 'linyi' } }])
+    await open('示例')
+
+    const author = screen.getByRole('link', { name: '林一' })
+    expect(author).toHaveAttribute('href', '/authors/linyi/')
+    expect(author.closest('li[lang], li [lang]')).toBeNull()
+    expect(author).toHaveClass('tap-target')
+    expect(author.parentElement).toHaveTextContent('林一 · 2026-12-11')
+  })
+
+  it.each([undefined, null])(
+    '搜索结果与相关文章署名 / 归属账号没有资料、开关关闭：author 是 %s 时不多任何链接与文字',
+    async (author) => {
+      givenFound([{ ...hit('a'), author }])
+      await open('示例')
+
+      const item = screen.getByRole('listitem')
+      expect(within(item).getAllByRole('link')).toHaveLength(1)
+      expect(item.textContent).toBe('示例 a2026-12-11片段')
+      expect(within(item).getByText('2026-12-11').parentElement!.className).not.toContain(' ')
+    },
+  )
+})

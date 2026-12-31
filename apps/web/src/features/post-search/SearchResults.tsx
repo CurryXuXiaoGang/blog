@@ -39,7 +39,16 @@ export default function SearchResults({ page: { items, total } }: { page: Search
                 </span>
               </a>
             </h2>
-            <p className={styles.meta}>
+            <p className={post.author ? `${styles.meta} ${styles.byline}` : styles.meta}>
+              {post.author && (
+                <>
+                  {/* The pen name as written: never translated, and in no known language. */}
+                  <a className="tap-target" href={`/authors/${post.author.handle}/`}>
+                    {post.author.name}
+                  </a>
+                  {' · '}
+                </>
+              )}
               <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
             </p>
             <p className={styles.snippet} lang={htmlLang(post.language)}>

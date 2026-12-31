@@ -704,6 +704,7 @@ export type PublicAuthor = {
  * RelatedPost
  */
 export type RelatedPost = {
+    author?: Byline | null;
     /**
      * Language
      */
@@ -772,6 +773,7 @@ export type SaveInput = {
  * SearchHit
  */
 export type SearchHit = {
+    author?: Byline | null;
     /**
      * Language
      */

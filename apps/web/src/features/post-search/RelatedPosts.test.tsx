@@ -60,4 +60,26 @@ describe('相关文章', () => {
   it('文章页脚本体积：入口不带出只在搜索页用的客户端表单', () => {
     expect(Object.keys(feature)).not.toContain('SearchForm')
   })
+
+  it('搜索结果与相关文章署名 / 相关文章带笔名：链到作者主页，不在标着语言的元素里，排在日期前', () => {
+    render(<RelatedPosts posts={[{ ...posts[0]!, author: { name: '林一', handle: 'linyi' } }]} />)
+
+    const author = screen.getByRole('link', { name: '林一' })
+    expect(author).toHaveAttribute('href', '/authors/linyi/')
+    expect(author.closest('li[lang], li [lang]')).toBeNull()
+    expect(author).toHaveClass('tap-target')
+    expect(author.parentElement).toHaveTextContent('林一 · 2026-12-11')
+  })
+
+  it.each([undefined, null])(
+    '搜索结果与相关文章署名 / 归属账号没有资料、开关关闭：author 是 %s 时不多任何链接与文字',
+    (author) => {
+      render(<RelatedPosts posts={[{ ...posts[0]!, author }]} />)
+
+      const item = screen.getByRole('listitem')
+      expect(within(item).getAllByRole('link')).toHaveLength(1)
+      expect(item.textContent).toBe('示例 a2026-12-11')
+      expect(item.querySelector('p')!.getAttributeNames()).toEqual(['class'])
+    },
+  )
 })
