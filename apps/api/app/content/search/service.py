@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import UTC
+from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.models import Language
 from app.content.search.index import IndexedPost, SearchIndex
 from app.content.search.related import rank_related
 from app.content.search.schemas import (
@@ -87,6 +89,7 @@ def _hit(patterns: list[re.Pattern[str]], post: IndexedPost) -> SearchHit:
         title=_segments(mark(patterns, post.title)),
         published_at=post.published_at.astimezone(UTC),
         snippet=_segments(snippet(patterns, post.body, post.summary)),
+        language=cast(Language, post.language),
     )
 
 
@@ -104,7 +107,10 @@ async def related_posts(session: AsyncSession, index: SearchIndex, slug: str) ->
     return RelatedPosts(
         items=[
             RelatedPost(
-                slug=post.slug, title=post.title, published_at=post.published_at.astimezone(UTC)
+                slug=post.slug,
+                title=post.title,
+                published_at=post.published_at.astimezone(UTC),
+                language=cast(Language, post.language),
             )
             for post in ranked
         ]

@@ -24,6 +24,7 @@ import {
   type FieldError,
   type ProblemDetails,
 } from '@/lib/api-client'
+import type { Lang } from '@/lib/i18n/lang'
 import { renewSession } from '@/lib/login'
 
 export type AdminFailure =
@@ -57,13 +58,17 @@ export type PostFields = {
   slug: string
   bodyMarkdown: string
   tags: string[]
+  language: Lang
 }
 
-/** As sent. Without `tags` the server keeps the ones it has, and an API from before them takes it. */
-export type PostInputFields = Omit<PostFields, 'tags'> & { tags?: string[] }
+/** What an API from before them neither takes nor reports. */
+type Later = 'tags' | 'language'
 
-/** An answer from an API from before tags holds none, which counts as no tags. */
-export type AdminPost = Omit<ApiPost, 'tags'> & { tags?: string[] }
+/** As sent. What is left out stays as the server has it, and an API from before it takes that. */
+export type PostInputFields = Omit<PostFields, Later> & Partial<Pick<PostFields, Later>>
+
+/** What an answer from an older API lacks, it does not say: that is not the same as blank. */
+export type AdminPost = Omit<ApiPost, Later> & Partial<Pick<ApiPost, Later>>
 
 /** What the generated client resolves to; without a response the request got no answer. */
 type Outcome<T> = { data?: T; error?: unknown; response?: Response }

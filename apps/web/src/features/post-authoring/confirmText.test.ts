@@ -21,6 +21,7 @@ const FIELDS: PostFields = {
   slug: ' my-post ',
   bodyMarkdown: '正文',
   tags: [],
+  language: 'zh',
 }
 
 function post(over: Partial<AdminPost> = {}): AdminPost {
@@ -29,6 +30,7 @@ function post(over: Partial<AdminPost> = {}): AdminPost {
     ...FIELDS,
     slug: 'my-post',
     status: 'published',
+    language: 'zh',
     version: 2,
     hasUnpublishedChanges: true,
     publicSlug: 'my-post',

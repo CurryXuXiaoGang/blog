@@ -30,6 +30,7 @@ function image(n: number, over: Partial<AdminMediaItem> = {}): AdminMediaItem {
     createdAt: '2026-12-28T17:00:00Z',
     deletedAt: null,
     alt: `示例图 ${n}`,
+    altLanguage: 'zh',
     posts: [],
     ...over,
   }
@@ -39,6 +40,7 @@ const use = (n: number, title: string, published: boolean) => ({
   id: `10000000-0000-4000-8000-00000000000${n}`,
   title,
   published,
+  language: 'zh' as const,
 })
 
 const found = (items: AdminMediaItem[], usage = USAGE, total = items.length, page = 1) => ({

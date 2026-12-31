@@ -40,6 +40,7 @@ const post = (over: Partial<AdminPost> = {}): AdminPost => ({
   bodyMarkdown: '甲',
   tags: [],
   status: 'draft',
+  language: 'zh',
   version: 1,
   hasUnpublishedChanges: false,
   publicSlug: null,

@@ -23,6 +23,7 @@ const hit = (slug: string): Found['items'][number] => ({
   title: plain(`示例 ${slug}`),
   snippet: plain('片段'),
   publishedAt: '2026-12-10T17:00:00Z',
+  language: 'zh',
 })
 
 function givenFound(items: Found['items'], total = items.length) {
@@ -70,6 +71,7 @@ describe('结果的排序与显示', () => {
         ],
         snippet: plain('先说结论'),
         publishedAt: '2026-12-10T17:00:00Z',
+        language: 'zh',
       },
       {
         slug: 'a',
@@ -80,6 +82,7 @@ describe('结果的排序与显示', () => {
           { text: '…', hit: false },
         ],
         publishedAt: '2026-12-28T04:00:00Z',
+        language: 'zh',
       },
     ])
     const { container } = await open('缓存')
@@ -273,5 +276,18 @@ describe('搜索界面的语言与可访问性', () => {
     givenFound([hit('a')], 25)
     await open('示例', 'en')
     expect(screen.getByText('Showing the first 20 of 25')).toBeInTheDocument()
+  })
+
+  it('搜索界面的语言与可访问性 / 中英结果混排：标题与片段各按那篇的语言', async () => {
+    givenFound([{ ...hit('a'), language: 'en', snippet: plain('English snippet') }, hit('b')])
+    await open('示例')
+
+    expect(screen.getByRole('heading', { level: 2, name: '示例 a' })).toHaveAttribute('lang', 'en')
+    expect(screen.getByText('English snippet')).toHaveAttribute('lang', 'en')
+    expect(screen.getByRole('heading', { level: 2, name: '示例 b' })).toHaveAttribute(
+      'lang',
+      'zh-CN',
+    )
+    expect(screen.getByText('片段')).toHaveAttribute('lang', 'zh-CN')
   })
 })

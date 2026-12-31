@@ -564,3 +564,25 @@ describe('正文里生成的控件跟随界面语言', () => {
     for (const el of [...headings, ...links]) expect(langOf(el)).toBe('zh-CN')
   })
 })
+
+describe('按文章语言标注代码与表格', () => {
+  const SOURCE = '```\nabc\n```\n\n<pre>甲<b lang="fr">b</b></pre>\n\n| a |\n| - |\n| 1 |'
+
+  it.each([
+    [undefined, 'zh-CN'],
+    ['zh', 'zh-CN'],
+    ['en', 'en'],
+  ] as const)('内容保持原文并标明语言 / 代码与表格按 %s', async (language, expected) => {
+    const { content } = await renderMarkdown(SOURCE, { language })
+    const { container } = render(<div>{content}</div>)
+
+    const marked = [...container.querySelectorAll('pre > *, table')]
+    expect(marked.map((el) => el.getAttribute('lang'))).toEqual([
+      expected,
+      expected,
+      // The author's own mark stays.
+      'fr',
+      expected,
+    ])
+  })
+})

@@ -34,7 +34,10 @@ import {
   actionErrors,
   BLANK,
   createSaveController,
+  fillFrom,
+  isBlank,
   isDeleted,
+  OPTIONAL,
   same,
   type SaveController,
   type SaveState,
@@ -205,10 +208,11 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     /** What is kept of this post on this device, unless the server has just that. */
     function unsaved(id: string, post: AdminPost | null) {
       return backupsOf(id).filter((backup) => {
-        // Where the server's tags were not reported, the backup's cannot be called the same.
-        if (backup.data.tags && post && post.tags === undefined) return true
-        const tags = backup.data.tags ?? post?.tags
-        if (!same({ ...backup.data, tags }, post ?? BLANK)) return true
+        // What the server did not report cannot be called the same as in the backup.
+        if (post && OPTIONAL.some((name) => backup.data[name] && post[name] === undefined)) {
+          return true
+        }
+        if (!same(fillFrom(backup.data, post), post ?? BLANK)) return true
         discardBackup(backup)
         return false
       })
@@ -400,7 +404,7 @@ function EditForm(props: FormProps) {
   const slug = fields.slug.trim()
   const moving = published && slug && post.publicSlug && slug !== post.publicSlug
 
-  const blank = same(fields, BLANK)
+  const blank = isBlank(fields)
 
   function saveAsNew() {
     setRefusedBlank(blank)
@@ -425,7 +429,7 @@ function EditForm(props: FormProps) {
     giveBack()
   }
 
-  type TextField = Exclude<keyof PostFields, 'tags'>
+  type TextField = Exclude<keyof PostFields, 'tags' | 'language'>
   const errorOf = (name: keyof PostFields) => {
     const error = errors.find(({ field }) => field === name)
     if (!error) return undefined

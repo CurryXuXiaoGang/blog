@@ -22,6 +22,7 @@ const written = (bodyMarkdown: string): PostFields => ({
   slug: '',
   bodyMarkdown,
   tags: [],
+  language: 'zh',
 })
 const backup = (body: string, over: Partial<Backup> = {}): Backup => ({
   ...written(body),
@@ -58,7 +59,7 @@ afterEach(() => {
 })
 
 describe('未保存内容的本机备份', () => {
-  it('未保存内容的本机备份 / 只存七个键，多给的不存', () => {
+  it('未保存内容的本机备份 / 只存八个键，多给的不存', () => {
     const more = { ...backup('甲'), id: ID, publicUrl: 'https://example.com', status: 'draft' }
 
     expect(writeBackup(ID, more)).toBe(true)
@@ -68,6 +69,7 @@ describe('未保存内容的本机备份', () => {
       'baseVersion',
       'bodyMarkdown',
       'changedAt',
+      'language',
       'slug',
       'summary',
       'tags',
@@ -89,7 +91,7 @@ describe('未保存内容的本机备份', () => {
     ['坏 JSON', '{'],
     ['不是对象', 'null'],
     ...Object.keys(backup('甲'))
-      .filter((key) => key !== 'tags')
+      .filter((key) => key !== 'tags' && key !== 'language')
       .map((key) => [`缺 ${key} `, JSON.stringify({ ...backup('甲'), [key]: undefined })]),
     ['标签不是数组', JSON.stringify({ ...backup('甲'), tags: '甲' })],
     ['标签里不是字符串', JSON.stringify({ ...backup('甲'), tags: [1] })],
@@ -456,6 +458,7 @@ describe('未保存内容的本机备份：同一篇开在几个标签页', () =
       'slug',
       'bodyMarkdown',
       'tags',
+      'language',
       'baseVersion',
       'changedAt',
     ])
@@ -661,5 +664,60 @@ describe('未保存内容的本机备份：标签还不知道时', () => {
 
     expect(readBackup(ID)).not.toHaveProperty('tags')
     keeper.close()
+  })
+})
+
+describe('未保存内容的本机备份：文章语言', () => {
+  const state = (over: Partial<SaveState>) =>
+    ({ dirty: true, baseVersion: 1, fields: written('甲'), ...over }) as SaveState
+  /** What a page in this state keeps. */
+  function keep(over: Partial<SaveState>) {
+    const keeper = keepBackup({ id: ID, read: () => state(over), onAvailable: vi.fn() })
+    keeper.changed()
+    keeper.close()
+    return readBackup(ID)
+  }
+
+  it('恢复文章语言 / 原样读回', () => {
+    writeBackup(ID, backup('甲', { language: 'en' }))
+
+    expect(readBackup(ID)?.language).toBe('en')
+  })
+
+  it('恢复文章语言 / 只改语言也写备份', () => {
+    let now = state({ dirty: false })
+    const keeper = keepBackup({ id: ID, read: () => now, onAvailable: vi.fn() })
+    now = state({ fields: { ...written('甲'), language: 'en' } })
+    keeper.changed()
+    vi.advanceTimersByTime(1000)
+
+    expect(readBackup(ID)?.language).toBe('en')
+    keeper.close()
+  })
+
+  it('旧的本机备份 / 没有语言：照样读得出，恢复沿用当前语言，也删得掉', () => {
+    const data = backup('甲')
+    delete data.language
+    localStorage.setItem(KEY, JSON.stringify(data))
+    expect(readBackup(ID)).toEqual(data)
+    expect(readBackup(ID)).not.toHaveProperty('language')
+    discardBackup({ id: ID, copy: 'other', data: { ...data, language: 'en' } })
+
+    expect(listBackups()).toEqual([])
+  })
+
+  it('未保存内容的本机备份 / 不认识的语言当没说，内容照样读得出', () => {
+    localStorage.setItem(KEY, JSON.stringify({ ...backup('甲'), language: 'fr' }))
+
+    expect(readBackup(ID)?.bodyMarkdown).toBe('甲')
+    expect(readBackup(ID)).not.toHaveProperty('language')
+  })
+
+  it('回应里没有语言 / 页面没见过也没选过：备份不写语言', () => {
+    expect(keep({ languageUnknown: true })).not.toHaveProperty('language')
+  })
+
+  it('回应里没有语言 / 没见过就选了：写下语言，恢复时要先比对', () => {
+    expect(keep({ languageUnchecked: true })).toMatchObject({ language: 'zh', baseVersion: 0 })
   })
 })

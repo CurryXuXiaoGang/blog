@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 # Migration tests are synchronous because env.py uses asyncio.run internally;
@@ -341,3 +343,74 @@ def test_migrations__alembic_check无差异(postgres_url: str) -> None:
         command.check(cfg)  # raises SystemExit(1) if differences are detected
     finally:
         asyncio.run(_drop_db())
+
+
+def test_迁移0010__原有文章算中文_旧式插入可用_回滚往返(postgres_url: str) -> None:
+    """Rows from before 0010 and inserts that do not name the column are Chinese."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "post_language"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    tables = ("posts", "post_working_copies")
+
+    async def _run(*statements: str) -> None:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.begin() as conn:
+                for statement in statements:
+                    await conn.execute(text(statement))
+        finally:
+            await engine.dispose()
+
+    async def _rows(query: str) -> list[str]:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.connect() as conn:
+                return [str(row[0]) for row in (await conn.execute(text(query))).fetchall()]
+        finally:
+            await engine.dispose()
+
+    def _languages(table: str) -> list[str]:
+        return asyncio.run(_rows(f"SELECT language FROM {table}"))  # noqa: S608
+
+    def _has_column(table: str) -> bool:
+        query = (
+            "SELECT column_name FROM information_schema.columns"  # noqa: S608
+            f" WHERE table_name = '{table}' AND column_name = 'language'"
+        )
+        return bool(asyncio.run(_rows(query)))
+
+    old_inserts = (
+        "INSERT INTO posts (id, title, summary, body_markdown, status)"
+        " VALUES (gen_random_uuid(), 't', 's', 'b', 'draft')",
+        "INSERT INTO post_working_copies (id) VALUES (gen_random_uuid())",
+    )
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0009")
+        asyncio.run(_run(*old_inserts))
+
+        command.upgrade(cfg, "head")
+        for table in tables:
+            assert _languages(table) == ["zh"]
+
+        asyncio.run(_run(*old_inserts))
+        for table in tables:
+            assert _languages(table) == ["zh", "zh"]
+            asyncio.run(_run(f"UPDATE {table} SET language = 'en'"))  # noqa: S608
+            with pytest.raises(IntegrityError, match=f"ck_{table}_language"):
+                asyncio.run(_run(f"UPDATE {table} SET language = 'fr'"))  # noqa: S608
+
+        command.downgrade(cfg, "0009")
+        assert not any(_has_column(table) for table in tables)
+
+        command.upgrade(cfg, "head")
+        for table in tables:
+            assert _languages(table) == ["zh", "zh"]
+    finally:
+        _drop_db(admin_url, dbname)

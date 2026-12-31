@@ -5,7 +5,7 @@ from datetime import datetime
 
 from pydantic import ConfigDict
 
-from app.content.models import PostStatus
+from app.content.models import Language, PostStatus
 from app.core.schemas import CamelModel
 
 
@@ -20,6 +20,8 @@ class PostInput(CamelModel):
     body_markdown: str = ""
     # left out by a page or a caller that knows no tags: a save then keeps the stored ones
     tags: list[str] | None = None
+    # the same for the language: a new post then takes zh
+    language: Language | None = None
 
 
 class CreateInput(PostInput):
@@ -27,7 +29,7 @@ class CreateInput(PostInput):
 
 
 class SaveInput(PostInput):
-    """A save replaces the whole working copy, so nothing but the tags may be left out."""
+    """A save replaces the whole working copy; only tags and language may be left out."""
 
     version: int
     slug: str
@@ -52,6 +54,7 @@ class AdminPostSummary(CamelModel):
     title: str
     summary: str
     tags: list[str]
+    language: Language
     has_unpublished_changes: bool
     published_at: datetime | None
     public_updated_at: datetime | None

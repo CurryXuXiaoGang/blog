@@ -15,7 +15,7 @@ vi.mock('next/navigation', async (importOriginal) => ({
 
 const listPostsMock = vi.mocked(listPosts)
 
-function post(slug: string, title: string) {
+function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
   return {
     slug,
     title,
@@ -25,6 +25,7 @@ function post(slug: string, title: string) {
     publishedAt: '2026-12-26T17:00:00Z',
     updatedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 6,
+    language,
   }
 }
 
@@ -347,5 +348,28 @@ describe('首页入口', () => {
 
     expect(screen.getByRole('link', { name: 'Tags' })).toHaveAttribute('href', '/tags')
     expect(screen.getByRole('link', { name: 'Archive' })).toHaveAttribute('href', '/archive')
+  })
+})
+
+/** 甲 (Chinese), 乙 (English), 丙 (Chinese), newest first as the API lists them. */
+const mixed = () => [post('c', '丙'), post('b', '乙', 'en'), post('a', '甲')]
+
+function expectEachInItsOwnLanguage(level: number) {
+  for (const [title, lang] of [
+    ['丙', 'zh-CN'],
+    ['乙', 'en'],
+    ['甲', 'zh-CN'],
+  ] as const) {
+    expect(screen.getByRole('heading', { level, name: title })).toHaveAttribute('lang', lang)
+    expect(screen.getByText(`${title}的摘要`)).toHaveAttribute('lang', lang)
+  }
+}
+
+describe('内容保持原文并标明语言', () => {
+  it('内容保持原文并标明语言 / 各处列表中英混排：首页', async () => {
+    givenPosts(mixed())
+    await renderHome()
+
+    expectEachInItsOwnLanguage(3)
   })
 })

@@ -40,6 +40,10 @@ export type AdminMediaItem = {
      */
     alt: string;
     /**
+     * Altlanguage
+     */
+    altLanguage: 'zh' | 'en';
+    /**
      * Createdat
      */
     createdAt: string;
@@ -107,6 +111,10 @@ export type AdminMediaPost = {
      */
     id: string;
     /**
+     * Language
+     */
+    language: 'zh' | 'en';
+    /**
      * Published
      */
     published: boolean;
@@ -136,6 +144,10 @@ export type AdminPost = {
      * Id
      */
     id: string;
+    /**
+     * Language
+     */
+    language: 'zh' | 'en';
     /**
      * Publicslug
      */
@@ -222,6 +234,10 @@ export type AdminPostSummary = {
      */
     id: string;
     /**
+     * Language
+     */
+    language: 'zh' | 'en';
+    /**
      * Publicslug
      */
     publicSlug: string | null;
@@ -286,6 +302,10 @@ export type CreateInput = {
      * Id
      */
     id: string;
+    /**
+     * Language
+     */
+    language?: 'zh' | 'en' | null;
     /**
      * Slug
      */
@@ -400,6 +420,10 @@ export type PostDetail = {
      * Coverimageurl
      */
     coverImageUrl: string | null;
+    /**
+     * Language
+     */
+    language: 'zh' | 'en';
     next: PostLink | null;
     previous: PostLink | null;
     /**
@@ -440,6 +464,10 @@ export type PostDetail = {
  * PostLink
  */
 export type PostLink = {
+    /**
+     * Language
+     */
+    language: 'zh' | 'en';
     /**
      * Slug
      */
@@ -485,6 +513,10 @@ export type PostSummary = {
      * Coverimageurl
      */
     coverImageUrl: string | null;
+    /**
+     * Language
+     */
+    language: 'zh' | 'en';
     /**
      * Publishedat
      */
@@ -575,6 +607,10 @@ export type ProblemDetails = {
  */
 export type RelatedPost = {
     /**
+     * Language
+     */
+    language: 'zh' | 'en';
+    /**
      * Publishedat
      */
     publishedAt: string;
@@ -601,13 +637,17 @@ export type RelatedPosts = {
 /**
  * SaveInput
  *
- * A save replaces the whole working copy, so nothing but the tags may be left out.
+ * A save replaces the whole working copy; only tags and language may be left out.
  */
 export type SaveInput = {
     /**
      * Bodymarkdown
      */
     bodyMarkdown: string;
+    /**
+     * Language
+     */
+    language?: 'zh' | 'en' | null;
     /**
      * Slug
      */
@@ -634,6 +674,10 @@ export type SaveInput = {
  * SearchHit
  */
 export type SearchHit = {
+    /**
+     * Language
+     */
+    language: 'zh' | 'en';
     /**
      * Publishedat
      */
@@ -1531,6 +1575,10 @@ export type ListPostsData = {
          * Month
          */
         month?: string | null;
+        /**
+         * Language
+         */
+        language?: 'zh' | 'en' | null;
     };
     url: '/api/v1/posts';
 };

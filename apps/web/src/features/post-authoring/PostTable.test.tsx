@@ -23,6 +23,7 @@ function post(n: number, over: Partial<AdminPostSummary> = {}): AdminPostSummary
     slug: '',
     tags: [],
     status: 'draft',
+    language: 'zh',
     version: 1,
     hasUnpublishedChanges: false,
     publicSlug: null,

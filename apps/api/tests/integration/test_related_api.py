@@ -49,7 +49,14 @@ async def test_相关文章__相似的排在前面(client: AsyncClient, db_sessi
     assert response.status_code == 200
     # neither the post itself nor the two it has nothing in common with
     assert response.json() == {
-        "items": [{"slug": "yi", "title": "数据库索引进阶", "publishedAt": "2026-01-02T08:00:00Z"}]
+        "items": [
+            {
+                "slug": "yi",
+                "title": "数据库索引进阶",
+                "publishedAt": "2026-01-02T08:00:00Z",
+                "language": "zh",
+            }
+        ]
     }
     assert response.headers["cache-control"] == "no-cache"
     again = await client.get(
@@ -255,3 +262,23 @@ async def test_相关文章__下线的不因标签相同而列(
     await make_post(db_session, "third", published_at=_T, title="数据库索引")
 
     assert await _related(client, "me") == ["newer", "third"]
+
+
+async def test_公开接口给出文章语言__只改语言更新后立即生效(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    posts = await _make_all(db_session, "jia", "yi", "bing")
+
+    async def _languages() -> list[str]:
+        response = await client.get("/api/v1/posts/jia/related")
+        return [item["language"] for item in response.json()["items"]]
+
+    assert await _languages() == ["zh"]
+
+    # as publishing does when only the language changed: updated_at is left alone
+    await repositories.update_post(
+        db_session, posts["yi"].id, touch_updated_at=False, language="en"
+    )
+    await db_session.commit()
+
+    assert await _languages() == ["en"]

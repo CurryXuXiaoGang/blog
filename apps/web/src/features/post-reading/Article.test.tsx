@@ -16,6 +16,7 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
     publishedAt: '2026-12-20T04:00:00Z',
     updatedAt: '2026-12-20T04:00:00Z',
     readingMinutes: 3,
+    language: 'zh',
     bodyMarkdown: '正文',
     tags: [],
     previous: null,
@@ -133,8 +134,8 @@ describe('文章目录', () => {
 describe('上一篇与下一篇', () => {
   it('上一篇与下一篇 / 中间一篇', async () => {
     await renderArticle({
-      previous: { slug: 'a', title: '甲' },
-      next: { slug: 'c', title: '丙' },
+      previous: { slug: 'a', title: '甲', language: 'zh' as const },
+      next: { slug: 'c', title: '丙', language: 'zh' as const },
     })
 
     expect(screen.getByRole('link', { name: '甲' }).getAttribute('href')).toBe('/posts/a/')
@@ -184,8 +185,8 @@ describe('英文界面的文章页', () => {
   it('内容保持原文并标明语言 / 英文界面看中文文章', async () => {
     const { container } = await renderEnglish({
       bodyMarkdown: headings(3),
-      previous: { slug: 'a', title: '甲' },
-      next: { slug: 'c', title: '丙' },
+      previous: { slug: 'a', title: '甲', language: 'zh' as const },
+      next: { slug: 'c', title: '丙', language: 'zh' as const },
     })
 
     const content = [
@@ -240,5 +241,69 @@ describe('英文界面的文章页', () => {
     expect(
       screen.getByRole('checkbox', { name: 'Completed' }).closest('li')!.textContent,
     ).toContain('做了')
+  })
+})
+
+describe('按文章语言标注的文章页', () => {
+  const BODY = [
+    headings(3),
+    '```bash\nexit 0\n```',
+    '| a |\n| - |\n| 1 |',
+    '![a tree](/x.png)',
+  ].join('\n\n')
+
+  it('内容保持原文并标明语言 / 中文界面看英文文章', async () => {
+    const { container } = render(
+      <LanguageProvider initialLang="zh">
+        {await Article({ post: post({ language: 'en', tags: ['示例'], bodyMarkdown: BODY }) })}
+      </LanguageProvider>,
+    )
+
+    const content = [
+      screen.getByRole('heading', { level: 1 }),
+      container.querySelector('[data-post-body]')!,
+      container.querySelector('pre code')!,
+      container.querySelector('table')!,
+      screen.getByRole('img', { name: 'a tree' }),
+      ...container.querySelectorAll('a[href^="#"]'),
+    ]
+    // Five elements, and three entries in each of the two tables of contents.
+    expect(content).toHaveLength(11)
+    for (const el of content) expect(langOf(el), el.outerHTML).toBe('en')
+
+    expect(langOf(screen.getByRole('link', { name: '示例' }))).toBe('zh-CN')
+    expect(screen.getByRole('button', { name: '复制' }).lang).toBe('zh-CN')
+    expect(document.documentElement.lang).toBe('zh-CN')
+  })
+
+  it('内容保持原文并标明语言 / 各处列表中英混排：英文文章的上一篇与下一篇各按指向的那篇', async () => {
+    await renderArticle({
+      language: 'en',
+      previous: { slug: 'a', title: '甲', language: 'zh' },
+      next: { slug: 'c', title: '丙', language: 'zh' },
+    })
+
+    for (const name of ['甲', '丙']) {
+      expect(screen.getByRole('link', { name }).lang).toBe('zh-CN')
+    }
+  })
+
+  it('内容保持原文并标明语言 / 上一篇与下一篇是英文：标题是 en', async () => {
+    await renderArticle({
+      previous: { slug: 'a', title: 'First', language: 'en' },
+      next: { slug: 'c', title: 'Third', language: 'en' },
+    })
+
+    for (const name of ['First', 'Third']) {
+      expect(screen.getByRole('link', { name }).lang).toBe('en')
+    }
+  })
+
+  it('公开接口给出文章语言 / 没发布的改动看不到：文章页按接口给的已发布语言标注', async () => {
+    // The public API answers with the published version, still Chinese.
+    const { container } = await renderArticle({ language: 'zh', bodyMarkdown: BODY })
+
+    expect(langOf(container.querySelector('[data-post-body]')!)).toBe('zh-CN')
+    expect(langOf(container.querySelector('pre code')!)).toBe('zh-CN')
   })
 })

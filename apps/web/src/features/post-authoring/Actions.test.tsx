@@ -13,13 +13,21 @@ const remove = vi.fn<SaveController['remove']>()
 const onDeleted = vi.fn()
 const controller = { flush, act: perform, remove } as unknown as SaveController
 
-const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文', tags: [] }
+const FIELDS = {
+  title: '示例',
+  summary: '一句话',
+  slug: 'my-post',
+  bodyMarkdown: '正文',
+  tags: [],
+  language: 'zh' as const,
+}
 
 function post(over: Partial<AdminPost> = {}): AdminPost {
   return {
     id: '00000000-0000-4000-8000-000000000001',
     ...FIELDS,
     status: 'draft',
+    language: 'zh',
     version: 1,
     hasUnpublishedChanges: false,
     publicSlug: null,
@@ -753,5 +761,18 @@ describe('切换语言不影响稿子：确认框', () => {
 
     expect(dialog()).toHaveTextContent('“Untitled” can’t be recovered')
     expect(dialog().querySelector('[lang]')).toBeNull()
+  })
+})
+
+describe('选择文章语言', () => {
+  it.each([
+    ['保存草稿', '先写点内容再保存'],
+    ['发布', '先写点内容再发布'],
+  ])('空白新文章只改语言 / 点「%s」：仍算没写内容', (name, text) => {
+    show({ ...saved(null), fields: { ...BLANK, language: 'en' } })
+    click(name)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(text)
+    expect(flush).not.toHaveBeenCalled()
   })
 })

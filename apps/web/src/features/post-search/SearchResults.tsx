@@ -1,5 +1,6 @@
 import type { SearchPage, Segment } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
+import { htmlLang } from '@/lib/i18n/lang'
 import { T } from '@/lib/i18n/T'
 import styles from './search.module.css'
 
@@ -29,7 +30,7 @@ export default function SearchResults({ page: { items, total } }: { page: Search
         {items.map((post) => (
           <li key={post.slug} className={styles.item}>
             {/* The author's words, never translated. */}
-            <h2 className={styles.heading} lang="zh-CN">
+            <h2 className={styles.heading} lang={htmlLang(post.language)}>
               {/* A plain anchor: every visit asks the server, so unpublishing shows at once. */}
               <a className={styles.title} href={`/posts/${post.slug}/`}>
                 {/* One element: the anchor is a flex box on a phone, and would split the words. */}
@@ -41,7 +42,7 @@ export default function SearchResults({ page: { items, total } }: { page: Search
             <p className={styles.meta}>
               <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
             </p>
-            <p className={styles.snippet} lang="zh-CN">
+            <p className={styles.snippet} lang={htmlLang(post.language)}>
               <Marked segments={post.snippet} />
             </p>
           </li>

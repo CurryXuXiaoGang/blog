@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -17,6 +18,9 @@ class PostStatus(StrEnum):
     UNPUBLISHED = "unpublished"
 
 
+Language = Literal["zh", "en"]
+
+
 class Post(TimestampMixin, Base):
     __tablename__ = "posts"
     __table_args__ = (
@@ -24,6 +28,7 @@ class Post(TimestampMixin, Base):
         CheckConstraint("title <> ''", name="title_not_empty"),
         CheckConstraint("summary <> ''", name="summary_not_empty"),
         CheckConstraint("status = 'draft' or published_at is not null", name="published_at_set"),
+        CheckConstraint("language in ('zh', 'en')", name="language"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -34,6 +39,7 @@ class Post(TimestampMixin, Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     tag_keys: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    language: Mapped[str] = mapped_column(Text, server_default="zh")
 
 
 class PostSlug(TimestampMixin, Base):
@@ -49,7 +55,10 @@ class PostWorkingCopy(TimestampMixin, Base):
     """What the author is editing; publishing copies it into ``posts`` under the same id."""
 
     __tablename__ = "post_working_copies"
-    __table_args__ = (CheckConstraint("version >= 1", name="version_positive"),)
+    __table_args__ = (
+        CheckConstraint("version >= 1", name="version_positive"),
+        CheckConstraint("language in ('zh', 'en')", name="language"),
+    )
 
     # No foreign key to posts: a draft has no posts row yet.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -58,6 +67,7 @@ class PostWorkingCopy(TimestampMixin, Base):
     summary: Mapped[str] = mapped_column(Text, server_default="")
     body_markdown: Mapped[str] = mapped_column(Text, server_default="")
     tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    language: Mapped[str] = mapped_column(Text, server_default="zh")
     version: Mapped[int] = mapped_column(server_default="1")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
