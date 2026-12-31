@@ -1,0 +1,99 @@
+"""Accounts' content and the owner's, seeded and read back row by row."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import Table, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.media.models import Media
+from app.content.models import PostWorkingCopy
+from app.core.db.base import Base
+from tests.integration.admin_client import WRITER, WRITER_B, add_writer
+from tests.integration.posts_factory import make_post, make_profile
+
+AT = datetime(2026, 12, 1, tzinfo=UTC)
+PEN_NAME = "林一笔名"
+BIO = "林一的简介"
+OWNED = {"posts", "post_working_copies", "media", "author_profiles", "authors"}
+
+Rows = dict[str, list[dict[str, Any]]]
+
+
+async def stored_rows(session: AsyncSession) -> Rows:
+    """Every row of every table, every column, as stored now."""
+    found = {}
+    for table in Base.metadata.sorted_tables:
+        result = await session.execute(select(table).order_by(*table.primary_key.columns))
+        found[table.name] = [dict(row) for row in result.mappings()]
+    await session.rollback()
+    return found
+
+
+def owned_tables() -> list[Table]:
+    tables = [table for table in Base.metadata.sorted_tables if "user_id" in table.c]
+    # so that finding nothing cannot pass, and a new table is looked at when it arrives
+    assert {table.name for table in tables} == OWNED
+    return tables
+
+
+def rows_of(rows: Rows, user_id: str | None) -> Rows:
+    return {
+        table.name: [row for row in rows[table.name] if row["user_id"] == user_id]
+        for table in owned_tables()
+    }
+
+
+def working_copy(owner: str | None, **values: Any) -> PostWorkingCopy:
+    return PostWorkingCopy(
+        user_id=owner,
+        slug="kept-address",
+        title="标题",
+        summary="摘要",
+        body_markdown="正文",
+        tags=["标签"],
+        language="en",
+        version=2,
+        **values,
+    )
+
+
+def image_row(owner: str | None, **values: Any) -> Media:
+    return Media(
+        id=uuid.uuid4(), ext="png", width=4, height=3, size_bytes=10, user_id=owner, **values
+    )
+
+
+async def seed_others(session: AsyncSession) -> None:
+    """The owner and a second writer, with something in every table that has an owner."""
+    for owner, handle in ((None, "curry"), (WRITER_B, "yi")):
+        await make_profile(session, handle, handle, user_id=owner, bio="简介")
+        for slug, status in ((f"{handle}-live", "published"), (f"{handle}-off", "unpublished")):
+            await make_post(
+                session,
+                slug,
+                status=status,
+                published_at=AT,
+                body="正文",
+                tags=["标签"],
+                language="en",
+                user_id=owner,
+            )
+        session.add_all(
+            [
+                working_copy(owner),
+                working_copy(owner, deleted_at=AT),
+                image_row(owner),
+                image_row(owner, deleted_at=AT),
+            ]
+        )
+    await session.commit()
+    await add_writer(session, WRITER_B)
+
+
+async def seed_writer(session: AsyncSession) -> None:
+    await make_profile(session, "linyi", PEN_NAME, user_id=WRITER, bio=BIO)
+    await add_writer(session, WRITER)
