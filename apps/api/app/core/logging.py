@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 
 from pythonjsonlogger.json import JsonFormatter
@@ -12,14 +13,48 @@ from app.core.log_redaction import install_log_redaction
 _HANDLER_MARKER = "_curryxu_json_handler"
 
 
+_SEARCH = "/api/v1/search"
+# an escaped ASCII character, its percent sign escaped any number of times (%2F, %252F)
+_ESCAPED = re.compile("%(?:25)*([0-7][0-9a-f])", re.IGNORECASE)
+
+
+def _loggable(target: str) -> str:
+    """The path alone, and of one below the search address only that address.
+
+    What someone typed there by hand may be the words they were looking for. The site has the
+    same rule in apps/web/src/lib/logging/strip-query.ts.
+    """
+    path = target.partition("?")[0]
+    plain = _ESCAPED.sub(lambda code: chr(int(code[1], 16)), path)
+    above: list[str] = []
+    for part in re.split(r"[/\\?#]+", plain):
+        # uvicorn takes the "api" of //api/v1/... for a host and leaves it out
+        if part and above in (["api", "v1", "search"], ["v1", "search"]):
+            return _SEARCH
+        if part == "..":
+            del above[-1:]
+        elif part not in ("", "."):
+            above.append(part.lower())
+    return path
+
+
 class _DropQueryString(logging.Filter):
-    """Keep only the path in uvicorn's access line: a query string can carry anything."""
+    """Keep only the path in the lines uvicorn writes about a request: a query can carry anything.
+
+    One is the access line; the other is about a WebSocket handshake and comes from uvicorn.error.
+    """
 
     def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003
-        # uvicorn logs (client, method, path with query, HTTP version, status).
-        if isinstance(record.args, tuple) and len(record.args) == 5:
-            client, method, path, version, status = record.args
-            record.args = (client, method, str(path).partition("?")[0], version, status)
+        if not isinstance(record.args, tuple):
+            return True
+        # (client, method, path with query, HTTP version, status)
+        if record.name == "uvicorn.access" and len(record.args) == 5:
+            client, method, target, version, status = record.args
+            record.args = (client, method, _loggable(str(target)), version, status)
+        # (client, path with query), and a status unless the text already says how it ended
+        elif str(record.msg).startswith('%s - "WebSocket %s"'):
+            client, target, *rest = record.args
+            record.args = (client, _loggable(str(target)), *rest)
         return True
 
 
@@ -54,7 +89,10 @@ def setup_logging(settings: Settings) -> None:
     install_log_redaction([handler])
 
     root.addHandler(handler)
-    root.setLevel(getattr(logging, settings.log_level))
+    level = getattr(logging, settings.log_level)
+    root.setLevel(level)
+    # at DEBUG the WebSocket library writes every request line and header it receives here
+    logging.getLogger("uvicorn.error").setLevel(max(level, logging.INFO))
 
     # merge uvicorn loggers into the root handler; clear their own handlers
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
@@ -62,7 +100,8 @@ def setup_logging(settings: Settings) -> None:
         uvicorn_logger.handlers.clear()
         uvicorn_logger.propagate = True
 
-    # on the logger, so it runs before the handler's redaction formats the message
-    access = logging.getLogger("uvicorn.access")
-    access.filters = [f for f in access.filters if not isinstance(f, _DropQueryString)]
-    access.addFilter(_DropQueryString())
+    # on the loggers, so it runs before the handler's redaction formats the message
+    for name in ("uvicorn.error", "uvicorn.access"):
+        writer = logging.getLogger(name)
+        writer.filters = [f for f in writer.filters if not isinstance(f, _DropQueryString)]
+        writer.addFilter(_DropQueryString())

@@ -521,6 +521,34 @@ export type ProblemDetails = {
 };
 
 /**
+ * RelatedPost
+ */
+export type RelatedPost = {
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * RelatedPosts
+ */
+export type RelatedPosts = {
+    /**
+     * Items
+     */
+    items: Array<RelatedPost>;
+};
+
+/**
  * SaveInput
  *
  * A save replaces the whole working copy, so nothing may be left out.
@@ -546,6 +574,66 @@ export type SaveInput = {
      * Version
      */
     version: number;
+};
+
+/**
+ * SearchHit
+ */
+export type SearchHit = {
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Snippet
+     */
+    snippet: Array<Segment>;
+    /**
+     * Title
+     */
+    title: Array<Segment>;
+};
+
+/**
+ * SearchPage
+ */
+export type SearchPage = {
+    /**
+     * Items
+     */
+    items: Array<SearchHit>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * Segment
+ *
+ * A piece of text; `hit` marks what matched the search.
+ */
+export type Segment = {
+    /**
+     * Hit
+     */
+    hit: boolean;
+    /**
+     * Text
+     */
+    text: string;
 };
 
 /**
@@ -1351,6 +1439,78 @@ export type GetPostResponses = {
 };
 
 export type GetPostResponse = GetPostResponses[keyof GetPostResponses];
+
+export type RelatedPostsData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/posts/{slug}/related';
+};
+
+export type RelatedPostsErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type RelatedPostsError = RelatedPostsErrors[keyof RelatedPostsErrors];
+
+export type RelatedPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: RelatedPosts;
+};
+
+export type RelatedPostsResponse = RelatedPostsResponses[keyof RelatedPostsResponses];
+
+export type SearchPostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Q
+         */
+        q?: string;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/search';
+};
+
+export type SearchPostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+};
+
+export type SearchPostsError = SearchPostsErrors[keyof SearchPostsErrors];
+
+export type SearchPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchPage;
+};
+
+export type SearchPostsResponse = SearchPostsResponses[keyof SearchPostsResponses];
 
 export type HealthzData = {
     body?: never;

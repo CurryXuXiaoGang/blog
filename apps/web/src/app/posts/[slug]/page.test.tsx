@@ -1,12 +1,12 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getPost } from '@/lib/api-client'
+import { getPost, relatedPosts } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { proxy } from '@/proxy'
 import PostPage, { generateMetadata } from './page'
 
-vi.mock('@/lib/api-client', () => ({ getPost: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({ getPost: vi.fn(), relatedPosts: vi.fn() }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   usePathname: () => '/posts/a/',
@@ -45,6 +45,9 @@ function expectOneWarning(logged: string[], fields: object): void {
 
 beforeEach(() => {
   vi.mocked(getPost).mockReset()
+  vi.mocked(relatedPosts)
+    .mockReset()
+    .mockResolvedValue({ data: { items: [] } } as never)
 })
 
 afterEach(() => vi.restoreAllMocks())
@@ -104,6 +107,88 @@ describe('文章页内容', () => {
     apiAnswers(undefined)
 
     expect((await generateMetadata(props())).title).toBeUndefined()
+  })
+})
+
+describe('文章页的相关文章', () => {
+  const POST = {
+    slug: 'a',
+    title: '甲',
+    publishedAt: '2026-12-20T04:00:00Z',
+    updatedAt: '2026-12-20T04:00:00Z',
+    readingMinutes: 3,
+    bodyMarkdown: '正文在这里',
+    previous: { slug: 'older', title: '更早的一篇' },
+    next: null,
+  }
+  const RELATED = ['b', 'c', 'd'].map((slug) => ({
+    slug,
+    title: `示例 ${slug}`,
+    publishedAt: '2026-12-10T04:00:00Z',
+  }))
+
+  /** The page renders an async component, which only a server can; this one is awaited here. */
+  async function openArticle() {
+    const article = await PostPage(props())
+    const type = article.type as (props: unknown) => Promise<React.ReactElement>
+    return render(await type(article.props))
+  }
+
+  it('相关文章 / 相似的排在前面：在正文之后、上一篇与下一篇之前', async () => {
+    apiAnswers(200, POST)
+    vi.mocked(relatedPosts).mockResolvedValue({ data: { items: RELATED } } as never)
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    await openArticle()
+
+    const section = screen.getByRole('region', { name: '相关文章' })
+    expect(within(section).getAllByRole('link')).toHaveLength(3)
+    const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
+    const body = screen.getByText('正文在这里')
+    const nav = screen.getByRole('navigation', { name: '上一篇与下一篇' })
+    expect(body.compareDocumentPosition(section) & FOLLOWING).toBeTruthy()
+    expect(section.compareDocumentPosition(nav) & FOLLOWING).toBeTruthy()
+
+    expect(relatedPosts).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ path: { slug: 'a' }, cache: 'no-store' }),
+    )
+    const { signal } = vi.mocked(relatedPosts).mock.calls[0]![0]
+    const second = timeout.mock.calls.findIndex(([ms]) => ms === 1000)
+    expect(signal).toBe(timeout.mock.results[second]!.value)
+  })
+
+  it('相关文章的更新与缺省 / 只有两篇：没有「相关文章」', async () => {
+    apiAnswers(200, POST)
+    await openArticle()
+
+    expect(screen.getByText('正文在这里')).toBeInTheDocument()
+    expect(screen.queryByText('相关文章')).toBeNull()
+  })
+
+  it.each([
+    ['500', { error: {}, response: new Response(null, { status: 500 }) }, 500],
+    ['超时', { error: new DOMException('late', 'TimeoutError') }, 'DOMException'],
+  ])(
+    '相关文章的更新与缺省 / 读取失败：%s 时正文与上下篇照常，记一条日志',
+    async (_, answer, reason) => {
+      apiAnswers(200, POST)
+      vi.mocked(relatedPosts).mockResolvedValue(answer as never)
+      const logged = captureLog()
+      await openArticle()
+
+      expect(screen.getByText('正文在这里')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '更早的一篇' })).toBeInTheDocument()
+      expect(screen.queryByText('相关文章')).toBeNull()
+      expectOneWarning(logged, { page: 'related', reason, slug: 'a' })
+    },
+  )
+
+  it('文章读取失败 / 文章与相关文章都读不到时只记文章那一条', async () => {
+    apiAnswers(500)
+    vi.mocked(relatedPosts).mockResolvedValue({ error: new TypeError('x') } as never)
+    const logged = captureLog()
+    await PostPage(props())
+
+    expectOneWarning(logged, { page: 'article', reason: 500, slug: 'a' })
   })
 })
 

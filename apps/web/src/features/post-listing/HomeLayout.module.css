@@ -7,6 +7,21 @@
   overflow-wrap: anywhere;
 }
 
+/* On a phone the search form takes the next line; from 640px it sits at the right. */
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+@media (min-width: 640px) {
+  .titleRow form {
+    width: calc(1.5 * var(--aside-width));
+  }
+}
+
 .title {
   margin: 0;
 }
@@ -71,7 +86,7 @@
     grid-template-columns: minmax(0, 1fr) var(--aside-width);
   }
 
-  .title {
+  .titleRow {
     grid-column: 1 / -1;
   }
 

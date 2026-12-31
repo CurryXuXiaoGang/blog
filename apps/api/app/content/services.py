@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content import repositories
 from app.content.models import Post
 from app.content.schemas import PostDetail, PostLink, PostPage, PostSummary
+from app.content.search.plain import URL
 from app.core.errors import NotFoundError
 
 _HAN = re.compile(r"[\u4e00-\u9fff]")
@@ -24,15 +25,13 @@ _TAG = re.compile(
     r"|<!--(?s:.*?)-->"
     r"|<[A-Za-z][A-Za-z0-9+.-]+:[^\s<>]*>"
 )
-# ASCII only, so that Chinese text written right after an address still counts
-_URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
 SLUG = re.compile(r"[a-z0-9-]{1,100}")
 
 
 def reading_minutes(body_markdown: str) -> int:
     """400 Chinese characters or 200 words a minute, rounded up, never less than 1."""
     text = body_markdown
-    for noise, rest in ((_LINK_TARGET, "]"), (_TAG, " "), (_URL, " ")):
+    for noise, rest in ((_LINK_TARGET, "]"), (_TAG, " "), (URL, " ")):
         text = noise.sub(rest, text)
     # a word weighs two characters, which keeps the rounding in integers
     weight = len(_HAN.findall(text)) + 2 * len(_WORD.findall(text))

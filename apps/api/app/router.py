@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.content.admin_router import admin_router
 from app.content.media.router import media_router, public_media_router
 from app.content.routers import router as posts_router
+from app.content.search.router import router as search_router
 
 # downstream changes attach their routers here via include_router
 api_v1 = APIRouter(prefix="/api/v1")
@@ -12,3 +13,4 @@ api_v1.include_router(posts_router)
 api_v1.include_router(admin_router)
 api_v1.include_router(media_router)
 api_v1.include_router(public_media_router)
+api_v1.include_router(search_router)

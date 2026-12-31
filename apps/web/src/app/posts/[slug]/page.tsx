@@ -3,8 +3,9 @@ import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { Article } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
+import { RelatedPosts } from '@/features/post-search'
 import { apiOptions } from '@/lib/api'
-import { getPost } from '@/lib/api-client'
+import { getPost, relatedPosts } from '@/lib/api-client'
 import { T } from '@/lib/i18n/T'
 import { logReadFailure } from '@/lib/read-failure'
 
@@ -27,7 +28,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function PostPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { data, response, error } = await load(slug)
+  const [{ data, response, error }, related] = await Promise.all([
+    load(slug),
+    // Extra to the article, so it waits less for these than for the article itself.
+    relatedPosts({ ...apiOptions(), path: { slug }, signal: AbortSignal.timeout(1000) }),
+  ])
   if (response?.status === 404) notFound()
 
   if (!data) {
@@ -50,5 +55,6 @@ export default async function PostPage({ params, searchParams }: Props) {
     )
   }
 
-  return <Article post={data} />
+  if (!related.data) logReadFailure('related', related, slug)
+  return <Article post={data} related={<RelatedPosts posts={related.data?.items ?? []} />} />
 }

@@ -40,7 +40,7 @@ proposal 的 capability 名称优先取自这里；一个 capability 对应 `ope
 | 内容站 | `taxonomy` | 标签与按标签、按年月浏览 |
 | 内容站 | `feeds` | RSS / Atom 订阅源 |
 | 内容站 | `seo-metadata` | 搜索与分享元数据：title、description、canonical、Open Graph、sitemap、robots |
-| 内容站 | `site-search` | 站内搜索 |
+| 内容站 | `site-search` | 站内搜索与相关文章 |
 | 内容站 | `site-shell` | 站点外壳：导航、页脚、主题（跟随系统）、404 与错误页 |
 | 内容站 | `media` | 图片上传与托管 |
 | 内容站 | `agent-drafts` | 作者自己的机器人把文章连同图片投递成草稿；只能存草稿，发布仍由作者做 |

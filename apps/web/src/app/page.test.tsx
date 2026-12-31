@@ -208,14 +208,16 @@ describe('英文界面的首页', () => {
 })
 
 describe('首页版式', () => {
-  it('首页版式 / 阅读顺序不随版式改变：h1、作者卡片、列表卡片', async () => {
+  it('首页版式 / 阅读顺序不随版式改变：h1、搜索框、作者卡片、列表卡片', async () => {
     givenPosts([post('a', '甲')])
     const { container } = await renderHome()
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
 
     const h1 = screen.getByRole('heading', { level: 1, name: '博客' })
-    const author = h1.nextElementSibling!
+    const search = h1.nextElementSibling!
+    expect(search).toBe(screen.getByRole('search'))
+    const author = h1.parentElement!.nextElementSibling!
     const list = author.nextElementSibling!
     expect(author.tagName).toBe('DIV')
     expect(list.tagName).toBe('SECTION')
@@ -229,6 +231,26 @@ describe('首页版式', () => {
     expect(
       within(list as HTMLElement).getByRole('heading', { level: 2, name: '最新文章' }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('首页的搜索入口', () => {
+  it('搜索入口与表单 / 从首页搜索并后退：标题旁有空的搜索框，读不到文章时也在', async () => {
+    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+    captureLog()
+    await renderHome()
+
+    const form = screen.getByRole('search')
+    expect(form).toHaveAttribute('action', '/search')
+    expect(within(form).getByRole('searchbox', { name: '搜索文章' })).toHaveValue('')
+  })
+
+  it('搜索界面的语言与可访问性 / 英文界面：首页的搜索框是「Search posts」', async () => {
+    givenPosts([post('a', '甲')])
+    await renderEnglish()
+
+    expect(screen.getByRole('searchbox', { name: 'Search posts' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument()
   })
 })
 

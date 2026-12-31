@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { AuthorCard, Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
+import SearchForm from '@/features/post-search/SearchForm'
 import { apiOptions } from '@/lib/api'
 import { listPosts } from '@/lib/api-client'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
@@ -52,9 +53,12 @@ export default async function HomePage({ searchParams }: Props) {
   return (
     <div className={styles.home}>
       <DocumentTitle k="homeTitle" />
-      <h1 className={styles.title}>
-        <T k="blog" />
-      </h1>
+      <div className={styles.titleRow}>
+        <h1 className={styles.title}>
+          <T k="blog" />
+        </h1>
+        <SearchForm />
+      </div>
       <AuthorCard />
       <section className={`${styles.card} ${styles.list}`} aria-labelledby="latest-posts">
         <h2 id="latest-posts" className={styles.listTitle}>

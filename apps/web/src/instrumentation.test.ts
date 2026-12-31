@@ -24,6 +24,12 @@ describe('站点日志不记请求地址的查询串', () => {
     expect(spy).toHaveBeenCalledWith(`${prefixes.error} Failed to handle request for /a`)
   })
 
+  it('Next 记请求处理失败时，搜索地址后面的词不进日志', () => {
+    nextError(`Failed to handle request for /search/${encodeURIComponent('绝密词甲')}`)
+
+    expect(spy).toHaveBeenCalledWith(`${prefixes.error} Failed to handle request for /search`)
+  })
+
   it('Next 记转发失败时，地址不含查询串，错误对象原样', () => {
     const err = new Error('connect ECONNREFUSED')
     console.error('Failed to proxy http://127.0.0.1:8000/readyz?x=q91marker', err)
