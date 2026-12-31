@@ -165,15 +165,23 @@ def is_untouched_channel_draft(copy: PostWorkingCopy, post: Post | None) -> bool
 DRAFT_CHANGED = "这个地址的草稿改过或是手写的，没有覆盖"
 
 
+def _id_in_use() -> ConflictError:
+    return ConflictError("该编号已被使用", extra={"code": "id_in_use"})
+
+
 def _slug_taken() -> ValidationFailed:
     error = FieldError(field="slug", code="slug_taken", message="这个地址已被使用")
     return ValidationFailed([error.model_dump()], code="slug_taken")
 
 
 class AdminService:
-    def __init__(self, session: AsyncSession, *, public_site_url: str) -> None:
+    def __init__(
+        self, session: AsyncSession, *, public_site_url: str, owner_id: str | None
+    ) -> None:
         self.session = session
         self.public_site_url = public_site_url
+        # whose posts this reads and writes; None is the site owner
+        self.owner_id = owner_id
 
     def _summary(
         self, copy: PostWorkingCopy, post: Post | None, public_slug: str | None
@@ -210,11 +218,13 @@ class AdminService:
         )
 
     async def list_posts(self, *, page: int, page_size: int) -> AdminPostPage:
-        total = await repositories.count_working_copies(self.session)
+        total = await repositories.count_working_copies(self.session, owner_id=self.owner_id)
         offset = (page - 1) * page_size
         # past the end there is nothing to fetch, and a huge page would overflow the database offset
         rows = (
-            await repositories.list_working_copies(self.session, offset=offset, limit=page_size)
+            await repositories.list_working_copies(
+                self.session, owner_id=self.owner_id, offset=offset, limit=page_size
+            )
             if offset < total
             else []
         )
@@ -227,7 +237,7 @@ class AdminService:
 
     async def used_tags(self) -> AdminTags:
         """Every tag of a post that is not deleted, the one on the most posts first."""
-        rows = await repositories.list_used_tags(self.session)
+        rows = await repositories.list_used_tags(self.session, owner_id=self.owner_id)
         names: dict[str, str] = {}
         # a tag is written as readers see it on the newest publication that has it ...
         public = [row for row in rows if row.status == PostStatus.PUBLISHED]
@@ -244,7 +254,7 @@ class AdminService:
         return AdminTags(items=[names[key] for key in ordered])
 
     async def get(self, post_id: uuid.UUID) -> AdminPost:
-        row = await repositories.find_working_copy(self.session, post_id)
+        row = await self._find(post_id)
         if row is None or row[0].deleted_at:
             raise _not_found()
         return self.to_admin_post(*row)
@@ -253,26 +263,24 @@ class AdminService:
         """The post with this id, and whether this call is the one that created it."""
         check_fields(data)
         # posts before working copies: a post published in between has its copy by then
-        if await repositories.post_exists(
-            self.session, data.id
-        ) and not await repositories.find_working_copy(self.session, data.id):
-            raise ConflictError("该编号已被使用", extra={"code": "id_in_use"})
-        created = await repositories.insert_working_copy(
-            self.session, data.id, data.model_dump(exclude={"id"})
-        )
+        if await repositories.post_exists(self.session, data.id) and not await self._find(data.id):
+            raise _id_in_use()
+        created = await self._insert(data)
         await self.session.commit()
-        row = await repositories.find_working_copy(self.session, data.id)
-        assert row  # working copies are never removed
+        row = await self._find(data.id)
+        # working copies are never removed, so this one is someone else's, deleted or not
+        if row is None:
+            raise _id_in_use()
         if row[0].deleted_at:
             raise GoneError("草稿已删除", extra={"code": "post_deleted"})
         return self.to_admin_post(*row), created
 
     async def save(self, post_id: uuid.UUID, data: SaveInput) -> AdminPost:
         # gone comes first: a late save must not match the emptied content of a deleted draft
-        if await repositories.lock_working_copy(self.session, post_id) is None:
+        if await self._lock_copy(post_id) is None:
             raise _not_found()
         check_fields(data)
-        row = await repositories.find_working_copy(self.session, post_id)
+        row = await self._find(post_id)
         assert row  # locked above
         copy, post, public_slug = row
         # tags or a language left out are not among what is compared or written
@@ -315,6 +323,7 @@ class AdminService:
                     tags=tags,
                     tag_keys=tag_keys,
                     language=copy.language,
+                    user_id=self.owner_id,
                 )
             else:
                 await repositories.update_post(
@@ -369,7 +378,7 @@ class AdminService:
 
     async def delete_draft(self, post_id: uuid.UUID, version: int) -> None:
         """Empty a draft that was never published and mark it deleted; the row stays for good."""
-        copy = await repositories.lock_working_copy(self.session, post_id, include_deleted=True)
+        copy = await self._lock_copy(post_id, include_deleted=True)
         if copy is None:
             raise _not_found()
         # already gone: whoever lost the response of the first delete may send it again
@@ -389,26 +398,24 @@ class AdminService:
         when the id of `data` already has a working copy.
         """
         check_fields(data)
-        rows = await repositories.list_draft_addresses(self.session)
+        rows = await repositories.list_draft_addresses(self.session, owner_id=self.owner_id)
         address = data.slug.strip()
         wanted = old_ids | {row.id for row in rows if row.slug.strip() == address}
         old = []
         # one order for everyone who locks several; the row of the new draft is never emptied
         for post_id in sorted(wanted - {data.id}):
-            copy = await repositories.lock_working_copy(self.session, post_id)
+            copy = await self._lock_copy(post_id)
             if copy is None:  # deleted: nothing of it is left to keep or to replace
                 continue
             # read only now that the lock is held, so a publication before it is seen
-            row = await repositories.find_working_copy(self.session, post_id)
+            row = await self._find(post_id)
             assert row  # locked above
             if not is_untouched_channel_draft(copy, row[1]):
                 raise ConflictError(DRAFT_CHANGED, extra={"code": "draft_changed"})
             old.append(copy)
         for copy in old:
             self._empty(copy)
-        if not await repositories.insert_working_copy(
-            self.session, data.id, data.model_dump(exclude={"id"})
-        ):
+        if not await self._insert(data):
             await self.session.rollback()
             return False
         await self.session.commit()
@@ -422,11 +429,14 @@ class AdminService:
         copy.language = "zh"
 
     async def check_images(self, body: str) -> None:
-        """Readers must not be shown a picture that never arrived or has been deleted."""
+        """Readers must not be shown a picture that never arrived, has been deleted or is another
+        writer's."""
         wanted = local_media_addresses(body)
         if not wanted:
             return
-        found = await media_repositories.find_in_use(self.session, set(wanted.values()))
+        found = await media_repositories.find_in_use(
+            self.session, set(wanted.values()), owner_id=self.owner_id
+        )
         # the whole address: a wrong size or extension is served as 404 too (design D2)
         if wanted.keys() - {media_url(media) for media in found}:
             message = "正文里有没传上去或已删除的图片"
@@ -435,11 +445,28 @@ class AdminService:
 
     async def _lock(self, post_id: uuid.UUID) -> Row[PostWorkingCopy, Post | None, str | None]:
         """A post that is not deleted, with writers of it held back until the commit."""
-        if await repositories.lock_working_copy(self.session, post_id) is None:
+        if await self._lock_copy(post_id) is None:
             raise _not_found()
-        row = await repositories.find_working_copy(self.session, post_id)
+        row = await self._find(post_id)
         assert row  # locked above
         return row
+
+    async def _find(
+        self, post_id: uuid.UUID
+    ) -> Row[PostWorkingCopy, Post | None, str | None] | None:
+        return await repositories.find_working_copy(self.session, post_id, owner_id=self.owner_id)
+
+    async def _lock_copy(
+        self, post_id: uuid.UUID, *, include_deleted: bool = False
+    ) -> PostWorkingCopy | None:
+        return await repositories.lock_working_copy(
+            self.session, post_id, owner_id=self.owner_id, include_deleted=include_deleted
+        )
+
+    async def _insert(self, data: CreateInput) -> bool:
+        return await repositories.insert_working_copy(
+            self.session, data.id, data.model_dump(exclude={"id"}), owner_id=self.owner_id
+        )
 
     async def _commit_next_version(self, copy: PostWorkingCopy) -> AdminPost:
         post_id = copy.id
@@ -447,7 +474,7 @@ class AdminService:
         await self.session.flush()
         # the database chose the times, so read the three rows back
         self.session.expire_all()
-        row = await repositories.find_working_copy(self.session, post_id)
+        row = await self._find(post_id)
         assert row
         # built before the commit releases the lock, so it shows this write and no later one
         result = self.to_admin_post(*row)

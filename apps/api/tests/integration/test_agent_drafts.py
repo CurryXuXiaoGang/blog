@@ -38,7 +38,7 @@ from app.core.errors import ConflictError, TooManyRequestsError
 from app.core.images import clean_image
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
-from tests.integration.admin_client import SITE, admin_client, build_app
+from tests.integration.admin_client import SITE, WRITER, admin_client, build_app
 from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
 from tests.integration.test_agent_inbox import _key, _zip
@@ -881,7 +881,7 @@ async def test_按要求替换_中途失败旧稿还在(
     if failure == "insert":
         error = OperationalError("insert", None, Exception("gone"))
 
-    async def broken(*args: object) -> None:
+    async def broken(*args: object, **kwargs: object) -> None:
         raise error
 
     with pytest.MonkeyPatch.context() as patch:
@@ -912,10 +912,16 @@ async def test_按要求替换_任何时刻地址上都有稿(
     real = repositories.insert_working_copy
     seen: list[PostWorkingCopy | None] = []
 
-    async def watched(session: AsyncSession, draft_id: uuid.UUID, content: dict[str, str]) -> bool:
+    async def watched(
+        session: AsyncSession,
+        draft_id: uuid.UUID,
+        content: dict[str, str],
+        *,
+        owner_id: str | None,
+    ) -> bool:
         await session.flush()
         seen.append(await _copy(db_session, old))
-        return await real(session, draft_id, content)
+        return await real(session, draft_id, content, owner_id=owner_id)
 
     monkeypatch.setattr(repositories, "insert_working_copy", watched)
 
@@ -953,7 +959,7 @@ async def test_按要求替换_新稿编号已存在(
     data = CreateInput(id=new, slug="hello", title="新", summary="新", body_markdown="新")
 
     async with app.state.session_factory() as session:
-        replaced = await AdminService(session, public_site_url=SITE).replace_drafts(
+        replaced = await AdminService(session, public_site_url=SITE, owner_id=None).replace_drafts(
             data, {old, new}
         )
 
@@ -976,7 +982,9 @@ async def test_按要求替换_复核以锁住时的内容为准(
         await _save(author, old, title="作者改的")
         before = await _rows(db_session)
         with pytest.raises(ConflictError) as refused:
-            await AdminService(session, public_site_url=SITE).replace_drafts(data, {old})
+            await AdminService(session, public_site_url=SITE, owner_id=None).replace_drafts(
+                data, {old}
+            )
 
     assert refused.value.extra == {"code": "draft_changed"}
     assert await _rows(db_session) == before
@@ -1010,7 +1018,9 @@ async def test_按要求替换_有发布记录的稿不换_即使版本没变(
     )
     async with app.state.session_factory() as session:
         with pytest.raises(ConflictError):
-            await AdminService(session, public_site_url=SITE).replace_drafts(data, {old})
+            await AdminService(session, public_site_url=SITE, owner_id=None).replace_drafts(
+                data, {old}
+            )
     assert await _rows(db_session) == before
 
 
@@ -1258,3 +1268,53 @@ async def test_按要求替换没人改过的代存草稿_作者只改过语言(
     assert await _rows(db_session) == before
     assert await _counts(db_session) == counts
     assert (await _draft(author, old))["language"] == "en"
+
+
+# Another writer's posts are not the channel's concern (add-post-ownership).
+
+
+async def _writers_draft(app: FastAPI, draft_id: uuid.UUID) -> None:
+    """A draft of an invited writer, at the address of the package."""
+    data = CreateInput(
+        id=draft_id, slug="hello", title="甲的", summary="摘要", body_markdown="正文"
+    )
+    async with app.state.session_factory() as session:
+        await AdminService(session, public_site_url=SITE, owner_id=WRITER).create(data)
+
+
+async def _owner_of(session: AsyncSession, draft_id: uuid.UUID) -> str | None:
+    copy = await _copy(session, draft_id)
+    assert copy is not None
+    return copy.user_id
+
+
+async def test_代存只涉及站长名下的内容__投递不替换名单作者的草稿(
+    store: DraftStore, app: FastAPI, db_session: AsyncSession
+) -> None:
+    """别的作者有同地址的草稿."""
+    theirs = _two_channel_ids()[0]
+    await _writers_draft(app, theirs)
+    before = (await _rows(db_session))[theirs]
+    package = _next_version()
+
+    outcome = await store.store(package)
+
+    assert (outcome.status, outcome.post_id) == ("saved", post_id(package)), outcome
+    assert (await _rows(db_session))[theirs] == before
+    assert await _owner_of(db_session, theirs) == WRITER
+    assert await _owner_of(db_session, post_id(package)) is None
+
+
+async def test_代存只涉及站长名下的内容__别人占了投递编号(
+    store: DraftStore, app: FastAPI, db_session: AsyncSession
+) -> None:
+    package = _package()
+    theirs = post_id(package, 0)
+    await _writers_draft(app, theirs)
+    before = (await _rows(db_session))[theirs]
+
+    outcome = await store.store(package)
+
+    assert (outcome.status, outcome.post_id) == ("saved", post_id(package, 1)), outcome
+    assert (await _rows(db_session))[theirs] == before
+    assert await _owner_of(db_session, post_id(package, 1)) is None

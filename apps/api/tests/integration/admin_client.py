@@ -10,14 +10,18 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.writers import AuthorAccount
 from app.main import create_app
 from tests.auth_keys import ISSUER, jwks, make_keypair, sign
 
 # fake account ids
 AUTHOR = "900000000123"
 STRANGER = "900000000456"
+WRITER = "900000000789"  # invited, so only let in while listed
+WRITER_B = "900000000987"  # a second invited writer
 SITE = "https://blog.curryxu.com"
 
 KEY, JWK = make_keypair("admin")
@@ -25,6 +29,11 @@ KEY, JWK = make_keypair("admin")
 
 def token(*, mfa: bool = True, sub: str = AUTHOR, **claims: object) -> str:
     return sign(KEY, "admin", sub=sub, amr=["pwd", "otp", "mfa"] if mfa else ..., **claims)
+
+
+async def add_writer(session: AsyncSession, user_id: str) -> None:
+    session.add(AuthorAccount(user_id=user_id))
+    await session.commit()
 
 
 def _serve_keys(_: httpx.Request) -> httpx.Response:
@@ -59,6 +68,14 @@ async def admin_client(
     ):
         app.state.token_verifier.http = keys
         yield client
+
+
+def same_app_client(app: FastAPI, *, sub: str | None) -> httpx.AsyncClient:
+    """Another caller of an app that an `admin_client` keeps running; None is a reader, who
+    sends no cookie and no Origin."""
+    headers = {} if sub is None else {"Cookie": f"cx_access={token(sub=sub)}", "Origin": SITE}
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    return httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers)
 
 
 def build_app(postgres_url: str, *, author: str | None = AUTHOR, **settings: Any) -> FastAPI:

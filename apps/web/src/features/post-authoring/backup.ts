@@ -3,10 +3,10 @@
  * content: nothing about who wrote it, and no token. Every open page keeps its own copy, so that
  * no page writes over what another one has not saved (design D32).
  */
-import type { PostFields, PostInputFields } from '@/lib/admin-api'
-import { fillFrom, pick, same, type SaveState } from './saveController'
+import type { AdminFailure, AdminResult, PostFields, PostInputFields } from '@/lib/admin-api'
+import type { AdminMe } from '@/lib/api-client'
+import { fillFrom, isBlank, pick, same, type SaveState } from './saveController'
 
-const PREFIX = 'cx-write:backup:'
 const WRITE_AFTER_MS = 1000
 
 /**
@@ -45,7 +45,35 @@ function parse(stored: string): Backup | null {
 /** A stored backup: of which post, and under which random string of the page that wrote it. */
 export type StoredBackup = { id: string; copy: string; data: Backup }
 
-const keyOf = ({ id, copy }: Omit<StoredBackup, 'data'>) => `${PREFIX}${id}:${copy}`
+/** Null for the owner, whose keys are those from before there were other authors (design D9). */
+type Scope = string | null
+
+/** Whose backups these are: undefined until this load is told, and nothing is kept or listed then. */
+let scope: Scope | undefined
+
+/** To be called when a page that keeps backups loads: nothing said before counts for it. */
+export function awaitBackupScope(): void {
+  scope = undefined
+}
+
+export function setBackupScope(next: Scope): void {
+  scope = next
+}
+
+const prefixOf = (of: Scope) => (of === null ? 'cx-write:backup:' : `cx-write:backup-${of}:`)
+
+/** Whether the answer is that of an API from before there were other authors: it has only the owner. */
+export const isOwnerOnlyApi = ({ kind, ...rest }: AdminFailure) =>
+  kind === 'not_found' || (kind === 'server' && 'status' in rest && rest.status === 404)
+
+/** To be called with the answer about the account. */
+export function applyScope(result: AdminResult<AdminMe>): void {
+  if (result.ok) setBackupScope(result.data.backupScope)
+  else scope = isOwnerOnlyApi(result.failure) ? null : undefined
+}
+
+const keyOf = ({ id, copy }: Pick<StoredBackup, 'id' | 'copy'>, of: Scope) =>
+  `${prefixOf(of)}${id}:${copy}`
 
 // A browser may refuse any use of localStorage, reading included; the page then does without.
 
@@ -58,22 +86,22 @@ function read(key: string): Backup | null {
   }
 }
 
-/** False when the browser did not keep it. */
-export function writeBackup({ data, ...where }: StoredBackup): boolean {
+function writeAs(of: Scope | undefined, { data, ...where }: StoredBackup): boolean {
   const { tags, language, baseVersion, changedAt } = data
+  if (of === undefined) return false
   try {
     // What is missing stays missing: JSON leaves out what is undefined.
     const kept = { ...pick(data), tags, language, baseVersion, changedAt }
-    localStorage.setItem(keyOf(where), JSON.stringify(kept))
+    localStorage.setItem(keyOf(where, of), JSON.stringify(kept))
     return true
   } catch {
     return false
   }
 }
 
-/** Removes a backup, unless its page has written something newer there since it was read. */
-export function discardBackup({ data, ...where }: StoredBackup): void {
-  const key = keyOf(where)
+function discardAs(of: Scope | undefined, { data, ...where }: StoredBackup): void {
+  if (of === undefined) return
+  const key = keyOf(where, of)
   const stored = read(key)
   if (!stored || stored.changedAt !== data.changedAt) return
   // Where one side lacks an optional field, it says nothing about it.
@@ -85,17 +113,25 @@ export function discardBackup({ data, ...where }: StoredBackup): void {
   }
 }
 
-/** Every backup in this browser, the last changed first. */
+/** False when the browser did not keep it. */
+export const writeBackup = (backup: StoredBackup) => writeAs(scope, backup)
+
+/** Removes a backup, unless its page has written something newer there since it was read. */
+export const discardBackup = (backup: StoredBackup) => discardAs(scope, backup)
+
+/** Every backup of this account in this browser, the last changed first. */
 export function listBackups(): StoredBackup[] {
+  if (scope === undefined) return []
+  const prefix = prefixOf(scope)
   let keys: string[]
   try {
-    keys = Object.keys(localStorage).filter((key) => key.startsWith(PREFIX))
+    keys = Object.keys(localStorage).filter((key) => key.startsWith(prefix))
   } catch {
     return []
   }
   return keys
     .flatMap((key) => {
-      const [id, copy] = key.slice(PREFIX.length).split(':')
+      const [id, copy] = key.slice(prefix.length).split(':')
       const data = read(key)
       return id && copy && data ? [{ id, copy, data }] : []
     })
@@ -137,13 +173,17 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   let mine: StoredBackup | null = null
   let restored: StoredBackup | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
+  /** Whose this page's copies are: a later load may ask and be told otherwise. */
+  const own = scope
+  const discard = (backup: StoredBackup) => discardAs(own, backup)
 
   function write() {
     clearTimeout(timer)
     timer = undefined
     const state = read()
     const { dirty, fields, tagsUnknown, languageUnknown } = state
-    if (!dirty) return
+    // A deleted post counts as unsaved even when empty: nothing is not to hide what is kept.
+    if (!dirty || (state.gone && isBlank(fields))) return
     // Unsaved without a change here: the post was deleted elsewhere.
     changedAt ||= new Date().toISOString()
     // What the page never knew is not to be restored over the server's.
@@ -154,11 +194,11 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
       copy,
       data: { ...pick(fields), tags, language, baseVersion: versionOf(state), changedAt },
     }
-    const kept = writeBackup(next)
+    const kept = writeAs(own, next)
     if (kept) {
       // Only now that the content is here as well, or that the new id has it.
-      if (restored) discardBackup(restored)
-      if (mine && mine.id !== id) discardBackup(mine)
+      if (restored) discard(restored)
+      if (mine && mine.id !== id) discard(mine)
       restored = null
       mine = next
     }
@@ -175,8 +215,8 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     if (!dirty) {
       clearTimeout(timer)
       timer = undefined
-      if (restored) discardBackup(restored)
-      if (mine) discardBackup(mine)
+      if (restored) discard(restored)
+      if (mine) discard(mine)
       restored = mine = null
     } else if (mine && mine.data.baseVersion !== versionOf(state)) {
       // At once: with the version before its own save, the author would restore into a conflict.
@@ -189,7 +229,8 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
 
   /** Another tab discarded this page's copy, or everything. What is not saved here goes back. */
   const removed = ({ key, newValue }: StorageEvent) => {
-    if (key === null || (mine && key === keyOf(mine) && newValue === null)) write()
+    const gone = mine && own !== undefined && key === keyOf(mine, own) && newValue === null
+    if (key === null || gone) write()
   }
 
   // Going to the background; and coming back, as a sleeping page may not hear of a removal.

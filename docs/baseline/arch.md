@@ -31,7 +31,7 @@
 | 对象存储 | S3 | 媒体与用户导出文件；桶私有。文章图片经站点地址 `/media/…` 由 api 从桶里读出发给读者，浏览器不直接访问 S3（`add-image-upload`，偏离原定「经 CloudFront OAC 或预签名链接访问」，owner 2026-12-29 批准）；其他文件仍经 CloudFront OAC 或预签名链接访问；IaC 状态另用独立桶 |
 | 邮件 | Amazon SES | 暂无使用方：账号邮件由 curryxu.com 发送，博客后端不发邮件；首个需要发邮件的 change 启用并改写本行，启用后退信与投诉要监控 |
 | 镜像仓库 | ECR | |
-| 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | **当前（`add-site-deployment`）非敏感配置写在 ECS 任务定义的环境变量里，未使用 SSM（偏离基线，已批准 owner 2026-12-22）**。例外：作者账号编号存 SSM SecureString（`add-author-api`，owner 2026-12-27 批准） |
+| 密钥与配置 | Secrets Manager（密钥）+ SSM Parameter Store（非敏感配置） | **当前（`add-site-deployment`）非敏感配置写在 ECS 任务定义的环境变量里，未使用 SSM（偏离基线，已批准 owner 2026-12-22）**。例外：站长账号编号存 SSM SecureString（`add-author-api`，owner 2026-12-27 批准） |
 | 日志与监控 | CloudWatch Logs / Metrics / Alarms | |
 | 基础设施即代码 | CloudFormation + bash 脚本 | Terraform 由 owner 要求改为 CloudFormation（`add-site-deployment`，偏离原定 Terraform，已批准 owner 2026-12-22）；脚本放 `deploy/`，幂等 |
 | CI/CD | GitHub Actions，通过 OIDC 假设 IAM 角色 | 不使用长期访问密钥；合并到 `main` 即发布，没有手动批准（owner 2026-12-28，`add-author-api` design D20） |
@@ -206,11 +206,11 @@ tools/<tool>/  每个工具一个模块
 
 ## 7. 安全与隐私
 - **账号**：账号、登录、会话与协议由 curryxu.com 提供；博客不接触密码与邮箱，页面只放指向 curryxu.com 登录页、账号页与协议页的链接。公开页面由读者的浏览器向 curryxu.com 询问是否已登录与界面语言；博客服务器不调用它、不保存答复，只经会话 Cookie `blog_lang` 看到语言及是否来自账号；已登录读者点语言时，浏览器把所选语言记到账号（`add-account-entry`，owner 2026-12-29 批准）。后端识别登录用户（`add-author-api`）：读登录 Cookie `cx_access`，用 curryxu.com 的公钥（JWKS）验 RS256 签名与声明；**只有 `/api/v1/admin/` 读它**，令牌不入库、不进日志与错误响应。
-- **角色与权限**：visitor、user、author 三种角色，**权限只在服务端校验**。作者账号权限最高，**必须启用二次验证（TOTP）**。作者判定（`add-author-api`）：令牌的账号编号等于配置的作者账号编号（未配置则没有作者），且 `amr` 含 `mfa`。
+- **角色与权限**：visitor、user、author 三种角色，**权限只在服务端校验**。author 含站长与受邀作者，**必须启用二次验证（TOTP）**。作者判定（`add-author-api`，`add-post-ownership` 改写）：令牌的账号编号等于站长账号编号（未配置则全部拒绝）或在作者名单内，且 `amr` 含 `mfa`。
 - **数据隔离**：BR-7 在代码里的落点见 §3「个人数据的强制规则」。
 - **个人数据**：RDS 与 S3 开启静态加密；全程 HTTPS，开启 HSTS；备份受同样的访问控制。数据导出与账号注销的实现见 §3 的登记制（BR-8）。
 - **输入**：用户与工具产生的内容展示前必须经白名单消毒（BR-5）；上传文件校验类型与大小，文件名随机化；SQL 只用参数化查询。
-- **密钥与权限**：密钥放 Secrets Manager（例外：作者账号编号存 SSM SecureString，`add-author-api`，owner 2026-12-27 批准），不进仓库与镜像；IAM 按最小权限；GitHub Actions 用 OIDC，不放长期密钥；S3 桶全部私有。
+- **密钥与权限**：密钥放 Secrets Manager（例外：站长账号编号存 SSM SecureString，`add-author-api`，owner 2026-12-27 批准），不进仓库与镜像；IAM 按最小权限；GitHub Actions 用 OIDC，不放长期密钥；S3 桶全部私有。
 - **依赖**：新增依赖要说明用途、许可证与体积；每个 PR 跑依赖漏洞与密钥泄漏扫描。
 - **隐私**：只收集必要的个人信息（BR-9）；不引入第三方统计或追踪脚本，确需时先写明用途与隐私影响。合规要求见遗留事项。
 - **CORS**：只允许本站域名。例外：`GET /api/v1/posts` 允许一个配置的来源（`CORS_ALLOW_ORIGIN`，线上 `https://curryxu.com`）不带凭证读取。

@@ -27,7 +27,7 @@ const posts = async (page: Page) => {
 }
 
 const stored = (page: Page) =>
-  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('cx-write:')))
+  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('cx-write:backup')))
 
 /** Discards after being asked first, about that title. */
 async function drop(page: Page, open: Locator, title: string) {
@@ -105,6 +105,27 @@ test.describe('未保存内容的本机备份', () => {
     await page.reload()
     await expect(title(page)).toHaveValue('没保存的话')
     await expect(button(page, '恢复')).toHaveCount(0)
+  })
+
+  test('问到账号前没有输入框，问不到时可重试', async ({ page, context }) => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await context.route('**/api/v1/admin/me', async (route) => {
+      await held
+      await route.abort()
+    })
+    await page.goto('/write/edit')
+    await expect(page.getByRole('main')).toContainText('正在读取')
+    await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0)
+
+    release()
+    await expect(page.getByRole('main')).toContainText('暂时无法确认身份')
+    await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0)
+    expect(await stored(page)).toEqual([])
+
+    await context.unroute('**/api/v1/admin/me')
+    await button(page, '重试').click()
+    await expect(title(page)).toBeEditable()
   })
 
   test('保存成功后清除', async ({ page }) => {
@@ -303,7 +324,7 @@ test.describe('两个标签页编辑同一篇', () => {
     await expect(button(editor, '丢弃')).toBeVisible()
     // Another tab writes on, after both were opened.
     await page.evaluate(() => {
-      const key = Object.keys(localStorage).find((each) => each.startsWith('cx-write:'))!
+      const key = Object.keys(localStorage).find((each) => each.startsWith('cx-write:backup'))!
       const data = JSON.parse(localStorage.getItem(key)!) as object
       localStorage.setItem(
         key,

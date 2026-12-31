@@ -16,13 +16,23 @@ import {
   type AdminApi,
   type AdminFailure,
   type AdminPost,
+  type AdminResult,
   type PostFields,
 } from '@/lib/admin-api'
+import type { AdminMe } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/dates'
 import type { Lang } from '@/lib/i18n/lang'
 import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
-import { backupsOf, discardBackup, keepBackup, type StoredBackup } from './backup'
+import {
+  applyScope,
+  awaitBackupScope,
+  backupsOf,
+  discardBackup,
+  isOwnerOnlyApi,
+  keepBackup,
+  type StoredBackup,
+} from './backup'
 import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
@@ -182,7 +192,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       if (gone && first) {
         // Not a choice to make: there is nothing else to show. Another one stays for the next time.
         restore(first)
-        return { untouched: () => false }
+        return { untouched: () => false, keep: () => keeper.changed() }
       }
       /** About the one picked in the list, or else about each there is. */
       function ask(stored: StoredBackup[]) {
@@ -207,7 +217,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         setView({ kind: 'editing', controller: opened, state: opened.state, found, leave })
       }
       ask(backups)
-      return { untouched: () => !touched }
+      return { untouched: () => !touched, keep: () => keeper.changed() }
     }
 
     /** What is kept of this post on this device, unless the server has just that. */
@@ -223,9 +233,24 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       })
     }
 
-    /** A new post can be written at once; whoever may not write learns so before starting. */
+    /**
+     * Nobody writes before it is known who they are: what is typed is then kept under their own
+     * account, or not at all. False, with the reason on the page, when that cannot be told.
+     */
+    function confirmed(account: AdminResult<AdminMe>) {
+      applyScope(account)
+      if (account.ok || isOwnerOnlyApi(account.failure)) return true
+      const { failure } = account
+      setView({
+        kind: 'failed',
+        failure: isIdentityFailure(failure) ? failure : { kind: 'auth_unavailable' },
+      })
+      return false
+    }
+
     async function start(newId: string) {
-      setAddress(newId, true)
+      const account = await api.me()
+      if (!current || !confirmed(account)) return
       const editing = edit(newId, null)
       const result = await api.get(newId)
       if (!current || result.ok || !editing.untouched()) return
@@ -242,9 +267,14 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       await Promise.resolve()
       if (!current) return
       const { id, isNew, copy } = readAddress()
-      if (!id) return start(crypto.randomUUID())
-      const result = await api.get(id)
-      if (!current) return
+      awaitBackupScope()
+      if (!id) {
+        const newId = crypto.randomUUID()
+        setAddress(newId, true)
+        return start(newId)
+      }
+      const [account, result] = await Promise.all([api.me(), api.get(id)])
+      if (!current || !confirmed(account)) return
       if (result.ok) {
         if (isNew) setAddress(id, false, copy)
         edit(id, result.data, unsaved(id, result.data))
@@ -339,7 +369,8 @@ function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
 }
 
 /** Asks what to do with unsaved content from before, once for each that is stored. */
-function BackupPrompt({ title, language, changedAt, restore, discard }: Omit<FoundBackup, 'key'>) {
+function BackupPrompt(props: Omit<FoundBackup, 'key'>) {
+  const { title, language, changedAt, restore, discard } = props
   const textId = useId()
   const t = useWriteText()
   return (

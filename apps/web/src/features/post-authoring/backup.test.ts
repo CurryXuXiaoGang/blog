@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PostFields } from '@/lib/admin-api'
 import {
+  applyScope,
   backupsOf,
   discardBackup,
   keepBackup,
   listBackups,
+  setBackupScope,
   writeBackup as store,
   type Backup,
   type BackupKeeper,
@@ -49,6 +51,7 @@ function refuseWrites() {
 
 beforeEach(() => {
   localStorage.clear()
+  setBackupScope(null)
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
 })
@@ -719,5 +722,82 @@ describe('未保存内容的本机备份：文章语言', () => {
 
   it('回应里没有语言 / 没见过就选了：写下语言，恢复时要先比对', () => {
     expect(keep({ languageUnchecked: true })).toMatchObject({ language: 'zh', baseVersion: 0 })
+  })
+})
+
+describe('本机备份按账号分开', () => {
+  const me = (backupScope: string | null) =>
+    ({ ok: true, data: { isOwner: backupScope === null, backupScope } }) as const
+  const listed = () => listBackups().map(({ data }) => data.bodyMarkdown)
+
+  it('本机备份按账号分开 同一台浏览器换账号', () => {
+    setBackupScope('a')
+    writeBackup(ID, backup('甲的'))
+    expect(localStorage.getItem(`cx-write:backup-a:${ID}:other`)).not.toBeNull()
+
+    setBackupScope('b')
+    expect(listed()).toEqual([])
+
+    setBackupScope('a')
+    expect(listed()).toEqual(['甲的'])
+  })
+
+  it('本机备份按账号分开 旧备份', () => {
+    localStorage.setItem(KEY, JSON.stringify(backup('站长的')))
+
+    applyScope(me(null))
+
+    expect(listed()).toEqual(['站长的'])
+    // The account is not remembered: nothing is ever written on the strength of an earlier answer.
+    expect(Object.keys(localStorage)).toEqual([KEY])
+  })
+
+  it.each([{ kind: 'not_found' }, { kind: 'server', status: 404 }] as const)(
+    '本机备份按账号分开 旧后端没有这个接口（$kind）：按站长',
+    (failure) => {
+      localStorage.setItem(KEY, JSON.stringify(backup('站长的')))
+      setBackupScope('a')
+
+      applyScope({ ok: false, failure })
+
+      expect(listed()).toEqual(['站长的'])
+    },
+  )
+
+  it.each([
+    { kind: 'network' },
+    { kind: 'not_author' },
+    { kind: 'login_required' },
+    { kind: 'server', status: 500 },
+  ] as const)('本机备份按账号分开 账号没确认（$kind）：不读不写', (failure) => {
+    setBackupScope('a')
+    writeBackup(ID, backup('甲的'))
+
+    applyScope({ ok: false, failure })
+
+    expect(writeBackup(ID, backup('不知是谁的'), 'new')).toBe(false)
+    expect(listed()).toEqual([])
+    expect(Object.keys(localStorage)).toEqual([`cx-write:backup-a:${ID}:other`])
+  })
+
+  it('本机备份按账号分开 页面打开时的账号定下后不再改', () => {
+    setBackupScope('a')
+    let dirty = true
+    const keeper = keepBackup({
+      id: ID,
+      read: () => ({ fields: written('甲的'), dirty, baseVersion: 1 }) as SaveState,
+      onAvailable: () => {},
+    })
+    keeper.changed()
+    vi.advanceTimersByTime(1000)
+    // Another load of the page has another answer.
+    setBackupScope('b')
+    window.dispatchEvent(new Event('pagehide'))
+    expect(Object.keys(localStorage)).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
+
+    dirty = false
+    keeper.changed()
+    expect(localStorage.length).toBe(0)
+    keeper.close()
   })
 })

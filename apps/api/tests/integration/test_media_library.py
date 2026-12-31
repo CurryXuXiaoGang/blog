@@ -24,7 +24,14 @@ from app.content.media import repositories as media_repositories
 from app.content.media.models import Media
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
-from tests.integration.admin_client import STRANGER, admin_client, build_app
+from tests.integration.admin_client import (
+    STRANGER,
+    WRITER,
+    WRITER_B,
+    add_writer,
+    admin_client,
+    build_app,
+)
 from tests.integration.posts_factory import make_post
 from tests.integration.test_media_serving import _body, _Post
 
@@ -667,13 +674,15 @@ async def test_删除与恢复__提交后清理前被反向操作则不清理(
     real = media_repositories.lock
     calls = 0
 
-    async def lock(session: AsyncSession, wanted: uuid.UUID) -> Media | None:
+    async def lock(
+        session: AsyncSession, wanted: uuid.UUID, *, owner_id: str | None
+    ) -> Media | None:
         nonlocal calls
         calls += 1
         # the second lock is the one taken to clean up, after the change was committed
         if calls == 2:
             assert (await inverse(author, media_id)).status_code in (200, 204)
-        return await real(session, wanted)
+        return await real(session, wanted, owner_id=owner_id)
 
     monkeypatch.setattr(media_repositories, "lock", lock)
 
@@ -720,3 +729,113 @@ async def test_只有作者能上传和管理图片__列表删除恢复被拒且
     assert await _deleted_at(db_session, kept) is None
     assert await _deleted_at(db_session, gone) == _NOW
     assert _keys(bucket) == before
+
+
+@pytest.fixture
+async def writers(
+    app: FastAPI, postgres_url: str, db_session: AsyncSession
+) -> AsyncIterator[tuple[httpx.AsyncClient, httpx.AsyncClient]]:
+    """Two invited writers, sharing the app with the site owner."""
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as first,
+        admin_client(postgres_url, app=app, sub=WRITER_B) as second,
+    ):
+        yield first, second
+
+
+@pytest.mark.parametrize("state", ["in_use", "deleted"])
+@pytest.mark.parametrize("actor", ["another_writer", "owner"])
+async def test_图片按账号隔离__别人的图片(
+    author: httpx.AsyncClient,
+    writers: tuple[httpx.AsyncClient, httpx.AsyncClient],
+    app: FastAPI,
+    bucket: Any,
+    db_session: AsyncSession,
+    actor: str,
+    state: str,
+) -> None:
+    writer, another = writers
+    other = another if actor == "another_writer" else author
+    media_id, _ = await _upload(app, writer)
+    if state == "deleted":
+        assert (await _delete(writer, media_id)).status_code == 204
+    before = (_keys(bucket), await _deleted_at(db_session, media_id))
+
+    listed = await _list(other)
+
+    async def attempts(wanted: uuid.UUID) -> list[tuple[int, Any]]:
+        responses = [
+            await other.get(f"{_MEDIA}/{wanted}/content"),
+            await other.get(f"{_MEDIA}/{wanted}/content", params={"deleted": "true"}),
+            await _delete(other, wanted),
+            await _restore(other, wanted),
+        ]
+        return [(response.status_code, response.json()) for response in responses]
+
+    refused, missing = await attempts(media_id), await attempts(uuid.uuid4())
+
+    assert (listed["items"], listed["total"]) == ([], 0)
+    assert [status for status, _ in missing] == [404] * 4
+    assert refused == missing
+    assert (_keys(bucket), await _deleted_at(db_session, media_id)) == before
+    params = {"deleted": "true"} if state == "deleted" else {}
+    assert (await writer.get(f"{_MEDIA}/{media_id}/content", params=params)).content == _DATA
+    assert [i["id"] for i in (await _list(writer))["items"]] == [str(media_id)]
+
+
+async def test_图片按账号隔离__别人的草稿引用了我的图片(
+    author: httpx.AsyncClient,
+    writers: tuple[httpx.AsyncClient, httpx.AsyncClient],
+    app: FastAPI,
+    db_session: AsyncSession,
+) -> None:
+    writer, another = writers
+    media_id, name = await _upload(app, writer)
+    mine = await _Post(writer).create(_body(name))
+    theirs = {"id": str(uuid.uuid4()), "slug": "b", "title": "乙的草稿"}
+    created = await another.post(_POSTS, json=theirs | {"bodyMarkdown": _body(name)})
+    assert created.status_code == 201, created.text
+    # written directly: public versions of others, the site owner's included
+    await make_post(db_session, "owners", published_at=_NOW, title="站长的", body=_body(name))
+    public = await make_post(
+        db_session, "public-b", published_at=_NOW, title="乙发布的", body=_body(name)
+    )
+    public.user_id = WRITER_B
+    await db_session.commit()
+
+    posts = (await _item(writer, media_id))["posts"]
+
+    assert [post["id"] for post in posts] == [str(mine.id)]
+
+
+async def test_图片按账号隔离__删掉的图片不归站长(
+    author: httpx.AsyncClient,
+    writers: tuple[httpx.AsyncClient, httpx.AsyncClient],
+    app: FastAPI,
+    db_session: AsyncSession,
+) -> None:
+    writer, _ = writers
+    media_id, _ = await _upload(app, writer)
+
+    assert (await _delete(writer, media_id)).status_code == 204
+
+    owner_of = select(Media.user_id).where(Media.id == media_id)
+    assert (await db_session.execute(owner_of)).scalar_one() == WRITER
+    assert (await _list(author))["items"] == []
+    assert (await _restore(author, media_id)).status_code == 404
+    content = await author.get(f"{_MEDIA}/{media_id}/content", params={"deleted": "true"})
+    assert content.status_code == 404
+    assert (await _restore(writer, media_id)).status_code == 200
+
+
+async def test_图片按账号隔离__没有工作稿的旧文章仍列出(
+    app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    media_id, name = await _upload(app, author)
+    old = await make_post(db_session, "old", published_at=_NOW, body=_body(name))
+
+    posts = (await _item(author, media_id))["posts"]
+
+    assert [(post["id"], post["published"]) for post in posts] == [(str(old.id), True)]

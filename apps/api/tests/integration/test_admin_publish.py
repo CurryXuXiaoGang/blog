@@ -3,19 +3,32 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
+from moto import mock_aws
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Post, PostSlug, PostWorkingCopy
-from tests.integration.admin_client import SITE, admin_client
+from tests.image_samples import png
+from tests.integration.admin_client import (
+    AUTHOR,
+    SITE,
+    WRITER,
+    WRITER_B,
+    add_writer,
+    admin_client,
+    build_app,
+    same_app_client,
+)
 from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
+from tests.integration.test_media_serving import BUCKET, ENDPOINT, _body, _Post, _upload
 
 _POSTS = "/api/v1/admin/posts"
 _PUBLIC = "/api/v1/posts"
@@ -644,3 +657,86 @@ async def test_语言随草稿与发布版本走__给已发布文章补选(
     assert (body["language"], body["version"], body["hasUnpublishedChanges"]) == ("en", 3, False)
     assert _time(body["publicUpdatedAt"]) == _T0
     assert await _live_language(db_session, post_id) == "en"
+
+
+@pytest.fixture
+def media_app(postgres_url: str) -> Iterator[FastAPI]:
+    """The app with an image bucket, moto's."""
+    with mock_aws():
+        yield build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+
+
+async def test_发布只能引用自己的图片__引用别人未公开的图片(
+    postgres_url: str, db_session: AsyncSession, media_app: FastAPI
+) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    async with (
+        admin_client(postgres_url, sub=WRITER, app=media_app) as writer,
+        same_app_client(media_app, sub=WRITER_B) as other,
+        same_app_client(media_app, sub=None) as reader,
+    ):
+        _, name = await _upload(writer)
+        post = await _Post(other).create(_body(name))
+        refused = await post.send("publish")
+        image = await reader.get(f"/api/v1/media/{name}")
+        public = await reader.get(f"{_PUBLIC}/{post.content['slug']}")
+
+    assert refused.status_code == 400, refused.text
+    assert _errors(refused)[0] == ("bodyMarkdown", "missing_image")
+    assert image.status_code == 404, image.text
+    assert public.status_code == 404, public.text
+
+
+@pytest.mark.parametrize("sub", [AUTHOR, WRITER], ids=["owner", "writer"])
+async def test_发布只能引用自己的图片__引用自己的图片(
+    postgres_url: str, db_session: AsyncSession, media_app: FastAPI, sub: str
+) -> None:
+    await add_writer(db_session, WRITER)
+    async with (
+        admin_client(postgres_url, sub=sub, app=media_app) as writer,
+        same_app_client(media_app, sub=None) as reader,
+    ):
+        _, name = await _upload(writer)
+        post = await _Post(writer).create(_body(name))
+        await post.publish()
+        image = await reader.get(f"/api/v1/media/{name}")
+
+    assert image.status_code == 200, image.text
+    assert image.content == png(20, 10)
+
+
+@pytest.mark.parametrize("spelling", ["full_address", "no_size"])
+@pytest.mark.parametrize(
+    ("victim", "other"),
+    [(AUTHOR, WRITER_B), (WRITER_B, AUTHOR)],
+    ids=["owners_image", "writers_image"],
+)
+async def test_只有已发布文章的图片对外__别人的文章提到我的图片地址(
+    postgres_url: str,
+    db_session: AsyncSession,
+    media_app: FastAPI,
+    victim: str,
+    other: str,
+    spelling: str,
+) -> None:
+    await add_writer(db_session, WRITER_B)
+    async with (
+        admin_client(postgres_url, sub=victim, app=media_app) as owning,
+        same_app_client(media_app, sub=other) as mentioning,
+        same_app_client(media_app, sub=None) as reader,
+    ):
+        media_id, name = await _upload(owning)
+        used = await _Post(owning).create(_body(name))
+        await used.publish()
+        await used.unpublish()
+        mention = {
+            "full_address": f"{SITE}/media/{name}",
+            "no_size": f"/media/{media_id.hex}",
+        }[spelling]
+        # neither spelling is taken for a picture of the post, so it can be published
+        post = await _Post(mentioning).create(f"见 ![树]({mention})")
+        await post.publish()
+        image = await reader.get(f"/api/v1/media/{name}")
+
+    assert image.status_code == 404, image.text

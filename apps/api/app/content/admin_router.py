@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from typing import Annotated
 
@@ -9,6 +10,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.admin_schemas import (
+    AdminMe,
     AdminPost,
     AdminPostPage,
     AdminTags,
@@ -17,7 +19,7 @@ from app.content.admin_schemas import (
     VersionInput,
 )
 from app.content.admin_service import AdminService
-from app.core.admin import AuthorRoute, require_author
+from app.core.admin import AuthorRoute, current_writer, require_author
 from app.core.db.session import get_session
 from app.core.problem import problem_responses
 
@@ -32,10 +34,21 @@ admin_router = APIRouter(
 def _service(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> AdminService:
-    return AdminService(session, public_site_url=request.app.state.settings.public_site_url)
+    return AdminService(
+        session,
+        public_site_url=request.app.state.settings.public_site_url,
+        owner_id=current_writer(request).owner_id,
+    )
 
 
 Service = Annotated[AdminService, Depends(_service)]
+
+
+@admin_router.get("/me")
+async def get_admin_me(request: Request) -> AdminMe:
+    owner_id = current_writer(request).owner_id
+    scope = None if owner_id is None else hashlib.sha256(owner_id.encode()).hexdigest()[:16]
+    return AdminMe(is_owner=owner_id is None, backup_scope=scope)
 
 
 @admin_router.get("/posts")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import re
 from collections.abc import Callable, Coroutine
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
@@ -14,6 +15,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.errors import ForbiddenError
 from app.core.problem import ADMIN_HEADERS, is_admin_path, problem_response
+from app.core.writers import is_listed
 
 _MAX_BODY_BYTES = 1024 * 1024
 # the one request that carries a file; its route counts the bytes that really arrive
@@ -26,8 +28,25 @@ def _forbidden(code: str, message: str) -> ForbiddenError:
     return ForbiddenError(message, extra={"code": code})
 
 
+@dataclass(frozen=True)
+class Writer:
+    """Whose content the request may touch: an invited writer's id, or None for the site owner."""
+
+    owner_id: str | None
+
+    @property
+    def is_owner(self) -> bool:
+        return self.owner_id is None
+
+
+def current_writer(request: Request) -> Writer:
+    """The writer the guard admitted; only for routes behind it."""
+    writer: Writer = request.state.writer
+    return writer
+
+
 async def require_author(request: Request) -> None:
-    """Refuse the request unless it is the author's: origin, token, second factor, account."""
+    """Refuse the request unless it is an author's: origin, token, second factor, account."""
     if getattr(request.state, "is_author", False):
         return
     settings = request.app.state.settings
@@ -40,13 +59,24 @@ async def require_author(request: Request) -> None:
     identity = await request.app.state.token_verifier.verify(request.cookies.get("cx_access"))
     if not identity.mfa:
         raise _forbidden("mfa_required", "请先完成两步验证")
-    author = settings.author_account_id
-    # bytes, because compare_digest rejects non-ASCII text and a claim can hold anything
-    if author is None or not hmac.compare_digest(
-        identity.sub.encode(errors="surrogatepass"), author.get_secret_value().encode()
-    ):
-        raise _forbidden("not_author", "该账号不能写作")
+    request.state.writer = await _writer(request, identity.sub)
     request.state.is_author = True
+
+
+async def _writer(request: Request, sub: str) -> Writer:
+    """The site owner is configured; anyone else must be on the list of invited writers."""
+    owner = request.app.state.settings.author_account_id
+    # without an owner nobody writes, listed or not
+    if owner is None:
+        raise _forbidden("not_author", "该账号不能写作")
+    # bytes, because compare_digest rejects non-ASCII text and a claim can hold anything
+    if hmac.compare_digest(sub.encode(errors="surrogatepass"), owner.get_secret_value().encode()):
+        return Writer(None)
+    # looked up on every request, so a removal counts at once; a database failure propagates
+    async with request.app.state.session_factory() as session:
+        if not await is_listed(session, sub):
+            raise _forbidden("not_author", "该账号不能写作")
+    return Writer(sub)
 
 
 class AuthorRoute(APIRoute):

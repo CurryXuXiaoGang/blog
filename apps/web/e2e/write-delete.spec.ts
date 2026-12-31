@@ -28,7 +28,7 @@ const posts = async (page: Page) => {
 }
 
 const stored = (page: Page) =>
-  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('cx-write:')))
+  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('cx-write:backup')))
 
 /** Creates a draft and returns its address. */
 async function write(page: Page, text: string) {

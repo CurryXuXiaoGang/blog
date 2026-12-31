@@ -512,13 +512,19 @@ async def test_按要求替换_两个处理者各拿一版(
     inserting = 0
     first_in = asyncio.Event()
 
-    async def together(session: AsyncSession, draft_id: uuid.UUID, content: dict[str, str]) -> bool:
+    async def together(
+        session: AsyncSession,
+        draft_id: uuid.UUID,
+        content: dict[str, str],
+        *,
+        owner_id: str | None,
+    ) -> bool:
         nonlocal inserting
         inserting += 1
         if inserting == 1:
             first_in.set()
             await _until_both(db_session, lambda: inserting > 1)
-        return await real(session, draft_id, content)
+        return await real(session, draft_id, content, owner_id=owner_id)
 
     monkeypatch.setattr(repositories, "insert_working_copy", together)
 

@@ -163,6 +163,28 @@ test.describe('写作页面静默续期', () => {
   })
 })
 
+test.describe('续期只做一次', () => {
+  test('账号请求的 401 晚到', async ({ context, page }) => {
+    await signIn(context, 'author', { access: 'none', session: 'stale' })
+    // Asked at once, answered late: after the list has renewed.
+    await context.route('**/api/v1/admin/me', async (route) => {
+      const response = await route.fetch()
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      await route.fulfill({ response })
+    })
+    let asked = 0
+    page.on('response', (response) => {
+      if (response.url().endsWith('/api/v1/admin/me')) asked += 1
+    })
+
+    await page.goto('/write')
+
+    await expect(page.getByText('登录状态无法确认')).toBeVisible()
+    await expect.poll(() => asked, { timeout: 15_000 }).toBe(2)
+    expect(await refreshCount()).toBe(1)
+  })
+})
+
 test.describe('未过两步验证时给链接', () => {
   test('打开写作页', async ({ context, page }) => {
     await signIn(context, 'no-mfa')

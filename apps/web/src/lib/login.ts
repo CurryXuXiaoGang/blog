@@ -7,12 +7,27 @@ export function loginUrl(authUrl: string, currentUrl: string, mfa = false): stri
 export type Renewal = 'renewed' | 'login_required' | 'unavailable'
 
 let renewing: Promise<Renewal> | null = null
+let finished = 0
+let outcome: Renewal = 'renewed'
 
-/** Requests that find the login expired at the same time share one renewal. */
-export function renewSession(authUrl: string): Promise<Renewal> {
-  renewing ??= renew(authUrl).finally(() => {
-    renewing = null
-  })
+/** To be taken before a request is sent, and given to `renewSession` should it find a 401. */
+export const renewalMark = () => finished
+
+/**
+ * Requests that find the login expired share one renewal: those that find out while it runs, and
+ * those sent before it finished that only hear back afterwards.
+ */
+export function renewSession(authUrl: string, mark = finished): Promise<Renewal> {
+  if (!renewing && mark < finished) return Promise.resolve(outcome)
+  renewing ??= renew(authUrl)
+    .then((result) => {
+      finished += 1
+      outcome = result
+      return result
+    })
+    .finally(() => {
+      renewing = null
+    })
   return renewing
 }
 
