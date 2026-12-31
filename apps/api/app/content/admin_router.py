@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from typing import Annotated
 
@@ -9,6 +10,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.admin_schemas import (
+    AdminMe,
     AdminPost,
     AdminPostPage,
     AdminTags,
@@ -40,6 +42,13 @@ def _service(
 
 
 Service = Annotated[AdminService, Depends(_service)]
+
+
+@admin_router.get("/me")
+async def get_admin_me(request: Request) -> AdminMe:
+    owner_id = current_writer(request).owner_id
+    scope = None if owner_id is None else hashlib.sha256(owner_id.encode()).hexdigest()[:16]
+    return AdminMe(is_owner=owner_id is None, backup_scope=scope)
 
 
 @admin_router.get("/posts")

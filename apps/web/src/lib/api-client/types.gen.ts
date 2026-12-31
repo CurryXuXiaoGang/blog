@@ -5,6 +5,22 @@ export type ClientOptions = {
 };
 
 /**
+ * AdminMe
+ *
+ * What the writing page may know of its account; never the account id.
+ */
+export type AdminMe = {
+    /**
+     * Backupscope
+     */
+    backupScope: string | null;
+    /**
+     * Isowner
+     */
+    isOwner: boolean;
+};
+
+/**
  * AdminMedia
  */
 export type AdminMedia = {
@@ -769,6 +785,47 @@ export type VersionInput = {
      */
     version: number;
 };
+
+export type GetAdminMeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/me';
+};
+
+export type GetAdminMeErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetAdminMeError = GetAdminMeErrors[keyof GetAdminMeErrors];
+
+export type GetAdminMeResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminMe;
+};
+
+export type GetAdminMeResponse = GetAdminMeResponses[keyof GetAdminMeResponses];
 
 export type ListAdminMediaData = {
     body?: never;

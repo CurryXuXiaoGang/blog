@@ -27,6 +27,7 @@ from tests.integration.admin_client import (
 from tests.integration.test_admin_access import _admin_operations
 from tests.integration.test_media_serving import BUCKET, ENDPOINT, _upload
 
+_ME = "/api/v1/admin/me"
 _POSTS = "/api/v1/admin/posts"
 _TAGS = "/api/v1/admin/tags"
 _MEDIA = "/api/v1/admin/media"
@@ -227,6 +228,13 @@ class _Accounts:
     actor: httpx.AsyncClient
 
 
+async def _is_told_only_of_itself(accounts: _Accounts) -> None:
+    theirs = (await accounts.victim.get(_ME)).json()
+    mine = (await accounts.actor.get(_ME)).json()
+
+    assert mine != theirs
+
+
 async def _lists_no_posts(accounts: _Accounts) -> None:
     await _create(accounts.victim, "theirs")
 
@@ -324,6 +332,7 @@ _POST = f"{_POSTS}/{{post_id}}"
 _IMAGE = f"{_MEDIA}/{{media_id}}"
 # one cross-account check for every route of the authoring API: a new route needs one too
 ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] = {
+    ("GET", _ME): _is_told_only_of_itself,
     ("GET", _POSTS): _lists_no_posts,
     ("POST", _POSTS): _cannot_take_a_post_id,
     ("GET", _TAGS): _suggests_no_tags,

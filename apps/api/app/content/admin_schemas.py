@@ -78,3 +78,11 @@ class AdminPostPage(CamelModel):
 
 class AdminTags(CamelModel):
     items: list[str]
+
+
+class AdminMe(CamelModel):
+    """What the writing page may know of its account; never the account id."""
+
+    is_owner: bool
+    # tells the browser's local backups of accounts apart; None for the site owner
+    backup_scope: str | None

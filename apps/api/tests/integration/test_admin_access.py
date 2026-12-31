@@ -26,6 +26,7 @@ from tests.integration.admin_client import (
     SITE,
     STRANGER,
     WRITER,
+    WRITER_B,
     add_writer,
     admin_client,
     build_app,
@@ -251,6 +252,24 @@ async def test_写作接口只对作者开放__放行后带出归属(
 
     assert response.status_code == 200, response.text
     assert response.json() == [owner_id, is_owner]
+
+
+async def test_本机备份按账号分开__账号区分值(postgres_url: str, db_session: AsyncSession) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+
+    answers = []
+    for sub in (AUTHOR, WRITER, WRITER_B):
+        async with admin_client(postgres_url, sub=sub) as client:
+            answers.append(await client.get("/api/v1/admin/me"))
+
+    assert [r.status_code for r in answers] == [200, 200, 200], answers[0].text
+    owner, writer, other = (r.json() for r in answers)
+    assert owner == {"isOwner": True, "backupScope": None}
+    assert (writer["isOwner"], other["isOwner"]) == (False, False)
+    assert re.fullmatch("[0-9a-f]{16}", writer["backupScope"])
+    assert writer["backupScope"] != other["backupScope"]
+    assert WRITER not in answers[1].text
 
 
 async def test_写请求只接受本站来源__本站来源(postgres_url: str) -> None:
