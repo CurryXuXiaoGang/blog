@@ -70,7 +70,9 @@
 
 **推荐：默认删除。** 作者在博客点「退出写作」时二选一：①删除我的全部文章与图片（默认）；②保留已发布文章，署名改为「已注销的作者」（图片随文章保留，草稿删除）。没选就直接注销账号的，按①。停用（站长踢出）不删内容，已发布文章保持公开，可逐篇下架。
 - 删除 = 立即不公开、清空内容；图片对象进回收区 30 天后自动删；数据库备份再留 7 天。地址（slug）保留不再分配（BR-3）。
-- 依赖登录服务改动（与 `add-post-interactions` 同一项，只做一次）：`account-deletion.repository.ts` 同事务再写一条 `target='blog'` 的事件；`account-event.dispatcher.ts` 按 target 选地址 `https://blog.curryxu.com/api/v1/internal/account-events`；`event-token.service.ts` 受众用 `blog-events`。博客侧按 `jti` 幂等处理。这部分由 curryxu主页 做。
+- 依赖登录服务改动（与 `add-post-interactions` 同一项，只做一次）：`account-deletion.repository.ts` 同事务再写一条 `target='blog'` 的事件；`account-event.dispatcher.ts` 按 target 选地址；`event-token.service.ts` 加博客受众。这部分由 curryxu主页 做。
+- 对接约定（协调方 2026-12-31 转达 curryxu主页 的对接结果）：博客接收接口是 `/api/v1/internal/account-events`（`/api/internal/account-events` 作废）；令牌受众 `blog-events`、有效 5 分钟；`type=account.deleted`，`sub` 是账号编号，`jti` 是事件编号；博客回 2xx 算送达。
+- 这个接收接口由 plan-interactions 那边的会话单独开小 PR 先做，**多作者各批不重复做**。第 5 批在它之上接文章与图片的处理。
 
 ## R8 政策与协议要改什么
 
@@ -101,11 +103,12 @@
 | 2 | `add-author-profiles` | 笔名、作者主页、首页/文章页署名（`author-profile`、`post-listing`、`post-reading`） | 1 | — |
 | 3 | `add-author-quotas` | R6 的按人额度（`media`、`post-authoring`） | 1 | — |
 | 4 | `add-content-takedown` | 下架、举报、处理页（新能力 `content-moderation`） | 1；读者鉴权与互动批 2 共用，谁先做谁建 | **新政策上线** |
-| 5 | `add-author-data-rights` | 导出、退出写作、接收注销通知（`author-data`） | 1、2 | **新政策上线**；登录服务改动上线 |
+| 5 | `add-author-data-rights` | 导出、退出写作、在已有的注销接收接口上处理作者的文章与图片（`author-data`） | 1、2、注销接收接口（plan-interactions 单独做） | **新政策 V3.7 上线**；登录服务改动上线 |
 | 6 | `add-author-invites` | 邀请、接受、停用、作者守则、评论审核扩到文章作者（`author-invites`） | 2、3、4、5 | **新政策与协议上线** |
 
 - 第 2、3、4 批在第 1 批合并后可同时开工；第 5 批在第 2 批后开工；政策起草与登录服务改动可与第 1 批同时进行。
-- 第 1–3 批不新增任何读者数据的收集，现行 V3.6 的说法仍成立，可在新政策前合并。第 4、5、6 批**必须等新政策上线才能合并**（合并即发布），PR 描述贴线上政策版本号。
+- 第 1–3 批不新增任何读者数据的收集，现行 V3.6 的说法仍成立，可在新政策前合并。第 4、5、6 批**必须等新政策 V3.7 上线才能合并**（合并即发布），PR 描述贴线上政策版本号。
+- V3.7 上线前，阅读量、点赞、收藏、评论、举报、邀请都不能对读者打开（协调方 2026-12-31）。
 - 第 4–6 批超过单个 change 规模时在各自提案里再拆。
 - 为什么不做「一个大 change」：超出 sdd-standard §2，且要等政策和登录服务全部就绪才能发第一行。
 
@@ -156,7 +159,7 @@
 
 ## 隐私政策要写的内容
 
-供 curryxu主页 起草，底本 V3.6。评论、点赞、收藏、阅读量以 `add-post-interactions` design 的同名一节为准（2026-12-31 读取，它尚未过 G1），这里不重复全文，只写多作者部分并给总表。
+供 curryxu主页 起草 V3.7，底本 V3.6。评论、点赞、收藏、阅读量以 `add-post-interactions` design 的同名一节为准（2026-12-31 读取，它尚未过 G1），这里不重复全文，只写多作者部分并给总表。
 
 ### 1. 每个功能存什么、存哪里、存多久
 
@@ -215,7 +218,7 @@
 | 三（四）注销 | 「博客的服务器没有保存读者的账号数据」 | 按第 4 条；通知对象加博客 |
 | 四（二）公开内容 | 只有反馈与错误 | 加作者主页、文章、评论 |
 | 五（八）自助途径 | 无博客 | 加导出、删除、退出写作 |
-| 七、版本号 | V3.6 | 新版本号与变化摘要，重新确认 |
+| 七、版本号 | V3.6 | V3.7 与变化摘要，重新确认 |
 
 ### 用户协议改动位置（V3.6）
 
