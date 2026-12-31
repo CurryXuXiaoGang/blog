@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from app import probes
 from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
+from app.content.interactions.views_service import ViewDedupe
 from app.content.search.index import SearchIndex
 from app.core.admin import install_admin_middleware
 from app.core.auth import TokenVerifier
@@ -24,7 +25,7 @@ from app.core.db.session import (
 from app.core.logging import setup_logging
 from app.core.openapi import install_custom_openapi, operation_id
 from app.core.problem import install_error_handlers
-from app.core.quota import ByteBudget, DailyByteCounter, WindowCounter
+from app.core.quota import ByteBudget, DailyByteCounter, KeyedWindowCounter, WindowCounter
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -95,6 +96,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
+    # view counting (post-views design D8, D15): all in this process, which is the only task
+    app.state.view_address_rate = KeyedWindowCounter(30, 60)
+    app.state.view_site_rate = WindowCounter(600, 60)
+    app.state.view_dedupe = ViewDedupe()
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)
