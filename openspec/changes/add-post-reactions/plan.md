@@ -85,8 +85,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: reader-data / 账号注销后清除数据
 - 前置: `add-account-events` 已合并（接收接口、事件令牌校验由它提供，本任务不建、不改；登记方式按它合并后的代码）
 - Files: Create `interactions/cleanup.py`、`tests/integration/test_reader_erasure.py`、迁移 `*_deleted_accounts.py`；Modify `interactions/reader_repository.py`、`app/core/reader.py`、`main.py`（每天清理任务）、`add-account-events` 的清理登记处、`docs/baseline/arch.md` §7、`docs/baseline/prod.md` §3
-- Interfaces: 表 `deleted_accounts(user_id pk)`；登记一个处理函数，同一事务里 `erase_reader(keep_block=False)` 并插 `deleted_accounts`；`async def purge_deleted_accounts(session, now) -> int`（删 1 天前的行）
-- RED: `test_收到通知__数据全部消失含封禁`、`test_重复通知__204`、`test_旧凭据再写入__401`、清理只删 1 天前的行
+- Interfaces: 表 `deleted_accounts(user_id pk, created_at, updated_at)`，不加别的列（design D37）；登记一个处理函数，同一事务里 `erase_reader(keep_block=False)` 并插 `deleted_accounts`；`async def purge_deleted_accounts(session, now) -> int`（删 1 天前的行）
+- RED: `test_收到通知__数据全部消失含封禁`、`test_重复通知__204`、`test_旧凭据再写入__401`、`test_注销标记只存账号编号和时间__表的列恰为三个`、`test_不满一天__清理不删`（23 小时）、`test_超过一天__清理删除`（25 小时）
 - 清理任务: `cleanup.py` 提供 `async def run_cleanup(sessions) -> None`（清一次、`asyncio.sleep(86400)`，异常记日志后继续），在 `main.py` lifespan 里 `create_task`、退出时取消
 - Verify: `uv run pytest tests/integration/test_reader_erasure.py` passed；批末 `make check && make e2e`
 
