@@ -13,15 +13,15 @@
 ## 3. 页面元信息与分享
 
 - [x] 3.1 加公共 metadata 帮助函数，给各页补简介、canonical、收录声明与发现链接（Req: 页面标题与简介、规范地址与收录、订阅发现与页脚链接；Verify: Vitest）
-- [ ] 3.2 补分享卡片字段与默认图，让镜像拷 `public/`（Req: 分享卡片字段、分享图的选择；Verify: Vitest 与 `bash deploy/tests/run.sh`）
-- [ ] 3.3 按规则选文章分享图（Req: 分享图的选择；Verify: Vitest 覆盖格式与边界尺寸）
-- [ ] 3.4 在文章页输出 JSON-LD（Req: 文章结构化数据；Verify: Vitest）
+- [x] 3.2 补分享卡片字段与默认图，让镜像拷 `public/`（Req: 分享卡片字段、分享图的选择；Verify: Vitest 与 `bash deploy/tests/run.sh`）
+- [x] 3.3 按规则选文章分享图（Req: 分享图的选择；Verify: Vitest 覆盖格式与边界尺寸）
+- [x] 3.4 在文章页输出 JSON-LD（Req: 文章结构化数据；Verify: Vitest）
 
 ## 4. 爬虫规则与页脚
 
-- [ ] 4.1 加 `public/robots.txt`（Req: 爬虫规则文件；Verify: e2e）
-- [ ] 4.2 页脚加「订阅」中英链接并更新现有页脚断言（Req: 订阅发现与页脚链接、页脚链接的点击范围；Verify: Vitest 与 e2e）
-- [ ] 4.3 加中英订阅说明页 /subscribe 与复制按钮（Req: 订阅说明页、页面标题与简介、规范地址与收录；Verify: Vitest 与 e2e 无脚本、320px、axe）
+- [x] 4.1 加 `public/robots.txt`（Req: 爬虫规则文件；Verify: e2e）
+- [x] 4.2 页脚加「订阅」中英链接并更新现有页脚断言（Req: 订阅发现与页脚链接、页脚链接的点击范围；Verify: Vitest 与 e2e）
+- [x] 4.3 加中英订阅说明页 /subscribe 与复制按钮（Req: 订阅说明页、页面标题与简介、规范地址与收录；Verify: Vitest 与 e2e 无脚本、320px、axe）
 
 ## 5. 整体验收
 
