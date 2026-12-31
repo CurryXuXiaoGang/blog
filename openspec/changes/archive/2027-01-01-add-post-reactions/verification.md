@@ -20,46 +20,7 @@
 
 ### 归档状态
 
-**未归档。** 协调方要求（任务书补充五、六）的归档前事项已做：PR #26（add-post-ownership）已并入（`34340b1c`）；PR #31 已并入，迁移最终为 `0014`、`0015`；五条 MODIFIED 增量（`integration-curryxu` 四条、`post-authoring` 一条）已与合并后的主规格逐行对照，受邀作者的例外与场景保留（取舍见 design.md「合并 PR #26」）。
-
-合并后重跑（提交 `f6e53289`，2027-01-01，均经排队锁）：
-
-| 命令 | 结果 |
-|---|---|
-| `make check` | 退出 0：api pytest 1862 passed；web vitest 78 文件 2656 passed；接口契约、lint、类型检查、build、deploy-check 通过 |
-| `make e2e` | 退出 0：613 passed、10 skipped |
-| `openspec validate add-post-reactions --strict` | valid |
-| 文章页脚本体积（post-quality 端到端） | 151926 / 153600 B（gzip） |
-
-合并后的代码（含 `2d573829`、`de25cece` 两处修复）在 `159607af` 做过独立评审和新的 OpenSpec Verify（由主控会话安排），发现项的处理见 design.md「归档前修正」。
-
-归档前修正并并入 PR #31（add-author-profiles，合并提交 `376cc212`）后重跑（提交 `c3fcab65`，2027-01-01，均经排队锁）：
-
-| 命令 | 结果 |
-|---|---|
-| `make check` | 退出 0：api pytest 1964 passed；web vitest 81 文件 2778 passed；接口契约、lint、类型检查、build、deploy-check 通过 |
-| `make e2e` | 退出 0：627 passed、10 skipped |
-| `openspec validate add-post-reactions --strict` | valid |
-| 迁移往返与 `alembic check`（`test_migrations.py`，含在 pytest 内） | 通过；`0014`、`0015` 各往返两次 |
-| 文章页脚本体积（post-quality 端到端） | 152134 / 153600 B（gzip） |
-
-第三轮验证后修正日志（`356723b2`），再并入 PR #30（add-author-quotas，合并提交 `192799f1`）。**合并后没有在本地跑整套**（任务书「补充十一」），`make check` 与 `make e2e` 由 GitHub 在草稿 PR 上跑，结果以 PR 检查为准。2027-01-01 本地跑过的：
-
-| 提交 | 命令 | 结果 |
-|---|---|---|
-| `356723b2`（未含 PR #30） | `make check`（经排队锁） | 退出 0：api pytest 1975 passed；web vitest 81 文件 2778 passed；接口契约、lint、类型检查、build、deploy-check 通过 |
-| `356723b2` | `make e2e`（经排队锁） | **没有结果**：跑到约 271 / 637 时按协调方要求停掉 |
-| `192799f1` | api pytest，只跑受影响的文件：admin、agent、media、account、author_profiles、credential_privacy、database / migration error logs、migrations（含往返与 `alembic check`）、reactions、reader、post_schema，以及 unit 的日志、分层、openapi、reasons | 835 passed |
-| `192799f1` | vitest：`post-authoring`、`post-reactions`、`reader-data`、`src/lib` | 47 文件 2261 passed |
-| `192799f1` | `make api-contract`（重新生成后无差异）、`make lint`、`make typecheck` | 退出 0 |
-| `192799f1` | `openspec validate add-post-reactions --strict` | valid |
-
-文章页脚本体积最近一次测得是 `c3fcab65` 的 152134 / 153600 B；之后的提交没有在本地测，由 GitHub 的 e2e 检查上限。
-
-- 第三轮修正的 RED：修改前新增与改写的用例 24 failed、8 passed。其中正文写着 `[SQL: `、`The above exception was` 或异常链整句的三条，以及用真实 `alembic upgrade` 子进程跑失败迁移的四条，失败原因都是输出里有账号编号；其余是断言随新做法改变（不再留 `DETAIL: [redacted]`）。修改后连同日志、分层与迁移往返测试共 52 passed。
-- 日志脱敏（任务书「补充九」）RED：修改前 `test_database_error_logs.py` 与 `test_log_redaction.py` 16 failed、3 passed，日志里确有 `DETAIL:  Key (user_id)=(…)`；修改后全部通过。测试用真实 PostgreSQL 触发冲突，经真实 uvicorn 与应用的日志配置输出。
-- 「站长有已注销标记仍放行」固定的是已有行为，没有自然的 RED；临时让站长也查标记时它失败（401），随后已还原。
-- `/me` 删除成功提示 RED：3 failed、38 passed；修改后 41 passed。
+已归档（2027-01-01，/openspec-archive-change，按主人 2027-01-01 过夜授权，协调者决定）。归档前门禁：tasks 全勾；最近一次 Verify 的 CRITICAL 为 0；分支含最新 `main`（`296d16a3`）；工作区干净。归档后主规格 integration-curryxu 的 Purpose 仍写「不保存任何账号信息」（主规格 Purpose 不手改），记为后续事项；post-reactions、reader-data 主规格含第 3 批才实现的评论与举报表述（D27）。整套 `make check`、`make e2e` 在归档时的 HEAD 上由 GitHub 运行。
 
 ### 实施中的问题
 
