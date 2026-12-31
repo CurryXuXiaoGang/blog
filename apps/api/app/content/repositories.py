@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
+from app.content.models import Language, Post, PostSlug, PostStatus, PostWorkingCopy
 
 
 def _published() -> Select[Post, str]:
@@ -27,19 +27,27 @@ def _month() -> ColumnElement[str]:
     return func.to_char(func.timezone("Asia/Shanghai", Post.published_at), "YYYY-MM")
 
 
-def _browsed(tag_key: str | None, month: str | None) -> Select[Post, str]:
+def _browsed(
+    tag_key: str | None, month: str | None, language: Language | None
+) -> Select[Post, str]:
     statement = _published()
     if tag_key is not None:
         statement = statement.where(Post.tag_keys.contains([tag_key]))
     if month is not None:
         statement = statement.where(_month() == month)
+    if language is not None:
+        statement = statement.where(Post.language == language)
     return statement
 
 
 async def count_published(
-    session: AsyncSession, *, tag_key: str | None = None, month: str | None = None
+    session: AsyncSession,
+    *,
+    tag_key: str | None = None,
+    month: str | None = None,
+    language: Language | None = None,
 ) -> int:
-    statement = select(func.count()).select_from(_browsed(tag_key, month).subquery())
+    statement = select(func.count()).select_from(_browsed(tag_key, month, language).subquery())
     return (await session.execute(statement)).scalar_one()
 
 
@@ -50,9 +58,10 @@ async def list_published(
     limit: int,
     tag_key: str | None = None,
     month: str | None = None,
+    language: Language | None = None,
 ) -> Sequence[Row[Post, str]]:
     statement = (
-        _browsed(tag_key, month)
+        _browsed(tag_key, month, language)
         .order_by(Post.published_at.desc(), Post.id.desc())
         .offset(offset)
         .limit(limit)
@@ -119,13 +128,19 @@ async def find_neighbour(
 
 async def list_published_versions(
     session: AsyncSession,
-) -> Sequence[Row[uuid.UUID, datetime, datetime | None, str, list[str]]]:
-    """What search needs to tell which published posts are new to it, newest first, and the
-    tags they are matched by: an update of the tags alone leaves `updated_at` as it was."""
+) -> Sequence[Row[uuid.UUID, datetime, datetime | None, str, list[str], str]]:
+    """What search needs to tell which published posts are new to it, newest first, with the
+    tags they are matched by and their language: an update of either alone leaves `updated_at`
+    as it was."""
     statement = (
         _published()
         .with_only_columns(
-            Post.id, Post.updated_at, Post.published_at, PostSlug.slug, Post.tag_keys
+            Post.id,
+            Post.updated_at,
+            Post.published_at,
+            PostSlug.slug,
+            Post.tag_keys,
+            Post.language,
         )
         .order_by(Post.published_at.desc(), Post.id.desc())
     )

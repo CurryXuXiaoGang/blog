@@ -163,6 +163,7 @@ async def test_图片页__按上传时间倒序分页(app: FastAPI, author: http
         "createdAt": "2030-01-01T15:00:00Z",
         "deletedAt": None,
         "alt": "",
+        "altLanguage": "zh",
         "posts": [],
     }
 
@@ -233,6 +234,55 @@ async def test_图片页__工作稿没有描述时用公开正文里的(
     await post.save("正文")
 
     assert (await _item(author, media_id))["alt"] == "树"
+
+
+async def test_公开接口给出文章语言__图片页的文章与描述带各自的语言(
+    app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    media_id, name = await _upload(app, author)
+    # describes the image, but has no working copy and so is listed after the zh post,
+    # which comes first and has an empty alt
+    await make_post(
+        db_session, "en", published_at=_NOW, body=f"![a tree](/media/{name})", language="en"
+    )
+    zh = await _Post(author).create(f"![](/media/{name})")
+
+    item = await _item(author, media_id)
+
+    assert (item["alt"], item["altLanguage"]) == ("a tree", "en")
+    assert {p["id"]: p["language"] for p in item["posts"]}[str(zh.id)] == "zh"
+    assert sorted(p["language"] for p in item["posts"]) == ["en", "zh"]
+
+
+async def test_公开接口给出文章语言__图片描述的语言跟给出它的正文走(
+    app: FastAPI, author: httpx.AsyncClient
+) -> None:
+    media_id, name, post = await _published(app, author)
+    # the draft is now English and no longer describes the image; readers' Chinese text does
+    post.content["language"] = "en"
+    await post.save(f"![](/media/{name})")
+
+    item = await _item(author, media_id)
+
+    assert (item["alt"], item["altLanguage"]) == ("树", "zh")
+    # the title shown is the draft's, and so is its language
+    assert [p["language"] for p in item["posts"]] == ["en"]
+
+    await post.save(f"![a tree](/media/{name})")
+    item = await _item(author, media_id)
+
+    assert (item["alt"], item["altLanguage"]) == ("a tree", "en")
+
+
+async def test_公开接口给出文章语言__没有描述时描述语言是中文(
+    app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    media_id, name = await _upload(app, author)
+    await make_post(db_session, "en", published_at=_NOW, body=f"![](/media/{name})", language="en")
+
+    item = await _item(author, media_id)
+
+    assert (item["alt"], item["altLanguage"]) == ("", "zh")
 
 
 async def test_删除与恢复__删除后读取都404恢复后字节相同文章未改(

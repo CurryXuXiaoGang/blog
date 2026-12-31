@@ -56,6 +56,7 @@ export default function SaveStatus({ state: { phase, post }, explained }: Status
 }
 
 export const FIELD_KEYS: Record<string, WriteKey> = {
+  language: 'fieldLanguage',
   title: 'fieldTitle',
   summary: 'fieldSummary',
   tags: 'fieldTags',
@@ -110,6 +111,11 @@ export function SaveFailure({ id, failure, what, button, authUrl, onRetry }: Fai
       </div>
     )
   }
+  const errors = failure.kind === 'validation' ? failure.errors : []
+  const known = errors.filter((error) => FIELD_KEYS[error.field])
+  // Refused for nothing the author can see, as by an API from before a field: not their text's fault.
+  const unexplained = errors.length > 0 && known.length === 0
+  const why = unexplained ? t('whyServer', { button }) : reason(t, failure, button, !what)
   return (
     // A conflict is announced by its panel.
     <div
@@ -117,18 +123,15 @@ export function SaveFailure({ id, failure, what, button, authUrl, onRetry }: Fai
       role={failure.kind === 'conflict' ? undefined : 'alert'}
       className={styles.failure}
     >
-      <p className={styles.text}>
-        {t(what ?? 'saveFailed', { reason: reason(t, failure, button, !what) })}
-      </p>
-      {failure.kind === 'validation' && failure.errors.length > 0 && (
+      <p className={styles.text}>{t(what ?? 'saveFailed', { reason: why })}</p>
+      {known.length > 0 && (
         <ul className={styles.reasons}>
-          {failure.errors.map((error) => {
-            const name = FIELD_KEYS[error.field]
+          {known.map((error) => {
             const { key, values } = fieldProblem(error)
             return (
               <li key={error.field}>
                 {t('fieldReason', {
-                  field: name ? t(name) : error.field,
+                  field: t(FIELD_KEYS[error.field]!),
                   reason: t(key, values),
                 })}
               </li>

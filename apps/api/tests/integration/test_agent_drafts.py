@@ -42,6 +42,7 @@ from tests.integration.admin_client import SITE, admin_client, build_app
 from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
 from tests.integration.test_agent_inbox import _key, _zip
+from tests.unit.test_draft_package import manifest, pack
 
 ENDPOINT = "http://s3.invalid"
 REGION = "ap-southeast-1"
@@ -1199,3 +1200,61 @@ async def test_按要求替换_换掉或删掉的旧稿不再带标签(
     copy = await _copy(db_session, old)
     _assert_emptied(copy)
     assert copy is not None and copy.tags == []
+
+
+def _sent(**changes: Any) -> Package:
+    """Read from a zip, as the package arrives; `changes` go into the manifest."""
+    return read_package(pack(manifest(**changes)))
+
+
+async def test_稿件包可以带文章语言_带英文(store: DraftStore, author: httpx.AsyncClient) -> None:
+    outcome = await store.store(_sent(language="en"))
+
+    assert outcome.status == "saved", outcome
+    assert outcome.post_id
+    assert (await _draft(author, outcome.post_id))["language"] == "en"
+
+
+async def test_稿件包可以带文章语言_旧写法(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    first = await store.store(_sent())
+    assert first.post_id
+
+    again = await store.store(_sent())
+
+    assert (again.status, again.post_id) == ("exists", first.post_id)
+    assert (await _draft(author, first.post_id))["language"] == "zh"
+    assert await _counts(db_session) == (1, 1)
+
+
+async def test_稿件包可以带文章语言_只改语言再投递(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    first = await store.store(_sent())
+    assert first.post_id
+
+    outcome = await store.store(_sent(language="en", replace=True))
+
+    assert outcome.status == "saved", outcome
+    assert outcome.post_id
+    assert outcome.post_id != first.post_id
+    _assert_emptied(await _copy(db_session, first.post_id))
+    assert (await _draft(author, outcome.post_id))["language"] == "en"
+
+
+async def test_按要求替换没人改过的代存草稿_作者只改过语言(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    old = await _stored(store)
+    await _save(author, old, language="en")
+    before = await _rows(db_session)
+    counts = await _counts(db_session)
+
+    outcome = await store.store(_next_version())
+
+    _assert_rejected(outcome, "slug", "draft_changed")
+    assert "没有覆盖" in outcome.message
+    assert await _rows(db_session) == before
+    assert await _counts(db_session) == counts
+    assert (await _draft(author, old))["language"] == "en"

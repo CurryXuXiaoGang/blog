@@ -31,3 +31,8 @@ def test_投递的文章存成草稿_用法页示例能通过检查() -> None:
     assert images
     assert [image.file for image in package.images] == list(images.values())
     assert unlisted_placeholders(package) == []
+
+
+def test_稿件包可以带文章语言_用法页写明取值与默认() -> None:
+    page = PAGE.read_text(encoding="utf-8")
+    assert '`language`（`"zh"` 或 `"en"`，不写是中文；英文文章请写 `"en"`）' in page

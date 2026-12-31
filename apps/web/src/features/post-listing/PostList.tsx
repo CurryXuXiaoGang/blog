@@ -1,5 +1,6 @@
 import type { PostSummary } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
+import { htmlLang } from '@/lib/i18n/lang'
 import { T } from '@/lib/i18n/T'
 import styles from './PostList.module.css'
 
@@ -15,13 +16,13 @@ export default function PostList({ posts, heading: Heading = 'h3' }: Props) {
       {posts.map((post) => (
         <li key={post.slug} className={styles.item}>
           {/* The author's words, never translated. */}
-          <Heading className={styles.heading} lang="zh-CN">
+          <Heading className={styles.heading} lang={htmlLang(post.language)}>
             {/* A plain anchor: every visit asks the server, so unpublishing shows at once. */}
             <a className={styles.titleLink} href={`/posts/${post.slug}/`}>
               {post.title}
             </a>
           </Heading>
-          <p className={styles.summary} lang="zh-CN">
+          <p className={styles.summary} lang={htmlLang(post.language)}>
             {post.summary}
           </p>
           <p className={styles.meta}>

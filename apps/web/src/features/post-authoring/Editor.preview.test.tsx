@@ -12,6 +12,7 @@ const POST: AdminPost = {
   bodyMarkdown: '写好的',
   tags: [],
   status: 'draft',
+  language: 'zh',
   version: 1,
   hasUnpublishedChanges: false,
   publicSlug: null,

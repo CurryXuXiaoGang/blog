@@ -6,7 +6,7 @@ import { Pagination } from '@/features/post-listing'
 import { createAdminApi, type AdminApi, type AdminFailure, type AdminResult } from '@/lib/admin-api'
 import type { AdminMediaItem, AdminMediaPage, MediaUsage } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
-import { CONTENT_LANG } from '@/lib/i18n/lang'
+import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
 import { sizeText, usageHints } from './usage'
@@ -39,9 +39,9 @@ const fileSize = (bytes: number) => `${Math.max(1, Math.floor(bytes / 1024))} KB
 type Posts = AdminMediaItem['posts']
 
 /** What the author wrote is marked so that it is read as it is; the fallback is the page's own. */
-function PostTitle({ title }: { title: string }) {
+function PostTitle({ title, language }: { title: string; language?: Lang }) {
   const t = useWriteText()
-  return title.trim() ? <span lang={CONTENT_LANG}>{title}</span> : t('untitled')
+  return title.trim() ? <span lang={htmlLang(language ?? 'zh')}>{title}</span> : t('untitled')
 }
 
 function UsedIn({ posts }: { posts: Posts }) {
@@ -52,11 +52,11 @@ function UsedIn({ posts }: { posts: Posts }) {
   return (
     <>
       {lead}
-      {posts.map(({ id, title, published }, index) => (
+      {posts.map(({ id, title, language, published }, index) => (
         <Fragment key={id}>
           {index > 0 && t('listSeparator')}
           {open}
-          <PostTitle title={title} />
+          <PostTitle title={title} language={language} />
           {close}
           {published && t('publishedNote')}
         </Fragment>
@@ -74,9 +74,9 @@ function deleteText(posts: Posts, t: Translate) {
     cancel: t('deleteCancel'),
   }
   if (posts.length === 0) return { ...text, lines: [t('undoWithin')] }
-  const uses = posts.map(({ title, published }) => (
+  const uses = posts.map(({ title, language, published }) => (
     <>
-      <PostTitle title={title} />
+      <PostTitle title={title} language={language} />
       {published && t('unseenAtOnce')}
     </>
   ))
@@ -99,7 +99,7 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
   const { id, alt, deletedAt, width, height } = image
   const titleId = `image-${id}`
   const described = alt || t('noDescription')
-  const describedLang = alt ? CONTENT_LANG : undefined
+  const describedLang = alt ? htmlLang(image.altLanguage ?? 'zh') : undefined
   const measures = `${width}×${height} · ${fileSize(image.sizeBytes)}`
   return (
     <li className={`${styles.card} ${styles.upload}`}>

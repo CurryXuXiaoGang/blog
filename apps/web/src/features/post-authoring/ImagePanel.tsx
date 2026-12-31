@@ -6,7 +6,7 @@ import Image from 'next/image'
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import type { AdminApi } from '@/lib/admin-api'
 import type { MediaUsage } from '@/lib/api-client'
-import { CONTENT_LANG } from '@/lib/i18n/lang'
+import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import AuthNotice from './AuthNotice'
 import {
   getAlt,
@@ -40,6 +40,8 @@ type Props = {
   /** 正文框 */
   inputRef: RefObject<HTMLTextAreaElement | null>
   body: string
+  /** The post's, which the descriptions are marked with. */
+  language?: Lang
   /** 此刻的正文；比画面上的新时，先等画面跟上 */
   currentBody(): string
   readOnly: boolean
@@ -138,7 +140,7 @@ function useInsertion(props: Props) {
 }
 
 export default function ImagePanel(props: Props) {
-  const { api, authUrl, inputRef, body, readOnly, held, pendingRef, onComposing } = props
+  const { api, authUrl, inputRef, body, language, readOnly, held, pendingRef, onComposing } = props
   const insert = useInsertion(props)
   const t = useWriteText()
   const [items, setItems] = useState<UploadItem[]>([])
@@ -366,6 +368,7 @@ export default function ImagePanel(props: Props) {
               <Upload
                 key={item.id}
                 item={item}
+                language={language}
                 alt={item.url ? getAlt(body, item.url) : null}
                 readOnly={readOnly || held}
                 onAlt={(alt) => write((now) => setAlt(now, item.url!, alt))}
@@ -387,6 +390,7 @@ export default function ImagePanel(props: Props) {
 
 type UploadProps = {
   item: UploadItem
+  language?: Lang
   /** 正文里现在的描述；语法不在时为 null */
   alt: string | null
   readOnly: boolean
@@ -397,7 +401,7 @@ type UploadProps = {
   onDismiss(): void
 }
 
-function Upload({ item, alt, readOnly, ...on }: UploadProps) {
+function Upload({ item, language, alt, readOnly, ...on }: UploadProps) {
   const altId = useId()
   const t = useWriteText()
   const { status, url, problem } = item
@@ -434,7 +438,7 @@ function Upload({ item, alt, readOnly, ...on }: UploadProps) {
             id={altId}
             className={`${styles.input} ${styles.alt}`}
             type="text"
-            lang={CONTENT_LANG}
+            lang={htmlLang(language ?? 'zh')}
             value={alt}
             readOnly={readOnly}
             placeholder={t('altPlaceholder')}

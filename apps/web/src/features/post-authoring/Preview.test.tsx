@@ -7,7 +7,14 @@ import { renderIn } from './testLang'
 vi.mock('@/lib/login', () => ({ renewSession: vi.fn() }))
 
 const NOTE = '这是预览，只有你看得到。发布后，「复制」「目录」等按读者的语言显示。'
-const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文', tags: [] }
+const FIELDS = {
+  title: '示例',
+  summary: '一句话',
+  slug: 'my-post',
+  bodyMarkdown: '正文',
+  tags: [],
+  language: 'zh' as const,
+}
 const SAVED = {
   fields: FIELDS,
   publishedAt: null,
@@ -42,6 +49,14 @@ describe('预览', () => {
     expect(within(toc).getAllByRole('link')).toHaveLength(3)
     expect(postBody(container)).toHaveTextContent(/^一 二 三 正文$/)
     expect(screen.queryByText('尚未保存')).toBeNull()
+  })
+
+  it('内容保持原文并标明语言 / 预览的标题与正文按传入的文章语言', async () => {
+    const { container } = await show({ ...withBody('| a |\n| - |\n| 1 |'), language: 'en' })
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('lang', 'en')
+    expect(postBody(container)).toHaveAttribute('lang', 'en')
+    expect(container.querySelector('table')).toHaveAttribute('lang', 'en')
   })
 
   it('预览 / 已发布的文章：有发布日期，没有更新日期与上一篇下一篇', async () => {

@@ -19,6 +19,7 @@ import {
   type PostFields,
 } from '@/lib/admin-api'
 import { formatDateTime } from '@/lib/dates'
+import type { Lang } from '@/lib/i18n/lang'
 import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { backupsOf, discardBackup, keepBackup, type StoredBackup } from './backup'
@@ -27,6 +28,7 @@ import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
 import Field from './Field'
 import ImagePanel from './ImagePanel'
+import LanguageField from './LanguageField'
 import { installLeaveGuard } from './leaveGuard'
 import { fieldProblem } from './reasons'
 import PreviewPane from './PreviewPane'
@@ -34,7 +36,10 @@ import {
   actionErrors,
   BLANK,
   createSaveController,
+  fillFrom,
+  isBlank,
   isDeleted,
+  OPTIONAL,
   same,
   type SaveController,
   type SaveState,
@@ -63,6 +68,8 @@ type View =
 type FoundBackup = {
   key: string
   title: string
+  /** The backup's, else the post's, which restoring it would keep. */
+  language?: Lang
   changedAt: string
   restore(): void
   discard(): void
@@ -183,6 +190,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         const found = asked.map((backup) => ({
           key: backup.copy,
           title: backup.data.title,
+          language: backup.data.language ?? post?.language,
           changedAt: backup.data.changedAt,
           restore() {
             setAddress(postId, marked)
@@ -205,10 +213,11 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     /** What is kept of this post on this device, unless the server has just that. */
     function unsaved(id: string, post: AdminPost | null) {
       return backupsOf(id).filter((backup) => {
-        // Where the server's tags were not reported, the backup's cannot be called the same.
-        if (backup.data.tags && post && post.tags === undefined) return true
-        const tags = backup.data.tags ?? post?.tags
-        if (!same({ ...backup.data, tags }, post ?? BLANK)) return true
+        // What the server did not report cannot be called the same as in the backup.
+        if (post && OPTIONAL.some((name) => backup.data[name] && post[name] === undefined)) {
+          return true
+        }
+        if (!same(fillFrom(backup.data, post), post ?? BLANK)) return true
         discardBackup(backup)
         return false
       })
@@ -330,7 +339,7 @@ function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
 }
 
 /** Asks what to do with unsaved content from before, once for each that is stored. */
-function BackupPrompt({ title, changedAt, restore, discard }: Omit<FoundBackup, 'key'>) {
+function BackupPrompt({ title, language, changedAt, restore, discard }: Omit<FoundBackup, 'key'>) {
   const textId = useId()
   const t = useWriteText()
   return (
@@ -342,7 +351,7 @@ function BackupPrompt({ title, changedAt, restore, discard }: Omit<FoundBackup, 
         <button type="button" className={styles.button} aria-describedby={textId} onClick={restore}>
           {t('restore')}
         </button>
-        <DiscardButton title={title} describedBy={textId} onDiscard={discard}>
+        <DiscardButton title={title} language={language} describedBy={textId} onDiscard={discard}>
           {t('discard')}
         </DiscardButton>
       </div>
@@ -400,7 +409,7 @@ function EditForm(props: FormProps) {
   const slug = fields.slug.trim()
   const moving = published && slug && post.publicSlug && slug !== post.publicSlug
 
-  const blank = same(fields, BLANK)
+  const blank = isBlank(fields)
 
   function saveAsNew() {
     setRefusedBlank(blank)
@@ -425,16 +434,19 @@ function EditForm(props: FormProps) {
     giveBack()
   }
 
-  type TextField = Exclude<keyof PostFields, 'tags'>
+  type TextField = Exclude<keyof PostFields, 'tags' | 'language'>
   const errorOf = (name: keyof PostFields) => {
     const error = errors.find(({ field }) => field === name)
     if (!error) return undefined
+    // Nothing the author typed is wrong: the radios hold only values the page put there.
+    if (name === 'language') return t('serverBroke')
     const { key, values } = fieldProblem(error)
     return t(key, values)
   }
 
   const input = (name: TextField) => ({
     value: fields[name],
+    language: fields.language,
     error: errorOf(name),
     readOnly: asking || state.deleting,
     // The controller's fields, not those of this render: two events can come before the next one.
@@ -478,10 +490,11 @@ function EditForm(props: FormProps) {
         )}
         {/* Hidden, not taken away: the inputs keep their caret and what can be undone. */}
         <div hidden={previewing}>
-          {found.map(({ key, title, changedAt, restore, discard }) => (
+          {found.map(({ key, title, language, changedAt, restore, discard }) => (
             <BackupPrompt
               key={key}
               title={title}
+              language={language}
               changedAt={changedAt}
               restore={() => {
                 heading.focus()
@@ -496,6 +509,7 @@ function EditForm(props: FormProps) {
           {gone && (
             <DeletedPanel
               title={fields.title}
+              language={fields.language}
               onSaveAsNew={saveAsNew}
               onAbandon={() => {
                 controller.abandon()
@@ -523,7 +537,7 @@ function EditForm(props: FormProps) {
           )}
           {conflict && (
             <ConflictPanel
-              mine={fields}
+              mine={state.languageNeverSeen ? { ...fields, language: undefined } : fields}
               theirs={conflict.theirs}
               onMine={() => {
                 heading.focus()
@@ -542,6 +556,16 @@ function EditForm(props: FormProps) {
           )}
           <div className={styles.edit}>
             <div className={styles.fields}>
+              <LanguageField
+                // A stand-in is in the fields while none was ever reported (design D19).
+                value={state.languageNeverSeen ? undefined : fields.language}
+                disabled={asking || state.deleting}
+                {...(errorOf('language') && { error: errorOf('language')! })}
+                // Said to be picked: over an unknown value, 中文 is a choice too (design D20).
+                onChange={(language) =>
+                  controller.edit({ ...controller.state.fields, language }, 'language')
+                }
+              />
               <Field label={t('fieldTitle')} kind="title" limit={120} {...input('title')} />
               <Field label={t('fieldSummary')} kind="summary" limit={300} {...input('summary')} />
               <TagField
@@ -577,6 +601,7 @@ function EditForm(props: FormProps) {
                     authUrl={authUrl}
                     inputRef={bodyRef}
                     body={fields.bodyMarkdown}
+                    language={fields.language}
                     currentBody={() => controller.state.fields.bodyMarkdown}
                     readOnly={asking || state.deleting}
                     held={confirming}

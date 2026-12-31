@@ -3,12 +3,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from datetime import UTC
+from typing import cast
 
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
-from app.content.models import Post
+from app.content.models import Language, Post
 from app.content.schemas import (
     MonthCount,
     MonthList,
@@ -64,6 +65,7 @@ def _summary(post: Post, slug: str, public_site_url: str) -> PostSummary:
         published_at=post.published_at.astimezone(UTC),
         updated_at=post.updated_at.astimezone(UTC),
         reading_minutes=reading_minutes(post.body_markdown),
+        language=cast(Language, post.language),  # the column's check allows nothing else
     )
 
 
@@ -83,14 +85,20 @@ async def list_posts(
     public_site_url: str,
     tag: str | None = None,
     month: str | None = None,
+    language: Language | None = None,
 ) -> PostPage:
     key = None if tag is None else _wanted_key(tag)
-    total = await repositories.count_published(session, tag_key=key, month=month)
+    total = await repositories.count_published(session, tag_key=key, month=month, language=language)
     offset = (page - 1) * page_size
     # past the end there is nothing to fetch, and a huge page would overflow the database offset
     rows = (
         await repositories.list_published(
-            session, offset=offset, limit=page_size, tag_key=key, month=month
+            session,
+            offset=offset,
+            limit=page_size,
+            tag_key=key,
+            month=month,
+            language=language,
         )
         if offset < total
         else []
@@ -115,7 +123,10 @@ async def list_months(session: AsyncSession) -> MonthList:
 
 
 def _link(row: Row[Post, str] | None) -> PostLink | None:
-    return PostLink(slug=row[1], title=row[0].title) if row else None
+    if row is None:
+        return None
+    post, slug = row
+    return PostLink(slug=slug, title=post.title, language=cast(Language, post.language))
 
 
 async def get_post(session: AsyncSession, slug: str, *, public_site_url: str) -> PostDetail | str:

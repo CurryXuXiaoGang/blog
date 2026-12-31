@@ -1,17 +1,24 @@
 'use client'
 
 import { Fragment, useId } from 'react'
-import type { AdminPost, PostFields } from '@/lib/admin-api'
+import type { AdminPost, PostInputFields } from '@/lib/admin-api'
 import { formatDateTime } from '@/lib/dates'
-import { CONTENT_LANG } from '@/lib/i18n/lang'
-import { sameTags } from './saveController'
+import { CONTENT_LANG, htmlLang } from '@/lib/i18n/lang'
+import { LANGUAGE_NAMES } from './messages'
+import { sameField } from './saveController'
 import { FIELD_KEYS } from './SaveStatus'
 import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
-type Props = { mine: PostFields; theirs: AdminPost; onMine(): void; onTheirs(): void }
+type Props = {
+  /** Without a language when none is known here, as `theirs` may be. */
+  mine: PostInputFields
+  theirs: AdminPost
+  onMine(): void
+  onTheirs(): void
+}
 
-const NAMES = ['title', 'summary', 'tags', 'slug', 'bodyMarkdown'] as const
+const NAMES = ['language', 'title', 'summary', 'tags', 'slug', 'bodyMarkdown'] as const
 /** Also the keys of the two versions: words would remake them when the language changes. */
 const VERSIONS = [
   ['theirs', 'theirVersion'],
@@ -23,8 +30,12 @@ export default function ConflictPanel({ mine, theirs, onMine, onTheirs }: Props)
   const id = useId()
   const t = useWriteText()
   const contents = { theirs, mine }
-  const differs = (name: (typeof NAMES)[number]) =>
-    name === 'tags' ? !sameTags(mine.tags, theirs.tags) : mine[name] !== theirs[name]
+  const differs = (name: (typeof NAMES)[number]) => {
+    if (name === 'tags') return !sameField('tags', mine, theirs)
+    // Not by `sameField`, which takes a language nothing was said about for 中文.
+    if (name === 'language') return mine.language !== undefined && mine.language !== theirs.language
+    return mine[name] !== theirs[name]
+  }
   return (
     <div className={styles.tip}>
       {/* Not around the contents: they change as the author types and would be read out each time. */}
@@ -46,21 +57,28 @@ export default function ConflictPanel({ mine, theirs, onMine, onTheirs }: Props)
           </h2>
           <dl className={styles.versions}>
             {VERSIONS.map(([side, whose]) => {
+              const { language, tags = [] } = contents[side]
               const text =
                 name === 'tags'
-                  ? (contents[side].tags ?? []).join(t('listSeparator'))
-                  : contents[side][name]
+                  ? tags.join(t('listSeparator'))
+                  : name === 'language'
+                    ? language && LANGUAGE_NAMES[language]
+                    : contents[side][name]
+              // The name of a language is in that language, a tag belongs to no one post, and the
+              // rest is in that side's language.
+              const written = htmlLang(language ?? 'zh')
+              const lang = name === 'tags' ? CONTENT_LANG : written
               const whoseId = `${id}-${name}-${side}`
               return (
                 <Fragment key={side}>
                   <dt id={whoseId}>{t(whose)}</dt>
-                  <dd className={styles.version} lang={text ? CONTENT_LANG : undefined}>
+                  <dd className={styles.version} lang={text ? lang : undefined}>
                     {name === 'bodyMarkdown' && text ? (
                       // Long, so it scrolls by itself; as a textarea also by the keyboard.
                       <textarea
                         className={styles.longText}
                         aria-labelledby={`${id}-${name} ${whoseId}`}
-                        lang={CONTENT_LANG}
+                        lang={written}
                         rows={8}
                         readOnly
                         value={text}

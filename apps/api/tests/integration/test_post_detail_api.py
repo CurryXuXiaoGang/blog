@@ -30,6 +30,7 @@ async def test_公开文章详情接口__读取与缓存(client: AsyncClient, db
         "publishedAt": "2026-01-01T08:00:00Z",
         "updatedAt": "2026-01-01T08:00:00Z",
         "readingMinutes": 3,
+        "language": "zh",
         "bodyMarkdown": body,
         "previous": None,
         "next": None,
@@ -126,8 +127,8 @@ async def test_草稿与下线文章永不对外__列表与上下篇里没有未
     last = (await client.get(f"{_URL}/ding")).json()
 
     assert [item["slug"] for item in listed["items"]] == ["ding", "jia"]
-    assert first["next"] == {"slug": "ding", "title": "丁"}
-    assert last["previous"] == {"slug": "jia", "title": "甲"}
+    assert first["next"] == {"slug": "ding", "title": "丁", "language": "zh"}
+    assert last["previous"] == {"slug": "jia", "title": "甲", "language": "zh"}
 
 
 async def test_上一篇与下一篇__中间一篇与最新一篇(
@@ -142,9 +143,9 @@ async def test_上一篇与下一篇__中间一篇与最新一篇(
     middle = (await client.get(f"{_URL}/yi")).json()
     newest = (await client.get(f"{_URL}/bing")).json()
 
-    assert middle["previous"] == {"slug": "jia", "title": "甲"}
-    assert middle["next"] == {"slug": "bing", "title": "丙"}
-    assert newest["previous"] == {"slug": "yi", "title": "乙"}
+    assert middle["previous"] == {"slug": "jia", "title": "甲", "language": "zh"}
+    assert middle["next"] == {"slug": "bing", "title": "丙", "language": "zh"}
+    assert newest["previous"] == {"slug": "yi", "title": "乙", "language": "zh"}
     assert newest["next"] is None
 
 
@@ -199,3 +200,57 @@ async def test_公开文章详情接口__保存了新标签但没更新时仍是
     assert (saved.status_code, saved.json()["tags"]) == (200, ["新"]), saved.text
     assert public.json()["tags"] == ["旧"]
     assert "新" not in public.text
+
+
+async def test_公开接口给出文章语言__四处接口(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    # related posts need a third one that has nothing in common with the two
+    await make_post(
+        db_session, "cook", published_at=_T - timedelta(days=1), title="红烧肉", summary="做饭"
+    )
+    await make_post(db_session, "jia", published_at=_T, title="数据库缓存入门")
+    await make_post(
+        db_session,
+        "yi",
+        published_at=_T + timedelta(days=1),
+        title="数据库缓存 notes",
+        language="en",
+    )
+
+    listed = (await client.get(_URL)).json()["items"]
+    detail = (await client.get(f"{_URL}/yi")).json()
+    found = (await client.get("/api/v1/search", params={"q": "缓存"})).json()["items"]
+    related = (await client.get(f"{_URL}/jia/related")).json()["items"]
+
+    languages = {item["slug"]: item["language"] for item in listed}
+    assert languages == {"cook": "zh", "jia": "zh", "yi": "en"}
+    assert (detail["language"], detail["previous"]["language"]) == ("en", "zh")
+    assert {item["slug"]: item["language"] for item in found} == {"jia": "zh", "yi": "en"}
+    assert [(item["slug"], item["language"]) for item in related] == [("yi", "en")]
+    assert (await client.get(f"{_URL}/jia")).json()["next"]["language"] == "en"
+
+
+async def test_公开接口给出文章语言__没发布的改动看不到(postgres_url: str) -> None:
+    post_id = str(uuid.uuid4())
+    content = {"slug": "a", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
+    async with admin_client(postgres_url) as client:
+        await client.post("/api/v1/admin/posts", json={"id": post_id, **content})
+        published = await client.post(f"/api/v1/admin/posts/{post_id}/publish", json={"version": 1})
+        saved = await client.put(
+            f"/api/v1/admin/posts/{post_id}",
+            json={"version": published.json()["version"], **content, "language": "en"},
+        )
+        public = await client.get(f"{_URL}/a")
+
+    assert (saved.status_code, saved.json()["language"]) == (200, "en"), saved.text
+    assert public.json()["language"] == "zh"
+
+
+async def test_公开接口给出文章语言__原有文章算中文(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    # inserted without naming the column, as every post from before 0010 was
+    await make_post(db_session, "old", published_at=_T)
+
+    assert (await client.get(f"{_URL}/old")).json()["language"] == "zh"

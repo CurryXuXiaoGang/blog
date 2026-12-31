@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.content.models import Language
 from app.core.schemas import CamelModel
 
 
@@ -17,6 +18,7 @@ class SearchHit(CamelModel):
     title: list[Segment]
     published_at: datetime
     snippet: list[Segment]
+    language: Language
 
 
 class SearchPage(CamelModel):
@@ -30,6 +32,7 @@ class RelatedPost(CamelModel):
     slug: str
     title: str
     published_at: datetime
+    language: Language
 
 
 class RelatedPosts(CamelModel):
