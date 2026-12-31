@@ -26,6 +26,7 @@ export default function Favorites({ page: asked }: { page: number }) {
   const [problem, setProblem] = useState<{ slug: string; failure: ReaderFailure } | null>(null)
   const [removed, setRemoved] = useState<string | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const buttons = useRef(new Map<string, HTMLButtonElement>())
   const again = () => setWanted((wanted) => ({ ...wanted, turn: wanted.turn + 1 }))
 
   useEffect(() => {
@@ -140,6 +141,10 @@ export default function Favorites({ page: asked }: { page: number }) {
               </div>
               <button
                 type="button"
+                ref={(element) => {
+                  if (element) buttons.current.set(item.slug, element)
+                  else buttons.current.delete(item.slug)
+                }}
                 className={styles.button}
                 aria-label={t('unfavoriteTitle', { title: item.title })}
                 aria-disabled={removing !== null}
@@ -154,7 +159,11 @@ export default function Favorites({ page: asked }: { page: number }) {
                     authUrl={authUrl}
                     signInKey="signInRequired"
                     otherKey="notSaved"
-                    onRetry={() => void remove(item)}
+                    onRetry={() => {
+                      // The retry button is about to go.
+                      buttons.current.get(item.slug)?.focus()
+                      void remove(item)
+                    }}
                     onExpire={() => setProblem(null)}
                   />
                 )}

@@ -174,6 +174,23 @@ describe('登录读者可以点赞和取消', () => {
     expect(screen.queryByText('没有保存成功')).toBeNull()
   })
 
+  it('保存失败 / 点赞没有回音、取消也失败：重试仍把取消发出去', async () => {
+    const put = later()
+    vi.mocked(likePost).mockReturnValue(put.answer)
+    vi.mocked(unlikePost).mockResolvedValueOnce(refused(500))
+    await open()
+    await click(like())
+    await click(like())
+    // The like may have been saved, so "not liked" is only what was known before.
+    await put.give({ error: new TypeError('x') } as never)
+    expect(screen.getByText('没有保存成功')).toBeInTheDocument()
+
+    await click(screen.getByRole('button', { name: '重试' }))
+    expect(unlikePost).toHaveBeenCalledTimes(2)
+    expectLike(false, 3)
+    expect(screen.queryByText('没有保存成功')).toBeNull()
+  })
+
   it('test_保存失败__回到点击前并给重试', async () => {
     vi.mocked(likePost).mockResolvedValueOnce(refused(500))
     await open()
@@ -289,8 +306,14 @@ describe('收藏只有本人可见', () => {
     await open()
     expect(favorite()).toHaveAttribute('aria-pressed', 'true')
 
+    const read = later()
+    vi.mocked(getPostLikes).mockReturnValue(read.answer)
     const event = Object.assign(new Event('pageshow'), { persisted: true })
     await act(async () => void window.dispatchEvent(event))
+    // Nothing of the reader before is left to see or click while it is read.
+    expect(screen.queryByRole('button')).toBeNull()
+
+    await read.give(ok({ likes: 3 }))
     await act(() => vi.dynamicImportSettled())
 
     expect(favorite()).toHaveAttribute('aria-pressed', 'false')
@@ -343,6 +366,10 @@ describe('点赞收藏默认关闭', () => {
 
     expect(like()).toBeInTheDocument()
     expect(favorite()).toBeInTheDocument()
+    expect(getPostLikes).toHaveBeenCalledExactlyOnceWith({
+      path: { slug: 'a' },
+      signal: expect.any(AbortSignal),
+    })
   })
 
   it.each([

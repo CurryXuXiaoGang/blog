@@ -30,6 +30,9 @@ export function createReactions(slug: string, authUrl: string, likes: number) {
   let state: Snapshot = { saved: null, want: {}, likes, problem: null }
   const listeners = new Set<() => void>()
   const sending = new Set<Kind>()
+  // Whose last request got no usable answer: it may have been carried out all the same, so what
+  // `saved` says is not certain until a later one succeeds.
+  const unsure = new Set<Kind>()
   let reading: Promise<ReaderFailure | null> | null = null
 
   function set(patch: Partial<Snapshot>): void {
@@ -59,21 +62,19 @@ export function createReactions(slug: string, authUrl: string, likes: number) {
   async function settle(kind: Kind): Promise<ReaderFailure | null> {
     const unread = await load()
     if (unread) return unread
-    // undefined: a request got no usable answer, and may have been carried out all the same.
-    let saved: boolean | undefined = state.saved![kind]
-    while (saved !== state.want[kind]) {
+    while (unsure.has(kind) || state.saved![kind] !== state.want[kind]) {
       const target: boolean = state.want[kind]!
       const result = await callReader(authUrl, (options) =>
         (target ? add : cancel)[kind]({ ...options, path: { slug } }),
       )
       if (result.ok) {
-        saved = target
+        unsure.delete(kind)
         set({ saved: { ...state.saved!, [kind]: target } })
-      } else if (state.want[kind] === target) {
-        return result.failure
-      } else if (result.failure.kind === 'network' || result.failure.kind === 'server') {
-        saved = undefined
+        continue
       }
+      const { failure } = result
+      if (failure.kind === 'network' || failure.kind === 'server') unsure.add(kind)
+      if (state.want[kind] === target) return failure
     }
     return null
   }

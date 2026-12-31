@@ -176,8 +176,14 @@ describe('我的收藏列表', () => {
     expect(titles()).toHaveLength(10)
     expect(screen.getByText('没有保存成功')).toBeInTheDocument()
 
+    let give!: (answer: never) => void
+    vi.mocked(unfavoritePost).mockReturnValue(new Promise((resolve) => (give = resolve)) as never)
     vi.mocked(listMyFavorites).mockResolvedValue(listed(10, 1, 10))
     await click(screen.getByRole('button', { name: '重试' }))
+    // The retry button is gone; the keyboard goes on from the button it was about.
+    expect(remove(11)).toHaveFocus()
+
+    await act(async () => give(ok({ liked: false, favorited: false })))
     expect(titles()[0]).toHaveTextContent('第 10 篇')
     expect(screen.queryByText('没有保存成功')).toBeNull()
   })

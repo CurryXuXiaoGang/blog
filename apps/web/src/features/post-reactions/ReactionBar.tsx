@@ -9,7 +9,10 @@ import { useRestored } from './useRestored'
 
 /** null when there is nothing to show: likes are switched off, or the post is gone. */
 async function read(slug: string) {
-  const { data, response } = await getPostLikes({ path: { slug } })
+  const { data, response } = await getPostLikes({
+    path: { slug },
+    signal: AbortSignal.timeout(10_000),
+  })
   if (response?.status === 404) return null
   if (!data) return {}
   try {
@@ -42,7 +45,11 @@ export default function ReactionBar({ slug }: { slug: string }) {
       left = true
     }
   }, [slug, turn])
-  useRestored(() => setTurn((n) => n + 1))
+  useRestored(() => {
+    // The buttons shown are those of whoever was signed in before.
+    setView(null)
+    setTurn((n) => n + 1)
+  })
 
   if (!view) return null
   const { Buttons, likes } = view
