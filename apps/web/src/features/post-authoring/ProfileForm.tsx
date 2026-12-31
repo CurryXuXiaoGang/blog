@@ -102,7 +102,11 @@ export default function ProfileForm({ authUrl }: { authUrl: string }) {
 
   const input = (name: keyof ProfileInput) => ({
     value: fields[name],
-    onEdit: (value: string) => setFields((now) => ({ ...now, [name]: value })),
+    onEdit: (value: string) => {
+      // What was refused is no longer what is in the form.
+      setFailure(null)
+      setFields((now) => ({ ...now, [name]: value }))
+    },
     onComposing: () => {},
     ...errorOf(name),
   })
@@ -164,6 +168,8 @@ export default function ProfileForm({ authUrl }: { authUrl: string }) {
             ) : (
               <SaveFailure
                 failure={failure}
+                // Not the autosave wording: nothing here is saved again by itself.
+                what="saveFailed"
                 button={t('save')}
                 authUrl={authUrl}
                 onRetry={() => void save()}

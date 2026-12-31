@@ -107,6 +107,39 @@ describe('维护自己的资料', () => {
     expect(status()).not.toHaveTextContent('已保存')
   })
 
+  it.each<['zh' | 'en', string, string, string]>([
+    ['zh', '笔名', '保存', '保存失败：有内容不符合要求，改好后再点“保存”。'],
+    [
+      'en',
+      'Pen name',
+      'Save',
+      'Couldn’t save: Some fields need fixing. Fix them, then select “Save” again.',
+    ],
+  ])('维护自己的资料 / 被拒后要再点保存（%s）', async (lang, label, button, words) => {
+    api.saveProfile.mockResolvedValue(refused('name', 'name_taken'))
+    renderIn(lang, <ProfileForm authUrl="https://curryxu.com" />)
+    await settle()
+
+    type(label, 'curry')
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    await settle()
+
+    expect(screen.getByRole('alert')).toHaveTextContent(words)
+  })
+
+  it('维护自己的资料 / 被拒后一改就算未保存，旧的原因消失', async () => {
+    api.saveProfile.mockResolvedValue(refused('name', 'name_taken'))
+    await show()
+    type('笔名', 'curry')
+    await save()
+
+    type('笔名', 'curry2')
+
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(field('笔名')).not.toHaveAttribute('aria-invalid')
+    expect(status()).toHaveTextContent('尚未保存')
+  })
+
   it('维护自己的资料 / 断网时内容保留，可再保存', async () => {
     api.saveProfile.mockResolvedValueOnce(failed({ kind: 'network' }))
     await show()
