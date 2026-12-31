@@ -20,7 +20,7 @@
 - [x] 4.2 备份按账号分键，旧备份归站长（Req: 本机备份按账号分开；Verify: Vitest 覆盖换账号与旧备份，make e2e 现有备份用例通过）
 
 ## 5. 基线
-- [ ] 5.1 改 prod.md §2、§5、§9 与 arch.md §7（Req: 写作接口只对作者开放；Verify: 按 design.md D11 逐条对照，make check 通过）
+- [x] 5.1 改 prod.md §2、§5、§9 与 arch.md §7（Req: 写作接口只对作者开放；Verify: 按 design.md D11 逐条对照，make check 通过）
 
 ## Workflow follow-up
 - 部署后站长登录确认文章与图片照常列出
