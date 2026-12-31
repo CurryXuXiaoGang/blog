@@ -21,27 +21,27 @@
 
 ## Decisions
 
-「人确认」只用于 owner 明确说过的；「待 owner 确认」的是推荐值，G1 时拍板。
+「人确认」只用于 owner 明确说过的。owner 于 2026-12-31 在待办 147（e3440 回答 e3438）批准第三期照规划做；e3438 写明并经他同意的标「人确认」，其余仍是协调者或 Agent 定的。
 
 - **D1 三样一起做（收录、分享卡片、订阅）** —— 分三个 change —— owner 待办 147 —— 人确认 —— prod §3。能力名用基线预留的 seo-metadata、feeds —— Agent 自定（任务书给定）。
 - **D2 新增界面文字中英两套，文章不翻译** —— 只做中文 —— owner 要求 —— 人确认 —— prod §1。
 - **D3 导航不加入口** —— 导航入口 —— owner 要求 —— 人确认。页脚放「订阅」（docs/baseline/design.md §5）、不做标签订阅源 —— Agent 自定。
 - **D4 不多花钱** —— 第三方服务 —— owner 要求 —— 人确认。不加统计与第三方脚本 —— Agent 自定 —— arch §7。
 - **D5 作者名按每篇给，现在恒为 curry** —— 源级固定作者 —— owner 提过首页将来可能推荐别人的文章（未定） —— Agent 自定。订阅源因此只在条目上写 author，后端与网页各用一处「按文章取作者名」。
-- **D6 分享图用文章里的图，没有就用默认图（待 owner 确认，推荐）** —— 按标题自动画图 —— Agent 自定（「用第一张」由任务书给定）。不自动画图的理由：要在 0.25 vCPU、与后端共用 1 GB 的任务上跑，中文字体要打进镜像，而 Next 文档 image-response.md 写打包上限 500KB、只支持 ttf/otf/woff。渲染耗时与内存未实测。
+- **D6 分享图用文章里第一张合适的横图，没有就用默认图** —— 按标题自动画图 —— 人确认（e3440；具体尺寸与格式规则见 D13，Agent 自定）。不自动画图的理由：要在 0.25 vCPU、与后端共用 1 GB 的任务上跑，中文字体要打进镜像，而 Next 文档 image-response.md 写打包上限 500KB、只支持 ttf/otf/woff。渲染耗时与内存未实测。
 - **D7 `htmlLimitedBots: /.*/`** —— 维护机器人名单；保留默认 —— 飞书、微信不在默认名单里 —— Agent 自定。代价：响应要等 metadata 解析完（文章页本来就与页面共用一次读取）。不带 User-Agent 或长度超过 1024 的请求仍是流式（Next 16 `streaming-metadata.js`），规格只承诺非空且 ≤1024。
 - **D8 站点地址** —— web 读环境变量 `PUBLIC_SITE_URL`（与后端、e2e 脚本同名），默认 https://blog.curryxu.com，作 metadataBase；后端用 `settings.public_site_url` —— 写死；新增任务环境变量 —— 线上不用改 CloudFormation —— Agent 自定 —— arch §4。
 - **D9 canonical 与收录** —— 首页第 n 页自指（page=1 归到无参数，标签、归档同样）；文章页用接口的 `url`；`/tags?name=` 用接口给的规范拼写；搜索、写作、404 不收录且无 canonical；读取失败时都不给 canonical，只有文章页声明 noindex（taxonomy 要求 /tags、/archive 不带 noindex） —— 分页全指第 1 页 —— Google 建议分页各自 canonical —— Agent 自定。首页 canonical 被 Next 写成不带末尾 `/`，与带 `/` 是同一地址。
 - **D10 公共帮助函数生成每页 metadata** —— 每页手写 —— 浅合并会丢订阅发现链接和 og 公共字段；根布局也带发现链接，给没写 alternates 的页面（搜索、写作、404）—— Agent 自定。
-- **D11 简介文案（待 owner 确认）** —— 首页用现有 `authorIntro`（中「这是 curry 的个人博客，记录技术思考与学习笔记。」/ 英 “curry’s personal blog, with notes on technology and things I’m learning.”）—— 另写「curry 的博客。」/ "curry's blog."：现有文案信息更多且页面上本来就显示 —— 标签页「按标签浏览 curry 的博客文章。」/ "Browse curry's blog posts by tag."；归档页「按月份浏览 curry 的博客文章。」/ "Browse curry's blog posts by month." —— Agent 自定。
+- **D11 简介文案** —— 首页用现有 `authorIntro`（中「这是 curry 的个人博客，记录技术思考与学习笔记。」/ 英 “curry’s personal blog, with notes on technology and things I’m learning.”）—— 另写「curry 的博客。」/ "curry's blog."：现有文案信息更多且页面上本来就显示 —— 标签页「按标签浏览 curry 的博客文章。」/ "Browse curry's blog posts by tag."；归档页「按月份浏览 curry 的博客文章。」/ "Browse curry's blog posts by month." —— Agent 自定。
 - **D12 分享字段** —— og:title 不带站名后缀；og:url 等于 canonical；文章 og:locale 按文章语言，其他按界面语言；twitter:card 固定 summary_large_image —— Agent 自定。
 - **D13 分享图规则** —— 第一张「本站 /media/、JPEG/PNG、宽≥600、高≥315、高≤宽」的图，尺寸读自文件名；否则 `public/og-default.png`（1200×630，一张，中英通用，非文章页也用）—— 取第一张不论格式尺寸；改接口返回 —— 读到的平台文档没写认不认 WebP，X、飞书、微信查不到，所以只用 JPEG、PNG；在网页端渲染结果上取（`renderMarkdown` 按请求缓存复用），接口不变 —— Agent 自定。默认图用现有的 Playwright 按站点配色截图生成后提交，只含拉丁字母「curryxu」与域名。
 - **D14 JSON-LD 只在文章页**，`<` 写成 `\u003c` 后内联 —— 全站 Organization 等 —— Google：帮助理解页面，可能影响结果里的标题、图、日期，无必填项 —— Agent 自定 —— arch §4（`dangerouslySetInnerHTML` 的内容经转义，这一处用带理由的 lint 豁免）。
 - **D15 robots.txt 是静态文件** —— Next 约定文件 —— 只含 `User-agent: *`、`Disallow: /api/`、Sitemap 行；不禁 /write、/search（禁了就读不到 noindex），不禁 /media/。只管 blog 子域名（robots.txt 只对所在主机名生效）—— Agent 自定。
 - **D16 sitemap 由后端生成** `/api/v1/sitemap.xml`，Next rewrite 到 `/sitemap.xml`；首页 + 各文章当前地址，lastmod=updated_at；不写 priority/changefreq（Google 忽略）；不列标签、归档页；每次现查，只取需要的列 —— Next `sitemap.ts` —— 构建时没有接口 —— Agent 自定 —— arch §3。
 - **D17 订阅只做 Atom** `/api/v1/feed.xml` → `/feed.xml` —— RSS 2.0（整个源只能标一种语言）—— 条目 id 为 `urn:uuid:<文章内部 id>`（改 slug 不重复；id 是随机 UUID，不是自增号）；20 篇；标准库生成，不加依赖；源根元素 `xml:lang="zh-CN"`，条目各标各的；无文章时 updated 固定 1970-01-01T00:00:00Z；去掉 XML 1.0 不允许的字符（现有输入校验不拦 U+FFFE 等）—— Agent 自定。
-- **D18 订阅源只给摘要（待 owner 确认，推荐）** —— 全文：阅读器里看得完，但正文要另做一套消毒与图片绝对地址，下线后流出的内容更多 —— Agent 自定。
-- **D19 页脚「订阅」打开中英文说明页 /subscribe** —— 直接指向 /feed.xml：不用阅读器的人只看到一页代码 —— 协调者 2026-12-31 定，owner 尚未答复。页面含说明、订阅地址文字、复制按钮（复用 `post-reading` 的 `CopyButton`，经其 `index.ts` 导出）、打开 /feed.xml 的链接；收录规矩同标签页（可收录、canonical 指自身）；发现链接仍指 /feed.xml；写作页用同一个页脚，也会出现。无脚本时用 `@media (scripting: none)` 藏掉按钮。说明与简介文案、不列入 sitemap（同标签页）—— Agent 自定 —— arch §3、docs/baseline/design.md §5。
+- **D18 订阅源只给摘要** —— 全文：阅读器里看得完，但正文要另做一套消毒与图片绝对地址，下线后流出的内容更多 —— 人确认（e3440）。
+- **D19 页脚「订阅」打开中英文说明页 /subscribe** —— 直接指向 /feed.xml：不用阅读器的人只看到一页代码 —— 人确认（e3440：点「订阅」打开中英文说明页）。owner 看的样图没有画说明页，文字说明里有。页面含说明、订阅地址文字、复制按钮（复用 `post-reading` 的 `CopyButton`，经其 `index.ts` 导出）、打开 /feed.xml 的链接；收录规矩同标签页（可收录、canonical 指自身）；发现链接仍指 /feed.xml；写作页用同一个页脚，也会出现。无脚本时用 `@media (scripting: none)` 藏掉按钮。说明与简介文案、不列入 sitemap（同标签页）—— Agent 自定 —— arch §3、docs/baseline/design.md §5。
 - **D20 只从已发布表取数** —— 不读工作副本 —— BR-1 —— Agent 自定。下线后下一次请求就没有；阅读器、聊天软件、Google 已抓走的收不回（Slack 官方写链接预览缓存约 30 分钟，其他查不到；Google 要等重新抓取，可在 Search Console 申请移除）。
 - **D21 缓存与限流** —— 两个端点沿用 no-cache + ETag/304，支持 GET、HEAD；合计每分钟 120 次的进程内全局限流（304 也计），超出 429 + Retry-After + `Cache-Control: no-store`；不按 IP（经 Next 转发拿不到可靠的读者 IP，现有限流也都是全局的）—— Agent 自定 —— arch §6。
 - **D22 两个接口进 OpenAPI**（GET 进，HEAD 不进，避免重复 operationId），跑 `make api-client` —— 不进契约 —— arch §3「OpenAPI 是契约」—— Agent 自定。
@@ -109,4 +109,4 @@
 
 ## Open Questions
 
-无（D6、D11、D18 是带推荐值的待确认项，D19 由协调者定、owner 尚未答复；D11 改了只动文案，其余改了要回来改 specs 与任务）。订阅源的 subtitle「curry 的博客」只有中文（阅读器不带界面语言），随 D11 一起请 owner 过目。
+无。微信、飞书是否显示卡片不保证（D24，owner 在 e3440 知情）。订阅源的 subtitle「curry 的博客」只有中文（阅读器不带界面语言），Agent 自定。
