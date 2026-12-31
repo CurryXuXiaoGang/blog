@@ -9,6 +9,26 @@ type Node = { type: string; value?: string; alt?: string | null; children?: Node
 const NOT_PROSE =
   /<!--[\s\S]*?(?:-->|$)|<(pre|code|script|style)\b[\s\S]*?(?:<\/\1\s*>|$)|<\/?[A-Za-z](?:"[^"]*"|'[^']*'|[^<>"'])*>/gi
 
+/** 段落里的行内 HTML，开、闭标签各是一个节点，代码是夹在中间的兄弟节点 */
+const CODE_OPEN = /^<code(?:\s(?:"[^"]*"|'[^']*'|[^<>"'])*)?>$/i
+const CODE_CLOSE = /^<\/code\s*>$/i
+
+const isTag = (node: Node, tag: RegExp) => node.type === 'html' && tag.test(node.value!)
+
+/** 去掉成对的行内代码标签之间的节点；没有闭合的不算代码，后面的字读者照样看得到 */
+function outsideCode(nodes: Node[]) {
+  const kept: Node[] = []
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!
+    const end = isTag(node, CODE_OPEN)
+      ? nodes.findIndex((each, at) => at > i && isTag(each, CODE_CLOSE))
+      : -1
+    if (end < 0) kept.push(node)
+    else i = end
+  }
+  return kept
+}
+
 /** 网址只到第一个非 ASCII 字符，后面紧跟的汉字照算 */
 const URL_TEXT = /(?:https?:\/\/|www\.)[!-~]*/gi
 
@@ -17,7 +37,9 @@ function prose(node: Node): string {
   if (node.type === 'text') return node.value!.replace(URL_TEXT, ' ')
   if (node.type === 'html') return node.value!.replace(NOT_PROSE, ' ')
   if (node.type === 'image' || node.type === 'imageReference') return node.alt ?? ''
-  return node.children?.map(prose).join(' ') ?? ''
+  return outsideCode(node.children ?? [])
+    .map(prose)
+    .join(' ')
 }
 
 function count(markdown: string) {

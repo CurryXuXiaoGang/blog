@@ -53,6 +53,9 @@ describe('语言与正文明显不符时提醒', () => {
     ['HTML 标签', '<span class="one two">字</span> '.repeat(20)],
     ['HTML 注释', `<!-- ${hidden} -->`],
     ['HTML 代码块', `<pre><code>\n${hidden}\n</code></pre>`],
+    ['行内 HTML 代码', `见 <code>${hidden}</code>`],
+    ['带属性的行内 HTML 代码', `见 <CODE class="a>b">**${hidden.trim()}**</CODE >`],
+    ['一段里的几处行内 HTML 代码', '<code>word</code> '.repeat(40)],
   ])('语言与正文明显不符时提醒 / %s不计', (_, body) => {
     expect(languageMismatch(body, 'zh')).toBeNull()
   })
@@ -60,6 +63,9 @@ describe('语言与正文明显不符时提醒', () => {
   it.each([
     ['链接文字', `[${words(30)}](/a)`],
     ['HTML 标签之间的文字', `<div>\n${words(30)}\n</div>`],
+    ['行内 HTML 代码前后的文字', `${words(15)}<code>x</code> ${words(15)}`],
+    ['没有闭合的行内 HTML 代码之后的文字', `见 <code> ${words(30)}`],
+    ['代码块之后、另一处行内代码之前的文字', `<code>\nx\n</code>\n\n${words(30)}\n\n见</code>`],
     ['列表、引用与标题', `## ${words(10)}\n\n- ${words(10)}\n\n> ${words(10)}`],
   ])('语言与正文明显不符时提醒 / %s照算', (_, body) => {
     expect(languageMismatch(body, 'zh')).toBe('en')
