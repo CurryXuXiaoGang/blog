@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PostFields } from '@/lib/admin-api'
 import {
   applyScope,
+  awaitBackupScope,
   backupsOf,
   discardBackup,
   keepBackup,
@@ -788,5 +789,33 @@ describe('本机备份按账号分开', () => {
     expect(listed()).toEqual([])
     expect(writeBackup(ID, backup('不知是谁的'), 'new')).toBe(false)
     expect(Object.keys(localStorage)).toEqual([KEY])
+  })
+
+  it('本机备份按账号分开 还没问到账号：不碰存储，也不报不可用；账号定下后不再改', () => {
+    awaitBackupScope()
+    const onAvailable = vi.fn()
+    let dirty = true
+    const keeper = keepBackup({
+      id: ID,
+      read: () => ({ fields: written('甲的'), dirty, baseVersion: 1 }) as SaveState,
+      onAvailable,
+    })
+    keeper.changed()
+    vi.advanceTimersByTime(1000)
+    expect(localStorage.length).toBe(0)
+    expect(onAvailable).not.toHaveBeenCalled()
+    expect(listBackups()).toEqual([])
+
+    setBackupScope('a')
+    keeper.changed()
+    vi.advanceTimersByTime(1000)
+    // Another load of the page is asking again, or has another answer.
+    setBackupScope('b')
+    dirty = false
+    keeper.close()
+    keeper.changed()
+
+    expect(localStorage.length).toBe(0)
+    expect(onAvailable).toHaveBeenCalledWith(true)
   })
 })

@@ -625,4 +625,34 @@ describe('本机备份按账号分开', () => {
     expect(screen.queryByText('甲没保存的')).toBeNull()
     expect(screen.queryByText('这台设备上没保存的内容')).toBeNull()
   })
+
+  it('本机备份按账号分开 账号还没问到：列表照常显示，问到后才列备份', async () => {
+    leftByA()
+    list.mockResolvedValue(found([post(1)]))
+    let answer!: (value: unknown) => void
+    me.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    await show()
+    expect(rows()).toHaveLength(1)
+    expect(screen.queryByText('甲没保存的')).toBeNull()
+    await act(async () => answer(account('a')))
+
+    expect(screen.getByText('甲没保存的')).toBeInTheDocument()
+  })
+
+  it('本机备份按账号分开 重新读取时先清掉上一个账号的备份', async () => {
+    leftByA()
+    list.mockResolvedValue(found([post(1)]))
+    me.mockResolvedValue(account('a'))
+    await show()
+    expect(screen.getByText('甲没保存的')).toBeInTheDocument()
+
+    me.mockReturnValue(new Promise(() => {}))
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    })
+
+    expect(screen.getByText('示例 1')).toBeInTheDocument()
+    expect(screen.queryByText('甲没保存的')).toBeNull()
+  })
 })

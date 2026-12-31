@@ -2669,18 +2669,96 @@ describe('本机备份按账号分开', () => {
     expect(readBackup(ID)).toMatchObject({ title: '改过' })
   })
 
-  it('本机备份按账号分开 新文章：问到账号后才开始备份', async () => {
+  /** `me` that answers when the test says so. */
+  function askedLater() {
     let answer!: (value: unknown) => void
     api.me.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-    await open(null)
-    expect(screen.queryByRole('textbox')).toBeNull()
+    return async (value: unknown) => {
+      answer(value)
+      await pass(1000)
+    }
+  }
+  const notice = () => screen.queryByText('本机备份不可用')
 
-    answer(account('a'))
-    await pass(0)
+  it('本机备份按账号分开 新文章：没问到账号也能写，问到后才存到该账号名下', async () => {
+    const answer = askedLater()
+    await open(null)
+    expect(api.get).toHaveBeenCalledTimes(1)
+
     type('标题', '甲的')
-    await pass(1000)
+    await pass(2000)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(backupKeys()).toEqual([])
+    expect(notice()).toBeNull()
+
+    api.create.mockResolvedValue(failed({ kind: 'network' }))
+    await answer(account('a'))
 
     expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
+  })
+
+  it('本机备份按账号分开 新文章：写了之后问账号失败，存到记住的账号名下', async () => {
+    localStorage.setItem('cx-write:scope', 'a')
+    api.create.mockResolvedValue(failed({ kind: 'network' }))
+    const answer = askedLater()
+    await open(null)
+    type('标题', '甲的')
+    await pass(2000)
+
+    await answer(failed({ kind: 'network' }))
+
+    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
+    expect(notice()).toBeNull()
+  })
+
+  it('本机备份按账号分开 上一次载入的账号不沿用：没问到之前不存', async () => {
+    setBackupScope('a')
+    askedLater()
+    await open(null)
+    type('标题', '别人的')
+    await pass(2000)
+
+    expect(backupKeys()).toEqual([])
+    expect(notice()).toBeNull()
+  })
+
+  it.each([
+    ['login_required', '需要登录'],
+    ['mfa_required', '需要两步验证'],
+    ['not_author', '这个账号没有写作权限'],
+    ['still_unauthenticated', '登录状态无法确认'],
+  ] as const)('本机备份按账号分开 新文章：问账号得 %s 且还没动笔，换成原因', async (kind, text) => {
+    api.get.mockReturnValue(new Promise(() => {}))
+    api.me.mockResolvedValue(failed({ kind }))
+
+    await open(null)
+
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('本机备份按账号分开 新文章：被拒绝的人写的不存到记住的账号名下', async () => {
+    localStorage.setItem('cx-write:scope', 'a')
+    api.create.mockResolvedValue(failed({ kind: 'not_author' }))
+    const answer = askedLater()
+    await open(null)
+    type('标题', '别人的')
+
+    await answer(failed({ kind: 'not_author' }))
+    fireEvent(document, new Event('visibilitychange'))
+
+    expect(field('标题')).toHaveValue('别人的')
+    expect(backupKeys()).toEqual([])
+  })
+
+  it('本机备份按账号分开 离开编辑页后才到的回答不改账号', async () => {
+    const answer = askedLater()
+    await open(null)
+    cleanup()
+
+    await answer(account('a'))
+
+    expect(localStorage.getItem('cx-write:scope')).toBeNull()
   })
 
   it.each([

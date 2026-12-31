@@ -22,7 +22,15 @@ import { formatDateTime } from '@/lib/dates'
 import type { Lang } from '@/lib/i18n/lang'
 import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
-import { applyScope, backupsOf, discardBackup, keepBackup, type StoredBackup } from './backup'
+import {
+  applyScope,
+  awaitBackupScope,
+  backupsOf,
+  discardBackup,
+  isRefusal,
+  keepBackup,
+  type StoredBackup,
+} from './backup'
 import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
@@ -182,7 +190,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       if (gone && first) {
         // Not a choice to make: there is nothing else to show. Another one stays for the next time.
         restore(first)
-        return { untouched: () => false }
+        return { untouched: () => false, keep: () => keeper.changed() }
       }
       /** About the one picked in the list, or else about each there is. */
       function ask(stored: StoredBackup[]) {
@@ -207,7 +215,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         setView({ kind: 'editing', controller: opened, state: opened.state, found, leave })
       }
       ask(backups)
-      return { untouched: () => !touched }
+      return { untouched: () => !touched, keep: () => keeper.changed() }
     }
 
     /** What is kept of this post on this device, unless the server has just that. */
@@ -226,13 +234,28 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     /** A new post can be written at once; whoever may not write learns so before starting. */
     async function start(newId: string) {
       const editing = edit(newId, null)
+      let shut = false
+      const refuse = (failure: AdminFailure) => {
+        shut = true
+        close()
+        setView({ kind: 'failed', failure })
+      }
+      // Writing does not wait to be told whose backups these are; keeping them does.
+      void api.me().then((account) => {
+        if (!current || shut) return
+        applyScope(account)
+        if (!account.ok && isRefusal(account.failure) && editing.untouched()) {
+          refuse(account.failure)
+        } else {
+          editing.keep()
+        }
+      })
       const result = await api.get(newId)
-      if (!current || result.ok || !editing.untouched()) return
+      if (!current || shut || result.ok || !editing.untouched()) return
       const { failure } = result
       // Being unable to tell is no reason to stop anyone; saving will show it.
       if (!isIdentityFailure(failure) || failure.kind === 'auth_unavailable') return
-      close()
-      setView({ kind: 'failed', failure })
+      refuse(failure)
     }
 
     async function open() {
@@ -241,17 +264,14 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       await Promise.resolve()
       if (!current) return
       const { id, isNew, copy } = readAddress()
-      // Whose backups to keep and offer is asked before any is touched.
-      const me = api.me()
+      awaitBackupScope()
       if (!id) {
         const newId = crypto.randomUUID()
         setAddress(newId, true)
-        const account = await me
-        if (!current) return
-        applyScope(account)
         return start(newId)
       }
-      const [account, result] = await Promise.all([me, api.get(id)])
+      // Whose backups to offer is known before the author is asked about one.
+      const [account, result] = await Promise.all([api.me(), api.get(id)])
       if (!current) return
       applyScope(account)
       if (result.ok) {

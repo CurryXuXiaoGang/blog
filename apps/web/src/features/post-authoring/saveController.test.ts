@@ -6,7 +6,7 @@ import type {
   PostFields,
   PostInputFields,
 } from '@/lib/admin-api'
-import { keepBackup, listBackups, type Backup } from './backup'
+import { keepBackup, listBackups, setBackupScope, type Backup } from './backup'
 import { actionErrors, createSaveController, type SaveController } from './saveController'
 
 const ID = '00000000-0000-4000-8000-000000000001'
@@ -93,6 +93,7 @@ function later<T>() {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
+  setBackupScope(null)
   newId.mockReturnValue(NEXT_ID)
   create.mockImplementation(async (_, fields) => created({ ...BLANK, ...fields }))
   save.mockImplementation(async (_, version, fields) => ({

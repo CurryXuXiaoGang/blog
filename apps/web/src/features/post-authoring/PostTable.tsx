@@ -136,12 +136,16 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
     let current = true
     // Shown only past one second (design.md §6).
     const timer = setTimeout(() => setSlow(true), 1001)
-    void Promise.all([readList(api), api.me()]).then(([read, me]) => {
+    const me = api.me()
+    void readList(api).then(async (read) => {
       if (!current) return
       clearTimeout(timer)
       setListing(read)
+      // Backups need the account as well; the list does not wait for it.
+      const account = await me
+      if (!current) return
+      applyScope(account)
       // Only now is it known that the author is the one looking.
-      applyScope(me)
       setBackups(read.result.ok ? listBackups() : [])
     })
     return () => {
@@ -152,6 +156,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
 
   const reload = useCallback(() => {
     setListing(null)
+    setBackups([])
     setSlow(false)
     setAttempt((n) => n + 1)
   }, [])
