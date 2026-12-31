@@ -403,6 +403,20 @@ export type FieldError = {
 };
 
 /**
+ * LeaveInput
+ */
+export type LeaveInput = {
+    /**
+     * Confirm
+     */
+    confirm: true;
+    /**
+     * Keeppublished
+     */
+    keepPublished: boolean;
+};
+
+/**
  * MediaUsage
  */
 export type MediaUsage = {
@@ -1185,6 +1199,51 @@ export type RestoreAdminMediaResponses = {
 };
 
 export type RestoreAdminMediaResponse = RestoreAdminMediaResponses[keyof RestoreAdminMediaResponses];
+
+export type LeaveWritingData = {
+    body: LeaveInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/my-data/leave';
+};
+
+export type LeaveWritingErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type LeaveWritingError = LeaveWritingErrors[keyof LeaveWritingErrors];
+
+export type LeaveWritingResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type LeaveWritingResponse = LeaveWritingResponses[keyof LeaveWritingResponses];
 
 export type ListAdminPostsData = {
     body?: never;
