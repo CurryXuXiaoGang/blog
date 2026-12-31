@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { Notice } from '@/features/post-reactions'
-import shared from '@/features/post-reactions/reactions.module.css'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import { eraseMyData, exportMyData, type ReaderExport } from '@/lib/api-client'
 import { useI18n } from '@/lib/i18n/LanguageProvider'
@@ -92,16 +91,16 @@ export default function DataSection({ onErased, onSignedOut }: Props) {
   }
 
   return (
-    <section className={shared.section} aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className={shared.sectionTitle}>
+    <section className={styles.section} aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className={styles.sectionTitle}>
         {t('myData')}
       </h2>
       <p className={styles.text}>{t('about')}</p>
-      <div className={shared.buttons}>
+      <div className={styles.buttons}>
         <button
           type="button"
           ref={exportButton}
-          className={shared.button}
+          className={styles.button}
           aria-disabled={exporting === 'busy' || mustWait}
           aria-describedby={`${id}-export`}
           onClick={() => void exportData()}
@@ -112,14 +111,14 @@ export default function DataSection({ onErased, onSignedOut }: Props) {
           <button
             type="button"
             ref={eraseButton}
-            className={`${shared.button} ${styles.danger}`}
+            className={`${styles.button} ${styles.danger}`}
             onClick={() => ask(true)}
           >
             {t('eraseData')}
           </button>
         )}
       </div>
-      <div id={`${id}-export`} className={shared.notice} role="status">
+      <div id={`${id}-export`} className={styles.notice} role="status">
         {exporting === 'busy' && t('exporting')}
         {exporting === 'done' && t('exported')}
         {exportFailure && (
@@ -152,11 +151,11 @@ export default function DataSection({ onErased, onSignedOut }: Props) {
           <p id={`${id}-means`} className={styles.text}>
             {t('eraseMeans')}
           </p>
-          <div className={shared.buttons}>
+          <div className={styles.buttons}>
             <button
               type="button"
               ref={confirmButton}
-              className={`${shared.button} ${styles.danger}`}
+              className={`${styles.button} ${styles.danger}`}
               aria-disabled={erasing === 'busy'}
               onClick={() => void erase()}
             >
@@ -164,7 +163,7 @@ export default function DataSection({ onErased, onSignedOut }: Props) {
             </button>
             <button
               type="button"
-              className={shared.button}
+              className={styles.button}
               aria-disabled={erasing === 'busy'}
               onClick={() => ask(false)}
             >
@@ -173,14 +172,15 @@ export default function DataSection({ onErased, onSignedOut }: Props) {
           </div>
         </div>
       )}
-      <div className={shared.notice} role="status">
+      <div className={styles.notice} role="status">
         {erasing === 'busy' && t('erasing')}
         {erasing === 'done' && t('erased')}
         {eraseFailure && (
           <Notice
             failure={eraseFailure}
             authUrl={authUrl}
-            other={t('eraseFailed')}
+            // Without an answer it may have been done all the same; doing it again is no harm.
+            other={t(eraseFailure.kind === 'network' ? 'eraseUnknown' : 'eraseFailed')}
             onRetry={() => {
               // The retry button is about to go.
               confirmButton.current?.focus()

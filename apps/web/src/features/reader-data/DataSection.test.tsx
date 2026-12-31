@@ -146,6 +146,9 @@ describe('删除自己的数据', () => {
     open()
     await click('删除我的数据')
     expect(screen.getByRole('group', { name: '删除你在博客的数据？' })).toHaveFocus()
+    expect(screen.getByRole('group')).toHaveAccessibleDescription(
+      /马上删除，不能恢复。数据库备份里的副本会在 7 天后清除。/,
+    )
     expect(screen.queryByRole('button', { name: '删除我的数据' })).toBeNull()
 
     await click('取消')
@@ -200,6 +203,19 @@ describe('删除自己的数据', () => {
     expect(onErased).toHaveBeenCalledOnce()
   })
 
+  it('没有收到回应 / 说不确定有没有删除，可以重试', async () => {
+    vi.mocked(eraseMyData).mockResolvedValueOnce({ error: new TypeError('fetch failed') } as never)
+    open()
+    await click('删除我的数据')
+    await click('确认删除')
+    expect(screen.getByText('不确定有没有删除成功')).toBeInTheDocument()
+    expect(screen.queryByText('没有删除成功')).toBeNull()
+
+    await click('重试')
+    expect(onErased).toHaveBeenCalledOnce()
+    expect(screen.queryByText('不确定有没有删除成功')).toBeNull()
+  })
+
   it('删除失败后取消 / 提示一起收起', async () => {
     vi.mocked(eraseMyData).mockResolvedValue(refused(500))
     open()
@@ -235,6 +251,9 @@ describe('中英文文案', () => {
     expect(screen.getByRole('heading', { name: 'My data' })).toBeInTheDocument()
     await click('Delete my data')
     expect(button('Confirm deletion')).toBeInTheDocument()
+    expect(screen.getByRole('group')).toHaveAccessibleDescription(
+      /deleted right away.*Copies in database backups are gone after 7 days\./,
+    )
     expect(document.body.textContent).not.toMatch(/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/)
   })
 

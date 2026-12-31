@@ -11,12 +11,14 @@ export const zh = {
   exportTooOften: '每小时最多导出 5 次，请在 {wait}后再试',
   eraseData: '删除我的数据',
   eraseQuestion: '删除你在博客的数据？',
-  eraseMeans: '你的点赞、收藏和昵称会马上删除，不能恢复。你在 curryxu.com 的账号不受影响。',
+  eraseMeans:
+    '你的点赞、收藏和昵称会马上删除，不能恢复。数据库备份里的副本会在 7 天后清除。你在 curryxu.com 的账号不受影响。',
   confirmErase: '确认删除',
   cancel: '取消',
   erasing: '正在删除',
   erased: '已删除你在博客的数据',
   eraseFailed: '没有删除成功',
+  eraseUnknown: '不确定有没有删除成功',
 }
 
 export type DataKey = keyof typeof zh
@@ -33,12 +35,13 @@ export const en: Record<DataKey, string> = {
   eraseData: 'Delete my data',
   eraseQuestion: 'Delete your data on the blog?',
   eraseMeans:
-    'Your likes, favorites and nickname are deleted right away and can’t be restored. Your curryxu.com account stays as it is.',
+    'Your likes, favorites and nickname are deleted right away and can’t be restored. Copies in database backups are gone after 7 days. Your curryxu.com account stays as it is.',
   confirmErase: 'Confirm deletion',
   cancel: 'Cancel',
   erasing: 'Deleting',
   erased: 'Your data on the blog has been deleted',
   eraseFailed: 'That was not deleted',
+  eraseUnknown: 'We can’t tell whether that was deleted',
 }
 
 const tables = { zh, en }
