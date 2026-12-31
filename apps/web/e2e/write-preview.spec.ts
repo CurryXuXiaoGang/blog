@@ -114,6 +114,26 @@ for (const width of [375, 1280]) {
   })
 }
 
+for (const width of [390, 320]) {
+  test(`代码高亮与复制 / text 代码块换行：预览页 — ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await write(
+      page,
+      `\`\`\`text\n${'这是一句很长的中文，'.repeat(24)}\nhttps://example.com/${'a'.repeat(200)}\n\`\`\``,
+    )
+    await button(page, '预览').click()
+
+    const pre = page.getByRole('group', { name: '代码，text' })
+    await expect(pre).toBeVisible()
+    expect(await pre.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true)
+  })
+}
+
 test('预览 / 渲染脚本在首次预览时才加载', async ({ page }) => {
   const scripts: Promise<string>[] = []
   page.on('response', (response) => {

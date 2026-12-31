@@ -50,7 +50,9 @@ export function pickLang(cookie: string | undefined, acceptLanguage: string | nu
   return !first || first === '*' || first.startsWith('zh') ? 'zh' : 'en'
 }
 
-export const htmlLang = (lang: Lang) => (lang === 'zh' ? 'zh-CN' : 'en')
+// Anything but 'en' is Chinese: an answer from an older API says no language, and posts were
+// all marked Chinese before there was one.
+export const htmlLang = (lang: Lang) => (lang === 'en' ? 'en' : 'zh-CN')
 
 /** For tag names on the writing pages: posts of either language share a tag. */
 export const CONTENT_LANG = 'zh-CN'

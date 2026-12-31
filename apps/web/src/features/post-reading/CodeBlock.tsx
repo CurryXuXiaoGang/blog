@@ -18,19 +18,21 @@ export default function CodeBlock({
   children: ReactNode
 }) {
   const { lang, t } = useI18n()
+  // `text` is prose, to be read without scrolling sideways; in code, a line break means something.
+  const wrap = language === 'text'
   return (
     <div className={styles.codeBlock}>
       <div className={styles.codeHead}>
         {language && <span>{language}</span>}
         <CopyButton code={code} />
       </div>
-      {/* Focusable so that long lines can be scrolled with the keyboard. */}
+      {/* Focusable so that long lines can be scrolled with the keyboard; wrapped ones need not be. */}
       <pre
+        className={wrap ? styles.wrap : undefined}
         role="group"
         lang={htmlLang(lang)}
         aria-label={language ? t('codeIn', { n: language }) : t('code')}
-        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- horizontally scrollable content must be keyboard-scrollable, required by axe scrollable-region-focusable
-        tabIndex={0}
+        tabIndex={wrap ? undefined : 0}
       >
         {children}
       </pre>

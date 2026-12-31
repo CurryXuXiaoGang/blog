@@ -3369,7 +3369,7 @@ describe('文章语言', () => {
     const refusal = () =>
       failed({
         kind: 'validation',
-        errors: [{ field: 'language', code: 'invalid', message: '不认识' }],
+        errors: [{ field: 'body', code: 'invalid_format', message: '格式不正确' }],
       })
     const reply = <T>(result: T) => {
       if (!losing) return result
@@ -3529,7 +3529,7 @@ describe('文章语言', () => {
 
   it('语言参与自动保存与冲突处理 / 不合法的值的原因，改了语言就不再算数', async () => {
     rollout(stored(1, zh(), { status: 'published' }))
-    const errors = [{ field: 'language', code: 'invalid', message: '不认识' }]
+    const errors = [{ field: 'language', code: 'invalid_format', message: '格式不正确' }]
     publish.mockResolvedValue(failed({ kind: 'validation', errors }))
     await controller.act('publish', controller.state)
     expect(actionErrors(controller.state)).toEqual(errors)
@@ -3663,6 +3663,26 @@ describe('文章语言', () => {
       expect(controller.state.fields.language).toBe('en')
     })
 
+    it('放弃修改 / 没收到回音、后来认出已放弃：随输入换掉的语言不再算意外', async () => {
+      const over = { status: 'published', hasUnpublishedChanges: true } as const
+      const server = rollout(stored(2, en('改过'), over), 'old')
+      choose('zh')
+      server.loseNext()
+      get.mockResolvedValueOnce(lost)
+      await controller.act('discard', controller.state)
+      server.elsewhere(en('线上'))
+      server.use('new')
+      window.dispatchEvent(new Event('online'))
+      await pass(0)
+      expect(controller.state.fields).toEqual(en('线上'))
+
+      await type(en('再写'))
+
+      expect(controller.state.conflict).toBeUndefined()
+      expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+      expect(server.held()).toMatchObject(en('再写'))
+    })
+
     it('正在编辑的草稿已被删除 / 另存带上英文', async () => {
       const server = rollout(stored(1, en()))
       server.drop()
@@ -3705,6 +3725,24 @@ describe('文章语言', () => {
       expect(controller.state.fields.language).toBe('en')
       expect(controller.state.conflict).toBeUndefined()
       expect(server.held()).toMatchObject({ title: '再改', language: 'en' })
+    })
+
+    it('回应里没有语言 / 放弃掉一次没回应的语言改动后接着写：过时的语言不随保存发出', async () => {
+      const server = rollout(stored(1, en(), { status: 'published', hasUnpublishedChanges: true }))
+      server.loseNext()
+      choose('zh')
+      await pass(3000)
+      server.use('old')
+      await controller.act('discard', controller.state)
+      // The inputs hold the last language heard of; the server has the one it went back to.
+      expect(controller.state.fields.language).toBe('en')
+      expect(server.held().language).toBe('zh')
+
+      server.use('new')
+      await type({ ...controller.state.fields, bodyMarkdown: '放弃后再写' })
+
+      expect(Object.keys(sent().at(-1)!)).not.toContain('language')
+      expect(server.held()).toMatchObject({ bodyMarkdown: '放弃后再写', language: 'zh' })
     })
 
     it('回应里没有语言 / 本页见过语言：沿用，不当成中文', async () => {

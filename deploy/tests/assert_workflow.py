@@ -239,6 +239,47 @@ def test_no_aws_access_key_id():
         'deploy.yml 不应含 AWS_ACCESS_KEY_ID'
 
 
+@register('所有工作流 / 跑 make check 的 PR 作业检查名 make-check 唯一且不可跳过')
+def test_make_check_job_is_unique_and_unskippable():
+    workflows = {}
+    for path in sorted(glob.glob(os.path.join(WORKFLOW_DIR, '*.yml')) +
+                       glob.glob(os.path.join(WORKFLOW_DIR, '*.yaml'))):
+        with open(path, 'r', encoding='utf-8') as fh:
+            workflows[os.path.basename(path)] = yaml.safe_load(fh)
+
+    def is_make_check(step):
+        return step.get('run', '').strip() == 'make check'
+
+    ci = workflows['ci.yml']
+    targets = [(job_id, job) for job_id, job in _get_jobs(ci).items()
+               if any(is_make_check(s) for s in job.get('steps', []))]
+    assert len(targets) == 1, \
+        'ci.yml 应恰有一个跑 make check 的作业，实际：{}'.format([j for j, _ in targets])
+    job_id, job = targets[0]
+
+    # 必过检查只按名字匹配，重名的作业（哪怕被跳过）也能让它变绿
+    check_name = job.get('name', job_id)
+    same = ['{}:{}'.format(file, other_id)
+            for file, wf in workflows.items()
+            for other_id, other in _get_jobs(wf).items()
+            if other.get('name', other_id) == check_name]
+    assert len(same) == 1, '检查名 {} 应唯一，实际：{}'.format(check_name, same)
+
+    assert job_id == 'make-check', '作业 id 应为 make-check，实际：{}'.format(job_id)
+    # 跳过的必过检查算通过
+    extra = [k for k in ('name', 'if', 'needs', 'strategy', 'continue-on-error') if k in job]
+    assert not extra, '作业 make-check 不应含：{}'.format(extra)
+    for step in filter(is_make_check, job['steps']):
+        extra = [k for k in ('if', 'continue-on-error') if k in step]
+        assert not extra, 'make check 步骤不应含：{}'.format(extra)
+
+    triggers = ci.get(True)
+    assert isinstance(triggers, dict) and 'pull_request' in triggers, \
+        'ci.yml 应由 pull_request 触发，实际：{}'.format(triggers)
+    assert triggers['pull_request'] is None, \
+        'ci.yml 的 pull_request 不应有过滤，实际：{}'.format(triggers['pull_request'])
+
+
 # ---------------------------------------------------------------------------
 # 镜像构建
 # ---------------------------------------------------------------------------
