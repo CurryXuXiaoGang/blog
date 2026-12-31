@@ -412,6 +412,25 @@ describe('首页的简介与规范地址', () => {
     expect((await metadata(page)).alternates?.canonical).toBeUndefined()
   })
 
+  it.each([
+    ['zh-CN', 'zh_CN', '博客'],
+    ['en-US', 'en_US', 'Blog'],
+  ])('分享卡片字段 / 语言取值：首页 %s', async (lang, locale, title) => {
+    givenRequest(lang)
+    givenPosts([post('a', '甲', 'en')])
+    const result = await metadata()
+
+    expect(result.openGraph).toMatchObject({
+      type: 'website',
+      locale,
+      title,
+      url: 'https://blog.curryxu.com/',
+      siteName: 'curryxu',
+      images: [{ url: 'https://blog.curryxu.com/og-default.png', width: 1200, height: 630 }],
+    })
+    expect(result.twitter).toEqual({ card: 'summary_large_image' })
+  })
+
   it('规范地址与收录 / 读取失败时不收录：首页没有 canonical，也不声明 noindex', async () => {
     listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
     captureLog()

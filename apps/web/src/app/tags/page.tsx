@@ -69,7 +69,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     // What cannot be read names no address, and stays open to be indexed (design D9).
     if (!opened.tags) return { title, description }
     const url = `${siteUrl()}/tags`
-    return pageMetadata({ title, ogTitle: translate(lang, 'tags'), description, url })
+    return pageMetadata({ title, ogTitle: translate(lang, 'tags'), description, url, lang })
   }
   // Without the tags neither the spelling nor the posts are known.
   if (!('posts' in opened)) return { title: translate(lang, 'tagsTitle'), description }
@@ -84,6 +84,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ogTitle: translate(lang, 'tagHeading', { name }),
     description,
     url: `${siteUrl()}/tags?${query}`,
+    lang,
   })
 }
 

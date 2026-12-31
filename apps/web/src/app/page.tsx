@@ -55,6 +55,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     ogTitle: translate(lang, 'blog'),
     description,
     url: `${siteUrl()}/${query}`,
+    lang,
   })
 }
 

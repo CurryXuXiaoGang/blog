@@ -283,6 +283,29 @@ describe('标签页的简介与规范地址', () => {
   beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
   afterEach(() => vi.unstubAllEnvs())
 
+  it('分享卡片字段 / 标签索引与单个标签：website、界面语言、默认图', async () => {
+    givenTags({ name: 'FastAPI', count: 1 })
+    const index = await metadata()
+
+    expect(index.openGraph).toMatchObject({
+      type: 'website',
+      locale: 'zh_CN',
+      title: '标签',
+      url: `${SITE}/tags`,
+      images: [{ url: `${SITE}/og-default.png`, width: 1200, height: 630 }],
+    })
+    expect(index.twitter).toEqual({ card: 'summary_large_image' })
+
+    givenRequest('en-US')
+    givenPosts([post('a', '甲')])
+    expect((await metadata({ name: 'fastapi' })).openGraph).toMatchObject({
+      type: 'website',
+      locale: 'en_US',
+      title: 'Tag: FastAPI',
+      url: at('FastAPI'),
+    })
+  })
+
   it('规范地址与收录 / 各类页面的 canonical：标签索引', async () => {
     givenTags({ name: 'FastAPI', count: 1 })
     const result = await metadata({ page: '1' })

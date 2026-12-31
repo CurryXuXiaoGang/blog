@@ -230,7 +230,9 @@ describe('文章页的简介与规范地址', () => {
 
   it('页面标题与简介 / 文章页的标题与简介；canonical 是接口给的地址', async () => {
     const url = 'https://blog.curryxu.com/posts/hello/'
-    apiAnswers(200, { title: '第一篇', summary: '这是摘要', url })
+    const publishedAt = '2026-12-01T08:00:00Z'
+    const updatedAt = '2026-12-02T08:00:00Z'
+    apiAnswers(200, { title: '第一篇', summary: '这是摘要', url, publishedAt, updatedAt })
 
     expect(await generateMetadata(props({ from: 'x' }))).toEqual({
       title: '第一篇',
@@ -239,7 +241,36 @@ describe('文章页的简介与规范地址', () => {
         canonical: url,
         types: { 'application/atom+xml': 'https://blog.curryxu.com/feed.xml' },
       },
+      openGraph: {
+        title: '第一篇',
+        description: '这是摘要',
+        url,
+        siteName: 'curryxu',
+        type: 'article',
+        locale: 'zh_CN',
+        images: [
+          {
+            url: 'https://blog.curryxu.com/og-default.png',
+            width: 1200,
+            height: 630,
+            alt: 'curryxu',
+          },
+        ],
+        publishedTime: publishedAt,
+        modifiedTime: updatedAt,
+      },
+      twitter: { card: 'summary_large_image' },
     })
+  })
+
+  it.each([
+    ['zh', 'zh_CN'],
+    ['en', 'en_US'],
+    [undefined, 'zh_CN'],
+  ])('分享卡片字段 / 语言取值：文章语言 %s', async (language, locale) => {
+    apiAnswers(200, { title: '第一篇', language })
+
+    expect((await generateMetadata(props())).openGraph).toMatchObject({ locale })
   })
 
   it.each([404, 500, undefined])(

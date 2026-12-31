@@ -70,6 +70,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     description,
     // The address asked for, without `page=1`.
     url: `${siteUrl()}${opened.here.replace(/[?&]page=1$/, '')}`,
+    lang,
   })
 }
 

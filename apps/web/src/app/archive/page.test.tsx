@@ -311,6 +311,25 @@ describe('归档页的简介与规范地址', () => {
   beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
   afterEach(() => vi.unstubAllEnvs())
 
+  it.each([
+    ['zh-CN', 'zh_CN', '归档'],
+    ['en-US', 'en_US', 'Archive'],
+  ])('分享卡片字段 / 归档页 %s：website、界面语言、默认图', async (lang, locale, title) => {
+    givenRequest(lang)
+    givenMonths(DECEMBER)
+    givenPosts([post('a', '甲')])
+    const result = await metadata()
+
+    expect(result.openGraph).toMatchObject({
+      type: 'website',
+      locale,
+      title,
+      url: `${SITE}/archive`,
+      images: [{ url: `${SITE}/og-default.png`, width: 1200, height: 630 }],
+    })
+    expect(result.twitter).toEqual({ card: 'summary_large_image' })
+  })
+
   it.each<[Search, string]>([
     [{}, `${SITE}/archive`],
     [{ page: '1' }, `${SITE}/archive`],
