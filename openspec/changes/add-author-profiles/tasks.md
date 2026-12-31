@@ -18,7 +18,7 @@
 - [x] 3.3 编辑页写明署名与草稿可见范围（Req: 编辑页说明署名；Verify: Vitest）
 
 ## 4. 收尾
-- [ ] 4.1 能力地图补 author-profile，跑全量检查（Req: 作者公开资料；Verify: make check 与 make e2e 写入 verification.md）
+- [x] 4.1 能力地图补 author-profile，跑全量检查（Req: 作者公开资料；Verify: make check 与 make e2e 写入 verification.md）
 
 ## Workflow follow-up
 - 部署后打开首页、任一文章与 /authors/curry/ 核对署名（开关打开后）
