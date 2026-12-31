@@ -113,3 +113,68 @@ Task 1 至 8 各自单独复查，发现并改掉：两个测试名不含 Requir
 | site-shell / 页脚点击范围 | 三个场景 | `tap-target.spec.ts` |
 | site-language / 页眉与页脚 | 页脚三个链接 | `language.spec.ts`、`SiteFooter.test.tsx` |
 | taxonomy / 首页入口 | 页脚不增加标签、归档入口 | 页脚链接全量断言（`SiteFooter.test.tsx`、`footer.spec.ts`） |
+
+## OpenSpec Verify
+
+时间：2026-12-31。commit：`7716ce1`。由没有参与写代码的独立会话做（新上下文）；第一步基于 `2a710d5`，之后只复核 `2a710d5..7716ce1`。
+
+### 结果
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | 13/13 任务；增量需求 19 条都有实现 |
+| Correctness | 19/19 需求与规格一致；场景都有测试 |
+| Coherence | 实现与 design 的决定一致；代码写法与现有模式一致 |
+
+- CRITICAL：0
+- WARNING：0
+- SUGGESTION：第一步提了 4 条，`8ba9773` 与 `7716ce1` 已全部处理，没有遗留。
+  1. `htmlLimitedBots` 单测只验一个编造的 UA → 加了微信、飞书的 UA；把正则临时改成 `/bot/i`，新用例失败。
+  2. 读取失败时首页、标签、归档没有分享字段，规格没写 → 规格、design 补了例外和场景，测试加了断言；临时让三页在读取失败时带 og 字段，各自的用例失败。规格与代码一致。
+  3. 两个导出没人用 → 已删，`tsc` 通过。
+  4. 两个场景没有同名测试 → 已改名。
+
+### 复核 `2a710d5..7716ce1`
+
+页面与组件代码没有改动（非测试文件只删了两个导出）；测试的改动只有新增断言、新增用例和改名，断言没有减少。
+
+### 本机证据（`7716ce1`）
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm --dir apps/web exec vitest run` | 71 个文件、2469 passed |
+| `pnpm --dir apps/web exec eslint .`、`prettier --check .`、`tsc --noEmit` | 通过 |
+| `uv run pytest tests/unit tests/integration/test_feeds_api.py` | 920 passed |
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过 |
+| `openspec validate add-post-sharing --strict` | 通过 |
+
+GitHub PR 23 上 `2a710d5` 的 `check`、`make-check`、`e2e`、`security` 四项全部通过（任务 5.1、5.2 的全量证据）。`2a710d5` 之后的提交还没有推送，GitHub 没有跑过。
+
+### 第一步的实测（`2a710d5`，本机只起数据库、后端、站点）
+
+- 草稿、下线、未更新的改动：站点地图、订阅源、首页、标签、归档、文章页都没有；404 页的 head 只有站名、noindex 和订阅发现链接；下线后带旧 ETag 得 200。
+- Googlebot、facebookexternalhit、Twitterbot、Slackbot、WhatsApp、微信、飞书、编造的 UA：字段都在 head，404 状态不变。
+- 规范地址逐个对过规格；改地址的旧文章 301 并保留查询参数。
+- 标题、摘要、标签含脚本结束标记、注释开头、引号、表情、非法 XML 字符：页面无注入，JSON-LD 与两个 XML 可解析。
+- 经站点：304、HEAD、`no-cache` 保留；第 121 次请求 429，带 `Retry-After` 与 `no-store`。
+- 临时改坏实现 16 处（覆盖外泄、收录、分享图、JSON-LD 与 XML 转义、缓存限流、条目 id），全部被测试抓到，已还原。
+
+浏览器核对、首屏脚本、打开时间、新旧混跑、镜像构建的结果见 PR 23 正文。
+
+## Baseline Compliance
+
+对照 `docs/baseline/arch.md`、`docs/baseline/design.md`，commit `7716ce1`。
+
+| 条款 | 结论 |
+|---|---|
+| arch §4 Python：ruff、mypy strict、SQL 不拼接、router 不访问数据库 | 符合 |
+| arch §4 TypeScript：strict、不散落 fetch、`dangerouslySetInnerHTML` 经转义 | 符合（JSON-LD 一处，`<` 转义，带理由的 lint 豁免） |
+| arch §5：每个场景有测试，测试名含需求或场景名；用真实 PostgreSQL | 符合 |
+| arch §6：文章页首屏 JS ≤ 150 KB | GitHub 的 e2e 预算用例通过；和 main 比见 PR 23 正文 |
+| arch §7：无第三方脚本、无新 Cookie、不多收数据；参数化查询；无新依赖 | 符合，隐私政策不用改 |
+| design §2 令牌 | 说明页样式的颜色、字号、间距、圆角都用令牌 |
+| design §5 页脚订阅链接 | 符合 |
+| design §7、§8、§10：44px 点击范围、320px、浅色深色、字号 200%、axe | 现有 e2e 覆盖 320px、深浅色、axe 与点击范围；字号 200% 等完整组合见 PR 23 正文 |
+| design §9 文案中英两套 | 符合；原有中文文字没有改动 |
+
+没有偏离基线。
