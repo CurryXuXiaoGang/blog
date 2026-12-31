@@ -20,6 +20,7 @@
 ### Modified Capabilities
 
 - `integration-curryxu`：互动接口识别登录读者，数据库保存账号编号与昵称
+- `post-authoring`：受邀作者注销账号后，写作接口返回 401
 
 ## Impact
 
