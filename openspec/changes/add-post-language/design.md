@@ -66,6 +66,7 @@
 - **D22 打开时回应没带的字段记为「没说」**：之后从本机备份恢复的标签或语言算本页设过，服务器另有值时出冲突面板，不再被服务器值静默盖掉（标签行为因此改变）—— Agent 自定。
 - **D23 两处已知限制，接受**：后端还是旧版本时恢复带语言的备份，要等新后端生效、再改动或手动保存才能存上（内容一直在，标签同样）；语言从没读到过的已删文章「另存为新草稿」记中文（选项上看得见）—— Agent 自定。
 - **D24 冲突面板只在本页知道自己的语言且两边不同时列出「文章语言」**；另一边回应里没有语言时写现有的「（空）」，不写成中文。备份提示未处理与删除进行中时单选不可点（同其他输入框只读）—— Agent 自定。
+- **D25 不符提醒的细节**：英文界面文案为 "The body looks like English, but the post language is Chinese" 与 "The body looks like Chinese, but the post language is English"（现有测试不许英文文案里有汉字，所以写 Chinese 不写「中文」）；提醒放在确认框最后一行；图片描述与 HTML 标签之间的文字计入，代码块、行内代码、链接与图片地址、裸网址、HTML 标签与注释不计 —— Agent 自定。
 
 代存涉及的文件：`inbox/package.py`、`inbox/service.py`、`serverReasons.json`（提示句同步）、`docs/agent-drafts.md`。用法页在「清单只有这五项，可另加 `replace`」处改为可另加 `replace` 与 `language`（`"zh"` 或 `"en"`，不写是中文；英文文章请写 `"en"`）。
 
