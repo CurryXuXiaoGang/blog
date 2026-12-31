@@ -61,9 +61,20 @@ export default async function HomePage({ searchParams }: Props) {
       </div>
       <AuthorCard />
       <section className={`${styles.card} ${styles.list}`} aria-labelledby="latest-posts">
-        <h2 id="latest-posts" className={styles.listTitle}>
-          <T k="latestPosts" />
-        </h2>
+        <div className={styles.listHead}>
+          <h2 id="latest-posts" className={styles.listTitle}>
+            <T k="latestPosts" />
+          </h2>
+          <div className={styles.entries}>
+            {/* Plain anchors: every visit asks the server. */}
+            <a className={styles.entry} href="/tags">
+              <T k="tags" />
+            </a>
+            <a className={styles.entry} href="/archive">
+              <T k="archive" />
+            </a>
+          </div>
+        </div>
         {!data ? (
           <div className={styles.notice}>
             <p className={styles.status}>

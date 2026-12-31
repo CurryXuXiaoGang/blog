@@ -21,6 +21,7 @@ function post(n: number, over: Partial<AdminPostSummary> = {}): AdminPostSummary
     title: `示例 ${n}`,
     summary: '',
     slug: '',
+    tags: [],
     status: 'draft',
     version: 1,
     hasUnpublishedChanges: false,

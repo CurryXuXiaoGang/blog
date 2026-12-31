@@ -24,6 +24,7 @@ _SUMMARY_FIELDS = {
     "slug",
     "title",
     "summary",
+    "tags",
     "hasUnpublishedChanges",
     "publishedAt",
     "publicUpdatedAt",
@@ -65,6 +66,7 @@ async def test_新建与读取文章__只有标题的草稿(postgres_url: str) -
         "title": "开头",
         "summary": "",
         "bodyMarkdown": "",
+        "tags": [],
         "hasUnpublishedChanges": False,
         "publishedAt": None,
         "publicUpdatedAt": None,
@@ -303,3 +305,76 @@ async def test_删除草稿__已删除的编号不能新建也读不到(
     assert (listed.json()["items"], listed.json()["total"]) == ([], 0)
     await db_session.refresh(copy)
     assert (copy.title, copy.deleted_at) == ("", _T0)
+
+
+_USED = "/api/v1/admin/tags"
+
+
+async def test_用过的标签只给作者__含草稿里的标签(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    db_session.add(PostWorkingCopy(tags=["秘密"]))
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as author:
+        listed = await author.get(_USED)
+    async with admin_client(postgres_url, cookie=None) as anonymous:
+        refused = await anonymous.get(_USED)
+
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == {"items": ["秘密"]}
+    assert listed.headers["cache-control"] == "private, no-store"
+    _assert_problem(refused, 401, "unauthenticated")
+    assert "秘密" not in refused.text
+
+
+async def test_用过的标签只给作者__线上与编辑内容合并并按篇数从多到少(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    # one post counts once, however many of its two versions hold the tag
+    first = await make_post(db_session, "a", published_at=_T0, tags=["常用", "只在线上"])
+    second = await make_post(
+        db_session, "b", status="unpublished", published_at=_T0, tags=["下线的"]
+    )
+    db_session.add_all(
+        [
+            PostWorkingCopy(id=first.id, tags=["常用", " 只在草稿 "]),
+            PostWorkingCopy(id=second.id, tags=["常用"]),
+            PostWorkingCopy(tags=["常用", "下线的"]),
+            PostWorkingCopy(tags=["常用"]),
+            PostWorkingCopy(tags=["只在草稿"]),
+            PostWorkingCopy(tags=["只在草稿"]),
+            PostWorkingCopy(tags=["删掉的"], deleted_at=_T0),
+        ]
+    )
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        listed = await client.get(_USED)
+
+    # 4, 3, 2 and 1 posts
+    assert listed.json() == {"items": ["常用", "只在草稿", "下线的", "只在线上"]}
+
+
+async def test_用过的标签只给作者__写法取最新发布的线上写法且同数按键排序(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    older = await make_post(db_session, "a", published_at=_T0, tags=["fastapi"])
+    newer = await make_post(db_session, "b", published_at=_T0 + timedelta(days=1), tags=["FastAPI"])
+    # saved after both, and still not what readers see
+    db_session.add_all(
+        [
+            PostWorkingCopy(id=older.id, tags=["fastapi"], updated_at=_T0 + timedelta(days=3)),
+            PostWorkingCopy(id=newer.id, tags=["FASTAPI"], updated_at=_T0 + timedelta(days=2)),
+            # tags no reader sees: the last saved writing
+            PostWorkingCopy(tags=["vue", "b"], updated_at=_T0),
+            PostWorkingCopy(tags=["Vue", "a"], updated_at=_T0 + timedelta(days=1)),
+        ]
+    )
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        listed = await client.get(_USED)
+
+    # two posts each, then one each, by the matching key
+    assert listed.json() == {"items": ["FastAPI", "Vue", "a", "b"]}

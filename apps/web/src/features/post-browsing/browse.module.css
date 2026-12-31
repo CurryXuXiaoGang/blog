@@ -1,0 +1,134 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.title,
+.back {
+  margin: 0;
+}
+
+.card {
+  min-width: 0;
+  padding: var(--space-4);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.index {
+  max-width: var(--reading-max);
+}
+
+.notice {
+  text-align: center;
+}
+
+.status {
+  margin: 0;
+}
+
+.empty {
+  color: var(--fg-2);
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+.action {
+  display: inline-block;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.tags li {
+  min-width: 0;
+}
+
+.tag {
+  display: inline-block;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+/* The divider under a card's heading runs to the card's edges, over its padding. */
+.cardTitle {
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+.months {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.months li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+}
+
+.month {
+  display: inline-block;
+}
+
+/* Not by colour alone (design.md §7). */
+.month[aria-current='page'] {
+  font-weight: 600;
+}
+
+.count {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* Touch targets below the desktop breakpoint are at least 44px (design.md §7). */
+@media (max-width: 1023.98px) {
+  .action,
+  .month,
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--tap-target);
+    min-width: var(--tap-target);
+  }
+}
+
+/* As on the home page: the list on the left, the months to its right (design D11). */
+@media (min-width: 1024px) {
+  .archive {
+    grid-template-columns: minmax(0, 1fr) var(--aside-width);
+    align-items: start;
+  }
+
+  .archive .title {
+    grid-column: 1 / -1;
+  }
+
+  .aside {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .main {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}

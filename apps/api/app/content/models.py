@@ -5,6 +5,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db.base import Base, TimestampMixin
@@ -31,6 +32,8 @@ class Post(TimestampMixin, Base):
     body_markdown: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    tag_keys: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
 
 
 class PostSlug(TimestampMixin, Base):
@@ -54,6 +57,7 @@ class PostWorkingCopy(TimestampMixin, Base):
     title: Mapped[str] = mapped_column(Text, server_default="")
     summary: Mapped[str] = mapped_column(Text, server_default="")
     body_markdown: Mapped[str] = mapped_column(Text, server_default="")
+    tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     version: Mapped[int] = mapped_column(server_default="1")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

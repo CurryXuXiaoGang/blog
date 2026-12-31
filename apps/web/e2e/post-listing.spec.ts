@@ -49,6 +49,8 @@ function numbered(n: number): SeedPost[] {
 
 const listCard = (page: Page) => page.locator('main section')
 const authorCard = (page: Page) => page.locator('main div:has(> h1) + div')
+// The row of the card's heading: it also holds the links to tags and months (taxonomy).
+const titleRow = (page: Page) => listCard(page).getByRole('heading', { level: 2 }).locator('..')
 const items = (page: Page) => listCard(page).getByRole('listitem')
 const titleLinks = (page: Page) => items(page).getByRole('link')
 
@@ -355,7 +357,7 @@ for (const scheme of SCHEMES) {
     await expect(page.getByText('第一篇的摘要')).toHaveCSS('color', colour.fg2)
     await expect(page.getByText(INTRO)).toHaveCSS('color', colour.fg2)
 
-    const title = listCard(page).getByRole('heading', { level: 2 })
+    const title = titleRow(page)
     await expect(title).toHaveCSS('border-bottom-width', '1px')
     await expect(title).toHaveCSS('border-bottom-style', 'solid')
     await expect(title).toHaveCSS('border-bottom-color', colour.border)
@@ -415,7 +417,7 @@ test('空状态与读取失败 / 没有文章', async ({ page }) => {
   expect(response?.status()).toBe(200)
   await expect(listCard(page).getByText('还没有文章')).toBeVisible()
   await expect(items(page)).toHaveCount(0)
-  await expect(listCard(page).getByRole('link')).toHaveCount(0)
+  await expect(listCard(page).getByRole('link')).toHaveText(['标签', '归档'])
 })
 
 test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
@@ -482,10 +484,10 @@ for (const scheme of SCHEMES) {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
-    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 the post title. 「登录」 takes the focus only once the answer is in.
+    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 标签, 12 归档, 13 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 11; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 13; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)
@@ -572,7 +574,7 @@ for (const width of [375, 1280]) {
     await expect(message).toHaveCSS('color', PALETTE.light.fg2)
     expect(await offCentre(page, message)).toBeLessThanOrEqual(1)
     const [heading, text, card] = await Promise.all([
-      box(listCard(page).getByRole('heading')),
+      box(titleRow(page)),
       box(message),
       box(listCard(page)),
     ])

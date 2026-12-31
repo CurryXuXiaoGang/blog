@@ -26,6 +26,8 @@ type Props = {
   state: SaveState
   /** Nothing may be changed before the author has chosen what to do with content found here. */
   blocked: boolean
+  /** A tag is typed and would be added: 「更新」 can be pressed, which adds it first. */
+  tagPending?: boolean
   backupFailed: boolean
   authUrl: string
   /** The draft is gone from the server, as the author wanted. */
@@ -148,11 +150,13 @@ export default function Actions(props: Props) {
    */
   const asking = (kind: Kind, reason?: string) => {
     const idle = reason !== undefined && unchanged
+    // By the time the click arrives the tag is added; if it is not, the button stays idle.
+    const off = idle && !(kind === 'publish' && props.tagPending)
     return {
       type: 'button' as const,
-      disabled: blocked || (idle && held !== kind),
-      'aria-disabled': idle || undefined,
-      'aria-describedby': conflictId ?? (idle ? reason : undefined),
+      disabled: blocked || (off && held !== kind),
+      'aria-disabled': off || undefined,
+      'aria-describedby': conflictId ?? (off ? reason : undefined),
       onClick(event: MouseEvent<HTMLButtonElement>) {
         if (idle) return
         setHeld(document.activeElement === event.currentTarget ? kind : null)

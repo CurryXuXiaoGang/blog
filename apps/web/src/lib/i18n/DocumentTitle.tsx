@@ -9,8 +9,8 @@ import type { MessageKey } from './messages'
  * of the cookie, and its title lands after a change of page — an old prefetched copy, or another
  * tab having changed the cookie — so it is put back whenever it does.
  */
-export function DocumentTitle({ k }: { k: MessageKey }) {
-  const title = useI18n().t(k)
+export function DocumentTitle({ k, v }: { k: MessageKey; v?: Record<string, string> }) {
+  const title = useI18n().t(k, v)
   // A layout effect: it stops watching in the same commit that leaves the page, before the next
   // page's title could be taken for a stale one.
   useLayoutEffect(() => {

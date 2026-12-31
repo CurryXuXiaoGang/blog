@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Post, PostSlug
+from app.content.tags import clean_tags
 
 
 async def make_post(
@@ -19,9 +20,13 @@ async def make_post(
     summary: str = "摘要",
     body: str = "",
     old_slugs: Sequence[str] = (),
+    tags: Sequence[str] = (),
 ) -> Post:
     """Insert and commit one post with its current slug and any former slugs."""
+    names, keys = clean_tags(tags)
     post = Post(
+        tags=names,
+        tag_keys=keys,
         title=title or slug,
         summary=summary,
         body_markdown=body,

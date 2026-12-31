@@ -26,6 +26,7 @@ const TOO_LONG = new Map<string, Problem>([
   ['summary', { key: 'maxChars', values: { n: 300 } }],
   ['slug', { key: 'maxChars', values: { n: 200 } }],
   ['bodyMarkdown', { key: 'maxBodyChars' }],
+  ['tags', { key: 'maxChars', values: { n: 30 } }],
 ])
 
 /** Why an upload or restore was refused. An API from before `params` sends none. */
@@ -49,5 +50,6 @@ export function fieldProblem({ field, code, message }: FieldError): Problem {
     const address = field === 'slug' && message !== zh.forbiddenChars
     return { key: address ? 'slugRule' : 'forbiddenChars' }
   }
+  if (code === 'too_many' && field === 'tags') return { key: 'tagLimit', values: { n: 5 } }
   return refusalProblem(code)
 }

@@ -86,6 +86,77 @@ def _errors(response: httpx.Response, code: str = "validation_failed") -> list[t
     return [(e["field"], e["code"]) for e in errors]
 
 
+async def _live_tags(session: AsyncSession, post_id: uuid.UUID) -> tuple[list[str], list[str]]:
+    """The tags readers get, and the keys they are looked up by."""
+    statement = select(Post.tags, Post.tag_keys).where(Post.id == post_id)
+    tags, keys = (await session.execute(statement)).one()
+    await session.rollback()
+    return list(tags), list(keys)
+
+
+async def test_标签随发布生效__首次发布时整理(postgres_url: str, db_session: AsyncSession) -> None:
+    typed = [" FastAPI ", "ｆａｓｔ　api", "机器  学习", "　"]
+    post_id = await _draft(db_session, tags=typed)
+
+    async with admin_client(postgres_url) as client:
+        published = await _publish(client, post_id, 1)
+        again = await _publish(client, post_id, 2)
+
+    assert published.status_code == 200, published.text
+    body = published.json()
+    # the working copy keeps what was typed, and that alone is nothing left to publish
+    assert (body["tags"], body["hasUnpublishedChanges"]) == (typed, False)
+    assert again.json() == body
+    assert await _live_tags(db_session, post_id) == (
+        ["FastAPI", "机器 学习"],
+        ["fastapi", "机器学习"],
+    )
+
+
+async def test_标签随发布生效__保存后读者看不到_只改标签后更新(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _draft(db_session, tags=["旧"])
+
+    async with admin_client(postgres_url) as client:
+        first = await _publish(client, post_id, 1)
+        saved = await client.put(
+            f"{_POSTS}/{post_id}",
+            json={
+                "version": 2,
+                "slug": "hello",
+                "title": "标题",
+                "summary": "摘要",
+                "bodyMarkdown": "正文",
+                "tags": ["新"],
+            },
+        )
+        listed = await client.get(_POSTS)
+        before = await _live_tags(db_session, post_id)
+        updated = await _publish(client, post_id, 3)
+        again = await _publish(client, post_id, 4)
+        public_tags = await client.get("/api/v1/tags")
+        old_tag = await client.get("/api/v1/tags", params={"name": "旧"})
+        old_posts = await client.get(_PUBLIC, params={"tag": "旧"})
+        public_post = await client.get(f"{_PUBLIC}/hello")
+
+    assert first.status_code == saved.status_code == 200, saved.text
+    assert saved.json()["hasUnpublishedChanges"] is True
+    assert listed.json()["items"][0]["hasUnpublishedChanges"] is True
+    assert listed.json()["items"][0]["tags"] == ["新"]
+    assert before == (["旧"], ["旧"])
+    assert updated.status_code == 200, updated.text
+    assert (updated.json()["version"], updated.json()["hasUnpublishedChanges"]) == (4, False)
+    assert updated.json()["publicUpdatedAt"] == first.json()["publicUpdatedAt"]
+    assert again.json() == updated.json()
+    assert await _live_tags(db_session, post_id) == (["新"], ["新"])
+    # readers get the new tag only; the web page turns the empty answer for 旧 into its 404
+    assert public_tags.json()["items"] == [{"name": "新", "count": 1}]
+    assert old_tag.json()["items"] == []
+    assert old_posts.json()["items"] == []
+    assert public_post.json()["tags"] == ["新"]
+
+
 async def test_发布与更新__首次发布草稿(postgres_url: str, db_session: AsyncSession) -> None:
     post_id = await _draft(db_session)
 

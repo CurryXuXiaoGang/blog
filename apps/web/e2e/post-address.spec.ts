@@ -87,6 +87,9 @@ for (const [name, userAgent] of Object.entries(AGENTS)) {
       const seen = async (path: string) => {
         const response = await page.goto(path)
         expect.soft(response?.status(), path).toBe(404)
+        // The header's account entry comes after the page: read once it is there, every time.
+        const nav = page.getByRole('navigation', { name: '主导航' })
+        await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
         return { title: await page.title(), text: await page.locator('body').innerText() }
       }
       const never = await seen('/posts/never-existed/')
