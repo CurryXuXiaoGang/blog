@@ -106,6 +106,7 @@ class DraftStore:
 
         None when the package is already stored; the last id of the list is then that draft.
         Deleted drafts do not count, nor does an untouched one whose picture has been deleted.
+        An id another writer holds is passed over too, and nothing of that draft is read.
         """
         broken: list[uuid.UUID] = []
         n = 0
@@ -114,9 +115,10 @@ class DraftStore:
             draft_id = await asyncio.to_thread(post_id, package, n)
             row = await repositories.find_working_copy(session, draft_id, owner_id=None)
             if row is None:
-                return draft_id, broken
-            copy, post, _ = row
-            if not copy.deleted_at:
+                if not await repositories.working_copy_exists(session, draft_id):
+                    return draft_id, broken
+            elif not row[0].deleted_at:
+                copy, post, _ = row
                 if not (
                     is_untouched_channel_draft(copy, post)
                     and await _lacks_a_picture(session, copy.body_markdown)
