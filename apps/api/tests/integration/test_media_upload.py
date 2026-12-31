@@ -46,6 +46,9 @@ _MEDIA = "/api/v1/admin/media"
 _MB = 1024 * 1024
 _FILE_LIMIT = 5 * _MB
 _TOTAL_LIMIT = 2 * 1024**3
+_WRITER_LIMIT = 200 * _MB
+_SITE_LIMIT = 5 * 1024**3
+_SITE_FULL = "全站图片空间已满，请联系站长"
 _DAY_FULL = "今天已传满 50 张，明天 00:00 后恢复"
 _FULL = "图片已用 1.99 GB（上限 2 GB）。删掉不用的图片，30 天后腾出空间"
 # 23:00 in Shanghai on 1 January 2030
@@ -101,6 +104,7 @@ def _row(
     created_at: datetime = _NOW,
     deleted_at: datetime | None = None,
     media_id: uuid.UUID | None = None,
+    user_id: str | None = None,
 ) -> Media:
     return Media(
         id=media_id or uuid.uuid4(),
@@ -111,6 +115,7 @@ def _row(
         created_at=created_at,
         updated_at=created_at,
         deleted_at=deleted_at,
+        user_id=user_id,
     )
 
 
@@ -438,7 +443,7 @@ async def test_上传上限__总量满了返回409并说明已用量(
 
     _assert_problem(response, 409, "storage_full")
     assert response.json()["message"] == _FULL
-    assert response.json()["params"] == {"usedBytes": used}
+    assert response.json()["params"] == {"usedBytes": used, "limitBytes": _TOTAL_LIMIT}
     assert await _count(db_session) == 2
     assert _keys(bucket) == []
 
@@ -460,6 +465,124 @@ async def test_上传上限__刚好装得下且不计删除超过30天的(
 
     assert response.status_code == 201, response.text
     assert response.json()["usage"]["totalBytes"] == _TOTAL_LIMIT
+
+
+def _filling(total: int, *, user_id: str | None) -> list[Media]:
+    """Old rows of `total` bytes in all, each small enough for the column."""
+    old = _NOW - timedelta(days=60)
+    full, rest = divmod(total, 1024**3)
+    sizes = [1024**3] * full + [rest]
+    return [_row(size_bytes=size, created_at=old, user_id=user_id) for size in sizes]
+
+
+async def test_上传上限__受邀作者的上限(
+    app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    await _add(db_session, *(_row(user_id=WRITER) for _ in range(20)))
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        refused = await _put(writer, png(20, 10))
+    accepted = await _put(author, png(20, 10))
+
+    _assert_problem(refused, 429, "daily_limit")
+    assert refused.json()["message"] == "今天已传满 20 张，明天 00:00 后恢复"
+    assert refused.json()["params"] == {"limit": 20}
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["usage"]["todayCount"] == 1
+    assert accepted.json()["usage"]["dailyLimit"] == 50
+
+
+@pytest.mark.parametrize("over", [1, 0], ids=["差一个字节装不下", "刚好装得下"])
+async def test_上传上限__受邀作者总量(
+    app: FastAPI, postgres_url: str, db_session: AsyncSession, bucket: Any, over: int
+) -> None:
+    await add_writer(db_session, WRITER)
+    data = png(20, 10)
+    used = _WRITER_LIMIT - len(data) + over
+    await _add(db_session, *_filling(used, user_id=WRITER))
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        response = await _put(writer, data)
+
+    if not over:
+        assert response.status_code == 201, response.text
+        assert response.json()["usage"]["totalBytes"] == _WRITER_LIMIT
+        assert response.json()["usage"]["totalLimitBytes"] == _WRITER_LIMIT
+        assert response.json()["usage"]["dailyLimit"] == 20
+        return
+    _assert_problem(response, 409, "storage_full")
+    assert response.json()["message"] == (
+        "图片已用 199 MB（上限 200 MB）。删掉不用的图片，30 天后腾出空间"
+    )
+    assert response.json()["params"] == {"usedBytes": used, "limitBytes": _WRITER_LIMIT}
+    assert _keys(bucket) == []
+
+
+@pytest.mark.parametrize("actor", [WRITER, None], ids=["受邀作者", "站长"])
+async def test_上传上限__全站满了(
+    app: FastAPI,
+    postgres_url: str,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+    bucket: Any,
+    actor: str | None,
+) -> None:
+    await add_writer(db_session, WRITER)
+    data = png(20, 10)
+    others = _SITE_LIMIT - _MB - len(data) + 1
+    await _add(
+        db_session,
+        _row(size_bytes=_MB, user_id=actor),
+        *_filling(others, user_id=WRITER_B),
+    )
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        response = await _put(writer if actor else author, data)
+
+    _assert_problem(response, 409, "site_full")
+    # the fixed sentence and nothing else: no amount of anybody's
+    assert response.json() == {
+        "type": "about:blank",
+        "title": "Conflict",
+        "status": 409,
+        "detail": _SITE_FULL,
+        "statusCode": 409,
+        "message": _SITE_FULL,
+        "error": "Conflict",
+        "code": "site_full",
+    }
+    assert _keys(bucket) == []
+
+
+async def test_上传上限__全站刚好装得下且不计删除超过30天的(
+    author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    data = png(20, 10)
+    await _add(
+        db_session,
+        *_filling(_SITE_LIMIT - len(data), user_id=WRITER_B),
+        _row(size_bytes=_MB, deleted_at=_NOW - timedelta(days=31), user_id=WRITER_B),
+    )
+
+    response = await _put(author, data)
+
+    assert response.status_code == 201, response.text
+
+
+async def test_上传上限__全站差一张时两个账号并发只成一个(
+    app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    data = png(20, 10)
+    await _add(db_session, *_filling(_SITE_LIMIT - len(data), user_id=WRITER_B))
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        responses = await _queued(db_session, _put(writer, data), _put(author, data))
+
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    refused = next(r for r in responses if r.status_code == 409)
+    assert refused.json()["code"] == "site_full"
 
 
 def test_只有作者能上传和管理图片__接口契约声明二进制请求体(app: FastAPI) -> None:
@@ -541,12 +664,12 @@ async def test_图片按账号隔离__代存图片编号被别人占了仍计入
     first, second = png(20, 10), png(30, 40)
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
         assert (await _put(writer, first, package_media_id(first))).status_code == 201
-    # room for one more today, and the package needs two
-    await _add(db_session, *(_row() for _ in range(48)))
+    # the owner has room for one more today, and the package needs two
+    await _add(db_session, *(_row() for _ in range(49)))
     package = _package("![一]({{a}})\n![二]({{b}})\n", {"a": first, "b": second})
 
     outcome = await _store(app).store(package)
 
     assert [error["code"] for error in outcome.errors] == ["daily_limit"]
-    assert await _count(db_session) == 49
+    assert await _count(db_session) == 50
     assert len(_keys(bucket)) == 1

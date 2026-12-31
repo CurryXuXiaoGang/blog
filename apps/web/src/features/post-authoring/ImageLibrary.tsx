@@ -9,7 +9,7 @@ import { formatDate } from '@/lib/dates'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
-import { sizeText, usageHints } from './usage'
+import { limitText, sizeText, usageHints } from './usage'
 import { refusalProblem } from './reasons'
 import { useHeading } from './useHeading'
 import { useWriteText, type Translate } from './useWriteText'
@@ -192,7 +192,7 @@ function refusedText({ code, params }: AdminFailure & { kind: 'refused' }, t: Tr
 function totalText({ totalBytes, totalLimitBytes }: MediaUsage, t: Translate): string {
   const used = sizeText(totalBytes, t)
   const key = /^\d/.test(used) ? 'usageTotal' : 'usageTotalUnder'
-  return t(key, { used, limit: totalLimitBytes / 1024 ** 3 })
+  return t(key, { used, limit: limitText(totalLimitBytes) })
 }
 
 /** The uploaded images, read by the browser. Nothing of them is in the page as served. */

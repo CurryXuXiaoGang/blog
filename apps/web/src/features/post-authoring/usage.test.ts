@@ -26,6 +26,31 @@ describe('上传上限 / 达到八成时提示', () => {
   })
 })
 
+describe('上传上限 / 受邀作者的上限写成 MB', () => {
+  const invited = (totalBytes: number, todayCount: number) => ({
+    totalBytes,
+    totalLimitBytes: 200 * 1024 ** 2,
+    todayCount,
+    dailyLimit: 20,
+  })
+
+  it('两句八成提示', () => {
+    const full = invited(160 * 1024 ** 2, 16)
+    expect(usageHints(full, zh)).toEqual([
+      '今天已传 16 张，上限 20 张',
+      '图片已用 160 MB，上限 200 MB',
+    ])
+    expect(usageHints(full, en)).toEqual([
+      '16 of 20 uploads used today',
+      'Images use 160 MB of 200 MB',
+    ])
+  })
+
+  it('不到八成不提示', () => {
+    expect(usageHints(invited(160 * 1024 ** 2 - 1, 15), zh)).toEqual([])
+  })
+})
+
 describe('图片页 / 已用总量的写法', () => {
   it.each([
     [0, '0 MB'],

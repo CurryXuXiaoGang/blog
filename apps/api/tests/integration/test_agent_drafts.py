@@ -31,11 +31,12 @@ from app.content.inbox.package import Package, PackageImage, media_id, post_id, 
 from app.content.inbox.processor import process_inbox
 from app.content.inbox.service import DraftStore, Outcome
 from app.content.media.models import Media
-from app.content.media.service import TOTAL_LIMIT_BYTES, MediaService
+from app.content.media.service import MediaService
 from app.content.models import Post, PostStatus, PostWorkingCopy
 from app.core.db.session import create_inbox_session_factory
 from app.core.errors import ConflictError, TooManyRequestsError
 from app.core.images import clean_image
+from app.core.quota.limits import SITE_IMAGE_BYTES, limits_for
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import SITE, WRITER, admin_client, build_app
@@ -54,6 +55,7 @@ _DATA = png(20, 10)
 _BODY = "开头\n\n![示意图]({{home}})\n"
 # 23:00 in Shanghai on 1 January 2030
 _NOW = datetime(2030, 1, 1, 15, 0, tzinfo=UTC)
+TOTAL_LIMIT_BYTES = limits_for(is_owner=True).image_bytes
 
 
 @pytest.fixture
@@ -497,7 +499,9 @@ def _pictures(count: int) -> Package:
     return _package("".join(f"![图]({{{{{name}}}}})\n" for name in images), images)
 
 
-async def _stored_today(session: AsyncSession, count: int, size_bytes: int = 100) -> None:
+async def _stored_today(
+    session: AsyncSession, count: int, size_bytes: int = 100, *, user_id: str | None = None
+) -> None:
     """Image rows, as if uploaded today."""
     session.add_all(
         Media(
@@ -508,6 +512,7 @@ async def _stored_today(session: AsyncSession, count: int, size_bytes: int = 100
             size_bytes=size_bytes,
             created_at=_NOW,
             updated_at=_NOW,
+            user_id=user_id,
         )
         for _ in range(count)
     )
@@ -552,6 +557,24 @@ async def test_用量上限_总量不够(store: DraftStore, db_session: AsyncSes
     _assert_rejected(outcome, "images", "storage_full")
     assert "2 GB" in outcome.message
     assert await _counts(db_session) == (0, 1)
+    assert bucket.list_objects_v2(Bucket=BUCKET)["KeyCount"] == 0
+
+
+async def test_用量上限与半途失败__全站满了(
+    store: DraftStore, db_session: AsyncSession, bucket: Any
+) -> None:
+    package = _package()
+    size = len(clean_image(_DATA).data)
+    # another writer's, up to a byte short of room for the picture; each row fits the column
+    gib = 1024**3
+    await _stored_today(db_session, 4, gib, user_id=WRITER)
+    await _stored_today(db_session, 1, SITE_IMAGE_BYTES - 4 * gib - size + 1, user_id=WRITER)
+
+    outcome = await store.store(package)
+
+    _assert_rejected(outcome, "images", "site_full")
+    assert outcome.message == "全站图片空间已满，请联系站长"
+    assert await _counts(db_session) == (0, 5)
     assert bucket.list_objects_v2(Bucket=BUCKET)["KeyCount"] == 0
 
 
@@ -602,6 +625,7 @@ async def test_用量上限_删过的图片换编号后也计入额度(
     [
         (TooManyRequestsError("今天已传满 50 张，明天 00:00 后恢复", 3600), "daily_limit"),
         (ConflictError("图片已用 2.00 GB", extra={"code": "storage_full"}), "storage_full"),
+        (ConflictError("全站图片空间已满，请联系站长", extra={"code": "site_full"}), "site_full"),
     ],
 )
 async def test_用量上限_检查之后额度被别人用掉(
