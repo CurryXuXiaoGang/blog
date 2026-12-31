@@ -108,6 +108,15 @@
 
 无未批准的偏离。
 
+## 补记：设置生效（2026-12-31）
+
+- PR #24 已合并进 `main`（d7da199，14:38 CST）。
+- 主人在待办 100 里答「合并 PR 24，并设为必过」。设置由协调者执行，不是主人亲手执行；design.md 与 tasks.md 原写的是由主人执行。
+- `make-check` 已在 2026-12-31 14:38 左右设为必过。
+- 协调者的核对：把 ruleset 读回来和准备好的请求体比较，一致；`rules/branches/main` 的必过项为 `e2e`、`security`、`make-check`，其余规则没有变化。
+- 收尾时复查（14:43 CST，只读）：`gh api repos/CurryXuXiaoGang/blog/rules/branches/main` 的必过检查输出 `e2e`、`security`、`make-check`。
+- 上文各处「尚未强制」「待主人修改设置」是当时的状态，现已生效。`deploy/README.md` 已随之更新。
+
 ## Human Acceptance
 
 未进行。本 change 无用户可见行为；合并与仓库设置由主人决定和执行，Agent 不代填。

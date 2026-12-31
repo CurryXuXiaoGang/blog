@@ -13,6 +13,8 @@
 
 **Non-Goals:** 不改仓库设置（由主人执行，见 Migration Plan）。
 
+实际执行（2026-12-31 补记）：主人同意合并并设为必过后，由协调者执行了设置。下文「主人执行」「需主人」是规划时的说法。
+
 ## Decisions
 
 **D1 改 `ci.yml` 的作业 id 为 `make-check`，不加 `name:`** —— 备选：改 sdd-check 的作业名；两个都改 —— 一次消除与 sdd-check、deploy 两处的重名，且名字说明内容；sdd-check、deploy 不动 —— Agent 自定（任务书给出同一建议）—— arch.md §8。
