@@ -59,6 +59,7 @@
 - **D15 博客首页仍不按语言筛选；公开列表接口能筛** —— `GET /api/v1/posts` 加可选参数 `language`（zh、en），按已发布版本的列筛，可与 `tag`、`month` 一起用；别的值或给两次返回 400（写法同 `month`）；不带时与原来一样；ETag 与跨域来源不变。给 curryxu.com 主页按界面语言列文章准备；博客自己的页面不传它 —— 协调者 2026-12-31 定（不是 owner 批准）；首页不筛为 Agent 自定。
 - **D16 涉及 4 个 capability，超过 sdd-standard §2 的 3 个** —— 备选：代存带语言另开 change —— `site-search` 只改一句（主规格写死了 zh-CN，不改就自相矛盾）；代存带语言是任务要求，拆开要多走一轮门禁 —— 协调者 2026-12-31 定 —— 偏离基线：docs/sdd/sdd-standard.md §2。
 - **D17（本 change 不做）标签「只改标签后下一次就按新标签排」的测试缺口已在 add-post-tags 里补**，随 PR 20 合并；本分支不改那条标签测试。语言的同类测试照旧写：经 `repositories.update_post(touch_updated_at=False)` 只改语言，先看到它失败 —— 协调者要求。
+- **D18 写作请求里显式的 `"language": null` 按「没带」处理**（200，保留原值；新建记 zh）—— 备选：返回 400 —— 与 `tags` 现在的行为一致，不丢数据 —— Agent 自定。
 
 代存涉及的文件：`inbox/package.py`、`inbox/service.py`、`serverReasons.json`（提示句同步）、`docs/agent-drafts.md`。用法页在「清单只有这五项，可另加 `replace`」处改为可另加 `replace` 与 `language`（`"zh"` 或 `"en"`，不写是中文；英文文章请写 `"en"`）。
 
