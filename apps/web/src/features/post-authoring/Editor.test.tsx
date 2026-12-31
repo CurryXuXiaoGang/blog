@@ -703,7 +703,7 @@ describe('未保存内容的本机备份', () => {
     expect(field('标题')).not.toHaveAttribute('readonly')
     expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
     await pass(1000)
-    expect(readBackup(ID)).toEqual(backup({ tags: [] }))
+    expect(readBackup(ID)).toEqual(backup({ tags: [], language: 'zh' }))
     await pass(2000)
 
     expect(api.save.mock.calls).toEqual([
@@ -1026,6 +1026,7 @@ describe('两处修改的冲突处理', () => {
       'baseVersion',
       'bodyMarkdown',
       'changedAt',
+      'language',
       'slug',
       'summary',
       'tags',
@@ -1144,7 +1145,7 @@ describe('两处修改的冲突处理', () => {
 
     const kept = readBackup(ID)!
     expect(kept).toMatchObject({ title: '甲乙', baseVersion: 1 })
-    expect(keptKeys()).toHaveLength(7)
+    expect(keptKeys()).toHaveLength(8)
   })
 })
 
@@ -1421,7 +1422,7 @@ describe('正在编辑的草稿已被删除', () => {
     expect(screen.queryByText('文章不存在')).toBeNull()
     expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
     expect(api.create).not.toHaveBeenCalled()
-    expect(readBackup(ID)).toEqual(backup({ tags: [] }))
+    expect(readBackup(ID)).toEqual(backup({ tags: [], language: 'zh' }))
 
     click('另存为新草稿')
     await pass(0)
@@ -2313,4 +2314,48 @@ describe('编辑页里的标签', () => {
     // The hint by the input is no live region: the alert by the buttons reads the reason out.
     expect(screen.getByRole('alert')).toHaveTextContent('标签：最多 30 个字符')
   })
+})
+
+describe('未保存内容的本机备份：文章语言', () => {
+  const same = ({ title, summary, slug, bodyMarkdown, tags }: AdminPost) => ({
+    ...{ title, summary, slug, bodyMarkdown, tags: tags! },
+    ...{ baseVersion: 1, changedAt: '2026-12-27T13:00:00.000Z' },
+  })
+  const offered = () => screen.queryByRole('button', { name: '恢复' }) !== null
+  const restore = () => fireEvent.click(screen.getByRole('button', { name: '恢复' }))
+
+  it('旧的本机备份 / 没有语言而其余与英文文章相同：静默丢弃', async () => {
+    const server = post({ language: 'en' })
+    writeBackup(ID, same(server))
+    api.get.mockResolvedValue(found(server))
+    await open(ID)
+
+    expect(offered()).toBe(false)
+    expect(readBackup(ID)).toBeNull()
+  })
+
+  it('恢复文章语言 / 只差语言的备份：让作者选，恢复后带英文保存', async () => {
+    writeBackup(ID, { ...same(post()), language: 'en' })
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    restore()
+    await pass(3000)
+
+    expect(api.save.mock.calls[0]![2]).toMatchObject({ language: 'en' })
+    expect(readBackup(ID)).toBeNull()
+  })
+
+  it.each(['zh', 'en'] as const)(
+    '回应里没有语言 / 备份带着 %s：不当成一样丢掉',
+    async (language) => {
+      writeBackup(ID, { ...same(post()), language })
+      const unreported = post()
+      delete unreported.language
+      api.get.mockResolvedValue(found(unreported))
+      await open(ID)
+
+      expect(offered()).toBe(true)
+      expect(readBackup(ID)?.language).toBe(language)
+    },
+  )
 })

@@ -154,3 +154,23 @@ describe('写作页面的英文界面', () => {
     ).toBeInTheDocument()
   })
 })
+
+describe('上线期间新旧版本混用仍能写作', () => {
+  it.each([
+    ['zh', '文章语言：'],
+    ['en', 'Post language: '],
+  ] as const)('新页面配旧后端 / 拒收语言时说出是哪一项（%s）', (lang, name) => {
+    const errors = [{ field: 'language', code: 'invalid', message: '不认识' }]
+    renderIn(
+      lang,
+      <SaveFailure
+        failure={{ kind: 'validation', errors }}
+        button="x"
+        authUrl="https://curryxu.com"
+        onRetry={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('listitem').textContent).toMatch(new RegExp(`^${name}`))
+  })
+})

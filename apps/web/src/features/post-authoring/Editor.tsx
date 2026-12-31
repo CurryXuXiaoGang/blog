@@ -35,6 +35,7 @@ import {
   BLANK,
   createSaveController,
   fillFrom,
+  isBlank,
   isDeleted,
   OPTIONAL,
   same,
@@ -403,7 +404,7 @@ function EditForm(props: FormProps) {
   const slug = fields.slug.trim()
   const moving = published && slug && post.publicSlug && slug !== post.publicSlug
 
-  const blank = same(fields, BLANK)
+  const blank = isBlank(fields)
 
   function saveAsNew() {
     setRefusedBlank(blank)
@@ -428,7 +429,7 @@ function EditForm(props: FormProps) {
     giveBack()
   }
 
-  type TextField = Exclude<keyof PostFields, 'tags'>
+  type TextField = Exclude<keyof PostFields, 'tags' | 'language'>
   const errorOf = (name: keyof PostFields) => {
     const error = errors.find(({ field }) => field === name)
     if (!error) return undefined

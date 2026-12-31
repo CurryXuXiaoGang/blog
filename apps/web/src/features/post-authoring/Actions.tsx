@@ -8,8 +8,7 @@ import Dock from './Dock'
 import type { WriteKey } from './messages'
 import {
   actionErrors,
-  BLANK,
-  same,
+  isBlank,
   type ActionFailure,
   type ActionKind,
   type SaveController,
@@ -90,7 +89,7 @@ export default function Actions(props: Props) {
     discard: 'discardFailed',
     remove: 'deleteFailed',
   }
-  const blank = !post && same(fields, BLANK)
+  const blank = !post && isBlank(fields)
   const unchanged = status !== 'draft' && !post?.hasUnpublishedChanges && !dirty
 
   const confirming = open && question?.kind !== 'remove'

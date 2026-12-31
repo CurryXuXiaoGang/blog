@@ -1,11 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AdminApi, AdminFailure, AdminPost, PostFields } from '@/lib/admin-api'
+import type {
+  AdminApi,
+  AdminFailure,
+  AdminPost,
+  PostFields,
+  PostInputFields,
+} from '@/lib/admin-api'
 import { keepBackup, listBackups, type Backup } from './backup'
 import { actionErrors, createSaveController, type SaveController } from './saveController'
 
 const ID = '00000000-0000-4000-8000-000000000001'
 const NEXT_ID = '00000000-0000-4000-8000-000000000002'
-const BLANK: PostFields = { title: '', summary: '', slug: '', bodyMarkdown: '', tags: [] }
+// Says nothing about the language, which has tests of its own (文章语言).
+const BLANK = {
+  title: '',
+  summary: '',
+  slug: '',
+  bodyMarkdown: '',
+  tags: [],
+} as unknown as PostFields
 
 const create = vi.fn<AdminApi['create']>()
 const save = vi.fn<AdminApi['save']>()
@@ -81,10 +94,10 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.resetAllMocks()
   newId.mockReturnValue(NEXT_ID)
-  create.mockImplementation(async (_, fields) => created({ tags: [], ...fields }))
+  create.mockImplementation(async (_, fields) => created({ ...BLANK, ...fields }))
   save.mockImplementation(async (_, version, fields) => ({
     ok: true,
-    data: post(version + 1, { tags: [], ...fields }),
+    data: post(version + 1, { ...BLANK, ...fields }),
   }))
 })
 
@@ -1550,7 +1563,7 @@ describe('发布、下线与放弃', () => {
 
       expect(save).toHaveBeenCalledTimes(1)
       expect(discard.mock.calls).toEqual([[ID, 4]])
-      expect(controller.state.fields).toEqual(written('线上'))
+      expect(controller.state.fields).toEqual({ ...written('线上'), language: 'zh' })
     })
 
     it('放弃修改_没有可放弃的修改：版本号不变，照常用响应替换', async () => {
@@ -1901,7 +1914,10 @@ describe('发布、下线与放弃', () => {
       expect((await controller.act(kind, controller.state)).ok).toBe(true)
 
       expect(calls[kind]).toHaveBeenCalledTimes(1)
-      expect(controller.state.fields).toEqual(written(CASES[kind].wanted.bodyMarkdown))
+      expect(controller.state.fields).toEqual({
+        ...written(CASES[kind].wanted.bodyMarkdown),
+        language: 'zh',
+      })
     })
 
     it('发布_没确认成功后再点又读不到：仍是没确认成功，不发布', async () => {
@@ -2098,7 +2114,7 @@ describe('发布、下线与放弃', () => {
           get.mockResolvedValue(answer(CASES.discard.wanted))
           window.dispatchEvent(new Event('online'))
           await pass(0)
-          expect(controller.state.fields).toEqual(written('线上'))
+          expect(controller.state.fields).toEqual({ ...written('线上'), language: 'zh' })
 
           expect((await controller.act(kind, seen)).ok).toBe(false)
           await expectKept(kind, '内容')
@@ -3321,5 +3337,608 @@ describe('新旧接口混着的一次编辑', () => {
     expect(controller.state.conflict).toBeUndefined()
     expect(server.held()).toMatchObject({ bodyMarkdown: '改', tags: ['新'] })
     expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+})
+
+describe('文章语言', () => {
+  type Written = Pick<PostFields, 'language'> & { body?: string }
+  const lost = failed({ kind: 'network' })
+  const fieldsOf = ({ body = '文', language }: Written): PostFields => ({
+    ...written(body),
+    language,
+  })
+  const en = (body?: string) => fieldsOf({ language: 'en', ...(body !== undefined && { body }) })
+  const zh = (body?: string) => fieldsOf({ language: 'zh', ...(body !== undefined && { body }) })
+  const stored = (version: number, fields: PostFields, over: Partial<AdminPost> = {}) =>
+    post(version, fields, { language: fields.language, ...over })
+
+  /**
+   * One post behind two APIs, switched at will: the old one, from before languages, reports none
+   * and refuses a request that holds one. `null` is a post not created yet.
+   */
+  function rollout(from: AdminPost | null, opened: 'old' | 'new' = 'new') {
+    let held = from
+    let api = opened
+    let losing = false
+    const stripped = (whole: AdminPost) => {
+      const answer = { ...whole }
+      if (api === 'old') delete answer.language
+      return answer
+    }
+    const refused = (fields: object) => api === 'old' && 'language' in fields
+    const refusal = () =>
+      failed({
+        kind: 'validation',
+        errors: [{ field: 'language', code: 'invalid', message: '不认识' }],
+      })
+    const reply = <T>(result: T) => {
+      if (!losing) return result
+      losing = false
+      return lost
+    }
+    start(from && stripped(from))
+    get.mockImplementation(async () =>
+      held ? { ok: true, data: stripped(held) } : failed({ kind: 'not_found' }),
+    )
+    create.mockImplementation(async (id, fields) => {
+      if (refused(fields)) return refusal()
+      const existing = held !== null
+      held ??= stored(1, { ...zh(''), ...fields }, { id })
+      return reply({ ok: true, data: { ...stripped(held), existing } } as const)
+    })
+    save.mockImplementation(async (_, version, fields) => {
+      if (refused(fields)) return refusal()
+      const differs = Object.entries(fields).some(
+        ([name, value]) => JSON.stringify(held![name as keyof AdminPost]) !== JSON.stringify(value),
+      )
+      if (differs) {
+        if (version !== held!.version) return conflict(held!.version)
+        held = { ...held!, ...fields, version: version + 1 }
+      }
+      return reply({ ok: true, data: stripped(held!) } as const)
+    })
+    const act =
+      (over: () => Partial<AdminPost>): AdminApi['publish'] =>
+      async (_, version) => {
+        if (version !== held!.version) return conflict(held!.version)
+        held = { ...held!, ...over(), hasUnpublishedChanges: false, version: version + 1 }
+        return reply({ ok: true, data: stripped(held) } as const)
+      }
+    publish.mockImplementation(act(() => ({ status: 'published' })))
+    discard.mockImplementation(act(() => zh('线上')))
+    return {
+      use(next: 'old' | 'new') {
+        api = next
+      },
+      loseNext() {
+        losing = true
+      },
+      elsewhere(fields: PostFields) {
+        held = { ...held!, ...fields, version: held!.version + 1 }
+      },
+      /** The post is deleted elsewhere. */
+      drop() {
+        held = null
+      },
+      held: () => held!,
+    }
+  }
+
+  const sent = () => save.mock.calls.map(([, , fields]) => fields)
+  const languagesSent = () =>
+    [...create.mock.calls.map(([, fields]) => fields), ...sent()].map(({ language }) => language)
+
+  async function type(fields: PostFields) {
+    controller.edit(fields)
+    await pass(3000)
+  }
+
+  /** What the author picks, which counts even where the inputs held just that. */
+  const choose = (language: 'zh' | 'en') =>
+    controller.edit({ ...controller.state.fields, language }, 'language')
+
+  function kept() {
+    localStorage.clear()
+    const keeper = keepBackup({ id: ID, read: () => controller.state, onAvailable: vi.fn() })
+    keeper.changed()
+    window.dispatchEvent(new Event('pagehide'))
+    keeper.close()
+    return listBackups()[0]!.data
+  }
+
+  /** The page is closed and the post opened again, and the backup restored. */
+  async function reopenAndRestore(server: AdminPost, data: Backup, api: 'old' | 'new' = 'new') {
+    controller.dispose()
+    save.mockClear()
+    const reopened = rollout(server, api)
+    controller.restore(data)
+    await pass(3000)
+    return reopened
+  }
+
+  it('语言参与自动保存与冲突处理 / 只改语言即未保存，保存请求带上语言', async () => {
+    const server = rollout(stored(3, zh()))
+    controller.edit(en())
+    expect(controller.state).toMatchObject({ phase: 'unsaved', dirty: true })
+    await pass(3000)
+
+    expect(save.mock.calls).toEqual([[ID, 3, { ...wrote('文'), tags: undefined, language: 'en' }]])
+    expect(server.held()).toMatchObject({ language: 'en', version: 4 })
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false, baseVersion: 4 })
+  })
+
+  it.each([
+    ['中文', zh],
+    ['英文', en],
+  ])('语言参与自动保存与冲突处理 / 没改语言的保存不带语言（%s）', async (_, fields) => {
+    const server = rollout(stored(1, fields()))
+    await type(fields('改过'))
+
+    expect(Object.keys(sent()[0]!)).not.toContain('language')
+    expect(server.held()).toMatchObject({ ...fields('改过'), version: 2 })
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('语言参与自动保存与冲突处理 / 改了又改回：不保存', async () => {
+    rollout(stored(1, en()))
+    controller.edit(zh())
+    await type(en())
+    await pass(60_000)
+
+    expect(controller.state.dirty).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('语言参与自动保存与冲突处理 / 保存途中改语言：随后再存', async () => {
+    const server = rollout(stored(1, zh()))
+    const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+    save.mockReturnValueOnce(first.promise)
+    await type(zh('改过'))
+    server.elsewhere(zh('改过'))
+    controller.edit(en('改过'))
+    first.answer({ ok: true, data: server.held() })
+    await pass(3000)
+
+    expect(languagesSent()).toEqual([undefined, 'en'])
+    expect(server.held()).toMatchObject(en('改过'))
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('语言参与自动保存与冲突处理 / 带语言的保存没收到回音后改回：仍带上语言', async () => {
+    const server = rollout(stored(1, zh()))
+    server.loseNext()
+    await type(en())
+    expect(server.held().language).toBe('en')
+    await type(zh())
+
+    expect(server.held().language).toBe('zh')
+    expect(languagesSent()).toEqual(['en', 'zh'])
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    expect(controller.state.conflict).toBeUndefined()
+  })
+
+  it('语言参与自动保存与冲突处理 / 不带语言的保存没收到回音：之后仍不带', async () => {
+    rollout(stored(1, en()))
+    save.mockResolvedValueOnce(lost)
+    await type(en('一'))
+    await type(en('二'))
+
+    expect(languagesSent()).toEqual([undefined, undefined])
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('语言参与自动保存与冲突处理 / 不合法的值的原因，改了语言就不再算数', async () => {
+    rollout(stored(1, zh(), { status: 'published' }))
+    const errors = [{ field: 'language', code: 'invalid', message: '不认识' }]
+    publish.mockResolvedValue(failed({ kind: 'validation', errors }))
+    await controller.act('publish', controller.state)
+    expect(actionErrors(controller.state)).toEqual(errors)
+    controller.edit(en())
+
+    expect(actionErrors(controller.state)).toEqual([])
+  })
+
+  describe('两处改语言', () => {
+    /** Both pages read version 3; the other one saved English, this one a new text. */
+    async function bothChanged() {
+      const server = rollout(stored(3, zh()))
+      server.elsewhere(en())
+      await type(zh('乙'))
+      expect(controller.state.conflict?.theirs).toMatchObject({ language: 'en', version: 4 })
+      expect(controller.state.fields).toEqual(zh('乙'))
+      return server
+    }
+
+    it('两处改语言 / 选本机内容：连语言一起盖上去', async () => {
+      const server = await bothChanged()
+      await controller.resolveMine()
+
+      expect(server.held()).toMatchObject(zh('乙'))
+      expect(sent().at(-1)?.language).toBe('zh')
+    })
+
+    it('两处改语言 / 改用别处的：语言跟着换，之后的保存不带', async () => {
+      const server = await bothChanged()
+      controller.resolveTheirs()
+      expect(controller.state.fields).toEqual(en())
+      await type(en('再写'))
+
+      expect(sent().at(-1)?.language).toBeUndefined()
+      expect(server.held()).toMatchObject(en('再写'))
+    })
+
+    it('两处改语言 / 不带语言的保存回应出别处的语言：按冲突处理，不静默盖掉', async () => {
+      const server = rollout(stored(1, zh()))
+      server.elsewhere(en('新'))
+      await type(zh('新'))
+
+      expect(controller.state.conflict?.theirs.language).toBe('en')
+      expect(controller.state.dirty).toBe(true)
+      expect(server.held().language).toBe('en')
+    })
+  })
+
+  describe('选择文章语言', () => {
+    it.each([
+      ['中文', zh, undefined],
+      ['英文', en, 'en'],
+    ] as const)('选择文章语言 / 新建时选%s', async (_, fields, language) => {
+      const server = rollout(null)
+      await type(fields())
+
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(languagesSent()).toEqual([language])
+      expect('language' in create.mock.calls[0]![1]).toBe(language !== undefined)
+      expect(server.held().language).toBe(language ?? 'zh')
+      expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    })
+
+    it('空白新文章只改语言 / 不创建草稿，也不算未保存；写了字才带着语言建', async () => {
+      rollout(null)
+      await type(en(''))
+      await pass(60_000)
+      await controller.flush()
+
+      expect(create).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({ dirty: false, fields: en('') })
+
+      await type(en('文'))
+      expect(create.mock.calls.map(([, { language }]) => language)).toEqual(['en'])
+      expect(controller.state.phase).toBe('saved')
+    })
+
+    it('空白新文章只改语言 / 没建成后清空，只剩语言：不创建草稿', async () => {
+      rollout(null)
+      create.mockResolvedValueOnce(lost)
+      await type(en())
+      await type(en(''))
+
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(controller.state.dirty).toBe(false)
+    })
+
+    it('选择文章语言 / 带英文的新建没回音、其实建成了，又改回中文：存成中文', async () => {
+      const server = rollout(null)
+      server.loseNext()
+      await type(en())
+      await type(zh())
+
+      expect(server.held().language).toBe('zh')
+      expect(controller.state.conflict).toBeUndefined()
+      expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    })
+
+    it('选择文章语言 / 编号上已有别处建的英文草稿：进冲突，不盖掉', async () => {
+      rollout(null)
+      create.mockResolvedValueOnce({
+        ok: true,
+        data: { ...stored(1, en()), existing: true },
+      })
+      await type(zh())
+
+      expect(controller.state.conflict?.theirs.language).toBe('en')
+      expect(save).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('放弃与删除', () => {
+    it('放弃修改 / 语言回到已发布的值', async () => {
+      const over = { status: 'published', hasUnpublishedChanges: true } as const
+      rollout(stored(2, en('改过'), over))
+      const result = await controller.act('discard', controller.state)
+
+      expect(result.ok).toBe(true)
+      expect(controller.state.fields).toEqual(zh('线上'))
+      expect(controller.state.dirty).toBe(false)
+    })
+
+    it('放弃修改 / 途中改了语言：留着并保存', async () => {
+      const server = rollout(stored(2, zh('线上'), { status: 'published' }))
+      const discarding = controller.act('discard', controller.state)
+      controller.edit(en('线上'))
+      await discarding
+      await pass(3000)
+
+      expect(server.held().language).toBe('en')
+      expect(controller.state.fields.language).toBe('en')
+    })
+
+    it('正在编辑的草稿已被删除 / 另存带上英文', async () => {
+      const server = rollout(stored(1, en()))
+      server.drop()
+      save.mockResolvedValueOnce(failed({ kind: 'deleted' }))
+      await type(en('改'))
+      expect(controller.state.gone).toBe(true)
+      await controller.saveAsNew()
+
+      expect(create.mock.calls.map(([id, { language }]) => [id, language])).toEqual([
+        [NEXT_ID, 'en'],
+      ])
+      expect(controller.state).toMatchObject({ phase: 'saved', gone: false, dirty: false })
+    })
+
+    it('正在编辑的草稿已被删除 / 只剩语言时不另存', async () => {
+      rollout(stored(1, zh()))
+      save.mockResolvedValueOnce(failed({ kind: 'deleted' }))
+      await type(en(''))
+
+      expect(await controller.saveAsNew()).toBe(false)
+      expect(create).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('上线期间新旧版本混用仍能写作', () => {
+    it('回应里没有语言 / 语言未知，改标题的保存不带；新后端的值随后被采用', async () => {
+      const server = rollout(stored(1, en()), 'old')
+      expect(controller.state).toMatchObject({ languageUnknown: true, languageUnchecked: false })
+      await type({ ...controller.state.fields, title: '新标题' })
+
+      expect(Object.keys(sent()[0]!)).not.toContain('language')
+      expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+      expect(controller.state.languageUnknown).toBe(true)
+      expect(server.held()).toMatchObject({ title: '新标题', language: 'en' })
+
+      server.use('new')
+      await type({ ...controller.state.fields, title: '再改' })
+      expect(Object.keys(sent()[1]!)).not.toContain('language')
+      expect(controller.state).toMatchObject({ languageUnknown: false, dirty: false })
+      expect(controller.state.fields.language).toBe('en')
+      expect(controller.state.conflict).toBeUndefined()
+      expect(server.held()).toMatchObject({ title: '再改', language: 'en' })
+    })
+
+    it('回应里没有语言 / 本页见过语言：沿用，不当成中文', async () => {
+      const server = rollout(stored(1, en()))
+      server.use('old')
+      await type(en('改'))
+      expect(controller.state).toMatchObject({ dirty: false, languageUnknown: false })
+      expect(controller.state.fields.language).toBe('en')
+      expect(controller.state.post?.language).toBe('en')
+      server.use('new')
+      await type(zh('改'))
+
+      expect(languagesSent()).toEqual([undefined, 'zh'])
+      expect(server.held().language).toBe('zh')
+    })
+
+    it('回应里没有语言 / 从旧后端打开后直接发布：英文不变，不说别处改过', async () => {
+      const server = rollout(stored(1, en()), 'old')
+      server.use('new')
+      controller.edit({ ...controller.state.fields, bodyMarkdown: '改' })
+      const result = await controller.act('publish', controller.state)
+
+      expect(result.ok).toBe(true)
+      expect(server.held()).toMatchObject(en('改'))
+      expect(controller.state).toMatchObject({ refreshed: false, dirty: false })
+      expect(controller.state.fields.language).toBe('en')
+    })
+
+    it('回应里没有语言 / 别处改了语言而旧后端回应冲突，选本机内容：不盖掉没见过的', async () => {
+      const server = rollout(stored(1, zh()))
+      server.elsewhere(en('别处'))
+      server.use('old')
+      await type(zh('改'))
+      expect(controller.state.conflict).toBeDefined()
+      server.use('new')
+      await controller.resolveMine()
+
+      expect(server.held()).toMatchObject(en('改'))
+      expect(controller.state.fields.language).toBe('en')
+      expect(controller.state.dirty).toBe(false)
+    })
+
+    it('回应里没有语言 / 动过语言，服务器是另一个非默认值：先读一次，进冲突', async () => {
+      const server = rollout(stored(1, en()), 'old')
+      choose('zh')
+      expect(controller.state).toMatchObject({
+        dirty: true,
+        languageUnknown: false,
+        languageUnchecked: true,
+      })
+      server.use('new')
+      await pass(3000)
+
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state.conflict?.theirs.language).toBe('en')
+      expect(controller.state.fields.language).toBe('zh')
+      await controller.resolveMine()
+      expect(server.held().language).toBe('zh')
+    })
+
+    it('回应里没有语言 / 选了英文又选回中文，服务器是英文：仍算选过，进冲突', async () => {
+      const server = rollout(stored(1, en()), 'old')
+      controller.edit({ ...controller.state.fields, language: 'en' })
+      controller.edit({ ...controller.state.fields, language: 'zh' })
+      expect(controller.state).toMatchObject({ dirty: true, languageUnchecked: true })
+      server.use('new')
+      await pass(3000)
+
+      expect(controller.state.conflict?.theirs.language).toBe('en')
+      expect(server.held().language).toBe('en')
+    })
+
+    it.each([
+      ['选中文、服务器也是中文：不用存', 'zh', zh, []],
+      ['选英文、服务器是中文：存上英文', 'en', zh, ['en']],
+      ['选英文、服务器也是英文：不用存', 'en', en, []],
+    ] as const)('回应里没有语言 / %s', async (_, language, server, expected) => {
+      const { use, held } = rollout(stored(1, server()), 'old')
+      choose(language)
+      use('new')
+      await pass(3000)
+
+      expect(languagesSent()).toEqual(expected)
+      expect(held().language).toBe(language)
+      expect(controller.state).toMatchObject({ dirty: false, languageUnchecked: false })
+      expect(controller.state.conflict).toBeUndefined()
+      expect(controller.state.fields.language).toBe(language)
+    })
+
+    it.each(['zh', 'en'] as const)(
+      '回应里没有语言 / 选了 %s 而回读仍是旧后端：不发，选择还在，之后能重试',
+      async (language) => {
+        const server = rollout(stored(1, zh()), 'old')
+        choose(language)
+        await pass(3000)
+
+        expect(save).not.toHaveBeenCalled()
+        expect(controller.state).toMatchObject({
+          phase: 'failed',
+          dirty: true,
+          failure: { kind: 'server', status: 503 },
+        })
+        expect(kept()).toMatchObject({ language, baseVersion: 0 })
+        server.use('new')
+        await controller.flush()
+        expect(server.held().language).toBe(language)
+        expect(controller.state).toMatchObject({ dirty: false })
+      },
+    )
+
+    it('回应里没有语言 / 保存途中选了中文，回应带出英文：进冲突', async () => {
+      const server = rollout(stored(1, en()), 'old')
+      const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+      save.mockReturnValueOnce(first.promise)
+      await type({ ...controller.state.fields, bodyMarkdown: '改' })
+      choose('zh')
+      server.elsewhere(en('改'))
+      first.answer({ ok: true, data: server.held() })
+      await pass(3000)
+
+      expect(controller.state.conflict?.theirs.language).toBe('en')
+      expect(controller.state.fields.language).toBe('zh')
+      expect(server.held().language).toBe('en')
+    })
+
+    it('回应里没有语言 / 保存途中选了中文就点发布：先弄清语言，不照英文发出去', async () => {
+      const server = rollout(stored(1, en()), 'old')
+      const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+      save.mockReturnValueOnce(first.promise)
+      await type({ ...controller.state.fields, bodyMarkdown: '改' })
+      const unsaid = stored(2, en('改'))
+      delete unsaid.language
+      server.elsewhere(en('改'))
+      choose('zh')
+      const publishing = controller.act('publish', controller.state)
+      server.use('new')
+      first.answer({ ok: true, data: unsaid })
+      await publishing
+
+      expect(publish).not.toHaveBeenCalled()
+      expect(controller.state.conflict?.theirs.language).toBe('en')
+    })
+
+    it('新页面配旧后端 / 没动语言的新建与保存照常成功', async () => {
+      const server = rollout(null, 'old')
+      await type(zh())
+      await type(zh('改'))
+
+      expect(languagesSent()).toEqual([undefined, undefined])
+      expect(server.held().bodyMarkdown).toBe('改')
+      expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    })
+
+    it.each([
+      ['新建', null],
+      ['改语言', stored(1, zh())],
+    ])('新页面配旧后端 / %s带英文得 400：内容在页面与备份里，之后能存上', async (_, from) => {
+      const server = rollout(from)
+      server.use('old')
+      await type(en('新写的'))
+
+      expect(controller.state).toMatchObject({
+        phase: 'failed',
+        dirty: true,
+        fields: en('新写的'),
+        failure: { kind: 'validation' },
+      })
+      expect(kept()).toMatchObject(en('新写的'))
+      server.use('new')
+      expect(await controller.flush()).toBe(true)
+      expect(server.held()).toMatchObject(en('新写的'))
+      expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    })
+
+    it('新页面配旧后端 / 得 400 后接着写，自动保存会再试', async () => {
+      const server = rollout(stored(1, zh()))
+      server.use('old')
+      await type(en())
+      server.use('new')
+      await type(en('接着写'))
+
+      expect(server.held()).toMatchObject(en('接着写'))
+    })
+  })
+
+  describe('未保存内容的本机备份', () => {
+    it('恢复文章语言 / 改选英文后关掉，恢复后仍是英文并存上', async () => {
+      const server = stored(1, zh())
+      rollout(server)
+      save.mockResolvedValue(lost)
+      await type(en())
+      const reopened = await reopenAndRestore(server, kept())
+
+      expect(controller.state.fields.language).toBe('en')
+      expect(reopened.held().language).toBe('en')
+      expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    })
+
+    it('旧的本机备份 / 没有语言：沿用当前的英文，保存不带语言', async () => {
+      const old: PostInputFields = en('没存的')
+      delete old.language
+      const changedAt = '2026-12-20T00:00:00Z'
+      rollout(null)
+      const server = await reopenAndRestore(stored(1, en()), { ...old, baseVersion: 1, changedAt })
+
+      expect(controller.state.fields).toEqual(en('没存的'))
+      expect(languagesSent()).toEqual([undefined])
+      expect(server.held()).toMatchObject(en('没存的'))
+    })
+
+    it('恢复文章语言 / 没见过语言时选了中文，服务器是英文：恢复后进冲突', async () => {
+      const server = stored(1, en())
+      rollout(server, 'old')
+      choose('zh')
+      const data = kept()
+      expect(data).toMatchObject({ language: 'zh', baseVersion: 0 })
+      await reopenAndRestore(server, data)
+
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state.conflict?.theirs.language).toBe('en')
+      expect(controller.state.fields.language).toBe('zh')
+    })
+
+    it('恢复文章语言 / 恢复时仍是旧后端：选过的中文不丢，新后端生效后再比', async () => {
+      const server = stored(1, en())
+      rollout(server, 'old')
+      choose('zh')
+      const reopened = await reopenAndRestore(server, kept(), 'old')
+
+      expect(controller.state).toMatchObject({ dirty: true, languageUnchecked: true })
+      reopened.use('new')
+      await controller.flush()
+      expect(controller.state.conflict?.theirs.language).toBe('en')
+      expect(reopened.held().language).toBe('en')
+    })
   })
 })

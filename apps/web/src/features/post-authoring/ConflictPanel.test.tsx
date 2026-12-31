@@ -10,6 +10,7 @@ const mine = {
   slug: 'my-post',
   bodyMarkdown: '乙\n\n第二段',
   tags: [] as string[],
+  language: 'zh' as const,
 }
 
 const theirs: AdminPost = {

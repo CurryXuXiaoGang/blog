@@ -17,13 +17,20 @@ import type { Backup } from './backup'
 const IDLE_MS = 3000
 const LONGEST_WAIT_MS = 30_000
 
-export const BLANK: PostFields = { title: '', summary: '', slug: '', bodyMarkdown: '', tags: [] }
+export const BLANK: PostFields = {
+  title: '',
+  summary: '',
+  slug: '',
+  bodyMarkdown: '',
+  tags: [],
+  language: 'zh',
+}
 
 /**
  * Fields that came later: an API from before one neither takes nor reports it. Blank is what the
  * server gives them when a new post says nothing.
  */
-export const OPTIONAL = ['tags'] as const
+export const OPTIONAL = ['tags', 'language'] as const
 type OptionalField = (typeof OPTIONAL)[number]
 
 export type SaveState = {
@@ -57,12 +64,15 @@ export type SaveState = {
   tagsUnknown?: boolean
   /** Tags were set here over unconfirmed ones: they must be compared before they are saved. */
   tagsUnchecked?: boolean
+  /** The same two for the language: while unknown, `fields.language` is only a stand-in. */
+  languageUnknown?: boolean
+  languageUnchecked?: boolean
 }
 
 export type ActionKind = 'publish' | 'unpublish' | 'discard'
 
 /** What the author saw when the confirmation opened; an action is agreed to for that only. */
-export type Agreed = Pick<SaveState, 'post' | 'fields' | 'tagsUnknown'>
+export type Agreed = Pick<SaveState, 'post' | 'fields' | 'tagsUnknown' | 'languageUnknown'>
 
 export type ActionFailure = {
   kind: ActionKind | 'remove'
@@ -96,7 +106,11 @@ type Options = {
 
 export type SaveController = {
   readonly state: SaveState
-  edit(fields: PostFields): void
+  /**
+   * `picked` says that the author chose the language. While the server's is not known that counts
+   * even if the inputs held the same as a stand-in.
+   */
+  edit(fields: PostFields, picked?: 'language'): void
   /** While an input method is composing, nothing is saved. */
   setComposing(on: boolean): void
   /** Puts back content kept on this device, to be saved over the version it grew from. */
@@ -140,13 +154,11 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
 /** The content of a post, or of an answer or a backup from before the optional fields. */
 type Content = PostInputFields
 
-export const pick = ({ title, summary, slug, bodyMarkdown, tags = [] }: Content): PostFields => ({
-  title,
-  summary,
-  slug,
-  bodyMarkdown,
-  tags,
-})
+export const pick = (content: Content): PostFields => {
+  const { title, summary, slug, bodyMarkdown } = content
+  const { tags = BLANK.tags, language = BLANK.language } = content
+  return { title, summary, slug, bodyMarkdown, tags, language }
+}
 
 type OptionalValue = Content[OptionalField]
 
@@ -159,9 +171,8 @@ export const sameField = (name: OptionalField, a: Content, b: Content) =>
 
 /** `content`, with the optional fields it says nothing about as in `other`. */
 export function fillFrom<T extends Content>(content: T, other: Content | null): T {
-  const filled = { ...content }
-  for (const name of OPTIONAL) filled[name] ??= other?.[name]
-  return filled
+  const filled = OPTIONAL.map((name) => [name, content[name] ?? other?.[name]])
+  return { ...content, ...Object.fromEntries(filled) }
 }
 
 const sameText = (a: Content, b: Content) =>
@@ -172,6 +183,9 @@ const sameText = (a: Content, b: Content) =>
 
 export const same = (a: Content, b: Content) =>
   sameText(a, b) && OPTIONAL.every((name) => sameField(name, a, b))
+
+/** Whether nothing is written yet. The language alone is no content (design D12). */
+export const isBlank = (fields: PostFields) => same({ ...fields, language: BLANK.language }, BLANK)
 
 function without(fields: PostFields, names: readonly OptionalField[]): PostInputFields {
   const rest: PostInputFields = { ...fields }
@@ -198,6 +212,11 @@ type Track = {
   sure: boolean
   /** The inputs hold a value set here, not known to be on the server. */
   mine: boolean
+  /**
+   * That value was picked while the server's was not known: they are still to be compared. Only for
+   * the language, where a pick may be the same as the stand-in.
+   */
+  picked: boolean
   /** A write that held the field got no answer, so which value the server has is open. */
   open: boolean
   /** Every value this page has sent, to tell its own from others'. */
@@ -244,12 +263,22 @@ export function createSaveController(options: Options): SaveController {
   const tracks = OPTIONAL.map((name): Track => {
     // Of a post not created yet, they are known to be blank.
     const known = (post ?? BLANK)[name]
-    return { name, known, sure: known !== undefined, mine: false, open: false, sent: [] }
+    return {
+      name,
+      known,
+      sure: known !== undefined,
+      mine: false,
+      picked: false,
+      open: false,
+      sent: [],
+    }
   })
   /** The version of the last answer. */
   let lineage = post?.version
   /** The fields that answers came without; those got the known values. */
   const unreported = new WeakMap<AdminPost, OptionalField[]>()
+  const unsaid = tracks.filter(({ sure }) => !sure).map(({ name }) => name)
+  if (post && unsaid.length > 0) unreported.set(post, unsaid)
   /** An optional field turned out to be another than the author has set meanwhile. */
   let surprise: AdminPost | null = null
   /** Every creation that got no answer: a first version holding none of them is not this page's. */
@@ -298,16 +327,18 @@ export function createSaveController(options: Options): SaveController {
   /** The network came back during the write, too late for that write. */
   let cameOnline = false
 
-  /** Whether a write left open which value of an optional field the server has. */
-  const isOpen = () => tracks.some(({ open }) => open)
+  const isUnchecked = ({ picked, sure }: Track) => picked && !sure
+  /** Whether a write, or a choice, left open if an optional field is what the server has. */
+  const isOpen = () => tracks.some((track) => track.open || isUnchecked(track))
   /** The inputs were replaced: nothing in them was set here. */
-  const forgetMine = () => tracks.forEach((track) => (track.mine = false))
+  const forgetMine = () => tracks.forEach((track) => (track.mine = track.picked = false))
   const trackOf = (field: OptionalField) => tracks.find(({ name }) => name === field)!
 
   const stopped = () =>
     gone || conflict !== undefined || (failure !== undefined && STOPS_AUTOSAVE.has(failure.kind))
 
   // A post not created yet is compared with a blank one, so an empty one is never created.
+  // A language chosen for it waits for something to go with (design D12).
   // Content on its way replaces what is stored, so going back to the latter is a change too.
   // In a conflict nothing counts as saved: what is here waits for the author's choice.
   const isDirty = () =>
@@ -316,11 +347,12 @@ export function createSaveController(options: Options): SaveController {
       conflict !== undefined ||
       !stored ||
       isOpen() ||
-      !same(fields, stored) ||
+      (post ? !same(fields, stored) : !isBlank(fields)) ||
       (writing !== null && !same(fields, writing.fields)))
 
   function read(): SaveState {
     const tags = trackOf('tags')
+    const language = trackOf('language')
     const dirty = isDirty()
     const settled = dirty || !post ? 'unsaved' : 'saved'
     const phase = writing || recreating ? 'saving' : failure ? 'failed' : settled
@@ -340,6 +372,8 @@ export function createSaveController(options: Options): SaveController {
       gone,
       tagsUnknown: !tags.sure && !tags.mine,
       tagsUnchecked: !tags.sure && tags.mine,
+      languageUnknown: !language.sure && !language.mine,
+      languageUnchecked: !language.sure && language.mine,
     }
   }
 
@@ -465,7 +499,7 @@ export function createSaveController(options: Options): SaveController {
     for (const track of tracks) {
       if (unreported.get(answer)?.includes(track.name)) continue
       track.open = false
-      if (sameField(track.name, answer, fields)) track.mine = false
+      if (sameField(track.name, answer, fields)) track.mine = track.picked = false
     }
   }
 
@@ -564,7 +598,7 @@ export function createSaveController(options: Options): SaveController {
   /** Creates the post, or finds it created by an earlier attempt. */
   async function add(sent: PostFields): Promise<Step> {
     const end = (failure?: AdminFailure): Step => ({ next: 'nothing', failure })
-    if (same(sent, BLANK)) {
+    if (isBlank(sent)) {
       // Emptied after a creation without an answer. Whether there is a post to empty has to be
       // read: creating it again could make an empty one.
       const latest = await api.get(id)
@@ -608,8 +642,9 @@ export function createSaveController(options: Options): SaveController {
    * Whether an optional field has to go with a save: it is not what the server is known to have.
    * While that is unconfirmed, only a value set here counts.
    */
-  const changes = ({ name, sure, mine, open }: Track, sent: PostFields) =>
-    (sure || mine) && (open || !sameField(name, sent, stored ?? post!))
+  const changes = (track: Track, sent: PostFields) =>
+    (track.sure || track.mine) &&
+    (track.open || isUnchecked(track) || !sameField(track.name, sent, stored ?? post!))
 
   /**
    * Saves over `version`. Optional fields not changed here are left out, so that a page cannot undo
@@ -754,7 +789,9 @@ export function createSaveController(options: Options): SaveController {
       waiting.byHand ||= byHand
       return waiting.done
     }
-    if (writing && same(writing.fields, fields)) return writing.done
+    // A choice made since then changes the fields only in name, if they held it as a stand-in.
+    const newChoice = writing?.fields !== fields && tracks.some(isUnchecked)
+    if (writing && !newChoice && same(writing.fields, fields)) return writing.done
     waiting = { byHand, done: enqueue(saveNow) }
     return waiting.done
   }
@@ -995,7 +1032,7 @@ export function createSaveController(options: Options): SaveController {
   }
 
   async function recreate(): Promise<boolean> {
-    if (disposed || !gone || same(fields, BLANK)) return false
+    if (disposed || !gone || isBlank(fields)) return false
     const sent = fields
     replacement ??= newId()
     // A new post: whatever the old one had, this one has nothing yet.
@@ -1050,9 +1087,14 @@ export function createSaveController(options: Options): SaveController {
     get state() {
       return read()
     },
-    edit(next) {
-      if (same(next, fields)) return
+    edit(next, picked) {
+      const language = trackOf('language')
+      const choice =
+        !language.sure &&
+        ((picked === 'language' && !language.picked) || !sameField('language', next, fields))
+      if (!choice && same(next, fields)) return
       for (const track of tracks) track.mine ||= !sameField(track.name, next, fields)
+      if (choice) language.mine = language.picked = true
       fields = next
       shown = undefined
       refreshed = false
@@ -1081,6 +1123,9 @@ export function createSaveController(options: Options): SaveController {
       // Kept before there was an optional field, it says nothing about it: the one here stays.
       fields = pick(fillFrom(data, fields))
       for (const track of tracks) track.mine ||= data[track.name] !== undefined
+      // Else it would be lost where the answer the page was opened with did not say.
+      const language = trackOf('language')
+      language.picked ||= data.language !== undefined && !language.sure
       baseVersion = data.baseVersion
       // Created after all, but this page did not send it (design D4); or kept with a value set
       // over an unseen one, as 0. Either way the author has to choose, unless both sides hold the
