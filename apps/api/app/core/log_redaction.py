@@ -24,6 +24,15 @@ _SENSITIVE_KV_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The DETAIL of a PostgreSQL error quotes the refused key or the whole row, account id included.
+# A quoted value can have line breaks of its own, so this ends only where SQLAlchemy names the
+# statement or the traceback goes on to the next exception; a HINT or CONTEXT goes with it.
+_DB_DETAIL_RE = re.compile(
+    r"DETAIL:.*?"
+    r"(?=\n[ |]*\[SQL: |\n[ |]*\n[ |]*(?:The above exception was|During handling of the above)|\Z)",
+    re.DOTALL,
+)
+
 # Exact sensitive attribute key names (for LogRecord extra fields)
 _SENSITIVE_KEYS_RE = re.compile(
     r"^(password|passwd|code|token|accessToken|refreshToken|secret|authorization|cx_access)$",
@@ -32,7 +41,9 @@ _SENSITIVE_KEYS_RE = re.compile(
 
 
 def redact(text: str) -> str:
-    """Return *text* with emails, tokens, password hashes, and sensitive key-value pairs masked."""
+    """Return *text* with emails, tokens, password hashes, sensitive key-value pairs, and the values
+    a database error quotes masked."""
+    text = _DB_DETAIL_RE.sub("DETAIL: [redacted]", text)
     text = _ARGON2_HASH_RE.sub("[hash]", text)
     text = _TOKEN_RE.sub("[token]", text)
     text = _EMAIL_RE.sub("[email]", text)

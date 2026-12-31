@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import logging
 
-from app.core.log_redaction import RedactingFilter
+from app.core.log_redaction import RedactingFilter, redact
 
 
 def test_接口日志不含凭据__脱敏过滤器() -> None:
@@ -88,3 +88,27 @@ def test_登录凭据与账号编号不外泄__脱敏过滤器遮住cx_access() 
         assert output_text.count("[redacted]") == 3
     finally:
         logger.removeHandler(handler)
+
+
+def test_登录凭据与账号编号不外泄__去掉数据库错误的DETAIL而保留其余() -> None:
+    error = (
+        'psycopg.errors.UniqueViolation: duplicate key value violates "pk_readers"\n'
+        "DETAIL:  Key (user_id)=(900000000789) already exists.\n"
+        "\nThe above exception was the direct cause of the following exception:\n\n"
+        "Traceback (most recent call last):\n"
+        'IntegrityError: (UniqueViolation) duplicate key value violates "pk_readers"\n'
+        "DETAIL:  Failing row contains (first\n\nsecond, 900000000789).\n"
+        "[SQL: INSERT INTO readers]\n"
+        "[SQL parameters hidden due to hide_parameters=True]"
+    )
+
+    assert redact(error) == (
+        'psycopg.errors.UniqueViolation: duplicate key value violates "pk_readers"\n'
+        "DETAIL: [redacted]\n"
+        "\nThe above exception was the direct cause of the following exception:\n\n"
+        "Traceback (most recent call last):\n"
+        'IntegrityError: (UniqueViolation) duplicate key value violates "pk_readers"\n'
+        "DETAIL: [redacted]\n"
+        "[SQL: INSERT INTO readers]\n"
+        "[SQL parameters hidden due to hide_parameters=True]"
+    )
