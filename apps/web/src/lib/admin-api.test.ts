@@ -147,6 +147,43 @@ describe('写作页面静默续期', () => {
     expect(requests).toHaveLength(2)
   })
 
+  it.each([
+    ['续期成功', 200, true],
+    ['续期后仍 401', 200, false],
+    ['续期被拒绝', 401, false],
+  ] as const)('静默续期_401在别的请求续期完之后才到_不再续期（%s）', async (_, status, then) => {
+    let release!: () => void
+    const late = new Promise<void>((resolve) => (release = resolve))
+    let sent = 0
+    vi.stubGlobal('fetch', async (input: Request | string) => {
+      if (typeof input === 'string') {
+        renewals.push(input)
+        return json(status)
+      }
+      const nth = ++sent
+      // The second request left before the renewal and hears back only after it.
+      if (nth === 2) await late
+      return nth <= 2 || !then ? expired() : json(200, POST)
+    })
+
+    const first = api.get(ID)
+    const second = api.get(ID)
+    await first
+    release()
+
+    expect((await second).ok).toBe(then)
+    expect(renewals).toHaveLength(1)
+  })
+
+  it('静默续期_续期之后才发出的请求401时照常再续期', async () => {
+    answer([expired, () => json(200, POST), expired, () => json(200, POST)])
+
+    await api.get(ID)
+    await api.get(ID)
+
+    expect(renewals).toHaveLength(2)
+  })
+
   it('静默续期_两个并发401共用一次续期', async () => {
     answer([expired, expired, () => json(200, POST)])
 

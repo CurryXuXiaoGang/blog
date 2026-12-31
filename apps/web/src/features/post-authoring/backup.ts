@@ -5,7 +5,7 @@
  */
 import type { AdminFailure, AdminResult, PostFields, PostInputFields } from '@/lib/admin-api'
 import type { AdminMe } from '@/lib/api-client'
-import { fillFrom, pick, same, type SaveState } from './saveController'
+import { fillFrom, isBlank, pick, same, type SaveState } from './saveController'
 
 /** Where content goes while the account is not confirmed: under no one's name. */
 const UNCLAIMED = 'unclaimed'
@@ -230,7 +230,8 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     const state = read()
     const { dirty, fields, tagsUnknown, languageUnknown } = state
     const own = fixed()
-    if (!dirty) return
+    // A deleted post counts as unsaved even when empty: nothing is not to hide what is kept.
+    if (!dirty || (state.gone && isBlank(fields))) return
     // Unsaved without a change here: the post was deleted elsewhere.
     changedAt ||= new Date().toISOString()
     // What the page never knew is not to be restored over the server's.
