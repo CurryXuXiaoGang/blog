@@ -73,6 +73,7 @@
 - 依赖登录服务改动（与 `add-post-interactions` 同一项，只做一次）：`account-deletion.repository.ts` 同事务再写一条 `target='blog'` 的事件；`account-event.dispatcher.ts` 按 target 选地址；`event-token.service.ts` 加博客受众。这部分由 curryxu主页 做。
 - 对接约定（协调方 2026-12-31 转达 curryxu主页 的对接结果）：博客接收接口是 `/api/v1/internal/account-events`（`/api/internal/account-events` 作废）；令牌受众 `blog-events`、有效 5 分钟；`type=account.deleted`，`sub` 是账号编号，`jti` 是事件编号；博客回 2xx 算送达。
 - 这个接收接口由 plan-interactions 那边的会话单独开小 PR 先做，**多作者各批不重复做**。第 5 批在它之上接文章与图片的处理。
+- 据 plan-interactions 会话 2026-12-31 告知：它的 change 是 `add-account-events`，接收接口只验签、回 204，不建表、不存账号编号；清理处理是一个可登记的列表（现在为空），第 5 批在列表上登记。`deleted_accounts` 表由互动第 2 批或多作者这边先做的一方建。
 
 ## R8 政策与协议要改什么
 
