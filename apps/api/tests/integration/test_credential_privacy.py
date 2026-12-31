@@ -138,6 +138,23 @@ async def _everything_stored(session: AsyncSession) -> str:
     return "\n".join(rows)
 
 
+_OWNERSHIP = {"authors.user_id", "posts.user_id", "post_working_copies.user_id"}
+
+
+async def _columns_holding(session: AsyncSession, account_id: str, used: str) -> set[str]:
+    """Every column of every table that holds the account id; the token is in none."""
+    names = await session.execute(
+        text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+    )
+    holding: set[str] = set()
+    for name in names.scalars().all():
+        statement = select(literal_column("to_jsonb(t)", JSONB)).select_from(table(name).alias("t"))
+        for row in (await session.execute(statement)).scalars().all():
+            holding |= {f"{name}.{key}" for key, value in row.items() if account_id in str(value)}
+            assert used not in str(row)
+    return holding
+
+
 @pytest.mark.usefixtures("_restore_log_level")
 async def test_各种结果下的日志与数据库(
     postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
@@ -311,13 +328,29 @@ async def test_受邀作者的编号只在归属与名单里(
         assert secret not in logged
         assert all(secret not in r.text for r in (created, published, public))
 
-    names = await db_session.execute(
-        text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
-    )
-    holding: set[str] = set()
-    for name in names.scalars().all():
-        statement = select(literal_column("to_jsonb(t)", JSONB)).select_from(table(name).alias("t"))
-        for row in (await db_session.execute(statement)).scalars().all():
-            holding |= {f"{name}.{key}" for key, value in row.items() if WRITER in str(value)}
-            assert used not in str(row)
-    assert holding == {"authors.user_id", "posts.user_id", "post_working_copies.user_id"}
+    assert await _columns_holding(db_session, WRITER, used) == _OWNERSHIP
+
+
+async def test_受邀作者的编号只在归属与名单里__也点赞收藏时另在读者数据里(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    used = token(sub=WRITER)
+    post_id = str(uuid.uuid4())
+    content = {"slug": "hello", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
+
+    app = build_app(postgres_url, reactions_enabled=True)
+    async with admin_client(postgres_url, app=app, cookie=used) as client:
+        responses = [
+            await client.post(_POSTS, json={"id": post_id, **content}),
+            await client.post(f"{_POSTS}/{post_id}/publish", json={"version": 1}),
+            await client.put(_LIKE),
+            await client.put(_FAVORITE),
+        ]
+
+    assert [r.status_code for r in responses] == [201, 200, 200, 200]
+    assert await _columns_holding(db_session, WRITER, used) == _OWNERSHIP | {
+        "readers.user_id",
+        "post_likes.user_id",
+        "post_favorites.user_id",
+    }
