@@ -1,6 +1,6 @@
 # Tasks
 
-开工前先确认本批的上线门禁（design.md）。分组与任务编号沿用拆分前的 add-post-interactions。
+开工前先确认本批的上线门禁（design.md）。**合并门禁：隐私政策 V3.9 上线前本批不得合并**（design.md「合并门禁：隐私政策 V3.9」）。分组与任务编号沿用拆分前的 add-post-interactions。
 
 ## 3. 批 2：读者身份与数据底座
 
