@@ -2765,6 +2765,47 @@ describe('本机备份按账号分开', () => {
     expect(backupKeys()).toEqual([])
   })
 
+  /** A new post typed into before `me` refuses, then saved once the author has logged in again. */
+  async function savedAfterRefusal(again: unknown) {
+    localStorage.setItem('cx-write:scope', 'b')
+    api.create.mockResolvedValueOnce(failed({ kind: 'not_author' }))
+    const answer = askedLater()
+    await open(null)
+    type('标题', '甲')
+    await answer(failed({ kind: 'not_author' }))
+    await pass(3000)
+    expect(backupKeys()).toEqual([])
+    expect(notice()).not.toBeNull()
+
+    api.me.mockResolvedValue(again)
+    type('标题', '甲乙')
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    await pass(0)
+    expect(status()).toHaveTextContent('已保存')
+    type('标题', '甲乙丙')
+    await pass(1000)
+  }
+
+  it('未保存内容的本机备份 / 被拒绝后保存成功：重新问账号，备份到问到的账号名下', async () => {
+    await savedAfterRefusal(account('a'))
+
+    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
+    expect(readBackup(new URLSearchParams(window.location.search).get('id')!)).toMatchObject({
+      title: '甲乙丙',
+    })
+    expect(notice()).toBeNull()
+  })
+
+  it.each<AdminFailure>([{ kind: 'network' }, { kind: 'mfa_required' }])(
+    '未保存内容的本机备份 / 被拒绝后重新问账号得 $kind：不存到记住的账号名下',
+    async (failure) => {
+      await savedAfterRefusal(failed(failure))
+      fireEvent(document, new Event('visibilitychange'))
+
+      expect(backupKeys()).toEqual([])
+    },
+  )
+
   it('本机备份按账号分开 离开编辑页后才到的回答不改账号', async () => {
     const answer = askedLater()
     await open(null)
@@ -2796,7 +2837,7 @@ describe('本机备份按账号分开', () => {
     expect(screen.queryAllByRole('button', { name: '恢复' })).toHaveLength(asked)
   })
 
-  it('本机备份按账号分开 问不到账号：不提示恢复已有备份', async () => {
+  it('未保存内容的本机备份 / 问不到账号时不提示已有备份', async () => {
     writeBackup(ID, {
       title: '以前的',
       summary: '',

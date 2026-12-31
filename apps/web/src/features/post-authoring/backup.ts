@@ -114,6 +114,9 @@ export function applyScope(result: AdminResult<AdminMe>): void {
   scope = isRefusal(failure) ? undefined : remembered()
 }
 
+/** Answered, with nowhere to keep anything: refused, or unable to tell with no account remembered. */
+export const isScopeUnknown = () => !pending && scope === undefined
+
 const keyOf = ({ id, copy }: Omit<StoredBackup, 'data'>, of: Scope) =>
   `${prefixOf(of)}${id}:${copy}`
 
@@ -195,6 +198,8 @@ export type BackupKeeper = {
   changed(): void
   /** Takes over a backup the author restored: it goes once this page has its own copy of it. */
   adopt(backup: StoredBackup): void
+  /** The account was asked about again and is now known: a page that had none keeps under it. */
+  rescope(): void
   /** The post got another id. */
   move(newId: string): void
   /** Writes what is not written yet, then stops. */
@@ -291,6 +296,10 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
       restored = backup
       seen = pick(fillFrom(backup.data, read().fields))
       changedAt = backup.data.changedAt
+    },
+    rescope() {
+      if (owner && owner.scope === undefined) owner = null
+      changed()
     },
     move(newId) {
       id = newId

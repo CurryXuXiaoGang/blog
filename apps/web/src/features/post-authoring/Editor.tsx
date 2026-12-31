@@ -28,6 +28,7 @@ import {
   backupsOf,
   discardBackup,
   isRefusal,
+  isScopeUnknown,
   keepBackup,
   type StoredBackup,
 } from './backup'
@@ -136,6 +137,22 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       let marked = !post
       let touched = false
       let left = false
+      let version = post?.version
+      let asking = false
+      /*
+       * A save that went through says the visitor may write by now, logged in from another tab
+       * perhaps. Only an answer counts: what was remembered could be someone else's.
+       */
+      async function askAgain() {
+        if (asking || !isScopeUnknown()) return
+        asking = true
+        const account = await api.me()
+        asking = false
+        if (!current || !account.ok) return
+        applyScope(account)
+        setBackupFailed(false)
+        keeper.rescope()
+      }
       const opened = createSaveController({
         api,
         id: postId,
@@ -156,6 +173,10 @@ export default function Editor({ authUrl }: { authUrl: string }) {
           }
           keeper.changed()
           setView({ kind: 'editing', controller: opened, state, found: [], leave })
+          if (state.post && state.post.version !== version) {
+            version = state.post.version
+            void askAgain()
+          }
         },
       })
       function leave() {
