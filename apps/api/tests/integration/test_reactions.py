@@ -128,6 +128,19 @@ async def test_点赞与取消__总数3到4到3(reader: httpx.AsyncClient, db_se
     assert await _likes(reader) == 3
 
 
+async def test_读者资料不记最近操作时间__点赞再取消后updated_at不变(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    await reader.put(_mine(action="like"))
+    await reader.delete(_mine(action="like"))
+
+    await db_session.rollback()
+    times = text("SELECT created_at, updated_at FROM readers")
+    created, updated = (await db_session.execute(times)).one()
+    assert updated == created
+
+
 async def test_公开点赞数__带ETag且不需要登录(
     reader: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:

@@ -142,3 +142,9 @@ pytest 文件在 `apps/api/tests/integration/`；Vitest 在 `features/post-react
 - 本批早前确有一次没走锁（2027-01-01 约 00:38，见「实施中的问题」），与这次不是同一件事。
 - 以后本地再跑 e2e 必须走锁；停掉排队中的 e2e 后要等它的栈清干净再让出锁（当前做法做不到，记为后续事项）。
 
+## 合并前按政策核对的两处修改（任务书「补充十三」，2027-01-01）
+
+- `updated_at` 不随点赞收藏刷新；`readers.trusted_at` 改为布尔 `trusted`（迁移 `0014`）。
+- RED：`test_读者资料不记最近操作时间__点赞再取消后updated_at不变` 改实现前失败（两个时间不等）。
+- GREEN（本机）：读者、点赞收藏、迁移往返、凭据与日志的 7 个测试文件 158 passed；`ruff check`、`ruff format --check`、`mypy app` 通过。整套 `make check`、`make e2e` 由 PR #32 的 GitHub 检查运行。
+- 这两处改动没有做独立复查。

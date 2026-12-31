@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Text
+from sqlalchemy import DateTime, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db.base import Base, TimestampMixin
@@ -19,7 +19,8 @@ class Reader(TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(Text, unique=True)
     nickname: Mapped[str | None] = mapped_column(Text)
     nickname_rev: Mapped[int] = mapped_column(server_default="0")
-    trusted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # whether a comment of theirs has ever passed review; the policy keeps no time for it
+    trusted: Mapped[bool] = mapped_column(server_default=false())
     blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

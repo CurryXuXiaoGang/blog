@@ -32,7 +32,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Text(), nullable=False),
         sa.Column("nickname", sa.Text(), nullable=True),
         sa.Column("nickname_rev", sa.Integer(), server_default="0", nullable=False),
-        sa.Column("trusted_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("trusted", sa.Boolean(), server_default=sa.false(), nullable=False),
         sa.Column("blocked_at", sa.DateTime(timezone=True), nullable=True),
         *_timestamps(),
         sa.PrimaryKeyConstraint("id", name="pk_readers"),

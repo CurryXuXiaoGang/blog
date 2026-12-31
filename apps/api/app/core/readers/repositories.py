@@ -30,7 +30,8 @@ async def update_nickname(
     await session.execute(
         update(Reader)
         .where(Reader.user_id == user_id, Reader.nickname_rev <= nickname_rev)
-        .values(nickname=nickname, nickname_rev=nickname_rev)
+        # naming updated_at keeps its onupdate from recording when the account last did something
+        .values(nickname=nickname, nickname_rev=nickname_rev, updated_at=Reader.updated_at)
         .execution_options(synchronize_session=False)
     )
 
@@ -44,7 +45,7 @@ async def erase_reader_row(session: AsyncSession, user_id: str, *, keep_block: b
         await session.execute(
             update(Reader)
             .where(Reader.user_id == user_id, Reader.blocked_at.is_not(None))
-            .values(nickname=None, nickname_rev=0, trusted_at=None)
+            .values(nickname=None, nickname_rev=0, trusted=False, updated_at=Reader.updated_at)
             .execution_options(synchronize_session=False)
         )
     await session.execute(erased.execution_options(synchronize_session=False))

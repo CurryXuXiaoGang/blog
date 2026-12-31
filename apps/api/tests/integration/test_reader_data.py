@@ -63,7 +63,7 @@ async def _keep(
             user_id=user_id,
             nickname=f"昵称{user_id[-1]}",
             nickname_rev=3,
-            trusted_at=_T,
+            trusted=True,
             blocked_at=blocked_at,
         )
     )
@@ -221,10 +221,13 @@ async def test_禁止评论的读者删除后仍禁止(
     assert await _rows(db_session) == {"readers": 1, "post_likes": 0, "post_favorites": 0}
     kept = (
         await db_session.execute(
-            text("SELECT blocked_at, nickname, nickname_rev, trusted_at FROM readers")
+            text(
+                "SELECT blocked_at, nickname, nickname_rev, trusted, updated_at = created_at"
+                " FROM readers"
+            )
         )
     ).one()
-    assert tuple(kept) == (_T, None, 0, None)
+    assert tuple(kept) == (_T, None, 0, False, True)
     assert (await reader.get(_EXPORT)).json() == {**_NOTHING, "blocked": True}
 
 

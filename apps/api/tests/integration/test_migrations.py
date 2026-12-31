@@ -611,7 +611,7 @@ def test_迁移0014__读者表与注销标记表_回滚往返(postgres_url: str)
                 "user_id",
                 "nickname",
                 "nickname_rev",
-                "trusted_at",
+                "trusted",
                 "blocked_at",
                 "created_at",
                 "updated_at",
