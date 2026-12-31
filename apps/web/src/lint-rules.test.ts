@@ -119,11 +119,20 @@ describe('ESLint rules', () => {
     it.each([
       'src/lib/i18n/messages.ts',
       'src/features/post-authoring/messages.ts',
+      'src/app/subscribe/messages.ts',
       'src/components/Some.test.ts',
       'src/components/Some.test.tsx',
     ])('%s 不报', async (file) => {
       expect(await chineseReports("export const a = '保存'\n", file)).toEqual([])
     })
+
+    // 订阅页只放开文字表，同目录的页面和组件照旧要报
+    it.each(['src/app/subscribe/page.tsx', 'src/app/subscribe/SubscribeText.tsx'])(
+      '%s 照旧报错',
+      async (file) => {
+        expect(await chineseReports("export const a = '保存'\n", file)).toHaveLength(1)
+      },
+    )
   })
 
   it('排除：src/lib/api-client 下的文件被忽略', async () => {
