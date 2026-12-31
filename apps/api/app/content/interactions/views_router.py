@@ -41,15 +41,15 @@ async def count_post_view(
     # as for the authoring API: a write must come from this very site
     if request.headers.get("origin") != state.settings.public_site_url:
         raise ForbiddenError("请求来源不被允许", extra={"code": "origin_not_allowed"})
-    ip, now = client_ip(request), state.clock()
+    ip = client_ip(request)
     views_service.check_rate(
-        ip, now, per_address=state.view_address_rate, site=state.view_site_rate
+        ip, state.clock(), per_address=state.view_address_rate, site=state.view_site_rate
     )
     await views_service.record_view(
         session,
         slug,
         ip=ip,
         user_agent=request.headers.get("user-agent", ""),
-        now=now,
+        clock=state.clock,
         dedupe=state.view_dedupe,
     )

@@ -113,11 +113,13 @@ async def record_view(
     *,
     ip: str,
     user_agent: str,
-    now: datetime,
+    clock: Callable[[], datetime],
     dedupe: ViewDedupe,
 ) -> None:
     post_id = await _published_id(session, slug)
-    if _BOT.search(user_agent) or not dedupe.first_today(ip, user_agent, post_id, now):
+    # the clock is read after the lookup, with nothing awaited before the digest is kept: the day
+    # may have turned, and been cleared, while it ran
+    if _BOT.search(user_agent) or not dedupe.first_today(ip, user_agent, post_id, clock()):
         return
     await repositories.add_view(session, post_id)
     await session.commit()

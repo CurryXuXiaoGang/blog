@@ -187,6 +187,20 @@ describe('文章页的相关文章', () => {
     expect(getPostStats).toHaveBeenCalledExactlyOnceWith({ path: { slug: 'a' } })
   })
 
+  it('文章页显示阅读量 / 换到另一篇时不沿用上一篇的数字', async () => {
+    apiAnswers(200, POST)
+    const page = await openArticle()
+    await screen.findByText('阅读 1,234')
+
+    vi.mocked(getPostStats).mockReturnValue(new Promise(() => {}) as never)
+    const next = await PostPage({ ...props(), params: Promise.resolve({ slug: 'b' }) })
+    const type = next.type as (props: unknown) => Promise<React.ReactElement>
+    page.rerender(await type(next.props))
+
+    expect(getPostStats).toHaveBeenLastCalledWith({ path: { slug: 'b' } })
+    expect(screen.queryByText('阅读 1,234')).toBeNull()
+  })
+
   it('停留后计一次阅读 / 只抓取页面：服务端渲染不读也不计阅读量', async () => {
     apiAnswers(200, POST)
     const article = await PostPage(props())

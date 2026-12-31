@@ -6,7 +6,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -270,6 +270,31 @@ async def test_不留标识__无SetCookie且表里无地址(app: FastAPI, db_ses
     assert await _rows(db_session) == 1
     stored = str(await _everything_stored(db_session))
     assert _ADDRESS not in stored and "Firefox" not in stored
+
+
+async def test_内存里的记录按时清除__查文章时跨过零点_摘要记在新的一天(
+    app: FastAPI, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    # midnight in Asia/Shanghai
+    midnight = datetime(2026, 1, 1, 16, 0, tzinfo=UTC)
+    now = midnight - timedelta(seconds=1)
+    app.state.clock = lambda: now
+    lookup = views_service._published_id
+
+    async def crossing(session: AsyncSession, slug: str) -> uuid.UUID:
+        nonlocal now
+        post_id = await lookup(session, slug)
+        now = midnight
+        app.state.view_dedupe.expire(now)  # the clearing pass, while the request still waits
+        return post_id
+
+    with monkeypatch.context() as patched:
+        patched.setattr(views_service, "_published_id", crossing)
+        assert (await _view(app)).status_code == 204
+
+    assert app.state.view_dedupe._day == date(2026, 1, 2)
+    assert await _views(app) == 1
 
 
 async def test_内存里的记录按时清除__清除任务在应用启动后运行(

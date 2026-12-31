@@ -113,6 +113,21 @@ describe('停留后计一次阅读', () => {
     expect(countPostView).toHaveBeenCalledTimes(1)
   })
 
+  it('不足 5 秒或页面不可见 / 读取回来之前就离开', async () => {
+    let succeed!: () => void
+    vi.mocked(getPostStats).mockReturnValue(
+      new Promise((resolve) => {
+        succeed = () => resolve({ data: { views: 10 } })
+      }) as never,
+    )
+    const page = await open()
+    page.unmount()
+    succeed()
+    await pass(60_000)
+
+    expect(countPostView).not.toHaveBeenCalled()
+  })
+
   it('不足 5 秒或页面不可见 / 隐藏期间不累计', async () => {
     await open()
     await pass(3000)

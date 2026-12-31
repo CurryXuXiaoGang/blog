@@ -62,7 +62,7 @@ export default async function PostPage({ params, searchParams }: Props) {
       post={data}
       related={
         <>
-          <ViewCount slug={slug} />
+          <ViewCount key={slug} slug={slug} />
           <RelatedPosts posts={related.data?.items ?? []} />
         </>
       }
