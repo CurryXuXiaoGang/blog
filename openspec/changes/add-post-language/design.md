@@ -57,7 +57,7 @@
 - **D13 代存清单可选 `language`；稿件编号散列只在 `en` 时加入** —— 总是加入会让旧包算出新编号 —— Agent 自定。owner 改过语言的草稿版本号已大于 1，`--replace` 现有判断就会拒绝，不加新判断，只加测试。
 - **D14 标签名不随文章语言，保持现在的 zh-CN** —— 一个标签被中英文章共用 —— 协调者「标签本身不标语言」；页面上保持现状是 Agent 自定。
 - **D15 首页不按界面语言筛选** —— 语言是列、列表接口带字段，以后能加 —— Agent 自定。
-- **D16 涉及 4 个 capability，超过 sdd-standard §2 的 3 个** —— 备选：代存带语言另开 change —— `site-search` 只改一句（主规格写死了 zh-CN，不改就自相矛盾）；代存带语言是任务要求，拆开要多走一轮门禁 —— Agent 自定（待协调者确认）—— 偏离基线：docs/sdd/sdd-standard.md §2。
+- **D16 涉及 4 个 capability，超过 sdd-standard §2 的 3 个** —— 备选：代存带语言另开 change —— `site-search` 只改一句（主规格写死了 zh-CN，不改就自相矛盾）；代存带语言是任务要求，拆开要多走一轮门禁 —— 协调者 2026-12-31 定 —— 偏离基线：docs/sdd/sdd-standard.md §2。
 - **D17 补标签留下的测试缺口**：`test_related_api.py`「只改标签后下一次就按新标签排」改用 `repositories.update_post(touch_updated_at=False)` 改标签（现在经 ORM 改会刷新 `updated_at`，缓存错了也测不出）；先用改坏的实现看到它失败。语言的同类测试照此写 —— 协调者要求。
 
 代存涉及的文件：`inbox/package.py`、`inbox/service.py`、`serverReasons.json`（提示句同步）、`docs/agent-drafts.md`。用法页在「清单只有这五项，可另加 `replace`」处改为可另加 `replace` 与 `language`（`"zh"` 或 `"en"`，不写是中文；英文文章请写 `"en"`）。
@@ -115,10 +115,11 @@
 
 ## Open Questions
 
-D16 要协调者确认。
+无。
 
 ## 批准记录
 
 - 功能范围：人确认（待办 126 e3045）：标题上面的「文章语言」、默认中文、已发布可改、发布时提醒、只改语言不动更新日期、排在标签和搜索后面。
 - 上线前再问 owner 一次（协调者已答应）。
-- G1 未批准。
+- G1：2026-12-31 协调者确认规划 cef13f7：4 个 capability 偏离 sdd-standard §2（D16，site-search 只改一句，不改就自相矛盾）；标签名保持 zh-CN（D14）；语言放请求内容里、照标签的做法（D3）；其余 Agent 自定的决定看过、同意。
+- owner 的回答只认可上面的功能范围，不是对代码的认可；合并没有授权。
