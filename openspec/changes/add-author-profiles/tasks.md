@@ -21,8 +21,5 @@
 - [ ] 4.1 能力地图补 author-profile，跑全量检查（Req: 作者公开资料；Verify: make check 与 make e2e 写入 verification.md）
 
 ## Workflow follow-up
-- 部署后打开首页、任一文章与 /authors/curry/ 核对署名
-
-## 打开前核对（账号编号）
-
-- [ ] 打开前逐条核对 design.md「账号编号的发布与回滚」：清理处理已发布且旧任务换完、回滚下限已记、curryxu主页 已确认（Verify: 报协调方，附提交号与部署记录）
+- 部署后打开首页、任一文章与 /authors/curry/ 核对署名（开关打开后）
+- 打开开关前（不在本次归档内，由打开的人做）：逐条核对 design.md「账号编号的发布与回滚」——清理处理已发布且旧任务换完、回滚下限已记、curryxu主页 已对照隐私政策确认；附提交号与部署记录报协调方

@@ -90,6 +90,8 @@ proposal 的 capability 名称优先取自这里；一个 capability 对应 `ope
 | 草稿 | draft | 未发布；仅写它的账号可见 |
 | 已发布 | published | 公开可见 |
 | 下线 | unpublished | 曾经发布、现已撤下；公开 URL 返回 404 |
+| 笔名 | pen name | 作者公开显示的名字，不跟随账号昵称 |
+| 主页地址 | handle | 作者主页 `/authors/<主页地址>/` 里的标识，定下不改 |
 | 标签 | tag | 文章的分类标记 |
 | 文章别名 | slug | 出现在 URL 里的标识 |
 | 工具 | tool | 站点提供的、需要登录使用的个人工具，例如背单词、AI 资讯、视频剪辑 |

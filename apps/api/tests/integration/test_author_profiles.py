@@ -382,3 +382,7 @@ async def test_作者资料功能开关__默认关闭(
             assert response.headers["content-type"] == "application/problem+json"
             assert response.headers["cache-control"] == "no-store"
             assert "curry" not in response.text
+
+        listed = (await client.get("/api/v1/posts")).json()["items"]
+        assert [item["author"] for item in listed] == [None]
+        assert (await client.get("/api/v1/posts/a")).json()["author"] is None

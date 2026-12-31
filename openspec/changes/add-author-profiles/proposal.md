@@ -8,6 +8,7 @@
 - 首页列表与文章页署笔名；首页作者卡片在有两位以上作者时改为站点介绍加作者列表。
 - 新增作者主页 /authors/主页地址/。
 - 写作页可改笔名与简介，编辑页说明署名。
+- 以上全部由默认关闭的功能开关控制。
 
 ## Capabilities
 
@@ -31,7 +32,8 @@
 - 个人数据：笔名、简介，导出与删除在第 5 批。
 - 外部依赖与成本：无。
 - 接口契约：列表与详情加 author 字段，非破坏性。
-- 基础设施与权限、任务与队列、依赖：无。
+- 基础设施与权限：app 栈新增参数 `AuthorProfilesEnabled`（默认 `'false'`）与 api 容器环境变量 `AUTHOR_PROFILES_ENABLED`，`release.sh` 显式传入；IAM 不变；cfn-lint 与模板断言在 `make check` 里。
+- 任务与队列、依赖：无。
 
 ## Non-goals
 头像、关注、改主页地址、搜索与订阅源署名（add-author-bylines）。

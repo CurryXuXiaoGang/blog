@@ -51,8 +51,9 @@
 
 .authorsTitle {
   margin: var(--space-3) 0 0;
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   font-weight: 600;
+  line-height: var(--leading-snug);
 }
 
 .authors {
