@@ -47,6 +47,26 @@ describe('服务器原因用界面语言', () => {
     expect(shown(day, 'zh')).toBe('今天已传满 50 张，明天 00:00 后恢复')
   })
 
+  it('服务器原因用界面语言 / 受邀作者的总量上限写成 MB', () => {
+    const full = refusalProblem('storage_full', {
+      usedBytes: 199 * 1024 ** 2,
+      limitBytes: 200 * 1024 ** 2,
+    })
+    expect(shown(full, 'zh')).toBe(
+      '图片已用 199 MB（上限 200 MB）。删掉不用的图片，30 天后腾出空间',
+    )
+    expect(shown(full, 'en')).toBe(
+      'Images use 199 MB (limit 200 MB). Delete unused ones; the space is freed after 30 days',
+    )
+  })
+
+  it('服务器原因用界面语言 / 全站满了只有固定句子', () => {
+    expect(shown(refusalProblem('site_full'), 'zh')).toBe('全站图片空间已满，请联系站长')
+    expect(shown(refusalProblem('site_full'), 'en')).toBe(
+      'The site’s image storage is full. Contact the site owner',
+    )
+  })
+
   it.each([
     ['unsupported_type', 'Only JPEG, PNG, WebP and GIF are supported'],
     ['animated', 'Animated images must be GIF'],

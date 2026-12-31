@@ -20,11 +20,13 @@ from moto import mock_aws
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.inbox.service import DraftStore
 from app.content.media import repositories as media_repositories
 from app.content.media.models import Media
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import (
+    SITE,
     STRANGER,
     WRITER,
     WRITER_B,
@@ -33,6 +35,7 @@ from tests.integration.admin_client import (
     build_app,
 )
 from tests.integration.posts_factory import make_post
+from tests.integration.test_agent_drafts import _package
 from tests.integration.test_media_serving import _body, _Post
 
 ENDPOINT = "http://s3.invalid"
@@ -839,3 +842,60 @@ async def test_图片按账号隔离__没有工作稿的旧文章仍列出(
     posts = (await _item(author, media_id))["posts"]
 
     assert [(post["id"], post["published"]) for post in posts] == [(str(old.id), True)]
+
+
+def _stored(size_bytes: int, user_id: str | None) -> Media:
+    old = _NOW - timedelta(days=60)
+    return Media(
+        id=uuid.uuid4(),
+        ext="png",
+        width=1,
+        height=1,
+        size_bytes=size_bytes,
+        created_at=old,
+        updated_at=old,
+        user_id=user_id,
+    )
+
+
+async def test_图片页只显示自己的用量__各看各的(
+    app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    mb = 1024**2
+    await add_writer(db_session, WRITER)
+    db_session.add_all([_stored(300 * mb, None), _stored(24 * mb, WRITER)])
+    await db_session.commit()
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        theirs = (await _list(writer))["usage"]
+    mine = (await _list(author))["usage"]
+
+    assert theirs == {
+        "totalBytes": 24 * mb,
+        "totalLimitBytes": 200 * mb,
+        "todayCount": 0,
+        "dailyLimit": 20,
+    }
+    assert mine == {
+        "totalBytes": 300 * mb,
+        "totalLimitBytes": 2 * 1024**3,
+        "todayCount": 0,
+        "dailyLimit": 50,
+    }
+
+
+async def test_图片页只显示自己的用量__代存计入站长(
+    app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    state = app.state
+    store = DraftStore(state.session_factory, state.storage, state.clock, state.reader_memory, SITE)
+    package = _package("![一]({{a}})\n![二]({{b}})\n", {"a": png(20, 10), "b": png(30, 40)})
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        before = (await _list(author))["usage"], (await _list(writer))["usage"]
+        assert (await store.store(package)).status == "saved"
+        after = (await _list(author))["usage"], (await _list(writer))["usage"]
+
+    assert after[0]["todayCount"] == before[0]["todayCount"] + 2
+    assert after[1] == before[1]

@@ -155,6 +155,25 @@ describe('写作页面的英文界面', () => {
   })
 })
 
+describe('草稿数量上限', () => {
+  it.each([
+    ['zh', '保存失败：草稿已达 100 篇，删掉一些再建'],
+    ['en', 'Couldn’t save: You already have 100 drafts. Delete some before starting a new one'],
+  ] as const)('草稿数量上限 / 到达上限的说明（%s）', (lang, told) => {
+    renderIn(
+      lang,
+      <SaveFailure
+        failure={{ kind: 'draft_limit', limit: 100 }}
+        button="x"
+        authUrl="https://curryxu.com"
+        onRetry={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('alert').textContent).toBe(told)
+  })
+})
+
 describe('上线期间新旧版本混用仍能写作', () => {
   it.each([
     ['zh', '保存失败：服务器出了问题。内容还在，请稍后点“x”。'],

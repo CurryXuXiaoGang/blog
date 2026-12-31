@@ -61,6 +61,7 @@ const SESSIONS = {
   // Readers without two-step verification, as most are.
   reader: () => token('e2e-reader', { mfa: false, nickname: '读者甲' }),
   'other-reader': () => token('e2e-other-reader', { mfa: false }),
+  writer: () => token('e2e-writer'),
   stale: forged,
 }
 
