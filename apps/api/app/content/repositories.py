@@ -147,6 +147,16 @@ async def list_published_versions(
     return (await session.execute(statement)).all()
 
 
+async def list_published_addresses(session: AsyncSession) -> Sequence[Row[str, datetime]]:
+    """The current slug and last update of every published post, newest first."""
+    statement = (
+        _published()
+        .with_only_columns(PostSlug.slug, Post.updated_at)
+        .order_by(Post.published_at.desc(), Post.id.desc())
+    )
+    return (await session.execute(statement)).all()
+
+
 async def list_contents(
     session: AsyncSession, ids: Sequence[uuid.UUID]
 ) -> Sequence[Row[uuid.UUID, str, str, str]]:

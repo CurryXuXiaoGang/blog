@@ -1,25 +1,54 @@
-"""The sitemap and the Atom feed. Both are still empty root elements."""
+"""The sitemap and the Atom feed. The feed is still an empty root element."""
 
 from __future__ import annotations
 
+import re
+from datetime import UTC, datetime
 from xml.etree import ElementTree
 
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content import repositories, services
 
 _SITEMAP = "http://www.sitemaps.org/schemas/sitemap/0.9"
 _ATOM = "http://www.w3.org/2005/Atom"
 
 
-def _document(namespace: str, root: str) -> bytes:
-    element = ElementTree.Element(root, xmlns=namespace)
+# everything XML 1.0 cannot hold, which input validation lets through in part
+_NOT_XML = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def clean_xml(text: str) -> str:
+    return _NOT_XML.sub("", text)
+
+
+def rfc3339(at: datetime) -> str:
+    return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _serialize(root: ElementTree.Element) -> bytes:
     # typed as Any in the stubs: with an encoding it is bytes
-    document: bytes = ElementTree.tostring(element, encoding="utf-8", xml_declaration=True)
+    document: bytes = ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
     return document
 
 
+def _add_url(urlset: ElementTree.Element, address: str, updated_at: datetime | None) -> None:
+    url = ElementTree.SubElement(urlset, "url")
+    ElementTree.SubElement(url, "loc").text = clean_xml(address)
+    if updated_at:
+        ElementTree.SubElement(url, "lastmod").text = rfc3339(updated_at)
+
+
 async def sitemap_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
-    return _document(_SITEMAP, "urlset")
+    """The home page and every published post, as they are now."""
+    rows = await repositories.list_published_addresses(session)
+    urlset = ElementTree.Element("urlset", xmlns=_SITEMAP)
+    newest = max((updated_at for _, updated_at in rows), default=None)
+    _add_url(urlset, f"{public_site_url}/", newest)
+    for slug, updated_at in rows:
+        _add_url(urlset, services.public_url(public_site_url, slug), updated_at)
+    return _serialize(urlset)
 
 
 async def feed_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
-    return _document(_ATOM, "feed")
+    return _serialize(ElementTree.Element("feed", xmlns=_ATOM))
