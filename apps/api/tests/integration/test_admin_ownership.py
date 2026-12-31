@@ -31,6 +31,7 @@ _ME = "/api/v1/admin/me"
 _POSTS = "/api/v1/admin/posts"
 _TAGS = "/api/v1/admin/tags"
 _MEDIA = "/api/v1/admin/media"
+_QUOTA = "/api/v1/admin/quota"
 _CONTENT = {"title": "别人的标题", "summary": "摘要", "bodyMarkdown": "正文"}
 # whose content it is, and who reaches for it; AUTHOR is the site owner, whose rows hold NULL
 _PAIRS = [(WRITER, WRITER_B), (WRITER, AUTHOR), (AUTHOR, WRITER)]
@@ -328,6 +329,23 @@ async def _cannot_restore_an_image(accounts: _Accounts) -> None:
     assert gone.status_code == 404, gone.text
 
 
+_NOTHING_USED = ("imageBytes", "uploadsToday", "drafts", "publishedToday")
+
+
+async def _use_some_of_everything(client: httpx.AsyncClient) -> None:
+    await _upload(client)
+    await _create(client, "kept-draft")
+    await _publish(client, await _create(client, "out"))
+
+
+async def _counts_only_its_own_usage(accounts: _Accounts) -> None:
+    await _use_some_of_everything(accounts.victim)
+
+    mine = (await accounts.actor.get(_QUOTA)).json()
+
+    assert [mine[name] for name in _NOTHING_USED] == [0, 0, 0, 0], mine
+
+
 _POST = f"{_POSTS}/{{post_id}}"
 _IMAGE = f"{_MEDIA}/{{media_id}}"
 # one cross-account check for every route of the authoring API: a new route needs one too
@@ -337,6 +355,7 @@ ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] =
     ("GET", _POSTS): _lists_no_posts,
     ("POST", _POSTS): _cannot_take_a_post_id,
     ("GET", _TAGS): _suggests_no_tags,
+    ("GET", _QUOTA): _counts_only_its_own_usage,
     ("GET", _POST): partial(_cannot_reach_a_post, "get"),
     ("PUT", _POST): partial(_cannot_reach_a_post, "save"),
     ("POST", f"{_POST}/publish"): partial(_cannot_reach_a_post, "publish"),
@@ -356,6 +375,56 @@ def media_app(postgres_url: str) -> Iterator[FastAPI]:
     """The app with an image bucket, moto's."""
     with mock_aws():
         yield build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+
+
+async def test_写作页显示我的额度__受邀作者的四项已用与上限(
+    postgres_url: str, db_session: AsyncSession, media_app: FastAPI
+) -> None:
+    await add_writer(db_session, WRITER)
+    async with admin_client(postgres_url, sub=WRITER, app=media_app) as writer:
+        await _use_some_of_everything(writer)
+        # a deleted image can still be restored, so it still takes up room
+        media_id, _ = await _upload(writer)
+        assert (await writer.post(f"{_MEDIA}/{media_id}/delete")).status_code == 204
+        response = await writer.get(_QUOTA)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "isOwner": False,
+        "imageBytes": 2 * len(png(20, 10)),
+        "imageBytesLimit": 200 * 1024**2,
+        "uploadsToday": 2,
+        "uploadsLimit": 20,
+        "drafts": 1,
+        "draftsLimit": 100,
+        "publishedToday": 1,
+        "publishesLimit": 5,
+    }
+
+
+async def test_写作页显示我的额度__站长没有草稿与发布上限(
+    postgres_url: str, db_session: AsyncSession, media_app: FastAPI
+) -> None:
+    await add_writer(db_session, WRITER)
+    async with (
+        admin_client(postgres_url, app=media_app) as owner,
+        same_app_client(media_app, sub=WRITER) as writer,
+    ):
+        await _use_some_of_everything(owner)
+        await _create(writer, "not-the-owners")
+        answer = (await owner.get(_QUOTA)).json()
+
+    assert answer == {
+        "isOwner": True,
+        "imageBytes": len(png(20, 10)),
+        "imageBytesLimit": 2 * 1024**3,
+        "uploadsToday": 1,
+        "uploadsLimit": 50,
+        "drafts": 1,
+        "draftsLimit": None,
+        "publishedToday": 1,
+        "publishesLimit": None,
+    }
 
 
 def test_别人的文章按不存在处理__每条写作路由都登记了隔离用例(postgres_url: str) -> None:

@@ -210,7 +210,7 @@ async def count_working_copies(session: AsyncSession, *, owner_id: str | None) -
     return (await session.execute(statement)).scalar_one()
 
 
-async def count_drafts(session: AsyncSession, *, owner_id: str) -> int:
+async def count_drafts(session: AsyncSession, *, owner_id: str | None) -> int:
     """Working copies that are not deleted and were never published."""
     statement = (
         select(func.count())
@@ -226,7 +226,7 @@ async def count_drafts(session: AsyncSession, *, owner_id: str) -> int:
 
 
 async def count_first_published_since(
-    session: AsyncSession, since: datetime, *, owner_id: str
+    session: AsyncSession, since: datetime, *, owner_id: str | None
 ) -> int:
     """Posts first published at `since` or later, whatever their status is now."""
     statement = (

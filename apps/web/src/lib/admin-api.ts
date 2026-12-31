@@ -9,6 +9,7 @@ import {
   discardAdminPost,
   getAdminMe,
   getAdminPost,
+  getAdminQuota,
   listAdminMedia,
   listAdminPosts,
   listAdminTags,
@@ -22,6 +23,7 @@ import {
   type AdminMediaPage,
   type AdminPost as ApiPost,
   type AdminPostPage,
+  type AdminQuota,
   type AdminTags,
   type FieldError,
   type ProblemDetails,
@@ -201,6 +203,8 @@ export function createAdminApi(authUrl: string) {
   return {
     /** Which account this is. An API from before it answers 404. */
     me: () => call<AdminMe>(() => getAdminMe(options())),
+    /** The caller's own usage and limits. An API from before them answers 404. */
+    quota: () => call<AdminQuota>(() => getAdminQuota(options())),
     imageReadable,
     uploadImage,
     removeImage: (id: string) =>

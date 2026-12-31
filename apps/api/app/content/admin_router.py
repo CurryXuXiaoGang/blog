@@ -13,6 +13,7 @@ from app.content.admin_schemas import (
     AdminMe,
     AdminPost,
     AdminPostPage,
+    AdminQuota,
     AdminTags,
     CreateInput,
     SaveInput,
@@ -50,6 +51,11 @@ async def get_admin_me(request: Request) -> AdminMe:
     owner_id = current_writer(request).owner_id
     scope = None if owner_id is None else hashlib.sha256(owner_id.encode()).hexdigest()[:16]
     return AdminMe(is_owner=owner_id is None, backup_scope=scope)
+
+
+@admin_router.get("/quota")
+async def get_admin_quota(service: Service) -> AdminQuota:
+    return await service.quota()
 
 
 @admin_router.get("/posts")

@@ -656,6 +656,49 @@
   margin-bottom: var(--space-4);
 }
 
+/* An invited writer's allowance. */
+.quota {
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-4);
+}
+
+.quotaItems {
+  display: grid;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+
+.quotaLine {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+}
+
+.meter {
+  display: block;
+  width: 100%;
+  height: var(--space-2);
+  overflow: hidden;
+  appearance: none;
+  background-color: var(--surface-warm);
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-pill);
+}
+
+.meter::-webkit-progress-bar {
+  background-color: var(--surface-warm);
+}
+
+.meter::-webkit-progress-value {
+  background-color: var(--accent);
+}
+
+.meter::-moz-progress-bar {
+  background-color: var(--accent);
+}
+
 .library {
   display: grid;
   gap: var(--space-3);

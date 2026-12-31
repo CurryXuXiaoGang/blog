@@ -9,6 +9,7 @@ import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { applyScope, discardBackup, listBackups, type StoredBackup } from './backup'
 import DiscardButton from './DiscardButton'
+import QuotaCard from './QuotaCard'
 import StatusBadge from './StatusBadge'
 import { useHeading } from './useHeading'
 import { useWriteText, type Translate } from './useWriteText'
@@ -129,6 +130,8 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
   const [listing, setListing] = useState<Listing | null>(null)
   const [backups, setBackups] = useState<StoredBackup[]>([])
   const [slow, setSlow] = useState(false)
+  // Only when the account is known not to be the site owner's (design D15).
+  const [invited, setInvited] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [headingRef, heading] = useHeading()
   const t = useWriteText()
@@ -138,6 +141,9 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
     // Shown only past one second (design.md §6).
     const timer = setTimeout(() => setSlow(true), 1001)
     const me = api.me()
+    void me.then((account) => {
+      if (current) setInvited(account.ok && account.data.isOwner === false)
+    })
     void readList(api).then(async (read) => {
       if (!current) return
       clearTimeout(timer)
@@ -158,6 +164,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
   const reload = useCallback(() => {
     setListing(null)
     setBackups([])
+    setInvited(false)
     setSlow(false)
     setAttempt((n) => n + 1)
   }, [])
@@ -205,6 +212,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
         )}
       </div>
       {data && backups.length > 0 && <BackupList backups={backups} onDiscard={discard} />}
+      {invited && <QuotaCard api={api} />}
       <div role="status">
         {!listing && slow && <p className={styles.text}>{t('loading')}</p>}
         {failure && <AuthNotice failure={failure} authUrl={authUrl} onRetry={retry} />}

@@ -18,13 +18,14 @@ from app.content.admin_schemas import (
     AdminPost,
     AdminPostPage,
     AdminPostSummary,
+    AdminQuota,
     AdminTags,
     CreateInput,
     PostInput,
     SaveInput,
 )
 from app.content.media import repositories as media_repositories
-from app.content.media.service import local_media_addresses, media_url
+from app.content.media.service import RECOVERY, local_media_addresses, media_url
 from app.content.models import Language, Post, PostStatus, PostWorkingCopy
 from app.content.tags import clean_name, clean_tags
 from app.core.errors import (
@@ -248,6 +249,30 @@ class AdminService:
             page=page,
             page_size=page_size,
             total=total,
+        )
+
+    async def quota(self) -> AdminQuota:
+        """The writer's own usage, counted as the limits count it."""
+        is_owner = self.owner_id is None
+        limits = limits_for(is_owner=is_owner)
+        now = self.clock()
+        today = day_start(now)
+        return AdminQuota(
+            is_owner=is_owner,
+            image_bytes=await media_repositories.stored_bytes(
+                self.session, deleted_after=now - RECOVERY, owner_id=self.owner_id
+            ),
+            image_bytes_limit=limits.image_bytes,
+            uploads_today=await media_repositories.count_created_since(
+                self.session, today, owner_id=self.owner_id
+            ),
+            uploads_limit=limits.daily_images,
+            drafts=await repositories.count_drafts(self.session, owner_id=self.owner_id),
+            drafts_limit=limits.drafts,
+            published_today=await repositories.count_first_published_since(
+                self.session, today, owner_id=self.owner_id
+            ),
+            publishes_limit=limits.daily_publishes,
         )
 
     async def used_tags(self) -> AdminTags:

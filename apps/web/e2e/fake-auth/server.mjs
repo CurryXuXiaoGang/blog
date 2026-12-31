@@ -56,6 +56,7 @@ const SESSIONS = {
   author: () => token(AUTHOR),
   'no-mfa': () => token(AUTHOR, { mfa: false }),
   stranger: () => token('e2e-stranger'),
+  writer: () => token('e2e-writer'),
   stale: forged,
 }
 

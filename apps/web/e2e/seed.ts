@@ -148,3 +148,42 @@ export function clearWorkingCopies(): void {
 export function clearMedia(): void {
   psql('TRUNCATE media;')
 }
+
+/** Lists an account as an invited writer; `removeWriter` takes it off again. */
+export function addWriter(userId: string): void {
+  psql(`INSERT INTO authors (user_id) VALUES (:'userId') ON CONFLICT DO NOTHING;`, { userId })
+}
+
+/** Removes the writer with everything seeded or written under the account. */
+export function removeWriter(userId: string): void {
+  psql(
+    `DELETE FROM post_working_copies WHERE user_id = :'userId';
+     DELETE FROM media WHERE user_id = :'userId';
+     DELETE FROM authors WHERE user_id = :'userId';`,
+    { userId },
+  )
+}
+
+/**
+ * Rows alone, to be counted: `images` uploads of today with `imageBytes` each, and `drafts`.
+ * Nothing is put into storage.
+ */
+export function seedUsage(
+  userId: string,
+  usage: { images: number; imageBytes: number; drafts: number },
+): void {
+  psql(
+    `INSERT INTO media (id, ext, width, height, size_bytes, user_id)
+     SELECT gen_random_uuid(), 'png', 20, 10, :'imageBytes'::int, :'userId'
+     FROM generate_series(1, :'images'::int);
+     INSERT INTO post_working_copies (id, title, user_id)
+     SELECT gen_random_uuid(), '示例草稿 ' || n, :'userId'
+     FROM generate_series(1, :'drafts'::int) AS n;`,
+    {
+      userId,
+      images: String(usage.images),
+      imageBytes: String(usage.imageBytes),
+      drafts: String(usage.drafts),
+    },
+  )
+}
