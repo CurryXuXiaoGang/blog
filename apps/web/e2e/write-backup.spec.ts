@@ -107,6 +107,21 @@ test.describe('未保存内容的本机备份', () => {
     await expect(button(page, '恢复')).toHaveCount(0)
   })
 
+  test('账号问到前就断网关掉，内容仍能找回', async ({ page, context }) => {
+    // Never answered: the page goes offline and away before it learns the account.
+    await context.route('**/api/v1/admin/me', () => {})
+    const address = await loseTab(context, '账号没问到')
+    await context.unroute('**/api/v1/admin/me')
+
+    await page.goto(address)
+    await expect(page.locator('main')).toContainText('账号没确认时写下的')
+    await button(page, '恢复').click()
+
+    await expect(title(page)).toHaveValue('账号没问到')
+    await expect(status(page)).toContainText('已保存')
+    expect(await stored(page)).toEqual([])
+  })
+
   test('保存成功后清除', async ({ page }) => {
     await openNew(page)
     await title(page).fill('写一点')

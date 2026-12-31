@@ -1,7 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure, AdminPost, PostFields } from '@/lib/admin-api'
-import { backupsOf, setBackupScope, writeBackup as store, type Backup } from './backup'
+import {
+  awaitBackupScope,
+  backupsOf,
+  setBackupScope,
+  writeBackup as store,
+  type Backup,
+} from './backup'
 import Editor from './Editor'
 // Compiled with this file, not during the first test that opens the preview: it is large.
 import './Preview'
@@ -2669,6 +2675,8 @@ describe('作者写的内容不翻译：标注跟文章语言', () => {
 })
 
 describe('本机备份按账号分开', () => {
+  const readStored = (key: string) => JSON.parse(localStorage.getItem(key)!) as unknown
+
   it('本机备份按账号分开 保存得 403 not_author 后，本账号的备份仍在', async () => {
     api.me.mockResolvedValue(account('a'))
     api.get.mockResolvedValue(found(post()))
@@ -2702,7 +2710,7 @@ describe('本机备份按账号分开', () => {
     type('标题', '甲的')
     await pass(2000)
     fireEvent(document, new Event('visibilitychange'))
-    expect(backupKeys()).toEqual([])
+    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-unclaimed:/)])
     expect(notice()).toBeNull()
 
     api.create.mockResolvedValue(failed({ kind: 'network' }))
@@ -2711,29 +2719,68 @@ describe('本机备份按账号分开', () => {
     expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
   })
 
-  it('本机备份按账号分开 新文章：写了之后问账号失败，存到记住的账号名下', async () => {
+  it('本机备份按账号分开 新文章：写了之后问账号失败，不记到任何账号名下，内容留着', async () => {
     localStorage.setItem('cx-write:scope', 'a')
     api.create.mockResolvedValue(failed({ kind: 'network' }))
     const answer = askedLater()
     await open(null)
-    type('标题', '甲的')
+    type('标题', '别人的')
     await pass(2000)
 
     await answer(failed({ kind: 'network' }))
 
-    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
+    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-unclaimed:/)])
+    expect(readStored(backupKeys()[0])).toMatchObject({ title: '别人的' })
     expect(notice()).toBeNull()
   })
 
-  it('本机备份按账号分开 上一次载入的账号不沿用：没问到之前不存', async () => {
+  it('本机备份按账号分开 上一次载入的账号不沿用', async () => {
     setBackupScope('a')
     askedLater()
     await open(null)
     type('标题', '别人的')
     await pass(2000)
 
-    expect(backupKeys()).toEqual([])
+    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-unclaimed:/)])
     expect(notice()).toBeNull()
+  })
+
+  it('本机备份按账号分开 账号没确认时写下的：这篇读不到时也先问，不自动套用', async () => {
+    awaitBackupScope()
+    writeBackup(ID, {
+      title: '不知是谁的',
+      summary: '',
+      slug: '',
+      bodyMarkdown: '',
+      baseVersion: 1,
+      changedAt: '2026-12-27T13:30:00Z',
+    })
+    api.me.mockResolvedValue(account('a'))
+    api.get.mockResolvedValue(failed({ kind: 'not_found' }))
+
+    await open(ID)
+
+    expect(screen.getByText('账号没确认时写下的')).toBeInTheDocument()
+    expect(field('标题')).toHaveValue('')
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('本机备份按账号分开 账号没确认时写下的：确认后在原编辑地址提示并标明', async () => {
+    api.me.mockResolvedValue(failed({ kind: 'network' }))
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'network' }))
+    await open(ID)
+    type('标题', '没确认时写的')
+    await pass(2000)
+    cleanup()
+
+    api.me.mockResolvedValue(account('a'))
+    await open(ID)
+
+    expect(screen.getByText('账号没确认时写下的')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '恢复' }))
+    await pass(1000)
+    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
   })
 
   it.each([
@@ -2813,7 +2860,19 @@ describe('本机备份按账号分开', () => {
 
     await answer(account('a'))
 
-    expect(localStorage.getItem('cx-write:scope')).toBeNull()
+    // Not told: nothing is listed.
+    localStorage.setItem(
+      'cx-write:backup-a:x:y',
+      JSON.stringify({
+        title: '甲',
+        summary: '',
+        slug: '',
+        bodyMarkdown: '',
+        baseVersion: 1,
+        changedAt: '2026-12-27T13:30:00Z',
+      }),
+    )
+    expect(backupsOf('x')).toEqual([])
   })
 
   it.each([
@@ -2846,7 +2905,6 @@ describe('本机备份按账号分开', () => {
       baseVersion: 1,
       changedAt: '2026-12-27T13:30:00Z',
     })
-    localStorage.setItem('cx-write:scope', '')
     api.me.mockResolvedValue(failed({ kind: 'network' }))
     api.get.mockResolvedValue(found(post()))
 

@@ -79,6 +79,7 @@ type FoundBackup = {
   title: string
   /** The backup's, else the post's, which restoring it would keep. */
   language?: Lang
+  unclaimed?: boolean
   changedAt: string
   restore(): void
   discard(): void
@@ -208,7 +209,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       }
       const picked = backups.find(({ copy }) => copy === readAddress().copy)
       const first = picked ?? backups[0]
-      if (gone && first) {
+      // Whose an unclaimed one is, nobody knows: that one is asked about, never taken over unasked.
+      if (gone && first && !first.unclaimed) {
         // Not a choice to make: there is nothing else to show. Another one stays for the next time.
         restore(first)
         return { untouched: () => false, keep: () => keeper.changed() }
@@ -221,6 +223,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
           title: backup.data.title,
           language: backup.data.language ?? post?.language,
           changedAt: backup.data.changedAt,
+          unclaimed: backup.unclaimed,
           restore() {
             setAddress(postId, marked)
             restore(backup)
@@ -389,7 +392,8 @@ function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
 }
 
 /** Asks what to do with unsaved content from before, once for each that is stored. */
-function BackupPrompt({ title, language, changedAt, restore, discard }: Omit<FoundBackup, 'key'>) {
+function BackupPrompt(props: Omit<FoundBackup, 'key'>) {
+  const { title, language, changedAt, unclaimed, restore, discard } = props
   const textId = useId()
   const t = useWriteText()
   return (
@@ -397,6 +401,7 @@ function BackupPrompt({ title, language, changedAt, restore, discard }: Omit<Fou
       <p id={textId} role="alert" className={styles.text}>
         {t('backupFound', { time: formatDateTime(changedAt) })}
       </p>
+      {unclaimed && <p className={styles.text}>{t('unclaimedBackup')}</p>}
       <div className={styles.choices}>
         <button type="button" className={styles.button} aria-describedby={textId} onClick={restore}>
           {t('restore')}
@@ -540,12 +545,13 @@ function EditForm(props: FormProps) {
         )}
         {/* Hidden, not taken away: the inputs keep their caret and what can be undone. */}
         <div hidden={previewing}>
-          {found.map(({ key, title, language, changedAt, restore, discard }) => (
+          {found.map(({ key, title, language, changedAt, unclaimed, restore, discard }) => (
             <BackupPrompt
               key={key}
               title={title}
               language={language}
               changedAt={changedAt}
+              unclaimed={unclaimed}
               restore={() => {
                 heading.focus()
                 restore()

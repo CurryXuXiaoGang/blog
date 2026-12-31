@@ -7,7 +7,8 @@ import type { AdminFailure, AdminResult, PostFields, PostInputFields } from '@/l
 import type { AdminMe } from '@/lib/api-client'
 import { fillFrom, pick, same, type SaveState } from './saveController'
 
-const SCOPE_KEY = 'cx-write:scope'
+/** Where content goes while the account is not confirmed: under no one's name. */
+const UNCLAIMED = 'unclaimed'
 const WRITE_AFTER_MS = 1000
 
 /**
@@ -43,33 +44,33 @@ function parse(stored: string): Backup | null {
   }
 }
 
-/** A stored backup: of which post, and under which random string of the page that wrote it. */
-export type StoredBackup = { id: string; copy: string; data: Backup }
+/**
+ * A stored backup: of which post, and under which random string of the page that wrote it.
+ * `unclaimed` marks one written before the account was confirmed: whose it is, nobody knows.
+ */
+export type StoredBackup = { id: string; copy: string; data: Backup; unclaimed?: true }
 
 /** Null for the owner, whose keys are those from before there were other authors (design D9). */
 type Scope = string | null
 
-/*
- * Whose backups these are: undefined while the account is being asked about, and when this browser
- * was never told. Nothing is kept or listed then.
- */
+/** Whose backups these are: undefined unless this load was told. */
 let scope: Scope | undefined
 /** True until the answer about the account is in. */
 let pending = true
-/** False unless this load was told: what is stored may else be another account's. */
-let listable = false
+/** The answer was that this visitor may not write: nothing is kept then. */
+let refused = false
 
 /** To be called when a page that keeps backups loads: nothing said before counts for it. */
 export function awaitBackupScope(): void {
   scope = undefined
   pending = true
-  listable = false
+  refused = false
 }
 
 export function setBackupScope(next: Scope): void {
   scope = next
   pending = false
-  listable = true
+  refused = false
 }
 
 const prefixOf = (of: Scope) => (of === null ? 'cx-write:backup:' : `cx-write:backup-${of}:`)
@@ -81,25 +82,10 @@ export const isRefusal = ({ kind }: AdminFailure) =>
   kind === 'not_author' ||
   kind === 'still_unauthenticated'
 
-/** The account last told of; undefined when there is none. */
-function remembered(): Scope | undefined {
-  try {
-    const stored = localStorage.getItem(SCOPE_KEY)
-    return stored === null ? undefined : stored || null
-  } catch {
-    return undefined
-  }
-}
-
 /** To be called with the answer about the account. */
 export function applyScope(result: AdminResult<AdminMe>): void {
   if (result.ok) {
     setBackupScope(result.data.backupScope)
-    try {
-      localStorage.setItem(SCOPE_KEY, result.data.backupScope ?? '')
-    } catch {
-      // Then nothing can be kept either.
-    }
     return
   }
   const { failure } = result
@@ -108,16 +94,18 @@ export function applyScope(result: AdminResult<AdminMe>): void {
     setBackupScope(null)
     return
   }
+  scope = undefined
   pending = false
-  listable = false
-  // What was last told says where to write, and nothing about who is looking now.
-  scope = isRefusal(failure) ? undefined : remembered()
+  refused = isRefusal(failure)
 }
 
-/** Answered, with nowhere to keep anything: refused, or unable to tell with no account remembered. */
+/** Answered, and the account is still not confirmed. */
 export const isScopeUnknown = () => !pending && scope === undefined
 
-const keyOf = ({ id, copy }: Omit<StoredBackup, 'data'>, of: Scope) =>
+/** Where to write now: undefined when nothing may be kept. */
+const target = (): Scope | undefined => (scope !== undefined || refused ? scope : UNCLAIMED)
+
+const keyOf = ({ id, copy }: Pick<StoredBackup, 'id' | 'copy'>, of: Scope) =>
   `${prefixOf(of)}${id}:${copy}`
 
 // A browser may refuse any use of localStorage, reading included; the page then does without.
@@ -159,28 +147,37 @@ function discardAs(of: Scope | undefined, { data, ...where }: StoredBackup): voi
 }
 
 /** False when the browser did not keep it. */
-export const writeBackup = (backup: StoredBackup) => writeAs(scope, backup)
+export const writeBackup = (backup: StoredBackup) => writeAs(target(), backup)
 
 /** Removes a backup, unless its page has written something newer there since it was read. */
-export const discardBackup = (backup: StoredBackup) => discardAs(scope, backup)
+export const discardBackup = (backup: StoredBackup) =>
+  discardAs(backup.unclaimed ? UNCLAIMED : scope, backup)
 
-/** Every backup of this account in this browser, the last changed first. */
-export function listBackups(): StoredBackup[] {
-  if (!listable || scope === undefined) return []
-  const prefix = prefixOf(scope)
+function stored(of: Scope): StoredBackup[] {
+  const prefix = prefixOf(of)
   let keys: string[]
   try {
     keys = Object.keys(localStorage).filter((key) => key.startsWith(prefix))
   } catch {
     return []
   }
-  return keys
-    .flatMap((key) => {
-      const [id, copy] = key.slice(prefix.length).split(':')
-      const data = read(key)
-      return id && copy && data ? [{ id, copy, data }] : []
-    })
-    .sort((a, b) => Date.parse(b.data.changedAt) - Date.parse(a.data.changedAt))
+  return keys.flatMap((key) => {
+    const [id, copy] = key.slice(prefix.length).split(':')
+    const data = read(key)
+    const mark = of === UNCLAIMED ? { unclaimed: true as const } : {}
+    return id && copy && data ? [{ id, copy, data, ...mark }] : []
+  })
+}
+
+/**
+ * The backups of this account in this browser and those nobody is known to have written, the last
+ * changed first. None unless this load was told the account.
+ */
+export function listBackups(): StoredBackup[] {
+  if (scope === undefined) return []
+  return [...stored(scope), ...stored(UNCLAIMED)].sort(
+    (a, b) => Date.parse(b.data.changedAt) - Date.parse(a.data.changedAt),
+  )
 }
 
 /** The backups of one post, the last changed first. */
@@ -222,7 +219,9 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Whose this page's copies are, fixed once known: a later load may ask and be told otherwise. */
   let owner: { scope: Scope | undefined } | null = null
-  const fixed = () => (owner ??= pending ? null : { scope })
+  const fixed = () => (owner ??= scope !== undefined || refused ? { scope } : null)
+  const placeOf = (backup: StoredBackup) => (backup.unclaimed ? UNCLAIMED : fixed()?.scope)
+  const discard = (backup: StoredBackup) => discardAs(placeOf(backup), backup)
   fixed()
 
   function write() {
@@ -230,24 +229,24 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     timer = undefined
     const state = read()
     const { dirty, fields, tagsUnknown, languageUnknown } = state
-    // Until it is known whose this is, storage is left alone.
     const own = fixed()
-    if (!dirty || !own) return
+    if (!dirty) return
     // Unsaved without a change here: the post was deleted elsewhere.
     changedAt ||= new Date().toISOString()
     // What the page never knew is not to be restored over the server's.
     const tags = tagsUnknown ? undefined : fields.tags
     const language = languageUnknown ? undefined : fields.language
-    const next = {
+    const next: StoredBackup = {
       id,
       copy,
+      ...(!own && { unclaimed: true }),
       data: { ...pick(fields), tags, language, baseVersion: versionOf(state), changedAt },
     }
-    const kept = writeAs(own.scope, next)
+    const kept = writeAs(own ? own.scope : UNCLAIMED, next)
     if (kept) {
-      // Only now that the content is here as well, or that the new id has it.
-      if (restored) discardAs(own.scope, restored)
-      if (mine && mine.id !== id) discardAs(own.scope, mine)
+      // Only now that the content is here as well, or that the new id or account has it.
+      if (restored) discard(restored)
+      if (mine && (mine.id !== id || mine.unclaimed !== next.unclaimed)) discard(mine)
       restored = null
       mine = next
     }
@@ -264,13 +263,16 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     if (!dirty) {
       clearTimeout(timer)
       timer = undefined
-      // There is nothing to remove before the account is known.
-      const own = fixed()
-      if (restored) discardAs(own?.scope, restored)
-      if (mine) discardAs(own?.scope, mine)
+      if (restored) discard(restored)
+      if (mine) discard(mine)
       restored = mine = null
-    } else if (mine && mine.data.baseVersion !== versionOf(state)) {
-      // At once: with the version before its own save, the author would restore into a conflict.
+    } else if (
+      mine &&
+      (mine.data.baseVersion !== versionOf(state) ||
+        (mine.unclaimed && fixed()?.scope !== undefined))
+    ) {
+      // At once: with the version before its own save, the author would restore into a conflict;
+      // and what has an account now is not to stay where anyone may take it.
       write()
     } else if (mine?.id !== id || !same(mine.data, fields)) {
       // Not put off by further typing, so that someone who never pauses is covered as well.
@@ -280,7 +282,7 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
 
   /** Another tab discarded this page's copy, or everything. What is not saved here goes back. */
   const removed = ({ key, newValue }: StorageEvent) => {
-    const own = fixed()?.scope
+    const own = mine ? placeOf(mine) : undefined
     const gone = mine && own !== undefined && key === keyOf(mine, own) && newValue === null
     if (key === null || gone) write()
   }
