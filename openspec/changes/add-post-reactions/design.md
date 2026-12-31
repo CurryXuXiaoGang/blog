@@ -201,6 +201,14 @@
 - 主规格 `integration-curryxu` 的 Purpose 写着「不保存任何账号信息」，增量改不了 Purpose、主规格禁止手改；归档时由归档技能处理不了的话记为待办 —— Agent 自定。
 - 「curryxu主页 确认 401」指线上注销接收接口对不带令牌的 `POST` 回 401（`add-account-events` verification.md S2；404 表示还没上线）—— Agent 自定。
 
+### 终审修复（Agent 自定）
+
+- 第一次读点赞数失败（任何原因）什么都不显示：开关关着时不能让读者看到一个还不存在的功能报错。代价：开关开着时首读失败，按钮要刷新页面才出现（基线 design.md §6 的就地重试只在已知功能开着之后给）。
+- 读到 404 把「已知开着」清掉。
+- 收藏接口带文章语言 `language`，缺省按中文；`aria-label`「取消收藏：标题」整体用界面语言。
+- 收藏标题样式照 `PostList`（字号、字重、仅悬停与键盘焦点时下划线），样式测试的选择器白名单加一项。
+- 注销处理日志（D20）为 INFO `reader: id=<readers.id> action=account_deleted`，只在有读者行时写；写在提交之前，回滚的清除也会留下一行。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
