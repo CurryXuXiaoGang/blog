@@ -71,6 +71,18 @@
 
 实施后由独立子代理评审 `d739671..4add028`：规格符合，无 Critical / Important。Minor 3 条，均不改：缩进与 Tab 断言未单独见过失败（已用上面的临时脚本补证）；预览页用例只查溢出（同一组件，plan 如此）；手写 `text` 块里放超宽元素时可滚动但无 Tab 停靠点（C4 与 D3 的结果，极少见）。
 
+### 并入 main 之后
+
+合并提交 `8c8e450`（普通 merge `origin/main`，含 PR #20 标签，无冲突；`post.module.css` 自动合并）。在这棵树上由开实施会话的外层会话运行：
+
+| 命令 | 结果 |
+|---|---|
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` | 退出 0：api pytest 1480 passed；web vitest 65 文件 2192 passed |
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make e2e E2E_ARGS="post-reading.spec.ts write-preview.spec.ts post-quality.spec.ts keyboard.spec.ts --reporter=line"` | 退出 0：48 passed、4 skipped |
+| `openspec validate update-text-block-wrap --strict` | valid |
+
+PR #20 改了主规格 `post-reading`，但没有动「代码高亮与复制」，增量规格的 MODIFIED 仍与原文一致。截图拍于合并之前（示例文章不带标签）。
+
 ### 没有验证
 
 - 只在 Chromium 跑过；Firefox、Safari 以及真机手指长按选择复制没有试。
