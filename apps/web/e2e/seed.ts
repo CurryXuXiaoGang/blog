@@ -154,7 +154,10 @@ export function addWriter(userId: string): void {
   psql(`INSERT INTO authors (user_id) VALUES (:'userId') ON CONFLICT DO NOTHING;`, { userId })
 }
 
-/** Removes the writer with everything seeded or written under the account. */
+/**
+ * Removes the writer with their working copies and images. Rows of `posts` stay: clear those with
+ * `clearPosts`.
+ */
 export function removeWriter(userId: string): void {
   psql(
     `DELETE FROM post_working_copies WHERE user_id = :'userId';

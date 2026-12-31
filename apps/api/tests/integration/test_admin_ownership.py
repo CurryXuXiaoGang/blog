@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import partial
 
 import httpx
@@ -13,6 +14,7 @@ from fastapi import FastAPI
 from moto import mock_aws
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.media.models import Media
 from app.content.models import Post, PostWorkingCopy
 from tests.image_samples import png
 from tests.integration.admin_client import (
@@ -24,6 +26,7 @@ from tests.integration.admin_client import (
     build_app,
     same_app_client,
 )
+from tests.integration.posts_factory import make_post
 from tests.integration.test_admin_access import _admin_operations
 from tests.integration.test_media_serving import BUCKET, ENDPOINT, _upload
 
@@ -425,6 +428,37 @@ async def test_写作页显示我的额度__站长没有草稿与发布上限(
         "publishedToday": 1,
         "publishesLimit": None,
     }
+
+
+async def test_写作页显示我的额度__上海零点前的上传与发布不算今天的(
+    postgres_url: str, db_session: AsyncSession, media_app: FastAPI
+) -> None:
+    # one minute past 00:00 on 2 March in Asia/Shanghai, which is still 1 March in UTC
+    media_app.state.clock = lambda: datetime(2026, 3, 1, 16, 1, tzinfo=UTC)
+    before = datetime(2026, 3, 1, 15, 59, tzinfo=UTC)
+    await add_writer(db_session, WRITER)
+    post = await make_post(db_session, "yesterdays", published_at=before)
+    post.user_id = WRITER
+    db_session.add(
+        Media(
+            id=uuid.uuid4(),
+            ext="png",
+            width=1,
+            height=1,
+            size_bytes=7,
+            created_at=before,
+            updated_at=before,
+            user_id=WRITER,
+        )
+    )
+    await db_session.commit()
+
+    async with admin_client(postgres_url, app=media_app, sub=WRITER) as writer:
+        answer = (await writer.get(_QUOTA)).json()
+
+    # the rows are the writer's, and are counted where the day does not matter
+    assert answer["imageBytes"] == 7
+    assert (answer["uploadsToday"], answer["publishedToday"]) == (0, 0)
 
 
 def test_别人的文章按不存在处理__每条写作路由都登记了隔离用例(postgres_url: str) -> None:

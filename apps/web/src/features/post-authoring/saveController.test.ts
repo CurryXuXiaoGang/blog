@@ -2607,6 +2607,25 @@ describe('正在编辑的草稿已被删除', () => {
     expect(save).toHaveBeenLastCalledWith(NEXT_ID, 1, wrote('甲乙丙'))
   })
 
+  it('草稿数量上限 / 另存为新稿到达上限：两个选项还在，不自己重发', async () => {
+    await lose()
+    create.mockResolvedValue(failed({ kind: 'draft_limit', limit: 100 }))
+
+    expect(await controller.saveAsNew()).toBe(false)
+    window.dispatchEvent(new Event('online'))
+    await pass(60_000)
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(onIdChange).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      gone: true,
+      dirty: true,
+      phase: 'failed',
+      fields: written('甲'),
+      failure: { kind: 'draft_limit', limit: 100 },
+    })
+  })
+
   it('另一台设备删掉后另存 / 失败时两个选项还在，再点用同一个新编号', async () => {
     await lose()
     create.mockResolvedValueOnce(failed(NETWORK))
@@ -4342,6 +4361,21 @@ describe('选择文章语言：从没见过语言', () => {
 
 describe('每日发布上限', () => {
   const USED_UP = failed({ kind: 'daily_publish_limit', limit: 5 })
+
+  it('每日发布上限 / 第六篇：之后手动保存成功，提示仍在', async () => {
+    start(post(1, written('正文')))
+    publish.mockResolvedValue(USED_UP)
+
+    await controller.act('publish', controller.state)
+    controller.edit(written('正文续'))
+    expect(await controller.flush()).toBe(true)
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      action: { kind: 'publish', failure: { kind: 'daily_publish_limit', limit: 5 } },
+    })
+  })
 
   it('每日发布上限 / 第六篇：之后的自动保存照常，提示不被清掉', async () => {
     start(post(1, written('正文')))

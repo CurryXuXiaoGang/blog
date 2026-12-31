@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { AdminApi, AdminResult } from '@/lib/admin-api'
 import type { AdminQuota } from '@/lib/api-client'
 import type { WriteKey } from './messages'
@@ -15,6 +15,8 @@ type Item = {
   text: string
   /** What else the writer needs to know about this number. */
   note?: WriteKey
+  /** How to make room again, said when this number is close to its limit. */
+  free?: WriteKey
 }
 
 /** "24 / 200 MB": the unit is written once when both sides have it. */
@@ -37,9 +39,13 @@ function itemsOf(quota: AdminQuota, t: Translate): Item[] {
       limit: quota.imageBytesLimit,
       text: bytesText(quota.imageBytes, quota.imageBytesLimit, t),
       note: 'quotaImagesNote',
+      free: 'quotaImagesFree',
     },
     ...daily(count('quotaUploads', 'quotaImageCount', quota.uploadsToday, quota.uploadsLimit)),
-    ...count('quotaDrafts', 'quotaDraftCount', quota.drafts, quota.draftsLimit),
+    ...count('quotaDrafts', 'quotaDraftCount', quota.drafts, quota.draftsLimit).map((item) => ({
+      ...item,
+      free: 'quotaDraftsFree' as const,
+    })),
     ...daily(count('quotaPublished', 'quotaPostCount', quota.publishedToday, quota.publishesLimit)),
   ]
 }
@@ -98,10 +104,13 @@ export default function QuotaCard({ api }: { api: AdminApi }) {
       )}
       {/* There from the start, so that what appears in it is read out. */}
       <div role="status">
-        {near.map(({ name, used, limit }) => (
-          <p key={name} className={`${styles.hint} ${styles.changed}`}>
-            {t(used >= limit ? 'quotaReached' : 'quotaNear', { name: t(name) })}
-          </p>
+        {near.map(({ name, used, limit, free }) => (
+          <Fragment key={name}>
+            <p className={`${styles.hint} ${styles.changed}`}>
+              {t(used >= limit ? 'quotaReached' : 'quotaNear', { name: t(name) })}
+            </p>
+            {free && <p className={styles.hint}>{t(free)}</p>}
+          </Fragment>
         ))}
         {result && !result.ok && (
           <div className={styles.notice}>

@@ -555,6 +555,22 @@ async def test_上传上限__全站满了(
     assert _keys(bucket) == []
 
 
+async def test_上传上限__全站仍计删除不到30天的(
+    author: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+) -> None:
+    data = png(20, 10)
+    await _add(
+        db_session,
+        *_filling(_SITE_LIMIT - _MB - len(data) + 1, user_id=WRITER_B),
+        _row(size_bytes=_MB, deleted_at=_NOW - timedelta(days=29), user_id=WRITER_B),
+    )
+
+    response = await _put(author, data)
+
+    _assert_problem(response, 409, "site_full")
+    assert _keys(bucket) == []
+
+
 async def test_上传上限__全站刚好装得下且不计删除超过30天的(
     author: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
