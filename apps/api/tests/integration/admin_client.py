@@ -70,6 +70,14 @@ async def admin_client(
         yield client
 
 
+def same_app_client(app: FastAPI, *, sub: str | None) -> httpx.AsyncClient:
+    """Another caller of an app that an `admin_client` keeps running; None is a reader, who
+    sends no cookie and no Origin."""
+    headers = {} if sub is None else {"Cookie": f"cx_access={token(sub=sub)}", "Origin": SITE}
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    return httpx.AsyncClient(transport=transport, base_url="http://test", headers=headers)
+
+
 def build_app(postgres_url: str, *, author: str | None = AUTHOR, **settings: Any) -> FastAPI:
     # every setting the guard reads is explicit, whatever the developer's shell exports
     return create_app(

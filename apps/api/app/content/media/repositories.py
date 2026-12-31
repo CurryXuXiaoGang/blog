@@ -116,8 +116,11 @@ async def find_working_referrers(
 
 
 async def find_public(session: AsyncSession, media_id: uuid.UUID) -> Media | None:
-    """The image, if it is not deleted and what readers see of some post refers to it."""
+    """The image, if it is not deleted and what readers see of some post of its writer's refers
+    to it."""
     referred_to = sql_exists().where(
+        # NULL, the site owner, matches NULL
+        Post.user_id.is_not_distinct_from(Media.user_id),
         Post.status == PostStatus.PUBLISHED,
         Post.body_markdown.contains(reference(media_id)),
     )
@@ -125,9 +128,13 @@ async def find_public(session: AsyncSession, media_id: uuid.UUID) -> Media | Non
     return (await session.execute(statement)).scalar_one_or_none()
 
 
-async def find_in_use(session: AsyncSession, media_ids: set[uuid.UUID]) -> Sequence[Media]:
-    """Those of `media_ids` that exist and are not deleted."""
-    statement = select(Media).where(Media.id.in_(media_ids), Media.deleted_at.is_(None))
+async def find_in_use(
+    session: AsyncSession, media_ids: set[uuid.UUID], *, owner_id: str | None
+) -> Sequence[Media]:
+    """Those of `media_ids` that are the writer's and not deleted."""
+    statement = select(Media).where(
+        Media.id.in_(media_ids), owned_by(Media.user_id, owner_id), Media.deleted_at.is_(None)
+    )
     return (await session.execute(statement)).scalars().all()
 
 

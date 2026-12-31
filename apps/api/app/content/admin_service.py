@@ -429,11 +429,14 @@ class AdminService:
         copy.language = "zh"
 
     async def check_images(self, body: str) -> None:
-        """Readers must not be shown a picture that never arrived or has been deleted."""
+        """Readers must not be shown a picture that never arrived, has been deleted or is another
+        writer's."""
         wanted = local_media_addresses(body)
         if not wanted:
             return
-        found = await media_repositories.find_in_use(self.session, set(wanted.values()))
+        found = await media_repositories.find_in_use(
+            self.session, set(wanted.values()), owner_id=self.owner_id
+        )
         # the whole address: a wrong size or extension is served as 404 too (design D2)
         if wanted.keys() - {media_url(media) for media in found}:
             message = "正文里有没传上去或已删除的图片"

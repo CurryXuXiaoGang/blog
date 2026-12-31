@@ -207,7 +207,7 @@ async def _lacks_a_picture(session: AsyncSession, body: str) -> bool:
     wanted = local_media_ids(body)
     if not wanted:
         return False
-    found = await media_repositories.find_in_use(session, wanted)
+    found = await media_repositories.find_in_use(session, wanted, owner_id=None)
     return len(found) < len(wanted)
 
 
