@@ -279,3 +279,73 @@
 | prod BR-9 | 未认领备份只含内容，不含账号信息 |
 
 **结论**：原 W1、W2 已修复，合并没有改坏别处；没有 CRITICAL。新发现 W4（修复引入，建议归档前改）与 W5。D17 的做法仍待主人确认。没有做 Human Acceptance、线上账号与部署后验证。
+
+## 合并前独立复查（bda6b51 之后）
+
+时间 2027-01-01 01:28（系统时钟）；被测提交 `9be4e737edc10b1ddaf6f744f5d423099e0f64ec`；**新上下文**（没有参与实现，未采信实现方自述）。没有改实现代码。范围：W4、W5 的修复，合并 `origin/main`（`df78feb`，含 PR #28），规格与代码的一致性。
+
+### 结果
+
+| 项 | 结果 | 依据 |
+|---|---|---|
+| W4 空白备份 | 已修复，没有发现新的丢内容或串号 | 修复前源码配现在的用例：2 个 W4 用例失败；现在通过。临时用例 3 个通过：已删除且空白时后台、离开、关闭都不写；未删除而清空仍写；已删除页写后删光保留上一份（D18） |
+| W5 续期两次 | 已修复；串号无关（续期结果不带账号内容） | 修复前源码配现在的用例：3 个续期用例失败；现在通过。续期之后才发出的请求照常续期有用例。唯一调用方是 `admin-api.ts:136`。边界见 S1 |
+| 迁移 0012 | 通过 | `test_migrations.py`：单一头、从 0011 升级、旧行归属为空、回滚到 0011、再升级 |
+| main 新增接口的归属隔离 | 没有发现能看到或改到别人内容的路径 | 阅读量两个接口只认已发布文章、默认关闭；搜索、相关文章、订阅源、sitemap 不读工作稿与图片表，响应不含归属列；注销通知接收只认登录服务签名，清理列表为空。写作列表不带阅读量 |
+| 合并冲突处理 | 通过 | `git show --remerge-diff 9be4e73`：冲突只在生成的接口客户端，两边的符号都在；手工改动只有迁移改号、对应用例、D20 |
+| 主规格会不会被 MODIFIED 覆盖 | 不会 | post-authoring、media 的每条 MODIFIED 与当前主规格逐行比较，只有本 change 要加改的行，没有删掉别的 change 归档进来的内容；其他在途 change 不改这两个能力和 agent-drafts |
+
+### 本次自己跑的命令
+
+都经 `lockf -k -t 3600 /tmp/curryxu-full-check.lock` 排队。
+
+| 命令 | 结果 |
+|---|---|
+| pytest：admin_ownership、admin_access、migrations、media_library、media_upload、admin_publish、agent_drafts 及阅读量、账号事件相关文件 | 360 passed |
+| vitest：`features/post-authoring`、`lib/admin-api.test.ts`（含 3 个临时用例） | 30 文件、1816 passed |
+| vitest：临时目录里用 `bda6b51` 的 `backup.ts`、`admin-api.ts`、`login.ts` 跑 `admin-api.test.ts`、`Editor.test.tsx` | 预期失败：5 failed / 261 passed |
+| `openspec validate add-post-ownership --strict` | 通过 |
+| `gh pr checks 26`（`9be4e73`） | check、make-check、e2e、security 均 pass；PR 为草稿、可合并 |
+
+临时用例与临时目录已删除。没有重跑全量 `make check`、本机 `make e2e`。
+
+### CRITICAL
+
+| 编号 | 内容 | 处理结论 |
+|---|---|---|
+| C1 | **与主规格 integration-curryxu 冲突，本 change 没有对应增量。** 「登录凭据与账号编号不外泄」写着账号编号 MUST NOT 出现在博客的**数据库**（`openspec/specs/integration-curryxu/spec.md:139`）；本 change 把受邀作者的编号存进 `posts`、`post_working_copies`、`media`、`authors`。现有用例 `test_credential_privacy.py:126` 只用站长（存空值）和被拒绝的账号，所以仍通过。线上现在没有往名单加人的入口，实际没有编号入库；问题在规格，归档后主规格会与实现矛盾 | 只记录。归档前给本 change 加 integration-curryxu 的 MODIFIED：例外限于内容归属列与作者名单里受邀作者的编号（日志、错误响应、仓库、流水线仍禁止），并看一下同能力「博客数据库不保存账号数据」的措辞。在途的 `add-post-reactions` 也 MODIFIED 这两条（基于现在的原文，例外只写了读者数据），后归档的会覆盖先归档的，两边要对齐文字 |
+
+### WARNING
+
+| 编号 | 内容 | 处理结论 |
+|---|---|---|
+| W1 | D17（账号未知时记「未认领」备份，确认了身份的任何作者可见）仍标着「协调者决定，待主人确认」 | 归档或合并前请主人表态 |
+| W2 | 本文件没有记录 W4、W5 的修复和合并 main 之后的全量结果。任务书称 `make check`（1736 + 2535）、`make e2e`（593 过、10 跳过）通过，本次没有重跑，不作为本次证据 | 由实现方按实际输出补记；本次可核实的是上表的 CI 结果 |
+
+### SUGGESTION
+
+| 编号 | 内容 | 处理结论 |
+|---|---|---|
+| S1 | `login.ts:20`：请求在某次续期完成前发出、却拖过一个访问令牌有效期才回 401 时，会沿用旧结果、不再续期，重发后报 `still_unauthenticated`。需要单个请求挂很久，下一次请求即恢复。只读代码得出 | 可接受 |
+| S2 | design 的 Context 仍写「博客收不到注销事件」。main 已有接收接口和登记点 `app.state.account_cleanups`；D13 的延后仍成立（名单无法加人），但现在收到受邀作者的注销通知会回 204 而什么也不清 | 第 6 批开门前随第 5 批登记；顺手改 Context |
+| S3 | 订阅源仍把每篇作者写成 `curry`（`feeds/service.py:62`）；上次复查说补进 design R11，没有看到 | 第 2 批处理 |
+| S4 | 上次的 S1（换账号后旧页面）、S2（`backupScope` 无密钥摘要）、S3（写函数不带归属参数）和修复复核的 S2（已删除文章上自己的备份较新时不提示未认领那份，`Editor.tsx:213`）仍在 | 维持原处理 |
+
+### 结论
+
+W4、W5 已修好，合并没有发现问题；**1 个 CRITICAL（C1，规格缺增量，归档前必须补）**，2 个 WARNING。没有做 Human Acceptance、线上账号与部署后验证。
+
+## Baseline Compliance
+
+同一次复查，提交 `9be4e73`。
+
+| 条款 | 结果 |
+|---|---|
+| arch §1 依赖 | 符合：与 `origin/main` 的差异里没有依赖清单、锁文件、`deploy/`、`.github/` |
+| arch §2 绿灯 | 以 CI 的 make-check 通过为据；本次只跑了定向测试 |
+| arch §3 分层、接口与迁移 | 符合：迁移只加列、索引、表，接在 0011 后 |
+| arch §3 个人数据、登记制 | 偏离 D1（可空）、D13（登记延后），已批准；见 S2 |
+| arch §4、§5 | 这次改动没有新增日志；隔离测试连真实 PostgreSQL；lint、类型检查以 CI 为据 |
+| arch §7 | 符合：作者判定与两步验证在服务端 |
+| docs/baseline/design.md §6 | 符合：别人的内容与不存在同样处理；这次改动没有新增界面元素 |
+| prod BR-1、BR-7、BR-9 | 本次核对范围内符合；账号编号入库与主规格措辞的冲突见 C1 |
