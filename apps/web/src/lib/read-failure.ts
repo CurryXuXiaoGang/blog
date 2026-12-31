@@ -2,6 +2,8 @@ import { createLogger } from '@/lib/logging/logger'
 
 /** What an article address may look like. */
 export const SLUG = /^[a-z0-9-]{1,100}$/
+/** What an author address may look like. */
+export const HANDLE = /^[a-z0-9-]{2,30}$/
 
 const logger = createLogger()
 

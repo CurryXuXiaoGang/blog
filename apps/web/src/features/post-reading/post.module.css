@@ -323,13 +323,14 @@
     min-height: var(--space-12);
   }
 
-  /* A box of its own, not .tap-target: that would reach over the tags just below. */
+  /* A box of its own, not .tap-target: that would reach over the tags just below. Wider than
+     44px, so that a short name placed between two pixels still takes a tap at its edges. */
   .author {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: var(--tap-target);
-    min-width: var(--tap-target);
+    min-width: var(--space-12);
   }
 
   /* Only the links are targets; the preview's words keep their size. */

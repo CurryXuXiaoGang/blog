@@ -76,6 +76,12 @@ export const zh = {
   searchTitle: '搜索 · curryxu',
   relatedPosts: '相关文章',
   aboutAuthor: '关于作者',
+  blogIntro: '这里记录技术思考与学习笔记。',
+  authors: '作者',
+  noAuthorPosts: '还没有已发布的文章',
+  authorsTitle: '作者 · curryxu',
+  authorTitle: '{name} · curryxu',
+  authorDescription: '{name} 发布的文章。',
 }
 
 export type MessageKey = keyof typeof zh
@@ -155,6 +161,12 @@ export const en: Record<MessageKey, string> = {
   searchTitle: 'Search · curryxu',
   relatedPosts: 'Related posts',
   aboutAuthor: 'About the author',
+  blogIntro: 'Notes on technology and things I’m learning.',
+  authors: 'Authors',
+  noAuthorPosts: 'No published posts yet',
+  authorsTitle: 'Authors · curryxu',
+  authorTitle: '{name} · curryxu',
+  authorDescription: 'Posts by {name}.',
 }
 
 const tables = { zh, en }
