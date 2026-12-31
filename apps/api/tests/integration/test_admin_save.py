@@ -544,3 +544,68 @@ async def test_标签随发布生效__只改标签也涨版本_重发不再涨(
     assert (saved.json()["version"], again.json()["version"]) == (4, 4)
     _assert_problem(stale, 409, "version_conflict")
     assert await _stored_tags(db_session, post_id) == ["新"]
+
+
+async def test_语言参与自动保存与冲突处理__只改语言也递增版本号并会冲突(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _make_draft(db_session)
+
+    async with admin_client(postgres_url) as client:
+        url = f"{_POSTS}/{post_id}"
+        saved = await client.put(url, json={"version": 3, **_CONTENT, "language": "en"})
+        stale = await client.put(url, json={"version": 3, **_CONTENT, "title": "乙改的"})
+
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()["language"], saved.json()["version"]) == ("en", 4)
+    _assert_problem(stale, 409, "version_conflict")
+    assert await _stored(db_session, post_id) == (_CONTENT, 4)
+
+
+async def test_语言参与自动保存与冲突处理__不带语言的保存(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _make_draft(db_session, language="en")
+
+    async with admin_client(postgres_url) as client:
+        response = await client.put(
+            f"{_POSTS}/{post_id}", json={"version": 3, **_CONTENT, "title": "新标题"}
+        )
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["language"], response.json()["version"]) == ("en", 4)
+
+
+async def test_上线期间新旧版本混用仍能写作__旧页面配新后端(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _make_draft(db_session, language="en", tags=["示例"])
+    # what the page from before this change sends: everything it knows, tags included
+    old_page = {"version": 3, **_CONTENT, "tags": ["示例"], "bodyMarkdown": "新正文"}
+
+    async with admin_client(postgres_url) as client:
+        response = await client.put(f"{_POSTS}/{post_id}", json=old_page)
+
+    assert response.status_code == 200, response.text
+    copy = await db_session.get_one(PostWorkingCopy, post_id, populate_existing=True)
+    assert (copy.body_markdown, copy.language) == ("新正文", "en")
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+async def test_语言参与自动保存与冲突处理__不合法的值(
+    postgres_url: str, db_session: AsyncSession, method: str
+) -> None:
+    post_id = await _make_draft(db_session) if method == "PUT" else uuid.uuid4()
+    url = f"{_POSTS}/{post_id}" if method == "PUT" else _POSTS
+    key: dict[str, object] = {"version": 3} if method == "PUT" else {"id": str(post_id)}
+
+    async with admin_client(postgres_url) as client:
+        response = await _send(client, method, url, key | _CONTENT | {"language": "fr"})
+
+    assert _errors(response) == [("language", "invalid_format")]
+    if method == "PUT":
+        assert await _stored(db_session, post_id) == (_CONTENT, 3)
+        copy = await db_session.get_one(PostWorkingCopy, post_id, populate_existing=True)
+        assert copy.language == "zh"
+    else:
+        assert await db_session.get(PostWorkingCopy, post_id) is None
