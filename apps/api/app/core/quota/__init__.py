@@ -63,10 +63,14 @@ class WindowCounter:
         self._opened: datetime | None = None
         self._used = 0
 
+    def expired(self, now: datetime) -> bool:
+        """Whether no window is open at `now`."""
+        # a clock set back opens a new window too, so nobody waits longer than one
+        return self._opened is None or not self._opened <= now < self._opened + self._window
+
     def take(self, now: datetime) -> int:
         """0 when this use is allowed, and counted; otherwise the seconds until the next one is."""
-        # a clock set back opens a new window too, so nobody waits longer than one
-        if self._opened is None or not self._opened <= now < self._opened + self._window:
+        if self._opened is None or self.expired(now):
             self._opened, self._used = now, 0
         if self._used < self.limit:
             self._used += 1
@@ -94,6 +98,11 @@ class KeyedWindowCounter:
         else:
             self._counters.move_to_end(key)
         return counter.take(now)
+
+    def expire(self, now: datetime) -> None:
+        """Forgets every key whose window is over."""
+        for key in [k for k, counter in self._counters.items() if counter.expired(now)]:
+            del self._counters[key]
 
 
 class ByteBudget:

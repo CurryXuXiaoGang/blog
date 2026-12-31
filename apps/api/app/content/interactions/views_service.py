@@ -8,6 +8,8 @@ import logging
 import re
 import secrets
 import uuid
+from asyncio import sleep
+from collections.abc import Callable
 from datetime import date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +19,12 @@ from app.content.interactions import repositories
 from app.content.interactions.schemas import ViewStats
 from app.content.services import SLUG
 from app.core.errors import NotFoundError, TooManyRequestsError
-from app.core.quota import KeyedWindowCounter, WindowCounter, day_start
+from app.core.quota import (
+    KeyedWindowCounter,
+    WindowCounter,
+    day_start,
+    seconds_to_next_day,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +33,7 @@ _BOT = re.compile(r"bot|spider|crawler|slurp", re.IGNORECASE)
 
 class ViewDedupe:
     """Who has been counted today, as digests under a salt that lasts that day; held in the
-    process, so a restart counts them once more."""
+    process, so a restart counts them once more. `expire` drops them when the day is over."""
 
     def __init__(self, max_keys: int = 50_000) -> None:
         self.max_keys = max_keys
@@ -53,6 +60,28 @@ class ViewDedupe:
             return False
         self._seen.add(key)
         return True
+
+    def expire(self, now: datetime) -> None:
+        """Drops the digests and their salt once their day is over."""
+        if day_start(now).date() != self._day:
+            self._day, self._salt = None, b""
+            self._seen.clear()
+
+
+async def run_expiry(
+    clock: Callable[[], datetime], dedupe: ViewDedupe, per_address: KeyedWindowCounter
+) -> None:
+    """Every minute, and when the day turns, drops what is no longer needed, whether or not
+    anybody asks again; until cancelled. No error of a pass ends it (design D39)."""
+    while True:
+        # at least a second: in the last one before midnight there are 0 whole seconds left
+        await sleep(max(1, min(60, seconds_to_next_day(clock()))))
+        try:
+            now = clock()
+            dedupe.expire(now)
+            per_address.expire(now)
+        except Exception as error:
+            logger.error("views: expiry failed error=%s", type(error).__name__)
 
 
 def check_rate(

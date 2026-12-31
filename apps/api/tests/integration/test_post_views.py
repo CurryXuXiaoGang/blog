@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -13,7 +14,8 @@ from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.interactions import views_router
+from app import main
+from app.content.interactions import views_router, views_service
 from app.content.models import PostSlug, PostStatus
 from app.core.config import Settings
 from app.main import create_app
@@ -268,3 +270,45 @@ async def test_不留标识__无SetCookie且表里无地址(app: FastAPI, db_ses
     assert await _rows(db_session) == 1
     stored = str(await _everything_stored(db_session))
     assert _ADDRESS not in stored and "Firefox" not in stored
+
+
+async def test_内存里的记录按时清除__清除任务在应用启动后运行(
+    postgres_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wake, slept = asyncio.Event(), asyncio.Event()
+
+    async def sleep(seconds: float) -> None:
+        slept.set()
+        await wake.wait()
+        wake.clear()
+
+    monkeypatch.setattr(views_service, "sleep", sleep)
+
+    async with _running(postgres_url, view_count_enabled=True) as app:
+        app.state.view_dedupe.first_today(_ADDRESS, _BROWSER, uuid.UUID(int=1), _T)
+        app.state.view_address_rate.take(_ADDRESS, _T)
+        app.state.clock = lambda: _T + timedelta(days=1)
+        async with asyncio.timeout(5):
+            await slept.wait()
+            slept.clear()
+            wake.set()
+            await slept.wait()  # the pass is over
+
+        assert not app.state.view_dedupe._seen and app.state.view_dedupe._salt == b""
+        assert not app.state.view_address_rate._counters
+
+
+async def test_内存里的记录按时清除__开关关闭时不启动清除任务(
+    postgres_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[object] = []
+
+    async def run_expiry(*args: object) -> None:
+        started.append(args)
+
+    monkeypatch.setattr(main, "run_expiry", run_expiry)
+
+    async with _running(postgres_url):
+        await asyncio.sleep(0)
+
+    assert started == []

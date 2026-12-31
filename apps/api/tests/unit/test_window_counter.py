@@ -72,3 +72,15 @@ def test_限制刷阅读量__单一地址超限__仍在请求的地址不被淘�
         counter.take(key, _T)
 
     assert counter.take("a", _T) == 60
+
+
+def test_内存里的记录按时清除__窗口过后删除地址记录() -> None:
+    counter = KeyedWindowCounter(1, 60)
+    counter.take("203.0.113.7", _T)
+    counter.take("203.0.113.8", _after(30))
+
+    counter.expire(_after(60))
+
+    assert "203.0.113.7" not in repr(list(counter._counters))
+    # the window still open is kept, with what it has counted
+    assert counter.take("203.0.113.8", _after(60)) == 30
