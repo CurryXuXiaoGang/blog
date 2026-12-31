@@ -59,6 +59,77 @@
 | 夜里没有访问 | `test_内存里的记录按时清除__换日后无请求也清掉摘要和盐`、清除任务与跨零点用例 |
 | 地址停止请求 | `test_内存里的记录按时清除__窗口过后删除地址记录` |
 
+## OpenSpec Verify
+
+时间：2026-12-31。被验证提交：`9d141d5`。**新上下文**子代理按 `openspec-verify-change` 执行，只读。它自己跑了 5 个后端测试文件（55 passed）、相关 Vitest（43 passed）和 `openspec validate --strict`；`make check`、`make e2e` 与链路实测它没有重跑。
+
+结论：CRITICAL 0；5/5 任务，6/6 需求、17/17 场景有代码与测试。
+
+| 级别 | 内容 | 处理 |
+|---|---|---|
+| WARNING W1 | 阅读数读取中、失败、429 时什么都不显示，未按 `docs/baseline/design.md` §6，且偏离未记录 | 已记为 design D45；**偏离尚未获批** |
+| SUGGESTION S1 | 限流是固定窗口，交界处可接受近两倍 | 接受，记为 D44 |
+| SUGGESTION S2 | 打开开关前的 ALB 核对只写在本文件 | 已加进 tasks.md「Workflow follow-up」与 `deploy/README.md` |
+| SUGGESTION S3 | 没有按「打开开关」命名的测试 | e2e 用例改名（`6fb584b`） |
+| SUGGESTION S4 | 阅读数插入一行可能造成布局偏移，未测量 | 未处理；列入打开开关前的核对项 |
+| SUGGESTION S5 | proposal 与 Test Strategy 有过时或不准的文字 | 已改 |
+
+## Baseline Compliance
+
+同一次验证的核对结果（`9d141d5`）。
+
+| 条款 | 核对方式 | 结果 |
+|---|---|---|
+| arch §1 技术栈 | 依赖清单与锁文件无改动 | 符合 |
+| arch §2 绿灯 | 验证子代理未重跑；主会话结果见上 | 符合 |
+| arch §3 分层、接口、数据库 | 读代码与迁移、跑测试：SQL 只在 repositories，problem+json，GET 带 ETag，只扩展的迁移 | 符合 |
+| arch §3 个人数据 | 表里只有文章编号和总数 | 不适用 |
+| arch §4 编码 | 配置走环境变量，日志不含地址 | 符合 |
+| arch §5 测试 | 读并跑测试 | 符合（S3 已补） |
+| arch §6 首屏 JS ≤ 150 KB | 端到端预算用例（任务 4 实测 150870 / 153600 B） | 符合 |
+| arch §7、§8、§10 | 写请求查 Origin、无新跨域；只加表；proposal Impact | 符合 |
+| design §2、§3、§4 | 只用现有令牌，同一阅读栏 | 符合 |
+| design §6 加载与错误状态 | 读组件 | **偏离（D45），未批准** |
+| design §7–§9 | 无控件；端到端 axe 与 320px；中英文案 | 符合 |
+| design §10 200% 字号 | 只用 rem 令牌，没有测试 | 未验证 |
+
+## Code Review
+
+时间：2026-12-31。范围 `4b4f173..9d141d5`，**新上下文**子代理（Opus），只读，未跑测试。
+
+结论：Critical 0，可以合并（开关保持关闭），没有合并前必须修的问题。
+
+| 级别 | 内容 | 处理 |
+|---|---|---|
+| Important 1 | 线上 ALB 的 `X-Forwarded-For` 行为未验证 | 挡的是打开开关，不挡合并；列入打开开关前的核对项 |
+| Minor 1 | 打开开关要改模板，没有说明 | 已写进 `deploy/README.md` |
+| Minor 2 | 固定窗口 | D44 |
+| Minor 3、4 | 读到数字后内容下移一行；短文章长目录的桌面页面可能有空隙（推断，未渲染） | 未处理；列入打开开关前的核对项 |
+| Minor 5 | 首屏脚本只余约 2.7 KB | 已写进后两批计划 |
+| 早先各任务留下的 6 条小项 | 测试写死 trusted_hosts；非 IP 主机名原样返回；写库前记为已计；关闭时错方法 405；查文章取整行；清除循环的 sleep 在 try 外 | 评审判定均可接受，不改 |
+
+之后的改动只有 `6fb584b`、`3f3594f`（文档、规划、一个 e2e 用例标题）和 `2067917`（该用例的格式），没有再做代码评审。
+
+## 最终提交上的检查
+
+时间：2026-12-31。检查所在提交 `aec6a30`（已含 origin/main `5f38ed01`，即 add-post-sharing 与 add-account-events）。之后只改过本文件。
+
+| 命令 | 结果 |
+|---|---|
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` | 退出 0：api pytest 1628 passed；web vitest 72 文件 2486 passed；deploy-check 通过 |
+| `lockf -k -t 3600 /tmp/curryxu-full-check.lock make e2e` | 退出 0：590 passed、10 skipped |
+| `openspec validate <add-post-views、add-post-reactions、add-post-comments> --strict` | valid |
+| 文章页脚本体积（端到端实测） | 150974 / 153600 B（gzip），只余 2626 B |
+
+过程中的一次失败：在 `0dd378c` 上 `make check` 通过（1593、2486），`make e2e` 1 failed、586 passed，失败的是 `write-conflict.spec.ts`「回音丢失后又断网重试」（5 秒内状态仍是「保存中」）。本分支没有改写作页代码，当时机器负载约 35–39；该条单独重复 10 次全过，在 `aec6a30` 的整套里也通过。原因推断是负载高，没有证实。
+
+两次合并 main 的冲突解决**没有做代码评审**：
+
+- `0dd378c`（7ac2cce）：`main.py`、`router.py`、`page.tsx`、生成的客户端；`page.test.tsx` 的取页面方式随之调整。
+- `7eb70bb`（5f38ed01）：`main.py`、`router.py` 两边都保留，生成的客户端用 `make api-client` 重新生成。阅读量不存账号编号，不需要登记注销清理。
+
+隐私政策现在的正文是 V3.8（curryxu 仓库 origin/main `b4a8b36`，只读）：与 V3.7（`9e654d8`）相比，含「阅读量、点赞、收藏、评论、举报、注销标记」的行只有两处差别，一处是发给模型服务商的聊天内容，一处删去了 V3.7 的更新说明；博客功能的条款没有变。是否已在线上生效没有核实。
+
 ## 读者 IP 与限流的链路实测
 
 结论：本地生产镜像加生产环境的 uvicorn 命令下，伪造 `X-Forwarded-For` 前缀绕不过按地址限流（`d9eafc9`）。由子代理执行，下面是它的原始记录。
