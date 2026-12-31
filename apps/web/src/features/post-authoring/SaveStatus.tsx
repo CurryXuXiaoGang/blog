@@ -78,6 +78,8 @@ function reason(t: Translate, failure: AdminFailure, button: string, saving: boo
       return t('whyNotDraft')
     case 'id_in_use':
       return t('whyIdTaken', { button })
+    case 'draft_limit':
+      return t('draftLimit', { n: failure.limit })
     default:
       return t('whyServer', { button })
   }

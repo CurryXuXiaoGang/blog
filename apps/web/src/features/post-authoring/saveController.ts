@@ -151,6 +151,8 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
   'not_found',
   'deleted',
   'id_in_use',
+  // Until a draft is deleted, which the author does elsewhere and then clicks.
+  'draft_limit',
 ])
 
 /** The content of a post, or of an answer or a backup from before the optional fields. */

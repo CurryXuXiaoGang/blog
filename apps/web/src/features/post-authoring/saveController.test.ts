@@ -513,6 +513,53 @@ describe('新建重试不产生重复草稿', () => {
   })
 })
 
+describe('草稿数量上限', () => {
+  const FULL = failed({ kind: 'draft_limit', limit: 100 })
+
+  it('草稿数量上限 / 到达上限：不自己重发，输入与本机备份保留，手动保存可再试', async () => {
+    start(null)
+    create.mockResolvedValue(FULL)
+    controller.edit(written('新的一篇'))
+    await pass(3000)
+    controller.edit(written('新的一篇续'))
+    await pass(60_000)
+    window.dispatchEvent(new Event('online'))
+    await pass(0)
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      post: null,
+      fields: written('新的一篇续'),
+      failure: { kind: 'draft_limit', limit: 100 },
+    })
+
+    create.mockResolvedValue(created(written('新的一篇续')))
+    expect(await controller.flush()).toBe(true)
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  it('草稿数量上限 / 到达上限：从未建成就点发布，不发布也不重发', async () => {
+    start(null)
+    create.mockResolvedValue(FULL)
+    controller.edit(written('新的一篇'))
+
+    const result = await controller.act('publish', controller.state)
+    await pass(60_000)
+
+    expect(result).toEqual(FULL)
+    expect(publish).not.toHaveBeenCalled()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      fields: written('新的一篇'),
+      failure: { kind: 'draft_limit', limit: 100 },
+    })
+  })
+})
+
 describe('保存状态与错误提示', () => {
   it.each<AdminFailure>([{ kind: 'network' }, { kind: 'auth_unavailable' }])(
     '保存状态与错误提示 / $kind：不自己重发，下一次改动或联网时重试',

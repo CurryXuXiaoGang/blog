@@ -47,6 +47,7 @@ export const zh = {
   dailyLimit: '今天已传满 {n} 张，明天 00:00 后恢复',
   storageFull: '图片已用 {used}（上限 {limit}）。删掉不用的图片，30 天后腾出空间',
   siteFull: '全站图片空间已满，请联系站长',
+  draftLimit: '草稿已达 {n} 篇，删掉一些再建',
   requiredToPublish: '发布前必须填写',
   slugRule: '只能用小写字母、数字和连字符，最多 100 个字符',
   slugTaken: '这个地址已被使用',
@@ -269,6 +270,7 @@ export const en: Record<WriteKey, string> = {
   storageFull:
     'Images use {used} (limit {limit}). Delete unused ones; the space is freed after 30 days',
   siteFull: 'The site’s image storage is full. Contact the site owner',
+  draftLimit: 'You already have {n} drafts. Delete some before starting a new one',
   requiredToPublish: 'Required before publishing',
   slugRule: 'Use lowercase letters, numbers and hyphens, up to 100 characters',
   slugTaken: 'This address is already taken',

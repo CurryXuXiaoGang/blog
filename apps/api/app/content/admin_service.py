@@ -27,6 +27,8 @@ from app.content.media.service import local_media_addresses, media_url
 from app.content.models import Language, Post, PostStatus, PostWorkingCopy
 from app.content.tags import clean_name, clean_tags
 from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
+from app.core.quota import lock_quota
+from app.core.quota.limits import limits_for
 from app.core.schemas import CurrentVersion, FieldError
 
 # A single line has no break and no control character. The body is kept as it was typed or pasted,
@@ -262,10 +264,15 @@ class AdminService:
     async def create(self, data: CreateInput) -> tuple[AdminPost, bool]:
         """The post with this id, and whether this call is the one that created it."""
         check_fields(data)
+        if self.owner_id is not None:
+            # held until the commit, so that two new drafts cannot both take the last place
+            await lock_quota(self.session, f"posts:{self.owner_id}")
         # posts before working copies: a post published in between has its copy by then
         if await repositories.post_exists(self.session, data.id) and not await self._find(data.id):
             raise _id_in_use()
         created = await self._insert(data)
+        if created:
+            await self._check_draft_limit()
         await self.session.commit()
         row = await self._find(data.id)
         # working copies are never removed, so this one is someone else's, deleted or not
@@ -274,6 +281,21 @@ class AdminService:
         if row[0].deleted_at:
             raise GoneError("草稿已删除", extra={"code": "post_deleted"})
         return self.to_admin_post(*row), created
+
+    async def _check_draft_limit(self) -> None:
+        """Refuse, with nothing stored, the new draft that is one more than the writer may keep.
+
+        Asked after the insert, so that an id already in use never meets the limit (design D12).
+        """
+        limit = limits_for(is_owner=self.owner_id is None).drafts
+        if self.owner_id is None or limit is None:
+            return
+        if await repositories.count_drafts(self.session, owner_id=self.owner_id) > limit:
+            await self.session.rollback()
+            raise ConflictError(
+                f"草稿已达 {limit} 篇，删掉一些再建",
+                extra={"code": "draft_limit", "params": {"limit": limit}},
+            )
 
     async def save(self, post_id: uuid.UUID, data: SaveInput) -> AdminPost:
         # gone comes first: a late save must not match the emptied content of a deleted draft

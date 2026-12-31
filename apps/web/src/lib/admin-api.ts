@@ -47,6 +47,8 @@ export type AdminFailure =
         | 'timeout'
     }
   /** An upload or restore refused for a reason the author gets to see, as the API's code. */
+  /** A new draft past the number an invited writer may keep. */
+  | { kind: 'draft_limit'; limit: number }
   | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
   | { kind: 'conflict'; version: number; savedAt: string; status: string }
@@ -81,7 +83,7 @@ const options = () => ({ baseUrl: '', signal: AbortSignal.timeout(10000) })
 
 function classify(status: number, error: unknown): AdminFailure {
   // A forwarding failure answers with plain text, which has none of these.
-  const { code, current, errors } = (error ?? {}) as Partial<ProblemDetails>
+  const { code, current, errors, params } = (error ?? {}) as Partial<ProblemDetails>
   if (status === 403 && (code === 'mfa_required' || code === 'not_author')) return { kind: code }
   if (status === 503 && code === 'auth_unavailable') return { kind: code }
   if (status === 404 && code === 'not_found') return { kind: code }
@@ -89,6 +91,9 @@ function classify(status: number, error: unknown): AdminFailure {
     if (code === 'version_conflict' && current) {
       const { version, savedAt, status } = current
       return { kind: 'conflict', version, savedAt, status }
+    }
+    if (code === 'draft_limit' && params?.limit !== undefined) {
+      return { kind: code, limit: params.limit }
     }
     if (code === 'id_in_use' || code === 'not_published' || code === 'not_draft') {
       return { kind: code }

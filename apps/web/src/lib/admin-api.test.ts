@@ -228,6 +228,11 @@ describe('接口结果归类', () => {
       { kind: 'id_in_use' },
     ],
     [
+      '草稿数量上限_409 draft_limit',
+      () => problem(409, 'draft_limit', { params: { limit: 100 } }),
+      { kind: 'draft_limit', limit: 100 },
+    ],
+    [
       '正在编辑的草稿已被删除_410 post_deleted',
       () => problem(410, 'post_deleted'),
       { kind: 'deleted' },
