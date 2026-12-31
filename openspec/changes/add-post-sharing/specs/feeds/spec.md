@@ -81,13 +81,36 @@
 - **THEN** 状态 429，带 Retry-After（1 至 60 的整数）与 Cache-Control: no-store
 
 ### Requirement: 订阅发现与页脚链接
-每个页面的 head MUST 带指向 https://blog.curryxu.com/feed.xml 的订阅发现链接（rel=alternate，type=application/atom+xml）；页脚 MUST 在「隐私政策」之后有指向 /feed.xml 的链接，中文「订阅」，英文「Subscribe」。
+每个页面的 head MUST 带指向 https://blog.curryxu.com/feed.xml 的订阅发现链接（rel=alternate，type=application/atom+xml）；页脚 MUST 在「隐私政策」之后有指向 /subscribe 的链接，中文「订阅」，英文「Subscribe」。
 
 #### Scenario: 发现链接
-- **WHEN** 请求首页、一篇文章页、/tags、/archive、/search 与 /no-such-page
+- **WHEN** 请求首页、一篇文章页、/tags、/archive、/search、/subscribe 与 /no-such-page
 - **THEN** 每个响应的 head 里恰有一个上述发现链接
 
 #### Scenario: 页脚链接的文字与顺序
 - **WHEN** 分别用中文与英文界面打开首页
 - **THEN** 页脚链接依次是「用户协议」「隐私政策」「订阅」，英文为「Terms of Service」「Privacy Policy」「Subscribe」
-- **AND** 点第三个链接打开 /feed.xml
+- **AND** 点第三个链接打开 /subscribe
+
+### Requirement: 订阅说明页
+/subscribe MUST 按界面语言显示一级标题「订阅」、用法说明、订阅地址 https://blog.curryxu.com/feed.xml 的可选中文字、复制该地址的按钮，以及指向 /feed.xml 的链接「打开订阅源」（英文「Open the feed」）。不执行脚本时地址与链接 MUST 仍可见可用，且不显示复制按钮。320px 宽时 MUST NOT 出现横向滚动条。
+
+#### Scenario: 中英文内容
+- **WHEN** 分别用中文与英文界面请求 /subscribe
+- **THEN** 一级标题是「订阅」与「Subscribe」
+- **AND** 说明依次是「把下面的订阅地址添加到订阅阅读器，有新文章时会自动收到。订阅里只有摘要，全文回博客看。」「Add the address below to a feed reader to receive new posts. The feed has summaries only; read the full post on the blog.」
+
+#### Scenario: 复制订阅地址
+- **WHEN** 读者点「复制」
+- **THEN** 剪贴板内容是 https://blog.curryxu.com/feed.xml，页面显示「已复制」
+- **AND** 剪贴板不可用时显示「复制失败」，地址仍可选中
+
+#### Scenario: 没有脚本
+- **GIVEN** 浏览器关闭脚本
+- **WHEN** 读者打开 /subscribe
+- **THEN** 订阅地址以文字显示，「打开订阅源」链接指向 /feed.xml，看不到复制按钮
+
+#### Scenario: 窄屏与可访问性
+- **GIVEN** 视口宽 320px
+- **WHEN** 打开 /subscribe
+- **THEN** 页面没有横向滚动条，浅色与深色下自动化无障碍检查没有 serious 或 critical 问题

@@ -121,22 +121,26 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `pnpm --dir apps/web exec vitest run src/features/post-reading "src/app/posts"` 通过
 - Commit: `feat(web): share an article with its own image and structured data`
 
-### Task 7: robots.txt 与页脚订阅链接
-纯静态文件无单元测试，由 e2e 证明。
-- OpenSpec tasks: 4.1、4.2
-- Proves: seo-metadata / 爬虫规则文件；feeds / 订阅发现与页脚链接；site-shell / 页脚链接的点击范围
-- Files: Create `apps/web/public/robots.txt`；Modify `components/SiteFooter.tsx` 及 test、`lib/i18n/messages.ts`、`e2e/{sharing,tap-target,footer,keyboard,language}.spec.ts`
-- Interfaces: 文案键 `subscribe` = `订阅` / `Subscribe`；`<a href="/feed.xml">`，类名同另两个链接
+### Task 7: robots.txt、订阅说明页与页脚订阅链接
+robots.txt 是纯静态文件，无单元测试，由 e2e 证明。
+- OpenSpec tasks: 4.1、4.2、4.3
+- Proves: seo-metadata / 爬虫规则文件、页面标题与简介与规范地址（/subscribe）；feeds / 订阅发现与页脚链接、订阅说明页；site-shell / 页脚链接的点击范围
+- Files: Create `apps/web/public/robots.txt`、`app/subscribe/page.tsx`、`app/subscribe/page.test.tsx`、`app/subscribe/subscribe.module.css`；Modify `components/SiteFooter.tsx` 及 test、`lib/i18n/messages.ts`、`features/post-reading/index.ts`（导出 `CopyButton`）、`e2e/{sharing,tap-target,footer,keyboard,language}.spec.ts`
+- Interfaces:
+  - 文案键 `subscribe` = `订阅` / `Subscribe`；`<a href="/subscribe">`，类名同另两个链接
+  - 另加 `subscribeTitle`、`subscribeDescription`、`subscribeHelp`、`feedAddress`（`订阅地址` / `Feed address`）、`openFeed`（值见 spec「订阅说明页」与「固定文案随界面语言」）
+  - `/subscribe`：`generateMetadata` 用 Task 4、5 的 `pageMetadata`（url `{siteUrl()}/subscribe`，默认图）；`DocumentTitle`、`T` 同标签页；地址为 `{siteUrl()}/feed.xml` 的纯文字（可换行），旁边 `<CopyButton code={地址} />`，外层在 `@media (scripting: none)` 下隐藏；`<a href="/feed.xml">` 打开订阅源；样式只用令牌
+- RED（说明页）: Vitest「订阅说明页 / 中英文内容」「复制订阅地址」（含剪贴板不可用）与 metadata 字段；e2e「没有脚本」（`javaScriptEnabled: false`）、「窄屏与可访问性」（320px、axe 浅色深色）
 - RED: Vitest「页脚链接的文字与顺序」中英各断言三个链接；e2e：`/robots.txt` 非空行等于三行；tap-target 的 `FOOTER_NAMES` 三项、两两不重叠、390×844 页脚高 57、可见高 24；`language.spec.ts` 的页脚断言改三项
 - GREEN: robots.txt 三行：`User-agent: *`、`Disallow: /api/`、`Sitemap: https://blog.curryxu.com/sitemap.xml`
-- Verify: `pnpm --dir apps/web exec vitest run src/components/SiteFooter.test.tsx`；`make e2e E2E_ARGS="e2e/tap-target.spec.ts"` 通过
-- Commit: `feat(web): link the feed from the footer and add robots.txt`
+- Verify: `pnpm --dir apps/web exec vitest run src/components/SiteFooter.test.tsx src/app/subscribe`；`make e2e E2E_ARGS="e2e/tap-target.spec.ts"` 与 `make e2e E2E_ARGS="e2e/sharing.spec.ts"` 通过
+- Commit: `feat(web): add a subscribe page, its footer link and robots.txt`
 
 ### Task 8: 整体验收
 - OpenSpec tasks: 5.1、5.2
 - Proves: 订阅发现链接、匿名取图、经站点的 XML 内容
 - Files: Modify `apps/web/e2e/sharing.spec.ts`
-- RED/GREEN: 只补端到端断言，实现已在前面；若失败按 systematic-debugging 处理。断言：六类页面 head 里恰有一个发现链接；文章 og:image 与默认图匿名 GET 得 200、`image/jpeg` 或 `image/png`（e2e 里地址前缀是 `http://localhost:3100`）；经站点的 sitemap、feed 含种下的已发布文章、不含草稿
+- RED/GREEN: 只补端到端断言，实现已在前面；若失败按 systematic-debugging 处理。断言：七类页面（含 /subscribe）head 里恰有一个发现链接；文章 og:image 与默认图匿名 GET 得 200、`image/jpeg` 或 `image/png`（e2e 里地址前缀是 `http://localhost:3100`）；经站点的 sitemap、feed 含种下的已发布文章、不含草稿
 - Verify: `make check` 与 `make e2e` 全部通过；命令、输出摘要、commit 写入 verification.md
 - Commit: `test(web): check sharing and subscription end to end`
 
@@ -149,5 +153,5 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 3.1 | 4 |
 | 3.2 | 5 |
 | 3.3、3.4 | 6 |
-| 4.1、4.2 | 7 |
+| 4.1、4.2、4.3 | 7 |
 | 5.1、5.2 | 8 |

@@ -21,6 +21,7 @@
 
 - [ ] 4.1 加 `public/robots.txt`（Req: 爬虫规则文件；Verify: e2e）
 - [ ] 4.2 页脚加「订阅」中英链接并更新现有页脚断言（Req: 订阅发现与页脚链接、页脚链接的点击范围；Verify: Vitest 与 e2e）
+- [ ] 4.3 加中英订阅说明页 /subscribe 与复制按钮（Req: 订阅说明页、页面标题与简介、规范地址与收录；Verify: Vitest 与 e2e 无脚本、320px、axe）
 
 ## 5. 整体验收
 

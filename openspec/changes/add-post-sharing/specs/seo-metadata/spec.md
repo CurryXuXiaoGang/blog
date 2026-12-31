@@ -7,7 +7,7 @@
 ## ADDED Requirements
 
 ### Requirement: 页面标题与简介
-公开页面 MUST 带标签标题与简介：文章页分别是文章标题与摘要；首页、标签页、归档页用固定文案，随界面语言为中文或英文。
+公开页面 MUST 带标签标题与简介：文章页分别是文章标题与摘要；首页、标签页、归档页、订阅说明页用固定文案，随界面语言为中文或英文。订阅说明页的标题是「订阅 · curryxu」或「Subscribe · curryxu」。
 
 #### Scenario: 文章页的标题与简介
 - **GIVEN** 已发布文章的标题是「第一篇」，摘要是「这是摘要」
@@ -18,14 +18,15 @@
 - **WHEN** 分别用中文与英文界面请求 /、/tags、/archive
 - **THEN** 中文的简介依次是「这是 curry 的个人博客，记录技术思考与学习笔记。」「按标签浏览 curry 的博客文章。」「按月份浏览 curry 的博客文章。」
 - **AND** 英文依次是「curry’s personal blog, with notes on technology and things I’m learning.」「Browse curry's blog posts by tag.」「Browse curry's blog posts by month.」
+- **AND** /subscribe 的简介是「用订阅阅读器接收 curry 博客的新文章。」，英文是「Get new posts from curry's blog in a feed reader.」
 
 ### Requirement: 规范地址与收录
 可收录的页面 MUST 声明指向自身内容的 canonical，且不带 noindex；地址以 https://blog.curryxu.com 开头。第 1 页的地址不带 page。
 
 #### Scenario: 各类页面的 canonical
 - **GIVEN** 有 11 篇已发布文章，其中一篇 slug 为 hello，带标签「FastAPI」
-- **WHEN** 请求 /?page=1、/?page=2、/posts/hello/?from=x、/tags、/tags?name=fastapi、/archive、/archive?month=2026-12
-- **THEN** canonical 依次是 https://blog.curryxu.com（与末尾带 / 等同）、https://blog.curryxu.com/?page=2、https://blog.curryxu.com/posts/hello/、https://blog.curryxu.com/tags、https://blog.curryxu.com/tags?name=FastAPI、https://blog.curryxu.com/archive、https://blog.curryxu.com/archive?month=2026-12
+- **WHEN** 请求 /?page=1、/?page=2、/posts/hello/?from=x、/tags、/tags?name=fastapi、/archive、/archive?month=2026-12、/subscribe
+- **THEN** canonical 依次是 https://blog.curryxu.com（与末尾带 / 等同）、https://blog.curryxu.com/?page=2、https://blog.curryxu.com/posts/hello/、https://blog.curryxu.com/tags、https://blog.curryxu.com/tags?name=FastAPI、https://blog.curryxu.com/archive、https://blog.curryxu.com/archive?month=2026-12、https://blog.curryxu.com/subscribe
 - **AND** 这些响应都没有 noindex
 
 #### Scenario: 不收录的页面
@@ -51,7 +52,7 @@
 - **THEN** 状态依次是 404 与 503
 
 ### Requirement: 分享卡片字段
-首页、标签页、归档页与文章页 MUST 带 og:title（不含站名后缀）、og:description、og:url（等于 canonical）、og:site_name「curryxu」、og:type、og:locale、og:image（绝对地址，带宽、高、alt）与 twitter:card「summary_large_image」。
+首页、标签页、归档页、订阅说明页与文章页 MUST 带 og:title（不含站名后缀）、og:description、og:url（等于 canonical）、og:site_name「curryxu」、og:type、og:locale、og:image（绝对地址，带宽、高、alt）与 twitter:card「summary_large_image」。
 
 #### Scenario: 中文文章
 - **GIVEN** 中文文章「第一篇」发布于 2026-12-01T08:00:00Z，更新于 2026-12-02T08:00:00Z
@@ -65,7 +66,7 @@
 - **THEN** 文章页 og:locale 是 en_US，首页是 zh_CN，首页 og:type 是 website、og:title 是「博客」
 
 ### Requirement: 分享图的选择
-文章页分享图 MUST 是正文里第一张同时满足以下条件的图：本站 /media/ 图片、JPEG 或 PNG、宽不小于 600、高不小于 315、高不大于宽。没有时，以及首页、标签页、归档页，MUST 用默认图 https://blog.curryxu.com/og-default.png（1200×630）。
+文章页分享图 MUST 是正文里第一张同时满足以下条件的图：本站 /media/ 图片、JPEG 或 PNG、宽不小于 600、高不小于 315、高不大于宽。没有时，以及首页、标签页、归档页、订阅说明页，MUST 用默认图 https://blog.curryxu.com/og-default.png（1200×630）。
 
 #### Scenario: 取第一张合格的图
 - **GIVEN** 正文依次是外站图片、本站 GIF、本站 WebP、本站 PNG 400×300、本站 JPEG 800×1200、本站 JPEG 1200×800（alt「示意图」）

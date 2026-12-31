@@ -41,7 +41,7 @@
 - **D16 sitemap 由后端生成** `/api/v1/sitemap.xml`，Next rewrite 到 `/sitemap.xml`；首页 + 各文章当前地址，lastmod=updated_at；不写 priority/changefreq（Google 忽略）；不列标签、归档页；每次现查，只取需要的列 —— Next `sitemap.ts` —— 构建时没有接口 —— Agent 自定 —— arch §3。
 - **D17 订阅只做 Atom** `/api/v1/feed.xml` → `/feed.xml` —— RSS 2.0（整个源只能标一种语言）—— 条目 id 为 `urn:uuid:<文章内部 id>`（改 slug 不重复；id 是随机 UUID，不是自增号）；20 篇；标准库生成，不加依赖；源根元素 `xml:lang="zh-CN"`，条目各标各的；无文章时 updated 固定 1970-01-01T00:00:00Z；去掉 XML 1.0 不允许的字符（现有输入校验不拦 U+FFFE 等）—— Agent 自定。
 - **D18 订阅源只给摘要（待 owner 确认，推荐）** —— 全文：阅读器里看得完，但正文要另做一套消毒与图片绝对地址，下线后流出的内容更多 —— Agent 自定。
-- **D19 页脚「订阅」直接指向 /feed.xml（待 owner 确认，推荐）** —— 做一个说明页：对不用阅读器的人友好，但多一个双语页面 —— Agent 自定。写作页用同一个页脚，也会出现。
+- **D19 页脚「订阅」打开中英文说明页 /subscribe** —— 直接指向 /feed.xml：不用阅读器的人只看到一页代码 —— 协调者 2026-12-31 定，owner 尚未答复。页面含说明、订阅地址文字、复制按钮（复用 `post-reading` 的 `CopyButton`，经其 `index.ts` 导出）、打开 /feed.xml 的链接；收录规矩同标签页（可收录、canonical 指自身）；发现链接仍指 /feed.xml；写作页用同一个页脚，也会出现。无脚本时用 `@media (scripting: none)` 藏掉按钮。说明与简介文案、不列入 sitemap（同标签页）—— Agent 自定 —— arch §3、docs/baseline/design.md §5。
 - **D20 只从已发布表取数** —— 不读工作副本 —— BR-1 —— Agent 自定。下线后下一次请求就没有；阅读器、聊天软件、Google 已抓走的收不回（Slack 官方写链接预览缓存约 30 分钟，其他查不到；Google 要等重新抓取，可在 Search Console 申请移除）。
 - **D21 缓存与限流** —— 两个端点沿用 no-cache + ETag/304，支持 GET、HEAD；合计每分钟 120 次的进程内全局限流（304 也计），超出 429 + Retry-After + `Cache-Control: no-store`；不按 IP（经 Next 转发拿不到可靠的读者 IP，现有限流也都是全局的）—— Agent 自定 —— arch §6。
 - **D22 两个接口进 OpenAPI**（GET 进，HEAD 不进，避免重复 operationId），跑 `make api-client` —— 不进契约 —— arch §3「OpenAPI 是契约」—— Agent 自定。
@@ -102,10 +102,11 @@
 | 爬虫规则文件 | e2e；`deploy/tests` 断言镜像拷 `public/` |
 | 站点地图、订阅源内容与缓存限流 | pytest 集成（真实 PostgreSQL）：内容、发布状态、ETag/304/HEAD/429、读取失败 5xx；单元：XML 字符过滤；e2e 经 rewrite 复核 |
 | 订阅发现与页脚链接 | Vitest（页脚、帮助函数）；e2e |
+| 订阅说明页 | Vitest（页面与 metadata、复制与复制失败）；e2e（无脚本、320px、axe） |
 | site-shell 页脚点击范围 | e2e（扩 `tap-target.spec.ts`） |
 
 读取失败场景在页面上由 Vitest 证明，在两个 XML 端点上由 pytest 证明。
 
 ## Open Questions
 
-无（D6、D11、D18、D19 是带推荐值的待确认项；D11 改了只动文案，其余改了要回来改 specs 与任务）。订阅源的 subtitle「curry 的博客」只有中文（阅读器不带界面语言），随 D11 一起请 owner 过目。
+无（D6、D11、D18 是带推荐值的待确认项，D19 由协调者定、owner 尚未答复；D11 改了只动文案，其余改了要回来改 specs 与任务）。订阅源的 subtitle「curry 的博客」只有中文（阅读器不带界面语言），随 D11 一起请 owner 过目。
