@@ -4,7 +4,7 @@
  * no page writes over what another one has not saved (design D32).
  */
 import type { PostFields, PostInputFields } from '@/lib/admin-api'
-import { pick, same, type SaveState } from './saveController'
+import { fillFrom, pick, same, type SaveState } from './saveController'
 
 const PREFIX = 'cx-write:backup:'
 const WRITE_AFTER_MS = 1000
@@ -71,9 +71,8 @@ export function discardBackup({ data, ...where }: StoredBackup): void {
   const key = keyOf(where)
   const stored = read(key)
   if (!stored || stored.changedAt !== data.changedAt) return
-  // Where one side has no `tags`, it says nothing about them.
-  const tags = stored.tags ?? data.tags
-  if (!same({ ...stored, tags }, { ...data, tags: data.tags ?? tags })) return
+  // Where one side lacks an optional field, it says nothing about it.
+  if (!same(fillFrom(stored, data), fillFrom(data, stored))) return
   try {
     localStorage.removeItem(key)
   } catch {
@@ -196,7 +195,7 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     changed,
     adopt(backup) {
       restored = backup
-      seen = pick({ ...backup.data, tags: backup.data.tags ?? read().fields.tags })
+      seen = pick(fillFrom(backup.data, read().fields))
       changedAt = backup.data.changedAt
     },
     move(newId) {

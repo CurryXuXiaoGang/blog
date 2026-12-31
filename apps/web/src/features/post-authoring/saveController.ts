@@ -19,6 +19,13 @@ const LONGEST_WAIT_MS = 30_000
 
 export const BLANK: PostFields = { title: '', summary: '', slug: '', bodyMarkdown: '', tags: [] }
 
+/**
+ * Fields that came later: an API from before one neither takes nor reports it. Blank is what the
+ * server gives them when a new post says nothing.
+ */
+export const OPTIONAL = ['tags'] as const
+type OptionalField = (typeof OPTIONAL)[number]
+
 export type SaveState = {
   phase: 'unsaved' | 'saving' | 'saved' | 'failed'
   /** Whether the inputs hold something the server is not known to have. */
@@ -130,7 +137,7 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
   'id_in_use',
 ])
 
-/** The content of a post, or of an answer or a backup from before tags. */
+/** The content of a post, or of an answer or a backup from before the optional fields. */
 type Content = PostInputFields
 
 export const pick = ({ title, summary, slug, bodyMarkdown, tags = [] }: Content): PostFields => ({
@@ -141,8 +148,21 @@ export const pick = ({ title, summary, slug, bodyMarkdown, tags = [] }: Content)
   tags,
 })
 
-export const sameTags = (a: string[] = [], b: string[] = []) =>
-  a.length === b.length && a.every((tag, i) => tag === b[i])
+type OptionalValue = Content[OptionalField]
+
+/** By content: the tags are a list, made anew by every change. Nothing said counts as blank. */
+const sameValue = (name: OptionalField, a: OptionalValue, b: OptionalValue) =>
+  JSON.stringify(a ?? BLANK[name]) === JSON.stringify(b ?? BLANK[name])
+
+export const sameField = (name: OptionalField, a: Content, b: Content) =>
+  sameValue(name, a[name], b[name])
+
+/** `content`, with the optional fields it says nothing about as in `other`. */
+export function fillFrom<T extends Content>(content: T, other: Content | null): T {
+  const filled = { ...content }
+  for (const name of OPTIONAL) filled[name] ??= other?.[name]
+  return filled
+}
 
 const sameText = (a: Content, b: Content) =>
   a.title === b.title &&
@@ -150,11 +170,39 @@ const sameText = (a: Content, b: Content) =>
   a.slug === b.slug &&
   a.bodyMarkdown === b.bodyMarkdown
 
-export const same = (a: Content, b: Content) => sameText(a, b) && sameTags(a.tags, b.tags)
+export const same = (a: Content, b: Content) =>
+  sameText(a, b) && OPTIONAL.every((name) => sameField(name, a, b))
 
-/** A new post without tags says nothing about them. */
-const toCreate = ({ tags, ...rest }: PostFields): PostInputFields =>
-  tags.length > 0 ? { ...rest, tags } : rest
+function without(fields: PostFields, names: readonly OptionalField[]): PostInputFields {
+  const rest: PostInputFields = { ...fields }
+  for (const name of names) delete rest[name]
+  return rest
+}
+
+/** A new post says nothing about the optional fields left blank. */
+const toCreate = (fields: PostFields) =>
+  without(
+    fields,
+    OPTIONAL.filter((name) => sameField(name, fields, BLANK)),
+  )
+
+/** What this page knows of one optional field on the server, and did about it. */
+type Track = {
+  name: OptionalField
+  /** What the server was last reported to have; undefined while it never was. */
+  known: OptionalValue
+  /**
+   * False until an answer held the field, and again once a version this page did not make came
+   * without it: an API from before it answers without any, which says nothing about it.
+   */
+  sure: boolean
+  /** The inputs hold a value set here, not known to be on the server. */
+  mine: boolean
+  /** A write that held the field got no answer, so which value the server has is open. */
+  open: boolean
+  /** Every value this page has sent, to tell its own from others'. */
+  sent: OptionalValue[]
+}
 
 /** The write is over, for better or worse, or what was sent still has to be saved. */
 type Step = { next: 'save' } | { next: 'nothing'; failure?: AdminFailure | undefined }
@@ -193,24 +241,16 @@ export function createSaveController(options: Options): SaveController {
   let refreshed = false
   /** The save that got no answer, to be recognised on the server before the next one (design D22). */
   let unanswered: { fields: PostInputFields; version: number } | null = null
-  /** A write that held tags got no answer, so which ones the server has is open. */
-  let tagsOpen = false
-  /*
-   * An API from before tags answers without any, which says nothing about them. `known` is what the
-   * server was last reported to have; `sure` is false until an answer held them, and again once a
-   * version this page did not make came without them. A post not created yet has none.
-   */
-  let known: string[] | undefined = post ? post.tags : []
-  let sure = known !== undefined
+  const tracks = OPTIONAL.map((name): Track => {
+    // Of a post not created yet, they are known to be blank.
+    const known = (post ?? BLANK)[name]
+    return { name, known, sure: known !== undefined, mine: false, open: false, sent: [] }
+  })
   /** The version of the last answer. */
   let lineage = post?.version
-  /** The inputs hold tags set here, not known to be on the server. */
-  let mine = false
-  /** The answers that came without tags, and got the known ones. */
-  const unreported = new WeakSet<AdminPost>()
-  /** Every list of tags this page has sent, to tell its own from others'. */
-  const sentTags: string[][] = []
-  /** The tags turned out to be others than the author has set meanwhile. */
+  /** The fields that answers came without; those got the known values. */
+  const unreported = new WeakMap<AdminPost, OptionalField[]>()
+  /** An optional field turned out to be another than the author has set meanwhile. */
   let surprise: AdminPost | null = null
   /** Every creation that got no answer: a first version holding none of them is not this page's. */
   let attempts: PostInputFields[] = []
@@ -258,6 +298,12 @@ export function createSaveController(options: Options): SaveController {
   /** The network came back during the write, too late for that write. */
   let cameOnline = false
 
+  /** Whether a write left open which value of an optional field the server has. */
+  const isOpen = () => tracks.some(({ open }) => open)
+  /** The inputs were replaced: nothing in them was set here. */
+  const forgetMine = () => tracks.forEach((track) => (track.mine = false))
+  const trackOf = (field: OptionalField) => tracks.find(({ name }) => name === field)!
+
   const stopped = () =>
     gone || conflict !== undefined || (failure !== undefined && STOPS_AUTOSAVE.has(failure.kind))
 
@@ -269,11 +315,12 @@ export function createSaveController(options: Options): SaveController {
     (gone ||
       conflict !== undefined ||
       !stored ||
-      tagsOpen ||
+      isOpen() ||
       !same(fields, stored) ||
       (writing !== null && !same(fields, writing.fields)))
 
   function read(): SaveState {
+    const tags = trackOf('tags')
     const dirty = isDirty()
     const settled = dirty || !post ? 'unsaved' : 'saved'
     const phase = writing || recreating ? 'saving' : failure ? 'failed' : settled
@@ -291,8 +338,8 @@ export function createSaveController(options: Options): SaveController {
       shown,
       deleting,
       gone,
-      tagsUnknown: !sure && !mine,
-      tagsUnchecked: !sure && mine,
+      tagsUnknown: !tags.sure && !tags.mine,
+      tagsUnchecked: !tags.sure && tags.mine,
     }
   }
 
@@ -324,35 +371,50 @@ export function createSaveController(options: Options): SaveController {
    * versions the request can have led to; another one was made elsewhere.
    */
   function learn<T extends AdminPost>(answer: T, made: (number | undefined)[]): T {
-    const { tags, version } = answer
-    lineage = version
-    if (tags === undefined) {
-      if (!made.includes(version)) sure = false
-      const carried = known === undefined ? { ...answer } : { ...answer, tags: known }
-      unreported.add(carried)
-      return carried
+    lineage = answer.version
+    const missing: OptionalField[] = []
+    let told = answer
+    let surprised = false
+    for (const track of tracks) {
+      const { name, known } = track
+      const value = answer[name]
+      if (value !== undefined) {
+        surprised = hear(track, value) || surprised
+        continue
+      }
+      missing.push(name)
+      if (!made.includes(answer.version)) track.sure = false
+      told = known === undefined ? { ...told } : { ...told, [name]: known }
     }
+    if (missing.length > 0) unreported.set(told, missing)
+    if (surprised) surprise = told
+    return told
+  }
+
+  /** Takes up a reported value; true when it is another than the author has set meanwhile. */
+  function hear(track: Track, value: NonNullable<OptionalValue>): boolean {
+    const { name, known, sure, mine, sent } = track
+    let surprising = false
     if (!sure) {
-      if (stored) stored = { ...stored, tags }
-      if (post) post = { ...post, tags }
+      const told = { [name]: value }
+      if (stored) stored = { ...stored, ...told }
+      if (post) post = { ...post, ...told }
       if (!mine) {
         // Nothing was set here: the inputs take the server's.
-        fields = { ...fields, tags }
+        fields = { ...fields, ...told }
         if (unconfirmed) {
           const { before, typed } = unconfirmed
-          unconfirmed.before = { ...before, tags }
-          unconfirmed.typed = { ...typed, tags }
+          unconfirmed.before = { ...before, ...told }
+          unconfirmed.typed = { ...typed, ...told }
         }
-      } else if (
-        tags.length > 0 &&
-        ![fields.tags, known, ...sentTags].some((seen) => seen && sameTags(seen, tags))
-      ) {
-        surprise = answer
+      } else {
+        const seen = [BLANK[name], fields[name], known, ...sent]
+        surprising = !seen.some((each) => each !== undefined && sameValue(name, each, value))
       }
-      sure = true
+      track.sure = true
     }
-    known = tags
-    return answer
+    track.known = value
+    return surprising
   }
 
   type Answering<T> = Promise<AdminResult<T>>
@@ -376,25 +438,35 @@ export function createSaveController(options: Options): SaveController {
   }
 
   /**
-   * Whether the post holds what was compared or sent. Where the answer came without tags, or the
-   * other side has none to speak of, they are not compared.
+   * Whether the post holds what was compared or sent. An optional field is not compared where the
+   * answer came without it, or the other side says nothing about it.
    */
   const matches = (answer: AdminPost, other: Content) =>
     sameText(answer, other) &&
-    (unreported.has(answer) || other.tags === undefined || sameTags(answer.tags, other.tags))
+    OPTIONAL.every(
+      (name) =>
+        unreported.get(answer)?.includes(name) ||
+        other[name] === undefined ||
+        sameField(name, answer, other),
+    )
 
-  /** What the author agreed to, with the tags that have since arrived where none were shown. */
+  /** What the author agreed to, with what has since arrived of the fields not known then. */
   const asSeen = (seen: Agreed): PostFields =>
-    seen.tagsUnknown ? { ...seen.fields, tags: fields.tags } : seen.fields
+    OPTIONAL.reduce(
+      (typed, name) => (seen[`${name}Unknown`] ? { ...typed, [name]: fields[name] } : typed),
+      seen.fields,
+    )
 
   function accept(answer: AdminPost) {
     post = answer
     stored = pick(answer)
     baseVersion = answer.version
     behind = false
-    if (unreported.has(answer)) return
-    tagsOpen = false
-    if (sameTags(answer.tags, fields.tags)) mine = false
+    for (const track of tracks) {
+      if (unreported.get(answer)?.includes(track.name)) continue
+      track.open = false
+      if (sameField(track.name, answer, fields)) track.mine = false
+    }
   }
 
   /**
@@ -412,13 +484,13 @@ export function createSaveController(options: Options): SaveController {
       accept(theirs)
       return undefined
     }
-    if (!stored || tagsOpen || !same(fields, stored)) conflict = { theirs }
+    if (!stored || isOpen() || !same(fields, stored)) conflict = { theirs }
     // An input method at work must not have the text changed under it.
     else if (composing) behind = true
     else {
       accept(theirs)
       fields = pick(theirs)
-      mine = false
+      forgetMine()
       refreshed = true
       shifted = true
     }
@@ -465,7 +537,7 @@ export function createSaveController(options: Options): SaveController {
     }
     replaced = { typed, by: latest }
     fields = pick(latest)
-    mine = false
+    forgetMine()
     return { next: 'nothing' }
   }
 
@@ -503,12 +575,13 @@ export function createSaveController(options: Options): SaveController {
       }
       if (latest.failure.kind !== 'not_found') return end(latest.failure)
       stored = BLANK
-      tagsOpen = false
+      tracks.forEach((track) => (track.open = false))
       return end()
     }
     for (let renamed = false; ; renamed = true) {
       const body = toCreate(sent)
-      if (body.tags) sentTags.push(body.tags)
+      const held = tracks.filter(({ name }) => body[name] !== undefined)
+      held.forEach(({ name, sent }) => sent.push(body[name]))
       const result = await api.create(id, body)
       if (result.ok) {
         const answer: AdminPost = result.data
@@ -516,12 +589,12 @@ export function createSaveController(options: Options): SaveController {
         if (!matches(answer, sent) && !isOwn(answer)) return end(clash(answer))
         accept(answer)
         // Otherwise an earlier attempt got through; what is here now goes on top.
-        return asSent && !tagsOpen ? end() : { next: 'save' }
+        return asSent && !isOpen() ? end() : { next: 'save' }
       }
       if (unknownOutcome(result.failure)) {
         stored = null
         attempts.push(sent)
-        if (body.tags) tagsOpen = true
+        held.forEach((track) => (track.open = true))
       }
       if (result.failure.kind !== 'id_in_use' || renamed || disposed) return end(result.failure)
       const oldId = id
@@ -532,41 +605,54 @@ export function createSaveController(options: Options): SaveController {
   }
 
   /**
-   * Whether `tags` has to go with a save: they are not the ones the server is known to have. While
-   * those are unconfirmed, only tags set here count.
+   * Whether an optional field has to go with a save: it is not what the server is known to have.
+   * While that is unconfirmed, only a value set here counts.
    */
-  const changesTags = (sent: PostFields) =>
-    (sure || mine) && (tagsOpen || !sameTags(sent.tags, (stored ?? post!).tags))
+  const changes = ({ name, sure, mine, open }: Track, sent: PostFields) =>
+    (sure || mine) && (open || !sameField(name, sent, stored ?? post!))
 
   /**
-   * Saves over `version`. Tags not changed here are left out, so that a page cannot undo a change
-   * made elsewhere.
+   * Saves over `version`. Optional fields not changed here are left out, so that a page cannot undo
+   * a change made elsewhere.
    */
   async function send(version: number, sent: PostFields) {
-    const { tags, ...rest } = sent
-    const changed = changesTags(sent)
-    const base = (stored ?? post!).tags
-    const reported = sure
-    const body = changed ? sent : rest
-    if (changed) sentTags.push(tags)
+    const base = stored ?? post!
+    const changed = tracks.filter((track) => changes(track, sent))
+    const kept = tracks.filter((track) => !changed.includes(track))
+    const reported = kept.filter(({ sure }) => sure)
+    const body = without(
+      sent,
+      kept.map(({ name }) => name),
+    )
+    changed.forEach((track) => track.sent.push(sent[track.name]))
     const result = await api.save(id, version, body)
-    if (changed && !result.ok && unknownOutcome(result.failure)) tagsOpen = true
-    // Left out, yet the answer holds others: they were changed elsewhere.
+    if (!result.ok && unknownOutcome(result.failure)) {
+      changed.forEach((track) => (track.open = true))
+    }
+    // Left out, yet the answer holds another: it was changed elsewhere.
     const elsewhere =
-      !changed && result.ok && (reported ? !sameTags(result.data.tags, base) : surprise !== null)
+      result.ok &&
+      kept.some((track) =>
+        reported.includes(track) ? !sameField(track.name, result.data, base) : surprise !== null,
+      )
     // What the request held, or would have left as it is.
-    const held: PostInputFields = changed ? sent : { ...rest, ...(reported && { tags: base }) }
+    const held = reported.reduce<PostInputFields>(
+      (all, { name }) => ({ ...all, [name]: base[name] }),
+      body,
+    )
     return { result, elsewhere, held }
   }
 
   /** Sends exactly `sent`: by the second request the inputs may hold a half-composed word. */
   async function write(typed: PostFields): Promise<AdminFailure | undefined> {
     let sent = typed
-    // Noted before any reading: tags set during one are in the inputs, not in `sent`.
-    const unseen = !sure && !mine
-    /** Once the server's tags are known, `sent` has those where it said nothing about them. */
+    // Noted before any reading: what is set during one is in the inputs, not in `sent`.
+    const unseen = tracks.filter(({ sure, mine }) => !sure && !mine)
+    /** Once the server's values are known, `sent` has those where it said nothing about them. */
     const fillIn = () => {
-      if (unseen && sure) sent = { ...sent, tags: known! }
+      for (const { name, sure, known } of unseen) {
+        if (sure && known !== undefined) sent = { ...sent, [name]: known }
+      }
     }
     if (!post) {
       const added = await add(sent)
@@ -574,15 +660,16 @@ export function createSaveController(options: Options): SaveController {
     } else {
       const ready = await catchUp()
       if (ready.next === 'nothing') return ready.failure
-      // Never over tags this page has not seen: read them, and wait if they are still not told.
-      if (!sure && changesTags(sent)) {
+      // Never over a value this page has not seen: read it, and wait if it is still not told.
+      const unsafe = tracks.filter((track) => !track.sure && changes(track, sent))
+      if (unsafe.length > 0) {
         const latest = await api.get(id)
         if (!latest.ok) return latest.failure
-        if (!sure) return { kind: 'server', status: 503 }
+        if (unsafe.some(({ sure }) => !sure)) return { kind: 'server', status: 503 }
       }
       if (surprise) return clash(surprise)
       fillIn()
-      if (stored && !tagsOpen && same(stored, sent)) {
+      if (stored && !isOpen() && same(stored, sent)) {
         unanswered = null
         return undefined
       }
@@ -714,8 +801,8 @@ export function createSaveController(options: Options): SaveController {
     if (unanswered && latest.version !== unanswered.version) unanswered = null
     if (kind === 'discard' && !composing && same(fields, typed)) {
       fields = pick(latest)
-      mine = false
-      // The tags that came as a surprise went with the inputs.
+      forgetMine()
+      // What came as a surprise went with the inputs.
       surprise = null
     }
     return { ok: true, data: latest } as const
@@ -911,9 +998,11 @@ export function createSaveController(options: Options): SaveController {
     if (disposed || !gone || same(fields, BLANK)) return false
     const sent = fields
     replacement ??= newId()
-    // A new post: whatever the old one had, this one has none.
-    known = []
-    sure = true
+    // A new post: whatever the old one had, this one has nothing yet.
+    for (const track of tracks) {
+      track.known = BLANK[track.name]
+      track.sure = true
+    }
     const result = await api.create(replacement, toCreate(sent))
     // The address belongs to another page by now; the backup is still under the old id.
     if (disposed) return false
@@ -963,7 +1052,7 @@ export function createSaveController(options: Options): SaveController {
     },
     edit(next) {
       if (same(next, fields)) return
-      mine ||= !sameTags(next.tags, fields.tags)
+      for (const track of tracks) track.mine ||= !sameField(track.name, next, fields)
       fields = next
       shown = undefined
       refreshed = false
@@ -989,12 +1078,13 @@ export function createSaveController(options: Options): SaveController {
       }
     },
     restore(data) {
-      // Kept before there were tags, it says nothing about them: the ones here stay.
-      fields = pick({ ...data, tags: data.tags ?? fields.tags })
-      mine ||= data.tags !== undefined
+      // Kept before there was an optional field, it says nothing about it: the one here stays.
+      fields = pick(fillFrom(data, fields))
+      for (const track of tracks) track.mine ||= data[track.name] !== undefined
       baseVersion = data.baseVersion
-      // Created after all, but this page did not send it (design D4); or kept with tags set over
-      // unseen ones, as 0. Either way the author has to choose, unless both sides hold the same.
+      // Created after all, but this page did not send it (design D4); or kept with a value set
+      // over an unseen one, as 0. Either way the author has to choose, unless both sides hold the
+      // same.
       if (post && !baseVersion) failure = clash(post)
       schedule()
       emit()
@@ -1014,7 +1104,7 @@ export function createSaveController(options: Options): SaveController {
       const { theirs } = conflict
       settle(theirs)
       fields = pick(theirs)
-      mine = false
+      forgetMine()
       clearTimers()
       emit()
     },

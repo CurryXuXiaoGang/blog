@@ -4,7 +4,7 @@ import { Fragment, useId } from 'react'
 import type { AdminPost, PostFields } from '@/lib/admin-api'
 import { formatDateTime } from '@/lib/dates'
 import { CONTENT_LANG } from '@/lib/i18n/lang'
-import { sameTags } from './saveController'
+import { sameField } from './saveController'
 import { FIELD_KEYS } from './SaveStatus'
 import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
@@ -24,7 +24,7 @@ export default function ConflictPanel({ mine, theirs, onMine, onTheirs }: Props)
   const t = useWriteText()
   const contents = { theirs, mine }
   const differs = (name: (typeof NAMES)[number]) =>
-    name === 'tags' ? !sameTags(mine.tags, theirs.tags) : mine[name] !== theirs[name]
+    name === 'tags' ? !sameField('tags', mine, theirs) : mine[name] !== theirs[name]
   return (
     <div className={styles.tip}>
       {/* Not around the contents: they change as the author types and would be read out each time. */}
