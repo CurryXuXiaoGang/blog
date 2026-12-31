@@ -86,12 +86,13 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `AdminService(session, *, public_site_url: str, owner_id: str | None)`（无默认值）
   - 仓储加必传关键字参数 `owner_id: str | None`：`count_working_copies`、`list_working_copies`、`list_draft_addresses`、`list_used_tags`、`find_working_copy`、`lock_working_copy`、`insert_working_copy`
   - `async def working_copy_exists(session, post_id) -> bool`（不分归属，只给 Task 5 用）
+  - 本任务改了签名的调用处一并改掉，含 `inbox/service.py` 里直接调仓储的 `find_working_copy`（两处）与 `list_draft_addresses`，以及 `replace_drafts`；代存传 `None`。`mypy` 必须通过。
 - RED:
   - `test_文章管理列表__只列自己的`：站长 2 篇、`WRITER` 1 篇，各自 `total` 为 2 与 1，编号集合不相交。
   - `test_别人的文章按不存在处理__用别人的编号新建`：409、`code == "id_in_use"`，响应正文不含原标题；原行不变。
   - `test_标签建议只来自自己的文章__各看各的`：分别得 `["后端"]`、`["摄影"]`；`__还没写过`：`[]`。
   - 预期失败：列表返回 3 篇。
-- GREEN: 查询条件用 `owned_by`；`create` 插入后按归属读不到即抛 `ConflictError("该编号已被使用", extra={"code": "id_in_use"})`；路由 `_service` 取 `current_writer(request).owner_id`。
+- GREEN: 查询条件用 `owned_by`；`insert_working_copy` 写 `user_id`；`create` 插入后按归属读：读不到（别人的，含别人删掉的草稿）抛 `ConflictError("该编号已被使用", extra={"code": "id_in_use"})`，读到且已删除仍抛现有的 `GoneError`（410 `post_deleted`）；路由 `_service` 取 `current_writer(request).owner_id`。
 - Verify: `uv run pytest tests/integration/test_admin_ownership.py tests/integration/test_admin_posts.py`
 - Commit: `feat(api): list and create only one's own posts`
 
@@ -131,23 +132,25 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `test_图片按账号隔离__别人的图片`：`WRITER_B` 列表不含 I；`content`、`delete`、`restore` 与随机 UUID 的响应相同（404）；`WRITER` 仍能读。
   - `__别人的草稿引用了我的图片`：`WRITER` 图片项的 `posts` 标题里没有「乙的草稿」。
   - `__用别人的编号上传`：409 `id_in_use`，正文不含 `url`，原对象字节不变。
+  - `__代存图片编号被别人占了`：`WRITER` 先用本包图片算出的 `media_id(data, 0)` 上传；投递结果 `saved`，图片记在站长名下。
   - `__没有工作稿的旧文章仍列出`：直接插一篇 `user_id` 空的已发布文章引用站长图片，站长图片页列出它。
   - 预期失败：上传撞编号返回 200 带地址。
-- GREEN: `upload` 中按归属找不到但 `exists` 时抛 `ConflictError("该编号已被使用", extra={"code": "id_in_use"})`；新行 `user_id=owner_id`。
+- GREEN: `upload` 中按归属找不到但 `exists` 时抛 `ConflictError("该编号已被使用", extra={"code": "id_in_use"})`；新行 `user_id=owner_id`。`room_for` 改用 `not await repositories.exists(...)`；`_remove` 里的 `lock` 传 `self.owner_id`。代存：两处 `MediaService(...)` 传 `owner_id=None`；`_check_room` 的编号循环里，站长名下在用 → 停，编号完全没人用 → 停，其余（已删除或别人占用）→ `n + 1`。
 - Verify: `uv run pytest tests/integration/test_media_library.py tests/integration/test_media_upload.py tests/integration/test_media_serving.py tests/integration/test_media_in_flight.py`
 - Commit: `feat(api): keep each writer's images apart`
 
 ### Task 7: 发布只认自己的图片，写作路由登记
 - OpenSpec tasks: 3.2、3.3
 - Proves: media / 发布只能引用自己的图片；post-authoring / 别人的文章按不存在处理
-- Files: Modify `app/content/media/repositories.py`（`find_in_use(session, media_ids, *, owner_id)`）、`admin_service.py`；Test `tests/integration/test_admin_publish.py`、`tests/integration/test_admin_ownership.py`
+- Files: Modify `app/content/media/repositories.py`（`find_in_use(session, media_ids, *, owner_id)`、`find_public` 加同归属条件）、`admin_service.py`、`inbox/service.py`（`_lacks_a_picture` 传 `None`）；Test `tests/integration/test_admin_publish.py`、`tests/integration/test_admin_ownership.py`
 - Interfaces: Consumes `AdminService.owner_id`
 - RED:
   - `test_发布只能引用自己的图片__引用别人未公开的图片`：400，`errors[0]` 为 `field=bodyMarkdown, code=missing_image`；访客读该地址 404。
   - `__引用自己的图片`：发布成功、访客 200。
-  - `test_别人的文章按不存在处理__每条写作路由都登记了隔离用例`：遍历应用里 `/api/v1/admin/` 的 (method, path)，断言集合等于测试文件里的 `ISOLATION_CASES` 键集合。
+  - `test_只有已发布文章的图片对外__别人的文章提到我的图片地址`：站长与 `WRITER_B` 两个方向；正文用 `https://blog.curryxu.com` + 地址、以及不带尺寸后缀的 `/media/<hex>`；访客读该图 404。预期失败：200。
+  - `test_别人的文章按不存在处理__每条写作路由都登记了隔离用例`：遍历应用里 `/api/v1/admin/` 的 (method, path)，断言集合等于测试文件里的 `ISOLATION_CASES` 键集合。`ISOLATION_CASES` 的值是可执行的跨账号检查（发请求并断言），另一个参数化测试逐条运行，不只是登记名字。
   - 预期失败：第一条发布成功。
-- GREEN: `check_images` 传 `owner_id=self.owner_id`。
+- GREEN: `check_images` 传 `owner_id=self.owner_id`；`find_public` 的引用子查询加 `Post.user_id.is_not_distinct_from(Media.user_id)`。
 - Verify: `uv run pytest tests/integration/test_admin_publish.py tests/integration/test_admin_ownership.py`
 - Commit: `fix(api): publish only one's own images`
 
@@ -177,7 +180,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `PostTable`：`me` 返回 `b` 时页面不出现 `a` 的备份标题。
   - `Editor`：保存得 403 `not_author` 后，本 scope 的备份仍在。
   - 预期失败：`setBackupScope` 不存在。
-- GREEN: `PostTable` 与 `Editor` 在第一次 `listBackups`/`backupsOf`/`keepBackup` 之前 `applyScope(await api.me())`。
+- GREEN: `PostTable` 与 `Editor` 在第一次 `listBackups`/`backupsOf`/`keepBackup` 之前 `applyScope(await api.me())`。`me` 失败（404 除外）时用记住的值写备份，但本次载入不列出、不提示恢复任何已有备份。
+  - 另加 RED：`PostTable` 记住的是 `a`、`me` 超时而列表成功时，不显示任何备份。
 - Verify: `pnpm --dir apps/web exec vitest run src/features/post-authoring`；仓库根 `make e2e E2E_ARGS="e2e/write-backup.spec.ts"`
 - Commit: `feat(web): keep unsaved backups per account`
 
@@ -186,7 +190,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: design.md D11
 - Files: Modify `docs/baseline/prod.md`（§2 角色表、§5「作者」、§9 第二条）、`docs/baseline/arch.md` §7「角色与权限」
 - Interfaces: 无
-- RED: 纯文档，无失败测试（sdd-standard §4 例外）；替代验证为逐条对照。
+- RED: 纯文档，无失败测试（sdd-standard §4 例外）；替代验证为逐条对照。另核对本 change 与 add-post-language 的增量没有改同一条需求（归档时不互相覆盖）。
 - GREEN: 文字按 design.md D11：§9 第二条为「不做开放投稿与多租户；只有站长和受邀作者能写」；术语「作者」为「经站长邀请可以写文章的账号，含站长」；arch.md 判定为「令牌的账号编号等于站长账号编号（未配置则全部拒绝）或在作者名单内，且 `amr` 含 `mfa`」。
 - Verify: 仓库根 `lockf -k -t 3600 /tmp/curryxu-full-check.lock make check` 与 `make e2e` 通过，结果写入 verification.md。
 - Commit: `docs: allow invited writers in the product and architecture baselines`

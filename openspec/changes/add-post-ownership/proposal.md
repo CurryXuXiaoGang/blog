@@ -19,6 +19,7 @@
 ### Modified Capabilities
 - `post-authoring`: 作者从一人变为多人，内容按账号隔离
 - `media`: 图片按账号隔离
+- `agent-drafts`: 代存只涉及站长名下的内容
 
 ## Impact
 - 用户可见行为：站长无变化。
