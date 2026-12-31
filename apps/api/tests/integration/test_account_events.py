@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 
@@ -78,18 +78,20 @@ async def test_接收账号注销通知__合格通知与同一通知重复到达
     assert [(a.status_code, a.content) for a in answers] == [(204, b"")] * 4
 
 
-# the Authorization header of each refused notice
-_REFUSED: dict[str, str | None] = {
-    "没有令牌": None,
-    "Basic": f"Basic {_event()}",
-    "Bearer 后为空": "Bearer ",
-    "多个空格": f"Bearer   {_event()}",
-    "非 ASCII": "Bearer é.é.é",
-    "别的私钥": f"Bearer {sign(_OTHER_KEY, 'admin', aud='blog-events', type='account.deleted')}",
-    "受众 curryxu": f"Bearer {_event(aud='curryxu')}",
-    "没有 type": f"Bearer {_event(type=...)}",
-    "过期 31 秒": f"Bearer {_event(exp=int(time.time()) - 31)}",
-    "访问令牌": f"Bearer {token()}",
+# builds the Authorization header of each refused notice; tokens are signed when the case runs
+_REFUSED: dict[str, Callable[[], str | None]] = {
+    "没有令牌": lambda: None,
+    "Basic": lambda: f"Basic {_event()}",
+    "Bearer 后为空": lambda: "Bearer ",
+    "多个空格": lambda: f"Bearer   {_event()}",
+    "非 ASCII": lambda: "Bearer é.é.é",
+    "别的私钥": lambda: (
+        f"Bearer {sign(_OTHER_KEY, 'admin', aud='blog-events', type='account.deleted')}"
+    ),
+    "受众 curryxu": lambda: f"Bearer {_event(aud='curryxu')}",
+    "没有 type": lambda: f"Bearer {_event(type=...)}",
+    "过期 31 秒": lambda: f"Bearer {_event(exp=int(time.time()) - 31)}",
+    "访问令牌": lambda: f"Bearer {token()}",
 }
 
 
@@ -104,7 +106,7 @@ async def test_拒绝不合格的注销通知__不执行清理(postgres_url: str
     app.state.account_cleanups.append(probe)
 
     async with _notices(postgres_url, app) as client:
-        value = _REFUSED[case]
+        value = _REFUSED[case]()
         headers = {} if value is None else {b"Authorization": value.encode("latin-1")}
         response = await client.post(_URL, headers=headers)
 
