@@ -10,6 +10,7 @@ const POST: AdminPost = {
   summary: '一句话',
   slug: 'my-post',
   bodyMarkdown: '写好的',
+  tags: [],
   status: 'draft',
   version: 1,
   hasUnpublishedChanges: false,
@@ -26,6 +27,7 @@ vi.mock('@/lib/admin-api', () => ({
   createAdminApi: () => ({
     get: async () => ({ ok: true, data: POST }),
     images: async () => ({ ok: false }),
+    tags: async () => ({ ok: true, data: { items: [] } }),
   }),
 }))
 

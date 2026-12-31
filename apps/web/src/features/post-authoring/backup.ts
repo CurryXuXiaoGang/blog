@@ -3,18 +3,22 @@
  * content: nothing about who wrote it, and no token. Every open page keeps its own copy, so that
  * no page writes over what another one has not saved (design D32).
  */
-import type { PostFields } from '@/lib/admin-api'
+import type { PostFields, PostInputFields } from '@/lib/admin-api'
 import { pick, same, type SaveState } from './saveController'
 
 const PREFIX = 'cx-write:backup:'
 const WRITE_AFTER_MS = 1000
 
-/** `baseVersion` is the version the content grew from; null when the post was not created yet. */
-export type Backup = PostFields & { baseVersion: number | null; changedAt: string }
+/**
+ * `baseVersion` is the version the content grew from; null when the post was not created yet, 0 when
+ * its tags were set without having seen the server's, so that restoring compares the two.
+ */
+// `tags` is missing in what was kept before there were any.
+export type Backup = PostInputFields & { baseVersion: number | null; changedAt: string }
 
 /** The stored backup, or null when it is not one. Throws on what is not a JSON object. */
 function parse(stored: string): Backup | null {
-  const { title, summary, slug, bodyMarkdown, baseVersion, changedAt } = JSON.parse(
+  const { title, summary, slug, bodyMarkdown, tags, baseVersion, changedAt } = JSON.parse(
     stored,
   ) as Partial<Backup>
   if (
@@ -22,13 +26,15 @@ function parse(stored: string): Backup | null {
     typeof summary !== 'string' ||
     typeof slug !== 'string' ||
     typeof bodyMarkdown !== 'string' ||
+    (tags !== undefined &&
+      !(Array.isArray(tags) && tags.every((tag) => typeof tag === 'string'))) ||
     typeof changedAt !== 'string' ||
     Number.isNaN(Date.parse(changedAt)) ||
     (baseVersion !== null && typeof baseVersion !== 'number')
   ) {
     return null
   }
-  return { title, summary, slug, bodyMarkdown, baseVersion, changedAt }
+  return { title, summary, slug, bodyMarkdown, ...(tags && { tags }), baseVersion, changedAt }
 }
 
 /** A stored backup: of which post, and under which random string of the page that wrote it. */
@@ -49,9 +55,11 @@ function read(key: string): Backup | null {
 
 /** False when the browser did not keep it. */
 export function writeBackup({ data, ...where }: StoredBackup): boolean {
-  const { baseVersion, changedAt } = data
+  const { tags, baseVersion, changedAt } = data
   try {
-    localStorage.setItem(keyOf(where), JSON.stringify({ ...pick(data), baseVersion, changedAt }))
+    // A missing `tags` stays missing: JSON leaves out what is undefined.
+    const kept = { ...pick(data), tags, baseVersion, changedAt }
+    localStorage.setItem(keyOf(where), JSON.stringify(kept))
     return true
   } catch {
     return false
@@ -62,7 +70,10 @@ export function writeBackup({ data, ...where }: StoredBackup): boolean {
 export function discardBackup({ data, ...where }: StoredBackup): void {
   const key = keyOf(where)
   const stored = read(key)
-  if (!stored || stored.changedAt !== data.changedAt || !same(stored, data)) return
+  if (!stored || stored.changedAt !== data.changedAt) return
+  // Where one side has no `tags`, it says nothing about them.
+  const tags = stored.tags ?? data.tags
+  if (!same({ ...stored, tags }, { ...data, tags: data.tags ?? tags })) return
   try {
     localStorage.removeItem(key)
   } catch {
@@ -108,6 +119,11 @@ export type BackupKeeper = {
   close(): void
 }
 
+/** No version is 0: restored, such a copy is compared with the server before anything is saved. */
+const versionOf = ({ tagsUnchecked, conflict, baseVersion }: SaveState) =>
+  // A conflict over that very version is about tags the page had not seen: it must come back.
+  tagsUnchecked || conflict?.theirs.version === baseVersion ? 0 : baseVersion
+
 /** Keeps this page's own backup of one open post in step with what is not saved. */
 export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   const copy = crypto.randomUUID()
@@ -121,11 +137,18 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   function write() {
     clearTimeout(timer)
     timer = undefined
-    const { dirty, fields, baseVersion } = read()
+    const state = read()
+    const { dirty, fields, tagsUnknown } = state
     if (!dirty) return
     // Unsaved without a change here: the post was deleted elsewhere.
     changedAt ||= new Date().toISOString()
-    const next = { id, copy, data: { ...pick(fields), baseVersion, changedAt } }
+    // Tags the page never showed are not to be restored over the server's.
+    const tags = tagsUnknown ? undefined : fields.tags
+    const next = {
+      id,
+      copy,
+      data: { ...pick(fields), tags, baseVersion: versionOf(state), changedAt },
+    }
     const kept = writeBackup(next)
     if (kept) {
       // Only now that the content is here as well, or that the new id has it.
@@ -138,7 +161,8 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
   }
 
   function changed() {
-    const { dirty, fields, baseVersion } = read()
+    const state = read()
+    const { dirty, fields } = state
     if (!same(fields, seen)) {
       seen = fields
       changedAt = new Date().toISOString()
@@ -149,7 +173,7 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
       if (restored) discardBackup(restored)
       if (mine) discardBackup(mine)
       restored = mine = null
-    } else if (mine && mine.data.baseVersion !== baseVersion) {
+    } else if (mine && mine.data.baseVersion !== versionOf(state)) {
       // At once: with the version before its own save, the author would restore into a conflict.
       write()
     } else if (mine?.id !== id || !same(mine.data, fields)) {
@@ -172,7 +196,7 @@ export function keepBackup({ id, read, onAvailable }: Options): BackupKeeper {
     changed,
     adopt(backup) {
       restored = backup
-      seen = pick(backup.data)
+      seen = pick({ ...backup.data, tags: backup.data.tags ?? read().fields.tags })
       changedAt = backup.data.changedAt
     },
     move(newId) {

@@ -1,6 +1,5 @@
 /** What the author is asked before readers see a change, or something is thrown away. */
-import type { PostFields } from '@/lib/admin-api'
-import type { AdminPost } from '@/lib/api-client'
+import type { AdminPost, PostFields } from '@/lib/admin-api'
 import { formatDate } from '@/lib/dates'
 import type { Translate } from './useWriteText'
 

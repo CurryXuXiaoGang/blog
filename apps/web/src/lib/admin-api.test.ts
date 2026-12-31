@@ -5,7 +5,13 @@ import { createAdminApi, type PostFields } from './admin-api'
 const AUTH = 'https://curryxu.com'
 const SITE = 'http://blog.test'
 const ID = '00000000-0000-4000-8000-000000000001'
-const FIELDS: PostFields = { title: '标题', summary: '摘要', slug: 'a', bodyMarkdown: '正文' }
+const FIELDS: PostFields = {
+  title: '标题',
+  summary: '摘要',
+  slug: 'a',
+  bodyMarkdown: '正文',
+  tags: ['示例'],
+}
 const POST = { id: ID, version: 2, status: 'draft', ...FIELDS }
 
 function json(status: number, body: unknown = {}) {
@@ -387,5 +393,23 @@ describe('上传图片', () => {
     await expect(api.restoreImage(ID)).resolves.toEqual(
       failed({ kind: 'refused', code: 'media_gone' }),
     )
+  })
+})
+
+describe('用过的标签只给作者', () => {
+  it('tags 读自己的接口', async () => {
+    answer([() => json(200, { items: ['示例'] })])
+
+    await expect(api.tags()).resolves.toEqual({ ok: true, data: { items: ['示例'] } })
+
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      `GET ${SITE}/api/v1/admin/tags`,
+    ])
+  })
+
+  it('列表读不到_旧接口的 404 是失败结果', async () => {
+    answer([() => problem(404)])
+
+    await expect(api.tags()).resolves.toEqual(failed({ kind: 'server', status: 404 }))
   })
 })

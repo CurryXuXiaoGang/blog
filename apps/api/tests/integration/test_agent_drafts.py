@@ -19,7 +19,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from moto import mock_aws
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1139,3 +1139,63 @@ async def test_按要求替换_两篇里一篇正被改_两个事务重叠(
     assert after.keys() == before.keys()
     assert after[ids[1 - edited]] == before[ids[1 - edited]]
     assert await _draft(author, ids[edited]) == response.json()
+
+
+# Tags (add-post-tags): a package carries none, the owner adds them.
+
+
+async def _tag(author: httpx.AsyncClient, draft_id: uuid.UUID, *tags: str) -> None:
+    """A save that changes nothing but the tags."""
+    draft = await _draft(author, draft_id)
+    names = ("version", "slug", "title", "summary", "bodyMarkdown")
+    content = {name: draft[name] for name in names} | {"tags": list(tags)}
+    response = await author.put(f"{_POSTS}/{draft_id}", json=content)
+    assert response.status_code == 200, response.text
+
+
+async def test_投递的文章存成草稿_没有标签_作者加上后发布读者可见(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    draft_id = await _stored(store)
+    assert (await _draft(author, draft_id))["tags"] == []
+
+    await _tag(author, draft_id, "示例")
+    await _act(author, draft_id, "publish")
+
+    tags = await db_session.scalar(select(Post.tags).where(Post.id == draft_id))
+    assert tags == ["示例"]
+
+
+async def test_按要求替换_只加过标签的稿不换(
+    store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    old = await _stored(store)
+    await _tag(author, old, "示例")
+    before = await _rows(db_session)
+
+    outcome = await store.store(_next_version())
+
+    _assert_rejected(outcome, "slug", "draft_changed")
+    assert await _rows(db_session) == before
+    assert (await _draft(author, old))["tags"] == ["示例"]
+
+
+@pytest.mark.parametrize("way", ["replaced", "deleted"])
+async def test_按要求替换_换掉或删掉的旧稿不再带标签(
+    way: str, store: DraftStore, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    old = await _stored(store)
+    # written into the row, so the draft stays one nobody touched
+    await db_session.execute(
+        update(PostWorkingCopy).where(PostWorkingCopy.id == old).values(tags=["示例"])
+    )
+    await db_session.commit()
+
+    if way == "replaced":
+        assert (await store.store(_next_version())).status == "saved"
+    else:
+        await _act(author, old, "delete")
+
+    copy = await _copy(db_session, old)
+    _assert_emptied(copy)
+    assert copy is not None and copy.tags == []

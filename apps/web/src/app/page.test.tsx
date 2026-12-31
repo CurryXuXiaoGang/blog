@@ -282,7 +282,8 @@ describe('空状态与读取失败', () => {
 
     expect(listCard(container).getByText('还没有文章')).toBeInTheDocument()
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    // Only the two entry links: nothing to page through.
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['标签', '归档'])
   })
 
   it('空状态与读取失败 / 文章数据读不到：列表卡片里有提示与「重试」', async () => {
@@ -314,5 +315,37 @@ describe('空状态与读取失败的日志', () => {
     await renderHome()
 
     expect(logged).toEqual([])
+  })
+})
+
+describe('首页入口', () => {
+  const givenFailure = () => {
+    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+    captureLog()
+  }
+
+  it.each([
+    ['有文章', () => givenPosts([post('a', '甲')])],
+    ['没有文章', () => givenPosts([], 0)],
+    ['读取失败', givenFailure],
+  ])('首页入口 / %s：标题行有「标签」与「归档」', async (_, given) => {
+    given()
+    const { container } = await renderHome()
+
+    const row = screen.getByRole('heading', { level: 2, name: '最新文章' }).parentElement!
+    expect(container.querySelector('section')).toContainElement(row)
+    const links = within(row).getAllByRole('link')
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['标签', '/tags'],
+      ['归档', '/archive'],
+    ])
+  })
+
+  it('首页入口 / 英文界面：Tags 与 Archive', async () => {
+    givenPosts([post('a', '甲')])
+    await renderEnglish()
+
+    expect(screen.getByRole('link', { name: 'Tags' })).toHaveAttribute('href', '/tags')
+    expect(screen.getByRole('link', { name: 'Archive' })).toHaveAttribute('href', '/archive')
   })
 })

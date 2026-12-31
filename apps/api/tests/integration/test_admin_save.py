@@ -440,3 +440,107 @@ async def test_身份服务不可用时拒绝__恢复后可重试(
     _assert_problem(refused, 503, "auth_unavailable")
     assert retried.status_code == 200, retried.text
     assert await _stored(db_session, post_id) == (edited, 4)
+
+
+# Tags: part of what the author edits (add-post-tags D3, D7).
+
+
+async def _stored_tags(session: AsyncSession, post_id: uuid.UUID) -> list[str]:
+    copy = await session.get_one(PostWorkingCopy, post_id, populate_existing=True)
+    return list(copy.tags)
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+@pytest.mark.parametrize(
+    ("tags", "code"),
+    [
+        (list("一二三四五六"), "too_many"),
+        (["字" * 31], "too_long"),
+        (["a" + " " * 150], "too_long"),
+        (["好", "两\n行"], "invalid_format"),
+        (["\x00"], "invalid_format"),
+        (["\ud800"], "invalid_format"),
+    ],
+    ids=["6 个", "31 码点", "原文超 150 码点", "换行", "NUL", "孤立代理项"],
+)
+async def test_标签的限制__超限(
+    postgres_url: str,
+    db_session: AsyncSession,
+    method: str,
+    tags: list[str],
+    code: str,
+) -> None:
+    post_id = await _make_draft(db_session, tags=["原有"]) if method == "PUT" else uuid.uuid4()
+    url = f"{_POSTS}/{post_id}" if method == "PUT" else _POSTS
+    key: dict[str, object] = {"version": 3} if method == "PUT" else {"id": str(post_id)}
+
+    async with admin_client(postgres_url) as client:
+        response = await _send(client, method, url, key | _CONTENT | {"tags": tags})
+
+    assert _errors(response) == [("tags", code)]
+    if code == "too_many":
+        assert response.json()["errors"][0]["message"] == "最多 5 个标签"
+    if method == "PUT":
+        assert await _stored(db_session, post_id) == (_CONTENT, 3)
+        assert await _stored_tags(db_session, post_id) == ["原有"]
+    else:
+        assert await db_session.scalar(select(func.count()).select_from(PostWorkingCopy)) == 0
+
+
+@pytest.mark.parametrize(
+    "tags",
+    [
+        ["字" * 30, "\U0001f600" * 30],
+        ["  " + "字" * 30 + "  "],
+        ["a" + " " * 149],
+        list("一二三四五"),
+    ],
+    ids=["30 个汉字与 30 个表情", "首尾空白不算", "原文 150 码点", "5 个"],
+)
+async def test_标签的限制__边界内原样保存(
+    postgres_url: str, db_session: AsyncSession, tags: list[str]
+) -> None:
+    post_id = await _make_draft(db_session)
+
+    async with admin_client(postgres_url) as client:
+        saved = await client.put(
+            f"{_POSTS}/{post_id}", json={"version": 3, **_CONTENT, "tags": tags}
+        )
+        read = await client.get(f"{_POSTS}/{post_id}")
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tags"] == read.json()["tags"] == tags
+    assert await _stored_tags(db_session, post_id) == tags
+
+
+async def test_标签的限制__旧页面保存不清掉标签(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _make_draft(db_session, tags=["示例"])
+    payload = {"version": 3, **_CONTENT, "title": "改过"}
+
+    async with admin_client(postgres_url) as client:
+        saved = await client.put(f"{_POSTS}/{post_id}", json=payload)
+        again = await client.put(f"{_POSTS}/{post_id}", json=payload)
+
+    assert (saved.status_code, again.status_code) == (200, 200), again.text
+    assert (saved.json()["tags"], again.json()["version"]) == (["示例"], 4)
+    assert await _stored_tags(db_session, post_id) == ["示例"]
+
+
+async def test_标签随发布生效__只改标签也涨版本_重发不再涨(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _make_draft(db_session)
+    payload = {"version": 3, **_CONTENT, "tags": ["新"]}
+
+    async with admin_client(postgres_url) as client:
+        url = f"{_POSTS}/{post_id}"
+        saved = await client.put(url, json=payload)
+        again = await client.put(url, json=payload)
+        stale = await client.put(url, json=payload | {"tags": ["另一台"]})
+
+    assert (saved.status_code, again.status_code) == (200, 200), again.text
+    assert (saved.json()["version"], again.json()["version"]) == (4, 4)
+    _assert_problem(stale, 409, "version_conflict")
+    assert await _stored_tags(db_session, post_id) == ["新"]

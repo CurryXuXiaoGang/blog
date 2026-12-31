@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content import repositories
 from app.content.models import Post, PostStatus, PostWorkingCopy
 from tests.integration.posts_factory import make_post
 
@@ -165,3 +166,92 @@ async def test_相关文章__草稿下线历史地址与不合法的slug都是40
         assert response.status_code == 404, slug
         assert response.headers["content-type"].startswith("application/problem+json")
         assert response.headers["cache-control"] == "no-store"
+
+
+# Tags (add-post-tags): they reorder what is alike enough, and add nothing.
+
+
+async def _alike(session: AsyncSession, **tags: list[str]) -> dict[str, Post]:
+    """「me」 and two posts exactly as alike to it; the one of `tags` given to each."""
+    made: dict[str, Post] = {}
+    for day, slug in enumerate(("me", "older", "newer")):
+        made[slug] = await make_post(
+            session,
+            slug,
+            published_at=_T + timedelta(days=day),
+            title="数据库索引",
+            tags=tags.get(slug, []),
+        )
+    return made
+
+
+async def test_相关文章__标签相同的排前面(client: AsyncClient, db_session: AsyncSession) -> None:
+    # the match key decides, not the spelling
+    await _alike(db_session, me=["FastAPI"], older=["ｆａｓｔ api"])
+
+    assert await _related(client, "me") == ["older", "newer"]
+
+
+async def test_相关文章__只有标签相同的不列(client: AsyncClient, db_session: AsyncSession) -> None:
+    await _make_all(db_session, "jia", "yi")
+    await make_post(
+        db_session, "wu", published_at=_T, title="骑车", summary="环湖路线", tags=["示例"]
+    )
+    await make_post(
+        db_session,
+        "cook",
+        published_at=_T,
+        title="红烧肉",
+        summary="家常做饭",
+        body="五花肉焯水后小火慢炖",
+        tags=["示例"],
+    )
+
+    assert await _related(client, "wu") == []
+
+
+async def test_相关文章__只改标签后下一次就按新标签排(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    posts = await _alike(db_session, me=["示例"])
+    assert await _related(client, "me") == ["newer", "older"]
+
+    # as publishing does when only the tags changed: updated_at is left alone
+    await repositories.update_post(
+        db_session, posts["older"].id, touch_updated_at=False, tags=["示例"], tag_keys=["示例"]
+    )
+    await db_session.commit()
+
+    assert await _related(client, "me") == ["older", "newer"]
+
+
+async def test_相关文章__草稿与未更新的标签不算(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    posts = await _alike(db_session, me=["示例"])
+    # saved, not published: readers still see the post without the tag
+    db_session.add(
+        PostWorkingCopy(id=posts["older"].id, slug="older", title="数据库索引", tags=["示例"])
+    )
+    await make_post(
+        db_session,
+        "wip",
+        status=PostStatus.DRAFT,
+        published_at=None,
+        title="数据库索引",
+        tags=["示例"],
+    )
+
+    assert await _related(client, "me") == ["newer", "older"]
+
+
+async def test_相关文章__下线的不因标签相同而列(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    posts = await _alike(db_session, me=["示例"], older=["示例"])
+    assert await _related(client, "me") == ["older", "newer"]
+
+    posts["older"].status = PostStatus.UNPUBLISHED
+    await make_post(db_session, "third", published_at=_T, title="数据库索引")
+
+    assert await _related(client, "me") == ["newer", "third"]

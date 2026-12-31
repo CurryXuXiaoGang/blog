@@ -66,7 +66,7 @@ class SearchIndex:
                 versions = await repositories.list_published_versions(session)
                 missing = {
                     post_id: updated_at
-                    for post_id, updated_at, _, _ in versions
+                    for post_id, updated_at, *_ in versions
                     if (post_id, updated_at) not in self._texts
                 }
                 rows = await repositories.list_contents(session, list(missing)) if missing else []
@@ -79,12 +79,12 @@ class SearchIndex:
             else:
                 known = self._texts
             # unpublished posts and older versions are let go
-            current = ((post_id, updated_at) for post_id, updated_at, _, _ in versions)
+            current = ((post_id, updated_at) for post_id, updated_at, *_ in versions)
             self._texts = {key: known[key] for key in current if key in known}
             texts = self._texts
 
         posts: list[IndexedPost] = []
-        for post_id, updated_at, published_at, slug in versions:
+        for post_id, updated_at, published_at, slug, tag_keys in versions:
             text = texts.get((post_id, updated_at))
             if text is None:
                 continue  # unpublished between the two queries
@@ -98,6 +98,7 @@ class SearchIndex:
                     summary=text.summary,
                     body=text.body,
                     features=text.features,
+                    tags=frozenset(tag_keys),
                 )
             )
         return posts

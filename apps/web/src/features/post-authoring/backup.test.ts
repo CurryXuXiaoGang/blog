@@ -21,6 +21,7 @@ const written = (bodyMarkdown: string): PostFields => ({
   summary: '',
   slug: '',
   bodyMarkdown,
+  tags: [],
 })
 const backup = (body: string, over: Partial<Backup> = {}): Backup => ({
   ...written(body),
@@ -57,7 +58,7 @@ afterEach(() => {
 })
 
 describe('未保存内容的本机备份', () => {
-  it('未保存内容的本机备份 / 只存六个键，多给的不存', () => {
+  it('未保存内容的本机备份 / 只存七个键，多给的不存', () => {
     const more = { ...backup('甲'), id: ID, publicUrl: 'https://example.com', status: 'draft' }
 
     expect(writeBackup(ID, more)).toBe(true)
@@ -69,6 +70,7 @@ describe('未保存内容的本机备份', () => {
       'changedAt',
       'slug',
       'summary',
+      'tags',
       'title',
     ])
     expect(readBackup(ID)).toEqual(backup('甲'))
@@ -86,10 +88,11 @@ describe('未保存内容的本机备份', () => {
   it.each([
     ['坏 JSON', '{'],
     ['不是对象', 'null'],
-    ...Object.keys(backup('甲')).map((key) => [
-      `缺 ${key} `,
-      JSON.stringify({ ...backup('甲'), [key]: undefined }),
-    ]),
+    ...Object.keys(backup('甲'))
+      .filter((key) => key !== 'tags')
+      .map((key) => [`缺 ${key} `, JSON.stringify({ ...backup('甲'), [key]: undefined })]),
+    ['标签不是数组', JSON.stringify({ ...backup('甲'), tags: '甲' })],
+    ['标签里不是字符串', JSON.stringify({ ...backup('甲'), tags: [1] })],
     ['类型不对', JSON.stringify({ ...backup('甲'), title: 1 })],
     ['版本号不对', JSON.stringify({ ...backup('甲'), baseVersion: '1' })],
     ['时间是数字', JSON.stringify({ ...backup('甲'), changedAt: 0 })],
@@ -452,6 +455,7 @@ describe('未保存内容的本机备份：同一篇开在几个标签页', () =
       'summary',
       'slug',
       'bodyMarkdown',
+      'tags',
       'baseVersion',
       'changedAt',
     ])
@@ -585,5 +589,77 @@ describe('未保存内容的本机备份：同一篇开在几个标签页', () =
     discardBackup(shown!)
 
     expect(readBackup(ID)).toEqual(newer)
+  })
+})
+
+describe('未保存内容的本机备份：标签', () => {
+  /** As a page from before tags stored it. */
+  function old(data = backup('甲')) {
+    const rest: Backup = { ...data }
+    delete rest.tags
+    localStorage.setItem(KEY, JSON.stringify(rest))
+    return rest
+  }
+  const state = (tags: string[]) =>
+    ({ dirty: true, baseVersion: 1, fields: { ...written('甲'), tags } }) as SaveState
+
+  it('恢复标签 / 带标签的备份原样读回', () => {
+    writeBackup(ID, backup('甲', { tags: ['示例'] }))
+
+    expect(readBackup(ID)?.tags).toEqual(['示例'])
+  })
+
+  it('恢复标签 / 没有 tags 的旧备份照样读得出，也删得掉', () => {
+    const data = old()
+    expect(readBackup(ID)).toEqual(data)
+    discardBackup({ id: ID, copy: 'other', data })
+
+    expect(listBackups()).toEqual([])
+  })
+
+  it('恢复标签 / 旧备份按补上当前标签后的样子也删得掉', () => {
+    old()
+    discardBackup({ id: ID, copy: 'other', data: backup('甲', { tags: ['示例'] }) })
+
+    expect(listBackups()).toEqual([])
+  })
+
+  it('恢复标签 / 恢复旧备份沿用当前标签，改动时间不变', () => {
+    const data = old(backup('甲', { changedAt: '2026-12-20T00:00:00.000Z' }))
+    let now = state(['示例'])
+    const keeper = keepBackup({ id: ID, read: () => now, onAvailable: vi.fn() })
+    keeper.adopt({ id: ID, copy: 'other', data })
+    now = state(['示例'])
+    keeper.changed()
+    vi.advanceTimersByTime(1000)
+
+    expect(listBackups().map((each) => each.data)).toEqual([
+      backup('甲', { tags: ['示例'], changedAt: '2026-12-20T00:00:00.000Z' }),
+    ])
+    keeper.close()
+  })
+
+  it('恢复标签 / 只改标签也写备份', () => {
+    let now = { ...state([]), dirty: false }
+    const keeper = keepBackup({ id: ID, read: () => now, onAvailable: vi.fn() })
+    now = state(['示例'])
+    keeper.changed()
+    vi.advanceTimersByTime(1000)
+
+    expect(readBackup(ID)?.tags).toEqual(['示例'])
+    keeper.close()
+  })
+})
+
+describe('未保存内容的本机备份：标签还不知道时', () => {
+  it('恢复标签 / 页面从没见过标签时，备份不写 tags', () => {
+    let now = { dirty: false, baseVersion: 1, fields: written('') } as SaveState
+    const keeper = keepBackup({ id: ID, read: () => now, onAvailable: vi.fn() })
+    now = { ...now, dirty: true, fields: written('甲'), tagsUnknown: true }
+    keeper.changed()
+    vi.advanceTimersByTime(1000)
+
+    expect(readBackup(ID)).not.toHaveProperty('tags')
+    keeper.close()
   })
 })

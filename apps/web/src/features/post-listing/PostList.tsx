@@ -3,18 +3,24 @@ import { formatDate } from '@/lib/dates'
 import { T } from '@/lib/i18n/T'
 import styles from './PostList.module.css'
 
-export default function PostList({ posts }: { posts: PostSummary[] }) {
+type Props = {
+  posts: PostSummary[]
+  /** The level of the titles: one below the heading above the list. */
+  heading?: 'h2' | 'h3'
+}
+
+export default function PostList({ posts, heading: Heading = 'h3' }: Props) {
   return (
     <ul className={styles.list}>
       {posts.map((post) => (
         <li key={post.slug} className={styles.item}>
           {/* The author's words, never translated. */}
-          <h3 className={styles.heading} lang="zh-CN">
+          <Heading className={styles.heading} lang="zh-CN">
             {/* A plain anchor: every visit asks the server, so unpublishing shows at once. */}
             <a className={styles.titleLink} href={`/posts/${post.slug}/`}>
               {post.title}
             </a>
-          </h3>
+          </Heading>
           <p className={styles.summary} lang="zh-CN">
             {post.summary}
           </p>

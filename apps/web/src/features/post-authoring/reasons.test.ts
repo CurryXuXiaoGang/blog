@@ -81,6 +81,9 @@ describe('服务器原因用界面语言', () => {
       'The body has an image that didn’t upload or was deleted',
     ],
     ['file', 'corrupt', '图片文件不完整', 'The image file is incomplete'],
+    ['tags', 'too_many', '最多 5 个标签', 'Up to 5 tags'],
+    ['tags', 'too_long', '最多 30 个字符', 'At most 30 characters'],
+    ['tags', 'invalid_format', '含有不允许的字符', 'Contains characters that aren’t allowed'],
   ])('服务器原因用界面语言 / 字段错误 %s %s', (name, code, chinese, english) => {
     expect(shown(field(name, code), 'zh')).toBe(chinese)
     expect(shown(field(name, code), 'en')).toBe(english)

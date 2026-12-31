@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Post, PostSlug, PostWorkingCopy
@@ -37,7 +37,7 @@ async def _published(
     status: str = "published",
     old_slugs: Sequence[str] = (),
     version: int = 1,
-    **edits: str,
+    **edits: object,
 ) -> uuid.UUID:
     """A post first published at T0, its working copy differing from it only by `edits`."""
     post = await make_post(
@@ -451,3 +451,31 @@ async def test_草稿与下线文章永不对外__对外接口不能写入(
     assert [r.status_code for r in responses] == [405, 405, 405]
     assert after == before
     assert (await db_session.execute(count)).scalar_one() == 1
+
+
+async def test_放弃修改__只改过标签时回到线上那组(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _published(db_session, "hello", version=2, tags=["新"])
+    await db_session.execute(update(Post).where(Post.id == post_id).values(tags=["旧"]))
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        before = await client.get(f"{_POSTS}/{post_id}")
+        discarded = await _do(client, "discard", post_id, 2)
+
+    assert before.json()["hasUnpublishedChanges"] is True
+    assert discarded.status_code == 200, discarded.text
+    body = discarded.json()
+    assert (body["tags"], body["version"], body["hasUnpublishedChanges"]) == (["旧"], 3, False)
+    assert (await _copy(db_session, post_id)).tags == ["旧"]
+
+
+async def test_删除草稿__删除后工作稿不带标签(postgres_url: str, db_session: AsyncSession) -> None:
+    post_id = await _draft(db_session, tags=["秘密"])
+
+    async with admin_client(postgres_url) as client:
+        deleted = await _do(client, "delete", post_id, 1)
+
+    assert deleted.status_code == 204, deleted.text
+    assert (await _copy(db_session, post_id)).tags == []

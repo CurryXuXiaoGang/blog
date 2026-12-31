@@ -397,6 +397,7 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
         ("POST", f"{one}/unpublish"),
         ("POST", f"{one}/discard"),
         ("POST", f"{one}/delete"),
+        ("GET", "/api/v1/admin/tags"),
     }
 
     # no cookie; the right Origin, so that writes are refused for the missing login alone
@@ -416,7 +417,7 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
 ) -> None:
     app = build_app(postgres_url)
     operations = _admin_operations(app)
-    assert len(operations) >= 8
+    assert len(operations) >= 9
 
     # a valid token and the right Origin: only the second factor or the account is wrong
     async with admin_client(postgres_url, mfa=mfa, sub=sub, app=app) as client:

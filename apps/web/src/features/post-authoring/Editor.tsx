@@ -11,8 +11,13 @@ import {
   type ComponentProps,
   type RefObject,
 } from 'react'
-import { createAdminApi, type AdminFailure, type PostFields } from '@/lib/admin-api'
-import type { AdminPost } from '@/lib/api-client'
+import {
+  createAdminApi,
+  type AdminApi,
+  type AdminFailure,
+  type AdminPost,
+  type PostFields,
+} from '@/lib/admin-api'
 import { formatDateTime } from '@/lib/dates'
 import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
@@ -36,6 +41,7 @@ import {
 } from './saveController'
 import SaveStatus, { Notice, SaveFailure } from './SaveStatus'
 import StatusBadge from './StatusBadge'
+import TagField from './TagField'
 import { focusHeading, useHeading, type Heading } from './useHeading'
 import { useWide } from './useWide'
 import { useWriteText } from './useWriteText'
@@ -91,6 +97,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   const t = useWriteText()
   /** Whether images are still on their way, or failed and are waiting for the author. */
   const pendingUploadsRef = useRef(() => false)
+  /** Whether a tag is typed and not added yet. */
+  const pendingTagRef = useRef(() => false)
   // Through a ref: the guard is installed with the controller, which a new language must not remake.
   const leaveQuestionRef = useRef('')
   const leaveQuestion = t('leaveQuestion')
@@ -149,7 +157,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         onAvailable: (available) => setBackupFailed(!available),
       })
       const removeGuard = installLeaveGuard(
-        () => opened.state.dirty || (!left && pendingUploadsRef.current()),
+        () =>
+          opened.state.dirty || (!left && (pendingUploadsRef.current() || pendingTagRef.current())),
         () => leaveQuestionRef.current,
       )
       close = () => {
@@ -196,7 +205,10 @@ export default function Editor({ authUrl }: { authUrl: string }) {
     /** What is kept of this post on this device, unless the server has just that. */
     function unsaved(id: string, post: AdminPost | null) {
       return backupsOf(id).filter((backup) => {
-        if (!same(backup.data, post ?? BLANK)) return true
+        // Where the server's tags were not reported, the backup's cannot be called the same.
+        if (backup.data.tags && post && post.tags === undefined) return true
+        const tags = backup.data.tags ?? post?.tags
+        if (!same({ ...backup.data, tags }, post ?? BLANK)) return true
         discardBackup(backup)
         return false
       })
@@ -269,6 +281,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         authUrl={authUrl}
         api={api}
         pendingUploadsRef={pendingUploadsRef}
+        pendingTagRef={pendingTagRef}
         headingRef={headingRef}
         heading={heading}
       />
@@ -344,15 +357,31 @@ type FormProps = {
   leave(): void
   backupFailed: boolean
   authUrl: string
-  api: ComponentProps<typeof ImagePanel>['api']
+  api: AdminApi
   pendingUploadsRef: ComponentProps<typeof ImagePanel>['pendingRef']
+  pendingTagRef: ComponentProps<typeof TagField>['pendingRef']
   headingRef: RefObject<HTMLHeadingElement | null>
   heading: Heading
 }
 
+/** The tags to pick from, read once; null when they could not be. None are offered meanwhile. */
+function useUsedTags(api: AdminApi) {
+  const [used, setUsed] = useState<string[] | null>([])
+  useEffect(() => {
+    let current = true
+    void api.tags().then((result) => {
+      if (current) setUsed(result.ok ? result.data.items : null)
+    })
+    return () => {
+      current = false
+    }
+  }, [api])
+  return used
+}
+
 function EditForm(props: FormProps) {
   const { controller, state, found, leave, backupFailed, authUrl, headingRef, heading } = props
-  const { api, pendingUploadsRef } = props
+  const { api, pendingUploadsRef, pendingTagRef } = props
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const { fields, dirty, failure, post, conflict, gone } = state
   const [previewing, setPreviewing] = useState(false)
@@ -361,6 +390,9 @@ function EditForm(props: FormProps) {
   const [confirming, setConfirming] = useState(false)
   const wide = useWide()
   const t = useWriteText()
+  const usedTags = useUsedTags(api)
+  /** Typed tag text would add a tag: there is something to publish. */
+  const [tagPending, setTagPending] = useState(false)
   /** The author has to choose about unsaved content first. */
   const asking = found.length > 0
   const published = post?.status === 'published'
@@ -393,6 +425,7 @@ function EditForm(props: FormProps) {
     giveBack()
   }
 
+  type TextField = Exclude<keyof PostFields, 'tags'>
   const errorOf = (name: keyof PostFields) => {
     const error = errors.find(({ field }) => field === name)
     if (!error) return undefined
@@ -400,7 +433,7 @@ function EditForm(props: FormProps) {
     return t(key, values)
   }
 
-  const input = (name: keyof PostFields) => ({
+  const input = (name: TextField) => ({
     value: fields[name],
     error: errorOf(name),
     readOnly: asking || state.deleting,
@@ -511,6 +544,16 @@ function EditForm(props: FormProps) {
             <div className={styles.fields}>
               <Field label={t('fieldTitle')} kind="title" limit={120} {...input('title')} />
               <Field label={t('fieldSummary')} kind="summary" limit={300} {...input('summary')} />
+              <TagField
+                value={fields.tags}
+                current={() => controller.state.fields.tags}
+                onPending={setTagPending}
+                pendingRef={pendingTagRef}
+                used={usedTags}
+                readOnly={asking || state.deleting}
+                {...(errorOf('tags') && { error: errorOf('tags')! })}
+                onEdit={(tags) => controller.edit({ ...controller.state.fields, tags })}
+              />
               <Field
                 label={t('fieldSlug')}
                 kind="slug"
@@ -547,6 +590,7 @@ function EditForm(props: FormProps) {
               controller={controller}
               state={state}
               blocked={asking}
+              tagPending={tagPending}
               backupFailed={backupFailed}
               authUrl={authUrl}
               onDeleted={leave}

@@ -14,6 +14,7 @@
   "这个地址已被使用": "slugTaken",
   "含有不允许的字符": "forbiddenChars",
   "最多 {} 个字符": "maxChars",
+  "最多 {} 个标签": "tagLimit",
   "正文里有没传上去或已删除的图片": "missingImage",
   "提交的内容不符合要求": null,
   "此项必填": null,
