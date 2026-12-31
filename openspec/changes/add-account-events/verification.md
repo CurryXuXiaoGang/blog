@@ -83,6 +83,16 @@ CRITICAL：无。
 - 登录服务那边的实现与重试时长：不在本仓库，没有核对。
 - 注销后仍有效的访问令牌：范围已定给批 2。
 
+### 合入最新 main 之后的全套检查
+
+验证与评审之后又合入两次 `origin/main`（都不变基）：`4b4f173`（提交 `1ccc1e0`，自动合并）与 `7ac2cce`（提交 `cec20c1`）。后一次有冲突：`main.py`、`router.py` 两边各加的行都保留；`openapi.json` 与客户端取 main 版后用 `make api-client` 重新生成。**这两次合并没有再做独立评审。**
+
+| 代码 commit | 命令（经 `lockf` 排队） | 结果 |
+|---|---|---|
+| `329a2c4` | `make check` | pytest 1515、vitest 2192、deploy-check 131/0 |
+| `1ccc1e0` | `make check`、`make e2e` | pytest 1559、vitest 2381、deploy-check 131/0；e2e 568 passed、10 skipped |
+| `cec20c1` | `make check`、`make e2e` | pytest 1585、vitest 2469、deploy-check 132/0；e2e 583 passed、10 skipped |
+
 ## Baseline Compliance
 
 对照 `docs/baseline/arch.md` v1.4。没有界面，`docs/baseline/design.md` 不适用。
