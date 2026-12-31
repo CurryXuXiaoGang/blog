@@ -118,6 +118,15 @@ export function unpublish(slug: string): void {
   )
 }
 
+/** Sets the view count of a seeded post. */
+export function setViews(slug: string, views: number): void {
+  psql(
+    `INSERT INTO post_view_counts (post_id, views)
+     SELECT post_id, :'views'::bigint FROM post_slugs WHERE slug = :'slug';`,
+    { slug, views: String(views) },
+  )
+}
+
 /** Lets the author edit the seeded posts, as the migration did for the posts of that time. */
 export function seedWorkingCopies(): void {
   psql(`
@@ -128,7 +137,8 @@ export function seedWorkingCopies(): void {
 
 export function clearPosts(): void {
   // TRUNCATE, because the trigger that keeps used slugs rejects DELETE.
-  psql('TRUNCATE post_slugs, posts;')
+  // The view counts refer to posts, so they have to go in the same statement.
+  psql('TRUNCATE post_slugs, posts, post_view_counts;')
 }
 
 /** Sets when the author last saved a post, so that a test does not depend on the clock. */

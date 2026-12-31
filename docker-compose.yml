@@ -65,6 +65,8 @@ services:
       AUTHOR_PROFILES_ENABLED: ${AUTHOR_PROFILES_ENABLED:-}
       # the site's own address; writes must carry it as Origin
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://blog.curryxu.com}
+      # view counts are off unless asked for, as in production
+      VIEW_COUNT_ENABLED: ${VIEW_COUNT_ENABLED:-false}
       # images go to the s3 service above; the credentials are placeholders, never a real login
       MEDIA_BUCKET: curryxu-media-local
       S3_ENDPOINT_URL: http://s3:5000

@@ -31,7 +31,7 @@ import {
   type ProfileInput,
 } from '@/lib/api-client'
 import type { Lang } from '@/lib/i18n/lang'
-import { renewSession } from '@/lib/login'
+import { renewalMark, renewSession } from '@/lib/login'
 
 export type AdminFailure =
   | {
@@ -146,9 +146,10 @@ export function createAdminApi(authUrl: string) {
     refusal = classify,
   ): Promise<AdminResult<R>> {
     const failed = (failure: AdminFailure) => ({ ok: false, failure }) as const
+    const mark = renewalMark()
     let outcome = await send()
     if (outcome.response?.status === 401) {
-      const renewal = await renewSession(authUrl)
+      const renewal = await renewSession(authUrl, mark)
       if (renewal === 'login_required') return failed({ kind: 'login_required' })
       if (renewal === 'unavailable') return failed({ kind: 'auth_unavailable' })
       outcome = await send()

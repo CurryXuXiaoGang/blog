@@ -1,13 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure, AdminPost, PostFields } from '@/lib/admin-api'
-import {
-  awaitBackupScope,
-  backupsOf,
-  setBackupScope,
-  writeBackup as store,
-  type Backup,
-} from './backup'
+import { backupsOf, setBackupScope, writeBackup as store, type Backup } from './backup'
 import Editor from './Editor'
 // Compiled with this file, not during the first test that opens the preview: it is large.
 import './Preview'
@@ -246,11 +240,11 @@ describe('身份不够时的页面', () => {
     ['not_author', '这个账号没有写作权限'],
     ['still_unauthenticated', '登录状态无法确认'],
   ] as const)('身份不够时的页面 / 打开新文章时 %s：换成原因', async (kind, title) => {
-    api.get.mockResolvedValue(failed({ kind }))
+    api.me.mockResolvedValue(failed({ kind }))
 
     await open(null)
 
-    expect(api.get.mock.calls).toEqual([[new URLSearchParams(window.location.search).get('id')]])
+    expect(api.get).not.toHaveBeenCalled()
     expect(screen.getByText(title)).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(address()).toMatch(new RegExp(`\\?id=${UUID}&new=1$`))
@@ -2678,8 +2672,6 @@ describe('作者写的内容不翻译：标注跟文章语言', () => {
 })
 
 describe('本机备份按账号分开', () => {
-  const readStored = (key: string) => JSON.parse(localStorage.getItem(key)!) as unknown
-
   it('本机备份按账号分开 保存得 403 not_author 后，本账号的备份仍在', async () => {
     api.me.mockResolvedValue(account('a'))
     api.get.mockResolvedValue(found(post()))
@@ -2703,87 +2695,21 @@ describe('本机备份按账号分开', () => {
       await pass(1000)
     }
   }
-  const notice = () => screen.queryByText('本机备份不可用')
 
-  it('本机备份按账号分开 新文章：没问到账号也能写，问到后才存到该账号名下', async () => {
+  it('确认身份后才能写 / 新文章：问到之前没有输入框，超过 1 秒显示「正在读取」', async () => {
     const answer = askedLater()
     await open(null)
-    expect(api.get).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(address()).toMatch(new RegExp(`\\?id=${UUID}&new=1$`))
+    await pass(1001)
+    expect(screen.getByText('正在读取')).toBeInTheDocument()
 
-    type('标题', '甲的')
-    await pass(2000)
-    fireEvent(document, new Event('visibilitychange'))
-    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-unclaimed:/)])
-    expect(notice()).toBeNull()
-
-    api.create.mockResolvedValue(failed({ kind: 'network' }))
     await answer(account('a'))
 
-    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
-  })
-
-  it('本机备份按账号分开 新文章：写了之后问账号失败，不记到任何账号名下，内容留着', async () => {
-    localStorage.setItem('cx-write:scope', 'a')
-    api.create.mockResolvedValue(failed({ kind: 'network' }))
-    const answer = askedLater()
-    await open(null)
-    type('标题', '别人的')
-    await pass(2000)
-
-    await answer(failed({ kind: 'network' }))
-
-    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-unclaimed:/)])
-    expect(readStored(backupKeys()[0])).toMatchObject({ title: '别人的' })
-    expect(notice()).toBeNull()
-  })
-
-  it('本机备份按账号分开 上一次载入的账号不沿用', async () => {
-    setBackupScope('a')
-    askedLater()
-    await open(null)
-    type('标题', '别人的')
-    await pass(2000)
-
-    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-unclaimed:/)])
-    expect(notice()).toBeNull()
-  })
-
-  it('本机备份按账号分开 账号没确认时写下的：这篇读不到时也先问，不自动套用', async () => {
-    awaitBackupScope()
-    writeBackup(ID, {
-      title: '不知是谁的',
-      summary: '',
-      slug: '',
-      bodyMarkdown: '',
-      baseVersion: 1,
-      changedAt: '2026-12-27T13:30:00Z',
-    })
-    api.me.mockResolvedValue(account('a'))
-    api.get.mockResolvedValue(failed({ kind: 'not_found' }))
-
-    await open(ID)
-
-    expect(screen.getByText('账号没确认时写下的')).toBeInTheDocument()
     expect(field('标题')).toHaveValue('')
-    expect(api.create).not.toHaveBeenCalled()
-  })
-
-  it('本机备份按账号分开 账号没确认时写下的：确认后在原编辑地址提示并标明', async () => {
-    api.me.mockResolvedValue(failed({ kind: 'network' }))
-    api.get.mockResolvedValue(found(post()))
-    api.save.mockResolvedValue(failed({ kind: 'network' }))
-    await open(ID)
-    type('标题', '没确认时写的')
-    await pass(2000)
-    cleanup()
-
-    api.me.mockResolvedValue(account('a'))
-    await open(ID)
-
-    expect(screen.getByText('账号没确认时写下的')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '恢复' }))
-    await pass(1000)
-    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
+    type('标题', '甲的')
+    await pass(3000)
+    expect(api.create).toHaveBeenCalledOnce()
   })
 
   it.each([
@@ -2791,91 +2717,59 @@ describe('本机备份按账号分开', () => {
     ['mfa_required', '需要两步验证'],
     ['not_author', '这个账号没有写作权限'],
     ['still_unauthenticated', '登录状态无法确认'],
-  ] as const)('本机备份按账号分开 新文章：问账号得 %s 且还没动笔，换成原因', async (kind, text) => {
-    api.get.mockReturnValue(new Promise(() => {}))
-    api.me.mockResolvedValue(failed({ kind }))
-
-    await open(null)
-
-    expect(screen.getByText(text)).toBeInTheDocument()
-    expect(screen.queryByRole('textbox')).toBeNull()
-  })
-
-  it('本机备份按账号分开 新文章：被拒绝的人写的不存到记住的账号名下', async () => {
+    ['auth_unavailable', '暂时无法确认身份'],
+    ['network', '暂时无法确认身份'],
+    ['server', '暂时无法确认身份'],
+  ] as const)('确认身份后才能写 / 问账号得 %s：不给输入框，不写备份', async (kind, text) => {
     localStorage.setItem('cx-write:scope', 'a')
-    api.create.mockResolvedValue(failed({ kind: 'not_author' }))
-    const answer = askedLater()
-    await open(null)
-    type('标题', '别人的')
+    api.me.mockResolvedValue(failed({ kind } as AdminFailure))
 
-    await answer(failed({ kind: 'not_author' }))
-    fireEvent(document, new Event('visibilitychange'))
-
-    expect(field('标题')).toHaveValue('别人的')
+    for (const id of [null, ID]) {
+      api.get.mockResolvedValue(found(post()))
+      await open(id)
+      expect(screen.getByText(text)).toBeInTheDocument()
+      expect(screen.queryByRole('textbox')).toBeNull()
+      cleanup()
+    }
     expect(backupKeys()).toEqual([])
   })
 
-  /** A new post typed into before `me` refuses, then saved once the author has logged in again. */
-  async function savedAfterRefusal(again: unknown) {
-    localStorage.setItem('cx-write:scope', 'b')
-    api.create.mockResolvedValueOnce(failed({ kind: 'not_author' }))
-    const answer = askedLater()
+  it('确认身份后才能写 / 问不到时点「重试」，问到了才给输入框', async () => {
+    api.me.mockResolvedValueOnce(failed({ kind: 'network' })).mockResolvedValue(account(null))
     await open(null)
-    type('标题', '甲')
-    await answer(failed({ kind: 'not_author' }))
-    await pass(3000)
-    expect(backupKeys()).toEqual([])
-    expect(notice()).not.toBeNull()
 
-    api.me.mockResolvedValue(again)
-    type('标题', '甲乙')
-    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
     await pass(0)
-    expect(status()).toHaveTextContent('已保存')
-    type('标题', '甲乙丙')
-    await pass(1000)
-  }
 
-  it('未保存内容的本机备份 / 被拒绝后保存成功：重新问账号，备份到问到的账号名下', async () => {
-    await savedAfterRefusal(account('a'))
-
-    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
-    expect(readBackup(new URLSearchParams(window.location.search).get('id')!)).toMatchObject({
-      title: '甲乙丙',
-    })
-    expect(notice()).toBeNull()
+    expect(field('标题')).toHaveValue('')
   })
 
-  it.each<AdminFailure>([{ kind: 'network' }, { kind: 'mfa_required' }])(
-    '未保存内容的本机备份 / 被拒绝后重新问账号得 $kind：不存到记住的账号名下',
-    async (failure) => {
-      await savedAfterRefusal(failed(failure))
-      fireEvent(document, new Event('visibilitychange'))
-
-      expect(backupKeys()).toEqual([])
-    },
-  )
-
-  it('本机备份按账号分开 离开编辑页后才到的回答不改账号', async () => {
-    const answer = askedLater()
+  it('确认身份后才能写 / 旧后端没有账号接口：按站长', async () => {
+    api.me.mockResolvedValue(failed({ kind: 'not_found' }))
+    api.create.mockResolvedValue(failed({ kind: 'network' }))
     await open(null)
+    type('标题', '站长的')
+    await pass(1000)
+
+    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup:/)])
+  })
+
+  it('未保存内容的本机备份 / 已删除的文章删空后离开：上一份有内容的备份保留', async () => {
+    api.me.mockResolvedValue(account('a'))
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'deleted' }))
+    await open(ID)
+    type('标题', '删掉前写的')
+    await pass(3000)
+    for (const name of ['标题', '摘要', '地址', '正文（Markdown）']) type(name, '')
+
+    fireEvent(document, new Event('visibilitychange'))
+    fireEvent(window, new Event('pagehide'))
+    await pass(2000)
     cleanup()
 
-    await answer(account('a'))
-
-    // Not told: nothing is listed.
-    localStorage.setItem(
-      'cx-write:backup-a:x:y',
-      JSON.stringify({
-        title: '甲',
-        summary: '',
-        slug: '',
-        bodyMarkdown: '',
-        baseVersion: 1,
-        changedAt: '2026-12-27T13:30:00Z',
-      }),
-    )
-    expect(backupsOf('x')).toEqual([])
+    expect(backupKeys()).toHaveLength(1)
+    expect(localStorage.getItem(backupKeys()[0]!)).toContain('删掉前写的')
   })
 
   it.each([
@@ -2913,7 +2807,7 @@ describe('本机备份按账号分开', () => {
 
     await open(ID)
 
-    expect(field('标题')).toHaveValue('示例')
+    expect(screen.getByText('暂时无法确认身份')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
     expect(backupKeys()).toHaveLength(1)
   })

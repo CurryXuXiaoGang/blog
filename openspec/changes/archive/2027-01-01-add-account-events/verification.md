@@ -58,7 +58,7 @@ CRITICAL：无。
 
 | 编号 | 级别 | 位置 | 问题与建议 | 处理 |
 |---|---|---|---|---|
-| W1 | WARNING | `design.md:53`（Migration Plan）；`apps/api/app/core/account_events.py:13-19`；`31c5c46` 的 `add-post-interactions/design.md:292` | 批 2 上线后如果回滚到本 PR 的镜像（或滚动更新时旧任务还在接请求），清理列表是空的，仍返回 204；登录服务把 2xx 当送达、不再重发，而读者数据还在库里，这个账号的数据就永远不会被删（BR-8）。批 2 的设计写的是「回滚后注销通知得到 404，登录服务继续重试」，本 PR 上线后这句不再成立。建议：本 PR 的代码不改；批 2 改正那句话，并写明回滚与滚动更新期间漏删怎么补（例如请登录服务重发该时段的事件） | 本 PR 不改代码；已写进 design「给登记清理处理的后续批次」，由批 2 改正并定补救办法 |
+| W1 | WARNING | `design.md:53`（Migration Plan）；`apps/api/app/core/account_events.py:13-19`；`31c5c46` 的 `add-post-interactions/design.md:292` | 批 2 上线后如果回滚到本 PR 的镜像（或滚动更新时旧任务还在接请求），清理列表是空的，仍返回 204；登录服务把 2xx 当送达、不再重发，而读者数据还在库里，这个账号的数据就永远不会被删（BR-8）。批 2 的设计写的是「回滚后注销通知得到 404，登录服务继续重试」，本 PR 上线后这句不再成立。建议：本 PR 的代码不改；批 2 改正那句话，并写明回滚与滚动更新期间漏删怎么处理：登录服务**无法重发通知**（博客返回 2xx 即删除、不记是谁），漏删只能人工对照：博客库里有而登录库 `users` 表没有的账号编号；**此办法未演练**。（2026-12-31 订正：原建议是请登录服务重发该时段的事件，实际做不到；任务书「补充要求六」） | 本 PR 不改代码；已写进 design「给登记清理处理的后续批次」，由批 2 改正并定补救办法 |
 | W2 | WARNING | `apps/api/app/core/account_events.py:17-18`；`apps/api/app/core/problem.py` 的 `_unhandled_exception_handler`；`design.md`「以后的清理处理抛错」 | 清理处理抛出的数据库错误会连堆栈进日志。`hide_parameters` 不遮 PostgreSQL 的 DETAIL，脱敏过滤器也不遮（已用 `Key (user_id)=(900000000789) already exists.` 试过 `redact`，原样输出）。批 2 往 `deleted_accounts` 插行时，同一通知重复或并发到达就会触发唯一约束：编号进日志，还返回 500。现在列表为空，不会发生。建议：批 2 用 `ON CONFLICT DO NOTHING`，并测「重复通知」与「清理抛数据库错误时日志无编号」 | 同上，已写进 design；批 2 处理 |
 | S1 | SUGGESTION | `apps/api/app/core/account_events.py:9` | 约定「不得提交」只写在注释里，没有强制。现有 service 方法大多自己 `commit`（`admin_service.py`、`media/service.py`），直接登记它们会破坏全有或全无。会话之外的动作（删 S3 图片、清内存索引）也不随回滚撤销。建议：批 2 与多作者第 5 批登记不提交的函数，外部删除做成可重复执行 | 同上，已写进 design |
 | S2 | SUGGESTION | `deploy/smoke.sh`；`design.md:53` | 合并到 `main` 会自动发布，但冒烟不检查这个地址。登录服务发布前应确认线上已是新版。建议：发布后手工发一次不带令牌的 `POST https://blog.curryxu.com/api/v1/internal/account-events`，得到 401 才放行（404 表示还没上线） | 合并发布后手工核对，记在状态文件 |
@@ -110,3 +110,14 @@ CRITICAL：无。
 | §7 安全与隐私 | RS256 + JWKS；不读 `cx_access`，「只有 `/api/v1/admin/` 读它」仍成立；令牌不入库、不进日志 | 符合 |
 | §8 发布与回滚 | 无迁移；改动在 `deploy.yml` 触发路径内，合并即发布 | 符合；见 W1、S2 |
 | §10 影响清单 | proposal 的 Impact 逐项写了 | 符合 |
+
+## Human Acceptance
+
+未做。没有人做过人工验收，本次归档不代填。
+
+## 归档记录
+
+- 时间：2027-01-01。PR #27 已于 2026-12-31 合并（`5f38ed0`），`main` 上该提交的 ci、deploy、sdd-check 均成功。
+- 依据：主人 2027-01-01 00 点授权「该归档就归档，该合并就合并」。
+- 归档前门禁：tasks 3/3；最新 OpenSpec Verify 的 CRITICAL 为 0；Baseline Compliance 没有偏离；归档时工作区干净，分支含最新 `origin/main`（`df78feb`）。
+- S2 的线上手工核对（不带令牌 POST 得到 401）：本次归档没有做。

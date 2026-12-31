@@ -868,6 +868,16 @@ export type VersionInput = {
     version: number;
 };
 
+/**
+ * ViewStats
+ */
+export type ViewStats = {
+    /**
+     * Views
+     */
+    views: number;
+};
+
 export type GetAdminMeData = {
     body?: never;
     path?: never;
@@ -2002,6 +2012,74 @@ export type RelatedPostsResponses = {
 };
 
 export type RelatedPostsResponse = RelatedPostsResponses[keyof RelatedPostsResponses];
+
+export type GetPostStatsData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/posts/{slug}/stats';
+};
+
+export type GetPostStatsErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetPostStatsError = GetPostStatsErrors[keyof GetPostStatsErrors];
+
+export type GetPostStatsResponses = {
+    /**
+     * Successful Response
+     */
+    200: ViewStats;
+};
+
+export type GetPostStatsResponse = GetPostStatsResponses[keyof GetPostStatsResponses];
+
+export type CountPostViewData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/posts/{slug}/views';
+};
+
+export type CountPostViewErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+};
+
+export type CountPostViewError = CountPostViewErrors[keyof CountPostViewErrors];
+
+export type CountPostViewResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type CountPostViewResponse = CountPostViewResponses[keyof CountPostViewResponses];
 
 export type SearchPostsData = {
     body?: never;

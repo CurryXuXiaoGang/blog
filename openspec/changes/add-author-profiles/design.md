@@ -16,7 +16,7 @@
 | `post-listing/PostList.tsx`、`post-reading/ArticleView.tsx`、`Article.tsx` | 语言加 `lang` 属性 | 署名放元信息行；笔名不翻译 |
 | `app/posts/[slug]/page.tsx` | 分享将加 metadata 与 JSON-LD | 本批不改它；结构化数据在 add-author-bylines |
 | `lib/i18n/messages.ts`、`openapi.json`、`api-client` | 两者都改 | 文案追加；生成物 `make api-client` 重新生成 |
-| 迁移头 | 语言占 `0010`，第 1 批占 `0011` | 本批 `0012` |
+| 迁移头 | 语言占 `0010`，第 1 批占 `0011` | 本批原为 `0012`；依赖分支并入 main 后它的归属迁移改成 `0012`，本批改为 `0013` |
 | `post.module.css` | `update-text-block-wrap` | 合并时手工合 |
 
 本批不改语言、分享的增量改过的任何需求。

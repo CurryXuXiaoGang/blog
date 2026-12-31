@@ -83,6 +83,10 @@ export const zh = {
   authorsTitle: '作者 · curryxu',
   authorTitle: '{name} · curryxu',
   authorDescription: '{name} 发布的文章。',
+
+  // post-views
+  views: '阅读 {n}',
+  oneView: '阅读 {n}',
 }
 
 export type MessageKey = keyof typeof zh
@@ -169,6 +173,10 @@ export const en: Record<MessageKey, string> = {
   authorsTitle: 'Authors · curryxu',
   authorTitle: '{name} · curryxu',
   authorDescription: 'Posts by {name}.',
+
+  // post-views
+  views: '{n} views',
+  oneView: '{n} view',
 }
 
 const tables = { zh, en }

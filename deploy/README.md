@@ -369,6 +369,10 @@ deploy/deploy.sh release
 
 ---
 
+## 阅读量开关
+
+后端配置项 `VIEW_COUNT_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它。打开是单独的改动，要主人同意：在 `cfn/app.yaml` 后端容器的 `Environment` 里加 `VIEW_COUNT_ENABLED: 'true'`，同步改 `tests/assert_templates.py`，走一次发布。打开前先核对 ALB 会把真实地址追加在 `X-Forwarded-For` 末尾（见 `openspec` 里 add-post-views 的验证记录）。
+
 ## 账号功能下线的上线步骤
 
 博客不再自己提供账号，账号与协议页改到 `curryxu.com`。这一节只在这次改动上线时做一次，做完后日常发布照旧。

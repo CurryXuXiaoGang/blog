@@ -107,19 +107,25 @@ test.describe('未保存内容的本机备份', () => {
     await expect(button(page, '恢复')).toHaveCount(0)
   })
 
-  test('账号问到前就断网关掉，内容仍能找回', async ({ page, context }) => {
-    // Never answered: the page goes offline and away before it learns the account.
-    await context.route('**/api/v1/admin/me', () => {})
-    const address = await loseTab(context, '账号没问到')
-    await context.unroute('**/api/v1/admin/me')
+  test('问到账号前没有输入框，问不到时可重试', async ({ page, context }) => {
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await context.route('**/api/v1/admin/me', async (route) => {
+      await held
+      await route.abort()
+    })
+    await page.goto('/write/edit')
+    await expect(page.getByRole('main')).toContainText('正在读取')
+    await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0)
 
-    await page.goto(address)
-    await expect(page.locator('main')).toContainText('账号没确认时写下的')
-    await button(page, '恢复').click()
-
-    await expect(title(page)).toHaveValue('账号没问到')
-    await expect(status(page)).toContainText('已保存')
+    release()
+    await expect(page.getByRole('main')).toContainText('暂时无法确认身份')
+    await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0)
     expect(await stored(page)).toEqual([])
+
+    await context.unroute('**/api/v1/admin/me')
+    await button(page, '重试').click()
+    await expect(title(page)).toBeEditable()
   })
 
   test('保存成功后清除', async ({ page }) => {

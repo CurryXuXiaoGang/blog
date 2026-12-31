@@ -250,6 +250,32 @@ def test_迁移0008__回滚往返(postgres_url: str) -> None:
         _drop_db(admin_url, dbname)
 
 
+def test_迁移0011__回滚往返(postgres_url: str) -> None:
+    """Downgrade to 0010 drops the view counts and keeps posts; re-upgrade restores it."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "view_counts_rollback"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "head")
+        assert "post_view_counts" in _list_tables(temp_url)
+
+        command.downgrade(cfg, "0010")
+        tables = _list_tables(temp_url)
+        assert "post_view_counts" not in tables
+        assert "posts" in tables
+
+        command.upgrade(cfg, "head")
+        assert "post_view_counts" in _list_tables(temp_url)
+    finally:
+        _drop_db(admin_url, dbname)
+
+
 def test_标签随发布生效__旧版本的写法在新结构上仍可写(postgres_url: str) -> None:
     """A rolled back application does not name the tag columns, yet can still insert and update."""
     from alembic.config import Config
@@ -417,7 +443,7 @@ def test_迁移0010__原有文章算中文_旧式插入可用_回滚往返(postg
 
 
 def test_写作接口只对作者开放__迁移后旧行归站长(postgres_url: str) -> None:
-    """Rows from before 0011 have no owner, which means the site owner; 0011 also rolls back."""
+    """Rows from before 0012 have no owner, which means the site owner; 0012 also rolls back."""
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
@@ -461,7 +487,7 @@ def test_写作接口只对作者开放__迁移后旧行归站长(postgres_url: 
         cfg.set_main_option("sqlalchemy.url", temp_url)
         assert len(ScriptDirectory.from_config(cfg).get_heads()) == 1
 
-        command.upgrade(cfg, "0010")
+        command.upgrade(cfg, "0011")
         asyncio.run(
             _run(
                 "INSERT INTO posts (id, title, summary, body_markdown, status)"
@@ -478,7 +504,7 @@ def test_写作接口只对作者开放__迁移后旧行归站长(postgres_url: 
         assert "authors" in _list_tables(temp_url)
         assert indexes <= _indexes()
 
-        command.downgrade(cfg, "0010")
+        command.downgrade(cfg, "0011")
         assert "authors" not in _list_tables(temp_url)
         assert not _owner_columns() & set(tables)
         assert not indexes & _indexes()
@@ -490,7 +516,7 @@ def test_写作接口只对作者开放__迁移后旧行归站长(postgres_url: 
 
 
 def test_作者公开资料__站长的初始资料(postgres_url: str) -> None:
-    """0012 gives the site owner a profile, holds profiles to the rules, and rolls back."""
+    """0013 gives the site owner a profile, holds profiles to the rules, and rolls back."""
     from alembic.config import Config
 
     from alembic import command
@@ -536,7 +562,7 @@ def test_作者公开资料__站长的初始资料(postgres_url: str) -> None:
             with pytest.raises(IntegrityError, match=constraint):
                 _insert(*row)
 
-        command.downgrade(cfg, "0011")
+        command.downgrade(cfg, "0012")
         assert "author_profiles" not in _list_tables(temp_url)
         command.upgrade(cfg, "head")
         assert asyncio.run(_run(query)) == [(None, "curry", "curry", "")]

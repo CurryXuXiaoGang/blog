@@ -165,7 +165,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 9: 本机备份按账号分开
 
-> 复查后（2026-12-31）：本任务里「记住账号、请求失败时按它写」的做法已被 design.md D17 取代（账号没确认时写「未认领」备份，不再存 `cx-write:scope`）。下面是当时的实施步骤，保留原样。
+> 复查后（2026-12-31）：本任务里「记住账号、请求失败时按它写」的做法已被 design.md D17 取代（确认账号后才给输入框，不再存 `cx-write:scope`）。下面是当时的实施步骤，保留原样。
 - OpenSpec tasks: 4.2
 - Proves: post-authoring / 本机备份按账号分开（两个场景）
 - Files: Modify `apps/web/src/features/post-authoring/{backup.ts,PostTable.tsx,Editor.tsx}`、`apps/web/src/lib/admin-api.ts`；Test `backup.test.ts`、`PostTable.test.tsx`、`Editor.test.tsx`

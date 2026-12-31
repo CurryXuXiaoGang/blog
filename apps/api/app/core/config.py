@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     media_bucket: str | None = None
     s3_endpoint_url: str | None = None
     aws_region: str = "ap-southeast-1"
+    # off, the view count endpoints answer 404 and nothing is done with a reader's address;
+    # it stays off until the privacy policy that covers it is in force (post-views D30)
+    view_count_enabled: bool = False
 
     # do not read .env files; configuration comes only from environment variables
     # hide_input_in_errors keeps the password and account id out of startup validation errors

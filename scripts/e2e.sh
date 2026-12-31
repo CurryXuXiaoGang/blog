@@ -26,6 +26,8 @@ export AUTHOR_ACCOUNT_ID=e2e-author
 export AUTHOR_PROFILES_ENABLED=true
 # The api accepts writes only with this Origin.
 export PUBLIC_SITE_URL="http://localhost:${WEB_PORT}"
+# Off by default; the suite reads and counts views.
+export VIEW_COUNT_ENABLED=true
 
 # Exported for Playwright so test files can read them.
 export API_BASE_URL="http://localhost:${API_PORT}/api/v1"
