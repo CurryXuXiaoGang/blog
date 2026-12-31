@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from collections import OrderedDict
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,7 @@ from app.core.quota.repositories import lock_quota
 __all__ = [
     "ByteBudget",
     "DailyByteCounter",
+    "KeyedWindowCounter",
     "WindowCounter",
     "day_start",
     "lock_quota",
@@ -70,6 +72,28 @@ class WindowCounter:
             self._used += 1
             return 0
         return math.ceil((self._opened + self._window - now).total_seconds())
+
+
+class KeyedWindowCounter:
+    """A `WindowCounter` for each key, at most `max_keys` of them, the longest unused
+    dropped first; held in the process."""
+
+    def __init__(self, limit: int, window_seconds: int, max_keys: int = 10_000) -> None:
+        self.limit = limit
+        self.window_seconds = window_seconds
+        self.max_keys = max_keys
+        self._counters: OrderedDict[str, WindowCounter] = OrderedDict()
+
+    def take(self, key: str, now: datetime) -> int:
+        """`WindowCounter.take` for this key."""
+        counter = self._counters.get(key)
+        if counter is None:
+            if len(self._counters) >= self.max_keys:
+                self._counters.popitem(last=False)
+            counter = self._counters[key] = WindowCounter(self.limit, self.window_seconds)
+        else:
+            self._counters.move_to_end(key)
+        return counter.take(now)
 
 
 class ByteBudget:

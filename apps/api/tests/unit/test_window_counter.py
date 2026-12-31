@@ -1,10 +1,10 @@
-"""The limit on searches (design D10)."""
+"""The limit on searches (design D10) and the per-key one on view counts (design D15)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from app.core.quota import WindowCounter
+from app.core.quota import KeyedWindowCounter, WindowCounter
 
 _T = datetime(2030, 1, 1, tzinfo=UTC)
 
@@ -39,3 +39,36 @@ def test_限流与搜索失败__时钟回拨不会久等() -> None:
 
     assert counter.take(_T) == 0
     assert counter.take(_T) == 60
+
+
+def test_限制刷阅读量__单一地址超限__第31次被拒() -> None:
+    counter = KeyedWindowCounter(30, 60)
+
+    assert [counter.take("a", _T) for _ in range(30)] == [0] * 30
+    assert counter.take("a", _after(20)) == 40
+    # another address has its own count
+    assert counter.take("b", _after(20)) == 0
+
+
+def test_限制刷阅读量__单一地址超限__过后恢复() -> None:
+    counter = KeyedWindowCounter(30, 60)
+    for _ in range(31):
+        counter.take("a", _T)
+
+    assert counter.take("a", _after(60)) == 0
+
+
+def test_限制刷阅读量__单一地址超限__键数超过上限淘汰最旧() -> None:
+    counter = KeyedWindowCounter(1, 60, max_keys=2)
+    assert [counter.take(key, _T) for key in ("a", "b", "c")] == [0, 0, 0]
+
+    assert counter.take("c", _T) == 60
+    assert counter.take("a", _T) == 0
+
+
+def test_限制刷阅读量__单一地址超限__仍在请求的地址不被淘汰() -> None:
+    counter = KeyedWindowCounter(1, 60, max_keys=2)
+    for key in ("a", "b", "a", "c"):
+        counter.take(key, _T)
+
+    assert counter.take("a", _T) == 60
