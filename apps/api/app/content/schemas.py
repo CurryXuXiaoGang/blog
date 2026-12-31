@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.content.models import Language
 from app.core.schemas import CamelModel
 
 
@@ -14,11 +15,13 @@ class PostSummary(CamelModel):
     published_at: datetime
     updated_at: datetime
     reading_minutes: int
+    language: Language
 
 
 class PostLink(CamelModel):
     slug: str
     title: str
+    language: Language
 
 
 class PostDetail(PostSummary):

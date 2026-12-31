@@ -39,7 +39,7 @@
   "不是完好的 zip 包": null,
   "宽最多 {} 像素，总像素最多 {} 万；GIF 宽高最多 {} 像素": null,
   "图片尺寸 {}×{} 超出限制（{}）": null,
-  "manifest.json 要有且只有 version（值为 1）、slug、title、summary（文字）和 images（占位名到文件名），可另加 replace（true 或 false）": null,
+  "manifest.json 要有且只有 version（值为 1）、slug、title、summary（文字）和 images（占位名到文件名），可另加 replace（true 或 false）和 language（zh 或 en）": null,
   "占位名只能用小写字母、数字、下划线和连字符，最多 40 个字符": null,
   "投递包不符合要求": null,
   "正文没有用到占位名 {{{}}}": null,

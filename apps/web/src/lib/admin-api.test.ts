@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAdminApi, type PostFields } from './admin-api'
+import { createAdminApi, type PostFields, type PostInputFields } from './admin-api'
 
 const AUTH = 'https://curryxu.com'
 const SITE = 'http://blog.test'
@@ -11,6 +11,7 @@ const FIELDS: PostFields = {
   slug: 'a',
   bodyMarkdown: '正文',
   tags: ['示例'],
+  language: 'en',
 }
 const POST = { id: ID, version: 2, status: 'draft', ...FIELDS }
 
@@ -63,6 +64,30 @@ afterEach(() => {
 const api = createAdminApi(AUTH)
 const failed = (failure: object) => ({ ok: false, failure })
 const expired = () => problem(401, 'unauthenticated')
+
+describe('上线期间新旧版本混用仍能写作', () => {
+  it('回应里没有语言 / 照样没有，不补成中文', async () => {
+    const unsaid: Partial<typeof POST> = { ...POST }
+    delete unsaid.language
+    answer([() => json(200, unsaid)])
+    const result = await api.get(ID)
+
+    expect(result).toEqual({ ok: true, data: unsaid })
+    expect(result.ok && 'language' in result.data).toBe(false)
+  })
+
+  it('语言放在请求体里，没给就不带', async () => {
+    const unsaid: PostInputFields = { ...FIELDS }
+    delete unsaid.language
+    answer([() => json(200, POST)])
+    await api.save(ID, 2, FIELDS)
+    await api.save(ID, 2, unsaid)
+    const bodies = (await Promise.all(requests.map((each) => each.json()))) as object[]
+
+    expect(bodies[0]).toMatchObject({ language: 'en' })
+    expect(bodies[1]).not.toHaveProperty('language')
+  })
+})
 
 describe('按文章状态提供操作', () => {
   it('八个操作各发到自己的接口', async () => {

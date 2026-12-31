@@ -149,6 +149,8 @@ const small = (page: Page) =>
       .filter(
         (each) => each.checkVisibility() && !each.matches('[data-post-body] :is(p, li, td) a'),
       )
+      // A radio is operated through the label around it; without one it is measured itself.
+      .map((each) => (each.matches('input[type="radio"]') && each.closest('label')) || each)
       .map((each) => ({ text: each.innerText || each.id, box: each.getBoundingClientRect() }))
       .filter(({ box }) => box.width < 44 || box.height < 44)
       .map(({ text, box }) => `${text} ${box.width}×${box.height}`),
@@ -338,7 +340,7 @@ test.describe('写作页面的手机与无障碍', () => {
     const sizes = (on: Page) =>
       on
         .locator('main')
-        .locator('input, textarea')
+        .locator('input:not([type="radio"]), textarea')
         .evaluateAll((all) => [...new Set(all.map((each) => getComputedStyle(each).fontSize))])
     for (const [width, size] of [
       [375, '17px'],

@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +24,7 @@ from app.content.media.schemas import (
     AdminMediaPost,
     MediaUsage,
 )
+from app.content.models import Language
 from app.core.errors import (
     ConflictError,
     GoneError,
@@ -152,8 +154,10 @@ class _Referrer:
     """A post, as far as it matters to the images it refers to."""
 
     title: str
+    language: str  # of the title
     working_body: str = ""
     public_body: str = ""  # empty unless readers see the post
+    public_language: str = "zh"
 
 
 class MediaService:
@@ -353,8 +357,18 @@ class MediaService:
                 published = reference in post.public_body
                 if not published and reference not in post.working_body:
                     continue
-                posts.append(AdminMediaPost(id=post_id, title=post.title, published=published))
-                alts += _alts(post.working_body, reference) + _alts(post.public_body, reference)
+                posts.append(
+                    AdminMediaPost(
+                        id=post_id,
+                        title=post.title,
+                        published=published,
+                        language=cast(Language, post.language),  # the column's check
+                    )
+                )
+                # without a working copy `working_body` is empty, and gives no text
+                alts += [(alt, post.language) for alt in _alts(post.working_body, reference)]
+                alts += [(alt, post.public_language) for alt in _alts(post.public_body, reference)]
+            alt, alt_language = next((found for found in alts if found[0]), ("", "zh"))
             items.append(
                 AdminMediaItem(
                     id=media.id,
@@ -364,7 +378,8 @@ class MediaService:
                     size_bytes=media.size_bytes,
                     created_at=media.created_at.astimezone(UTC),
                     deleted_at=media.deleted_at.astimezone(UTC) if media.deleted_at else None,
-                    alt=next((alt for alt in alts if alt), ""),
+                    alt=alt,
+                    alt_language=cast(Language, alt_language),
                     posts=posts,
                 )
             )
@@ -381,13 +396,21 @@ class MediaService:
         )
         found = {}
         for row in working:
-            post = found[row.id] = _Referrer(row.title, working_body=row.body_markdown)
+            post = found[row.id] = _Referrer(
+                row.title, row.language, working_body=row.body_markdown
+            )
             if row.id in public:
                 post.public_body = public[row.id].body_markdown
+                post.public_language = public[row.id].language
         # a post written to the database directly has no working copy
         for post_id, row in public.items():
             if post_id not in found:
-                found[post_id] = _Referrer(row.title, public_body=row.body_markdown)
+                found[post_id] = _Referrer(
+                    row.title,
+                    row.language,
+                    public_body=row.body_markdown,
+                    public_language=row.language,
+                )
         return list(found.items())
 
     async def _read(self, media: Media, key: str) -> Reading | None:

@@ -23,6 +23,7 @@ function post(n: number, over: Partial<AdminPostSummary> = {}): AdminPostSummary
     slug: '',
     tags: [],
     status: 'draft',
+    language: 'zh',
     version: 1,
     hasUnpublishedChanges: false,
     publicSlug: null,
@@ -482,6 +483,7 @@ describe('写作页面的英文界面', () => {
     const untitled = screen.getAllByText('Untitled')
     expect(untitled).toHaveLength(2)
     for (const node of untitled) expect(node.closest('[lang="zh-CN"]')).toBeNull()
+    for (const node of untitled) expect(node.closest('[lang]')).toHaveAttribute('lang', 'en')
   })
 
   it('写作页面的英文界面 / 空状态与读取失败：没有文章', async () => {
@@ -535,5 +537,39 @@ describe('写作页面的英文界面', () => {
     expect(rows()[0]).toBe(row)
     expect(row).toHaveTextContent('草稿上次保存 2026-12-27 21:30')
     expect(list).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('作者写的内容不翻译：列表与本机备份按各自的语言', () => {
+  const data = {
+    summary: '',
+    slug: '',
+    bodyMarkdown: '',
+    baseVersion: 1,
+    changedAt: '2026-12-27T14:05:00.000Z',
+  }
+
+  it('作者写的内容不翻译 / 列表、本机备份与丢弃确认框里的标题', async () => {
+    writeBackup(post(3).id, { ...data, title: 'Kept here', language: 'en' })
+    writeBackup(post(4).id, { ...data, title: '路上写的', changedAt: '2026-12-27T13:00:00.000Z' })
+    const unreported: Partial<AdminPostSummary> = post(5)
+    delete unreported.language
+    list.mockResolvedValue(
+      found([
+        post(1),
+        post(2, { title: 'Sample', language: 'en' }),
+        unreported as AdminPostSummary,
+      ]),
+    )
+
+    await show()
+
+    expect(screen.getByText('示例 1')).toHaveAttribute('lang', 'zh-CN')
+    expect(screen.getByText('Sample')).toHaveAttribute('lang', 'en')
+    expect(screen.getByText('示例 5')).toHaveAttribute('lang', 'zh-CN')
+    expect(screen.getByText('Kept here')).toHaveAttribute('lang', 'en')
+    expect(screen.getByText('路上写的')).toHaveAttribute('lang', 'zh-CN')
+    fireEvent.click(screen.getAllByRole('button', { name: '丢弃' })[0]!)
+    expect(within(screen.getByRole('dialog')).getByText('Kept here')).toHaveAttribute('lang', 'en')
   })
 })

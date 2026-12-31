@@ -21,6 +21,7 @@ async def make_post(
     body: str = "",
     old_slugs: Sequence[str] = (),
     tags: Sequence[str] = (),
+    language: str | None = None,
 ) -> Post:
     """Insert and commit one post with its current slug and any former slugs."""
     names, keys = clean_tags(tags)
@@ -33,7 +34,9 @@ async def make_post(
         status=status,
         published_at=published_at,
     )
-    # leave the column to its server default when there is nothing to say
+    # leave the columns to their server defaults when there is nothing to say
+    if language:
+        post.language = language
     if stamp := updated_at or published_at:
         post.updated_at = stamp
     session.add(post)

@@ -11,14 +11,14 @@ type Props = {
 }
 
 export default async function Article({ post, related }: Props) {
-  const { title, publishedAt, updatedAt, readingMinutes, previous, next } = post
+  const { language, title, publishedAt, updatedAt, readingMinutes, previous, next } = post
   return (
     <ArticleView
-      {...{ title, publishedAt, updatedAt, readingMinutes }}
+      {...{ language, title, publishedAt, updatedAt, readingMinutes }}
       // An API from before tags sends none, during a release or after a rollback.
       tags={post.tags ?? []}
       linkTags
-      {...await renderMarkdown(post.bodyMarkdown)}
+      {...await renderMarkdown(post.bodyMarkdown, { language })}
     >
       {related}
       <PostNav previous={previous} next={next} />

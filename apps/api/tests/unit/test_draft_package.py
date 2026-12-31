@@ -646,3 +646,27 @@ def test_投递包必须完整且合格_整包上限之内单张上限照旧(fil
     [error] = rejected(pack(files={file: picture}, manifest=manifest(images={"home": file})))
 
     assert (error["field"], error["code"]) == (f"images/{file}", "corrupt")
+
+
+# computed from `pack()` before packages knew a language: stored drafts are recognised by it
+_ID_WITHOUT_LANGUAGE = uuid.UUID("e016fa89-1069-530c-9ade-b4661a7edc00")
+
+
+def test_稿件包可以带文章语言_旧写法编号不变() -> None:
+    p = read_package(pack())
+    assert p.language == "zh"
+    assert post_id(p) == _ID_WITHOUT_LANGUAGE
+    assert post_id(read_package(pack(manifest(language="zh")))) == _ID_WITHOUT_LANGUAGE
+
+
+def test_稿件包可以带文章语言_带英文是另一篇() -> None:
+    p = read_package(pack(manifest(language="en")))
+    assert p.language == "en"
+    assert post_id(p) != _ID_WITHOUT_LANGUAGE
+
+
+@pytest.mark.parametrize("language", ["fr", "EN", "", 1, True, None, ["en"], {"en": 1}])
+def test_投递包必须完整且合格_语言值不认识(language: Any) -> None:
+    [error] = rejected(pack(manifest(language=language)))
+    assert (error["field"], error["code"]) == ("manifest", "invalid_format")
+    assert "language（zh 或 en）" in error["message"]

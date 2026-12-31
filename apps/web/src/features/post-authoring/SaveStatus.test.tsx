@@ -9,6 +9,7 @@ const POST: AdminPost = {
   ...BLANK,
   id: '00000000-0000-4000-8000-000000000001',
   status: 'draft',
+  language: 'zh',
   version: 1,
   hasUnpublishedChanges: false,
   publicSlug: null,
@@ -151,5 +152,48 @@ describe('写作页面的英文界面', () => {
         'Couldn’t publish: Some fields need fixing. Fix them, then select “Publish” again.',
       ),
     ).toBeInTheDocument()
+  })
+})
+
+describe('上线期间新旧版本混用仍能写作', () => {
+  it.each([
+    ['zh', '保存失败：服务器出了问题。内容还在，请稍后点“x”。'],
+    [
+      'en',
+      'Couldn’t save: Something went wrong on the server. Your text is still here; select “x” later.',
+    ],
+  ] as const)('新页面配旧后端 / 拒收语言时说是服务器出了问题（%s）', (lang, told) => {
+    // All an API from before the field says of it (core/problem.py, extra_forbidden).
+    const errors = [{ field: 'body', code: 'invalid_format', message: '格式不正确' }]
+    renderIn(
+      lang,
+      <SaveFailure
+        failure={{ kind: 'validation', errors }}
+        button="x"
+        authUrl="https://curryxu.com"
+        onRetry={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('alert').textContent).toBe(told)
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+  })
+
+  it('新页面配旧后端 / 认识的项照列，不认识的不列', () => {
+    const errors = [
+      { field: 'body', code: 'invalid_format', message: '格式不正确' },
+      { field: 'title', code: 'too_long', message: '最多 120 个字符' },
+    ]
+    renderIn(
+      'zh',
+      <SaveFailure
+        failure={{ kind: 'validation', errors }}
+        button="x"
+        authUrl="https://curryxu.com"
+        onRetry={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('listitem').textContent).toMatch(/^标题：/)
   })
 })
