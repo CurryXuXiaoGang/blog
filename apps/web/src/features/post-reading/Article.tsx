@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react'
-import type { PostDetail } from '@/lib/api-client'
+import { apiOptions } from '@/lib/api'
+import { getAuthor, type PostDetail } from '@/lib/api-client'
+import { logReadFailure } from '@/lib/read-failure'
 import ArticleView from './ArticleView'
 import PostNav from './PostNav'
 import { renderArticle } from './renderArticle'
@@ -10,16 +12,33 @@ type Props = {
   related?: ReactNode
 }
 
+/** The byline with the bio that 「关于作者」 shows; a bio that cannot be read is left empty. */
+async function readAuthor({ slug, author }: PostDetail) {
+  // An API from before bylines sends none, during a release or after a rollback.
+  if (!author) return null
+  const { data, response, error } = await getAuthor({
+    ...apiOptions(),
+    path: { handle: author.handle },
+    // Extra to the article, as the related posts are.
+    signal: AbortSignal.timeout(1000),
+  })
+  if (!data) logReadFailure('author', { response, error }, slug)
+  return { ...author, bio: data?.bio ?? '' }
+}
+
 export default async function Article({ post, related }: Props) {
   const { language, title, publishedAt, updatedAt, readingMinutes, previous, next } = post
-  const { content, toc } = await renderArticle(post.bodyMarkdown, language ?? 'zh')
+  const [{ content, toc }, author] = await Promise.all([
+    renderArticle(post.bodyMarkdown, language ?? 'zh'),
+    readAuthor(post),
+  ])
   return (
     <ArticleView
       {...{ language, title, publishedAt, updatedAt, readingMinutes }}
       // An API from before tags sends none, during a release or after a rollback.
       tags={post.tags ?? []}
       linkTags
-      {...{ content, toc }}
+      {...{ content, toc, author }}
     >
       {related}
       <PostNav previous={previous} next={next} />

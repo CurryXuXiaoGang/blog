@@ -9,6 +9,7 @@ import {
   discardAdminPost,
   getAdminMe,
   getAdminPost,
+  getAdminProfile,
   getAdminQuota,
   listAdminMedia,
   listAdminPosts,
@@ -16,6 +17,7 @@ import {
   publishAdminPost,
   restoreAdminMedia,
   saveAdminPost,
+  saveAdminProfile,
   unpublishAdminPost,
   uploadAdminMedia,
   type AdminMe,
@@ -26,7 +28,9 @@ import {
   type AdminQuota,
   type AdminTags,
   type FieldError,
+  type OwnProfile,
   type ProblemDetails,
+  type ProfileInput,
 } from '@/lib/api-client'
 import type { Lang } from '@/lib/i18n/lang'
 import { renewalMark, renewSession } from '@/lib/login'
@@ -47,6 +51,8 @@ export type AdminFailure =
         | 'deleted'
         | 'not_draft'
         | 'timeout'
+        | 'profiles_off'
+        | 'profile_missing'
     }
   /** A new draft past the number an invited writer may keep. */
   | { kind: 'draft_limit'; limit: number }
@@ -98,7 +104,11 @@ function classify(status: number, error: unknown): AdminFailure {
   const { code, current, errors, params } = (error ?? {}) as Partial<ProblemDetails>
   if (status === 403 && (code === 'mfa_required' || code === 'not_author')) return { kind: code }
   if (status === 503 && code === 'auth_unavailable') return { kind: code }
-  if (status === 404 && code === 'not_found') return { kind: code }
+  if (status === 404) {
+    if (code === 'not_found' || code === 'profiles_off' || code === 'profile_missing') {
+      return { kind: code }
+    }
+  }
   if (status === 409) {
     if (code === 'version_conflict' && current) {
       const { version, savedAt, status } = current
@@ -207,6 +217,10 @@ export function createAdminApi(authUrl: string) {
     /** The caller's own usage and limits. An API from before them answers 404. */
     quota: () => call<AdminQuota>(() => getAdminQuota(options())),
     imageReadable,
+    /** The author's public profile; only there while author profiles are on. */
+    profile: () => call<OwnProfile>(() => getAdminProfile(options())),
+    saveProfile: (body: ProfileInput) =>
+      call<OwnProfile>(() => saveAdminProfile({ ...options(), body })),
     uploadImage,
     removeImage: (id: string) =>
       call<void>(() => deleteAdminMedia({ ...options(), path: { media_id: id } })),

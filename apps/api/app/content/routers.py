@@ -27,6 +27,7 @@ async def list_posts(
     tag: str | None = None,
     month: Annotated[str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")] = None,
     language: Language | None = None,
+    author: str | None = None,
 ) -> Response:
     # otherwise the last one would win, whatever the others say
     for name in ("month", "language"):
@@ -43,6 +44,8 @@ async def list_posts(
         tag=tag,
         month=month,
         language=language,
+        author=author,
+        with_authors=settings.author_profiles_enabled,
     )
     # Cross-origin reads are allowed on this route only, hence no CORS middleware.
     headers = {"Vary": "Origin"}
@@ -56,7 +59,12 @@ async def get_post(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)], slug: str
 ) -> Response:
     settings: Settings = request.app.state.settings
-    found = await services.get_post(session, slug, public_site_url=settings.public_site_url)
+    found = await services.get_post(
+        session,
+        slug,
+        public_site_url=settings.public_site_url,
+        with_authors=settings.author_profiles_enabled,
+    )
     if isinstance(found, str):
         location = str(request.app.url_path_for("get_post", slug=found))
         return Response(

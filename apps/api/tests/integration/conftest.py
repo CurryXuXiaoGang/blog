@@ -12,6 +12,7 @@ from testcontainers.community.postgres import PostgresContainer
 from app.core.config import Settings
 from app.core.db.session import create_session_factory, dispose_session_factory
 from app.main import create_app
+from tests.integration.admin_client import admin_client, build_app
 from tests.integration.postgres import start_postgres
 
 
@@ -107,6 +108,14 @@ async def client(postgres_url: str) -> AsyncGenerator[AsyncClient]:
             base_url="http://test",
         ) as ac,
     ):
+        yield ac
+
+
+@pytest.fixture
+async def reader(postgres_url: str) -> AsyncGenerator[AsyncClient]:
+    """An anonymous caller of the app with author profiles switched on."""
+    app = build_app(postgres_url, author_profiles_enabled=True)
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as ac:
         yield ac
 
 

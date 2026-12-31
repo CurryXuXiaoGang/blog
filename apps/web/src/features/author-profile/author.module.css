@@ -1,0 +1,52 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.title,
+.bio,
+.count,
+.status {
+  margin: 0;
+}
+
+.bio {
+  color: var(--fg-2);
+}
+
+.count {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.card {
+  min-width: 0;
+  padding: var(--space-4);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.empty {
+  text-align: center;
+}
+
+.status {
+  color: var(--fg-2);
+}
+
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
+.home {
+  display: inline-block;
+}
+
+/* Touch targets below the desktop breakpoint are at least 44px (design.md §7). */
+@media (max-width: 1023.98px) {
+  .home {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target);
+  }
+}

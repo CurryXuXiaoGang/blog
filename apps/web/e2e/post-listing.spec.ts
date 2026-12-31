@@ -52,7 +52,9 @@ const authorCard = (page: Page) => page.locator('main div:has(> h1) + div')
 // The row of the card's heading: it also holds the links to tags and months (taxonomy).
 const titleRow = (page: Page) => listCard(page).getByRole('heading', { level: 2 }).locator('..')
 const items = (page: Page) => listCard(page).getByRole('listitem')
-const titleLinks = (page: Page) => items(page).getByRole('link')
+// Each item also has a byline link: the suite runs with author profiles on.
+const titleLink = (item: Locator) => item.getByRole('heading').getByRole('link')
+const titleLinks = (page: Page) => titleLink(items(page))
 
 async function box(locator: Locator) {
   const result = await locator.boundingBox()
@@ -86,8 +88,12 @@ test('首页最新文章列表 / 按发布时间倒序，不含草稿与下线�
   await expect(page.getByRole('heading', { level: 2 })).toHaveText('最新文章')
   await expect(titleLinks(page)).toHaveText(['第三篇', '第二篇', '第一篇'])
   const newest = items(page).first()
-  await expect(newest.getByRole('link')).toHaveCount(1)
-  await expect(newest.getByRole('link')).toHaveAttribute('href', '/posts/third/')
+  await expect(newest.getByRole('link')).toHaveCount(2)
+  await expect(titleLink(newest)).toHaveAttribute('href', '/posts/third/')
+  await expect(newest.getByRole('link', { name: 'curry' })).toHaveAttribute(
+    'href',
+    '/authors/curry/',
+  )
   await expect(newest).toContainText('第三篇的摘要')
   await expect(newest).toContainText('2026-12-27')
   await expect(newest).toContainText('约 1 分钟读完')
@@ -108,7 +114,7 @@ test.describe('首页最新文章列表 / 触屏', () => {
 
     await expect(items(page)).toHaveCount(2)
     const item = items(page).first()
-    const link = item.getByRole('link')
+    const link = titleLink(item)
     const summary = item.getByText('第二篇的摘要')
     await expect(link).toHaveCSS('font-weight', '600')
     const fontSize = (locator: Locator) =>
@@ -484,10 +490,11 @@ for (const scheme of SCHEMES) {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
-    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 标签, 12 归档, 13 the post title. 「登录」 takes the focus only once the answer is in.
+    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 the author's name, 12 标签, 13 归档,
+    // 14 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 13; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 14; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)

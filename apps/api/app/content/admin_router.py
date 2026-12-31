@@ -20,8 +20,11 @@ from app.content.admin_schemas import (
     VersionInput,
 )
 from app.content.admin_service import AdminService
+from app.content.authors import service as author_service
+from app.content.authors.schemas import OwnProfile, ProfileInput
 from app.core.admin import AuthorRoute, current_writer, require_author
 from app.core.db.session import get_session
+from app.core.errors import NotFoundError
 from app.core.problem import problem_responses
 
 admin_router = APIRouter(
@@ -56,6 +59,30 @@ async def get_admin_me(request: Request) -> AdminMe:
 @admin_router.get("/quota")
 async def get_admin_quota(service: Service) -> AdminQuota:
     return await service.quota()
+
+
+def _require_profiles(request: Request) -> None:
+    """A dependency, so that the guard has refused strangers before the switch says anything."""
+    if not request.app.state.settings.author_profiles_enabled:
+        raise NotFoundError("作者资料功能没有开启", extra={"code": "profiles_off"})
+
+
+@admin_router.get(
+    "/profile", dependencies=[Depends(_require_profiles)], responses=problem_responses(404)
+)
+async def get_admin_profile(
+    request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> OwnProfile:
+    return await author_service.get_own_profile(session, current_writer(request).owner_id)
+
+
+@admin_router.put(
+    "/profile", dependencies=[Depends(_require_profiles)], responses=problem_responses(404)
+)
+async def save_admin_profile(
+    data: ProfileInput, request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> OwnProfile:
+    return await author_service.update_own_profile(session, current_writer(request).owner_id, data)
 
 
 @admin_router.get("/posts")

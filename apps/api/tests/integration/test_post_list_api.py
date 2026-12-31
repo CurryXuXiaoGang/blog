@@ -14,8 +14,8 @@ from app.content import services
 from app.content.models import PostStatus
 from app.core.config import Settings
 from app.main import create_app
-from tests.integration.admin_client import admin_client
-from tests.integration.posts_factory import make_post
+from tests.integration.admin_client import WRITER, WRITER_B, admin_client
+from tests.integration.posts_factory import make_post, make_profile
 
 _URL = "/api/v1/posts"
 _ORIGIN = "https://curryxu.com"
@@ -57,6 +57,7 @@ async def test_公开文章列表接口__取最近三篇(client: AsyncClient, db
     assert body["items"][0] == {
         "slug": "p5",
         "title": "p5",
+        "author": None,
         "summary": "摘要",
         "coverImageUrl": None,
         "url": "https://blog.curryxu.com/posts/p5/",
@@ -142,7 +143,11 @@ async def test_公开文章列表接口__数据库时区不是UTC时仍给UTC时
     db_session.expire_all()
 
     result = await services.list_posts(
-        db_session, page=1, page_size=10, public_site_url="https://blog.curryxu.com"
+        db_session,
+        page=1,
+        page_size=10,
+        public_site_url="https://blog.curryxu.com",
+        with_authors=False,
     )
 
     assert result.items[0].published_at.utcoffset() == timedelta(0)
@@ -358,3 +363,90 @@ async def test_公开接口给出文章语言__筛选只认已发布版本(postg
         assert updated.status_code == 200, updated.text
         assert await _listed(client, language="en") == (["a"], 1)
         assert await _listed(client, language="zh") == ([], 0)
+
+
+async def _two_writers(session: AsyncSession) -> None:
+    """The owner, a writer with a profile (two published posts) and one without any."""
+    await make_profile(session, "curry", "curry", user_id=None)
+    await make_profile(session, "linyi", "林一", user_id=WRITER)
+    for day, (slug, owner) in enumerate(
+        (("own", None), ("jia-1", WRITER), ("none", WRITER_B), ("jia-2", WRITER)), start=1
+    ):
+        await make_post(session, slug, published_at=_T + timedelta(days=day), user_id=owner)
+    await make_post(session, "jia-draft", status="draft", published_at=None, user_id=WRITER)
+
+
+_LINYI = {"name": "林一", "handle": "linyi"}
+
+
+async def test_首页最新文章列表__署名(reader: AsyncClient, db_session: AsyncSession) -> None:
+    await _two_writers(db_session)
+
+    response = await reader.get(_URL)
+    body = response.json()
+
+    assert WRITER not in response.text
+    assert body["total"] == 4
+    assert [(item["slug"], item["author"]) for item in body["items"]] == [
+        ("jia-2", _LINYI),
+        ("none", None),
+        ("jia-1", _LINYI),
+        ("own", {"name": "curry", "handle": "curry"}),
+    ]
+
+
+async def test_首页最新文章列表__没有资料的归属(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "none", published_at=_T, user_id=WRITER_B)
+
+    response = await reader.get(_URL)
+
+    assert response.json()["items"][0]["author"] is None
+    assert WRITER_B not in response.text
+
+
+async def test_作者主页__只列本人已发布的文章(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _two_writers(db_session)
+
+    linyi = (await reader.get(_URL, params={"author": "linyi", "page_size": 1})).json()
+    owner = (await reader.get(_URL, params={"author": "curry"})).json()
+
+    assert (linyi["total"], [item["slug"] for item in linyi["items"]]) == (2, ["jia-2"])
+    assert (owner["total"], [item["slug"] for item in owner["items"]]) == (1, ["own"])
+
+
+@pytest.mark.parametrize("handle", ["nobody", "LINYI", "", "a\x00b", "x" * 31])
+async def test_公开文章列表接口__按作者筛选未知地址(
+    reader: AsyncClient, db_session: AsyncSession, handle: str
+) -> None:
+    await _two_writers(db_session)
+
+    response = await reader.get(_URL, params={"author": handle})
+
+    assert response.status_code == 200
+    assert (response.json()["items"], response.json()["total"]) == ([], 0)
+
+
+@pytest.mark.parametrize("handle", ["curry", "linyi", "nobody", "", "a\x00b"])
+async def test_作者资料功能开关__关闭时按作者筛选得空列表(
+    client: AsyncClient, db_session: AsyncSession, handle: str
+) -> None:
+    await _two_writers(db_session)
+
+    response = await client.get(_URL, params={"author": handle})
+
+    assert response.status_code == 200
+    assert (response.json()["items"], response.json()["total"]) == ([], 0)
+
+
+async def test_作者资料功能开关__关闭时列表不署名(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _two_writers(db_session)
+
+    body = (await client.get(_URL)).json()
+
+    assert [item["author"] for item in body["items"]] == [None] * 4

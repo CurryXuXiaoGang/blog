@@ -3,13 +3,15 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from typing import cast
 
-from sqlalchemy import ColumnElement, Row, Select, Text, func, select, true, tuple_, update
+from sqlalchemy import ColumnElement, Row, Select, Text, exists, func, select, true, tuple_, update
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.content.authors.models import AuthorProfile
 from app.content.models import Language, Post, PostSlug, PostStatus, PostWorkingCopy
 from app.core.db.ownership import owned_by
 
@@ -23,13 +25,27 @@ def _published() -> Select[Post, str]:
     )
 
 
+def _with_profile(
+    statement: Select[Post, str],
+) -> Select[Post, str, AuthorProfile | None]:
+    """Each post also with its writer's profile, if there is one."""
+    # NULL, the site owner, matches NULL; one profile per account, so no row is repeated
+    joined = statement.add_columns(AuthorProfile).outerjoin(
+        AuthorProfile, Post.user_id.is_not_distinct_from(AuthorProfile.user_id)
+    )
+    return cast("Select[Post, str, AuthorProfile | None]", joined)
+
+
 def _month() -> ColumnElement[str]:
     """The month of first publication as readers date it, YYYY-MM."""
     return func.to_char(func.timezone("Asia/Shanghai", Post.published_at), "YYYY-MM")
 
 
 def _browsed(
-    tag_key: str | None, month: str | None, language: Language | None
+    tag_key: str | None,
+    month: str | None,
+    language: Language | None,
+    author: str | None,
 ) -> Select[Post, str]:
     statement = _published()
     if tag_key is not None:
@@ -38,6 +54,16 @@ def _browsed(
         statement = statement.where(_month() == month)
     if language is not None:
         statement = statement.where(Post.language == language)
+    if author is not None:
+        # EXISTS: comparing with a subquery would give an unknown handle the owner's NULL
+        # aliased, or the list's own join of the table would capture it
+        wanted = aliased(AuthorProfile)
+        statement = statement.where(
+            exists().where(
+                wanted.handle == author,
+                Post.user_id.is_not_distinct_from(wanted.user_id),
+            )
+        )
     return statement
 
 
@@ -47,8 +73,10 @@ async def count_published(
     tag_key: str | None = None,
     month: str | None = None,
     language: Language | None = None,
+    author: str | None = None,
 ) -> int:
-    statement = select(func.count()).select_from(_browsed(tag_key, month, language).subquery())
+    browsed = _browsed(tag_key, month, language, author)
+    statement = select(func.count()).select_from(browsed.subquery())
     return (await session.execute(statement)).scalar_one()
 
 
@@ -60,9 +88,10 @@ async def list_published(
     tag_key: str | None = None,
     month: str | None = None,
     language: Language | None = None,
-) -> Sequence[Row[Post, str]]:
+    author: str | None = None,
+) -> Sequence[Row[Post, str, AuthorProfile | None]]:
     statement = (
-        _browsed(tag_key, month, language)
+        _with_profile(_browsed(tag_key, month, language, author))
         .order_by(Post.published_at.desc(), Post.id.desc())
         .offset(offset)
         .limit(limit)
@@ -104,11 +133,15 @@ async def count_published_months(session: AsyncSession) -> Sequence[Row[str, int
     return (await session.execute(statement)).all()
 
 
-async def find_published(session: AsyncSession, slug: str) -> Row[Post, str] | None:
+async def find_published(
+    session: AsyncSession, slug: str
+) -> Row[Post, str, AuthorProfile | None] | None:
     """The published post that uses or once used `slug`, with its current slug."""
     requested = aliased(PostSlug)
     statement = (
-        _published().join(requested, requested.post_id == Post.id).where(requested.slug == slug)
+        _with_profile(_published())
+        .join(requested, requested.post_id == Post.id)
+        .where(requested.slug == slug)
     )
     return (await session.execute(statement)).one_or_none()
 

@@ -16,6 +16,8 @@ export type SeedPost = {
   updatedAt?: string
   /** The tags readers see, as the author spells them. */
   tags?: string[]
+  /** The account that wrote it; the site owner when not given. */
+  userId?: string
 }
 
 /** The api's match key, close enough for the names these specs seed. */
@@ -80,13 +82,16 @@ export function seedPosts(posts: SeedPost[]): void {
       [`updated${i}`]: post.updatedAt ?? '',
       [`tags${i}`]: JSON.stringify(post.tags ?? []),
       [`keys${i}`]: JSON.stringify((post.tags ?? []).map(tagKey)),
+      [`user${i}`]: post.userId ?? '',
     })
     return `
-      INSERT INTO posts (id, title, summary, body_markdown, status, published_at, tags, tag_keys)
+      INSERT INTO posts
+        (id, title, summary, body_markdown, status, published_at, tags, tag_keys, user_id)
       VALUES (:'id${i}', :'title${i}', :'summary${i}', :'body${i}', :'status${i}',
               nullif(:'published${i}', '')::timestamptz,
               ARRAY(SELECT jsonb_array_elements_text(:'tags${i}'::jsonb)),
-              ARRAY(SELECT jsonb_array_elements_text(:'keys${i}'::jsonb)));
+              ARRAY(SELECT jsonb_array_elements_text(:'keys${i}'::jsonb)),
+              nullif(:'user${i}', ''));
       INSERT INTO post_slugs (slug, post_id, is_current) VALUES (:'slug${i}', :'id${i}', true);
       UPDATE posts SET updated_at = coalesce(nullif(:'updated${i}', '')::timestamptz, updated_at)
       WHERE id = :'id${i}';`
@@ -199,4 +204,23 @@ export function seedUsage(
       drafts: String(usage.drafts),
     },
   )
+}
+
+/** A profile for another writer; the site owner's is there from the migration. */
+export function seedAuthor(author: {
+  userId: string
+  handle: string
+  name: string
+  bio?: string
+}): void {
+  psql(
+    `INSERT INTO author_profiles (id, user_id, handle, name, bio)
+     VALUES (:'id', :'userId', :'handle', :'name', :'bio');`,
+    { id: randomUUID(), bio: '', ...author },
+  )
+}
+
+/** Leaves only the site owner's profile; `clearPosts` does not. */
+export function clearAuthors(): void {
+  psql('DELETE FROM author_profiles WHERE user_id IS NOT NULL;')
 }

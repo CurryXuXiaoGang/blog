@@ -17,8 +17,9 @@ const backupKeys = () =>
 const list = vi.fn()
 const me = vi.fn()
 const quota = vi.fn()
+const profile = vi.fn()
 
-vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ list, me, quota }) }))
+vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ list, me, quota, profile }) }))
 
 function post(n: number, over: Partial<AdminPostSummary> = {}): AdminPostSummary {
   return {
@@ -72,6 +73,7 @@ beforeEach(() => {
   setBackupScope(null)
   me.mockReset().mockResolvedValue(account(null))
   quota.mockReset().mockResolvedValue(failed({ kind: 'network' }))
+  profile.mockReset().mockResolvedValue({ ok: false, failure: { kind: 'profiles_off' } })
   window.history.replaceState(null, '', '/write')
 })
 
@@ -694,5 +696,40 @@ describe('写作页显示我的额度', () => {
     expect(card()).toHaveTextContent('额度暂时读不出来')
     expect(screen.getByText('示例 1')).toBeInTheDocument()
     expect(newLink()).toBeInTheDocument()
+  })
+})
+
+describe('维护自己的资料', () => {
+  const entry = () => screen.queryByRole('link', { name: '我的主页' })
+
+  it('维护自己的资料 / 写作页有「我的主页」入口', async () => {
+    list.mockResolvedValue(found([]))
+    profile.mockResolvedValue({ ok: true, data: { handle: 'curry', name: 'curry', bio: '' } })
+
+    await show()
+
+    expect(entry()).toHaveAttribute('href', '/write/profile')
+  })
+
+  it.each<AdminFailure>([
+    { kind: 'profiles_off' },
+    { kind: 'profile_missing' },
+    { kind: 'network' },
+  ])('维护自己的资料 / 没读到资料（$kind）：没有入口', async (failure) => {
+    list.mockResolvedValue(found([]))
+    profile.mockResolvedValue(failed(failure))
+
+    await show()
+
+    expect(profile).toHaveBeenCalled()
+    expect(entry()).toBeNull()
+  })
+
+  it('维护自己的资料 / 列表因身份被拒时不再读资料', async () => {
+    list.mockResolvedValue(failed({ kind: 'not_author' }))
+
+    await show()
+
+    expect(profile).not.toHaveBeenCalled()
   })
 })

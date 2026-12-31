@@ -62,6 +62,8 @@ export const FIELD_KEYS: Record<string, WriteKey> = {
   tags: 'fieldTags',
   slug: 'fieldSlug',
   bodyMarkdown: 'fieldBody',
+  name: 'fieldName',
+  bio: 'fieldBio',
 }
 
 function reason(t: Translate, failure: AdminFailure, button: string, saving: boolean): string {
