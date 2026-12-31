@@ -3,7 +3,7 @@
  * with every outcome put into one of a few kinds.
  */
 import type { ProblemDetails } from '@/lib/api-client'
-import { renewSession } from '@/lib/login'
+import { renewalMark, renewSession } from '@/lib/login'
 
 export type ReaderFailure =
   | {
@@ -52,9 +52,10 @@ export async function callReader<T>(
   call: (options: ReaderCallOptions) => Promise<Outcome<T>>,
 ): Promise<ReaderResult<T>> {
   const failed = (failure: ReaderFailure) => ({ ok: false, failure }) as const
+  const mark = renewalMark()
   let outcome = await call(options())
   if (outcome.response?.status === 401) {
-    const renewal = await renewSession(authUrl)
+    const renewal = await renewSession(authUrl, mark)
     if (renewal !== 'renewed') return failed({ kind: renewal })
     outcome = await call(options())
     // Still refused with a fresh login: the account may be gone. Logging in again is what is left.

@@ -51,6 +51,20 @@ describe('未登录点赞收藏时提示登录', () => {
     expect(send.mock.calls[1]![0].signal).not.toBe(send.mock.calls[0]![0].signal)
   })
 
+  it('续期结束后才收到的 401 不再续期一次，直接重发', async () => {
+    const fetch = renewal(200)
+    const answers: ((answer: Answer) => void)[] = []
+    const late = vi.fn(() => new Promise<Answer>((resolve) => answers.push(resolve)))
+    const slow = callReader(AUTH, late)
+    await callReader(AUTH, sends(expired(), ok(1)))
+    answers[0]!(expired())
+    await vi.waitFor(() => expect(late).toHaveBeenCalledTimes(2))
+    answers[1]!(ok(2))
+
+    expect(await slow).toEqual({ ok: true, data: 2 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
   it('test_续期401__login_required', async () => {
     renewal(401)
     const send = sends(expired())
