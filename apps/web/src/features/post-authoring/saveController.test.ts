@@ -3663,6 +3663,26 @@ describe('文章语言', () => {
       expect(controller.state.fields.language).toBe('en')
     })
 
+    it('放弃修改 / 没收到回音、后来认出已放弃：随输入换掉的语言不再算意外', async () => {
+      const over = { status: 'published', hasUnpublishedChanges: true } as const
+      const server = rollout(stored(2, en('改过'), over), 'old')
+      choose('zh')
+      server.loseNext()
+      get.mockResolvedValueOnce(lost)
+      await controller.act('discard', controller.state)
+      server.elsewhere(en('线上'))
+      server.use('new')
+      window.dispatchEvent(new Event('online'))
+      await pass(0)
+      expect(controller.state.fields).toEqual(en('线上'))
+
+      await type(en('再写'))
+
+      expect(controller.state.conflict).toBeUndefined()
+      expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+      expect(server.held()).toMatchObject(en('再写'))
+    })
+
     it('正在编辑的草稿已被删除 / 另存带上英文', async () => {
       const server = rollout(stored(1, en()))
       server.drop()

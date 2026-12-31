@@ -583,6 +583,8 @@ export function createSaveController(options: Options): SaveController {
     replaced = { typed: fields, by: latest }
     fields = pick(latest)
     forgetMine()
+    // What came as a surprise went with the inputs.
+    surprise = null
     return { next: 'nothing' }
   }
 
