@@ -10,7 +10,12 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.content.interactions.data_service import erase_reader
-from app.core.readers import add_deleted_account, lock_account, purge_deleted_accounts
+from app.core.readers import (
+    add_deleted_account,
+    find_reader,
+    lock_account,
+    purge_deleted_accounts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +24,11 @@ async def erase_deleted_account(session: AsyncSession, account_id: str) -> None:
     """An `AccountCleanup`: removes all the reader's data, a ban included, and marks the account,
     so that a token it still holds writes nothing more. A write under way is waited for (D46)."""
     await lock_account(session, account_id)
+    reader = await find_reader(session, account_id)
     await erase_reader(session, account_id, keep_block=False)
+    if reader:
+        # the row's own id, which names nobody once the row is gone; never the account's (D20)
+        logger.info("reader: id=%s action=account_deleted", reader.id)
     await add_deleted_account(session, account_id)
 
 

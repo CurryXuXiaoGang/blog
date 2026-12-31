@@ -133,6 +133,36 @@ async def test_重复通知__204且日志无账号编号(
     assert READER not in caplog.text + "".join(str(vars(record)) for record in caplog.records)
 
 
+async def test_收到通知__有读者行时记一条日志_只含读者行编号与动作(
+    client: httpx.AsyncClient, db_session: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _keep(db_session, READER)
+    reader_id = await db_session.scalar(text("SELECT id FROM readers"))
+    assert logging.getLogger().level == logging.DEBUG
+    notice = _notice(jti="event-7f3a")
+
+    # the second finds no row, and says nothing
+    for _ in range(2):
+        assert (await client.post(_NOTICES, headers=notice)).status_code == 204
+
+    logged = [r for r in caplog.records if r.name == cleanup.__name__]
+    assert [(r.levelname, r.getMessage()) for r in logged] == [
+        ("INFO", f"reader: id={reader_id} action=account_deleted")
+    ]
+    everything = caplog.text + "".join(str(vars(record)) for record in caplog.records)
+    for secret in (READER, "event-7f3a", notice["Authorization"].removeprefix("Bearer ")):
+        assert secret not in everything
+
+
+async def test_收到通知__没有读者行时不记日志(
+    client: httpx.AsyncClient, db_session: AsyncSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    assert (await client.post(_NOTICES, headers=_notice())).status_code == 204
+
+    assert (await _rows(db_session))["deleted_accounts"] == 1
+    assert [r for r in caplog.records if r.name == cleanup.__name__] == []
+
+
 async def test_重复通知__同时到达(client: httpx.AsyncClient, db_session: AsyncSession) -> None:
     await _keep(db_session, READER)
     # held until both wait for it
