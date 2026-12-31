@@ -4339,3 +4339,23 @@ describe('选择文章语言：从没见过语言', () => {
     expect(controller.state.languageNeverSeen).toBe(false)
   })
 })
+
+describe('每日发布上限', () => {
+  const USED_UP = failed({ kind: 'daily_publish_limit', limit: 5 })
+
+  it('每日发布上限 / 第六篇：之后的自动保存照常，提示不被清掉', async () => {
+    start(post(1, written('正文')))
+    publish.mockResolvedValue(USED_UP)
+
+    await controller.act('publish', controller.state)
+    controller.edit(written('正文续'))
+    await pass(3000)
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      action: { kind: 'publish', failure: { kind: 'daily_publish_limit', limit: 5 } },
+    })
+  })
+})

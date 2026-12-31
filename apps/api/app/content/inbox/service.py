@@ -201,7 +201,9 @@ class DraftStore:
         return MediaService(session, self._storage, self._clock, self._memory, owner_id=None)
 
     def _admin(self, session: AsyncSession) -> AdminService:
-        return AdminService(session, public_site_url=self._public_site_url, owner_id=None)
+        return AdminService(
+            session, public_site_url=self._public_site_url, owner_id=None, clock=self._clock
+        )
 
 
 async def _lacks_a_picture(session: AsyncSession, body: str) -> bool:

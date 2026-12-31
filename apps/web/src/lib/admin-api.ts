@@ -46,9 +46,11 @@ export type AdminFailure =
         | 'not_draft'
         | 'timeout'
     }
-  /** An upload or restore refused for a reason the author gets to see, as the API's code. */
   /** A new draft past the number an invited writer may keep. */
   | { kind: 'draft_limit'; limit: number }
+  /** A first publication past the number an invited writer may make in a day. */
+  | { kind: 'daily_publish_limit'; limit: number }
+  /** An upload or restore refused for a reason the author gets to see, as the API's code. */
   | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
   | { kind: 'conflict'; version: number; savedAt: string; status: string }
@@ -98,6 +100,9 @@ function classify(status: number, error: unknown): AdminFailure {
     if (code === 'id_in_use' || code === 'not_published' || code === 'not_draft') {
       return { kind: code }
     }
+  }
+  if (status === 429 && code === 'daily_publish_limit' && params?.limit !== undefined) {
+    return { kind: code, limit: params.limit }
   }
   if (status === 410 && code === 'post_deleted') return { kind: 'deleted' }
   if (status === 400 && (code === 'validation_failed' || code === 'slug_taken')) {

@@ -38,6 +38,7 @@ def _service(
         session,
         public_site_url=request.app.state.settings.public_site_url,
         owner_id=current_writer(request).owner_id,
+        clock=request.app.state.clock,
     )
 
 
@@ -87,7 +88,7 @@ async def save_admin_post(post_id: uuid.UUID, data: SaveInput, service: Service)
     return await service.save(post_id, data)
 
 
-@admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409))
+@admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409, 429))
 async def publish_admin_post(post_id: uuid.UUID, data: VersionInput, service: Service) -> AdminPost:
     return await service.publish(post_id, data.version)
 

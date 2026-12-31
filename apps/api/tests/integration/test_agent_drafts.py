@@ -983,9 +983,9 @@ async def test_按要求替换_新稿编号已存在(
     data = CreateInput(id=new, slug="hello", title="新", summary="新", body_markdown="新")
 
     async with app.state.session_factory() as session:
-        replaced = await AdminService(session, public_site_url=SITE, owner_id=None).replace_drafts(
-            data, {old, new}
-        )
+        replaced = await AdminService(
+            session, public_site_url=SITE, owner_id=None, clock=app.state.clock
+        ).replace_drafts(data, {old, new})
 
     assert replaced is False
     assert await _rows(db_session) == before
@@ -1006,9 +1006,9 @@ async def test_按要求替换_复核以锁住时的内容为准(
         await _save(author, old, title="作者改的")
         before = await _rows(db_session)
         with pytest.raises(ConflictError) as refused:
-            await AdminService(session, public_site_url=SITE, owner_id=None).replace_drafts(
-                data, {old}
-            )
+            await AdminService(
+                session, public_site_url=SITE, owner_id=None, clock=app.state.clock
+            ).replace_drafts(data, {old})
 
     assert refused.value.extra == {"code": "draft_changed"}
     assert await _rows(db_session) == before
@@ -1042,9 +1042,9 @@ async def test_按要求替换_有发布记录的稿不换_即使版本没变(
     )
     async with app.state.session_factory() as session:
         with pytest.raises(ConflictError):
-            await AdminService(session, public_site_url=SITE, owner_id=None).replace_drafts(
-                data, {old}
-            )
+            await AdminService(
+                session, public_site_url=SITE, owner_id=None, clock=app.state.clock
+            ).replace_drafts(data, {old})
     assert await _rows(db_session) == before
 
 
@@ -1303,7 +1303,9 @@ async def _writers_draft(app: FastAPI, draft_id: uuid.UUID) -> None:
         id=draft_id, slug="hello", title="甲的", summary="摘要", body_markdown="正文"
     )
     async with app.state.session_factory() as session:
-        await AdminService(session, public_site_url=SITE, owner_id=WRITER).create(data)
+        await AdminService(
+            session, public_site_url=SITE, owner_id=WRITER, clock=app.state.clock
+        ).create(data)
 
 
 async def _owner_of(session: AsyncSession, draft_id: uuid.UUID) -> str | None:

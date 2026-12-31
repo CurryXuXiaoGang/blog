@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 import uuid
 from collections import Counter
-from datetime import UTC
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import cast
 
 from sqlalchemy import Row, func
@@ -26,8 +27,14 @@ from app.content.media import repositories as media_repositories
 from app.content.media.service import local_media_addresses, media_url
 from app.content.models import Language, Post, PostStatus, PostWorkingCopy
 from app.content.tags import clean_name, clean_tags
-from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
-from app.core.quota import lock_quota
+from app.core.errors import (
+    ConflictError,
+    GoneError,
+    NotFoundError,
+    TooManyRequestsError,
+    ValidationFailed,
+)
+from app.core.quota import day_start, lock_quota, seconds_to_next_day
 from app.core.quota.limits import limits_for
 from app.core.schemas import CurrentVersion, FieldError
 
@@ -178,9 +185,15 @@ def _slug_taken() -> ValidationFailed:
 
 class AdminService:
     def __init__(
-        self, session: AsyncSession, *, public_site_url: str, owner_id: str | None
+        self,
+        session: AsyncSession,
+        *,
+        public_site_url: str,
+        owner_id: str | None,
+        clock: Callable[[], datetime],
     ) -> None:
         self.session = session
+        self.clock = clock
         self.public_site_url = public_site_url
         # whose posts this reads and writes; None is the site owner
         self.owner_id = owner_id
@@ -336,11 +349,15 @@ class AdminService:
         slug = content.pop("slug")
         if await repositories.find_slug_owner(self.session, slug) not in (None, post_id):
             raise _slug_taken()
+        now = None
+        if post is None or post.published_at is None:
+            now = await self._check_publish_limit()
         try:
             if post is None:
                 await repositories.insert_post(
                     self.session,
                     post_id,
+                    now=now,
                     **content,
                     tags=tags,
                     tag_keys=tag_keys,
@@ -353,6 +370,7 @@ class AdminService:
                     post_id,
                     # a first publication counts even if the row already held the content
                     touch_updated_at=content_changed or post.published_at is None,
+                    now=now,
                     **content,
                     tags=tags,
                     tag_keys=tag_keys,
@@ -368,6 +386,29 @@ class AdminService:
                 raise _slug_taken() from None
             raise
         return await self._commit_next_version(copy)
+
+    async def _check_publish_limit(self) -> datetime | None:
+        """Refuse a first publication past the number an invited writer may make in a day.
+
+        Returns the time the publication is to carry: the one the day was counted by, so that the
+        two cannot fall on different days (design D10). None leaves it to the database.
+        """
+        limit = limits_for(is_owner=self.owner_id is None).daily_publishes
+        if self.owner_id is None or limit is None:
+            return None
+        # held until the commit, so that two publications cannot both take the last place
+        await lock_quota(self.session, f"posts:{self.owner_id}")
+        now = self.clock()
+        count = await repositories.count_first_published_since(
+            self.session, day_start(now), owner_id=self.owner_id
+        )
+        if count >= limit:
+            raise TooManyRequestsError(
+                f"今天已发布 {limit} 篇，明天 00:00 后恢复",
+                seconds_to_next_day(now),
+                extra={"code": "daily_publish_limit", "params": {"limit": limit}},
+            )
+        return now
 
     async def unpublish(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Take the post away from readers; its content, times and addresses stay."""

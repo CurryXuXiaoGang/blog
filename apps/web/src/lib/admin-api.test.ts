@@ -233,6 +233,16 @@ describe('接口结果归类', () => {
       { kind: 'draft_limit', limit: 100 },
     ],
     [
+      '每日发布上限_429 daily_publish_limit',
+      () => problem(429, 'daily_publish_limit', { params: { limit: 5 } }),
+      { kind: 'daily_publish_limit', limit: 5 },
+    ],
+    [
+      '每日发布上限_429 缺 params',
+      () => problem(429, 'daily_publish_limit'),
+      { kind: 'server', status: 429 },
+    ],
+    [
       '正在编辑的草稿已被删除_410 post_deleted',
       () => problem(410, 'post_deleted'),
       { kind: 'deleted' },
