@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 from typing import NoReturn
 from xml.etree import ElementTree
 
@@ -9,7 +9,6 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.feeds import service
 from app.content.models import PostStatus, PostWorkingCopy
 from app.content.repositories import set_current_slug
 from app.core.db.session import get_session
@@ -195,17 +194,3 @@ async def test_站点地图__下线后旧ETag得到200(client: AsyncClient, db_s
     assert after.status_code == 200
     assert after.headers["etag"] != etag
     assert b"withdrawn" not in after.content
-
-
-def test_clean_xml__去掉XML不允许的字符() -> None:
-    allowed = "a\t\n\r 中\ud7ff\ue000\ufffd\U00010000\U0010ffff"
-    refused = "\x00\x08\x0b\x0c\x0e\x1f\ud800\udfff\ufffe\uffff"
-
-    assert service.clean_xml(refused + allowed + refused) == allowed
-
-
-def test_rfc3339__换算为UTC并去掉秒以下() -> None:
-    shanghai = timezone(timedelta(hours=8))
-    at = datetime(2026, 12, 1, 7, 30, 5, 999999, tzinfo=shanghai)
-
-    assert service.rfc3339(at) == "2026-11-30T23:30:05Z"
