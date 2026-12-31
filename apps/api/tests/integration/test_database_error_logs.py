@@ -13,6 +13,7 @@ from sqlalchemy import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors.models import AuthorProfile
 from app.content.interactions.models import PostFavorite, PostLike
 from app.content.models import Post
 from app.core.db.base import Base
@@ -30,6 +31,10 @@ _KEYED: dict[str, tuple[type[Base], Callable[[uuid.UUID], dict[str, object]]]] =
     "uq_readers_user_id": (Reader, lambda _: {"user_id": _ACCOUNT}),
     "pk_deleted_accounts": (DeletedAccount, lambda _: {"user_id": _ACCOUNT}),
     "pk_authors": (AuthorAccount, lambda _: {"user_id": _ACCOUNT}),
+    "uq_author_profiles_user_id": (
+        AuthorProfile,
+        lambda _: {"user_id": _ACCOUNT, "handle": uuid.uuid4().hex[:30], "name": uuid.uuid4().hex},
+    ),
     "pk_post_likes": (PostLike, lambda post: {"post_id": post, "user_id": _ACCOUNT}),
     "pk_post_favorites": (PostFavorite, lambda post: {"post_id": post, "user_id": _ACCOUNT}),
 }
@@ -77,9 +82,9 @@ async def test_登录凭据与账号编号不外泄__账号编号重复时日志
 ) -> None:
     post = await make_post(db_session, "hello", published_at=_T)
     model, values = _KEYED[constraint]
-    row = values(post.id)
-    db_session.add(model(**row))
+    db_session.add(model(**values(post.id)))
     await db_session.commit()
+    row = values(post.id)
 
     logged = await _logged_by_the_service(
         postgres_url,
