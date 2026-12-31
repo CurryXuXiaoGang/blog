@@ -169,3 +169,45 @@ describe('两台设备改标签', () => {
     expect(names()).toEqual([])
   })
 })
+
+describe('两处修改的冲突处理：文章语言', () => {
+  const panel = (mineLanguage?: 'zh' | 'en', theirLanguage?: 'zh' | 'en') => {
+    // Undefined as the editor passes it for mine, and as an answer without the field has it.
+    const others: AdminPost = { ...theirs }
+    delete others.language
+    render(
+      <ConflictPanel
+        mine={{ ...mine, language: mineLanguage }}
+        theirs={{ ...others, ...(theirLanguage && { language: theirLanguage }) }}
+        onMine={vi.fn()}
+        onTheirs={vi.fn()}
+      />,
+    )
+    return screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+  }
+  const values = () =>
+    screen
+      .getAllByRole('definition')
+      .slice(0, 2)
+      .map((value) => [value.textContent, value.getAttribute('lang')])
+
+  it('语言参与自动保存与冲突处理 / 两处改语言：列在最前，各用所选语言的名字', () => {
+    expect(panel('zh', 'en')).toEqual(['文章语言', '摘要', '正文'])
+    expect(values()).toEqual([
+      ['English', 'en'],
+      ['中文', 'zh-CN'],
+    ])
+  })
+
+  it('上线期间新旧版本混用仍能写作 / 回应里没有语言：别处版本不当作中文', () => {
+    expect(panel('en')).toEqual(['文章语言', '摘要', '正文'])
+    expect(values()).toEqual([
+      ['（空）', null],
+      ['English', 'en'],
+    ])
+  })
+
+  it('上线期间新旧版本混用仍能写作 / 回应里没有语言：两边都不知道就不列', () => {
+    expect(panel()).toEqual(['摘要', '正文'])
+  })
+})

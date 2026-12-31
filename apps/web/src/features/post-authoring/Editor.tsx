@@ -27,6 +27,7 @@ import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
 import Field from './Field'
 import ImagePanel from './ImagePanel'
+import LanguageField from './LanguageField'
 import { installLeaveGuard } from './leaveGuard'
 import { fieldProblem } from './reasons'
 import PreviewPane from './PreviewPane'
@@ -527,7 +528,7 @@ function EditForm(props: FormProps) {
           )}
           {conflict && (
             <ConflictPanel
-              mine={fields}
+              mine={state.languageNeverSeen ? { ...fields, language: undefined } : fields}
               theirs={conflict.theirs}
               onMine={() => {
                 heading.focus()
@@ -546,6 +547,16 @@ function EditForm(props: FormProps) {
           )}
           <div className={styles.edit}>
             <div className={styles.fields}>
+              <LanguageField
+                // A stand-in is in the fields while none was ever reported (design D19).
+                value={state.languageNeverSeen ? undefined : fields.language}
+                disabled={asking || state.deleting}
+                {...(errorOf('language') && { error: errorOf('language')! })}
+                // Said to be picked: over an unknown value, 中文 is a choice too (design D20).
+                onChange={(language) =>
+                  controller.edit({ ...controller.state.fields, language }, 'language')
+                }
+              />
               <Field label={t('fieldTitle')} kind="title" limit={120} {...input('title')} />
               <Field label={t('fieldSummary')} kind="summary" limit={300} {...input('summary')} />
               <TagField

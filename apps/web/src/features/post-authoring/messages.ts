@@ -59,6 +59,7 @@ export const zh = {
   preview: '预览',
   backToList: '回到文章列表',
   fieldLanguage: '文章语言',
+  languageHint: '正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章',
   fieldTitle: '标题',
   fieldSummary: '摘要',
   fieldTags: '标签',
@@ -275,6 +276,8 @@ export const en: Record<WriteKey, string> = {
   preview: 'Preview',
   backToList: 'Back to posts',
   fieldLanguage: 'Post language',
+  languageHint:
+    'Pick the language you write in; screen readers use it. The post is not translated.',
   fieldTitle: 'Title',
   fieldSummary: 'Summary',
   fieldTags: 'Tags',
@@ -437,6 +440,9 @@ export const en: Record<WriteKey, string> = {
   stillUsedBy: 'These posts still use it:',
   unseenAtOnce: ' (published; readers will stop seeing this image right away)',
 }
+
+/** Each post language named in itself, whatever the interface is in (design D10). */
+export const LANGUAGE_NAMES: Record<Lang, string> = { zh: '中文', en: 'English' }
 
 const tables = { zh, en }
 
