@@ -9,4 +9,4 @@
 ## Workflow follow-up
 
 - PR 上确认 `make-check` 与 `security`（actionlint）通过后合并。
-- 主人按 design.md Migration Plan 把 `make-check` 加为必过检查并核对。
+- 按 design.md Migration Plan 把 `make-check` 加为必过检查并核对。原计划由主人执行；实际是主人同意后由协调者执行（2026-12-31，见 verification.md 补记）。
