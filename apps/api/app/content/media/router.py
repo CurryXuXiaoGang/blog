@@ -42,7 +42,8 @@ def _author_service(
 def _public_service(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> MediaService:
-    """Readers have no account, and what they may see does not depend on whose it is."""
+    """Readers have no account, and their login is never read. An image is public only when the
+    published post that refers to it has the same owner as the image."""
     return _service(request, session, None)
 
 

@@ -331,6 +331,7 @@ async def _cannot_restore_an_image(accounts: _Accounts) -> None:
 _POST = f"{_POSTS}/{{post_id}}"
 _IMAGE = f"{_MEDIA}/{{media_id}}"
 # one cross-account check for every route of the authoring API: a new route needs one too
+# (the inbox path is not one of them: its isolation is tested in test_agent_drafts.py)
 ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] = {
     ("GET", _ME): _is_told_only_of_itself,
     ("GET", _POSTS): _lists_no_posts,

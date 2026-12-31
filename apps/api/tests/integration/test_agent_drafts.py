@@ -1288,10 +1288,10 @@ async def _owner_of(session: AsyncSession, draft_id: uuid.UUID) -> str | None:
     return copy.user_id
 
 
-async def test_别人的文章按不存在处理__投递不替换名单作者的草稿(
+async def test_代存只涉及站长名下的内容__投递不替换名单作者的草稿(
     store: DraftStore, app: FastAPI, db_session: AsyncSession
 ) -> None:
-    """agent-drafts: 别的作者有同地址的草稿."""
+    """别的作者有同地址的草稿."""
     theirs = _two_channel_ids()[0]
     await _writers_draft(app, theirs)
     before = (await _rows(db_session))[theirs]
@@ -1305,7 +1305,7 @@ async def test_别人的文章按不存在处理__投递不替换名单作者的
     assert await _owner_of(db_session, post_id(package)) is None
 
 
-async def test_别人的文章按不存在处理__别人占了投递编号(
+async def test_代存只涉及站长名下的内容__别人占了投递编号(
     store: DraftStore, app: FastAPI, db_session: AsyncSession
 ) -> None:
     package = _package()
