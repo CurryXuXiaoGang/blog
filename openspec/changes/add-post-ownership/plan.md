@@ -97,6 +97,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Files: Modify `app/content/admin_service.py`、`repositories.py`（`insert_post` 写 `user_id`）；Test `tests/integration/test_admin_ownership.py`
 - Interfaces: Consumes Task 3 的带归属 `lock_working_copy`、`find_working_copy`；`insert_post(session, post_id, **content)` 的 `content` 含 `user_id=owner_id`
 - RED: `test_别人的文章按不存在处理__读和改别人的草稿`：参数化 `get/save/publish/unpublish/discard/delete` × 操作者 `WRITER_B`、站长；每个响应的状态与正文等于同样请求打随机 UUID 的结果（404）；之后 `WRITER` 读到的版本、标题、正文与操作前相同。另 `test_别人的文章按不存在处理__发布写入归属`：`WRITER` 发布后 `posts.user_id == WRITER`，站长发布的为空。
+- 另加回归测试 `test_别人的文章按不存在处理__删掉的草稿仍归原作者`：`WRITER` 删自己的草稿后，库里该行 `user_id == WRITER`。
 - GREEN: 所有写路径经带归属的 `lock_working_copy`；`delete_draft` 带 `include_deleted=True` 同样带归属。
 - Verify: `uv run pytest tests/integration/test_admin_ownership.py tests/integration/test_admin_publish.py tests/integration/test_admin_save.py tests/integration/test_admin_unpublish_discard.py`
 - Commit: `feat(api): change only one's own posts`
@@ -127,6 +128,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `test_图片按账号隔离__别人的图片`：`WRITER_B` 列表不含 I；`content`、`delete`、`restore` 与随机 UUID 的响应相同（404）；`WRITER` 仍能读。
   - `__别人的草稿引用了我的图片`：`WRITER` 图片项的 `posts` 标题里没有「乙的草稿」。
   - `__用别人的编号上传`：409 `id_in_use`，正文不含 `url`，原对象字节不变。
+  - `test_图片按账号隔离__删掉的图片不归站长`：`WRITER` 删图后行的 `user_id` 仍是 `WRITER`；站长图片页没有它，站长 `restore` 与 `content?deleted=true` 得 404。
   - `__代存图片编号被别人占了`：`WRITER` 先用本包图片算出的 `media_id(data, 0)` 上传；投递结果 `saved`，图片记在站长名下。
   - `__没有工作稿的旧文章仍列出`：直接插一篇 `user_id` 空的已发布文章引用站长图片，站长图片页列出它。
   - 预期失败：上传撞编号返回 200 带地址。
