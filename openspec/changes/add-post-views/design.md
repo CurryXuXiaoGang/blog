@@ -20,6 +20,14 @@
 
 **Non-Goals:** 见 proposal.md；另外不做 SES 邮件、WAF、CloudFront、验证码、机器审核、列表页计数；评论不进服务端渲染（不让搜索引擎收录读者的话）。
 
+## 批准与上线门禁
+
+**G1 批准**：主人 2026-12-31 对待办提问答复，互动功能「都照推荐做」（派单方转述）。Q1–Q4 按推荐定案，见「主人已决定」。其余标「Agent 自定」的条目仍是 Agent 定的，随规划一并通过；两处基线偏离（D1、D4）写在规划里，随 G1 记为批准。
+
+本 change 由 add-post-interactions（提交 cdd0ec5 提案、31c5c46 批准）按批拆出，内容照搬移动。
+
+**上线门禁（全部满足才合并）：批 0（新版隐私政策与用户协议）已上线；读者 IP 的证明通过。** 合并到 `main` 即发布，新版隐私政策上线前本分支不得合并。
+
 ## 分批上线顺序与门禁
 
 | 批 | 内容 | 谁做 | 上线门禁（全部满足才合并） |
@@ -35,7 +43,7 @@
 - 批 0 的政策一次起草覆盖本规划和多作者规划两份要点（它的「隐私政策要写的内容」只写作者部分，互动部分以本文为准）。
 - 与多作者的先后：两边互不阻塞。本规划批 3 和它的第 1 批都改权限与迁移，后合并者复核权限测试。
 - 顺序理由：阅读量不需要账号；点赞收藏用小功能先把读者鉴权、导出删除、注销这套底座跑通；评论风险最高放最后。
-- **实施时拆成三个 change**（`add-post-views`、`add-post-reactions`、`add-post-comments`），各自一个分支一个 PR；本规划按批分好了 spec、任务与计划，拆分是照搬移动。本目录不直接 apply。
+- **已拆成三个 change**（`add-post-views`、`add-post-reactions`、`add-post-comments`），各自一个分支一个 PR；spec、任务与计划按批照搬移动。
 
 ## 依赖多作者的部分
 
@@ -58,25 +66,16 @@
 
 ## Decisions
 
-全部为 Agent 自定，除注明「任务书要求」或「人确认」者。
-
-**G1 批准**：主人 2026-12-31 对待办提问答复，互动功能「都照推荐做」（派单方转述）。Q1–Q4 按推荐定案，见「主人已决定」。其余标「Agent 自定」的条目仍是 Agent 定的，随规划一并通过；两处基线偏离（D1、D4）写在规划里，随 G1 记为批准。
+全部为 Agent 自定，除注明「任务书要求」或「人确认」者。批 2、3 独有的决定见 add-post-reactions 与 add-post-comments 的 design.md。
 
 - **D1 一个规划 change，实施时拆三个** —— 备选：现在就拆成三个规划 change —— 任务书要求规划产物放一个 change；拆分点见上表 —— Agent 自定（形式为任务书要求）—— **偏离基线：docs/sdd/sdd-standard.md §2（tasks > 15、plan > 10、capability > 3）**。
 - **D2 不在 `.worktrees/add-post-interactions` 里规划**，在当前工作区分支 `CurryXuXiaoGang/plan-interactions` 写；实施时按约定建 `feature/...` —— 任务书要求 —— 人确认（任务书）—— CLAUDE.md 硬性规则 4、lifecycle `ensure-change-worktree`。
 - **D3 评论、点赞、收藏都要登录，不收匿名** —— 备选：匿名评论或匿名点赞加验证码 —— 账号已验证邮箱、限 16 岁以上，可封禁可追责，不必引入验证码服务。点赞要登录是 Q2 —— 人确认。
-- **D4 读者鉴权单独一套**：`/api/v1/me/` 前缀读 `cx_access`，不要求两步验证；写请求要求 `Origin` 等于本站；响应 `private, no-store`；请求体上限 16 KB。公开接口照旧不读 Cookie —— 备选：所有接口读 Cookie 做个性化 —— 公开页面与接口保持与登录无关 —— Agent 自定 —— **偏离基线：arch.md §7「只有 /api/v1/admin/ 读它」**，批 2 同一 PR 改该行。
 - **D5 表**（迁移序号以 apply 时的头为准；只加表）：`post_view_counts(post_id pk, views bigint)`；`readers(id uuid pk, user_id text unique, nickname text null, nickname_rev int, trusted_at, blocked_at)`；`post_likes`、`post_favorites`（`(post_id, user_id)` 主键，`user_id` 索引）；`deleted_accounts(user_id pk)`；`comments(id uuid, post_id, parent_id null, user_id null, body, status pending|published|hidden|deleted, auto_hide_exempt bool)`；`comment_reports((comment_id, user_id) pk, reason)`。时间列与外键索引照 arch.md §3 —— 备选：计数列放 `posts` —— 改 `posts` 会动 `updated_at`（搜索缓存键、将来 sitemap 的 lastmod 都用它）—— Agent 自定。
 - **D6 对外不出现账号编号**：审核与封禁接口按评论 id 或 `readers.id` 操作 —— Agent 自定 —— BR-9、integration-curryxu。
-- **D7 昵称存一份快照**：每次 `/me` 请求时若令牌里的修改次数 ≥ 已存值就更新 —— 备选：评论各存各的昵称（改名后旧评论不变）；向登录服务查（它没有这个接口）—— Agent 自定。昵称不唯一，冒充靠「作者」标记（按账号编号判断）区分。
 - **D8 阅读量**：浏览器在页面可见累计 5 秒后 `POST /api/v1/posts/{slug}/views`。去重键 = HMAC(当天随机盐, IP + User-Agent + 文章)，只在内存，最多 5 万个，满了当天不再计新键并记一条告警日志；盐每天换、重启即丢。不写 Cookie、不用浏览器存储、不入库 —— 备选：服务端渲染时计数（爬虫、预取都算进去）；Cookie 去重（要改政策里的 Cookie 表，清掉即失效）；IP 哈希入库（多一类个人数据）—— 代价：发布或重启后可能重复计一次，同一出口 IP 同型号浏览器只计一次 —— Agent 自定。
   去重与限流都在进程内，前提是任务数为 1；要扩到多个任务，先改去重与限流方案。
 - **D9 阅读量公开显示，只在文章页** —— 备选：只给作者看；列表页也显示（与第三期、语言两个分支撞 `PostList`）—— Agent 自定。
-- **D10 评论纯文本、一层回复、不可编辑、网址不成链接** —— 备选：Markdown；无限嵌套；可编辑 —— 不需要消毒链，垃圾链接无收益，审核过的内容不会事后被换掉 —— Agent 自定 —— BR-5。
-- **D11 首条先审后发，含网址一律待审**（见 specs）——Q1，人确认。待审没有邮件提醒，写作页导航显示待审数 —— Agent 自定。
-- **D12 三个账号举报自动隐藏，恢复后豁免**，不按账号资历加权 —— 误伤可逆 —— Agent 自定。
-- **D13 删除与注销**：自己删和审核删都是真删行；有回复时留 `status=deleted`、清空正文与 `user_id` 的占位。注销删全部读者数据含封禁记录；`deleted_accounts` 留 1 天挡住还没过期的令牌，后端进程每天清理一次。读者自助「删除我的数据」保留封禁记录（否则删一下就解封）—— Agent 自定 —— BR-8。
-- **D14 注销通知接口** `POST /api/v1/internal/account-events`，`Authorization: Bearer <事件令牌>`，验 RS256（同一套 JWKS）、签发方、受众 `blog-events`、类型 `account.deleted`、有效期；成功 204，幂等 —— 备选：博客定期向登录服务查账号是否还在（没有该接口，且要服务端凭据）；只靠读者自助删除（不满足 BR-8 的 30 天）—— 与「我的秘书」同一机制。需要登录服务改动，见下一节 —— Agent 自定；同意改登录服务是 Q4，人确认。
 - **D15 限流放后端进程内**，新增按键计数器（键数上限 1 万，超出淘汰最旧）；重启清零，多任务时上限按任务数放大（现在 1 个）—— 备选：AWS WAF 挂共用 ALB（要动 `mysecretary` 的资源，且按 ACL 与规则收月费）；数据库计数（每个请求多一次写）—— Agent 自定。
 
 | 动作 | 上限 | 键 |
@@ -91,28 +90,11 @@
 
   公开的读接口（计数、评论列表）与现有公开接口一样不限流。注册本身由登录服务的邮箱验证码限流。
   IPv6 地址按 /64 前缀当作同一个键（去重与限流都是），否则换尾部地址就能绕过。全站 100 条/小时是给多账号灌水兜底：约 34 个新账号就能占满一小时，期间所有人发不了；早期规模下接受。
-- **D16 `/me` 页入口只在文章页互动区**（「我的收藏」），不加进页眉和页脚 —— 页眉要与 curryxu.com 一致（docs/baseline/design.md §5），页脚正被第三期改 —— Agent 自定。
 - **D17 前端接法**：文章页只在 `app/posts/[slug]/page.tsx` 把互动区和相关文章一起传进现有的 `related` 插槽，不改 `Article.tsx`、`ArticleView.tsx`；评论区滚到附近才动态加载，守住首屏脚本 150 KB —— Agent 自定 —— arch.md §6。
 - **D18 代码位置**：后端 `app/content/interactions/`（views、reactions、reader、comments、moderation，各有 router/service/repository），读者鉴权与按键限流进 `app/core/`；前端 `features/post-views|post-reactions|reader-data|post-comments|comment-moderation`，读者接口客户端 `lib/reader-api.ts`（401 续期一次重发）—— Agent 自定 —— arch.md §3。
-- **D19 不做内容关键词过滤与机器审核** —— 先审后发加限流够用，AI 审核要走网关层且产生费用 —— Agent 自定 —— BR-11。
-- **D21 生成 plan.md 前未停下请人确认四个文件**（schema 的 G1 前半段）—— 任务书要求不停下等人；G1 时一并评审 —— 人确认（任务书）。
-- **D22 实施细节**：昵称去控制字符与首尾空白、最长 40 字；评论超过 10 行默认折叠；未登录者写了一半的评论跳登录前暂存 `sessionStorage`、回来取出即删；网址识别用固定后缀表（会漏掉冷门后缀）；回复框展开时主评论框的按钮降为次要样式（每屏至多一个主要按钮）—— Agent 自定。
 - **D20 审计**：审核、封禁、注销处理各记一条结构化日志，只含评论 id 或 `readers.id` 与动作 —— Agent 自定 —— BR-9。
-
-- **D23 作者在自己文章下评论，有笔名后显示笔名而不是账号昵称** —— 备选：一直显示账号昵称（「作者」标记会把账号昵称和笔名公开连在一起）—— 笔名上线前显示昵称；后上线的一方实现，并给 `post-comments` 写增量 —— Agent 自定 —— BR-9。
-
-## 滥用与审核一览
-
-| 情形 | 处理 |
-|---|---|
-| 谁能评论 | 登录且有昵称、未被禁止的账号（邮箱已验证、协议要求 ≥16 岁） |
-| 垃圾内容 | 首条与含网址先审；限流；重复内容拒绝；纯文本链接不可点 |
-| 删除与隐藏 | 本人可删；站点主人（将来含文章作者）可通过、隐藏、恢复、删除 |
-| 举报 | 登录读者每条一次；3 人自动隐藏 |
-| 封禁 | 只有站点主人；不能评论和举报，可阅读、点赞、收藏、导出、删除 |
-| 账号注销 | 删除全部读者数据；有回复的评论留无署名占位 |
-| 刷赞 | 每账号每篇一个赞；刷账号受注册邮箱验证限制；数字不参与任何排序或收益 |
-| 刷阅读量 | 当天去重、停留 5 秒、爬虫名单、IP 与全站限流。挡不住换 IP 的脚本，数字只作参考 |
+- **D21 生成 plan.md 前未停下请人确认四个文件**（schema 的 G1 前半段）—— 任务书要求不停下等人；G1 时一并评审 —— 人确认（任务书）。
+- **D24 拆分时的归属**：跨批共用的决定（D1–D3、D5、D6、D8、D9、D15、D17、D18、D20、D21）、分批门禁、隐私政策要点、费用、冲突文件留在 add-post-views，另两个引用；其余决定按批移走。Baseline Compliance 与 Test Strategy 按批摘行。编号不重排 —— Agent 自定。
 
 ## 隐私政策要写的内容
 
@@ -249,28 +231,21 @@
 | arch §1 技术栈 | 现有栈，零新依赖 | 否 |
 | arch §2 绿灯 | 每批 `make check`、`make e2e` | 否 |
 | arch §3 分层与目录 | `content/interactions` 内 router → service → repository；`features/` 按能力 | 否 |
-| arch §3 个人数据强制规则 | 读者表有 `user_id` 与索引；读者侧查询都带 `user_id`；导出与注销登记并带测试 | **偏离**：公开评论列表、计数与审核队列按文章查询、不带 `user_id`（公开与审核正是功能本身） |
 | arch §3 接口约定 | `/api/v1/me/` 需登录；审核在 `/api/v1/admin/`；problem+json；分页默认 10 最大 50；公开 GET 带 ETag | 否 |
 | arch §3 数据库 | snake_case、timestamptz、外键索引、对外 uuid、只扩展 | 否 |
 | arch §4 编码 | strict；结构化日志不含账号编号；无字符串拼 SQL | 否 |
 | arch §5 测试 | 见 Test Strategy；权限与隔离必测 | 否 |
 | arch §6 性能与容量 | 动态加载；首屏 JS ≤ 150 KB 有检查 | 否 |
-| arch §7 账号 | `/api/v1/me/` 也读 `cx_access` | **偏离**（D4），批 2 改 arch.md |
 | arch §7 输入、CORS | 纯文本渲染；写请求校验 Origin；不开新的跨域 | 否 |
 | arch §8 发布与可观测 | 先迁移后应用；回滚不降库 | 否 |
 | arch §10 影响清单 | 见 proposal Impact 与本文费用节 | 否 |
 | docs/baseline/design.md §2、§4、§5 | 只用现有令牌；次要按钮、提示条、分页沿用；就地确认不弹窗 | 否 |
-| docs/baseline/design.md §6 | 未登录、失败保留输入、空状态、二次确认都有 Scenario | **偏离**：「30 天删除期」写成立即删除、备份 7 天（如实；`add-account-deletion` 同样处理过） |
 | docs/baseline/design.md §7–§9 | label、焦点、live region、44px、320px、中英两套文案 | 否 |
 | prod BR-1 / AC-1 | 下线与草稿的计数、评论接口 404；收藏与导出不给标题地址 | 否 |
-| prod BR-5 | 纯文本输出 | 否 |
-| prod BR-6 / AC-2 | 读者接口 401、审核接口 401/403，不泄露存在性 | 否 |
-| prod BR-7 / BR-8 / AC-5 | 只本人可见可导出可删；注销通知（D14） | 否（评论公开是发表行为本身） |
 | prod BR-9 | 不存邮箱；对外无账号编号 | 否 |
 | prod BR-10 / AC-3 | 依赖登录服务：不可达时提示并保留输入，阅读不受影响 | 否 |
 | prod BR-11 / AC-4 | 无付费调用；仍给限流与提示 | 否 |
 | prod BR-12 | 无长任务 | 不适用 |
-| prod AC-6 | 评论区、收藏、审核队列有空与错误状态 | 否 |
 | prod §3 能力地图 | 新增五个能力，批 1–3 各自 PR 里补进表 | 否 |
 | prod §9 长期边界 | 一层回复不是关注或私信；「不做多作者」一条由多作者第 1 批改写 | 否 |
 | sdd-standard §2 | 超规模 | **偏离**（D1） |
@@ -296,11 +271,6 @@
 | Scenario 所在 | 后端单元 | 后端集成（真实 PostgreSQL） | Vitest | Playwright |
 |---|---|---|---|---|
 | post-views | 去重键、爬虫名单、计数器、跨天 | 计数、下线 404、429、跨站 403、经 XFF 的按 IP 限流 | 5 秒与可见性、读取失败、中英 | 端到端计一次、无 Cookie、浏览器存储为空 |
-| post-reactions | 限流窗口 | 幂等、隔离、401、收藏列表过滤下线 | 按钮状态、回滚、登录提示、/me 空与错 | 点赞收藏走通、320px、axe、键盘 |
-| reader-data | 事件令牌校验 | 导出内容与隔离、删除、注销与旧令牌、昵称更新、账号编号不进日志 | 确认与取消、失败 | 导出下载、删除 |
-| integration-curryxu 修改 | — | 读者接口免 MFA、no-store、库内容扫描 | — | — |
-| post-comments | 长度、网址识别、限流 | 待审规则、回复归层、删除占位、404、重复 | 纯文本渲染、输入保留、各错误码 | 发表、审核通过后可见 |
-| comment-moderation | 权限范围 | 举报阈值、豁免、401/403、封禁 | 队列空与错、确认 | 主人处理一遍、axe |
 
 ## 主人已决定（2026-12-31，都按推荐）
 
