@@ -103,6 +103,17 @@ test.describe('订阅说明页 / 没有脚本', () => {
   })
 })
 
+test.describe('订阅说明页 / 手机宽度下的复制按钮', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('高度不小于 44px', async ({ page }) => {
+    await page.goto('/subscribe')
+    const button = page.getByRole('main').getByRole('button', { name: '复制' })
+    await expect(button).toBeVisible()
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  })
+})
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`订阅说明页 / 窄屏与可访问性 ${colorScheme}`, () => {
     test.use({ colorScheme, viewport: { width: 320, height: 640 } })

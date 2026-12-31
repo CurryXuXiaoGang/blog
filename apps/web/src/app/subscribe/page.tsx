@@ -5,14 +5,16 @@ import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
 import { feedAlternates, pageMetadata, siteUrl } from '@/lib/page-metadata'
+import { subscribeText } from './messages'
 import styles from './subscribe.module.css'
+import { SubscribeText } from './SubscribeText'
 
 export async function generateMetadata(): Promise<Metadata> {
   const lang = await requestLang()
   return pageMetadata({
     title: translate(lang, 'subscribeTitle'),
     ogTitle: translate(lang, 'subscribe'),
-    description: translate(lang, 'subscribeDescription'),
+    description: subscribeText(lang, 'subscribeDescription'),
     url: `${siteUrl()}/subscribe`,
     lang,
   })
@@ -27,10 +29,10 @@ export default function SubscribePage() {
         <T k="subscribe" />
       </h1>
       <p className={styles.text}>
-        <T k="subscribeHelp" />
+        <SubscribeText k="subscribeHelp" />
       </p>
       <div className={styles.label}>
-        <T k="feedAddress" />
+        <SubscribeText k="feedAddress" />
       </div>
       <div className={styles.box}>
         <code className={styles.address}>{address}</code>
@@ -39,7 +41,7 @@ export default function SubscribePage() {
         </div>
       </div>
       <a href="/feed.xml" className={styles.open}>
-        <T k="openFeed" />
+        <SubscribeText k="openFeed" />
       </a>
     </div>
   )

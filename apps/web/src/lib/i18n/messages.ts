@@ -17,11 +17,6 @@ export const zh = {
   privacy: '隐私政策',
   subscribe: '订阅',
   subscribeTitle: '订阅 · curryxu',
-  subscribeDescription: '用订阅阅读器接收 curry 博客的新文章。',
-  subscribeHelp:
-    '把下面的订阅地址添加到订阅阅读器，有新文章时会自动收到。订阅里只有摘要，全文回博客看。',
-  feedAddress: '订阅地址',
-  openFeed: '打开订阅源',
   authorIntro: '这是 curry 的个人博客，记录技术思考与学习笔记。',
   latestPosts: '最新文章',
   noPosts: '还没有文章',
@@ -100,11 +95,6 @@ export const en: Record<MessageKey, string> = {
   privacy: 'Privacy Policy',
   subscribe: 'Subscribe',
   subscribeTitle: 'Subscribe · curryxu',
-  subscribeDescription: "Get new posts from curry's blog in a feed reader.",
-  subscribeHelp:
-    'Add the address below to a feed reader to receive new posts. The feed has summaries only; read the full post on the blog.',
-  feedAddress: 'Feed address',
-  openFeed: 'Open the feed',
   authorIntro: 'curry’s personal blog, with notes on technology and things I’m learning.',
   latestPosts: 'Latest posts',
   noPosts: 'No posts yet',
