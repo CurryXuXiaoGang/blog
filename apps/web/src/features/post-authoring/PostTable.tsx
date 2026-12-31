@@ -97,7 +97,6 @@ function BackupList({
                 <p className={styles.meta}>
                   {t('lastChanged', { time: formatDateTime(data.changedAt) })}
                 </p>
-                {backup.unclaimed && <p className={styles.meta}>{t('unclaimedBackup')}</p>}
               </div>
               <div className={styles.choices}>
                 <a

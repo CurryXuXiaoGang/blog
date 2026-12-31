@@ -2,13 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPostSummary } from '@/lib/api-client'
-import {
-  backupsOf,
-  awaitBackupScope,
-  setBackupScope,
-  writeBackup as store,
-  type Backup,
-} from './backup'
+import { backupsOf, setBackupScope, writeBackup as store, type Backup } from './backup'
 import PostTable from './PostTable'
 import { renderIn } from './testLang'
 
@@ -633,28 +627,6 @@ describe('本机备份按账号分开', () => {
     expect(screen.queryByText('甲没保存的')).toBeNull()
     expect(screen.queryByText('这台设备上没保存的内容')).toBeNull()
   })
-
-  it.each([['a'], ['b']])(
-    '本机备份按账号分开 账号没确认时写下的：确认身份的 %s 看得到并标明',
-    async (scope) => {
-      awaitBackupScope()
-      writeBackup(post(1).id, {
-        title: '不知是谁的',
-        summary: '',
-        slug: '',
-        bodyMarkdown: '',
-        baseVersion: null,
-        changedAt: '2026-12-27T13:30:00Z',
-      })
-      list.mockResolvedValue(found([]))
-      me.mockResolvedValue(account(scope))
-
-      await show()
-
-      expect(screen.getByText('不知是谁的')).toBeInTheDocument()
-      expect(screen.getByText('账号没确认时写下的')).toBeInTheDocument()
-    },
-  )
 
   it('本机备份按账号分开 账号还没问到：列表照常显示，问到后才列备份', async () => {
     leftByA()
