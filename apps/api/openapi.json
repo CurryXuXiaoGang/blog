@@ -526,6 +526,24 @@
         "title": "AuthorList",
         "type": "object"
       },
+      "Byline": {
+        "properties": {
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "handle"
+        ],
+        "title": "Byline",
+        "type": "object"
+      },
       "CreateInput": {
         "additionalProperties": false,
         "properties": {
@@ -702,6 +720,16 @@
       },
       "PostDetail": {
         "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Byline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "bodyMarkdown": {
             "title": "Bodymarkdown",
             "type": "string"
@@ -793,6 +821,7 @@
           "updatedAt",
           "readingMinutes",
           "language",
+          "author",
           "bodyMarkdown",
           "previous",
           "next",
@@ -870,6 +899,16 @@
       },
       "PostSummary": {
         "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Byline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "coverImageUrl": {
             "anyOf": [
               {
@@ -929,7 +968,8 @@
           "publishedAt",
           "updatedAt",
           "readingMinutes",
-          "language"
+          "language",
+          "author"
         ],
         "title": "PostSummary",
         "type": "object"
@@ -3131,6 +3171,22 @@
                 }
               ],
               "title": "Language"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author"
             }
           }
         ],

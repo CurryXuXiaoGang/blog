@@ -9,7 +9,7 @@ from app.content.authors.models import AuthorProfile
 from app.content.authors.schemas import AuthorList, PublicAuthor
 from app.core.errors import NotFoundError
 
-_HANDLE = re.compile(r"[a-z0-9-]{2,30}")
+HANDLE = re.compile(r"[a-z0-9-]{2,30}")
 
 
 def _public(profile: AuthorProfile, post_count: int) -> PublicAuthor:
@@ -25,7 +25,7 @@ async def list_authors(session: AsyncSession) -> AuthorList:
 
 async def get_author(session: AsyncSession, handle: str) -> PublicAuthor:
     # anything else cannot be stored, and PostgreSQL rejects NUL in a query parameter
-    row = await repositories.find_author(session, handle) if _HANDLE.fullmatch(handle) else None
+    row = await repositories.find_author(session, handle) if HANDLE.fullmatch(handle) else None
     if row is None:
         raise NotFoundError("作者不存在", headers={"Cache-Control": "no-store"})
     profile, count = row

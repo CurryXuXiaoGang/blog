@@ -9,8 +9,11 @@ from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
+from app.content.authors.models import AuthorProfile
+from app.content.authors.service import HANDLE
 from app.content.models import Language, Post
 from app.content.schemas import (
+    Byline,
     MonthCount,
     MonthList,
     PostDetail,
@@ -54,7 +57,9 @@ def public_url(public_site_url: str, slug: str) -> str:
     return f"{public_site_url}/posts/{slug}/"
 
 
-def _summary(post: Post, slug: str, public_site_url: str) -> PostSummary:
+def _summary(
+    post: Post, slug: str, profile: AuthorProfile | None, public_site_url: str
+) -> PostSummary:
     assert post.published_at  # the published_at_set constraint covers published posts
     return PostSummary(
         slug=slug,
@@ -66,6 +71,7 @@ def _summary(post: Post, slug: str, public_site_url: str) -> PostSummary:
         updated_at=post.updated_at.astimezone(UTC),
         reading_minutes=reading_minutes(post.body_markdown),
         language=cast(Language, post.language),  # the column's check allows nothing else
+        author=None if profile is None else Byline(name=profile.name, handle=profile.handle),
     )
 
 
@@ -86,9 +92,16 @@ async def list_posts(
     tag: str | None = None,
     month: str | None = None,
     language: Language | None = None,
+    author: str | None = None,
+    with_authors: bool,
 ) -> PostPage:
     key = None if tag is None else _wanted_key(tag)
-    total = await repositories.count_published(session, tag_key=key, month=month, language=language)
+    # nobody is found with the feature off, nor by what cannot be a handle (NUL included)
+    if author is not None and not (with_authors and HANDLE.fullmatch(author)):
+        return PostPage(items=[], page=page, page_size=page_size, total=0)
+    total = await repositories.count_published(
+        session, tag_key=key, month=month, language=language, author=author
+    )
     offset = (page - 1) * page_size
     # past the end there is nothing to fetch, and a huge page would overflow the database offset
     rows = (
@@ -99,12 +112,16 @@ async def list_posts(
             tag_key=key,
             month=month,
             language=language,
+            author=author,
         )
         if offset < total
         else []
     )
     return PostPage(
-        items=[_summary(post, slug, public_site_url) for post, slug in rows],
+        items=[
+            _summary(post, slug, profile if with_authors else None, public_site_url)
+            for post, slug, profile in rows
+        ],
         page=page,
         page_size=page_size,
         total=total,
@@ -129,20 +146,22 @@ def _link(row: Row[Post, str] | None) -> PostLink | None:
     return PostLink(slug=slug, title=post.title, language=cast(Language, post.language))
 
 
-async def get_post(session: AsyncSession, slug: str, *, public_site_url: str) -> PostDetail | str:
+async def get_post(
+    session: AsyncSession, slug: str, *, public_site_url: str, with_authors: bool
+) -> PostDetail | str:
     """The published post at `slug`, or its current slug when `slug` is a former one."""
     # anything else cannot be stored, and PostgreSQL rejects NUL in a query parameter
     row = await repositories.find_published(session, slug) if SLUG.fullmatch(slug) else None
     if row is None:
         # the same answer for unknown, draft and unpublished, so none can be told apart
         raise NotFoundError("文章不存在", headers={"Cache-Control": "no-store"})
-    post, current_slug = row
+    post, current_slug, profile = row
     if current_slug != slug:
         return current_slug
     previous = await repositories.find_neighbour(session, post, newer=False)
     following = await repositories.find_neighbour(session, post, newer=True)
     return PostDetail(
-        **_summary(post, slug, public_site_url).model_dump(),
+        **_summary(post, slug, profile if with_authors else None, public_site_url).model_dump(),
         body_markdown=post.body_markdown,
         previous=_link(previous),
         next=_link(following),

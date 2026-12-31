@@ -5,8 +5,17 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors.models import AuthorProfile
 from app.content.models import Post, PostSlug
 from app.content.tags import clean_tags
+
+
+async def make_profile(
+    session: AsyncSession, handle: str, name: str, *, user_id: str | None, bio: str = ""
+) -> None:
+    """The migrated owner row does not survive the cleanup after each test: seed it too."""
+    session.add(AuthorProfile(user_id=user_id, handle=handle, name=name, bio=bio))
+    await session.commit()
 
 
 async def make_post(

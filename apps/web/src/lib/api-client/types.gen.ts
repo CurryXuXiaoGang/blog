@@ -317,6 +317,20 @@ export type AuthorList = {
 };
 
 /**
+ * Byline
+ */
+export type Byline = {
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * CreateInput
  */
 export type CreateInput = {
@@ -438,6 +452,7 @@ export type MonthList = {
  * PostDetail
  */
 export type PostDetail = {
+    author: Byline | null;
     /**
      * Bodymarkdown
      */
@@ -535,6 +550,7 @@ export type PostStatus = 'draft' | 'published' | 'unpublished';
  * PostSummary
  */
 export type PostSummary = {
+    author: Byline | null;
     /**
      * Coverimageurl
      */
@@ -1777,6 +1793,10 @@ export type ListPostsData = {
          * Language
          */
         language?: 'zh' | 'en' | null;
+        /**
+         * Author
+         */
+        author?: string | null;
     };
     url: '/api/v1/posts';
 };
