@@ -16,6 +16,7 @@
 ### Modified Capabilities
 - `media`: 上传上限按账号加全站
 - `post-authoring`: 草稿与发布上限、额度显示
+- `agent-drafts`: 代存图片也受全站合计上限
 
 ## Impact
 - 用户可见行为：站长上限不变；作者页多「我的额度」。
