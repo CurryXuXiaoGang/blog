@@ -512,6 +512,10 @@ export type PostDetail = {
      */
     title: string;
     /**
+     * Unsigned
+     */
+    unsigned?: boolean;
+    /**
      * Updatedat
      */
     updatedAt: string;

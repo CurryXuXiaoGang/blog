@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PostDetail } from '@/lib/api-client'
-import { articleJsonLd, authorName } from './articleJsonLd'
+import { articleJsonLd } from './articleJsonLd'
 
 const post = {
   title: '第一篇',
@@ -26,7 +26,6 @@ describe('文章结构化数据', () => {
       author: { '@type': 'Person', name: 'curry' },
       mainEntityOfPage: canonical,
     })
-    expect(authorName(post)).toBe('curry')
   })
 
   it.each([
@@ -45,5 +44,49 @@ describe('文章结构化数据', () => {
 
     expect(json).not.toContain('<')
     expect(JSON.parse(json)).toMatchObject({ headline: title })
+  })
+})
+
+describe('文章结构化数据：作者', () => {
+  beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
+  afterEach(() => vi.unstubAllEnvs())
+
+  const authorOf = (more: Partial<PostDetail>) =>
+    JSON.parse(articleJsonLd({ ...post, ...more }, canonical, image)) as Record<string, unknown>
+
+  it('字段取值：开关开启时是笔名与作者主页', () => {
+    expect(authorOf({ author: { name: 'curry', handle: 'curry' } })['author']).toEqual({
+      '@type': 'Person',
+      name: 'curry',
+      url: 'https://blog.curryxu.com/authors/curry/',
+    })
+  })
+
+  it('笔名含标记字符：输出不含 <，解析后与笔名相同', () => {
+    const name = `</script>&"'😀`
+    const json = articleJsonLd({ ...post, author: { name, handle: 'linyi' } }, canonical, image)
+
+    expect(json).not.toContain('<')
+    expect(JSON.parse(json)).toMatchObject({ author: { name } })
+  })
+
+  it('归属账号没有资料：没有 author 字段，其余字段齐全', () => {
+    const data = authorOf({ author: null, unsigned: true })
+
+    expect(Object.keys(data)).toEqual([
+      '@context',
+      '@type',
+      'headline',
+      'description',
+      'image',
+      'datePublished',
+      'dateModified',
+      'inLanguage',
+      'mainEntityOfPage',
+    ])
+  })
+
+  it('开关关闭：author 恰是名为 curry 的 Person', () => {
+    expect(authorOf({ author: null })['author']).toEqual({ '@type': 'Person', name: 'curry' })
   })
 })

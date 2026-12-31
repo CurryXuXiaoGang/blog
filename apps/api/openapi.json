@@ -825,6 +825,11 @@
             "title": "Title",
             "type": "string"
           },
+          "unsigned": {
+            "default": false,
+            "title": "Unsigned",
+            "type": "boolean"
+          },
           "updatedAt": {
             "format": "date-time",
             "title": "Updatedat",
