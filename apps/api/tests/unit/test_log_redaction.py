@@ -90,25 +90,17 @@ def test_登录凭据与账号编号不外泄__脱敏过滤器遮住cx_access() 
         logger.removeHandler(handler)
 
 
-def test_登录凭据与账号编号不外泄__去掉数据库错误的DETAIL而保留其余() -> None:
+def test_登录凭据与账号编号不外泄__数据库错误从DETAIL起全部去掉() -> None:
+    # the quoted row can hold any text, so nothing after it is taken for its end
     error = (
-        'psycopg.errors.UniqueViolation: duplicate key value violates "pk_readers"\n'
-        "DETAIL:  Key (user_id)=(900000000789) already exists.\n"
-        "\nThe above exception was the direct cause of the following exception:\n\n"
-        "Traceback (most recent call last):\n"
-        'IntegrityError: (UniqueViolation) duplicate key value violates "pk_readers"\n'
-        "DETAIL:  Failing row contains (first\n\nsecond, 900000000789).\n"
-        "[SQL: INSERT INTO readers]\n"
-        "[SQL parameters hidden due to hide_parameters=True]"
+        'psycopg.errors.CheckViolation: new row violates check constraint "ck_posts_status"\n'
+        "DETAIL:  Failing row contains (first\n[SQL: x]\n\n"
+        "The above exception was the direct cause of the following exception:\n\n"
+        "second, 900000000789).\n"
+        "[SQL: INSERT INTO posts]"
     )
 
     assert redact(error) == (
-        'psycopg.errors.UniqueViolation: duplicate key value violates "pk_readers"\n'
-        "DETAIL: [redacted]\n"
-        "\nThe above exception was the direct cause of the following exception:\n\n"
-        "Traceback (most recent call last):\n"
-        'IntegrityError: (UniqueViolation) duplicate key value violates "pk_readers"\n'
-        "DETAIL: [redacted]\n"
-        "[SQL: INSERT INTO readers]\n"
-        "[SQL parameters hidden due to hide_parameters=True]"
+        'psycopg.errors.CheckViolation: new row violates check constraint "ck_posts_status"\n'
+        "DETAIL: [redacted]"
     )

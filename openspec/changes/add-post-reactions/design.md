@@ -242,9 +242,16 @@ PostgreSQL 报错的 DETAIL 会引用冲突的键或整行，`hide_parameters` �
 | `authors`（主键） | 应用不写，由人用 SQL 维护 | 应用里不会 |
 | `posts`、`post_working_copies`、`media`（`user_id` 不是唯一键） | 普通写入 | 不会按编号冲突，但检查约束或非空约束不符时 DETAIL 是整行，含受邀作者编号 |
 
-- 统一在 `core/log_redaction.py` 的脱敏过滤里去掉：从 `DETAIL:` 到 SQLAlchemy 的 `[SQL: ` 行、下一段异常链的提示或文末，换成 `DETAIL: [redacted]`。它挂在根日志唯一的处理器上，应用、uvicorn、sqlalchemy、asyncio 的日志都经过，正文、traceback、异常链与异常组都覆盖。备选：逐处接住 `IntegrityError` —— 管不到整行的那一类，也管不到以后新加的写入。
-- 不按「一行」去：被引用的值自己可以有换行，编号可能在后面几行。代价是同一条报错的 HINT、CONTEXT 与异常的附注也一起去掉；错误类型、约束名、SQL 语句（无参数）保留。
-- 管不到的：数据库服务器自己的日志、`psql` 与 Alembic 命令行的输出，它们不经过应用的日志。
+分两层去掉（第三轮验证后改；此前只有第二层，而且遇到 `[SQL: ` 行或异常链提示就停，被引用的正文里写着同样的字就会提前停下、漏出后面的编号）：
+
+1. **源头**：`core/db/session.py` 的 `strip_error_detail` 挂在引擎的 `handle_error` 事件上，把驱动报错和 SQLAlchemy 包装后的报错都改成只剩主消息（取自 `diag.message_primary`，不靠匹配文字）。应用的引擎和 Alembic 的引擎都装了，所以这个报错无论由谁写出都不带 DETAIL。错误类型、约束名、SQL 语句（无参数）保留；HINT、CONTEXT 一起去掉；`diag` 的各字段仍可在代码里读。
+2. **兜底**：`core/log_redaction.py` 从 `DETAIL:` 起一直去到这段文字的末尾，不再找结束位置，因为被引用的值可以是任何文字。只对不经过上述引擎的报错起作用（直接用驱动连接、回滚途中再出错等）。代价是这类报错后面的 traceback 也没了，宁可多去。
+
+- 异常组：经引擎的报错没有 DETAIL，组里其他异常照常保留；只有走兜底的那种才会连同后面的异常一起去掉。
+- Alembic：线上迁移任务与后端写同一个日志组。`alembic/env.py` 给它的日志处理器装上同一个脱敏过滤，引擎设 `hide_parameters=True` 并装上第 1 层；`sys.excepthook` 换成脱敏后再输出，因为迁移失败的 traceback 由 Python 直接打印，不经过日志。
+- 前提：第 2 层认的是英文 `DETAIL:`，依赖数据库的 `lc_messages` 是英文（本地容器如此；线上没有查过，仓库的模板也没有设它）。换成别的语言时第 2 层失效，第 1 层不受影响。
+- 备选：逐处接住 `IntegrityError` —— 管不到整行的那一类，也管不到以后新加的写入。
+- 管不到的：数据库服务器自己的日志；人直接用 `psql` 时的输出；迁移文件里直接写在 SQL 文字中的值（`[SQL: ` 行会原样写出语句，所以迁移里不要写账号编号）；`env.py` 载入之前的报错（那时还没有连数据库）。
 
 ### 合并 PR #31（add-author-profiles，Agent 自定）
 
