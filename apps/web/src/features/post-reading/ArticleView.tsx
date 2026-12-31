@@ -20,6 +20,8 @@ type Props = {
   /** The rendered body, with its table of contents. */
   content: ReactNode
   toc: TocItem[]
+  /** Absent in the preview, and wherever the API names nobody. */
+  author?: { name: string; handle: string; bio: string } | null
   /** Comes after the body. */
   children?: ReactNode
 }
@@ -27,10 +29,17 @@ type Props = {
 /** How an article looks, on its own page and in the preview; whatever is null is not shown. */
 export default function ArticleView(props: Props) {
   const { title, publishedAt, updatedAt, readingMinutes, content, toc, children } = props
-  const { tags, linkTags, language = 'zh' } = props
+  const { tags, linkTags, language = 'zh', author } = props
   const published = publishedAt && formatDate(publishedAt)
   const updated = updatedAt && formatDate(updatedAt)
   const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
+
+  // A plain anchor, like the other links of an article; the pen name is never translated.
+  const byline = author && (
+    <a className={styles.author} href={`/authors/${author.handle}/`}>
+      {author.name}
+    </a>
+  )
 
   return (
     <article className={styles.article}>
@@ -39,8 +48,10 @@ export default function ArticleView(props: Props) {
         <h1 className={styles.title} lang={htmlLang(language)}>
           {title}
         </h1>
-        {(publishedAt || minutes) && (
+        {(byline || publishedAt || minutes) && (
           <p className={styles.meta}>
+            {byline}
+            {byline && (publishedAt || minutes) && ' · '}
             {publishedAt && (
               <>
                 <T k="published" /> <time dateTime={publishedAt}>{published}</time>
@@ -93,6 +104,15 @@ export default function ArticleView(props: Props) {
       <div className={styles.body} data-post-body lang={htmlLang(language)}>
         {content}
       </div>
+      {author && (
+        <section className={styles.about} aria-labelledby="about-author">
+          <h2 id="about-author" className={styles.aboutTitle}>
+            <T k="aboutAuthor" />
+          </h2>
+          <p className={styles.bio}>{byline}</p>
+          {author.bio && <p className={styles.bio}>{author.bio}</p>}
+        </section>
+      )}
       {children}
     </article>
   )

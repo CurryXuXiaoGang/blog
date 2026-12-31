@@ -23,6 +23,7 @@ export S3_PORT=9200
 # (apps/web/e2e/fake-auth/server.mjs), which the api container reaches on the host.
 export AUTH_SERVICE_URL=http://host.docker.internal:5175
 export AUTHOR_ACCOUNT_ID=e2e-author
+export AUTHOR_PROFILES_ENABLED=true
 # The api accepts writes only with this Origin.
 export PUBLIC_SITE_URL="http://localhost:${WEB_PORT}"
 # Off by default; the suite reads and counts views.

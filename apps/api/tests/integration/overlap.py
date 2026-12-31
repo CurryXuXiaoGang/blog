@@ -11,14 +11,16 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-async def overlapped(session: AsyncSession, *requests: Awaitable[Any]) -> list[Any]:
+async def overlapped(
+    session: AsyncSession, *requests: Awaitable[Any], table: str = "post_working_copies"
+) -> list[Any]:
     """Run the requests so that every one is under way before any of them can finish.
 
     Each starts once the one before it is waiting, so the first is ahead of the second.
     """
-    # plain reads and row locks pass this lock while updates of a working copy queue behind it,
+    # plain reads and row locks pass this lock while updates of the table queue behind it,
     # so nothing commits until each request waits on the lock or on an earlier request
-    await session.execute(text("LOCK TABLE post_working_copies IN SHARE MODE"))
+    await session.execute(text(f"LOCK TABLE {table} IN SHARE MODE"))
     waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
     tasks: list[asyncio.Future[Any]] = []
     for request in requests:

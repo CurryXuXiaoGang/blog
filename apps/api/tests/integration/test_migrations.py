@@ -515,8 +515,63 @@ def test_写作接口只对作者开放__迁移后旧行归站长(postgres_url: 
         _drop_db(admin_url, dbname)
 
 
-def test_迁移0013__读者表与注销标记表_回滚往返(postgres_url: str) -> None:
-    """0013 adds two tables and touches nothing else; the marker holds an account id and times."""
+def test_作者公开资料__站长的初始资料(postgres_url: str) -> None:
+    """0013 gives the site owner a profile, holds profiles to the rules, and rolls back."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "author_profiles"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+
+    async def _run(statement: str) -> list[tuple[object, ...]]:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(text(statement))
+                return [tuple(row) for row in result] if result.returns_rows else []
+        finally:
+            await engine.dispose()
+
+    def _insert(handle: str, name: str, user_id: str = "NULL") -> None:
+        asyncio.run(
+            _run(
+                "INSERT INTO author_profiles (id, user_id, handle, name)"  # noqa: S608
+                f" VALUES (gen_random_uuid(), {user_id}, '{handle}', '{name}')"
+            )
+        )
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "head")
+        query = "SELECT user_id, handle, name, bio FROM author_profiles"
+        assert asyncio.run(_run(query)) == [(None, "curry", "curry", "")]
+
+        _insert("linyi", "Lin", "'w1'")
+        for constraint, row in (
+            ("uq_author_profiles_user_id", ("second-owner", "x", "NULL")),
+            ("uq_author_profiles_user_id", ("again", "x", "'w1'")),
+            ("uq_author_profiles_handle", ("linyi", "x", "'w2'")),
+            ("uq_author_profiles_lower_name", ("other", "LIN", "'w2'")),
+            ("ck_author_profiles_handle_format", ("a", "x", "'w2'")),
+            ("ck_author_profiles_handle_format", ("Big", "x", "'w2'")),
+            ("ck_author_profiles_handle_format", ("a" * 31, "x", "'w2'")),
+        ):
+            with pytest.raises(IntegrityError, match=constraint):
+                _insert(*row)
+
+        command.downgrade(cfg, "0012")
+        assert "author_profiles" not in _list_tables(temp_url)
+        command.upgrade(cfg, "head")
+        assert asyncio.run(_run(query)) == [(None, "curry", "curry", "")]
+    finally:
+        _drop_db(admin_url, dbname)
+
+
+def test_迁移0014__读者表与注销标记表_回滚往返(postgres_url: str) -> None:
+    """0014 adds two tables and touches nothing else; the marker holds an account id and times."""
     from alembic.config import Config
 
     from alembic import command
@@ -544,11 +599,11 @@ def test_迁移0013__读者表与注销标记表_回滚往返(postgres_url: str)
     try:
         cfg = Config("alembic.ini")
         cfg.set_main_option("sqlalchemy.url", temp_url)
-        command.upgrade(cfg, "0012")
+        command.upgrade(cfg, "0013")
         before = set(_list_tables(temp_url))
 
         for _ in range(2):
-            command.upgrade(cfg, "0013")
+            command.upgrade(cfg, "0014")
             assert set(_list_tables(temp_url)) == before | {"readers", "deleted_accounts"}
             assert _columns("deleted_accounts") == {"user_id", "created_at", "updated_at"}
             assert _columns("readers") == {
@@ -562,14 +617,14 @@ def test_迁移0013__读者表与注销标记表_回滚往返(postgres_url: str)
                 "updated_at",
             }
 
-            command.downgrade(cfg, "0012")
+            command.downgrade(cfg, "0013")
             assert set(_list_tables(temp_url)) == before
     finally:
         _drop_db(admin_url, dbname)
 
 
-def test_迁移0014__点赞与收藏两张表_回滚往返(postgres_url: str) -> None:
-    """0014 adds two tables and touches nothing else; going back leaves the posts alone."""
+def test_迁移0015__点赞与收藏两张表_回滚往返(postgres_url: str) -> None:
+    """0015 adds two tables and touches nothing else; going back leaves the posts alone."""
     from alembic.config import Config
 
     from alembic import command
@@ -592,7 +647,7 @@ def test_迁移0014__点赞与收藏两张表_回滚往返(postgres_url: str) ->
     try:
         cfg = Config("alembic.ini")
         cfg.set_main_option("sqlalchemy.url", temp_url)
-        command.upgrade(cfg, "0013")
+        command.upgrade(cfg, "0014")
         before = set(_list_tables(temp_url))
         _fetch(
             "INSERT INTO posts (id, title, summary, body_markdown, status)"
@@ -600,7 +655,7 @@ def test_迁移0014__点赞与收藏两张表_回滚往返(postgres_url: str) ->
         )
 
         for _ in range(2):
-            command.upgrade(cfg, "0014")
+            command.upgrade(cfg, "0015")
             assert set(_list_tables(temp_url)) == before | {"post_likes", "post_favorites"}
             for table in ("post_likes", "post_favorites"):
                 columns = _fetch(
@@ -631,7 +686,7 @@ def test_迁移0014__点赞与收藏两张表_回滚往返(postgres_url: str) ->
                 _fetch(f"INSERT INTO {table} (post_id, user_id) SELECT id, 'u' FROM posts")  # noqa: S608
 
             command.check(cfg)  # the models say the same as the migrations
-            command.downgrade(cfg, "0013")
+            command.downgrade(cfg, "0014")
             assert set(_list_tables(temp_url)) == before
             assert _fetch("SELECT count(*) FROM posts") == [("1",)]
     finally:

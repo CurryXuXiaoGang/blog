@@ -19,6 +19,10 @@ const REFUSALS = new Map<string, WriteKey>([
   ['storage_unavailable', 'storageUnavailable'],
   ['slug_taken', 'slugTaken'],
   ['missing_image', 'missingImage'],
+  ['name_taken', 'nameTaken'],
+  ['name_reserved', 'nameReserved'],
+  ['name_invalid', 'forbiddenChars'],
+  ['bio_invalid', 'forbiddenChars'],
 ])
 
 const TOO_LONG = new Map<string, Problem>([
@@ -44,6 +48,8 @@ export function refusalProblem(code: string, params?: Record<string, number>): P
 
 export function fieldProblem({ field, code, message }: FieldError): Problem {
   if (code === 'required') return { key: 'requiredToPublish' }
+  if (code === 'name_length') return { key: 'nameLength', values: { n: 30 } }
+  if (code === 'bio_length') return { key: 'maxChars', values: { n: 100 } }
   if (code === 'too_long') return TOO_LONG.get(field) ?? UNKNOWN
   if (code === 'invalid_format') {
     // The API has this one code for both: only its sentence tells them apart (design D8).

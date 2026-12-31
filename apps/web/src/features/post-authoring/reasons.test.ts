@@ -84,6 +84,12 @@ describe('服务器原因用界面语言', () => {
     ['tags', 'too_many', '最多 5 个标签', 'Up to 5 tags'],
     ['tags', 'too_long', '最多 30 个字符', 'At most 30 characters'],
     ['tags', 'invalid_format', '含有不允许的字符', 'Contains characters that aren’t allowed'],
+    ['name', 'name_length', '笔名要 1 到 30 个字符', 'A pen name takes 1 to 30 characters'],
+    ['name', 'name_invalid', '含有不允许的字符', 'Contains characters that aren’t allowed'],
+    ['name', 'name_taken', '这个笔名已经有人用了', 'That pen name is already taken'],
+    ['name', 'name_reserved', '这个笔名是保留名，不能使用', 'That pen name is reserved'],
+    ['bio', 'bio_length', '最多 100 个字符', 'At most 100 characters'],
+    ['bio', 'bio_invalid', '含有不允许的字符', 'Contains characters that aren’t allowed'],
   ])('服务器原因用界面语言 / 字段错误 %s %s', (name, code, chinese, english) => {
     expect(shown(field(name, code), 'zh')).toBe(chinese)
     expect(shown(field(name, code), 'en')).toBe(english)

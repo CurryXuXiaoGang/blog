@@ -20,6 +20,7 @@ const api = {
   images: vi.fn(),
   tags: vi.fn(),
   me: vi.fn(),
+  profile: async () => ({ ok: false, failure: { kind: 'profiles_off' } }),
 }
 vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
 

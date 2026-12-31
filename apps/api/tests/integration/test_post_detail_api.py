@@ -7,8 +7,8 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import PostStatus
-from tests.integration.admin_client import admin_client
-from tests.integration.posts_factory import make_post
+from tests.integration.admin_client import AUTHOR, WRITER, WRITER_B, admin_client
+from tests.integration.posts_factory import make_post, make_profile
 
 _URL = "/api/v1/posts"
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
@@ -31,6 +31,7 @@ async def test_公开文章详情接口__读取与缓存(client: AsyncClient, db
         "updatedAt": "2026-01-01T08:00:00Z",
         "readingMinutes": 3,
         "language": "zh",
+        "author": None,
         "bodyMarkdown": body,
         "previous": None,
         "next": None,
@@ -254,3 +255,31 @@ async def test_公开接口给出文章语言__原有文章算中文(
     await make_post(db_session, "old", published_at=_T)
 
     assert (await client.get(f"{_URL}/old")).json()["language"] == "zh"
+
+
+async def test_公开文章详情接口__详情带署名(reader: AsyncClient, db_session: AsyncSession) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await make_post(db_session, "jia", published_at=_T, user_id=WRITER, old_slugs=("jia-old",))
+    await make_post(db_session, "own", published_at=_T)
+    await make_post(db_session, "none", published_at=_T, user_id=WRITER_B)
+
+    jia = await reader.get(f"{_URL}/jia")
+
+    assert jia.json()["author"] == {"name": "林一", "handle": "linyi"}
+    assert WRITER not in jia.text
+    assert AUTHOR not in jia.text
+    assert (await reader.get(f"{_URL}/own")).json()["author"]["handle"] == "curry"
+    assert (await reader.get(f"{_URL}/none")).json()["author"] is None
+    assert (await reader.get(f"{_URL}/jia-old")).status_code == 301
+
+
+async def test_作者资料功能开关__关闭时详情不署名(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    await make_post(db_session, "own", published_at=_T)
+
+    response = await client.get(f"{_URL}/own")
+
+    assert (response.status_code, response.json()["author"]) == (200, None)

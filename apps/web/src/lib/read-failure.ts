@@ -2,6 +2,8 @@ import { createLogger } from '@/lib/logging/logger'
 
 /** What an article address may look like. */
 export const SLUG = /^[a-z0-9-]{1,100}$/
+/** What an author address may look like. */
+export const HANDLE = /^[a-z0-9-]{2,30}$/
 
 const logger = createLogger()
 
@@ -10,7 +12,7 @@ const logger = createLogger()
  * string, response body or error message. A 404 is an answer, not a failure.
  */
 export function logReadFailure(
-  page: 'proxy' | 'home' | 'article' | 'tags' | 'archive' | 'search' | 'related',
+  page: 'proxy' | 'home' | 'article' | 'tags' | 'archive' | 'search' | 'related' | 'author',
   { response, error }: { response?: Response; error?: unknown },
   slug?: string,
 ): void {

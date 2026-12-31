@@ -307,6 +307,30 @@ export type AdminTags = {
 };
 
 /**
+ * AuthorList
+ */
+export type AuthorList = {
+    /**
+     * Items
+     */
+    items: Array<PublicAuthor>;
+};
+
+/**
+ * Byline
+ */
+export type Byline = {
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * CreateInput
  */
 export type CreateInput = {
@@ -515,9 +539,30 @@ export type MonthList = {
 };
 
 /**
+ * OwnProfile
+ *
+ * What a writer sees of their own profile; the handle is read only.
+ */
+export type OwnProfile = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * PostDetail
  */
 export type PostDetail = {
+    author: Byline | null;
     /**
      * Bodymarkdown
      */
@@ -615,6 +660,7 @@ export type PostStatus = 'draft' | 'published' | 'unpublished';
  * PostSummary
  */
 export type PostSummary = {
+    author: Byline | null;
     /**
      * Coverimageurl
      */
@@ -706,6 +752,42 @@ export type ProblemDetails = {
      * Type
      */
     type: string;
+};
+
+/**
+ * ProfileInput
+ */
+export type ProfileInput = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * PublicAuthor
+ */
+export type PublicAuthor = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Postcount
+     */
+    postCount: number;
 };
 
 /**
@@ -1665,6 +1747,96 @@ export type UnpublishAdminPostResponses = {
 
 export type UnpublishAdminPostResponse = UnpublishAdminPostResponses[keyof UnpublishAdminPostResponses];
 
+export type GetAdminProfileData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile';
+};
+
+export type GetAdminProfileErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetAdminProfileError = GetAdminProfileErrors[keyof GetAdminProfileErrors];
+
+export type GetAdminProfileResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnProfile;
+};
+
+export type GetAdminProfileResponse = GetAdminProfileResponses[keyof GetAdminProfileResponses];
+
+export type SaveAdminProfileData = {
+    body: ProfileInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile';
+};
+
+export type SaveAdminProfileErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type SaveAdminProfileError = SaveAdminProfileErrors[keyof SaveAdminProfileErrors];
+
+export type SaveAdminProfileResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnProfile;
+};
+
+export type SaveAdminProfileResponse = SaveAdminProfileResponses[keyof SaveAdminProfileResponses];
+
 export type ListAdminTagsData = {
     body?: never;
     path?: never;
@@ -1705,6 +1877,61 @@ export type ListAdminTagsResponses = {
 };
 
 export type ListAdminTagsResponse = ListAdminTagsResponses[keyof ListAdminTagsResponses];
+
+export type ListAuthorsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/authors';
+};
+
+export type ListAuthorsErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type ListAuthorsError = ListAuthorsErrors[keyof ListAuthorsErrors];
+
+export type ListAuthorsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AuthorList;
+};
+
+export type ListAuthorsResponse = ListAuthorsResponses[keyof ListAuthorsResponses];
+
+export type GetAuthorData = {
+    body?: never;
+    path: {
+        /**
+         * Handle
+         */
+        handle: string;
+    };
+    query?: never;
+    url: '/api/v1/authors/{handle}';
+};
+
+export type GetAuthorErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetAuthorError = GetAuthorErrors[keyof GetAuthorErrors];
+
+export type GetAuthorResponses = {
+    /**
+     * Successful Response
+     */
+    200: PublicAuthor;
+};
+
+export type GetAuthorResponse = GetAuthorResponses[keyof GetAuthorResponses];
 
 export type ReadFeedData = {
     body?: never;
@@ -2172,6 +2399,10 @@ export type ListPostsData = {
          * Language
          */
         language?: 'zh' | 'en' | null;
+        /**
+         * Author
+         */
+        author?: string | null;
     };
     url: '/api/v1/posts';
 };

@@ -24,6 +24,7 @@ from tests.integration.admin_client import (
     build_app,
     same_app_client,
 )
+from tests.integration.posts_factory import make_profile
 from tests.integration.test_admin_access import _admin_operations
 from tests.integration.test_media_serving import BUCKET, ENDPOINT, _upload
 
@@ -31,6 +32,7 @@ _ME = "/api/v1/admin/me"
 _POSTS = "/api/v1/admin/posts"
 _TAGS = "/api/v1/admin/tags"
 _MEDIA = "/api/v1/admin/media"
+_PROFILE = "/api/v1/admin/profile"
 _CONTENT = {"title": "别人的标题", "summary": "摘要", "bodyMarkdown": "正文"}
 # whose content it is, and who reaches for it; AUTHOR is the site owner, whose rows hold NULL
 _PAIRS = [(WRITER, WRITER_B), (WRITER, AUTHOR), (AUTHOR, WRITER)]
@@ -328,6 +330,24 @@ async def _cannot_restore_an_image(accounts: _Accounts) -> None:
     assert gone.status_code == 404, gone.text
 
 
+async def _reads_only_its_own_profile(accounts: _Accounts) -> None:
+    theirs = await accounts.victim.get(_PROFILE)
+    mine = await accounts.actor.get(_PROFILE)
+
+    assert (theirs.status_code, mine.status_code) == (200, 200), mine.text
+    assert mine.json()["handle"] != theirs.json()["handle"]
+
+
+async def _changes_only_its_own_profile(accounts: _Accounts) -> None:
+    before = (await accounts.victim.get(_PROFILE)).json()
+
+    response = await accounts.actor.put(_PROFILE, json={"name": "改过的", "bio": "改"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["handle"] != before["handle"]
+    assert (await accounts.victim.get(_PROFILE)).json() == before
+
+
 _POST = f"{_POSTS}/{{post_id}}"
 _IMAGE = f"{_MEDIA}/{{media_id}}"
 # one cross-account check for every route of the authoring API: a new route needs one too
@@ -337,6 +357,8 @@ ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] =
     ("GET", _POSTS): _lists_no_posts,
     ("POST", _POSTS): _cannot_take_a_post_id,
     ("GET", _TAGS): _suggests_no_tags,
+    ("GET", _PROFILE): _reads_only_its_own_profile,
+    ("PUT", _PROFILE): _changes_only_its_own_profile,
     ("GET", _POST): partial(_cannot_reach_a_post, "get"),
     ("PUT", _POST): partial(_cannot_reach_a_post, "save"),
     ("POST", f"{_POST}/publish"): partial(_cannot_reach_a_post, "publish"),
@@ -353,9 +375,14 @@ ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] =
 
 @pytest.fixture
 def media_app(postgres_url: str) -> Iterator[FastAPI]:
-    """The app with an image bucket, moto's."""
+    """The app with an image bucket, moto's, and author profiles switched on."""
     with mock_aws():
-        yield build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+        yield build_app(
+            postgres_url,
+            media_bucket=BUCKET,
+            s3_endpoint_url=ENDPOINT,
+            author_profiles_enabled=True,
+        )
 
 
 def test_别人的文章按不存在处理__每条写作路由都登记了隔离用例(postgres_url: str) -> None:
@@ -376,6 +403,8 @@ async def test_别人的文章按不存在处理__写作路由隔离用例(
 ) -> None:
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
+    for handle, user_id in (("curry", None), ("jia", WRITER), ("yi", WRITER_B)):
+        await make_profile(db_session, handle, handle, user_id=user_id)
     async with (
         admin_client(postgres_url, sub=victim, app=media_app) as owning,
         same_app_client(media_app, sub=actor) as other,

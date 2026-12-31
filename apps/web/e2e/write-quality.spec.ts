@@ -113,6 +113,8 @@ async function openFromList(page: Page, title: string) {
     .getByRole('link')
     .click()
   await expect(field(page, '标题')).toHaveValue(title)
+  // It arrives on its own and makes the page longer: measure only once it is in.
+  await expect(page.getByText('网站上别人看不到你的草稿')).toBeVisible()
 }
 
 async function write(page: Page, content: Partial<Record<'title' | 'body', string>> = {}) {

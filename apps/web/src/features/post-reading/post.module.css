@@ -46,6 +46,29 @@
   overflow-wrap: anywhere;
 }
 
+/* inline-block lets the global `a` min size apply (24×24 target, design.md §7); `anywhere`, as
+   for .tag, for a long pen name on a phone. */
+.author {
+  display: inline-block;
+  overflow-wrap: anywhere;
+}
+
+.about {
+  min-width: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.aboutTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xl);
+  line-height: var(--leading-snug);
+}
+
+.bio {
+  margin: 0;
+}
+
 .card {
   min-width: 0;
   padding: var(--space-3) var(--space-4);
@@ -301,6 +324,16 @@
     min-height: var(--space-12);
   }
 
+  /* A box of its own, not .tap-target: that would reach over the tags just below. Wider than
+     44px, so that a short name placed between two pixels still takes a tap at its edges. */
+  .author {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--tap-target);
+    min-width: var(--space-12);
+  }
+
   /* Only the links are targets; the preview's words keep their size. */
   a.tag {
     display: inline-flex;
@@ -318,6 +351,7 @@
 
   .header,
   .body,
+  .about,
   .postNav {
     grid-column: 1;
   }

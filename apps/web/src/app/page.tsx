@@ -6,7 +6,7 @@ import { AuthorCard, Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import SearchForm from '@/features/post-search/SearchForm'
 import { apiOptions } from '@/lib/api'
-import { listPosts } from '@/lib/api-client'
+import { listAuthors, listPosts } from '@/lib/api-client'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
@@ -24,6 +24,13 @@ const readPage = cache(async (page: number) => {
   if (!data) logReadFailure('home', { response, error })
   return data
 })
+
+/** Who has published; null when that cannot be said, as with the feature off (404). */
+async function readAuthors() {
+  const { data, response, error } = await listAuthors(apiOptions())
+  if (!data) logReadFailure('home', { response, error })
+  return data?.items ?? null
+}
 
 /** What the address opens, or null when it names no page of the list. */
 async function openHome(searchParams: Props['searchParams']) {
@@ -60,7 +67,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 export default async function HomePage({ searchParams }: Props) {
-  const opened = await openHome(searchParams)
+  const [opened, authors] = await Promise.all([openHome(searchParams), readAuthors()])
   if (!opened) notFound()
   const { page, data, pages } = opened
 
@@ -73,7 +80,7 @@ export default async function HomePage({ searchParams }: Props) {
         </h1>
         <SearchForm />
       </div>
-      <AuthorCard />
+      <AuthorCard authors={authors} />
       <section className={`${styles.card} ${styles.list}`} aria-labelledby="latest-posts">
         <div className={styles.listHead}>
           <h2 id="latest-posts" className={styles.listTitle}>

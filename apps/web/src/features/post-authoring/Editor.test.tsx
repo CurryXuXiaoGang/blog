@@ -27,6 +27,7 @@ const api = {
   remove: vi.fn(),
   tags: vi.fn(),
   me: vi.fn(),
+  profile: vi.fn(),
 }
 
 // 插入图片区打开时读一次用量；这些用例不管它
@@ -107,6 +108,8 @@ beforeEach(() => {
   localStorage.clear()
   setBackupScope(null)
   api.me.mockResolvedValue(account(null))
+  // 开关关闭：编辑页与现在一致
+  api.profile.mockResolvedValue(failed({ kind: 'profiles_off' }))
   api.tags.mockResolvedValue({ ok: true, data: { items: [] } })
   api.get.mockResolvedValue(failed({ kind: 'not_found' }))
   api.create.mockImplementation(async (id: string, fields: PostFields) => ({
@@ -2807,5 +2810,77 @@ describe('本机备份按账号分开', () => {
     expect(screen.getByText('暂时无法确认身份')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
     expect(backupKeys()).toHaveLength(1)
+  })
+})
+
+describe('编辑页说明署名', () => {
+  const NOTE =
+    '网站上别人看不到你的草稿，站长的管理页面里也没有。站长维护服务器和数据库，技术上能接触到存储的内容。'
+  const EN_NOTE =
+    'Nobody else can see your drafts on the site, and they don’t appear in the site owner’s admin pages either. The site owner maintains the server and database and can technically access what is stored.'
+  const byName = found({ handle: 'linyi', name: '林一', bio: '' } as never)
+  const nameLine = () => screen.queryByText(/发布后署名/)
+
+  it('编辑页说明署名 / 打开编辑页', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.profile.mockResolvedValue(byName)
+
+    await open(ID)
+
+    expect(screen.getByText('发布后署名「林一」')).toBeInTheDocument()
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+  })
+
+  it('编辑页说明署名 / 英文界面', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.profile.mockResolvedValue(byName)
+    window.history.replaceState(null, '', `/write/edit?id=${ID}`)
+    renderIn('en', <Editor authUrl="https://curryxu.com" />)
+    await pass(0)
+
+    expect(screen.getByText('Published under the name “林一”')).toBeInTheDocument()
+    expect(screen.getByText(EN_NOTE)).toBeInTheDocument()
+  })
+
+  it('编辑页说明署名 / 作者资料功能开关关闭：没有署名说明', async () => {
+    api.get.mockResolvedValue(found(post()))
+
+    await open(ID)
+
+    expect(api.profile).toHaveBeenCalled()
+    expect(nameLine()).toBeNull()
+    expect(screen.queryByText(NOTE)).toBeNull()
+  })
+
+  it('编辑页说明署名 / 还没有资料：不写笔名，说明仍在', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.profile.mockResolvedValue(failed({ kind: 'profile_missing' }))
+
+    await open(ID)
+
+    expect(nameLine()).toBeNull()
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+  })
+
+  it.each<AdminFailure>([
+    { kind: 'network' },
+    { kind: 'server', status: 500 },
+    { kind: 'still_unauthenticated' },
+  ])('编辑页说明署名 / 资料读不出来（$kind）：自动保存照常', async (failure) => {
+    api.get.mockResolvedValue(found(post()))
+    api.profile.mockResolvedValue(failed(failure))
+
+    await open(ID)
+    type('正文（Markdown）', '继续写')
+    await pass(3000)
+
+    expect(nameLine()).toBeNull()
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+    expect(api.save).toHaveBeenCalledWith(
+      ID,
+      1,
+      expect.objectContaining({ bodyMarkdown: '继续写' }),
+    )
+    expect(status()).toHaveTextContent('已保存')
   })
 })

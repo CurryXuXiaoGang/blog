@@ -6,6 +6,11 @@ from app.content.models import Language
 from app.core.schemas import CamelModel
 
 
+class Byline(CamelModel):
+    name: str
+    handle: str
+
+
 class PostSummary(CamelModel):
     slug: str
     title: str
@@ -16,6 +21,7 @@ class PostSummary(CamelModel):
     updated_at: datetime
     reading_minutes: int
     language: Language
+    author: Byline | None
 
 
 class PostLink(CamelModel):
