@@ -2718,6 +2718,37 @@
         "summary": "Read Feed"
       }
     },
+    "/api/v1/internal/account-events": {
+      "post": {
+        "operationId": "receive_account_event",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Receive Account Event"
+      }
+    },
     "/api/v1/media/{name}": {
       "get": {
         "operationId": "read_media",
