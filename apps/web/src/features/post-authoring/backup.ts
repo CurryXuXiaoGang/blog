@@ -62,13 +62,6 @@ export function setBackupScope(next: Scope): void {
 
 const prefixOf = (of: Scope) => (of === null ? 'cx-write:backup:' : `cx-write:backup-${of}:`)
 
-/** Whether the answer says this visitor may not write, which is more than not being able to tell. */
-export const isRefusal = ({ kind }: AdminFailure) =>
-  kind === 'login_required' ||
-  kind === 'mfa_required' ||
-  kind === 'not_author' ||
-  kind === 'still_unauthenticated'
-
 /** Whether the answer is that of an API from before there were other authors: it has only the owner. */
 export const isOwnerOnlyApi = ({ kind, ...rest }: AdminFailure) =>
   kind === 'not_found' || (kind === 'server' && 'status' in rest && rest.status === 404)
