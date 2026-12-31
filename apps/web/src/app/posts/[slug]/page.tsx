@@ -1,13 +1,14 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
-import { Article } from '@/features/post-reading'
+import { Article, articleJsonLd, articleShareImage } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
 import { RelatedPosts } from '@/features/post-search'
 import { ViewCount } from '@/features/post-views'
 import { apiOptions } from '@/lib/api'
 import { getPost, relatedPosts } from '@/lib/api-client'
 import { T } from '@/lib/i18n/T'
+import { pageMetadata, unindexed } from '@/lib/page-metadata'
 import { logReadFailure } from '@/lib/read-failure'
 
 type Props = {
@@ -24,7 +25,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { data } = await load((await params).slug)
   // Without an article the site title from the layout stays, and nothing is to be indexed: this
   // read can fail after the proxy's one succeeded, and then the status is already 200.
-  return data ? { title: data.title } : { robots: { index: false } }
+  if (!data) return unindexed()
+  const { title, summary: description, url, publishedAt, updatedAt } = data
+  return pageMetadata({
+    title,
+    ogTitle: title,
+    description,
+    url,
+    // An article that names no language is Chinese.
+    lang: data.language ?? 'zh',
+    image: await articleShareImage(data),
+    article: { publishedTime: publishedAt, modifiedTime: updatedAt },
+  })
 }
 
 export default async function PostPage({ params, searchParams }: Props) {
@@ -57,15 +69,23 @@ export default async function PostPage({ params, searchParams }: Props) {
   }
 
   if (!related.data) logReadFailure('related', related, slug)
+  const jsonLd = articleJsonLd(data, data.url, await articleShareImage(data))
   return (
-    <Article
-      post={data}
-      related={
-        <>
-          <ViewCount key={slug} slug={slug} />
-          <RelatedPosts posts={related.data?.items ?? []} />
-        </>
-      }
-    />
+    <>
+      <script
+        type="application/ld+json"
+        // eslint-disable-next-line react/no-danger -- JSON.stringify 的结果且 < 已转义（design D14）
+        dangerouslySetInnerHTML={{ __html: jsonLd }}
+      />
+      <Article
+        post={data}
+        related={
+          <>
+            <ViewCount key={slug} slug={slug} />
+            <RelatedPosts posts={related.data?.items ?? []} />
+          </>
+        }
+      />
+    </>
   )
 }

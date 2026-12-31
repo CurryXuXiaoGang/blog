@@ -9,6 +9,7 @@ import { test, expect, type Page } from '@playwright/test'
 const LINKS = [
   { name: '用户协议', href: 'https://curryxu.com/legal/terms' },
   { name: '隐私政策', href: 'https://curryxu.com/legal/privacy' },
+  { name: '订阅', href: '/subscribe' },
 ]
 
 function footerLink(page: Page, name: string) {
@@ -33,7 +34,7 @@ async function tabTo(page: Page, name: string): Promise<void> {
   throw new Error(`按 Tab 无法聚焦「${name}」`)
 }
 
-test('页脚提供协议链接 / 首页页脚的两个链接', async ({ page }) => {
+test('页脚提供协议链接 / 首页页脚的三个链接', async ({ page }) => {
   await page.goto('/')
   for (const { name, href } of LINKS) {
     await expect(footerLink(page, name)).toHaveAttribute('href', href)
@@ -41,14 +42,21 @@ test('页脚提供协议链接 / 首页页脚的两个链接', async ({ page }) 
   }
 })
 
+test('页脚链接的文字与顺序 / 点第三个链接打开订阅说明页', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('contentinfo').getByRole('link').nth(2).click()
+  await expect(page).toHaveURL('/subscribe')
+  await expect(page.getByRole('heading', { level: 1, name: '订阅' })).toBeVisible()
+})
+
 test.describe('页脚提供协议链接 / 小屏与键盘', () => {
   test.use({ viewport: { width: 320, height: 640 } })
 
-  test('两个链接依次获得焦点，有焦点环与下划线，没有横向滚动', async ({ page }) => {
+  test('三个链接依次获得焦点，有焦点环与下划线，没有横向滚动', async ({ page }) => {
     await page.goto('/')
     for (const [index, { name }] of LINKS.entries()) {
       const link = footerLink(page, name)
-      // The second link must be the very next tab stop after the first.
+      // Each later link must be the very next tab stop after the one before.
       if (index === 0) await tabTo(page, name)
       else await page.keyboard.press('Tab')
       await expect(link).toBeFocused()

@@ -4,6 +4,7 @@
  * (integration-curryxu, site-deployment).
  */
 import { test, expect } from '@playwright/test'
+import { expectSamePage } from './same-page'
 
 const OLD_PATHS = [
   '/login',
@@ -69,7 +70,7 @@ test('公开页面不依赖登录状态 / 带登录 Cookie 的请求得到相同
 
   expect(anonymous.status()).toBe(200)
   expect(withCookie.status()).toBe(200)
-  expect(await withCookie.text()).toBe(await anonymous.text())
+  expectSamePage(await withCookie.text(), await anonymous.text())
   expect(anonymous.headers()['set-cookie']).toBeUndefined()
   expect(withCookie.headers()['set-cookie']).toBeUndefined()
 })

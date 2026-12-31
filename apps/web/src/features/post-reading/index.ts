@@ -1,4 +1,7 @@
 export { default as Article } from './Article'
 export { default as ArticleView } from './ArticleView'
+export { articleJsonLd } from './articleJsonLd'
 export { default as CodeBlock } from './CodeBlock'
+export { default as CopyButton } from './CopyButton'
+export { articleShareImage } from './renderArticle'
 export { renderMarkdown, type TocItem } from './renderMarkdown'

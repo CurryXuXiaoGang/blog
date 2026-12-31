@@ -11,6 +11,7 @@ import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
+import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { logReadFailure } from '@/lib/read-failure'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
@@ -41,8 +42,21 @@ async function openHome(searchParams: Props['searchParams']) {
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   // No title of its own leaves the site's, as on every other page that is not found.
-  if (!(await openHome(searchParams))) return {}
-  return { title: translate(await requestLang(), 'homeTitle') }
+  const opened = await openHome(searchParams)
+  if (!opened) return {}
+  const lang = await requestLang()
+  const title = translate(lang, 'homeTitle')
+  const description = translate(lang, 'authorIntro')
+  // A list that cannot be read names no address, and stays open to be indexed (design D9).
+  if (!opened.data) return { title, description }
+  const query = opened.page === 1 ? '' : `?page=${opened.page}`
+  return pageMetadata({
+    title,
+    ogTitle: translate(lang, 'blog'),
+    description,
+    url: `${siteUrl()}/${query}`,
+    lang,
+  })
 }
 
 export default async function HomePage({ searchParams }: Props) {

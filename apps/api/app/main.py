@@ -110,6 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.view_address_rate = KeyedWindowCounter(30, 60)
     app.state.view_site_rate = WindowCounter(600, 60)
     app.state.view_dedupe = ViewDedupe()
+    app.state.feed_rate = WindowCounter(120, 60)  # both addresses, all readers (design D21)
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)

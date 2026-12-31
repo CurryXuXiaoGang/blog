@@ -2703,6 +2703,34 @@
         "summary": "List Admin Tags"
       }
     },
+    "/api/v1/feed.xml": {
+      "get": {
+        "operationId": "read_feed",
+        "responses": {
+          "200": {
+            "content": {
+              "application/atom+xml; charset=utf-8": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Read Feed"
+      }
+    },
     "/api/v1/media/{name}": {
       "get": {
         "operationId": "read_media",
@@ -3148,6 +3176,34 @@
           }
         },
         "summary": "Search Posts"
+      }
+    },
+    "/api/v1/sitemap.xml": {
+      "get": {
+        "operationId": "read_sitemap",
+        "responses": {
+          "200": {
+            "content": {
+              "application/xml; charset=utf-8": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Read Sitemap"
       }
     },
     "/api/v1/tags": {

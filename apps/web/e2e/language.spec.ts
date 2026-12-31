@@ -19,6 +19,7 @@ async function expectEnglish(page: Page): Promise<void> {
   await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText([
     'Terms of Service',
     'Privacy Policy',
+    'Subscribe',
   ])
   await expect(languageButton(page, '中文')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
@@ -27,7 +28,11 @@ async function expectEnglish(page: Page): Promise<void> {
 async function expectChinese(page: Page): Promise<void> {
   const nav = page.getByRole('navigation', { name: '主导航', exact: true })
   await expect(nav.getByRole('link', { name: '博客', exact: true })).toBeVisible()
-  await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText(['用户协议', '隐私政策'])
+  await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText([
+    '用户协议',
+    '隐私政策',
+    '订阅',
+  ])
   await expect(languageButton(page, 'English')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
 }
