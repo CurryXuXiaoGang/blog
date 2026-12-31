@@ -43,6 +43,9 @@
 - **D12 功能开关 `AUTHOR_PROFILES_ENABLED`，默认关** —— app 栈参数 `AuthorProfilesEnabled`（默认 `'false'`），`release.sh` 每次显式传模板默认值；打开 = 改默认值发一个 PR。关闭时：迁移照跑（建表、站长行）；`/api/v1/authors*` 404；文章列表与详情的 `author` 为 null，`author=` 得空列表；`/api/v1/admin/profile` 在两步验证与名单检查之后 404 `profiles_off`；代理对 `/authors/…` 照常问接口，因而 404；首页卡片、列表、文章页、写作页、编辑页与现在一致（不显示署名、入口和说明）。站点容器不需要单独的开关 —— 备选：站点与后端各一个变量（两处可能不一致）—— 协调者决定（要有开关且默认关），做法 Agent 自定。**打开前 curryxu主页 对照隐私政策核对读者与作者两面。**
 - **D13 `PUT /api/v1/admin/profile` 只改已有资料，没有则 404 `profile_missing`，不新建** —— 备选：没有就建 —— 清理处理上线前资料表里只能有站长一行（见下文回滚一节）—— Agent 自定。
 - **D14 笔名拒绝控制与格式字符（Unicode Cc、Cf，含零宽字符），code `name_invalid`** —— 防仿冒站长 —— Agent 自定。
+- **D15 预览不显示署名；简介不设 `lang`；署名链接在列表用 `.tap-target`、文章页用 44px 实盒** —— Agent 自定（Task 3）。
+- **D16 笔名另拒绝 Cs/Zl/Zp（`name_invalid`）；简介拒绝 Cc/Cs/Zl/Zp（`bio_invalid`），允许 Cf（组合表情需要）** —— Agent 自定（Task 5）。
+- **D17 笔名里连续的空白存成一个空格** —— 网页会把它们显示成一个，否则能仿出别人的笔名或保留名 —— Agent 自定（Task 5）。
 - **D10 规划写在 `CurryXuXiaoGang/plan-multi-author` 分支，生成计划前不停下** —— 任务书要求 —— 人确认（任务书）—— CLAUDE.md 硬性规则 4、lifecycle。
 
 ## Baseline Compliance
@@ -68,6 +71,7 @@
 
 ## Risks / Trade-offs
 
+- [形近字符仿冒笔名] 全角字母、U+3164 这类看起来空白的字母仍能通过（D14 只管 Cc、Cf）；邀请开门（第 6 批）前由站长决定是否做归一化。
 - [开关打开前页面行为未在生产验证] → 打开后按 Workflow follow-up 核对。
 - [笔名与账号昵称不同造成认知差] → 资料页写明「公开显示的是笔名」。
 - [回滚] → 旧代码忽略新表。
