@@ -82,6 +82,10 @@ async def update_own_profile(
     """Changes the profile there is; it never creates one (design D13)."""
     current = await get_own_profile(session, user_id)
     name, bio = data.name.strip(), data.bio.strip()
+    # HTML shows a run of spaces as one, so two names differing only there would look the same;
+    # a refused name is left as sent, or splitting would swallow the break it is refused for
+    if not _has(name, _NOT_IN_A_NAME):
+        name = " ".join(name.split())
     if errors := [e.model_dump() for e in (_name_error(name), _bio_error(bio)) if e]:
         raise ValidationFailed(errors)
     try:

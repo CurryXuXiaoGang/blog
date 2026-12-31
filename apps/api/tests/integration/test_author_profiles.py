@@ -96,6 +96,8 @@ async def test_维护自己的资料__长度按码点计(writer: httpx.AsyncClie
         ("name", " curry ", "name_taken"),
         ("name", "已注销的作者", "name_reserved"),
         ("name", "Former author", "name_reserved"),
+        ("name", "Former  author", "name_reserved"),
+        ("name", "Former\u3000author", "name_reserved"),
         ("name", "FORMER AUTHOR", "name_reserved"),
         ("name", "", "name_length"),
         ("name", "   ", "name_length"),
@@ -130,6 +132,20 @@ async def test_维护自己的资料__重名与保留名及不合格内容(
     assert response.status_code == 400, response.text
     assert [(e["field"], e["code"]) for e in response.json()["errors"]] == [(field, code)]
     assert await _stored(db_session) == _UNTOUCHED
+
+
+@pytest.mark.parametrize(
+    ("sent", "stored"),
+    [("林  二", "林 二"), ("林\u3000\u00a0二", "林 二"), ("名" * 14 + "   " + "名" * 15, None)],
+)
+async def test_维护自己的资料__笔名里连续空白合成一个空格(
+    writer: httpx.AsyncClient, sent: str, stored: str | None
+) -> None:
+    response = await writer.put(_PROFILE, json={"name": sent, "bio": ""})
+
+    # None: 31 as sent, 30 once the run is one space
+    assert response.status_code == 200, response.text
+    assert response.json()["name"] == (stored or "名" * 14 + " " + "名" * 15)
 
 
 async def test_维护自己的资料__两个字段都不合格时一起指出(writer: httpx.AsyncClient) -> None:
