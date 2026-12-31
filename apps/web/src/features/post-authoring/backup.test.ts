@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PostFields } from '@/lib/admin-api'
 import {
+  applyScope,
   backupsOf,
   discardBackup,
   keepBackup,
   listBackups,
+  setBackupScope,
   writeBackup as store,
   type Backup,
   type BackupKeeper,
@@ -49,6 +51,7 @@ function refuseWrites() {
 
 beforeEach(() => {
   localStorage.clear()
+  setBackupScope(null)
   vi.useFakeTimers()
   vi.setSystemTime(NOW)
 })
@@ -719,5 +722,71 @@ describe('未保存内容的本机备份：文章语言', () => {
 
   it('回应里没有语言 / 没见过就选了：写下语言，恢复时要先比对', () => {
     expect(keep({ languageUnchecked: true })).toMatchObject({ language: 'zh', baseVersion: 0 })
+  })
+})
+
+describe('本机备份按账号分开', () => {
+  const me = (backupScope: string | null) =>
+    ({ ok: true, data: { isOwner: backupScope === null, backupScope } }) as const
+  const listed = () => listBackups().map(({ data }) => data.bodyMarkdown)
+  const failed = { ok: false, failure: { kind: 'network' } } as const
+
+  it('本机备份按账号分开 同一台浏览器换账号', () => {
+    setBackupScope('a')
+    writeBackup(ID, backup('甲的'))
+    expect(localStorage.getItem(`cx-write:backup-a:${ID}:other`)).not.toBeNull()
+
+    setBackupScope('b')
+    expect(listed()).toEqual([])
+
+    setBackupScope('a')
+    expect(listed()).toEqual(['甲的'])
+  })
+
+  it('本机备份按账号分开 旧备份', () => {
+    localStorage.setItem(KEY, JSON.stringify(backup('站长的')))
+
+    applyScope(me(null))
+
+    expect(listed()).toEqual(['站长的'])
+    expect(localStorage.getItem('cx-write:scope')).toBe('')
+  })
+
+  it.each([{ kind: 'not_found' }, { kind: 'server', status: 404 }] as const)(
+    '本机备份按账号分开 旧后端没有这个接口（$kind）：按站长',
+    (failure) => {
+      localStorage.setItem(KEY, JSON.stringify(backup('站长的')))
+      setBackupScope('a')
+
+      applyScope({ ok: false, failure })
+
+      expect(listed()).toEqual(['站长的'])
+    },
+  )
+
+  it.each([
+    ['a', `cx-write:backup-a:${ID}:other`],
+    [null, KEY],
+  ])('本机备份按账号分开 问不到账号：记住的 %s 只用来写，不列出', (scope, key) => {
+    applyScope(me(scope))
+    localStorage.setItem(key, JSON.stringify(backup('以前的')))
+
+    applyScope(failed)
+
+    expect(listed()).toEqual([])
+    expect(backupsOf(ID)).toEqual([])
+    expect(writeBackup(ID, backup('现在的'), 'new')).toBe(true)
+    expect(localStorage.getItem(key.replace(/other$/, 'new'))).not.toBeNull()
+    expect(listed()).toEqual([])
+  })
+
+  it('本机备份按账号分开 问不到账号又没有记住的值：不写也不列出', () => {
+    localStorage.setItem(KEY, JSON.stringify(backup('站长的')))
+
+    applyScope(failed)
+
+    expect(listed()).toEqual([])
+    expect(writeBackup(ID, backup('不知是谁的'), 'new')).toBe(false)
+    expect(Object.keys(localStorage)).toEqual([KEY])
   })
 })

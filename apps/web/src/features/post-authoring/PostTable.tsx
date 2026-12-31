@@ -7,7 +7,7 @@ import type { AdminPostPage, AdminPostSummary } from '@/lib/api-client'
 import { formatDate, formatDateTime } from '@/lib/dates'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
-import { discardBackup, listBackups, type StoredBackup } from './backup'
+import { applyScope, discardBackup, listBackups, type StoredBackup } from './backup'
 import DiscardButton from './DiscardButton'
 import StatusBadge from './StatusBadge'
 import { useHeading } from './useHeading'
@@ -136,11 +136,12 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
     let current = true
     // Shown only past one second (design.md §6).
     const timer = setTimeout(() => setSlow(true), 1001)
-    void readList(api).then((read) => {
+    void Promise.all([readList(api), api.me()]).then(([read, me]) => {
       if (!current) return
       clearTimeout(timer)
       setListing(read)
       // Only now is it known that the author is the one looking.
+      applyScope(me)
       setBackups(read.result.ok ? listBackups() : [])
     })
     return () => {

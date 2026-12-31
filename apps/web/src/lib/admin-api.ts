@@ -7,6 +7,7 @@ import {
   deleteAdminMedia,
   deleteAdminPost,
   discardAdminPost,
+  getAdminMe,
   getAdminPost,
   listAdminMedia,
   listAdminPosts,
@@ -16,6 +17,7 @@ import {
   saveAdminPost,
   unpublishAdminPost,
   uploadAdminMedia,
+  type AdminMe,
   type AdminMedia,
   type AdminMediaPage,
   type AdminPost as ApiPost,
@@ -179,6 +181,8 @@ export function createAdminApi(authUrl: string) {
   }
 
   return {
+    /** Which account this is. An API from before it answers 404. */
+    me: () => call<AdminMe>(() => getAdminMe(options())),
     imageReadable,
     uploadImage,
     removeImage: (id: string) =>

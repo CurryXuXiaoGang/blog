@@ -3,10 +3,11 @@
  * content: nothing about who wrote it, and no token. Every open page keeps its own copy, so that
  * no page writes over what another one has not saved (design D32).
  */
-import type { PostFields, PostInputFields } from '@/lib/admin-api'
+import type { AdminResult, PostFields, PostInputFields } from '@/lib/admin-api'
+import type { AdminMe } from '@/lib/api-client'
 import { fillFrom, pick, same, type SaveState } from './saveController'
 
-const PREFIX = 'cx-write:backup:'
+const SCOPE_KEY = 'cx-write:scope'
 const WRITE_AFTER_MS = 1000
 
 /**
@@ -45,7 +46,51 @@ function parse(stored: string): Backup | null {
 /** A stored backup: of which post, and under which random string of the page that wrote it. */
 export type StoredBackup = { id: string; copy: string; data: Backup }
 
-const keyOf = ({ id, copy }: Omit<StoredBackup, 'data'>) => `${PREFIX}${id}:${copy}`
+/*
+ * Whose backups these are (design D9): null for the owner, whose keys are those from before there
+ * were other authors; undefined when this browser was never told, and then nothing is kept or read.
+ */
+let scope: string | null | undefined = null
+/** False when this load could not ask: what is stored may then be another account's. */
+let listable = true
+
+export function setBackupScope(next: string | null): void {
+  scope = next
+  listable = true
+}
+
+const prefixOf = (of: string | null) =>
+  of === null ? 'cx-write:backup:' : `cx-write:backup-${of}:`
+
+/** To be called with the answer about the account, before any backup is read or written. */
+export function applyScope(result: AdminResult<AdminMe>): void {
+  if (result.ok) {
+    setBackupScope(result.data.backupScope)
+    try {
+      localStorage.setItem(SCOPE_KEY, result.data.backupScope ?? '')
+    } catch {
+      // Then nothing can be kept either.
+    }
+    return
+  }
+  const { failure } = result
+  // An API from before there were other authors: whoever it lets write is the owner.
+  if (failure.kind === 'not_found' || (failure.kind === 'server' && failure.status === 404)) {
+    setBackupScope(null)
+    return
+  }
+  // What was last told says where to write, and nothing about who is looking now.
+  listable = false
+  let remembered: string | null = null
+  try {
+    remembered = localStorage.getItem(SCOPE_KEY)
+  } catch {
+    // As if nothing was remembered.
+  }
+  scope = remembered === null ? undefined : remembered || null
+}
+
+const keyOf = ({ id, copy }: Omit<StoredBackup, 'data'>) => `${prefixOf(scope!)}${id}:${copy}`
 
 // A browser may refuse any use of localStorage, reading included; the page then does without.
 
@@ -61,6 +106,7 @@ function read(key: string): Backup | null {
 /** False when the browser did not keep it. */
 export function writeBackup({ data, ...where }: StoredBackup): boolean {
   const { tags, language, baseVersion, changedAt } = data
+  if (scope === undefined) return false
   try {
     // What is missing stays missing: JSON leaves out what is undefined.
     const kept = { ...pick(data), tags, language, baseVersion, changedAt }
@@ -85,17 +131,19 @@ export function discardBackup({ data, ...where }: StoredBackup): void {
   }
 }
 
-/** Every backup in this browser, the last changed first. */
+/** Every backup of this account in this browser, the last changed first. */
 export function listBackups(): StoredBackup[] {
+  if (!listable || scope === undefined) return []
+  const prefix = prefixOf(scope)
   let keys: string[]
   try {
-    keys = Object.keys(localStorage).filter((key) => key.startsWith(PREFIX))
+    keys = Object.keys(localStorage).filter((key) => key.startsWith(prefix))
   } catch {
     return []
   }
   return keys
     .flatMap((key) => {
-      const [id, copy] = key.slice(PREFIX.length).split(':')
+      const [id, copy] = key.slice(prefix.length).split(':')
       const data = read(key)
       return id && copy && data ? [{ id, copy, data }] : []
     })

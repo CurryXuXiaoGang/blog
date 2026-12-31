@@ -438,3 +438,16 @@ describe('用过的标签只给作者', () => {
     await expect(api.tags()).resolves.toEqual(failed({ kind: 'server', status: 404 }))
   })
 })
+
+describe('本机备份按账号分开', () => {
+  it('me 读自己的账号', async () => {
+    const me = { isOwner: false, backupScope: '0123456789abcdef' }
+    answer([() => json(200, me)])
+
+    await expect(api.me()).resolves.toEqual({ ok: true, data: me })
+
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      `GET ${SITE}/api/v1/admin/me`,
+    ])
+  })
+})

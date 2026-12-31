@@ -22,7 +22,7 @@ import { formatDateTime } from '@/lib/dates'
 import type { Lang } from '@/lib/i18n/lang'
 import Actions from './Actions'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
-import { backupsOf, discardBackup, keepBackup, type StoredBackup } from './backup'
+import { applyScope, backupsOf, discardBackup, keepBackup, type StoredBackup } from './backup'
 import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
@@ -225,7 +225,6 @@ export default function Editor({ authUrl }: { authUrl: string }) {
 
     /** A new post can be written at once; whoever may not write learns so before starting. */
     async function start(newId: string) {
-      setAddress(newId, true)
       const editing = edit(newId, null)
       const result = await api.get(newId)
       if (!current || result.ok || !editing.untouched()) return
@@ -242,9 +241,19 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       await Promise.resolve()
       if (!current) return
       const { id, isNew, copy } = readAddress()
-      if (!id) return start(crypto.randomUUID())
-      const result = await api.get(id)
+      // Whose backups to keep and offer is asked before any is touched.
+      const me = api.me()
+      if (!id) {
+        const newId = crypto.randomUUID()
+        setAddress(newId, true)
+        const account = await me
+        if (!current) return
+        applyScope(account)
+        return start(newId)
+      }
+      const [account, result] = await Promise.all([me, api.get(id)])
       if (!current) return
+      applyScope(account)
       if (result.ok) {
         if (isNew) setAddress(id, false, copy)
         edit(id, result.data, unsaved(id, result.data))

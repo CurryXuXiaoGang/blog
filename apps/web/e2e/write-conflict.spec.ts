@@ -134,7 +134,7 @@ test.describe('两处修改的冲突处理', () => {
     expect(await saved(phone)).toBe('甲')
     expect(
       await phone.evaluate(() =>
-        Object.keys(localStorage).filter((k) => k.startsWith('cx-write:')),
+        Object.keys(localStorage).filter((k) => k.startsWith('cx-write:backup')),
       ),
     ).toEqual([])
     await computer.context().close()

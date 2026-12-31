@@ -27,7 +27,7 @@ const posts = async (page: Page) => {
 }
 
 const stored = (page: Page) =>
-  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('cx-write:')))
+  page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('cx-write:backup')))
 
 /** Discards after being asked first, about that title. */
 async function drop(page: Page, open: Locator, title: string) {
@@ -303,7 +303,7 @@ test.describe('两个标签页编辑同一篇', () => {
     await expect(button(editor, '丢弃')).toBeVisible()
     // Another tab writes on, after both were opened.
     await page.evaluate(() => {
-      const key = Object.keys(localStorage).find((each) => each.startsWith('cx-write:'))!
+      const key = Object.keys(localStorage).find((each) => each.startsWith('cx-write:backup'))!
       const data = JSON.parse(localStorage.getItem(key)!) as object
       localStorage.setItem(
         key,
