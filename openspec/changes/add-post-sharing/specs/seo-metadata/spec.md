@@ -35,8 +35,8 @@
 #### Scenario: 读取失败时不收录
 - **GIVEN** 读取文章数据失败
 - **WHEN** 请求 /、/tags、/archive 与一篇文章页
-- **THEN** 每个响应都声明 noindex，且没有 canonical
-- **AND** 文章页状态仍是 503
+- **THEN** 每个响应都没有 canonical
+- **AND** 文章页状态仍是 503 并声明 noindex，其他三页不声明 noindex
 
 ### Requirement: 元信息直接在页头
 对带非空且不超过 1024 个字符的任意 User-Agent，页面返回的 HTML MUST 在 head 里直接含标题、简介、canonical、分享字段与订阅发现链接，不执行脚本即可读到。

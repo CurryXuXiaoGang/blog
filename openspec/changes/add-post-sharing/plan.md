@@ -89,7 +89,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `unindexed(title?: string): Metadata`（`robots: { index: false }`，无 canonical）
   - 根布局 `generateMetadata()`：title `curryxu`、`metadataBase`、`alternates.types`
   - 文案键 `tagsDescription`、`archiveDescription`（值见 spec「固定文案随界面语言」）；首页用 `authorIntro`
-- RED: 测试名「规范地址与收录 / 各类页面的 canonical」等，按 spec 列出的地址与取值断言；另加：`page=1` 归到无参数（首页、标签、归档）；标签「C++ & 前端」的 canonical 为 `siteUrl() + '/tags?' + new URLSearchParams({name})`；`?page=abc` 与超页返回的 metadata 无 canonical；读取失败（首页、标签、归档、文章）为 `unindexed`。预期：字段为 undefined
+- RED: 测试名「规范地址与收录 / 各类页面的 canonical」等，按 spec 列出的地址与取值断言；另加：`page=1` 归到无参数（首页、标签、归档）；标签「C++ & 前端」的 canonical 为 `siteUrl() + '/tags?' + new URLSearchParams({name})`；`?page=abc` 与超页返回的 metadata 无 canonical；读取失败时首页、标签、归档不给 canonical 也不声明 noindex，文章页为 `unindexed`。预期：字段为 undefined
 - GREEN: 上述签名；`/search` 与写作页不改
 - Verify: `pnpm --dir apps/web exec vitest run src/app src/lib/page-metadata.test.ts` 通过
 - Commit: `feat(web): describe pages and name their canonical address`

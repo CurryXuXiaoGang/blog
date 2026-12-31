@@ -23,15 +23,15 @@
 
 「人确认」只用于 owner 明确说过的；「待 owner 确认」的是推荐值，G1 时拍板。
 
-- **D1 三样一起做（收录、分享卡片、订阅）** —— 分三个 change —— owner 待办 147 —— 人确认 —— prod §3。能力名用 seo-metadata、feeds —— 人确认。
+- **D1 三样一起做（收录、分享卡片、订阅）** —— 分三个 change —— owner 待办 147 —— 人确认 —— prod §3。能力名用基线预留的 seo-metadata、feeds —— Agent 自定（任务书给定）。
 - **D2 新增界面文字中英两套，文章不翻译** —— 只做中文 —— owner 要求 —— 人确认 —— prod §1。
-- **D3 导航不加入口，页脚放「订阅」；不做标签订阅源** —— 导航入口 —— owner 要求 —— 人确认。
-- **D4 不花钱、不加统计与第三方脚本** —— 第三方服务 —— owner 要求 —— 人确认 —— arch §7。
-- **D5 作者名按每篇给，现在恒为 curry** —— 源级固定作者 —— 将来可能推荐别人的文章 —— 人确认。订阅源因此只在条目上写 author，后端与网页各用一处「按文章取作者名」。
-- **D6 分享图用文章里的图** —— 按标题自动画图 —— owner「文章里有图就用第一张」—— 人确认。不自动画图的另一个理由：要在 0.25 vCPU、与后端共用 1 GB 的任务上跑，中文字体要打进镜像，而 Next 文档 image-response.md 写打包上限 500KB、只支持 ttf/otf/woff。渲染耗时与内存未实测。
+- **D3 导航不加入口** —— 导航入口 —— owner 要求 —— 人确认。页脚放「订阅」（docs/baseline/design.md §5）、不做标签订阅源 —— Agent 自定。
+- **D4 不多花钱** —— 第三方服务 —— owner 要求 —— 人确认。不加统计与第三方脚本 —— Agent 自定 —— arch §7。
+- **D5 作者名按每篇给，现在恒为 curry** —— 源级固定作者 —— owner 提过首页将来可能推荐别人的文章（未定） —— Agent 自定。订阅源因此只在条目上写 author，后端与网页各用一处「按文章取作者名」。
+- **D6 分享图用文章里的图，没有就用默认图（待 owner 确认，推荐）** —— 按标题自动画图 —— Agent 自定（「用第一张」由任务书给定）。不自动画图的理由：要在 0.25 vCPU、与后端共用 1 GB 的任务上跑，中文字体要打进镜像，而 Next 文档 image-response.md 写打包上限 500KB、只支持 ttf/otf/woff。渲染耗时与内存未实测。
 - **D7 `htmlLimitedBots: /.*/`** —— 维护机器人名单；保留默认 —— 飞书、微信不在默认名单里 —— Agent 自定。代价：响应要等 metadata 解析完（文章页本来就与页面共用一次读取）。不带 User-Agent 或长度超过 1024 的请求仍是流式（Next 16 `streaming-metadata.js`），规格只承诺非空且 ≤1024。
 - **D8 站点地址** —— web 读环境变量 `PUBLIC_SITE_URL`（与后端、e2e 脚本同名），默认 https://blog.curryxu.com，作 metadataBase；后端用 `settings.public_site_url` —— 写死；新增任务环境变量 —— 线上不用改 CloudFormation —— Agent 自定 —— arch §4。
-- **D9 canonical 与收录** —— 首页第 n 页自指（page=1 归到无参数，标签、归档同样）；文章页用接口的 `url`；`/tags?name=` 用接口给的规范拼写；搜索、写作、读取失败、404 不收录且无 canonical —— 分页全指第 1 页 —— Google 建议分页各自 canonical —— Agent 自定。首页 canonical 被 Next 写成不带末尾 `/`，与带 `/` 是同一地址。
+- **D9 canonical 与收录** —— 首页第 n 页自指（page=1 归到无参数，标签、归档同样）；文章页用接口的 `url`；`/tags?name=` 用接口给的规范拼写；搜索、写作、404 不收录且无 canonical；读取失败时都不给 canonical，只有文章页声明 noindex（taxonomy 要求 /tags、/archive 不带 noindex） —— 分页全指第 1 页 —— Google 建议分页各自 canonical —— Agent 自定。首页 canonical 被 Next 写成不带末尾 `/`，与带 `/` 是同一地址。
 - **D10 公共帮助函数生成每页 metadata** —— 每页手写 —— 浅合并会丢订阅发现链接和 og 公共字段；根布局也带发现链接，给没写 alternates 的页面（搜索、写作、404）—— Agent 自定。
 - **D11 简介文案（待 owner 确认）** —— 首页用现有 `authorIntro`（中「这是 curry 的个人博客，记录技术思考与学习笔记。」/ 英 “curry’s personal blog, with notes on technology and things I’m learning.”）—— 另写「curry 的博客。」/ "curry's blog."：现有文案信息更多且页面上本来就显示 —— 标签页「按标签浏览 curry 的博客文章。」/ "Browse curry's blog posts by tag."；归档页「按月份浏览 curry 的博客文章。」/ "Browse curry's blog posts by month." —— Agent 自定。
 - **D12 分享字段** —— og:title 不带站名后缀；og:url 等于 canonical；文章 og:locale 按文章语言，其他按界面语言；twitter:card 固定 summary_large_image —— Agent 自定。
@@ -83,7 +83,7 @@
 - [默认图、图片尺寸在 X 上的要求未核实：卡片官方页打不开] → 上线后人工看一眼。
 - [图片每日流量用完时抓取程序拿不到分享图] → 沿用现有上限，接受。
 - [全局限流可被一个来源占满，阅读器与 Google 暂时收到 429] → 阅读器会重试；不按 IP（D21）。
-- [临时读取失败时页面声明 noindex，恰逢抓取会暂时掉出索引] → 下次抓取恢复，接受。
+- [临时读取失败时文章页声明 noindex，恰逢抓取会暂时掉出索引] → 下次抓取恢复，接受。
 - [`htmlLimitedBots` 让 metadata 阻塞响应] → 首页、标签、归档的读取本来就被页面等待。
 - [下线后外部副本收不回] → D20。
 
@@ -108,4 +108,4 @@
 
 ## Open Questions
 
-无（D11、D18、D19 是带推荐值的待确认项，改了只动文案或一处链接目标；D18 改成全文则要回来改 specs 与任务）。
+无（D6、D11、D18、D19 是带推荐值的待确认项；D11 改了只动文案，其余改了要回来改 specs 与任务）。订阅源的 subtitle「curry 的博客」只有中文（阅读器不带界面语言），随 D11 一起请 owner 过目。
