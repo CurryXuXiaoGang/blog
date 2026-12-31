@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Pagination } from '@/features/post-listing'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import { listMyFavorites, unfavoritePost, type Favorite, type FavoritePage } from '@/lib/api-client'
@@ -35,6 +35,7 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
   const [removed, setRemoved] = useState<Favorite | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const buttons = useRef(new Map<string, HTMLButtonElement>())
+  const noticeId = useId()
   const again = () => setWanted((wanted) => ({ ...wanted, turn: wanted.turn + 1 }))
 
   const signedOut = (answer: ReaderResult<unknown>) =>
@@ -71,9 +72,16 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
     }
   }, [authUrl, page, turn])
 
+  const list = result?.ok ? result.data : null
+  // The limit counts every button together. Only while the notice is there to end the wait: its
+  // favorite may have gone from the list.
+  const mustWait =
+    problem?.failure.kind === 'rate_limited' &&
+    !!list?.items.some((item) => item.slug === problem.slug)
+
   async function remove(favorite: Favorite): Promise<void> {
     const { slug } = favorite
-    if (removing !== null) return
+    if (removing !== null || mustWait) return
     setRemoving(slug)
     setProblem(null)
     setRemoved(null)
@@ -109,7 +117,6 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
   if (result && !result.ok && ['not_found', 'login_required'].includes(result.failure.kind)) {
     return null
   }
-  const list = result?.ok ? result.data : null
   // The title is marked with its own language, so it is not simply filled in.
   const [lead, tail] = t('unfavorited').split('{title}')
   return (
@@ -171,12 +178,17 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
                 }}
                 className={styles.button}
                 aria-label={t('unfavoriteTitle', { title: item.title })}
-                aria-disabled={removing !== null}
+                aria-disabled={removing !== null || mustWait}
+                aria-describedby={mustWait ? noticeId : undefined}
                 onClick={() => void remove(item)}
               >
                 {t('unfavorite')}
               </button>
-              <div className={styles.notice} role="status">
+              <div
+                id={problem?.slug === item.slug ? noticeId : undefined}
+                className={styles.notice}
+                role="status"
+              >
                 {problem?.slug === item.slug && (
                   <Notice
                     failure={problem.failure}

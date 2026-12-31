@@ -206,6 +206,44 @@ describe('我的收藏列表', () => {
     expect(screen.queryByText('没有保存成功')).toBeNull()
   })
 
+  it('点赞收藏的频率限制 / 取消收藏被限：每个按钮都不可用并说明原因，到时间才恢复', async () => {
+    await open()
+    vi.mocked(unfavoritePost).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+    expect(remove(11)).not.toHaveAccessibleDescription()
+    vi.useFakeTimers()
+    await click(remove(11))
+    await act(() => vi.advanceTimersByTimeAsync(29_999))
+
+    // The limit counts them all together.
+    for (const n of [11, 10, 2]) {
+      expect(remove(n)).toHaveAttribute('aria-disabled', 'true')
+      expect(remove(n)).toHaveAccessibleDescription('操作太频繁，请在 30 秒后再试')
+      await click(remove(n))
+    }
+    expect(unfavoritePost).toHaveBeenCalledTimes(1)
+    expect(titles()).toHaveLength(10)
+
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(screen.queryByText(/操作太频繁/)).toBeNull()
+    expect(remove(10)).toHaveAttribute('aria-disabled', 'false')
+    await click(remove(10))
+    expect(unfavoritePost).toHaveBeenCalledTimes(2)
+  })
+
+  it('点赞收藏的频率限制 / 被限的那篇随列表更新不见了：其余按钮不会一直不可用', async () => {
+    await open()
+    let give!: (answer: never) => void
+    vi.mocked(listMyFavorites).mockReturnValue(new Promise((resolve) => (give = resolve)) as never)
+    await click(remove(11))
+    vi.mocked(unfavoritePost).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+    await click(remove(10))
+    expect(remove(9)).toHaveAttribute('aria-disabled', 'true')
+
+    // Removed in another window meanwhile.
+    await act(async () => give(listed(9, 1, 9)))
+    expect(remove(9)).toHaveAttribute('aria-disabled', 'false')
+  })
+
   it('取消收藏 / 文章刚下线（404）：重新读取，不再列出它', async () => {
     await open()
     vi.mocked(unfavoritePost).mockResolvedValue(refused(404))
