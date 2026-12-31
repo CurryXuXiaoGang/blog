@@ -129,6 +129,8 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
   const [listing, setListing] = useState<Listing | null>(null)
   const [backups, setBackups] = useState<StoredBackup[]>([])
   const [slow, setSlow] = useState(false)
+  /** Whether there is a profile to edit: not while author profiles are off. */
+  const [hasProfile, setHasProfile] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [headingRef, heading] = useHeading()
   const t = useWriteText()
@@ -142,6 +144,12 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
       if (!current) return
       clearTimeout(timer)
       setListing(read)
+      // Only once the list was let through: whoever it refused would be refused again.
+      if (read.result.ok) {
+        void api.profile().then((profile) => {
+          if (current) setHasProfile(profile.ok)
+        })
+      }
       // Backups need the account as well; the list does not wait for it.
       const account = await me
       if (!current) return
@@ -157,6 +165,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
 
   const reload = useCallback(() => {
     setListing(null)
+    setHasProfile(false)
     setBackups([])
     setSlow(false)
     setAttempt((n) => n + 1)
@@ -195,6 +204,11 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
         </h1>
         {result && !(failure && isIdentityFailure(failure)) && (
           <div className={styles.choices}>
+            {hasProfile && (
+              <a className={styles.button} href="/write/profile">
+                {t('myPage')}
+              </a>
+            )}
             <a className={styles.button} href="/write/images">
               {t('images')}
             </a>

@@ -32,6 +32,7 @@ import {
   keepBackup,
   type StoredBackup,
 } from './backup'
+import BylineNote from './BylineNote'
 import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
@@ -666,6 +667,7 @@ function EditForm(props: FormProps) {
                   />
                 }
               />
+              <BylineNote api={api} />
             </div>
             <Actions
               controller={controller}

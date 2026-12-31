@@ -5,6 +5,7 @@
  */
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Page } from '@playwright/test'
+import { signIn } from './auth'
 import { clearAuthors, clearPosts, compose, seedAuthor, seedPosts, type SeedPost } from './seed'
 import { expectTapTarget } from './tap'
 
@@ -184,6 +185,54 @@ test.describe('首页最新文章列表 / 触屏', () => {
 
     await page.goto('/posts/lin-2/')
     await expectTapTarget(page, articleByline(page))
+  })
+})
+
+test.describe('维护自己的资料', () => {
+  test('改笔名与简介后公开页面跟着变', async ({ context, page }) => {
+    seedPosts([post('owner', '站长的一篇', 1)])
+    await signIn(context, 'author')
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/write')
+    await page.getByRole('link', { name: '我的主页' }).click()
+    await expect(page).toHaveURL('/write/profile')
+
+    const name = page.getByRole('textbox', { name: '笔名' })
+    const bio = page.getByRole('textbox', { name: '简介' })
+    const save = page.getByRole('button', { name: '保存' })
+    await expect(name).toHaveValue('curry')
+    try {
+      await name.fill('已注销的作者')
+      await save.click()
+      await expect(page.locator('main').getByRole('alert')).toContainText('这个笔名是保留名')
+      await expect(name).toHaveValue('已注销的作者')
+
+      await name.fill('curry 改名')
+      await bio.fill(BIO)
+      await save.click()
+      await expect(page.locator('main form').getByRole('status')).toHaveText('已保存')
+      expect(await hasNoHorizontalScroll(page)).toBe(true)
+      expect(await seriousViolations(page)).toEqual([])
+
+      await page.goto('/authors/curry/')
+      await expect(heading(page)).toHaveText('curry 改名')
+      await expect(page.getByText(BIO)).toBeVisible()
+    } finally {
+      // The other specs expect the profile the migration made.
+      await page.goto('/write/profile')
+      await name.fill('curry')
+      await bio.fill('')
+      await save.click()
+      await expect(page.locator('main form').getByRole('status')).toHaveText('已保存')
+    }
+  })
+
+  test('编辑页写明署名与草稿谁能看到', async ({ context, page }) => {
+    await signIn(context, 'author')
+    await page.goto('/write/edit')
+
+    await expect(page.getByText('发布后署名「curry」')).toBeVisible()
+    await expect(page.getByText('网站上别人看不到你的草稿')).toBeVisible()
   })
 })
 
