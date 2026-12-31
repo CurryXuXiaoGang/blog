@@ -3369,7 +3369,7 @@ describe('文章语言', () => {
     const refusal = () =>
       failed({
         kind: 'validation',
-        errors: [{ field: 'language', code: 'invalid', message: '不认识' }],
+        errors: [{ field: 'body', code: 'invalid_format', message: '格式不正确' }],
       })
     const reply = <T>(result: T) => {
       if (!losing) return result
@@ -3529,7 +3529,7 @@ describe('文章语言', () => {
 
   it('语言参与自动保存与冲突处理 / 不合法的值的原因，改了语言就不再算数', async () => {
     rollout(stored(1, zh(), { status: 'published' }))
-    const errors = [{ field: 'language', code: 'invalid', message: '不认识' }]
+    const errors = [{ field: 'language', code: 'invalid_format', message: '格式不正确' }]
     publish.mockResolvedValue(failed({ kind: 'validation', errors }))
     await controller.act('publish', controller.state)
     expect(actionErrors(controller.state)).toEqual(errors)

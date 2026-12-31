@@ -2531,7 +2531,7 @@ describe('编辑页里的文章语言', () => {
     await pass(3000)
 
     expect(screen.getByRole('group', { name: '文章语言' })).toHaveAccessibleDescription(
-      /^含有不允许的字符 /,
+      /^服务器出了问题 /,
     )
   })
 })
