@@ -11,12 +11,16 @@
 
 | 命令（均经 `lockf … /tmp/curryxu-full-check.lock`） | 提交 | 结果 |
 |---|---|---|
-| `make check` | `7e22b7a8` | 退出 0：api pytest 1750 passed；web vitest 78 文件 2615 passed；接口契约、lint、类型检查、build、deploy-check 通过 |
-| `make e2e` | `9761f01` | 退出 0：611 passed、10 skipped。其后只改了 api 的两个 pytest 文件 |
-| `openspec validate add-post-reactions --strict` | `7e22b7a8` | valid |
-| 文章页脚本体积（post-quality 端到端） | `b2a16e9` | 151883 / 153600 B（gzip） |
+| `make check` | `5d2b7975` | 退出 0：api pytest 1751 passed；web vitest 78 文件 2621 passed；接口契约、lint、类型检查、build、deploy-check 通过 |
+| `make e2e` | `5d2b7975` | 退出 0：611 passed、10 skipped |
+| `openspec validate add-post-reactions --strict` | 本提交 | valid |
+| 文章页脚本体积（post-quality 端到端） | `5385aef` | 151882 / 153600 B（gzip） |
 
 上面两次整套检查由本会话运行。各任务的 RED → GREEN 记录由实现子代理运行并报告，本会话未逐一复现。
+
+### 归档状态
+
+**未归档。** 协调方要求（任务书补充五、六）：PR #26（add-post-ownership）合并并并入本分支后，按合并后的主规格重写「博客数据库不保存账号数据」「登录凭据与账号编号不外泄」两条增量、保留受邀作者例外与场景，再 validate、归档。同时要做：本分支迁移 `0012`/`0013` 与 #26 的 `0012` 撞号，需改为 `0013`/`0014`；解 7 个冲突文件（`core/admin.py`、`models.py`、`test_credential_privacy.py`、`test_migrations.py`、api-client 的 `index.ts` 与 `sdk.gen.ts`、`docs/baseline/arch.md`），之后重跑整套检查。
 
 ### 实施中的问题
 
@@ -55,4 +59,44 @@ pytest 文件在 `apps/api/tests/integration/`；Vitest 在 `features/post-react
 
 - 没有人工验收；界面只过了自动化的 axe、320px、键盘与 44px 检查。
 - 线上注销链路（登录服务发通知到博客删除）没有端到端验证。
-- 生产 RDS 备份保留是否正好 7 天没有核对（删除确认文案写的是 7 天）。
+- 页面放大到 200% 字号的表现。
+
+## OpenSpec Verify
+
+时间 2027-01-01（+08:00），提交 `90eb006c`，**新上下文**（独立子代理）。它运行了 `openspec validate --strict`（valid）、定向 pytest 145 passed、Vitest 169 passed。
+
+结论：CRITICAL 0。
+
+| 条目 | 内容 | 处理 |
+|---|---|---|
+| WARNING 1 | 被限流时没有日志；「读者操作的日志」场景没有用真实接口覆盖 | 已修（`5385aeff`）：新增用例跑到 429；proposal 改为限流只返回 429、不记业务日志 |
+| WARNING 2 | 归档会把尚未实现的评论、举报要求写进主规格 | 接受（D27）：主规格暂时超前，由 `add-post-comments` 实现并举证；PR 说明写明 |
+| WARNING 3 | 429 期间点赞、收藏按钮没有置为不可用（design §6） | 已修（`5385aeff`，/me 的取消收藏按钮 `5d2b7975`） |
+| WARNING 4 | 备份保留 7 天未核对 | 已核对（只读查询 RDS，ap-southeast-1）：`mysecretary-db` 保留期 7 天，没有手动快照 |
+| SUGGESTION 1 | /me 数据说明没提账号编号，且没有数据时也说「已保存」 | 已修（`5385aeff`） |
+| SUGGESTION 2 | `admin-api.spec.ts` 仍用旧的需求名 | 已修（`5385aeff`） |
+| SUGGESTION 3 | 主规格 integration-curryxu 的 Purpose 写「不保存任何账号信息」，归档后与实现矛盾 | 未改：主规格不手改；记为后续事项 |
+| SUGGESTION 4 | 清除注销标记不带 `user_id`，没列进 arch §3 偏离 | 已修（`5385aeff`） |
+
+修复后的限定复审（`90eb006c..5d2b7975`，静态阅读，未跑测试）：W1、W3、S1、S2、S4 均已解决，没有新的 Critical / Important。
+
+## Baseline Compliance
+
+核对提交 `90eb006c`，修复项按 `5d2b7975` 更新。
+
+| 基线条款 | 结论 |
+|---|---|
+| arch §1 技术栈、§2 绿灯 | 符合（整套结果见 Implementation Evidence） |
+| arch §3 分层、个人数据、前端边界、接口约定、数据库 | 符合；偏离项见 design.md（已记录） |
+| arch §4 编码、§7 账号、§8 发布 | 符合 |
+| arch §5 测试 | 符合（原部分项 W1、W2、S2 处理见上） |
+| arch §6 首屏与备份 | 符合：首屏 151882 / 153600 B；RDS 备份保留 7 天 |
+| design.md §2–§4、§8、§9 | 符合 |
+| design.md §5 组件 | 基本符合：提示是纯文字，没有图标和浅色底（未改） |
+| design.md §6 状态 | 符合（超限时按钮不可用已修） |
+| design.md §7 可访问性 | 自动化检查符合；没有人工走查 |
+| design.md §10 200% 字号 | 未验证 |
+
+## Human Acceptance
+
+未进行。
