@@ -502,6 +502,7 @@ test('账号语言的应用 / 写作页与首页都是账号语言', async ({ pa
   await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText([
     'Terms of Service',
     'Privacy Policy',
+    'Subscribe',
   ])
   expect(await record(context)).toBe('en.account')
 

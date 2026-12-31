@@ -48,6 +48,8 @@ describe('博客后端经站点域名访问', () => {
     { source: '/api/v1/:path*', destination: `${origin}/api/v1/:path*` },
     { source: '/api/readyz', destination: `${origin}/readyz` },
     { source: '/media/:name', destination: `${origin}/api/v1/media/:name` },
+    { source: '/sitemap.xml', destination: `${origin}/api/v1/sitemap.xml` },
+    { source: '/feed.xml', destination: `${origin}/api/v1/feed.xml` },
   ]
 
   it('博客后端经站点域名访问__缺省转给任务内的后端', async () => {
@@ -89,5 +91,25 @@ describe('站点日志不记请求地址的查询串', () => {
   it('站点日志不记请求地址的查询串__关掉图片优化端点', async () => {
     const { default: nextConfig } = await import('../next.config')
     expect(nextConfig.images?.unoptimized).toBe(true)
+  })
+})
+
+describe('元信息直接在页头', () => {
+  it('元信息直接在页头__名单之外的抓取程序也不走流式', async () => {
+    const { default: nextConfig } = await import('../next.config')
+    expect(nextConfig.htmlLimitedBots).toBeInstanceOf(RegExp)
+    expect('UnknownBot/1.0').toMatch(nextConfig.htmlLimitedBots!)
+  })
+
+  const IPHONE =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+
+  it.each([
+    ['微信', `${IPHONE} MicroMessenger/8.0.44(0x18002c2f) NetType/WIFI Language/zh_CN`],
+    ['飞书 Lark', `${IPHONE} Lark/7.9.8 LarkLocale/en_US`],
+    ['飞书 Feishu', `${IPHONE} Feishu/7.9.8 LarkLocale/zh_CN`],
+  ])('元信息直接在页头__%s 的 User-Agent 不走流式', async (_, userAgent) => {
+    const { default: nextConfig } = await import('../next.config')
+    expect(userAgent).toMatch(nextConfig.htmlLimitedBots!)
   })
 })

@@ -23,7 +23,11 @@ const nextConfig: NextConfig = {
   // violate the strict NextConfig type.
   ...(process.env['NEXT_OUTPUT'] === 'standalone' ? { output: 'standalone' } : {}),
 
-  // 接口与图片请求转给任务内的后端；只列这三条，后端的其他地址不经站点暴露。
+  // Metadata goes into <head> for every client, not only the bots Next knows by name: the link
+  // previews of Feishu and WeChat are not among them (design D7).
+  htmlLimitedBots: /.*/,
+
+  // 接口、图片、站点地图与订阅源请求转给任务内的后端；只列这几条，后端的其他地址不经站点暴露。
   // next build / next dev 启动时读取 API_INTERNAL_URL。
   async rewrites() {
     const api = process.env['API_INTERNAL_URL'] ?? 'http://127.0.0.1:8000'
@@ -32,6 +36,8 @@ const nextConfig: NextConfig = {
       { source: '/api/readyz', destination: `${api}/readyz` },
       // the address posts keep in their text (design D2)
       { source: '/media/:name', destination: `${api}/api/v1/media/:name` },
+      { source: '/sitemap.xml', destination: `${api}/api/v1/sitemap.xml` },
+      { source: '/feed.xml', destination: `${api}/api/v1/feed.xml` },
     ]
   },
 
