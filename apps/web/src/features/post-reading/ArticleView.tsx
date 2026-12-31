@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { formatDate } from '@/lib/dates'
+import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import { LabelledNav } from '@/lib/i18n/LabelledNav'
 import { T } from '@/lib/i18n/T'
 import styles from './post.module.css'
@@ -7,6 +8,8 @@ import type { TocItem } from './renderMarkdown'
 import Toc from './Toc'
 
 type Props = {
+  /** The language of what the author wrote; the tags and the interface keep their own. */
+  language?: Lang
   title: string
   publishedAt: string | null
   updatedAt: string | null
@@ -24,7 +27,7 @@ type Props = {
 /** How an article looks, on its own page and in the preview; whatever is null is not shown. */
 export default function ArticleView(props: Props) {
   const { title, publishedAt, updatedAt, readingMinutes, content, toc, children } = props
-  const { tags, linkTags } = props
+  const { tags, linkTags, language = 'zh' } = props
   const published = publishedAt && formatDate(publishedAt)
   const updated = updatedAt && formatDate(updatedAt)
   const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
@@ -33,7 +36,7 @@ export default function ArticleView(props: Props) {
     <article className={styles.article}>
       <header className={styles.header}>
         {/* The author's words, never translated. */}
-        <h1 className={styles.title} lang="zh-CN">
+        <h1 className={styles.title} lang={htmlLang(language)}>
           {title}
         </h1>
         {(publishedAt || minutes) && (
@@ -77,17 +80,17 @@ export default function ArticleView(props: Props) {
             <summary className={styles.tocTitle}>
               <T k="contents" />
             </summary>
-            <Toc items={toc} />
+            <Toc items={toc} language={language} />
           </details>
           <LabelledNav k="contents" className={`${styles.card} ${styles.tocAside}`}>
             <p className={styles.tocTitle}>
               <T k="contents" />
             </p>
-            <Toc items={toc} />
+            <Toc items={toc} language={language} />
           </LabelledNav>
         </>
       )}
-      <div className={styles.body} data-post-body lang="zh-CN">
+      <div className={styles.body} data-post-body lang={htmlLang(language)}>
         {content}
       </div>
       {children}

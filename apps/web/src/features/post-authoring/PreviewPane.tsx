@@ -49,6 +49,7 @@ export default function PreviewPane({ state, authUrl, onBack }: Props) {
       {view.kind === 'ready' ? (
         <view.Component
           fields={fields}
+          language={post?.language}
           publishedAt={post?.publishedAt ?? null}
           readingMinutes={saved?.readingMinutes ?? null}
           unsaved={!saved}

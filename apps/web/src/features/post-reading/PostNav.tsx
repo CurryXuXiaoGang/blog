@@ -1,4 +1,5 @@
 import type { PostLink } from '@/lib/api-client'
+import { htmlLang } from '@/lib/i18n/lang'
 import { LabelledNav } from '@/lib/i18n/LabelledNav'
 import type { MessageKey } from '@/lib/i18n/messages'
 import { T } from '@/lib/i18n/T'
@@ -16,7 +17,7 @@ function Neighbour({ label, post, none }: NeighbourProps) {
       </span>
       {/* A plain anchor: every visit asks the server, so unpublishing shows at once. */}
       {post ? (
-        <a href={`/posts/${post.slug}/`} lang="zh-CN">
+        <a href={`/posts/${post.slug}/`} lang={htmlLang(post.language)}>
           {post.title}
         </a>
       ) : (

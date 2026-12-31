@@ -44,6 +44,14 @@ describe('预览', () => {
     expect(screen.queryByText('尚未保存')).toBeNull()
   })
 
+  it('内容保持原文并标明语言 / 预览的标题与正文按传入的文章语言', async () => {
+    const { container } = await show({ ...withBody('| a |\n| - |\n| 1 |'), language: 'en' })
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('lang', 'en')
+    expect(postBody(container)).toHaveAttribute('lang', 'en')
+    expect(container.querySelector('table')).toHaveAttribute('lang', 'en')
+  })
+
   it('预览 / 已发布的文章：有发布日期，没有更新日期与上一篇下一篇', async () => {
     const { container } = await show({ publishedAt: '2026-12-20T04:00:00Z' })
 

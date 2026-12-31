@@ -28,6 +28,13 @@ describe('相关文章', () => {
     expect(items[0]).toHaveTextContent('2026-12-11')
   })
 
+  it('搜索界面的语言与可访问性 / 中英结果混排：相关文章各按自己的语言标注', () => {
+    render(<RelatedPosts posts={[{ ...posts[0]!, language: 'en' }, posts[1]!]} />)
+
+    expect(screen.getByRole('link', { name: '示例 a' })).toHaveAttribute('lang', 'en')
+    expect(screen.getByRole('link', { name: '示例 b' })).toHaveAttribute('lang', 'zh-CN')
+  })
+
   it('相关文章 / 没有共同内容：什么都不显示', () => {
     const { container } = render(<RelatedPosts posts={[]} />)
 

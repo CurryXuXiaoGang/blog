@@ -277,4 +277,17 @@ describe('搜索界面的语言与可访问性', () => {
     await open('示例', 'en')
     expect(screen.getByText('Showing the first 20 of 25')).toBeInTheDocument()
   })
+
+  it('搜索界面的语言与可访问性 / 中英结果混排：标题与片段各按那篇的语言', async () => {
+    givenFound([{ ...hit('a'), language: 'en', snippet: plain('English snippet') }, hit('b')])
+    await open('示例')
+
+    expect(screen.getByRole('heading', { level: 2, name: '示例 a' })).toHaveAttribute('lang', 'en')
+    expect(screen.getByText('English snippet')).toHaveAttribute('lang', 'en')
+    expect(screen.getByRole('heading', { level: 2, name: '示例 b' })).toHaveAttribute(
+      'lang',
+      'zh-CN',
+    )
+    expect(screen.getByText('片段')).toHaveAttribute('lang', 'zh-CN')
+  })
 })
