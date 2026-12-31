@@ -25,7 +25,7 @@ function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
     publishedAt: '2026-12-26T17:00:00Z',
     updatedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 6,
-    author: null,
+    author: null as { name: string; handle: string } | null,
     language,
   }
 }
@@ -106,6 +106,32 @@ describe('首页最新文章列表', () => {
     expect(items[0]).toHaveTextContent('2026-12-27')
     expect(items[0]).toHaveTextContent('约 6 分钟读完')
     expect(items[1]).toHaveTextContent('较早的一篇')
+  })
+
+  it('首页最新文章列表 / 署名链接：笔名链到作者主页，不翻译、不设语言', async () => {
+    givenPosts([{ ...post('a', '甲', 'en'), author: { name: '林一', handle: 'linyi' } }])
+    await renderEnglish()
+
+    const item = screen.getByRole('listitem')
+    expect(within(item).getAllByRole('link')).toHaveLength(2)
+    const byline = within(item).getByRole('link', { name: '林一' })
+    expect(byline).toHaveAttribute('href', '/authors/linyi/')
+    expect(byline).not.toHaveAttribute('lang')
+    expect(byline.parentElement).toHaveTextContent('林一 · 2026-12-27 · 6 min read')
+  })
+
+  it.each([
+    ['开关关闭或账号没有资料', null],
+    ['旧接口的回应没有 author', undefined],
+  ])('首页最新文章列表 / 没有资料的归属：%s时元信息行与原来一样', async (_, author) => {
+    givenPosts([{ ...post('a', '甲'), author: author as null }])
+    await renderHome()
+
+    const item = screen.getByRole('listitem')
+    expect(within(item).getAllByRole('link')).toHaveLength(1)
+    expect(within(item).getByText('2026-12-27').parentElement!.textContent).toBe(
+      '2026-12-27 · 约 6 分钟读完',
+    )
   })
 })
 

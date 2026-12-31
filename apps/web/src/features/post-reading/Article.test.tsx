@@ -1,9 +1,10 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
-import type { PostDetail } from '@/lib/api-client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getAuthor, type PostDetail } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { Article, ArticleView, renderMarkdown } from './index'
 
+vi.mock('@/lib/api-client', () => ({ getAuthor: vi.fn() }))
 vi.mock('next/navigation', () => ({ usePathname: vi.fn(() => '/posts/b/') }))
 
 function post(overrides: Partial<PostDetail> = {}): PostDetail {
@@ -317,5 +318,117 @@ describe('按文章语言标注的文章页', () => {
 
     expect(langOf(container.querySelector('[data-post-body]')!)).toBe('zh-CN')
     expect(langOf(container.querySelector('pre code')!)).toBe('zh-CN')
+  })
+})
+
+describe('文章页署名', () => {
+  const author = { name: '林一', handle: 'linyi' }
+
+  function givenProfile(bio: string) {
+    vi.mocked(getAuthor).mockResolvedValue({ data: { ...author, bio, postCount: 1 } } as never)
+  }
+
+  const about = () => screen.getByRole('region', { name: '关于作者' })
+
+  beforeEach(() => vi.mocked(getAuthor).mockReset())
+  afterEach(() => vi.restoreAllMocks())
+
+  it('文章页署名 / 署名与关于作者：标题下与正文后各有链接，简介在相关文章之前', async () => {
+    givenProfile('写一点方法和工具')
+    const { container } = render(
+      await Article({ post: post({ author }), related: <p>相关在这里</p> }),
+    )
+
+    const header = container.querySelector('header')!
+    expect(header.querySelector('p')!.textContent).toBe('林一 · 发布 2026-12-20 · 约 3 分钟读完')
+    const byline = within(header).getByRole('link', { name: '林一' })
+    expect(byline.getAttribute('href')).toBe('/authors/linyi/')
+    expect(byline.hasAttribute('lang')).toBe(false)
+    expect(within(about()).getByRole('link', { name: '林一' }).getAttribute('href')).toBe(
+      '/authors/linyi/',
+    )
+    expect(about().textContent).toBe('关于作者林一写一点方法和工具')
+
+    const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
+    expect(screen.getByText('正文').compareDocumentPosition(about()) & FOLLOWING).toBeTruthy()
+    expect(about().compareDocumentPosition(screen.getByText('相关在这里')) & FOLLOWING).toBeTruthy()
+
+    expect(getAuthor).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ path: { handle: 'linyi' }, cache: 'no-store' }),
+    )
+  })
+
+  it('文章页署名 / 简介为空或没有资料：简介为空时「关于作者」只有笔名', async () => {
+    givenProfile('')
+    await renderArticle({ author })
+
+    expect(about().textContent).toBe('关于作者林一')
+    expect(about().querySelectorAll('p')).toHaveLength(1)
+  })
+
+  it.each([
+    ['开关关闭或账号没有资料', null],
+    ['旧接口的回应没有 author', undefined],
+  ])('文章页署名 / 简介为空或没有资料：%s时与原来一样', async (_, none) => {
+    const { container } = await renderArticle({ author: none as null })
+
+    expect(container.querySelector('header p')!.textContent).toBe('发布 2026-12-20 · 约 3 分钟读完')
+    expect(screen.queryByRole('region', { name: '关于作者' })).toBeNull()
+    expect(container.querySelector('a[href^="/authors/"]')).toBeNull()
+    expect(getAuthor).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ error: { detail: 'body-secret' }, response: new Response(null, { status: 500 }) }, 500],
+    [{ error: new DOMException('message-secret', 'TimeoutError') }, 'DOMException'],
+  ])('文章页署名 / 简介读不出来：只有笔名链接，记一条 warn %#', async (answer, reason) => {
+    vi.mocked(getAuthor).mockResolvedValue(answer as never)
+    const logged: string[] = []
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      logged.push(String(chunk))
+      return true
+    })
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    await renderArticle({ author })
+
+    expect(about().textContent).toBe('关于作者林一')
+    // Extra to the article, so it waits no longer than for the related posts.
+    const second = timeout.mock.calls.findIndex(([ms]) => ms === 1000)
+    expect(vi.mocked(getAuthor).mock.calls[0]![0].signal).toBe(timeout.mock.results[second]!.value)
+    expect(logged).toHaveLength(1)
+    const { time, ...line } = JSON.parse(logged[0]!) as Record<string, unknown>
+    expect(time).toEqual(expect.any(String))
+    expect(line).toEqual({
+      level: 'warn',
+      event: 'read-failed',
+      page: 'author',
+      reason,
+      slug: 'b',
+    })
+  })
+
+  it('文章页署名 / 英文界面：标题是「About the author」，笔名与简介保持原文', async () => {
+    givenProfile('写一点方法和工具')
+    await renderEnglish({ author })
+
+    const block = screen.getByRole('region', { name: 'About the author' })
+    expect(block.textContent).toBe('About the author林一写一点方法和工具')
+  })
+
+  it('文章页署名 / 预览：没有署名与作者链接', async () => {
+    const { content, toc } = await renderMarkdown('正文')
+    const { container } = render(
+      <ArticleView
+        title="乙"
+        publishedAt="2026-12-20T04:00:00Z"
+        updatedAt={null}
+        readingMinutes={3}
+        tags={[]}
+        {...{ content, toc }}
+      />,
+    )
+
+    expect(container.querySelector('a')).toBeNull()
+    expect(screen.queryByText('关于作者')).toBeNull()
   })
 })

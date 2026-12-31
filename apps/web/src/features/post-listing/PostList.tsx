@@ -26,6 +26,15 @@ export default function PostList({ posts, heading: Heading = 'h3' }: Props) {
             {post.summary}
           </p>
           <p className={styles.meta}>
+            {post.author && (
+              <>
+                {/* The pen name as written: never translated, and in no known language. */}
+                <a className="tap-target" href={`/authors/${post.author.handle}/`}>
+                  {post.author.name}
+                </a>
+                {' · '}
+              </>
+            )}
             <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
             {' · '}
             <T k="readingMinutes" v={{ n: post.readingMinutes }} />
