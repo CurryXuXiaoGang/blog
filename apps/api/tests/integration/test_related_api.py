@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content import repositories
 from app.content.models import Post, PostStatus, PostWorkingCopy
 from tests.integration.posts_factory import make_post
 
@@ -215,8 +216,10 @@ async def test_相关文章__只改标签后下一次就按新标签排(
     posts = await _alike(db_session, me=["示例"])
     assert await _related(client, "me") == ["newer", "older"]
 
-    # an update that changes only the tags leaves updated_at alone
-    posts["older"].tags, posts["older"].tag_keys = ["示例"], ["示例"]
+    # as publishing does when only the tags changed: updated_at is left alone
+    await repositories.update_post(
+        db_session, posts["older"].id, touch_updated_at=False, tags=["示例"], tag_keys=["示例"]
+    )
     await db_session.commit()
 
     assert await _related(client, "me") == ["older", "newer"]
