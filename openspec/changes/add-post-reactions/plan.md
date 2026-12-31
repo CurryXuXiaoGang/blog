@@ -22,6 +22,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - docs/baseline/design.md §2.1：「组件里**禁止写死**色值、字号、间距、圆角，只能引用令牌。」
 - docs/baseline/design.md §7、§8：WCAG 2.2 AA；移动端点击范围 44×44；320px 无横向滚动条。§9：中英两套，不用感叹号和表情符号。
 - sdd-standard §4：每个 Task 先写失败测试并确认按预期失败。
+- 点赞收藏开关 `REACTIONS_ENABLED` 默认 `false`（design D31）：Task 7 先写 `test_默认关闭__404且不写库`，Task 8 写默认关闭时不显示控件；其余测试与 e2e 显式打开；`deploy/` 模板不设它。
 - 迁移文件名日期与序号取实施当天和当时的单一迁移头（下文写作 `..._post_view_counts` 等后缀，序号不预定）。
 
 所有后端命令在 `apps/api` 下执行。提交用 Conventional Commits。
@@ -77,15 +78,15 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - GREEN: `erase_reader` 单事务；本批只处理点赞与收藏（评论、举报由 Task 12 加）
 - Verify: `uv run pytest tests/integration/test_reader_data.py` 与 `make e2e E2E_ARGS="e2e/reader-data.spec.ts"` passed
 
-### Task 10: 注销通知与基线
+### Task 10: 注销清理登记与基线
 - OpenSpec tasks: 5.2, 5.3
 - Proves: reader-data / 账号注销后清除数据
-- Files: Create `interactions/account_events_router.py`、`cleanup.py`、`tests/integration/test_account_events.py`；Modify `core/auth.py`、`main.py`（每天清理任务）、`docs/baseline/arch.md` §7、`docs/baseline/prod.md` §3、生成物
-- Interfaces: `POST /api/v1/internal/account-events`（`Authorization: Bearer`）`-> 204`；`TokenVerifier.verify_event(token: str) -> str`（返回 `sub`；RS256、`iss`=登录服务、`aud="blog-events"`、`type="account.deleted"`、要求 `exp`）；`async def purge_deleted_accounts(session, now) -> int`（删 1 天前的行）；接口把账号编号交给已登记的清理处理列表（本任务登记读者数据；多作者的作者内容以后登记进同一列表），同一事务全部成功才 204。若该接口已由多作者第 5 批建好，只登记处理，不另建
-- RED: `test_收到通知__数据全部消失含封禁`、`test_重复通知__204`、`test_伪造或过期__401`（HS256、别的私钥、受众 curryxu、类型不对、过期 31 秒）、`test_旧凭据再写入__401`、`test_访问令牌不能当事件令牌`
-- 清理任务: `cleanup.py` 提供 `async def run_cleanup(sessions) -> None`（循环：清一次、`asyncio.sleep(86400)`，异常记日志后继续），在 `main.py` lifespan 里与 `run_inbox` 一样 `create_task`、退出时取消；不依赖图片存储是否配置
-- GREEN: 调 `erase_reader(keep_block=False)` 并插 `deleted_accounts`
-- Verify: `uv run pytest tests/integration/test_account_events.py` passed；批末 `make check && make e2e`
+- 前置: `add-account-events` 已合并（接收接口、事件令牌校验由它提供，本任务不建、不改；登记方式按它合并后的代码）
+- Files: Create `interactions/cleanup.py`、`tests/integration/test_reader_erasure.py`、迁移 `*_deleted_accounts.py`；Modify `interactions/reader_repository.py`、`app/core/reader.py`、`main.py`（每天清理任务）、`add-account-events` 的清理登记处、`docs/baseline/arch.md` §7、`docs/baseline/prod.md` §3
+- Interfaces: 表 `deleted_accounts(user_id pk)`；登记一个处理函数，同一事务里 `erase_reader(keep_block=False)` 并插 `deleted_accounts`；`async def purge_deleted_accounts(session, now) -> int`（删 1 天前的行）
+- RED: `test_收到通知__数据全部消失含封禁`、`test_重复通知__204`、`test_旧凭据再写入__401`、清理只删 1 天前的行
+- 清理任务: `cleanup.py` 提供 `async def run_cleanup(sessions) -> None`（清一次、`asyncio.sleep(86400)`，异常记日志后继续），在 `main.py` lifespan 里 `create_task`、退出时取消
+- Verify: `uv run pytest tests/integration/test_reader_erasure.py` passed；批末 `make check && make e2e`
 
 ## Coverage: tasks.md → Plan Task
 
@@ -93,6 +94,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 |---|---|
 | 3.1 | 5 |
 | 3.2 | 6 |
+| 4.0 | 7 |
 | 4.1 | 7 |
 | 4.2 | 8 |
 | 5.1 | 9 |

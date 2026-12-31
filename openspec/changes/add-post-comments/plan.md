@@ -22,6 +22,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - docs/baseline/design.md §2.1：「组件里**禁止写死**色值、字号、间距、圆角，只能引用令牌。」
 - docs/baseline/design.md §7、§8：WCAG 2.2 AA；移动端点击范围 44×44；320px 无横向滚动条。§9：中英两套，不用感叹号和表情符号。
 - sdd-standard §4：每个 Task 先写失败测试并确认按预期失败。
+- 评论开关 `COMMENTS_ENABLED` 默认 `false`（design D33）：Task 11、13、14 各先写默认关闭的用例；其余测试与 e2e 显式打开；`deploy/` 模板不设它。
 - 迁移文件名日期与序号取实施当天和当时的单一迁移头（下文写作 `..._post_view_counts` 等后缀，序号不预定）。
 
 所有后端命令在 `apps/api` 下执行。提交用 Conventional Commits。
