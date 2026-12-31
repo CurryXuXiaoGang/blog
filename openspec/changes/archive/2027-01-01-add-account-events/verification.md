@@ -110,3 +110,14 @@ CRITICAL：无。
 | §7 安全与隐私 | RS256 + JWKS；不读 `cx_access`，「只有 `/api/v1/admin/` 读它」仍成立；令牌不入库、不进日志 | 符合 |
 | §8 发布与回滚 | 无迁移；改动在 `deploy.yml` 触发路径内，合并即发布 | 符合；见 W1、S2 |
 | §10 影响清单 | proposal 的 Impact 逐项写了 | 符合 |
+
+## Human Acceptance
+
+未做。没有人做过人工验收，本次归档不代填。
+
+## 归档记录
+
+- 时间：2027-01-01。PR #27 已于 2026-12-31 合并（`5f38ed0`），`main` 上该提交的 ci、deploy、sdd-check 均成功。
+- 依据：主人 2027-01-01 00 点授权「该归档就归档，该合并就合并」。
+- 归档前门禁：tasks 3/3；最新 OpenSpec Verify 的 CRITICAL 为 0；Baseline Compliance 没有偏离；归档时工作区干净，分支含最新 `origin/main`（`df78feb`）。
+- S2 的线上手工核对（不带令牌 POST 得到 401）：本次归档没有做。

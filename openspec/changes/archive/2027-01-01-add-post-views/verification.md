@@ -506,3 +506,16 @@ API: APP_ENV=production, VIEW_COUNT_ENABLED=true, production uvicorn command, no
 - Changing User-Agent makes one address count as a new reader each time: S3 added 30 views from one address within a minute. This is what dedupe on (address, User-Agent, post) gives; the rate limit is the only bound, at 30 per minute per address (and 600 per minute for the whole site, from the code, not exercised here).
 - The limit is per real address, so a sender with many addresses or many IPv6 /64s gets 30 per minute from each. Not a header forgery.
 - Containers pv2-proof-pg/api/web and images pv2-proof-api/web removed; other containers not touched.
+
+## Human Acceptance
+
+未做。没有人做过人工验收，本次归档不代填。
+
+## 归档记录
+
+- 时间：2027-01-01。PR #28 已于 2026-12-31 合并（`df78feb`），`main` 上该提交的 ci、deploy、sdd-check 均成功。上文「上线状态与门禁」里「未推送、未开 PR、未合并、未归档」是合并前的记录。
+- 依据：主人 2027-01-01 00 点授权「该归档就归档，该合并就合并」「所有东西不要等我，你们就按照自己的推荐来……有什么取舍，只有实在进行不下去的才停下来等我」。
+- **D45（上文两处「未批准」的后续）**：2027-01-01 协调者依据主人过夜授权代定接受，不是主人对 D45 的单独批准，待主人复看，可改。理由与授权原话见 design.md 的 D45。
+- 归档前门禁：tasks 5/5；最新 OpenSpec Verify 的 CRITICAL 为 0；Baseline Compliance 的偏离只有 D45，处理如上；归档时工作区干净，分支含最新 `origin/main`（`df78feb`）。
+- tasks.md「Workflow follow-up」里的线上核对（冒烟与政策版本号、伪造 `X-Forwarded-For`、桌面页面与布局偏移、两个网络各读一次）：本次归档都没有做。开关 `VIEW_COUNT_ENABLED` 本次没有动。
+- 同一批规划的 `add-post-reactions`、`add-post-comments` 尚未实现到主分支，不归档。
