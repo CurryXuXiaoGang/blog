@@ -6,6 +6,7 @@ import re
 import uuid
 from collections import Counter
 from datetime import UTC
+from typing import cast
 
 from sqlalchemy import Row, func
 from sqlalchemy.exc import IntegrityError
@@ -23,7 +24,7 @@ from app.content.admin_schemas import (
 )
 from app.content.media import repositories as media_repositories
 from app.content.media.service import local_media_addresses, media_url
-from app.content.models import Post, PostStatus, PostWorkingCopy
+from app.content.models import Language, Post, PostStatus, PostWorkingCopy
 from app.content.tags import clean_name, clean_tags
 from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
 from app.core.schemas import CurrentVersion, FieldError
@@ -127,7 +128,11 @@ def _content_changed(copy: PostWorkingCopy, post: Post, public_slug: str | None)
 
 
 def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
-    return _content_changed(copy, post, public_slug) or clean_tags(copy.tags)[0] != post.tags
+    return (
+        _content_changed(copy, post, public_slug)
+        or clean_tags(copy.tags)[0] != post.tags
+        or copy.language != post.language
+    )
 
 
 def check_publishable(content: dict[str, str]) -> None:
@@ -182,6 +187,7 @@ class AdminService:
             title=copy.title,
             summary=copy.summary,
             tags=copy.tags,
+            language=cast(Language, copy.language),  # the column's check allows nothing else
             has_unpublished_changes=post is not None
             and _has_unpublished_changes(copy, post, public_slug),
             published_at=post.published_at.astimezone(UTC) if post and post.published_at else None,
@@ -269,7 +275,7 @@ class AdminService:
         row = await repositories.find_working_copy(self.session, post_id)
         assert row  # locked above
         copy, post, public_slug = row
-        # tags left out are not among what is compared or written
+        # tags or a language left out are not among what is compared or written
         content = data.model_dump(exclude={"version"}, exclude_none=True)
         # the same content again succeeds, so a save whose response was lost can be resent
         if any(getattr(copy, name) != value for name, value in content.items()):
@@ -303,7 +309,12 @@ class AdminService:
         try:
             if post is None:
                 await repositories.insert_post(
-                    self.session, post_id, **content, tags=tags, tag_keys=tag_keys
+                    self.session,
+                    post_id,
+                    **content,
+                    tags=tags,
+                    tag_keys=tag_keys,
+                    language=copy.language,
                 )
             else:
                 await repositories.update_post(
@@ -314,6 +325,7 @@ class AdminService:
                     **content,
                     tags=tags,
                     tag_keys=tag_keys,
+                    language=copy.language,
                     status=PostStatus.PUBLISHED,
                 )
             if slug != public_slug:
@@ -352,6 +364,7 @@ class AdminService:
         copy.summary = post.summary
         copy.body_markdown = post.body_markdown
         copy.tags = list(post.tags)
+        copy.language = post.language
         return await self._commit_next_version(copy)
 
     async def delete_draft(self, post_id: uuid.UUID, version: int) -> None:
@@ -406,6 +419,7 @@ class AdminService:
         copy.deleted_at = func.now()
         copy.slug = copy.title = copy.summary = copy.body_markdown = ""
         copy.tags = []
+        copy.language = "zh"
 
     async def check_images(self, body: str) -> None:
         """Readers must not be shown a picture that never arrived or has been deleted."""

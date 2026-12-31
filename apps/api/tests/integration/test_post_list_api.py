@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -13,6 +14,7 @@ from app.content import services
 from app.content.models import PostStatus
 from app.core.config import Settings
 from app.main import create_app
+from tests.integration.admin_client import admin_client
 from tests.integration.posts_factory import make_post
 
 _URL = "/api/v1/posts"
@@ -61,6 +63,7 @@ async def test_公开文章列表接口__取最近三篇(client: AsyncClient, db
         "publishedAt": "2026-01-06T08:00:00Z",
         "updatedAt": "2026-01-06T08:00:00Z",
         "readingMinutes": 1,
+        "language": "zh",
     }
     assert "bodyMarkdown" not in response.text
 
@@ -255,3 +258,103 @@ async def test_文章地址与旧地址跳转__带斜杠的接口地址是404且
     assert response.status_code == 404
     assert response.headers["content-type"].startswith("application/problem+json")
     assert "location" not in response.headers
+
+
+# The language filter (add-post-language design D15).
+
+
+async def _bilingual(session: AsyncSession) -> None:
+    """zh1..zh3 and en1..en3, alternating; zh3 and en3 are a month later than the others.
+    zh1, en1, zh3 and en3 carry 「示例」."""
+    for n in (1, 2, 3):
+        for offset, language in enumerate(("zh", "en")):
+            await make_post(
+                session,
+                f"{language}{n}",
+                published_at=_T + timedelta(days=31 if n == 3 else n, hours=offset),
+                tags=["示例"] if n != 2 else [],
+                language=language,
+            )
+
+
+async def _listed(client: AsyncClient, **params: str | int) -> tuple[list[str], int]:
+    response = await client.get(_URL, params=params)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    return [item["slug"] for item in body["items"]], body["total"]
+
+
+async def test_公开接口给出文章语言__按语言筛列表(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _bilingual(db_session)
+
+    for language in ("zh", "en"):
+        first = await _listed(client, language=language, page_size=2)
+        second = await _listed(client, language=language, page_size=2, page=2)
+        assert first == ([f"{language}3", f"{language}2"], 3)
+        assert second == ([f"{language}1"], 3)
+    assert await _listed(client, page_size=2) == (["en3", "zh3"], 6)
+    assert await _listed(client, language="en", tag="示例") == (["en3", "en1"], 2)
+    assert await _listed(client, language="en", month="2026-01") == (["en2", "en1"], 2)
+    assert await _listed(client, language="en", tag="示例", month="2026-01") == (["en1"], 1)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "language=fr",
+        "language=EN",
+        "language=",
+        "language=en&language=en",
+        "language=en&language=zh",
+        "language=fr&language=en",
+    ],
+)
+async def test_公开接口给出文章语言__按语言筛列表_不合法的值是400(
+    client: AsyncClient, query: str
+) -> None:
+    response = await client.get(f"{_URL}?{query}")
+
+    assert response.status_code == 400, response.text
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["detail"].startswith("query.language: ")
+
+
+async def test_公开接口给出文章语言__按语言筛列表_缓存与跨源照常(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _bilingual(db_session)
+    params = {"language": "en"}
+
+    first = await client.get(_URL, params=params, headers={"Origin": _ORIGIN})
+    cached = await client.get(
+        _URL, params=params, headers={"Origin": _ORIGIN, "If-None-Match": first.headers["etag"]}
+    )
+    other = await client.get(_URL, params=params, headers={"Origin": "https://example.com"})
+
+    assert (first.status_code, cached.status_code) == (200, 304)
+    assert first.headers["cache-control"] == "no-cache"
+    assert first.headers["access-control-allow-origin"] == _ORIGIN
+    assert "access-control-allow-origin" not in other.headers
+
+
+async def test_公开接口给出文章语言__筛选只认已发布版本(postgres_url: str) -> None:
+    post_id = str(uuid.uuid4())
+    address = f"/api/v1/admin/posts/{post_id}"
+    content = {"slug": "a", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
+    async with admin_client(postgres_url) as client:
+        await client.post("/api/v1/admin/posts", json={"id": post_id, **content})
+        published = await client.post(f"{address}/publish", json={"version": 1})
+        saved = await client.put(
+            address, json={"version": published.json()["version"], **content, "language": "en"}
+        )
+        assert saved.status_code == 200, saved.text
+        assert await _listed(client, language="en") == ([], 0)
+        assert await _listed(client, language="zh") == (["a"], 1)
+
+        updated = await client.post(f"{address}/publish", json={"version": saved.json()["version"]})
+
+        assert updated.status_code == 200, updated.text
+        assert await _listed(client, language="en") == (["a"], 1)
+        assert await _listed(client, language="zh") == ([], 0)

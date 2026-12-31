@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import services
 from app.content.caching import cached_json
+from app.content.models import Language
 from app.content.schemas import MonthList, PostDetail, PostPage, TagList
 from app.core.config import Settings
 from app.core.db.session import get_session
@@ -25,12 +26,14 @@ async def list_posts(
     page_size: Annotated[int, Query(ge=1, le=50)] = 10,
     tag: str | None = None,
     month: Annotated[str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")] = None,
+    language: Language | None = None,
 ) -> Response:
     # otherwise the last one would win, whatever the others say
-    if len(request.query_params.getlist("month")) > 1:
-        raise RequestValidationError(
-            [{"loc": ("query", "month"), "msg": "Input should be given once"}]
-        )
+    for name in ("month", "language"):
+        if len(request.query_params.getlist(name)) > 1:
+            raise RequestValidationError(
+                [{"loc": ("query", name), "msg": "Input should be given once"}]
+            )
     settings: Settings = request.app.state.settings
     payload = await services.list_posts(
         session,
@@ -39,6 +42,7 @@ async def list_posts(
         public_site_url=settings.public_site_url,
         tag=tag,
         month=month,
+        language=language,
     )
     # Cross-origin reads are allowed on this route only, hence no CORS middleware.
     headers = {"Vary": "Origin"}

@@ -45,6 +45,14 @@
             "title": "Alt",
             "type": "string"
           },
+          "altLanguage": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Altlanguage",
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "title": "Createdat",
@@ -100,6 +108,7 @@
           "createdAt",
           "deletedAt",
           "alt",
+          "altLanguage",
           "posts"
         ],
         "title": "AdminMediaItem",
@@ -148,6 +157,14 @@
             "title": "Id",
             "type": "string"
           },
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "published": {
             "title": "Published",
             "type": "boolean"
@@ -160,7 +177,8 @@
         "required": [
           "id",
           "title",
-          "published"
+          "published",
+          "language"
         ],
         "title": "AdminMediaPost",
         "type": "object"
@@ -183,6 +201,14 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
             "type": "string"
           },
           "publicSlug": {
@@ -275,6 +301,7 @@
           "title",
           "summary",
           "tags",
+          "language",
           "hasUnpublishedChanges",
           "publishedAt",
           "publicUpdatedAt",
@@ -333,6 +360,14 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
             "type": "string"
           },
           "publicSlug": {
@@ -421,6 +456,7 @@
           "title",
           "summary",
           "tags",
+          "language",
           "hasUnpublishedChanges",
           "publishedAt",
           "publicUpdatedAt",
@@ -460,6 +496,21 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zh",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
           },
           "slug": {
             "default": "",
@@ -624,6 +675,14 @@
             ],
             "title": "Coverimageurl"
           },
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "next": {
             "anyOf": [
               {
@@ -691,6 +750,7 @@
           "publishedAt",
           "updatedAt",
           "readingMinutes",
+          "language",
           "bodyMarkdown",
           "previous",
           "next",
@@ -701,6 +761,14 @@
       },
       "PostLink": {
         "properties": {
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -712,7 +780,8 @@
         },
         "required": [
           "slug",
-          "title"
+          "title",
+          "language"
         ],
         "title": "PostLink",
         "type": "object"
@@ -770,6 +839,14 @@
             ],
             "title": "Coverimageurl"
           },
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "publishedAt": {
             "format": "date-time",
             "title": "Publishedat",
@@ -809,7 +886,8 @@
           "url",
           "publishedAt",
           "updatedAt",
-          "readingMinutes"
+          "readingMinutes",
+          "language"
         ],
         "title": "PostSummary",
         "type": "object"
@@ -935,6 +1013,14 @@
       },
       "RelatedPost": {
         "properties": {
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "publishedAt": {
             "format": "date-time",
             "title": "Publishedat",
@@ -952,7 +1038,8 @@
         "required": [
           "slug",
           "title",
-          "publishedAt"
+          "publishedAt",
+          "language"
         ],
         "title": "RelatedPost",
         "type": "object"
@@ -975,11 +1062,26 @@
       },
       "SaveInput": {
         "additionalProperties": false,
-        "description": "A save replaces the whole working copy, so nothing but the tags may be left out.",
+        "description": "A save replaces the whole working copy; only tags and language may be left out.",
         "properties": {
           "bodyMarkdown": {
             "title": "Bodymarkdown",
             "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "zh",
+                  "en"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
           },
           "slug": {
             "title": "Slug",
@@ -1024,6 +1126,14 @@
       },
       "SearchHit": {
         "properties": {
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "publishedAt": {
             "format": "date-time",
             "title": "Publishedat",
@@ -1052,7 +1162,8 @@
           "slug",
           "title",
           "publishedAt",
-          "snippet"
+          "snippet",
+          "language"
         ],
         "title": "SearchHit",
         "type": "object"
@@ -2767,6 +2878,26 @@
                 }
               ],
               "title": "Month"
+            }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "zh",
+                    "en"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Language"
             }
           }
         ],

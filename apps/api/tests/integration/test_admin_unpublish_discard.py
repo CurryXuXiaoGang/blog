@@ -479,3 +479,29 @@ async def test_删除草稿__删除后工作稿不带标签(postgres_url: str, d
 
     assert deleted.status_code == 204, deleted.text
     assert (await _copy(db_session, post_id)).tags == []
+
+
+async def test_语言随草稿与发布版本走__放弃修改(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _published(db_session, "hello", version=2, language="en")
+
+    async with admin_client(postgres_url) as client:
+        response = await _do(client, "discard", post_id, 2)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["language"], body["version"], body["hasUnpublishedChanges"]) == ("zh", 3, False)
+    assert (await _copy(db_session, post_id)).language == "zh"
+
+
+async def test_语言随草稿与发布版本走__删除草稿后工作稿的语言复位(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _draft(db_session, language="en")
+
+    async with admin_client(postgres_url) as client:
+        deleted = await _do(client, "delete", post_id, 1)
+
+    assert deleted.status_code == 204, deleted.text
+    assert (await _copy(db_session, post_id)).language == "zh"

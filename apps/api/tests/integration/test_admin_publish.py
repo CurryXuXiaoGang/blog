@@ -599,3 +599,48 @@ async def test_版本冲突不覆盖__同一版本的保存与发布同时到达
         assert (read.json()["title"], public.json()["title"]) == ("后写", "标题")
     else:
         assert (read.json()["title"], public.json()["title"]) == ("待发布", "待发布")
+
+
+async def _live_language(session: AsyncSession, post_id: uuid.UUID) -> str:
+    """The language readers get."""
+    statement = select(Post.language).where(Post.id == post_id)
+    language = (await session.execute(statement)).scalar_one()
+    await session.rollback()
+    return language
+
+
+async def test_语言随草稿与发布版本走__首次发布带上语言且两个时间相同(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _draft(db_session, language="en")
+
+    async with admin_client(postgres_url) as client:
+        published = await _publish(client, post_id, 1)
+
+    assert published.status_code == 200, published.text
+    body = published.json()
+    assert (body["language"], body["hasUnpublishedChanges"]) == ("en", False)
+    assert body["publicUpdatedAt"] == body["publishedAt"]
+    assert await _live_language(db_session, post_id) == "en"
+
+
+async def test_语言随草稿与发布版本走__给已发布文章补选(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    post_id = await _published(db_session, "hello")
+    content = {"slug": "hello", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
+
+    async with admin_client(postgres_url) as client:
+        url = f"{_POSTS}/{post_id}"
+        saved = await client.put(url, json={"version": 1, **content, "language": "en"})
+        before = await _live_language(db_session, post_id)
+        published = await _publish(client, post_id, 2)
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["hasUnpublishedChanges"] is True
+    assert before == "zh"
+    assert published.status_code == 200, published.text
+    body = published.json()
+    assert (body["language"], body["version"], body["hasUnpublishedChanges"]) == ("en", 3, False)
+    assert _time(body["publicUpdatedAt"]) == _T0
+    assert await _live_language(db_session, post_id) == "en"

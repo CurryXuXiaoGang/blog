@@ -1,5 +1,6 @@
 import type { RelatedPost } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
+import { htmlLang } from '@/lib/i18n/lang'
 import { T } from '@/lib/i18n/T'
 import styles from './search.module.css'
 
@@ -14,7 +15,11 @@ export default function RelatedPosts({ posts }: { posts: RelatedPost[] }) {
         {posts.map((post) => (
           <li key={post.slug} className={styles.relatedItem}>
             {/* A plain anchor: every visit asks the server, so unpublishing shows at once. */}
-            <a className={styles.title} href={`/posts/${post.slug}/`} lang="zh-CN">
+            <a
+              className={styles.title}
+              href={`/posts/${post.slug}/`}
+              lang={htmlLang(post.language)}
+            >
               {post.title}
             </a>
             <p className={styles.meta}>

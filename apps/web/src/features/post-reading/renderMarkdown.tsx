@@ -9,7 +9,7 @@ import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
-import { CONTENT_LANG } from '@/lib/i18n/lang'
+import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import CodeBlock from './CodeBlock'
 import { FootnoteBackref, FootnoteHeading, TableScroll, TaskCheckbox } from './MarkdownLabels'
 
@@ -78,20 +78,17 @@ function rebuild() {
 
 /**
  * A <pre> carries the interface language, for its name; what it holds is the author's, so every
- * child is marked as Chinese. Text needs an element for that, which also keeps a leading line
- * break: right after the tag in the server HTML, the browser would drop it.
+ * child is marked with the post's language. Text needs an element for that, which also keeps a
+ * leading line break: right after the tag in the server HTML, the browser would drop it.
  */
-function markPreContent() {
-  return (tree: Root) => {
-    for (const el of elements(tree)) {
-      if (el.tagName !== 'pre') continue
-      el.children = el.children.map((child) => {
-        if (child.type === 'element') child.properties.lang ??= CONTENT_LANG
-        if (child.type !== 'text') return child
-        const properties = { lang: CONTENT_LANG }
-        return { type: 'element', tagName: 'span', properties, children: [child] }
-      })
-    }
+function markPreContent(tree: Root, lang: string) {
+  for (const el of elements(tree)) {
+    if (el.tagName !== 'pre') continue
+    el.children = el.children.map((child) => {
+      if (child.type === 'element') child.properties.lang ??= lang
+      if (child.type !== 'text') return child
+      return { type: 'element', tagName: 'span', properties: { lang }, children: [child] }
+    })
   }
 }
 
@@ -212,7 +209,6 @@ const processor = unified()
   .use(headingIds)
   .use(repairAnchors)
   .use(rehypeHighlight)
-  .use(markPreContent)
 
 function tableOfContents(tree: Root): TocItem[] {
   return elements(tree).flatMap((el): TocItem[] => {
@@ -241,10 +237,15 @@ const heading = (Tag: 'h2' | 'h3') =>
 /** Markdown to sanitised React elements: on the server, and in the browser for the preview. */
 export async function renderMarkdown(
   source: string,
-  /** `imageSrc` says where each image is to be read from, instead of its own address. */
-  { imageSrc }: { imageSrc?: (src: string) => string } = {},
+  /**
+   * `imageSrc` says where each image is to be read from, instead of its own address.
+   * `language` is the post's, for its code and tables.
+   */
+  { imageSrc, language = 'zh' }: { imageSrc?: (src: string) => string; language?: Lang } = {},
 ): Promise<{ content: ReactNode; toc: TocItem[] }> {
   const tree = (await processor.run(processor.parse(source))) as Root
+  const lang = htmlLang(language)
+  markPreContent(tree, lang)
   const content = toJsxRuntime(tree, {
     Fragment,
     jsx,
@@ -274,7 +275,7 @@ export async function renderMarkdown(
         void node // hast node, not a DOM attribute
         return (
           <TableScroll>
-            <table lang={CONTENT_LANG} {...props} />
+            <table lang={lang} {...props} />
           </TableScroll>
         )
       },

@@ -25,6 +25,7 @@ _SUMMARY_FIELDS = {
     "title",
     "summary",
     "tags",
+    "language",
     "hasUnpublishedChanges",
     "publishedAt",
     "publicUpdatedAt",
@@ -67,6 +68,7 @@ async def test_新建与读取文章__只有标题的草稿(postgres_url: str) -
         "summary": "",
         "bodyMarkdown": "",
         "tags": [],
+        "language": "zh",
         "hasUnpublishedChanges": False,
         "publishedAt": None,
         "publicUpdatedAt": None,
@@ -378,3 +380,19 @@ async def test_用过的标签只给作者__写法取最新发布的线上写法
 
     # two posts each, then one each, by the matching key
     assert listed.json() == {"items": ["FastAPI", "Vue", "a", "b"]}
+
+
+@pytest.mark.parametrize(("sent", "stored"), [({}, "zh"), ({"language": "en"}, "en")])
+async def test_语言随草稿与发布版本走__新建时记下语言_没带记中文(
+    postgres_url: str, sent: dict[str, str], stored: str
+) -> None:
+    post_id = str(uuid.uuid4())
+    async with admin_client(postgres_url) as client:
+        created = await client.post(_POSTS, json={"id": post_id, "title": "示例", **sent})
+        read = await client.get(f"{_POSTS}/{post_id}")
+        listed = await client.get(_POSTS)
+
+    assert created.status_code == 201, created.text
+    assert created.json()["language"] == stored
+    assert read.json()["language"] == stored
+    assert listed.json()["items"][0]["language"] == stored

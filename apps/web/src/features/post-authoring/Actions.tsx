@@ -8,8 +8,7 @@ import Dock from './Dock'
 import type { WriteKey } from './messages'
 import {
   actionErrors,
-  BLANK,
-  same,
+  isBlank,
   type ActionFailure,
   type ActionKind,
   type SaveController,
@@ -90,7 +89,7 @@ export default function Actions(props: Props) {
     discard: 'discardFailed',
     remove: 'deleteFailed',
   }
-  const blank = !post && same(fields, BLANK)
+  const blank = !post && isBlank(fields)
   const unchanged = status !== 'draft' && !post?.hasUnpublishedChanges && !dirty
 
   const confirming = open && question?.kind !== 'remove'
@@ -123,7 +122,7 @@ export default function Actions(props: Props) {
   }
 
   function wording({ kind, seen }: Question) {
-    if (kind === 'publish') return publishConfirm(seen.post, seen.fields, t)
+    if (kind === 'publish') return publishConfirm(seen.post, seen.fields, t, seen.languageUnknown)
     if (kind === 'unpublish') return unpublishConfirm(t)
     if (kind === 'discard') return discardConfirm(t)
     return deleteConfirm(seen.fields.title, t)
@@ -316,6 +315,7 @@ export default function Actions(props: Props) {
         <ConfirmDialog
           {...wording(question)}
           authored={question.kind === 'remove' ? question.seen.fields.title.trim() : undefined}
+          language={question.seen.fields.language}
           open={open}
           busy={busy}
           tone={TONES[question.kind]}

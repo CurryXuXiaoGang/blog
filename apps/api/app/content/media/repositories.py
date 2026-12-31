@@ -56,9 +56,9 @@ def reference(media_id: uuid.UUID) -> str:
 
 async def find_public_referrers(
     session: AsyncSession, media_ids: Sequence[uuid.UUID]
-) -> Sequence[Row[uuid.UUID, str, str]]:
-    """Id, title and body of the posts whose public version refers to any of the images."""
-    statement = select(Post.id, Post.title, Post.body_markdown).where(
+) -> Sequence[Row[uuid.UUID, str, str, str]]:
+    """Id, title, body and language of the public versions that refer to any of the images."""
+    statement = select(Post.id, Post.title, Post.body_markdown, Post.language).where(
         Post.status == PostStatus.PUBLISHED,
         or_(*(Post.body_markdown.contains(reference(media_id)) for media_id in media_ids)),
     )
@@ -67,12 +67,12 @@ async def find_public_referrers(
 
 async def find_working_referrers(
     session: AsyncSession, media_ids: Sequence[uuid.UUID], *, also: Sequence[uuid.UUID]
-) -> Sequence[Row[uuid.UUID, str, str]]:
-    """Id, title and body of the working copies that refer to any of the images, and of those of
-    the posts in `also`; last saved first."""
+) -> Sequence[Row[uuid.UUID, str, str, str]]:
+    """Id, title, body and language of the working copies that refer to any of the images, and of
+    those of the posts in `also`; last saved first."""
     body = PostWorkingCopy.body_markdown
     statement = (
-        select(PostWorkingCopy.id, PostWorkingCopy.title, body)
+        select(PostWorkingCopy.id, PostWorkingCopy.title, body, PostWorkingCopy.language)
         .where(
             PostWorkingCopy.deleted_at.is_(None),
             or_(

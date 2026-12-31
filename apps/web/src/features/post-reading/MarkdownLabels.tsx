@@ -6,7 +6,7 @@ import { useI18n } from '@/lib/i18n/LanguageProvider'
 
 /*
  * What the renderer adds to an article, named in the interface language. The body around them
- * is marked as Chinese, so each one marks itself back (design D6).
+ * is marked with the post's language, so each one marks itself back (design D6).
  */
 
 export function TaskCheckbox(props: ComponentProps<'input'>) {

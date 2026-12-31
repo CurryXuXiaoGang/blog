@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { ArticleView, renderMarkdown } from '@/features/post-reading'
 import { createAdminApi, type PostFields } from '@/lib/admin-api'
+import type { Lang } from '@/lib/i18n/lang'
 import { focusHeading } from './useHeading'
 import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
 type Props = {
   fields: PostFields
+  language?: Lang
   publishedAt: string | null
   /** Counted by the server, so only known for what it has. */
   readingMinutes: number | null
@@ -30,7 +32,7 @@ function asAuthor(src: string) {
 
 /** The article as readers will see it. Loaded on demand: the renderer is large (design D9). */
 export default function Preview(props: Props) {
-  const { fields, publishedAt, readingMinutes, unsaved, authUrl } = props
+  const { fields, language, publishedAt, readingMinutes, unsaved, authUrl } = props
   const { title, bodyMarkdown } = fields
   const [rendered, setRendered] = useState(NOTHING)
   const article = useRef<HTMLDivElement>(null)
@@ -38,13 +40,13 @@ export default function Preview(props: Props) {
 
   useEffect(() => {
     let current = true
-    void renderMarkdown(bodyMarkdown, { imageSrc: asAuthor }).then((next) => {
+    void renderMarkdown(bodyMarkdown, { imageSrc: asAuthor, language }).then((next) => {
       if (current) setRendered(next)
     })
     return () => {
       current = false
     }
-  }, [bodyMarkdown])
+  }, [bodyMarkdown, language])
 
   // The button that led here is hidden, unless it was the switch above.
   useEffect(() => focusHeading(article.current!.querySelector('h1'), true), [])
@@ -87,6 +89,7 @@ export default function Preview(props: Props) {
       </div>
       <div ref={article} className={styles.preview} onErrorCapture={retryImage}>
         <ArticleView
+          language={language}
           title={title}
           publishedAt={publishedAt}
           updatedAt={null}

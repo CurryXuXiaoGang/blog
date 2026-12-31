@@ -18,11 +18,12 @@ import zipfile
 import zlib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, get_args
 
 from app.content.admin_schemas import PostInput
 from app.content.admin_service import check_fields, check_publishable
 from app.content.media.service import MAX_FILE_BYTES, local_media_addresses
+from app.content.models import Language
 from app.core.errors import ValidationFailed
 from app.core.images import (
     MAX_GIF_SIDE,
@@ -47,6 +48,7 @@ _CENTRAL_RECORD = b"PK\x01\x02"
 _MANIFEST = "manifest.json"
 _BODY = "body.md"
 _REQUIRED = frozenset({"version", "slug", "title", "summary", "images"})
+_OPTIONAL = frozenset({"replace", "language"})
 _PLACEHOLDER_NAME = r"[a-z0-9_-]{1,40}"
 _PLACEHOLDER = re.compile(r"\{\{(" + _PLACEHOLDER_NAME + r")\}\}")
 _FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
@@ -82,6 +84,7 @@ class Package:
     body: str
     images: tuple[PackageImage, ...]
     replace: bool = False
+    language: Language = "zh"
 
 
 class PackageRejected(Exception):
@@ -152,7 +155,13 @@ def read_package(data: bytes) -> Package:
     ]
     if errors:
         raise PackageRejected(errors)
-    return Package(**short, body=body, images=tuple(images), replace=manifest.get("replace", False))
+    return Package(
+        **short,
+        body=body,
+        images=tuple(images),
+        replace=manifest.get("replace", False),
+        language=manifest.get("language", "zh"),
+    )
 
 
 def post_id(p: Package, n: int = 0) -> uuid.UUID:
@@ -170,6 +179,9 @@ def post_id(p: Package, n: int = 0) -> uuid.UUID:
         "images": {image.placeholder: _digest(image.data) for image in p.images},
         "n": n,
     }
+    # left out when zh: a package stored before there was a language must keep its id
+    if p.language == "en":
+        content["language"] = p.language
     return uuid.uuid5(NAMESPACE, json.dumps(content, sort_keys=True, separators=(",", ":")))
 
 
@@ -306,7 +318,7 @@ def _manifest(files: Mapping[str, bytes]) -> dict[str, Any]:
 
     if not (
         isinstance(manifest, dict)
-        and _REQUIRED <= manifest.keys() <= _REQUIRED | {"replace"}
+        and _REQUIRED <= manifest.keys() <= _REQUIRED | _OPTIONAL
         # `true` equals 1 as well
         and type(manifest["version"]) is int
         and manifest["version"] == 1
@@ -314,10 +326,11 @@ def _manifest(files: Mapping[str, bytes]) -> dict[str, Any]:
         and isinstance(manifest["images"], dict)
         and all(isinstance(file, str) for file in manifest["images"].values())
         and isinstance(manifest.get("replace", False), bool)
+        and manifest.get("language", "zh") in get_args(Language)
     ):
         message = (
             "manifest.json 要有且只有 version（值为 1）、slug、title、summary（文字）和 "
-            "images（占位名到文件名），可另加 replace（true 或 false）"
+            "images（占位名到文件名），可另加 replace（true 或 false）和 language（zh 或 en）"
         )
         raise _rejected("manifest", "invalid_format", message)
     return manifest

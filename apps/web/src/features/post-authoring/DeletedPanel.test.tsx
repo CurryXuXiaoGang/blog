@@ -30,3 +30,12 @@ describe('写作页面的英文界面', () => {
     expect(screen.getByRole('button', { name: 'Discard my copy' })).toBeInTheDocument()
   })
 })
+
+describe('作者写的内容不翻译：已删除草稿的确认框', () => {
+  it('作者写的内容不翻译 / 丢弃确认框里的标题按文章语言标 en', () => {
+    render(<DeletedPanel title="Sample" language="en" onSaveAsNew={vi.fn()} onAbandon={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: '丢弃本机内容' }))
+
+    expect(screen.getByText('Sample')).toHaveAttribute('lang', 'en')
+  })
+})

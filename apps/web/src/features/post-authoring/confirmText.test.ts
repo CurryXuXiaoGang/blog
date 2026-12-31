@@ -21,6 +21,7 @@ const FIELDS: PostFields = {
   slug: ' my-post ',
   bodyMarkdown: '正文',
   tags: [],
+  language: 'zh',
 }
 
 function post(over: Partial<AdminPost> = {}): AdminPost {
@@ -29,6 +30,7 @@ function post(over: Partial<AdminPost> = {}): AdminPost {
     ...FIELDS,
     slug: 'my-post',
     status: 'published',
+    language: 'zh',
     version: 2,
     hasUnpublishedChanges: true,
     publicSlug: 'my-post',
@@ -271,5 +273,36 @@ describe('写作页面的英文界面：确认框', () => {
     expect(dropConfirm(' ', en).lines).toEqual([
       '“Untitled” can’t be recovered after it’s discarded.',
     ])
+  })
+})
+
+describe('语言与正文明显不符时提醒', () => {
+  const english = { ...FIELDS, bodyMarkdown: `![](a.png) ${'word '.repeat(50)}` }
+  const chinese = { ...FIELDS, language: 'en' as const, bodyMarkdown: '字'.repeat(300) }
+
+  it.each([
+    ['发布', null],
+    ['更新', post()],
+  ])('语言与正文明显不符时提醒 / %s确认框多一行，排在最后', (_, from) => {
+    expect(publishConfirm(from, english, zh).lines.slice(-2)).toEqual([
+      '有 1 张图片没写描述',
+      '正文看起来是英文，文章语言选的是中文',
+    ])
+    expect(publishConfirm(from, chinese, zh).lines.at(-1)).toBe(
+      '正文看起来是中文，文章语言选的是 English',
+    )
+  })
+
+  it('语言与正文明显不符时提醒 / 英文界面的文案', () => {
+    expect(publishConfirm(null, english, en).lines.at(-1)).toBe(
+      'The body looks like English, but the post language is Chinese',
+    )
+    expect(publishConfirm(null, chinese, en).lines.at(-1)).toBe(
+      'The body looks like Chinese, but the post language is English',
+    )
+  })
+
+  it('语言与正文明显不符时提醒 / 语言未知时不提醒', () => {
+    expect(text(publishConfirm(null, english, zh, true))).not.toContain('正文看起来')
   })
 })

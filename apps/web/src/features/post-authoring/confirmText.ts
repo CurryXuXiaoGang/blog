@@ -1,6 +1,7 @@
 /** What the author is asked before readers see a change, or something is thrown away. */
 import type { AdminPost, PostFields } from '@/lib/admin-api'
 import { formatDate } from '@/lib/dates'
+import { languageMismatch } from './languageMismatch'
 import type { Translate } from './useWriteText'
 
 /** The first line introduces the others, or says it all. */
@@ -29,17 +30,28 @@ export function publishConfirm(
   post: AdminPost | null,
   fields: PostFields,
   t: Translate,
+  /** `fields.language` is then only a stand-in. */
+  languageUnknown?: boolean,
 ): ConfirmText {
   const slug = fields.slug.trim()
   const missing = missingAltCount(fields.bodyMarkdown)
   const alt =
     missing > 0 ? [t(missing === 1 ? 'missingAlt_one' : 'missingAlt_other', { n: missing })] : []
+  const looks = languageMismatch(fields.bodyMarkdown, languageUnknown ? undefined : fields.language)
+  const mismatch = looks ? [t(looks === 'en' ? 'looksEnglish' : 'looksChinese')] : []
   const moved =
     post?.publicSlug && slug && slug !== post.publicSlug ? [t('addressChanges', { slug })] : []
   if (post?.status === 'published') {
     return {
       title: t('updateQuestion'),
-      lines: [t('updateIntro'), t('updateReaders'), ...moved, t('updateDateKept'), ...alt],
+      lines: [
+        t('updateIntro'),
+        t('updateReaders'),
+        ...moved,
+        t('updateDateKept'),
+        ...alt,
+        ...mismatch,
+      ],
       confirm: t('update'),
       cancel: t('updateCancel'),
     }
@@ -55,6 +67,7 @@ export function publishConfirm(
         ? t('publishDateKept', { date: formatDate(post.publishedAt) })
         : t('publishDateNow'),
       ...alt,
+      ...mismatch,
     ],
     confirm: t('publish'),
     cancel: t('publishCancel'),

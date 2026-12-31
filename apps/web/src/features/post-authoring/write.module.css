@@ -305,6 +305,39 @@
   font-weight: 600;
 }
 
+/* The post's language: two choices side by side, without the frame a fieldset has of its own. */
+.language {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.language > legend {
+  padding: 0;
+}
+
+.languages {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+}
+
+/* The whole label chooses: 48px high, over the 44px a finger needs. */
+.languageChoice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--space-12);
+  min-width: var(--space-12);
+  cursor: pointer;
+}
+
+.languageChoice:has(:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+
 .input {
   width: 100%;
   min-height: var(--control-height);
