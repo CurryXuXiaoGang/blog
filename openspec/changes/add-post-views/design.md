@@ -120,6 +120,8 @@
 
 - **D42 迁移接 `0010`**：`add-post-language` 已合进 main 并合进本分支，本迁移 `0011` 的 `down_revision` 由 `0009` 改为 `0010`，迁移头唯一 —— Agent 自定。
 
+- **D43 本批把 `post-views` 加进 `docs/baseline/prod.md` §3 能力地图** —— 按该节维护规则与上文 Baseline Compliance —— Agent 自定。
+
 ## 隐私政策要写的内容
 
 供 curryxu主页 起草，以现行 **V3.6** 为底本。账号数据仍在登录服务，下面只列博客新增部分。
