@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
-import uuid
 from datetime import UTC, datetime
 from xml.etree import ElementTree
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories, services
+from app.core.writers import KEPT_OWNER
 
 _SITEMAP = "http://www.sitemaps.org/schemas/sitemap/0.9"
 _ATOM = "http://www.w3.org/2005/Atom"
@@ -59,9 +59,9 @@ async def sitemap_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
     return _serialize(urlset)
 
 
-def author_of(post_id: uuid.UUID) -> str:
-    """Who wrote the post: the one place that says so."""
-    return "curry"
+def author_of(user_id: str | None) -> str:
+    """Who wrote a post of this owner: the one place that says so."""
+    return services.FORMER_AUTHOR if user_id == KEPT_OWNER else "curry"
 
 
 def _add_text(parent: ElementTree.Element, name: str, text: str) -> ElementTree.Element:
@@ -85,7 +85,7 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
     _add_text(feed, "updated", rfc3339(max((row.updated_at for row in rows), default=_NEVER)))
     _add_link(feed, "alternate", home)
     _add_link(feed, "self", f"{public_site_url}/feed.xml")
-    for post_id, slug, title, summary, language, published_at, updated_at in rows:
+    for post_id, slug, title, summary, language, published_at, updated_at, user_id in rows:
         assert published_at  # the published_at_set constraint covers published posts
         entry = ElementTree.SubElement(feed, "entry", {"xml:lang": language_tag(language)})
         _add_text(entry, "id", f"urn:uuid:{post_id}")
@@ -94,5 +94,5 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
         _add_text(entry, "published", rfc3339(published_at))
         _add_text(entry, "updated", rfc3339(updated_at))
         _add_text(entry, "summary", summary).set("type", "text")
-        _add_text(ElementTree.SubElement(entry, "author"), "name", author_of(post_id))
+        _add_text(ElementTree.SubElement(entry, "author"), "name", author_of(user_id))
     return _serialize(feed)

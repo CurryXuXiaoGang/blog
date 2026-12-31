@@ -528,9 +528,20 @@
       },
       "Byline": {
         "properties": {
+          "departed": {
+            "title": "Departed",
+            "type": "boolean"
+          },
           "handle": {
-            "title": "Handle",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handle"
           },
           "name": {
             "title": "Name",
@@ -539,7 +550,8 @@
         },
         "required": [
           "name",
-          "handle"
+          "handle",
+          "departed"
         ],
         "title": "Byline",
         "type": "object"

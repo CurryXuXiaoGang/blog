@@ -8,7 +8,9 @@ from app.core.schemas import CamelModel
 
 class Byline(CamelModel):
     name: str
-    handle: str
+    handle: str | None
+    # the writer left and kept the post: no page to link to
+    departed: bool
 
 
 class PostSummary(CamelModel):

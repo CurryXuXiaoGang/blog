@@ -266,7 +266,7 @@ async def test_公开文章详情接口__详情带署名(reader: AsyncClient, db
 
     jia = await reader.get(f"{_URL}/jia")
 
-    assert jia.json()["author"] == {"name": "林一", "handle": "linyi"}
+    assert jia.json()["author"] == {"name": "林一", "handle": "linyi", "departed": False}
     assert WRITER not in jia.text
     assert AUTHOR not in jia.text
     assert (await reader.get(f"{_URL}/own")).json()["author"]["handle"] == "curry"

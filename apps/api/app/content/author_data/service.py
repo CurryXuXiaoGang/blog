@@ -18,11 +18,10 @@ async def remove_author(session: AsyncSession, user_id: str, *, keep_published: 
     """
     if not user_id or user_id in (REMOVED_OWNER, KEPT_OWNER):
         raise ValueError("not an account id")
-    if keep_published:
-        # before anything is written: what was to be kept must never be deleted instead
-        raise NotImplementedError("keeping published posts is not built yet")
     # first, so that the writes this account has under way finish before anything is removed
     await lock_member(session, user_id, exclusive=True)
+    if keep_published:
+        await repositories.keep_published(session, user_id)
     await repositories.remove_posts(session, user_id)
     await repositories.remove_working_copies(session, user_id)
     await repositories.remove_media(session, user_id)

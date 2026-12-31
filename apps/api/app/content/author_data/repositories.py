@@ -11,8 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.author_data.models import RetiredHandle
 from app.content.authors.models import AuthorProfile
 from app.content.media.models import Media
-from app.content.models import Post, PostStatus, PostWorkingCopy
-from app.core.writers import REMOVED_OWNER, AuthorAccount
+from app.content.media.repositories import reference
+from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
 
 # what a removed publication shows: neither column may be empty
 _REMOVED_TEXT = "已删除"
@@ -24,6 +25,50 @@ def _written_by(
     """Plain equality with an account id, never `owned_by`: NULL is the site owner, whose rows
     nothing here may match."""
     return column == user_id
+
+
+async def keep_published(session: AsyncSession, user_id: str) -> None:
+    """Pass the published posts, and the images they refer to, to the anonymous marker; what
+    stays under the account id is then removed like everything else."""
+    published = (_written_by(Post.user_id, user_id), Post.status == PostStatus.PUBLISHED)
+    # an edit not yet published goes: the working copy becomes what readers see
+    await session.execute(
+        update(PostWorkingCopy)
+        .where(
+            _written_by(PostWorkingCopy.user_id, user_id),
+            *published,
+            PostWorkingCopy.id == Post.id,
+            PostSlug.post_id == Post.id,
+            PostSlug.is_current,
+        )
+        .values(
+            slug=PostSlug.slug,
+            title=Post.title,
+            summary=Post.summary,
+            body_markdown=Post.body_markdown,
+            tags=Post.tags,
+            language=Post.language,
+            user_id=KEPT_OWNER,
+        )
+    )
+    bodies = (await session.scalars(select(Post.body_markdown).where(*published))).all()
+    in_use = await session.scalars(
+        select(Media.id).where(_written_by(Media.user_id, user_id), Media.deleted_at.is_(None))
+    )
+    # as the public image route looks for it, so that whatever readers can see now stays
+    referred_to = [image for image in in_use if any(reference(image) in body for body in bodies)]
+    await session.execute(
+        update(Media)
+        .where(_written_by(Media.user_id, user_id), Media.id.in_(referred_to))
+        .values(user_id=KEPT_OWNER)
+    )
+    # last: the two above find the posts by the account id
+    await session.execute(
+        update(Post)
+        .where(*published)
+        # naming the column keeps its onupdate from refreshing it
+        .values(user_id=KEPT_OWNER, updated_at=Post.updated_at)
+    )
 
 
 async def remove_posts(session: AsyncSession, user_id: str) -> None:

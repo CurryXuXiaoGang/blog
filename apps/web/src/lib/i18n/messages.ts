@@ -83,6 +83,7 @@ export const zh = {
   authorsTitle: '作者 · curryxu',
   authorTitle: '{name} · curryxu',
   authorDescription: '{name} 发布的文章。',
+  formerAuthor: '已注销的作者',
 
   // post-views
   views: '阅读 {n}',
@@ -173,6 +174,7 @@ export const en: Record<MessageKey, string> = {
   authorsTitle: 'Authors · curryxu',
   authorTitle: '{name} · curryxu',
   authorDescription: 'Posts by {name}.',
+  formerAuthor: 'Former author',
 
   // post-views
   views: '{n} views',

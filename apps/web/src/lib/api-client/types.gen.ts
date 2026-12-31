@@ -321,9 +321,13 @@ export type AuthorList = {
  */
 export type Byline = {
     /**
+     * Departed
+     */
+    departed: boolean;
+    /**
      * Handle
      */
-    handle: string;
+    handle: string | null;
     /**
      * Name
      */

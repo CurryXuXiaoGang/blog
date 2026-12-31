@@ -2,10 +2,9 @@ import type { PostDetail } from '@/lib/api-client'
 import { htmlLang } from '@/lib/i18n/lang'
 import type { ShareImage } from '@/lib/page-metadata'
 
-/** Who wrote a post; asked per post, though every post is by the same author today (design D5). */
+/** Who wrote a post: curry (design D5), unless its writer left and it was kept anonymously. */
 export function authorName(post: PostDetail): string {
-  void post
-  return 'curry'
+  return post.author?.departed ? post.author.name : 'curry'
 }
 
 /** The BlogPosting data of an article, safe to put inside a <script> element (design D14). */

@@ -29,6 +29,19 @@ describe('文章结构化数据', () => {
     expect(authorName(post)).toBe('curry')
   })
 
+  it('匿名文章的署名 / 各处署名：结构化数据写「已注销的作者」，没有链接', () => {
+    const author = { name: '已注销的作者', handle: null, departed: true }
+    const json = articleJsonLd({ ...post, author }, canonical, image)
+
+    expect(JSON.parse(json).author).toEqual({ '@type': 'Person', name: '已注销的作者' })
+  })
+
+  it('字段取值：有资料的作者仍是 curry', () => {
+    const author = { name: '林一', handle: 'linyi', departed: false }
+
+    expect(authorName({ ...post, author })).toBe('curry')
+  })
+
   it.each([
     ['en', 'en'],
     [undefined, 'zh-CN'],
