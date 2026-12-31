@@ -197,6 +197,8 @@
 - 删除确认文案写明「数据库备份里的副本会在 7 天后清除」（依本文 Baseline Compliance「立即删除、备份 7 天」）—— Agent 自定。
 - `/me` 加 `frame-ancestors 'none'`（页上有删除按钮，同站子域不能套框点击）—— Agent 自定。
 - 增量里补 `处理通知不留账号信息` 的 MODIFIED：本批为挡旧凭据要保存账号编号（已注销标记）。它要求 `add-account-events` 先归档（主规格里还没有这条要求）—— Agent 自定。
+- 清除注销标记的循环失败后不提前重试，等下一天或下次启动（评审次要项，接受：不影响「至少 1 天」）—— Agent 自定。
+- 主规格 `integration-curryxu` 的 Purpose 写着「不保存任何账号信息」，增量改不了 Purpose、主规格禁止手改；归档时由归档技能处理不了的话记为待办 —— Agent 自定。
 - 「curryxu主页 确认 401」指线上注销接收接口对不带令牌的 `POST` 回 401（`add-account-events` verification.md S2；404 表示还没上线）—— Agent 自定。
 
 ## Baseline Compliance
