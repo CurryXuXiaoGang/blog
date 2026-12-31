@@ -109,7 +109,7 @@
 | Task 9、10 改同一函数 | 采纳：串行实施 |
 
 - **D46 同一账号的写与清除串行**：点赞收藏的写操作、自助删除、注销清理都先取 `pg_advisory_xact_lock`（`quota:reader:<账号>`，复用 `lock_quota`），写操作拿到锁后再查一次 `deleted_accounts`（已注销返回 401）。否则通知处理与进行中的写交错，会在清除之后又写出该账号的行。备选：只靠请求开头那次检查（有窗口）。协调者决定（2026-12-31），待主人确认。
-- **D47 读者资料与注销标记放 `app/core/readers/`**（`models.py`、`repositories.py`、鉴权与服务），点赞收藏仍在 `content/interactions/`，SQL 只写在名为 `repositories.py` 的文件里 —— 计划写的 `reader_repository.py`、`reactions_repository.py` 会让分层测试失败；`core` 不能依赖 `content`。`readers`、`deleted_accounts` 一个迁移（`0013`），点赞收藏两张表一个迁移（`0014`）（原为 0012、0013；PR #26 先合并并占用 0012，合并时顺延）。协调者决定（2026-12-31），待主人确认。
+- **D47 读者资料与注销标记放 `app/core/readers/`**（`models.py`、`repositories.py`、鉴权与服务），点赞收藏仍在 `content/interactions/`，SQL 只写在名为 `repositories.py` 的文件里 —— 计划写的 `reader_repository.py`、`reactions_repository.py` 会让分层测试失败；`core` 不能依赖 `content`。`readers`、`deleted_accounts` 一个迁移（`0014`），点赞收藏两张表一个迁移（`0015`）（原为 0012、0013；PR #26、PR #31 先合并并占用 0012、0013，合并时顺延）。协调者决定（2026-12-31），待主人确认。
 - **D48 公开点赞数单独一个接口** `GET /api/v1/posts/{slug}/likes -> {likes}`，只受 `REACTIONS_ENABLED` 控制。原计划把 `likes` 加进 `stats`，而 `stats` 受阅读量开关控制：阅读量关、点赞开时访客看不到点赞数和按钮。备选：任一开关打开就提供 `stats`、字段可空（要改 post-views 的行为）。协调者决定（2026-12-31），待主人确认。
 - **D49 点赞收藏与导出的限流记录单独一个每分钟清除循环**，不受任何开关控制（导出不受开关控制）；阅读量的清除循环与它的测试不动。窗口是固定窗口（同 D44），记录最多比 24 小时多留约 1 分钟（同 D41）。协调者决定（2026-12-31），待主人确认。
 - **D50 文章页只在账号状态为“已登录”时读取本人的点赞收藏状态**（沿用页眉已有的 `useAccountEntry`）；未登录访客打开文章不请求 `/me`、不触发续期，点按钮时才走续期与登录提示。协调者决定（2026-12-31），待主人确认。
@@ -216,7 +216,7 @@
 
 ### 合并 PR #26（add-post-ownership，Agent 自定）
 
-- 迁移顺延为 `0013`（读者表）、`0014`（点赞收藏），接在 `main` 的 `0012` 之后；两者都没有上线过，改号不影响任何库。
+- 迁移当时顺延为 `0013`、`0014`，合并 PR #31 后再顺延（见下文）；两者都没有上线过，改号不影响任何库。
 - 增量「登录凭据与账号编号不外泄」把主规格的「站长的账号编号 MUST NOT 写进数据库」收窄为「MUST NOT 写进内容归属与作者名单」（`main` 的 849dc23b 已这样改）：站长也可以作为读者点赞收藏，那时编号在读者数据里。
 - 名单里的作者账号注销后，写作接口也按已注销标记拒绝（401 `unauthenticated`），见 `post-authoring` 增量「写作接口只对作者开放」。站长不查标记：站长由配置指定、不查库。通知到达时已放行的写作请求不受 D46 的锁约束，仍可能写完；归属数据的清理与此窗口留给 `add-author-data-rights`（多作者第 5 批）。
 - `reader-api.ts` 与写作接口一样传 `renewalMark()`：续期结束后才收到的 401 不再续期一次。
@@ -238,12 +238,21 @@ PostgreSQL 报错的 DETAIL 会引用冲突的键或整行，`hide_parameters` �
 | `readers`（`user_id` 唯一） | `add_reader` | 不会：`ON CONFLICT (user_id) DO NOTHING` |
 | `deleted_accounts`（主键） | `add_deleted_account` | 不会：同上 |
 | `post_likes`、`post_favorites`（`post_id`+`user_id` 主键） | `add_reaction` | 不会：两列键 `DO NOTHING`；外键报错只引用 `post_id` |
+| `author_profiles`（`user_id` 唯一，PR #31） | 只改本人的笔名与简介，不插入、不改 `user_id` | 不会按编号冲突；笔名重复已接住。现在表里只有站长一行，编号为空 |
 | `authors`（主键） | 应用不写，由人用 SQL 维护 | 应用里不会 |
 | `posts`、`post_working_copies`、`media`（`user_id` 不是唯一键） | 普通写入 | 不会按编号冲突，但检查约束或非空约束不符时 DETAIL 是整行，含受邀作者编号 |
 
 - 统一在 `core/log_redaction.py` 的脱敏过滤里去掉：从 `DETAIL:` 到 SQLAlchemy 的 `[SQL: ` 行、下一段异常链的提示或文末，换成 `DETAIL: [redacted]`。它挂在根日志唯一的处理器上，应用、uvicorn、sqlalchemy、asyncio 的日志都经过，正文、traceback、异常链与异常组都覆盖。备选：逐处接住 `IntegrityError` —— 管不到整行的那一类，也管不到以后新加的写入。
 - 不按「一行」去：被引用的值自己可以有换行，编号可能在后面几行。代价是同一条报错的 HINT、CONTEXT 与异常的附注也一起去掉；错误类型、约束名、SQL 语句（无参数）保留。
 - 管不到的：数据库服务器自己的日志、`psql` 与 Alembic 命令行的输出，它们不经过应用的日志。
+
+### 合并 PR #31（add-author-profiles，Agent 自定）
+
+- 迁移再顺延为 `0014`（读者表，接 `0013`）、`0015`（点赞收藏）；都没有上线过。
+- 主规格里被本 change 修改的五条没有因它变化，增量不用改。`author_profiles` 有账号编号列，但现在只有站长一行（空值），所以增量的存储清单不加它；以后往里加受邀作者的那一批要一并改这份清单。
+- 读公开文章的查询现在带作者资料，点赞收藏只取其中的文章编号，行为不变。
+- 不许被嵌入的页面取两边的并集：四个写作页面与 `/me`。
+- `run_cleanup` 启动时的那一次会短暂占用一个数据库连接，「计算时不占数据库连接」测试因此偶发失败；该测试里停掉这个循环，只数请求占用的连接。
 
 ## Baseline Compliance
 
