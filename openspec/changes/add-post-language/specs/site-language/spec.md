@@ -71,7 +71,7 @@
 #### Scenario: 按语言筛列表
 - **GIVEN** 已发布中文、英文文章各 3 篇，其中中英各有带同一标签、同一月发布的
 - **WHEN** 匿名分别以 page_size 为 2 请求列表：language=zh、language=en、不带 language、language=en 加该 tag 与 month，再请求 language=fr、language=EN、空值与 language 给两次
-- **THEN** 前两个各只列该语言、total 为 3、第二页 1 篇；不带的 total 为 6；组合的只列三个条件都满足的；后四个都返回 400 problem+json，errors 的 field 为 language
+- **THEN** 前两个各只列该语言、total 为 3、第二页 1 篇；不带的 total 为 6；组合的只列三个条件都满足的；后四个都返回 400 problem+json，detail 指出是 language（与 month 写错时一样，公开接口的 400 不带 errors 数组）
 
 #### Scenario: 筛选只认已发布版本
 - **GIVEN** 已发布的中文文章，作者把草稿语言改为英文并保存
