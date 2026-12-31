@@ -145,7 +145,15 @@ def install_error_handlers(app: FastAPI) -> None:
             loc = ".".join(str(x) for x in loc_parts if x != "body")
             msg = error["msg"]
             messages.append(f"{loc}: {msg}")
-        return problem_response(400, messages)
+        # the public post list also names a refused language (site-language: 按语言筛列表)
+        refused = any(e["loc"] == ("query", "language") for e in exc.errors())
+        extra: dict[str, object] | None = None
+        if refused:
+            error = FieldError(
+                field="language", code="invalid_format", message=_ERROR_MESSAGES["invalid_format"]
+            )
+            extra = {"errors": [error.model_dump()]}
+        return problem_response(400, messages, extra=extra)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http_exception_handler(

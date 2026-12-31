@@ -9,6 +9,7 @@ const posts = ['a', 'b', 'c'].map((slug) => ({
   slug,
   title: `示例 ${slug}`,
   publishedAt: '2026-12-10T17:00:00Z',
+  language: 'zh' as const,
 }))
 
 describe('相关文章', () => {

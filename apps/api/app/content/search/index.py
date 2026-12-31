@@ -36,6 +36,7 @@ class IndexedPost:
     body: str  # plain text, no Markdown
     features: Counter[str]
     tags: frozenset[str] = frozenset()
+    language: str = "zh"
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,7 @@ class SearchIndex:
             texts = self._texts
 
         posts: list[IndexedPost] = []
-        for post_id, updated_at, published_at, slug, tag_keys in versions:
+        for post_id, updated_at, published_at, slug, tag_keys, language in versions:
             text = texts.get((post_id, updated_at))
             if text is None:
                 continue  # unpublished between the two queries
@@ -99,6 +100,7 @@ class SearchIndex:
                     body=text.body,
                     features=text.features,
                     tags=frozenset(tag_keys),
+                    language=language,
                 )
             )
         return posts

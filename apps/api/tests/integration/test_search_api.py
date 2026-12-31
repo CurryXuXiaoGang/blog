@@ -206,12 +206,14 @@ async def test_结果的排序与显示__标题命中排在前面(
                 "slug": "yi",
                 "title": [{"text": "乙的", "hit": False}, {"text": "缓存", "hit": True}],
                 "publishedAt": "2026-01-01T08:00:00Z",
+                "language": "zh",
                 "snippet": [{"text": "摘要", "hit": False}],
             },
             {
                 "slug": "jia",
                 "title": [{"text": "甲", "hit": False}],
                 "publishedAt": "2026-01-02T08:00:00Z",
+                "language": "zh",
                 "snippet": [
                     {"text": "讲", "hit": False},
                     {"text": "缓存", "hit": True},
@@ -402,3 +404,16 @@ async def test_搜索词不进服务日志__正常搜索(
     assert "uvicorn.access" in captured.out
     assert traces_of(word, logged) == []
     assert traces_of(word, await _everything_stored(db_session)) == []
+
+
+async def test_公开接口给出文章语言__只改语言更新后立即生效(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    post = await make_post(db_session, "a", published_at=_T, body="缓存")
+    assert [hit["language"] for hit in (await _search(client, "缓存")).json()["items"]] == ["zh"]
+
+    # as publishing does when only the language changed: updated_at is left alone
+    await repositories.update_post(db_session, post.id, touch_updated_at=False, language="en")
+    await db_session.commit()
+
+    assert [hit["language"] for hit in (await _search(client, "缓存")).json()["items"]] == ["en"]

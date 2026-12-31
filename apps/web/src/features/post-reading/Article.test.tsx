@@ -16,6 +16,7 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
     publishedAt: '2026-12-20T04:00:00Z',
     updatedAt: '2026-12-20T04:00:00Z',
     readingMinutes: 3,
+    language: 'zh',
     bodyMarkdown: '正文',
     tags: [],
     previous: null,
@@ -133,8 +134,8 @@ describe('文章目录', () => {
 describe('上一篇与下一篇', () => {
   it('上一篇与下一篇 / 中间一篇', async () => {
     await renderArticle({
-      previous: { slug: 'a', title: '甲' },
-      next: { slug: 'c', title: '丙' },
+      previous: { slug: 'a', title: '甲', language: 'zh' as const },
+      next: { slug: 'c', title: '丙', language: 'zh' as const },
     })
 
     expect(screen.getByRole('link', { name: '甲' }).getAttribute('href')).toBe('/posts/a/')
@@ -184,8 +185,8 @@ describe('英文界面的文章页', () => {
   it('内容保持原文并标明语言 / 英文界面看中文文章', async () => {
     const { container } = await renderEnglish({
       bodyMarkdown: headings(3),
-      previous: { slug: 'a', title: '甲' },
-      next: { slug: 'c', title: '丙' },
+      previous: { slug: 'a', title: '甲', language: 'zh' as const },
+      next: { slug: 'c', title: '丙', language: 'zh' as const },
     })
 
     const content = [

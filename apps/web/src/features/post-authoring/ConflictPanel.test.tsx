@@ -19,6 +19,7 @@ const theirs: AdminPost = {
   slug: 'my-post',
   bodyMarkdown: '甲',
   status: 'draft',
+  language: 'zh',
   version: 2,
   hasUnpublishedChanges: false,
   publicSlug: null,

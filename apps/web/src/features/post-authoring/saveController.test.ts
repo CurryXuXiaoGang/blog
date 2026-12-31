@@ -28,6 +28,7 @@ function post(version: number, fields: PostFields, over: Partial<AdminPost> = {}
     id: ID,
     ...fields,
     status: 'draft',
+    language: 'zh',
     version,
     hasUnpublishedChanges: false,
     publicSlug: null,

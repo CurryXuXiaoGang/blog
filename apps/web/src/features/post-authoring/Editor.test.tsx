@@ -41,6 +41,7 @@ function post(over: Partial<AdminPost> = {}): AdminPost {
     bodyMarkdown: '## 小标题',
     tags: [],
     status: 'draft',
+    language: 'zh',
     version: 1,
     hasUnpublishedChanges: false,
     publicSlug: null,

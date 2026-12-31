@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
+from app.content.models import Language
 from app.core.schemas import CamelModel
 
 
@@ -28,6 +29,7 @@ class AdminMediaPost(CamelModel):
     id: uuid.UUID
     title: str
     published: bool  # readers see the image in it now
+    language: Language  # that of the title
 
 
 class AdminMediaItem(CamelModel):
@@ -39,6 +41,7 @@ class AdminMediaItem(CamelModel):
     created_at: datetime
     deleted_at: datetime | None
     alt: str
+    alt_language: Language  # of the text that gave alt; zh when there is none
     posts: list[AdminMediaPost]
 
 

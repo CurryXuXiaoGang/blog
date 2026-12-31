@@ -23,6 +23,7 @@ const hit = (slug: string): Found['items'][number] => ({
   title: plain(`示例 ${slug}`),
   snippet: plain('片段'),
   publishedAt: '2026-12-10T17:00:00Z',
+  language: 'zh',
 })
 
 function givenFound(items: Found['items'], total = items.length) {
@@ -70,6 +71,7 @@ describe('结果的排序与显示', () => {
         ],
         snippet: plain('先说结论'),
         publishedAt: '2026-12-10T17:00:00Z',
+        language: 'zh',
       },
       {
         slug: 'a',
@@ -80,6 +82,7 @@ describe('结果的排序与显示', () => {
           { text: '…', hit: false },
         ],
         publishedAt: '2026-12-28T04:00:00Z',
+        language: 'zh',
       },
     ])
     const { container } = await open('缓存')

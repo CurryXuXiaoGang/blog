@@ -9,6 +9,7 @@ const POST: AdminPost = {
   ...BLANK,
   id: '00000000-0000-4000-8000-000000000001',
   status: 'draft',
+  language: 'zh',
   version: 1,
   hasUnpublishedChanges: false,
   publicSlug: null,
