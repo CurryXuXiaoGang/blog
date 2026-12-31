@@ -14,8 +14,33 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.author_data import repositories, service
 from tests.auth_keys import jwks, make_keypair, sign
-from tests.integration.admin_client import JWK, KEY, admin_client, build_app, token
+from tests.integration.admin_client import (
+    AUTHOR,
+    JWK,
+    KEY,
+    STRANGER,
+    WRITER,
+    WRITER_B,
+    add_writer,
+    admin_client,
+    build_app,
+    same_app_client,
+    token,
+)
+from tests.integration.author_content import (
+    AT,
+    OWNED,
+    PEN_NAME,
+    Rows,
+    image_row,
+    rows_of,
+    seed_others,
+    seed_writer,
+    stored_rows,
+    working_copy,
+)
 from tests.integration.posts_factory import make_post
 
 _URL = "/api/v1/internal/account-events"
@@ -247,3 +272,161 @@ async def test_处理通知不留账号信息__拒绝后的日志(
 
     assert response.status_code == 401
     _assert_nothing_logged(caplog, notice)
+
+
+async def _seed_content(session: AsyncSession) -> None:
+    """The owner and a second writer (seed_others), and a writer with something of each kind."""
+    await seed_others(session)
+    await seed_writer(session)
+    await make_post(session, "hello", published_at=AT, body="林一的正文", user_id=WRITER)
+    session.add_all([working_copy(WRITER), image_row(WRITER), image_row(WRITER, deleted_at=AT)])
+    await session.commit()
+
+
+def _assert_seeded(rows: Rows) -> None:
+    """So that nothing being changed cannot mean there was nothing to change."""
+    assert all(rows_of(rows, None)[name] for name in OWNED - {"authors"})  # never listed
+
+
+async def _notify(client: httpx.AsyncClient, account_id: str) -> int:
+    response = await client.post(_URL, headers=_bearer(_event(sub=account_id)))
+    return response.status_code
+
+
+async def test_账号注销后处理作者内容__直接注销(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await _seed_content(db_session)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+    public = ["/api/v1/posts/hello", "/api/v1/authors/linyi"]
+
+    async with _notices(postgres_url, app) as client, same_app_client(app, sub=None) as reader:
+        assert [(await reader.get(path)).status_code for path in public] == [200, 200]
+
+        assert await _notify(client, WRITER) == 204
+        first = await stored_rows(db_session)
+        assert await _notify(client, WRITER) == 204
+
+        assert [(await reader.get(path)).status_code for path in public] == [404, 404]
+    rows = await stored_rows(db_session)
+    assert rows == first
+    stored = repr(rows)
+    for secret in (WRITER, PEN_NAME, "林一"):
+        assert secret not in stored
+    assert [row["user_id"] for row in rows["authors"]] == [WRITER_B]
+
+
+async def test_账号注销后处理作者内容__处理失败(
+    postgres_url: str, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _seed_content(db_session)
+    before = await stored_rows(db_session)
+    app = build_app(postgres_url)
+    real = repositories.delete_member
+
+    async def _fail(session: AsyncSession, user_id: str) -> None:
+        await real(session, user_id)  # the last statement ran, and nothing is committed
+        raise RuntimeError("database gone")
+
+    async with _notices(postgres_url, app) as client:
+        with monkeypatch.context() as broken:
+            broken.setattr(repositories, "delete_member", _fail)
+            assert await _notify(client, WRITER) == 500
+        assert await stored_rows(db_session) == before
+
+        assert await _notify(client, WRITER) == 204
+
+    assert WRITER not in repr(await stored_rows(db_session))
+
+
+async def test_账号注销后处理作者内容__保留匿名的文章不受影响(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await _seed_content(db_session)
+    await make_post(db_session, "kept", published_at=AT, body="留下的正文", user_id="departed")
+    db_session.add_all([working_copy("departed"), image_row("departed")])
+    await db_session.commit()
+    before = rows_of(await stored_rows(db_session), "departed")
+    assert all(before[name] for name in ("posts", "post_working_copies", "media"))
+    app = build_app(postgres_url)
+
+    async with _notices(postgres_url, app) as client, same_app_client(app, sub=None) as reader:
+        assert await _notify(client, WRITER) == 204
+        assert (await reader.get("/api/v1/posts/kept")).status_code == 200
+
+    assert rows_of(await stored_rows(db_session), "departed") == before
+
+
+@pytest.mark.parametrize("account_id", [WRITER, WRITER_B, STRANGER])
+async def test_站长的内容不受退出与注销影响__别人注销(
+    postgres_url: str, db_session: AsyncSession, account_id: str
+) -> None:
+    await _seed_content(db_session)
+    before = await stored_rows(db_session)
+    _assert_seeded(before)
+
+    async with _notices(postgres_url, build_app(postgres_url)) as client:
+        assert await _notify(client, account_id) == 204
+
+    assert rows_of(await stored_rows(db_session), None) == rows_of(before, None)
+
+
+async def test_站长的内容不受退出与注销影响__站长账号的通知(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await _seed_content(db_session)
+    # written under the owner's own id, as by an invited writer later configured as the owner:
+    # nothing at all is to be deleted for that account
+    await make_post(db_session, "mine", published_at=AT, user_id=AUTHOR)
+    db_session.add_all([working_copy(AUTHOR), image_row(AUTHOR)])
+    await add_writer(db_session, AUTHOR)
+    before = await stored_rows(db_session)
+    _assert_seeded(before)
+
+    async with _notices(postgres_url, build_app(postgres_url)) as client:
+        assert await _notify(client, AUTHOR) == 204
+
+    assert await stored_rows(db_session) == before
+
+
+async def test_站长的内容不受退出与注销影响__没有配置站长(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await _seed_content(db_session)
+    before = await stored_rows(db_session)
+    _assert_seeded(before)
+
+    async with _notices(postgres_url, build_app(postgres_url, author=None)) as client:
+        assert await _notify(client, WRITER) == 204
+
+    after = await stored_rows(db_session)
+    assert rows_of(after, None) == rows_of(before, None)
+    assert WRITER not in repr(after)  # the notice was handled, not ignored
+
+
+async def _assert_refused(session: AsyncSession, owner_id: str | None, account_id: str) -> None:
+    """The handler is called directly: the endpoint answers 401 to an empty id."""
+    await _seed_content(session)
+    session.add_all([working_copy("removed"), image_row("departed")])
+    await session.commit()
+    before = await stored_rows(session)
+    _assert_seeded(before)
+
+    await service.account_cleanup(owner_id)(session, account_id)
+    await session.commit()
+
+    assert await stored_rows(session) == before
+
+
+@pytest.mark.parametrize("owner_id", [AUTHOR, None])
+async def test_站长的内容不受退出与注销影响__账号编号为空(
+    db_session: AsyncSession, owner_id: str | None
+) -> None:
+    await _assert_refused(db_session, owner_id, "")
+
+
+@pytest.mark.parametrize("marker", ["removed", "departed"])
+async def test_站长的内容不受退出与注销影响__账号编号是标记值(
+    db_session: AsyncSession, marker: str
+) -> None:
+    await _assert_refused(db_session, AUTHOR, marker)
