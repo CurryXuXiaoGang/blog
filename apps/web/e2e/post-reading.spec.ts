@@ -1,6 +1,7 @@
 /**
  * e2e tests for the article page (post-reading).
  */
+import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { clearPosts, seedPosts, type SeedPost } from './seed'
 
@@ -162,6 +163,151 @@ test('代码高亮与复制 / 长行在块内横向滚动', async ({ page }) => 
     ),
   ).toBe(true)
 })
+
+// ─── text 代码块换行 ───────────────────────────────────────────────────────────
+
+/** What a `text` block holds: long lines, an unbreakable address, indentation and blank lines. */
+const TEXT = [
+  `${'这是一句很长的中文，'.repeat(24)}完。`,
+  `${'a long English sentence that has to wrap '.repeat(6)}done.`,
+  `https://example.com/${'a'.repeat(200)}`,
+  '    行首有四个空格',
+  '',
+  '',
+  '两个空行之后',
+].join('\n')
+const TEXT_BLOCK = `\`\`\`text\n${TEXT}\n\`\`\``
+
+const textBlock = (page: Page) => page.getByRole('group', { name: '代码，text' })
+
+const noPageScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+
+/** Where the character at `index` of the block's text is drawn. */
+const characterAt = (block: Locator, index: number) =>
+  block.evaluate((el, index) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    let left = index
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text
+      if (left < node.length) {
+        const range = document.createRange()
+        range.setStart(node, left)
+        range.setEnd(node, left + 1)
+        const { x, y, width, height } = range.getBoundingClientRect()
+        return { x, y, width, height }
+      }
+      left -= node.length
+    }
+    throw new Error('no character there')
+  }, index)
+
+for (const width of [390, 320]) {
+  test(`代码高亮与复制 / text 代码块换行 — ${width}px 不用左右滚动，其他代码块照旧`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const long = 'a'.repeat(300)
+    await open(
+      page,
+      [TEXT_BLOCK, ...['', 'bash', 'js'].map((each) => `\`\`\`${each}\n${long}\n\`\`\``)].join(
+        '\n\n',
+      ),
+    )
+
+    const pre = textBlock(page)
+    await expect(pre).toHaveCSS('white-space', 'pre-wrap')
+    expect(await pre.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(await noPageScroll(page)).toBe(true)
+    await expect(pre).not.toHaveAttribute('tabindex')
+
+    // The author's spaces and empty lines are on screen, not only in the text.
+    expect(await pre.evaluate((el) => el.textContent)).toBe(`${TEXT}\n`)
+    const indented = await characterAt(pre, TEXT.indexOf('行首'))
+    const flush = await characterAt(pre, TEXT.indexOf('两个空行之后'))
+    // Monospace: a space is as wide as the h that starts the address.
+    const column = (await characterAt(pre, TEXT.indexOf('https'))).width
+    expect(Math.abs(indented.x - flush.x - 4 * column)).toBeLessThanOrEqual(1)
+    const lineHeight = await pre.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight))
+    // The indented line and the two empty ones.
+    expect(Math.abs(flush.y - indented.y - 3 * lineHeight)).toBeLessThanOrEqual(2)
+
+    // Tab goes from the block's own copy button straight to the next block's.
+    await copy(page).first().focus()
+    await page.keyboard.press('Tab')
+    await expect(copy(page).nth(1)).toBeFocused()
+
+    const others = [
+      page.getByRole('group', { name: '代码', exact: true }),
+      page.getByRole('group', { name: '代码，bash' }),
+      page.getByRole('group', { name: '代码，js' }),
+    ]
+    for (const other of others) {
+      await expect(other).toHaveCSS('white-space', 'pre')
+      expect(await other.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+      await expect(other).toHaveAttribute('tabindex', '0')
+    }
+  })
+}
+
+test.describe('text 代码块的复制', () => {
+  test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
+
+  const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText())
+  /** The block itself ends with a line break, which a selection may take along. */
+  const withoutLastBreak = async (page: Page) => (await clipboard(page)).replace(/\n$/, '')
+
+  test('代码高亮与复制 / text 代码块换行：点「复制」得到原文', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await open(page, TEXT_BLOCK)
+
+    await copy(page).click()
+
+    await expect(page.getByText('已复制')).toBeVisible()
+    expect(await clipboard(page)).toBe(TEXT)
+  })
+
+  test('代码高亮与复制 / text 代码块换行：全选后用键盘复制得到原文', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await open(page, TEXT_BLOCK)
+    await page.evaluate(() => navigator.clipboard.writeText(''))
+
+    await textBlock(page).evaluate((el) => getSelection()!.selectAllChildren(el))
+    await page.keyboard.press('ControlOrMeta+c')
+
+    await expect.poll(() => withoutLastBreak(page)).toBe(TEXT)
+  })
+
+  test('代码高亮与复制 / text 代码块换行：鼠标拖选后用键盘复制得到原文', async ({ page }) => {
+    // Tall enough for the whole block, so that the drag does not scroll.
+    await page.setViewportSize({ width: 390, height: 1600 })
+    await open(page, TEXT_BLOCK)
+    await page.evaluate(() => navigator.clipboard.writeText(''))
+
+    const first = await characterAt(textBlock(page), 0)
+    const last = await characterAt(textBlock(page), TEXT.length - 1)
+    await page.mouse.move(first.x + 1, first.y + first.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(last.x + last.width - 1, last.y + last.height / 2, { steps: 20 })
+    await page.mouse.up()
+    await page.keyboard.press('ControlOrMeta+c')
+
+    await expect.poll(() => withoutLastBreak(page)).toBe(TEXT)
+  })
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`代码高亮与复制 / text 代码块换行：无障碍检查 — ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 320, height: 800 })
+    await open(page, `${TEXT_BLOCK}\n\n\`\`\`bash\necho ${'a'.repeat(300)}\n\`\`\``)
+
+    const { violations } = await new AxeBuilder({ page }).analyze()
+    expect(
+      violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id),
+    ).toEqual([])
+  })
+}
 
 // ─── 文章目录 ──────────────────────────────────────────────────────────────────
 

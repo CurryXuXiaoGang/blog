@@ -178,6 +178,25 @@ describe('Markdown 呈现', () => {
     }
   })
 
+  it.each([
+    ['围栏', '```text\nabc\n```'],
+    ['手写 HTML', '<pre><code class="language-text">abc</code></pre>'],
+  ])('代码高亮与复制 / text 代码块换行：不停键盘焦点（%s）', async (_, source) => {
+    await renderPost(source)
+    const pre = screen.getByRole('group', { name: '代码，text' })
+    expect(pre.tagName).toBe('PRE')
+    expect(pre.getAttribute('tabindex')).toBeNull()
+    expect(pre.getAttribute('lang')).toBe('zh-CN')
+  })
+
+  it.each(['', 'bash', 'js', 'plaintext', 'txt', 'Text'])(
+    '代码高亮与复制 / text 代码块换行：其他标注仍可聚焦滚动（%j）',
+    async (language) => {
+      const { container } = await renderPost(`\`\`\`${language}\nabc\n\`\`\``)
+      expect(container.querySelector('pre')!.getAttribute('tabindex')).toBe('0')
+    },
+  )
+
   it('Markdown 呈现：图片懒加载', async () => {
     await renderPost('![图](https://example.com/a.png)\n\n<img src="/b.png" alt="乙">')
     for (const name of ['图', '乙']) {
