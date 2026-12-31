@@ -228,3 +228,22 @@ SUGGESTION 新增一条：S5 只去掉「转后台」那一处的确认框判断
 | `make check`（合并提交上） | 退出 0：pytest 1111 passed，vitest 2075 passed（60 个文件），两个镜像构建成功，deploy-check 131 通过 / 0 失败 |
 | `make e2e E2E_ARGS=e2e/write-tags.spec.ts`（`f18fc08`） | 16 passed |
 | 完整 e2e 两片 | **没有在最终代码上跑**。本机最后一次完整跑是在 `ae89912`（代码同 `6fac0a9`），结果见上。协调者定由 GitHub 在 PR 上跑，合并前必须通过 |
+
+## 合入搜索（PR 19）之后
+
+时间：2026-12-31。合并提交 `5f586f3`（普通 merge `origin/main` `5c7b412`，没有 rebase）。由复查者本人合并和接标签，**这部分没有另一人复核**。
+
+- 冲突 9 个文件，两边都保留；`openapi.json` 与客户端用 `make api-client` 重新生成。
+- 首页两处都用了类名 `titleRow`（页面标题行、列表卡片标题行），没有文字冲突但样式会串：卡片那一行改名 `listHead`。
+- 相关文章接上标签（D32）：清单查询多读 `posts.tag_keys`。先写 5 条用例：改实现前 3 failed（标签相同的排前面、只改标签后下一次按新标签、下线的不因标签相同而列），2 条守护用例本来就过（只有标签相同不列、草稿与未更新的标签不算）。
+- 「链接可辨识」的键盘用例：首页标题到文章链接之间现在有搜索框、「搜索」「标签」「归档」，Tab 次数 11 改 13。
+
+| 命令（`5f586f3` 的内容） | 结果 |
+|---|---|
+| `make check` 第一次 | 失败：测试文件一行 101 字超过 ruff 上限；`ruff format` 后重跑 |
+| `make check` | 通过：pytest 1480，vitest 2184（65 个文件），deploy-check 131 通过 / 0 失败 |
+| `openspec validate --all --strict` | 13 项通过 |
+| `make e2e`：`post-browsing`、`post-search`、`post-listing` 与临时首页量测 | 78 passed |
+| 首页 320 / 390 / 640 / 1024 / 1280 × 16 / 32px × 中英 | 无横向滚动；搜索框在标题右侧或下一行，「标签」「归档」在其下的卡片标题行 |
+
+完整 e2e 由 GitHub 在 PR 上跑。
