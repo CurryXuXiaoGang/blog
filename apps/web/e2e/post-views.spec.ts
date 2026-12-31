@@ -24,7 +24,7 @@ const counted = (page: Page) =>
     )
     .then((response) => response.status())
 
-test('文章页显示阅读量 / 显示阅读量：中英两种', async ({ page, context, baseURL }) => {
+test('阅读量默认关闭 / 打开开关：文章页显示阅读量，中英两种', async ({ page, context, baseURL }) => {
   seed(1234)
   await page.goto('/posts/a/')
   await expect(page.getByRole('article').getByText('阅读 1,234', { exact: true })).toBeVisible()
