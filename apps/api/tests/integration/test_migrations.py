@@ -440,3 +440,56 @@ def test_迁移0010__原有文章算中文_旧式插入可用_回滚往返(postg
             assert _languages(table) == ["zh", "zh"]
     finally:
         _drop_db(admin_url, dbname)
+
+
+def test_迁移0012__读者表与注销标记表_回滚往返(postgres_url: str) -> None:
+    """0012 adds two tables and touches nothing else; the marker holds an account id and times."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "readers_roundtrip"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+
+    def _columns(table: str) -> set[str]:
+        async def _run() -> set[str]:
+            engine = create_async_engine(temp_url)
+            async with engine.connect() as conn:
+                result = await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns WHERE table_name = :t"
+                    ),
+                    {"t": table},
+                )
+                names = {str(row[0]) for row in result.fetchall()}
+            await engine.dispose()
+            return names
+
+        return asyncio.run(_run())
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0011")
+        before = set(_list_tables(temp_url))
+
+        for _ in range(2):
+            command.upgrade(cfg, "0012")
+            assert set(_list_tables(temp_url)) == before | {"readers", "deleted_accounts"}
+            assert _columns("deleted_accounts") == {"user_id", "created_at", "updated_at"}
+            assert _columns("readers") == {
+                "id",
+                "user_id",
+                "nickname",
+                "nickname_rev",
+                "trusted_at",
+                "blocked_at",
+                "created_at",
+                "updated_at",
+            }
+
+            command.downgrade(cfg, "0011")
+            assert set(_list_tables(temp_url)) == before
+    finally:
+        _drop_db(admin_url, dbname)

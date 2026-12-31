@@ -1,4 +1,5 @@
-"""The login cookie is read by the authoring API only; tokens and account ids are kept nowhere."""
+"""Only the authoring API and the readers' own read the login cookie. Tokens are kept nowhere, and
+account ids only as data about readers."""
 
 from __future__ import annotations
 
@@ -13,16 +14,20 @@ import pytest
 from sqlalchemy import Text, literal_column, select, table, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.readers.models import DeletedAccount
 from tests.auth_keys import jwks
 from tests.integration.admin_client import (
     AUTHOR,
     JWK,
+    SITE,
     STRANGER,
     admin_client,
     build_app,
     token,
 )
 from tests.integration.posts_factory import make_post
+from tests.integration.reader_client import PROBE, READER, probe_app, reader_token
+from tests.service_logs import served
 
 _POSTS = "/api/v1/admin/posts"
 _PUBLIC = "/api/v1/posts"
@@ -35,7 +40,7 @@ def _restore_log_level() -> Generator[None]:
     logging.getLogger().setLevel(level)
 
 
-async def test_只在写作接口读取登录Cookie__公开接口不读它(
+async def test_只在需要身份的接口读取登录Cookie__公开接口不读它(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await make_post(
@@ -185,3 +190,49 @@ async def test_各种结果下的日志与数据库(
         assert secret not in logged
         assert secret not in stored
         assert all(secret not in r.text for r in [*responses, created])
+
+
+@pytest.mark.usefixtures("_restore_log_level")
+async def test_读者操作的日志__无账号编号(
+    postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good = reader_token(nickname="甲", nickname_rev=1)
+    expired = reader_token(exp=int(time.time()) - 60)
+    app = probe_app(postgres_url, log_level="DEBUG")
+    serve_keys = httpx.MockTransport(lambda _: httpx.Response(200, json=jwks(JWK)))
+    # a real server, so that its access log is searched too
+    async with served(app) as client, httpx.AsyncClient(transport=serve_keys) as keys:
+        # once this is answered the app has started, and has the verifier whose keys are replaced
+        assert (await client.get("/healthz")).status_code == 200
+        app.state.token_verifier.http = keys
+        client.headers.update({"Cookie": f"cx_access={good}", "Origin": SITE})
+        responses = [
+            await client.put(PROBE),  # makes the row
+            await client.get(PROBE),  # reads it
+            await client.put(PROBE),
+            await client.delete(PROBE),
+            await client.put(PROBE, headers={"Origin": "https://curryxu.com"}),
+            await client.get(PROBE, headers={"Cookie": f"cx_access={expired}"}),
+            await client.post(PROBE, json={}),
+            await client.get(f"{PROBE}/boom"),
+        ]
+        db_session.add(DeletedAccount(user_id=READER))
+        await db_session.commit()
+        responses.append(await client.put(PROBE))
+
+    assert [r.status_code for r in responses] == [204, 200, 204, 204, 403, 401, 400, 500, 401]
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err
+    stored = await _everything_stored(db_session)
+    # both searches look at the real thing
+    assert "authentication failed: unauthenticated" in logged
+    assert "unhandled error" in logged
+    assert READER in stored and "甲" in stored
+
+    for used in (good, expired):
+        for secret in (used, *used.split(".")[1:]):
+            assert secret not in logged
+            assert secret not in stored
+            assert all(secret not in r.text for r in responses)
+    assert READER not in logged
+    assert all(READER not in r.text for r in responses)

@@ -15,7 +15,7 @@ from app.content.inbox.service import DraftStore
 from app.content.interactions.views_service import ViewDedupe, run_expiry
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
-from app.core.admin import install_admin_middleware
+from app.core.admin import install_private_middleware
 from app.core.auth import TokenVerifier
 from app.core.config import Settings, get_settings
 from app.core.db.session import (
@@ -117,7 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)
-    install_admin_middleware(app)
+    install_private_middleware(app)
     install_custom_openapi(app)
 
     return app

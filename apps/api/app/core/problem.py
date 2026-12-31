@@ -17,9 +17,12 @@ logger = logging.getLogger(__name__)
 
 PROBLEM_JSON = "application/problem+json"
 
-# the authoring API: its responses are never cached and its errors are made for the writing pages
+# the authoring API: its errors are made for the writing pages
 _ADMIN_PREFIX = "/api/v1/admin/"
-ADMIN_HEADERS = {"Cache-Control": "private, no-store"}
+# the API of a signed-in reader
+_READER_PREFIX = "/api/v1/me/"
+# neither is ever cached
+PRIVATE_HEADERS = {"Cache-Control": "private, no-store"}
 
 _ERROR_CODES = {"missing": "required", "string_too_long": "too_long", "too_long": "too_long"}
 # fixed wording: pydantic's own messages can quote the input
@@ -28,6 +31,14 @@ _ERROR_MESSAGES = {"required": "此项必填", "too_long": "内容过长", "inva
 
 def is_admin_path(path: str) -> bool:
     return path.startswith(_ADMIN_PREFIX)
+
+
+def is_reader_path(path: str) -> bool:
+    return path.startswith(_READER_PREFIX)
+
+
+def is_private_path(path: str) -> bool:
+    return is_admin_path(path) or is_reader_path(path)
 
 
 class ProblemDetails(CamelModel):
@@ -161,5 +172,5 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         logger.exception("unhandled error")
         # this handler runs outside every user middleware, so it adds the header itself
-        headers = ADMIN_HEADERS if is_admin_path(request.scope["path"]) else None
+        headers = PRIVATE_HEADERS if is_private_path(request.scope["path"]) else None
         return problem_response(500, "Internal server error", headers=headers)
