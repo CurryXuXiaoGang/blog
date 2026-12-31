@@ -20,7 +20,18 @@
 
 ### 归档状态
 
-**未归档。** 协调方要求（任务书补充五、六）：PR #26（add-post-ownership）合并并并入本分支后，按合并后的主规格重写「博客数据库不保存账号数据」「登录凭据与账号编号不外泄」两条增量、保留受邀作者例外与场景，再 validate、归档。同时要做：本分支迁移 `0012`/`0013` 与 #26 的 `0012` 撞号，需改为 `0013`/`0014`；解 7 个冲突文件（`core/admin.py`、`models.py`、`test_credential_privacy.py`、`test_migrations.py`、api-client 的 `index.ts` 与 `sdk.gen.ts`、`docs/baseline/arch.md`），之后重跑整套检查。
+**未归档。** 协调方要求（任务书补充五、六）的归档前事项已做：PR #26（add-post-ownership）已并入（`34340b1c`）；迁移改号为 `0013`、`0014`；四条 MODIFIED 增量已与合并后的主规格逐行对照，受邀作者的例外与场景保留（取舍见 design.md「合并 PR #26」）。
+
+合并后重跑（提交 `f6e53289`，2027-01-01，均经排队锁）：
+
+| 命令 | 结果 |
+|---|---|
+| `make check` | 退出 0：api pytest 1862 passed；web vitest 78 文件 2656 passed；接口契约、lint、类型检查、build、deploy-check 通过 |
+| `make e2e` | 退出 0：613 passed、10 skipped |
+| `openspec validate add-post-reactions --strict` | valid |
+| 文章页脚本体积（post-quality 端到端） | 151926 / 153600 B（gzip） |
+
+合并后新增的两处修复没有经过独立的 OpenSpec Verify：注销的受邀作者不能再写（`2d573829`）、晚到的 401 不再续期一次（`de25cece`）。
 
 ### 实施中的问题
 
