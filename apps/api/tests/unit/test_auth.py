@@ -239,6 +239,67 @@ async def test_日志只记错误码与异常类名(
     assert unknown not in caplog.text and "90909" not in caplog.text
 
 
+def _event(**overrides: Any) -> str:
+    return sign(KEY_1, "k1", **{"aud": "blog-events", "type": "account.deleted", **overrides})
+
+
+def _as_event(**overrides: Any) -> dict[str, Any]:
+    return claims(**{"aud": "blog-events", "type": "account.deleted", **overrides})
+
+
+BAD_EVENT_TOKENS: dict[str, Callable[[], str | None]] = {
+    "HS256": lambda: jwt.encode(_as_event(), "s" * 32, algorithm="HS256", headers={"kid": "k1"}),
+    "RS512": lambda: jwt.encode(_as_event(), KEY_1, algorithm="RS512", headers={"kid": "k1"}),
+    "别的私钥": lambda: sign(OTHER_KEY, "k1", aud="blog-events", type="account.deleted"),
+    "签发方错": lambda: _event(iss="https://evil.example.test"),
+    "受众 curryxu": lambda: _event(aud="curryxu"),
+    "缺 aud": lambda: _event(aud=...),
+    "type 错": lambda: _event(type="account.created"),
+    "缺 type": lambda: _event(type=...),
+    "过期 31 秒": lambda: _event(exp=int(time.time()) - 31),
+    "缺 exp": lambda: _event(exp=...),
+    "缺 sub": lambda: _event(sub=...),
+    "sub 为空串": lambda: _event(sub=""),
+    "无 kid": lambda: sign(KEY_1, None, aud="blog-events", type="account.deleted"),
+    "None": lambda: None,
+    "abc": lambda: "abc",
+}
+
+
+async def test_注销事件令牌__返回账号编号(verifier: TokenVerifier) -> None:
+    assert await verifier.verify_event(_event()) == "1001"
+
+
+@pytest.mark.parametrize("case", BAD_EVENT_TOKENS)
+async def test_拒绝不合格的注销通知__伪造或不合格的令牌(verifier: TokenVerifier, case: str) -> None:
+    with pytest.raises(UnauthorizedError) as rejected:
+        await verifier.verify_event(BAD_EVENT_TOKENS[case]())
+    assert rejected.value.extra == {"code": "unauthenticated"}
+
+
+async def test_注销事件令牌__过期20秒通过(verifier: TokenVerifier) -> None:
+    assert await verifier.verify_event(_event(exp=int(time.time()) - 20)) == "1001"
+
+
+async def test_注销事件令牌__不写认证日志(
+    verifier: TokenVerifier, endpoint: KeyEndpoint, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="app.core.auth")
+    for token in (None, _event(exp=int(time.time()) - 31), sign(KEY_2, "k2")):
+        with pytest.raises(UnauthorizedError):
+            await verifier.verify_event(token)
+    assert [r for r in caplog.records if r.name == "app.core.auth"] == []
+
+    endpoint.respond = _timeout
+    cold = TokenVerifier(ISSUER, httpx.AsyncClient(transport=httpx.MockTransport(endpoint)))
+    with pytest.raises(ServiceUnavailableError) as unavailable:
+        await cold.verify_event(_event())
+    assert unavailable.value.extra == {"code": "auth_unavailable"}
+    # the fetch warning is about the key endpoint, not about any notice
+    messages = [r.getMessage() for r in caplog.records if r.name == "app.core.auth"]
+    assert messages == ["public keys not fetched (ConnectTimeout)"]
+
+
 async def test_应用启动时建校验器关闭时释放连接() -> None:
     settings = Settings(
         app_env="local",

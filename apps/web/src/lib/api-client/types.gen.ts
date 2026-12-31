@@ -1583,6 +1583,35 @@ export type ReadFeedResponses = {
 
 export type ReadFeedResponse = ReadFeedResponses[keyof ReadFeedResponses];
 
+export type ReceiveAccountEventData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/internal/account-events';
+};
+
+export type ReceiveAccountEventErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReceiveAccountEventError = ReceiveAccountEventErrors[keyof ReceiveAccountEventErrors];
+
+export type ReceiveAccountEventResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ReceiveAccountEventResponse = ReceiveAccountEventResponses[keyof ReceiveAccountEventResponses];
+
 export type ReadMediaData = {
     body?: never;
     path: {

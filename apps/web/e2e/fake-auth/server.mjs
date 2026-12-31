@@ -22,14 +22,18 @@ const jwks = {
 
 const encode = (part) => Buffer.from(JSON.stringify(part)).toString('base64url')
 
-/** A token that lasts 15 minutes; `expired` ones ran out 15 minutes ago. */
-function token(sub, { mfa = true, expired = false } = {}) {
+/**
+ * A token that lasts 15 minutes; `expired` ones ran out 15 minutes ago. An account event names
+ * its own audience and type.
+ */
+function token(sub, { mfa = true, expired = false, aud = 'curryxu', type } = {}) {
   const now = Math.floor(Date.now() / 1000) - (expired ? 1800 : 0)
   const signed = [
     encode({ alg: 'RS256', typ: 'JWT', kid: KID }),
     encode({
       iss: ISSUER,
-      aud: 'curryxu',
+      aud,
+      ...(type ? { type } : {}),
       sub,
       iat: now,
       exp: now + 900,
@@ -157,7 +161,9 @@ createServer((request, response) => {
   if (url.pathname === '/e2e/token' && sub) {
     const mfa = url.searchParams.get('mfa') !== '0'
     const expired = url.searchParams.get('expired') === '1'
-    return reply(200, { token: token(sub, { mfa, expired }) })
+    const aud = url.searchParams.get('aud') ?? undefined
+    const type = url.searchParams.get('type') ?? undefined
+    return reply(200, { token: token(sub, { mfa, expired, aud, type }) })
   }
   if (url.pathname === '/e2e/refresh-count') return reply(200, { count: refreshCount })
   if (url.pathname === '/e2e/signed-in-count') return reply(200, { count: signedInCount })
