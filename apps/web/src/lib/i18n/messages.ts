@@ -75,6 +75,10 @@ export const zh = {
   searchFailed: '搜索暂时用不了，请稍后重试',
   searchTitle: '搜索 · curryxu',
   relatedPosts: '相关文章',
+
+  // post-views
+  views: '阅读 {n}',
+  oneView: '阅读 {n}',
 }
 
 export type MessageKey = keyof typeof zh
@@ -153,6 +157,10 @@ export const en: Record<MessageKey, string> = {
   searchFailed: 'Search isn’t available right now. Please try again later.',
   searchTitle: 'Search · curryxu',
   relatedPosts: 'Related posts',
+
+  // post-views
+  views: '{n} views',
+  oneView: '{n} view',
 }
 
 const tables = { zh, en }

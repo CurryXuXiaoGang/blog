@@ -1,12 +1,18 @@
 import { render, screen, within } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getPost, relatedPosts } from '@/lib/api-client'
+import { countPostView, getPost, getPostStats, relatedPosts } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { proxy } from '@/proxy'
 import PostPage, { generateMetadata } from './page'
 
-vi.mock('@/lib/api-client', () => ({ getPost: vi.fn(), relatedPosts: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({
+  getPost: vi.fn(),
+  relatedPosts: vi.fn(),
+  getPostStats: vi.fn(),
+  countPostView: vi.fn(),
+}))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   usePathname: () => '/posts/a/',
@@ -48,6 +54,10 @@ beforeEach(() => {
   vi.mocked(relatedPosts)
     .mockReset()
     .mockResolvedValue({ data: { items: [] } } as never)
+  vi.mocked(getPostStats)
+    .mockReset()
+    .mockResolvedValue({ data: { views: 1234 } } as never)
+  vi.mocked(countPostView).mockReset()
 })
 
 afterEach(() => vi.restoreAllMocks())
@@ -111,15 +121,20 @@ describe('文章页内容', () => {
 })
 
 /** The page renders an async component, which only a server can; this one is awaited here. */
-async function openArticle() {
-  const [data, article] = (await PostPage(props())).props.children as React.ReactElement[]
+async function articleTree(slug = 'a') {
+  const page = await PostPage({ ...props(), params: Promise.resolve({ slug }) })
+  const [data, article] = page.props.children as React.ReactElement[]
   const type = article!.type as (props: unknown) => Promise<React.ReactElement>
-  return render(
+  return (
     <>
       {data}
       {await type(article!.props)}
-    </>,
+    </>
   )
+}
+
+async function openArticle() {
+  return render(await articleTree())
 }
 
 const jsonLd = (container: HTMLElement) =>
@@ -170,6 +185,41 @@ describe('文章页的相关文章', () => {
 
     expect(screen.getByText('正文在这里')).toBeInTheDocument()
     expect(screen.queryByText('相关文章')).toBeNull()
+  })
+
+  it('文章页显示阅读量 / 显示阅读量：在正文之后、相关文章之前', async () => {
+    apiAnswers(200, POST)
+    vi.mocked(relatedPosts).mockResolvedValue({ data: { items: RELATED } } as never)
+    await openArticle()
+
+    const views = await screen.findByText('阅读 1,234')
+    const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
+    expect(screen.getByText('正文在这里').compareDocumentPosition(views) & FOLLOWING).toBeTruthy()
+    const section = screen.getByRole('region', { name: '相关文章' })
+    expect(views.compareDocumentPosition(section) & FOLLOWING).toBeTruthy()
+    expect(getPostStats).toHaveBeenCalledExactlyOnceWith({ path: { slug: 'a' } })
+  })
+
+  it('文章页显示阅读量 / 换到另一篇时不沿用上一篇的数字', async () => {
+    apiAnswers(200, POST)
+    const page = await openArticle()
+    await screen.findByText('阅读 1,234')
+
+    vi.mocked(getPostStats).mockReturnValue(new Promise(() => {}) as never)
+    page.rerender(await articleTree('b'))
+
+    expect(getPostStats).toHaveBeenLastCalledWith({ path: { slug: 'b' } })
+    expect(screen.queryByText('阅读 1,234')).toBeNull()
+  })
+
+  it('停留后计一次阅读 / 只抓取页面：服务端渲染不读也不计阅读量', async () => {
+    apiAnswers(200, POST)
+    const html = renderToStaticMarkup(await articleTree())
+
+    expect(html).toContain('正文在这里')
+    expect(html).not.toContain('阅读 ')
+    expect(getPostStats).not.toHaveBeenCalled()
+    expect(countPostView).not.toHaveBeenCalled()
   })
 
   it.each([

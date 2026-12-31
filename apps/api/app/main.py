@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from app import probes
 from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
+from app.content.interactions.views_service import ViewDedupe, run_expiry
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
 from app.core.admin import install_admin_middleware
@@ -25,7 +26,7 @@ from app.core.db.session import (
 from app.core.logging import setup_logging
 from app.core.openapi import install_custom_openapi, operation_id
 from app.core.problem import install_error_handlers
-from app.core.quota import ByteBudget, DailyByteCounter, WindowCounter
+from app.core.quota import ByteBudget, DailyByteCounter, KeyedWindowCounter, WindowCounter
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -54,7 +55,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         factory = create_session_factory(_settings)
         app.state.session_factory = factory
         inbox: asyncio.Task[None] | None = None
+        expiry: asyncio.Task[None] | None = None
         try:
+            if _settings.view_count_enabled:
+                expiry = asyncio.create_task(
+                    run_expiry(
+                        lambda: app.state.clock(),
+                        app.state.view_dedupe,
+                        app.state.view_address_rate,
+                    )
+                )
             # a local stand-in starts empty; production's bucket comes from CloudFormation
             if not _settings.is_production and _settings.s3_endpoint_url:
                 try:
@@ -76,10 +86,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     inbox = asyncio.create_task(run_inbox(app.state.storage, sessions, store))
                 yield
         finally:
-            if inbox is not None:
-                inbox.cancel()
-                # not `await inbox`: that would raise the cancellation just asked for
-                await asyncio.wait([inbox])
+            for task in (inbox, expiry):
+                if task is not None:
+                    task.cancel()
+                    # not `await task`: that would raise the cancellation just asked for
+                    await asyncio.wait([task])
             await dispose_session_factory(factory)
 
     # A slash redirect is absolute and, behind the site's proxy, would name the address inside the
@@ -96,6 +107,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
+    # view counting (post-views design D8, D15): all in this process, which is the only task
+    app.state.view_address_rate = KeyedWindowCounter(30, 60)
+    app.state.view_site_rate = WindowCounter(600, 60)
+    app.state.view_dedupe = ViewDedupe()
     # what a deleted account's notice runs; a change that keeps data about readers appends here
     app.state.account_cleanups = list[AccountCleanup]()
     app.state.feed_rate = WindowCounter(120, 60)  # both addresses, all readers (design D21)

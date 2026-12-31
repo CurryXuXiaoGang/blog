@@ -2784,6 +2784,41 @@ describe('本机备份按账号分开', () => {
     expect(api.create).not.toHaveBeenCalled()
   })
 
+  it.each(['还没选', '丢弃之后'])(
+    '未保存内容的本机备份 / 已删除的文章%s就离开：不写空白备份盖住别的',
+    async (when) => {
+      awaitBackupScope()
+      writeBackup(ID, {
+        title: '不知是谁的',
+        summary: '',
+        slug: '',
+        bodyMarkdown: '',
+        baseVersion: 1,
+        changedAt: '2026-12-27T13:30:00Z',
+      })
+      api.me.mockResolvedValue(account('a'))
+      api.get.mockResolvedValue(failed({ kind: 'not_found' }))
+      await open(ID)
+      const before = backupKeys()
+      if (when === '丢弃之后') {
+        fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
+        answer('丢弃')
+        await pass(0)
+      }
+
+      fireEvent(document, new Event('visibilitychange'))
+      fireEvent(window, new Event('pagehide'))
+      await pass(2000)
+      cleanup()
+
+      expect(backupKeys()).toEqual(when === '还没选' ? before : [])
+      if (when === '还没选') {
+        await open(ID)
+        expect(screen.getByText('账号没确认时写下的')).toBeInTheDocument()
+      }
+    },
+  )
+
   it('本机备份按账号分开 账号没确认时写下的：确认后在原编辑地址提示并标明', async () => {
     api.me.mockResolvedValue(failed({ kind: 'network' }))
     api.get.mockResolvedValue(found(post()))
