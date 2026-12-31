@@ -12,6 +12,7 @@ import pytest
 from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import main
 from app.content import repositories
 from app.content.models import PostStatus, PostWorkingCopy
 from app.content.search import index, service
@@ -130,6 +131,10 @@ async def test_搜索与推荐只含已发布内容__计算时不占数据库连
 
         monkeypatch.setattr(module, name, watched)
 
+    async def idle(*_: object) -> None:
+        """The purge at start takes a connection of its own, for as long as it happens to run."""
+
+    monkeypatch.setattr(main, "run_cleanup", idle)
     watch(index, "plain_text")
     watch(service, "term_patterns")
     watch(service, "rank_related")
