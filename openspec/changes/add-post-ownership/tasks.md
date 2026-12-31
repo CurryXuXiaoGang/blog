@@ -16,7 +16,7 @@
 - [x] 3.3 加遍历写作路由的隔离登记测试（Req: 别人的文章按不存在处理；Verify: 少登记一条路由时测试失败）
 
 ## 4. 本机备份
-- [ ] 4.1 提供 /api/v1/admin/me 并重新生成接口客户端（Req: 本机备份按账号分开；Verify: 后端集成测试与 make api-contract）
+- [x] 4.1 提供 /api/v1/admin/me 并重新生成接口客户端（Req: 本机备份按账号分开；Verify: 后端集成测试与 make api-contract）
 - [ ] 4.2 备份按账号分键，旧备份归站长（Req: 本机备份按账号分开；Verify: Vitest 覆盖换账号与旧备份，make e2e 现有备份用例通过）
 
 ## 5. 基线
