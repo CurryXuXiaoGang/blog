@@ -34,7 +34,10 @@ COPY alembic/ ./alembic/
 COPY alembic.ini ./
 COPY certs/ ./certs/
 
-ENV PATH="/app/.venv/bin:$PATH"
+# No bytecode cache: the non-root user cannot write it, so every health check
+# (a new python every 30s) fails the writes and grows the kernel's reclaimable memory.
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1
 
 USER appuser
 
