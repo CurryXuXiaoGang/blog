@@ -48,6 +48,7 @@
 - **D23 隐私政策不改** —— 不加 Cookie、不收新数据，访问日志已在政策第（八）项内 —— Agent 自定 —— arch §7。
 - **D24 不接微信 JS-SDK，不承诺微信、飞书显示卡片** —— 接 JS-SDK —— 本机打不开微信官方文档，飞书查不到官方说明；未经 JS-SDK 配置时卡片样式不由本站控制（未核实）—— Agent 自定 —— BR-10。
 - **D25 Search Console 本次不做** —— 上线时一并验证 —— robots.txt 的 Sitemap 行是 Google 认可的提交方式之一；收录与排名不保证 —— Agent 自定。
+- **D26 订阅源 subtitle 登记进写作页的原因清单** `post-authoring/serverReasons.json`，只加一行 `"curry 的博客": null`（null 表示这句不在写作页显示） —— 改现有检查 —— 现有检查要求后端每句中文都登记，任务书原本不让改写作页目录 —— 协调者 2026-12-31 同意，不是 owner 定的。
 
 ## Baseline Compliance
 

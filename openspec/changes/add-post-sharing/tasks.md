@@ -2,13 +2,13 @@
 
 ## 1. 先证明两个前提
 
-- [ ] 1.1 打开 `htmlLimitedBots`，证明自定义 User-Agent 拿到的 metadata 在 head 且 404、503 状态不变（Req: 元信息直接在页头；Verify: e2e 与 next-config 单测）
-- [ ] 1.2 做出两个 XML 端点的外壳（缓存、HEAD、限流）和 rewrite，证明经站点后 ETag、304、HEAD、429 保留（Req: 站点地图的缓存与限流、订阅源的缓存与限流；Verify: pytest 集成与 e2e）
+- [x] 1.1 打开 `htmlLimitedBots`，证明自定义 User-Agent 拿到的 metadata 在 head 且 404、503 状态不变（Req: 元信息直接在页头；Verify: e2e 与 next-config 单测）
+- [x] 1.2 做出两个 XML 端点的外壳（缓存、HEAD、限流）和 rewrite，证明经站点后 ETag、304、HEAD、429 保留（Req: 站点地图的缓存与限流、订阅源的缓存与限流；Verify: pytest 集成与 e2e）
 
 ## 2. 站点地图与订阅源
 
-- [ ] 2.1 生成站点地图内容（Req: 站点地图；Verify: pytest 集成覆盖发布状态、改 slug、空、读取失败）
-- [ ] 2.2 生成订阅源内容（Req: 订阅源内容、条目语言、订阅源只含已发布内容、订阅源始终合法；Verify: pytest 单元与集成，再跑 `make api-client`）
+- [x] 2.1 生成站点地图内容（Req: 站点地图；Verify: pytest 集成覆盖发布状态、改 slug、空、读取失败）
+- [x] 2.2 生成订阅源内容（Req: 订阅源内容、条目语言、订阅源只含已发布内容、订阅源始终合法；Verify: pytest 单元与集成，再跑 `make api-client`）
 
 ## 3. 页面元信息与分享
 
