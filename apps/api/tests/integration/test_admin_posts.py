@@ -12,10 +12,19 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import PostWorkingCopy
-from tests.integration.admin_client import SITE, admin_client
+from tests.integration.admin_client import (
+    SITE,
+    WRITER,
+    WRITER_B,
+    add_writer,
+    admin_client,
+    build_app,
+)
+from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
 
 _POSTS = "/api/v1/admin/posts"
+_SAVED = {"slug": "", "title": "改过", "summary": "", "bodyMarkdown": ""}
 _T0 = datetime(2026, 1, 1, tzinfo=UTC)
 _SUMMARY_FIELDS = {
     "id",
@@ -396,3 +405,112 @@ async def test_语言随草稿与发布版本走__新建时记下语言_没带�
     assert created.json()["language"] == stored
     assert read.json()["language"] == stored
     assert listed.json()["items"][0]["language"] == stored
+
+
+_DRAFTS_FULL = "草稿已达 100 篇，删掉一些再建"
+
+
+async def _add_drafts(session: AsyncSession, count: int, *, user_id: str | None) -> list[str]:
+    copies = [PostWorkingCopy(id=uuid.uuid4(), user_id=user_id) for _ in range(count)]
+    session.add_all(copies)
+    await session.commit()
+    return [str(copy.id) for copy in copies]
+
+
+def _new_post() -> dict[str, str]:
+    return {"id": str(uuid.uuid4()), "title": "新的一篇"}
+
+
+async def test_草稿数量上限__到达上限(postgres_url: str, db_session: AsyncSession) -> None:
+    await add_writer(db_session, WRITER)
+    drafts = await _add_drafts(db_session, 100, user_id=WRITER)
+
+    async with admin_client(postgres_url, sub=WRITER) as writer:
+        refused = await writer.post(_POSTS, json=_new_post())
+        saved = await writer.put(f"{_POSTS}/{drafts[0]}", json={**_SAVED, "version": 1})
+
+    _assert_problem(refused, 409, "draft_limit")
+    assert refused.json()["message"] == _DRAFTS_FULL
+    assert refused.json()["params"] == {"limit": 100}
+    # a draft already there is saved as before
+    assert saved.status_code == 200, saved.text
+    assert await _count_copies(db_session) == 100
+
+
+async def test_草稿数量上限__发布过的已删除的和别人的不计(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    await _add_drafts(db_session, 99, user_id=WRITER)
+    await _add_drafts(db_session, 5, user_id=WRITER_B)
+    published = await make_post(db_session, "out", published_at=_T0)
+    taken_down = await make_post(db_session, "down", status="unpublished", published_at=_T0)
+    db_session.add_all(
+        [
+            PostWorkingCopy(id=published.id, user_id=WRITER),
+            PostWorkingCopy(id=taken_down.id, user_id=WRITER),
+            PostWorkingCopy(user_id=WRITER, deleted_at=_T0),
+        ]
+    )
+    await db_session.commit()
+
+    async with admin_client(postgres_url, sub=WRITER) as writer:
+        accepted = await writer.post(_POSTS, json=_new_post())
+        refused = await writer.post(_POSTS, json=_new_post())
+
+    assert accepted.status_code == 201, accepted.text
+    _assert_problem(refused, 409, "draft_limit")
+
+
+async def test_草稿数量上限__删一篇后与站长(postgres_url: str, db_session: AsyncSession) -> None:
+    await add_writer(db_session, WRITER)
+    drafts = await _add_drafts(db_session, 100, user_id=WRITER)
+    await _add_drafts(db_session, 100, user_id=None)
+    app = build_app(postgres_url)
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        removed = await writer.post(f"{_POSTS}/{drafts[0]}/delete", json={"version": 1})
+        after_delete = await writer.post(_POSTS, json=_new_post())
+    async with admin_client(postgres_url, app=app) as owner:
+        owners = await owner.post(_POSTS, json=_new_post())
+
+    assert removed.status_code == 204, removed.text
+    assert after_delete.status_code == 201, after_delete.text
+    assert owners.status_code == 201, owners.text
+
+
+async def test_草稿数量上限__到达上限时重发与占用的编号照原样回答(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    drafts = await _add_drafts(db_session, 100, user_id=WRITER)
+    [others] = await _add_drafts(db_session, 1, user_id=WRITER_B)
+    deleted = PostWorkingCopy(user_id=WRITER, deleted_at=_T0)
+    db_session.add(deleted)
+    await db_session.commit()
+
+    async with admin_client(postgres_url, sub=WRITER) as writer:
+        resent = await writer.post(_POSTS, json={"id": drafts[0], "title": "开头"})
+        gone = await writer.post(_POSTS, json={"id": str(deleted.id), "title": "开头"})
+        taken = await writer.post(_POSTS, json={"id": others, "title": "开头"})
+
+    assert resent.status_code == 200, resent.text
+    _assert_problem(gone, 410, "post_deleted")
+    _assert_problem(taken, 409, "id_in_use")
+
+
+async def test_草稿数量上限__到达上限时并发新建只成一篇(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    await _add_drafts(db_session, 99, user_id=WRITER)
+
+    async with admin_client(postgres_url, sub=WRITER) as writer:
+        responses = await overlapped(
+            db_session,
+            writer.post(_POSTS, json=_new_post()),
+            writer.post(_POSTS, json=_new_post()),
+        )
+
+    assert sorted(r.status_code for r in responses) == [201, 409]
+    assert await _count_copies(db_session) == 100

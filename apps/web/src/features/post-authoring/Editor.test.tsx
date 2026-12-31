@@ -987,6 +987,25 @@ describe('未保存内容的本机备份', () => {
     expect(readBackup(ID)).toEqual(backup())
   })
 
+  it.each(['保存草稿', '发布'])(
+    '草稿数量上限 / 到达上限：点「%s」后提示，输入与本机备份都在',
+    async (button) => {
+      api.create.mockResolvedValue(failed({ kind: 'draft_limit', limit: 100 }))
+      await open(ID, true)
+      type('标题', '新的一篇')
+
+      fireEvent.click(screen.getByRole('button', { name: button }))
+      if (screen.queryByRole('dialog')) answer(button)
+      await pass(60_000)
+
+      expect(screen.getByRole('alert')).toHaveTextContent('草稿已达 100 篇，删掉一些再建')
+      expect(field('标题').value).toBe('新的一篇')
+      expect(readBackup(ID)).toMatchObject({ title: '新的一篇', baseVersion: null })
+      expect(api.create).toHaveBeenCalledTimes(1)
+      expect(api.publish).not.toHaveBeenCalled()
+    },
+  )
+
   it('编号被占用 / 地址栏与本机备份都改用新编号', async () => {
     api.create.mockResolvedValue(failed({ kind: 'id_in_use' }))
     await open(ID, true)

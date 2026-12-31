@@ -6,13 +6,15 @@ import type { BrowserContext } from '@playwright/test'
 
 const FAKE_AUTH = 'http://127.0.0.1:5175'
 
-export type Kind = 'author' | 'no-mfa' | 'stranger'
+export type Kind = 'author' | 'no-mfa' | 'stranger' | 'writer'
 
 /** The token parameters of each kind; the author is AUTHOR_ACCOUNT_ID in scripts/e2e.sh. */
 const TOKEN_QUERY: Record<Kind, string> = {
   author: 'sub=e2e-author',
   'no-mfa': 'sub=e2e-author&mfa=0',
   stranger: 'sub=e2e-stranger',
+  // invited only while a spec lists it (seed.ts addWriter)
+  writer: 'sub=e2e-writer',
 }
 
 async function call(path: string, init?: RequestInit): Promise<unknown> {

@@ -13,6 +13,7 @@ from app.content.admin_schemas import (
     AdminMe,
     AdminPost,
     AdminPostPage,
+    AdminQuota,
     AdminTags,
     CreateInput,
     SaveInput,
@@ -41,6 +42,7 @@ def _service(
         session,
         public_site_url=request.app.state.settings.public_site_url,
         owner_id=current_writer(request).owner_id,
+        clock=request.app.state.clock,
     )
 
 
@@ -52,6 +54,11 @@ async def get_admin_me(request: Request) -> AdminMe:
     owner_id = current_writer(request).owner_id
     scope = None if owner_id is None else hashlib.sha256(owner_id.encode()).hexdigest()[:16]
     return AdminMe(is_owner=owner_id is None, backup_scope=scope)
+
+
+@admin_router.get("/quota")
+async def get_admin_quota(service: Service) -> AdminQuota:
+    return await service.quota()
 
 
 def _require_profiles(request: Request) -> None:
@@ -114,7 +121,7 @@ async def save_admin_post(post_id: uuid.UUID, data: SaveInput, service: Service)
     return await service.save(post_id, data)
 
 
-@admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409))
+@admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409, 429))
 async def publish_admin_post(post_id: uuid.UUID, data: VersionInput, service: Service) -> AdminPost:
     return await service.publish(post_id, data.version)
 

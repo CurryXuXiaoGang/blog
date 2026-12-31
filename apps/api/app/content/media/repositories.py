@@ -138,13 +138,29 @@ async def find_in_use(
     return (await session.execute(statement)).scalars().all()
 
 
-async def count_created_since(session: AsyncSession, since: datetime) -> int:
+async def count_created_since(
+    session: AsyncSession, since: datetime, *, owner_id: str | None
+) -> int:
     """Deleted or not: each was an upload."""
-    statement = select(func.count()).select_from(Media).where(Media.created_at >= since)
+    statement = (
+        select(func.count())
+        .select_from(Media)
+        .where(owned_by(Media.user_id, owner_id), Media.created_at >= since)
+    )
     return (await session.execute(statement)).scalar_one()
 
 
-async def stored_bytes(session: AsyncSession, *, deleted_after: datetime) -> int:
-    """Of the images in use and of those that can still be restored."""
+async def stored_bytes(
+    session: AsyncSession, *, deleted_after: datetime, owner_id: str | None
+) -> int:
+    """Of the writer's images in use and of those that can still be restored."""
+    statement = select(func.coalesce(func.sum(Media.size_bytes), 0)).where(
+        owned_by(Media.user_id, owner_id), _listed(deleted_after)
+    )
+    return (await session.execute(statement)).scalar_one()
+
+
+async def stored_bytes_all(session: AsyncSession, *, deleted_after: datetime) -> int:
+    """The same over every account, as a total only."""
     statement = select(func.coalesce(func.sum(Media.size_bytes), 0)).where(_listed(deleted_after))
     return (await session.execute(statement)).scalar_one()

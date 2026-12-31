@@ -140,6 +140,21 @@ describe('图片页', () => {
     expect(screen.getByText('已用不到 1 MB / 2 GB')).toBeInTheDocument()
   })
 
+  it('图片页只显示自己的用量 / 受邀作者的用量与上限按 MB 写', async () => {
+    images.mockResolvedValue(
+      found([], {
+        totalBytes: 24 * 1024 ** 2,
+        totalLimitBytes: 200 * 1024 ** 2,
+        todayCount: 0,
+        dailyLimit: 20,
+      }),
+    )
+
+    await show()
+
+    expect(screen.getByText('已用 24 MB / 200 MB')).toBeInTheDocument()
+  })
+
   it('图片页 / 八成提示', async () => {
     images.mockResolvedValue(
       found([], { ...USAGE, totalBytes: 1.65 * 1024 ** 3 + 1024 ** 2, todayCount: 40 }),

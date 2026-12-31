@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import partial
 
 import httpx
@@ -13,6 +14,7 @@ from fastapi import FastAPI
 from moto import mock_aws
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.media.models import Media
 from app.content.models import Post, PostWorkingCopy
 from tests.image_samples import png
 from tests.integration.admin_client import (
@@ -24,7 +26,7 @@ from tests.integration.admin_client import (
     build_app,
     same_app_client,
 )
-from tests.integration.posts_factory import make_profile
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.test_admin_access import _admin_operations
 from tests.integration.test_media_serving import BUCKET, ENDPOINT, _upload
 
@@ -33,6 +35,7 @@ _POSTS = "/api/v1/admin/posts"
 _TAGS = "/api/v1/admin/tags"
 _MEDIA = "/api/v1/admin/media"
 _PROFILE = "/api/v1/admin/profile"
+_QUOTA = "/api/v1/admin/quota"
 _CONTENT = {"title": "别人的标题", "summary": "摘要", "bodyMarkdown": "正文"}
 # whose content it is, and who reaches for it; AUTHOR is the site owner, whose rows hold NULL
 _PAIRS = [(WRITER, WRITER_B), (WRITER, AUTHOR), (AUTHOR, WRITER)]
@@ -330,6 +333,23 @@ async def _cannot_restore_an_image(accounts: _Accounts) -> None:
     assert gone.status_code == 404, gone.text
 
 
+_NOTHING_USED = ("imageBytes", "uploadsToday", "drafts", "publishedToday")
+
+
+async def _use_some_of_everything(client: httpx.AsyncClient) -> None:
+    await _upload(client)
+    await _create(client, "kept-draft")
+    await _publish(client, await _create(client, "out"))
+
+
+async def _counts_only_its_own_usage(accounts: _Accounts) -> None:
+    await _use_some_of_everything(accounts.victim)
+
+    mine = (await accounts.actor.get(_QUOTA)).json()
+
+    assert [mine[name] for name in _NOTHING_USED] == [0, 0, 0, 0], mine
+
+
 async def _reads_only_its_own_profile(accounts: _Accounts) -> None:
     theirs = await accounts.victim.get(_PROFILE)
     mine = await accounts.actor.get(_PROFILE)
@@ -357,6 +377,7 @@ ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] =
     ("GET", _POSTS): _lists_no_posts,
     ("POST", _POSTS): _cannot_take_a_post_id,
     ("GET", _TAGS): _suggests_no_tags,
+    ("GET", _QUOTA): _counts_only_its_own_usage,
     ("GET", _PROFILE): _reads_only_its_own_profile,
     ("PUT", _PROFILE): _changes_only_its_own_profile,
     ("GET", _POST): partial(_cannot_reach_a_post, "get"),
@@ -383,6 +404,87 @@ def media_app(postgres_url: str) -> Iterator[FastAPI]:
             s3_endpoint_url=ENDPOINT,
             author_profiles_enabled=True,
         )
+
+
+async def test_写作页显示我的额度__受邀作者的四项已用与上限(
+    postgres_url: str, db_session: AsyncSession, media_app: FastAPI
+) -> None:
+    await add_writer(db_session, WRITER)
+    async with admin_client(postgres_url, sub=WRITER, app=media_app) as writer:
+        await _use_some_of_everything(writer)
+        # a deleted image can still be restored, so it still takes up room
+        media_id, _ = await _upload(writer)
+        assert (await writer.post(f"{_MEDIA}/{media_id}/delete")).status_code == 204
+        response = await writer.get(_QUOTA)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "isOwner": False,
+        "imageBytes": 2 * len(png(20, 10)),
+        "imageBytesLimit": 200 * 1024**2,
+        "uploadsToday": 2,
+        "uploadsLimit": 20,
+        "drafts": 1,
+        "draftsLimit": 100,
+        "publishedToday": 1,
+        "publishesLimit": 5,
+    }
+
+
+async def test_写作页显示我的额度__站长没有草稿与发布上限(
+    postgres_url: str, db_session: AsyncSession, media_app: FastAPI
+) -> None:
+    await add_writer(db_session, WRITER)
+    async with (
+        admin_client(postgres_url, app=media_app) as owner,
+        same_app_client(media_app, sub=WRITER) as writer,
+    ):
+        await _use_some_of_everything(owner)
+        await _create(writer, "not-the-owners")
+        answer = (await owner.get(_QUOTA)).json()
+
+    assert answer == {
+        "isOwner": True,
+        "imageBytes": len(png(20, 10)),
+        "imageBytesLimit": 2 * 1024**3,
+        "uploadsToday": 1,
+        "uploadsLimit": 50,
+        "drafts": 1,
+        "draftsLimit": None,
+        "publishedToday": 1,
+        "publishesLimit": None,
+    }
+
+
+async def test_写作页显示我的额度__上海零点前的上传与发布不算今天的(
+    postgres_url: str, db_session: AsyncSession, media_app: FastAPI
+) -> None:
+    # one minute past 00:00 on 2 March in Asia/Shanghai, which is still 1 March in UTC
+    media_app.state.clock = lambda: datetime(2026, 3, 1, 16, 1, tzinfo=UTC)
+    before = datetime(2026, 3, 1, 15, 59, tzinfo=UTC)
+    await add_writer(db_session, WRITER)
+    post = await make_post(db_session, "yesterdays", published_at=before)
+    post.user_id = WRITER
+    db_session.add(
+        Media(
+            id=uuid.uuid4(),
+            ext="png",
+            width=1,
+            height=1,
+            size_bytes=7,
+            created_at=before,
+            updated_at=before,
+            user_id=WRITER,
+        )
+    )
+    await db_session.commit()
+
+    async with admin_client(postgres_url, app=media_app, sub=WRITER) as writer:
+        answer = (await writer.get(_QUOTA)).json()
+
+    # the rows are the writer's, and are counted where the day does not matter
+    assert answer["imageBytes"] == 7
+    assert (answer["uploadsToday"], answer["publishedToday"]) == (0, 0)
 
 
 def test_别人的文章按不存在处理__每条写作路由都登记了隔离用例(postgres_url: str) -> None:
