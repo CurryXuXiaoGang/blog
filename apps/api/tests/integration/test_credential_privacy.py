@@ -26,11 +26,14 @@ from tests.integration.admin_client import (
     token,
 )
 from tests.integration.posts_factory import make_post
-from tests.integration.reader_client import PROBE, READER, probe_app, reader_token
+from tests.integration.reader_client import OTHER_READER, PROBE, READER, probe_app, reader_token
 from tests.service_logs import served
 
 _POSTS = "/api/v1/admin/posts"
 _PUBLIC = "/api/v1/posts"
+_LIKE = "/api/v1/me/posts/hello/like"
+_FAVORITE = "/api/v1/me/posts/hello/favorite"
+_EXPORT = "/api/v1/me/export"
 
 
 @pytest.fixture
@@ -241,3 +244,43 @@ async def test_读者操作的日志__无账号编号(
             assert all(secret not in r.text for r in responses)
     assert READER not in logged
     assert all(READER not in r.text for r in responses)
+
+
+@pytest.mark.usefixtures("_restore_log_level")
+async def test_读者操作的日志__点赞收藏与导出直到被限流(
+    postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    await make_post(db_session, "hello", published_at=now, title="标题", body="正文")
+    liker, exporter = reader_token(), reader_token(OTHER_READER)
+    app = build_app(postgres_url, reactions_enabled=True, log_level="DEBUG")
+    # held still, so that no rate window closes during the test
+    app.state.clock = lambda: now
+    serve_keys = httpx.MockTransport(lambda _: httpx.Response(200, json=jwks(JWK)))
+    # a real server, so that its access log is searched too
+    async with served(app) as client, httpx.AsyncClient(transport=serve_keys) as keys:
+        # once this is answered the app has started, and has the verifier whose keys are replaced
+        assert (await client.get("/healthz")).status_code == 200
+        app.state.token_verifier.http = keys
+        assert logging.getLogger().level == logging.DEBUG
+        client.headers.update({"Cookie": f"cx_access={liker}", "Origin": SITE})
+        reactions = [await client.put((_LIKE, _FAVORITE)[n % 2]) for n in range(32)]
+        client.headers.update({"Cookie": f"cx_access={exporter}"})
+        exports = [await client.get(_EXPORT) for _ in range(6)]
+
+    # both buttons share the limit
+    assert [r.status_code for r in reactions] == [200] * 30 + [429] * 2
+    assert [r.status_code for r in exports] == [200] * 5 + [429]
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err
+    # the search looks at the real thing: every request is in the access log, the refused ones too
+    for path in (_LIKE, _FAVORITE, _EXPORT):
+        assert path in logged
+    assert "429" in logged
+    # and the account did act
+    assert READER in await _everything_stored(db_session)
+
+    for account, used in ((READER, liker), (OTHER_READER, exporter)):
+        for secret in (account, used, *used.split(".")[1:]):
+            assert secret not in logged
+            assert all(secret not in r.text for r in [*reactions, *exports])

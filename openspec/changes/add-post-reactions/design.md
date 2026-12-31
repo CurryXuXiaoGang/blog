@@ -209,6 +209,11 @@
 - 收藏标题样式照 `PostList`（字号、字重、仅悬停与键盘焦点时下划线），样式测试的选择器白名单加一项。
 - 注销处理日志（D20）为 INFO `reader: id=<readers.id> action=account_deleted`，只在有读者行时写；写在提交之前，回滚的清除也会留下一行。
 
+### 验证修复（Agent 自定）
+
+- 被限流时点赞与收藏两个按钮都不可用（基线 design.md §6；服务端的上限合计两者），等待期间点击不发请求；另一个按钮这时才失败的话，只回到点击前，提示仍是要等多久。
+- 「我的数据」说明写「点赞或收藏后才保存」并写出账号编号；导出的文件不含账号编号，所以另列能导出的三项。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
@@ -216,7 +221,7 @@
 | arch §1 技术栈 | 现有栈，零新依赖 | 否 |
 | arch §2 绿灯 | 每批 `make check`、`make e2e` | 否 |
 | arch §3 分层与目录 | `content/interactions` 内 router → service → repository；`features/` 按能力 | 否 |
-| arch §3 个人数据强制规则 | 读者表有 `user_id` 与索引；读者侧查询都带 `user_id`；导出与注销登记并带测试 | **偏离**：公开评论列表、计数与审核队列按文章查询、不带 `user_id`（公开与审核正是功能本身） |
+| arch §3 个人数据强制规则 | 读者表有 `user_id` 与索引；读者侧查询都带 `user_id`；导出与注销登记并带测试 | **偏离**：公开评论列表、计数与审核队列按文章查询、不带 `user_id`（公开与审核正是功能本身）；`deleted_accounts` 的每日清除按时间删除到期的行、不带 `user_id`（清的是所有账号的到期标记） |
 | arch §3 接口约定 | `/api/v1/me/` 需登录；审核在 `/api/v1/admin/`；problem+json；分页默认 10 最大 50；公开 GET 带 ETag | 否 |
 | arch §3 数据库 | snake_case、timestamptz、外键索引、对外 uuid、只扩展 | 否 |
 | arch §4 编码 | strict；结构化日志不含账号编号；无字符串拼 SQL | 否 |

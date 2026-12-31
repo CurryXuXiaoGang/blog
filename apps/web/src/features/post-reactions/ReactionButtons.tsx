@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import Notice from './Notice'
 import { createReactions, type Kind } from './reactions'
@@ -19,6 +19,8 @@ export default function ReactionButtons({ slug, likes }: { slug: string; likes: 
   const [store] = useState(() => createReactions(slug, authUrl, likes))
   const { saved, want, problem, ...shown } = useSyncExternalStore(store.subscribe, store.snapshot)
   const buttons = useRef<Partial<Record<Kind, HTMLButtonElement | null>>>({})
+  const noticeId = useId()
+  const mustWait = problem?.failure.kind === 'rate_limited'
   const signedIn = entry === 'signed-in'
 
   // Only for a reader known to be signed in (design D50). Failing is not worth a word yet: a
@@ -39,6 +41,8 @@ export default function ReactionButtons({ slug, likes }: { slug: string; likes: 
       }}
       className={`${styles.button} ${styles.toggle}`}
       aria-pressed={on(kind)}
+      aria-disabled={mustWait}
+      aria-describedby={mustWait ? noticeId : undefined}
       onClick={() => store.ask(kind, !on(kind))}
     >
       {/* Filled when pressed: the state is not told by colour alone. */}
@@ -63,7 +67,7 @@ export default function ReactionButtons({ slug, likes }: { slug: string; likes: 
           </a>
         )}
       </div>
-      <div className={styles.notice} role="status">
+      <div id={noticeId} className={styles.notice} role="status">
         {problem && (
           <Notice
             failure={problem.failure}

@@ -368,6 +368,70 @@ describe('点赞收藏的频率限制', () => {
     await click(like())
     expectLike(true, 4)
   })
+
+  it.each([
+    ['点赞', like, likePost],
+    ['收藏', favorite, favoritePost],
+  ])(
+    '超过每分钟次数 / 点「%s」被限：两个按钮都不可用并说明原因，到时间才恢复',
+    async (_, button, call) => {
+      vi.mocked(call).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+      await open()
+      for (const each of [like(), favorite()]) {
+        expect(each).toHaveAttribute('aria-disabled', 'false')
+        expect(each).not.toHaveAccessibleDescription()
+      }
+      vi.useFakeTimers()
+      await click(button())
+      await act(() => vi.advanceTimersByTimeAsync(29_999))
+
+      for (const each of [like(), favorite()]) {
+        expect(each).toHaveAttribute('aria-disabled', 'true')
+        expect(each).toHaveAccessibleDescription('操作太频繁，请在 30 秒后再试')
+        await click(each)
+        expect(each).toHaveAttribute('aria-pressed', 'false')
+      }
+      expect(
+        vi.mocked(likePost).mock.calls.length + vi.mocked(favoritePost).mock.calls.length,
+      ).toBe(1)
+      expect(screen.getByRole('status')).toHaveTextContent('操作太频繁')
+
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      for (const each of [like(), favorite()]) {
+        expect(each).toHaveAttribute('aria-disabled', 'false')
+        await click(each)
+        expect(each).toHaveAttribute('aria-pressed', 'true')
+      }
+    },
+  )
+
+  it('超过每分钟次数 / 被限时另一个按钮的请求才失败：仍要等', async () => {
+    const put = later()
+    vi.mocked(favoritePost).mockReturnValue(put.answer)
+    vi.mocked(likePost).mockResolvedValue(refused(429, { retryAfterSeconds: 30 }))
+    await open()
+    await click(favorite())
+    await click(like())
+    await put.give(refused(500))
+
+    expect(screen.getByRole('status')).toHaveTextContent('操作太频繁')
+    expect(favorite()).toHaveAttribute('aria-disabled', 'true')
+    expect(favorite()).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('超过每分钟次数 / 等回音时又点了一次：被限后不再发', async () => {
+    const put = later()
+    vi.mocked(getMyReactions).mockResolvedValue(own(true))
+    vi.mocked(unlikePost).mockReturnValue(put.answer)
+    await open()
+    await click(like())
+    await click(like())
+    await put.give(refused(429, { retryAfterSeconds: 30 }))
+
+    expect(likePost).not.toHaveBeenCalled()
+    expect(like()).toHaveAttribute('aria-disabled', 'true')
+    expectLike(true, 3)
+  })
 })
 
 describe('点赞收藏默认关闭', () => {

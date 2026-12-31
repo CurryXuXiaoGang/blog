@@ -3,7 +3,8 @@ import type { Lang } from '@/lib/i18n/lang'
 
 export const zh = {
   myData: '我的数据',
-  about: '博客为你保存了昵称、点赞和收藏。可以导出成一个 JSON 文件，也可以全部删除。',
+  about:
+    '你点赞或收藏后，博客会保存账号编号、昵称、点赞和收藏。昵称、点赞和收藏可以导出成一个 JSON 文件，也可以把这些数据全部删除。',
   exportData: '导出我的数据',
   exporting: '正在导出',
   exported: '已导出，文件名是 blog-data.json',
@@ -26,7 +27,7 @@ export type DataKey = keyof typeof zh
 export const en: Record<DataKey, string> = {
   myData: 'My data',
   about:
-    'The blog keeps your nickname, likes and favorites. You can export them as a JSON file or delete them all.',
+    'Once you like or favorite a post, the blog keeps your account ID, nickname, likes and favorites. You can export your nickname, likes and favorites as a JSON file, or delete all of it.',
   exportData: 'Export my data',
   exporting: 'Exporting',
   exported: 'Exported as blog-data.json',

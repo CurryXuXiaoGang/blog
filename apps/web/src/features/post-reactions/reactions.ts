@@ -35,6 +35,9 @@ export function createReactions(slug: string, authUrl: string, likes: number) {
   const unsure = new Set<Kind>()
   let reading: Promise<ReaderFailure | null> | null = null
 
+  /** The limit counts both buttons together. The notice takes `problem` away once it is over. */
+  const limited = () => state.problem?.failure.kind === 'rate_limited'
+
   function set(patch: Partial<Snapshot>): void {
     state = { ...state, ...patch }
     listeners.forEach((listen) => listen())
@@ -74,7 +77,8 @@ export function createReactions(slug: string, authUrl: string, likes: number) {
       }
       const { failure } = result
       if (failure.kind === 'network' || failure.kind === 'server') unsure.add(kind)
-      if (state.want[kind] === target) return failure
+      // Whatever is wanted by now, asking again would be refused as well.
+      if (failure.kind === 'rate_limited' || state.want[kind] === target) return failure
     }
     return null
   }
@@ -86,7 +90,9 @@ export function createReactions(slug: string, authUrl: string, likes: number) {
     sending.delete(kind)
     const { [kind]: target = false, ...want } = state.want
     // Without the wish, what is shown goes back to what is saved.
-    set({ want, ...(failure && { problem: { kind, target, failure } }) })
+    // Having to wait is said until the wait is over, whatever else fails meanwhile.
+    const tell = failure && (failure.kind === 'rate_limited' || !limited())
+    set({ want, ...(tell && { problem: { kind, target, failure } }) })
   }
 
   return {
@@ -97,6 +103,7 @@ export function createReactions(slug: string, authUrl: string, likes: number) {
     },
     load,
     ask(kind: Kind, target: boolean): void {
+      if (limited()) return
       set({ want: { ...state.want, [kind]: target }, problem: null })
       void send(kind)
     },
