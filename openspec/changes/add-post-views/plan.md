@@ -69,6 +69,14 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - GREEN: 累计可见时间到 5000ms 调一次生成客户端
 - Verify: `pnpm --dir apps/web exec vitest run src/features/post-views` → passed；`make e2e E2E_ARGS="e2e/post-views.spec.ts"` → passed；`make check`
 
+### Task 5: 内存记录按时清除
+- OpenSpec tasks: 3.1
+- Proves: post-views / 内存里的记录按时清除
+- Files: Modify `apps/api/app/core/quota/__init__.py`、`app/content/interactions/views_service.py`、`app/main.py`；Test 对应单元与集成测试
+- Interfaces: `KeyedWindowCounter.expire(now) -> None`；`ViewDedupe.expire(now) -> None`；lifespan 里一个后台任务，睡 `min(60, seconds_to_next_day(now))` 后调两者，开关关闭时不启动
+- RED: `test_内存里的记录按时清除__换日后无请求也清掉摘要和盐`、`__窗口过后删除地址记录`（窗口内的保留）、`__清除任务在应用启动后运行`
+- Verify: `uv run pytest` passed
+
 ## Coverage: tasks.md → Plan Task
 
 | tasks.md | Plan Task |
@@ -77,3 +85,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.2 | 2 |
 | 2.1 | 3 |
 | 2.2 | 4 |
+| 3.1 | 5 |

@@ -22,6 +22,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - docs/baseline/design.md §2.1：「组件里**禁止写死**色值、字号、间距、圆角，只能引用令牌。」
 - docs/baseline/design.md §7、§8：WCAG 2.2 AA；移动端点击范围 44×44；320px 无横向滚动条。§9：中英两套，不用感叹号和表情符号。
 - sdd-standard §4：每个 Task 先写失败测试并确认按预期失败。
+- 本批新增的限流计数器登记进 add-post-views 的定时清除（`expire(now)`）。
 - 读不建资料（design D33）：GET 不调 `ensure_reader`、不写库；昵称只在点赞、收藏（含取消）、评论、举报时更新（design D7）；GET、导出都不更新；取消操作不建行。
 - `erase_reader` 只删本规划的表，不删多作者第 4 批的文章举报；该表存在时导出含本人写的内容、时间、处理结果（design D34）。
 - 点赞收藏开关 `REACTIONS_ENABLED` 默认 `false`（design D31）：Task 7 先写 `test_默认关闭__404且不写库`，Task 8 写默认关闭时不显示控件；其余测试与 e2e 显式打开；`deploy/` 模板不设它。
