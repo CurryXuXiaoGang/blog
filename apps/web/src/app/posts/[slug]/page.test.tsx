@@ -1,12 +1,18 @@
 import { render, screen, within } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getPost, relatedPosts } from '@/lib/api-client'
+import { countPostView, getPost, getPostStats, relatedPosts } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { proxy } from '@/proxy'
 import PostPage, { generateMetadata } from './page'
 
-vi.mock('@/lib/api-client', () => ({ getPost: vi.fn(), relatedPosts: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({
+  getPost: vi.fn(),
+  relatedPosts: vi.fn(),
+  getPostStats: vi.fn(),
+  countPostView: vi.fn(),
+}))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
   usePathname: () => '/posts/a/',
@@ -48,6 +54,10 @@ beforeEach(() => {
   vi.mocked(relatedPosts)
     .mockReset()
     .mockResolvedValue({ data: { items: [] } } as never)
+  vi.mocked(getPostStats)
+    .mockReset()
+    .mockResolvedValue({ data: { views: 1234 } } as never)
+  vi.mocked(countPostView).mockReset()
 })
 
 afterEach(() => vi.restoreAllMocks())
@@ -162,6 +172,31 @@ describe('文章页的相关文章', () => {
 
     expect(screen.getByText('正文在这里')).toBeInTheDocument()
     expect(screen.queryByText('相关文章')).toBeNull()
+  })
+
+  it('文章页显示阅读量 / 显示阅读量：在正文之后、相关文章之前', async () => {
+    apiAnswers(200, POST)
+    vi.mocked(relatedPosts).mockResolvedValue({ data: { items: RELATED } } as never)
+    await openArticle()
+
+    const views = await screen.findByText('阅读 1,234')
+    const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
+    expect(screen.getByText('正文在这里').compareDocumentPosition(views) & FOLLOWING).toBeTruthy()
+    const section = screen.getByRole('region', { name: '相关文章' })
+    expect(views.compareDocumentPosition(section) & FOLLOWING).toBeTruthy()
+    expect(getPostStats).toHaveBeenCalledExactlyOnceWith({ path: { slug: 'a' } })
+  })
+
+  it('停留后计一次阅读 / 只抓取页面：服务端渲染不读也不计阅读量', async () => {
+    apiAnswers(200, POST)
+    const article = await PostPage(props())
+    const type = article.type as (props: unknown) => Promise<React.ReactElement>
+    const html = renderToStaticMarkup(await type(article.props))
+
+    expect(html).toContain('正文在这里')
+    expect(html).not.toContain('阅读 ')
+    expect(getPostStats).not.toHaveBeenCalled()
+    expect(countPostView).not.toHaveBeenCalled()
   })
 
   it.each([

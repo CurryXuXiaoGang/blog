@@ -4,6 +4,7 @@ import { cache } from 'react'
 import { Article } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
 import { RelatedPosts } from '@/features/post-search'
+import { ViewCount } from '@/features/post-views'
 import { apiOptions } from '@/lib/api'
 import { getPost, relatedPosts } from '@/lib/api-client'
 import { T } from '@/lib/i18n/T'
@@ -56,5 +57,15 @@ export default async function PostPage({ params, searchParams }: Props) {
   }
 
   if (!related.data) logReadFailure('related', related, slug)
-  return <Article post={data} related={<RelatedPosts posts={related.data?.items ?? []} />} />
+  return (
+    <Article
+      post={data}
+      related={
+        <>
+          <ViewCount slug={slug} />
+          <RelatedPosts posts={related.data?.items ?? []} />
+        </>
+      }
+    />
+  )
 }
