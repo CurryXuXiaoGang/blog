@@ -11,6 +11,7 @@
 #      站点把 /api/readyz 与 /api/v1/ 转给后端，首页与健康检查仍 200，停掉后端后首页仍 200
 #      且站点日志记下请求路径与失败原因、不含查询串
 #      图片优化端点 /_next/image 已关闭（404），它的 url 参数不进日志
+#      后端容器里新起的 python 进程不写编译缓存
 #   ⑦ 文章地址（复用 ⑤ 的容器，没有后端）：带线上 Host 时 /login/ 返回 308 且 Location
 #      不指向监听地址，/posts/a/ 返回 503
 #
@@ -379,6 +380,22 @@ else
     pass "$CASE"
   else
     fail "$CASE" "/ HTTP ${HOME_STATUS}，/healthz HTTP ${SITE_STATUS}，后端 /healthz 通过=${API_ALIVE}"
+  fi
+
+  # The ECS health check starts a new python in this container every 30s.
+  CASE="⑥转发 后端容器里的进程不写编译缓存 / 容器里新起的进程不写编译缓存"
+  NO_BYTECODE="$(docker exec "$API_CTR" python -c 'import sys; print(sys.dont_write_bytecode)' 2>&1)" || true
+  if [ "$NO_BYTECODE" = "True" ]; then
+    pass "$CASE"
+  else
+    fail "$CASE" "sys.dont_write_bytecode=${NO_BYTECODE:-（空）}，期望 True"
+  fi
+
+  CASE="⑥转发 后端容器里的进程不写编译缓存 / 不写编译缓存时健康检查仍通过"
+  if docker exec "$API_CTR" python -c "$API_CHECK" >/dev/null 2>&1; then
+    pass "$CASE"
+  else
+    fail "$CASE" "后端容器内请求 /healthz 失败"
   fi
 
   CASE="⑥转发 博客后端经站点域名访问 / 后端连不上时首页仍返回 200"
