@@ -513,6 +513,53 @@ describe('新建重试不产生重复草稿', () => {
   })
 })
 
+describe('草稿数量上限', () => {
+  const FULL = failed({ kind: 'draft_limit', limit: 100 })
+
+  it('草稿数量上限 / 到达上限：不自己重发，输入与本机备份保留，手动保存可再试', async () => {
+    start(null)
+    create.mockResolvedValue(FULL)
+    controller.edit(written('新的一篇'))
+    await pass(3000)
+    controller.edit(written('新的一篇续'))
+    await pass(60_000)
+    window.dispatchEvent(new Event('online'))
+    await pass(0)
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      post: null,
+      fields: written('新的一篇续'),
+      failure: { kind: 'draft_limit', limit: 100 },
+    })
+
+    create.mockResolvedValue(created(written('新的一篇续')))
+    expect(await controller.flush()).toBe(true)
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+
+  it('草稿数量上限 / 到达上限：从未建成就点发布，不发布也不重发', async () => {
+    start(null)
+    create.mockResolvedValue(FULL)
+    controller.edit(written('新的一篇'))
+
+    const result = await controller.act('publish', controller.state)
+    await pass(60_000)
+
+    expect(result).toEqual(FULL)
+    expect(publish).not.toHaveBeenCalled()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      fields: written('新的一篇'),
+      failure: { kind: 'draft_limit', limit: 100 },
+    })
+  })
+})
+
 describe('保存状态与错误提示', () => {
   it.each<AdminFailure>([{ kind: 'network' }, { kind: 'auth_unavailable' }])(
     '保存状态与错误提示 / $kind：不自己重发，下一次改动或联网时重试',
@@ -2560,6 +2607,25 @@ describe('正在编辑的草稿已被删除', () => {
     expect(save).toHaveBeenLastCalledWith(NEXT_ID, 1, wrote('甲乙丙'))
   })
 
+  it('草稿数量上限 / 另存为新稿到达上限：两个选项还在，不自己重发', async () => {
+    await lose()
+    create.mockResolvedValue(failed({ kind: 'draft_limit', limit: 100 }))
+
+    expect(await controller.saveAsNew()).toBe(false)
+    window.dispatchEvent(new Event('online'))
+    await pass(60_000)
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(onIdChange).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      gone: true,
+      dirty: true,
+      phase: 'failed',
+      fields: written('甲'),
+      failure: { kind: 'draft_limit', limit: 100 },
+    })
+  })
+
   it('另一台设备删掉后另存 / 失败时两个选项还在，再点用同一个新编号', async () => {
     await lose()
     create.mockResolvedValueOnce(failed(NETWORK))
@@ -4290,5 +4356,40 @@ describe('选择文章语言：从没见过语言', () => {
     start(null)
 
     expect(controller.state.languageNeverSeen).toBe(false)
+  })
+})
+
+describe('每日发布上限', () => {
+  const USED_UP = failed({ kind: 'daily_publish_limit', limit: 5 })
+
+  it('每日发布上限 / 第六篇：之后手动保存成功，提示仍在', async () => {
+    start(post(1, written('正文')))
+    publish.mockResolvedValue(USED_UP)
+
+    await controller.act('publish', controller.state)
+    controller.edit(written('正文续'))
+    expect(await controller.flush()).toBe(true)
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      action: { kind: 'publish', failure: { kind: 'daily_publish_limit', limit: 5 } },
+    })
+  })
+
+  it('每日发布上限 / 第六篇：之后的自动保存照常，提示不被清掉', async () => {
+    start(post(1, written('正文')))
+    publish.mockResolvedValue(USED_UP)
+
+    await controller.act('publish', controller.state)
+    controller.edit(written('正文续'))
+    await pass(3000)
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      action: { kind: 'publish', failure: { kind: 'daily_publish_limit', limit: 5 } },
+    })
   })
 })

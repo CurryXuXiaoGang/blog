@@ -73,9 +73,10 @@ class DraftStore:
         except TooManyRequestsError as error:
             return _over_limit("daily_limit", error.message)
         except ConflictError as error:
-            if not error.extra or error.extra.get("code") != "storage_full":
+            code = error.extra.get("code") if error.extra else None
+            if code not in ("storage_full", "site_full"):
                 raise
-            return _over_limit("storage_full", error.message)
+            return _over_limit(str(code), error.message)
 
         data = CreateInput(
             id=draft_id,
@@ -200,7 +201,9 @@ class DraftStore:
         return MediaService(session, self._storage, self._clock, self._memory, owner_id=None)
 
     def _admin(self, session: AsyncSession) -> AdminService:
-        return AdminService(session, public_site_url=self._public_site_url, owner_id=None)
+        return AdminService(
+            session, public_site_url=self._public_site_url, owner_id=None, clock=self._clock
+        )
 
 
 async def _lacks_a_picture(session: AsyncSession, body: str) -> bool:

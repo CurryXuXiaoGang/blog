@@ -151,6 +151,14 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
   'not_found',
   'deleted',
   'id_in_use',
+  // Until a draft is deleted, which the author does elsewhere and then clicks.
+  'draft_limit',
+])
+
+/** Why an action was refused that saving does nothing about: the notice stays. */
+const OUTLAST_SAVES: ReadonlySet<AdminFailure['kind']> = new Set([
+  'validation',
+  'daily_publish_limit',
 ])
 
 /** The content of a post, or of an answer or a backup from before the optional fields. */
@@ -787,7 +795,7 @@ export function createSaveController(options: Options): SaveController {
     if (failure && isDeleted(failure)) vanish()
     const saved = !failure && post !== null
     // The action failed on who was asking or on the server, and neither is in the way any more.
-    if (saved && action && !action.unsure && action.failure.kind !== 'validation') {
+    if (saved && action && !action.unsure && !OUTLAST_SAVES.has(action.failure.kind)) {
       action = undefined
     }
     // What was refused may be gone from the inputs by now.

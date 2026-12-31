@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 import uuid
 from collections import Counter
-from datetime import UTC
+from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import cast
 
 from sqlalchemy import Row, func
@@ -17,16 +18,25 @@ from app.content.admin_schemas import (
     AdminPost,
     AdminPostPage,
     AdminPostSummary,
+    AdminQuota,
     AdminTags,
     CreateInput,
     PostInput,
     SaveInput,
 )
 from app.content.media import repositories as media_repositories
-from app.content.media.service import local_media_addresses, media_url
+from app.content.media.service import RECOVERY, local_media_addresses, media_url
 from app.content.models import Language, Post, PostStatus, PostWorkingCopy
 from app.content.tags import clean_name, clean_tags
-from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
+from app.core.errors import (
+    ConflictError,
+    GoneError,
+    NotFoundError,
+    TooManyRequestsError,
+    ValidationFailed,
+)
+from app.core.quota import day_start, lock_quota, seconds_to_next_day
+from app.core.quota.limits import limits_for
 from app.core.schemas import CurrentVersion, FieldError
 
 # A single line has no break and no control character. The body is kept as it was typed or pasted,
@@ -176,9 +186,15 @@ def _slug_taken() -> ValidationFailed:
 
 class AdminService:
     def __init__(
-        self, session: AsyncSession, *, public_site_url: str, owner_id: str | None
+        self,
+        session: AsyncSession,
+        *,
+        public_site_url: str,
+        owner_id: str | None,
+        clock: Callable[[], datetime],
     ) -> None:
         self.session = session
+        self.clock = clock
         self.public_site_url = public_site_url
         # whose posts this reads and writes; None is the site owner
         self.owner_id = owner_id
@@ -235,6 +251,30 @@ class AdminService:
             total=total,
         )
 
+    async def quota(self) -> AdminQuota:
+        """The writer's own usage, counted as the limits count it."""
+        is_owner = self.owner_id is None
+        limits = limits_for(is_owner=is_owner)
+        now = self.clock()
+        today = day_start(now)
+        return AdminQuota(
+            is_owner=is_owner,
+            image_bytes=await media_repositories.stored_bytes(
+                self.session, deleted_after=now - RECOVERY, owner_id=self.owner_id
+            ),
+            image_bytes_limit=limits.image_bytes,
+            uploads_today=await media_repositories.count_created_since(
+                self.session, today, owner_id=self.owner_id
+            ),
+            uploads_limit=limits.daily_images,
+            drafts=await repositories.count_drafts(self.session, owner_id=self.owner_id),
+            drafts_limit=limits.drafts,
+            published_today=await repositories.count_first_published_since(
+                self.session, today, owner_id=self.owner_id
+            ),
+            publishes_limit=limits.daily_publishes,
+        )
+
     async def used_tags(self) -> AdminTags:
         """Every tag of a post that is not deleted, the one on the most posts first."""
         rows = await repositories.list_used_tags(self.session, owner_id=self.owner_id)
@@ -262,10 +302,15 @@ class AdminService:
     async def create(self, data: CreateInput) -> tuple[AdminPost, bool]:
         """The post with this id, and whether this call is the one that created it."""
         check_fields(data)
+        if self.owner_id is not None:
+            # held until the commit, so that two new drafts cannot both take the last place
+            await lock_quota(self.session, f"posts:{self.owner_id}")
         # posts before working copies: a post published in between has its copy by then
         if await repositories.post_exists(self.session, data.id) and not await self._find(data.id):
             raise _id_in_use()
         created = await self._insert(data)
+        if created:
+            await self._check_draft_limit()
         await self.session.commit()
         row = await self._find(data.id)
         # working copies are never removed, so this one is someone else's, deleted or not
@@ -274,6 +319,21 @@ class AdminService:
         if row[0].deleted_at:
             raise GoneError("草稿已删除", extra={"code": "post_deleted"})
         return self.to_admin_post(*row), created
+
+    async def _check_draft_limit(self) -> None:
+        """Refuse, with nothing stored, the new draft that is one more than the writer may keep.
+
+        Asked after the insert, so that an id already in use never meets the limit (design D12).
+        """
+        limit = limits_for(is_owner=self.owner_id is None).drafts
+        if self.owner_id is None or limit is None:
+            return
+        if await repositories.count_drafts(self.session, owner_id=self.owner_id) > limit:
+            await self.session.rollback()
+            raise ConflictError(
+                f"草稿已达 {limit} 篇，删掉一些再建",
+                extra={"code": "draft_limit", "params": {"limit": limit}},
+            )
 
     async def save(self, post_id: uuid.UUID, data: SaveInput) -> AdminPost:
         # gone comes first: a late save must not match the emptied content of a deleted draft
@@ -314,11 +374,15 @@ class AdminService:
         slug = content.pop("slug")
         if await repositories.find_slug_owner(self.session, slug) not in (None, post_id):
             raise _slug_taken()
+        now = None
+        if post is None or post.published_at is None:
+            now = await self._check_publish_limit()
         try:
             if post is None:
                 await repositories.insert_post(
                     self.session,
                     post_id,
+                    now=now,
                     **content,
                     tags=tags,
                     tag_keys=tag_keys,
@@ -331,6 +395,7 @@ class AdminService:
                     post_id,
                     # a first publication counts even if the row already held the content
                     touch_updated_at=content_changed or post.published_at is None,
+                    now=now,
                     **content,
                     tags=tags,
                     tag_keys=tag_keys,
@@ -346,6 +411,29 @@ class AdminService:
                 raise _slug_taken() from None
             raise
         return await self._commit_next_version(copy)
+
+    async def _check_publish_limit(self) -> datetime | None:
+        """Refuse a first publication past the number an invited writer may make in a day.
+
+        Returns the time the publication is to carry: the one the day was counted by, so that the
+        two cannot fall on different days (design D10). None leaves it to the database.
+        """
+        limit = limits_for(is_owner=self.owner_id is None).daily_publishes
+        if self.owner_id is None or limit is None:
+            return None
+        # held until the commit, so that two publications cannot both take the last place
+        await lock_quota(self.session, f"posts:{self.owner_id}")
+        now = self.clock()
+        count = await repositories.count_first_published_since(
+            self.session, day_start(now), owner_id=self.owner_id
+        )
+        if count >= limit:
+            raise TooManyRequestsError(
+                f"今天已发布 {limit} 篇，明天 00:00 后恢复",
+                seconds_to_next_day(now),
+                extra={"code": "daily_publish_limit", "params": {"limit": limit}},
+            )
+        return now
 
     async def unpublish(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Take the post away from readers; its content, times and addresses stay."""

@@ -86,3 +86,17 @@ class AdminMe(CamelModel):
     is_owner: bool
     # tells the browser's local backups of accounts apart; None for the site owner
     backup_scope: str | None
+
+
+class AdminQuota(CamelModel):
+    """The caller's own usage next to their limits; a limit of None is no limit."""
+
+    is_owner: bool
+    image_bytes: int  # deleted but restorable ones included
+    image_bytes_limit: int
+    uploads_today: int
+    uploads_limit: int
+    drafts: int
+    drafts_limit: int | None
+    published_today: int
+    publishes_limit: int | None
