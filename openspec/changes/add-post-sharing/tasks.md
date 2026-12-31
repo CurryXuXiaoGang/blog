@@ -12,7 +12,7 @@
 
 ## 3. 页面元信息与分享
 
-- [ ] 3.1 加公共 metadata 帮助函数，给各页补简介、canonical、收录声明与发现链接（Req: 页面标题与简介、规范地址与收录、订阅发现与页脚链接；Verify: Vitest）
+- [x] 3.1 加公共 metadata 帮助函数，给各页补简介、canonical、收录声明与发现链接（Req: 页面标题与简介、规范地址与收录、订阅发现与页脚链接；Verify: Vitest）
 - [ ] 3.2 补分享卡片字段与默认图，让镜像拷 `public/`（Req: 分享卡片字段、分享图的选择；Verify: Vitest 与 `bash deploy/tests/run.sh`）
 - [ ] 3.3 按规则选文章分享图（Req: 分享图的选择；Verify: Vitest 覆盖格式与边界尺寸）
 - [ ] 3.4 在文章页输出 JSON-LD（Req: 文章结构化数据；Verify: Vitest）

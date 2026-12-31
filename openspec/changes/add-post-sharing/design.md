@@ -76,7 +76,7 @@
 
 - **add-post-language**（`feature/add-post-language`）先合并。它改 content 下的 models、schemas、services、repositories、routers、openapi.json、api-client 类型，以及 `renderMarkdown.tsx`（加了 `language` 选项）、`Article.tsx`。本 change apply 前先合入 main；api-client 重新生成，不手工解冲突。
 - **update-text-block-wrap** 改 `CodeBlock.tsx`、`post.module.css`、`renderMarkdown.test.tsx`、docs/baseline/design.md、post-reading e2e。与本 change 大概率只在文章页相关文件相邻。
-- 归档后两处主规格措辞会过时，本 change 因 3 个能力上限不改，G1 请 owner 决定：`site-language`「英文界面的文字 / 页眉与页脚」列的页脚链接只有两个；`taxonomy`「首页入口」写「页脚 MUST NOT 增加入口」（按上下文指标签、归档入口）。
+- 两处主规格措辞在本 change 里一起改（delta）：`site-language`「英文界面的文字 / 页眉与页脚」的页脚链接加「Subscribe」；`taxonomy`「首页入口」改为「MUST NOT 增加这两个入口」（指标签、归档）。这样本 change 涉及 5 个能力，超过 sdd-standard §2 的 3 个上限：协调者 2026-12-31 同意，不是 owner 定的。
 
 ## Risks / Trade-offs
 

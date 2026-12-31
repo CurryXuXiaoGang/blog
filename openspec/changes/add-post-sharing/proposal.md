@@ -19,6 +19,10 @@
 
 ### Modified Capabilities
 - `site-shell`: 页脚点击范围扩到三个链接
+- `site-language`: 英文界面页脚链接加「Subscribe」
+- `taxonomy`: 「首页入口」里页脚不得增加的入口写明指标签、归档两个
+
+能力数共 5 个，超过 sdd-standard §2 的 3 个：协调者 2026-12-31 同意（不是 owner 定的），后两处只是让旧规格跟上页脚的新链接。
 
 ## Impact
 
