@@ -510,6 +510,22 @@
         "title": "AdminTags",
         "type": "object"
       },
+      "AuthorList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PublicAuthor"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AuthorList",
+        "type": "object"
+      },
       "CreateInput": {
         "additionalProperties": false,
         "properties": {
@@ -1035,6 +1051,34 @@
           "error"
         ],
         "title": "ProblemDetails",
+        "type": "object"
+      },
+      "PublicAuthor": {
+        "properties": {
+          "bio": {
+            "title": "Bio",
+            "type": "string"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "postCount": {
+            "title": "Postcount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "handle",
+          "name",
+          "bio",
+          "postCount"
+        ],
+        "title": "PublicAuthor",
         "type": "object"
       },
       "RelatedPost": {
@@ -2782,6 +2826,73 @@
           }
         },
         "summary": "List Admin Tags"
+      }
+    },
+    "/api/v1/authors": {
+      "get": {
+        "operationId": "list_authors",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "List Authors"
+      }
+    },
+    "/api/v1/authors/{handle}": {
+      "get": {
+        "operationId": "get_author",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "title": "Handle",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicAuthor"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Get Author"
       }
     },
     "/api/v1/feed.xml": {

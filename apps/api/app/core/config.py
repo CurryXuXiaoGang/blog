@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     auth_service_url: str = Field("https://curryxu.com", pattern=_ORIGIN_PATTERN)
     # the one account allowed to write; unset means nobody is
     author_account_id: SecretStr | None = None
+    # bylines, author pages and profile editing; off until the privacy policy covers them
+    author_profiles_enabled: bool = False
     # image storage: no bucket means uploads are unavailable. The endpoint is for local stand-ins
     # only; without it boto3 talks to AWS, which only production may do (core/storage.py)
     media_bucket: str | None = None
@@ -44,6 +46,11 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         return None if value == "" else value
+
+    @field_validator("author_profiles_enabled", mode="before")
+    @classmethod
+    def _empty_is_off(cls, value: object) -> object:
+        return False if value == "" else value
 
     @model_validator(mode="after")
     def _check_auth_service_url(self) -> Settings:

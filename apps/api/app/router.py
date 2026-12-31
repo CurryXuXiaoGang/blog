@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.account_events import router as account_events_router
 from app.content.admin_router import admin_router
+from app.content.authors.router import router as authors_router
 from app.content.feeds.router import feeds_router
 from app.content.media.router import media_router, public_media_router
 from app.content.routers import browse_router
@@ -20,3 +21,4 @@ api_v1.include_router(public_media_router)
 api_v1.include_router(search_router)
 api_v1.include_router(account_events_router)
 api_v1.include_router(feeds_router)
+api_v1.include_router(authors_router)

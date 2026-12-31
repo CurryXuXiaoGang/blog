@@ -307,6 +307,16 @@ export type AdminTags = {
 };
 
 /**
+ * AuthorList
+ */
+export type AuthorList = {
+    /**
+     * Items
+     */
+    items: Array<PublicAuthor>;
+};
+
+/**
  * CreateInput
  */
 export type CreateInput = {
@@ -616,6 +626,28 @@ export type ProblemDetails = {
      * Type
      */
     type: string;
+};
+
+/**
+ * PublicAuthor
+ */
+export type PublicAuthor = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Postcount
+     */
+    postCount: number;
 };
 
 /**
@@ -1557,6 +1589,61 @@ export type ListAdminTagsResponses = {
 };
 
 export type ListAdminTagsResponse = ListAdminTagsResponses[keyof ListAdminTagsResponses];
+
+export type ListAuthorsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/authors';
+};
+
+export type ListAuthorsErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type ListAuthorsError = ListAuthorsErrors[keyof ListAuthorsErrors];
+
+export type ListAuthorsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AuthorList;
+};
+
+export type ListAuthorsResponse = ListAuthorsResponses[keyof ListAuthorsResponses];
+
+export type GetAuthorData = {
+    body?: never;
+    path: {
+        /**
+         * Handle
+         */
+        handle: string;
+    };
+    query?: never;
+    url: '/api/v1/authors/{handle}';
+};
+
+export type GetAuthorErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetAuthorError = GetAuthorErrors[keyof GetAuthorErrors];
+
+export type GetAuthorResponses = {
+    /**
+     * Successful Response
+     */
+    200: PublicAuthor;
+};
+
+export type GetAuthorResponse = GetAuthorResponses[keyof GetAuthorResponses];
 
 export type ReadFeedData = {
     body?: never;

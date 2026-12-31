@@ -253,3 +253,14 @@ def test_存储配置__从环境读取且空串视为未配置(monkeypatch: pyte
     monkeypatch.setenv("S3_ENDPOINT_URL", "http://s3.invalid")
     given = Settings(database_url=_DATABASE_URL)
     assert (given.media_bucket, given.s3_endpoint_url) == ("some-bucket", "http://s3.invalid")
+
+
+@pytest.mark.parametrize(("value", "expected"), [(None, False), ("", False), ("true", True)])
+def test_作者资料功能开关__默认关闭且空串视为关闭(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: bool
+) -> None:
+    monkeypatch.delenv("AUTHOR_PROFILES_ENABLED", raising=False)
+    if value is not None:
+        monkeypatch.setenv("AUTHOR_PROFILES_ENABLED", value)
+
+    assert Settings(database_url=_DATABASE_URL).author_profiles_enabled is expected

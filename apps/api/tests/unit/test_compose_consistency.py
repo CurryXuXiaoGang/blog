@@ -121,3 +121,10 @@ def test_compose__发布的端口只绑定本机() -> None:
     assert len(items) >= 2, f"ports 列表项少于 2 个：{items}"
     for item in items:
         assert item.startswith('"127.0.0.1:'), f"端口未只绑定本机：{item}"
+
+
+def test_作者资料功能开关__compose默认关而e2e打开() -> None:
+    api = _service_block(_compose_text(), "api")
+    assert "AUTHOR_PROFILES_ENABLED: ${AUTHOR_PROFILES_ENABLED:-}\n" in api
+    e2e = (REPO_ROOT / "scripts" / "e2e.sh").read_text(encoding="utf-8")
+    assert "\nexport AUTHOR_PROFILES_ENABLED=true\n" in e2e

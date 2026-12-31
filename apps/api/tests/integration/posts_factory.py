@@ -22,6 +22,7 @@ async def make_post(
     old_slugs: Sequence[str] = (),
     tags: Sequence[str] = (),
     language: str | None = None,
+    user_id: str | None = None,
 ) -> Post:
     """Insert and commit one post with its current slug and any former slugs."""
     names, keys = clean_tags(tags)
@@ -33,6 +34,7 @@ async def make_post(
         body_markdown=body,
         status=status,
         published_at=published_at,
+        user_id=user_id,
     )
     # leave the columns to their server defaults when there is nothing to say
     if language:
