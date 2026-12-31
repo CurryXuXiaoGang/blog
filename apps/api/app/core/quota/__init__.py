@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from collections import OrderedDict
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,7 @@ from app.core.quota.repositories import lock_quota
 __all__ = [
     "ByteBudget",
     "DailyByteCounter",
+    "KeyedWindowCounter",
     "WindowCounter",
     "day_start",
     "lock_quota",
@@ -61,15 +63,46 @@ class WindowCounter:
         self._opened: datetime | None = None
         self._used = 0
 
+    def expired(self, now: datetime) -> bool:
+        """Whether no window is open at `now`."""
+        # a clock set back opens a new window too, so nobody waits longer than one
+        return self._opened is None or not self._opened <= now < self._opened + self._window
+
     def take(self, now: datetime) -> int:
         """0 when this use is allowed, and counted; otherwise the seconds until the next one is."""
-        # a clock set back opens a new window too, so nobody waits longer than one
-        if self._opened is None or not self._opened <= now < self._opened + self._window:
+        if self._opened is None or self.expired(now):
             self._opened, self._used = now, 0
         if self._used < self.limit:
             self._used += 1
             return 0
         return math.ceil((self._opened + self._window - now).total_seconds())
+
+
+class KeyedWindowCounter:
+    """A `WindowCounter` for each key, at most `max_keys` of them, the longest unused
+    dropped first; held in the process."""
+
+    def __init__(self, limit: int, window_seconds: int, max_keys: int = 10_000) -> None:
+        self.limit = limit
+        self.window_seconds = window_seconds
+        self.max_keys = max_keys
+        self._counters: OrderedDict[str, WindowCounter] = OrderedDict()
+
+    def take(self, key: str, now: datetime) -> int:
+        """`WindowCounter.take` for this key."""
+        counter = self._counters.get(key)
+        if counter is None:
+            if len(self._counters) >= self.max_keys:
+                self._counters.popitem(last=False)
+            counter = self._counters[key] = WindowCounter(self.limit, self.window_seconds)
+        else:
+            self._counters.move_to_end(key)
+        return counter.take(now)
+
+    def expire(self, now: datetime) -> None:
+        """Forgets every key whose window is over."""
+        for key in [k for k, counter in self._counters.items() if counter.expired(now)]:
+            del self._counters[key]
 
 
 class ByteBudget:

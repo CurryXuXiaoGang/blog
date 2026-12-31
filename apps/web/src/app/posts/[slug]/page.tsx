@@ -4,6 +4,7 @@ import { cache } from 'react'
 import { Article, articleJsonLd, articleShareImage } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
 import { RelatedPosts } from '@/features/post-search'
+import { ViewCount } from '@/features/post-views'
 import { apiOptions } from '@/lib/api'
 import { getPost, relatedPosts } from '@/lib/api-client'
 import { T } from '@/lib/i18n/T'
@@ -76,7 +77,15 @@ export default async function PostPage({ params, searchParams }: Props) {
         // eslint-disable-next-line react/no-danger -- JSON.stringify 的结果且 < 已转义（design D14）
         dangerouslySetInnerHTML={{ __html: jsonLd }}
       />
-      <Article post={data} related={<RelatedPosts posts={related.data?.items ?? []} />} />
+      <Article
+        post={data}
+        related={
+          <>
+            <ViewCount key={slug} slug={slug} />
+            <RelatedPosts posts={related.data?.items ?? []} />
+          </>
+        }
+      />
     </>
   )
 }
