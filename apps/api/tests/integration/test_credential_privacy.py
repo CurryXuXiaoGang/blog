@@ -1,5 +1,6 @@
 """Only the authoring API and the readers' own read the login cookie. Tokens are kept nowhere, and
-account ids only as data about readers."""
+account ids only as data about readers, as the ownership and list of invited writers, and in the
+markers of deleted accounts."""
 
 from __future__ import annotations
 

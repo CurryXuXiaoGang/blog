@@ -209,6 +209,20 @@ async def test_写作接口只对作者开放__站长也在名单里仍是站长
     assert response.json()["total"] == 1
 
 
+async def test_写作接口只对作者开放__站长有已注销标记仍放行(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    db_session.add(DeletedAccount(user_id=AUTHOR))
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        read = await client.get(_POSTS)
+        written = await client.post(_POSTS, json={"id": str(uuid.uuid4()), "title": "标题"})
+
+    # deliberate: the owner is named by the configuration, so no marker is looked up
+    assert (read.status_code, written.status_code) == (200, 201)
+
+
 async def test_写作接口只对作者开放__没配置站长时名单里的账号也拒绝(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
