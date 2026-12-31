@@ -414,3 +414,76 @@ def test_迁移0010__原有文章算中文_旧式插入可用_回滚往返(postg
             assert _languages(table) == ["zh", "zh"]
     finally:
         _drop_db(admin_url, dbname)
+
+
+def test_写作接口只对作者开放__迁移后旧行归站长(postgres_url: str) -> None:
+    """Rows from before 0011 have no owner, which means the site owner; 0011 also rolls back."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    from alembic import command
+
+    dbname = "post_ownership"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    tables = ("posts", "post_working_copies", "media")
+    indexes = {f"ix_{table}_user_id" for table in tables}
+
+    async def _run(*statements: str) -> None:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.begin() as conn:
+                for statement in statements:
+                    await conn.execute(text(statement))
+        finally:
+            await engine.dispose()
+
+    async def _column(query: str) -> list[object]:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.connect() as conn:
+                return list((await conn.execute(text(query))).scalars().all())
+        finally:
+            await engine.dispose()
+
+    def _indexes() -> set[object]:
+        return set(asyncio.run(_column("SELECT indexname FROM pg_indexes")))
+
+    def _owner_columns() -> set[object]:
+        query = (
+            "SELECT table_name FROM information_schema.columns"
+            " WHERE table_schema = 'public' AND column_name = 'user_id'"
+        )
+        return set(asyncio.run(_column(query)))
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        assert len(ScriptDirectory.from_config(cfg).get_heads()) == 1
+
+        command.upgrade(cfg, "0010")
+        asyncio.run(
+            _run(
+                "INSERT INTO posts (id, title, summary, body_markdown, status)"
+                " VALUES (gen_random_uuid(), 't', 's', 'b', 'draft')",
+                "INSERT INTO post_working_copies (id) VALUES (gen_random_uuid())",
+                "INSERT INTO media (id, ext, width, height, size_bytes)"
+                " VALUES (gen_random_uuid(), 'png', 1, 1, 1)",
+            )
+        )
+
+        command.upgrade(cfg, "head")
+        for table in tables:
+            assert asyncio.run(_column(f"SELECT user_id FROM {table}")) == [None]  # noqa: S608
+        assert "authors" in _list_tables(temp_url)
+        assert indexes <= _indexes()
+
+        command.downgrade(cfg, "0010")
+        assert "authors" not in _list_tables(temp_url)
+        assert not _owner_columns() & set(tables)
+        assert not indexes & _indexes()
+
+        command.upgrade(cfg, "head")
+        assert indexes <= _indexes()
+    finally:
+        _drop_db(admin_url, dbname)

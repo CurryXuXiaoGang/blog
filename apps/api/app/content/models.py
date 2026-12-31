@@ -40,6 +40,8 @@ class Post(TimestampMixin, Base):
     tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     tag_keys: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     language: Mapped[str] = mapped_column(Text, server_default="zh")
+    # The writer's account id; NULL is the site owner.
+    user_id: Mapped[str | None] = mapped_column(Text, index=True)
 
 
 class PostSlug(TimestampMixin, Base):
@@ -70,6 +72,8 @@ class PostWorkingCopy(TimestampMixin, Base):
     language: Mapped[str] = mapped_column(Text, server_default="zh")
     version: Mapped[int] = mapped_column(server_default="1")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The writer's account id; NULL is the site owner.
+    user_id: Mapped[str | None] = mapped_column(Text, index=True)
 
 
 # Column expressions rather than text(): SQL strings are reserved for repositories.

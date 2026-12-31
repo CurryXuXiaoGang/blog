@@ -4,5 +4,6 @@ from __future__ import annotations
 from app.content import models as content_models  # noqa: F401
 from app.content.media import models as media_models  # noqa: F401
 from app.core.db.base import Base
+from app.core.writers import models as writer_models  # noqa: F401
 
 __all__ = ["Base"]

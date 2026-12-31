@@ -9,6 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Post, PostSlug, PostStatus
+from app.core.db.ownership import owned_by
+from app.core.writers import AuthorAccount, is_listed
 
 _T1 = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 _T2 = datetime(2026, 2, 1, 8, 0, tzinfo=UTC)
@@ -164,3 +166,26 @@ async def test_发布时间不可改__改动首次发布时间被拒绝(db_sessi
 
     stored = await db_session.scalar(select(Post.published_at).where(Post.id == post_id))
     assert stored == _T1
+
+
+async def test_写作接口只对作者开放__名单里只有列出的账号(db_session: AsyncSession) -> None:
+    db_session.add(AuthorAccount(user_id="writer-a"))
+    await db_session.commit()
+
+    assert await is_listed(db_session, "writer-a")
+    assert not await is_listed(db_session, "writer-b")
+
+
+async def test_写作接口只对作者开放__按归属筛选_站长是空值(db_session: AsyncSession) -> None:
+    db_session.add_all(
+        [
+            _post(title="站长的"),
+            _post(title="甲的", user_id="writer-a"),
+            _post(title="乙的", user_id="writer-b"),
+        ]
+    )
+    await db_session.commit()
+
+    for owner_id, titles in ((None, ["站长的"]), ("writer-a", ["甲的"])):
+        query = select(Post.title).where(owned_by(Post.user_id, owner_id))
+        assert list(await db_session.scalars(query)) == titles
