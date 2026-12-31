@@ -30,6 +30,10 @@
 - **D15 写作页用现有 `/admin/me` 判断站长**：只有 `isOwner === false` 才请求并显示额度 —— Agent 自定。额度接口失败或部署中的旧 API 不会让站长看到提示。
 - **D16 八成提示只看本人四项**，不提示全站八成（会间接暴露他人用量）；`site_full` 是固定句子，不带用量与恢复时间（规格里写明例外） —— Agent 自定。
 - **D17 草稿满额的页面写法**：放在现有「保存失败：」前缀之后（点发布时也是）；英文为 "You already have {n} drafts. Delete some before starting a new one"；响应缺 `params.limit` 时按通用服务器错误显示 —— Agent 自定。
+- **D18 当天发布数只读 `posts`**（`user_id` 加 `published_at`），不连工作稿 —— Agent 自定。
+- **D19 `daily_publish_limit` 提示手动保存也不清掉**，下一个发布类操作或版本冲突才清；跨过 00:00 仍开着的页面会停留旧提示 —— Agent 自定。
+- **D20 发布内容、图片、地址的错误先于每日上限报出** —— Agent 自定。
+- **D21 发布上限英文**："You’ve reached today’s limit of {n} published posts. Publishing resumes after 00:00 tomorrow"；缺 `params.limit` 按通用错误（同 D17） —— Agent 自定。
 
 ## Baseline Compliance
 
