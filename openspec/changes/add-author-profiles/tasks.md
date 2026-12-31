@@ -23,3 +23,4 @@
 ## Workflow follow-up
 - 部署后打开首页、任一文章与 /authors/curry/ 核对署名（开关打开后）
 - 打开开关前（不在本次归档内，由打开的人做）：逐条核对 design.md「账号编号的发布与回滚」——清理处理已发布且旧任务换完、回滚下限已记、curryxu主页 已对照隐私政策确认；附提交号与部署记录报协调方
+- 打开开关前：订阅源与文章页 JSON-LD 仍写 curry（design.md Risks）。`add-author-bylines` 上线前站长不得改笔名，否则与 seo-metadata 规格里 author 为作者名的要求不符

@@ -29,7 +29,7 @@ AP = `apps/api/tests/integration/test_author_profiles.py`，PL / PD = 同目录 
 | 打开编辑页 / 资料读不出来 | `Editor.test.tsx`、E2E |
 | 列表接口各场景、按作者筛选未知地址 | PL |
 | 首页列表：署名链接（44×44）、没有资料的归属、排序与版式 | `app/page.test.tsx`、PL、`post-listing.spec.ts`、E2E |
-| 首页作者列表三场景 | `app/page.test.tsx`、E2E |
+| 首页作者列表三场景 | `app/page.test.tsx`；其中「两位以上」「只有站长」另有 E2E |
 | 文章页署名两场景、详情接口各场景 | `Article.test.tsx`、PD |
 
 ## OpenSpec Verify
@@ -49,6 +49,16 @@ AP = `apps/api/tests/integration/test_author_profiles.py`，PL / PD = 同目录 
 | S5 | 资料页写死域名 | 不改：线上域名固定 |
 | S6 | 默认关闭用例缺列表与详情断言 | 已补 |
 | S7 | 术语表缺「笔名」「主页地址」 | 已补 |
+
+归档前复核：时间 2027-01-01，commit 885b9c06，新上下文只读子代理。**CRITICAL 0** / WARNING 1 / SUGGESTION 4。三条 MODIFIED 不会覆盖已归档内容。
+
+| 条目 | 内容 | 处理 |
+|---|---|---|
+| W1 | 打开前事项漏了「订阅源与 JSON-LD 仍写 curry」 | 已补进 tasks.md Workflow follow-up 与 PR 描述 |
+| S1 | 证据提交未推送 | 归档后一并推送，等 CI |
+| S2 | 本轮结果应记录 | 即本节 |
+| S3 | 覆盖表措辞 | 已改 |
+| S4 | 打开前核对改为文字后易忽略 | PR 描述与给主人的汇报单列 |
 
 ## Baseline Compliance
 
