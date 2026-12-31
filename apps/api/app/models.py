@@ -6,5 +6,6 @@ from app.content.interactions import models as interaction_models  # noqa: F401
 from app.content.media import models as media_models  # noqa: F401
 from app.core.db.base import Base
 from app.core.readers import models as reader_models  # noqa: F401
+from app.core.writers import models as writer_models  # noqa: F401
 
 __all__ = ["Base"]

@@ -4,22 +4,35 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import Row, exists, func, or_, select
+from sqlalchemy import Row, func, or_, select
+from sqlalchemy import exists as sql_exists
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.content.media.models import Media
 from app.content.models import Post, PostStatus, PostWorkingCopy
+from app.core.db.ownership import owned_by
 
 
-async def find(session: AsyncSession, media_id: uuid.UUID) -> Media | None:
-    return await session.get(Media, media_id)
+async def find(session: AsyncSession, media_id: uuid.UUID, *, owner_id: str | None) -> Media | None:
+    statement = select(Media).where(Media.id == media_id, owned_by(Media.user_id, owner_id))
+    return (await session.execute(statement)).scalar_one_or_none()
 
 
-async def lock(session: AsyncSession, media_id: uuid.UUID) -> Media | None:
+async def exists(session: AsyncSession, media_id: uuid.UUID) -> bool:
+    """Whether anyone's image, deleted or not, holds the id."""
+    statement = select(Media.id).where(Media.id == media_id)
+    return (await session.execute(statement)).first() is not None
+
+
+async def lock(session: AsyncSession, media_id: uuid.UUID, *, owner_id: str | None) -> Media | None:
     """The image as it now is, locked until the transaction ends: deleting and restoring take
     turns."""
-    statement = select(Media).where(Media.id == media_id).with_for_update()
+    statement = (
+        select(Media)
+        .where(Media.id == media_id, owned_by(Media.user_id, owner_id))
+        .with_for_update()
+    )
     return (
         await session.execute(statement.execution_options(populate_existing=True))
     ).scalar_one_or_none()
@@ -30,18 +43,29 @@ def _listed(deleted_after: datetime) -> ColumnElement[bool]:
     return or_(Media.deleted_at.is_(None), Media.deleted_at >= deleted_after)
 
 
-async def count_listed(session: AsyncSession, *, deleted_after: datetime) -> int:
-    statement = select(func.count()).select_from(Media).where(_listed(deleted_after))
+async def count_listed(
+    session: AsyncSession, *, owner_id: str | None, deleted_after: datetime
+) -> int:
+    statement = (
+        select(func.count())
+        .select_from(Media)
+        .where(owned_by(Media.user_id, owner_id), _listed(deleted_after))
+    )
     return (await session.execute(statement)).scalar_one()
 
 
 async def list_listed(
-    session: AsyncSession, *, deleted_after: datetime, offset: int, limit: int
+    session: AsyncSession,
+    *,
+    owner_id: str | None,
+    deleted_after: datetime,
+    offset: int,
+    limit: int,
 ) -> Sequence[Media]:
     """Last uploaded first."""
     statement = (
         select(Media)
-        .where(_listed(deleted_after))
+        .where(owned_by(Media.user_id, owner_id), _listed(deleted_after))
         .order_by(Media.created_at.desc(), Media.id)
         .offset(offset)
         .limit(limit)
@@ -55,10 +79,11 @@ def reference(media_id: uuid.UUID) -> str:
 
 
 async def find_public_referrers(
-    session: AsyncSession, media_ids: Sequence[uuid.UUID]
+    session: AsyncSession, media_ids: Sequence[uuid.UUID], *, owner_id: str | None
 ) -> Sequence[Row[uuid.UUID, str, str, str]]:
     """Id, title, body and language of the public versions that refer to any of the images."""
     statement = select(Post.id, Post.title, Post.body_markdown, Post.language).where(
+        owned_by(Post.user_id, owner_id),
         Post.status == PostStatus.PUBLISHED,
         or_(*(Post.body_markdown.contains(reference(media_id)) for media_id in media_ids)),
     )
@@ -66,7 +91,11 @@ async def find_public_referrers(
 
 
 async def find_working_referrers(
-    session: AsyncSession, media_ids: Sequence[uuid.UUID], *, also: Sequence[uuid.UUID]
+    session: AsyncSession,
+    media_ids: Sequence[uuid.UUID],
+    *,
+    owner_id: str | None,
+    also: Sequence[uuid.UUID],
 ) -> Sequence[Row[uuid.UUID, str, str, str]]:
     """Id, title, body and language of the working copies that refer to any of the images, and of
     those of the posts in `also`; last saved first."""
@@ -74,6 +103,7 @@ async def find_working_referrers(
     statement = (
         select(PostWorkingCopy.id, PostWorkingCopy.title, body, PostWorkingCopy.language)
         .where(
+            owned_by(PostWorkingCopy.user_id, owner_id),
             PostWorkingCopy.deleted_at.is_(None),
             or_(
                 PostWorkingCopy.id.in_(also),
@@ -86,8 +116,11 @@ async def find_working_referrers(
 
 
 async def find_public(session: AsyncSession, media_id: uuid.UUID) -> Media | None:
-    """The image, if it is not deleted and what readers see of some post refers to it."""
-    referred_to = exists().where(
+    """The image, if it is not deleted and what readers see of some post of its writer's refers
+    to it."""
+    referred_to = sql_exists().where(
+        # NULL, the site owner, matches NULL
+        Post.user_id.is_not_distinct_from(Media.user_id),
         Post.status == PostStatus.PUBLISHED,
         Post.body_markdown.contains(reference(media_id)),
     )
@@ -95,9 +128,13 @@ async def find_public(session: AsyncSession, media_id: uuid.UUID) -> Media | Non
     return (await session.execute(statement)).scalar_one_or_none()
 
 
-async def find_in_use(session: AsyncSession, media_ids: set[uuid.UUID]) -> Sequence[Media]:
-    """Those of `media_ids` that exist and are not deleted."""
-    statement = select(Media).where(Media.id.in_(media_ids), Media.deleted_at.is_(None))
+async def find_in_use(
+    session: AsyncSession, media_ids: set[uuid.UUID], *, owner_id: str | None
+) -> Sequence[Media]:
+    """Those of `media_ids` that are the writer's and not deleted."""
+    statement = select(Media).where(
+        Media.id.in_(media_ids), owned_by(Media.user_id, owner_id), Media.deleted_at.is_(None)
+    )
     return (await session.execute(statement)).scalars().all()
 
 

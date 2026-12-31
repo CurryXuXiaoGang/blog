@@ -1,4 +1,4 @@
-"""Images: the authoring API, the author's only (app.core.admin), and the public address.
+"""Images: the authoring API, each writer's own (app.core.admin), and the public address.
 
 The public route reads no cookie and sets none (design D4).
 """
@@ -15,7 +15,7 @@ from starlette.types import Receive, Scope, Send
 from app.content.caching import is_cached
 from app.content.media.schemas import AdminMedia, AdminMediaPage
 from app.content.media.service import MAX_FILE_BYTES, MediaService, Reading
-from app.core.admin import AuthorRoute, require_author
+from app.core.admin import AuthorRoute, current_writer, require_author
 from app.core.db.session import get_session
 from app.core.errors import PayloadTooLargeError
 from app.core.problem import problem_responses
@@ -28,14 +28,27 @@ media_router = APIRouter(
 )
 
 
-def _service(
+def _service(request: Request, session: AsyncSession, owner_id: str | None) -> MediaService:
+    state = request.app.state
+    return MediaService(session, state.storage, state.clock, state.reader_memory, owner_id=owner_id)
+
+
+def _author_service(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> MediaService:
-    state = request.app.state
-    return MediaService(session, state.storage, state.clock, state.reader_memory)
+    return _service(request, session, current_writer(request).owner_id)
 
 
-Service = Annotated[MediaService, Depends(_service)]
+def _public_service(
+    request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+) -> MediaService:
+    """Readers have no account, and their login is never read. An image is public only when the
+    published post that refers to it has the same owner as the image."""
+    return _service(request, session, None)
+
+
+Service = Annotated[MediaService, Depends(_author_service)]
+PublicService = Annotated[MediaService, Depends(_public_service)]
 
 public_media_router = APIRouter(prefix="/media")
 
@@ -158,7 +171,7 @@ async def read_admin_media(
         **problem_responses(404, 429, 503),
     },
 )
-async def read_media(name: str, request: Request, service: Service) -> Response:
+async def read_media(name: str, request: Request, service: PublicService) -> Response:
     media = await service.find_public(name)
     # the bytes under an id never change, so the id names them
     etag = f'"{media.id.hex}"'

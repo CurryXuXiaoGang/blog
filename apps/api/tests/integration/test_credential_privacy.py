@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 from sqlalchemy import Text, literal_column, select, table, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.readers.models import DeletedAccount
@@ -21,6 +22,8 @@ from tests.integration.admin_client import (
     JWK,
     SITE,
     STRANGER,
+    WRITER,
+    add_writer,
     admin_client,
     build_app,
     token,
@@ -284,3 +287,37 @@ async def test_读者操作的日志__点赞收藏与导出直到被限流(
         for secret in (account, used, *used.split(".")[1:]):
             assert secret not in logged
             assert all(secret not in r.text for r in [*reactions, *exports])
+
+
+@pytest.mark.usefixtures("_restore_log_level")
+async def test_受邀作者的编号只在归属与名单里(
+    postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await add_writer(db_session, WRITER)
+    used = token(sub=WRITER)
+    post_id = str(uuid.uuid4())
+    content = {"slug": "theirs", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
+
+    app = build_app(postgres_url, log_level="DEBUG")
+    async with admin_client(postgres_url, app=app, cookie=used) as client:
+        created = await client.post(_POSTS, json={"id": post_id, **content})
+        published = await client.post(f"{_POSTS}/{post_id}/publish", json={"version": 1})
+        public = await client.get(f"{_PUBLIC}/theirs")
+
+    assert [created.status_code, published.status_code, public.status_code] == [201, 200, 200]
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err
+    for secret in (WRITER, used, *used.split(".")[1:]):
+        assert secret not in logged
+        assert all(secret not in r.text for r in (created, published, public))
+
+    names = await db_session.execute(
+        text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+    )
+    holding: set[str] = set()
+    for name in names.scalars().all():
+        statement = select(literal_column("to_jsonb(t)", JSONB)).select_from(table(name).alias("t"))
+        for row in (await db_session.execute(statement)).scalars().all():
+            holding |= {f"{name}.{key}" for key, value in row.items() if WRITER in str(value)}
+            assert used not in str(row)
+    assert holding == {"authors.user_id", "posts.user_id", "post_working_copies.user_id"}

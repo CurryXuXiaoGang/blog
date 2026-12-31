@@ -106,17 +106,19 @@ class DraftStore:
 
         None when the package is already stored; the last id of the list is then that draft.
         Deleted drafts do not count, nor does an untouched one whose picture has been deleted.
+        An id another writer holds is passed over too, and nothing of that draft is read.
         """
         broken: list[uuid.UUID] = []
         n = 0
         while True:
             # hashing every picture is not work for the event loop
             draft_id = await asyncio.to_thread(post_id, package, n)
-            row = await repositories.find_working_copy(session, draft_id)
+            row = await repositories.find_working_copy(session, draft_id, owner_id=None)
             if row is None:
-                return draft_id, broken
-            copy, post, _ = row
-            if not copy.deleted_at:
+                if not await repositories.working_copy_exists(session, draft_id):
+                    return draft_id, broken
+            elif not row[0].deleted_at:
+                copy, post, _ = row
                 if not (
                     is_untouched_channel_draft(copy, post)
                     and await _lacks_a_picture(session, copy.body_markdown)
@@ -141,7 +143,7 @@ class DraftStore:
             return _slug_refused("slug_taken", "这个地址已被使用")
         holders = [
             row.id
-            for row in await repositories.list_draft_addresses(session)
+            for row in await repositories.list_draft_addresses(session, owner_id=None)
             # compared as publishing would write it
             if row.slug.strip() == package.slug
         ]
@@ -149,7 +151,7 @@ class DraftStore:
             return set()
         if package.replace:
             for holder in holders:
-                row = await repositories.find_working_copy(session, holder)
+                row = await repositories.find_working_copy(session, holder, owner_id=None)
                 assert row  # working copies are never removed
                 if not is_untouched_channel_draft(row[0], row[1]):
                     return _slug_refused("draft_changed", DRAFT_CHANGED)
@@ -167,14 +169,16 @@ class DraftStore:
                 n = 0
                 while True:
                     image_id = await asyncio.to_thread(media_id, image.data, n)
-                    row = await media_repositories.find(session, image_id)
-                    # a deleted one keeps its id: `_upload` will pass over it too
-                    if row is None or not row.deleted_at:
+                    row = await media_repositories.find(session, image_id, owner_id=None)
+                    if row is None:
+                        if not await media_repositories.exists(session, image_id):
+                            break
+                    elif not row.deleted_at:
                         break
+                    # a deleted one or another writer's keeps its id: `_upload` passes over it too
                     n += 1
                 sizes[image_id] = image.clean_size
-            service = MediaService(session, self._storage, self._clock, self._memory)
-            await service.room_for(sizes)
+            await self._media(session).room_for(sizes)
 
     async def _upload(self, data: bytes) -> str:
         """The address of the stored picture; a deleted one is stored again under another id."""
@@ -182,9 +186,8 @@ class DraftStore:
         while True:
             image_id = await asyncio.to_thread(media_id, data, n)
             async with self._sessions() as session:
-                service = MediaService(session, self._storage, self._clock, self._memory)
                 try:
-                    stored, _ = await service.upload(image_id, data)
+                    stored, _ = await self._media(session).upload(image_id, data)
                 except ConflictError as error:
                     if not error.extra or error.extra.get("code") != "id_in_use":
                         raise
@@ -192,15 +195,19 @@ class DraftStore:
                 else:
                     return stored.url
 
+    def _media(self, session: AsyncSession) -> MediaService:
+        """Pictures from the channel are the site owner's."""
+        return MediaService(session, self._storage, self._clock, self._memory, owner_id=None)
+
     def _admin(self, session: AsyncSession) -> AdminService:
-        return AdminService(session, public_site_url=self._public_site_url)
+        return AdminService(session, public_site_url=self._public_site_url, owner_id=None)
 
 
 async def _lacks_a_picture(session: AsyncSession, body: str) -> bool:
     wanted = local_media_ids(body)
     if not wanted:
         return False
-    found = await media_repositories.find_in_use(session, wanted)
+    found = await media_repositories.find_in_use(session, wanted, owner_id=None)
     return len(found) < len(wanted)
 
 

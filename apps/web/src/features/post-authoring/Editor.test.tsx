@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure, AdminPost, PostFields } from '@/lib/admin-api'
-import { backupsOf, writeBackup as store, type Backup } from './backup'
+import { backupsOf, setBackupScope, writeBackup as store, type Backup } from './backup'
 import Editor from './Editor'
 // Compiled with this file, not during the first test that opens the preview: it is large.
 import './Preview'
@@ -13,6 +13,9 @@ import type { Lang } from '@/lib/i18n/lang'
 const writeBackup = (id: string, data: Backup, copy = 'other') => store({ id, copy, data })
 /** The one copy there is, or the last changed. */
 const readBackup = (id: string) => backupsOf(id)[0]?.data ?? null
+/** The keys that hold backups; what else the pages remember is not counted. */
+const backupKeys = () =>
+  Object.keys(localStorage).filter((key) => key.startsWith('cx-write:backup'))
 
 const api = {
   get: vi.fn(),
@@ -23,6 +26,7 @@ const api = {
   discard: vi.fn(),
   remove: vi.fn(),
   tags: vi.fn(),
+  me: vi.fn(),
 }
 
 // 插入图片区打开时读一次用量；这些用例不管它
@@ -55,6 +59,10 @@ function post(over: Partial<AdminPost> = {}): AdminPost {
   }
 }
 
+const account = (backupScope: string | null) => ({
+  ok: true,
+  data: { isOwner: backupScope === null, backupScope },
+})
 const found = (data: AdminPost) => ({ ok: true, data })
 const failed = (failure: AdminFailure) => ({ ok: false, failure })
 
@@ -97,6 +105,8 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-27T14:00:00Z') })
   vi.resetAllMocks()
   localStorage.clear()
+  setBackupScope(null)
+  api.me.mockResolvedValue(account(null))
   api.tags.mockResolvedValue({ ok: true, data: { items: [] } })
   api.get.mockResolvedValue(failed({ kind: 'not_found' }))
   api.create.mockImplementation(async (id: string, fields: PostFields) => ({
@@ -227,11 +237,11 @@ describe('身份不够时的页面', () => {
     ['not_author', '这个账号没有写作权限'],
     ['still_unauthenticated', '登录状态无法确认'],
   ] as const)('身份不够时的页面 / 打开新文章时 %s：换成原因', async (kind, title) => {
-    api.get.mockResolvedValue(failed({ kind }))
+    api.me.mockResolvedValue(failed({ kind }))
 
     await open(null)
 
-    expect(api.get.mock.calls).toEqual([[new URLSearchParams(window.location.search).get('id')]])
+    expect(api.get).not.toHaveBeenCalled()
     expect(screen.getByText(title)).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(address()).toMatch(new RegExp(`\\?id=${UUID}&new=1$`))
@@ -492,7 +502,7 @@ describe('发布、下线与放弃', () => {
     await pass(60_000)
 
     expect(field('标题')).toHaveValue('线上')
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
     expect(api.save).not.toHaveBeenCalled()
   })
 })
@@ -665,8 +675,8 @@ function backup(over: Partial<Backup> = {}): Backup {
 
 /** As stored: readBackup leaves out what it does not know. */
 function keptKeys() {
-  expect(localStorage.length).toBe(1)
-  return Object.keys(JSON.parse(localStorage.getItem(localStorage.key(0)!)!) as object)
+  expect(backupKeys().length).toBe(1)
+  return Object.keys(JSON.parse(localStorage.getItem(backupKeys()[0]!)!) as object)
 }
 
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
@@ -710,7 +720,7 @@ describe('未保存内容的本机备份', () => {
       [ID, 1, expect.objectContaining({ title: '没保存的标题' })],
     ])
     expect(status()).toHaveTextContent('已保存')
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
   })
 
   it('未保存内容的本机备份 / 丢弃：留服务器的内容，删掉备份，可以接着写', async () => {
@@ -720,7 +730,7 @@ describe('未保存内容的本机备份', () => {
     click('丢弃')
     answer('丢弃')
 
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
     expect(field('标题')).toHaveValue('示例')
     expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
     type('标题', '接着写')
@@ -763,10 +773,10 @@ describe('未保存内容的本机备份', () => {
       expect(field('标题')).toHaveValue(chosen)
       expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
       await pass(1000)
-      expect(localStorage.length).toBe(2)
+      expect(backupKeys().length).toBe(2)
       await pass(2000)
       expect(status()).toHaveTextContent('已保存')
-      expect(localStorage.length).toBe(1)
+      expect(backupKeys().length).toBe(1)
 
       cleanup()
       api.get.mockResolvedValue(found(post({ title: chosen, version: 2 })))
@@ -781,13 +791,13 @@ describe('未保存内容的本机备份', () => {
       expect(screen.getByRole('dialog')).toHaveTextContent('“第二页写的”丢弃后找不回来。')
       answer('丢弃')
 
-      expect(localStorage.length).toBe(1)
+      expect(backupKeys().length).toBe(1)
       expect(screen.getByRole('alert')).toHaveTextContent('22:05')
       expect(field('标题')).toHaveAttribute('readonly')
       click('丢弃')
       answer('丢弃')
 
-      expect(localStorage.length).toBe(0)
+      expect(backupKeys().length).toBe(0)
       expect(field('标题')).not.toHaveAttribute('readonly')
       expect(field('标题')).toHaveValue('示例')
     })
@@ -814,7 +824,7 @@ describe('未保存内容的本机备份', () => {
       await open(ID)
 
       expect(screen.getByRole('alert')).toHaveTextContent('22:10')
-      expect(localStorage.length).toBe(1)
+      expect(backupKeys().length).toBe(1)
     })
 
     describe('从列表点进来', () => {
@@ -873,7 +883,7 @@ describe('未保存内容的本机备份', () => {
       watchLeaving()
       click('丢弃本机内容')
       answer('丢弃')
-      expect(localStorage.length).toBe(1)
+      expect(backupKeys().length).toBe(1)
       unmount()
       vi.unstubAllGlobals()
 
@@ -881,7 +891,7 @@ describe('未保存内容的本机备份', () => {
       expect(field('标题')).toHaveValue('第一页写的')
       click('另存为新草稿')
       await pass(0)
-      expect(localStorage.length).toBe(0)
+      expect(backupKeys().length).toBe(0)
     })
   })
 
@@ -906,7 +916,7 @@ describe('未保存内容的本机备份', () => {
     await open(ID)
 
     expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
   })
 
   it('保存成功后清除 / 再次打开没有恢复提示', async () => {
@@ -918,7 +928,7 @@ describe('未保存内容的本机备份', () => {
     await pass(2000)
 
     expect(status()).toHaveTextContent('已保存')
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
   })
 
   it('没创建成功就关掉的新文章 / 带标记打开：恢复后建成一篇', async () => {
@@ -931,7 +941,7 @@ describe('未保存内容的本机备份', () => {
       [ID, expect.objectContaining({ title: '没保存的标题' })],
     ])
     expect(address()).toBe(`/write/edit?id=${ID}`)
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
   })
 
   it('本机存储不可用 / 写明「本机备份不可用」，编辑与保存照常', async () => {
@@ -1083,7 +1093,7 @@ describe('两处修改的冲突处理', () => {
     expect(status()).toHaveTextContent('已保存')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByRole('button', { name: '用本机内容覆盖' })).toBeNull()
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
   })
 
   it('改用别处的版本 / 输入框换成别处的，备份删掉', async () => {
@@ -1094,7 +1104,7 @@ describe('两处修改的冲突处理', () => {
     expect(field('标题')).toHaveValue('甲')
     expect(status()).toHaveTextContent('已保存')
     expect(screen.queryByRole('button', { name: '改用别处的版本' })).toBeNull()
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
     expect(api.save).toHaveBeenCalledTimes(1)
   })
 
@@ -1219,11 +1229,11 @@ describe('删除草稿的结果处理', () => {
     await agree()
 
     expect(replace.mock.calls).toEqual([['/write']])
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
     expect(asked()).toBe(false)
     await pass(35_000)
     window.dispatchEvent(new Event('pagehide'))
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
     expect(api.save).not.toHaveBeenCalled()
     expect(api.create).not.toHaveBeenCalled()
   })
@@ -1269,7 +1279,7 @@ describe('删除草稿的结果处理', () => {
     await act(async () => reply({ ok: true, data: undefined }))
 
     expect(replace).not.toHaveBeenCalled()
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
   })
 
   it('确认删除 / 另一个标签页写的备份不删', async () => {
@@ -1393,7 +1403,7 @@ describe('正在编辑的草稿已被删除', () => {
     )
     expect(status()).toHaveTextContent('已保存')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
   })
 
   it('丢弃 / 删掉本机备份，回到列表，不再问', async () => {
@@ -1408,7 +1418,7 @@ describe('正在编辑的草稿已被删除', () => {
     answer('丢弃')
 
     expect(replace.mock.calls).toEqual([['/write']])
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
     expect(asked()).toBe(false)
     expect(api.create).not.toHaveBeenCalled()
   })
@@ -1441,7 +1451,7 @@ describe('正在编辑的草稿已被删除', () => {
     click('另存为新草稿')
     await pass(0)
     expect(api.create).toHaveBeenCalledTimes(1)
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
   })
 
   it('正在编辑的草稿已被删除 / 全空时点「另存为新草稿」：提示先写内容，不建草稿', async () => {
@@ -1835,7 +1845,7 @@ describe('切换语言不影响稿子：换语言后的冲突选择', () => {
 
     expect(field('Title')).toHaveValue('甲')
     expect(screen.queryByRole('button', { name: 'Use the other version' })).toBeNull()
-    expect(localStorage.length).toBe(0)
+    expect(backupKeys().length).toBe(0)
     expect(api.save).toHaveBeenCalledTimes(1)
   })
 })
@@ -2042,8 +2052,6 @@ describe('预览用作者的界面语言', () => {
 })
 
 describe('恢复标签', () => {
-  const stored = () => Object.keys(localStorage)
-
   it('恢复标签 / 没有 tags 的旧备份与服务器其余相同：静默丢弃', async () => {
     const server = post({ tags: ['示例'] })
     const { title, summary, slug, bodyMarkdown } = server
@@ -2052,7 +2060,7 @@ describe('恢复标签', () => {
     await open(ID)
 
     expect(screen.queryByRole('button', { name: '恢复' })).not.toBeInTheDocument()
-    expect(stored()).toEqual([])
+    expect(backupKeys()).toEqual([])
   })
 
   it('恢复标签 / 恢复没有 tags 的旧备份：保存不清掉当前标签', async () => {
@@ -2067,7 +2075,7 @@ describe('恢复标签', () => {
 
     expect(api.save).toHaveBeenCalledTimes(1)
     expect(Object.keys(api.save.mock.calls[0]![2])).not.toContain('tags')
-    expect(stored()).toEqual([])
+    expect(backupKeys()).toEqual([])
   })
 
   it('恢复标签 / 带标签的备份恢复后带标签保存', async () => {
@@ -2658,4 +2666,146 @@ describe('作者写的内容不翻译：标注跟文章语言', () => {
       expect(within(screen.getByRole('dialog')).getByText('没保存的').lang).toBe(expected)
     },
   )
+})
+
+describe('本机备份按账号分开', () => {
+  it('本机备份按账号分开 保存得 403 not_author 后，本账号的备份仍在', async () => {
+    api.me.mockResolvedValue(account('a'))
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'not_author' }))
+    await open(ID)
+
+    type('标题', '改过')
+    await pass(3000)
+
+    expect(status()).toHaveTextContent('保存失败')
+    expect(backupKeys()).toEqual([expect.stringContaining(`cx-write:backup-a:${ID}:`)])
+    expect(readBackup(ID)).toMatchObject({ title: '改过' })
+  })
+
+  /** `me` that answers when the test says so. */
+  function askedLater() {
+    let answer!: (value: unknown) => void
+    api.me.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    return async (value: unknown) => {
+      answer(value)
+      await pass(1000)
+    }
+  }
+
+  it('确认身份后才能写 / 新文章：问到之前没有输入框，超过 1 秒显示「正在读取」', async () => {
+    const answer = askedLater()
+    await open(null)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(address()).toMatch(new RegExp(`\\?id=${UUID}&new=1$`))
+    await pass(1001)
+    expect(screen.getByText('正在读取')).toBeInTheDocument()
+
+    await answer(account('a'))
+
+    expect(field('标题')).toHaveValue('')
+    type('标题', '甲的')
+    await pass(3000)
+    expect(api.create).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['login_required', '需要登录'],
+    ['mfa_required', '需要两步验证'],
+    ['not_author', '这个账号没有写作权限'],
+    ['still_unauthenticated', '登录状态无法确认'],
+    ['auth_unavailable', '暂时无法确认身份'],
+    ['network', '暂时无法确认身份'],
+    ['server', '暂时无法确认身份'],
+  ] as const)('确认身份后才能写 / 问账号得 %s：不给输入框，不写备份', async (kind, text) => {
+    localStorage.setItem('cx-write:scope', 'a')
+    api.me.mockResolvedValue(failed({ kind } as AdminFailure))
+
+    for (const id of [null, ID]) {
+      api.get.mockResolvedValue(found(post()))
+      await open(id)
+      expect(screen.getByText(text)).toBeInTheDocument()
+      expect(screen.queryByRole('textbox')).toBeNull()
+      cleanup()
+    }
+    expect(backupKeys()).toEqual([])
+  })
+
+  it('确认身份后才能写 / 问不到时点「重试」，问到了才给输入框', async () => {
+    api.me.mockResolvedValueOnce(failed({ kind: 'network' })).mockResolvedValue(account(null))
+    await open(null)
+
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    await pass(0)
+
+    expect(field('标题')).toHaveValue('')
+  })
+
+  it('确认身份后才能写 / 旧后端没有账号接口：按站长', async () => {
+    api.me.mockResolvedValue(failed({ kind: 'not_found' }))
+    api.create.mockResolvedValue(failed({ kind: 'network' }))
+    await open(null)
+    type('标题', '站长的')
+    await pass(1000)
+
+    expect(backupKeys()).toEqual([expect.stringMatching(/^cx-write:backup:/)])
+  })
+
+  it('未保存内容的本机备份 / 已删除的文章删空后离开：上一份有内容的备份保留', async () => {
+    api.me.mockResolvedValue(account('a'))
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'deleted' }))
+    await open(ID)
+    type('标题', '删掉前写的')
+    await pass(3000)
+    for (const name of ['标题', '摘要', '地址', '正文（Markdown）']) type(name, '')
+
+    fireEvent(document, new Event('visibilitychange'))
+    fireEvent(window, new Event('pagehide'))
+    await pass(2000)
+    cleanup()
+
+    expect(backupKeys()).toHaveLength(1)
+    expect(localStorage.getItem(backupKeys()[0]!)).toContain('删掉前写的')
+  })
+
+  it.each([
+    ['b', 0],
+    ['a', 1],
+  ])('本机备份按账号分开 同一台浏览器换账号：%s', async (scope, asked) => {
+    setBackupScope('a')
+    writeBackup(ID, {
+      title: '甲没保存的',
+      summary: '',
+      slug: '',
+      bodyMarkdown: '',
+      baseVersion: 1,
+      changedAt: '2026-12-27T13:30:00Z',
+    })
+    api.me.mockResolvedValue(account(scope))
+    api.get.mockResolvedValue(found(post()))
+
+    await open(ID)
+
+    expect(screen.queryAllByRole('button', { name: '恢复' })).toHaveLength(asked)
+  })
+
+  it('未保存内容的本机备份 / 问不到账号时不提示已有备份', async () => {
+    writeBackup(ID, {
+      title: '以前的',
+      summary: '',
+      slug: '',
+      bodyMarkdown: '',
+      baseVersion: 1,
+      changedAt: '2026-12-27T13:30:00Z',
+    })
+    api.me.mockResolvedValue(failed({ kind: 'network' }))
+    api.get.mockResolvedValue(found(post()))
+
+    await open(ID)
+
+    expect(screen.getByText('暂时无法确认身份')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '恢复' })).toBeNull()
+    expect(backupKeys()).toHaveLength(1)
+  })
 })

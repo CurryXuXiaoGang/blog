@@ -167,18 +167,25 @@ class MediaService:
         storage: ObjectStorage,
         clock: Callable[[], datetime],
         memory: ByteBudget,
+        *,
+        owner_id: str | None,
     ) -> None:
         self._session = session
         self._storage = storage
         self._clock = clock
         self._memory = memory
+        # whose images these are; None is the site owner. Public reading does not depend on it.
+        self._owner_id = owner_id
 
     async def upload(self, media_id: uuid.UUID, data: bytes) -> tuple[AdminMedia, bool]:
         """The stored image, and whether this request is the one that stored it."""
         # held until commit, over the write to storage too: uploads queue, and none slips past
         await lock_quota(self._session, "media")
         now = self._clock()
-        existing = await repositories.find(self._session, media_id)
+        existing = await repositories.find(self._session, media_id, owner_id=self._owner_id)
+        # someone else's id is refused like a deleted one, and nothing of that image is told
+        if not existing and await repositories.exists(self._session, media_id):
+            raise ConflictError("该编号已被使用", extra={"code": "id_in_use"})
         if existing:
             if existing.deleted_at:
                 raise ConflictError("该编号已被使用", extra={"code": "id_in_use"})
@@ -208,6 +215,7 @@ class MediaService:
             # the clock that the daily count is read against
             created_at=now,
             updated_at=now,
+            user_id=self._owner_id,
         )
         await self._storage.put(_key(media), image.data, _CONTENT_TYPES[image.ext])
         self._session.add(media)
@@ -224,7 +232,7 @@ class MediaService:
         new = [
             size
             for media_id, size in sizes.items()
-            if await repositories.find(self._session, media_id) is None
+            if not await repositories.exists(self._session, media_id)
         ]
         if not new:
             return
@@ -265,7 +273,7 @@ class MediaService:
     async def read_for_author(self, media_id: uuid.UUID, *, deleted: bool = False) -> Reading:
         """Any image that is not deleted, published or not; with `deleted`, also one that can
         still be restored, which the images page shows so that the author can tell which it is."""
-        media = await repositories.find(self._session, media_id)
+        media = await repositories.find(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise _not_found()
         key = _key(media)
@@ -281,12 +289,18 @@ class MediaService:
     async def list_images(self, *, page: int, page_size: int) -> AdminMediaPage:
         now = self._clock()
         deleted_after = now - RECOVERY
-        total = await repositories.count_listed(self._session, deleted_after=deleted_after)
+        total = await repositories.count_listed(
+            self._session, owner_id=self._owner_id, deleted_after=deleted_after
+        )
         offset = (page - 1) * page_size
         # past the end there is nothing to fetch, and a huge page would overflow the database offset
         images = (
             await repositories.list_listed(
-                self._session, deleted_after=deleted_after, offset=offset, limit=page_size
+                self._session,
+                owner_id=self._owner_id,
+                deleted_after=deleted_after,
+                offset=offset,
+                limit=page_size,
             )
             if offset < total
             else []
@@ -301,7 +315,7 @@ class MediaService:
 
     async def delete(self, media_id: uuid.UUID) -> None:
         """Hide the image at once and keep its bytes while it can come back."""
-        media = await repositories.lock(self._session, media_id)
+        media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise _not_found()
         # already gone, perhaps with the original left behind: deleting again tries that once more
@@ -317,7 +331,7 @@ class MediaService:
         await self._remove(media_id, _key(media), if_deleted=True)
 
     async def restore(self, media_id: uuid.UUID) -> AdminMedia:
-        media = await repositories.lock(self._session, media_id)
+        media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise _not_found()
         now = self._clock()
@@ -336,7 +350,7 @@ class MediaService:
     async def _remove(self, media_id: uuid.UUID, key: str, *, if_deleted: bool) -> None:
         """Drop the copy that a committed delete or restore left behind. Locked (again), because
         the opposite action may have come in between and need it."""
-        media = await repositories.lock(self._session, media_id)
+        media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media and (media.deleted_at is not None) == if_deleted:
             try:
                 await self._storage.delete(key)
@@ -389,10 +403,12 @@ class MediaService:
         """The posts that refer to any of the images, last saved first."""
         public = {
             row.id: row
-            for row in await repositories.find_public_referrers(self._session, media_ids)
+            for row in await repositories.find_public_referrers(
+                self._session, media_ids, owner_id=self._owner_id
+            )
         }
         working = await repositories.find_working_referrers(
-            self._session, media_ids, also=list(public)
+            self._session, media_ids, owner_id=self._owner_id, also=list(public)
         )
         found = {}
         for row in working:

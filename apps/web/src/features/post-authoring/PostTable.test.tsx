@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPostSummary } from '@/lib/api-client'
-import { backupsOf, writeBackup as store, type Backup } from './backup'
+import { backupsOf, setBackupScope, writeBackup as store, type Backup } from './backup'
 import PostTable from './PostTable'
 import { renderIn } from './testLang'
 
@@ -10,10 +10,14 @@ import { renderIn } from './testLang'
 const writeBackup = (id: string, data: Backup, copy = 'other') => store({ id, copy, data })
 /** The one copy there is, or the last changed. */
 const readBackup = (id: string) => backupsOf(id)[0]?.data ?? null
+/** The keys that hold backups; what else the pages remember is not counted. */
+const backupKeys = () =>
+  Object.keys(localStorage).filter((key) => key.startsWith('cx-write:backup'))
 
 const list = vi.fn()
+const me = vi.fn()
 
-vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ list }) }))
+vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ list, me }) }))
 
 function post(n: number, over: Partial<AdminPostSummary> = {}): AdminPostSummary {
   return {
@@ -42,6 +46,11 @@ const found = (items: AdminPostSummary[], total = items.length, page = 1) => ({
 })
 const failed = (failure: AdminFailure) => ({ ok: false, failure })
 
+const account = (backupScope: string | null) => ({
+  ok: true,
+  data: { isOwner: backupScope === null, backupScope },
+})
+
 /** The answer to the question that is open. */
 const answer = (name: string) =>
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name }))
@@ -59,6 +68,8 @@ const newLink = () => screen.queryByRole('link', { name: '写新文章' })
 beforeEach(() => {
   list.mockReset()
   localStorage.clear()
+  setBackupScope(null)
+  me.mockReset().mockResolvedValue(account(null))
   window.history.replaceState(null, '', '/write')
 })
 
@@ -302,7 +313,7 @@ describe('从列表找回本机内容', () => {
     answer('丢弃')
     expect(block()).not.toHaveTextContent('第二页写的')
     expect(block()).toHaveTextContent('第一页写的')
-    expect(localStorage.length).toBe(1)
+    expect(backupKeys().length).toBe(1)
   })
 
   it('丢弃前先核对 / 已不是显示的那份：不删，改为显示现在的', async () => {
@@ -333,7 +344,7 @@ describe('从列表找回本机内容', () => {
     answer('先不丢弃')
 
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(localStorage.length).toBe(2)
+    expect(backupKeys().length).toBe(2)
     expect(within(block()!).getAllByRole('listitem')).toHaveLength(2)
   })
 
@@ -571,5 +582,77 @@ describe('作者写的内容不翻译：列表与本机备份按各自的语言'
     expect(screen.getByText('路上写的')).toHaveAttribute('lang', 'zh-CN')
     fireEvent.click(screen.getAllByRole('button', { name: '丢弃' })[0]!)
     expect(within(screen.getByRole('dialog')).getByText('Kept here')).toHaveAttribute('lang', 'en')
+  })
+})
+
+describe('本机备份按账号分开', () => {
+  /** A backup the account `a` left in this browser. */
+  function leftByA() {
+    setBackupScope('a')
+    writeBackup(post(1).id, {
+      title: '甲没保存的',
+      summary: '',
+      slug: '',
+      bodyMarkdown: '',
+      baseVersion: null,
+      changedAt: '2026-12-27T13:30:00Z',
+    })
+    setBackupScope(null)
+  }
+
+  it.each([
+    ['b', false],
+    ['a', true],
+  ])('本机备份按账号分开 同一台浏览器换账号：%s', async (scope, shown) => {
+    leftByA()
+    list.mockResolvedValue(found([]))
+    me.mockResolvedValue(account(scope))
+
+    await show()
+
+    expect(screen.queryByText('甲没保存的') !== null).toBe(shown)
+  })
+
+  it('本机备份按账号分开 记住的是甲、问账号超时而列表成功：不显示任何备份', async () => {
+    leftByA()
+    localStorage.setItem('cx-write:scope', 'a')
+    list.mockResolvedValue(found([post(1)]))
+    me.mockResolvedValue(failed({ kind: 'network' }))
+
+    await show()
+
+    expect(rows()).toHaveLength(1)
+    expect(screen.queryByText('甲没保存的')).toBeNull()
+    expect(screen.queryByText('这台设备上没保存的内容')).toBeNull()
+  })
+
+  it('本机备份按账号分开 账号还没问到：列表照常显示，问到后才列备份', async () => {
+    leftByA()
+    list.mockResolvedValue(found([post(1)]))
+    let answer!: (value: unknown) => void
+    me.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    await show()
+    expect(rows()).toHaveLength(1)
+    expect(screen.queryByText('甲没保存的')).toBeNull()
+    await act(async () => answer(account('a')))
+
+    expect(screen.getByText('甲没保存的')).toBeInTheDocument()
+  })
+
+  it('本机备份按账号分开 重新读取时先清掉上一个账号的备份', async () => {
+    leftByA()
+    list.mockResolvedValue(found([post(1)]))
+    me.mockResolvedValue(account('a'))
+    await show()
+    expect(screen.getByText('甲没保存的')).toBeInTheDocument()
+
+    me.mockReturnValue(new Promise(() => {}))
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    })
+
+    expect(screen.getByText('示例 1')).toBeInTheDocument()
+    expect(screen.queryByText('甲没保存的')).toBeNull()
   })
 })

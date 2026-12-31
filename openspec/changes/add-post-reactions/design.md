@@ -109,7 +109,7 @@
 | Task 9、10 改同一函数 | 采纳：串行实施 |
 
 - **D46 同一账号的写与清除串行**：点赞收藏的写操作、自助删除、注销清理都先取 `pg_advisory_xact_lock`（`quota:reader:<账号>`，复用 `lock_quota`），写操作拿到锁后再查一次 `deleted_accounts`（已注销返回 401）。否则通知处理与进行中的写交错，会在清除之后又写出该账号的行。备选：只靠请求开头那次检查（有窗口）。协调者决定（2026-12-31），待主人确认。
-- **D47 读者资料与注销标记放 `app/core/readers/`**（`models.py`、`repositories.py`、鉴权与服务），点赞收藏仍在 `content/interactions/`，SQL 只写在名为 `repositories.py` 的文件里 —— 计划写的 `reader_repository.py`、`reactions_repository.py` 会让分层测试失败；`core` 不能依赖 `content`。`readers`、`deleted_accounts` 一个迁移（0012），点赞收藏两张表一个迁移（0013）。协调者决定（2026-12-31），待主人确认。
+- **D47 读者资料与注销标记放 `app/core/readers/`**（`models.py`、`repositories.py`、鉴权与服务），点赞收藏仍在 `content/interactions/`，SQL 只写在名为 `repositories.py` 的文件里 —— 计划写的 `reader_repository.py`、`reactions_repository.py` 会让分层测试失败；`core` 不能依赖 `content`。`readers`、`deleted_accounts` 一个迁移（`0013`），点赞收藏两张表一个迁移（`0014`）（原为 0012、0013；PR #26 先合并并占用 0012，合并时顺延）。协调者决定（2026-12-31），待主人确认。
 - **D48 公开点赞数单独一个接口** `GET /api/v1/posts/{slug}/likes -> {likes}`，只受 `REACTIONS_ENABLED` 控制。原计划把 `likes` 加进 `stats`，而 `stats` 受阅读量开关控制：阅读量关、点赞开时访客看不到点赞数和按钮。备选：任一开关打开就提供 `stats`、字段可空（要改 post-views 的行为）。协调者决定（2026-12-31），待主人确认。
 - **D49 点赞收藏与导出的限流记录单独一个每分钟清除循环**，不受任何开关控制（导出不受开关控制）；阅读量的清除循环与它的测试不动。窗口是固定窗口（同 D44），记录最多比 24 小时多留约 1 分钟（同 D41）。协调者决定（2026-12-31），待主人确认。
 - **D50 文章页只在账号状态为“已登录”时读取本人的点赞收藏状态**（沿用页眉已有的 `useAccountEntry`）；未登录访客打开文章不请求 `/me`、不触发续期，点按钮时才走续期与登录提示。协调者决定（2026-12-31），待主人确认。

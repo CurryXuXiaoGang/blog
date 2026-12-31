@@ -296,7 +296,9 @@ test.describe('下线与放弃修改的确认', () => {
     await expect(field(page, '地址')).toHaveValue('my-post')
     expect(await saved(page)).toMatchObject({ title: '读者看到的', hasUnpublishedChanges: false })
     expect(
-      await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('cx-write:'))),
+      await page.evaluate(() =>
+        Object.keys(localStorage).filter((k) => k.startsWith('cx-write:backup')),
+      ),
     ).toEqual([])
     expect(await (await visit(request, 'my-post')).text()).toContain('读者看到的')
   })

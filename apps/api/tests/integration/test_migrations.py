@@ -442,8 +442,81 @@ def test_迁移0010__原有文章算中文_旧式插入可用_回滚往返(postg
         _drop_db(admin_url, dbname)
 
 
-def test_迁移0012__读者表与注销标记表_回滚往返(postgres_url: str) -> None:
-    """0012 adds two tables and touches nothing else; the marker holds an account id and times."""
+def test_写作接口只对作者开放__迁移后旧行归站长(postgres_url: str) -> None:
+    """Rows from before 0012 have no owner, which means the site owner; 0012 also rolls back."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    from alembic import command
+
+    dbname = "post_ownership"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    tables = ("posts", "post_working_copies", "media")
+    indexes = {f"ix_{table}_user_id" for table in tables}
+
+    async def _run(*statements: str) -> None:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.begin() as conn:
+                for statement in statements:
+                    await conn.execute(text(statement))
+        finally:
+            await engine.dispose()
+
+    async def _column(query: str) -> list[object]:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.connect() as conn:
+                return list((await conn.execute(text(query))).scalars().all())
+        finally:
+            await engine.dispose()
+
+    def _indexes() -> set[object]:
+        return set(asyncio.run(_column("SELECT indexname FROM pg_indexes")))
+
+    def _owner_columns() -> set[object]:
+        query = (
+            "SELECT table_name FROM information_schema.columns"
+            " WHERE table_schema = 'public' AND column_name = 'user_id'"
+        )
+        return set(asyncio.run(_column(query)))
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        assert len(ScriptDirectory.from_config(cfg).get_heads()) == 1
+
+        command.upgrade(cfg, "0011")
+        asyncio.run(
+            _run(
+                "INSERT INTO posts (id, title, summary, body_markdown, status)"
+                " VALUES (gen_random_uuid(), 't', 's', 'b', 'draft')",
+                "INSERT INTO post_working_copies (id) VALUES (gen_random_uuid())",
+                "INSERT INTO media (id, ext, width, height, size_bytes)"
+                " VALUES (gen_random_uuid(), 'png', 1, 1, 1)",
+            )
+        )
+
+        command.upgrade(cfg, "head")
+        for table in tables:
+            assert asyncio.run(_column(f"SELECT user_id FROM {table}")) == [None]  # noqa: S608
+        assert "authors" in _list_tables(temp_url)
+        assert indexes <= _indexes()
+
+        command.downgrade(cfg, "0011")
+        assert "authors" not in _list_tables(temp_url)
+        assert not _owner_columns() & set(tables)
+        assert not indexes & _indexes()
+
+        command.upgrade(cfg, "head")
+        assert indexes <= _indexes()
+    finally:
+        _drop_db(admin_url, dbname)
+
+
+def test_迁移0013__读者表与注销标记表_回滚往返(postgres_url: str) -> None:
+    """0013 adds two tables and touches nothing else; the marker holds an account id and times."""
     from alembic.config import Config
 
     from alembic import command
@@ -471,11 +544,11 @@ def test_迁移0012__读者表与注销标记表_回滚往返(postgres_url: str)
     try:
         cfg = Config("alembic.ini")
         cfg.set_main_option("sqlalchemy.url", temp_url)
-        command.upgrade(cfg, "0011")
+        command.upgrade(cfg, "0012")
         before = set(_list_tables(temp_url))
 
         for _ in range(2):
-            command.upgrade(cfg, "0012")
+            command.upgrade(cfg, "0013")
             assert set(_list_tables(temp_url)) == before | {"readers", "deleted_accounts"}
             assert _columns("deleted_accounts") == {"user_id", "created_at", "updated_at"}
             assert _columns("readers") == {
@@ -489,14 +562,14 @@ def test_迁移0012__读者表与注销标记表_回滚往返(postgres_url: str)
                 "updated_at",
             }
 
-            command.downgrade(cfg, "0011")
+            command.downgrade(cfg, "0012")
             assert set(_list_tables(temp_url)) == before
     finally:
         _drop_db(admin_url, dbname)
 
 
-def test_迁移0013__点赞与收藏两张表_回滚往返(postgres_url: str) -> None:
-    """0013 adds two tables and touches nothing else; going back leaves the posts alone."""
+def test_迁移0014__点赞与收藏两张表_回滚往返(postgres_url: str) -> None:
+    """0014 adds two tables and touches nothing else; going back leaves the posts alone."""
     from alembic.config import Config
 
     from alembic import command
@@ -519,7 +592,7 @@ def test_迁移0013__点赞与收藏两张表_回滚往返(postgres_url: str) ->
     try:
         cfg = Config("alembic.ini")
         cfg.set_main_option("sqlalchemy.url", temp_url)
-        command.upgrade(cfg, "0012")
+        command.upgrade(cfg, "0013")
         before = set(_list_tables(temp_url))
         _fetch(
             "INSERT INTO posts (id, title, summary, body_markdown, status)"
@@ -527,7 +600,7 @@ def test_迁移0013__点赞与收藏两张表_回滚往返(postgres_url: str) ->
         )
 
         for _ in range(2):
-            command.upgrade(cfg, "0013")
+            command.upgrade(cfg, "0014")
             assert set(_list_tables(temp_url)) == before | {"post_likes", "post_favorites"}
             for table in ("post_likes", "post_favorites"):
                 columns = _fetch(
@@ -558,7 +631,7 @@ def test_迁移0013__点赞与收藏两张表_回滚往返(postgres_url: str) ->
                 _fetch(f"INSERT INTO {table} (post_id, user_id) SELECT id, 'u' FROM posts")  # noqa: S608
 
             command.check(cfg)  # the models say the same as the migrations
-            command.downgrade(cfg, "0012")
+            command.downgrade(cfg, "0013")
             assert set(_list_tables(temp_url)) == before
             assert _fetch("SELECT count(*) FROM posts") == [("1",)]
     finally:

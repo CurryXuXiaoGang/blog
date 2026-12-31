@@ -1,0 +1,383 @@
+"""Every writer, the site owner included, reaches only their own posts."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Awaitable, Callable, Iterator
+from dataclasses import dataclass
+from functools import partial
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from moto import mock_aws
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.models import Post, PostWorkingCopy
+from tests.image_samples import png
+from tests.integration.admin_client import (
+    AUTHOR,
+    WRITER,
+    WRITER_B,
+    add_writer,
+    admin_client,
+    build_app,
+    same_app_client,
+)
+from tests.integration.test_admin_access import _admin_operations
+from tests.integration.test_media_serving import BUCKET, ENDPOINT, _upload
+
+_ME = "/api/v1/admin/me"
+_POSTS = "/api/v1/admin/posts"
+_TAGS = "/api/v1/admin/tags"
+_MEDIA = "/api/v1/admin/media"
+_CONTENT = {"title": "别人的标题", "summary": "摘要", "bodyMarkdown": "正文"}
+# whose content it is, and who reaches for it; AUTHOR is the site owner, whose rows hold NULL
+_PAIRS = [(WRITER, WRITER_B), (WRITER, AUTHOR), (AUTHOR, WRITER)]
+_PAIR_IDS = ["writer_on_writer", "owner_on_writer", "writer_on_owner"]
+
+
+async def _create(client: httpx.AsyncClient, slug: str, **content: object) -> str:
+    post_id = str(uuid.uuid4())
+    payload = {"id": post_id, "slug": slug, **_CONTENT, **content}
+    response = await client.post(_POSTS, json=payload)
+    assert response.status_code == 201, response.text
+    return post_id
+
+
+async def _publish(client: httpx.AsyncClient, post_id: str, version: int = 1) -> None:
+    response = await client.post(f"{_POSTS}/{post_id}/publish", json={"version": version})
+    assert response.status_code == 200, response.text
+
+
+async def _delete(client: httpx.AsyncClient, post_id: str, version: int = 1) -> httpx.Response:
+    return await client.post(f"{_POSTS}/{post_id}/delete", json={"version": version})
+
+
+async def test_文章管理列表__只列自己的(postgres_url: str, db_session: AsyncSession) -> None:
+    await add_writer(db_session, WRITER)
+    async with (
+        admin_client(postgres_url) as owner,
+        admin_client(postgres_url, sub=WRITER) as writer,
+    ):
+        owners = {await _create(owner, "a"), await _create(owner, "b")}
+        writers = {await _create(writer, "c")}
+        owner_list = (await owner.get(_POSTS)).json()
+        writer_list = (await writer.get(_POSTS)).json()
+
+    assert (owner_list["total"], writer_list["total"]) == (2, 1)
+    assert {item["id"] for item in owner_list["items"]} == owners
+    assert {item["id"] for item in writer_list["items"]} == writers
+
+
+def _answer(response: httpx.Response) -> tuple[int, str | None, bytes]:
+    """All that tells one refusal from another."""
+    return response.status_code, response.headers.get("content-type"), response.content
+
+
+@pytest.mark.parametrize("state", ["draft", "published", "deleted"])
+@pytest.mark.parametrize(("victim", "actor"), _PAIRS, ids=_PAIR_IDS)
+async def test_别人的文章按不存在处理__用别人的编号新建(
+    postgres_url: str, db_session: AsyncSession, victim: str, actor: str, state: str
+) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    async with admin_client(postgres_url, sub=victim) as writer:
+        post_id = await _create(writer, "theirs")
+        if state == "published":
+            await _publish(writer, post_id)
+        if state == "deleted":
+            assert (await _delete(writer, post_id)).status_code == 204
+    before = await db_session.get_one(PostWorkingCopy, uuid.UUID(post_id))
+    stored = (before.title, before.body_markdown, before.version, before.user_id)
+    await db_session.rollback()
+
+    async with admin_client(postgres_url, sub=actor) as other:
+        response = await other.post(_POSTS, json={"id": post_id, "title": "抢占"})
+        listed = (await other.get(_POSTS)).json()
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "id_in_use"
+    assert "别人的标题" not in response.text
+    assert listed["total"] == 0
+    after = await db_session.get_one(PostWorkingCopy, uuid.UUID(post_id))
+    assert (after.title, after.body_markdown, after.version, after.user_id) == stored
+
+
+async def test_标签建议只来自自己的文章__各看各的(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    async with (
+        admin_client(postgres_url) as owner,
+        admin_client(postgres_url, sub=WRITER) as writer,
+    ):
+        await _publish(owner, await _create(owner, "a", tags=["后端"]))
+        await _create(writer, "b", tags=["摄影"])
+        owner_tags = (await owner.get(_TAGS)).json()
+        writer_tags = (await writer.get(_TAGS)).json()
+
+    assert owner_tags == {"items": ["后端"]}
+    assert writer_tags == {"items": ["摄影"]}
+
+
+async def test_标签建议只来自自己的文章__还没写过(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    async with admin_client(postgres_url) as owner:
+        await _create(owner, "a", tags=["后端"])
+    async with admin_client(postgres_url, sub=WRITER) as writer:
+        response = await writer.get(_TAGS)
+
+    assert response.json() == {"items": []}
+
+
+async def _attempt(client: httpx.AsyncClient, operation: str, post_id: str) -> httpx.Response:
+    # the version the post really has, so that only ownership can refuse
+    version = 2 if operation == "delete" else 3
+    url = f"{_POSTS}/{post_id}"
+    if operation == "get":
+        return await client.get(url)
+    if operation == "save":
+        content = {"slug": "mine", "title": "抢改", "summary": "改", "bodyMarkdown": "改"}
+        return await client.put(url, json={"version": version, **content})
+    return await client.post(f"{url}/{operation}", json={"version": version})
+
+
+async def _post_to_attack(client: httpx.AsyncClient, operation: str) -> str:
+    """A post on which `_attempt` of the operation would succeed, were it the caller's own."""
+    if operation == "delete":
+        # only a draft never published can be deleted
+        slug, version = "draft-only", 1
+        post_id = await _create(client, slug)
+    else:
+        # published, then edited: there is something to publish, discard or take down
+        slug, version = "theirs", 2
+        post_id = await _create(client, slug)
+        await _publish(client, post_id)
+    content = {**_CONTENT, "slug": slug, "title": "未发布的修改"}
+    saved = await client.put(f"{_POSTS}/{post_id}", json={"version": version, **content})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == version + 1
+    return post_id
+
+
+@pytest.mark.parametrize("operation", ["get", "save", "publish", "unpublish", "discard", "delete"])
+@pytest.mark.parametrize(("victim", "actor"), _PAIRS, ids=_PAIR_IDS)
+async def test_别人的文章按不存在处理__读和改别人的草稿(
+    postgres_url: str, db_session: AsyncSession, victim: str, actor: str, operation: str
+) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    async with admin_client(postgres_url, sub=victim) as writer:
+        post_id = await _post_to_attack(writer, operation)
+        before = (await writer.get(f"{_POSTS}/{post_id}")).json()
+
+    async with admin_client(postgres_url, sub=actor) as other:
+        refused = await _attempt(other, operation, post_id)
+        missing = await _attempt(other, operation, str(uuid.uuid4()))
+
+    async with admin_client(postgres_url, sub=victim) as writer:
+        after = (await writer.get(f"{_POSTS}/{post_id}")).json()
+
+    assert missing.status_code == 404, missing.text
+    assert _answer(refused) == _answer(missing)
+    assert after == before
+
+
+async def test_别人的文章按不存在处理__发布写入归属(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    async with (
+        admin_client(postgres_url) as owner,
+        admin_client(postgres_url, sub=WRITER) as writer,
+    ):
+        owners, writers = await _create(owner, "a"), await _create(writer, "b")
+        await _publish(owner, owners)
+        await _publish(writer, writers)
+
+    assert (await db_session.get_one(Post, uuid.UUID(writers))).user_id == WRITER
+    assert (await db_session.get_one(Post, uuid.UUID(owners))).user_id is None
+
+
+async def test_别人的文章按不存在处理__删掉的草稿仍归原作者(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    async with (
+        admin_client(postgres_url) as owner,
+        admin_client(postgres_url, sub=WRITER) as writer,
+    ):
+        post_id = await _create(writer, "a")
+        assert (await _delete(writer, post_id)).status_code == 204
+        # deleting again succeeds for the writer alone
+        again = await _delete(writer, post_id)
+        refused = await _delete(owner, post_id)
+
+    assert (again.status_code, refused.status_code) == (204, 404)
+    assert (await db_session.get_one(PostWorkingCopy, uuid.UUID(post_id))).user_id == WRITER
+
+
+@dataclass
+class _Accounts:
+    """Two writers of one running app."""
+
+    victim: httpx.AsyncClient
+    actor: httpx.AsyncClient
+
+
+async def _is_told_only_of_itself(accounts: _Accounts) -> None:
+    theirs = (await accounts.victim.get(_ME)).json()
+    mine = (await accounts.actor.get(_ME)).json()
+
+    assert mine != theirs
+
+
+async def _lists_no_posts(accounts: _Accounts) -> None:
+    await _create(accounts.victim, "theirs")
+
+    listed = (await accounts.actor.get(_POSTS)).json()
+
+    assert (listed["total"], listed["items"]) == (0, [])
+
+
+async def _suggests_no_tags(accounts: _Accounts) -> None:
+    await _publish(accounts.victim, await _create(accounts.victim, "theirs", tags=["摄影"]))
+
+    assert (await accounts.actor.get(_TAGS)).json() == {"items": []}
+
+
+async def _cannot_take_a_post_id(accounts: _Accounts) -> None:
+    post_id = await _create(accounts.victim, "theirs")
+    before = (await accounts.victim.get(f"{_POSTS}/{post_id}")).json()
+
+    response = await accounts.actor.post(_POSTS, json={"id": post_id, "title": "抢占"})
+
+    assert (response.status_code, response.json()["code"]) == (409, "id_in_use"), response.text
+    assert "别人的标题" not in response.text
+    assert (await accounts.victim.get(f"{_POSTS}/{post_id}")).json() == before
+
+
+async def _cannot_reach_a_post(operation: str, accounts: _Accounts) -> None:
+    post_id = await _post_to_attack(accounts.victim, operation)
+    before = (await accounts.victim.get(f"{_POSTS}/{post_id}")).json()
+
+    refused = await _attempt(accounts.actor, operation, post_id)
+    missing = await _attempt(accounts.actor, operation, str(uuid.uuid4()))
+
+    assert missing.status_code == 404, missing.text
+    assert _answer(refused) == _answer(missing)
+    assert (await accounts.victim.get(f"{_POSTS}/{post_id}")).json() == before
+
+
+async def _lists_no_images(accounts: _Accounts) -> None:
+    await _upload(accounts.victim)
+
+    listed = (await accounts.actor.get(_MEDIA)).json()
+
+    assert (listed["total"], listed["items"]) == (0, [])
+
+
+async def _cannot_take_an_image_id(accounts: _Accounts) -> None:
+    media_id, name = await _upload(accounts.victim)
+
+    response = await accounts.actor.put(f"{_MEDIA}/{media_id}", content=png(30, 30))
+
+    assert (response.status_code, response.json()["code"]) == (409, "id_in_use"), response.text
+    assert name not in response.text
+    kept = await accounts.victim.get(f"{_MEDIA}/{media_id}/content")
+    assert kept.content == png(20, 10)
+
+
+async def _refused_like_no_image(
+    accounts: _Accounts, method: str, suffix: str, media_id: uuid.UUID
+) -> None:
+    refused = await accounts.actor.request(method, f"{_MEDIA}/{media_id}{suffix}")
+    missing = await accounts.actor.request(method, f"{_MEDIA}/{uuid.uuid4()}{suffix}")
+
+    assert missing.status_code == 404, missing.text
+    assert _answer(refused) == _answer(missing)
+
+
+async def _cannot_read_an_image(accounts: _Accounts) -> None:
+    media_id, _ = await _upload(accounts.victim)
+
+    await _refused_like_no_image(accounts, "GET", "/content", media_id)
+    assert (await accounts.victim.post(f"{_MEDIA}/{media_id}/delete")).status_code == 204
+    await _refused_like_no_image(accounts, "GET", "/content?deleted=true", media_id)
+
+
+async def _cannot_delete_an_image(accounts: _Accounts) -> None:
+    media_id, _ = await _upload(accounts.victim)
+
+    await _refused_like_no_image(accounts, "POST", "/delete", media_id)
+
+    kept = await accounts.victim.get(f"{_MEDIA}/{media_id}/content")
+    assert kept.status_code == 200, kept.text
+
+
+async def _cannot_restore_an_image(accounts: _Accounts) -> None:
+    media_id, _ = await _upload(accounts.victim)
+    assert (await accounts.victim.post(f"{_MEDIA}/{media_id}/delete")).status_code == 204
+
+    await _refused_like_no_image(accounts, "POST", "/restore", media_id)
+
+    gone = await accounts.victim.get(f"{_MEDIA}/{media_id}/content")
+    assert gone.status_code == 404, gone.text
+
+
+_POST = f"{_POSTS}/{{post_id}}"
+_IMAGE = f"{_MEDIA}/{{media_id}}"
+# one cross-account check for every route of the authoring API: a new route needs one too
+# (the inbox path is not one of them: its isolation is tested in test_agent_drafts.py)
+ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] = {
+    ("GET", _ME): _is_told_only_of_itself,
+    ("GET", _POSTS): _lists_no_posts,
+    ("POST", _POSTS): _cannot_take_a_post_id,
+    ("GET", _TAGS): _suggests_no_tags,
+    ("GET", _POST): partial(_cannot_reach_a_post, "get"),
+    ("PUT", _POST): partial(_cannot_reach_a_post, "save"),
+    ("POST", f"{_POST}/publish"): partial(_cannot_reach_a_post, "publish"),
+    ("POST", f"{_POST}/unpublish"): partial(_cannot_reach_a_post, "unpublish"),
+    ("POST", f"{_POST}/discard"): partial(_cannot_reach_a_post, "discard"),
+    ("POST", f"{_POST}/delete"): partial(_cannot_reach_a_post, "delete"),
+    ("GET", _MEDIA): _lists_no_images,
+    ("PUT", _IMAGE): _cannot_take_an_image_id,
+    ("GET", f"{_IMAGE}/content"): _cannot_read_an_image,
+    ("POST", f"{_IMAGE}/delete"): _cannot_delete_an_image,
+    ("POST", f"{_IMAGE}/restore"): _cannot_restore_an_image,
+}
+
+
+@pytest.fixture
+def media_app(postgres_url: str) -> Iterator[FastAPI]:
+    """The app with an image bucket, moto's."""
+    with mock_aws():
+        yield build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+
+
+def test_别人的文章按不存在处理__每条写作路由都登记了隔离用例(postgres_url: str) -> None:
+    assert _admin_operations(build_app(postgres_url)) == set(ISOLATION_CASES)
+
+
+@pytest.mark.parametrize(
+    "route", ISOLATION_CASES, ids=[f"{method} {path}" for method, path in ISOLATION_CASES]
+)
+@pytest.mark.parametrize(("victim", "actor"), _PAIRS, ids=_PAIR_IDS)
+async def test_别人的文章按不存在处理__写作路由隔离用例(
+    postgres_url: str,
+    db_session: AsyncSession,
+    media_app: FastAPI,
+    victim: str,
+    actor: str,
+    route: tuple[str, str],
+) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    async with (
+        admin_client(postgres_url, sub=victim, app=media_app) as owning,
+        same_app_client(media_app, sub=actor) as other,
+    ):
+        await ISOLATION_CASES[route](_Accounts(owning, other))
