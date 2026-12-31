@@ -33,6 +33,7 @@ _POSTS = "/api/v1/admin/posts"
 _TAGS = "/api/v1/admin/tags"
 _MEDIA = "/api/v1/admin/media"
 _PROFILE = "/api/v1/admin/profile"
+_LEAVE = "/api/v1/admin/my-data/leave"
 _CONTENT = {"title": "别人的标题", "summary": "摘要", "bodyMarkdown": "正文"}
 # whose content it is, and who reaches for it; AUTHOR is the site owner, whose rows hold NULL
 _PAIRS = [(WRITER, WRITER_B), (WRITER, AUTHOR), (AUTHOR, WRITER)]
@@ -348,6 +349,19 @@ async def _changes_only_its_own_profile(accounts: _Accounts) -> None:
     assert (await accounts.victim.get(_PROFILE)).json() == before
 
 
+async def _leaves_without_taking_anothers(accounts: _Accounts) -> None:
+    post_id = await _create(accounts.victim, "theirs")
+    media_id, _ = await _upload(accounts.victim)
+    before = (await accounts.victim.get(f"{_POSTS}/{post_id}")).json()
+    is_owner = (await accounts.actor.get(_ME)).json()["isOwner"]
+
+    response = await accounts.actor.post(_LEAVE, json={"keepPublished": False, "confirm": True})
+
+    assert response.status_code == (409 if is_owner else 204), response.text
+    assert (await accounts.victim.get(f"{_POSTS}/{post_id}")).json() == before
+    assert (await accounts.victim.get(f"{_MEDIA}/{media_id}/content")).status_code == 200
+
+
 _POST = f"{_POSTS}/{{post_id}}"
 _IMAGE = f"{_MEDIA}/{{media_id}}"
 # one cross-account check for every route of the authoring API: a new route needs one too
@@ -370,6 +384,7 @@ ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] =
     ("GET", f"{_IMAGE}/content"): _cannot_read_an_image,
     ("POST", f"{_IMAGE}/delete"): _cannot_delete_an_image,
     ("POST", f"{_IMAGE}/restore"): _cannot_restore_an_image,
+    ("POST", _LEAVE): _leaves_without_taking_anothers,
 }
 
 

@@ -5,8 +5,10 @@ Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from xml.etree import ElementTree
@@ -19,10 +21,15 @@ from moto import mock_aws
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.admin_schemas import CreateInput
+from app.content.admin_service import AdminService
 from app.content.author_data import repositories, service
 from app.content.author_data.models import RetiredHandle
 from app.content.authors.models import AuthorProfile
+from app.content.media.models import Media
 from app.content.models import Post
+from app.core.errors import ForbiddenError
+from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import (
     AUTHOR,
@@ -47,6 +54,7 @@ from tests.integration.author_content import (
     stored_rows,
     working_copy,
 )
+from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
 
 ENDPOINT = "http://s3.invalid"
@@ -61,9 +69,13 @@ _HELD = "已删除"
 @pytest.fixture
 def bucket() -> Iterator[Any]:
     with mock_aws():
-        yield boto3.session.Session().client(
+        client = boto3.session.Session().client(
             "s3", region_name="ap-southeast-1", endpoint_url=ENDPOINT
         )
+        client.create_bucket(
+            Bucket=BUCKET, CreateBucketConfiguration={"LocationConstraint": "ap-southeast-1"}
+        )
+        yield client
 
 
 @pytest.fixture
@@ -256,9 +268,9 @@ async def test_删除全部内容__只留列出的字段(
         assert (post["tags"], post["tag_keys"], post["language"]) == ([], [], "zh")
         assert post["status"] == "unpublished" and post["published_at"] is not None
     assert {row["id"]: row for row in rows["posts"]}[never_id]["published_at"] == never_created
-    # the image keeps what was listed; its object is moved later
+    # the image keeps what was listed, and when its object was moved
     (image,) = rows["media"]
-    assert image["object_removed_at"] is None
+    assert image["object_removed_at"] is not None
     assert not [row for row in rows["author_profiles"] if row["handle"] == "linyi"]
 
 
@@ -462,6 +474,7 @@ async def test_保留并匿名__保留后(
         ]
     assert (post.status_code, image.status_code) == (200, 200), post.text
     assert post.json()["author"] == _FORMER
+    assert (post.json()["title"], post.json()["summary"]) == ("林一的标题 hello", "林一的摘要")
     assert (post.json()["bodyMarkdown"], post.json()["tags"]) == (online, ["林一的标签"])
     assert gone == [404] * 5
 
@@ -469,6 +482,7 @@ async def test_保留并匿名__保留后(
     stored = repr(rows)
     for secret in (WRITER, PEN_NAME, BIO, "改过的", "草稿正文", "下线正文"):
         assert secret not in stored
+    # asserts that the tables with a user_id are still the ones looked at here
     owned_tables()
     (public,) = [row for row in rows["posts"] if str(row["id"]) == kept]
     assert (public["user_id"], public["status"]) == ("departed", "published")
@@ -608,3 +622,346 @@ async def test_站长的内容不受退出与注销影响__保留退出(
     after = await stored_rows(db_session)
     assert rows_of(after, None) == owner
     assert rows_of(after, WRITER_B) == other
+
+
+# -- a write under way while its writer leaves (design D7) --
+
+# each write of an invited writer, and the table it writes
+_WRITES = {
+    "create": "post_working_copies",
+    "save": "post_working_copies",
+    "publish": "posts",
+    "unpublish": "posts",
+    "discard": "post_working_copies",
+    "delete_draft": "post_working_copies",
+    "profile": "author_profiles",
+    "upload": "media",
+    "delete_image": "media",
+    "restore_image": "media",
+}
+
+
+async def _prepared(
+    client: httpx.AsyncClient, write: str
+) -> Callable[[], Awaitable[httpx.Response]]:
+    """What the write needs, made now; the call that then makes it."""
+    post = f"{_ADMIN}/posts"
+    content = {"slug": "w", "title": "题", "summary": "摘", "bodyMarkdown": _BODY}
+    if write == "create":
+        return lambda: client.post(post, json={"id": str(uuid.uuid4()), **content})
+    if write == "profile":
+        return lambda: client.put(f"{_ADMIN}/profile", json={"name": "新笔名", "bio": ""})
+    if write == "upload":
+        return lambda: client.put(
+            f"{_ADMIN}/media/{uuid.uuid4()}",
+            content=png(4, 3),
+            headers={"Content-Type": "application/octet-stream"},
+        )
+    if write in ("delete_image", "restore_image"):
+        image = f"{_ADMIN}/media/{(await _upload(client))['id']}"
+        if write == "delete_image":
+            return lambda: client.post(f"{image}/delete")
+        assert (await client.post(f"{image}/delete")).status_code == 204
+        return lambda: client.post(f"{image}/restore")
+    post_id = await _create(client, "w", _BODY)
+    one = f"{post}/{post_id}"
+    if write == "save":
+        return lambda: client.put(one, json={"version": 1, **content})
+    if write == "publish":
+        return lambda: client.post(f"{one}/publish", json={"version": 1})
+    if write == "delete_draft":
+        return lambda: client.post(f"{one}/delete", json={"version": 1})
+    version = await _publish(client, post_id)
+    if write == "discard":
+        saved = await client.put(one, json={"version": version, **content, "title": "改"})
+        version = saved.json()["version"]
+    return lambda: client.post(f"{one}/{write}", json={"version": version})
+
+
+@pytest.mark.parametrize("write", _WRITES)
+async def test_退出写作__退出时仍有写请求_写在前(
+    writer: httpx.AsyncClient, db_session: AsyncSession, write: str
+) -> None:
+    await seed_writer(db_session)
+    send = await _prepared(writer, write)
+
+    written, left = await overlapped(
+        db_session, send(), writer.post(_LEAVE, json=_DELETE_ALL), table=_WRITES[write]
+    )
+
+    assert written.is_success, written.text
+    assert left.status_code == 204, left.text
+    assert WRITER not in repr(await stored_rows(db_session))
+
+
+@pytest.mark.parametrize("write", _WRITES)
+async def test_退出写作__退出时仍有写请求_退出在前(
+    writer: httpx.AsyncClient, db_session: AsyncSession, write: str
+) -> None:
+    await seed_writer(db_session)
+    send = await _prepared(writer, write)
+
+    # leaving is held at its last statement: everything is removed and nothing committed
+    left, written = await overlapped(
+        db_session, writer.post(_LEAVE, json=_DELETE_ALL), send(), table="authors"
+    )
+
+    assert left.status_code == 204, left.text
+    assert (written.status_code, written.json()["code"]) == (403, "not_author"), written.text
+    assert WRITER not in repr(await stored_rows(db_session))
+
+
+async def test_退出写作__退出时仍有写请求_渠道替换也要在名单里(db_session: AsyncSession) -> None:
+    drafts = AdminService(db_session, public_site_url=SITE, owner_id=WRITER)
+    data = CreateInput(id=uuid.uuid4(), slug="w", title="题", summary="摘", body_markdown="文")
+
+    # nothing to replace, so no working copy is locked on the way
+    with pytest.raises(ForbiddenError):
+        await drafts.replace_drafts(data, set())
+
+    assert (await stored_rows(db_session))["post_working_copies"] == []
+
+
+# -- the stored objects of what was removed (design D3) --
+
+
+@pytest.fixture
+def no_hourly_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the app's own pass running beside the ones a test makes."""
+
+    async def never(*_: object) -> None:
+        return
+
+    monkeypatch.setattr("app.main.run_sweep", never)
+
+
+def _keys(bucket: Any) -> set[str]:
+    return {entry["Key"] for entry in bucket.list_objects_v2(Bucket=BUCKET).get("Contents", [])}
+
+
+def _names(image: dict[str, Any] | Media) -> tuple[str, str]:
+    image_id = image.id if isinstance(image, Media) else uuid.UUID(image["id"])
+    return f"media/{image_id.hex}.png", f"trash/{image_id.hex}.png"
+
+
+async def _removed_at(session: AsyncSession) -> dict[str, datetime | None]:
+    query = select(Media.id, Media.object_removed_at).where(Media.user_id == "removed")
+    found = {row.id.hex: row.object_removed_at for row in await session.execute(query)}
+    await session.rollback()
+    return found
+
+
+async def _sweep(app: FastAPI, now: datetime | None = None) -> None:
+    await service.sweep_removed_media(
+        app.state.session_factory, app.state.storage, now or datetime.now(UTC)
+    )
+
+
+async def _removed_image(
+    session: AsyncSession, *, days_ago: int = 0, owner: str | None = "removed"
+) -> Media:
+    image = image_row(owner, deleted_at=datetime.now(UTC) - timedelta(days=days_ago))
+    session.add(image)
+    await session.commit()
+    return image
+
+
+def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_删除全部内容__图片原文件移走(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+) -> None:
+    await seed_writer(db_session)
+    original, trash = _names(await _upload(writer))
+
+    await _leave(writer)  # moved right after the commit, without waiting for the hourly pass
+
+    assert _keys(bucket) == {trash}
+    (moved,) = (await _removed_at(db_session)).values()
+    assert moved is not None
+    await _sweep(app)
+    await _sweep(app)
+    assert _keys(bucket) == {trash}
+    assert list((await _removed_at(db_session)).values()) == [moved]
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_站长的内容不受退出与注销影响__清扫不碰站长与保留的图片(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+) -> None:
+    await seed_writer(db_session)
+    used, unused = await _upload(writer), await _upload(writer)
+    await _publish(writer, await _create(writer, "hello", f"![图]({used['url']})"))
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        kept, deleted = await _upload(owner), await _upload(owner)
+        response = await owner.post(f"{_ADMIN}/media/{deleted['id']}/delete")
+        assert response.status_code == 204
+    # an owner's object that a sweep of every deleted row would move
+    left_over = await _removed_image(db_session, owner=None)
+    bucket.put_object(Bucket=BUCKET, Key=_names(left_over)[0], Body=b"x")
+
+    await _keep(writer)
+    await _sweep(app)
+    await _sweep(app)
+
+    assert _keys(bucket) == {
+        _names(used)[0],
+        _names(unused)[1],
+        _names(kept)[0],
+        _names(deleted)[1],
+        _names(left_over)[0],
+    }
+    rows = (await stored_rows(db_session))["media"]
+    moved = {row["id"].hex for row in rows if row["object_removed_at"]}
+    assert moved == {uuid.UUID(unused["id"]).hex}
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+@pytest.mark.parametrize("operation", ["copy", "delete"])
+async def test_删除全部内容__图片原文件移走_存储不可用时下一轮完成(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+) -> None:
+    await seed_writer(db_session)
+    image = await _upload(writer)
+    original, trash = _names(image)
+
+    async def unavailable(*_: str) -> None:
+        raise StorageUnavailable
+
+    with monkeypatch.context() as broken:
+        broken.setattr(app.state.storage, operation, unavailable)
+        await _leave(writer)
+        await _sweep(app)
+
+    assert original in _keys(bucket)
+    assert list((await _removed_at(db_session)).values()) == [None]
+    async with same_app_client(app, sub=None) as reader:
+        assert (await reader.get(f"/api/v1{image['url']}")).status_code == 404
+
+    await _sweep(app)
+
+    assert _keys(bucket) == {trash}
+    assert None not in (await _removed_at(db_session)).values()
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_删除全部内容__图片原文件移走_拒绝访问时保留原对象(
+    app: FastAPI,
+    writer: httpx.AsyncClient,  # keeps the app running
+    db_session: AsyncSession,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    image = await _removed_image(db_session, days_ago=29)
+    original, _ = _names(image)
+    bucket.put_object(Bucket=BUCKET, Key=original, Body=b"x")
+
+    async def refused(source: str, target: str) -> bool:
+        return False  # what AccessDenied reads as
+
+    monkeypatch.setattr(app.state.storage, "copy", refused)
+
+    await _sweep(app)
+
+    assert _keys(bucket) == {original}
+    assert list((await _removed_at(db_session)).values()) == [None]
+    assert _errors(caplog) == [f"image object not moved: {original}"]
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+@pytest.mark.parametrize(
+    ("days_ago", "trashed"), [(31, False), (1, True)], ids=["回收区已清空", "原对象已移走"]
+)
+async def test_删除全部内容__图片原文件移走_原对象早已不在时记为完成(
+    app: FastAPI,
+    writer: httpx.AsyncClient,  # keeps the app running
+    db_session: AsyncSession,
+    bucket: Any,
+    caplog: pytest.LogCaptureFixture,
+    days_ago: int,
+    trashed: bool,
+) -> None:
+    image = await _removed_image(db_session, days_ago=days_ago)
+    if trashed:
+        bucket.put_object(Bucket=BUCKET, Key=_names(image)[1], Body=b"x")
+
+    await _sweep(app)
+
+    assert None not in (await _removed_at(db_session)).values()
+    assert _errors(caplog) == []
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_删除全部内容__图片原文件移走_启动时与每小时各一轮(
+    app: FastAPI,
+    writer: httpx.AsyncClient,  # keeps the app running
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    passes = 0
+    slept: list[float] = []
+
+    async def sweep(*_: object) -> None:
+        nonlocal passes
+        passes += 1
+        if passes == 1:
+            raise RuntimeError(WRITER)  # whatever it says stays out of the log
+
+    async def nap(seconds: float) -> None:
+        slept.append(seconds)
+        if len(slept) == 2:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(service, "sweep_removed_media", sweep)
+    monkeypatch.setattr(service, "sleep", nap)
+
+    with pytest.raises(asyncio.CancelledError):
+        await service.run_sweep(app.state.session_factory, app.state.storage, app.state.clock)
+
+    assert (passes, slept) == (2, [3600, 3600])
+    assert _errors(caplog) == ["removed images: pass failed error=RuntimeError"]
+
+
+async def test_删除全部内容__图片原文件移走_应用启动即处理(
+    postgres_url: str, db_session: AsyncSession, bucket: Any
+) -> None:
+    image = await _removed_image(db_session)
+    original, trash = _names(image)
+    bucket.put_object(Bucket=BUCKET, Key=original, Body=b"x")
+    app = build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+
+    async with app.router.lifespan_context(app):
+        for _ in range(500):  # about five seconds
+            if None not in (await _removed_at(db_session)).values():
+                break
+            await asyncio.sleep(0.01)
+
+    assert _keys(bucket) == {trash}
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_删除全部内容__清扫失败不影响退出结果(
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await seed_writer(db_session)
+
+    async def broken(*_: object) -> None:
+        raise RuntimeError(WRITER)
+
+    monkeypatch.setattr(service, "sweep_removed_media", broken)
+
+    await _leave(writer)
+
+    assert _errors(caplog) == ["removed images: pass failed error=RuntimeError"]

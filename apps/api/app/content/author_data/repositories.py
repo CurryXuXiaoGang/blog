@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
+from datetime import datetime
 
 from sqlalchemy import ColumnElement, SQLColumnExpression, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -22,8 +24,8 @@ _REMOVED_TEXT = "已删除"
 def _written_by(
     column: SQLColumnExpression[str] | SQLColumnExpression[str | None], user_id: str
 ) -> ColumnElement[bool]:
-    """Plain equality with an account id, never `owned_by`: NULL is the site owner, whose rows
-    nothing here may match."""
+    """Plain equality with an account id or a marker, never `owned_by`: NULL is the site owner,
+    whose rows nothing here may match."""
     return column == user_id
 
 
@@ -113,6 +115,28 @@ async def remove_media(session: AsyncSession, user_id: str) -> None:
         update(Media)
         .where(_written_by(Media.user_id, user_id))
         .values(deleted_at=func.coalesce(Media.deleted_at, func.now()), user_id=REMOVED_OWNER)
+    )
+
+
+async def list_unmoved_media(session: AsyncSession) -> Sequence[Media]:
+    """Removed images whose objects have not been moved away."""
+    query = (
+        select(Media)
+        .where(_written_by(Media.user_id, REMOVED_OWNER), Media.object_removed_at.is_(None))
+        .order_by(Media.id)
+    )
+    return (await session.scalars(query)).all()
+
+
+async def record_object_removed(session: AsyncSession, media_id: uuid.UUID, at: datetime) -> None:
+    await session.execute(
+        update(Media)
+        .where(
+            _written_by(Media.user_id, REMOVED_OWNER),
+            Media.id == media_id,
+            Media.object_removed_at.is_(None),
+        )
+        .values(object_removed_at=at)
     )
 
 

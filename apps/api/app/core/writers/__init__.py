@@ -9,5 +9,13 @@ from app.core.writers.repositories import (
     is_listed,
     lock_member,
 )
+from app.core.writers.service import hold_membership
 
-__all__ = ["KEPT_OWNER", "REMOVED_OWNER", "AuthorAccount", "is_listed", "lock_member"]
+__all__ = [
+    "KEPT_OWNER",
+    "REMOVED_OWNER",
+    "AuthorAccount",
+    "hold_membership",
+    "is_listed",
+    "lock_member",
+]

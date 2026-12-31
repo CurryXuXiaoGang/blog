@@ -32,6 +32,8 @@ _MAX_CONCURRENT_READS = 8
 # without ListBucket, S3 answers AccessDenied for a key that does not exist (design D15)
 _ABSENT = frozenset({"NoSuchKey", "AccessDenied"})
 # reading the same object again gets the same answer
+# a HEAD answer has no body to name the error in, only the status
+_ABSENT_HEAD = _ABSENT | {"403", "404"}
 _UNREADABLE = frozenset({"InvalidObjectState", "InvalidRequest"})
 
 
@@ -130,6 +132,20 @@ class ObjectStorage:
             return True
 
         return await self._run(copy_object)
+
+    async def exists(self, key: str) -> bool:
+        """False when there is no object, and when looking at it is refused."""
+
+        def head_object(bucket: str) -> bool:
+            try:
+                self._s3().head_object(Bucket=bucket, Key=key)
+            except ClientError as error:
+                if _error_code(error) in _ABSENT_HEAD:
+                    return False
+                raise
+            return True
+
+        return await self._run(head_object)
 
     async def delete(self, key: str) -> None:
         await self._run(lambda bucket: self._s3().delete_object(Bucket=bucket, Key=key))

@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
-from sqlalchemy.ext.asyncio import AsyncSession
+import logging
+from asyncio import sleep
+from collections.abc import Callable
+from datetime import datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.content.author_data import repositories
+from app.content.media.models import Media
+from app.content.media.service import RECOVERY, object_key, trash_key
 from app.core.account_events import AccountCleanup
 from app.core.errors import ConflictError
+from app.core.storage import ObjectStorage, StorageUnavailable
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER, lock_member
+
+logger = logging.getLogger(__name__)
+
+_SWEEP_SECONDS = 3600
 
 
 async def remove_author(session: AsyncSession, user_id: str, *, keep_published: bool) -> None:
@@ -52,3 +64,61 @@ def account_cleanup(owner_id: str | None) -> AccountCleanup:
         await remove_author(session, account_id, keep_published=False)
 
     return cleanup
+
+
+async def _move_away(storage: ObjectStorage, media: Media, now: datetime) -> bool:
+    """Whether the original is gone. It is deleted only once there is a copy in the trash, or
+    there can be none any more; StorageUnavailable propagates."""
+    original, trash = object_key(media), trash_key(media)
+    # "no source" can also be "access denied", which must not cost the only object
+    if not await storage.copy(original, trash) and not (
+        await storage.exists(trash)
+        # deleted long ago: the bucket has emptied the trash of it
+        or (media.deleted_at is not None and media.deleted_at < now - RECOVERY)
+    ):
+        logger.error("image object not moved: %s", original)
+        return False
+    await storage.delete(original)
+    return True
+
+
+async def sweep_removed_media(
+    sessions: async_sessionmaker[AsyncSession], storage: ObjectStorage, now: datetime
+) -> None:
+    """Move the objects of removed images to the trash (design D3). What fails stays for the next
+    pass; may run again, and next to itself."""
+    async with sessions() as session:
+        pending = await repositories.list_unmoved_media(session)
+    # no connection is held while the storage is slow
+    for media in pending:
+        try:
+            moved = await _move_away(storage, media, now)
+        except StorageUnavailable:
+            continue  # already logged by the storage
+        if moved:
+            async with sessions() as session:
+                await repositories.record_object_removed(session, media.id, now)
+                await session.commit()
+
+
+async def sweep_once(
+    sessions: async_sessionmaker[AsyncSession],
+    storage: ObjectStorage,
+    clock: Callable[[], datetime],
+) -> None:
+    """One pass that no error gets out of."""
+    try:
+        await sweep_removed_media(sessions, storage, clock())
+    except Exception as error:
+        logger.error("removed images: pass failed error=%s", type(error).__name__)
+
+
+async def run_sweep(
+    sessions: async_sessionmaker[AsyncSession],
+    storage: ObjectStorage,
+    clock: Callable[[], datetime],
+) -> None:
+    """A pass at once and one every hour, until cancelled."""
+    while True:
+        await sweep_once(sessions, storage, clock)
+        await sleep(_SWEEP_SECONDS)

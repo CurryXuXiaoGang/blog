@@ -10,7 +10,7 @@ import httpx
 from fastapi import FastAPI
 
 from app import probes
-from app.content.author_data.service import account_cleanup
+from app.content.author_data.service import account_cleanup, run_sweep
 from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
 from app.content.interactions.views_service import ViewDedupe, run_expiry
@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.session_factory = factory
         inbox: asyncio.Task[None] | None = None
         expiry: asyncio.Task[None] | None = None
+        sweep: asyncio.Task[None] | None = None
         try:
             if _settings.view_count_enabled:
                 expiry = asyncio.create_task(
@@ -85,9 +86,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         _settings.public_site_url,
                     )
                     inbox = asyncio.create_task(run_inbox(app.state.storage, sessions, store))
+                    sweep = asyncio.create_task(
+                        run_sweep(sessions, app.state.storage, lambda: app.state.clock())
+                    )
                 yield
         finally:
-            for task in (inbox, expiry):
+            for task in (inbox, expiry, sweep):
                 if task is not None:
                     task.cancel()
                     # not `await task`: that would raise the cancellation just asked for

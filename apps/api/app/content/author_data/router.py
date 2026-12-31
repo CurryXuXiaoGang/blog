@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.author_data import service
@@ -25,8 +25,15 @@ my_data_router = APIRouter(
     "/leave", status_code=204, response_class=Response, responses=problem_responses(409)
 )
 async def leave_writing(
-    data: LeaveInput, request: Request, session: Annotated[AsyncSession, Depends(get_session)]
+    data: LeaveInput,
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    background: BackgroundTasks,
 ) -> None:
     await service.leave(
         session, current_writer(request).owner_id, keep_published=data.keep_published
     )
+    state = request.app.state
+    if state.storage.configured:
+        # committed by now; after the answer, as many images take longer than a request may
+        background.add_task(service.sweep_once, state.session_factory, state.storage, state.clock)
