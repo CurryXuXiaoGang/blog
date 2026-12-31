@@ -14,9 +14,10 @@ from fastapi.routing import APIRoute
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.errors import ForbiddenError
+from app.core.errors import ForbiddenError, UnauthorizedError
 from app.core.problem import PRIVATE_HEADERS, is_private_path, is_reader_path, problem_response
 from app.core.readers import MAX_BODY_BYTES as _MAX_READER_BODY_BYTES
+from app.core.readers import is_deleted
 from app.core.writers import is_listed
 
 _MAX_BODY_BYTES = 1024 * 1024
@@ -78,6 +79,9 @@ async def _writer(request: Request, sub: str) -> Writer:
     async with request.app.state.session_factory() as session:
         if not await is_listed(session, sub):
             raise _forbidden("not_author", "该账号不能写作")
+        # still listed, but the account is gone and only its last token is left
+        if await is_deleted(session, sub):
+            raise UnauthorizedError("请先登录", extra={"code": "unauthenticated"})
     return Writer(sub)
 
 
