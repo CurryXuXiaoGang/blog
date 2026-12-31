@@ -27,6 +27,8 @@ export AUTHOR_ACCOUNT_ID=e2e-author
 export PUBLIC_SITE_URL="http://localhost:${WEB_PORT}"
 # Off by default; the suite reads and counts views.
 export VIEW_COUNT_ENABLED=true
+# Off by default too; the suite likes posts and keeps favorites.
+export REACTIONS_ENABLED=true
 
 # Exported for Playwright so test files can read them.
 export API_BASE_URL="http://localhost:${API_PORT}/api/v1"

@@ -345,6 +345,46 @@ export type CurrentVersion = {
 };
 
 /**
+ * Favorite
+ */
+export type Favorite = {
+    /**
+     * Favoritedat
+     */
+    favoritedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * FavoritePage
+ */
+export type FavoritePage = {
+    /**
+     * Items
+     */
+    items: Array<Favorite>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
  * FieldError
  */
 export type FieldError = {
@@ -360,6 +400,16 @@ export type FieldError = {
      * Message
      */
     message: string;
+};
+
+/**
+ * LikeCount
+ */
+export type LikeCount = {
+    /**
+     * Likes
+     */
+    likes: number;
 };
 
 /**
@@ -600,6 +650,22 @@ export type ProblemDetails = {
      * Type
      */
     type: string;
+};
+
+/**
+ * ReactionState
+ *
+ * What the reader asking has done with a post.
+ */
+export type ReactionState = {
+    /**
+     * Favorited
+     */
+    favorited: boolean;
+    /**
+     * Liked
+     */
+    liked: boolean;
 };
 
 /**
@@ -1565,6 +1631,274 @@ export type ReceiveAccountEventResponses = {
 
 export type ReceiveAccountEventResponse = ReceiveAccountEventResponses[keyof ReceiveAccountEventResponses];
 
+export type ListMyFavoritesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/me/favorites';
+};
+
+export type ListMyFavoritesErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListMyFavoritesError = ListMyFavoritesErrors[keyof ListMyFavoritesErrors];
+
+export type ListMyFavoritesResponses = {
+    /**
+     * Successful Response
+     */
+    200: FavoritePage;
+};
+
+export type ListMyFavoritesResponse = ListMyFavoritesResponses[keyof ListMyFavoritesResponses];
+
+export type GetMyReactionsData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/me/posts/{slug}';
+};
+
+export type GetMyReactionsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetMyReactionsError = GetMyReactionsErrors[keyof GetMyReactionsErrors];
+
+export type GetMyReactionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReactionState;
+};
+
+export type GetMyReactionsResponse = GetMyReactionsResponses[keyof GetMyReactionsResponses];
+
+export type UnfavoritePostData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/me/posts/{slug}/favorite';
+};
+
+export type UnfavoritePostErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type UnfavoritePostError = UnfavoritePostErrors[keyof UnfavoritePostErrors];
+
+export type UnfavoritePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReactionState;
+};
+
+export type UnfavoritePostResponse = UnfavoritePostResponses[keyof UnfavoritePostResponses];
+
+export type FavoritePostData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/me/posts/{slug}/favorite';
+};
+
+export type FavoritePostErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type FavoritePostError = FavoritePostErrors[keyof FavoritePostErrors];
+
+export type FavoritePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReactionState;
+};
+
+export type FavoritePostResponse = FavoritePostResponses[keyof FavoritePostResponses];
+
+export type UnlikePostData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/me/posts/{slug}/like';
+};
+
+export type UnlikePostErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type UnlikePostError = UnlikePostErrors[keyof UnlikePostErrors];
+
+export type UnlikePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReactionState;
+};
+
+export type UnlikePostResponse = UnlikePostResponses[keyof UnlikePostResponses];
+
+export type LikePostData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/me/posts/{slug}/like';
+};
+
+export type LikePostErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type LikePostError = LikePostErrors[keyof LikePostErrors];
+
+export type LikePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReactionState;
+};
+
+export type LikePostResponse = LikePostResponses[keyof LikePostResponses];
+
 export type ReadMediaData = {
     body?: never;
     path: {
@@ -1694,6 +2028,36 @@ export type GetPostResponses = {
 };
 
 export type GetPostResponse = GetPostResponses[keyof GetPostResponses];
+
+export type GetPostLikesData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/posts/{slug}/likes';
+};
+
+export type GetPostLikesErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetPostLikesError = GetPostLikesErrors[keyof GetPostLikesErrors];
+
+export type GetPostLikesResponses = {
+    /**
+     * Successful Response
+     */
+    200: LikeCount;
+};
+
+export type GetPostLikesResponse = GetPostLikesResponses[keyof GetPostLikesResponses];
 
 export type RelatedPostsData = {
     body?: never;

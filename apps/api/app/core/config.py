@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # off, the view count endpoints answer 404 and nothing is done with a reader's address;
     # it stays off until the privacy policy that covers it is in force (post-views D30)
     view_count_enabled: bool = False
+    # off, the like and favorite endpoints answer 404 before anything looks at the reader; it
+    # stays off until the owner agrees to turn it on
+    reactions_enabled: bool = False
 
     # do not read .env files; configuration comes only from environment variables
     # hide_input_in_errors keeps the password and account id out of startup validation errors
