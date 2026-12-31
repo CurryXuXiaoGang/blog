@@ -79,6 +79,14 @@ export type AdminPost = Omit<ApiPost, Later> & Partial<Pick<ApiPost, Later>>
 /** What the generated client resolves to; without a response the request got no answer. */
 type Outcome<T> = { data?: T; error?: unknown; response?: Response }
 
+/** What publish, unpublish and discard share; the errors each declares differ. */
+type Action = (sent: {
+  baseUrl: string
+  signal: AbortSignal
+  path: { post_id: string }
+  body: { version: number }
+}) => Promise<Outcome<ApiPost>>
+
 // Same origin, so the browser sends the login cookie by itself. Built anew for every attempt,
 // because a timeout signal starts counting when it is made.
 const options = () => ({ baseUrl: '', signal: AbortSignal.timeout(10000) })
@@ -161,7 +169,7 @@ export function createAdminApi(authUrl: string) {
     return { ok: true, data: read(data as T, response.status) }
   }
 
-  const act = (action: typeof publishAdminPost, id: string, version: number) =>
+  const act = (action: Action, id: string, version: number) =>
     call<AdminPost>(() => action({ ...options(), path: { post_id: id }, body: { version } }))
 
   /** Longer than the others, and telling a slow network apart from none. */
