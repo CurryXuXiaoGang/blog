@@ -21,6 +21,7 @@ from tests.auth_keys import ISSUER, jwks, make_keypair, sign
 AUTHOR = "900000000123"
 STRANGER = "900000000456"
 WRITER = "900000000789"  # invited, so only let in while listed
+WRITER_B = "900000000987"  # a second invited writer
 SITE = "https://blog.curryxu.com"
 
 KEY, JWK = make_keypair("admin")

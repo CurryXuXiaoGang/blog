@@ -112,7 +112,7 @@ class DraftStore:
         while True:
             # hashing every picture is not work for the event loop
             draft_id = await asyncio.to_thread(post_id, package, n)
-            row = await repositories.find_working_copy(session, draft_id)
+            row = await repositories.find_working_copy(session, draft_id, owner_id=None)
             if row is None:
                 return draft_id, broken
             copy, post, _ = row
@@ -141,7 +141,7 @@ class DraftStore:
             return _slug_refused("slug_taken", "这个地址已被使用")
         holders = [
             row.id
-            for row in await repositories.list_draft_addresses(session)
+            for row in await repositories.list_draft_addresses(session, owner_id=None)
             # compared as publishing would write it
             if row.slug.strip() == package.slug
         ]
@@ -149,7 +149,7 @@ class DraftStore:
             return set()
         if package.replace:
             for holder in holders:
-                row = await repositories.find_working_copy(session, holder)
+                row = await repositories.find_working_copy(session, holder, owner_id=None)
                 assert row  # working copies are never removed
                 if not is_untouched_channel_draft(row[0], row[1]):
                     return _slug_refused("draft_changed", DRAFT_CHANGED)
@@ -193,7 +193,7 @@ class DraftStore:
                     return stored.url
 
     def _admin(self, session: AsyncSession) -> AdminService:
-        return AdminService(session, public_site_url=self._public_site_url)
+        return AdminService(session, public_site_url=self._public_site_url, owner_id=None)
 
 
 async def _lacks_a_picture(session: AsyncSession, body: str) -> bool:

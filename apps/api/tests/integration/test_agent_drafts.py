@@ -881,7 +881,7 @@ async def test_按要求替换_中途失败旧稿还在(
     if failure == "insert":
         error = OperationalError("insert", None, Exception("gone"))
 
-    async def broken(*args: object) -> None:
+    async def broken(*args: object, **kwargs: object) -> None:
         raise error
 
     with pytest.MonkeyPatch.context() as patch:
@@ -912,10 +912,16 @@ async def test_按要求替换_任何时刻地址上都有稿(
     real = repositories.insert_working_copy
     seen: list[PostWorkingCopy | None] = []
 
-    async def watched(session: AsyncSession, draft_id: uuid.UUID, content: dict[str, str]) -> bool:
+    async def watched(
+        session: AsyncSession,
+        draft_id: uuid.UUID,
+        content: dict[str, str],
+        *,
+        owner_id: str | None,
+    ) -> bool:
         await session.flush()
         seen.append(await _copy(db_session, old))
-        return await real(session, draft_id, content)
+        return await real(session, draft_id, content, owner_id=owner_id)
 
     monkeypatch.setattr(repositories, "insert_working_copy", watched)
 
@@ -953,7 +959,7 @@ async def test_按要求替换_新稿编号已存在(
     data = CreateInput(id=new, slug="hello", title="新", summary="新", body_markdown="新")
 
     async with app.state.session_factory() as session:
-        replaced = await AdminService(session, public_site_url=SITE).replace_drafts(
+        replaced = await AdminService(session, public_site_url=SITE, owner_id=None).replace_drafts(
             data, {old, new}
         )
 
@@ -976,7 +982,9 @@ async def test_按要求替换_复核以锁住时的内容为准(
         await _save(author, old, title="作者改的")
         before = await _rows(db_session)
         with pytest.raises(ConflictError) as refused:
-            await AdminService(session, public_site_url=SITE).replace_drafts(data, {old})
+            await AdminService(session, public_site_url=SITE, owner_id=None).replace_drafts(
+                data, {old}
+            )
 
     assert refused.value.extra == {"code": "draft_changed"}
     assert await _rows(db_session) == before
@@ -1010,7 +1018,9 @@ async def test_按要求替换_有发布记录的稿不换_即使版本没变(
     )
     async with app.state.session_factory() as session:
         with pytest.raises(ConflictError):
-            await AdminService(session, public_site_url=SITE).replace_drafts(data, {old})
+            await AdminService(session, public_site_url=SITE, owner_id=None).replace_drafts(
+                data, {old}
+            )
     assert await _rows(db_session) == before
 
 
