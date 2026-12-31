@@ -31,10 +31,10 @@
 - **D6 分享图用文章里第一张合适的横图，没有就用默认图** —— 按标题自动画图 —— 人确认（e3440；具体尺寸与格式规则见 D13，Agent 自定）。不自动画图的理由：要在 0.25 vCPU、与后端共用 1 GB 的任务上跑，中文字体要打进镜像，而 Next 文档 image-response.md 写打包上限 500KB、只支持 ttf/otf/woff。渲染耗时与内存未实测。
 - **D7 `htmlLimitedBots: /.*/`** —— 维护机器人名单；保留默认 —— 飞书、微信不在默认名单里 —— Agent 自定。代价：响应要等 metadata 解析完（文章页本来就与页面共用一次读取）。不带 User-Agent 或长度超过 1024 的请求仍是流式（Next 16 `streaming-metadata.js`），规格只承诺非空且 ≤1024。
 - **D8 站点地址** —— web 读环境变量 `PUBLIC_SITE_URL`（与后端、e2e 脚本同名），默认 https://blog.curryxu.com，作 metadataBase；后端用 `settings.public_site_url` —— 写死；新增任务环境变量 —— 线上不用改 CloudFormation —— Agent 自定 —— arch §4。
-- **D9 canonical 与收录** —— 首页第 n 页自指（page=1 归到无参数，标签、归档同样）；文章页用接口的 `url`；`/tags?name=` 用接口给的规范拼写；搜索、写作、404 不收录且无 canonical；读取失败时都不给 canonical，只有文章页声明 noindex（taxonomy 要求 /tags、/archive 不带 noindex） —— 分页全指第 1 页 —— Google 建议分页各自 canonical —— Agent 自定。首页 canonical 被 Next 写成不带末尾 `/`，与带 `/` 是同一地址。
+- **D9 canonical 与收录** —— 首页第 n 页自指（page=1 归到无参数，标签、归档同样）；文章页用接口的 `url`；`/tags?name=` 用接口给的规范拼写；搜索、写作、404 不收录且无 canonical；读取失败时都不给 canonical，只有文章页声明 noindex（taxonomy 要求 /tags、/archive 不带 noindex） —— 分页全指第 1 页 —— Google 建议分页各自 canonical —— Agent 自定。首页 canonical 被 Next 写成不带末尾 `/`，与带 `/` 是同一地址。 首页、标签页、归档页读取数据失败时不给 og 字段，和不给 canonical 一样（2026-12-31 协调者定，不是 owner 定）。
 - **D10 公共帮助函数生成每页 metadata** —— 每页手写 —— 浅合并会丢订阅发现链接和 og 公共字段；根布局也带发现链接，给没写 alternates 的页面（搜索、写作、404）—— Agent 自定。
 - **D11 简介文案** —— 首页用现有 `authorIntro`（中「这是 curry 的个人博客，记录技术思考与学习笔记。」/ 英 “curry’s personal blog, with notes on technology and things I’m learning.”）—— 另写「curry 的博客。」/ "curry's blog."：现有文案信息更多且页面上本来就显示 —— 标签页「按标签浏览 curry 的博客文章。」/ "Browse curry's blog posts by tag."；归档页「按月份浏览 curry 的博客文章。」/ "Browse curry's blog posts by month." —— Agent 自定。
-- **D12 分享字段** —— og:title 不带站名后缀；og:url 等于 canonical；文章 og:locale 按文章语言，其他按界面语言；twitter:card 固定 summary_large_image —— Agent 自定。
+- **D12 分享字段** —— og:title 不带站名后缀；og:url 等于 canonical；文章 og:locale 按文章语言，其他按界面语言；twitter:card 固定 summary_large_image —— Agent 自定。 首页、标签页、归档页读取数据失败时不给 og 字段，和不给 canonical 一样（2026-12-31 协调者定，不是 owner 定）。
 - **D13 分享图规则** —— 第一张「本站 /media/、JPEG/PNG、宽≥600、高≥315、高≤宽」的图，尺寸读自文件名；否则 `public/og-default.png`（1200×630，一张，中英通用，非文章页也用）—— 取第一张不论格式尺寸；改接口返回 —— 读到的平台文档没写认不认 WebP，X、飞书、微信查不到，所以只用 JPEG、PNG；在网页端渲染结果上取（`renderMarkdown` 按请求缓存复用），接口不变 —— Agent 自定。默认图用现有的 Playwright 按站点配色截图生成后提交，只含拉丁字母「curryxu」与域名。
 - **D14 JSON-LD 只在文章页**，`<` 写成 `\u003c` 后内联 —— 全站 Organization 等 —— Google：帮助理解页面，可能影响结果里的标题、图、日期，无必填项 —— Agent 自定 —— arch §4（`dangerouslySetInnerHTML` 的内容经转义，这一处用带理由的 lint 豁免）。
 - **D15 robots.txt 是静态文件** —— Next 约定文件 —— 只含 `User-agent: *`、`Disallow: /api/`、Sitemap 行；不禁 /write、/search（禁了就读不到 noindex），不禁 /media/。只管 blog 子域名（robots.txt 只对所在主机名生效）—— Agent 自定。
@@ -49,6 +49,9 @@
 - **D24 不接微信 JS-SDK，不承诺微信、飞书显示卡片** —— 接 JS-SDK —— 本机打不开微信官方文档，飞书查不到官方说明；未经 JS-SDK 配置时卡片样式不由本站控制（未核实）—— Agent 自定 —— BR-10。
 - **D25 Search Console 本次不做** —— 上线时一并验证 —— robots.txt 的 Sitemap 行是 Google 认可的提交方式之一；收录与排名不保证 —— Agent 自定。
 - **D26 订阅源 subtitle 登记进写作页的原因清单** `post-authoring/serverReasons.json`，只加一行 `"curry 的博客": null`（null 表示这句不在写作页显示） —— 改现有检查 —— 现有检查要求后端每句中文都登记，任务书原本不让改写作页目录 —— 协调者 2026-12-31 同意，不是 owner 定的。
+- **D27 订阅说明页的四句话放在 `app/subscribe/messages.ts`，ESLint「文字表可写中文」清单与 `lint-rules.test.ts` 加上它** —— 放进全站文字表 `lib/i18n/messages.ts` —— 全站文字表随每个页面下发，其他页面不该下载这几句；量过文章页脚本原始字节：改前 483,896，放全站表 484,646（+750），放说明页 484,107（+211）（本机构建，未压缩） —— 协调者 2026-12-31 同意保留，不是 owner 定的。
+- **D28 默认分享图的版式** —— 浅色页面底、白色圆角卡片、系统无衬线字体，写「curryxu」与「blog.curryxu.com」 —— 规划只定了尺寸与地址 —— Agent 自定。
+- **D29 订阅源限流挂在路由依赖上**（GET、HEAD 与 304 都计数）；twitter 元数据只写 card，其余由 Next 从 openGraph 补 —— 在处理函数里计数；逐项重复写 —— 少一份重复 —— Agent 自定。
 
 ## Baseline Compliance
 

@@ -52,7 +52,7 @@
 - **THEN** 状态依次是 404 与 503
 
 ### Requirement: 分享卡片字段
-首页、标签页、归档页、订阅说明页与文章页 MUST 带 og:title（不含站名后缀）、og:description、og:url（等于 canonical）、og:site_name「curryxu」、og:type、og:locale、og:image（绝对地址，带宽、高、alt）与 twitter:card「summary_large_image」。
+首页、标签页、归档页、订阅说明页与文章页 MUST 带 og:title（不含站名后缀）、og:description、og:url（等于 canonical）、og:site_name「curryxu」、og:type、og:locale、og:image（绝对地址，带宽、高、alt）与 twitter:card「summary_large_image」。例外：首页、标签页、归档页读取数据失败时 MUST NOT 给这些 og 字段，和不给 canonical 一样。
 
 #### Scenario: 中文文章
 - **GIVEN** 中文文章「第一篇」发布于 2026-12-01T08:00:00Z，更新于 2026-12-02T08:00:00Z
@@ -64,6 +64,11 @@
 - **GIVEN** 一篇英文文章，界面语言为中文
 - **WHEN** 请求该文章页与首页
 - **THEN** 文章页 og:locale 是 en_US，首页是 zh_CN，首页 og:type 是 website、og:title 是「博客」
+
+#### Scenario: 读取失败时不给分享字段
+- **GIVEN** 读取文章数据失败
+- **WHEN** 请求 /、/tags 与 /archive
+- **THEN** 三个页面都没有 og 字段，也没有 canonical
 
 ### Requirement: 分享图的选择
 文章页分享图 MUST 是正文里第一张同时满足以下条件的图：本站 /media/ 图片、JPEG 或 PNG、宽不小于 600、高不小于 315、高不大于宽。没有时，以及首页、标签页、归档页、订阅说明页，MUST 用默认图 https://blog.curryxu.com/og-default.png（1200×630）。

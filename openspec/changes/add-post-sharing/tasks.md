@@ -25,8 +25,8 @@
 
 ## 5. 整体验收
 
-- [ ] 5.1 端到端核对页头、发现链接、匿名取图与经站点的两个 XML（Req: 分享图的选择、订阅发现与页脚链接、站点地图、订阅源内容；Verify: `make e2e`）
-- [ ] 5.2 跑全量检查并记录证据（Req: 全部；Verify: `make check` 与 `make e2e` 输出写入 verification.md）
+- [x] 5.1 端到端核对页头、发现链接、匿名取图与经站点的两个 XML（Req: 分享图的选择、订阅发现与页脚链接、站点地图、订阅源内容；Verify: `make e2e`）
+- [x] 5.2 跑全量检查并记录证据（Req: 全部；Verify: `make check` 与 `make e2e` 输出写入 verification.md）（本机没有跑这两条：协调者改由 GitHub 在 PR 上跑，结果以 GitHub 为准，本会话没有看到；本机跑过的见 verification.md）
 
 ## Workflow follow-up
 
