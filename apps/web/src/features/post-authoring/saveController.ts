@@ -67,6 +67,8 @@ export type SaveState = {
   /** The same two for the language: while unknown, `fields.language` is only a stand-in. */
   languageUnknown?: boolean
   languageUnchecked?: boolean
+  /** Nor was one ever reported: an unknown language seen before is still the one to show. */
+  languageNeverSeen?: boolean
 }
 
 export type ActionKind = 'publish' | 'unpublish' | 'discard'
@@ -374,6 +376,7 @@ export function createSaveController(options: Options): SaveController {
       tagsUnchecked: !tags.sure && tags.mine,
       languageUnknown: !language.sure && !language.mine,
       languageUnchecked: !language.sure && language.mine,
+      languageNeverSeen: !language.mine && language.known === undefined,
     }
   }
 

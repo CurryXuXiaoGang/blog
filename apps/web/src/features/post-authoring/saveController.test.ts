@@ -4212,3 +4212,44 @@ describe('放弃修改时才见到没见过的字段', () => {
     expect(server.held().tags).toEqual(['甲'])
   })
 })
+
+describe('选择文章语言：从没见过语言', () => {
+  function open(language?: 'en') {
+    const from = post(1, written('文'))
+    delete from.language
+    start(language ? { ...from, language } : from)
+    return from
+  }
+
+  it('回应里没有语言 / 从没见过才为真，选过或见到后为假', async () => {
+    const from = open()
+    expect(controller.state.languageNeverSeen).toBe(true)
+    controller.edit(controller.state.fields, 'language')
+    expect(controller.state.languageNeverSeen).toBe(false)
+    controller.dispose()
+
+    open()
+    save.mockResolvedValue({ ok: true, data: { ...from, version: 2, language: 'en' } })
+    controller.edit({ ...controller.state.fields, bodyMarkdown: '改' })
+    await pass(3000)
+    expect(controller.state.languageNeverSeen).toBe(false)
+  })
+
+  it('回应里没有语言 / 见过之后别处改过而没说：未知，但不是从没见过', async () => {
+    const from = open('en')
+    save.mockResolvedValue(conflict(2))
+    get.mockResolvedValue({ ok: true, data: { ...from, version: 2, bodyMarkdown: '别处' } })
+    controller.edit({ ...controller.state.fields, bodyMarkdown: '改' })
+    await pass(3000)
+    controller.resolveTheirs()
+
+    expect(controller.state).toMatchObject({ languageUnknown: true, languageNeverSeen: false })
+    expect(controller.state.fields.language).toBe('en')
+  })
+
+  it('选择文章语言 / 新文章不算没见过', () => {
+    start(null)
+
+    expect(controller.state.languageNeverSeen).toBe(false)
+  })
+})
