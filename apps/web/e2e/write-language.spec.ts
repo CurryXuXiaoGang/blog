@@ -280,6 +280,7 @@ test.describe('浏览器语言为 en-US', () => {
       await expect(page.getByRole('contentinfo').getByRole('link')).toHaveText([
         'Terms of Service',
         'Privacy Policy',
+        'Subscribe',
       ])
     }
     const recorded = (await context.cookies()).find(({ name }) => name === 'blog_lang')

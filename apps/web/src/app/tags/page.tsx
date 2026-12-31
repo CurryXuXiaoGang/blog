@@ -7,6 +7,7 @@ import { listPosts, listTags } from '@/lib/api-client'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
+import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
 import { logReadFailure } from '@/lib/read-failure'
 
@@ -62,9 +63,29 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   // No title of its own leaves the site's, as on every other page that is not found.
   if (!opened) return {}
   const lang = await requestLang()
-  return opened.index || opened.spelling === undefined
-    ? { title: translate(lang, 'tagsTitle') }
-    : { title: translate(lang, 'tagTitle', { name: opened.spelling }) }
+  const description = translate(lang, 'tagsDescription')
+  if (opened.index) {
+    const title = translate(lang, 'tagsTitle')
+    // What cannot be read names no address, and stays open to be indexed (design D9).
+    if (!opened.tags) return { title, description }
+    const url = `${siteUrl()}/tags`
+    return pageMetadata({ title, ogTitle: translate(lang, 'tags'), description, url, lang })
+  }
+  // Without the tags neither the spelling nor the posts are known.
+  if (!('posts' in opened)) return { title: translate(lang, 'tagsTitle'), description }
+  const { spelling: name, posts, page } = opened
+  const title = translate(lang, 'tagTitle', { name })
+  if (!posts) return { title, description }
+  // The address of the tag as the API spells it, not as it was asked for.
+  const query = new URLSearchParams({ name })
+  if (page > 1) query.set('page', String(page))
+  return pageMetadata({
+    title,
+    ogTitle: translate(lang, 'tagHeading', { name }),
+    description,
+    url: `${siteUrl()}/tags?${query}`,
+    lang,
+  })
 }
 
 export default async function TagsPage({ searchParams }: Props) {

@@ -87,7 +87,7 @@ function footerLink(page: Page, name: string) {
   return page.getByRole('contentinfo').getByRole('link', { name })
 }
 
-const FOOTER_NAMES = ['用户协议', '隐私政策']
+const FOOTER_NAMES = ['用户协议', '隐私政策', '订阅']
 
 for (const viewport of [
   { width: 390, height: 844 },
@@ -96,8 +96,10 @@ for (const viewport of [
   test(`手机宽度下页脚链接的点击范围 / ${viewport.width}×${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport)
     await page.goto('/')
-    for (const name of FOOTER_NAMES) await expectTapTarget(page, footerLink(page, name))
-    await expectNoOverlap(footerLink(page, FOOTER_NAMES[0]), footerLink(page, FOOTER_NAMES[1]))
+    await expectTapTargets(
+      page,
+      FOOTER_NAMES.map((name) => footerLink(page, name)),
+    )
   })
 }
 
@@ -111,8 +113,10 @@ test('页脚链接换行时范围不重叠', async ({ page }) => {
     FOOTER_NAMES.map((name) => boxOf(footerLink(page, name))),
   )
   expect(privacy.y, '两个链接没有换行').not.toBe(terms.y)
-  for (const name of FOOTER_NAMES) await expectTapTarget(page, footerLink(page, name))
-  await expectNoOverlap(footerLink(page, FOOTER_NAMES[0]), footerLink(page, FOOTER_NAMES[1]))
+  await expectTapTargets(
+    page,
+    FOOTER_NAMES.map((name) => footerLink(page, name)),
+  )
   const { scrollWidth, clientWidth } = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,

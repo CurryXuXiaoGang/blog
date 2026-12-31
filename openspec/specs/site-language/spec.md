@@ -99,7 +99,7 @@
 - **GIVEN** 读者已登录
 - **WHEN** 英文界面打开任一公开页面并展开「Download」
 - **THEN** 依次有「Skip to content」「Blog」「mysecretary」「Daily AI News」「Download」「Account」，下拉项「mysecretary」的说明是「An AI secretary that runs your schedule by conversation」
-- **AND** 页脚链接是「Terms of Service」「Privacy Policy」
+- **AND** 页脚链接是「Terms of Service」「Privacy Policy」「Subscribe」
 
 #### Scenario: 没登录的账号入口
 - **GIVEN** 读者没登录
