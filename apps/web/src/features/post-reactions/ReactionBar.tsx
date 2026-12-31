@@ -7,13 +7,19 @@ import styles from './reactions.module.css'
 import { readText } from './readMessages'
 import { useRestored } from './useRestored'
 
-/** null when there is nothing to show: likes are switched off, or the post is gone. */
-async function read(slug: string) {
+/**
+ * null when there is nothing to show: likes are switched off, or the post is gone. `on`: whether
+ * the last answer showed them switched on. Without that a failure is not told, because the reader
+ * may be missing nothing.
+ */
+async function read(slug: string, on: { current: boolean }) {
   const { data, response } = await getPostLikes({
     path: { slug },
     signal: AbortSignal.timeout(10_000),
   })
-  if (response?.status === 404) return null
+  if (data) on.current = true
+  else if (response?.status === 404) on.current = false
+  if (!on.current) return null
   if (!data) return {}
   try {
     const { default: Buttons } = await import('./ReactionButtons')
@@ -34,11 +40,12 @@ export default function ReactionBar({ slug }: { slug: string }) {
   const [view, setView] = useState<
     (NonNullable<Awaited<ReturnType<typeof read>>> & { turn: number }) | null
   >(null)
+  const on = useRef(false)
   const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let left = false
-    void read(slug).then((found) => {
+    void read(slug, on).then((found) => {
       if (!left) setView(found && { ...found, turn })
     })
     return () => {

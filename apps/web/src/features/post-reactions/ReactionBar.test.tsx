@@ -23,6 +23,18 @@ vi.mock('@/lib/api-client', () => ({
 const account = vi.hoisted(() => ({ entry: 'signed-in', authUrl: 'https://auth.example.test' }))
 vi.mock('@/lib/account/AccountEntryProvider', () => ({ useAccountEntry: () => account }))
 
+/** The buttons' chunk, which can fail to arrive. */
+const chunk = vi.hoisted(() => ({ lost: false }))
+vi.mock('./ReactionButtons', async (importOriginal) => {
+  const { default: Buttons } = await importOriginal<typeof import('./ReactionButtons')>()
+  return {
+    get default() {
+      if (chunk.lost) throw new TypeError('Failed to fetch dynamically imported module')
+      return Buttons
+    },
+  }
+})
+
 const READS = { likes: getPostLikes, own: getMyReactions }
 const WRITES = { likePost, unlikePost, favoritePost, unfavoritePost }
 
@@ -56,6 +68,12 @@ async function open(lang: 'zh' | 'en' = 'zh') {
   return page
 }
 
+/** Back to the page, as the browser kept it. */
+const restore = () =>
+  act(async () => {
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  })
+
 const like = () => screen.getByRole('button', { name: /^点赞/ })
 const favorite = () => screen.getByRole('button', { name: '收藏' })
 const click = (button: HTMLElement) => act(async () => void fireEvent.click(button))
@@ -66,6 +84,7 @@ function expectLike(pressed: boolean, count: number): void {
 }
 
 beforeEach(() => {
+  chunk.lost = false
   account.entry = 'signed-in'
   for (const call of Object.values({ ...READS, ...WRITES })) vi.mocked(call).mockReset()
   vi.mocked(getPostLikes).mockResolvedValue(ok({ likes: 3 }))
@@ -308,8 +327,7 @@ describe('收藏只有本人可见', () => {
 
     const read = later()
     vi.mocked(getPostLikes).mockReturnValue(read.answer)
-    const event = Object.assign(new Event('pageshow'), { persisted: true })
-    await act(async () => void window.dispatchEvent(event))
+    await restore()
     // Nothing of the reader before is left to see or click while it is read.
     expect(screen.queryByRole('button')).toBeNull()
 
@@ -374,16 +392,56 @@ describe('点赞收藏默认关闭', () => {
 
   it.each([
     ['500', refused(500)],
-    ['网络错误', { error: new TypeError('x') } as never],
-  ])('读取失败 / %s：就地提示，重试后显示按钮', async (_, answer) => {
-    vi.mocked(getPostLikes).mockResolvedValueOnce(answer)
+    ['网络错误或超时', { error: new TypeError('x') } as never],
+  ])('默认关闭 / 第一次读取遇到 %s：不知道有没有打开，什么都不显示', async (_, answer) => {
+    vi.mocked(getPostLikes).mockResolvedValue(answer)
+    const { container } = await open()
+
+    expect(container).toBeEmptyDOMElement()
+    expect(getMyReactions).not.toHaveBeenCalled()
+
+    // Coming back to the page proves no more than opening it.
+    await restore()
+    expect(getPostLikes).toHaveBeenCalledTimes(2)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('打开开关 / 按钮的脚本没有下载到：就地提示，重试后显示按钮', async () => {
+    chunk.lost = true
     await open()
-    expect(screen.getByText('暂时读不出来')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('暂时读不出来')
     expect(screen.queryByRole('button', { name: /点赞/ })).toBeNull()
 
+    chunk.lost = false
     await click(screen.getByRole('button', { name: '重试' }))
     await act(() => vi.dynamicImportSettled())
     expectLike(false, 3)
     expect(screen.queryByText('暂时读不出来')).toBeNull()
+  })
+
+  it('打开开关 / 从后退缓存恢复后读取失败：就地提示，重试后显示按钮', async () => {
+    await open()
+    vi.mocked(getPostLikes).mockResolvedValueOnce(refused(500)).mockResolvedValueOnce(refused(500))
+    await restore()
+    expect(screen.getByRole('status')).toHaveTextContent('暂时读不出来')
+
+    // Failing again keeps the notice.
+    await click(screen.getByRole('button', { name: '重试' }))
+    expect(screen.getByRole('status')).toHaveTextContent('暂时读不出来')
+
+    await click(screen.getByRole('button', { name: '重试' }))
+    await act(() => vi.dynamicImportSettled())
+    expectLike(false, 3)
+  })
+
+  it('默认关闭 / 打开过的页面恢复时已关闭：什么都不显示，之后读取失败也不提示', async () => {
+    const { container } = await open()
+    vi.mocked(getPostLikes).mockResolvedValueOnce(refused(404)).mockResolvedValue(refused(500))
+    await restore()
+    expect(container).toBeEmptyDOMElement()
+
+    await restore()
+    expect(getPostLikes).toHaveBeenCalledTimes(3)
+    expect(container).toBeEmptyDOMElement()
   })
 })
