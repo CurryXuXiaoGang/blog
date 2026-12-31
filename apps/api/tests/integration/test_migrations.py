@@ -251,7 +251,7 @@ def test_迁移0008__回滚往返(postgres_url: str) -> None:
 
 
 def test_迁移0011__回滚往返(postgres_url: str) -> None:
-    """Downgrade to 0009 drops the view counts and keeps posts; re-upgrade restores it."""
+    """Downgrade to 0010 drops the view counts and keeps posts; re-upgrade restores it."""
     from alembic.config import Config
 
     from alembic import command
@@ -265,7 +265,7 @@ def test_迁移0011__回滚往返(postgres_url: str) -> None:
         command.upgrade(cfg, "head")
         assert "post_view_counts" in _list_tables(temp_url)
 
-        command.downgrade(cfg, "0009")
+        command.downgrade(cfg, "0010")
         tables = _list_tables(temp_url)
         assert "post_view_counts" not in tables
         assert "posts" in tables
