@@ -8,9 +8,15 @@ import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { htmlLang } from '@/lib/i18n/lang'
 import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
+import { feedAlternates, siteUrl } from '@/lib/page-metadata'
 
-export const metadata: Metadata = {
-  title: 'curryxu',
+export function generateMetadata(): Metadata {
+  return {
+    title: 'curryxu',
+    metadataBase: new URL(siteUrl()),
+    // For the pages that set no `alternates` of their own.
+    alternates: { types: feedAlternates() },
+  }
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

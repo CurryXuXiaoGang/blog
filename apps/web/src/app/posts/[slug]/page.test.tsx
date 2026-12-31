@@ -223,3 +223,31 @@ describe('文章读取失败的日志', () => {
     expect(logged).toEqual([])
   })
 })
+
+describe('文章页的简介与规范地址', () => {
+  beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('页面标题与简介 / 文章页的标题与简介；canonical 是接口给的地址', async () => {
+    const url = 'https://blog.curryxu.com/posts/hello/'
+    apiAnswers(200, { title: '第一篇', summary: '这是摘要', url })
+
+    expect(await generateMetadata(props({ from: 'x' }))).toEqual({
+      title: '第一篇',
+      description: '这是摘要',
+      alternates: {
+        canonical: url,
+        types: { 'application/atom+xml': 'https://blog.curryxu.com/feed.xml' },
+      },
+    })
+  })
+
+  it.each([404, 500, undefined])(
+    '规范地址与收录 / 读不到文章（%s）：noindex 且没有 canonical',
+    async (status) => {
+      apiAnswers(status)
+
+      expect(await generateMetadata(props())).toEqual({ robots: { index: false } })
+    },
+  )
+})

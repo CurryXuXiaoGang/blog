@@ -7,6 +7,7 @@ import { RelatedPosts } from '@/features/post-search'
 import { apiOptions } from '@/lib/api'
 import { getPost, relatedPosts } from '@/lib/api-client'
 import { T } from '@/lib/i18n/T'
+import { pageMetadata, unindexed } from '@/lib/page-metadata'
 import { logReadFailure } from '@/lib/read-failure'
 
 type Props = {
@@ -23,7 +24,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { data } = await load((await params).slug)
   // Without an article the site title from the layout stays, and nothing is to be indexed: this
   // read can fail after the proxy's one succeeded, and then the status is already 200.
-  return data ? { title: data.title } : { robots: { index: false } }
+  if (!data) return unindexed()
+  const { title, summary: description, url } = data
+  return pageMetadata({ title, ogTitle: title, description, url })
 }
 
 export default async function PostPage({ params, searchParams }: Props) {

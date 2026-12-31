@@ -302,3 +302,63 @@ describe('内容保持原文并标明语言', () => {
     expectEachInItsOwnLanguage(3)
   })
 })
+
+describe('归档页的简介与规范地址', () => {
+  const metadata = (search: Search = {}) =>
+    generateMetadata({ searchParams: Promise.resolve(search) })
+  const SITE = 'https://blog.curryxu.com'
+
+  beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each<[Search, string]>([
+    [{}, `${SITE}/archive`],
+    [{ page: '1' }, `${SITE}/archive`],
+    [{ page: '2' }, `${SITE}/archive?page=2`],
+    [{ month: '2026-12' }, `${SITE}/archive?month=2026-12`],
+    [{ month: '2026-12', page: '1' }, `${SITE}/archive?month=2026-12`],
+    [{ month: '2026-12', page: '2' }, `${SITE}/archive?month=2026-12&page=2`],
+  ])('规范地址与收录 / 各类页面的 canonical：归档 %j', async (search, canonical) => {
+    givenMonths(DECEMBER)
+    givenPosts([post('a', '甲')], 11)
+    const result = await metadata(search)
+
+    expect(result.alternates?.canonical).toBe(canonical)
+    expect(result.alternates?.types).toEqual({ 'application/atom+xml': `${SITE}/feed.xml` })
+    expect(result.robots).toBeUndefined()
+  })
+
+  it.each([
+    ['zh-CN', '按月份浏览 curry 的博客文章。'],
+    ['en-US', "Browse curry's blog posts by month."],
+  ])('页面标题与简介 / 固定文案随界面语言：归档页 %s', async (lang, description) => {
+    givenRequest(lang)
+    givenMonths()
+
+    expect((await metadata()).description).toBe(description)
+  })
+
+  it.each([['abc'], ['3']])(
+    '规范地址与收录 / 打不开的分页没有 canonical：page=%s',
+    async (page) => {
+      givenMonths(DECEMBER)
+      givenPosts([], 11)
+
+      expect((await metadata({ page })).alternates?.canonical).toBeUndefined()
+    },
+  )
+
+  it.each(['months', 'posts'])(
+    '规范地址与收录 / 读取失败时不收录：%s 读不到时没有 canonical，也不声明 noindex',
+    async (failing) => {
+      const failure = { error: new TypeError('fetch failed') } as never
+      givenMonths(DECEMBER)
+      if (failing === 'months') listMonthsMock.mockResolvedValue(failure)
+      listPostsMock.mockResolvedValue(failure)
+      const result = await metadata()
+
+      expect(result.alternates?.canonical).toBeUndefined()
+      expect(result.robots).toBeUndefined()
+    },
+  )
+})

@@ -273,3 +273,79 @@ describe('内容保持原文并标明语言', () => {
     expect(within(h1()).getByText('示例')).toHaveAttribute('lang', 'zh-CN')
   })
 })
+
+describe('标签页的简介与规范地址', () => {
+  const metadata = (search: Search = {}) =>
+    generateMetadata({ searchParams: Promise.resolve(search) })
+  const SITE = 'https://blog.curryxu.com'
+  const at = (name: string) => `${SITE}/tags?${new URLSearchParams({ name })}`
+
+  beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('规范地址与收录 / 各类页面的 canonical：标签索引', async () => {
+    givenTags({ name: 'FastAPI', count: 1 })
+    const result = await metadata({ page: '1' })
+
+    expect(result.alternates?.canonical).toBe(`${SITE}/tags`)
+    expect(result.alternates?.types).toEqual({ 'application/atom+xml': `${SITE}/feed.xml` })
+    expect(result.robots).toBeUndefined()
+  })
+
+  it.each([
+    [{ name: 'fastapi' }, 'FastAPI', at('FastAPI')],
+    [{ name: 'fastapi', page: '1' }, 'FastAPI', at('FastAPI')],
+    [{ name: 'fastapi', page: '2' }, 'FastAPI', `${at('FastAPI')}&page=2`],
+    [{ name: 'C++ & 前端' }, 'C++ & 前端', at('C++ & 前端')],
+  ])(
+    '规范地址与收录 / 各类页面的 canonical：%j 用接口给的写法',
+    async (search, name, canonical) => {
+      givenTags({ name, count: 11 })
+      givenPosts([post('a', '甲')], 11)
+      const result = await metadata(search)
+
+      expect(result.alternates?.canonical).toBe(canonical)
+      expect(result.robots).toBeUndefined()
+    },
+  )
+
+  it.each([
+    ['zh-CN', '按标签浏览 curry 的博客文章。'],
+    ['en-US', "Browse curry's blog posts by tag."],
+  ])('页面标题与简介 / 固定文案随界面语言：标签页 %s', async (lang, description) => {
+    givenRequest(lang)
+    givenTags({ name: '示例', count: 1 })
+    givenPosts([post('a', '甲')])
+
+    expect((await metadata()).description).toBe(description)
+    expect((await metadata({ name: '示例' })).description).toBe(description)
+  })
+
+  it.each([['abc'], ['3']])(
+    '规范地址与收录 / 打不开的分页没有 canonical：page=%s',
+    async (page) => {
+      givenTags({ name: '示例', count: 11 })
+      givenPosts([], 11)
+
+      expect((await metadata({ name: '示例', page })).alternates?.canonical).toBeUndefined()
+    },
+  )
+
+  it.each([
+    ['标签索引', {}, 'tags'],
+    ['单个标签', { name: '示例' }, 'tags'],
+    ['单个标签的文章', { name: '示例' }, 'posts'],
+  ] as const)(
+    '规范地址与收录 / 读取失败时不收录：%s没有 canonical，也不声明 noindex',
+    async (_, search, failing) => {
+      const failure = { error: new TypeError('fetch failed') } as never
+      givenTags({ name: '示例', count: 1 })
+      if (failing === 'tags') listTagsMock.mockResolvedValue(failure)
+      listPostsMock.mockResolvedValue(failure)
+      const result = await metadata(search)
+
+      expect(result.alternates?.canonical).toBeUndefined()
+      expect(result.robots).toBeUndefined()
+    },
+  )
+})

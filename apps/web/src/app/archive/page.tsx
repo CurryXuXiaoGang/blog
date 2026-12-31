@@ -7,6 +7,7 @@ import { listMonths, listPosts } from '@/lib/api-client'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
+import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
 import { logReadFailure } from '@/lib/read-failure'
 
@@ -54,8 +55,22 @@ async function openArchive(searchParams: Props['searchParams']) {
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   // No title of its own leaves the site's, as on every other page that is not found.
-  if (!(await openArchive(searchParams))) return {}
-  return { title: translate(await requestLang(), 'archiveTitle') }
+  const opened = await openArchive(searchParams)
+  if (!opened) return {}
+  const lang = await requestLang()
+  const title = translate(lang, 'archiveTitle')
+  const description = translate(lang, 'archiveDescription')
+  // What cannot be read names no address, and stays open to be indexed (design D9). With no
+  // month there is no article to read.
+  const read = opened.months && (opened.month === undefined || opened.posts)
+  if (!read) return { title, description }
+  return pageMetadata({
+    title,
+    ogTitle: translate(lang, 'archive'),
+    description,
+    // The address asked for, without `page=1`.
+    url: `${siteUrl()}${opened.here.replace(/[?&]page=1$/, '')}`,
+  })
 }
 
 export default async function ArchivePage({ searchParams }: Props) {
