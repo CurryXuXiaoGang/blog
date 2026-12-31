@@ -1,0 +1,23 @@
+/* The data section of /me; what it shares with the favorites is in reactions.module.css. */
+
+.text {
+  margin: 0;
+}
+
+.confirm {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+}
+
+.question {
+  margin: 0;
+  font-weight: 600;
+}
+
+.danger:not([aria-disabled='true']) {
+  color: var(--danger-text);
+  border-color: var(--danger);
+}

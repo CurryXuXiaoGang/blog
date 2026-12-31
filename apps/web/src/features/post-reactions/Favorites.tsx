@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Pagination } from '@/features/post-listing'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import { listMyFavorites, unfavoritePost, type Favorite, type FavoritePage } from '@/lib/api-client'
@@ -10,12 +10,19 @@ import { callReader, type ReaderFailure, type ReaderResult } from '@/lib/reader-
 import Notice from './Notice'
 import styles from './reactions.module.css'
 import { useReactionText } from './useReactionText'
-import { useRestored } from './useRestored'
 
 const PAGE_SIZE = 10
 
+type Props = {
+  page: number
+  /** They were asked for, and there was an answer: false when they are switched off. */
+  onRead(on: boolean): void
+  /** Nobody is signed in (any more). The page says so, for everything on it. */
+  onSignedOut(): void
+}
+
 /** The reader's own favorites. Nothing at all when they are switched off. */
-export default function Favorites({ page: asked }: { page: number }) {
+export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
   const { authUrl } = useAccountEntry()
   const t = useReactionText()
   // `turn` goes up to read the same page again.
@@ -28,6 +35,13 @@ export default function Favorites({ page: asked }: { page: number }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const buttons = useRef(new Map<string, HTMLButtonElement>())
   const again = () => setWanted((wanted) => ({ ...wanted, turn: wanted.turn + 1 }))
+
+  const signedOut = (answer: ReaderResult<unknown>) =>
+    !answer.ok && answer.failure.kind === 'login_required'
+  const tell = useEffectEvent((answer: ReaderResult<unknown>) => {
+    if (signedOut(answer)) onSignedOut()
+    else onRead(answer.ok || answer.failure.kind !== 'not_found')
+  })
 
   useEffect(() => {
     let left = false
@@ -48,19 +62,13 @@ export default function Favorites({ page: asked }: { page: number }) {
       }
       setSlow(false)
       setResult(answer)
+      tell(answer)
     })
     return () => {
       left = true
       clearTimeout(timer)
     }
   }, [authUrl, page, turn])
-
-  useRestored(() => {
-    setResult(null)
-    setProblem(null)
-    setRemoved(null)
-    again()
-  })
 
   async function remove({ slug, title }: Favorite): Promise<void> {
     if (removing !== null) return
@@ -71,6 +79,7 @@ export default function Favorites({ page: asked }: { page: number }) {
       unfavoritePost({ ...options, path: { slug } }),
     )
     setRemoving(null)
+    if (signedOut(answer)) return onSignedOut()
     // Not found: the post is no longer published, and the list leaves it out as well.
     if (!answer.ok && answer.failure.kind !== 'not_found') {
       setProblem({ slug, failure: answer.failure })
@@ -95,7 +104,9 @@ export default function Favorites({ page: asked }: { page: number }) {
   }
 
   if (!result && !slow) return null
-  if (result && !result.ok && result.failure.kind === 'not_found') return null
+  if (result && !result.ok && ['not_found', 'login_required'].includes(result.failure.kind)) {
+    return null
+  }
   const list = result?.ok ? result.data : null
   return (
     <section className={styles.section} aria-labelledby="my-favorites">
@@ -108,8 +119,7 @@ export default function Favorites({ page: asked }: { page: number }) {
           <Notice
             failure={result.failure}
             authUrl={authUrl}
-            signInKey="signInRequired"
-            otherKey="readFailed"
+            other={t('readFailed')}
             onRetry={() => {
               heading.current?.focus()
               again()
@@ -157,8 +167,7 @@ export default function Favorites({ page: asked }: { page: number }) {
                   <Notice
                     failure={problem.failure}
                     authUrl={authUrl}
-                    signInKey="signInRequired"
-                    otherKey="notSaved"
+                    other={t('notSaved')}
                     onRetry={() => {
                       // The retry button is about to go.
                       buttons.current.get(item.slug)?.focus()

@@ -1,0 +1,48 @@
+/** The words of exporting and erasing one's own data, per language. {wait} is a time to wait. */
+import type { Lang } from '@/lib/i18n/lang'
+
+export const zh = {
+  myData: '我的数据',
+  about: '博客为你保存了昵称、点赞和收藏。可以导出成一个 JSON 文件，也可以全部删除。',
+  exportData: '导出我的数据',
+  exporting: '正在导出',
+  exported: '已导出，文件名是 blog-data.json',
+  exportFailed: '没有导出成功',
+  exportTooOften: '每小时最多导出 5 次，请在 {wait}后再试',
+  eraseData: '删除我的数据',
+  eraseQuestion: '删除你在博客的数据？',
+  eraseMeans: '你的点赞、收藏和昵称会马上删除，不能恢复。你在 curryxu.com 的账号不受影响。',
+  confirmErase: '确认删除',
+  cancel: '取消',
+  erasing: '正在删除',
+  erased: '已删除你在博客的数据',
+  eraseFailed: '没有删除成功',
+}
+
+export type DataKey = keyof typeof zh
+
+export const en: Record<DataKey, string> = {
+  myData: 'My data',
+  about:
+    'The blog keeps your nickname, likes and favorites. You can export them as a JSON file or delete them all.',
+  exportData: 'Export my data',
+  exporting: 'Exporting',
+  exported: 'Exported as blog-data.json',
+  exportFailed: 'That was not exported',
+  exportTooOften: 'You can export 5 times an hour. Please try again in {wait}',
+  eraseData: 'Delete my data',
+  eraseQuestion: 'Delete your data on the blog?',
+  eraseMeans:
+    'Your likes, favorites and nickname are deleted right away and can’t be restored. Your curryxu.com account stays as it is.',
+  confirmErase: 'Confirm deletion',
+  cancel: 'Cancel',
+  erasing: 'Deleting',
+  erased: 'Your data on the blog has been deleted',
+  eraseFailed: 'That was not deleted',
+}
+
+const tables = { zh, en }
+
+export function dataText(lang: Lang, key: DataKey): string {
+  return tables[lang][key]
+}

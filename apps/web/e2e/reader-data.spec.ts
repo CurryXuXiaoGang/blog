@@ -1,0 +1,216 @@
+/**
+ * e2e tests for exporting and erasing one's own data on /me (reader-data). The api lets an account
+ * export 5 times an hour, for the whole run: `reader` may do so in few tests, `other-reader` uses
+ * all of its times up in one.
+ */
+import { readFile } from 'node:fs/promises'
+import AxeBuilder from '@axe-core/playwright'
+import { test, expect, type Page } from '@playwright/test'
+import { resetFakeAuth, signIn } from './auth'
+import { clearPosts, seedPosts, unpublish } from './seed'
+
+test.beforeEach(() => resetFakeAuth())
+test.afterEach(() => clearPosts())
+
+function seed(...slugs: string[]): void {
+  seedPosts(
+    slugs.map((slug) => ({
+      slug,
+      title: `示例：${slug}`,
+      publishedAt: '2026-11-01T00:00:00Z',
+    })),
+  )
+}
+
+const button = (page: Page, name: string) =>
+  page.getByRole('main').getByRole('button', { name, exact: true })
+
+/** Likes the post and makes it a favorite, as the reader does. */
+async function react(page: Page, slug: string): Promise<void> {
+  await page.goto(`/posts/${slug}/`)
+  for (const name of [/^点赞/, /^收藏$/]) {
+    const answer = page.waitForResponse((r) => r.request().method() === 'PUT' && r.ok())
+    await page.getByRole('button', { name }).click()
+    await answer
+  }
+}
+
+const likes = async (page: Page, slug: string) =>
+  ((await (await page.request.get(`/api/v1/posts/${slug}/likes`)).json()) as { likes: number })
+    .likes
+
+/** The erasures the page asks for from now on. */
+function erasures(page: Page): string[] {
+  const sent: string[] = []
+  page.on('request', (r) => r.method() === 'DELETE' && sent.push(new URL(r.url()).pathname))
+  return sent
+}
+
+test('导出：下载的文件含本人的记录，下线的文章没有标题与地址', async ({ page, context }) => {
+  seed('p1', 'gone')
+  await signIn(context, 'reader')
+  await react(page, 'p1')
+  await react(page, 'gone')
+  unpublish('gone')
+  await page.goto('/me')
+
+  const downloading = page.waitForEvent('download')
+  await button(page, '导出我的数据').click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('blog-data.json')
+  await expect(page.getByText('已导出，文件名是 blog-data.json')).toBeVisible()
+
+  const text = await readFile(await download.path(), 'utf8')
+  const time = expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/)
+  expect(JSON.parse(text)).toEqual({
+    nickname: '读者甲',
+    likes: [
+      { slug: null, title: null, likedAt: time },
+      { slug: 'p1', title: '示例：p1', likedAt: time },
+    ],
+    favorites: [
+      { slug: null, title: null, favoritedAt: time },
+      { slug: 'p1', title: '示例：p1', favoritedAt: time },
+    ],
+    comments: [],
+    reports: [],
+    blocked: false,
+  })
+  expect(text).not.toContain('gone')
+})
+
+test('超过次数：第 6 次说明多久后可再导出', async ({ page, context }) => {
+  await signIn(context, 'other-reader')
+  // Some may be used up already when the test is retried.
+  for (let i = 0; i < 5; i++) await page.request.get('/api/v1/me/export')
+  await page.goto('/me')
+  await button(page, '导出我的数据').click()
+
+  await expect(page.getByText(/^每小时最多导出 5 次，请在 \d+ 分钟后再试$/)).toBeVisible()
+  await expect(button(page, '导出我的数据')).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('取消：没有任何数据被删除', async ({ page, context }) => {
+  seed('p1')
+  await signIn(context, 'reader')
+  await react(page, 'p1')
+  await page.goto('/me')
+  const sent = erasures(page)
+  await button(page, '删除我的数据').click()
+  await button(page, '取消').click()
+  await expect(button(page, '确认删除')).toHaveCount(0)
+
+  await page.reload()
+  await expect(page.getByRole('link', { name: '示例：p1' })).toBeVisible()
+  expect(sent).toEqual([])
+  expect(await likes(page, 'p1')).toBe(1)
+})
+
+test('确认删除：点赞数减 1，收藏列表为空', async ({ page, context }) => {
+  seed('p1')
+  await signIn(context, 'reader')
+  await react(page, 'p1')
+  expect(await likes(page, 'p1')).toBe(1)
+  await page.goto('/me')
+  await expect(page.getByRole('link', { name: '示例：p1' })).toBeVisible()
+  await button(page, '删除我的数据').click()
+  await button(page, '确认删除').click()
+
+  await expect(page.getByText('已删除你在博客的数据')).toBeVisible()
+  await expect(page.getByText('还没有收藏')).toBeVisible()
+  await expect(page.getByRole('link', { name: '示例：p1' })).toHaveCount(0)
+  expect(await likes(page, 'p1')).toBe(0)
+
+  await page.goto('/posts/p1/')
+  await expect(page.getByRole('button', { name: /^点赞/ })).toHaveText('点赞 0')
+  await expect(page.getByRole('button', { name: /^点赞/ })).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('删除失败：提示与重试，数据仍在', async ({ page, context }) => {
+  seed('p1')
+  await signIn(context, 'reader')
+  await react(page, 'p1')
+  await page.route('**/api/v1/me/data', (route) => route.fulfill({ status: 500 }), { times: 1 })
+  await page.goto('/me')
+  await button(page, '删除我的数据').click()
+  await button(page, '确认删除').click()
+  await expect(page.getByText('没有删除成功')).toBeVisible()
+  await expect(page.getByRole('link', { name: '示例：p1' })).toBeVisible()
+  expect(await likes(page, 'p1')).toBe(1)
+
+  await button(page, '重试').click()
+  await expect(page.getByText('还没有收藏')).toBeVisible()
+  expect(await likes(page, 'p1')).toBe(0)
+})
+
+test('点赞收藏关闭时：仍可删除；未登录只有一个「需要登录」', async ({ page, context }) => {
+  await page.route('**/api/v1/me/favorites?*', (route) => route.fulfill({ status: 404 }))
+  await page.goto('/me')
+  await expect(page.getByText('需要登录')).toHaveCount(1)
+  await expect(page.getByRole('main').getByRole('button')).toHaveCount(0)
+
+  await signIn(context, 'reader')
+  await page.goto('/me')
+  await button(page, '删除我的数据').click()
+  await button(page, '确认删除').click()
+  await expect(page.getByText('已删除你在博客的数据')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '我的收藏' })).toHaveCount(0)
+})
+
+test('/me 不许被别的页面嵌入', async ({ request }) => {
+  for (const path of ['/me', '/me?page=1']) {
+    const { 'content-security-policy': policy } = (await request.get(path)).headers()
+    expect(policy).toBe("frame-ancestors 'none'")
+  }
+})
+
+test('只用键盘：展开、取消、再展开并确认删除', async ({ page, context }) => {
+  await signIn(context, 'reader')
+  await page.goto('/me')
+  await button(page, '导出我的数据').focus()
+  await page.keyboard.press('Tab')
+  await expect(button(page, '删除我的数据')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('group', { name: '删除你在博客的数据？' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(button(page, '确认删除')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(button(page, '取消')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(button(page, '删除我的数据')).toBeFocused()
+
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('已删除你在博客的数据')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '我的数据' })).toBeFocused()
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`320px 与无障碍 — ${scheme}`, async ({ page, context }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.route('**/api/v1/me/data', (route) => route.fulfill({ status: 500 }))
+    await page.route('**/api/v1/me/export', (route) =>
+      route.fulfill({ status: 429, headers: { 'Retry-After': '2400' } }),
+    )
+    await signIn(context, 'reader')
+    await page.goto('/me')
+    await button(page, '导出我的数据').click()
+    await expect(page.getByText(/请在 40 分钟后再试/)).toBeVisible()
+    await button(page, '删除我的数据').click()
+    await button(page, '确认删除').click()
+    await expect(page.getByText('没有删除成功')).toBeVisible()
+
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true)
+    const { violations } = await new AxeBuilder({ page }).analyze()
+    expect(violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')).toEqual([])
+    for (const control of await page.getByRole('main').getByRole('button').all()) {
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
+  })
+}

@@ -27,10 +27,13 @@ const listed = (from: number, to: number, total: number, page = 1) =>
     total,
   })
 
+const onRead = vi.fn()
+const onSignedOut = vi.fn()
+
 async function open(page = 1, lang: 'zh' | 'en' = 'zh') {
   const view = render(
     <LanguageProvider initialLang={lang}>
-      <Favorites page={page} />
+      <Favorites page={page} onRead={onRead} onSignedOut={onSignedOut} />
     </LanguageProvider>,
   )
   await act(async () => {})
@@ -42,6 +45,8 @@ const titles = () => screen.queryAllByRole('listitem').map((li) => within(li).ge
 const remove = (n: number) => screen.getByRole('button', { name: `取消收藏：第 ${n} 篇` })
 
 beforeEach(() => {
+  onRead.mockReset()
+  onSignedOut.mockReset()
   window.history.replaceState(null, '', '/me')
   vi.mocked(listMyFavorites)
     .mockReset()
@@ -82,21 +87,30 @@ describe('我的收藏列表', () => {
     expect(screen.getByRole('link', { name: '回到博客首页' })).toHaveAttribute('href', '/')
   })
 
-  it('未登录 / 「需要登录」与登录链接，没有任何收藏', async () => {
+  it('未登录 / 自己什么都不显示，交给页面说明', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(null, { status: 401 })),
     )
     vi.mocked(listMyFavorites).mockResolvedValue(refused(401))
-    await open()
+    const { container } = await open()
 
-    expect(screen.getByRole('status')).toHaveTextContent('需要登录')
-    expect(screen.getByRole('link', { name: '登录' })).toHaveAttribute(
-      'href',
-      `https://auth.example.test/login?next=${encodeURIComponent(window.location.href)}`,
+    expect(onSignedOut).toHaveBeenCalledOnce()
+    expect(onRead).not.toHaveBeenCalled()
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('取消收藏时登录已失效 / 交给页面说明', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 401 })),
     )
-    expect(screen.queryByRole('listitem')).toBeNull()
-    expect(screen.queryByText('还没有收藏')).toBeNull()
+    await open()
+    expect(onRead).toHaveBeenCalledExactlyOnceWith(true)
+    vi.mocked(unfavoritePost).mockResolvedValue(refused(401))
+    await click(remove(11))
+
+    expect(onSignedOut).toHaveBeenCalledOnce()
   })
 
   it('登录服务不可达 / 可以重试，没有登录链接', async () => {
@@ -124,6 +138,7 @@ describe('我的收藏列表', () => {
     const { container } = await open()
 
     expect(container).toBeEmptyDOMElement()
+    expect(onRead).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   it('读取超过 1 秒才显示「正在读取」', async () => {
@@ -196,18 +211,6 @@ describe('我的收藏列表', () => {
 
     expect(screen.queryByRole('link', { name: '第 11 篇' })).toBeNull()
     expect(screen.queryByText('没有保存成功')).toBeNull()
-  })
-
-  it('从后退缓存恢复时先清空再读取：可能换了人', async () => {
-    await open()
-    let give!: (answer: never) => void
-    vi.mocked(listMyFavorites).mockReturnValue(new Promise((resolve) => (give = resolve)) as never)
-    const event = Object.assign(new Event('pageshow'), { persisted: true })
-    await act(async () => void window.dispatchEvent(event))
-    expect(screen.queryByRole('listitem')).toBeNull()
-
-    await act(async () => give(listed(0, 1, 0)))
-    expect(screen.getByText('还没有收藏')).toBeInTheDocument()
   })
 
   it('英文界面', async () => {

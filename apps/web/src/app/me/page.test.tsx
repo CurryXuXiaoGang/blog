@@ -1,21 +1,65 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { listMyFavorites } from '@/lib/api-client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { eraseMyData, exportMyData, listMyFavorites } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import MePage, { generateMetadata } from './page'
 
 vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
-vi.mock('@/lib/api-client', () => ({ listMyFavorites: vi.fn(), unfavoritePost: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({
+  eraseMyData: vi.fn(),
+  exportMyData: vi.fn(),
+  listMyFavorites: vi.fn(),
+  unfavoritePost: vi.fn(),
+}))
 
 const props = (page?: string) => ({ searchParams: Promise.resolve(page ? { page } : {}) })
+const ok = (data?: object) => ({ data, response: new Response(null, { status: 200 }) }) as never
+const refused = (status: number) =>
+  ({ error: { status }, response: new Response(null, { status }) }) as never
+const favorites = (...titles: string[]) =>
+  ok({
+    items: titles.map((title) => ({ slug: title, title, favoritedAt: '2026-12-30T18:00:00Z' })),
+    page: 1,
+    pageSize: 10,
+    total: titles.length,
+  })
+
+/** What the login service says: whether anyone is signed in, and to a renewal. */
+let signedIn: boolean | 'down'
+const authService = vi.fn(async (url: string) => {
+  if (signedIn === 'down') throw new TypeError('fetch failed')
+  if (url.endsWith('/signed-in')) return Response.json({ signedIn, language: null })
+  return new Response(null, { status: signedIn ? 200 : 401 })
+})
+
+async function open(page?: string, lang: 'zh' | 'en' = 'zh') {
+  render(<LanguageProvider initialLang={lang}>{await MePage(props(page))}</LanguageProvider>)
+  await act(async () => {})
+}
+const click = (name: string) =>
+  act(async () => void fireEvent.click(screen.getByRole('button', { name })))
+
+function expectOnlySignIn() {
+  expect(screen.getAllByText('需要登录')).toHaveLength(1)
+  expect(screen.getAllByRole('link', { name: '登录' })).toHaveLength(1)
+  expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
+  expect(screen.queryByRole('button')).toBeNull()
+}
 
 beforeEach(() => {
+  signedIn = true
+  authService.mockClear()
+  vi.stubGlobal('fetch', authService)
   vi.mocked(cookies).mockResolvedValue({ get: () => undefined } as never)
   vi.mocked(headers).mockResolvedValue(new Headers({ 'accept-language': 'zh-CN' }) as never)
-  vi.mocked(listMyFavorites)
-    .mockReset()
-    .mockResolvedValue({ error: {}, response: new Response(null, { status: 404 }) } as never)
+  vi.mocked(eraseMyData).mockReset().mockResolvedValue(ok())
+  vi.mocked(exportMyData).mockReset()
+  vi.mocked(listMyFavorites).mockReset().mockResolvedValue(favorites('甲篇'))
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('我的收藏列表', () => {
@@ -26,20 +70,103 @@ describe('我的收藏列表', () => {
     })
   })
 
-  it('开关关闭时页面仍有标题，标签标题跟着语言', async () => {
-    render(<LanguageProvider initialLang="en">{await MePage(props())}</LanguageProvider>)
-    await act(async () => {})
-
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('My page')
-    expect(document.title).toBe('My page · curryxu')
-    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
-  })
-
   it('地址里的页码交给列表；不是页码的是 404', async () => {
-    render(await MePage(props('2')))
-    await act(async () => {})
+    await open('2')
     expect(vi.mocked(listMyFavorites).mock.calls[0]![0]!.query).toEqual({ page: 2, page_size: 10 })
 
     await expect(MePage(props('x'))).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404')
+  })
+
+  it('从后退缓存恢复时先清空再读取：可能换了人', async () => {
+    await open()
+    await click('删除我的数据')
+    let give!: (answer: never) => void
+    vi.mocked(listMyFavorites).mockReturnValue(new Promise((resolve) => (give = resolve)) as never)
+    const event = Object.assign(new Event('pageshow'), { persisted: true })
+    await act(async () => void window.dispatchEvent(event))
+    expect(screen.queryByText('甲篇')).toBeNull()
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
+
+    await act(async () => give(favorites()))
+    expect(screen.getByText('还没有收藏')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '确认删除' })).toBeNull()
+    expect(listMyFavorites).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('未登录打开 /me', () => {
+  it('整页只有一个「需要登录」', async () => {
+    signedIn = false
+    vi.mocked(listMyFavorites).mockResolvedValue(refused(401))
+    await open()
+
+    expectOnlySignIn()
+    expect(screen.getByRole('status')).toHaveTextContent('需要登录')
+    expect(screen.getByRole('link', { name: '登录' })).toHaveAttribute(
+      'href',
+      `https://curryxu.com/login?next=${encodeURIComponent(window.location.href)}`,
+    )
+  })
+
+  it('点赞收藏关闭时也一样', async () => {
+    signedIn = false
+    vi.mocked(listMyFavorites).mockResolvedValue(refused(404))
+    await open()
+
+    expectOnlySignIn()
+  })
+
+  it('用到一半登录失效：换成「需要登录」，焦点跟过去', async () => {
+    await open()
+    signedIn = false
+    vi.mocked(eraseMyData).mockResolvedValue(refused(401))
+    await click('删除我的数据')
+    screen.getByRole('button', { name: '确认删除' }).focus()
+    await click('确认删除')
+
+    expectOnlySignIn()
+    expect(screen.getByRole('status')).toHaveFocus()
+  })
+})
+
+describe('数据操作区', () => {
+  it('读到收藏之前不显示', async () => {
+    vi.mocked(listMyFavorites).mockReturnValue(new Promise(() => {}) as never)
+    await open()
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
+  })
+
+  it.each([[true], ['down' as const]])(
+    '点赞收藏关闭时仍可导出与删除，标题跟着语言（登录服务：%s）',
+    async (state) => {
+      signedIn = state
+      vi.mocked(listMyFavorites).mockResolvedValue(refused(404))
+      await open(undefined, 'en')
+
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('My page')
+      expect(document.title).toBe('My page · curryxu')
+      expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+        'My data',
+      ])
+    },
+  )
+
+  it('收藏读取失败时仍可导出与删除', async () => {
+    vi.mocked(listMyFavorites).mockResolvedValue(refused(500))
+    await open()
+    expect(screen.getByText('暂时读不出来')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '导出我的数据' })).toBeInTheDocument()
+  })
+
+  it('确认删除后收藏列表为空，提示仍在', async () => {
+    await open()
+    expect(screen.getByRole('link', { name: '甲篇' })).toBeInTheDocument()
+    vi.mocked(listMyFavorites).mockResolvedValue(favorites())
+    await click('删除我的数据')
+    await click('确认删除')
+
+    expect(screen.queryByText('甲篇')).toBeNull()
+    expect(screen.getByText('还没有收藏')).toBeInTheDocument()
+    expect(screen.getByText('已删除你在博客的数据')).toBeInTheDocument()
   })
 })

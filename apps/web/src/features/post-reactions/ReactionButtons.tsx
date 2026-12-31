@@ -69,7 +69,7 @@ export default function ReactionButtons({ slug, likes }: { slug: string; likes: 
             failure={problem.failure}
             authUrl={authUrl}
             signInKey="signInToReact"
-            otherKey="notSaved"
+            other={t('notSaved')}
             onRetry={() => {
               // The retry button is about to go.
               buttons.current[problem.kind]?.focus()

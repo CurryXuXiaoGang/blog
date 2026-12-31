@@ -70,11 +70,16 @@
 }
 
 /* /me: one reading column; each section stands on its own. */
-.me {
+.me,
+.sections {
   display: grid;
   grid-template-columns: minmax(0, var(--reading-max));
   gap: var(--space-6);
   overflow-wrap: anywhere;
+}
+
+.me > .notice:empty {
+  margin-top: calc(-1 * var(--space-6));
 }
 
 .title,

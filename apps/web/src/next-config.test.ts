@@ -65,12 +65,12 @@ describe('博客后端经站点域名访问', () => {
   })
 })
 
-describe('写作页面不许被嵌入', () => {
+describe('写作页面与 /me 不许被嵌入', () => {
   beforeEach(() => {
     vi.resetModules()
   })
 
-  it('写作页面不许被嵌入__只有三个写作页面带 frame-ancestors', async () => {
+  it('写作页面与 /me 不许被嵌入__只有它们带 frame-ancestors', async () => {
     const { default: nextConfig } = await import('../next.config')
     const rules = await nextConfig.headers!()
     const framed = rules.filter((rule) =>
@@ -78,7 +78,7 @@ describe('写作页面不许被嵌入', () => {
     )
 
     expect(framed).toEqual(
-      ['/write', '/write/edit', '/write/images'].map((source) => ({
+      ['/write', '/write/edit', '/write/images', '/me'].map((source) => ({
         source,
         headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
       })),

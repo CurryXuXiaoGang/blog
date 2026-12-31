@@ -17,19 +17,22 @@ function waitOf(seconds: number): [ReactionKey, number] {
 type Props = {
   failure: ReaderFailure
   authUrl: string
-  /** What to say when the reader has to sign in, and when nothing more is known. */
-  signInKey: ReactionKey
-  otherKey: ReactionKey
-  onRetry(): void
+  /** What to say when the reader has to sign in. */
+  signInKey?: ReactionKey
+  /** What to say when nothing more is known. */
+  other?: string
+  /** What to say while there is a limit to wait for, if not that these are too many actions. */
+  tooOften?(wait: string): string
+  onRetry?(): void
   /** The wait is over. */
-  onExpire(): void
+  onExpire?(): void
 }
 
 /** Why it did not work and what to do about it. The browser never goes to sign in by itself. */
 export default function Notice(props: Props) {
-  const { failure, authUrl, signInKey, otherKey, onRetry } = props
+  const { failure, authUrl, signInKey = 'signInRequired', other, onRetry } = props
   const t = useReactionText()
-  const expire = useEffectEvent(props.onExpire)
+  const expire = useEffectEvent(() => props.onExpire?.())
   useEffect(() => {
     if (failure.kind !== 'rate_limited') return
     const timer = setTimeout(() => expire(), failure.seconds * 1000)
@@ -38,7 +41,8 @@ export default function Notice(props: Props) {
 
   if (failure.kind === 'rate_limited') {
     const [unit, n] = waitOf(failure.seconds)
-    return <span>{t('tooOften', { wait: t(unit, { n }) })}</span>
+    const wait = t(unit, { n })
+    return <span>{props.tooOften?.(wait) ?? t('tooOften', { wait })}</span>
   }
   if (failure.kind === 'login_required') {
     return (
@@ -53,7 +57,7 @@ export default function Notice(props: Props) {
   }
   return (
     <>
-      <span>{t(failure.kind === 'unavailable' ? 'unconfirmed' : otherKey)}</span>
+      <span>{failure.kind === 'unavailable' ? t('unconfirmed') : other}</span>
       <button type="button" className={styles.button} onClick={onRetry}>
         {t('retry')}
       </button>
