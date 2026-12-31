@@ -8,7 +8,7 @@
 
 ## 前置与撞车点（2026-12-31 只读查看）
 
-实施前置：`add-post-ownership`、`add-post-language`、`add-post-sharing` 都已合入 main。语言分支（e9507e6）未合并；分享分支（d39fd55）叠在语言上，任务 1.x 完成、2–5 未做、有未提交文件。
+（下表写于语言、分享合入之前，保留作记录。）2026-12-31 实施时：`add-post-language`、`add-post-sharing` 已在 main；**依赖第 1 批 `add-post-ownership`（草稿 PR #26，本分支自 f715630 切出）**：用它的 `Writer` / `current_writer`、`posts.user_id` 空值约定、`authors` 名单与隔离登记表。第 1 批合并前本批不能合并。
 
 | 文件 | 语言 / 分享改了什么 | 本批怎么办 |
 |---|---|---|
@@ -16,7 +16,7 @@
 | `post-listing/PostList.tsx`、`post-reading/ArticleView.tsx`、`Article.tsx` | 语言加 `lang` 属性 | 署名放元信息行；笔名不翻译 |
 | `app/posts/[slug]/page.tsx` | 分享将加 metadata 与 JSON-LD | 本批不改它；结构化数据在 add-author-bylines |
 | `lib/i18n/messages.ts`、`openapi.json`、`api-client` | 两者都改 | 文案追加；生成物 `make api-client` 重新生成 |
-| 迁移头 | 语言占 `0010`，第 1 批接其后 | 用占位符，apply 时接单一头 |
+| 迁移头 | 语言占 `0010`，第 1 批占 `0011` | 本批 `0012` |
 | `post.module.css` | `update-text-block-wrap` | 合并时手工合 |
 
 本批不改语言、分享的增量改过的任何需求。
@@ -28,7 +28,7 @@
 
 ## Decisions
 
-除注明外均为 **Agent 自定**。
+除注明外均为 **Agent 自定**。任务书（2026-12-31）：本批规划里的取舍按推荐做，一律视为**协调者决定，待主人确认**；不代表主人批准了 G1。
 
 - **D1 新表 `author_profiles(id uuid, user_id text null, handle, name, bio)`，`user_id` 空值代表站长（唯一索引 NULLS NOT DISTINCT）；迁移插入站长行 curry / curry / 空** —— 备选：给 `authors` 加列（站长不在该表）—— 与第 1 批归属约定一致 —— Agent 自定 —— **偏离基线：arch.md §3**（`user_id` 可空，理由同第 1 批 D1）。
 - **D2 位置：`content/authors/`**（router → service → repository）—— 公开资料是内容；`core` 只留准入名单 —— Agent 自定 —— arch.md §3。
@@ -40,6 +40,9 @@
 - **D8 写作页加「我的主页」资料表单（/write/profile）** —— 备选：只能接受邀请时填一次 —— 站长也需要一个改的地方 —— Agent 自定；样图 `profile.html`（本次补）。
 - **D9 邀请前没有资料的账号不显示署名** —— 资料由第 6 批接受邀请时建立 —— Agent 自定。
 - **D11 站点代理把 `/authors/<主页地址>/` 按文章页同样处理（保留斜杠、不存在 404、读不到 503）** —— 备选：地址不带斜杠 —— R3 写的是带斜杠；代理否则会 308 去掉 —— Agent 自定。
+- **D12 功能开关 `AUTHOR_PROFILES_ENABLED`，默认关** —— app 栈参数 `AuthorProfilesEnabled`（默认 `'false'`），`release.sh` 每次显式传模板默认值；打开 = 改默认值发一个 PR。关闭时：迁移照跑（建表、站长行）；`/api/v1/authors*` 404；文章列表与详情的 `author` 为 null，`author=` 得空列表；`/api/v1/admin/profile` 在两步验证与名单检查之后 404 `profiles_off`；代理对 `/authors/…` 照常问接口，因而 404；首页卡片、列表、文章页、写作页、编辑页与现在一致（不显示署名、入口和说明）。站点容器不需要单独的开关 —— 备选：站点与后端各一个变量（两处可能不一致）—— 协调者决定（要有开关且默认关），做法 Agent 自定。**打开前 curryxu主页 对照隐私政策核对读者与作者两面。**
+- **D13 `PUT /api/v1/admin/profile` 只改已有资料，没有则 404 `profile_missing`，不新建** —— 备选：没有就建 —— 清理处理上线前资料表里只能有站长一行（见下文回滚一节）—— Agent 自定。
+- **D14 笔名拒绝控制与格式字符（Unicode Cc、Cf，含零宽字符），code `name_invalid`** —— 防仿冒站长 —— Agent 自定。
 - **D10 规划写在 `CurryXuXiaoGang/plan-multi-author` 分支，生成计划前不停下** —— 任务书要求 —— 人确认（任务书）—— CLAUDE.md 硬性规则 4、lifecycle。
 
 ## Baseline Compliance
@@ -61,10 +64,11 @@
 | prod BR-8 / AC-5 | 第 5 批 | **偏离**（同上） |
 | prod AC-3、AC-4 | 无外部依赖与成本 | 不适用 |
 | prod §3 | `author-profile` 补进能力地图 | 否 |
+| seo-metadata / feeds | 作者主页不进 sitemap；订阅源 `author_of()` 仍写 curry | **已知缺口**：在 `add-author-bylines` 补，邀请开门（第 6 批）前完成；在此之前作者只有站长 |
 
 ## Risks / Trade-offs
 
-- [分享分支仍在变] → 实施时以合入后的代码为准。
+- [开关打开前页面行为未在生产验证] → 打开后按 Workflow follow-up 核对。
 - [笔名与账号昵称不同造成认知差] → 资料页写明「公开显示的是笔名」。
 - [回滚] → 旧代码忽略新表。
 
@@ -100,7 +104,28 @@
 
 ## 规划评审
 
-2026-12-31，新上下文只读子代理评审一轮（未改文件）。条目编号为评审报告内编号；改后未复审。
+第一轮（规划阶段，2026-12-31）：新上下文只读子代理；改后未复审。
 
-- W11 列表与详情接口缺规格改动：已补两条 MODIFIED（语言、分享批若也改这两条，归档时需合并）。
-- S5 零宽字符仿冒笔名：已写进计划 Task 5。
+- W11 列表与详情接口缺规格改动：已补两条 MODIFIED。
+- S5 零宽字符仿冒笔名：写进计划 Task 5。
+
+第二轮（实施前，2026-12-31）：新上下文只读子代理对照 f715630 的代码评审，未改文件。
+
+| 编号 | 问题 | 处理 |
+|---|---|---|
+| M1 | 没有功能开关 | 接受：D12，规格加「作者资料功能开关」。评审建议「关闭时左连接自然得 null」不成立（站长行在迁移时就有），改为由开关决定是否带署名 |
+| M2 | 资料表未登记注销清理 | 不在本批做，维持规划的偏离：导出与注销在第 5 批；D13 保证此前表里只有站长（账号编号为空）。**待主人确认** |
+| M3 | 订阅源署名仍写 curry | 记为已知缺口（Baseline Compliance），`add-author-bylines` 修 |
+| S1 | 代理要在通用 308 之前处理 /authors/ | 接受，Task 4 |
+| S2 | PUT 是否新建资料 | 定为不新建（D13） |
+| S3 | 重名要按约束名识别 | 接受，Task 5 |
+| S4 | 账号编号进日志 | 接受：`content/authors` 不写日志，接口测试扫描响应正文 |
+| S5 | 迁移头过时 | 接受：0012 |
+| S6 | 无资料或关闭时不显示入口 | 接受，Task 6 |
+| S7 | 首页读作者列表的超时 | 与文章列表并行，沿用 `apiOptions()` 的 3 秒超时，失败按 null |
+| W1 | sitemap | 记为已知缺口 |
+| W2 | 作者接口的缓存与跨域 | `cached_json`（no-cache + ETag），不开跨域 |
+| W3 | /write/profile 的 frame-ancestors | 计划 Task 6 已含 |
+| W4、W5 | 搜索与相关文章不署名；主页地址由第 6 批写入、本批 check 约束兜底 | 无需改动 |
+
+gate-apply：x-baseline-rev 106265f 之后基线有改动（第 1 批的多作者角色与术语、代码块换行），与本批一致，规划不因此修订（Agent 自定）。

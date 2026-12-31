@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 文章页署名
-文章页标题下 MUST 显示笔名链接（指向作者主页），与发布日期、阅读时长同在一处；正文之后 MUST 有「关于作者」块，含笔名链接与简介。预览 MUST NOT 显示可点的作者链接。
+作者资料功能开启时，文章页标题下 MUST 显示笔名链接（指向作者主页），与发布日期、阅读时长同在一处；正文之后 MUST 有「关于作者」块，含笔名链接与简介。预览 MUST NOT 显示可点的作者链接。
 
 #### Scenario: 署名与关于作者
 - **GIVEN** 甲（林一，简介「写一点方法和工具」）有一篇已发布文章
@@ -18,7 +18,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: 公开文章详情接口
-GET /api/v1/posts/slug MUST 匿名返回已发布文章的 slug、title、summary、coverImageUrl、url、publishedAt、updatedAt、readingMinutes、bodyMarkdown、previous、next（含 slug 与 title，或 null）与 tags（线上标签，可为空数组）。历史 slug 返回 301 指向当前 slug 的接口地址；其余返回 404 的 problem+json。200 与 301 带 Cache-Control: no-cache，200 带 ETag 并支持 304。响应还给出署名 author，归属账号没有资料时为 null。
+GET /api/v1/posts/slug MUST 匿名返回已发布文章的 slug、title、summary、coverImageUrl、url、publishedAt、updatedAt、readingMinutes、bodyMarkdown、previous、next（含 slug 与 title，或 null）与 tags（线上标签，可为空数组）。历史 slug 返回 301 指向当前 slug 的接口地址；其余返回 404 的 problem+json。200 与 301 带 Cache-Control: no-cache，200 带 ETag 并支持 304。响应还给出署名 author，归属账号没有资料或作者资料功能关闭时为 null。
 
 #### Scenario: 读取与缓存
 - **GIVEN** 有已发布文章 a

@@ -20,10 +20,12 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 | 占位符 | 含义 | 来源 |
 |---|---|---|
-| `<MIGRATION_REV>` | 本迁移的 revision | apply 时 `uv run alembic heads` 的下一个号 |
-| `<MIGRATION_PREV>` | down_revision | apply 时的单一迁移头 |
+| MIGRATION_REV | 本迁移的 revision | 0012 |
+| MIGRATION_PREV | down_revision | 0011 |
 
 占位符未替换不得 apply（gate-apply 会检查）。
+
+**实施时的值**：迁移 0012，接 0011。
 
 ## Global Constraints
 
@@ -35,6 +37,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 「**不 mock 数据库**」「测试名包含 Requirement 或 Scenario 的名称。」（arch.md §5、sdd-standard §4）
 - 「组件里**禁止写死**色值、字号、间距、圆角」；320px 无横向滚动；可点击元素移动端 44×44（docs/baseline/design.md §2.1、§7、§8）
 - 每个 Task：先写失败测试并确认按预期失败，再写最小实现（sdd-standard §4）。
+
+- 功能开关（design D12）默认关：后端 `Settings.author_profiles_enabled`（环境变量 `AUTHOR_PROFILES_ENABLED`）；关闭时的行为见规格「作者资料功能开关」，每个 Task 对开、关两种情况都要有测试。
 
 ## Review Focus
 
@@ -49,12 +53,14 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 1: 资料表与公开作者接口
 - OpenSpec tasks: 1.1、1.2
 - Proves: author-profile / 作者公开资料、作者主页
-- Files: Create `apps/api/alembic/versions/<日期>_<MIGRATION_REV>_author_profiles.py`、`apps/api/app/content/authors/{__init__,models,repositories,service,router,schemas}.py`；Modify `app/router.py`、`app/models.py`；Test `tests/integration/test_migrations.py`、Create `tests/integration/test_author_profiles.py`
+- Files: Create `apps/api/alembic/versions/<日期>_0012_author_profiles.py`、`apps/api/app/content/authors/{__init__,models,repositories,service,router,schemas}.py`；Modify `app/router.py`、`app/models.py`；Test `tests/integration/test_migrations.py`、Create `tests/integration/test_author_profiles.py`
 - Interfaces: `class AuthorProfile(TimestampMixin, Base)`：`author_profiles(id uuid pk, user_id text null, handle text, name text, bio text)`；`PublicAuthor{handle, name, bio, post_count}`；`GET /api/v1/authors -> {items: list[PublicAuthor]}`（只含 post_count≥1，站长第一，其余按最早 published_at）；`GET /api/v1/authors/{handle} -> PublicAuthor | 404`
 - RED: `test_作者公开资料__站长的初始资料`（升级后有一行 `user_id IS NULL, handle="curry", name="curry", bio=""`）；`test_作者公开资料__公开接口不带账号信息`（扫描两接口正文不含 `WRITER`）；`test_作者主页__没有已发布文章`（详情 200、post_count 0、列表里没有）；`__不存在`（404）。预期失败：表与路由不存在。
 - GREEN: 迁移：建表、`unique(handle)`、`unique(lower(name))`、`unique(user_id) NULLS NOT DISTINCT`、check `handle ~ '^[a-z0-9-]{2,30}$'`、插入站长行。公开接口走 `cached_json`。
 - Verify: `uv run pytest tests/integration/test_migrations.py tests/integration/test_author_profiles.py tests/unit/test_layering.py`
 - Commit: `feat(api): give every author a public profile`
+
+- 评审补充（开关）: 本 Task 一并做 OpenSpec task 1.4：`core/config.py` 加开关，`deploy/cfn/app.yaml` 参数 `AuthorProfilesEnabled`（默认 `'false'`）与 api 容器环境变量，`deploy/release.sh` 显式传模板默认值，`deploy/tests` 断言；`docker-compose.yml` 与 `scripts/e2e.sh` 让 e2e 打开。
 
 ### Task 2: 列表与详情带署名
 - OpenSpec tasks: 1.3
@@ -93,6 +99,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Interfaces: `GET /api/v1/admin/profile -> {handle, name, bio} | 404 profile_missing`；`PUT /api/v1/admin/profile {name, bio} -> 同上`；归属取 `current_writer(request).owner_id`；校验错误沿用 `ValidationFailed` 的 `errors[{field, code}]`，code：`name_length`、`name_taken`、`name_reserved`、`bio_length`
 - RED: `test_维护自己的资料__改笔名`；`__重名与保留名`（`CURRY`、`已注销的作者`、`Former author`）；`__未登录与无权`（401/403）；并发改同名一成一败。
 - GREEN: 去首尾空白；唯一性靠索引，捕获 `IntegrityError` 转 `name_taken`；保留名常量 `RESERVED_NAMES = {"已注销的作者", "former author"}`（小写比较）。
+- 评审补充: 重名按约束名识别（不泛捕 IntegrityError）；没有资料时 PUT 得 404 profile_missing、不新建；关闭时 404 profiles_off。
 - 评审补充: 笔名拒绝 Unicode 格式字符（Cf 类，含零宽字符），code `name_invalid`；用例用零宽字符仿冒「curry」。
 - Verify: `uv run pytest tests/integration/test_author_profiles.py tests/integration/test_admin_ownership.py`
 - Commit: `feat(api): let authors edit their public name`
