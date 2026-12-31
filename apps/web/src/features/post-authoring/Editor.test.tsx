@@ -1238,6 +1238,20 @@ describe('删除草稿的结果处理', () => {
     expect(api.create).not.toHaveBeenCalled()
   })
 
+  it('确认删除 / 删除途中「文章语言」不可点，失败后解除', async () => {
+    api.get.mockResolvedValue(found(post()))
+    let answer: (result: unknown) => void = () => {}
+    api.remove.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    await open(ID)
+    await agree()
+
+    expect(screen.getByRole('radio', { name: '中文', hidden: true })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: 'English', hidden: true })).toBeDisabled()
+
+    await act(async () => answer(failed({ kind: 'server', status: 500 })))
+    expect(screen.getByRole('radio', { name: '中文' })).toBeEnabled()
+  })
+
   it('确认删除 / 删除途中输入框只读，失败后解除', async () => {
     api.get.mockResolvedValue(found(post()))
     let reply!: (value: unknown) => void
@@ -2525,7 +2539,7 @@ describe('编辑页里的文章语言', () => {
     await pass(3000)
 
     expect(screen.getByRole('group', { name: '文章语言' })).toHaveAccessibleDescription(
-      /^含有不允许的字符 /,
+      /^服务器出了问题 /,
     )
   })
 })

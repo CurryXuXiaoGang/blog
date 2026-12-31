@@ -366,6 +366,19 @@ function expectEachInItsOwnLanguage(level: number) {
 }
 
 describe('内容保持原文并标明语言', () => {
+  it('内容保持原文并标明语言 / 旧后端的回应没有语言：列表标 zh-CN', async () => {
+    givenPosts(mixed().map((each) => ({ ...each, language: undefined }) as never))
+    await renderHome()
+
+    for (const title of ['甲', '乙', '丙']) {
+      expect(screen.getByRole('heading', { level: 3, name: title })).toHaveAttribute(
+        'lang',
+        'zh-CN',
+      )
+      expect(screen.getByText(`${title}的摘要`)).toHaveAttribute('lang', 'zh-CN')
+    }
+  })
+
   it('内容保持原文并标明语言 / 各处列表中英混排：首页', async () => {
     givenPosts(mixed())
     await renderHome()

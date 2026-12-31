@@ -278,6 +278,17 @@ describe('搜索界面的语言与可访问性', () => {
     expect(screen.getByText('Showing the first 20 of 25')).toBeInTheDocument()
   })
 
+  it('内容保持原文并标明语言 / 旧后端的回应没有语言：搜索结果标 zh-CN', async () => {
+    givenFound([{ ...hit('a'), language: undefined } as never])
+    await open('示例')
+
+    expect(screen.getByRole('heading', { level: 2, name: '示例 a' })).toHaveAttribute(
+      'lang',
+      'zh-CN',
+    )
+    expect(screen.getByText('片段')).toHaveAttribute('lang', 'zh-CN')
+  })
+
   it('搜索界面的语言与可访问性 / 中英结果混排：标题与片段各按那篇的语言', async () => {
     givenFound([{ ...hit('a'), language: 'en', snippet: plain('English snippet') }, hit('b')])
     await open('示例')

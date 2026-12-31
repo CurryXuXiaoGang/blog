@@ -756,7 +756,7 @@ IAM 信任策略只匹配 `environment:production`，**没有分支条件**。�
 
    第一条不应出现 `required_reviewers`（部署分支限制本身会显示为 `branch_policy`），且 `custom_branch_policies` 为 `true`；第二条应输出 `main`。
 
-**进 `main` 的代码靠 `main` 的保护规则**：只能经 PR 合并，不能强推与删除，`e2e` 与 `security` 两项检查必须通过，需要的审批人数是 0，无人可绕过。`make check` 在 `deploy` 工作流里发布前还会跑一次，不过就不发布。只读核对：
+**进 `main` 的代码靠 `main` 的保护规则**：只能经 PR 合并，不能强推与删除，`e2e`、`security`、`make-check` 三项检查必须通过（PR 的分支里要有作业改名为 `make-check` 之后的 `main`，这一项才会出现在 PR 上），需要的审批人数是 0，无人可绕过。`make check` 在 `deploy` 工作流里发布前还会跑一次，不过就不发布。只读核对：
 
 ```bash
 gh api repos/CurryXuXiaoGang/blog/rules/branches/main --jq ".[].type"

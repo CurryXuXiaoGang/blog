@@ -221,6 +221,12 @@
   border-radius: var(--radius-md);
 }
 
+/* `anywhere`, because `break-word` would let a long address in a hand-written table push it wide. */
+.codeBlock pre.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Highlight colours reuse existing tokens (design D8). */
 .body :global(:is(.hljs-keyword, .hljs-literal, .hljs-built_in, .hljs-selector-tag)) {
   color: var(--accent-text);

@@ -467,6 +467,8 @@ function EditForm(props: FormProps) {
   const errorOf = (name: keyof PostFields) => {
     const error = errors.find(({ field }) => field === name)
     if (!error) return undefined
+    // Nothing the author typed is wrong: the radios hold only values the page put there.
+    if (name === 'language') return t('serverBroke')
     const { key, values } = fieldProblem(error)
     return t(key, values)
   }

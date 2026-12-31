@@ -299,6 +299,17 @@ describe('按文章语言标注的文章页', () => {
     }
   })
 
+  it('内容保持原文并标明语言 / 旧后端的回应没有语言：上一篇与下一篇标 zh-CN', async () => {
+    await renderArticle({
+      previous: { slug: 'a', title: '甲' } as never,
+      next: { slug: 'c', title: '丙' } as never,
+    })
+
+    for (const name of ['甲', '丙']) {
+      expect(screen.getByRole('link', { name }).lang).toBe('zh-CN')
+    }
+  })
+
   it('公开接口给出文章语言 / 没发布的改动看不到：文章页按接口给的已发布语言标注', async () => {
     // The public API answers with the published version, still Chinese.
     const { container } = await renderArticle({ language: 'zh', bodyMarkdown: BODY })

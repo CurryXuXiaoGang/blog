@@ -35,6 +35,12 @@ describe('相关文章', () => {
     expect(screen.getByRole('link', { name: '示例 b' })).toHaveAttribute('lang', 'zh-CN')
   })
 
+  it('内容保持原文并标明语言 / 旧后端的回应没有语言：相关文章标 zh-CN', () => {
+    render(<RelatedPosts posts={[{ ...posts[0]!, language: undefined } as never]} />)
+
+    expect(screen.getByRole('link', { name: '示例 a' })).toHaveAttribute('lang', 'zh-CN')
+  })
+
   it('相关文章 / 没有共同内容：什么都不显示', () => {
     const { container } = render(<RelatedPosts posts={[]} />)
 
