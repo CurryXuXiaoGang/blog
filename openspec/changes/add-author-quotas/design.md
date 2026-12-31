@@ -29,6 +29,7 @@
 - **D14 `draft_limit` 停止自动保存**，手动保存与发布仍可重试；`daily_publish_limit` 提示不被之后的自动保存清掉 —— Agent 自定。
 - **D15 写作页用现有 `/admin/me` 判断站长**：只有 `isOwner === false` 才请求并显示额度 —— Agent 自定。额度接口失败或部署中的旧 API 不会让站长看到提示。
 - **D16 八成提示只看本人四项**，不提示全站八成（会间接暴露他人用量）；`site_full` 是固定句子，不带用量与恢复时间（规格里写明例外） —— Agent 自定。
+- **D17 草稿满额的页面写法**：放在现有「保存失败：」前缀之后（点发布时也是）；英文为 "You already have {n} drafts. Delete some before starting a new one"；响应缺 `params.limit` 时按通用服务器错误显示 —— Agent 自定。
 
 ## Baseline Compliance
 
