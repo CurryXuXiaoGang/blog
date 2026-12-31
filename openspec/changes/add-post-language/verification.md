@@ -2,23 +2,23 @@
 
 ## Implementation Evidence
 
-时间：2026-12-31。代码 commit：`ce85514`；之后只有文档提交。测试用真实 PostgreSQL 容器与本地假服务，没有访问 AWS。
+时间：2026-12-31。代码 commit：`15e127c`；之后只有文档提交。测试用真实 PostgreSQL 容器与本地假服务，没有访问 AWS。
 
-### 命令与结果（本机，代码 `ce85514`）
+### 命令与结果（本机）
 
 | 命令 | 结果 |
 |---|---|
-| `cd apps/api && uv run pytest tests/unit tests/integration` | 1524 passed |
-| `cd apps/web && pnpm exec vitest run` | 2366 passed |
-| `make lint` | 通过（ruff check / format，ESLint，Prettier） |
-| `make typecheck` | 通过（mypy 141 个文件无问题，`tsc --noEmit`） |
-| `make api-contract` | PASSED |
+| `cd apps/api && uv run pytest tests/unit tests/integration` | 1524 passed（代码 `ce85514`；之后后端没有改动） |
+| `cd apps/web && pnpm exec vitest run` | 2372 passed（`15e127c`） |
+| `make lint` | 通过（`15e127c`；ruff check / format，ESLint，Prettier） |
+| `make typecheck` | 通过（`15e127c`；mypy 141 个文件无问题，`tsc --noEmit`） |
+| `make api-contract` | PASSED（`ce85514`；之后接口没有改动） |
 | `openspec validate add-post-language --strict` | valid |
-| `make check` | **本机没有跑**（协调者改的安排）。最终提交**待 GitHub** |
+| `make check` | **本机没有跑**（协调者改的安排）。`15e127c` **待 GitHub** |
 | 前端生产构建、镜像构建、deploy-check、首屏脚本体积 | **待 GitHub**（本机没有跑） |
-| `make e2e`（完整） | 最终提交**待 GitHub** |
+| `make e2e`（完整） | `15e127c` **待 GitHub** |
 
-协调者告知（本会话没有自己核对）：草稿 PR 22 上 `e9507e6` 合上 main `6a9ceb1` 后 `make check` 通过。之后的提交 `0cd6cd6`、`de444ce`、`fb68e58`、`ce85514` 不在那次运行里。
+协调者告知（本会话没有自己核对）：草稿 PR 22 上 `e9507e6` 合上 main `6a9ceb1` 后 `make check` 通过。之后的代码提交都不在那次运行里。
 
 ### 端到端
 
@@ -42,6 +42,20 @@
 ### 复查
 
 Task 1 至 9 各自单独复查（Task 10 由整分支复查覆盖）；整分支复查（`026bcd5..0cd6cd6`）没有 Critical 与 Important。两处发现需要修并已限定复查：放弃修改的回应丢失后误弹冲突面板（`fb68e58`）、行内 HTML `<code>` 里的单词被计数（`ce85514`）。此前 Task 复查发现并修好：经旧后端打开、经新后端放弃修改后，丢掉的内容会被自动保存写回（`237d87a`，标签原来就有同样的问题）。
+
+### 独立复查第一步之后的修改
+
+协调者告知复查结论：CRITICAL 0、WARNING 1、SUGGESTION 4（两条已由 `fb68e58`、`ce85514` 改掉）。其余三件：
+
+| 事项 | 先看到的失败 | 处理 |
+|---|---|---|
+| WARNING：接口回应没有语言时读者页标成 en | 首页列表、搜索结果、相关文章、上下篇 4 条用例拿到 `en` | `htmlLang` 只有 `en` 返回 en，其余 zh-CN |
+| 删除进行中「文章语言」不可点没有测试 | 临时去掉 `state.deleting`，新用例失败（单选可点） | 补用例，代码不改 |
+| `changes()` 里的 `track.sure \|\| track.mine` 去掉后测试照过 | 临时去掉该条件，新用例失败（过时的语言随保存发出） | 条件需要，补用例，代码不改。场景：带语言的写入没收到回应，经旧后端放弃修改，之后在新后端继续写 |
+
+### 不改、记录在案
+
+- 邮箱地址会被算作英文单词；不含空格的中文脚注没有计数。两样只在正文很短时才可能误报，而提醒只是提醒，不阻止发布。
 
 ### 基线自检
 

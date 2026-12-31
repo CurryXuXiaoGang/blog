@@ -26,7 +26,7 @@
 
 ## 5. 整体核对
 
-- [ ] 5.1 加端到端用例：补选、更新、读者页标注、320px、键盘与 axe（Req: 选择文章语言、内容保持原文并标明语言；Verify: `make check` 与 `make e2e` 通过）
+- [x] 5.1 加端到端用例：补选、更新、读者页标注、320px、键盘与 axe（Req: 选择文章语言、内容保持原文并标明语言；Verify: `make check` 与 `make e2e` 通过）
 
 ## Workflow follow-up
 
