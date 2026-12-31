@@ -94,6 +94,6 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str, with_authors:
         _add_text(entry, "updated", rfc3339(updated_at))
         _add_text(entry, "summary", summary).set("type", "text")
         # a name can be nothing but characters XML cannot hold
-        author = clean_xml(name or "") or "curryxu" if with_authors else "curry"
+        author = (clean_xml(name or "") or "curryxu") if with_authors else "curry"
         _add_text(ElementTree.SubElement(entry, "author"), "name", author)
     return _serialize(feed)

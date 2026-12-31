@@ -232,7 +232,7 @@ const BYLINE_PAGES = [
 ]
 
 for (const width of [390, 320]) {
-  test.describe(`搜索与相关文章的署名 / 触屏 ${width}px`, () => {
+  test.describe(`搜索结果与相关文章署名 / 触屏 ${width}px`, () => {
     test.use({ viewport: { width, height: 844 }, hasTouch: true })
 
     for (const { what, path, within, bylines } of BYLINE_PAGES) {
@@ -255,7 +255,7 @@ for (const width of [390, 320]) {
   })
 }
 
-test('搜索与相关文章的署名 / 320px 宽最长笔名没有横向滚动', async ({ page }) => {
+test('搜索结果与相关文章署名 / 320px 宽最长笔名没有横向滚动', async ({ page }) => {
   seedAlikePosts('W'.repeat(30))
   await page.setViewportSize({ width: 320, height: 640 })
   for (const { path, within, bylines } of BYLINE_PAGES) {

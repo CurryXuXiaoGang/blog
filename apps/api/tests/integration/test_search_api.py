@@ -481,3 +481,18 @@ async def test_搜索结果与相关文章署名__开关关闭(
     [item] = (await _search(client, "FastAPI")).json()["items"]
 
     assert set(item) == {"slug", "title", "publishedAt", "snippet", "language"}
+
+
+async def test_搜索结果与相关文章署名__站长的文章(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    for slug in ("a", "b", "c"):
+        await make_post(db_session, slug, published_at=_T, title="FastAPI 缓存", body="缓存失效")
+    owner = {"name": "curry", "handle": "curry"}
+
+    found = (await _search(reader, "FastAPI")).json()["items"]
+    related = (await reader.get("/api/v1/posts/a/related")).json()["items"]
+
+    assert [item["author"] for item in found] == [owner] * 3
+    assert [item["author"] for item in related] == [owner] * 2

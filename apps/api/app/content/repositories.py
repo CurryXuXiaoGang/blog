@@ -167,8 +167,8 @@ async def list_published_versions(
 ]:
     """What search needs to tell which published posts are new to it, newest first, with the
     tags they are matched by and their language: an update of either alone leaves `updated_at`
-    as it was. Each with its writer's pen name and handle, both
-    None without a profile: a profile changes without any of its posts doing so."""
+    as it was. Each with its writer's pen name and handle, both None without a profile: a profile
+    changes without any of its posts doing so."""
     statement = (
         _published()
         .with_only_columns(
