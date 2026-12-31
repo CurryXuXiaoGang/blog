@@ -106,6 +106,16 @@ async def test_维护自己的资料__长度按码点计(writer: httpx.AsyncClie
         ("name", "\u202eyrruc", "name_invalid"),
         ("name", "\ufeffcurry", "name_invalid"),
         ("name", "a\x00b", "name_invalid"),
+        ("name", "cur\u034fry", "name_invalid"),
+        ("name", "Former\ufe0f author", "name_invalid"),
+        ("name", "\u115f\u1160", "name_invalid"),
+        ("name", "a\u17b4b", "name_invalid"),
+        ("name", "a\u180bb", "name_invalid"),
+        ("name", "a\u180fb", "name_invalid"),
+        ("name", "\u3164", "name_invalid"),
+        ("name", "curry\uffa0", "name_invalid"),
+        ("name", "curry\U000e0100", "name_invalid"),
+        ("name", "curry\U000e0fff", "name_invalid"),
         ("name", "a\nb", "name_invalid"),
         ("name", "a\u2028b", "name_invalid"),
         ("name", "a\ud800", "name_invalid"),
@@ -146,6 +156,25 @@ async def test_维护自己的资料__笔名里连续空白合成一个空格(
     # None: 31 as sent, 30 once the run is one space
     assert response.status_code == 200, response.text
     assert response.json()["name"] == (stored or "名" * 14 + " " + "名" * 15)
+
+
+async def test_维护自己的资料__笔名按NFC保存与计长(writer: httpx.AsyncClient) -> None:
+    # 60 code points as typed, 30 once composed
+    response = await writer.put(_PROFILE, json={"name": "e\u0301" * 30, "bio": ""})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["name"] == "\u00e9" * 30
+
+
+async def test_维护自己的资料__组合写法不同的同名算重名(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "zoe", "Zo\u00e9", user_id=WRITER_B)
+
+    response = await writer.put(_PROFILE, json={"name": "Zoe\u0301", "bio": ""})
+
+    assert response.status_code == 400, response.text
+    assert response.json()["errors"][0]["code"] == "name_taken"
 
 
 async def test_维护自己的资料__两个字段都不合格时一起指出(writer: httpx.AsyncClient) -> None:

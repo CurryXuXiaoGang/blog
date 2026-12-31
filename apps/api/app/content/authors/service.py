@@ -22,6 +22,11 @@ _LONGEST_BIO = 100
 _NOT_IN_A_NAME = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 # the bio keeps format characters: emoji are joined with them
 _NOT_IN_A_BIO = _NOT_IN_A_NAME - {"Cf"}
+# default ignorable, so unseen too, but not in those categories: joiners of marks, Hangul and Khmer
+# fillers, variation selectors, tags
+_UNSEEN_IN_A_NAME = re.compile(
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]"
+)
 
 
 def _public(profile: AuthorProfile, post_count: int) -> PublicAuthor:
@@ -48,8 +53,12 @@ def _has(value: str, categories: frozenset[str]) -> bool:
     return any(unicodedata.category(char) in categories for char in value)
 
 
+def _refused_in_a_name(name: str) -> bool:
+    return _has(name, _NOT_IN_A_NAME) or _UNSEEN_IN_A_NAME.search(name) is not None
+
+
 def _name_error(name: str) -> FieldError | None:
-    if _has(name, _NOT_IN_A_NAME):
+    if _refused_in_a_name(name):
         return FieldError(field="name", code="name_invalid", message="含有不允许的字符")
     if not 1 <= len(name) <= _LONGEST_NAME:
         message = f"笔名要 1 到 {_LONGEST_NAME} 个字符"
@@ -84,8 +93,9 @@ async def update_own_profile(
     name, bio = data.name.strip(), data.bio.strip()
     # HTML shows a run of spaces as one, so two names differing only there would look the same;
     # a refused name is left as sent, or splitting would swallow the break it is refused for
-    if not _has(name, _NOT_IN_A_NAME):
-        name = " ".join(name.split())
+    # NFC for the same reason: one composed and one decomposed letter look alike
+    if not _refused_in_a_name(name):
+        name = unicodedata.normalize("NFC", " ".join(name.split()))
     if errors := [e.model_dump() for e in (_name_error(name), _bio_error(bio)) if e]:
         raise ValidationFailed(errors)
     try:
