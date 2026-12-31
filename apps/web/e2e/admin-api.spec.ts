@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext } from '@playwright/test'
+import { expectSamePage } from './same-page'
 import { clearPosts, deleteWorkingCopy, seedPosts } from './seed'
 
 const SITE = 'http://localhost:3100'
@@ -96,7 +97,7 @@ test.describe('只在写作接口读取登录 Cookie / 作者带登录状态看�
       expect(anonymous.status()).toBe(200)
       expect(signedIn.status()).toBe(200)
       const html = await signedIn.text()
-      expect(html).toBe(await anonymous.text())
+      expectSamePage(html, await anonymous.text())
       expect(html).toContain('隐私样例')
       expect(html).not.toMatch(/href="[^"]*\/(write|admin)\b/)
     })

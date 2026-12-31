@@ -12,6 +12,7 @@ import { unified } from 'unified'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import CodeBlock from './CodeBlock'
 import { FootnoteBackref, FootnoteHeading, TableScroll, TaskCheckbox } from './MarkdownLabels'
+import { pickShareImage, type BodyShareImage } from './shareImage'
 
 export type TocItem = { id: string; text: string; depth: 2 | 3 }
 
@@ -220,6 +221,16 @@ function tableOfContents(tree: Root): TocItem[] {
   })
 }
 
+function shareImageOf(tree: Root): BodyShareImage | null {
+  const images = elements(tree).filter((el) => el.tagName === 'img')
+  return pickShareImage(
+    images.map(({ properties }) => ({
+      src: String(properties.src ?? ''),
+      alt: String(properties.alt ?? ''),
+    })),
+  )
+}
+
 /** The hidden heading the footnotes come with, not one the author wrote. */
 const isFootnoteHeading = (el: Element | undefined) =>
   el !== undefined &&
@@ -242,7 +253,8 @@ export async function renderMarkdown(
    * `language` is the post's, for its code and tables.
    */
   { imageSrc, language = 'zh' }: { imageSrc?: (src: string) => string; language?: Lang } = {},
-): Promise<{ content: ReactNode; toc: TocItem[] }> {
+  // Optional, so that the preview's empty result stays one of these.
+): Promise<{ content: ReactNode; toc: TocItem[]; shareImage?: BodyShareImage | null }> {
   const tree = (await processor.run(processor.parse(source))) as Root
   const lang = htmlLang(language)
   markPreContent(tree, lang)
@@ -299,5 +311,5 @@ export async function renderMarkdown(
       },
     },
   })
-  return { content, toc: tableOfContents(tree) }
+  return { content, toc: tableOfContents(tree), shareImage: shareImageOf(tree) }
 }

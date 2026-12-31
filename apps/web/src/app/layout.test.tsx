@@ -6,7 +6,7 @@ import SiteFooter from '@/components/SiteFooter'
 import SiteHeader from '@/components/SiteHeader'
 import { AccountEntryProvider } from '@/lib/account/AccountEntryProvider'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
-import RootLayout from './layout'
+import RootLayout, { generateMetadata } from './layout'
 
 vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
 vi.mock('next/navigation', () => ({ usePathname: () => '/' }))
@@ -111,5 +111,19 @@ describe('布局', () => {
 
     expect(element.props.lang).toBe('en')
     expect(provider.props.initialLang).toBe('en')
+  })
+})
+
+describe('布局的元信息', () => {
+  it('订阅发现与页脚链接 / 发现链接：布局给每个页面带上，标题仍是站名', () => {
+    vi.stubEnv('PUBLIC_SITE_URL', undefined)
+
+    expect(generateMetadata()).toEqual({
+      title: 'curryxu',
+      metadataBase: new URL('https://blog.curryxu.com'),
+      alternates: {
+        types: { 'application/atom+xml': 'https://blog.curryxu.com/feed.xml' },
+      },
+    })
   })
 })

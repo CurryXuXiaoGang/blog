@@ -38,6 +38,8 @@ WORKDIR /app
 COPY --from=build /app/.next/standalone ./
 # Copy the hashed static assets; not included in the standalone directory itself.
 COPY --from=build /app/.next/static ./.next/static
+# Copy the files served as they are (the default share image); not in standalone either.
+COPY --from=build /app/public ./public
 
 # Non-root user (uid 10001): no named user entry needed in /etc/passwd.
 USER 10001

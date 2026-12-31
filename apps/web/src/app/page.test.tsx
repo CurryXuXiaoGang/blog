@@ -386,3 +386,72 @@ describe('内容保持原文并标明语言', () => {
     expectEachInItsOwnLanguage(3)
   })
 })
+
+describe('首页的简介与规范地址', () => {
+  const metadata = (page?: string) =>
+    generateMetadata({ searchParams: Promise.resolve(page ? { page } : {}) })
+
+  beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each([
+    [undefined, 'https://blog.curryxu.com/'],
+    ['1', 'https://blog.curryxu.com/'],
+    ['2', 'https://blog.curryxu.com/?page=2'],
+  ])('规范地址与收录 / 各类页面的 canonical：首页 page=%s', async (page, canonical) => {
+    givenPosts([post('a', '甲')], 11)
+    const result = await metadata(page)
+
+    expect(result.alternates?.canonical).toBe(canonical)
+    expect(result.alternates?.types).toEqual({
+      'application/atom+xml': 'https://blog.curryxu.com/feed.xml',
+    })
+    expect(result.robots).toBeUndefined()
+  })
+
+  it.each([
+    ['zh-CN', '这是 curry 的个人博客，记录技术思考与学习笔记。'],
+    ['en-US', 'curry’s personal blog, with notes on technology and things I’m learning.'],
+  ])('页面标题与简介 / 固定文案随界面语言：首页 %s', async (lang, description) => {
+    givenRequest(lang)
+    givenPosts([post('a', '甲')])
+
+    expect((await metadata()).description).toBe(description)
+  })
+
+  it.each(['abc', '3'])('规范地址与收录 / 打不开的分页没有 canonical：page=%s', async (page) => {
+    givenPosts([], 11)
+
+    expect((await metadata(page)).alternates?.canonical).toBeUndefined()
+  })
+
+  it.each([
+    ['zh-CN', 'zh_CN', '博客'],
+    ['en-US', 'en_US', 'Blog'],
+  ])('分享卡片字段 / 语言取值：首页 %s', async (lang, locale, title) => {
+    givenRequest(lang)
+    givenPosts([post('a', '甲', 'en')])
+    const result = await metadata()
+
+    expect(result.openGraph).toMatchObject({
+      type: 'website',
+      locale,
+      title,
+      url: 'https://blog.curryxu.com/',
+      siteName: 'curryxu',
+      images: [{ url: 'https://blog.curryxu.com/og-default.png', width: 1200, height: 630 }],
+    })
+    expect(result.twitter).toEqual({ card: 'summary_large_image' })
+  })
+
+  it('规范地址与收录 / 读取失败时不收录；分享卡片字段 / 读取失败时不给分享字段：首页没有 canonical 与 og 字段，也不声明 noindex', async () => {
+    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+    captureLog()
+    const result = await metadata()
+
+    expect(result.alternates?.canonical).toBeUndefined()
+    expect(result.openGraph).toBeUndefined()
+    expect(result.robots).toBeUndefined()
+    expect(result.title).toBe('博客 · curryxu')
+  })
+})

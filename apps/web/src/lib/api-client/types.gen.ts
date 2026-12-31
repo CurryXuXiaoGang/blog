@@ -1501,6 +1501,31 @@ export type ListAdminTagsResponses = {
 
 export type ListAdminTagsResponse = ListAdminTagsResponses[keyof ListAdminTagsResponses];
 
+export type ReadFeedData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/feed.xml';
+};
+
+export type ReadFeedErrors = {
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+};
+
+export type ReadFeedError = ReadFeedErrors[keyof ReadFeedErrors];
+
+export type ReadFeedResponses = {
+    /**
+     * Successful Response
+     */
+    200: string;
+};
+
+export type ReadFeedResponse = ReadFeedResponses[keyof ReadFeedResponses];
+
 export type ReadMediaData = {
     body?: never;
     path: {
@@ -1702,6 +1727,31 @@ export type SearchPostsResponses = {
 };
 
 export type SearchPostsResponse = SearchPostsResponses[keyof SearchPostsResponses];
+
+export type ReadSitemapData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/sitemap.xml';
+};
+
+export type ReadSitemapErrors = {
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+};
+
+export type ReadSitemapError = ReadSitemapErrors[keyof ReadSitemapErrors];
+
+export type ReadSitemapResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type ReadSitemapResponse = ReadSitemapResponses[keyof ReadSitemapResponses];
 
 export type ListTagsData = {
     body?: never;

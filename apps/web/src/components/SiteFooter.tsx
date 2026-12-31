@@ -14,6 +14,9 @@ export default function SiteFooter() {
         <a href={PRIVACY_URL} className={`${styles.link} tap-target`}>
           <T k="privacy" />
         </a>
+        <a href="/subscribe" className={`${styles.link} tap-target`}>
+          <T k="subscribe" />
+        </a>
       </div>
     </footer>
   )
