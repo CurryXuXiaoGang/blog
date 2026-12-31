@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,3 +53,18 @@ async def erase_reader_row(session: AsyncSession, user_id: str, *, keep_block: b
 async def is_deleted(session: AsyncSession, user_id: str) -> bool:
     statement = select(DeletedAccount.user_id).where(DeletedAccount.user_id == user_id)
     return (await session.execute(statement)).first() is not None
+
+
+async def add_deleted_account(session: AsyncSession, user_id: str) -> None:
+    """Nothing when it is marked already: the marker keeps its time, and no error names the
+    account."""
+    statement = insert(DeletedAccount).values(user_id=user_id)
+    await session.execute(statement.on_conflict_do_nothing(index_elements=[DeletedAccount.user_id]))
+
+
+async def purge_deleted_accounts(session: AsyncSession, now: datetime) -> int:
+    """Removes the markers older than a day, when no token of the account is good any more; how
+    many there were (D37)."""
+    old = delete(DeletedAccount).where(DeletedAccount.created_at < now - timedelta(days=1))
+    result = await session.execute(old.returning(DeletedAccount.created_at))
+    return len(result.all())

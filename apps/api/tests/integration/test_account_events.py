@@ -233,7 +233,8 @@ async def test_处理通知不留账号信息__接受后数据库与日志(
 
     assert response.status_code == 204
     _assert_nothing_logged(caplog, notice)
-    assert await _row_counts(db_session) == before
+    # the marker that refuses the account's old tokens, and nothing else (post-reactions D37)
+    assert await _row_counts(db_session) == {**before, "deleted_accounts": 1}
 
 
 async def test_处理通知不留账号信息__拒绝后的日志(

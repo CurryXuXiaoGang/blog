@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from app import probes
 from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
+from app.content.interactions.cleanup import erase_deleted_account, run_cleanup
 from app.content.interactions.views_service import ViewDedupe, run_expiry
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
@@ -66,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         counter_expiry = asyncio.create_task(
             run_counter_expiry(lambda: app.state.clock(), app.state.account_counters)
         )
+        cleanup = asyncio.create_task(run_cleanup(factory, lambda: app.state.clock()))
         try:
             if _settings.view_count_enabled:
                 expiry = asyncio.create_task(
@@ -96,7 +98,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     inbox = asyncio.create_task(run_inbox(app.state.storage, sessions, store))
                 yield
         finally:
-            for task in (inbox, expiry, counter_expiry):
+            for task in (inbox, expiry, counter_expiry, cleanup):
                 if task is not None:
                     task.cancel()
                     # not `await task`: that would raise the cancellation just asked for
@@ -133,6 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ]
     # what a deleted account's notice runs; a change that keeps data about readers appends here
     app.state.account_cleanups = list[AccountCleanup]()
+    app.state.account_cleanups.append(erase_deleted_account)
     app.state.feed_rate = WindowCounter(120, 60)  # both addresses, all readers (design D21)
     app.include_router(probes.router)
     app.include_router(api_v1)
