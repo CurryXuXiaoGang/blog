@@ -7,7 +7,7 @@
 
 ## Implementation Evidence
 
-时间：2027-01-01（+08:00）。分支 `feature/add-post-reactions`，含 origin/main `4bc7a93`（PR #29）。
+时间：2027-01-01（+08:00）。分支 `feature/add-post-reactions`。下表是合并 PR #26 之前的记录，当时含 origin/main `4bc7a93`（PR #29）；最新结果见「归档状态」。
 
 | 命令（均经 `lockf … /tmp/curryxu-full-check.lock`） | 提交 | 结果 |
 |---|---|---|
@@ -20,7 +20,7 @@
 
 ### 归档状态
 
-**未归档。** 协调方要求（任务书补充五、六）的归档前事项已做：PR #26（add-post-ownership）已并入（`34340b1c`）；迁移改号为 `0013`、`0014`；四条 MODIFIED 增量已与合并后的主规格逐行对照，受邀作者的例外与场景保留（取舍见 design.md「合并 PR #26」）。
+**未归档。** 协调方要求（任务书补充五、六）的归档前事项已做：PR #26（add-post-ownership）已并入（`34340b1c`）；PR #31 已并入，迁移最终为 `0014`、`0015`；五条 MODIFIED 增量（`integration-curryxu` 四条、`post-authoring` 一条）已与合并后的主规格逐行对照，受邀作者的例外与场景保留（取舍见 design.md「合并 PR #26」）。
 
 合并后重跑（提交 `f6e53289`，2027-01-01，均经排队锁）：
 
@@ -31,10 +31,25 @@
 | `openspec validate add-post-reactions --strict` | valid |
 | 文章页脚本体积（post-quality 端到端） | 151926 / 153600 B（gzip） |
 
-合并后新增的两处修复没有经过独立的 OpenSpec Verify：注销的受邀作者不能再写（`2d573829`）、晚到的 401 不再续期一次（`de25cece`）。
+合并后的代码（含 `2d573829`、`de25cece` 两处修复）在 `159607af` 做过独立评审和新的 OpenSpec Verify（由主控会话安排），发现项的处理见 design.md「归档前修正」。
+
+归档前修正并并入 PR #31（add-author-profiles，合并提交 `376cc212`）后重跑（提交 `c3fcab65`，2027-01-01，均经排队锁；**以此表为准**，之后只改了本文件）：
+
+| 命令 | 结果 |
+|---|---|
+| `make check` | 退出 0：api pytest 1964 passed；web vitest 81 文件 2778 passed；接口契约、lint、类型检查、build、deploy-check 通过 |
+| `make e2e` | 退出 0：627 passed、10 skipped |
+| `openspec validate add-post-reactions --strict` | valid |
+| 迁移往返与 `alembic check`（`test_migrations.py`，含在 pytest 内） | 通过；`0014`、`0015` 各往返两次 |
+| 文章页脚本体积（post-quality 端到端） | 152134 / 153600 B（gzip） |
+
+- 日志脱敏（任务书「补充九」）RED：修改前 `test_database_error_logs.py` 与 `test_log_redaction.py` 16 failed、3 passed，日志里确有 `DETAIL:  Key (user_id)=(…)`；修改后全部通过。测试用真实 PostgreSQL 触发冲突，经真实 uvicorn 与应用的日志配置输出。
+- 「站长有已注销标记仍放行」固定的是已有行为，没有自然的 RED；临时让站长也查标记时它失败（401），随后已还原。
+- `/me` 删除成功提示 RED：3 failed、38 passed；修改后 41 passed。
 
 ### 实施中的问题
 
+- 归档前修正时有一次 `make check` 失败（pytest 1 failed、1878 passed）：「计算时不占数据库连接」数到了注销标记清理在启动时占用的连接，是本批带来的偶发失败，已修（`f7f58305`）。
 - 本机 colima 虚拟机时钟约每 10 秒回拨约 140 ms（`colima ssh` 0.5 秒间隔采样，40 次里 2 次只走了 0.36–0.38 秒），间隔很近的两次写入 `created_at` 会倒序：导出 e2e 与收藏排序 pytest 各失败过一次。pytest 已改为赋确定时间；e2e 未改，本机仍可能偶发。
 - Task 9 子代理头两次 e2e 没走排队锁，打断了 `add-author-profiles` 工作区约 00:38–00:42 的 e2e，已发消息请对方重跑。
 - 评审发现并已修：重试可能不发请求（Task 8）；删除确认漏写备份、跨 feature 引样式（Task 9）；`prod.md` 漏写注销标记（Task 10）；开关关时读取失败会显示报错、收藏标题未标语言、缺 D20 处理日志（终审）。
@@ -63,6 +78,9 @@ pytest 文件在 `apps/api/tests/integration/`；Vitest 在 `features/post-react
 | 导出；超过次数 | `test_导出__只含本人`、`test_超过次数__第6次429`；e2e 两条 |
 | 确认删除（评论占位属第 3 批）；取消；删除失败 | `test_确认删除__赞数减一收藏为空`、Vitest「test_取消__不发请求」「test_删除失败__提示与重试」；e2e 三条 |
 | 收到通知；重复通知；伪造或过期；旧凭据再写入 | `test_reader_erasure.py` 同名 |
+| 名单里的作者注销后写作接口也拒绝（`post-authoring`） | `test_admin_access.py`「旧凭据再写入__名单里的作者注销后写作接口也拒绝」；站长不受影响：同文件「站长有已注销标记仍放行」 |
+| `post-authoring`「写作接口只对作者开放」原有五条（未改） | `test_admin_access.py`「写作接口只对作者开放__…」同名 |
+| 「登录凭据与账号编号不外泄」：数据库报错里的账号编号不进日志 | `test_database_error_logs.py`（六张表的键冲突、约束不符的整行、四个日志来源）；`test_log_redaction.py`「去掉数据库错误的DETAIL而保留其余」 |
 | 只打开页面；第一次写操作 | `test_只打开页面__…`、`test_第一次写操作__建一行` |
 | 标记的内容；不满一天；超过一天 | `test_注销标记只存账号编号和时间__…`、`test_每日清理__只删超过一天的标记` |
 
