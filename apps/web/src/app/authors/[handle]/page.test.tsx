@@ -1,0 +1,200 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import { cookies, headers } from 'next/headers'
+import { getAuthor, listPosts } from '@/lib/api-client'
+import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
+import AuthorRoute, { generateMetadata } from './page'
+
+vi.mock('@/lib/api-client', () => ({ getAuthor: vi.fn(), listPosts: vi.fn() }))
+vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  usePathname: () => '/authors/linyi/',
+}))
+
+const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404'
+const getAuthorMock = vi.mocked(getAuthor)
+const listPostsMock = vi.mocked(listPosts)
+
+function givenAuthor(postCount: number, bio = '写数据库。') {
+  getAuthorMock.mockResolvedValue({
+    data: { name: '林一', handle: 'linyi', bio, postCount },
+  } as never)
+}
+
+function givenPosts(titles: string[], total = titles.length, page = 1) {
+  const items = titles.map((title, i) => ({
+    slug: `p-${i}`,
+    title,
+    summary: `${title}的摘要`,
+    publishedAt: '2026-12-26T17:00:00Z',
+    readingMinutes: 1,
+    author: { name: '林一', handle: 'linyi' },
+    language: 'zh',
+  }))
+  listPostsMock.mockResolvedValue({ data: { items, page, pageSize: 10, total } } as never)
+}
+
+const failed = { response: new Response(null, { status: 500 }) } as never
+
+function props(page?: string, handle = 'linyi') {
+  return {
+    params: Promise.resolve({ handle }),
+    searchParams: Promise.resolve(page === undefined ? {} : { page }),
+  }
+}
+
+async function open(page?: string, lang: 'zh' | 'en' = 'zh') {
+  const route = await AuthorRoute(props(page))
+  return render(<LanguageProvider initialLang={lang}>{route}</LanguageProvider>)
+}
+
+let logged: string[]
+
+beforeEach(() => {
+  getAuthorMock.mockReset()
+  listPostsMock.mockReset()
+  vi.mocked(cookies).mockResolvedValue({ get: () => undefined } as never)
+  vi.mocked(headers).mockResolvedValue({ get: () => 'zh-CN' } as never)
+  vi.stubEnv('PUBLIC_SITE_URL', undefined)
+  logged = []
+  vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    logged.push(String(chunk))
+    return true
+  })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
+
+describe('作者主页', () => {
+  it('作者主页 / 只列本人已发布的文章：笔名、简介、篇数与列表', async () => {
+    givenAuthor(2)
+    givenPosts(['甲', '乙'])
+    await open()
+
+    expect(listPostsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { author: 'linyi', page: 1 } }),
+    )
+    expect(screen.getByRole('heading', { level: 1, name: '林一' })).not.toHaveAttribute('lang')
+    expect(screen.getByText('写数据库。')).toBeInTheDocument()
+    expect(screen.getByText('2 篇')).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+      '甲',
+      '乙',
+    ])
+    expect(screen.queryByRole('navigation', { name: '分页' })).not.toBeInTheDocument()
+  })
+
+  it('作者主页 / 简介为空时没有简介段落', async () => {
+    givenAuthor(1, '')
+    givenPosts(['甲'])
+    await open()
+
+    const heading = screen.getByRole('heading', { level: 1 })
+    expect(heading.nextElementSibling).toHaveTextContent('1 篇')
+  })
+
+  it('作者主页 / 分页同首页', async () => {
+    givenAuthor(11)
+    givenPosts(['甲'], 11, 2)
+    await open('2')
+
+    const pager = within(screen.getByRole('navigation', { name: '分页' }))
+    expect(pager.getByRole('link', { name: '上一页' })).toHaveAttribute(
+      'href',
+      '/authors/linyi/?page=1',
+    )
+  })
+
+  it('作者主页 / 还没有已发布文章：提示与回首页链接', async () => {
+    givenAuthor(0)
+    givenPosts([], 0)
+    await open()
+
+    expect(screen.getByText('还没有已发布的文章')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '回到博客首页' })).toHaveAttribute('href', '/')
+    expect(screen.getByText('0 篇')).toBeInTheDocument()
+  })
+
+  it.each(['2', '0', 'abc'])('作者主页 / 超出页数：?page=%s 是 404', async (page) => {
+    givenAuthor(1)
+    givenPosts(['甲'])
+
+    await expect(AuthorRoute(props(page))).rejects.toThrow(NOT_FOUND)
+    expect(await generateMetadata(props(page))).toEqual({})
+  })
+
+  it('作者主页 / 不存在的地址：404，不记日志', async () => {
+    getAuthorMock.mockResolvedValue({ response: new Response(null, { status: 404 }) } as never)
+
+    await expect(AuthorRoute(props())).rejects.toThrow(NOT_FOUND)
+    expect(listPostsMock).not.toHaveBeenCalled()
+    expect(logged).toEqual([])
+  })
+
+  it('作者主页 / 不合法的地址：404，不调接口', async () => {
+    await expect(AuthorRoute(props(undefined, 'Lin_Yi'))).rejects.toThrow(NOT_FOUND)
+    expect(getAuthorMock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['作者', () => getAuthorMock.mockResolvedValue(failed), '作者'],
+    [
+      '文章列表',
+      () => {
+        givenAuthor(1)
+        listPostsMock.mockResolvedValue(failed)
+      },
+      '林一',
+    ],
+  ])('作者主页 / 读取失败：%s读不出来时有提示与「重试」', async (_, given, title) => {
+    given()
+    await open('2')
+
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+    expect(screen.getByText('文章暂时读不出来，请稍后重试')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '重试' })).toHaveAttribute(
+      'href',
+      '/authors/linyi/?page=2',
+    )
+    expect(logged).toHaveLength(1)
+    expect(JSON.parse(logged[0]!)).toMatchObject({ page: 'author', reason: 500, slug: 'linyi' })
+  })
+
+  it('作者主页 / 英文界面：界面文字是英文，笔名与简介保持原文', async () => {
+    givenAuthor(1)
+    givenPosts(['甲'])
+    await open(undefined, 'en')
+
+    expect(screen.getByRole('heading', { level: 1, name: '林一' })).toBeInTheDocument()
+    expect(screen.getByText('写数据库。')).toBeInTheDocument()
+    expect(screen.getByText('1 post')).toBeInTheDocument()
+    expect(document.title).toBe('林一 · curryxu')
+  })
+
+  it.each([
+    [undefined, 'https://blog.curryxu.com/authors/linyi/'],
+    ['2', 'https://blog.curryxu.com/authors/linyi/?page=2'],
+  ])('作者主页 / 标题与规范地址 page=%s', async (page, canonical) => {
+    givenAuthor(11)
+    givenPosts(['甲'], 11)
+    const result = await generateMetadata(props(page))
+
+    expect(result.title).toBe('林一 · curryxu')
+    expect(result.description).toBe('写数据库。')
+    expect(result.alternates?.canonical).toBe(canonical)
+    expect(result.openGraph).toMatchObject({ title: '林一', url: canonical, type: 'website' })
+  })
+
+  it('作者主页 / 读取失败时不给规范地址', async () => {
+    getAuthorMock.mockResolvedValue(failed)
+    const result = await generateMetadata(props())
+
+    expect(result.title).toBe('作者 · curryxu')
+    expect(result.alternates).toBeUndefined()
+    expect(result.robots).toBeUndefined()
+  })
+})

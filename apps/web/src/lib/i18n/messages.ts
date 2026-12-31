@@ -51,6 +51,7 @@ export const zh = {
   writeTitle: '写作',
   editTitle: '编辑文章',
   imagesTitle: '图片',
+  profileTitle: '我的主页',
   tags: '标签',
   allTags: '全部标签',
   tagHeading: '标签：{name}',
@@ -75,6 +76,13 @@ export const zh = {
   searchFailed: '搜索暂时用不了，请稍后重试',
   searchTitle: '搜索 · curryxu',
   relatedPosts: '相关文章',
+  aboutAuthor: '关于作者',
+  blogIntro: '这里记录技术思考与学习笔记。',
+  authors: '作者',
+  noAuthorPosts: '还没有已发布的文章',
+  authorsTitle: '作者 · curryxu',
+  authorTitle: '{name} · curryxu',
+  authorDescription: '{name} 发布的文章。',
 
   // post-views
   views: '阅读 {n}',
@@ -133,6 +141,7 @@ export const en: Record<MessageKey, string> = {
   writeTitle: 'Write',
   editTitle: 'Edit post',
   imagesTitle: 'Images',
+  profileTitle: 'My page',
   tags: 'Tags',
   allTags: 'All tags',
   tagHeading: 'Tag: {name}',
@@ -157,6 +166,13 @@ export const en: Record<MessageKey, string> = {
   searchFailed: 'Search isn’t available right now. Please try again later.',
   searchTitle: 'Search · curryxu',
   relatedPosts: 'Related posts',
+  aboutAuthor: 'About the author',
+  blogIntro: 'Notes on technology and things I’m learning.',
+  authors: 'Authors',
+  noAuthorPosts: 'No published posts yet',
+  authorsTitle: 'Authors · curryxu',
+  authorTitle: '{name} · curryxu',
+  authorDescription: 'Posts by {name}.',
 
   // post-views
   views: '{n} views',

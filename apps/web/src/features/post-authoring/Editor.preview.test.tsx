@@ -26,6 +26,7 @@ const POST: AdminPost = {
 
 vi.mock('@/lib/admin-api', () => ({
   createAdminApi: () => ({
+    profile: async () => ({ ok: false, failure: { kind: 'profiles_off' } }),
     get: async () => ({ ok: true, data: POST }),
     me: async () => ({ ok: true, data: { isOwner: true, backupScope: null } }),
     images: async () => ({ ok: false }),

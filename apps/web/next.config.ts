@@ -50,7 +50,7 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }],
       },
       // Why: the writing pages act with the author's login, so no page may frame them.
-      ...['/write', '/write/edit', '/write/images'].map((source) => ({
+      ...['/write', '/write/edit', '/write/images', '/write/profile'].map((source) => ({
         source,
         headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
       })),

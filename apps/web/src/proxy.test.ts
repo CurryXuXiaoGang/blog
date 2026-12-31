@@ -6,10 +6,10 @@
 import { NextRequest } from 'next/server'
 import { getRewrittenUrl, isRewrite } from 'next/experimental/testing/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getPost } from '@/lib/api-client'
+import { getAuthor, getPost } from '@/lib/api-client'
 import { config, proxy } from './proxy'
 
-vi.mock('@/lib/api-client', () => ({ getPost: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({ getAuthor: vi.fn(), getPost: vi.fn() }))
 
 const ORIGIN = 'http://blog.example.test'
 
@@ -32,6 +32,7 @@ let logged: string[]
 
 beforeEach(() => {
   vi.mocked(getPost).mockReset()
+  vi.mocked(getAuthor).mockReset()
   logged = []
   vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
     logged.push(String(chunk))
@@ -211,6 +212,70 @@ describe('写作页面的界面语言', () => {
 
       expect(passedThrough(response)).toBe(true)
       expect(response.headers.get('x-middleware-override-headers')).toBeNull()
+    },
+  )
+})
+
+function authorApiAnswers(status: number | undefined): void {
+  vi.mocked(getAuthor).mockResolvedValue({
+    response: status === undefined ? undefined : new Response(null, { status }),
+  } as unknown as Awaited<ReturnType<typeof getAuthor>>)
+}
+
+describe('作者主页', () => {
+  it('作者主页 / 带斜杠且作者存在时放行', async () => {
+    authorApiAnswers(200)
+    const response = await call('/authors/linyi/')
+
+    expect(passedThrough(response)).toBe(true)
+    expect(vi.mocked(getAuthor).mock.calls[0]![0]).toMatchObject({
+      path: { handle: 'linyi' },
+      cache: 'no-store',
+    })
+    expect(vi.mocked(getAuthor).mock.calls[0]![0].signal).toBeInstanceOf(AbortSignal)
+    expect(getPost).not.toHaveBeenCalled()
+  })
+
+  it('作者主页 / 缺结尾斜杠时 301 到带斜杠地址，保留查询串、不长期缓存', async () => {
+    authorApiAnswers(200)
+    const response = await call('/authors/linyi?page=2')
+
+    expect(response.status).toBe(301)
+    expect(response.headers.get('Location')).toBe(`${ORIGIN}/authors/linyi/?page=2`)
+    expect(response.headers.get('Cache-Control')).toBe('no-cache')
+  })
+
+  it.each(['/authors/nobody/', '/authors/nobody'])(
+    '作者主页 / 不存在的地址与功能关闭：接口答 404 时 %s 是 404',
+    async (path) => {
+      authorApiAnswers(404)
+      isNotFound(await call(path))
+      expect(logged).toEqual([])
+    },
+  )
+
+  it.each(['/authors/LinYi/', '/authors/a/', `/authors/${'a'.repeat(31)}/`, '/authors/a%2Fb/'])(
+    '作者主页 / 不合法的地址 %s 是 404，不调接口',
+    async (path) => {
+      isNotFound(await call(path))
+      expect(getAuthor).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([500, undefined])(
+    '作者主页 / 读取失败（%s）时原地址返回 503 并记一条 warn',
+    async (status) => {
+      authorApiAnswers(status)
+      const response = await call('/authors/linyi/?page=2')
+
+      expect(response.status).toBe(503)
+      expect(getRewrittenUrl(response)).toBe(`${ORIGIN}/authors/linyi/?page=2`)
+      expect(logged).toHaveLength(1)
+      expect(JSON.parse(logged[0]!)).toMatchObject({
+        event: 'read-failed',
+        page: 'proxy',
+        slug: 'linyi',
+      })
     },
   )
 })

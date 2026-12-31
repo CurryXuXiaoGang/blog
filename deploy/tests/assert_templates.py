@@ -977,6 +977,7 @@ def test_app_api_environment_and_secrets_exact():
     # 完整集合：多出 DB_SSLMODE 或 DATABASE_URL 之类的项必须失败
     assert sorted(api.get('Environment', []), key=by_name) == [
         {'Name': 'APP_ENV', 'Value': 'production'},
+        {'Name': 'AUTHOR_PROFILES_ENABLED', 'Value': {'Ref': 'AuthorProfilesEnabled'}},
         {'Name': 'CORS_ALLOW_ORIGIN', 'Value': 'https://curryxu.com'},
         {'Name': 'DB_HOST', 'Value': {'Ref': 'DbHost'}},
         {'Name': 'DB_NAME', 'Value': 'blog'},
@@ -992,6 +993,14 @@ def test_app_api_environment_and_secrets_exact():
         {'Name': 'DB_USER', 'ValueFrom': {'Fn::Sub': '${DbSecretArn}:username::'}},
     ], 'api 密钥不符：{}'.format(api.get('Secrets'))
     assert 'EnvironmentFiles' not in api, 'api 容器不应从环境文件注入变量'
+
+
+@register('作者资料功能开关 / 应用栈参数只取 true 或 false，默认关闭')
+def test_app_author_profiles_switch():
+    param = dict(_load_app().get('Parameters', {}).get('AuthorProfilesEnabled', {}))
+    param.pop('Description', None)
+    assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'false'}, \
+        '参数 AuthorProfilesEnabled 不符：{}'.format(param)
 
 
 @register('站点任务只接受来自负载均衡的连接 / 站点把接口请求发给任务内的回环地址')

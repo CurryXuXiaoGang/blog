@@ -58,7 +58,10 @@ test('搜索入口与表单 / 从首页搜索并后退', async ({ page }) => {
   await expect(page).toHaveURL(`/search?q=${encodeURIComponent('缓存')}`)
   await expect(searchBox(page)).toHaveValue('缓存')
   await expect(page.getByText('找到 1 篇')).toBeVisible()
-  await expect(page.locator('main li').getByRole('link')).toHaveAttribute('href', '/posts/jia/')
+  await expect(page.locator('main li').getByRole('heading').getByRole('link')).toHaveAttribute(
+    'href',
+    '/posts/jia/',
+  )
 
   await page.goBack()
   await expect(page).toHaveURL('/')

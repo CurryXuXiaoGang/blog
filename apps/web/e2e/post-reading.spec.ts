@@ -562,7 +562,7 @@ test.describe('英文界面的文章页', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     const header = page.locator('main header p')
     await expect(header).toHaveText(
-      /^Published 2026-12-20( · Updated \d{4}-\d{2}-\d{2})? · \d+ min read$/,
+      /^curry · Published 2026-12-20( · Updated \d{4}-\d{2}-\d{2})? · \d+ min read$/,
     )
     // A date is one word: it does not break at its hyphens.
     for (const time of await header.locator('time').all()) {

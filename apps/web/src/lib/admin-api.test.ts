@@ -488,3 +488,27 @@ describe('本机备份按账号分开', () => {
     ])
   })
 })
+
+describe('维护自己的资料', () => {
+  const PROFILE = { handle: 'linyi', name: '林一', bio: '' }
+
+  it('维护自己的资料 / 读与写走同源接口', async () => {
+    answer([() => json(200, PROFILE)])
+    expect(await api.profile()).toEqual({ ok: true, data: PROFILE })
+    expect(await api.saveProfile({ name: '林二', bio: '简介' })).toEqual({
+      ok: true,
+      data: PROFILE,
+    })
+
+    expect(requests.map((r) => [r.method, new URL(r.url).pathname])).toEqual([
+      ['GET', '/api/v1/admin/profile'],
+      ['PUT', '/api/v1/admin/profile'],
+    ])
+    expect(await requests[1]!.json()).toEqual({ name: '林二', bio: '简介' })
+  })
+
+  it.each(['profiles_off', 'profile_missing'])('维护自己的资料 / 404 %s', async (code) => {
+    answer([() => problem(404, code)])
+    expect(await api.profile()).toEqual(failed({ kind: code }))
+  })
+})

@@ -19,12 +19,13 @@ main() {
   load_config
   preflight --docker
 
-  # 规格与期望任务数取模板的 Default 并显式传入：更新已有栈时 aws cloudformation deploy
+  # 规格、期望任务数与功能开关取模板的 Default 并显式传入：更新已有栈时 aws cloudformation deploy
   # 会沿用栈里没传的参数的旧值，不显式传的话，改 app.yaml 的默认值再发布不会生效。
-  local web_cpu web_memory default_desired
+  local web_cpu web_memory default_desired author_profiles
   web_cpu="$(app_default WebCpu)"
   web_memory="$(app_default WebMemory)"
   default_desired="$(app_default WebDesiredCount)"
+  author_profiles="$(app_default AuthorProfilesEnabled)"
 
   # 确认基础栈就绪
   local base_status
@@ -122,7 +123,8 @@ main() {
     "DbSecretArn=${db_secret_arn}" \
     "MediaBucketName=${media_bucket}" \
     "TaskRoleArn=${task_role_arn}" \
-    "AuthorParameterArn=${author_arn}"; then
+    "AuthorParameterArn=${author_arn}" \
+    "AuthorProfilesEnabled=${author_profiles}"; then
     report_failed_rollout
     die "发布失败（镜像 ${tag}）。"
   fi

@@ -4,12 +4,13 @@
  */
 import { NextResponse, type NextRequest } from 'next/server'
 import { apiOptions } from '@/lib/api'
-import { getPost } from '@/lib/api-client'
-import { logReadFailure, SLUG } from '@/lib/read-failure'
+import { getAuthor, getPost } from '@/lib/api-client'
+import { HANDLE, logReadFailure, SLUG } from '@/lib/read-failure'
 
 export const config = { matcher: ['/((?!_next/|healthz$).*)'] }
 
 const ARTICLE = /^\/posts\/([^/]+)\/?$/
+const AUTHOR = /^\/authors\/([^/]+)\/?$/
 const API_POST = /^\/api\/v1\/posts\/([a-z0-9-]{1,100})$/
 
 /** The same site and query with another path; setting `pathname` cannot change the host. */
@@ -21,8 +22,8 @@ function at(request: NextRequest, pathname: string): URL {
   return url
 }
 
-function movedTo(request: NextRequest, slug: string): NextResponse {
-  const response = NextResponse.redirect(at(request, `/posts/${slug}/`), 301)
+function movedTo(request: NextRequest, pathname: string): NextResponse {
+  const response = NextResponse.redirect(at(request, pathname), 301)
   // Without this a browser may remember the redirect for good, past an unpublish.
   response.headers.set('Cache-Control', 'no-cache')
   return response
@@ -33,10 +34,38 @@ function notFound(request: NextRequest): NextResponse {
   return NextResponse.rewrite(new URL('/_post-not-found', request.url), { status: 404 })
 }
 
+/** The page stays at its address and says it could not be read. */
+function unreadable(
+  request: NextRequest,
+  answer: Parameters<typeof logReadFailure>[1],
+  name: string,
+): NextResponse {
+  logReadFailure('proxy', answer, name)
+  return NextResponse.rewrite(request.nextUrl, { status: 503 })
+}
+
+/** An author address, decided as an article's is; the API answers 404 with the feature off. */
+async function authorAddress(request: NextRequest, handle: string): Promise<NextResponse> {
+  if (!HANDLE.test(handle)) return notFound(request)
+
+  const { response, error } = await getAuthor({ ...apiOptions(), path: { handle } })
+
+  if (response?.status === 200) {
+    return request.nextUrl.pathname.endsWith('/')
+      ? NextResponse.next()
+      : movedTo(request, `/authors/${handle}/`)
+  }
+  if (response?.status === 404) return notFound(request)
+  return unreadable(request, { response, error }, handle)
+}
+
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl
-  const slug = ARTICLE.exec(pathname)?.[1]
+  // Before the trailing slash is taken off: author addresses keep theirs.
+  const handle = AUTHOR.exec(pathname)?.[1]
+  if (handle !== undefined) return authorAddress(request, handle)
 
+  const slug = ARTICLE.exec(pathname)?.[1]
   if (slug === undefined) {
     // What Next does by default; `skipTrailingSlashRedirect` turned it off for every path.
     if (pathname !== '/' && pathname.endsWith('/')) {
@@ -53,15 +82,13 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   })
 
   if (response?.status === 200) {
-    return pathname.endsWith('/') ? NextResponse.next() : movedTo(request, slug)
+    return pathname.endsWith('/') ? NextResponse.next() : movedTo(request, `/posts/${slug}/`)
   }
   if (response?.status === 301) {
     const current = API_POST.exec(response.headers.get('Location') ?? '')?.[1]
-    if (current !== undefined) return movedTo(request, current)
+    if (current !== undefined) return movedTo(request, `/posts/${current}/`)
   }
   if (response?.status === 404) return notFound(request)
 
-  // The page stays at its address and says the article could not be read.
-  logReadFailure('proxy', { response, error }, slug)
-  return NextResponse.rewrite(request.nextUrl, { status: 503 })
+  return unreadable(request, { response, error }, slug)
 }

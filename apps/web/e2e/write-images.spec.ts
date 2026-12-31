@@ -383,7 +383,7 @@ for (const width of [375, 1280]) {
 }
 
 for (const [width, height] of [
-  [1920, 1300],
+  [1920, 1400],
   [1280, 1400],
 ] as const) {
   test(`页面比窗口短时状态出现，正文框也不动 — ${width}×${height}`, async ({ page }) => {
