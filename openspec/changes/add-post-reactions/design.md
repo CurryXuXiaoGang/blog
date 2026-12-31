@@ -125,6 +125,80 @@
 - 重复的注销通知保持 `ON CONFLICT DO NOTHING`。
 - 来源是任务书的补充一节（协调方转述），不是主人批准；打开开关的条件（见下文各节）不变。
 
+## 实施中的决定（Agent 自定）
+
+按主人 2027-01-01 过夜授权（协调方转述，任务书「补充二」），以下取舍按推荐做，不停下等人；均为 Agent 自定。
+
+### Task 5：读者鉴权与读者表
+
+1. `ensure_reader` also refreshes the nickname, so a write path cannot forget it.
+2. Functions take `session` first; `find_reader` takes `user_id`, so export and erasure can use it without an Identity.
+3. Nickname cleaning also drops lone surrogates (PostgreSQL cannot store them) and bidirectional controls (they reverse surrounding text). Zero-width joiners stay, because emoji need them.
+4. A `nickname_rev` that is not an int in 0..2^31-1 counts as 0. A missing or wrong-typed `nickname` counts as unset, so with a new enough rev it clears the kept one.
+5. `install_admin_middleware` -> `install_private_middleware`, `ADMIN_HEADERS` -> `PRIVATE_HEADERS`: they now cover both prefixes.
+6. An announced oversized body gets 413 before authentication, as on admin paths; a chunked one after it.
+7. Validation errors under /api/v1/me/ keep the public format, which can quote input. Relevant once comments take a body.
+
+### Task 6：浏览器端客户端
+
+1. 401 again after a successful renewal -> login_required (e.g. deleted account, D46).
+2. 429 wait: body retryAfterSeconds, else Retry-After header, else 60 s.
+3. Codes 'blocked' and 'nickname_required' map to the kinds of the same name; the batch 3 API must use these codes (not yet specified anywhere).
+4. Any 404 -> not_found (including the switch being off). Other 4xx with a code -> refused; the rest -> server.
+5. Request timeout 10 s, as admin-api.
+
+### Task 7：点赞收藏接口
+
+1. 429 code is `reactions_busy`.
+2. Every PUT/DELETE of a signed-in reader counts towards the limits, including repeats and ones answered 404. A use the day refuses still counts in the minute.
+3. A former slug works as the current one does, as for view counts.
+4. A cancel on an unpublished post is 404 too, so such a favorite can be cancelled only once the post is published again.
+5. A repeated favorite keeps its first time; cancelling and adding again makes it newest. Ties are ordered by post id.
+6. The clearing loop is in `core/quota`, so it can serve counters outside `content`.
+7. The published-post lookup moved from `views_service` to `content/services.published_id`. One view test (the midnight one) now patches that name; `run_expiry` and its tests are unchanged.
+
+### Task 8：互动区与 /me
+
+1. The article page imports ReactionBar by file, not through index.ts (size, above).
+2. A click before the own state is known reads that state first, then sends only what differs. For a signed-in reader the button changes at once but the number waits; for others nothing changes until the login is confirmed.
+3. If the own state cannot be read on opening the article, nothing is said; the buttons show as not pressed and a click reads it again.
+4. A request without a usable answer (network, 5xx) whose button was clicked again is followed by the last intent, as it may have been carried out.
+5. 429 shows a fixed wait (seconds, minutes or hours, rounded up), not a countdown, and disappears when it is over.
+6. The label stays 点赞 / 收藏 when pressed; the state is `aria-pressed`, a filled icon and bold text.
+7. After a back-forward restore, likes, own state and /me are read again: someone else may be signed in.
+8. /me asks the api at once, without waiting for the header's sign-in answer, so an anonymous visit to /me does try one renewal. D50 covers article pages only.
+9. Unfavoriting on /me waits for the answer (not optimistic), then reads the page again; 404 counts as removed. A page past the end goes to the last page.
+10. /me is titled 我的 / My page. `useDocumentTitle(title)` was split out of `DocumentTitle`, so the title need not be in the public table.
+11. `clearPosts` in e2e/seed.ts also empties post_likes, post_favorites and readers; the first two refer to posts, so TRUNCATE has to name them.
+
+### Task 9：导出与删除
+
+1. Unpublished posts: `slug` and `title` are null rather than left out, so every item has the same keys.
+2. The exported nickname is the one kept here, not the token's. The account id is not in the file.
+3. 429 code `export_busy`. Every export let in counts, also one that then fails. Erasing has no limit.
+4. A barred reader's row keeps `id`, `user_id`, `blocked_at`, `created_at`, `updated_at`; `nickname_rev` goes back to 0.
+5. The 需要登录 notice belongs to the page (`app/me/MySections.tsx`). Any request on /me that finds the login gone replaces all sections with it, and the focus moves there.
+6. The data section appears after the favorites were answered, so a signed-out visitor never sees it. With the favorites switched off (404), the page asks the login service (`fetchSignedIn`); only a clear "not signed in" hides the section. `useAccountEntry` does not tell that from "no answer".
+7. After erasing, the favorites are mounted anew. After a back-forward restore the whole page part is, so `useRestored` moved from Favorites to MySections.
+8. `Notice` of post-reactions is reused (exported; takes texts instead of a key), so the waiting time and the sign-in link are said the same way.
+9. The file is saved from the parsed answer, indented; the name comes from the client, not from the header.
+10. While exporting must wait, its button is `aria-disabled` and described by the notice.
+
+### Task 10：注销清理
+
+1. The SQL of marker and purge is in `core/readers/repositories.py`, beside the table; the cleanup and its loop are in `content/interactions/cleanup.py`, because `core` must not import `content`.
+2. `run_cleanup` also takes the clock (the plan's signature had only `sessions`), as the other loops do.
+3. A failed purge is not retried before the next day or the next start, so a marker can stay longer than two days if passes keep failing. The only sign is the ERROR line.
+4. `test_account_events.py`, 接受后数据库与日志: the expected difference is now exactly one `deleted_accounts` row instead of none.
+5. prod.md names `reader-data` under 账号 and `post-reactions` under 内容站.
+
+### 主控会话
+
+- 删除确认文案写明「数据库备份里的副本会在 7 天后清除」（依本文 Baseline Compliance「立即删除、备份 7 天」）—— Agent 自定。
+- `/me` 加 `frame-ancestors 'none'`（页上有删除按钮，同站子域不能套框点击）—— Agent 自定。
+- 增量里补 `处理通知不留账号信息` 的 MODIFIED：本批为挡旧凭据要保存账号编号（已注销标记）。它要求 `add-account-events` 先归档（主规格里还没有这条要求）—— Agent 自定。
+- 「curryxu主页 确认 401」指线上注销接收接口对不带令牌的 `POST` 回 401（`add-account-events` verification.md S2；404 表示还没上线）—— Agent 自定。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
