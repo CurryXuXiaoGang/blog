@@ -359,7 +359,7 @@ describe('标签页的简介与规范地址', () => {
     ['单个标签', { name: '示例' }, 'tags'],
     ['单个标签的文章', { name: '示例' }, 'posts'],
   ] as const)(
-    '规范地址与收录 / 读取失败时不收录：%s没有 canonical，也不声明 noindex',
+    '规范地址与收录 / 读取失败时不收录；分享卡片字段 / 读取失败时不给分享字段：%s没有 canonical 与 og 字段，也不声明 noindex',
     async (_, search, failing) => {
       const failure = { error: new TypeError('fetch failed') } as never
       givenTags({ name: '示例', count: 1 })
@@ -368,6 +368,7 @@ describe('标签页的简介与规范地址', () => {
       const result = await metadata(search)
 
       expect(result.alternates?.canonical).toBeUndefined()
+      expect(result.openGraph).toBeUndefined()
       expect(result.robots).toBeUndefined()
     },
   )

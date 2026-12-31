@@ -444,12 +444,13 @@ describe('首页的简介与规范地址', () => {
     expect(result.twitter).toEqual({ card: 'summary_large_image' })
   })
 
-  it('规范地址与收录 / 读取失败时不收录：首页没有 canonical，也不声明 noindex', async () => {
+  it('规范地址与收录 / 读取失败时不收录；分享卡片字段 / 读取失败时不给分享字段：首页没有 canonical 与 og 字段，也不声明 noindex', async () => {
     listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
     captureLog()
     const result = await metadata()
 
     expect(result.alternates?.canonical).toBeUndefined()
+    expect(result.openGraph).toBeUndefined()
     expect(result.robots).toBeUndefined()
     expect(result.title).toBe('博客 · curryxu')
   })

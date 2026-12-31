@@ -39,7 +39,7 @@ describe('分享图的选择', () => {
     expect(shareImage).toEqual({ path: file('900x600'), width: 900, height: 600, alt: '' })
   })
 
-  it.each(['600x315', '600x600'])('边界尺寸：%s 选中', (size) => {
+  it.each(['600x315', '600x600'])('分享图的选择 / 边界尺寸与默认图：%s 选中', (size) => {
     const [width, height] = size.split('x').map(Number)
 
     expect(pickShareImage([image(file(size))])).toEqual({
@@ -50,7 +50,7 @@ describe('分享图的选择', () => {
     })
   })
 
-  it.each(['599x315', '600x314', '600x601'])('边界尺寸：%s 不选', (size) => {
+  it.each(['599x315', '600x314', '600x601'])('分享图的选择 / 边界尺寸与默认图：%s 不选', (size) => {
     expect(pickShareImage([image(file(size))])).toBeNull()
   })
 
@@ -78,7 +78,7 @@ describe('分享图的选择：文章页用的那一张', () => {
     })
   })
 
-  it('没有合格的图时用默认图', async () => {
+  it('分享图的选择 / 边界尺寸与默认图：没有合格的图时用默认图', async () => {
     expect(await articleShareImage(post(`![小](${file('599x315')})`))).toEqual({
       url: 'https://blog.curryxu.com/og-default.png',
       width: 1200,

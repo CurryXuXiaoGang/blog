@@ -184,7 +184,7 @@ for (const { path, type } of SHELLS) {
 
 // ─── 爬虫规则文件 ──────────────────────────────────────────────────────────────
 
-test('爬虫规则文件 / 内容', async ({ request }) => {
+test('爬虫规则文件 / 内容；爬虫规则文件 / 不挡需要读到的页面与图片', async ({ request }) => {
   const response = await request.get('/robots.txt')
 
   expect(response.status()).toBe(200)

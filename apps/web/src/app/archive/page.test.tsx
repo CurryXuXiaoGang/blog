@@ -368,7 +368,7 @@ describe('归档页的简介与规范地址', () => {
   )
 
   it.each(['months', 'posts'])(
-    '规范地址与收录 / 读取失败时不收录：%s 读不到时没有 canonical，也不声明 noindex',
+    '规范地址与收录 / 读取失败时不收录；分享卡片字段 / 读取失败时不给分享字段：%s 读不到时没有 canonical 与 og 字段，也不声明 noindex',
     async (failing) => {
       const failure = { error: new TypeError('fetch failed') } as never
       givenMonths(DECEMBER)
@@ -377,6 +377,7 @@ describe('归档页的简介与规范地址', () => {
       const result = await metadata()
 
       expect(result.alternates?.canonical).toBeUndefined()
+      expect(result.openGraph).toBeUndefined()
       expect(result.robots).toBeUndefined()
     },
   )

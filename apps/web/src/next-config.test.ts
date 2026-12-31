@@ -100,4 +100,16 @@ describe('元信息直接在页头', () => {
     expect(nextConfig.htmlLimitedBots).toBeInstanceOf(RegExp)
     expect('UnknownBot/1.0').toMatch(nextConfig.htmlLimitedBots!)
   })
+
+  const IPHONE =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+
+  it.each([
+    ['微信', `${IPHONE} MicroMessenger/8.0.44(0x18002c2f) NetType/WIFI Language/zh_CN`],
+    ['飞书 Lark', `${IPHONE} Lark/7.9.8 LarkLocale/en_US`],
+    ['飞书 Feishu', `${IPHONE} Feishu/7.9.8 LarkLocale/zh_CN`],
+  ])('元信息直接在页头__%s 的 User-Agent 不走流式', async (_, userAgent) => {
+    const { default: nextConfig } = await import('../next.config')
+    expect(userAgent).toMatch(nextConfig.htmlLimitedBots!)
+  })
 })
