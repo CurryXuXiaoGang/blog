@@ -51,7 +51,7 @@
 ## ADDED Requirements
 
 ### Requirement: 公开接口给出文章语言
-公开的文章列表、详情（含上一篇、下一篇）、搜索结果与相关文章接口 MUST 为每篇文章给出 language 字段，值只能是 zh 或 en，取读者正在看到的已发布版本；更新后下一次请求即是新值。
+公开的文章列表、详情（含上一篇、下一篇）、搜索结果与相关文章接口 MUST 为每篇文章给出 language 字段，值只能是 zh 或 en，取读者正在看到的已发布版本；更新后下一次请求即是新值。公开文章列表接口 MUST 接受可选参数 language（zh 或 en）：只列已发布版本是该语言的文章，total 与分页按筛选结果计，可与 tag、month 一起用且都满足才列；不带时结果与不支持该参数时相同；别的值或同一参数给两次 MUST 返回 400。
 
 #### Scenario: 四处接口
 - **GIVEN** 一篇含「缓存」的英文文章，它的上一篇是中文文章
@@ -67,6 +67,16 @@
 - **GIVEN** 读者已经搜到过这篇中文文章
 - **WHEN** 作者只把语言改为英文并点「更新」，读者再搜一次
 - **THEN** 该结果的 language 是 en
+
+#### Scenario: 按语言筛列表
+- **GIVEN** 已发布中文、英文文章各 3 篇，其中中英各有带同一标签、同一月发布的
+- **WHEN** 匿名分别以 page_size 为 2 请求列表：language=zh、language=en、不带 language、language=en 加该 tag 与 month，再请求 language=fr、language=EN、空值与 language 给两次
+- **THEN** 前两个各只列该语言、total 为 3、第二页 1 篇；不带的 total 为 6；组合的只列三个条件都满足的；后四个都返回 400 problem+json，errors 的 field 为 language
+
+#### Scenario: 筛选只认已发布版本
+- **GIVEN** 已发布的中文文章，作者把草稿语言改为英文并保存
+- **WHEN** 匿名请求 language=en 的列表，作者点「更新」后再请求一次
+- **THEN** 第一次没有这篇；第二次有，language=zh 的列表里没有了
 
 #### Scenario: 原有文章算中文
 - **GIVEN** 升级数据库之前就已发布的一篇文章

@@ -6,7 +6,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 **Goal:** 每篇文章有一个语言值（zh / en），写作页可选，所有显示其内容的地方按它标注。
 
-**Architecture:** 草稿表与已发布表各加一列；写入照标签的做法（请求里可省略、改过才发、回应缺字段算没说）；读接口只增字段；前端用 `htmlLang(language)` 取代固定的 `zh-CN`。
+**Architecture:** 草稿表与已发布表各加一列；写入照标签的做法（请求里可省略、改过才发、回应缺字段算没说）；读接口只增字段，公开列表另加可选参数 `language`；前端用 `htmlLang(language)` 取代固定的 `zh-CN`。
 
 **Tech Stack:** FastAPI、SQLAlchemy、Alembic、Next.js、Vitest、Playwright。不加依赖。
 
@@ -49,11 +49,12 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 3: 读接口给出语言，更新客户端
 - OpenSpec tasks: 1.3（1.4 已在 add-post-tags 里补，本 change 不做）
-- Proves: site-language / 公开接口给出文章语言 / 四处接口、没发布的改动看不到、只改语言更新后立即生效
-- Files: Modify `apps/api/app/content/{schemas,services,repositories}.py`、`search/{schemas,index,service}.py`、`media/{schemas,service,repositories}.py`；Regenerate `apps/api/openapi.json`、`apps/web/src/lib/api-client/`；Modify 受类型影响的测试样例；Test `tests/integration/test_post_list_api.py`、`test_post_detail_api.py`、`test_search_api.py`、`test_related_api.py`、`test_media_library.py`
+- Proves: site-language / 公开接口给出文章语言 / 四处接口、没发布的改动看不到、只改语言更新后立即生效、按语言筛列表、筛选只认已发布版本
+- Files: Modify `apps/api/app/content/{routers,schemas,services,repositories}.py`、`search/{schemas,index,service}.py`、`media/{schemas,service,repositories}.py`；Regenerate `apps/api/openapi.json`、`apps/web/src/lib/api-client/`；Modify 受类型影响的测试样例；Test `tests/integration/test_post_list_api.py`、`test_post_detail_api.py`、`test_search_api.py`、`test_related_api.py`、`test_media_library.py`
 - Interfaces: `PostSummary`、`PostLink`、`SearchHit`、`RelatedPost`、`AdminMediaPost` 增 `language`；`AdminMediaItem.alt_language`；`list_published_versions` 增 `Post.language`；`IndexedPost.language: str`（放在每次读的部分，不进 `_Text`）
 - RED: 标签那条测试已在 add-post-tags 里补，不改。语言：经 `repositories.update_post(..., touch_updated_at=False)` 只改语言的 `test_只改语言更新后立即生效`（搜索与相关文章），缺字段时 FAIL；四处接口与图片库字段
-- GREEN: 加字段与查询列；`make api-client`
+- 列表筛选（design D15，协调者定）: `list_posts` 增 `language: Language | None`，重复给出与 `month` 同样返回 400；`count_published` / `list_published` 增同名条件（按 `posts.language`）。RED：中英各 3 篇，zh / en / 不带的总数与分页、与 tag、month 组合、fr / EN / 空值 / 两次为 400、草稿改语言不算、更新后下一次即变。标签与月份的计数、写作页接口不变
+- GREEN: 加字段、查询列与参数；`make api-client`
 - Verify: `cd apps/api && uv run pytest tests/integration tests/unit` → passed；提交生成物后 `make api-contract` 通过；`pnpm --dir apps/web exec tsc --noEmit` 无错误。提交 `feat(api): expose post language`
 
 ### Task 4: 读者端按文章语言标注
