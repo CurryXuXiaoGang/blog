@@ -16,12 +16,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 `add-post-language` 先合入 main（它占迁移 `0010`，并改了本计划涉及的文件）；实施时按合入后的代码做，它新增的查询与字段同样要带归属。
 
-| 占位符 | 含义 | 来源 |
-|---|---|---|
-| `<MIGRATION_REV>` | 本迁移的 revision | apply 时 `uv run alembic heads` 的下一个号 |
-| `<MIGRATION_PREV>` | down_revision | apply 时的单一迁移头 |
-
-占位符未替换不得 apply（gate-apply 会检查）。
+迁移编号（apply 时按单一迁移头 `0010` 填定，Agent 自定）：`revision = "0011"`，`down_revision = "0010"`。
 
 ## Global Constraints
 
@@ -49,14 +44,14 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 1: 归属列与作者名单表
 - OpenSpec tasks: 1.1
 - Proves: post-authoring / 写作接口只对作者开放（数据基础）
-- Files: Create `apps/api/alembic/versions/<日期>_<MIGRATION_REV>_ownership.py`、`apps/api/app/core/writers/{__init__,models,repositories}.py`、`apps/api/app/core/db/ownership.py`；Modify `apps/api/app/models.py`、`app/content/models.py`、`app/content/media/models.py`；Test `tests/integration/test_migrations.py`、`tests/integration/test_post_schema.py`
+- Files: Create `apps/api/alembic/versions/20261231_0011_ownership.py`、`apps/api/app/core/writers/{__init__,models,repositories}.py`、`apps/api/app/core/db/ownership.py`；Modify `apps/api/app/models.py`、`app/content/models.py`、`app/content/media/models.py`；Test `tests/integration/test_migrations.py`、`tests/integration/test_post_schema.py`
 - Interfaces:
   - `class AuthorAccount(TimestampMixin, Base)`：表 `authors`，`user_id: Mapped[str]` 主键
   - `async def is_listed(session: AsyncSession, user_id: str) -> bool`
   - `def owned_by(column: ColumnElement[str | None], owner_id: str | None) -> ColumnElement[bool]`（`None` → `IS NULL`）
   - `Post.user_id`、`PostWorkingCopy.user_id`、`Media.user_id`：`Mapped[str | None]`，各有索引 `ix_<表>_user_id`
-- RED: `test_写作接口只对作者开放__迁移后旧行归站长`：升级到 `<MIGRATION_PREV>`，插入一篇文章、工作稿、图片，升级到 head；断言三行 `user_id IS NULL`、表 `authors` 存在、三个索引存在、`alembic heads` 只有一个。预期失败：没有该列。
-- GREEN: `revision = "<MIGRATION_REV>"`，`down_revision = "<MIGRATION_PREV>"`；只 `add_column`（nullable，无默认）、`create_index`、`create_table`；`downgrade` 反向。
+- RED: `test_写作接口只对作者开放__迁移后旧行归站长`：升级到 `0010`，插入一篇文章、工作稿、图片，升级到 head；断言三行 `user_id IS NULL`、表 `authors` 存在、三个索引存在、`alembic heads` 只有一个。预期失败：没有该列。
+- GREEN: `revision = "0011"`，`down_revision = "0010"`；只 `add_column`（nullable，无默认）、`create_index`、`create_table`；`downgrade` 反向。
 - Verify: `uv run pytest tests/integration/test_migrations.py tests/integration/test_post_schema.py` 全过。
 - Commit: `feat(api): record who owns each post and image`
 
