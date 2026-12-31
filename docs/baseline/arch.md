@@ -205,7 +205,7 @@ tools/<tool>/  每个工具一个模块
 | 月度 AWS 成本 | 上限未定，见遗留事项 | AWS Budgets |
 
 ## 7. 安全与隐私
-- **账号**：账号、登录、会话与协议由 curryxu.com 提供；博客不接触密码与邮箱，页面只放指向 curryxu.com 登录页、账号页与协议页的链接。公开页面由读者的浏览器向 curryxu.com 询问是否已登录与界面语言；博客服务器不调用它、不保存答复，只经会话 Cookie `blog_lang` 看到语言及是否来自账号；已登录读者点语言时，浏览器把所选语言记到账号（`add-account-entry`，owner 2026-12-29 批准）。后端识别登录用户（`add-author-api`）：读登录 Cookie `cx_access`，用 curryxu.com 的公钥（JWKS）验 RS256 签名与声明；**只有 `/api/v1/admin/` 读它**，令牌不入库、不进日志与错误响应。
+- **账号**：账号、登录、会话与协议由 curryxu.com 提供；博客不接触密码与邮箱，页面只放指向 curryxu.com 登录页、账号页与协议页的链接。公开页面由读者的浏览器向 curryxu.com 询问是否已登录与界面语言；博客服务器不调用它、不保存答复，只经会话 Cookie `blog_lang` 看到语言及是否来自账号；已登录读者点语言时，浏览器把所选语言记到账号（`add-account-entry`，owner 2026-12-29 批准）。后端识别登录用户（`add-author-api`）：读登录 Cookie `cx_access`，用 curryxu.com 的公钥（JWKS）验 RS256 签名与声明；**只有 `/api/v1/admin/` 与 `/api/v1/me/` 读它**，后者是读者自己的接口，不要求二次验证（`add-post-reactions`）；令牌不入库、不进日志与错误响应。
 - **角色与权限**：visitor、user、author 三种角色，**权限只在服务端校验**。作者账号权限最高，**必须启用二次验证（TOTP）**。作者判定（`add-author-api`）：令牌的账号编号等于配置的作者账号编号（未配置则没有作者），且 `amr` 含 `mfa`。
 - **数据隔离**：BR-7 在代码里的落点见 §3「个人数据的强制规则」。
 - **个人数据**：RDS 与 S3 开启静态加密；全程 HTTPS，开启 HSTS；备份受同样的访问控制。数据导出与账号注销的实现见 §3 的登记制（BR-8）。
@@ -248,5 +248,5 @@ proposal 的 Impact 在 sdd-standard §3.1 与 prod.md §7 的清单之外，还
 - **微信视频号发布能力**：能否由程序发布，需要先核实官方是否开放（BR-10）。核实前，不得为它开 change。
 - **合规**：见 prod.md 的遗留事项。
 - **后端识别登录用户**：已决定（`add-author-api`）：后端校验 `cx_access`，见 §7「账号」与该 change 的 design.md。
-- **账号注销与数据导出的对接**：BR-8 要求注销后 30 天内删除个人数据，curryxu.com 注销账号后如何通知本站、本站如何导出与删除，由首个保存个人数据的 change 与对方确认。
+- **账号注销与数据导出的对接**：BR-8 要求注销后 30 天内删除个人数据，已决定：curryxu.com 注销账号后向本站发签名通知（`add-account-events`），本站收到即删除该账号的读者数据；读者在 `/me` 自行导出与删除（`add-post-reactions`）。以后新增个人数据表的 change 按 §3 登记制接入。
 - **作者角色与 TOTP**：已决定（`add-author-api`）：作者账号由 curryxu.com 认证，TOTP 由它提供，本站按 §7「角色与权限」判定。
