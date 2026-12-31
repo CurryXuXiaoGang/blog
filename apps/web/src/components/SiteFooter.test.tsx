@@ -17,6 +17,13 @@ describe('SiteFooter', () => {
     const privacy = footer.getByRole('link', { name: '隐私政策' })
     expect(privacy).toHaveAttribute('href', 'https://curryxu.com/legal/privacy')
     expect(privacy).not.toHaveAttribute('target')
+
+    const links = footer.getAllByRole('link')
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['用户协议', 'https://curryxu.com/legal/terms'],
+      ['隐私政策', 'https://curryxu.com/legal/privacy'],
+      ['订阅', '/subscribe'],
+    ])
   })
 
   it('英文界面的文字 / 页脚', () => {
@@ -29,6 +36,7 @@ describe('SiteFooter', () => {
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Terms of Service', 'https://curryxu.com/legal/terms'],
       ['Privacy Policy', 'https://curryxu.com/legal/privacy'],
+      ['Subscribe', '/subscribe'],
     ])
   })
 })

@@ -2,6 +2,7 @@
  * What crawlers and feed readers get from the site (seo-metadata, feeds). Only the HTML and the
  * HTTP answers are read: no script runs for them.
  */
+import AxeBuilder from '@axe-core/playwright'
 import { test, expect } from '@playwright/test'
 import { clearPosts, compose, seedPosts } from './seed'
 
@@ -66,6 +67,58 @@ for (const { path, type } of SHELLS) {
     expect(head.status()).toBe(200)
     expect(head.headers()['etag']).toBe(etag)
     expect((await head.body()).length).toBe(0)
+  })
+}
+
+// ─── 爬虫规则文件 ──────────────────────────────────────────────────────────────
+
+test('爬虫规则文件 / 内容', async ({ request }) => {
+  const response = await request.get('/robots.txt')
+
+  expect(response.status()).toBe(200)
+  expect(response.headers()['content-type']).toMatch(/^text\/plain/)
+  const lines = (await response.text()).split('\n').filter((line) => line.trim() !== '')
+  expect(lines).toEqual([
+    'User-agent: *',
+    'Disallow: /api/',
+    'Sitemap: https://blog.curryxu.com/sitemap.xml',
+  ])
+})
+
+// ─── 订阅说明页 ────────────────────────────────────────────────────────────────
+
+test.describe('订阅说明页 / 没有脚本', () => {
+  test.use({ javaScriptEnabled: false })
+
+  test('地址与链接可见，没有复制按钮', async ({ page, baseURL }) => {
+    await page.goto('/subscribe')
+    const main = page.getByRole('main')
+
+    await expect(main.getByText(`${baseURL}/feed.xml`, { exact: true })).toBeVisible()
+    await expect(main.getByRole('link', { name: '打开订阅源' })).toHaveAttribute(
+      'href',
+      '/feed.xml',
+    )
+    await expect(main.getByRole('button')).toHaveCount(0)
+  })
+})
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`订阅说明页 / 窄屏与可访问性 ${colorScheme}`, () => {
+    test.use({ colorScheme, viewport: { width: 320, height: 640 } })
+
+    test('没有横向滚动条，axe 无 serious / critical 问题', async ({ page }) => {
+      await page.goto('/subscribe')
+      await expect(page.getByRole('main').getByRole('button', { name: '复制' })).toBeVisible()
+      const { scrollWidth, clientWidth } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }))
+      expect(scrollWidth, '页面出现横向滚动').toBeLessThanOrEqual(clientWidth)
+      const { violations } = await new AxeBuilder({ page }).analyze()
+      const bad = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      expect(bad.map((v) => v.id)).toEqual([])
+    })
   })
 }
 
