@@ -26,7 +26,7 @@ const encode = (part) => Buffer.from(JSON.stringify(part)).toString('base64url')
  * A token that lasts 15 minutes; `expired` ones ran out 15 minutes ago. An account event names
  * its own audience and type.
  */
-function token(sub, { mfa = true, expired = false, aud = 'curryxu', type } = {}) {
+function token(sub, { mfa = true, expired = false, aud = 'curryxu', type, nickname } = {}) {
   const now = Math.floor(Date.now() / 1000) - (expired ? 1800 : 0)
   const signed = [
     encode({ alg: 'RS256', typ: 'JWT', kid: KID }),
@@ -39,6 +39,8 @@ function token(sub, { mfa = true, expired = false, aud = 'curryxu', type } = {})
       exp: now + 900,
       // Without two-step verification the real service leaves the claim out.
       ...(mfa ? { amr: ['pwd', 'otp', 'mfa'] } : {}),
+      // Left out too for an account that has set none.
+      ...(nickname ? { nickname, nickname_rev: 1 } : {}),
     }),
   ].join('.')
   return `${signed}.${sign('RSA-SHA256', Buffer.from(signed), privateKey).toString('base64url')}`
@@ -56,6 +58,9 @@ const SESSIONS = {
   author: () => token(AUTHOR),
   'no-mfa': () => token(AUTHOR, { mfa: false }),
   stranger: () => token('e2e-stranger'),
+  // Readers without two-step verification, as most are.
+  reader: () => token('e2e-reader', { mfa: false, nickname: '读者甲' }),
+  'other-reader': () => token('e2e-other-reader', { mfa: false }),
   stale: forged,
 }
 
@@ -163,7 +168,8 @@ createServer((request, response) => {
     const expired = url.searchParams.get('expired') === '1'
     const aud = url.searchParams.get('aud') ?? undefined
     const type = url.searchParams.get('type') ?? undefined
-    return reply(200, { token: token(sub, { mfa, expired, aud, type }) })
+    const nickname = url.searchParams.get('nickname') ?? undefined
+    return reply(200, { token: token(sub, { mfa, expired, aud, type, nickname }) })
   }
   if (url.pathname === '/e2e/refresh-count') return reply(200, { count: refreshCount })
   if (url.pathname === '/e2e/signed-in-count') return reply(200, { count: signedInCount })

@@ -84,6 +84,8 @@ const config = [
       '**/*.test.{ts,tsx}',
       'src/lib/i18n/messages.ts',
       'src/features/post-authoring/messages.ts',
+      'src/features/post-reactions/messages.ts',
+      'src/features/post-reactions/readMessages.ts',
       'src/app/subscribe/messages.ts',
     ],
     rules: {

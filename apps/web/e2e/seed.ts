@@ -122,6 +122,20 @@ export function setViews(slug: string, views: number): void {
   )
 }
 
+/**
+ * Lets an account have favorited these posts, a minute apart; the last is the newest. Not through
+ * the api, which allows an account only 30 of these a minute.
+ */
+export function seedFavorites(userId: string, slugs: string[]): void {
+  psql(
+    `INSERT INTO post_favorites (post_id, user_id, created_at)
+     SELECT post_id, :'user', now() - interval '1 day' + n * interval '1 minute'
+     FROM jsonb_array_elements_text(:'slugs'::jsonb) WITH ORDINALITY AS asked (slug, n)
+     JOIN post_slugs USING (slug);`,
+    { user: userId, slugs: JSON.stringify(slugs) },
+  )
+}
+
 /** Lets the author edit the seeded posts, as the migration did for the posts of that time. */
 export function seedWorkingCopies(): void {
   psql(`
@@ -132,8 +146,8 @@ export function seedWorkingCopies(): void {
 
 export function clearPosts(): void {
   // TRUNCATE, because the trigger that keeps used slugs rejects DELETE.
-  // The view counts refer to posts, so they have to go in the same statement.
-  psql('TRUNCATE post_slugs, posts, post_view_counts;')
+  // The view counts, likes and favorites refer to posts, so they have to go in the same statement.
+  psql('TRUNCATE post_slugs, posts, post_view_counts, post_likes, post_favorites, readers;')
 }
 
 /** Sets when the author last saved a post, so that a test does not depend on the clock. */

@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { Article, articleJsonLd, articleShareImage } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
+import ReactionBar from '@/features/post-reactions/ReactionBar'
 import { RelatedPosts } from '@/features/post-search'
 import { ViewCount } from '@/features/post-views'
 import { apiOptions } from '@/lib/api'
@@ -82,6 +83,7 @@ export default async function PostPage({ params, searchParams }: Props) {
         related={
           <>
             <ViewCount key={slug} slug={slug} />
+            <ReactionBar key={`reactions-${slug}`} slug={slug} />
             <RelatedPosts posts={related.data?.items ?? []} />
           </>
         }

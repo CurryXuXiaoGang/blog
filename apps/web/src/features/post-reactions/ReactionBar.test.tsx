@@ -1,0 +1,362 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  favoritePost,
+  getMyReactions,
+  getPostLikes,
+  likePost,
+  unfavoritePost,
+  unlikePost,
+} from '@/lib/api-client'
+import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
+import ReactionBar from './ReactionBar'
+
+vi.mock('@/lib/api-client', () => ({
+  getPostLikes: vi.fn(),
+  getMyReactions: vi.fn(),
+  likePost: vi.fn(),
+  unlikePost: vi.fn(),
+  favoritePost: vi.fn(),
+  unfavoritePost: vi.fn(),
+}))
+
+const account = vi.hoisted(() => ({ entry: 'signed-in', authUrl: 'https://auth.example.test' }))
+vi.mock('@/lib/account/AccountEntryProvider', () => ({ useAccountEntry: () => account }))
+
+const READS = { likes: getPostLikes, own: getMyReactions }
+const WRITES = { likePost, unlikePost, favoritePost, unfavoritePost }
+
+const ok = (data: object) => ({ data, response: new Response(null, { status: 200 }) }) as never
+const refused = (status: number, body: object = {}) =>
+  ({ error: { status, ...body }, response: new Response(null, { status }) }) as never
+const own = (liked: boolean, favorited = false) => ok({ liked, favorited })
+
+/** An answer given when the test says so. */
+function later() {
+  let give!: (answer: never) => void
+  const answer = new Promise<never>((resolve) => (give = resolve))
+  return { answer: answer as never, give: (value: never) => act(async () => give(value)) }
+}
+
+/** What the login service answers to a renewal. */
+function renewal(status: number) {
+  const fetch = vi.fn(async () => new Response(null, { status }))
+  vi.stubGlobal('fetch', fetch)
+  return fetch
+}
+
+async function open(lang: 'zh' | 'en' = 'zh') {
+  const page = render(
+    <LanguageProvider initialLang={lang}>
+      <ReactionBar slug="a" />
+    </LanguageProvider>,
+  )
+  // The buttons are a chunk of their own.
+  await act(() => vi.dynamicImportSettled())
+  return page
+}
+
+const like = () => screen.getByRole('button', { name: /^点赞/ })
+const favorite = () => screen.getByRole('button', { name: '收藏' })
+const click = (button: HTMLElement) => act(async () => void fireEvent.click(button))
+
+function expectLike(pressed: boolean, count: number): void {
+  expect(like()).toHaveAttribute('aria-pressed', String(pressed))
+  expect(like()).toHaveTextContent(`点赞 ${count}`)
+}
+
+beforeEach(() => {
+  account.entry = 'signed-in'
+  for (const call of Object.values({ ...READS, ...WRITES })) vi.mocked(call).mockReset()
+  vi.mocked(getPostLikes).mockResolvedValue(ok({ likes: 3 }))
+  vi.mocked(getMyReactions).mockResolvedValue(own(false))
+  for (const call of Object.values(WRITES)) vi.mocked(call).mockResolvedValue(own(false))
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('登录读者可以点赞和取消', () => {
+  it('点赞与取消 / 3 变 4，再点一次回到 3', async () => {
+    await open()
+    expectLike(false, 3)
+
+    await click(like())
+    expectLike(true, 4)
+    expect(likePost).toHaveBeenCalledExactlyOnceWith({
+      baseUrl: '',
+      signal: expect.any(AbortSignal),
+      path: { slug: 'a' },
+    })
+
+    await click(like())
+    expectLike(false, 3)
+    expect(unlikePost).toHaveBeenCalledTimes(1)
+  })
+
+  it('点赞与取消 / 已赞过的读者：数字已含自己的赞，取消后减 1', async () => {
+    vi.mocked(getMyReactions).mockResolvedValue(own(true))
+    await open()
+    expectLike(true, 3)
+
+    await click(like())
+    expectLike(false, 2)
+  })
+
+  it('点赞与取消 / 请求返回之前就显示已赞', async () => {
+    const put = later()
+    vi.mocked(likePost).mockReturnValue(put.answer)
+    await open()
+    await click(like())
+    expectLike(true, 4)
+
+    await put.give(own(true))
+    expectLike(true, 4)
+  })
+
+  it.each([
+    ['其实已赞过：不多算一个，也不再发', true, 3, 0],
+    ['还没赞过：加 1', false, 4, 1],
+  ])('点赞与取消 / 本人状态晚到时先点了点赞，%s', async (_, liked, count, sent) => {
+    const read = later()
+    vi.mocked(getMyReactions).mockReturnValue(read.answer)
+    await open()
+    await click(like())
+    expectLike(true, 3)
+    expect(likePost).not.toHaveBeenCalled()
+
+    await read.give(own(liked))
+    expectLike(true, count)
+    expect(likePost).toHaveBeenCalledTimes(sent)
+    expect(getMyReactions).toHaveBeenCalledTimes(1)
+  })
+
+  it('test_连点两次__以最后一次为准', async () => {
+    const put = later()
+    vi.mocked(likePost).mockReturnValue(put.answer)
+    await open()
+    await click(like())
+    await click(like())
+    expectLike(false, 3)
+    // One at a time: the second waits for the first.
+    expect(unlikePost).not.toHaveBeenCalled()
+
+    await put.give(own(true))
+    expect(unlikePost).toHaveBeenCalledTimes(1)
+    expectLike(false, 3)
+  })
+
+  it('test_连点三次__只发一次点赞', async () => {
+    const put = later()
+    vi.mocked(likePost).mockReturnValue(put.answer)
+    await open()
+    for (let i = 0; i < 3; i += 1) await click(like())
+    await put.give(own(true))
+
+    expectLike(true, 4)
+    expect(likePost).toHaveBeenCalledTimes(1)
+    expect(unlikePost).not.toHaveBeenCalled()
+  })
+
+  it('连点两次 / 第一次没有回音，仍把最后的意图发出去', async () => {
+    const put = later()
+    vi.mocked(likePost).mockReturnValue(put.answer)
+    await open()
+    await click(like())
+    await click(like())
+    // It may have been saved all the same.
+    await put.give({ error: new TypeError('x') } as never)
+
+    expect(unlikePost).toHaveBeenCalledTimes(1)
+    expectLike(false, 3)
+    expect(screen.queryByText('没有保存成功')).toBeNull()
+  })
+
+  it('test_保存失败__回到点击前并给重试', async () => {
+    vi.mocked(likePost).mockResolvedValueOnce(refused(500))
+    await open()
+    await click(like())
+
+    expectLike(false, 3)
+    expect(screen.getByRole('status')).toHaveTextContent('没有保存成功')
+
+    await click(screen.getByRole('button', { name: '重试' }))
+    expectLike(true, 4)
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    // The retry button is gone; the keyboard goes on from the button it was about.
+    expect(like()).toHaveFocus()
+  })
+
+  it('保存失败 / 取消点赞失败：仍是已赞', async () => {
+    vi.mocked(getMyReactions).mockResolvedValue(own(true))
+    vi.mocked(unlikePost).mockResolvedValue(refused(500))
+    await open()
+    await click(like())
+
+    expectLike(true, 3)
+    expect(screen.getByText('没有保存成功')).toBeInTheDocument()
+  })
+
+  it('英文界面', async () => {
+    vi.mocked(likePost).mockResolvedValue(refused(500))
+    await open('en')
+    await click(screen.getByRole('button', { name: 'Like 3' }))
+
+    expect(screen.getByRole('status')).toHaveTextContent('That was not saved')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+})
+
+describe('未登录点赞收藏时提示登录', () => {
+  it('打开文章页不请求本人状态，也不续期', async () => {
+    account.entry = 'signed-out'
+    const fetch = renewal(401)
+    await open()
+
+    expectLike(false, 3)
+    expect(getMyReactions).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['点赞', like],
+    ['收藏', favorite],
+  ])('未登录点赞 / 点「%s」：提示与登录链接，数字不变', async (_, button) => {
+    account.entry = 'signed-out'
+    renewal(401)
+    vi.mocked(getMyReactions).mockResolvedValue(refused(401))
+    await open()
+    await click(button())
+
+    expect(screen.getByRole('status')).toHaveTextContent('登录后才能点赞和收藏')
+    expect(screen.getByRole('link', { name: '登录' })).toHaveAttribute(
+      'href',
+      `https://auth.example.test/login?next=${encodeURIComponent(window.location.href)}`,
+    )
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+    expectLike(false, 3)
+    expect(favorite()).toHaveAttribute('aria-pressed', 'false')
+    for (const call of Object.values(WRITES)) expect(call).not.toHaveBeenCalled()
+  })
+
+  it('未登录点赞 / 等身份确认时不先显示已赞', async () => {
+    account.entry = 'signed-out'
+    const read = later()
+    vi.mocked(getMyReactions).mockReturnValue(read.answer)
+    await open()
+    await click(like())
+
+    expectLike(false, 3)
+  })
+
+  it('登录服务不可达 / 点「收藏」：可以重试，没有登录链接', async () => {
+    account.entry = 'signed-out'
+    renewal(503)
+    vi.mocked(getMyReactions).mockResolvedValueOnce(refused(401))
+    await open()
+    await click(favorite())
+
+    expect(screen.getByRole('status')).toHaveTextContent('暂时无法确认身份')
+    expect(screen.queryByRole('link', { name: '登录' })).toBeNull()
+
+    await click(screen.getByRole('button', { name: '重试' }))
+    expect(favorite()).toHaveAttribute('aria-pressed', 'true')
+    expect(favoritePost).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('收藏只有本人可见', () => {
+  it('收藏一篇 / 已收藏状态与「查看我的收藏」，取消后消失', async () => {
+    await open()
+    expect(screen.queryByRole('link', { name: '查看我的收藏' })).toBeNull()
+
+    await click(favorite())
+    expect(favorite()).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('link', { name: '查看我的收藏' })).toHaveAttribute('href', '/me')
+    // No number of favorites, and the likes are left alone.
+    expect(favorite()).toHaveTextContent(/^收藏$/)
+    expectLike(false, 3)
+
+    await click(favorite())
+    expect(unfavoritePost).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('link', { name: '查看我的收藏' })).toBeNull()
+  })
+
+  it('收藏一篇 / 从后退缓存恢复时重新读取：可能换了人', async () => {
+    vi.mocked(getMyReactions).mockResolvedValueOnce(own(true, true))
+    await open()
+    expect(favorite()).toHaveAttribute('aria-pressed', 'true')
+
+    const event = Object.assign(new Event('pageshow'), { persisted: true })
+    await act(async () => void window.dispatchEvent(event))
+    await act(() => vi.dynamicImportSettled())
+
+    expect(favorite()).toHaveAttribute('aria-pressed', 'false')
+    expectLike(false, 3)
+  })
+})
+
+describe('点赞收藏的频率限制', () => {
+  it.each([
+    [30, '30 秒'],
+    [90, '2 分钟'],
+    [7200, '2 小时'],
+  ])('超过每分钟次数 / 剩 %i 秒：显示「操作太频繁」，状态不变', async (seconds, wait) => {
+    vi.mocked(likePost).mockResolvedValue(
+      refused(429, { code: 'reactions_busy', retryAfterSeconds: seconds }),
+    )
+    await open()
+    await click(like())
+
+    expect(screen.getByRole('status')).toHaveTextContent(`操作太频繁，请在 ${wait}后再试`)
+    expectLike(false, 3)
+  })
+
+  it('过后恢复 / 时间到了提示消失，再点成功', async () => {
+    vi.mocked(likePost).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+    await open()
+    vi.useFakeTimers()
+    await click(like())
+    await act(() => vi.advanceTimersByTimeAsync(29_999))
+    expect(screen.getByText(/操作太频繁/)).toBeInTheDocument()
+
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(screen.queryByText(/操作太频繁/)).toBeNull()
+    await click(like())
+    expectLike(true, 4)
+  })
+})
+
+describe('点赞收藏默认关闭', () => {
+  it('默认关闭 / 读取 404：什么都不显示，不请求本人状态', async () => {
+    vi.mocked(getPostLikes).mockResolvedValue(refused(404))
+    const { container } = await open()
+
+    expect(container).toBeEmptyDOMElement()
+    expect(getMyReactions).not.toHaveBeenCalled()
+  })
+
+  it('打开开关 / 显示点赞与收藏按钮', async () => {
+    await open()
+
+    expect(like()).toBeInTheDocument()
+    expect(favorite()).toBeInTheDocument()
+  })
+
+  it.each([
+    ['500', refused(500)],
+    ['网络错误', { error: new TypeError('x') } as never],
+  ])('读取失败 / %s：就地提示，重试后显示按钮', async (_, answer) => {
+    vi.mocked(getPostLikes).mockResolvedValueOnce(answer)
+    await open()
+    expect(screen.getByText('暂时读不出来')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /点赞/ })).toBeNull()
+
+    await click(screen.getByRole('button', { name: '重试' }))
+    await act(() => vi.dynamicImportSettled())
+    expectLike(false, 3)
+    expect(screen.queryByText('暂时读不出来')).toBeNull()
+  })
+})

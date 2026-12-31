@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { countPostView, getPost, getPostStats, relatedPosts } from '@/lib/api-client'
+import { countPostView, getPost, getPostLikes, getPostStats, relatedPosts } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { proxy } from '@/proxy'
 import PostPage, { generateMetadata } from './page'
@@ -12,6 +12,7 @@ vi.mock('@/lib/api-client', () => ({
   relatedPosts: vi.fn(),
   getPostStats: vi.fn(),
   countPostView: vi.fn(),
+  getPostLikes: vi.fn(),
 }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -58,6 +59,10 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ data: { views: 1234 } } as never)
   vi.mocked(countPostView).mockReset()
+  // Switched off, as by default.
+  vi.mocked(getPostLikes)
+    .mockReset()
+    .mockResolvedValue({ response: new Response(null, { status: 404 }) } as never)
 })
 
 afterEach(() => vi.restoreAllMocks())
