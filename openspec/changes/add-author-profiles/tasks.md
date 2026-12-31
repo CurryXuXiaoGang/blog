@@ -9,8 +9,8 @@
 ## 2. 读者页面
 - [x] 2.1 列表项显示笔名链接（Req: 首页最新文章列表；Verify: Vitest）
 - [x] 2.2 文章页显示署名与关于作者（Req: 文章页署名；Verify: Vitest）
-- [ ] 2.3 加作者主页与分页（Req: 作者主页；Verify: Vitest 与 e2e）
-- [ ] 2.4 首页作者卡片按人数切换（Req: 首页作者列表；Verify: Vitest 三个场景）
+- [x] 2.3 加作者主页与分页（Req: 作者主页；Verify: Vitest 与 e2e）
+- [x] 2.4 首页作者卡片按人数切换（Req: 首页作者列表；Verify: Vitest 三个场景）
 
 ## 3. 作者维护资料
 - [x] 3.1 提供资料读写接口与校验（Req: 维护自己的资料；Verify: 后端集成，含隔离登记表）
