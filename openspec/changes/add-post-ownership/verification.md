@@ -129,3 +129,75 @@
 - 没有用真实的线上账号或登录服务跑过；账号与令牌在测试里是构造的。
 - 新上下文的 `/openspec-verify-change`、归档、推送、PR、合并都没有做。
 - design Risks 里 D9 的遗留问题（`me` 失败时按记住的账号写备份）第 6 批开门前要解决。
+
+## OpenSpec Verify
+
+时间 2026-12-31 19:21；被测提交 `d03e5a84ab4f6231d02ab3b8afdfedafb049d648`；**新上下文**（复查会话没有参与规划与实施，没有采信上文自述）。`openspec validate add-post-ownership --strict` 通过。
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | 12/12 任务已勾选；13 条 ADDED / MODIFIED 需求都找到实现 |
+| Correctness | 41 个场景：归属与隔离类按代码核对、抽读测试断言；其余沿用上文对应表，未逐条读测试。本机备份有两处边界问题（W1、W2） |
+| Coherence | D1–D17 与代码一致；D17 晚于 G1（W1） |
+
+### 本次自己跑的命令
+
+| 命令 | 结果 |
+|---|---|
+| `make check`（排队锁，colima） | 退出 0：后端 1632 passed；Web 67 文件、2411 passed；mypy 147 文件无问题；deploy-check 131 通过 / 0 失败；actionlint 未安装，跳过 |
+| `make e2e`（同上） | **退出 2：564 passed，1 failed，10 skipped**。失败用例 `write-backup.spec.ts:93`「标签页被回收后恢复」，原因见 W1 |
+| 原用例重复 5 次 + 临时时序用例 2 组各 5 次 | 第一次 15 个全挂在种子清理（库里出现本分支与 main 都没有的 `post_view_counts` 表，推断是别的会话同时用了 compose 项目 `curryxu-e2e`），不算数；重跑 15 passed |
+| 临时 Vitest 2 个用例 | 2 passed，复现 W2；被拒绝的账号不写备份 |
+| `.sdd/scripts/check.sh` | 34 passed，0 failed |
+| PR #26 在 `d03e5a8` 上的 CI | check、e2e、make-check、security 均 pass |
+
+临时用例已删除，没有提交。
+
+### CRITICAL
+
+无。
+
+### WARNING
+
+| 编号 | 内容 | 处理结论 |
+|---|---|---|
+| W1 | **新文章页可能丢掉没保存的内容。** 浏览器从没记住过账号时，账号请求返回前就断网，这页一份备份都不写，只提示「本机备份不可用」，关掉标签页内容就没了（`apps/web/src/features/post-authoring/backup.ts:116`、`Editor.tsx:262`）。实测：账号请求延迟 2 秒时 5/5 没有备份；先问到账号再断网时 5/5 有备份。e2e `write-backup.spec.ts:93` 因此偶发失败。这是 design D17 ② 的做法，D17（`cf94ce4`）与规格里的例外条款（`c318e9d`）都写在 G1 批准（`66d48f0`）之后，批准记录里没有 | 只报告。要主人确认 D17 接受还是改；用例的时序也要改稳 |
+| W2 | **账号请求失败时，别人写的内容会记到上一个账号名下**（`backup.ts:118`）。实测：记住的是甲，乙在账号请求失败时写的备份，甲回来后列得出。与规格「备份 MUST 只向写下它的账号显示和恢复」不符（同一规格另一条又允许这样写）。当前线上只有站长能保存 | 只报告。design Risks 已记为第 6 批开门前必须解决，改法要主人定 |
+| W3 | **PR 与 `origin/main` 冲突**（PR #23 已合并）：`git merge-tree` 报 `apps/web/src/lib/api-client/index.ts`、`sdk.gen.ts` 冲突。上面的结果都是合并前的代码 | 只报告。合并 main 后用 `make api-client` 重新生成，重跑 `make check`、`make e2e` |
+
+### SUGGESTION
+
+| 编号 | 内容 | 处理结论 |
+|---|---|---|
+| S1 | 同一浏览器换账号后，原账号开着的旧页面保存已有文章会得 404，被当成「在别处删除了」（`saveController.ts:546`、`:787`）；点另存会在新账号名下建稿。只读代码得出，没有实测 | 留到第 6 批前，与 design Risks 的换账号一条一起处理 |
+| S2 | `backupScope` 是账号编号的无盐 SHA-256 前 16 位（`apps/api/app/content/admin_router.py:50`），编号是最多 20 位数字，位数短时可以穷举反推；D9 想达到的「编号不进浏览器存储」打了折扣 | 可改为带服务端密钥的摘要；第 6 批前决定 |
+| S3 | `update_post`、`set_current_slug` 等写函数不带归属参数，靠事先的 `_lock` 保证（`admin_service.py:311`–`:345`）；现有调用路径都先锁过。arch §3 要求读写方法接收并校验 `user_id` | 记录 |
+| S4 | main 新合入的订阅源把每篇文章的作者写死为 `curry`（`apps/api/app/content/feeds/service.py` 的 `author_of`） | 第 2 批处理，补进 design R11 |
+| S5 | 从名单移除的作者：已发布内容继续公开，站长在页面上下架不了；其图片占全站额度，用量数字各作者可见（D8） | 第 3、4 批范围，第 6 批前完成 |
+
+### 安全复查结论
+
+下列路径没有发现能读到、改到或重新公开他人草稿和图片的情况：文章列表、标签建议、读取、新建撞编号、保存、发布、下线、放弃、删除；图片列表、引用文章、上传撞编号、读取（含回收区）、删除、恢复；公开读图（要求引用它的已发布文章与图片同一归属，含完整地址与不带后缀的写法）；代存草稿与收件（固定站长，别人占用的编号只判断「已占」）。名单每次请求都查，移除即时 403；没配置站长时全部 403，公开读取照常；名单查询失败不放行。本批没有「停用」状态，只有从名单删行。写作页本机备份按账号分键，问到账号前不列出；例外是 W2。
+
+**结论**：没有 CRITICAL；3 个 WARNING、5 个 SUGGESTION。归档前要处理 W3，W1、W2 要主人表态。
+
+## Baseline Compliance
+
+同一次复查，提交 `d03e5a8`。
+
+| 条款 | 核对 | 结果 |
+|---|---|---|
+| arch §1 依赖 | 对 `origin/main` 的 diff 里没有依赖清单、锁文件改动 | 符合 |
+| arch §2 绿灯 | `make check` 退出 0 | 符合（e2e 不在绿灯定义内，本次有 1 个失败，见 W1） |
+| arch §3 分层 | `core` 里没有导入 `app.content`、`app.tools`；SQL 只在 repositories | 符合 |
+| arch §3 个人数据 | 三表有 `user_id` 和索引；写作侧查询必传归属 | 偏离 D1（可空）已批准；写函数见 S3 |
+| arch §3 登记制、BR-8 | `authors` 与归属列没有接导出、注销 | 偏离 D13，已批准；第 6 批开门前必须完成 |
+| arch §3 接口与迁移 | 新接口在 `/api/v1/admin/`；迁移 `0011` 只加列、索引、表 | 符合 |
+| arch §4 编码 | lint、mypy strict、tsc 随 `make check` 通过；diff 里没有新增日志 | 符合 |
+| arch §5 测试 | 隔离测试连真实 PostgreSQL；写作路由逐条有跨账号用例 | 符合；e2e 有一个时序不稳的用例（W1） |
+| arch §7 | 作者判定与改写后的条文一致，两步验证在服务端校验 | 符合 |
+| docs/baseline/design.md | 没有新增界面元素；别人的内容与不存在同样处理（§6） | 符合 |
+| prod BR-1、BR-7、BR-9、BR-11 | 见上面安全复查；浏览器里只存账号编号的摘要（S2）；额度不变（D8） | 符合 |
+| prod §2、§5、§9 | 与 D11 一致 | 符合 |
+
+没有核对：线上账号与登录服务、部署后的行为、Human Acceptance（不代填）。本机没有 gitleaks，本次没有做本地密钥扫描。
