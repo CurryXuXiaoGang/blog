@@ -22,3 +22,5 @@ class Media(TimestampMixin, Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The writer's account id; NULL is the site owner.
     user_id: Mapped[str | None] = mapped_column(Text, index=True)
+    # When the stored object was moved to the trash area, for images of an author who left.
+    object_removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
