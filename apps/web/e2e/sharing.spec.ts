@@ -4,7 +4,9 @@
  */
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect } from '@playwright/test'
-import { clearPosts, compose, seedPosts } from './seed'
+import { signIn } from './auth'
+import { screenshot } from './image-samples'
+import { clearMedia, clearPosts, clearWorkingCopies, compose, seedPosts } from './seed'
 
 const UNKNOWN_BOT = { 'User-Agent': 'UnknownBot/1.0' }
 const PUBLISHED_AT = '2026-12-20T04:00:00Z'
@@ -15,6 +17,16 @@ const SHELLS = [
 
 test.afterEach(() => clearPosts())
 
+/** What a crawler that runs no script has read by the time the head ends. */
+function headOf(html: string): string {
+  expect(html).toContain('</head>')
+  return html.slice(0, html.indexOf('</head>'))
+}
+
+/** The content of the share field `property`, as written in the HTML. */
+const shared = (html: string, property: string) =>
+  new RegExp(`<meta property="${property}" content="([^"]*)"`).exec(html)?.[1]
+
 // ─── 元信息直接在页头 ──────────────────────────────────────────────────────────
 
 test('元信息直接在页头 / 名单之外的抓取程序', async ({ request }) => {
@@ -24,8 +36,12 @@ test('元信息直接在页头 / 名单之外的抓取程序', async ({ request 
   const html = await response.text()
 
   expect(response.status()).toBe(200)
-  expect(html).toContain('</head>')
-  expect(html.slice(0, html.indexOf('</head>'))).toContain('<title>第一篇</title>')
+  const head = headOf(html)
+  expect(head).toContain('<title>第一篇</title>')
+  expect(head).toContain('<meta name="description" content="第一篇的摘要"')
+  expect(head).toMatch(/<link rel="canonical" href="[^"]+\/posts\/a\/"/)
+  expect(shared(head, 'og:title')).toBe('第一篇')
+  expect(shared(head, 'og:image')).toMatch(/^http.+\/og-default\.png$/)
 })
 
 test('元信息直接在页头 / 状态码不变', async ({ request }) => {
@@ -45,6 +61,102 @@ test('元信息直接在页头 / 状态码不变', async ({ request }) => {
     }
   } finally {
     compose(['up', '-d', '--wait', 'api'])
+  }
+})
+
+// ─── 订阅发现 ──────────────────────────────────────────────────────────────────
+
+test('订阅发现与页脚链接 / 发现链接', async ({ request, baseURL }) => {
+  seedPosts([{ slug: 'a', title: '第一篇', publishedAt: PUBLISHED_AT }])
+  const paths = ['/', '/posts/a/', '/tags', '/archive', '/search', '/subscribe', '/no-such-page']
+
+  for (const path of paths) {
+    const response = await request.get(path, { headers: UNKNOWN_BOT })
+    expect(response.status(), path).toBe(path === '/no-such-page' ? 404 : 200)
+    const links = headOf(await response.text()).match(/<link [^>]*application\/atom\+xml[^>]*>/g)
+    expect(links, path).toHaveLength(1)
+    expect(links![0], path).toContain('rel="alternate"')
+    expect(links![0], path).toContain('type="application/atom+xml"')
+    expect(links![0], path).toContain(`href="${baseURL}/feed.xml"`)
+  }
+})
+
+// ─── 分享图 ────────────────────────────────────────────────────────────────────
+
+test.describe('分享图的选择 / 图片可匿名读取', () => {
+  test.beforeEach(async ({ context }) => {
+    clearWorkingCopies()
+    clearMedia()
+    await signIn(context, 'author')
+  })
+
+  test.afterEach(() => {
+    clearWorkingCopies()
+    clearMedia()
+  })
+
+  // `request` carries none of the page's cookies.
+  test('文章的图与默认图', async ({ page, request, baseURL }) => {
+    await page.goto('/write/edit', { waitUntil: 'networkidle' })
+    await page.locator('input[type="file"]').setInputFiles(await screenshot(page, 1200, 800))
+    await expect(page.getByRole('list', { name: '插入的图片' })).toContainText('已传好')
+    const body = await page.getByRole('textbox', { name: '正文（Markdown）' }).inputValue()
+    const address = /\/media\/[^)]+/.exec(body)![0]
+    seedPosts([
+      { slug: 'pictured', title: '有图', body: `![示意图](${address})`, publishedAt: PUBLISHED_AT },
+      { slug: 'plain', title: '没图', publishedAt: PUBLISHED_AT },
+    ])
+
+    for (const [slug, image] of [
+      ['pictured', `${baseURL}${address}`],
+      ['plain', `${baseURL}/og-default.png`],
+    ] as const) {
+      const html = await (await request.get(`/posts/${slug}/`)).text()
+      const url = shared(headOf(html), 'og:image')
+      expect(url, slug).toBe(image)
+      const response = await request.get(url!)
+      expect(response.status(), slug).toBe(200)
+      expect(response.headers()['content-type'], slug).toMatch(/^image\/(jpeg|png)$/)
+    }
+  })
+})
+
+// ─── 文章结构化数据 ────────────────────────────────────────────────────────────
+
+test('文章结构化数据 / 字段取值', async ({ request }) => {
+  seedPosts([{ slug: 'a', title: '第一篇', summary: '这是摘要', publishedAt: PUBLISHED_AT }])
+
+  const html = await (await request.get('/posts/a/')).text()
+  const blocks = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)]
+
+  expect(blocks).toHaveLength(1)
+  expect(JSON.parse(blocks[0]![1]!)).toMatchObject({
+    '@type': 'BlogPosting',
+    headline: '第一篇',
+    description: '这是摘要',
+    inLanguage: 'zh-CN',
+    author: { name: 'curry' },
+    image: shared(html, 'og:image'),
+    mainEntityOfPage: /<link rel="canonical" href="([^"]+)"/.exec(html)![1],
+  })
+})
+
+// ─── 站点地图与订阅源的内容，经站点 ────────────────────────────────────────────
+
+test('站点地图与订阅源 经站点 / 含已发布文章，不含草稿', async ({ request, baseURL }) => {
+  seedPosts([
+    { slug: 'public-one', title: '公开的一篇', publishedAt: PUBLISHED_AT },
+    { slug: 'secret-draft', title: '没发布的草稿', status: 'draft' },
+  ])
+
+  for (const { path, type } of SHELLS) {
+    const response = await request.get(path)
+    expect(response.status(), path).toBe(200)
+    expect(response.headers()['content-type'], path).toBe(type)
+    const xml = await response.text()
+    expect(xml, path).toContain(`${baseURL}/posts/public-one/`)
+    expect(xml, path).not.toContain('secret-draft')
+    expect(xml, path).not.toContain('没发布的草稿')
   }
 })
 
