@@ -47,14 +47,14 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - GREEN: `_has_unpublished_changes` 加语言比较；`publish` 把 `copy.language` 单独传给 `insert_post` / `update_post`（**不进 `_as_published`**）；`discard` 抄回；`_empty` 复位
 - Verify: `cd apps/api && uv run pytest tests/integration/test_admin_save.py tests/integration/test_admin_publish.py tests/integration/test_admin_unpublish_discard.py tests/integration/test_admin_posts.py` → passed。提交 `feat(api): save and publish post language`
 
-### Task 3: 读接口给出语言，补标签测试缺口，更新客户端
-- OpenSpec tasks: 1.3、1.4
+### Task 3: 读接口给出语言，更新客户端
+- OpenSpec tasks: 1.3（1.4 已在 add-post-tags 里补，本 change 不做）
 - Proves: site-language / 公开接口给出文章语言 / 四处接口、没发布的改动看不到、只改语言更新后立即生效
 - Files: Modify `apps/api/app/content/{schemas,services,repositories}.py`、`search/{schemas,index,service}.py`、`media/{schemas,service,repositories}.py`；Regenerate `apps/api/openapi.json`、`apps/web/src/lib/api-client/`；Modify 受类型影响的测试样例；Test `tests/integration/test_post_list_api.py`、`test_post_detail_api.py`、`test_search_api.py`、`test_related_api.py`、`test_media_library.py`
 - Interfaces: `PostSummary`、`PostLink`、`SearchHit`、`RelatedPost`、`AdminMediaPost` 增 `language`；`AdminMediaItem.alt_language`；`list_published_versions` 增 `Post.language`；`IndexedPost.language: str`（放在每次读的部分，不进 `_Text`）
-- RED: 先改标签那条测试：用 `repositories.update_post(..., touch_updated_at=False, tags=…, tag_keys=…)`；临时把 `tag_keys` 挪进按 `(id, updated_at)` 的缓存，确认它 FAIL，还原。语言：同样写法的 `test_只改语言更新后立即生效`（搜索与相关文章），缺字段时 FAIL；四处接口与图片库字段
+- RED: 标签那条测试已在 add-post-tags 里补，不改。语言：经 `repositories.update_post(..., touch_updated_at=False)` 只改语言的 `test_只改语言更新后立即生效`（搜索与相关文章），缺字段时 FAIL；四处接口与图片库字段
 - GREEN: 加字段与查询列；`make api-client`
-- Verify: `cd apps/api && uv run pytest tests/integration tests/unit` → passed；提交生成物后 `make api-contract` 通过；`pnpm --dir apps/web exec tsc --noEmit` 无错误。提交 `feat(api): expose post language`、`test(api): hold tag-only updates in related posts`
+- Verify: `cd apps/api && uv run pytest tests/integration tests/unit` → passed；提交生成物后 `make api-contract` 通过；`pnpm --dir apps/web exec tsc --noEmit` 无错误。提交 `feat(api): expose post language`
 
 ### Task 4: 读者端按文章语言标注
 - OpenSpec tasks: 2.1、2.2
@@ -134,7 +134,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 |---|---|
 | 1.1 | 1 |
 | 1.2 | 2 |
-| 1.3、1.4 | 3 |
+| 1.3 | 3 |
+| 1.4 | 不做（已在 add-post-tags 里补） |
 | 2.1、2.2 | 4 |
 | 3.1 | 5 |
 | 3.2 | 6 |

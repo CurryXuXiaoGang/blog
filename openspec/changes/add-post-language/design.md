@@ -58,7 +58,7 @@
 - **D14 标签名不随文章语言，保持现在的 zh-CN** —— 一个标签被中英文章共用 —— 协调者「标签本身不标语言」；页面上保持现状是 Agent 自定。
 - **D15 首页不按界面语言筛选** —— 语言是列、列表接口带字段，以后能加 —— Agent 自定。
 - **D16 涉及 4 个 capability，超过 sdd-standard §2 的 3 个** —— 备选：代存带语言另开 change —— `site-search` 只改一句（主规格写死了 zh-CN，不改就自相矛盾）；代存带语言是任务要求，拆开要多走一轮门禁 —— 协调者 2026-12-31 定 —— 偏离基线：docs/sdd/sdd-standard.md §2。
-- **D17 补标签留下的测试缺口**：`test_related_api.py`「只改标签后下一次就按新标签排」改用 `repositories.update_post(touch_updated_at=False)` 改标签（现在经 ORM 改会刷新 `updated_at`，缓存错了也测不出）；先用改坏的实现看到它失败。语言的同类测试照此写 —— 协调者要求。
+- **D17（本 change 不做）标签「只改标签后下一次就按新标签排」的测试缺口已在 add-post-tags 里补**，随 PR 20 合并；本分支不改那条标签测试。语言的同类测试照旧写：经 `repositories.update_post(touch_updated_at=False)` 只改语言，先看到它失败 —— 协调者要求。
 
 代存涉及的文件：`inbox/package.py`、`inbox/service.py`、`serverReasons.json`（提示句同步）、`docs/agent-drafts.md`。用法页在「清单只有这五项，可另加 `replace`」处改为可另加 `replace` 与 `language`（`"zh"` 或 `"en"`，不写是中文；英文文章请写 `"en"`）。
 
