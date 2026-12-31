@@ -91,3 +91,23 @@ async def list_favorites(
         .limit(limit)
     )
     return (await session.execute(statement)).all()
+
+
+async def list_reactions(
+    session: AsyncSession, user_id: str, kind: type[PostLike | PostFavorite]
+) -> Sequence[Row[str | None, str | None, datetime]]:
+    """All of the reader's, newest first; without slug and title where the post is not published."""
+    statement = (
+        select(PostSlug.slug, Post.title, kind.created_at)
+        .select_from(kind)
+        .outerjoin(Post, (Post.id == kind.post_id) & (Post.status == PostStatus.PUBLISHED))
+        .outerjoin(PostSlug, (PostSlug.post_id == Post.id) & PostSlug.is_current)
+        .where(kind.user_id == user_id)
+        .order_by(kind.created_at.desc(), kind.post_id.desc())
+    )
+    return (await session.execute(statement)).all()
+
+
+async def erase_reactions(session: AsyncSession, user_id: str) -> None:
+    for kind in (PostLike, PostFavorite):
+        await session.execute(delete(kind).where(kind.user_id == user_id))

@@ -345,6 +345,42 @@ export type CurrentVersion = {
 };
 
 /**
+ * ExportedFavorite
+ */
+export type ExportedFavorite = {
+    /**
+     * Favoritedat
+     */
+    favoritedAt: string;
+    /**
+     * Slug
+     */
+    slug: string | null;
+    /**
+     * Title
+     */
+    title: string | null;
+};
+
+/**
+ * ExportedLike
+ */
+export type ExportedLike = {
+    /**
+     * Likedat
+     */
+    likedAt: string;
+    /**
+     * Slug
+     */
+    slug: string | null;
+    /**
+     * Title
+     */
+    title: string | null;
+};
+
+/**
  * Favorite
  */
 export type Favorite = {
@@ -666,6 +702,38 @@ export type ReactionState = {
      * Liked
      */
     liked: boolean;
+};
+
+/**
+ * ReaderExport
+ *
+ * Everything the blog keeps about the reader asking.
+ */
+export type ReaderExport = {
+    /**
+     * Blocked
+     */
+    blocked: boolean;
+    /**
+     * Comments
+     */
+    comments: Array<unknown>;
+    /**
+     * Favorites
+     */
+    favorites: Array<ExportedFavorite>;
+    /**
+     * Likes
+     */
+    likes: Array<ExportedLike>;
+    /**
+     * Nickname
+     */
+    nickname: string | null;
+    /**
+     * Reports
+     */
+    reports: Array<unknown>;
 };
 
 /**
@@ -1630,6 +1698,72 @@ export type ReceiveAccountEventResponses = {
 };
 
 export type ReceiveAccountEventResponse = ReceiveAccountEventResponses[keyof ReceiveAccountEventResponses];
+
+export type EraseMyDataData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/data';
+};
+
+export type EraseMyDataErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type EraseMyDataError = EraseMyDataErrors[keyof EraseMyDataErrors];
+
+export type EraseMyDataResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type EraseMyDataResponse = EraseMyDataResponses[keyof EraseMyDataResponses];
+
+export type ExportMyDataData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/export';
+};
+
+export type ExportMyDataErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ExportMyDataError = ExportMyDataErrors[keyof ExportMyDataErrors];
+
+export type ExportMyDataResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReaderExport;
+};
+
+export type ExportMyDataResponse = ExportMyDataResponses[keyof ExportMyDataResponses];
 
 export type ListMyFavoritesData = {
     body?: never;

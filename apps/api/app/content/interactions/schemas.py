@@ -31,3 +31,30 @@ class FavoritePage(CamelModel):
     page: int
     page_size: int
     total: int
+
+
+class _ExportedReaction(CamelModel):
+    """Slug and title are null while the post is not published: only the record is the reader's."""
+
+    slug: str | None
+    title: str | None
+
+
+class ExportedLike(_ExportedReaction):
+    liked_at: datetime
+
+
+class ExportedFavorite(_ExportedReaction):
+    favorited_at: datetime
+
+
+class ReaderExport(CamelModel):
+    """Everything the blog keeps about the reader asking."""
+
+    nickname: str | None
+    likes: list[ExportedLike]
+    favorites: list[ExportedFavorite]
+    # always empty until readers can comment and report
+    comments: list[object]
+    reports: list[object]
+    blocked: bool

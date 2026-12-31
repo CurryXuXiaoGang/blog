@@ -19,7 +19,7 @@ from app.core.errors import ForbiddenError, PayloadTooLargeError, UnauthorizedEr
 from app.core.quota import lock_quota
 from app.core.readers import repositories
 from app.core.readers.models import Reader
-from app.core.readers.repositories import find_reader, is_deleted
+from app.core.readers.repositories import erase_reader_row, find_reader, is_deleted
 
 __all__ = [
     "MAX_BODY_BYTES",
@@ -28,6 +28,7 @@ __all__ = [
     "begin_write",
     "clean_nickname",
     "ensure_reader",
+    "erase_reader_row",
     "find_reader",
     "is_deleted",
     "lock_account",

@@ -573,6 +573,82 @@
         "title": "CurrentVersion",
         "type": "object"
       },
+      "ExportedFavorite": {
+        "properties": {
+          "favoritedAt": {
+            "format": "date-time",
+            "title": "Favoritedat",
+            "type": "string"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "favoritedAt"
+        ],
+        "title": "ExportedFavorite",
+        "type": "object"
+      },
+      "ExportedLike": {
+        "properties": {
+          "likedAt": {
+            "format": "date-time",
+            "title": "Likedat",
+            "type": "string"
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slug"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "likedAt"
+        ],
+        "title": "ExportedLike",
+        "type": "object"
+      },
       "Favorite": {
         "properties": {
           "favoritedAt": {
@@ -1096,6 +1172,60 @@
           "favorited"
         ],
         "title": "ReactionState",
+        "type": "object"
+      },
+      "ReaderExport": {
+        "description": "Everything the blog keeps about the reader asking.",
+        "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "comments": {
+            "items": {},
+            "title": "Comments",
+            "type": "array"
+          },
+          "favorites": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedFavorite"
+            },
+            "title": "Favorites",
+            "type": "array"
+          },
+          "likes": {
+            "items": {
+              "$ref": "#/components/schemas/ExportedLike"
+            },
+            "title": "Likes",
+            "type": "array"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "reports": {
+            "items": {},
+            "title": "Reports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nickname",
+          "likes",
+          "favorites",
+          "comments",
+          "reports",
+          "blocked"
+        ],
+        "title": "ReaderExport",
         "type": "object"
       },
       "RelatedPost": {
@@ -2847,6 +2977,95 @@
           }
         },
         "summary": "Receive Account Event"
+      }
+    },
+    "/api/v1/me/data": {
+      "delete": {
+        "operationId": "erase_my_data",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Erase My Data"
+      }
+    },
+    "/api/v1/me/export": {
+      "get": {
+        "operationId": "export_my_data",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReaderExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Export My Data"
       }
     },
     "/api/v1/me/favorites": {

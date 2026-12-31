@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,6 +31,21 @@ async def update_nickname(
         .values(nickname=nickname, nickname_rev=nickname_rev)
         .execution_options(synchronize_session=False)
     )
+
+
+async def erase_reader_row(session: AsyncSession, user_id: str, *, keep_block: bool) -> None:
+    """With `keep_block`, an account barred from commenting keeps its row, with nothing in it but
+    that. Under the account's lock, as every write."""
+    erased = delete(Reader).where(Reader.user_id == user_id)
+    if keep_block:
+        erased = erased.where(Reader.blocked_at.is_(None))
+        await session.execute(
+            update(Reader)
+            .where(Reader.user_id == user_id, Reader.blocked_at.is_not(None))
+            .values(nickname=None, nickname_rev=0, trusted_at=None)
+            .execution_options(synchronize_session=False)
+        )
+    await session.execute(erased.execution_options(synchronize_session=False))
 
 
 async def is_deleted(session: AsyncSession, user_id: str) -> bool:
