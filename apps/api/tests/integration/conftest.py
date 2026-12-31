@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from testcontainers.community.postgres import PostgresContainer
 
 from app.core.config import Settings
 from app.core.db.session import create_session_factory, dispose_session_factory
@@ -15,7 +16,7 @@ from tests.integration.postgres import start_postgres
 
 
 @pytest.fixture(scope="session")
-def postgres_url() -> Generator[str]:
+def _postgres() -> Generator[tuple[PostgresContainer, str]]:
     """Session-scoped real PostgreSQL container with alembic upgrade head applied."""
     from alembic.config import Config
 
@@ -25,8 +26,19 @@ def postgres_url() -> Generator[str]:
     cfg = Config("alembic.ini")
     cfg.set_main_option("sqlalchemy.url", url)
     command.upgrade(cfg, "head")
-    yield url
+    yield container, url
     container.stop()
+
+
+@pytest.fixture(scope="session")
+def postgres_url(_postgres: tuple[PostgresContainer, str]) -> str:
+    return _postgres[1]
+
+
+@pytest.fixture(scope="session")
+def postgres_log(_postgres: tuple[PostgresContainer, str]) -> Callable[[], str]:
+    """What the database server itself has logged so far."""
+    return lambda: b"".join(_postgres[0].get_logs()).decode()
 
 
 @pytest.fixture(scope="session")

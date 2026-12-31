@@ -79,11 +79,18 @@ Parameters:
       - 'true'
       - 'false'
     Description: SSM 参数 /curryxu-blog/author-account-id 是否已写入（infra.sh 检查后传入）
+  AgentUploaderUser:
+    Type: String
+    Default: ''
+    AllowedPattern: '[A-Za-z0-9+=,.@_-]{0,64}'
+    Description: >-
+      可以向收件处投递草稿的 IAM 用户名（本账号、不带路径）；留空则不授权
 
 Conditions:
   # 成本分配标签未激活时不建预算，infra.sh 检查后以 CreateBudget=false 部署
   BudgetEnabled: !Equals [!Ref CreateBudget, 'true']
   HasAuthorParameter: !Equals [!Ref AuthorParameterExists, 'true']
+  HasAgentUploader: !Not [!Equals [!Ref AgentUploaderUser, '']]
 
 Resources:
   # ---------------- 镜像仓库 ----------------
@@ -233,7 +240,7 @@ Resources:
                   Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/curryxu-blog/author-account-id'
           - !Ref 'AWS::NoValue'
 
-  # ---------------- 图片桶：私有，只有任务角色能读写对象 ----------------
+  # ---------------- 图片桶：私有，任务角色读写对象；指定的投递用户只能放收件、读结果 ----------------
   # 删掉本栈时桶与图片保留；重建前要先用「导入资源」接回同名桶（deploy/README.md「图片桶」）
   MediaBucket:
     Type: AWS::S3::Bucket
@@ -259,6 +266,15 @@ Resources:
             Status: Enabled
             Prefix: trash/
             ExpirationInDays: 30
+          # 投递的包处理完就删；这两条兜住暂时失败留下的包和结果对象
+          - Id: expire-inbox
+            Status: Enabled
+            Prefix: inbox/
+            ExpirationInDays: 7
+          - Id: expire-inbox-results
+            Status: Enabled
+            Prefix: inbox-results/
+            ExpirationInDays: 7
 
   MediaBucketPolicy:
     Type: AWS::S3::BucketPolicy
@@ -276,8 +292,24 @@ Resources:
             Condition:
               Bool:
                 'aws:SecureTransport': 'false'
+          - !If
+            - HasAgentUploader
+            - Effect: Allow
+              Principal:
+                AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/${AgentUploaderUser}'
+              Action: s3:PutObject
+              Resource: !Sub '${MediaBucket.Arn}/inbox/*'
+            - !Ref 'AWS::NoValue'
+          - !If
+            - HasAgentUploader
+            - Effect: Allow
+              Principal:
+                AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/${AgentUploaderUser}'
+              Action: s3:GetObject
+              Resource: !Sub '${MediaBucket.Arn}/inbox-results/*'
+            - !Ref 'AWS::NoValue'
 
-  # ---------------- 任务角色：程序只能读、写、删图片桶里的对象（没有 ListBucket）----------------
+  # ---------------- 任务角色：读、写、删图片桶里的对象；列举只限收件前缀 ----------------
   TaskRole:
     Type: AWS::IAM::Role
     Properties:
@@ -299,6 +331,12 @@ Resources:
                   - s3:PutObject
                   - s3:DeleteObject
                 Resource: !Sub '${MediaBucket.Arn}/*'
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt MediaBucket.Arn
+                Condition:
+                  StringEquals:
+                    's3:prefix': inbox/
 
   # ---------------- 日志组：站点容器日志，保留 14 天 ----------------
   WebLogGroup:

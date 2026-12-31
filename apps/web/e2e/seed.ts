@@ -12,7 +12,14 @@ export type SeedPost = {
   status?: 'draft' | 'published' | 'unpublished'
   /** ISO 8601; required unless the post is a draft. */
   publishedAt?: string
+  /** ISO 8601; the database's now() when not given. */
+  updatedAt?: string
+  /** The tags readers see, as the author spells them. */
+  tags?: string[]
 }
+
+/** The api's match key, close enough for the names these specs seed. */
+const tagKey = (name: string) => name.normalize('NFKC').toLowerCase().replace(/\s/g, '')
 
 function requireEnv(name: string): string {
   const value = process.env[name]
@@ -70,12 +77,19 @@ export function seedPosts(posts: SeedPost[]): void {
       [`body${i}`]: post.body ?? '正文',
       [`status${i}`]: post.status ?? 'published',
       [`published${i}`]: post.publishedAt ?? '',
+      [`updated${i}`]: post.updatedAt ?? '',
+      [`tags${i}`]: JSON.stringify(post.tags ?? []),
+      [`keys${i}`]: JSON.stringify((post.tags ?? []).map(tagKey)),
     })
     return `
-      INSERT INTO posts (id, title, summary, body_markdown, status, published_at)
+      INSERT INTO posts (id, title, summary, body_markdown, status, published_at, tags, tag_keys)
       VALUES (:'id${i}', :'title${i}', :'summary${i}', :'body${i}', :'status${i}',
-              nullif(:'published${i}', '')::timestamptz);
-      INSERT INTO post_slugs (slug, post_id, is_current) VALUES (:'slug${i}', :'id${i}', true);`
+              nullif(:'published${i}', '')::timestamptz,
+              ARRAY(SELECT jsonb_array_elements_text(:'tags${i}'::jsonb)),
+              ARRAY(SELECT jsonb_array_elements_text(:'keys${i}'::jsonb)));
+      INSERT INTO post_slugs (slug, post_id, is_current) VALUES (:'slug${i}', :'id${i}', true);
+      UPDATE posts SET updated_at = coalesce(nullif(:'updated${i}', '')::timestamptz, updated_at)
+      WHERE id = :'id${i}';`
   })
   psql(statements.join('\n'), vars)
 }
@@ -87,6 +101,15 @@ export function renameSlug(from: string, to: string): void {
      INSERT INTO post_slugs (slug, post_id, is_current)
      SELECT :'to', post_id, true FROM post_slugs WHERE slug = :'from';`,
     { from, to },
+  )
+}
+
+/** Takes a post off the site. */
+export function unpublish(slug: string): void {
+  psql(
+    `UPDATE posts SET status = 'unpublished'
+     WHERE id = (SELECT post_id FROM post_slugs WHERE slug = :'slug');`,
+    { slug },
   )
 }
 

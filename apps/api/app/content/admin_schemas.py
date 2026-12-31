@@ -18,6 +18,8 @@ class PostInput(CamelModel):
     title: str = ""
     summary: str = ""
     body_markdown: str = ""
+    # left out by a page or a caller that knows no tags: a save then keeps the stored ones
+    tags: list[str] | None = None
 
 
 class CreateInput(PostInput):
@@ -25,7 +27,7 @@ class CreateInput(PostInput):
 
 
 class SaveInput(PostInput):
-    """A save replaces the whole working copy, so nothing may be left out."""
+    """A save replaces the whole working copy, so nothing but the tags may be left out."""
 
     version: int
     slug: str
@@ -49,6 +51,7 @@ class AdminPostSummary(CamelModel):
     slug: str
     title: str
     summary: str
+    tags: list[str]
     has_unpublished_changes: bool
     published_at: datetime | None
     public_updated_at: datetime | None
@@ -68,3 +71,7 @@ class AdminPostPage(CamelModel):
     page: int
     page_size: int
     total: int
+
+
+class AdminTags(CamelModel):
+    items: list[str]

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import PostStatus
+from tests.integration.admin_client import admin_client
 from tests.integration.posts_factory import make_post
 
 _URL = "/api/v1/posts"
@@ -31,6 +33,7 @@ async def test_公开文章详情接口__读取与缓存(client: AsyncClient, db
         "bodyMarkdown": body,
         "previous": None,
         "next": None,
+        "tags": [],
     }
     assert first.headers["cache-control"] == "no-cache"
     etag = first.headers["etag"]
@@ -169,3 +172,30 @@ async def test_草稿与下线文章永不对外__对外接口不能写入(
 
     assert (put.status_code, delete.status_code) == (405, 405)
     assert (await client.get(f"{_URL}/a")).content == before
+
+
+async def test_公开文章详情接口__标签按作者的顺序(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "a", published_at=_T, tags=["示例", "机器 学习", "API"])
+
+    response = await client.get(f"{_URL}/a")
+
+    assert response.json()["tags"] == ["示例", "机器 学习", "API"]
+
+
+async def test_公开文章详情接口__保存了新标签但没更新时仍是线上标签(postgres_url: str) -> None:
+    post_id = str(uuid.uuid4())
+    content = {"slug": "a", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
+    async with admin_client(postgres_url) as client:
+        await client.post("/api/v1/admin/posts", json={"id": post_id, **content, "tags": ["旧"]})
+        published = await client.post(f"/api/v1/admin/posts/{post_id}/publish", json={"version": 1})
+        saved = await client.put(
+            f"/api/v1/admin/posts/{post_id}",
+            json={"version": published.json()["version"], **content, "tags": ["新"]},
+        )
+        public = await client.get(f"{_URL}/a")
+
+    assert (saved.status_code, saved.json()["tags"]) == (200, ["新"]), saved.text
+    assert public.json()["tags"] == ["旧"]
+    assert "新" not in public.text

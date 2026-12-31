@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.admin_schemas import (
     AdminPost,
     AdminPostPage,
+    AdminTags,
     CreateInput,
     SaveInput,
     VersionInput,
@@ -44,6 +45,11 @@ async def list_admin_posts(
     page_size: Annotated[int, Query(ge=1, le=50)] = 10,
 ) -> AdminPostPage:
     return await service.list_posts(page=page, page_size=page_size)
+
+
+@admin_router.get("/tags")
+async def list_admin_tags(service: Service) -> AdminTags:
+    return await service.used_tags()
 
 
 @admin_router.post(

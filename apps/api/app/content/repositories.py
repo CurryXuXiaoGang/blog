@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 
-from sqlalchemy import Row, Select, func, select, tuple_, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import ColumnElement, Row, Select, Text, func, select, true, tuple_, update
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -21,16 +22,74 @@ def _published() -> Select[Post, str]:
     )
 
 
-async def count_published(session: AsyncSession) -> int:
-    statement = select(func.count()).select_from(_published().subquery())
+def _month() -> ColumnElement[str]:
+    """The month of first publication as readers date it, YYYY-MM."""
+    return func.to_char(func.timezone("Asia/Shanghai", Post.published_at), "YYYY-MM")
+
+
+def _browsed(tag_key: str | None, month: str | None) -> Select[Post, str]:
+    statement = _published()
+    if tag_key is not None:
+        statement = statement.where(Post.tag_keys.contains([tag_key]))
+    if month is not None:
+        statement = statement.where(_month() == month)
+    return statement
+
+
+async def count_published(
+    session: AsyncSession, *, tag_key: str | None = None, month: str | None = None
+) -> int:
+    statement = select(func.count()).select_from(_browsed(tag_key, month).subquery())
     return (await session.execute(statement)).scalar_one()
 
 
 async def list_published(
-    session: AsyncSession, *, offset: int, limit: int
+    session: AsyncSession,
+    *,
+    offset: int,
+    limit: int,
+    tag_key: str | None = None,
+    month: str | None = None,
 ) -> Sequence[Row[Post, str]]:
     statement = (
-        _published().order_by(Post.published_at.desc(), Post.id.desc()).offset(offset).limit(limit)
+        _browsed(tag_key, month)
+        .order_by(Post.published_at.desc(), Post.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return (await session.execute(statement)).all()
+
+
+async def count_published_tags(
+    session: AsyncSession, *, tag_key: str | None = None
+) -> Sequence[Row[str, int]]:
+    """Each tag of the published posts, or only `tag_key`, as the newest of them spells it,
+    with how many carry it: most first, then by key."""
+    tag = func.unnest(Post.tag_keys, Post.tags).table_valued("key", "name").render_derived()
+    spellings = func.array_agg(
+        aggregate_order_by(tag.c.name, Post.published_at.desc(), Post.id.desc()), type_=ARRAY(Text)
+    )
+    statement = (
+        _published()
+        .join(tag, true())
+        .with_only_columns(spellings[1], func.count())
+        .group_by(tag.c.key)
+        # by code point, whatever the database's locale
+        .order_by(func.count().desc(), tag.c.key.collate("C"))
+    )
+    if tag_key is not None:
+        statement = statement.where(tag.c.key == tag_key)
+    return (await session.execute(statement)).all()
+
+
+async def count_published_months(session: AsyncSession) -> Sequence[Row[str, int]]:
+    """The months that have published posts, newest first."""
+    # named in a subquery first, so that grouping repeats no bound parameter
+    months = _published().with_only_columns(_month().label("month")).subquery()
+    statement = (
+        select(months.c.month, func.count())
+        .group_by(months.c.month)
+        .order_by(months.c.month.desc())
     )
     return (await session.execute(statement)).all()
 
@@ -56,6 +115,31 @@ async def find_neighbour(
     else:
         statement = statement.where(key < here).order_by(Post.published_at.desc(), Post.id.desc())
     return (await session.execute(statement.limit(1))).one_or_none()
+
+
+async def list_published_versions(
+    session: AsyncSession,
+) -> Sequence[Row[uuid.UUID, datetime, datetime | None, str, list[str]]]:
+    """What search needs to tell which published posts are new to it, newest first, and the
+    tags they are matched by: an update of the tags alone leaves `updated_at` as it was."""
+    statement = (
+        _published()
+        .with_only_columns(
+            Post.id, Post.updated_at, Post.published_at, PostSlug.slug, Post.tag_keys
+        )
+        .order_by(Post.published_at.desc(), Post.id.desc())
+    )
+    return (await session.execute(statement)).all()
+
+
+async def list_contents(
+    session: AsyncSession, ids: Sequence[uuid.UUID]
+) -> Sequence[Row[uuid.UUID, str, str, str]]:
+    """The content of those of `ids` that are published now, in no particular order."""
+    statement = select(Post.id, Post.title, Post.summary, Post.body_markdown).where(
+        Post.id.in_(ids), Post.status == PostStatus.PUBLISHED
+    )
+    return (await session.execute(statement)).all()
 
 
 # The authoring side: working copies, each with its post and current slug once published.
@@ -92,6 +176,33 @@ async def list_working_copies(
     return (await session.execute(statement)).all()
 
 
+async def list_draft_addresses(session: AsyncSession) -> Sequence[Row[uuid.UUID, str]]:
+    """Id and address, as typed, of every working copy that is not deleted."""
+    statement = select(PostWorkingCopy.id, PostWorkingCopy.slug).where(
+        PostWorkingCopy.deleted_at.is_(None)
+    )
+    return (await session.execute(statement)).all()
+
+
+async def list_used_tags(
+    session: AsyncSession,
+) -> Sequence[Row[list[str], list[str] | None, str | None, datetime | None]]:
+    """The tags of every post that is not deleted, last saved first: the working copy's as
+    `tags`, and what was published as `public_tags`, `status` and `published_at`."""
+    statement = (
+        select(
+            PostWorkingCopy.tags,
+            Post.tags.label("public_tags"),
+            Post.status,
+            Post.published_at,
+        )
+        .outerjoin(Post, Post.id == PostWorkingCopy.id)
+        .where(PostWorkingCopy.deleted_at.is_(None))
+        .order_by(PostWorkingCopy.updated_at.desc(), PostWorkingCopy.id)
+    )
+    return (await session.execute(statement)).all()
+
+
 async def find_working_copy(
     session: AsyncSession, post_id: uuid.UUID
 ) -> Row[PostWorkingCopy, Post | None, str | None] | None:
@@ -107,6 +218,8 @@ async def lock_working_copy(
     statement = select(PostWorkingCopy).where(PostWorkingCopy.id == post_id).with_for_update()
     if not include_deleted:
         statement = statement.where(PostWorkingCopy.deleted_at.is_(None))
+    # what was committed while waiting for the lock, not what this session read before
+    statement = statement.execution_options(populate_existing=True)
     return (await session.execute(statement)).scalar_one_or_none()
 
 
@@ -116,12 +229,13 @@ async def post_exists(session: AsyncSession, post_id: uuid.UUID) -> bool:
 
 
 async def insert_working_copy(
-    session: AsyncSession, post_id: uuid.UUID, content: dict[str, str]
+    session: AsyncSession, post_id: uuid.UUID, content: Mapping[str, object]
 ) -> bool:
     """False when the id already has a working copy, which is left as it is."""
     statement = (
         insert(PostWorkingCopy)
-        .values(id=post_id, **content)
+        # None says nothing about a column, which then takes its default
+        .values(id=post_id, **{name: v for name, v in content.items() if v is not None})
         .on_conflict_do_nothing(index_elements=[PostWorkingCopy.id])
         .returning(PostWorkingCopy.id)
     )
@@ -134,7 +248,7 @@ async def find_slug_owner(session: AsyncSession, slug: str) -> uuid.UUID | None:
     return (await session.execute(statement)).scalar_one_or_none()
 
 
-async def insert_post(session: AsyncSession, post_id: uuid.UUID, **content: str) -> None:
+async def insert_post(session: AsyncSession, post_id: uuid.UUID, **content: object) -> None:
     """The first publication of a working copy: published, and both times are now."""
     session.add(
         Post(

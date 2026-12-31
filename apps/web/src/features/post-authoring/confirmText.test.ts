@@ -20,6 +20,7 @@ const FIELDS: PostFields = {
   summary: '一句话',
   slug: ' my-post ',
   bodyMarkdown: '正文',
+  tags: [],
 }
 
 function post(over: Partial<AdminPost> = {}): AdminPost {

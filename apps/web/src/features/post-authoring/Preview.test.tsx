@@ -7,7 +7,7 @@ import { renderIn } from './testLang'
 vi.mock('@/lib/login', () => ({ renewSession: vi.fn() }))
 
 const NOTE = '这是预览，只有你看得到。发布后，「复制」「目录」等按读者的语言显示。'
-const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文' }
+const FIELDS = { title: '示例', summary: '一句话', slug: 'my-post', bodyMarkdown: '正文', tags: [] }
 const SAVED = {
   fields: FIELDS,
   publishedAt: null,
@@ -59,6 +59,19 @@ describe('预览', () => {
     expect(screen.getByRole('status')).toHaveTextContent('尚未保存')
     expect(container).not.toHaveTextContent('分钟读完')
     expect(postBody(container)).toHaveTextContent('正文')
+  })
+
+  it('文章页的标签 / 预览：编辑中的标签按序显示，是文字不是链接', async () => {
+    const { container } = await show({ fields: { ...FIELDS, tags: ['示例', '机器学习'] } })
+
+    const list = within(container.querySelector('header')!).getByRole('list')
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['示例', '机器学习'])
+    expect(within(list).queryByRole('link')).toBeNull()
+    expect(list.closest('[lang]')).toHaveAttribute('lang', 'zh-CN')
   })
 
   it('预览 / 内容变了就跟着变', async () => {

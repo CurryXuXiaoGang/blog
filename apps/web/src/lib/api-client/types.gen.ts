@@ -170,6 +170,10 @@ export type AdminPost = {
      */
     summary: string;
     /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
      * Title
      */
     title: string;
@@ -247,6 +251,10 @@ export type AdminPostSummary = {
      */
     summary: string;
     /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
      * Title
      */
     title: string;
@@ -254,6 +262,16 @@ export type AdminPostSummary = {
      * Version
      */
     version: number;
+};
+
+/**
+ * AdminTags
+ */
+export type AdminTags = {
+    /**
+     * Items
+     */
+    items: Array<string>;
 };
 
 /**
@@ -276,6 +294,10 @@ export type CreateInput = {
      * Summary
      */
     summary?: string;
+    /**
+     * Tags
+     */
+    tags?: Array<string> | null;
     /**
      * Title
      */
@@ -343,6 +365,30 @@ export type MediaUsage = {
 };
 
 /**
+ * MonthCount
+ */
+export type MonthCount = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Month
+     */
+    month: string;
+};
+
+/**
+ * MonthList
+ */
+export type MonthList = {
+    /**
+     * Items
+     */
+    items: Array<MonthCount>;
+};
+
+/**
  * PostDetail
  */
 export type PostDetail = {
@@ -372,6 +418,10 @@ export type PostDetail = {
      * Summary
      */
     summary: string;
+    /**
+     * Tags
+     */
+    tags: Array<string>;
     /**
      * Title
      */
@@ -521,9 +571,37 @@ export type ProblemDetails = {
 };
 
 /**
+ * RelatedPost
+ */
+export type RelatedPost = {
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * RelatedPosts
+ */
+export type RelatedPosts = {
+    /**
+     * Items
+     */
+    items: Array<RelatedPost>;
+};
+
+/**
  * SaveInput
  *
- * A save replaces the whole working copy, so nothing may be left out.
+ * A save replaces the whole working copy, so nothing but the tags may be left out.
  */
 export type SaveInput = {
     /**
@@ -539,6 +617,10 @@ export type SaveInput = {
      */
     summary: string;
     /**
+     * Tags
+     */
+    tags?: Array<string> | null;
+    /**
      * Title
      */
     title: string;
@@ -546,6 +628,90 @@ export type SaveInput = {
      * Version
      */
     version: number;
+};
+
+/**
+ * SearchHit
+ */
+export type SearchHit = {
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Snippet
+     */
+    snippet: Array<Segment>;
+    /**
+     * Title
+     */
+    title: Array<Segment>;
+};
+
+/**
+ * SearchPage
+ */
+export type SearchPage = {
+    /**
+     * Items
+     */
+    items: Array<SearchHit>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * Segment
+ *
+ * A piece of text; `hit` marks what matched the search.
+ */
+export type Segment = {
+    /**
+     * Hit
+     */
+    hit: boolean;
+    /**
+     * Text
+     */
+    text: string;
+};
+
+/**
+ * TagCount
+ */
+export type TagCount = {
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * TagList
+ */
+export type TagList = {
+    /**
+     * Items
+     */
+    items: Array<TagCount>;
 };
 
 /**
@@ -1250,6 +1416,47 @@ export type UnpublishAdminPostResponses = {
 
 export type UnpublishAdminPostResponse = UnpublishAdminPostResponses[keyof UnpublishAdminPostResponses];
 
+export type ListAdminTagsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/tags';
+};
+
+export type ListAdminTagsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListAdminTagsError = ListAdminTagsErrors[keyof ListAdminTagsErrors];
+
+export type ListAdminTagsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminTags;
+};
+
+export type ListAdminTagsResponse = ListAdminTagsResponses[keyof ListAdminTagsResponses];
+
 export type ReadMediaData = {
     body?: never;
     path: {
@@ -1288,6 +1495,22 @@ export type ReadMediaResponses = {
 
 export type ReadMediaResponse = ReadMediaResponses[keyof ReadMediaResponses];
 
+export type ListMonthsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/months';
+};
+
+export type ListMonthsResponses = {
+    /**
+     * Successful Response
+     */
+    200: MonthList;
+};
+
+export type ListMonthsResponse = ListMonthsResponses[keyof ListMonthsResponses];
+
 export type ListPostsData = {
     body?: never;
     path?: never;
@@ -1300,6 +1523,14 @@ export type ListPostsData = {
          * Page Size
          */
         page_size?: number;
+        /**
+         * Tag
+         */
+        tag?: string | null;
+        /**
+         * Month
+         */
+        month?: string | null;
     };
     url: '/api/v1/posts';
 };
@@ -1351,6 +1582,99 @@ export type GetPostResponses = {
 };
 
 export type GetPostResponse = GetPostResponses[keyof GetPostResponses];
+
+export type RelatedPostsData = {
+    body?: never;
+    path: {
+        /**
+         * Slug
+         */
+        slug: string;
+    };
+    query?: never;
+    url: '/api/v1/posts/{slug}/related';
+};
+
+export type RelatedPostsErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type RelatedPostsError = RelatedPostsErrors[keyof RelatedPostsErrors];
+
+export type RelatedPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: RelatedPosts;
+};
+
+export type RelatedPostsResponse = RelatedPostsResponses[keyof RelatedPostsResponses];
+
+export type SearchPostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Q
+         */
+        q?: string;
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/search';
+};
+
+export type SearchPostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+};
+
+export type SearchPostsError = SearchPostsErrors[keyof SearchPostsErrors];
+
+export type SearchPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SearchPage;
+};
+
+export type SearchPostsResponse = SearchPostsResponses[keyof SearchPostsResponses];
+
+export type ListTagsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Name
+         */
+        name?: string | null;
+    };
+    url: '/api/v1/tags';
+};
+
+export type ListTagsResponses = {
+    /**
+     * Successful Response
+     */
+    200: TagList;
+};
+
+export type ListTagsResponse = ListTagsResponses[keyof ListTagsResponses];
 
 export type HealthzData = {
     body?: never;

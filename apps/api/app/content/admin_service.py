@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections import Counter
 from datetime import UTC
 
 from sqlalchemy import Row, func
@@ -15,6 +16,7 @@ from app.content.admin_schemas import (
     AdminPost,
     AdminPostPage,
     AdminPostSummary,
+    AdminTags,
     CreateInput,
     PostInput,
     SaveInput,
@@ -22,6 +24,7 @@ from app.content.admin_schemas import (
 from app.content.media import repositories as media_repositories
 from app.content.media.service import local_media_addresses, media_url
 from app.content.models import Post, PostStatus, PostWorkingCopy
+from app.content.tags import clean_name, clean_tags
 from app.core.errors import ConflictError, GoneError, NotFoundError, ValidationFailed
 from app.core.schemas import CurrentVersion, FieldError
 
@@ -37,6 +40,23 @@ _LIMITS = (
     ("summary", "summary", 300, _NOT_IN_A_LINE),
     ("body_markdown", "bodyMarkdown", 100_000, _NOT_IN_A_BODY),
 )
+_MOST_TAGS = 5
+_LONGEST_TAG = 30
+# as sent, before runs of space are joined
+_LONGEST_TYPED_TAG = 150
+
+
+def _tags_error(tags: list[str]) -> FieldError | None:
+    if len(tags) > _MOST_TAGS:
+        message = f"最多 {_MOST_TAGS} 个标签"
+        return FieldError(field="tags", code="too_many", message=message)
+    for tag in tags:
+        if _NOT_IN_A_LINE.search(tag):
+            return FieldError(field="tags", code="invalid_format", message="含有不允许的字符")
+        if len(tag) > _LONGEST_TYPED_TAG or len(clean_name(tag)) > _LONGEST_TAG:
+            message = f"最多 {_LONGEST_TAG} 个字符"
+            return FieldError(field="tags", code="too_long", message=message)
+    return None
 
 
 def check_fields(data: PostInput) -> None:
@@ -51,6 +71,8 @@ def check_fields(data: PostInput) -> None:
         else:
             continue
         errors.append(error.model_dump())
+    if data.tags is not None and (refused := _tags_error(data.tags)):
+        errors.append(refused.model_dump())
     if errors:
         raise ValidationFailed(errors)
 
@@ -93,7 +115,8 @@ def _as_published(copy: PostWorkingCopy) -> dict[str, str]:
     }
 
 
-def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
+def _content_changed(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
+    """Whether publishing would change the address or the text: what moves the update time."""
     public = {
         "slug": public_slug,
         "title": post.title,
@@ -103,7 +126,11 @@ def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str
     return _as_published(copy) != public
 
 
-def _check_publishable(content: dict[str, str]) -> None:
+def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
+    return _content_changed(copy, post, public_slug) or clean_tags(copy.tags)[0] != post.tags
+
+
+def check_publishable(content: dict[str, str]) -> None:
     """What readers may be shown: nothing blank, and an address that can be linked."""
     errors: list[dict[str, str]] = []
     for attribute, field, _, _ in _LIMITS:
@@ -119,6 +146,18 @@ def _check_publishable(content: dict[str, str]) -> None:
         errors.append(error.model_dump())
     if errors:
         raise ValidationFailed(errors)
+
+
+def is_untouched_channel_draft(copy: PostWorkingCopy, post: Post | None) -> bool:
+    """Stored from a package and never changed nor published since.
+
+    A package's draft has an id made from its content (version 5); the writing page makes random
+    ones. Saving a change, publishing and unpublishing each raise the version.
+    """
+    return copy.id.version == 5 and copy.version == 1 and post is None
+
+
+DRAFT_CHANGED = "这个地址的草稿改过或是手写的，没有覆盖"
 
 
 def _slug_taken() -> ValidationFailed:
@@ -142,6 +181,7 @@ class AdminService:
             slug=copy.slug,
             title=copy.title,
             summary=copy.summary,
+            tags=copy.tags,
             has_unpublished_changes=post is not None
             and _has_unpublished_changes(copy, post, public_slug),
             published_at=post.published_at.astimezone(UTC) if post and post.published_at else None,
@@ -179,6 +219,24 @@ class AdminService:
             total=total,
         )
 
+    async def used_tags(self) -> AdminTags:
+        """Every tag of a post that is not deleted, the one on the most posts first."""
+        rows = await repositories.list_used_tags(self.session)
+        names: dict[str, str] = {}
+        # a tag is written as readers see it on the newest publication that has it ...
+        public = [row for row in rows if row.status == PostStatus.PUBLISHED]
+        for row in sorted(public, key=lambda row: row.published_at, reverse=True):
+            for name, key in zip(*clean_tags(row.public_tags), strict=True):
+                names.setdefault(key, name)
+        # ... and one no reader sees, as it was saved last
+        posts: Counter[str] = Counter()
+        for row in rows:
+            for name, key in zip(*clean_tags([*row.tags, *(row.public_tags or [])]), strict=True):
+                names.setdefault(key, name)
+                posts[key] += 1
+        ordered = sorted(posts, key=lambda key: (-posts[key], key))
+        return AdminTags(items=[names[key] for key in ordered])
+
     async def get(self, post_id: uuid.UUID) -> AdminPost:
         row = await repositories.find_working_copy(self.session, post_id)
         if row is None or row[0].deleted_at:
@@ -211,7 +269,8 @@ class AdminService:
         row = await repositories.find_working_copy(self.session, post_id)
         assert row  # locked above
         copy, post, public_slug = row
-        content = data.model_dump(exclude={"version"})
+        # tags left out are not among what is compared or written
+        content = data.model_dump(exclude={"version"}, exclude_none=True)
         # the same content again succeeds, so a save whose response was lost can be resent
         if any(getattr(copy, name) != value for name, value in content.items()):
             check_version(copy, data.version, _status(post))
@@ -231,24 +290,30 @@ class AdminService:
         copy, post, public_slug = await self._lock(post_id)
         check_version(copy, version, _status(post))
         content = _as_published(copy)
-        _check_publishable(content)
-        await self._check_images(content["body_markdown"])
+        check_publishable(content)
+        await self.check_images(content["body_markdown"])
         changed = post is None or _has_unpublished_changes(copy, post, public_slug)
         if post and post.status == PostStatus.PUBLISHED and not changed:
             return self.to_admin_post(copy, post, public_slug)
+        content_changed = post is None or _content_changed(copy, post, public_slug)
+        tags, tag_keys = clean_tags(copy.tags)
         slug = content.pop("slug")
         if await repositories.find_slug_owner(self.session, slug) not in (None, post_id):
             raise _slug_taken()
         try:
             if post is None:
-                await repositories.insert_post(self.session, post_id, **content)
+                await repositories.insert_post(
+                    self.session, post_id, **content, tags=tags, tag_keys=tag_keys
+                )
             else:
                 await repositories.update_post(
                     self.session,
                     post_id,
                     # a first publication counts even if the row already held the content
-                    touch_updated_at=changed or post.published_at is None,
+                    touch_updated_at=content_changed or post.published_at is None,
                     **content,
+                    tags=tags,
+                    tag_keys=tag_keys,
                     status=PostStatus.PUBLISHED,
                 )
             if slug != public_slug:
@@ -286,6 +351,7 @@ class AdminService:
         copy.title = post.title
         copy.summary = post.summary
         copy.body_markdown = post.body_markdown
+        copy.tags = list(post.tags)
         return await self._commit_next_version(copy)
 
     async def delete_draft(self, post_id: uuid.UUID, version: int) -> None:
@@ -299,11 +365,49 @@ class AdminService:
         if await repositories.post_exists(self.session, post_id):
             raise ConflictError("发布过的文章不能删除，只能下线", extra={"code": "not_draft"})
         check_version(copy, version, PostStatus.DRAFT)
-        copy.deleted_at = func.now()
-        copy.slug = copy.title = copy.summary = copy.body_markdown = ""
+        self._empty(copy)
         await self.session.commit()
 
-    async def _check_images(self, body: str) -> None:
+    async def replace_drafts(self, data: CreateInput, old_ids: set[uuid.UUID]) -> bool:
+        """Delete the drafts `data` takes the place of and store it, in one commit.
+
+        They are `old_ids` and whatever is at its address now. Unless every one still there is an
+        untouched channel draft, raises ConflictError `draft_changed`. False, with nothing changed,
+        when the id of `data` already has a working copy.
+        """
+        check_fields(data)
+        rows = await repositories.list_draft_addresses(self.session)
+        address = data.slug.strip()
+        wanted = old_ids | {row.id for row in rows if row.slug.strip() == address}
+        old = []
+        # one order for everyone who locks several; the row of the new draft is never emptied
+        for post_id in sorted(wanted - {data.id}):
+            copy = await repositories.lock_working_copy(self.session, post_id)
+            if copy is None:  # deleted: nothing of it is left to keep or to replace
+                continue
+            # read only now that the lock is held, so a publication before it is seen
+            row = await repositories.find_working_copy(self.session, post_id)
+            assert row  # locked above
+            if not is_untouched_channel_draft(copy, row[1]):
+                raise ConflictError(DRAFT_CHANGED, extra={"code": "draft_changed"})
+            old.append(copy)
+        for copy in old:
+            self._empty(copy)
+        if not await repositories.insert_working_copy(
+            self.session, data.id, data.model_dump(exclude={"id"})
+        ):
+            await self.session.rollback()
+            return False
+        await self.session.commit()
+        return True
+
+    def _empty(self, copy: PostWorkingCopy) -> None:
+        """Delete a draft as of the commit; the row stays for good."""
+        copy.deleted_at = func.now()
+        copy.slug = copy.title = copy.summary = copy.body_markdown = ""
+        copy.tags = []
+
+    async def check_images(self, body: str) -> None:
         """Readers must not be shown a picture that never arrived or has been deleted."""
         wanted = local_media_addresses(body)
         if not wanted:
