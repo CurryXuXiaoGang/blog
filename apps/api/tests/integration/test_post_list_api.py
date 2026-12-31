@@ -318,7 +318,7 @@ async def test_公开接口给出文章语言__按语言筛列表_不合法的�
 
     assert response.status_code == 400, response.text
     assert response.headers["content-type"].startswith("application/problem+json")
-    assert [error["field"] for error in response.json()["errors"]] == ["language"]
+    assert response.json()["detail"].startswith("query.language: ")
 
 
 async def test_公开接口给出文章语言__按语言筛列表_缓存与跨源照常(
