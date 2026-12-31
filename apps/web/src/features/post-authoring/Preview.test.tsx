@@ -4,7 +4,7 @@ import { renewSession } from '@/lib/login'
 import Preview from './Preview'
 import { renderIn } from './testLang'
 
-vi.mock('@/lib/login', () => ({ renewSession: vi.fn() }))
+vi.mock('@/lib/login', () => ({ renewSession: vi.fn(), renewalMark: () => 0 }))
 
 const NOTE = '这是预览，只有你看得到。发布后，「复制」「目录」等按读者的语言显示。'
 const FIELDS = {
@@ -208,7 +208,7 @@ describe('预览里的图片', () => {
     await fail()
 
     expect(read.mock.calls[0]?.[0]).toBe(AUTHOR)
-    expect(renewSession).toHaveBeenCalledExactlyOnceWith('https://auth.example')
+    expect(renewSession).toHaveBeenCalledExactlyOnceWith('https://auth.example', 0)
     expect(loads).toEqual([AUTHOR])
 
     await fail()
