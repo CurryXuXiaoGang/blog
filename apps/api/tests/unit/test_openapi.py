@@ -181,9 +181,11 @@ def test_博客后端不提供账号接口__接口契约里只剩探针() -> Non
     app = create_app(settings)
     paths = set(app.openapi()["paths"])
     account_prefixes = ("/api/v1/auth", "/api/v1/users", "/api/v1/legal")
-    # whole segments: "/api/v1/authors" is not an account path
+    # public author profiles share the "/api/v1/auth" prefix without being accounts
     account_paths = {
-        p for p in paths if f"{p}/".startswith(tuple(f"{a}/" for a in account_prefixes))
+        p
+        for p in paths
+        if p.startswith(account_prefixes) and not f"{p}/".startswith("/api/v1/authors/")
     }
     assert not account_paths, f"account paths in spec: {account_paths}"
     assert {"/healthz", "/readyz"} <= paths, f"probes missing from spec: {paths}"
