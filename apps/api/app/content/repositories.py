@@ -157,6 +157,27 @@ async def list_published_addresses(session: AsyncSession) -> Sequence[Row[str, d
     return (await session.execute(statement)).all()
 
 
+async def list_feed_entries(
+    session: AsyncSession, *, limit: int
+) -> Sequence[Row[uuid.UUID, str, str, str, str, datetime | None, datetime]]:
+    """What the feed shows of the newest `limit` published posts, newest first."""
+    statement = (
+        _published()
+        .with_only_columns(
+            Post.id,
+            PostSlug.slug,
+            Post.title,
+            Post.summary,
+            Post.language,
+            Post.published_at,
+            Post.updated_at,
+        )
+        .order_by(Post.published_at.desc(), Post.id.desc())
+        .limit(limit)
+    )
+    return (await session.execute(statement)).all()
+
+
 async def list_contents(
     session: AsyncSession, ids: Sequence[uuid.UUID]
 ) -> Sequence[Row[uuid.UUID, str, str, str]]:

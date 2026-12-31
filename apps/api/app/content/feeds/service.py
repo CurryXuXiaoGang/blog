@@ -1,8 +1,9 @@
-"""The sitemap and the Atom feed. The feed is still an empty root element."""
+"""The sitemap and the Atom feed."""
 
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import UTC, datetime
 from xml.etree import ElementTree
 
@@ -12,6 +13,10 @@ from app.content import repositories, services
 
 _SITEMAP = "http://www.sitemaps.org/schemas/sitemap/0.9"
 _ATOM = "http://www.w3.org/2005/Atom"
+_FEED_LENGTH = 20
+# the date of a feed that has no entry to take one from
+_NEVER = datetime(1970, 1, 1, tzinfo=UTC)
+_LANGUAGE_TAGS = {"zh": "zh-CN", "en": "en"}
 
 
 # everything XML 1.0 cannot hold, which input validation lets through in part
@@ -50,5 +55,40 @@ async def sitemap_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
     return _serialize(urlset)
 
 
+def author_of(post_id: uuid.UUID) -> str:
+    """Who wrote the post: the one place that says so."""
+    return "curry"
+
+
+def _add_text(parent: ElementTree.Element, name: str, text: str) -> ElementTree.Element:
+    element = ElementTree.SubElement(parent, name)
+    element.text = clean_xml(text)
+    return element
+
+
+def _add_link(parent: ElementTree.Element, rel: str, address: str) -> None:
+    ElementTree.SubElement(parent, "link", rel=rel, href=clean_xml(address))
+
+
 async def feed_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
-    return _serialize(ElementTree.Element("feed", xmlns=_ATOM))
+    """The newest published posts by their summaries, the same for every reader."""
+    rows = await repositories.list_feed_entries(session, limit=_FEED_LENGTH)
+    home = f"{public_site_url}/"
+    feed = ElementTree.Element("feed", {"xmlns": _ATOM, "xml:lang": _LANGUAGE_TAGS["zh"]})
+    _add_text(feed, "title", "curryxu")
+    _add_text(feed, "subtitle", "curry 的博客")
+    _add_text(feed, "id", home)
+    _add_text(feed, "updated", rfc3339(max((row.updated_at for row in rows), default=_NEVER)))
+    _add_link(feed, "alternate", home)
+    _add_link(feed, "self", f"{public_site_url}/feed.xml")
+    for post_id, slug, title, summary, language, published_at, updated_at in rows:
+        assert published_at  # the published_at_set constraint covers published posts
+        entry = ElementTree.SubElement(feed, "entry", {"xml:lang": _LANGUAGE_TAGS[language]})
+        _add_text(entry, "id", f"urn:uuid:{post_id}")
+        _add_text(entry, "title", title)
+        _add_link(entry, "alternate", services.public_url(public_site_url, slug))
+        _add_text(entry, "published", rfc3339(published_at))
+        _add_text(entry, "updated", rfc3339(updated_at))
+        _add_text(entry, "summary", summary).set("type", "text")
+        _add_text(ElementTree.SubElement(entry, "author"), "name", author_of(post_id))
+    return _serialize(feed)

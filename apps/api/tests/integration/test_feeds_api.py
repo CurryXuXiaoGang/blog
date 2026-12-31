@@ -170,6 +170,14 @@ async def _unreadable_session() -> AsyncGenerator[AsyncSession]:
 
 
 async def test_站点地图__读取数据失败(postgres_url: str) -> None:
+    await _assert_unreadable_is_5xx(postgres_url, _SITEMAP, b"urlset")
+
+
+async def test_订阅源始终合法__读取数据失败(postgres_url: str) -> None:
+    await _assert_unreadable_is_5xx(postgres_url, _FEED, b"<feed")
+
+
+async def _assert_unreadable_is_5xx(postgres_url: str, address: str, root: bytes) -> None:
     app = build_app(postgres_url)
     app.dependency_overrides[get_session] = _unreadable_session
     transport = ASGITransport(app=app, raise_app_exceptions=False)
@@ -177,10 +185,10 @@ async def test_站点地图__读取数据失败(postgres_url: str) -> None:
         app.router.lifespan_context(app),
         AsyncClient(transport=transport, base_url="http://test") as client,
     ):
-        response = await client.get(_SITEMAP)
+        response = await client.get(address)
 
     assert response.status_code >= 500
-    assert b"urlset" not in response.content
+    assert root not in response.content
 
 
 async def test_站点地图__下线后旧ETag得到200(client: AsyncClient, db_session: AsyncSession) -> None:
@@ -194,3 +202,162 @@ async def test_站点地图__下线后旧ETag得到200(client: AsyncClient, db_s
     assert after.status_code == 200
     assert after.headers["etag"] != etag
     assert b"withdrawn" not in after.content
+
+
+_A = "{http://www.w3.org/2005/Atom}"
+_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+
+
+async def _feed(client: AsyncClient) -> ElementTree.Element:
+    response = await client.get(_FEED)
+    assert response.status_code == 200, response.text
+    return ElementTree.fromstring(response.content)
+
+
+def _titles(feed: ElementTree.Element) -> list[str]:
+    return [entry.findtext(f"{_A}title", "") for entry in feed.findall(f"{_A}entry")]
+
+
+def _links(element: ElementTree.Element) -> dict[str | None, str | None]:
+    return {link.get("rel"): link.get("href") for link in element.findall(f"{_A}link")}
+
+
+async def test_订阅源内容__条目字段(client: AsyncClient, db_session: AsyncSession) -> None:
+    post = await make_post(
+        db_session,
+        "hello",
+        title="第一篇",
+        summary="这是摘要",
+        body="正文内容",
+        published_at=_at(1),
+        updated_at=_at(3),
+    )
+
+    feed = await _feed(client)
+
+    assert feed.get(_LANG) == "zh-CN"
+    assert feed.findtext(f"{_A}title") == "curryxu"
+    assert feed.findtext(f"{_A}subtitle") == "curry 的博客"
+    assert feed.findtext(f"{_A}id") == f"{SITE}/"
+    assert feed.findtext(f"{_A}updated") == "2026-12-03T08:00:00Z"
+    assert _links(feed) == {"alternate": f"{SITE}/", "self": f"{SITE}/feed.xml"}
+    assert feed.find(f"{_A}author") is None
+    (entry,) = feed.findall(f"{_A}entry")
+    assert entry.findtext(f"{_A}id") == f"urn:uuid:{post.id}"
+    assert entry.findtext(f"{_A}title") == "第一篇"
+    assert _links(entry) == {"alternate": f"{SITE}/posts/hello/"}
+    assert entry.findtext(f"{_A}published") == "2026-12-01T08:00:00Z"
+    assert entry.findtext(f"{_A}updated") == "2026-12-03T08:00:00Z"
+    summary = entry.find(f"{_A}summary")
+    assert summary is not None
+    assert (summary.get("type"), summary.text) == ("text", "这是摘要")
+    assert entry.findtext(f"{_A}author/{_A}name") == "curry"
+    assert entry.find(f"{_A}content") is None
+    assert "正文内容" not in (await client.get(_FEED)).text
+
+
+async def test_订阅源内容__上限20篇(client: AsyncClient, db_session: AsyncSession) -> None:
+    for day in range(1, 22):
+        # the oldest was updated last: publication orders the entries, the latest update
+        # among those listed dates the feed
+        await make_post(
+            db_session,
+            f"post-{day}",
+            published_at=_at(day),
+            updated_at=_at(30) if day == 1 else _at(day),
+        )
+
+    feed = await _feed(client)
+
+    assert _titles(feed) == [f"post-{day}" for day in range(21, 1, -1)]
+    assert feed.findtext(f"{_A}updated") == "2026-12-21T08:00:00Z"
+
+
+async def test_订阅源内容__改地址不产生重复条目(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    post = await make_post(db_session, "a", published_at=_at(1))
+    (before,) = (await _feed(client)).findall(f"{_A}entry")
+
+    await set_current_slug(db_session, post.id, "b")
+    await db_session.commit()
+
+    (after,) = (await _feed(client)).findall(f"{_A}entry")
+    assert after.findtext(f"{_A}id") == before.findtext(f"{_A}id") == f"urn:uuid:{post.id}"
+    assert _links(after) == {"alternate": f"{SITE}/posts/b/"}
+
+
+async def test_条目语言__中英混合(client: AsyncClient, db_session: AsyncSession) -> None:
+    await make_post(db_session, "chinese", language="zh", published_at=_at(2))
+    await make_post(db_session, "english", language="en", published_at=_at(1))
+
+    entries = (await _feed(client)).findall(f"{_A}entry")
+
+    assert [entry.get(_LANG) for entry in entries] == ["zh-CN", "en"]
+
+
+async def test_条目语言__与读者的界面语言无关(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "english", language="en", published_at=_at(1))
+
+    chinese = await client.get(_FEED, headers={"Accept-Language": "zh-CN"})
+    english = await client.get(_FEED, headers={"Accept-Language": "en-US"})
+
+    assert b"english" in chinese.content
+    assert chinese.content == english.content
+
+
+async def test_订阅源只含已发布内容__草稿与未更新的改动(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    post = await make_post(db_session, "kept", title="原标题", published_at=_at(1))
+    await make_post(db_session, "draft", title="草稿", status="draft", published_at=None)
+    db_session.add(PostWorkingCopy(id=post.id, slug="not-yet", title="改过的标题"))
+    await db_session.commit()
+
+    feed = await _feed(client)
+
+    assert _titles(feed) == ["原标题"]
+    assert _links(feed.findall(f"{_A}entry")[0]) == {"alternate": f"{SITE}/posts/kept/"}
+
+
+async def test_订阅源只含已发布内容__下线后消失(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    post = await make_post(
+        db_session, "withdrawn", title="第一篇", summary="这是摘要", published_at=_at(1)
+    )
+    first = await client.get(_FEED)
+    assert "第一篇" in first.text
+
+    post.status = PostStatus.UNPUBLISHED
+    await db_session.commit()
+
+    after = await client.get(_FEED, headers={"If-None-Match": first.headers["etag"]})
+    assert after.status_code == 200
+    assert after.headers["etag"] != first.headers["etag"]
+    for field in (str(post.id), "withdrawn", "第一篇", "这是摘要"):
+        assert field not in after.text
+
+
+async def test_订阅源始终合法__特殊字符(client: AsyncClient, db_session: AsyncSession) -> None:
+    await make_post(
+        db_session,
+        "special",
+        title='"A<B & C"\ufffe\n第二行',
+        summary="A<B\uffff\x0b & C",
+        published_at=_at(1),
+    )
+
+    (entry,) = (await _feed(client)).findall(f"{_A}entry")
+
+    assert entry.findtext(f"{_A}title") == '"A<B & C"\n第二行'
+    assert entry.findtext(f"{_A}summary") == "A<B & C"
+
+
+async def test_订阅源始终合法__没有文章(client: AsyncClient) -> None:
+    feed = await _feed(client)
+
+    assert feed.findall(f"{_A}entry") == []
+    assert feed.findtext(f"{_A}updated") == "1970-01-01T00:00:00Z"
