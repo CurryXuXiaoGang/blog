@@ -14,8 +14,8 @@
 
 ## 3. 作者维护资料
 - [x] 3.1 提供资料读写接口与校验（Req: 维护自己的资料；Verify: 后端集成，含隔离登记表）
-- [ ] 3.2 加资料页（Req: 维护自己的资料；Verify: Vitest 与 e2e）
-- [ ] 3.3 编辑页写明署名与草稿可见范围（Req: 编辑页说明署名；Verify: Vitest）
+- [x] 3.2 加资料页（Req: 维护自己的资料；Verify: Vitest 与 e2e）
+- [x] 3.3 编辑页写明署名与草稿可见范围（Req: 编辑页说明署名；Verify: Vitest）
 
 ## 4. 收尾
 - [ ] 4.1 能力地图补 author-profile，跑全量检查（Req: 作者公开资料；Verify: make check 与 make e2e 写入 verification.md）
