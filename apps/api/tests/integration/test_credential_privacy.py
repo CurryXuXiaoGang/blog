@@ -56,14 +56,19 @@ async def test_只在需要身份的接口读取登录Cookie__公开接口不读
         fetched.append(str(request.url))
         return httpx.Response(200, json=jwks(JWK))
 
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, reactions_enabled=True)
     cookie = {"Cookie": f"cx_access={token()}"}
     async with (
         admin_client(postgres_url, app=app, cookie=None, origin=None) as client,
         httpx.AsyncClient(transport=httpx.MockTransport(serve_keys)) as keys,
     ):
         app.state.token_verifier.http = keys
-        for path, status in ((_PUBLIC, 200), (f"{_PUBLIC}/hello", 200), (f"{_PUBLIC}/none", 404)):
+        for path, status in (
+            (_PUBLIC, 200),
+            (f"{_PUBLIC}/hello", 200),
+            (f"{_PUBLIC}/none", 404),
+            (f"{_PUBLIC}/hello/likes", 200),
+        ):
             anonymous = await client.get(path)
             signed_in = await client.get(path, headers=cookie)
 

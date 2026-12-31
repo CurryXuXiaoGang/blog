@@ -252,6 +252,15 @@ async def test_有收藏__最新收藏的在最前且分页(
             db_session, f"p{number}", title=f"第{number}篇", published_at=_T - timedelta(number)
         )
         await reader.put(_mine(f"p{number}", "favorite"))
+        # the database's own clock can be set back between two writes (a container VM's is)
+        await db_session.execute(
+            text(
+                "UPDATE post_favorites SET created_at = :at "
+                "WHERE post_id = (SELECT post_id FROM post_slugs WHERE slug = :slug)"
+            ),
+            {"at": _T + timedelta(seconds=number), "slug": f"p{number}"},
+        )
+        await db_session.commit()
     await reader.put(_mine("p0", "favorite"))  # a repetition does not make it newer
 
     first = (await reader.get(_FAVORITES)).json()
@@ -277,7 +286,11 @@ async def test_各处列表中英混排__收藏的每一项带它那篇的语言
 
     items = (await reader.get(_FAVORITES)).json()["items"]
 
-    assert [(i["slug"], i["language"]) for i in items] == [("c", "zh"), ("b", "en"), ("a", "zh")]
+    assert sorted((i["slug"], i["language"]) for i in items) == [
+        ("a", "zh"),
+        ("b", "en"),
+        ("c", "zh"),
+    ]
 
 
 async def test_我的收藏列表__页码越界为空且参数有上限(
@@ -496,3 +509,23 @@ async def test_限流记录每分钟清除__开关关闭时也清除(
         await next_pass()
         assert not daily._counters
     assert set(waits) == {60}
+
+
+async def test_读者数据不含邮箱__点赞收藏后库里只有编号与昵称(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    email = "reader@example.com"
+    used = reader_token(nickname="读者甲", nickname_rev=1, email=email)
+    for action in ("like", "favorite"):
+        response = await reader.put(_mine(action=action), headers={"Cookie": f"cx_access={used}"})
+        assert response.status_code == 200, response.text
+
+    await db_session.rollback()
+    stored = ""
+    for name in ("readers", "post_likes", "post_favorites"):
+        statement = text(f"SELECT t::text FROM {name} AS t")  # noqa: S608
+        stored += "\n".join((await db_session.execute(statement)).scalars().all())
+    assert READER in stored and "读者甲" in stored
+    for secret in (email, used, *used.split(".")[1:]):
+        assert secret not in stored
