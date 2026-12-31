@@ -50,6 +50,7 @@
 - **D29 标签页的文章列表带一个 h2 级的列表组件**（Agent 自定）：`PostList` 增一个可选 `heading`，免得标题层级从 h1 跳到 h3；首页不受影响（D14 说不改 `post-listing`，这里是为可访问性加的小参数）。标签项写「示例 2 篇」（照规格；样图里中间有「·」）。
 - **D30 归档页的细节**（Agent 自定，协调者 2026-12-31 定）：不带 `month` 时翻页链接写成 `/archive?month=YYYY-MM&page=N`；一个月份都没有时，带 `month` 或 `page=2` 是 404；两次读取之间这个月空了是 404；当前月份除 `aria-current` 外加粗；1024px 以下首页标题行的上下内边距收窄（链接本身 44px 高）。
 - **D31 看不见的字符**（协调者 2026-12-31 定，独立复查 S2；细节 Agent 自定）：整理时去掉类别 Cf 的字符，只留 U+200D（组合表情用它连接；U+FE0F 不是 Cf，本来就留着）；只剩空白、连接符、变体选择符的当没填。页面 `tagKey.ts` 的 `cleanTag` 与 api `tags.py` 的 `clean_name` 同一规则，匹配键在整理结果上算。30 字上限按整理结果算；原文 150 码点、每篇 5 项（按发来的项数）与控制字符拒收不变。已知代价：U+200C 去掉后，波斯语等少数文字的写法会变；用格式字符拼出的地区旗帜（英格兰、苏格兰、威尔士）会变成黑旗；夹在可见字中间的连接符或变体选择符仍保留，可能与不带它的同名标签算两个。
+- **D32 标签已接上相关文章**（协调者 2026-12-31 定）：搜索（PR 19）先合并，本分支合入它时，相关文章的清单查询多读 `posts.tag_keys`，每次请求读、不进按 `updated_at` 缓存的正文那份（只改标签不动更新时间）。只影响先后，规则见 add-post-search 的 design D13；规格补在本 change 的 `site-search` 增量。
 
 界面措辞（中 / 英）：标签 / Tags；归档 / Archive；全部标签 / All tags；标签：{name} / Tag: {name}；{n} 篇 / {n} posts（1 篇时 1 post）；还没有标签 / No tags yet；添加 / Add；输入标签 / Add a tag；删除标签 {name} / Remove tag {name}；用过的标签 / Used before；已添加 {name} / Added {name}；已删除 {name} / Removed {name}；已经有这个标签 / Already added；最多 5 个标签 / Up to 5 tags；每个标签最多 30 个字符 / Each tag can have up to 30 characters；用过的标签读不出来 / Couldn’t load used tags。
 

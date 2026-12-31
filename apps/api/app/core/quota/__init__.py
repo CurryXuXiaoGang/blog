@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import math
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.core.quota.repositories import lock_quota
 
-__all__ = ["ByteBudget", "DailyByteCounter", "day_start", "lock_quota", "seconds_to_next_day"]
+__all__ = [
+    "ByteBudget",
+    "DailyByteCounter",
+    "WindowCounter",
+    "day_start",
+    "lock_quota",
+    "seconds_to_next_day",
+]
 
 _ZONE = ZoneInfo("Asia/Shanghai")
 
@@ -42,6 +50,26 @@ class DailyByteCounter:
             return False
         self._used += size
         return True
+
+
+class WindowCounter:
+    """At most `limit` uses in a window that opens with its first use; held in the process."""
+
+    def __init__(self, limit: int, window_seconds: int) -> None:
+        self.limit = limit
+        self._window = timedelta(seconds=window_seconds)
+        self._opened: datetime | None = None
+        self._used = 0
+
+    def take(self, now: datetime) -> int:
+        """0 when this use is allowed, and counted; otherwise the seconds until the next one is."""
+        # a clock set back opens a new window too, so nobody waits longer than one
+        if self._opened is None or not self._opened <= now < self._opened + self._window:
+            self._opened, self._used = now, 0
+        if self._used < self.limit:
+            self._used += 1
+            return 0
+        return math.ceil((self._opened + self._window - now).total_seconds())
 
 
 class ByteBudget:

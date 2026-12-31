@@ -117,6 +117,31 @@ async def find_neighbour(
     return (await session.execute(statement.limit(1))).one_or_none()
 
 
+async def list_published_versions(
+    session: AsyncSession,
+) -> Sequence[Row[uuid.UUID, datetime, datetime | None, str, list[str]]]:
+    """What search needs to tell which published posts are new to it, newest first, and the
+    tags they are matched by: an update of the tags alone leaves `updated_at` as it was."""
+    statement = (
+        _published()
+        .with_only_columns(
+            Post.id, Post.updated_at, Post.published_at, PostSlug.slug, Post.tag_keys
+        )
+        .order_by(Post.published_at.desc(), Post.id.desc())
+    )
+    return (await session.execute(statement)).all()
+
+
+async def list_contents(
+    session: AsyncSession, ids: Sequence[uuid.UUID]
+) -> Sequence[Row[uuid.UUID, str, str, str]]:
+    """The content of those of `ids` that are published now, in no particular order."""
+    statement = select(Post.id, Post.title, Post.summary, Post.body_markdown).where(
+        Post.id.in_(ids), Post.status == PostStatus.PUBLISHED
+    )
+    return (await session.execute(statement)).all()
+
+
 # The authoring side: working copies, each with its post and current slug once published.
 
 

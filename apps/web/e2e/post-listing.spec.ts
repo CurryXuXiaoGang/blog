@@ -48,7 +48,7 @@ function numbered(n: number): SeedPost[] {
 }
 
 const listCard = (page: Page) => page.locator('main section')
-const authorCard = (page: Page) => page.locator('main h1 + div')
+const authorCard = (page: Page) => page.locator('main div:has(> h1) + div')
 // The row of the card's heading: it also holds the links to tags and months (taxonomy).
 const titleRow = (page: Page) => listCard(page).getByRole('heading', { level: 2 }).locator('..')
 const items = (page: Page) => listCard(page).getByRole('listitem')
@@ -484,10 +484,10 @@ for (const scheme of SCHEMES) {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
-    // 7 登录, 8 English, 9 标签, 10 归档, 11 the post title. 「登录」 takes the focus only once the answer is in.
+    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 标签, 12 归档, 13 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 11; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 13; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)

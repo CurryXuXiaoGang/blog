@@ -104,6 +104,15 @@ export function renameSlug(from: string, to: string): void {
   )
 }
 
+/** Takes a post off the site. */
+export function unpublish(slug: string): void {
+  psql(
+    `UPDATE posts SET status = 'unpublished'
+     WHERE id = (SELECT post_id FROM post_slugs WHERE slug = :'slug');`,
+    { slug },
+  )
+}
+
 /** Lets the author edit the seeded posts, as the migration did for the posts of that time. */
 export function seedWorkingCopies(): void {
   psql(`

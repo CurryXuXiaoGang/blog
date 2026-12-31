@@ -18,6 +18,7 @@
 ### Modified Capabilities
 - `post-authoring`: 编辑标签
 - `post-reading`: 文章页与详情接口带标签
+- `site-search`: 标签影响相关文章的先后（合入搜索时补，见 design D32）
 
 ## Impact
 

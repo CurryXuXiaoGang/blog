@@ -28,16 +28,20 @@ from app.content.admin_schemas import CreateInput
 from app.content.admin_service import AdminService
 from app.content.inbox import service as inbox_service
 from app.content.inbox.package import Package, PackageImage, media_id, post_id, read_package
+from app.content.inbox.processor import process_inbox
 from app.content.inbox.service import DraftStore, Outcome
 from app.content.media.models import Media
 from app.content.media.service import TOTAL_LIMIT_BYTES, MediaService
 from app.content.models import Post, PostStatus, PostWorkingCopy
+from app.core.db.session import create_inbox_session_factory
 from app.core.errors import ConflictError, TooManyRequestsError
 from app.core.images import clean_image
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import SITE, admin_client, build_app
 from tests.integration.overlap import overlapped
+from tests.integration.posts_factory import make_post
+from tests.integration.test_agent_inbox import _key, _zip
 
 ENDPOINT = "http://s3.invalid"
 REGION = "ap-southeast-1"
@@ -190,6 +194,39 @@ async def test_投递的文章存成草稿_图文可发布(
     assert url in shown.json()["bodyMarkdown"]
     assert (await reader.get(f"{_PUBLIC}/{public}")).content != b""
     assert (await reader.get(f"{_PUBLIC}/{public}")).status_code == 200
+
+
+async def test_搜索与推荐只含已发布内容__机器人存的草稿发布后才有(
+    app: FastAPI,
+    store: DraftStore,
+    bucket: Any,
+    author: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    for slug in ("a", "b", "c"):
+        await make_post(db_session, slug, published_at=_NOW, title="你好世界")
+
+    async def found(path: str, **params: str) -> set[str]:
+        response = await reader.get(path, params=params)
+        assert response.status_code == 200, response.text
+        return {item["slug"] for item in response.json()["items"]}
+
+    bucket.put_object(Bucket=BUCKET, Key=_key("a"), Body=_zip(title="你好"))
+    sessions = create_inbox_session_factory(app.state.session_factory)
+    await process_inbox(app.state.storage, sessions, store)
+
+    drafts = (await author.get(_POSTS)).json()["items"]
+    assert [draft["title"] for draft in drafts] == ["你好"]
+    assert await found("/api/v1/search", q="你好") == {"a", "b", "c"}
+    assert await found("/api/v1/posts/a/related") == {"b", "c"}
+    assert (await reader.get("/api/v1/posts/hello/related")).status_code == 404
+
+    await _act(author, uuid.UUID(drafts[0]["id"]), "publish")
+
+    assert await found("/api/v1/search", q="你好") == {"a", "b", "c", "hello"}
+    assert await found("/api/v1/posts/a/related") == {"b", "c", "hello"}
+    assert await found("/api/v1/posts/hello/related") == {"a", "b", "c"}
 
 
 async def test_投递的文章存成草稿_收件对象名不是图片地址(

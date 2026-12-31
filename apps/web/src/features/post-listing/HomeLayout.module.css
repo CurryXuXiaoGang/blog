@@ -7,6 +7,21 @@
   overflow-wrap: anywhere;
 }
 
+/* On a phone the search form takes the next line; from 640px it sits at the right. */
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+@media (min-width: 640px) {
+  .titleRow form {
+    width: calc(1.5 * var(--aside-width));
+  }
+}
+
 .title {
   margin: 0;
 }
@@ -30,7 +45,7 @@
 
 /* The heading and the links to tags and months. The divider under them runs to the card's
    edges, over its padding. */
-.titleRow {
+.listHead {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -87,7 +102,7 @@
   }
 
   /* The links are 44px tall here, so the row needs less padding of its own. */
-  .titleRow {
+  .listHead {
     padding-block: var(--space-1);
   }
 
@@ -105,7 +120,7 @@
     grid-template-columns: minmax(0, 1fr) var(--aside-width);
   }
 
-  .title {
+  .titleRow {
     grid-column: 1 / -1;
   }
 
