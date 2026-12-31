@@ -13,6 +13,7 @@ from app import probes
 from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
 from app.content.search.index import SearchIndex
+from app.core.account_events import AccountCleanup
 from app.core.admin import install_admin_middleware
 from app.core.auth import TokenVerifier
 from app.core.config import Settings, get_settings
@@ -95,6 +96,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
+    # what a deleted account's notice runs; a change that keeps data about readers appends here
+    app.state.account_cleanups = list[AccountCleanup]()
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)

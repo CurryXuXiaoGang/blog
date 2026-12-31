@@ -1,4 +1,4 @@
-"""Verification of the access tokens issued by the login service (design D11)."""
+"""Verification of the tokens issued by the login service: access tokens and account events."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 import jwt
@@ -16,6 +17,8 @@ from app.core.errors import ServiceUnavailableError, UnauthorizedError
 logger = logging.getLogger(__name__)
 
 _AUDIENCE = "curryxu"
+_EVENT_AUDIENCE = "blog-events"
+_EVENT_TYPE = "account.deleted"
 _JWKS_PATH = "/api/auth/jwks.json"
 _LEEWAY_SECONDS = 30
 _FETCH_TIMEOUT_SECONDS = 3.0
@@ -31,9 +34,10 @@ class Identity:
     mfa: bool
 
 
-def _unauthenticated(reason: str) -> UnauthorizedError:
+def _unauthenticated(reason: str, *, log: bool) -> UnauthorizedError:
     # only the code and an exception class name are logged, never the token or its claims
-    logger.info("authentication failed: unauthenticated (%s)", reason)
+    if log:
+        logger.info("authentication failed: unauthenticated (%s)", reason)
     return UnauthorizedError("请先登录", extra={"code": "unauthenticated"})
 
 
@@ -54,36 +58,48 @@ class TokenVerifier:
         self._lock = asyncio.Lock()
 
     async def verify(self, token: str | None) -> Identity:
+        claims = await self._claims(token, _AUDIENCE, log=True)
+        amr = claims.get("amr")
+        return Identity(sub=claims["sub"], mfa=isinstance(amr, list) and "mfa" in amr)
+
+    async def verify_event(self, token: str | None) -> str:
+        """The account a deletion notice is about; nothing about a notice is logged."""
+        claims = await self._claims(token, _EVENT_AUDIENCE, log=False)
+        if claims.get("type") != _EVENT_TYPE:
+            raise _unauthenticated("wrong type", log=False)
+        sub: str = claims["sub"]
+        return sub
+
+    async def _claims(self, token: str | None, audience: str, *, log: bool) -> dict[str, Any]:
         if not token:
-            raise _unauthenticated("no token")
+            raise _unauthenticated("no token", log=log)
         try:
             kid = jwt.get_unverified_header(token).get("kid")
         except jwt.PyJWTError as error:
-            raise _unauthenticated(type(error).__name__) from None
+            raise _unauthenticated(type(error).__name__, log=log) from None
         if not isinstance(kid, str) or not kid:
-            raise _unauthenticated("no kid")
+            raise _unauthenticated("no kid", log=log)
 
-        key = await self._key(kid)
+        key = await self._key(kid, log=log)
         try:
-            claims = jwt.decode(
+            claims: dict[str, Any] = jwt.decode(
                 token,
                 key.key,
                 algorithms=["RS256"],
-                audience=_AUDIENCE,
+                audience=audience,
                 issuer=self.service_url,
                 leeway=_LEEWAY_SECONDS,
                 options={"require": ["exp", "iss", "aud", "sub"]},
             )
         except jwt.PyJWTError as error:
-            raise _unauthenticated(type(error).__name__) from None
+            raise _unauthenticated(type(error).__name__, log=log) from None
 
-        sub = claims["sub"]  # required above, and PyJWT rejects a sub that is not a string
-        if not sub:
-            raise _unauthenticated("empty sub")
-        amr = claims.get("amr")
-        return Identity(sub=sub, mfa=isinstance(amr, list) and "mfa" in amr)
+        # sub is required above, and PyJWT rejects one that is not a string
+        if not claims["sub"]:
+            raise _unauthenticated("empty sub", log=log)
+        return claims
 
-    async def _key(self, kid: str) -> jwt.PyJWK:
+    async def _key(self, kid: str, *, log: bool) -> jwt.PyJWK:
         key = self._keys.get(kid)
         if key and self._clock() - self._fetched_at < _CACHE_SECONDS:
             return key
@@ -103,8 +119,9 @@ class TokenVerifier:
         if key := self._keys.get(kid):
             return key
         if self._failure is None:
-            raise _unauthenticated("unknown kid")
-        logger.warning("authentication failed: auth_unavailable (%s)", self._failure)
+            raise _unauthenticated("unknown kid", log=log)
+        if log:
+            logger.warning("authentication failed: auth_unavailable (%s)", self._failure)
         raise ServiceUnavailableError(
             "暂时无法验证登录状态，请稍后重试", extra={"code": "auth_unavailable"}
         )
