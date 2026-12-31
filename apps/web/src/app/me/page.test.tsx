@@ -167,6 +167,6 @@ describe('数据操作区', () => {
 
     expect(screen.queryByText('甲篇')).toBeNull()
     expect(screen.getByText('还没有收藏')).toBeInTheDocument()
-    expect(screen.getByText('已删除你在博客的数据')).toBeInTheDocument()
+    expect(screen.getByText('已删除你的点赞、收藏和昵称')).toBeInTheDocument()
   })
 })

@@ -167,7 +167,7 @@ describe('删除自己的数据', () => {
       signal: expect.any(AbortSignal),
     })
     expect(onErased).toHaveBeenCalledOnce()
-    expect(screen.getByText('已删除你在博客的数据')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('已删除你的点赞、收藏和昵称')).toHaveAttribute('role', 'status')
     expect(screen.queryByRole('group')).toBeNull()
     expect(screen.getByRole('heading', { name: '我的数据' })).toHaveFocus()
   })
@@ -254,6 +254,10 @@ describe('中英文文案', () => {
     expect(screen.getByRole('group')).toHaveAccessibleDescription(
       /deleted right away.*Copies in database backups are gone after 7 days\./,
     )
+    await click('Confirm deletion')
+    expect(
+      screen.getByText('Your likes, favorites and nickname have been deleted'),
+    ).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/)
   })
 

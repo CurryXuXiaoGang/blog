@@ -17,7 +17,7 @@ export const zh = {
   confirmErase: '确认删除',
   cancel: '取消',
   erasing: '正在删除',
-  erased: '已删除你在博客的数据',
+  erased: '已删除你的点赞、收藏和昵称',
   eraseFailed: '没有删除成功',
   eraseUnknown: '不确定有没有删除成功',
 }
@@ -40,7 +40,7 @@ export const en: Record<DataKey, string> = {
   confirmErase: 'Confirm deletion',
   cancel: 'Cancel',
   erasing: 'Deleting',
-  erased: 'Your data on the blog has been deleted',
+  erased: 'Your likes, favorites and nickname have been deleted',
   eraseFailed: 'That was not deleted',
   eraseUnknown: 'We can’t tell whether that was deleted',
 }
