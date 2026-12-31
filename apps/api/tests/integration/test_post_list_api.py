@@ -264,14 +264,14 @@ async def test_文章地址与旧地址跳转__带斜杠的接口地址是404且
 
 
 async def _bilingual(session: AsyncSession) -> None:
-    """zh1..zh3 and en1..en3, alternating; zh3 and en3 are a month later, and of those two
-    months zh1, en1, zh3 and en3 carry 「示例」."""
+    """zh1..zh3 and en1..en3, alternating; zh3 and en3 are a month later than the others.
+    zh1, en1, zh3 and en3 carry 「示例」."""
     for n in (1, 2, 3):
         for offset, language in enumerate(("zh", "en")):
             await make_post(
                 session,
                 f"{language}{n}",
-                published_at=_T + timedelta(days=(31 if n == 3 else n) * 1, hours=offset),
+                published_at=_T + timedelta(days=31 if n == 3 else n, hours=offset),
                 tags=["示例"] if n != 2 else [],
                 language=language,
             )

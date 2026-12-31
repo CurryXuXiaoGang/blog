@@ -240,7 +240,8 @@ async def test_公开接口给出文章语言__图片页的文章与描述带各
     app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     media_id, name = await _upload(app, author)
-    # saved later than the post below, so listed first, but it describes nothing
+    # describes the image, but has no working copy and so is listed after the zh post,
+    # which comes first and has an empty alt
     await make_post(
         db_session, "en", published_at=_NOW, body=f"![a tree](/media/{name})", language="en"
     )
