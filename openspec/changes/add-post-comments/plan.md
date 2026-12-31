@@ -28,6 +28,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 所有后端命令在 `apps/api` 下执行。提交用 Conventional Commits。
 
+- 阅读量上线后文章页首屏脚本实测 150,870 B（gzip），上限 153,600，只余 2,730 B：本批新组件必须按需加载。
+
 ## Review Focus
 
 1. 读者在登录过期时提交写了很久的评论：续期、跳登录再回来，文字还在（Task 13）。
