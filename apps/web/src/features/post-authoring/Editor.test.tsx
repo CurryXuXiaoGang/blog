@@ -2521,3 +2521,60 @@ describe('编辑页里的文章语言', () => {
     )
   })
 })
+
+describe('语言与正文明显不符时提醒', () => {
+  const english = 'word '.repeat(50)
+  const LOOKS_ENGLISH = '正文看起来是英文，文章语言选的是中文'
+  const ask = () => fireEvent.click(screen.getByRole('button', { name: '发布' }))
+  const reminders = () => within(screen.getByRole('dialog')).queryAllByText(/正文看起来是/)
+
+  async function publishing(from: AdminPost) {
+    api.get.mockResolvedValue(found(from))
+    api.publish.mockResolvedValue(found({ ...from, status: 'published', version: 2 }))
+    await open(ID)
+    ask()
+  }
+
+  async function publish() {
+    answer('发布')
+    await pass(0)
+    expect(api.publish.mock.calls).toEqual([[ID, 1]])
+    expect(api.save).not.toHaveBeenCalled()
+  }
+
+  it('语言与正文明显不符时提醒 / 英文正文选着中文：提醒，发布后仍是中文', async () => {
+    await publishing(post({ bodyMarkdown: english }))
+
+    expect(reminders().map((line) => line.textContent)).toEqual([LOOKS_ENGLISH])
+    await publish()
+    expect(screen.getByRole('radio', { name: '中文' })).toBeChecked()
+  })
+
+  it('语言与正文明显不符时提醒 / 中文正文夹英文代码与术语：不提醒', async () => {
+    const bodyMarkdown = `${'字'.repeat(200)} ${'term '.repeat(20)}\n\n\`\`\`js\n${'const value = other\n'.repeat(100)}\`\`\``
+    await publishing(post({ bodyMarkdown }))
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('发布这篇文章？')
+    expect(reminders()).toEqual([])
+    await publish()
+  })
+
+  it('语言与正文明显不符时提醒 / 反过来：中文正文选着英文', async () => {
+    await publishing(post({ language: 'en', bodyMarkdown: '字'.repeat(300) }))
+
+    expect(reminders().map((line) => line.textContent)).toEqual([
+      '正文看起来是中文，文章语言选的是 English',
+    ])
+    await publish()
+    expect(screen.getByRole('radio', { name: 'English' })).toBeChecked()
+  })
+
+  it('语言与正文明显不符时提醒 / 回应里没有语言：不当作中文提醒', async () => {
+    const unreported = post({ bodyMarkdown: english })
+    delete unreported.language
+    await publishing(unreported)
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('发布这篇文章？')
+    expect(reminders()).toEqual([])
+  })
+})

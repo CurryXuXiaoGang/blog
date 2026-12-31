@@ -122,7 +122,7 @@ export default function Actions(props: Props) {
   }
 
   function wording({ kind, seen }: Question) {
-    if (kind === 'publish') return publishConfirm(seen.post, seen.fields, t)
+    if (kind === 'publish') return publishConfirm(seen.post, seen.fields, t, seen.languageUnknown)
     if (kind === 'unpublish') return unpublishConfirm(t)
     if (kind === 'discard') return discardConfirm(t)
     return deleteConfirm(seen.fields.title, t)
