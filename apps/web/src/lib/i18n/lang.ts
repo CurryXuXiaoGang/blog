@@ -52,5 +52,5 @@ export function pickLang(cookie: string | undefined, acceptLanguage: string | nu
 
 export const htmlLang = (lang: Lang) => (lang === 'zh' ? 'zh-CN' : 'en')
 
-/** The language of what the author wrote, on the writing pages; posts carry none yet. */
+/** For tag names on the writing pages: posts of either language share a tag. */
 export const CONTENT_LANG = 'zh-CN'

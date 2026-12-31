@@ -211,3 +211,44 @@ describe('两处修改的冲突处理：文章语言', () => {
     expect(panel()).toEqual(['摘要', '正文'])
   })
 })
+
+describe('两处修改的冲突处理：内容按各自的语言标注', () => {
+  const values = () =>
+    screen
+      .getAllByRole('definition')
+      .filter((each) => !['中文', 'English', '（空）'].includes(each.textContent ?? ''))
+      .map((each) => each.getAttribute('lang'))
+  const body = (name: string) => screen.getByRole('textbox', { name })
+
+  it('作者写的内容不翻译 / 冲突两侧各按自己的语言，标签仍标 zh-CN', () => {
+    render(
+      <ConflictPanel
+        mine={{ ...mine, language: 'en', tags: ['乙'] }}
+        theirs={{ ...theirs, language: 'zh', tags: ['甲'] }}
+        onMine={vi.fn()}
+        onTheirs={vi.fn()}
+      />,
+    )
+
+    // Language names apart: summary, tags, body; theirs before mine.
+    expect(values()).toEqual(['zh-CN', 'en', 'zh-CN', 'zh-CN', 'zh-CN', 'en'])
+    expect(body('正文 别处版本')).toHaveAttribute('lang', 'zh-CN')
+    expect(body('正文 本机内容')).toHaveAttribute('lang', 'en')
+  })
+
+  it('作者写的内容不翻译 / 冲突里语言未知的一边标 zh-CN', () => {
+    const unreported: AdminPost = { ...theirs }
+    delete unreported.language
+    render(
+      <ConflictPanel
+        mine={{ ...mine, language: 'en' }}
+        theirs={unreported}
+        onMine={vi.fn()}
+        onTheirs={vi.fn()}
+      />,
+    )
+
+    expect(body('正文 别处版本')).toHaveAttribute('lang', 'zh-CN')
+    expect(body('正文 本机内容')).toHaveAttribute('lang', 'en')
+  })
+})

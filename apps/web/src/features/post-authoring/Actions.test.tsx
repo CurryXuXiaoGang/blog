@@ -776,3 +776,13 @@ describe('选择文章语言', () => {
     expect(flush).not.toHaveBeenCalled()
   })
 })
+
+describe('作者写的内容不翻译：确认框按所选语言', () => {
+  it('作者写的内容不翻译 / 确认框里的标题按文章语言标 en', () => {
+    const state = saved(DRAFT)
+    show({ ...state, fields: { ...FIELDS, title: 'Sample', language: 'en' } })
+    click('删除草稿')
+
+    expect(within(dialog()).getByText('Sample')).toHaveAttribute('lang', 'en')
+  })
+})

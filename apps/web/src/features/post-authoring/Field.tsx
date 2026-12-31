@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
-import { CONTENT_LANG } from '@/lib/i18n/lang'
+import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import { cleanBody, cleanLine } from './cleanText'
 import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
@@ -18,6 +18,8 @@ type Input = HTMLInputElement | HTMLTextAreaElement
 type Props = {
   label: string
   value: string
+  /** The post's, which what is written here is marked with; unknown counts as Chinese. */
+  language?: Lang
   /** `summary` is one line of text shown over several; only `body` keeps line breaks. */
   kind: 'title' | 'summary' | 'slug' | 'body'
   /** The most characters a save accepts. */
@@ -35,7 +37,19 @@ type Props = {
 
 /** A labelled input that never holds what a save would refuse, except while composing. */
 export default function Field(props: Props) {
-  const { label, value, kind, limit, hint, readOnly, inputRef, tools, onEdit, onComposing } = props
+  const {
+    label,
+    value,
+    language,
+    kind,
+    limit,
+    hint,
+    readOnly,
+    inputRef,
+    tools,
+    onEdit,
+    onComposing,
+  } = props
   const id = useId()
   const t = useWriteText()
   const composing = useRef(false)
@@ -87,7 +101,7 @@ export default function Field(props: Props) {
     id,
     value,
     readOnly,
-    lang: CONTENT_LANG,
+    lang: htmlLang(language ?? 'zh'),
     'aria-invalid': error ? true : undefined,
     'aria-describedby':
       [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(' ') || undefined,

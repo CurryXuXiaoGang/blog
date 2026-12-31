@@ -315,6 +315,7 @@ export default function Actions(props: Props) {
         <ConfirmDialog
           {...wording(question)}
           authored={question.kind === 'remove' ? question.seen.fields.title.trim() : undefined}
+          language={question.seen.fields.language}
           open={open}
           busy={busy}
           tone={TONES[question.kind]}

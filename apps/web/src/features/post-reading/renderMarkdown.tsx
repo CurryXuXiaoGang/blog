@@ -78,8 +78,8 @@ function rebuild() {
 
 /**
  * A <pre> carries the interface language, for its name; what it holds is the author's, so every
- * child is marked with the post's language. Text needs an element for that, which also keeps a leading line
- * break: right after the tag in the server HTML, the browser would drop it.
+ * child is marked with the post's language. Text needs an element for that, which also keeps a
+ * leading line break: right after the tag in the server HTML, the browser would drop it.
  */
 function markPreContent(tree: Root, lang: string) {
   for (const el of elements(tree)) {

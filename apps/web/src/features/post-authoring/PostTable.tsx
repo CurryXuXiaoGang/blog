@@ -5,7 +5,7 @@ import { Pagination } from '@/features/post-listing'
 import { createAdminApi, type AdminApi, type AdminResult } from '@/lib/admin-api'
 import type { AdminPostPage, AdminPostSummary } from '@/lib/api-client'
 import { formatDate, formatDateTime } from '@/lib/dates'
-import { CONTENT_LANG } from '@/lib/i18n/lang'
+import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { discardBackup, listBackups, type StoredBackup } from './backup'
 import DiscardButton from './DiscardButton'
@@ -37,11 +37,11 @@ function when({ status, savedAt, publishedAt }: AdminPostSummary, t: Translate):
 }
 
 /** A post's title in the author's words, or the interface's word for having none. */
-function RowTitle({ id, title }: { id: string; title: string }) {
+function RowTitle({ id, title, language }: { id: string; title: string; language?: Lang }) {
   const t = useWriteText()
   const written = title.trim() !== ''
   return (
-    <p id={id} className={styles.rowTitle} lang={written ? CONTENT_LANG : undefined}>
+    <p id={id} className={styles.rowTitle} lang={written ? htmlLang(language ?? 'zh') : undefined}>
       {written ? title : t('untitled')}
     </p>
   )
@@ -53,7 +53,7 @@ function Row({ post }: { post: AdminPostSummary }) {
   return (
     <li className={styles.row}>
       <div className={styles.rowText}>
-        <RowTitle id={titleId} title={post.title} />
+        <RowTitle id={titleId} title={post.title} language={post.language} />
         <p className={styles.meta}>
           <StatusBadge status={post.status} />
           {post.status === 'published' && post.hasUnpublishedChanges && (
@@ -92,7 +92,7 @@ function BackupList({
           return (
             <li key={titleId} className={styles.row}>
               <div className={styles.rowText}>
-                <RowTitle id={titleId} title={data.title} />
+                <RowTitle id={titleId} title={data.title} language={data.language} />
                 <p className={styles.meta}>
                   {t('lastChanged', { time: formatDateTime(data.changedAt) })}
                 </p>
@@ -107,6 +107,7 @@ function BackupList({
                 </a>
                 <DiscardButton
                   title={data.title}
+                  language={data.language}
                   describedBy={titleId}
                   onDiscard={() => onDiscard(backup)}
                 >

@@ -64,8 +64,10 @@ export default function ConflictPanel({ mine, theirs, onMine, onTheirs }: Props)
                   : name === 'language'
                     ? language && LANGUAGE_NAMES[language]
                     : contents[side][name]
-              // The name of a language is in that language; the rest is the post's.
-              const lang = name === 'language' && language ? htmlLang(language) : CONTENT_LANG
+              // The name of a language is in that language, a tag belongs to no one post, and the
+              // rest is in that side's language.
+              const written = htmlLang(language ?? 'zh')
+              const lang = name === 'tags' ? CONTENT_LANG : written
               const whoseId = `${id}-${name}-${side}`
               return (
                 <Fragment key={side}>
@@ -76,7 +78,7 @@ export default function ConflictPanel({ mine, theirs, onMine, onTheirs }: Props)
                       <textarea
                         className={styles.longText}
                         aria-labelledby={`${id}-${name} ${whoseId}`}
-                        lang={CONTENT_LANG}
+                        lang={written}
                         rows={8}
                         readOnly
                         value={text}

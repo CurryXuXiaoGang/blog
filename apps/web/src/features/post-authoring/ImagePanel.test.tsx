@@ -968,3 +968,18 @@ describe('切换语言与插入图片', () => {
     expect(api.uploadImage).toHaveBeenCalledOnce()
   })
 })
+
+describe('作者写的内容不翻译：图片描述输入框', () => {
+  it('作者写的内容不翻译 / 改选后输入框跟着变：图片描述框立即是 en', async () => {
+    await open()
+    await choose(file())
+    const alt = () => within(list()).getByRole<HTMLInputElement>('textbox')
+    fireEvent.change(alt(), { target: { value: '示例描述' } })
+    expect(alt().lang).toBe('zh-CN')
+
+    fireEvent.click(screen.getByRole('radio', { name: 'English' }))
+
+    expect(alt().lang).toBe('en')
+    expect(alt()).toHaveValue('示例描述')
+  })
+})

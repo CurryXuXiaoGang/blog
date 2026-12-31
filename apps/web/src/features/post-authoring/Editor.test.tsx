@@ -2578,3 +2578,70 @@ describe('语言与正文明显不符时提醒', () => {
     expect(reminders()).toEqual([])
   })
 })
+
+describe('作者写的内容不翻译：标注跟文章语言', () => {
+  const NAMES = ['标题', '摘要', '地址', '正文（Markdown）']
+  const langs = (names: string[]) => names.map((name) => field(name).lang)
+
+  it('作者写的内容不翻译 / 英文界面编辑中文文章：输入框标 zh-CN，html 是 en', async () => {
+    api.get.mockResolvedValue(found(post({ title: '示例文章' })))
+    await openIn('en')
+
+    expect(field('Title')).toHaveValue('示例文章')
+    expect(langs(['Title', 'Summary', 'Address', 'Body (Markdown)'])).toEqual(
+      Array(4).fill('zh-CN'),
+    )
+    expect(document.documentElement.lang).toBe('en')
+  })
+
+  it('作者写的内容不翻译 / 改选后输入框跟着变：立即是 en，文字不变', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    const values = () => NAMES.map((name) => field(name).value)
+    const before = values()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'English' }))
+
+    expect(langs(NAMES)).toEqual(Array(4).fill('en'))
+    expect(values()).toEqual(before)
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('作者写的内容不翻译 / 回应没有语言：输入框标 zh-CN', async () => {
+    const unreported = post()
+    delete unreported.language
+    api.get.mockResolvedValue(found(unreported))
+    await open(ID)
+
+    expect(langs(NAMES)).toEqual(Array(4).fill('zh-CN'))
+  })
+
+  it('作者写的内容不翻译 / 改选后预览按所选语言标记，不等保存', async () => {
+    api.get.mockResolvedValue(found(post()))
+    // Never answered, so that the post still says 中文.
+    api.save.mockReturnValue(new Promise(() => {}))
+    await open(ID)
+    fireEvent.click(screen.getByRole('radio', { name: 'English' }))
+    fireEvent.click(screen.getAllByRole('button', { name: '预览' })[0]!)
+    await vi.dynamicImportSettled()
+    await pass(0)
+
+    expect(document.querySelector<HTMLElement>('[data-post-body]')!.lang).toBe('en')
+    expect(screen.getByRole('heading', { level: 1, name: '示例' }).lang).toBe('en')
+  })
+
+  it.each([
+    ['备份带着语言，按备份的', 'en', 'zh', 'en'],
+    ['备份没带语言，按这篇文章的', undefined, 'en', 'en'],
+  ] as const)(
+    '作者写的内容不翻译 / 丢弃备份的确认框标题：%s',
+    async (_, kept, server, expected) => {
+      writeBackup(ID, backup({ title: '没保存的', ...(kept && { language: kept }) }))
+      api.get.mockResolvedValue(found(post({ language: server })))
+      await open(ID)
+      fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
+
+      expect(within(screen.getByRole('dialog')).getByText('没保存的').lang).toBe(expected)
+    },
+  )
+})

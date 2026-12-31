@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { CONTENT_LANG } from '@/lib/i18n/lang'
+import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import type { ConfirmText } from './confirmText'
 import styles from './write.module.css'
 
@@ -11,6 +11,8 @@ type Props = Omit<ConfirmText, 'lines'> & {
   closing?: string
   /** What the author wrote, quoted in the first line: marked so that it is read as it is. */
   authored?: string
+  /** The language of the post `authored` is from; unknown counts as Chinese. */
+  language?: Lang
   /** The answer was yes and is being carried out: nothing can be clicked twice. */
   busy: boolean
   tone?: 'primary' | 'plain' | 'danger'
@@ -26,6 +28,7 @@ export default function ConfirmDialog(props: Props) {
     lines,
     closing,
     authored,
+    language,
     confirm,
     cancel,
     busy,
@@ -87,7 +90,7 @@ export default function ConfirmDialog(props: Props) {
         {authored && typeof first === 'string' && at >= 0 ? (
           <>
             {first.slice(0, at)}
-            <span lang={CONTENT_LANG}>{authored}</span>
+            <span lang={htmlLang(language ?? 'zh')}>{authored}</span>
             {first.slice(at + authored.length)}
           </>
         ) : (
