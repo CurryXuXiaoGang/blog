@@ -83,6 +83,7 @@ class DraftStore:
             title=package.title,
             summary=package.summary,
             body_markdown=render_body(package.body, urls),
+            language=package.language,
         )
         async with self._sessions() as session:
             if package.replace:
