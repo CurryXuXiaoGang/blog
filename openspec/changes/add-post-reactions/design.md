@@ -229,6 +229,22 @@
 - 站长有已注销标记时仍能写作，这是有意的（理由见上一节），加一条测试固定下来。
 - `/me` 删除成功的提示改为列出删了什么（点赞、收藏、昵称）：受邀作者的文章与名单记录还在，「你在博客的数据」说得过大。确认区的标题不改，它下面的说明已逐项列出。
 
+### 日志不含数据库报错里的账号编号（任务书「补充九」；做法为 Agent 自定）
+
+PostgreSQL 报错的 DETAIL 会引用冲突的键或整行，`hide_parameters` 只管 SQLAlchemy 的参数，管不到它。逐表核对：
+
+| 表（含账号编号的键） | 应用里的写入 | 会不会冲突报错 |
+|---|---|---|
+| `readers`（`user_id` 唯一） | `add_reader` | 不会：`ON CONFLICT (user_id) DO NOTHING` |
+| `deleted_accounts`（主键） | `add_deleted_account` | 不会：同上 |
+| `post_likes`、`post_favorites`（`post_id`+`user_id` 主键） | `add_reaction` | 不会：两列键 `DO NOTHING`；外键报错只引用 `post_id` |
+| `authors`（主键） | 应用不写，由人用 SQL 维护 | 应用里不会 |
+| `posts`、`post_working_copies`、`media`（`user_id` 不是唯一键） | 普通写入 | 不会按编号冲突，但检查约束或非空约束不符时 DETAIL 是整行，含受邀作者编号 |
+
+- 统一在 `core/log_redaction.py` 的脱敏过滤里去掉：从 `DETAIL:` 到 SQLAlchemy 的 `[SQL: ` 行、下一段异常链的提示或文末，换成 `DETAIL: [redacted]`。它挂在根日志唯一的处理器上，应用、uvicorn、sqlalchemy、asyncio 的日志都经过，正文、traceback、异常链与异常组都覆盖。备选：逐处接住 `IntegrityError` —— 管不到整行的那一类，也管不到以后新加的写入。
+- 不按「一行」去：被引用的值自己可以有换行，编号可能在后面几行。代价是同一条报错的 HINT、CONTEXT 与异常的附注也一起去掉；错误类型、约束名、SQL 语句（无参数）保留。
+- 管不到的：数据库服务器自己的日志、`psql` 与 Alembic 命令行的输出，它们不经过应用的日志。
+
 ## Baseline Compliance
 
 | 基线条款 | 本设计如何满足 | 是否偏离及理由 |
