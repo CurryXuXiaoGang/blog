@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
-import { Article } from '@/features/post-reading'
+import { Article, articleJsonLd, articleShareImage } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
 import { RelatedPosts } from '@/features/post-search'
 import { apiOptions } from '@/lib/api'
@@ -33,6 +33,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     url,
     // An article that names no language is Chinese.
     lang: data.language ?? 'zh',
+    image: await articleShareImage(data),
     article: { publishedTime: publishedAt, modifiedTime: updatedAt },
   })
 }
@@ -67,5 +68,15 @@ export default async function PostPage({ params, searchParams }: Props) {
   }
 
   if (!related.data) logReadFailure('related', related, slug)
-  return <Article post={data} related={<RelatedPosts posts={related.data?.items ?? []} />} />
+  const jsonLd = articleJsonLd(data, data.url, await articleShareImage(data))
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        // eslint-disable-next-line react/no-danger -- JSON.stringify 的结果且 < 已转义（design D14）
+        dangerouslySetInnerHTML={{ __html: jsonLd }}
+      />
+      <Article post={data} related={<RelatedPosts posts={related.data?.items ?? []} />} />
+    </>
+  )
 }

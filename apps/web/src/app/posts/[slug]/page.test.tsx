@@ -110,6 +110,21 @@ describe('文章页内容', () => {
   })
 })
 
+/** The page renders an async component, which only a server can; this one is awaited here. */
+async function openArticle() {
+  const [data, article] = (await PostPage(props())).props.children as React.ReactElement[]
+  const type = article!.type as (props: unknown) => Promise<React.ReactElement>
+  return render(
+    <>
+      {data}
+      {await type(article!.props)}
+    </>,
+  )
+}
+
+const jsonLd = (container: HTMLElement) =>
+  container.querySelectorAll('script[type="application/ld+json"]')
+
 describe('文章页的相关文章', () => {
   const POST = {
     slug: 'a',
@@ -126,13 +141,6 @@ describe('文章页的相关文章', () => {
     title: `示例 ${slug}`,
     publishedAt: '2026-12-10T04:00:00Z',
   }))
-
-  /** The page renders an async component, which only a server can; this one is awaited here. */
-  async function openArticle() {
-    const article = await PostPage(props())
-    const type = article.type as (props: unknown) => Promise<React.ReactElement>
-    return render(await type(article.props))
-  }
 
   it('相关文章 / 相似的排在前面：在正文之后、上一篇与下一篇之前', async () => {
     apiAnswers(200, POST)
@@ -281,4 +289,56 @@ describe('文章页的简介与规范地址', () => {
       expect(await generateMetadata(props())).toEqual({ robots: { index: false } })
     },
   )
+})
+
+describe('文章页的分享图与结构化数据', () => {
+  beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
+  afterEach(() => vi.unstubAllEnvs())
+
+  const path = `/media/${'a'.repeat(32)}-1200x800.jpg`
+  const POST = {
+    slug: 'a',
+    title: '</script><b>x</b>',
+    summary: '这是摘要',
+    url: 'https://blog.curryxu.com/posts/a/',
+    language: 'zh',
+    publishedAt: '2026-12-01T08:00:00Z',
+    updatedAt: '2026-12-02T08:00:00Z',
+    readingMinutes: 1,
+    bodyMarkdown: `![示意图](${path})`,
+    previous: null,
+    next: null,
+  }
+  const image = `https://blog.curryxu.com${path}`
+
+  it('分享图的选择 / 取第一张合格的图：og:image 是正文里的图', async () => {
+    apiAnswers(200, POST)
+
+    expect((await generateMetadata(props())).openGraph).toMatchObject({
+      images: [{ url: image, width: 1200, height: 800, alt: '示意图' }],
+    })
+  })
+
+  it('文章结构化数据 / 标题含标记字符：一段 JSON-LD，没有多出的元素', async () => {
+    apiAnswers(200, POST)
+    const { container } = await openArticle()
+
+    expect(jsonLd(container)).toHaveLength(1)
+    const json = jsonLd(container)[0]!.textContent!
+    expect(json).not.toContain('<')
+    expect(JSON.parse(json)).toMatchObject({
+      headline: POST.title,
+      image,
+      mainEntityOfPage: POST.url,
+    })
+    expect(container.querySelector('b')).toBeNull()
+  })
+
+  it.each([500, undefined])('文章结构化数据 / 读不到文章（%s）时不输出', async (status) => {
+    apiAnswers(status)
+    captureLog()
+    const { container } = render(await PostPage(props()))
+
+    expect(jsonLd(container)).toHaveLength(0)
+  })
 })
