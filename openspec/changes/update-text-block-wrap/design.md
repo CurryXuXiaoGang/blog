@@ -29,6 +29,9 @@ G1 批准来源：待办 144，owner 回答 e3325（2026-12-31）「可以，做
 - **D6 无障碍检查写在 `post-reading.spec.ts`，单元测试并入 `renderMarkdown.test.tsx`** —— 备选：`post-quality.spec.ts`、新建组件测试文件 —— 理由：同一需求的测试放一处，现成的渲染辅助可用 —— 来源：Agent 自定 —— 依据：arch.md §5。
 - **D7 选中后用键盘复制时，比对忽略末尾的一个换行** —— 备选：要求逐字相等 —— 理由：代码块内容本身以换行结尾，选中整块可能带上它，与换行显示无关；「复制」按钮仍要求逐字相等 —— 来源：Agent 自定。
 - **D8 受影响的 e2e 文件为 `post-reading`、`write-preview`、`post-quality`、`keyboard`** —— 备选：只跑前两个 —— 理由：后两个覆盖文章页的无障碍与键盘操作 —— 来源：Agent 自定 —— 依据：arch.md §5。
+- **D9 删掉 `pre` 上的 `eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex`** —— 理由：`tabIndex` 变成条件值后，ESLint 报这条指令没有被用到；不是放宽检查 —— 来源：Agent 自定。
+- **D10 在 plan 之外加三类断言：鼠标拖选后复制、画面上的缩进与空行位置、Tab 顺序跳过换行块** —— 理由：前两类是协调者对实施阶段的要求；Tab 顺序直接证明 C4 —— 来源：前两类协调者定，Tab 顺序 Agent 自定。
+- **D11 鼠标拖选用例把视口高度设为 1600，「点复制」与全选用例用 320 宽** —— 理由：整块可见，拖选中途不滚动；320 宽时各长行确实换行 —— 来源：Agent 自定。
 
 ## Baseline Compliance
 
