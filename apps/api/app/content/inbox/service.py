@@ -169,14 +169,16 @@ class DraftStore:
                 n = 0
                 while True:
                     image_id = await asyncio.to_thread(media_id, image.data, n)
-                    row = await media_repositories.find(session, image_id)
-                    # a deleted one keeps its id: `_upload` will pass over it too
-                    if row is None or not row.deleted_at:
+                    row = await media_repositories.find(session, image_id, owner_id=None)
+                    if row is None:
+                        if not await media_repositories.exists(session, image_id):
+                            break
+                    elif not row.deleted_at:
                         break
+                    # a deleted one or another writer's keeps its id: `_upload` passes over it too
                     n += 1
                 sizes[image_id] = image.clean_size
-            service = MediaService(session, self._storage, self._clock, self._memory)
-            await service.room_for(sizes)
+            await self._media(session).room_for(sizes)
 
     async def _upload(self, data: bytes) -> str:
         """The address of the stored picture; a deleted one is stored again under another id."""
@@ -184,15 +186,18 @@ class DraftStore:
         while True:
             image_id = await asyncio.to_thread(media_id, data, n)
             async with self._sessions() as session:
-                service = MediaService(session, self._storage, self._clock, self._memory)
                 try:
-                    stored, _ = await service.upload(image_id, data)
+                    stored, _ = await self._media(session).upload(image_id, data)
                 except ConflictError as error:
                     if not error.extra or error.extra.get("code") != "id_in_use":
                         raise
                     n += 1
                 else:
                     return stored.url
+
+    def _media(self, session: AsyncSession) -> MediaService:
+        """Pictures from the channel are the site owner's."""
+        return MediaService(session, self._storage, self._clock, self._memory, owner_id=None)
 
     def _admin(self, session: AsyncSession) -> AdminService:
         return AdminService(session, public_site_url=self._public_site_url, owner_id=None)

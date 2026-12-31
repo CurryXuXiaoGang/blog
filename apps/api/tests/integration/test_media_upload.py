@@ -20,12 +20,24 @@ from moto import mock_aws
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.inbox.package import media_id as package_media_id
+from app.content.inbox.package import post_id
+from app.content.inbox.service import DraftStore
 from app.content.media import service as media_service
 from app.content.media.models import Media
 from app.core.images import CleanImage
 from app.core.quota import lock_quota
 from tests.image_samples import jpeg, png, png_chunk
-from tests.integration.admin_client import STRANGER, admin_client, build_app
+from tests.integration.admin_client import (
+    SITE,
+    STRANGER,
+    WRITER,
+    WRITER_B,
+    add_writer,
+    admin_client,
+    build_app,
+)
+from tests.integration.test_agent_drafts import _package
 
 ENDPOINT = "http://s3.invalid"
 REGION = "ap-southeast-1"
@@ -460,3 +472,81 @@ def test_只有作者能上传和管理图片__接口契约声明二进制请求
     assert {"200", "201", "400", "401", "403", "409", "413", "429", "503"} <= set(
         operation["responses"]
     )
+
+
+@pytest.mark.parametrize("actor", ["another_writer", "owner"])
+async def test_图片按账号隔离__用别人的编号上传(
+    app: FastAPI,
+    postgres_url: str,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+    bucket: Any,
+    actor: str,
+) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    media_id = uuid.uuid4()
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        assert (await _put(writer, png(20, 10), media_id)).status_code == 201
+    key = f"media/{media_id.hex}.png"
+    stored = bucket.get_object(Bucket=BUCKET, Key=key)["Body"].read()
+
+    async with admin_client(postgres_url, app=app, sub=WRITER_B) as another:
+        other = another if actor == "another_writer" else author
+        response = await _put(other, png(30, 40), media_id)
+
+    _assert_problem(response, 409, "id_in_use")
+    assert "url" not in response.json()
+    assert "/media/" not in response.text
+    assert _keys(bucket) == [key]
+    assert bucket.get_object(Bucket=BUCKET, Key=key)["Body"].read() == stored
+    row = await db_session.get_one(Media, media_id)
+    assert (row.user_id, row.width, row.height) == (WRITER, 20, 10)
+
+
+def _store(app: FastAPI) -> DraftStore:
+    state = app.state
+    return DraftStore(state.session_factory, state.storage, state.clock, state.reader_memory, SITE)
+
+
+async def test_图片按账号隔离__代存图片编号被别人占了(
+    app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    data = png(20, 10)
+    taken = package_media_id(data)
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        assert (await _put(writer, data, taken)).status_code == 201
+    package = _package()
+
+    outcome = await _store(app).store(package)
+
+    assert (outcome.status, outcome.post_id) == ("saved", post_id(package))
+    mine = package_media_id(data, 1)
+    assert (await db_session.get_one(Media, mine)).user_id is None
+    assert (await db_session.get_one(Media, taken)).user_id == WRITER
+    draft = (await author.get(f"/api/v1/admin/posts/{outcome.post_id}")).json()
+    assert mine.hex in draft["bodyMarkdown"]
+    assert taken.hex not in draft["bodyMarkdown"]
+
+
+async def test_图片按账号隔离__代存图片编号被别人占了仍计入限额(
+    app: FastAPI,
+    postgres_url: str,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+    bucket: Any,
+) -> None:
+    await add_writer(db_session, WRITER)
+    first, second = png(20, 10), png(30, 40)
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        assert (await _put(writer, first, package_media_id(first))).status_code == 201
+    # room for one more today, and the package needs two
+    await _add(db_session, *(_row() for _ in range(48)))
+    package = _package("![一]({{a}})\n![二]({{b}})\n", {"a": first, "b": second})
+
+    outcome = await _store(app).store(package)
+
+    assert [error["code"] for error in outcome.errors] == ["daily_limit"]
+    assert await _count(db_session) == 49
+    assert len(_keys(bucket)) == 1
