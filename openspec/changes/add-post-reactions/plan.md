@@ -22,7 +22,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - docs/baseline/design.md §2.1：「组件里**禁止写死**色值、字号、间距、圆角，只能引用令牌。」
 - docs/baseline/design.md §7、§8：WCAG 2.2 AA；移动端点击范围 44×44；320px 无横向滚动条。§9：中英两套，不用感叹号和表情符号。
 - sdd-standard §4：每个 Task 先写失败测试并确认按预期失败。
-- 读不建资料（design D33）：GET 不调 `ensure_reader`、不写库；昵称只更新已有行。
+- 读不建资料（design D33）：GET 不调 `ensure_reader`、不写库；昵称只在点赞、收藏（含取消）、评论、举报时更新（design D7）；GET、导出都不更新；取消操作不建行。
 - `erase_reader` 只删本规划的表，不删多作者第 4 批的文章举报；该表存在时导出含本人写的内容、时间、处理结果（design D34）。
 - 点赞收藏开关 `REACTIONS_ENABLED` 默认 `false`（design D31）：Task 7 先写 `test_默认关闭__404且不写库`，Task 8 写默认关闭时不显示控件；其余测试与 e2e 显式打开；`deploy/` 模板不设它。
 - 迁移文件名日期与序号取实施当天和当时的单一迁移头（下文写作 `..._post_view_counts` 等后缀，序号不预定）。
@@ -39,8 +39,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 3.1
 - Proves: integration-curryxu / 三条改动需求；reader-data / 只公开昵称
 - Files: Create `apps/api/app/core/reader.py`、`app/content/interactions/{reader_repository,reader_service}.py`、迁移 `*_readers.py`、`tests/integration/test_reader_auth.py`、`tests/integration/reader_client.py`；Modify `app/core/problem.py`（`/api/v1/me/` 同样 `private, no-store`）、`interactions/models.py`、`tests/integration/test_credential_privacy.py`
-- Interfaces: `Identity` 增 `nickname: str | None`、`nickname_rev: int`；`async def require_reader(request) -> Identity`（401 `unauthenticated`；非 GET 的 Origin 不符 403 `origin_not_allowed`；已在 `deleted_accounts` 401）；`class ReaderRoute(APIRoute)`（读请求体前鉴权；体 > 16384 字节 413）；`async def find_reader(identity) -> Reader | None`（只读；GET 只用它）；`async def refresh_nickname(reader, identity)`（只更新已有行，只在非 GET 中调用）；`async def ensure_reader(identity) -> Reader`（只在写操作中调用）（`id: UUID, user_id: str, nickname: str | None, nickname_rev: int, trusted_at, blocked_at`）
-- RED: `test_读者接口不要求两步验证`、`test_读者接口的响应不被缓存`、`test_跨站写请求__403`、`test_改昵称后__按修改次数更新`（旧次数不覆盖新昵称）、`test_昵称清洗`（去首尾空白与 Unicode 控制字符，空则当作没有，超过 40 字截断）、`test_读者操作的日志__无账号编号`、`test_只读不建读者资料__GET后没有任何行`
+- Interfaces: `Identity` 增 `nickname: str | None`、`nickname_rev: int`；`async def require_reader(request) -> Identity`（401 `unauthenticated`；非 GET 的 Origin 不符 403 `origin_not_allowed`；已在 `deleted_accounts` 401）；`class ReaderRoute(APIRoute)`（读请求体前鉴权；体 > 16384 字节 413）；`async def find_reader(identity) -> Reader | None`（只读；GET 只用它）；`async def refresh_nickname(reader, identity)`（只更新已有行，只在点赞、收藏、评论、举报及其取消中调用）；`async def ensure_reader(identity) -> Reader`（只在写操作中调用）（`id: UUID, user_id: str, nickname: str | None, nickname_rev: int, trusted_at, blocked_at`）
+- RED: `test_读者接口不要求两步验证`、`test_读者接口的响应不被缓存`、`test_跨站写请求__403`、`test_改昵称后__按修改次数更新`（直接调 `refresh_nickname`：旧次数不覆盖新昵称）、`test_昵称清洗`（去首尾空白与 Unicode 控制字符，空则当作没有，超过 40 字截断）、`test_读者操作的日志__无账号编号`、`test_只读不建读者资料__GET后没有任何行`
 - GREEN: 复用 `app.state.token_verifier`；`readers`、`deleted_accounts` 表
 - Verify: `uv run pytest tests/integration/test_reader_auth.py tests/integration/test_credential_privacy.py tests/integration/test_admin_access.py` → passed
 
@@ -58,7 +58,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: post-reactions / 登录读者可以点赞和取消、收藏只有本人可见、点赞收藏的频率限制、我的收藏列表
 - Files: Create `interactions/{reactions_router,reactions_service,reactions_repository}.py`、迁移 `*_post_reactions.py`、`tests/integration/test_reactions.py`；Modify `models.py`、`router.py`、`views_service.py`（stats 增 `likes`）、生成物
 - Interfaces: `GET /api/v1/me/posts/{slug} -> {liked: bool, favorited: bool}`；`PUT|DELETE /api/v1/me/posts/{slug}/like`、`.../favorite -> 同上`；`GET /api/v1/me/favorites?page&page_size -> {items:[{slug,title,favoritedAt}], page, pageSize, total}`
-- RED: `test_点赞与取消__总数3到4到3`、`test_重复请求__数不变`、`test_直接调用接口__401且无写入且存在与否相同`、`test_别人看不到`、`test_下线的文章__不在列表且标题不出现`、`test_超过每分钟次数__429`、`test_超过24小时500次`、`test_只打开页面__取点赞状态与收藏列表后readers为空`、`test_第一次写操作__建一行`
+- RED: `test_点赞与取消__总数3到4到3`、`test_重复请求__数不变`、`test_直接调用接口__401且无写入且存在与否相同`、`test_别人看不到`、`test_下线的文章__不在列表且标题不出现`、`test_超过每分钟次数__429`、`test_超过24小时500次`、`test_只打开页面__取点赞状态与收藏列表后readers为空`、`test_第一次写操作__建一行`、`test_改昵称后_只打开我的页__署名不变`（新昵称令牌 GET /me 各接口后 `readers.nickname` 仍是旧值）、`test_改昵称后_写操作之后__署名更新`（点赞与收藏各一次后为新值）
 - GREEN: 主键 `(post_id, user_id)` 上 `ON CONFLICT DO NOTHING`；repository 读者侧方法一律收 `user_id`
 - Verify: `uv run pytest tests/integration/test_reactions.py` → passed
 
