@@ -141,6 +141,58 @@ Task 1 至 9 各自单独复查（Task 10 由整分支复查覆盖）；整分�
 
 ## OpenSpec Verify
 
+时间：2026-12-31。commit：`6437735`（最后一个提示句提交另行补记）。是否新上下文：是，执行者没有参与写代码。
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | 任务 12/12；ADDED、MODIFIED 需求都有实现；`openspec validate --strict` 通过 |
+| Correctness | 场景都有实现与测试；GitHub 对 `6437735` 的完整 `make check`、`make e2e` 结果本节没有核对 |
+| Coherence | 实现与 design D1 至 D26 一致 |
+
+本会话实际跑过的：后端 14 个相关测试文件 524 条通过（`e9507e6`，之后后端没有改动）；前端 `src/features`、`src/lib`、`src/app` 2238 条通过（`6437735`）；origin/main 的后端测试套上迁移 0010（真实 PostgreSQL）281 过、1 失败，失败的是旧代码的 alembic check（旧模型没有这两列，属预期）；文章页首屏脚本（生产构建、gzip）main 146703、`e9507e6` 146671 字节。临时改坏实现确认测试会失败后均已还原。
+
+### CRITICAL
+
+无。
+
+### WARNING
+
+| 事项 | 处理 |
+|---|---|
+| 接口回应没有语言时读者页标成 en（`e9507e6`） | 已改（`2783283`）；改回原写法 4 条用例失败 |
+
+### SUGGESTION
+
+| 事项 | 处理 |
+|---|---|
+| 放弃修改事后认出已做成时没清「意外」标记 | 已改（`fb68e58`）；去掉后用例失败 |
+| 删除进行中单选不可点没有测试 | 已补（`15e127c`）；去掉 `state.deleting` 后用例失败 |
+| `changes()` 的 `sure`、`mine` 条件没有测试守着 | 已补（`15e127c`）；去掉后用例失败 |
+| 段落里手写的 `<code>` 被计数 | 已改（`ce85514`）；改回后 3 条用例失败 |
+| 邮箱地址被计数；不含空格的中文脚注没有计数 | 不改：只在正文很短时可能误报，提醒不阻止发布 |
+
+### 与真旧后端的对照（origin/main 代码、真实 PostgreSQL）
+
+带 `language` 的新建和保存都回 400 `validation_failed`，errors 只有 `{field: "body", code: "invalid_format", message: "格式不正确"}`，不会点名 language。测试里的假旧后端另有几处和真的不同，结论不受影响：真的放弃修改不碰语言列（只有语言不同时版本号不变）；发布在读者内容没变时版本号不变；冲突的 `current.status` 是实际状态；读取一致。
+
+发布那几分钟里，若「更新」由旧任务处理，页面说已更新但语言没有发布出去；之后新后端显示还有未发布的修改，再点一次即可。接受。
+
+补记：`913ddd5`、`70ee71d`（旧后端拒收时的提示句）已复核：认不出任何一项时说服务器出了问题，认得的项照列；测试的假旧后端换成上面实测的回应；design 的 D3、Risks 与实测一致。`70ee71d` 上 `src/features/post-authoring` 1711 条通过。无新增 CRITICAL、WARNING。
+
+浏览器核对的结果见 PR 22 正文。
+
 ## Baseline Compliance
+
+对照 docs/baseline/arch.md（代码规范）与 docs/baseline/design.md（界面规范），由独立复查核对。
+
+| 条款 | 结论 |
+|---|---|
+| arch §3 分层、迁移先扩展、接口约定 | 符合：SQL 只在 repositories 与迁移；0010 只加列与约束；只增字段和一个可选查询参数 |
+| arch §4 编码 | 依赖清单与锁文件没有变化；lint、typecheck 见 Implementation Evidence（本节没有重跑） |
+| arch §5 测试分层 | 符合 |
+| arch §6 性能 | 符合：文章页首屏脚本 146671 字节（`e9507e6`，150 KB 以内） |
+| arch §7 安全 | 符合：公开接口只读已发布表的语言；跨域来源没有变 |
+| design §2、§4、§7、§9 | 符合：只用现有令牌；内容语言标注；中英两套文案，中文原有文字未改 |
+| design §5、§7、§8 浏览器核对 | 结果见 PR 22 正文 |
 
 ## Human Acceptance
