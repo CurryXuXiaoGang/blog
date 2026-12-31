@@ -543,3 +543,35 @@ describe('写作页面的英文界面', () => {
     expect(screen.getByText('Loading…')).toBeInTheDocument()
   })
 })
+
+describe('作者写的内容不翻译：图片页按各自的语言', () => {
+  const english = image(1, {
+    alt: 'A sample picture',
+    altLanguage: 'en',
+    posts: [{ ...use(1, 'Sample post', true), language: 'en' }],
+  })
+
+  it('作者写的内容不翻译 / 图片页：英文文章的描述与标题是 en，界面文字跟界面', async () => {
+    images.mockResolvedValue(found([english]))
+    renderIn('zh', <ImageLibrary authUrl="https://curryxu.com" />)
+    await act(async () => {})
+
+    expect(screen.getByText('A sample picture')).toHaveAttribute('lang', 'en')
+    expect(screen.getByText('Sample post')).toHaveAttribute('lang', 'en')
+    expect(screen.getByText(/上传/).closest('[lang]')).toBe(document.documentElement)
+    expect(document.documentElement.lang).toBe('zh-CN')
+    await press('删除')
+    expect(within(dialog()).getByText('Sample post')).toHaveAttribute('lang', 'en')
+  })
+
+  it('作者写的内容不翻译 / 图片页：回应没有语言时标 zh-CN', async () => {
+    const old: Partial<AdminMediaItem> = image(1, { posts: [use(1, '示例：爬山', true)] })
+    delete old.altLanguage
+    delete (old.posts![0] as Partial<AdminMediaItem['posts'][number]>).language
+    images.mockResolvedValue(found([old as AdminMediaItem]))
+    await show()
+
+    expect(screen.getByText('示例图 1')).toHaveAttribute('lang', 'zh-CN')
+    expect(screen.getByText('示例：爬山')).toHaveAttribute('lang', 'zh-CN')
+  })
+})

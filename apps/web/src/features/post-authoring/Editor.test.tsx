@@ -2359,3 +2359,289 @@ describe('未保存内容的本机备份：文章语言', () => {
     },
   )
 })
+
+describe('编辑页里的文章语言', () => {
+  const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name })
+  const choose = (name: string) => fireEvent.click(radio(name))
+  const neither = () => {
+    expect(radio('中文')).not.toBeChecked()
+    expect(radio('English')).not.toBeChecked()
+  }
+  /** As an API from before the language answers. */
+  function silent(over: Partial<AdminPost> = {}) {
+    const answer = post(over)
+    delete answer.language
+    return answer
+  }
+  const panel = () => screen.getByRole('heading', { level: 2, name: '文章语言' }).parentElement!
+  const values = () =>
+    within(panel())
+      .getAllByRole('definition')
+      .map((value) => [value.textContent, value.getAttribute('lang')])
+
+  it('选择文章语言 / 新文章默认中文', async () => {
+    await open(null)
+
+    expect(radio('中文')).toBeChecked()
+    type('标题', '示例')
+    await pass(3000)
+
+    expect(radio('中文')).toBeChecked()
+    // Left out when zh: that is what the server gives a new post which says nothing.
+    expect(api.create.mock.calls[0]![1]).not.toHaveProperty('language')
+  })
+
+  it('选择文章语言 / 单选在标题之上', async () => {
+    await open(null)
+
+    expect(radio('English').compareDocumentPosition(field('标题'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+
+  it('选择文章语言 / 空白新文章只改语言', async () => {
+    await open(null)
+    choose('English')
+    await pass(5000)
+
+    expect(radio('English')).toBeChecked()
+    expect(api.create).not.toHaveBeenCalled()
+  })
+
+  it('语言参与自动保存与冲突处理 / 改选后自动保存带上语言', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    choose('English')
+    await pass(3000)
+
+    expect(api.save).toHaveBeenLastCalledWith(ID, 1, expect.objectContaining({ language: 'en' }))
+    expect(radio('English')).toBeChecked()
+  })
+
+  it('语言随草稿与发布版本走 / 放弃修改', async () => {
+    const online = { status: 'published', publicSlug: 'my-post' } as const
+    api.get.mockResolvedValue(
+      found(post({ ...online, language: 'en', hasUnpublishedChanges: true })),
+    )
+    api.discard.mockResolvedValue(found(post({ ...online, language: 'zh', version: 2 })))
+    await open(ID)
+    expect(radio('English')).toBeChecked()
+
+    click('放弃修改')
+    answer('放弃修改')
+    await pass(60_000)
+
+    expect(radio('中文')).toBeChecked()
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('语言参与自动保存与冲突处理 / 两处改语言', async () => {
+    api.get
+      .mockResolvedValueOnce(found(post({ version: 3 })))
+      .mockResolvedValue(found(post({ language: 'en', version: 4 })))
+    api.save.mockResolvedValueOnce(
+      failed({ kind: 'conflict', version: 4, savedAt: '2026-12-27T14:00:00Z', status: 'draft' }),
+    )
+    await open(ID)
+    type('标题', '乙改的标题')
+    await pass(3000)
+
+    expect(values()).toEqual([
+      ['English', 'en'],
+      ['中文', 'zh-CN'],
+    ])
+  })
+
+  it('未保存内容的本机备份 / 恢复文章语言', async () => {
+    api.get.mockResolvedValue(found(post()))
+    writeBackup(ID, backup({ language: 'en' }))
+    await open(ID)
+    expect(radio('中文')).toBeDisabled()
+    expect(radio('English')).toBeDisabled()
+    click('恢复')
+
+    expect(radio('English')).toBeChecked()
+    expect(radio('English')).toBeEnabled()
+  })
+
+  it('未保存内容的本机备份 / 旧的本机备份', async () => {
+    api.get.mockResolvedValue(found(post({ language: 'en' })))
+    writeBackup(ID, backup())
+    await open(ID)
+    click('恢复')
+
+    expect(radio('English')).toBeChecked()
+  })
+
+  it('上线期间新旧版本混用仍能写作 / 回应里没有语言', async () => {
+    api.get.mockResolvedValue(found(silent()))
+    api.save.mockImplementation(async (_: string, version: number, fields: PostFields) =>
+      found(silent({ ...fields, version: version + 1 })),
+    )
+    await open(ID)
+    neither()
+    type('标题', '只改标题')
+    await pass(3000)
+
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(api.save.mock.calls[0]![2]).not.toHaveProperty('language')
+    neither()
+  })
+
+  it('上线期间新旧版本混用仍能写作 / 语言未知时选「中文」，服务器是英文：两边都显示', async () => {
+    api.get
+      .mockResolvedValueOnce(found(silent()))
+      .mockResolvedValue(found(post({ language: 'en' })))
+    await open(ID)
+    choose('中文')
+    expect(radio('中文')).toBeChecked()
+    await pass(3000)
+
+    expect(api.save).not.toHaveBeenCalled()
+    expect(values()).toEqual([
+      ['English', 'en'],
+      ['中文', 'zh-CN'],
+    ])
+  })
+
+  it('语言参与自动保存与冲突处理 / 不合法的值：错误标在单选上', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(
+      failed({
+        kind: 'validation',
+        errors: [{ field: 'language', code: 'invalid_format', message: '格式不正确' }],
+      }),
+    )
+    await open(ID)
+    choose('English')
+    await pass(3000)
+
+    expect(screen.getByRole('group', { name: '文章语言' })).toHaveAccessibleDescription(
+      /^含有不允许的字符 /,
+    )
+  })
+})
+
+describe('语言与正文明显不符时提醒', () => {
+  const english = 'word '.repeat(50)
+  const LOOKS_ENGLISH = '正文看起来是英文，文章语言选的是中文'
+  const ask = () => fireEvent.click(screen.getByRole('button', { name: '发布' }))
+  const reminders = () => within(screen.getByRole('dialog')).queryAllByText(/正文看起来是/)
+
+  async function publishing(from: AdminPost) {
+    api.get.mockResolvedValue(found(from))
+    api.publish.mockResolvedValue(found({ ...from, status: 'published', version: 2 }))
+    await open(ID)
+    ask()
+  }
+
+  async function publish() {
+    answer('发布')
+    await pass(0)
+    expect(api.publish.mock.calls).toEqual([[ID, 1]])
+    expect(api.save).not.toHaveBeenCalled()
+  }
+
+  it('语言与正文明显不符时提醒 / 英文正文选着中文：提醒，发布后仍是中文', async () => {
+    await publishing(post({ bodyMarkdown: english }))
+
+    expect(reminders().map((line) => line.textContent)).toEqual([LOOKS_ENGLISH])
+    await publish()
+    expect(screen.getByRole('radio', { name: '中文' })).toBeChecked()
+  })
+
+  it('语言与正文明显不符时提醒 / 中文正文夹英文代码与术语：不提醒', async () => {
+    const bodyMarkdown = `${'字'.repeat(200)} ${'term '.repeat(20)}\n\n\`\`\`js\n${'const value = other\n'.repeat(100)}\`\`\``
+    await publishing(post({ bodyMarkdown }))
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('发布这篇文章？')
+    expect(reminders()).toEqual([])
+    await publish()
+  })
+
+  it('语言与正文明显不符时提醒 / 反过来：中文正文选着英文', async () => {
+    await publishing(post({ language: 'en', bodyMarkdown: '字'.repeat(300) }))
+
+    expect(reminders().map((line) => line.textContent)).toEqual([
+      '正文看起来是中文，文章语言选的是 English',
+    ])
+    await publish()
+    expect(screen.getByRole('radio', { name: 'English' })).toBeChecked()
+  })
+
+  it('语言与正文明显不符时提醒 / 回应里没有语言：不当作中文提醒', async () => {
+    const unreported = post({ bodyMarkdown: english })
+    delete unreported.language
+    await publishing(unreported)
+
+    expect(screen.getByRole('dialog')).toHaveTextContent('发布这篇文章？')
+    expect(reminders()).toEqual([])
+  })
+})
+
+describe('作者写的内容不翻译：标注跟文章语言', () => {
+  const NAMES = ['标题', '摘要', '地址', '正文（Markdown）']
+  const langs = (names: string[]) => names.map((name) => field(name).lang)
+
+  it('作者写的内容不翻译 / 英文界面编辑中文文章：输入框标 zh-CN，html 是 en', async () => {
+    api.get.mockResolvedValue(found(post({ title: '示例文章' })))
+    await openIn('en')
+
+    expect(field('Title')).toHaveValue('示例文章')
+    expect(langs(['Title', 'Summary', 'Address', 'Body (Markdown)'])).toEqual(
+      Array(4).fill('zh-CN'),
+    )
+    expect(document.documentElement.lang).toBe('en')
+  })
+
+  it('作者写的内容不翻译 / 改选后输入框跟着变：立即是 en，文字不变', async () => {
+    api.get.mockResolvedValue(found(post()))
+    await open(ID)
+    const values = () => NAMES.map((name) => field(name).value)
+    const before = values()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'English' }))
+
+    expect(langs(NAMES)).toEqual(Array(4).fill('en'))
+    expect(values()).toEqual(before)
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it('作者写的内容不翻译 / 回应没有语言：输入框标 zh-CN', async () => {
+    const unreported = post()
+    delete unreported.language
+    api.get.mockResolvedValue(found(unreported))
+    await open(ID)
+
+    expect(langs(NAMES)).toEqual(Array(4).fill('zh-CN'))
+  })
+
+  it('作者写的内容不翻译 / 改选后预览按所选语言标记，不等保存', async () => {
+    api.get.mockResolvedValue(found(post()))
+    // Never answered, so that the post still says 中文.
+    api.save.mockReturnValue(new Promise(() => {}))
+    await open(ID)
+    fireEvent.click(screen.getByRole('radio', { name: 'English' }))
+    fireEvent.click(screen.getAllByRole('button', { name: '预览' })[0]!)
+    await vi.dynamicImportSettled()
+    await pass(0)
+
+    expect(document.querySelector<HTMLElement>('[data-post-body]')!.lang).toBe('en')
+    expect(screen.getByRole('heading', { level: 1, name: '示例' }).lang).toBe('en')
+  })
+
+  it.each([
+    ['备份带着语言，按备份的', 'en', 'zh', 'en'],
+    ['备份没带语言，按这篇文章的', undefined, 'en', 'en'],
+  ] as const)(
+    '作者写的内容不翻译 / 丢弃备份的确认框标题：%s',
+    async (_, kept, server, expected) => {
+      writeBackup(ID, backup({ title: '没保存的', ...(kept && { language: kept }) }))
+      api.get.mockResolvedValue(found(post({ language: server })))
+      await open(ID)
+      fireEvent.click(screen.getByRole('button', { name: '丢弃' }))
+
+      expect(within(screen.getByRole('dialog')).getByText('没保存的').lang).toBe(expected)
+    },
+  )
+})

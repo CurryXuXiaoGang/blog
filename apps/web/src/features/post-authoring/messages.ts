@@ -59,6 +59,7 @@ export const zh = {
   preview: '预览',
   backToList: '回到文章列表',
   fieldLanguage: '文章语言',
+  languageHint: '正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章',
   fieldTitle: '标题',
   fieldSummary: '摘要',
   fieldTags: '标签',
@@ -142,6 +143,8 @@ export const zh = {
   publishDateNow: '发布时间从现在算起，之后不能改',
   missingAlt_one: '有 {n} 张图片没写描述',
   missingAlt_other: '有 {n} 张图片没写描述',
+  looksEnglish: '正文看起来是英文，文章语言选的是中文',
+  looksChinese: '正文看起来是中文，文章语言选的是 English',
   publishCancel: '先不发布',
   updateQuestion: '更新给读者看？',
   updateIntro: '立即生效：',
@@ -275,6 +278,8 @@ export const en: Record<WriteKey, string> = {
   preview: 'Preview',
   backToList: 'Back to posts',
   fieldLanguage: 'Post language',
+  languageHint:
+    'Pick the language you write in; screen readers use it. The post is not translated.',
   fieldTitle: 'Title',
   fieldSummary: 'Summary',
   fieldTags: 'Tags',
@@ -361,6 +366,8 @@ export const en: Record<WriteKey, string> = {
   publishDateNow: 'The publish date is set now and can’t be changed later',
   missingAlt_one: '{n} image has no description',
   missingAlt_other: '{n} images have no description',
+  looksEnglish: 'The body looks like English, but the post language is Chinese',
+  looksChinese: 'The body looks like Chinese, but the post language is English',
   publishCancel: 'Cancel',
   updateQuestion: 'Update what readers see?',
   updateIntro: 'As soon as you update:',
@@ -437,6 +444,9 @@ export const en: Record<WriteKey, string> = {
   stillUsedBy: 'These posts still use it:',
   unseenAtOnce: ' (published; readers will stop seeing this image right away)',
 }
+
+/** Each post language named in itself, whatever the interface is in (design D10). */
+export const LANGUAGE_NAMES: Record<Lang, string> = { zh: '中文', en: 'English' }
 
 const tables = { zh, en }
 
