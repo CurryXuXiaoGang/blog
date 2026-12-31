@@ -382,8 +382,10 @@ _LINYI = {"name": "林一", "handle": "linyi"}
 async def test_首页最新文章列表__署名(reader: AsyncClient, db_session: AsyncSession) -> None:
     await _two_writers(db_session)
 
-    body = (await reader.get(_URL)).json()
+    response = await reader.get(_URL)
+    body = response.json()
 
+    assert WRITER not in response.text
     assert body["total"] == 4
     assert [(item["slug"], item["author"]) for item in body["items"]] == [
         ("jia-2", _LINYI),

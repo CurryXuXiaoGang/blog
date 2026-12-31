@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors.models import AuthorProfile
@@ -13,7 +14,9 @@ from app.content.tags import clean_tags
 async def make_profile(
     session: AsyncSession, handle: str, name: str, *, user_id: str | None, bio: str = ""
 ) -> None:
-    """The migrated owner row does not survive the cleanup after each test: seed it too."""
+    """Seeds the owner too: the migrated row is there only until the first cleanup, so whatever
+    holds the handle is replaced, whichever test runs first."""
+    await session.execute(delete(AuthorProfile).where(AuthorProfile.handle == handle))
     session.add(AuthorProfile(user_id=user_id, handle=handle, name=name, bio=bio))
     await session.commit()
 

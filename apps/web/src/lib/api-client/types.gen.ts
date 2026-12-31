@@ -449,6 +449,26 @@ export type MonthList = {
 };
 
 /**
+ * OwnProfile
+ *
+ * What a writer sees of their own profile; the handle is read only.
+ */
+export type OwnProfile = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * PostDetail
  */
 export type PostDetail = {
@@ -642,6 +662,20 @@ export type ProblemDetails = {
      * Type
      */
     type: string;
+};
+
+/**
+ * ProfileInput
+ */
+export type ProfileInput = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Name
+     */
+    name: string;
 };
 
 /**
@@ -1564,6 +1598,96 @@ export type UnpublishAdminPostResponses = {
 };
 
 export type UnpublishAdminPostResponse = UnpublishAdminPostResponses[keyof UnpublishAdminPostResponses];
+
+export type GetAdminProfileData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile';
+};
+
+export type GetAdminProfileErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetAdminProfileError = GetAdminProfileErrors[keyof GetAdminProfileErrors];
+
+export type GetAdminProfileResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnProfile;
+};
+
+export type GetAdminProfileResponse = GetAdminProfileResponses[keyof GetAdminProfileResponses];
+
+export type SaveAdminProfileData = {
+    body: ProfileInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile';
+};
+
+export type SaveAdminProfileErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type SaveAdminProfileError = SaveAdminProfileErrors[keyof SaveAdminProfileErrors];
+
+export type SaveAdminProfileResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnProfile;
+};
+
+export type SaveAdminProfileResponse = SaveAdminProfileResponses[keyof SaveAdminProfileResponses];
 
 export type ListAdminTagsData = {
     body?: never;

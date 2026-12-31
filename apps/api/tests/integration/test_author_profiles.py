@@ -1,15 +1,238 @@
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 import httpx
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.integration.admin_client import AUTHOR, WRITER, WRITER_B, admin_client
+from app.content.authors.models import AuthorProfile
+from tests.integration.admin_client import (
+    AUTHOR,
+    SITE,
+    STRANGER,
+    WRITER,
+    WRITER_B,
+    add_writer,
+    admin_client,
+    build_app,
+    same_app_client,
+)
+from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post, make_profile
 
 _DAY = [datetime(2026, 12, day, tzinfo=UTC) for day in range(1, 10)]
+_PROFILE = "/api/v1/admin/profile"
+
+
+@pytest.fixture
+async def writer(postgres_url: str, db_session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
+    """An invited writer called 林一, beside the site owner, with author profiles switched on."""
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER, bio="旧简介")
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+    async with admin_client(postgres_url, app=app, sub=WRITER) as ac:
+        yield ac
+
+
+async def _stored(session: AsyncSession) -> set[tuple[str, str, str]]:
+    rows = await session.execute(
+        select(AuthorProfile.handle, AuthorProfile.name, AuthorProfile.bio)
+    )
+    await session.rollback()
+    return {(handle, name, bio) for handle, name, bio in rows}
+
+
+_UNTOUCHED = {("curry", "curry", ""), ("linyi", "林一", "旧简介")}
+
+
+async def test_维护自己的资料__改笔名(writer: httpx.AsyncClient, db_session: AsyncSession) -> None:
+    await make_post(db_session, "a", published_at=_DAY[0], user_id=WRITER)
+    before = await writer.get(_PROFILE)
+
+    saved = await writer.put(_PROFILE, json={"name": "  林二 ", "bio": " 写工具 "})
+    read = await writer.get(_PROFILE)
+    post = await writer.get("/api/v1/posts/a")
+
+    expected = {"handle": "linyi", "name": "林二", "bio": "写工具"}
+    assert before.json() == {"handle": "linyi", "name": "林一", "bio": "旧简介"}
+    assert (saved.status_code, saved.json()) == (200, expected)
+    assert read.json() == expected
+    assert post.json()["author"] == {"handle": "linyi", "name": "林二"}
+    assert WRITER not in saved.text + read.text
+    assert await _stored(db_session) == {("curry", "curry", ""), ("linyi", "林二", "写工具")}
+
+
+async def test_维护自己的资料__站长改自己的资料(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+
+    async with admin_client(postgres_url, app=app) as owner:
+        # only the case of its own name changes: no conflict with itself
+        response = await owner.put(_PROFILE, json={"name": "Curry", "bio": ""})
+
+    assert response.json() == {"handle": "curry", "name": "Curry", "bio": ""}
+
+
+async def test_维护自己的资料__长度按码点计(writer: httpx.AsyncClient) -> None:
+    # outside the BMP: two UTF-16 units each, one code point
+    content = {"name": "\U00020bb7" * 30, "bio": "\U00020bb7" * 100}
+
+    response = await writer.put(_PROFILE, json=content)
+
+    assert (response.status_code, response.json()) == (200, {"handle": "linyi", **content})
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "code"),
+    [
+        ("name", "CURRY", "name_taken"),
+        ("name", " curry ", "name_taken"),
+        ("name", "已注销的作者", "name_reserved"),
+        ("name", "Former author", "name_reserved"),
+        ("name", "FORMER AUTHOR", "name_reserved"),
+        ("name", "", "name_length"),
+        ("name", "   ", "name_length"),
+        ("name", "名" * 31, "name_length"),
+        ("name", "cur\u200bry", "name_invalid"),
+        ("name", "\u202eyrruc", "name_invalid"),
+        ("name", "\ufeffcurry", "name_invalid"),
+        ("name", "a\x00b", "name_invalid"),
+        ("name", "a\nb", "name_invalid"),
+        ("name", "a\u2028b", "name_invalid"),
+        ("name", "a\ud800", "name_invalid"),
+        ("bio", "介" * 101, "bio_length"),
+        ("bio", "a\x00b", "bio_invalid"),
+        ("bio", "a\nb", "bio_invalid"),
+        ("bio", "a\ud800", "bio_invalid"),
+    ],
+)
+async def test_维护自己的资料__重名与保留名及不合格内容(
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    field: str,
+    value: str,
+    code: str,
+) -> None:
+    content = {"name": "林二", "bio": "新简介", field: value}
+
+    # dumped here: the client cannot encode a lone surrogate, but a caller can escape one
+    response = await writer.put(
+        _PROFILE, content=json.dumps(content), headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 400, response.text
+    assert [(e["field"], e["code"]) for e in response.json()["errors"]] == [(field, code)]
+    assert await _stored(db_session) == _UNTOUCHED
+
+
+async def test_维护自己的资料__两个字段都不合格时一起指出(writer: httpx.AsyncClient) -> None:
+    response = await writer.put(_PROFILE, json={"name": "", "bio": "介" * 101})
+
+    assert [e["field"] for e in response.json()["errors"]] == ["name", "bio"]
+
+
+async def test_维护自己的资料__主页地址只读(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    response = await writer.put(_PROFILE, json={"name": "林二", "bio": "", "handle": "other"})
+
+    assert response.status_code == 400, response.text
+    assert await _stored(db_session) == _UNTOUCHED
+
+
+async def test_维护自己的资料__没有资料不新建(postgres_url: str, db_session: AsyncSession) -> None:
+    await add_writer(db_session, WRITER_B)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+
+    async with admin_client(postgres_url, app=app, sub=WRITER_B) as client:
+        answers = [
+            await client.get(_PROFILE),
+            await client.put(_PROFILE, json={"name": "乙", "bio": ""}),
+            await client.put(_PROFILE, json={"name": "", "bio": ""}),
+        ]
+
+    assert [(a.status_code, a.json()["code"]) for a in answers] == [(404, "profile_missing")] * 3
+    assert await _stored(db_session) == set()
+
+
+@pytest.mark.parametrize("enabled", [True, False], ids=["on", "off"])
+async def test_维护自己的资料__未登录与无权(
+    postgres_url: str, db_session: AsyncSession, enabled: bool
+) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    app = build_app(postgres_url, author_profiles_enabled=enabled)
+    content = {"name": "冒充", "bio": ""}
+
+    async with (
+        admin_client(postgres_url, app=app, cookie=None) as anonymous,
+        same_app_client(app, sub=STRANGER) as stranger,
+    ):
+        answers = [
+            await anonymous.get(_PROFILE),
+            await anonymous.put(_PROFILE, json=content),
+            await stranger.get(_PROFILE),
+            await stranger.put(_PROFILE, json=content, headers={"Origin": SITE}),
+        ]
+
+    assert [(a.status_code, a.json()["code"]) for a in answers] == [
+        (401, "unauthenticated"),
+        (401, "unauthenticated"),
+        (403, "not_author"),
+        (403, "not_author"),
+    ]
+    assert await _stored(db_session) == {("curry", "curry", "")}
+
+
+async def test_作者资料功能开关__关闭时的写作页面_资料接口是profiles_off(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+
+    async with admin_client(postgres_url) as owner:
+        answers = [
+            await owner.get(_PROFILE),
+            await owner.put(_PROFILE, json={"name": "新名", "bio": ""}),
+        ]
+
+    assert [(a.status_code, a.json()["code"]) for a in answers] == [(404, "profiles_off")] * 2
+    assert await _stored(db_session) == {("curry", "curry", "")}
+
+
+async def test_维护自己的资料__并发改同名一成一败(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as first,
+        same_app_client(app, sub=WRITER_B) as second,
+    ):
+        answers = await overlapped(
+            db_session,
+            first.put(_PROFILE, json={"name": "Same", "bio": ""}),
+            second.put(_PROFILE, json={"name": "same", "bio": ""}),
+            table="author_profiles",
+        )
+
+    # both are released at once, so either may win
+    won, lost = sorted(answers, key=lambda answer: answer.status_code)
+    assert (won.status_code, lost.status_code) == (200, 400), lost.text
+    assert lost.json()["errors"][0]["code"] == "name_taken"
+    kept = {("linyi", "林一", ""), ("yi", "乙", "")}
+    handle = won.json()["handle"]
+    expected = {row for row in kept if row[0] != handle} | {(handle, won.json()["name"], "")}
+    assert await _stored(db_session) == expected
 
 
 async def test_作者公开资料__公开接口不带账号信息(
