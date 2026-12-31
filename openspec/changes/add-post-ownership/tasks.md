@@ -17,7 +17,7 @@
 
 ## 4. 本机备份
 - [x] 4.1 提供 /api/v1/admin/me 并重新生成接口客户端（Req: 本机备份按账号分开；Verify: 后端集成测试与 make api-contract）
-- [ ] 4.2 备份按账号分键，旧备份归站长（Req: 本机备份按账号分开；Verify: Vitest 覆盖换账号与旧备份，make e2e 现有备份用例通过）
+- [x] 4.2 备份按账号分键，旧备份归站长（Req: 本机备份按账号分开；Verify: Vitest 覆盖换账号与旧备份，make e2e 现有备份用例通过）
 
 ## 5. 基线
 - [ ] 5.1 改 prod.md §2、§5、§9 与 arch.md §7（Req: 写作接口只对作者开放；Verify: 按 design.md D11 逐条对照，make check 通过）
