@@ -257,7 +257,7 @@ async def test_有收藏__最新收藏的在最前且分页(
     first = (await reader.get(_FAVORITES)).json()
     assert [item["slug"] for item in first["items"]] == [f"p{n}" for n in range(10, 0, -1)]
     assert (first["page"], first["pageSize"], first["total"]) == (1, 10, 11)
-    assert set(first["items"][0]) == {"slug", "title", "favoritedAt"}
+    assert set(first["items"][0]) == {"slug", "title", "language", "favoritedAt"}
     assert first["items"][0]["title"] == "第10篇"
     assert first["items"][0]["favoritedAt"].endswith("Z")
 
@@ -266,6 +266,18 @@ async def test_有收藏__最新收藏的在最前且分页(
 
     await reader.delete(_mine("p10", "favorite"))
     assert (await reader.get(_FAVORITES)).json()["total"] == 10
+
+
+async def test_各处列表中英混排__收藏的每一项带它那篇的语言(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    for slug, language in (("a", "zh"), ("b", "en"), ("c", "zh")):
+        await make_post(db_session, slug, published_at=_T, language=language)
+        await reader.put(_mine(slug, "favorite"))
+
+    items = (await reader.get(_FAVORITES)).json()["items"]
+
+    assert [(i["slug"], i["language"]) for i in items] == [("c", "zh"), ("b", "en"), ("a", "zh")]
 
 
 async def test_我的收藏列表__页码越界为空且参数有上限(

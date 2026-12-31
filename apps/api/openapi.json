@@ -656,6 +656,14 @@
             "title": "Favoritedat",
             "type": "string"
           },
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -668,6 +676,7 @@
         "required": [
           "slug",
           "title",
+          "language",
           "favoritedAt"
         ],
         "title": "Favorite",

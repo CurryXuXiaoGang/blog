@@ -65,10 +65,10 @@ async def remove_reaction(
     await session.execute(delete(kind).where(kind.user_id == user_id, kind.post_id == post_id))
 
 
-def _favorites(user_id: str) -> Select[str, str, datetime]:
+def _favorites(user_id: str) -> Select[str, str, str, datetime]:
     """The reader's favorites that are published now, each with its current slug."""
     return (
-        select(PostSlug.slug, Post.title, PostFavorite.created_at)
+        select(PostSlug.slug, Post.title, Post.language, PostFavorite.created_at)
         .join(Post, Post.id == PostFavorite.post_id)
         .join(PostSlug, (PostSlug.post_id == Post.id) & PostSlug.is_current)
         .where(PostFavorite.user_id == user_id, Post.status == PostStatus.PUBLISHED)
@@ -82,7 +82,7 @@ async def count_favorites(session: AsyncSession, user_id: str) -> int:
 
 async def list_favorites(
     session: AsyncSession, user_id: str, *, offset: int, limit: int
-) -> Sequence[Row[str, str, datetime]]:
+) -> Sequence[Row[str, str, str, datetime]]:
     """Newest favorite first."""
     statement = (
         _favorites(user_id)

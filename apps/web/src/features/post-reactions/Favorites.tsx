@@ -6,6 +6,7 @@ import { Pagination } from '@/features/post-listing'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import { listMyFavorites, unfavoritePost, type Favorite, type FavoritePage } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
+import { htmlLang } from '@/lib/i18n/lang'
 import { callReader, type ReaderFailure, type ReaderResult } from '@/lib/reader-api'
 import Notice from './Notice'
 import styles from './reactions.module.css'
@@ -31,7 +32,7 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
   const [slow, setSlow] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
   const [problem, setProblem] = useState<{ slug: string; failure: ReaderFailure } | null>(null)
-  const [removed, setRemoved] = useState<string | null>(null)
+  const [removed, setRemoved] = useState<Favorite | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const buttons = useRef(new Map<string, HTMLButtonElement>())
   const again = () => setWanted((wanted) => ({ ...wanted, turn: wanted.turn + 1 }))
@@ -70,7 +71,8 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
     }
   }, [authUrl, page, turn])
 
-  async function remove({ slug, title }: Favorite): Promise<void> {
+  async function remove(favorite: Favorite): Promise<void> {
+    const { slug } = favorite
     if (removing !== null) return
     setRemoving(slug)
     setProblem(null)
@@ -87,7 +89,7 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
     }
     // Its button is about to go.
     heading.current?.focus()
-    setRemoved(title)
+    setRemoved(favorite)
     setResult((shown) =>
       shown?.ok
         ? {
@@ -108,6 +110,8 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
     return null
   }
   const list = result?.ok ? result.data : null
+  // The title is marked with its own language, so it is not simply filled in.
+  const [lead, tail] = t('unfavorited').split('{title}')
   return (
     <section className={styles.section} aria-labelledby="my-favorites">
       <h2 id="my-favorites" ref={heading} tabIndex={-1} className={styles.sectionTitle}>
@@ -127,7 +131,13 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
             onExpire={again}
           />
         )}
-        {list && removed !== null && t('unfavorited', { title: removed })}
+        {list && removed && (
+          <span>
+            {lead}
+            <span lang={htmlLang(removed.language)}>{removed.title}</span>
+            {tail}
+          </span>
+        )}
       </div>
       {list?.total === 0 && (
         <div className={styles.notice}>
@@ -142,7 +152,11 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
           {list.items.map((item) => (
             <li key={item.slug} className={styles.item}>
               <div className={styles.itemText}>
-                <a className={styles.action} href={`/posts/${item.slug}/`}>
+                <a
+                  className={`${styles.action} ${styles.titleLink}`}
+                  href={`/posts/${item.slug}/`}
+                  lang={htmlLang(item.language)}
+                >
                   {item.title}
                 </a>
                 <p className={styles.meta}>

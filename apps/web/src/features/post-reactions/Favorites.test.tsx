@@ -16,6 +16,7 @@ const refused = (status: number, body: object = {}) =>
 const post = (n: number) => ({
   slug: `p${n}`,
   title: `第 ${n} 篇`,
+  language: 'zh',
   favoritedAt: '2026-12-30T18:00:00Z',
 })
 /** Posts `from` down to `to`, as one page of `total`. */
@@ -164,7 +165,9 @@ describe('我的收藏列表', () => {
     })
     expect(titles()).toHaveLength(10)
     expect(titles()[0]).toHaveTextContent('第 10 篇')
-    expect(screen.getByText('已取消收藏：第 11 篇')).toHaveAttribute('role', 'status')
+    const removed = screen.getByText('已取消收藏：')
+    expect(removed).toHaveTextContent(/^已取消收藏：第 11 篇$/)
+    expect(removed.closest('[role="status"]')).not.toBeNull()
     expect(screen.getByRole('heading', { name: '我的收藏' })).toHaveFocus()
   })
 
@@ -211,6 +214,24 @@ describe('我的收藏列表', () => {
 
     expect(screen.queryByRole('link', { name: '第 11 篇' })).toBeNull()
     expect(screen.queryByText('没有保存成功')).toBeNull()
+  })
+
+  it('各处列表中英混排 / 标题标明各自文章的语言，取消后的提示里也是', async () => {
+    const english = { ...post(2), title: 'Second', language: 'en' }
+    // An answer from an older API says no language: Chinese, as on the article page.
+    const older = { ...post(1), language: undefined }
+    vi.mocked(listMyFavorites).mockResolvedValue(
+      ok({ items: [post(3), english, older], page: 1, pageSize: 10, total: 3 }),
+    )
+    await open(1, 'en')
+    expect(titles().map((title) => title.lang)).toEqual(['zh-CN', 'en', 'zh-CN'])
+
+    await click(screen.getByRole('button', { name: 'Remove: Second' }))
+    const removed = () => within(screen.getByText('Removed from favorites:'))
+    expect(removed().getByText('Second')).toHaveAttribute('lang', 'en')
+
+    await click(screen.getByRole('button', { name: 'Remove: 第 1 篇' }))
+    expect(removed().getByText('第 1 篇')).toHaveAttribute('lang', 'zh-CN')
   })
 
   it('英文界面', async () => {

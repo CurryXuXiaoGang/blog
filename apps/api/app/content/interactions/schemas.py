@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.content.models import Language
 from app.core.schemas import CamelModel
 
 
@@ -23,6 +24,7 @@ class ReactionState(CamelModel):
 class Favorite(CamelModel):
     slug: str
     title: str
+    language: Language
     favorited_at: datetime
 
 

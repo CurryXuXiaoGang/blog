@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.interactions import repositories
 from app.content.interactions.models import PostFavorite, PostLike
 from app.content.interactions.schemas import Favorite, FavoritePage, LikeCount, ReactionState
+from app.content.models import Language
 from app.content.services import published_id
 from app.core.auth import Identity
 from app.core.errors import TooManyRequestsError
@@ -75,8 +77,13 @@ async def list_favorites(
     )
     return FavoritePage(
         items=[
-            Favorite(slug=slug, title=title, favorited_at=favorited_at.astimezone(UTC))
-            for slug, title, favorited_at in rows
+            Favorite(
+                slug=slug,
+                title=title,
+                language=cast(Language, language),  # the column's check allows nothing else
+                favorited_at=favorited_at.astimezone(UTC),
+            )
+            for slug, title, language, favorited_at in rows
         ],
         page=page,
         page_size=page_size,

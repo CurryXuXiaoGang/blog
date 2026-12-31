@@ -389,6 +389,10 @@ export type Favorite = {
      */
     favoritedAt: string;
     /**
+     * Language
+     */
+    language: 'zh' | 'en';
+    /**
      * Slug
      */
     slug: string;
