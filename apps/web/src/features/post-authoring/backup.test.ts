@@ -1,9 +1,7 @@
-import { fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PostFields } from '@/lib/admin-api'
 import {
   applyScope,
-  awaitBackupScope,
   backupsOf,
   discardBackup,
   keepBackup,
@@ -731,7 +729,6 @@ describe('本机备份按账号分开', () => {
   const me = (backupScope: string | null) =>
     ({ ok: true, data: { isOwner: backupScope === null, backupScope } }) as const
   const listed = () => listBackups().map(({ data }) => data.bodyMarkdown)
-  const failed = { ok: false, failure: { kind: 'network' } } as const
 
   it('本机备份按账号分开 同一台浏览器换账号', () => {
     setBackupScope('a')
@@ -767,123 +764,40 @@ describe('本机备份按账号分开', () => {
     },
   )
 
-  const UNCLAIMED = `cx-write:backup-unclaimed:${ID}:new`
+  it.each([
+    { kind: 'network' },
+    { kind: 'not_author' },
+    { kind: 'login_required' },
+    { kind: 'server', status: 500 },
+  ] as const)('本机备份按账号分开 账号没确认（$kind）：不读不写', (failure) => {
+    setBackupScope('a')
+    writeBackup(ID, backup('甲的'))
 
-  it.each(['pending', 'network'])(
-    '本机备份按账号分开 账号没确认（%s）：写成未认领，不记到任何账号名下，也不列出',
-    (how) => {
-      setBackupScope('a')
-      writeBackup(ID, backup('甲的'))
-      awaitBackupScope()
-      if (how === 'network') applyScope(failed)
+    applyScope({ ok: false, failure })
 
-      expect(writeBackup(ID, backup('不知是谁的'), 'new')).toBe(true)
-
-      expect(Object.keys(localStorage).sort()).toEqual([`cx-write:backup-a:${ID}:other`, UNCLAIMED])
-      expect(listed()).toEqual([])
-      expect(backupsOf(ID)).toEqual([])
-    },
-  )
-
-  it.each([['a'], ['b'], [null]])(
-    '本机备份按账号分开 未认领的备份：之后确认身份的 %s 看得到并认得出，能丢弃',
-    (scope) => {
-      applyScope(failed)
-      writeBackup(ID, backup('不知是谁的'), 'new')
-
-      applyScope(me(scope))
-
-      expect(listBackups()).toEqual([
-        { id: ID, copy: 'new', unclaimed: true, data: backup('不知是谁的') },
-      ])
-      discardBackup(listBackups()[0])
-      expect(localStorage.getItem(UNCLAIMED)).toBeNull()
-    },
-  )
-
-  it('本机备份按账号分开 账号被拒绝：什么都不写', () => {
-    applyScope({ ok: false, failure: { kind: 'not_author' } })
-
-    expect(writeBackup(ID, backup('别人的'), 'new')).toBe(false)
-    expect(localStorage.length).toBe(0)
+    expect(writeBackup(ID, backup('不知是谁的'), 'new')).toBe(false)
+    expect(listed()).toEqual([])
+    expect(Object.keys(localStorage)).toEqual([`cx-write:backup-a:${ID}:other`])
   })
 
-  /** A page whose load has not been told the account yet. */
-  function unanswered() {
-    awaitBackupScope()
-    const onAvailable = vi.fn()
-    const state = { dirty: true }
+  it('本机备份按账号分开 页面打开时的账号定下后不再改', () => {
+    setBackupScope('a')
+    let dirty = true
     const keeper = keepBackup({
       id: ID,
-      read: () => ({ fields: written('正在写的'), ...state, baseVersion: 1 }) as SaveState,
-      onAvailable,
+      read: () => ({ fields: written('甲的'), dirty, baseVersion: 1 }) as SaveState,
+      onAvailable: () => {},
     })
-    keeper.changed()
-    vi.advanceTimersByTime(1000)
-    return { keeper, state, onAvailable }
-  }
-  const keys = () => Object.keys(localStorage)
-
-  it('本机备份按账号分开 问到账号前写的先记成未认领，问到后转到该账号名下', () => {
-    const { keeper, onAvailable } = unanswered()
-    expect(keys()).toEqual([expect.stringMatching(/^cx-write:backup-unclaimed:/)])
-    expect(onAvailable).toHaveBeenLastCalledWith(true)
-
-    setBackupScope('a')
-    keeper.changed()
-    vi.advanceTimersByTime(1000)
-
-    expect(keys()).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
-    keeper.close()
-  })
-
-  it('本机备份按账号分开 账号定下后不再改', () => {
-    const { keeper, state } = unanswered()
-    setBackupScope('a')
     keeper.changed()
     vi.advanceTimersByTime(1000)
     // Another load of the page has another answer.
     setBackupScope('b')
-    state.dirty = false
-    keeper.close()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(Object.keys(localStorage)).toEqual([expect.stringMatching(/^cx-write:backup-a:/)])
+
+    dirty = false
     keeper.changed()
-
-    expect(keys()).toEqual([])
-  })
-
-  it('本机备份按账号分开 问到账号前就保存成功：未认领的那份删掉', () => {
-    const { keeper, state } = unanswered()
-    state.dirty = false
-
-    keeper.changed()
-
-    expect(keys()).toEqual([])
-    keeper.close()
-  })
-
-  it('本机备份按账号分开 写过之后账号被拒绝：那一份留着，之后的不再写', () => {
-    const { keeper, onAvailable } = unanswered()
-    const before = keys()
-
-    applyScope({ ok: false, failure: { kind: 'login_required' } })
-    keeper.changed()
-    vi.advanceTimersByTime(1000)
-    fireEvent(window, new Event('pagehide'))
-
-    expect(keys()).toEqual(before)
-    expect(onAvailable).toHaveBeenLastCalledWith(false)
-    keeper.close()
-  })
-
-  it('本机备份按账号分开 问到账号后写不进：未认领的那份留着', () => {
-    const { keeper } = unanswered()
-    setBackupScope('a')
-    refuseWrites()
-
-    keeper.changed()
-    vi.advanceTimersByTime(1000)
-
-    expect(keys()).toEqual([expect.stringMatching(/^cx-write:backup-unclaimed:/)])
+    expect(localStorage.length).toBe(0)
     keeper.close()
   })
 })

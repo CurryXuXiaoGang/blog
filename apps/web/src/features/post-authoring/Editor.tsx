@@ -16,8 +16,10 @@ import {
   type AdminApi,
   type AdminFailure,
   type AdminPost,
+  type AdminResult,
   type PostFields,
 } from '@/lib/admin-api'
+import type { AdminMe } from '@/lib/api-client'
 import { formatDateTime } from '@/lib/dates'
 import type { Lang } from '@/lib/i18n/lang'
 import Actions from './Actions'
@@ -27,8 +29,7 @@ import {
   awaitBackupScope,
   backupsOf,
   discardBackup,
-  isRefusal,
-  isScopeUnknown,
+  isOwnerOnlyApi,
   keepBackup,
   type StoredBackup,
 } from './backup'
@@ -79,7 +80,6 @@ type FoundBackup = {
   title: string
   /** The backup's, else the post's, which restoring it would keep. */
   language?: Lang
-  unclaimed?: boolean
   changedAt: string
   restore(): void
   discard(): void
@@ -138,22 +138,6 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       let marked = !post
       let touched = false
       let left = false
-      let version = post?.version
-      let asking = false
-      /*
-       * A save that went through says the visitor may write by now, logged in from another tab
-       * perhaps. Only an answer counts: what was remembered could be someone else's.
-       */
-      async function askAgain() {
-        if (asking || !isScopeUnknown()) return
-        asking = true
-        const account = await api.me()
-        asking = false
-        if (!current || !account.ok) return
-        applyScope(account)
-        setBackupFailed(false)
-        keeper.rescope()
-      }
       const opened = createSaveController({
         api,
         id: postId,
@@ -174,10 +158,6 @@ export default function Editor({ authUrl }: { authUrl: string }) {
           }
           keeper.changed()
           setView({ kind: 'editing', controller: opened, state, found: [], leave })
-          if (state.post && state.post.version !== version) {
-            version = state.post.version
-            void askAgain()
-          }
         },
       })
       function leave() {
@@ -209,8 +189,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       }
       const picked = backups.find(({ copy }) => copy === readAddress().copy)
       const first = picked ?? backups[0]
-      // Whose an unclaimed one is, nobody knows: that one is asked about, never taken over unasked.
-      if (gone && first && !first.unclaimed) {
+      if (gone && first) {
         // Not a choice to make: there is nothing else to show. Another one stays for the next time.
         restore(first)
         return { untouched: () => false, keep: () => keeper.changed() }
@@ -223,7 +202,6 @@ export default function Editor({ authUrl }: { authUrl: string }) {
           title: backup.data.title,
           language: backup.data.language ?? post?.language,
           changedAt: backup.data.changedAt,
-          unclaimed: backup.unclaimed,
           restore() {
             setAddress(postId, marked)
             restore(backup)
@@ -255,31 +233,32 @@ export default function Editor({ authUrl }: { authUrl: string }) {
       })
     }
 
-    /** A new post can be written at once; whoever may not write learns so before starting. */
-    async function start(newId: string) {
-      const editing = edit(newId, null)
-      let shut = false
-      const refuse = (failure: AdminFailure) => {
-        shut = true
-        close()
-        setView({ kind: 'failed', failure })
-      }
-      // Writing does not wait to be told whose backups these are; keeping them does.
-      void api.me().then((account) => {
-        if (!current || shut) return
-        applyScope(account)
-        if (!account.ok && isRefusal(account.failure) && editing.untouched()) {
-          refuse(account.failure)
-        } else {
-          editing.keep()
-        }
+    /**
+     * Nobody writes before it is known who they are: what is typed is then kept under their own
+     * account, or not at all. False, with the reason on the page, when that cannot be told.
+     */
+    function confirmed(account: AdminResult<AdminMe>) {
+      applyScope(account)
+      if (account.ok || isOwnerOnlyApi(account.failure)) return true
+      const { failure } = account
+      setView({
+        kind: 'failed',
+        failure: isIdentityFailure(failure) ? failure : { kind: 'auth_unavailable' },
       })
+      return false
+    }
+
+    async function start(newId: string) {
+      const account = await api.me()
+      if (!current || !confirmed(account)) return
+      const editing = edit(newId, null)
       const result = await api.get(newId)
-      if (!current || shut || result.ok || !editing.untouched()) return
+      if (!current || result.ok || !editing.untouched()) return
       const { failure } = result
       // Being unable to tell is no reason to stop anyone; saving will show it.
       if (!isIdentityFailure(failure) || failure.kind === 'auth_unavailable') return
-      refuse(failure)
+      close()
+      setView({ kind: 'failed', failure })
     }
 
     async function open() {
@@ -294,10 +273,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
         setAddress(newId, true)
         return start(newId)
       }
-      // Whose backups to offer is known before the author is asked about one.
       const [account, result] = await Promise.all([api.me(), api.get(id)])
-      if (!current) return
-      applyScope(account)
+      if (!current || !confirmed(account)) return
       if (result.ok) {
         if (isNew) setAddress(id, false, copy)
         edit(id, result.data, unsaved(id, result.data))
@@ -393,7 +370,7 @@ function LoadFailure({ failure, authUrl, onRetry }: LoadFailureProps) {
 
 /** Asks what to do with unsaved content from before, once for each that is stored. */
 function BackupPrompt(props: Omit<FoundBackup, 'key'>) {
-  const { title, language, changedAt, unclaimed, restore, discard } = props
+  const { title, language, changedAt, restore, discard } = props
   const textId = useId()
   const t = useWriteText()
   return (
@@ -401,7 +378,6 @@ function BackupPrompt(props: Omit<FoundBackup, 'key'>) {
       <p id={textId} role="alert" className={styles.text}>
         {t('backupFound', { time: formatDateTime(changedAt) })}
       </p>
-      {unclaimed && <p className={styles.text}>{t('unclaimedBackup')}</p>}
       <div className={styles.choices}>
         <button type="button" className={styles.button} aria-describedby={textId} onClick={restore}>
           {t('restore')}
@@ -545,13 +521,12 @@ function EditForm(props: FormProps) {
         )}
         {/* Hidden, not taken away: the inputs keep their caret and what can be undone. */}
         <div hidden={previewing}>
-          {found.map(({ key, title, language, changedAt, unclaimed, restore, discard }) => (
+          {found.map(({ key, title, language, changedAt, restore, discard }) => (
             <BackupPrompt
               key={key}
               title={title}
               language={language}
               changedAt={changedAt}
-              unclaimed={unclaimed}
               restore={() => {
                 heading.focus()
                 restore()
