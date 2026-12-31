@@ -11,7 +11,7 @@
 ## 3. 额度显示
 - [x] 3.1 提供额度接口并登记隔离用例（Req: 写作页显示我的额度；Verify: 后端集成、make api-contract）
 - [x] 3.2 写作页显示额度与八成提示（Req: 写作页显示我的额度；Verify: Vitest 与 e2e）
-- [ ] 3.3 跑全量检查（Req: 上传上限；Verify: make check 与 make e2e 写入 verification.md）
+- [x] 3.3 跑全量检查（Req: 上传上限；Verify: make check 与 make e2e 写入 verification.md）
 
 ## Workflow follow-up
 - 部署后站长确认图片页用量与之前一致
