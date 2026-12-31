@@ -3942,3 +3942,273 @@ describe('文章语言', () => {
     })
   })
 })
+
+describe('放弃修改时才见到没见过的字段', () => {
+  const NETWORK = failed({ kind: 'network' })
+  type Name = 'tags' | 'language'
+  type Value = { language?: 'zh' | 'en'; tags?: string[] }
+  const FIELDS_SEEN_LATE: [string, Name, Value][] = [
+    ['语言', 'language', { language: 'en' }],
+    ['标签', 'tags', { tags: ['甲'] }],
+  ]
+
+  /**
+   * A published post with unpublished changes, opened through an API that does not report `name`.
+   * Both versions hold `value` there.
+   */
+  function open(name: Name, value: Value) {
+    const whole = (body: string): PostFields => ({
+      ...written(body),
+      language: 'zh',
+      ...value,
+    })
+    const make = (version: number, body: string, changed: boolean) =>
+      post(version, whole(body), {
+        language: whole(body).language,
+        status: 'published',
+        hasUnpublishedChanges: changed,
+      })
+    let held = make(4, '草稿', true)
+    let old = true
+    const answer = () => {
+      const told = { ...held }
+      if (old) delete told[name]
+      return { ok: true, data: told } as const
+    }
+    start(answer().data)
+    get.mockImplementation(async () => answer())
+    const land = () => {
+      held = make(held.version + 1, '线上', false)
+    }
+    discard.mockImplementation(async (_, version) => {
+      if (version !== held.version) return conflict(held.version)
+      land()
+      return answer()
+    })
+    publish.mockImplementation(async (_, version) => {
+      if (version !== held.version) return conflict(held.version)
+      held = make(held.version + 1, held.bodyMarkdown, false)
+      return answer()
+    })
+    save.mockImplementation(async (_, version, fields) => {
+      if (version !== held.version) return conflict(held.version)
+      held = { ...held, ...fields, version: version + 1, hasUnpublishedChanges: true }
+      return answer()
+    })
+    return {
+      whole,
+      land,
+      answer,
+      use(next: 'old' | 'new') {
+        old = next === 'old'
+      },
+      elsewhere(body: string) {
+        held = make(held.version + 1, body, true)
+      },
+      held: () => held,
+    }
+  }
+
+  async function online() {
+    window.dispatchEvent(new Event('online'))
+    await pass(0)
+  }
+
+  /** The inputs hold the version readers see, and nothing is written back. */
+  async function expectDiscarded(server: ReturnType<typeof open>) {
+    expect(controller.state.fields).toEqual(server.whole('线上'))
+    expect(controller.state.dirty).toBe(false)
+    await pass(60_000)
+    expect(save).not.toHaveBeenCalled()
+    expect(server.held().bodyMarkdown).toBe('线上')
+  }
+
+  describe.each(FIELDS_SEEN_LATE)('%s', (_, name, value) => {
+    it('放弃修改 / 回应才带出它：输入换成线上的，不写回去', async () => {
+      const server = open(name, value)
+      server.use('new')
+      expect((await controller.act('discard', controller.state)).ok).toBe(true)
+
+      await expectDiscarded(server)
+    })
+
+    it('放弃修改 / 回应丢失，读到时才带出它：同样不写回去', async () => {
+      const server = open(name, value)
+      server.use('new')
+      discard.mockImplementationOnce(async () => {
+        server.land()
+        return NETWORK
+      })
+      expect((await controller.act('discard', controller.state)).ok).toBe(true)
+
+      await expectDiscarded(server)
+    })
+
+    it('放弃修改 / 再做一次又没回音，之后认出已放弃：不写回去', async () => {
+      const server = open(name, value)
+      server.use('new')
+      discard.mockResolvedValueOnce(NETWORK)
+      discard.mockImplementationOnce(async () => {
+        server.land()
+        return NETWORK
+      })
+      get.mockImplementationOnce(async () => server.answer())
+      get.mockResolvedValueOnce(NETWORK)
+      await controller.act('discard', controller.state)
+      expect(controller.state.unconfirmed).toBe(true)
+      await online()
+
+      await expectDiscarded(server)
+    })
+
+    it.each(['有', '没有'])(
+      '放弃其实已做成，之前打开的发布框才确认（服务器上%s值）：看到的内容放回来，要再确认',
+      async (has) => {
+        const server = open(name, has === '有' ? value : {})
+        discard.mockImplementationOnce(async () => {
+          server.land()
+          return NETWORK
+        })
+        get.mockResolvedValueOnce(NETWORK)
+        await controller.act('discard', controller.state)
+        const seen = controller.state
+        server.use('new')
+        await online()
+        expect(controller.state.fields).toEqual(server.whole('线上'))
+
+        expect((await controller.act('publish', seen)).ok).toBe(false)
+        expect(publish).not.toHaveBeenCalled()
+        expect(controller.state.fields).toEqual(server.whole('草稿'))
+      },
+    )
+
+    it('发布没回音，确认框打开后才认出已发布：按成功处理', async () => {
+      const server = open(name, value)
+      publish.mockImplementationOnce(async (id, version) => {
+        await publish.getMockImplementation()!(id, version)
+        return NETWORK
+      })
+      get.mockResolvedValueOnce(NETWORK)
+      await controller.act('publish', controller.state)
+      const seen = controller.state
+      server.use('new')
+      await online()
+      publish.mockClear()
+
+      expect((await controller.act('publish', seen)).ok).toBe(true)
+      expect(publish).not.toHaveBeenCalled()
+      expect(controller.state.refreshed).toBe(false)
+    })
+
+    it('没见过时选的与服务器相同：了结后，别处改过只刷新，不进冲突', async () => {
+      const server = open(name, value)
+      controller.edit({ ...controller.state.fields, ...value }, 'language')
+      server.use('new')
+      await pass(3000)
+      expect(controller.state.dirty).toBe(false)
+      expect(save).not.toHaveBeenCalled()
+      server.elsewhere('别处')
+      server.use('old')
+      unpublish.mockResolvedValue(conflict(5))
+      await controller.act('unpublish', controller.state)
+
+      expect(controller.state.conflict).toBeUndefined()
+      expect(controller.state.fields.bodyMarkdown).toBe('别处')
+    })
+  })
+
+  it.each<[string, Name, Value, Value]>([
+    ['标签', 'tags', { tags: ['甲'] }, { tags: ['新'] }],
+    ['语言', 'language', { language: 'en' }, { language: 'zh' }],
+  ])('放弃修改 / 途中才设的%s留着，进冲突而不丢', async (_, name, value, set) => {
+    const server = open(name, value)
+    server.use('new')
+    const waiting = later<void>()
+    const land = discard.getMockImplementation()!
+    discard.mockImplementationOnce(async (id, version) => {
+      await waiting.promise
+      return land(id, version)
+    })
+    const discarding = controller.act('discard', controller.state)
+    await pass(0)
+    controller.edit({ ...controller.state.fields, ...set }, name === 'language' ? name : undefined)
+    waiting.answer()
+    await discarding
+    await pass(3000)
+
+    expect(controller.state.fields).toMatchObject(set)
+    expect(controller.state.conflict?.theirs).toMatchObject(value)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('放弃没确认成功后选了中文，之后认出已放弃：选择留着，进冲突', async () => {
+    const server = open('language', { language: 'en' })
+    discard.mockImplementationOnce(async () => {
+      server.land()
+      return NETWORK
+    })
+    get.mockResolvedValueOnce(NETWORK)
+    await controller.act('discard', controller.state)
+    controller.edit(controller.state.fields, 'language')
+    server.use('new')
+    await pass(3000)
+
+    expect(controller.state.fields.language).toBe('zh')
+    expect(controller.state.conflict?.theirs.language).toBe('en')
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, Name, Value]>([
+    ['标签', 'tags', { tags: ['新'] }],
+    ['语言', 'language', { language: 'en' }],
+  ])('放弃后放回来的%s仍算作者设的，旧后端没说时也不丢', async (_, name, set) => {
+    const server = open(name, {})
+    controller.edit({ ...controller.state.fields, ...set })
+    discard.mockImplementationOnce(async () => {
+      server.land()
+      return NETWORK
+    })
+    get.mockResolvedValueOnce(NETWORK)
+    await controller.act('discard', controller.state)
+    const seen = controller.state
+    await online()
+    await controller.act('publish', seen)
+    server.use('new')
+    await controller.flush()
+
+    expect(controller.state.fields).toMatchObject(set)
+    expect(server.held()).toMatchObject({ ...set, bodyMarkdown: '草稿' })
+  })
+
+  it('放弃后放回来的中文是选过的：见到服务器是英文时进冲突，不丢', async () => {
+    const server = open('language', { language: 'en' })
+    controller.edit(controller.state.fields, 'language')
+    discard.mockImplementationOnce(async () => {
+      server.land()
+      return NETWORK
+    })
+    get.mockResolvedValueOnce(NETWORK)
+    await controller.act('discard', controller.state)
+    const seen = controller.state
+    await online()
+    await controller.act('publish', seen)
+    server.use('new')
+    await controller.flush()
+
+    expect(controller.state.fields).toMatchObject({ bodyMarkdown: '草稿', language: 'zh' })
+    expect(controller.state.conflict?.theirs.language).toBe('en')
+  })
+
+  it('恢复标签 / 恢复删空标签的备份而服务器没报标签：之后见到标签进冲突，不盖掉', async () => {
+    const server = open('tags', { tags: ['甲'] })
+    const changedAt = '2026-12-20T00:00:00Z'
+    controller.restore({ ...written('草稿'), tags: [], baseVersion: 0, changedAt })
+    server.use('new')
+    controller.edit({ ...controller.state.fields, bodyMarkdown: '改' })
+    await pass(3000)
+
+    expect(controller.state.conflict?.theirs.tags).toEqual(['甲'])
+    expect(controller.state.fields.tags).toEqual([])
+    expect(server.held().tags).toEqual(['甲'])
+  })
+})

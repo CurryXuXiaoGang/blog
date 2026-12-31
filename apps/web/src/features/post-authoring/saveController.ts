@@ -285,8 +285,8 @@ export function createSaveController(options: Options): SaveController {
   let attempts: PostInputFields[] = []
   /** Changed elsewhere, but what is there could not be read yet: read before writing anything. */
   let behind = false
-  /** The action not known to be done, the post before it and what the inputs held (design D20). */
-  let unconfirmed: { kind: ActionKind; before: AdminPost; typed: PostFields } | null = null
+  /** The action not known to be done, the post before it and what was agreed to (design D20). */
+  let unconfirmed: { kind: ActionKind; before: AdminPost; seen: Agreed } | null = null
   let action: ActionFailure | undefined
   let shown: SaveState['shown']
   /** What the inputs held before a discard found done replaced it, and the post since then. */
@@ -436,16 +436,14 @@ export function createSaveController(options: Options): SaveController {
       if (!mine) {
         // Nothing was set here: the inputs take the server's.
         fields = { ...fields, ...told }
-        if (unconfirmed) {
-          const { before, typed } = unconfirmed
-          unconfirmed.before = { ...before, ...told }
-          unconfirmed.typed = { ...typed, ...told }
-        }
+        if (unconfirmed) unconfirmed.before = { ...unconfirmed.before, ...told }
       } else {
         const seen = [BLANK[name], fields[name], known, ...sent]
         surprising = !seen.some((each) => each !== undefined && sameValue(name, each, value))
       }
       track.sure = true
+      // What was set here is there already, unless a write under way may still change that.
+      if (!track.open && sameValue(name, fields[name], value)) track.mine = track.picked = false
     }
     track.known = value
     return surprising
@@ -484,12 +482,22 @@ export function createSaveController(options: Options): SaveController {
         sameField(name, answer, other),
     )
 
-  /** What the author agreed to, with what has since arrived of the fields not known then. */
-  const asSeen = (seen: Agreed): PostFields =>
+  /** What the author saw, with the fields not known then as in `other`. */
+  const seenWith = (seen: Agreed, other: PostFields): PostFields =>
     OPTIONAL.reduce(
-      (typed, name) => (seen[`${name}Unknown`] ? { ...typed, [name]: fields[name] } : typed),
+      (typed, name) => (seen[`${name}Unknown`] ? { ...typed, [name]: other[name] } : typed),
       seen.fields,
     )
+
+  /**
+   * What the author agreed to, with what has since arrived of the fields not known then. To be
+   * worked out when it is needed: an answer may bring one of them at any time.
+   */
+  const asSeen = (seen: Agreed) => seenWith(seen, fields)
+
+  /** Whether the author has changed nothing since; a field not known then may have been set. */
+  const isAsSeen = (seen: Agreed) =>
+    same(fields, asSeen(seen)) && !tracks.some(({ name, mine }) => seen[`${name}Unknown`] && mine)
 
   function accept(answer: AdminPost) {
     post = answer
@@ -556,7 +564,7 @@ export function createSaveController(options: Options): SaveController {
       return { next: 'save' }
     }
     if (!unconfirmed) return null
-    const { kind, before, typed } = unconfirmed
+    const { kind, before, seen } = unconfirmed
     const done = isDone(kind, latest, before)
     if (!matches(latest, before) && !(kind === 'discard' && done)) return null
     accept(latest)
@@ -564,12 +572,12 @@ export function createSaveController(options: Options): SaveController {
     unconfirmed = null
     action = undefined
     announce(kind, latest, before.status)
-    if (kind !== 'discard' || composing || !same(fields, typed)) return { next: 'save' }
+    if (kind !== 'discard' || composing || !isAsSeen(seen)) return { next: 'save' }
     if (keeping) {
       shifted = true
       return { next: 'save' }
     }
-    replaced = { typed, by: latest }
+    replaced = { typed: fields, by: latest }
     fields = pick(latest)
     forgetMine()
     return { next: 'nothing' }
@@ -829,14 +837,14 @@ export function createSaveController(options: Options): SaveController {
     return giveUp(kind, conflictWith(latest), false)
   }
 
-  function succeed(kind: ActionKind, latest: AdminPost, typed: PostFields) {
+  function succeed(kind: ActionKind, latest: AdminPost, seen: Agreed) {
     failure = undefined
     action = undefined
     unconfirmed = null
     accept(latest)
     // A save without an answer may still arrive, unless the version has moved on.
     if (unanswered && latest.version !== unanswered.version) unanswered = null
-    if (kind === 'discard' && !composing && same(fields, typed)) {
+    if (kind === 'discard' && !composing && isAsSeen(seen)) {
       fields = pick(latest)
       forgetMine()
       // What came as a surprise went with the inputs.
@@ -862,7 +870,7 @@ export function createSaveController(options: Options): SaveController {
   /** Whether the post has become what the author wants, by an earlier attempt or elsewhere. */
   function isDoneAlready(kind: ActionKind, seen: Agreed): boolean {
     if (!post || post.version === seen.post?.version) return false
-    return isDone(kind, post, seen.post ?? post) && (kind !== 'publish' || same(post, seen.fields))
+    return isDone(kind, post, seen.post ?? post) && (kind !== 'publish' || same(post, asSeen(seen)))
   }
 
   /** The confirmation says something else for another status. */
@@ -887,12 +895,11 @@ export function createSaveController(options: Options): SaveController {
       return askAgain(kind, post)
     }
     const before = post
-    const typed = asSeen(seen)
     if ((!shifted || kind === 'discard') && isDoneAlready(kind, seen)) {
-      return succeed(kind, before, typed)
+      return succeed(kind, before, seen)
     }
     // Readers get exactly what the author saw when agreeing.
-    if (shifted || !sameStatus(seen) || (kind === 'publish' && !same(before, typed))) {
+    if (shifted || !sameStatus(seen) || (kind === 'publish' && !same(before, asSeen(seen)))) {
       return askAgain(kind, before)
     }
 
@@ -900,11 +907,11 @@ export function createSaveController(options: Options): SaveController {
     for (let again = false; ; again = true) {
       if (disposed) return giveUp(kind, { kind: 'network' }, lost)
       const result = await api[kind](id, baseVersion)
-      if (result.ok) return succeed(kind, result.data, typed)
+      if (result.ok) return succeed(kind, result.data, seen)
       const refused = result.failure
       if (unknownOutcome(refused)) {
         lost = true
-        unconfirmed = { kind, before, typed }
+        unconfirmed = { kind, before, seen }
       } else if (refused.kind !== 'conflict') {
         // Refused for who is asking, which says nothing about the attempt that got no answer.
         return giveUp(kind, refused, lost && isIdentityFailure(refused))
@@ -919,7 +926,7 @@ export function createSaveController(options: Options): SaveController {
         matches(latest.data, before) ||
         (unanswered !== null && matches(latest.data, unanswered.fields))
       if (isDone(kind, latest.data, before) && (own || kind === 'discard')) {
-        return succeed(kind, latest.data, typed)
+        return succeed(kind, latest.data, seen)
       }
       if (!own) {
         clash(latest.data)
@@ -934,10 +941,20 @@ export function createSaveController(options: Options): SaveController {
 
   async function perform(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>> {
     if (post && !conflict && !gone && !isDoneAlready(kind, seen)) {
-      const changed = !same(fields, asSeen(seen))
+      const changed = !isAsSeen(seen)
       if (changed && kind !== 'discard' && replaced?.by === post && same(fields, post)) {
         // Thrown away by the earlier discard, but wanted again since.
-        if (same(replaced.typed, seen.fields)) fields = asSeen(seen)
+        const wanted = seenWith(seen, replaced.typed)
+        if (same(replaced.typed, wanted)) {
+          // What the author had set is theirs again.
+          for (const track of tracks) {
+            const { name, sure } = track
+            if (seen[`${name}Unknown`] || (sure && sameField(name, wanted, fields))) continue
+            track.mine = true
+            track.picked = !sure && name === 'language'
+          }
+          fields = wanted
+        }
       }
       if (changed || !sameStatus(seen)) {
         const refused = askAgain(kind, post)
@@ -1015,7 +1032,7 @@ export function createSaveController(options: Options): SaveController {
 
   async function erase(seen: Agreed): Promise<AdminResult<void>> {
     // A changed status is for the server to refuse, with its own reason.
-    if (post && !conflict && !gone && !same(fields, asSeen(seen))) return askAgain('remove', post)
+    if (post && !conflict && !gone && !isAsSeen(seen)) return askAgain('remove', post)
     action = undefined
     refreshed = false
     shifted = false
