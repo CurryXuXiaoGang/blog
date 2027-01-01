@@ -576,6 +576,15 @@ async def test_用量上限与半途失败__全站满了(
     assert await _counts(db_session) == (1, 6)
 
 
+async def test_每天新建草稿的上限__站长与代存(store: DraftStore, db_session: AsyncSession) -> None:
+    db_session.add_all([PostWorkingCopy(created_at=_NOW) for _ in range(50)])
+    await db_session.commit()
+
+    outcome = await store.store(_package())
+
+    assert outcome.status == "saved", outcome
+
+
 async def test_用量上限_总量按清理后的大小算(store: DraftStore, db_session: AsyncSession) -> None:
     """A picture with a location in it is larger as sent than as it is stored."""
     picture = png(16, 8, exif=True)

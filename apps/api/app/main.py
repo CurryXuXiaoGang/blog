@@ -140,11 +140,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reaction_minute_rate = KeyedWindowCounter(30, 60)
     app.state.reaction_daily_rate = KeyedWindowCounter(500, 86400)
     app.state.export_rate = KeyedWindowCounter(5, 3600)  # a reader's own data, for each account
+    # writes of everyone but the site owner, for each account (update-guest-limits design D5)
+    app.state.write_rate = KeyedWindowCounter(120, 60)
     # every counter kept by account id, for the loop that clears them; later ones append here
     app.state.account_counters = [
         app.state.reaction_minute_rate,
         app.state.reaction_daily_rate,
         app.state.export_rate,
+        app.state.write_rate,
     ]
     # what a deleted account's notice runs; a change that keeps data about readers appends here
     app.state.account_cleanups = list[AccountCleanup]()

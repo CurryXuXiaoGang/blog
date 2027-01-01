@@ -13,11 +13,24 @@ class Limits:
     daily_images: int
     image_bytes: int  # deleted but restorable ones included
     drafts: int | None  # None: no limit
+    daily_drafts: int | None  # new ones, deleted since or not
     daily_publishes: int | None
 
 
-_OWNER = Limits(daily_images=50, image_bytes=2 * 1024**3, drafts=None, daily_publishes=None)
-_INVITED = Limits(daily_images=20, image_bytes=200 * 1024**2, drafts=100, daily_publishes=5)
+_OWNER = Limits(
+    daily_images=50,
+    image_bytes=2 * 1024**3,
+    drafts=None,
+    daily_drafts=None,
+    daily_publishes=None,
+)
+_INVITED = Limits(
+    daily_images=20,
+    image_bytes=200 * 1024**2,
+    drafts=100,
+    daily_drafts=50,
+    daily_publishes=5,
+)
 
 
 def limits_for(*, is_owner: bool) -> Limits:

@@ -15,7 +15,7 @@ from fastapi.routing import APIRoute
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.errors import ForbiddenError, UnauthorizedError
+from app.core.errors import ForbiddenError, TooManyRequestsError, UnauthorizedError
 from app.core.problem import PRIVATE_HEADERS, is_private_path, is_reader_path, problem_response
 from app.core.readers import MAX_BODY_BYTES as _MAX_READER_BODY_BYTES
 from app.core.readers import is_deleted
@@ -50,7 +50,11 @@ def current_writer(request: Request) -> Writer:
 
 
 async def require_author(request: Request) -> None:
-    """Refuse the request unless it is an author's: origin, token, second factor, account."""
+    """Refuse the request unless it is an author's: origin, token, second factor, account; and a
+    write of anyone but the site owner beyond what a minute allows.
+
+    Asked twice for one request, by `AuthorRoute` and as a dependency: the first answer stands.
+    """
     if getattr(request.state, "is_author", False):
         return
     settings = request.app.state.settings
@@ -63,8 +67,23 @@ async def require_author(request: Request) -> None:
     identity = await request.app.state.token_verifier.verify(request.cookies.get("cx_access"))
     if not identity.mfa:
         raise _forbidden("mfa_required", "请先完成两步验证")
-    request.state.writer = await _writer(request, identity.sub)
+    writer = await _writer(request, identity.sub)
+    # last, so that a request refused for any other reason is not counted
+    if request.method not in _SAFE_METHODS:
+        _count_write(request, writer)
+    request.state.writer = writer
     request.state.is_author = True
+
+
+def _count_write(request: Request, writer: Writer) -> None:
+    if writer.owner_id is None:
+        return
+    state = request.app.state
+    seconds = state.write_rate.take(writer.owner_id, state.clock())
+    if seconds:
+        raise TooManyRequestsError(
+            f"操作太快，{seconds} 秒后再试", seconds, extra={"code": "too_fast"}
+        )
 
 
 async def _writer(request: Request, sub: str) -> Writer:

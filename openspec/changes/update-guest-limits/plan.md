@@ -56,7 +56,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 4: 新建与写请求上限
 - OpenSpec tasks: 2.1、2.2
 - Proves: post-authoring / 每天新建草稿的上限、写请求的频率上限
-- Files: Modify `app/core/quota/limits.py`、`app/core/admin.py`、`app/main.py`、`content/{admin_service,repositories}.py`；Test `tests/integration/{test_admin_posts,test_admin_access}.py`
+- Files: Modify `app/core/quota/limits.py`、`app/core/admin.py`、`app/main.py`、`content/{admin_service,repositories,admin_router}.py`、`content/media/router.py`、`apps/web/src/features/post-authoring/{serverReasons.json,messages.ts}`（登记中英文，Agent 自定）；Test `tests/integration/{test_admin_posts,test_admin_access,test_agent_drafts,test_media_in_flight}.py`
 - Interfaces: `Limits.daily_drafts: int | None`（站长 None，其他 50）；`count_created_drafts_since(session, since, *, owner_id) -> int`；`app.state.write_rate = KeyedWindowCounter(120, 60)`；code `daily_draft_limit`、`too_fast`
 - RED: 建、删 50 次后第 51 次 429；同一编号重发不计；并发两篇在 49 时一成一败；第 121 次写 429 带 Retry-After、读请求不受限、站长不受限；代存不受限。
 - GREEN: 新建的检查接在现有 `_check_draft_limit` 旁，插入之后数；`created_at` 用拿到锁之后取的应用时间（design D7）。频率在 `require_author` 放行非站长的写请求之后计，并登记进 `app.state.account_counters`；被拒绝的请求不计，已注销的账号回 401 且计数器里没有它，写一条测试；守卫一次请求会跑两遍，只能计一次。两个写作路由组声明 429。

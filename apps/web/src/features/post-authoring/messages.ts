@@ -61,6 +61,8 @@ export const zh = {
   siteFull: '全站图片空间已满，请联系站长',
   uploadBusy: '另一张图片还在上传，请稍后重试',
   draftLimit: '草稿已达 {n} 篇，删掉一些再建',
+  dailyDraftLimit: '今天新建的草稿已达 {n} 篇，明天 00:00 后恢复',
+  tooFast: '操作太快，{n} 秒后再试',
   dailyPublishLimit: '今天已发布 {n} 篇，明天 00:00 后恢复',
   requiredToPublish: '发布前必须填写',
   slugRule: '只能用小写字母、数字和连字符，最多 100 个字符',
@@ -316,6 +318,9 @@ export const en: Record<WriteKey, string> = {
   siteFull: 'The site’s image storage is full. Contact the site owner',
   uploadBusy: 'Another image is still uploading. Try again shortly',
   draftLimit: 'You already have {n} drafts. Delete some before starting a new one',
+  dailyDraftLimit:
+    'You’ve reached today’s limit of {n} new drafts. You can start new ones after 00:00 tomorrow',
+  tooFast: 'Too many changes at once. Try again in {n} s',
   dailyPublishLimit:
     'You’ve reached today’s limit of {n} published posts. Publishing resumes after 00:00 tomorrow',
   requiredToPublish: 'Required before publishing',

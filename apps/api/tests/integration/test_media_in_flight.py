@@ -28,7 +28,7 @@ from starlette.types import Message
 from app.content.media import changes
 from app.content.media import router as media_router
 from app.content.media.models import Media
-from app.core.quota import ByteBudget, DailyByteCounter
+from app.core.quota import ByteBudget, DailyByteCounter, KeyedWindowCounter
 from app.core.storage import StorageUnavailable
 from app.core.writers import is_listed
 from tests.integration.admin_client import SITE, add_writer, admin_client, same_app_client, token
@@ -625,6 +625,27 @@ async def test_别人传图不挡住站长__被拒的大图读得到429(
             base_url=f"http://127.0.0.1:{port}", trust_env=False, headers=guests[0].headers
         ) as browser:
             _assert_busy(await _put(browser, content=bytes(5 * 1024**2)))
+
+
+async def test_写请求的频率上限__被拒的大图读得到429(
+    app: FastAPI, guests: list[httpx.AsyncClient], port: int
+) -> None:
+    """As above, refused by the guard before anything is read and without taking a place."""
+    rate = app.state.write_rate = KeyedWindowCounter(1, 60)
+    assert rate.take(_GUESTS[0], app.state.clock()) == 0
+
+    for _ in range(10):
+        async with httpx.AsyncClient(
+            base_url=f"http://127.0.0.1:{port}", trust_env=False, headers=guests[0].headers
+        ) as browser:
+            response = await _put(browser, content=bytes(5 * 1024**2))
+            # the connection is still good: a read over it is answered
+            read = await browser.get(_ADMIN_MEDIA)
+        assert response.status_code == 429, response.text
+        assert response.json()["code"] == "too_fast"
+        assert int(response.headers["retry-after"]) > 0
+        assert read.status_code == 200, read.text
+    assert not _uploading(app, _GUESTS[0])
 
 
 # fake account ids of fifteen invited writers: as many as the pool has connections

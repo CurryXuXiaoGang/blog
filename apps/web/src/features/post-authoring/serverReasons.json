@@ -15,6 +15,8 @@
   "没删成，请稍后再试": "deleteImageFailed",
   "没恢复成，请稍后再试": "restoreImageFailed",
   "草稿已达 {} 篇，删掉一些再建": "draftLimit",
+  "今天新建的草稿已达 {} 篇，明天 00:00 后恢复": "dailyDraftLimit",
+  "操作太快，{} 秒后再试": "tooFast",
   "今天已发布 {} 篇，明天 00:00 后恢复": "dailyPublishLimit",
   "发布前必须填写": "requiredToPublish",
   "只能用小写字母、数字和连字符，最多 100 个字符": "slugRule",

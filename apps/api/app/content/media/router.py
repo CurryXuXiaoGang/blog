@@ -31,7 +31,7 @@ media_router = APIRouter(
     prefix="/admin/media",
     route_class=AuthorRoute,
     dependencies=[Depends(require_author)],
-    responses=problem_responses(400, 401, 403, 413, 503),
+    responses=problem_responses(400, 401, 403, 413, 429, 503),
 )
 
 
@@ -152,7 +152,7 @@ async def list_admin_media(
     "/{media_id}/delete",
     status_code=204,
     response_class=Response,
-    responses=problem_responses(404, 429),
+    responses=problem_responses(404),
 )
 async def delete_admin_media(
     media_id: uuid.UUID, request: Request, service: Service, after: BackgroundTasks
@@ -165,7 +165,7 @@ async def delete_admin_media(
     after.add_task(clean_up, state, account, media_id, if_deleted=True)
 
 
-@media_router.post("/{media_id}/restore", responses=problem_responses(404, 410, 429))
+@media_router.post("/{media_id}/restore", responses=problem_responses(404, 410))
 async def restore_admin_media(
     media_id: uuid.UUID, request: Request, service: Service, after: BackgroundTasks
 ) -> AdminMedia:
@@ -180,7 +180,7 @@ async def restore_admin_media(
 @media_router.put(
     "/{media_id}",
     status_code=201,
-    responses={200: {"model": AdminMedia}, **problem_responses(408, 409, 429)},
+    responses={200: {"model": AdminMedia}, **problem_responses(408, 409)},
     openapi_extra={
         "requestBody": {
             "required": True,

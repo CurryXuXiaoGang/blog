@@ -302,15 +302,18 @@ class AdminService:
     async def create(self, data: CreateInput) -> tuple[AdminPost, bool]:
         """The post with this id, and whether this call is the one that created it."""
         check_fields(data)
+        now = None
         if self.owner_id is not None:
             # held until the commit, so that two new drafts cannot both take the last place
             await lock_quota(self.session, f"posts:{self.owner_id}")
+            # only now: the draft carries the time its day is counted by (update-guest-limits D7)
+            now = self.clock()
         # posts before working copies: a post published in between has its copy by then
         if await repositories.post_exists(self.session, data.id) and not await self._find(data.id):
             raise _id_in_use()
-        created = await self._insert(data)
-        if created:
-            await self._check_draft_limit()
+        created = await self._insert(data, now=now)
+        if created and now is not None:
+            await self._check_draft_limits(now)
         await self.session.commit()
         row = await self._find(data.id)
         # working copies are never removed, so this one is someone else's, deleted or not
@@ -320,19 +323,36 @@ class AdminService:
             raise GoneError("草稿已删除", extra={"code": "post_deleted"})
         return self.to_admin_post(*row), created
 
-    async def _check_draft_limit(self) -> None:
-        """Refuse, with nothing stored, the new draft that is one more than the writer may keep.
+    async def _check_draft_limits(self, now: datetime) -> None:
+        """Refuse, with nothing stored, the new draft that is one more than the writer may keep,
+        or may make in a day.
 
-        Asked after the insert, so that an id already in use never meets the limit (design D12).
+        Asked after the insert, so that an id already in use never meets a limit (design D12).
         """
-        limit = limits_for(is_owner=self.owner_id is None).drafts
-        if self.owner_id is None or limit is None:
-            return
-        if await repositories.count_drafts(self.session, owner_id=self.owner_id) > limit:
+        limits = limits_for(is_owner=self.owner_id is None)
+        limit = limits.drafts
+        if (
+            limit is not None
+            and await repositories.count_drafts(self.session, owner_id=self.owner_id) > limit
+        ):
             await self.session.rollback()
             raise ConflictError(
                 f"草稿已达 {limit} 篇，删掉一些再建",
                 extra={"code": "draft_limit", "params": {"limit": limit}},
+            )
+        limit = limits.daily_drafts
+        if (
+            limit is not None
+            and await repositories.count_created_drafts_since(
+                self.session, day_start(now), owner_id=self.owner_id
+            )
+            > limit
+        ):
+            await self.session.rollback()
+            raise TooManyRequestsError(
+                f"今天新建的草稿已达 {limit} 篇，明天 00:00 后恢复",
+                seconds_to_next_day(now),
+                extra={"code": "daily_draft_limit", "params": {"limit": limit}},
             )
 
     async def save(self, post_id: uuid.UUID, data: SaveInput) -> AdminPost:
@@ -551,9 +571,11 @@ class AdminService:
             self.session, post_id, owner_id=self.owner_id, include_deleted=include_deleted
         )
 
-    async def _insert(self, data: CreateInput) -> bool:
+    async def _insert(self, data: CreateInput, *, now: datetime | None = None) -> bool:
+        """`now` is when the draft is made; None is the database's clock."""
+        content = data.model_dump(exclude={"id"}) | {"created_at": now}
         return await repositories.insert_working_copy(
-            self.session, data.id, data.model_dump(exclude={"id"}), owner_id=self.owner_id
+            self.session, data.id, content, owner_id=self.owner_id
         )
 
     async def _commit_next_version(self, copy: PostWorkingCopy) -> AdminPost:
