@@ -31,9 +31,11 @@ from app.content.media.models import Media
 from app.content.models import Post, PostWorkingCopy
 from app.core.errors import ForbiddenError
 from app.core.storage import StorageUnavailable
+from tests.auth_keys import sign
 from tests.image_samples import png
 from tests.integration.admin_client import (
     AUTHOR,
+    KEY,
     SITE,
     WRITER,
     WRITER_B,
@@ -53,6 +55,7 @@ from tests.integration.author_content import (
     seed_others,
     seed_writer,
     stored_rows,
+    take_deletion_markers,
     view_counts_of,
     working_copy,
 )
@@ -776,16 +779,24 @@ async def _prepared(
     return lambda: client.post(f"{one}/{write}", json={"version": version})
 
 
+async def _notify_deleted(client: httpx.AsyncClient) -> httpx.Response:
+    """The login service's notice that the writer's account was deleted."""
+    notice = sign(KEY, "admin", aud="blog-events", type="account.deleted", sub=WRITER, jti="e")
+    return await client.post(
+        "/api/v1/internal/account-events", headers={"Authorization": f"Bearer {notice}"}
+    )
+
+
+@pytest.mark.parametrize("notice", [False, True], ids=["退出", "注销"])
 @pytest.mark.parametrize("write", _WRITES)
 async def test_退出写作__退出时仍有写请求_写在前(
-    writer: httpx.AsyncClient, db_session: AsyncSession, write: str
+    writer: httpx.AsyncClient, db_session: AsyncSession, write: str, notice: bool
 ) -> None:
     await seed_writer(db_session)
     send = await _prepared(writer, write)
+    going = _notify_deleted(writer) if notice else writer.post(_LEAVE, json=_DELETE_ALL)
 
-    written, left = await overlapped(
-        db_session, send(), writer.post(_LEAVE, json=_DELETE_ALL), table=_WRITES[write]
-    )
+    written, left = await overlapped(db_session, send(), going, table=_WRITES[write])
 
     # creating reads its row again after the commit, which leaving may have taken by then
     reread_lost = write == "create" and (written.status_code, written.json().get("code")) == (
@@ -794,24 +805,30 @@ async def test_退出写作__退出时仍有写请求_写在前(
     )
     assert written.is_success or reread_lost, written.text
     assert left.status_code == 204, left.text
-    assert WRITER not in repr(await stored_rows(db_session))
+    rows = await stored_rows(db_session)
+    assert take_deletion_markers(rows) == ([WRITER] if notice else [])
+    assert WRITER not in repr(rows)
 
 
+@pytest.mark.parametrize("notice", [False, True], ids=["退出", "注销"])
 @pytest.mark.parametrize("write", _WRITES)
 async def test_退出写作__退出时仍有写请求_退出在前(
-    writer: httpx.AsyncClient, db_session: AsyncSession, write: str
+    writer: httpx.AsyncClient, db_session: AsyncSession, write: str, notice: bool
 ) -> None:
     await seed_writer(db_session)
     send = await _prepared(writer, write)
+    going = _notify_deleted(writer) if notice else writer.post(_LEAVE, json=_DELETE_ALL)
 
     # leaving is held at its last statement: everything is removed and nothing committed
-    left, written = await overlapped(
-        db_session, writer.post(_LEAVE, json=_DELETE_ALL), send(), table="authors"
-    )
+    left, written = await overlapped(db_session, going, send(), table="authors")
 
     assert left.status_code == 204, left.text
-    assert (written.status_code, written.json()["code"]) == (403, "not_author"), written.text
-    assert WRITER not in repr(await stored_rows(db_session))
+    # a deleted account is not signed in any more (post-authoring); one that left still is
+    refused = (401, "unauthenticated") if notice else (403, "not_author")
+    assert (written.status_code, written.json()["code"]) == refused, written.text
+    rows = await stored_rows(db_session)
+    assert take_deletion_markers(rows) == ([WRITER] if notice else [])
+    assert WRITER not in repr(rows)
 
 
 async def test_退出写作__退出时仍有写请求_渠道替换也要在名单里(db_session: AsyncSession) -> None:

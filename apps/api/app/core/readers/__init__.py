@@ -41,6 +41,7 @@ __all__ = [
     "lock_account",
     "purge_deleted_accounts",
     "refresh_nickname",
+    "refuse_deleted",
     "require_reader",
 ]
 
@@ -71,10 +72,11 @@ async def begin_write(session: AsyncSession, user_id: str) -> None:
     """First in every write of an account, in the transaction that writes: takes its lock, then
     refuses an account deleted since the request was let in (D46)."""
     await lock_account(session, user_id)
-    await _refuse_deleted(session, user_id)
+    await refuse_deleted(session, user_id)
 
 
-async def _refuse_deleted(session: AsyncSession, user_id: str) -> None:
+async def refuse_deleted(session: AsyncSession, user_id: str) -> None:
+    """Its last tokens are still good, but the account is gone."""
     if await is_deleted(session, user_id):
         raise UnauthorizedError("请先登录", extra={"code": "unauthenticated"})
 
@@ -114,7 +116,7 @@ async def require_reader(request: Request) -> Identity:
     identity: Identity = await state.token_verifier.verify(request.cookies.get("cx_access"))
     # a session of its own: the route's is a dependency, and those come after this
     async with state.session_factory() as session:
-        await _refuse_deleted(session, identity.sub)
+        await refuse_deleted(session, identity.sub)
     request.state.reader = identity
     return identity
 
