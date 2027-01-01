@@ -17,7 +17,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 「`repositories` 是**唯一**发 SQL 的地方。」「`core` 不得依赖 `content`」「迁移必须向前兼容」「已应用的迁移文件不得修改」（arch.md §3）
 - 「**不记录密码、令牌、手机号、证件号与完整请求体**」（arch.md §4）；另外不记账号编号、标题、原因。
 - 「**不 mock 数据库**」「测试名包含 Requirement 或 Scenario 的名称。」（arch.md §5、sdd-standard §4）
-- 锁的次序固定：账号锁 → 工作稿行 → `lock_quota("posts:<账号>")` → 审核记录行（design D16）。审核记录只在持有工作稿行锁时读来做决定，并用 `populate_existing`。
+- 锁的次序固定：名单行（`hold_membership`）→ 工作稿行 → `lock_quota("posts:<账号>")` → 审核记录行（design D16）。审核记录只在持有工作稿行锁时读来做决定，并用 `populate_existing`。
 - 站长（`owner_id is None`）的每一条现有行为不变；现有站长测试除额度字段改名外一条都不改。
 - 前端接口调用经生成客户端，改接口后 `make api-client`；「禁止 `any`」；组件里禁止写死色值、字号、间距；新文字中英文一起加；后端新的中文提示登记进 `serverReasons.json`。
 - 后端测试在 `apps/api` 下跑。测试账号用 `tests/integration/admin_client.py`（`AUTHOR` 站长、`WRITER`、`WRITER_B`、`STRANGER`、`add_writer`）。
@@ -119,11 +119,21 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 1.6
 - Proves: post-review / 作者注销时删除审核记录；design D15、D16
 - Files: Create `app/content/review/cleanup.py`、`tests/integration/test_review_account_deleted.py`；Modify `app/main.py`、`app/content/admin_service.py`、`app/content/review/repositories.py`、`tests/integration/test_admin_access.py`
-- Interfaces: `async def erase_reviews(session: AsyncSession, account_id: str) -> None`（`AccountCleanup`，不提交）；仓储 `delete_reviews_of(session, user_id) -> None`；`submit` 第一步 `core.readers.begin_write(session, owner_id)`（站长不走）
+- Interfaces: `async def erase_reviews(session: AsyncSession, account_id: str) -> None`（`AccountCleanup`，不提交）；仓储 `delete_reviews_of(session, user_id) -> None`；`submit` 第一步 `core.readers.begin_write(session, owner_id)`（站长不走）。`erase_reviews` 与 `begin_write` 后来由 Task 12 换掉
 - RED: 提交与被退回各一篇，发注销通知后两条记录都没了，别的作者的还在，再发一次也成功；清掉标记后仍没有记录；已注销的账号用旧令牌提交、撤回都是 401，文章、审核记录都不变；注销与提交同时到达，两种先后都不留下记录，也不死锁；注销与撤回、保存同时到达不死锁。通过那部分在 Task 6。
 - GREEN: 清理函数先 `lock_account`，再按账号删；接在 `app.state.account_cleanups` 里。
 - Verify: `uv run pytest tests/integration/test_review_account_deleted.py tests/integration/test_review_submit.py tests/integration/test_account_events.py tests/integration/test_reader_erasure.py`
 - Commit: `feat(api): erase the reviews of a deleted account`
+
+### Task 12: 作者退出写作时删掉审核记录（合并作者数据以后补，在 Task 9 之前做）
+- OpenSpec tasks: 1.7、1.8
+- Proves: post-review / 作者退出写作时删除审核记录、作者注销时删除审核记录、图片编号不换内容；design D15、D16
+- Files: Modify `app/content/author_data/service.py`、`app/content/admin_service.py`、`app/content/review/{service,repositories}.py`、`app/main.py`；Delete `app/content/review/cleanup.py`；Create `tests/integration/test_review_author_left.py`；Modify `tests/integration/test_review_account_deleted.py`、`test_review_privacy.py` 与遍历带 `user_id` 的表的测试
+- Interfaces: `remove_author` 在 `lock_member(exclusive=True)` 之后调用仓储 `delete_reviews_of(session, user_id)`；去掉 `erase_reviews`；`submit` 不再调用 `begin_write`；通过与退回把作者那一边的 403 `not_author`、401 换成 `review_gone()`
+- RED: 两种退出方式各一次：等待审核的那篇用原编号通过是 409 `review_gone`，列表、详情、图片、每个公开出口都没有它；修改在等待审核时选「保留并匿名」，读者看到旧版；被退回的记录和原因也没了；别的作者的记录还在。同时到达用 `overlapped`：退出对通过、退出对提交，两种先后都要有，不死锁；退出先完成不公开、不留记录，通过先完成则照退出的规则处理已公开的文章。作者自己退出后提交、撤回是 403，注销后是 401。退出后别人用同一编号上传，公开地址不显示另一张图。遍历带 `user_id` 的表的测试包含 `post_reviews`。
+- GREEN: 先证明不删时上面的测试会失败，再加删除。原来的注销测试一条不少，仍然通过。
+- Verify: 迁移、表约束、提交、锁定、通过与退回、注销、退出、公开出口、没权限的整张表、归属、代存、图片、日志各文件，起数据库的同时最多两份
+- Commit: `feat(api): erase the reviews of a writer who leaves`
 
 ### Task 10: 收尾
 - OpenSpec tasks: 3.4
@@ -151,6 +161,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.2、1.5 | 2 |
 | 1.3 | 3 |
 | 1.6 | 11 |
+| 1.7、1.8 | 12 |
 | 1.4、2.1 | 4 |
 | 2.2 | 5 |
 | 2.3、2.4 | 6 |
