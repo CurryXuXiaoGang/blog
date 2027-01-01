@@ -6,7 +6,7 @@ import { formatDate, formatDateTime, formatTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import type { WriteKey } from './messages'
 import { fieldProblem } from './reasons'
-import type { SaveState } from './saveController'
+import { isPending, type SaveState } from './saveController'
 import { useWriteText, type Translate } from './useWriteText'
 import styles from './write.module.css'
 
@@ -36,12 +36,18 @@ type StatusProps = {
 }
 
 /** Whether the inputs are saved, in words; screen readers hear it change. */
-export default function SaveStatus({ state: { phase, post }, explained }: StatusProps) {
+export default function SaveStatus({ state, explained }: StatusProps) {
+  const { phase, post, dirty, conflict, gone } = state
   useToday()
   const t = useWriteText()
   const changed = post?.status === 'published' && post.hasUnpublishedChanges
+  /** The server takes no save while the post waits for the site owner. */
+  const heldBack = dirty && !gone && phase !== 'saving' && isPending(conflict?.theirs ?? post)
   return (
-    <p role="status" className={`${styles.status} ${phase === 'failed' ? styles.error : ''}`}>
+    <p
+      role="status"
+      className={`${styles.status} ${phase === 'failed' ? styles.error : ''}${heldBack ? ` ${styles.heldBack}` : ''}`}
+    >
       {phase === 'unsaved' && t('notSaved')}
       {phase === 'saving' && t('saving')}
       {phase === 'failed' && !explained && t('notSavedFailed')}
@@ -50,6 +56,12 @@ export default function SaveStatus({ state: { phase, post }, explained }: Status
           <span aria-hidden="true">✓ </span>
           {t(changed ? 'changesSavedAt' : 'savedAt', { time: savedTime(post.savedAt) })}
         </span>
+      )}
+      {heldBack && (
+        <>
+          {' '}
+          <span>{t('savedOnceWithdrawn')}</span>
+        </>
       )}
     </p>
   )

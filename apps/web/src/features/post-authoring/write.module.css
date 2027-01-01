@@ -438,6 +438,13 @@
   line-height: round(calc(var(--leading-body) * 1em), 1px);
 }
 
+/* Two sentences without full stops: only the gap tells them apart. */
+.heldBack {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+
 .hint.changed {
   color: var(--warn-text);
 }

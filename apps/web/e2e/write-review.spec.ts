@@ -18,6 +18,7 @@ import { expectTapTarget } from './tap'
 
 const POSTS = '/api/v1/admin/posts'
 const WAITING = '正在等待审核，要修改请先撤回'
+const STOPPED = '刚才没有提交。看过原因后，再点一次「提交审核」。'
 const REASON = '请注明出处。\n第二段的 <b>数字</b> 也要写来源。'
 
 const field = (page: Page, name: string) => page.getByRole('textbox', { name })
@@ -42,6 +43,16 @@ async function expectLocked(page: Page, locked: boolean) {
 async function act(page: Page, name: string) {
   await button(page, name).click()
   await dialog(page).getByRole('button', { name, exact: true }).click()
+  await expect(dialog(page)).toHaveCount(0)
+}
+
+/** What is asked before the action is done; cancelled again. */
+async function expectAsked(page: Page, name: string, lines: string[], not: string[] = []) {
+  await button(page, name).click()
+  for (const line of lines) await expect(dialog(page)).toContainText(line)
+  // The recent posts there are the site owner's alone.
+  for (const line of ['curryxu.com', ...not]) await expect(dialog(page)).not.toContainText(line)
+  await dialog(page).getByRole('button').first().click()
   await expect(dialog(page)).toHaveCount(0)
 }
 
@@ -113,6 +124,11 @@ test('提交、撤回、退回、再提交、通过', async ({ page, request }) 
   // 提交：还没保存的字先存好，再提交
   await button(page, '提交审核').click()
   await expect(dialog(page)).toContainText('提交后要等站长通过才公开，等待期间不能改')
+  await expect(dialog(page)).toContainText(
+    '通过后，所有人都能在博客首页和 /posts/reviewed/ 看到它，不用登录',
+  )
+  await expect(dialog(page)).toContainText('会写着你的笔名')
+  await expect(dialog(page)).not.toContainText('原因会删掉')
   await dialog(page).getByRole('button', { name: '提交审核', exact: true }).click()
   await expect(page.getByText(WAITING)).toBeVisible()
   await expect(page.getByText('已提交，站长通过后才会公开。')).toBeVisible()
@@ -122,6 +138,7 @@ test('提交、撤回、退回、再提交、通过', async ({ page, request }) 
   expect((await visit(request, 'reviewed')).status()).toBe(404)
 
   // 撤回后能改，再提交
+  await expectAsked(page, '撤回', ['撤回不会退还提交次数'])
   await act(page, '撤回')
   await expect(page.getByText('已撤回，现在可以修改。')).toBeVisible()
   await expectLocked(page, false)
@@ -141,6 +158,8 @@ test('提交、撤回、退回、再提交、通过', async ({ page, request }) 
   await expectLocked(page, false)
 
   // 改好再提交，原因消失；通过后匿名能打开
+  await expectAsked(page, '提交审核', ['再次提交后，上一次退回的原因会删掉'])
+  await expect(page.getByText(STOPPED)).toHaveCount(0)
   await field(page, '标题').fill('示例：第三稿')
   await act(page, '提交审核')
   await expect(page.getByText(WAITING)).toBeVisible()
@@ -183,6 +202,7 @@ test('两个窗口：旧窗口只看过第一次的原因，再提交前先看�
   await expect(note).toBeFocused()
   await expect(note).toBeInViewport({ ratio: 1 })
   await expect(note).toContainText(second)
+  await expect(note).toHaveAccessibleDescription(`${STOPPED} ${second}`)
   await expect(old.getByText('第一次：请注明出处。')).toHaveCount(0)
   await expect(old.getByText('已提交，站长通过后才会公开。')).toHaveCount(0)
   await expect(field(old, '正文（Markdown）')).toHaveValue('旧窗口里改的正文')
@@ -195,6 +215,7 @@ test('两个窗口：旧窗口只看过第一次的原因，再提交前先看�
 
   await act(old, '提交审核')
   await expect(old.getByText(WAITING)).toBeVisible()
+  await expect(old.getByText(STOPPED)).toHaveCount(0)
   await approve(title)
   expect(await (await visit(request, 'two-windows')).text()).toContain('旧窗口里改的正文')
 })
@@ -221,6 +242,7 @@ test('两个窗口改得不一样：先看到这一次的原因，用键盘选�
   await expect(note).toBeFocused()
   await expect(note).toBeInViewport({ ratio: 1 })
   await expect(note).toContainText('第二次：标题太长。')
+  await expect(note).toContainText(STOPPED)
   await expect(old.getByText('第一次：请注明出处。')).toHaveCount(0)
   await expectAccessible(old)
 
@@ -233,6 +255,43 @@ test('两个窗口改得不一样：先看到这一次的原因，用键盘选�
   await act(old, '提交审核')
   await expect(old.getByText(WAITING)).toBeVisible()
   await approve('示例：我写的')
+})
+
+test('别处已经提交，这里还有没保存的字：写明撤回以后才能保存，撤回后照常存上', async ({ page }) => {
+  const id = await create(page, '示例：没存上的字', 'held-back')
+  await page.setViewportSize({ width: 390, height: 700 })
+  await page.goto(`/write/edit?id=${id}`)
+  await expect(field(page, '标题')).toBeEditable()
+  await submit(page, id)
+
+  await field(page, '标题').fill('示例：又改了标题')
+  const later = page.getByText('撤回以后才能保存')
+  await expect(later).toBeVisible()
+  await expect(field(page, '标题')).toHaveValue('示例：又改了标题')
+  expect(await sideways(page)).toBe(0)
+  await expectAccessible(page)
+
+  await act(page, '撤回')
+  await expect(later).toHaveCount(0)
+  await expect(page.locator('main').getByText(/已保存/)).toBeVisible()
+  await expect(field(page, '标题')).toHaveValue('示例：又改了标题')
+})
+
+test('已发布文章的修改被退回：放弃修改写明原因一起删掉，下线不提 curryxu.com', async ({ page }) => {
+  const id = await create(page, '示例：改过的', 'returned-change')
+  await submit(page, id)
+  await approve('示例：改过的')
+  await page.goto(`/write/edit?id=${id}`)
+  await expect(button(page, '提交审核')).toBeDisabled()
+  await field(page, '标题').fill('示例：又改过的')
+  await act(page, '提交审核')
+  await expect(page.getByText(WAITING)).toBeVisible()
+  await giveBack('示例：又改过的', REASON)
+  await page.goto(`/write/edit?id=${id}`)
+
+  await expectAsked(page, '提交审核', ['不用登录', '上一次退回的原因会删掉'])
+  await expectAsked(page, '放弃修改', ['站长写的原因也会一起删掉'])
+  await expectAsked(page, '下线', ['博客首页和文章地址都看不到它'])
 })
 
 test('撤回时站长已经通过：说明已公开，不说已撤回', async ({ page }) => {
@@ -270,7 +329,7 @@ test('已发布文章的修改在等待审核：列表写明，能下线，读�
   const row = rows(page).filter({ hasText: '示例：新标题' })
   await expect(row).toContainText('已发布')
   await expect(row).toContainText('修改等待审核')
-  await row.getByRole('link').click()
+  await row.getByRole('link', { name: '查看' }).click()
   await button(page, '下线').click()
   await expect(dialog(page)).toContainText('正在等待审核的修改会一起撤回')
   await dialog(page).getByRole('button', { name: '下线', exact: true }).click()
@@ -363,6 +422,7 @@ test('英文界面 320px：列表、等待审核与被退回的编辑页没有�
   await page.goto('/write')
   await expect(rows(page).filter({ hasText: 'Sample waiting' })).toContainText('Waiting for review')
   await expect(rows(page).filter({ hasText: 'Sample returned' })).toContainText('Changes needed')
+  await expect(page.getByRole('link', { name: 'View', exact: true })).toHaveCount(1)
   expect(await sideways(page)).toBe(0)
   await expectAccessible(page)
 

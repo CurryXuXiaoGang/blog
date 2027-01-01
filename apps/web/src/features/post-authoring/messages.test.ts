@@ -23,9 +23,25 @@ describe('写作页面的英文界面', () => {
     (key) => {
       expect(keys).toContain(key.replace(/ForWriters$/, ''))
       expect(zh[key]).not.toMatch(/发布|更新/)
-      expect(en[key]).not.toMatch(/\b(publish|update)/i)
+      // Says what name readers will see, and tells nobody to publish (design D21).
+      const said = en[key].replace(/^Published under the name /, '')
+      expect(said).not.toMatch(/\b(publish|update)/i)
     },
   )
+
+  // Decided word for word (design D21).
+  it.each<[WriteKey, string, string]>([
+    ['bylineName', '通过后署名「{name}」', 'Published under the name “{name}” once approved'],
+    [
+      'draftPrivacy',
+      '没提交的草稿，网站上只有你看得到，站长的后台里也没有；提交审核后站长能看到提交的那一版。站长维护服务器和数据库，技术上能接触到存储的内容。',
+      'Drafts you haven’t submitted are visible only to you on the site, and they don’t appear in the site owner’s admin pages either. Once you submit a post for review, the site owner can see the version you submitted. The site owner maintains the server and database and can technically access what is stored.',
+    ],
+  ])('编辑页说明署名 / 给其他作者的 %s', (key, chinese, english) => {
+    const name = '{name}'
+    expect(write('zh', key, { name }, false)).toBe(chinese)
+    expect(write('en', key, { name }, false)).toBe(english)
+  })
 
   it('写作页面的英文界面 / 代入的值原样出现，不再展开', () => {
     expect(write('en', 'lastSaved', { time: '{time} $&' })).toBe('Last saved {time} $&')

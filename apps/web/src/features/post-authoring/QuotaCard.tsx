@@ -17,6 +17,8 @@ type Item = {
   note?: WriteKey
   /** How to make room again, said when this number is close to its limit. */
   free?: WriteKey
+  /** The same, said only once the limit is reached. */
+  freeWhenFull?: WriteKey
 }
 
 /** "24 / 200 MB": the unit is written once when both sides have it. */
@@ -49,7 +51,9 @@ function itemsOf(quota: AdminQuota, t: Translate): Item[] {
       ...item,
       free: 'quotaDraftsFree' as const,
     })),
-    ...count('quotaPending', 'quotaPostCount', quota.pendingReviews, quota.pendingReviewsLimit),
+    ...count('quotaPending', 'quotaPostCount', quota.pendingReviews, quota.pendingReviewsLimit).map(
+      (item) => ({ ...item, freeWhenFull: 'quotaPendingFree' as const }),
+    ),
   ]
 }
 
@@ -107,12 +111,13 @@ export default function QuotaCard({ api }: { api: AdminApi }) {
       )}
       {/* There from the start, so that what appears in it is read out. */}
       <div role="status">
-        {near.map(({ name, used, limit, free }) => (
+        {near.map(({ name, used, limit, free, freeWhenFull }) => (
           <Fragment key={name}>
             <p className={`${styles.hint} ${styles.changed}`}>
               {t(used >= limit ? 'quotaReached' : 'quotaNear', { name: t(name) })}
             </p>
             {free && <p className={styles.hint}>{t(free)}</p>}
+            {freeWhenFull && used >= limit && <p className={styles.hint}>{t(freeWhenFull)}</p>}
           </Fragment>
         ))}
         {result && !result.ok && (

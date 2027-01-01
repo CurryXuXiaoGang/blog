@@ -61,9 +61,10 @@ export type SaveState = {
   /**
    * What the last submission came upon instead of being done: a return, for a reason this page had
    * not shown yet, or the post waiting for the site owner already (design D19). In a conflict it
-   * is about the version changed elsewhere.
+   * is about the version changed elsewhere. `overtaken`: such a return as well, but the submission
+   * was sent and got no answer, so nobody can say that nothing was submitted.
    */
-  withheld?: 'returned' | 'waiting' | undefined
+  withheld?: 'returned' | 'waiting' | 'overtaken' | undefined
   /** The draft is being deleted, or was: nothing may be typed and nothing is saved. */
   deleting: boolean
   /** Deleted elsewhere. What is here waits for the author: saved as a new draft, or dropped. */
@@ -351,6 +352,8 @@ export function createSaveController(options: Options): SaveController {
   let shown: SaveState['shown']
   let reasonShown: string | undefined
   let withheld: SaveState['withheld']
+  /** The submission under way was sent, and it is not known what became of it. */
+  let sentUnsure = false
   /** What the inputs held before a discard found done replaced it, and the post since then. */
   let replaced: { typed: PostFields; by: AdminPost } | null = null
   /** The author agreed to publish or take offline what is here: a discard found done keeps it. */
@@ -1123,6 +1126,7 @@ export function createSaveController(options: Options): SaveController {
       const refused = result.failure
       if (unknownOutcome(refused)) {
         lost = true
+        if (kind === 'submit') sentUnsure = true
         unconfirmed = { kind, before, seen }
       } else if (refused.kind === 'under_review' || refused.kind === 'not_under_review') {
         const latest = await reread()
@@ -1168,10 +1172,12 @@ export function createSaveController(options: Options): SaveController {
 
   async function perform(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>> {
     withheld = undefined
+    sentUnsure = false
     const result = await attempt(kind, seen)
     // However it was found out: by the save before, by reading, or by what was refused.
     if (kind === 'submit' && !result.ok && !gone) {
-      withheld = obstacle(conflict?.theirs ?? post, seen)
+      const found = obstacle(conflict?.theirs ?? post, seen)
+      withheld = found === 'returned' && sentUnsure ? 'overtaken' : found
       if (withheld) emit()
     }
     return result

@@ -200,11 +200,11 @@ describe('文章管理列表：审核状态', () => {
     await show()
 
     expect(rows().map((row) => row.textContent)).toEqual([
-      '示例 1等待审核上次保存 2026-12-27 21:30继续写',
+      '示例 1等待审核上次保存 2026-12-27 21:30查看',
       '示例 2需要修改上次保存 2026-12-27 21:30请注明出处\n<b>第二行</b>继续写',
-      '示例 3已发布修改等待审核发布于 2026-12-20编辑',
+      '示例 3已发布修改等待审核发布于 2026-12-20查看',
       '示例 4已发布修改需要再改发布于 2026-12-20请注明出处\n<b>第二行</b>编辑',
-      '示例 5已下线等待审核读者看不到编辑',
+      '示例 5已下线等待审核读者看不到查看',
     ])
     expect(within(rows()[1]!).getByText(/请注明出处/)).not.toHaveAttribute('lang')
   })
@@ -224,6 +224,9 @@ describe('文章管理列表：审核状态', () => {
     ].entries()) {
       expect(within(rows()[n]!).getByText(badge)).toBeInTheDocument()
     }
+    expect(screen.getAllByRole('link', { name: 'View' })).toHaveLength(3)
+    expect(screen.getByRole('link', { name: 'Keep writing' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Edit' })).toBeInTheDocument()
   })
 })
 

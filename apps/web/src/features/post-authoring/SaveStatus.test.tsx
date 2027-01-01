@@ -72,6 +72,61 @@ describe('自动保存与手动保存', () => {
   })
 })
 
+describe('按文章状态提供操作：等待审核时还有没保存的字', () => {
+  const review = { state: 'pending', submittedAt: '2026-12-27T13:30:00Z', reason: null } as const
+  const WAITING = { ...POST, review }
+  const LATER = '撤回以后才能保存'
+  const base: SaveState = {
+    phase: 'unsaved',
+    dirty: true,
+    post: WAITING,
+    fields: BLANK,
+    baseVersion: 1,
+    unconfirmed: false,
+    deleting: false,
+    gone: false,
+  }
+
+  it.each([
+    ['unsaved', false, `尚未保存 ${LATER}`],
+    ['failed', false, `保存失败 ${LATER}`],
+    // The reason beside it says already that saving failed.
+    ['failed', true, LATER],
+  ] as const)('等待审核时 / %s（旁边有原因：%s）：写撤回以后才能保存', (phase, explained, text) => {
+    render(<SaveStatus state={{ ...base, phase }} explained={explained} />)
+
+    expect(screen.getByRole('status')).toHaveTextContent(new RegExp(`^${text}$`))
+  })
+
+  it('等待审核时 / 别处那一版在等待审核，要先选用哪一版：也写', () => {
+    render(<SaveStatus state={{ ...base, post: POST, conflict: { theirs: WAITING } }} />)
+
+    expect(screen.getByRole('status')).toHaveTextContent(LATER)
+  })
+
+  it('等待审核时 / 英文界面', () => {
+    renderIn('en', <SaveStatus state={base} />)
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /^Not saved yet You can save it after you withdraw the post$/,
+    )
+  })
+
+  it.each<[string, Partial<SaveState>]>([
+    ['没有没保存的字', { dirty: false, phase: 'saved' }],
+    ['不在等待审核', { post: POST }],
+    ['被退回了', { post: { ...POST, review: { ...review, state: 'returned', reason: '一' } } }],
+    ['还没建过', { post: null }],
+    ['正在保存', { phase: 'saving' }],
+    ['别处那一版已经不在等待审核', { conflict: { theirs: POST } }],
+    ['别处删掉了', { gone: true }],
+  ])('等待审核时 / %s：不写', (_, over) => {
+    render(<SaveStatus state={{ ...base, ...over }} />)
+
+    expect(screen.getByRole('status')).not.toHaveTextContent(LATER)
+  })
+})
+
 describe('写作页面的英文界面', () => {
   const state = (over: Partial<SaveState>): SaveState => ({
     phase: 'saved',

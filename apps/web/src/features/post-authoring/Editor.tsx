@@ -33,7 +33,7 @@ import {
   keepBackup,
   type StoredBackup,
 } from './backup'
-import BylineNote from './BylineNote'
+import BylineNote, { isUnsigned, type ProfileRead } from './BylineNote'
 import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
@@ -428,6 +428,21 @@ function useUsedTags(api: AdminApi) {
   return used
 }
 
+/** The author's profile, read once for all that depends on it. */
+function useProfile(api: AdminApi) {
+  const [profile, setProfile] = useState<ProfileRead>(null)
+  useEffect(() => {
+    let current = true
+    void api.profile().then((read) => {
+      if (current) setProfile(read)
+    })
+    return () => {
+      current = false
+    }
+  }, [api])
+  return profile
+}
+
 function EditForm(props: FormProps) {
   const { controller, state, found, leave, backupFailed, authUrl, headingRef, heading } = props
   const { api, pendingUploadsRef, pendingTagRef } = props
@@ -440,6 +455,7 @@ function EditForm(props: FormProps) {
   const wide = useWide()
   const t = useWriteText()
   const usedTags = useUsedTags(api)
+  const profile = useProfile(api)
   /** Typed tag text would add a tag: there is something to publish. */
   const [tagPending, setTagPending] = useState(false)
   /** The author has to choose about unsaved content first. */
@@ -546,6 +562,7 @@ function EditForm(props: FormProps) {
             ref={noteRef}
             // While the author has to choose, about the version they have not seen.
             review={(conflict?.theirs ?? post)?.review}
+            stopped={state.withheld === 'returned' && !gone}
             // In the preview it is hidden, which is not shown.
             onShown={previewing ? undefined : controller.reasonShown}
           />
@@ -670,13 +687,14 @@ function EditForm(props: FormProps) {
                   />
                 }
               />
-              <BylineNote api={api} />
+              <BylineNote profile={profile} />
             </div>
             <Actions
               controller={controller}
               state={state}
               blocked={asking}
               tagPending={tagPending}
+              unsigned={isUnsigned(profile)}
               backupFailed={backupFailed}
               authUrl={authUrl}
               onDeleted={leave}

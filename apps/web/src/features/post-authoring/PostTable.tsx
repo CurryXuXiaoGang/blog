@@ -63,6 +63,8 @@ function RowTitle({ id, title, language }: { id: string; title: string; language
 
 function Row({ post }: { post: AdminPostSummary }) {
   const t = useWriteText()
+  // It can only be looked at while it waits for the site owner.
+  const waits = post.review?.state === 'pending'
   const titleId = `post-${post.id}`
   return (
     <li className={styles.row}>
@@ -82,7 +84,7 @@ function Row({ post }: { post: AdminPostSummary }) {
       </div>
       {/* A plain link: leaving the writing pages reloads the document (design D7). */}
       <a className={styles.button} href={`/write/edit?id=${post.id}`} aria-describedby={titleId}>
-        {t(post.status === 'draft' ? 'keepWriting' : 'edit')}
+        {t(waits ? 'view' : post.status === 'draft' ? 'keepWriting' : 'edit')}
       </a>
     </li>
   )

@@ -2,6 +2,7 @@
  * An invited writer's allowance on the writing page (post-authoring / 写作页显示我的额度): on the
  * narrowest phone and for assistive technology.
  */
+import { randomUUID } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { resetFakeAuth, setAccount, signIn } from './auth'
@@ -70,6 +71,36 @@ test('写作页显示我的额度 / 额度读取失败：320px 英文，列表�
   await expect(page.getByRole('link', { name: 'New post' })).toBeVisible()
   expect(await sideways(page)).toBe(0)
   await expectNoSeriousViolations(page)
+})
+
+test('写作页显示我的额度 / 等待审核到上限：320px 写明怎么腾出位置', async ({ context, page }) => {
+  const full = `e2e-writer-${randomUUID()}`
+  addWriter(full)
+  try {
+    await signIn(context, 'writer', { account: full })
+    const headers = { Origin: 'http://localhost:3100' }
+    for (const n of [1, 2, 3]) {
+      const id = randomUUID()
+      const text = { title: `示例 ${n}`, summary: '示例摘要', bodyMarkdown: '示例正文' }
+      const data = { id, slug: `full-${n}`, ...text }
+      const made = await page.request.post('/api/v1/admin/posts', { headers, data })
+      expect(made.status()).toBe(201)
+      const path = `/api/v1/admin/posts/${id}/submit`
+      const sent = await page.request.post(path, { headers, data: { version: 1 } })
+      expect(sent.status()).toBe(200)
+    }
+
+    await page.goto('/write')
+
+    await expect(card(page)).toContainText('3 / 3 篇')
+    await expect(card(page).getByRole('status')).toHaveText(
+      '等待审核已达上限撤回一篇，或者等站长处理',
+    )
+    expect(await sideways(page)).toBe(0)
+    await expectNoSeriousViolations(page)
+  } finally {
+    removeWriter(full)
+  }
 })
 
 test('写作页显示我的额度 / 站长看不到额度卡', async ({ context, page }) => {

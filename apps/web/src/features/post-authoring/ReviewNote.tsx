@@ -5,6 +5,8 @@ import styles from './write.module.css'
 
 type Props = {
   review: AdminPost['review']
+  /** The last click on submitting stopped here, as the reason had not been shown yet. */
+  stopped?: boolean
   /** Called once a reason is on the page, with when what was returned had been submitted. */
   onShown?: ((submittedAt: string) => void) | undefined
   /** To move the focus to it: a screen reader then says what has come up. */
@@ -15,7 +17,7 @@ type Props = {
  * Where the post stands with the site owner: why it cannot be changed, or what to change. The
  * reason is shown as typed, and not marked with a language, as nobody said which one it is in.
  */
-export default function ReviewNote({ review, onShown, ref }: Props) {
+export default function ReviewNote({ review, stopped, onShown, ref }: Props) {
   const id = useId()
   const t = useWriteText()
   const returnedAt = review?.state === 'returned' ? review.submittedAt : undefined
@@ -45,12 +47,17 @@ export default function ReviewNote({ review, onShown, ref }: Props) {
       tabIndex={-1}
       role="group"
       aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-reason`}
+      aria-describedby={stopped ? `${id}-stopped ${id}-reason` : `${id}-reason`}
       className={styles.tip}
     >
       <h2 id={`${id}-title`} className={styles.noteTitle}>
         {t('reviewReturned')}
       </h2>
+      {stopped && (
+        <p id={`${id}-stopped`} className={styles.text}>
+          {t('notSubmitted')}
+        </p>
+      )}
       <p id={`${id}-reason`} className={`${styles.text} ${styles.reason}`}>
         {review.reason}
       </p>

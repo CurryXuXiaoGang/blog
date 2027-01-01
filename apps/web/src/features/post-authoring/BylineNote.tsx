@@ -1,32 +1,25 @@
-'use client'
-
-import { useEffect, useState } from 'react'
 import type { AdminApi } from '@/lib/admin-api'
 import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
+
+/** What came back when the profile was read; null until it has. */
+export type ProfileRead = Awaited<ReturnType<AdminApi['profile']>> | null
+
+/** Posts are signed unless author profiles are known to be off. */
+export const isUnsigned = (profile: ProfileRead) =>
+  profile !== null && !profile.ok && profile.failure.kind === 'profiles_off'
 
 /**
  * Under which name the post will appear, and who can read drafts. A failure here says nothing about
  * the draft, so only the name is left out; saving reports its own.
  */
-export default function BylineNote({ api }: { api: AdminApi }) {
-  const [result, setResult] = useState<Awaited<ReturnType<AdminApi['profile']>> | null>(null)
+export default function BylineNote({ profile }: { profile: ProfileRead }) {
   const t = useWriteText()
-  useEffect(() => {
-    let current = true
-    void api.profile().then((read) => {
-      if (current) setResult(read)
-    })
-    return () => {
-      current = false
-    }
-  }, [api])
-
   // Nothing until it is known that author profiles are on.
-  if (!result || (!result.ok && result.failure.kind === 'profiles_off')) return null
+  if (!profile || isUnsigned(profile)) return null
   return (
     <div>
-      {result.ok && <p className={styles.hint}>{t('bylineName', { name: result.data.name })}</p>}
+      {profile.ok && <p className={styles.hint}>{t('bylineName', { name: profile.data.name })}</p>}
       <p className={styles.hint}>{t('draftPrivacy')}</p>
     </div>
   )

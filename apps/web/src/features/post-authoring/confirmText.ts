@@ -37,6 +37,9 @@ function reminders(fields: PostFields, t: Translate, languageUnknown?: boolean):
   return [...alt, ...mismatch]
 }
 
+/** The reason why it was returned is still there, and goes with what is asked about. */
+const isReturned = (post: AdminPost | null) => post?.review?.state === 'returned'
+
 const movesAddress = (post: AdminPost | null, slug: string) =>
   Boolean(post?.publicSlug && slug && slug !== post.publicSlug)
 
@@ -81,6 +84,8 @@ export function submitConfirm(
   fields: PostFields,
   t: Translate,
   languageUnknown?: boolean,
+  /** Author profiles are off, so that no post shows who wrote it. */
+  unsigned?: boolean,
 ): ConfirmText {
   const slug = fields.slug.trim()
   const isUpdate = post?.status === 'published'
@@ -88,8 +93,11 @@ export function submitConfirm(
     title: t('submitQuestion'),
     lines: [
       t('submitEffect'),
-      isUpdate ? t('submitKeepsOld') : t('submitVisible', { slug: slug || t('yourAddress') }),
+      ...(isUpdate ? [t('submitKeepsOld')] : []),
+      t('submitVisible', { slug: slug || t('yourAddress') }),
+      ...(unsigned ? [] : [t('submitSigned')]),
       ...(movesAddress(post, slug) ? [t('submitMoves', { slug })] : []),
+      ...(isReturned(post) ? [t('submitDropsReason')] : []),
       ...reminders(fields, t, languageUnknown),
     ],
     confirm: t('submitForReview'),
@@ -99,7 +107,7 @@ export function submitConfirm(
 
 export const withdrawConfirm = (t: Translate): ConfirmText => ({
   title: t('withdrawQuestion'),
-  lines: [t('withdrawEffect')],
+  lines: [t('withdrawEffect'), t('withdrawCounts')],
   confirm: t('withdraw'),
   cancel: t('withdrawCancel'),
 })
@@ -126,9 +134,9 @@ export const dropConfirm = (title: string, t: Translate): ConfirmText => ({
   cancel: t('dropCancel'),
 })
 
-export const discardConfirm = (t: Translate): ConfirmText => ({
+export const discardConfirm = (t: Translate, post?: AdminPost | null): ConfirmText => ({
   title: t('discardQuestion'),
-  lines: [t('discardEffect')],
+  lines: [t('discardEffect'), ...(isReturned(post ?? null) ? [t('discardDropsReason')] : [])],
   confirm: t('discardChanges'),
   cancel: t('discardCancel'),
 })

@@ -17,10 +17,10 @@ const api = {
   remove: vi.fn(),
   tags: vi.fn(),
   me: vi.fn(),
+  profile: vi.fn(),
 }
-const profile = async () => ({ ok: true, data: { handle: 'linyi', name: '林一', bio: '' } })
 const images = async () => ({ ok: false })
-vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ ...api, profile, images }) }))
+vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ ...api, images }) }))
 
 const ID = '00000000-0000-4000-8000-000000000001'
 const AT = '2026-12-27T13:30:00Z'
@@ -86,6 +86,7 @@ beforeEach(() => {
   setBackupScope(null)
   api.me.mockResolvedValue(account(false))
   api.tags.mockResolvedValue({ ok: true, data: { items: ['乙'] } })
+  api.profile.mockResolvedValue({ ok: true, data: { handle: 'linyi', name: '林一', bio: '' } })
   api.save.mockImplementation(async (_: string, version: number, fields: PostFields) =>
     found(post({ ...fields, version: version + 1 })),
   )
@@ -175,7 +176,12 @@ describe('按文章状态提供操作', () => {
     expect(api.save).not.toHaveBeenCalled()
     fireEvent.click(button('编辑'))
     expect(field('标题')).toHaveValue('没保存的')
-    expect(button('撤回')).toBeEnabled()
+    expect(screen.getByText('撤回以后才能保存')).toBeInTheDocument()
+
+    api.withdraw.mockResolvedValue(found(post()))
+    await agree('撤回')
+    expect(screen.queryByText('撤回以后才能保存')).toBeNull()
+    expect(field('标题')).toHaveValue('没保存的')
   })
 
   it('被退回后 / 上方写「需要修改」与原因，可以修改并再次提交', async () => {
@@ -239,6 +245,8 @@ describe('再次提交前先看到退回原因', () => {
   const note = () => screen.getByRole('group', { name: '需要修改' })
   const FIRST = '请注明出处'
   const SECOND = '第二次：标题太长'
+  const STOPPED = '刚才没有提交。看过原因后，再点一次「提交审核」。'
+  const stopped = () => screen.queryByText(STOPPED)
 
   it('另一个窗口不知道被退回 / 没有提交，显示原因并把焦点移过去；再点一次就提交', async () => {
     await open(post())
@@ -248,7 +256,7 @@ describe('再次提交前先看到退回原因', () => {
     expect(api.submit).not.toHaveBeenCalled()
     expect(screen.getByText('请注明出处')).toBeInTheDocument()
     expect(note()).toHaveFocus()
-    expect(note()).toHaveAccessibleDescription('请注明出处')
+    expect(note()).toHaveAccessibleDescription(`${STOPPED} 请注明出处`)
     expect(screen.queryByText(SUBMITTED)).toBeNull()
     expect(screen.queryByText(ELSEWHERE)).toBeNull()
 
@@ -257,6 +265,30 @@ describe('再次提交前先看到退回原因', () => {
     expect(api.submit.mock.calls).toEqual([[ID, 1]])
     expect(screen.getByText(WAITING)).toBeInTheDocument()
     expect(screen.getByText(SUBMITTED)).toBeInTheDocument()
+    expect(stopped()).toBeNull()
+  })
+
+  it('没有停下 / 打开就看到原因的、提交失败的，都不写「刚才没有提交」', async () => {
+    await open(post({ review: RETURNED }))
+    expect(stopped()).toBeNull()
+    api.get.mockResolvedValue(failed({ kind: 'network' }))
+    await agree('提交审核')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('提交审核失败')
+    expect(stopped()).toBeNull()
+  })
+
+  it('停下之后再点，这次没提交成 / 只写失败的原因', async () => {
+    await open(post())
+    elsewhere(post({ review: RETURNED }))
+    await agree('提交审核')
+    expect(stopped()).toBeInTheDocument()
+    api.submit.mockResolvedValue(failed({ kind: 'submit_limit', limit: 10 }))
+    await agree('提交审核')
+
+    expect(api.submit).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('alert')).toHaveTextContent('提交审核失败')
+    expect(stopped()).toBeNull()
   })
 
   it('另一个窗口不知道被退回 / 改了正文：先存上，原因随保存的回答到了也不算看过', async () => {
@@ -308,6 +340,7 @@ describe('再次提交前先看到退回原因', () => {
 
     expect(api.save).toHaveBeenCalledTimes(1)
     expect(screen.getByText('请注明出处')).toBeInTheDocument()
+    expect(stopped()).toBeInTheDocument()
     expect((await api.get()).data.review).toEqual(RETURNED)
   })
 
@@ -336,6 +369,31 @@ describe('再次提交前先看到退回原因', () => {
     expect(field('标题')).toHaveValue('示例')
   })
 
+  it('停下之后文章在别处删掉了 / 不再写「刚才没有提交」', async () => {
+    await open(post())
+    elsewhere(post({ review: RETURNED }))
+    await agree('提交审核')
+    api.save.mockResolvedValue(failed({ kind: 'not_found' }))
+    type('标题', '照着原因改')
+    await pass(3000)
+
+    expect(screen.getByText('这篇草稿已经删除。')).toBeInTheDocument()
+    expect(stopped()).toBeNull()
+  })
+
+  it('提交没有回音，再读到的是别处改过又被退回的 / 显示原因，不说刚才没有提交', async () => {
+    await open(post())
+    api.get.mockResolvedValueOnce(found(post()))
+    api.submit.mockResolvedValue(failed({ kind: 'network' }))
+    api.get.mockResolvedValue(found(post({ version: 2, title: '别处写的', review: RETURNED })))
+    await agree('提交审核')
+
+    expect(api.submit).toHaveBeenCalledTimes(1)
+    expect(note()).toHaveFocus()
+    expect(note()).toHaveAccessibleDescription('请注明出处')
+    expect(stopped()).toBeNull()
+  })
+
   it('停下之后删除草稿没删成 / 焦点不再移到原因', async () => {
     api.remove.mockResolvedValue(failed({ kind: 'server', status: 500 }))
     await open(post())
@@ -347,6 +405,7 @@ describe('再次提交前先看到退回原因', () => {
 
     expect(api.remove).toHaveBeenCalledTimes(1)
     expect(note()).not.toHaveFocus()
+    expect(stopped()).toBeNull()
   })
 
   describe('两处内容不一样，等作者选的时候', () => {
@@ -382,7 +441,7 @@ describe('再次提交前先看到退回原因', () => {
         await clash()
 
         expect(api.submit).not.toHaveBeenCalled()
-        expect(note()).toHaveAccessibleDescription(SECOND)
+        expect(note()).toHaveAccessibleDescription(`${STOPPED} ${SECOND}`)
         expect(note()).toHaveFocus()
         expect(screen.queryByText(FIRST)).toBeNull()
         expect(field('标题')).toHaveValue('我写的')
@@ -402,12 +461,16 @@ describe('再次提交前先看到退回原因', () => {
         await pass(0)
 
         expect(screen.getByText(SECOND)).toBeInTheDocument()
+        // Now the button can be used, so it is what to do next.
+        expect(stopped()).toBeInTheDocument()
+        expect(button('提交审核')).toBeEnabled()
         expect(field('标题')).toHaveValue(title)
         expect(api.submit).not.toHaveBeenCalled()
 
         await agree('提交审核')
         expect(api.submit.mock.calls).toEqual([[ID, version]])
         expect(screen.getByText(WAITING)).toBeInTheDocument()
+        expect(stopped()).toBeNull()
       })
     })
 
@@ -429,6 +492,7 @@ describe('再次提交前先看到退回原因', () => {
       expect(screen.queryByText(FIRST)).toBeNull()
       expect(screen.queryByText('需要修改')).toBeNull()
       expect(screen.queryByText(WAITING) !== null).toBe(text !== null)
+      expect(stopped()).toBeNull()
       expect(api.submit).not.toHaveBeenCalled()
     })
   })
@@ -516,6 +580,74 @@ describe('再次提交前先看到退回原因', () => {
       expect(screen.getByText(/别处版本上次保存/)).toBeInTheDocument()
       expect(screen.queryByText(SUBMITTED)).toBeNull()
     })
+  })
+})
+
+describe('编辑页说明署名：其他作者', () => {
+  const NOTE =
+    /^没提交的草稿，网站上只有你看得到，站长的后台里也没有；提交审核后站长能看到提交的那一版。/
+  const SIGNED = '会写着你的笔名'
+  const ask = () => fireEvent.click(button('提交审核'))
+  const dialog = () => screen.getByRole('dialog')
+
+  it('打开编辑页 / 写通过后署名与谁能看到；确认框写笔名，资料只读一次', async () => {
+    await open(post())
+
+    expect(screen.getByText('通过后署名「林一」')).toBeInTheDocument()
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+    ask()
+    expect(dialog()).toHaveTextContent(SIGNED)
+    expect(api.profile).toHaveBeenCalledTimes(1)
+  })
+
+  it('作者资料功能关着 / 没有署名说明，确认框不写笔名，也写公开的地方', async () => {
+    api.profile.mockResolvedValue(failed({ kind: 'profiles_off' }))
+    await open(post())
+
+    expect(screen.queryByText(NOTE)).toBeNull()
+    ask()
+    expect(dialog()).not.toHaveTextContent(SIGNED)
+    expect(dialog()).toHaveTextContent('所有人都能在博客首页和 /posts/my-post/ 看到它，不用登录')
+  })
+
+  it('资料读不出来 / 不写笔名一行，确认框仍写会署名', async () => {
+    api.profile.mockResolvedValue(failed({ kind: 'network' }))
+    await open(post())
+
+    expect(screen.queryByText(/通过后署名/)).toBeNull()
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+    ask()
+    expect(dialog()).toHaveTextContent(SIGNED)
+  })
+
+  it('打开确认框时资料还没读到 / 仍写会署名', async () => {
+    api.profile.mockReturnValue(new Promise(() => {}))
+    await open(post())
+    ask()
+
+    expect(dialog()).toHaveTextContent(SIGNED)
+  })
+})
+
+describe('按文章状态提供操作：其他作者的确认框', () => {
+  it('其他作者的确认框 / 修改被退回：提交写原因会删掉，放弃写原因一起删掉', async () => {
+    await open(
+      post({ ...ONLINE, status: 'published', hasUnpublishedChanges: true, review: RETURNED }),
+    )
+    const dialog = () => screen.getByRole('dialog')
+
+    fireEvent.click(button('提交审核'))
+    expect(dialog()).toHaveTextContent('再次提交后，上一次退回的原因会删掉')
+    fireEvent.click(button('先不提交'))
+    fireEvent.click(button('放弃修改'))
+    expect(dialog()).toHaveTextContent('站长写的原因也会一起删掉')
+  })
+
+  it('删除被退回的草稿 / 确认框不变', async () => {
+    await open(post({ review: RETURNED }))
+    fireEvent.click(button('删除草稿'))
+
+    expect(screen.getByRole('dialog')).toHaveTextContent(/“示例”删掉后找不回来。先不删删除草稿$/)
   })
 })
 

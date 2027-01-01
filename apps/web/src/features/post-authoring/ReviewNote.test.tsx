@@ -47,6 +47,25 @@ describe('按文章状态提供操作：审核的说明', () => {
     expect(onShown.mock.calls).toEqual([[AT], ['2026-12-27T14:30:00Z']])
   })
 
+  it.each([
+    ['zh', '刚才没有提交。看过原因后，再点一次「提交审核」。'],
+    [
+      'en',
+      'Nothing was submitted just now. Once you’ve read the reason, choose “Submit for review” again.',
+    ],
+  ] as const)('再次提交前先看到退回原因 / 停下时写明没有提交，读屏一起读（%s）', (lang, text) => {
+    const view = renderIn(lang, <ReviewNote review={returned('请注明出处')} stopped />)
+    const note = screen.getByRole('group')
+    expect(note).toHaveAccessibleDescription(`${text} 请注明出处`)
+
+    view.rerender(<ReviewNote review={returned('请注明出处')} />)
+    expect(note).toHaveAccessibleDescription('请注明出处')
+    expect(screen.queryByText(text)).toBeNull()
+
+    view.rerender(<ReviewNote review={pending} stopped />)
+    expect(screen.queryByText(text)).toBeNull()
+  })
+
   it('退回并写原因 / 原因是纯文字：换行保留，HTML 与 Markdown 照原样显示', () => {
     const reason = '第一行\n<img src=x onerror=alert(1)> **重点** [链接](https://example.com)'
     const { container } = render(<ReviewNote review={returned(reason)} />)

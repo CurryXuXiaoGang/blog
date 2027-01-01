@@ -64,7 +64,7 @@ describe('写作页显示我的额度', () => {
     await show()
 
     expect(screen.getByRole('status')).toHaveTextContent(
-      /^图片总量接近上限删掉不用的图片，30 天后腾出空间等待审核已达上限$/,
+      /^图片总量接近上限删掉不用的图片，30 天后腾出空间等待审核已达上限撤回一篇，或者等站长处理$/,
     )
   })
 
@@ -83,6 +83,29 @@ describe('写作页显示我的额度', () => {
       expect(status).toHaveTextContent('删掉一些草稿再建')
     },
   )
+
+  it.each([
+    [8, '等待审核接近上限'],
+    [10, '等待审核已达上限撤回一篇，或者等站长处理'],
+    [11, '等待审核已达上限撤回一篇，或者等站长处理'],
+  ])('写作页显示我的额度 / 等待审核到上限：10 篇里用了 %i，到了才写怎么腾出', async (n, text) => {
+    quota.mockResolvedValue(used({ uploadsToday: 0, pendingReviews: n, pendingReviewsLimit: 10 }))
+
+    await show()
+
+    expect(screen.getByRole('status').textContent).toBe(text)
+  })
+
+  it('写作页显示我的额度 / 等待审核到上限：英文界面', async () => {
+    quota.mockResolvedValue(used({ uploadsToday: 0, pendingReviews: 3 }))
+
+    renderIn('en', <QuotaCard api={api} />)
+    await act(async () => {})
+
+    expect(screen.getByRole('status').textContent).toBe(
+      'Waiting for review: limit reachedWithdraw a post, or wait for the site owner to decide',
+    )
+  })
 
   it('写作页显示我的额度 / 显示与提示：不到 1 MB 照写', async () => {
     quota.mockResolvedValue(used({ imageBytes: 1024 }))
