@@ -44,6 +44,10 @@ T="${T}"
 FAKE
 cat >>"${T}/fake/docker" <<'FAKE'
 if [ "$1" = ps ]; then
+  if [ -f "$T/ps-fail" ]; then
+    echo "fake docker: cannot connect to the daemon" >&2
+    exit 1
+  fi
   [ -f "$T/state" ] && echo "$(<"$T/state")"
   exit 0
 fi
@@ -61,6 +65,8 @@ if [ "$action" = up ]; then
   exit "${FAKE_UP_RC:-0}"
 fi
 [ "${FAKE_DOWN_RC:-0}" -ne 0 ] && exit "$FAKE_DOWN_RC"
+# Why: a real down takes a while; a lock released too early must have time to show.
+/bin/sleep 0.5
 /bin/rm -f "$T/state"
 FAKE
 cat >"${T}/fake/pnpm" <<FAKE
@@ -105,6 +111,12 @@ for w in a b; do
   mkdir -p "${T}/${w}/scripts"
   sed "s|${REAL_LOCK}|${T}/lock|g" "${TARGET}" >"${T}/${w}/scripts/e2e.sh" || exit 1
   cp "${HERE}/../aws-local-env.sh" "${T}/${w}/scripts/"
+  # Why: a lock path spelled differently escapes the sed and would be the real one.
+  if grep 'LOCK_FILE=' "${T}/${w}/scripts/e2e.sh" |
+    grep -qvF -e "LOCK_FILE=\"${T}/" -e "LOCK_FILE=${T}/"; then
+    echo "refusing to run: LOCK_FILE in ${TARGET} is not under the temporary directory" >&2
+    exit 1
+  fi
 done
 
 PATH_LOCK="${T}/fake:${T}/lock-bin:${T}/sys"
@@ -174,7 +186,7 @@ check() {
 }
 none() { ! grep -q -- "$1" "$2" 2>/dev/null; }
 reset() {
-  rm -f "${T}/log" "${T}/state" "${T}/lock"
+  rm -f "${T}/log" "${T}/state" "${T}/lock" "${T}/ps-fail"
   : >"${T}/log"
   OK=true
 }
@@ -199,6 +211,8 @@ check "first run exits 0 (got ${RC})" [ "${RC}" -eq 0 ]
 finish "${B}" 20
 check "second run exits 0 (got ${RC})" [ "${RC}" -eq 0 ]
 check "second up comes after first down" before "down a" "up b"
+check "first down is over before the second up" grep -q "^up b found=none" "${T}/log"
+check "nothing left for the second run to remove" none "^down b found=a" "${T}/log"
 check "containers stay while a run uses them" none "^lost" "${T}/log"
 result "1 two runs queue"
 
@@ -239,6 +253,23 @@ kill -TERM "${PID}"
 finish "${PID}" 5
 check "TERM while waiting exits 143 (got ${RC})" [ "${RC}" -eq 143 ]
 check "no compose call after TERM" none "^[ud]" "${T}/log"
+# A docker ps that fails says nothing about whose containers are there.
+start a "${PATH_FAST}" SLEEP_STEP=0.2
+await "minute 1/60" "${OUT}"
+: >"${T}/ps-fail"
+finish "${PID}" 20
+check "ps failing while waiting exits 1 (got ${RC})" [ "${RC}" -eq 1 ]
+check "shows docker's error" grep -q "^fake docker: cannot connect" "${OUT}"
+check "says it cannot tell" grep -q "cannot tell whose containers" "${OUT}"
+check "no compose call after ps failed while waiting" none "^[ud]" "${T}/log"
+check "foreign containers still there" grep -q "/foreign$" "${T}/state"
+start a "${PATH_FAST}"
+finish "${PID}" 20
+check "ps failing at the start exits 1 (got ${RC})" [ "${RC}" -eq 1 ]
+check "shows docker's error at the start" grep -q "^fake docker: cannot connect" "${OUT}"
+check "says it cannot tell at the start" grep -q "cannot tell whose containers" "${OUT}"
+check "no compose call after ps failed at the start" none "^[ud]" "${T}/log"
+check "foreign containers still there at the start" grep -q "/foreign$" "${T}/state"
 result "3 foreign containers"
 
 reset

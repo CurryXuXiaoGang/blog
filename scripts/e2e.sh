@@ -164,7 +164,12 @@ fi
 # then remove its containers.
 while true; do
   _owners="$(docker ps -a --filter "label=com.docker.compose.project=${COMPOSE_PROJECT}" \
-    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null)" || _owners=""
+    --format '{{.Label "com.docker.compose.project.working_dir"}}')" || {
+    # Why stop: read as "no containers", a failed query would let up and down
+    # remove someone else's.
+    echo "==> e2e.sh: ERROR: docker ps failed, so cannot tell whose containers these are." >&2
+    exit 1
+  }
   _foreign=""
   while IFS= read -r _owner; do
     if [ -n "${_owner}" ] && [ "${_owner}" != "${_previous}" ]; then
