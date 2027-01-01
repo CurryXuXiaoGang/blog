@@ -57,6 +57,12 @@
 - **D19 首页与八个分类页的初始 HTML 与登录 Cookie 无关，用 `expectSamePage` 比** —— 它把 Next 随页数据的行排序后再比，因为头尾两段到达的先后不固定；其余逐字比 —— 沿用 `public-pages.spec.ts` 的做法 —— arch.md §7。
 - **D20 版面不跳：扣住脚本时量一次，放行后再量一次** —— 标题行、分类、列表卡片的位置与大小相同，页面的上下滚动位置不变，累计布局偏移为 0 —— arch.md §6。
 
+实施中定的（Agent 自定）：
+
+- **D21 两个放分类名的文件列入 ESLint「不写死中文」的忽略名单** —— 备选：行内关掉规则（`categories.ts` 就不再与 D8 逐字相同） —— `add-category-picker` 建同一文件时要同样加这一行。
+- **D22 手机上「全部标签」「归档」是和别的项一样的按钮，字用 `fg-2`；`accent-text` 只用在宽屏最下面一行，悬停与聚焦时也保持；当前分类悬停时保持 `accent-text`** —— D17 这几处只写了宽屏 —— 下划线照常出现。
+- **D23 宽屏用一个两列网格的列表放下全部十一项；图标 20px，手机上不显示** —— 读屏听到的仍是一份十一项的列表。
+
 英文名：综合 All、软件 Software、硬件 Hardware、具身智能 Embodied AI、开发工具 Developer tools、项目管理 Project management、职场 Careers、商业 Business（Agent 自定）。
 
 **要改的基线（本分支同改）：** `docs/baseline/design.md` §5 加一行「分类导航：左栏，1024px 以下一排左右滑；当前项用 `accent-soft` 底、`accent-text` 字、字重 600」；`docs/baseline/prod.md` §3 `taxonomy` 一行加「八个固定分类」。依据：上面的人确认。
