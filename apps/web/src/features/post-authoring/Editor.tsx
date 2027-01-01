@@ -478,6 +478,14 @@ function EditForm(props: FormProps) {
     giveBack()
   }
 
+  /** The post was returned, for a reason not seen here: it is read before submitting again. */
+  const noteRef = useRef<HTMLDivElement>(null)
+  const [stopped, goToReason] = useReducer((n: number) => n + 1, 0)
+  // Once the dialog is closed, which gives the focus back to the button.
+  useEffect(() => {
+    if (stopped) noteRef.current?.focus()
+  }, [stopped])
+
   type TextField = Exclude<keyof PostFields, 'tags' | 'language'>
   const errorOf = (name: keyof PostFields) => {
     const error = errors.find(({ field }) => field === name)
@@ -534,7 +542,12 @@ function EditForm(props: FormProps) {
         )}
         {/* Hidden, not taken away: the inputs keep their caret and what can be undone. */}
         <div hidden={previewing}>
-          <ReviewNote review={post?.review} />
+          <ReviewNote
+            ref={noteRef}
+            review={post?.review}
+            // In the preview it is hidden, which is not shown.
+            onShown={previewing ? undefined : controller.reasonShown}
+          />
           {found.map(({ key, title, language, changedAt, restore, discard }) => (
             <BackupPrompt
               key={key}
@@ -668,6 +681,9 @@ function EditForm(props: FormProps) {
               onDeleted={leave}
               heading={heading}
               onConfirming={setConfirming}
+              onActed={() => {
+                if (controller.state.withheld === 'returned') goToReason()
+              }}
             >
               <button
                 ref={previewButton}

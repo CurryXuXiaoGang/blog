@@ -56,6 +56,13 @@ export type SaveState = {
   action?: ActionFailure
   /** Readers see just what the inputs hold since the last click: for the first time, or anew. */
   shown?: 'published' | 'updated' | undefined
+  /** The return whose reason this page has shown, by when that version was submitted. */
+  reasonShown?: string | undefined
+  /**
+   * Why the last submission was not sent: the post was returned, for a reason this page had not
+   * shown yet, or it was waiting for the site owner already (design D19).
+   */
+  withheld?: 'returned' | 'waiting' | undefined
   /** The draft is being deleted, or was: nothing may be typed and nothing is saved. */
   deleting: boolean
   /** Deleted elsewhere. What is here waits for the author: saved as a new draft, or dropped. */
@@ -74,7 +81,10 @@ export type SaveState = {
 export type ActionKind = 'publish' | 'unpublish' | 'discard' | 'submit' | 'withdraw'
 
 /** What the author saw when the confirmation opened; an action is agreed to for that only. */
-export type Agreed = Pick<SaveState, 'post' | 'fields' | 'tagsUnknown' | 'languageUnknown'>
+export type Agreed = Pick<
+  SaveState,
+  'post' | 'fields' | 'tagsUnknown' | 'languageUnknown' | 'reasonShown'
+>
 
 export type ActionFailure = {
   kind: ActionKind | 'remove'
@@ -134,8 +144,12 @@ export type SaveController = {
    * taking offline leave what the inputs hold unsaved until they are done.
    * A second call joins the first.
    * Not done, but `refreshed`, when the post is no longer what the author agreed to act on.
+   * Submitting reads the post first, as the reason of a return goes with the next submission: not
+   * done, but `withheld`, while the author has not seen it.
    */
   act(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>>
+  /** The page now shows why this submission was returned. Kept only as long as the page is. */
+  reasonShown(submittedAt: string): void
   /** Deletes the draft. After that this controller never writes again and has nothing unsaved. */
   remove(seen: Agreed): Promise<AdminResult<void>>
   /** Once deleted elsewhere: creates a new draft from what is here. */
@@ -334,6 +348,8 @@ export function createSaveController(options: Options): SaveController {
   let submitted: AdminPost | null = null
   let action: ActionFailure | undefined
   let shown: SaveState['shown']
+  let reasonShown: string | undefined
+  let withheld: SaveState['withheld']
   /** What the inputs held before a discard found done replaced it, and the post since then. */
   let replaced: { typed: PostFields; by: AdminPost } | null = null
   /** The author agreed to publish or take offline what is here: a discard found done keeps it. */
@@ -418,6 +434,8 @@ export function createSaveController(options: Options): SaveController {
       unconfirmed: unconfirmed !== null,
       action,
       shown,
+      reasonShown,
+      withheld,
       deleting,
       gone,
       tagsUnknown: !tags.sure && !tags.mine,
@@ -1014,6 +1032,33 @@ export function createSaveController(options: Options): SaveController {
   /** The confirmation says something else for another status. */
   const sameStatus = (seen: Agreed) => (post?.status ?? 'draft') === (seen.post?.status ?? 'draft')
 
+  /**
+   * Reads what has happened elsewhere before the post is submitted: a submission takes the reason of
+   * the last return with it, and the server takes a second one for the first (design D19). Null
+   * when it can be sent.
+   */
+  async function lookFirst(known: AdminPost, seen: Agreed) {
+    const latest = await api.get(id)
+    // Nothing was sent, unless an earlier submission is still in doubt.
+    if (!latest.ok) return giveUp('submit', latest.failure, unconfirmed !== null)
+    const { data } = latest
+    const own = matches(data, known)
+    const moved = !own || data.version !== known.version
+    if (!moved) post = data
+    else if (own) follow(data)
+    else if (isPending(data)) hold(data)
+    else clash(data)
+    // In a conflict the page shows neither before the author has chosen.
+    if (!conflict) {
+      const { review } = data
+      if (isPending(data)) withheld = 'waiting'
+      // What the page showed when the author was asked: an answer since then may have brought it.
+      else if (review && review.submittedAt !== seen.reasonShown) withheld = 'returned'
+    }
+    if (moved) return askAgain('submit', data)
+    return withheld ? ({ ok: false, failure: conflictWith(data) } as const) : null
+  }
+
   async function actNow(
     kind: ActionKind,
     saved: Promise<boolean> | null,
@@ -1026,6 +1071,10 @@ export function createSaveController(options: Options): SaveController {
     if (kind === 'unpublish' && failure?.kind === 'under_review' && isPending(post)) {
       // Found waiting only now. It can be taken offline at any time, so what is here waits.
       ready = apart = true
+    }
+    if (kind === 'submit' && !ready && isPending(post) && !same(post!, seen.post ?? BLANK)) {
+      // Submitted elsewhere with something else in it, so what is here could not be saved.
+      refreshed = true
     }
     if (!ready || disposed || gone || conflict || !post) return refusal()
     const doubtful = unconfirmed !== null
@@ -1042,7 +1091,7 @@ export function createSaveController(options: Options): SaveController {
       clash(post)
       return askAgain(kind, post)
     }
-    const before = post
+    let before = post
     if (kind === 'withdraw' && !isPending(before) && before.version !== seen.post?.version) {
       return askAgain(kind, before)
     }
@@ -1051,8 +1100,16 @@ export function createSaveController(options: Options): SaveController {
       return succeed(kind, before, seen)
     }
     // Readers, or the site owner, get exactly what the author saw when agreeing.
-    const differs = shifted || !sameStatus(seen) || (handsOver(kind) && !same(before, asSeen(seen)))
-    if (differs && kind !== 'withdraw') return askAgain(kind, before)
+    const differs = () =>
+      shifted || !sameStatus(seen) || (handsOver(kind) && !same(before, asSeen(seen)))
+    if (kind !== 'withdraw' && differs()) return askAgain(kind, before)
+    if (kind === 'submit') {
+      const held = await lookFirst(before, seen)
+      if (held) return held
+      before = post
+      // The answer may have told a field that was not known.
+      if (differs()) return askAgain(kind, before)
+    }
 
     let lost = false
     for (let again = false; ; again = true) {
@@ -1106,6 +1163,7 @@ export function createSaveController(options: Options): SaveController {
   }
 
   async function perform(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>> {
+    withheld = undefined
     // Whatever the post holds by now, withdrawing it is what the author wants.
     if (post && !conflict && !gone && kind !== 'withdraw' && !isDoneAlready(kind, seen)) {
       const changed = !isAsSeen(seen)
@@ -1293,6 +1351,11 @@ export function createSaveController(options: Options): SaveController {
       // Restored content may have come with an older version; what is here now did not.
       if (post && !isDirty()) baseVersion = post.version
       schedule()
+      emit()
+    },
+    reasonShown(submittedAt) {
+      if (submittedAt === reasonShown) return
+      reasonShown = submittedAt
       emit()
     },
     setComposing(on) {

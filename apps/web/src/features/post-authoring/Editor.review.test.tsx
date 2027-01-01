@@ -178,8 +178,8 @@ describe('按文章状态提供操作', () => {
   })
 
   it('被退回后 / 上方写「需要修改」与原因，可以修改并再次提交', async () => {
-    api.submit.mockResolvedValue(found(post({ version: 2, title: '改过', review: PENDING })))
     await open(post({ review: RETURNED }))
+    elsewhere(post({ review: RETURNED }))
 
     const title = screen.getByRole('heading', { level: 2, name: '需要修改' })
     const reason = screen.getByText('请注明出处')
@@ -204,6 +204,217 @@ describe('按文章状态提供操作', () => {
 
     expect(api.save).toHaveBeenCalledTimes(1)
     expect(screen.getByText('请注明出处')).toBeInTheDocument()
+  })
+})
+
+/** Another window, and the site owner, have brought the post to `latest`; the API goes by that. */
+function elsewhere(latest: AdminPost) {
+  let now = latest
+  const { version, savedAt, status } = latest
+  const conflict = failed({ kind: 'conflict', version, savedAt, status })
+  api.get.mockImplementation(async () => found(now))
+  api.save.mockImplementation(async (_: string, over: number, fields: PostFields) => {
+    if (now.review?.state === 'pending') return failed({ kind: 'under_review' })
+    if (over !== now.version) return conflict
+    now = { ...now, ...fields, version: over + 1 }
+    return found(now)
+  })
+  api.submit.mockImplementation(async (_: string, over: number) => {
+    if (over !== now.version) return conflict
+    now = { ...now, review: now.review?.state === 'pending' ? now.review : PENDING_AGAIN }
+    return found(now)
+  })
+}
+const PENDING_AGAIN = { ...PENDING, submittedAt: '2026-12-27T14:00:00Z' }
+const RETURNED_AGAIN = {
+  ...RETURNED,
+  submittedAt: '2026-12-27T13:50:00Z',
+  reason: '第二次：标题太长',
+}
+
+describe('再次提交前先看到退回原因', () => {
+  const SUBMITTED = '已提交，站长通过后才会公开。'
+  const ELSEWHERE = '内容已在别处改过，请确认后再操作。'
+  const note = () => screen.getByRole('group', { name: '需要修改' })
+
+  it('另一个窗口不知道被退回 / 没有提交，显示原因并把焦点移过去；再点一次就提交', async () => {
+    await open(post())
+    elsewhere(post({ review: RETURNED }))
+    await agree('提交审核')
+
+    expect(api.submit).not.toHaveBeenCalled()
+    expect(screen.getByText('请注明出处')).toBeInTheDocument()
+    expect(note()).toHaveFocus()
+    expect(note()).toHaveAccessibleDescription('请注明出处')
+    expect(screen.queryByText(SUBMITTED)).toBeNull()
+    expect(screen.queryByText(ELSEWHERE)).toBeNull()
+
+    await agree('提交审核')
+
+    expect(api.submit.mock.calls).toEqual([[ID, 1]])
+    expect(screen.getByText(WAITING)).toBeInTheDocument()
+    expect(screen.getByText(SUBMITTED)).toBeInTheDocument()
+  })
+
+  it('另一个窗口不知道被退回 / 改了正文：先存上，原因随保存的回答到了也不算看过', async () => {
+    await open(post())
+    elsewhere(post({ review: RETURNED }))
+    type('正文（Markdown）', '改过的正文')
+    await agree('提交审核')
+
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(api.submit).not.toHaveBeenCalled()
+    expect(note()).toHaveFocus()
+    expect(field('正文（Markdown）')).toHaveValue('改过的正文')
+
+    await agree('提交审核')
+    expect(api.submit.mock.calls).toEqual([[ID, 2]])
+  })
+
+  it('确认框开着时自动保存带回了原因 / 确认框后面的不算看过：不提交', async () => {
+    await open(post())
+    elsewhere(post({ review: RETURNED }))
+    type('标题', '改过')
+    fireEvent.click(button('提交审核'))
+    await pass(3000)
+    expect(api.save).toHaveBeenCalledTimes(1)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '提交审核' }))
+    await pass(0)
+
+    expect(api.submit).not.toHaveBeenCalled()
+    expect(note()).toHaveFocus()
+  })
+
+  it('又被退回一次 / 只看过第一次的原因：不提交，显示第二次的', async () => {
+    await open(post({ review: RETURNED }))
+    elsewhere(post({ review: RETURNED_AGAIN }))
+    await agree('提交审核')
+
+    expect(api.submit).not.toHaveBeenCalled()
+    expect(screen.getByText('第二次：标题太长')).toBeInTheDocument()
+    expect(screen.queryByText('请注明出处')).toBeNull()
+    expect(note()).toHaveFocus()
+  })
+
+  it('停下之后继续写 / 自动保存照常，原因还在', async () => {
+    await open(post())
+    elsewhere(post({ review: RETURNED }))
+    await agree('提交审核')
+    type('标题', '照着原因改')
+    await pass(3000)
+
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('请注明出处')).toBeInTheDocument()
+    expect((await api.get()).data.review).toEqual(RETURNED)
+  })
+
+  it('在预览里收到的原因不算显示过 / 回到编辑才算', async () => {
+    await open(post())
+    elsewhere(post({ review: RETURNED }))
+    type('标题', '改过')
+    fireEvent.click(screen.getAllByRole('button', { name: '预览' })[0]!)
+    await pass(3000)
+    fireEvent.click(button('编辑'))
+    await pass(0)
+
+    expect(screen.getByText('请注明出处')).toBeVisible()
+    await agree('提交审核')
+    expect(api.submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('读不到最新状态 / 没有提交，写提交失败的原因，内容都在', async () => {
+    await open(post())
+    api.get.mockResolvedValue(failed({ kind: 'network' }))
+    await agree('提交审核')
+
+    expect(api.submit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('提交审核失败：网络断开了。')
+    expect(screen.queryByText(SUBMITTED)).toBeNull()
+    expect(field('标题')).toHaveValue('示例')
+  })
+
+  describe('别处已经提交、通过、下线或放弃修改', () => {
+    const changed = { ...ONLINE, status: 'published', hasUnpublishedChanges: true } as const
+    const approved = post({ ...ONLINE, status: 'published', version: 2 })
+
+    it('已经提交，内容相同：换成等待审核，不再提交，不说成这次提交的', async () => {
+      await open(post())
+      elsewhere(post({ review: PENDING }))
+      await agree('提交审核')
+
+      expect(api.submit).not.toHaveBeenCalled()
+      expect(screen.getByText(WAITING)).toBeInTheDocument()
+      expect(screen.queryByText(SUBMITTED)).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+    })
+
+    it('已经提交，内容不同：换成别处那一版与等待审核，写明别处改过', async () => {
+      await open(post())
+      elsewhere(post({ version: 2, title: '别处写的', review: PENDING }))
+      await agree('提交审核')
+
+      expect(api.submit).not.toHaveBeenCalled()
+      expect(field('标题')).toHaveValue('别处写的')
+      expect(screen.getByText(WAITING)).toBeInTheDocument()
+      expect(screen.getByText(ELSEWHERE)).toBeInTheDocument()
+      expect(screen.queryByText(SUBMITTED)).toBeNull()
+    })
+
+    it('已经提交，内容不同，这里有没保存的字：都留着，写明在等待审核、别处改过', async () => {
+      await open(post())
+      elsewhere(post({ version: 2, title: '别处写的', review: PENDING }))
+      type('标题', '我写的')
+      await agree('提交审核')
+
+      expect(api.submit).not.toHaveBeenCalled()
+      expect(field('标题')).toHaveValue('我写的')
+      expect(screen.getByText(WAITING)).toBeInTheDocument()
+      expect(screen.getByText(ELSEWHERE)).toBeInTheDocument()
+      expect(screen.queryByText(SUBMITTED)).toBeNull()
+    })
+
+    it.each([
+      ['已经通过', post(), approved, '修改已发布的文章'],
+      ['已下线', post(changed), post({ ...ONLINE, status: 'unpublished', version: 2 }), '编辑文章'],
+      [
+        '已放弃修改',
+        post({ ...changed, title: '改过的' }),
+        post({ ...ONLINE, status: 'published', version: 2, title: '线上的' }),
+        '修改已发布的文章',
+      ],
+    ])('%s：换成现在的状态，写明别处改过，不说已提交', async (_, from, latest, heading) => {
+      await open(from)
+      elsewhere(latest)
+      await agree('提交审核')
+
+      expect(api.submit).not.toHaveBeenCalled()
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(heading)
+      expect(screen.queryByText('已下线') !== null).toBe(latest.status === 'unpublished')
+      expect(field('标题')).toHaveValue(latest.title)
+      expect(screen.getByText(ELSEWHERE)).toBeInTheDocument()
+      expect(screen.queryByText(SUBMITTED)).toBeNull()
+    })
+
+    it.each([
+      ['已经通过', post(), approved],
+      ['已下线', post(changed), post({ ...ONLINE, status: 'unpublished', version: 2 })],
+      [
+        '已放弃修改',
+        post({ ...changed, title: '改过的' }),
+        post({ ...ONLINE, status: 'published', version: 2, title: '线上的' }),
+      ],
+    ])('%s，这里有没保存的字：都留着，请作者选，没有提交', async (_, from, latest) => {
+      await open(from)
+      elsewhere(latest)
+      type('标题', '我写的')
+      await agree('提交审核')
+
+      expect(api.submit).not.toHaveBeenCalled()
+      expect(field('标题')).toHaveValue('我写的')
+      expect(screen.getByText(/别处版本上次保存/)).toBeInTheDocument()
+      expect(screen.queryByText(SUBMITTED)).toBeNull()
+    })
   })
 })
 

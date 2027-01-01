@@ -154,6 +154,51 @@ test('提交、撤回、退回、再提交、通过', async ({ page, request }) 
   await expect(rows(page).filter({ hasText: '示例：第三稿' })).toContainText('已发布')
 })
 
+test('两个窗口：旧窗口只看过第一次的原因，再提交前先看到第二次的', async ({
+  page,
+  context,
+  request,
+}) => {
+  const title = '示例：两个窗口'
+  const second = '第二次：标题太长。'
+  const id = await create(page, title, 'two-windows')
+  await submit(page, id)
+  await giveBack(title, '第一次：请注明出处。')
+
+  const old = await context.newPage()
+  await old.setViewportSize({ width: 390, height: 700 })
+  for (const each of [old, page]) {
+    await each.goto(`/write/edit?id=${id}`)
+    await expect(each.getByText('第一次：请注明出处。')).toBeVisible()
+  }
+  await act(page, '提交审核')
+  await expect(page.getByText(WAITING)).toBeVisible()
+  await giveBack(title, second)
+
+  // 旧窗口还是第一次退回的样子；手机上按钮在底部，原因在最上面
+  await old.bringToFront()
+  await field(old, '正文（Markdown）').fill('旧窗口里改的正文')
+  await act(old, '提交审核')
+  const note = old.getByRole('group', { name: '需要修改' })
+  await expect(note).toBeFocused()
+  await expect(note).toBeInViewport({ ratio: 1 })
+  await expect(note).toContainText(second)
+  await expect(old.getByText('第一次：请注明出处。')).toHaveCount(0)
+  await expect(old.getByText('已提交，站长通过后才会公开。')).toHaveCount(0)
+  await expect(field(old, '正文（Markdown）')).toHaveValue('旧窗口里改的正文')
+  await expectAccessible(old)
+  const now = await page.request.get(`${POSTS}/${id}`)
+  expect(((await now.json()) as { review: object }).review).toMatchObject({
+    state: 'returned',
+    reason: second,
+  })
+
+  await act(old, '提交审核')
+  await expect(old.getByText(WAITING)).toBeVisible()
+  await approve(title)
+  expect(await (await visit(request, 'two-windows')).text()).toContain('旧窗口里改的正文')
+})
+
 test('撤回时站长已经通过：说明已公开，不说已撤回', async ({ page }) => {
   const id = await create(page, '示例：抢先通过', 'approved-first')
   await submit(page, id)

@@ -17,7 +17,8 @@ export function reviewOutcome(
   const clean = !now.action && !now.failure && !now.refreshed && !now.conflict
   if (kind === 'submit') {
     // Waiting, or decided on, it may also be by a submission made elsewhere.
-    if (!clean) return null
+    // Not sent by this click: what the post is like now came about elsewhere.
+    if (!clean || now.withheld) return null
     if (isPending(post)) return 'submittedNow'
     if (post.review) return 'returnedNow'
     return isPublic ? 'approvedNow' : null

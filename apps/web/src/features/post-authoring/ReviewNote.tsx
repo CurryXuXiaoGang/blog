@@ -1,24 +1,51 @@
+import { useEffect, useId, type Ref } from 'react'
 import type { AdminPost } from '@/lib/admin-api'
 import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
+
+type Props = {
+  review: AdminPost['review']
+  /** Called once a reason is on the page, with when what was returned had been submitted. */
+  onShown?: ((submittedAt: string) => void) | undefined
+  /** Of the reason, to move the focus to it. */
+  ref?: Ref<HTMLDivElement>
+}
 
 /**
  * Where the post stands with the site owner: why it cannot be changed, or what to change. The
  * reason is shown as typed, and not marked with a language, as nobody said which one it is in.
  */
-export default function ReviewNote({ review }: { review: AdminPost['review'] }) {
+export default function ReviewNote({ review, onShown, ref }: Props) {
+  const id = useId()
   const t = useWriteText()
+  const returnedAt = review?.state === 'returned' ? review.submittedAt : undefined
+  useEffect(() => {
+    if (returnedAt) onShown?.(returnedAt)
+  }, [returnedAt, onShown])
   if (!review) return null
-  return (
-    <div className={styles.tip}>
-      {review.state === 'pending' ? (
+  if (review.state === 'pending') {
+    return (
+      <div className={styles.tip}>
         <p className={styles.text}>{t('withdrawToEdit')}</p>
-      ) : (
-        <>
-          <h2 className={styles.noteTitle}>{t('reviewReturned')}</h2>
-          <p className={`${styles.text} ${styles.reason}`}>{review.reason}</p>
-        </>
-      )}
+      </div>
+    )
+  }
+  return (
+    // Named and described, so that a screen reader says all of it when it gets the focus.
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="group"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-reason`}
+      className={styles.tip}
+    >
+      <h2 id={`${id}-title`} className={styles.noteTitle}>
+        {t('reviewReturned')}
+      </h2>
+      <p id={`${id}-reason`} className={`${styles.text} ${styles.reason}`}>
+        {review.reason}
+      </p>
     </div>
   )
 }

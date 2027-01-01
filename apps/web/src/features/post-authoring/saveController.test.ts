@@ -4382,6 +4382,11 @@ describe('提交审核与等待审核时不能改', () => {
   const pending = (body = '正文', version = 3) => post(version, written(body), PENDING)
   const idle = { phase: 'saved', dirty: false, unconfirmed: false, action: undefined } as const
 
+  /** What submitting reads first (design D19); what `get` answers after that, a test says itself. */
+  const readFirst = (latest: AdminPost) => get.mockResolvedValueOnce(answer(latest))
+  /** The page shows why the post was returned, as it does when it gets to know. */
+  const showReason = () => controller.reasonShown(controller.state.post!.review!.submittedAt)
+
   /** Another window submitted the post; this one has typed on and its save is refused. */
   async function typeWhilePending(theirs = pending()) {
     start(draft())
@@ -4394,6 +4399,7 @@ describe('提交审核与等待审核时不能改', () => {
   describe('提交审核', () => {
     it('提交审核 / 提交新文章：先存好没保存的内容，再用新版本号提交', async () => {
       start(draft())
+      readFirst(draft('新写的', 4))
       submit.mockResolvedValue(answer(pending('新写的', 4)))
       controller.edit(written('新写的'))
 
@@ -4408,6 +4414,7 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 还没建过的文章：先新建再提交', async () => {
       start(null)
+      get.mockResolvedValue(answer(draft('新写的', 1)))
       submit.mockResolvedValue(answer(pending('新写的', 1)))
       controller.edit(written('新写的'))
 
@@ -4441,6 +4448,7 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 确认后内容在别处改过：不提交没看过的内容', async () => {
       start(draft())
+      readFirst(draft())
       submit.mockResolvedValue(conflict(4))
       get.mockResolvedValue(answer(draft('别处写的', 4)))
 
@@ -4454,6 +4462,7 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 回音丢了，重读是等待审核：按成功处理', async () => {
       start(draft())
+      readFirst(draft())
       submit.mockResolvedValue(failed(NETWORK))
       get.mockResolvedValue(answer(pending()))
 
@@ -4479,6 +4488,7 @@ describe('提交审核与等待审核时不能改', () => {
     ])('提交审核 / 两次都没有回音，重读%s：不算成功', async (_, over) => {
       const from = post(3, written('正文'), over)
       start(from)
+      if (from.review) showReason()
       submit.mockResolvedValue(failed(NETWORK))
 
       expect(await controller.act('submit', controller.state)).toMatchObject({ ok: false })
@@ -4492,6 +4502,7 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 提交和重读都没有回音：联网后认出已提交', async () => {
       start(draft())
+      readFirst(draft())
       submit.mockResolvedValue(failed(NETWORK))
       get.mockResolvedValueOnce(failed(NETWORK))
       await controller.act('submit', controller.state)
@@ -4508,6 +4519,7 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 确认框打开后才认出已提交：按成功处理，不再提交', async () => {
       start(draft())
+      readFirst(draft())
       submit.mockResolvedValue(failed(NETWORK))
       get.mockResolvedValueOnce(failed(NETWORK))
       await controller.act('submit', controller.state)
@@ -4523,6 +4535,7 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 别处改过并已提交：不进冲突，换成那一版，请作者再确认', async () => {
       start(draft())
+      readFirst(draft())
       submit.mockResolvedValue(conflict(4))
       get.mockResolvedValue(answer(pending('别处写的', 4)))
 
@@ -4581,6 +4594,123 @@ describe('提交审核与等待审核时不能改', () => {
     expect(controller.state).toMatchObject({
       phase: 'saved',
       action: { kind: 'submit', failure, unsure: false },
+    })
+  })
+
+  describe('再次提交前先看到退回原因', () => {
+    const back = (body = '正文', version = 3) => post(version, written(body), RETURNED)
+
+    it('读不到最新状态 / 没有提交，不说没确认；联网后也不自己提交', async () => {
+      start(draft())
+      get.mockResolvedValue(failed(NETWORK))
+
+      expect(await controller.act('submit', controller.state)).toEqual(failed(NETWORK))
+      expect(controller.state).toMatchObject({
+        unconfirmed: false,
+        withheld: undefined,
+        action: { kind: 'submit', failure: NETWORK, unsure: false },
+        fields: written('正文'),
+      })
+      get.mockResolvedValue(answer(draft()))
+      window.dispatchEvent(new Event('online'))
+      await pass(60_000)
+
+      expect(submit).not.toHaveBeenCalled()
+    })
+
+    it('另一个窗口不知道被退回 / 先存，再读，不提交；显示过原因后再点才提交', async () => {
+      start(draft())
+      save.mockResolvedValue(answer(back('改过', 4)))
+      get.mockResolvedValue(answer(back('改过', 4)))
+      submit.mockResolvedValue(answer(pending('改过', 4)))
+      controller.edit(written('改过'))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: false })
+      expect(save.mock.invocationCallOrder[0]).toBeLessThan(get.mock.invocationCallOrder[0]!)
+      expect(submit).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({ withheld: 'returned', action: undefined })
+
+      showReason()
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
+      expect(submit.mock.calls).toEqual([[ID, 4]])
+    })
+
+    it('确认之后才显示的原因 / 不算作者看过', async () => {
+      start(draft())
+      get.mockResolvedValue(answer(back()))
+      const seen = controller.state
+      controller.reasonShown(RETURNED.review.submittedAt)
+
+      expect(await controller.act('submit', seen)).toMatchObject({ ok: false })
+      expect(submit).not.toHaveBeenCalled()
+    })
+
+    it('读的时候又写的字 / 停下后留着，照常自动保存', async () => {
+      start(draft())
+      const read = later<Awaited<ReturnType<AdminApi['get']>>>()
+      get.mockReturnValue(read.promise)
+      const submitting = controller.act('submit', controller.state)
+      await pass(0)
+      controller.edit(written('又写的'))
+      read.answer(answer(back()))
+      await submitting
+      await pass(3000)
+
+      expect(submit).not.toHaveBeenCalled()
+      expect(save.mock.calls).toEqual([[ID, 3, wrote('又写的')]])
+      expect(controller.state).toMatchObject({ phase: 'saved', fields: written('又写的') })
+    })
+
+    it('别处改过又被退回 / 换成那一版，停在原因上，也说明别处改过', async () => {
+      start(draft())
+      get.mockResolvedValue(answer(back('别处写的', 4)))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: false })
+      expect(submit).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({
+        withheld: 'returned',
+        refreshed: true,
+        fields: written('别处写的'),
+      })
+    })
+
+    it('别处已经提交，内容相同 / 不再提交，不算这次提交的，也不说别处改过', async () => {
+      start(draft())
+      get.mockResolvedValue(answer(pending()))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: false })
+      expect(submit).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({
+        ...idle,
+        withheld: 'waiting',
+        refreshed: false,
+        post: PENDING,
+      })
+    })
+
+    it('没有退回过 / 只多读一次就提交', async () => {
+      start(draft())
+      submit.mockResolvedValue(answer(pending()))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
+      expect(get.mock.calls).toEqual([[ID]])
+      expect(submit).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['publish', draft()],
+      ['unpublish', post(3, written('正文'), { ...ONLINE, review: null })],
+      ['discard', post(3, written('正文'), { ...ONLINE, review: null })],
+      ['withdraw', pending()],
+    ] as const)('%s / 不多读一次：只有一个请求', async (kind, from) => {
+      start(from)
+      const calls = { publish, unpublish, discard, withdraw }
+      calls[kind].mockResolvedValue(answer({ ...from, review: null }))
+
+      expect(await controller.act(kind, controller.state)).toMatchObject({ ok: true })
+      const all = [create, save, get, publish, unpublish, discard, submit, withdraw, remove]
+      expect(all.flatMap(({ mock }): unknown[] => mock.calls)).toEqual([[ID, 3]])
+      expect(calls[kind]).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -4965,7 +5095,10 @@ describe('提交审核与等待审核时不能改', () => {
       ['从没提交过', { review: null }],
       ['上次也被退回', RETURNED],
     ])('提交审核 / 提交的回音丢了，重读时已被退回（%s）：不再提交，原因还在', async (_, over) => {
-      start(post(3, written('正文'), over))
+      const from = post(3, written('正文'), over)
+      start(from)
+      if (from.review) showReason()
+      readFirst(from)
       submit.mockResolvedValueOnce(failed(NETWORK)).mockResolvedValue(answer(pending()))
       get.mockResolvedValue(answer(post(3, written('正文'), { review: later2 })))
 
@@ -4981,6 +5114,7 @@ describe('提交审核与等待审核时不能改', () => {
       ['下线的文章', post(3, written('正文'), { ...ONLINE, status: 'unpublished' as const })],
     ])('提交审核 / 提交的回音丢了，重读时%s已通过：不说提交失败', async (_, from) => {
       start(from)
+      readFirst(from)
       submit
         .mockResolvedValueOnce(failed(NETWORK))
         .mockResolvedValue(failed({ kind: 'nothing_to_review' }))
@@ -4997,6 +5131,7 @@ describe('提交审核与等待审核时不能改', () => {
       ['通过', approved('正文', 4)],
     ])('提交审核 / 没确认的提交，联网后读到已%s：不再说没确认', async (_, latest) => {
       start(draft())
+      readFirst(draft())
       submit.mockResolvedValue(failed(NETWORK))
       get.mockResolvedValueOnce(failed(NETWORK))
       await controller.act('submit', controller.state)
@@ -5017,15 +5152,28 @@ describe('提交审核与等待审核时不能改', () => {
     ] as const
 
     it.each(SEEN_BEFORE)(
-      '提交审核 / 别处提交过又被退回，页面不知道（%s），改好后提交：真的提交',
+      '提交审核 / 别处提交过又被退回，页面不知道（%s），改好后提交：先停下，看过原因再点才提交',
       async (_, over) => {
         start(post(3, written('正文'), over))
+        if (over.review) showReason()
         save.mockResolvedValue(answer(post(4, written('改好'), { review: later2 })))
+        get.mockResolvedValue(answer(post(4, written('改好'), { review: later2 })))
         submit.mockResolvedValue(answer(pending('改好', 4)))
         controller.edit(written('改好'))
 
+        expect(await controller.act('submit', controller.state)).toMatchObject({ ok: false })
+        expect(submit).not.toHaveBeenCalled()
+        expect(controller.state).toMatchObject({
+          ...idle,
+          withheld: 'returned',
+          refreshed: false,
+          post: { version: 4, review: later2 },
+        })
+
+        showReason()
         expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
 
+        expect(controller.state.withheld).toBeUndefined()
         expect(submit.mock.calls).toEqual([[ID, 4]])
         expect(controller.state).toMatchObject({ ...idle, post: PENDING })
       },
@@ -5037,8 +5185,11 @@ describe('提交审核与等待审核时不能改', () => {
         start(post(3, written('正文'), over))
         save.mockResolvedValue(answer(post(4, written('改好'), { review: later2 })))
         submit.mockResolvedValueOnce(failed(NETWORK)).mockResolvedValue(answer(pending('改好', 4)))
-        get.mockResolvedValueOnce(failed(NETWORK))
         controller.edit(written('改好'))
+        await controller.flush()
+        showReason()
+        readFirst(post(4, written('改好'), { review: later2 }))
+        get.mockResolvedValueOnce(failed(NETWORK))
         await controller.act('submit', controller.state)
         get.mockResolvedValue(answer(post(4, written('改好'), { review: later2 })))
         window.dispatchEvent(new Event('online'))
@@ -5054,12 +5205,14 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 认出已被退回之后，看到原因再点提交：真的提交', async () => {
       start(draft())
+      readFirst(draft())
       submit.mockResolvedValueOnce(failed(NETWORK)).mockResolvedValue(answer(pending()))
       get.mockResolvedValueOnce(failed(NETWORK))
       await controller.act('submit', controller.state)
       get.mockResolvedValue(answer(post(3, written('正文'), { review: later2 })))
       window.dispatchEvent(new Event('online'))
       await pass(0)
+      showReason()
 
       expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
 
@@ -5069,6 +5222,7 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 因版本不同被拒，读到别处那次的退回：不当成这次提交的结果', async () => {
       start(draft())
+      readFirst(draft())
       submit.mockResolvedValue(conflict(5))
       get.mockResolvedValue(answer(post(5, written('正文'), { review: later2 })))
 
@@ -5081,7 +5235,9 @@ describe('提交审核与等待审核时不能改', () => {
       '提交审核 / 只改了标签的已发布文章，回音丢了又已通过，%s认出来：不说提交失败',
       async (when) => {
         const tagged = { ...written('正文'), tags: ['新标签'] }
-        start(post(3, tagged, { ...ONLINE, review: null }))
+        const from = post(3, tagged, { ...ONLINE, review: null })
+        start(from)
+        readFirst(from)
         submit
           .mockResolvedValueOnce(failed(NETWORK))
           .mockResolvedValue(failed({ kind: 'nothing_to_review' }))
@@ -5101,7 +5257,9 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 改回和读者看到的一样再提交：说没有要审核的修改，不当成已通过', async () => {
       start(online('改过的', 3))
-      save.mockResolvedValue(answer(online('公开的', 4, { hasUnpublishedChanges: false })))
+      const back = answer(online('公开的', 4, { hasUnpublishedChanges: false }))
+      save.mockResolvedValue(back)
+      get.mockResolvedValue(back)
       submit.mockResolvedValue(failed({ kind: 'nothing_to_review' }))
       controller.edit(written('公开的'))
 
@@ -5148,6 +5306,7 @@ describe('提交审核与等待审核时不能改', () => {
 
     it('提交审核 / 已在等待审核时又提交、回音丢了，重读时已被退回：不再提交', async () => {
       start(pending())
+      readFirst(draft())
       submit.mockResolvedValue(failed(NETWORK))
       get.mockResolvedValue(answer(post(3, written('正文'), RETURNED)))
 

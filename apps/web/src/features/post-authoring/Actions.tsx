@@ -53,6 +53,8 @@ type Props = {
   heading: Heading
   /** Told while the author is asked about publishing, taking offline or discarding. */
   onConfirming?(open: boolean): void
+  /** What was agreed to is over, done or not, and the dialog is closing. */
+  onActed?(): void
   /** Comes right after the main button, where the buttons stand in a card. */
   children?: ReactNode
 }
@@ -191,6 +193,7 @@ export default function Actions(props: Props) {
     setBusy(false)
     setOpen(false)
     heading.rescue()
+    props.onActed?.()
   }
 
   /**

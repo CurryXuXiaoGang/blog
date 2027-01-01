@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import ReviewNote from './ReviewNote'
 import { renderIn } from './testLang'
 
@@ -32,6 +32,19 @@ describe('按文章状态提供操作：审核的说明', () => {
     expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument()
     // Nobody said which language the reason is in, so it is not marked with one.
     expect(screen.getByText('请注明出处')).not.toHaveAttribute('lang')
+  })
+
+  it('再次提交前先看到退回原因 / 显示了原因才告诉页面，一次退回只说一次', () => {
+    const onShown = vi.fn()
+    const view = render(<ReviewNote review={pending} onShown={onShown} />)
+    expect(onShown).not.toHaveBeenCalled()
+
+    view.rerender(<ReviewNote review={returned('一')} onShown={onShown} />)
+    view.rerender(<ReviewNote review={returned('一')} onShown={onShown} />)
+    const again = { ...returned('二'), submittedAt: '2026-12-27T14:30:00Z' }
+    view.rerender(<ReviewNote review={again} onShown={onShown} />)
+
+    expect(onShown.mock.calls).toEqual([[AT], ['2026-12-27T14:30:00Z']])
   })
 
   it('退回并写原因 / 原因是纯文字：换行保留，HTML 与 Markdown 照原样显示', () => {
