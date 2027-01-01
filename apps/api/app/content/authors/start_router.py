@@ -2,41 +2,39 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Coroutine
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.routing import Match
+from starlette.types import Scope
 
 from app.content.authors import start_service
 from app.content.authors.schemas import OpenWriting, OwnProfile, StartInput
 from app.content.caching import cached_json
 from app.core.auth import Identity
 from app.core.db.session import get_session
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError
 from app.core.places import is_site_owner
 from app.core.problem import problem_responses
 from app.core.readers import ReaderRoute, require_reader
 from app.core.writers import GUIDELINES_VERSION
 
 
-def _require_open(request: Request) -> None:
-    """Switched off, the addresses do not exist."""
-    if not request.app.state.settings.open_writing:
-        raise NotFoundError("Not Found", headers={"Cache-Control": "no-store"})
+class _SwitchedRoute(APIRoute):
+    """Switched off, the address does not exist: no method matches, so the router answers as for
+    any address it never had. Refusing later would leave a 405 for the other methods, and come
+    after `ReaderRoute` has authenticated."""
+
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        if not scope["app"].state.settings.open_writing:
+            return Match.NONE, {}
+        return super().matches(scope)
 
 
-class _StartRoute(ReaderRoute):
-    """A dependency would come too late: `ReaderRoute` authenticates before any of them."""
-
-    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
-        handler = super().get_route_handler()
-
-        async def switched(request: Request) -> Response:
-            _require_open(request)
-            return await handler(request)
-
-        return switched
+class _StartRoute(_SwitchedRoute, ReaderRoute):
+    pass
 
 
 _Reader = Annotated[Identity, Depends(require_reader)]
@@ -49,7 +47,7 @@ def _refuse_owner(request: Request, identity: _Reader) -> None:
         raise ConflictError("你是站长，不用填这张表", extra={"code": "owner_writes"})
 
 
-open_writing_router = APIRouter(dependencies=[Depends(_require_open)])
+open_writing_router = APIRouter(route_class=_SwitchedRoute)
 start_router = APIRouter(
     prefix="/me", route_class=_StartRoute, dependencies=[Depends(require_reader)]
 )
