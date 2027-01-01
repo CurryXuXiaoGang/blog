@@ -13,6 +13,8 @@ export const zh = {
   minutes: '{n} 分钟',
   hours: '{n} 小时',
   viewFavorites: '查看我的收藏',
+  linkCopied: '链接已复制',
+  copyFailed: '复制失败',
 
   me: '我的',
   meTitle: '我的 · curryxu',
@@ -46,6 +48,8 @@ export const en: Record<ReactionKey, string> = {
   minutes: '{n} min',
   hours: '{n} h',
   viewFavorites: 'View my favorites',
+  linkCopied: 'Link copied',
+  copyFailed: 'Copying failed',
 
   me: 'My page',
   meTitle: 'My page · curryxu',

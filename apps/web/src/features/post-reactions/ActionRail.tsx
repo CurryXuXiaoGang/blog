@@ -30,7 +30,7 @@ type Props = {
  * The article's action buttons. They are drawn here, on the server, in both languages, so that the
  * browser does not download what only draws them (design D3).
  */
-export default function ActionRail({ slug, likes }: Props) {
+export default function ActionRail({ slug, likes, url, title }: Props) {
   const icons = { like: icon(ICONS.like), favorite: icon(ICONS.favorite), share: icon(ICONS.share) }
   // Until their scripts are here the buttons cannot be used.
   const shell = (lang: 'zh' | 'en') => {
@@ -50,7 +50,6 @@ export default function ActionRail({ slug, likes }: Props) {
           <RailButton action="favorite" icon={icons.favorite} label={words.favorite} waiting />
         </>
       ),
-      // Cannot be used until sharing is wired up.
       share: <RailButton action="share" icon={icons.share} label={words.share} waiting />,
     }
   }
@@ -60,6 +59,7 @@ export default function ActionRail({ slug, likes }: Props) {
       slug={slug}
       likes={likes}
       icons={icons}
+      sharing={{ url, title, icon: icons.share }}
       shells={{ zh: shell('zh'), en: shell('en') }}
     />
   )

@@ -27,6 +27,17 @@ vi.mock('./ReactionButtons', async (importOriginal) => {
   }
 })
 
+const shareChunk = vi.hoisted(() => ({ lost: false }))
+vi.mock('./ShareAction', async (importOriginal) => {
+  const { default: Share } = await importOriginal<typeof import('./ShareAction')>()
+  return {
+    get default() {
+      if (shareChunk.lost) throw new TypeError('Failed to fetch dynamically imported module')
+      return Share
+    },
+  }
+})
+
 const READS = { likes: getPostLikes, own: getMyReactions }
 // One endpoint does all four writes; each gets a fake of its own, picked by what the body asks.
 type Write = (options: Parameters<typeof setReaction>[0]) => Promise<never>
@@ -99,6 +110,7 @@ function expectLike(pressed: boolean, count: number): void {
 beforeEach(() => {
   chunk.lost = false
   chunk.asked = 0
+  shareChunk.lost = false
   account.entry = 'signed-in'
   for (const call of Object.values(READS)) vi.mocked(call).mockReset()
   for (const call of Object.values(WRITES)) call.mockReset()
@@ -358,11 +370,13 @@ describe('收藏只有本人可见', () => {
     vi.mocked(getPostLikes).mockReturnValue(read.answer)
     await restore()
     // Nothing of the reader before is left to see or click while it is read.
-    for (const button of [like(), favorite(), share()]) {
+    for (const button of [like(), favorite()]) {
       expect(button).toHaveAttribute('aria-disabled', 'true')
       expect(button).not.toHaveAttribute('aria-pressed')
     }
     expect(screen.queryByRole('link')).toBeNull()
+    // Sharing does not depend on who is reading.
+    expect(share()).toHaveAttribute('aria-disabled', 'false')
     await click(like())
     expect(setReaction).not.toHaveBeenCalled()
 
@@ -522,6 +536,35 @@ describe('点赞收藏默认关闭', () => {
 
     await restore()
     expect(getPostLikes).not.toHaveBeenCalled()
+  })
+
+  it('只有分享 / 分享的脚本到货前不可用，到货后可用', async () => {
+    render(rail('zh', null))
+    expect(names()).toEqual(['分享'])
+    expect(share()).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('group')).not.toHaveTextContent('0')
+
+    await arrive()
+    expect(share()).toHaveAttribute('aria-disabled', 'false')
+    expect(chunk.asked).toBe(0)
+  })
+
+  it.each([
+    ['点赞收藏开着', 3],
+    ['只有分享', null],
+  ])('脚本没下来 / %s，分享的脚本没下载到：就地提示，重试后可用', async (_, likes) => {
+    shareChunk.lost = true
+    await open('zh', likes)
+    expect(tip()).toHaveTextContent('暂时读不出来')
+    expect(share()).toHaveAttribute('aria-disabled', 'true')
+
+    shareChunk.lost = false
+    await click(screen.getByRole('button', { name: '重试' }))
+    await arrive()
+    expect(share()).toHaveAttribute('aria-disabled', 'false')
+    expect(screen.queryByText('暂时读不出来')).toBeNull()
+    // The first button of the rail: the like, or the share where that is all there is.
+    expect(likes === null ? share() : like()).toHaveFocus()
   })
 
   it('打开开关 / 显示点赞与收藏按钮', async () => {

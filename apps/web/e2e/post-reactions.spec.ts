@@ -310,6 +310,38 @@ test('下线后在 /me 单独取消点赞和收藏', async ({ page, context }) =
   await expect(section).toHaveCount(0)
 })
 
+const share = (page: Page) => page.getByRole('button', { name: '分享', exact: true })
+
+test('分享文章 / 电脑上复制：剪贴板是规范地址，版面不动', async ({ page, context }) => {
+  seed()
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/posts/p1/?from=x')
+  await expect(share(page)).toHaveAttribute('aria-disabled', 'false')
+  const title = page.getByRole('heading', { level: 1 })
+  const before = await title.boundingBox()
+
+  await share(page).click()
+  await expect(page.getByRole('status').filter({ hasText: '链接已复制' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${SITE}/posts/p1/`)
+  expect(await title.boundingBox()).toEqual(before)
+})
+
+test('分享文章 / 复制不了：320px 下给出可选中的地址', async ({ page }) => {
+  seed()
+  await page.addInitScript(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException('', 'NotAllowedError'))
+  })
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/posts/p1/')
+  await share(page).click()
+
+  await expect(page.getByText('复制失败')).toBeVisible()
+  const address = page.getByRole('status').getByText(`${SITE}/posts/p1/`, { exact: true })
+  await expect(address).toBeVisible()
+  await expect(address).toHaveCSS('user-select', 'all')
+  await expectSound(page)
+})
+
 const WORDS = {
   zh: {
     locale: 'zh-CN',

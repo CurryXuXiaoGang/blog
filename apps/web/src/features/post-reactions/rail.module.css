@@ -13,6 +13,13 @@
   display: contents;
 }
 
+/* The address to copy by hand when the browser would not. */
+.address {
+  display: block;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .button {
   position: relative;
   display: inline-flex;
