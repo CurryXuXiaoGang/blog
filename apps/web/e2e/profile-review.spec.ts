@@ -6,9 +6,17 @@
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { signIn } from './auth'
+import { resetFakeAuth, signIn } from './auth'
 import { approveProfile, returnProfile } from './reviews'
-import { addWriter, clearAuthors, clearPosts, removeWriter, seedAuthor, seedPosts } from './seed'
+import {
+  addWriter,
+  clearAuthors,
+  clearPosts,
+  clearWorkingCopies,
+  removeWriter,
+  seedAuthor,
+  seedPosts,
+} from './seed'
 
 const SHOTS = join(import.meta.dirname, '../../../.superpowers/shots')
 const WRITER = 'e2e-profile-writer'
@@ -30,6 +38,8 @@ const LANGS = [
     returned: '需要修改',
     first: '笔名、主页地址和简介会在第一篇文章通过时一起公开。',
     byline: `通过后署名「${NEW}」`,
+    title: '标题',
+    body: '正文（Markdown）',
   },
   {
     lang: 'en',
@@ -42,6 +52,8 @@ const LANGS = [
     returned: 'Changes needed',
     first: 'Your pen name, page address and bio become public when your first post is approved.',
     byline: `Published under the name “${NEW}” once approved`,
+    title: 'Title',
+    body: 'Body (Markdown)',
   },
 ] as const
 
@@ -95,10 +107,14 @@ function seedWriterWithProfile() {
   addWriter(WRITER)
 }
 
-test.afterEach(() => {
+test.beforeEach(() => resetFakeAuth())
+
+test.afterEach(async () => {
   clearPosts()
+  clearWorkingCopies()
   removeWriter(WRITER)
   clearAuthors()
+  await resetFakeAuth()
 })
 
 for (const text of LANGS) {
@@ -149,6 +165,9 @@ for (const text of LANGS) {
 
       await page.goto('/write/edit')
       await expect(page.getByText(text.byline)).toBeVisible()
+      // A sample article, so that the screenshot shows the byline on a page in use.
+      await page.getByRole('textbox', { name: text.title }).fill('示例：一篇还没提交的文章')
+      await page.getByRole('textbox', { name: text.body }).fill('示例正文。')
       await check(page, `editor-${text.lang}`)
 
       await approveProfile(NEW)
