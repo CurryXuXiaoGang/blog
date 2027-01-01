@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
+import { WriteEntry } from '@/features/post-authoring/WriteEntry'
 import { Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import ListingLayout from '@/features/post-listing/ListingLayout'
@@ -12,6 +13,7 @@ import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
+import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { logReadFailure } from '@/lib/read-failure'
 
@@ -47,7 +49,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   if (!opened) return {}
   const lang = await requestLang()
   const title = translate(lang, 'homeTitle')
-  const description = translate(lang, 'authorIntro')
+  const description = pageDescription(lang, 'home')
   // A list that cannot be read names no address, and stays open to be indexed (design D9).
   if (!opened.data) return { title, description }
   const query = opened.page === 1 ? '' : `?page=${opened.page}`
@@ -68,7 +70,12 @@ export default async function HomePage({ searchParams }: Props) {
   return (
     <>
       <DocumentTitle k="homeTitle" />
-      <ListingLayout current={null} search={<SearchForm />} heading={<T k="latestPosts" />}>
+      <ListingLayout
+        current={null}
+        action={<WriteEntry className={styles.write} />}
+        search={<SearchForm />}
+        heading={<T k="latestPosts" />}
+      >
         {!data ? (
           <div className={styles.notice}>
             <p className={styles.status}>

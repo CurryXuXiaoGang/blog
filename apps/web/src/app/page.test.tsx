@@ -479,13 +479,36 @@ describe('首页的简介与规范地址', () => {
   })
 
   it.each([
-    ['zh-CN', '这是 curry 的个人博客，记录技术思考与学习笔记。'],
-    ['en-US', 'curry’s personal blog, with notes on technology and things I’m learning.'],
+    ['zh-CN', '读 AI、软件、硬件、具身智能、开发工具、项目管理、职场、商业和生活方面的文章。'],
+    [
+      'en-US',
+      'Posts on AI, software, hardware, embodied AI, developer tools, project management, careers, business and life.',
+    ],
   ])('页面标题与简介 / 固定文案随界面语言：首页 %s', async (lang, description) => {
     givenRequest(lang)
     givenPosts([post('a', '甲')])
 
     expect((await metadata()).description).toBe(description)
+  })
+
+  it.each(['zh-CN', 'en-US'])('页面标题与简介 / 说明里不写是谁的博客：首页 %s', async (lang) => {
+    givenRequest(lang)
+    givenPosts([post('a', '甲')], 11)
+
+    for (const page of [undefined, '2']) {
+      const result = await metadata(page)
+      expect(result.openGraph?.description).toBe(result.description)
+      expect(result.description).not.toMatch(/curry/i)
+    }
+  })
+
+  it('页面标题与简介 / 固定文案随界面语言：列表读不出来时说明照给', async () => {
+    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+    captureLog()
+
+    expect((await metadata()).description).toBe(
+      '读 AI、软件、硬件、具身智能、开发工具、项目管理、职场、商业和生活方面的文章。',
+    )
   })
 
   it.each(['abc', '3'])('规范地址与收录 / 打不开的分页没有 canonical：page=%s', async (page) => {

@@ -18,6 +18,7 @@
 #### Scenario: 英文界面
 - **WHEN** 英文界面打开首页
 - **THEN** 导航名为「Categories」，各项依次是「All」「AI」「Software」「Hardware」「Embodied AI」「Developer tools」「Project management」「Careers」「Business」「Life」「All tags」「Archive」，地址与中文界面相同
+- **AND** 1280px 与 1024px 宽时每项文字是一行，不超出左栏
 - **AND** 文章页上的标签「软件」仍是「软件」
 
 #### Scenario: 还没有的功能不出现

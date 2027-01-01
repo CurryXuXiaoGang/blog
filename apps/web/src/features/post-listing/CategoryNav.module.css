@@ -19,16 +19,16 @@
   text-decoration: none;
 }
 
-.category:hover,
-.category:focus-visible {
-  color: var(--fg);
-  text-decoration: underline;
-}
-
 .category[aria-current='page'] {
   background-color: var(--accent-soft);
   color: var(--accent-text);
   font-weight: 600;
+}
+
+.category:hover,
+.category:focus-visible {
+  color: var(--fg);
+  text-decoration: underline;
 }
 
 .icon {
@@ -121,7 +121,7 @@
     border-top: 1px solid var(--border);
   }
 
-  .more .category {
+  .more .category:not(:hover, :focus-visible) {
     color: var(--accent-text);
   }
 }

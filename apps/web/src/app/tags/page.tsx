@@ -15,6 +15,7 @@ import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
+import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
 import { logReadFailure } from '@/lib/read-failure'
@@ -89,7 +90,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   // No title of its own leaves the site's, as on every other page that is not found.
   if (!opened) return {}
   const lang = await requestLang()
-  const description = translate(lang, 'tagsDescription')
+  const description = pageDescription(lang, 'tags')
   if (opened.index) {
     const title = translate(lang, 'tagsTitle')
     // What cannot be read names no address, and stays open to be indexed (design D9).

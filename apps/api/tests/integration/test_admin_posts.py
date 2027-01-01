@@ -43,6 +43,7 @@ _SUMMARY_FIELDS = {
     "publicUrl",
     "createdAt",
     "savedAt",
+    "review",
 }
 
 
@@ -84,6 +85,7 @@ async def test_新建与读取文章__只有标题的草稿(postgres_url: str) -
         "publicUpdatedAt": None,
         "publicSlug": None,
         "publicUrl": None,
+        "review": None,
         "readingMinutes": 1,
     }
     assert read.status_code == 200

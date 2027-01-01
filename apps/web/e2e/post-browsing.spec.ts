@@ -569,6 +569,44 @@ test('分类导航__点分类再后退', async ({ page }) => {
   await expect(currentCategory(page)).toHaveText(['综合'])
 })
 
+for (const [scheme, fg] of [
+  ['light', 'rgb(15, 16, 17)'],
+  ['dark', 'rgb(247, 248, 248)'],
+] as const) {
+  test(`分类导航__悬停时出现下划线，文字变正文色 — ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+    for (const name of ['综合', 'AI', '全部标签']) {
+      const link = categoryNav(page).getByRole('link', { name, exact: true })
+      await expect(link).toHaveCSS('text-decoration-line', 'none')
+      await link.hover()
+      await expect(link).toHaveCSS('text-decoration-line', 'underline')
+      await expect(link).toHaveCSS('color', fg)
+    }
+  })
+}
+
+for (const width of [1280, 1024]) {
+  test(`分类导航__英文界面：${width}px 宽时每项一行，不超出左栏`, async ({ page, context }) => {
+    await context.addCookies([{ name: 'blog_lang', value: 'en', url: 'http://localhost:3100' }])
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    const nav = page.getByRole('navigation', { name: 'Categories' })
+    const card = (await nav.boundingBox())!
+    const links = await nav.getByRole('link').all()
+    expect(links).toHaveLength(12)
+    for (const link of links) {
+      const box = (await link.boundingBox())!
+      const name = await link.innerText()
+      expect.soft(box.x + box.width, name).toBeLessThanOrEqual(card.x + card.width)
+      // One line of text leaves the link at its smallest height.
+      expect.soft(box.height, name).toBeLessThanOrEqual(45)
+      expect.soft(await link.evaluate((el) => el.scrollWidth <= el.clientWidth), name).toBe(true)
+    }
+  })
+}
+
 test.describe('分类导航__手机', () => {
   test.use({ viewport: { width: 320, height: 640 } })
 
@@ -651,7 +689,7 @@ test('分类页__没有文章的分类：草稿与下线的文章整页都不漏
     await expect(page).toHaveTitle(`${name} · curryxu`)
     await expect(page.locator('meta[name="description"]')).toHaveAttribute(
       'content',
-      '按标签浏览 curry 的博客文章。',
+      '按标签浏览博客文章。',
     )
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       'href',

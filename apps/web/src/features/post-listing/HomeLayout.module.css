@@ -17,9 +17,30 @@
 }
 
 @media (min-width: 640px) {
+  /* One line even at a larger font size: the search form gives way, so nothing below moves. */
+  .titleRow {
+    flex-wrap: nowrap;
+  }
+
+  .title {
+    flex: none;
+  }
+
   .titleRow form {
     width: calc(1.5 * var(--aside-width));
+    min-width: 0;
   }
+}
+
+/* The link to the writing page, next to the search form. It is taller than the title: the
+   negative margins keep the row as tall as without it. They take off a little more than the
+   difference, as margins that match it exactly round to a row 1/64px too tall on a phone. */
+.write {
+  flex: none;
+  margin-inline-start: auto;
+  margin-block: calc(
+    (var(--text-2xl) * var(--leading-tight) - var(--space-12)) / 2 - var(--space-1)
+  );
 }
 
 .title {

@@ -47,12 +47,13 @@ export async function signedInCount(): Promise<number> {
 
 /**
  * `access` is the state of cx_access; `session` replaces the cx_refresh value, which decides what
- * the refresh endpoint answers (`stale`, `expired`, `down`).
+ * the refresh endpoint answers (`stale`, `expired`, `down`). `account` stands in for the kind's own
+ * account until the access token is renewed.
  */
 export async function signIn(
   context: BrowserContext,
   kind: Kind,
-  opts: { access?: 'valid' | 'expired' | 'none'; session?: string } = {},
+  opts: { access?: 'valid' | 'expired' | 'none'; session?: string; account?: string } = {},
 ): Promise<void> {
   const { access = 'valid', session = kind } = opts
   const common = { domain: 'localhost', httpOnly: true, secure: false }
@@ -61,7 +62,8 @@ export async function signIn(
   ])
   if (access === 'none') return
   const expired = access === 'expired' ? '&expired=1' : ''
-  const { token } = (await call(`/e2e/token?${TOKEN_QUERY[kind]}${expired}`)) as { token: string }
+  const query = opts.account ? `sub=${opts.account}` : TOKEN_QUERY[kind]
+  const { token } = (await call(`/e2e/token?${query}${expired}`)) as { token: string }
   await context.addCookies([
     { ...common, name: 'cx_access', value: token, path: '/', sameSite: 'Lax' },
   ])
