@@ -59,6 +59,7 @@ export const zh = {
   dailyLimit: '今天已传满 {n} 张，明天 00:00 后恢复',
   storageFull: '图片已用 {used}（上限 {limit}）。删掉不用的图片，30 天后腾出空间',
   siteFull: '全站图片空间已满，请联系站长',
+  uploadBusy: '另一张图片还在上传，请稍后重试',
   draftLimit: '草稿已达 {n} 篇，删掉一些再建',
   dailyPublishLimit: '今天已发布 {n} 篇，明天 00:00 后恢复',
   requiredToPublish: '发布前必须填写',
@@ -313,6 +314,7 @@ export const en: Record<WriteKey, string> = {
   storageFull:
     'Images use {used} (limit {limit}). Delete unused ones; the space is freed after 30 days',
   siteFull: 'The site’s image storage is full. Contact the site owner',
+  uploadBusy: 'Another image is still uploading. Try again shortly',
   draftLimit: 'You already have {n} drafts. Delete some before starting a new one',
   dailyPublishLimit:
     'You’ve reached today’s limit of {n} published posts. Publishing resumes after 00:00 tomorrow',

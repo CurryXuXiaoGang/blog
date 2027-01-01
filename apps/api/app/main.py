@@ -34,6 +34,7 @@ from app.core.quota import (
     WindowCounter,
     run_counter_expiry,
 )
+from app.core.quota.slots import Slots
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -46,6 +47,10 @@ _DAILY_IMAGE_TRAFFIC_BYTES = 3 * 1024**3
 # but the wait followed by a slow bucket read (up to about 26 s with its retry) can exceed it
 _IMAGE_MEMORY_BYTES = 64 * 1024**2
 _IMAGE_MEMORY_WAIT_SECONDS = 10
+# uploads under way of everyone but the site owner, one for each account; and how many of them are
+# processed at a time, each holding a database connection (update-guest-limits design D3)
+_GUEST_UPLOADS = 6
+_GUEST_IMAGE_WORK = 2
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -117,6 +122,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reader_memory = ByteBudget(
         _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
+    app.state.upload_slots = Slots(_GUEST_UPLOADS)
+    app.state.image_work = asyncio.Semaphore(_GUEST_IMAGE_WORK)
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
     # view counting (post-views design D8, D15): all in this process, which is the only task

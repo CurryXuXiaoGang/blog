@@ -719,7 +719,7 @@ def test_只有作者能上传和管理图片__接口契约声明二进制请求
         "required": True,
         "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
     }
-    assert {"200", "201", "400", "401", "403", "409", "413", "429", "503"} <= set(
+    assert {"200", "201", "400", "401", "403", "408", "409", "413", "429", "503"} <= set(
         operation["responses"]
     )
 

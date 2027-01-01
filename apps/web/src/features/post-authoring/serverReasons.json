@@ -10,6 +10,8 @@
   "今天已传满 {} 张，明天 00:00 后恢复": "dailyLimit",
   "图片已用 {}（上限 {}）。删掉不用的图片，30 天后腾出空间": "storageFull",
   "全站图片空间已满，请联系站长": "siteFull",
+  "另一张图片还在上传，请稍后重试": "uploadBusy",
+  "网速太慢，超时了": "slowTimeout",
   "草稿已达 {} 篇，删掉一些再建": "draftLimit",
   "今天已发布 {} 篇，明天 00:00 后恢复": "dailyPublishLimit",
   "发布前必须填写": "requiredToPublish",

@@ -19,6 +19,8 @@ const REFUSALS = new Map<string, WriteKey>([
   ['id_in_use', 'idInUse'],
   ['media_gone', 'mediaGone'],
   ['site_full', 'siteFull'],
+  ['upload_busy', 'uploadBusy'],
+  ['upload_timeout', 'slowTimeout'],
   ['storage_unavailable', 'storageUnavailable'],
   ['slug_taken', 'slugTaken'],
   ['missing_image', 'missingImage'],
