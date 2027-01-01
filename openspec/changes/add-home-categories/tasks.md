@@ -8,8 +8,8 @@
 
 ## 2. 分类页
 
-- [ ] 2.1 九个分类的 /tags?name= 用同一版式，空的给 200，标题与 canonical 用固定写法（Req: 分类页、单个标签的文章、浏览页的语言与标题；Verify: 标签页 Vitest）
-- [ ] 2.2 端到端走一遍：点分类、后退、翻页、320px、键盘、没有脚本、axe（Req: 分类导航、分类页、首页入口；Verify: `post-browsing.spec.ts`）
+- [x] 2.1 九个分类的 /tags?name= 用同一版式，空的给 200，标题与 canonical 用固定写法（Req: 分类页、单个标签的文章、浏览页的语言与标题；Verify: 标签页 Vitest）
+- [x] 2.2 端到端走一遍：点分类、后退、翻页、320px、键盘、没有脚本、axe（Req: 分类导航、分类页、首页入口；Verify: `post-browsing.spec.ts`）
 
 ## 3. 基线与体积
 
