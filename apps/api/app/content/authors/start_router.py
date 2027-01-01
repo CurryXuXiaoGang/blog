@@ -6,11 +6,14 @@ from collections.abc import Callable, Coroutine
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors import start_service
 from app.content.authors.schemas import OpenWriting, OwnProfile, StartInput
 from app.content.caching import cached_json
 from app.core.auth import Identity
-from app.core.errors import ConflictError, NotFoundError, ServiceUnavailableError
+from app.core.db.session import get_session
+from app.core.errors import ConflictError, NotFoundError
 from app.core.places import is_site_owner
 from app.core.problem import problem_responses
 from app.core.readers import ReaderRoute, require_reader
@@ -68,6 +71,17 @@ async def get_open_writing(request: Request) -> Response:
         **problem_responses(400, 401, 403, 404, 408, 409, 413, 429, 503),
     },
 )
-async def start_writing(data: StartInput) -> OwnProfile:
-    # only the shape is settled so far: nothing is written
-    raise ServiceUnavailableError("Not available yet")
+async def start_writing(
+    data: StartInput,
+    request: Request,
+    response: Response,
+    identity: _Reader,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> OwnProfile:
+    state = request.app.state
+    profile, created = await start_service.start_writing(
+        session, identity.sub, data, rate=state.start_rate, now=state.clock()
+    )
+    if not created:
+        response.status_code = 200
+    return profile

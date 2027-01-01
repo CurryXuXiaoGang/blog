@@ -129,7 +129,7 @@ async def leave_writing(
     await service.leave(session, owner_id, keep_published=data.keep_published)
     state = request.app.state
     # committed: the counts of what a writer does go (the owner cannot get here); the reader's
-    # own limits stay, as the account is still there
+    # own limits stay, as the account is still there, and so does how often it started writing
     if owner_id is not None:
         state.export_counts.drop(owner_id)
         state.submit_rate.drop(owner_id)

@@ -8,6 +8,8 @@ from app.core.writers.repositories import (
     KEPT_OWNER,
     REMOVED_OWNER,
     WriterRecord,
+    add_writer,
+    count_writers,
     find_writer,
     lock_member,
 )
@@ -25,6 +27,8 @@ __all__ = [
     "AuthorAccount",
     "WriterRecord",
     "WritingStop",
+    "add_writer",
+    "count_writers",
     "find_writer",
     "hold_membership",
     "lock_member",
