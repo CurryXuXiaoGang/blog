@@ -27,14 +27,13 @@ type QueryValue = string | string[] | undefined
 
 /**
  * What the API said when it sent a refused download back here. Anybody can write an address, so
- * only known codes and plain numbers are read from it, and none of its text is shown.
+ * only known codes are read from it, and none of its text is shown. A used-up limit is left to
+ * what the page asks: the address stays, and would still say so hours later.
  */
-function refusedDownload(refused: QueryValue, wait: QueryValue): Download | null {
+function refusedDownload(refused: QueryValue): Download | null {
   if (refused === undefined) return null
-  if (refused === 'export_busy') return 'busy'
-  const limit = refused === 'export_limit' || refused === 'export_spent'
-  const seconds = typeof wait === 'string' && /^\d{1,6}$/.test(wait) ? Number(wait) : 0
-  return limit && seconds > 0 ? { wait: seconds, spent: refused === 'export_spent' } : 'failed'
+  if (refused === 'export_limit' || refused === 'export_spent') return null
+  return refused === 'export_busy' ? 'busy' : 'failed'
 }
 
 function DownloadSection({
@@ -309,12 +308,10 @@ function LeaveSection({
 export default function DataPanel({
   authUrl,
   refused,
-  wait,
 }: {
   authUrl: string
-  /** The address's `refused` and `wait`, as the API writes them for a refused download. */
+  /** The address's `refused`, as the API writes it for a refused download. */
   refused?: QueryValue
-  wait?: QueryValue
 }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [data, setData] = useState<MyData | null>(null)
@@ -392,7 +389,7 @@ export default function DataPanel({
             authUrl={authUrl}
             wait={data.retryAfterSeconds}
             spent={data.downloadSpent}
-            refused={refusedDownload(refused, wait)}
+            refused={refusedDownload(refused)}
           />
           {!data.isOwner && <LeaveSection api={api} authUrl={authUrl} onLeft={done} />}
         </div>

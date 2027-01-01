@@ -634,7 +634,7 @@ describe('直接打开下载地址被拒时回到页面', () => {
       failed: 'The export didn’t work',
     },
   }
-  type Query = { refused?: string | string[]; wait?: string | string[] }
+  type Query = { refused?: string | string[] }
   async function back(lang: 'zh' | 'en', query: Query) {
     renderIn(lang, <DataPanel authUrl="https://curryxu.com" {...query} />)
     await settle()
@@ -647,7 +647,7 @@ describe('直接打开下载地址被拒时回到页面', () => {
     const w = words[lang]
 
     it('直接打开下载地址被拒时回到页面__名额满时直接打开', async () => {
-      const note = await back(lang, { refused: 'export_busy', wait: '5' })
+      const note = await back(lang, { refused: 'export_busy' })
 
       expect(note.textContent).toBe(w.busy)
       expect(button(lang)).toHaveAttribute('aria-disabled', 'false')
@@ -656,23 +656,37 @@ describe('直接打开下载地址被拒时回到页面', () => {
     })
 
     it.each([
-      ['export_limit', '82800', w.limit, w.hours],
-      ['export_spent', '61', w.spent, w.minutes],
-    ])('直接打开下载地址被拒时回到页面__%s 写明原因和多久', async (refused, wait, why, when) => {
-      const note = await back(lang, { refused, wait })
+      ['export_limit', 82800, false, w.limit, w.hours],
+      ['export_spent', 61, true, w.spent, w.minutes],
+    ])(
+      '直接打开下载地址被拒时回到页面__%s 写明原因和多久',
+      async (refused, retryAfterSeconds, downloadSpent, why, when) => {
+        api.myData.mockResolvedValue(status({ retryAfterSeconds, downloadSpent }))
 
-      expect(note).toHaveTextContent(why)
-      expect(note).toHaveTextContent(when)
-      expect(button(lang)).toHaveAttribute('aria-disabled', 'true')
-    })
+        const note = await back(lang, { refused })
+
+        expect(note).toHaveTextContent(why)
+        expect(note).toHaveTextContent(when)
+        expect(button(lang)).toHaveAttribute('aria-disabled', 'true')
+      },
+    )
+
+    it.each(['export_limit', 'export_spent'])(
+      '直接打开下载地址被拒时回到页面__%s 但现在能下载了：不说用完，按钮可用',
+      async (refused) => {
+        const note = await back(lang, { refused })
+
+        expect(note.textContent).toBe('')
+        expect(button(lang)).toHaveAttribute('aria-disabled', 'false')
+        await press(w.button)
+        expect(assign).toHaveBeenCalledTimes(1)
+      },
+    )
 
     it.each<[string, Query]>([
       ['别的拒绝', { refused: 'storage_unavailable' }],
-      ['不认识的代码', { refused: '<b>__proto__</b>', wait: '9' }],
-      ['没有秒数', { refused: 'export_limit' }],
-      ['秒数不是数字', { refused: 'export_spent', wait: '<i>1e9</i>' }],
-      ['秒数是零', { refused: 'export_limit', wait: '0' }],
-      ['重复的参数', { refused: ['export_busy', 'x'], wait: ['5', '6'] }],
+      ['不认识的代码', { refused: '<b>__proto__</b>' }],
+      ['重复的参数', { refused: ['export_busy', 'x'] }],
     ])('直接打开下载地址被拒时回到页面__%s：只说没成功，可重试', async (_, query) => {
       const note = await back(lang, query)
 
@@ -685,7 +699,7 @@ describe('直接打开下载地址被拒时回到页面', () => {
   it('直接打开下载地址被拒时回到页面__页面问到的等待时间优先于网址里的', async () => {
     api.myData.mockResolvedValue(status({ retryAfterSeconds: 7200 }))
 
-    const note = await back('zh', { refused: 'export_busy', wait: '5' })
+    const note = await back('zh', { refused: 'export_busy' })
 
     expect(note).toHaveTextContent('2 小时后可以再导出')
     expect(note).not.toHaveTextContent('同时下载的请求太多')

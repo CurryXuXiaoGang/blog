@@ -15,7 +15,7 @@ function givenRequest(acceptLanguage: string) {
 
 afterEach(() => vi.unstubAllGlobals())
 
-const opened = (query: { refused?: string; wait?: string } = {}) =>
+const opened = (query: { refused?: string } = {}) =>
   DataPage({ searchParams: Promise.resolve(query) })
 
 describe('写作页面外壳与收录', () => {
@@ -45,8 +45,8 @@ describe('写作页面外壳与收录', () => {
 })
 
 describe('直接打开下载地址被拒时回到页面', () => {
-  it('直接打开下载地址被拒时回到页面__网址里的原因和秒数交给面板', async () => {
-    const query = { refused: 'export_limit', wait: '60' }
+  it('直接打开下载地址被拒时回到页面__网址里的原因交给面板', async () => {
+    const query = { refused: 'export_busy' }
 
     const page = await opened(query)
 
