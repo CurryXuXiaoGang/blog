@@ -374,6 +374,8 @@ deploy/deploy.sh release
 
 后端配置项 `VIEW_COUNT_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它。打开是单独的改动，要主人同意：在 `cfn/app.yaml` 后端容器的 `Environment` 里加 `VIEW_COUNT_ENABLED: 'true'`，同步改 `tests/assert_templates.py`，走一次发布。打开前先核对 ALB 会把真实地址追加在 `X-Forwarded-For` 末尾（见 `openspec` 里 add-post-views 的验证记录）。
 
+同一开关也管全站每天阅读总数（表 `site_view_days`，按北京时间分天）：从开关打开那天起记，此前的日子没有数据，也无法回填。
+
 ## 点赞与收藏开关
 
 后端配置项 `REACTIONS_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它；关闭时点赞与收藏的接口都返回 404。打开是单独的改动，做法与上面的阅读量开关相同。导出、删除自己的数据和账号注销后的清除不受它控制，关着也照常工作。

@@ -6,13 +6,19 @@ from collections.abc import Callable, Coroutine
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
 from app.content.caching import cached_json
 from app.content.interactions import reactions_service
 from app.content.interactions.models import PostFavorite, PostLike
-from app.content.interactions.schemas import FavoritePage, LikeCount, ReactionState
+from app.content.interactions.schemas import (
+    FavoritePage,
+    LikeCount,
+    OfflineReactionPage,
+    ReactionState,
+)
 from app.core.auth import Identity
 from app.core.db.session import get_session
 from app.core.problem import problem_responses
@@ -103,3 +109,39 @@ async def list_my_favorites(
     return await reactions_service.list_favorites(
         session, identity.sub, page=page, page_size=page_size
     )
+
+
+@reactions_router.get("/offline-reactions", responses=problem_responses(400, 401, 404, 503))
+async def list_my_offline_reactions(
+    session: _Session,
+    identity: _Reader,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> OfflineReactionPage:
+    return await reactions_service.list_offline(
+        session, identity.sub, page=page, page_size=page_size
+    )
+
+
+@reactions_router.delete(
+    "/offline-reactions/like",
+    status_code=204,
+    dependencies=_LIMITED,
+    responses=problem_responses(400, 401, 403, 404, 429, 503),
+)
+async def remove_offline_like(
+    session: _Session, identity: _Reader, reacted_at: AwareDatetime
+) -> None:
+    await reactions_service.remove_offline(session, reacted_at, identity, PostLike)
+
+
+@reactions_router.delete(
+    "/offline-reactions/favorite",
+    status_code=204,
+    dependencies=_LIMITED,
+    responses=problem_responses(400, 401, 403, 404, 429, 503),
+)
+async def remove_offline_favorite(
+    session: _Session, identity: _Reader, reacted_at: AwareDatetime
+) -> None:
+    await reactions_service.remove_offline(session, reacted_at, identity, PostFavorite)

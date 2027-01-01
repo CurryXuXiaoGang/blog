@@ -397,14 +397,14 @@ async def test_订阅源内容__别的作者的条目(reader: AsyncClient, db_se
 async def test_订阅源内容__归属账号没有资料(reader: AsyncClient, db_session: AsyncSession) -> None:
     await make_post(db_session, "orphan", published_at=_at(1), user_id=_LINYI)
 
-    assert _authors(await _feed(reader)) == {"orphan": "curryxu"}
+    assert _authors(await _feed(reader)) == {"orphan": "未署名"}
     assert _LINYI not in (await reader.get(_FEED)).text
 
 
 async def test_订阅源内容__开关关闭(client: AsyncClient, db_session: AsyncSession) -> None:
     await _two_authors(db_session)
 
-    assert _authors(await _feed(client)) == {"linyis": "curry", "owners": "curry"}
+    assert _authors(await _feed(client)) == {"linyis": "未署名", "owners": "curry"}
     text = (await client.get(_FEED)).text
     for hidden in ("林一", "站长笔名", _LINYI):
         assert hidden not in text
@@ -412,7 +412,7 @@ async def test_订阅源内容__开关关闭(client: AsyncClient, db_session: As
 
 @pytest.mark.parametrize(
     ("name", "shown"),
-    [("A&B <i> \"q\" 'a' 🎉\ufffe", "A&B <i> \"q\" 'a' 🎉"), ("\ufffe", "curryxu")],
+    [("A&B <i> \"q\" 'a' 🎉\ufffe", "A&B <i> \"q\" 'a' 🎉"), ("\ufffe", "未署名")],
 )
 async def test_订阅源内容__笔名含标记字符(
     reader: AsyncClient, db_session: AsyncSession, name: str, shown: str
@@ -497,3 +497,73 @@ async def test_匿名文章的署名__订阅源写已注销的作者(
 
     async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
         assert _authors(await _feed(anonymous)) == {"left": "已注销的作者"}
+
+
+@pytest.mark.parametrize(
+    ("profiles", "pen_name", "shown"),
+    [
+        (False, "站长笔名", "curry"),
+        (True, "站长笔名", "站长笔名"),
+        (True, None, "curryxu"),
+        (True, "\ufffe", "curryxu"),
+    ],
+)
+async def test_订阅源内容__站长的条目不变(
+    postgres_url: str,
+    db_session: AsyncSession,
+    profiles: bool,
+    pen_name: str | None,
+    shown: str,
+) -> None:
+    if pen_name is not None:
+        await make_profile(db_session, "curry", pen_name, user_id=None)
+    post = await make_post(
+        db_session,
+        "owners",
+        title="第一篇",
+        summary="这是摘要",
+        published_at=_at(1),
+        updated_at=_at(3),
+    )
+    app = build_app(postgres_url, author_profiles_enabled=profiles)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
+        content = (await anonymous.get(_FEED)).content
+
+    entry = (
+        f'<entry xml:lang="zh-CN"><id>urn:uuid:{post.id}</id><title>第一篇</title>'
+        f'<link rel="alternate" href="{SITE}/posts/owners/" />'
+        "<published>2026-12-01T08:00:00Z</published><updated>2026-12-03T08:00:00Z</updated>"
+        f'<summary type="text">这是摘要</summary><author><name>{shown}</name></author></entry>'
+    )
+    assert entry.encode() in content
+
+
+@pytest.mark.parametrize(
+    ("profiles", "user_id", "shown"),
+    [
+        (False, None, "curry"),
+        (False, _LINYI, "未署名"),
+        (False, _DRAFTER, "未署名"),
+        (False, "departed", "已注销的作者"),
+        (True, None, "站长笔名"),
+        (True, _LINYI, "林一"),
+        (True, _DRAFTER, "未署名"),
+        (True, "departed", "已注销的作者"),
+    ],
+)
+async def test_订阅源内容__作者名(
+    postgres_url: str,
+    db_session: AsyncSession,
+    profiles: bool,
+    user_id: str | None,
+    shown: str,
+) -> None:
+    # the owner and 林一 have a profile, the drafter and whoever left have none
+    await make_profile(db_session, "curry", "站长笔名", user_id=None)
+    await make_profile(db_session, "linyi", "林一", user_id=_LINYI)
+    await make_post(db_session, "one", published_at=_at(1), user_id=user_id)
+    app = build_app(postgres_url, author_profiles_enabled=profiles)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
+        assert _authors(await _feed(anonymous)) == {"one": shown}

@@ -1,4 +1,5 @@
-"""Verification of the tokens issued by the login service: access tokens and account events."""
+"""Verification of the tokens issued by the login service: access tokens, account events and the
+site owner's queries."""
 
 from __future__ import annotations
 
@@ -19,6 +20,8 @@ logger = logging.getLogger(__name__)
 _AUDIENCE = "curryxu"
 _EVENT_AUDIENCE = "blog-events"
 _EVENT_TYPE = "account.deleted"
+_QUERY_AUDIENCE = "blog-owner"
+_QUERY_TYPE = "owner.query"
 _JWKS_PATH = "/api/auth/jwks.json"
 _LEEWAY_SECONDS = 30
 _FETCH_TIMEOUT_SECONDS = 3.0
@@ -77,6 +80,14 @@ class TokenVerifier:
         """The account a deletion notice is about; nothing about a notice is logged."""
         claims = await self._claims(token, _EVENT_AUDIENCE, log=False)
         if claims.get("type") != _EVENT_TYPE:
+            raise _unauthenticated("wrong type", log=False)
+        sub: str = claims["sub"]
+        return sub
+
+    async def verify_owner_query(self, token: str | None) -> str:
+        """Who a query of the owner's console is from; nothing about a query is logged."""
+        claims = await self._claims(token, _QUERY_AUDIENCE, log=False)
+        if claims.get("type") != _QUERY_TYPE:
             raise _unauthenticated("wrong type", log=False)
         sub: str = claims["sub"]
         return sub

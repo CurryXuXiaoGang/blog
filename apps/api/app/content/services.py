@@ -186,13 +186,14 @@ async def get_post(
         return current_slug
     previous = await repositories.find_neighbour(session, post, newer=False)
     following = await repositories.find_neighbour(session, post, newer=True)
+    author = _byline(post, profile, with_authors=with_authors)
+    guest = post.user_id is not None
     return PostDetail(
-        **_summary(
-            post, slug, _byline(post, profile, with_authors=with_authors), public_site_url
-        ).model_dump(),
+        **_summary(post, slug, author, public_site_url).model_dump(),
         body_markdown=post.body_markdown,
         previous=_link(previous),
         next=_link(following),
         tags=post.tags,
-        unsigned=with_authors and profile is None,
+        guest=guest,
+        unsigned=author is None and (with_authors or guest),
     )
