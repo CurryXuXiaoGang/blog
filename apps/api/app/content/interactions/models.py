@@ -19,8 +19,9 @@ class PostViewCount(TimestampMixin, Base):
     views: Mapped[int] = mapped_column(BigInteger)
 
 
-class SiteViewDay(TimestampMixin, Base):
-    """The whole site's total on one Asia/Shanghai day; neither a reader nor a post."""
+class SiteViewDay(Base):
+    """The whole site's total on one Asia/Shanghai day; neither a reader nor a post. No
+    timestamps: they would tell when the day's first and last views were (design D6)."""
 
     __tablename__ = "site_view_days"
 

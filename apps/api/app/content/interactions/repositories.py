@@ -41,7 +41,7 @@ async def add_site_view(session: AsyncSession, day: date) -> None:
         .values(day=day, views=1)
         .on_conflict_do_update(
             index_elements=[SiteViewDay.day],
-            set_={"views": SiteViewDay.views + 1, "updated_at": func.now()},
+            set_={"views": SiteViewDay.views + 1},
         )
     )
     await session.execute(statement)
