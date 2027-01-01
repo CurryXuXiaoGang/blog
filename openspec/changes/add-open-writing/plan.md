@@ -29,6 +29,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - `app.state.account_cleanups` 两个清理都在，由测试断言；新表随注销删除。
 - 现有测试里名单中的作者要能写，改用测试助手里「开放写作已生效」的应用，断言不改（design D22）；逐个文件记进 verification.md。
 - 后端测试命令加 `-v -o faulthandler_timeout=150 -o faulthandler_exit_on_timeout=true`；Vitest 加 `--maxWorkers=2`；一次只跑一份要数据库或浏览器的。
+- 端到端由 GitHub 在草稿 PR 上跑整套（协调者决定，2027-01-02）：用例照写；本机等 5 分钟还没轮到就不等，取消自己起的排队，接着做后面的 Task。「先看到失败」能用单元或集成测试证明的用它们证明；只能用端到端证明的，在 verification.md 写明「在 GitHub 上第一次跑」，不写成看到过失败。
+- 端到端「中间一篇的版式」差 84 像素会随机失败：存下完整输出并记进 verification.md，再重跑，不改断言。
 - 「草稿和下线的文章不会出现在公开列表里」失败：先存完整输出到 `.superpowers/`，停下报告，不要重跑盖过去。
 - 不打开任何开关；不运行 `deploy/` 下会连线上的脚本。
 - 「**绿灯 = `make check` 通过。**」：整套由 GitHub 在草稿 PR 上跑。
@@ -114,7 +116,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Interfaces: e2e 的 API 默认不开开放写作（design D23），`seed.ts` 加 `openWriting(on)`：带着环境变量重建 api 容器并等它就绪；要名单里的作者能写的文件在 beforeAll 打开、afterAll 关回；`auth.ts` 加没有两步验证的普通账号
 - RED: 首页 → 登录 → 开始 → 新建 → 提交；320px、390px、键盘、axe；390 与 1280 宽、中英文各截一套图放 `.superpowers/shots/`；生效时逐页找「curry 的博客」一类的话；现有 e2e 的断言不改。
 - GREEN: 无新实现；不过就修。
-- Verify: `make e2e E2E_ARGS="e2e/open-writing.spec.ts e2e/write-access.spec.ts e2e/layout.spec.ts"`
+- Verify: 草稿 PR 上的整套 `make e2e`；本机 5 分钟内轮得到才跑 `make e2e E2E_ARGS="e2e/open-writing.spec.ts e2e/write-access.spec.ts e2e/layout.spec.ts"`。本机没跑时这个 Task 以用例写完、tsc 与 eslint 通过、`playwright test --list` 列得出用例为完成，tasks.md 3.5 留着不勾，状态文件写「端到端待 GitHub」；截图也留给派活的人补。
 - Commit: `test(web): walk from the home page to a submitted post`
 
 ### Task 9: 基线、命名与收尾
