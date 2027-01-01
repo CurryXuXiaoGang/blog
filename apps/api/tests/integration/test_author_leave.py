@@ -26,8 +26,9 @@ from app.content.admin_service import AdminService
 from app.content.author_data import repositories, service
 from app.content.author_data.models import RetiredHandle
 from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
-from app.content.models import Post
+from app.content.models import Post, PostWorkingCopy
 from app.core.errors import ForbiddenError
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
@@ -52,6 +53,7 @@ from tests.integration.author_content import (
     seed_others,
     seed_writer,
     stored_rows,
+    view_counts_of,
     working_copy,
 )
 from tests.integration.overlap import overlapped
@@ -275,7 +277,10 @@ async def test_删除全部内容__只留列出的字段(
 
 
 async def test_退出写作__失败与站长_数据库出错时什么都不变(
-    writer: httpx.AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await seed_others(db_session)
     await seed_writer(db_session)
@@ -289,10 +294,14 @@ async def test_退出写作__失败与站长_数据库出错时什么都不变(
 
     monkeypatch.setattr(repositories, "delete_member", _fail)
 
+    app.state.export_counts.take(WRITER, datetime.now(UTC))
+
     response = await writer.post(_LEAVE, json=_DELETE_ALL)
 
     assert response.status_code == 500
     assert await stored_rows(db_session) == before
+    # nothing was committed, so the count stays
+    assert WRITER in app.state.export_counts._counters
 
 
 async def test_退出写作__失败与站长_站长不能退出(
@@ -342,11 +351,15 @@ async def test_站长的内容不受退出与注销影响__退出(
     assert all(owner[name] for name in OWNED - {"authors"})  # the owner is never listed
     assert all(other[name] for name in OWNED)
 
+    counts = view_counts_of(before, owner["posts"])
+    assert counts and {row["version"] for row in owner["post_working_copies"]} == {2}
+
     await _leave(writer)
 
     after = await stored_rows(db_session)
     assert rows_of(after, None) == owner
     assert rows_of(after, WRITER_B) == other
+    assert view_counts_of(after, owner["posts"]) == counts
 
 
 @pytest.mark.parametrize("user_id", ["", "removed", "departed"])
@@ -617,11 +630,96 @@ async def test_站长的内容不受退出与注销影响__保留退出(
     owner, other = rows_of(before, None), rows_of(before, WRITER_B)
     assert all(owner[name] for name in OWNED - {"authors"})
 
+    counts = view_counts_of(before, owner["posts"])
+    assert counts and {row["version"] for row in owner["post_working_copies"]} == {2}
+
     await _keep(writer)
 
     after = await stored_rows(db_session)
     assert rows_of(after, None) == owner
     assert rows_of(after, WRITER_B) == other
+    assert view_counts_of(after, owner["posts"]) == counts
+
+
+@pytest.mark.parametrize("keep", [False, True], ids=["删除", "保留"])
+async def test_退出后只保留主页地址__保留的地址对不上任何记录的时间(
+    writer: httpx.AsyncClient, db_session: AsyncSession, keep: bool
+) -> None:
+    await seed_writer(db_session)
+    await _published_with_image(writer)
+    await _upload(writer)  # referred to by nothing
+    await _create(writer, "draft", _BODY)
+    week_ago = datetime.now(UTC) - timedelta(days=7)
+    for model in (Post, PostWorkingCopy, Media):
+        await db_session.execute(update(model).values(created_at=week_ago, updated_at=week_ago))
+    await db_session.commit()
+
+    await (_keep if keep else _leave)(writer)
+
+    rows = await stored_rows(db_session)
+    (retired,) = rows["retired_handles"]
+    month = retired["created_at"].astimezone(UTC)
+    assert month == month.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    assert retired["updated_at"] == retired["created_at"]
+    for name in ("posts", "post_working_copies", "media"):
+        assert rows[name], name
+        for row in rows[name]:
+            assert (row["created_at"], row["updated_at"]) == (week_ago, week_ago), name
+            assert row.get("deleted_at") != retired["created_at"], name
+    # the 30 days of a removed image count from the leaving, not from the month
+    removed = [row["deleted_at"] for row in rows["media"] if row["user_id"] == "removed"]
+    assert removed and all(at > week_ago for at in removed)
+
+
+async def test_删除全部内容__只留列出的字段_版本归一且阅读量删除(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_writer(db_session)
+    await _published_with_image(writer)
+    await db_session.execute(update(PostWorkingCopy).values(version=5))
+    post_id = await db_session.scalar(select(Post.id))
+    db_session.add(PostViewCount(post_id=post_id, views=3))
+    await db_session.commit()
+
+    await _leave(writer)
+
+    rows = await stored_rows(db_session)
+    assert [row["version"] for row in rows["post_working_copies"]] == [1]
+    assert rows["post_view_counts"] == []
+
+
+async def test_保留并匿名__只有删除的文章清掉阅读量与版本(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_writer(db_session)
+    await _published_with_image(writer)
+    kept = await db_session.scalar(select(Post.id))
+    off = await make_post(db_session, "off", status="unpublished", published_at=AT, user_id=WRITER)
+    off_id = off.id
+    db_session.add(working_copy(WRITER, id=off_id))
+    db_session.add_all(
+        [PostViewCount(post_id=kept, views=3), PostViewCount(post_id=off_id, views=4)]
+    )
+    await db_session.commit()
+
+    await _keep(writer)
+
+    rows = await stored_rows(db_session)
+    assert [(row["post_id"], row["views"]) for row in rows["post_view_counts"]] == [(kept, 3)]
+    versions = {row["id"]: row["version"] for row in rows["post_working_copies"]}
+    assert versions[off_id] == 1
+
+
+async def test_导出自己的内容__退出后不再按账号编号计次(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_writer(db_session)
+    assert (await writer.get(f"{_ADMIN}/my-data/export")).status_code == 200
+    assert WRITER in app.state.export_counts._counters
+
+    await _leave(writer)
+
+    assert WRITER not in app.state.export_counts._counters
 
 
 # -- a write under way while its writer leaves (design D7) --

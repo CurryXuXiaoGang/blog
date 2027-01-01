@@ -94,10 +94,13 @@ async def leave_writing(
     session: Annotated[AsyncSession, Depends(get_session)],
     background: BackgroundTasks,
 ) -> None:
-    await service.leave(
-        session, current_writer(request).owner_id, keep_published=data.keep_published
-    )
+    owner_id = current_writer(request).owner_id
+    await service.leave(session, owner_id, keep_published=data.keep_published)
     state = request.app.state
+    # committed: the process keeps no count under the account id (the owner cannot get here)
+    if owner_id is not None:
+        for counter in state.account_counters:
+            counter.drop(owner_id)
     if state.storage.configured:
         # committed by now; after the answer, as many images take longer than a request may
         background.add_task(service.sweep_once, state.session_factory, state.storage, state.clock)

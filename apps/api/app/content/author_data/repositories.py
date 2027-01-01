@@ -16,11 +16,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.author_data.models import RetiredHandle
 from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
 from app.content.media.repositories import reference
 from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
 from app.core.db.ownership import owned_by
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
+
+# Every UPDATE below names updated_at with its own value, which keeps onupdate from refreshing it:
+# the time of leaving on these rows would link them to the account's other traces.
 
 # what a removed publication shows: neither column may be empty
 _REMOVED_TEXT = "已删除"
@@ -56,6 +60,7 @@ async def keep_published(session: AsyncSession, user_id: str) -> None:
             tags=Post.tags,
             language=Post.language,
             user_id=KEPT_OWNER,
+            updated_at=PostWorkingCopy.updated_at,
         )
     )
     bodies = (await session.scalars(select(Post.body_markdown).where(*published))).all()
@@ -67,19 +72,22 @@ async def keep_published(session: AsyncSession, user_id: str) -> None:
     await session.execute(
         update(Media)
         .where(_written_by(Media.user_id, user_id), Media.id.in_(referred_to))
-        .values(user_id=KEPT_OWNER)
+        .values(user_id=KEPT_OWNER, updated_at=Media.updated_at)
     )
     # last: the two above find the posts by the account id
     await session.execute(
-        update(Post)
-        .where(*published)
-        # naming the column keeps its onupdate from refreshing it
-        .values(user_id=KEPT_OWNER, updated_at=Post.updated_at)
+        update(Post).where(*published).values(user_id=KEPT_OWNER, updated_at=Post.updated_at)
     )
 
 
 async def remove_posts(session: AsyncSession, user_id: str) -> None:
     """The rows stay, so that their addresses are never handed out again."""
+    # before the owner changes: this finds the posts by the account id
+    await session.execute(
+        delete(PostViewCount).where(
+            PostViewCount.post_id.in_(select(Post.id).where(_written_by(Post.user_id, user_id)))
+        )
+    )
     await session.execute(
         update(Post)
         .where(_written_by(Post.user_id, user_id))
@@ -93,6 +101,7 @@ async def remove_posts(session: AsyncSession, user_id: str) -> None:
             status=PostStatus.UNPUBLISHED,
             published_at=func.coalesce(Post.published_at, Post.created_at),
             user_id=REMOVED_OWNER,
+            updated_at=Post.updated_at,
         )
     )
 
@@ -108,8 +117,10 @@ async def remove_working_copies(session: AsyncSession, user_id: str) -> None:
             body_markdown="",
             tags=[],
             language="zh",
+            version=1,
             deleted_at=func.coalesce(PostWorkingCopy.deleted_at, func.now()),
             user_id=REMOVED_OWNER,
+            updated_at=PostWorkingCopy.updated_at,
         )
     )
 
@@ -119,7 +130,11 @@ async def remove_media(session: AsyncSession, user_id: str) -> None:
     await session.execute(
         update(Media)
         .where(_written_by(Media.user_id, user_id))
-        .values(deleted_at=func.coalesce(Media.deleted_at, func.now()), user_id=REMOVED_OWNER)
+        .values(
+            deleted_at=func.coalesce(Media.deleted_at, func.now()),
+            user_id=REMOVED_OWNER,
+            updated_at=Media.updated_at,
+        )
     )
 
 
@@ -141,7 +156,7 @@ async def record_object_removed(session: AsyncSession, media_id: uuid.UUID, at: 
             Media.id == media_id,
             Media.object_removed_at.is_(None),
         )
-        .values(object_removed_at=at)
+        .values(object_removed_at=at, updated_at=Media.updated_at)
     )
 
 
@@ -159,7 +174,13 @@ async def delete_member(session: AsyncSession, user_id: str) -> None:
 
 
 async def retire_handle(session: AsyncSession, handle: str) -> None:
-    await session.execute(insert(RetiredHandle).values(handle=handle).on_conflict_do_nothing())
+    # to the month only: the exact time is also on what the account's leaving wrote
+    month = func.date_trunc("month", func.now())
+    await session.execute(
+        insert(RetiredHandle)
+        .values(handle=handle, created_at=month, updated_at=month)
+        .on_conflict_do_nothing()
+    )
 
 
 async def is_handle_retired(session: AsyncSession, handle: str) -> bool:

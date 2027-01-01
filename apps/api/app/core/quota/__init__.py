@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
+from asyncio import sleep
 from collections import OrderedDict
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -17,8 +20,11 @@ __all__ = [
     "WindowCounter",
     "day_start",
     "lock_quota",
+    "run_counter_expiry",
     "seconds_to_next_day",
 ]
+
+logger = logging.getLogger(__name__)
 
 _ZONE = ZoneInfo("Asia/Shanghai")
 
@@ -114,6 +120,26 @@ class KeyedWindowCounter:
         """Forgets every key whose window is over."""
         for key in [k for k, counter in self._counters.items() if counter.expired(now)]:
             del self._counters[key]
+
+    def drop(self, key: str) -> None:
+        """Forgets this key, whatever it has counted."""
+        self._counters.pop(key, None)
+
+
+async def run_counter_expiry(
+    clock: Callable[[], datetime], counters: Sequence[KeyedWindowCounter]
+) -> None:
+    """Every minute, forgets the keys of `counters` whose window is over, whether or not anybody
+    asks again; until cancelled. No error of a pass ends it (post-reactions design D49)."""
+    while True:
+        await sleep(60)
+        try:
+            now = clock()
+            for counter in counters:
+                counter.expire(now)
+        except Exception as error:
+            # the type alone: a message could name an account
+            logger.error("rate limits: expiry failed error=%s", type(error).__name__)
 
 
 class ByteBudget:

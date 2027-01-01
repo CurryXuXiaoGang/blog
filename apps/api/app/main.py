@@ -27,7 +27,13 @@ from app.core.db.session import (
 from app.core.logging import setup_logging
 from app.core.openapi import install_custom_openapi, operation_id
 from app.core.problem import install_error_handlers
-from app.core.quota import ByteBudget, DailyByteCounter, KeyedWindowCounter, WindowCounter
+from app.core.quota import (
+    ByteBudget,
+    DailyByteCounter,
+    KeyedWindowCounter,
+    WindowCounter,
+    run_counter_expiry,
+)
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -58,6 +64,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         inbox: asyncio.Task[None] | None = None
         expiry: asyncio.Task[None] | None = None
         sweep: asyncio.Task[None] | None = None
+        # whatever is switched on: not every counter of an account belongs to a switch (D49)
+        counter_expiry = asyncio.create_task(
+            run_counter_expiry(lambda: app.state.clock(), app.state.account_counters)
+        )
         try:
             if _settings.view_count_enabled:
                 expiry = asyncio.create_task(
@@ -91,7 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     )
                 yield
         finally:
-            for task in (inbox, expiry, sweep):
+            for task in (inbox, expiry, counter_expiry, sweep):
                 if task is not None:
                     task.cancel()
                     # not `await task`: that would raise the cancellation just asked for
@@ -112,6 +122,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     # exports of one account in 24 hours; a restart counts from nothing (design D8)
     app.state.export_counts = KeyedWindowCounter(3, 86400)
+    # every counter kept by account id, for the loop that clears them; later ones append here
+    app.state.account_counters = [app.state.export_counts]
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
     # view counting (post-views design D8, D15): all in this process, which is the only task

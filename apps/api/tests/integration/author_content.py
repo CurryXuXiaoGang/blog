@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import Table, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
 from app.content.models import PostWorkingCopy
 from app.core.db.base import Base
@@ -47,6 +48,12 @@ def rows_of(rows: Rows, user_id: str | None) -> Rows:
     }
 
 
+def view_counts_of(rows: Rows, posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The view counts of these posts; the table has no owner of its own."""
+    ids = {post["id"] for post in posts}
+    return [row for row in rows["post_view_counts"] if row["post_id"] in ids]
+
+
 def working_copy(owner: str | None, **values: Any) -> PostWorkingCopy:
     return PostWorkingCopy(
         user_id=owner,
@@ -72,7 +79,7 @@ async def seed_others(session: AsyncSession) -> None:
     for owner, handle in ((None, "curry"), (WRITER_B, "yi")):
         await make_profile(session, handle, handle, user_id=owner, bio="简介")
         for slug, status in ((f"{handle}-live", "published"), (f"{handle}-off", "unpublished")):
-            await make_post(
+            post = await make_post(
                 session,
                 slug,
                 status=status,
@@ -82,6 +89,7 @@ async def seed_others(session: AsyncSession) -> None:
                 language="en",
                 user_id=owner,
             )
+            session.add(PostViewCount(post_id=post.id, views=7))
         session.add_all(
             [
                 working_copy(owner),

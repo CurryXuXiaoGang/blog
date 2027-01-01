@@ -39,6 +39,7 @@ from tests.integration.author_content import (
     seed_others,
     seed_writer,
     stored_rows,
+    view_counts_of,
     working_copy,
 )
 from tests.integration.posts_factory import make_post
@@ -316,6 +317,29 @@ async def test_账号注销后处理作者内容__直接注销(
     assert [row["user_id"] for row in rows["authors"]] == [WRITER_B]
 
 
+async def test_账号注销后处理作者内容__提交后不再按账号编号计次(
+    postgres_url: str, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _seed_content(db_session)
+    app = build_app(postgres_url)
+    counted = app.state.export_counts._counters
+    app.state.export_counts.take(WRITER, datetime.now(UTC))
+    app.state.export_counts.take(WRITER_B, datetime.now(UTC))
+
+    async def _fail(_: AsyncSession, __: str) -> None:
+        raise RuntimeError("database gone")
+
+    async with _notices(postgres_url, app) as client:
+        with monkeypatch.context() as broken:
+            broken.setattr(repositories, "delete_member", _fail)
+            assert await _notify(client, WRITER) == 500
+        assert list(counted) == [WRITER, WRITER_B]
+
+        assert await _notify(client, WRITER) == 204
+
+    assert list(counted) == [WRITER_B]
+
+
 async def test_账号注销后处理作者内容__处理失败(
     postgres_url: str, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -368,7 +392,12 @@ async def test_站长的内容不受退出与注销影响__别人注销(
     async with _notices(postgres_url, build_app(postgres_url)) as client:
         assert await _notify(client, account_id) == 204
 
-    assert rows_of(await stored_rows(db_session), None) == rows_of(before, None)
+    after = await stored_rows(db_session)
+    owner = rows_of(before, None)
+    assert rows_of(after, None) == owner
+    counts = view_counts_of(before, owner["posts"])
+    assert counts and view_counts_of(after, owner["posts"]) == counts
+    assert {row["version"] for row in owner["post_working_copies"]} == {2}
 
 
 async def test_站长的内容不受退出与注销影响__站长账号的通知(
