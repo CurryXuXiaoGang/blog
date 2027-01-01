@@ -2,7 +2,7 @@
 
 ## 0. 开工对齐
 
-- [ ] 0.1 确认 `update-reaction-requests` 与 `add-list-details` 的代码已合进本分支；MODIFIED 与 REMOVED 以最新主规格为底（Req: 文章页互动栏；Verify: `openspec validate add-article-rail --strict` 与逐条 diff）
+- [x] 0.1 确认 `update-reaction-requests` 与 `add-list-details` 的代码已合进本分支；MODIFIED 与 REMOVED 以最新主规格为底（Req: 文章页互动栏；Verify: `openspec validate add-article-rail --strict` 与逐条 diff）
 
 ## 1. 数字随页面到
 
