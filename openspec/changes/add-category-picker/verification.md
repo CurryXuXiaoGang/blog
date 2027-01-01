@@ -53,7 +53,8 @@
 | 与自己输入的一起用 | `TagField.test.tsx`「与自己输入的一起用」 |
 | 手机、键盘与只读 | `write-tags.spec.ts`（320 / 390 / 1280、键盘、只读、axe）；`TagField.test.tsx`「只读时不能点，已选的看得出」「键盘取消后焦点留在按钮上」 |
 | 中文界面 | `TagField.test.tsx`「输入框的占位灰字（zh）」「「最多 5 个」与名字同一行、同样的样式（zh）」「固定列出九个」 |
-| 英文界面（点选分类标签） | `TagField.test.tsx`「英文界面不翻译按钮」、占位灰字与「最多 5 个」的 en 两例 |
+| 英文界面（点选分类标签） | `TagField.test.tsx`「英文界面」、占位灰字与「最多 5 个」的 en 两例；`write-tags.spec.ts` 英文界面两例 |
+| 英文界面点选 | `TagField.test.tsx`「英文界面点选」「换界面语言后，提示里的分类名跟着换」；`write-tags.spec.ts`「英文界面：点 Software，存的是软件」（320、390） |
 | 输入与分类相同的文字 | `TagField.test.tsx`「编辑标签 / 输入与分类相同的文字」 |
 | 编辑标签的原有 Scenario | 现有用例（`TagField.test.tsx`、`write-tags.spec.ts`），只改 D10 列的断言 |
 
@@ -104,12 +105,33 @@
 - **编辑页快照**：更新前 `ownerPages.test.tsx` 12 条编辑页失败、6 条列表页通过。更新后逐行核对，变化的行只有标签区：「（最多 5 个）」、九个分类按钮的分组、占位灰字。
 - **审核中只读**：`Editor.review.test.tsx` 的禁用名单加了「软件」「生活」。
 - **换行（生产构建，接口用假数据，Chromium）**：390px 是 4+4+1，1280px 一行，320px 是 4+3+2；按钮最小一边 48px，都没有横向滚动。
-- **文章页首屏脚本（gzip）**：改前 152231 B（main `d5816895` 的 CI）；改后由本 PR 的 CI 量，待补。
+- **文章页首屏脚本（gzip）**：见下面「第一轮 CI 与之后的改动」。
 - **编辑页脚本（gzip）**：改前 219430 B（`ea6f24dd`），改后 224515 B。后者包含同时合进来的 PR 42 等改动，不全是本 change 的；两次的接口一次是真的、一次是假数据。
 
 ### 第一次推送（`a6fde6de`）以后的改动
 
 带 × 的标签与输入框的间距从 4px 改为 12px（D28，协调者决定）。先改测试，看到失败（样式里还没有包含带 × 标签的那条规则），再改样式：`TagField.test.tsx` 107 passed，`no-hardcoded-values.test.ts` 见上，eslint、prettier、`pnpm build` 通过。重新构建后三种宽度重拍了截图。
+
+### 第一轮 CI 与之后的改动（2027-01-02）
+
+`a6fde6de` 与 `a9347c65` 两次结果相同：make-check、security、check 通过；e2e 734 passed、2 failed、10 skipped。main（`d5816895`）是 719 passed、没有失败，所以是本 change 引起的，不是随机失败。
+
+| 失败的用例 | 原因 | 处理 |
+|---|---|---|
+| `write-review.spec.ts`「英文界面 320px：……没有中文」 | 英文界面上的分类按钮是中文 | 按钮改写英文名（D9，协调者决定），用例一个字没改 |
+| `write-images.spec.ts`「页面已在最顶上时收起状态，正文框也不动」375px | 标签区变高，正文框下移 172px，落到 1400 高的窗口底部操作条下面，点它时浏览器自己滚了 551px | 窗口加高到 1600，断言没改（D30，协调者批准） |
+
+英文名（`f95da0a4`）：先看到 `TagField.test.tsx` 5 failed（按钮、可访问名与提示还是中文，找不到「Software」）。改后在该提交上：`TagField` 113、`ownerPages` 18、`Editor` 229、`messages` 684、`no-hardcoded-values` 4 passed；tsc、eslint、prettier、`pnpm build` 通过。编辑页快照 12 处只有分类按钮那 9 行变了：去掉 `lang`，英文的 4 处换成英文名。
+
+本机端到端（`f95da0a4`，`write-tags`、`write-images`、`write-review` 三份，最近一分钟负载约 40）：68 passed、2 failed。
+
+- 上表两条都过了，新加的英文界面两条（320、390）也过了。
+- 失败的两条在 `a9347c65` 的 CI 上是通过的，都是等结果等满 5 秒：`write-review.spec.ts:282` 停在「尚未保存」；`write-tags.spec.ts:103`「never-ended，焦点移走」停在「保存中」，发布还没有回来。怀疑是电脑太忙，**没有证实**。
+- 想单独重跑这两条各 3 次，没有跑起来：3100 端口被另一份端到端测试占着。以推送后的 CI 为准。
+
+英文界面换行（生产构建，接口用假数据，Chromium）：320px 与 390px 都是 3+2+2+2，1280px 是 7+2；没有横向滚动，按钮最小一边 48px；点「Software」「Project management」后发给接口的标签是「软件」「项目管理」。
+
+文章页首屏脚本（gzip）：改前 152231 B（main 的 CI），改后 152231 B（`a9347c65` 的 CI）；英文名之后的数字以最新一次 CI 为准。编辑页脚本 224712 B。
 
 ### 还没做、交给后面的
 
