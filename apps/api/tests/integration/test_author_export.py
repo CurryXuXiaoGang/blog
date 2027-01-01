@@ -903,3 +903,73 @@ async def test_导出可续传__超过上限给整份(
         assert (whole.headers["content-length"], len(whole.content)) == (str(size), size)
         assert "accept-ranges" not in whole.headers
         assert "content-range" not in whole.headers
+
+
+_BROWSER = {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+_PAGE = "/write/data"
+
+
+def _back_to_page(response: httpx.Response, query: str) -> None:
+    assert response.status_code == 303, response.text
+    assert response.headers["location"] == f"{_PAGE}?{query}"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.content == b""
+
+
+async def test_直接打开下载地址被拒时回到页面__名额满时直接打开(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    places = app.state.export_places
+    places.wait_seconds = 0.1
+    for _ in range(places.per_key):
+        assert await places.enter(WRITER)
+
+    for method in ("GET", "HEAD"):
+        _back_to_page(
+            await writer.request(method, _EXPORT, headers=_BROWSER),
+            "refused=export_busy&wait=5",
+        )
+    assert (await writer.get(_EXPORT)).json()["code"] == "export_busy"
+
+
+async def test_直接打开下载地址被拒时回到页面__下载程序照旧(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    now = datetime(2026, 12, 1, 10, tzinfo=UTC)
+    for minutes in (0, 15, 30):
+        app.state.clock = lambda minutes=minutes: now + timedelta(minutes=minutes)
+        await _download(writer)
+    app.state.clock = lambda: now + timedelta(hours=1)
+    wait = 23 * 3600
+
+    for accept in ({}, {"Accept": "*/*"}, {"Accept": "application/zip"}):
+        refused = await writer.get(_EXPORT, headers=accept)
+        assert refused.status_code == 429, refused.text
+        assert refused.headers["content-type"] == "application/problem+json"
+        assert refused.headers["retry-after"] == str(wait)
+        assert refused.json()["code"] == "export_limit"
+        assert "location" not in refused.headers
+    _back_to_page(await writer.get(_EXPORT, headers=_BROWSER), f"refused=export_limit&wait={wait}")
+    # only the download address: the page's own question is answered as before
+    assert (await writer.get(_STATUS, headers=_BROWSER)).status_code == 200
+
+
+async def test_直接打开下载地址被拒时回到页面__登录过期与不是作者(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    async with same_app_client(app, sub=None) as nobody:
+        _back_to_page(await nobody.get(_EXPORT, headers=_BROWSER), "refused=unauthenticated")
+        assert (await nobody.get(_EXPORT)).status_code == 401
+        stranger = {"Cookie": f"cx_access={token(sub=STRANGER)}", **_BROWSER}
+        _back_to_page(await nobody.get(_EXPORT, headers=stranger), "refused=not_author")
+
+
+async def test_直接打开下载地址被拒时回到页面__图片存储故障(
+    writer: httpx.AsyncClient, bucket: Any
+) -> None:
+    image = await _upload(writer)
+    bucket.delete_object(Bucket=BUCKET, Key=f"media/{uuid.UUID(image['id']).hex}.png")
+
+    refused = await writer.get(_EXPORT)
+    assert refused.status_code == 503, refused.text
+    _back_to_page(await writer.get(_EXPORT, headers=_BROWSER), "refused=storage_unavailable")

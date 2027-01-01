@@ -14,12 +14,21 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 }
 
+type Props = {
+  searchParams: Promise<{ refused?: string | string[]; wait?: string | string[] }>
+}
+
 /** An empty shell: the browser asks about the account itself, so no cookie is read here. */
-export default function WriteDataPage() {
+export default async function WriteDataPage({ searchParams }: Props) {
+  const { refused, wait } = await searchParams
   return (
     <>
       <DocumentTitle k="dataTitle" />
-      <DataPanel authUrl={process.env['AUTH_SERVICE_URL'] ?? 'https://curryxu.com'} />
+      <DataPanel
+        authUrl={process.env['AUTH_SERVICE_URL'] ?? 'https://curryxu.com'}
+        refused={refused}
+        wait={wait}
+      />
     </>
   )
 }

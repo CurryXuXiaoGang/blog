@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
+import type { ReactElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import DataPage, { generateMetadata } from './page'
@@ -13,6 +14,9 @@ function givenRequest(acceptLanguage: string) {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+const opened = (query: { refused?: string; wait?: string } = {}) =>
+  DataPage({ searchParams: Promise.resolve(query) })
 
 describe('写作页面外壳与收录', () => {
   it('写作页面外壳与收录 / 导出页声明不被搜索引擎收录', async () => {
@@ -30,16 +34,23 @@ describe('写作页面外壳与收录', () => {
     expect((await generateMetadata()).title).toBe(title)
   })
 
-  it('写作页面的界面语言 / 标签标题跟着页面正在用的语言', () => {
+  it('写作页面的界面语言 / 标签标题跟着页面正在用的语言', async () => {
     vi.stubGlobal('Request', class {})
     vi.stubGlobal('fetch', async () => new Response(null, { status: 401 }))
     document.title = '导出'
-    render(
-      <LanguageProvider initialLang="en">
-        <DataPage />
-      </LanguageProvider>,
-    )
+    render(<LanguageProvider initialLang="en">{await opened()}</LanguageProvider>)
 
     expect(document.title).toBe('Export')
+  })
+})
+
+describe('直接打开下载地址被拒时回到页面', () => {
+  it('直接打开下载地址被拒时回到页面__网址里的原因和秒数交给面板', async () => {
+    const query = { refused: 'export_limit', wait: '60' }
+
+    const page = await opened(query)
+
+    const { children } = page.props as { children: ReactElement[] }
+    expect(children[1]?.props).toMatchObject(query)
   })
 })

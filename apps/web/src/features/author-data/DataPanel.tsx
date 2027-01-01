@@ -18,14 +18,31 @@ const EXPORT_URL = '/api/v1/admin/my-data/export'
 type Download =
   | 'started'
   | 'noImages'
+  | 'busy'
+  | 'failed'
   | { wait: number; spent: boolean }
   | { failure: AdminFailure; thenDownload: boolean }
+
+type QueryValue = string | string[] | undefined
+
+/**
+ * What the API said when it sent a refused download back here. Anybody can write an address, so
+ * only known codes and plain numbers are read from it, and none of its text is shown.
+ */
+function refusedDownload(refused: QueryValue, wait: QueryValue): Download | null {
+  if (refused === undefined) return null
+  if (refused === 'export_busy') return 'busy'
+  const limit = refused === 'export_limit' || refused === 'export_spent'
+  const seconds = typeof wait === 'string' && /^\d{1,6}$/.test(wait) ? Number(wait) : 0
+  return limit && seconds > 0 ? { wait: seconds, spent: refused === 'export_spent' } : 'failed'
+}
 
 function DownloadSection({
   api,
   authUrl,
   wait,
   spent,
+  refused,
 }: {
   api: AdminApi
   authUrl: string
@@ -33,9 +50,11 @@ function DownloadSection({
   wait: number
   /** Whether that is because the export now open has had all its requests. */
   spent: boolean
+  /** Why the page was sent back to, if a download was refused. */
+  refused: Download | null
 }) {
   const t = useWriteText()
-  const [outcome, setOutcome] = useState<Download | null>(wait > 0 ? { wait, spent } : null)
+  const [outcome, setOutcome] = useState<Download | null>(wait > 0 ? { wait, spent } : refused)
   const [asking, setAsking] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const waiting = typeof outcome === 'object' && outcome !== null && 'wait' in outcome
@@ -76,6 +95,15 @@ function DownloadSection({
       return (
         <>
           <p className={styles.text}>{t('downloadNoImages')}</p>
+          {retry(true)}
+        </>
+      )
+    }
+    if (outcome === 'busy') return <p className={styles.text}>{t('downloadBusy')}</p>
+    if (outcome === 'failed') {
+      return (
+        <>
+          <p className={styles.text}>{t('downloadFailed')}</p>
           {retry(true)}
         </>
       )
@@ -278,7 +306,16 @@ function LeaveSection({
 }
 
 /** Taking one's content away, and for an invited author leaving with or without it. */
-export default function DataPanel({ authUrl }: { authUrl: string }) {
+export default function DataPanel({
+  authUrl,
+  refused,
+  wait,
+}: {
+  authUrl: string
+  /** The address's `refused` and `wait`, as the API writes them for a refused download. */
+  refused?: QueryValue
+  wait?: QueryValue
+}) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [data, setData] = useState<MyData | null>(null)
   const [unread, setUnread] = useState<AdminFailure | null>(null)
@@ -355,6 +392,7 @@ export default function DataPanel({ authUrl }: { authUrl: string }) {
             authUrl={authUrl}
             wait={data.retryAfterSeconds}
             spent={data.downloadSpent}
+            refused={refusedDownload(refused, wait)}
           />
           {!data.isOwner && <LeaveSection api={api} authUrl={authUrl} onLeft={done} />}
         </div>

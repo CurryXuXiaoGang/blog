@@ -321,7 +321,9 @@ export const zh = {
   downloadLimit:
     '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算（同一份最多请求 30 次）。',
   downloadZip: '下载 ZIP',
-  downloadStarted: '已交给浏览器下载。没下成可以再点，15 分钟内内容没变不另算次数',
+  downloadStarted:
+    '已交给浏览器下载。没下成可以再点：内容没变时，15 分钟内同一份最多请求 30 次，不另算次数',
+  downloadBusy: '同时下载的请求太多，几秒后可以再点',
   downloadInHours: '{n} 小时后可以再导出',
   downloadInMinutes: '{n} 分钟后可以再导出',
   downloadNoImages: '图片存储暂时不可用',
@@ -684,7 +686,8 @@ export const en: Record<WriteKey, string> = {
     'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted (up to 30 requests).',
   downloadZip: 'Download ZIP',
   downloadStarted:
-    'Sent to your browser. If it didn’t save, press again: the same content within 15 min isn’t counted again',
+    'Sent to your browser. If it didn’t save, press again: for 15 min the same content isn’t counted again, up to 30 requests',
+  downloadBusy: 'Too many downloads at once. Press again in a few seconds',
   downloadInHours: 'You can export again in {n} hr',
   downloadInMinutes: 'You can export again in {n} min',
   downloadNoImages: 'Image storage is unavailable right now',

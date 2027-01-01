@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from functools import partial
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Receive, Scope, Send
 
@@ -15,9 +16,21 @@ from app.content.author_data import service
 from app.content.author_data.schemas import LeaveInput, MyData
 from app.core.admin import AuthorRoute, current_writer, identify, require_author
 from app.core.db.session import get_session
-from app.core.errors import TooManyRequestsError
+from app.core.errors import DomainError, TooManyRequestsError
 from app.core.places import RETRY_SECONDS, is_site_owner
 from app.core.problem import problem_responses
+
+# the page of the site that offers the download
+_PAGE = "/write/data"
+
+
+def _back_to_page(refused: DomainError) -> Response:
+    """Only a code and seconds go into the address: the page has the words, in its language."""
+    extra = refused.extra or {}
+    query = {"refused": extra.get("code", "refused")}
+    if wait := extra.get("retryAfterSeconds"):
+        query["wait"] = wait
+    return RedirectResponse(f"{_PAGE}?{urlencode(query)}", status_code=303)
 
 
 class _MyDataRoute(AuthorRoute):
@@ -26,6 +39,17 @@ class _MyDataRoute(AuthorRoute):
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
+        if self.path.endswith("/export"):
+            # around the guard too, whose refusals would otherwise be all a browser shows
+            async def downloading(request: Request) -> Response:
+                try:
+                    return await handler(request)
+                except DomainError as refused:
+                    if "text/html" not in request.headers.get("accept", "").lower():
+                        raise
+                    return _back_to_page(refused)
+
+            return downloading
         if not self.path.endswith("/leave"):
             return handler
 
