@@ -16,9 +16,13 @@
 
 #### Scenario: 固定文案随界面语言
 - **WHEN** 分别用中文与英文界面请求 /、/tags、/archive
-- **THEN** 中文的简介依次是「这是 curry 的个人博客，记录技术思考与学习笔记。」「按标签浏览 curry 的博客文章。」「按月份浏览 curry 的博客文章。」
-- **AND** 英文依次是「curry’s personal blog, with notes on technology and things I’m learning.」「Browse curry's blog posts by tag.」「Browse curry's blog posts by month.」
-- **AND** /subscribe 的简介是「用订阅阅读器接收 curry 博客的新文章。」，英文是「Get new posts from curry's blog in a feed reader.」
+- **THEN** 中文的简介依次是「读 AI、软件、硬件、具身智能、开发工具、项目管理、职场、商业和生活方面的文章。」「按标签浏览博客文章。」「按月份浏览博客文章。」
+- **AND** 英文依次是「Posts on AI, software, hardware, embodied AI, developer tools, project management, careers, business and life.」「Browse blog posts by tag.」「Browse blog posts by month.」
+- **AND** /subscribe 的简介是「用订阅阅读器接收博客的新文章。」，英文是「Get new posts from the blog in a feed reader.」
+
+#### Scenario: 说明里不写是谁的博客
+- **WHEN** 分别用中文与英文界面请求 /、/?page=2、/tags、/archive、/subscribe
+- **THEN** meta description 与 og:description 相同，都不含「curry」
 
 ### Requirement: 规范地址与收录
 可收录的页面 MUST 声明指向自身内容的 canonical，且不带 noindex；地址以 https://blog.curryxu.com 开头。第 1 页的地址不带 page。
