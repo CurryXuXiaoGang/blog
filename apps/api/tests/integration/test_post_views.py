@@ -434,3 +434,18 @@ async def test_全站每天阅读总数__写入失败两者都不加(
 
     assert await _views(app) == 0
     assert await _days(db_session) == []
+
+
+async def test_全站每天阅读总数__同时到达的计数一个不丢(
+    app: FastAPI, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    await make_post(db_session, "b", published_at=_T)
+
+    responses = await asyncio.gather(
+        *(_view(app, "ab"[n % 2], address=f"203.0.113.{n}") for n in range(10))
+    )
+
+    assert [r.status_code for r in responses] == [204] * 10
+    assert await _days(db_session) == [(date(2026, 1, 1), 10)]
+    assert await _views(app, "a") + await _views(app, "b") == 10
