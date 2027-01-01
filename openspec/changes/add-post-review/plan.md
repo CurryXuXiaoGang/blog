@@ -155,6 +155,24 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `test_review_off_list`、所有 `test_review_*`、`test_author_leave`；mypy、ruff
 - Commit: `feat(api): hide the submissions of an account that is off the list`
 
+### Task 15: 给其他作者的文字改准（紧接 Task 13，单独提交）
+- OpenSpec tasks: 3.6
+- Proves: author-profile / 编辑页说明署名；post-authoring / 文章管理列表、按文章状态提供操作、写作页显示我的额度；post-review / 再次提交前先看到退回原因；design D21
+- Files: Modify `features/post-authoring/{messages,confirmText}.ts`、`{BylineNote,PostTable,QuotaCard,ReviewNote,Editor,Actions}.tsx` 与各自测试、`e2e/{write-review,write-quota,authors}.spec.ts`
+- Interfaces: 接口不变。给作者的文字沿用 `…ForWriters`；`submitConfirm`、`discardConfirm` 从 `review.state` 知道是不是被退回的；有没有署名由编辑页已经读过的作者资料决定，不多发请求
+- RED: 中文逐字用规格里的句子；英文：
+  - 署名：`Published under the name “{name}” once approved`
+  - 说明：`Drafts you haven’t submitted are visible only to you on the site, and they don’t appear in the site owner’s admin pages either. Once you submit a post for review, the site owner can see the version you submitted. The site owner maintains the server and database and can technically access what is stored.`
+  - 查看：`View`；没保存的字：`You can save it after you withdraw the post`
+  - 放弃：`The reason the site owner wrote is deleted too`；再次提交：`Once you submit again, the reason for the last return is deleted`；撤回：`Withdrawing doesn’t give back a submission`
+  - 额度：`Withdraw a post, or wait for the site owner to decide`
+  - 公开的地方：中文「通过后，所有人都能在博客首页和 /posts/{slug}/ 看到它，不用登录」，英文 `Once approved, anyone can see it on the blog home and at /posts/{slug}/, without signing in`；署名：中文「会写着你的笔名」，英文 `It shows your pen name`
+  - 停下：`Nothing was submitted just now. Once you’ve read the reason, choose “Submit for review” again.`
+  资料功能关着时没有署名那一句；资料读不出来时仍写。没被退回的没有「原因会删掉」。作者的提交与下线确认框在两种语言里都没有 curryxu.com。「刚才没有提交」只在这样停下以后出现，离开这个状态就没有，读屏读得到。等待审核的三种文章（新文章、已发布、已下线）列表里都写「查看」。站长的 18 份快照不变。
+- GREEN: 只改文字和显示它们的条件；相关截图重截。
+- Verify: `pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring src/app`；`make e2e E2E_ARGS="e2e/write-review.spec.ts e2e/write-quota.spec.ts e2e/authors.spec.ts"`
+- Commit: `feat(web): tell writers what submitting, withdrawing and discarding do`
+
 ### Task 10: 收尾
 - OpenSpec tasks: 3.4
 - Proves: 全部
@@ -190,4 +208,5 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 3.1 | 8 |
 | 3.2、3.3 | 9 |
 | 3.5 | 13 |
+| 3.6 | 15 |
 | 3.4 | 10 |
