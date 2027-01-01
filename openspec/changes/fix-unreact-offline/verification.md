@@ -18,6 +18,11 @@
 - 独立复查（新上下文）：`pytest` 两个受影响文件 75 passed；vitest `post-reactions`、`app/me` 115 passed；e2e 12 passed。
 - gitleaks v8.30.1（`origin/main..00fb44b6`）：no leaks found。
 
+### CI
+
+- `628a0110`：check、make-check、e2e、security 全部通过。
+- `00fb44b6`：check、make-check、security 通过；e2e 646 passed、1 failed、10 skipped。失败的是 `site-shell.spec.ts:288`「正文链接始终带下划线」（注入首页的探针链接找不到），本 change 未改首页与该测试。本地 `--repeat-each=40` 通过，未能复现；根因未证实（推测是探针被页面重渲染移除）。最终结果见归档提交的 CI。
+
 ### Scenario → 测试
 
 | Scenario | 测试 |
