@@ -4,7 +4,7 @@
  * Every test empties the tables it filled: the other specs assert against an empty database.
  */
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import { clearAuthors, clearPosts, compose, seedAuthor, seedPosts, type SeedPost } from './seed'
 import { expectNoOverlap, expectTapTarget } from './tap'
@@ -208,6 +208,12 @@ test('作者主页的元信息 / 不存在或关闭：带 noindex，没有 canon
   expect(html).not.toContain('rel="canonical"')
 })
 
+/** The view count and the buttons load in the browser, and push down what is below them. */
+async function waitForPostExtras(page: Page): Promise<void> {
+  await expect(page.getByRole('article').getByText(/^阅读 [\d,]+$/)).toBeVisible()
+  await expect(page.getByRole('group', { name: '点赞和收藏' })).toBeVisible()
+}
+
 /** Posts alike enough to be found together and to be each other's related posts. */
 function seedAlikePosts(name: string): void {
   seedAuthor({ userId: LIN, handle: 'linyi', name })
@@ -239,6 +245,7 @@ for (const width of [390, 320]) {
       test(`${what}带笔名：署名链接不小于 44×44，不压住标题链接`, async ({ page }) => {
         seedAlikePosts('林一')
         await page.goto(path)
+        if (path.startsWith('/posts/')) await waitForPostExtras(page)
         const list = page.locator(`${within} ul`).last()
         const authors = list.locator('a[href^="/authors/"]')
         const titleLinks = await list.locator('a[href^="/posts/"]').all()
@@ -328,3 +335,172 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   })
 }
+
+/** The left edge of each rendered line of the element's text, not of its box. */
+const lineLefts = (locator: Locator) =>
+  locator.evaluate((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    const lines = new Map<number, number>()
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      for (const { top, left, width } of range.getClientRects()) {
+        const line = Math.round(top)
+        if (width) lines.set(line, Math.min(lines.get(line) ?? Infinity, left))
+      }
+    }
+    return [...lines.values()]
+  })
+
+async function expectAligned(what: string, name: Locator, reference: Locator): Promise<void> {
+  const lines = await lineLefts(name)
+  const left = Math.min(...(await lineLefts(reference)))
+  console.log(`left ${what}: name ${lines.join(', ')} / reference ${left}`)
+  expect.soft(lines.length, `${what}: 名字没有文字`).toBeGreaterThan(0)
+  for (const line of lines) {
+    expect.soft(Math.abs(line - left), `${what}: 名字与标题左边之差`).toBeLessThanOrEqual(1)
+  }
+}
+
+/** The area that takes a tap, probed from the link's centre out to each edge. */
+async function hitRect(page: Page, link: Locator) {
+  await link.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }))
+  return link.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const cx = box.left + box.width / 2
+    const cy = box.top + box.height / 2
+    const reach = (dx: number, dy: number) => {
+      let distance = 0
+      const hits = (d: number) =>
+        document.elementFromPoint(cx + dx * d, cy + dy * d)?.closest('a, button') === el
+      while (distance < 500 && hits(distance + 0.25)) distance += 0.25
+      return distance
+    }
+    return {
+      left: cx - reach(-1, 0),
+      right: cx + reach(1, 0),
+      top: cy - reach(0, -1),
+      bottom: cy + reach(0, 1),
+    }
+  })
+}
+
+/** At least 44×44 to tap, and clear of every title and tag link of the page. */
+async function expectOwnTapArea(page: Page, what: string, link: Locator): Promise<void> {
+  const hit = await hitRect(page, link)
+  const width = hit.right - hit.left
+  const height = hit.bottom - hit.top
+  console.log(`tap ${what}: ${width}×${height}`)
+  expect.soft(width, `${what}: 点击范围宽度`).toBeGreaterThanOrEqual(43.5)
+  expect.soft(height, `${what}: 点击范围高度`).toBeGreaterThanOrEqual(43.5)
+  let checked = 0
+  for (const other of await page.locator('main a[href^="/posts/"], main a[href^="/tags?"]').all()) {
+    const box = await other.boundingBox()
+    // Hidden links, such as the other width's table of contents, have no box.
+    if (!box) continue
+    checked += 1
+    const overlaps =
+      hit.left < box.x + box.width &&
+      box.x < hit.right &&
+      hit.top < box.y + box.height &&
+      box.y < hit.bottom
+    expect.soft(overlaps, `${what}: 压住了 ${await other.getAttribute('href')}`).toBe(false)
+  }
+  expect.soft(checked, `${what}: 没有找到标题或标签链接`).toBeGreaterThan(0)
+}
+
+test.describe('作者名字的对齐与点击范围', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  const NAMED = 'a[href="/authors/linyi/"]'
+  const about = (slug: string, title: string, day: number, userId?: string) =>
+    post(slug, title, day, {
+      userId,
+      tags: ['索引'],
+      body: '数据库索引让查询更快，缓存失效以后要重建索引。',
+    })
+
+  for (const [kind, name] of [
+    ['一字笔名', '一'],
+    ['30 字笔名', '名'.repeat(30)],
+  ] as const) {
+    test(`${kind}：名字与标题左对齐，页面没有横向滚动`, async ({ page }) => {
+      // Every place the name shows up is measured in one run.
+      test.setTimeout(90_000)
+      const single = name.length === 1
+
+      const open = async (path: string) => {
+        await page.goto(path)
+        await expect(page.locator(`main ${NAMED}`).first()).toBeVisible()
+        expect.soft(await hasNoHorizontalScroll(page), `${path} 横向滚动`).toBe(true)
+      }
+      const measure = async (what: string, link: Locator, reference: Locator) => {
+        await expectAligned(what, link, reference)
+        if (single) await expectOwnTapArea(page, what, link)
+      }
+      const measureList = async (what: string, items: Locator, count: number) => {
+        const named = items.filter({ has: page.locator(NAMED) })
+        await expect(named).toHaveCount(count)
+        for (const [i, item] of (await named.all()).entries()) {
+          const title = item.locator('a[href^="/posts/"]').first()
+          await measure(`${what} ${i + 1}`, item.locator(NAMED), title)
+        }
+      }
+      const card = authorCard(page)
+      const measureCard = (what: string) =>
+        measure(what, card.locator(NAMED), card.locator('p').first())
+
+      seedAuthor({ userId: LIN, handle: 'linyi', name })
+      seedPosts([
+        about('jia', '数据库索引与缓存', 1, LIN),
+        about('bing', '数据库索引怎么选', 3, LIN),
+      ])
+      await open('/')
+      await expect(card.getByRole('listitem')).toHaveCount(0)
+      await measureCard('作者卡片（一位）')
+
+      seedPosts([about('yi', '数据库索引的代价', 2), post('cook', '做饭', 4, { body: '先洗米。' })])
+      await open('/')
+      await expect(card.getByRole('listitem')).toHaveCount(2)
+      await measureCard('作者卡片（两位）')
+      await measureList('首页列表', page.locator('main section li'), 2)
+
+      await open(`/tags?name=${encodeURIComponent('索引')}`)
+      await measureList('标签页', page.locator('main li'), 2)
+      await open('/archive?month=2026-11')
+      await measureList('归档页', page.locator('main li'), 2)
+      await open(`/search?q=${encodeURIComponent('索引')}`)
+      await measureList('搜索结果', page.locator('main li'), 2)
+
+      await open('/posts/jia/')
+      await waitForPostExtras(page)
+      const related = page.locator('section[aria-labelledby="related-posts"] li')
+      await measureList('相关文章', related, 1)
+      await measure('文章页标题下', page.locator(`article header ${NAMED}`), heading(page))
+      await measure(
+        '关于作者',
+        page.locator(`section[aria-labelledby="about-author"] ${NAMED}`),
+        page.locator('#about-author'),
+      )
+
+      await page.goto('/authors/linyi/')
+      expect.soft(await hasNoHorizontalScroll(page), '作者主页横向滚动').toBe(true)
+      await measureList('作者主页列表', page.locator('main li'), 2)
+      await expectAligned('作者主页 h1', heading(page), page.getByText('2 篇', { exact: true }))
+    })
+  }
+})
+
+test('作者名字的对齐与点击范围 / 桌面宽度的文章页不扩大作者链接', async ({ page }) => {
+  seedTwoAuthors()
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await page.goto('/posts/lin-1/')
+
+  const links = page.locator(
+    ':is(article header, section[aria-labelledby="about-author"]) a[href="/authors/linyi/"]',
+  )
+  await expect(links).toHaveCount(2)
+  for (const link of await links.all()) {
+    expect(await link.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')
+  }
+})
