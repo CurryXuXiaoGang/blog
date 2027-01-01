@@ -133,6 +133,8 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
   const [invited, setInvited] = useState(false)
   /** Whether there is a profile to edit: not while author profiles are off. */
   const [hasProfile, setHasProfile] = useState(false)
+  /** Null until the account is known, which the entry to exporting waits for. */
+  const [isOwner, setIsOwner] = useState<boolean | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [headingRef, heading] = useHeading()
   const t = useWriteText()
@@ -159,6 +161,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
       const account = await me
       if (!current) return
       applyScope(account)
+      if (account.ok) setIsOwner(account.data.isOwner)
       // Only now is it known that the author is the one looking.
       setBackups(read.result.ok ? listBackups() : [])
     })
@@ -171,6 +174,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
   const reload = useCallback(() => {
     setListing(null)
     setHasProfile(false)
+    setIsOwner(null)
     setBackups([])
     setInvited(false)
     setSlow(false)
@@ -218,6 +222,11 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
             <a className={styles.button} href="/write/images">
               {t('images')}
             </a>
+            {isOwner !== null && (
+              <a className={styles.button} href="/write/data">
+                {t(isOwner ? 'exportEntry' : 'exportOrLeaveEntry')}
+              </a>
+            )}
             <a className={styles.primary} href="/write/edit">
               {t('newPost')}
             </a>

@@ -78,10 +78,12 @@ describe('写作页面与 /me 不许被嵌入', () => {
     )
 
     expect(framed).toEqual(
-      ['/write', '/write/edit', '/write/images', '/write/profile', '/me'].map((source) => ({
-        source,
-        headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
-      })),
+      ['/write', '/write/edit', '/write/images', '/write/profile', '/write/data', '/me'].map(
+        (source) => ({
+          source,
+          headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
+        }),
+      ),
     )
   })
 })

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CountPostViewData, CountPostViewErrors, CountPostViewResponses, CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminMediaData, DeleteAdminMediaErrors, DeleteAdminMediaResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, EraseMyDataData, EraseMyDataErrors, EraseMyDataResponses, ExportMyDataData, ExportMyDataErrors, ExportMyDataResponses, FavoritePostData, FavoritePostErrors, FavoritePostResponses, GetAdminMeData, GetAdminMeErrors, GetAdminMeResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetAdminProfileData, GetAdminProfileErrors, GetAdminProfileResponses, GetAdminQuotaData, GetAdminQuotaErrors, GetAdminQuotaResponses, GetAuthorData, GetAuthorErrors, GetAuthorResponses, GetMyReactionsData, GetMyReactionsErrors, GetMyReactionsResponses, GetPostData, GetPostErrors, GetPostLikesData, GetPostLikesErrors, GetPostLikesResponses, GetPostResponses, GetPostStatsData, GetPostStatsErrors, GetPostStatsResponses, HealthzData, HealthzResponses, LikePostData, LikePostErrors, LikePostResponses, ListAdminMediaData, ListAdminMediaErrors, ListAdminMediaResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListAdminTagsData, ListAdminTagsErrors, ListAdminTagsResponses, ListAuthorsData, ListAuthorsErrors, ListAuthorsResponses, ListMonthsData, ListMonthsResponses, ListMyFavoritesData, ListMyFavoritesErrors, ListMyFavoritesResponses, ListPostsData, ListPostsErrors, ListPostsResponses, ListTagsData, ListTagsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadAdminMediaData, ReadAdminMediaErrors, ReadAdminMediaResponses, ReadFeedData, ReadFeedErrors, ReadFeedResponses, ReadMediaData, ReadMediaErrors, ReadMediaResponses, ReadSitemapData, ReadSitemapErrors, ReadSitemapResponses, ReadyzData, ReadyzResponses, ReceiveAccountEventData, ReceiveAccountEventErrors, ReceiveAccountEventResponses, RelatedPostsData, RelatedPostsErrors, RelatedPostsResponses, RestoreAdminMediaData, RestoreAdminMediaErrors, RestoreAdminMediaResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, SaveAdminProfileData, SaveAdminProfileErrors, SaveAdminProfileResponses, SearchPostsData, SearchPostsErrors, SearchPostsResponses, UnfavoritePostData, UnfavoritePostErrors, UnfavoritePostResponses, UnlikePostData, UnlikePostErrors, UnlikePostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses, UploadAdminMediaData, UploadAdminMediaErrors, UploadAdminMediaResponses } from './types.gen';
+import type { CountPostViewData, CountPostViewErrors, CountPostViewResponses, CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminMediaData, DeleteAdminMediaErrors, DeleteAdminMediaResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, EraseMyDataData, EraseMyDataErrors, EraseMyDataResponses, ExportMyContentData, ExportMyContentErrors, ExportMyContentResponses, ExportMyDataData, ExportMyDataErrors, ExportMyDataResponses, FavoritePostData, FavoritePostErrors, FavoritePostResponses, GetAdminMeData, GetAdminMeErrors, GetAdminMeResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetAdminProfileData, GetAdminProfileErrors, GetAdminProfileResponses, GetAdminQuotaData, GetAdminQuotaErrors, GetAdminQuotaResponses, GetAuthorData, GetAuthorErrors, GetAuthorResponses, GetMyReactionsData, GetMyReactionsErrors, GetMyReactionsResponses, GetPostData, GetPostErrors, GetPostLikesData, GetPostLikesErrors, GetPostLikesResponses, GetPostResponses, GetPostStatsData, GetPostStatsErrors, GetPostStatsResponses, HealthzData, HealthzResponses, LeaveWritingData, LeaveWritingErrors, LeaveWritingResponses, LikePostData, LikePostErrors, LikePostResponses, ListAdminMediaData, ListAdminMediaErrors, ListAdminMediaResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListAdminTagsData, ListAdminTagsErrors, ListAdminTagsResponses, ListAuthorsData, ListAuthorsErrors, ListAuthorsResponses, ListMonthsData, ListMonthsResponses, ListMyFavoritesData, ListMyFavoritesErrors, ListMyFavoritesResponses, ListPostsData, ListPostsErrors, ListPostsResponses, ListTagsData, ListTagsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadAdminMediaData, ReadAdminMediaErrors, ReadAdminMediaResponses, ReadFeedData, ReadFeedErrors, ReadFeedResponses, ReadMediaData, ReadMediaErrors, ReadMediaResponses, ReadMyDataData, ReadMyDataErrors, ReadMyDataResponses, ReadSitemapData, ReadSitemapErrors, ReadSitemapResponses, ReadyzData, ReadyzResponses, ReceiveAccountEventData, ReceiveAccountEventErrors, ReceiveAccountEventResponses, RelatedPostsData, RelatedPostsErrors, RelatedPostsResponses, RestoreAdminMediaData, RestoreAdminMediaErrors, RestoreAdminMediaResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, SaveAdminProfileData, SaveAdminProfileErrors, SaveAdminProfileResponses, SearchPostsData, SearchPostsErrors, SearchPostsResponses, UnfavoritePostData, UnfavoritePostErrors, UnfavoritePostResponses, UnlikePostData, UnlikePostErrors, UnlikePostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses, UploadAdminMediaData, UploadAdminMediaErrors, UploadAdminMediaResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -57,6 +57,28 @@ export const deleteAdminMedia = <ThrowOnError extends boolean = false>(options: 
  * Restore Admin Media
  */
 export const restoreAdminMedia = <ThrowOnError extends boolean = false>(options: Options<RestoreAdminMediaData, ThrowOnError>): RequestResult<RestoreAdminMediaResponses, RestoreAdminMediaErrors, ThrowOnError> => (options.client ?? client).post<RestoreAdminMediaResponses, RestoreAdminMediaErrors, ThrowOnError>({ url: '/api/v1/admin/media/{media_id}/restore', ...options });
+
+/**
+ * Read My Data
+ */
+export const readMyData = <ThrowOnError extends boolean = false>(options?: Options<ReadMyDataData, ThrowOnError>): RequestResult<ReadMyDataResponses, ReadMyDataErrors, ThrowOnError> => (options?.client ?? client).get<ReadMyDataResponses, ReadMyDataErrors, ThrowOnError>({ url: '/api/v1/admin/my-data', ...options });
+
+/**
+ * Export My Content
+ */
+export const exportMyContent = <ThrowOnError extends boolean = false>(options?: Options<ExportMyContentData, ThrowOnError>): RequestResult<ExportMyContentResponses, ExportMyContentErrors, ThrowOnError> => (options?.client ?? client).get<ExportMyContentResponses, ExportMyContentErrors, ThrowOnError>({ url: '/api/v1/admin/my-data/export', ...options });
+
+/**
+ * Leave Writing
+ */
+export const leaveWriting = <ThrowOnError extends boolean = false>(options: Options<LeaveWritingData, ThrowOnError>): RequestResult<LeaveWritingResponses, LeaveWritingErrors, ThrowOnError> => (options.client ?? client).post<LeaveWritingResponses, LeaveWritingErrors, ThrowOnError>({
+    url: '/api/v1/admin/my-data/leave',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * List Admin Posts

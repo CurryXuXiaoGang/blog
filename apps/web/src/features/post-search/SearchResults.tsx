@@ -42,10 +42,14 @@ export default function SearchResults({ page: { items, total } }: { page: Search
             <p className={post.author ? `${styles.meta} ${styles.byline}` : styles.meta}>
               {post.author ? (
                 <>
-                  {/* The pen name as written: never translated, and in no known language. */}
-                  <a className="tap-target" href={`/authors/${post.author.handle}/`}>
-                    {post.author.name}
-                  </a>
+                  {post.author.departed ? (
+                    <T k="formerAuthor" />
+                  ) : (
+                    // The pen name as written: never translated, and in no known language.
+                    <a className="tap-target" href={`/authors/${post.author.handle}/`}>
+                      {post.author.name}
+                    </a>
+                  )}
                   {' · '}
                   <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
                 </>

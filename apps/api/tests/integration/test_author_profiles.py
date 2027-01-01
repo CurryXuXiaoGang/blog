@@ -62,7 +62,7 @@ async def test_维护自己的资料__改笔名(writer: httpx.AsyncClient, db_se
     assert before.json() == {"handle": "linyi", "name": "林一", "bio": "旧简介"}
     assert (saved.status_code, saved.json()) == (200, expected)
     assert read.json() == expected
-    assert post.json()["author"] == {"handle": "linyi", "name": "林二"}
+    assert post.json()["author"] == {"handle": "linyi", "name": "林二", "departed": False}
     assert WRITER not in saved.text + read.text
     assert await _stored(db_session) == {("curry", "curry", ""), ("linyi", "林二", "写工具")}
 

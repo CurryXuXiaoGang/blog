@@ -9,6 +9,7 @@ from xml.etree import ElementTree
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories, services
+from app.core.writers import KEPT_OWNER
 
 _SITEMAP = "http://www.sitemaps.org/schemas/sitemap/0.9"
 _ATOM = "http://www.w3.org/2005/Atom"
@@ -63,6 +64,17 @@ async def sitemap_xml(session: AsyncSession, *, public_site_url: str, with_autho
     return _serialize(urlset)
 
 
+def author_of(user_id: str | None, pen_name: str | None, *, with_authors: bool) -> str:
+    """Who wrote a post, as the feed names them: the one place that says so."""
+    # before the switch is looked at, or the post would pass for the site owner's
+    if user_id == KEPT_OWNER:
+        return services.FORMER_AUTHOR
+    if not with_authors:
+        return "curry"
+    # a name can be nothing but characters XML cannot hold
+    return clean_xml(pen_name or "") or "curryxu"
+
+
 def _add_text(parent: ElementTree.Element, name: str, text: str) -> ElementTree.Element:
     element = ElementTree.SubElement(parent, name)
     element.text = clean_xml(text)
@@ -84,7 +96,7 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str, with_authors:
     _add_text(feed, "updated", rfc3339(max((row.updated_at for row in rows), default=_NEVER)))
     _add_link(feed, "alternate", home)
     _add_link(feed, "self", f"{public_site_url}/feed.xml")
-    for post_id, slug, title, summary, language, published_at, updated_at, name in rows:
+    for post_id, slug, title, summary, language, published_at, updated_at, user_id, name in rows:
         assert published_at  # the published_at_set constraint covers published posts
         entry = ElementTree.SubElement(feed, "entry", {"xml:lang": language_tag(language)})
         _add_text(entry, "id", f"urn:uuid:{post_id}")
@@ -93,7 +105,6 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str, with_authors:
         _add_text(entry, "published", rfc3339(published_at))
         _add_text(entry, "updated", rfc3339(updated_at))
         _add_text(entry, "summary", summary).set("type", "text")
-        # a name can be nothing but characters XML cannot hold
-        author = (clean_xml(name or "") or "curryxu") if with_authors else "curry"
+        author = author_of(user_id, name, with_authors=with_authors)
         _add_text(ElementTree.SubElement(entry, "author"), "name", author)
     return _serialize(feed)

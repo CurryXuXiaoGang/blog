@@ -1,0 +1,451 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderIn } from '@/features/post-authoring/testLang'
+import type { AdminFailure } from '@/lib/admin-api'
+import DataPanel from './DataPanel'
+
+const api = { myData: vi.fn(), leave: vi.fn() }
+vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => api }))
+
+const assign = vi.fn()
+
+const status = (over: object = {}) => ({
+  ok: true,
+  data: { isOwner: false, retryAfterSeconds: 0, imagesAvailable: true, ...over },
+})
+const failed = (failure: AdminFailure) => ({ ok: false, failure })
+
+const settle = () => act(async () => {})
+async function press(name: string) {
+  fireEvent.click(screen.getByRole('button', { name }))
+  await settle()
+}
+async function show() {
+  const view = render(<DataPanel authUrl="https://curryxu.com" />)
+  await settle()
+  return view
+}
+/** What the download button has to say. */
+const said = () => within(screen.getByRole('region', { name: '下载我的内容' })).getByRole('status')
+const radio = (name: string | RegExp) => screen.getByRole<HTMLInputElement>('radio', { name })
+const agree = () => screen.getByRole('checkbox', { name: '我知道退出后不能撤销' })
+const leaveButton = () => screen.getByRole('button', { name: '退出写作' })
+const DELETE_ALL = '删除全部内容'
+const KEEP = '保留已发布文章，署名改为已注销的作者'
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.stubGlobal('location', { href: 'http://localhost/write/data', assign })
+  api.myData.mockResolvedValue(status())
+  api.leave.mockResolvedValue({ ok: true, data: undefined })
+  localStorage.clear()
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('导出自己的内容', () => {
+  it('导出自己的内容__说明内容与次数，能导出时打开下载地址', async () => {
+    await show()
+    expect(screen.getByText(/草稿.*图片.*公开资料/)).toBeInTheDocument()
+    expect(screen.getByText(/每 24 小时最多 3 次/)).toBeInTheDocument()
+    expect(assign).not.toHaveBeenCalled()
+
+    await press('下载 ZIP')
+
+    expect(api.myData).toHaveBeenCalledTimes(2)
+    expect(assign).toHaveBeenCalledWith('/api/v1/admin/my-data/export')
+    expect(said()).toHaveTextContent('已开始下载')
+  })
+
+  it.each([
+    [86400, '24 小时后可以再导出'],
+    [3601, '2 小时后可以再导出'],
+    [3600, '1 小时后可以再导出'],
+    [61, '2 分钟后可以再导出'],
+    [1, '1 分钟后可以再导出'],
+  ])('导出自己的内容__超过次数（还要 %i 秒）写明多久后', async (retryAfterSeconds, words) => {
+    await show()
+    api.myData.mockResolvedValue(status({ retryAfterSeconds }))
+
+    await press('下载 ZIP')
+
+    expect(said()).toHaveTextContent(words)
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('导出自己的内容__图片存储故障可重试', async () => {
+    await show()
+    api.myData.mockResolvedValueOnce(status({ imagesAvailable: false }))
+
+    await press('下载 ZIP')
+    expect(said()).toHaveTextContent('图片存储暂时不可用')
+    expect(assign).not.toHaveBeenCalled()
+
+    await press('重试')
+    expect(assign).toHaveBeenCalledTimes(1)
+  })
+
+  it('导出自己的内容__状态问不到时不打开下载地址', async () => {
+    await show()
+    api.myData.mockResolvedValue(failed({ kind: 'network' }))
+
+    await press('下载 ZIP')
+
+    expect(said()).toHaveTextContent('没有导出成功')
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('导出自己的内容__登录过期时给登录入口', async () => {
+    await show()
+    api.myData.mockResolvedValue(failed({ kind: 'login_required' }))
+
+    await press('下载 ZIP')
+
+    expect(screen.getByRole('link', { name: '去登录' })).toBeInTheDocument()
+    expect(assign).not.toHaveBeenCalled()
+  })
+})
+
+describe('退出写作', () => {
+  it('退出写作__确认与取消：不勾选时按钮不可用并说明原因', async () => {
+    await show()
+
+    expect(leaveButton()).toBeDisabled()
+    expect(leaveButton()).toHaveAccessibleDescription('勾选「我知道退出后不能撤销」后才能退出')
+    fireEvent.click(leaveButton())
+    expect(api.leave).not.toHaveBeenCalled()
+
+    fireEvent.click(agree())
+    expect(leaveButton()).toBeEnabled()
+    fireEvent.click(agree())
+    expect(leaveButton()).toBeDisabled()
+    expect(screen.getByRole('link', { name: '回到文章列表' })).toHaveAttribute('href', '/write')
+  })
+
+  it('退出写作__默认删除全部，写明后果', async () => {
+    await show()
+
+    expect(radio(DELETE_ALL)).toBeChecked()
+    expect(radio(KEEP)).not.toBeChecked()
+    expect(radio(DELETE_ALL)).toHaveAccessibleDescription(/回收区.*30 天后.*不再分配给别人/)
+    expect(radio(KEEP)).toHaveAccessibleDescription(/原文.*草稿/)
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    expect(api.leave).toHaveBeenCalledWith(false)
+    expect(screen.getByRole('heading', { level: 2, name: '已退出写作' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '下载 ZIP' })).toBeNull()
+  })
+
+  it('退出写作__选保留已发布文章', async () => {
+    await show()
+    fireEvent.click(radio(KEEP))
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    expect(api.leave).toHaveBeenCalledWith(true)
+  })
+
+  it('退出写作__失败：内容不变，可重试', async () => {
+    api.leave.mockResolvedValueOnce(failed({ kind: 'server', status: 500 }))
+    await show()
+    fireEvent.click(radio(KEEP))
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    expect(screen.getByRole('alert')).toHaveTextContent('没有退出成功')
+    expect(radio(KEEP)).toBeChecked()
+
+    await press('重试')
+    expect(api.leave).toHaveBeenLastCalledWith(true)
+    expect(screen.getByRole('heading', { level: 2, name: '已退出写作' })).toBeInTheDocument()
+  })
+
+  it('退出写作__确认与取消：失败后取消勾选或改选，不能再凭「重试」退出', async () => {
+    api.leave.mockResolvedValue(failed({ kind: 'server', status: 500 }))
+    await show()
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    fireEvent.click(agree())
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+
+    fireEvent.click(agree())
+    await press('退出写作')
+    fireEvent.click(radio(KEEP))
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+  })
+
+  it('退出写作__进行中不能再点', async () => {
+    api.leave.mockReturnValue(new Promise(() => {}))
+    await show()
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    expect(screen.getByRole('button', { name: '正在退出…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    expect(radio(KEEP)).toBeDisabled()
+  })
+
+  it('退出写作__本机备份保留', async () => {
+    localStorage.setItem('cx-write:backup-abc:1:x', '{"title":"示例"}')
+    await show()
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    expect(localStorage.getItem('cx-write:backup-abc:1:x')).toBe('{"title":"示例"}')
+  })
+
+  it('退出写作__站长只有导出区', async () => {
+    api.myData.mockResolvedValue(status({ isOwner: true }))
+    await show()
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^导出$/)
+    expect(screen.getByRole('button', { name: '下载 ZIP' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '退出写作' })).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByRole('radio')).toBeNull()
+  })
+
+  it('退出写作__读不到身份时两个区都不显示，可重试', async () => {
+    api.myData.mockResolvedValueOnce(failed({ kind: 'network' }))
+    await show()
+    expect(screen.queryByRole('button', { name: '下载 ZIP' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '退出写作' })).toBeNull()
+
+    await press('重试')
+    expect(screen.getByRole('button', { name: '退出写作' })).toBeInTheDocument()
+  })
+
+  it('退出写作__不是作者时只说明原因', async () => {
+    api.myData.mockResolvedValue(failed({ kind: 'not_author' }))
+    await show()
+
+    expect(screen.getByText('这个账号没有写作权限')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('退出写作__两种语言', async () => {
+    renderIn('en', <DataPanel authUrl="https://curryxu.com" />)
+    await settle()
+
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Export or leave')
+    expect(screen.getByRole('button', { name: 'Download ZIP' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Delete everything' })).toBeChecked()
+    expect(
+      screen.getByRole('radio', { name: 'Keep published posts, signed “Former author”' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('checkbox', { name: 'I understand this can’t be undone' }),
+    ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Stop writing here' })).toBeDisabled()
+  })
+})
+
+describe('退出写作__保留已发布文章写明以后动不了', () => {
+  it('退出写作__保留的文章一直公开，本人不能再改、下线或删除（中文）', async () => {
+    await show()
+
+    expect(radio(KEEP)).toHaveAccessibleDescription(
+      /一直公开.*不能再修改、下线或删除.*重新成为作者/,
+    )
+  })
+
+  it('退出写作__保留的文章一直公开，本人不能再改、下线或删除（英文）', async () => {
+    renderIn('en', <DataPanel authUrl="https://curryxu.com" />)
+    await settle()
+
+    expect(screen.getByRole('radio', { name: /Keep published posts/ })).toHaveAccessibleDescription(
+      /stay public.*never edit, unpublish or delete them again.*become an author again/,
+    )
+  })
+})
+
+describe('导出自己的内容__次数用完', () => {
+  const downloadButton = () => screen.getByRole('button', { name: '下载 ZIP' })
+  const usedUp = () => status({ retryAfterSeconds: 7200 })
+
+  it('导出自己的内容__打开页面时就写明用完与多久后，按钮不可用并说明原因', async () => {
+    api.myData.mockResolvedValue(usedUp())
+    await show()
+
+    expect(said()).toHaveTextContent('3 / 3')
+    expect(said()).toHaveTextContent('2 小时后可以再导出')
+    expect(downloadButton()).toHaveAttribute('aria-disabled', 'true')
+    expect(downloadButton()).toHaveAccessibleDescription(/3 \/ 3.*2 小时后可以再导出/)
+    await press('下载 ZIP')
+    expect(api.myData).toHaveBeenCalledTimes(1)
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('导出自己的内容__等待过期后重新查看即可导出，焦点落在下载按钮', async () => {
+    api.myData.mockResolvedValueOnce(usedUp())
+    await show()
+
+    screen.getByRole('button', { name: '重新查看' }).focus()
+    await press('重新查看')
+
+    expect(said()).toBeEmptyDOMElement()
+    expect(downloadButton()).toHaveAttribute('aria-disabled', 'false')
+    expect(downloadButton()).not.toHaveAccessibleDescription()
+    expect(document.activeElement).toBe(downloadButton())
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('导出自己的内容__重新查看仍没到时间', async () => {
+    api.myData.mockResolvedValue(usedUp())
+    await show()
+
+    await press('重新查看')
+
+    expect(said()).toHaveTextContent('2 小时后可以再导出')
+    expect(downloadButton()).toHaveAttribute('aria-disabled', 'true')
+    expect(document.activeElement).toBe(downloadButton())
+  })
+})
+
+describe('退出写作__键盘焦点不丢', () => {
+  async function pressFocused(name: string) {
+    screen.getByRole('button', { name }).focus()
+    await press(name)
+  }
+
+  it('导出自己的内容__下载的「重试」消失后焦点在下载按钮', async () => {
+    await show()
+    api.myData.mockResolvedValueOnce(status({ imagesAvailable: false }))
+    await press('下载 ZIP')
+
+    await pressFocused('重试')
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '下载 ZIP' }))
+  })
+
+  it('退出写作__提交中按钮仍可聚焦，「重试」消失后焦点在它上面', async () => {
+    api.leave.mockResolvedValueOnce(failed({ kind: 'server', status: 500 }))
+    await show()
+    fireEvent.click(agree())
+    await press('退出写作')
+    api.leave.mockReturnValue(new Promise(() => {}))
+
+    await pressFocused('重试')
+
+    const sending = screen.getByRole('button', { name: '正在退出…' })
+    expect(document.activeElement).toBe(sending)
+    expect(sending).toBeEnabled()
+    expect(sending).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(sending)
+    expect(api.leave).toHaveBeenCalledTimes(2)
+  })
+
+  it('退出写作__在勾选框上回车提交，焦点不落在被停用的控件上', async () => {
+    api.leave.mockReturnValue(new Promise(() => {}))
+    await show()
+    fireEvent.click(agree())
+    agree().focus()
+
+    fireEvent.submit(agree().closest('form')!)
+    await settle()
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '正在退出…' }))
+  })
+})
+
+describe('退出写作__回应丢失', () => {
+  async function leave() {
+    await show()
+    fireEvent.click(agree())
+    api.leave.mockResolvedValue(failed({ kind: 'network' }))
+  }
+
+  it('退出写作__回应丢失但已退出：按已退出显示', async () => {
+    await leave()
+    api.myData.mockResolvedValue(failed({ kind: 'not_author' }))
+    await press('退出写作')
+
+    expect(screen.getByRole('heading', { level: 2, name: '已退出写作' })).toBeInTheDocument()
+    expect(screen.queryByText('没有退出成功')).toBeNull()
+  })
+
+  it.each([
+    ['仍是作者', status()],
+    ['也问不到', failed({ kind: 'network' })],
+  ])('退出写作__回应丢失、%s：显示没有退出成功', async (_, answer) => {
+    await leave()
+    api.myData.mockResolvedValue(answer)
+    await press('退出写作')
+
+    expect(api.myData).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert')).toHaveTextContent('没有退出成功')
+  })
+})
+
+describe('退出写作__结果不明之后', () => {
+  const server = () => failed({ kind: 'server', status: 500 })
+  const gone = () => failed({ kind: 'not_author' })
+  const left = () => screen.queryByRole('heading', { level: 2, name: '已退出写作' })
+
+  it('退出写作__服务器出错但已退出：问过之后按已退出显示', async () => {
+    await show()
+    api.leave.mockResolvedValue(server())
+    api.myData.mockResolvedValue(gone())
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    expect(left()).toBeInTheDocument()
+  })
+
+  it.each([
+    ['网络中断', failed({ kind: 'network' })],
+    ['服务器出错', server()],
+  ])('退出写作__%s后重试得到「不是作者」：按已退出显示', async (_, first) => {
+    await show()
+    api.leave.mockResolvedValueOnce(first).mockResolvedValue(gone())
+    fireEvent.click(agree())
+    await press('退出写作')
+    expect(left()).toBeNull()
+
+    await press('重试')
+
+    expect(left()).toBeInTheDocument()
+  })
+
+  it('退出写作__没有结果不明时的「不是作者」不算退出成功', async () => {
+    await show()
+    api.leave.mockResolvedValue(gone())
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    expect(left()).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('这个账号没有写作权限')
+  })
+})
+
+describe('导出自己的内容__重新查看失败后的重试', () => {
+  async function checkFails(failure: AdminFailure) {
+    api.myData.mockResolvedValueOnce(status({ retryAfterSeconds: 7200 }))
+    await show()
+    api.myData.mockResolvedValueOnce(failed(failure))
+    await press('重新查看')
+  }
+
+  it('导出自己的内容__「重试」仍只是查看，不开始下载', async () => {
+    await checkFails({ kind: 'network' })
+
+    await press('重试')
+
+    expect(api.myData).toHaveBeenCalledTimes(3)
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('导出自己的内容__身份提示里的重试仍只是查看，不开始下载', async () => {
+    await checkFails({ kind: 'auth_unavailable' })
+
+    await press('重试')
+
+    expect(api.myData).toHaveBeenCalledTimes(3)
+    expect(assign).not.toHaveBeenCalled()
+  })
+})

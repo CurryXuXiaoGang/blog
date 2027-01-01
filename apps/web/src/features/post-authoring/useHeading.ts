@@ -1,3 +1,5 @@
+'use client'
+
 import { useEffect, useMemo, useReducer, useRef, type RefObject } from 'react'
 
 /** What had the focus is gone, hidden or disabled: the keyboard would start all over. */

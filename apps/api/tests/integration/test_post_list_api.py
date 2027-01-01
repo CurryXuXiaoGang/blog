@@ -376,7 +376,7 @@ async def _two_writers(session: AsyncSession) -> None:
     await make_post(session, "jia-draft", status="draft", published_at=None, user_id=WRITER)
 
 
-_LINYI = {"name": "林一", "handle": "linyi"}
+_LINYI = {"name": "林一", "handle": "linyi", "departed": False}
 
 
 async def test_首页最新文章列表__署名(reader: AsyncClient, db_session: AsyncSession) -> None:
@@ -391,7 +391,7 @@ async def test_首页最新文章列表__署名(reader: AsyncClient, db_session:
         ("jia-2", _LINYI),
         ("none", None),
         ("jia-1", _LINYI),
-        ("own", {"name": "curry", "handle": "curry"}),
+        ("own", {"name": "curry", "handle": "curry", "departed": False}),
     ]
 
 

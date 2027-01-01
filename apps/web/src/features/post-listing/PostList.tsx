@@ -28,10 +28,15 @@ export default function PostList({ posts, heading: Heading = 'h3' }: Props) {
           <p className={styles.meta}>
             {post.author && (
               <>
-                {/* The pen name as written: never translated, and in no known language. */}
-                <a className="tap-target" href={`/authors/${post.author.handle}/`}>
-                  {post.author.name}
-                </a>
+                {post.author.departed ? (
+                  // Someone who left has no pen name and no page: the site says so.
+                  <T k="formerAuthor" />
+                ) : (
+                  // The pen name as written: never translated, and in no known language.
+                  <a className="tap-target" href={`/authors/${post.author.handle}/`}>
+                    {post.author.name}
+                  </a>
+                )}
                 {' · '}
               </>
             )}

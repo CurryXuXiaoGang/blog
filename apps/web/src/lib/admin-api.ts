@@ -10,11 +10,13 @@ import {
   getAdminMe,
   getAdminPost,
   getAdminProfile,
+  leaveWriting,
   getAdminQuota,
   listAdminMedia,
   listAdminPosts,
   listAdminTags,
   publishAdminPost,
+  readMyData,
   restoreAdminMedia,
   saveAdminPost,
   saveAdminProfile,
@@ -28,6 +30,7 @@ import {
   type AdminQuota,
   type AdminTags,
   type FieldError,
+  type MyData,
   type OwnProfile,
   type ProblemDetails,
   type ProfileInput,
@@ -217,6 +220,10 @@ export function createAdminApi(authUrl: string) {
     /** The caller's own usage and limits. An API from before them answers 404. */
     quota: () => call<AdminQuota>(() => getAdminQuota(options())),
     imageReadable,
+    /** What the export-or-leave page needs to know; also renews an expired login for a download. */
+    myData: () => call<MyData>(() => readMyData(options())),
+    leave: (keepPublished: boolean) =>
+      call<void>(() => leaveWriting({ ...options(), body: { keepPublished, confirm: true } })),
     /** The author's public profile; only there while author profiles are on. */
     profile: () => call<OwnProfile>(() => getAdminProfile(options())),
     saveProfile: (body: ProfileInput) =>

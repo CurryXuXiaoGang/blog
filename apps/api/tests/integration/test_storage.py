@@ -111,12 +111,36 @@ async def test_存储__复制不存在的源返回False(storage: ObjectStorage) 
     assert await storage.copy("media/missing.png", "trash/missing.png") is False
 
 
+async def test_存储__对象在不在(storage: ObjectStorage) -> None:
+    await storage.put("trash/a.png", b"bytes", "image/png")
+
+    assert await storage.exists("trash/a.png") is True
+    assert await storage.exists("trash/missing.png") is False
+
+
+@pytest.mark.parametrize(("code", "answer"), [("403", False), ("404", False), ("500", None)])
+async def test_存储__查对象在不在时拒绝访问按不在(
+    storage: ObjectStorage, monkeypatch: pytest.MonkeyPatch, code: str, answer: bool | None
+) -> None:
+    def refuse(**_: object) -> None:
+        raise ClientError({"Error": {"Code": code}}, "HeadObject")
+
+    monkeypatch.setattr(storage._s3(), "head_object", refuse)
+
+    if answer is None:
+        with pytest.raises(StorageUnavailable):
+            await storage.exists("k")
+    else:
+        assert await storage.exists("k") is answer
+
+
 async def test_存储__桶已存在时再建不报错(storage: ObjectStorage) -> None:
     await storage.ensure_bucket()
 
 
 @pytest.mark.parametrize(
-    "operation", ["put", "get", "get_limited", "list_keys", "copy", "delete", "ensure_bucket"]
+    "operation",
+    ["put", "get", "get_limited", "list_keys", "copy", "exists", "delete", "ensure_bucket"],
 )
 async def test_存储不可用__没有配置桶时不建客户端(
     operation: str, client_creations: list[str]
@@ -128,6 +152,7 @@ async def test_存储不可用__没有配置桶时不建客户端(
         "get_limited": ("k", 1),
         "list_keys": ("inbox/",),
         "copy": ("k", "l"),
+        "exists": ("k",),
         "delete": ("k",),
         "ensure_bucket": (),
     }

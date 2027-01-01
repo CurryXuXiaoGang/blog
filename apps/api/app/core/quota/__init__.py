@@ -74,14 +74,20 @@ class WindowCounter:
         # a clock set back opens a new window too, so nobody waits longer than one
         return self._opened is None or not self._opened <= now < self._opened + self._window
 
+    def wait(self, now: datetime) -> int:
+        """The seconds until a use is allowed, 0 when one is now; counts nothing."""
+        if self._opened is None or self.expired(now) or self._used < self.limit:
+            return 0
+        return math.ceil((self._opened + self._window - now).total_seconds())
+
     def take(self, now: datetime) -> int:
         """0 when this use is allowed, and counted; otherwise the seconds until the next one is."""
         if self._opened is None or self.expired(now):
             self._opened, self._used = now, 0
-        if self._used < self.limit:
-            self._used += 1
-            return 0
-        return math.ceil((self._opened + self._window - now).total_seconds())
+        if wait := self.wait(now):
+            return wait
+        self._used += 1
+        return 0
 
 
 class KeyedWindowCounter:
@@ -105,10 +111,19 @@ class KeyedWindowCounter:
             self._counters.move_to_end(key)
         return counter.take(now)
 
+    def wait(self, key: str, now: datetime) -> int:
+        """`WindowCounter.wait` for this key."""
+        counter = self._counters.get(key)
+        return 0 if counter is None else counter.wait(now)
+
     def expire(self, now: datetime) -> None:
         """Forgets every key whose window is over."""
         for key in [k for k, counter in self._counters.items() if counter.expired(now)]:
             del self._counters[key]
+
+    def drop(self, key: str) -> None:
+        """Forgets this key, whatever it has counted."""
+        self._counters.pop(key, None)
 
 
 async def run_counter_expiry(

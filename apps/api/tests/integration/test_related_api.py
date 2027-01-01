@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
 from app.content.models import Post, PostStatus, PostWorkingCopy
-from tests.integration.admin_client import WRITER
+from tests.integration.admin_client import WRITER, admin_client, build_app
 from tests.integration.posts_factory import make_post, make_profile
 
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
@@ -305,7 +306,7 @@ async def test_搜索结果与相关文章署名__相关文章带笔名(
     response = await reader.get("/api/v1/posts/jia/related")
 
     [item] = response.json()["items"]
-    assert item["author"] == {"name": "林一", "handle": "linyi"}
+    assert item["author"] == {"name": "林一", "handle": "linyi", "departed": False}
     assert WRITER not in response.text
 
 
@@ -327,3 +328,18 @@ async def test_搜索结果与相关文章署名__开关关闭(
     [item] = (await client.get("/api/v1/posts/jia/related")).json()["items"]
 
     assert set(item) == _PLAIN_KEYS
+
+
+@pytest.mark.parametrize("profiles", [True, False])
+async def test_匿名文章的署名__相关文章写已注销的作者(
+    postgres_url: str, db_session: AsyncSession, profiles: bool
+) -> None:
+    posts = await _make_all(db_session, "jia", "yi", "bing")
+    posts["yi"].user_id = "departed"
+    await db_session.commit()
+    app = build_app(postgres_url, author_profiles_enabled=profiles)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as reader:
+        [item] = (await reader.get("/api/v1/posts/jia/related")).json()["items"]
+
+    assert item["author"] == {"name": "已注销的作者", "handle": None, "departed": True}

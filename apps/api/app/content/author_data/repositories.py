@@ -1,0 +1,236 @@
+"""The statements of an author's leaving and export.
+
+Every ownership condition of leaving goes through `_written_by`; export only reads, and is the one
+place where NULL, the site owner, may be matched.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from datetime import datetime
+
+from sqlalchemy import ColumnElement, SQLColumnExpression, delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.author_data.models import RetiredHandle
+from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostViewCount
+from app.content.media.models import Media
+from app.content.media.repositories import reference
+from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
+from app.core.db.ownership import owned_by
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
+
+# Every UPDATE below names updated_at with its own value, which keeps onupdate from refreshing it:
+# the time of leaving on these rows would link them to the account's other traces.
+
+# what a removed publication shows: neither column may be empty
+_REMOVED_TEXT = "已删除"
+
+
+def _written_by(
+    column: SQLColumnExpression[str] | SQLColumnExpression[str | None], user_id: str
+) -> ColumnElement[bool]:
+    """Plain equality with an account id or a marker, never `owned_by`: NULL is the site owner,
+    whose rows nothing here may match."""
+    return column == user_id
+
+
+async def keep_published(session: AsyncSession, user_id: str) -> None:
+    """Pass the published posts, and the images they refer to, to the anonymous marker; what
+    stays under the account id is then removed like everything else."""
+    published = (_written_by(Post.user_id, user_id), Post.status == PostStatus.PUBLISHED)
+    # an edit not yet published goes: the working copy becomes what readers see
+    await session.execute(
+        update(PostWorkingCopy)
+        .where(
+            _written_by(PostWorkingCopy.user_id, user_id),
+            *published,
+            PostWorkingCopy.id == Post.id,
+            PostSlug.post_id == Post.id,
+            PostSlug.is_current,
+        )
+        .values(
+            slug=PostSlug.slug,
+            title=Post.title,
+            summary=Post.summary,
+            body_markdown=Post.body_markdown,
+            tags=Post.tags,
+            language=Post.language,
+            user_id=KEPT_OWNER,
+            updated_at=PostWorkingCopy.updated_at,
+        )
+    )
+    bodies = (await session.scalars(select(Post.body_markdown).where(*published))).all()
+    in_use = await session.scalars(
+        select(Media.id).where(_written_by(Media.user_id, user_id), Media.deleted_at.is_(None))
+    )
+    # as the public image route looks for it, so that whatever readers can see now stays
+    referred_to = [image for image in in_use if any(reference(image) in body for body in bodies)]
+    await session.execute(
+        update(Media)
+        .where(_written_by(Media.user_id, user_id), Media.id.in_(referred_to))
+        .values(user_id=KEPT_OWNER, updated_at=Media.updated_at)
+    )
+    # last: the two above find the posts by the account id
+    await session.execute(
+        update(Post).where(*published).values(user_id=KEPT_OWNER, updated_at=Post.updated_at)
+    )
+
+
+async def remove_posts(session: AsyncSession, user_id: str) -> None:
+    """The rows stay, so that their addresses are never handed out again."""
+    # before the owner changes: this finds the posts by the account id
+    await session.execute(
+        delete(PostViewCount).where(
+            PostViewCount.post_id.in_(select(Post.id).where(_written_by(Post.user_id, user_id)))
+        )
+    )
+    await session.execute(
+        update(Post)
+        .where(_written_by(Post.user_id, user_id))
+        .values(
+            title=_REMOVED_TEXT,
+            summary=_REMOVED_TEXT,
+            body_markdown="",
+            tags=[],
+            tag_keys=[],
+            language="zh",
+            status=PostStatus.UNPUBLISHED,
+            published_at=func.coalesce(Post.published_at, Post.created_at),
+            user_id=REMOVED_OWNER,
+            updated_at=Post.updated_at,
+        )
+    )
+
+
+async def remove_working_copies(session: AsyncSession, user_id: str) -> None:
+    await session.execute(
+        update(PostWorkingCopy)
+        .where(_written_by(PostWorkingCopy.user_id, user_id))
+        .values(
+            slug="",
+            title="",
+            summary="",
+            body_markdown="",
+            tags=[],
+            language="zh",
+            version=1,
+            deleted_at=func.coalesce(PostWorkingCopy.deleted_at, func.now()),
+            user_id=REMOVED_OWNER,
+            updated_at=PostWorkingCopy.updated_at,
+        )
+    )
+
+
+async def remove_media(session: AsyncSession, user_id: str) -> None:
+    """Unreadable from the commit on; the stored objects are moved later."""
+    await session.execute(
+        update(Media)
+        .where(_written_by(Media.user_id, user_id))
+        .values(
+            deleted_at=func.coalesce(Media.deleted_at, func.now()),
+            user_id=REMOVED_OWNER,
+            updated_at=Media.updated_at,
+        )
+    )
+
+
+async def list_unmoved_media(session: AsyncSession) -> Sequence[Media]:
+    """Removed images whose objects have not been moved away."""
+    query = (
+        select(Media)
+        .where(_written_by(Media.user_id, REMOVED_OWNER), Media.object_removed_at.is_(None))
+        .order_by(Media.id)
+    )
+    return (await session.scalars(query)).all()
+
+
+async def record_object_removed(session: AsyncSession, media_id: uuid.UUID, at: datetime) -> None:
+    await session.execute(
+        update(Media)
+        .where(
+            _written_by(Media.user_id, REMOVED_OWNER),
+            Media.id == media_id,
+            Media.object_removed_at.is_(None),
+        )
+        .values(object_removed_at=at, updated_at=Media.updated_at)
+    )
+
+
+async def list_handles(session: AsyncSession, user_id: str) -> Sequence[str]:
+    query = select(AuthorProfile.handle).where(_written_by(AuthorProfile.user_id, user_id))
+    return (await session.scalars(query)).all()
+
+
+async def delete_profile(session: AsyncSession, user_id: str) -> None:
+    await session.execute(delete(AuthorProfile).where(_written_by(AuthorProfile.user_id, user_id)))
+
+
+async def delete_member(session: AsyncSession, user_id: str) -> None:
+    await session.execute(delete(AuthorAccount).where(_written_by(AuthorAccount.user_id, user_id)))
+
+
+async def retire_handle(session: AsyncSession, handle: str) -> None:
+    # to the month only: the exact time is also on what the account's leaving wrote
+    month = func.date_trunc("month", func.now())
+    await session.execute(
+        insert(RetiredHandle)
+        .values(handle=handle, created_at=month, updated_at=month)
+        .on_conflict_do_nothing()
+    )
+
+
+async def is_handle_retired(session: AsyncSession, handle: str) -> bool:
+    """Whether a writer who left had the address: whatever hands addresses out must refuse it."""
+    query = select(RetiredHandle.handle).where(RetiredHandle.handle == handle)
+    return await session.scalar(query) is not None
+
+
+# -- export: reads only; nothing above may use `owned_by` --
+
+
+async def export_posts(
+    session: AsyncSession, owner_id: str | None
+) -> Sequence[tuple[Post, str | None]]:
+    """The writer's posts, each with its current address."""
+    query = (
+        select(Post, PostSlug.slug)
+        .outerjoin(PostSlug, (PostSlug.post_id == Post.id) & PostSlug.is_current)
+        .where(owned_by(Post.user_id, owner_id))
+        .order_by(Post.id)
+    )
+    return [(post, slug) for post, slug in await session.execute(query)]
+
+
+async def export_working_copies(
+    session: AsyncSession, owner_id: str | None
+) -> Sequence[PostWorkingCopy]:
+    query = (
+        select(PostWorkingCopy)
+        .where(owned_by(PostWorkingCopy.user_id, owner_id), PostWorkingCopy.deleted_at.is_(None))
+        .order_by(PostWorkingCopy.id)
+    )
+    return (await session.scalars(query)).all()
+
+
+async def export_media(session: AsyncSession, owner_id: str | None) -> Sequence[Media]:
+    query = (
+        select(Media)
+        .where(owned_by(Media.user_id, owner_id), Media.deleted_at.is_(None))
+        .order_by(Media.id)
+    )
+    return (await session.scalars(query)).all()
+
+
+async def export_profile(session: AsyncSession, owner_id: str | None) -> dict[str, str | None]:
+    """What readers see of the writer; every value None when there is no profile."""
+    query = select(AuthorProfile.handle, AuthorProfile.name, AuthorProfile.bio).where(
+        owned_by(AuthorProfile.user_id, owner_id)
+    )
+    row = (await session.execute(query)).one_or_none()
+    if row is None:
+        return {"handle": None, "name": None, "bio": None}
+    return {"handle": row.handle, "name": row.name, "bio": row.bio}
