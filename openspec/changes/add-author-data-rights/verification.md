@@ -116,7 +116,7 @@
 
 | 基线条款 | 证据 | 结论 |
 |---|---|---|
-| arch §2 全量检查 | 见「最终整组检查」；`make check` 与整套 `make e2e` 留给 PR | 待 |
+| arch §2 全量检查 | 见「最终整组检查」；`make check` 与整套 `make e2e` 留给 PR | 部分：列出的几项通过，整条未跑 |
 | arch §3 分层 | `content/author_data/` 三层；名单行锁在 `core/writers`；`tests/unit/test_layering.py` | 符合 |
 | arch §3 个人数据与登记制 | 五张作者表与四张读者相关表都带 `user_id`，`tests/integration/author_content.py` 的 `OWNED`、`READER_OWNED` 守住，新增表会让它失败（只认列名 `user_id`）；计数器由 AR `按账号计次的计数器都已登记且注销即忘` 守住 | 符合 |
 | arch §3 迁移向前兼容 | `0016` 只加一张表、一个可空列；`test_migrations.py` `迁移后旧行保留` | 符合 |
@@ -138,7 +138,20 @@
 
 ### 最终整组检查
 
-（待填）
+提交 `6f1bc0f3`（已合 origin/main `ae4e479c`），本会话在本机运行，后端与 e2e 排机器锁：
+
+| 命令 | 结果 |
+|---|---|
+| `cd apps/api && uv run pytest -q` | 2195 passed |
+| `pnpm --dir apps/web exec vitest run` | 85 个文件，2990 passed |
+| `make lint` | 退出码 0 |
+| `make typecheck` | 退出码 0（mypy 206 个文件无问题，tsc 通过） |
+| `make api-contract` | 通过 |
+| `make e2e E2E_ARGS="e2e/author-data.spec.ts"` | 7 passed |
+
+没有跑：整条 `make check`（含构建与 deploy-check）、整套 e2e，留给 PR 上的 GitHub 检查。
+
+一次未复现的失败：同一套代码在前一个提交 `1ea69573` 上整组是 2194 passed、1 failed（`test_admin_unpublish_discard.py` 的 `test_草稿与下线文章永不对外__列表与上下篇里没有未公开文章`，本批没有改过这个测试）。单独复跑 3 次、连同排在它前面的 admin 测试文件复跑均通过，随后整组重跑通过。那次只保留了日志尾部，失败断言没有记下，原因未查明。
 
 ## TDD 与反证证据
 
