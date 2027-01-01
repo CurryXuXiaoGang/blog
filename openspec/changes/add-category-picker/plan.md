@@ -16,7 +16,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 禁止 `any`；`features` 之间不互相深引用，共用名单放 `lib/`（arch.md §3、§4）。
 - 状态不能只靠颜色；点击范围 44×44；320px 无横向滚动条（design 基线 §7、§8）。
 - 界面文字中英两套（design 基线 §9）；分类按钮文字不翻译（design.md D9）。
-- 不动输入法、转后台、确认框的现有处理（design.md Non-Goals）：`left`、`clicked`、`hidden`、`commit`、`composed` 一行不改。
+- 不动输入法、转后台、确认框的现有处理（design.md Non-Goals）：`left`、`clicked`、`hidden`、`commit`、`composed` 一行不改。发现非改不可时停下报告。
 
 ## 本计划补的决定（Agent 自定）
 | # | 决定 | 原因 |
@@ -28,6 +28,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | P5 | 只读时已选分类保留底色和边框，字用 `--muted` | 看得出选了哪些，也看得出不能点 |
 | P6 | 两处现有断言要改：占位灰字两条换成 D6 的文字；「随输入过滤」里 `queryByRole('group')` 改为按名称「用过的标签」查 | 分类组恒在、占位文字按 D6 改；其余现有断言不动 |
 | P7 | 分类名单的测试写在 `TagField.test.tsx`，不新建 `lib/categories.test.ts` | 避免与 `add-home-categories` 新增同名文件冲突 |
+| P8 | 加 Task 3（编辑页层面的测试与 D13），原 Task 3 改为 Task 4 | 协调者的任务书要求「特别注意」每条都有测试（2027-01-01） |
 
 ## Tasks
 
@@ -66,7 +67,11 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] 同一个词：输入 `ai` 后点「AI」→ 输入框清空，`['AI']`；输入 `ai` 后点已选的「AI」→ `[]`、输入框清空，再把焦点移到「别处」不再添加
   - [ ] 已满时同一个词留着：5 个标签，输入「商业」再点「商业」→ 输入值仍是「商业」
   - [ ] 组字中点同一个词：`compositionStart`、输入 `ai`、点「AI」→ `['AI']`、输入框清空；随后输入「示例，」照样添加
-  - [ ] 只读：`readOnly` 时 8 个按钮全 `disabled`
+  - [ ] 没加完的字留着，也不被加上，两种情况各一条：焦点留在输入框（只 `click`，如 iPhone）；焦点移到按钮上（`focus` 按钮再 `click`）。输入「树莓」点「硬件」→ `edits` 只有 `[['硬件']]`，输入值仍是「树莓」；选上与取消都测
+  - [ ] 拼音组字中点分类，同样两种情况：`compositionStart`、输入 `shumei`、点「硬件」→ 只加「硬件」，输入值仍是 `shumei`；随后 `compositionEnd` 为「树莓」→ 输入值是「树莓」，仍没被加上；再回车才加上
+  - [ ] 组字中点过分类后转入后台：仍不添加 `shumei`，字还在
+  - [ ] 只读：`readOnly` 时 8 个按钮全 `disabled`，已选的仍是 `aria-pressed="true"`
+  - [ ] 留出加粗的宽度（D14）：每个按钮的可访问名恰好是分类名（不重复读两遍）；`write.module.css` 有撑宽度的规则，含 `font-weight: 600` 与 `visibility: hidden`
   - [ ] 说明：页面有「最多 5 个」，输入框仍名为「标签」
   - [ ] 英文界面：组名「Categories」，按钮文字仍是「软件」且 `lang="zh-CN"`，说明「Up to 5」
   - [ ] 选中的样子不只靠颜色、悬停不盖掉：照「占位灰字」用例读 `write.module.css`，`.button.category[aria-pressed='true']` 规则含 `background-color: var(--accent-soft)`、`border-color: var(--accent)`、`color: var(--accent-text)`、`font-weight: 600`，且位置在 `.button…:hover` 规则之后
@@ -76,25 +81,52 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] `messages.ts` 中英各加：`tagCategories`「分类」/「Categories」、`tagAtMost`「最多 {n} 个」/「Up to {n}」；`tagPlaceholder` 改为「也可以自己输入别的标签」/「Or type another tag」
   - [ ] `function toggle(category: Category): void`：按 `tagKey` 判断 `current()` 里有没有。有 → `onEdit` 去掉所有同 key 的并 `setSaid(tagRemoved)`；没有 → `add([category])`，返回非空（被拒）就此结束。之后若 `tagKey(text) === tagKey(category)` 则 `setText('')`。不调用 `keepPlace`（按钮不消失）
   - [ ] 渲染按 P1、P2：按钮 `type="button"`、类 `button tag category`、`lang={CONTENT_LANG}`、`aria-pressed`（按 `tagKey` 对 `value`）、`disabled={readOnly}`、`onPointerDown={keepFocus}`。带 × 的列表只列 `categoryOf` 无值的，列空时不渲染 `ul`
+  - [ ] D14、D15：`.category` 用 `border-radius: var(--radius-pill)`；`data-name` 加 `::after`（`content: attr(data-name)`、加粗、`visibility: hidden`、高 0）撑住加粗后的宽度，注意 `.tag` 的 `gap` 不能给它留空隙
   - [ ] CSS 放在 `.button…:hover` 之后：上面那条规则；`.button.category[aria-pressed='true']:disabled { color: var(--muted); }`（P5）
 - Verify:
   - `pnpm --dir apps/web exec vitest run src/features/post-authoring` → 全部 passed（含 `Editor.test.tsx`、`messages.test.ts`）
   - `pnpm --dir apps/web exec tsc --noEmit`、`pnpm --dir apps/web exec eslint .`、`pnpm --dir apps/web exec prettier --check .` → 退出码 0
 - Commit: `feat(web): pick a post's category with one tap`
 
-### Task 3: 端到端
-- OpenSpec tasks: 1.3
+### Task 3: 编辑页里点分类
+- OpenSpec tasks: 1.4
+- Proves: post-authoring / 点选分类标签（点一下选上再点取消、旧文章写法不同）；编辑标签；design D13、D16
+- Files: Modify `TagField.tsx`；Test `Editor.test.tsx`（加 `describe('编辑页里的分类')`，照「编辑页里的标签」的 `openClean`、`typeTag`、`confirm`）
+- Interfaces: Consumes Task 2 的按钮；不改 `Editor.tsx` 与 `saveController.ts`
+- RED（名字以「点选分类标签 / 」开头；已由 Task 2 满足、写完就通过的，用临时改坏代码的办法看它失败一次，记下改了什么，再还原）:
+  - [ ] 已发布的文章带「ai」，打开后过 60 秒、触发 `pagehide` 与转后台再回来：`api.save`、`api.publish` 未调用，没有「读者现在看到的还是旧内容」，「更新」不可点，没有本机备份
+  - [ ] 接着点「AI」：出现该提示，「更新」可点，3 秒后保存 `tags: []`
+  - [ ] 点「软件」后不等自动保存，马上点「更新」（草稿是「发布」）并确认：先 `save` 带 `['软件']`，再 `publish`；两种焦点情况各一条
+  - [ ] 输入框里有「树莓派」，点「软件」，马上点「发布」：保存的是 `['软件','树莓派']`（没加完的字照现有规矩在点「发布」时加上）
+  - [ ] 第一次保存还没回来时再点「硬件」，马上点「发布」：`publish` 之前最后一次 `save` 是 `['软件','硬件']`
+  - [ ] 自动保存失败（`network`），再点「硬件」，点「保存草稿」重试：带 `['软件','硬件']`；另一条：失败后什么都不点，等它自己重试或恢复联网，仍带 `['软件']`
+  - [ ] 保存中、发布中：8 个按钮与「添加」一样可点；发布中点「硬件」，发布成功后「硬件」仍是已选，随后保存出去
+  - [ ] 有没处理的本机备份时：8 个按钮都不能点，与「添加」一致
+  - [ ] D13：用假的 `getBoundingClientRect` 让按钮在改动后下移 60px → `window.scrollBy` 以 `{ top: 60, behavior: 'instant' }` 调用一次；没移动时不调用
+  - 预期失败：D13 一条因没有滚动而失败；其余见上。
+- GREEN:
+  - [ ] D13：`toggle` 在 `onEdit` 之前记下按钮与它的 `top`，`useLayoutEffect` 里量差值、滚页面、清掉记录；差值小于 0.5 不动。不用 `scrollPage`（它会垫高页面，只在离开正文框时收回）
+- Verify: `pnpm --dir apps/web exec vitest run --maxWorkers=2 src/features/post-authoring/Editor.test.tsx`，再跑 `TagField.test.tsx` → 全部 passed
+- Commit: `feat(web): keep the category buttons still when the page above them grows`
+
+### Task 4: 端到端
+- OpenSpec tasks: 1.3、1.5
 - Proves: post-authoring / 点选分类标签（点一下选上再点取消；手机、键盘与只读；axe）
-- Files: Test `e2e/write-tags.spec.ts`（加 `describe('点选分类标签')`，复用 `open`、`tagInput`）
+- Files: Test `e2e/write-preview.spec.ts`、`e2e/write-quality.spec.ts`（只改 D10 的定位）、`e2e/write-tags.spec.ts`（加 `describe('点选分类标签')`，复用 `open`、`tagInput`）
 - Interfaces: Consumes 组「分类」与按钮的 `aria-pressed`；保存结果用 `page.request.get(`${POSTS}/{id}`)` 的 `tags`（`id` 取自地址栏），`expect.poll` 等自动保存
-- RED: 不适用。行为已在 Task 1、2 由 Vitest 走过 RED，这里只做验收；替代验证是下面的 e2e 通过。
+- RED: 不适用。行为已在 Task 1 至 3 由 Vitest 走过 RED，这里只做验收；替代验证是下面的 e2e 通过。
 - GREEN（用例名以「点选分类标签 / 」开头）:
   - [ ] 点一下选上，再点取消：点「软件」→ `tags` 变 `['软件']`；reload 后 `aria-pressed="true"`；再点 → `false`，`tags` 变 `[]`
-  - [ ] 320px：视口 320×640，8 个按钮的 `boundingBox` 宽高都 ≥ 44，`scrollWidth <= clientWidth`
+  - [ ] 320、390、1280 宽各一条：8 个按钮宽高都 ≥ 44，折成几行都不超出，`scrollWidth <= clientWidth`；逐个选上 5 个再逐个取消，每点一次 8 个按钮的 `boundingBox` 都与点之前相同（D14；差 0.5px 以内）
+  - [ ] 已发布的文章：390 与 1280 宽，第一次点「软件」后上方出现提示，「软件」在屏幕上的位置不变（D13），紧接着在同一坐标右边点到的是「硬件」
+  - [ ] 已发布的文章打开等 5 秒再离开：列表里不是「有未发布的修改」，`hasUnpublishedChanges` 仍是 false；点一次「软件」后变 true
+  - [ ] 没加完的字：真实输入法（照本文件的 `write(page, kind)`）`typed`、`composing` 两种，焦点留住与不留住两种，点「硬件」后接口里的 `tags` 只有「硬件」。`typed` 两种与「焦点留住」的 `composing`，输入框的字不变；「焦点不留住」的 `composing` 由浏览器结束组字，字也要还在
+  - [ ] 点「软件」后马上「发布」并确认：公开接口的 `tags` 是 `['软件']`
+  - [ ] 改三处现有定位（D10）：`write-preview.spec.ts`、`write-quality.spec.ts` 里的 `main button[aria-pressed]` 加 `.filter({ hasText: /^(编辑|预览)$/ })`
   - [ ] 键盘：聚焦「项目管理」按 Tab → 「职场」有焦点；按空格 → `aria-pressed="true"` 且焦点不动
   - [ ] 只读：照 `write-quality.spec.ts` 的 `eachTrouble` 往 `localStorage` 写 `cx-write:backup:{id}:another-page`，reload 出现「恢复」后 8 个按钮都 `toBeDisabled()`
   - [ ] axe：选上一个后，浅色与深色下没有 serious / critical（写法照 `write-quality.spec.ts` 的 `expectAccessible`）
-- Verify: `make e2e E2E_ARGS="e2e/write-tags.spec.ts e2e/write-quality.spec.ts"` → 全部 passed（后者量 320px 下编辑页所有点击范围）
+- Verify: `make e2e E2E_ARGS="e2e/write-tags.spec.ts e2e/write-quality.spec.ts e2e/write-preview.spec.ts"` → 全部 passed（后者量 320px 下编辑页所有点击范围）
 - Commit: `test(web): walk the category buttons end to end`
 
 ## Review Focus
@@ -109,6 +141,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 |---|---|
 | 1.1 | Task 1 |
 | 1.2 | Task 1、Task 2 |
-| 1.3 | Task 3 |
+| 1.3 | Task 4 |
+| 1.4 | Task 3 |
+| 1.5 | Task 4 |
 
 Workflow follow-up「请主人给旧文章补上分类标签」不是代码任务，归档时转告主人。
