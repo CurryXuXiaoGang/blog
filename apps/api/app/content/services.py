@@ -60,10 +60,15 @@ def public_url(public_site_url: str, slug: str) -> str:
     return f"{public_site_url}/posts/{slug}/"
 
 
+def former_byline() -> Byline:
+    """The byline of a post whose writer left and kept it."""
+    return Byline(name=FORMER_AUTHOR, handle=None, departed=True)
+
+
 def _byline(post: Post, profile: AuthorProfile | None, *, with_authors: bool) -> Byline | None:
     # even with profiles off, or the post would pass for the site owner's
     if post.user_id == KEPT_OWNER:
-        return Byline(name=FORMER_AUTHOR, handle=None, departed=True)
+        return former_byline()
     if not with_authors or profile is None:
         return None
     return Byline(name=profile.name, handle=profile.handle, departed=False)

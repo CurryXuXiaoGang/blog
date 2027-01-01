@@ -24,8 +24,8 @@ async def test_搜索与推荐只含已发布内容__读数据库失败后下次
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     old, new = uuid.uuid4(), uuid.uuid4()
-    versions: list[tuple[uuid.UUID, datetime, datetime, str, list[str], str, None, None]] = [
-        (old, _T, _T, "old", [], "zh", None, None)
+    versions: list[tuple[uuid.UUID, datetime, datetime, str, list[str], str, None, None, None]] = [
+        (old, _T, _T, "old", [], "zh", None, None, None)
     ]
     bodies = {old: "地球", new: "火星"}
     broken = False
@@ -50,7 +50,7 @@ async def test_搜索与推荐只含已发布内容__读数据库失败后下次
     index = SearchIndex()
     assert [post.body for post in await index.snapshot(session)] == ["地球"]
 
-    versions.insert(0, (new, _T, _T, "new", [], "zh", None, None))
+    versions.insert(0, (new, _T, _T, "new", [], "zh", None, None, None))
     broken = True
     for _ in range(2):  # the second one also shows that the lock was let go
         with pytest.raises(RuntimeError, match="boom"):
@@ -70,7 +70,7 @@ async def test_搜索与推荐只含已发布内容__数据库没有回音时不
     session = AsyncMock(spec=AsyncSession)
     answers = {
         "list_published_versions": AsyncMock(
-            return_value=[(post_id, _T, _T, "a", [], "zh", None, None)]
+            return_value=[(post_id, _T, _T, "a", [], "zh", None, None, None)]
         ),
         "list_contents": AsyncMock(return_value=[(post_id, "标题", "摘要", "地球")]),
     }
@@ -116,8 +116,8 @@ async def test_按读者看到的文字匹配__一篇解析出错时只搜标题
         "list_published_versions",
         AsyncMock(
             return_value=[
-                (bad, _T, _T, "bad", [], "zh", None, None),
-                (good, _T, _T, "good", [], "zh", None, None),
+                (bad, _T, _T, "bad", [], "zh", None, None, None),
+                (good, _T, _T, "good", [], "zh", None, None, None),
             ]
         ),
     )
@@ -161,8 +161,8 @@ async def test_按读者看到的文字匹配__太费时的正文只搜标题和
         "list_published_versions",
         AsyncMock(
             return_value=[
-                (slow, _T, _T, "slow", [], "zh", None, None),
-                (other, _T, _T, "other", [], "zh", None, None),
+                (slow, _T, _T, "slow", [], "zh", None, None, None),
+                (other, _T, _T, "other", [], "zh", None, None, None),
             ]
         ),
     )
@@ -207,7 +207,9 @@ async def test_按读者看到的文字匹配__写坏的Markdown也不出错(
         repositories,
         "list_published_versions",
         AsyncMock(
-            return_value=[(post_id, _T, _T, str(post_id), [], "zh", None, None) for post_id in ids]
+            return_value=[
+                (post_id, _T, _T, str(post_id), [], "zh", None, None, None) for post_id in ids
+            ]
         ),
     )
     monkeypatch.setattr(

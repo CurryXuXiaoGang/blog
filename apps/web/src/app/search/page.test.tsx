@@ -304,6 +304,18 @@ describe('搜索界面的语言与可访问性', () => {
 })
 
 describe('搜索结果与相关文章署名', () => {
+  it.each([
+    ['zh', '已注销的作者'],
+    ['en', 'Former author'],
+  ] as const)('匿名文章的署名 / 搜索结果（%s）：写署名，不链接作者主页', async (lang, shown) => {
+    givenFound([{ ...hit('a'), author: { name: '已注销的作者', handle: null, departed: true } }])
+    await open('x', lang)
+
+    const item = screen.getByRole('listitem')
+    expect(within(item).getAllByRole('link')).toHaveLength(1)
+    expect(item).toHaveTextContent(`${shown} · 2026-12-11`)
+  })
+
   it('搜索结果与相关文章署名 / 结果带笔名：链到作者主页，不在标着语言的元素里，排在日期前', async () => {
     givenFound([{ ...hit('a'), author: { name: '林一', handle: 'linyi', departed: false } }])
     await open('示例')

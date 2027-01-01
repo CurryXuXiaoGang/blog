@@ -1124,3 +1124,65 @@ async def test_删除全部内容__清扫失败不影响退出结果(
     await _leave(writer)
 
     assert _errors(caplog) == ["removed images: pass failed error=RuntimeError"]
+
+
+def _atom_authors(document: bytes) -> dict[str, str]:
+    atom = "{http://www.w3.org/2005/Atom}"
+    return {
+        entry.findtext(f"{atom}title", ""): entry.findtext(f"{atom}author/{atom}name", "")
+        for entry in ElementTree.fromstring(document).iter(f"{atom}entry")
+    }
+
+
+async def test_匿名文章的署名__搜索与相关文章的缓存在退出后即时换署名(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_writer(db_session)
+    await _publish(writer, await _create(writer, "hello", "数据库索引让查询少读几页"))
+    title = "林一的标题 hello"
+    await make_post(db_session, "near", published_at=AT, body="数据库索引的列顺序影响查询")
+    await make_post(db_session, "far", published_at=AT, title="红烧肉", body="五花肉小火慢炖")
+
+    async with same_app_client(app, sub=None) as reader:
+
+        async def seen() -> tuple[Any, Any, Any, str]:
+            found = await reader.get("/api/v1/search", params={"q": "林一的标题"})
+            related = await reader.get("/api/v1/posts/near/related")
+            by_name = await reader.get("/api/v1/search", params={"q": PEN_NAME})
+            updated = (await reader.get("/api/v1/posts/hello")).json()["updatedAt"]
+            [hit] = found.json()["items"]
+            [item] = related.json()["items"]
+            assert (item["slug"], item["title"]) == ("hello", title)
+            assert by_name.json()["total"] == 0
+            return hit["author"], item["author"], found.headers["etag"], updated
+
+        # builds the index, which stays in the process
+        before = await seen()
+        await _keep(writer)
+        after = await seen()
+
+    assert before[0]["name"] == before[1]["name"] == PEN_NAME
+    assert (after[0], after[1]) == (_FORMER, _FORMER)
+    assert after[2] != before[2]
+    # nothing a check of times could have noticed
+    assert after[3] == before[3]
+
+
+@pytest.mark.parametrize("keep", [True, False])
+async def test_匿名文章的署名__站点地图里没有离开者的主页(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, keep: bool
+) -> None:
+    await seed_writer(db_session)
+    await _publish(writer, await _create(writer, "hello", _BODY))
+    page, post = f"<loc>{SITE}/authors/linyi/</loc>", f"<loc>{SITE}/posts/hello/</loc>"
+
+    async with same_app_client(app, sub=None) as reader:
+        before = (await reader.get("/api/v1/sitemap.xml")).text
+        await (_keep if keep else _leave)(writer)
+        after = (await reader.get("/api/v1/sitemap.xml")).text
+        feed = _atom_authors((await reader.get("/api/v1/feed.xml")).content)
+
+    assert page in before and post in before
+    assert page not in after
+    assert (post in after) is keep
+    assert list(feed.values()) == (["已注销的作者"] if keep else [])

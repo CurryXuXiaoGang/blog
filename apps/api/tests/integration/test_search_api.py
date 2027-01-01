@@ -496,3 +496,16 @@ async def test_搜索结果与相关文章署名__站长的文章(
 
     assert [item["author"] for item in found] == [owner] * 3
     assert [item["author"] for item in related] == [owner] * 2
+
+
+@pytest.mark.parametrize("profiles", [True, False])
+async def test_匿名文章的署名__搜索结果写已注销的作者(
+    postgres_url: str, db_session: AsyncSession, profiles: bool
+) -> None:
+    await make_post(db_session, "a", published_at=_T, title="FastAPI 入门", user_id="departed")
+    app = build_app(postgres_url, author_profiles_enabled=profiles)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as reader:
+        [item] = (await _search(reader, "FastAPI")).json()["items"]
+
+    assert item["author"] == {"name": "已注销的作者", "handle": None, "departed": True}

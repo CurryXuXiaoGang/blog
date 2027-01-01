@@ -163,12 +163,22 @@ async def find_neighbour(
 async def list_published_versions(
     session: AsyncSession,
 ) -> Sequence[
-    Row[uuid.UUID, datetime, datetime | None, str, list[str], str, str | None, str | None]
+    Row[
+        uuid.UUID,
+        datetime,
+        datetime | None,
+        str,
+        list[str],
+        str,
+        str | None,
+        str | None,
+        str | None,
+    ]
 ]:
     """What search needs to tell which published posts are new to it, newest first, with the
     tags they are matched by and their language: an update of either alone leaves `updated_at`
-    as it was. Each with its writer's pen name and handle, both None without a profile: a profile
-    changes without any of its posts doing so."""
+    as it was. Each with its owner, and its writer's pen name and handle, both None without a
+    profile: a profile changes, and a writer leaves, without any of the posts doing so."""
     statement = (
         _published()
         .with_only_columns(
@@ -178,6 +188,7 @@ async def list_published_versions(
             PostSlug.slug,
             Post.tag_keys,
             Post.language,
+            Post.user_id,
             AuthorProfile.name,
             AuthorProfile.handle,
         )

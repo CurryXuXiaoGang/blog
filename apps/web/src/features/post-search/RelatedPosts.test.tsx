@@ -86,4 +86,20 @@ describe('相关文章', () => {
       expect(item.querySelector('p')!.getAttributeNames()).toEqual(['class'])
     },
   )
+
+  it.each([
+    ['zh', '已注销的作者'],
+    ['en', 'Former author'],
+  ] as const)('匿名文章的署名 / 相关文章（%s）：写署名，不链接作者主页', (lang, shown) => {
+    const author = { name: '已注销的作者', handle: null, departed: true }
+    render(
+      <LanguageProvider initialLang={lang}>
+        <RelatedPosts posts={[{ ...posts[0]!, author }]} />
+      </LanguageProvider>,
+    )
+
+    const item = screen.getByRole('listitem')
+    expect(within(item).getAllByRole('link')).toHaveLength(1)
+    expect(item.querySelector('p')).toHaveTextContent(`${shown} · 2026-12-11`)
+  })
 })

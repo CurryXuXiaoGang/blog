@@ -109,6 +109,19 @@ describe('文章结构化数据：作者', () => {
     ])
   })
 
+  // unsigned is what the API says of a departed post with the feature on, and not with it off
+  it.each([
+    ['zh', true, '已注销的作者'],
+    ['zh', false, '已注销的作者'],
+    ['en', true, 'Former author'],
+    ['en', false, 'Former author'],
+  ] as const)('匿名文章的署名 / 各处署名：%s、unsigned=%s 时仍写署名', (lang, unsigned, name) => {
+    const author = { name: '已注销的作者', handle: null, departed: true }
+    const json = articleJsonLd({ ...post, author, unsigned }, canonical, image, lang)
+
+    expect(JSON.parse(json).author).toEqual({ '@type': 'Person', name })
+  })
+
   it('开关关闭：author 恰是名为 curry 的 Person', () => {
     expect(authorOf({ author: null })['author']).toEqual({ '@type': 'Person', name: 'curry' })
   })

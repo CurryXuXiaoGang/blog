@@ -16,6 +16,11 @@
 
 ### Modified Capabilities
 - `author-profile`: 关闭作者资料时，匿名文章仍署名
+- `feeds`: 匿名文章的订阅源作者名
+- `site-search`: 匿名文章在搜索结果与相关文章里的署名
+- `seo-metadata`: 匿名文章的结构化数据作者
+- `post-reading`: 匿名文章的文章页署名与详情接口
+- `post-listing`: 匿名文章在首页列表与列表接口里的署名
 
 ## Impact
 - 用户可见行为：写作页多「导出或退出写作」（站长是「导出」）。
