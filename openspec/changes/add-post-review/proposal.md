@@ -17,6 +17,7 @@
 ### Modified Capabilities
 - `post-authoring`: 发布只给站长；列表、按钮与额度
 - `author-profile`: 编辑页给其他作者的署名与隐私说明
+- `owner-stats`: 总后台的账号详情给出等待审核的提交时间
 
 ## Impact
 - 用户可见行为：站长不变；线上还没有别的作者。

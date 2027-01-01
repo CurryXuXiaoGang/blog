@@ -193,6 +193,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `test_review_while_busy`、所有 `test_review_*`、`test_leave_while_busy`；Vitest
 - Commit: `feat(api): bound how long the site owner waits to decide`
 
+### Task 18: 与 add-owner-blog-stats 接在一起
+- OpenSpec tasks: 2.9
+- Proves: post-review / 没通过的内容不公开；owner-stats / 一个账号的详情；design D23
+- Files: Modify `app/content/review/repositories.py`、`app/content/owner_stats/service.py`、`tests/integration/{test_review_privacy,test_owner_stats}.py`
+- Interfaces: 接口的形状不变，`pending` 不再总是空；`review.repositories.submission_times(session, user_id) -> Sequence[datetime]`
+- RED: 等待审核的出现，新的在前；被退回、撤回、通过、不在名单里的都不出现；响应里没有标题、地址、退回原因。总后台的三个接口里找不到没通过的内容，逐个去掉「已发布」条件都有测试失败。
+- GREEN: 用 `_waits_as_submitted`，不另写条件。
+- Verify: `test_owner_stats`、`test_review_privacy`
+- Commit: `feat(api): tell the site owner's console when submissions were handed in`
+
 ### Task 10: 收尾
 - OpenSpec tasks: 3.4
 - Proves: 全部
@@ -226,6 +236,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 2.5、2.6 | 7 |
 | 2.7 | 14 |
 | 2.8 | 17 |
+| 2.9 | 18 |
 | 3.1 | 8 |
 | 3.2、3.3 | 9 |
 | 3.5 | 13 |
