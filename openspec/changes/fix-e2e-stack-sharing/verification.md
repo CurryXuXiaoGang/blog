@@ -1,0 +1,69 @@
+# Verification: fix-e2e-stack-sharing
+
+## Implementation Evidence
+
+时间：2027-01-02。代码提交：`0464e881`（`fix(e2e): queue runs on one machine and leave other stacks alone`）。以下命令在该提交上重跑过一遍（macOS，bash 3.2）。`docker`、`pnpm` 全是假的，锁是真的，锁文件换到临时目录。
+
+### 命令与结果
+
+| 命令 | 结果 |
+|---|---|
+| RED：`bash scripts/tests/e2e-lock.sh <改动前的 e2e.sh>`（取自 `29bb278f`） | 退出 1，`5 case(s) failed`：1、2、3、5、6 失败，4、7、8 通过 |
+| GREEN：`bash scripts/tests/e2e-lock.sh` | 实现子代理连跑两次、主会话再跑一次，三次都是 `0 case(s) failed`，退出 0 |
+| `bash -n scripts/e2e.sh scripts/tests/e2e-lock.sh` | 退出 0 |
+| `shellcheck scripts/e2e.sh scripts/tests/e2e-lock.sh` | 退出 1：只有一条 SC1091（info，没有跟进读 `aws-local-env.sh`），那一行本次没改 |
+| `openspec validate fix-e2e-stack-sharing --strict` | 通过 |
+
+RED 的失败摘要：
+- 1：后一份的 `up` 没有排在前一份的 `down` 之后；前一份跑着时容器丢了。
+- 2：没有等遗留步骤结束；`up` 前没有清掉遗留容器。
+- 3：别人的容器在时照样 `up`、`down`；退出码 0（应为 1 / 143）；没有逐轮提示。
+- 5：不排队；INT、TERM 时退出码 0（应为 130 / 143）。
+- 6：不会超时退出（退出码 0）；没有逐轮提示。
+
+任务书预期 7、8 通过、未提 4。4 在旧脚本上也通过：该场景里只有自己起的容器。
+
+整套检查（`make check`、`make e2e`）本地没跑：这台机器上别的工作区正在用 docker。等 PR 在 GitHub 上跑；Linux 的 `flock` 一路也由 PR 的 e2e 作业验证，本地没跑过。类型检查、lint、构建命令针对 `apps/`，本次没有改动，未运行。
+
+### Scenario → 测试覆盖
+
+`skip_specs: true`，没有 Scenario。行为与 `scripts/tests/e2e-lock.sh` 用例的对应：
+
+| 行为 | 用例 |
+|---|---|
+| 排队，跑着的那份容器一直在 | 1 |
+| 强杀后等遗留步骤结束，清掉遗留再跑 | 2 |
+| 不动不拿锁者的容器，满 60 轮以 1 退出 | 3 |
+| `up` 失败保留退出码，只删自己起的 | 4 |
+| 排队时 INT / TERM | 5 |
+| 排队超时 | 6 |
+| 跑测试时的信号与退出码，`down` 一次 | 7 |
+| 没有 `lockf` 和 `flock` | 8 |
+
+### 基线自检
+
+| 基线条款 | 依据 | 结论 |
+|---|---|---|
+| arch.md §2 端到端一行 | `git diff 29bb278f 0464e881 -- docs/baseline/arch.md`：只在该行末尾补一句 | 符合（按 design.md 修改基线） |
+| arch.md §2 绿灯 | 见上，等 PR 的 CI | 未验证 |
+| arch.md §4 注释只写为什么 | 评审指出少数注释在说明「是什么」（函数头用法说明一类） | 基本符合，见下 |
+| arch.md §5 行为有测试 | 上表 | 符合 |
+| plan 的改动范围 | `git diff --stat`：`scripts/`、`docs/baseline/arch.md`、本 change 目录 | 符合 |
+
+### 任务评审（一轮，按协调者要求不另做收尾评审）
+
+规格符合：通过。代码质量：通过。没有 Critical、Important。7 条 Minor 本次不改：
+
+1. 证明脚本没有核对 `sed` 确实换掉了锁路径；以后改了 `LOCK_FILE` 的写法，它会用到真的锁。
+2. 没有证明「`down` 做完才放锁」（假 `down` 瞬间返回）。评审读代码确认顺序正确。
+3. 没有测「`down` 失败保留记录、成功清空」。
+4. `docker ps` 失败按没有容器处理（plan 如此）：等别人时遇到一次查询失败会结束等待。
+5. 没有锁工具时，同一工作目录的第二份仍会删第一份的容器。
+6. 少数注释说明的是「是什么」。
+7. 证明脚本退出时对记过的全部 PID 发 TERM，含已结束的。
+
+## OpenSpec Verify
+
+## Baseline Compliance
+
+## Human Acceptance
