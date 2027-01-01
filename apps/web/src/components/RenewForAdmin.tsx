@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect } from 'react'
-import { createAdminApi } from '@/lib/admin-api'
 
 const ADMIN = /^\/write\/admin(\/|$)/
 /** When this tab last opened a page again, so that it cannot go on doing so. */
@@ -18,8 +17,9 @@ type Props = { authUrl: string; reload?: () => void }
 export default function RenewForAdmin({ authUrl, reload }: Props) {
   useEffect(() => {
     if (!ADMIN.test(window.location.pathname)) return
-    void createAdminApi(authUrl)
-      .site()
+    // Asked for only here: every page carries this component, and readers' pages are kept small.
+    void import('@/lib/admin-api')
+      .then(({ createAdminApi }) => createAdminApi(authUrl).site())
       .then((result) => {
         if (!result.ok && result.failure.kind !== 'mfa_required') return
         const before = Number(sessionStorage.getItem(MARK))
@@ -28,6 +28,8 @@ export default function RenewForAdmin({ authUrl, reload }: Props) {
         if (reload) reload()
         else window.location.reload()
       })
+      // The script did not arrive: the page stays as it is.
+      .catch(() => {})
   }, [authUrl, reload])
   return null
 }

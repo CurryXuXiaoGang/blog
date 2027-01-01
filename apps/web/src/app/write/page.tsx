@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
-import { AdminEntry } from '@/features/blog-admin'
+// Not from the feature's index, which would put the admin pages into this page's script.
+import OwnerEntry from '@/features/blog-admin/entry'
 import { PostTable } from '@/features/post-authoring'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
@@ -21,7 +22,7 @@ export default function WritePage() {
   return (
     <>
       <DocumentTitle k="writeTitle" />
-      <PostTable authUrl={authUrl} ownerEntry={<AdminEntry authUrl={authUrl} />} />
+      <PostTable authUrl={authUrl} ownerEntry={<OwnerEntry authUrl={authUrl} />} />
     </>
   )
 }

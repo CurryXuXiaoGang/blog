@@ -86,3 +86,41 @@ describe('站长的登录刚过期', () => {
     },
   )
 })
+
+describe('管理接口那份脚本按需取', () => {
+  it('别的不存在的地址连脚本也不下载，后台地址才下载', async () => {
+    vi.resetModules()
+    /** Told when the browser would fetch the admin script. */
+    const fetched = vi.fn()
+    vi.doMock('@/lib/admin-api', async (importOriginal) => {
+      fetched()
+      return importOriginal()
+    })
+    const { default: Fresh } = await import('./RenewForAdmin')
+    answers([[404, 'not_found']])
+
+    at('/no-such-page')
+    render(<Fresh authUrl={AUTH} reload={reload} />).unmount()
+    await settle()
+    expect(fetched).not.toHaveBeenCalled()
+
+    at('/write/admin')
+    render(<Fresh authUrl={AUTH} reload={reload} />)
+    await waitFor(() => expect(requests).toEqual(['/api/v1/admin/site']))
+    expect(fetched).toHaveBeenCalled()
+    vi.doUnmock('@/lib/admin-api')
+  })
+
+  it('脚本没取到：什么也不做', async () => {
+    vi.resetModules()
+    vi.doMock('@/lib/admin-api', () => {
+      throw new Error('chunk did not arrive')
+    })
+    const { default: Fresh } = await import('./RenewForAdmin')
+    at('/write/admin')
+    render(<Fresh authUrl={AUTH} reload={reload} />)
+    await settle()
+    expect(reload).not.toHaveBeenCalled()
+    vi.doUnmock('@/lib/admin-api')
+  })
+})

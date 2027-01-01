@@ -1,13 +1,13 @@
 /** Every string of the admin pages, per language. {name} stands for a value. */
 import type { Lang } from '@/lib/i18n/lang'
+import { enEntry, zhEntry } from './entryMessages'
 
 export const zh = {
-  admin: '博客后台',
+  ...zhEntry,
   backToWriting: '回到写作',
   sections: '后台栏目',
   pending: '待审核',
   allPosts: '全部文章',
-  waitingCount: '{n} 个待审核',
   loading: '正在读取',
   failed: '读不出来',
   retry: '重试',
@@ -97,12 +97,11 @@ export const zh = {
 export type AdminKey = keyof typeof zh
 
 export const en: Record<AdminKey, string> = {
-  admin: 'Blog admin',
+  ...enEntry,
   backToWriting: 'Back to writing',
   sections: 'Admin sections',
   pending: 'Waiting for review',
   allPosts: 'All posts',
-  waitingCount: '{n} waiting',
   loading: 'Loading',
   failed: 'Couldn’t load this',
   retry: 'Try again',
