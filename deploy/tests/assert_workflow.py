@@ -280,6 +280,17 @@ def test_make_check_job_is_unique_and_unskippable():
         'ci.yml 的 pull_request 不应有过滤，实际：{}'.format(triggers['pull_request'])
 
 
+@register('ci.yml 与 deploy.yml / 顶层 env 设 UV_MANAGED_PYTHON=1')
+def test_workflows_use_uv_managed_python():
+    # 不让 PR 检查用 runner 自带的系统 Python（可能比发布与站点用的旧）
+    for name in ('ci.yml', 'deploy.yml'):
+        with open(os.path.join(WORKFLOW_DIR, name), 'r', encoding='utf-8') as fh:
+            env = yaml.safe_load(fh).get('env', {})
+        assert env.get('UV_MANAGED_PYTHON') == '1', \
+            '{} 顶层 env.UV_MANAGED_PYTHON 应为 "1"，实际：{!r}'.format(
+                name, env.get('UV_MANAGED_PYTHON'))
+
+
 # ---------------------------------------------------------------------------
 # 镜像构建
 # ---------------------------------------------------------------------------
