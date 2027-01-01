@@ -69,8 +69,7 @@ function numbered(n: number): SeedPost[] {
 
 const listCard = (page: Page) => page.locator('main section')
 const categories = (page: Page) => page.getByRole('navigation', { name: '分类' })
-// The row of the card's heading.
-const titleRow = (page: Page) => listCard(page).getByRole('heading', { level: 2 }).locator('..')
+const sortNav = (page: Page) => listCard(page).getByRole('navigation', { name: '排序' })
 const items = (page: Page) => listCard(page).getByRole('listitem')
 // Each item also has a byline link: the suite runs with author profiles on.
 const titleLink = (item: Locator) => item.getByRole('heading').getByRole('link')
@@ -397,7 +396,7 @@ for (const scheme of SCHEMES) {
     const colour = PALETTE[scheme]
     await expect(page.getByText('第一篇的摘要')).toHaveCSS('color', colour.fg2)
 
-    const title = titleRow(page)
+    const title = sortNav(page)
     await expect(title).toHaveCSS('border-bottom-width', '1px')
     await expect(title).toHaveCSS('border-bottom-style', 'solid')
     await expect(title).toHaveCSS('border-bottom-color', colour.border)
@@ -478,7 +477,8 @@ test('空状态与读取失败 / 没有文章', async ({ page }) => {
   expect(response?.status()).toBe(200)
   await expect(listCard(page).getByText('还没有文章')).toBeVisible()
   await expect(items(page)).toHaveCount(0)
-  await expect(listCard(page).getByRole('link')).toHaveCount(0)
+  // The two sort tabs and nothing else.
+  await expect(listCard(page).getByRole('link')).toHaveText(['最新', '最热'])
 })
 
 test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
@@ -547,10 +547,10 @@ for (const scheme of SCHEMES) {
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
     // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 22 the category navigation,
-    // 23 the post title. 「登录」 takes the focus only once the answer is in.
+    // 23 最新, 24 最热, 25 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 23; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 25; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)
@@ -568,6 +568,91 @@ test('链接可辨识 / 分页链接不在例外内', async ({ page }) => {
   const next = page.getByRole('link', { name: '下一页' })
   await expect(next).toHaveCSS('text-decoration-line', 'underline')
   await expect(next).toHaveCSS('color', PALETTE.light.accentText)
+})
+
+// ─── 最新与最热页签 ────────────────────────────────────────────────────────────
+
+/** Eleven posts, the older the more liked: the most liked order is the latest one reversed. */
+function seedLiked(): void {
+  seedPosts(numbered(11))
+  for (let n = 1; n <= 11; n++) seedLikes(`post-${n}`, 12 - n)
+}
+
+const sortTabs = (page: Page) => sortNav(page).getByRole('link')
+
+test('最新与最热页签 / 最热与翻页', async ({ page }) => {
+  seedLiked()
+  await page.goto('/')
+  await expect(sortTabs(page)).toHaveText(['最新', '最热'])
+  await expect(titleLinks(page).first()).toHaveText('文章 11')
+
+  await sortTabs(page).nth(1).click()
+  await expect(page).toHaveURL('/?sort=hot')
+  await expect(page).toHaveTitle('最热 · curryxu')
+  await expect(sortTabs(page).nth(1)).toHaveAttribute('aria-current', 'page')
+  await expect(sortTabs(page).nth(0)).not.toHaveAttribute('aria-current')
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('最热文章')
+  await expect(titleLinks(page)).toHaveText(numbered(10).map((post) => post.title))
+
+  await page.getByRole('link', { name: '下一页' }).click()
+  await expect(page).toHaveURL('/?sort=hot&page=2')
+  await expect(titleLinks(page)).toHaveText(['文章 11'])
+
+  await page.goBack()
+  await page.goBack()
+  await expect(page).toHaveURL('/')
+  await expect(sortTabs(page).nth(0)).toHaveAttribute('aria-current', 'page')
+  await expect(titleLinks(page).first()).toHaveText('文章 11')
+})
+
+for (const scheme of SCHEMES) {
+  test(`最新与最热页签 / 手机、样子与无障碍 — ${scheme}`, async ({ page }) => {
+    seedLiked()
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto('/?sort=hot')
+    await moveMouseAway(page)
+    const [latest, hot] = [sortTabs(page).nth(0), sortTabs(page).nth(1)]
+
+    for (const tab of [latest, hot]) {
+      const { width, height } = await box(tab)
+      expect(width).toBeGreaterThanOrEqual(44)
+      expect(height).toBeGreaterThanOrEqual(44)
+      await expect(tab).toHaveCSS('text-decoration-line', 'none')
+    }
+    await expectNoOverlap(latest, hot)
+    const colour = PALETTE[scheme]
+    await expect(hot).toHaveCSS('color', colour.fg)
+    await expect(hot).toHaveCSS('font-weight', '600')
+    await expect(hot).toHaveCSS('border-bottom-width', '2px')
+    await expect(hot).toHaveCSS('border-bottom-color', colour.accent)
+    await expect(latest).toHaveCSS('color', colour.muted)
+    await latest.hover()
+    await expect(latest).toHaveCSS('text-decoration-line', 'underline')
+    await moveMouseAway(page)
+    await hot.focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(latest).toBeFocused()
+    await expect(latest).toHaveCSS('text-decoration-line', 'underline')
+
+    expect(await seriousViolations(page)).toEqual([])
+    await page.setViewportSize({ width: 320, height: 640 })
+    expect(await hasNoHorizontalScroll(page)).toBe(true)
+  })
+}
+
+test.describe('最新与最热页签 / 英文界面与标签标题', () => {
+  test.use({ locale: 'en-US' })
+
+  test('页签与标签标题是英文', async ({ page }) => {
+    seedLiked()
+    await page.goto('/?sort=hot')
+
+    const tabs = page.getByRole('navigation', { name: 'Sort' }).getByRole('link')
+    await expect(tabs).toHaveText(['Latest', 'Most liked'])
+    await expect(page).toHaveTitle('Most liked · curryxu')
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText('Most liked posts')
+  })
 })
 
 // ─── 列表每项的内容 ────────────────────────────────────────────────────────────
@@ -1008,7 +1093,7 @@ for (const width of [375, 1280]) {
     await expect(message).toHaveCSS('color', PALETTE.light.fg2)
     expect(await offCentre(page, message)).toBeLessThanOrEqual(1)
     const [heading, text, card] = await Promise.all([
-      box(titleRow(page)),
+      box(sortNav(page)),
       box(message),
       box(listCard(page)),
     ])
