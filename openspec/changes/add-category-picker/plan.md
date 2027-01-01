@@ -21,7 +21,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ## 本计划补的决定（Agent 自定）
 | # | 决定 | 原因 |
 |---|---|---|
-| P1 | 顺序：「标签」与说明「最多 5 个」一行 → 分类组 → 带 × 的其他标签 → 输入框 | 主人看过的样图里分类在输入框上面 |
+| P1 | 顺序：「标签」与「（最多 5 个）」一行，都用 `.label` 的样式、中间不留空（英文「Tags (up to 5)」有一个空格） → 分类组 → 带 × 的其他标签 → 输入框 | 主人看过的样图里分类在输入框上面 |
 | P2 | 分类组不显示标题，用 `aria-label`「分类」/「Categories」 | 样图没有这行字 |
 | P3 | 说明不进输入框的 `aria-describedby` | 现有用例要求描述只有服务器的错误 |
 | P4 | 点分类（选上或取消）成功后，输入框里的字与它相同才清掉；被拒（已满）时保留 | D5；取消后不清会在离开标签区时又加回去 |
@@ -72,16 +72,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] 组字中点过分类后转入后台：仍不添加 `shumei`，字还在
   - [ ] 只读：`readOnly` 时 8 个按钮全 `disabled`，已选的仍是 `aria-pressed="true"`
   - [ ] 留出加粗的宽度（D14）：每个按钮的可访问名恰好是分类名（不重复读两遍）；`write.module.css` 有撑宽度的规则，含 `font-weight: 600` 与 `visibility: hidden`
-  - [ ] 说明：页面有「最多 5 个」，输入框仍名为「标签」
-  - [ ] 英文界面：组名「Categories」，按钮文字仍是「软件」且 `lang="zh-CN"`，说明「Up to 5」
+  - [ ] 说明：页面有「（最多 5 个）」，与「标签」同一行、同样的样式，输入框仍名为「标签」
+  - [ ] 英文界面：组名「Categories」，按钮文字仍是「软件」且 `lang="zh-CN"`，说明「(up to 5)」
   - [ ] 选中的样子不只靠颜色、悬停不盖掉：照「占位灰字」用例读 `write.module.css`，`.button.category[aria-pressed='true']` 规则含 `background-color: var(--accent-soft)`、`border-color: var(--accent)`、`color: var(--accent-text)`、`font-weight: 600`，且位置在 `.button…:hover` 规则之后
   - [ ] 按 P6 改两处现有断言
   - 预期失败：找不到名为「分类」的 group；占位文字仍是「输入标签」。
 - GREEN:
-  - [ ] `messages.ts` 中英各加：`tagCategories`「分类」/「Categories」、`tagAtMost`「最多 {n} 个」/「Up to {n}」；`tagPlaceholder` 改为「也可以自己输入别的标签」/「Or type another tag」
+  - [ ] `messages.ts` 中英各加：`tagCategories`「分类」/「Categories」、`tagAtMost`「（最多 {n} 个）」/「(up to {n})」；`tagPlaceholder` 改为「也可以自己输入别的标签」/「Or type another tag」
   - [ ] `function toggle(category: Category): void`：按 `tagKey` 判断 `current()` 里有没有。有 → `onEdit` 去掉所有同 key 的并 `setSaid(tagRemoved)`；没有 → `add([category])`，返回非空（被拒）就此结束。之后若 `tagKey(text) === tagKey(category)` 则 `setText('')`。不调用 `keepPlace`（按钮不消失）
   - [ ] 渲染按 P1、P2：按钮 `type="button"`、类 `button tag category`、`lang={CONTENT_LANG}`、`aria-pressed`（按 `tagKey` 对 `value`）、`disabled={readOnly}`、`onPointerDown={keepFocus}`。带 × 的列表只列 `categoryOf` 无值的，列空时不渲染 `ul`
-  - [ ] D14、D15：`.category` 用 `border-radius: var(--radius-pill)`；`data-name` 加 `::after`（`content: attr(data-name)`、加粗、`visibility: hidden`、高 0）撑住加粗后的宽度，注意 `.tag` 的 `gap` 不能给它留空隙
+  - [ ] D14、D15：`.category` 用 `border-radius: var(--radius-pill)`、`background-color: var(--surface)`、`color: var(--fg-2)`、`border-color: var(--border-input)`，悬停照次要按钮换 `surface-warm`，只读时字用 `--muted`；`data-name` 加 `::after`（`content: attr(data-name)`、加粗、`visibility: hidden`、高 0）撑住加粗后的宽度，注意 `.tag` 的 `gap` 不能给它留空隙
   - [ ] CSS 放在 `.button…:hover` 之后：上面那条规则；`.button.category[aria-pressed='true']:disabled { color: var(--muted); }`（P5）
 - Verify:
   - `pnpm --dir apps/web exec vitest run src/features/post-authoring` → 全部 passed（含 `Editor.test.tsx`、`messages.test.ts`）
