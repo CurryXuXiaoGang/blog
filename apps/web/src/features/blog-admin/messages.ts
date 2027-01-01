@@ -60,10 +60,8 @@ export const zh = {
   approved: '已通过并发布。',
   returned: '已退回。',
   viewPost: '查看文章',
-  notApproved: '作者已撤回或改过，没有发布。',
-  notReturned: '作者已撤回或改过，没有退回。',
-  approveUnsure: '这次提交已经不在等待审核，可能已经发布。请到「全部文章」里确认。',
-  returnUnsure: '这次提交已经不在等待审核，可能已经退回。',
+  noLongerWaiting:
+    '这次提交已经不在等待审核了：可能作者撤回或改过，也可能已经处理过。请到「全部文章」里确认。',
   slugTaken: '这个地址已经被别的文章用了，没有发布。可以退回，请作者换一个地址。',
   missingImage: '正文里有没传上去或已删除的图片，没有发布。可以退回，请作者处理。',
   writerLeaving: '这位作者正在退出或注销，请稍后再试。',
@@ -156,11 +154,8 @@ export const en: Record<AdminKey, string> = {
   approved: 'Approved and published.',
   returned: 'Returned to the author.',
   viewPost: 'View post',
-  notApproved: 'The author withdrew or changed it, so nothing was published.',
-  notReturned: 'The author withdrew or changed it, so nothing was returned.',
-  approveUnsure:
-    'This submission is no longer waiting, so it may have been published. Check under “All posts”.',
-  returnUnsure: 'This submission is no longer waiting, so it may have been returned.',
+  noLongerWaiting:
+    'This submission is no longer waiting. The author may have withdrawn or changed it, or it may already have been handled. Check under “All posts”.',
   slugTaken:
     'Another post already uses this address, so nothing was published. You can return it and ask for another address.',
   missingImage:

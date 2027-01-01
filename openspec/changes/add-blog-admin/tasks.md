@@ -22,4 +22,4 @@
 
 ## 4. 验收
 - [x] 4.1 端到端审核、退回、下线，含恶意内容（Req: 审核陌生人的内容不伤到站长、审核页；Verify: Playwright）
-- [ ] 4.3 改基线并跑全量检查（Req: 后台的栏目；Verify: 草稿 PR 上的 make check 与 make e2e）
+- [x] 4.3 改基线并跑全量检查（Req: 后台的栏目；Verify: 草稿 PR 上的 make check 与 make e2e）

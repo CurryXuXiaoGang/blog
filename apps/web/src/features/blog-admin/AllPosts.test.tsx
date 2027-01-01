@@ -105,7 +105,7 @@ describe('全部文章', () => {
 
     expect(api.takeDown).toHaveBeenCalledWith(post(1).id, '含他人电话')
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByText('已下线「示例 1」。')).toBeInTheDocument()
+    expect(document.body).toHaveTextContent('已下线「示例 1」。')
     expect(api.sitePosts).toHaveBeenCalledTimes(2)
     // 下线会结束等待中的修改，待审核的数字也重新读
     expect(api.site).toHaveBeenCalledTimes(2)
@@ -181,7 +181,7 @@ describe('全部文章', () => {
 
     await click(dialog().getByRole('button', { name: '恢复公开' }))
     expect(api.restore).toHaveBeenCalledWith(departed.id)
-    expect(screen.getByText('已恢复公开「示例 3」。')).toBeInTheDocument()
+    expect(document.body).toHaveTextContent('已恢复公开「示例 3」。')
   })
 
   it.each<[AdminFailure, string]>([

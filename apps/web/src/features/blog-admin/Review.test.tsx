@@ -65,9 +65,10 @@ describe('审核页', () => {
     expect(api.review).toHaveBeenCalledWith(ID)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('示例：一篇投稿')
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
-    for (const text of ['示例摘要', '/posts/sample/', '中文', '署名：林一', '示例']) {
+    for (const text of ['示例摘要', '/posts/sample/', '中文', '示例']) {
       expect(screen.getAllByText(text, { exact: false }).length, text).toBeGreaterThan(0)
     }
+    expect(document.body).toHaveTextContent('署名：林一')
     // 不带可点的作者与标签链接
     expect(screen.queryByRole('link', { name: '林一' })).toBeNull()
     expect(screen.queryByRole('link', { name: '示例' })).toBeNull()
@@ -226,19 +227,21 @@ describe('审核页', () => {
     expect(screen.getAllByText('需要登录')).toHaveLength(1)
   })
 
-  it.each([[{ kind: 'review_gone' }, '作者已撤回或改过，没有发布。']] as const)(
-    '作者已经撤回 / %o',
-    async (failure, said) => {
-      api.approve.mockResolvedValue(failed(failure))
-      await show()
-      await click(button('通过并发布'))
-      await click(dialog().getByRole('button', { name: '通过并发布' }))
+  it.each([
+    [
+      { kind: 'review_gone' },
+      '这次提交已经不在等待审核了：可能作者撤回或改过，也可能已经处理过。请到「全部文章」里确认。',
+    ],
+  ] as const)('作者已经撤回 / %o', async (failure, said) => {
+    api.approve.mockResolvedValue(failed(failure))
+    await show()
+    await click(button('通过并发布'))
+    await click(dialog().getByRole('button', { name: '通过并发布' }))
 
-      expect(screen.getByText(said)).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: '回到待审核' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: '通过并发布' })).toBeNull()
-    },
-  )
+    expect(screen.getByText(said)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '回到待审核' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '通过并发布' })).toBeNull()
+  })
 
   it.each<[string, AdminFailure, string, string]>([
     [
@@ -340,6 +343,32 @@ describe('审核页', () => {
     expect(api.giveBack).toHaveBeenLastCalledWith(ID, '请注明出处')
   })
 
+  it.each([
+    ['通过', 'approve', 'zh'],
+    ['退回', 'giveBack', 'zh'],
+    ['通过', 'approve', 'en'],
+    ['退回', 'giveBack', 'en'],
+  ] as const)('别的窗口已经通过 / 再点%s：不说有没有做成（%s，%s）', async (_name, call, lang) => {
+    api[call].mockResolvedValue(failed({ kind: 'review_gone' }))
+    await show(lang)
+    const zh = lang === 'zh'
+    const name =
+      call === 'approve' ? (zh ? '通过并发布' : 'Approve and publish') : zh ? '退回' : 'Return'
+    await click(button(name))
+    if (call === 'giveBack') {
+      fireEvent.change(dialog().getByRole('textbox'), { target: { value: '请注明出处' } })
+    }
+    await click(dialog().getByRole('button', { name }))
+
+    const said = screen.getByText(
+      zh
+        ? '这次提交已经不在等待审核了：可能作者撤回或改过，也可能已经处理过。请到「全部文章」里确认。'
+        : 'This submission is no longer waiting. The author may have withdrawn or changed it, or it may already have been handled. Check under “All posts”.',
+    )
+    const links = within(said.parentElement!).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['/write/admin/posts'])
+  })
+
   it('回音丢了 / 重读后已经不在等待，照实说', async () => {
     api.approve.mockResolvedValue(failed({ kind: 'network' }))
     api.review
@@ -349,7 +378,7 @@ describe('审核页', () => {
     await click(button('通过并发布'))
     await click(dialog().getByRole('button', { name: '通过并发布' }))
 
-    expect(screen.getByText('可能已经发布', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('也可能已经处理过', { exact: false })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '通过并发布' })).toBeNull()
   })
 

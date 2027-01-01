@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AuthNotice,
   ConfirmDialog,
@@ -19,6 +19,7 @@ import ReadState from './ReadState'
 import ReasonDialog from './ReasonDialog'
 import { useAdminText, type AdminTranslate } from './useAdminText'
 import { useRead } from './useRead'
+import { withAuthored } from './withAuthored'
 
 type Action = 'takeDown' | 'restore'
 
@@ -32,12 +33,19 @@ function Row({ post, onAsk }: { post: SitePost; onAsk(action: Action): void }) {
   const t = useAdminText()
   const titleId = `post-${post.id}`
   const published = post.status === 'published'
-  const name = post.author === 'anonymous' ? t('formerAuthor') : (post.penName ?? t('unsigned'))
+  const name =
+    post.author === 'anonymous' ? (
+      t('formerAuthor')
+    ) : post.penName ? (
+      <bdi>{post.penName}</bdi>
+    ) : (
+      t('unsigned')
+    )
   return (
     <li className={styles.row}>
       <div className={styles.rowText}>
         <p id={titleId} className={styles.rowTitle}>
-          {post.title}
+          <bdi>{post.title}</bdi>
         </p>
         <p className={styles.meta}>
           <span className={`${styles.badge} ${published ? styles.live : styles.changed}`}>
@@ -79,8 +87,8 @@ function Row({ post, onAsk }: { post: SitePost; onAsk(action: Action): void }) {
 }
 
 /** What taking this post down does, which depends on whose it is. */
-function consequences({ title, author }: SitePost, t: AdminTranslate): string[] {
-  const now = t('takeDownNow', { title })
+function consequences({ title, author }: SitePost, t: AdminTranslate): ReactNode[] {
+  const now = withAuthored(t, 'takeDownNow', { title })
   if (author === 'owner') return [now, t('takeDownOwner')]
   if (author === 'anonymous') return [now, t('takeDownAnonymous')]
   return [now, t('takeDownWriter'), t('takeDownPending')]
@@ -172,7 +180,7 @@ export default function AllPosts({ authUrl }: { authUrl: string }) {
           role={told.failed ? 'alert' : 'status'}
           className={styles.text}
         >
-          {t(told.key, { title: told.title })}
+          {withAuthored(t, told.key, { title: told.title })}
         </p>
       )}
       {identity && !question && (
