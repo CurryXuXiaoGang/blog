@@ -973,3 +973,20 @@ async def test_直接打开下载地址被拒时回到页面__图片存储故障
     refused = await writer.get(_EXPORT)
     assert refused.status_code == 503, refused.text
     _back_to_page(await writer.get(_EXPORT, headers=_BROWSER), "refused=storage_unavailable")
+
+
+async def test_直接打开下载地址被拒时回到页面__续传不转回页面(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    places = app.state.export_places
+    places.wait_seconds = 0.1
+    for _ in range(places.per_key):
+        assert await places.enter(WRITER)
+
+    # a resumed download would save the page into the ZIP
+    refused = await writer.get(_EXPORT, headers={"Range": "bytes=100-", **_BROWSER})
+
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["code"] == "export_busy"
+    assert refused.headers["retry-after"] == "5"
+    assert "location" not in refused.headers

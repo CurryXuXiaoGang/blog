@@ -45,7 +45,9 @@ class _MyDataRoute(AuthorRoute):
                 try:
                     return await handler(request)
                 except DomainError as refused:
-                    if "text/html" not in request.headers.get("accept", "").lower():
+                    # with a Range it is a download going on, which would save the page into the ZIP
+                    accept = request.headers.get("accept", "").lower()
+                    if "text/html" not in accept or "range" in request.headers:
                         raise
                     return _back_to_page(refused)
 
