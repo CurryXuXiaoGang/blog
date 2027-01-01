@@ -89,6 +89,29 @@ def _code(response: httpx.Response) -> tuple[int, str]:
     return response.status_code, response.json()["code"]
 
 
+# -- the number on the admin pages --
+
+
+async def test_后台的栏目__概况的资料数和列表的总数一致(
+    site: _Site, db_session: AsyncSession
+) -> None:
+    async def counted() -> tuple[int, int]:
+        overview = await site.owner.get("/api/v1/admin/site")
+        listed = await site.owner.get(_LIST)
+        return overview.json()["pendingProfiles"], listed.json()["total"]
+
+    assert await counted() == (0, 0)
+    assert (await site.save(_NEW_NAME)).status_code == 200
+    # a writer who never published has nothing that waits on its own
+    never = await site.other.put(_PROFILE, json={"name": "乙二", "bio": ""})
+    assert never.status_code == 200, never.text
+    assert await counted() == (1, 1)
+    # taken off the list by hand: nobody could decide on it
+    await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == WRITER))
+    await db_session.commit()
+    assert await counted() == (0, 0)
+
+
 # -- the list --
 
 

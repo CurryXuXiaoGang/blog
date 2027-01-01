@@ -870,9 +870,7 @@ export type OwnerTodo = {
     /**
      * Profiles
      */
-    profiles: Array<{
-        [key: string]: string;
-    }>;
+    profiles: Array<TodoProfile>;
     /**
      * Profilestotal
      */
@@ -1613,6 +1611,10 @@ export type SiteOverview = {
      * Pendingposts
      */
     pendingPosts: number;
+    /**
+     * Pendingprofiles
+     */
+    pendingProfiles: number;
 };
 
 /**
@@ -1733,6 +1735,26 @@ export type TodoPost = {
      * Title
      */
     title: string;
+};
+
+/**
+ * TodoProfile
+ *
+ * A new pen name or bio that waits for the site owner: no account id and no bio.
+ */
+export type TodoProfile = {
+    /**
+     * Penname
+     */
+    penName: string;
+    /**
+     * Proposedpenname
+     */
+    proposedPenName: string;
+    /**
+     * Submittedat
+     */
+    submittedAt: string;
 };
 
 /**

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content import repositories as content_repositories
 from app.content import services
 from app.content.admin_service import AdminService, post_not_found
+from app.content.authors.repositories import count_proposals
 from app.content.models import Post, PostStatus
 from app.content.review.repositories import count_submissions
 from app.content.review.service import decided_soon
@@ -57,7 +58,10 @@ class SiteAdminService:
         self.clock = clock
 
     async def overview(self) -> SiteOverview:
-        return SiteOverview(pending_posts=await count_submissions(self.session))
+        return SiteOverview(
+            pending_posts=await count_submissions(self.session),
+            pending_profiles=await count_proposals(self.session),
+        )
 
     async def list_posts(self, page: int, page_size: int) -> SitePostPage:
         total = await repositories.count_public(self.session)

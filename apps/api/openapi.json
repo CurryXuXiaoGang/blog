@@ -1396,10 +1396,7 @@
           },
           "profiles": {
             "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
+              "$ref": "#/components/schemas/TodoProfile"
             },
             "title": "Profiles",
             "type": "array"
@@ -2624,10 +2621,15 @@
           "pendingPosts": {
             "title": "Pendingposts",
             "type": "integer"
+          },
+          "pendingProfiles": {
+            "title": "Pendingprofiles",
+            "type": "integer"
           }
         },
         "required": [
-          "pendingPosts"
+          "pendingPosts",
+          "pendingProfiles"
         ],
         "title": "SiteOverview",
         "type": "object"
@@ -2818,6 +2820,31 @@
           "isUpdate"
         ],
         "title": "TodoPost",
+        "type": "object"
+      },
+      "TodoProfile": {
+        "description": "A new pen name or bio that waits for the site owner: no account id and no bio.",
+        "properties": {
+          "penName": {
+            "title": "Penname",
+            "type": "string"
+          },
+          "proposedPenName": {
+            "title": "Proposedpenname",
+            "type": "string"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "title": "Submittedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "penName",
+          "proposedPenName",
+          "submittedAt"
+        ],
+        "title": "TodoProfile",
         "type": "object"
       },
       "TopPost": {

@@ -11,6 +11,7 @@ from app.core.schemas import CamelModel
 
 class SiteOverview(CamelModel):
     pending_posts: int
+    pending_profiles: int
 
 
 class SitePost(CamelModel):
