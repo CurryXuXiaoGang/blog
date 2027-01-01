@@ -3,6 +3,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FocusEvent,
@@ -12,7 +13,10 @@ import {
   type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
+import { CATEGORIES, categoryOf, type Category } from '@/lib/categories'
+import { categoryLabel } from '@/lib/category-labels'
 import { CONTENT_LANG } from '@/lib/i18n/lang'
+import { useI18n } from '@/lib/i18n/LanguageProvider'
 import { cleanLine } from './cleanText'
 import type { WriteKey } from './messages'
 import { cleanTag, tagKey } from './tagKey'
@@ -61,7 +65,7 @@ function sort(names: string[], before: string[], used: string[] | null) {
     const typed = cleanTag(cleanLine(given))
     const key = tagKey(typed)
     if (!key) continue
-    const name = used?.find((tag) => tagKey(tag) === key) ?? typed
+    const name = categoryOf(typed) ?? used?.find((tag) => tagKey(tag) === key) ?? typed
     let reason: Said | undefined
     if (tags.some((tag) => tagKey(tag) === key)) reason = { key: 'tagDuplicate' }
     else if ([...name].length > LONGEST_TAG) {
@@ -93,6 +97,7 @@ export default function TagField(props: Props) {
   const { value, current, used, readOnly, error, onEdit, onPending, pendingRef } = props
   const id = useId()
   const t = useWriteText()
+  const { lang } = useI18n()
   /** Typed and not added yet. */
   const [text, setText] = useState('')
   const [said, setSaid] = useState<Said[]>([])
@@ -111,6 +116,8 @@ export default function TagField(props: Props) {
   const deferred = useRef(false)
   const area = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  /** The category button just clicked, and how far down the window it was then. */
+  const held = useRef<{ button: Element; top: number } | null>(null)
 
   /** Adds each name. Returns those refused, which stay in the input, and says why. */
   function add(names: string[]) {
@@ -244,20 +251,72 @@ export default function TagField(props: Props) {
     if (!add([name])) setText('')
   }
 
+  // What the click put above the tags must not move the button from under the next tap.
+  useLayoutEffect(() => {
+    if (!held.current) return
+    const { button, top } = held.current
+    held.current = null
+    const moved = button.getBoundingClientRect().top - top
+    if (Math.abs(moved) >= 0.5) window.scrollBy({ top: moved, behavior: 'instant' })
+  })
+
+  function toggle(category: Category, button: Element) {
+    held.current = { button, top: button.getBoundingClientRect().top }
+    const key = tagKey(category)
+    const before = current()
+    const kept = before.filter((tag) => tagKey(tag) !== key)
+    if (kept.length < before.length) {
+      onEdit(kept)
+      setSaid([{ key: 'tagRemoved', values: { name: category } }])
+    } else if (add([category])) return
+    // The same word typed would only add it again on leaving. It goes, composed or not.
+    if (tagKey(text) !== key) return
+    composing.current = false
+    unfinished.current = false
+    setText('')
+  }
+
+  /** A category is named in the interface's language; any other tag is said as it is. */
+  function worded(values: Said['values']) {
+    const category = categoryOf(String(values?.name ?? ''))
+    return category ? { ...values, name: categoryLabel(lang, category) } : values
+  }
+
+  const others = value.filter((tag) => !categoryOf(tag))
   const taken = new Set(value.map(tagKey))
   const wanted = tagKey(text)
   const offered = (used ?? [])
-    .filter((tag) => !taken.has(tagKey(tag)) && tagKey(tag).includes(wanted))
+    .filter((tag) => !categoryOf(tag) && !taken.has(tagKey(tag)) && tagKey(tag).includes(wanted))
     .slice(0, MOST_OFFERED)
 
   return (
     <div ref={area} className={`${styles.field} ${styles.tagField}`} onBlur={left}>
-      <label className={styles.label} htmlFor={id}>
-        {t('fieldTags')}
-      </label>
-      {value.length > 0 && (
+      <div>
+        <label className={styles.label} htmlFor={id}>
+          {t('fieldTags')}
+        </label>
+        {/* Beside the label, not in it: the input is still called by the name alone. */}
+        <span className={styles.label}>{t('tagAtMost', { n: MOST_TAGS })}</span>
+      </div>
+      <div role="group" aria-label={t('tagCategories')} className={styles.choices}>
+        {CATEGORIES.map((category) => (
+          <button
+            key={category}
+            type="button"
+            className={`${styles.button} ${styles.tag} ${styles.category}`}
+            aria-pressed={taken.has(tagKey(category))}
+            disabled={readOnly}
+            onPointerDown={keepFocus}
+            onClick={(event) => toggle(category, event.currentTarget)}
+            data-name={categoryLabel(lang, category)}
+          >
+            {categoryLabel(lang, category)}
+          </button>
+        ))}
+      </div>
+      {others.length > 0 && (
         <ul className={`${styles.list} ${styles.choices}`}>
-          {value.map((tag) => (
+          {others.map((tag) => (
             <li key={tag} className={styles.tagItem}>
               <button
                 type="button"
@@ -313,7 +372,7 @@ export default function TagField(props: Props) {
       <div aria-live="polite">
         {said.map(({ key, values }, i) => (
           <p key={`${tries}-${i}`} className={styles.hint}>
-            {t(key, values)}
+            {t(key, worded(values))}
           </p>
         ))}
       </div>
