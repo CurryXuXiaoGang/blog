@@ -101,15 +101,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6"> (up to 5)</span>
 </div>
 <div role="group" aria-label="Categories" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Software">Software</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Hardware">Hardware</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Embodied AI">Embodied AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Developer tools">Developer tools</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Project management">Project management</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Careers">Careers</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Business">Business</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Life">Life</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -220,15 +220,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6">（最多 5 个）</span>
 </div>
 <div role="group" aria-label="分类" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="软件">软件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="硬件">硬件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="具身智能">具身智能</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="开发工具">开发工具</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="项目管理">项目管理</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="职场">职场</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="商业">商业</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="生活">生活</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -335,15 +335,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6">（最多 5 个）</span>
 </div>
 <div role="group" aria-label="分类" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="软件">软件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="硬件">硬件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="具身智能">具身智能</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="开发工具">开发工具</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="项目管理">项目管理</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="职场">职场</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="商业">商业</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="生活">生活</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -465,15 +465,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6"> (up to 5)</span>
 </div>
 <div role="group" aria-label="Categories" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Software">Software</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Hardware">Hardware</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Embodied AI">Embodied AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Developer tools">Developer tools</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Project management">Project management</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Careers">Careers</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Business">Business</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Life">Life</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -584,15 +584,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6">（最多 5 个）</span>
 </div>
 <div role="group" aria-label="分类" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="软件">软件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="硬件">硬件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="具身智能">具身智能</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="开发工具">开发工具</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="项目管理">项目管理</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="职场">职场</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="商业">商业</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="生活">生活</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -699,15 +699,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6">（最多 5 个）</span>
 </div>
 <div role="group" aria-label="分类" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="软件">软件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="硬件">硬件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="具身智能">具身智能</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="开发工具">开发工具</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="项目管理">项目管理</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="职场">职场</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="商业">商业</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="生活">生活</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -834,15 +834,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6"> (up to 5)</span>
 </div>
 <div role="group" aria-label="Categories" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Software">Software</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Hardware">Hardware</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Embodied AI">Embodied AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Developer tools">Developer tools</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Project management">Project management</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Careers">Careers</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Business">Business</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Life">Life</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -955,15 +955,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6">（最多 5 个）</span>
 </div>
 <div role="group" aria-label="分类" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="软件">软件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="硬件">硬件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="具身智能">具身智能</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="开发工具">开发工具</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="项目管理">项目管理</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="职场">职场</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="商业">商业</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="生活">生活</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -1072,15 +1072,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6">（最多 5 个）</span>
 </div>
 <div role="group" aria-label="分类" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="软件">软件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="硬件">硬件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="具身智能">具身智能</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="开发工具">开发工具</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="项目管理">项目管理</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="职场">职场</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="商业">商业</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="生活">生活</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -1202,15 +1202,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6"> (up to 5)</span>
 </div>
 <div role="group" aria-label="Categories" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Software">Software</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Hardware">Hardware</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Embodied AI">Embodied AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Developer tools">Developer tools</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Project management">Project management</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Careers">Careers</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Business">Business</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="Life">Life</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -1319,15 +1319,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6">（最多 5 个）</span>
 </div>
 <div role="group" aria-label="分类" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="软件">软件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="硬件">硬件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="具身智能">具身智能</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="开发工具">开发工具</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="项目管理">项目管理</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="职场">职场</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="商业">商业</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="生活">生活</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">
@@ -1432,15 +1432,15 @@ exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑�
 <span class="_label_502be6">（最多 5 个）</span>
 </div>
 <div role="group" aria-label="分类" class="_choices_502be6">
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="AI">AI</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="软件">软件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="硬件">硬件</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="具身智能">具身智能</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="开发工具">开发工具</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="项目管理">项目管理</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="职场">职场</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="商业">商业</button>
-<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" lang="zh-CN" aria-pressed="false" data-name="生活">生活</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="AI">AI</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="软件">软件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="硬件">硬件</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="具身智能">具身智能</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="开发工具">开发工具</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="项目管理">项目管理</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="职场">职场</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="商业">商业</button>
+<button type="button" class="_button_502be6 _tag_502be6 _category_502be6" aria-pressed="false" data-name="生活">生活</button>
 </div>
 <ul class="_list_502be6 _choices_502be6">
 <li class="_tagItem_502be6">

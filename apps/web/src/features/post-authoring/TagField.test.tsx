@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { CATEGORIES, categoryOf } from '@/lib/categories'
+import { categoryOf } from '@/lib/categories'
 import type { Lang } from '@/lib/i18n/lang'
 import { contrastRatio, parseColor, readTokens } from '@/styles/contrast'
 import TagField from './TagField'
@@ -765,6 +765,17 @@ describe('点选分类标签', () => {
 
   // Written out: compared with CATEGORIES itself, a name missing from it would not show.
   const listed = ['AI', '软件', '硬件', '具身智能', '开发工具', '项目管理', '职场', '商业', '生活']
+  const english = [
+    'AI',
+    'Software',
+    'Hardware',
+    'Embodied AI',
+    'Developer tools',
+    'Project management',
+    'Careers',
+    'Business',
+    'Life',
+  ]
 
   it('点选分类标签 / 固定列出九个，读不到用过的标签时也在', () => {
     show({ used: null })
@@ -964,12 +975,15 @@ describe('点选分类标签', () => {
     return { start, body: css().slice(start, css().indexOf('}', start)) }
   }
 
-  it('点选分类标签 / 留出加粗的宽度，名称只读一遍', () => {
-    show()
+  it.each([
+    ['zh', '分类', listed],
+    ['en', 'Categories', english],
+  ] as const)('点选分类标签 / 留出加粗的宽度，名称只读一遍（%s）', (lang, name, shown) => {
+    show({ lang })
 
-    categories().forEach((category, i) => {
-      expect(category).toHaveAccessibleName(CATEGORIES[i])
-      expect(category).toHaveAttribute('data-name', CATEGORIES[i])
+    categories(name).forEach((category, i) => {
+      expect(category).toHaveAccessibleName(shown[i])
+      expect(category).toHaveAttribute('data-name', shown[i])
     })
     const spacer = rule('.button.category::after')
     expect(spacer.start).toBeGreaterThan(-1)
@@ -997,11 +1011,53 @@ describe('点选分类标签', () => {
     },
   )
 
-  it('点选分类标签 / 英文界面不翻译按钮', () => {
+  it('点选分类标签 / 英文界面', () => {
     show({ lang: 'en' })
 
-    expect(categories('Categories').map((b) => b.textContent)).toEqual([...CATEGORIES])
-    expect(button('软件')).toHaveAttribute('lang', 'zh-CN')
+    expect(categories('Categories').map((b) => b.textContent)).toEqual(english)
+    for (const category of categories('Categories')) expect(category).not.toHaveAttribute('lang')
+  })
+
+  it('点选分类标签 / 英文界面点选', () => {
+    show({ lang: 'en' })
+
+    fireEvent.click(button('Software'))
+
+    expect(edits).toHaveBeenLastCalledWith(['软件'])
+    expect(said()).toBe('Added Software')
+    expect(pressed('Software')).toBe('true')
+
+    fireEvent.click(button('Software'))
+
+    expect(edits).toHaveBeenLastCalledWith([])
+    expect(said()).toBe('Removed Software')
+    expect(pressed('Software')).toBe('false')
+  })
+
+  it.each([
+    ['ai', 'AI', 'Added AI'],
+    ['软件', '软件', 'Added Software'],
+    ['树莓派', '树莓派', 'Added 树莓派'],
+  ])('点选分类标签 / 英文界面自己输入「%s」', (text, tag, words) => {
+    show({ lang: 'en' })
+    const box = screen.getByRole('textbox', { name: 'Tags' })
+
+    fireEvent.change(box, { target: { value: text } })
+    fireEvent.keyDown(box, { key: 'Enter' })
+
+    expect(edits.mock.calls).toEqual([[[tag]]])
+    expect(said()).toBe(words)
+  })
+
+  it('点选分类标签 / 换界面语言后，提示里的分类名跟着换', () => {
+    const view = show()
+    fireEvent.click(button('软件'))
+
+    view.switchTo('en')
+    expect(said()).toBe('Added Software')
+
+    view.switchTo('zh')
+    expect(said()).toBe('已添加 软件')
   })
 
   it('点选分类标签 / 分类、带 × 的标签与下面的距离比各行之间大', () => {

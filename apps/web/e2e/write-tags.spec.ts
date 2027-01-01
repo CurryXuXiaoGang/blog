@@ -4,7 +4,7 @@
  * here through the browser's debugging protocol.
  */
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { signIn } from './auth'
 import { clearPosts, clearWorkingCopies } from './seed'
@@ -32,7 +32,7 @@ const tagInput = (page: Page) => page.getByRole('textbox', { name: '标签', exa
 const chips = (page: Page) => page.getByRole('button', { name: /^删除标签 / }).allTextContents()
 
 /** A post of the author's, made through the API, and opened in the editor. */
-async function open(page: Page, state: 'draft' | 'published' | 'changed') {
+async function open(page: Page, state: 'draft' | 'published' | 'changed', field = '标签') {
   const id = randomUUID()
   const headers = { Origin: ORIGIN }
   const content = { ...CONTENT, slug: 'my-post' }
@@ -48,7 +48,7 @@ async function open(page: Page, state: 'draft' | 'published' | 'changed') {
     expect((await page.request.put(`${POSTS}/${id}`, { headers, data })).status()).toBe(200)
   }
   await page.goto(`/write/edit?id=${id}`)
-  await expect(tagInput(page)).toBeEditable()
+  await expect(page.getByRole('textbox', { name: field, exact: true })).toBeEditable()
 }
 
 /** As on an iPhone: tapping a button leaves the focus in the input. */
@@ -197,8 +197,53 @@ test.describe('点选分类标签', () => {
     }, name)
 
   /** Every button, in the order of the names, where it is in the window. */
-  const boxes = (page: Page) =>
-    Promise.all(NAMES.map(async (name) => (await category(page, name).boundingBox())!))
+  const boxes = (buttons: Locator, count = NAMES.length) =>
+    Promise.all(
+      Array.from({ length: count }, async (_, i) => (await buttons.nth(i).boundingBox())!),
+    )
+
+  /**
+   * The buttons are big enough and inside their group, and nothing scrolls sideways. Returns where
+   * they are, with the group in the middle of the window: a click then has no reason to scroll.
+   */
+  async function expectFits(page: Page, group: Locator, names: string[]) {
+    await expect(group.getByRole('button')).toHaveText(names)
+    await group.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+    const before = await boxes(group.getByRole('button'))
+    const area = (await group.boundingBox())!
+    for (const [i, box] of before.entries()) {
+      expect(box.width, `${names[i]} 宽`).toBeGreaterThanOrEqual(44)
+      expect(box.height, `${names[i]} 高`).toBeGreaterThanOrEqual(44)
+      expect(box.x, `${names[i]} 左`).toBeGreaterThanOrEqual(area.x - 0.5)
+      expect(box.x + box.width, `${names[i]} 右`).toBeLessThanOrEqual(area.x + area.width + 0.5)
+    }
+    expect(
+      await page.evaluate(() => {
+        const { scrollWidth, clientWidth } = document.documentElement
+        return scrollWidth <= clientWidth
+      }),
+    ).toBe(true)
+    return before
+  }
+
+  /** Clicks one, and expects every button to stay where it was. */
+  async function clickInPlace(
+    group: Locator,
+    name: string,
+    pressed: boolean,
+    before: Awaited<ReturnType<typeof boxes>>,
+  ) {
+    const clicked = group.getByRole('button', { name, exact: true })
+    await clicked.click()
+    await expect(clicked).toHaveAttribute('aria-pressed', String(pressed))
+    const after = await boxes(group.getByRole('button'))
+    for (const [i, box] of after.entries()) {
+      for (const side of ['x', 'y', 'width', 'height'] as const) {
+        const moved = Math.abs(box[side] - before[i]![side])
+        expect(moved, `点「${name}」后第 ${i + 1} 个按钮的 ${side}`).toBeLessThanOrEqual(0.5)
+      }
+    }
+  }
 
   test('点一下选上，再点取消', async ({ page }) => {
     await open(page, 'draft')
@@ -229,40 +274,42 @@ test.describe('点选分类标签', () => {
     test(`${width}px：够大、不超出，选中前后位置不变`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 })
       await open(page, 'draft')
-      await expect(group(page).getByRole('button')).toHaveCount(NAMES.length)
-      // In the middle of the window: a click then has no reason to scroll.
-      await group(page).evaluate((element) => element.scrollIntoView({ block: 'center' }))
-      const before = await boxes(page)
-      const area = (await group(page).boundingBox())!
-      for (const [i, box] of before.entries()) {
-        expect(box.width, `${NAMES[i]} 宽`).toBeGreaterThanOrEqual(44)
-        expect(box.height, `${NAMES[i]} 高`).toBeGreaterThanOrEqual(44)
-        expect(box.x, `${NAMES[i]} 左`).toBeGreaterThanOrEqual(area.x - 0.5)
-        expect(box.x + box.width, `${NAMES[i]} 右`).toBeLessThanOrEqual(area.x + area.width + 0.5)
-      }
-      expect(
-        await page.evaluate(() => {
-          const { scrollWidth, clientWidth } = document.documentElement
-          return scrollWidth <= clientWidth
-        }),
-      ).toBe(true)
+      const before = await expectFits(page, group(page), NAMES)
 
-      async function click(name: string, pressed: boolean) {
-        await category(page, name).click()
-        await expect(category(page, name)).toHaveAttribute('aria-pressed', String(pressed))
-        const after = await boxes(page)
-        for (const [i, box] of after.entries()) {
-          for (const side of ['x', 'y', 'width', 'height'] as const) {
-            const moved = Math.abs(box[side] - before[i]![side])
-            expect(moved, `点「${name}」后「${NAMES[i]}」的 ${side}`).toBeLessThanOrEqual(0.5)
-          }
-        }
-      }
       const five = ['AI', '软件', '具身智能', '项目管理', '生活']
-      for (const name of five) await click(name, true)
-      for (const name of five) await click(name, false)
+      for (const name of five) await clickInPlace(group(page), name, true, before)
+      for (const name of five) await clickInPlace(group(page), name, false, before)
     })
   }
+
+  test.describe('英文界面', () => {
+    test.use({ locale: 'en-US' })
+
+    const ENGLISH = [
+      'AI',
+      'Software',
+      'Hardware',
+      'Embodied AI',
+      'Developer tools',
+      'Project management',
+      'Careers',
+      'Business',
+      'Life',
+    ]
+
+    for (const width of [320, 390]) {
+      test(`英文界面：点 Software，存的是软件 — ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 })
+        await open(page, 'draft', 'Tags')
+        const categories = page.getByRole('group', { name: 'Categories', exact: true })
+        const before = await expectFits(page, categories, ENGLISH)
+
+        await clickInPlace(categories, 'Software', true, before)
+
+        await expectSaved(page, ['软件'])
+      })
+    }
+  })
 
   for (const width of [390, 1280]) {
     for (const from of ['顶部', '下面'] as const) {

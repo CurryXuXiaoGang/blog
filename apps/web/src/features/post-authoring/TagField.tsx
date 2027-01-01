@@ -14,7 +14,9 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { CATEGORIES, categoryOf, type Category } from '@/lib/categories'
+import { categoryLabel } from '@/lib/category-labels'
 import { CONTENT_LANG } from '@/lib/i18n/lang'
+import { useI18n } from '@/lib/i18n/LanguageProvider'
 import { cleanLine } from './cleanText'
 import type { WriteKey } from './messages'
 import { cleanTag, tagKey } from './tagKey'
@@ -95,6 +97,7 @@ export default function TagField(props: Props) {
   const { value, current, used, readOnly, error, onEdit, onPending, pendingRef } = props
   const id = useId()
   const t = useWriteText()
+  const { lang } = useI18n()
   /** Typed and not added yet. */
   const [text, setText] = useState('')
   const [said, setSaid] = useState<Said[]>([])
@@ -273,6 +276,12 @@ export default function TagField(props: Props) {
     setText('')
   }
 
+  /** A category is named in the interface's language; any other tag is said as it is. */
+  function worded(values: Said['values']) {
+    const category = categoryOf(String(values?.name ?? ''))
+    return category ? { ...values, name: categoryLabel(lang, category) } : values
+  }
+
   const others = value.filter((tag) => !categoryOf(tag))
   const taken = new Set(value.map(tagKey))
   const wanted = tagKey(text)
@@ -295,14 +304,13 @@ export default function TagField(props: Props) {
             key={category}
             type="button"
             className={`${styles.button} ${styles.tag} ${styles.category}`}
-            lang={CONTENT_LANG}
             aria-pressed={taken.has(tagKey(category))}
             disabled={readOnly}
             onPointerDown={keepFocus}
             onClick={(event) => toggle(category, event.currentTarget)}
-            data-name={category}
+            data-name={categoryLabel(lang, category)}
           >
-            {category}
+            {categoryLabel(lang, category)}
           </button>
         ))}
       </div>
@@ -364,7 +372,7 @@ export default function TagField(props: Props) {
       <div aria-live="polite">
         {said.map(({ key, values }, i) => (
           <p key={`${tries}-${i}`} className={styles.hint}>
-            {t(key, values)}
+            {t(key, worded(values))}
           </p>
         ))}
       </div>
