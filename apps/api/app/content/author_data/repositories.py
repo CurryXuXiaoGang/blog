@@ -1,4 +1,8 @@
-"""The statements of an author's leaving. Every ownership condition goes through `_written_by`."""
+"""The statements of an author's leaving and export.
+
+Every ownership condition of leaving goes through `_written_by`; export only reads, and is the one
+place where NULL, the site owner, may be matched.
+"""
 
 from __future__ import annotations
 
@@ -15,6 +19,7 @@ from app.content.authors.models import AuthorProfile
 from app.content.media.models import Media
 from app.content.media.repositories import reference
 from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
+from app.core.db.ownership import owned_by
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
 
 # what a removed publication shows: neither column may be empty
@@ -161,3 +166,50 @@ async def is_handle_retired(session: AsyncSession, handle: str) -> bool:
     """Whether a writer who left had the address: whatever hands addresses out must refuse it."""
     query = select(RetiredHandle.handle).where(RetiredHandle.handle == handle)
     return await session.scalar(query) is not None
+
+
+# -- export: reads only; nothing above may use `owned_by` --
+
+
+async def export_posts(
+    session: AsyncSession, owner_id: str | None
+) -> Sequence[tuple[Post, str | None]]:
+    """The writer's posts, each with its current address."""
+    query = (
+        select(Post, PostSlug.slug)
+        .outerjoin(PostSlug, (PostSlug.post_id == Post.id) & PostSlug.is_current)
+        .where(owned_by(Post.user_id, owner_id))
+        .order_by(Post.id)
+    )
+    return [(post, slug) for post, slug in await session.execute(query)]
+
+
+async def export_working_copies(
+    session: AsyncSession, owner_id: str | None
+) -> Sequence[PostWorkingCopy]:
+    query = (
+        select(PostWorkingCopy)
+        .where(owned_by(PostWorkingCopy.user_id, owner_id), PostWorkingCopy.deleted_at.is_(None))
+        .order_by(PostWorkingCopy.id)
+    )
+    return (await session.scalars(query)).all()
+
+
+async def export_media(session: AsyncSession, owner_id: str | None) -> Sequence[Media]:
+    query = (
+        select(Media)
+        .where(owned_by(Media.user_id, owner_id), Media.deleted_at.is_(None))
+        .order_by(Media.id)
+    )
+    return (await session.scalars(query)).all()
+
+
+async def export_profile(session: AsyncSession, owner_id: str | None) -> dict[str, str | None]:
+    """What readers see of the writer; every value None when there is no profile."""
+    query = select(AuthorProfile.handle, AuthorProfile.name, AuthorProfile.bio).where(
+        owned_by(AuthorProfile.user_id, owner_id)
+    )
+    row = (await session.execute(query)).one_or_none()
+    if row is None:
+        return {"handle": None, "name": None, "bio": None}
+    return {"handle": row.handle, "name": row.name, "bio": row.bio}

@@ -110,6 +110,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reader_memory = ByteBudget(
         _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
+    # exports of one account in 24 hours; a restart counts from nothing (design D8)
+    app.state.export_counts = KeyedWindowCounter(3, 86400)
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
     # view counting (post-views design D8, D15): all in this process, which is the only task

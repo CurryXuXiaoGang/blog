@@ -84,3 +84,15 @@ def test_内存里的记录按时清除__窗口过后删除地址记录() -> Non
     assert "203.0.113.7" not in repr(list(counter._counters))
     # the window still open is kept, with what it has counted
     assert counter.take("203.0.113.8", _after(60)) == 30
+
+
+def test_导出自己的内容__超过次数与未登录_查看等待时间不占次数() -> None:
+    counter = KeyedWindowCounter(1, 60)
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+
+    assert counter.wait("a", now) == 0
+    assert counter.wait("a", now) == 0
+    assert counter.take("a", now) == 0
+    assert counter.wait("a", now + timedelta(seconds=10)) == 50
+    assert counter.wait("b", now) == 0
+    assert counter.wait("a", now + timedelta(seconds=60)) == 0

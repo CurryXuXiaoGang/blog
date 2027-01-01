@@ -467,6 +467,24 @@ export type MonthList = {
 };
 
 /**
+ * MyData
+ */
+export type MyData = {
+    /**
+     * Imagesavailable
+     */
+    imagesAvailable: boolean;
+    /**
+     * Isowner
+     */
+    isOwner: boolean;
+    /**
+     * Retryafterseconds
+     */
+    retryAfterSeconds: number;
+};
+
+/**
  * OwnProfile
  *
  * What a writer sees of their own profile; the handle is read only.
@@ -1203,6 +1221,92 @@ export type RestoreAdminMediaResponses = {
 };
 
 export type RestoreAdminMediaResponse = RestoreAdminMediaResponses[keyof RestoreAdminMediaResponses];
+
+export type ReadMyDataData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/my-data';
+};
+
+export type ReadMyDataErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadMyDataError = ReadMyDataErrors[keyof ReadMyDataErrors];
+
+export type ReadMyDataResponses = {
+    /**
+     * Successful Response
+     */
+    200: MyData;
+};
+
+export type ReadMyDataResponse = ReadMyDataResponses[keyof ReadMyDataResponses];
+
+export type ExportMyDataData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/my-data/export';
+};
+
+export type ExportMyDataErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ExportMyDataError = ExportMyDataErrors[keyof ExportMyDataErrors];
+
+export type ExportMyDataResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type ExportMyDataResponse = ExportMyDataResponses[keyof ExportMyDataResponses];
 
 export type LeaveWritingData = {
     body: LeaveInput;

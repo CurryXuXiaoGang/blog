@@ -21,3 +21,10 @@ class LeaveInput(CamelModel):
         if value is not True:
             raise ValueError("must be true")
         return value
+
+
+class MyData(CamelModel):
+    is_owner: bool
+    # 0 when an export may be made now
+    retry_after_seconds: int
+    images_available: bool

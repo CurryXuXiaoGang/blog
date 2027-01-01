@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import logging
 from asyncio import sleep
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.content.author_data import repositories
+from app.content.author_data import export, repositories
+from app.content.author_data.schemas import MyData
 from app.content.media.models import Media
 from app.content.media.service import RECOVERY, object_key, trash_key
 from app.core.account_events import AccountCleanup
-from app.core.errors import ConflictError
+from app.core.errors import ConflictError, ForbiddenError, TooManyRequestsError
+from app.core.quota import ByteBudget, KeyedWindowCounter
 from app.core.storage import ObjectStorage, StorageUnavailable
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER, lock_member
 
@@ -64,6 +66,74 @@ def account_cleanup(owner_id: str | None) -> AccountCleanup:
         await remove_author(session, account_id, keep_published=False)
 
     return cleanup
+
+
+def _export_key(owner_id: str | None) -> str:
+    """Whose exports are counted; no account id is empty, so the owner has a key of its own."""
+    return owner_id or ""
+
+
+def _refuse_marker(owner_id: str | None) -> None:
+    """An account id equal to a marker would read what authors who left have left behind."""
+    if owner_id in (REMOVED_OWNER, KEPT_OWNER):
+        raise ForbiddenError("该账号不能写作", extra={"code": "not_author"})
+
+
+def _export_limit(wait: int) -> TooManyRequestsError:
+    return TooManyRequestsError("24 小时内最多导出 3 次", wait, extra={"code": "export_limit"})
+
+
+async def my_data(
+    session: AsyncSession,
+    storage: ObjectStorage,
+    counts: KeyedWindowCounter,
+    now: datetime,
+    owner_id: str | None,
+) -> MyData:
+    """What the page asks before it offers the download, which the browser opens by itself."""
+    _refuse_marker(owner_id)
+    images = await repositories.export_media(session, owner_id)
+    await session.close()  # no connection is held while the storage answers
+    available = True
+    if images:
+        try:
+            available = await storage.exists(object_key(images[0]))
+        except StorageUnavailable:
+            available = False
+    return MyData(
+        is_owner=owner_id is None,
+        retry_after_seconds=counts.wait(_export_key(owner_id), now),
+        images_available=available,
+    )
+
+
+async def export_content(
+    session: AsyncSession,
+    storage: ObjectStorage,
+    memory: ByteBudget,
+    counts: KeyedWindowCounter,
+    now: datetime,
+    owner_id: str | None,
+) -> AsyncGenerator[bytes]:
+    """The writer's own content as a ZIP. Everything that can refuse does so here, before the
+    first byte; only an export that starts is counted."""
+    _refuse_marker(owner_id)
+    key = _export_key(owner_id)
+    if wait := counts.wait(key, now):
+        raise _export_limit(wait)
+    texts = export.documents(
+        await repositories.export_posts(session, owner_id),
+        await repositories.export_working_copies(session, owner_id),
+        await repositories.export_profile(session, owner_id),
+    )
+    images = await repositories.export_media(session, owner_id)
+    await session.close()  # a slow download must not keep a connection
+    if images:
+        async with export.image_bytes(storage, memory, images[0]):
+            pass
+    if wait := counts.take(key, now):  # others of this account may have started meanwhile
+        raise _export_limit(wait)
+    return export.zip_stream(texts, images, storage, memory, now)
 
 
 async def _move_away(storage: ObjectStorage, media: Media, now: datetime) -> bool:
