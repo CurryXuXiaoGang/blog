@@ -685,9 +685,56 @@ def test_迁移0015__点赞与收藏两张表_回滚往返(postgres_url: str) ->
                 }
                 _fetch(f"INSERT INTO {table} (post_id, user_id) SELECT id, 'u' FROM posts")  # noqa: S608
 
+            command.upgrade(cfg, "head")
             command.check(cfg)  # the models say the same as the migrations
             command.downgrade(cfg, "0014")
             assert set(_list_tables(temp_url)) == before
             assert _fetch("SELECT count(*) FROM posts") == [("1",)]
+    finally:
+        _drop_db(admin_url, dbname)
+
+
+def test_退出后只保留主页地址_删除全部内容__迁移后旧行保留(postgres_url: str) -> None:
+    """0016 adds retired handles and when an image left storage, and keeps the rows before it."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "author_data_rights"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+
+    async def _run(statement: str) -> list[tuple[object, ...]]:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(text(statement))
+                return [tuple(row) for row in result] if result.returns_rows else []
+        finally:
+            await engine.dispose()
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0015")
+        asyncio.run(
+            _run(
+                "INSERT INTO media (id, ext, width, height, size_bytes)"
+                " VALUES (gen_random_uuid(), 'png', 1, 1, 1)"
+            )
+        )
+
+        command.upgrade(cfg, "0016")
+        assert asyncio.run(_run("SELECT ext, object_removed_at FROM media")) == [("png", None)]
+        asyncio.run(_run("INSERT INTO retired_handles (handle) VALUES ('linyi')"))
+        rows = asyncio.run(_run("SELECT handle, created_at, updated_at FROM retired_handles"))
+        assert rows[0][0] == "linyi" and None not in rows[0]
+        with pytest.raises(IntegrityError, match="pk_retired_handles"):
+            asyncio.run(_run("INSERT INTO retired_handles (handle) VALUES ('linyi')"))
+
+        command.downgrade(cfg, "0015")
+        assert "retired_handles" not in _list_tables(temp_url)
+        command.upgrade(cfg, "0016")
+        assert asyncio.run(_run("SELECT object_removed_at FROM media")) == [(None,)]
     finally:
         _drop_db(admin_url, dbname)

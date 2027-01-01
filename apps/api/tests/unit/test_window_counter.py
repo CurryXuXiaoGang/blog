@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from app.core import quota
-from app.core.quota import KeyedWindowCounter, WindowCounter
+from app.core.config import Settings
+from app.core.quota import KeyedWindowCounter, WindowCounter, run_counter_expiry
+from app.main import create_app
 
 _T = datetime(2030, 1, 1, tzinfo=UTC)
 
@@ -89,6 +92,90 @@ def test_内存里的记录按时清除__窗口过后删除地址记录() -> Non
     assert "203.0.113.7" not in repr(list(counter._counters))
     # the window still open is kept, with what it has counted
     assert counter.take("203.0.113.8", _after(60)) == 30
+
+
+def test_导出自己的内容__超过次数与未登录_查看等待时间不占次数() -> None:
+    counter = KeyedWindowCounter(1, 60)
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+
+    assert counter.wait("a", now) == 0
+    assert counter.wait("a", now) == 0
+    assert counter.take("a", now) == 0
+    assert counter.wait("a", now + timedelta(seconds=10)) == 50
+    assert counter.wait("b", now) == 0
+    assert counter.wait("a", now + timedelta(seconds=60)) == 0
+
+
+def test_导出自己的内容__退出后丢掉这个账号的计数() -> None:
+    counter = KeyedWindowCounter(1, 60)
+    counter.take("a", _T)
+    counter.take("b", _T)
+
+    counter.drop("a")
+    counter.drop("never")
+
+    assert list(counter._counters) == ["b"]
+
+
+async def test_内存里的记录按时清除__不再有请求也清除过期计数且出错不停(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    counter = KeyedWindowCounter(1, 60)
+    counter.take("900000000789", _T)
+    times: Iterator[datetime | Exception] = iter([RuntimeError("900000000789"), _after(60)])
+    passes = 0
+
+    async def tick(_: float) -> None:
+        nonlocal passes
+        passes += 1
+        if passes > 2:
+            raise asyncio.CancelledError
+
+    def clock() -> datetime:
+        now = next(times)
+        if isinstance(now, Exception):
+            raise now
+        return now
+
+    monkeypatch.setattr("app.core.quota.sleep", tick)
+
+    with pytest.raises(asyncio.CancelledError):
+        await run_counter_expiry(clock, [counter])
+
+    assert not counter._counters
+    assert "900000000789" not in caplog.text
+
+
+async def test_内存里的记录按时清除__什么都没配置也运行(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    running: list[object] = []
+
+    async def record(_: object, counters: object) -> None:
+        running.append(counters)
+
+    monkeypatch.setattr("app.main.run_counter_expiry", record)
+    app = create_app(
+        Settings(
+            _env_file=None,
+            app_env="local",
+            database_url="postgresql+psycopg://x:x@127.0.0.1:1/x",
+            view_count_enabled=False,
+        )
+    )
+
+    async with app.router.lifespan_context(app):
+        await asyncio.sleep(0)
+
+    assert not app.state.storage.configured
+    assert running == [
+        [
+            app.state.export_counts,
+            app.state.reaction_minute_rate,
+            app.state.reaction_daily_rate,
+            app.state.export_rate,
+        ]
+    ]
 
 
 async def test_限流记录每分钟清除__一次出错不停止且不记账号(

@@ -424,7 +424,7 @@ async def test_公开接口给出文章语言__只改语言更新后立即生效
     assert [hit["language"] for hit in (await _search(client, "缓存")).json()["items"]] == ["en"]
 
 
-_LINYI = {"name": "林一", "handle": "linyi"}
+_LINYI = {"name": "林一", "handle": "linyi", "departed": False}
 
 
 async def _written(session: AsyncSession) -> None:
@@ -494,10 +494,23 @@ async def test_搜索结果与相关文章署名__站长的文章(
     await make_profile(db_session, "curry", "curry", user_id=None)
     for slug in ("a", "b", "c"):
         await make_post(db_session, slug, published_at=_T, title="FastAPI 缓存", body="缓存失效")
-    owner = {"name": "curry", "handle": "curry"}
+    owner = {"name": "curry", "handle": "curry", "departed": False}
 
     found = (await _search(reader, "FastAPI")).json()["items"]
     related = (await reader.get("/api/v1/posts/a/related")).json()["items"]
 
     assert [item["author"] for item in found] == [owner] * 3
     assert [item["author"] for item in related] == [owner] * 2
+
+
+@pytest.mark.parametrize("profiles", [True, False])
+async def test_匿名文章的署名__搜索结果写已注销的作者(
+    postgres_url: str, db_session: AsyncSession, profiles: bool
+) -> None:
+    await make_post(db_session, "a", published_at=_T, title="FastAPI 入门", user_id="departed")
+    app = build_app(postgres_url, author_profiles_enabled=profiles)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as reader:
+        [item] = (await _search(reader, "FastAPI")).json()["items"]
+
+    assert item["author"] == {"name": "已注销的作者", "handle": None, "departed": True}

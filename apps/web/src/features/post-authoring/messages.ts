@@ -256,6 +256,36 @@ export const zh = {
   undoWithin: '30 天内可以恢复。',
   stillUsedBy: '这些文章还在用它：',
   unseenAtOnce: '（已发布，读者马上看不到这张图）',
+  exportEntry: '导出',
+  exportOrLeaveEntry: '导出或退出写作',
+  dataFailed: '这一页读不出来',
+  downloadTitle: '下载我的内容',
+  downloadIncludes:
+    'ZIP 里有你的草稿、已发布和已下线文章的原文与标题等信息、还没更新到线上的修改、图片和公开资料。',
+  downloadLimit: '每 24 小时最多 3 次。',
+  downloadZip: '下载 ZIP',
+  downloadStarted: '已开始下载，请看浏览器的下载列表',
+  downloadInHours: '{n} 小时后可以再导出',
+  downloadInMinutes: '{n} 分钟后可以再导出',
+  downloadNoImages: '图片存储暂时不可用',
+  downloadFailed: '没有导出成功',
+  downloadUsedUp: '24 小时内的 3 次已经用完（3 / 3）',
+  checkAgain: '重新查看',
+  leaveTitle: '退出写作',
+  leaveIntro: '退出后你不再是这个博客的作者。需要留一份内容的话，请先下载。',
+  leaveWhat: '已写的内容怎么处理',
+  leaveDelete: '删除全部内容',
+  leaveDeleteHint:
+    '文章马上不再公开，内容清空。图片移入回收区，30 天后删除。用过的文章地址和主页地址不再分配给别人。笔名和简介删除。',
+  leaveKeep: '保留已发布文章，署名改为已注销的作者',
+  leaveKeepHint:
+    '保留的文章会一直公开，你以后不能再修改、下线或删除它们，即使重新成为作者也不行。保留的是原文，正文里写到的姓名等信息也会留着。草稿、已下线文章、还没更新到线上的修改和这些文章没用到的图片会删除：图片移入回收区，30 天后删除。笔名和简介删除，用过的文章地址和主页地址不再分配给别人。',
+  leaveAgree: '我知道退出后不能撤销',
+  leaveNeedsAgree: '勾选「我知道退出后不能撤销」后才能退出',
+  leaveAction: '退出写作',
+  leaving: '正在退出…',
+  leaveFailed: '没有退出成功',
+  left: '已退出写作',
 }
 
 export type WriteKey = keyof typeof zh
@@ -521,6 +551,37 @@ export const en: Record<WriteKey, string> = {
   undoWithin: 'You can restore it within 30 days.',
   stillUsedBy: 'These posts still use it:',
   unseenAtOnce: ' (published; readers will stop seeing this image right away)',
+  exportEntry: 'Export',
+  exportOrLeaveEntry: 'Export or leave',
+  dataFailed: 'This page can’t be loaded',
+  downloadTitle: 'Download your content',
+  downloadIncludes:
+    'The ZIP holds your drafts, the text, titles and other details of your published and unpublished posts, the changes you haven’t published yet, your images and your public profile.',
+  downloadLimit: 'Up to 3 times in 24 hours.',
+  downloadZip: 'Download ZIP',
+  downloadStarted: 'Download started. Check your browser’s downloads',
+  downloadInHours: 'You can export again in {n} hr',
+  downloadInMinutes: 'You can export again in {n} min',
+  downloadNoImages: 'Image storage is unavailable right now',
+  downloadFailed: 'The export didn’t work',
+  downloadUsedUp: 'All 3 exports for 24 hours are used (3 / 3)',
+  checkAgain: 'Check again',
+  leaveTitle: 'Stop writing here',
+  leaveIntro:
+    'After leaving you are no longer an author of this blog. Download your content first if you want a copy.',
+  leaveWhat: 'What happens to what you wrote',
+  leaveDelete: 'Delete everything',
+  leaveDeleteHint:
+    'Your posts stop being public at once and their content is erased. Images go to a recycle area and are deleted after 30 days. Post addresses you used and your page address are never given to anyone else. Your pen name and bio are deleted.',
+  leaveKeep: 'Keep published posts, signed “Former author”',
+  leaveKeepHint:
+    'Kept posts stay public. You can never edit, unpublish or delete them again, even if you become an author again. The text is kept as it is, including any name or other detail written in it. Drafts, unpublished posts, changes you haven’t published and images these posts don’t use are deleted; the images go to a recycle area for 30 days. Your pen name and bio are deleted, and the addresses you used are never given to anyone else.',
+  leaveAgree: 'I understand this can’t be undone',
+  leaveNeedsAgree: 'Tick “I understand this can’t be undone” to leave',
+  leaveAction: 'Stop writing here',
+  leaving: 'Leaving…',
+  leaveFailed: 'Leaving didn’t work',
+  left: 'You have stopped writing here',
 }
 
 /** Each post language named in itself, whatever the interface is in (design D10). */

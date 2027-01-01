@@ -39,7 +39,7 @@ from app.core.images import clean_image
 from app.core.quota.limits import GUEST_IMAGE_BYTES, limits_for
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
-from tests.integration.admin_client import SITE, WRITER, admin_client, build_app
+from tests.integration.admin_client import SITE, WRITER, add_writer, admin_client, build_app
 from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
 from tests.integration.test_agent_inbox import _key, _zip
@@ -1309,6 +1309,7 @@ async def _writers_draft(app: FastAPI, draft_id: uuid.UUID) -> None:
         id=draft_id, slug="hello", title="甲的", summary="摘要", body_markdown="正文"
     )
     async with app.state.session_factory() as session:
+        await add_writer(session, WRITER)  # only a listed writer can write
         await AdminService(
             session, public_site_url=SITE, owner_id=WRITER, clock=app.state.clock
         ).create(data)

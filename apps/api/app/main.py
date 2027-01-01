@@ -11,6 +11,7 @@ import httpx
 from fastapi import FastAPI
 
 from app import probes
+from app.content.author_data.service import account_cleanup, run_sweep
 from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
 from app.content.interactions.cleanup import erase_deleted_account, run_cleanup
@@ -71,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.session_factory = factory
         inbox: asyncio.Task[None] | None = None
         expiry: asyncio.Task[None] | None = None
+        sweep: asyncio.Task[None] | None = None
         # whatever is switched on: not every counter of an account belongs to a switch (D49)
         counter_expiry = asyncio.create_task(
             run_counter_expiry(lambda: app.state.clock(), app.state.account_counters)
@@ -104,9 +106,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         _settings.public_site_url,
                     )
                     inbox = asyncio.create_task(run_inbox(app.state.storage, sessions, store))
+                    sweep = asyncio.create_task(
+                        run_sweep(sessions, app.state.storage, lambda: app.state.clock())
+                    )
                 yield
         finally:
-            for task in (inbox, expiry, counter_expiry, cleanup):
+            for task in (inbox, expiry, counter_expiry, cleanup, sweep):
                 if task is not None:
                     task.cancel()
                     # not `await task`: that would raise the cancellation just asked for
@@ -140,18 +145,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reaction_minute_rate = KeyedWindowCounter(30, 60)
     app.state.reaction_daily_rate = KeyedWindowCounter(500, 86400)
     app.state.export_rate = KeyedWindowCounter(5, 3600)  # a reader's own data, for each account
+    # an author's downloads of their own content in 24 hours, keyed by account id (design D8);
+    # not export_rate, which limits a reader's data. A restart counts from nothing
+    app.state.export_counts = KeyedWindowCounter(3, 86400)
     # writes of everyone but the site owner, for each account (update-guest-limits design D5)
     app.state.write_rate = KeyedWindowCounter(120, 60)
     # every counter kept by account id, for the loop that clears them; later ones append here
     app.state.account_counters = [
+        app.state.export_counts,
         app.state.reaction_minute_rate,
         app.state.reaction_daily_rate,
         app.state.export_rate,
         app.state.write_rate,
     ]
     # what a deleted account's notice runs; a change that keeps data about readers appends here
-    app.state.account_cleanups = list[AccountCleanup]()
-    app.state.account_cleanups.append(erase_deleted_account)
+    owner = _settings.author_account_id
+    app.state.account_cleanups = list[AccountCleanup](
+        [
+            erase_deleted_account,
+            account_cleanup(None if owner is None else owner.get_secret_value()),
+        ]
+    )
     app.state.feed_rate = WindowCounter(120, 60)  # both addresses, all readers (design D21)
     app.include_router(probes.router)
     app.include_router(api_v1)

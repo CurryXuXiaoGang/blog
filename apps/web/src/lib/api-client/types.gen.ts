@@ -365,9 +365,13 @@ export type AuthorList = {
  */
 export type Byline = {
     /**
+     * Departed
+     */
+    departed: boolean;
+    /**
      * Handle
      */
-    handle: string;
+    handle: string | null;
     /**
      * Name
      */
@@ -527,6 +531,20 @@ export type FieldError = {
 };
 
 /**
+ * LeaveInput
+ */
+export type LeaveInput = {
+    /**
+     * Confirm
+     */
+    confirm: true;
+    /**
+     * Keeppublished
+     */
+    keepPublished: boolean;
+};
+
+/**
  * LikeCount
  */
 export type LikeCount = {
@@ -580,6 +598,24 @@ export type MonthList = {
      * Items
      */
     items: Array<MonthCount>;
+};
+
+/**
+ * MyData
+ */
+export type MyData = {
+    /**
+     * Imagesavailable
+     */
+    imagesAvailable: boolean;
+    /**
+     * Isowner
+     */
+    isOwner: boolean;
+    /**
+     * Retryafterseconds
+     */
+    retryAfterSeconds: number;
 };
 
 /**
@@ -1397,6 +1433,137 @@ export type RestoreAdminMediaResponses = {
 };
 
 export type RestoreAdminMediaResponse = RestoreAdminMediaResponses[keyof RestoreAdminMediaResponses];
+
+export type ReadMyDataData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/my-data';
+};
+
+export type ReadMyDataErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadMyDataError = ReadMyDataErrors[keyof ReadMyDataErrors];
+
+export type ReadMyDataResponses = {
+    /**
+     * Successful Response
+     */
+    200: MyData;
+};
+
+export type ReadMyDataResponse = ReadMyDataResponses[keyof ReadMyDataResponses];
+
+export type ExportMyContentData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/my-data/export';
+};
+
+export type ExportMyContentErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ExportMyContentError = ExportMyContentErrors[keyof ExportMyContentErrors];
+
+export type ExportMyContentResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type ExportMyContentResponse = ExportMyContentResponses[keyof ExportMyContentResponses];
+
+export type LeaveWritingData = {
+    body: LeaveInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/my-data/leave';
+};
+
+export type LeaveWritingErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type LeaveWritingError = LeaveWritingErrors[keyof LeaveWritingErrors];
+
+export type LeaveWritingResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type LeaveWritingResponse = LeaveWritingResponses[keyof LeaveWritingResponses];
 
 export type ListAdminPostsData = {
     body?: never;

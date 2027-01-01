@@ -62,7 +62,11 @@ describe('相关文章', () => {
   })
 
   it('搜索结果与相关文章署名 / 相关文章带笔名：链到作者主页，不在标着语言的元素里，排在日期前', () => {
-    render(<RelatedPosts posts={[{ ...posts[0]!, author: { name: '林一', handle: 'linyi' } }]} />)
+    render(
+      <RelatedPosts
+        posts={[{ ...posts[0]!, author: { name: '林一', handle: 'linyi', departed: false } }]}
+      />,
+    )
 
     const author = screen.getByRole('link', { name: '林一' })
     expect(author).toHaveAttribute('href', '/authors/linyi/')
@@ -82,4 +86,20 @@ describe('相关文章', () => {
       expect(item.querySelector('p')!.getAttributeNames()).toEqual(['class'])
     },
   )
+
+  it.each([
+    ['zh', '已注销的作者'],
+    ['en', 'Former author'],
+  ] as const)('匿名文章的署名 / 相关文章（%s）：写署名，不链接作者主页', (lang, shown) => {
+    const author = { name: '已注销的作者', handle: null, departed: true }
+    render(
+      <LanguageProvider initialLang={lang}>
+        <RelatedPosts posts={[{ ...posts[0]!, author }]} />
+      </LanguageProvider>,
+    )
+
+    const item = screen.getByRole('listitem')
+    expect(within(item).getAllByRole('link')).toHaveLength(1)
+    expect(item.querySelector('p')).toHaveTextContent(`${shown} · 2026-12-11`)
+  })
 })

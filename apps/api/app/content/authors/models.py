@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import CheckConstraint, Index, Text, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, DateTime, Index, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db.base import Base, TimestampMixin
@@ -24,6 +25,11 @@ class AuthorProfile(TimestampMixin, Base):
     handle: Mapped[str] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text)
     bio: Mapped[str] = mapped_column(Text, server_default="")
+    # Unused and to be dropped (add-author-data-rights D11): no longer read or moved by an update.
+    # The column stays while a running release still selects it.
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), deferred=True
+    )
 
 
 # a column expression rather than text(): SQL strings are reserved for repositories

@@ -24,3 +24,6 @@ async def receive_account_event(
         token if scheme.lower() == "bearer" else None
     )
     await run_account_cleanups(session, account_id, request.app.state.account_cleanups)
+    # committed: nor does the process keep a count under the id
+    for counter in request.app.state.account_counters:
+        counter.drop(account_id)

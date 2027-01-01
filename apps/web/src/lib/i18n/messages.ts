@@ -52,6 +52,7 @@ export const zh = {
   editTitle: '编辑文章',
   imagesTitle: '图片',
   profileTitle: '我的主页',
+  dataTitle: '导出',
   tags: '标签',
   allTags: '全部标签',
   tagHeading: '标签：{name}',
@@ -83,6 +84,7 @@ export const zh = {
   authorsTitle: '作者 · curryxu',
   authorTitle: '{name} · curryxu',
   authorDescription: '{name} 发布的文章。',
+  formerAuthor: '已注销的作者',
 
   // post-views
   views: '阅读 {n}',
@@ -142,6 +144,7 @@ export const en: Record<MessageKey, string> = {
   editTitle: 'Edit post',
   imagesTitle: 'Images',
   profileTitle: 'My page',
+  dataTitle: 'Export',
   tags: 'Tags',
   allTags: 'All tags',
   tagHeading: 'Tag: {name}',
@@ -173,6 +176,7 @@ export const en: Record<MessageKey, string> = {
   authorsTitle: 'Authors · curryxu',
   authorTitle: '{name} · curryxu',
   authorDescription: 'Posts by {name}.',
+  formerAuthor: 'Former author',
 
   // post-views
   views: '{n} views',

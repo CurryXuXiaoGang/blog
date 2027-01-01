@@ -16,6 +16,8 @@ type Props = {
 async function readAuthor({ slug, author }: PostDetail) {
   // An API from before bylines sends none, during a release or after a rollback.
   if (!author) return null
+  // Someone who left has no profile to read.
+  if (author.departed || author.handle === null) return { ...author, bio: '' }
   const { data, response, error } = await getAuthor({
     ...apiOptions(),
     path: { handle: author.handle },

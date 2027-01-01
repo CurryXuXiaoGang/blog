@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 订阅源内容
-/feed.xml MUST 是合法的 Atom 1.0 订阅源（application/atom+xml），按发布时间倒序列出最新 20 篇已发布文章，每条只给摘要与作者名。作者资料开关关闭时作者名 MUST 是「curry」；开启时 MUST 是该文归属账号的笔名，账号没有资料时是「curryxu」。作者只给名字。源 title 为「curryxu」，subtitle 为「curry 的博客」，id 与 alternate 为 https://blog.curryxu.com/，self 为 https://blog.curryxu.com/feed.xml。
+/feed.xml MUST 是合法的 Atom 1.0 订阅源（application/atom+xml），按发布时间倒序列出最新 20 篇已发布文章，每条只给摘要与作者名。作者资料开关关闭时作者名 MUST 是「curry」；开启时 MUST 是该文归属账号的笔名，账号没有资料时是「curryxu」。退出写作后保留的匿名文章，作者名 MUST 是「已注销的作者」，开关关闭时也一样（见 author-data）。作者只给名字。源 title 为「curryxu」，subtitle 为「curry 的博客」，id 与 alternate 为 https://blog.curryxu.com/，self 为 https://blog.curryxu.com/feed.xml。
 
 #### Scenario: 条目字段
 - **GIVEN** 归属站长的已发布文章「第一篇」，摘要「这是摘要」，slug 为 hello
@@ -49,6 +49,11 @@
 - **GIVEN** 读者拿着订阅源的 ETag，作者改了笔名
 - **WHEN** 带 If-None-Match 再请求 /feed.xml
 - **THEN** 状态 200，条目 id 不变，author 是新笔名
+
+#### Scenario: 匿名文章的条目
+- **GIVEN** 一篇保留匿名的已发布文章，开关开启或关闭
+- **WHEN** 请求 /feed.xml
+- **THEN** 该条目 author 是「已注销的作者」
 
 ### Requirement: 条目语言
 每个条目 MUST 用 xml:lang 标明该文章的语言：中文 zh-CN，英文 en。

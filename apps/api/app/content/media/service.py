@@ -43,6 +43,7 @@ from app.core.quota import (
 )
 from app.core.quota.limits import GUEST_IMAGE_BYTES, limits_for
 from app.core.storage import ObjectStorage, StorageUnavailable
+from app.core.writers import hold_membership
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 # how long a deleted image can be restored, and so still takes up room
@@ -137,11 +138,11 @@ def _gone() -> GoneError:
     return GoneError("这张图片已经找不回", extra={"code": "media_gone"})
 
 
-def _key(media: Media) -> str:
+def object_key(media: Media) -> str:
     return f"media/{media.id.hex}.{media.ext}"
 
 
-def _trash_key(media: Media) -> str:
+def trash_key(media: Media) -> str:
     """Where a deleted image waits; the bucket empties it after 30 days (design D11)."""
     return f"trash/{media.id.hex}.{media.ext}"
 
@@ -190,6 +191,7 @@ class MediaService:
 
     async def upload(self, media_id: uuid.UUID, data: bytes) -> tuple[AdminMedia, bool]:
         """The stored image, and whether this request is the one that stored it."""
+        await hold_membership(self._session, self._owner_id)
         # held until commit, over the write to storage too: uploads of one pool queue, and none
         # slips past; the site owner never waits for anybody else
         await lock_quota(self._session, "media:owner" if self._owner_id is None else "media:guests")
@@ -232,7 +234,7 @@ class MediaService:
             updated_at=now,
             user_id=self._owner_id,
         )
-        await self._storage.put(_key(media), image.data, _CONTENT_TYPES[image.ext])
+        await self._storage.put(object_key(media), image.data, _CONTENT_TYPES[image.ext])
         self._session.add(media)
         await self._session.commit()
         usage.total_bytes += size
@@ -275,7 +277,7 @@ class MediaService:
         # asked before the read, so that nothing is loaded only to be refused
         if not traffic.fits(media.size_bytes, now):
             raise _traffic_used_up(now)
-        reading = await self._read(media, _key(media))
+        reading = await self._read(media, object_key(media))
         if reading is None:
             raise _public_not_found()
         # other reads may have used up the day meanwhile
@@ -290,11 +292,11 @@ class MediaService:
         media = await repositories.find(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise _not_found()
-        key = _key(media)
+        key = object_key(media)
         if media.deleted_at:
             if not deleted or media.deleted_at < self._clock() - RECOVERY:
                 raise _not_found()
-            key = _trash_key(media)
+            key = trash_key(media)
         reading = await self._read(media, key)
         if reading is None:
             raise _not_found()
@@ -343,14 +345,15 @@ class MediaService:
         self, media_id: uuid.UUID, before_commit: Callable[[], None] = _at_any_time
     ) -> None:
         """A delete without `remove_leftover`; `before_commit` raises to call it off."""
+        await hold_membership(self._session, self._owner_id)
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise _not_found()
         if media.deleted_at:
             return
         # "no source" can also be "access denied": either way there is nothing to restore from
-        if not await self._storage.copy(_key(media), _trash_key(media)):
-            logger.error("image object not copied: %s", _key(media))
+        if not await self._storage.copy(object_key(media), trash_key(media)):
+            logger.error("image object not copied: %s", object_key(media))
             raise StorageUnavailable
         before_commit()
         media.deleted_at = self._clock()
@@ -365,14 +368,15 @@ class MediaService:
         return self._view(await self._unhide(media_id, before_commit), usage)
 
     async def _unhide(self, media_id: uuid.UUID, before_commit: Callable[[], None]) -> Media:
+        await hold_membership(self._session, self._owner_id)
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise _not_found()
         if media.deleted_at:
             if media.deleted_at < self._clock() - RECOVERY:
                 raise _gone()
-            if not await self._storage.copy(_trash_key(media), _key(media)):
-                logger.error("image object missing: %s", _trash_key(media))
+            if not await self._storage.copy(trash_key(media), object_key(media)):
+                logger.error("image object missing: %s", trash_key(media))
                 raise _gone()
             before_commit()
             media.deleted_at = None
@@ -384,7 +388,7 @@ class MediaService:
         because the opposite action may have come in between and need it."""
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media and (media.deleted_at is not None) == if_deleted:
-            key = _key(media) if if_deleted else _trash_key(media)
+            key = object_key(media) if if_deleted else trash_key(media)
             try:
                 await self._storage.delete(key)
             except StorageUnavailable:
