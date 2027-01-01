@@ -70,7 +70,7 @@ describe('写作页面不许被嵌入', () => {
     vi.resetModules()
   })
 
-  it('写作页面不许被嵌入__只有四个写作页面带 frame-ancestors', async () => {
+  it('写作页面不许被嵌入__只有五个写作页面带 frame-ancestors', async () => {
     const { default: nextConfig } = await import('../next.config')
     const rules = await nextConfig.headers!()
     const framed = rules.filter((rule) =>
@@ -78,7 +78,7 @@ describe('写作页面不许被嵌入', () => {
     )
 
     expect(framed).toEqual(
-      ['/write', '/write/edit', '/write/images', '/write/profile'].map((source) => ({
+      ['/write', '/write/edit', '/write/images', '/write/profile', '/write/data'].map((source) => ({
         source,
         headers: [{ key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }],
       })),

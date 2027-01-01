@@ -693,3 +693,46 @@ describe('维护自己的资料', () => {
     expect(profile).not.toHaveBeenCalled()
   })
 })
+
+describe('导出与退出写作的入口', () => {
+  const entry = (name: string) => screen.queryByRole('link', { name })
+
+  it('退出写作__受邀作者的入口是「导出或退出写作」', async () => {
+    list.mockResolvedValue(found([]))
+    me.mockResolvedValue(account('a1'))
+
+    await show()
+
+    expect(entry('导出或退出写作')).toHaveAttribute('href', '/write/data')
+    expect(entry('导出')).toBeNull()
+  })
+
+  it('导出自己的内容__站长的入口是「导出」', async () => {
+    list.mockResolvedValue(found([]))
+
+    await show()
+
+    expect(entry('导出')).toHaveAttribute('href', '/write/data')
+    expect(entry('导出或退出写作')).toBeNull()
+  })
+
+  it('导出自己的内容__me() 不成功时没有入口', async () => {
+    list.mockResolvedValue(found([]))
+    me.mockResolvedValue(failed({ kind: 'network' }))
+
+    await show()
+
+    expect(entry('导出')).toBeNull()
+    expect(entry('导出或退出写作')).toBeNull()
+  })
+
+  it('退出写作__入口的英文', async () => {
+    list.mockResolvedValue(found([]))
+    me.mockResolvedValue(account('a1'))
+
+    renderIn('en', <PostTable authUrl="https://curryxu.com" />)
+    await act(async () => {})
+
+    expect(entry('Export or leave')).toHaveAttribute('href', '/write/data')
+  })
+})

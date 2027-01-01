@@ -512,3 +512,22 @@ describe('维护自己的资料', () => {
     expect(await api.profile()).toEqual(failed({ kind: code }))
   })
 })
+
+describe('退出写作与导出', () => {
+  it('导出自己的内容__状态接口登录过期时续期再问', async () => {
+    const data = { isOwner: false, retryAfterSeconds: 0, imagesAvailable: true }
+    answer([expired, () => json(200, data)])
+
+    expect(await api.myData()).toEqual({ ok: true, data })
+    expect(renewals).toHaveLength(1)
+    expect(new URL(requests[0]!.url).pathname).toBe('/api/v1/admin/my-data')
+  })
+
+  it.each([true, false])('退出写作__请求带选择与确认（keepPublished=%s）', async (keep) => {
+    answer([() => new Response(null, { status: 204 })])
+
+    expect((await api.leave(keep)).ok).toBe(true)
+    expect(new URL(requests[0]!.url).pathname).toBe('/api/v1/admin/my-data/leave')
+    expect(await requests[0]!.json()).toEqual({ keepPublished: keep, confirm: true })
+  })
+})

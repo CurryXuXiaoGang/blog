@@ -182,3 +182,18 @@ export function seedAuthor(author: {
 export function clearAuthors(): void {
   psql('DELETE FROM author_profiles WHERE user_id IS NOT NULL;')
 }
+
+/** Puts an account other than the site owner's on the author list. */
+export function seedWriter(userId: string): void {
+  psql(`INSERT INTO authors (user_id) VALUES (:'userId');`, { userId })
+}
+
+/** Takes every invited writer off the list, with the addresses kept for those who have left. */
+export function clearWriters(): void {
+  psql('DELETE FROM authors; TRUNCATE retired_handles;')
+}
+
+/** Points an image's row at an object that is not there: reading it fails. */
+export function loseImageObject(id: string): void {
+  psql(`UPDATE media SET ext = 'webp' WHERE id = :'id';`, { id })
+}
