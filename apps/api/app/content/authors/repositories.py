@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 
-from sqlalchemy import Row, Select, func, or_, select, update
+from sqlalchemy import Row, Select, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer_group
 
 from app.content.authors.models import AuthorProfile
 from app.content.models import Post, PostStatus
@@ -56,14 +58,30 @@ async def find_profile(session: AsyncSession, user_id: str | None) -> AuthorProf
     return await session.scalar(statement)
 
 
-async def update_profile(
-    session: AsyncSession, user_id: str | None, *, name: str, bio: str
-) -> None:
-    await session.execute(
-        update(AuthorProfile)
+async def find_own_profile(
+    session: AsyncSession, user_id: str | None, *, lock: bool = False
+) -> AuthorProfile | None:
+    """With what waits for the site owner, as the row is now; `lock` holds the row until the
+    transaction ends."""
+    statement = (
+        select(AuthorProfile)
         .where(AuthorProfile.user_id.is_not_distinct_from(user_id))
-        .values(name=name, bio=bio)
+        .options(undefer_group("proposal"))
+        .execution_options(populate_existing=True)
     )
+    return await session.scalar(statement.with_for_update() if lock else statement)
+
+
+async def has_been_published(session: AsyncSession, user_id: str) -> bool:
+    """Whether any post of the writer's was ever public, whatever became of it (design D2)."""
+    return bool(await session.scalar(select(exists().where(Post.user_id == user_id))))
+
+
+async def update_profile(
+    session: AsyncSession, profile_id: uuid.UUID, values: Mapping[str, str | datetime | None]
+) -> None:
+    statement = update(AuthorProfile).where(AuthorProfile.id == profile_id)
+    await session.execute(statement.values(dict(values)))
 
 
 async def names_of_others(session: AsyncSession, profile_id: uuid.UUID) -> Sequence[str]:
@@ -80,4 +98,7 @@ async def names_of_others(session: AsyncSession, profile_id: uuid.UUID) -> Seque
 def is_name_conflict(error: IntegrityError) -> bool:
     """Whether another author has the name; no other integrity error means that."""
     diagnostics = getattr(error.orig, "diag", None)
-    return getattr(diagnostics, "constraint_name", None) == "uq_author_profiles_lower_name"
+    return getattr(diagnostics, "constraint_name", None) in (
+        "uq_author_profiles_lower_name",
+        "uq_author_profiles_lower_proposed_name",
+    )

@@ -1287,8 +1287,12 @@
         "type": "object"
       },
       "OwnProfile": {
-        "description": "What a writer sees of their own profile; the handle is read only.",
+        "description": "What a writer sees of their own profile; the handle is read only. `name` and `bio` are\nwhat readers see.",
         "properties": {
+          "awaitsFirstPost": {
+            "title": "Awaitsfirstpost",
+            "type": "boolean"
+          },
           "bio": {
             "title": "Bio",
             "type": "string"
@@ -1297,15 +1301,32 @@
             "title": "Handle",
             "type": "string"
           },
+          "isPublic": {
+            "title": "Ispublic",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Proposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "handle",
           "name",
-          "bio"
+          "bio",
+          "proposal",
+          "isPublic",
+          "awaitsFirstPost"
         ],
         "title": "OwnProfile",
         "type": "object"
@@ -1822,6 +1843,46 @@
           "bio"
         ],
         "title": "ProfileInput",
+        "type": "object"
+      },
+      "Proposal": {
+        "description": "A pen name and bio the site owner has not approved, waiting or returned with why.",
+        "properties": {
+          "bio": {
+            "title": "Bio",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "returned"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bio",
+          "state",
+          "reason"
+        ],
+        "title": "Proposal",
         "type": "object"
       },
       "PublicAuthor": {

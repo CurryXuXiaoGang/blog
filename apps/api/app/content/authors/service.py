@@ -1,19 +1,30 @@
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 import uuid
+from collections.abc import Callable
+from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors import names, repositories
 from app.content.authors.models import AuthorProfile
-from app.content.authors.schemas import AuthorList, OwnProfile, ProfileInput, PublicAuthor
-from app.core.errors import NotFoundError, ValidationFailed
-from app.core.quota import lock_quota
+from app.content.authors.schemas import (
+    AuthorList,
+    OwnProfile,
+    ProfileInput,
+    Proposal,
+    PublicAuthor,
+)
+from app.core.errors import NotFoundError, TooManyRequestsError, ValidationFailed
+from app.core.quota import KeyedWindowCounter, lock_quota
 from app.core.schemas import FieldError
 from app.core.writers import hold_membership
+
+logger = logging.getLogger(__name__)
 
 HANDLE = re.compile(r"[a-z0-9-]{2,30}")
 # compared case folded: not even the site owner may pose as the signature of a removed account
@@ -122,49 +133,162 @@ async def refuse_taken_name(session: AsyncSession, profile_id: uuid.UUID, name: 
         raise _name_taken()
 
 
-async def _own_profile(session: AsyncSession, user_id: str | None) -> AuthorProfile:
-    profile = await repositories.find_profile(session, user_id)
+async def _own_profile(
+    session: AsyncSession, user_id: str | None, *, lock: bool = False
+) -> AuthorProfile:
+    profile = await repositories.find_own_profile(session, user_id, lock=lock)
     if profile is None:
         raise NotFoundError("还没有作者资料", extra={"code": "profile_missing"})
     return profile
 
 
+async def _own_view(session: AsyncSession, profile: AuthorProfile) -> OwnProfile:
+    """The profile as its writer sees it; `profile` must have been read with what waits."""
+    proposal = None
+    if profile.proposed_name is not None and profile.proposed_bio is not None:
+        proposal = Proposal(
+            name=profile.proposed_name,
+            bio=profile.proposed_bio,
+            state="pending" if profile.proposed_at else "returned",
+            reason=profile.proposal_reason,
+        )
+    user_id = profile.user_id
+    return OwnProfile(
+        handle=profile.handle,
+        name=profile.name,
+        bio=profile.bio,
+        proposal=proposal,
+        is_public=await repositories.find_author(session, profile.handle) is not None,
+        awaits_first_post=user_id is not None
+        and not await repositories.has_been_published(session, user_id),
+    )
+
+
 async def get_own_profile(session: AsyncSession, user_id: str | None) -> OwnProfile:
-    profile = await _own_profile(session, user_id)
-    return OwnProfile(handle=profile.handle, name=profile.name, bio=profile.bio)
+    return await _own_view(session, await _own_profile(session, user_id))
 
 
-async def update_own_profile(
-    session: AsyncSession, user_id: str | None, data: ProfileInput
-) -> OwnProfile:
-    """Changes the profile there is; it never creates one (design D13)."""
-    await hold_membership(session, user_id)
-    current = await _own_profile(session, user_id)
+def _cleaned(data: ProfileInput, *, by_owner: bool) -> tuple[str, str]:
+    """The name and bio as they would be stored."""
     name, bio = data.name.strip(), data.bio.strip()
     # HTML shows a run of spaces as one, so two names differing only there would look the same;
     # a refused name is left as sent, or splitting would swallow the break it is refused for
     # NFC for the same reason: one composed and one decomposed letter look alike
     if not _refused_in_a_name(name):
         name = unicodedata.normalize("NFC", " ".join(name.split()))
-    found = (_name_error(name, by_owner=user_id is None), _bio_error(bio))
+    found = (_name_error(name, by_owner=by_owner), _bio_error(bio))
     if errors := [e.model_dump() for e in found if e]:
         raise ValidationFailed(errors)
-    # an unchanged name is not compared: saving a bio must not fail over the name
-    if name != current.name:
-        if user_id is None:
-            # the owner is not compared, but must wait like everyone else: swapping names with a
-            # writer at the same moment could leave both waiting on the unique index
+    return name, bio
+
+
+def _is_new_name(profile: AuthorProfile, name: str) -> bool:
+    """Whether the writer does not hold `name` already: a returned one is free again."""
+    return name != profile.name and not (profile.proposed_at and name == profile.proposed_name)
+
+
+async def _lock_for_writer(session: AsyncSession, user_id: str, name: str) -> AuthorProfile:
+    """The writer's profile, locked; and `name` compared with the others if it is new to them.
+    An unchanged name is not compared: saving a bio must not fail over the name."""
+    hold_names = False
+    while True:
+        await hold_membership(session, user_id)
+        seen = await _own_profile(session, user_id)
+        hold_names = hold_names or _is_new_name(seen, name)
+        if hold_names:  # before the profile row, never after it
             await lock_quota(session, _PEN_NAMES)
-        else:
-            await refuse_taken_name(session, current.id, name)
-    # read now: a rollback expires the row
-    handle = current.handle
+        profile = await _own_profile(session, user_id, lock=True)
+        if not _is_new_name(profile, name):
+            return profile
+        if hold_names:
+            await refuse_taken_name(session, profile.id, name)
+            return profile
+        # another save got in between and gave the name up: start over, holding `pen-names`
+        await session.rollback()
+        hold_names = True
+
+
+async def update_own_profile(
+    session: AsyncSession,
+    user_id: str | None,
+    data: ProfileInput,
+    *,
+    rate: KeyedWindowCounter,
+    clock: Callable[[], datetime],
+) -> OwnProfile:
+    """Changes the profile there is; it never creates one (design D13). The site owner's change
+    is public at once; another writer's waits for the owner once a post of theirs was public."""
+    if user_id is None:
+        return await _update_owners(session, data)
+    await hold_membership(session, user_id)
+    await _own_profile(session, user_id)  # a missing profile is told before anything wrong in it
+    name, bio = _cleaned(data, by_owner=False)
+    profile = await _lock_for_writer(session, user_id, name)
+    # what is stored already: what waits, or else what readers see
+    if profile.proposed_at:
+        stored = (profile.proposed_name, profile.proposed_bio)
+    elif profile.proposed_name is None:
+        stored = (profile.name, profile.bio)
+    else:  # returned: saving anything asks again, or takes it back
+        stored = None
+    if (name, bio) == stored:
+        return await _own_view(session, profile)
+
+    now = clock()
+    waiting = profile.proposed_at is not None
+    values: dict[str, str | datetime | None] = {
+        "proposed_name": None,
+        "proposed_bio": None,
+        "proposed_at": None,
+        "proposal_reason": None,
+    }
+    # looked at with the row held, so that an approval just committed is seen
+    if not await repositories.has_been_published(session, user_id):
+        values |= {"name": name, "bio": bio}
+    elif (name, bio) != (profile.name, profile.bio):
+        values |= {"proposed_name": name, "proposed_bio": bio, "proposed_at": now}
     try:
-        await repositories.update_profile(session, user_id, name=name, bio=bio)
+        await repositories.update_profile(session, profile.id, values)
+        # built before the commit releases the row, so it shows this write and no later one
+        saved = await _own_view(session, await _own_profile(session, user_id))
+        # last, so that a change refused for any other reason is not counted
+        if seconds := rate.take(user_id, now):
+            await session.rollback()
+            raise TooManyRequestsError(
+                f"24 小时内最多改 {rate.limit} 次资料",
+                seconds,
+                extra={"code": "profile_limit", "params": {"limit": rate.limit}},
+            )
+        try:
+            await session.commit()
+        except BaseException:
+            rate.give_back(user_id, now)  # only what was stored counts
+            raise
+    except IntegrityError as error:
+        await session.rollback()
+        if not repositories.is_name_conflict(error):
+            raise
+        raise _name_taken() from None
+    if values["proposed_at"] and not waiting:
+        # an alarm matches these exact words: nothing may be added to them (design D9)
+        logger.info("review_submitted")
+    return saved
+
+
+async def _update_owners(session: AsyncSession, data: ProfileInput) -> OwnProfile:
+    current = await _own_profile(session, None)
+    name, bio = _cleaned(data, by_owner=True)
+    # the owner is not compared, but must wait like everyone else: swapping names with a
+    # writer at the same moment could leave both waiting on the unique index
+    if name != current.name:
+        await lock_quota(session, _PEN_NAMES)
+    try:
+        await repositories.update_profile(session, current.id, {"name": name, "bio": bio})
+        saved = await _own_view(session, await _own_profile(session, None))
         await session.commit()
     except IntegrityError as error:
         await session.rollback()
         if not repositories.is_name_conflict(error):
             raise
         raise _name_taken() from None
-    return OwnProfile(handle=handle, name=name, bio=bio)
+    return saved

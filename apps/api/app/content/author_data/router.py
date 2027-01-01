@@ -132,6 +132,7 @@ async def leave_writing(
     if owner_id is not None:
         state.export_counts.drop(owner_id)
         state.submit_rate.drop(owner_id)
+        state.profile_rate.drop(owner_id)
     if state.storage.configured:
         # committed by now; after the answer, as many images take longer than a request may
         background.add_task(service.sweep_once, state.session_factory, state.storage, state.clock)

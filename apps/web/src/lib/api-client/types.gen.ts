@@ -798,9 +798,14 @@ export type Overview = {
 /**
  * OwnProfile
  *
- * What a writer sees of their own profile; the handle is read only.
+ * What a writer sees of their own profile; the handle is read only. `name` and `bio` are
+ * what readers see.
  */
 export type OwnProfile = {
+    /**
+     * Awaitsfirstpost
+     */
+    awaitsFirstPost: boolean;
     /**
      * Bio
      */
@@ -810,9 +815,14 @@ export type OwnProfile = {
      */
     handle: string;
     /**
+     * Ispublic
+     */
+    isPublic: boolean;
+    /**
      * Name
      */
     name: string;
+    proposal: Proposal | null;
 };
 
 /**
@@ -1102,6 +1112,30 @@ export type ProfileInput = {
      * Name
      */
     name: string;
+};
+
+/**
+ * Proposal
+ *
+ * A pen name and bio the site owner has not approved, waiting or returned with why.
+ */
+export type Proposal = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Reason
+     */
+    reason: string | null;
+    /**
+     * State
+     */
+    state: 'pending' | 'returned';
 };
 
 /**

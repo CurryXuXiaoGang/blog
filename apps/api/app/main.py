@@ -37,7 +37,7 @@ from app.core.quota import (
     WindowCounter,
     run_counter_expiry,
 )
-from app.core.quota.limits import DAILY_SUBMITS
+from app.core.quota.limits import DAILY_PROFILE_CHANGES, DAILY_SUBMITS
 from app.core.quota.slots import Places, Slots
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
@@ -164,6 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reaction_daily_rate = KeyedWindowCounter(500, 86400)
     app.state.export_rate = KeyedWindowCounter(5, 3600)  # a reader's own data, for each account
     app.state.submit_rate = KeyedWindowCounter(DAILY_SUBMITS, 86400)  # posts handed in for review
+    app.state.profile_rate = KeyedWindowCounter(DAILY_PROFILE_CHANGES, 86400)  # by a writer
     # an author's downloads of their own content in 24 hours, keyed by account id (design D8);
     # not export_rate, which limits a reader's data. A restart counts from nothing
     app.state.export_counts = KeyedWindowCounter(3, 86400)
@@ -177,6 +178,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.export_rate,
         app.state.submit_rate,
         app.state.write_rate,
+        app.state.profile_rate,
     ]
     # what a deleted account's notice runs; a change that keeps data about readers appends here
     owner = _settings.author_account_id

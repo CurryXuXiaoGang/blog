@@ -63,13 +63,17 @@ async def test_维护自己的资料__改笔名(writer: httpx.AsyncClient, db_se
     read = await writer.get(_PROFILE)
     post = await writer.get("/api/v1/posts/a")
 
-    expected = {"handle": "linyi", "name": "林二", "bio": "写工具"}
-    assert before.json() == {"handle": "linyi", "name": "林一", "bio": "旧简介"}
+    public = {"handle": "linyi", "name": "林一", "bio": "旧简介", "isPublic": True}
+    public |= {"awaitsFirstPost": False}
+    proposal = {"name": "林二", "bio": "写工具", "state": "pending", "reason": None}
+    expected = public | {"proposal": proposal}
+    assert before.json() == public | {"proposal": None}
     assert (saved.status_code, saved.json()) == (200, expected)
     assert read.json() == expected
-    assert post.json()["author"] == {"handle": "linyi", "name": "林二", "departed": False}
+    # the byline stays until the site owner approves
+    assert post.json()["author"] == {"handle": "linyi", "name": "林一", "departed": False}
     assert WRITER not in saved.text + read.text
-    assert await _stored(db_session) == {("curry", "curry", ""), ("linyi", "林二", "写工具")}
+    assert await _stored(db_session) == _UNTOUCHED
 
 
 async def test_维护自己的资料__站长改自己的资料(
@@ -82,7 +86,8 @@ async def test_维护自己的资料__站长改自己的资料(
         # only the case of its own name changes: no conflict with itself
         response = await owner.put(_PROFILE, json={"name": "Curry", "bio": ""})
 
-    assert response.json() == {"handle": "curry", "name": "Curry", "bio": ""}
+    public = {"proposal": None, "isPublic": True, "awaitsFirstPost": False}
+    assert response.json() == {"handle": "curry", "name": "Curry", "bio": ""} | public
 
 
 async def test_维护自己的资料__长度按码点计(writer: httpx.AsyncClient) -> None:
@@ -91,7 +96,8 @@ async def test_维护自己的资料__长度按码点计(writer: httpx.AsyncClie
 
     response = await writer.put(_PROFILE, json=content)
 
-    assert (response.status_code, response.json()) == (200, {"handle": "linyi", **content})
+    never = {"proposal": None, "isPublic": False, "awaitsFirstPost": True}
+    assert (response.status_code, response.json()) == (200, {"handle": "linyi", **content} | never)
 
 
 @pytest.mark.parametrize(
