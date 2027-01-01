@@ -116,7 +116,7 @@
 
 | 基线条款 | 证据 | 结论 |
 |---|---|---|
-| arch §2 全量检查 | 见「最终整组检查」；`make check` 与整套 `make e2e` 留给 PR | 部分：列出的几项通过，整条未跑 |
+| arch §2 全量检查 | 见「最终整组检查」；整套检查见「PR 上的整套检查」 | 符合（`3db46012`，GitHub） |
 | arch §3 分层 | `content/author_data/` 三层；名单行锁在 `core/writers`；`tests/unit/test_layering.py` | 符合 |
 | arch §3 个人数据与登记制 | 五张作者表与四张读者相关表都带 `user_id`，`tests/integration/author_content.py` 的 `OWNED`、`READER_OWNED` 守住，新增表会让它失败（只认列名 `user_id`）；计数器由 AR `按账号计次的计数器都已登记且注销即忘` 守住 | 符合 |
 | arch §3 迁移向前兼容 | `0016` 只加一张表、一个可空列；`test_migrations.py` `迁移后旧行保留` | 符合 |
@@ -135,6 +135,10 @@
 | prod AC-3 | 存储故障用例 | 符合 |
 | prod BR-12 | 导出是单个下载请求 | 不适用 |
 | prod AC-6 | 失败状态；无内容时只含资料的 ZIP | 符合 |
+
+### PR 上的整套检查
+
+PR 35（草稿）head `3db46012` 上 GitHub 检查 `check`、`make-check`、`e2e`、`security` 四项均为 SUCCESS（用 `gh pr view 35` 查得）。之后合入 origin/main（只带来 add-review-reminder，无冲突，合并提交 `f1928d6e`），本机复跑 `test_author_leave.py`、`test_author_export.py`、`test_account_events.py`、`test_author_and_reader.py`、`test_migrations.py` 共 173 passed，`openspec validate --all --strict` 21 项通过。合并后的提交没有推送，GitHub 未对它跑检查。
 
 ### 最终整组检查
 
@@ -226,7 +230,7 @@
 3. 与删除同时到达的一次浏览，可能在删除后又写回一行阅读量（`add_view` 不锁文章）。只是一个数字，不含读者信息。
 4. 已过守卫的请求可能在计数器清掉之后再记一次（导出次数等），账号编号在进程内存里最多再留 24 小时多 1 分钟。
 5. `test_admin_access.py` `拒绝时不泄露内容是否存在` 的令牌在收集用例时签发、有效 15 分钟；整组跑得慢时会以 401 失败，单独跑通过。不是本批引入的行为。
-6. 删除行的 `deleted_at`、图片的 `object_removed_at` 仍能看出退出时间；同一个月退出的人很少时，可据此猜到某个保留地址属于哪批记录。
+6. 删除行的 `deleted_at`、图片的 `object_removed_at` 仍能看出退出时间；同一个月退出的人很少时，可据此猜到某个保留地址属于哪批记录。另外，注销时删除行的 `deleted_at` 与同一事务写入的注销标记时间相同，标记保留期内（以及数据库备份里）可把这些空行对回账号编号。
 7. 某张图（不是第一张）永久缺失时，该账号每次导出都中途失败且计次；第一张缺失时页面一直提示存储「暂时」不可用。
 8. 与退出重叠的新建请求可能回 409 `id_in_use`（提交后重读时行已被清理）。
 9. 由受邀作者改配置为站长的账号，注销时其名下的作者行不处理，账号编号留在行里（规格要求站长通知不动作者内容）。
@@ -388,7 +392,7 @@ CRITICAL 1，WARNING 0，SUGGESTION 2。
 
 ### CRITICAL
 
-1. `tasks.md:20` 任务 3.3 未勾选（流程项，不是代码缺陷）。它等的是 PR 上的整套检查：本次查到 `3db46012` 上 `check`、`make-check`、`e2e`、`security` 均为 SUCCESS。最小修法：把这一结果写入 Implementation Evidence 并勾选 3.3。处理结论：**待实现方处理**（复查不改 tasks.md）。
+1. `tasks.md:20` 任务 3.3 未勾选（流程项，不是代码缺陷）。它等的是 PR 上的整套检查：本次查到 `3db46012` 上 `check`、`make-check`、`e2e`、`security` 均为 SUCCESS。最小修法：把这一结果写入 Implementation Evidence 并勾选 3.3。处理结论：**已处理**。结果写入「Implementation Evidence」的「PR 上的整套检查」，3.3 已勾选。
 
 ### WARNING
 
@@ -396,8 +400,8 @@ CRITICAL 1，WARNING 0，SUGGESTION 2。
 
 ### SUGGESTION
 
-1. 导出次数是从第一次起算的固定 24 小时窗口（`apps/api/app/core/quota/__init__.py:77` 起，`content/author_data/service.py:127,139`），不是滑动窗口：窗口交界前后任意 24 小时内最多可到 5 次。最小修法：在 design D8 写明「固定窗口」；若要严格「任意 24 小时 3 次」，改为记每次时间。处理结论：待定。
-2. 注销时删除行的 `deleted_at`（`content/author_data/repositories.py:121,134` 的 `now()`）与同一事务写的注销标记时间相同，标记保留期内（以及数据库备份里）可把这些空行对回账号编号。规格只要求这些行不含账号编号，已满足。最小修法：在遗留问题 6 补记这一点。处理结论：待定。
+1. 导出次数是从第一次起算的固定 24 小时窗口（`apps/api/app/core/quota/__init__.py:77` 起，`content/author_data/service.py:127,139`），不是滑动窗口：窗口交界前后任意 24 小时内最多可到 5 次。最小修法：在 design D8 写明「固定窗口」；若要严格「任意 24 小时 3 次」，改为记每次时间。处理结论：**写明，不改代码**。design D8 写明固定窗口；author-data 增量的「导出自己的内容」措辞改准。页面文案「每 24 小时最多 3 次」未改。
+2. 注销时删除行的 `deleted_at`（`content/author_data/repositories.py:121,134` 的 `now()`）与同一事务写的注销标记时间相同，标记保留期内（以及数据库备份里）可把这些空行对回账号编号。规格只要求这些行不含账号编号，已满足。最小修法：在遗留问题 6 补记这一点。处理结论：**记入遗留问题 6，不改代码**。
 
 ### 取证（本次自己运行，均在本机）
 
