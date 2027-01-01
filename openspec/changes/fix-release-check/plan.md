@@ -40,7 +40,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 - OpenSpec tasks: 1.3、1.4
 - Proves: 无（skip_specs）
-- Files: 新建 `openspec/changes/fix-timing-tests/verification.md`；`plain.py` 只临时改、用编辑工具改回
+- Files: 新建 `openspec/changes/fix-release-check/verification.md`；`plain.py` 只临时改、用编辑工具改回
 - 内容: 逐处去掉 `_block_check`、`_inline_check`、`updatepos`、`_show`、`_show_line` 的 check，新旧各跑两条计时测试；
   `taskpolicy -b` 新旧各 5 次；CPython 3.14.11 与 3.14.4 跑新测试
 - Verify: 旧测试在正常核抓到的每一处新测试也抓到；`git diff --stat apps/api/app` 为空
