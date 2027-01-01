@@ -10,3 +10,58 @@
 .count {
   white-space: pre;
 }
+
+/* The article brings its own spacing; on a narrow screen its wide parts scroll by themselves. */
+.reviewed {
+  min-width: 0;
+}
+
+.details {
+  margin: 0;
+}
+
+.details dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.details dd {
+  margin: 0 0 var(--space-2);
+}
+
+.images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.images img {
+  max-width: 100%;
+  max-height: var(--aside-width);
+  height: auto;
+}
+
+.summary {
+  min-height: var(--tap-target);
+  cursor: pointer;
+}
+
+.source {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.mark {
+  color: var(--muted);
+  user-select: none;
+}
+
+.decide {
+  justify-content: flex-end;
+}

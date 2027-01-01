@@ -9,6 +9,8 @@ type Props = Omit<ConfirmText, 'lines'> & {
   open: boolean
   /** Said after the list. */
   closing?: string
+  /** What is asked for before the answer can be yes, such as a reason. */
+  children?: ReactNode
   /** What the author wrote, quoted in the first line: marked so that it is read as it is. */
   authored?: string
   /** The language of the post `authored` is from; unknown counts as Chinese. */
@@ -27,6 +29,7 @@ export default function ConfirmDialog(props: Props) {
     title,
     lines,
     closing,
+    children,
     authored,
     language,
     confirm,
@@ -106,6 +109,7 @@ export default function ConfirmDialog(props: Props) {
         </ul>
       )}
       {closing && <p className={styles.text}>{closing}</p>}
+      {children}
       <div className={`${styles.choices} ${styles.answers}`}>
         <button type="button" className={styles.button} disabled={busy} onClick={onCancel}>
           {cancel}

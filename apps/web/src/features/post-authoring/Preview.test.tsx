@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renewSession } from '@/lib/login'
+import { IsOwner } from './isOwner'
 import Preview from './Preview'
 import { renderIn } from './testLang'
 
@@ -260,5 +261,35 @@ describe('预览里的图片', () => {
     await fail('外')
 
     expect(read).not.toHaveBeenCalled()
+  })
+})
+
+describe('预览', () => {
+  const body = '![外面的图](https://elsewhere.example/a.png)\n\n[外站](https://elsewhere.example/)'
+
+  it.each([
+    ['其他作者', false, 0],
+    ['站长', true, 1],
+  ])('其他作者的外站图片 / %s', async (_who, isOwner, images) => {
+    const { container } = render(
+      <IsOwner value={isOwner}>
+        <Preview {...SAVED} {...withBody(body)} />
+      </IsOwner>,
+    )
+    await act(async () => {})
+
+    const content = postBody(container)!
+    expect(content.querySelectorAll('img')).toHaveLength(images)
+    const link = within(content as HTMLElement).getByRole('link', { name: '外站' })
+    expect(link).toHaveAttribute('target', '_blank')
+    const rel = link.getAttribute('rel')!.split(' ')
+    expect(rel).toContain('noopener')
+    // 公开后别人的外站链接不带来源，预览一样
+    expect(rel.includes('noreferrer')).toBe(!isOwner)
+    if (!isOwner) {
+      expect(
+        within(content as HTMLElement).getByRole('link', { name: '外面的图' }),
+      ).toHaveAttribute('href', 'https://elsewhere.example/a.png')
+    }
   })
 })
