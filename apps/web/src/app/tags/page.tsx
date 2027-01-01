@@ -65,7 +65,7 @@ async function openTags(searchParams: Props['searchParams']) {
   const { category } = opened
   if (tags.length === 0) {
     if (!category || page > 1) return null
-    const posts: PostPage = { items: [], total: 0, page: 1, pageSize: 10 }
+    const posts: PostPage = { items: [], total: 0, page: 1, pageSize: 10, sorts: [] }
     return { ...opened, posts }
   }
   const posts = await readPosts(name, page)

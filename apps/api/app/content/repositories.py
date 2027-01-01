@@ -27,6 +27,7 @@ from app.content.authors.models import AuthorProfile
 from app.content.interactions.models import PostLike, PostViewCount
 from app.content.models import Language, Post, PostSlug, PostStatus, PostWorkingCopy
 from app.content.review.models import PostReview
+from app.content.schemas import SortKey
 from app.core.db.ownership import owned_by, same_owner
 
 
@@ -55,13 +56,21 @@ def _month() -> ColumnElement[str]:
     return func.to_char(func.timezone("Asia/Shanghai", Post.published_at), "YYYY-MM")
 
 
+# aliased, or the subquery that reads a row's views would correlate to the joined table
+_RANKED = aliased(PostViewCount)
+
+
 def _browsed(
     tag_key: str | None,
     month: str | None,
     language: Language | None,
     author: str | None,
+    sort: SortKey,
 ) -> Select[Post, str]:
     statement = _published()
+    if sort == "views":
+        # the ranking leaves out what nobody has read
+        statement = statement.join(_RANKED, (_RANKED.post_id == Post.id) & (_RANKED.views > 0))
     if tag_key is not None:
         statement = statement.where(Post.tag_keys.contains([tag_key]))
     if month is not None:
@@ -88,8 +97,9 @@ async def count_published(
     month: str | None = None,
     language: Language | None = None,
     author: str | None = None,
+    sort: SortKey = "latest",
 ) -> int:
-    browsed = _browsed(tag_key, month, language, author)
+    browsed = _browsed(tag_key, month, language, author, sort)
     statement = select(func.count()).select_from(browsed.subquery())
     return (await session.execute(statement)).scalar_one()
 
@@ -116,15 +126,25 @@ async def list_published(
     author: str | None = None,
     with_views: bool,
     with_likes: bool,
+    sort: SortKey = "latest",
 ) -> Sequence[Row[Post, str, AuthorProfile | None, int | None, int | None]]:
     """A page of the list; a number not asked for is NULL, and nothing is read for it."""
+    browsed = _browsed(tag_key, month, language, author, sort)
+    first: tuple[ColumnElement[int], ...] = ()
+    if sort == "likes":
+        liked = select(PostLike.post_id, func.count().label("n")).group_by(PostLike.post_id)
+        counts = liked.subquery()
+        browsed = browsed.outerjoin(counts, counts.c.post_id == Post.id)
+        first = (func.coalesce(counts.c.n, 0).desc(),)
+    elif sort == "views":
+        first = (_RANKED.views.desc(),)
     statement = (
-        _with_profile(_browsed(tag_key, month, language, author))
+        _with_profile(browsed)
         .add_columns(
             (_views() if with_views else null()).label("views"),
             (_likes() if with_likes else null()).label("likes"),
         )
-        .order_by(Post.published_at.desc(), Post.id.desc())
+        .order_by(*first, Post.published_at.desc(), Post.id.desc())
         .offset(offset)
         .limit(limit)
     )
