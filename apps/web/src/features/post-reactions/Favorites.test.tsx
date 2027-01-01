@@ -265,6 +265,34 @@ describe('我的收藏列表', () => {
     expect(screen.getByRole('heading', { name: '我的收藏' })).toHaveFocus()
   })
 
+  it('取消时文章刚下线 / 说明原因，不带标题；列表空了也保留，点别的取消时清掉', async () => {
+    vi.mocked(listMyFavorites).mockResolvedValue(listed(2, 1, 2))
+    await open()
+    vi.mocked(unfavoritePost).mockResolvedValueOnce(refused(404))
+    vi.mocked(listMyFavorites).mockResolvedValue(listed(1, 1, 1))
+    await click(remove(2))
+
+    const why = screen.getByText('这篇文章已下线')
+    expect(why.closest('[role="status"]')).not.toBeNull()
+    expect(why).toHaveTextContent(/^这篇文章已下线$/)
+
+    vi.mocked(listMyFavorites).mockResolvedValue(listed(0, 1, 0))
+    await click(remove(1))
+    expect(screen.queryByText('这篇文章已下线')).toBeNull()
+    expect(screen.getByText('还没有收藏')).toBeInTheDocument()
+  })
+
+  it('取消时最后一篇刚下线 / 列表空了说明仍在', async () => {
+    vi.mocked(listMyFavorites).mockResolvedValue(listed(1, 1, 1))
+    await open(1, 'en')
+    vi.mocked(unfavoritePost).mockResolvedValue(refused(404))
+    vi.mocked(listMyFavorites).mockResolvedValue(listed(0, 1, 0))
+    await click(screen.getByRole('button', { name: 'Remove: 第 1 篇' }))
+
+    expect(screen.getByText('No favorites yet')).toBeInTheDocument()
+    expect(screen.getByText('This post has been taken offline')).toBeInTheDocument()
+  })
+
   it('各处列表中英混排 / 标题标明各自文章的语言，取消后的提示里也是', async () => {
     const english = { ...post(2), title: 'Second', language: 'en' }
     // An answer from an older API says no language: Chinese, as on the article page.

@@ -127,6 +127,16 @@ describe('下线文章的点赞收藏', () => {
     expect(items()).toHaveLength(51)
   })
 
+  it('取页中途又有文章下线 / 重复的记录只列一次', async () => {
+    vi.mocked(listMyOfflineReactions)
+      .mockResolvedValueOnce(listed(many.slice(0, 50), 51))
+      // A newer record pushed the 50th onto the second page.
+      .mockResolvedValueOnce(listed(many.slice(49), 52, 2))
+    await open()
+
+    expect(items()).toHaveLength(51)
+  })
+
   it('取页中途记录变少 / 空页就停', async () => {
     vi.mocked(listMyOfflineReactions)
       .mockResolvedValueOnce(listed(many.slice(0, 50), 51))

@@ -65,7 +65,8 @@ export default function OfflineReactions({ onSignedOut }: Props) {
         if (!answer.ok) return answer
         items.push(...answer.data.items)
         if (answer.data.items.length === 0 || items.length >= answer.data.total) {
-          return { ok: true, data: items }
+          // Pages are counted by position: a post going offline in between repeats a record.
+          return { ok: true, data: [...new Map(items.map((item) => [keyOf(item), item])).values()] }
         }
       }
     }

@@ -36,6 +36,8 @@ export default function Favorites(props: Props) {
   const [removing, setRemoving] = useState<string | null>(null)
   const [problem, setProblem] = useState<{ slug: string; failure: ReaderFailure } | null>(null)
   const [removed, setRemoved] = useState<Favorite | null>(null)
+  // The last one asked to be removed had gone offline instead.
+  const [wentOffline, setWentOffline] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
   const buttons = useRef(new Map<string, HTMLButtonElement>())
   const noticeId = useId()
@@ -88,6 +90,7 @@ export default function Favorites(props: Props) {
     setRemoving(slug)
     setProblem(null)
     setRemoved(null)
+    setWentOffline(false)
     const answer = await callReader(authUrl, (options) =>
       unfavoritePost({ ...options, path: { slug } }),
     )
@@ -101,7 +104,10 @@ export default function Favorites(props: Props) {
     // Its button is about to go.
     heading.current?.focus()
     if (answer.ok) setRemoved(favorite)
-    else onWentOffline()
+    else {
+      setWentOffline(true)
+      onWentOffline()
+    }
     setResult((shown) =>
       shown?.ok
         ? {
@@ -142,6 +148,7 @@ export default function Favorites(props: Props) {
             onExpire={again}
           />
         )}
+        {list && wentOffline && <span>{t('offlinePost')}</span>}
         {list && removed && (
           <span>
             {lead}

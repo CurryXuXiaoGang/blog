@@ -218,7 +218,7 @@ describe('下线文章的点赞收藏', () => {
 
     expect(screen.queryByText('甲篇')).toBeNull()
     expect(screen.queryByText(/已取消收藏/)).toBeNull()
-    expect(screen.getByText('这篇文章已下线')).toBeInTheDocument()
+    expect(screen.getByRole('listitem')).toHaveTextContent('这篇文章已下线')
     expect(listMyOfflineReactions).toHaveBeenCalledTimes(2)
   })
 
