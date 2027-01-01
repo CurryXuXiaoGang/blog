@@ -81,7 +81,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] `messages.ts` 中英各加：`tagCategories`「分类」/「Categories」、`tagAtMost`「（最多 {n} 个）」/「(up to {n})」；`tagPlaceholder` 改为「也可以自己输入别的标签」/「Or type another tag」
   - [ ] `function toggle(category: Category): void`：按 `tagKey` 判断 `current()` 里有没有。有 → `onEdit` 去掉所有同 key 的并 `setSaid(tagRemoved)`；没有 → `add([category])`，返回非空（被拒）就此结束。之后若 `tagKey(text) === tagKey(category)` 则 `setText('')`。不调用 `keepPlace`（按钮不消失）
   - [ ] 渲染按 P1、P2：按钮 `type="button"`、类 `button tag category`、`lang={CONTENT_LANG}`、`aria-pressed`（按 `tagKey` 对 `value`）、`disabled={readOnly}`、`onPointerDown={keepFocus}`。带 × 的列表只列 `categoryOf` 无值的，列空时不渲染 `ul`
-  - [ ] D14、D15：`.category` 用 `border-radius: var(--radius-pill)`、`background-color: var(--surface)`、`color: var(--fg-2)`、`border-color: var(--border-input)`，悬停照次要按钮换 `surface-warm`，只读时字用 `--muted`；`data-name` 加 `::after`（`content: attr(data-name)`、加粗、`visibility: hidden`、高 0）撑住加粗后的宽度，注意 `.tag` 的 `gap` 不能给它留空隙
+  - [ ] D14、D15：`.category` 用 `border-radius: var(--radius-pill)`、`background-color: var(--surface)`、`color: var(--fg-2)`、`border-color: var(--border)`（D15，已批准的偏离；焦点环不动），悬停照次要按钮换 `surface-warm`，只读时字用 `--muted`；`data-name` 加 `::after`（`content: attr(data-name)`、加粗、`visibility: hidden`、高 0）撑住加粗后的宽度，注意 `.tag` 的 `gap` 不能给它留空隙
   - [ ] CSS 放在 `.button…:hover` 之后：上面那条规则；`.button.category[aria-pressed='true']:disabled { color: var(--muted); }`（P5）
 - Verify:
   - `pnpm --dir apps/web exec vitest run src/features/post-authoring` → 全部 passed（含 `Editor.test.tsx`、`messages.test.ts`）
