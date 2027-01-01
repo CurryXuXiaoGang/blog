@@ -38,6 +38,8 @@ _LOOK_ALIKES = str.maketrans(CONFUSABLES)
 # spaces, dashes and underscores by category; dots and the emoji variation selector one by one
 _IGNORED_CATEGORIES = frozenset({"Zs", "Pd", "Pc"})
 _IGNORED = frozenset(".·・•‧。\ufe0f")
+# minus signs, hyphen bullet and dot operators, which their category does not call dashes or dots
+_IGNORED_LOOK_ALIKES = frozenset("\u2212\u02d7\u2043\u2219\u22c5")
 # written together with Chinese characters, kana and Hangul, in one name, as a matter of course
 _EAST_ASIAN = frozenset(
     {"CJK", "IDEOGRAPHIC", "HIRAGANA", "KATAKANA", "KATAKANA-HIRAGANA", "VERTICAL"}
@@ -53,7 +55,8 @@ def _skeleton(name: str) -> str:
     kept = "".join(
         char
         for char in folded
-        if unicodedata.category(char) not in _IGNORED_CATEGORIES and char not in _IGNORED
+        if unicodedata.category(char) not in _IGNORED_CATEGORIES
+        and char not in _IGNORED | _IGNORED_LOOK_ALIKES
     )
     # a name made of ignored characters only is compared as it stands
     return kept or folded

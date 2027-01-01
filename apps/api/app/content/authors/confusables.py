@@ -3,11 +3,11 @@
 Source: https://www.unicode.org/Public/security/latest/confusables.txt
 Version 18.0.0, 2026-08-06. Copyright (c) Unicode, Inc.; licence in LICENSES/Unicode-3.0.txt.
 
-Only the rows a pen name needs are kept (add-profile-review D11), 298 of them:
+Only the rows a pen name needs are kept (add-profile-review D11), 299 of them:
 - 291 rows whose source is a Latin, Cyrillic or Greek letter outside ASCII that canonical
   decomposition leaves as it is, and whose target is made of such letters only;
 - the ASCII rows for 0, 1, I, m and |;
-- U+2ED3 and U+672B, the two Chinese characters that pass for one in a reserved name.
+- U+2ED3, U+2ED1 and U+672B, the three Chinese characters that pass for one in a reserved name.
 Full-width and mathematical letters need no row: compatibility decomposition handles them.
 """
 
@@ -238,6 +238,7 @@ CONFUSABLES: dict[str, str] = {
     "\u2184": "\u0254",
     "\u2c6b": "Z",
     "\u2c6c": "z",
+    "\u2ed1": "\u9577",
     "\u2ed3": "\u957f",
     "\u672b": "\u672a",
     "\ua645": "\u01a8",

@@ -158,6 +158,13 @@ _PASSING_FOR_RESERVED = [
     "ѕtaff",
     "0wner",
     "系统。",
+    # minus signs, hyphen bullet and dot operators are dashes and dots too
+    "Ad\u2212min",
+    "Ad\u02d7min",
+    "Ad\u2043min",
+    "c\u2219urry",
+    "c\u22c5urry",
+    "站\u2ed1",
 ]
 
 _ORDINARY = [
@@ -261,7 +268,16 @@ def test_不能冒用的笔名__不同的名字(new: str, old: str) -> None:
     assert not names.alike(new, old)
 
 
-_EXTRA_ROWS = {"0": "O", "1": "l", "I": "l", "m": "rn", "|": "l", "\u2ed3": "长", "\u672b": "未"}
+_EXTRA_ROWS = {
+    "0": "O",
+    "1": "l",
+    "I": "l",
+    "m": "rn",
+    "|": "l",
+    "\u2ed3": "长",
+    "\u2ed1": "長",
+    "\u672b": "未",
+}
 
 
 def _letter_of_the_three(char: str) -> bool:
