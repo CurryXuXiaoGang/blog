@@ -18,17 +18,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.models import Post, PostWorkingCopy
 from app.content.review import service as review_service
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
-from tests.auth_keys import sign
+from tests.auth_keys import jwks, sign
 from tests.integration.admin_client import (
     AUTHOR,
+    JWK,
     KEY,
     WRITER,
     WRITER_B,
+    build_app,
     same_app_client,
+    token,
 )
 from tests.integration.author_content import stored_rows
 from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post, make_profile
+from tests.integration.test_credential_privacy import _restore_log_level
 from tests.integration.test_media_serving import _upload
 from tests.integration.test_review_read import _submit, _wire
 from tests.integration.test_review_submit import (
@@ -46,8 +50,9 @@ from tests.integration.test_review_submit import (
     owner,
     writer,
 )
+from tests.service_logs import served
 
-__all__ = ["_writers", "app", "owner", "writer"]  # fixtures
+__all__ = ["_restore_log_level", "_writers", "app", "owner", "writer"]  # fixtures
 
 _SITE = "/api/v1/admin/site"
 _ALL = f"{_SITE}/posts"
@@ -720,3 +725,29 @@ async def test_总后台读等待审核的内容__拿错凭证_查询令牌进�
             nothing = await console.request(method, path)
             _refused(asked, 401, "unauthenticated")
             assert _wire(asked) == _wire(nothing), (method, path)
+
+
+@pytest.mark.usefixtures("_restore_log_level")
+async def test_只在需要身份的接口读取登录Cookie__打开后台页面_日志无令牌(
+    postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good = token()
+    app = build_app(postgres_url, log_level="DEBUG")
+    serve_keys = httpx.MockTransport(lambda _: httpx.Response(200, json=jwks(JWK)))
+    # a real server, so that its access log is searched too
+    async with served(app) as client, httpx.AsyncClient(transport=serve_keys) as keys:
+        # once this is answered the app has started, and has the verifier whose keys are replaced
+        assert (await client.get("/healthz")).status_code == 200
+        app.state.token_verifier.http = keys
+        assert logging.getLogger().level == logging.DEBUG
+        # what the site sends when it asks who opens an admin page
+        answer = await client.get(_SITE, headers={"Cookie": f"cx_access={good}"})
+
+    assert answer.status_code == 200
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err
+    # the search looks at the real thing: the request is in the access log
+    assert _SITE in logged
+    for secret in (good, *good.split(".")[1:]):
+        assert secret not in logged
+        assert secret not in answer.text

@@ -10,6 +10,7 @@ import {
   test,
   type APIRequestContext,
   type BrowserContext,
+  type Locator,
   type Page,
 } from '@playwright/test'
 import { resetFakeAuth, setAccount, signIn } from './auth'
@@ -21,6 +22,7 @@ import {
   clearWorkingCopies,
   removeWriter,
   seedAuthor,
+  seedPosts,
 } from './seed'
 import { expectTapTarget } from './tap'
 
@@ -342,6 +344,147 @@ for (const width of [320, 390, 1280]) {
     await expectAccessible(page)
   })
 }
+
+test('审核页 / 卡片里的字上下留白和左右一样', async ({ page }) => {
+  await submit({ title: '示例：留白', slug: 'room' })
+  await openWaiting(page)
+  await expect(button(page, '通过并发布')).toBeEnabled()
+
+  /** From the card's border to its first and last words, and to their left. */
+  const room = (card: Locator) =>
+    card.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      const words = document.createRange()
+      const texts: DOMRect[] = []
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent!.trim() || !node.parentElement!.checkVisibility()) continue
+        words.selectNodeContents(node)
+        texts.push(...words.getClientRects())
+      }
+      return {
+        top: Math.min(...texts.map((t) => t.top)) - box.top,
+        bottom: box.bottom - Math.max(...texts.map((t) => t.bottom)),
+        left: Math.min(...texts.map((t) => t.left)) - box.left,
+      }
+    })
+  const main = page.getByRole('main')
+  const cards = [
+    main
+      .locator('div')
+      .filter({ has: page.locator('dl') })
+      .last(),
+    main.getByRole('region', { name: '提交的内容' }),
+    main.locator('details'),
+  ]
+  for (const card of cards.slice(0, 2)) await expect(card).toHaveCSS('padding', '16px')
+  await expect(cards[2]!).toHaveCSS('padding', '0px 16px')
+
+  // The first card's words start at its padding; the folded one has a marker before its words.
+  const { left } = await room(cards[0]!)
+  for (const [index, card] of cards.entries()) {
+    const { top, bottom } = await room(card)
+    // Letters sit a few pixels inside their line.
+    for (const [edge, size] of Object.entries({ top, bottom }))
+      expect(
+        Math.abs(size - left),
+        `card ${index}: ${edge} ${size}, left ${left}`,
+      ).toBeLessThanOrEqual(8)
+  }
+})
+
+test('审核页 / 320px：最长的标题、摘要、地址、标签、笔名和长网址，不横向滚动', async ({ page }) => {
+  const unbroken = (length: number, start = '') => start.padEnd(length, 'W')
+  clearAuthors()
+  seedAuthor({ userId: writer, handle: 'linyi', name: unbroken(30) })
+  await submit({
+    title: unbroken(120),
+    slug: 'w'.repeat(100),
+    summary: unbroken(300),
+    tags: [1, 2, 3, 4, 5].map((n) => unbroken(30, `t${n}`)),
+    // Long enough to read for hours.
+    body: [
+      `https://example.com/${'a'.repeat(300)}`,
+      `![](https://example.com/${'b'.repeat(300)}.png)`,
+      '长'.repeat(90_000),
+    ].join('\n\n'),
+  })
+  await page.setViewportSize({ width: 320, height: 800 })
+  await page.goto('/write/admin')
+  await rows(page).getByRole('link', { name: '审核' }).click()
+  await expect(button(page, '通过并发布')).toBeEnabled()
+  await expect(page.getByText(/约 \d{3} 分钟读完/)).toBeVisible()
+  await page.getByText('正文原文').click()
+  expect(await sideways(page)).toBe(0)
+  for (const name of ['退回', '通过并发布']) {
+    await button(page, name).click()
+    expect(await sideways(page)).toBe(0)
+    // The dialog scrolls by itself, so the page's width says nothing of it.
+    expect(await dialog(page).evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0)
+    await dialog(page).getByRole('button', { name: '取消' }).click()
+  }
+})
+
+test('从写作页进后台 / 别人的写作页不下载后台的代码', async ({ browser }) => {
+  /** Whether any script of a page holds a sentence only the admin pages say. */
+  const downloaded = async (as?: string, path = '/write') => {
+    const context = await browser.newContext()
+    await stubExternalSites(context)
+    await signIn(context, 'author', { account: as })
+    const page = await context.newPage()
+    const scripts: Promise<string>[] = []
+    page.on('response', (response) => {
+      if (response.url().endsWith('.js')) scripts.push(response.text())
+    })
+    await page.goto(path, { waitUntil: 'networkidle' })
+    const texts = await Promise.all(scripts)
+    await context.close()
+    return texts.some((text) => text.includes('Approve and publish'))
+  }
+
+  expect(await downloaded(writer)).toBe(false)
+  // Nor the site owner's: the link alone is drawn there.
+  expect(await downloaded()).toBe(false)
+  // The sentence is one the search would find where the code is.
+  expect(await downloaded(undefined, '/write/admin')).toBe(true)
+})
+
+test('审核陌生人的内容不伤到站长 / 从后台点页眉链接出去，自己文章的外站图片照常显示', async ({
+  page,
+}) => {
+  seedPosts([
+    {
+      slug: 'own-picture',
+      title: '站长的图',
+      body: '![外面](https://example.com/own.png)',
+      publishedAt: '2026-12-20T00:00:00Z',
+    },
+  ])
+  const picture = await page.screenshot()
+  await page.route('https://example.com/**', (route) =>
+    route.fulfill({ contentType: 'image/png', body: picture }),
+  )
+  await page.goto('/write/admin')
+  // Read by the browser: by now the links are React's, not the server's plain ones.
+  await expect(page.getByText('没有待审核的内容')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  // Lasts only as long as the document does: says which way the link was followed.
+  await page.evaluate(() => Object.assign(window, { sameDocument: true }))
+  await page.getByRole('banner').getByRole('link', { name: '博客', exact: true }).click()
+  await page.waitForURL(`${SITE}/`)
+  await page.waitForLoadState('networkidle')
+  // Followed without a page load, so the admin's headers still hold here; the post is then a load
+  // of its own, which drops them.
+  expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true)
+  await page.getByRole('link', { name: '站长的图' }).first().click()
+
+  await expect
+    .poll(() =>
+      page.getByRole('img', { name: '外面' }).evaluate((img: HTMLImageElement) => img.naturalWidth),
+    )
+    .toBeGreaterThan(0)
+  expect(await page.evaluate(() => 'sameDocument' in window)).toBe(false)
+})
 
 test('只用键盘审核：到审核页、通过', async ({ page, request }) => {
   await submit({ title: '示例：只用键盘', slug: 'keys-only' })
