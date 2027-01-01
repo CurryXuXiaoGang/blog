@@ -58,7 +58,7 @@
 - **D34 没勾选时不发请求；同时在浏览器里查笔名为空、地址格式不对，用现有的和上表里的文字** —— 服务端照样检查 —— Agent 自定。
 - **D35 同意那一句里的三个链接在新标签页打开** —— 填了一半的表不会丢 —— Agent 自定。
 - **D36 守则换版本后取消勾选，并重新问一次版本号** —— 之前的同意不算新版本的 —— Agent 自定。
-- **D37 开始写作页读不出身份时用现有的「这一页读不出来」加重试；操作太快也用现有那句** —— 不另造文字 —— Agent 自定。
+- **D37 开始写作页读不出身份时用现有的「这一页读不出来」加重试；操作太快也用现有那句** —— 不另造文字 —— Agent 自定。开始写作这张表上的英文后来换成单独一句，见下面的页面文字表（协调者决定，2027-01-02）。
 - **D38 三种新的 403（没开始、停写、关闭）会停掉自动保存和图片上传队列；图片区旁也显示原因** —— 再试也不会成功 —— Agent 自定。
 - **D39 页面部分不派实施子代理，由页面会话自己写** —— 偏离「只用 subagent-driven-development」的执行方式 —— 协调者决定，2027-01-02。
 - **D40 `eslint.config.mjs` 的文字表清单加两行**（`features/open-writing/messages.ts`、`guidelines.ts`）—— 界面文字只许写在清单里的文件，新能力的文字单独成表，不进每个公开页面都下载的那张；规则本身不放宽 —— 协调者决定，2027-01-02。
@@ -67,29 +67,32 @@
 - **D43 开始写作与写作接口共用每个账号每分钟 120 次的写请求计数** —— 备选：只靠 24 小时 3 次（只计成功的，填错的可以无限次重试）—— 要计：派活方决定，2027-01-02。怎么计 Agent 自定：登录检查通过后、看正文和拿任何锁之前计，所以填错的、读不出来的、太大或没收完的也算；没登录、已注销的不算，站长不计；超出答 429 `too_fast` 带 `Retry-After`，与写作接口相同（提交 `a5f44ab6`）—— BR-11。
 - **D44 开始写作的正文形状不对时，也答 400 `validation_failed` 加 `errors`** —— 备选：沿用 `/api/v1/me/` 原来的英文 400，页面指不到字段 —— 要指出字段：派活方决定，2027-01-02。怎么指 Agent 自定：少了字段是该字段 `required`，类型不对是该字段 `invalid_format`；没有正文是 `body` `required`；读不成 JSON、不是对象、带了不认识的字段都是 `body` `invalid_format`（不照抄对方起的字段名）；只改这一个接口，其他读者接口的 400 一字不变（提交 `a5f44ab6`）。
 - **D45 归档前补的增量** —— `media`「未登录与无权」加前提「开放写作关闭」；`integration-curryxu`「未过两步验证时给链接」与 `post-authoring`「编辑途中失去权限」里会看到两步验证提示的人改为站长（关着时还有没开始过的账号）—— 与下面「谁能做什么」一致 —— 补哪几条派活方决定，`post-authoring` 那一处与措辞 Agent 自定，2027-01-02。
+- **D46 接受：关着时两页的响应头比不存在的网址多出改写标记** —— 多的是 `x-middleware-rewrite`，带 `RSC` 请求头时还有 `x-nextjs-rewritten-path`。它只说明这个地址被单独处理过，看不出某个人的状态。备选：`proxy.ts` 放行，由两页自己 `notFound()`（本机 `next build` 加 `next start` 试过，Next 16.5.2）—— 改写标记没了，却多出页面样式的 `link` 预加载头；普通请求的正文变成要靠脚本才画得出的错误外壳；只带 `RSC: 1` 的请求从 404 变成 307。已改回 —— 退路由派活方决定，取舍 Agent 自定，2027-01-02。
+- **D47 端到端里调替身登录服务，连接断开时重发一次** —— 只认 `UND_ERR_SOCKET`、`ECONNRESET`；断开原因没查到。`call` 的用处（读计数、签令牌、按给定值设账号、清零）重发结果都一样，没有排除的 —— 派活方决定。测试放在 `apps/web/src/`（Vitest 只收这里），用环境变量 `E2E_FAKE_AUTH_URL` 指到自己的假服务；答复正文收到一半断开也算断开 —— Agent 自定，2027-01-02。
 
-**页面文字**（守则正文另见定稿；给主人看过之前都算草稿，先照它做；来源 Agent 自定，协调者 2027-01-02 同意先用）
+**页面文字**（守则正文另见定稿；给主人看过之前都算草稿，先照它做；来源 Agent 自定，协调者 2027-01-02 同意先用。带 † 的行改过，来源：协调者决定，2027-01-02；主人还在看）
 
 | 位置 | 中文 | 英文 |
 |---|---|---|
 | 开始写作页标题、按钮、浏览器标题 | 开始写作 | Start writing |
-| 说明 | 笔名、主页地址和简介会公开，站长通过你的第一篇文章时一起公开。 | Your pen name, page address and bio are public. They appear when the site owner approves your first post. |
+| 说明 † | 站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。 | Your pen name, page address and bio become public once the site owner approves your first post. |
 | 字段 | 笔名；主页地址；简介（可不填） | Pen name; Page address; Bio (optional) |
-| 主页地址提示 | 2 到 30 个小写字母、数字或连字符。定下以后不能改。 | 2 to 30 lowercase letters, digits or hyphens. You can’t change it later. |
+| 主页地址提示 † | 例如 blog.curryxu.com/authors/linyi/。用 2 到 30 个小写字母、数字或连字符，定下以后不能改。 | For example, blog.curryxu.com/authors/linyi/. Use 2 to 30 lowercase letters, digits or hyphens. You can’t change it later. |
 | 勾选 | 我看过并同意作者守则、用户协议和隐私政策 | I have read and agree to the author guidelines, the Terms of Service and the Privacy Policy |
 | 没勾选 | 要先同意才能开始 | Please agree before you start |
-| 地址不合格、被用、停用 | 主页地址要 2 到 30 个小写字母、数字或连字符；这个地址已被使用；这个地址不能用 | Use 2 to 30 lowercase letters, digits or hyphens; This address is taken; This address can’t be used |
+| 地址不合格 †（提示照旧显示在错误下面）、被用、停用 | 地址格式不对，请照下面的要求改；这个地址已被使用；这个地址不能用 | That address doesn’t fit the rule below; This address is taken; This address can’t be used |
 | 守则换了版本 | 守则刚更新过，请重新看一遍，再勾选同意。 | The guidelines have just changed. Please read them again, then agree. |
 | 名额满 | 名额已满。有人退出后才能开始。 | All places are taken. You can start once someone leaves. |
-| 开始次数用完 | 24 小时内最多开始 3 次，约 {n} 小时后再试。 | You can start at most 3 times in 24 hours. Try again in about {n} hours. |
+| 开始次数用完 † | 24 小时内最多开始 3 次，约 {n} 小时后再试。 | You can start writing up to 3 times in 24 hours. Try again in about {n} hours.（只剩 1 小时写 about 1 hour） |
+| 开始写作这张表上操作太快 † | 操作太快，{n} 秒后再试（现有那句） | Too many tries. Please wait a moment and try again.（写作页其他地方的英文不变） |
 | 站长打开 | 你是站长，不用填这张表。（链接「去写文章」） | You own this site, so you don’t need this form. (link “Go to writing”) |
 | 其他失败 | 没有成功，请重试。填的内容都还在。 | That didn’t work. Please try again. What you typed is still here. |
 | 没开始过 | 先填一下笔名（链接「开始写作」） | Choose a pen name first (link “Start writing”) |
-| 被停写 | 你的写作已在 {time} 被站长停掉；不同意可以写信到 support@curryxu.com，并附上这个时间。 | The site owner stopped your writing on {time}; If you disagree, email support@curryxu.com and include this time. |
+| 被停写 † | 站长在 {time}（北京时间）停了你的写作；不同意可以写信到 support@curryxu.com，并附上这个时间。 | The site owner stopped your writing on {time} (Beijing time); If you disagree, email support@curryxu.com and include this time. |
 | 写作关闭 | 写作暂时关闭；已公开的文章照常显示。 | Writing is paused for now; Your public posts stay up. |
 | 守则页标题、版本 | 作者守则；版本日期：2027-01-01 | Author guidelines; Version date: 2027-01-01 |
 
-说明里「站长通过第一篇文章时一起公开」要等 `add-profile-review` 上线才成立：在那之前建好资料，作者主页就打得开。开关在它上线以前不打开，见下面的清单。
+说明里「站长通过你的第一篇文章后……一起公开」要等 `add-profile-review` 上线才成立：在那之前建好资料，作者主页就打得开。开关在它上线以前不打开，见下面的清单。
 
 **谁能做什么（本块之后）**
 
@@ -131,7 +134,7 @@
 | `add-profile-review-admin`：总后台的待办（`/internal/owner/todo`）给出等待通过的资料，现在固定是空的 | curryxu主页；协调者 2027-01-02 要求 |
 | `add-writer-controls`：停写的页面已经上线，站长能停掉某个人 | 它的 worker；协调者 2027-01-02 要求 |
 | `add-home-categories`（PR 59）上线（否则首页仍写着「这是 curry 的个人博客」） | 它的 worker，主人同意合并 |
-| `add-profile-review` 上线（否则表单上「站长通过你的第一篇文章时一起公开」不成立） | 它的 worker，主人同意合并 |
+| `add-profile-review` 上线（否则表单上「站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开」不成立） | 它的 worker，主人同意合并 |
 | 主人看过上面的页面文字 | 协调者 |
 | 守则定稿 | 主人，2027-01-01 已定 |
 | `add-author-data-rights`、`add-post-reactions` 上线（注销时清掉账号编号，日志不带账号编号） | 各自的 worker，主人同意合并 |

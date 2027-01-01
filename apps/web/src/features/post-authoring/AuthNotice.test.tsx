@@ -106,13 +106,13 @@ describe('身份不够时的页面：开放写作', () => {
   it.each([
     [
       'zh',
-      '你的写作已在 2027-01-05 14:03:22 被站长停掉',
+      '站长在 2027-01-05 14:03:22（北京时间）停了你的写作',
       '不同意可以写信到 support@curryxu.com，并附上这个时间。',
       '导出或退出写作',
     ],
     [
       'en',
-      'The site owner stopped your writing on 2027-01-05 14:03:22',
+      'The site owner stopped your writing on 2027-01-05 14:03:22 (Beijing time)',
       'If you disagree, email support@curryxu.com and include this time.',
       'Export or leave',
     ],
