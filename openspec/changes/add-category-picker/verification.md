@@ -1,0 +1,96 @@
+# Verification: add-category-picker
+
+## Implementation Evidence
+
+2027-01-02，代码与测试的最后提交 `83696960`（之后只有文档提交）。命令在仓库根目录跑。电脑很忙，按任务书只跑相关测试。
+
+### 命令与结果（实施者在最后提交上亲自跑的）
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm --dir apps/web exec vitest run --maxWorkers=2 src/features/post-authoring/TagField.test.tsx` | 106 passed |
+| 同上，`Editor.test.tsx` | 229 passed |
+| 同上，`messages.test.ts` | 567 passed |
+| 同上，`src/styles/no-hardcoded-values.test.ts` | 4 passed |
+| `pnpm --dir apps/web exec tsc --noEmit` | 退出码 0 |
+| `pnpm --dir apps/web exec eslint <本分支改过的 ts / tsx / mjs>` | 退出码 0 |
+| `pnpm --dir apps/web exec prettier --check <同上，加 write.module.css>` | All matched files use Prettier code style |
+| `openspec validate add-category-picker --strict` | valid |
+
+整套 `make check`：由 PR 的 CI 跑，待补。构建：未在本机跑，由 CI 跑。
+
+### 端到端（实施中在本机跑的，之后改为由 GitHub 跑）
+
+| 运行 | 结果 |
+|---|---|
+| `write-tags.spec.ts` 第 1 次 | 33 failed，全部是 `service "postgres" is not running`：别的运行拆掉了共用的 compose，不是测试结果 |
+| `write-tags.spec.ts` 第 2 次 | 33 passed |
+| `write-tags.spec.ts` 改坏代码后选跑 9 条 | 7 failed、2 passed，符合预期（见下） |
+| `write-quality.spec.ts` | 26 passed、6 skipped（截图用例） |
+
+- `write-preview.spec.ts`：未在本机跑，第一次在 GitHub 上跑，待补。
+- `write-tags.spec.ts` 第 2 次之后只删了一处临时探针、加了一句注释，提交的版本没有整份重跑：由 GitHub 跑，待补。
+- 协调者 2027-01-02 决定端到端改由 GitHub 在草稿 PR 上跑。
+
+### 提交
+
+| 提交 | 内容 |
+|---|---|
+| `7e18e4e7` | 分类名单与写法对照 |
+| `7030a965` | lint 忽略名单加 `categories.ts`：协调者批准，见 D17（发起人提交） |
+| `aaf0d52d` | 开关按钮 |
+| `3d3a6fb0` | 第九个分类「生活」 |
+| `eaaadd3d` | 点击时按钮不动（D13），编辑页层面的测试 |
+| `83696960` | 端到端 |
+
+### Scenario → 测试
+
+| Scenario | 测试 |
+|---|---|
+| 点一下选上，再点取消 | `TagField.test.tsx`「点一下选上，再点取消」；`write-tags.spec.ts`「点选分类标签」 |
+| 已满 5 个 | `TagField.test.tsx`「已满 5 个时不加上」「已满时同一个词留着」 |
+| 旧文章写法不同 | `TagField.test.tsx`「旧文章写法不同」；`Editor.test.tsx`「打开写法不同的旧文章，不点就不改」「点旧文章里写法不同的分类才改」 |
+| 与自己输入的一起用 | `TagField.test.tsx`「与自己输入的一起用」 |
+| 手机、键盘与只读 | `write-tags.spec.ts`（320 / 390 / 1280、键盘、只读、axe）；`TagField.test.tsx`「只读时不能点，已选的看得出」「键盘取消后焦点留在按钮上」 |
+| 中文界面 | `TagField.test.tsx`「输入框的占位灰字（zh）」「「最多 5 个」与名字同一行、同样的样式（zh）」「固定列出九个」 |
+| 英文界面（点选分类标签） | `TagField.test.tsx`「英文界面不翻译按钮」、占位灰字与「最多 5 个」的 en 两例 |
+| 输入与分类相同的文字 | `TagField.test.tsx`「编辑标签 / 输入与分类相同的文字」 |
+| 编辑标签的原有 Scenario | 现有用例（`TagField.test.tsx`、`write-tags.spec.ts`），只改 D10 列的断言 |
+
+### 任务书特别要守住的五条
+
+1. 不丢字也不乱加：`TagField.test.tsx`「没加完的字留着」「拼音组字中点分类」「拼音组字中取消分类」「组字中点过分类后转入后台」，每组都有焦点留在输入框与移到按钮两种；`write-tags.spec.ts` 用真实输入法，但 Chromium 里焦点没有移走（D26）。
+2. 打开不点就走不变：`Editor.test.tsx`、`write-tags.spec.ts`（查服务器的 `hasUnpublishedChanges`）。
+3. 点完马上发布、失败重试不少：`Editor.test.tsx`。
+4. 保存中、只读、发布中：`Editor.test.tsx`（发布中见 D25）。
+5. 三种宽度换行、不换位置、44×44：`write-tags.spec.ts`。
+
+### 测试先失败的原因
+
+- 分类名单与写法：`@/lib/categories` 不存在，整个文件解析失败。加名单后「输入与分类相同的文字」因旧按钮 `ai` 仍在而失败，改 `offered` 后因存成 `ai` 失败。`categoryOf` 的用例另用改坏函数的办法看过失败（5 条、3 条）。
+- 开关按钮：首次 27 failed、78 passed：没有名为「分类」的分组或其中的按钮、占位文字仍是旧的、没有「（最多 5 个）」、没有选中样式的 CSS 规则。守护类用例另改坏代码 8 种，逐种看到失败；`unfinished` 那条补的用例写完就通过，去掉对应一行后失败。
+- 「生活」：1 failed、105 passed，收到的名单止于「商业」。
+- 编辑页：D13 一条因没有 `scrollBy` 调用而失败；另一条失败是测试写错（发布中确认框其实开着），改的是断言。其余写完就通过，用 10 种改坏逐条看过失败。
+- 端到端：不适用 RED。改坏代码看过失败的有：D13 页顶两例（移动 88 / 65 px）、没加完的字四例、只读一例。滚动后的 D13 两例去掉 `scrollBy` 仍通过（Chromium 的滚动锚定自己扶住了），它们只防补偿两次。其余约 10 条新端到端用例没有看过失败。
+
+### 失败过几次、为什么
+
+除上面有意的 RED 与改坏外：lint 7 个「界面文字不写死中文」错误（D17 批准后消失）；一条发布中的断言写错 1 次；新增测试数组的换行被 prettier 拒 1 次；端到端第 1 次因共用 compose 被拆全部失败 1 次。没有超时。
+
+### 基线自检
+
+| 条款 | 依据 | 结论 |
+|---|---|---|
+| arch.md 分层、禁止 `any`、`features` 不深引用 | 名单在 `lib/`；tsc、eslint 通过 | 符合 |
+| arch.md §5 测试名含 Requirement 名 | 上表 | 符合 |
+| design 基线：只用令牌 | `no-hardcoded-values.test.ts` 通过 | 符合 |
+| design 基线：按钮边框对比度 | 未选中的分类按钮用 `border` | 偏离，已批准（D15） |
+| design 基线：44×44、320px、焦点、`aria-pressed`、axe | `write-tags.spec.ts` 第 2 次 33 passed | 本机 Chromium 符合；最终版待 CI |
+| BR-13、AC-7 中英两套 | `messages.test.ts`、上表两行界面语言 | 符合 |
+
+### 还没做、交给后面的
+
+- 合并 main、更新 `ownerPages` 快照（发起人做）。终审认为不更新快照 CI 会失败：PR 42 已在 main，编辑页快照里是旧的标签区。合并后建议在 `Editor.review.test.tsx` 的禁用名单里加一个分类按钮名。
+- 真机（iPhone Safari）没有测：输入法组字中点同一个词（选上与取消两种）、D13。
+- `write-tags.spec.ts` 里留有两处打印测量值的 `console.log`；没有改，因为发起人当时正在本机跑这个文件。
+- plan.md Task 4「焦点不留住时由浏览器结束组字」与实测不符（D26），规划文字未改。
