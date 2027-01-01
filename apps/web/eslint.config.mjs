@@ -82,6 +82,8 @@ const config = [
     files: ['src/**/*.{ts,tsx}'],
     ignores: [
       '**/*.test.{ts,tsx}',
+      'src/lib/categories.ts',
+      'src/lib/category-labels.ts',
       'src/lib/i18n/messages.ts',
       'src/features/post-authoring/messages.ts',
       'src/features/blog-admin/messages.ts',

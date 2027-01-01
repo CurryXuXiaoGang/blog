@@ -242,6 +242,48 @@
   background-color: var(--surface-warm);
 }
 
+/* The categories: switches, drawn as in the sample the owner saw (design D15). */
+.button.category {
+  flex-direction: column;
+  gap: 0;
+  color: var(--fg-2);
+  background-color: var(--surface);
+  border-color: var(--border);
+  border-radius: var(--radius-pill);
+}
+
+/*
+ * Further from what is below than its own lines are from each other, as in the sample; the tags
+ * with a × too, or the focus ring of the input all but touches them.
+ */
+.choices:has(> .category, > .tagItem) {
+  margin-bottom: var(--space-2);
+}
+
+/* Holds the width of the bold name, so that choosing one moves none (D14). Not seen, not read. */
+.button.category::after {
+  content: attr(data-name);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+}
+
+.button.category:disabled {
+  color: var(--muted);
+}
+
+.button.category[aria-pressed='true'] {
+  color: var(--accent-text);
+  background-color: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.button.category[aria-pressed='true']:disabled {
+  color: var(--muted);
+}
+
 .primary {
   color: var(--accent-on);
   background-color: var(--accent);
