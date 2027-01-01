@@ -2,8 +2,8 @@
 
 ## 1. 打开阅读量
 
-- [ ] 1.1 改模板断言，再在应用栈模板里打开开关（Req: 线上站点打开阅读量；Verify: `assert_templates.py` 先失败后通过，`make deploy-check` 通过）
-- [ ] 1.2 更新 `deploy/README.md`「阅读量开关」与 `docs/baseline/prod.md`（Req: 线上站点打开阅读量；Verify: 对照脚本复读；`openspec validate --strict`）
+- [x] 1.1 改模板断言，再在应用栈模板里打开开关（Req: 线上站点打开阅读量；Verify: `assert_templates.py` 先失败后通过，`make deploy-check` 通过）
+- [x] 1.2 更新 `deploy/README.md`「阅读量开关」与 `docs/baseline/prod.md`（Req: 线上站点打开阅读量；Verify: 对照脚本复读；`openspec validate --strict`）
 
 ## 2. 打开后的核对
 
