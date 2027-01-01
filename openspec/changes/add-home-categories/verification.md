@@ -158,6 +158,8 @@ D21、D25 的 ESLint 忽略名单：`src/lib/categories.ts`、`categoryLabels.ts
 
 合并后的数里也含 main 上别的改动。首页与标签页多的主要是分类导航（图标、英文名、滚动）。
 
+合并后在本机跑过一轮 `post-browsing`、`post-listing`、`write-entry`、`write-access`、`authors`，**不算数**：114 passed、54 failed。前 3 条失败（`authors` 的 320px 横向滚动、触屏署名、390px 搜索署名）都是用例超时，当时一条用例要一两分钟；从第 51 条起成片失败，是共用的数据库与接口容器被另一个工作区的脚本拆掉了。没有在本机重跑，以草稿 PR 上的 GitHub 为准。
+
 截图用示例文章与本机的替身接口拍，14 张，都没有横向滚动，不进仓库。
 
 另有一处小事没改：`categories.ts` 的注释说接口「同样地」归并标签，实际 `tags.py` 还会去掉不可见字符，`A<零宽空格>I` 会走普通标签版式（不泄漏）。按 D8 两个分支要逐字相同，改要两边一起改。
