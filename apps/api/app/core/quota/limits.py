@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# all accounts together
-SITE_IMAGE_BYTES = 5 * 1024**3
+# every account but the site owner's, together; the owner's own room is not part of it
+GUEST_IMAGE_BYTES = 3 * 1024**3
 
 
 @dataclass(frozen=True)

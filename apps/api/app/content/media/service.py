@@ -40,7 +40,7 @@ from app.core.quota import (
     lock_quota,
     seconds_to_next_day,
 )
-from app.core.quota.limits import SITE_IMAGE_BYTES, limits_for
+from app.core.quota.limits import GUEST_IMAGE_BYTES, limits_for
 from app.core.storage import ObjectStorage, StorageUnavailable
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
@@ -185,8 +185,12 @@ class MediaService:
 
     async def upload(self, media_id: uuid.UUID, data: bytes) -> tuple[AdminMedia, bool]:
         """The stored image, and whether this request is the one that stored it."""
-        # held until commit, over the write to storage too: uploads queue, and none slips past
-        await lock_quota(self._session, "media")
+        # held until commit, over the write to storage too: uploads of one pool queue, and none
+        # slips past; the site owner never waits for anybody else
+        await lock_quota(self._session, "media:owner" if self._owner_id is None else "media:guests")
+        # the two pools share the ids: without this, both could take one and the later write to
+        # storage would replace the other's bytes. Always after the pool's lock, so no deadlock.
+        await lock_quota(self._session, f"media-id:{media_id.hex}")
         now = self._clock()
         existing = await repositories.find(self._session, media_id, owner_id=self._owner_id)
         # someone else's id is refused like a deleted one, and nothing of that image is told
@@ -455,11 +459,14 @@ class MediaService:
         return Reading(data, _CONTENT_TYPES[media.ext], release)
 
     async def _check_bytes(self, size: int, usage: MediaUsage, now: datetime) -> None:
-        """Refuse `size` more bytes past the writer's own limit, then past the site's."""
+        """Refuse `size` more bytes past the writer's own limit, then, unless the writer is the
+        site owner, past what everybody else may keep together."""
         if usage.total_bytes + size > usage.total_limit_bytes:
             raise _storage_full(usage.total_bytes, usage.total_limit_bytes)
-        everyone = await repositories.stored_bytes_all(self._session, deleted_after=now - RECOVERY)
-        if everyone + size > SITE_IMAGE_BYTES:
+        if self._owner_id is None:
+            return
+        guests = await repositories.stored_bytes_guests(self._session, deleted_after=now - RECOVERY)
+        if guests + size > GUEST_IMAGE_BYTES:
             # the sentence alone: no amount of anybody's
             raise ConflictError("全站图片空间已满，请联系站长", extra={"code": "site_full"})
 

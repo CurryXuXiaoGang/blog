@@ -36,7 +36,7 @@ from app.content.models import Post, PostStatus, PostWorkingCopy
 from app.core.db.session import create_inbox_session_factory
 from app.core.errors import ConflictError, TooManyRequestsError
 from app.core.images import clean_image
-from app.core.quota.limits import SITE_IMAGE_BYTES, limits_for
+from app.core.quota.limits import GUEST_IMAGE_BYTES, limits_for
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import SITE, WRITER, admin_client, build_app
@@ -564,18 +564,16 @@ async def test_用量上限与半途失败__全站满了(
     store: DraftStore, db_session: AsyncSession, bucket: Any
 ) -> None:
     package = _package()
-    size = len(clean_image(_DATA).data)
-    # another writer's, up to a byte short of room for the picture; each row fits the column
+    # more than the others may now hold, which the site owner is not measured against; the
+    # owner has 1 GB of their own two
     gib = 1024**3
-    await _stored_today(db_session, 4, gib, user_id=WRITER)
-    await _stored_today(db_session, 1, SITE_IMAGE_BYTES - 4 * gib - size + 1, user_id=WRITER)
+    await _stored_today(db_session, GUEST_IMAGE_BYTES // gib + 1, gib, user_id=WRITER)
+    await _stored_today(db_session, 1, gib)
 
     outcome = await store.store(package)
 
-    _assert_rejected(outcome, "images", "site_full")
-    assert outcome.message == "全站图片空间已满，请联系站长"
-    assert await _counts(db_session) == (0, 5)
-    assert bucket.list_objects_v2(Bucket=BUCKET)["KeyCount"] == 0
+    assert outcome.status == "saved", outcome.message
+    assert await _counts(db_session) == (1, 6)
 
 
 async def test_用量上限_总量按清理后的大小算(store: DraftStore, db_session: AsyncSession) -> None:
@@ -625,7 +623,6 @@ async def test_用量上限_删过的图片换编号后也计入额度(
     [
         (TooManyRequestsError("今天已传满 50 张，明天 00:00 后恢复", 3600), "daily_limit"),
         (ConflictError("图片已用 2.00 GB", extra={"code": "storage_full"}), "storage_full"),
-        (ConflictError("全站图片空间已满，请联系站长", extra={"code": "site_full"}), "site_full"),
     ],
 )
 async def test_用量上限_检查之后额度被别人用掉(
