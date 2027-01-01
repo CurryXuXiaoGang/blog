@@ -49,11 +49,14 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `test_生成小图不拖垮站点__排队超时503`：`wait_seconds=0.05`，第一张卡住 → 第二张抛 `StorageUnavailable`，headers 有 `Cache-Control: no-store`。
   - `test_生成小图不拖垮站点__请求被取消时不放行第二张`：取消第一个 `make` 的 task，线程放行前第二个不开始；放行后第一张在缓存里。
   - `test_生成小图不拖垮站点__缓存满了丢最久没用的`：`max_bytes` 只够两张。
+  - `test_生成小图不拖垮站点__解不开的不再解第二次`：打桩 `render_thumbnail` 抛异常 → 两次 `make` 都抛 `ThumbnailFailed`，`load` 与 `render_thumbnail` 各只调用一次；`load` 抛 `StorageUnavailable` 时不记，下一次照常生成；记的编号有上限，满了丢最早的。
+  - `test_生成小图不拖垮站点__超过处理器时间就停`：时限设得很小 → 抛异常；正常的图在默认时限内。各种格式里最费时的合法文件也要测，都在时限附近停下或完成。
   - 预期：`ModuleNotFoundError: app.content.media.thumbnails`。
 - GREEN:
   - `render_thumbnail`：`Image.open(..., formats=("JPEG","PNG","WEBP","GIF"))`；先比 `width * height > MAX_PIXELS`（`app.core.images`，8_000_000）就抛，再解码；JPEG 先 `draft("RGB", (360, 360))`；`ImageOps.exif_transpose`；只取第一帧；转 RGBA 叠到白底；`ImageOps.fit(..., (360, 240))` 居中裁切；JPEG quality 依次 80、65、50、35、20，取第一个不超过 60 KB 的。
   - `make`：先看缓存；在 `wait_seconds` 内等 `asyncio.Lock`，超时抛 `StorageUnavailable(headers={"Cache-Control": "no-store"})`；拿到锁后再看缓存；读源图与 `asyncio.to_thread(render_thumbnail, ...)` 放进独立 task，用 `asyncio.shield` 等，锁在 task 结束时才放；`Reading.release()` 在这个 task 自己的 `finally` 里，不在等它的请求里。
-  - 只把 `render_thumbnail` 的异常转成 `ThumbnailFailed`；`load` 的异常原样抛出。失败结果不缓存。
+  - 只把 `render_thumbnail` 的异常转成 `ThumbnailFailed`；`load` 的异常原样抛出，不记。解不开的编号记进有上限的表，下次直接抛 `ThumbnailFailed`，不排队（design D12）。
+  - 解码有处理器时间上限，按 `time.thread_time()` 算，超过就抛（design D17）；解码库一次调用里做多少事也要有界，只靠读文件时检查不够就另加上限。公开的代码、测试名与记录里只写限制是什么，不写怎么构造费时的文件。
 - Verify:
   - `cd apps/api && uv run pytest tests/unit/test_thumbnails.py` → 全部通过
   - `cd apps/api && uv run mypy .`、`cd apps/api && uv run ruff check .` → 无错误
@@ -76,7 +79,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `test_小图地址__超过800万像素404`：把已发布图片行的尺寸改成 4000×2100（地址不含尺寸）→ 404，不读桶。
   - `test_小图地址__小图只按自己的大小计流量`：桶里换成大对象，`DailyByteCounter(limit)` → 下载后 `_used` 增加 `len(response.content)`；用完后小图与原图都是 429、`no-store`，冷缓存时不生成。
   - `test_生成小图不拖垮站点__一起打开很多张`：10 张并发，其间 `GET /api/v1/posts` 是 200；最大并发 1；第二轮不再生成。
-  - `test_生成小图不拖垮站点__解不开的图片`：IDAT 是垃圾字节的 PNG（`png_chunk` 拼）能上传能发布 → 404 且 `no-store`；另一张 200；`caplog` 恰有一条 WARNING，含该图编号，不含异常文字。
+  - `test_生成小图不拖垮站点__解不开的图片`：IDAT 是垃圾字节的 PNG（`png_chunk` 拼）能上传能发布 → 404 且 `no-store`；另一张 200；再请求前者仍 404，桶读取次数不变；`caplog` 恰有一条 WARNING，含该图编号，不含异常文字。
   - `test_生成小图不拖垮站点__桶不可用是503`：打桩 `storage.get` 抛 `StorageUnavailable` → 503，不是 404。
   - 预期：小图地址现在都是 404（读取类断言失败）。
 - GREEN:
@@ -118,7 +121,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 4: 列表每项显示小图
 - OpenSpec tasks: 2.2
-- Proves: post-listing / 列表里的小图（没有合格的、晚到或打不开都不跳、手机上没有小图、读屏与键盘）
+- Proves: post-listing / 列表里的小图（没有合格的、晚到或打不开都不跳、手机上没有小图、读屏与键盘、中文界面、英文界面）
 - Files:
   - Create: `web/src/features/post-listing/Cover.tsx`、`PostList.test.tsx`（`add-list-details` 已建就追加）、`web/e2e/post-covers.spec.ts`
   - Modify: `web/src/features/post-listing/PostList.tsx`、`PostList.module.css`
@@ -131,6 +134,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
     - 「列表里的小图 / 手机上没有小图」375：滚到底，`page.on('request')` 没有任何 `-thumb.jpg`，文字宽等于项宽；`javaScriptEnabled: false` 再走一遍。
     - 「列表里的小图 / 晚到或打不开都不跳」640 与 1280：拦 `**/media/*-thumb.jpg` 3 秒后放行，另一次 `fulfill` 429；各项标题、摘要、框的 `boundingBox` 前后相同；框为 120×80；429 后框内没有 `img`，底色是 `surface-warm`；无横向滚动。429 那次 `goto` 立即返回错误（覆盖水合前失败）。
     - 「列表里的小图 / 没有合格的」：正文只有 `https://elsewhere.invalid/a.png`，文字宽等于项宽，没有发往该主机的请求。
+    - 「列表里的小图 / 中文界面」「列表里的小图 / 英文界面」1280：按规格量右边缘、不重叠、读屏文字与横向滚动；深色再看一遍，axe 0 项 serious 或 critical。另在 320px 各开一次，没有横向滚动。
     - 「列表里的小图 / 读屏与键盘」：逐个 Tab，焦点从不在 `img` 或框上；列表里 `getByRole('img')` 数为 0。
   - 预期：找不到 `img`。
 - GREEN:
