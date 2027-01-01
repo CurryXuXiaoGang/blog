@@ -1306,9 +1306,17 @@ export type GetAdminMeErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1360,6 +1368,10 @@ export type ListAdminMediaErrors = {
      */
     413: ProblemDetails;
     /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
      * Service Unavailable
      */
     503: ProblemDetails;
@@ -1401,6 +1413,10 @@ export type UploadAdminMediaErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
     /**
      * Conflict
      */
@@ -1473,6 +1489,10 @@ export type ReadAdminMediaErrors = {
      */
     413: ProblemDetails;
     /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
      * Service Unavailable
      */
     503: ProblemDetails;
@@ -1522,6 +1542,10 @@ export type DeleteAdminMediaErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1577,6 +1601,10 @@ export type RestoreAdminMediaErrors = {
      */
     413: ProblemDetails;
     /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
      * Service Unavailable
      */
     503: ProblemDetails;
@@ -1614,9 +1642,17 @@ export type ReadMyDataErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1654,6 +1690,10 @@ export type ExportMyContentErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
     /**
      * Content Too Large
      */
@@ -1700,6 +1740,10 @@ export type LeaveWritingErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1707,6 +1751,10 @@ export type LeaveWritingErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1754,9 +1802,17 @@ export type ListAdminPostsErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1795,6 +1851,10 @@ export type CreateAdminPostErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1806,6 +1866,10 @@ export type CreateAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1857,9 +1921,17 @@ export type GetAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1907,6 +1979,10 @@ export type SaveAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1914,6 +1990,10 @@ export type SaveAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1961,6 +2041,10 @@ export type DeleteAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1968,6 +2052,10 @@ export type DeleteAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2015,6 +2103,10 @@ export type DiscardAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -2022,6 +2114,10 @@ export type DiscardAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2068,6 +2164,10 @@ export type PublishAdminPostErrors = {
      * Not Found
      */
     404: ProblemDetails;
+    /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
     /**
      * Conflict
      */
@@ -2127,6 +2227,10 @@ export type UnpublishAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -2134,6 +2238,10 @@ export type UnpublishAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2176,9 +2284,17 @@ export type GetAdminProfileErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2221,9 +2337,17 @@ export type SaveAdminProfileErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2262,9 +2386,17 @@ export type GetAdminQuotaErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2303,9 +2435,17 @@ export type ListAdminTagsErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2577,6 +2717,10 @@ export type EraseMyDataErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */

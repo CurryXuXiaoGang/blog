@@ -153,6 +153,12 @@ describe('在写作页插入图片 / 上传队列', () => {
       { key: 'dailyLimit', values: { n: 50 } },
     ],
     [{ kind: 'login_required' }, { key: 'signInRequired' }],
+    [{ kind: 'refused', code: 'upload_busy' }, { key: 'uploadBusy' }],
+    [{ kind: 'refused', code: 'upload_timeout' }, { key: 'slowTimeout' }],
+    [
+      { kind: 'too_fast', seconds: 0 },
+      { key: 'tooFast', values: { n: 1 } },
+    ],
   ])('上传失败 %o 的原因', async (failure, problem) => {
     const uploading = queue()
     uploading.add([file('a')])
@@ -254,6 +260,10 @@ describe('在写作页插入图片 / 上传队列', () => {
       { kind: 'refused', code: 'daily_limit', params: { limit: 50 }, stops: true },
       { key: 'dailyLimit', values: { n: 50 } },
     ],
+    [
+      { kind: 'too_fast', seconds: 40 },
+      { key: 'tooFast', values: { n: 40 } },
+    ],
   ])('%o 之后排队的不再尝试，全部重试能接着传', async (failure, problem) => {
     const uploading = queue()
     uploading.add([file('a'), file('b'), file('c')])
@@ -280,5 +290,20 @@ describe('在写作页插入图片 / 上传队列', () => {
     await settle()
     await answer({ ok: false, failure: { kind: 'network' } })
     expect(statuses()).toEqual(['failed', 'uploading'])
+  })
+
+  it('别人传图不挡住站长 / 同一个人同时传两张：upload_busy 不停掉后面的，点重试后传好', async () => {
+    const uploading = queue()
+    uploading.add([file('a'), file('b')])
+    await settle()
+    await answer({ ok: false, failure: { kind: 'refused', code: 'upload_busy' } })
+    expect(statuses()).toEqual(['failed', 'uploading'])
+    await answer()
+
+    uploading.retry(ID(1))
+    await settle()
+    await answer()
+
+    expect(statuses()).toEqual(['done', 'done'])
   })
 })

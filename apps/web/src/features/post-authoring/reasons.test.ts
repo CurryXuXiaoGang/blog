@@ -76,6 +76,8 @@ describe('服务器原因用界面语言', () => {
     ['id_in_use', 'That ID is already in use'],
     ['media_gone', 'This image can no longer be recovered'],
     ['storage_unavailable', 'Image storage is unavailable right now'],
+    ['upload_busy', 'Another image is still uploading. Try again shortly'],
+    ['upload_timeout', 'The connection is too slow and timed out'],
   ])('服务器原因用界面语言 / 拒绝原因 %s', (code, text) => {
     expect(shown(refusalProblem(code), 'en')).toBe(text)
   })

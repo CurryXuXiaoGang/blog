@@ -159,6 +159,8 @@ function LeaveSection({
       const now = await api.myData()
       if (!now.ok && now.failure.kind === 'not_author') return null
     }
+    // An earlier attempt is under way, and may have gone through by the next one.
+    if (kind === 'leave_busy') unsure.current = true
     if (kind === 'not_author' && unsure.current) return null
     return result.failure
   }
@@ -235,7 +237,11 @@ function LeaveSection({
             </div>
           ) : (
             <div role="alert" className={`${styles.failure} ${styles.result}`}>
-              <p className={styles.text}>{t('leaveFailed')}</p>
+              <p className={styles.text}>
+                {failure.kind === 'too_fast'
+                  ? t('tooFast', { n: Math.max(1, failure.seconds) })
+                  : t(failure.kind === 'leave_busy' ? 'leaveBusy' : 'leaveFailed')}
+              </p>
               <button type="button" className={styles.button} onClick={() => void leave()}>
                 {t('retry')}
               </button>

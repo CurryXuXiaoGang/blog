@@ -90,6 +90,7 @@ async def get_session(request: Request) -> AsyncGenerator[AsyncSession]:
     # Rolls back any uncommitted transaction on exit to avoid leaking partial writes.
     factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
     session = factory()
+    request.state.db_session = session  # for app.core.places
     try:
         yield session
     finally:

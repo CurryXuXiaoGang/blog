@@ -31,7 +31,7 @@ admin_router = APIRouter(
     prefix="/admin",
     route_class=AuthorRoute,
     dependencies=[Depends(require_author)],
-    responses=problem_responses(400, 401, 403, 413, 503),
+    responses=problem_responses(400, 401, 403, 408, 413, 429, 503),
 )
 
 
@@ -121,7 +121,7 @@ async def save_admin_post(post_id: uuid.UUID, data: SaveInput, service: Service)
     return await service.save(post_id, data)
 
 
-@admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409, 429))
+@admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409))
 async def publish_admin_post(post_id: uuid.UUID, data: VersionInput, service: Service) -> AdminPost:
     return await service.publish(post_id, data.version)
 
