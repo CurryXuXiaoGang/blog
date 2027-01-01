@@ -70,7 +70,7 @@
 | 位置 | 中文 | 英文 |
 |---|---|---|
 | 开始写作页标题、按钮、浏览器标题 | 开始写作 | Start writing |
-| 说明 | 笔名、主页地址和简介会公开，站长通过你的第一篇文章时一起公开。 | Your pen name, page address and bio are public. They appear when the site owner approves your first article. |
+| 说明 | 笔名、主页地址和简介会公开，站长通过你的第一篇文章时一起公开。 | Your pen name, page address and bio are public. They appear when the site owner approves your first post. |
 | 字段 | 笔名；主页地址；简介（可不填） | Pen name; Page address; Bio (optional) |
 | 主页地址提示 | 2 到 30 个小写字母、数字或连字符。定下以后不能改。 | 2 to 30 lowercase letters, digits or hyphens. You can’t change it later. |
 | 勾选 | 我看过并同意作者守则、用户协议和隐私政策 | I have read and agree to the author guidelines, the Terms of Service and the Privacy Policy |
@@ -83,7 +83,7 @@
 | 其他失败 | 没有成功，请重试。填的内容都还在。 | That didn’t work. Please try again. What you typed is still here. |
 | 没开始过 | 先填一下笔名（链接「开始写作」） | Choose a pen name first (link “Start writing”) |
 | 被停写 | 你的写作已在 {time} 被站长停掉；不同意可以写信到 support@curryxu.com，并附上这个时间。 | The site owner stopped your writing on {time}; If you disagree, email support@curryxu.com and include this time. |
-| 写作关闭 | 写作暂时关闭；已公开的文章照常显示。 | Writing is paused for now; Your public articles stay up. |
+| 写作关闭 | 写作暂时关闭；已公开的文章照常显示。 | Writing is paused for now; Your public posts stay up. |
 | 守则页标题、版本 | 作者守则；版本日期：2027-01-01 | Author guidelines; Version date: 2027-01-01 |
 
 说明里「站长通过第一篇文章时一起公开」要等 `add-profile-review` 上线才成立：在那之前建好资料，作者主页就打得开。开关在它上线以前不打开，见下面的清单。
