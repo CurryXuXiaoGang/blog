@@ -62,6 +62,15 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - GREEN: 如 D18 至 D20
 - Verify: 相关单个测试文件、mypy、ruff
 
+### Task 5: 被拒时回到页面（复查 W2、S4、S1）
+- OpenSpec tasks: 6.1
+- Proves: author-data / 直接打开下载地址被拒时回到页面；下载提示与实际一致
+- Files: author_data/router.py 与集成测试；DataPanel.tsx 下载部分与测试；messages.ts
+- Interfaces: design.md D21、D22；303 `Location: /write/data?refused=<code>&wait=<seconds>`（无秒数时省略 wait）
+- RED: Accept text/html 的 429/401/503 得 303；不带则原状；页面按 refused 显示中英文
+- GREEN: 如 D21、D22
+- Verify: 相关单个测试文件、mypy、ruff、tsc、eslint、prettier
+
 ## Review Focus
 
 规格暗示、最容易咬人的五类输入（都已写进 Task 1 的 RED，测试名如下）：
@@ -87,3 +96,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 2.2, 3.1 | 2 |
 | 4.1 | 3 |
 | 5.1 | 4 |
+| 6.1 | 5 |
