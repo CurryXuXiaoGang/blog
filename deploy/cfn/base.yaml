@@ -445,6 +445,37 @@ Resources:
       OKActions:
         - !Ref AlertTopicArn
 
+  # ---------------- 待审核提醒：后端记 review_submitted 时给站长发一封邮件 ----------------
+  # 没有匹配的分钟上报 0，告警才能很快恢复、下一次提交另发一封。
+  ReviewSubmittedFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref ApiLogGroup
+      FilterPattern: '{ $.message = "review_submitted" }'
+      MetricTransformations:
+        - MetricNamespace: curryxu-blog
+          MetricName: ReviewSubmitted
+          MetricValue: '1'
+          DefaultValue: 0
+
+  # 只设告警动作：恢复和数据不足时都不发信
+  AlarmReviewWaiting:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: curryxu-blog-review-waiting
+      AlarmDescription: 有人提交了文章，等你审核。这不是网站故障。请打开博客的写作页，进博客后台查看。
+      Namespace: curryxu-blog
+      MetricName: ReviewSubmitted
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopicArn
+
   # ---------------- 月度预算：只统计 Project=curryxu-blog 标签的资源（D13）----------------
   # 注意：公网 IPv4（约 3.65 美元/月）与共用 ALB 不能按标签归属，不在此预算内。
   # owner 需在「账单与成本管理 → 成本分配标签」里激活用户定义标签 Project，

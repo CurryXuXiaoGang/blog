@@ -17,6 +17,7 @@
 - [图片桶](#图片桶)
 - [机器人投递草稿](#机器人投递草稿)
 - [作者账号编号](#作者账号编号)
+- [待审核提醒](#待审核提醒)
 - [本机联调写作页面](#本机联调写作页面)
 - [日常发布](#日常发布)
 - [回滚](#回滚)
@@ -124,7 +125,7 @@ deploy/deploy.sh infra
 2. 核查 80 监听器是 HTTP_301 到 HTTPS 443
 3. 检查优先级、主机名规则、DNS 记录无冲突
 4. 拍摄部署前监听器快照（默认动作、每张证书的 ARN 与是否默认证书、每条规则的优先级、条件与动作）
-5. 部署 `curryxu-blog-base` 栈（ALB 规则、ACM 证书、目标组、DNS 记录、镜像仓库 `curryxu-blog-web` 与 `curryxu-blog-api`、日志组 `/ecs/curryxu-blog/web` 与 `/ecs/curryxu-blog/api`、执行角色与它读 `blog/db` 密钥的权限、私有图片桶与读写它的任务角色、到共用数据库的入站规则、预算）
+5. 部署 `curryxu-blog-base` 栈（ALB 规则、ACM 证书、目标组、DNS 记录、镜像仓库 `curryxu-blog-web` 与 `curryxu-blog-api`、日志组 `/ecs/curryxu-blog/web` 与 `/ecs/curryxu-blog/api`、执行角色与它读 `blog/db` 密钥的权限、私有图片桶与读写它的任务角色、到共用数据库的入站规则、[待审核提醒](#待审核提醒)的指标过滤器与告警、预算）
 6. 拍摄部署后监听器快照，与部署前整体对比：默认动作与博客以外的每条规则完全一致，博客规则存在，已有证书都还在（首次部署只多 1 张，重复运行不多）
 
 默认动作指向哪里不限（转发或固定响应都可以），博客不修改它。规则条件里含回源密钥，脚本只比较、不打印。
@@ -579,6 +580,56 @@ aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-accoun
 
 ---
 
+## 待审核提醒
+
+有人提交文章审核时，站长会收到一封主题里带 `curryxu-blog-review-waiting` 的告警邮件。**这是有文章等你审核，不是网站故障。** 邮件里的说明是「有人提交了文章，等你审核。这不是网站故障。请打开博客的写作页，进博客后台查看。」，没有标题、正文和写作者的信息；邮件带有 AWS 告警固定的账号编号和控制台链接，不要转给别人。
+
+它由 `base` 栈里的两个资源实现：指标过滤器 `ReviewSubmittedFilter` 数后端日志里 `message` 恰为 `review_submitted` 的行，告警 `AlarmReviewWaiting` 发到其他告警共用的主题。只在告警响起时发信，恢复时不发。
+
+### 启用
+
+`base` 栈不会由流水线部署，所以**合并之前**用管理员 AWS 登录，在本改动分支（`feature/add-review-reminder`）的 worktree 根目录运行（`../../deploy/deploy.local.env` 要换成你的配置文件的实际位置）：
+
+```bash
+DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
+```
+
+没运行就合并了，只是没有邮件，提交、访问和发布都照常；之后在更新后的 `main` 上运行 `deploy/deploy.sh infra` 即可。从不含本功能的旧分支运行 `infra` 会把这两个资源删掉；本功能合并进 `main` 之前，从 `main` 运行 `infra` 也一样。回到本分支（合并后用更新后的 `main`）重跑一次即恢复。
+
+### 多久到、几封
+
+- 提交后 10 分钟内到。
+- 与上一次提交相隔不到 3 分钟的一般合成一封；5 分钟以上的通常另发一封，但计数晚到 2 分钟或更久，或者两次提交之间有几分钟完全没有日志时，可能合成一封；介于两者之间的，看具体提交时刻与日志延迟。不断有人提交（每 3 分钟内至少一次）时告警一直不恢复，只有第一封。
+- 一天最多 360 封；一个人最多触发 10 封（每人 24 小时最多提交 10 次）。
+
+邮件只是提醒，可能合并，日志没送到 CloudWatch 时也会漏掉。待审核的准确清单以博客后台为准。
+
+### 验收
+
+提交审核功能上线之前，没有这行日志，也就没有邮件。它上线后做一次：提交一篇文章审核，10 分钟内告警邮箱收到上面那封邮件，内容里没有这篇文章和写作者的信息。
+
+另外，运行 `infra` 之后就可以在 CloudWatch 控制台（区域 ap-southeast-1）打开告警 `curryxu-blog-review-waiting`，看它的说明，确认中文显示正常。
+
+### 关掉提醒
+
+下面两条 `aws` 命令是直接运行的，不经过脚本里的 `EXPECTED_ACCOUNT_ID` 检查，先确认当前账号：`aws sts get-caller-identity --query Account --output text` 的结果要和 `deploy/deploy.local.env` 里的 `EXPECTED_ACCOUNT_ID` 一致。
+
+临时静音（告警照常计算，只是不发信；停用期间的提交不会补发）：
+
+```bash
+aws cloudwatch disable-alarm-actions --region ap-southeast-1 --alarm-names curryxu-blog-review-waiting
+```
+
+恢复发信：
+
+```bash
+aws cloudwatch enable-alarm-actions --region ap-southeast-1 --alarm-names curryxu-blog-review-waiting
+```
+
+永久关掉：从 `deploy/cfn/base.yaml` 删掉 `ReviewSubmittedFilter` 和 `AlarmReviewWaiting` 两个资源，同时改掉 `deploy/tests/assert_templates.py` 里对它们的检查（否则检查不通过）。这个改动要经 PR 合并进 `main`，再在更新后的 `main` 上运行 `deploy/deploy.sh infra`；只在本机或分支上删掉的话，下次从 `main` 运行 `infra` 会把这两个资源重新建出来。
+
+---
+
 ## 本机联调写作页面
 
 本机把写作页面和真实的登录服务（`curryxu` 仓库）一起跑。全部用 `localhost`，不要混用 `127.0.0.1`，否则登录 Cookie 带不过去。
@@ -892,7 +943,7 @@ curl -si https://mysecretary.curryxu.com/health | head -5
 | Fargate ARM 任务 0.25 vCPU / 1 GB | 10.6 | 24 × 7 常驻，1 个任务 |
 | 站点任务的公网 IPv4 × 1 | 3.65 | 每个 0.005 美元/小时；没有 NAT，任务要靠它拉镜像、写日志 |
 | CloudWatch Logs（站点日志，估算低于 1 GB/月） | 约 0.3 | 保留 14 天 |
-| CloudWatch 告警 × 4 | 0–0.4 | 账号内前 10 条标准告警免费，超出每条 0.10 |
+| CloudWatch 告警 × 4 | 0–0.4 | 账号内前 10 条标准告警免费，超出每条 0.10；不含[待审核提醒](#待审核提醒)那一条 |
 | 预算 × 1 | 0–0.6 | 账号内前 2 个预算免费，超出每个约 0.6 |
 | ECR 存储（约 1 GB） | 约 0.1 | 每 GB 0.10 美元 |
 | Route 53 记录与查询 | 低于 0.1 | 托管区已存在，记录本身不收费 |
