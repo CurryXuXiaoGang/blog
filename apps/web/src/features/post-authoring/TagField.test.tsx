@@ -1,9 +1,10 @@
-/** Proves: post-authoring / 编辑标签、标签的限制、用过的标签只给作者 */
+/** Proves: post-authoring / 编辑标签、标签的限制、用过的标签只给作者、点选分类标签 */
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { categoryOf } from '@/lib/categories'
 import type { Lang } from '@/lib/i18n/lang'
 import { contrastRatio, parseColor, readTokens } from '@/styles/contrast'
 import TagField from './TagField'
@@ -83,6 +84,21 @@ describe('同一个标签', () => {
     expect(tagKey('ｆａｓｔ　api')).toBe(tagKey('FastAPI'))
     expect(tagKey('机器 学习')).toBe(tagKey('机器学习'))
     expect(tagKey('machine learning')).not.toBe(tagKey('机器学习'))
+  })
+})
+
+describe('分类的写法', () => {
+  it.each([
+    ['ai', 'AI'],
+    ['ＡＩ', 'AI'],
+    [' a i ', 'AI'],
+    ['开发 工具', '开发工具'],
+  ])('点选分类标签 / 大小写、全角与空白不同的是同一个分类：「%s」', (name, category) => {
+    expect(categoryOf(name)).toBe(category)
+  })
+
+  it.each(['人工智能', 'AI工具', ''])('点选分类标签 / 不是分类的名称：「%s」', (name) => {
+    expect(categoryOf(name)).toBeUndefined()
   })
 })
 
@@ -458,6 +474,17 @@ describe('用过的标签', () => {
 
     expect(tags()).toEqual(['FastAPI'])
     expect(said()).toBe('已添加 FastAPI')
+  })
+
+  it('编辑标签 / 输入与分类相同的文字', () => {
+    show({ used: ['ai'] })
+    expect(queryButton('ai')).toBeNull()
+
+    type('ＡＩ')
+    enter()
+
+    expect(edits).toHaveBeenLastCalledWith(['AI'])
+    expect(queryButton('ai')).toBeNull()
   })
 
   it('用过的标签只给作者 / 列表读不到', () => {

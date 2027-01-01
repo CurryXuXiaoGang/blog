@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
+import { categoryOf } from '@/lib/categories'
 import { CONTENT_LANG } from '@/lib/i18n/lang'
 import { cleanLine } from './cleanText'
 import type { WriteKey } from './messages'
@@ -61,7 +62,7 @@ function sort(names: string[], before: string[], used: string[] | null) {
     const typed = cleanTag(cleanLine(given))
     const key = tagKey(typed)
     if (!key) continue
-    const name = used?.find((tag) => tagKey(tag) === key) ?? typed
+    const name = categoryOf(typed) ?? used?.find((tag) => tagKey(tag) === key) ?? typed
     let reason: Said | undefined
     if (tags.some((tag) => tagKey(tag) === key)) reason = { key: 'tagDuplicate' }
     else if ([...name].length > LONGEST_TAG) {
@@ -247,7 +248,7 @@ export default function TagField(props: Props) {
   const taken = new Set(value.map(tagKey))
   const wanted = tagKey(text)
   const offered = (used ?? [])
-    .filter((tag) => !taken.has(tagKey(tag)) && tagKey(tag).includes(wanted))
+    .filter((tag) => !categoryOf(tag) && !taken.has(tagKey(tag)) && tagKey(tag).includes(wanted))
     .slice(0, MOST_OFFERED)
 
   return (
