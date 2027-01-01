@@ -690,7 +690,18 @@ deploy/release.sh --tag <标签>
 
 ### 开放写作开关
 
-登录的人都能开始写作，默认关闭。打开的办法与上一个开关相同：把 `deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 改为 `'true'`，发一个 PR 合并。只有它、`AuthorProfilesEnabled` 都开着并且配置了站长账号才生效，缺一样就当关着。打开前必须先做完 `add-open-writing` 设计里「对别人打开开关之前必须做完」的清单。回滚不改这个开关。
+登录的人都能开始写作，默认关闭。只有 `OpenWritingEnabled`、`AuthorProfilesEnabled` 都开着并且配置了站长账号才生效，缺一样就当关着。回滚不改这个开关：回滚不传它，沿用线上栈里的值。
+
+**打开**（要主人同意，单独一个 PR）：
+
+1. 先逐条做完 `openspec` 里 `add-open-writing` 的 design.md「对别人打开开关之前必须做完」的清单，少一条都不打开。
+2. 把 `deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 改为 `'true'`。
+3. 同一个 PR 里把守着默认值的两处检查也改成 `true`，否则 `make check` 和发布都过不了：`deploy/tests/assert_templates.py` 的 `test_app_open_writing_switch`（连同它上面说明里的「默认关闭」），和 `deploy/tests/run.sh` 用例 26 的 `OpenWritingEnabled=false`。
+4. 合并后等发布完成、旧任务全部换下，再用测试账号走一遍清单里的流程。
+
+**关掉**：把上面第 2、3 步的三处改回 `'false'`，发 PR 合并，随发布生效，不是立即生效。关掉后别人不能写、传图、提交，也不能开始写作；已公开的文章照常显示，已开始过的人仍能导出和退出，站长不受影响，等待审核的文章站长仍能处理。
+
+**打开过之后不得回滚到下面任何一项之前**，出问题优先向前修复，或先关开关（办法和怎么查见[回滚](#回滚)的「开放写作打开过之后的下限」）。
 
 ### 规格与期望任务数
 
@@ -728,13 +739,72 @@ deploy/deploy.sh rollback <标签>
 
 **限制**：回滚到账号功能下线之前的镜像时，登录、注册、账号等认证页和协议页不可用，因为现在的模板不再给认证配置；公开页与 `/healthz` 不受影响。此时手动运行冒烟检查，`account-link` 与 `login-gone` 会失败，属于预期。回滚到没有后端的版本时，`api-readyz` 会失败，同样属于预期。
 
-**下限：作者名单里有受邀作者之后，不要回滚到没有注销清理的版本**（即 `add-author-data-rights` 之前）。旧版本收到账号注销通知仍回 204，但不处理作者内容；登录服务收到成功后不再重发，漏删只能人工对照（博客库里有、登录库 `users` 表里没有的账号编号），这个办法没有演练过。旧版本也不认匿名标记：保留匿名的文章会丢掉「已注销的作者」署名，订阅源里写成 curry；删除内容的图片原文件也停止移走。回滚前先确认目标标签含这项改动（下面的命令没有任何输出即包含）：
+**开放写作打开过之后的下限**：有人开始写作以后，不要回滚到缺下面任何一项的版本。关掉开关不解除这条限制，因为已有的文章和账号编号还在。
+
+| 改动 | 回滚到它之前会怎样 |
+|---|---|
+| `add-author-data-rights`（PR 35） | 收到账号注销通知仍回 204，但不处理作者内容。登录服务收到成功后不再重发，漏删只能[人工核对](#人工核对注销漏删的账号编号)。也不认匿名标记：保留匿名的文章丢掉「已注销的作者」署名，订阅源里写成 curry；删除内容的图片原文件停止移走 |
+| `update-guest-post-display`（PR 39） | 没有资料的作者，文章在订阅源和结构化数据里可能署成站长或站点；别人文章里的外站图片会让读者的浏览器去连陌生网站 |
+| `add-post-review`（PR 42） | 名单里开了两步验证的人不经审核就能直接公开文章；等待审核的文章没有页面能处理 |
+| `add-open-writing` 自己 | 不认停写记录：被停写而开了两步验证的人又能写；注销通知不删停写记录，会留下账号编号 |
+
+回滚前逐项确认目标标签包含它们。标签就是提交号，前三条各打印一行「包含」才算通过；第四条没有任何输出即包含：
 
 ```bash
-git cat-file -e <标签>:apps/api/app/content/author_data/service.py
+git merge-base --is-ancestor 804567f4 <标签> && echo "包含 add-author-data-rights"
+git merge-base --is-ancestor 3b35bfda <标签> && echo "包含 update-guest-post-display"
+git merge-base --is-ancestor 45640519 <标签> && echo "包含 add-post-review"
+git cat-file -e <标签>:apps/api/app/content/authors/start_service.py
 ```
 
-第一次打开受邀作者之前，带注销清理的版本要先发布完、旧任务全部换掉。
+打开开关之前，带这四项的版本要先发布完、旧任务全部换掉。
+
+### 人工核对注销漏删的账号编号
+
+什么时候做：误回滚到上表的版本之后，或怀疑某次注销通知没有处理。**这个办法没有在线上演练过**，仓库里也没有连线上数据库的脚本，由能连两个数据库的管理员做。下面的查询都只读。结果里是账号编号，只存在自己电脑的临时文件里，用完删掉；不要贴进日志、issue、PR 或聊天。
+
+1. 连博客库，先设成只读，再核对保存账号编号的表是不是只有这 11 张。多出来的表要补进第 2 步的查询：
+
+   ```sql
+   SET default_transaction_read_only = on;
+   SELECT table_name FROM information_schema.columns
+   WHERE table_schema = 'public' AND column_name = 'user_id' ORDER BY table_name;
+   -- author_profiles、authors、deleted_accounts、media、post_favorites、post_likes、
+   -- post_reviews、post_working_copies、posts、readers、writing_stops
+   ```
+
+2. 把下面的查询存成 `blog-ids.sql`，用 `psql -qAt -f blog-ids.sql -o blog-ids.txt` 运行。每行是「账号编号|表名|行数」，不含已注销标记（`deleted_accounts`，它本来就是给已注销账号留的）：
+
+   ```sql
+   SET default_transaction_read_only = on;
+   SELECT user_id, source, count(*) FROM (
+     SELECT user_id, 'authors' AS source FROM authors
+     UNION ALL SELECT user_id, 'writing_stops' FROM writing_stops
+     UNION ALL SELECT user_id, 'author_profiles' FROM author_profiles
+     UNION ALL SELECT user_id, 'posts' FROM posts
+     UNION ALL SELECT user_id, 'post_working_copies' FROM post_working_copies
+     UNION ALL SELECT user_id, 'post_reviews' FROM post_reviews
+     UNION ALL SELECT user_id, 'media' FROM media
+     UNION ALL SELECT user_id, 'readers' FROM readers
+     UNION ALL SELECT user_id, 'post_likes' FROM post_likes
+     UNION ALL SELECT user_id, 'post_favorites' FROM post_favorites
+   ) AS held
+   WHERE user_id IS NOT NULL AND user_id NOT IN ('removed', 'departed')
+   GROUP BY user_id, source ORDER BY user_id, source;
+   ```
+
+   空的编号是站长的内容，`removed`、`departed` 是退出后留下的标记，都不是账号编号，所以排除。
+3. **然后**连登录服务的库（先后不能反，否则刚注册的人会被当成漏删），同样先设成只读，用 `psql -qAt` 把 `users` 表的全部账号编号导出成 `user-ids.txt`，一行一个。表和列以 `curryxu` 仓库为准。
+4. 找出博客有、登录库没有的编号，再看它们在哪几张表：
+
+   ```bash
+   comm -23 <(cut -d'|' -f1 blog-ids.txt | sort -u) <(sort -u user-ids.txt) > missed.txt
+   wc -l < missed.txt
+   awk -F'|' 'NR == FNR { missed[$1]; next } $1 in missed' missed.txt blog-ids.txt
+   ```
+
+   0 行就是没有漏删。有结果时先过几分钟重做一遍，排除两次导出之间刚好注销的人；仍在的才是漏删。
+5. 这里只核对、不删除。确有漏删时告诉主人，另外定删除办法。最后删掉 `blog-ids.txt`、`user-ids.txt`、`missed.txt`。
 
 查看仓库中可用的镜像标签：
 

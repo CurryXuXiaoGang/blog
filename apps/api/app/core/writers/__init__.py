@@ -1,4 +1,4 @@
-"""Who may write besides the site owner."""
+"""Who writes besides the site owner: whoever has started writing and is not stopped."""
 
 from __future__ import annotations
 

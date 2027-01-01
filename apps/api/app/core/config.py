@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     public_site_url: str = Field("https://blog.curryxu.com", pattern=_ORIGIN_PATTERN)
     # the login service: issuer of the access tokens and source of its public keys
     auth_service_url: str = Field("https://curryxu.com", pattern=_ORIGIN_PATTERN)
-    # the one account allowed to write; unset means nobody is
+    # the site owner's account; unset means nobody may write
     author_account_id: SecretStr | None = None
     # bylines, author pages and profile editing; off until the privacy policy covers them
     author_profiles_enabled: bool = False

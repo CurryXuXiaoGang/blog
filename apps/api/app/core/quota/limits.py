@@ -30,7 +30,7 @@ _OWNER = Limits(
     daily_drafts=None,
     pending_reviews=None,
 )
-_INVITED = Limits(
+_GUEST = Limits(
     daily_images=20,
     image_bytes=200 * 1024**2,
     drafts=100,
@@ -40,4 +40,4 @@ _INVITED = Limits(
 
 
 def limits_for(*, is_owner: bool) -> Limits:
-    return _OWNER if is_owner else _INVITED
+    return _OWNER if is_owner else _GUEST
