@@ -1,3 +1,5 @@
+'use client'
+
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import type { ConfirmText } from './confirmText'
