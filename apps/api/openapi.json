@@ -1247,6 +1247,11 @@
             ],
             "title": "Coverimageurl"
           },
+          "guest": {
+            "default": false,
+            "title": "Guest",
+            "type": "boolean"
+          },
           "language": {
             "enum": [
               "zh",
