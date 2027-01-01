@@ -137,6 +137,34 @@ async def test_开放写作开关__缺一个条件就当没有这个功能(
     assert await stored_rows(db_session) == before
 
 
+_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
+
+def _whole(response: httpx.Response) -> tuple[int, bytes, list[tuple[str, str]]]:
+    return response.status_code, response.content, sorted(response.headers.multi_items())
+
+
+async def test_开放写作开关__关着时换什么方法都和不存在的地址一样(postgres_url: str) -> None:
+    app = build_app(postgres_url, open_writing=False)
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as anyone:
+        for address in (_START, _OPEN):
+            # never there, under the same prefix: what is added to every answer there is the same
+            nowhere = address.rsplit("/", 1)[0] + "/nothing"
+            for method in _METHODS:
+                answer = await anyone.request(method, address)
+                unknown = await anyone.request(method, nowhere)
+
+                assert unknown.status_code == 404
+                assert _whole(answer) == _whole(unknown), (method, address)
+
+
+async def test_开放写作开关__开着时方法不对仍是405(client: httpx.AsyncClient) -> None:
+    wrong = [await client.get(_START), await client.post(_OPEN)]
+
+    assert [answer.status_code for answer in wrong] == [405, 405]
+
+
 async def test_开放写作开关__公开接口给出守则版本且不查数据库(
     client: httpx.AsyncClient, app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -198,6 +226,8 @@ async def test_开始写作__简介可空(client: httpx.AsyncClient) -> None:
         ({"handle": "lin\x00yi"}, [("handle", "handle_invalid")]),
         ({"name": ""}, [("name", "name_length")]),
         ({"name": "Former author"}, [("name", "name_reserved")]),
+        ({"name": "已注销的作者 · former AUTHOR"}, [("name", "name_reserved")]),
+        ({"name": "未署名 · Unsigned"}, [("name", "name_reserved")]),
         ({"name": "CURRY"}, [("name", "name_taken")]),
         ({"name": "a\u200bb"}, [("name", "name_invalid")]),
         ({"bio": "介" * 101}, [("bio", "bio_length")]),
@@ -417,7 +447,8 @@ async def test_开始写作__未登录或来源不对(
 async def test_开始写作与注销同时发生__注销后用旧登录(
     client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    db_session.add(DeletedAccount(user_id=WRITER))
+    # stamped by the app's clock: one with the real time may be purged as old at startup
+    db_session.add(DeletedAccount(user_id=WRITER, created_at=_NOW))
     await db_session.commit()
     before = await stored_rows(db_session)
 

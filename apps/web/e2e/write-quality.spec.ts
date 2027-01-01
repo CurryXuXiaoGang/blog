@@ -443,7 +443,10 @@ test.describe('写作页面的手机与无障碍', () => {
 
       const narrow = width < 1024
       const preview = narrow
-        ? page.locator('main button[aria-pressed]').last()
+        ? page
+            .locator('main button[aria-pressed]')
+            .filter({ hasText: /^(编辑|预览)$/ })
+            .last()
         : button(page, '预览')
       await tabTo(preview)
       await page.keyboard.press('Enter')
@@ -618,7 +621,7 @@ test.describe('手机上的操作条', () => {
     await page.setViewportSize({ width: 375, height: 800 })
     await seedList(page)
     await openFromList(page, CHANGED)
-    const switches = page.locator('main button[aria-pressed]')
+    const switches = page.locator('main button[aria-pressed]').filter({ hasText: /^(编辑|预览)$/ })
     const at = await box(switches.first())
     expect(at.y).toBeLessThan((await box(heading(page))).y)
     expect(at.y).toBeLessThan((await box(page.getByText('读者现在看到的还是旧内容'))).y)

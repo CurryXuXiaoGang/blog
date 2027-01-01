@@ -609,7 +609,7 @@ async def test_匿名文章的署名__各处署名(
     assert by_handle["total"] == 0
     atom = "{http://www.w3.org/2005/Atom}"
     names = [e.findtext(f"{atom}author/{atom}name") for e in feed.iter(f"{atom}entry")]
-    assert names == ["已注销的作者"]
+    assert names == ["已注销的作者 · Former author"]
 
 
 async def test_匿名文章的署名__开关关闭时仍带署名(
@@ -1314,4 +1314,4 @@ async def test_匿名文章的署名__站点地图里没有离开者的主页(
     assert page in before and post in before
     assert page not in after
     assert (post in after) is keep
-    assert list(feed.values()) == (["已注销的作者"] if keep else [])
+    assert list(feed.values()) == (["已注销的作者 · Former author"] if keep else [])
