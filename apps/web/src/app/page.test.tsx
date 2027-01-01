@@ -274,6 +274,15 @@ describe('首页最新文章列表 / 没有介绍', () => {
   )
 })
 
+describe('分类导航', () => {
+  it('分类导航 / 还没有的功能不出现：整个首页没有排行榜、最热、喜欢', async () => {
+    givenPosts([post('a', '甲')])
+    await renderHome()
+
+    expect(screen.queryByText(/排行榜|最热|喜欢/)).not.toBeInTheDocument()
+  })
+})
+
 describe('首页版式', () => {
   it('首页版式 / 阅读顺序不随版式改变：h1、搜索框、分类导航、列表卡片', async () => {
     givenPosts([post('a', '甲')])
