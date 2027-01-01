@@ -8,6 +8,9 @@
 
 范围：tasks.md 的 1.1、1.2、2.1。0.1、2.2、2.3 未做（首页的 change 还没合入，协调者决定先不做）。
 
+### Task 0 开工对齐（2027-01-02）
+第一步 `add-home-categories` 还没合入归档。协调者改了次序：先合它的分支（`66793f2b`），PR 叠在它上面，等它先合。对照的底是「`origin/main` d5816895 的主规格 + `add-home-categories` 的 MODIFIED」：四条 MODIFIED 需求与它只差本 change 有意改的句子和场景，没有重写。合并只有 `eslint.config.mjs` 名单一处冲突，两边都留。合并后 `tsc --noEmit`、`eslint` 退出 0，`openspec validate add-list-details --strict` 为 valid。
+
 ### 先失败（实现子代理的记录）
 - Task 1：`test_post_list_api.py` 7 失败 41 通过（缺 `tags`、`views`、`likes` 字段与参数）；`test_author_public_fields.py` 1 失败；`test_review_privacy.py` 3 失败 3 通过。「一次查出」和 curryxu.com 字段名那条是护栏，改前即通过。
 - Task 2：`count.test.ts`、`ItemStats.test.tsx` 因模块不存在而失败。

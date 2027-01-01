@@ -2,7 +2,7 @@
 
 ## 0. 开工对齐
 
-- [ ] 0.1 确认第一步已归档；MODIFIED 的需求以最新主规格为底重写（site-shell「链接可辨识」若 PR 46 已归档要带上「写文章」例外）（Req: 链接可辨识；Verify: `openspec validate add-list-details --strict`，逐条 diff 主规格只有本 change 有意的改动）
+- [x] 0.1 确认第一步已归档；MODIFIED 的需求以最新主规格为底重写（site-shell「链接可辨识」若 PR 46 已归档要带上「写文章」例外）（Req: 链接可辨识；Verify: `openspec validate add-list-details --strict`，逐条 diff 主规格只有本 change 有意的改动）
 
 ## 1. 接口
 
