@@ -8,4 +8,4 @@
 
 ## Workflow follow-up
 
-- 推送后看 PR 的 e2e 作业，确认 `flock` 一路能跑。
+- 推送后看 PR 的 e2e 作业，确认 `flock` 一路能跑。已确认：`8d7fe0cd` 上通过。
