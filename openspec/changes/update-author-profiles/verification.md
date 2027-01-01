@@ -22,6 +22,21 @@
 
 「列出全部」的几类（计数器、写作接口路由、接口清单、数据库表）都在上面第一行里。草稿与下线文章不对外的测试没有失败过。
 
+### 合入最新 main 之后（合并提交 `aa09e6ea`，含 PR 36、37、39、40、43）
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest`：上表那些，加 `test_byline_join`、`test_post_detail_api`、`test_search_api`、`test_related_api` | 1302 passed |
+| `ruff check .`、`ruff format --check .`、`mypy .` | 通过；218 files；no issues |
+| `eslint .`、`prettier --check .`、`tsc --noEmit` | 通过 |
+| `vitest run src/features src/app` | 64 files、2678 passed |
+| `bash deploy/tests/run.sh`、`assert_templates.py`、`.sdd/scripts/check.sh` | 都是 exit 0 |
+| `make api-client` | 重新生成后没有差异 |
+
+端到端测试合入后没有在本机重跑，由 GitHub 跑整套。
+
+给主人看的截图：真实构建、示例文章、本机替身登录服务，开关关和开各一套，共 22 张，不进仓库。截图用的代码是对齐与开关两个提交合入当时的 main（不含 PR 37、39、40）。
+
 ### 先失败
 
 | 对象 | 改之前 |
