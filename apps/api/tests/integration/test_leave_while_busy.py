@@ -25,6 +25,7 @@ from tests.integration.author_content import (
     AT,
     OWNED,
     Rows,
+    add_reviews,
     image_row,
     rows_of,
     stored_rows,
@@ -175,6 +176,7 @@ async def _seed(session: AsyncSession, client: httpx.AsyncClient, account: str) 
     await make_post(session, "bing-live", published_at=AT, body="正文", user_id=account)
     session.add_all([working_copy(account), image_row(account, deleted_at=AT)])
     await session.commit()
+    await add_reviews(session, account)
     rows = await stored_rows(session)
     assert all(rows_of(rows, account)[name] for name in OWNED)
     return media_id

@@ -37,7 +37,9 @@ from tests.integration.author_content import (
     AT,
     OWNED,
     PEN_NAME,
+    SITE_OWNED,
     Rows,
+    add_reviews,
     image_row,
     rows_of,
     seed_others,
@@ -109,6 +111,7 @@ async def _seed(session: AsyncSession) -> dict[str, uuid.UUID]:
     ids = {"hello": live.id, "off": off.id}
     session.add_all([working_copy(WRITER, id=live.id), image_row(WRITER)])
     await session.commit()
+    await add_reviews(session, WRITER)
     await _react(session, WRITER, "hello", "curry-live", "yi-live")
     await _react(session, _FAN, "hello", "off", "curry-live", "yi-live")
     await _react(session, AUTHOR, "hello", "yi-live")
@@ -173,7 +176,7 @@ async def test_站长的内容不受退出与注销影响__站长账号的通知
     await _seed(db_session)
     before = await stored_rows(db_session)
     owner = rows_of(before, None)
-    assert all(owner[name] for name in OWNED - {"authors"})  # never listed
+    assert all(owner[name] for name in SITE_OWNED)
 
     assert (await _notify(login_service, AUTHOR)).status_code == 204
 
@@ -437,9 +440,14 @@ async def test_写作接口只对作者开放__注销后每个写作与我的数
     assert my_data == {f"/api/v1/admin/my-data{rest}" for rest in ("", "/export", "/leave")}
     assert len(calls) >= 15
 
+    # the site owner's alone: to every other account, gone or not, there is no such address
+    reviews = {path for _, path in calls if path.startswith("/api/v1/admin/reviews")}
+    assert reviews
+
     for method, path in calls:
         response = await signed_in[WRITER].request(method, path)
-        assert (response.status_code, response.json()["code"]) == (401, "unauthenticated"), path
+        refused = (404, None) if path in reviews else (401, "unauthenticated")
+        assert (response.status_code, response.json().get("code")) == refused, path
     assert await stored_rows(db_session) == before
 
 
@@ -457,6 +465,7 @@ async def test_账号注销后处理作者内容__按账号计次的计数器都
         "export_rate",
         "reaction_minute_rate",
         "reaction_daily_rate",
+        "submit_rate",
         "write_rate",
     }
     registered = app.state.account_counters

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
 from app.content.models import PostWorkingCopy
+from app.content.review.models import PostReview
 from app.core.db.base import Base
 from tests.integration.admin_client import WRITER, WRITER_B, add_writer
 from tests.integration.posts_factory import make_post, make_profile
@@ -19,7 +20,9 @@ from tests.integration.posts_factory import make_post, make_profile
 AT = datetime(2026, 12, 1, tzinfo=UTC)
 PEN_NAME = "林一笔名"
 BIO = "林一的简介"
-OWNED = {"posts", "post_working_copies", "media", "author_profiles", "authors"}
+OWNED = {"posts", "post_working_copies", "media", "author_profiles", "authors", "post_reviews"}
+# the site owner is never listed, and never reviewed
+SITE_OWNED = OWNED - {"authors", "post_reviews"}
 # a reader's, removed by `erase_deleted_account` and not by anything an author does
 READER_OWNED = {"readers", "deleted_accounts", "post_likes", "post_favorites"}
 
@@ -76,6 +79,26 @@ def working_copy(owner: str | None, **values: Any) -> PostWorkingCopy:
     )
 
 
+async def add_reviews(session: AsyncSession, writer: str) -> None:
+    """Two more drafts of the writer's, one waiting for the site owner and one sent back."""
+    for state, reason in (("pending", None), ("returned", "请注明出处")):
+        copy = working_copy(writer)
+        session.add(copy)
+        await session.flush()
+        session.add(
+            PostReview(
+                post_id=copy.id,
+                user_id=writer,
+                submission_id=uuid.uuid4(),
+                state=state,
+                version=copy.version,
+                submitted_at=AT,
+                reason=reason,
+            )
+        )
+    await session.commit()
+
+
 def image_row(owner: str | None, **values: Any) -> Media:
     return Media(
         id=uuid.uuid4(), ext="png", width=4, height=3, size_bytes=10, user_id=owner, **values
@@ -108,6 +131,7 @@ async def seed_others(session: AsyncSession) -> None:
         )
     await session.commit()
     await add_writer(session, WRITER_B)
+    await add_reviews(session, WRITER_B)
 
 
 async def seed_writer(session: AsyncSession) -> None:

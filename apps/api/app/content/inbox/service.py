@@ -119,7 +119,7 @@ class DraftStore:
                 if not await repositories.working_copy_exists(session, draft_id):
                     return draft_id, broken
             elif not row[0].deleted_at:
-                copy, post, _ = row
+                copy, post = row[0], row[1]
                 if not (
                     is_untouched_channel_draft(copy, post)
                     and await _lacks_a_picture(session, copy.body_markdown)

@@ -13,6 +13,7 @@ from sqlalchemy.orm import aliased
 
 from app.content.authors.models import AuthorProfile
 from app.content.models import Language, Post, PostSlug, PostStatus, PostWorkingCopy
+from app.content.review.models import PostReview
 from app.core.db.ownership import owned_by, same_owner
 
 
@@ -251,11 +252,12 @@ async def list_contents(
 # `owner_id` has no default, so that no query can forget whose rows it may see (None: the owner).
 
 
-def _with_public() -> Select[PostWorkingCopy, Post | None, str | None]:
+def _with_public() -> Select[PostWorkingCopy, Post | None, str | None, PostReview | None]:
     return (
-        select(PostWorkingCopy, Post, PostSlug.slug)
+        select(PostWorkingCopy, Post, PostSlug.slug, PostReview)
         .outerjoin(Post, Post.id == PostWorkingCopy.id)
         .outerjoin(PostSlug, (PostSlug.post_id == PostWorkingCopy.id) & PostSlug.is_current)
+        .outerjoin(PostReview, PostReview.post_id == PostWorkingCopy.id)
     )
 
 
@@ -295,21 +297,9 @@ async def count_created_drafts_since(
     return (await session.execute(statement)).scalar_one()
 
 
-async def count_first_published_since(
-    session: AsyncSession, since: datetime, *, owner_id: str | None
-) -> int:
-    """Posts first published at `since` or later, whatever their status is now."""
-    statement = (
-        select(func.count())
-        .select_from(Post)
-        .where(owned_by(Post.user_id, owner_id), Post.published_at >= since)
-    )
-    return (await session.execute(statement)).scalar_one()
-
-
 async def list_working_copies(
     session: AsyncSession, *, owner_id: str | None, offset: int, limit: int
-) -> Sequence[Row[PostWorkingCopy, Post | None, str | None]]:
+) -> Sequence[Row[PostWorkingCopy, Post | None, str | None, PostReview | None]]:
     """Last saved first, deleted drafts left out."""
     statement = (
         _with_public()
@@ -352,7 +342,7 @@ async def list_used_tags(
 
 async def find_working_copy(
     session: AsyncSession, post_id: uuid.UUID, *, owner_id: str | None
-) -> Row[PostWorkingCopy, Post | None, str | None] | None:
+) -> Row[PostWorkingCopy, Post | None, str | None, PostReview | None] | None:
     """Also finds a deleted draft; the caller decides what that means."""
     statement = _with_public().where(
         PostWorkingCopy.id == post_id, owned_by(PostWorkingCopy.user_id, owner_id)
@@ -419,21 +409,15 @@ async def find_slug_owner(session: AsyncSession, slug: str) -> uuid.UUID | None:
     return (await session.execute(statement)).scalar_one_or_none()
 
 
-async def insert_post(
-    session: AsyncSession, post_id: uuid.UUID, *, now: datetime | None, **content: object
-) -> None:
-    """The first publication of a working copy: published, and both times are `now`.
-
-    None is the database's clock.
-    """
-    stamp = func.now() if now is None else now
+async def insert_post(session: AsyncSession, post_id: uuid.UUID, **content: object) -> None:
+    """The first publication of a working copy: published, and both times are now."""
     session.add(
         Post(
             id=post_id,
             **content,
             status=PostStatus.PUBLISHED,
-            published_at=stamp,
-            updated_at=stamp,
+            published_at=func.now(),
+            updated_at=func.now(),
         )
     )
     await session.flush()
@@ -444,23 +428,18 @@ async def update_post(
     post_id: uuid.UUID,
     *,
     touch_updated_at: bool,
-    now: datetime | None = None,
     **values: object,
 ) -> None:
-    """Write the public content; `updated_at` moves only when readers see something new.
-
-    The times written are `now`; None is the database's clock.
-    """
-    stamp = func.now() if now is None else now
+    """Write the public content; `updated_at` moves only when readers see something new."""
     statement = (
         update(Post)
         .where(Post.id == post_id)
         .values(
             **values,
             # set once: a row that already has it keeps it
-            published_at=func.coalesce(Post.published_at, stamp),
+            published_at=func.coalesce(Post.published_at, func.now()),
             # naming the column keeps its onupdate from refreshing it
-            updated_at=stamp if touch_updated_at else Post.updated_at,
+            updated_at=func.now() if touch_updated_at else Post.updated_at,
         )
     )
     await session.execute(statement)

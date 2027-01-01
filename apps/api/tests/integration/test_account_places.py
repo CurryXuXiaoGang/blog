@@ -427,7 +427,7 @@ async def test_同时进行的写请求上限__归还名额时已经放开连接
 
     answers = [
         await guests[0].put(missing, json=saved),
-        await guests[0].post(f"{missing}/publish", json={"version": 1}),
+        await guests[0].post(f"{missing}/withdraw", json={"version": 1}),
         await guests[0].post(f"{missing}/delete", json={"version": 1}),
     ]
 

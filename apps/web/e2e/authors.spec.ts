@@ -6,7 +6,16 @@
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Page } from '@playwright/test'
 import { signIn } from './auth'
-import { clearAuthors, clearPosts, compose, seedAuthor, seedPosts, type SeedPost } from './seed'
+import {
+  addWriter,
+  clearAuthors,
+  clearPosts,
+  compose,
+  removeWriter,
+  seedAuthor,
+  seedPosts,
+  type SeedPost,
+} from './seed'
 import { expectNoOverlap, expectTapTarget } from './tap'
 
 const INTRO = '这是 curry 的个人博客，记录技术思考与学习笔记。'
@@ -313,6 +322,21 @@ test.describe('维护自己的资料', () => {
 
     await expect(page.getByText('发布后署名「curry」')).toBeVisible()
     await expect(page.getByText('网站上别人看不到你的草稿')).toBeVisible()
+  })
+
+  test('其他作者的编辑页写明通过后署名，以及提交后站长能看到', async ({ context, page }) => {
+    seedAuthor({ userId: LIN, handle: 'linyi', name: '林一' })
+    addWriter(LIN)
+    try {
+      await signIn(context, 'writer', { account: LIN })
+      await page.goto('/write/edit')
+
+      await expect(page.getByText('通过后署名「林一」')).toBeVisible()
+      await expect(page.getByText('提交审核后站长能看到提交的那一版')).toBeVisible()
+      await expect(page.getByText('网站上别人看不到你的草稿')).toHaveCount(0)
+    } finally {
+      removeWriter(LIN)
+    }
   })
 })
 

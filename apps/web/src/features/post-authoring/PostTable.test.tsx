@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPostSummary } from '@/lib/api-client'
 import { backupsOf, setBackupScope, writeBackup as store, type Backup } from './backup'
+import { zh } from './messages'
 import PostTable from './PostTable'
 import { renderIn } from './testLang'
 
@@ -38,6 +39,7 @@ function post(n: number, over: Partial<AdminPostSummary> = {}): AdminPostSummary
     publishedAt: null,
     publicUpdatedAt: null,
     savedAt: '2026-12-27T13:30:00Z',
+    review: null,
     ...over,
   }
 }
@@ -168,6 +170,84 @@ describe('文章管理列表', () => {
 
     expect(rows()[0]).toHaveTextContent('示例 2')
     expect(list).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('文章管理列表：审核状态', () => {
+  const at = '2026-12-27T13:30:00Z'
+  const pending = { state: 'pending', submittedAt: at, reason: null } as const
+  const returned = {
+    state: 'returned',
+    submittedAt: at,
+    reason: '请注明出处\n<b>第二行</b>',
+  } as const
+  const online = {
+    status: 'published',
+    hasUnpublishedChanges: true,
+    publishedAt: '2026-12-19T17:00:00Z',
+  } as const
+  const posts = [
+    post(1, { review: pending }),
+    post(2, { review: returned }),
+    post(3, { ...online, review: pending }),
+    post(4, { ...online, review: returned }),
+    post(5, { status: 'unpublished', review: pending }),
+  ]
+
+  it('文章管理列表 / 审核状态：等待审核、需要修改加原因、已发布加修改的状态', async () => {
+    list.mockResolvedValue(found(posts))
+
+    await show()
+
+    expect(rows().map((row) => row.textContent)).toEqual([
+      '示例 1等待审核上次保存 2026-12-27 21:30查看',
+      '示例 2需要修改上次保存 2026-12-27 21:30请注明出处\n<b>第二行</b>继续写',
+      '示例 3已发布修改等待审核发布于 2026-12-20查看',
+      '示例 4已发布修改需要再改发布于 2026-12-20请注明出处\n<b>第二行</b>编辑',
+      '示例 5已下线等待审核读者看不到查看',
+    ])
+    expect(within(rows()[1]!).getByText(/请注明出处/)).not.toHaveAttribute('lang')
+  })
+
+  it('文章管理列表 / 审核状态：英文界面', async () => {
+    list.mockResolvedValue(found(posts))
+
+    renderIn('en', <PostTable authUrl="https://curryxu.com" />)
+    await act(async () => {})
+
+    for (const [n, badge] of [
+      'Waiting for review',
+      'Changes needed',
+      'Changes waiting for review',
+      'Changes need more work',
+      'Waiting for review',
+    ].entries()) {
+      expect(within(rows()[n]!).getByText(badge)).toBeInTheDocument()
+    }
+    expect(screen.getAllByRole('link', { name: 'View' })).toHaveLength(3)
+    expect(screen.getByRole('link', { name: 'Keep writing' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Edit' })).toBeInTheDocument()
+  })
+})
+
+describe('给其他作者的话也用在列表上', () => {
+  const extra = { newPostForWriters: '作者的「写新文章」', editForWriters: '作者的「编辑」' }
+  beforeEach(() => void Object.assign(zh, extra))
+  afterEach(() => {
+    for (const key of Object.keys(extra)) Reflect.deleteProperty(zh, key)
+  })
+
+  it.each([
+    ['其他作者', account('a'), Object.values(extra)],
+    ['站长', account(null), ['写新文章', '编辑']],
+  ])('文章管理列表 / 以后加了给其他作者的话：%s看到自己那一句', async (_, who, names) => {
+    me.mockResolvedValue(who)
+    list.mockResolvedValue(
+      found([post(1, { status: 'published', publishedAt: '2026-12-20T00:00:00Z' })]),
+    )
+    await show()
+
+    for (const name of names) expect(screen.getByRole('link', { name })).toBeInTheDocument()
   })
 })
 

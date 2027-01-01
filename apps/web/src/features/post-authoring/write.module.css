@@ -49,6 +49,12 @@
   margin: 0;
 }
 
+/* What the site owner wrote, with the lines as typed. */
+.reason {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
 /* Unsaved content kept on this device. */
 .backups {
   margin-bottom: var(--space-4);
@@ -84,7 +90,8 @@
 }
 
 /* Changed in two places: for each field that differs, both contents. */
-.differing {
+.differing,
+.noteTitle {
   margin: 0;
   font-size: var(--text-base);
   font-weight: 600;
@@ -431,6 +438,13 @@
   line-height: round(calc(var(--leading-body) * 1em), 1px);
 }
 
+/* Two sentences without full stops: only the gap tells them apart. */
+.heldBack {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+
 .hint.changed {
   color: var(--warn-text);
 }
@@ -514,6 +528,11 @@
   grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
   container-type: inline-size;
+}
+
+/* Withdrawing is all there is while the post waits for review. */
+.dockButtons > :only-child {
+  grid-column: 1 / -1;
 }
 
 /*
