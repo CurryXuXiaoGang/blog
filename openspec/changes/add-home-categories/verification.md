@@ -2,7 +2,7 @@
 
 ## Implementation Evidence
 
-2027-01-01 至 2027-01-02，macOS 本机；端到端用真实的 PostgreSQL。本分支起点是 main 的 `ea6f24dd`，**还没有合入之后的 main**（见「合并 main 时要做的」）。代码最后一次改动是 `19c1cd9a`。
+2027-01-01 至 2027-01-02，macOS 本机；端到端用真实的 PostgreSQL。本分支起点是 main 的 `ea6f24dd`。下面到「整分支评审」为止是合 main 之前的记录，代码到 `19c1cd9a`；之后合入 main `d5816895`（`5ab8ccbe`），见「合并 main 之后」。
 
 ### 命令与结果
 
@@ -95,7 +95,7 @@
 | arch.md §4 | `tsc` 通过，没有 `any`；评审看过注释 | 通过 |
 | arch.md §6 | 文章页脚本 152257 → 152237 字节 | 通过 |
 | docs/baseline/design.md §1、§2 | `src/styles` 两个契约测试通过；无阴影无动效 | 通过 |
-| docs/baseline/design.md §5 链接 | 当前分类与宽屏最下面两个链接悬停时保持 `accent-text` | **偏离，尚未批准**（见 design 的对照表） |
+| docs/baseline/design.md §5 链接 | 合并时改成每一项悬停与聚焦都变 `fg`（D22），`post-browsing` 加了「悬停时出现下划线，文字变正文色」 | 通过 |
 | docs/baseline/design.md §5 其余 | 同分支加「分类导航」一行 | 通过 |
 | docs/baseline/design.md §7、§8 | axe、44×44、320px 无横向滚动的端到端用例 | 通过 |
 | prod.md BR-1 / AC-1 | 草稿与下线不漏的用例与反证 | 通过 |
@@ -129,16 +129,36 @@ D21、D25 的 ESLint 忽略名单：`src/lib/categories.ts`、`categoryLabels.ts
 
 一个没参与实施的新上下文只读评审（到 `b5f802ce`，含当时未提交的挪动）：没有 Critical，首页与分类页行为没有缺陷。指出的事项里，本分支已处理：本文件、重号的决定、挪动的提交、首页缺的一条断言、偏离写进 design。留给合并或协调者的见下。
 
-### 合并 main 时要做的
+### 合并 main 之后
 
-main 已合入「写文章」入口、作者资料与页面说明三处改动，本分支是后合的一方（评审用 `git merge-tree` 预演，没有实际合并）：
+2027-01-02，合入 main `d5816895`（含 add-write-entry、update-author-profiles、add-post-review、update-page-descriptions、update-bilingual-baseline），合并提交 `5ab8ccbe`。
 
-- `app/page.tsx` 冲突：保留 `ListingLayout`，加可选的 `action`（放在 `h1` 与搜索框之间），只有 `/` 传「写文章」。
-- `app/tags/page.tsx` 冲突：保留本分支结构，说明改用 `pageDescription(lang, 'tags')`。
-- 能合上但会错：`authors.spec.ts`「作者名字的对齐与点击范围」仍用 `authorCard`；`tags/page.test.tsx` 与 `post-browsing.spec.ts` 里标签页说明的旧文字；`authorIntro` 合并后没人用，中英两条删掉。
-- main 的 `post-authoring` 规格「写文章」版式场景还在量「作者卡片与列表卡片」，需要一个 MODIFIED delta 改成「分类与列表卡片」，`write-entry.spec.ts` 的注释同改。
-- main 的基线新增 BR-13 / AC-7（双语）：`proposal.md` 的 Impact 与 design 的对照表要补一行；宽屏的版式用例只有中文，建议加一条英文的「Project management」不超出左栏。
-- 合并后重跑 `tsc`、`eslint`、相关 Vitest，端到端 `write-entry`、`write-access`、`authors`、`post-browsing`、`post-listing`，并重量文章页脚本。
+- `app/page.tsx`、`app/tags/page.tsx` 有冲突：版式取本分支，`ListingLayout` 加可选的 `action`，只有首页传「写文章」；说明取 `pageDescription`。`authorIntro` 没有人用了，中英两条删掉。
+- `authors.spec.ts`「作者名字的对齐与点击范围」删掉量首页作者卡片的两处，其余保留；测试里标签页说明的旧文字改成新的。
+- 悬停与聚焦的颜色改回照设计基线（D22），原来记的偏离没有了。
+- 规格：`post-authoring`、`author-profile` 各改一处不再提作者卡片的措辞（D29）；「分类导航 / 英文界面」加一条较长英文不超出左栏（AC-7）。
+- 新加两组端到端：悬停的样子（浅色、深色），英文界面 1280 与 1024 宽每项一行、不超出左栏。描述的是合并后的行为，没有先失败过。
+
+| 命令（合并后的树） | 结果 |
+|---|---|
+| `tsc --noEmit`；改动文件的 `eslint`、`prettier --check` | 退出 0 |
+| `openspec validate add-home-categories --strict` | 通过 |
+| 首页、标签页、归档页、`post-listing`、`WriteEntry`、`categories`、`lib/i18n` 的 Vitest | 225 passed；`lang.test.ts` 因测试进程启动超时没有跑成（机器忙） |
+| `lib/i18n` 与 `src/styles` 重跑 | 113 passed |
+| `pnpm build` | 退出 0 |
+| 整套 `make check` 与 `make e2e` | 由草稿 PR 上的 GitHub 跑 |
+
+首屏脚本（gzip，同一脚本量本机构建，接口不可用时的页面，引用的脚本相同）：
+
+| 页面 | 改前 `ea6f24dd` | 合并后 |
+|---|---|---|
+| 文章页 | 152257 | 152088 |
+| 首页 | 147141 | 148510 |
+| 标签页 | 147192 | 148869 |
+
+合并后的数里也含 main 上别的改动。首页与标签页多的主要是分类导航（图标、英文名、滚动）。
+
+截图用示例文章与本机的替身接口拍，14 张，都没有横向滚动，不进仓库。
 
 另有一处小事没改：`categories.ts` 的注释说接口「同样地」归并标签，实际 `tags.py` 还会去掉不可见字符，`A<零宽空格>I` 会走普通标签版式（不泄漏）。按 D8 两个分支要逐字相同，改要两边一起改。
 
