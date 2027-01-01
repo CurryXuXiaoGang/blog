@@ -314,7 +314,9 @@ def test_make_check_jobs_share_fixed_runner():
     for name, job_id in (('ci.yml', 'make-check'), ('deploy.yml', 'check')):
         with open(os.path.join(WORKFLOW_DIR, name), 'r', encoding='utf-8') as fh:
             runners.append(_get_jobs(yaml.safe_load(fh))[job_id].get('runs-on'))
-    assert runners[0] == runners[1], '两个 make check 作业的 runs-on 应相同，实际：{}'.format(runners)
+    assert all(isinstance(r, str) for r in runners), \
+        '两个 make check 作业的 runs-on 应为字符串，实际：{}'.format(runners)
+    assert runners[0] == runners[1],'两个 make check 作业的 runs-on 应相同，实际：{}'.format(runners)
     assert not str(runners[0]).endswith('-latest'), \
         'runs-on 不应以 -latest 结尾，实际：{}'.format(runners[0])
 

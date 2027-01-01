@@ -6,6 +6,7 @@ administrator's, must not reach a test run.
 
 from __future__ import annotations
 
+import faulthandler
 import os
 import threading
 from collections.abc import Generator
@@ -67,6 +68,19 @@ def _hold(
     if not done.wait(warn_after):
         os.write(fd, warning)
         done.wait()
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_exception_interact(node: pytest.Item | pytest.Collector) -> None:
+    # pytest's own hook disarms the limit on any failure, on behalf of a debugger, which would
+    # leave a failed test free to hang in its teardown for ever
+    timeout = float(node.config.getini("faulthandler_timeout") or 0.0)
+    if isinstance(node, pytest.Item) and timeout > 0 and not node.config.getoption("usepdb"):
+        faulthandler.dump_traceback_later(
+            timeout,
+            file=node.config.stash[_STDERR],
+            exit=bool(node.config.getini("faulthandler_exit_on_timeout")),
+        )
 
 
 @pytest.hookimpl(wrapper=True)
