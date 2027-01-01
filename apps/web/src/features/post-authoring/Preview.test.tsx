@@ -288,7 +288,7 @@ describe('预览', () => {
     expect(rel.includes('noreferrer')).toBe(!isOwner)
     if (!isOwner) {
       expect(
-        within(content as HTMLElement).getByRole('link', { name: '外面的图' }),
+        within(content as HTMLElement).getByRole('link', { name: '图片：外面的图' }),
       ).toHaveAttribute('href', 'https://elsewhere.example/a.png')
     }
   })

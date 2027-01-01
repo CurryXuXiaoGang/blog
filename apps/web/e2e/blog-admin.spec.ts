@@ -292,7 +292,7 @@ test('预览 / 其他作者的外站图片是链接，浏览器不向外站发�
     .fill('![外面的图](https://elsewhere.example/a.png)')
   await page.getByRole('button', { name: '预览', exact: true }).click()
 
-  await expect(page.getByRole('link', { name: '外面的图' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '图片：外面的图' })).toBeVisible()
   await page.waitForLoadState('networkidle')
   expect(elsewhere(asked)).toEqual([])
   await context.close()

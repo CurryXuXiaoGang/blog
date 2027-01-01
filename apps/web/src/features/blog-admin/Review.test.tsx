@@ -133,7 +133,7 @@ describe('审核页', () => {
       `/api/v1/admin/reviews/${ID}/images/${UUID}`,
     ])
     expect(content.querySelector('a[href^="javascript:"]')).toBeNull()
-    for (const name of ['外面的图', '外站']) {
+    for (const name of ['图片：外面的图', '外站']) {
       const link = within(content as HTMLElement).getByRole('link', { name })
       expect(link).toHaveAttribute('target', '_blank')
       expect(link.getAttribute('rel')?.split(' ')).toEqual(
