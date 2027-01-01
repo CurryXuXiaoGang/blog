@@ -1,0 +1,127 @@
+.nav {
+  min-width: 0;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.category {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-target);
+  min-width: var(--tap-target);
+  color: var(--fg-2);
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.category[aria-current='page'] {
+  background-color: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.category:hover,
+.category:focus-visible {
+  color: var(--fg);
+  text-decoration: underline;
+}
+
+.icon {
+  flex: none;
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+/* Below the desktop breakpoint: one row of buttons that slides, out to the right edge of the
+   screen so that a cut button shows there is more. The padding keeps focus rings unclipped. */
+@media (max-width: 1023.98px) {
+  .list {
+    --gutter: var(--container-gutter-phone);
+    display: flex;
+    gap: var(--space-2);
+    overflow-x: auto;
+    margin: calc(-1 * var(--space-1));
+    margin-right: calc(-1 * var(--gutter));
+    padding: var(--space-1);
+    padding-right: var(--gutter);
+  }
+
+  .item,
+  .more {
+    flex: none;
+  }
+
+  .category {
+    position: relative;
+    justify-content: center;
+    padding: 0 var(--space-4);
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+  }
+
+  /* The rounded corners of a pill take no tap; this square keeps the whole box tappable. */
+  .category::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+  }
+
+  .category[aria-current='page'] {
+    background-color: var(--accent-soft);
+    border-color: var(--accent);
+  }
+
+  .icon {
+    display: none;
+  }
+}
+
+/* The gutter of the page itself, as in globals.css. */
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  .list {
+    --gutter: var(--container-gutter-tablet);
+  }
+}
+
+/* A card of its own: the categories one under another, the last two links side by side. */
+@media (min-width: 1024px) {
+  .nav {
+    padding: var(--space-2);
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+
+  .list {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    row-gap: var(--space-1);
+  }
+
+  .item {
+    grid-column: 1 / -1;
+  }
+
+  .category {
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-sm);
+  }
+
+  /* No column gap, so that the two borders join into one divider. */
+  .more {
+    display: flex;
+    margin-top: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+  }
+
+  .more .category:not(:hover, :focus-visible) {
+    color: var(--accent-text);
+  }
+}
