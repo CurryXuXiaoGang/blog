@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import Row, Select, delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.interactions.models import PostFavorite, PostLike, PostViewCount
+from app.content.interactions.models import (
+    PostFavorite,
+    PostLike,
+    PostViewCount,
+    SiteViewDay,
+)
 from app.content.models import Post, PostSlug, PostStatus
 
 
@@ -25,6 +30,18 @@ async def add_view(session: AsyncSession, post_id: uuid.UUID) -> None:
         .on_conflict_do_update(
             index_elements=[PostViewCount.post_id],
             set_={"views": PostViewCount.views + 1, "updated_at": func.now()},
+        )
+    )
+    await session.execute(statement)
+
+
+async def add_site_view(session: AsyncSession, day: date) -> None:
+    statement = (
+        insert(SiteViewDay)
+        .values(day=day, views=1)
+        .on_conflict_do_update(
+            index_elements=[SiteViewDay.day],
+            set_={"views": SiteViewDay.views + 1, "updated_at": func.now()},
         )
     )
     await session.execute(statement)

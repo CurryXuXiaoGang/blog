@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 from sqlalchemy import BigInteger, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
@@ -15,6 +16,15 @@ class PostViewCount(TimestampMixin, Base):
     __tablename__ = "post_view_counts"
 
     post_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("posts.id"), primary_key=True)
+    views: Mapped[int] = mapped_column(BigInteger)
+
+
+class SiteViewDay(TimestampMixin, Base):
+    """The whole site's total on one Asia/Shanghai day; neither a reader nor a post."""
+
+    __tablename__ = "site_view_days"
+
+    day: Mapped[date] = mapped_column(primary_key=True)
     views: Mapped[int] = mapped_column(BigInteger)
 
 

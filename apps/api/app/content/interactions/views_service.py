@@ -109,7 +109,11 @@ async def record_view(
     post_id = await published_id(session, slug)
     # the clock is read after the lookup, with nothing awaited before the digest is kept: the day
     # may have turned, and been cleared, while it ran
-    if _BOT.search(user_agent) or not dedupe.first_today(ip, user_agent, post_id, clock()):
+    # one reading, so that the total goes to the day the reader was counted on
+    now = clock()
+    if _BOT.search(user_agent) or not dedupe.first_today(ip, user_agent, post_id, now):
         return
+    # every request locks in this order, the post's row and then the day's, so none deadlock
     await repositories.add_view(session, post_id)
+    await repositories.add_site_view(session, day_start(now).date())
     await session.commit()
