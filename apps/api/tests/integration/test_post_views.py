@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import main
 from app.content import services
-from app.content.interactions import views_router, views_service
+from app.content.interactions import repositories, views_router, views_service
 from app.content.models import PostSlug, PostStatus
 from app.core.config import Settings
 from app.main import create_app
@@ -338,3 +338,124 @@ async def test_内存里的记录按时清除__开关关闭时不启动清除任
         await asyncio.sleep(0)
 
     assert started == []
+
+
+# midnight in Asia/Shanghai
+_MIDNIGHT = datetime(2026, 1, 1, 16, 0, tzinfo=UTC)
+
+
+async def _days(session: AsyncSession) -> list[tuple[date, int]]:
+    await session.rollback()
+    result = await session.execute(text("SELECT day, views FROM site_view_days ORDER BY day"))
+    return [(day, views) for day, views in result]
+
+
+async def test_全站每天阅读总数__一起加一(app: FastAPI, db_session: AsyncSession) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    await make_post(db_session, "b", published_at=_T)
+
+    await _view(app, "a")
+    await _view(app, "b", address="203.0.113.8")
+
+    assert await _days(db_session) == [(date(2026, 1, 1), 2)]
+    assert await _views(app, "a") == 1 and await _views(app, "b") == 1
+
+
+async def test_全站每天阅读总数__不计阅读时总数不变(app: FastAPI, db_session: AsyncSession) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    await make_post(db_session, "gone", status=PostStatus.UNPUBLISHED, published_at=_T)
+    await _view(app)
+
+    assert (await _view(app)).status_code == 204
+    assert (await _view(app, browser="Baiduspider")).status_code == 204
+    assert (await _view(app, "gone")).status_code == 404
+    while not app.state.view_site_rate.take(_T):
+        pass
+    assert (await _view(app, address="203.0.113.8")).status_code == 429
+
+    assert await _days(db_session) == [(date(2026, 1, 1), 1)]
+
+
+async def test_全站每天阅读总数__北京时间跨天(app: FastAPI, db_session: AsyncSession) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    app.state.clock = lambda: _MIDNIGHT - timedelta(seconds=1)
+    await _view(app)
+
+    app.state.clock = lambda: _MIDNIGHT
+    await _view(app)
+
+    assert await _days(db_session) == [(date(2026, 1, 1), 1), (date(2026, 1, 2), 1)]
+
+
+async def test_全站每天阅读总数__北京时间跨天_记在去重用的那一天(
+    app: FastAPI, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    add_view = repositories.add_view
+    # the service holds the clock it was given, so that one has to move, not be replaced
+    now = [_MIDNIGHT - timedelta(seconds=1)]
+
+    async def advancing(session: AsyncSession, post_id: uuid.UUID) -> None:
+        await add_view(session, post_id)
+        now[0] = _MIDNIGHT
+
+    monkeypatch.setattr(repositories, "add_view", advancing)
+    app.state.clock = lambda: now[0]
+
+    await _view(app)
+
+    assert await _days(db_session) == [(date(2026, 1, 1), 1)]
+
+
+async def test_全站每天阅读总数__开关关闭时不记(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+
+    async with _running(postgres_url) as app:
+        response = await _view(app)
+
+    assert response.status_code == 404
+    assert await _days(db_session) == []
+
+
+async def test_全站每天阅读总数__写入失败两者都不加(
+    app: FastAPI, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+
+    async def failing(session: AsyncSession, day: date) -> None:
+        raise RuntimeError("the day cannot be written")
+
+    monkeypatch.setattr(repositories, "add_site_view", failing)
+
+    with pytest.raises(RuntimeError, match="the day cannot be written"):
+        await _view(app)
+
+    assert await _views(app) == 0
+    assert await _days(db_session) == []
+
+
+async def test_全站每天阅读总数__同时到达的计数一个不丢(
+    app: FastAPI, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    await make_post(db_session, "b", published_at=_T)
+
+    responses = await asyncio.gather(
+        *(_view(app, "ab"[n % 2], address=f"203.0.113.{n}") for n in range(10))
+    )
+
+    assert [r.status_code for r in responses] == [204] * 10
+    assert await _days(db_session) == [(date(2026, 1, 1), 10)]
+    assert await _views(app, "a") + await _views(app, "b") == 10
+
+
+async def test_全站每天阅读总数__记录只有日期和次数(app: FastAPI, db_session: AsyncSession) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    await _view(app)
+
+    await db_session.rollback()
+    result = await db_session.execute(text("SELECT * FROM site_view_days"))
+
+    assert list(result.keys()) == ["day", "views"]

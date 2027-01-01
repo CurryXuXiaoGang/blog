@@ -1,6 +1,123 @@
 {
   "components": {
     "schemas": {
+      "AccountDetail": {
+        "properties": {
+          "likesAndFavorites": {
+            "title": "Likesandfavorites",
+            "type": "integer"
+          },
+          "penName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Penname"
+          },
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/Moment"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "published": {
+            "items": {
+              "$ref": "#/components/schemas/Moment"
+            },
+            "title": "Published",
+            "type": "array"
+          },
+          "publishedPosts": {
+            "title": "Publishedposts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "publishedPosts",
+          "likesAndFavorites",
+          "penName",
+          "published",
+          "pending"
+        ],
+        "title": "AccountDetail",
+        "type": "object"
+      },
+      "AccountNumbers": {
+        "properties": {
+          "likesAndFavorites": {
+            "title": "Likesandfavorites",
+            "type": "integer"
+          },
+          "publishedPosts": {
+            "title": "Publishedposts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "publishedPosts",
+          "likesAndFavorites"
+        ],
+        "title": "AccountNumbers",
+        "type": "object"
+      },
+      "AccountQuery": {
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AccountQuery",
+        "type": "object"
+      },
+      "Accounts": {
+        "properties": {
+          "users": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AccountNumbers"
+            },
+            "title": "Users",
+            "type": "object"
+          }
+        },
+        "required": [
+          "users"
+        ],
+        "title": "Accounts",
+        "type": "object"
+      },
+      "AccountsQuery": {
+        "properties": {
+          "ids": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[^\\x00]*$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "AccountsQuery",
+        "type": "object"
+      },
       "AdminMe": {
         "description": "What the writing page may know of its account; never the account id.",
         "properties": {
@@ -713,6 +830,35 @@
         "title": "CurrentVersion",
         "type": "object"
       },
+      "DayViews": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "views": {
+            "title": "Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "views"
+        ],
+        "title": "DayViews",
+        "type": "object"
+      },
+      "Days": {
+        "description": "An enum and not a Literal, which would refuse the text of a query string.",
+        "enum": [
+          7,
+          30,
+          90
+        ],
+        "title": "Days",
+        "type": "integer"
+      },
       "ExportedFavorite": {
         "properties": {
           "favoritedAt": {
@@ -937,6 +1083,20 @@
         "title": "MediaUsage",
         "type": "object"
       },
+      "Moment": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "title": "Moment",
+        "type": "object"
+      },
       "MonthCount": {
         "properties": {
           "count": {
@@ -1047,6 +1207,48 @@
           "total"
         ],
         "title": "OfflineReactionPage",
+        "type": "object"
+      },
+      "Overview": {
+        "properties": {
+          "daily": {
+            "items": {
+              "$ref": "#/components/schemas/DayViews"
+            },
+            "title": "Daily",
+            "type": "array"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "topPosts": {
+            "items": {
+              "$ref": "#/components/schemas/TopPost"
+            },
+            "title": "Topposts",
+            "type": "array"
+          },
+          "views": {
+            "title": "Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "daily",
+          "since",
+          "views",
+          "topPosts"
+        ],
+        "title": "Overview",
         "type": "object"
       },
       "OwnProfile": {
@@ -1832,6 +2034,24 @@
           "items"
         ],
         "title": "TagList",
+        "type": "object"
+      },
+      "TopPost": {
+        "properties": {
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "views": {
+            "title": "Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title",
+          "views"
+        ],
+        "title": "TopPost",
         "type": "object"
       },
       "VersionInput": {
@@ -3947,6 +4167,251 @@
           }
         },
         "summary": "Receive Account Event"
+      }
+    },
+    "/api/v1/internal/owner/overview": {
+      "get": {
+        "operationId": "read_owner_overview",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Days",
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read Owner Overview"
+      }
+    },
+    "/api/v1/internal/owner/user": {
+      "post": {
+        "operationId": "read_owner_account",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read Owner Account"
+      }
+    },
+    "/api/v1/internal/owner/users": {
+      "post": {
+        "operationId": "read_owner_accounts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountsQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read Owner Accounts"
       }
     },
     "/api/v1/me/data": {
