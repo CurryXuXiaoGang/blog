@@ -18,7 +18,9 @@
 - [x] 3.1 公开署名「已注销的作者」，含订阅源与结构化数据（Req: 匿名文章的署名、作者资料功能开关；Verify: 后端集成与 Vitest）
 - [x] 3.2 加导出或退出写作页与入口（Req: 退出写作、导出自己的内容；Verify: Vitest 与 e2e）
 - [ ] 3.3 能力地图补 author-data，跑全量检查（Req: 导出自己的内容；Verify: make check 与 make e2e 写入 verification.md）
-- [ ] 3.4 对照 V3.7 写出「存什么、公开什么、记什么日志、保存多久」交协调方（Req: 删除全部内容；Verify: verification.md 记录逐条结果）
+  - 能力地图已补（c6828c5e）。本项不勾：按任务书本机不跑整套 `make check` 与整套 `make e2e`，留给 PR 上的 GitHub 检查，通过后再勾。
+- [x] 3.4 对照 V3.7 写出「存什么、公开什么、记什么日志、保存多久」交协调方（Req: 删除全部内容；Verify: verification.md 记录逐条结果）
+  - 清单与账号数据逐项结果已写入 verification.md；仓库里没有政策原文，对照由协调方做；数据库备份保留期需另行核对。
 
 ## Workflow follow-up
 - 部署后用测试账号走一次注销通知（第 6 批开门时一起做）
