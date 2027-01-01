@@ -32,6 +32,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - Create: `apps/web/src/lib/page-descriptions.ts`
   - Modify: `apps/web/src/app/page.tsx`、`apps/web/src/app/tags/page.tsx`、`apps/web/src/app/archive/page.tsx`（各自的 `generateMetadata`）
   - Modify: `apps/web/src/lib/i18n/messages.ts`（zh、en 两张表删 `tagsDescription`、`archiveDescription`）
+  - Modify: `apps/web/eslint.config.mjs`（文字表清单加 `src/lib/page-descriptions.ts` 一行，design.md D4）
   - Test: `apps/web/src/app/page.test.tsx`、`apps/web/src/app/tags/page.test.tsx`、`apps/web/src/app/archive/page.test.tsx`
 - Interfaces:
   - Produces: `pageDescription(lang: Lang, page: 'home' | 'tags' | 'archive'): string`，`Lang` 来自 `@/lib/i18n/lang`。
