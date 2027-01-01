@@ -23,9 +23,11 @@ from fastapi.routing import iter_route_contexts
 from moto import mock_aws
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.auth_keys import sign
 from tests.image_samples import jpeg, png
 from tests.integration.admin_client import (
     AUTHOR,
+    KEY,
     SITE,
     WRITER,
     WRITER_B,
@@ -91,6 +93,14 @@ _NO_OUTLET = {
         for method in ("GET", "HEAD")
         for path in ("/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc")
     ),
+}
+
+# Not public: the site owner's console asks these with a token of the login service (owner-stats).
+# They show numbers and titles of posts though, so they are looked at by a test of their own.
+_CONSOLE = {
+    "GET /api/v1/internal/owner/overview",
+    "POST /api/v1/internal/owner/users",
+    "POST /api/v1/internal/owner/user",
 }
 
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
@@ -448,7 +458,8 @@ def test_没通过的内容不公开__每个公开接口都在出口表里(app: 
     ):
         asked.setdefault(ask.outlet, set()).add(ask.operation)
 
-    assert set().union(*_OUTLETS.values()) == served - _NO_OUTLET
+    assert set().union(*_OUTLETS.values()) == served - _NO_OUTLET - _CONSOLE
+    assert served >= _CONSOLE
     assert asked == _OUTLETS
 
 
@@ -517,6 +528,70 @@ async def test_没通过的内容不公开__收藏过的文章下线后再提交
     await scene.send("submit")
     await scene.approve()
     _assert_shown(await scene.look(new), new, scene.month)
+
+
+async def _console(scene: _Scene) -> tuple[list[str], int, int, str]:
+    """What the site owner's console is told: the titles read most, the writer's number of
+    published posts in both places, and every byte."""
+    claims = {"aud": "blog-owner", "type": "owner.query", "sub": AUTHOR, "amr": ...}
+    headers = {"Authorization": f"Bearer {sign(KEY, 'admin', **claims)}", "Cookie": ""}
+    base = "/api/v1/internal/owner"
+    answers = [
+        await scene.reader.get(f"{base}/overview", headers=headers),
+        await scene.reader.post(f"{base}/users", json={"ids": [WRITER]}, headers=headers),
+        await scene.reader.post(f"{base}/user", json={"id": WRITER}, headers=headers),
+    ]
+    assert [answer.status_code for answer in answers] == [200] * 3
+    overview, users, user = [answer.json() for answer in answers]
+    assert len(user["published"]) == user["publishedPosts"]
+    return (
+        [post["title"] for post in overview["topPosts"]],
+        users["users"][WRITER]["publishedPosts"],
+        user["publishedPosts"],
+        "".join(answer.text for answer in answers),
+    )
+
+
+async def test_没通过的内容不公开__总后台的统计只算通过了的(scene: _Scene) -> None:
+    old = _Version("earlier", "zh", await scene.upload(20))
+    new = _Version("fresh", "en", await scene.upload(30))
+
+    async def assert_told(shown: _Version | None, *hidden: _Version) -> None:
+        titles, listed, own, everything = await _console(scene)
+        assert titles == ([shown.content["title"]] if shown else [])
+        assert (listed, own) == ((1, 1) if shown else (0, 0))
+        for text in hidden:
+            assert text.word not in everything
+
+    async def read_by_somebody(text: _Version) -> None:
+        answer = await scene.reader.post(f"/api/v1/posts/{text.slug}/views")
+        assert answer.status_code == 204, answer.text
+
+    async def assert_unchanged_by_reviews(shown: _Version | None, *hidden: _Version) -> None:
+        """Written, waiting, withdrawn, waiting again and sent back."""
+        await assert_told(shown, *hidden)
+        for action in ("submit", "withdraw", "submit"):
+            await scene.send(action)
+            await assert_told(shown, *hidden)
+        await scene.send_back()
+        await assert_told(shown, *hidden)
+
+    # never public
+    await scene.write(old)
+    await assert_unchanged_by_reviews(None, old)
+    await scene.send("submit")
+    await scene.approve()
+    await read_by_somebody(old)
+    await assert_told(old)
+    # public, with a change that is not approved
+    await scene.write(new)
+    await assert_unchanged_by_reviews(old, new)
+    # taken down, its views still counted
+    await scene.send("unpublish")
+    await assert_unchanged_by_reviews(None, old, new)
+    await scene.send("submit")
+    await scene.approve()
+    await assert_told(new, old)
 
 
 async def test_图片编号不换内容__通过后的每一步(scene: _Scene) -> None:

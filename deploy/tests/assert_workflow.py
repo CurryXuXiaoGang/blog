@@ -280,6 +280,47 @@ def test_make_check_job_is_unique_and_unskippable():
         'ci.yml 的 pull_request 不应有过滤，实际：{}'.format(triggers['pull_request'])
 
 
+@register('ci.yml 与 deploy.yml / 顶层 env 设 UV_MANAGED_PYTHON=1')
+def test_workflows_use_uv_managed_python():
+    # 不让 PR 检查用 runner 自带的系统 Python（可能比发布与站点用的旧）
+    for name in ('ci.yml', 'deploy.yml'):
+        with open(os.path.join(WORKFLOW_DIR, name), 'r', encoding='utf-8') as fh:
+            env = yaml.safe_load(fh).get('env', {})
+        assert env.get('UV_MANAGED_PYTHON') == '1', \
+            '{} 顶层 env.UV_MANAGED_PYTHON 应为 "1"，实际：{!r}'.format(
+                name, env.get('UV_MANAGED_PYTHON'))
+
+
+@register('所有工作流 / 每个作业都有正整数的 timeout-minutes')
+def test_every_job_has_timeout():
+    paths = sorted(glob.glob(os.path.join(WORKFLOW_DIR, '*.yml')) +
+                   glob.glob(os.path.join(WORKFLOW_DIR, '*.yaml')))
+    assert len(paths) >= 3, '工作流文件应至少 3 个，实际：{}'.format(paths)
+    bad = []
+    for path in paths:
+        with open(path, 'r', encoding='utf-8') as fh:
+            jobs = _get_jobs(yaml.safe_load(fh))
+        for job_id, job in jobs.items():
+            value = job.get('timeout-minutes')
+            # bool 是 int 的子类，要单独排除
+            if type(value) is not int or value <= 0:
+                bad.append('{}:{}={!r}'.format(os.path.basename(path), job_id, value))
+    assert not bad, '缺少正整数 timeout-minutes：{}'.format(bad)
+
+
+@register('ci.yml make-check 与 deploy.yml check / runs-on 相同且不以 -latest 结尾')
+def test_make_check_jobs_share_fixed_runner():
+    runners = []
+    for name, job_id in (('ci.yml', 'make-check'), ('deploy.yml', 'check')):
+        with open(os.path.join(WORKFLOW_DIR, name), 'r', encoding='utf-8') as fh:
+            runners.append(_get_jobs(yaml.safe_load(fh))[job_id].get('runs-on'))
+    assert all(isinstance(r, str) for r in runners), \
+        '两个 make check 作业的 runs-on 应为字符串，实际：{}'.format(runners)
+    assert runners[0] == runners[1], '两个 make check 作业的 runs-on 应相同，实际：{}'.format(runners)
+    assert not str(runners[0]).endswith('-latest'), \
+        'runs-on 不应以 -latest 结尾，实际：{}'.format(runners[0])
+
+
 # ---------------------------------------------------------------------------
 # 镜像构建
 # ---------------------------------------------------------------------------
