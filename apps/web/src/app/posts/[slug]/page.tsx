@@ -1,4 +1,4 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { Article, articleJsonLd, articleShareImage } from '@/features/post-reading'
@@ -17,6 +17,9 @@ type Props = {
   params: Promise<{ slug: string }>
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }
+
+// Only here: the bar at the bottom of a phone has to reach the edges of the screen (design D21).
+export const viewport: Viewport = { viewportFit: 'cover' }
 
 // Cached per request, so that the title and the page share one call to the API.
 const load = cache((slug: string) =>

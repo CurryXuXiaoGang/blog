@@ -13,7 +13,7 @@ import {
 } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { proxy } from '@/proxy'
-import PostPage, { generateMetadata } from './page'
+import PostPage, { generateMetadata, viewport } from './page'
 
 vi.mock('@/lib/api-client', () => ({
   getPost: vi.fn(),
@@ -161,6 +161,12 @@ async function openArticle() {
 
 const jsonLd = (container: HTMLElement) =>
   container.querySelectorAll('script[type="application/ld+json"]')
+
+describe('文章页版面', () => {
+  it('文章页版面 / 没有刘海的手机与别的页面：文章页声明内容可以伸到屏幕边缘', () => {
+    expect(viewport).toEqual({ viewportFit: 'cover' })
+  })
+})
 
 describe('文章页的相关文章', () => {
   const POST = {

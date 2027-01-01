@@ -2,7 +2,7 @@
  * e2e tests for likes, favorites and /me (post-reactions). scripts/e2e.sh switches them on.
  */
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { refreshCount, resetFakeAuth, signIn } from './auth'
 import {
   addresses,
@@ -13,7 +13,8 @@ import {
   SITE,
   written,
 } from './reactions'
-import { clearPosts, seedFavorites, seedPosts, unpublish } from './seed'
+import { clearPosts, seedFavorites, seedLikes, seedPosts, unpublish } from './seed'
+import { boxOf, expectNoOverlap, expectTapTarget } from './tap'
 
 test.beforeEach(() => resetFakeAuth())
 test.afterEach(() => clearPosts())
@@ -559,4 +560,265 @@ for (const scheme of ['light', 'dark'] as const) {
       expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     }
   })
+}
+
+// ─── 文章页互动栏 ──────────────────────────────────────────────────────────────
+
+const group = (page: Page) => page.getByRole('group', { name: /^(互动|Actions)$/ })
+const railButtons = (page: Page) => group(page).locator('[data-action]')
+/** The open notice of the rail. */
+const tip = (page: Page) => group(page).locator('[role="status"] > div:visible')
+
+/** Four posts with one tag, so that an article has related ones; p1 has a long body. */
+function seedRelated(): void {
+  const body = [
+    '## 第一节',
+    '[甲链接](https://example.com/a)',
+    ...Array.from({ length: 20 }, (_, i) => `填充段落 ${i + 1}。`),
+    '## 第二节',
+    '```bash\necho one\n```',
+    '[乙链接](https://example.com/b)',
+    '## 第三节',
+    '正文结束。',
+  ].join('\n\n')
+  seedPosts(
+    Array.from({ length: 4 }, (_, i) => ({
+      slug: `p${i + 1}`,
+      title: `示例：第 ${i + 1} 篇`,
+      body,
+      tags: ['示例标签'],
+      publishedAt: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(),
+    })),
+  )
+}
+
+/** What must stay where it is: the rail and its buttons, the title, the body, the related posts. */
+async function places(page: Page) {
+  const parts = [
+    group(page),
+    page.locator('h1'),
+    page.locator('[data-post-body]'),
+    page.getByRole('region', { name: /^(相关文章|Related posts)$/ }),
+    ...(await railButtons(page).all()),
+  ]
+  return Promise.all(parts.map(boxOf))
+}
+
+async function expectInViewport(page: Page, locator: Locator): Promise<void> {
+  const { x, y, width, height } = await boxOf(locator)
+  const viewport = page.viewportSize()!
+  expect(x).toBeGreaterThanOrEqual(0)
+  expect(y).toBeGreaterThanOrEqual(0)
+  expect(x + width).toBeLessThanOrEqual(viewport.width)
+  expect(y + height).toBeLessThanOrEqual(viewport.height)
+}
+
+async function expectApart(first: Locator, second: Locator): Promise<void> {
+  const [a, b] = await Promise.all([boxOf(first), boxOf(second)])
+  const overlaps =
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  expect(overlaps, JSON.stringify([a, b])).toBe(false)
+}
+
+for (const width of [320, 390, 1024, 1280]) {
+  test(`文章页互动栏 / 打开时不跳 — ${width}px`, async ({ page, context }) => {
+    seedRelated()
+    await signIn(context, 'reader', own(`nojump-${width}`))
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/posts/p1/')
+    const saved = written(page)
+    await like(page).click()
+    await saved
+
+    for (const late of ['**/*.js', '**/api/auth/**', '**/api/v1/me/**']) {
+      await page.route(late, async (route) => {
+        await new Promise((done) => setTimeout(done, 3000))
+        await route.continue()
+      })
+    }
+    await page.goto('/posts/p1/', { waitUntil: 'commit' })
+    await expect(page.getByRole('contentinfo')).toBeAttached()
+    await expect(page.getByRole('region', { name: '相关文章' })).toBeAttached()
+    await expect(like(page)).not.toHaveAttribute('aria-pressed')
+    // The style sheets are not held back.
+    await expect(group(page)).toHaveCSS('display', 'flex')
+    const before = await places(page)
+
+    await expect(like(page)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+    await expect(like(page)).toHaveAttribute('aria-disabled', 'false')
+    expect(await places(page)).toEqual(before)
+  })
+}
+
+for (const width of [390, 1280]) {
+  test(`文章页互动栏 / 提示不推动内容 — ${width}px`, async ({ page }) => {
+    seedRelated()
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/posts/p1/')
+    await expect(like(page)).toHaveAttribute('aria-disabled', 'false')
+    const before = await places(page)
+
+    for (const close of ['Escape', 'button'] as const) {
+      await like(page).click()
+      await expect(page.getByText('登录后才能点赞和收藏')).toBeVisible()
+      await expect(tip(page).getByRole('link', { name: '登录' })).toBeVisible()
+      await expectInViewport(page, tip(page))
+      await expectApart(tip(page), group(page))
+      expect(await places(page)).toEqual(before)
+      if (close === 'Escape') await page.keyboard.press('Escape')
+      else await tip(page).getByRole('button', { name: '关闭' }).click()
+      await expect(page.getByText('登录后才能点赞和收藏')).toBeHidden()
+      await expect(like(page)).toBeFocused()
+    }
+  })
+}
+
+for (const [language, words] of Object.entries(WORDS)) {
+  test.describe(`底栏 ${language}`, () => {
+    test.use({ locale: words.locale, viewport: { width: 320, height: 640 } })
+
+    for (const size of [16, 32]) {
+      test(`文章页互动栏 / 底栏不挡东西 — ${language} 根字号 ${size}px`, async ({ page }) => {
+        seedRelated()
+        await page.goto('/posts/p1/', { waitUntil: 'networkidle' })
+        await page.addStyleTag({ content: `html { font-size: ${size}px }` })
+        const bar = await boxOf(group(page))
+        expect(Math.abs(bar.y + bar.height - 640)).toBeLessThanOrEqual(1)
+
+        let stops = 0
+        for (; stops < 100; stops += 1) {
+          await page.keyboard.press('Tab')
+          const covered = await page.evaluate(() => {
+            const focused = document.activeElement
+            if (!focused || focused === document.body) return null
+            const bar = document.querySelector('[role="group"]')!
+            // Nothing has to scroll to show a button of the bar.
+            if (bar.contains(focused)) return scrollY === 0 ? false : `scrolled to ${scrollY}`
+            const own = focused.getBoundingClientRect()
+            const over = bar.getBoundingClientRect()
+            const hidden = own.top >= over.top && own.bottom <= over.bottom
+            return hidden || own.bottom <= 0 || own.top >= innerHeight
+              ? focused.outerHTML.slice(0, 100)
+              : false
+          })
+          if (covered === null) break
+          expect(covered).toBe(false)
+        }
+        // The walk reached the footer and left the page.
+        expect(stops).toBeGreaterThan(8)
+        expect(stops).toBeLessThan(100)
+
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        const footer = page.getByRole('contentinfo')
+        for (const link of await footer.getByRole('link').all()) {
+          expect(
+            await link.evaluate((el) => {
+              const { x, y, width, height } = el.getBoundingClientRect()
+              return document.elementFromPoint(x + width / 2, y + height / 2) === el
+            }),
+          ).toBe(true)
+        }
+        const end = await boxOf(group(page))
+        expect(end.y + end.height).toBeLessThanOrEqual((await boxOf(footer)).y)
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
+        ).toBe(true)
+      })
+    }
+  })
+}
+
+const NOTICE = {
+  zh: { signIn: '登录', close: '关闭', said: '登录后才能点赞和收藏' },
+  en: { signIn: 'Sign in', close: 'Close', said: 'Sign in to like and favorite posts' },
+}
+
+for (const language of ['zh', 'en'] as const) {
+  const words = WORDS[language]
+  const notice = NOTICE[language]
+  const title = language === 'zh' ? '中文界面' : '英文界面'
+
+  test.describe(title, () => {
+    test.use({ locale: words.locale })
+
+    for (const width of [320, 1280]) {
+      test(`文章页互动栏 / ${title} — ${width}px`, async ({ page }) => {
+        seed()
+        seedLikes('p1', 46)
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/posts/p1/')
+        const rail = page.getByRole('group', { name: words.group, exact: true })
+        await expect(railButtons(page)).toHaveCount(3)
+        const [likes, favorites, sharing] = await railButtons(page).all()
+        await expect(likes!).toHaveAttribute('aria-disabled', 'false')
+        await expect(likes!).toHaveAccessibleName(`${words.like} 46`)
+        await expect(favorites!).toHaveAccessibleName(words.favorite)
+        await expect(sharing!).toHaveAccessibleName(language === 'zh' ? '分享' : 'Share')
+
+        const button = await boxOf(likes!)
+        const count = await boxOf(likes!.getByText('46'))
+        const icon = await boxOf(likes!.locator('svg'))
+        if (width >= 1024) {
+          // On the top right corner of the button.
+          expect(count.x).toBeGreaterThan(button.x + button.width / 2)
+          expect(count.y).toBeLessThan(button.y)
+          expect(count.x + count.width).toBeGreaterThanOrEqual(button.x + button.width)
+        } else {
+          expect(count.x).toBeGreaterThanOrEqual(icon.x + icon.width)
+          expect(count.y).toBeGreaterThanOrEqual(button.y)
+          expect(count.y + count.height).toBeLessThanOrEqual(button.y + button.height)
+        }
+
+        await likes!.click()
+        await expect(page.getByText(notice.said)).toBeVisible()
+        await expect(tip(page).getByRole('link', { name: notice.signIn })).toBeVisible()
+        await expect(tip(page).getByRole('button', { name: notice.close })).toBeVisible()
+        await expectInViewport(page, tip(page))
+        await expectApart(tip(page), rail)
+        expect(await tip(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+        if (language === 'en') {
+          expect(await rail.evaluate((el) => el.outerHTML)).not.toMatch(/[\u4e00-\u9fff]/)
+        }
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          ),
+        ).toBe(true)
+      })
+    }
+  })
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of [320, 1280]) {
+    test(`文章页互动栏 / 名字、状态与点击范围 — ${width}px ${scheme}`, async ({
+      page,
+      context,
+    }) => {
+      seed()
+      seedLikes('p1', 45)
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width, height: 800 })
+      await signIn(context, 'reader', own(`names-${width}-${scheme}`))
+      await page.goto('/posts/p1/')
+      await expect(like(page)).toHaveAttribute('aria-pressed', 'false')
+      const saved = written(page)
+      await like(page).click()
+      await saved
+
+      await expect(railButtons(page)).toHaveCount(3)
+      const buttons = await railButtons(page).all()
+      for (const [index, name] of ['点赞 46', '收藏', '分享'].entries()) {
+        await expect(buttons[index]!).toHaveAccessibleName(name)
+      }
+      await expect(like(page)).toHaveAttribute('aria-pressed', 'true')
+      for (const button of buttons) await expectTapTarget(page, button)
+      for (const [index, button] of buttons.entries()) {
+        for (const other of buttons.slice(index + 1)) await expectNoOverlap(button, other)
+      }
+      await expectSound(page)
+    })
+  }
 }

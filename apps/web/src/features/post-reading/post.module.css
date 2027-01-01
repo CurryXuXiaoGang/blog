@@ -1,11 +1,27 @@
+/* The action rail and the rest. Below a desktop the rail is the bar at the bottom. */
+.page {
+  display: flex;
+  flex-direction: column;
+  row-gap: var(--space-6);
+}
+
 /* One reading column, left-aligned with the site name (design D11). */
 .article {
   display: grid;
+  min-width: 0;
   grid-template-columns: minmax(0, var(--reading-max));
   align-items: start;
   column-gap: var(--space-6);
   row-gap: var(--space-6);
   overflow-wrap: break-word;
+}
+
+/* The title block and the body: a card on a desktop only. */
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
 }
 
 .title {
@@ -128,6 +144,8 @@
 }
 
 .body h2 {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
   font-size: var(--text-xl);
 }
 
@@ -144,6 +162,9 @@
   position: absolute;
   width: 1px;
   height: 1px;
+  /* Not the padding and line of a section heading. */
+  padding: 0;
+  border: 0;
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
@@ -342,15 +363,36 @@
 }
 
 @media (min-width: 1024px) {
-  .article {
-    grid-template-columns: minmax(0, var(--reading-max)) var(--aside-width);
+  .page {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--space-6);
   }
 
-  .header,
-  .body,
+  /* Wide enough for the reading column inside the card's padding and border. */
+  .article {
+    grid-template-columns: minmax(0, calc(var(--reading-max) + 2 * var(--space-6) + 2px));
+  }
+
+  /* A second column only for a table of contents, never an empty one. */
+  .article:has(> .tocAside) {
+    grid-template-columns:
+      minmax(0, calc(var(--reading-max) + 2 * var(--space-6) + 2px))
+      var(--aside-width);
+  }
+
+  .sheet,
   .about,
   .postNav {
     grid-column: 1;
+  }
+
+  .sheet {
+    padding: var(--space-6);
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
   }
 
   .tocInline {
@@ -362,23 +404,9 @@
     content: none;
   }
 
-  /* Comes before the body in the DOM, and sits to its right. */
   .tocAside {
     display: block;
     grid-column: 2;
-    grid-row: 2 / span 2;
-  }
-
-  .body {
-    grid-row: 2;
-  }
-
-  /* With the action buttons in the first row, the rest stands one row lower. */
-  .article:has(> [role='group']) .tocAside {
-    grid-row: 3 / span 2;
-  }
-
-  .article:has(> [role='group']) .body {
-    grid-row: 3;
+    grid-row: 1;
   }
 }

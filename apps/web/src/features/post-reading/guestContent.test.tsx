@@ -61,7 +61,7 @@ afterEach(() => vi.unstubAllEnvs())
 describe('外部图片照常显示', () => {
   it('站长的文章不变：各种写法的整篇 HTML 与改动前逐字节相同', async () => {
     expect(await pageHtml()).toMatchInlineSnapshot(`
-      "<article class="_article_2e0a3e"><header class="_header_2e0a3e"><h1 class="_title_2e0a3e" lang="zh-CN">示例</h1><p class="_meta_2e0a3e">发布 <time dateTime="2026-12-20T04:00:00Z">2026-12-20</time> · 约 3 分钟读完</p></header><div class="_body_2e0a3e" data-post-body="true" lang="zh-CN"><p><img loading="lazy" src="https://example.com/a.png" alt="示例"/></p>
+      "<article><div class="_article_2e0a3e"><div class="_sheet_2e0a3e"><header class="_header_2e0a3e"><h1 class="_title_2e0a3e" lang="zh-CN">示例</h1><p class="_meta_2e0a3e">发布 <time dateTime="2026-12-20T04:00:00Z">2026-12-20</time> · 约 3 分钟读完</p></header><div class="_body_2e0a3e" data-post-body="true" lang="zh-CN"><p><img loading="lazy" src="https://example.com/a.png" alt="示例"/></p>
       <p><img loading="lazy" width="1600" height="1200" src="/media/0123456789abcdef0123456789abcdef-1600x1200.jpg" alt="本站"/></p>
       <img loading="lazy" src="https://example.com/img.png" alt="手写"/>
       <p><picture><source/><img loading="lazy" src="https://example.com/p.png" alt="多种"/></picture></p>
@@ -75,7 +75,7 @@ describe('外部图片照常显示', () => {
       <p></p>
 
       <p><a href="https://example.com/">外站</a> 与 <a href="#user-content-%E6%A0%87%E9%A2%98">本页</a></p>
-      <h2 id="user-content-标题">标题</h2></div><nav class="_postNav_2e0a3e" aria-label="上一篇与下一篇"><p class="_navNone_2e0a3e"><span class="_navLabel_2e0a3e">上一篇</span>没有更早的文章了</p><p class="_navNone_2e0a3e"><span class="_navLabel_2e0a3e">下一篇</span>没有更新的文章了</p></nav></article>"
+      <h2 id="user-content-标题">标题</h2></div></div><nav class="_postNav_2e0a3e" aria-label="上一篇与下一篇"><p class="_navNone_2e0a3e"><span class="_navLabel_2e0a3e">上一篇</span>没有更早的文章了</p><p class="_navNone_2e0a3e"><span class="_navLabel_2e0a3e">下一篇</span>没有更新的文章了</p></nav></div></article>"
     `)
   })
 })

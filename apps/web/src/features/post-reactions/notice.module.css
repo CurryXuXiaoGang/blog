@@ -13,9 +13,10 @@
 .tip {
   position: absolute;
   z-index: 1;
-  right: 0;
+  /* The bar reaches the screen's edges; its notice does not. */
+  right: calc(var(--space-3) + env(safe-area-inset-right));
   bottom: calc(100% + var(--space-2));
-  left: 0;
+  left: calc(var(--space-3) + env(safe-area-inset-left));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -66,7 +67,7 @@
 
 @media (min-width: 1024px) {
   .tip {
-    top: 0;
+    top: var(--space-6);
     right: auto;
     bottom: auto;
     left: calc(100% + var(--space-3));
