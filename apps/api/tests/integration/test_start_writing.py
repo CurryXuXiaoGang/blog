@@ -4,6 +4,7 @@ forced, against real PostgreSQL."""
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -12,12 +13,15 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.author_data.models import RetiredHandle
 from app.content.author_data.service import remove_author
 from app.content.models import PostWorkingCopy
+from app.core.quota import KeyedWindowCounter, lock_quota
+from app.core.readers import lock_account
 from app.core.readers.models import DeletedAccount
 from app.core.writers import AuthorAccount, WritingStop
 from tests.integration.admin_client import (
@@ -310,8 +314,117 @@ async def test_开始写作__五项都必填且不收别的(
 
     refused = await client.post(_START, json=body)
 
-    assert refused.status_code == 400, refused.text
+    # a field that is not there to take is named by where it was, never by what it was called
+    expected = ("body", "invalid_format") if changed not in _FORM else (changed, "required")
+    assert _field_errors(refused) == [expected]
     assert WRITER not in repr(await stored_rows(db_session))
+
+
+@pytest.mark.parametrize(
+    ("content", "errors"),
+    [
+        (json.dumps({**_FORM, "name": 1}), [("name", "invalid_format")]),
+        (json.dumps({**_FORM, "agreed": "perhaps"}), [("agreed", "invalid_format")]),
+        (
+            json.dumps({**_FORM, "guidelinesVersion": None}),
+            [("guidelinesVersion", "invalid_format")],
+        ),
+        (json.dumps([_FORM]), [("body", "invalid_format")]),
+        ("{", [("body", "invalid_format")]),
+        (b"\xff\xfe\x00", [("body", "invalid_format")]),
+        ("", [("body", "required")]),
+    ],
+    ids=["数字当文字", "不是布尔", "空值", "数组", "半个JSON", "不是UTF-8", "没有内容"],
+)
+async def test_开始写作__类型不对或读不出来也指出字段(
+    client: httpx.AsyncClient, content: str | bytes, errors: list[tuple[str, str]]
+) -> None:
+    refused = await client.post(
+        _START, content=content, headers={"Content-Type": "application/json"}
+    )
+
+    assert _field_errors(refused) == errors
+
+
+@pytest.mark.parametrize(
+    ("address", "message"),
+    [
+        ("/api/v1/me/favorites?page=0", "query.page: Input should be greater than or equal to 1"),
+        (
+            "/api/v1/me/favorites?page_size=x",
+            "query.page_size: Input should be a valid integer, "
+            "unable to parse string as an integer",
+        ),
+    ],
+)
+async def test_开始写作__其他读者接口的400逐字不变(
+    client: httpx.AsyncClient, app: FastAPI, address: str, message: str
+) -> None:
+    app.state.settings.reactions_enabled = True
+
+    refused = await client.get(address)
+
+    assert refused.status_code == 400
+    assert (
+        refused.content
+        == JSONResponse(
+            {
+                "type": "about:blank",
+                "title": "Bad Request",
+                "status": 400,
+                "detail": message,
+                "statusCode": 400,
+                "message": [message],
+                "error": "Bad Request",
+            }
+        ).body
+    )
+
+
+# -- how often --
+
+
+async def test_写请求的频率上限__开始写作超过上限(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    # refused for the fields, for a missing one and for what cannot be read: all are writes
+    bodies = [
+        json.dumps({**_FORM, "name": ""}),
+        json.dumps({"name": "林一"}),
+        "{",
+    ]
+    tried = [await client.post(_START, content=bodies[n % 3]) for n in range(120)]
+    before = await stored_rows(db_session)
+
+    # both locks a start would take are held here: the refusal must come before either
+    await lock_account(db_session, WRITER)
+    await lock_quota(db_session, "writers")
+    refused = await asyncio.wait_for(_start(client), 10)
+    await db_session.rollback()
+
+    assert {response.status_code for response in tried} == {400}
+    _assert_refused(refused, 429, "too_fast")
+    assert refused.headers["retry-after"] == "60"
+    assert await stored_rows(db_session) == before
+
+
+async def test_写请求的频率上限__开始写作时站长不受限(client: httpx.AsyncClient) -> None:
+    tried = [await _start(client, AUTHOR, mfa=True) for _ in range(121)]
+
+    assert {(r.status_code, r.json()["code"]) for r in tried} == {(409, "owner_writes")}
+
+
+async def test_写请求的频率上限__开始写作与写作接口一起计(
+    client: httpx.AsyncClient, app: FastAPI, db_session: AsyncSession
+) -> None:
+    await seed_writer(db_session)
+    app.state.write_rate = KeyedWindowCounter(1, 60)
+
+    written = await client.post(_POSTS, json={"id": str(uuid.uuid4())})
+    refused = await _start(client)
+
+    assert written.status_code == 201, written.text
+    _assert_refused(refused, 429, "too_fast")
 
 
 @pytest.mark.parametrize("listed", [False, True], ids=["不在名单", "名单里碰巧有他"])
@@ -445,17 +558,21 @@ async def test_开始写作__未登录或来源不对(
 
 
 async def test_开始写作与注销同时发生__注销后用旧登录(
-    client: httpx.AsyncClient, db_session: AsyncSession
+    client: httpx.AsyncClient, app: FastAPI, db_session: AsyncSession
 ) -> None:
     # stamped by the app's clock: one with the real time may be purged as old at startup
     db_session.add(DeletedAccount(user_id=WRITER, created_at=_NOW))
     await db_session.commit()
     before = await stored_rows(db_session)
 
+    app.state.write_rate = KeyedWindowCounter(1, 60)
+
     refused = await _start(client)
 
     _assert_refused(refused, 401, "unauthenticated")
     assert await stored_rows(db_session) == before
+    # an account that is gone is not counted either
+    assert app.state.write_rate.wait(WRITER, _NOW) == 0
 
 
 @pytest.mark.parametrize("listed", [True, False], ids=["没退出", "已退出"])
