@@ -59,7 +59,7 @@ PR 33 带来的 7 处不一致：1 归本块；2、6 归 ②；3 归 ④；4、5
 - **D12 数据库提交之后执行一次 `logger.info("review_submitted")`**，不带参数、`extra` 和前后缀，提交失败不记 —— ③ 的告警按全等匹配，差一个字就收不到提醒 —— 协调者决定 —— arch §4。
 
 - **D13 新表不加 `created_at`、`updated_at`** —— 偏离基线：docs/baseline/arch.md §3 —— 备选：照基线加 —— 两列都用不上，`updated_at` 会多存一个「退回时间」—— 协调者决定 —— BR-9。
-- **D14 站长撤回得到 409 `not_under_review`；站长提交先于填写检查得到 409 `owner_publishes`** —— 备选：照原表两个都回 `owner_publishes`；照原计划先查填写 —— 以规格为准：「没有等待审核时撤回」「站长提交自己的文章」都没有例外 —— Agent 自定（实施时改）。
+- **D14 站长撤回得到 409 `not_under_review`；提交时先查 409 `owner_publishes` 与 `nothing_to_review`，再查填写、图片、地址** —— 备选：照原表两个都回 `owner_publishes`；照原计划先查填写 —— 以规格为准：「没有等待审核时撤回」「站长提交自己的文章」「没有未发布修改」都没有例外 —— Agent 自定（实施时改）。
 
 **新增存储（全部）**：表 `post_reviews`，七列：`post_id`（主键，外键到 post_working_copies）、`user_id`（非空，带索引）、`submission_id`（唯一，随机）、`state`（pending 或 returned）、`version`、`submitted_at`、`reason`（可空）。约束：有原因当且仅当 returned。撤回、通过、等待审核时下线、放弃修改、删草稿都删整行。没有别的新列。
 
