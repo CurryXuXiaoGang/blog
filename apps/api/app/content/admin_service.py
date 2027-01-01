@@ -383,6 +383,7 @@ class AdminService:
         content = data.model_dump(exclude={"version"}, exclude_none=True)
         # the same content again succeeds, so a save whose response was lost can be resent
         if any(getattr(copy, name) != value for name, value in content.items()):
+            await self._refuse_under_review(post_id)
             check_version(copy, data.version, _status(post))
             for name, value in content.items():
                 setattr(copy, name, value)
@@ -477,6 +478,11 @@ class AdminService:
         check_version(copy, version, _status(post))
         if post is None or post.status != PostStatus.PUBLISHED:
             raise _not_published("文章当前没有公开")
+        review = await review_repositories.lock_state(self.session, post_id)
+        # approving it later would make the post public again; a returned one cannot be approved,
+        # and its reason still helps the writer (design D6)
+        if review and review.state == "pending":
+            await review_repositories.delete_review(self.session, post_id)
         await repositories.update_post(
             self.session, post_id, touch_updated_at=False, status=PostStatus.UNPUBLISHED
         )
@@ -533,13 +539,18 @@ class AdminService:
 
     async def discard(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Bring the working copy back to what was last published; readers see no change."""
-        copy, post, public_slug, review = await self._lock(post_id)
+        copy, post, public_slug, _ = await self._lock(post_id)
+        await self._refuse_under_review(post_id)
         check_version(copy, version, _status(post))
         if post is None or post.status == PostStatus.DRAFT:
             raise _not_published("文章还没有发布过")
+        # what the owner asked to change is gone, and the reason with it (design D11)
+        await review_repositories.delete_review(self.session, post_id)
         # nothing to throw away, outer space aside: the version another device holds stays good
         if not _has_unpublished_changes(copy, post, public_slug):
-            return self.to_admin_post(copy, post, public_slug, review)
+            unchanged = self.to_admin_post(copy, post, public_slug, None)
+            await self.session.commit()
+            return unchanged
         # only a post written to the database directly has no current slug
         copy.slug = public_slug or ""
         copy.title = post.title
@@ -557,9 +568,11 @@ class AdminService:
         # already gone: whoever lost the response of the first delete may send it again
         if copy.deleted_at:
             return
+        await self._refuse_under_review(post_id)
         if await repositories.post_exists(self.session, post_id):
             raise ConflictError("发布过的文章不能删除，只能下线", extra={"code": "not_draft"})
         check_version(copy, version, PostStatus.DRAFT)
+        await review_repositories.delete_review(self.session, post_id)
         self._empty(copy)
         await self.session.commit()
 
@@ -634,6 +647,15 @@ class AdminService:
         row = await self._find(post_id)
         assert row  # locked above
         return row
+
+    async def _refuse_under_review(self, post_id: uuid.UUID) -> None:
+        """Keep the text the site owner is reading as it was submitted. The caller holds the lock
+        of the working copy, so no submission can arrive after the answer."""
+        review = await review_repositories.lock_state(self.session, post_id)
+        if review and review.state == "pending":
+            raise ConflictError(
+                "文章在等待审核，撤回后才能修改或删除", extra={"code": "under_review"}
+            )
 
     async def _find(
         self, post_id: uuid.UUID
