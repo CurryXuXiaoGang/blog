@@ -2,7 +2,7 @@
 
 ## 0. 开工对齐
 
-- [ ] 0.1 确认前置已归档，MODIFIED 的「分类导航」以最新主规格为底（Req: 分类导航；Verify: `openspec validate add-post-rankings --strict` 与逐条 diff）
+- [x] 0.1 确认前置已归档，MODIFIED 的「分类导航」以最新主规格为底（Req: 分类导航；Verify: `openspec validate add-post-rankings --strict` 与逐条 diff）
 
 ## 1. 排序
 
