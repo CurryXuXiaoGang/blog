@@ -120,7 +120,7 @@ export default function ProfileRow({ profile, api, authUrl, onDecided }: Props) 
 
   return (
     <li className={styles.row}>
-      <div className={styles.rowText}>
+      <div className={`${styles.rowText} ${own.profile}`}>
         <p className={styles.meta}>
           <span className={`${styles.badge} ${styles.changed}`} id={id}>
             {t('profileChanges')}

@@ -109,3 +109,11 @@ details.panel.panel[open] {
   color: var(--muted);
   font-size: var(--text-sm);
 }
+
+/*
+ * Two texts side by side with two buttons need room: without it the buttons go below. Twice the
+ * class, so that the row's own width for its text does not win by coming later.
+ */
+.profile.profile {
+  flex-basis: calc(8 * var(--space-12));
+}
