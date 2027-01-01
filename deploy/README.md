@@ -588,7 +588,7 @@ aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-accoun
 
 ### 启用
 
-`base` 栈不会由流水线部署，所以**合并之前**用管理员 AWS 登录，在本改动分支（`feature/add-review-reminder`）的 worktree 根目录运行：
+`base` 栈不会由流水线部署，所以**合并之前**用管理员 AWS 登录，在本改动分支（`feature/add-review-reminder`）的 worktree 根目录运行（`../../deploy/deploy.local.env` 要换成你的配置文件的实际位置）：
 
 ```bash
 DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
@@ -599,7 +599,7 @@ DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
 ### 多久到、几封
 
 - 提交后 10 分钟内到。
-- 与上一次提交相隔不到 3 分钟的一般合成一封；5 分钟以上的另发一封；介于两者之间的，看具体提交时刻与日志延迟。不断有人提交（每 3 分钟内至少一次）时告警一直不恢复，只有第一封。
+- 与上一次提交相隔不到 3 分钟的一般合成一封；5 分钟以上的通常另发一封，但计数晚到 2 分钟或更久，或者两次提交之间有几分钟完全没有日志时，可能合成一封；介于两者之间的，看具体提交时刻与日志延迟。不断有人提交（每 3 分钟内至少一次）时告警一直不恢复，只有第一封。
 - 一天最多 360 封；一个人最多触发 10 封（每人 24 小时最多提交 10 次）。
 
 邮件只是提醒，可能合并，日志没送到 CloudWatch 时也会漏掉。待审核的准确清单以博客后台为准。
