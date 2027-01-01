@@ -763,11 +763,14 @@ describe('点选分类标签', () => {
     ],
   ] as const
 
-  it('点选分类标签 / 固定列出八个，读不到用过的标签时也在', () => {
+  // Written out: compared with CATEGORIES itself, a name missing from it would not show.
+  const listed = ['AI', '软件', '硬件', '具身智能', '开发工具', '项目管理', '职场', '商业', '生活']
+
+  it('点选分类标签 / 固定列出九个，读不到用过的标签时也在', () => {
     show({ used: null })
 
-    expect(categories().map((b) => b.textContent)).toEqual([...CATEGORIES])
-    expect(categories().map((b) => b.getAttribute('aria-pressed'))).toEqual(Array(8).fill('false'))
+    expect(categories().map((b) => b.textContent)).toEqual(listed)
+    expect(categories().map((b) => b.getAttribute('aria-pressed'))).toEqual(Array(9).fill('false'))
   })
 
   it('点选分类标签 / 点一下选上，再点取消', () => {
