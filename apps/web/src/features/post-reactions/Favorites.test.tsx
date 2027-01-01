@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { listMyFavorites, unfavoritePost } from '@/lib/api-client'
+import { listMyFavorites, setReaction } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { Favorites } from './index'
 
-vi.mock('@/lib/api-client', () => ({ listMyFavorites: vi.fn(), unfavoritePost: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({ listMyFavorites: vi.fn(), setReaction: vi.fn() }))
 vi.mock('@/lib/account/AccountEntryProvider', () => ({
   useAccountEntry: () => ({ entry: 'pending', authUrl: 'https://auth.example.test' }),
 }))
@@ -31,6 +31,9 @@ const listed = (from: number, to: number, total: number, page = 1) =>
 const onRead = vi.fn()
 const onSignedOut = vi.fn()
 const onWentOffline = vi.fn()
+
+// Only a request whose body cancels a favorite reaches this.
+const unfavoritePost = vi.fn<(options: Parameters<typeof setReaction>[0]) => Promise<never>>()
 
 async function open(page = 1, lang: 'zh' | 'en' = 'zh') {
   const view = render(
@@ -59,9 +62,14 @@ beforeEach(() => {
   vi.mocked(listMyFavorites)
     .mockReset()
     .mockResolvedValue(listed(11, 2, 11))
-  vi.mocked(unfavoritePost)
+  unfavoritePost.mockReset().mockResolvedValue(ok({ liked: false, favorited: false }))
+  vi.mocked(setReaction)
     .mockReset()
-    .mockResolvedValue(ok({ liked: false, favorited: false }))
+    .mockImplementation((options) => {
+      const { kind, on } = options.body
+      if (kind !== 'favorite' || on) throw new Error(`unexpected write: ${kind} ${on}`)
+      return unfavoritePost(options) as never
+    })
 })
 
 afterEach(() => {
@@ -115,7 +123,7 @@ describe('我的收藏列表', () => {
     )
     await open()
     expect(onRead).toHaveBeenCalledExactlyOnceWith(true)
-    vi.mocked(unfavoritePost).mockResolvedValue(refused(401))
+    unfavoritePost.mockResolvedValue(refused(401))
     await click(remove(11))
 
     expect(onSignedOut).toHaveBeenCalledOnce()
@@ -165,10 +173,10 @@ describe('我的收藏列表', () => {
     vi.mocked(listMyFavorites).mockResolvedValue(listed(10, 1, 10))
     await click(remove(11))
 
-    expect(unfavoritePost).toHaveBeenCalledExactlyOnceWith({
+    expect(setReaction).toHaveBeenCalledExactlyOnceWith({
       baseUrl: '',
       signal: expect.any(AbortSignal),
-      path: { slug: 'p11' },
+      body: { slug: 'p11', kind: 'favorite', on: false },
     })
     expect(titles()).toHaveLength(10)
     expect(titles()[0]).toHaveTextContent('第 10 篇')
@@ -197,13 +205,13 @@ describe('我的收藏列表', () => {
 
   it('取消收藏 / 失败：仍在列表里，可以重试', async () => {
     await open()
-    vi.mocked(unfavoritePost).mockResolvedValueOnce(refused(500))
+    unfavoritePost.mockResolvedValueOnce(refused(500))
     await click(remove(11))
     expect(titles()).toHaveLength(10)
     expect(screen.getByText('没有保存成功')).toBeInTheDocument()
 
     let give!: (answer: never) => void
-    vi.mocked(unfavoritePost).mockReturnValue(new Promise((resolve) => (give = resolve)) as never)
+    unfavoritePost.mockReturnValue(new Promise((resolve) => (give = resolve)) as never)
     vi.mocked(listMyFavorites).mockResolvedValue(listed(10, 1, 10))
     await click(screen.getByRole('button', { name: '重试' }))
     // The retry button is gone; the keyboard goes on from the button it was about.
@@ -216,7 +224,7 @@ describe('我的收藏列表', () => {
 
   it('点赞收藏的频率限制 / 取消收藏被限：每个按钮都不可用并说明原因，到时间才恢复', async () => {
     await open()
-    vi.mocked(unfavoritePost).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+    unfavoritePost.mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
     expect(remove(11)).not.toHaveAccessibleDescription()
     vi.useFakeTimers()
     await click(remove(11))
@@ -243,7 +251,7 @@ describe('我的收藏列表', () => {
     let give!: (answer: never) => void
     vi.mocked(listMyFavorites).mockReturnValue(new Promise((resolve) => (give = resolve)) as never)
     await click(remove(11))
-    vi.mocked(unfavoritePost).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+    unfavoritePost.mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
     await click(remove(10))
     expect(remove(9)).toHaveAttribute('aria-disabled', 'true')
 
@@ -254,7 +262,7 @@ describe('我的收藏列表', () => {
 
   it('取消时文章刚下线 / 不显示「已取消收藏」并调 onWentOffline', async () => {
     await open()
-    vi.mocked(unfavoritePost).mockResolvedValue(refused(404))
+    unfavoritePost.mockResolvedValue(refused(404))
     vi.mocked(listMyFavorites).mockResolvedValue(listed(10, 1, 10))
     await click(remove(11))
 
@@ -268,7 +276,7 @@ describe('我的收藏列表', () => {
   it('取消时文章刚下线 / 说明原因，不带标题；列表空了也保留，点别的取消时清掉', async () => {
     vi.mocked(listMyFavorites).mockResolvedValue(listed(2, 1, 2))
     await open()
-    vi.mocked(unfavoritePost).mockResolvedValueOnce(refused(404))
+    unfavoritePost.mockResolvedValueOnce(refused(404))
     vi.mocked(listMyFavorites).mockResolvedValue(listed(1, 1, 1))
     await click(remove(2))
 
@@ -285,7 +293,7 @@ describe('我的收藏列表', () => {
   it('取消时最后一篇刚下线 / 列表空了说明仍在', async () => {
     vi.mocked(listMyFavorites).mockResolvedValue(listed(1, 1, 1))
     await open(1, 'en')
-    vi.mocked(unfavoritePost).mockResolvedValue(refused(404))
+    unfavoritePost.mockResolvedValue(refused(404))
     vi.mocked(listMyFavorites).mockResolvedValue(listed(0, 1, 0))
     await click(screen.getByRole('button', { name: 'Remove: 第 1 篇' }))
 
