@@ -21,8 +21,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.models import PostWorkingCopy
 from app.content.review import service
 from app.core.quota import KeyedWindowCounter
-from tests.integration.admin_client import AUTHOR, same_app_client
+from tests.integration.admin_client import AUTHOR, same_app_client, seen_of
 from tests.integration.author_content import stored_rows
+from tests.integration.posts_factory import make_profile
 from tests.integration.test_leave_while_busy import _WAYS, _end, _Stuck, answer_only, stuck
 from tests.integration.test_media_in_flight import _GUESTS, guests, storage
 from tests.integration.test_media_serving import app, author, bucket
@@ -34,6 +35,12 @@ _REVIEWS = "/api/v1/admin/reviews"
 _LEAVING = "这位作者正在退出或注销，请稍后再试"
 
 decisions = pytest.mark.parametrize("decision", ["approve", "return"])
+
+
+@pytest.fixture(autouse=True)
+async def _guest_profile(db_session: AsyncSession) -> None:
+    """Of the writer whose post is decided on."""
+    await make_profile(db_session, "guest", "客", user_id=_GUESTS[0])
 
 
 @pytest.fixture
@@ -59,7 +66,8 @@ async def _submitted(writer: httpx.AsyncClient, owner: httpx.AsyncClient) -> tup
 
 
 async def _decide(owner: httpx.AsyncClient, decision: str, review: str) -> httpx.Response:
-    body = {"reason": "请注明出处"} if decision == "return" else None
+    approval = {"profileSeen": seen_of("guest", "客")}
+    body = {"reason": "请注明出处"} if decision == "return" else approval
     return await owner.post(f"{review}/{decision}", json=body)
 
 

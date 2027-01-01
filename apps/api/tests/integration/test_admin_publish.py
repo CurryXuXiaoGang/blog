@@ -28,7 +28,7 @@ from tests.integration.admin_client import (
     same_app_client,
 )
 from tests.integration.overlap import overlapped
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.test_media_serving import BUCKET, ENDPOINT, _body, _Post, _upload
 
 _POSTS = "/api/v1/admin/posts"
@@ -702,6 +702,7 @@ async def test_发布只能引用自己的图片__引用自己的图片(
     postgres_url: str, db_session: AsyncSession, media_app: FastAPI, sub: str
 ) -> None:
     await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     async with (
         admin_client(postgres_url, sub=sub, app=media_app) as writer,
         same_app_client(media_app, sub=None) as reader,
@@ -730,6 +731,8 @@ async def test_只有已发布文章的图片对外__别人的文章提到我的
     spelling: str,
 ) -> None:
     await add_writer(db_session, WRITER_B)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
+    await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
     async with (
         admin_client(postgres_url, sub=victim, app=media_app) as owning,
         same_app_client(media_app, sub=other) as mentioning,

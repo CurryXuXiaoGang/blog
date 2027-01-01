@@ -22,6 +22,7 @@ from tests.integration.admin_client import (
     WRITER,
     WRITER_B,
     same_app_client,
+    seen_of,
     token,
 )
 from tests.integration.posts_factory import make_profile
@@ -204,6 +205,16 @@ async def test_查看提交的那一版__新文章(
             for image in (hidden, shown)
         ],
         "publicUrl": None,
+        "profile": {
+            "handle": "jia",
+            "name": "甲",
+            "bio": "",
+            "current": None,
+            "seen": seen_of("jia", "甲"),
+            "changed": True,
+            "first": True,
+            "mixedScripts": False,
+        },
     }
     assert WRITER not in response.text
     for image in response.json()["images"]:
@@ -419,3 +430,25 @@ async def test_审核接口只对站长开放__别的请求方法也像没有这
             assert refused.status_code == 404
             # a 405 would name the methods there are
             assert _wire(refused) == _wire(await client.request(method, _MISSING)), (method, url)
+
+
+@pytest.mark.parametrize(
+    ("name", "mixed"),
+    [("\u041caria", True), ("Curry\u7684\u732b", False)],
+    ids=["加西里尔", "中文加英文"],
+)
+async def test_提示混用字母的笔名__审核详情原样给出笔名(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    name: str,
+    mixed: bool,
+) -> None:
+    await make_profile(db_session, "jia", name, user_id=WRITER)
+    submission = await _submit(writer, db_session, await _draft(db_session))
+
+    response = await owner.get(f"{_REVIEWS}/{submission}")
+
+    profile = response.json()["profile"]
+    assert (profile["name"], profile["mixedScripts"]) == (name, mixed)
+    assert WRITER not in response.text

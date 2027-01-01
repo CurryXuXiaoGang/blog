@@ -25,6 +25,7 @@ from app.content.admin_schemas import (
     PostInput,
     SaveInput,
 )
+from app.content.authors import service as authors
 from app.content.media import repositories as media_repositories
 from app.content.media.service import (
     RECOVERY,
@@ -439,10 +440,10 @@ class AdminService:
         return await self._publish_locked(copy, post, public_slug, review)
 
     async def publish_reviewed(
-        self, post_id: uuid.UUID, *, submission_id: uuid.UUID, version: int
+        self, post_id: uuid.UUID, *, submission_id: uuid.UUID, version: int, profile_seen: str
     ) -> AdminPost:
-        """Show readers what the site owner approved, as this writer's post. A refusal commits
-        nothing, and the submission goes on waiting."""
+        """Show readers what the site owner approved, as this writer's post and under the profile
+        read with it. A refusal commits nothing, and the submission goes on waiting."""
         copy, post, public_slug = await self.lock_submission(
             post_id, submission_id=submission_id, version=version
         )
@@ -450,6 +451,8 @@ class AdminService:
         # a second safeguard, should something ever delete a review without the locks (design D16)
         if not await review_repositories.delete_review(self.session, post_id):
             raise review_gone()
+        assert self.owner_id  # the site owner's posts are never submitted
+        await authors.accept_profile(self.session, self.owner_id, profile_seen)
         published = await self._publish_locked(copy, post, public_slug, None)
         # when readers already saw this very content, nothing has committed the deletion yet
         await self.session.commit()

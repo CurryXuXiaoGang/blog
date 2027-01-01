@@ -20,6 +20,7 @@ from app.content.admin_service import (
     as_published,
     review_gone,
 )
+from app.content.authors import service as authors
 from app.content.media import repositories as media_repositories
 from app.content.media.service import image_not_found, mentioned_media_ids
 from app.content.models import Language, PostStatus, PostWorkingCopy
@@ -106,7 +107,7 @@ class ReviewService:
 
     async def get(self, submission_id: uuid.UUID) -> ReviewDetail:
         row = await self._find(submission_id)
-        _, copy, _, status, public_slug = row
+        review, copy, _, status, public_slug = row
         return ReviewDetail(
             **_listed(row).model_dump(),
             **{name: text for name, text in as_published(copy).items() if name != "title"},
@@ -117,6 +118,7 @@ class ReviewService:
             public_url=services.public_url(self.public_site_url, public_slug)
             if status == PostStatus.PUBLISHED and public_slug
             else None,
+            profile=await authors.profile_to_publish(self.session, review.user_id),
         )
 
     async def writer_of_image(self, submission_id: uuid.UUID, media_id: uuid.UUID) -> str:
@@ -126,12 +128,15 @@ class ReviewService:
             raise image_not_found()
         return review.user_id
 
-    async def approve(self, submission_id: uuid.UUID) -> Approved:
-        """Make the submission public, still as its writer's post."""
+    async def approve(self, submission_id: uuid.UUID, profile_seen: str) -> Approved:
+        """Make the submission public, still as its writer's post, with the profile read."""
         async with self._decided_soon():
             review, writer = await self._to_decide(submission_id)
             post = await writer.publish_reviewed(
-                review.post_id, submission_id=submission_id, version=review.version
+                review.post_id,
+                submission_id=submission_id,
+                version=review.version,
+                profile_seen=profile_seen,
             )
         assert post.public_url  # just published
         return Approved(public_url=post.public_url)

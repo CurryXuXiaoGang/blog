@@ -425,6 +425,16 @@ export type AdminTags = {
 };
 
 /**
+ * ApproveInput
+ */
+export type ApproveInput = {
+    /**
+     * Profileseen
+     */
+    profileSeen: string;
+};
+
+/**
  * Approved
  */
 export type Approved = {
@@ -1115,6 +1125,22 @@ export type ProfileInput = {
 };
 
 /**
+ * ProfileText
+ *
+ * A pen name and bio as readers see them.
+ */
+export type ProfileText = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * Proposal
  *
  * A pen name and bio the site owner has not approved, waiting or returned with why.
@@ -1277,6 +1303,7 @@ export type ReviewDetail = {
      * Penname
      */
     penName: string | null;
+    profile: ReviewedProfile | null;
     /**
      * Publicurl
      */
@@ -1323,6 +1350,43 @@ export type ReviewImage = {
      * Path
      */
     path: string;
+};
+
+/**
+ * ReviewedProfile
+ *
+ * The profile that approving the writer's post makes public, as the site owner reads it.
+ */
+export type ReviewedProfile = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Changed
+     */
+    changed: boolean;
+    current: ProfileText | null;
+    /**
+     * First
+     */
+    first: boolean;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Mixedscripts
+     */
+    mixedScripts: boolean;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Seen
+     */
+    seen: string;
 };
 
 /**
@@ -2844,7 +2908,7 @@ export type GetReviewResponses = {
 export type GetReviewResponse = GetReviewResponses[keyof GetReviewResponses];
 
 export type ApproveReviewData = {
-    body?: never;
+    body: ApproveInput;
     path: {
         /**
          * Submission Id

@@ -13,9 +13,12 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select, text, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors import names
+from app.content.authors import repositories as author_repositories
+from app.content.authors.models import AuthorProfile
 from app.content.models import Post, PostWorkingCopy
 from app.content.review import repositories as review_repositories
 from app.content.review.models import PostReview
@@ -26,9 +29,11 @@ from tests.integration.admin_client import (
     WRITER,
     WRITER_B,
     same_app_client,
+    seen_of,
     token,
 )
 from tests.integration.overlap import overlapped
+from tests.integration.posts_factory import make_profile
 from tests.integration.test_media_serving import _DATA, _upload
 from tests.integration.test_review_account_deleted import _delete_account
 from tests.integration.test_review_read import _nothing_left, _submit, _with_image
@@ -66,8 +71,18 @@ async def reader(writer: httpx.AsyncClient, app: FastAPI) -> AsyncIterator[httpx
         yield client
 
 
-async def _approve(client: httpx.AsyncClient, submission: object) -> httpx.Response:
-    return await client.post(f"{_REVIEWS}/{submission}/approve")
+_SEEN = seen_of("jia", "甲")  # the writer's profile, as `_jia` seeds it
+
+
+@pytest.fixture(autouse=True)
+async def _jia(db_session: AsyncSession) -> None:
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
+
+
+async def _approve(
+    client: httpx.AsyncClient, submission: object, seen: str = _SEEN
+) -> httpx.Response:
+    return await client.post(f"{_REVIEWS}/{submission}/approve", json={"profileSeen": seen})
 
 
 async def _return(
@@ -969,3 +984,396 @@ async def test_通过并发布__旧地址仍指向这篇(
     assert response.json() == {"publicUrl": "https://blog.curryxu.com/posts/moved/"}
     old = await reader.get(_HELLO)
     assert (old.status_code, old.headers["location"]) == (301, f"{_PUBLIC}/moved")
+
+
+_PROFILE = "/api/v1/admin/profile"
+_AUTHORS = "/api/v1/authors"
+_NEW_SEEN = seen_of("jia", "林二")
+
+
+@pytest.fixture
+def profiles_on(app: FastAPI) -> None:
+    """So that the writer can change their profile, and readers see the names."""
+    on = {"author_profiles_enabled": True}
+    app.state.settings = app.state.settings.model_copy(update=on)
+
+
+async def _profile(session: AsyncSession, handle: str = "jia") -> dict[str, Any]:
+    """The profile row as stored now, every column."""
+    statement = select(AuthorProfile.__table__).where(AuthorProfile.handle == handle)
+    row = dict((await session.execute(statement)).mappings().one())
+    await session.rollback()
+    return row
+
+
+def _public_and_waiting(row: dict[str, Any]) -> tuple[Any, ...]:
+    columns = ("name", "bio", "proposed_name", "proposed_bio", "proposal_reason")
+    return tuple(row[column] for column in columns)
+
+
+async def _rename(client: httpx.AsyncClient, name: str, bio: str = "") -> httpx.Response:
+    response = await client.put(_PROFILE, json={"name": name, "bio": bio})
+    assert response.status_code == 200, response.text
+    return response
+
+
+async def _detail_profile(owner: httpx.AsyncClient, submission: object) -> dict[str, Any] | None:
+    response = await owner.get(f"{_REVIEWS}/{submission}")
+    assert response.status_code == 200, response.text
+    profile: dict[str, Any] | None = response.json()["profile"]
+    return profile
+
+
+async def _byline(reader: httpx.AsyncClient) -> tuple[str | None, int, str | None]:
+    """The name under the post, the status of the writer's page, and the name on it."""
+    post = await reader.get(_HELLO)
+    page = await reader.get(f"{_AUTHORS}/jia")
+    return (
+        post.json()["author"]["name"] if post.status_code == 200 else None,
+        page.status_code,
+        page.json()["name"] if page.status_code == 200 else None,
+    )
+
+
+@pytest.mark.usefixtures("profiles_on")
+async def test_文章带着新笔名一起审__第一篇文章(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    await _rename(writer, "乙一", "写菜谱")
+    submission = await _submit(writer, db_session, await _draft(db_session))
+    before = await _profile(db_session)
+    seen = await _detail_profile(owner, submission)
+    assert await _byline(reader) == (None, 404, None)
+
+    response = await _approve(owner, submission, seen_of("jia", "乙一", "写菜谱"))
+
+    _approved(response)
+    assert seen == {
+        "handle": "jia",
+        "name": "乙一",
+        "bio": "写菜谱",
+        "current": None,
+        "seen": seen_of("jia", "乙一", "写菜谱"),
+        "changed": True,
+        "first": True,
+        "mixedScripts": False,
+    }
+    assert await _byline(reader) == ("乙一", 200, "乙一")
+    assert await _profile(db_session) == before  # nothing of the profile had to change
+
+
+@pytest.mark.usefixtures("profiles_on")
+async def test_文章带着新笔名一起审__等待中的新笔名随文章公开(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    post_id = await _published(db_session, title="改过")
+    await _rename(writer, "林二")
+    submission = await _submit(writer, db_session, post_id)
+    seen = await _detail_profile(owner, submission)
+    assert await _byline(reader) == ("甲", 200, "甲")
+
+    _approved(await _approve(owner, submission, _NEW_SEEN))
+
+    assert seen == {
+        "handle": "jia",
+        "name": "林二",
+        "bio": "",
+        "current": {"name": "甲", "bio": ""},
+        "seen": _NEW_SEEN,
+        "changed": True,
+        "first": False,
+        "mixedScripts": False,
+    }
+    assert await _byline(reader) == ("林二", 200, "林二")
+    row = await _profile(db_session)
+    assert _public_and_waiting(row) == ("林二", "", None, None, None)
+    assert row["proposed_at"] is None
+
+
+@pytest.mark.usefixtures("profiles_on")
+async def test_文章带着新笔名一起审__资料没有变化(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    submission = await _submit(writer, db_session, await _published(db_session, title="改过"))
+    before = await _profile(db_session)
+    seen = await _detail_profile(owner, submission)
+
+    _approved(await _approve(owner, submission))
+
+    assert seen == {
+        "handle": "jia",
+        "name": "甲",
+        "bio": "",
+        "current": None,
+        "seen": _SEEN,
+        "changed": False,
+        "first": False,
+        "mixedScripts": False,
+    }
+    assert await _shown(reader) == "改过"
+    assert await _profile(db_session) == before
+
+
+@pytest.mark.usefixtures("profiles_on")
+async def test_文章带着新笔名一起审__被退回的资料不随文章公开(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    post_id = await _published(db_session, title="改过")
+    await _rename(writer, "林二")
+    await db_session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.handle == "jia")
+        .values(proposed_at=None, proposal_reason="不能冒充别人")
+    )
+    await db_session.commit()
+    submission = await _submit(writer, db_session, post_id)
+    before = await _profile(db_session)
+    seen = await _detail_profile(owner, submission)
+
+    refused = await _approve(owner, submission, _NEW_SEEN)
+    _approved(await _approve(owner, submission))
+
+    assert seen is not None
+    assert (seen["name"], seen["seen"], seen["changed"]) == ("甲", _SEEN, False)
+    _refused(refused, 409, "profile_changed")
+    assert await _byline(reader) == ("甲", 200, "甲")
+    assert await _profile(db_session) == before
+
+
+@pytest.mark.usefixtures("profiles_on")
+@pytest.mark.parametrize("published", [False, True], ids=["第一篇", "公开过"])
+async def test_文章带着新笔名一起审__看的时候资料变了(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+    published: bool,
+) -> None:
+    post_id = await (_published if published else _draft)(
+        db_session, **({"title": "改过"} if published else {})
+    )
+    submission = await _submit(writer, db_session, post_id)
+    seen = await _detail_profile(owner, submission)
+    assert seen is not None
+    await _rename(writer, "甲", "看过以后改的简介")
+    before = (await _stored(db_session), await _profile(db_session), await _byline(reader))
+
+    response = await _approve(owner, submission, seen["seen"])
+
+    _refused(response, 409, "profile_changed")
+    assert response.json()["message"] == "作者刚改了资料，请重新看一遍再决定"
+    assert (await _stored(db_session), await _profile(db_session), await _byline(reader)) == before
+    assert (await owner.get(_REVIEWS)).json()["total"] == 1
+
+
+@pytest.mark.usefixtures("profiles_on")
+@pytest.mark.parametrize(
+    "body",
+    [None, {}, {"profileSeen": None}, {"profileSeen": _SEEN, "note": "多出的"}],
+    ids=["没有正文", "没有写", "null", "多出的字段"],
+)
+async def test_文章带着新笔名一起审__通过时没说看到的是哪一份(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+    body: dict[str, Any] | None,
+) -> None:
+    submission = await _submit(writer, db_session, await _draft(db_session))
+    before = (await _stored(db_session), await _profile(db_session))
+
+    response = await owner.post(f"{_REVIEWS}/{submission}/approve", json=body)
+
+    _refused(response, 400, "validation_failed")
+    assert (await _stored(db_session), await _profile(db_session)) == before
+    assert await _shown(reader) is None
+
+
+# The owner is not compared with the writers, so may take a name that one of them waits with.
+# One who never published holds the name itself, which the index keeps from the owner.
+@pytest.mark.usefixtures("profiles_on")
+@pytest.mark.parametrize(
+    ("published", "asked", "owners"),
+    [(True, "林二", "林二"), (True, "Anna", "\u0410nna"), (False, "Anna", "\u0410nna")],
+    ids=["公开过-同名", "公开过-形近", "第一篇-形近"],
+)
+async def test_文章带着新笔名一起审__通过时笔名已被占用(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+    published: bool,
+    asked: str,
+    owners: str,
+) -> None:
+    await make_profile(db_session, "curry", "站长", user_id=None)
+    post_id = await (_published if published else _draft)(
+        db_session, **({"title": "改过"} if published else {})
+    )
+    await _rename(writer, asked)
+    submission = await _submit(writer, db_session, post_id)
+    await _rename(owner, owners)
+    before = (await _stored(db_session), await _profile(db_session), await _shown(reader))
+
+    response = await _approve(owner, submission, seen_of("jia", asked))
+
+    assert _field_errors(response) == [("name", "name_taken")]
+    assert (await _stored(db_session), await _profile(db_session), await _shown(reader)) == before
+    assert (await owner.get(_REVIEWS)).json()["total"] == 1
+
+
+@pytest.mark.usefixtures("profiles_on")
+async def test_文章带着新笔名一起审__唯一索引拦下的重名也是name_taken(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await make_profile(db_session, "curry", "站长", user_id=None)
+    post_id = await _published(db_session, title="改过")
+    await _rename(writer, "林二")
+    submission = await _submit(writer, db_session, post_id)
+    await _rename(owner, "林二")
+    before = (await _stored(db_session), await _profile(db_session))
+    # the second safeguard, should the comparison ever let one through
+    monkeypatch.setattr(names, "alike", lambda new, old: False)
+
+    response = await _approve(owner, submission, _NEW_SEEN)
+
+    assert _field_errors(response) == [("name", "name_taken")]
+    assert (await _stored(db_session), await _profile(db_session)) == before
+
+
+@pytest.mark.usefixtures("profiles_on")
+async def test_文章带着新笔名一起审__没有作者资料的不能通过(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    await db_session.execute(delete(AuthorProfile).where(AuthorProfile.user_id == WRITER))
+    await db_session.commit()
+    submission = await _submit(writer, db_session, await _draft(db_session))
+    before = await _stored(db_session)
+
+    assert await _detail_profile(owner, submission) is None
+    response = await _approve(owner, submission)
+
+    _refused(response, 409, "profile_changed")
+    assert await _stored(db_session) == before
+    assert await _shown(reader) is None
+
+
+@pytest.mark.usefixtures("profiles_on")
+@pytest.mark.parametrize("save_first", [True, False], ids=["改资料在前", "通过在前"])
+@pytest.mark.parametrize("published", [False, True], ids=["第一篇", "公开过"])
+async def test_文章带着新笔名一起审__改资料与通过同时到达(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+    published: bool,
+    save_first: bool,
+) -> None:
+    """A writer who never published saves at once into what readers will see, so the approval
+    has to hold the profile row before it publishes (design D2, D4). Only the bio changes, so the
+    save does not ask for `pen-names`, which would make the two take turns anyway."""
+    post_id = await (_published if published else _draft)(
+        db_session, **({"title": "改过"} if published else {})
+    )
+    if published:
+        await _rename(writer, "甲", "看过的简介")
+    submission = await _submit(writer, db_session, post_id)
+    approve = _approve(owner, submission, seen_of("jia", "甲", "看过的简介" if published else ""))
+    save = writer.put(_PROFILE, json={"name": "甲", "bio": "没看过"})
+
+    # whoever comes first is stopped at its write, holding the profile row
+    responses = await overlapped(
+        db_session,
+        *((save, approve) if save_first else (approve, save)),
+        table="author_profiles" if save_first else "posts",
+    )
+
+    saved, approval = responses if save_first else reversed(responses)
+    assert saved.status_code == 200, saved.text
+    row = await _profile(db_session)
+    if save_first:
+        _refused(approval, 409, "profile_changed")
+        assert await _shown(reader) == ("标题" if published else None)
+        assert [review["state"] for review in await _rows(db_session)] == ["pending"]
+        if published:
+            assert await _byline(reader) == ("甲", 200, "甲")
+        else:
+            assert await _byline(reader) == (None, 404, None)
+    else:
+        _approved(approval)
+        assert await _byline(reader) == ("甲", 200, "甲")
+        page = (await reader.get(f"{_AUTHORS}/jia")).json()
+        assert page["bio"] == ("看过的简介" if published else "")
+        # saved after the post was public, so it waits
+        assert row["proposed_bio"] == "没看过"
+
+
+@pytest.mark.usefixtures("profiles_on")
+async def test_文章带着新笔名一起审__站长同时改成形近的笔名(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    """The approval waits for `pen-names`, and compares only once the owner's name is stored."""
+    await make_profile(db_session, "curry", "站长", user_id=None)
+    await _rename(writer, "Anna")
+    submission = await _submit(writer, db_session, await _draft(db_session))
+
+    renamed, approval = await overlapped(
+        db_session,
+        _rename(owner, "\u0410nna"),
+        _approve(owner, submission, seen_of("jia", "Anna")),
+        table="author_profiles",
+    )
+
+    assert renamed.status_code == 200
+    assert _field_errors(approval) == [("name", "name_taken")]
+    assert await _shown(reader) is None
+
+
+@pytest.mark.usefixtures("profiles_on")
+async def test_文章带着新笔名一起审__读过以后才要比对笔名的不通过(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The name waits again between the first read and the row lock, too late for `pen-names`."""
+    submission = await _submit(writer, db_session, await _published(db_session, title="改过"))
+    found = author_repositories.find_own_profile
+
+    async def renamed_just_after(
+        session: AsyncSession, user_id: str | None, *, lock: bool = False
+    ) -> AuthorProfile | None:
+        row = await found(session, user_id, lock=lock)
+        monkeypatch.setattr(author_repositories, "find_own_profile", found)
+        await _rename(writer, "林二")
+        return row
+
+    monkeypatch.setattr(author_repositories, "find_own_profile", renamed_just_after)
+
+    response = await _approve(owner, submission, _NEW_SEEN)
+
+    _refused(response, 409, "profile_changed")
+    assert await _byline(reader) == ("甲", 200, "甲")
+    assert (await _profile(db_session))["proposed_name"] == "林二"

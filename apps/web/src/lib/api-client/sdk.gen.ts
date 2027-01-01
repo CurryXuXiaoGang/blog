@@ -221,7 +221,14 @@ export const getReview = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Approve Review
  */
-export const approveReview = <ThrowOnError extends boolean = false>(options: Options<ApproveReviewData, ThrowOnError>): RequestResult<ApproveReviewResponses, ApproveReviewErrors, ThrowOnError> => (options.client ?? client).post<ApproveReviewResponses, ApproveReviewErrors, ThrowOnError>({ url: '/api/v1/admin/reviews/{submission_id}/approve', ...options });
+export const approveReview = <ThrowOnError extends boolean = false>(options: Options<ApproveReviewData, ThrowOnError>): RequestResult<ApproveReviewResponses, ApproveReviewErrors, ThrowOnError> => (options.client ?? client).post<ApproveReviewResponses, ApproveReviewErrors, ThrowOnError>({
+    url: '/api/v1/admin/reviews/{submission_id}/approve',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Read Review Image

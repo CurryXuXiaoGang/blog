@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import re
 import unicodedata
@@ -16,10 +18,12 @@ from app.content.authors.schemas import (
     AuthorList,
     OwnProfile,
     ProfileInput,
+    ProfileText,
     Proposal,
     PublicAuthor,
+    ReviewedProfile,
 )
-from app.core.errors import NotFoundError, TooManyRequestsError, ValidationFailed
+from app.core.errors import ConflictError, NotFoundError, TooManyRequestsError, ValidationFailed
 from app.core.quota import KeyedWindowCounter, lock_quota
 from app.core.schemas import FieldError
 from app.core.writers import hold_membership
@@ -273,6 +277,91 @@ async def update_own_profile(
         # an alarm matches these exact words: nothing may be added to them (design D9)
         logger.info("review_submitted")
     return saved
+
+
+def _to_publish(profile: AuthorProfile) -> tuple[str, str]:
+    """The name and bio readers see once a post of the writer's is approved: what waits, or else
+    what is public. A returned proposal is not among them. `profile` must have been read with what
+    waits."""
+    waiting = profile.proposed_at is not None
+    if waiting and profile.proposed_name is not None and profile.proposed_bio is not None:
+        return profile.proposed_name, profile.proposed_bio
+    return profile.name, profile.bio
+
+
+def _seen(handle: str, name: str, bio: str) -> str:
+    """Stands for one profile as the site owner read it (add-profile-review D4)."""
+    text = json.dumps([handle, name, bio], ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+async def profile_to_publish(session: AsyncSession, user_id: str) -> ReviewedProfile | None:
+    """None: the writer has no profile."""
+    profile = await repositories.find_own_profile(session, user_id)
+    if profile is None:
+        return None
+    first = not await repositories.has_been_published(session, user_id)
+    name, bio = _to_publish(profile)
+    changed = first or (name, bio) != (profile.name, profile.bio)
+    return ReviewedProfile(
+        handle=profile.handle,
+        name=name,
+        bio=bio,
+        current=ProfileText(name=profile.name, bio=profile.bio) if changed and not first else None,
+        seen=_seen(profile.handle, name, bio),
+        changed=changed,
+        first=first,
+        mixed_scripts=names.mixes_scripts(name),
+    )
+
+
+def _profile_changed() -> ConflictError:
+    return ConflictError("作者刚改了资料，请重新看一遍再决定", extra={"code": "profile_changed"})
+
+
+async def accept_profile(session: AsyncSession, user_id: str, seen: str) -> None:
+    """Approve the profile the site owner read along with a post, before the post is published
+    and in the same transaction; does not commit. The profile row stays locked until the commit,
+    so that a writer who never published cannot save over what is about to become public."""
+
+    async def to_compare(profile: AuthorProfile) -> bool:
+        """Whether the name becomes public with this approval and has to be compared."""
+        first = not await repositories.has_been_published(session, user_id)
+        return first or _to_publish(profile)[0] != profile.name
+
+    unlocked = await repositories.find_own_profile(session, user_id)
+    if unlocked is None:
+        raise _profile_changed()
+    hold_names = await to_compare(unlocked)
+    if hold_names:  # before the profile row, never after it
+        await lock_quota(session, _PEN_NAMES)
+    profile = await repositories.find_own_profile(session, user_id, lock=True)
+    if profile is None:
+        raise _profile_changed()
+    name, bio = _to_publish(profile)
+    if _seen(profile.handle, name, bio) != seen:
+        raise _profile_changed()
+    if await to_compare(profile):
+        if not hold_names:  # the row changed since it was first read
+            raise _profile_changed()
+        await refuse_taken_name(session, profile.id, name)
+    if profile.proposed_at is None:
+        return
+    values = {
+        "name": name,
+        "bio": bio,
+        "proposed_name": None,
+        "proposed_bio": None,
+        "proposed_at": None,
+        "proposal_reason": None,
+    }
+    try:
+        await repositories.update_profile(session, profile.id, values)
+    except IntegrityError as error:
+        await session.rollback()
+        if not repositories.is_name_conflict(error):
+            raise
+        raise _name_taken() from None
 
 
 async def _update_owners(session: AsyncSession, data: ProfileInput) -> OwnProfile:

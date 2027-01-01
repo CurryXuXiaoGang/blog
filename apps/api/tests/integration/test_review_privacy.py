@@ -375,7 +375,9 @@ class _Scene:
         assert response.status_code == 204, response.text
 
     async def approve(self) -> None:
-        response = await self.owner.post(f"{await self._waiting()}/approve")
+        review = await self._waiting()
+        seen = (await self.owner.get(review)).json()["profile"]["seen"]
+        response = await self.owner.post(f"{review}/approve", json={"profileSeen": seen})
         assert response.status_code == 200, response.text
         own = await self.writer.get(f"{_POSTS}/{self.post_id}")
         self._take(own)

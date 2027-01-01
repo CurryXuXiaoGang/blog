@@ -717,6 +717,20 @@
         "title": "AdminTags",
         "type": "object"
       },
+      "ApproveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "profileSeen": {
+            "title": "Profileseen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profileSeen"
+        ],
+        "title": "ApproveInput",
+        "type": "object"
+      },
       "Approved": {
         "properties": {
           "publicUrl": {
@@ -1845,6 +1859,25 @@
         "title": "ProfileInput",
         "type": "object"
       },
+      "ProfileText": {
+        "description": "A pen name and bio as readers see them.",
+        "properties": {
+          "bio": {
+            "title": "Bio",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bio"
+        ],
+        "title": "ProfileText",
+        "type": "object"
+      },
       "Proposal": {
         "description": "A pen name and bio the site owner has not approved, waiting or returned with why.",
         "properties": {
@@ -2096,6 +2129,16 @@
             ],
             "title": "Penname"
           },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewedProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "publicUrl": {
             "anyOf": [
               {
@@ -2154,7 +2197,8 @@
           "bodyMarkdown",
           "readingMinutes",
           "images",
-          "publicUrl"
+          "publicUrl",
+          "profile"
         ],
         "title": "ReviewDetail",
         "type": "object"
@@ -2176,6 +2220,61 @@
           "path"
         ],
         "title": "ReviewImage",
+        "type": "object"
+      },
+      "ReviewedProfile": {
+        "description": "The profile that approving the writer's post makes public, as the site owner reads it.",
+        "properties": {
+          "bio": {
+            "title": "Bio",
+            "type": "string"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first": {
+            "title": "First",
+            "type": "boolean"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "mixedScripts": {
+            "title": "Mixedscripts",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle",
+          "name",
+          "bio",
+          "current",
+          "seen",
+          "changed",
+          "first",
+          "mixedScripts"
+        ],
+        "title": "ReviewedProfile",
         "type": "object"
       },
       "SaveInput": {
@@ -5117,6 +5216,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveInput"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

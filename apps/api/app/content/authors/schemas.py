@@ -39,6 +39,26 @@ class OwnProfile(CamelModel):
     awaits_first_post: bool  # whether no post of theirs was ever public
 
 
+class ProfileText(CamelModel):
+    """A pen name and bio as readers see them."""
+
+    name: str
+    bio: str
+
+
+class ReviewedProfile(CamelModel):
+    """The profile that approving the writer's post makes public, as the site owner reads it."""
+
+    handle: str
+    name: str
+    bio: str
+    current: ProfileText | None  # what readers see now, if that is something else
+    seen: str  # sent back with the approval: which profile was read
+    changed: bool
+    first: bool  # no post of the writer's was ever public
+    mixed_scripts: bool
+
+
 class ProfileInput(CamelModel):
     model_config = ConfigDict(extra="forbid")
 
