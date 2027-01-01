@@ -172,6 +172,60 @@ describe('文章管理列表', () => {
   })
 })
 
+describe('文章管理列表：审核状态', () => {
+  const at = '2026-12-27T13:30:00Z'
+  const pending = { state: 'pending', submittedAt: at, reason: null } as const
+  const returned = {
+    state: 'returned',
+    submittedAt: at,
+    reason: '请注明出处\n<b>第二行</b>',
+  } as const
+  const online = {
+    status: 'published',
+    hasUnpublishedChanges: true,
+    publishedAt: '2026-12-19T17:00:00Z',
+  } as const
+  const posts = [
+    post(1, { review: pending }),
+    post(2, { review: returned }),
+    post(3, { ...online, review: pending }),
+    post(4, { ...online, review: returned }),
+    post(5, { status: 'unpublished', review: pending }),
+  ]
+
+  it('文章管理列表 / 审核状态：等待审核、需要修改加原因、已发布加修改的状态', async () => {
+    list.mockResolvedValue(found(posts))
+
+    await show()
+
+    expect(rows().map((row) => row.textContent)).toEqual([
+      '示例 1等待审核上次保存 2026-12-27 21:30继续写',
+      '示例 2需要修改上次保存 2026-12-27 21:30请注明出处\n<b>第二行</b>继续写',
+      '示例 3已发布修改等待审核发布于 2026-12-20编辑',
+      '示例 4已发布修改需要再改发布于 2026-12-20请注明出处\n<b>第二行</b>编辑',
+      '示例 5已下线等待审核读者看不到编辑',
+    ])
+    expect(within(rows()[1]!).getByText(/请注明出处/)).not.toHaveAttribute('lang')
+  })
+
+  it('文章管理列表 / 审核状态：英文界面', async () => {
+    list.mockResolvedValue(found(posts))
+
+    renderIn('en', <PostTable authUrl="https://curryxu.com" />)
+    await act(async () => {})
+
+    for (const [n, badge] of [
+      'Waiting for review',
+      'Changes needed',
+      'Changes waiting for review',
+      'Changes need more work',
+      'Waiting for review',
+    ].entries()) {
+      expect(within(rows()[n]!).getByText(badge)).toBeInTheDocument()
+    }
+  })
+})
+
 describe('列表的空状态与读取失败', () => {
   it('列表的空状态与读取失败 / 没有文章', async () => {
     list.mockResolvedValue(found([]))

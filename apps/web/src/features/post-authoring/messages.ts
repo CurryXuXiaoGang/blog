@@ -1,6 +1,8 @@
 /**
  * Every string of the writing pages, per language (design 中英对照表). {name} stands for a value.
  * Apart from the public table, so that public pages do not download these (design D2).
+ * `…ForWriters` takes the place of the key without it for anyone but the site owner: they can only
+ * submit for review, so nothing may tell them to publish or update.
  */
 import type { Lang } from '@/lib/i18n/lang'
 
@@ -68,6 +70,7 @@ export const zh = {
   underReview: '文章在等待审核，撤回后才能修改或删除',
   notUnderReview: '文章不在等待审核',
   requiredToPublish: '发布前必须填写',
+  requiredToPublishForWriters: '提交审核前必须填写',
   slugRule: '只能用小写字母、数字和连字符，最多 100 个字符',
   slugTaken: '这个地址已被使用',
   nameLength: '笔名要 1 到 {n} 个字符',
@@ -101,12 +104,14 @@ export const zh = {
   fieldBody: '正文',
   bodyLabel: '正文（Markdown）',
   addressMoves: '现在的地址是 /posts/{slug}/。点“更新”后换成新地址，旧地址自动跳过来。',
+  addressMovesForWriters: '现在的地址是 /posts/{slug}/。站长通过后换成新地址，旧地址自动跳过来。',
   addressHint: 'blog.curryxu.com/posts/{slug}/ · 只用小写字母、数字和连字符',
   yourAddress: '你填的地址',
   overLimit: '现在有 {n} 个字符，最多 {m} 个',
   // apart from overLimit for the same reason as maxBodyChars
   overBodyLimit: '现在有 {n} 个字符，最多 100000 个',
   oldContentShown: '读者现在看到的还是旧内容。点“更新”后才会换成这里的内容。',
+  oldContentShownForWriters: '读者现在看到的还是旧内容。站长通过后才会换成这里的内容。',
   postMissing: '文章不存在',
   postFailed: '文章读不出来',
   backupFound: '这台设备上有没保存的内容，最后改动于 {time}。恢复后可以接着写，丢弃后找不回来。',
@@ -122,6 +127,11 @@ export const zh = {
   discardChanges: '放弃修改',
   submitForReview: '提交审核',
   withdraw: '撤回',
+  reviewPending: '等待审核',
+  reviewReturned: '需要修改',
+  changesPending: '修改等待审核',
+  changesReturned: '修改需要再改',
+  withdrawToEdit: '正在等待审核，要修改请先撤回',
   deleteDraft: '删除草稿',
   notSaved: '尚未保存',
   saving: '保存中',
@@ -131,13 +141,20 @@ export const zh = {
   autosaves: '停止打字几秒后会自动保存',
   autosaveHidden: '自动保存和“保存修改”都不会让读者看到',
   nothingToUpdate: '没有未更新的修改',
+  nothingToUpdateForWriters: '没有新的修改',
   noBackup: '本机备份不可用',
   publishedNow: '已发布，读者现在能看到。',
   updatedNow: '已更新，读者现在看到的是新内容。',
+  submittedNow: '已提交，站长通过后才会公开。',
+  withdrawnNow: '已撤回，现在可以修改。',
+  approvedNow: '站长已经通过，读者现在能看到。',
+  approvedFirst: '撤回之前站长已经通过，读者现在能看到。',
+  returnedNow: '站长已经退回，原因在页面上方。',
   viewPost: '查看文章',
   changedElsewhere: '内容已在别处改过，请确认后再操作。',
   writeBeforeSaving: '先写点内容再保存',
   writeBeforePublishing: '先写点内容再发布',
+  writeBeforePublishingForWriters: '先写点内容再提交',
   unsureDeleted: '没确认删掉，请重试。',
   unsureDone: '没确认成功，请重试。',
   saveFailed: '保存失败：{reason}',
@@ -180,9 +197,21 @@ export const zh = {
   updateReaders: '读者看到修改后的标题、摘要和正文',
   updateDateKept: '发布时间不变，页面上显示更新日期',
   updateCancel: '先不更新',
+  submitQuestion: '提交审核？',
+  submitEffect: '提交后要等站长通过才公开，等待期间不能改。',
+  submitVisible: '通过后，任何人都能在博客首页和 /posts/{slug}/ 看到它',
+  submitKeepsOld: '通过之前，读者看到的还是旧内容',
+  submitMoves: '通过后地址换成 /posts/{slug}/，旧地址自动跳过来',
+  submitCancel: '先不提交',
+  withdrawQuestion: '撤回这次提交？',
+  withdrawEffect: '撤回后可以修改，想公开要重新提交审核。',
+  withdrawCancel: '先不撤回',
   unpublishQuestion: '下线这篇文章？',
   unpublishEffect:
     '下线后立即生效，博客首页、curryxu.com 和文章地址都看不到它，地址打开是“页面不存在”。内容保留，可以再发布。',
+  unpublishEffectForWriters:
+    '下线后立即生效，博客首页、curryxu.com 和文章地址都看不到它，地址打开是“页面不存在”。内容保留，再公开要重新提交审核。',
+  withdrawnToo: '正在等待审核的修改会一起撤回',
   unpublishCancel: '先不下线',
   deleteQuestion: '删除这篇草稿？',
   deleteEffect: '“{title}”删掉后找不回来。',
@@ -192,10 +221,12 @@ export const zh = {
   dropCancel: '先不丢弃',
   discardQuestion: '放弃修改？',
   discardEffect: '丢掉还没更新的修改，读者看到的内容不变。',
+  discardEffectForWriters: '丢掉还没公开的修改，读者看到的内容不变。',
   discardCancel: '先不放弃',
   leaveQuestion: '有还没保存的内容，确定离开？',
   backToEditing: '返回编辑',
   previewNote: '这是预览，只有你看得到。发布后，「复制」「目录」等按读者的语言显示。',
+  previewNoteForWriters: '这是预览，读者看不到。公开后，「复制」「目录」等按读者的语言显示。',
   previewFailed: '预览加载失败',
   addImages: '插入图片',
   upToTen: '一次最多 10 张',
@@ -211,6 +242,7 @@ export const zh = {
   notUploaded: '没传上去：{reason}。正文和图片都还在。',
   altLabel: '描述（看不见图片的人读到它）',
   altPlaceholder: '不填也能发布，发布前会提醒',
+  altPlaceholderForWriters: '不填也能提交，提交前会提醒',
   removeFromBody: '从正文删掉',
   gotIt: '知道了',
   noConnection: '网络断了',
@@ -363,6 +395,7 @@ export const en: Record<WriteKey, string> = {
   underReview: 'This post is waiting for review. Withdraw it to edit or delete it',
   notUnderReview: 'This post isn’t waiting for review',
   requiredToPublish: 'Required before publishing',
+  requiredToPublishForWriters: 'Required before submitting for review',
   slugRule: 'Use lowercase letters, numbers and hyphens, up to 100 characters',
   slugTaken: 'This address is already taken',
   nameLength: 'A pen name takes 1 to {n} characters',
@@ -397,12 +430,16 @@ export const en: Record<WriteKey, string> = {
   bodyLabel: 'Body (Markdown)',
   addressMoves:
     'The current address is /posts/{slug}/. “Update” switches to the new one, and the old one redirects to it.',
+  addressMovesForWriters:
+    'The current address is /posts/{slug}/. It switches to the new one once the site owner approves it, and the old one redirects to it.',
   addressHint: 'blog.curryxu.com/posts/{slug}/ · lowercase letters, numbers and hyphens only',
   yourAddress: 'your-address',
   overLimit: '{n} characters; the limit is {m}',
   overBodyLimit: '{n} characters; the limit is 100,000',
   oldContentShown:
     'Readers still see the old version. Select “Update” to replace it with what’s here.',
+  oldContentShownForWriters:
+    'Readers still see the old version. What’s here replaces it once the site owner approves it.',
   postMissing: 'Post not found',
   postFailed: 'This post can’t be loaded',
   backupFound:
@@ -419,6 +456,11 @@ export const en: Record<WriteKey, string> = {
   discardChanges: 'Discard changes',
   submitForReview: 'Submit for review',
   withdraw: 'Withdraw',
+  reviewPending: 'Waiting for review',
+  reviewReturned: 'Changes needed',
+  changesPending: 'Changes waiting for review',
+  changesReturned: 'Changes need more work',
+  withdrawToEdit: 'Waiting for review. To make changes, withdraw it first',
   deleteDraft: 'Delete draft',
   notSaved: 'Not saved yet',
   saving: 'Saving…',
@@ -428,13 +470,20 @@ export const en: Record<WriteKey, string> = {
   autosaves: 'Saves automatically a few seconds after you stop typing',
   autosaveHidden: 'Autosave and “Save changes” don’t change what readers see',
   nothingToUpdate: 'No changes to update',
+  nothingToUpdateForWriters: 'No new changes',
   noBackup: 'Can’t back up on this device',
   publishedNow: 'Published. Readers can see it now.',
   updatedNow: 'Updated. Readers now see the new version.',
+  submittedNow: 'Submitted. It becomes public once the site owner approves it.',
+  withdrawnNow: 'Withdrawn. You can edit it now.',
+  approvedNow: 'The site owner has approved it. Readers can see it now.',
+  approvedFirst: 'The site owner approved it before you withdrew it. Readers can see it now.',
+  returnedNow: 'The site owner has returned it. The reason is at the top of the page.',
   viewPost: 'View post',
   changedElsewhere: 'This post was changed elsewhere. Check it, then try again.',
   writeBeforeSaving: 'Write something before saving',
   writeBeforePublishing: 'Write something before publishing',
+  writeBeforePublishingForWriters: 'Write something before submitting',
   unsureDeleted: 'Couldn’t confirm it was deleted. Please try again.',
   unsureDone: 'Couldn’t confirm it worked. Please try again.',
   saveFailed: 'Couldn’t save: {reason}',
@@ -478,9 +527,24 @@ export const en: Record<WriteKey, string> = {
   updateReaders: 'Readers see the new title, summary and body',
   updateDateKept: 'The publish date stays the same, and the page shows when it was updated',
   updateCancel: 'Cancel',
+  submitQuestion: 'Submit for review?',
+  submitEffect:
+    'It becomes public only after the site owner approves it. You can’t edit it while it waits.',
+  submitVisible: 'Once approved, anyone can see it on the blog home and at /posts/{slug}/',
+  submitKeepsOld: 'Until then, readers still see the old version',
+  submitMoves:
+    'Once approved, the address changes to /posts/{slug}/, and the old one redirects to it',
+  submitCancel: 'Cancel',
+  withdrawQuestion: 'Withdraw this submission?',
+  withdrawEffect:
+    'You can edit it again after that. To make it public, submit it for review again.',
+  withdrawCancel: 'Cancel',
   unpublishQuestion: 'Unpublish this post?',
   unpublishEffect:
     'It disappears right away from the blog home, curryxu.com and its own address, which will show “Page not found”. The content is kept and can be published again.',
+  unpublishEffectForWriters:
+    'It disappears right away from the blog home, curryxu.com and its own address, which will show “Page not found”. The content is kept; to make it public again, submit it for review.',
+  withdrawnToo: 'The changes waiting for review are withdrawn too',
   unpublishCancel: 'Cancel',
   deleteQuestion: 'Delete this draft?',
   deleteEffect: '“{title}” can’t be recovered after it’s deleted.',
@@ -491,11 +555,15 @@ export const en: Record<WriteKey, string> = {
   discardQuestion: 'Discard changes?',
   discardEffect:
     'This removes the changes you haven’t published yet. What readers see stays the same.',
+  discardEffectForWriters:
+    'This removes the changes that aren’t public yet. What readers see stays the same.',
   discardCancel: 'Cancel',
   leaveQuestion: 'You have unsaved work. Leave this page?',
   backToEditing: 'Back to editing',
   previewNote:
     'This is a preview only you can see. Once published, controls like “Copy” and “Contents” follow each reader’s language.',
+  previewNoteForWriters:
+    'This is a preview readers can’t see. Once the post is public, controls like “Copy” and “Contents” follow each reader’s language.',
   previewFailed: 'Couldn’t load the preview',
   addImages: 'Add images',
   upToTen: 'Up to 10 at a time',
@@ -511,6 +579,7 @@ export const en: Record<WriteKey, string> = {
   notUploaded: 'Not uploaded: {reason}. Your text and the image are still here.',
   altLabel: 'Description (read to people who can’t see the image)',
   altPlaceholder: 'Optional. You’ll be reminded before publishing',
+  altPlaceholderForWriters: 'Optional. You’ll be reminded before submitting',
   removeFromBody: 'Remove from body',
   gotIt: 'OK',
   noConnection: 'No connection',
@@ -607,9 +676,12 @@ export function write(
   lang: Lang,
   key: WriteKey,
   values: Record<string, string | number> = {},
+  isOwner = true,
 ): string {
+  const own = `${key}ForWriters`
+  const said = !isOwner && own in zh ? (own as WriteKey) : key
   // A function, not a replacement string: a title holding {x} or $& stays as written.
-  return tables[lang][key].replace(/\{(\w+)\}/g, (hole, name: string) =>
+  return tables[lang][said].replace(/\{(\w+)\}/g, (hole, name: string) =>
     String(values[name] ?? hole),
   )
 }

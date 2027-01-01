@@ -2,6 +2,7 @@
 import type { AdminPost, PostFields } from '@/lib/admin-api'
 import { formatDate } from '@/lib/dates'
 import { languageMismatch } from './languageMismatch'
+import { isPending } from './saveController'
 import type { Translate } from './useWriteText'
 
 /** The first line introduces the others, or says it all. */
@@ -26,6 +27,19 @@ export function missingAltCount(markdown: string): number {
   return images.length + tags.filter((tag) => !/[\s"']alt(?=[\s=/>])/i.test(tag)).length
 }
 
+/** What the author may have overlooked; none of it keeps the post back. */
+function reminders(fields: PostFields, t: Translate, languageUnknown?: boolean): string[] {
+  const missing = missingAltCount(fields.bodyMarkdown)
+  const alt =
+    missing > 0 ? [t(missing === 1 ? 'missingAlt_one' : 'missingAlt_other', { n: missing })] : []
+  const looks = languageMismatch(fields.bodyMarkdown, languageUnknown ? undefined : fields.language)
+  const mismatch = looks ? [t(looks === 'en' ? 'looksEnglish' : 'looksChinese')] : []
+  return [...alt, ...mismatch]
+}
+
+const movesAddress = (post: AdminPost | null, slug: string) =>
+  Boolean(post?.publicSlug && slug && slug !== post.publicSlug)
+
 export function publishConfirm(
   post: AdminPost | null,
   fields: PostFields,
@@ -34,24 +48,12 @@ export function publishConfirm(
   languageUnknown?: boolean,
 ): ConfirmText {
   const slug = fields.slug.trim()
-  const missing = missingAltCount(fields.bodyMarkdown)
-  const alt =
-    missing > 0 ? [t(missing === 1 ? 'missingAlt_one' : 'missingAlt_other', { n: missing })] : []
-  const looks = languageMismatch(fields.bodyMarkdown, languageUnknown ? undefined : fields.language)
-  const mismatch = looks ? [t(looks === 'en' ? 'looksEnglish' : 'looksChinese')] : []
-  const moved =
-    post?.publicSlug && slug && slug !== post.publicSlug ? [t('addressChanges', { slug })] : []
+  const noticed = reminders(fields, t, languageUnknown)
+  const moved = movesAddress(post, slug) ? [t('addressChanges', { slug })] : []
   if (post?.status === 'published') {
     return {
       title: t('updateQuestion'),
-      lines: [
-        t('updateIntro'),
-        t('updateReaders'),
-        ...moved,
-        t('updateDateKept'),
-        ...alt,
-        ...mismatch,
-      ],
+      lines: [t('updateIntro'), t('updateReaders'), ...moved, t('updateDateKept'), ...noticed],
       confirm: t('update'),
       cancel: t('updateCancel'),
     }
@@ -66,17 +68,45 @@ export function publishConfirm(
       post?.publishedAt
         ? t('publishDateKept', { date: formatDate(post.publishedAt) })
         : t('publishDateNow'),
-      ...alt,
-      ...mismatch,
+      ...noticed,
     ],
     confirm: t('publish'),
     cancel: t('publishCancel'),
   }
 }
 
-export const unpublishConfirm = (t: Translate): ConfirmText => ({
+/** What a writer is asked before the site owner gets the post to decide on. */
+export function submitConfirm(
+  post: AdminPost | null,
+  fields: PostFields,
+  t: Translate,
+  languageUnknown?: boolean,
+): ConfirmText {
+  const slug = fields.slug.trim()
+  const isUpdate = post?.status === 'published'
+  return {
+    title: t('submitQuestion'),
+    lines: [
+      t('submitEffect'),
+      isUpdate ? t('submitKeepsOld') : t('submitVisible', { slug: slug || t('yourAddress') }),
+      ...(movesAddress(post, slug) ? [t('submitMoves', { slug })] : []),
+      ...reminders(fields, t, languageUnknown),
+    ],
+    confirm: t('submitForReview'),
+    cancel: t('submitCancel'),
+  }
+}
+
+export const withdrawConfirm = (t: Translate): ConfirmText => ({
+  title: t('withdrawQuestion'),
+  lines: [t('withdrawEffect')],
+  confirm: t('withdraw'),
+  cancel: t('withdrawCancel'),
+})
+
+export const unpublishConfirm = (t: Translate, post?: AdminPost | null): ConfirmText => ({
   title: t('unpublishQuestion'),
-  lines: [t('unpublishEffect')],
+  lines: [t('unpublishEffect'), ...(isPending(post ?? null) ? [t('withdrawnToo')] : [])],
   confirm: t('unpublish'),
   cancel: t('unpublishCancel'),
 })

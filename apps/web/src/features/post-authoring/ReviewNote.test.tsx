@@ -1,0 +1,44 @@
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import ReviewNote from './ReviewNote'
+import { renderIn } from './testLang'
+
+const AT = '2026-12-27T13:30:00Z'
+const pending = { state: 'pending', submittedAt: AT, reason: null } as const
+const returned = (reason: string) => ({ state: 'returned', submittedAt: AT, reason }) as const
+
+describe('按文章状态提供操作：审核的说明', () => {
+  it.each([null, undefined])('没有审核记录（%s）：什么都不写', (review) => {
+    const { container } = render(<ReviewNote review={review} />)
+
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it.each([
+    ['zh', '正在等待审核，要修改请先撤回'],
+    ['en', 'Waiting for review. To make changes, withdraw it first'],
+  ] as const)('等待审核时 / 写明要先撤回（%s）', (lang, text) => {
+    renderIn(lang, <ReviewNote review={pending} />)
+
+    expect(screen.getByText(text)).toBeInTheDocument()
+  })
+
+  it.each([
+    ['zh', '需要修改'],
+    ['en', 'Changes needed'],
+  ] as const)('被退回后 / 写明「需要修改」与原因（%s）', (lang, title) => {
+    renderIn(lang, <ReviewNote review={returned('请注明出处')} />)
+
+    expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument()
+    // Nobody said which language the reason is in, so it is not marked with one.
+    expect(screen.getByText('请注明出处')).not.toHaveAttribute('lang')
+  })
+
+  it('退回并写原因 / 原因是纯文字：换行保留，HTML 与 Markdown 照原样显示', () => {
+    const reason = '第一行\n<img src=x onerror=alert(1)> **重点** [链接](https://example.com)'
+    const { container } = render(<ReviewNote review={returned(reason)} />)
+
+    expect(container.querySelector('p')!.textContent).toBe(reason)
+    expect(container.querySelector('img, a, strong')).toBeNull()
+  })
+})

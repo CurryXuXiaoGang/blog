@@ -7,7 +7,9 @@ import {
   missingAltCount,
   publishConfirm,
   dropConfirm,
+  submitConfirm,
   unpublishConfirm,
+  withdrawConfirm,
 } from './confirmText'
 import { write } from './messages'
 import type { Translate } from './useWriteText'
@@ -305,5 +307,69 @@ describe('语言与正文明显不符时提醒', () => {
 
   it('语言与正文明显不符时提醒 / 语言未知时不提醒', () => {
     expect(text(publishConfirm(null, english, zh, true))).not.toContain('正文看起来')
+  })
+})
+
+describe('按文章状态提供操作：提交审核的确认', () => {
+  const asWriter: Translate = (key, values) => write('zh', key, values, false)
+  const asEnglishWriter: Translate = (key, values) => write('en', key, values, false)
+  const EFFECT = '提交后要等站长通过才公开，等待期间不能改。'
+  const draft = post({ status: 'draft', publicSlug: null, publishedAt: null })
+
+  it('提交新文章 / 写明要等站长通过、等待期间不能改，通过后在哪里能看到', () => {
+    expect(submitConfirm(draft, FIELDS, asWriter)).toEqual({
+      title: '提交审核？',
+      lines: [EFFECT, '通过后，任何人都能在博客首页和 /posts/my-post/ 看到它'],
+      confirm: '提交审核',
+      cancel: '先不提交',
+    })
+  })
+
+  it('提交修改并改地址 / 写明通过之前读者看旧内容、通过后才换地址', () => {
+    const fields = { ...FIELDS, slug: 'moved', bodyMarkdown: '![](/media/a.png)' }
+
+    expect(submitConfirm(post(), fields, asWriter).lines).toEqual([
+      EFFECT,
+      '通过之前，读者看到的还是旧内容',
+      '通过后地址换成 /posts/moved/，旧地址自动跳过来',
+      '有 1 张图片没写描述',
+    ])
+  })
+
+  it('语言与正文明显不符时提醒 / 提交时也提醒', () => {
+    const body = 'This body is clearly written in English, with plenty of words in every line. '
+    const fields = { ...FIELDS, bodyMarkdown: body.repeat(5) }
+
+    expect(text(submitConfirm(draft, fields, asWriter))).toContain('正文看起来是英文')
+    expect(text(submitConfirm(draft, fields, asWriter, true))).not.toContain('正文看起来是英文')
+  })
+
+  it('撤回 / 写明可以修改、公开要重新提交', () => {
+    expect(withdrawConfirm(asWriter)).toEqual({
+      title: '撤回这次提交？',
+      lines: ['撤回后可以修改，想公开要重新提交审核。'],
+      confirm: '撤回',
+      cancel: '先不撤回',
+    })
+  })
+
+  it('等待审核时下线 / 只有修改在等待审核时才写一起撤回', () => {
+    const review = { state: 'pending', submittedAt: '2026-12-27T13:30:00Z', reason: null } as const
+
+    expect(unpublishConfirm(asWriter, post({ review })).lines).toHaveLength(2)
+    expect(unpublishConfirm(asWriter, post()).lines).toHaveLength(1)
+  })
+
+  it('写作页面的英文界面 / 提交与撤回的确认', () => {
+    const fields = { ...FIELDS, slug: 'moved' }
+    for (const { title, lines, confirm, cancel } of [
+      submitConfirm(post(), fields, asEnglishWriter),
+      submitConfirm(draft, fields, asEnglishWriter),
+      withdrawConfirm(asEnglishWriter),
+    ]) {
+      expect([title, ...lines, confirm, cancel].join(' ')).not.toMatch(
+        /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef{}]/,
+      )
+    }
   })
 })

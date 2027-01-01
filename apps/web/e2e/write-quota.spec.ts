@@ -43,6 +43,7 @@ test('写作页显示我的额度 / 显示与提示：320px、读屏可读、axe
 
   await expect(card(page)).toContainText('24 / 200 MB')
   await expect(card(page)).toContainText('16 / 20 张')
+  await expect(card(page)).toContainText('0 / 3 篇')
   await expect(card(page).getByRole('status')).toHaveText(
     '今天上传接近上限草稿接近上限删掉一些草稿再建',
   )

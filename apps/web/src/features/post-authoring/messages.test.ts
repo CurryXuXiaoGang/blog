@@ -18,6 +18,15 @@ describe('写作页面的英文界面', () => {
     expect(en[key]).not.toMatch(/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/)
   })
 
+  it.each(keys.filter((key) => key.endsWith('ForWriters')))(
+    '写作页面的英文界面 / %s：给其他作者的话有站长那一句对应，不让他们去发布或更新',
+    (key) => {
+      expect(keys).toContain(key.replace(/ForWriters$/, ''))
+      expect(zh[key]).not.toMatch(/发布|更新/)
+      expect(en[key]).not.toMatch(/\b(publish|update)/i)
+    },
+  )
+
   it('写作页面的英文界面 / 代入的值原样出现，不再展开', () => {
     expect(write('en', 'lastSaved', { time: '{time} $&' })).toBe('Last saved {time} $&')
     expect(write('zh', 'lastSaved', { time: '12:00' })).toBe('上次保存 12:00')

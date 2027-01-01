@@ -39,10 +39,12 @@ import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
 import Field from './Field'
 import ImagePanel from './ImagePanel'
+import { IsOwner } from './isOwner'
 import LanguageField from './LanguageField'
 import { installLeaveGuard } from './leaveGuard'
 import { fieldProblem } from './reasons'
 import PreviewPane from './PreviewPane'
+import ReviewNote from './ReviewNote'
 import {
   actionErrors,
   BLANK,
@@ -50,6 +52,7 @@ import {
   fillFrom,
   isBlank,
   isDeleted,
+  isPending,
   OPTIONAL,
   same,
   type SaveController,
@@ -111,6 +114,8 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   const [slow, setSlow] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [backupFailed, setBackupFailed] = useState(false)
+  /** Known before the form is there. An API from before other writers knows only the owner. */
+  const [isOwner, setIsOwner] = useState(true)
   const [headingRef, heading] = useHeading()
   const t = useWriteText()
   /** Whether images are still on their way, or failed and are waiting for the author. */
@@ -240,6 +245,7 @@ export default function Editor({ authUrl }: { authUrl: string }) {
      */
     function confirmed(account: AdminResult<AdminMe>) {
       applyScope(account)
+      setIsOwner(!account.ok || account.data.isOwner)
       if (account.ok || isOwnerOnlyApi(account.failure)) return true
       const { failure } = account
       setView({
@@ -312,19 +318,21 @@ export default function Editor({ authUrl }: { authUrl: string }) {
   if (view.kind === 'editing') {
     const { controller, state, found, leave } = view
     return (
-      <EditForm
-        controller={controller}
-        state={state}
-        found={found}
-        leave={leave}
-        backupFailed={backupFailed}
-        authUrl={authUrl}
-        api={api}
-        pendingUploadsRef={pendingUploadsRef}
-        pendingTagRef={pendingTagRef}
-        headingRef={headingRef}
-        heading={heading}
-      />
+      <IsOwner value={isOwner}>
+        <EditForm
+          controller={controller}
+          state={state}
+          found={found}
+          leave={leave}
+          backupFailed={backupFailed}
+          authUrl={authUrl}
+          api={api}
+          pendingUploadsRef={pendingUploadsRef}
+          pendingTagRef={pendingTagRef}
+          headingRef={headingRef}
+          heading={heading}
+        />
+      </IsOwner>
     )
   }
   return (
@@ -437,6 +445,9 @@ function EditForm(props: FormProps) {
   /** The author has to choose about unsaved content first. */
   const asking = found.length > 0
   const published = post?.status === 'published'
+  /** The site owner decides on what is here, so it stays as it was submitted. */
+  const pending = isPending(post)
+  const readOnly = asking || state.deleting || pending
   const errors = [...(failure?.kind === 'validation' ? failure.errors : []), ...actionErrors(state)]
   const slug = fields.slug.trim()
   const moving = published && slug && post.publicSlug && slug !== post.publicSlug
@@ -450,7 +461,8 @@ function EditForm(props: FormProps) {
 
   /** Shown at once and as it is here; the save only adds the reading time. */
   function preview() {
-    void controller.flush()
+    // While it waits it takes no save.
+    if (!pending) void controller.flush()
     setPreviewing(true)
   }
   const edit = () => setPreviewing(false)
@@ -480,7 +492,7 @@ function EditForm(props: FormProps) {
     value: fields[name],
     language: fields.language,
     error: errorOf(name),
-    readOnly: asking || state.deleting,
+    readOnly,
     // The controller's fields, not those of this render: two events can come before the next one.
     onEdit: (value: string) => controller.edit({ ...controller.state.fields, [name]: value }),
     onComposing: controller.setComposing,
@@ -522,6 +534,7 @@ function EditForm(props: FormProps) {
         )}
         {/* Hidden, not taken away: the inputs keep their caret and what can be undone. */}
         <div hidden={previewing}>
+          <ReviewNote review={post?.review} />
           {found.map(({ key, title, language, changedAt, restore, discard }) => (
             <BackupPrompt
               key={key}
@@ -591,7 +604,7 @@ function EditForm(props: FormProps) {
               <LanguageField
                 // A stand-in is in the fields while none was ever reported (design D19).
                 value={state.languageNeverSeen ? undefined : fields.language}
-                disabled={asking || state.deleting}
+                disabled={readOnly}
                 {...(errorOf('language') && { error: errorOf('language')! })}
                 // Said to be picked: over an unknown value, 中文 is a choice too (design D20).
                 onChange={(language) =>
@@ -606,7 +619,7 @@ function EditForm(props: FormProps) {
                 onPending={setTagPending}
                 pendingRef={pendingTagRef}
                 used={usedTags}
-                readOnly={asking || state.deleting}
+                readOnly={readOnly}
                 {...(errorOf('tags') && { error: errorOf('tags')! })}
                 onEdit={(tags) => controller.edit({ ...controller.state.fields, tags })}
               />
@@ -635,7 +648,7 @@ function EditForm(props: FormProps) {
                     body={fields.bodyMarkdown}
                     language={fields.language}
                     currentBody={() => controller.state.fields.bodyMarkdown}
-                    readOnly={asking || state.deleting}
+                    readOnly={readOnly}
                     held={confirming}
                     pendingRef={pendingUploadsRef}
                     onComposing={controller.setComposing}

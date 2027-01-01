@@ -37,6 +37,18 @@ function when({ status, savedAt, publishedAt }: AdminPostSummary, t: Translate):
   return t('publishedOn', { date: formatDate(publishedAt!) })
 }
 
+/** Where the post stands with the site owner; of a public one, its changes do. */
+function ReviewBadge({ status, review }: AdminPostSummary) {
+  const t = useWriteText()
+  if (!review) return null
+  const waits = review.state === 'pending'
+  const said =
+    status === 'published'
+      ? t(waits ? 'changesPending' : 'changesReturned')
+      : t(waits ? 'reviewPending' : 'reviewReturned')
+  return <span className={`${styles.badge} ${waits ? '' : styles.changed}`}>{said}</span>
+}
+
 /** A post's title in the author's words, or the interface's word for having none. */
 function RowTitle({ id, title, language }: { id: string; title: string; language?: Lang }) {
   const t = useWriteText()
@@ -56,12 +68,16 @@ function Row({ post }: { post: AdminPostSummary }) {
       <div className={styles.rowText}>
         <RowTitle id={titleId} title={post.title} language={post.language} />
         <p className={styles.meta}>
-          <StatusBadge status={post.status} />
-          {post.status === 'published' && post.hasUnpublishedChanges && (
+          {/* A post never public is a draft, unless the site owner has it or returned it. */}
+          {!(post.status === 'draft' && post.review) && <StatusBadge status={post.status} />}
+          <ReviewBadge {...post} />
+          {post.status === 'published' && post.hasUnpublishedChanges && !post.review && (
             <span className={`${styles.badge} ${styles.changed}`}>{t('hasChanges')}</span>
           )}
           <span>{when(post, t)}</span>
         </p>
+        {/* As typed, and in no language that anybody has named. */}
+        {post.review?.reason && <p className={styles.reason}>{post.review.reason}</p>}
       </div>
       {/* A plain link: leaving the writing pages reloads the document (design D7). */}
       <a className={styles.button} href={`/write/edit?id=${post.id}`} aria-describedby={titleId}>
