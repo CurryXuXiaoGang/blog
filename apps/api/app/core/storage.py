@@ -31,9 +31,9 @@ _CLIENT_CONFIG = Config(
 _MAX_CONCURRENT_READS = 8
 # without ListBucket, S3 answers AccessDenied for a key that does not exist (design D15)
 _ABSENT = frozenset({"NoSuchKey", "AccessDenied"})
-# reading the same object again gets the same answer
 # a HEAD answer has no body to name the error in, only the status
 _ABSENT_HEAD = _ABSENT | {"403", "404"}
+# reading the same object again gets the same answer
 _UNREADABLE = frozenset({"InvalidObjectState", "InvalidRequest"})
 
 

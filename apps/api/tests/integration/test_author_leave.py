@@ -689,7 +689,9 @@ async def test_退出写作__退出时仍有写请求_写在前(
         db_session, send(), writer.post(_LEAVE, json=_DELETE_ALL), table=_WRITES[write]
     )
 
-    assert written.is_success, written.text
+    # creating reads its row again after the commit, which leaving may have taken by then
+    reread_lost = write == "create" and written.status_code == 409
+    assert written.is_success or reread_lost, written.text
     assert left.status_code == 204, left.text
     assert WRITER not in repr(await stored_rows(db_session))
 
@@ -875,6 +877,60 @@ async def test_删除全部内容__图片原文件移走_拒绝访问时保留�
     assert _keys(bucket) == {original}
     assert list((await _removed_at(db_session)).values()) == [None]
     assert _errors(caplog) == [f"image object not moved: {original}"]
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_删除全部内容__图片原文件移走_超过30天且拒绝复制时删除原对象(
+    app: FastAPI,
+    writer: httpx.AsyncClient,  # keeps the app running
+    db_session: AsyncSession,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    image = await _removed_image(db_session, days_ago=31)
+    bucket.put_object(Bucket=BUCKET, Key=_names(image)[0], Body=b"x")
+
+    async def refused(source: str, target: str) -> bool:
+        return False
+
+    monkeypatch.setattr(app.state.storage, "copy", refused)
+
+    await _sweep(app)
+
+    assert _keys(bucket) == set()
+    assert None not in (await _removed_at(db_session)).values()
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_删除全部内容__图片原文件移走_一张出错不挡其余(
+    app: FastAPI,
+    writer: httpx.AsyncClient,  # keeps the app running
+    db_session: AsyncSession,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    images = [await _removed_image(db_session), await _removed_image(db_session)]
+    for image in images:
+        bucket.put_object(Bucket=BUCKET, Key=_names(image)[0], Body=b"x")
+    # read now: later reads of the database expire the rows
+    first, second = sorted(image.id for image in images)
+    first_original, second_trash = f"media/{first.hex}.png", f"trash/{second.hex}.png"
+    copy = app.state.storage.copy
+
+    async def broken_for_first(source: str, target: str) -> bool:
+        if source == first_original:
+            raise RuntimeError(source)  # whatever it says stays out of the log
+        return bool(await copy(source, target))
+
+    monkeypatch.setattr(app.state.storage, "copy", broken_for_first)
+
+    await _sweep(app)
+
+    assert _keys(bucket) == {first_original, second_trash}
+    removed_at = await _removed_at(db_session)
+    assert removed_at[first.hex] is None and removed_at[second.hex] is not None
+    assert _errors(caplog) == ["removed images: image not moved error=RuntimeError"]
 
 
 @pytest.mark.usefixtures("no_hourly_pass")

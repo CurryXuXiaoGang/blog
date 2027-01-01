@@ -91,14 +91,16 @@ async def sweep_removed_media(
         pending = await repositories.list_unmoved_media(session)
     # no connection is held while the storage is slow
     for media in pending:
+        # one image that fails must not stop those after it
         try:
-            moved = await _move_away(storage, media, now)
+            if await _move_away(storage, media, now):
+                async with sessions() as session:
+                    await repositories.record_object_removed(session, media.id, now)
+                    await session.commit()
         except StorageUnavailable:
             continue  # already logged by the storage
-        if moved:
-            async with sessions() as session:
-                await repositories.record_object_removed(session, media.id, now)
-                await session.commit()
+        except Exception as error:
+            logger.error("removed images: image not moved error=%s", type(error).__name__)
 
 
 async def sweep_once(
