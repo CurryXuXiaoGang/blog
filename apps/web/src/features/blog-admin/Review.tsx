@@ -138,6 +138,8 @@ export default function Review({ authUrl }: { authUrl: string }) {
   const [done, setDone] = useState<Done | null>(null)
   const [shown, setShown] = useState(false)
   const said = useRef<HTMLParagraphElement>(null)
+  /** Set at once, before the buttons are disabled: a second click sends nothing. */
+  const sending = useRef(false)
   const onShown = useCallback(() => setShown(true), [])
   const t = useAdminText()
 
@@ -148,6 +150,8 @@ export default function Review({ authUrl }: { authUrl: string }) {
 
   /** Sends a decision, and says what became of it. */
   async function decide(action: 'approve' | 'return', reason = '') {
+    if (sending.current) return
+    sending.current = true
     const id = detail!.submissionId
     setBusy(true)
     setFailure(null)
@@ -169,11 +173,13 @@ export default function Review({ authUrl }: { authUrl: string }) {
         setFailure({ action, why: answer.failure })
         if (action === 'approve') setAsking(null)
         setBusy(false)
+        sending.current = false
         return
       }
     }
     setAsking(null)
     setBusy(false)
+    sending.current = false
   }
 
   function ask(action: 'approve' | 'return') {

@@ -271,6 +271,75 @@ describe('审核页', () => {
     expect(button('Approve and publish')).toBeEnabled()
   })
 
+  /** Both clicks arrive before the page has had a chance to disable the button. */
+  const clickTwice = (element: HTMLElement) =>
+    act(async () => {
+      element.click()
+      element.click()
+    })
+
+  it('通过 / 连点两次只发一次请求', async () => {
+    api.approve.mockReturnValue(new Promise(() => {}))
+    await show()
+    await click(button('通过并发布'))
+    await clickTwice(dialog().getByRole('button', { name: '通过并发布' }))
+
+    expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it('退回 / 连点两次只发一次请求', async () => {
+    api.giveBack.mockReturnValue(new Promise(() => {}))
+    await show()
+    await click(button('退回'))
+    fireEvent.change(dialog().getByRole('textbox'), { target: { value: '请注明出处' } })
+    await clickTwice(dialog().getByRole('button', { name: '退回' }))
+
+    expect(api.giveBack).toHaveBeenCalledTimes(1)
+  })
+
+  const LATER = [
+    [
+      'writer_leaving',
+      '这位作者正在退出或注销，请稍后再试。',
+      'This author is leaving the blog or deleting their account. Try again in a moment.',
+    ],
+    [
+      'review_busy',
+      '有别的操作正在处理这篇文章，请稍后再试。',
+      'Something else is being done with this post. Try again in a moment.',
+    ],
+  ] as const
+
+  it.each(LATER)('通过 / 要稍后再试（%s）：两种语言都照实说，能再点一次', async (kind, zh, en) => {
+    api.approve.mockResolvedValue(failed({ kind }))
+    const view = await show()
+    await click(button('通过并发布'))
+    await click(dialog().getByRole('button', { name: '通过并发布' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(zh)
+    view.switchTo('en')
+    expect(screen.getByRole('alert')).toHaveTextContent(en)
+    await click(button('Approve and publish'))
+    await click(dialog().getByRole('button', { name: 'Approve and publish' }))
+    expect(api.approve).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(LATER)('退回 / 要稍后再试（%s）：原因还在，能再点一次', async (kind, zh, en) => {
+    api.giveBack.mockResolvedValue(failed({ kind }))
+    const view = await show()
+    await click(button('退回'))
+    fireEvent.change(dialog().getByRole('textbox'), { target: { value: '请注明出处' } })
+    await click(dialog().getByRole('button', { name: '退回' }))
+
+    expect(dialog().getByRole('alert')).toHaveTextContent(zh)
+    view.switchTo('en')
+    expect(dialog().getByRole('alert')).toHaveTextContent(en)
+    expect(dialog().getByRole('textbox')).toHaveValue('请注明出处')
+    await click(dialog().getByRole('button', { name: 'Return' }))
+    expect(api.giveBack).toHaveBeenCalledTimes(2)
+    expect(api.giveBack).toHaveBeenLastCalledWith(ID, '请注明出处')
+  })
+
   it('回音丢了 / 重读后已经不在等待，照实说', async () => {
     api.approve.mockResolvedValue(failed({ kind: 'network' }))
     api.review

@@ -197,6 +197,93 @@ describe('全部文章', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(said)
   })
 
+  /** Both clicks arrive before the page has had a chance to disable the button. */
+  const clickTwice = (element: HTMLElement) =>
+    act(async () => {
+      element.click()
+      element.click()
+    })
+
+  it.each(['writer', 'owner'] as const)('下线 / 连点两次只发一次请求（%s）', async (author) => {
+    api.sitePosts.mockResolvedValue(found([post(1, { author })]))
+    api.takeDown.mockReturnValue(new Promise(() => {}))
+    await show()
+    await click(rowButton(0, '下线'))
+    const reason = dialog().queryByRole('textbox')
+    if (reason) fireEvent.change(reason, { target: { value: '含他人电话' } })
+    await clickTwice(dialog().getByRole('button', { name: '下线' }))
+
+    expect(api.takeDown).toHaveBeenCalledTimes(1)
+  })
+
+  it('恢复 / 连点两次只发一次请求', async () => {
+    api.sitePosts.mockResolvedValue(found([departed]))
+    api.restore.mockReturnValue(new Promise(() => {}))
+    await show()
+    await click(rowButton(0, '恢复公开'))
+    await clickTwice(dialog().getByRole('button', { name: '恢复公开' }))
+
+    expect(api.restore).toHaveBeenCalledTimes(1)
+  })
+
+  const LATER = [
+    [
+      'writer_leaving',
+      '这位作者正在退出或注销，请稍后再试。',
+      'This author is leaving the blog or deleting their account. Try again in a moment.',
+    ],
+    [
+      'review_busy',
+      '有别的操作正在处理这篇文章，请稍后再试。',
+      'Something else is being done with this post. Try again in a moment.',
+    ],
+  ] as const
+
+  it.each(LATER)('下线 / 要稍后再试（%s）：原因还在，能再点一次', async (kind, zh, en) => {
+    api.sitePosts.mockResolvedValue(found([post(1)]))
+    api.takeDown.mockResolvedValue(failed({ kind }))
+    const view = await show()
+    await click(rowButton(0, '下线'))
+    fireEvent.change(dialog().getByRole('textbox'), { target: { value: '含他人电话' } })
+    await click(dialog().getByRole('button', { name: '下线' }))
+
+    expect(dialog().getByRole('alert')).toHaveTextContent(zh)
+    view.switchTo('en')
+    expect(dialog().getByRole('alert')).toHaveTextContent(en)
+    expect(dialog().getByRole('textbox')).toHaveValue('含他人电话')
+    await click(dialog().getByRole('button', { name: 'Take offline' }))
+    expect(api.takeDown).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(LATER)('下线不用写原因的 / 要稍后再试（%s）：能再点一次', async (kind, zh, en) => {
+    api.sitePosts.mockResolvedValue(found([post(1, { author: 'owner' })]))
+    api.takeDown.mockResolvedValue(failed({ kind }))
+    const view = await show()
+    await click(rowButton(0, '下线'))
+    await click(dialog().getByRole('button', { name: '下线' }))
+
+    expect(screen.getByRole('dialog')).toHaveTextContent(zh)
+    view.switchTo('en')
+    expect(screen.getByRole('dialog')).toHaveTextContent(en)
+    await click(dialog().getByRole('button', { name: 'Take offline' }))
+    expect(api.takeDown).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(LATER)('恢复 / 要稍后再试（%s）：两种语言都照实说，能再点一次', async (kind, zh, en) => {
+    api.sitePosts.mockResolvedValue(found([departed]))
+    api.restore.mockResolvedValue(failed({ kind }))
+    const view = await show()
+    await click(rowButton(0, '恢复公开'))
+    await click(dialog().getByRole('button', { name: '恢复公开' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent(zh)
+    view.switchTo('en')
+    expect(screen.getByRole('alert')).toHaveTextContent(en)
+    await click(rowButton(0, 'Restore'))
+    await click(dialog().getByRole('button', { name: 'Restore' }))
+    expect(api.restore).toHaveBeenCalledTimes(2)
+  })
+
   it('全部文章 / 当前一栏有标记，作者写的字是纯文字', async () => {
     api.sitePosts.mockResolvedValue(found([post(1, { title: '<img src=x>' })]))
     const { container } = await show()

@@ -98,6 +98,8 @@ export default function AllPosts({ authUrl }: { authUrl: string }) {
   /** How many decisions changed something, for the number of what waits. */
   const [changed, setChanged] = useState(0)
   const status = useRef<HTMLParagraphElement>(null)
+  /** Set at once, before the buttons are disabled: a second click sends nothing. */
+  const sending = useRef(false)
   const t = useAdminText()
   const data = result?.ok ? result.data : null
 
@@ -124,10 +126,13 @@ export default function AllPosts({ authUrl }: { authUrl: string }) {
   }
 
   async function decide({ action, post }: Question, reason?: string) {
+    if (sending.current) return
+    sending.current = true
     setBusy(true)
     setFailure(null)
     const answer =
       action === 'takeDown' ? await api.takeDown(post.id, reason) : await api.restore(post.id)
+    sending.current = false
     setBusy(false)
     const { title } = post
     if (answer.ok) return settle({ key: action === 'takeDown' ? 'takenDown' : 'restored', title })

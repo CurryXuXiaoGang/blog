@@ -119,6 +119,27 @@ describe('待审核', () => {
     )
   })
 
+  it('待审核 / 最后一页的最后一项处理掉以后，回来时停在新的最后一页', async () => {
+    window.history.replaceState(null, '', '/write/admin?page=2')
+    const page = (items: PendingReview[], total: number, number: number) => ({
+      ok: true,
+      data: { items, total, page: number, pageSize: 10 },
+    })
+    reviews.mockResolvedValueOnce(page([item(1)], 11, 2))
+    await show()
+    expect(rows()[0]).toHaveTextContent('示例 1')
+
+    // The last one was decided on; the browser's back button brings this page back.
+    reviews.mockResolvedValueOnce(page([], 10, 2)).mockResolvedValueOnce(page([item(2)], 10, 1))
+    await act(async () => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    })
+
+    expect(reviews).toHaveBeenLastCalledWith(1)
+    expect(rows()[0]).toHaveTextContent('示例 2')
+    expect(screen.queryByText('没有待审核的内容')).toBeNull()
+  })
+
   it('待审核 / 作者写的字当纯文字显示', async () => {
     reviews.mockResolvedValue(
       found([item(1, { title: '<img src=x onerror=alert(1)>', penName: '<b>甲</b>' })]),
