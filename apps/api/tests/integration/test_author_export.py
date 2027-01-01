@@ -23,7 +23,8 @@ from moto import mock_aws
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Message, Receive, Scope, Send
 
-from app.content.author_data import export, repositories
+from app.content.author_data import export, repositories, service
+from app.core.errors import TooManyRequestsError
 from app.core.quota import ByteBudget
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
@@ -927,7 +928,7 @@ async def test_直接打开下载地址被拒时回到页面__名额满时直接
     for method in ("GET", "HEAD"):
         _back_to_page(
             await writer.request(method, _EXPORT, headers=_BROWSER),
-            "refused=export_busy&wait=5",
+            "refused=export_busy",
         )
     assert (await writer.get(_EXPORT)).json()["code"] == "export_busy"
 
@@ -949,7 +950,7 @@ async def test_直接打开下载地址被拒时回到页面__下载程序照旧
         assert refused.headers["retry-after"] == str(wait)
         assert refused.json()["code"] == "export_limit"
         assert "location" not in refused.headers
-    _back_to_page(await writer.get(_EXPORT, headers=_BROWSER), f"refused=export_limit&wait={wait}")
+    _back_to_page(await writer.get(_EXPORT, headers=_BROWSER), "refused=export_limit")
     # only the download address: the page's own question is answered as before
     assert (await writer.get(_STATUS, headers=_BROWSER)).status_code == 200
 
@@ -958,10 +959,10 @@ async def test_直接打开下载地址被拒时回到页面__登录过期与不
     app: FastAPI, writer: httpx.AsyncClient
 ) -> None:
     async with same_app_client(app, sub=None) as nobody:
-        _back_to_page(await nobody.get(_EXPORT, headers=_BROWSER), "refused=unauthenticated")
+        _back_to_page(await nobody.get(_EXPORT, headers=_BROWSER), "refused=refused")
         assert (await nobody.get(_EXPORT)).status_code == 401
         stranger = {"Cookie": f"cx_access={token(sub=STRANGER)}", **_BROWSER}
-        _back_to_page(await nobody.get(_EXPORT, headers=stranger), "refused=not_author")
+        _back_to_page(await nobody.get(_EXPORT, headers=stranger), "refused=refused")
 
 
 async def test_直接打开下载地址被拒时回到页面__图片存储故障(
@@ -972,7 +973,34 @@ async def test_直接打开下载地址被拒时回到页面__图片存储故障
 
     refused = await writer.get(_EXPORT)
     assert refused.status_code == 503, refused.text
-    _back_to_page(await writer.get(_EXPORT, headers=_BROWSER), "refused=storage_unavailable")
+    _back_to_page(await writer.get(_EXPORT, headers=_BROWSER), "refused=refused")
+
+
+@pytest.mark.parametrize(
+    ("code", "written"),
+    [
+        ("export_busy", "export_busy"),
+        ("export_limit", "export_limit"),
+        ("export_spent", "export_spent"),
+        ("writing_stopped", "refused"),
+        ("a_code_made_up_later", "refused"),
+        (None, "refused"),
+    ],
+)
+async def test_直接打开下载地址被拒时回到页面__网址只写页面认得的代码(
+    writer: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    code: str | None,
+    written: str,
+) -> None:
+    async def refuse(*_: object, **__: object) -> None:
+        extra: dict[str, object] | None = {"code": code} if code else None
+        raise TooManyRequestsError("拒绝", 61, extra=extra)
+
+    monkeypatch.setattr(service, "export_content", refuse)
+
+    # the address is kept in access logs: no other code, and no wait
+    _back_to_page(await writer.get(_EXPORT, headers=_BROWSER), f"refused={written}")
 
 
 async def test_直接打开下载地址被拒时回到页面__续传不转回页面(

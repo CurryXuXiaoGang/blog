@@ -24,12 +24,15 @@ from app.core.problem import problem_responses
 _PAGE = "/write/data"
 
 
+# The address is kept in access logs, so it must not say why a person was refused: only these,
+# which the page words itself, are written as they are.
+_CODES_THE_PAGE_WORDS = frozenset({"export_busy", "export_limit", "export_spent"})
+
+
 def _back_to_page(refused: DomainError) -> Response:
-    """Only a code and seconds go into the address: the page has the words, in its language."""
-    extra = refused.extra or {}
-    query = {"refused": extra.get("code", "refused")}
-    if wait := extra.get("retryAfterSeconds"):
-        query["wait"] = wait
+    """Only a code goes into the address; the page asks for the rest itself."""
+    code = (refused.extra or {}).get("code")
+    query = {"refused": code if code in _CODES_THE_PAGE_WORDS else "refused"}
     return RedirectResponse(f"{_PAGE}?{urlencode(query)}", status_code=303)
 
 

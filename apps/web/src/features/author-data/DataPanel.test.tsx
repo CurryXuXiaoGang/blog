@@ -163,6 +163,7 @@ describe('下载提示与实际一致__这一份的请求次数用完', () => {
       why: '这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了',
       when: '2 小时后可以再导出',
       failed: '没有导出成功',
+      login: '去登录',
     },
     {
       lang: 'en' as const,
@@ -171,6 +172,7 @@ describe('下载提示与实际一致__这一份的请求次数用完', () => {
       why: 'This export has been requested 30 times and can’t be downloaded again, and all 3 exports for 24 hours are used',
       when: 'You can export again in 2 hr',
       failed: 'The export didn’t work',
+      login: 'Sign in',
     },
   ])(
     '下载提示与实际一致__这一份的请求次数用完，打开时或点下载时都写明（$lang）',
@@ -620,6 +622,7 @@ describe('直接打开下载地址被拒时回到页面', () => {
       hours: '23 小时后可以再导出',
       minutes: '2 分钟后可以再导出',
       failed: '没有导出成功',
+      login: '去登录',
     },
     en: {
       region: 'Download your content',
@@ -632,6 +635,7 @@ describe('直接打开下载地址被拒时回到页面', () => {
       hours: 'You can export again in 23 hr',
       minutes: 'You can export again in 2 min',
       failed: 'The export didn’t work',
+      login: 'Sign in',
     },
   }
   type Query = { refused?: string | string[] }
@@ -684,7 +688,7 @@ describe('直接打开下载地址被拒时回到页面', () => {
     )
 
     it.each<[string, Query]>([
-      ['别的拒绝', { refused: 'storage_unavailable' }],
+      ['别的拒绝', { refused: 'refused' }],
       ['不认识的代码', { refused: '<b>__proto__</b>' }],
       ['重复的参数', { refused: ['export_busy', 'x'] }],
     ])('直接打开下载地址被拒时回到页面__%s：只说没成功，可重试', async (_, query) => {
@@ -693,6 +697,16 @@ describe('直接打开下载地址被拒时回到页面', () => {
       expect(note.textContent).toBe(w.failed + w.retry)
       await press(w.retry)
       expect(assign).toHaveBeenCalledTimes(1)
+    })
+
+    it('直接打开下载地址被拒时回到页面__登录过期时给登录入口', async () => {
+      api.myData.mockResolvedValue(failed({ kind: 'login_required' }))
+
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" refused="refused" />)
+      await settle()
+
+      expect(screen.getByRole('link', { name: w.login })).toBeInTheDocument()
+      expect(screen.queryByText(w.failed)).toBeNull()
     })
   })
 
@@ -703,15 +717,5 @@ describe('直接打开下载地址被拒时回到页面', () => {
 
     expect(note).toHaveTextContent('2 小时后可以再导出')
     expect(note).not.toHaveTextContent('同时下载的请求太多')
-  })
-
-  it('直接打开下载地址被拒时回到页面__登录过期时给登录入口', async () => {
-    api.myData.mockResolvedValue(failed({ kind: 'login_required' }))
-
-    renderIn('zh', <DataPanel authUrl="https://curryxu.com" refused="unauthenticated" />)
-    await settle()
-
-    expect(screen.getByRole('link', { name: '去登录' })).toBeInTheDocument()
-    expect(screen.queryByText('没有导出成功')).toBeNull()
   })
 })
