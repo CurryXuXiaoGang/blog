@@ -72,6 +72,10 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - e2e：`下线后在 /me 单独取消点赞和收藏`：种子收藏与点赞、`unpublish`，区块 2 条、页面不含标题、取消后消失；纳入现有 320px + axe 场景或在本用例内调 `expectSound`
 - Verify: `pnpm --dir apps/web exec vitest run src/features/post-reactions src/app/me src/styles`；`pnpm --dir apps/web typecheck`、`lint`；`make e2e E2E_ARGS="e2e/post-reactions.spec.ts"`（经 `lockf -k -t 3600 /tmp/curryxu-full-check.lock`）。提交 `fix(web): list and cancel reactions on posts taken offline`
 
+## 复查后的改动（design D1–D3）
+
+接口不再返回 `postId`；`OfflineReaction{kind, reactedAt}`；`DELETE …/like|favorite?reacted_at=<带时区时间>`。上文 Task 1、2 里按编号的写法以本节为准。补 `test_重新发布后仍能取消`。
+
 ## Review Focus
 
 - 同一篇既赞又收藏：两条的 React key 必须含 kind，取消一条不能带走另一条（Task 2「单独取消一条」覆盖）。
