@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import {
+  openWriting,
   addWriter,
   clearAuthors,
   clearPosts,
@@ -315,6 +316,8 @@ test.describe('维护自己的资料', () => {
   test('其他作者的编辑页写明通过后署名，以及提交后站长能看到', async ({ context, page }) => {
     seedAuthor({ userId: LIN, handle: 'linyi', name: '林一' })
     addWriter(LIN)
+    // a writer on the list writes only while open writing is on (add-open-writing design D22)
+    openWriting(true)
     try {
       await signIn(context, 'writer', { account: LIN })
       await page.goto('/write/edit')
@@ -323,6 +326,7 @@ test.describe('维护自己的资料', () => {
       await expect(page.getByText('提交审核后站长能看到提交的那一版')).toBeVisible()
       await expect(page.getByText('网站上别人看不到你的草稿')).toHaveCount(0)
     } finally {
+      openWriting(false)
       removeWriter(LIN)
     }
   })

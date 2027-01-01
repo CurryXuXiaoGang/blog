@@ -12,6 +12,7 @@ import { signIn } from './auth'
 import { screenshot } from './image-samples'
 import { approve } from './reviews'
 import {
+  openWriting,
   clearAuthors,
   clearMedia,
   clearPosts,
@@ -118,8 +119,13 @@ function clear(): void {
   clearWriters()
 }
 
+// A writer on the list writes only while open writing is on (add-open-writing design D22).
+test.beforeAll(() => openWriting(true))
 test.beforeEach(clear)
-test.afterAll(clear)
+test.afterAll(() => {
+  openWriting(false)
+  clear()
+})
 
 test('导出自己的内容__经站点代理下载到完整的 ZIP', async ({ context, page }) => {
   await seedContent(context, page)
