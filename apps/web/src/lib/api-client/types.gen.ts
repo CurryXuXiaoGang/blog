@@ -652,6 +652,10 @@ export type PostDetail = {
      */
     coverImageUrl: string | null;
     /**
+     * Guest
+     */
+    guest?: boolean;
+    /**
      * Language
      */
     language: 'zh' | 'en';
