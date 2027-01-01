@@ -164,3 +164,10 @@ likes 末页第 1 轮 10 次里有 3 次超过 100（105.0、104.9、114.5）；
 list-sort 第 1 次没有跑起任何用例：`Timeout waiting for worker to respond`（机器忙）；重跑 10 通过。
 
 叠着的两个 change 已在 `feature/add-list-details`（76a6f8b9）上归档。「分类导航」与那份主规格逐行对过，只差本 change 有意的改动。本分支还没有合它的新提交，试合没有冲突；归档前再核一次。
+
+### GitHub 第一轮检查（PR 61，commit `ff27d82d`，run 53212222339）
+
+- `make-check` 失败：后端 2778 通过、1 失败，`test_reasons_registered.py::test_服务器原因用界面语言__后端中文都已登记`。原因是本 change 新加的后端句子「没有这种排序」没有登记进 `serverReasons.json`；本机只跑了相关文件，漏了这一份。`make check` 停在这里，后面的前端测试、构建和 `deploy-check` 没有跑到。
+- 已修（`8c5abea2`）：登记为 `null`，和「文章不存在」一样，写作页不会收到它。本机改前 1 failed、1 passed，改后 2 passed；`reasons.test.ts` 79 通过。
+- 顺带在本机补跑、都通过：`test_openapi.py` 6；前端 ItemStats 9、read-failure 5、tokens 20、layout-container 5、lint-rules 22、archive/page 42、authors/[handle]/page 21、layout 12，以及 posts/[slug]/page、api-client、page-metadata、next-config。
+- security、规格校验通过。e2e 写这一段时还在跑。
