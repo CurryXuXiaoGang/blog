@@ -8,18 +8,18 @@
 - [x] 1.6 审核详情加 changed（Req: 审核页列出变化项；Verify: 后端集成）
 
 ## 2. 谁能打开
-- [ ] 2.1 站点代理按身份回答；不存在页在后台地址下续期一次（Req: 别人打开后台是不存在、只在需要身份的接口读取登录 Cookie；Verify: Vitest 测代理与续期组件，Playwright 比对 404）
-- [ ] 2.2 放行时由代理加后台页面的响应头（Req: 审核陌生人的内容不伤到站长；Verify: Vitest）
+- [x] 2.1 站点代理按身份回答；不存在页在后台地址下续期一次（Req: 别人打开后台是不存在、只在需要身份的接口读取登录 Cookie；Verify: Vitest 测代理与续期组件，Playwright 比对 404）
+- [x] 2.2 放行时由代理加后台页面的响应头（Req: 审核陌生人的内容不伤到站长；Verify: Vitest）
 
 ## 3. 页面
-- [ ] 3.1 两栏外壳与待审核（Req: 后台的栏目；Verify: Vitest）
-- [ ] 3.2 审核页的预览、对照、图片与原文（Req: 审核页、审核陌生人的内容不伤到站长；Verify: Vitest）
-- [ ] 3.3 通过与退回（Req: 审核页、后台的栏目；Verify: Vitest）
-- [ ] 3.4 全部文章一栏（Req: 下线任何一篇文章、恢复匿名文章；Verify: Vitest）
-- [ ] 3.5 写作页入口与数字（Req: 从写作页进后台；Verify: Vitest）
-- [ ] 3.6 别人预览自己的文章与公开后一致（Req: 预览；Verify: Vitest）
-- [ ] 3.7 外部图片换成的链接写明是图片（Req: 别人文章里的外部图片显示成链接；Verify: Vitest）
+- [x] 3.1 两栏外壳与待审核（Req: 后台的栏目；Verify: Vitest）
+- [x] 3.2 审核页的预览、对照、图片与原文（Req: 审核页、审核陌生人的内容不伤到站长；Verify: Vitest）
+- [x] 3.3 通过与退回（Req: 审核页、后台的栏目；Verify: Vitest）
+- [x] 3.4 全部文章一栏（Req: 下线任何一篇文章、恢复匿名文章；Verify: Vitest）
+- [x] 3.5 写作页入口与数字（Req: 从写作页进后台；Verify: Vitest）
+- [x] 3.6 别人预览自己的文章与公开后一致（Req: 预览；Verify: Vitest）
+- [x] 3.7 外部图片换成的链接写明是图片（Req: 别人文章里的外部图片显示成链接；Verify: Vitest）
 
 ## 4. 验收
-- [ ] 4.1 端到端审核、退回、下线，含恶意内容（Req: 审核陌生人的内容不伤到站长、审核页；Verify: Playwright）
+- [x] 4.1 端到端审核、退回、下线，含恶意内容（Req: 审核陌生人的内容不伤到站长、审核页；Verify: Playwright）
 - [ ] 4.3 改基线并跑全量检查（Req: 后台的栏目；Verify: 草稿 PR 上的 make check 与 make e2e）
