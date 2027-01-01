@@ -68,7 +68,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: 同 Task 2 至 4
 - Files: Modify `apps/web/src/lib/admin-api.ts`、`features/post-authoring/{saveController,uploadQueue,reasons,messages}.ts`、`SaveStatus.tsx`、`serverReasons.json` 与测试；生成接口客户端
 - Interfaces: `AdminFailure` 加 `{kind: 'daily_draft_limit'; limit}`、`{kind: 'too_fast'; seconds}`；上传失败 `{kind: 'refused', code: 'upload_busy'}`，不停掉后面的队列
-- RED: 各自的中英文文字；`too_fast` 与 `daily_draft_limit` 到时间前接着打字、切走页面、联网都不发请求，到时间后自动再保存且只排一次，存的是最新的字；作者点保存照发；离开页面后定时器不再触发；发布、上传、改资料、另存为新草稿写「操作太快，{n} 秒后再试」；`image_busy` 与放弃的删除写「没删成，请稍后再试」，恢复写「没恢复成，请稍后再试」；删除和恢复等 20 秒；Retry-After 为 0 时也至少等 1 秒；`too_fast` 停掉上传队列；`upload_busy` 后能点重试；备份还在。
+- RED: 各自的中英文文字；两种超时各一条（后端回 408、页面自己等满 60 秒）：提示相同、打的字都在、点重试后成功；`too_fast` 与 `daily_draft_limit` 到时间前接着打字、切走页面、联网都不发请求，到时间后自动再保存且只排一次，存的是最新的字；作者点保存照发；离开页面后定时器不再触发；发布、上传、改资料、另存为新草稿写「操作太快，{n} 秒后再试」；`image_busy` 与放弃的删除写「没删成，请稍后再试」，恢复写「没恢复成，请稍后再试」；删除和恢复等 20 秒；Retry-After 为 0 时也至少等 1 秒；`too_fast` 停掉上传队列；`upload_busy` 后能点重试；备份还在。
 - GREEN: 文案：「写得太快，{n} 秒后自动再保存」；其余见规格。
 - 端到端：Create `apps/web/e2e/write-limits.spec.ts`，拦截接口回 429，390 与 1280 宽、中英文各看一遍提示，页面不横向溢出。
 - Verify: `pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring`；`make e2e E2E_ARGS="e2e/write-limits.spec.ts"`；`make api-contract`
