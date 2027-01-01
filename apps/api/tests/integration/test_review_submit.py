@@ -688,6 +688,40 @@ async def test_提交次数上限__因别的原因没成功的不计次数(
     _submit_limit(await _send(writer, "submit", fourth), 24 * 3600)
 
 
+async def test_提交次数上限__保存失败不算一次(
+    writer: httpx.AsyncClient, app: FastAPI, db_session: AsyncSession
+) -> None:
+    post_id = await _draft(db_session)
+    async with _commits_fail(db_session):
+        # the page sends it a second time by itself after a 500
+        failed = [await _send(writer, "submit", post_id) for _ in range(2)]
+    app.state.clock = lambda: _NOW + timedelta(hours=5)
+    await _submit_and_withdraw(writer, post_id, 10)
+
+    refused = await _send(writer, "submit", post_id)
+
+    assert [response.status_code for response in failed] == [500, 500]
+    # all ten were left, and the 24 hours are those of the first that was stored
+    _submit_limit(refused, 24 * 3600)
+
+
+async def test_提交次数上限__只剩一次时同时提交两篇(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    first, second = await _drafts(db_session, 2)
+    await _submit_and_withdraw(writer, first, 9)
+
+    answers = await overlapped(
+        db_session,
+        _send(writer, "submit", first),
+        _send(writer, "submit", second),
+        table="post_reviews",
+    )
+
+    assert [answer.status_code for answer in answers] == [200, 429]
+    _submit_limit(answers[1], 24 * 3600)
+
+
 @pytest.mark.parametrize("limit", ["pending_limit", "submit_limit"])
 async def test_提交次数上限__被拒绝的不留痕迹且退回的原因还在(
     capsys: pytest.CaptureFixture[str], postgres_url: str, db_session: AsyncSession, limit: str

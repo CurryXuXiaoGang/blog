@@ -579,7 +579,8 @@ class AdminService:
         )
         # built before the commit releases the lock, so it shows this write and no later one
         submitted = self.to_admin_post(copy, post, public_slug, review)
-        # last, so that a submission refused for any other reason is not counted
+        # last, so that a submission refused for any other reason is not counted; but before the
+        # commit, which lets this writer's next submission go on
         if seconds := rate.take(self.owner_id, now):
             await self.session.rollback()
             raise TooManyRequestsError(
@@ -587,7 +588,11 @@ class AdminService:
                 seconds,
                 extra={"code": "submit_limit", "params": {"limit": rate.limit}},
             )
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except BaseException:
+            rate.give_back(self.owner_id, now)  # only what was stored counts (design D9)
+            raise
         # an alarm matches these exact words: nothing may be added to them (design D12)
         logger.info("review_submitted")
         return submitted
