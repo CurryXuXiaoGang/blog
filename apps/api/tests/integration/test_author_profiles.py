@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
@@ -22,6 +23,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    publish_as_owner_approved,
     same_app_client,
 )
 from tests.integration.overlap import overlapped
@@ -335,17 +337,66 @@ async def test_首页作者列表__站长排第一其余按首次发布时间(
     assert [item["handle"] for item in items] == ["curry", "zz-early", "aa-late"]
 
 
-async def test_作者主页__没有已发布文章(
+async def test_作者主页__还没有已发布文章(
     reader: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    await make_profile(db_session, "yi", "乙", user_id=WRITER)
-    await make_post(db_session, "draft", status="draft", published_at=None, user_id=WRITER)
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    await make_profile(db_session, "yi", "乙", user_id=WRITER, bio="乙的简介")
+    for slug, owner in (("owners", None), ("yis", WRITER)):
+        await make_post(db_session, slug, status="draft", published_at=None, user_id=owner)
 
-    one = await reader.get("/api/v1/authors/yi")
+    owner_page = await reader.get("/api/v1/authors/curry")
     listed = await reader.get("/api/v1/authors")
 
-    assert (one.status_code, one.json()["postCount"]) == (200, 0)
+    assert (owner_page.status_code, owner_page.json()["postCount"]) == (200, 0)
     assert listed.json() == {"items": []}
+    # the writer's page and post list answer exactly as for an address nobody has
+    for path in ("/api/v1/authors/{}", "/api/v1/posts?author={}"):
+        theirs = await reader.get(path.format("yi"))
+        nobodys = await reader.get(path.format("nobody"))
+
+        assert (theirs.status_code, theirs.headers.raw, theirs.content) == (
+            nobodys.status_code,
+            nobodys.headers.raw,
+            nobodys.content,
+        )
+        assert "乙" not in theirs.text
+    assert (await reader.get("/api/v1/authors/yi")).status_code == 404
+
+
+async def test_作者主页__第一篇通过与最后一篇下线(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+    post_id = str(uuid.uuid4())
+    url = f"/api/v1/admin/posts/{post_id}"
+    draft = {
+        "id": post_id,
+        "slug": "first",
+        "title": "第一篇",
+        "summary": "摘要",
+        "bodyMarkdown": "正文",
+        "tags": [],
+        "language": "zh",
+    }
+
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as writer,
+        same_app_client(app, sub=None) as reader,
+    ):
+        created = await writer.post("/api/v1/admin/posts", json=draft)
+        assert created.status_code == 201, created.text
+        before = (await reader.get("/api/v1/authors/linyi")).status_code
+        await publish_as_owner_approved(app, writer, post_id)
+        approved = (await reader.get("/api/v1/authors/linyi")).status_code
+        version = (await writer.get(url)).json()["version"]
+        hidden = await writer.post(f"{url}/unpublish", json={"version": version})
+        assert hidden.status_code == 200, hidden.text
+        after = (await reader.get("/api/v1/authors/linyi")).status_code
+
+    assert (before, approved, after) == (404, 200, 404)
 
 
 @pytest.mark.parametrize("handle", ["nobody", "NOBODY", "a%00b"])

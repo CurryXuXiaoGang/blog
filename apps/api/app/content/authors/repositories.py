@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import Row, Select, func, select, update
+from sqlalchemy import Row, Select, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,7 +40,13 @@ async def list_published_authors(session: AsyncSession) -> Sequence[Row[AuthorPr
 
 
 async def find_author(session: AsyncSession, handle: str) -> Row[AuthorProfile, int] | None:
-    statement = _with_post_counts().where(AuthorProfile.handle == handle)
+    """None also for a writer with no published post: their page opens with their first one."""
+    statement = (
+        _with_post_counts()
+        .where(AuthorProfile.handle == handle)
+        # the site owner's page is there with no post at all
+        .having(or_(AuthorProfile.user_id.is_(None), func.count(Post.id) > 0))
+    )
     return (await session.execute(statement)).one_or_none()
 
 
