@@ -50,6 +50,13 @@
 - **D15 空分类不再问文章列表接口** —— 标签接口已说明没有 —— Agent 自定。
 - **D16 共用框架与分类组件不经 `post-listing/index.ts` 导出，由 `app/` 直接引文件** —— 备选：进 index（会被别的页面一起下载） —— 首页引搜索框已是同样做法 —— Agent 自定 —— arch.md §6。
 
+实施前补的（2027-01-01，协调者交代「间距、层次、选中的样子照样图」，下面是照样图落到细处，Agent 自定）：
+
+- **D17 分类导航的样子照样图，与 plan.md 不同处以这里为准** —— 静止的字用 `fg-2`，悬停与聚焦变 `fg`；宽屏上「全部标签」「归档」并排在最下面一行，上面一条分隔线，字用 `accent-text`；窄屏的按钮不带图标，当前项的边线用 `accent`；窄屏那一排向右伸到屏幕边上，被切掉的按钮让人看出还能滑 —— 备选：plan.md 原写法（字用 `fg`，十一项一样竖排，按钮带图标，到内容边缘为止） —— docs/baseline/design.md §5。
+- **D18 草稿与下线的文章分开证明** —— 一个分类只有草稿、只有下线文章时，整份 HTML（正文、标题、说明、canonical、随页数据）里都没有它们的标题、摘要、正文与地址；再临时让接口列出草稿，确认测试会失败 —— 备选：只查正文里没有标题 —— prod.md BR-1 / AC-1。
+- **D19 首页与八个分类页的初始 HTML 与登录 Cookie 无关，用 `expectSamePage` 比** —— 它把 Next 随页数据的行排序后再比，因为头尾两段到达的先后不固定；其余逐字比 —— 沿用 `public-pages.spec.ts` 的做法 —— arch.md §7。
+- **D20 版面不跳：扣住脚本时量一次，放行后再量一次** —— 标题行、分类、列表卡片的位置与大小相同，页面的上下滚动位置不变，累计布局偏移为 0 —— arch.md §6。
+
 英文名：综合 All、软件 Software、硬件 Hardware、具身智能 Embodied AI、开发工具 Developer tools、项目管理 Project management、职场 Careers、商业 Business（Agent 自定）。
 
 **要改的基线（本分支同改）：** `docs/baseline/design.md` §5 加一行「分类导航：左栏，1024px 以下一排左右滑；当前项用 `accent-soft` 底、`accent-text` 字、字重 600」；`docs/baseline/prod.md` §3 `taxonomy` 一行加「八个固定分类」。依据：上面的人确认。
@@ -96,6 +103,7 @@
 | 没有介绍、空状态与读取失败、英文界面、分类的标题、canonical、没有文章的分类、还没有的功能不出现 | Vitest：首页与标签页 |
 | `categoryOf` 的写法 | Vitest |
 | 宽屏两栏、窄屏单栏、卡片样式、阅读顺序、点分类再后退、当前项看得见、第二页、从首页进入、没有脚本 | Playwright |
+| 草稿与下线不漏（D18）、带不带登录 Cookie 一样（D19）、版面不跳与慢网速（D20） | Playwright，真实数据库 |
 | 无障碍检查 | Playwright + axe |
 | 文章页脚本体积 | `post-quality.spec.ts` |
 

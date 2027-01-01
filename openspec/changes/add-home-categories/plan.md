@@ -53,6 +53,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - GREEN:
   - `<nav aria-label={NAV_TEXT[lang].nav}><ul>`；链接用普通 `<a>`；「全部标签」「归档」用 `messages.ts` 的 `allTags`、`archive`；图标是自己画的行内线条 SVG（`currentColor`），不加依赖。
   - 滚动（D9）：`useEffect`（依赖 `current`、`lang`）只改这个 `ul` 的 `scrollLeft`，把当前项放到中间。
+  - 样式有出入时以 design D17 为准（静止字色 `fg-2`；宽屏末两项并排一行、上有分隔线、字用 `accent-text`；窄屏按钮不带图标、当前项边线 `accent`、那一排向右伸到屏幕边）。
   - 样式：链接类名用 `.category`（不要带 `link`）。`display: flex`、`align-items: center`、`gap: var(--space-2)`、`min-height` 与 `min-width` 取 `var(--tap-target)`、`white-space: nowrap`、`color: var(--fg)`、静止 `text-decoration: none`，`:hover` 与 `:focus-visible` 下划线；当前项 `background: var(--accent-soft)`、`color: var(--accent-text)`、`font-weight: 600`。
   - 1024px 以下：`ul` 一行、`overflow-x: auto`、`gap: var(--space-2)`，`padding: var(--space-1)` 配 `margin: calc(-1 * var(--space-1))`（焦点环不被裁，左边缘仍对齐）；项 `flex: none`、`1px solid var(--border)`、`radius-pill`、底 `var(--surface)`（当前项用上面的底色）。
   - 1024px 及以上：`nav` 本身是卡片（`surface`、`1px solid var(--border)`、`radius-md`、`padding: var(--space-2)`），项竖排、`radius-sm`。
@@ -142,6 +143,10 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
     - 无障碍检查：浅色、深色 × 320、1280 × 有文章、没有文章，serious / critical 为 0。
     - 「浏览页的分页与读取失败__接口不可用」的地址表加 `addressOf('AI')`。
     - 「首页入口__从首页进入」已在 320 宽覆盖两个链接。
+    - 草稿与下线不漏（design D18，真实数据库）：一个分类只有草稿、另一个只有下线文章；两页都是 200、「还没有文章」，整份 HTML 里没有它们的标题、摘要、正文与 slug，标签标题、说明、canonical 与空分类应有的完全一样；首页与「综合」也没有。
+    - 带不带登录 Cookie 一样（design D19）：首页、有文章的分类、空的分类，分别不带 Cookie、带作者的有效登录 Cookie 请求，`expectSamePage`，都没有 `Set-Cookie`。
+    - 版面不跳（design D20）：390 与 1280，首页与 `/tags?name=商业`，扣住 `/_next/static` 的脚本：分类 11 项都看得见、点得开；先把页面往下滚一点，放行后等当前项滚进来，标题行、导航、列表卡片的盒子与 `scrollY` 不变，`layout-shift` 合计为 0。
+    - 空列表、读不出来、第二页：导航的 11 个链接都在。
   - 预期失败：空分类是 404，有文章的分类是标签版式。
 - GREEN:
   - `openTags`：`const category = categoryOf(name)`，结果带 `category`。仍先 `readTags`。分类且标签为空：`page === 1` 时给空的 `PostPage`（`items: [], total: 0, page: 1, pageSize: 10`），否则 `null`，不问 `listPosts`。分类的页数上限是 `max(1, ceil(total / pageSize))`。非分类行为不变。
@@ -151,6 +156,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `pnpm --dir apps/web exec vitest run src/app/tags/page.test.tsx` → 全部通过
   - `make e2e E2E_ARGS="e2e/post-browsing.spec.ts"` → 全部通过
   - `pnpm --dir apps/web exec tsc --noEmit` → 退出 0
+- 反证（各改一处、跑应当失败的测试、再改回，写进 verification.md）：接口的 `_published()` 去掉「只要已发布」→「草稿与下线不漏」失败；滚动改成 `scrollIntoView` →「版面不跳」或单元测试失败；分类页的服务端输出读登录 Cookie 并显示出来 →「带不带登录 Cookie 一样」失败。
 - Commit: `feat: open the eight categories in the home page layout`
 
 ### Task 4: 基线与体积
