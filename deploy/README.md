@@ -678,11 +678,17 @@ deploy/release.sh --tag <标签>
 
 ### 作者资料功能开关
 
-署名、作者主页与资料维护默认关闭。打开的办法：把 `deploy/cfn/app.yaml` 里 `AuthorProfilesEnabled` 的 `Default` 改为 `'true'`，发一个 PR 合并（发布时显式传给应用栈）。打开前必须先对照隐私政策核对读者与作者两面。回滚不改这个开关。
+署名、作者主页与资料维护**已经打开**（以改默认值的 PR 合并并发布为准）：`deploy/cfn/app.yaml` 里 `AuthorProfilesEnabled` 的 `Default` 是 `'true'`，发布时显式传给应用栈。打开前对照隐私政策的核对已经做过（2027-01-01，来源：协调者转来的政策核对结论），政策这边可以打开。
+
+**要一直开着**：curryxu.com 首页靠文章列表里的 `author` 分出哪篇是站长写的，开关关掉后它是 `null`。
+
+**要关**：先告诉维护 curryxu.com 首页的「curryxu主页」和站长，再把 `Default` 改回 `'false'`，同一个 PR 里把 `deploy/tests/assert_templates.py` 的 `test_app_author_profiles_switch` 和 `deploy/tests/run.sh` 用例 26 期望的值也改成 `false`（否则 `make check` 和发布都过不了），发 PR 合并。回滚不改这个开关：回滚不传它，沿用线上栈里的值。
+
+打开「开放写作」之前，「笔名审核」（`add-profile-review`）必须先上线。否则还没有公开文章的人，作者主页也打得开，与政策「第一篇文章通过以后才公开」不符。现在打开「作者资料」不受影响，因为别人还建不了资料。来源：协调者转来的政策核对结论。
 
 ### 规格与期望任务数
 
-每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`WebDesiredCount`。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（例如升规格，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。
+每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`WebDesiredCount`、`AuthorProfilesEnabled`（见[作者资料功能开关](#作者资料功能开关)）。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（例如升规格，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。
 
 临时多开几个任务，只对这一次本机发布有效，下一次不带变量的发布会改回默认值：
 

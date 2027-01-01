@@ -1004,11 +1004,11 @@ def test_app_api_environment_and_secrets_exact():
     assert 'EnvironmentFiles' not in api, 'api 容器不应从环境文件注入变量'
 
 
-@register('作者资料功能开关 / 应用栈参数只取 true 或 false，默认关闭')
+@register('线上保持开启作者资料 / 应用栈参数只取 true 或 false，默认开启')
 def test_app_author_profiles_switch():
     param = dict(_load_app().get('Parameters', {}).get('AuthorProfilesEnabled', {}))
     param.pop('Description', None)
-    assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'false'}, \
+    assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'true'}, \
         '参数 AuthorProfilesEnabled 不符：{}'.format(param)
 
 

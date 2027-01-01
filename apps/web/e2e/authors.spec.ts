@@ -504,3 +504,64 @@ test('作者名字的对齐与点击范围 / 桌面宽度的文章页不扩大�
     expect(await link.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')
   }
 })
+
+// Guard tests, passing as written: what the site serves to anyone never holds an account id.
+test.describe('公开接口不带账号信息', () => {
+  // Also a prefix of LIN, so one check covers both seeded accounts.
+  const OWNER = 'e2e-author'
+
+  const about = (slug: string, title: string, day: number, userId?: string) =>
+    post(slug, title, day, {
+      userId,
+      tags: ['索引'],
+      body: '数据库索引让查询更快，缓存失效以后要重建索引。',
+    })
+
+  function seed(): void {
+    seedAuthor({ userId: LIN, handle: 'linyi', name: '林一', bio: BIO })
+    seedPosts([
+      about('jia', '数据库索引与缓存', 1, LIN),
+      about('yi', '数据库索引的代价', 2),
+      about('bing', '数据库索引怎么选', 3, LIN),
+      post('cook', '做饭', 4, { body: '先洗米，再下锅。' }),
+    ])
+  }
+
+  test('公开接口不带账号信息：页面、订阅源与站点地图', async ({ request }) => {
+    seed()
+    const byline = 'href="/authors/linyi/"'
+    const expected: [string, string[]][] = [
+      // with two authors the home card lists names and post counts, no bio
+      ['/', ['林一', byline]],
+      [`/tags?name=${encodeURIComponent('索引')}`, ['林一', byline]],
+      ['/archive?month=2026-11', ['林一', byline]],
+      ['/authors/linyi/', ['林一', BIO, '数据库索引与缓存']],
+      [`/search?q=${encodeURIComponent('索引')}`, ['林一', byline]],
+      // the related posts and the card about the author are part of the article page
+      ['/posts/jia/', ['林一', byline, BIO, 'related-posts', '数据库索引怎么选']],
+      ['/feed.xml', ['<name>林一</name>', '<name>curry</name>']],
+      ['/sitemap.xml', ['/authors/linyi/</loc>', '/authors/curry/</loc>']],
+    ]
+    for (const [path, shown] of expected) {
+      const response = await request.get(path)
+      expect(response.status(), path).toBe(200)
+      // the whole document: head metadata, JSON-LD and the data sent along for hydration
+      const text = await response.text()
+      for (const part of shown) expect(text, path).toContain(part)
+      expect(text, path).not.toContain(OWNER)
+    }
+  })
+
+  test('公开接口不带账号信息：文章结构化数据的 author 只有三项', async ({ request, baseURL }) => {
+    seed()
+
+    const html = await (await request.get('/posts/jia/')).text()
+    const block = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)![1]!
+
+    expect((JSON.parse(block) as { author: unknown }).author).toStrictEqual({
+      '@type': 'Person',
+      name: '林一',
+      url: `${baseURL}/authors/linyi/`,
+    })
+  })
+})
