@@ -16,9 +16,17 @@ from app.content.owner_stats.schemas import (
     DayViews,
     Moment,
     Overview,
+    OwnerTodo,
+    TodoPost,
     TopPost,
 )
-from app.content.review.repositories import submission_times
+from app.content.review.repositories import (
+    count_submissions,
+    list_submissions,
+    submission_times,
+)
+from app.content.review.service import listed
+from app.content.services import NO_PEN_NAME
 from app.core.quota import day_start
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER
 
@@ -82,4 +90,26 @@ async def account(session: AsyncSession, account_id: str, owner_id: str) -> Acco
         published=[Moment(at=at) for at in times if at],
         # nobody reviews the owner's own posts, and a marker is on no list of writers
         pending=[Moment(at=at) for at in await submission_times(session, account_id)],
+    )
+
+
+async def todo(session: AsyncSession) -> OwnerTodo:
+    """The oldest of the submissions that wait: the same as the site owner's list shows."""
+    posts = []
+    for row in await list_submissions(session, offset=0, limit=_LATEST):
+        item = listed(row)
+        posts.append(
+            TodoPost(
+                id=item.submission_id,
+                title=item.title,
+                pen_name=item.pen_name or NO_PEN_NAME,
+                submitted_at=item.submitted_at,
+                is_update=item.is_update,
+            )
+        )
+    return OwnerTodo(
+        posts=posts,
+        posts_total=await count_submissions(session),
+        profiles=[],
+        profiles_total=0,
     )

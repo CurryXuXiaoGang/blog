@@ -74,7 +74,7 @@ def author_of(user_id: str | None, name: str | None, *, with_authors: bool) -> s
     # only a post with no account is the site owner's
     if user_id is None:
         return (pen_name or "curryxu") if with_authors else "curry"
-    return pen_name or "未署名"
+    return pen_name or services.NO_PEN_NAME
 
 
 def _add_text(parent: ElementTree.Element, name: str, text: str) -> ElementTree.Element:

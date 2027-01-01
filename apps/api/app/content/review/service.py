@@ -59,7 +59,7 @@ async def decided_soon(session: AsyncSession) -> AsyncGenerator[None]:
         raise try_again("有别的操作正在处理这篇文章，请稍后再试", "review_busy") from None
 
 
-def _listed(row: _Submission) -> PendingReview:
+def listed(row: _Submission) -> PendingReview:
     review, copy, pen_name, status, _ = row
     return PendingReview(
         submission_id=review.submission_id,
@@ -88,14 +88,14 @@ class ReviewService:
             else []
         )
         return PendingReviewPage(
-            items=[_listed(row) for row in rows], page=page, page_size=page_size, total=total
+            items=[listed(row) for row in rows], page=page, page_size=page_size, total=total
         )
 
     async def get(self, submission_id: uuid.UUID) -> ReviewDetail:
         row = await self._find(submission_id)
         _, copy, _, status, public_slug = row
         return ReviewDetail(
-            **_listed(row).model_dump(),
+            **listed(row).model_dump(),
             **{name: text for name, text in as_published(copy).items() if name != "title"},
             tags=clean_tags(copy.tags)[0],
             language=cast(Language, copy.language),  # the column's check allows nothing else
