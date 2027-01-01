@@ -225,6 +225,12 @@ e2e 日志只有总数，不带用例名（报告器是 html），没有读取 P
 
 **本次自己跑的**：`openspec validate add-site-icons --strict` 通过。没有构建、没有起站点、没有跑本机测试。
 
+### 2027-01-02 00:47（+08:00）· commit `4c60b360` · 协调者决定（归档会话记录，不是新一轮复查）
+
+- 第三轮复查的额外反例和随机对照**没有执行**，原因是命令被安全检查拒绝。协调者决定（2027-01-02）：不补跑，也不代跑。
+- 结论依据：读代码、仓库里的比较测试（`same-page.spec.ts`）和 GitHub 结果（`a3e24330`：check、make-check、e2e、security 四项通过，e2e 714 passed、10 skipped、0 failed）。
+- 结论：**CRITICAL 0、WARNING 0**。第三轮的 SUGGESTION S1–S3 记下，不处理。
+
 ## Baseline Compliance
 
 核对时间与 commit 同上。规划基线 `7da48b92` 之后，`docs/baseline/` 与 `sdd-standard.md` 在 origin/main 上没有变化。
@@ -265,5 +271,12 @@ e2e 日志只有总数，不带用例名（报告器是 html），没有读取 P
 | arch §4 编码规范 | CI `make-check` 通过 | 符合 |
 | design（界面条款） | `b8a148c2` 只改测试代码与记录 | 与上一轮相同 |
 | design §9、prod BR-13 与 AC-7（#48 新增，尚未合入本分支） | 本 change 只加图标，没有新增用户看得到的文字 | 不适用 |
+
+### 2027-01-02 00:47（+08:00）· commit `4c60b360`（归档前，已合入最新 origin/main）
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch §2 绿灯 `make check`、§5 端到端 | 协调者已把 origin/main（`5464bd03`）合入本分支；合并后的整套测试交给 GitHub。本机没有跑整套、没有构建，也没有再做一轮复查 | **待 GitHub**（合并前须全绿） |
+| design §9、prod BR-13 与 AC-7（main 新增） | 本 change 没有界面文字。协调者告知：中英文页面都确认过三个图标标签在（本会话没有自己核对） | 符合（没有要翻译的文字） |
 
 ## Human Acceptance
