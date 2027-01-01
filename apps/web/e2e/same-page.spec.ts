@@ -109,10 +109,43 @@ test.describe('公开页面不依赖登录状态 / 页面比较不看行编号',
     }
   })
 
-  test('路径引用中途经过另一个引用：仍比到指向的内容', () => {
+  test('路径引用中途经过另一个引用：路径不同就不同', () => {
     const through = (part: string) =>
       page(lines(`0:["$1","$2:link:${part}"]`, '1:{"title":"甲","href":"/"}', '2:{"link":"$1"}'))
     expectDifferent(through('title'), through('href'))
+  })
+
+  const unreadable: [string, string][] = [
+    ['长文本行的长度不是数', lines('0:"$1"') + '1:Tzz,甲\n'],
+    ['长文本行没写完', lines('0:"$1"') + '1:Tff,甲'],
+    ['末行没有换行', '0:"甲"'],
+  ]
+  for (const [name, data] of unreadable) {
+    test(`${name}：报错`, () => {
+      expect(() => expectSamePage(page(data), page(data))).toThrow('读不懂')
+    })
+  }
+
+  test('长文本行是原文，不当引用展开', () => {
+    const literal = (value: string) =>
+      page(lines('0:["$1","$2"]', '2:{"甲":1,"乙":1}') + text('1', value))
+    expectDifferent(literal('$2:甲'), literal('$2:乙'))
+  })
+
+  test('成环的引用改指：不同', () => {
+    const cycle = (next: string) =>
+      page(lines('0:["$1","$2"]', '1:{"next":"$2"}', `2:{"next":"${next}"}`))
+    expectDifferent(cycle('$2'), cycle('$1'))
+  })
+
+  test('指向两个不存在的部分：不同', () => {
+    const missing = (part: string) => page(lines(`0:"$1:${part}"`, '1:{}'))
+    expectDifferent(missing('甲'), missing('乙'))
+  })
+
+  test('引用落在一样的两行里的哪一行：不同', () => {
+    const three = (middle: string) => page(lines(`0:["$1","${middle}","$2"]`, '1:"甲"', '2:"甲"'))
+    expectDifferent(three('$1'), three('$2'))
   })
 
   test('HTML 标记不同：不同', () => {
