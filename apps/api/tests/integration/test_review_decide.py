@@ -1257,23 +1257,47 @@ async def test_文章带着新笔名一起审__唯一索引拦下的重名也是
 
 
 @pytest.mark.usefixtures("profiles_on")
-async def test_文章带着新笔名一起审__没有作者资料的不能通过(
+@pytest.mark.parametrize("gone", ["从来没有", "看过以后没了", "读过以后没了"])
+async def test_文章带着新笔名一起审__作者还没有资料(
     writer: httpx.AsyncClient,
     owner: httpx.AsyncClient,
     reader: httpx.AsyncClient,
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    gone: str,
 ) -> None:
-    await db_session.execute(delete(AuthorProfile).where(AuthorProfile.user_id == WRITER))
-    await db_session.commit()
+    async def remove() -> None:
+        await db_session.execute(delete(AuthorProfile).where(AuthorProfile.user_id == WRITER))
+        await db_session.commit()
+
+    if gone == "从来没有":
+        await remove()
     submission = await _submit(writer, db_session, await _draft(db_session))
+    seen = await _detail_profile(owner, submission)
+    assert (seen is None) == (gone == "从来没有")
+    if gone == "看过以后没了":
+        await remove()
+    elif gone == "读过以后没了":
+        found = author_repositories.find_own_profile
+
+        async def removed_just_after(
+            session: AsyncSession, user_id: str | None, *, lock: bool = False
+        ) -> AuthorProfile | None:
+            row = await found(session, user_id, lock=lock)
+            monkeypatch.setattr(author_repositories, "find_own_profile", found)
+            await remove()
+            return row
+
+        monkeypatch.setattr(author_repositories, "find_own_profile", removed_just_after)
     before = await _stored(db_session)
 
-    assert await _detail_profile(owner, submission) is None
     response = await _approve(owner, submission)
 
-    _refused(response, 409, "profile_changed")
+    _refused(response, 409, "profile_missing")
+    assert response.json()["message"] == "这位作者还没有填笔名，填好以后才能通过"
     assert await _stored(db_session) == before
     assert await _shown(reader) is None
+    assert (await owner.get(_REVIEWS)).json()["total"] == 1
 
 
 @pytest.mark.usefixtures("profiles_on")

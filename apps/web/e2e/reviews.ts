@@ -52,7 +52,7 @@ export async function expectApprovalRefused(title: string): Promise<void> {
   const owner = await asOwner()
   const refused = await sendApproval(owner, await waiting(owner, title))
   expect(refused.status()).toBe(409)
-  expect(await refused.json()).toMatchObject({ code: 'profile_changed' })
+  expect(await refused.json()).toMatchObject({ code: 'profile_missing' })
   await owner.dispose()
 }
 

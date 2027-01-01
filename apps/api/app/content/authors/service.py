@@ -319,6 +319,13 @@ def _profile_changed() -> ConflictError:
     return ConflictError("作者刚改了资料，请重新看一遍再决定", extra={"code": "profile_changed"})
 
 
+def _no_profile() -> ConflictError:
+    # not `profile_changed`: looking again would not help the site owner (design D26)
+    return ConflictError(
+        "这位作者还没有填笔名，填好以后才能通过", extra={"code": "profile_missing"}
+    )
+
+
 async def accept_profile(session: AsyncSession, user_id: str, seen: str) -> None:
     """Approve the profile the site owner read along with a post, before the post is published
     and in the same transaction; does not commit. The profile row stays locked until the commit,
@@ -331,13 +338,13 @@ async def accept_profile(session: AsyncSession, user_id: str, seen: str) -> None
 
     unlocked = await repositories.find_own_profile(session, user_id)
     if unlocked is None:
-        raise _profile_changed()
+        raise _no_profile()
     hold_names = await to_compare(unlocked)
     if hold_names:  # before the profile row, never after it
         await lock_quota(session, PEN_NAMES)
     profile = await repositories.find_own_profile(session, user_id, lock=True)
     if profile is None:
-        raise _profile_changed()
+        raise _no_profile()
     name, bio = _to_publish(profile)
     if seen_of(profile.handle, name, bio) != seen:
         raise _profile_changed()
