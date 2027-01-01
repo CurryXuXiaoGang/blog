@@ -41,7 +41,7 @@ export default function ArticleView(props: Props) {
     (author.departed ? (
       <T k="formerAuthor" />
     ) : (
-      <a className={styles.author} href={`/authors/${author.handle}/`}>
+      <a className={`${styles.author} author-target`} href={`/authors/${author.handle}/`}>
         {author.name}
       </a>
     ))
