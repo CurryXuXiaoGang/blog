@@ -88,9 +88,26 @@
 | design 基线：44×44、320px、焦点、`aria-pressed`、axe | `write-tags.spec.ts` 第 2 次 33 passed | 本机 Chromium 符合；最终版待 CI |
 | BR-13、AC-7 中英两套 | `messages.test.ts`、上表两行界面语言 | 符合 |
 
+### 合并 main 以后（2027-01-02，发起人跑的，代码提交 `9e8b7bde`）
+
+合并 `d5816895`，没有冲突；「编辑标签」的 MODIFIED 原文与最新主规格仍然一致。
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run --maxWorkers=2 TagField.test.tsx` | 107 passed（新增「与下面的距离比各行之间大」，先看到失败：还没有这条样式） |
+| 同上，`Editor.test.tsx` / `Editor.review.test.tsx` / `ownerPages.test.tsx` / `messages.test.ts` | 229 / 51 / 18 / 684 passed |
+| 同上，`no-hardcoded-values.test.ts` | 第一次 1 failed（「去掉下划线的地方」那条，当时没有留下失败原因），没改代码接着跑两次都是 4 passed；当时几个检查同时在跑，怀疑是太慢超时，没有证实，以 CI 为准 |
+| `tsc --noEmit`；`eslint` 与 `prettier --check`（`post-authoring` 整个目录和改过的文件） | 退出码 0 |
+| `pnpm build` | 成功 |
+| gitleaks v8.30.1（`origin/main..9e8b7bde`） | no leaks found |
+
+- **编辑页快照**：更新前 `ownerPages.test.tsx` 12 条编辑页失败、6 条列表页通过。更新后逐行核对，变化的行只有标签区：「（最多 5 个）」、九个分类按钮的分组、占位灰字。
+- **审核中只读**：`Editor.review.test.tsx` 的禁用名单加了「软件」「生活」。
+- **换行（生产构建，接口用假数据，Chromium）**：390px 是 4+4+1，1280px 一行，320px 是 4+3+2；按钮最小一边 48px，都没有横向滚动。
+- **文章页首屏脚本（gzip）**：改前 152231 B（main `d5816895` 的 CI）；改后由本 PR 的 CI 量，待补。
+- **编辑页脚本（gzip）**：改前 219430 B（`ea6f24dd`），改后 224515 B。后者包含同时合进来的 PR 42 等改动，不全是本 change 的；两次的接口一次是真的、一次是假数据。
+
 ### 还没做、交给后面的
 
-- 合并 main、更新 `ownerPages` 快照（发起人做）。终审认为不更新快照 CI 会失败：PR 42 已在 main，编辑页快照里是旧的标签区。合并后建议在 `Editor.review.test.tsx` 的禁用名单里加一个分类按钮名。
 - 真机（iPhone Safari）没有测：输入法组字中点同一个词（选上与取消两种）、D13。
-- `write-tags.spec.ts` 里留有两处打印测量值的 `console.log`；没有改，因为发起人当时正在本机跑这个文件。
 - plan.md Task 4「焦点不留住时由浏览器结束组字」与实测不符（D26），规划文字未改。
