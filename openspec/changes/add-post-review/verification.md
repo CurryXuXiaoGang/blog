@@ -2,6 +2,255 @@
 
 ## Implementation Evidence
 
+初稿，由实施会话写。测试都在本机跑，只跑受影响的部分；`make check` 与完整的 `make e2e` 由 GitHub 在 PR 上跑，还没有跑。
+
+### 提交
+
+| 提交 | 说明 |
+|---|---|
+| 55a00ce0 | docs(spec): approve add-post-review |
+| 260b5ca8 | feat(api): add the table of posts waiting for review |
+| 19512d51 | docs(spec): tick the review table of add-post-review |
+| 08c1150b | docs(spec): merge two test tasks of add-post-review |
+| 2a284ccb | feat(api): let writers submit a post for review and take it back |
+| 40c66ca9 | docs(spec): correct what the site owner gets for submit and withdraw |
+| 6e70a093 | docs(spec): ask who submits and whether anything changed first |
+| 8c956cba | fix(api): ask who submits and whether anything changed first |
+| 94df6a82 | docs(spec): tick submitting and its log line |
+| 0e568059 | feat(api): keep a post as submitted while it waits for review |
+| 1a2c97d0 | docs(spec): tick locking a post under review |
+| ecb77b3d | chore: merge origin/main (add-post-reactions) into feature/add-post-review |
+| a90b725a | docs(spec): cover likes and favorites in add-post-review |
+| 9b803c83 | docs(spec): erase the reviews of a writer whose account is deleted |
+| ff6c5eb8 | feat(api): erase the reviews of a deleted account |
+| 4413fe37 | docs(spec): tick erasing the reviews of a deleted account |
+| c78a931d | feat(api): let only the site owner publish directly |
+| 2a79d844 | docs(spec): tick owner-only publishing and the submission limits |
+| 410f4b73 | feat(api): show the site owner what waits for review |
+| ba340713 | docs(spec): write down the answers of the review API |
+| 380703ab | feat(api): publish exactly what the site owner approved |
+| 11b442bb | refactor(api): tidy the review code after its reviews |
+| f3f6f139 | docs(spec): tick approving and returning |
+| b81f6cb0 | test(api): pin that nothing unreviewed is public |
+| 5d1d4099 | test(api): close small gaps in the review decision tests |
+| 127a7749 | docs(spec): count submissions from the first one of 24 hours |
+| 7a5a7314 | test(api): count what a reader sees and fix the month in the privacy tests |
+| 424c5852 | chore: merge origin/main (add-review-reminder) into feature/add-post-review |
+| 51a52abd | test(deploy): require the exact log line of a submission |
+| d705d027 | docs(deploy): say how many reminders one writer can cause |
+| bbc88e1d | feat(web): submit posts for review from the editor |
+| 36cb78dd | fix(web): keep other windows' text and let a waiting post go offline |
+| 7c075290 | docs(spec): erase the reviews of a writer who leaves |
+| 86b9d19f | fix(web): count a submission as done only once it was sent |
+| 9324dbf6 | docs(spec): tick submitting from the editor |
+| 6fc5bc47 | chore: merge origin/main (add-author-data-rights) into feature/add-post-review |
+| a9bebb38 | docs(spec): show why a post was returned before it is submitted again |
+| a1bc44da | feat(api): erase the reviews of a writer who leaves |
+| 6c2ff08c | test(api): fail when overlapping requests wait for each other |
+| 6f738e76 | docs(spec): record the order of locks and why a backend test hung |
+| a3d8b562 | fix(api): forget the submission count of a writer who leaves |
+| 3180a21c | docs(spec): hide the submissions of an account that is off the list |
+| af3faa5e | docs(spec): tick erasing the reviews of a writer who leaves |
+| 315d5e07 | feat(api): hide the submissions of an account that is off the list |
+| a84fa51c | docs(spec): note how the list query starts from the reviews |
+| e826cb33 | docs(spec): tick hiding the submissions of an account off the list |
+| 994e97da | feat(web): show writers where their posts are in review |
+| cfd3ccd0 | docs: add post-review to the capability map |
+| eec61971 | fix(web): keep a waiting post's images locked and name changes made elsewhere |
+| 2b96dc19 | feat(web): show why a post was returned before it is submitted again |
+
+合并 main 三次：ecb77b3d（点赞、收藏、读者数据）、424c5852（待审核提醒）、6fc5bc47（作者数据）。迁移改为 0016，接在 0015 后面，只有一个头。6fc5bc47 之前有 58 项 main 的测试失败，原因都是作者不能再直接发布，或者「有账号的表」多了 `post_reviews`；用例没有去掉，断言没有放宽，改动经评审逐项核对。
+
+### 检查
+
+| 内容 | 提交 | 命令（后端在 `apps/api`，都带卡住就退出的两个选项） | 结果 |
+|---|---|---|---|
+| 全部集成测试，按组分开跑 | a1bc44da | `uv run pytest tests/integration/…` | 1495 passed。没跑 cleanup_fixture、readyz、session_dependency、working_copy_schema |
+| 单元测试 | a1bc44da | `uv run pytest tests/unit` | 968 passed |
+| 用到 `overlapped` 的 15 个文件 | 6c2ff08c | 同上，分两组 | 306 passed；336 passed |
+| 退出后清掉提交次数 | a3d8b562 | `test_author_leave.py test_account_events.py` | 132 passed |
+| 不在名单里的作者 | 315d5e07 | 所有 `test_review_*` 与 `test_author_leave.py` | 353 passed |
+| 类型与格式 | 315d5e07 | `uv run mypy .`、`uv run ruff check .`、`uv run ruff format --check .` | 通过 |
+| 接口客户端与后端一致 | a1bc44da | `make api-contract` | 通过 |
+| 部署模板 | 51a52abd | `deploy/tests/assert_templates.py` | 63 passed，改前改后相同 |
+| 写作页的单元与组件测试 | 994e97da | `pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring src/app` | 2768 passed |
+| 前端类型与格式 | 994e97da | `tsc --noEmit`、`eslint .`、`prettier --check .` | 通过 |
+| 端到端：会打开写作页的全部文件 | 994e97da | `make e2e E2E_ARGS="…"` 分三次 | 119 passed、6 skipped；7 passed；128 passed |
+| 写作页的单元与组件测试（最终代码） | 2b96dc19 | 同上 | 2801 passed |
+| 端到端（最终代码） | 2b96dc19 | `make e2e E2E_ARGS="e2e/write-review.spec.ts e2e/write-images.spec.ts e2e/write-list.spec.ts"` | 38 passed，含真的开两个窗口的一条 |
+
+跳过的 6 项是 `write-quality.spec.ts` 里仓库原有的截图用例，只在设了 `SCREENSHOTS` 时跑，本块没有改它。
+
+### Scenario → 测试
+
+后端测试在 `apps/api/tests/integration/`，测试名以 Requirement 名开头，表里只写后半段。缩写：S = `test_review_submit`，L = `test_review_locks`，D = `test_review_decide`，R = `test_review_read`，P = `test_review_privacy`，O = `test_review_off_list`，X = `test_review_author_left`，A = `test_review_account_deleted`，G = `test_agent_drafts`，B = `test_admin_publish`。网页测试在 `apps/web/src/features/post-authoring/`，端到端是 `apps/web/e2e/write-review.spec.ts`。
+
+#### post-review
+
+| Requirement / Scenario | 测试 |
+|---|---|
+| 提交审核 / 提交新文章 | S `提交新文章`、`同时提交两次只有一次`、`响应丢失后重发得到同一次提交` |
+| 提交审核 / 缺字段 | S `缺字段` |
+| 提交审核 / 地址已被用过 | S `地址已被用过` |
+| 提交审核 / 没有修改与站长 | S `没有修改与站长`、`站长没写完的草稿也是同一个答复` |
+| 提交的图片必须都在 / 先写编号后传图 | S `先写编号后传图`、`已删除的与别人的不算`、`尺寸写错的也不行` |
+| 提交的图片必须都在 / 提交后删图 | D `提交后删图`、`通过与删图同时到达` |
+| 图片编号不换内容 / 通过后再传同一编号 | P `通过后的每一步`（逐字节比较） |
+| 图片编号不换内容 / 删除后再传与恢复 | P `通过后的每一步` |
+| 图片编号不换内容 / 别人用同一编号 | P `通过后的每一步`；X `作者退出后由别人上传` |
+| 等待审核时不能改 / 等待审核时保存 | L `等待审核时保存`、`放弃修改与删除`、`提交先到_同时到的改动被拒绝`、`保存先到_提交的只会是新内容`；Editor.review `写明要先撤回；输入框、标签、语言与图片都只读` |
+| 等待审核时不能改 / 撤回后修改 | S `撤回后修改`；Editor.review `撤回并确认后可以修改` |
+| 等待审核时不能改 / 重复撤回 | S `重复撤回`、`已退回的不能撤回且原因还在` |
+| 等待审核时下线 / 下线后站长通过 | D `下线后站长通过`、`通过与下线同时到达`；L `下线成功并结束审核` |
+| 等待审核时下线 / 下线后再公开 | L `下线后再公开` |
+| 等待审核时下线 / 草稿等待审核时下线 | L `草稿等待审核时下线` |
+| 待审核列表 / 列出两种提交 | R `列出两种提交`、`分页与同一时刻的次序` |
+| 待审核列表 / 没有待审核 | R `没有待审核` |
+| 不在名单里的作者 / 移出名单再加回 | O `移出名单再加回` |
+| 不在名单里的作者 / 藏起一条后的分页 | O `藏起一条后的分页` |
+| 不在名单里的作者 / 名单还在就照常审核 | O `名单还在就照常审核_以后停写也不能藏` |
+| 查看提交的那一版 / 读取图片 | R `读取图片` |
+| 查看提交的那一版 / 撤回后读取 | R `撤回后读取` |
+| 查看提交的那一版 / 退回后接着改 | R `退回后接着改`、`不是提交时的工作稿就读不到` |
+| 通过的就是看到的那一版 / 看的时候作者改了 | D `看的时候作者改了`、`找到之后加锁之前变了`、`通过时保存` |
+| 通过的就是看到的那一版 / 两个窗口同时审 | D `两个窗口同时审`、`同时通过两次只有一次` |
+| 通过的就是看到的那一版 / 通过与撤回同时到达 | D `通过与撤回同时到达`、`通过与撤回修改再提交同时到达` |
+| 作者退出写作时删除审核记录 / 退出后通过 | X `退出后通过` |
+| 作者退出写作时删除审核记录 / 修改在等待审核时保留并匿名 | X `修改在等待审核时退出` |
+| 作者退出写作时删除审核记录 / 退出与通过或提交同时到达 | X `退出与站长处理同时到达`、`退出与提交同时到达` |
+| 作者注销时删除审核记录 / 注销后通过 | D `注销后通过`；A `已注销标记被清掉以后仍没有记录` |
+| 作者注销时删除审核记录 / 注销后用旧令牌 | A `注销后用旧令牌` |
+| 作者注销时删除审核记录 / 注销与提交同时到达 | A `注销与提交同时到达`；D `注销与站长处理同时到达` |
+| 通过并发布 / 通过新文章 | D `通过新文章` |
+| 通过并发布 / 通过修改 | D `通过修改`、`首次发布时间在第二次通过后不变`、`旧地址仍指向这篇` |
+| 通过并发布 / 地址被占用 | D `地址被占用`、`与站长用同一地址发布同时到达` |
+| 退回并写原因 / 退回后再提交 | D `退回后再提交`、`只留最近一次` |
+| 退回并写原因 / 空原因 | D `空原因`、`500字不算首尾空白` |
+| 退回并写原因 / 别人看不到原因 | D `别人看不到原因`、`太长的原因不回显也不进日志` |
+| 再次提交前先看到退回原因 / 另一个窗口不知道被退回 | Editor.review `没有提交，显示原因并把焦点移过去；再点一次就提交`、`改了正文：先存上…`；端到端 `两个窗口：旧窗口只看过第一次的原因…` |
+| 再次提交前先看到退回原因 / 又被退回一次 | Editor.review `只看过第一次的原因：不提交，显示第二次的`；同一条端到端 |
+| 再次提交前先看到退回原因 / 读不到最新状态 | Editor.review `没有提交，写提交失败的原因，内容都在`；saveController 同名用例 |
+| 再次提交前先看到退回原因 / 别处已经提交、通过、下线或放弃修改 | 见下面 D19 的表 |
+| 审核接口只对站长开放 / 各种身份 | R `各种身份`；test_admin_access `没配置站长时谁都一样`、`不查作者名单`、`写请求的检查次序` |
+| 审核接口只对站长开放 / 猜编号 | R `各种身份`、`别的请求方法也像没有这个地址` |
+| 没通过的内容不公开 / 新文章等待审核或被退回 | P `新文章等待审核或被退回` |
+| 没通过的内容不公开 / 收藏过的文章下线后再提交 | P `收藏过的文章下线后再提交` |
+| 没通过的内容不公开 / 已发布的文章改过 | P `已发布的文章改过`；每个公开接口都查到：P `每个公开接口都在出口表里` |
+| 提交次数上限 / 第四篇 | S `第四篇`、`被退回的和别人的不占位置` |
+| 提交次数上限 / 反复撤回再提交 | S `反复撤回再提交`、`因别的原因没成功的不计次数` |
+| 提交留下一行记录 / 提交成功 | S `提交成功`；`deploy/tests/assert_templates.py` 的 `test_review_log_wording` |
+| 提交留下一行记录 / 提交失败 | S `提交失败`、`数据库没有提交成功时不记` |
+| 代存的草稿不进审核 / 代存后发布 | G `代存后发布` |
+| 代存的草稿不进审核 / 作者碰不到代存草稿 | G `作者碰不到代存草稿` |
+
+#### post-authoring
+
+| Requirement / Scenario | 测试 |
+|---|---|
+| 发布与更新 / 首次发布草稿 | B `首次发布草稿` |
+| 发布与更新 / 缺字段不能发布 | B `缺字段不能发布` |
+| 发布与更新 / 更新已发布文章 | B `更新已发布文章__发布修改后更新时间变晚` |
+| 发布与更新 / 下线后再发布 | B `下线后再发布` |
+| 发布与更新 / 站长以外的作者直接发布 | B `站长以外的作者直接发布`、`…_答复不透露文章的情况` |
+| 文章管理列表 / 三种状态、审核状态、超过一页 | PostTable `三种状态`、`审核状态`、`超过一页`；端到端 `提交、撤回、退回、再提交、通过` |
+| 文章管理列表 / 只列自己的 | test_admin_ownership `只列自己的` |
+| 按文章状态提供操作 / 已发布文章保存后读者看不到 | Editor.review `提示站长通过后才换`；端到端 `已发布文章的修改在等待审核…` |
+| 按文章状态提供操作 / 没有修改时 | Actions.review `其他作者：「提交审核」「放弃修改」不可用，原因不提更新`；站长：ownerPages `站长的编辑页：已发布` |
+| 按文章状态提供操作 / 其他作者的草稿 | Editor.review `草稿 / 新文章：有「提交审核」「预览」「保存草稿」，没有「发布」` |
+| 按文章状态提供操作 / 等待审核时 | Editor.review `写明要先撤回…`、`撤回并确认后可以修改`；端到端 `只用键盘提交与撤回` |
+| 按文章状态提供操作 / 被退回后 | Editor.review `上方写「需要修改」与原因…`、`保存修改不去掉原因` |
+| 写作页显示我的额度 / 显示与提示、额度读取失败 | QuotaCard 同名用例；端到端 `write-quota.spec.ts` |
+
+**点「提交审核」时，这个窗口还不知道的变化（design D19 的表）**，用例在 `Editor.review.test.tsx` 的「再次提交前先看到退回原因」里：
+
+| 别处发生了什么 | 测试 |
+|---|---|
+| 被退回，这个窗口没显示过原因 | 见上表第一行 |
+| 已经提交，内容相同 | `已经提交，内容相同：换成等待审核，不再提交，不说成这次提交的` |
+| 已经提交，内容不同 | `已经提交，内容不同：…写明别处改过`、`…这里有没保存的字：都留着…` |
+| 站长已经通过 | `已经通过：…不说已提交`、`已经通过，这里有没保存的字：…请作者选，没有提交` |
+| 已下线 | `已下线：…`、`已下线，这里有没保存的字：…` |
+| 已放弃修改 | `已放弃修改：…`、`已放弃修改，这里有没保存的字：…` |
+
+站长的发布、下线，以及放弃修改和撤回都不多读一次：saveController `不多读一次：只有一个请求`。
+
+站长的写作页没有变：改代码之前录了 18 份快照，改后相同；评审又拿旧代码单独核对过一次，也相同。
+
+### 反证：去掉检查，测试会失败
+
+每次只改一处，跑完改回，再核对产品代码没有留下改动。
+
+**没通过的内容不公开**（跑 `test_review_privacy.py`，e1 另跑 `test_search_api.py`）
+
+| 去掉或改坏什么 | 失败的测试 | 怎么失败 |
+|---|---|---|
+| `_published()` 不看状态 | 收藏过的文章下线后再提交 | 12 个公开位置出现旧内容 |
+| 图片公开查询不看状态 | 同上 | 图片地址能打开 |
+| 收藏列表不看状态 | 同上 | 收藏列表里有标题和地址 |
+| 读者的数据导出不看状态 | 同上 | 导出里有标题和地址 |
+| 搜索取内容时不看状态（e1） | test_search_api 取内容时已下线的文章跳过 | 多出一篇 |
+| 作者主页的查询不看状态 | 收藏过的文章下线后再提交 | 作者被列出，数出 1 篇 |
+| 点赞按任何地址找文章 | 同上 | 出现 200、204，应当全是 404 |
+| 文章总数不看状态 | 同上 | 数出 3，应为 2 |
+| 收藏总数不看状态 | 同上 | 数出 1，应为 0 |
+| 同一编号再次上传时换掉原图 | 图片编号不换内容 | 公开的字节变了 |
+| 删除后再上传时换掉原图 | 图片编号不换内容 | 得到 200，应为 409 |
+| 订阅源的标题取自工作稿 | 已发布的文章改过 | 订阅源里有新标题 |
+| 工作稿提到图片就公开图片 | 三种情况都失败 | 图片地址能打开 |
+| 多一个公开接口 | 每个公开接口都在出口表里 | 多出 `GET /api/v1/latest` |
+
+前七行只有「下线后再提交」会失败：从没通过的文章在公开表里没有行，已发布又改过的那一行仍是旧版，所以只有它靠状态挡住。另外两种由「取自工作稿」的两行证明抓得到。
+
+**通过与退回**（`test_review_decide.py`）：去掉编号核对 2 项失败，去掉「等待审核」核对 1 项，去掉版本核对 2 项，通过时没删到记录也放行 1 项，不提交数据库 1 项，不核对图片 1 项，退回时没改到行也放行 1 项。去掉审核记录的行锁没有测试失败：删不到行的那一处检查也挡得住。
+
+**审核读取与权限**：错误的请求方法回 405、先读正文再查权限、四个条件（等待审核、版本、作者、没删）、图片要被正文提到、同一时刻的次序，逐个去掉都有 1 到 3 项失败。
+
+**退出与注销**：不删记录 30 项失败；通过与退回不拿名单行 6 项失败（真的死锁）；不换成 review_gone 12 项失败；没拿到排它锁就删 2 项失败。
+
+**提交记录**：日志写成 `review submitted`、删掉、少一个字母、多带 `extra`，四种都让模板检查失败。
+
+**不在名单里的作者**：旧代码会列出、计数并给出详情和图片；只在列表里藏、不在总数里藏，分页测试失败。
+
+**作者看到的文字**：把给作者的 9 处文案换成站长的，18 项测试失败。
+
+**再次提交前先看到退回原因**：在加这个功能之前的代码上，打开一篇草稿，在别处把它退回，再点一次「提交审核」。应当是「页面显示了原因，服务器上仍是 returned」，实际是「发出提交，服务器上的审核状态：pending」，原因从没显示过（1 failed）。
+
+### Task 9「先失败」的证明（2027-01-01 重跑）
+
+`apps/web/src` 临时换成改动之前的 e826cb33，放上 994e97da 的七个测试文件与站长的快照；`isOwner.ts` 与 `ReviewNote.tsx` 那时还没有，放了什么都不做的空壳。跑完已还原。
+
+`CI=1 pnpm --dir apps/web exec vitest run src/features/post-authoring/{Actions.review,Editor.review,PostTable,ReviewNote,ownerPages,confirmText,messages}.test`
+
+```
+Test Files  5 failed | 2 passed (7)
+     Tests  67 failed | 693 passed (760)
+失败的文件：Actions.review 42，Editor.review 12，confirmText 6，ReviewNote 5，PostTable 2
+最多的原因：
+  16  Unable to find an accessible element with the role "button" and name "提交审核"
+  11  Unable to find an accessible element with the role "button" and name "撤回"
+   4  TypeError: submitConfirm is not a function
+   1  expected [ '发布', '保存草稿', '删除草稿' ] to deeply equal [ '提交审核', '保存草稿', '删除草稿' ]
+```
+
+没有失败的两个文件：ownerPages 是站长的快照，在旧代码上通过，说明站长的页面没有变；messages 的给作者的文字另有上面的反证（换成站长的文字，18 项失败）。
+
+### 评审时误改过 `apps/web/node_modules`
+
+2027-01-01 17:03，Task 9 的评审子代理在 `.superpowers/` 里放了一份旧代码核对站长的快照，把真的 `node_modules` 链接了进去；`pnpm exec` 自动安装时经这个链接改写了真的目录，31 个链接绕到了那份临时目录，仍然指向同样的包。当时写作页的 10 个端到端文件正在跑，结果是 128 项通过。测试结束后用 `pnpm --dir apps/web install --frozen-lockfile` 按锁文件装回，确认没有链接再经过临时目录，然后删掉它；之后 `tsc` 与 Vitest 2768 项通过。锁文件和仓库没有变。因此页面和端到端以 GitHub 上整套跑的结果为准。
+
+### 基线自检
+
+按 design.md 的 Baseline Compliance 核对，偏离只有那里写明的三处：站长的待审核查询不带 `user_id`；审核记录的导出由 ⑦ 接上；新表没有 `created_at`、`updated_at`（D13）。能力地图已加 `post-review`。
+
+### 没有验证
+
+- `make check` 与完整的 `make e2e`（任务 3.4），等 PR 上的 GitHub 检查；页面和端到端以它为准。
+- 没有在真实的手机和读屏软件上试过，只有自动检查。
+- 停写还不存在，守着它的测试只试了「名单还在」的作者（D20）。
+- 「站长读取之后、加锁之前，作者被手工移出名单」没有单独的测试；退出和注销走同一处拒绝，都有测试。
+- 读最新状态和发出提交之间有很短的间隔；作者在别处的提交和站长的退回都正好落在这中间时，那次的原因没人看到。接口不变，接受（协调者决定，design 的风险里写明）。
+- Task 13 的保存控制器用例是写完代码以后补的，没有先看到它们失败；主要的一条有上面的反证。
+
 ### 卡住的后端测试
 
 **现象**：2027-01-01 约 14:46 起的一份后端测试（合并 804567f4 之后的第二组：test_migrations、test_agent_drafts、test_review_submit、test_review_account_deleted、test_review_decide、test_review_privacy）不再往前走，16:20 由实施会话停掉，结果作废。停的时候没有留下停在哪条测试的记录。停之前的数据库快照：注销通知在等作者名单行的排它锁；拿着这一行共享锁的事务停在 `idle in transaction`，没有在等锁。
@@ -23,3 +272,15 @@
 **那一组有没有完整重跑过**：有。最终代码（a1bc44da）上六个文件都完整跑过并通过：test_migrations 16 项、test_agent_drafts 78 项、test_review_submit 44 项、test_review_account_deleted 19 项、test_review_decide 92 项、test_review_privacy 5 项，共 254 项。
 
 **没查到的**：Task 4 有一次 1264 项跑了 37 分 22 秒。它最后全部通过，自己锁住自己的测试不会自己结束，所以不是同一个原因。真正的原因没有查到。
+
+## OpenSpec Verify
+
+还没有做。
+
+## Baseline Compliance
+
+还没有做，由 verify 阶段写。
+
+## Human Acceptance
+
+还没有做。
