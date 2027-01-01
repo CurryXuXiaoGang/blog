@@ -10,6 +10,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 不改全局 `.tap-target`；不改 `expectTapTarget`、不放宽任何检查；不加依赖、不加权限。
 - 不改 PR 39 改动的文件（含 `test_feeds_api.py`、`feeds/service.py`、`articleJsonLd.ts`）；改坏代码做反向证明后必须改回。
 - 站长简介为空时不改文字和版面。
+- 不动首页标题那一行的样式（`HomeLayout.module.css` 的 `.titleRow`、`.title` 及其内容）。
 - e2e 只跑 `make e2e E2E_ARGS="e2e/authors.spec.ts"`；跑之前看 `docker ps`，有 curryxu-e2e 容器就等，不停它；一次只跑一份。不跑整套 make check / make e2e。
 - 后端测试加 `-v -o faulthandler_timeout=150 -o faulthandler_exit_on_timeout=true`；DOCKER_HOST 见 arch.md §2。
 - 「草稿和下线的文章不会出现在公开列表里」这类测试失败：完整输出存进 .superpowers/，停下上报，不重跑。
@@ -53,7 +54,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Files: `deploy/tests/assert_templates.py`、`deploy/tests/run.sh`、`deploy/cfn/app.yaml`、`deploy/README.md`
 - RED: `test_app_author_profiles_switch` 期望 `'Default': 'true'`，注册名改为「线上保持开启作者资料 / 应用栈参数只取 true 或 false，默认开启」；run.sh 用例 26 断言 ` AuthorProfilesEnabled=true`。两者先失败。
   用例 29b2 改为把副本默认值设成 `false`、断言传 `false`（改模板默认值就传新值；这条改前改后都应通过）。回滚用例保留现有断言，注释补一句：`cloudformation deploy` 对没传的参数沿用栈里的值，所以回滚不会关掉开关，也不受模板新默认值影响。
-- GREEN: `app.yaml` 里 `AuthorProfilesEnabled` 的 `Default: 'true'`，只改这一个值。README「作者资料功能开关」一节写：已经打开（以合并发布为准）；为什么一直开着（curryxu.com 首页靠文章列表的 author 分出哪篇是站长写的，关掉后是 null）；要关先告诉维护 curryxu.com 首页的「curryxu主页」和站长；怎么关（`Default` 改回 `'false'` 发 PR）；回滚不改它。「规格与期望任务数」一节的显式传参清单补上 `AuthorProfilesEnabled`。
+- GREEN: `app.yaml` 里 `AuthorProfilesEnabled` 的 `Default: 'true'`，只改这一个值。README「作者资料功能开关」一节写：已经打开（以合并发布为准）；为什么一直开着（curryxu.com 首页靠文章列表的 author 分出哪篇是站长写的，关掉后是 null）；要关先告诉维护 curryxu.com 首页的「curryxu主页」和站长；怎么关（`Default` 改回 `'false'` 发 PR）；回滚不改它。README 里「打开前必须先对照隐私政策核对」改成已核对过（2027-01-01）；并加一条：打开「开放写作」之前「笔名审核」（add-profile-review）必须先上线，否则还没有公开文章的人作者主页也打得开，与政策「第一篇文章通过以后才公开」不符；来源写「协调者转来的政策核对结论」。「规格与期望任务数」一节的显式传参清单补上 `AuthorProfilesEnabled`。
 - Verify: `bash deploy/tests/run.sh` 全过；模板断言全过（调用方式照 Makefile 的 deploy-check）。
 - Commit: 与 Task 3 合为 `feat(deploy): switch author profiles on`
 
