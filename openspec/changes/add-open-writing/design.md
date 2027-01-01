@@ -49,6 +49,7 @@
 - **D25 服务端与页面分两个会话写** —— 页面（3.1 到 3.7）在 `feature/add-open-writing-web`，只改 `apps/web`，不动生成的客户端，写完合回本分支；接口形状先单独提交一次 —— 协调者决定，2027-01-02。
 - **D26 开始写作的接口**：不合格的字段答 400 `validation_failed` 加 `errors`（`handle_taken`、`handle_retired`、`handle_invalid`、`agreement_required` 与笔名、简介原有的几种都是其中一项），页面才能指到字段；整张表的失败才用单独的 code：`guidelines_changed`、`writers_full`、`owner_writes`（409）、`start_limit`（429）、`writing_stopped`（403）。「我现在能不能写」沿用 `GET /api/v1/admin/me`，不加新接口 —— Agent 自定。
 - **D27 开始写作的几处次序与边角** —— 次数在提交前计、提交失败就退还（计次时还握着账号锁，注销清计数一定在它之后）；先看次数、再看名额，两者都在字段检查之前；格式不合格时先只说格式与没勾选，占用等格式对了才说；站长不看正文就答 409；名单里有行却没有资料的账号答现有的 404 `profile_missing`，不补建；账号编号是内部标记的开始写作答 403 `not_author`，守卫本身不另查 —— Agent 自定。
+- **D28 互斥带来的两处行为** —— 停写后中途退出的写请求答 403 `writing_stopped`（`canLeave` 0），不答 `not_author`；退出先拿账号锁，所以它和本账号进行中的点赞、收藏、读者数据删除互相等待，本账号的图片卡在存储里而退出在等时，这些操作也跟着等 —— Agent 自定。
 
 **页面文字**（守则正文另见定稿；给主人看过之前都算草稿，先照它做；来源 Agent 自定，协调者 2027-01-02 同意先用）
 

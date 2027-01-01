@@ -35,6 +35,9 @@ async def hold_membership(
         return
     if not await lock_member(session, user_id):
         await refuse_deleted(session, user_id)  # gone from the list because the account is gone
+        stopped_at = (await find_writer(session, user_id)).stopped_at
+        if stopped_at is not None:  # stopped, and then left
+            raise writing_stopped(stopped_at, listed=False)
         raise ForbiddenError("该账号不能写作", extra={"code": "not_author"})
     if by_owner:
         return

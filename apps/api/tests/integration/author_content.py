@@ -25,7 +25,7 @@ OWNED = {"posts", "post_working_copies", "media", "author_profiles", "authors", 
 SITE_OWNED = OWNED - {"authors", "post_reviews"}
 # a reader's, removed by `erase_deleted_account` and not by anything an author does
 READER_OWNED = {"readers", "deleted_accounts", "post_likes", "post_favorites"}
-# set by the site owner, not content: leaving keeps it
+# set by the site owner, not content: leaving keeps it, and only the account's deletion removes it
 STOP_OWNED = {"writing_stops"}
 
 Rows = dict[str, list[dict[str, Any]]]
