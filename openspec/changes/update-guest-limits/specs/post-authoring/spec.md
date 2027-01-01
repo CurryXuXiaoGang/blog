@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 每天新建草稿的上限
-站长以外的作者每个自然日（Asia/Shanghai）最多新建 50 篇草稿，删掉的也计；超出 MUST 返回 429（code 为 daily_draft_limit）并说明次日 00:00 恢复，已输入内容 MUST 保留在本机备份。重复提交同一编号 MUST NOT 计数。站长与代存 MUST NOT 受限。
+站长以外的作者每个自然日（Asia/Shanghai）最多新建 50 篇草稿，删掉的也计；超出 MUST 返回 429（code 为 daily_draft_limit）并说明次日 00:00 恢复，已输入内容 MUST 保留在本机备份，恢复前页面 MUST NOT 自动重试，到时间后自动再保存一次。重复提交同一编号 MUST NOT 计数。站长与代存 MUST NOT 受限。
 
 #### Scenario: 反复新建再删除
 - **GIVEN** 甲今天新建并删除了 50 篇
@@ -16,12 +16,12 @@
 - **THEN** 都成功
 
 ### Requirement: 写请求的频率上限
-站长以外的每个账号每分钟最多 120 次写请求；超出 MUST 返回 429（code 为 too_fast）带 Retry-After 且不改动数据。页面 MUST 保留输入，到时间后自动再保存。
+站长以外的每个账号每分钟最多 120 次写请求；超出 MUST 返回 429（code 为 too_fast）带 Retry-After 且不改动数据。页面 MUST 保留输入，到时间前不自动重试，到时间后自动再保存一次；不会自动重来的操作（发布、传图、改资料等）写「操作太快，{n} 秒后再试」。
 
 #### Scenario: 连续写
 - **GIVEN** 甲在一分钟内已发出 120 次保存
 - **WHEN** 甲再保存
-- **THEN** 响应 429 带 Retry-After，内容与版本不变；到时间后自动保存成功
+- **THEN** 响应 429 带 Retry-After，内容与版本不变，页面写「写得太快，{n} 秒后自动再保存」；等待期间接着打字不发请求，到时间后自动保存成功，打的字都在
 
 #### Scenario: 站长不受限
 - **WHEN** 站长一分钟内发出 121 次保存
