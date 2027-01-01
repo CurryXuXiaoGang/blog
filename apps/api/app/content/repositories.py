@@ -283,6 +283,18 @@ async def count_drafts(session: AsyncSession, *, owner_id: str | None) -> int:
     return (await session.execute(statement)).scalar_one()
 
 
+async def count_created_drafts_since(
+    session: AsyncSession, since: datetime, *, owner_id: str | None
+) -> int:
+    """Working copies made at `since` or later, whether or not they are deleted or published."""
+    statement = (
+        select(func.count())
+        .select_from(PostWorkingCopy)
+        .where(owned_by(PostWorkingCopy.user_id, owner_id), PostWorkingCopy.created_at >= since)
+    )
+    return (await session.execute(statement)).scalar_one()
+
+
 async def count_first_published_since(
     session: AsyncSession, since: datetime, *, owner_id: str | None
 ) -> int:

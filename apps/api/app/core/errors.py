@@ -55,6 +55,10 @@ class NotFoundError(DomainError):
     status_code = 404
 
 
+class RequestTimeoutError(DomainError):
+    status_code = 408
+
+
 class ConflictError(DomainError):
     status_code = 409
 

@@ -19,6 +19,8 @@ const REFUSALS = new Map<string, WriteKey>([
   ['id_in_use', 'idInUse'],
   ['media_gone', 'mediaGone'],
   ['site_full', 'siteFull'],
+  ['upload_busy', 'uploadBusy'],
+  ['upload_timeout', 'slowTimeout'],
   ['storage_unavailable', 'storageUnavailable'],
   ['slug_taken', 'slugTaken'],
   ['missing_image', 'missingImage'],
@@ -48,6 +50,12 @@ export function refusalProblem(code: string, params?: Record<string, number>): P
   }
   const key = REFUSALS.get(code)
   return key ? { key } : UNKNOWN
+}
+
+/** Too many writes in a minute; `saving` where the page saves again by itself. */
+export function tooFastProblem(seconds: number, saving = false): Problem {
+  // Never "in 0 s": this page waits a second at least.
+  return { key: saving ? 'tooFastSaving' : 'tooFast', values: { n: Math.max(1, seconds) } }
 }
 
 export function fieldProblem({ field, code, message }: FieldError): Problem {
