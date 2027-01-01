@@ -12,7 +12,7 @@
 - **D2 接口放 `content/owner_stats/`（router、service、repositories、schemas）** —— 备选：散到各模块 —— 一处即可审查给站长看了什么 —— 来源：Agent 自定 —— 依据：arch.md §3。
 - **D3 顺序是令牌、站长、开关** —— 备选：先看开关（陌生人能知道开关状态）—— 来源：Agent 自定。
 - **D4 响应头沿用私有接口的 `private, no-store`** —— 来源：Agent 自定 —— 依据：约定 0.3。
-- **D5 还没有每天记录时 `since` 取当天** —— 备选：`null`（约定写的是日期，调用方可能按回复不合格处理）—— 来源：Agent 自定。
+- **D5 还没有每天记录时 `since` 为 `null`，累计排行照给** —— 备选：取当天 —— 调用方（curryxu 主页）定的口径 —— 来源：人确认（协调者补充 1，2027-01-01）。
 - **D6 `topPosts` 只列读过的公开文章** —— 备选：用 0 次的补满 5 篇 —— 来源：Agent 自定。
 - **D7 `penName` 取作者资料里的笔名，不看 `author_profiles_enabled`** —— 备选：开关关时给 `null` —— 这是给站长看的，政策写明给站长看笔名 —— 来源：Agent 自定。
 - **D8 `likesAndFavorites` 数全部记录，含已下线文章的** —— 约定写「记录数」—— 来源：Agent 自定。

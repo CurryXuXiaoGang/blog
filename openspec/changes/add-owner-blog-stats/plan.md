@@ -23,7 +23,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `make api-client` 生成 `apps/api/openapi.json` 与 `apps/web/src/lib/api-client/`；`docs/baseline/prod.md` §3 加 `owner-stats` 行
 - Interfaces:
   - `TokenVerifier.verify_owner_query(token: str | None) -> str`（返回 sub；受众 `blog-owner`，`type` 必须 `owner.query`；不记日志内容）
-  - `GET /internal/owner/overview?days:int=30` → `{daily:[{date,views}], since, views, topPosts:[{title,views}]}`
+  - `GET /internal/owner/overview?days:int=30` → `{daily:[{date,views}], since: date|null, views, topPosts:[{title,views}]}`（还没有每天记录时 since 为 null、daily 空、views 0、topPosts 照给）
   - `POST /internal/owner/users {ids: list[str] (1..50, 每个 1..128 字符、不含 NUL)}` → `{users:{id:{publishedPosts,likesAndFavorites}}}`
   - `POST /internal/owner/user {id}` → `{penName, publishedPosts, likesAndFavorites, published:[{at}], pending:[{at}]}`
   - 字段用 `CamelModel`

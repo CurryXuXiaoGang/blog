@@ -41,7 +41,7 @@
 - **THEN** 日志里没有该编号和令牌
 
 ### Requirement: 全站阅读统计
-`GET /api/v1/internal/owner/overview?days=` SHALL 返回 `daily`、`since`、`views`、`topPosts`。`days` 只能是 7、30、90，缺省 30，其他值 400。范围是到昨天为止的 N 个北京日历日。`daily` 从 `since` 起每天一条 `{date, views}`，没人读是 0；`since` 是每天总数最早的记录日期，还没有记录时是当天；`views` 是 `daily` 之和。`topPosts` 是按累计阅读量从多到少的至多 5 篇公开中且读过的文章 `{title, views}`。阅读量开关关闭时 MUST 返回 404。
+`GET /api/v1/internal/owner/overview?days=` SHALL 返回 `daily`、`since`、`views`、`topPosts`。`days` 只能是 7、30、90，缺省 30，其他值 400。范围是到昨天为止的 N 个北京日历日。`daily` 从 `since` 起每天一条 `{date, views}`，没人读是 0；`since` 是每天总数最早的记录日期，还没有记录时是 `null`（`daily` 为空、`views` 为 0，`topPosts` 照给）；`views` 是 `daily` 之和。`topPosts` 是按累计阅读量从多到少的至多 5 篇公开中且读过的文章 `{title, views}`。阅读量开关关闭时 MUST 返回 404。
 
 #### Scenario: 有记录
 - **GIVEN** 记录从 3 天前开始，前 3 天里有一天没人读
@@ -50,7 +50,7 @@
 
 #### Scenario: 还没有记录
 - **WHEN** 开关已开但还没有任何每天记录
-- **THEN** `daily` 为空，`views` 为 0，`since` 是当天
+- **THEN** `daily` 为空，`views` 为 0，`since` 是 `null`，`topPosts` 照常列出
 
 #### Scenario: 热门文章
 - **GIVEN** 6 篇公开文章和 1 篇下线文章都读过

@@ -21,7 +21,9 @@ PROBLEM_JSON = "application/problem+json"
 _ADMIN_PREFIX = "/api/v1/admin/"
 # the API of a signed-in reader
 _READER_PREFIX = "/api/v1/me/"
-# neither is ever cached
+# what the site owner's console asks, server to server
+_OWNER_PREFIX = "/api/v1/internal/owner/"
+# none of them is ever cached
 PRIVATE_HEADERS = {"Cache-Control": "private, no-store"}
 
 _ERROR_CODES = {"missing": "required", "string_too_long": "too_long", "too_long": "too_long"}
@@ -38,7 +40,7 @@ def is_reader_path(path: str) -> bool:
 
 
 def is_private_path(path: str) -> bool:
-    return is_admin_path(path) or is_reader_path(path)
+    return is_admin_path(path) or is_reader_path(path) or path.startswith(_OWNER_PREFIX)
 
 
 class ProblemDetails(CamelModel):
