@@ -31,6 +31,7 @@ from tests.integration.admin_client import (
 )
 from tests.integration.author_content import (
     AT,
+    BIO,
     OWNED,
     PEN_NAME,
     Rows,
@@ -42,7 +43,7 @@ from tests.integration.author_content import (
     view_counts_of,
     working_copy,
 )
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 
 _URL = "/api/v1/internal/account-events"
 _SUB = "900000000789"
@@ -379,6 +380,30 @@ async def test_账号注销后处理作者内容__保留匿名的文章不受影
         assert (await reader.get("/api/v1/posts/kept")).status_code == 200
 
     assert rows_of(await stored_rows(db_session), "departed") == before
+
+
+async def test_账号注销后处理作者内容__不在作者名单上的账号(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await seed_others(db_session)
+    await make_profile(db_session, "former", PEN_NAME, user_id=STRANGER, bio=BIO)
+    await make_post(db_session, "former-live", published_at=AT, user_id=STRANGER)
+    db_session.add_all([working_copy(STRANGER), image_row(STRANGER)])
+    await db_session.commit()
+    before = await stored_rows(db_session)
+    _assert_seeded(before)
+    seeded = rows_of(before, STRANGER)
+    assert all(seeded[name] for name in OWNED - {"authors"})
+    assert not seeded["authors"]
+
+    async with _notices(postgres_url, build_app(postgres_url)) as client:
+        assert await _notify(client, STRANGER) == 204
+
+    after = await stored_rows(db_session)
+    assert not any(rows_of(after, STRANGER).values())
+    owner = rows_of(before, None)
+    assert rows_of(after, None) == owner
+    assert view_counts_of(after, owner["posts"]) == view_counts_of(before, owner["posts"])
 
 
 @pytest.mark.parametrize("account_id", [WRITER, WRITER_B, STRANGER])
