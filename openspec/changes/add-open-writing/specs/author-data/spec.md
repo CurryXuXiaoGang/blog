@@ -20,6 +20,29 @@
 - **WHEN** 页面再问甲的状态
 - **THEN** 响应 200，页面显示「没有退出成功」与「重试」
 
+### Requirement: 网址里看不出某个人的状态
+负载均衡的访问日志会记下完整网址与 IP，所以网址 MUST NOT 写出某个人的状态。浏览器直接打开下载地址被拒而转回导出页时，网址里的原因 MUST 只能是 export_busy、export_limit、export_spent 三种，其余一律写成 refused，MUST NOT 带等待时间。「开始写作」的填写内容 MUST NOT 进网址。写作页面说明某人不能写时，在他点链接之前 MUST NOT 请求开始写作页的地址。
+
+#### Scenario: 各种拒绝的网址都一样
+- **GIVEN** 没登录、没开始写作、被停写后退出、没开两步验证（开放写作关闭而没开始过的，与站长）、开了两步验证而不是作者的五种人，以及图片存储不可用时的作者
+- **WHEN** 各自用浏览器直接打开下载地址
+- **THEN** 转回的网址逐字相同，都是 /write/data?refused=refused
+
+#### Scenario: 页面认得的三种原因
+- **GIVEN** 甲同时下载太多；另一次次数用完；再一次同一份已被请求 30 次且次数用完
+- **WHEN** 用浏览器直接打开下载地址
+- **THEN** 网址里依次只有 refused=export_busy、refused=export_limit、refused=export_spent，没有等待时间；页面照常说明要等多久
+
+#### Scenario: 没开始写作的人打开写作页
+- **GIVEN** 开放写作开启，乙登录了、没开始过
+- **WHEN** 乙打开 /write，看到「先填一下笔名」，没有点任何链接
+- **THEN** 浏览器没有请求过 /write/start 开头的地址
+
+#### Scenario: 脚本没加载好就提交
+- **GIVEN** 乙在 /write/start 填了笔名与主页地址，页面脚本没有运行
+- **WHEN** 乙提交表单
+- **THEN** 发出的请求网址里没有笔名、主页地址与简介
+
 ## MODIFIED Requirements
 
 ### Requirement: 导出自己的内容

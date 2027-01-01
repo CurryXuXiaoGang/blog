@@ -104,7 +104,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: open-writing / 开始写作；post-authoring / 身份不够时的页面；author-data / 退出的回应丢了也认得出
 - Files: Modify `features/author-data/DataPanel.tsx` 与测试；Create `apps/web/src/app/write/start/page.tsx`、`features/open-writing/StartForm.tsx`；Modify `lib/{admin-api,reader-api}.ts`、`features/post-authoring/{AuthNotice.tsx,saveController.ts,messages.ts,serverReasons.json}` 与测试；生成接口客户端
 - Interfaces: `AdminFailure` 加 `not_started`、`writing_paused`、`{kind: 'writing_stopped'; stoppedAt: number}`，都算身份失败；时间按 Asia/Shanghai 显示到秒
-- RED: 退出丢了回应后再问得到 not_started、writing_stopped、mfa_required、not_author 各一条都显示「已退出写作」，先证明现在的代码误报前三种；200、401、断网、500 各一条不显示；第二次点退出直接得到这四种时同样算；规格每个场景的中英文文字；不勾选不发请求并说明原因；失败保留输入、焦点到第一个错误；编辑途中变成停写时输入与本机备份都在；`/write/start` 已开始过的人直接到 `/write`。
+- RED: 退出丢了回应后再问得到 not_started、writing_stopped、mfa_required、not_author 各一条都显示「已退出写作」，先证明现在的代码误报前三种；200、401、断网、500 各一条不显示；第二次点退出直接得到这四种时同样算；规格每个场景的中英文文字；不勾选不发请求并说明原因；失败保留输入、焦点到第一个错误；「先填一下笔名」的链接是普通 `<a>`，显示它时没有预取（照 `WriteEntry` 的做法）；表单控件都没有 `name`（D24）；编辑途中变成停写时输入与本机备份都在；`/write/start` 已开始过的人直接到 `/write`。
 - GREEN: 文字照 design.md 的「页面文字」表；「同意」链接用页脚已有的用户协议与隐私政策地址。
 - Verify: `pnpm --dir apps/web exec vitest run src/lib src/features/open-writing src/features/post-authoring src/app/write`；`make api-contract`
 - Commit: `feat(web): start writing with a pen name`
@@ -140,6 +140,18 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `uv run pytest tests/integration/test_feeds_api.py tests/integration/test_author_profiles.py tests/integration/test_author_leave.py`
 - Commit: `feat(api): word the feed in Chinese and English at once`
 
+### Task 11: 下载被拒的网址不写原因
+- OpenSpec tasks: 3.9
+- Proves: author-data / 网址里看不出某个人的状态
+- 在 Task 8 之后、Task 9 之前做。先 `git fetch origin`、merge origin/main；还没有 `app/content/author_data/router.py` 的 `_back_to_page`（PR 47）就跳过：3.9 不勾，verification.md 与状态文件写「待 PR 47」，接着做 Task 9。
+- 合进 PR 47 后，`author-data` 增量里的「导出自己的内容」要以 main 的新正文为底重写，只改「谁能下载」那半句，否则归档会把它的改动盖掉。
+- Files: Modify `app/content/author_data/router.py`；Test `tests/integration/test_author_export.py`
+- Interfaces: `_back_to_page(refused)`：code 不在 `{"export_busy", "export_limit", "export_spent"}` 时写 `refused`；不再带 `wait`
+- RED: 参数化六种拒绝（unauthenticated、not_started、writing_stopped、mfa_required、not_author、storage_unavailable），断言 Location 逐字都是 `/write/data?refused=refused`；现在的代码会写出各自的原因。三种认识的各一条，没有 `wait`。PR 47 里断言旧网址的几处（带 `wait`、`unauthenticated`、`not_author`、`storage_unavailable`）是被本条取代的行为，改成新值，逐条记进 verification.md；其余断言不改。
+- GREEN: 一个集合、一行判断。
+- Verify: `uv run pytest tests/integration/test_author_export.py`；`pnpm --dir apps/web exec vitest run src/features/author-data`
+- Commit: `fix(api): keep the reason of a refused download out of the address`
+
 ## Review Focus
 
 1. 站长没过两步验证时，有没有任何一条路落到普通作者，或往库里写站长的编号。
@@ -148,6 +160,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 4. 别人的响应里有没有站长的草稿。
 5. 被停写的人的提交有没有从待审核列表里消失。
 6. 守则有没有一个字和定稿不同。
+7. 有没有哪个网址能看出某个人的状态。
 
 ## Coverage: tasks.md → Plan Task
 
@@ -162,4 +175,5 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 3.1、3.4、3.6 | 7 |
 | 3.5 | 8 |
 | 3.8 | 10 |
+| 3.9 | 11 |
 | 4.1、4.2 | 9 |
