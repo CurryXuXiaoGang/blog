@@ -96,7 +96,7 @@
 |---|---|
 | `vitest run --maxWorkers=2 TagField.test.tsx` | 107 passed（新增「与下面的距离比各行之间大」，先看到失败：还没有这条样式） |
 | 同上，`Editor.test.tsx` / `Editor.review.test.tsx` / `ownerPages.test.tsx` / `messages.test.ts` | 229 / 51 / 18 / 684 passed |
-| 同上，`no-hardcoded-values.test.ts` | 第一次 1 failed（「去掉下划线的地方」那条，当时没有留下失败原因），没改代码接着跑两次都是 4 passed；当时几个检查同时在跑，怀疑是太慢超时，没有证实，以 CI 为准 |
+| 同上，`no-hardcoded-values.test.ts` | 两次失败（「去掉下划线的地方」那条），两次都是没改代码接着跑两遍、都 4 passed。第二次留下了原因：`Test timed out in 5000ms`，那时最近一分钟负载约 47；第一次没有留下原因 |
 | `tsc --noEmit`；`eslint` 与 `prettier --check`（`post-authoring` 整个目录和改过的文件） | 退出码 0 |
 | `pnpm build` | 成功 |
 | gitleaks v8.30.1（`origin/main..9e8b7bde`） | no leaks found |
@@ -106,6 +106,10 @@
 - **换行（生产构建，接口用假数据，Chromium）**：390px 是 4+4+1，1280px 一行，320px 是 4+3+2；按钮最小一边 48px，都没有横向滚动。
 - **文章页首屏脚本（gzip）**：改前 152231 B（main `d5816895` 的 CI）；改后由本 PR 的 CI 量，待补。
 - **编辑页脚本（gzip）**：改前 219430 B（`ea6f24dd`），改后 224515 B。后者包含同时合进来的 PR 42 等改动，不全是本 change 的；两次的接口一次是真的、一次是假数据。
+
+### 第一次推送（`a6fde6de`）以后的改动
+
+带 × 的标签与输入框的间距从 4px 改为 12px（D28，协调者决定）。先改测试，看到失败（样式里还没有包含带 × 标签的那条规则），再改样式：`TagField.test.tsx` 107 passed，`no-hardcoded-values.test.ts` 见上，eslint、prettier、`pnpm build` 通过。重新构建后三种宽度重拍了截图。
 
 ### 还没做、交给后面的
 
