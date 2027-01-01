@@ -159,7 +159,9 @@ export default function Writers({ authUrl }: { authUrl: string }) {
         <AuthNotice failure={identity} authUrl={authUrl} onRetry={() => setFailure(null)} />
       )}
       {data && (
-        <p className={styles.text}>{t('writerCount', { count: data.total, limit: data.limit })}</p>
+        <p className={`${styles.text} ${own.total}`}>
+          {t('writerCount', { count: data.total, limit: data.limit })}
+        </p>
       )}
       {data?.total === 0 && (
         <div className={`${styles.card} ${styles.notice}`}>
@@ -189,7 +191,10 @@ export default function Writers({ authUrl }: { authUrl: string }) {
             <ul className={styles.list} aria-labelledby="departed">
               {data.left.map(({ stoppedAt }) => (
                 <li key={stoppedAt} className={styles.row}>
-                  <p id={`stop-${stoppedAt}`} className={`${styles.rowText} ${styles.meta}`}>
+                  <p
+                    id={`stop-${stoppedAt}`}
+                    className={`${styles.rowText} ${styles.meta} ${own.departedTime}`}
+                  >
                     {t('stoppedAt', { time: formatDateTimeSeconds(stoppedAt) })}
                   </p>
                   <div className={styles.choices}>
