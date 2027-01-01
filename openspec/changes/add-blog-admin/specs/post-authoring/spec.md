@@ -3,10 +3,10 @@
 ## ADDED Requirements
 
 ### Requirement: 从写作页进后台
-站长打开 /write 时 MUST 看到「博客后台」链接与待审核的总数（文章加资料），为 0 时只显示链接。其他作者 MUST NOT 看到它，MUST NOT 为它多发请求。读不出数字时 MUST 仍显示链接。
+站长打开 /write 时 MUST 看到「博客后台」链接与等待审核的文章总数，为 0 时只显示链接。其他作者 MUST NOT 看到它，MUST NOT 为它多发请求。读不出数字时 MUST 仍显示链接。
 
 #### Scenario: 站长与别人
-- **GIVEN** 有 2 篇文章和 1 份资料等待审核
+- **GIVEN** 有 3 篇文章等待审核
 - **WHEN** 站长与甲分别打开 /write
 - **THEN** 站长看到「博客后台」与「3 个待审核」，甲的页面里没有「博客后台」
 

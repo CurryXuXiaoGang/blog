@@ -4,9 +4,19 @@
 
 ## Context
 
-主人 2027-01-01 的原话、批准依据与各块先后见 `openspec/changes/add-post-review/design.md`；三栏、审核页、两个按钮、别人看到「页面不存在」都在主人看过的样图里。
+主人 2027-01-01 的原话、批准依据与各块先后见 `openspec/changes/add-post-review/design.md`；后台、审核页、两个按钮、别人看到「页面不存在」都在主人看过的样图里。
 
-**实施前置**：第一段要 `add-post-review`、`update-guest-post-display`（已合入）；第二段另要 `add-open-writing`、`add-profile-review`（协调者决定分两段，2027-01-02）。
+**实施前置**：`add-post-review`、`update-guest-post-display`（已合入）。
+
+**从本 change 拆出去的**（协调者决定，2027-01-02）：原规划要等 `add-open-writing`、`add-profile-review` 合入；仓库规定 tasks 全部勾选才能归档、一个 change 一个 PR，所以只留现在能单独上线的部分，下面几块以后另开 change：
+
+| 拿出去的 | 等谁 |
+|---|---|
+| 停掉与恢复写作、「作者」一栏 | `add-open-writing` |
+| 笔名和简介的审核 | `add-profile-review` |
+| 「从提交到公开」的端到端验收 | 两个都合入 |
+
+「通过」确认框那句「笔名、主页地址和简介会一起公开」照旧：笔名审核上线之前没有别的作者，没有人会看到它。
 
 主人 2027-01-02 凌晨的原话：「有什么事情你们就先按照你们自己的推荐往下做，要快一点！能并行的就并行！晚上不要等我，自己合并，部署，归档，清理。」
 
@@ -22,16 +32,15 @@
 - **D3 看陌生人的内容，四道防线**：① 正文走和公开页同一套消毒与 `guest` 规则，标题、标签、原因、原文都当纯文字；② 外站图片只显示成链接，链接新标签打开、`noopener noreferrer`；③ 后台页面的 CSP 由代理在放行时加到响应上，不写进 `next.config.ts`：那里的响应头按请求地址加、先于代理执行（Next 文档「Execution order」），404 也会带上，等于告诉别人有后台。取值为 `frame-ancestors 'none'; img-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'`，就算消毒漏了一处也不会自动连外站；④ 写操作都要本站 Origin —— `script-src` 不加：Next 的内联脚本要逐次发号，改动大，列为风险 —— Agent 自定 —— BR-5。
 - **D4 下线别人的文章沿用审核记录**：状态改 `unpublished`，审核记录写成 `returned` 加原因 —— 备选：单独的下线表 —— 作者看到的和「需要修改」一样，再公开反正都要审核 —— 协调者决定（下线时一起撤回等待审核的修改），沿用记录 Agent 自定。从没提交过的文章，`submitted_at` 记下线时间。
 - **D5 匿名保留的文章单独走一条锁**：没有名单行，不能用 `hold_membership`；下线不留原因，能恢复公开 —— 否则误下线无法挽回 —— Agent 自定。归属标记为 `removed` 的一律不列、不能动。下线别人的文章时名单行刚好没了，就重读一次归属：变成匿名的改走这条路，已删除的回 404 —— 站长点了下线，结果就不能还公开着。
-- **D6 停写后退出的人用停写时间认**；有资料的人用资料编号 —— 协调者决定。
-- **D7 操作日志**：`logger.info("site_admin action=%s id=%s")`，动作为 `take_down`、`restore`、`stop_writing`、`resume_writing` —— 协调者决定（停写、恢复、下线记日志）。没有告警依赖这一行。
+- **D7 操作日志**：`logger.info("site_admin action=%s id=%s")`，动作为 `take_down`、`restore` —— 协调者决定（下线、恢复记日志）。没有告警依赖这一行。
 - **D8 待审核的数字只在站长打开写作页和后台时读，不轮询** —— Agent 自定。
 - **D9 通过前弹确认框** —— docs/baseline/design.md §6「后台发布 / 下线要二次确认」。
 
-- **D10 第一段用现有的锁**（协调者决定用现有的 `hold_membership`，`by_owner=True` 由 `add-open-writing` 加）。实现上调用它里面的 `lock_member`（同一把账号锁、同一行名单行），但不因为名单上没有这个人而拒绝：手工从名单删掉的账号，公开的文章站长也得能下线；归属在锁内读工作稿时再认一次 —— Agent 自定。**合上 `add-open-writing` 以后**：被停写的人的文章站长也要能下线，补一条测试。 协调者决定（看过第一段服务端后同意，2027-01-02）。
-- **D11 下线和恢复等锁最多 5 秒**，回 429 `writer_leaving` 或 `review_busy`，和通过、退回一样 —— Agent 自定。 协调者决定（看过第一段服务端后同意，2027-01-02）。
-- **D12 总后台的待办**（协调者决定加接口）：和「待审核」同一个查询，最多 50 条；没有资料的笔名写「未署名」；不给账号编号、邮箱、正文、摘要、简介，不带 `commentsTotal`；`profiles`、`profilesTotal` 第一段固定空数组和 0。
+- **D10 用现有的锁**（协调者决定用现有的 `hold_membership`，`by_owner=True` 由 `add-open-writing` 加）。实现上调用它里面的 `lock_member`（同一把账号锁、同一行名单行），但不因为名单上没有这个人而拒绝：手工从名单删掉的账号，公开的文章站长也得能下线；归属在锁内读工作稿时再认一次 —— Agent 自定。停写那个 change 要补一条测试：被停写的人的文章站长也能下线。 协调者决定（看过服务端后同意，2027-01-02）。
+- **D11 下线和恢复等锁最多 5 秒**，回 429 `writer_leaving` 或 `review_busy`，和通过、退回一样 —— Agent 自定。 协调者决定（看过服务端后同意，2027-01-02）。
+- **D12 总后台的待办**（协调者决定加接口）：和「待审核」同一个查询，最多 50 条；没有资料的笔名写「未署名」；不给账号编号、邮箱、正文、摘要、简介，不带 `commentsTotal`；笔名和简介还不用审核，`profiles`、`profilesTotal` 固定空数组和 0。
 - **D13 审核详情的 `changed`**（协调者决定加字段）：由服务端拿提交内容和 `posts` 行、当前地址比，取值 `title`、`summary`、`slug`、`tags`、`language`、`bodyMarkdown`；从没公开过的是空数组，下线的照样比 —— 取值的名字 Agent 自定。
-- **D14 字段与报错**（Agent 自定；API 的中文句子登记在页面的 `serverReasons.json`，第一段不加新句子）：
+- **D14 字段与报错**（Agent 自定；API 的中文句子登记在页面的 `serverReasons.json`，本 change 不加新句子）：
   - 文章列表可带 `page_size`（1 到 50，默认 10），每条 `{id, title, penName, author, status, publishedAt, publicUrl}`。`author` 是 `owner`（不用写原因）、`writer`（要写）、`anonymous`（不用写、能恢复）；`penName` 可能是 null；`publicUrl` 只有公开着的有。
   - 下线：请求体 `{reason?}`（没有原因也要发 `{}`）；原因缺、超长或有不允许的字符是 400，`errors[].field` 为 `reason`；站长自己的与匿名的，给了原因也忽略。404 `not_found`（不存在、草稿、作者已删除）、409 `not_published`、429。
   - 恢复：404 `not_found`；409 `not_restorable`（不是匿名文章，或已经公开着）；429。
@@ -49,17 +58,14 @@
 
 | 接口 | 结果 |
 |---|---|
-| `GET /api/v1/admin/site` | 第一段 `{pendingPosts}`；第二段加 `pendingProfiles, writers, writersLimit` |
+| `GET /api/v1/admin/site` | `{pendingPosts}` |
 | `GET /api/v1/admin/site/posts?page=` | 公开过的文章，按首次发布从新到旧 |
 | `POST /api/v1/admin/site/posts/{id}/unpublish`，`{reason?}` | 204 |
 | `POST /api/v1/admin/site/posts/{id}/restore` | 204，只对匿名文章 |
 | `GET /api/v1/admin/reviews/{id}`（已有） | 加 `changed`，见 D13 |
 | `GET /api/v1/internal/owner/todo` | `{posts: [{id, title, penName, submittedAt, isUpdate}], postsTotal, profiles, profilesTotal}`，见 D12；用查询令牌的 `OwnerRoute`（`app.core.owner`），令牌不对 401 |
-| `GET /api/v1/admin/site/writers`（第二段，下同） | `{items: [{profileId, name, handle, since, posts, stoppedAt}], left: [{stoppedAt}]}` |
-| `POST /api/v1/admin/site/writers/{profileId}/stop`、`/resume` | `{stoppedAt}`、204 |
-| `POST /api/v1/admin/site/left/resume`，`{stoppedAt}` | 204 |
 
-**地址**：`/write/admin`（待审核）、`/write/admin/posts`、`/write/admin/authors`、`/write/admin/review?id=`。
+**地址**：`/write/admin`（待审核）、`/write/admin/posts`、`/write/admin/review?id=`。
 
 ## Baseline Compliance
 
@@ -74,7 +80,7 @@
 | arch §6 首屏脚本 | 后台单独打包；不存在页多一小段 | 否，改前改后各量一次 |
 | arch §7 | 站长仍要两步验证；令牌只转给本任务内的后端 | **偏离并改基线**：现文「只有 /api/v1/admin/ 与 /api/v1/me/ 读它」补上代理转交这一处 |
 | docs/baseline/design.md §5–§8 | 二次确认、状态带文字、焦点、320px、44×44 | 否 |
-| docs/baseline/prod.md BR-1 / AC-1 | 从提交到公开的端到端验收 | 否 |
+| docs/baseline/prod.md BR-1 / AC-1 | 端到端覆盖审核、退回、下线；「从提交到公开」的四窗口验收另开 change | 否 |
 | prod BR-5 | D3 | 否 |
 | prod BR-6、BR-7 / AC-2 | D1；不显示邮箱、编号、草稿 | 否 |
 | prod BR-9 | 日志只有内部编号 | 否 |
@@ -96,11 +102,10 @@
 
 | Scenario | 层 |
 |---|---|
-| 接口权限、列表不含草稿、下线、恢复、停写、日志、并发 | 后端集成 |
+| 接口权限、列表不含草稿、下线、恢复、日志、并发 | 后端集成 |
 | 代理对各种身份和故障的回答、响应头 | Vitest（`proxy.test.ts`）；404 的状态、响应头与正文另在 Playwright 里和 /no-such-page 比 |
-| 三栏、审核页、对话框、错误与空状态、中英文 | Vitest |
+| 两栏、审核页、对话框、错误与空状态、中英文 | Vitest |
 | 带脚本和外站图片的提交，记录全部请求 | Playwright |
-| 通过的文章所有人都看得到（甲、乙、没登录、站长四个窗口） | Playwright |
 | 320px、键盘、axe | Playwright |
 
 ## Open Questions
@@ -111,4 +116,4 @@
 
 2027-01-01 由没参与的新上下文只读评审两轮（`ae9298c4`、`4bd697f8`），都没有严重问题。两轮之间自己发现一处：CSP 写在 `next.config.ts` 会让别人从响应头看出后台，已改由代理放行时才加。第二轮的三条一般问题（结尾斜杠的次序、别人的页面多载入一次、下线与匿名退出同时到达）已改，改后没有再评审。
 
-批准依据见 `openspec/changes/add-post-review/design.md` 的 Context：三栏、审核页、两个按钮、下线任何一篇、停掉某个人、别人看到「页面不存在」是主人同意的；标「协调者决定」「Agent 自定」的，主人没有单独看过。
+批准依据见 `openspec/changes/add-post-review/design.md` 的 Context：后台、审核页、两个按钮、下线任何一篇、别人看到「页面不存在」是主人同意的；标「协调者决定」「Agent 自定」的，主人没有单独看过。
