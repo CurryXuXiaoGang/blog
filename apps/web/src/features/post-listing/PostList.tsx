@@ -2,6 +2,7 @@ import type { PostListItem } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
 import { htmlLang } from '@/lib/i18n/lang'
 import { T } from '@/lib/i18n/T'
+import Cover from './Cover'
 import ItemStats from './ItemStats'
 import styles from './PostList.module.css'
 
@@ -11,9 +12,16 @@ type Props = {
   heading?: 'h2' | 'h3'
   /** Only the archive, which is read by month, says when each post was published. */
   withDate?: boolean
+  /** Off where the addresses of the pictures would tell too much, as they reach access logs. */
+  withCovers?: boolean
 }
 
-export default function PostList({ posts, heading: Heading = 'h3', withDate }: Props) {
+export default function PostList({
+  posts,
+  heading: Heading = 'h3',
+  withDate,
+  withCovers = true,
+}: Props) {
   return (
     <ul className={styles.list}>
       {posts.map((post) => {
@@ -21,8 +29,8 @@ export default function PostList({ posts, heading: Heading = 'h3', withDate }: P
         const tags = post.tags ?? []
         const hasMeta =
           post.author || withDate || post.views != null || post.likes != null || tags.length > 0
-        return (
-          <li key={post.slug} className={styles.item}>
+        const words = (
+          <>
             {/* The author's words, never translated. */}
             <Heading className={styles.heading} lang={htmlLang(post.language)}>
               {/* A plain anchor: every visit asks the server, so unpublishing shows at once. */}
@@ -68,6 +76,20 @@ export default function PostList({ posts, heading: Heading = 'h3', withDate }: P
                   </span>
                 )}
               </div>
+            )}
+          </>
+        )
+        // Only the path: the picture comes from the site the page is on.
+        const cover = withCovers && post.coverImageUrl ? new URL(post.coverImageUrl).pathname : null
+        return (
+          <li key={post.slug} className={cover ? `${styles.item} ${styles.covered}` : styles.item}>
+            {cover ? (
+              <>
+                <div className={styles.words}>{words}</div>
+                <Cover src={cover} />
+              </>
+            ) : (
+              words
             )}
           </li>
         )
