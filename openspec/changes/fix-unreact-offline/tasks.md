@@ -8,6 +8,6 @@
 
 ## 2. 「我的」页
 
-- [ ] 2.1 增加下线记录区块与中英文案（Req: 下线文章的点赞收藏可单独取消；Verify: Vitest 组件测试）
-- [ ] 2.2 修正收藏列表取消得到 404 时的表现（Req: 下线文章的点赞收藏可单独取消；Verify: Vitest 组件测试）
-- [ ] 2.3 增加端到端用例（Req: 下线文章的点赞收藏可单独取消；Verify: `make e2e E2E_ARGS="e2e/post-reactions.spec.ts"`）
+- [x] 2.1 增加下线记录区块与中英文案（Req: 下线文章的点赞收藏可单独取消；Verify: Vitest 组件测试）
+- [x] 2.2 修正收藏列表取消得到 404 时的表现（Req: 下线文章的点赞收藏可单独取消；Verify: Vitest 组件测试）
+- [x] 2.3 增加端到端用例（Req: 下线文章的点赞收藏可单独取消；Verify: `make e2e E2E_ARGS="e2e/post-reactions.spec.ts"`）
