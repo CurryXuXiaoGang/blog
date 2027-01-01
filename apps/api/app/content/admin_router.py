@@ -121,7 +121,7 @@ async def save_admin_post(post_id: uuid.UUID, data: SaveInput, service: Service)
     return await service.save(post_id, data)
 
 
-@admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409, 429))
+@admin_router.post("/posts/{post_id}/publish", responses=problem_responses(404, 409))
 async def publish_admin_post(post_id: uuid.UUID, data: VersionInput, service: Service) -> AdminPost:
     return await service.publish(post_id, data.version)
 
@@ -138,9 +138,11 @@ async def discard_admin_post(post_id: uuid.UUID, data: VersionInput, service: Se
     return await service.discard(post_id, data.version)
 
 
-@admin_router.post("/posts/{post_id}/submit", responses=problem_responses(404, 409))
-async def submit_admin_post(post_id: uuid.UUID, data: VersionInput, service: Service) -> AdminPost:
-    return await service.submit(post_id, data.version)
+@admin_router.post("/posts/{post_id}/submit", responses=problem_responses(404, 409, 429))
+async def submit_admin_post(
+    post_id: uuid.UUID, data: VersionInput, service: Service, request: Request
+) -> AdminPost:
+    return await service.submit(post_id, data.version, rate=request.app.state.submit_rate)
 
 
 @admin_router.post("/posts/{post_id}/withdraw", responses=problem_responses(404, 409))

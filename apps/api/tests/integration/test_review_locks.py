@@ -224,6 +224,24 @@ async def test_等待审核时下线__被退回后下线原因还在(
     assert await _rows(db_session) == stored
 
 
+async def test_等待审核时下线__下线后再公开(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    post_id = await _published(db_session)
+    down = await _send(writer, "unpublish", post_id)
+
+    published = await _send(writer, "publish", post_id, 4)
+    after_publish = await _read(writer, post_id)
+    submitted = await _send(writer, "submit", post_id, 4)
+
+    assert down.status_code == 200, down.text
+    _refused(published, 403, "review_required")
+    assert after_publish == down.json()
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["review"]["state"] == "pending"
+    assert (await writer.get(f"{_PUBLIC}/hello")).status_code == 404
+
+
 # No route lets the site owner do this yet; whatever comes to must not leave a submission behind
 # that could make the post public again.
 @pytest.mark.parametrize("state", ["pending", "returned"])

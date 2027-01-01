@@ -35,6 +35,7 @@ from app.core.quota import (
     WindowCounter,
     run_counter_expiry,
 )
+from app.core.quota.limits import DAILY_SUBMITS
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -128,11 +129,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reaction_minute_rate = KeyedWindowCounter(30, 60)
     app.state.reaction_daily_rate = KeyedWindowCounter(500, 86400)
     app.state.export_rate = KeyedWindowCounter(5, 3600)  # a reader's own data, for each account
+    app.state.submit_rate = KeyedWindowCounter(DAILY_SUBMITS, 86400)  # posts handed in for review
     # every counter kept by account id, for the loop that clears them; later ones append here
     app.state.account_counters = [
         app.state.reaction_minute_rate,
         app.state.reaction_daily_rate,
         app.state.export_rate,
+        app.state.submit_rate,
     ]
     # what a deleted account's notice runs; a change that keeps data about readers appends here
     app.state.account_cleanups = list[AccountCleanup]()

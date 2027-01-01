@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 # all accounts together
 SITE_IMAGE_BYTES = 5 * 1024**3
+# submissions a writer may make in 24 hours (post-review design D9)
+DAILY_SUBMITS = 10
 
 
 @dataclass(frozen=True)
@@ -13,11 +15,24 @@ class Limits:
     daily_images: int
     image_bytes: int  # deleted but restorable ones included
     drafts: int | None  # None: no limit
-    daily_publishes: int | None
+    pending_reviews: int | None  # the site owner's posts are never reviewed
+    daily_submits: int | None
 
 
-_OWNER = Limits(daily_images=50, image_bytes=2 * 1024**3, drafts=None, daily_publishes=None)
-_INVITED = Limits(daily_images=20, image_bytes=200 * 1024**2, drafts=100, daily_publishes=5)
+_OWNER = Limits(
+    daily_images=50,
+    image_bytes=2 * 1024**3,
+    drafts=None,
+    pending_reviews=None,
+    daily_submits=None,
+)
+_INVITED = Limits(
+    daily_images=20,
+    image_bytes=200 * 1024**2,
+    drafts=100,
+    pending_reviews=3,
+    daily_submits=DAILY_SUBMITS,
+)
 
 
 def limits_for(*, is_owner: bool) -> Limits:

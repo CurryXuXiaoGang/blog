@@ -100,5 +100,5 @@ class AdminQuota(CamelModel):
     uploads_limit: int
     drafts: int
     drafts_limit: int | None
-    published_today: int
-    publishes_limit: int | None
+    pending_reviews: int
+    pending_reviews_limit: int | None

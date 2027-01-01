@@ -3,11 +3,12 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.review.models import PostReview
+from app.core.db.ownership import owned_by
 
 
 async def lock_state(session: AsyncSession, post_id: uuid.UUID) -> PostReview | None:
@@ -18,6 +19,16 @@ async def lock_state(session: AsyncSession, post_id: uuid.UUID) -> PostReview | 
     # not what this session read before it had the lock
     statement = statement.execution_options(populate_existing=True)
     return (await session.execute(statement)).scalar_one_or_none()
+
+
+async def count_pending(session: AsyncSession, *, owner_id: str | None) -> int:
+    """The writer's posts that wait for the site owner; returned ones do not."""
+    statement = (
+        select(func.count())
+        .select_from(PostReview)
+        .where(owned_by(PostReview.user_id, owner_id), PostReview.state == "pending")
+    )
+    return (await session.execute(statement)).scalar_one()
 
 
 async def put_pending(

@@ -93,6 +93,11 @@ async def _published(
     return await _draft(session, id=post.id, **edits)
 
 
+async def _drafts(session: AsyncSession, count: int) -> list[uuid.UUID]:
+    """Complete drafts of the writer, each at its own address."""
+    return [await _draft(session, slug=f"post-{n}") for n in range(count)]
+
+
 async def _returned(session: AsyncSession, post_id: uuid.UUID) -> None:
     session.add(
         PostReview(
@@ -560,3 +565,155 @@ async def test_提交留下一行记录__数据库没有提交成功时不记(
     assert "review_submitted" not in printed
     statement = select(func.count()).select_from(PostReview)
     assert (await db_session.scalars(statement)).one() == 0
+
+
+def _pending_limit(response: httpx.Response) -> None:
+    _refused(response, 409, "pending_limit")
+    assert response.json()["message"] == "最多同时有 3 篇等待审核"
+    assert response.json()["params"] == {"limit": 3}
+
+
+def _submit_limit(response: httpx.Response, seconds: int) -> None:
+    _refused(response, 429, "submit_limit")
+    assert response.json()["params"] == {"limit": 10}
+    assert response.json()["retryAfterSeconds"] == seconds
+    assert response.headers["retry-after"] == str(seconds)
+
+
+async def _submit_and_withdraw(client: httpx.AsyncClient, post_id: uuid.UUID, times: int) -> None:
+    for _ in range(times):
+        for action in ("submit", "withdraw"):
+            response = await _send(client, action, post_id)
+            assert response.status_code == 200, response.text
+
+
+async def test_提交次数上限__第四篇(writer: httpx.AsyncClient, db_session: AsyncSession) -> None:
+    *waiting, third, fourth = await _drafts(db_session, 4)
+    for post_id in waiting:
+        assert (await _send(writer, "submit", post_id)).status_code == 200
+    before = (await writer.get(f"{_POSTS}/{fourth}")).json()
+
+    accepted, refused = await overlapped(
+        db_session,
+        _send(writer, "submit", third),
+        _send(writer, "submit", fourth),
+        table="post_reviews",
+    )
+
+    assert accepted.status_code == 200, accepted.text
+    _pending_limit(refused)
+    assert {row["post_id"] for row in await _rows(db_session)} == {*waiting, third}
+    assert (await writer.get(f"{_POSTS}/{fourth}")).json() == before
+
+    # a place is free again once one of them is taken back
+    assert (await _send(writer, "withdraw", third)).status_code == 200
+    assert (await _send(writer, "submit", fourth)).status_code == 200
+
+
+async def test_提交次数上限__被退回的和别人的不占位置(
+    writer: httpx.AsyncClient, app: FastAPI, db_session: AsyncSession
+) -> None:
+    for post_id in await _drafts(db_session, 3):
+        await _returned(db_session, post_id)
+    theirs = await _draft(db_session, user_id=WRITER_B, slug="theirs")
+    async with same_app_client(app, sub=WRITER_B) as other:
+        assert (await _send(other, "submit", theirs)).status_code == 200
+    mine = [await _draft(db_session, slug=f"mine-{n}") for n in range(3)]
+
+    answers = [await _send(writer, "submit", post_id) for post_id in mine]
+    quota = (await writer.get("/api/v1/admin/quota")).json()
+
+    assert [answer.status_code for answer in answers] == [200] * 3
+    assert (quota["pendingReviews"], quota["pendingReviewsLimit"]) == (3, 3)
+
+
+async def test_提交次数上限__满了以后重发已提交的仍成功(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    first, *others = await _drafts(db_session, 3)
+    await _submit_and_withdraw(writer, first, 7)
+    answers = [await _send(writer, "submit", post_id) for post_id in (first, *others)]
+    stored = await _rows(db_session)
+
+    # three wait and ten were used: both limits are reached
+    again = await _send(writer, "submit", first)
+
+    assert [answer.status_code for answer in answers] == [200] * 3
+    assert again.status_code == 200, again.text
+    assert again.json() == answers[0].json()
+    assert await _rows(db_session) == stored
+
+
+async def test_提交次数上限__反复撤回再提交(
+    writer: httpx.AsyncClient, app: FastAPI, db_session: AsyncSession
+) -> None:
+    post_id = await _draft(db_session)
+    theirs = await _draft(db_session, user_id=WRITER_B, slug="theirs")
+    await _submit_and_withdraw(writer, post_id, 10)
+    app.state.clock = lambda: _NOW + timedelta(hours=1)
+
+    refused = await _send(writer, "submit", post_id)
+    stored = await _rows(db_session)
+    async with same_app_client(app, sub=WRITER_B) as other:
+        others = await _send(other, "submit", theirs)
+    edited = {"slug": "hello", "title": "改过", "summary": "摘要", "bodyMarkdown": "正文"}
+    saved = await writer.put(f"{_POSTS}/{post_id}", json={"version": 3, **edited})
+    app.state.clock = lambda: _NOW + timedelta(days=1)
+    next_day = await _send(writer, "submit", post_id, 4)
+
+    _submit_limit(refused, 23 * 3600)
+    assert stored == []
+    assert others.status_code == 200, others.text
+    assert (saved.status_code, saved.json()["review"]) == (200, None), saved.text
+    assert next_day.status_code == 200, next_day.text
+
+
+async def test_提交次数上限__因别的原因没成功的不计次数(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    unfinished = await _draft(db_session, summary="", slug="unfinished")
+    *waiting, fourth = await _drafts(db_session, 4)
+    for post_id in waiting:
+        assert (await _send(writer, "submit", post_id)).status_code == 200
+    for _ in range(5):
+        _field_errors(await _send(writer, "submit", unfinished))
+        _refused(await _send(writer, "submit", fourth, version=2), 409, "version_conflict")
+        _pending_limit(await _send(writer, "submit", fourth))
+    for post_id in waiting:
+        assert (await _send(writer, "withdraw", post_id)).status_code == 200
+
+    # three were used above
+    await _submit_and_withdraw(writer, fourth, 7)
+
+    _submit_limit(await _send(writer, "submit", fourth), 24 * 3600)
+
+
+@pytest.mark.parametrize("limit", ["pending_limit", "submit_limit"])
+async def test_提交次数上限__被拒绝的不留痕迹且退回的原因还在(
+    capsys: pytest.CaptureFixture[str], postgres_url: str, db_session: AsyncSession, limit: str
+) -> None:
+    post_id = await _draft(db_session)
+    others = await _drafts(db_session, 3)
+    async with admin_client(postgres_url, sub=WRITER) as writer:
+        if limit == "submit_limit":
+            await _submit_and_withdraw(writer, post_id, 10)
+        else:
+            for other in others:
+                assert (await _send(writer, "submit", other)).status_code == 200
+        await _returned(db_session, post_id)
+        stored = await _rows(db_session)
+        before = (await writer.get(f"{_POSTS}/{post_id}")).json()
+        _submission_lines(capsys)
+
+        refused = await _send(writer, "submit", post_id)
+        after = (await writer.get(f"{_POSTS}/{post_id}")).json()
+
+    _refused(refused, 409 if limit == "pending_limit" else 429, limit)
+    assert before["review"]["reason"] == _REASON
+    assert after == before
+    assert await _rows(db_session) == stored
+    assert _submission_lines(capsys) == []
+
+
+def test_提交次数上限__计数随其他账号计数一起清除(app: FastAPI) -> None:
+    assert app.state.submit_rate in app.state.account_counters

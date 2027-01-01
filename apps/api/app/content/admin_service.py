@@ -39,12 +39,13 @@ from app.content.review.schemas import OwnReview, ReviewState
 from app.content.tags import clean_name, clean_tags
 from app.core.errors import (
     ConflictError,
+    ForbiddenError,
     GoneError,
     NotFoundError,
     TooManyRequestsError,
     ValidationFailed,
 )
-from app.core.quota import day_start, lock_quota, seconds_to_next_day
+from app.core.quota import KeyedWindowCounter, day_start, lock_quota
 from app.core.quota.limits import limits_for
 from app.core.readers import begin_write
 from app.core.schemas import CurrentVersion, FieldError
@@ -293,7 +294,6 @@ class AdminService:
         is_owner = self.owner_id is None
         limits = limits_for(is_owner=is_owner)
         now = self.clock()
-        today = day_start(now)
         return AdminQuota(
             is_owner=is_owner,
             image_bytes=await media_repositories.stored_bytes(
@@ -301,15 +301,15 @@ class AdminService:
             ),
             image_bytes_limit=limits.image_bytes,
             uploads_today=await media_repositories.count_created_since(
-                self.session, today, owner_id=self.owner_id
+                self.session, day_start(now), owner_id=self.owner_id
             ),
             uploads_limit=limits.daily_images,
             drafts=await repositories.count_drafts(self.session, owner_id=self.owner_id),
             drafts_limit=limits.drafts,
-            published_today=await repositories.count_first_published_since(
-                self.session, today, owner_id=self.owner_id
+            pending_reviews=await review_repositories.count_pending(
+                self.session, owner_id=self.owner_id
             ),
-            publishes_limit=limits.daily_publishes,
+            pending_reviews_limit=limits.pending_reviews,
         )
 
     async def used_tags(self) -> AdminTags:
@@ -398,10 +398,31 @@ class AdminService:
         return saved
 
     async def publish(self, post_id: uuid.UUID, version: int) -> AdminPost:
-        """Show readers the working copy. Publishing what they already see changes nothing."""
+        """Show readers the working copy: the site owner's alone, whatever is switched on."""
+        # before anything is looked up, so that the answer tells nothing about the post
+        if self.owner_id is not None:
+            raise ForbiddenError(
+                "文章要先提交审核，通过后才公开", extra={"code": "review_required"}
+            )
         # the lock makes publishes of one post take turns, so the loser sees a newer version
         copy, post, public_slug, review = await self._lock(post_id)
         check_version(copy, version, _status(post))
+        return await self._publish_locked(copy, post, public_slug, review)
+
+    async def _publish_locked(
+        self,
+        copy: PostWorkingCopy,
+        post: Post | None,
+        public_slug: str | None,
+        review: PostReview | None,
+    ) -> AdminPost:
+        """Publish a working copy whose lock the caller holds, as a post of `owner_id`.
+
+        Commits, and with it what the caller did in the same transaction. Only when readers already
+        see this very content is nothing written and nothing committed: a caller that changed
+        something itself commits then. A refusal leaves nothing committed.
+        """
+        post_id = copy.id
         content = _as_published(copy)
         check_publishable(content)
         await self.check_images(content["body_markdown"])
@@ -413,15 +434,11 @@ class AdminService:
         slug = content.pop("slug")
         if await repositories.find_slug_owner(self.session, slug) not in (None, post_id):
             raise _slug_taken()
-        now = None
-        if post is None or post.published_at is None:
-            now = await self._check_publish_limit()
         try:
             if post is None:
                 await repositories.insert_post(
                     self.session,
                     post_id,
-                    now=now,
                     **content,
                     tags=tags,
                     tag_keys=tag_keys,
@@ -434,7 +451,6 @@ class AdminService:
                     post_id,
                     # a first publication counts even if the row already held the content
                     touch_updated_at=content_changed or post.published_at is None,
-                    now=now,
                     **content,
                     tags=tags,
                     tag_keys=tag_keys,
@@ -450,29 +466,6 @@ class AdminService:
                 raise _slug_taken() from None
             raise
         return await self._commit_next_version(copy)
-
-    async def _check_publish_limit(self) -> datetime | None:
-        """Refuse a first publication past the number an invited writer may make in a day.
-
-        Returns the time the publication is to carry: the one the day was counted by, so that the
-        two cannot fall on different days (design D10). None leaves it to the database.
-        """
-        limit = limits_for(is_owner=self.owner_id is None).daily_publishes
-        if self.owner_id is None or limit is None:
-            return None
-        # held until the commit, so that two publications cannot both take the last place
-        await lock_quota(self.session, f"posts:{self.owner_id}")
-        now = self.clock()
-        count = await repositories.count_first_published_since(
-            self.session, day_start(now), owner_id=self.owner_id
-        )
-        if count >= limit:
-            raise TooManyRequestsError(
-                f"今天已发布 {limit} 篇，明天 00:00 后恢复",
-                seconds_to_next_day(now),
-                extra={"code": "daily_publish_limit", "params": {"limit": limit}},
-            )
-        return now
 
     async def unpublish(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Take the post away from readers; its content, times and addresses stay."""
@@ -490,7 +483,9 @@ class AdminService:
         )
         return await self._commit_next_version(copy)
 
-    async def submit(self, post_id: uuid.UUID, version: int) -> AdminPost:
+    async def submit(
+        self, post_id: uuid.UUID, version: int, *, rate: KeyedWindowCounter
+    ) -> AdminPost:
         """Hand the working copy to the site owner; what readers see does not change."""
         if self.owner_id is not None:
             # before the working copy's lock (design D16); a deleted account leaves no review behind
@@ -511,24 +506,48 @@ class AdminService:
         await self.check_reviewed_images(content["body_markdown"])
         if await repositories.find_slug_owner(self.session, content["slug"]) not in (None, post_id):
             raise _slug_taken()
+        # held until the commit, so that two submissions cannot both take the last place; asked for
+        # before the review's row (design D16)
+        await lock_quota(self.session, f"posts:{self.owner_id}")
         review = await review_repositories.lock_state(self.session, post_id)
         # whoever lost the response of the first submission may send it again
         if review and review.state == "pending":
             return self.to_admin_post(copy, post, public_slug, review)
+        await self._check_pending_limit()
+        now = self.clock()
         review = await review_repositories.put_pending(
             self.session,
             post_id,
             user_id=self.owner_id,
             submission_id=uuid.uuid4(),
             version=copy.version,
-            submitted_at=self.clock(),
+            submitted_at=now,
         )
         # built before the commit releases the lock, so it shows this write and no later one
         submitted = self.to_admin_post(copy, post, public_slug, review)
+        # last, so that a submission refused for any other reason is not counted
+        if seconds := rate.take(self.owner_id, now):
+            await self.session.rollback()
+            raise TooManyRequestsError(
+                f"24 小时内最多提交 {rate.limit} 次，从第一次提交算起满 24 小时后恢复",
+                seconds,
+                extra={"code": "submit_limit", "params": {"limit": rate.limit}},
+            )
         await self.session.commit()
         # an alarm matches these exact words: nothing may be added to them (design D12)
         logger.info("review_submitted")
         return submitted
+
+    async def _check_pending_limit(self) -> None:
+        """Refuse the submission that is one more than may wait for the site owner at a time."""
+        limit = limits_for(is_owner=self.owner_id is None).pending_reviews
+        if limit is None:
+            return
+        if await review_repositories.count_pending(self.session, owner_id=self.owner_id) >= limit:
+            raise ConflictError(
+                f"最多同时有 {limit} 篇等待审核",
+                extra={"code": "pending_limit", "params": {"limit": limit}},
+            )
 
     async def withdraw(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Take back a submission the site owner has not decided on."""
