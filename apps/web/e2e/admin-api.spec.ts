@@ -81,7 +81,7 @@ test.describe('写请求只接受本站来源 / 经站点访问写作接口', ()
   })
 })
 
-test.describe('只在写作接口读取登录 Cookie / 作者带登录状态看文章', () => {
+test.describe('只在需要身份的接口读取登录 Cookie / 作者带登录状态看文章', () => {
   test.beforeAll(() => {
     clearPosts()
     seedPosts([{ slug: 'e2e-private', title: '隐私样例', publishedAt: '2026-01-01T00:00:00Z' }])

@@ -12,13 +12,14 @@ import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.routing import iter_route_contexts
 from pydantic import ConfigDict, Field
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.admin_router import admin_router
 from app.content.models import PostWorkingCopy
 from app.core import admin
+from app.core.readers.models import DeletedAccount
 from app.core.schemas import CamelModel
 from app.core.writers import AuthorAccount
 from tests.integration.admin_client import (
@@ -177,6 +178,23 @@ async def test_写作接口只对作者开放__名单里的作者(
     _assert_refused(removed, 403, "not_author")
 
 
+async def test_旧凭据再写入__名单里的作者注销后写作接口也拒绝(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    db_session.add(DeletedAccount(user_id=WRITER))
+    await db_session.commit()
+    draft = {"id": str(uuid.uuid4()), "title": "标题"}
+
+    async with admin_client(postgres_url, sub=WRITER) as client:
+        read = await client.get(_POSTS)
+        written = await client.post(_POSTS, json=draft)
+
+    _assert_refused(read, 401, "unauthenticated")
+    _assert_refused(written, 401, "unauthenticated")
+    assert (await db_session.execute(select(PostWorkingCopy.id))).all() == []
+
+
 async def test_写作接口只对作者开放__站长也在名单里仍是站长(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
@@ -189,6 +207,20 @@ async def test_写作接口只对作者开放__站长也在名单里仍是站长
 
     assert response.status_code == 200
     assert response.json()["total"] == 1
+
+
+async def test_写作接口只对作者开放__站长有已注销标记仍放行(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    db_session.add(DeletedAccount(user_id=AUTHOR))
+    await db_session.commit()
+
+    async with admin_client(postgres_url) as client:
+        read = await client.get(_POSTS)
+        written = await client.post(_POSTS, json={"id": str(uuid.uuid4()), "title": "标题"})
+
+    # deliberate: the owner is named by the configuration, so no marker is looked up
+    assert (read.status_code, written.status_code) == (200, 201)
 
 
 async def test_写作接口只对作者开放__没配置站长时名单里的账号也拒绝(

@@ -15,7 +15,8 @@ export async function boxOf(locator: Locator) {
 
 /** Hit-tests the area around the link's centre, which includes what its box does not show. */
 export async function expectTapTarget(page: Page, link: Locator): Promise<void> {
-  await link.scrollIntoViewIfNeeded()
+  // Why: the hit area reaches past the link's box, and elementFromPoint finds nothing off screen.
+  await link.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest' }))
   const box = await boxOf(link)
   const { width, height, misses } = await link.evaluate(
     (el, { cx, cy, offsets }) => {
