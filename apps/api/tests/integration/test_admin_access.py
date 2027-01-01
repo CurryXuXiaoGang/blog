@@ -189,9 +189,13 @@ async def test_旧凭据再写入__名单里的作者注销后写作接口也拒
     async with admin_client(postgres_url, sub=WRITER) as client:
         read = await client.get(_POSTS)
         written = await client.post(_POSTS, json=draft)
+        reviewed = [
+            await client.post(f"{_POSTS}/{uuid.uuid4()}/{action}", json={"version": 1})
+            for action in ("submit", "withdraw")
+        ]
 
-    _assert_refused(read, 401, "unauthenticated")
-    _assert_refused(written, 401, "unauthenticated")
+    for response in (read, written, *reviewed):
+        _assert_refused(response, 401, "unauthenticated")
     assert (await db_session.execute(select(PostWorkingCopy.id))).all() == []
 
 

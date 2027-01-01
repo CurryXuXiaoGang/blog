@@ -14,6 +14,7 @@ from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
 from app.content.interactions.cleanup import erase_deleted_account, run_cleanup
 from app.content.interactions.views_service import ViewDedupe, run_expiry
+from app.content.review.cleanup import erase_reviews
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
 from app.core.admin import install_private_middleware
@@ -136,6 +137,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # what a deleted account's notice runs; a change that keeps data about readers appends here
     app.state.account_cleanups = list[AccountCleanup]()
     app.state.account_cleanups.append(erase_deleted_account)
+    app.state.account_cleanups.append(erase_reviews)
     app.state.feed_rate = WindowCounter(120, 60)  # both addresses, all readers (design D21)
     app.include_router(probes.router)
     app.include_router(api_v1)

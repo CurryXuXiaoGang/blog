@@ -46,6 +46,7 @@ from app.core.errors import (
 )
 from app.core.quota import day_start, lock_quota, seconds_to_next_day
 from app.core.quota.limits import limits_for
+from app.core.readers import begin_write
 from app.core.schemas import CurrentVersion, FieldError
 
 # A single line has no break and no control character. The body is kept as it was typed or pasted,
@@ -383,7 +384,8 @@ class AdminService:
         content = data.model_dump(exclude={"version"}, exclude_none=True)
         # the same content again succeeds, so a save whose response was lost can be resent
         if any(getattr(copy, name) != value for name, value in content.items()):
-            await self._refuse_under_review(post_id)
+            # read again: a deletion of the account erases reviews without the copy's lock
+            review = await self._refuse_under_review(post_id)
             check_version(copy, data.version, _status(post))
             for name, value in content.items():
                 setattr(copy, name, value)
@@ -490,6 +492,9 @@ class AdminService:
 
     async def submit(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Hand the working copy to the site owner; what readers see does not change."""
+        if self.owner_id is not None:
+            # before the working copy's lock (design D16); a deleted account leaves no review behind
+            await begin_write(self.session, self.owner_id)
         copy, post, public_slug, _ = await self._lock(post_id)
         check_version(copy, version, _status(post))
         if self.owner_id is None:
@@ -648,14 +653,16 @@ class AdminService:
         assert row  # locked above
         return row
 
-    async def _refuse_under_review(self, post_id: uuid.UUID) -> None:
-        """Keep the text the site owner is reading as it was submitted. The caller holds the lock
-        of the working copy, so no submission can arrive after the answer."""
+    async def _refuse_under_review(self, post_id: uuid.UUID) -> PostReview | None:
+        """Keep the text the site owner is reading as it was submitted; the returned review, if
+        any. The caller holds the lock of the working copy, so no submission can arrive after the
+        answer."""
         review = await review_repositories.lock_state(self.session, post_id)
         if review and review.state == "pending":
             raise ConflictError(
                 "文章在等待审核，撤回后才能修改或删除", extra={"code": "under_review"}
             )
+        return review
 
     async def _find(
         self, post_id: uuid.UUID

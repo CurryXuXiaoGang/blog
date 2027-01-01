@@ -12,7 +12,8 @@ from app.content.review.models import PostReview
 
 async def lock_state(session: AsyncSession, post_id: uuid.UUID) -> PostReview | None:
     """The post's review as it now is. The caller already holds the lock of its working copy,
-    which is what makes everyone who changes a review take turns (design D3)."""
+    which is what makes everyone who changes a review take turns (design D3); only the deletion of
+    the writer's account goes without it, and the row lock waits for that (design D16)."""
     statement = select(PostReview).where(PostReview.post_id == post_id).with_for_update()
     # not what this session read before it had the lock
     statement = statement.execution_options(populate_existing=True)
@@ -48,3 +49,8 @@ async def put_pending(
 
 async def delete_review(session: AsyncSession, post_id: uuid.UUID) -> None:
     await session.execute(delete(PostReview).where(PostReview.post_id == post_id))
+
+
+async def delete_reviews_of(session: AsyncSession, user_id: str) -> None:
+    """Under the account's lock, which keeps a new review from being added meanwhile."""
+    await session.execute(delete(PostReview).where(PostReview.user_id == user_id))
