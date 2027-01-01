@@ -293,11 +293,6 @@ test.describe('点选分类标签', () => {
         await expect(software).toHaveAttribute('aria-pressed', 'true')
         await expect(tip).toBeVisible()
         const now = (await software.boundingBox())!
-        const { height } = (await tip.locator('..').boundingBox())!
-        console.log(
-          `D13 ${width}px 页面在${from}：软件 top ${first.y} -> ${now.y}，` +
-            `scrollY ${started} -> ${await scrollY()}，提示高 ${height}`,
-        )
         expect(Math.abs(now.y - first.y)).toBeLessThanOrEqual(0.5)
         expect(Math.abs(now.x - first.x)).toBeLessThanOrEqual(0.5)
 
@@ -309,7 +304,6 @@ test.describe('点选分类标签', () => {
         await expectSaved(page, ['软件', '硬件'])
         await expect(page.getByText(/修改已保存/)).toBeVisible()
         const later = (await software.boundingBox())!
-        console.log(`D13 ${width}px 页面在${from}：保存后软件 top ${later.y}`)
         expect(Math.abs(later.y - first.y)).toBeLessThanOrEqual(0.5)
       })
     }

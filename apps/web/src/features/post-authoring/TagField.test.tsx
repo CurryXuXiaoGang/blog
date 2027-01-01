@@ -1004,6 +1004,11 @@ describe('点选分类标签', () => {
     expect(button('软件')).toHaveAttribute('lang', 'zh-CN')
   })
 
+  it('点选分类标签 / 与下面的距离比各行之间大', () => {
+    // On top of the gap of the field (--space-1).
+    expect(rule('.choices:has(> .category)').body).toContain('margin-bottom: var(--space-2);')
+  })
+
   it('点选分类标签 / 选中的样子不只靠颜色，悬停不盖掉', () => {
     const selected = rule(".button.category[aria-pressed='true']")
 

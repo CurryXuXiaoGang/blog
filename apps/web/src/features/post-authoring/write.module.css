@@ -252,6 +252,11 @@
   border-radius: var(--radius-pill);
 }
 
+/* Further from what is below than its own lines are from each other, as in the sample. */
+.choices:has(> .category) {
+  margin-bottom: var(--space-2);
+}
+
 /* Holds the width of the bold name, so that choosing one moves none (D14). Not seen, not read. */
 .button.category::after {
   content: attr(data-name);
