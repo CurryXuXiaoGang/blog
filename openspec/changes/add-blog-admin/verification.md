@@ -148,3 +148,15 @@
 - 文章页首屏脚本（`post-quality.spec.ts`「脚本体积」，gzip）：改前 158658 字节（本机与 GitHub 在 cd3bad27 上相同），改后 153179 字节，9 个文件，上限 153600；main d5816895 在 GitHub 上是 152231 字节、8 个文件。
 - 320px 长内容（最长的标题、摘要、地址、标签、笔名、长网址、长正文）：加端到端一条，通过，没有发现要改的。
 
+
+## GitHub 检查与第二轮复查后的修改（2027-01-02，实现方）
+
+19c96a2c 的 GitHub 检查全部通过：`make check`（后端 2813 条；网页 101 个文件、4016 条）、`make e2e`（760 过、10 跳过）、security、sdd-check。据此勾 4.3。首屏脚本体积（文章页，gzip）：main d5816895 152231 字节、8 个文件；改前 cd3bad27 158658 字节（超上限）；改后 19c96a2c 153179 字节、9 个文件；上限 153600。
+
+第二轮复查的三处：
+
+1. 已经不在等待审核时只说这一句、不说有没有做成（`noLongerWaiting`，原来的四句并成一句），给「全部文章」的链接；规格加场景「别的窗口已经通过」，通过、退回各两种语言的组件测试。
+2. 作者写的标题和笔名在列表、审核页、确认框、结果提示里都用 `<bdi>` 隔开（`withAuthored.tsx`、`ConfirmDialog`）；`authored.test.tsx` 中英文各 4 条，改前 8 条全失败。
+3. `/site-admin` 的 404 多出的 `x-middleware-rewrite` 不改，记入 design 风险。
+
+本机（含上述修改）：相关 Vitest 87 个文件、3715 条通过；`make e2e`（`admin-hidden`、`blog-admin`、`post-quality`、`post-images`）39 过、4 跳过；类型检查、eslint、prettier、`openspec validate --strict` 通过。这些修改的整套 `make check`、`make e2e` 看 GitHub。

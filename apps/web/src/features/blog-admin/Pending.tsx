@@ -20,13 +20,13 @@ function Row({ post }: { post: PendingReview }) {
       <div className={styles.rowText}>
         {/* The writer's words, as text; their language is not told in this list. */}
         <p id={titleId} className={styles.rowTitle}>
-          {post.title}
+          <bdi>{post.title}</bdi>
         </p>
         <p className={styles.meta}>
           <span className={`${styles.badge} ${post.isUpdate ? styles.changed : ''}`}>
             {t(post.isUpdate ? 'update' : 'newPost')}
           </span>
-          <span>{post.penName ?? t('unsigned')}</span>
+          <span>{post.penName ? <bdi>{post.penName}</bdi> : t('unsigned')}</span>
           <span>{t('submittedAt', { time: formatDateTime(post.submittedAt) })}</span>
         </p>
       </div>

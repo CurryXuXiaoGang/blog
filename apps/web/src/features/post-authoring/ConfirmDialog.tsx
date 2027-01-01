@@ -95,7 +95,7 @@ export default function ConfirmDialog(props: Props) {
         {authored && typeof first === 'string' && at >= 0 ? (
           <>
             {first.slice(0, at)}
-            <span lang={htmlLang(language ?? 'zh')}>{authored}</span>
+            <bdi lang={htmlLang(language ?? 'zh')}>{authored}</bdi>
             {first.slice(at + authored.length)}
           </>
         ) : (

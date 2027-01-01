@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AuthNotice,
   ConfirmDialog,
@@ -20,6 +20,7 @@ import ReasonDialog from './ReasonDialog'
 import ReviewedPost from './ReviewedPost'
 import { useAdminText } from './useAdminText'
 import { useRead } from './useRead'
+import { withAuthored } from './withAuthored'
 
 const FIELD_NAMES: Record<ReviewDetail['changed'][number], AdminKey> = {
   title: 'fieldTitle',
@@ -47,7 +48,11 @@ function Details({ detail }: { detail: ReviewDetail }) {
         <span className={`${styles.badge} ${detail.isUpdate ? styles.changed : ''}`}>
           {t(detail.isUpdate ? 'update' : 'newPost')}
         </span>
-        <span>{t('byline', { name: detail.penName ?? t('unsigned') })}</span>
+        <span>
+          {detail.penName
+            ? withAuthored(t, 'byline', { name: detail.penName })
+            : t('byline', { name: t('unsigned') })}
+        </span>
         <span>{t('submittedAt', { time: formatDateTime(detail.submittedAt) })}</span>
       </p>
       {detail.isUpdate && (
@@ -163,12 +168,12 @@ export default function Review({ authUrl }: { authUrl: string }) {
           : { said: 'returned' },
       )
     } else if (answer.failure.kind === 'review_gone') {
-      setDone({ said: action === 'approve' ? 'notApproved' : 'notReturned' })
+      setDone({ said: 'noLongerWaiting' })
     } else {
       // Without an answer, ask whether it still waits before saying it was not done.
       const still = isUnsure(answer.failure) ? await api.review(id) : null
       if (still && !still.ok && still.failure.kind === 'review_gone') {
-        setDone({ said: action === 'approve' ? 'approveUnsure' : 'returnUnsure' })
+        setDone({ said: 'noLongerWaiting' })
       } else {
         setFailure({ action, why: answer.failure })
         if (action === 'approve') setAsking(null)
@@ -189,9 +194,10 @@ export default function Review({ authUrl }: { authUrl: string }) {
 
   function approveLines(post: ReviewDetail) {
     const values = { title: post.title, path: `/posts/${post.slug}/` }
-    const lines = [t(post.isUpdate ? 'approveUpdate' : 'approveNew', values)]
+    // The first stays a string: the dialog sets its title apart, in the post's language.
+    const lines: ReactNode[] = [t(post.isUpdate ? 'approveUpdate' : 'approveNew', values)]
     if (!post.penName) lines.push(t('approveUnsigned'))
-    else if (!post.isUpdate) lines.push(t('approveProfile', { name: post.penName }))
+    else if (!post.isUpdate) lines.push(withAuthored(t, 'approveProfile', { name: post.penName }))
     return lines
   }
 
@@ -225,6 +231,11 @@ export default function Review({ authUrl }: { authUrl: string }) {
           {done.url && (
             <a className={styles.textLink} href={done.url}>
               {t('viewPost')}
+            </a>
+          )}
+          {done.said === 'noLongerWaiting' && (
+            <a className={styles.textLink} href="/write/admin/posts">
+              {t('allPosts')}
             </a>
           )}
         </div>

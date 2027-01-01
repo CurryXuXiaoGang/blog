@@ -274,8 +274,8 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
   })
 
   it.each<['approve' | 'giveBack', AdminKey, AdminFailure]>([
-    ['approve', 'notApproved', { kind: 'review_gone' }],
-    ['giveBack', 'notReturned', { kind: 'review_gone' }],
+    ['approve', 'noLongerWaiting', { kind: 'review_gone' }],
+    ['giveBack', 'noLongerWaiting', { kind: 'review_gone' }],
     ['approve', 'slugTaken', invalid('slug', 'slug_taken')],
     ['approve', 'missingImage', invalid('bodyMarkdown', 'missing_image')],
     ['approve', 'writerLeaving', { kind: 'writer_leaving' }],
@@ -294,8 +294,8 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
   })
 
   it.each<['approve' | 'giveBack', AdminKey]>([
-    ['approve', 'approveUnsure'],
-    ['giveBack', 'returnUnsure'],
+    ['approve', 'noLongerWaiting'],
+    ['giveBack', 'noLongerWaiting'],
   ])('审核页：%s 没有回音、已不在等待', async (action, said) => {
     api[action].mockResolvedValue(failed({ kind: 'network' }))
     api.review

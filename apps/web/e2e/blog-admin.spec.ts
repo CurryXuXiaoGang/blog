@@ -189,7 +189,7 @@ test('审核页 / 作者已经撤回：通过不会发布', async ({ page, reque
   await button(page, '通过并发布').click()
   await dialog(page).getByRole('button', { name: '通过并发布' }).click()
 
-  await expect(page.getByText('作者已撤回或改过，没有发布。')).toBeVisible()
+  await expect(page.getByText('这次提交已经不在等待审核了')).toBeVisible()
   expect((await visit(request, 'taken-back')).status()).toBe(404)
 })
 

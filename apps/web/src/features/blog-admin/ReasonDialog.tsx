@@ -9,7 +9,7 @@ const LONGEST = 500
 
 type Props = {
   title: string
-  lines: string[]
+  lines: ReactNode[]
   confirm: string
   busy: boolean
   /** Why it was not done; what was typed stays. */
