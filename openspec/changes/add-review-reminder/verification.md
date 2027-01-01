@@ -48,6 +48,19 @@
 
 `openspec validate add-review-reminder --strict`：`Change 'add-review-reminder' is valid`。
 
+### 合入 origin/main（`ae4e479c`）之后重跑
+
+主会话在 `177b88bd` 上运行，合并无冲突：
+
+| 命令 | 结果 |
+|---|---|
+| `cfn-lint`、`assert_templates.py`、`assert_workflow.py` | 退出 0 |
+| `assert_queries.py` | 第一次退出 1：`release.sh` 超过测试内 60 秒限时，当时与脚本测试同时跑，机器负载约 100；随后单独重跑，退出 0。限时没有改 |
+| `deploy/tests/run.sh` | 按用例拆成三份同时跑，三份都退出 0，133 个不同用例全部通过（3 个用例在每份里都跑了），失败 0。不是原样一次跑完；原样的一次由 GitHub 跑 |
+| `.sdd/scripts/check.sh`、`openspec validate add-review-reminder --strict` | 通过 |
+| gitleaks v8.30.1（`origin/main..HEAD` 的提交） | no leaks found |
+| 提交邮箱 | 全部是 noreply |
+
 ### Scenario → 测试（`deploy/tests/assert_templates.py`）
 
 | Scenario | 用例 |
