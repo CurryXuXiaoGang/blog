@@ -232,12 +232,12 @@ export const listMyOfflineReactions = <ThrowOnError extends boolean = false>(opt
 /**
  * Remove Offline Favorite
  */
-export const removeOfflineFavorite = <ThrowOnError extends boolean = false>(options: Options<RemoveOfflineFavoriteData, ThrowOnError>): RequestResult<RemoveOfflineFavoriteResponses, RemoveOfflineFavoriteErrors, ThrowOnError> => (options.client ?? client).delete<RemoveOfflineFavoriteResponses, RemoveOfflineFavoriteErrors, ThrowOnError>({ url: '/api/v1/me/offline-reactions/{post_id}/favorite', ...options });
+export const removeOfflineFavorite = <ThrowOnError extends boolean = false>(options: Options<RemoveOfflineFavoriteData, ThrowOnError>): RequestResult<RemoveOfflineFavoriteResponses, RemoveOfflineFavoriteErrors, ThrowOnError> => (options.client ?? client).delete<RemoveOfflineFavoriteResponses, RemoveOfflineFavoriteErrors, ThrowOnError>({ url: '/api/v1/me/offline-reactions/favorite', ...options });
 
 /**
  * Remove Offline Like
  */
-export const removeOfflineLike = <ThrowOnError extends boolean = false>(options: Options<RemoveOfflineLikeData, ThrowOnError>): RequestResult<RemoveOfflineLikeResponses, RemoveOfflineLikeErrors, ThrowOnError> => (options.client ?? client).delete<RemoveOfflineLikeResponses, RemoveOfflineLikeErrors, ThrowOnError>({ url: '/api/v1/me/offline-reactions/{post_id}/like', ...options });
+export const removeOfflineLike = <ThrowOnError extends boolean = false>(options: Options<RemoveOfflineLikeData, ThrowOnError>): RequestResult<RemoveOfflineLikeResponses, RemoveOfflineLikeErrors, ThrowOnError> => (options.client ?? client).delete<RemoveOfflineLikeResponses, RemoveOfflineLikeErrors, ThrowOnError>({ url: '/api/v1/me/offline-reactions/like', ...options });
 
 /**
  * Get My Reactions

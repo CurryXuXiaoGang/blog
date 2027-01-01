@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable, Coroutine
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
@@ -124,20 +124,24 @@ async def list_my_offline_reactions(
 
 
 @reactions_router.delete(
-    "/offline-reactions/{post_id}/like",
+    "/offline-reactions/like",
     status_code=204,
     dependencies=_LIMITED,
     responses=problem_responses(400, 401, 403, 404, 429, 503),
 )
-async def remove_offline_like(session: _Session, identity: _Reader, post_id: uuid.UUID) -> None:
-    await reactions_service.remove_offline(session, post_id, identity, PostLike)
+async def remove_offline_like(
+    session: _Session, identity: _Reader, reacted_at: AwareDatetime
+) -> None:
+    await reactions_service.remove_offline(session, reacted_at, identity, PostLike)
 
 
 @reactions_router.delete(
-    "/offline-reactions/{post_id}/favorite",
+    "/offline-reactions/favorite",
     status_code=204,
     dependencies=_LIMITED,
     responses=problem_responses(400, 401, 403, 404, 429, 503),
 )
-async def remove_offline_favorite(session: _Session, identity: _Reader, post_id: uuid.UUID) -> None:
-    await reactions_service.remove_offline(session, post_id, identity, PostFavorite)
+async def remove_offline_favorite(
+    session: _Session, identity: _Reader, reacted_at: AwareDatetime
+) -> None:
+    await reactions_service.remove_offline(session, reacted_at, identity, PostFavorite)

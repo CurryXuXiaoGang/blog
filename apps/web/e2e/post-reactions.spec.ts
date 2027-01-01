@@ -213,6 +213,9 @@ test('下线后在 /me 单独取消点赞和收藏', async ({ page, context }) =
   answer = written(page)
   await favorite(page).click()
   await answer
+  // The feed publishes the post id beside the title, so the answer must not have it either.
+  const feed = await (await page.request.get('/feed.xml')).text()
+  const postId = /urn:uuid:([0-9a-f-]{36})/.exec(feed)![1]!
   unpublish('p1')
 
   await page.setViewportSize({ width: 320, height: 800 })
@@ -227,6 +230,7 @@ test('下线后在 /me 单独取消点赞和收藏', async ({ page, context }) =
   await expect(section.getByRole('link')).toHaveCount(0)
   expect(body).not.toContain('示例：第 1 篇')
   expect(body).not.toContain('"p1"')
+  expect(body).not.toContain(postId)
   await expectSound(page)
   for (const control of await section.getByRole('button').all()) {
     expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)

@@ -37,7 +37,7 @@ const favorites = (...titles: string[]) =>
 
 const offline = (...kinds: string[]) =>
   ok({
-    items: kinds.map((kind) => ({ kind, postId: 'a', reactedAt: '2026-12-30T18:00:00Z' })),
+    items: kinds.map((kind) => ({ kind, reactedAt: '2026-12-30T18:00:00Z' })),
     page: 1,
     pageSize: 50,
     total: kinds.length,

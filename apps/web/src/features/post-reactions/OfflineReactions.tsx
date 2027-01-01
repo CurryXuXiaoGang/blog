@@ -17,8 +17,8 @@ import { useReactionText } from './useReactionText'
 /** The most the API gives at once. */
 const PAGE_SIZE = 50
 
-/** A post can be both liked and favorited. */
-const keyOf = (item: OfflineReaction) => `${item.kind} ${item.postId}`
+/** The API says nothing of the post: a record is named by its kind and time. */
+const keyOf = (item: OfflineReaction) => `${item.kind} ${item.reactedAt}`
 
 type Props = {
   /** Nobody is signed in (any more). The page says so, for everything on it. */
@@ -95,7 +95,7 @@ export default function OfflineReactions({ onSignedOut }: Props) {
     setRemoved(null)
     const call = item.kind === 'like' ? removeOfflineLike : removeOfflineFavorite
     const answer = await callReader(authUrl, (options) =>
-      call({ ...options, path: { post_id: item.postId } }),
+      call({ ...options, query: { reacted_at: item.reactedAt } }),
     )
     setRemoving(null)
     if (signedOut(answer)) return onSignedOut()
@@ -142,7 +142,7 @@ export default function OfflineReactions({ onSignedOut }: Props) {
         <ul className={styles.list}>
           {list.map((item) => {
             const key = keyOf(item)
-            const textId = `${id}-${item.kind}-${item.postId}`
+            const textId = `${id}-${item.kind}-${item.reactedAt}`
             const date = formatDate(item.reactedAt)
             return (
               <li key={key} className={styles.item}>

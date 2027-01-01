@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-import uuid
 from collections.abc import AsyncGenerator, Iterator
 from datetime import UTC, datetime, timedelta
 
@@ -243,7 +242,7 @@ async def test_旧凭据再写入__401(
 ) -> None:
     await _keep(db_session, READER)
     calls = [
-        (method, path.replace("{slug}", "a").replace("{post_id}", str(uuid.uuid4())))
+        (method, path.replace("{slug}", "a"))
         for path, operations in app.openapi()["paths"].items()
         if path.startswith("/api/v1/me/")
         for method in operations

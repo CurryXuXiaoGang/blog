@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import uuid
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Literal, cast
 
@@ -74,7 +74,7 @@ async def remove_reaction(
 
 async def remove_offline(
     session: AsyncSession,
-    post_id: uuid.UUID,
+    reacted_at: datetime,
     identity: Identity,
     kind: type[PostLike | PostFavorite],
 ) -> None:
@@ -83,7 +83,10 @@ async def remove_offline(
     # a cancel never makes a reader (D33)
     if reader := await find_reader(session, identity.sub):
         await refresh_nickname(session, reader, identity)
-    await repositories.remove_reaction(session, kind, identity.sub, post_id)
+    # a time the database cannot hold is the time of no record
+    with suppress(OverflowError):
+        at = reacted_at.astimezone(UTC)
+        await repositories.remove_reactions_at(session, kind, identity.sub, at)
     await session.commit()
 
 
@@ -101,11 +104,10 @@ async def list_offline(
     return OfflineReactionPage(
         items=[
             OfflineReaction(
-                post_id=post_id,
                 kind=cast(Literal["like", "favorite"], kind),  # the query's own literals
                 reacted_at=reacted_at.astimezone(UTC),
             )
-            for post_id, kind, reacted_at in rows
+            for kind, reacted_at in rows
         ],
         page=page,
         page_size=page_size,

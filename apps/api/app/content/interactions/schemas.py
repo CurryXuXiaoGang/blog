@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from datetime import datetime
 from typing import Literal
 
@@ -38,9 +37,11 @@ class FavoritePage(CamelModel):
 
 
 class OfflineReaction(CamelModel):
-    """A like or favorite on a post that is not published: no slug, no title."""
+    """A like or favorite on a post that is not published, and nothing that tells which post.
 
-    post_id: uuid.UUID
+    Not the id either: the feed publishes it beside the title. Its kind and time name it.
+    """
+
     kind: Literal["like", "favorite"]
     reacted_at: datetime
 

@@ -621,17 +621,15 @@ export type MyData = {
 /**
  * OfflineReaction
  *
- * A like or favorite on a post that is not published: no slug, no title.
+ * A like or favorite on a post that is not published, and nothing that tells which post.
+ *
+ * Not the id either: the feed publishes it beside the title. Its kind and time name it.
  */
 export type OfflineReaction = {
     /**
      * Kind
      */
     kind: 'like' | 'favorite';
-    /**
-     * Postid
-     */
-    postId: string;
     /**
      * Reactedat
      */
@@ -2451,14 +2449,14 @@ export type ListMyOfflineReactionsResponse = ListMyOfflineReactionsResponses[key
 
 export type RemoveOfflineFavoriteData = {
     body?: never;
-    path: {
+    path?: never;
+    query: {
         /**
-         * Post Id
+         * Reacted At
          */
-        post_id: string;
+        reacted_at: string;
     };
-    query?: never;
-    url: '/api/v1/me/offline-reactions/{post_id}/favorite';
+    url: '/api/v1/me/offline-reactions/favorite';
 };
 
 export type RemoveOfflineFavoriteErrors = {
@@ -2501,14 +2499,14 @@ export type RemoveOfflineFavoriteResponse = RemoveOfflineFavoriteResponses[keyof
 
 export type RemoveOfflineLikeData = {
     body?: never;
-    path: {
+    path?: never;
+    query: {
         /**
-         * Post Id
+         * Reacted At
          */
-        post_id: string;
+        reacted_at: string;
     };
-    query?: never;
-    url: '/api/v1/me/offline-reactions/{post_id}/like';
+    url: '/api/v1/me/offline-reactions/like';
 };
 
 export type RemoveOfflineLikeErrors = {

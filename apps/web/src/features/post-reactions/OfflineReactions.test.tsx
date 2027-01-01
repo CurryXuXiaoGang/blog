@@ -17,14 +17,11 @@ const ok = (data?: object) => ({ data, response: new Response(null, { status: 20
 const refused = (status: number, body: object = {}) =>
   ({ error: { status, ...body }, response: new Response(null, { status }) }) as never
 
-const reaction = (kind: 'like' | 'favorite', postId = 'a') => ({
-  kind,
-  postId,
-  reactedAt: '2026-12-30T18:00:00Z',
-})
+const AT = '2026-12-30T18:00:00.123456Z'
+const reaction = (kind: 'like' | 'favorite', reactedAt = AT) => ({ kind, reactedAt })
 const listed = (items: object[], total = items.length, page = 1) =>
   ok({ items, page, pageSize: 50, total })
-/** One post, liked and favorited. */
+/** One post, liked and favorited at one moment: the kind tells them apart. */
 const both = () => listed([reaction('like'), reaction('favorite')])
 
 const onSignedOut = vi.fn()
@@ -83,7 +80,7 @@ describe('下线文章的点赞收藏', () => {
     expect(removeOfflineLike).toHaveBeenCalledExactlyOnceWith({
       baseUrl: '',
       signal: expect.any(AbortSignal),
-      path: { post_id: 'a' },
+      query: { reacted_at: AT },
     })
     expect(removeOfflineFavorite).not.toHaveBeenCalled()
     expect(items()).toHaveLength(1)
@@ -111,7 +108,9 @@ describe('下线文章的点赞收藏', () => {
     expect(button('取消收藏')).toHaveAttribute('aria-disabled', 'true')
   })
 
-  const many = Array.from({ length: 51 }, (_, i) => reaction('like', `p${i}`))
+  const many = Array.from({ length: 51 }, (_, i) =>
+    reaction('like', `2026-12-30T18:00:00.${String(i).padStart(6, '0')}Z`),
+  )
 
   it('超过 10 条 / 51 条分两页取完', async () => {
     vi.mocked(listMyOfflineReactions)

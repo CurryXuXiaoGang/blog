@@ -995,7 +995,7 @@
         "type": "object"
       },
       "OfflineReaction": {
-        "description": "A like or favorite on a post that is not published: no slug, no title.",
+        "description": "A like or favorite on a post that is not published, and nothing that tells which post.\n\nNot the id either: the feed publishes it beside the title. Its kind and time name it.",
         "properties": {
           "kind": {
             "enum": [
@@ -1005,11 +1005,6 @@
             "title": "Kind",
             "type": "string"
           },
-          "postId": {
-            "format": "uuid",
-            "title": "Postid",
-            "type": "string"
-          },
           "reactedAt": {
             "format": "date-time",
             "title": "Reactedat",
@@ -1017,7 +1012,6 @@
           }
         },
         "required": [
-          "postId",
           "kind",
           "reactedAt"
         ],
@@ -4210,17 +4204,17 @@
         "summary": "List My Offline Reactions"
       }
     },
-    "/api/v1/me/offline-reactions/{post_id}/favorite": {
+    "/api/v1/me/offline-reactions/favorite": {
       "delete": {
         "operationId": "remove_offline_favorite",
         "parameters": [
           {
-            "in": "path",
-            "name": "post_id",
+            "in": "query",
+            "name": "reacted_at",
             "required": true,
             "schema": {
-              "format": "uuid",
-              "title": "Post Id",
+              "format": "date-time",
+              "title": "Reacted At",
               "type": "string"
             }
           }
@@ -4293,17 +4287,17 @@
         "summary": "Remove Offline Favorite"
       }
     },
-    "/api/v1/me/offline-reactions/{post_id}/like": {
+    "/api/v1/me/offline-reactions/like": {
       "delete": {
         "operationId": "remove_offline_like",
         "parameters": [
           {
-            "in": "path",
-            "name": "post_id",
+            "in": "query",
+            "name": "reacted_at",
             "required": true,
             "schema": {
-              "format": "uuid",
-              "title": "Post Id",
+              "format": "date-time",
+              "title": "Reacted At",
               "type": "string"
             }
           }
