@@ -157,11 +157,21 @@ macOS 不能把进程固定在性能核上，「正常调度」两行不保证�
 
 ## 未验证
 
-- 整套 `make check` 没在本机跑。PR 上的一次 CI 结果见下面 OpenSpec Verify（复查会话核对）；任务书要求的另两次 make-check、两条测试在 CI 上的用时、发布 check 都还没有。
+- 整套 `make check` 没在本机跑，GitHub 上的结果见下节。两条测试在 CI 上的单条用时没有量（pytest 静默模式不打印，协调者决定不加 `--durations`）；发布 check 要合并后才会跑。
 - CI 的 x86 Linux 整套里回收落在哪里没有验证（本机 macOS 整套已验证，见上节）。
 - CI 的 x86 Linux 机器上的尺子值与余量没有量。
 - 3.14.4 只在正常调度下跑过，没做慢核和大量存活对象。
 - A 组只在正常调度下做。
+
+## GitHub 上的 make-check（协调者核对，代码在提交 `2bb6f76b`，run 53114190178）
+
+| 第几次 | 后端结果 | 整套用时 | CPython |
+|---|---|---|---|
+| 1 | 2195 passed | 344.25 秒 | 3.14.11 |
+| 2 | 2195 passed | 285.72 秒 | 3.14.11 |
+| 3 | 2195 passed | 350.85 秒 | 3.14.11 |
+
+三次的 make-check 作业都通过；第 1 次的 e2e 日志同样是 CPython 3.14.11，e2e 通过。
 
 ## OpenSpec Verify
 
@@ -189,7 +199,7 @@ e2e 646 passed，security、sdd-check 通过。
 |---|---|---|
 | arch §1 Python 3.14 | 读工作流：未写死小版本 | 符合 |
 | arch §2 单个测试与 lint | 见汇总表 | 符合 |
-| arch §2 全量测试为绿灯 | 本机不跑整套；PR 的一次 make-check 通过 | **偏离**（任务书限制，协调者决定，见 design） |
+| arch §2 全量测试为绿灯 | 本机不跑 `make check`；PR 的三次 make-check 通过 | **偏离**（任务书限制，协调者决定，见 design） |
 | arch §5 测试名、不访问外部资源 | 读 diff：测试名未改，尺子只用标准库 | 符合 |
 | arch §8 PR 必须通过 `make check` | 检查名与作业键不变，`assert_workflow.py` 原断言未改 | 符合 |
 | design 基线 | 无界面改动 | 不适用 |
