@@ -73,10 +73,7 @@ _OUTLETS: dict[str, set[str]] = {
     "点赞数": {"GET /api/v1/posts/{slug}/likes"},
     "点赞与收藏": {
         "GET /api/v1/me/posts/{slug}",
-        "PUT /api/v1/me/posts/{slug}/like",
-        "DELETE /api/v1/me/posts/{slug}/like",
-        "PUT /api/v1/me/posts/{slug}/favorite",
-        "DELETE /api/v1/me/posts/{slug}/favorite",
+        "POST /api/v1/me/reactions",
     },
     "收藏列表": {"GET /api/v1/me/favorites"},
     "读者的数据导出": {"GET /api/v1/me/export"},
@@ -90,8 +87,7 @@ _NO_OUTLET = {
     "POST /api/v1/internal/account-events",
     "DELETE /api/v1/me/data",
     # answered without looking at any post: 204 whether or not there was a record
-    "DELETE /api/v1/me/offline-reactions/like",
-    "DELETE /api/v1/me/offline-reactions/favorite",
+    "POST /api/v1/me/offline-reactions/cancel",
     *(
         f"{method} {path}"
         for method in ("GET", "HEAD")
@@ -105,14 +101,15 @@ _CONSOLE = {
     "GET /api/v1/internal/owner/overview",
     "POST /api/v1/internal/owner/users",
     "POST /api/v1/internal/owner/user",
+    "GET /api/v1/internal/owner/todo",
 }
 
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
 _SHOWN = {
-    "首页": {"title", "summary", "address"},
-    "标签页": {"title", "summary", "address"},
-    "按月归档": {"title", "summary", "address"},
-    "按作者": {"title", "summary", "address"},
+    "首页": {"title", "summary", "address", "tag"},
+    "标签页": {"title", "summary", "address", "tag"},
+    "按月归档": {"title", "summary", "address", "tag"},
+    "按作者": {"title", "summary", "address", "tag"},
     "标签数": {"tag"},
     "文章页": {"title", "summary", "body", "tag", "address", "image"},
     "上一篇": {"title", "address"},
@@ -136,6 +133,7 @@ class _Ask(NamedTuple):
     operation: str  # the method and the path as registered
     value: str = ""  # what fills the path's parameter
     query: Mapping[str, str] = {}
+    body: Mapping[str, object] | None = None
 
 
 def _asks(
@@ -149,7 +147,6 @@ def _asks(
 ) -> list[_Ask]:
     posts, post = "GET /api/v1/posts", "GET /api/v1/posts/{slug}"
     related = f"{post}/related"
-    mine = "/api/v1/me/posts/{slug}"
     return [
         _Ask("首页", posts),
         *(_Ask("首页", posts, query={"language": language}) for language in ("zh", "en")),
@@ -177,12 +174,18 @@ def _asks(
                 ("阅读量", "POST /api/v1/posts/{slug}/views"),
                 ("阅读量", f"{post}/stats"),
                 ("点赞数", f"{post}/likes"),
-                ("点赞与收藏", f"GET {mine}"),
-                ("点赞与收藏", f"PUT {mine}/like"),
-                ("点赞与收藏", f"DELETE {mine}/like"),
-                ("点赞与收藏", f"PUT {mine}/favorite"),
-                ("点赞与收藏", f"DELETE {mine}/favorite"),
+                ("点赞与收藏", "GET /api/v1/me/posts/{slug}"),
             )
+        ),
+        *(
+            _Ask(
+                "点赞与收藏",
+                "POST /api/v1/me/reactions",
+                body={"slug": slug, "kind": kind, "on": on},
+            )
+            for slug in slugs
+            for kind in ("like", "favorite")
+            for on in (True, False)
         ),
         _Ask("收藏列表", "GET /api/v1/me/favorites"),
         _Ask("读者的数据导出", "GET /api/v1/me/export"),
@@ -210,25 +213,31 @@ async def public_answers(
     image_names: Sequence[str],
 ) -> dict[str, tuple[int, bytes]]:
     """Status and every byte, headers included, of each outlet's answers. A key is the outlet,
-    the method and the address asked for."""
+    the method, the address asked for and the body sent."""
     answers = {}
-    for ask in _asks(
+    asks = _asks(
         slugs=slugs,
         tags=tags,
         month=month,
         handle=handle,
         queries=queries,
         image_names=image_names,
-    ):
+    )
+    for ask in asks:
         method, route = ask.operation.split(" ")
         url = httpx.URL(re.sub(r"\{\w+\}", ask.value, route), params=ask.query)
-        response = await client.request(method, url, headers={"Cookie": _cookie(ask.operation)})
+        response = await client.request(
+            method, url, json=ask.body, headers={"Cookie": _cookie(ask.operation)}
+        )
         assert response.status_code < 500 and response.status_code != 429, (ask, response.text)
         head = b"".join(b"%s: %s\r\n" % header for header in response.headers.raw)
-        answers[f"{ask.outlet} {method} {url}"] = (
+        sent = f" {json.dumps(ask.body)}" if ask.body else ""
+        answers[f"{ask.outlet} {method} {url}{sent}"] = (
             response.status_code,
             head + b"\r\n" + response.content,
         )
+    # none has taken the place of another
+    assert len(answers) == len(asks)
     return answers
 
 
@@ -279,8 +288,8 @@ def _found(answers: _Answers, version: _Version) -> dict[str, set[str]]:
 
 
 def _statuses(answers: _Answers, version: _Version) -> set[int]:
-    """What the addresses of the post and of its image answer."""
-    own = (f"/posts/{version.slug}", f"/media/{version.image}")
+    """What the addresses of the post and of its image answer, and the writes that name it."""
+    own = (f"/posts/{version.slug}", f"/media/{version.image}", f'"slug": "{version.slug}"')
     return {status for key, (status, _) in answers.items() if any(path in key for path in own)}
 
 
@@ -382,7 +391,9 @@ class _Scene:
 
     async def like_and_keep(self, text: _Version) -> None:
         for action in ("like", "favorite"):
-            response = await self.reader.put(f"/api/v1/me/posts/{text.slug}/{action}")
+            response = await self.reader.post(
+                "/api/v1/me/reactions", json={"slug": text.slug, "kind": action, "on": True}
+            )
             assert response.status_code == 200, response.text
 
     async def look(self, *texts: _Version) -> _Answers:
@@ -411,6 +422,11 @@ class _Scene:
     async def review_changes_nothing(self, *texts: _Version) -> _Answers:
         """Look before the post is handed in, while it waits and after it was sent back: readers
         get the same to the last byte."""
+        # a look counts a read of each public post, which the lists show from then on, so the
+        # reads are counted first. Not by a whole look: that would use up one of the reader's
+        # few exports an hour.
+        for text in texts:
+            await self.reader.post(f"/api/v1/posts/{text.slug}/views")
         before = await self.look(*texts)  # builds what search keeps, too
         await self.send("submit")
         assert await self.look(*texts) == before

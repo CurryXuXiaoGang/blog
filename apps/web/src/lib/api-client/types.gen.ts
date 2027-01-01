@@ -752,6 +752,22 @@ export type OfflineReaction = {
 };
 
 /**
+ * OfflineReactionCancel
+ *
+ * The kind and time of one record, as the list of them gave it.
+ */
+export type OfflineReactionCancel = {
+    /**
+     * Kind
+     */
+    kind: 'like' | 'favorite';
+    /**
+     * Reactedat
+     */
+    reactedAt: string;
+};
+
+/**
  * OfflineReactionPage
  */
 export type OfflineReactionPage = {
@@ -833,6 +849,30 @@ export type OwnReview = {
      * Submittedat
      */
     submittedAt: string;
+};
+
+/**
+ * OwnerTodo
+ */
+export type OwnerTodo = {
+    /**
+     * Posts
+     */
+    posts: Array<TodoPost>;
+    /**
+     * Poststotal
+     */
+    postsTotal: number;
+    /**
+     * Profiles
+     */
+    profiles: Array<{
+        [key: string]: string;
+    }>;
+    /**
+     * Profilestotal
+     */
+    profilesTotal: number;
 };
 
 /**
@@ -966,13 +1006,68 @@ export type PostLink = {
 };
 
 /**
+ * PostListItem
+ */
+export type PostListItem = {
+    author: Byline | null;
+    /**
+     * Coverimageurl
+     */
+    coverImageUrl: string | null;
+    /**
+     * Language
+     */
+    language: 'zh' | 'en';
+    /**
+     * Likes
+     */
+    likes: number | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Readingminutes
+     */
+    readingMinutes: number;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Updatedat
+     */
+    updatedAt: string;
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Views
+     */
+    views: number | null;
+};
+
+/**
  * PostPage
  */
 export type PostPage = {
     /**
      * Items
      */
-    items: Array<PostSummary>;
+    items: Array<PostListItem>;
     /**
      * Page
      */
@@ -991,49 +1086,6 @@ export type PostPage = {
  * PostStatus
  */
 export type PostStatus = 'draft' | 'published' | 'unpublished';
-
-/**
- * PostSummary
- */
-export type PostSummary = {
-    author: Byline | null;
-    /**
-     * Coverimageurl
-     */
-    coverImageUrl: string | null;
-    /**
-     * Language
-     */
-    language: 'zh' | 'en';
-    /**
-     * Publishedat
-     */
-    publishedAt: string;
-    /**
-     * Readingminutes
-     */
-    readingMinutes: number;
-    /**
-     * Slug
-     */
-    slug: string;
-    /**
-     * Summary
-     */
-    summary: string;
-    /**
-     * Title
-     */
-    title: string;
-    /**
-     * Updatedat
-     */
-    updatedAt: string;
-    /**
-     * Url
-     */
-    url: string;
-};
 
 /**
  * ProblemDetails
@@ -1124,6 +1176,26 @@ export type PublicAuthor = {
      * Postcount
      */
     postCount: number;
+};
+
+/**
+ * ReactionRequest
+ *
+ * What the reader wants to be so; in a body, because addresses are logged.
+ */
+export type ReactionRequest = {
+    /**
+     * Kind
+     */
+    kind: 'like' | 'favorite';
+    /**
+     * On
+     */
+    on: boolean;
+    /**
+     * Slug
+     */
+    slug: string;
 };
 
 /**
@@ -1227,6 +1299,10 @@ export type ReviewDetail = {
      * Bodymarkdown
      */
     bodyMarkdown: string;
+    /**
+     * Changed
+     */
+    changed: Array<'title' | 'summary' | 'slug' | 'tags' | 'language' | 'bodyMarkdown'>;
     /**
      * Images
      */
@@ -1393,6 +1469,74 @@ export type Segment = {
 };
 
 /**
+ * SiteOverview
+ */
+export type SiteOverview = {
+    /**
+     * Pendingposts
+     */
+    pendingPosts: number;
+};
+
+/**
+ * SitePost
+ *
+ * A post that has been public, as readers see or saw it. Never names its writer by account.
+ */
+export type SitePost = {
+    /**
+     * Author
+     */
+    author: 'owner' | 'writer' | 'anonymous';
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Penname
+     */
+    penName: string | null;
+    /**
+     * Publicurl
+     */
+    publicUrl: string | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Status
+     */
+    status: 'published' | 'unpublished';
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * SitePostPage
+ */
+export type SitePostPage = {
+    /**
+     * Items
+     */
+    items: Array<SitePost>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
  * TagCount
  */
 export type TagCount = {
@@ -1414,6 +1558,44 @@ export type TagList = {
      * Items
      */
     items: Array<TagCount>;
+};
+
+/**
+ * TakeDownInput
+ */
+export type TakeDownInput = {
+    /**
+     * Reason
+     */
+    reason?: string | null;
+};
+
+/**
+ * TodoPost
+ *
+ * A post that waits for the site owner: no account id and none of its text.
+ */
+export type TodoPost = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Isupdate
+     */
+    isUpdate: boolean;
+    /**
+     * Penname
+     */
+    penName: string;
+    /**
+     * Submittedat
+     */
+    submittedAt: string;
+    /**
+     * Title
+     */
+    title: string;
 };
 
 /**
@@ -2979,6 +3161,221 @@ export type ReturnReviewResponses = {
 
 export type ReturnReviewResponse = ReturnReviewResponses[keyof ReturnReviewResponses];
 
+export type ReadSiteOverviewData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/site';
+};
+
+export type ReadSiteOverviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadSiteOverviewError = ReadSiteOverviewErrors[keyof ReadSiteOverviewErrors];
+
+export type ReadSiteOverviewResponses = {
+    /**
+     * Successful Response
+     */
+    200: SiteOverview;
+};
+
+export type ReadSiteOverviewResponse = ReadSiteOverviewResponses[keyof ReadSiteOverviewResponses];
+
+export type ListSitePostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/site/posts';
+};
+
+export type ListSitePostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListSitePostsError = ListSitePostsErrors[keyof ListSitePostsErrors];
+
+export type ListSitePostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SitePostPage;
+};
+
+export type ListSitePostsResponse = ListSitePostsResponses[keyof ListSitePostsResponses];
+
+export type RestoreSitePostData = {
+    body?: never;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/site/posts/{post_id}/restore';
+};
+
+export type RestoreSitePostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type RestoreSitePostError = RestoreSitePostErrors[keyof RestoreSitePostErrors];
+
+export type RestoreSitePostResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RestoreSitePostResponse = RestoreSitePostResponses[keyof RestoreSitePostResponses];
+
+export type TakeDownSitePostData = {
+    body: TakeDownInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/site/posts/{post_id}/unpublish';
+};
+
+export type TakeDownSitePostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type TakeDownSitePostError = TakeDownSitePostErrors[keyof TakeDownSitePostErrors];
+
+export type TakeDownSitePostResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type TakeDownSitePostResponse = TakeDownSitePostResponses[keyof TakeDownSitePostResponses];
+
 export type ListAdminTagsData = {
     body?: never;
     path?: never;
@@ -3183,6 +3580,47 @@ export type ReadOwnerOverviewResponses = {
 };
 
 export type ReadOwnerOverviewResponse = ReadOwnerOverviewResponses[keyof ReadOwnerOverviewResponses];
+
+export type ReadOwnerTodoData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/internal/owner/todo';
+};
+
+export type ReadOwnerTodoErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadOwnerTodoError = ReadOwnerTodoErrors[keyof ReadOwnerTodoErrors];
+
+export type ReadOwnerTodoResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerTodo;
+};
+
+export type ReadOwnerTodoResponse = ReadOwnerTodoResponses[keyof ReadOwnerTodoResponses];
 
 export type ReadOwnerAccountData = {
     body: AccountQuery;
@@ -3428,19 +3866,14 @@ export type ListMyOfflineReactionsResponses = {
 
 export type ListMyOfflineReactionsResponse = ListMyOfflineReactionsResponses[keyof ListMyOfflineReactionsResponses];
 
-export type RemoveOfflineFavoriteData = {
-    body?: never;
+export type CancelOfflineReactionData = {
+    body: OfflineReactionCancel;
     path?: never;
-    query: {
-        /**
-         * Reacted At
-         */
-        reacted_at: string;
-    };
-    url: '/api/v1/me/offline-reactions/favorite';
+    query?: never;
+    url: '/api/v1/me/offline-reactions/cancel';
 };
 
-export type RemoveOfflineFavoriteErrors = {
+export type CancelOfflineReactionErrors = {
     /**
      * Bad Request
      */
@@ -3458,55 +3891,13 @@ export type RemoveOfflineFavoriteErrors = {
      */
     404: ProblemDetails;
     /**
-     * Too Many Requests
+     * Request Timeout
      */
-    429: ProblemDetails;
+    408: ProblemDetails;
     /**
-     * Service Unavailable
+     * Content Too Large
      */
-    503: ProblemDetails;
-};
-
-export type RemoveOfflineFavoriteError = RemoveOfflineFavoriteErrors[keyof RemoveOfflineFavoriteErrors];
-
-export type RemoveOfflineFavoriteResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type RemoveOfflineFavoriteResponse = RemoveOfflineFavoriteResponses[keyof RemoveOfflineFavoriteResponses];
-
-export type RemoveOfflineLikeData = {
-    body?: never;
-    path?: never;
-    query: {
-        /**
-         * Reacted At
-         */
-        reacted_at: string;
-    };
-    url: '/api/v1/me/offline-reactions/like';
-};
-
-export type RemoveOfflineLikeErrors = {
-    /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
-     * Unauthorized
-     */
-    401: ProblemDetails;
-    /**
-     * Forbidden
-     */
-    403: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
+    413: ProblemDetails;
     /**
      * Too Many Requests
      */
@@ -3517,16 +3908,16 @@ export type RemoveOfflineLikeErrors = {
     503: ProblemDetails;
 };
 
-export type RemoveOfflineLikeError = RemoveOfflineLikeErrors[keyof RemoveOfflineLikeErrors];
+export type CancelOfflineReactionError = CancelOfflineReactionErrors[keyof CancelOfflineReactionErrors];
 
-export type RemoveOfflineLikeResponses = {
+export type CancelOfflineReactionResponses = {
     /**
      * Successful Response
      */
     204: void;
 };
 
-export type RemoveOfflineLikeResponse = RemoveOfflineLikeResponses[keyof RemoveOfflineLikeResponses];
+export type CancelOfflineReactionResponse = CancelOfflineReactionResponses[keyof CancelOfflineReactionResponses];
 
 export type GetMyReactionsData = {
     body?: never;
@@ -3566,19 +3957,18 @@ export type GetMyReactionsResponses = {
 
 export type GetMyReactionsResponse = GetMyReactionsResponses[keyof GetMyReactionsResponses];
 
-export type UnfavoritePostData = {
-    body?: never;
-    path: {
-        /**
-         * Slug
-         */
-        slug: string;
-    };
+export type SetReactionData = {
+    body: ReactionRequest;
+    path?: never;
     query?: never;
-    url: '/api/v1/me/posts/{slug}/favorite';
+    url: '/api/v1/me/reactions';
 };
 
-export type UnfavoritePostErrors = {
+export type SetReactionErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
     /**
      * Unauthorized
      */
@@ -3592,51 +3982,13 @@ export type UnfavoritePostErrors = {
      */
     404: ProblemDetails;
     /**
-     * Too Many Requests
+     * Request Timeout
      */
-    429: ProblemDetails;
+    408: ProblemDetails;
     /**
-     * Service Unavailable
+     * Content Too Large
      */
-    503: ProblemDetails;
-};
-
-export type UnfavoritePostError = UnfavoritePostErrors[keyof UnfavoritePostErrors];
-
-export type UnfavoritePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: ReactionState;
-};
-
-export type UnfavoritePostResponse = UnfavoritePostResponses[keyof UnfavoritePostResponses];
-
-export type FavoritePostData = {
-    body?: never;
-    path: {
-        /**
-         * Slug
-         */
-        slug: string;
-    };
-    query?: never;
-    url: '/api/v1/me/posts/{slug}/favorite';
-};
-
-export type FavoritePostErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ProblemDetails;
-    /**
-     * Forbidden
-     */
-    403: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
+    413: ProblemDetails;
     /**
      * Too Many Requests
      */
@@ -3647,108 +3999,16 @@ export type FavoritePostErrors = {
     503: ProblemDetails;
 };
 
-export type FavoritePostError = FavoritePostErrors[keyof FavoritePostErrors];
+export type SetReactionError = SetReactionErrors[keyof SetReactionErrors];
 
-export type FavoritePostResponses = {
+export type SetReactionResponses = {
     /**
      * Successful Response
      */
     200: ReactionState;
 };
 
-export type FavoritePostResponse = FavoritePostResponses[keyof FavoritePostResponses];
-
-export type UnlikePostData = {
-    body?: never;
-    path: {
-        /**
-         * Slug
-         */
-        slug: string;
-    };
-    query?: never;
-    url: '/api/v1/me/posts/{slug}/like';
-};
-
-export type UnlikePostErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ProblemDetails;
-    /**
-     * Forbidden
-     */
-    403: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-    /**
-     * Too Many Requests
-     */
-    429: ProblemDetails;
-    /**
-     * Service Unavailable
-     */
-    503: ProblemDetails;
-};
-
-export type UnlikePostError = UnlikePostErrors[keyof UnlikePostErrors];
-
-export type UnlikePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: ReactionState;
-};
-
-export type UnlikePostResponse = UnlikePostResponses[keyof UnlikePostResponses];
-
-export type LikePostData = {
-    body?: never;
-    path: {
-        /**
-         * Slug
-         */
-        slug: string;
-    };
-    query?: never;
-    url: '/api/v1/me/posts/{slug}/like';
-};
-
-export type LikePostErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ProblemDetails;
-    /**
-     * Forbidden
-     */
-    403: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-    /**
-     * Too Many Requests
-     */
-    429: ProblemDetails;
-    /**
-     * Service Unavailable
-     */
-    503: ProblemDetails;
-};
-
-export type LikePostError = LikePostErrors[keyof LikePostErrors];
-
-export type LikePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: ReactionState;
-};
-
-export type LikePostResponse = LikePostResponses[keyof LikePostResponses];
+export type SetReactionResponse = SetReactionResponses[keyof SetReactionResponses];
 
 export type ReadMediaData = {
     body?: never;

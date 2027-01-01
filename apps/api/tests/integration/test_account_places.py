@@ -126,8 +126,13 @@ async def _erase(client: httpx.AsyncClient, _: int) -> httpx.Response:
     return await client.delete("/api/v1/me/data")
 
 
+async def _react(client: httpx.AsyncClient, kind: str) -> httpx.Response:
+    wanted = {"slug": "live", "kind": kind, "on": True}
+    return await client.post("/api/v1/me/reactions", json=wanted)
+
+
 async def _like(client: httpx.AsyncClient, _: int) -> httpx.Response:
-    return await client.put("/api/v1/me/posts/live/like")
+    return await _react(client, "like")
 
 
 async def _assert_open(author: httpx.AsyncClient, reader: httpx.AsyncClient) -> None:
@@ -277,9 +282,7 @@ async def test_同时进行的写请求上限__正常写作都不被挡(
 
     async def writer(client: httpx.AsyncClient) -> list[int]:
         first, second, image = await asyncio.gather(window(client), window(client), _put(client))
-        pair = await asyncio.gather(
-            client.put("/api/v1/me/posts/live/like"), client.put("/api/v1/me/posts/live/favorite")
-        )
+        pair = await asyncio.gather(_react(client, "like"), _react(client, "favorite"))
         return [*first, *second, image.status_code, *(r.status_code for r in pair)]
 
     answers = await asyncio.gather(*(writer(client) for client in guests[:5]))

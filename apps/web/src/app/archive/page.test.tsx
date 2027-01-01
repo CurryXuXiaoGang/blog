@@ -30,6 +30,9 @@ function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
     publishedAt: '2026-12-26T17:00:00Z',
     updatedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 6,
+    tags: [] as string[],
+    views: null as number | null,
+    likes: null as number | null,
     author: null,
     language,
   }
@@ -102,7 +105,7 @@ describe('月份名', () => {
 describe('按月归档页', () => {
   it('按月归档页 / 默认最新月份：月份与篇数按接口顺序，当前月份有标记', async () => {
     givenMonths(DECEMBER, NOVEMBER)
-    givenPosts([post('a', '甲')], 11)
+    givenPosts([{ ...post('a', '甲'), views: 1204, tags: ['软件'] }], 11)
     await renderArchive()
 
     expect(listPostsMock).toHaveBeenCalledWith(
@@ -125,6 +128,11 @@ describe('按月归档页', () => {
     expect(within(posts!).getByRole('heading', { level: 3, name: '甲' })).toBeInTheDocument()
     expect(posts).toHaveTextContent('甲的摘要')
     expect(posts).toHaveTextContent('2026-12-27')
+    expect(within(posts!).getByText('1.2k')).toBeInTheDocument()
+    expect(within(posts!).getByRole('link', { name: '软件' })).toHaveAttribute(
+      'href',
+      `/tags?${new URLSearchParams({ name: '软件' })}`,
+    )
     expect(document.title).toBe('归档 · curryxu')
     expect(await tab()).toBe('归档 · curryxu')
   })
