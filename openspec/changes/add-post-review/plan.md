@@ -86,7 +86,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Commit: `feat(api): publish exactly what the site owner approved`
 
 ### Task 7: 没通过的哪里都看不到
-- OpenSpec tasks: 2.5、2.6、2.7
+- OpenSpec tasks: 2.5、2.6
 - Proves: post-review / 没通过的内容不公开、图片编号不换内容、代存的草稿不进审核
 - Files: Create `tests/integration/test_review_privacy.py`；Modify `tests/integration/test_agent_drafts.py`
 - Interfaces: 测试助手 `async def public_answers(client, *, slugs, tags, month, handle, query, image_names) -> dict[str, tuple[int, bytes]]`，键是 design 出口表里的每个出口
@@ -143,7 +143,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.4、2.1 | 4 |
 | 2.2 | 5 |
 | 2.3、2.4 | 6 |
-| 2.5、2.6、2.7 | 7 |
+| 2.5、2.6 | 7 |
 | 3.1 | 8 |
 | 3.2、3.3 | 9 |
 | 3.4 | 10 |
