@@ -1,6 +1,6 @@
 /** Proves: blog-admin / 别人打开后台是不存在（站长的登录刚过期） */
 import { render, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import RenewForAdmin from './RenewForAdmin'
 
 const AUTH = 'https://auth.example.test'
@@ -21,6 +21,9 @@ function answers(site: [number, string?][], refresh = 200) {
 const at = (path: string) => window.history.replaceState(null, '', path)
 const show = () => render(<RenewForAdmin authUrl={AUTH} reload={reload} />)
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+// Loaded ahead: on a busy machine its first load takes longer than the tests wait.
+beforeAll(() => import('./reopenForAdmin'))
 
 beforeEach(() => {
   requests = []

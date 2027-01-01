@@ -160,3 +160,13 @@
 3. `/site-admin` 的 404 多出的 `x-middleware-rewrite` 不改，记入 design 风险。
 
 本机（含上述修改）：相关 Vitest 87 个文件、3715 条通过；`make e2e`（`admin-hidden`、`blog-admin`、`post-quality`、`post-images`）39 过、4 跳过；类型检查、eslint、prettier、`openspec validate --strict` 通过。这些修改的整套 `make check`、`make e2e` 看 GitHub。
+
+## 最后一轮（2027-01-02，实现方）
+
+- 补测试：正文还在排版、排版失败时「通过并发布」是禁用的，中英文各一次（`language.test.tsx`）。把 `disabled={!shown}` 改成 `disabled={false}` 时该条两种语言都失败，改回后通过。
+- `RenewForAdmin` 只留地址判断，其余移到 `components/reopenForAdmin.ts`，按地址导入。
+- 文章页首屏脚本（`post-quality.spec.ts`「脚本体积」，gzip，上限 153600）：main d5816895 在 GitHub 上 152231；改前（fdee9913 一线）153179；改后本机 153063。比 main d5816895 多 832。
+- 另用临时脚本量「页面不存在」那页的首屏脚本（本机生产构建，main 取 50f71ef2；和上一条不是同一个页面、同一套量法，只能彼此比）：main 145622；改前 146504；拆分后 146387；把续期组件从这页拿掉 146209（只比拆分后少 178）；再把 `guestContent`、公开文字表换回 main 的 146189（少 20）。`guestContent` 的代码没有在首屏脚本里找到。
+- 剩下的差别：main 把一组框架与公共模块打成一个 12007 字节的分块，本分支打成 3513 与 9081 两块，合计多 587。**为什么分块不同没有查清**。逐项叠加改动的试验没有跑（命令被本机安全检查拦下），临时构建目录已删。
+- 本机：相关 Vitest 87 个文件、3715 条通过；`make e2e`（`admin-hidden`、`blog-admin`、`post-quality`）29 过、4 跳过；类型检查、eslint、prettier 通过。整套看 GitHub。
+- PR 52 还没进 main：合 main 时要把 `features/blog-admin/messages.ts` 与 `entryMessages.ts` 加进 `apps/web/src/message-tables.test.ts` 的 `TABLES`。

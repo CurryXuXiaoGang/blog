@@ -243,9 +243,16 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
     layout.as = 'slow'
     await show('review')
     says('previewLoading')
+    // 没看到正文之前，不能通过
+    const approve = () => screen.getByRole('button', { name: t('approve') })
+    expect(approve()).toBeDisabled()
     layout.as = 'broken'
     await show('review')
     says('previewFailed')
+    expect(approve()).toBeDisabled()
+    layout.as = 'real'
+    await show('review')
+    expect(approve()).toBeEnabled()
     noOtherLanguage()
   })
 
