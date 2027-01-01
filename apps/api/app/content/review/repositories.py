@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, Row, Select, and_, delete, func, select
+from sqlalchemy import ColumnElement, Row, Select, and_, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,8 +61,23 @@ async def put_pending(
     return (await session.execute(statement)).scalar_one()
 
 
-async def delete_review(session: AsyncSession, post_id: uuid.UUID) -> None:
-    await session.execute(delete(PostReview).where(PostReview.post_id == post_id))
+async def mark_returned(session: AsyncSession, post_id: uuid.UUID, reason: str) -> bool:
+    """Give the review that waits back to its writer; whether there still was one."""
+    statement = (
+        update(PostReview)
+        .where(PostReview.post_id == post_id, PostReview.state == "pending")
+        .values(state="returned", reason=reason)
+        .returning(PostReview.post_id)
+    )
+    return (await session.execute(statement)).first() is not None
+
+
+async def delete_review(session: AsyncSession, post_id: uuid.UUID) -> bool:
+    """Whether there still was one to delete."""
+    statement = (
+        delete(PostReview).where(PostReview.post_id == post_id).returning(PostReview.post_id)
+    )
+    return (await session.execute(statement)).first() is not None
 
 
 async def delete_reviews_of(session: AsyncSession, user_id: str) -> None:

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.media.router import IMAGE_CONTENT, media_service, private_image
-from app.content.review.schemas import PendingReviewPage, ReviewDetail
+from app.content.review.schemas import Approved, PendingReviewPage, ReturnInput, ReviewDetail
 from app.content.review.service import ReviewService
 from app.core.admin import OwnerRoute, require_owner
 from app.core.db.session import get_session
@@ -65,3 +65,13 @@ async def read_review_image(
 ) -> Response:
     writer = await service.author_of(submission_id, media_id)
     return private_image(await media_service(request, session, writer).read_for_author(media_id))
+
+
+@review_router.post("/{submission_id}/approve", responses=problem_responses(409))
+async def approve_review(submission_id: uuid.UUID, service: Service) -> Approved:
+    return await service.approve(submission_id)
+
+
+@review_router.post("/{submission_id}/return", status_code=204, responses=problem_responses(409))
+async def return_review(submission_id: uuid.UUID, data: ReturnInput, service: Service) -> None:
+    await service.give_back(submission_id, data.reason)

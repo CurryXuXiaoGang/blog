@@ -4,6 +4,8 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
+from pydantic import ConfigDict
+
 from app.content.models import Language
 from app.core.schemas import CamelModel
 
@@ -52,3 +54,13 @@ class ReviewDetail(PendingReview):
     reading_minutes: int
     images: list[ReviewImage]  # in the order the text first mentions them
     public_url: str | None  # of the post as readers see it now
+
+
+class ReturnInput(CamelModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str
+
+
+class Approved(CamelModel):
+    public_url: str

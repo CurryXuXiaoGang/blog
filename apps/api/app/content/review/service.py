@@ -1,4 +1,4 @@
-"""What the site owner sees of the submissions that wait, whoever wrote them."""
+"""What the site owner sees of the submissions that wait, whoever wrote them, and decides."""
 
 from __future__ import annotations
 
@@ -11,22 +11,47 @@ from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import services
-from app.content.admin_service import as_published
+from app.content.admin_service import (
+    NOT_IN_A_BODY,
+    REVIEW_GONE,
+    AdminService,
+    as_published,
+    review_gone,
+)
 from app.content.media import repositories as media_repositories
 from app.content.media.service import image_not_found, mentioned_media_ids
 from app.content.models import Language, PostStatus, PostWorkingCopy
 from app.content.review import repositories
 from app.content.review.models import PostReview
 from app.content.review.schemas import (
+    Approved,
     PendingReview,
     PendingReviewPage,
     ReviewDetail,
     ReviewImage,
 )
 from app.content.tags import clean_tags
-from app.core.errors import NotFoundError
+from app.core.errors import NotFoundError, ValidationFailed
+from app.core.schemas import FieldError
 
 _Submission = Row[PostReview, PostWorkingCopy, str | None, str | None, str | None]
+
+_LONGEST_REASON = 500
+
+
+def _clean_reason(typed: str) -> str:
+    """The reason as the writer will read it: lines and all, without the space around it."""
+    reason = typed.strip()
+    if not reason:
+        error = FieldError(field="reason", code="required", message="此项必填")
+    elif len(reason) > _LONGEST_REASON:
+        message = f"最多 {_LONGEST_REASON} 个字符"
+        error = FieldError(field="reason", code="too_long", message=message)
+    elif NOT_IN_A_BODY.search(reason):
+        error = FieldError(field="reason", code="invalid_format", message="含有不允许的字符")
+    else:
+        return reason
+    raise ValidationFailed([error.model_dump()])
 
 
 def _listed(row: _Submission) -> PendingReview:
@@ -83,10 +108,44 @@ class ReviewService:
             raise image_not_found()
         return review.user_id
 
+    async def approve(self, submission_id: uuid.UUID) -> Approved:
+        """Make the submission public, still as its writer's post."""
+        review, writer = await self._to_decide(submission_id)
+        post = await writer.publish_reviewed(
+            review.post_id, submission_id=submission_id, version=review.version
+        )
+        assert post.public_url  # just published
+        return Approved(public_url=post.public_url)
+
+    async def give_back(self, submission_id: uuid.UUID, reason: str) -> None:
+        """Let the writer go on with the post, and tell them why; readers see no change."""
+        reason = _clean_reason(reason)
+        review, writer = await self._to_decide(submission_id)
+        post_id = review.post_id
+        await writer.lock_submission(post_id, submission_id=submission_id, version=review.version)
+        # a deletion of the account erases reviews without the copy's lock (design D16)
+        if not await repositories.mark_returned(self.session, post_id, reason):
+            raise review_gone()
+        await self.session.commit()
+
+    async def _to_decide(self, submission_id: uuid.UUID) -> tuple[PostReview, AdminService]:
+        """The submission as it is before any lock, and the service that acts for its writer."""
+        row = await repositories.find_submission(self.session, submission_id)
+        if row is None:
+            raise review_gone()
+        review = row[0]
+        writer = AdminService(
+            self.session,
+            public_site_url=self.public_site_url,
+            owner_id=review.user_id,
+            clock=self.clock,
+        )
+        return review, writer
+
     async def _find(self, submission_id: uuid.UUID) -> _Submission:
         row = await repositories.find_submission(self.session, submission_id)
         if row is None:
-            raise NotFoundError("这次提交已经不在等待审核", extra={"code": "review_gone"})
+            raise NotFoundError(REVIEW_GONE, extra={"code": "review_gone"})
         return row
 
     async def _images(self, submission_id: uuid.UUID, copy: PostWorkingCopy) -> list[ReviewImage]:

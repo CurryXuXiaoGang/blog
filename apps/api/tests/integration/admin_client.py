@@ -14,8 +14,6 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.admin_service import AdminService
-from app.content.review import repositories as review_repositories
 from app.content.review.models import PostReview
 from app.core.config import Settings
 from app.core.writers import AuthorAccount
@@ -100,22 +98,17 @@ def build_app(postgres_url: str, *, author: str | None = AUTHOR, **settings: Any
 async def publish_as_owner_approved(
     app: FastAPI, writer_client: httpx.AsyncClient, post_id: uuid.UUID | str
 ) -> None:
-    """Submit a writer's post and make it public the way the site owner's approval does, in an app
-    that an `admin_client` keeps running. Its version is one higher afterwards."""
+    """Submit a writer's post and have the site owner approve it, in an app that an `admin_client`
+    keeps running. Its version is one higher afterwards."""
     url = f"/api/v1/admin/posts/{post_id}"
     version = (await writer_client.get(url)).json()["version"]
     submitted = await writer_client.post(f"{url}/submit", json={"version": version})
     assert submitted.status_code == 200, submitted.text
-    key = uuid.UUID(str(post_id))
-    # the service itself, until the site owner has a route to approve with
     async with app.state.session_factory() as session:
-        statement = select(PostReview.user_id).where(PostReview.post_id == key)
-        service = AdminService(
-            session,
-            public_site_url=SITE,
-            owner_id=(await session.scalars(statement)).one(),
-            clock=app.state.clock,
+        statement = select(PostReview.submission_id).where(
+            PostReview.post_id == uuid.UUID(str(post_id))
         )
-        copy, post, public_slug, _ = await service._lock(key)
-        await review_repositories.delete_review(session, key)
-        await service._publish_locked(copy, post, public_slug, None)
+        submission = (await session.scalars(statement)).one()
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        approved = await owner.post(f"/api/v1/admin/reviews/{submission}/approve")
+    assert approved.status_code == 200, approved.text

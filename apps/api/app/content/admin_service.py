@@ -54,13 +54,13 @@ from app.core.schemas import CurrentVersion, FieldError
 # refusing only what cannot be stored: the database cannot hold NUL, and a lone surrogate cannot be
 # encoded at all.
 _NOT_IN_A_LINE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
-_NOT_IN_A_BODY = re.compile(r"[\x00\ud800-\udfff]")
+NOT_IN_A_BODY = re.compile(r"[\x00\ud800-\udfff]")
 # attribute, name in the API, most code points, what it must not contain
 _LIMITS = (
     ("slug", "slug", 200, _NOT_IN_A_LINE),
     ("title", "title", 120, _NOT_IN_A_LINE),
     ("summary", "summary", 300, _NOT_IN_A_LINE),
-    ("body_markdown", "bodyMarkdown", 100_000, _NOT_IN_A_BODY),
+    ("body_markdown", "bodyMarkdown", 100_000, NOT_IN_A_BODY),
 )
 _MOST_TAGS = 5
 _LONGEST_TAG = 30
@@ -202,6 +202,14 @@ def is_untouched_channel_draft(copy: PostWorkingCopy, post: Post | None) -> bool
 
 
 DRAFT_CHANGED = "这个地址的草稿改过或是手写的，没有覆盖"
+
+
+REVIEW_GONE = "这次提交已经不在等待审核"
+
+
+def review_gone() -> ConflictError:
+    """The site owner decides on a submission that no longer waits, whatever ended it."""
+    return ConflictError(REVIEW_GONE, extra={"code": "review_gone"})
 
 
 def _id_in_use() -> ConflictError:
@@ -408,6 +416,45 @@ class AdminService:
         copy, post, public_slug, review = await self._lock(post_id)
         check_version(copy, version, _status(post))
         return await self._publish_locked(copy, post, public_slug, review)
+
+    async def publish_reviewed(
+        self, post_id: uuid.UUID, *, submission_id: uuid.UUID, version: int
+    ) -> AdminPost:
+        """Show readers what the site owner approved, as this writer's post. A refusal commits
+        nothing, and the submission goes on waiting."""
+        copy, post, public_slug = await self.lock_submission(
+            post_id, submission_id=submission_id, version=version
+        )
+        await self.check_reviewed_images(copy.body_markdown)
+        # a deletion of the account erases reviews without the copy's lock (design D16)
+        if not await review_repositories.delete_review(self.session, post_id):
+            raise review_gone()
+        published = await self._publish_locked(copy, post, public_slug, None)
+        # when readers already saw this very content, nothing has committed the deletion yet
+        await self.session.commit()
+        return published
+
+    async def lock_submission(
+        self, post_id: uuid.UUID, *, submission_id: uuid.UUID, version: int
+    ) -> tuple[PostWorkingCopy, Post | None, str | None]:
+        """The submission the site owner read, held as it was then until the commit: the working
+        copy, its post and current slug. Whatever was read before the lock is judged again."""
+        # not this writer's any more, or deleted
+        if await self._lock_copy(post_id) is None:
+            raise review_gone()
+        review = await review_repositories.lock_state(self.session, post_id)
+        row = await self._find(post_id)
+        assert row  # locked above
+        copy, post, public_slug, _ = row
+        if (
+            review is None
+            or review.state != "pending"
+            or review.submission_id != submission_id
+            # a second safeguard, should some write ever miss the lock (design D2)
+            or not review.version == version == copy.version
+        ):
+            raise review_gone()
+        return copy, post, public_slug
 
     async def _publish_locked(
         self,
