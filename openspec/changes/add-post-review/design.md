@@ -16,7 +16,7 @@
 
 **七块的先后**：①本块、② `update-guest-post-display`、③ `add-review-reminder` 可以同时写；④ `add-open-writing`（总开关、登录就能写）与 ⑤ `add-profile-review` 等 ① 和点赞收藏、作者数据两个分支；⑥ `add-blog-admin`（后台页面）与 ⑦ `update-author-data-for-review` 最后。总开关打开之前，任何一块上线都不改变读者和站长看到的东西。
 
-**现状（已核对，main `5709cc9f`）**：
+**现状（已核对，main `ae4e479c`）**：
 - 站长以外、在 `authors` 表里且过了两步验证的账号能直接发布（`content/admin_service.py` 的 `publish`）。现在没有这样的账号。
 - 首页、标签、归档、搜索、订阅源列的都是**所有账号**已发布的文章，不只站长的：它们都从 `content/repositories.py:19` 的 `_published()` 出来，只按 `status = 'published'` 过滤。所以「所有人的文章在首页一起看」不用改查询。
 
@@ -31,6 +31,8 @@
 | 搜索、相关文章 | `repositories.py:163`、`:226`，内存缓存按更新时间换 |
 | 站点地图、订阅源 | `repositories.py:190`、`:203` |
 | 作者列表、作者主页与篇数 | `authors/repositories.py:13` |
+| 点赞数、点赞与收藏 | `interactions/reactions_service.py`，先经 `services.published_id` |
+| 收藏列表、读者的数据导出 | `interactions/repositories.py:68` `_favorites`、`:96` `list_reactions`，都只在已发布时给标题和地址 |
 | 图片地址 | `media/repositories.py:118` `find_public` |
 | 缓存 | 接口一律 `no-cache` 加 ETag 复验，网页读接口 `no-store`；没有 CDN |
 

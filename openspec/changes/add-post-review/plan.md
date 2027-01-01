@@ -89,7 +89,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 2.5、2.6
 - Proves: post-review / 没通过的内容不公开、图片编号不换内容、代存的草稿不进审核
 - Files: Create `tests/integration/test_review_privacy.py`；Modify `tests/integration/test_agent_drafts.py`
-- Interfaces: 测试助手 `async def public_answers(client, *, slugs, tags, month, handle, query, image_names) -> dict[str, tuple[int, bytes]]`，键是 design 出口表里的每个出口
+- Interfaces: 测试助手 `async def public_answers(client, *, slugs, tags, month, handle, query, image_names) -> dict[str, tuple[int, bytes]]`，键是 design 出口表里的每个出口；点赞收藏的开关在这组测试里打开，另带一个收藏过该文的读者登录
 - RED: 先写「通过后每个出口都找得到标记词」作反证，再写三种没通过的状态：新文章等待审核、被退回、已发布又改过（等待审核与被退回各一次）。标题、摘要、正文、标签、地址、图片各用一个独有的标记词。搜索先建好缓存再提交。图片：通过后依次同编号再传、删除后再传、恢复、别人同编号上传，每一步都逐字节比较公开地址返回的内容。
 - GREEN: 预期不用改实现；有一处不过就停下修。
 - Verify: `uv run pytest tests/integration/test_review_privacy.py tests/integration/test_agent_drafts.py`
