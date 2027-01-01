@@ -201,6 +201,30 @@ CI 日志是点号输出，不带用例名。按 `playwright test --list` 的 69
 
 C1 原先时有时无，一次通过本身不能证明已修；依据是上面对真页面数据改编号的核对和 `same-page.spec.ts`。自己起的进程已停。
 
+### 2027-01-02 00:41（+08:00）· commit `a3e24330` · 新上下文（未参与规划、实施与修复）· 第三轮，范围只限 W1–W3
+
+**结论：未完成。代码阅读与 CI 没有发现 CRITICAL 或 WARNING；要求的自构造反例一条都没有执行，所以“不同一定判不同、坏输入一定报错且不死循环”本轮没有独立验证。**
+
+**缺口**：反例与随机对照脚本写在一条命令里，被 Claude Code 内置安全检查拒绝（提示为无法确定命令里是否有危险删除；命令本身不删除文件）。按 `.superpowers/review.md` 停下写明，没有改写重发，等协调者决定是否补跑。
+
+**代码阅读（未执行验证）**
+
+- CRITICAL、WARNING：无。
+- W1：长文本行缺逗号、长度不是十六进制、长度超出数据，以及普通行缺换行，都走 `check` 抛错。`parse` 每轮要么抛错要么前移，`walk` 每个编号只入队一次，没有看到不终止的路径。
+- W2：`tag === 'T'` 的值不改写。
+- W3：引用写成目标行的新编号，成环时改指会得到不同编号。
+- **S1**（SUGGESTION，新）行的正则用 `.`，它不匹配 U+2028 / U+2029，而 `JSON.stringify` 不转义这两个字符：正文含它们时，相同的两页会报“读不懂”。会报错，不会误判相同。处理结论：只报告。
+- **S2**（SUGGESTION，新）全大写、没有内容的行（如 `0:HELLO`）被当作只有标签的行接受，两份一样时判“相同”，不报错。处理结论：只报告。
+- **S3**（SUGGESTION，新）第 0 行到不了的行各自单独列出，“引同一行”与“引两个内容相同的行”分不出。处理结论：只报告。
+
+**CI**（`gh pr checks 44`，head `a3e24330`，run 53164375825）：check、make-check、e2e、security 通过；make-check 后端 2747 passed、前端 3574 passed；e2e 724 项，714 passed、10 skipped、0 failed。
+
+e2e 日志只有总数，不带用例名（报告器是 html），没有读取 Playwright 报告。`site-icons.spec.ts` 跑过且通过是**推断**：CI 没有用 `E2E_ARGS` 过滤，该文件 6 个用例在 `playwright test --list` 里、没有跳过标记，整套 0 failed。本地列出 719 项，与 724 的差应来自 CI 试合并的 main（`412a92a8`，#45 改了 `authors.spec.ts`），没有逐条对应。
+
+**合入 main 的影响**：`a3e24330` 合入 `45640519` 后，本 change 的代码与 `b8a148c2` 一致。CI 测的是与 `412a92a8` 的试合并。之后 main 又合入 #48（`63ec394a`，只改基线与规范文档），本地试合并无冲突，没有跑 CI。
+
+**本次自己跑的**：`openspec validate add-site-icons --strict` 通过。没有构建、没有起站点、没有跑本机测试。
+
 ## Baseline Compliance
 
 核对时间与 commit 同上。规划基线 `7da48b92` 之后，`docs/baseline/` 与 `sdd-standard.md` 在 origin/main 上没有变化。
@@ -231,5 +255,15 @@ C1 原先时有时无，一次通过本身不能证明已修；依据是上面�
 | arch §5 分层、可追溯 | 图标 4 个 Scenario 有测试；比较函数有自己的用例（边角见 W1–W3） | 符合 |
 | design（界面条款） | C1 修复只改测试代码，界面无改动 | 与上一轮相同 |
 | 公开仓库 | diff 中未搜到邮箱、本机路径、账号编号 | 符合 |
+
+### 2027-01-02 00:41（+08:00）· commit `a3e24330`
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch §2 绿灯 `make check` | CI `make-check` 通过 | 符合 |
+| arch §5 端到端、§8 发布 | CI `e2e` 714 passed、10 skipped、0 failed | 符合 |
+| arch §4 编码规范 | CI `make-check` 通过 | 符合 |
+| design（界面条款） | `b8a148c2` 只改测试代码与记录 | 与上一轮相同 |
+| design §9、prod BR-13 与 AC-7（#48 新增，尚未合入本分支） | 本 change 只加图标，没有新增用户看得到的文字 | 不适用 |
 
 ## Human Acceptance
