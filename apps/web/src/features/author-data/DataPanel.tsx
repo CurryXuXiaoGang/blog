@@ -235,7 +235,11 @@ function LeaveSection({
             </div>
           ) : (
             <div role="alert" className={`${styles.failure} ${styles.result}`}>
-              <p className={styles.text}>{t('leaveFailed')}</p>
+              <p className={styles.text}>
+                {failure.kind === 'too_fast'
+                  ? t('tooFast', { n: Math.max(1, failure.seconds) })
+                  : t('leaveFailed')}
+              </p>
               <button type="button" className={styles.button} onClick={() => void leave()}>
                 {t('retry')}
               </button>

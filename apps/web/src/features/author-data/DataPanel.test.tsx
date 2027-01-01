@@ -162,6 +162,33 @@ describe('退出写作', () => {
     expect(screen.getByRole('heading', { level: 2, name: '已退出写作' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['zh', '退出写作', '我知道退出后不能撤销', '重试', '操作太快，42 秒后再试'],
+    [
+      'en',
+      'Stop writing here',
+      'I understand this can’t be undone',
+      'Try again',
+      'Too many changes at once. Try again in 42 s',
+    ],
+  ] as const)(
+    '退出写作__写请求太快时写明多久后再试，保留重试（%s）',
+    async (lang, action, agreement, retry, words) => {
+      api.leave.mockResolvedValueOnce(failed({ kind: 'too_fast', seconds: 42 }))
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" />)
+      await settle()
+      fireEvent.click(screen.getByRole('checkbox', { name: agreement }))
+      await press(action)
+
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent(words)
+      expect(alert).not.toHaveTextContent(/没有退出成功|Leaving didn’t work/)
+
+      await press(retry)
+      expect(api.leave).toHaveBeenCalledTimes(2)
+    },
+  )
+
   it('退出写作__确认与取消：失败后取消勾选或改选，不能再凭「重试」退出', async () => {
     api.leave.mockResolvedValue(failed({ kind: 'server', status: 500 }))
     await show()
