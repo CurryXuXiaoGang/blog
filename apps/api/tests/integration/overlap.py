@@ -10,13 +10,18 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+# far more than requests need once the lock is gone, even on a busy machine
+_LONGEST_SECONDS = 30
+
 
 async def overlapped(
     session: AsyncSession, *requests: Awaitable[Any], table: str = "post_working_copies"
 ) -> list[Any]:
     """Run the requests so that every one is under way before any of them can finish.
 
-    Each starts once the one before it is waiting, so the first is ahead of the second.
+    Each starts once the one before it is waiting, so the first is ahead of the second. Requests
+    that then wait for each other fail the test: the database ends only the circles of locks it
+    can see, not one that closes outside it.
     """
     # plain reads and row locks pass this lock while updates of the table queue behind it,
     # so nothing commits until each request waits on the lock or on an earlier request
@@ -36,4 +41,10 @@ async def overlapped(
             await asyncio.gather(*tasks, return_exceptions=True)
             pytest.fail("the requests never waited together")
     await session.commit()
-    return list(await asyncio.gather(*tasks))
+    try:
+        async with asyncio.timeout(_LONGEST_SECONDS) as limit:
+            return list(await asyncio.gather(*tasks))  # running out of time cancels them
+    except TimeoutError:
+        if not limit.expired():
+            raise  # a request's own
+    pytest.fail(f"the requests wait for each other: not done after {_LONGEST_SECONDS} seconds")
