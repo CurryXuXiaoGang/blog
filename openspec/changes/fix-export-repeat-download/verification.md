@@ -29,3 +29,117 @@
 **基线自检**：design.md 的 Baseline Compliance 各条无偏离；分层：状态在内容模块、路由只解析请求；个人数据：仍要求登录与两步验证，内存状态随退出、注销清除。
 
 **尚未验证**：经站点代理的修复后重放与 iPhone 模拟器（待补）；安卓模拟器（本机无镜像，不安装）；真的安卓手机；Mac 上的 Safari。
+
+### 复查后的证据（commit 779d961e，已合入 origin/main d5816895）
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest`（author export、admin access、admin ownership、export 单元） | 235 passed |
+| `uv run mypy .` / `ruff check .` / `ruff format --check .` | 246 文件无问题 |
+| `vitest run`（整套 web） | 3610 passed，1 failed；机器负载约 54，失败项名称没有留下 |
+| `vitest run` author-data、write/data 页面、messages（单独重跑） | 754 passed |
+| `tsc` / `eslint` / `prettier --check` | 通过 |
+| gitleaks（origin/main..HEAD） | no leaks found |
+
+## OpenSpec Verify
+
+- 时间：2027-01-02 00:26（Asia/Shanghai）
+- commit：a6f7b96b（PR 47 当前头，含 origin/main 45640519）。复查开始时是 ffc18d3a，期间的 3548bcad（规格）、b0714296（代码）、a6f7b96b（合并）都已看过
+- 新上下文：是（未参与实现）
+- change：fix-export-repeat-download（team-sdd）；`openspec validate --strict` 通过
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | tasks 5/7（2.2、5.1 未勾）；Requirement 5 条（1 MODIFIED、4 ADDED）都找到实现 |
+| Correctness | Scenario 都有对应代码与测试；「经站点代理的修复后重放」与 iPhone 模拟器没有证据 |
+| Coherence | D1 至 D20 与代码一致；design.md D3 的「分段 ≤ 16 段」与 D18 的并发 3 个对不上（见 W1） |
+
+本次自己跑的（不是抄实现方的）：
+- a6f7b96b：`uv run pytest tests/unit/test_export_download.py tests/integration/test_author_export.py tests/integration/test_admin_access.py`：121 passed
+- ffc18d3a：`vitest run src/features/author-data/DataPanel.test.tsx`：45 passed（之后页面代码没改导出部分）
+- ffc18d3a：临时脚本，随机切成 2 至 13 段并发取 40 轮，拼接与整份逐字节相同，内存额度归零
+- b0714296 导出副本：临时探测用例（见 W1）
+- GitHub：ffc18d3a 的 make-check、e2e、security 全过；**a6f7b96b 的 make-check 与 e2e 在本文件写成时仍是 pending**
+
+### CRITICAL
+
+- **C1 tasks 2.2、5.1 未勾，最终提交的整套证据还没出来。**
+  证据：`tasks.md:11`、`tasks.md:23` 是 `[ ]`；`verification.md` 只到 dc7958cf，没有 b0714296 / a6f7b96b 的结果；`gh pr checks 47` 中 make-check、e2e 为 pending。
+  处理：等 a6f7b96b 的检查全绿，补记命令与结果，再勾 2.2、5.1。代码层面没有发现要先改的 CRITICAL。
+
+### WARNING
+
+- **W1 分段多于 3 段且网速慢时，第 4 段起会得到 429 `export_busy`，下载程序可能又只说「下载失败」。**
+  证据：探测用例让 3 个接收方停住，再发 5 个分段请求（等待时间由 15 秒缩为 1 秒）：5 个全是 `429 export_busy`；同时 `GET /admin/my-data` 回答 `retryAfterSeconds: 0`、`downloadSpent: false`。代码：`router.py` 的 `export_places.enter`，`main.py` 的 `_EXPORTS_PER_ACCOUNT = 3`、`_EXPORT_WAIT_SECONDS = 15`。
+  不多扣次数（名额在计数之前取，这一点成立）。线上日志里后三次间隔约 4 秒、像是一个接一个重试，按此推断那款手机不受影响；它或别的下载程序是否并行多段，未验证。
+  建议二选一：接受并写进 design.md Risks（同时改 D3 里「≤ 16 段」的说法）；或放宽并发名额 / 让超出的段不返回错误。
+- **W2 前 3 个请求还没结束时在页面再点「下载 ZIP」，15 秒后浏览器可能离开页面，显示接口的 JSON 原文（只有中文）。**
+  证据（读代码推断，未在浏览器里试）：`service.my_data` 不看 `export_places`，页面照常 `window.location.assign(EXPORT_URL)`（`DataPanel.tsx`）；429 响应没有 `Content-Disposition`。`DataPanel.tsx` 自己的注释说要避免这种情况。只有下载很慢、仍在传时才会遇到。
+  建议：状态接口回报名额已满，页面就地说明；或记为已知风险。
+- **W3 任务书要的两样本机端到端还没做。** 修复后经站点代理按线上次序重放、iPhone 模拟器 Safari，`verification.md` 仍写「待补」。e2e 新增用例覆盖了经代理的 HEAD 与 Range，但没有覆盖「中途断开再要」。我读过 Next 的 `proxy-request.js`：客户端断开会销毁到后端的连接，名额应能归还，这是读代码的结论，没有实跑。
+- **W4 记录和 PR 描述落后于代码。** `verification.md` 缺 D18 至 D20 的证据；PR 47 正文没提并发上限、`export_busy`、超过 64 MiB 不分段。
+
+### SUGGESTION
+
+- **S1** 页面的「没下成可以再点，15 分钟内内容没变不另算次数」没带 30 次的限制：30 次用完而 3 次还有剩时，再点会另计一次。
+- **S2** 不带 `If-Range` 的续传在内容变化后会把新文件的一段接到旧文件上（design Risks 已记）。内容没变但换了一份时，两段只差时间戳，能打开，但不是逐字节相同。
+- **S3** 导出图片内存 32 MiB 是全站共用、没有总并发上限：图片接近 5 MB 时约 6 个慢速流就占满，其余请求等 10 秒后 503 或中途断开。读者图片不受影响（已分开）。
+- **S4** 查状态时说可以、紧接着下载时刚好过了 15 分钟或用掉最后一次，浏览器同样会看到 429 原文；窗口很窄。
+- **S5** 合并前再合一次 origin/main（现在是 412a92a8，含 PR 45；`git merge-tree` 试合无冲突）。
+
+### 重点一：断开、换段、同时要（结论：成立）
+
+- 计数：`ExportCounts.held` 到 `claim` 之间没有 await，并发首次请求只计一次；HEAD 不占 30 次；416、429、503 不计。
+- 字节：打包时间固定在打开那一份的时刻，内容顺序按 id 固定；`Content-Length` 公式与实际打包一致；`If-Range` 旧标识得整份 200。
+- 图片内存：提前结束的范围、连接断开、中途读不到图片都归还额度（有测试）。
+
+### 重点二：30 次用完后各说什么
+
+- 3 次也用完：接口 429，`export_spent`，「这份导出已被请求 30 次，24 小时内的 3 次导出也已用完」，带等待秒数。
+- 3 次还有剩：下一个请求直接开新的一份并计一次，不报错。
+- 页面（打开时或点按钮时）：「这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了」+ 多久后可再导出，按钮不可用；英文对应。组件测试覆盖。
+- **浏览器下载程序**：拿到的是没有 `Content-Disposition` 的 429 JSON，它显示什么由该浏览器决定（推断多半就是「下载失败」，未验证）。页面这时仍停在「已交给浏览器下载」，不会自己变；主人再点一次按钮才看到原因。
+
+### 另看
+
+- 不停重新打包：仍拦得住，每账号 24 小时最多 3 × 30 = 90 次带内容请求；HEAD 不打包；次数用完且没有打开的一份时不读内容就拒绝。
+- 图片读不到：仍整个中断，拿不到能打开的 ZIP；大小不符现在也中断（上传路径里记录的大小与存入的字节同源）。
+- 电脑浏览器：ffc18d3a 的 e2e 通过；超过 64 MiB 只是不能续传。电脑 Chrome 真机我没试。
+- 日志：新增代码没有写日志的语句，网址里没有凭据。
+- 公开仓库：对 diff、提交说明、PR 正文与评论按本机路径、IP、邮箱（noreply 除外）、账号编号、令牌、手机厂商名做了模式扫描，无命中。
+- PR 38 合并处：`_MyDataRoute` 仍只包 `/leave`；导出是安全方法，不占写名额和频率；`export_counts` 在 `account_counters`；两条写路由用例排除 HEAD。正确。
+- PR 42 合并处（a6f7b96b）：`main.py`、`test_admin_access.py` 两处冲突两边都保留了；`remove_author`、`leave` 里 PR 42 的新增都在。正确。
+- 未验证：真的安卓手机、安卓模拟器、iPhone 模拟器（修复后）、Mac Safari。
+
+### 处理结论（对 a6f7b96b 的复查，处理于 779d961e）
+
+| 条目 | 处理 |
+|---|---|
+| C1 任务未勾、证据未出 | 补记录；2.2、5.1 在 GitHub 检查通过后勾 |
+| W1 分段多于 3 段得 429 | 并发放宽到 8（协调者决定）；超过 8 段又很慢仍可能 429，记 design Risks |
+| W2、S4 浏览器看到接口原文 | 直接打开被拒时 303 回页面，按界面语言说明（D21，协调者决定）；带 Range 的续传不转（Agent 自定） |
+| W3 本机端到端 | 见下文结果 |
+| W4 记录与 PR 正文 | 本节与 PR 正文已更新 |
+| S1 提示没提 30 次 | 中英文改准（D22） |
+| S2 无 If-Range 的续传 | 不改，design Risks 已记 |
+| S3 导出图片内存全站共用 | 不改；额度随 D18 调到 48 MiB，仍无总并发上限 |
+| S5 合并最新 main | 已合 |
+| 设计基线「3 / 3」写法、proposal 接口影响 | 前者不改（那句讲的是 30 次）；后者已补 |
+
+## Baseline Compliance
+
+
+| 条款 | 结果 |
+|---|---|
+| arch §3 分层与依赖 | 符合。`Turns` 放 `core/quota`，计数状态在 content 并继承 core 计次器；路由里取名额与同文件 `/leave` 的先例一致 |
+| arch §3 quota 原子性 | 符合，判断与扣减之间无 await |
+| arch §3 / §7 个人数据与权限 | 符合，HEAD 同样要求作者身份与两步验证，隔离用例已补；内存状态随退出、注销清除，名额记录随请求结束删除 |
+| arch §4 编码 | 未发现问题；mypy、ruff 我没单独跑，以 a6f7b96b 的 make-check 为准（pending） |
+| arch §5 测试 | 符合，测试名带 Requirement 名，数据库用真实 PostgreSQL |
+| arch §9、§10 | proposal 的 Impact 未按 §10 逐项列（接口契约有变化：206、416、`downloadSpent`，向后兼容）；建议补一句 |
+| 设计基线 §5、§7 | 符合，只改文案，沿用现有组件；状态在 `role="status"` 里可被读屏读到 |
+| 设计基线 §6 用量超限 | 基本符合（原因、恢复时间、按钮不可用并关联说明）；30 次那句没带「3 / 3」的已用 / 上限写法 |
+| 设计基线 §9 文案 | 符合，中英两套，无感叹号与表情 |
+| 设计走查清单的目视项 | 未做（没有起页面） |
+
+复查结论（针对 a6f7b96b）：不通过，处理见上表。779d961e 的复查结果待补。
