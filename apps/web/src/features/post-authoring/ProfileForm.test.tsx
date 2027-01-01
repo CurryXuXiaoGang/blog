@@ -154,6 +154,17 @@ describe('维护自己的资料', () => {
     expect(status()).toHaveTextContent('已保存')
   })
 
+  it('写请求的频率上限 / 改资料太快：不自动再保存，写明几秒后再试', async () => {
+    api.saveProfile.mockResolvedValue(failed({ kind: 'too_fast', seconds: 40 }))
+    await show()
+
+    type('简介', '新的简介')
+    await save()
+
+    expect(screen.getByRole('alert')).toHaveTextContent('保存失败：操作太快，40 秒后再试')
+    expect(field('简介')).toHaveValue('新的简介')
+  })
+
   it('维护自己的资料 / 保存时要重新登录：链接在新标签页打开，输入保留', async () => {
     api.saveProfile.mockResolvedValue(failed({ kind: 'login_required' }))
     await show()

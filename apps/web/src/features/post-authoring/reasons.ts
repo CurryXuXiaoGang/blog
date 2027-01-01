@@ -52,6 +52,12 @@ export function refusalProblem(code: string, params?: Record<string, number>): P
   return key ? { key } : UNKNOWN
 }
 
+/** Too many writes in a minute; `saving` where the page saves again by itself. */
+export function tooFastProblem(seconds: number, saving = false): Problem {
+  // Never "in 0 s": this page waits a second at least.
+  return { key: saving ? 'tooFastSaving' : 'tooFast', values: { n: Math.max(1, seconds) } }
+}
+
 export function fieldProblem({ field, code, message }: FieldError): Problem {
   if (code === 'required') return { key: 'requiredToPublish' }
   if (code === 'name_length') return { key: 'nameLength', values: { n: 30 } }

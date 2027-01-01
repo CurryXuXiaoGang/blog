@@ -58,6 +58,10 @@ export type AdminFailure =
   | { kind: 'draft_limit'; limit: number }
   /** A first publication past the number an invited writer may make in a day. */
   | { kind: 'daily_publish_limit'; limit: number }
+  /** A new draft past the number an invited writer may start in a day. */
+  | { kind: 'daily_draft_limit'; limit: number; seconds: number }
+  /** More writes than an invited writer may send in a minute; `seconds` is how long to wait. */
+  | { kind: 'too_fast'; seconds: number }
   /** An upload or restore refused for a reason the author gets to see, as the API's code. */
   | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
@@ -97,11 +101,21 @@ type Action = (sent: {
 
 // Same origin, so the browser sends the login cookie by itself. Built anew for every attempt,
 // because a timeout signal starts counting when it is made.
-const options = () => ({ baseUrl: '', signal: AbortSignal.timeout(10000) })
+const options = (ms = 10000) => ({ baseUrl: '', signal: AbortSignal.timeout(ms) })
+// The API gives up on these after 10 seconds: this page waits to hear so (design D11).
+const IMAGE_CHANGE_MS = 20000
 
-function classify(status: number, error: unknown): AdminFailure {
+/** How long the API says to wait; zero is an answer too. */
+function waitSeconds(problem: Partial<ProblemDetails>, headers: Headers): number {
+  const header = headers.get('Retry-After')
+  const seconds = problem.retryAfterSeconds ?? (header ? Number(header) : NaN)
+  return Number.isFinite(seconds) ? seconds : 60
+}
+
+function classify(status: number, error: unknown, headers: Headers): AdminFailure {
   // A forwarding failure answers with plain text, which has none of these.
-  const { code, current, errors, params } = (error ?? {}) as Partial<ProblemDetails>
+  const problem = (error ?? {}) as Partial<ProblemDetails>
+  const { code, current, errors, params } = problem
   if (status === 403 && (code === 'mfa_required' || code === 'not_author')) return { kind: code }
   if (status === 503 && code === 'auth_unavailable') return { kind: code }
   if (status === 404) {
@@ -124,6 +138,12 @@ function classify(status: number, error: unknown): AdminFailure {
   if (status === 429 && code === 'daily_publish_limit' && params?.limit !== undefined) {
     return { kind: code, limit: params.limit }
   }
+  if (status === 429 && code === 'daily_draft_limit' && params?.limit !== undefined) {
+    return { kind: code, limit: params.limit, seconds: waitSeconds(problem, headers) }
+  }
+  if (status === 429 && code === 'too_fast') {
+    return { kind: code, seconds: waitSeconds(problem, headers) }
+  }
   if (status === 410 && code === 'post_deleted') return { kind: 'deleted' }
   if (status === 400 && (code === 'validation_failed' || code === 'slug_taken')) {
     return { kind: 'validation', errors: errors ?? [] }
@@ -133,10 +153,14 @@ function classify(status: number, error: unknown): AdminFailure {
 }
 
 /** Of an upload, the refusals whose reason the author gets to see (design D25). */
-function classifyUpload(status: number, error: unknown): AdminFailure {
+function classifyUpload(status: number, error: unknown, headers: Headers): AdminFailure {
   const { code, detail, errors, params } = (error ?? {}) as Partial<ProblemDetails>
   // Known by the status alone, which a proxy in front of the API also answers with.
   if (status === 413) return { kind: 'refused', code: 'too_large' }
+  if (status === 408) return { kind: 'refused', code: 'upload_timeout' }
+  // Over soon, so the ones after it are worth trying.
+  if (status === 429 && code === 'upload_busy') return { kind: 'refused', code }
+  if (status === 429 && code === 'too_fast') return classify(status, error, headers)
   // The daily number is used up: the ones after it would be refused the same way. An API from
   // before `daily_limit` words it without a code.
   if (status === 429 && (code || detail)) {
@@ -148,15 +172,15 @@ function classifyUpload(status: number, error: unknown): AdminFailure {
       : status === 409 || status === 410 || (status === 503 && code === 'storage_unavailable')
         ? code
         : undefined
-  if (!reason) return classify(status, error)
+  if (!reason) return classify(status, error, headers)
   return { kind: 'refused', code: reason, ...(params && { params }) }
 }
 
 /** An image past restoring is said so. */
-function classifyRestore(status: number, error: unknown): AdminFailure {
+function classifyRestore(status: number, error: unknown, headers: Headers): AdminFailure {
   const { code } = (error ?? {}) as Partial<ProblemDetails>
   if (status === 410 && code === 'media_gone') return { kind: 'refused', code }
-  return classify(status, error)
+  return classify(status, error, headers)
 }
 
 export function createAdminApi(authUrl: string) {
@@ -178,7 +202,7 @@ export function createAdminApi(authUrl: string) {
     const { data, error, response } = outcome
     // A success whose body never arrived in full is no answer either.
     if (!response || (response.ok && error !== undefined)) return failed({ kind: 'network' })
-    if (!response.ok) return failed(refusal(response.status, error))
+    if (!response.ok) return failed(refusal(response.status, error, response.headers))
     return { ok: true, data: read(data as T, response.status) }
   }
 
@@ -223,10 +247,10 @@ export function createAdminApi(authUrl: string) {
       call<OwnProfile>(() => saveAdminProfile({ ...options(), body })),
     uploadImage,
     removeImage: (id: string) =>
-      call<void>(() => deleteAdminMedia({ ...options(), path: { media_id: id } })),
+      call<void>(() => deleteAdminMedia({ ...options(IMAGE_CHANGE_MS), path: { media_id: id } })),
     restoreImage: (id: string) =>
       call<AdminMedia>(
-        () => restoreAdminMedia({ ...options(), path: { media_id: id } }),
+        () => restoreAdminMedia({ ...options(IMAGE_CHANGE_MS), path: { media_id: id } }),
         undefined,
         classifyRestore,
       ),
