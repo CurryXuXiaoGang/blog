@@ -98,3 +98,24 @@
 
 基线自检：相对 `804567f4`，依赖清单、锁文件、迁移、部署目录和主规格没有改动；退出和注销没有加排队或时限。
 
+
+### GitHub 检查的一次失败和修正
+
+- **失败：** 草稿 PR 在 `1aa8c7c9` 上，`make-check` 1 failed、2277 passed：`test_author_and_reader.py` 的 `test_账号注销后处理作者内容__按账号计次的计数器都已登记且注销即忘`。不是偶发。`make check` 停在测试这一步，构建和 `deploy-check` 没有跑到。同一提交上 `e2e`、`security`、`check` 通过。
+- **这条测试守什么：** 应用里每个按账号计次的计数器都要列进名单、登记进 `account_counters`，注销后只忘掉那个账号。新加计数器时必须有人看过，才能进名单。
+- **原因：** 本块加的 `write_rate` 已登记、注销后也会清掉，只是没写进名单。
+- **本机为什么没发现：** 这个文件随 main `804567f4` 合入，合并以后只挑相关的文件跑，漏了它；当时只改了 `test_window_counter.py` 里同类的清单，没有再找别的「列出全部」的测试。
+- **修正（`28e74df7`）：** 名单加 `write_rate` 一项，比法不变，应用代码不变。
+- **反证：** 去掉 `write_rate` 在 `account_counters` 里的登记，这条测试失败（多出一个没登记的计数器），已改回。
+
+修正以后在本机跑的：
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest`：`tests/unit`、`test_author_and_reader.py` 整个文件、`test_admin_access.py`，以及之前本机没跑过的其余后端集成测试（共 26 个集成测试文件） | 1547 passed |
+| `pnpm --dir apps/web exec vitest run`（网页整套） | 85 个文件，3057 passed |
+| `ruff check .`、`ruff format --check .`、`mypy .` | 通过（210 个文件） |
+| `make build`（网页生产构建、两个镜像） | 通过 |
+| `make deploy-check` | 通过；部署脚本测试 133 通过、0 失败；本机没装 actionlint，这一项跳过，由 GitHub 的 `security` 跑 |
+
+加上「合并 main 之后」那一次，后端每个测试文件都在合并后的代码上跑过；清单类的测试（接口、写作路由、计数器、带 `user_id` 的表、后端中文提示、分层）都在其中。修正以后整套 `make check` 和 `make e2e` 由 GitHub 在新提交上跑。
