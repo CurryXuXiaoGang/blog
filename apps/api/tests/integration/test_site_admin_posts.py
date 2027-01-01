@@ -230,6 +230,7 @@ async def test_下线任何一篇文章__下线别人的(
     reader: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     _, name = await _upload(writer)
     body = f"正文 ![树](/media/{name})"
     post_id = await _published(db_session, body=body, body_markdown=body, title="改过")
@@ -545,6 +546,7 @@ async def test_下线任何一篇文章__站长在另一个窗口同时通过(
     db_session: AsyncSession,
     first: str,
 ) -> None:
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     post_id = await _published(db_session, title="改过")
     submission = await _submit(writer, db_session, post_id)
     down = _take_down(owner, post_id)

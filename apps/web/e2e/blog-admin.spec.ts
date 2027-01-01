@@ -193,6 +193,76 @@ test('审核页 / 作者已经撤回：通过不会发布', async ({ page, reque
   expect((await visit(request, 'taken-back')).status()).toBe(404)
 })
 
+const PROFILE = '/api/v1/admin/profile'
+const publishedToo = (page: Page, name = '会一起公开的资料') => page.getByRole('region', { name })
+
+test('审核页写明会一起公开的资料 / 打开以后作者改了资料：得到提示，再看一遍以后能通过', async ({
+  page,
+  request,
+}) => {
+  await submit({ title: '示例：边看边改', slug: 'changed-meanwhile' })
+  await openWaiting(page)
+  await expect(publishedToo(page)).toContainText('林一')
+  await expect(publishedToo(page)).toContainText('/authors/linyi/')
+  await expect(publishedToo(page)).toContainText('没有填')
+  await expect(button(page, '通过并发布')).toBeEnabled()
+
+  const saved = await writing.put(PROFILE, { data: { name: '林一', bio: '站长没看过的简介' } })
+  expect(saved.status(), await saved.text()).toBe(200)
+  await button(page, '通过并发布').click()
+  await dialog(page).getByRole('button', { name: '通过并发布' }).click()
+
+  await expect(page.getByText('作者刚改了资料，请重新看一遍再决定')).toBeVisible()
+  await expect(publishedToo(page)).toContainText('站长没看过的简介')
+  expect((await visit(request, 'changed-meanwhile')).status()).toBe(404)
+  expect((await request.get('/authors/linyi/')).status()).toBe(404)
+
+  await approve(page)
+  expect((await visit(request, 'changed-meanwhile')).status()).toBe(200)
+  const author = await request.get('/authors/linyi/')
+  expect(author.status()).toBe(200)
+  expect(await author.text()).toContain('站长没看过的简介')
+})
+
+test('审核页写明会一起公开的资料 / 改了笔名：新旧都写，320px 与 axe，中英文', async ({
+  page,
+  request,
+}) => {
+  await submit({ title: '示例：第一篇', slug: 'the-first' })
+  await openWaiting(page)
+  await approve(page)
+  const saved = await writing.put(PROFILE, { data: { name: '林二', bio: '示例简介。' } })
+  expect(saved.status(), await saved.text()).toBe(200)
+  expect(await (await request.get('/authors/linyi/')).text()).not.toContain('林二')
+  await submit({ title: '示例：第二篇', slug: 'the-second' })
+
+  await openWaiting(page)
+  await expect(publishedToo(page)).toContainText('现在公开的是「林一」')
+  await expect(publishedToo(page)).toContainText('现在公开的是空的')
+  for (const [lang, title] of [
+    ['zh', '会一起公开的资料'],
+    ['en', 'Published along with this post'],
+  ] as const) {
+    if (lang === 'en') await page.getByRole('button', { name: 'English' }).first().click()
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(publishedToo(page, title)).toBeVisible()
+      expect(await sideways(page), `${lang} ${width}`).toBe(0)
+      if (process.env['SCREENSHOTS'] && width !== 320) {
+        const path = `../../.superpowers/shots/review-page-profile-${lang}-${width}.png`
+        await page.screenshot({ path, fullPage: true })
+      }
+    }
+    await expectAccessible(page)
+  }
+  await page.getByRole('button', { name: '中文' }).first().click()
+  await button(page, '通过并发布').click()
+  await expect(dialog(page)).toContainText('笔名「林二」、主页地址和简介会一起公开')
+  await dialog(page).getByRole('button', { name: '通过并发布' }).click()
+  await expect(page.getByText('已通过并发布。')).toBeVisible()
+  expect(await (await request.get('/posts/the-first/')).text()).toContain('林二')
+})
+
 test('下线任何一篇文章 / 下线别人的：写原因，立即看不到，作者看到原因', async ({
   page,
   request,

@@ -715,7 +715,7 @@ describe('博客后台的接口', () => {
     await admin().site()
     await admin().reviews(2)
     await admin().review(ID)
-    await admin().approve(ID)
+    await admin().approve(ID, 'seen')
     await admin().giveBack(ID, '请注明出处')
     await admin().sitePosts(3)
     await admin().takeDown(ID, '含他人电话')
@@ -728,7 +728,7 @@ describe('博客后台的接口', () => {
       `GET ${site}`,
       `GET ${reviews}?page=2&page_size=10`,
       `GET ${reviews}/${ID}`,
-      `POST ${reviews}/${ID}/approve`,
+      `POST ${reviews}/${ID}/approve {"profileSeen":"seen"}`,
       `POST ${reviews}/${ID}/return {"reason":"请注明出处"}`,
       `GET ${site}/posts?page=3&page_size=10`,
       `POST ${site}/posts/${ID}/unpublish {"reason":"含他人电话"}`,
@@ -743,8 +743,10 @@ describe('博客后台的接口', () => {
     [429, 'writer_leaving'],
     [429, 'review_busy'],
     [409, 'not_restorable'],
+    [409, 'profile_changed'],
+    [409, 'profile_missing'],
   ])('博客后台 / %i %s 认得出', async (status, code) => {
     answer([() => problem(status, code)])
-    expect(await admin().approve(ID)).toEqual({ ok: false, failure: { kind: code } })
+    expect(await admin().approve(ID, 'seen')).toEqual({ ok: false, failure: { kind: code } })
   })
 })

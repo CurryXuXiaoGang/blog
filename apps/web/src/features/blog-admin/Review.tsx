@@ -15,6 +15,7 @@ import AdminShell from './AdminShell'
 import own from './blog-admin.module.css'
 import { failureKey, reasonProblem } from './failureKey'
 import type { AdminKey } from './messages'
+import PublishedProfile, { isPublishedToo } from './PublishedProfile'
 import ReadState from './ReadState'
 import ReasonDialog from './ReasonDialog'
 import ReviewedPost from './ReviewedPost'
@@ -37,10 +38,14 @@ type Done = { said: AdminKey; url?: string }
 /** No answer that can be trusted: it may have been done all the same. */
 const isUnsure = (failure: AdminFailure) => failure.kind === 'network' || failure.kind === 'server'
 
+/** As readers will see it: a new name that waits becomes public with the post. */
+const nameOnceApproved = (detail: ReviewDetail) => detail.profile?.name ?? detail.penName
+
 /** What the submission holds besides what readers see first. */
 function Details({ detail }: { detail: ReviewDetail }) {
   const t = useAdminText()
   const { changed, language } = detail
+  const name = nameOnceApproved(detail)
   const fields = changed.map((name) => t(FIELD_NAMES[name])).join(t('listSeparator'))
   return (
     <div className={`${styles.card} ${own.panel}`}>
@@ -49,9 +54,7 @@ function Details({ detail }: { detail: ReviewDetail }) {
           {t(detail.isUpdate ? 'update' : 'newPost')}
         </span>
         <span>
-          {detail.penName
-            ? withAuthored(t, 'byline', { name: detail.penName })
-            : t('byline', { name: t('unsigned') })}
+          {name ? withAuthored(t, 'byline', { name }) : t('byline', { name: t('unsigned') })}
         </span>
         <span>{t('submittedAt', { time: formatDateTime(detail.submittedAt) })}</span>
       </p>
@@ -133,7 +136,7 @@ export default function Review({ authUrl }: { authUrl: string }) {
     // An address that is no submission's number reads the same as one that has gone.
     return !result.ok && result.failure.kind === 'validation' ? gone : result
   }, [api])
-  const { result, slow, retry } = useRead(read)
+  const { result, slow, reload, retry } = useRead(read)
   const [asking, setAsking] = useState<'approve' | 'return' | null>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<{
@@ -142,6 +145,8 @@ export default function Review({ authUrl }: { authUrl: string }) {
   } | null>(null)
   const [done, setDone] = useState<Done | null>(null)
   const [shown, setShown] = useState(false)
+  /** What is on the page was refused as out of date; nothing is approved until it is replaced. */
+  const [outdated, setOutdated] = useState<ReviewDetail | null>(null)
   const said = useRef<HTMLParagraphElement>(null)
   /** Set at once, before the buttons are disabled: a second click sends nothing. */
   const sending = useRef(false)
@@ -160,7 +165,10 @@ export default function Review({ authUrl }: { authUrl: string }) {
     const id = detail!.submissionId
     setBusy(true)
     setFailure(null)
-    const answer = action === 'approve' ? await api.approve(id) : await api.giveBack(id, reason)
+    const answer =
+      action === 'approve'
+        ? await api.approve(id, detail!.profile?.seen ?? '')
+        : await api.giveBack(id, reason)
     if (answer.ok) {
       setDone(
         action === 'approve'
@@ -176,6 +184,13 @@ export default function Review({ authUrl }: { authUrl: string }) {
         setDone({ said: 'noLongerWaiting' })
       } else {
         setFailure({ action, why: answer.failure })
+        if (
+          answer.failure.kind === 'profile_changed' ||
+          answer.failure.kind === 'profile_missing'
+        ) {
+          setOutdated(detail)
+          reload()
+        }
         if (action === 'approve') setAsking(null)
         setBusy(false)
         sending.current = false
@@ -196,8 +211,9 @@ export default function Review({ authUrl }: { authUrl: string }) {
     const values = { title: post.title, path: `/posts/${post.slug}/` }
     // The first stays a string: the dialog sets its title apart, in the post's language.
     const lines: ReactNode[] = [t(post.isUpdate ? 'approveUpdate' : 'approveNew', values)]
-    if (!post.penName) lines.push(t('approveUnsigned'))
-    else if (!post.isUpdate) lines.push(withAuthored(t, 'approveProfile', { name: post.penName }))
+    if (isPublishedToo(post.profile)) {
+      lines.push(withAuthored(t, 'approveProfile', { name: post.profile.name }))
+    }
     return lines
   }
 
@@ -243,6 +259,7 @@ export default function Review({ authUrl }: { authUrl: string }) {
       {detail && !done && (
         <>
           <Details detail={detail} />
+          {isPublishedToo(detail.profile) && <PublishedProfile profile={detail.profile} />}
           <section className={`${styles.card} ${own.panel}`} aria-label={t('preview')}>
             <ReviewedPost detail={detail} authUrl={authUrl} onShown={onShown} />
           </section>
@@ -255,6 +272,9 @@ export default function Review({ authUrl }: { authUrl: string }) {
               {t(failureKey(failure.why, 'approveFailed'))}
             </p>
           )}
+          {!detail.profile && failure?.why.kind !== 'profile_missing' && (
+            <p className={styles.text}>{t('profileMissing')}</p>
+          )}
           <div className={`${styles.choices} ${own.decide}`}>
             <button type="button" className={styles.button} onClick={() => ask('return')}>
               {t('giveBack')}
@@ -262,7 +282,7 @@ export default function Review({ authUrl }: { authUrl: string }) {
             <button
               type="button"
               className={styles.primary}
-              disabled={!shown}
+              disabled={!shown || !detail.profile || detail === outdated}
               onClick={() => ask('approve')}
             >
               {t('approve')}

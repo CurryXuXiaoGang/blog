@@ -83,6 +83,8 @@ export type AdminFailure =
         /** Somebody else holds the writer or the post; over soon. */
         | 'writer_leaving'
         | 'review_busy'
+        /** The writer changed the profile the site owner read, or has none to publish under. */
+        | 'profile_changed'
         | 'not_restorable'
     }
   /** A new draft past the number an invited writer may keep. */
@@ -163,6 +165,9 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     return { kind: code }
   }
   if (status === 409 && code === 'not_restorable') return { kind: code }
+  if (status === 409 && (code === 'profile_changed' || code === 'profile_missing')) {
+    return { kind: code }
+  }
   if (status === 404) {
     if (code === 'not_found' || code === 'profiles_off' || code === 'profile_missing') {
       return { kind: code }
@@ -295,8 +300,15 @@ export function createAdminApi(authUrl: string) {
     review: (id: string) =>
       call<ReviewDetail>(() => getReview({ ...options(), path: { submission_id: id } })),
     // A decision waits up to 5 seconds for each lock: longer than the other calls.
-    approve: (id: string) =>
-      call<Approved>(() => approveReview({ ...options(DECISION_MS), path: { submission_id: id } })),
+    /** `profileSeen` is `profile.seen` of what the site owner read: nothing else is approved. */
+    approve: (id: string, profileSeen: string) =>
+      call<Approved>(() =>
+        approveReview({
+          ...options(DECISION_MS),
+          path: { submission_id: id },
+          body: { profileSeen },
+        }),
+      ),
     giveBack: (id: string, reason: string) =>
       call<void>(() =>
         returnReview({ ...options(DECISION_MS), path: { submission_id: id }, body: { reason } }),
