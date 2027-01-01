@@ -12,7 +12,7 @@
 ## Decisions
 
 - **D1 在应用栈模板后端容器的 `Environment` 里直接写 `VIEW_COUNT_ENABLED: 'true'`** —— 备选：加 CloudFormation 参数 —— `deploy/README.md` 规定的做法 —— 人确认（任务书）—— arch.md §1「密钥与配置」。
-- **D2 本 change 只含阅读量，点赞与收藏另开 change 与 PR** —— 备选：两个开关一起 —— 点赞收藏接口路径带文章地址，ALB 访问日志会连同 IP 记下而政策未写明，协调者在定；待办 148 最新评论要求两个 PR —— 人确认（派任务会话，2027-01-02）。
+- **D2 本 change 只含阅读量，点赞与收藏另开 change 与 PR** —— 备选：两个开关一起 —— 点赞收藏接口路径带文章地址，ALB 访问日志会连同 IP 记下而政策未写明，点赞收藏要等 update-reaction-requests 上线并核对后才合并 —— 人确认（协调者决定，2027-01-02，任务书「协调者决定」，待办 148 e4719、e4757）。
 - **D3 `release.sh`、`rollback.sh` 不改，传参不变** —— 备选：做成参数传递 —— 值在模板里，两个脚本都部署本地检出的 `deploy/cfn/app.yaml`。所以回滚只换镜像，开关保持打开；从不含本改动的旧检出运行回滚会关掉它；不认识开关的旧镜像没有这个功能 —— Agent 自定 —— arch.md §8。
 - **D4 用 `post-views` 的新增需求记录线上状态** —— 备选：`skip_specs` —— 读者看得到线上变化；原「默认关闭」需求指应用默认，不改 —— Agent 自定。
 - **D5 在现有独立 worktree、分支 `CurryXuXiaoGang/enable-views-likes` 上做** —— 备选：另建 `.worktrees/<id>` —— 任务书指定 —— 人确认。
