@@ -6,8 +6,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content import repositories
+from app.content.interactions.models import PostFavorite, PostLike, PostViewCount
 from app.content.models import PostStatus
 from tests.integration.admin_client import AUTHOR, WRITER, WRITER_B, admin_client, build_app
 from tests.integration.posts_factory import make_post, make_profile
@@ -38,6 +41,8 @@ async def test_公开文章详情接口__读取与缓存(client: AsyncClient, db
         "previous": None,
         "next": None,
         "tags": [],
+        "views": None,
+        "likes": None,
     }
     assert first.headers["cache-control"] == "no-cache"
     etag = first.headers["etag"]
@@ -348,6 +353,8 @@ async def test_公开文章详情接口__站长的响应不变(
         "previous": None,
         "next": None,
         "tags": [],
+        "views": None,
+        "likes": None,
         **({"unsigned": True} if profiles and not named else {}),
     }
     assert content == json.dumps(expected, ensure_ascii=False, separators=(",", ":")).encode()
@@ -382,3 +389,68 @@ async def test_公开文章详情接口__别人的文章带标记(
     for response in responses:
         assert WRITER not in response.text
         assert AUTHOR not in response.text
+
+
+# The view and like counts of a post (add-article-rail).
+
+
+@pytest.mark.parametrize(
+    ("views", "likes", "counted", "expected"),
+    [
+        (True, False, True, (1204, None)),
+        (False, True, True, (None, 3)),
+        (True, True, False, (0, 0)),
+    ],
+    ids=["只开阅读量", "只开点赞", "没有记录"],
+)
+async def test_公开文章详情接口__详情带数字(
+    postgres_url: str,
+    db_session: AsyncSession,
+    views: bool,
+    likes: bool,
+    counted: bool,
+    expected: tuple[int | None, int | None],
+) -> None:
+    post = await make_post(db_session, "a", published_at=_T)
+    if counted:
+        db_session.add(PostViewCount(post_id=post.id, views=1204))
+        db_session.add_all(PostLike(post_id=post.id, user_id=f"account-{n}") for n in range(3))
+        db_session.add(PostFavorite(post_id=post.id, user_id="account-favorite"))
+        await db_session.commit()
+    app = build_app(postgres_url, view_count_enabled=views, reactions_enabled=likes)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
+        response = await anonymous.get(f"{_URL}/a")
+
+    body = response.json()
+    assert (body["views"], body["likes"]) == expected
+    assert "favorites" not in body
+    assert "account-" not in response.text
+
+
+async def test_公开文章详情接口__数字读失败(
+    postgres_url: str,
+    db_session: AsyncSession,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _fail(session: AsyncSession, *_: object, **__: object) -> None:
+        # the database refuses it, which leaves the transaction aborted unless a savepoint holds it
+        await session.execute(text("SELECT 1/0"))
+
+    for day, slug in enumerate(("jia", "yi", "bing")):
+        await make_post(db_session, slug, published_at=_T + timedelta(days=day))
+    monkeypatch.setattr(repositories, "find_counts", _fail)
+    app = build_app(postgres_url, view_count_enabled=True, reactions_enabled=True)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
+        response = await anonymous.get(f"{_URL}/yi")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["views"], body["likes"]) == (None, None)
+    assert (body["previous"]["slug"], body["next"]["slug"]) == ("jia", "bing")
+    (warning,) = [record for record in caplog.records if record.levelname == "WARNING"]
+    assert "DataError" in warning.getMessage()
+    assert "SELECT" not in caplog.text
+    assert warning.exc_info is None

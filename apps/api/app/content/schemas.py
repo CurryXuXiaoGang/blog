@@ -39,6 +39,9 @@ class PostDetail(PostSummary):
     previous: PostLink | None
     next: PostLink | None
     tags: list[str]
+    # None when the feature that counts it is off, or it could not be read
+    views: int | None
+    likes: int | None
     # Not the site owner's: written by another account, whether or not its writer has since left.
     guest: bool = Field(default=False, exclude_if=lambda guest: not guest)
     # No author to give, and no one else is to be named: a guest's post, or profiles are on.

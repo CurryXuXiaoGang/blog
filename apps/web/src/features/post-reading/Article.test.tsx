@@ -21,6 +21,8 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
     language: 'zh',
     bodyMarkdown: '正文',
     tags: [],
+    views: null,
+    likes: null,
     previous: null,
     next: null,
     ...overrides,

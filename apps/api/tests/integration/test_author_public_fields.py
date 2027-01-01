@@ -24,7 +24,7 @@ _SUMMARY = _LINK | {
 }
 # an item of the post list; the post page is a summary with more of its own
 _ITEM = _SUMMARY | {"tags", "views", "likes"}
-_DETAIL = _SUMMARY | {"bodyMarkdown", "previous", "next", "tags"}
+_DETAIL = _SUMMARY | {"bodyMarkdown", "previous", "next", "tags", "views", "likes"}
 _BODY = "数据库索引让查询更快，缓存失效以后要重建索引。"
 
 
