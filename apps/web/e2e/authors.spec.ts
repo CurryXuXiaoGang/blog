@@ -1,5 +1,5 @@
 /**
- * e2e tests for bylines, the author page and the author card (author-profile, post-listing).
+ * e2e tests for bylines and the author page (author-profile, post-listing).
  *
  * Every test empties the tables it filled: the other specs assert against an empty database.
  */
@@ -18,7 +18,6 @@ import {
 } from './seed'
 import { expectNoOverlap, expectTapTarget } from './tap'
 
-const INTRO = '这是 curry 的个人博客，记录技术思考与学习笔记。'
 const BIO = '写数据库与缓存。'
 const LIN = 'e2e-author-linyi'
 
@@ -42,7 +41,6 @@ function seedTwoAuthors(name = '林一', bio = BIO): void {
 }
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 })
-const authorCard = (page: Page) => page.locator('main div:has(> h1) + div')
 const titles = (page: Page) => page.locator('main li h2')
 const listByline = (page: Page) =>
   page.locator('main section li').first().getByRole('link', { name: '林一' })
@@ -64,16 +62,11 @@ test.afterEach(() => {
   clearAuthors()
 })
 
-test('首页作者列表 / 从首页到作者主页再到文章', async ({ page }) => {
+test('首页最新文章列表 / 从署名到作者主页再到文章', async ({ page }) => {
   seedTwoAuthors()
   await page.goto('/')
 
-  const card = authorCard(page)
-  await expect(card.getByRole('heading', { level: 2, name: '作者' })).toBeVisible()
-  await expect(card.getByText('这里记录技术思考与学习笔记。')).toBeVisible()
-  await expect(card.getByRole('listitem')).toHaveText(['curry1 篇', '林一2 篇'])
-
-  await card.getByRole('link', { name: '林一' }).click()
+  await listByline(page).click()
   await expect(page).toHaveURL('/authors/linyi/')
   await expect(page).toHaveTitle('林一 · curryxu')
   await expect(heading(page)).toHaveText('林一')
@@ -94,15 +87,6 @@ test('首页最新文章列表 / 署名链接到作者主页', async ({ page }) 
 
   await expect(page).toHaveURL('/authors/linyi/')
   await expect(heading(page)).toHaveText('林一')
-})
-
-test('首页作者列表 / 只有站长', async ({ page }) => {
-  seedPosts([post('owner', '站长的一篇', 1)])
-  await page.goto('/')
-
-  const card = authorCard(page)
-  await expect(card).toHaveText(`curry${INTRO}`)
-  await expect(card.getByRole('link', { name: 'curry' })).toHaveAttribute('href', '/authors/curry/')
 })
 
 test('作者主页 / 站长的初始资料与分页', async ({ page, request }) => {
@@ -171,7 +155,7 @@ test.describe('作者主页 / 英文界面', () => {
   })
 })
 
-test('首页作者列表 / 320px 宽没有横向滚动', async ({ page }) => {
+test('首页版式 / 320px 宽没有横向滚动', async ({ page }) => {
   seedTwoAuthors('W'.repeat(30), 'b'.repeat(100))
   await page.setViewportSize({ width: 320, height: 640 })
   for (const path of ['/', '/authors/linyi/', '/posts/lin-1/']) {
@@ -184,13 +168,10 @@ test('首页作者列表 / 320px 宽没有横向滚动', async ({ page }) => {
 test.describe('首页最新文章列表 / 触屏', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
-  test('署名链接与作者卡片链接不小于 44×44', async ({ page }) => {
+  test('署名链接不小于 44×44', async ({ page }) => {
     seedTwoAuthors()
     await page.goto('/')
     await expectTapTarget(page, listByline(page))
-    for (const name of ['curry', '林一']) {
-      await expectTapTarget(page, authorCard(page).getByRole('link', { name }))
-    }
 
     await page.goto('/posts/lin-2/')
     await expectTapTarget(page, articleByline(page))
@@ -470,9 +451,6 @@ test.describe('作者名字的对齐与点击范围', () => {
           await measure(`${what} ${i + 1}`, item.locator(NAMED), title)
         }
       }
-      const card = authorCard(page)
-      const measureCard = (what: string) =>
-        measure(what, card.locator(NAMED), card.locator('p').first())
 
       seedAuthor({ userId: LIN, handle: 'linyi', name })
       seedPosts([
@@ -480,13 +458,9 @@ test.describe('作者名字的对齐与点击范围', () => {
         about('bing', '数据库索引怎么选', 3, LIN),
       ])
       await open('/')
-      await expect(card.getByRole('listitem')).toHaveCount(0)
-      await measureCard('作者卡片（一位）')
 
       seedPosts([about('yi', '数据库索引的代价', 2), post('cook', '做饭', 4, { body: '先洗米。' })])
       await open('/')
-      await expect(card.getByRole('listitem')).toHaveCount(2)
-      await measureCard('作者卡片（两位）')
       await measureList('首页列表', page.locator('main section li'), 2)
 
       await open(`/tags?name=${encodeURIComponent('索引')}`)
@@ -555,7 +529,6 @@ test.describe('公开接口不带账号信息', () => {
     seed()
     const byline = 'href="/authors/linyi/"'
     const expected: [string, string[]][] = [
-      // with two authors the home card lists names and post counts, no bio
       ['/', ['林一', byline]],
       [`/tags?name=${encodeURIComponent('索引')}`, ['林一', byline]],
       ['/archive?month=2026-11', ['林一', byline]],
