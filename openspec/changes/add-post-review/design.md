@@ -34,6 +34,7 @@
 | 点赞数、点赞与收藏 | `interactions/reactions_service.py`，先经 `services.published_id` |
 | 总后台的统计（不公开，只认站长查询令牌） | `owner_stats/repositories.py` 的 `top_posts`、`count_published`、`publication_times`，都只认已发布；`pending` 只有提交时间 |
 | 收藏列表、读者的数据导出 | `interactions/repositories.py:68` `_favorites`、`:96` `list_reactions`，都只在已发布时给标题和地址 |
+| 下线文章上的点赞与收藏记录 | `interactions/repositories.py` `_offline`，只给类型和时间，不给是哪一篇；取消时不看文章，有没有都回 204 |
 | 图片地址 | `media/repositories.py:118` `find_public` |
 | 缓存 | 接口一律 `no-cache` 加 ETag 复验，网页读接口 `no-store`；没有 CDN |
 
