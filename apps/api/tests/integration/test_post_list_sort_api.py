@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content import repositories
 from app.content.interactions.models import PostLike, PostViewCount
 from app.content.models import Post, PostStatus
+from app.content.schemas import SortKey
 from tests.integration.admin_client import (
     WRITER,
     add_writer,
@@ -257,3 +260,39 @@ async def test_列表接口的排序__未知作者也带可用的取值(postgres
         body = await _get(client, sort="likes", author="nobody")
 
     assert (body["items"], body["total"], body["sorts"]) == ([], 0, _ALL)
+
+
+def _nodes(node: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    yield node
+    for child in node.get("Plans", []):
+        yield from _nodes(child)
+
+
+@pytest.mark.parametrize("sort", _ALL)
+async def test_列表接口的排序__不给跳过的文章数数(db_session: AsyncSession, sort: SortKey) -> None:
+    for n in range(6):
+        await _post(db_session, f"p{n}", day=n, views=n + 1, likes=1)
+    connection = await db_session.connection()
+    sent: list[tuple[str, Any]] = []
+
+    def record(_conn: Any, _cursor: Any, sql: str, params: Any, *_: Any) -> None:
+        sent.append((sql, params))
+
+    event.listen(connection.sync_connection, "before_cursor_execute", record)
+    rows = await repositories.list_published(
+        db_session, offset=4, limit=2, with_views=True, with_likes=True, sort=sort
+    )
+    event.remove(connection.sync_connection, "before_cursor_execute", record)
+    assert [row.slug for row in rows] == ["p1", "p0"]
+    ((sql, params),) = sent
+    explained = await connection.exec_driver_sql(f"EXPLAIN (ANALYZE, FORMAT JSON) {sql}", params)
+
+    # how often each count of a row's own post ran, by the table it reads
+    runs = {
+        inner["Relation Name"]: node["Actual Loops"]
+        for node in _nodes(explained.scalar_one()[0]["Plan"])
+        if node.get("Parent Relationship") == "SubPlan"
+        for inner in _nodes(node)
+        if "Relation Name" in inner
+    }
+    assert runs == {"post_view_counts": len(rows), "post_likes": len(rows)}

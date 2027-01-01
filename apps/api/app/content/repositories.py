@@ -138,15 +138,26 @@ async def list_published(
         first = (func.coalesce(counts.c.n, 0).desc(),)
     elif sort == "views":
         first = (_RANKED.views.desc(),)
+    order: tuple[
+        ColumnElement[int] | ColumnElement[datetime | None] | ColumnElement[uuid.UUID], ...
+    ]
+    order = (*first, Post.published_at.desc(), Post.id.desc())
+    # the page's ids first: counted in the same query, every skipped post is counted as well
+    position = func.row_number().over(order_by=order).label("position")
+    page = (
+        browsed.with_only_columns(Post.id, position)
+        .order_by(*order)
+        .offset(offset)
+        .limit(limit)
+        .subquery()
+    )
     statement = (
-        _with_profile(browsed)
+        _with_profile(_published().join(page, page.c.id == Post.id))
         .add_columns(
             (_views() if with_views else null()).label("views"),
             (_likes() if with_likes else null()).label("likes"),
         )
-        .order_by(*first, Post.published_at.desc(), Post.id.desc())
-        .offset(offset)
-        .limit(limit)
+        .order_by(page.c.position)
     )
     rows = (await session.execute(statement)).all()
     return cast("Sequence[Row[Post, str, AuthorProfile | None, int | None, int | None]]", rows)
