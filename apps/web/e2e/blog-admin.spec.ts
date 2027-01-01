@@ -564,7 +564,7 @@ test('站长没过两步验证 / 显示需要两步验证，没有标题和数�
 })
 
 test.describe('停掉与恢复写作', () => {
-  const STOPPED = /你的写作已在 \d{4}-\d\d-\d\d \d\d:\d\d:\d\d 被站长停掉/
+  const STOPPED = /站长在 \d{4}-\d\d-\d\d \d\d:\d\d:\d\d（北京时间）停了你的写作/
 
   async function decideOn(page: Page, action: '停写' | '恢复', done: string | RegExp) {
     await button(page, action).click()
