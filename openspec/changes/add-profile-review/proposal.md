@@ -17,6 +17,7 @@
 ### Modified Capabilities
 - `author-profile`: 什么时候公开、怎么改、哪些名字不能用
 - `post-review`: 资料的审核
+- `post-authoring`: 一条过时的场景前提
 
 ## Impact
 - 用户可见行为：站长不变；别人改资料要等通过。

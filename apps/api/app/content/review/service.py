@@ -53,8 +53,8 @@ async def decided_soon(
     message: str = "有别的操作正在处理这篇文章，请稍后再试",
     code: str = "review_busy",
 ) -> AsyncGenerator[None]:
-    """What the site owner does to a post, or to what `message` and `code` call busy: it waits only
-    so long for whoever holds a lock, and then changes nothing (design D22 of add-post-review)."""
+    """What the site owner decides: it waits only so long for whoever holds a lock, and then
+    changes nothing (design D22); `message` and `code` say what is busy."""
     await limit_lock_waits(session, LOCK_SECONDS)
     try:
         yield

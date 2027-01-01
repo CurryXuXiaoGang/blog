@@ -531,8 +531,8 @@ def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
 
 
 def _review_operations(operations: set[tuple[str, str]]) -> set[tuple[str, str]]:
-    """Those of reviewing and of the admin pages: nobody but the site owner is told that they
-    exist."""
+    """Those of reviewing, of pen names and bios too, and of the admin pages: nobody but the site
+    owner is told that they exist."""
     hidden = (f"{_REVIEWS}/", f"{_PROFILE_REVIEWS}/", f"{_SITE}/")
     return {(method, path) for method, path in operations if f"{path}/".startswith(hidden)}
 

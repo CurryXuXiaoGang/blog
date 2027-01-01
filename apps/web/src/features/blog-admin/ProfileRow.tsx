@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, useState } from 'react'
 import {
   AuthNotice,
   ConfirmDialog,
@@ -13,10 +13,10 @@ import { formatDateTime } from '@/lib/dates'
 import own from './blog-admin.module.css'
 import { reasonProblem } from './failureKey'
 import type { AdminKey } from './messages'
+import ProfileField from './ProfileField'
 import { stillWaits } from './readPending'
 import ReasonDialog from './ReasonDialog'
 import { useAdminText } from './useAdminText'
-import { withAuthored } from './withAuthored'
 
 type Action = 'approve' | 'return'
 
@@ -90,23 +90,6 @@ export default function ProfileRow({ profile, api, authUrl, onDecided }: Props) 
     sending.current = false
   }
 
-  /** The value to be published, and under it the public one where the two differ. */
-  function compared(label: AdminKey, now: string, next: string) {
-    let before: ReactNode = null
-    if (now !== next) {
-      before = now ? withAuthored(t, 'nowPublic', { text: now }) : t('nowNothing')
-    }
-    return (
-      <>
-        <dt>{t(label)}</dt>
-        <dd className={own.written}>
-          {next ? <bdi>{next}</bdi> : t('notFilledIn')}
-          {before && <span className={own.before}>{before}</span>}
-        </dd>
-      </>
-    )
-  }
-
   const identity = failure && isIdentityFailure(failure)
   const notice = (newTab: boolean) =>
     failure && (
@@ -128,12 +111,10 @@ export default function ProfileRow({ profile, api, authUrl, onDecided }: Props) 
           <span>{t('submittedAt', { time: formatDateTime(profile.proposedAt) })}</span>
         </p>
         <dl className={own.details}>
-          {compared('penName', current.name, proposed.name)}
-          {compared('bio', current.bio, proposed.bio)}
+          <ProfileField label="penName" next={proposed.name} now={current.name} />
+          <ProfileField label="bio" next={proposed.bio} now={current.bio} />
         </dl>
-        {profile.mixedScripts && (
-          <p className={`${styles.hint} ${styles.changed}`}>{t('mixedScripts')}</p>
-        )}
+        {profile.mixedScripts && <p className={styles.tip}>{t('mixedScripts')}</p>}
         {failure && identity && asking !== 'return' && notice(false)}
         {failure && !identity && asking !== 'return' && (
           <p role="alert" className={`${styles.text} ${styles.failure}`}>

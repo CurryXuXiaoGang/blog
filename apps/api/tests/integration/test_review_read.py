@@ -521,6 +521,7 @@ async def test_审核页__变化项_和通过后读者看到的一致(
     edits: dict[str, Any],
     changed: list[str],
 ) -> None:
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     # taken down: one that is public and differs only in outer space cannot be submitted at all
     post_id = await _published(db_session, status="unpublished", tags=["Rust"])
     await db_session.execute(update(Post).where(Post.id == post_id).values(tags=["Rust"]))
@@ -534,8 +535,8 @@ async def test_审核页__变化项_和通过后读者看到的一致(
     await make_profile(db_session, "jia", "甲", user_id=WRITER)  # or nothing can be approved
     submission = await _submit(writer, db_session, post_id)
 
-    detail = (await owner.get(f"{_REVIEWS}/{submission}")).json()
-    told, seen = detail["changed"], detail["profile"]["seen"]
+    told = (await owner.get(f"{_REVIEWS}/{submission}")).json()["changed"]
+    seen = (await owner.get(f"{_REVIEWS}/{submission}")).json()["profile"]["seen"]
     approved = await owner.post(f"{_REVIEWS}/{submission}/approve", json={"profileSeen": seen})
 
     assert approved.status_code == 200, approved.text
