@@ -970,11 +970,16 @@ async def test_请求内容不合要求时不保存__先认人再看内容(
     await _marked_posts(db_session)
     before = await stored_rows(db_session)
     valid = json.dumps(_VALID[url]).encode()
-    bodies = (valid, b"{", b"{}", valid.ljust(_BODY_LIMIT + 1))
+    most = valid.ljust(_BODY_LIMIT)
+    too_large = most + b" "
     anonymous, foreign = {"Cookie": ""}, {"Origin": "https://evil.example"}
 
     async def answers(client: httpx.AsyncClient, headers: dict[str, str]) -> set[tuple[int, bytes]]:
+        bodies = (valid, b"{", b"{}", b"{".ljust(_BODY_LIMIT), most, _in_parts(too_large))
         sent = [await _send(client, url, body, headers) for body in bodies]
+        # a length over the limit is refused before anybody is looked at, as everywhere under /me
+        announced = await _send(client, url, too_large, headers)
+        assert announced.status_code == 413, announced.text
         return {(response.status_code, response.content) for response in sent}
 
     ((status, _),) = await answers(reader, anonymous)

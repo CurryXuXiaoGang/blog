@@ -35,7 +35,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - 新增 `test_请求内容不合要求时不保存__…`（两个接口）：空正文、坏 JSON、非 UTF-8、数组、每个字段各缺一次、多一个字段、多一个名字是 `"\ud800"` 的字段、`reacted_at` 拼写、`slug` 为数字/null/数组、`kind` 写错、`on` 为 `"true"`/1/null、`reactedAt` 为数字/纯数字文字/不带时区/非时间 → 400 problem+json，行数不变（库里预先有记录，`on:false` 也删不掉）。
   - `slug` 为 `"\ud800"`、含 `\u0000`、101 字符、不存在、草稿、下线 → 404 且响应体与 `/api/v1/posts/never-was/likes` 相同（孤立代理若被 Pydantic 判 400 则断言 400；不得 500），不写库。
   - 超过 16384 字节（带 Content-Length 与分块两种）→ 413，不写库。
-  - 用坏正文和超大正文分别请求：未登录 401、别的来源 403、开关关闭 404，响应体与正文正确时相同。
+  - 用坏正文（上限以内）和没声明长度的分块超大正文分别请求：未登录 401、别的来源 403、开关关闭 404，响应体与正文正确时相同；声明了长度的超大正文，三种情况都是 413；都不写库。
   - 旧网址（4 个点赞收藏 + 2 个带 `reacted_at` 的取消）：开关打开且已登录 → 404，预置的记录原样、无新增。
   - `test_credential_privacy.py`：现有两处用 `_LIKE`/`_FAVORITE` 的换成 POST；新增 `test_读者操作的日志__点赞收藏的网址固定且不含文章`：真实 uvicorn、DEBUG，依次点赞、取消、收藏、取消、下线取消、正文不合要求、被限流（预先填满计数器）；断言两个固定网址在日志里，文章别名（用 `qzv-marker-slug` 这类不会是别的词一部分的）、文章编号、读者编号、`reactedAt` 都不在（别名与时间用 `traces_of`）。这一段里不发公开读取与读状态请求。
   - `test_request_bodies.py`：「每个账号同时最多接收三个」里 `guests[0].put(_LIKE)` 换成仍不收正文的写请求（`DELETE /api/v1/me/data`），另断言同账号点赞 429 `too_fast`、别的账号点赞 200；408 那条的点赞换成 POST。

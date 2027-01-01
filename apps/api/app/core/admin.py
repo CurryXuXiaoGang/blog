@@ -184,11 +184,9 @@ class OwnerRoute(APIRoute):
         return guarded
 
 
-def _body_limit(method: str, path: str) -> int | None:
+def _body_limit(method: str, path: str) -> int:
     if is_reader_path(path):
-        # `ReaderRoute` holds these to the same limit, once it knows who sent them: an answer to
-        # anybody else must not depend on the body
-        return None if method == "POST" else _MAX_READER_BODY_BYTES
+        return _MAX_READER_BODY_BYTES
     if method == "PUT" and _UPLOAD_PATH.fullmatch(path):
         return _MAX_UPLOAD_BYTES
     return _MAX_BODY_BYTES
@@ -212,8 +210,7 @@ class _PrivateResponses:
             await send(message)
 
         length = Headers(scope=scope).get("content-length", "")
-        limit = _body_limit(scope["method"], scope["path"])
-        if limit is not None and length.isdigit() and int(length) > limit:
+        if length.isdigit() and int(length) > _body_limit(scope["method"], scope["path"]):
             await problem_response(413, "提交的内容过大")(scope, receive, send_uncached)
             return
         await self.app(scope, receive, send_uncached)
