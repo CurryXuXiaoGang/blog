@@ -78,7 +78,7 @@ async def _draft(
 
 
 async def _published(
-    session: AsyncSession, *, status: str = "published", **edits: Any
+    session: AsyncSession, *, status: str = "published", body: str = "正文", **edits: Any
 ) -> uuid.UUID:
     """The writer's post at /posts/hello/, its working copy differing from it only by `edits`."""
     post = await make_post(
@@ -87,7 +87,7 @@ async def _published(
         status=status,
         published_at=_T0,
         title="标题",
-        body="正文",
+        body=body,
         user_id=WRITER,
     )
     return await _draft(session, id=post.id, **edits)
@@ -226,6 +226,30 @@ async def test_提交审核__没有修改与站长(
         (await writer.get(f"{_POSTS}/{unchanged}")).json(),
         (await owner.get(f"{_POSTS}/{owners}")).json(),
     ]
+    assert await _rows(db_session) == []
+
+
+async def test_提交审核__站长没写完的草稿也是同一个答复(
+    owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    body = f"![树](/media/{uuid.uuid4().hex}-20x10.png)"
+    post_id = await _draft(db_session, user_id=None, title="", body_markdown=body)
+
+    response = await _send(owner, "submit", post_id)
+
+    _refused(response, 409, "owner_publishes")
+    assert await _rows(db_session) == []
+
+
+async def test_提交审核__没有修改的文章提到没有图片的编号也是没有修改(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    body = f"<!-- /media/{uuid.uuid4().hex} -->"
+    post_id = await _published(db_session, body=body, body_markdown=body)
+
+    response = await _send(writer, "submit", post_id)
+
+    _refused(response, 409, "nothing_to_review")
     assert await _rows(db_session) == []
 
 

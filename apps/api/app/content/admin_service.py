@@ -486,11 +486,6 @@ class AdminService:
         """Hand the working copy to the site owner; what readers see does not change."""
         copy, post, public_slug, _ = await self._lock(post_id)
         check_version(copy, version, _status(post))
-        content = _as_published(copy)
-        check_publishable(content)
-        await self.check_reviewed_images(content["body_markdown"])
-        if await repositories.find_slug_owner(self.session, content["slug"]) not in (None, post_id):
-            raise _slug_taken()
         if self.owner_id is None:
             raise ConflictError("站长的文章直接发布，不用审核", extra={"code": "owner_publishes"})
         # one taken down has to be reviewed to be public again, changed or not
@@ -500,6 +495,11 @@ class AdminService:
             and not _has_unpublished_changes(copy, post, public_slug)
         ):
             raise ConflictError("没有需要审核的修改", extra={"code": "nothing_to_review"})
+        content = _as_published(copy)
+        check_publishable(content)
+        await self.check_reviewed_images(content["body_markdown"])
+        if await repositories.find_slug_owner(self.session, content["slug"]) not in (None, post_id):
+            raise _slug_taken()
         review = await review_repositories.lock_state(self.session, post_id)
         # whoever lost the response of the first submission may send it again
         if review and review.state == "pending":
