@@ -61,6 +61,10 @@ _GUEST_IMAGE_WORK = 2
 _WRITES_PER_ACCOUNT = 3
 _WRITES_TOGETHER = 4
 _WRITE_WAIT_SECONDS = 5
+# bodies of those writes being received, for each account and together, each up to 1 MB in memory;
+# who finds all taken waits as long as for a place, unread (update-guest-limits design D18)
+_BODIES_PER_ACCOUNT = 3
+_BODIES_TOGETHER = 16
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -143,6 +147,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.image_work = asyncio.Semaphore(_GUEST_IMAGE_WORK)
     app.state.write_places = Places(
         _WRITES_PER_ACCOUNT, _WRITES_TOGETHER, wait_seconds=_WRITE_WAIT_SECONDS
+    )
+    app.state.body_places = Places(
+        _BODIES_PER_ACCOUNT, _BODIES_TOGETHER, wait_seconds=_WRITE_WAIT_SECONDS
     )
     app.state.leave_slots = Slots(None)  # one leaving for each account
     app.state.search_index = SearchIndex()

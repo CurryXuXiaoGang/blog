@@ -330,6 +330,11 @@ describe('接口结果归类', () => {
     ],
     ['保存状态与错误提示_400 无 code', () => problem(400), { kind: 'server', status: 400 }],
     ['保存状态与错误提示_413', () => problem(413), { kind: 'too_large' }],
+    [
+      '请求体先收完再处理_408 当作网络慢',
+      () => problem(408, 'request_timeout'),
+      { kind: 'network' },
+    ],
   ])('%s', async (_, response, failure) => {
     answer([response])
 

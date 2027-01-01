@@ -154,6 +154,8 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     return { kind: 'validation', errors: errors ?? [] }
   }
   if (status === 413) return { kind: 'too_large' }
+  // It did not arrive in time: to the page, a slow network like any other.
+  if (status === 408) return { kind: 'network' }
   return { kind: 'server', status }
 }
 

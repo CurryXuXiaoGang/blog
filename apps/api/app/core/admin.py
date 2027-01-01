@@ -15,8 +15,9 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.auth import Identity
+from app.core.bodies import run_write
 from app.core.errors import ForbiddenError, TooManyRequestsError
-from app.core.places import is_site_owner, write_place
+from app.core.places import is_site_owner
 from app.core.problem import PRIVATE_HEADERS, is_private_path, is_reader_path, problem_response
 from app.core.readers import MAX_BODY_BYTES as _MAX_READER_BODY_BYTES
 from app.core.readers import refuse_deleted
@@ -117,22 +118,30 @@ async def _writer(request: Request, sub: str) -> Writer:
 
 
 class AuthorRoute(APIRoute):
-    """Runs the guard before the body is read: FastAPI answers an unreadable body before it
-    resolves any dependency, which would tell a stranger 400 instead of 401 or 403. A write holds
-    a place from before the guard asks the database until it ends (app.core.places)."""
+    """Runs the guard before the body is looked at: FastAPI answers an unreadable body before it
+    resolves any dependency, which would tell a stranger 400 instead of 401 or 403. A write is
+    received whole (app.core.bodies) and then holds a place from before the guard asks the
+    database until it ends (app.core.places)."""
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
+        # a route that reads the request itself, as the upload does, declares none
+        body_limit = None if self.body_field is None else _MAX_BODY_BYTES
 
         async def guarded(request: Request) -> Response:
             # by the event loop's clock, for a route that answers for how long it all took
-            request.state.arrived = asyncio.get_running_loop().time()
+            arrived = request.state.arrived = asyncio.get_running_loop().time()
             if request.method in _SAFE_METHODS:
                 await require_author(request)
                 return await handler(request)
-            async with write_place(request, (await identify(request)).sub):
-                await require_author(request)
-                return await handler(request)
+            return await run_write(
+                request,
+                (await identify(request)).sub,
+                require_author,
+                handler,
+                arrived=arrived,
+                body_limit=body_limit,
+            )
 
         return guarded
 

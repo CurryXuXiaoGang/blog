@@ -15,11 +15,14 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.admin_service import AdminService
 from app.content.author_data import service
 from app.content.interactions import data_service
+from app.content.models import Post
+from app.core.writers import AuthorAccount
 from tests.integration.admin_client import same_app_client
 from tests.integration.author_content import rows_of, stored_rows
 from tests.integration.posts_factory import make_post
@@ -403,3 +406,53 @@ async def test_账号注销后处理作者内容__本人一直在传图和删图
     assert response.status_code == 204
     assert not any(rows_of(await stored_rows(db_session), _GUESTS[0]).values())
     await _assert_none_held(app)
+
+
+async def test_同时进行的写请求上限__归还名额时已经放开连接(
+    app: FastAPI, guests: list[httpx.AsyncClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Writes that commit nothing: their connection would otherwise go back only later, and the
+    next write would take one more."""
+    places = app.state.write_places
+    used: list[int] = []
+    leave = places.leave
+
+    def watched(key: str) -> None:
+        used.append(_connections(app))
+        leave(key)
+
+    monkeypatch.setattr(places, "leave", watched)
+    missing = f"{_ADMIN}/posts/{uuid.uuid4()}"
+    saved = {"version": 1, "slug": "", "title": "", "summary": "", "bodyMarkdown": ""}
+
+    answers = [
+        await guests[0].put(missing, json=saved),
+        await guests[0].post(f"{missing}/publish", json={"version": 1}),
+        await guests[0].post(f"{missing}/delete", json={"version": 1}),
+    ]
+
+    assert [answer.status_code for answer in answers] == [404] * 3
+    assert used == [0] * 3
+
+
+async def test_账号注销后处理作者内容__等旧文件清理时什么都还没锁住(
+    guests: list[httpx.AsyncClient], db_session: AsyncSession, under_way: _UnderWay
+) -> None:
+    """The notice waits for its turn before it touches anything: cleaning up after a delete takes
+    the writer's lock first, as every other write does."""
+    at = datetime(2029, 1, 1, tzinfo=UTC)
+    await make_post(db_session, "live", published_at=at, user_id=_GUESTS[0])
+    await under_way.cleaning_up(guests[0], await _ready_for(guests[0], "delete"))
+    notice = under_way.notice(_GUESTS[0])
+    await asyncio.sleep(0.5)
+    assert not notice.done()
+
+    writer = select(AuthorAccount.user_id).where(AuthorAccount.user_id == _GUESTS[0])
+    post = select(Post.id).where(Post.user_id == _GUESTS[0])
+    # either raises when the notice has the row already
+    assert await db_session.scalar(writer.with_for_update(read=True, nowait=True)) is not None
+    assert await db_session.scalar(post.with_for_update(nowait=True)) is not None
+    await db_session.rollback()
+
+    await under_way.release()
+    assert notice.result().status_code == 204

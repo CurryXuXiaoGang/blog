@@ -37,6 +37,7 @@ class _MyDataRoute(AuthorRoute):
                 raise TooManyRequestsError(
                     "上一次退出还在处理，请稍后再试", RETRY_SECONDS, extra={"code": "leave_busy"}
                 )
+            request.state.is_leaving = True  # for app.core.bodies
             try:
                 return await handler(request)
             finally:
@@ -49,7 +50,7 @@ my_data_router = APIRouter(
     prefix="/admin/my-data",
     route_class=_MyDataRoute,
     dependencies=[Depends(require_author)],
-    responses=problem_responses(400, 401, 403, 413, 429, 503),
+    responses=problem_responses(400, 401, 403, 408, 413, 429, 503),
 )
 
 

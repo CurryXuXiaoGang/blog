@@ -24,6 +24,12 @@ def is_site_owner(request: Request, account: str) -> bool:
     )
 
 
+def too_fast() -> TooManyRequestsError:
+    return TooManyRequestsError(
+        f"操作太快，{RETRY_SECONDS} 秒后再试", RETRY_SECONDS, extra={"code": "too_fast"}
+    )
+
+
 @asynccontextmanager
 async def write_place(request: Request, account: str) -> AsyncGenerator[None]:
     """For all of a write, unless its route calls `give_place_back`."""
@@ -32,9 +38,7 @@ async def write_place(request: Request, account: str) -> AsyncGenerator[None]:
         return
     places = request.app.state.write_places
     if not await places.enter(account):
-        raise TooManyRequestsError(
-            f"操作太快，{RETRY_SECONDS} 秒后再试", RETRY_SECONDS, extra={"code": "too_fast"}
-        )
+        raise too_fast()
     request.state.write_place = account
     try:
         yield

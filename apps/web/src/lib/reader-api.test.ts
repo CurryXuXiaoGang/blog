@@ -109,6 +109,7 @@ describe('未登录点赞收藏时提示登录', () => {
       { kind: 'network' },
     ],
     ['404', problem(404), { kind: 'not_found' }],
+    ['408 当作网络慢', problem(408, 'request_timeout'), { kind: 'network' }],
     ['blocked', problem(403, 'blocked'), { kind: 'blocked' }],
     ['nickname_required', problem(409, 'nickname_required'), { kind: 'nickname_required' }],
     [

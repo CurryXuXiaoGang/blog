@@ -27,6 +27,7 @@ from app.content.media import service as media_service
 from app.content.media.models import Media
 from app.core.images import CleanImage
 from app.core.quota import lock_quota
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER
 from tests.image_samples import jpeg, png, png_chunk
 from tests.integration.admin_client import (
     SITE,
@@ -48,8 +49,6 @@ _FILE_LIMIT = 5 * _MB
 _TOTAL_LIMIT = 2 * 1024**3
 _WRITER_LIMIT = 200 * _MB
 _GUEST_LIMIT = 3 * 1024**3
-# an account that has left: nothing lists it any more, its images stay
-_DEPARTED = "900000000555"
 _SITE_FULL = "全站图片空间已满，请联系站长"
 _DAY_FULL = "今天已传满 50 张，明天 00:00 后恢复"
 _FULL = "图片已用 1.99 GB（上限 2 GB）。删掉不用的图片，30 天后腾出空间"
@@ -577,8 +576,11 @@ async def test_上传上限__站长自己满了不影响别人(
     assert accepted.status_code == 201, accepted.text
 
 
+# what leaving writes in place of the account id, on what stays public and on what is deleted
 @pytest.mark.parametrize(
-    "deleted_at", [None, _NOW - timedelta(days=29)], ids=["在用", "删除29天仍可恢复"]
+    ("deleted_at", "left_by"),
+    [(None, KEPT_OWNER), (_NOW - timedelta(days=29), REMOVED_OWNER)],
+    ids=["保留的在用", "删除29天仍可恢复"],
 )
 async def test_上传上限__全站仍计退出后留下的图和删除不到30天的(
     app: FastAPI,
@@ -586,13 +588,14 @@ async def test_上传上限__全站仍计退出后留下的图和删除不到30�
     db_session: AsyncSession,
     bucket: Any,
     deleted_at: datetime | None,
+    left_by: str,
 ) -> None:
     await add_writer(db_session, WRITER)
     data = png(20, 10)
     await _add(
         db_session,
-        *_filling(_GUEST_LIMIT - _MB - len(data) + 1, user_id=_DEPARTED),
-        _row(size_bytes=_MB, deleted_at=deleted_at, user_id=_DEPARTED),
+        *_filling(_GUEST_LIMIT - _MB - len(data) + 1, user_id=left_by),
+        _row(size_bytes=_MB, deleted_at=deleted_at, user_id=left_by),
     )
 
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
@@ -625,7 +628,7 @@ async def test_上传上限__全站差一张时两个账号并发只成一个(
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
     data = png(20, 10)
-    await _add(db_session, *_filling(_GUEST_LIMIT - len(data), user_id=_DEPARTED))
+    await _add(db_session, *_filling(_GUEST_LIMIT - len(data), user_id=REMOVED_OWNER))
 
     async with (
         admin_client(postgres_url, app=app, sub=WRITER) as writer,
