@@ -878,6 +878,8 @@ def test_维护自己的资料__迁移0020的约束与回滚往返(postgres_url:
             _propose("second", "'NEW'", "''", "now()", null)
         _propose("again", "'same'", "''", "now()", null)
 
+        # compared at the head: the models also hold what later migrations add
+        command.upgrade(cfg, "head")
         command.check(cfg)  # the models say the same as the migrations
         kept = asyncio.run(_run(rows))
         command.downgrade(cfg, "0019")
