@@ -581,6 +581,8 @@ const ONE: SeedPost = {
 
 const bylineOf = (item: Locator) => item.locator('a[href^="/authors/"]')
 const tagsOf = (item: Locator) => item.locator('a[href^="/tags?"]')
+/** The small ground a tag's name stands on; the link around it is the tap area. */
+const groundOf = (tag: Locator) => tag.locator('span')
 /** The elements an item is made of: title, summary and, if there is anything for it, the rest. */
 const partsOf = (item: Locator) =>
   item.evaluate((el) => [...el.children].map((child) => child.tagName))
@@ -767,6 +769,25 @@ for (const locale of ['zh-CN', 'en-US']) {
   })
 }
 
+test.describe('列表每项的内容 / 手机上的标签', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  test('底色是一行字高的小块，靠右；点击范围仍是 44×44', async ({ page }) => {
+    seedPosts([{ ...ONE, tags: ['软件', 'AI'] }])
+    await page.goto('/')
+    const item = items(page).first()
+    await expect(tagsOf(item)).toHaveCount(2)
+
+    for (const tag of await tagsOf(item).all()) {
+      expect((await box(groundOf(tag))).height).toBeLessThanOrEqual(28)
+      await expectTapTarget(page, tag)
+    }
+    const last = await box(groundOf(tagsOf(item).last()))
+    const columnRight = await item.evaluate((el) => el.getBoundingClientRect().right)
+    expect(Math.abs(last.x + last.width - columnRight)).toBeLessThanOrEqual(1)
+  })
+})
+
 // ─── 没公开的内容不上列表页 ────────────────────────────────────────────────────
 
 const ADMIN_POSTS = '/api/v1/admin/posts'
@@ -924,7 +945,7 @@ for (const scheme of SCHEMES) {
       [tagsOf(item), colour.muted],
     ] as const
 
-    await expect(tagsOf(item)).toHaveCSS('background-color', colour.surfaceWarm)
+    await expect(groundOf(tagsOf(item))).toHaveCSS('background-color', colour.surfaceWarm)
     for (const [link, text] of links) {
       await expect(link).toHaveCSS('text-decoration-line', 'none')
       await expect(link).toHaveCSS('color', text)
