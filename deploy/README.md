@@ -578,12 +578,12 @@ aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-accoun
 DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
 ```
 
-没运行就合并了，只是没有邮件，提交、访问和发布都照常；之后在更新后的 `main` 上运行 `deploy/deploy.sh infra` 即可。从不含本功能的旧分支运行 `infra` 会把这两个资源删掉，回到本分支或更新后的 `main` 重跑一次即恢复。
+没运行就合并了，只是没有邮件，提交、访问和发布都照常；之后在更新后的 `main` 上运行 `deploy/deploy.sh infra` 即可。从不含本功能的旧分支运行 `infra` 会把这两个资源删掉；本功能合并进 `main` 之前，从 `main` 运行 `infra` 也一样。回到本分支（合并后用更新后的 `main`）重跑一次即恢复。
 
 ### 多久到、几封
 
 - 提交后 10 分钟内到。
-- 与上一次提交相隔 5 分钟以上的提交另发一封；更近的可能合成一封（不到 4 分钟的没有自己的邮件）。不断有人提交（每 3 分钟内至少一次）时告警一直不恢复，只有第一封。
+- 与上一次提交相隔不到 3 分钟的一定合成一封；5 分钟以上的另发一封；介于两者之间的，看具体提交时刻与日志延迟。不断有人提交（每 3 分钟内至少一次）时告警一直不恢复，只有第一封。
 - 一天最多 360 封；一个人最多触发 10 封（每人 24 小时最多提交 10 次）。
 
 邮件只是提醒，可能合并，日志没送到 CloudWatch 时也会漏掉。待审核的准确清单以博客后台为准。
@@ -592,7 +592,11 @@ DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
 
 提交审核功能上线之前，没有这行日志，也就没有邮件。它上线后做一次：提交一篇文章审核，10 分钟内告警邮箱收到上面那封邮件，内容里没有这篇文章和写作者的信息。
 
+另外，运行 `infra` 之后就可以在 CloudWatch 控制台（区域 ap-southeast-1）打开告警 `curryxu-blog-review-waiting`，看它的说明，确认中文显示正常。
+
 ### 关掉提醒
+
+下面两条 `aws` 命令是直接运行的，不经过脚本里的 `EXPECTED_ACCOUNT_ID` 检查，先确认当前账号：`aws sts get-caller-identity --query Account --output text` 的结果要和 `deploy/deploy.local.env` 里的 `EXPECTED_ACCOUNT_ID` 一致。
 
 临时静音（告警照常计算，只是不发信；停用期间的提交不会补发）：
 
@@ -606,7 +610,7 @@ aws cloudwatch disable-alarm-actions --region ap-southeast-1 --alarm-names curry
 aws cloudwatch enable-alarm-actions --region ap-southeast-1 --alarm-names curryxu-blog-review-waiting
 ```
 
-永久关掉：从 `deploy/cfn/base.yaml` 删掉 `ReviewSubmittedFilter` 和 `AlarmReviewWaiting` 两个资源，同时改掉 `deploy/tests/assert_templates.py` 里对它们的检查（否则检查不通过），再运行 `deploy/deploy.sh infra`。
+永久关掉：从 `deploy/cfn/base.yaml` 删掉 `ReviewSubmittedFilter` 和 `AlarmReviewWaiting` 两个资源，同时改掉 `deploy/tests/assert_templates.py` 里对它们的检查（否则检查不通过）。这个改动要经 PR 合并进 `main`，再在更新后的 `main` 上运行 `deploy/deploy.sh infra`；只在本机或分支上删掉的话，下次从 `main` 运行 `infra` 会把这两个资源重新建出来。
 
 ---
 
