@@ -816,3 +816,29 @@ describe('每日发布上限', () => {
     expect(screen.getByRole('alert').textContent).toBe(told)
   })
 })
+
+describe('写请求的频率上限与每天新建草稿的上限：自动保存的说明', () => {
+  const HINT = '停止打字几秒后会自动保存'
+  const WAITS: AdminFailure[] = [
+    { kind: 'too_fast', seconds: 40 },
+    { kind: 'daily_draft_limit', limit: 50, seconds: 3600 },
+  ]
+  const failedWith = (failure: AdminFailure): SaveState => ({ ...saved(DRAFT), failure })
+  const notPublished = (failure: AdminFailure): SaveState => ({
+    ...saved(DRAFT),
+    action: { kind: 'publish', failure, unsure: false, fields: FIELDS },
+  })
+
+  it.each(WAITS)('写请求的频率上限 / 要等的时候不说停几秒就保存：$kind', (failure) => {
+    const { update } = show(saved(DRAFT))
+    expect(screen.getByText(HINT)).toBeInTheDocument()
+
+    update(failedWith(failure))
+    expect(screen.queryByText(HINT)).toBeNull()
+    update(notPublished(failure))
+    expect(screen.queryByText(HINT)).toBeNull()
+
+    update(failedWith({ kind: 'network' }))
+    expect(screen.getByText(HINT)).toBeInTheDocument()
+  })
+})

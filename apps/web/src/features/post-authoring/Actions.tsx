@@ -9,6 +9,7 @@ import type { WriteKey } from './messages'
 import {
   actionErrors,
   isBlank,
+  mustWait,
   type ActionFailure,
   type ActionKind,
   type SaveController,
@@ -275,9 +276,13 @@ export default function Actions(props: Props) {
           {unpublishButton}
           {unchanged && <Reason id={reasonId} />}
           <div aria-live="polite">
-            <p className={styles.hint}>
-              {t(status === 'published' ? 'autosaveHidden' : 'autosaves')}
-            </p>
+            {status === 'published' ? (
+              <p className={styles.hint}>{t('autosaveHidden')}</p>
+            ) : (
+              // Not so while the server has the page wait; the notice says until when.
+              !mustWait(failure) &&
+              !mustWait(action?.failure) && <p className={styles.hint}>{t('autosaves')}</p>
+            )}
             {noBackup}
           </div>
           {action?.kind === 'remove' && notice}

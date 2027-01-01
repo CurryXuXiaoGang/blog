@@ -159,7 +159,15 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
 const OUTLAST_SAVES: ReadonlySet<AdminFailure['kind']> = new Set([
   'validation',
   'daily_publish_limit',
+  'too_fast',
+  'daily_draft_limit',
 ])
+
+/** Whether the server said to wait, after which the page saves again by itself. */
+export const mustWait = (
+  failure: AdminFailure | undefined,
+): failure is AdminFailure & { kind: 'too_fast' | 'daily_draft_limit' } =>
+  failure?.kind === 'too_fast' || failure?.kind === 'daily_draft_limit'
 
 /** The content of a post, or of an answer or a backup from before the optional fields. */
 type Content = PostInputFields
@@ -417,7 +425,7 @@ export function createSaveController(options: Options): SaveController {
 
   /** Waits as long as the server said, if that is why it refused. */
   function hold(refused: AdminFailure, told?: AdminFailure) {
-    if (disposed || (refused.kind !== 'too_fast' && refused.kind !== 'daily_draft_limit')) return
+    if (disposed || !mustWait(refused)) return
     clearTimers()
     release()
     // The server leaves out the part of a second.
@@ -935,6 +943,10 @@ export function createSaveController(options: Options): SaveController {
   ): Promise<AdminResult<AdminPost>> {
     // That save was queued before this job, so waiting for it cannot hang.
     const ready = saved === null || (await saved)
+    if (!ready && !disposed && !gone && !conflict && mustWait(failure)) {
+      // What was typed is saved later by itself, the action is not: the author has to be told.
+      action = { kind, failure, unsure: false, fields }
+    }
     if (!ready || disposed || gone || conflict || !post) return refusal()
     const doubtful = unconfirmed !== null
     const known = await catchUp()

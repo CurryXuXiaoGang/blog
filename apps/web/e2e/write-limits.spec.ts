@@ -26,6 +26,9 @@ const WORDS = {
     sample: '示例：山路上的一天',
     typed: '早上六点出发，路上有雾。',
     tooFast: (n: number) => `保存失败：写得太快，${n} 秒后自动再保存`,
+    publish: '发布',
+    notPublished: (n: number) => `发布失败：操作太快，${n} 秒后再试`,
+    hint: '停止打字几秒后会自动保存',
     daily: '保存失败：今天新建的草稿已达 50 篇，明天 00:00 后恢复',
     busy: '没传上去：另一张图片还在上传，请稍后重试。正文和图片都还在。',
     notRemoved: '没删成，请稍后再试',
@@ -43,6 +46,9 @@ const WORDS = {
     sample: 'Sample: a day on the trail',
     typed: 'We left at six in the morning, in the fog.',
     tooFast: (n: number) => `Couldn’t save: Saving too often. It will save again in ${n} s`,
+    publish: 'Publish',
+    notPublished: (n: number) => `Couldn’t publish: Too many changes at once. Try again in ${n} s`,
+    hint: 'Saves automatically a few seconds after you stop typing',
     daily:
       'Couldn’t save: You’ve reached today’s limit of 50 new drafts. You can start new ones after 00:00 tomorrow',
     busy: 'Not uploaded: Another image is still uploading. Try again shortly. Your text and the image are still here.',
@@ -127,6 +133,35 @@ for (const lang of ['zh', 'en'] as const) {
         expect(sent[1]).toMatchObject({ bodyMarkdown: `${words.typed} 2` })
         await expect(field(page, words.body)).toHaveValue(`${words.typed} 2`)
         await expect(main(page).getByRole('alert')).toHaveCount(0)
+      })
+
+      test('写请求的频率上限 / 有没保存的字时发布：写明没发布，自动存好以后也还在', async ({
+        page,
+      }) => {
+        await page.goto('/write/edit')
+        await field(page, words.title).fill(words.sample)
+        await button(page, words.saveDraft).click()
+        await expect(main(page).getByRole('status')).toContainText(words.saved)
+        let sent = 0
+        await page.route(`${POSTS}/*`, (route) => {
+          if (route.request().method() !== 'PUT') return route.continue()
+          sent += 1
+          return sent === 1 ? refuse(route, 'too_fast', 8) : route.continue()
+        })
+
+        await field(page, words.body).fill(words.typed)
+        await button(page, words.publish).click()
+        const dialog = page.getByRole('dialog')
+        await dialog.getByRole('button', { name: words.publish, exact: true }).click()
+
+        const alerts = main(page).getByRole('alert')
+        await expect(alerts).toHaveText([words.tooFast(8), words.notPublished(8)])
+        await expect(page.getByText(words.hint)).toHaveCount(0)
+        await look(page, shot('not-published'))
+
+        await expect(main(page).getByRole('status')).toContainText(words.saved, { timeout: 12_000 })
+        await expect(alerts).toHaveText([words.notPublished(8)])
+        expect(sent).toBe(2)
       })
 
       test('每天新建草稿的上限 / 反复新建再删除：提示，输入仍在', async ({ page }) => {

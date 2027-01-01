@@ -4600,7 +4600,59 @@ describe('写请求的频率上限与每天新建草稿的上限', () => {
 
     expect(save).toHaveBeenCalledTimes(1)
     expect(publish).toHaveBeenCalledTimes(1)
-    expect(controller.state).toMatchObject({ phase: 'saved', action: undefined })
+    // Saved by now, but still not published.
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      action: { kind: 'publish', failure: { kind: 'too_fast' } },
+    })
+  })
+
+  it.each(['publish', 'unpublish'] as const)(
+    '写请求的频率上限 / 有没保存的字时 %s：存不上就没做成，自动保存以后也还写着',
+    async (kind) => {
+      start(post(1, written('正文'), { status: 'published', publicSlug: 'a' }))
+      save.mockResolvedValueOnce(tooFast(40))
+      controller.edit(written('正文续'))
+
+      const result = await controller.act(kind, controller.state)
+
+      const notDone = { kind, failure: { kind: 'too_fast', seconds: 40 }, unsure: false }
+      expect(result).toEqual(tooFast(40))
+      expect(controller.state).toMatchObject({
+        phase: 'failed',
+        failure: { kind: 'too_fast', seconds: 40 },
+        action: notDone,
+      })
+      // Hidden with nothing to save, and back with something: the save was refused too.
+      controller.edit(written('正文'))
+      expect(controller.state.failure).toBeUndefined()
+      controller.edit(written('正文再续'))
+      expect(controller.state.failure).toMatchObject({ kind: 'too_fast' })
+      await pass(40_999)
+      expect(save).toHaveBeenCalledTimes(1)
+      await pass(1)
+
+      expect(save).toHaveBeenCalledTimes(2)
+      expect(publish).not.toHaveBeenCalled()
+      expect(unpublish).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({ phase: 'saved', action: notDone })
+    },
+  )
+
+  it('每天新建草稿的上限 / 没建过就点发布：写明没发布，到时间后只存不发', async () => {
+    start(null)
+    create.mockResolvedValueOnce(daily(3600))
+    controller.edit(written('新的一篇'))
+
+    await controller.act('publish', controller.state)
+    await pass(3_601_000)
+
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(publish).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      action: { kind: 'publish', failure: { kind: 'daily_draft_limit', limit: 50 } },
+    })
   })
 
   it('每天新建草稿的上限 / 反复新建再删除：恢复前不重试，到时间后建一次，输入都在', async () => {
