@@ -4,6 +4,7 @@ nothing does."""
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -44,6 +45,7 @@ from tests.integration.test_review_submit import (
     owner,
     writer,
 )
+from tests.service_logs import traces_of
 
 __all__ = ["_notice_waits_once_erased", "_writers", "app", "owner", "writer"]  # fixtures
 
@@ -350,6 +352,7 @@ async def test_通过的就是看到的那一版__没有的编号和不合格式
 _BETWEEN = [
     "撤回",
     "撤回后原样再提交",
+    "撤回、改、再提交",
     "下线",
     "被另一个窗口通过",
     "被另一个窗口退回",
@@ -407,6 +410,10 @@ async def test_通过的就是看到的那一版__找到之后加锁之前变了
         elif change == "撤回后原样再提交":
             assert (await _send(writer, "withdraw", post_id)).is_success
             assert (await _send(writer, "submit", post_id)).is_success
+        elif change == "撤回、改、再提交":
+            assert (await _send(writer, "withdraw", post_id)).is_success
+            assert (await _save(writer, post_id, 3, title="没看过")).is_success
+            assert (await _send(writer, "submit", post_id, 4)).is_success
         else:
             assert (await actions[change]()).is_success
         after.append((await _stored(db_session), await _shown(reader)))
@@ -838,6 +845,40 @@ async def test_退回并写原因__空原因(
 
     assert _field_errors(response) == [("reason", code)]
     assert await _stored(db_session) == before
+
+
+async def test_退回并写原因__多出的字段(
+    writer: httpx.AsyncClient, owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    submission = await _submit(writer, db_session, await _draft(db_session))
+    before = await _stored(db_session)
+
+    response = await owner.post(
+        f"{_REVIEWS}/{submission}/return", json={"reason": _REASON, "note": "多出的"}
+    )
+
+    assert _field_errors(response) == [("body", "invalid_format")]
+    assert await _stored(db_session) == before
+
+
+async def test_退回并写原因__太长的原因不回显也不进日志(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    submission = await _submit(writer, db_session, await _draft(db_session))
+    caplog.set_level(logging.DEBUG)
+
+    response = await _return(owner, submission, "绝密词丙" * 200)
+
+    assert _field_errors(response) == [("reason", "too_long")]
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err + caplog.text
+    # so that an empty log cannot pass
+    assert f"{_REVIEWS}/{submission}/return" in logged
+    assert traces_of("绝密词丙", response.text) == traces_of("绝密词丙", logged) == []
 
 
 async def test_退回并写原因__500字不算首尾空白(
