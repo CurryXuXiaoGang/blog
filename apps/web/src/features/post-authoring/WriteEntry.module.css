@@ -1,0 +1,19 @@
+/* The look of a secondary button (docs/baseline/design.md §5); where it sits is the page's. */
+.write {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--space-12);
+  min-width: var(--space-12);
+  padding: 0 var(--space-4);
+  white-space: nowrap;
+  color: var(--fg);
+  background-color: transparent;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font: inherit;
+  text-decoration: none;
+}
+
+.write:hover {
+  background-color: var(--surface-warm);
+}

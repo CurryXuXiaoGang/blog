@@ -133,6 +133,8 @@ const NO_UNDERLINE = [
   'components/SiteHeader.module.css .sheetLink',
   'components/SiteHeader.module.css .siteName',
   // Links styled as buttons on the writing pages, with a border or background instead.
+  // The home page's link to the writing page, with a border instead.
+  'features/post-authoring/WriteEntry.module.css .write',
   'features/post-authoring/write.module.css .button',
   'features/post-authoring/write.module.css .primary',
   'features/post-listing/PostList.module.css .titleLink',
