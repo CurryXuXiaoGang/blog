@@ -199,8 +199,14 @@ describe('别人文章里的外部图片显示成链接', () => {
     expect(await html(`<p><img src="${src}" alt="图"></p>`)).toBe('<p>图</p>')
   })
 
-  it('各种写法 / 大写的协议在消毒时就没了地址，只剩描述文字', async () => {
-    expect(await html('<p><img src="HTTPS://example.com/a.png" alt="图"></p>')).toBe('<p>图</p>')
+  // The sanitiser knows a scheme only in lower case and at the very start (design D13).
+  it.each([
+    'HTTPS://example.com/a.png',
+    'Http://example.com/a.png',
+    ' https://example.com/a.png',
+    '   https://example.com/a.png',
+  ])('各种写法 / 协议有大写或前面有空格的，消毒时就没了地址，只剩描述文字：%j', async (src) => {
+    expect(await html(`<p><img src="${src}" alt="图"></p>`)).toBe('<p>图</p>')
   })
 
   it.each(['', ' '])('描述为空（%j）时链接文字是网址', async (alt) => {
