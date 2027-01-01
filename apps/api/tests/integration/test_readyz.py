@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import socket
+import types
 from pathlib import Path
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import Settings
-from app.core.db.health import check_database
+from app.core.db import health
 from app.main import create_app
 
 CERT_BUNDLE = Path(__file__).parents[2] / "certs" / "rds-ap-southeast-1-bundle.pem"
@@ -48,11 +49,16 @@ async def test_readyz__数据库拒绝连接时返回503() -> None:
     assert "detail" in body
 
 
-async def test_readyz__数据库挂起时2秒内返回503() -> None:
+async def test_readyz__数据库挂起时2秒内返回503(monkeypatch: pytest.MonkeyPatch) -> None:
     """With a listen-but-never-accept socket, /readyz gives up by its own limit, which is the 2
     seconds; what the test itself allows only ends a request that never would."""
-    limit = inspect.signature(check_database).parameters["timeout_seconds"]
-    assert limit.default == 2.0
+    limits: list[float] = []
+
+    def timeout(seconds: float) -> asyncio.Timeout:
+        limits.append(seconds)
+        return asyncio.timeout(seconds)
+
+    monkeypatch.setattr(health, "asyncio", types.SimpleNamespace(timeout=timeout))
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", 0))
@@ -77,6 +83,7 @@ async def test_readyz__数据库挂起时2秒内返回503() -> None:
         sock.close()
 
     assert response.status_code == 503, f"Expected 503, got {response.status_code}"
+    assert limits == [2.0]
 
 
 async def _readyz_status(settings: Settings) -> int:
