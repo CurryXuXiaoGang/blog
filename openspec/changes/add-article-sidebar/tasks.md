@@ -1,0 +1,24 @@
+# Tasks
+
+## 0. 开工对齐
+
+- [x] 0.1 确认 `add-article-rail` 的代码已合进本分支；MODIFIED 以最新主规格叠上它和前面几块的改动为底（Req: 作者卡片；Verify: `openspec validate add-article-sidebar --strict` 与逐条 diff）
+
+## 1. 作者卡片
+
+- [ ] 1.1 单个作者的接口加阅读总数，重新生成客户端（Req: 作者的阅读总数、作者公开资料；Verify: 后端集成与 `make api-contract`）
+- [ ] 1.2 做作者卡片，代替「关于作者」，宽屏在右、窄屏在文章末尾（Req: 作者卡片、文章页署名；Verify: Vitest、`authors.spec.ts`）
+- [ ] 1.3 卡片里笔名与简介左对齐，改 `authors.spec.ts` 里量「关于作者」的用例（Req: 作者名字的对齐与点击范围；Verify: `authors.spec.ts`）
+
+## 2. 目录
+
+- [ ] 2.1 宽屏目录留在屏幕上、能收起（Req: 文章目录；Verify: 端到端，含关闭脚本）
+- [ ] 2.2 标出正在读的一节（Req: 文章目录；Verify: Vitest 与端到端）
+
+## 3. 标题区
+
+- [ ] 3.1 标题下那一行照样图重排，标签到右边（Req: 文章页标题区、文章页的标签、英文界面的文字；Verify: Vitest 与 `post-reading.spec.ts`、`write-preview.spec.ts`）
+
+## 4. 收尾
+
+- [ ] 4.1 量首屏脚本并改设计基线（Req: 文章目录；Verify: `post-quality.spec.ts` 输出 ≤ 153600，阅读 diff）
