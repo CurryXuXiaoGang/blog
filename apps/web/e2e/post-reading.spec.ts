@@ -227,6 +227,10 @@ test('文章页版面 / 手机横过来：竖屏时按钮在底部横条以上',
   const text = await box(postBody(page))
   expect(text.y + text.height).toBeLessThanOrEqual(bar.y)
   expect(bar.y + bar.height).toBeLessThanOrEqual((await box(page.getByRole('contentinfo'))).y)
+  for (const link of await page.getByRole('contentinfo').getByRole('link').all()) {
+    const { y, height } = await box(link)
+    expect(y + height).toBeLessThanOrEqual(844 - 34)
+  }
 })
 
 for (const [width, gutter] of [
