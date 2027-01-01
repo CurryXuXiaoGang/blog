@@ -148,3 +148,19 @@ likes 末页第 1 轮 10 次里有 3 次超过 100（105.0、104.9、114.5）；
 - 整套 `make check` 与真后端的 e2e。「没公开的内容不上榜也不进最热」一次都没跑过（要真后端的投稿和审核）。
 - 文章页首屏脚本：改前 152088 字节；改后没量。`post-quality.spec.ts` 只卡 153600，不变大要人工对比。
 
+
+### 合并 origin/main 之后（派发会话，commit `85d95eef`，负载 19 到 28，一次一份）
+
+合入 `origin/main` 50f71ef2，没有冲突。
+
+| 检查 | 结果 |
+|---|---|
+| `vitest run --maxWorkers=2`：list-sort / app/page / tags/page / ranking/page / CategoryNav / no-hardcoded-values | 10 / 82 / 86 / 24 / 15 / 4 通过 |
+| `pytest`：test_post_list_sort_api / test_post_list_api / test_post_browsing_api / test_review_privacy / unit/test_layering | 25 / 48 / 37 / 6 / 1 通过 |
+| `tsc`、`eslint src e2e`、`prettier --check`、`ruff check`、`ruff format --check`、`mypy`、`make api-contract`、`.sdd/scripts/check.sh` | 退出 0 |
+| gitleaks（本分支相对 main 的全部提交） | 没有发现 |
+| 提交邮箱 | 全是 noreply |
+
+list-sort 第 1 次没有跑起任何用例：`Timeout waiting for worker to respond`（机器忙）；重跑 10 通过。
+
+叠着的两个 change 已在 `feature/add-list-details`（76a6f8b9）上归档。「分类导航」与那份主规格逐行对过，只差本 change 有意的改动。本分支还没有合它的新提交，试合没有冲突；归档前再核一次。
