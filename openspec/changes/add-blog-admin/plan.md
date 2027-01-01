@@ -16,6 +16,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 `add-post-review`、`update-guest-post-display`、`add-open-writing`、`add-profile-review` 已合入 main；开工前按合入后的代码核对函数名（`OwnerRoute`、`stop_writing`、`resume_writing`、`hold_membership(by_owner=)`、`renderMarkdown({ guest })`）。
 
+第一段（现在做）：Task 1（含总后台待办与 `changed`）、页面的 Task 3 到 7 里不涉及停写、作者栏和资料审核的部分。Task 2、Task 8 和「从提交到公开」的验收是第二段。第一段的服务端在 `feature/add-blog-admin`，页面在 `feature/add-blog-admin-web` 同时写（协调者决定）。名单行用现有的 `lock_member`，见 design D10；下文的 `hold_membership(by_owner=True)` 以 D10 为准。
+
 ## Global Constraints
 
 - 每个后台接口都用 `OwnerRoute`；别人得到的 404 与不存在的接口逐字节相同。

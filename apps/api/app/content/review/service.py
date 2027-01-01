@@ -113,6 +113,7 @@ class ReviewService:
             tags=clean_tags(copy.tags)[0],
             language=cast(Language, copy.language),  # the column's check allows nothing else
             reading_minutes=services.reading_minutes(copy.body_markdown),
+            changed=[],
             images=await self._images(submission_id, copy),
             public_url=services.public_url(self.public_site_url, public_slug)
             if status == PostStatus.PUBLISHED and public_slug

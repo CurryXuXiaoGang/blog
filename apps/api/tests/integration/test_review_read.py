@@ -204,6 +204,7 @@ async def test_查看提交的那一版__新文章(
             for image in (hidden, shown)
         ],
         "publicUrl": None,
+        "changed": [],
     }
     assert WRITER not in response.text
     for image in response.json()["images"]:
@@ -360,7 +361,7 @@ async def test_审核接口只对站长开放__各种身份(
     assert len(operations) >= 3
     # the submission there is, one there is not, and an id that is none
     wanted = [
-        (method, path.format(submission_id=one, media_id=image))
+        (method, path.format(submission_id=one, media_id=image, post_id=one))
         for method, path in sorted(operations)
         for one in (submission, uuid.uuid4(), "not-an-id")
     ]
@@ -407,7 +408,10 @@ async def test_审核接口只对站长开放__别的请求方法也像没有这
     served = _review_operations(_admin_operations(app))
     assert served
     others = [
-        (method, path.format(submission_id=uuid.uuid4(), media_id=uuid.uuid4()))
+        (
+            method,
+            path.format(submission_id=uuid.uuid4(), media_id=uuid.uuid4(), post_id=uuid.uuid4()),
+        )
         for path in {path for _, path in served}
         for method in ("GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE")
         if (method, path) not in served

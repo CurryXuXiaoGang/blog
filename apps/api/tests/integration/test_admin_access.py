@@ -40,6 +40,7 @@ from tests.integration.admin_client import (
 _POSTS = "/api/v1/admin/posts"
 _PROBE = "/api/v1/admin/probe"
 _REVIEWS = "/api/v1/admin/reviews"
+_SITE = "/api/v1/admin/site"
 _NO_STORE = "private, no-store"
 _LIMIT = 1024 * 1024
 
@@ -529,8 +530,10 @@ def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
 
 
 def _review_operations(operations: set[tuple[str, str]]) -> set[tuple[str, str]]:
-    """Those the site owner decides on submissions with: nobody else is told that they exist."""
-    return {(method, path) for method, path in operations if f"{path}/".startswith(f"{_REVIEWS}/")}
+    """Those of reviewing and of the admin pages: nobody but the site owner is told that they
+    exist."""
+    hidden = (f"{_REVIEWS}/", f"{_SITE}/")
+    return {(method, path) for method, path in operations if f"{path}/".startswith(hidden)}
 
 
 # what a path converter accepts; a plain parameter and {name:uuid} take a UUID

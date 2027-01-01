@@ -6,7 +6,9 @@
 
 主人 2027-01-01 的原话、批准依据与各块先后见 `openspec/changes/add-post-review/design.md`；三栏、审核页、两个按钮、别人看到「页面不存在」都在主人看过的样图里。
 
-**实施前置**：`add-post-review`、`update-guest-post-display`、`add-open-writing`、`add-profile-review` 已合入。
+**实施前置**：第一段要 `add-post-review`、`update-guest-post-display`（已合入）；第二段另要 `add-open-writing`、`add-profile-review`（协调者决定分两段，2027-01-02）。
+
+主人 2027-01-02 凌晨的原话：「有什么事情你们就先按照你们自己的推荐往下做，要快一点！能并行的就并行！晚上不要等我，自己合并，部署，归档，清理。」
 
 ## Goals / Non-Goals
 
@@ -25,17 +27,28 @@
 - **D8 待审核的数字只在站长打开写作页和后台时读，不轮询** —— Agent 自定。
 - **D9 通过前弹确认框** —— docs/baseline/design.md §6「后台发布 / 下线要二次确认」。
 
+- **D10 第一段用现有的锁**（协调者决定用现有的 `hold_membership`，`by_owner=True` 由 `add-open-writing` 加）。实现上调用它里面的 `lock_member`（同一把账号锁、同一行名单行），但不因为名单上没有这个人而拒绝：手工从名单删掉的账号，公开的文章站长也得能下线；归属在锁内读工作稿时再认一次 —— Agent 自定。**合上 `add-open-writing` 以后**：被停写的人的文章站长也要能下线，补一条测试。
+- **D11 下线和恢复等锁最多 5 秒**，回 429 `writer_leaving` 或 `review_busy`，和通过、退回一样 —— Agent 自定。
+- **D12 总后台的待办**（协调者决定加接口）：和「待审核」同一个查询，最多 50 条；没有资料的笔名写「未署名」；不给账号编号、邮箱、正文、摘要、简介，不带 `commentsTotal`；`profiles`、`profilesTotal` 第一段固定空数组和 0。
+- **D13 审核详情的 `changed`**（协调者决定加字段）：由服务端拿提交内容和 `posts` 行、当前地址比，取值 `title`、`summary`、`slug`、`tags`、`language`、`bodyMarkdown`；从没公开过的是空数组，下线的照样比 —— 取值的名字 Agent 自定。
+- **D14 字段与报错**（Agent 自定；API 的中文句子登记在页面的 `serverReasons.json`，第一段不加新句子）：
+  - 文章列表可带 `page_size`（1 到 50，默认 10），每条 `{id, title, penName, author, status, publishedAt, publicUrl}`。`author` 是 `owner`（不用写原因）、`writer`（要写）、`anonymous`（不用写、能恢复）；`penName` 可能是 null；`publicUrl` 只有公开着的有。
+  - 下线：请求体 `{reason?}`（没有原因也要发 `{}`）；原因缺、超长或有不允许的字符是 400，`errors[].field` 为 `reason`；站长自己的与匿名的，给了原因也忽略。404 `not_found`（不存在、草稿、作者已删除）、409 `not_published`、429。
+  - 恢复：404 `not_found`；409 `not_restorable`（不是匿名文章，或已经公开着）；429。
+
 **锁的次序**沿用 `add-open-writing` D8：账号锁 → 名单行 → 工作稿 → 审核记录。
 
-**接口**（全部用 `OwnerRoute`，别人一律 404）
+**接口**（`/api/v1/admin/site` 下的全部用 `app.core.admin.OwnerRoute`，别人得到的和不存在的接口相同）
 
 | 接口 | 结果 |
 |---|---|
-| `GET /api/v1/admin/site` | `{pendingPosts, pendingProfiles, writers, writersLimit}` |
+| `GET /api/v1/admin/site` | 第一段 `{pendingPosts}`；第二段加 `pendingProfiles, writers, writersLimit` |
 | `GET /api/v1/admin/site/posts?page=` | 公开过的文章，按首次发布从新到旧 |
 | `POST /api/v1/admin/site/posts/{id}/unpublish`，`{reason?}` | 204 |
 | `POST /api/v1/admin/site/posts/{id}/restore` | 204，只对匿名文章 |
-| `GET /api/v1/admin/site/writers` | `{items: [{profileId, name, handle, since, posts, stoppedAt}], left: [{stoppedAt}]}` |
+| `GET /api/v1/admin/reviews/{id}`（已有） | 加 `changed`，见 D13 |
+| `GET /api/v1/internal/owner/todo` | `{posts: [{id, title, penName, submittedAt, isUpdate}], postsTotal, profiles, profilesTotal}`，见 D12；用查询令牌的 `OwnerRoute`（`app.core.owner`），令牌不对 401 |
+| `GET /api/v1/admin/site/writers`（第二段，下同） | `{items: [{profileId, name, handle, since, posts, stoppedAt}], left: [{stoppedAt}]}` |
 | `POST /api/v1/admin/site/writers/{profileId}/stop`、`/resume` | `{stoppedAt}`、204 |
 | `POST /api/v1/admin/site/left/resume`，`{stoppedAt}` | 204 |
 
