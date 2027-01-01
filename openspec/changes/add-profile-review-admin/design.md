@@ -21,7 +21,8 @@
 - **D2 两个列表在网页里合并**：第 p 页取两边各自最早的 p×10 项（每次最多 50），合起来按时间排，取第 p 段；总数相加。相同时间文章在前 —— 备选：服务端加合并接口（改两份现有契约）—— Agent 自定。作者上限 200，量很小。
 - **D3 `GET /api/v1/admin/site` 加 `pendingProfiles`**，导航和写作页的数字是两者之和 —— 沿用 `6c7f81de` —— Agent 自定。
 - **D4（取消）** 审核页与它的确认框归 `add-profile-review`。
-- **D5 文字以 `add-profile-review` 的 design「界面文字」「审核页的文字」两张表为准**（协调者决定，2027-01-02；主人看过之前都算草稿，所以集中放在一处）：`profile_changed` 和资料的 `review_gone` 写「作者刚改了资料，请重新看一遍再决定」，随后重读；429 写「有别的操作正在处理这份资料，请稍后再试」；`name_taken` 写表里的「笔名被占用」一句；对照用表里的笔名、简介、「没有填」「现在公开的是……」。别处已经处理过时也是 `review_gone`，仍用这一句，重读后那一项消失。
+- **D5 报错与结果的文字**（协调者决定，2027-01-02；主人看过之前都算草稿，集中放在后台的 `messages.ts`）：单独审资料得到 `review_gone`（作者又改了、别处已处理过、作者退出，接口分不出来），和决定没有回音、重读发现已经不在，都写「这份资料已经不在等待审核了：可能作者改过，也可能已经处理过。」/ “This profile is no longer waiting. The writer may have changed it, or it may already have been handled.”，然后重读列表：同一个人还有一份在等就照新的显示，没有就消失；通过、退回一样，不说有没有做成。没有回音、重读后还在的：「没有通过成功，请重试。」/ “It wasn’t approved. Please try again.”，退回沿用「没有退回成功，请重试。」。429、`name_taken`、对照用的笔名、简介、「没有填」「现在公开的是……」照 `add-profile-review` design 的两张文字表。`profile_changed` 只在审核文章时有，归 `add-profile-review`。
+- **D10 表里没有的几句**（协调者决定，2027-01-02）：标签「改了资料」/ “Profile changes”；按钮「通过」/ “Approve”；通过确认框「通过这份资料？」/ “Approve this profile?”，改了笔名写「读者会看到新的笔名和简介。」/ “Readers will see the new pen name and bio.”，只改简介写「读者会看到新的简介。」/ “Readers will see the new bio.”；退回确认框「退回这份资料？」/ “Return this profile?”，说明「作者会看到你写的原因，改好后可以再改。读者看到的内容不变。」/ “The writer sees your reason and can change it and try again. What readers see stays as it is.”；成功「已通过。」/ “Approved.”，退回沿用「已退回。」。
 - **D6 混用字母的提示只提示不拦**，文字用上表的「混用字母」一行 —— 协调者决定。
 - **D7 通过与退回资料都弹确认框** —— design §6，Agent 自定。
 - **D8 待办的 `profiles`**：字段照 curryxu 的约定（协调者决定）`penName`、`proposedPenName`（只改了简介就和现在的一样）、`submittedAt`；和后台列表同一个查询，最多 50 条；类型从字符串表改为这三个字段，名字不变 —— 协调者决定。
