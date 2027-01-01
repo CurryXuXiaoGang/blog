@@ -92,6 +92,9 @@ _NO_OUTLET = {
     # answered without looking at any post: 204 whether or not there was a record
     "DELETE /api/v1/me/offline-reactions/like",
     "DELETE /api/v1/me/offline-reactions/favorite",
+    # only the version of the guidelines, and the caller's own profile
+    "GET /api/v1/open-writing",
+    "POST /api/v1/me/writing",
     *(
         f"{method} {path}"
         for method in ("GET", "HEAD")
