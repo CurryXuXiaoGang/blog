@@ -28,6 +28,12 @@ describe('从写作页进后台', () => {
     expect(link).toHaveTextContent(count)
   })
 
+  it('文章加资料 / 数字是两者之和', async () => {
+    site.mockResolvedValue({ ok: true, data: { pendingPosts: 2, pendingProfiles: 1 } })
+    await show()
+    expect(screen.getByRole('link')).toHaveTextContent('3 个待审核')
+  })
+
   it('从写作页进后台 / 为 0 时只显示链接', async () => {
     site.mockResolvedValue({ ok: true, data: { pendingPosts: 0 } })
     await show()

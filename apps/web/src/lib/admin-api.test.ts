@@ -748,3 +748,33 @@ describe('博客后台的接口', () => {
     expect(await admin().approve(ID)).toEqual({ ok: false, failure: { kind: code } })
   })
 })
+
+describe('待审核里的资料', () => {
+  const PROFILES = '/api/v1/admin/profile-reviews'
+
+  it('在待审核里处理资料修改 / 资料编号只放请求正文，不进网址', async () => {
+    answer([() => json(200, {})])
+    await api.profileReviews(2, 50)
+    answer([() => new Response(null, { status: 204 })])
+    await api.approveProfile(ID, 'abc')
+    await api.returnProfile(ID, 'abc', '不能冒充别人')
+
+    const sent = await Promise.all(
+      requests.map(async (request) => {
+        const { pathname, search } = new URL(request.url)
+        const body = await request.clone().text()
+        return [`${request.method} ${pathname}${search}`, body && JSON.parse(body)]
+      }),
+    )
+    expect(sent).toEqual([
+      [`GET ${PROFILES}?page=2&page_size=50`, ''],
+      [`POST ${PROFILES}/approve`, { profileId: ID, seen: 'abc' }],
+      [`POST ${PROFILES}/return`, { profileId: ID, seen: 'abc', reason: '不能冒充别人' }],
+    ])
+  })
+
+  it('暂时处理不了 / 429 profile_busy 认得出', async () => {
+    answer([() => problem(429, 'profile_busy')])
+    expect(await api.approveProfile(ID, 'abc')).toEqual(failed({ kind: 'profile_busy' }))
+  })
+})

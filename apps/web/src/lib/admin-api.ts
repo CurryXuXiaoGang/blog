@@ -9,6 +9,9 @@ import {
   restoreSitePost,
   listSitePosts,
   listReviews,
+  listProfileReviews,
+  approveProfileReview,
+  returnProfileReview,
   getReview,
   approveReview,
   deleteAdminMedia,
@@ -36,6 +39,7 @@ import {
   type SitePostPage,
   type ReviewDetail,
   type PendingReviewPage,
+  type PendingProfilePage,
   type Approved,
   type AdminMedia,
   type AdminMediaPage,
@@ -83,6 +87,7 @@ export type AdminFailure =
         /** Somebody else holds the writer or the post; over soon. */
         | 'writer_leaving'
         | 'review_busy'
+        | 'profile_busy'
         | 'not_restorable'
     }
   /** A new draft past the number an invited writer may keep. */
@@ -162,6 +167,7 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
   if (status === 429 && (code === 'writer_leaving' || code === 'review_busy')) {
     return { kind: code }
   }
+  if (status === 429 && code === 'profile_busy') return { kind: code }
   if (status === 409 && code === 'not_restorable') return { kind: code }
   if (status === 404) {
     if (code === 'not_found' || code === 'profiles_off' || code === 'profile_missing') {
@@ -290,8 +296,23 @@ export function createAdminApi(authUrl: string) {
   return {
     /** The site owner's summary; to anyone else there is no such address. */
     site: () => call(() => readSiteOverview(options())),
-    reviews: (page: number) =>
-      call<PendingReviewPage>(() => listReviews({ ...options(), query: { page, page_size: 10 } })),
+    reviews: (page: number, pageSize = 10) =>
+      call<PendingReviewPage>(() =>
+        listReviews({ ...options(), query: { page, page_size: pageSize } }),
+      ),
+    /** The pen names and bios that wait; whose, goes in the body of a decision, not an address. */
+    profileReviews: (page: number, pageSize = 10) =>
+      call<PendingProfilePage>(() =>
+        listProfileReviews({ ...options(), query: { page, page_size: pageSize } }),
+      ),
+    approveProfile: (profileId: string, seen: string) =>
+      call<void>(() =>
+        approveProfileReview({ ...options(DECISION_MS), body: { profileId, seen } }),
+      ),
+    returnProfile: (profileId: string, seen: string, reason: string) =>
+      call<void>(() =>
+        returnProfileReview({ ...options(DECISION_MS), body: { profileId, seen, reason } }),
+      ),
     review: (id: string) =>
       call<ReviewDetail>(() => getReview({ ...options(), path: { submission_id: id } })),
     // A decision waits up to 5 seconds for each lock: longer than the other calls.

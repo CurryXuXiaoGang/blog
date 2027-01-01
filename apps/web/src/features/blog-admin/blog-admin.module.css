@@ -97,3 +97,15 @@ details.panel.panel[open] {
 .decide {
   justify-content: flex-end;
 }
+
+/* A writer's own words: as typed, and broken rather than pushing the page wide. */
+.written {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.before {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}

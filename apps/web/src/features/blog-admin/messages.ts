@@ -90,6 +90,24 @@ export const zh = {
   notRestorable: '这篇文章现在不能恢复。',
   takeDownFailed: '没有下线成功，请重试。',
   restoreFailed: '没有恢复成功，请重试。',
+  profileChanges: '改了资料',
+  penName: '笔名',
+  bio: '简介',
+  notFilledIn: '没有填',
+  nowPublic: '现在公开的是「{text}」',
+  nowNothing: '现在公开的是空的',
+  mixedScripts: '这个笔名混用了两种以上字母，长得一样的字可能不是同一个。',
+  approveOnly: '通过',
+  approveProfileTitle: '通过这份资料？',
+  approveNameAndBio: '读者会看到新的笔名和简介。',
+  approveBio: '读者会看到新的简介。',
+  returnProfileTitle: '退回这份资料？',
+  returnProfileExplained: '作者会看到你写的原因，改好后可以再改。读者看到的内容不变。',
+  profileApproved: '已通过。',
+  profileGone: '这份资料已经不在等待审核了：可能作者改过，也可能已经处理过。',
+  nameTaken: '这个笔名已经被别人用了，没有发布。可以退回，请作者换一个。',
+  profileBusy: '有别的操作正在处理这份资料，请稍后再试',
+  approveProfileFailed: '没有通过成功，请重试。',
 }
 
 export type AdminKey = keyof typeof zh
@@ -191,6 +209,28 @@ export const en: Record<AdminKey, string> = {
   notRestorable: 'This post can’t be restored now.',
   takeDownFailed: 'It wasn’t taken offline. Please try again.',
   restoreFailed: 'It wasn’t restored. Please try again.',
+  profileChanges: 'Profile changes',
+  penName: 'Pen name',
+  bio: 'Bio',
+  notFilledIn: 'Not filled in',
+  nowPublic: 'Readers now see “{text}”',
+  nowNothing: 'Readers now see nothing here',
+  mixedScripts:
+    'This pen name mixes letters from more than one alphabet. Letters that look the same may not be.',
+  approveOnly: 'Approve',
+  approveProfileTitle: 'Approve this profile?',
+  approveNameAndBio: 'Readers will see the new pen name and bio.',
+  approveBio: 'Readers will see the new bio.',
+  returnProfileTitle: 'Return this profile?',
+  returnProfileExplained:
+    'The writer sees your reason and can change it and try again. What readers see stays as it is.',
+  profileApproved: 'Approved.',
+  profileGone:
+    'This profile is no longer waiting. The writer may have changed it, or it may already have been handled.',
+  nameTaken:
+    'Someone else already uses this pen name, so it wasn’t published. You can return it and ask the writer for another one.',
+  profileBusy: 'Something else is being done with this profile. Please try again shortly.',
+  approveProfileFailed: 'It wasn’t approved. Please try again.',
 }
 
 const tables = { zh, en }

@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIn } from '@/features/post-authoring/testLang'
 import type { AdminFailure } from '@/lib/admin-api'
-import type { PendingReview, ReviewDetail, SitePost } from '@/lib/api-client'
+import type { PendingProfile, PendingReview, ReviewDetail, SitePost } from '@/lib/api-client'
 import type { Lang } from '@/lib/i18n/lang'
 import AdminEntry from './AdminEntry'
 import AllPosts from './AllPosts'
@@ -19,9 +19,12 @@ import Review from './Review'
 const api = {
   site: vi.fn(),
   reviews: vi.fn(),
+  profileReviews: vi.fn(),
   review: vi.fn(),
   approve: vi.fn(),
   giveBack: vi.fn(),
+  approveProfile: vi.fn(),
+  returnProfile: vi.fn(),
   imageReadable: vi.fn(),
   sitePosts: vi.fn(),
   takeDown: vi.fn(),
@@ -48,7 +51,7 @@ const AUTH = 'https://curryxu.com'
 const ID = '00000000-0000-4000-8000-000000000001'
 const LANGS = ['zh', 'en'] as const
 /** What writers wrote: it stays as it is in both languages. */
-const AUTHORS = ['示例标题', '示例摘要', '示例标签', '示例正文', '林一']
+const AUTHORS = ['示例标题', '示例摘要', '示例标签', '示例正文', '林一', '林二', '示例简介']
 
 const ok = <T,>(data: T) => ({ ok: true, data })
 const failed = (failure: AdminFailure) => ({ ok: false, failure })
@@ -132,6 +135,7 @@ const typeReason = (value: string) =>
 
 beforeEach(() => {
   Object.values(api).forEach((call) => call.mockReset())
+  api.profileReviews.mockResolvedValue(paged([]))
   api.site.mockResolvedValue(ok({ pendingPosts: 2 }))
   api.reviews.mockResolvedValue(paged([]))
   api.review.mockResolvedValue(ok(detail()))
@@ -178,6 +182,64 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
     await show('pending')
     await act(() => new Promise((resolve) => setTimeout(resolve, 1100)))
     says('loading')
+    noOtherLanguage()
+  })
+
+  const profile = (over: Partial<PendingProfile> = {}): PendingProfile => ({
+    profileId: ID,
+    handle: 'jia',
+    current: { name: '林一', bio: '' },
+    proposed: { name: '林二', bio: '' },
+    seen: 'seen',
+    proposedAt: '2027-01-01T03:00:00Z',
+    mixedScripts: true,
+    ...over,
+  })
+
+  it('待审核：资料修改与它的两个确认框', async () => {
+    api.profileReviews.mockResolvedValue(
+      paged([
+        profile({ current: { name: '林一', bio: '示例简介' } }),
+        profile({ profileId: 'b', proposed: { name: '林二', bio: '示例简介' } }),
+      ]),
+    )
+    await show('pending')
+    saysAll('profileChanges', 'penName', 'bio', 'notFilledIn', 'nowNothing', 'mixedScripts')
+    says('nowPublic', { text: '林一' })
+    noOtherLanguage()
+
+    const first = (key: AdminKey) => click(screen.getAllByRole('button', { name: t(key) })[0]!)
+    await first('approveOnly')
+    saysAll('approveProfileTitle', 'approveNameAndBio', 'approveOnly')
+    noOtherLanguage()
+    await answer('cancel')
+    await first('giveBack')
+    saysAll('returnProfileTitle', 'returnProfileExplained')
+    noOtherLanguage()
+
+    api.profileReviews.mockResolvedValue(
+      paged([profile({ proposed: { name: '林一', bio: '示例简介' } })]),
+    )
+    await show('pending')
+    await first('approveOnly')
+    says('approveBio')
+    noOtherLanguage()
+  })
+
+  it.each<[AdminKey, AdminFailure | null]>([
+    ['profileApproved', null],
+    ['profileGone', { kind: 'review_gone' }],
+    ['profileBusy', { kind: 'profile_busy' }],
+    ['nameTaken', invalid('name', 'name_taken')],
+    ['approveProfileFailed', { kind: 'server', status: 500 }],
+  ])('待审核：通过资料得到 %s', async (said, failure) => {
+    api.profileReviews.mockResolvedValue(paged([profile()]))
+    api.approveProfile.mockResolvedValue(failure ? failed(failure) : ok(undefined))
+    await show('pending')
+    await press('approveOnly')
+    await answer('approveOnly')
+    await act(async () => {})
+    says(said)
     noOtherLanguage()
   })
 
