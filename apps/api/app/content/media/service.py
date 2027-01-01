@@ -52,6 +52,9 @@ _CONTENT_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp",
 _LOCAL_IMAGE = re.compile(
     r"(?<![A-Za-z0-9._-])/media/([0-9A-Fa-f]{32})-[0-9]+x[0-9]+(?:\.[A-Za-z0-9]+)+"
 )
+# Wherever `repositories.reference` would find an id, and nowhere else: readers get an image as soon
+# as a public text contains that, however it is written (design D5).
+_MENTIONED_IMAGE = re.compile(r"/media/([0-9a-f]{32})")
 # the name in a public address, as far as the id in it; the rest is compared with the stored image
 _PUBLIC_NAME = re.compile(r"([0-9a-f]{32})-")
 
@@ -98,6 +101,12 @@ def local_media_addresses(body: str) -> dict[str, uuid.UUID]:
 def local_media_ids(body: str) -> set[uuid.UUID]:
     """The images of this site that a post's text refers to."""
     return set(local_media_addresses(body).values())
+
+
+def mentioned_media_ids(body: str) -> set[uuid.UUID]:
+    """Every id that publishing this text would open to readers, if it is an image's: also in a
+    full URL, without a size, in code or in a comment."""
+    return {uuid.UUID(found) for found in _MENTIONED_IMAGE.findall(body)}
 
 
 def _alts(body: str, reference: str) -> list[str]:

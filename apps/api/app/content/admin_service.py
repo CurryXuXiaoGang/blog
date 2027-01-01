@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from collections import Counter
@@ -25,8 +26,16 @@ from app.content.admin_schemas import (
     SaveInput,
 )
 from app.content.media import repositories as media_repositories
-from app.content.media.service import RECOVERY, local_media_addresses, media_url
+from app.content.media.service import (
+    RECOVERY,
+    local_media_addresses,
+    media_url,
+    mentioned_media_ids,
+)
 from app.content.models import Language, Post, PostStatus, PostWorkingCopy
+from app.content.review import repositories as review_repositories
+from app.content.review.models import PostReview
+from app.content.review.schemas import OwnReview, ReviewState
 from app.content.tags import clean_name, clean_tags
 from app.core.errors import (
     ConflictError,
@@ -55,6 +64,8 @@ _MOST_TAGS = 5
 _LONGEST_TAG = 30
 # as sent, before runs of space are joined
 _LONGEST_TYPED_TAG = 150
+
+logger = logging.getLogger(__name__)
 
 
 def _tags_error(tags: list[str]) -> FieldError | None:
@@ -114,6 +125,22 @@ def _not_found() -> NotFoundError:
 
 def _not_published(message: str) -> ConflictError:
     return ConflictError(message, extra={"code": "not_published"})
+
+
+def _missing_image() -> ValidationFailed:
+    message = "正文里有没传上去或已删除的图片"
+    error = FieldError(field="bodyMarkdown", code="missing_image", message=message)
+    return ValidationFailed([error.model_dump()])
+
+
+def _own_review(review: PostReview | None) -> OwnReview | None:
+    if review is None:
+        return None
+    return OwnReview(
+        state=cast(ReviewState, review.state),  # the column's check allows nothing else
+        submitted_at=review.submitted_at.astimezone(UTC),
+        reason=review.reason,
+    )
 
 
 def _as_published(copy: PostWorkingCopy) -> dict[str, str]:
@@ -200,7 +227,11 @@ class AdminService:
         self.owner_id = owner_id
 
     def _summary(
-        self, copy: PostWorkingCopy, post: Post | None, public_slug: str | None
+        self,
+        copy: PostWorkingCopy,
+        post: Post | None,
+        public_slug: str | None,
+        review: PostReview | None,
     ) -> AdminPostSummary:
         status = _status(post)
         return AdminPostSummary(
@@ -222,13 +253,18 @@ class AdminService:
             else None,
             created_at=copy.created_at.astimezone(UTC),
             saved_at=copy.updated_at.astimezone(UTC),
+            review=_own_review(review),
         )
 
     def to_admin_post(
-        self, copy: PostWorkingCopy, post: Post | None, public_slug: str | None
+        self,
+        copy: PostWorkingCopy,
+        post: Post | None,
+        public_slug: str | None,
+        review: PostReview | None,
     ) -> AdminPost:
         return AdminPost(
-            **self._summary(copy, post, public_slug).model_dump(),
+            **self._summary(copy, post, public_slug, review).model_dump(),
             body_markdown=copy.body_markdown,
             reading_minutes=services.reading_minutes(copy.body_markdown),
         )
@@ -342,7 +378,7 @@ class AdminService:
         check_fields(data)
         row = await self._find(post_id)
         assert row  # locked above
-        copy, post, public_slug = row
+        copy, post, public_slug, review = row
         # tags or a language left out are not among what is compared or written
         content = data.model_dump(exclude={"version"}, exclude_none=True)
         # the same content again succeeds, so a save whose response was lost can be resent
@@ -354,21 +390,21 @@ class AdminService:
             await self.session.flush()
             await self.session.refresh(copy)
         # built before the commit releases the lock, so it shows this write and no later one
-        saved = self.to_admin_post(copy, post, public_slug)
+        saved = self.to_admin_post(copy, post, public_slug, review)
         await self.session.commit()
         return saved
 
     async def publish(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Show readers the working copy. Publishing what they already see changes nothing."""
         # the lock makes publishes of one post take turns, so the loser sees a newer version
-        copy, post, public_slug = await self._lock(post_id)
+        copy, post, public_slug, review = await self._lock(post_id)
         check_version(copy, version, _status(post))
         content = _as_published(copy)
         check_publishable(content)
         await self.check_images(content["body_markdown"])
         changed = post is None or _has_unpublished_changes(copy, post, public_slug)
         if post and post.status == PostStatus.PUBLISHED and not changed:
-            return self.to_admin_post(copy, post, public_slug)
+            return self.to_admin_post(copy, post, public_slug, review)
         content_changed = post is None or _content_changed(copy, post, public_slug)
         tags, tag_keys = clean_tags(copy.tags)
         slug = content.pop("slug")
@@ -437,7 +473,7 @@ class AdminService:
 
     async def unpublish(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Take the post away from readers; its content, times and addresses stay."""
-        copy, post, _ = await self._lock(post_id)
+        copy, post, _, _ = await self._lock(post_id)
         check_version(copy, version, _status(post))
         if post is None or post.status != PostStatus.PUBLISHED:
             raise _not_published("文章当前没有公开")
@@ -446,15 +482,64 @@ class AdminService:
         )
         return await self._commit_next_version(copy)
 
+    async def submit(self, post_id: uuid.UUID, version: int) -> AdminPost:
+        """Hand the working copy to the site owner; what readers see does not change."""
+        copy, post, public_slug, _ = await self._lock(post_id)
+        check_version(copy, version, _status(post))
+        content = _as_published(copy)
+        check_publishable(content)
+        await self.check_reviewed_images(content["body_markdown"])
+        if await repositories.find_slug_owner(self.session, content["slug"]) not in (None, post_id):
+            raise _slug_taken()
+        if self.owner_id is None:
+            raise ConflictError("站长的文章直接发布，不用审核", extra={"code": "owner_publishes"})
+        # one taken down has to be reviewed to be public again, changed or not
+        if (
+            post
+            and post.status == PostStatus.PUBLISHED
+            and not _has_unpublished_changes(copy, post, public_slug)
+        ):
+            raise ConflictError("没有需要审核的修改", extra={"code": "nothing_to_review"})
+        review = await review_repositories.lock_state(self.session, post_id)
+        # whoever lost the response of the first submission may send it again
+        if review and review.state == "pending":
+            return self.to_admin_post(copy, post, public_slug, review)
+        review = await review_repositories.put_pending(
+            self.session,
+            post_id,
+            user_id=self.owner_id,
+            submission_id=uuid.uuid4(),
+            version=copy.version,
+            submitted_at=self.clock(),
+        )
+        # built before the commit releases the lock, so it shows this write and no later one
+        submitted = self.to_admin_post(copy, post, public_slug, review)
+        await self.session.commit()
+        # an alarm matches these exact words: nothing may be added to them (design D12)
+        logger.info("review_submitted")
+        return submitted
+
+    async def withdraw(self, post_id: uuid.UUID, version: int) -> AdminPost:
+        """Take back a submission the site owner has not decided on."""
+        copy, post, public_slug, _ = await self._lock(post_id)
+        check_version(copy, version, _status(post))
+        review = await review_repositories.lock_state(self.session, post_id)
+        if review is None or review.state != "pending":
+            raise ConflictError("文章不在等待审核", extra={"code": "not_under_review"})
+        await review_repositories.delete_review(self.session, post_id)
+        withdrawn = self.to_admin_post(copy, post, public_slug, None)
+        await self.session.commit()
+        return withdrawn
+
     async def discard(self, post_id: uuid.UUID, version: int) -> AdminPost:
         """Bring the working copy back to what was last published; readers see no change."""
-        copy, post, public_slug = await self._lock(post_id)
+        copy, post, public_slug, review = await self._lock(post_id)
         check_version(copy, version, _status(post))
         if post is None or post.status == PostStatus.DRAFT:
             raise _not_published("文章还没有发布过")
         # nothing to throw away, outer space aside: the version another device holds stays good
         if not _has_unpublished_changes(copy, post, public_slug):
-            return self.to_admin_post(copy, post, public_slug)
+            return self.to_admin_post(copy, post, public_slug, review)
         # only a post written to the database directly has no current slug
         copy.slug = public_slug or ""
         copy.title = post.title
@@ -527,11 +612,22 @@ class AdminService:
         )
         # the whole address: a wrong size or extension is served as 404 too (design D2)
         if wanted.keys() - {media_url(media) for media in found}:
-            message = "正文里有没传上去或已删除的图片"
-            error = FieldError(field="bodyMarkdown", code="missing_image", message=message)
-            raise ValidationFailed([error.model_dump()])
+            raise _missing_image()
 
-    async def _lock(self, post_id: uuid.UUID) -> Row[PostWorkingCopy, Post | None, str | None]:
+    async def check_reviewed_images(self, body: str) -> None:
+        """What `check_images` asks, and that no id in the text is still without an image: one
+        uploaded to it later would reach readers without having been reviewed (design D5)."""
+        await self.check_images(body)
+        wanted = mentioned_media_ids(body)
+        if not wanted:
+            return
+        found = await media_repositories.find_in_use(self.session, wanted, owner_id=self.owner_id)
+        if wanted - {media.id for media in found}:
+            raise _missing_image()
+
+    async def _lock(
+        self, post_id: uuid.UUID
+    ) -> Row[PostWorkingCopy, Post | None, str | None, PostReview | None]:
         """A post that is not deleted, with writers of it held back until the commit."""
         if await self._lock_copy(post_id) is None:
             raise _not_found()
@@ -541,7 +637,7 @@ class AdminService:
 
     async def _find(
         self, post_id: uuid.UUID
-    ) -> Row[PostWorkingCopy, Post | None, str | None] | None:
+    ) -> Row[PostWorkingCopy, Post | None, str | None, PostReview | None] | None:
         return await repositories.find_working_copy(self.session, post_id, owner_id=self.owner_id)
 
     async def _lock_copy(
@@ -560,7 +656,7 @@ class AdminService:
         post_id = copy.id
         copy.version += 1
         await self.session.flush()
-        # the database chose the times, so read the three rows back
+        # the database chose the times, so read the rows back
         self.session.expire_all()
         row = await self._find(post_id)
         assert row

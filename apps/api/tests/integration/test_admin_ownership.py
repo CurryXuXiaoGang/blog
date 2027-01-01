@@ -165,6 +165,10 @@ async def _post_to_attack(client: httpx.AsyncClient, operation: str) -> str:
     saved = await client.put(f"{_POSTS}/{post_id}", json={"version": version, **content})
     assert saved.status_code == 200, saved.text
     assert saved.json()["version"] == version + 1
+    if operation == "withdraw":
+        # the site owner's own posts are never under review: theirs is only looked for
+        submitted = await client.post(f"{_POSTS}/{post_id}/submit", json={"version": version + 1})
+        assert submitted.status_code == 200 or submitted.json()["code"] == "owner_publishes"
     return post_id
 
 
@@ -385,6 +389,8 @@ ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] =
     ("POST", f"{_POST}/publish"): partial(_cannot_reach_a_post, "publish"),
     ("POST", f"{_POST}/unpublish"): partial(_cannot_reach_a_post, "unpublish"),
     ("POST", f"{_POST}/discard"): partial(_cannot_reach_a_post, "discard"),
+    ("POST", f"{_POST}/submit"): partial(_cannot_reach_a_post, "submit"),
+    ("POST", f"{_POST}/withdraw"): partial(_cannot_reach_a_post, "withdraw"),
     ("POST", f"{_POST}/delete"): partial(_cannot_reach_a_post, "delete"),
     ("GET", _MEDIA): _lists_no_images,
     ("PUT", _IMAGE): _cannot_take_an_image_id,

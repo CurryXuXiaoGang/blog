@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.review.models import PostReview
+
+
+async def lock_state(session: AsyncSession, post_id: uuid.UUID) -> PostReview | None:
+    """The post's review as it now is. The caller already holds the lock of its working copy,
+    which is what makes everyone who changes a review take turns (design D3)."""
+    statement = select(PostReview).where(PostReview.post_id == post_id).with_for_update()
+    # not what this session read before it had the lock
+    statement = statement.execution_options(populate_existing=True)
+    return (await session.execute(statement)).scalar_one_or_none()
+
+
+async def put_pending(
+    session: AsyncSession,
+    post_id: uuid.UUID,
+    *,
+    user_id: str,
+    submission_id: uuid.UUID,
+    version: int,
+    submitted_at: datetime,
+) -> PostReview:
+    """Make the post wait for review, in place of a review that was returned."""
+    submission = {
+        "submission_id": submission_id,
+        "state": "pending",
+        "version": version,
+        "submitted_at": submitted_at,
+        "reason": None,
+    }
+    statement = (
+        insert(PostReview)
+        .values(post_id=post_id, user_id=user_id, **submission)
+        .on_conflict_do_update(index_elements=[PostReview.post_id], set_=submission)
+        .returning(PostReview)
+        .execution_options(populate_existing=True)
+    )
+    return (await session.execute(statement)).scalar_one()
+
+
+async def delete_review(session: AsyncSession, post_id: uuid.UUID) -> None:
+    await session.execute(delete(PostReview).where(PostReview.post_id == post_id))

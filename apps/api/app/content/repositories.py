@@ -13,6 +13,7 @@ from sqlalchemy.orm import aliased
 
 from app.content.authors.models import AuthorProfile
 from app.content.models import Language, Post, PostSlug, PostStatus, PostWorkingCopy
+from app.content.review.models import PostReview
 from app.core.db.ownership import owned_by
 
 
@@ -237,11 +238,12 @@ async def list_contents(
 # `owner_id` has no default, so that no query can forget whose rows it may see (None: the owner).
 
 
-def _with_public() -> Select[PostWorkingCopy, Post | None, str | None]:
+def _with_public() -> Select[PostWorkingCopy, Post | None, str | None, PostReview | None]:
     return (
-        select(PostWorkingCopy, Post, PostSlug.slug)
+        select(PostWorkingCopy, Post, PostSlug.slug, PostReview)
         .outerjoin(Post, Post.id == PostWorkingCopy.id)
         .outerjoin(PostSlug, (PostSlug.post_id == PostWorkingCopy.id) & PostSlug.is_current)
+        .outerjoin(PostReview, PostReview.post_id == PostWorkingCopy.id)
     )
 
 
@@ -283,7 +285,7 @@ async def count_first_published_since(
 
 async def list_working_copies(
     session: AsyncSession, *, owner_id: str | None, offset: int, limit: int
-) -> Sequence[Row[PostWorkingCopy, Post | None, str | None]]:
+) -> Sequence[Row[PostWorkingCopy, Post | None, str | None, PostReview | None]]:
     """Last saved first, deleted drafts left out."""
     statement = (
         _with_public()
@@ -326,7 +328,7 @@ async def list_used_tags(
 
 async def find_working_copy(
     session: AsyncSession, post_id: uuid.UUID, *, owner_id: str | None
-) -> Row[PostWorkingCopy, Post | None, str | None] | None:
+) -> Row[PostWorkingCopy, Post | None, str | None, PostReview | None] | None:
     """Also finds a deleted draft; the caller decides what that means."""
     statement = _with_public().where(
         PostWorkingCopy.id == post_id, owned_by(PostWorkingCopy.user_id, owner_id)

@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import ConfigDict
 
 from app.content.models import Language, PostStatus
+from app.content.review.schemas import OwnReview
 from app.core.schemas import CamelModel
 
 
@@ -62,6 +63,7 @@ class AdminPostSummary(CamelModel):
     public_url: str | None
     created_at: datetime
     saved_at: datetime
+    review: OwnReview | None  # None: neither waiting for the site owner nor sent back
 
 
 class AdminPost(AdminPostSummary):
