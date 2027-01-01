@@ -47,6 +47,28 @@
   font-size: var(--text-sm);
 }
 
+/* A view or like count: its icon, then the number. */
+.stat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.stat svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* For screen readers only. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .pagination {
   display: flex;
   align-items: center;
