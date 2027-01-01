@@ -219,7 +219,7 @@
   cursor: default;
 }
 
-.danger:not(:disabled) {
+.danger:not(:disabled, [aria-disabled='true']) {
   color: var(--danger-text);
   border-color: var(--danger);
 }

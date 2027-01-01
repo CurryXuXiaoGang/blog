@@ -381,3 +381,71 @@ describe('退出写作__回应丢失', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('没有退出成功')
   })
 })
+
+describe('退出写作__结果不明之后', () => {
+  const server = () => failed({ kind: 'server', status: 500 })
+  const gone = () => failed({ kind: 'not_author' })
+  const left = () => screen.queryByRole('heading', { level: 2, name: '已退出写作' })
+
+  it('退出写作__服务器出错但已退出：问过之后按已退出显示', async () => {
+    await show()
+    api.leave.mockResolvedValue(server())
+    api.myData.mockResolvedValue(gone())
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    expect(left()).toBeInTheDocument()
+  })
+
+  it.each([
+    ['网络中断', failed({ kind: 'network' })],
+    ['服务器出错', server()],
+  ])('退出写作__%s后重试得到「不是作者」：按已退出显示', async (_, first) => {
+    await show()
+    api.leave.mockResolvedValueOnce(first).mockResolvedValue(gone())
+    fireEvent.click(agree())
+    await press('退出写作')
+    expect(left()).toBeNull()
+
+    await press('重试')
+
+    expect(left()).toBeInTheDocument()
+  })
+
+  it('退出写作__没有结果不明时的「不是作者」不算退出成功', async () => {
+    await show()
+    api.leave.mockResolvedValue(gone())
+    fireEvent.click(agree())
+    await press('退出写作')
+
+    expect(left()).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('这个账号没有写作权限')
+  })
+})
+
+describe('导出自己的内容__重新查看失败后的重试', () => {
+  async function checkFails(failure: AdminFailure) {
+    api.myData.mockResolvedValueOnce(status({ retryAfterSeconds: 7200 }))
+    await show()
+    api.myData.mockResolvedValueOnce(failed(failure))
+    await press('重新查看')
+  }
+
+  it('导出自己的内容__「重试」仍只是查看，不开始下载', async () => {
+    await checkFails({ kind: 'network' })
+
+    await press('重试')
+
+    expect(api.myData).toHaveBeenCalledTimes(3)
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('导出自己的内容__身份提示里的重试仍只是查看，不开始下载', async () => {
+    await checkFails({ kind: 'auth_unavailable' })
+
+    await press('重试')
+
+    expect(api.myData).toHaveBeenCalledTimes(3)
+    expect(assign).not.toHaveBeenCalled()
+  })
+})

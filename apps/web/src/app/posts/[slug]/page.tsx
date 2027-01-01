@@ -7,6 +7,7 @@ import { RelatedPosts } from '@/features/post-search'
 import { ViewCount } from '@/features/post-views'
 import { apiOptions } from '@/lib/api'
 import { getPost, relatedPosts } from '@/lib/api-client'
+import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
 import { pageMetadata, unindexed } from '@/lib/page-metadata'
 import { logReadFailure } from '@/lib/read-failure'
@@ -69,7 +70,7 @@ export default async function PostPage({ params, searchParams }: Props) {
   }
 
   if (!related.data) logReadFailure('related', related, slug)
-  const jsonLd = articleJsonLd(data, data.url, await articleShareImage(data))
+  const jsonLd = articleJsonLd(data, data.url, await articleShareImage(data), await requestLang())
   return (
     <>
       <script

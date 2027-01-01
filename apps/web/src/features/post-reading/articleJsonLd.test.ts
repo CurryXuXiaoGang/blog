@@ -36,6 +36,15 @@ describe('文章结构化数据', () => {
     expect(JSON.parse(json).author).toEqual({ '@type': 'Person', name: '已注销的作者' })
   })
 
+  it('匿名文章的署名 / 各处署名：英文界面的结构化数据写 Former author，其他文章不变', () => {
+    const departed = { name: '已注销的作者', handle: null, departed: true }
+    const named = { name: '林一', handle: 'linyi', departed: false }
+    const json = articleJsonLd({ ...post, author: departed }, canonical, image, 'en')
+
+    expect(JSON.parse(json).author).toEqual({ '@type': 'Person', name: 'Former author' })
+    expect(authorName({ ...post, author: named }, 'en')).toBe('curry')
+  })
+
   it('字段取值：有资料的作者仍是 curry', () => {
     const author = { name: '林一', handle: 'linyi', departed: false }
 

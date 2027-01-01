@@ -1,4 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +13,11 @@ vi.mock('@/lib/api-client', () => ({
   relatedPosts: vi.fn(),
   getPostStats: vi.fn(),
   countPostView: vi.fn(),
+}))
+const sent = vi.hoisted(() => ({ language: 'zh-CN' }))
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => undefined }),
+  headers: async () => new Headers({ 'accept-language': sent.language }),
 }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -393,5 +399,38 @@ describe('文章页的分享图与结构化数据', () => {
     const { container } = render(await PostPage(props()))
 
     expect(jsonLd(container)).toHaveLength(0)
+  })
+})
+
+type Script = { dangerouslySetInnerHTML: { __html: string } }
+
+describe('匿名文章的署名', () => {
+  const data = {
+    slug: 'a',
+    title: '第一篇',
+    summary: '摘要',
+    bodyMarkdown: '正文',
+    url: 'https://blog.curryxu.com/posts/a/',
+    language: 'zh',
+    publishedAt: '2026-12-01T08:00:00Z',
+    updatedAt: '2026-12-01T08:00:00Z',
+    readingMinutes: 1,
+    tags: [],
+    previous: null,
+    next: null,
+    author: { name: '已注销的作者', handle: null, departed: true },
+  }
+
+  it.each([
+    ['zh-CN', '已注销的作者'],
+    ['en-US', 'Former author'],
+  ])('匿名文章的署名 / 各处署名：界面语言 %s 的结构化数据', async (language, name) => {
+    sent.language = language
+    apiAnswers(200, data)
+    // The article below the script is a server component of its own: only the data is read.
+    const page = (await PostPage(props())) as ReactElement<{ children: ReactElement<Script>[] }>
+    const script = page.props.children[0]!.props.dangerouslySetInnerHTML.__html
+
+    expect(JSON.parse(script).author.name).toBe(name)
   })
 })

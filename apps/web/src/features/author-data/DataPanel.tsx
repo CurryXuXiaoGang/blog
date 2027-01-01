@@ -14,8 +14,9 @@ import type { MyData } from '@/lib/api-client'
 
 const EXPORT_URL = '/api/v1/admin/my-data/export'
 
-/** What the last press of the download button came to. */
-type Download = 'started' | 'noImages' | { wait: number } | { failure: AdminFailure }
+/** What the last asking came to; a failed one remembers whether a download was to follow. */
+type Download =
+  'started' | 'noImages' | { wait: number } | { failure: AdminFailure; thenDownload: boolean }
 
 function DownloadSection({
   api,
@@ -43,7 +44,7 @@ function DownloadSection({
     setOutcome(null)
     const result = await api.myData()
     setAsking(false)
-    if (!result.ok) return setOutcome({ failure: result.failure })
+    if (!result.ok) return setOutcome({ failure: result.failure, thenDownload })
     const { retryAfterSeconds, imagesAvailable } = result.data
     if (retryAfterSeconds > 0) return setOutcome({ wait: retryAfterSeconds })
     if (!thenDownload) return
@@ -54,8 +55,8 @@ function DownloadSection({
     setOutcome('started')
   }
 
-  const retry = (
-    <button type="button" className={styles.button} onClick={() => void ask(true)}>
+  const retry = (thenDownload: boolean) => (
+    <button type="button" className={styles.button} onClick={() => void ask(thenDownload)}>
       {t('retry')}
     </button>
   )
@@ -67,7 +68,7 @@ function DownloadSection({
       return (
         <>
           <p className={styles.text}>{t('downloadNoImages')}</p>
-          {retry}
+          {retry(true)}
         </>
       )
     }
@@ -88,14 +89,15 @@ function DownloadSection({
         </>
       )
     }
-    const { failure } = outcome
+    const { failure, thenDownload } = outcome
     if (isIdentityFailure(failure)) {
-      return <AuthNotice failure={failure} authUrl={authUrl} onRetry={() => void ask(true)} />
+      const again = () => void ask(thenDownload)
+      return <AuthNotice failure={failure} authUrl={authUrl} onRetry={again} />
     }
     return (
       <>
         <p className={styles.text}>{t('downloadFailed')}</p>
-        {retry}
+        {retry(thenDownload)}
       </>
     )
   }
@@ -142,16 +144,22 @@ function LeaveSection({
   const [failure, setFailure] = useState<AdminFailure | null>(null)
 
   const button = useRef<HTMLButtonElement>(null)
+  /** An attempt ended without a definite answer: it may have gone through. */
+  const unsure = useRef(false)
 
   /** Null once the account has stopped writing. */
   async function sendLeave(): Promise<AdminFailure | null> {
     const result = await api.leave(keep)
     if (result.ok) return null
-    // The answer may be all that was lost: an account that is no longer an author has left.
-    if (result.failure.kind === 'network') {
+    const { kind } = result.failure
+    // The answer may be all that was lost, or an error came after the commit: an account that
+    // is no longer an author has left.
+    if (kind === 'network' || kind === 'server') {
+      unsure.current = true
       const now = await api.myData()
       if (!now.ok && now.failure.kind === 'not_author') return null
     }
+    if (kind === 'not_author' && unsure.current) return null
     return result.failure
   }
 

@@ -192,6 +192,25 @@ test('退出写作__保留已发布文章后署名改变，本机备份保留', 
   expect((await page.goto('/authors/linyi/'))?.status()).toBe(404)
 })
 
+test('退出写作__进行中的按钮看起来不可用', async ({ context, page }) => {
+  seedWriter(WRITER)
+  await signIn(context, 'stranger')
+  // never answered: the button stays in its sending state
+  await page.route('**/api/v1/admin/my-data/leave', () => {})
+  await page.goto('/write/data')
+  const look = (name: string) =>
+    page.getByRole('button', { name }).evaluate((element) => {
+      const { color, borderTopColor, cursor } = getComputedStyle(element)
+      return { color, borderTopColor, cursor }
+    })
+  const unavailable = await look('退出写作')
+
+  await agree(page).check()
+  await leaveButton(page).click()
+
+  await expect.poll(() => look('正在退出…')).toEqual(unavailable)
+})
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`导出或退出写作__无障碍与 320px 英文 — ${scheme}`, async ({ browser }) => {
     const context = await browser.newContext({
