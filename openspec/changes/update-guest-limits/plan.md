@@ -107,6 +107,18 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: 后端整套、网页整套、`make api-contract`
 - Commit: `feat(api): bound the writes one account and all accounts have under way`
 
+### Task 9: 请求体先收完再处理
+- OpenSpec tasks: 2.4
+- Proves: post-authoring / 请求体先收完再处理
+- Files: Create `app/core/bodies.py`；Modify `app/core/{admin,places}.py`、`app/core/readers/__init__.py`、`app/main.py`、`content/{admin_router.py,author_data/router.py}`；页面 `lib/{admin-api,reader-api}.ts`；Test `tests/integration/test_request_bodies.py`、`test_account_places.py`、`test_media_upload.py`
+- Interfaces: `run_write(request, account, guard, handler, *, arrived, body_limit)`；`app.state.body_places = Places(3, 16, wait_seconds=5)`；code `request_timeout`（408）
+- RED: 规格三个场景；接收之前就拒绝的不读请求体；没写长度的超过上限就停；每个账号与合计的上限；等的时间算进时限；断开、超时、取消后归还；退出与注销不受影响
+- 补测试: 归还名额时已经放开连接；删图后的清理先锁名单行；退出后留下的图用真正写进库的标记
+- GREEN: design D18
+- 反证: 上面两条补的测试与各上限，去掉对应的代码必须失败，改回
+- Verify: 后端整套、网页整套、`make api-contract`
+- Commit: `fix(api): receive a write whole before it takes a place`
+
 ## Review Focus
 
 1. 有没有哪条路让站长的上传或公开页面等别人。
@@ -125,3 +137,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 3.3 | 6 |
 | 1.4 | 7 |
 | 2.3 | 8 |
+| 2.4 | 9 |
