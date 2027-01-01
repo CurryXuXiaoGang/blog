@@ -135,6 +135,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: 迁移、表约束、提交、锁定、通过与退回、注销、退出、公开出口、没权限的整张表、归属、代存、图片、日志各文件，起数据库的同时最多两份
 - Commit: `feat(api): erase the reviews of a writer who leaves`
 
+### Task 13: 再次提交前先看到退回原因（紧接 Task 9，单独提交）
+- OpenSpec tasks: 3.5
+- Proves: post-review / 再次提交前先看到退回原因；design D19
+- Files: Modify `features/post-authoring/{saveController.ts,Editor.tsx,ReviewNote.tsx,messages.ts}` 与各自测试、`e2e/write-review.spec.ts`
+- Interfaces: 控制器多一个「这次退回的原因已显示」的通知，参数是 `review.submittedAt`；提交前 `api.get(id)` 一次；因没看过原因而停下时 `act('submit')` 不算成功，状态里能分辨是这一种，供页面移焦点。接口不变。
+- RED: 规格四个场景；只看过第一次退回、又被退回第二次；停下后自动保存，原因在服务器和页面上都还在；第二次点击不再停；design D19 表里每一行一条，已有的写明用例名。先证明现在的代码会直接提交、原因没显示过，失败输出摘要记进 verification.md。e2e 有一条真的开两个窗口走。
+- GREEN: 先存没保存的字，再读，再决定；站长的发布、下线不多读一次。
+- Verify: `pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring`；`make e2e E2E_ARGS="e2e/write-review.spec.ts"`
+- Commit: `feat(web): show why a post was returned before it is submitted again`
+
 ### Task 10: 收尾
 - OpenSpec tasks: 3.4
 - Proves: 全部
@@ -168,4 +178,5 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 2.5、2.6 | 7 |
 | 3.1 | 8 |
 | 3.2、3.3 | 9 |
+| 3.5 | 13 |
 | 3.4 | 10 |
