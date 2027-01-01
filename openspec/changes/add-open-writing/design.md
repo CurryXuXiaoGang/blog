@@ -108,6 +108,9 @@
 | 事 | 谁 |
 |---|---|
 | 新隐私政策与用户协议上线 | curryxu主页，主人看原文 |
+| `add-profile-review-admin`：单独审资料的页面已经上线（否则作者只改笔名或简介会一直等着） | curryxu主页；协调者 2027-01-02 要求 |
+| `add-profile-review-admin`：总后台的待办（`/internal/owner/todo`）给出等待通过的资料，现在固定是空的 | curryxu主页；协调者 2027-01-02 要求 |
+| `add-writer-controls`：停写的页面已经上线，站长能停掉某个人 | 它的 worker；协调者 2027-01-02 要求 |
 | `add-home-categories`（PR 59）上线（否则首页仍写着「这是 curry 的个人博客」） | 它的 worker，主人同意合并 |
 | `add-profile-review` 上线（否则表单上「站长通过你的第一篇文章时一起公开」不成立） | 它的 worker，主人同意合并 |
 | 主人看过上面的页面文字 | 协调者 |
