@@ -7,6 +7,11 @@ administrator's, must not reach a test run.
 from __future__ import annotations
 
 import os
+import threading
+from collections.abc import Generator
+from types import FunctionType
+
+import pytest
 
 for _name in (
     "AWS_PROFILE",
@@ -35,3 +40,60 @@ os.environ.update(
         "MOTO_S3_CUSTOM_ENDPOINTS": "http://s3.invalid",
     }
 )
+
+
+_STDERR = pytest.StashKey[int]()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    # taken now, while capture is suspended: the forced exit loses whatever was captured
+    config.stash[_STDERR] = os.dup(2)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    if _STDERR in config.stash:
+        os.close(config.stash[_STDERR])
+        del config.stash[_STDERR]
+
+
+def _hold(
+    entered: threading.Event,
+    done: threading.Event,
+    warn_after: float | None,
+    fd: int,
+    warning: bytes,
+) -> None:
+    entered.set()
+    if not done.wait(warn_after):
+        os.write(fd, warning)
+        done.wait()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Generator[None, object, object]:
+    """Keep the running test's name in the stack dump that precedes a forced exit."""
+    timeout = float(item.config.getini("faulthandler_timeout") or 0.0)
+    entered, done = threading.Event(), threading.Event()
+    # The dump lists every thread by function name, and an async test hung on an await has no
+    # frame of its own there. So a thread whose function is named after the test stays beside it.
+    hold = FunctionType(_hold.__code__.replace(co_name=item.nodeid), globals())
+    warning = f"\nstill running near the {timeout:g}s limit: {item.nodeid}\n"
+    thread = threading.Thread(
+        target=hold,
+        args=(
+            entered,
+            done,
+            timeout * 0.9 if timeout > 0 else None,
+            item.config.stash[_STDERR],
+            warning.encode(errors="backslashreplace"),
+        ),
+        daemon=True,
+    )
+    thread.start()
+    # a hang that never releases the GIL would otherwise beat the thread to its own frame
+    entered.wait()
+    try:
+        return (yield)
+    finally:
+        done.set()
+        thread.join()
