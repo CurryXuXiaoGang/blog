@@ -28,6 +28,23 @@ describe('文章结构化数据', () => {
     })
   })
 
+  it('匿名文章的署名 / 各处署名：结构化数据写「已注销的作者」，没有链接', () => {
+    const author = { name: '已注销的作者', handle: null, departed: true }
+    const json = articleJsonLd({ ...post, author }, canonical, image)
+
+    expect(JSON.parse(json).author).toEqual({ '@type': 'Person', name: '已注销的作者' })
+  })
+
+  it('匿名文章的署名 / 各处署名：英文界面的结构化数据写 Former author，其他文章不变', () => {
+    const departed = { name: '已注销的作者', handle: null, departed: true }
+    const named = { name: '林一', handle: 'linyi', departed: false }
+    const json = articleJsonLd({ ...post, author: departed }, canonical, image, 'en')
+
+    expect(JSON.parse(json).author).toEqual({ '@type': 'Person', name: 'Former author' })
+    const other = JSON.parse(articleJsonLd({ ...post, author: named }, canonical, image, 'en'))
+    expect(other.author).toMatchObject({ name: '林一' })
+  })
+
   it.each([
     ['en', 'en'],
     [undefined, 'zh-CN'],
@@ -55,7 +72,9 @@ describe('文章结构化数据：作者', () => {
     JSON.parse(articleJsonLd({ ...post, ...more }, canonical, image)) as Record<string, unknown>
 
   it('字段取值：开关开启时是笔名与作者主页', () => {
-    expect(authorOf({ author: { name: 'curry', handle: 'curry' } })['author']).toEqual({
+    expect(
+      authorOf({ author: { name: 'curry', handle: 'curry', departed: false } })['author'],
+    ).toEqual({
       '@type': 'Person',
       name: 'curry',
       url: 'https://blog.curryxu.com/authors/curry/',
@@ -64,7 +83,11 @@ describe('文章结构化数据：作者', () => {
 
   it('笔名含标记字符：输出不含 <，解析后与笔名相同', () => {
     const name = `</script>&"'😀`
-    const json = articleJsonLd({ ...post, author: { name, handle: 'linyi' } }, canonical, image)
+    const json = articleJsonLd(
+      { ...post, author: { name, handle: 'linyi', departed: false } },
+      canonical,
+      image,
+    )
 
     expect(json).not.toContain('<')
     expect(JSON.parse(json)).toMatchObject({ author: { name } })
@@ -84,6 +107,19 @@ describe('文章结构化数据：作者', () => {
       'inLanguage',
       'mainEntityOfPage',
     ])
+  })
+
+  // unsigned is what the API says of a departed post with the feature on, and not with it off
+  it.each([
+    ['zh', true, '已注销的作者'],
+    ['zh', false, '已注销的作者'],
+    ['en', true, 'Former author'],
+    ['en', false, 'Former author'],
+  ] as const)('匿名文章的署名 / 各处署名：%s、unsigned=%s 时仍写署名', (lang, unsigned, name) => {
+    const author = { name: '已注销的作者', handle: null, departed: true }
+    const json = articleJsonLd({ ...post, author, unsigned }, canonical, image, lang)
+
+    expect(JSON.parse(json).author).toEqual({ '@type': 'Person', name })
   })
 
   it('开关关闭：author 恰是名为 curry 的 Person', () => {

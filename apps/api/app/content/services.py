@@ -27,6 +27,7 @@ from app.content.schemas import (
 from app.content.search.plain import URL
 from app.content.tags import tag_key
 from app.core.errors import NotFoundError
+from app.core.writers import KEPT_OWNER
 
 _HAN = re.compile(r"[\u4e00-\u9fff]")
 _WORD = re.compile(r"[A-Za-z0-9]+")
@@ -42,6 +43,8 @@ _TAG = re.compile(
     r"|<[A-Za-z][A-Za-z0-9+.-]+:[^\s<>]*>"
 )
 SLUG = re.compile(r"[a-z0-9-]{1,100}")
+# what stands for the writer of a post kept by someone who left (the feed is Chinese)
+FORMER_AUTHOR = "已注销的作者"
 
 
 def reading_minutes(body_markdown: str) -> int:
@@ -58,9 +61,21 @@ def public_url(public_site_url: str, slug: str) -> str:
     return f"{public_site_url}/posts/{slug}/"
 
 
-def _summary(
-    post: Post, slug: str, profile: AuthorProfile | None, public_site_url: str
-) -> PostSummary:
+def former_byline() -> Byline:
+    """The byline of a post whose writer left and kept it."""
+    return Byline(name=FORMER_AUTHOR, handle=None, departed=True)
+
+
+def _byline(post: Post, profile: AuthorProfile | None, *, with_authors: bool) -> Byline | None:
+    # even with profiles off, or the post would pass for the site owner's
+    if post.user_id == KEPT_OWNER:
+        return former_byline()
+    if not with_authors or profile is None:
+        return None
+    return Byline(name=profile.name, handle=profile.handle, departed=False)
+
+
+def _summary(post: Post, slug: str, author: Byline | None, public_site_url: str) -> PostSummary:
     assert post.published_at  # the published_at_set constraint covers published posts
     return PostSummary(
         slug=slug,
@@ -72,7 +87,7 @@ def _summary(
         updated_at=post.updated_at.astimezone(UTC),
         reading_minutes=reading_minutes(post.body_markdown),
         language=cast(Language, post.language),  # the column's check allows nothing else
-        author=None if profile is None else Byline(name=profile.name, handle=profile.handle),
+        author=author,
     )
 
 
@@ -120,7 +135,7 @@ async def list_posts(
     )
     return PostPage(
         items=[
-            _summary(post, slug, profile if with_authors else None, public_site_url)
+            _summary(post, slug, _byline(post, profile, with_authors=with_authors), public_site_url)
             for post, slug, profile in rows
         ],
         page=page,
@@ -172,7 +187,9 @@ async def get_post(
     previous = await repositories.find_neighbour(session, post, newer=False)
     following = await repositories.find_neighbour(session, post, newer=True)
     return PostDetail(
-        **_summary(post, slug, profile if with_authors else None, public_site_url).model_dump(),
+        **_summary(
+            post, slug, _byline(post, profile, with_authors=with_authors), public_site_url
+        ).model_dump(),
         body_markdown=post.body_markdown,
         previous=_link(previous),
         next=_link(following),

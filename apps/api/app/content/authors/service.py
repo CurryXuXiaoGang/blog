@@ -11,6 +11,7 @@ from app.content.authors.models import AuthorProfile
 from app.content.authors.schemas import AuthorList, OwnProfile, ProfileInput, PublicAuthor
 from app.core.errors import NotFoundError, ValidationFailed
 from app.core.schemas import FieldError
+from app.core.writers import hold_membership
 
 HANDLE = re.compile(r"[a-z0-9-]{2,30}")
 # compared case folded: nobody may pose as the signature of a removed account
@@ -89,6 +90,7 @@ async def update_own_profile(
     session: AsyncSession, user_id: str | None, data: ProfileInput
 ) -> OwnProfile:
     """Changes the profile there is; it never creates one (design D13)."""
+    await hold_membership(session, user_id)
     current = await get_own_profile(session, user_id)
     name, bio = data.name.strip(), data.bio.strip()
     # HTML shows a run of spaces as one, so two names differing only there would look the same;

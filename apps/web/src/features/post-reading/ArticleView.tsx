@@ -21,7 +21,7 @@ type Props = {
   content: ReactNode
   toc: TocItem[]
   /** Absent in the preview, and wherever the API names nobody. */
-  author?: { name: string; handle: string; bio: string } | null
+  author?: { name: string; handle: string | null; departed?: boolean; bio: string } | null
   /** Comes after the body. */
   children?: ReactNode
 }
@@ -35,11 +35,16 @@ export default function ArticleView(props: Props) {
   const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
 
   // A plain anchor, like the other links of an article; the pen name is never translated.
-  const byline = author && (
-    <a className={styles.author} href={`/authors/${author.handle}/`}>
-      {author.name}
-    </a>
-  )
+  // Someone who left has no pen name and no page: the site says so.
+  const byline =
+    author &&
+    (author.departed ? (
+      <T k="formerAuthor" />
+    ) : (
+      <a className={styles.author} href={`/authors/${author.handle}/`}>
+        {author.name}
+      </a>
+    ))
 
   return (
     <article className={styles.article}>

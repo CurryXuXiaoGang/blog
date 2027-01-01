@@ -1,0 +1,231 @@
+/**
+ * e2e for taking one's content away and leaving (author-data). An invited author is the fake login
+ * service's `stranger` put on the author list; `author` is the site owner. Sample content only.
+ *
+ * Every test empties the tables it filled: the other specs assert against an empty database.
+ */
+import { readFile } from 'node:fs/promises'
+import { crc32 } from 'node:zlib'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { signIn } from './auth'
+import { screenshot } from './image-samples'
+import {
+  clearAuthors,
+  clearMedia,
+  clearPosts,
+  clearWorkingCopies,
+  clearWriters,
+  loseImageObject,
+  seedAuthor,
+  seedWriter,
+} from './seed'
+import { expectTapTarget } from './tap'
+
+const WRITER = 'e2e-stranger'
+const ORIGIN = { Origin: 'http://localhost:3100' }
+// images are exported in the order of their ids
+const FIRST = '00000000-0000-4000-8000-0000000000a1'
+const LAST = 'ffffffff-ffff-4fff-bfff-0000000000a2'
+const POST = '00000000-0000-4000-8000-0000000000b1'
+const DRAFT = '00000000-0000-4000-8000-0000000000b2'
+const BACKUP = 'cx-write:backup-e2e:00000000-0000-4000-8000-0000000000c1:x'
+
+const hex = (id: string) => id.replaceAll('-', '')
+
+/** An invited author with two images, a published post and a draft. */
+async function seedContent(context: BrowserContext, page: Page): Promise<void> {
+  seedWriter(WRITER)
+  seedAuthor({ userId: WRITER, handle: 'linyi', name: '林一', bio: '示例简介。' })
+  await signIn(context, 'stranger')
+  await page.goto('/')
+  for (const id of [FIRST, LAST]) {
+    const { buffer } = await screenshot(page, 600, 400)
+    const sent = await context.request.put(`/api/v1/admin/media/${id}`, {
+      headers: { ...ORIGIN, 'Content-Type': 'application/octet-stream' },
+      data: buffer,
+    })
+    expect(sent.status()).toBe(201)
+  }
+  for (const [id, slug, title] of [
+    [POST, 'sample-by-lin', '示例文章'],
+    [DRAFT, '', '示例草稿'],
+  ]) {
+    const made = await context.request.post('/api/v1/admin/posts', {
+      headers: ORIGIN,
+      data: {
+        id,
+        title,
+        summary: '示例摘要',
+        slug,
+        bodyMarkdown: `示例正文。\n\n![示例图](/media/${hex(FIRST)}.png)`,
+        tags: [],
+        language: 'zh',
+      },
+    })
+    expect(made.status()).toBe(201)
+  }
+  const published = await context.request.post(`/api/v1/admin/posts/${POST}/publish`, {
+    headers: ORIGIN,
+    data: { version: 1 },
+  })
+  expect(published.status()).toBe(200)
+}
+
+/** The names in a ZIP of stored entries, each checked against its CRC; throws on anything else. */
+function zipEntries(file: Buffer): string[] {
+  const end = file.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'))
+  if (end < 0 || end + 22 !== file.length) throw new Error('no end of central directory')
+  const names: string[] = []
+  let at = file.readUInt32LE(end + 16)
+  for (let i = 0; i < file.readUInt16LE(end + 10); i++) {
+    if (file.readUInt32LE(at) !== 0x02014b50) throw new Error('bad central directory')
+    const size = file.readUInt32LE(at + 20)
+    const nameLength = file.readUInt16LE(at + 28)
+    const name = file.toString('utf8', at + 46, at + 46 + nameLength)
+    const local = file.readUInt32LE(at + 42)
+    const data = local + 30 + file.readUInt16LE(local + 26) + file.readUInt16LE(local + 28)
+    if (crc32(file.subarray(data, data + size)) !== file.readUInt32LE(at + 16)) {
+      throw new Error(`bad CRC: ${name}`)
+    }
+    names.push(name)
+    at += 46 + nameLength + file.readUInt16LE(at + 30) + file.readUInt16LE(at + 32)
+  }
+  return names
+}
+
+const downloadButton = (page: Page) => page.getByRole('button', { name: '下载 ZIP' })
+const leaveButton = (page: Page) => page.getByRole('button', { name: '退出写作' })
+const agree = (page: Page) => page.getByRole('checkbox', { name: '我知道退出后不能撤销' })
+
+const hasNoHorizontalScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+
+async function seriousViolations(page: Page): Promise<string[]> {
+  const { violations } = await new AxeBuilder({ page }).analyze()
+  return violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => v.id)
+}
+
+function clear(): void {
+  clearPosts()
+  clearWorkingCopies()
+  clearMedia()
+  clearAuthors()
+  clearWriters()
+}
+
+test.beforeEach(clear)
+test.afterAll(clear)
+
+test('导出自己的内容__经站点代理下载到完整的 ZIP', async ({ context, page }) => {
+  await seedContent(context, page)
+  await page.goto('/write')
+  await page.getByRole('link', { name: '导出或退出写作' }).click()
+  await expect(page).toHaveURL('/write/data')
+
+  const coming = page.waitForEvent('download')
+  await downloadButton(page).click()
+  const download = await coming
+
+  expect(download.suggestedFilename()).toBe('my-blog-content.zip')
+  expect(await download.failure()).toBeNull()
+  expect(zipEntries(await readFile(await download.path())).sort()).toEqual(
+    [
+      `drafts/${DRAFT}.md`,
+      `images/${hex(FIRST)}.png`,
+      `images/${hex(LAST)}.png`,
+      'posts/sample-by-lin.md',
+      'profile.json',
+    ].sort(),
+  )
+  await expect(page).toHaveURL('/write/data')
+})
+
+test('导出自己的内容__中途失败时得到的文件打不开', async ({ context, page }) => {
+  await seedContent(context, page)
+  // The first image is what is looked at before the answer starts; this one fails after it.
+  loseImageObject(LAST)
+  await page.goto('/write/data')
+
+  const coming = page.waitForEvent('download')
+  await downloadButton(page).click()
+  const download = await coming
+  // the site proxy passes the broken connection on: the browser does not call the file complete
+  expect(await download.failure()).toBe('canceled')
+})
+
+test('导出或退出写作__页面不许被嵌入', async ({ request }) => {
+  const response = await request.get('/write/data')
+  expect(response.headers()['content-security-policy']).toBe("frame-ancestors 'none'")
+})
+
+test('退出写作__保留已发布文章后署名改变，本机备份保留', async ({ context, page }) => {
+  await seedContent(context, page)
+  await page.goto('/posts/sample-by-lin/')
+  await expect(page.locator('article header')).toContainText('林一')
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/write/data')
+  await page.evaluate((key) => localStorage.setItem(key, '{"title":"示例备份"}'), BACKUP)
+  await expect(leaveButton(page)).toBeDisabled()
+  await expect(page.getByRole('radio', { name: '删除全部内容' })).toBeChecked()
+  expect(await hasNoHorizontalScroll(page)).toBe(true)
+  expect(await seriousViolations(page)).toEqual([])
+  for (const control of [downloadButton(page), leaveButton(page)]) {
+    await expectTapTarget(page, control)
+  }
+
+  await page.getByText('保留已发布文章，署名改为已注销的作者').click()
+  await agree(page).check()
+  await leaveButton(page).click()
+
+  await expect(page.getByRole('heading', { level: 2, name: '已退出写作' })).toBeVisible()
+  expect(await hasNoHorizontalScroll(page)).toBe(true)
+  expect(await page.evaluate((key) => localStorage.getItem(key), BACKUP)).not.toBeNull()
+  await page.goto('/posts/sample-by-lin/')
+  const header = page.locator('article header')
+  await expect(header).toContainText('已注销的作者')
+  await expect(header).not.toContainText('林一')
+  await expect(header.getByRole('link', { name: '已注销的作者' })).toHaveCount(0)
+  expect((await page.goto('/authors/linyi/'))?.status()).toBe(404)
+})
+
+test('退出写作__进行中的按钮看起来不可用', async ({ context, page }) => {
+  seedWriter(WRITER)
+  await signIn(context, 'stranger')
+  // never answered: the button stays in its sending state
+  await page.route('**/api/v1/admin/my-data/leave', () => {})
+  await page.goto('/write/data')
+  const look = (name: string) =>
+    page.getByRole('button', { name }).evaluate((element) => {
+      const { color, borderTopColor, cursor } = getComputedStyle(element)
+      return { color, borderTopColor, cursor }
+    })
+  const unavailable = await look('退出写作')
+
+  await agree(page).check()
+  await leaveButton(page).click()
+
+  await expect.poll(() => look('正在退出…')).toEqual(unavailable)
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`导出或退出写作__无障碍与 320px 英文 — ${scheme}`, async ({ browser }) => {
+    const context = await browser.newContext({
+      locale: 'en-US',
+      colorScheme: scheme,
+      viewport: { width: 320, height: 640 },
+    })
+    seedWriter(WRITER)
+    await signIn(context, 'stranger')
+    const page = await context.newPage()
+    await page.goto('/write/data')
+
+    await expect(page.getByRole('button', { name: 'Stop writing here' })).toBeDisabled()
+    expect(await hasNoHorizontalScroll(page)).toBe(true)
+    expect(await seriousViolations(page)).toEqual([])
+    await context.close()
+  })
+}

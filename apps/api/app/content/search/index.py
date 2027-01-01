@@ -11,11 +11,12 @@ from datetime import datetime
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content import repositories
+from app.content import repositories, services
 from app.content.schemas import Byline
 from app.content.search.budget import CpuBudget, OverBudgetError
 from app.content.search.plain import plain_text
 from app.content.search.related import features
+from app.core.writers import KEPT_OWNER
 
 logger = logging.getLogger(__name__)
 
@@ -87,11 +88,28 @@ class SearchIndex:
             texts = self._texts
 
         posts: list[IndexedPost] = []
-        for post_id, updated_at, published_at, slug, tag_keys, language, name, handle in versions:
+        for (
+            post_id,
+            updated_at,
+            published_at,
+            slug,
+            tag_keys,
+            language,
+            user_id,
+            name,
+            handle,
+        ) in versions:
             text = texts.get((post_id, updated_at))
             if text is None:
                 continue  # unpublished between the two queries
             assert published_at  # the published_at_set constraint covers published posts
+            if user_id == KEPT_OWNER:
+                author = services.former_byline()
+            # both columns are NOT NULL: they are missing together, with the profile
+            elif name is None:
+                author = None
+            else:
+                author = Byline(name=name, handle=handle, departed=False)
             posts.append(
                 IndexedPost(
                     id=post_id,
@@ -103,8 +121,7 @@ class SearchIndex:
                     features=text.features,
                     tags=frozenset(tag_keys),
                     language=language,
-                    # both columns are NOT NULL: they are missing together, with the profile
-                    author=None if name is None else Byline(name=name, handle=handle),
+                    author=author,
                 )
             )
         return posts

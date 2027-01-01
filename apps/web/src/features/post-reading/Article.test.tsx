@@ -322,7 +322,7 @@ describe('按文章语言标注的文章页', () => {
 })
 
 describe('文章页署名', () => {
-  const author = { name: '林一', handle: 'linyi' }
+  const author = { name: '林一', handle: 'linyi', departed: false }
 
   function givenProfile(bio: string) {
     vi.mocked(getAuthor).mockResolvedValue({ data: { ...author, bio, postCount: 1 } } as never)
@@ -431,4 +431,27 @@ describe('文章页署名', () => {
     expect(container.querySelector('a')).toBeNull()
     expect(screen.queryByText('关于作者')).toBeNull()
   })
+})
+
+describe('匿名文章的署名', () => {
+  const author = { name: '已注销的作者', handle: null, departed: true }
+
+  beforeEach(() => vi.mocked(getAuthor).mockReset())
+
+  it.each([
+    ['zh', renderArticle, '已注销的作者', '关于作者'],
+    ['en', renderEnglish, 'Former author', 'About the author'],
+  ])(
+    '匿名文章的署名 / 各处署名：%s 文章页没有链接，不读作者接口',
+    async (_, renderIn, name, aboutTitle) => {
+      const { container } = await renderIn({ author })
+
+      expect(container.querySelector('header p')!.textContent!.startsWith(`${name} · `)).toBe(true)
+      const about = screen.getByRole('region', { name: aboutTitle })
+      expect(about.textContent).toBe(`${aboutTitle}${name}`)
+      expect(screen.queryByRole('link', { name })).toBeNull()
+      expect(container.querySelector('a[href^="/authors/"]')).toBeNull()
+      expect(getAuthor).not.toHaveBeenCalled()
+    },
+  )
 })

@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import admin
-from app.core.readers import add_deleted_account, is_deleted, purge_deleted_accounts
+from app.core.readers import add_deleted_account, is_deleted, purge_deleted_accounts, refuse_deleted
 from tests.auth_keys import sign
 from tests.integration.admin_client import (
     AUTHOR,
@@ -85,6 +85,10 @@ async def _posts(session: AsyncSession) -> list[Any]:
     return stored
 
 
+def _of(rows: list[Any], user_id: str) -> list[Any]:
+    return [row for row in rows if row.user_id == user_id]
+
+
 async def test_作者注销时删除审核记录__等待审核的和被退回的都删_别的作者的还在(
     writer: httpx.AsyncClient,
     login: httpx.AsyncClient,
@@ -98,14 +102,17 @@ async def test_作者注销时删除审核记录__等待审核的和被退回的
     async with same_app_client(app, sub=WRITER_B) as other:
         await _submitted(other, kept)
     assert len(await _rows(db_session)) == 3
-    posts = await _posts(db_session)
+    others = [_of(rows, WRITER_B) for rows in await _posts(db_session)]
+    assert others[0]
     caplog.clear()
 
     for _ in range(2):  # the login service may send a notice again
         assert (await _delete_account(login)).status_code == 204
         assert [row["post_id"] for row in await _rows(db_session)] == [kept]
 
-    assert await _posts(db_session) == posts
+    left = await _posts(db_session)
+    assert [_of(rows, WRITER_B) for rows in left] == others
+    assert WRITER not in repr(left)
     assert [record for record in caplog.records if record.name.startswith("app.")] == []
 
 
@@ -138,37 +145,32 @@ async def test_作者注销时删除审核记录__注销后用旧令牌(
     assert await _posts(db_session) == posts
 
 
-@pytest.mark.parametrize(
-    ("action", "status", "code"),
-    [("submit", 401, "unauthenticated"), ("withdraw", 409, "not_under_review")],
-)
+@pytest.mark.parametrize("action", ["submit", "withdraw"])
 async def test_作者注销时删除审核记录__放行之后处理之前注销(
     writer: httpx.AsyncClient,
     login: httpx.AsyncClient,
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     action: str,
-    status: int,
-    code: str,
 ) -> None:
     post_id = await _draft(db_session)
     if action == "withdraw":
         await _submitted(writer, post_id)
-    posts = await _posts(db_session)
+    posts: list[Any] = []
     notices: list[int] = []
 
-    async def deleted_just_after(session: AsyncSession, user_id: str) -> bool:
-        answer = await is_deleted(session, user_id)
+    async def deleted_just_after(session: AsyncSession, user_id: str) -> None:
+        await refuse_deleted(session, user_id)
         notices.append((await _delete_account(login)).status_code)
-        return answer
+        posts.extend(await _posts(db_session))
 
-    # the guard's own question alone; the one asked under the account's lock stays as it is
-    monkeypatch.setattr(admin, "is_deleted", deleted_just_after)
+    # the guard's own question alone; the one asked once the list row is gone stays as it is
+    monkeypatch.setattr(admin, "refuse_deleted", deleted_just_after)
 
     response = await _send(writer, action, post_id)
 
     assert notices == [204]
-    _refused(response, status, code)
+    _refused(response, 401, "unauthenticated")
     assert await _rows(db_session) == []
     assert await _posts(db_session) == posts
 
@@ -181,10 +183,9 @@ async def test_作者注销时删除审核记录__注销与提交同时到达(
     submit_first: bool,
 ) -> None:
     post_id = await _draft(db_session)
-    posts = await _posts(db_session)
     submit, notice = _send(writer, "submit", post_id), _delete_account(login)
 
-    # the first has the account's lock and waits to write a review; the second waits for the lock
+    # the first holds the list row and waits to change a review; the second waits for the first
     responses = await overlapped(
         db_session,
         *((submit, notice) if submit_first else (notice, submit)),
@@ -193,18 +194,10 @@ async def test_作者注销时删除审核记录__注销与提交同时到达(
 
     assert [r.status_code for r in responses] == ([200, 204] if submit_first else [204, 401])
     assert await _rows(db_session) == []
-    assert await _posts(db_session) == posts
+    assert WRITER not in repr(await _posts(db_session))
 
 
-@pytest.fixture
-def _notice_waits_once_erased(app: FastAPI) -> None:
-    """Lets `overlapped` hold a notice that has erased the reviews and not committed yet: this
-    changes no working copy, but asks for the lock that changing one takes."""
-
-    async def touch(session: AsyncSession, _: str) -> None:
-        await session.execute(text("UPDATE post_working_copies SET version = version WHERE false"))
-
-    app.state.account_cleanups.append(touch)
+# A notice that waits to change the working copies has erased the reviews and not committed yet.
 
 
 async def test_作者注销时删除审核记录__注销与撤回同时到达_撤回在前(
@@ -224,7 +217,6 @@ async def test_作者注销时删除审核记录__注销与撤回同时到达_�
     assert await _rows(db_session) == []
 
 
-@pytest.mark.usefixtures("_notice_waits_once_erased")
 async def test_作者注销时删除审核记录__注销与撤回同时到达_注销在前(
     writer: httpx.AsyncClient, login: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
@@ -236,11 +228,10 @@ async def test_作者注销时删除审核记录__注销与撤回同时到达_�
     )
 
     assert notice.status_code == 204
-    _refused(withdrawn, 409, "not_under_review")
+    _refused(withdrawn, 401, "unauthenticated")
     assert await _rows(db_session) == []
 
 
-@pytest.mark.usefixtures("_notice_waits_once_erased")
 @pytest.mark.parametrize("save_first", [True, False], ids=["保存在前", "注销在前"])
 async def test_作者注销时删除审核记录__注销与保存同时到达(
     writer: httpx.AsyncClient,
@@ -256,14 +247,17 @@ async def test_作者注销时删除审核记录__注销与保存同时到达(
     responses = await overlapped(db_session, *((save, notice) if save_first else (notice, save)))
 
     saved, noticed = responses if save_first else reversed(responses)
-    assert (saved.status_code, noticed.status_code) == (200, 204), saved.text
-    assert (saved.json()["title"], saved.json()["version"]) == ("后写", 4)
-    # the answer shows the review as the save found it, not one that was already erased
-    assert (saved.json()["review"] is not None) is save_first
+    assert noticed.status_code == 204
+    if save_first:
+        assert saved.status_code == 200, saved.text
+        assert (saved.json()["title"], saved.json()["version"]) == ("后写", 4)
+        assert saved.json()["review"]["reason"]  # as the save found it
+    else:
+        _refused(saved, 401, "unauthenticated")
     assert await _rows(db_session) == []
+    assert "后写" not in repr(await _posts(db_session))
 
 
-@pytest.mark.usefixtures("_notice_waits_once_erased")
 @pytest.mark.parametrize("action", ["discard", "unpublish"])
 @pytest.mark.parametrize("change_first", [True, False], ids=["改动在前", "注销在前"])
 async def test_作者注销时删除审核记录__注销与放弃修改或下线同时到达(
@@ -281,11 +275,10 @@ async def test_作者注销时删除审核记录__注销与放弃修改或下线
         db_session, *((change, notice) if change_first else (notice, change))
     )
 
-    assert [r.status_code for r in responses] == ([200, 204] if change_first else [204, 200])
+    assert [r.status_code for r in responses] == ([200, 204] if change_first else [204, 401])
     assert await _rows(db_session) == []
 
 
-@pytest.mark.usefixtures("_notice_waits_once_erased")
 @pytest.mark.parametrize("delete_first", [True, False], ids=["删除在前", "注销在前"])
 async def test_作者注销时删除审核记录__注销与删除草稿同时到达(
     writer: httpx.AsyncClient,
@@ -301,7 +294,7 @@ async def test_作者注销时删除审核记录__注销与删除草稿同时到
         db_session, *((delete, notice) if delete_first else (notice, delete))
     )
 
-    assert [r.status_code for r in responses] == [204, 204]
+    assert [r.status_code for r in responses] == [204, 204 if delete_first else 401]
     assert await _rows(db_session) == []
 
 

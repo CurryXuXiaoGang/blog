@@ -1310,6 +1310,7 @@ async def _writers_draft(app: FastAPI, draft_id: uuid.UUID) -> None:
         id=draft_id, slug="hello", title="甲的", summary="摘要", body_markdown="正文"
     )
     async with app.state.session_factory() as session:
+        await add_writer(session, WRITER)  # only a listed writer can write
         await AdminService(
             session, public_site_url=SITE, owner_id=WRITER, clock=app.state.clock
         ).create(data)
@@ -1356,7 +1357,6 @@ async def test_代存只涉及站长名下的内容__别人占了投递编号(
 async def test_代存的草稿不进审核__代存后发布(
     store: DraftStore, app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    await add_writer(db_session, WRITER)
     theirs = uuid.uuid4()
     await _writers_draft(app, theirs)
     async with same_app_client(app, sub=WRITER) as writer:

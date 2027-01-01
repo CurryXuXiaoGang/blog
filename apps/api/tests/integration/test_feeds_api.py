@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.models import PostStatus, PostWorkingCopy
 from app.content.repositories import set_current_slug
 from app.core.db.session import get_session
-from tests.integration.admin_client import SITE, build_app
+from tests.integration.admin_client import SITE, admin_client, build_app
 from tests.integration.posts_factory import make_post, make_profile
 
 _SITEMAP = "/api/v1/sitemap.xml"
@@ -486,3 +486,14 @@ async def test_站点地图__作者最后一篇下线后(reader: AsyncClient, db
         f"{SITE}/authors/curry/",
     }
     assert _LINYI not in (await reader.get(_SITEMAP)).text
+
+
+@pytest.mark.parametrize("profiles", [True, False])
+async def test_匿名文章的署名__订阅源写已注销的作者(
+    postgres_url: str, db_session: AsyncSession, profiles: bool
+) -> None:
+    await make_post(db_session, "left", published_at=_at(1), user_id="departed")
+    app = build_app(postgres_url, author_profiles_enabled=profiles)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
+        assert _authors(await _feed(anonymous)) == {"left": "已注销的作者"}

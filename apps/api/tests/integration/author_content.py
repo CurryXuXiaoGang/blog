@@ -1,0 +1,139 @@
+"""Accounts' content and the owner's, seeded and read back row by row."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import Table, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.interactions.models import PostViewCount
+from app.content.media.models import Media
+from app.content.models import PostWorkingCopy
+from app.content.review.models import PostReview
+from app.core.db.base import Base
+from tests.integration.admin_client import WRITER, WRITER_B, add_writer
+from tests.integration.posts_factory import make_post, make_profile
+
+AT = datetime(2026, 12, 1, tzinfo=UTC)
+PEN_NAME = "林一笔名"
+BIO = "林一的简介"
+OWNED = {"posts", "post_working_copies", "media", "author_profiles", "authors", "post_reviews"}
+# the site owner is never listed, and never reviewed
+SITE_OWNED = OWNED - {"authors", "post_reviews"}
+# a reader's, removed by `erase_deleted_account` and not by anything an author does
+READER_OWNED = {"readers", "deleted_accounts", "post_likes", "post_favorites"}
+
+Rows = dict[str, list[dict[str, Any]]]
+
+
+async def stored_rows(session: AsyncSession) -> Rows:
+    """Every row of every table, every column, as stored now."""
+    found = {}
+    for table in Base.metadata.sorted_tables:
+        result = await session.execute(select(table).order_by(*table.primary_key.columns))
+        found[table.name] = [dict(row) for row in result.mappings()]
+    await session.rollback()
+    return found
+
+
+def owned_tables() -> list[Table]:
+    tables = [table for table in Base.metadata.sorted_tables if "user_id" in table.c]
+    # so that finding nothing cannot pass, and a new table is looked at when it arrives
+    assert {table.name for table in tables} == OWNED | READER_OWNED
+    return [table for table in tables if table.name in OWNED]
+
+
+def take_deletion_markers(rows: Rows) -> list[str]:
+    """Takes the markers of deleted accounts out of `rows`: the one place an id of such an account
+    stays (reader-data), so that the rest can be compared or searched."""
+    return [row["user_id"] for row in rows.pop("deleted_accounts")]
+
+
+def rows_of(rows: Rows, user_id: str | None) -> Rows:
+    return {
+        table.name: [row for row in rows[table.name] if row["user_id"] == user_id]
+        for table in owned_tables()
+    }
+
+
+def view_counts_of(rows: Rows, posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The view counts of these posts; the table has no owner of its own."""
+    ids = {post["id"] for post in posts}
+    return [row for row in rows["post_view_counts"] if row["post_id"] in ids]
+
+
+def working_copy(owner: str | None, **values: Any) -> PostWorkingCopy:
+    return PostWorkingCopy(
+        user_id=owner,
+        slug="kept-address",
+        title="标题",
+        summary="摘要",
+        body_markdown="正文",
+        tags=["标签"],
+        language="en",
+        version=2,
+        **values,
+    )
+
+
+async def add_reviews(session: AsyncSession, writer: str) -> None:
+    """Two more drafts of the writer's, one waiting for the site owner and one sent back."""
+    for state, reason in (("pending", None), ("returned", "请注明出处")):
+        copy = working_copy(writer)
+        session.add(copy)
+        await session.flush()
+        session.add(
+            PostReview(
+                post_id=copy.id,
+                user_id=writer,
+                submission_id=uuid.uuid4(),
+                state=state,
+                version=copy.version,
+                submitted_at=AT,
+                reason=reason,
+            )
+        )
+    await session.commit()
+
+
+def image_row(owner: str | None, **values: Any) -> Media:
+    return Media(
+        id=uuid.uuid4(), ext="png", width=4, height=3, size_bytes=10, user_id=owner, **values
+    )
+
+
+async def seed_others(session: AsyncSession) -> None:
+    """The owner and a second writer, with something in every table that has an owner."""
+    for owner, handle in ((None, "curry"), (WRITER_B, "yi")):
+        await make_profile(session, handle, handle, user_id=owner, bio="简介")
+        for slug, status in ((f"{handle}-live", "published"), (f"{handle}-off", "unpublished")):
+            post = await make_post(
+                session,
+                slug,
+                status=status,
+                published_at=AT,
+                body="正文",
+                tags=["标签"],
+                language="en",
+                user_id=owner,
+            )
+            session.add(PostViewCount(post_id=post.id, views=7))
+        session.add_all(
+            [
+                working_copy(owner),
+                working_copy(owner, deleted_at=AT),
+                image_row(owner),
+                image_row(owner, deleted_at=AT),
+            ]
+        )
+    await session.commit()
+    await add_writer(session, WRITER_B)
+    await add_reviews(session, WRITER_B)
+
+
+async def seed_writer(session: AsyncSession) -> None:
+    await make_profile(session, "linyi", PEN_NAME, user_id=WRITER, bio=BIO)
+    await add_writer(session, WRITER)

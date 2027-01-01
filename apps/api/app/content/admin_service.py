@@ -49,6 +49,7 @@ from app.core.quota import KeyedWindowCounter, day_start, lock_quota
 from app.core.quota.limits import limits_for
 from app.core.readers import begin_write
 from app.core.schemas import CurrentVersion, FieldError
+from app.core.writers import hold_membership
 
 # A single line has no break and no control character. The body is kept as it was typed or pasted,
 # refusing only what cannot be stored: the database cannot hold NUL, and a lone surrogate cannot be
@@ -347,6 +348,7 @@ class AdminService:
     async def create(self, data: CreateInput) -> tuple[AdminPost, bool]:
         """The post with this id, and whether this call is the one that created it."""
         check_fields(data)
+        await hold_membership(self.session, self.owner_id)
         if self.owner_id is not None:
             # held until the commit, so that two new drafts cannot both take the last place
             await lock_quota(self.session, f"posts:{self.owner_id}")
@@ -655,6 +657,8 @@ class AdminService:
         when the id of `data` already has a working copy.
         """
         check_fields(data)
+        # here too: with nothing to replace, no working copy is locked before the insert
+        await hold_membership(self.session, self.owner_id)
         rows = await repositories.list_draft_addresses(self.session, owner_id=self.owner_id)
         address = data.slug.strip()
         wanted = old_ids | {row.id for row in rows if row.slug.strip() == address}
@@ -738,6 +742,7 @@ class AdminService:
     async def _lock_copy(
         self, post_id: uuid.UUID, *, include_deleted: bool = False
     ) -> PostWorkingCopy | None:
+        await hold_membership(self.session, self.owner_id)
         return await repositories.lock_working_copy(
             self.session, post_id, owner_id=self.owner_id, include_deleted=include_deleted
         )

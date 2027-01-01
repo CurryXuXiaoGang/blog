@@ -30,7 +30,7 @@ from tests.integration.admin_client import (
 )
 from tests.integration.overlap import overlapped
 from tests.integration.test_media_serving import _DATA, _upload
-from tests.integration.test_review_account_deleted import _delete_account, _notice_waits_once_erased
+from tests.integration.test_review_account_deleted import _delete_account
 from tests.integration.test_review_read import _nothing_left, _submit, _with_image
 from tests.integration.test_review_submit import (
     _draft,
@@ -47,7 +47,7 @@ from tests.integration.test_review_submit import (
 )
 from tests.service_logs import traces_of
 
-__all__ = ["_notice_waits_once_erased", "_writers", "app", "owner", "writer"]  # fixtures
+__all__ = ["_writers", "app", "owner", "writer"]  # fixtures
 
 _POSTS = "/api/v1/admin/posts"
 _MEDIA = "/api/v1/admin/media"
@@ -711,7 +711,6 @@ async def test_作者注销时删除审核记录__注销后通过(
     assert await _rows(db_session) == []
 
 
-@pytest.mark.usefixtures("_notice_waits_once_erased")
 @pytest.mark.parametrize("decision", ["approve", "return"])
 @pytest.mark.parametrize("notice_first", [True, False], ids=["注销在前", "站长在前"])
 async def test_作者注销时删除审核记录__注销与站长处理同时到达(
@@ -738,8 +737,11 @@ async def test_作者注销时删除审核记录__注销与站长处理同时到
     else:
         assert decided.is_success, decided.text
     assert await _rows(db_session) == []
+    # approved first, it was public, and then went with the rest of the account's content
     public = decision == "approve" and not notice_first
-    assert await _shown(reader) == ("标题" if public else None)
+    posts = (await db_session.execute(select(Post.status, Post.user_id, Post.title))).all()
+    assert posts == ([("unpublished", "removed", "已删除")] if public else [])
+    assert await _shown(reader) is None
 
 
 @pytest.mark.parametrize("decision", ["approve", "return"])
@@ -754,10 +756,11 @@ async def test_作者注销时删除审核记录__没有记录可删时不算通
     submission = await _submit(writer, db_session, await _draft(db_session))
 
     async def erased_just_after(session: AsyncSession, post_id: uuid.UUID) -> PostReview | None:
-        # without the row's lock, which alone keeps the deletion of the account waiting
+        # without the row's lock, and by hand: a notice would wait for the list row held here
         statement = select(PostReview).where(PostReview.post_id == post_id)
         review = (await session.execute(statement)).scalar_one_or_none()
-        assert (await _delete_account(reader)).status_code == 204
+        await db_session.execute(text("DELETE FROM post_reviews"))
+        await db_session.commit()
         return review
 
     monkeypatch.setattr(review_repositories, "lock_state", erased_just_after)

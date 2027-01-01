@@ -804,6 +804,17 @@ async def test_收件处理不影响读者和写作_每个事务都限时(
     assert [seen[1:] for seen in (first, second, third)] == [("10min", "11min")] * 3
 
 
+@pytest.fixture
+def no_image_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the pass the app makes at start, which would take a pooled connection meanwhile."""
+
+    async def never(*_: object) -> None:
+        return
+
+    monkeypatch.setattr("app.main.run_sweep", never)
+
+
+@pytest.mark.usefixtures("no_image_sweep")
 @pytest.mark.parametrize("end", ["commit", "rollback"])
 async def test_收件处理不影响读者和写作_限时不随连接带给别的会话(
     end: str, app: FastAPI, sessions: async_sessionmaker[AsyncSession]

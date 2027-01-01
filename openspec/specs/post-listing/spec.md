@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 首页最新文章列表
-首页 MUST 含一级标题「博客」、一句简介、二级标题「最新文章」与已发布文章列表，阅读顺序依次为标题、简介、列表；列表按首次发布时间从新到旧。每项 MUST 含指向 /posts/slug/ 的标题链接（该项的主链接，样式按 site-shell「链接可辨识」的列表标题例外）、摘要、笔名链接（指向作者主页，该项另一个链接；作者资料功能关闭或归属账号没有资料时不显示）、按 Asia/Shanghai 的发布日期（YYYY-MM-DD）与「约 N 分钟读完」。
+首页 MUST 含一级标题「博客」、一句简介、二级标题「最新文章」与已发布文章列表，阅读顺序依次为标题、简介、列表；列表按首次发布时间从新到旧。每项 MUST 含指向 /posts/slug/ 的标题链接（该项的主链接，样式按 site-shell「链接可辨识」的列表标题例外）、摘要、笔名链接（指向作者主页，该项另一个链接；作者资料功能关闭或归属账号没有资料时不显示；退出写作后保留的匿名文章写不带链接的「已注销的作者」，英文界面 Former author，开关关闭时也一样，见 author-data）、按 Asia/Shanghai 的发布日期（YYYY-MM-DD）与「约 N 分钟读完」。
 
 #### Scenario: 按发布时间倒序
 - **GIVEN** 有三篇已发布文章，发布时间为 12-12、12-20、12-27
@@ -84,7 +84,7 @@
 - **THEN** 状态码 200，有标题「博客」与简介，列表卡片里有提示「文章暂时读不出来，请稍后重试」与指向 / 的「重试」链接
 
 ### Requirement: 公开文章列表接口
-GET /api/v1/posts MUST 匿名返回 items、page、pageSize、total；items 每项含 slug、title、summary、coverImageUrl、url、publishedAt、updatedAt、readingMinutes，按首次发布时间倒序。url 是文章页完整网址；本期 coverImageUrl 恒为 null。page 默认 1，page_size 默认 10、最大 50；参数不合法时 MUST 返回 400 的 application/problem+json。每项还给出署名 author（笔名与主页地址；归属账号没有资料或作者资料功能关闭时为 null）；可用 author=<主页地址> 只列一位作者。
+GET /api/v1/posts MUST 匿名返回 items、page、pageSize、total；items 每项含 slug、title、summary、coverImageUrl、url、publishedAt、updatedAt、readingMinutes，按首次发布时间倒序。url 是文章页完整网址；本期 coverImageUrl 恒为 null。page 默认 1，page_size 默认 10、最大 50；参数不合法时 MUST 返回 400 的 application/problem+json。每项还给出署名 author（笔名与主页地址；归属账号没有资料或作者资料功能关闭时为 null，退出写作后保留的匿名文章除外（见 author-data））；可用 author=<主页地址> 只列一位作者。
 
 #### Scenario: 取最近三篇
 - **GIVEN** 线上配置下有 5 篇已发布文章

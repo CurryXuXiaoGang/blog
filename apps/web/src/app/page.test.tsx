@@ -45,7 +45,7 @@ function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
     publishedAt: '2026-12-26T17:00:00Z',
     updatedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 6,
-    author: null as { name: string; handle: string } | null,
+    author: null as { name: string; handle: string | null; departed: boolean } | null,
     language,
   }
 }
@@ -131,7 +131,9 @@ describe('首页最新文章列表', () => {
   })
 
   it('首页最新文章列表 / 署名链接：笔名链到作者主页，不翻译、不设语言', async () => {
-    givenPosts([{ ...post('a', '甲', 'en'), author: { name: '林一', handle: 'linyi' } }])
+    givenPosts([
+      { ...post('a', '甲', 'en'), author: { name: '林一', handle: 'linyi', departed: false } },
+    ])
     await renderEnglish()
 
     const item = screen.getByRole('listitem')
@@ -154,6 +156,24 @@ describe('首页最新文章列表', () => {
     expect(within(item).getByText('2026-12-27').parentElement!.textContent).toBe(
       '2026-12-27 · 约 6 分钟读完',
     )
+  })
+})
+
+describe('匿名文章的署名', () => {
+  const former = { name: '已注销的作者', handle: null, departed: true }
+
+  it.each([
+    ['zh', '已注销的作者'],
+    ['en', 'Former author'],
+  ] as const)('匿名文章的署名 / 各处署名：%s 列表写「%s」，没有链接', async (lang, name) => {
+    givenPosts([{ ...post('a', '甲'), author: former }])
+    const home = await HomePage({ searchParams: Promise.resolve({}) })
+    const { container } = render(<LanguageProvider initialLang={lang}>{home}</LanguageProvider>)
+
+    const byline = listCard(container).getByText(name, { exact: false })
+    expect(byline.textContent!.startsWith(`${name} · 2026-12-27`)).toBe(true)
+    expect(container.querySelector('a[href^="/authors/null"]')).toBeNull()
+    expect(listCard(container).queryByRole('link', { name })).toBeNull()
   })
 })
 

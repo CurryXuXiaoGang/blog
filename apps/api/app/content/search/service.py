@@ -8,6 +8,7 @@ from typing import cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Language
+from app.content.schemas import Byline
 from app.content.search.index import IndexedPost, SearchIndex
 from app.content.search.related import rank_related
 from app.content.search.schemas import (
@@ -93,6 +94,12 @@ def _score(patterns: list[re.Pattern[str]], post: IndexedPost) -> int:
     return sum(weight for p in patterns for field, weight in fields if p.search(field))
 
 
+def _shown(post: IndexedPost, with_authors: bool) -> Byline | None:
+    """A departed writer's post says so even with profiles off, or it would pass for the site's."""
+    author = post.author
+    return author if with_authors or (author and author.departed) else None
+
+
 def _hit(patterns: list[re.Pattern[str]], post: IndexedPost, with_authors: bool) -> SearchHit:
     return SearchHit(
         slug=post.slug,
@@ -100,7 +107,7 @@ def _hit(patterns: list[re.Pattern[str]], post: IndexedPost, with_authors: bool)
         published_at=post.published_at.astimezone(UTC),
         snippet=_segments(snippet(patterns, post.body, post.summary)),
         language=cast(Language, post.language),
-        author=post.author if with_authors else None,
+        author=_shown(post, with_authors),
     )
 
 
@@ -124,7 +131,7 @@ async def related_posts(
                 title=post.title,
                 published_at=post.published_at.astimezone(UTC),
                 language=cast(Language, post.language),
-                author=post.author if with_authors else None,
+                author=_shown(post, with_authors),
             )
             for post in ranked
         ]

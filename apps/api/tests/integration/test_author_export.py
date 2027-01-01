@@ -1,0 +1,389 @@
+"""Export: a writer takes what they wrote with them, and nothing of anyone else's.
+
+Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import uuid
+import zipfile
+from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import boto3
+import httpx
+import pytest
+from fastapi import FastAPI
+from moto import mock_aws
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Message, Receive, Scope, Send
+
+from app.core.storage import StorageUnavailable
+from tests.image_samples import png
+from tests.integration.admin_client import (
+    AUTHOR,
+    STRANGER,
+    WRITER,
+    WRITER_B,
+    admin_client,
+    build_app,
+    publish_as_owner_approved,
+    same_app_client,
+    token,
+)
+from tests.integration.author_content import (
+    AT,
+    BIO,
+    PEN_NAME,
+    image_row,
+    seed_others,
+    seed_writer,
+    stored_rows,
+    working_copy,
+)
+from tests.integration.posts_factory import make_post
+
+ENDPOINT = "http://s3.invalid"
+BUCKET = "curryxu-media-test"
+_ADMIN = "/api/v1/admin"
+_STATUS = f"{_ADMIN}/my-data"
+_EXPORT = f"{_STATUS}/export"
+
+
+@pytest.fixture
+def bucket() -> Iterator[Any]:
+    with mock_aws():
+        client = boto3.session.Session().client(
+            "s3", region_name="ap-southeast-1", endpoint_url=ENDPOINT
+        )
+        client.create_bucket(
+            Bucket=BUCKET, CreateBucketConfiguration={"LocationConstraint": "ap-southeast-1"}
+        )
+        yield client
+
+
+@pytest.fixture
+def app(postgres_url: str, bucket: Any, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+    async def never(*_: object) -> None:
+        return
+
+    monkeypatch.setattr("app.main.run_sweep", never)
+    return build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+
+
+@pytest.fixture
+async def writer(
+    app: FastAPI, postgres_url: str, db_session: AsyncSession
+) -> AsyncIterator[httpx.AsyncClient]:
+    await seed_writer(db_session)
+    async with admin_client(postgres_url, app=app, sub=WRITER) as client:
+        yield client
+
+
+async def _create(client: httpx.AsyncClient, slug: str, body: str) -> str:
+    post_id = str(uuid.uuid4())
+    content = {
+        "id": post_id,
+        "slug": slug,
+        "title": f"标题 {slug}",
+        "summary": '摘要: "引号"',
+        "bodyMarkdown": body,
+        "tags": ["林一的标签"],
+        "language": "en",
+    }
+    response = await client.post(f"{_ADMIN}/posts", json=content)
+    assert response.status_code == 201, response.text
+    return post_id
+
+
+async def _upload(client: httpx.AsyncClient, width: int = 4) -> dict[str, Any]:
+    response = await client.put(
+        f"{_ADMIN}/media/{uuid.uuid4()}",
+        content=png(width, 3),
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    assert response.status_code == 201, response.text
+    image: dict[str, Any] = response.json()
+    return image
+
+
+def _file_name(image: dict[str, Any]) -> str:
+    return f"images/{uuid.UUID(image['id']).hex}.png"
+
+
+def _key(image: dict[str, Any]) -> str:
+    return f"media/{uuid.UUID(image['id']).hex}.png"
+
+
+async def _download(client: httpx.AsyncClient) -> dict[str, bytes]:
+    response = await client.get(_EXPORT)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/zip"
+    assert response.headers["content-disposition"] == 'attachment; filename="my-blog-content.zip"'
+    assert response.headers["cache-control"] == "private, no-store"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.testzip() is None
+        assert {entry.compress_type for entry in archive.infolist()} <= {zipfile.ZIP_STORED}
+        assert len(archive.namelist()) == len(set(archive.namelist()))
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+def _parsed(document: bytes) -> tuple[dict[str, Any], str]:
+    head, body = document.decode().removeprefix("---\n").split("\n---\n\n", 1)
+    pairs = (line.split(": ", 1) for line in head.split("\n"))
+    return {key: json.loads(value) for key, value in pairs}, body
+
+
+async def test_导出自己的内容__导出内容(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+) -> None:
+    await seed_others(db_session)
+    image, gone = await _upload(writer), await _upload(writer)
+    assert (await writer.post(f"{_ADMIN}/media/{gone['id']}/delete")).status_code == 204
+    draft = await _create(writer, "not-yet", "草稿正文")
+    dropped = await _create(writer, "dropped", "删掉的草稿")
+    response = await writer.post(f"{_ADMIN}/posts/{dropped}/delete", json={"version": 1})
+    assert response.is_success, response.text
+    live = await _create(writer, "hello", f"线上版 ![图]({image['url']})")
+    await publish_as_owner_approved(app, writer, live)
+    edit = {"slug": "hello", "title": "改后标题", "summary": "改后摘要", "bodyMarkdown": "修改版"}
+    saved = await writer.put(f"{_ADMIN}/posts/{live}", json={"version": 2, **edit})
+    assert saved.status_code == 200, saved.text
+    # published and not edited since: no file of changes
+    same = await _create(writer, "same", "没改过")
+    await publish_as_owner_approved(app, writer, same)
+
+    files = await _download(writer)
+
+    assert set(files) == {
+        "posts/hello.md",
+        "posts/hello.changes.md",
+        "posts/same.md",
+        f"drafts/{draft}.md",
+        _file_name(image),
+        "profile.json",
+    }
+    head, body = _parsed(files["posts/hello.md"])
+    assert body == f"线上版 ![图]({image['url']})"
+    assert head.pop("publishedAt") and head.pop("updatedAt")
+    assert head == {
+        "title": "标题 hello",
+        "summary": '摘要: "引号"',
+        "slug": "hello",
+        "tags": ["林一的标签"],
+        "language": "en",
+        "status": "published",
+    }
+    changed, body = _parsed(files["posts/hello.changes.md"])
+    assert (changed["title"], changed["summary"], body) == ("改后标题", "改后摘要", "修改版")
+    head, body = _parsed(files[f"drafts/{draft}.md"])
+    assert (head["slug"], head["status"], head["publishedAt"], body) == (
+        "not-yet",
+        "draft",
+        None,
+        "草稿正文",
+    )
+    stored = bucket.get_object(Bucket=BUCKET, Key=_key(image))["Body"].read()
+    assert files[_file_name(image)] == stored
+    assert json.loads(files["profile.json"]) == {"handle": "linyi", "name": PEN_NAME, "bio": BIO}
+
+
+async def test_导出自己的内容__导出内容_站长只有归属为空的(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+) -> None:
+    await seed_others(db_session)
+    for marker in ("removed", "departed"):
+        await make_post(db_session, f"{marker}-post", published_at=AT, user_id=marker)
+        db_session.add_all([image_row(marker), working_copy(marker)])
+    await db_session.commit()
+    await _upload(writer)
+    await _create(writer, "linyi-draft", "林一的正文")
+    rows = await stored_rows(db_session)
+    for row in rows["media"]:
+        bucket.put_object(Bucket=BUCKET, Key=f"media/{row['id'].hex}.png", Body=b"x")
+    drafts = {
+        f"drafts/{row['id']}.md"
+        for row in rows["post_working_copies"]
+        if row["user_id"] is None and row["deleted_at"] is None
+    }
+    images = {
+        f"images/{row['id'].hex}.png"
+        for row in rows["media"]
+        if row["user_id"] is None and row["deleted_at"] is None
+    }
+    assert drafts and images
+
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        status = await owner.get(_STATUS)
+        files = await _download(owner)
+
+    assert status.json() == {"isOwner": True, "retryAfterSeconds": 0, "imagesAvailable": True}
+    assert set(files) == {
+        "posts/curry-live.md",
+        "posts/curry-off.md",
+        "profile.json",
+        *drafts,
+        *images,
+    }
+    assert _parsed(files["posts/curry-off.md"])[0]["status"] == "unpublished"
+    assert json.loads(files["profile.json"])["handle"] == "curry"
+
+
+async def test_导出自己的内容__导出内容_没有内容时只含资料(writer: httpx.AsyncClient) -> None:
+    status = await writer.get(_STATUS)
+
+    assert status.json() == {"isOwner": False, "retryAfterSeconds": 0, "imagesAvailable": True}
+    assert set(await _download(writer)) == {"profile.json"}
+
+
+async def test_导出自己的内容__超过次数与未登录(app: FastAPI, writer: httpx.AsyncClient) -> None:
+    now = datetime(2026, 12, 1, 10, tzinfo=UTC)
+    app.state.clock = lambda: now
+    for _ in range(3):
+        await _download(writer)
+    app.state.clock = lambda: now + timedelta(hours=1)
+
+    refused = await writer.get(_EXPORT)
+
+    assert refused.status_code == 429, refused.text
+    assert refused.json()["retryAfterSeconds"] == 23 * 3600
+    assert refused.headers["retry-after"] == str(23 * 3600)
+    assert (await writer.get(_STATUS)).json()["retryAfterSeconds"] == 23 * 3600
+    # each account has its own count
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        await _download(owner)
+    async with same_app_client(app, sub=None) as nobody:
+        for address in (_STATUS, _EXPORT):
+            assert (await nobody.get(address)).status_code == 401
+            stranger = await nobody.get(
+                address, headers={"Cookie": f"cx_access={token(sub=STRANGER)}"}
+            )
+            assert (stranger.status_code, stranger.json()["code"]) == (403, "not_author")
+    app.state.clock = lambda: now + timedelta(hours=24)
+    await _download(writer)
+
+
+@pytest.mark.parametrize("failure", ["存储不可用", "对象缺失"])
+async def test_导出自己的内容__图片存储故障(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    image = await _upload(writer)
+
+    async def unavailable(*_: str) -> None:
+        raise StorageUnavailable
+
+    with monkeypatch.context() as broken:
+        if failure == "对象缺失":
+            original = bucket.get_object(Bucket=BUCKET, Key=_key(image))["Body"].read()
+            bucket.delete_object(Bucket=BUCKET, Key=_key(image))
+        else:
+            broken.setattr(app.state.storage, "get", unavailable)
+            broken.setattr(app.state.storage, "exists", unavailable)
+        for _ in range(4):
+            response = await writer.get(_EXPORT)
+            assert response.status_code == 503, response.text
+            assert response.json()["code"] == "storage_unavailable"
+        status = await writer.get(_STATUS)
+        assert status.json() == {"isOwner": False, "retryAfterSeconds": 0, "imagesAvailable": False}
+    if failure == "对象缺失":
+        bucket.put_object(Bucket=BUCKET, Key=_key(image), Body=original)
+
+    # none of the failures was counted
+    for _ in range(3):
+        await _download(writer)
+    assert app.state.reader_memory.used == 0
+
+
+async def _raw_export(app: FastAPI, sent: list[Message], *, lost_after: int | None = None) -> None:
+    """The export as the server sees it sent; with `lost_after`, the connection breaks then."""
+    scope: Scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": _EXPORT,
+        "raw_path": _EXPORT.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"test"), (b"cookie", f"cx_access={token(sub=WRITER)}".encode())],
+        "server": ("test", 80),
+        "client": ("127.0.0.1", 1),
+    }
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b""}
+
+    async def send(message: Message) -> None:
+        if lost_after is not None and len(sent) >= lost_after:
+            raise OSError("connection lost")
+        sent.append(message)
+
+    receiving: Receive = receive
+    sending: Send = send
+    await app(scope, receiving, sending)
+
+
+async def test_导出自己的内容__图片存储故障_中途缺失时中断(
+    app: FastAPI, writer: httpx.AsyncClient, bucket: Any
+) -> None:
+    images = [await _upload(writer, 4), await _upload(writer, 5)]
+    # the second in the order of the export, so that the probe of the first succeeds
+    later = max(images, key=lambda image: uuid.UUID(image["id"]))
+    bucket.delete_object(Bucket=BUCKET, Key=_key(later))
+    sent: list[Message] = []
+
+    with pytest.raises(Exception, match="export interrupted"):
+        await _raw_export(app, sent)
+
+    assert sent[0]["status"] == 200
+    assert all(message["more_body"] for message in sent[1:])
+    received = b"".join(message["body"] for message in sent[1:])
+    assert received
+    with pytest.raises(zipfile.BadZipFile):
+        zipfile.ZipFile(io.BytesIO(received))
+    assert app.state.reader_memory.used == 0
+
+
+async def test_导出自己的内容__导出内容_连接断开时归还内存额度(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    await _upload(writer)
+    whole: list[Message] = []
+    await _raw_export(app, whole)
+    image_at = next(i for i, m in enumerate(whole) if m.get("body", b"").startswith(b"\x89PNG"))
+
+    # held here so that nothing but the response itself can give the budget back
+    with pytest.raises(BaseException) as lost:
+        await _raw_export(app, [], lost_after=image_at)
+
+    assert lost.value is not None
+    assert app.state.reader_memory.used == 0
+
+
+async def test_导出自己的内容__导出内容_只含调用者的行(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+) -> None:
+    await seed_others(db_session)
+    await _create(writer, "mine", "正文")
+    rows = await stored_rows(db_session)
+    for row in rows["media"]:
+        bucket.put_object(Bucket=BUCKET, Key=f"media/{row['id'].hex}.png", Body=b"x")
+
+    async with same_app_client(app, sub=WRITER_B) as other:
+        files = await _download(other)
+
+    assert "posts/yi-live.md" in files
+    assert not any("curry" in name for name in files)
+    assert json.loads(files["profile.json"])["handle"] == "yi"
+    assert set(await _download(writer)) == {
+        "profile.json",
+        *(f"drafts/{r['id']}.md" for r in rows["post_working_copies"] if r["user_id"] == WRITER),
+    }
