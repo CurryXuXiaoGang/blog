@@ -29,6 +29,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | P6 | 两处现有断言要改：占位灰字两条换成 D6 的文字；「随输入过滤」里 `queryByRole('group')` 改为按名称「用过的标签」查 | 分类组恒在、占位文字按 D6 改；其余现有断言不动 |
 | P7 | 分类名单的测试写在 `TagField.test.tsx`，不新建 `lib/categories.test.ts` | 避免与 `add-home-categories` 新增同名文件冲突 |
 | P8 | 加 Task 3（编辑页层面的测试与 D13），原 Task 3 改为 Task 4 | 协调者的任务书要求「特别注意」每条都有测试（2027-01-01） |
+| P9 | `apps/web/eslint.config.mjs` 那条中文规则的忽略名单加一行 `src/lib/categories.ts` | design.md D17，协调者批准（2027-01-01） |
 
 ## Tasks
 
