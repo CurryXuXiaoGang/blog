@@ -84,6 +84,18 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: 草稿 PR 上的 `make check` 与 `make e2e`
 - Commit: `docs(spec): record the evidence of update-guest-limits`
 
+### Task 7: 退出和注销不被排队挡住
+- OpenSpec tasks: 1.4
+- Proves: media / 别人传图不挡住站长；author-data / 退出写作（退出时仍有写请求）、账号注销后处理作者内容（直接注销、处理失败、注销时仍有写请求）
+- Files: Modify `apps/api/app/content/media/service.py`（`upload`）、`apps/api/app/content/author_data/router.py`（声明 429）、`apps/web/src/features/author-data/DataPanel.tsx`、接口客户端（`make api-client`）；Test `apps/api/tests/integration/`、`DataPanel.test.tsx`
+- Interfaces: 不变。`remove_author`、注销通知、`/leave` 不加排队、名额或时限
+- RED: 先写失败测试：别人的两个处理名额被卡住时，正在等 `media:guests` 的作者收到注销通知（退出同样）2 秒内 204；页面收到 `too_fast` 时写「操作太快，{n} 秒后再试」（中英文）
+- 其余测试（真实数据库，会卡住的假存储）：没有在途请求的作者在 2 个处理中、其余排队（含删除和恢复）时收到注销通知，2 秒内 204、内容清掉、名额数前后不变；排队等名额的作者同样 2 秒内 204，之后那张图 401（退出为 403 `not_author`）、什么都没存、名额归还；本人图片正卡在存储时通知不先回 2xx，存储返回后才 204 且内容清掉；清理中途出错不是 2xx、什么都没改、再发成功；提交之后的清扫在名额全占时也能移走文件且不占名额；注销提交后 `write_rate` 里没有该账号
+- 反证: 让清理先拿 `image_work`，第一条必须失败，改回
+- GREEN: 把 `hold_membership` 挪到两把锁之后、第一次查图片之前
+- Verify: 相关后端集成、`DataPanel.test.tsx`、ruff、mypy、tsc、eslint、prettier
+- Commit: `fix(api): ...`、`fix(web): ...`
+
 ## Review Focus
 
 1. 有没有哪条路让站长的上传或公开页面等别人。
@@ -100,3 +112,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 2.1、2.2 | 4 |
 | 3.1、3.2 | 5 |
 | 3.3 | 6 |
+| 1.4 | 7 |
