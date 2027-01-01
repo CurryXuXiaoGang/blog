@@ -1,0 +1,149 @@
+# Implementation Plan: add-post-review
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development（逐 Task 执行；本仓库禁止 Native / executing-plans）。步骤用 RED → GREEN → Verify → Commit。
+
+Spec: openspec/changes/add-post-review/
+Execution: superpowers:subagent-driven-development
+Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
+
+**Goal:** 站长以外的人写的文章，没有站长通过就不会公开；通过的就是他看到的那一版。
+
+**Architecture:** 新目录 `content/review/`（router → service → repositories → models）；发布仍走 `AdminService`，以作者的归属调用。
+
+**Tech Stack:** FastAPI、SQLAlchemy 2 异步、Alembic、Next.js 16 / React 19、pytest、Vitest、Playwright。零新依赖。
+
+## Global Constraints
+
+- 「`repositories` 是**唯一**发 SQL 的地方。」「`core` 不得依赖 `content`」「迁移必须向前兼容」「已应用的迁移文件不得修改」（arch.md §3）
+- 「**不记录密码、令牌、手机号、证件号与完整请求体**」（arch.md §4）；另外不记账号编号、标题、原因。
+- 「**不 mock 数据库**」「测试名包含 Requirement 或 Scenario 的名称。」（arch.md §5、sdd-standard §4）
+- 锁的次序固定：工作稿行 → `lock_quota("posts:<账号>")`。审核记录只在持有工作稿行锁时读来做决定，并用 `populate_existing`。
+- 站长（`owner_id is None`）的每一条现有行为不变；现有站长测试除额度字段改名外一条都不改。
+- 前端接口调用经生成客户端，改接口后 `make api-client`；「禁止 `any`」；组件里禁止写死色值、字号、间距；新文字中英文一起加；后端新的中文提示登记进 `serverReasons.json`。
+- 后端测试在 `apps/api` 下跑。测试账号用 `tests/integration/admin_client.py`（`AUTHOR` 站长、`WRITER`、`WRITER_B`、`STRANGER`、`add_writer`）。
+- 「**绿灯 = `make check` 通过。**」（arch.md §2）：整套由 GitHub 在草稿 PR 上跑；本机只跑相关测试。
+
+## Tasks
+
+### Task 1: 审核记录表
+- OpenSpec tasks: 1.1
+- Proves: post-review / 提交审核（数据约束）
+- Files: Create `apps/api/alembic/versions/<日期>_<接在 main 最后一个后面>_post_reviews.py`、`apps/api/app/content/review/{__init__,models}.py`；Modify `app/models.py`；Test `tests/integration/test_migrations.py`、Create `tests/integration/test_review_schema.py`
+- Interfaces: `class PostReview(Base)`（不用 `TimestampMixin`），七列见 design「新增存储」；约束名 `state`、`reason_when_returned`；`post_id` 外键到 `post_working_copies.id`
+- RED: 表恰有七列；写入 pending 带原因、returned 不带原因、重复 submission_id、空 user_id 都失败；升级再降级干净。预期失败：没有这张表。
+- GREEN: 迁移与模型；降级删表。
+- Verify: `uv run pytest tests/integration/test_migrations.py tests/integration/test_review_schema.py`
+- Commit: `feat(api): add the table of posts waiting for review`
+
+### Task 2: 提交与撤回
+- OpenSpec tasks: 1.2、1.5
+- Proves: post-review / 提交审核、提交的图片必须都在、提交留下一行记录
+- Files: Create `app/content/review/{repositories,schemas,service}.py`、`tests/integration/test_review_submit.py`；Modify `app/content/{admin_router,admin_schemas,admin_service,repositories}.py`、`app/content/media/service.py`
+- Interfaces: `ReviewState = Literal["pending", "returned"]`；`class OwnReview(CamelModel): state; submitted_at; reason: str | None`；`AdminPostSummary.review: OwnReview | None`；`AdminService.submit(post_id, version) -> AdminPost`、`withdraw(post_id, version) -> AdminPost`；`media.service.mentioned_media_ids(body: str) -> set[uuid.UUID]`（`/media/([0-9a-f]{32})`，与 `media.repositories.reference` 一致）；仓储 `lock_state(session, post_id) -> PostReview | None`、`put_pending(...)`、`delete_review(session, post_id)`
+- RED: 规格三条需求的每个场景；`test_提交的图片必须都在__先写编号后传图` 分四种写法（普通、完整网址、不带尺寸、HTML 注释）；日志：用 `setup_logging` 装上的真实格式器输出这一行，`json.loads` 后 `message == "review_submitted"`、`level == "INFO"`，键只有 timestamp、level、logger、message；提交失败、重发已在等待审核的提交时都没有这一行。预期失败：路由 405/404。
+- GREEN: `submit` 次序：锁工作稿 → `check_version` → `check_publishable` → 现有 `check_images`（核对尺寸与后缀），再另查 `mentioned_media_ids` 里每个编号都是本人未删的图（合成一个 `check_reviewed_images`，只供提交与通过用，不改 `check_images`）→ 地址被别的文章用过则 `slug_taken` → 站长 409 `owner_publishes` → 已发布且无修改 409 `nothing_to_review` → 已在等待审核时原样返回（响应丢失后重发）→ 写记录、新 `submission_id`、清原因 → 提交 → `logger.info("review_submitted")`。提交与撤回不改工作稿版本号。列表查询外连 `post_reviews`。
+- Verify: `uv run pytest tests/integration/test_review_submit.py tests/integration/test_admin_posts.py tests/unit/test_reasons_registered.py`
+- Commit: `feat(api): let writers submit a post for review and take it back`
+
+### Task 3: 等待审核时锁住
+- OpenSpec tasks: 1.3
+- Proves: post-review / 等待审核时不能改、等待审核时下线；design D11
+- Files: Modify `app/content/admin_service.py`；Test `tests/integration/test_review_locks.py`（新建）
+- Interfaces: `AdminService._refuse_under_review(post_id) -> None`（409 `under_review`），在持有行锁之后调用
+- RED: 保存改了内容的 409、内容相同的 200；放弃、删除 409；下线成功并删记录；草稿等待审核时下线 409 `not_published`；已发布文章被退回后放弃修改，`review` 为 null、数据库里没有原因；被退回后下线，原因仍在；保存与提交同时到达（`overlapped`）时，要么提交的是新内容，要么保存得到 409。
+- GREEN: `save` 在发现内容不同之后、写入之前检查；`discard`、`delete_draft` 在等待审核时 409；成功时若有 returned 记录，同一事务里 `delete_review`（`discard` 没有可放弃的修改而提前返回时也删）。`unpublish` 成功时只删 pending 记录，returned 的留着。
+- Verify: `uv run pytest tests/integration/test_review_locks.py tests/integration/test_admin_save.py tests/integration/test_admin_unpublish_discard.py tests/integration/test_admin_posts.py`
+- Commit: `feat(api): keep a post as submitted while it waits for review`
+
+### Task 4: 只有站长能直接发布，提交上限
+- OpenSpec tasks: 1.4、2.1
+- Proves: post-authoring / 发布与更新、写作页显示我的额度；post-review / 提交次数上限
+- Files: Modify `app/content/{admin_service,admin_schemas,repositories}.py`、`app/core/quota/limits.py`、`app/main.py`；Test `tests/integration/{test_admin_publish,test_admin_ownership,test_author_profiles,test_post_list_api,test_post_detail_api,test_media_library,test_credential_privacy}.py`、`tests/integration/admin_client.py`
+- Interfaces: `Limits.pending_reviews: int | None`、`Limits.daily_submits: int | None`（站长 None，其他 3、10），删除 `daily_publishes`；`app.state.submit_rate = KeyedWindowCounter(10, 86400)`；`count_pending(session, *, owner_id) -> int`；`AdminQuota.pending_reviews`、`pending_reviews_limit`；测试助手 `async def publish_as_owner_approved(app, writer_client, post_id) -> None`（Task 6 之前先用 `posts_factory` 直接造已发布的文章）
+- RED: 站长以外发布三种状态都 403 `review_required`；同时提交第 3、4 篇一成一败；10 次之后 429 带 Retry-After；站长不限。
+- GREEN: `publish` 第一句对 `owner_id is not None` 抛 403；发布主体（含现有的 `check_images`）移到 `_publish_locked`，供 Task 6 用，站长走的检查一项不多、一项不少。上限在锁 `posts:<账号>` 后数，次数在提交前最后一步 `take`，超出时回滚。删掉 `_check_publish_limit` 与它的测试。
+- Verify: `uv run pytest tests/integration/test_admin_publish.py tests/integration/test_admin_ownership.py tests/integration/test_review_submit.py tests/integration/test_author_profiles.py tests/integration/test_post_list_api.py tests/integration/test_post_detail_api.py tests/integration/test_media_library.py tests/integration/test_credential_privacy.py`
+- Commit: `feat(api): let only the site owner publish directly`
+
+### Task 5: 站长读待审核
+- OpenSpec tasks: 2.2
+- Proves: post-review / 审核接口只对站长开放、待审核列表、查看提交的那一版
+- Files: Create `app/content/review/router.py`、`tests/integration/test_review_read.py`；Modify `app/core/admin.py`、`app/router.py`、`app/content/review/*`、`tests/integration/test_admin_access.py`
+- Interfaces: `async def require_owner(request) -> None`、`class OwnerRoute(APIRoute)`（请求体解析之前运行）；`ReviewService(session, *, public_site_url, clock)`，`list_pending(page, page_size)`、`get(submission_id)`、`author_of(submission_id) -> str`；`review_gone` 为 `NotFoundError`（读）或 `ConflictError`（写）
+- RED: 用 `_admin_operations` 找出全部 `/admin/reviews` 路由，四种身份逐个断言；404 的正文与头和 `/api/v1/admin/no-such` 逐字节相同；没配置站长时全部 404；没过两步验证的作者也是 404，不是 mfa_required。图片：用到的 200，没用到的、别人的、已删的、撤回后、退回后的 404；退回后作者再保存的内容在列表和详情里都找不到。响应全文找不到账号编号。
+- GREEN: `require_owner`：验令牌（401）→ 与站长编号常数时间比较，不等则 `NotFoundError("Not Found")` → `mfa` → Origin。查询连工作稿时要求 `copy.user_id == review.user_id`、未删除、`copy.version == review.version`。图片用 `MediaService(owner_id=<作者>)`，编号须在 `mentioned_media_ids(正文)` 里。现有「每一个注册的写作路由都拒绝无权账号」把审核路由分开断言 404，其余不变。
+- Verify: `uv run pytest tests/integration/test_review_read.py tests/integration/test_admin_access.py`
+- Commit: `feat(api): show the site owner what waits for review`
+
+### Task 6: 通过与退回
+- OpenSpec tasks: 2.3、2.4
+- Proves: post-review / 通过并发布、通过的就是看到的那一版、退回并写原因、等待审核时下线
+- Files: Modify `app/content/review/{router,service,repositories,schemas}.py`、`app/content/admin_service.py`；Create `tests/integration/test_review_decide.py`
+- Interfaces: `ReviewService.approve(submission_id) -> Approved(public_url: str)`、`give_back(submission_id, reason) -> None`；`AdminService.publish_reviewed(post_id, *, submission_id, version) -> AdminPost`
+- RED: 每个场景；并发用 `overlapped`：通过对撤回、通过对退回、通过对下线、通过对「撤回、改、再提交」，每种断言恰有一个成功，并断言读者看到的内容。通过对删图：要么 400 `missing_image` 且仍在等待审核，要么已公开而那张图是 404，任何时候都不显示别的图。通过后带旧版本号保存得到 409 `version_conflict`。通过后 `posts.user_id` 是作者；站长的 `/admin/posts` 里没有它；首次发布时间在第二次通过后不变。
+- GREEN: 按编号不加锁读出文章与作者 → 以作者归属锁工作稿（拿不到即 409）→ 重读审核记录，编号、state、版本任一不符即 409 `review_gone` → `check_reviewed_images` → 删记录 → `_publish_locked` → 一次提交。抛错时整个事务回滚，记录还在。以后有 `hold_membership` 时它的 403 要换成 409 `review_gone`。
+- Verify: `uv run pytest tests/integration/test_review_decide.py tests/integration/test_admin_publish.py`
+- Commit: `feat(api): publish exactly what the site owner approved`
+
+### Task 7: 没通过的哪里都看不到
+- OpenSpec tasks: 2.5、2.6、2.7
+- Proves: post-review / 没通过的内容不公开、图片编号不换内容、代存的草稿不进审核
+- Files: Create `tests/integration/test_review_privacy.py`；Modify `tests/integration/test_agent_drafts.py`
+- Interfaces: 测试助手 `async def public_answers(client, *, slugs, tags, month, handle, query, image_names) -> dict[str, tuple[int, bytes]]`，键是 design 出口表里的每个出口
+- RED: 先写「通过后每个出口都找得到标记词」作反证，再写三种没通过的状态：新文章等待审核、被退回、已发布又改过（等待审核与被退回各一次）。标题、摘要、正文、标签、地址、图片各用一个独有的标记词。搜索先建好缓存再提交。图片：通过后依次同编号再传、删除后再传、恢复、别人同编号上传，每一步都逐字节比较公开地址返回的内容。
+- GREEN: 预期不用改实现；有一处不过就停下修。
+- Verify: `uv run pytest tests/integration/test_review_privacy.py tests/integration/test_agent_drafts.py`
+- Commit: `test(api): pin that nothing unreviewed is public`
+
+### Task 8: 写作页的接口与保存控制器
+- OpenSpec tasks: 3.1
+- Proves: post-review / 等待审核时不能改
+- Files: Modify `apps/web/src/lib/admin-api.ts`、`features/post-authoring/{saveController.ts,reasons.ts,serverReasons.json,SaveStatus.tsx,messages.ts}` 与各自测试；生成 `apps/api/openapi.json`、`apps/web/src/lib/api-client/`
+- Interfaces: `ActionKind` 加 `'submit' | 'withdraw'`；`AdminFailure` 加 `under_review`、`not_under_review`、`nothing_to_review`、`review_required`、`{kind: 'pending_limit'; limit}`、`{kind: 'submit_limit'; limit}`，删 `daily_publish_limit`；`AdminPost.review` 可缺（旧接口），缺时当 null
+- RED: 提交前先存好没保存的内容；提交的回音丢了，重读后按 `review.state` 认定；保存得到 `under_review` 时停止自动保存、重读文章、保留输入和本机备份；撤回后能继续保存。
+- GREEN: `isDone('submit')` 是 `review?.state === 'pending'`，`isDone('withdraw')` 相反；`submit` 与 `publish` 一样要求内容就是作者确认时看到的。
+- Verify: `pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring`；`make api-contract`
+- Commit: `feat(web): submit posts for review from the editor`
+
+### Task 9: 列表与编辑页
+- OpenSpec tasks: 3.2、3.3
+- Proves: post-authoring / 文章管理列表、按文章状态提供操作、写作页显示我的额度
+- Files: Modify `features/post-authoring/{PostTable,StatusBadge,Actions,Editor,QuotaCard}.tsx`、`{confirmText,messages}.ts`、`write.module.css` 与测试；Create `features/post-authoring/ReviewNote.tsx`、`apps/web/e2e/write-review.spec.ts`；Modify `e2e/seed.ts`、`e2e/write-quota.spec.ts`
+- Interfaces: `Actions` 与 `Editor` 接 `isOwner: boolean`（来自 `api.me()`，旧接口当站长）；`ReviewNote({review})` 显示状态与原因，原因是纯文字，`lang` 不设
+- RED: 规格每个场景；站长页面快照与现在相同；等待审核时输入框、图片、标签、语言都只读；确认框写明「提交后要等站长通过才公开，等待期间不能改」；英文界面。e2e：提交 → 撤回 → 改 → 再提交 →（测试用站长的登录直接请求 `/api/v1/admin/reviews/<编号>/return`，后台页面在 ⑥）→ 看到原因 → 再提交 →（站长通过）→ 匿名能打开。
+- GREEN: 文案：「提交审核」Submit for review、「撤回」Withdraw、「等待审核」Waiting for review、「需要修改」Changes needed、「修改等待审核」Changes waiting for review、「修改需要再改」Changes need more work。
+- Verify: `pnpm --dir apps/web exec vitest run src/features/post-authoring src/app/write`；`make e2e E2E_ARGS="e2e/write-review.spec.ts e2e/write-quota.spec.ts e2e/write-list.spec.ts"`
+- Commit: `feat(web): show writers where their posts are in review`
+
+### Task 10: 收尾
+- OpenSpec tasks: 3.4
+- Proves: 全部
+- Files: Modify `docs/baseline/prod.md`（§3 加 `post-review`）；Create `openspec/changes/add-post-review/verification.md`
+- Interfaces: 无
+- RED: 无新测试（文档与验证）
+- GREEN: 合最新 origin/main，重新生成接口客户端；迁移接到最后一个后面。
+- Verify: 草稿 PR 上的 `make check` 与 `make e2e`；结果与提交号写进 verification.md
+- Commit: `docs(spec): record the evidence of add-post-review`
+
+## Review Focus
+
+1. 有没有任何一条路能让站长以外的人的内容变成 `published` 而不经过 `approve`。
+2. 站长看的时候，作者撤回、改、下线、删图、再提交：通过必须失败或公开的就是看到的。
+3. 审核接口对作者本人也是 404，没过两步验证的站长仍是 403。
+4. 正文里任何写法的图片编号在通过时都已有图。
+5. 站长自己的写作、发布、代存逐字不变。
+
+## Coverage: tasks.md → Plan Task
+
+| tasks.md | Plan Task |
+|---|---|
+| 1.1 | 1 |
+| 1.2、1.5 | 2 |
+| 1.3 | 3 |
+| 1.4、2.1 | 4 |
+| 2.2 | 5 |
+| 2.3、2.4 | 6 |
+| 2.5、2.6、2.7 | 7 |
+| 3.1 | 8 |
+| 3.2、3.3 | 9 |
+| 3.4 | 10 |
