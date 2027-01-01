@@ -24,6 +24,10 @@
 
 整套检查（`make check`、`make e2e`，含全量测试、构建和首屏脚本体积）本机没有运行，等 PR 上 GitHub 的结果。
 
+### 合并 main 以后（`b43f7c0c`，含 PR #46、#49）
+
+合并没有冲突。四个新测试文件加订阅页、`reader-data`、`post-reactions/messages`、首页、标签页、归档页的测试：10 个文件、311 passed，没有超时。`typecheck`、`lint`、`format:check` 都退出 0。ESLint 登记的字表没有新增，没有漏查的。
+
 ### Scenario → 测试
 
 本 change 为 `skip_specs`，没有 Scenario。
