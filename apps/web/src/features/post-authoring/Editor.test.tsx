@@ -240,6 +240,8 @@ describe('身份不够时的页面', () => {
     ['mfa_required', '需要两步验证'],
     ['not_author', '这个账号没有写作权限'],
     ['still_unauthenticated', '登录状态无法确认'],
+    ['not_started', '先填一下笔名'],
+    ['writing_paused', '写作暂时关闭'],
   ] as const)('身份不够时的页面 / 打开新文章时 %s：换成原因', async (kind, title) => {
     api.me.mockResolvedValue(failed({ kind }))
 
@@ -281,6 +283,28 @@ describe('身份不够时的页面', () => {
     expect(api.get).toHaveBeenCalledTimes(1)
     expect(field('标题')).toHaveValue('')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('身份不够时的页面 / 编辑途中被停写：输入与本机备份都在，不再自动保存', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(
+      failed({ kind: 'writing_stopped', stoppedAt: 1799129002, canLeave: true }),
+    )
+    await open(ID)
+    type('标题', '改过')
+    await pass(3000)
+
+    expect(field('标题')).toHaveValue('改过')
+    expect(readBackup(ID)?.title).toBe('改过')
+    expect(screen.getByText('你的写作已在 2027-01-05 14:03:22 被站长停掉')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '导出或退出写作' })).toHaveAttribute(
+      'href',
+      '/write/data',
+    )
+
+    type('标题', '又改')
+    await pass(60_000)
+    expect(api.save).toHaveBeenCalledTimes(1)
   })
 
   it('身份不够时的页面 / 编辑途中失去权限：表单与输入仍在，按钮旁给出提示', async () => {

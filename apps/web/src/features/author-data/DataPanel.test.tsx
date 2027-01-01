@@ -515,3 +515,53 @@ describe('导出自己的内容__重新查看失败后的重试', () => {
     expect(assign).not.toHaveBeenCalled()
   })
 })
+
+describe('退出的回应丢了也认得出', () => {
+  const GONE: AdminFailure[] = [
+    { kind: 'not_started' },
+    { kind: 'writing_stopped', stoppedAt: 1799129002, canLeave: false },
+    { kind: 'mfa_required' },
+    { kind: 'not_author' },
+  ]
+
+  async function leaveAnswered(first: AdminFailure) {
+    api.leave.mockResolvedValueOnce(failed(first))
+    await show()
+    fireEvent.click(agree())
+  }
+
+  it.each(GONE)('已经退出的四种答复：再问得 $kind 即「已退出写作」', async (now) => {
+    await leaveAnswered({ kind: 'network' })
+    api.myData.mockResolvedValueOnce(failed(now))
+    await press('退出写作')
+
+    expect(screen.getByRole('heading', { level: 2, name: '已退出写作' })).toBeInTheDocument()
+    expect(screen.queryByText('没有退出成功')).toBeNull()
+  })
+
+  it.each(GONE)('已经退出的四种答复：第二次点退出直接得 $kind 也算', async (direct) => {
+    await leaveAnswered({ kind: 'server', status: 500 })
+    await press('退出写作')
+    api.leave.mockResolvedValueOnce(failed(direct))
+    await press('重试')
+
+    expect(screen.getByRole('heading', { level: 2, name: '已退出写作' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['200', status()],
+    ['401', failed({ kind: 'still_unauthenticated' })],
+    ['需要登录', failed({ kind: 'login_required' })],
+    ['网络中断', failed({ kind: 'network' })],
+    ['500', failed({ kind: 'server', status: 500 })],
+    ['写作关闭而仍是作者', failed({ kind: 'writing_paused' })],
+  ])('没有退出成功：再问得 %s 不显示「已退出写作」', async (_name, now) => {
+    await leaveAnswered({ kind: 'network' })
+    api.myData.mockResolvedValueOnce(now)
+    await press('退出写作')
+
+    expect(screen.queryByRole('heading', { level: 2, name: '已退出写作' })).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('没有退出成功')
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+})

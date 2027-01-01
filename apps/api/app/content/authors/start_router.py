@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from collections.abc import Callable, Coroutine
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.exceptions import HTTPException
 from starlette.routing import Match
 from starlette.types import Scope
 
 from app.content.authors import start_service
 from app.content.authors.schemas import OpenWriting, OwnProfile, StartInput
 from app.content.caching import cached_json
+from app.core.admin import count_write
 from app.core.auth import Identity
 from app.core.db.session import get_session
-from app.core.errors import ConflictError
+from app.core.errors import ConflictError, ValidationFailed
 from app.core.places import is_site_owner
-from app.core.problem import problem_responses
+from app.core.problem import invalid_fields, problem_responses, unreadable_body
 from app.core.readers import ReaderRoute, require_reader
 from app.core.writers import GUIDELINES_VERSION
 
@@ -34,7 +38,29 @@ class _SwitchedRoute(APIRoute):
 
 
 class _StartRoute(_SwitchedRoute, ReaderRoute):
-    pass
+    async def guard(self, request: Request) -> None:
+        """Also counts the write, before the body is judged and before any lock: whatever is
+        sent, but not by the site owner, who is not limited."""
+        identity = await require_reader(request)
+        if not is_site_owner(request, identity.sub):
+            count_write(request, identity.sub)
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def named(request: Request) -> Response:
+            """Names the fields as the authoring API does; elsewhere under /me the answer to a
+            body of the wrong shape stays as it was."""
+            try:
+                return await handler(request)
+            except RequestValidationError as refused:
+                raise ValidationFailed(invalid_fields(refused.errors())) from None
+            except HTTPException as refused:
+                if refused.status_code != 400:  # FastAPI's answer to a body it cannot decode
+                    raise
+                raise ValidationFailed(unreadable_body()) from None
+
+        return named
 
 
 _Reader = Annotated[Identity, Depends(require_reader)]

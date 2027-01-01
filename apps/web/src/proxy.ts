@@ -4,13 +4,15 @@
  */
 import { NextResponse, type NextRequest } from 'next/server'
 import { apiOptions } from '@/lib/api'
-import { getAuthor, getPost, readSiteOverview } from '@/lib/api-client'
+import { getAuthor, getOpenWriting, getPost, readSiteOverview } from '@/lib/api-client'
 import { HANDLE, logReadFailure, SLUG } from '@/lib/read-failure'
 
 export const config = { matcher: ['/((?!_next/|healthz$).*)'] }
 
 const ARTICLE = /^\/posts\/([^/]+)\/?$/
 const AUTHOR = /^\/authors\/([^/]+)\/?$/
+// The pages that exist only while anybody signed in may write (add-open-writing D3).
+const OPEN_WRITING_PAGES = new Set(['/write/start', '/write/guidelines'])
 const API_POST = /^\/api\/v1\/posts\/([a-z0-9-]{1,100})$/
 /** The admin pages as their address has it. Nothing else is: no route is at this address. */
 const ADMIN = /^\/write\/admin(\/.*)?$/
@@ -115,11 +117,28 @@ async function adminAddress(request: NextRequest, rest: string): Promise<NextRes
   return answer
 }
 
+/** Switched off, or not to be read, the address is like any that names nothing. */
+async function openWritingAddress(request: NextRequest): Promise<NextResponse> {
+  const { response, error } = await getOpenWriting(apiOptions())
+  if (response?.status === 200) {
+    const page = NextResponse.next()
+    // The form acts with the login of whoever is there, so no page may frame it. Set here and
+    // not in next.config.ts: switched off, the address must answer like one that names nothing.
+    if (request.nextUrl.pathname === '/write/start') {
+      page.headers.set('Content-Security-Policy', "frame-ancestors 'none'")
+    }
+    return page
+  }
+  logReadFailure('proxy', { response, error })
+  return notFound(request)
+}
+
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl
   // Before the trailing slash is taken off: author addresses keep theirs.
   const handle = AUTHOR.exec(pathname)?.[1]
   if (handle !== undefined) return authorAddress(request, handle)
+  if (OPEN_WRITING_PAGES.has(pathname)) return openWritingAddress(request)
 
   const slug = ARTICLE.exec(pathname)?.[1]
   if (slug === undefined) {

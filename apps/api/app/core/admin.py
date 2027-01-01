@@ -114,8 +114,8 @@ async def _admit(request: Request, why_not: _Refusal) -> None:
             raise refused
         writer = Writer(identity.sub)
     # last, so that a request refused for any other reason is not counted
-    if request.method not in _SAFE_METHODS:
-        _count_write(request, writer)
+    if request.method not in _SAFE_METHODS and writer.owner_id is not None:
+        count_write(request, writer.owner_id)
     request.state.writer = writer
 
 
@@ -166,11 +166,11 @@ def _never_started(request: Request, identity: Identity) -> DomainError:
     return _forbidden("not_author", "该账号不能写作")
 
 
-def _count_write(request: Request, writer: Writer) -> None:
-    if writer.owner_id is None:
-        return
+def count_write(request: Request, account: str) -> None:
+    """One more write of an account that is not the site owner's, refused beyond what a minute
+    allows. One count for the authoring API and for starting to write."""
     state = request.app.state
-    seconds = state.write_rate.take(writer.owner_id, state.clock())
+    seconds = state.write_rate.take(account, state.clock())
     if seconds:
         raise TooManyRequestsError(
             f"操作太快，{seconds} 秒后再试", seconds, extra={"code": "too_fast"}

@@ -739,3 +739,53 @@ describe('博客后台的接口', () => {
     expect(await admin().approve(ID)).toEqual({ ok: false, failure: { kind: code } })
   })
 })
+
+describe('开放写作的答复', () => {
+  const START = {
+    name: '林一',
+    handle: 'linyi',
+    bio: '',
+    guidelinesVersion: '2027-01-01',
+    agreed: true,
+  }
+
+  it.each([
+    [403, 'not_started', {}, { kind: 'not_started' }],
+    [403, 'writing_paused', {}, { kind: 'writing_paused' }],
+    [
+      403,
+      'writing_stopped',
+      { params: { stoppedAt: 1799129002, canLeave: 1 } },
+      { kind: 'writing_stopped', stoppedAt: 1799129002, canLeave: true },
+    ],
+    [
+      403,
+      'writing_stopped',
+      { params: { stoppedAt: 1799129002, canLeave: 0 } },
+      { kind: 'writing_stopped', stoppedAt: 1799129002, canLeave: false },
+    ],
+    [409, 'guidelines_changed', {}, { kind: 'guidelines_changed' }],
+    [409, 'writers_full', {}, { kind: 'writers_full' }],
+    [409, 'owner_writes', {}, { kind: 'owner_writes' }],
+    [429, 'start_limit', { retryAfterSeconds: 7201 }, { kind: 'start_limit', seconds: 7201 }],
+  ] as const)('开始写作 / %i %s 认得出来', async (status, code, extra, failure) => {
+    answer([() => problem(status, code, extra)])
+
+    expect(await api.startWriting(START)).toEqual(failed(failure))
+  })
+
+  it.each([[201], [200]])('开始写作 / %i 都是成功，请求体是那五项', async (status) => {
+    answer([() => json(status, { name: '林一', handle: 'linyi', bio: '' })])
+
+    expect(await api.startWriting(START)).toMatchObject({ ok: true })
+    expect(new URL(requests[0]!.url).pathname).toBe('/api/v1/me/writing')
+    expect(new URL(requests[0]!.url).search).toBe('')
+    expect(await requests[0]!.json()).toEqual(START)
+  })
+
+  it('开始写作 / 现在的守则版本从开关接口读', async () => {
+    answer([() => json(200, { guidelinesVersion: '2027-02-02' })])
+
+    expect(await api.openWriting()).toEqual({ ok: true, data: { guidelinesVersion: '2027-02-02' } })
+  })
+})

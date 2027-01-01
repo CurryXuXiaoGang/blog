@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -119,14 +120,25 @@ def _field_name(error: dict[str, Any]) -> str:
     return str(source)
 
 
-def _invalid_admin_request(fields: list[tuple[str, str]]) -> JSONResponse:
-    errors = [
-        FieldError(field=field, code=code, message=_ERROR_MESSAGES[code]).model_dump()
-        for field, code in fields
+def invalid_fields(errors: Sequence[Any]) -> list[dict[str, str]]:
+    """What pydantic refused, as `validation_failed` names it: never quoting what was sent."""
+    return [
+        _field_error(_field_name(e), _ERROR_CODES.get(e["type"], "invalid_format")) for e in errors
     ]
+
+
+def _field_error(field: str, code: str) -> dict[str, str]:
+    return FieldError(field=field, code=code, message=_ERROR_MESSAGES[code]).model_dump()
+
+
+def _invalid_admin_request(errors: list[dict[str, str]]) -> JSONResponse:
     return problem_response(
         400, "提交的内容不符合要求", extra={"code": "validation_failed", "errors": errors}
     )
+
+
+def unreadable_body() -> list[dict[str, str]]:
+    return [_field_error("body", "invalid_format")]
 
 
 def install_error_handlers(app: FastAPI) -> None:
@@ -146,12 +158,7 @@ def install_error_handlers(app: FastAPI) -> None:
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         if is_admin_path(request.scope["path"]):
-            return _invalid_admin_request(
-                [
-                    (_field_name(e), _ERROR_CODES.get(e["type"], "invalid_format"))
-                    for e in exc.errors()
-                ]
-            )
+            return _invalid_admin_request(invalid_fields(exc.errors()))
         messages: list[str] = []
         for error in exc.errors():
             loc_parts = error["loc"]
@@ -166,7 +173,7 @@ def install_error_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         # FastAPI answers a body it cannot decode with a bare 400
         if exc.status_code == 400 and is_admin_path(request.scope["path"]):
-            return _invalid_admin_request([("body", "invalid_format")])
+            return _invalid_admin_request(unreadable_body())
         message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
         return problem_response(exc.status_code, message)
 

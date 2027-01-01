@@ -6,7 +6,8 @@ import type { BrowserContext } from '@playwright/test'
 
 const FAKE_AUTH = 'http://127.0.0.1:5175'
 
-export type Kind = 'author' | 'no-mfa' | 'stranger' | 'writer' | 'reader' | 'other-reader'
+export type Kind =
+  'author' | 'no-mfa' | 'stranger' | 'writer' | 'reader' | 'other-reader' | 'newcomer'
 
 /** The token parameters of each kind; the author is AUTHOR_ACCOUNT_ID in scripts/e2e.sh. */
 const TOKEN_QUERY: Record<Kind, string> = {
@@ -17,6 +18,8 @@ const TOKEN_QUERY: Record<Kind, string> = {
   'other-reader': 'sub=e2e-other-reader&mfa=0',
   // invited only while a spec lists it (seed.ts addWriter)
   writer: 'sub=e2e-writer',
+  // signed in, without two-step verification, and not writing yet
+  newcomer: 'sub=e2e-newcomer&mfa=0',
 }
 
 async function call(path: string, init?: RequestInit): Promise<unknown> {
@@ -62,7 +65,8 @@ export async function signIn(
   ])
   if (access === 'none') return
   const expired = access === 'expired' ? '&expired=1' : ''
-  const query = opts.account ? `sub=${opts.account}` : TOKEN_QUERY[kind]
+  const other = kind === 'newcomer' ? `sub=${opts.account}&mfa=0` : `sub=${opts.account}`
+  const query = opts.account ? other : TOKEN_QUERY[kind]
   const { token } = (await call(`/e2e/token?${query}${expired}`)) as { token: string }
   await context.addCookies([
     { ...common, name: 'cx_access', value: token, path: '/', sameSite: 'Lax' },
