@@ -59,6 +59,7 @@ PR 33 带来的 7 处不一致：1 归本块；2、6 归 ②；3 归 ④；4、5
 - **D12 数据库提交之后执行一次 `logger.info("review_submitted")`**，不带参数、`extra` 和前后缀，提交失败不记 —— ③ 的告警按全等匹配，差一个字就收不到提醒 —— 协调者决定 —— arch §4。
 
 - **D13 新表不加 `created_at`、`updated_at`** —— 偏离基线：docs/baseline/arch.md §3 —— 备选：照基线加 —— 两列都用不上，`updated_at` 会多存一个「退回时间」—— 协调者决定 —— BR-9。
+- **D14 站长撤回得到 409 `not_under_review`；站长提交先于填写检查得到 409 `owner_publishes`** —— 备选：照原表两个都回 `owner_publishes`；照原计划先查填写 —— 以规格为准：「没有等待审核时撤回」「站长提交自己的文章」都没有例外 —— Agent 自定（实施时改）。
 
 **新增存储（全部）**：表 `post_reviews`，七列：`post_id`（主键，外键到 post_working_copies）、`user_id`（非空，带索引）、`submission_id`（唯一，随机）、`state`（pending 或 returned）、`version`、`submitted_at`、`reason`（可空）。约束：有原因当且仅当 returned。撤回、通过、等待审核时下线、放弃修改、删草稿都删整行。没有别的新列。
 
@@ -79,7 +80,7 @@ PR 33 带来的 7 处不一致：1 归本块；2、6 归 ②；3 归 ④；4、5
 |---|---|---|---|---|
 | 未登录 | 401 | 401 | 401 | 401 |
 | 站长，没过两步验证 | 403 mfa_required | 403 mfa_required | 403 mfa_required | 403 mfa_required |
-| 站长 | 可以 | 409 owner_publishes | 可以 | 可以 |
+| 站长 | 可以 | 提交 409 owner_publishes，撤回 409 not_under_review | 可以 | 可以 |
 | 名单里的账号，过了两步验证 | 可以 | 可以 | 403 review_required | 404 |
 | 名单里的账号，没过两步验证 | 403 mfa_required | 同左 | 同左 | 404 |
 | 其他登录账号 | 403 not_author（没过两步验证先得到 mfa_required） | 同左 | 同左 | 404 |
