@@ -20,6 +20,11 @@
 - **WHEN** 站长停掉甲，再恢复乙
 - **THEN** 前者 429 writer_leaving，页面写稍后再试；后者 404，页面写已经恢复过并重读
 
+#### Scenario: 作者还有操作没做完
+- **GIVEN** 甲的一张图卡在存储里，没有退出或注销在等
+- **WHEN** 站长停掉甲，等了 5 秒
+- **THEN** 429 writer_busy，页面写「还没有停掉：这位作者有操作没做完，请稍后再试。」（英文界面为 “Not stopped yet: this author still has something in progress. Try again in a moment.”），甲仍在写、可以再停；没有停写记录、没有日志；那张图照常传完
+
 #### Scenario: 停掉与恢复
 - **GIVEN** 甲正在编辑
 - **WHEN** 站长停掉甲并确认，甲保存；站长恢复并确认，甲再保存

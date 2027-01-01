@@ -142,6 +142,15 @@ describe('停掉与恢复写作', () => {
 
   it.each<[string, '停写' | '恢复', AdminFailure, string]>([
     ['忙', '停写', { kind: 'writer_leaving' }, '这位作者正在退出或注销，请稍后再试。'],
+    [
+      '作者有操作没做完',
+      '停写',
+      { kind: 'writer_busy' },
+      '还没有停掉：这位作者有操作没做完，请稍后再试。',
+    ],
+    // 不知道在等什么时不猜，只说没办成
+    ['停写时别的忙', '停写', { kind: 'review_busy' }, '没有停掉，请重试。'],
+    ['恢复时别的忙', '恢复', { kind: 'review_busy' }, '没有恢复成功，请重试。'],
     ['不在名单里', '停写', { kind: 'not_found' }, '这位作者已经不在名单里了。'],
     ['已经恢复过', '恢复', { kind: 'not_found' }, '已经恢复过了。'],
     ['停写出错', '停写', { kind: 'network' }, '没有停掉，请重试。'],
@@ -159,6 +168,10 @@ describe('停掉与恢复写作', () => {
     expect(screen.getByRole('alert')).toHaveFocus()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(rows()).toHaveLength(1)
+    // 没停掉就还是原来的状态，按钮能再点
+    if (failure.kind !== 'not_found') {
+      expect(screen.getByRole('button', { name: action })).toBeEnabled()
+    }
     // 已经变了的要重读，没办成的不用
     expect(api.writers).toHaveBeenCalledTimes(failure.kind === 'not_found' ? 2 : 1)
   })

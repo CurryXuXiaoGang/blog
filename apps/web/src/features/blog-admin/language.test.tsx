@@ -457,6 +457,7 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
   it.each<['stop' | 'resume', AdminKey, AdminFailure]>([
     ['stop', 'writerGone', { kind: 'not_found' }],
     ['stop', 'writerLeaving', { kind: 'writer_leaving' }],
+    ['stop', 'writerBusy', { kind: 'writer_busy' }],
     ['stop', 'stopFailed', { kind: 'server', status: 500 }],
     ['resume', 'alreadyResumed', { kind: 'not_found' }],
     ['resume', 'resumeFailed', { kind: 'server', status: 500 }],

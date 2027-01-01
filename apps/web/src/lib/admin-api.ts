@@ -92,6 +92,8 @@ export type AdminFailure =
         /** Somebody else holds the writer or the post; over soon. */
         | 'writer_leaving'
         | 'review_busy'
+        /** A stop that waited for what the writer still has under way: they are not stopped. */
+        | 'writer_busy'
         | 'not_restorable'
         /** Signed in, but without a pen name yet; and writing switched off for one who has one. */
         | 'not_started'
@@ -181,8 +183,10 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
   }
   if (status === 503 && code === 'auth_unavailable') return { kind: code }
   if ((status === 404 || status === 409) && code === 'review_gone') return { kind: code }
-  if (status === 429 && (code === 'writer_leaving' || code === 'review_busy')) {
-    return { kind: code }
+  if (status === 429) {
+    if (code === 'writer_leaving' || code === 'review_busy' || code === 'writer_busy') {
+      return { kind: code }
+    }
   }
   if (status === 409 && code === 'not_restorable') return { kind: code }
   if (status === 404) {

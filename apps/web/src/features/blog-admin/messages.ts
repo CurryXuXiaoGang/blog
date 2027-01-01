@@ -115,6 +115,7 @@ export const zh = {
   writerGone: '这位作者已经不在名单里了。',
   alreadyResumed: '已经恢复过了。',
   stopFailed: '没有停掉，请重试。',
+  writerBusy: '还没有停掉：这位作者有操作没做完，请稍后再试。',
   resumeFailed: '没有恢复成功，请重试。',
 }
 
@@ -243,6 +244,8 @@ export const en: Record<AdminKey, string> = {
   writerGone: 'This author is no longer on the list.',
   alreadyResumed: 'This was already done.',
   stopFailed: 'It wasn’t stopped. Please try again.',
+  writerBusy:
+    'Not stopped yet: this author still has something in progress. Try again in a moment.',
   resumeFailed: 'It wasn’t allowed again. Please try again.',
 }
 

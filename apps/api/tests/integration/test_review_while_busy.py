@@ -7,6 +7,7 @@ Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve.
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -18,12 +19,14 @@ from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors.models import AuthorProfile
 from app.content.models import PostWorkingCopy
 from app.content.review import service
-from app.core.quota import KeyedWindowCounter
+from app.core.quota import KeyedWindowCounter, lock_quota
 from app.core.writers import stop_writing
 from tests.integration.admin_client import AUTHOR, same_app_client
 from tests.integration.author_content import stored_rows
+from tests.integration.posts_factory import make_profile
 from tests.integration.test_leave_while_busy import _WAYS, _end, _Stuck, answer_only, stuck
 from tests.integration.test_media_in_flight import _GUESTS, guests, storage
 from tests.integration.test_media_serving import app, author, bucket
@@ -188,6 +191,95 @@ async def test_站长处理时不久等__等的是别的(
 
     assert _refused(refused, 429, "review_busy")["retryAfterSeconds"] == 5
     assert (await _decide(owner, decision, review)).is_success
+
+
+async def _stop_of_the_writer(owner: httpx.AsyncClient, session: AsyncSession) -> httpx.Response:
+    await make_profile(session, "jia", "甲", user_id=_GUESTS[0])
+    query = select(AuthorProfile.id).where(AuthorProfile.user_id == _GUESTS[0])
+    profile_id = await session.scalar(query)
+    await session.rollback()
+    async with asyncio.timeout(3):
+        return await owner.post(
+            "/api/v1/admin/site/writers/stop", json={"profileId": str(profile_id)}
+        )
+
+
+def _not_stopped(
+    response: httpx.Response, code: str, message: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    problem = _refused(response, 429, code)
+    assert problem["message"] == message
+    assert (problem["retryAfterSeconds"], response.headers["retry-after"]) == (5, "5")
+    assert [r for r in caplog.records if r.name == "app.content.site_admin.service"] == []
+
+
+async def test_停掉与恢复写作__作者的图片还卡在存储里(
+    owner: httpx.AsyncClient,
+    guests: list[httpx.AsyncClient],
+    db_session: AsyncSession,
+    stuck: _Stuck,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(service, "LOCK_SECONDS", 1)
+    caplog.set_level(logging.DEBUG)
+    upload = await stuck.writing(guests[0])
+
+    refused = await _stop_of_the_writer(owner, db_session)
+
+    message = "还没有停掉：这位作者有操作没做完，请稍后再试"
+    _not_stopped(refused, "writer_busy", message, caplog)
+    assert (await stored_rows(db_session))["writing_stops"] == []
+    # the write goes on to its end
+    await stuck.release()
+    assert upload.result().status_code == 201, upload.result().text
+
+
+@pytest.mark.usefixtures("answer_only")
+@pytest.mark.parametrize("way", _WAYS)
+async def test_停掉与恢复写作__作者正在退出或注销(
+    app: FastAPI,
+    owner: httpx.AsyncClient,
+    guests: list[httpx.AsyncClient],
+    db_session: AsyncSession,
+    stuck: _Stuck,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    way: str,
+) -> None:
+    monkeypatch.setattr(service, "LOCK_SECONDS", 1)
+    caplog.set_level(logging.DEBUG)
+    upload = await stuck.writing(guests[0])
+    ending = stuck.start(_end(app, way, _GUESTS[0], guests[0]))
+    await stuck.waiting_for_a_lock(1)
+
+    refused = await _stop_of_the_writer(owner, db_session)
+
+    _not_stopped(refused, "writer_leaving", _LEAVING, caplog)
+    assert (await stored_rows(db_session))["writing_stops"] == []
+    await stuck.release()
+    assert upload.result().status_code == 201, upload.result().text
+    assert ending.result().status_code == 204
+
+
+async def test_停掉与恢复写作__等的是别的(
+    app: FastAPI,
+    owner: httpx.AsyncClient,
+    guests: list[httpx.AsyncClient],
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Neither said to be the writer's work nor their leaving when it is neither."""
+    monkeypatch.setattr(service, "LOCK_SECONDS", 0.3)
+    caplog.set_level(logging.DEBUG)
+    async with app.state.session_factory() as holding:  # a connection of its own
+        await lock_quota(holding, "writing-stops")
+
+        refused = await _stop_of_the_writer(owner, db_session)
+
+    _not_stopped(refused, "review_busy", "有别的操作正在处理，请稍后再试", caplog)
+    assert (await stored_rows(db_session))["writing_stops"] == []
 
 
 async def test_站长处理时不久等__上限不留在连接上(

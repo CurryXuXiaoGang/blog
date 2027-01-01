@@ -9,11 +9,17 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Literal
 
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories as content_repositories
 from app.content import services
-from app.content.admin_service import AdminService, post_not_found, unless_writer_leaving
+from app.content.admin_service import (
+    AdminService,
+    post_not_found,
+    try_again,
+    unless_writer_leaving,
+)
 from app.content.models import Post, PostStatus
 from app.content.review import service as review_service
 from app.content.review.repositories import count_submissions
@@ -28,18 +34,22 @@ from app.content.site_admin.schemas import (
     SiteWriterPage,
     Stopped,
 )
-from app.core.db.repositories import limit_lock_waits
+from app.core.db.repositories import limit_lock_waits, waited_too_long
 from app.core.errors import ConflictError, NotFoundError
 from app.core.quota.limits import MAX_WRITERS
 from app.core.readers import lock_account
 from app.core.writers import (
     KEPT_OWNER,
     count_writers,
+    lock_stops,
     resume_writing,
     stop_writing,
 )
 
 logger = logging.getLogger(__name__)
+
+# said when what holds a lock is not known
+_BUSY = "有别的操作正在处理，请稍后再试"
 
 
 def _listed(post: Post, slug: str | None, pen_name: str | None, public_site_url: str) -> SitePost:
@@ -175,12 +185,20 @@ class SiteAdminService:
         )
 
     async def stop(self, profile_id: uuid.UUID) -> Stopped:
-        """Keep one writer from writing, from now; their public posts stay."""
-        async with self._writer_lock_waits():
-            user_id = await repositories.find_account(self.session, profile_id)
-            stopped_at = (
-                await stop_writing(self.session, user_id, self.clock()) if user_id else None
-            )
+        """Keep one writer from writing, from now; their public posts stay.
+
+        The locks are taken here, one at a time and in `stop_writing`'s order, so that the answer
+        can say which of them was not to be had (design D7)."""
+        await limit_lock_waits(self.session, review_service.LOCK_SECONDS)
+        user_id = await repositories.find_account(self.session, profile_id)
+        if user_id is None:
+            raise _writer_not_found()
+        async with unless_writer_leaving(self.session):
+            await lock_account(self.session, user_id)
+        async with self._unless_held("还没有停掉：这位作者有操作没做完，请稍后再试", "writer_busy"):
+            await lock_stops(self.session, user_id, exclusive=True)
+        async with self._unless_held(_BUSY, "review_busy"):
+            stopped_at = await stop_writing(self.session, user_id, self.clock())
             if stopped_at is None:
                 raise _writer_not_found()
             await self.session.commit()
@@ -189,12 +207,14 @@ class SiteAdminService:
 
     async def resume(self, stopped_at: datetime) -> None:
         """Let back whoever was stopped at this time, whether or not they have left since."""
-        async with self._writer_lock_waits():
-            user_id = await repositories.find_stopped_account(self.session, stopped_at)
-            if user_id is None:
-                raise _writer_not_found()
-            # before the profile is looked for, which leaving would remove in between
+        await limit_lock_waits(self.session, review_service.LOCK_SECONDS)
+        user_id = await repositories.find_stopped_account(self.session, stopped_at)
+        if user_id is None:
+            raise _writer_not_found()
+        # before the profile is looked for, which leaving would remove in between
+        async with unless_writer_leaving(self.session):
             await lock_account(self.session, user_id)
+        async with self._unless_held(_BUSY, "review_busy"):
             profile_id = await repositories.find_profile_id(self.session, user_id)
             if not await resume_writing(self.session, stopped_at):
                 raise _writer_not_found()
@@ -202,10 +222,14 @@ class SiteAdminService:
         _log("resume_writing", profile_id)
 
     @asynccontextmanager
-    async def _writer_lock_waits(self) -> AsyncGenerator[None]:
-        await limit_lock_waits(self.session, review_service.LOCK_SECONDS)
-        async with unless_writer_leaving(self.session):
+    async def _unless_held(self, message: str, code: str) -> AsyncGenerator[None]:
+        try:
             yield
+        except DBAPIError as error:
+            if not waited_too_long(error):
+                raise
+            await self.session.rollback()
+            raise try_again(message, code) from None
 
     async def _owner_of(self, post_id: uuid.UUID) -> str | None:
         row = await repositories.find_owner(self.session, post_id)

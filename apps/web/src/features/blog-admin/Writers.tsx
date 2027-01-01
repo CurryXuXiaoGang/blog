@@ -128,7 +128,10 @@ export default function Writers({ authUrl }: { authUrl: string }) {
       return reload()
     }
     if (isIdentityFailure(answer.failure)) return setFailure(answer.failure)
-    const key = failureKey(answer.failure, stopping ? 'stopFailed' : 'resumeFailed')
+    const otherwise = stopping ? 'stopFailed' : 'resumeFailed'
+    // `reviewBusy` speaks of a post; here it only says that it was not done.
+    const key =
+      answer.failure.kind === 'review_busy' ? otherwise : failureKey(answer.failure, otherwise)
     setTold({ key, name, failed: true })
   }
 

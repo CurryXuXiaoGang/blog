@@ -733,6 +733,7 @@ describe('博客后台的接口', () => {
     [409, 'review_gone'],
     [429, 'writer_leaving'],
     [429, 'review_busy'],
+    [429, 'writer_busy'],
     [409, 'not_restorable'],
   ])('博客后台 / %i %s 认得出', async (status, code) => {
     answer([() => problem(status, code)])
