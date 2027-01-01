@@ -374,7 +374,78 @@
 
 ## OpenSpec Verify
 
-未运行。
+时间：2027-01-01 13:15（CST）之后。代码提交：`3db46012`（与 PR 35 的 head 一致）。新上下文：是（复查者没有参与实现）。
+
+### 结论
+
+| 维度 | 状态 |
+|---|---|
+| Completeness | 任务 13/14；增量要求全部找到实现 |
+| Correctness | 增量要求与 Scenario 均有实现与测试，未发现与规格不符 |
+| Coherence | 设计决定 D1–D32 抽查一致，分层与目录沿用既有写法 |
+
+CRITICAL 1，WARNING 0，SUGGESTION 2。
+
+### CRITICAL
+
+1. `tasks.md:20` 任务 3.3 未勾选（流程项，不是代码缺陷）。它等的是 PR 上的整套检查：本次查到 `3db46012` 上 `check`、`make-check`、`e2e`、`security` 均为 SUCCESS。最小修法：把这一结果写入 Implementation Evidence 并勾选 3.3。处理结论：**待实现方处理**（复查不改 tasks.md）。
+
+### WARNING
+
+无。
+
+### SUGGESTION
+
+1. 导出次数是从第一次起算的固定 24 小时窗口（`apps/api/app/core/quota/__init__.py:77` 起，`content/author_data/service.py:127,139`），不是滑动窗口：窗口交界前后任意 24 小时内最多可到 5 次。最小修法：在 design D8 写明「固定窗口」；若要严格「任意 24 小时 3 次」，改为记每次时间。处理结论：待定。
+2. 注销时删除行的 `deleted_at`（`content/author_data/repositories.py:121,134` 的 `now()`）与同一事务写的注销标记时间相同，标记保留期内（以及数据库备份里）可把这些空行对回账号编号。规格只要求这些行不含账号编号，已满足。最小修法：在遗留问题 6 补记这一点。处理结论：待定。
+
+### 取证（本次自己运行，均在本机）
+
+| 命令（`apps/api` 下为 `uv run pytest -q`） | 结果 |
+|---|---|
+| `test_author_leave.py`、`test_account_events.py`、`test_author_export.py`、`test_author_and_reader.py` | 158 passed |
+| `tests/unit` 与订阅源、搜索、相关文章、列表、详情、迁移、写作权限、归属隔离、存储、作者资料、投稿等 12 组集成测试文件 | 1485 passed |
+| `pnpm --dir apps/web exec vitest run author-data post-authoring post-reading post-listing post-search app lib next-config` | 2730 passed |
+| PR 35 的 GitHub 检查（`gh pr view 35`） | 四项 SUCCESS（本机没有跑整套与 e2e） |
+
+### 反证（均用编辑改、编辑改回；改回后 `git status` 干净）
+
+- 归属条件放宽到包含空归属，**一次只放宽一条语句**（`_written_by` 的 14 处调用），跑 `test_author_leave.py` 与 `test_account_events.py`（`-x`）：9 处各自被测试抓到；5 处单独放宽不失败（`keep_published` 的工作稿更新、在用图片查询、图片归属更新，`record_object_removed`，`delete_member`）。读代码判断这 5 处单独放宽不改变行为：另有只限本账号或删除标记的条件兜着，`authors.user_id` 非空。其中图片查询与图片归属更新两处**同时**放宽，`保留退出` 失败（1 failed, 122 passed）。
+- 去掉 `account_cleanup` 对站长账号的跳过：AE `站长账号的通知` 失败（1 failed, 30 passed）。
+- 导出的归属过滤改成恒真：9 failed, 99 passed，含两个导出接口的隔离用例。上文「两个隔离用例没有做变异证明」一项就此补上。
+
+### 重点项核对
+
+| 项 | 结论 |
+|---|---|
+| 站长内容（含没配置站长、账号编号为空） | 不受影响；见反证与 `账号编号为空`、`没有配置站长` |
+| 注销通知 | 两个清理同一事务，提交后才 204；不在名单的账号照常清理；未发现与写作、点赞请求互等的环（读代码 + 并发用例） |
+| 资料行、保留地址、停用的 `updated_at` | 资料行两条路径都删；`retired_handles` 无账号编号；迁移不动 `author_profiles`，旧代码所用的列仍在 |
+| 浏览器备份、日志 | 退出与注销路径不删备份；新增日志只有图片编号与异常类名 |
+| 删除后的点赞收藏 | 保留、不公开 |
+| 匿名署名（列表、文章页、搜索、相关、订阅源、结构化数据、站点地图） | 一致，无链接 |
+| 迁移 | `0016` 接 `0015`；origin/main（本地引用）最新为 `0015`；只加表与可空列 |
+| 公开仓库 | 对分支改动、提交说明与 PR 标题正文扫邮箱、本机路径、密钥、12 位账号编号、花费：未发现真实值 |
+
+## Baseline Compliance
+
+核对提交 `3db46012`。
+
+| 基线条款 | 依据 | 结论 |
+|---|---|---|
+| arch §2 常用命令 | GitHub `check`、`make-check`、`e2e` SUCCESS | 符合 |
+| arch §3 分层与依赖 | 路由只调服务，SQL 在 repositories，`core` 不依赖 `content`；分层单元测试在本次单元组内通过 | 符合 |
+| arch §3 个人数据与登记 | 导出与注销覆盖带 `user_id` 的作者表，测试守住表清单 | 符合 |
+| arch §3 时间列与删除登记 | D10（长期保留主页地址）、D11（停用 `updated_at`） | 已记录的偏离 |
+| arch §3 接口约定 | `/api/v1/admin/` 下；`private, no-store`；错误为 problem+json | 符合 |
+| arch §3 迁移 | 只扩展 | 符合 |
+| arch §4 编码与日志 | lint 与类型检查随 `make-check` 通过；不记账号编号；注释写原因 | 符合 |
+| arch §5 测试 | 连真实 PostgreSQL | 符合 |
+| design §5、§10 令牌与组件 | 只改了一处选择器，没有写死的颜色尺寸；危险样式在发送中不再显示为可用 | 符合 |
+| design §6 状态 | 删除为单选加勾选两步并写明后果与 30 天；取消靠页头「回到文章列表」，没有单独的取消按钮；次数用完写明已用与恢复时间；加载超过 1 秒显示文字，与既有写作页一致 | 符合 |
+| design §7、§8 | 受邀作者页 320px、axe（浅色与深色）有 e2e 并在 GitHub 通过；焦点有 Vitest | 符合 |
+| design §9 文案 | 中英两套，无感叹号 | 符合 |
+| 未验证 | 字号放大到 200%；`../../.superpowers/shots/` 只有站长视图，受邀作者的退出区没有截图 | 未验证 |
 
 ## Human Acceptance
 
