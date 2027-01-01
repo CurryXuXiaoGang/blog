@@ -40,6 +40,7 @@ from tests.integration.admin_client import (
 _POSTS = "/api/v1/admin/posts"
 _PROBE = "/api/v1/admin/probe"
 _REVIEWS = "/api/v1/admin/reviews"
+_PROFILE_REVIEWS = "/api/v1/admin/profile-reviews"
 _NO_STORE = "private, no-store"
 _LIMIT = 1024 * 1024
 
@@ -530,7 +531,8 @@ def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
 
 def _review_operations(operations: set[tuple[str, str]]) -> set[tuple[str, str]]:
     """Those the site owner decides on submissions with: nobody else is told that they exist."""
-    return {(method, path) for method, path in operations if f"{path}/".startswith(f"{_REVIEWS}/")}
+    prefixes = (f"{_REVIEWS}/", f"{_PROFILE_REVIEWS}/")
+    return {(method, path) for method, path in operations if f"{path}/".startswith(prefixes)}
 
 
 # what a path converter accepts; a plain parameter and {name:uuid} take a UUID
@@ -606,7 +608,12 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
         answers = await _answers(client, operations)
 
     reviews = _review_operations(operations)
-    assert reviews
+    assert reviews >= {
+        ("GET", _REVIEWS),
+        ("GET", _PROFILE_REVIEWS),
+        ("POST", f"{_PROFILE_REVIEWS}/approve"),
+        ("POST", f"{_PROFILE_REVIEWS}/return"),
+    }
     # the site owner without the second factor is told so there too; to others nothing is there
     hidden = reviews if sub != AUTHOR else set()
     assert answers == {

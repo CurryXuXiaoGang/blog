@@ -856,6 +856,59 @@ export type OwnReview = {
 };
 
 /**
+ * PendingProfile
+ *
+ * A writer's new pen name or bio in the site owner's list, beside what readers see. Names
+ * the profile by its own id, never by account.
+ */
+export type PendingProfile = {
+    current: ProfileText;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Mixedscripts
+     */
+    mixedScripts: boolean;
+    /**
+     * Profileid
+     */
+    profileId: string;
+    proposed: ProfileText;
+    /**
+     * Proposedat
+     */
+    proposedAt: string;
+    /**
+     * Seen
+     */
+    seen: string;
+};
+
+/**
+ * PendingProfilePage
+ */
+export type PendingProfilePage = {
+    /**
+     * Items
+     */
+    items: Array<PendingProfile>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
  * PendingReview
  *
  * A submission in the site owner's list. Names its writer as readers would see them, and
@@ -1111,6 +1164,22 @@ export type ProblemDetails = {
 };
 
 /**
+ * ProfileApproveInput
+ *
+ * Which proposal is decided on; in the body, as addresses are logged (design D23).
+ */
+export type ProfileApproveInput = {
+    /**
+     * Profileid
+     */
+    profileId: string;
+    /**
+     * Seen
+     */
+    seen: string;
+};
+
+/**
  * ProfileInput
  */
 export type ProfileInput = {
@@ -1125,9 +1194,27 @@ export type ProfileInput = {
 };
 
 /**
+ * ProfileReturnInput
+ */
+export type ProfileReturnInput = {
+    /**
+     * Profileid
+     */
+    profileId: string;
+    /**
+     * Reason
+     */
+    reason: string;
+    /**
+     * Seen
+     */
+    seen: string;
+};
+
+/**
  * ProfileText
  *
- * A pen name and bio as readers see them.
+ * A pen name and bio.
  */
 export type ProfileText = {
     /**
@@ -2753,6 +2840,166 @@ export type SaveAdminProfileResponses = {
 };
 
 export type SaveAdminProfileResponse = SaveAdminProfileResponses[keyof SaveAdminProfileResponses];
+
+export type ListProfileReviewsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/profile-reviews';
+};
+
+export type ListProfileReviewsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListProfileReviewsError = ListProfileReviewsErrors[keyof ListProfileReviewsErrors];
+
+export type ListProfileReviewsResponses = {
+    /**
+     * Successful Response
+     */
+    200: PendingProfilePage;
+};
+
+export type ListProfileReviewsResponse = ListProfileReviewsResponses[keyof ListProfileReviewsResponses];
+
+export type ApproveProfileReviewData = {
+    body: ProfileApproveInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile-reviews/approve';
+};
+
+export type ApproveProfileReviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ApproveProfileReviewError = ApproveProfileReviewErrors[keyof ApproveProfileReviewErrors];
+
+export type ApproveProfileReviewResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ApproveProfileReviewResponse = ApproveProfileReviewResponses[keyof ApproveProfileReviewResponses];
+
+export type ReturnProfileReviewData = {
+    body: ProfileReturnInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile-reviews/return';
+};
+
+export type ReturnProfileReviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReturnProfileReviewError = ReturnProfileReviewErrors[keyof ReturnProfileReviewErrors];
+
+export type ReturnProfileReviewResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ReturnProfileReviewResponse = ReturnProfileReviewResponses[keyof ReturnProfileReviewResponses];
 
 export type GetAdminQuotaData = {
     body?: never;

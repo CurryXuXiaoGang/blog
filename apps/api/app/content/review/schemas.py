@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import ConfigDict
 
-from app.content.authors.schemas import ReviewedProfile
+from app.content.authors.schemas import ProfileText, ReviewedProfile
 from app.content.models import Language
 from app.core.schemas import CamelModel
 
@@ -72,3 +72,36 @@ class ReturnInput(CamelModel):
 
 class Approved(CamelModel):
     public_url: str
+
+
+class PendingProfile(CamelModel):
+    """A writer's new pen name or bio in the site owner's list, beside what readers see. Names
+    the profile by its own id, never by account."""
+
+    profile_id: uuid.UUID
+    handle: str
+    current: ProfileText
+    proposed: ProfileText
+    seen: str  # sent back with the decision: which proposal was read
+    proposed_at: datetime
+    mixed_scripts: bool
+
+
+class PendingProfilePage(CamelModel):
+    items: list[PendingProfile]
+    page: int
+    page_size: int
+    total: int
+
+
+class ProfileApproveInput(CamelModel):
+    """Which proposal is decided on; in the body, as addresses are logged (design D23)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: uuid.UUID
+    seen: str
+
+
+class ProfileReturnInput(ProfileApproveInput):
+    reason: str

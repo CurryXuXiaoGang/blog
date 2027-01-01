@@ -34,7 +34,7 @@ HANDLE = re.compile(r"[a-z0-9-]{2,30}")
 # compared case folded: not even the site owner may pose as the signature of a removed account
 _NOT_FOR_THE_OWNER = frozenset({"已注销的作者", "former author"})
 # held while a pen name is compared with the others and saved
-_PEN_NAMES = "pen-names"
+PEN_NAMES = "pen-names"
 _LONGEST_NAME = 30
 _LONGEST_BIO = 100
 # controls, line and paragraph breaks, and lone surrogates, which cannot be stored; format
@@ -131,7 +131,7 @@ def _name_taken() -> ValidationFailed:
 async def refuse_taken_name(session: AsyncSession, profile_id: uuid.UUID, name: str) -> None:
     """Refuses a name that passes for someone else's. Holds `pen-names` until the transaction
     ends, so that no such name can be saved in between; take it before the profile row."""
-    await lock_quota(session, _PEN_NAMES)
+    await lock_quota(session, PEN_NAMES)
     others = await repositories.names_of_others(session, profile_id)
     if any(names.alike(name, other) for other in others):
         raise _name_taken()
@@ -200,7 +200,7 @@ async def _lock_for_writer(session: AsyncSession, user_id: str, name: str) -> Au
         seen = await _own_profile(session, user_id)
         hold_names = hold_names or _is_new_name(seen, name)
         if hold_names:  # before the profile row, never after it
-            await lock_quota(session, _PEN_NAMES)
+            await lock_quota(session, PEN_NAMES)
         profile = await _own_profile(session, user_id, lock=True)
         if not _is_new_name(profile, name):
             return profile
@@ -289,7 +289,7 @@ def _to_publish(profile: AuthorProfile) -> tuple[str, str]:
     return profile.name, profile.bio
 
 
-def _seen(handle: str, name: str, bio: str) -> str:
+def seen_of(handle: str, name: str, bio: str) -> str:
     """Stands for one profile as the site owner read it (add-profile-review D4)."""
     text = json.dumps([handle, name, bio], ensure_ascii=False)
     return hashlib.sha256(text.encode()).hexdigest()
@@ -308,7 +308,7 @@ async def profile_to_publish(session: AsyncSession, user_id: str) -> ReviewedPro
         name=name,
         bio=bio,
         current=ProfileText(name=profile.name, bio=profile.bio) if changed and not first else None,
-        seen=_seen(profile.handle, name, bio),
+        seen=seen_of(profile.handle, name, bio),
         changed=changed,
         first=first,
         mixed_scripts=names.mixes_scripts(name),
@@ -334,19 +334,26 @@ async def accept_profile(session: AsyncSession, user_id: str, seen: str) -> None
         raise _profile_changed()
     hold_names = await to_compare(unlocked)
     if hold_names:  # before the profile row, never after it
-        await lock_quota(session, _PEN_NAMES)
+        await lock_quota(session, PEN_NAMES)
     profile = await repositories.find_own_profile(session, user_id, lock=True)
     if profile is None:
         raise _profile_changed()
     name, bio = _to_publish(profile)
-    if _seen(profile.handle, name, bio) != seen:
+    if seen_of(profile.handle, name, bio) != seen:
         raise _profile_changed()
     if await to_compare(profile):
         if not hold_names:  # the row changed since it was first read
             raise _profile_changed()
         await refuse_taken_name(session, profile.id, name)
-    if profile.proposed_at is None:
-        return
+    if profile.proposed_at is not None:
+        await publish_profile(session, profile.id, name, bio)
+
+
+async def publish_profile(
+    session: AsyncSession, profile_id: uuid.UUID, name: str, bio: str
+) -> None:
+    """Make `name` and `bio` what readers see, and keep nothing of what waited; does not commit.
+    The caller holds `pen-names` and then the profile row."""
     values = {
         "name": name,
         "bio": bio,
@@ -356,12 +363,19 @@ async def accept_profile(session: AsyncSession, user_id: str, seen: str) -> None
         "proposal_reason": None,
     }
     try:
-        await repositories.update_profile(session, profile.id, values)
+        await repositories.update_profile(session, profile_id, values)
     except IntegrityError as error:
         await session.rollback()
         if not repositories.is_name_conflict(error):
             raise
         raise _name_taken() from None
+
+
+async def return_proposal(session: AsyncSession, profile_id: uuid.UUID, reason: str) -> None:
+    """Give what waits back to its writer with why; readers see no change. Does not commit; the
+    caller holds the profile row."""
+    values = {"proposed_at": None, "proposal_reason": reason}
+    await repositories.update_profile(session, profile_id, values)
 
 
 async def _update_owners(session: AsyncSession, data: ProfileInput) -> OwnProfile:
@@ -370,7 +384,7 @@ async def _update_owners(session: AsyncSession, data: ProfileInput) -> OwnProfil
     # the owner is not compared, but must wait like everyone else: swapping names with a
     # writer at the same moment could leave both waiting on the unique index
     if name != current.name:
-        await lock_quota(session, _PEN_NAMES)
+        await lock_quota(session, PEN_NAMES)
     try:
         await repositories.update_profile(session, current.id, {"name": name, "bio": bio})
         saved = await _own_view(session, await _own_profile(session, None))

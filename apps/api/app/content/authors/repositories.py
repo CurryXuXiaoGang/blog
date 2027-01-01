@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
-from sqlalchemy import Row, Select, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, Row, Select, and_, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer_group
@@ -12,6 +12,7 @@ from sqlalchemy.orm import undefer_group
 from app.content.authors.models import AuthorProfile
 from app.content.models import Post, PostStatus
 from app.core.db.ownership import same_owner
+from app.core.writers import AuthorAccount
 
 
 def _with_post_counts() -> Select[AuthorProfile, int]:
@@ -70,6 +71,48 @@ async def find_own_profile(
         .execution_options(populate_existing=True)
     )
     return await session.scalar(statement.with_for_update() if lock else statement)
+
+
+async def find_profile_by_id(
+    session: AsyncSession, profile_id: uuid.UUID, *, lock: bool = False
+) -> AuthorProfile | None:
+    """As `find_own_profile`, by the id the site owner knows a profile by."""
+    statement = (
+        select(AuthorProfile)
+        .where(AuthorProfile.id == profile_id)
+        .options(undefer_group("proposal"))
+        .execution_options(populate_existing=True)
+    )
+    return await session.scalar(statement.with_for_update() if lock else statement)
+
+
+def _waits_for_the_owner() -> ColumnElement[bool]:
+    """A proposal that waits, of a writer still listed: taking somebody off the list by hand
+    leaves their profile behind, and nobody could decide on it."""
+    return and_(
+        AuthorProfile.proposed_at.is_not(None),
+        AuthorProfile.user_id.in_(select(AuthorAccount.user_id)),
+    )
+
+
+async def count_proposals(session: AsyncSession) -> int:
+    statement = select(func.count()).select_from(AuthorProfile).where(_waits_for_the_owner())
+    return (await session.execute(statement)).scalar_one()
+
+
+async def list_proposals(
+    session: AsyncSession, *, offset: int, limit: int
+) -> Sequence[AuthorProfile]:
+    """First proposed first."""
+    statement = (
+        select(AuthorProfile)
+        .where(_waits_for_the_owner())
+        .options(undefer_group("proposal"))
+        .order_by(AuthorProfile.proposed_at, AuthorProfile.id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return (await session.scalars(statement)).all()
 
 
 async def has_been_published(session: AsyncSession, user_id: str) -> bool:

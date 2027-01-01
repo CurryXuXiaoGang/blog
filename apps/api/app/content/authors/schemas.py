@@ -40,7 +40,7 @@ class OwnProfile(CamelModel):
 
 
 class ProfileText(CamelModel):
-    """A pen name and bio as readers see them."""
+    """A pen name and bio."""
 
     name: str
     bio: str
