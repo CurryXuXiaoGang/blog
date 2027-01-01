@@ -17,7 +17,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 「`repositories` 是**唯一**发 SQL 的地方。」「`core` 不得依赖 `content`」「迁移必须向前兼容」「已应用的迁移文件不得修改」（arch.md §3）
 - 「**不记录密码、令牌、手机号、证件号与完整请求体**」（arch.md §4）；另外不记账号编号、标题、原因。
 - 「**不 mock 数据库**」「测试名包含 Requirement 或 Scenario 的名称。」（arch.md §5、sdd-standard §4）
-- 锁的次序固定：工作稿行 → `lock_quota("posts:<账号>")`。审核记录只在持有工作稿行锁时读来做决定，并用 `populate_existing`。
+- 锁的次序固定：账号锁 → 工作稿行 → `lock_quota("posts:<账号>")` → 审核记录行（design D16）。审核记录只在持有工作稿行锁时读来做决定，并用 `populate_existing`。
 - 站长（`owner_id is None`）的每一条现有行为不变；现有站长测试除额度字段改名外一条都不改。
 - 前端接口调用经生成客户端，改接口后 `make api-client`；「禁止 `any`」；组件里禁止写死色值、字号、间距；新文字中英文一起加；后端新的中文提示登记进 `serverReasons.json`。
 - 后端测试在 `apps/api` 下跑。测试账号用 `tests/integration/admin_client.py`（`AUTHOR` 站长、`WRITER`、`WRITER_B`、`STRANGER`、`add_writer`）。
@@ -59,7 +59,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 1.4、2.1
 - Proves: post-authoring / 发布与更新、写作页显示我的额度；post-review / 提交次数上限
 - Files: Modify `app/content/{admin_service,admin_schemas,repositories}.py`、`app/core/quota/limits.py`、`app/main.py`；Test `tests/integration/{test_admin_publish,test_admin_ownership,test_author_profiles,test_post_list_api,test_post_detail_api,test_media_library,test_credential_privacy}.py`、`tests/integration/admin_client.py`
-- Interfaces: `Limits.pending_reviews: int | None`、`Limits.daily_submits: int | None`（站长 None，其他 3、10），删除 `daily_publishes`；`app.state.submit_rate = KeyedWindowCounter(10, 86400)`；`count_pending(session, *, owner_id) -> int`；`AdminQuota.pending_reviews`、`pending_reviews_limit`；测试助手 `async def publish_as_owner_approved(app, writer_client, post_id) -> None`（Task 6 之前先用 `posts_factory` 直接造已发布的文章）
+- Interfaces: `Limits.pending_reviews: int | None`、`Limits.daily_submits: int | None`（站长 None，其他 3、10），删除 `daily_publishes`；`app.state.submit_rate = KeyedWindowCounter(10, 86400)`，并加进 `app.state.account_counters`；`count_pending(session, *, owner_id) -> int`；`AdminQuota.pending_reviews`、`pending_reviews_limit`；测试助手 `async def publish_as_owner_approved(app, writer_client, post_id) -> None`（Task 6 之前先用 `posts_factory` 直接造已发布的文章）
 - RED: 站长以外发布三种状态都 403 `review_required`；同时提交第 3、4 篇一成一败；10 次之后 429 带 Retry-After；站长不限。
 - GREEN: `publish` 第一句对 `owner_id is not None` 抛 403；发布主体（含现有的 `check_images`）移到 `_publish_locked`，供 Task 6 用，站长走的检查一项不多、一项不少。上限在锁 `posts:<账号>` 后数，次数在提交前最后一步 `take`，超出时回滚。删掉 `_check_publish_limit` 与它的测试。
 - Verify: `uv run pytest tests/integration/test_admin_publish.py tests/integration/test_admin_ownership.py tests/integration/test_review_submit.py tests/integration/test_author_profiles.py tests/integration/test_post_list_api.py tests/integration/test_post_detail_api.py tests/integration/test_media_library.py tests/integration/test_credential_privacy.py`
@@ -80,8 +80,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: post-review / 通过并发布、通过的就是看到的那一版、退回并写原因、等待审核时下线
 - Files: Modify `app/content/review/{router,service,repositories,schemas}.py`、`app/content/admin_service.py`；Create `tests/integration/test_review_decide.py`
 - Interfaces: `ReviewService.approve(submission_id) -> Approved(public_url: str)`、`give_back(submission_id, reason) -> None`；`AdminService.publish_reviewed(post_id, *, submission_id, version) -> AdminPost`
-- RED: 每个场景；并发用 `overlapped`：通过对撤回、通过对退回、通过对下线、通过对「撤回、改、再提交」，每种断言恰有一个成功，并断言读者看到的内容。通过对删图：要么 400 `missing_image` 且仍在等待审核，要么已公开而那张图是 404，任何时候都不显示别的图。通过后带旧版本号保存得到 409 `version_conflict`。通过后 `posts.user_id` 是作者；站长的 `/admin/posts` 里没有它；首次发布时间在第二次通过后不变。
-- GREEN: 按编号不加锁读出文章与作者 → 以作者归属锁工作稿（拿不到即 409）→ 重读审核记录，编号、state、版本任一不符即 409 `review_gone` → `check_reviewed_images` → 删记录 → `_publish_locked` → 一次提交。抛错时整个事务回滚，记录还在。以后有 `hold_membership` 时它的 403 要换成 409 `review_gone`。
+- RED: 每个场景；并发用 `overlapped`：通过对撤回、通过对退回、通过对下线、通过对「撤回、改、再提交」，通过对作者注销，每种断言恰有一个成功，并断言读者看到的内容。通过对删图：要么 400 `missing_image` 且仍在等待审核，要么已公开而那张图是 404，任何时候都不显示别的图。通过后带旧版本号保存得到 409 `version_conflict`。通过后 `posts.user_id` 是作者；站长的 `/admin/posts` 里没有它；首次发布时间在第二次通过后不变。
+- GREEN: 按编号不加锁读出文章与作者 → 以作者归属锁工作稿（拿不到即 409）→ 重读审核记录，编号、state、版本任一不符即 409 `review_gone` → `check_reviewed_images` → 删记录（没删到一行即 409 `review_gone`）→ `_publish_locked` → 一次提交。抛错时整个事务回滚，记录还在。以后有 `hold_membership` 时它的 403 要换成 409 `review_gone`。
 - Verify: `uv run pytest tests/integration/test_review_decide.py tests/integration/test_admin_publish.py`
 - Commit: `feat(api): publish exactly what the site owner approved`
 
@@ -115,6 +115,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `pnpm --dir apps/web exec vitest run src/features/post-authoring src/app/write`；`make e2e E2E_ARGS="e2e/write-review.spec.ts e2e/write-quota.spec.ts e2e/write-list.spec.ts"`
 - Commit: `feat(web): show writers where their posts are in review`
 
+### Task 11: 作者注销时删掉审核记录（合并 main 后补，在 Task 4 之前做）
+- OpenSpec tasks: 1.6
+- Proves: post-review / 作者注销时删除审核记录；design D15、D16
+- Files: Create `app/content/review/cleanup.py`、`tests/integration/test_review_account_deleted.py`；Modify `app/main.py`、`app/content/admin_service.py`、`app/content/review/repositories.py`、`tests/integration/test_admin_access.py`
+- Interfaces: `async def erase_reviews(session: AsyncSession, account_id: str) -> None`（`AccountCleanup`，不提交）；仓储 `delete_reviews_of(session, user_id) -> None`；`submit` 第一步 `core.readers.begin_write(session, owner_id)`（站长不走）
+- RED: 提交与被退回各一篇，发注销通知后两条记录都没了，别的作者的还在，再发一次也成功；清掉标记后仍没有记录；已注销的账号用旧令牌提交、撤回都是 401，文章、审核记录都不变；注销与提交同时到达，两种先后都不留下记录，也不死锁；注销与撤回、保存同时到达不死锁。通过那部分在 Task 6。
+- GREEN: 清理函数先 `lock_account`，再按账号删；接在 `app.state.account_cleanups` 里。
+- Verify: `uv run pytest tests/integration/test_review_account_deleted.py tests/integration/test_review_submit.py tests/integration/test_account_events.py tests/integration/test_reader_erasure.py`
+- Commit: `feat(api): erase the reviews of a deleted account`
+
 ### Task 10: 收尾
 - OpenSpec tasks: 3.4
 - Proves: 全部
@@ -140,6 +150,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.1 | 1 |
 | 1.2、1.5 | 2 |
 | 1.3 | 3 |
+| 1.6 | 11 |
 | 1.4、2.1 | 4 |
 | 2.2 | 5 |
 | 2.3、2.4 | 6 |

@@ -6,6 +6,7 @@
 - [x] 1.3 等待审核时拒绝保存、放弃、删除，下线时结束审核（Req: 等待审核时不能改、等待审核时下线；Verify: 后端集成含并发）
 - [ ] 1.4 限制等待审核篇数与提交次数，额度接口换成等待审核（Req: 提交次数上限；Verify: 后端集成含并发）
 - [x] 1.5 提交成功记一行固定日志（Req: 提交留下一行记录；Verify: 后端集成核对日志全文）
+- [ ] 1.6 作者注销时删掉审核记录（Req: 作者注销时删除审核记录；Verify: 后端集成含并发）
 
 ## 2. 审核
 - [ ] 2.1 站长以外直接发布返回 review_required（Req: 发布与更新；Verify: 后端集成）
@@ -22,5 +23,5 @@
 - [ ] 3.4 能力地图加 post-review，跑全量检查（Req: 提交审核；Verify: 草稿 PR 上的 make check 与 make e2e 写入 verification.md）
 
 ## Workflow follow-up
-- 后合并的一方（本块或 add-author-data-rights）在作者内容清理里加上按账号编号删除 `post_reviews` 的语句，次序在锁住名单行之后；退出时工作稿的行会留下，不能靠外键级联
+- 注销时的删除已由本块接上（design D15、D16）；后合并的一方（本块或 add-author-data-rights）在**退出写作**里也调用它，次序在锁住名单行之后；退出时工作稿的行会留下，不能靠外键级联
 - 同一方把通过时 `hold_membership` 的 403 not_author 换成 409 review_gone，并加一条「通过与退出同时到达」的测试
