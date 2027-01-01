@@ -30,11 +30,17 @@ const listed = (from: number, to: number, total: number, page = 1) =>
 
 const onRead = vi.fn()
 const onSignedOut = vi.fn()
+const onWentOffline = vi.fn()
 
 async function open(page = 1, lang: 'zh' | 'en' = 'zh') {
   const view = render(
     <LanguageProvider initialLang={lang}>
-      <Favorites page={page} onRead={onRead} onSignedOut={onSignedOut} />
+      <Favorites
+        page={page}
+        onRead={onRead}
+        onSignedOut={onSignedOut}
+        onWentOffline={onWentOffline}
+      />
     </LanguageProvider>,
   )
   await act(async () => {})
@@ -48,6 +54,7 @@ const remove = (n: number) => screen.getByRole('button', { name: `取消收藏�
 beforeEach(() => {
   onRead.mockReset()
   onSignedOut.mockReset()
+  onWentOffline.mockReset()
   window.history.replaceState(null, '', '/me')
   vi.mocked(listMyFavorites)
     .mockReset()
@@ -169,6 +176,7 @@ describe('我的收藏列表', () => {
     expect(removed).toHaveTextContent(/^已取消收藏：第 11 篇$/)
     expect(removed.closest('[role="status"]')).not.toBeNull()
     expect(screen.getByRole('heading', { name: '我的收藏' })).toHaveFocus()
+    expect(onWentOffline).not.toHaveBeenCalled()
   })
 
   it('取消收藏 / 这一页空了就到上一页', async () => {
@@ -244,14 +252,17 @@ describe('我的收藏列表', () => {
     expect(remove(9)).toHaveAttribute('aria-disabled', 'false')
   })
 
-  it('取消收藏 / 文章刚下线（404）：重新读取，不再列出它', async () => {
+  it('取消时文章刚下线 / 不显示「已取消收藏」并调 onWentOffline', async () => {
     await open()
     vi.mocked(unfavoritePost).mockResolvedValue(refused(404))
     vi.mocked(listMyFavorites).mockResolvedValue(listed(10, 1, 10))
     await click(remove(11))
 
+    expect(onWentOffline).toHaveBeenCalledOnce()
     expect(screen.queryByRole('link', { name: '第 11 篇' })).toBeNull()
+    expect(screen.queryByText(/已取消收藏/)).toBeNull()
     expect(screen.queryByText('没有保存成功')).toBeNull()
+    expect(screen.getByRole('heading', { name: '我的收藏' })).toHaveFocus()
   })
 
   it('各处列表中英混排 / 标题标明各自文章的语言，取消后的提示里也是', async () => {

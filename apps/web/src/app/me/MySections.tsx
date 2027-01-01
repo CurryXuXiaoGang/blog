@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Favorites, Notice, useRestored } from '@/features/post-reactions'
+import { Favorites, Notice, OfflineReactions, useRestored } from '@/features/post-reactions'
 import styles from '@/features/post-reactions/reactions.module.css'
 import { DataSection } from '@/features/reader-data'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
@@ -19,6 +19,8 @@ function Visit({ page }: { page: number }) {
   const { authUrl } = useAccountEntry()
   const [reader, setReader] = useState<'unknown' | 'signed-in' | 'signed-out'>('unknown')
   const [erased, setErased] = useState(0)
+  // Goes up when a favorite's post was found to be offline.
+  const [moved, setMoved] = useState(0)
   const notice = useRef<HTMLDivElement>(null)
   const sections = useRef<HTMLDivElement>(null)
 
@@ -50,9 +52,14 @@ function Visit({ page }: { page: number }) {
             page={page}
             onRead={(on) => void read(on)}
             onSignedOut={signedOut}
+            onWentOffline={() => setMoved((n) => n + 1)}
           />
           {reader === 'signed-in' && (
-            <DataSection onErased={() => setErased((n) => n + 1)} onSignedOut={signedOut} />
+            <>
+              {/* Prefixed: the numbers alone can equal the favorites' key. */}
+              <OfflineReactions key={`offline ${erased} ${moved}`} onSignedOut={signedOut} />
+              <DataSection onErased={() => setErased((n) => n + 1)} onSignedOut={signedOut} />
+            </>
           )}
         </div>
       )}

@@ -185,8 +185,12 @@ test('有收藏与下线的文章：每页 10 篇，最新在前；取消后空�
   favoriteAll(12)
   unpublish('p12')
   await page.goto('/me')
-  const items = page.getByRole('main').getByRole('listitem')
+  const items = page.getByRole('region', { name: '我的收藏' }).getByRole('listitem')
   await expect(items).toHaveCount(10)
+  // The offline one has a section of its own.
+  await expect(
+    page.getByRole('region', { name: '已下线文章的点赞和收藏' }).getByRole('listitem'),
+  ).toHaveCount(1)
   await expect(items.first()).toContainText('示例：第 11 篇')
   await expect(page.getByText('示例：第 12 篇')).toHaveCount(0)
 
@@ -197,6 +201,48 @@ test('有收藏与下线的文章：每页 10 篇，最新在前；取消后空�
   await expect(items).toHaveCount(10)
   await expect(page).toHaveURL('/me')
   await expect(page.getByRole('navigation', { name: '分页' })).toHaveCount(0)
+})
+
+test('下线后在 /me 单独取消点赞和收藏', async ({ page, context }) => {
+  seed()
+  await signIn(context, 'reader')
+  await page.goto('/posts/p1/')
+  let answer = written(page)
+  await like(page).click()
+  await answer
+  answer = written(page)
+  await favorite(page).click()
+  await answer
+  unpublish('p1')
+
+  await page.setViewportSize({ width: 320, height: 800 })
+  const listed = page.waitForResponse('**/api/v1/me/offline-reactions?*')
+  await page.goto('/me')
+  const body = await (await listed).text()
+  const section = page.getByRole('region', { name: '已下线文章的点赞和收藏' })
+  const items = section.getByRole('listitem')
+  await expect(items).toHaveCount(2)
+  await expect(items.getByText('这篇文章已下线')).toHaveCount(2)
+  await expect(page.getByText('示例：第 1 篇')).toHaveCount(0)
+  await expect(section.getByRole('link')).toHaveCount(0)
+  expect(body).not.toContain('示例：第 1 篇')
+  expect(body).not.toContain('"p1"')
+  await expectSound(page)
+  for (const control of await section.getByRole('button').all()) {
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  }
+
+  await section.getByRole('button', { name: '取消点赞' }).click()
+  await expect(items).toHaveCount(1)
+  await expect(section.getByText('已取消点赞')).toBeVisible()
+  await expect(section.getByRole('heading')).toBeFocused()
+  await section.getByRole('button', { name: '取消收藏' }).click()
+  await expect(items).toHaveCount(0)
+  await expect(section.getByText('已取消收藏')).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByText('还没有收藏')).toBeVisible()
+  await expect(section).toHaveCount(0)
 })
 
 test('未登录打开 /me：需要登录，没有收藏内容，不被收录', async ({ page, request }) => {

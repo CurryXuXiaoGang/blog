@@ -1,7 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { eraseMyData, exportMyData, listMyFavorites } from '@/lib/api-client'
+import {
+  eraseMyData,
+  exportMyData,
+  listMyFavorites,
+  listMyOfflineReactions,
+  removeOfflineLike,
+  unfavoritePost,
+} from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import MePage, { generateMetadata } from './page'
 
@@ -10,6 +17,9 @@ vi.mock('@/lib/api-client', () => ({
   eraseMyData: vi.fn(),
   exportMyData: vi.fn(),
   listMyFavorites: vi.fn(),
+  listMyOfflineReactions: vi.fn(),
+  removeOfflineFavorite: vi.fn(),
+  removeOfflineLike: vi.fn(),
   unfavoritePost: vi.fn(),
 }))
 
@@ -23,6 +33,14 @@ const favorites = (...titles: string[]) =>
     page: 1,
     pageSize: 10,
     total: titles.length,
+  })
+
+const offline = (...kinds: string[]) =>
+  ok({
+    items: kinds.map((kind) => ({ kind, postId: 'a', reactedAt: '2026-12-30T18:00:00Z' })),
+    page: 1,
+    pageSize: 50,
+    total: kinds.length,
   })
 
 /** What the login service says: whether anyone is signed in, and to a renewal. */
@@ -56,6 +74,9 @@ beforeEach(() => {
   vi.mocked(eraseMyData).mockReset().mockResolvedValue(ok())
   vi.mocked(exportMyData).mockReset()
   vi.mocked(listMyFavorites).mockReset().mockResolvedValue(favorites('甲篇'))
+  vi.mocked(listMyOfflineReactions).mockReset().mockResolvedValue(offline())
+  vi.mocked(removeOfflineLike).mockReset()
+  vi.mocked(unfavoritePost).mockReset()
 })
 
 afterEach(() => {
@@ -168,5 +189,57 @@ describe('数据操作区', () => {
     expect(screen.queryByText('甲篇')).toBeNull()
     expect(screen.getByText('还没有收藏')).toBeInTheDocument()
     expect(screen.getByText('已删除你的点赞、收藏和昵称')).toBeInTheDocument()
+  })
+})
+
+describe('下线文章的点赞收藏', () => {
+  const titles = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+
+  it('排在收藏之后、数据操作之前', async () => {
+    vi.mocked(listMyOfflineReactions).mockResolvedValue(offline('like'))
+    await open()
+
+    expect(titles()).toEqual(['我的收藏', '已下线文章的点赞和收藏', '我的数据'])
+  })
+
+  it('没确认登录之前不读取', async () => {
+    vi.mocked(listMyFavorites).mockReturnValue(new Promise(() => {}) as never)
+    await open()
+
+    expect(listMyOfflineReactions).not.toHaveBeenCalled()
+  })
+
+  it('列表里取消时文章刚下线 / 从收藏消失并出现在下线区块里', async () => {
+    await open()
+    vi.mocked(unfavoritePost).mockResolvedValue(refused(404))
+    vi.mocked(listMyFavorites).mockResolvedValue(favorites())
+    vi.mocked(listMyOfflineReactions).mockResolvedValue(offline('favorite'))
+    await click('取消收藏：甲篇')
+
+    expect(screen.queryByText('甲篇')).toBeNull()
+    expect(screen.queryByText(/已取消收藏/)).toBeNull()
+    expect(screen.getByText('这篇文章已下线')).toBeInTheDocument()
+    expect(listMyOfflineReactions).toHaveBeenCalledTimes(2)
+  })
+
+  it('取消进行中数据被删除 / 旧请求的回应不写进重新读取的区块', async () => {
+    vi.mocked(listMyOfflineReactions).mockResolvedValue(offline('like'))
+    await open()
+    let give!: (answer: never) => void
+    vi.mocked(removeOfflineLike).mockReturnValue(
+      new Promise((resolve) => (give = resolve)) as never,
+    )
+    await click('取消点赞')
+    await click('删除我的数据')
+    await click('确认删除')
+    await act(async () => give(ok()))
+
+    // The new one shows what it read itself, untouched by the old request's answer.
+    expect(screen.getByRole('button', { name: '取消点赞' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    )
+    expect(screen.queryByText('已取消点赞')).toBeNull()
+    expect(listMyOfflineReactions).toHaveBeenCalledTimes(2)
   })
 })

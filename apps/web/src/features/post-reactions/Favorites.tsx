@@ -20,10 +20,13 @@ type Props = {
   onRead(on: boolean): void
   /** Nobody is signed in (any more). The page says so, for everything on it. */
   onSignedOut(): void
+  /** A favorite turned out to be on a post that is no longer published. */
+  onWentOffline(): void
 }
 
 /** The reader's own favorites. Nothing at all when they are switched off. */
-export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
+export default function Favorites(props: Props) {
+  const { page: asked, onRead, onSignedOut, onWentOffline } = props
   const { authUrl } = useAccountEntry()
   const t = useReactionText()
   // `turn` goes up to read the same page again.
@@ -90,14 +93,15 @@ export default function Favorites({ page: asked, onRead, onSignedOut }: Props) {
     )
     setRemoving(null)
     if (signedOut(answer)) return onSignedOut()
-    // Not found: the post is no longer published, and the list leaves it out as well.
+    // Not found: the post is no longer published. The list leaves it out, and nothing was removed.
     if (!answer.ok && answer.failure.kind !== 'not_found') {
       setProblem({ slug, failure: answer.failure })
       return
     }
     // Its button is about to go.
     heading.current?.focus()
-    setRemoved(favorite)
+    if (answer.ok) setRemoved(favorite)
+    else onWentOffline()
     setResult((shown) =>
       shown?.ok
         ? {

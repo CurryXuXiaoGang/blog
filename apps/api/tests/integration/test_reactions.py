@@ -668,6 +668,19 @@ async def test_下线记录_未登录401且不删(
     assert await _rows(db_session) == {**_NO_ROWS, "post_likes": 1, "post_favorites": 1}
 
 
+async def test_下线记录_别的来源403记录仍在(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    gone = await _offline_post(db_session, PostLike, PostFavorite)
+    foreign = {"Origin": "https://evil.example"}
+
+    for action in ("like", "favorite"):
+        refused = await reader.delete(_offline(gone.id, action), headers=foreign)
+        assert refused.status_code == 403
+
+    assert await _rows(db_session) == {**_NO_ROWS, "post_likes": 1, "post_favorites": 1}
+
+
 async def test_下线记录_超过次数429记录仍在(
     app: FastAPI, reader: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
