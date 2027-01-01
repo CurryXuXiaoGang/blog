@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 分类导航
-首页与八个分类页 MUST 有名为「分类」的导航，依次是「综合」（/）、「AI」「软件」「硬件」「具身智能」「开发工具」「项目管理」「职场」「商业」（/tags?name=该标签）、「全部标签」「归档」。当前一项 MUST 标明为当前页，且除颜色外字重也不同。1024px 以下 MUST 是一排可左右滑的按钮，打开时当前一项 MUST 在可见范围内。没有脚本时 MUST 同样可用。
+首页与九个分类页 MUST 有名为「分类」的导航，依次是「综合」（/）、「AI」「软件」「硬件」「具身智能」「开发工具」「项目管理」「职场」「商业」「生活」（/tags?name=该标签）、「全部标签」「归档」。当前一项 MUST 标明为当前页，且除颜色外字重也不同。1024px 以下 MUST 是一排可左右滑的按钮，打开时当前一项 MUST 在可见范围内。没有脚本时 MUST 同样可用。
 
 #### Scenario: 点分类再后退
 - **GIVEN** 有带「硬件」的已发布文章，视口宽 1280px
@@ -17,7 +17,7 @@
 
 #### Scenario: 英文界面
 - **WHEN** 英文界面打开首页
-- **THEN** 导航名为「Categories」，各项依次是「All」「AI」「Software」「Hardware」「Embodied AI」「Developer tools」「Project management」「Careers」「Business」「All tags」「Archive」，地址与中文界面相同
+- **THEN** 导航名为「Categories」，各项依次是「All」「AI」「Software」「Hardware」「Embodied AI」「Developer tools」「Project management」「Careers」「Business」「Life」「All tags」「Archive」，地址与中文界面相同
 - **AND** 文章页上的标签「软件」仍是「软件」
 
 #### Scenario: 还没有的功能不出现
@@ -25,7 +25,7 @@
 - **THEN** 没有「排行榜」「最热」「喜欢」，也没有指向它们的链接
 
 ### Requirement: 分类页
-/tags?name= 的名称与八个分类之一相同（不分大小写、全角半角与空白）时，MUST 显示与首页相同的版式：一级标题「博客」、搜索框、分类导航、以分类名为二级标题的文章列表。没有已发布文章带它时 MUST 返回 200 并显示「还没有文章」。canonical MUST 用分类的固定写法，与文章上怎么写无关。
+/tags?name= 的名称与九个分类之一相同（不分大小写、全角半角与空白）时，MUST 显示与首页相同的版式：一级标题「博客」、搜索框、分类导航、以分类名为二级标题的文章列表。没有已发布文章带它时 MUST 返回 200 并显示「还没有文章」。canonical MUST 用分类的固定写法，与文章上怎么写无关。
 
 #### Scenario: 没有文章的分类
 - **GIVEN** 只有一篇草稿带「硬件」
@@ -54,7 +54,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: 单个标签的文章
-/tags?name=标签 MUST 返回 200，一级标题含该标签，按首次发布时间从新到旧列出带它的已发布文章（项的内容同首页），并有回「全部标签」的链接。名称匹配 MUST 不分大小写、全角半角与空白。没有已发布文章带它时 MUST 返回 404。八个分类例外，见「分类页」。
+/tags?name=标签 MUST 返回 200，一级标题含该标签，按首次发布时间从新到旧列出带它的已发布文章（项的内容同首页），并有回「全部标签」的链接。名称匹配 MUST 不分大小写、全角半角与空白。没有已发布文章带它时 MUST 返回 404。九个分类例外，见「分类页」。
 
 #### Scenario: 中文与大小写全半角
 - **GIVEN** 已发布文章分别带「机器学习」与「FastAPI」
@@ -82,7 +82,7 @@
 - **THEN** 导航入口仍只有「博客」「我的秘书」「每日 AI 新闻」「下载」和账号
 
 ### Requirement: 浏览页的语言与标题
-/tags 与 /archive 的界面文字、月份名与浏览器标签标题 MUST 按站点界面语言显示中文或英文，标签与文章内容 MUST 保持原文并标明内容语言。标签标题依次为「标签 · curryxu」「标签：名称 · curryxu」「归档 · curryxu」，八个分类为「分类名 · curryxu」。两页 MUST NOT 声明 noindex。
+/tags 与 /archive 的界面文字、月份名与浏览器标签标题 MUST 按站点界面语言显示中文或英文，标签与文章内容 MUST 保持原文并标明内容语言。标签标题依次为「标签 · curryxu」「标签：名称 · curryxu」「归档 · curryxu」，九个分类为「分类名 · curryxu」。两页 MUST NOT 声明 noindex。
 
 #### Scenario: 英文界面
 - **GIVEN** 界面语言为英文

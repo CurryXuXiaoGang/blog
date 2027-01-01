@@ -4,7 +4,7 @@ Spec: openspec/changes/add-home-categories/
 Execution: superpowers:subagent-driven-development（禁止 Native / executing-plans）
 Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
-**Goal:** 首页与八个分类页用同一版式：左边分类、右边列表；首页不再有介绍与作者卡片。
+**Goal:** 首页与九个分类页用同一版式：左边分类、右边列表；首页不再有介绍与作者卡片。
 
 **Architecture:** `features/post-listing` 提供共用框架 `ListingLayout`（标题行、分类导航、列表卡片），搜索框与列表内容由 `app/` 里的页面传入。分类页仍是 `/tags?name=`，由 `app/tags/page.tsx` 按 `categoryOf(name)` 分支。后端不改。
 
@@ -41,10 +41,10 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - 这些都**不进** `post-listing/index.ts`（该 index 被别的页面引用），只由 `ListingLayout` 与 `app/` 直接引文件。
 - [ ] Step 0：改代码前运行 `make e2e E2E_ARGS="e2e/post-quality.spec.ts"`，记下输出里的 `post page scripts: N bytes`。
 - RED:
-  - `categories.test.ts`，describe「分类页」：`ai`、`ＡＩ`、` A I `、全角空格写法 → `'AI'`；`开发 工具` → `'开发工具'`；`AI 工具`、`示例`、`''` → `undefined`；`CATEGORIES` 依次是八个名字。
+  - `categories.test.ts`，describe「分类页」：`ai`、`ＡＩ`、` A I `、全角空格写法 → `'AI'`；`开发 工具` → `'开发工具'`；`AI 工具`、`示例`、`''` → `undefined`；`CATEGORIES` 依次是九个名字。
   - `CategoryNav.test.tsx`，describe「分类导航」：
-    - 中文：`navigation` 名「分类」；链接文字与 `href` 依次为 综合 `/`、八个分类 `/tags?${new URLSearchParams({ name })}`、全部标签 `/tags`、归档 `/archive`。
-    - 英文界面：名 `Categories`；文字 `All, AI, Software, Hardware, Embodied AI, Developer tools, Project management, Careers, Business, All tags, Archive`；`href` 与中文相同。
+    - 中文：`navigation` 名「分类」；链接文字与 `href` 依次为 综合 `/`、九个分类 `/tags?${new URLSearchParams({ name })}`、全部标签 `/tags`、归档 `/archive`。
+    - 英文界面：名 `Categories`；文字 `All, AI, Software, Hardware, Embodied AI, Developer tools, Project management, Careers, Business, Life, All tags, Archive`；`href` 与中文相同。
     - `current='硬件'` 只有它带 `aria-current="page"`；`current={null}` 只有「综合」带。
     - 每个 `svg` 有 `aria-hidden="true"`。
     - 「还没有的功能不出现」：没有「排行榜」「最热」「喜欢」。
@@ -81,7 +81,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
     - 「英文界面的文字 / 首页」：介绍那条改为 `queryByText(/personal blog|Notes on technology/)` 为空。
     - 「首页版式 / 阅读顺序不随版式改变」：`h1`、`search`、`navigation`「分类」、`section` 依次相邻，`section` 里有 `h2`「最新文章」。
     - 新增「首页最新文章列表 / 没有介绍」：中英文下都没有「这是 curry 的个人博客」「这里记录技术思考与学习笔记」及其英文。
-    - 「空状态与读取失败 / 没有文章」：列表卡片里没有任何链接。「文章数据读不到」：介绍那条改为不存在，分类导航 11 个链接都在。
+    - 「空状态与读取失败 / 没有文章」：列表卡片里没有任何链接。「文章数据读不到」：介绍那条改为不存在，分类导航 12 个链接都在。
     - describe「首页入口」：有文章、没有文章、读取失败三种下，导航末两项是 `['全部标签','/tags']`、`['归档','/archive']`；英文是 `All tags`、`Archive`。
   - `post-listing.spec.ts`（`authorCard` 换成 `categories = page.getByRole('navigation', { name: '分类' })`）：
     - 删常量 `INTRO`。
@@ -89,15 +89,15 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
     - 「窄屏单栏」1023、375：标题、导航、列表自上而下且左缘对齐；375 时搜索框在标题与导航之间。
     - 「卡片样式」两条：对象换成导航与列表卡片；第二条去掉简介颜色断言并改名（不带「简介」）。
     - 「阅读顺序不随版式改变」：1280 与 375 各取 `main` 里 `h1, form, nav[aria-label="分类"], h2, h3` 的结构顺序，依次正是这五样。
-    - 「链接可辨识 / 列表标题键盘聚焦」：Tab 次数 14 → 22（9 搜索框、10 搜索、11 至 21 分类、22 标题），注释同改。
-    - 「空状态与读取失败 / 没有文章」：`listCard` 里链接数 0。「文章数据读不到」：介绍改为 `toHaveCount(0)`，导航链接 11 个。
+    - 「链接可辨识 / 列表标题键盘聚焦」：Tab 次数 14 → 23（9 搜索框、10 搜索、11 至 22 分类、23 标题），注释同改。
+    - 「空状态与读取失败 / 没有文章」：`listCard` 里链接数 0。「文章数据读不到」：介绍改为 `toHaveCount(0)`，导航链接 12 个。
     - 新增 Review Focus 1：1280 宽、`html` 字号 32px，页面无横向滚动，导航与列表不重叠。
   - `authors.spec.ts`：
     - 删常量 `INTRO`、helper `authorCard`、用例「首页作者列表 / 只有站长」。
     - 「首页作者列表 / 从首页到作者主页再到文章」改名「首页最新文章列表 / 从署名到作者主页再到文章」：删卡片的三条断言，入口改 `listByline(page).click()`，其余保留。
     - 「首页作者列表 / 320px 宽没有横向滚动」改名「首页版式 / …」。
     - 「首页最新文章列表 / 触屏」：删遍历卡片链接的循环，用例名改为「署名链接不小于 44×44」。
-  - `footer.spec.ts`：「页脚提供协议链接 / 小屏与键盘」会失败（`tabTo` 最多按 20 次，现在页脚链接是第 22 个以后），上限改 40。
+  - `footer.spec.ts`：「页脚提供协议链接 / 小屏与键盘」会失败（`tabTo` 最多按 20 次，现在页脚链接是第 23 个以后），上限改 40。
   - `post-browsing.spec.ts`「首页入口__从首页进入」：链接名「标签」→「全部标签」（`/tags` 的 `h1` 仍是「标签」）。
   - 预期失败：首页仍是旧版式，找不到导航「分类」，仍有介绍。
 - GREEN:
@@ -133,7 +133,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
     - 还没有的功能不出现：分类页没有「排行榜」「最热」「喜欢」。
   - `post-browsing.spec.ts`（新用例，名字用 Requirement 与 Scenario）：
     - 点分类再后退（1280）：`/` 点「硬件」→ URL `addressOf('硬件')`、当前项只有「硬件」；后退回 `/`，当前项「综合」。
-    - 手机上当前项看得见（320）：`/tags?name=商业` 该链接整个在视口内（`toBeInViewport({ ratio: 1 })`）；各项 `boundingBox` ≥ 44×44；无横向滚动；逐个 Tab，焦点项在视口内。
+    - 手机上当前项看得见（320）：`/tags?name=商业` 与 `/tags?name=生活` 各打开一次，该链接整个在视口内（`toBeInViewport({ ratio: 1 })`）；各项 `boundingBox` ≥ 44×44；无横向滚动；逐个 Tab，焦点项在视口内。
     - Review Focus 2：320 下切到英文，`Business` 仍整个在视口内。
     - 没有文章的分类（真实数据库）：只有一篇草稿带「硬件」，`/tags?name=硬件` 是 200、显示「还没有文章」、没有草稿标题；`page=2` 是 404。
     - 分类导航 / 英文界面：带「软件」的文章页，英文界面下标签仍是「软件」。
@@ -145,8 +145,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
     - 「首页入口__从首页进入」已在 320 宽覆盖两个链接。
     - 草稿与下线不漏（design D18，真实数据库）：一个分类只有草稿、另一个只有下线文章；两页都是 200、「还没有文章」，整份 HTML 里没有它们的标题、摘要、正文与 slug，标签标题、说明、canonical 与空分类应有的完全一样；首页与「综合」也没有。
     - 带不带登录 Cookie 一样（design D19）：首页、有文章的分类、空的分类，分别不带 Cookie、带作者的有效登录 Cookie 请求，`expectSamePage`，都没有 `Set-Cookie`。
-    - 版面不跳（design D20）：390 与 1280，首页与 `/tags?name=商业`，扣住 `/_next/static` 的脚本：分类 11 项都看得见、点得开；先把页面往下滚一点，放行后等当前项滚进来，标题行、导航、列表卡片的盒子与 `scrollY` 不变，`layout-shift` 合计为 0。
-    - 空列表、读不出来、第二页：导航的 11 个链接都在。
+    - 版面不跳（design D20）：390 与 1280，首页与 `/tags?name=商业`，扣住 `/_next/static` 的脚本：分类 12 项都看得见、点得开；先把页面往下滚一点，放行后等当前项滚进来，标题行、导航、列表卡片的盒子与 `scrollY` 不变，`layout-shift` 合计为 0。
+    - 空列表、读不出来、第二页：导航的 12 个链接都在。
   - 预期失败：空分类是 404，有文章的分类是标签版式。
 - GREEN:
   - `openTags`：`const category = categoryOf(name)`，结果带 `category`。仍先 `readTags`。分类且标签为空：`page === 1` 时给空的 `PostPage`（`items: [], total: 0, page: 1, pageSize: 10`），否则 `null`，不问 `listPosts`。分类的页数上限是 `max(1, ceil(total / pageSize))`。非分类行为不变。
@@ -157,7 +157,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `make e2e E2E_ARGS="e2e/post-browsing.spec.ts"` → 全部通过
   - `pnpm --dir apps/web exec tsc --noEmit` → 退出 0
 - 反证（各改一处、跑应当失败的测试、再改回，写进 verification.md）：接口的 `_published()` 去掉「只要已发布」→「草稿与下线不漏」失败；滚动改成 `scrollIntoView` →「版面不跳」或单元测试失败；分类页的服务端输出读登录 Cookie 并显示出来 →「带不带登录 Cookie 一样」失败。
-- Commit: `feat: open the eight categories in the home page layout`
+- Commit: `feat: open the nine categories in the home page layout`
 
 ### Task 4: 基线与体积
 - OpenSpec tasks: 3.1、3.2（改后一次）
@@ -167,7 +167,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - RED: 文档改动，无失败测试。
 - GREEN:
   - design.md §5 加一行：「分类导航 | 左栏，1024px 以下一排左右滑；当前项用 `accent-soft` 底、`accent-text` 字、字重 600」。
-  - prod.md §3：`taxonomy` 一行说明改为「标签与按标签、按年月浏览；八个固定分类」。
+  - prod.md §3：`taxonomy` 一行说明改为「标签与按标签、按年月浏览；九个固定分类」。
 - Verify:
   - `git diff docs/baseline` → 只有这两处
   - `make e2e E2E_ARGS="e2e/post-quality.spec.ts e2e/post-search.spec.ts e2e/site-shell.spec.ts e2e/language.spec.ts e2e/public-pages.spec.ts e2e/layout.spec.ts"` → 全部通过；`post page scripts: N bytes` 不大于 Task 1 Step 0 的值，两个数都记入 verification.md
