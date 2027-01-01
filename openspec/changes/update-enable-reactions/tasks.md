@@ -8,9 +8,10 @@
 
 ## 2. 打开后的核对
 
-- [ ] 2.1 开关全开，中英文、手机与电脑截图文章页、首页、/me 并查看（Req: 线上站点打开点赞收藏；Verify: 截图）
+- [x] 2.1 开关全开，中英文、手机与电脑截图文章页、首页、/me 并查看（Req: 线上站点打开点赞收藏；Verify: 截图）
 - [ ] 2.2 跑相关端到端与体积门禁（Req: 线上站点打开点赞收藏；Verify: 命令输出与 GitHub 检查）
 
 ## Workflow follow-up
 
-- update-reaction-requests 上线且 curryxu主页 核对后，PR 转就绪、合并，再归档。
+- update-reaction-requests 上线后：合最新 `main`，按新接口改部署手册与 design 的 Test Strategy，重跑开关关闭的测试与端到端。
+- curryxu主页 核对后，PR 转就绪、合并，再归档。
