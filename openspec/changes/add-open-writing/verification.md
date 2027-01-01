@@ -1,0 +1,183 @@
+# Verification: add-open-writing
+
+## Implementation Evidence
+
+记录时间 2027-01-02。代码头 `092e856a`。本机多人共用，整套 `make check`、`make e2e`、`make deploy-check`、`deploy/tests/run.sh` 交给 GitHub。
+
+### 还没完成、还没验证的
+
+| 事 | 状态 |
+|---|---|
+| tasks 3.9（网址里看不出某个人的状态，下载被拒那两个场景） | 待 PR 47：`_back_to_page` 还不在本分支。不补上就归档，会把没有实现的两个场景写进主规格 |
+| tasks 3.5（端到端） | 本机只跑过 `open-writing.spec.ts`；整套待 GitHub 通过后再勾 |
+| tasks 4.2（草稿 PR 上的 `make check`、`make e2e`） | 本分支当前头没有 GitHub 结果 |
+| OpenSpec Verify、Baseline Compliance（G2）、Human Acceptance | 另起新上下文做 |
+
+### 最后一次静态检查（`092e856a`）
+
+| 命令 | 结果 |
+|---|---|
+| `cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run mypy .` | All checks passed；253 files already formatted；mypy 253 个文件无问题 |
+| `pnpm --dir apps/web exec tsc --noEmit` | 通过 |
+| `pnpm --dir apps/web exec eslint .` | 通过 |
+| `pnpm --dir apps/web exec prettier --check .` | All matched files use Prettier code style |
+| `make api-contract` | Contract check PASSED |
+| `openspec validate add-open-writing --strict` | 通过（在 `73a58c23`） |
+| 构建（`make build`） | 本机没跑，待 GitHub |
+
+### 测试结果（本机，按提交时间）
+
+| 提交 | 内容 | 结果 |
+|---|---|---|
+| `a5713868` | 存储与开关 | 单元与列出全部的集成 1511 passed；`deploy/tests/run.sh` 中途停在 76 通过、0 失败 |
+| `b7aebee9` | 守卫 | 313 + 807 passed |
+| `8a9a17b5` | 停写 | 385 passed |
+| `acaf0600` | 开始写作 | 171 passed |
+| `88a6869e` | 与注销、退出互斥 | 521 passed |
+| `36578bf6` | 订阅源 | 277 passed；vitest reasons 79 passed |
+| `9f15bc78` | 关着时的 404 | test_start_writing 64、隐私/并发/openapi 82 passed |
+| `a5f44ab6` | 每分钟次数与字段错误 | 374 + 275 passed（两批有重叠） |
+| `2ee62cad` | 合入页面分支 | vitest 57 文件 2949 passed；pytest（守则版本、计数器、开始写作）93 passed |
+| `092e856a` | 端到端补两条 | `make e2e E2E_ARGS="e2e/open-writing.spec.ts"` 25 passed |
+| `2d883614`（代码同 `092e856a`，含页面用词修改 `da6472bf`） | 页面单元测试重跑 | vitest 指定范围 57 文件 2949 passed |
+
+页面分支上另跑过（来源：页面会话的报告，本会话没有重跑）：Vitest 99 文件 3797 passed；`open-writing.spec.ts` 本机通过。
+
+部署离线检查：开关不传就是 `false`、发布时显式传模板默认值、回滚不传（沿用现值），三条断言在本机通过过；回滚那条本身不改代码就会过，所以另做过反证（给 `rollback.sh` 的副本加上该参数，用例失败）。`make deploy-check` 一次跑完没有在本机成功过（负载高，用例看门狗与 60 秒限时超时）。
+
+GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e、security、sdd-check 全部通过（ci 53180321090，sdd-check 53180321067）。之后在 `d1884582`、`92e3194d` 上 e2e 有 20 条因开关关着而失败（页面分支为这些文件打开开关，尚未在 GitHub 上跑过）；`92e3194d` 的 make-check 另有 1 条计数器名单失败，已由 `047df386` 补上。
+
+### 失败过什么
+
+- Task 5 之后，`test_开始写作与注销同时发生__注销后用旧登录` 在一批里答过一次 201：应用时钟定在 2027-01-05，手工种的注销标记用真实时间，启动清理把它当过期删掉。强制跑一次清理复现（201 ≠ 401），给种子标记写应用时钟的时间后通过（`6a49b6fb`）。`test_review_read.py` 有一处同样写法（应用时钟 2030），是原有测试，没改。
+- GitHub 上漏过一条「列出全部计数器」的单元测试（见上）。
+
+### 锁与检查的反证
+
+每次只去掉一处，跑相关测试，再放回来。
+
+开始写作（Task 4）：
+
+| 去掉的 | 结果 |
+|---|---|
+| 账号锁（同时提交两次） | `[201, 500, 200] == [201, 200, 200]` |
+| 名额锁（199 个时两人同时开始） | 第二人 `201 == 409` |
+| 「地址已停用」的检查挪到插入之前（与退出同时） | 地址又分出去了，`201 == 400` |
+| 「地址已停用」整个去掉 | 2 failed |
+| 不计开始次数 | `201 == 429` |
+| 提交失败不退还次数 | `86400 == 0` |
+| 不拒绝内部标记 | `201 == 403` |
+| 不先拒绝站长 | `201 == 409` |
+| 守卫之前不看开关 | `500 == 404` |
+| 不看停写 | `200 == 403` |
+| 不按分钟计次（`a5f44ab6`） | 3 条频率用例里 2 条失败（站长那条本来就过） |
+
+停写（Task 3）：
+
+| 去掉的 | 结果 |
+|---|---|
+| 停写的 `lock_account` | `the requests never waited together` |
+| 恢复的 `lock_account` | `assert not True`（没等就做完了） |
+| 停写的行锁改成共享 | 6 failed：`never waited together` |
+| `lock_quota("writing-stops")` | `UniqueViolation ... uq_writing_stops_stopped_at` |
+| 写请求不锁行 | 6 failed：`never waited together` |
+| 拿到行锁后不查停写 | 停写在前的 3 条写成功了 |
+| `_to_decide`、`lock_submission` 不传 `by_owner` | 各 4 failed：409 `review_gone` |
+| 时间取整、撞了加一秒、名单里没有返回 None | 各自的用例失败 |
+
+与注销、退出互斥（Task 5）：
+
+| 去掉的 | 结果 |
+|---|---|
+| 注销清理的账号锁 | 27 failed：留下编号，或 DeadlockDetected（只在两种清理次序调换时失败：现在的登记次序里读者清理已经拿了同一把锁） |
+| 退出的账号锁 | 38 failed：404 `profile_missing`、`never waited together` |
+| 开始写作的账号锁 | 54 failed |
+| 停写的账号锁 | 48 failed |
+| 注销删停写记录 | 24 failed：编号还在 |
+| 让退出也删停写记录 | 6 failed |
+| 写已注销标记 | 56 failed |
+
+守卫（Task 2）：不查站长两步验证 18 failed；没过验证的站长往下当普通作者 9 failed；不看停写 7；不看开关 4；导出与退出不要求名单行 7；不看已注销 8；没有配置站长时照常查库 12。
+
+### 先看到失败的情况
+
+- 后端各 Task 都先红后绿。两处例外：Task 3 实现前只有整个文件的 ImportError，逐条证据靠上面的反证（恢复删行、不提交、退出后恢复、只关开关时照常审核没有单独证据）；Task 5 里 3.6 的几种答复、「清理恰两个」、编号位置三组实现前就通过，守的是已有行为。
+- 页面（来源：页面会话）：退出后再问的四种答复要求先证明旧代码误报，用例在 `DataPanel.test.tsx`；本会话没有看到它的失败输出。
+- 端到端里只能在浏览器证明的场景，为开开关改过的 `write-quota`、`write-review`、`author-data`、`authors` 在 GitHub 上第一次跑；`092e856a` 新加的版式与入口用例在本机跑过并通过，没有故意改坏版式看它失败。
+
+### 改了的现有测试
+
+开关开着才能让名单里的作者写，所以这些文件改用「开放写作已生效」的应用（design D22）：test_admin_access、test_admin_ownership、test_admin_posts、test_admin_publish、test_author_profiles、test_credential_privacy、test_author_leave、test_review_submit、test_review_locks、test_review_privacy、test_review_account_deleted、test_author_export、test_media_upload、test_media_library、test_agent_drafts、test_media_in_flight（test_account_places、test_request_bodies、test_leave_while_busy、test_review_while_busy 共用它的应用）、test_post_schema。
+
+断言改了的，都是被本块取代的行为：
+
+- `not_author` → `not_started`（开关开时退出后再请求，规格「名单里的作者」）：test_admin_access、test_account_places、test_request_bodies、test_review_author_left 各一处。
+- 前提改了、断言没改：test_request_bodies 两条（没过两步验证的改用站长；陌生人那次关上开关）、test_admin_access「被拒绝的请求不计」。
+- 订阅源的固定文字（Task 10）：test_feeds_api、test_author_leave、test_byline_join 里订阅源的断言换成中英文写在一起的值；JSON 署名的断言不动。
+- 打补丁的函数名 `is_listed` 换成 `find_writer`。
+
+### Scenario → 测试
+
+按测试名匹配。标「同需求」的没有以场景命名的用例，由以该需求命名的用例覆盖。
+
+| 能力 | 场景 | 测试 |
+|---|---|---|
+| open-writing | 默认关闭 | test_config、proxy.test.ts、e2e/open-writing |
+| | 只开了一个开关 | 同需求：test_config、test_open_writing_access |
+| | 没有配置站长 | test_account_events、test_start_writing（同需求） |
+| | 打开过再关掉 | test_open_writing_access |
+| | 开始写作：成功、不合格 | test_start_writing、admin-api.test.ts、e2e/open-writing |
+| | 中英文界面 | 同需求：StartForm.test.tsx、e2e/open-writing |
+| | 站长打开开始写作页 | test_start_writing、StartForm.test.tsx |
+| | 守则刚更新 | test_start_writing、StartForm.test.tsx |
+| | 重复与同时提交 | test_start_writing |
+| | 只看不存（两条） | test_start_writing |
+| | 名额（三条） | test_start_writing |
+| | 退出后再来 | test_start_writing |
+| | 停写的人的提交仍在待审核列表 | test_writing_stops |
+| | 已公开的文章、停写前提交的文章 | 同需求：test_writing_stops、test_open_writing_access |
+| | 关闭时退出、站长没过两步验证 | test_open_writing_access |
+| | 开始写作与注销：同时到达、旧登录 | test_writing_races、test_start_writing |
+| | 守则页：打开、不被收录 | GuidelinesView.test.tsx、write/guidelines/page.test.tsx |
+| | 停写与退出、四种同时到达 | test_writing_races |
+| | 开放后不说博客是某一个人的（开启、关闭） | page.test.tsx、GuidelinesView.test.tsx、e2e/open-writing |
+| post-authoring | 写作接口只对作者开放（八条） | test_admin_access、test_open_writing_access |
+| | 身份不够时的页面（六条） | AuthNotice.test.tsx、Editor.test.tsx、e2e/write-edit |
+| | 写作页面外壳与收录 | e2e/write-access、e2e/open-writing |
+| | 首页的写文章入口 | WriteEntry.test.tsx、page.test.tsx、e2e/write-entry、e2e/open-writing |
+| | 写文章入口的版式 | e2e/write-entry、e2e/open-writing |
+| | 请求体先收完再处理 | 同需求：test_request_bodies |
+| author-data | 已经退出的四种答复、没有退出成功、被停写但没退出 | DataPanel.test.tsx、test_author_leave、test_open_writing_access |
+| | 网址里看不出：各种拒绝、页面认得的三种原因 | **没有实现**，待 PR 47 |
+| | 网址里看不出：没开始的人打开写作页、脚本没加载好就提交 | e2e/open-writing、StartForm.test.tsx |
+| | 导出自己的内容（三条） | test_author_export、test_export_memory、test_window_counter |
+| | 匿名文章的署名（四条） | test_author_leave、test_feeds_api、page.test.tsx |
+| author-profile | 改笔名、重名与保留名、未登录与无权 | test_author_profiles、ProfileForm.test.tsx |
+| feeds | 固定文字与订阅源内容 | test_feeds_api |
+| integration-curryxu | 账号数据与编号不外泄 | test_migrations、test_reactions、test_credential_privacy；「部署输出」同需求 |
+| | 未过两步验证时给链接 | e2e/write-access、e2e/write-edit、e2e/open-writing |
+| media | 只有作者能上传和管理图片 | test_media_upload、test_media_library、test_author_profiles |
+
+### 基线自检（design.md 的 Baseline Compliance）
+
+| 条款 | 依据 | 结论 |
+|---|---|---|
+| arch §2、§5 真实数据库测权限与并发 | 上面各集成文件用 testcontainers 的 PostgreSQL | 符合；整套待 GitHub |
+| arch §3 分层 | 名单与停写在 `core/writers`，资料在 `content/authors`；分层单元测试在 Task 4 通过 | 符合 |
+| arch §3 登记制 | 注销删名单行与停写记录（test_account_events）；导出由 `update-author-data-for-review` 补 | 符合 |
+| arch §3 时间戳列 | `writing_stops` 只有停写时间 | 偏离，design 已记（协调者决定） |
+| arch §3 迁移向前兼容 | 0020 只加一列一表；test_migrations | 符合 |
+| arch §4 日志 | 没有新日志；test_credential_privacy 扫 DEBUG 日志 | 符合 |
+| arch §7 | 站长仍要两步验证；基线已按本块改（`ff969fd0`） | 偏离并改基线（人确认） |
+| arch §8 | 开关默认 `false`，随应用栈参数；assert_templates | 符合 |
+| design 基线 §5–§8 | StartForm 用例与 e2e 查 320px、键盘、axe | 端到端整套待 GitHub |
+| prod BR、AC | 见规格与测试表 | 符合；BR-13 的中英文两套用例见上 |
+
+### 留给后面
+
+- `add-blog-admin` 加停写按钮时：站长通过或退回正好在等停写，现在答 `writer_leaving`，主规格要求 `review_busy`；停写还要限定等锁时间（design.md Risks）。
+- `add-profile-review` 合入时：`create_profile` 要补笔名的锁与测试。
+- 归档时改 `post-authoring` 的 Purpose（tasks.md Workflow follow-up）。
+- 打开开关前按 design.md「对别人打开开关之前必须做完」逐条核对。
+- 截图：本 worktree 的 `.superpowers/shots/` 有首页、开始写作页、没开始、守则页（390 与 1280，中英文）；停写与关闭两组由页面会话用假后端拍在它自己的目录里。
+- `9f15bc78` 的提交尾注写的是另一个模型名，没有改写历史。
