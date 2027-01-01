@@ -21,7 +21,7 @@
 
 ## 3. 写作页
 - [x] 3.1 接口客户端与保存控制器支持提交、撤回、审核中（Req: 等待审核时不能改；Verify: Vitest）
-- [ ] 3.2 列表、编辑页与额度显示审核状态和原因，中英文（Req: 文章管理列表、按文章状态提供操作、写作页显示我的额度；Verify: Vitest）
-- [ ] 3.3 端到端走提交、撤回、退回、再提交（Req: 按文章状态提供操作；Verify: Playwright 含 320px、键盘、axe）
+- [x] 3.2 列表、编辑页与额度显示审核状态和原因，中英文（Req: 文章管理列表、按文章状态提供操作、写作页显示我的额度；Verify: Vitest）
+- [x] 3.3 端到端走提交、撤回、退回、再提交（Req: 按文章状态提供操作；Verify: Playwright 含 320px、键盘、axe）
 - [ ] 3.5 再次提交前先让作者看到这一次退回的原因（Req: 再次提交前先看到退回原因；Verify: Vitest 与两个窗口的 Playwright，含反证）
 - [ ] 3.4 能力地图加 post-review，跑全量检查（Req: 提交审核；Verify: 草稿 PR 上的 make check 与 make e2e 写入 verification.md）
