@@ -12,7 +12,7 @@ describe('客户端', () => {
     expect(typeof client.getPost).toBe('function')
   })
 
-  it('写作接口:导出八个 admin 操作', () => {
+  it('写作接口:导出十个 admin 操作', () => {
     const operations = Object.keys(client).filter((name) => /AdminPosts?$/.test(name))
 
     expect(operations.sort()).toEqual([
@@ -23,7 +23,9 @@ describe('客户端', () => {
       'listAdminPosts',
       'publishAdminPost',
       'saveAdminPost',
+      'submitAdminPost',
       'unpublishAdminPost',
+      'withdrawAdminPost',
     ])
   })
 })

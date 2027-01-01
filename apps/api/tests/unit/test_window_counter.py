@@ -49,6 +49,37 @@ def test_限流与搜索失败__时钟回拨不会久等() -> None:
     assert counter.take(_T) == 60
 
 
+def test_提交次数上限__还回去的一次不占次数() -> None:
+    counter = KeyedWindowCounter(2, 60)
+    assert [counter.take("a", _T), counter.take("a", _after(1))] == [0, 0]
+
+    counter.give_back("a", _after(1))
+
+    assert counter.take("a", _after(2)) == 0
+    assert counter.take("a", _after(3)) == 57
+
+
+def test_提交次数上限__还完就当窗口没有开过() -> None:
+    counter = KeyedWindowCounter(1, 60)
+    assert counter.take("a", _T) == 0
+
+    counter.give_back("a", _T)
+
+    assert counter.take("a", _after(50)) == 0
+    assert counter.take("a", _after(50)) == 60
+
+
+def test_提交次数上限__只还给扣它的那个窗口() -> None:
+    counter = KeyedWindowCounter(1, 60)
+    assert counter.take("a", _T) == 0
+    assert counter.take("a", _after(60)) == 0
+
+    counter.give_back("a", _T)  # its window is over
+    counter.give_back("b", _T)  # dropped meanwhile, or never there
+
+    assert counter.take("a", _after(61)) == 59
+
+
 def test_限制刷阅读量__单一地址超限__第31次被拒() -> None:
     counter = KeyedWindowCounter(30, 60)
 
@@ -174,6 +205,7 @@ async def test_内存里的记录按时清除__什么都没配置也运行(
             app.state.reaction_minute_rate,
             app.state.reaction_daily_rate,
             app.state.export_rate,
+            app.state.submit_rate,
             app.state.write_rate,
         ]
     ]

@@ -7,7 +7,9 @@ import {
   missingAltCount,
   publishConfirm,
   dropConfirm,
+  submitConfirm,
   unpublishConfirm,
+  withdrawConfirm,
 } from './confirmText'
 import { write } from './messages'
 import type { Translate } from './useWriteText'
@@ -41,6 +43,7 @@ function post(over: Partial<AdminPost> = {}): AdminPost {
     publishedAt: '2026-12-19T17:00:00Z',
     publicUpdatedAt: null,
     savedAt: '2026-12-27T13:30:00Z',
+    review: null,
     ...over,
   }
 }
@@ -304,5 +307,152 @@ describe('语言与正文明显不符时提醒', () => {
 
   it('语言与正文明显不符时提醒 / 语言未知时不提醒', () => {
     expect(text(publishConfirm(null, english, zh, true))).not.toContain('正文看起来')
+  })
+})
+
+describe('按文章状态提供操作：提交审核的确认', () => {
+  const asWriter: Translate = (key, values) => write('zh', key, values, false)
+  const asEnglishWriter: Translate = (key, values) => write('en', key, values, false)
+  const EFFECT = '提交后要等站长通过才公开，等待期间不能改。'
+  const draft = post({ status: 'draft', publicSlug: null, publishedAt: null })
+
+  const PUBLIC = '通过后，所有人都能在博客首页和 /posts/my-post/ 看到它，不用登录'
+  const SIGNED = '会写着你的笔名「林一」'
+  const returned = {
+    state: 'returned',
+    submittedAt: '2026-12-27T13:30:00Z',
+    reason: '请注明出处',
+  } as const
+
+  it('提交新文章 / 写明要等站长通过、等待期间不能改，通过后在哪里能看到、会写笔名', () => {
+    expect(submitConfirm(draft, FIELDS, asWriter, false, '林一')).toEqual({
+      title: '提交审核？',
+      lines: [EFFECT, PUBLIC, SIGNED],
+      confirm: '提交审核',
+      cancel: '先不提交',
+    })
+  })
+
+  it('提交修改并改地址 / 写明通过之前读者看旧内容、通过后才换地址', () => {
+    const fields = { ...FIELDS, slug: 'moved', bodyMarkdown: '![](/media/a.png)' }
+
+    expect(submitConfirm(post(), fields, asWriter, false, '林一').lines).toEqual([
+      EFFECT,
+      '通过之前，读者看到的还是旧内容',
+      '通过后，所有人都能在博客首页和 /posts/moved/ 看到它，不用登录',
+      SIGNED,
+      '通过后地址换成 /posts/moved/，旧地址自动跳过来',
+      '有 1 张图片没写描述',
+    ])
+  })
+
+  it('语言与正文明显不符时提醒 / 提交时也提醒', () => {
+    const body = 'This body is clearly written in English, with plenty of words in every line. '
+    const fields = { ...FIELDS, bodyMarkdown: body.repeat(5) }
+
+    expect(text(submitConfirm(draft, fields, asWriter))).toContain('正文看起来是英文')
+    expect(text(submitConfirm(draft, fields, asWriter, true))).not.toContain('正文看起来是英文')
+  })
+
+  it('撤回 / 写明可以修改、公开要重新提交', () => {
+    expect(withdrawConfirm(asWriter)).toEqual({
+      title: '撤回这次提交？',
+      lines: ['撤回后可以修改，想公开要重新提交审核。', '撤回不会退还提交次数'],
+      confirm: '撤回',
+      cancel: '先不撤回',
+    })
+  })
+
+  it('等待审核时下线 / 只有修改在等待审核时才写一起撤回', () => {
+    const review = { state: 'pending', submittedAt: '2026-12-27T13:30:00Z', reason: null } as const
+
+    expect(unpublishConfirm(asWriter, post({ review })).lines).toHaveLength(2)
+    expect(unpublishConfirm(asWriter, post()).lines).toHaveLength(1)
+  })
+
+  it('其他作者的确认框 / 没有笔名可写时不写署名，其余照写', () => {
+    expect(submitConfirm(draft, FIELDS, asWriter).lines).toEqual([EFFECT, PUBLIC])
+  })
+
+  it.each([
+    ['草稿', draft],
+    ['已发布', post()],
+    ['已下线', post({ status: 'unpublished' })],
+  ])('其他作者的确认框 / 再次提交（%s）：被退回的才写上一次的原因会删掉', (_, from) => {
+    const line = '再次提交后，上一次退回的原因会删掉'
+    const pending = { ...returned, state: 'pending', reason: null } as const
+
+    expect(submitConfirm({ ...from, review: returned }, FIELDS, asWriter).lines).toContain(line)
+    for (const review of [null, pending]) {
+      expect(submitConfirm({ ...from, review }, FIELDS, asWriter).lines).not.toContain(line)
+    }
+  })
+
+  it.each([
+    ['已发布', post()],
+    ['已下线', post({ status: 'unpublished' })],
+  ])('其他作者的确认框 / 放弃修改（%s）：被退回的才写原因一起删掉', (_, from) => {
+    const effect = '丢掉还没公开的修改，读者看到的内容不变。'
+
+    expect(discardConfirm(asWriter, { ...from, review: returned }).lines).toEqual([
+      effect,
+      '站长写的原因也会一起删掉',
+    ])
+    expect(discardConfirm(asWriter, from).lines).toEqual([effect])
+  })
+
+  it('其他作者的确认框 / 下线：除了不提 curryxu.com，与原来的意思一样', () => {
+    expect(unpublishConfirm(asWriter).lines).toEqual([
+      '下线后立即生效，博客首页和文章地址都看不到它，地址打开是“页面不存在”。内容保留，再公开要重新提交审核。',
+    ])
+    expect(unpublishConfirm(asEnglishWriter).lines).toEqual([
+      'It disappears right away from the blog home and its own address, which will show “Page not found”. The content is kept; to make it public again, submit it for review.',
+    ])
+  })
+
+  it.each([
+    ['中文', asWriter],
+    ['英文', asEnglishWriter],
+  ])('其他作者的确认框 / 四个都不提 curryxu.com（%s）', (_, t) => {
+    const from = post({ review: returned })
+    for (const confirm of [
+      submitConfirm(from, FIELDS, t),
+      discardConfirm(t, from),
+      unpublishConfirm(t, from),
+      withdrawConfirm(t),
+    ]) {
+      expect(text(confirm)).not.toContain('curryxu.com')
+    }
+  })
+
+  it('写作页面的英文界面 / 其他作者的确认框逐字', () => {
+    const from = post({ review: returned })
+
+    expect(submitConfirm(from, FIELDS, asEnglishWriter, false, '林一').lines).toEqual([
+      'It becomes public only after the site owner approves it. You can’t edit it while it waits.',
+      'Until then, readers still see the old version',
+      'Once approved, anyone can see it on the blog home and at /posts/my-post/, without signing in',
+      'It shows your pen name “林一”',
+      'Once you submit again, the reason for the last return is deleted',
+    ])
+    expect(discardConfirm(asEnglishWriter, from).lines.at(-1)).toBe(
+      'The reason the site owner wrote is deleted too',
+    )
+    expect(withdrawConfirm(asEnglishWriter).lines.at(-1)).toBe(
+      'Withdrawing doesn’t give back a submission',
+    )
+  })
+
+  it('写作页面的英文界面 / 提交与撤回的确认', () => {
+    const fields = { ...FIELDS, slug: 'moved' }
+    for (const { title, lines, confirm, cancel } of [
+      submitConfirm(post(), fields, asEnglishWriter),
+      submitConfirm(draft, fields, asEnglishWriter),
+      withdrawConfirm(asEnglishWriter),
+    ]) {
+      expect([title, ...lines, confirm, cancel].join(' ')).not.toMatch(
+        /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef{}]/,
+      )
+    }
   })
 })

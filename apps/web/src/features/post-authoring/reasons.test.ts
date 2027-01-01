@@ -26,6 +26,22 @@ describe('服务器原因用界面语言', () => {
     expect(shown(refusalProblem('nope'), 'en')).toBe('Something went wrong on the server')
   })
 
+  it.each([
+    [
+      'writer_leaving',
+      '这位作者正在退出或注销，请稍后再试',
+      'This author is leaving the blog or deleting their account. Try again in a moment',
+    ],
+    [
+      'review_busy',
+      '有别的操作正在处理这篇文章，请稍后再试',
+      'Something else is being done with this post. Try again in a moment',
+    ],
+  ])('站长处理时不久等 / %s 的两种语言', (code, chinese, english) => {
+    expect(shown(refusalProblem(code), 'zh')).toBe(chinese)
+    expect(shown(refusalProblem(code), 'en')).toBe(english)
+  })
+
   it.each(['storage_full', 'daily_limit'])(
     '服务器原因用界面语言 / 带数字的原因：%s 没有 params 时是通用说明',
     (code) => {

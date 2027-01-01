@@ -17,6 +17,8 @@ type Item = {
   note?: WriteKey
   /** How to make room again, said when this number is close to its limit. */
   free?: WriteKey
+  /** The same, said only once the limit is reached. */
+  freeWhenFull?: WriteKey
 }
 
 /** "24 / 200 MB": the unit is written once when both sides have it. */
@@ -29,8 +31,11 @@ function bytesText(used: number, limit: number, t: Translate): string {
 }
 
 function itemsOf(quota: AdminQuota, t: Translate): Item[] {
-  const count = (name: WriteKey, key: WriteKey, used: number, limit: number | null) =>
-    limit === null ? [] : [{ name, used, limit, text: t(key, { n: used, m: limit }) }]
+  const count = (name: WriteKey, key: WriteKey, used: number, limit: number | null | undefined) =>
+    // An API from before this number does not report it.
+    limit === null || limit === undefined
+      ? []
+      : [{ name, used, limit, text: t(key, { n: used, m: limit }) }]
   const daily = (items: Item[]) => items.map((item) => ({ ...item, note: 'quotaResets' as const }))
   return [
     {
@@ -46,7 +51,9 @@ function itemsOf(quota: AdminQuota, t: Translate): Item[] {
       ...item,
       free: 'quotaDraftsFree' as const,
     })),
-    ...daily(count('quotaPublished', 'quotaPostCount', quota.publishedToday, quota.publishesLimit)),
+    ...count('quotaPending', 'quotaPostCount', quota.pendingReviews, quota.pendingReviewsLimit).map(
+      (item) => ({ ...item, freeWhenFull: 'quotaPendingFree' as const }),
+    ),
   ]
 }
 
@@ -104,12 +111,13 @@ export default function QuotaCard({ api }: { api: AdminApi }) {
       )}
       {/* There from the start, so that what appears in it is read out. */}
       <div role="status">
-        {near.map(({ name, used, limit, free }) => (
+        {near.map(({ name, used, limit, free, freeWhenFull }) => (
           <Fragment key={name}>
             <p className={`${styles.hint} ${styles.changed}`}>
               {t(used >= limit ? 'quotaReached' : 'quotaNear', { name: t(name) })}
             </p>
             {free && <p className={styles.hint}>{t(free)}</p>}
+            {freeWhenFull && used >= limit && <p className={styles.hint}>{t(freeWhenFull)}</p>}
           </Fragment>
         ))}
         {result && !result.ok && (
