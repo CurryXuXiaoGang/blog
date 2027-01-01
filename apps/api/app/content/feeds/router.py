@@ -40,8 +40,11 @@ feeds_router = APIRouter(dependencies=[Depends(_within_limit)])
 async def read_sitemap(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> Response:
+    settings = request.app.state.settings
     body = await service.sitemap_xml(
-        session, public_site_url=request.app.state.settings.public_site_url
+        session,
+        public_site_url=settings.public_site_url,
+        with_authors=settings.author_profiles_enabled,
     )
     return cached_bytes(request, body, _SITEMAP_TYPE, {})
 
@@ -51,7 +54,10 @@ async def read_sitemap(
 async def read_feed(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> Response:
+    settings = request.app.state.settings
     body = await service.feed_xml(
-        session, public_site_url=request.app.state.settings.public_site_url
+        session,
+        public_site_url=settings.public_site_url,
+        with_authors=settings.author_profiles_enabled,
     )
     return cached_bytes(request, body, _FEED_TYPE, {})

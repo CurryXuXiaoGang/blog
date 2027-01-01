@@ -198,3 +198,33 @@ describe('作者主页', () => {
     expect(result.robots).toBeUndefined()
   })
 })
+
+describe('作者主页的元信息', () => {
+  it.each([
+    [undefined, 'https://blog.curryxu.com/authors/linyi/'],
+    ['2', 'https://blog.curryxu.com/authors/linyi/?page=2'],
+  ])('作者主页的元信息 / 页头字段 page=%s', async (page, canonical) => {
+    givenAuthor(11, '写一点方法和工具')
+    givenPosts(['甲'], 11)
+    const result = await generateMetadata(props(page))
+
+    expect(result.title).toBe('林一 · curryxu')
+    expect(result.description).toBe('写一点方法和工具')
+    expect(result.alternates?.canonical).toBe(canonical)
+  })
+
+  it('作者主页的元信息 / 页头字段：简介为空', async () => {
+    givenAuthor(1, '')
+    givenPosts(['甲'])
+
+    expect((await generateMetadata(props())).description).toBe('林一 发布的文章。')
+  })
+
+  // The API answers 404 for both: no such author, and the feature being off.
+  it.each(['nobody', 'curry'])('作者主页的元信息 / 不存在或关闭：%s', async (handle) => {
+    getAuthorMock.mockResolvedValue({ response: new Response(null, { status: 404 }) } as never)
+
+    expect(await generateMetadata(props(undefined, handle))).toEqual({})
+    await expect(AuthorRoute(props(undefined, handle))).rejects.toThrow(NOT_FOUND)
+  })
+})

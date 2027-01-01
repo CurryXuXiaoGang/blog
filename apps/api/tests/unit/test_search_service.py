@@ -27,6 +27,6 @@ def test_结果的排序与显示__重复的词只计一次() -> None:
     ]
 
     for query in ("缓存 React", "缓存 React react", "REACT 缓存 React 缓存 react"):
-        found = _search(posts, query, page=1, page_size=10)
+        found = _search(posts, query, page=1, page_size=10, with_authors=False)
 
         assert [hit.slug for hit in found.items] == ["b", "a"], query

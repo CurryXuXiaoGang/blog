@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
 from app.content.models import Post, PostStatus, PostWorkingCopy
-from tests.integration.posts_factory import make_post
+from tests.integration.admin_client import WRITER
+from tests.integration.posts_factory import make_post, make_profile
 
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 
@@ -282,3 +283,47 @@ async def test_公开接口给出文章语言__只改语言更新后立即生效
     await db_session.commit()
 
     assert await _languages() == ["en"]
+
+
+async def _two_related(session: AsyncSession, *, profile: bool = True) -> None:
+    """`jia`, and `yi` by 林一, which is related to it; `bing` makes their words tell."""
+    if profile:
+        await make_profile(session, "linyi", "林一", user_id=WRITER)
+    posts = await _make_all(session, "jia", "yi", "bing")
+    posts["yi"].user_id = WRITER
+    await session.commit()
+
+
+_PLAIN_KEYS = {"slug", "title", "publishedAt", "language"}
+
+
+async def test_搜索结果与相关文章署名__相关文章带笔名(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _two_related(db_session)
+
+    response = await reader.get("/api/v1/posts/jia/related")
+
+    [item] = response.json()["items"]
+    assert item["author"] == {"name": "林一", "handle": "linyi"}
+    assert WRITER not in response.text
+
+
+async def test_搜索结果与相关文章署名__归属账号没有资料(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _two_related(db_session, profile=False)
+
+    [item] = (await reader.get("/api/v1/posts/jia/related")).json()["items"]
+
+    assert set(item) == _PLAIN_KEYS
+
+
+async def test_搜索结果与相关文章署名__开关关闭(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _two_related(db_session)
+
+    [item] = (await client.get("/api/v1/posts/jia/related")).json()["items"]
+
+    assert set(item) == _PLAIN_KEYS
