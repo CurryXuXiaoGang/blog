@@ -741,8 +741,46 @@ def test_退出后只保留主页地址_删除全部内容__迁移后旧行保�
         _drop_db(admin_url, dbname)
 
 
-def test_迁移0017__回滚往返(postgres_url: str) -> None:
-    """Downgrade to 0016 drops the review table and keeps working copies; re-upgrade restores it."""
+def test_全站每天阅读总数__迁移0018升降级(postgres_url: str) -> None:
+    """0018 adds the site's total of each day, and rolls back."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "site_view_days"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+
+    async def _run(statement: str) -> list[tuple[object, ...]]:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(text(statement))
+                return [tuple(row) for row in result] if result.returns_rows else []
+        finally:
+            await engine.dispose()
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0016")
+        assert "site_view_days" not in _list_tables(temp_url)
+
+        command.upgrade(cfg, "0018")
+        asyncio.run(_run("INSERT INTO site_view_days (day, views) VALUES ('2026-01-01', 1)"))
+        assert asyncio.run(_run("SELECT views FROM site_view_days")) == [(1,)]
+        with pytest.raises(IntegrityError, match="pk_site_view_days"):
+            asyncio.run(_run("INSERT INTO site_view_days (day, views) VALUES ('2026-01-01', 1)"))
+
+        command.downgrade(cfg, "0016")
+        assert "site_view_days" not in _list_tables(temp_url)
+        assert "post_view_counts" in _list_tables(temp_url)
+    finally:
+        _drop_db(admin_url, dbname)
+
+
+def test_迁移0019__回滚往返(postgres_url: str) -> None:
+    """Downgrade to 0018 drops the review table and keeps working copies; re-upgrade restores it."""
     from alembic.config import Config
 
     from alembic import command
@@ -756,7 +794,7 @@ def test_迁移0017__回滚往返(postgres_url: str) -> None:
         command.upgrade(cfg, "head")
         assert "post_reviews" in _list_tables(temp_url)
 
-        command.downgrade(cfg, "0016")
+        command.downgrade(cfg, "0018")
         tables = _list_tables(temp_url)
         assert "post_reviews" not in tables
         assert "post_working_copies" in tables
