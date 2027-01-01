@@ -316,7 +316,7 @@ def test_make_check_jobs_share_fixed_runner():
             runners.append(_get_jobs(yaml.safe_load(fh))[job_id].get('runs-on'))
     assert all(isinstance(r, str) for r in runners), \
         '两个 make check 作业的 runs-on 应为字符串，实际：{}'.format(runners)
-    assert runners[0] == runners[1],'两个 make check 作业的 runs-on 应相同，实际：{}'.format(runners)
+    assert runners[0] == runners[1], '两个 make check 作业的 runs-on 应相同，实际：{}'.format(runners)
     assert not str(runners[0]).endswith('-latest'), \
         'runs-on 不应以 -latest 结尾，实际：{}'.format(runners[0])
 
