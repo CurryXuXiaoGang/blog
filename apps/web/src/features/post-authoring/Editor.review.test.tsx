@@ -123,7 +123,7 @@ describe('按文章状态提供操作', () => {
     expect(screen.getByText(WAITING)).toBeInTheDocument()
     for (const name of INPUTS) expect(field(name)).toHaveAttribute('readonly')
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled()
-    for (const name of ['插入图片', '添加', '删除标签 甲', '乙']) {
+    for (const name of ['插入图片', '添加', '删除标签 甲', '乙', '软件', '生活']) {
       expect(button(name)).toBeDisabled()
     }
     fireEvent.click(screen.getAllByRole('button', { name: '预览' })[0]!)

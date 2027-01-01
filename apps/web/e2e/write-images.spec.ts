@@ -361,7 +361,8 @@ for (const width of [375, 1280]) {
   })
 
   test(`页面已在最顶上时收起状态，正文框也不动 — ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 1400 })
+    // Tall enough for the text to start above the bar at the bottom: else focusing it scrolls.
+    await page.setViewportSize({ width, height: 1600 })
     await page.goto('/write/edit')
     await picker(page).setInputFiles(await sample(page))
     await expect(images(page)).toContainText('已传好')
