@@ -1,5 +1,6 @@
-"""Guard of the authoring API: who may call it (D1 to D3). Also what every response carries that is
-for one person only: of this API and of the readers' own (app.core.readers)."""
+"""Guards of the authoring API and of the site owner's: who may call them (D1 to D3). Also what
+every response carries that is for one person only: of these and of the readers' own
+(app.core.readers)."""
 
 from __future__ import annotations
 
@@ -12,11 +13,12 @@ from typing import Any
 from fastapi import FastAPI, Request, Response
 from fastapi.routing import APIRoute
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.routing import Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.auth import Identity
 from app.core.bodies import run_write
-from app.core.errors import ForbiddenError, TooManyRequestsError
+from app.core.errors import ForbiddenError, NotFoundError, TooManyRequestsError
 from app.core.places import is_site_owner
 from app.core.problem import PRIVATE_HEADERS, is_private_path, is_reader_path, problem_response
 from app.core.readers import MAX_BODY_BYTES as _MAX_READER_BODY_BYTES
@@ -51,18 +53,21 @@ def current_writer(request: Request) -> Writer:
     return writer
 
 
+def _check_origin(request: Request) -> None:
+    """The cookie reaches every subdomain's requests, so writes must come from this very site."""
+    if (
+        request.method not in _SAFE_METHODS
+        and request.headers.get("origin") != request.app.state.settings.public_site_url
+    ):
+        raise _forbidden("origin_not_allowed", "请求来源不被允许")
+
+
 async def identify(request: Request) -> Identity:
     """Who sent the request, by its origin, token and second factor; the database is not asked."""
     known: Identity | None = getattr(request.state, "author_identity", None)
     if known is not None:
         return known
-    settings = request.app.state.settings
-    # the cookie reaches every subdomain's requests, so writes must come from this very site
-    if (
-        request.method not in _SAFE_METHODS
-        and request.headers.get("origin") != settings.public_site_url
-    ):
-        raise _forbidden("origin_not_allowed", "请求来源不被允许")
+    _check_origin(request)
     identity: Identity = await request.app.state.token_verifier.verify(
         request.cookies.get("cx_access")
     )
@@ -117,6 +122,21 @@ async def _writer(request: Request, sub: str) -> Writer:
     return Writer(sub)
 
 
+async def require_owner(request: Request) -> None:
+    """Refuse the request unless it is the site owner's. Any other account gets the router's own
+    answer to an address that does not exist, before anything else about the request is judged
+    (design D7)."""
+    if getattr(request.state, "is_site_owner", False):
+        return
+    identity = await request.app.state.token_verifier.verify(request.cookies.get("cx_access"))
+    if not is_site_owner(request, identity.sub):
+        raise NotFoundError("Not Found")
+    if not identity.mfa:
+        raise _forbidden("mfa_required", "请先完成两步验证")
+    _check_origin(request)
+    request.state.is_site_owner = True
+
+
 class AuthorRoute(APIRoute):
     """Runs the guard before the body is looked at: FastAPI answers an unreadable body before it
     resolves any dependency, which would tell a stranger 400 instead of 401 or 403. A write is
@@ -142,6 +162,24 @@ class AuthorRoute(APIRoute):
                 arrived=arrived,
                 body_limit=body_limit,
             )
+
+        return guarded
+
+
+class OwnerRoute(APIRoute):
+    """Runs its guard before the body is read, like `AuthorRoute`."""
+
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        """A method it does not serve is no match: a 405 would tell that the address exists."""
+        match, child_scope = super().matches(scope)
+        return (match, child_scope) if match == Match.FULL else (Match.NONE, {})
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def guarded(request: Request) -> Response:
+            await require_owner(request)
+            return await handler(request)
 
         return guarded
 

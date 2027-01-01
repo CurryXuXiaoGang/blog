@@ -24,6 +24,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    publish_as_owner_approved,
     same_app_client,
 )
 from tests.integration.overlap import overlapped
@@ -678,7 +679,7 @@ async def test_发布只能引用自己的图片__引用别人未公开的图片
     ):
         _, name = await _upload(writer)
         post = await _Post(other).create(_body(name))
-        refused = await post.send("publish")
+        refused = await post.send("submit")
         image = await reader.get(f"/api/v1/media/{name}")
         public = await reader.get(f"{_PUBLIC}/{post.content['slug']}")
 
@@ -686,6 +687,14 @@ async def test_发布只能引用自己的图片__引用别人未公开的图片
     assert _errors(refused)[0] == ("bodyMarkdown", "missing_image")
     assert image.status_code == 404, image.text
     assert public.status_code == 404, public.text
+
+
+async def _make_public(app: FastAPI, post: _Post, sub: str) -> None:
+    if sub == AUTHOR:
+        await post.publish()
+    else:
+        await publish_as_owner_approved(app, post.author, post.id)
+        post.version += 1
 
 
 @pytest.mark.parametrize("sub", [AUTHOR, WRITER], ids=["owner", "writer"])
@@ -699,7 +708,7 @@ async def test_发布只能引用自己的图片__引用自己的图片(
     ):
         _, name = await _upload(writer)
         post = await _Post(writer).create(_body(name))
-        await post.publish()
+        await _make_public(media_app, post, sub)
         image = await reader.get(f"/api/v1/media/{name}")
 
     assert image.status_code == 200, image.text
@@ -728,184 +737,98 @@ async def test_只有已发布文章的图片对外__别人的文章提到我的
     ):
         media_id, name = await _upload(owning)
         used = await _Post(owning).create(_body(name))
-        await used.publish()
+        await _make_public(media_app, used, victim)
         await used.unpublish()
         mention = {
             "full_address": f"{SITE}/media/{name}",
             "no_size": f"/media/{media_id.hex}",
         }[spelling]
-        # neither spelling is taken for a picture of the post, so it can be published
-        post = await _Post(mentioning).create(f"见 ![树]({mention})")
-        await post.publish()
+        body = f"见 ![树]({mention})"
+        if other == AUTHOR:
+            # neither spelling is taken for a picture of the post, so it can be published
+            post = await _Post(mentioning).create(body)
+            await post.publish()
+        else:
+            # a submission would be refused, so the public post is written directly
+            await make_post(db_session, "mention", published_at=_T0, body=body, user_id=other)
         image = await reader.get(f"/api/v1/media/{name}")
 
     assert image.status_code == 404, image.text
 
 
-# noon of a day in Asia/Shanghai, and the midnight that ends it
-_NOON = datetime(2026, 3, 1, 4, 0, tzinfo=UTC)
-_MIDNIGHT = datetime(2026, 3, 1, 16, 0, tzinfo=UTC)
-_TODAY_USED_UP = "今天已发布 5 篇，明天 00:00 后恢复"
-
-
-def _app_at(postgres_url: str, now: datetime) -> FastAPI:
-    app = build_app(postgres_url)
-    app.state.clock = lambda: now
-    return app
-
-
-async def _owned_draft(
-    session: AsyncSession, slug: str, *, user_id: str | None = WRITER
-) -> uuid.UUID:
-    return await _draft(session, slug=slug, user_id=user_id)
-
-
-async def _first_published(
-    session: AsyncSession,
-    slug: str,
-    *,
-    at: datetime,
-    user_id: str | None = WRITER,
-    status: str = "published",
-) -> uuid.UUID:
-    post = await make_post(session, slug, status=status, published_at=at, title="标题", body="正文")
-    post.user_id = user_id
-    session.add(PostWorkingCopy(id=post.id, user_id=user_id, **(_CONTENT | {"slug": slug})))
-    await session.commit()
-    return post.id
-
-
-def _assert_used_up(response: httpx.Response, seconds: int) -> None:
-    _assert_problem(response, 429, "daily_publish_limit")
-    body = response.json()
-    assert body["message"] == _TODAY_USED_UP
-    assert body["params"] == {"limit": 5}
-    assert body["retryAfterSeconds"] == seconds
-    assert response.headers["retry-after"] == str(seconds)
-
-
-async def test_每日发布上限__第六篇(postgres_url: str, db_session: AsyncSession) -> None:
+@pytest.mark.parametrize("state", ["草稿", "改过的已发布文章", "下线文章"])
+async def test_发布与更新__站长以外的作者直接发布(
+    postgres_url: str, db_session: AsyncSession, state: str
+) -> None:
     await add_writer(db_session, WRITER)
-    drafts = [await _owned_draft(db_session, f"post-{n}") for n in range(6)]
+    if state == "草稿":
+        post_id = await _draft(db_session, user_id=WRITER)
+    else:
+        status = "published" if state == "改过的已发布文章" else "unpublished"
+        post_id = await _published(db_session, "hello", status=status, title="改过")
+        for row in (
+            await db_session.get_one(Post, post_id),
+            await db_session.get_one(PostWorkingCopy, post_id),
+        ):
+            row.user_id = WRITER
+        await db_session.commit()
 
-    async with admin_client(postgres_url, app=_app_at(postgres_url, _NOON), sub=WRITER) as writer:
-        first = [await _publish(writer, post_id, 1) for post_id in drafts[:5]]
-        refused = await _publish(writer, drafts[5], 1)
-        read = await writer.get(f"{_POSTS}/{drafts[5]}")
-        public = await writer.get(f"{_PUBLIC}/post-5")
+    async with admin_client(postgres_url, sub=WRITER) as writer:
+        before = await writer.get(f"{_POSTS}/{post_id}")
+        seen_before = await writer.get(f"{_PUBLIC}/hello")
+        refused = await _publish(writer, post_id, 1)
+        after = await writer.get(f"{_POSTS}/{post_id}")
+        seen_after = await writer.get(f"{_PUBLIC}/hello")
 
-    assert [r.status_code for r in first] == [200] * 5, [r.text for r in first]
-    # the day is counted by the clock that wrote the times
-    published = first[0].json()
-    assert _time(published["publishedAt"]) == _time(published["publicUpdatedAt"]) == _NOON
-    _assert_used_up(refused, 12 * 3600)
-    assert (read.json()["status"], read.json()["version"]) == ("draft", 1)
-    assert public.status_code == 404
-    assert await _slugs(db_session, drafts[5]) == {}
-
-
-async def test_每日发布上限__更新不计数与并发(postgres_url: str, db_session: AsyncSession) -> None:
-    await add_writer(db_session, WRITER)
-    for n in range(4):
-        await _first_published(db_session, f"today-{n}", at=_NOON)
-    old = await _first_published(db_session, "old", at=_T0)
-    taken_down = await _first_published(db_session, "down", at=_T0, status="unpublished")
-    drafts = [await _owned_draft(db_session, f"draft-{n}") for n in range(2)]
-
-    async with admin_client(postgres_url, app=_app_at(postgres_url, _NOON), sub=WRITER) as writer:
-        edit = {
-            "version": 1,
-            "slug": "old",
-            "title": "新标题",
-            "summary": "摘要",
-            "bodyMarkdown": "正文",
-        }
-        saved = await writer.put(f"{_POSTS}/{old}", json=edit)
-        updated = await _publish(writer, old, 2)
-        republished = await _publish(writer, taken_down, 1)
-        responses = await overlapped(
-            db_session, *(_publish(writer, post_id, 1) for post_id in drafts)
-        )
-
-    assert saved.status_code == 200, saved.text
-    assert updated.status_code == 200, updated.text
-    assert republished.status_code == 200, republished.text
-    assert sorted(r.status_code for r in responses) == [200, 429], [r.text for r in responses]
+    _assert_problem(refused, 403, "review_required")
+    assert before.status_code == 200, before.text
+    assert after.json() == before.json()
+    assert seen_before.status_code == (200 if state == "改过的已发布文章" else 404)
+    assert (seen_after.status_code, seen_after.content) == (
+        seen_before.status_code,
+        seen_before.content,
+    )
 
 
-async def test_每日发布上限__下线的今天首发仍计_别人的和昨天的不计(
+async def test_发布与更新__站长以外的作者直接发布_答复不透露文章的情况(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
-    yesterday = _MIDNIGHT - timedelta(days=1, seconds=1)
-    for n in range(4):
-        await _first_published(db_session, f"today-{n}", at=_NOON)
-    await _first_published(db_session, "yesterday", at=yesterday)
-    await _first_published(db_session, "other", at=_NOON, user_id=WRITER_B)
-    await _first_published(db_session, "owners", at=_NOON, user_id=None)
-    drafts = [await _owned_draft(db_session, f"draft-{n}") for n in range(2)]
+    mine = await _draft(db_session, user_id=WRITER)
+    unfinished = await _draft(db_session, user_id=WRITER, title="", slug="unfinished")
+    owners = await _draft(db_session, slug="owners")
 
-    async with admin_client(postgres_url, app=_app_at(postgres_url, _NOON), sub=WRITER) as writer:
-        fifth = await _publish(writer, drafts[0], 1)
-        down = await writer.post(f"{_POSTS}/{drafts[0]}/unpublish", json={"version": 2})
-        refused = await _publish(writer, drafts[1], 1)
+    async with admin_client(postgres_url, sub=WRITER) as writer:
+        answers = [
+            await _publish(writer, post_id, version)
+            for post_id, version in (
+                (mine, 1),
+                (mine, 9),
+                (unfinished, 1),
+                (owners, 1),
+                (uuid.uuid4(), 1),
+            )
+        ]
 
-    assert fifth.status_code == 200, fifth.text
-    assert down.status_code == 200, down.text
-    _assert_used_up(refused, 12 * 3600)
+    _assert_problem(answers[0], 403, "review_required")
+    assert {(answer.status_code, answer.content) for answer in answers} == {
+        (403, answers[0].content)
+    }
 
 
-async def test_每日发布上限__零点前后(postgres_url: str, db_session: AsyncSession) -> None:
-    await add_writer(db_session, WRITER)
+async def test_发布与更新__站长一天发布不限篇数且用数据库时钟(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    noon = datetime(2026, 3, 1, 4, 0, tzinfo=UTC)
     for n in range(5):
-        await _first_published(db_session, f"today-{n}", at=_NOON)
-    post_id = await _owned_draft(db_session, "next")
-    app = _app_at(postgres_url, _MIDNIGHT - timedelta(minutes=1))
-
-    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
-        before = await _publish(writer, post_id, 1)
-        app.state.clock = lambda: _MIDNIGHT
-        after = await _publish(writer, post_id, 1)
-
-    _assert_used_up(before, 60)
-    assert after.status_code == 200, after.text
-    assert _time(after.json()["publishedAt"]) == _MIDNIGHT
-
-
-async def test_每日发布上限__没有首发时间的已有行算首次发布(
-    postgres_url: str, db_session: AsyncSession
-) -> None:
-    await add_writer(db_session, WRITER)
-    for n in range(4):
-        await _first_published(db_session, f"today-{n}", at=_NOON)
-    # rows written to the database directly, never published
-    rows = [
-        await make_post(db_session, f"row-{n}", status="draft", published_at=None) for n in range(2)
-    ]
-    for n, row in enumerate(rows):
-        row.user_id = WRITER
-        content = _CONTENT | {"slug": f"row-{n}"}
-        db_session.add(PostWorkingCopy(id=row.id, user_id=WRITER, **content))
+        post = await make_post(db_session, f"today-{n}", published_at=noon)
+        db_session.add(PostWorkingCopy(id=post.id, **(_CONTENT | {"slug": f"today-{n}"})))
     await db_session.commit()
-    ids = [row.id for row in rows]
-
-    async with admin_client(postgres_url, app=_app_at(postgres_url, _NOON), sub=WRITER) as writer:
-        fifth = await _publish(writer, ids[0], 1)
-        refused = await _publish(writer, ids[1], 1)
-
-    assert fifth.status_code == 200, fifth.text
-    assert _time(fifth.json()["publishedAt"]) == _NOON
-    _assert_used_up(refused, 12 * 3600)
-
-
-async def test_每日发布上限__站长不限且仍用数据库时钟(
-    postgres_url: str, db_session: AsyncSession
-) -> None:
-    for n in range(5):
-        await _first_published(db_session, f"today-{n}", at=_NOON, user_id=None)
     post_id = await _draft(db_session, slug="sixth")
+    app = build_app(postgres_url)
+    app.state.clock = lambda: noon
 
-    async with admin_client(postgres_url, app=_app_at(postgres_url, _NOON)) as owner:
+    async with admin_client(postgres_url, app=app) as owner:
         published = await _publish(owner, post_id, 1)
 
     assert published.status_code == 200, published.text

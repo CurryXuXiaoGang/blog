@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -16,8 +17,9 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.interactions.models import PostFavorite, PostLike, PostViewCount, SiteViewDay
-from app.content.models import Post
+from app.content.models import Post, PostWorkingCopy
 from app.content.owner_stats import repositories
+from app.content.review.models import PostReview
 from tests.auth_keys import claims as token_claims
 from tests.auth_keys import make_keypair, sign
 from tests.integration.admin_client import (
@@ -464,6 +466,67 @@ async def test_一个账号的详情__作者详情(postgres_url: str, db_session
         "published": [{"at": "2026-12-02T08:00:00Z"}, {"at": "2026-12-01T08:00:00Z"}],
         "pending": [],
     }
+
+
+async def _post_for_review(
+    session: AsyncSession, slug: str, *, state: str | None, at: datetime, version: int = 1
+) -> None:
+    """A draft of WRITER's. `state` None: handed in once, and withdrawn or approved since, which
+    leaves no review. `version` is the one handed in."""
+    copy = PostWorkingCopy(
+        user_id=WRITER, slug=slug, title=f"{slug}标题", summary="摘要", body_markdown="正文"
+    )
+    session.add(copy)
+    await session.flush()
+    if state:
+        reason = "请注明出处" if state == "returned" else None
+        session.add(
+            PostReview(
+                post_id=copy.id,
+                user_id=WRITER,
+                submission_id=uuid.uuid4(),
+                state=state,
+                version=version,
+                submitted_at=at,
+                reason=reason,
+            )
+        )
+    await session.commit()
+
+
+async def test_一个账号的详情__有等待审核的(postgres_url: str, db_session: AsyncSession) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    await _post_for_review(db_session, "first", state="pending", at=_AT)
+    await _post_for_review(db_session, "second", state="pending", at=_AT + timedelta(days=2))
+    await _post_for_review(db_session, "back", state="returned", at=_AT + timedelta(days=3))
+    await _post_for_review(db_session, "gone", state=None, at=_AT)
+    # written to since, by a way that missed the lock: the owner's list does not show it either
+    await _post_for_review(db_session, "moved", state="pending", at=_AT, version=7)
+
+    answer = await _ask(postgres_url, "POST", "/user", {"id": WRITER})
+    other = await _ask(postgres_url, "POST", "/user", {"id": WRITER_B})
+    owner = await _ask(postgres_url, "POST", "/user", {"id": AUTHOR})
+
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["pending"] == [
+        {"at": "2026-12-03T08:00:00Z"},
+        {"at": "2026-12-01T08:00:00Z"},
+    ]
+    assert (other.json()["pending"], owner.json()["pending"]) == ([], [])
+    for told in ("标题", "first", "second", "back", "请注明出处", WRITER):
+        assert told not in answer.text
+
+
+async def test_一个账号的详情__不在作者名单里(postgres_url: str, db_session: AsyncSession) -> None:
+    await _post_for_review(db_session, "first", state="pending", at=_AT)
+
+    off = await _ask(postgres_url, "POST", "/user", {"id": WRITER})
+    await add_writer(db_session, WRITER)
+    on = await _ask(postgres_url, "POST", "/user", {"id": WRITER})
+
+    assert off.json()["pending"] == []
+    assert on.json()["pending"] == [{"at": "2026-12-01T08:00:00Z"}]
 
 
 async def test_一个账号的详情__作者详情_站长且至多50条(

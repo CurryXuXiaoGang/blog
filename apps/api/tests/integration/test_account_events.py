@@ -34,7 +34,9 @@ from tests.integration.author_content import (
     BIO,
     OWNED,
     PEN_NAME,
+    SITE_OWNED,
     Rows,
+    add_reviews,
     image_row,
     rows_of,
     seed_others,
@@ -285,11 +287,12 @@ async def _seed_content(session: AsyncSession) -> None:
     await make_post(session, "hello", published_at=AT, body="林一的正文", user_id=WRITER)
     session.add_all([working_copy(WRITER), image_row(WRITER), image_row(WRITER, deleted_at=AT)])
     await session.commit()
+    await add_reviews(session, WRITER)
 
 
 def _assert_seeded(rows: Rows) -> None:
     """So that nothing being changed cannot mean there was nothing to change."""
-    assert all(rows_of(rows, None)[name] for name in OWNED - {"authors"})  # never listed
+    assert all(rows_of(rows, None)[name] for name in SITE_OWNED)
 
 
 async def _notify(client: httpx.AsyncClient, account_id: str) -> int:
@@ -395,6 +398,7 @@ async def test_账号注销后处理作者内容__不在作者名单上的账号
     await make_post(db_session, "former-live", published_at=AT, user_id=STRANGER)
     db_session.add_all([working_copy(STRANGER), image_row(STRANGER)])
     await db_session.commit()
+    await add_reviews(db_session, STRANGER)
     before = await stored_rows(db_session)
     _assert_seeded(before)
     seeded = rows_of(before, STRANGER)

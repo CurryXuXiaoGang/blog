@@ -30,6 +30,7 @@ from tests.integration.admin_client import (
     WRITER_B,
     admin_client,
     build_app,
+    publish_as_owner_approved,
     same_app_client,
     token,
 )
@@ -137,7 +138,7 @@ def _parsed(document: bytes) -> tuple[dict[str, Any], str]:
 
 
 async def test_导出自己的内容__导出内容(
-    writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
 ) -> None:
     await seed_others(db_session)
     image, gone = await _upload(writer), await _upload(writer)
@@ -147,16 +148,13 @@ async def test_导出自己的内容__导出内容(
     response = await writer.post(f"{_ADMIN}/posts/{dropped}/delete", json={"version": 1})
     assert response.is_success, response.text
     live = await _create(writer, "hello", f"线上版 ![图]({image['url']})")
-    published = await writer.post(f"{_ADMIN}/posts/{live}/publish", json={"version": 1})
-    assert published.status_code == 200, published.text
+    await publish_as_owner_approved(app, writer, live)
     edit = {"slug": "hello", "title": "改后标题", "summary": "改后摘要", "bodyMarkdown": "修改版"}
-    saved = await writer.put(
-        f"{_ADMIN}/posts/{live}", json={"version": published.json()["version"], **edit}
-    )
+    saved = await writer.put(f"{_ADMIN}/posts/{live}", json={"version": 2, **edit})
     assert saved.status_code == 200, saved.text
     # published and not edited since: no file of changes
     same = await _create(writer, "same", "没改过")
-    assert (await writer.post(f"{_ADMIN}/posts/{same}/publish", json={"version": 1})).is_success
+    await publish_as_owner_approved(app, writer, same)
 
     files = await _download(writer)
 

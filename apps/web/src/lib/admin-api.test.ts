@@ -120,6 +120,21 @@ describe('按文章状态提供操作', () => {
     expect(timeout.mock.calls).toEqual(Array(8).fill([10000]))
   })
 
+  it('提交审核、撤回各发到自己的接口，只带版本号', async () => {
+    const review = { state: 'pending', submittedAt: '2027-01-01T01:02:03Z', reason: null }
+    answer([() => json(200, { ...POST, review }), () => json(200, { ...POST, review: null })])
+
+    await expect(api.submit(ID, 2)).resolves.toEqual({ ok: true, data: { ...POST, review } })
+    await expect(api.withdraw(ID, 2)).resolves.toMatchObject({ ok: true, data: { review: null } })
+
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      `POST ${SITE}/api/v1/admin/posts/${ID}/submit`,
+      `POST ${SITE}/api/v1/admin/posts/${ID}/withdraw`,
+    ])
+    await expect(requests[0]!.json()).resolves.toEqual({ version: 2 })
+    await expect(requests[1]!.json()).resolves.toEqual({ version: 2 })
+  })
+
   it('成功带回接口的数据', async () => {
     answer([() => json(200, POST)])
 
@@ -270,14 +285,54 @@ describe('接口结果归类', () => {
       { kind: 'draft_limit', limit: 100 },
     ],
     [
-      '每日发布上限_429 daily_publish_limit',
-      () => problem(429, 'daily_publish_limit', { params: { limit: 5 } }),
-      { kind: 'daily_publish_limit', limit: 5 },
+      '提交次数上限_409 pending_limit',
+      () => problem(409, 'pending_limit', { params: { limit: 3 } }),
+      { kind: 'pending_limit', limit: 3 },
     ],
     [
-      '每日发布上限_429 缺 params',
-      () => problem(429, 'daily_publish_limit'),
+      '提交次数上限_409 缺 params',
+      () => problem(409, 'pending_limit'),
+      { kind: 'server', status: 409 },
+    ],
+    [
+      '提交次数上限_429 submit_limit',
+      () => problem(429, 'submit_limit', { params: { limit: 10 }, retryAfterSeconds: 60 }),
+      { kind: 'submit_limit', limit: 10, until: 1_798_380_060_000 },
+    ],
+    [
+      '提交次数上限_429 没说还要等多久',
+      () => problem(429, 'submit_limit', { params: { limit: 10 } }),
+      { kind: 'submit_limit', limit: 10 },
+    ],
+    [
+      '提交次数上限_429 缺 params',
+      () => problem(429, 'submit_limit'),
       { kind: 'server', status: 429 },
+    ],
+    [
+      '等待审核时不能改_409 under_review',
+      () => problem(409, 'under_review'),
+      { kind: 'under_review' },
+    ],
+    [
+      '等待审核时不能改_409 not_under_review',
+      () => problem(409, 'not_under_review'),
+      { kind: 'not_under_review' },
+    ],
+    [
+      '提交审核_409 nothing_to_review',
+      () => problem(409, 'nothing_to_review'),
+      { kind: 'nothing_to_review' },
+    ],
+    [
+      '提交审核_409 owner_publishes',
+      () => problem(409, 'owner_publishes'),
+      { kind: 'owner_publishes' },
+    ],
+    [
+      '发布与更新_403 review_required',
+      () => problem(403, 'review_required'),
+      { kind: 'review_required' },
     ],
     [
       '每天新建草稿的上限_429 daily_draft_limit',
@@ -336,6 +391,7 @@ describe('接口结果归类', () => {
       { kind: 'network' },
     ],
   ])('%s', async (_, response, failure) => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_798_380_000_000)
     answer([response])
 
     await expect(api.save(ID, 2, FIELDS)).resolves.toEqual(failed(failure))
