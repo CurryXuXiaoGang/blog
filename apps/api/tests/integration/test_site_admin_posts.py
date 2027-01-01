@@ -402,6 +402,35 @@ async def test_下线任何一篇文章__作者没有别的办法重新公开(
     assert (await _post(db_session, post_id))["status"] == "unpublished"
 
 
+async def test_总后台读等待审核的内容__不在名单里的作者的提交哪里都不算(
+    writer: httpx.AsyncClient, owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await _submit(writer, db_session, await _draft(db_session))
+    query = sign(KEY, "admin", sub=AUTHOR, aud="blog-owner", type="owner.query", amr=...)
+
+    async def seen() -> tuple[int, int, int, int, int]:
+        """The number on the admin pages, then the console's and the review list's."""
+        overview = (await owner.get(_SITE)).json()
+        told = await owner.get(
+            "/api/v1/internal/owner/todo", headers={"Authorization": f"Bearer {query}"}
+        )
+        assert told.status_code == 200, told.text
+        reviews = (await owner.get(_REVIEWS)).json()
+        return (
+            overview["pendingPosts"],
+            told.json()["postsTotal"],
+            len(told.json()["posts"]),
+            reviews["total"],
+            len(reviews["items"]),
+        )
+
+    assert await seen() == (1, 1, 1, 1, 1)
+    await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == WRITER))
+    await db_session.commit()
+
+    assert await seen() == (0, 0, 0, 0, 0)
+
+
 # Restoring
 
 
@@ -523,6 +552,9 @@ async def test_下线任何一篇文章__站长在另一个窗口同时通过(
     assert taken.status_code == 204, taken.text
     await _gone(reader)
     assert (await _post(db_session, post_id))["status"] == "unpublished"
+    # whichever came first, the writer is told why
+    (row,) = await _rows(db_session)
+    assert (row["state"], row["reason"]) == ("returned", _REASON)
 
 
 @pytest.mark.parametrize("first", ["下线", "退出"])
@@ -555,6 +587,25 @@ async def test_下线任何一篇文章__下线时作者正好保留匿名退出
     assert await _rows(db_session) == []
 
 
+async def test_恢复匿名文章__两个恢复同时到(
+    owner: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    db_session: AsyncSession,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    post_id = await _of(db_session, KEPT_OWNER, status="unpublished")
+    caplog.set_level(logging.DEBUG)
+
+    first, second = await overlapped(
+        db_session, _restore(owner, post_id), _restore(owner, post_id), table="posts"
+    )
+
+    assert first.status_code == 204, first.text
+    _refused(second, 409, "not_restorable")
+    assert (await reader.get(_HELLO)).status_code == 200
+    assert _logged(caplog) == [(logging.INFO, f"site_admin action=restore id={post_id}")]
+
+
 # Waiting for locks
 
 
@@ -563,9 +614,11 @@ async def test_下线任何一篇文章__不久等锁(
     owner: httpx.AsyncClient,
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     held: str,
 ) -> None:
     monkeypatch.setattr(review_service, "LOCK_SECONDS", 0.3)
+    caplog.set_level(logging.DEBUG)
     post_id = await _published(db_session)
     stored = await stored_rows(db_session)
     query = (
@@ -581,6 +634,7 @@ async def test_下线任何一篇文章__不久等锁(
         await db_session.rollback()
 
     _refused(refused, 429, held)
+    assert _logged(caplog) == []
     assert (refused.json()["retryAfterSeconds"], refused.headers["retry-after"]) == (5, "5")
     assert await stored_rows(db_session) == stored
     assert (await _take_down(owner, post_id)).status_code == 204
@@ -639,9 +693,11 @@ async def test_后台操作的日志__失败不记(
         await _take_down(owner, uuid.uuid4()),
         await _restore(owner, post_id),
         await _restore(owner, uuid.uuid4()),
+        await _take_down(owner, await _of(db_session, WRITER, "off", status="unpublished")),
     ]
 
-    assert [r.status_code for r in refused] == [400, 404, 409, 404]
+    assert [r.status_code for r in refused] == [400, 404, 409, 404, 409]
+    assert refused[-1].json()["code"] == "not_published"
     assert _logged(caplog) == []
 
 
