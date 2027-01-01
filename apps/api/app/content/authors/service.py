@@ -18,15 +18,20 @@ HANDLE = re.compile(r"[a-z0-9-]{2,30}")
 RESERVED_NAMES = frozenset({"已注销的作者", "former author"})
 _LONGEST_NAME = 30
 _LONGEST_BIO = 100
-# controls, unseen format characters (look-alike names), line and paragraph breaks, and lone
-# surrogates, which cannot be stored
-_NOT_IN_A_NAME = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
-# the bio keeps format characters: emoji are joined with them
-_NOT_IN_A_BIO = _NOT_IN_A_NAME - {"Cf"}
-# default ignorable, so unseen too, but not in those categories: joiners of marks, Hangul and Khmer
-# fillers, variation selectors, tags
+# controls, line and paragraph breaks, and lone surrogates, which cannot be stored; format
+# characters stay, emoji are joined with them
+_NOT_IN_A_BIO = frozenset({"Cc", "Cs", "Zl", "Zp"})
+# a name may hold letters, numbers, punctuation, symbols and U+0020, plus marks sitting on a letter;
+# every other category is refused, private use and unassigned among them
+_SEEN_IN_A_NAME = frozenset("LNPS")
+# U+FE0F turns the symbol right before it into an emoji, as keyboards type "❤️"
+_EMOJI_SELECTOR = "\ufe0f"
+# unseen or blank although the category says otherwise: joiners of marks, Hangul and Khmer fillers,
+# variation selectors, tags, blank braille, blank note head and hieroglyphs, object replacement,
+# Khitan filler
 _UNSEEN_IN_A_NAME = re.compile(
-    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]"
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0e\uffa0\U000e0000-\U000e0fff"
+    r"\u2800\U0001d159\U00013441\U00013442\ufffc\U00016fe4]"
 )
 
 
@@ -55,7 +60,26 @@ def _has(value: str, categories: frozenset[str]) -> bool:
 
 
 def _refused_in_a_name(name: str) -> bool:
-    return _has(name, _NOT_IN_A_NAME) or _UNSEEN_IN_A_NAME.search(name) is not None
+    """Whether some character of the name cannot be seen (add-profile-review D7)."""
+    if _UNSEEN_IN_A_NAME.search(name):
+        return True
+    on_letter = False  # whether the last character that is not a mark is a letter
+    previous = ""  # the category of the character right before
+    for char in unicodedata.normalize("NFC", name):
+        category = unicodedata.category(char)
+        if char == _EMOJI_SELECTOR:
+            if not previous.startswith("S"):
+                return True
+        elif category.startswith("M"):
+            if not on_letter:
+                return True
+        # the other spaces become U+0020 when the name is saved
+        elif category != "Zs" and category[0] not in _SEEN_IN_A_NAME:
+            return True
+        else:
+            on_letter = category.startswith("L")
+        previous = category
+    return False
 
 
 def _name_error(name: str) -> FieldError | None:

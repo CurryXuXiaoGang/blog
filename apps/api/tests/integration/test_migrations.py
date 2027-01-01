@@ -803,3 +803,86 @@ def test_迁移0019__回滚往返(postgres_url: str) -> None:
         assert "post_reviews" in _list_tables(temp_url)
     finally:
         _drop_db(admin_url, dbname)
+
+
+def test_维护自己的资料__迁移0020的约束与回滚往返(postgres_url: str) -> None:
+    """0020 holds a proposed name and bio to three shapes, and rolls back to the table as before."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "profile_proposals"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+
+    async def _run(statement: str) -> list[tuple[object, ...]]:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(text(statement))
+                return [tuple(row) for row in result] if result.returns_rows else []
+        finally:
+            await engine.dispose()
+
+    def _shape() -> list[tuple[object, ...]]:
+        return asyncio.run(
+            _run(
+                "SELECT column_name, data_type || ' ' || is_nullable || ' '"
+                " || coalesce(column_default, '') FROM information_schema.columns"
+                " WHERE table_name = 'author_profiles'"
+                " UNION ALL SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint"
+                " WHERE conrelid = 'author_profiles'::regclass"
+                " UNION ALL SELECT indexname, indexdef FROM pg_indexes"
+                " WHERE tablename = 'author_profiles' ORDER BY 1, 2"
+            )
+        )
+
+    def _propose(handle: str, name: str, bio: str, at: str, reason: str) -> None:
+        asyncio.run(
+            _run(
+                "INSERT INTO author_profiles (id, user_id, handle, name,"  # noqa: S608
+                " proposed_name, proposed_bio, proposed_at, proposal_reason)"
+                f" VALUES (gen_random_uuid(), '{handle}', '{handle}', '{handle}',"
+                f" {name}, {bio}, {at}, {reason})"
+            )
+        )
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0019")
+        before = _shape()
+        rows = "SELECT user_id, handle, name, bio FROM author_profiles"
+
+        command.upgrade(cfg, "0020")
+        null = "NULL"
+        _propose("none", null, null, null, null)
+        _propose("pending", "'New'", "''", "now()", null)
+        _propose("returned", "'Same'", "''", null, "'why'")
+
+        for handle, shape in (
+            # half a proposal
+            ("half", ("'x'", null, "now()", null)),
+            # neither waiting nor returned
+            ("neither", ("'x'", "''", null, null)),
+            # both waiting and returned
+            ("both", ("'x'", "''", "now()", "'why'")),
+            # waiting or returned with nothing proposed
+            ("nothing", (null, null, "now()", null)),
+        ):
+            with pytest.raises(IntegrityError, match="ck_author_profiles_proposal_shape"):
+                _propose(handle, *shape)
+
+        # only waiting names are held, whatever their case
+        with pytest.raises(IntegrityError, match="uq_author_profiles_lower_proposed_name"):
+            _propose("second", "'NEW'", "''", "now()", null)
+        _propose("again", "'same'", "''", "now()", null)
+
+        command.check(cfg)  # the models say the same as the migrations
+        kept = asyncio.run(_run(rows))
+        command.downgrade(cfg, "0019")
+        assert _shape() == before
+        assert asyncio.run(_run(rows)) == kept
+        command.upgrade(cfg, "head")
+    finally:
+        _drop_db(admin_url, dbname)

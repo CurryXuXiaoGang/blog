@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors.models import AuthorProfile
@@ -386,3 +387,52 @@ async def test_作者资料功能开关__默认关闭(
         listed = (await client.get("/api/v1/posts")).json()["items"]
         assert [item["author"] for item in listed] == [None]
         assert (await client.get("/api/v1/posts/a")).json()["author"] is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["\u0301\u0308", "\u2800", "\ue000", "林\u2800一"],
+    ids=ascii,
+)
+async def test_维护自己的资料__看不见的笔名(
+    writer: httpx.AsyncClient, db_session: AsyncSession, name: str
+) -> None:
+    response = await writer.put(_PROFILE, json={"name": name, "bio": "新简介"})
+
+    assert response.status_code == 400, response.text
+    assert [(e["field"], e["code"], e["message"]) for e in response.json()["errors"]] == [
+        ("name", "name_invalid", "含有不允许的字符")
+    ]
+    assert await _stored(db_session) == _UNTOUCHED
+
+
+async def test_维护自己的资料__常见的名字都能用(writer: httpx.AsyncClient) -> None:
+    names = ["林一", "田中さくら", "José", "Łukasz", "O'Neil", "🌸", "\u2764\ufe0f", "👍🏽"]
+    saved = []
+    for name in names:
+        response = await writer.put(_PROFILE, json={"name": name, "bio": ""})
+        assert response.status_code == 200, response.text
+        saved.append((await writer.get(_PROFILE)).json()["name"])
+
+    assert saved == names
+
+
+async def test_作者公开资料__公开查询不读没通过的列(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await make_post(db_session, "a", published_at=_DAY[0], user_id=WRITER)
+    sent: list[str] = []
+
+    def _record(conn: object, cursor: object, statement: str, *args: object) -> None:
+        sent.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", _record)
+    try:
+        for path in ("/api/v1/authors", "/api/v1/authors/linyi", "/api/v1/posts/a"):
+            assert (await reader.get(path)).status_code == 200
+    finally:
+        event.remove(Engine, "before_cursor_execute", _record)
+
+    assert any("author_profiles.name" in statement for statement in sent)
+    assert not [statement for statement in sent if "proposed_" in statement]
