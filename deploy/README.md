@@ -695,9 +695,13 @@ deploy/release.sh --tag <标签>
 
 打开「开放写作」之前，「笔名审核」（`add-profile-review`）必须先上线。否则还没有公开文章的人，作者主页也打得开，与政策「第一篇文章通过以后才公开」不符。现在打开「作者资料」不受影响，因为别人还建不了资料。来源：协调者转来的政策核对结论。
 
+### 开放写作开关
+
+登录的人都能开始写作，默认关闭。打开的办法与上一个开关相同：把 `deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 改为 `'true'`，发一个 PR 合并。只有它、`AuthorProfilesEnabled` 都开着并且配置了站长账号才生效，缺一样就当关着。打开前必须先做完 `add-open-writing` 设计里「对别人打开开关之前必须做完」的清单。回滚不改这个开关。
+
 ### 规格与期望任务数
 
-每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`WebDesiredCount`、`AuthorProfilesEnabled`（见[作者资料功能开关](#作者资料功能开关)）。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（例如升规格，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。
+每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`WebDesiredCount`、`AuthorProfilesEnabled`（见[作者资料功能开关](#作者资料功能开关)）、`OpenWritingEnabled`。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（例如升规格，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。
 
 临时多开几个任务，只对这一次本机发布有效，下一次不带变量的发布会改回默认值：
 

@@ -434,7 +434,7 @@ async def test_草稿数量上限__到达上限(postgres_url: str, db_session: A
     await add_writer(db_session, WRITER)
     drafts = await _add_drafts(db_session, 100, user_id=WRITER)
 
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         refused = await writer.post(_POSTS, json=_new_post())
         saved = await writer.put(f"{_POSTS}/{drafts[0]}", json={**_SAVED, "version": 1})
 
@@ -463,7 +463,7 @@ async def test_草稿数量上限__发布过的已删除的和别人的不计(
     )
     await db_session.commit()
 
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         accepted = await writer.post(_POSTS, json=_new_post())
         refused = await writer.post(_POSTS, json=_new_post())
 
@@ -475,7 +475,7 @@ async def test_草稿数量上限__删一篇后与站长(postgres_url: str, db_s
     await add_writer(db_session, WRITER)
     drafts = await _add_drafts(db_session, 100, user_id=WRITER)
     await _add_drafts(db_session, 100, user_id=None)
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, open_writing=True)
 
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
         removed = await writer.post(f"{_POSTS}/{drafts[0]}/delete", json={"version": 1})
@@ -498,7 +498,7 @@ async def test_草稿数量上限__到达上限时重发与占用的编号照原
     db_session.add(deleted)
     await db_session.commit()
 
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         resent = await writer.post(_POSTS, json={"id": drafts[0], "title": "开头"})
         gone = await writer.post(_POSTS, json={"id": str(deleted.id), "title": "开头"})
         taken = await writer.post(_POSTS, json={"id": others, "title": "开头"})
@@ -514,7 +514,7 @@ async def test_草稿数量上限__到达上限时并发新建只成一篇(
     await add_writer(db_session, WRITER)
     await _add_drafts(db_session, 99, user_id=WRITER)
 
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         responses = await overlapped(
             db_session,
             writer.post(_POSTS, json=_new_post()),
@@ -542,7 +542,7 @@ async def test_每天新建草稿的上限__反复新建再删除(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, open_writing=True)
     now = _NOW
     app.state.clock = lambda: now
 
@@ -572,7 +572,7 @@ async def test_每天新建草稿的上限__重复提交同一编号不计(
         db_session, 5, user_id=WRITER, created_at=_MIDNIGHT - timedelta(days=1, seconds=1)
     )
     await _add_drafts(db_session, 5, user_id=WRITER_B, created_at=_NOW)
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, open_writing=True)
     app.state.clock = lambda: _NOW
 
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
@@ -592,7 +592,7 @@ async def test_每天新建草稿的上限__还差一篇时并发新建只成一
 ) -> None:
     await add_writer(db_session, WRITER)
     await _add_drafts(db_session, 49, user_id=WRITER, created_at=_NOW)
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, open_writing=True)
     app.state.clock = lambda: _NOW
 
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
@@ -611,7 +611,7 @@ async def test_每天新建草稿的上限__排队跨过零点算新的一天(
 ) -> None:
     await add_writer(db_session, WRITER)
     await _add_drafts(db_session, 50, user_id=WRITER, created_at=_NOW)
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, open_writing=True)
     now = _NOW
     app.state.clock = lambda: now
 

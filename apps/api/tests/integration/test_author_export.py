@@ -71,7 +71,7 @@ def app(postgres_url: str, bucket: Any, monkeypatch: pytest.MonkeyPatch) -> Fast
         return
 
     monkeypatch.setattr("app.main.run_sweep", never)
-    return build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+    return build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT, open_writing=True)
 
 
 @pytest.fixture
@@ -240,6 +240,7 @@ async def test_导出自己的内容__导出内容_没有内容时只含资料(w
 
 
 async def test_导出自己的内容__超过次数与未登录(app: FastAPI, writer: httpx.AsyncClient) -> None:
+    app.state.settings.open_writing_enabled = False  # as a stranger is told then
     now = datetime(2026, 12, 1, 10, tzinfo=UTC)
     app.state.clock = lambda: now
     for _ in range(3):

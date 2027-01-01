@@ -167,7 +167,7 @@ class ReviewService:
         )
         try:
             async with unless_writer_leaving(self.session):
-                await hold_membership(self.session, review.user_id)
+                await hold_membership(self.session, review.user_id, by_owner=True)
         except ForbiddenError, UnauthorizedError:
             # the writer has left, or the account is gone: the owner is told about the submission,
             # not about an account (design D16)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import Row, Select, func, select, update
+from sqlalchemy import Row, Select, exists, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,7 +59,35 @@ async def update_profile(
     )
 
 
+async def is_name_used(session: AsyncSession, name: str) -> bool:
+    used = exists().where(func.lower(AuthorProfile.name) == func.lower(name))
+    return bool(await session.scalar(select(used)))
+
+
+async def is_handle_used(session: AsyncSession, handle: str) -> bool:
+    return bool(await session.scalar(select(exists().where(AuthorProfile.handle == handle))))
+
+
+async def add_profile(
+    session: AsyncSession, user_id: str, *, handle: str, name: str, bio: str
+) -> AuthorProfile:
+    """IntegrityError, with the transaction still good, when somebody has the name or the address;
+    while who has it is just leaving, this waits for that."""
+    profile = AuthorProfile(user_id=user_id, handle=handle, name=name, bio=bio)
+    async with session.begin_nested():
+        session.add(profile)
+    return profile
+
+
+def _broken_constraint(error: IntegrityError) -> str | None:
+    return getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+
+
 def is_name_conflict(error: IntegrityError) -> bool:
     """Whether another author has the name; no other integrity error means that."""
-    diagnostics = getattr(error.orig, "diag", None)
-    return getattr(diagnostics, "constraint_name", None) == "uq_author_profiles_lower_name"
+    return _broken_constraint(error) == "uq_author_profiles_lower_name"
+
+
+def is_handle_conflict(error: IntegrityError) -> bool:
+    """Whether another author has the page address."""
+    return _broken_constraint(error) == "uq_author_profiles_handle"

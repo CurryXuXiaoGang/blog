@@ -30,8 +30,15 @@ from app.content.media import router as media_router
 from app.content.media.models import Media
 from app.core.quota import ByteBudget, DailyByteCounter, KeyedWindowCounter
 from app.core.storage import StorageUnavailable
-from app.core.writers import is_listed
-from tests.integration.admin_client import SITE, add_writer, admin_client, same_app_client, token
+from app.core.writers import WriterRecord, find_writer
+from tests.integration.admin_client import (
+    SITE,
+    add_writer,
+    admin_client,
+    open_writing_in,
+    same_app_client,
+    token,
+)
 from tests.integration.test_media_serving import (
     _ADMIN_MEDIA,
     _DATA,
@@ -324,6 +331,7 @@ async def guests(
     app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> AsyncIterator[list[httpx.AsyncClient]]:
     """Invited writers, each with a browser; the app is the one `author` keeps running."""
+    open_writing_in(app)
     for account in _GUESTS:
         await add_writer(db_session, account)
     clients = [same_app_client(app, sub=account) for account in _GUESTS]
@@ -692,6 +700,7 @@ def slow_bucket(
 async def crowd(
     app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> AsyncIterator[list[httpx.AsyncClient]]:
+    open_writing_in(app)
     for account in _CROWD:
         await add_writer(db_session, account)
     clients = [same_app_client(app, sub=account) for account in _CROWD]
@@ -893,11 +902,11 @@ async def test_别人删图不挡住站长__时限从请求到达算起(
 ) -> None:
     image = await _ready_for(guests[0], "delete")
 
-    async def slow(*arguments: Any) -> bool:
+    async def slow(*arguments: Any) -> WriterRecord:
         await asyncio.sleep(0.5)
-        return await is_listed(*arguments)
+        return await find_writer(*arguments)
 
-    monkeypatch.setattr("app.core.admin.is_listed", slow)
+    monkeypatch.setattr("app.core.admin.find_writer", slow)
     monkeypatch.setattr(changes, "COMMIT_SECONDS", 0.5)
 
     turns = app.state.image_work = _WatchedTurns(app)
@@ -1153,6 +1162,7 @@ async def test_别人删图不挡住站长__停机前等清理做完(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await add_writer(db_session, _GUESTS[0])
+    open_writing_in(app)
     slow = _SlowBucket(app, monkeypatch)
     async with (
         admin_client(postgres_url, app=app),

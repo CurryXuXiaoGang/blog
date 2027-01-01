@@ -92,7 +92,7 @@ def app(postgres_url: str, bucket: Any) -> FastAPI:
         postgres_url,
         media_bucket=BUCKET,
         s3_endpoint_url=ENDPOINT,
-        author_profiles_enabled=True,
+        open_writing=True,
     )
 
 

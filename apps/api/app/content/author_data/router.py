@@ -1,4 +1,5 @@
-"""A writer's own data. Every route here is an author's only (app.core.admin)."""
+"""A writer's own data. Every route here is for the site owner and whoever has started
+writing, stopped or not (app.core.admin)."""
 
 from __future__ import annotations
 
@@ -12,14 +13,14 @@ from starlette.types import Receive, Scope, Send
 
 from app.content.author_data import service
 from app.content.author_data.schemas import LeaveInput, MyData
-from app.core.admin import AuthorRoute, current_writer, identify, require_author
+from app.core.admin import MemberRoute, current_writer, identify, require_member
 from app.core.db.session import get_session
 from app.core.errors import TooManyRequestsError
 from app.core.places import RETRY_SECONDS, is_site_owner
 from app.core.problem import problem_responses
 
 
-class _MyDataRoute(AuthorRoute):
+class _MyDataRoute(MemberRoute):
     """An account leaves once at a time (update-guest-limits design D16): refused before anything
     asks the database, which a dependency would be too late for."""
 
@@ -49,7 +50,7 @@ class _MyDataRoute(AuthorRoute):
 my_data_router = APIRouter(
     prefix="/admin/my-data",
     route_class=_MyDataRoute,
-    dependencies=[Depends(require_author)],
+    dependencies=[Depends(require_member)],
     responses=problem_responses(400, 401, 403, 408, 413, 429, 503),
 )
 
@@ -128,7 +129,7 @@ async def leave_writing(
     await service.leave(session, owner_id, keep_published=data.keep_published)
     state = request.app.state
     # committed: the counts of what a writer does go (the owner cannot get here); the reader's
-    # own limits stay, as the account is still there
+    # own limits stay, as the account is still there, and so does how often it started writing
     if owner_id is not None:
         state.export_counts.drop(owner_id)
         state.submit_rate.drop(owner_id)
