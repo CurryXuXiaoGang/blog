@@ -35,6 +35,10 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 不打开任何开关；不运行 `deploy/` 下会连线上的脚本。
 - 「**绿灯 = `make check` 通过。**」：整套由 GitHub 在草稿 PR 上跑。
 
+## 分工（2027-01-02，design D25）
+
+Task 6、7、8 由页面会话在 `feature/add-open-writing-web` 做，只改 `apps/web`（不动生成的客户端与 `serverReasons.json`）；Task 8 里的 `scripts/e2e.sh` 如果要改，由本分支改。本分支的次序是 1、2、3、4、5、10、11、9；Task 9 在页面合回来之后做。`tests/unit/test_guidelines_version.py` 也在合回来之后加。
+
 ## Tasks
 
 ### Task 1: 存储与开关
@@ -72,7 +76,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 2.1
 - Proves: open-writing / 开始写作、写作账号名额、只看不存
 - Files: Create `app/content/authors/start_router.py`、`start_service.py`、`app/core/writers/guidelines.py`、`tests/integration/test_start_writing.py`；Modify `app/content/authors/{service,repositories,schemas}.py`、`app/core/quota/limits.py`、`app/router.py`
-- Interfaces: `GET /api/v1/open-writing -> {guidelinesVersion}`（公开，不查库，关着 404）；`POST /api/v1/me/writing {name, handle, bio, guidelinesVersion, agreed: true} -> OwnProfile`，新建 201、已有 200；`create_profile(session, user_id, *, handle, name, bio) -> AuthorProfile`；`GUIDELINES_VERSION: str`；`MAX_WRITERS = 200`；code：`handle_taken`、`handle_retired`、`handle_invalid`、`guidelines_changed`、`writers_full`、`start_limit`、`owner_writes`；`app.state.start_rate = KeyedWindowCounter(3, 86400)`，只在真的新建时计
+- Interfaces: `GET /api/v1/open-writing -> {guidelinesVersion}`（公开，不查库，关着 404）；`POST /api/v1/me/writing {name, handle, bio, guidelinesVersion, agreed: true} -> OwnProfile`，新建 201、已有 200；`create_profile(session, user_id, *, handle, name, bio) -> AuthorProfile`；`GUIDELINES_VERSION: str`；`MAX_WRITERS = 200`；code 见 design D26（字段的错在 `validation_failed` 的 `errors` 里）：`guidelines_changed`、`writers_full`、`start_limit`、`owner_writes`；`app.state.start_rate = KeyedWindowCounter(3, 86400)`，只在真的新建时计
 - RED: 规格每个场景；三个条件缺任一时，未登录、站长、普通账号请求开始写作都是 404，且没有验过令牌、没有开事务；同时提交两次只有一份；199 个时两人同时开始一成一败；主页地址与退出同时发生时不会重新分出去；只读各页后扫描全部表找不到账号编号。
 - GREEN: 路由类在守卫之前先看 `settings.open_writing`，为假直接 404。之后一个事务：`begin_write`（账号锁、拒绝已注销）→ 是站长 409 → 停写 403 → 已在名单返回现有资料 → `lock_quota("writers")` 数行 → 插名单行 → `create_profile` → 再查一次 `is_handle_retired` → 提交。笔名规则用现有 `_name_error`；账号编号恰为 `removed`、`departed` 的按没有权限拒绝。`start_rate` 加进 `app.state.account_counters`；退出时不清它。公开 GET 照 `cached_json`。
 - Verify: `uv run pytest tests/integration/test_start_writing.py tests/integration/test_author_profiles.py tests/unit/test_reasons_registered.py`
@@ -83,17 +87,17 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: open-writing / 开始写作与注销同时发生；integration-curryxu / 两条
 - Files: Modify `app/content/author_data/service.py`；Test `tests/integration/{test_account_events,test_author_leave,test_credential_privacy}.py`
 - Interfaces: `account_cleanup` 与 `leave` 第一步 `lock_account`；注销清理另删 `writing_stops`，退出不删
-- RED: `app.state.account_cleanups` 恰含读者与作者两个清理；停写与退出、开始与退出、四种一起到达各一条，结束后扫描全部表；开始写作停在提交前，注销通知到达，两者结束后扫描全部表只剩已注销标记；先证明去掉 `lock_account` 这条会失败；`[erase_deleted_account, account_cleanup]` 与反过来两种登记次序都过，并断言已注销标记确实写下了；整条流程（开始、写、提交、通过、停写、退出）后编号只在规格列出的表里，DEBUG 日志没有。
+- RED: 退出写作以后再读 `/admin/my-data`，四种身份依次得到 not_started、writing_stopped、mfa_required、not_author，被停写还没退出的得到 200（tasks 3.6 的服务端部分）；`app.state.account_cleanups` 恰含读者与作者两个清理；停写与退出、开始与退出、四种一起到达各一条，结束后扫描全部表；开始写作停在提交前，注销通知到达，两者结束后扫描全部表只剩已注销标记；先证明去掉 `lock_account` 这条会失败；`[erase_deleted_account, account_cleanup]` 与反过来两种登记次序都过，并断言已注销标记确实写下了；整条流程（开始、写、提交、通过、停写、退出）后编号只在规格列出的表里，DEBUG 日志没有。
 - GREEN: 见 Interfaces。
 - Verify: `uv run pytest tests/integration/test_account_events.py tests/integration/test_author_leave.py tests/integration/test_credential_privacy.py`
 - Commit: `fix(api): leave nothing behind when an account is deleted while it starts writing`
 
 ### Task 6: 守则页与首页入口
 - OpenSpec tasks: 3.2、3.3、3.7
-- Proves: open-writing / 作者守则页、默认关闭、开放后不说博客是某一个人的；post-authoring / 首页的写文章入口、写作页面外壳与收录；post-listing / 首页作者列表
+- Proves: open-writing / 作者守则页、默认关闭、开放后不说博客是某一个人的；post-authoring / 首页的写文章入口、写作页面外壳与收录
 - 标签页、归档页、订阅说明页的说明归 `update-page-descriptions`：这里不改它们；它还没合进来时，「不说是某一个人的」那条测试先只覆盖其余页面，并在 verification.md 记「等它合入后补三页」。
-- Files: Create `apps/web/src/app/write/guidelines/page.tsx`、`features/open-writing/{index.ts,guidelines.ts,Guidelines.tsx,open-writing.module.css}` 与测试、`features/open-writing/guidelines.approved.md`（定稿全文，只供测试比对）；Modify `src/app/page.tsx`、`features/post-authoring/WriteEntry.tsx` 与测试、`features/post-listing/AuthorCard.tsx`、`src/proxy.ts`、`next.config.ts`、`lib/i18n/messages.ts`；Test `apps/api/tests/unit/test_guidelines_version.py`
-- Interfaces: `guidelines.ts` 导出 `VERSION`、`zh: string[]`、`en: string[]`；`WriteEntry({ className, open })`：`open` 为真时始终渲染，`signed-out` 时 `href` 为 `loginUrl(authUrl, 站点/write)`，其余 `/write`；为假时与现在相同；首页在服务端问 `GET /api/v1/open-writing` 得到 `open`，读不出按假；`AuthorCard({ authors, open })`；`proxy.ts` 对 `/write/start`、`/write/guidelines` 先问 `GET /api/v1/open-writing`，404 即回不存在页
+- Files: Create `apps/web/src/app/write/guidelines/page.tsx`、`features/open-writing/{index.ts,guidelines.ts,Guidelines.tsx,open-writing.module.css}` 与测试、`features/open-writing/guidelines.approved.md`（定稿全文，只供测试比对）；Modify `src/app/page.tsx`、`features/post-authoring/WriteEntry.tsx` 与测试、`src/proxy.ts`、`next.config.ts`、`lib/i18n/messages.ts`；Test `apps/api/tests/unit/test_guidelines_version.py`
+- Interfaces: `guidelines.ts` 导出 `VERSION`、`zh: string[]`、`en: string[]`；`WriteEntry({ className, open })`：`open` 为真时始终渲染，`signed-out` 时 `href` 为 `loginUrl(authUrl, 站点/write)`，其余 `/write`；为假时与现在相同；首页在服务端问 `GET /api/v1/open-writing` 得到 `open`，读不出按假；`proxy.ts` 对 `/write/start`、`/write/guidelines` 先问 `GET /api/v1/open-writing`，404 即回不存在页
 - RED: 关着时首页 HTML 与改动前相同、两页 404；开启时标签页、归档页、文章页仍没有指向 /write 的链接（现有 e2e「公开页面没有入口」按规格改；同一条需求里 /write 与 /write/images 不收录、初始页面与 Cookie 无关的现有测试保留不动）；读不出开关时没登录的人看不到入口；生效时各公开页面中英文的正文、说明、分享字段与结构化数据里都没有「curry 的博客」一类的话；`signed-out` 指向登录页且 `next` 是 `/write`；中英文条数相同、不超过 10 条；网页与后端版本号一致（pytest 读网页文件，照 `test_reasons_registered.py`）。
 - GREEN: 守则用主人定稿，逐字比对，`VERSION` 为 `2027-01-01`；`robots` noindex。
 - Verify: `pnpm --dir apps/web exec vitest run src/app src/features/open-writing src/proxy.test.ts`；`uv run pytest tests/unit/test_guidelines_version.py`

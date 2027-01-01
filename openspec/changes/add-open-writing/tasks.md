@@ -28,4 +28,5 @@
 - [ ] 4.2 跑全量检查（Req: 开放写作开关；Verify: 草稿 PR 上的 make check 与 make e2e）
 
 ## Workflow follow-up
+- 归档前合最新 main：「写文章入口的版式」`add-home-categories` 也改（作者卡片换成分类），以 main 的正文为底重写
 - 打开开关按 design.md「必须做完」逐条核对，另发 PR
