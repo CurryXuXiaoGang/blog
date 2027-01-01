@@ -9,7 +9,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAuthor, getPost } from '@/lib/api-client'
 import { config, proxy } from './proxy'
 
-vi.mock('@/lib/api-client', () => ({ getAuthor: vi.fn(), getPost: vi.fn() }))
+// The admin gate's call stays the real one: what it sends is what is tested.
+vi.mock('@/lib/api-client', async (original) => ({
+  ...(await original<typeof import('@/lib/api-client')>()),
+  getAuthor: vi.fn(),
+  getPost: vi.fn(),
+}))
 
 const ORIGIN = 'http://blog.example.test'
 

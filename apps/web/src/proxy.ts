@@ -4,9 +4,8 @@
  */
 import { NextResponse, type NextRequest } from 'next/server'
 import { apiOptions } from '@/lib/api'
-import { getAuthor, getPost } from '@/lib/api-client'
+import { getAuthor, getPost, readSiteOverview } from '@/lib/api-client'
 import { HANDLE, logReadFailure, SLUG } from '@/lib/read-failure'
-import { getAdminSite } from '@/lib/site-admin-request'
 
 export const config = { matcher: ['/((?!_next/|healthz$).*)'] }
 
@@ -96,7 +95,7 @@ async function adminAddress(request: NextRequest, rest: string): Promise<NextRes
   const token = request.cookies.get('cx_access')?.value
   if (!token || !TOKEN.test(token)) return NextResponse.next()
 
-  const { response, error } = await getAdminSite({
+  const { response, error } = await readSiteOverview({
     ...apiOptions(),
     headers: { Cookie: `cx_access=${token}` },
     redirect: 'manual',

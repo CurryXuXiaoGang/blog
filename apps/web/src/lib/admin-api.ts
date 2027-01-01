@@ -17,6 +17,7 @@ import {
   listAdminTags,
   publishAdminPost,
   readMyData,
+  readSiteOverview,
   restoreAdminMedia,
   saveAdminPost,
   saveAdminProfile,
@@ -39,7 +40,6 @@ import {
 } from '@/lib/api-client'
 import type { Lang } from '@/lib/i18n/lang'
 import { renewalMark, renewSession } from '@/lib/login'
-import { getAdminSite } from '@/lib/site-admin-request'
 
 export type AdminFailure =
   | {
@@ -263,7 +263,7 @@ export function createAdminApi(authUrl: string) {
 
   return {
     /** The site owner's summary; to anyone else there is no such address. */
-    site: () => call(() => getAdminSite(options())),
+    site: () => call(() => readSiteOverview(options())),
     /** Which account this is. An API from before it answers 404. */
     me: () => call<AdminMe>(() => getAdminMe(options())),
     /** The caller's own usage and limits. An API from before them answers 404. */
