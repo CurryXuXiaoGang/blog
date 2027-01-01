@@ -173,6 +173,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring src/app`；`make e2e E2E_ARGS="e2e/write-review.spec.ts e2e/write-quota.spec.ts e2e/authors.spec.ts"`
 - Commit: `feat(web): tell writers what submitting, withdrawing and discarding do`
 
+### Task 16: 独立复查查出的几处
+- OpenSpec tasks: 3.7
+- Proves: post-authoring / 按文章状态提供操作；post-review / 提交次数上限；design D9、D21
+- Files: Modify `app/core/quota/__init__.py`、`app/content/admin_service.py`、`features/post-authoring/{BylineNote,Editor,Actions,SaveStatus}.tsx`、`{confirmText,messages}.ts`、`lib/admin-api.ts` 与各自测试、`e2e/write-review.spec.ts`
+- Interfaces: 接口不变。`KeyedWindowCounter.give_back(key, taken)` 把 `taken` 时扣的一次还回去，只还给它所在的窗口；`submit_limit` 的失败多一个 `until`（毫秒），来自响应的 `retryAfterSeconds`
+- RED: 存库失败两次以后成功，次数是 1，窗口从成功的那次算起；只剩一次时两个请求同时提交恰有一个成功；换了窗口以后不把旧的还到新窗口。确认框五种资料状态：有笔名写出名字，功能关着、没有资料、读不出来、还没读到都不写。次数用完写明时间，没有剩余秒数时写原来那句。
+- GREEN: 先扣再存，存不成就还。
+- Verify: `test_window_counter`、`test_review_submit`；`pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring`；`make e2e E2E_ARGS="e2e/write-review.spec.ts"`
+- Commit: `fix(api): count only the submissions that were stored`、`fix(web): name the pen name only where the post will show one`
+
 ### Task 10: 收尾
 - OpenSpec tasks: 3.4
 - Proves: 全部
@@ -209,4 +219,5 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 3.2、3.3 | 9 |
 | 3.5 | 13 |
 | 3.6 | 15 |
+| 3.7 | 16 |
 | 3.4 | 10 |
