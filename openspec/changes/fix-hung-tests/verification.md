@@ -60,15 +60,15 @@ CRITICAL：0。
 
 WARNING（1 条）：
 
-- W1 测试通过但遗留一个阻塞的非守护线程时，pytest 在进程退出阶段一直等线程，时限已取消，输出里没有任何测试名，只能等作业时限。位置：`apps/api/tests/conftest.py`（保护只覆盖单条测试的协议内）。复现：测试里 `threading.Thread(target=time.sleep, args=(40,)).start()`，带 `-o faulthandler_timeout=5`，结果 `1 passed`，退出码 0，总用时 42 秒。design.md 的 Risks 未记。**处理结论：未处理**，需补保护或在 Risks 写明接受。
+- W1 测试通过但遗留一个阻塞的非守护线程时，pytest 在进程退出阶段一直等线程，时限已取消，输出里没有任何测试名，只能等作业时限。位置：`apps/api/tests/conftest.py`（保护只覆盖单条测试的协议内）。复现：测试里 `threading.Thread(target=time.sleep, args=(40,)).start()`，带 `-o faulthandler_timeout=5`，结果 `1 passed`，退出码 0，总用时 42 秒。design.md 的 Risks 未记。**处理结论（协调者决定）**：不改代码，接受；已写进 design.md 的 Risks。
 
 SUGGESTION：
 
-- S1 线程超过 100 个时 faulthandler 截断成 `...`，改名线程被丢掉。异步测试只剩 90% 提示行；灾难性正则（GIL 不放）加 120 个线程时输出里完全没有测试名（退出码仍为 1）。处理结论：未处理。
-- S2 堆栈里的函数名超过 500 字符会被截断；现有 `tests/integration/test_reader_auth.py` 的 `test_昵称清洗` 有 id 达 545 字符。提示行是完整的，GIL 不放时会丢参数后半段。处理结论：未处理。
-- S3 模块导入 / 收集阶段卡住不受时限保护（导入里 `sleep(40)`，时限 5 秒，跑满 40 秒、退出码 0）。不属于「单条测试」。处理结论：未处理。
-- S4 `deploy/tests/assert_workflow.py` 不拦：e2e 等其他作业改回 `ubuntu-latest`（D6 固定了全部非 release 作业）；`timeout-minutes: 100000`。处理结论：未处理。
-- S5 e2e 作业被时限掐断时状态是 cancelled，`if: failure()` 的 Playwright 报告上传不会执行（依据 GitHub Actions 语义，未实跑）；45 分钟是最长用时 1331 秒的 2.03 倍，余量在各作业里最小。处理结论：未处理。
+- S1 线程超过 100 个时 faulthandler 截断成 `...`，改名线程被丢掉。异步测试只剩 90% 提示行；灾难性正则（GIL 不放）加 120 个线程时输出里完全没有测试名（退出码仍为 1）。处理结论（协调者决定）：接受，已写进 Risks。
+- S2 堆栈里的函数名超过 500 字符会被截断；现有 `tests/integration/test_reader_auth.py` 的 `test_昵称清洗` 有 id 达 545 字符。提示行是完整的，GIL 不放时会丢参数后半段。处理结论（协调者决定）：接受，已写进 Risks。
+- S3 模块导入 / 收集阶段卡住不受时限保护（导入里 `sleep(40)`，时限 5 秒，跑满 40 秒、退出码 0）。不属于「单条测试」。处理结论（协调者决定）：接受，已写进 Risks。
+- S4 `deploy/tests/assert_workflow.py` 不拦：e2e 等其他作业改回 `ubuntu-latest`（D6 固定了全部非 release 作业）；`timeout-minutes: 100000`。处理结论（协调者决定）：不加断言，缺口已写进 Risks。
+- S5 e2e 作业被时限掐断时状态是 cancelled，`if: failure()` 的 Playwright 报告上传不会执行（依据 GitHub Actions 语义，未实跑）；45 分钟是最长用时 1331 秒的 2.03 倍，余量在各作业里最小。处理结论（协调者决定）：接受，已写进 Risks。
 
 本次复查的证据（临时用例，未提交，已删除；均带 `-o faulthandler_timeout=5`，数据库一项 45 秒）：
 
@@ -103,7 +103,7 @@ release 被掐断：代码阅读结论与 D5、D11 一致；脚本内单项等�
 | arch.md §4 注释只写为什么 | 逐条读新增注释 | 符合 |
 | arch.md §5 Scenario 有自动化测试 | `skip_specs`，无 Scenario；超时钩子没有提交回归测试（D7） | 不适用 |
 | arch.md §8 发布流程 | `deploy.yml` 只加时限与注释 | 符合 |
-| arch.md §10 影响清单逐项回答 | proposal 的 Impact 只写「项目基线追加的条目：无」，未逐项回答 | 文档小缺口；实际改动不涉及这些项 |
+| arch.md §10 影响清单逐项回答 | proposal 的 Impact 只写「项目基线追加的条目：无」，未逐项回答 | 文档小缺口；实际改动不涉及这些项。归档前已在 proposal 逐项补答（协调者决定） |
 | 范围 | 产品代码、依赖、`test_search_text.py` 无改动 | 符合 |
 | 公开仓库 | 提交信息与 diff 无个人邮箱（仅 noreply 地址）、账号编号、本机路径、花费 | 符合 |
 
