@@ -42,6 +42,16 @@ describe('服务器原因用界面语言', () => {
       '这位作者还没有填笔名，填好以后才能通过',
       'This author hasn’t set a pen name yet. You can approve this once they have.',
     ],
+    [
+      'profile_changed',
+      '作者刚改了资料，请重新看一遍再决定',
+      'The writer has just changed their profile. Please look at it again before you decide.',
+    ],
+    [
+      'profile_busy',
+      '有别的操作正在处理这份资料，请稍后再试',
+      'Something else is being done with this profile. Please try again shortly.',
+    ],
   ])('站长处理时不久等 / %s 的两种语言', (code, chinese, english) => {
     expect(shown(refusalProblem(code), 'zh')).toBe(chinese)
     expect(shown(refusalProblem(code), 'en')).toBe(english)

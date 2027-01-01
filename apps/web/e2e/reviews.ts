@@ -1,6 +1,6 @@
 /**
- * The site owner's decisions on what writers submit, through the API: the pages for them are not
- * there yet (add-blog-admin).
+ * The site owner's decisions on what writers submit and on their names and bios, through the API:
+ * the pages for them are not there yet (add-blog-admin, add-profile-review-admin).
  */
 import { expect, request, type APIRequestContext } from '@playwright/test'
 
@@ -60,3 +60,27 @@ export async function expectApprovalRefused(title: string): Promise<void> {
 export const approve = (title: string) => decide(title, 'approve')
 
 export const giveBack = (title: string, reason: string) => decide(title, 'return', { reason })
+
+const PROFILE_REVIEWS = '/api/v1/admin/profile-reviews'
+
+/** Decides on the waiting name or bio under this pen name. */
+async function decideProfile(name: string, action: 'approve' | 'return', data?: object) {
+  const owner = await asOwner()
+  const list = await owner.get(PROFILE_REVIEWS)
+  expect(list.status()).toBe(200)
+  const { items } = (await list.json()) as {
+    items: { profileId: string; seen: string; proposed: { name: string } }[]
+  }
+  const waits = items.find((item) => item.proposed.name === name)
+  expect(waits, `待审核里没有笔名「${name}」`).toBeDefined()
+  const done = await owner.post(`${PROFILE_REVIEWS}/${action}`, {
+    data: { profileId: waits!.profileId, seen: waits!.seen, ...data },
+  })
+  expect(done.status()).toBe(204)
+  await owner.dispose()
+}
+
+export const approveProfile = (name: string) => decideProfile(name, 'approve')
+
+export const returnProfile = (name: string, reason: string) =>
+  decideProfile(name, 'return', { reason })
