@@ -255,7 +255,10 @@ export const isPending = (post: AdminPost | null) => post?.review?.state === 'pe
 /** Whether others get to see what the author agreed to: it has to be just that. */
 const handsOver = (kind: ActionKind) => kind === 'publish' || kind === 'submit'
 
-/** Whether a submission arrived: it waits, or the site owner has decided on it since. */
+/**
+ * Whether a submission arrived: it waits, or the site owner has decided on it since. `before` is
+ * the post as the request was sent: a return from before that says nothing about it.
+ */
 function wasSubmitted(latest: AdminPost, before: AdminPost): boolean {
   if (isPending(latest)) return true
   const { review } = latest
@@ -263,10 +266,9 @@ function wasSubmitted(latest: AdminPost, before: AdminPost): boolean {
     const { review: earlier } = before
     return earlier?.state !== 'returned' || review.submittedAt !== earlier.submittedAt
   }
-  const isPublic = latest.status === 'published' && !latest.hasUnpublishedChanges
   // A writer's post becomes public, or changes for readers, only by an approval.
-  const anew = before.status !== 'published' || latest.publicUpdatedAt !== before.publicUpdatedAt
-  return isPublic && anew
+  const wanting = before.status !== 'published' || before.hasUnpublishedChanges
+  return wanting && latest.status === 'published' && !latest.hasUnpublishedChanges
 }
 
 /** Whether the post is as the action leaves it; what it holds is for the caller to compare. */
@@ -328,6 +330,8 @@ export function createSaveController(options: Options): SaveController {
   let behind = false
   /** The action not known to be done, the post before it and what was agreed to (design D20). */
   let unconfirmed: { kind: ActionKind; before: AdminPost; seen: Agreed } | null = null
+  /** The post as a submission without an answer was found to have arrived. */
+  let submitted: AdminPost | null = null
   let action: ActionFailure | undefined
   let shown: SaveState['shown']
   /** What the inputs held before a discard found done replaced it, and the post since then. */
@@ -675,6 +679,7 @@ export function createSaveController(options: Options): SaveController {
       refreshed = true
     }
     if (!done) return { next: 'save' }
+    if (kind === 'submit') submitted = post
     unconfirmed = null
     action = undefined
     announce(kind, latest, before.status)
@@ -996,15 +1001,14 @@ export function createSaveController(options: Options): SaveController {
   /** Whether the post has become what the author wants, by an earlier attempt or elsewhere. */
   function isDoneAlready(kind: ActionKind, seen: Agreed): boolean {
     if (!post) return false
-    // Neither submitting nor withdrawing makes a version.
-    const moved =
-      kind === 'submit'
-        ? !isPending(seen.post)
-        : kind === 'withdraw'
-          ? isPending(seen.post)
-          : post.version !== seen.post?.version
+    // Only what was sent can be done: a review the author did not know of may be another one's.
+    if (kind === 'submit') {
+      return post === submitted && seen.post !== post && same(post, asSeen(seen))
+    }
+    // Withdrawing makes no version.
+    const moved = kind === 'withdraw' ? isPending(seen.post) : post.version !== seen.post?.version
     if (!moved) return false
-    return isDone(kind, post, seen.post ?? post) && (!handsOver(kind) || same(post, asSeen(seen)))
+    return isDone(kind, post, seen.post ?? post) && (kind !== 'publish' || same(post, asSeen(seen)))
   }
 
   /** The confirmation says something else for another status. */
@@ -1079,7 +1083,9 @@ export function createSaveController(options: Options): SaveController {
       const own =
         matches(latest.data, before) ||
         (unanswered !== null && matches(latest.data, unanswered.fields))
-      if (isDone(kind, latest.data, before) && (own || kind === 'discard')) {
+      // Refused for sure, a submission has no outcome: a decision read now is on another one.
+      const counts = kind !== 'submit' || lost || isPending(latest.data)
+      if (counts && isDone(kind, latest.data, before) && (own || kind === 'discard')) {
         return succeed(kind, latest.data, seen)
       }
       if (!own) {

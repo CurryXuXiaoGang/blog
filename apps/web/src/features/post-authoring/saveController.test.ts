@@ -5011,6 +5011,94 @@ describe('提交审核与等待审核时不能改', () => {
       expect(submit).toHaveBeenCalledTimes(1)
     })
 
+    const SEEN_BEFORE = [
+      ['没见过审核', { review: null }],
+      ['见过更早的一次退回', RETURNED],
+    ] as const
+
+    it.each(SEEN_BEFORE)(
+      '提交审核 / 别处提交过又被退回，页面不知道（%s），改好后提交：真的提交',
+      async (_, over) => {
+        start(post(3, written('正文'), over))
+        save.mockResolvedValue(answer(post(4, written('改好'), { review: later2 })))
+        submit.mockResolvedValue(answer(pending('改好', 4)))
+        controller.edit(written('改好'))
+
+        expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
+
+        expect(submit.mock.calls).toEqual([[ID, 4]])
+        expect(controller.state).toMatchObject({ ...idle, post: PENDING })
+      },
+    )
+
+    it.each(SEEN_BEFORE)(
+      '提交审核 / 同上（%s），请求丢了，联网后仍是那次退回：不当成已提交，再点真的提交',
+      async (_, over) => {
+        start(post(3, written('正文'), over))
+        save.mockResolvedValue(answer(post(4, written('改好'), { review: later2 })))
+        submit.mockResolvedValueOnce(failed(NETWORK)).mockResolvedValue(answer(pending('改好', 4)))
+        get.mockResolvedValueOnce(failed(NETWORK))
+        controller.edit(written('改好'))
+        await controller.act('submit', controller.state)
+        get.mockResolvedValue(answer(post(4, written('改好'), { review: later2 })))
+        window.dispatchEvent(new Event('online'))
+        await pass(0)
+        expect(controller.state).toMatchObject({ unconfirmed: true, action: { unsure: true } })
+
+        expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
+
+        expect(submit).toHaveBeenCalledTimes(2)
+        expect(controller.state).toMatchObject({ ...idle, post: PENDING })
+      },
+    )
+
+    it('提交审核 / 认出已被退回之后，看到原因再点提交：真的提交', async () => {
+      start(draft())
+      submit.mockResolvedValueOnce(failed(NETWORK)).mockResolvedValue(answer(pending()))
+      get.mockResolvedValueOnce(failed(NETWORK))
+      await controller.act('submit', controller.state)
+      get.mockResolvedValue(answer(post(3, written('正文'), { review: later2 })))
+      window.dispatchEvent(new Event('online'))
+      await pass(0)
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
+
+      expect(submit).toHaveBeenCalledTimes(2)
+      expect(controller.state).toMatchObject({ ...idle, post: PENDING })
+    })
+
+    it('提交审核 / 因版本不同被拒，读到别处那次的退回：不当成这次提交的结果', async () => {
+      start(draft())
+      submit.mockResolvedValue(conflict(5))
+      get.mockResolvedValue(answer(post(5, written('正文'), { review: later2 })))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: false })
+
+      expect(controller.state).toMatchObject({ refreshed: true, post: { review: later2 } })
+    })
+
+    it.each(['马上重读', '联网后'])(
+      '提交审核 / 只改了标签的已发布文章，回音丢了又已通过，%s认出来：不说提交失败',
+      async (when) => {
+        const tagged = { ...written('正文'), tags: ['新标签'] }
+        start(post(3, tagged, { ...ONLINE, review: null }))
+        submit
+          .mockResolvedValueOnce(failed(NETWORK))
+          .mockResolvedValue(failed({ kind: 'nothing_to_review' }))
+        if (when === '联网后') get.mockResolvedValueOnce(failed(NETWORK))
+        // For readers only the tags changed, which leaves the time of the last update.
+        const latest = post(4, tagged, { ...ONLINE, hasUnpublishedChanges: false, review: null })
+        get.mockResolvedValue(answer(latest))
+        const result = await controller.act('submit', controller.state)
+        window.dispatchEvent(new Event('online'))
+        await pass(0)
+
+        expect(result.ok).toBe(when === '马上重读')
+        expect(submit).toHaveBeenCalledTimes(1)
+        expect(controller.state).toMatchObject({ ...idle, post: latest })
+      },
+    )
+
     it('提交审核 / 改回和读者看到的一样再提交：说没有要审核的修改，不当成已通过', async () => {
       start(online('改过的', 3))
       save.mockResolvedValue(answer(online('公开的', 4, { hasUnpublishedChanges: false })))
