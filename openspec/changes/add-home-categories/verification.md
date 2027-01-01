@@ -137,7 +137,7 @@ D21、D25 的 ESLint 忽略名单：`src/lib/categories.ts`、`categoryLabels.ts
 - `authors.spec.ts`「作者名字的对齐与点击范围」删掉量首页作者卡片的两处，其余保留；测试里标签页说明的旧文字改成新的。
 - 悬停与聚焦的颜色改回照设计基线（D22），原来记的偏离没有了。
 - 规格：`post-authoring`、`author-profile` 各改一处不再提作者卡片的措辞（D29）；「分类导航 / 英文界面」加一条较长英文不超出左栏（AC-7）。
-- 新加两组端到端：悬停的样子（浅色、深色），英文界面 1280 与 1024 宽每项一行、不超出左栏。描述的是合并后的行为，没有先失败过。
+- 新加两组端到端：悬停的样子（浅色、深色），英文界面 1280 与 1024 宽每项一行、不超出左栏。描述的是合并后的行为，没有先失败过。它们第一次有效的运行是在 GitHub 上，通过。
 
 | 命令（合并后的树） | 结果 |
 |---|---|
@@ -146,7 +146,9 @@ D21、D25 的 ESLint 忽略名单：`src/lib/categories.ts`、`categoryLabels.ts
 | 首页、标签页、归档页、`post-listing`、`WriteEntry`、`categories`、`lib/i18n` 的 Vitest | 225 passed；`lang.test.ts` 因测试进程启动超时没有跑成（机器忙） |
 | `lib/i18n` 与 `src/styles` 重跑 | 113 passed |
 | `pnpm build` | 退出 0 |
-| 整套 `make check` 与 `make e2e` | 由草稿 PR 上的 GitHub 跑 |
+| GitHub，PR 59，`66793f2b`，第一次运行：`make check` | 通过；后端 2747 passed，前端 95 个文件 3620 passed |
+| 同上：整套 `make e2e` | 通过；742 passed，10 skipped；文章页脚本 152088 字节 |
+| 同上：`security`、`check` | 通过 |
 
 首屏脚本（gzip，同一脚本量本机构建，接口不可用时的页面，引用的脚本相同）：
 
@@ -158,7 +160,7 @@ D21、D25 的 ESLint 忽略名单：`src/lib/categories.ts`、`categoryLabels.ts
 
 合并后的数里也含 main 上别的改动。首页与标签页多的主要是分类导航（图标、英文名、滚动）。
 
-合并后在本机跑过一轮 `post-browsing`、`post-listing`、`write-entry`、`write-access`、`authors`，**不算数**：114 passed、54 failed。前 3 条失败（`authors` 的 320px 横向滚动、触屏署名、390px 搜索署名）都是用例超时，当时一条用例要一两分钟；从第 51 条起成片失败，是共用的数据库与接口容器被另一个工作区的脚本拆掉了。没有在本机重跑，以草稿 PR 上的 GitHub 为准。
+合并后在本机跑过一轮 `post-browsing`、`post-listing`、`write-entry`、`write-access`、`authors`，**不算数**：114 passed、54 failed。前 3 条失败（`authors` 的 320px 横向滚动、触屏署名、390px 搜索署名）都是用例超时，当时一条用例要一两分钟；从第 51 条起成片失败，是共用的数据库与接口容器被另一个工作区的脚本拆掉了。没有在本机重跑；同一批用例在 GitHub 上全部通过。
 
 截图用示例文章与本机的替身接口拍，14 张，都没有横向滚动，不进仓库。
 
