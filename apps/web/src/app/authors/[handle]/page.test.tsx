@@ -29,7 +29,7 @@ function givenPosts(titles: string[], total = titles.length, page = 1) {
     summary: `${title}的摘要`,
     publishedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 1,
-    tags: [],
+    tags: ['软件'],
     views: null,
     likes: null,
     author: { name: '林一', handle: 'linyi' },
@@ -229,5 +229,20 @@ describe('作者主页的元信息', () => {
 
     expect(await generateMetadata(props(undefined, handle))).toEqual({})
     await expect(AuthorRoute(props(undefined, handle))).rejects.toThrow(NOT_FOUND)
+  })
+})
+
+describe('列表每项的内容', () => {
+  it('列表每项的内容 / 作者主页：有标签链接，没有日期', async () => {
+    givenAuthor(1)
+    givenPosts(['甲'])
+    await open()
+
+    const item = screen.getByRole('listitem')
+    expect(within(item).getByRole('link', { name: '软件' })).toHaveAttribute(
+      'href',
+      `/tags?${new URLSearchParams({ name: '软件' })}`,
+    )
+    expect(item.querySelector('time')).toBeNull()
   })
 })

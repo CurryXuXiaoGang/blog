@@ -29,9 +29,9 @@ function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
     publishedAt: '2026-12-26T17:00:00Z',
     updatedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 6,
-    tags: [],
-    views: null,
-    likes: null,
+    tags: [] as string[],
+    views: null as number | null,
+    likes: null as number | null,
     author: null,
     language,
   }
@@ -562,5 +562,20 @@ describe('分类页', () => {
     const { container } = await renderTags({ name: '生活' })
 
     expect(container).not.toHaveTextContent(/排行榜|最热|喜欢/)
+  })
+})
+
+describe('列表每项的内容', () => {
+  it('列表每项的内容 / 标签页：有标签链接，没有日期', async () => {
+    givenTags({ name: '示例', count: 1 })
+    givenPosts([{ ...post('a', '甲'), tags: ['树莓派'] }])
+    await renderTags({ name: '示例' })
+
+    const item = screen.getByRole('listitem')
+    expect(within(item).getByRole('link', { name: '树莓派' })).toHaveAttribute(
+      'href',
+      `/tags?${new URLSearchParams({ name: '树莓派' })}`,
+    )
+    expect(item.querySelector('time')).toBeNull()
   })
 })

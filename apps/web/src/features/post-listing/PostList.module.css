@@ -36,15 +36,65 @@
   text-decoration: underline;
 }
 
+/* One line, whatever the screen: the rest is an ellipsis. */
 .summary {
+  overflow: hidden;
   margin: var(--space-2) 0;
+  color: var(--fg-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The byline, the date and the numbers, then the tags; spacing separates them, and what does
+   not fit takes the next line. */
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* At the right, also on a line of their own. */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+.byline,
+.former {
   color: var(--fg-2);
 }
 
-.meta {
-  margin: 0;
+/* A long pen name or tag breaks, and never makes the row wider than the item. */
+.byline,
+.tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.tag {
+  padding-inline: var(--space-2);
   color: var(--muted);
-  font-size: var(--text-sm);
+  background: var(--surface-warm);
+  border-radius: var(--radius-sm);
+}
+
+/* Told apart by their place and ground, not by a line: underlined on hover and keyboard focus
+   (site-shell / 链接可辨识). */
+.byline:hover,
+.byline:focus-visible,
+.tag:hover,
+.tag:focus-visible {
+  text-decoration: underline;
 }
 
 /* A view or like count: its icon, then the number. */
@@ -99,6 +149,19 @@
 
   .summary {
     margin-top: var(--space-1);
+  }
+
+  /* Real boxes, not the unseen ones of `tap-target`: those would lie on each other once the
+     row wraps. The byline's words stay at the left of its box, in line with the title. */
+  .byline,
+  .tag {
+    min-height: var(--tap-target);
+    min-width: var(--tap-target);
+  }
+
+  /* A short tag sits in the middle of its ground. */
+  .tag {
+    justify-content: center;
   }
 
   .pageStep {
