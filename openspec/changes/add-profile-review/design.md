@@ -1,0 +1,129 @@
+# Design
+
+<!-- change 级技术设计，不是 docs/baseline/design.md。 -->
+
+## Context
+
+主人 2027-01-01 的原话：
+- 「别的登录的用户可以写自己的文章……他们写完只能等待我审核之后才能发布」「不是说邀请谁来写作，是自己登录了就能写。只是发布必须经过我的审核才能让其他人看到」（待办 114 的 e4076）
+- 「如果审核通过了，也可以在一个地方让别人看到我写的文章，不是说只能看到自己写的文章」（待办 171 的 e4125）
+- 「可以，开始写代码」（待办 171 的 e4138）
+
+「笔名和简介也要站长通过才公开」在主人同意的清单里；各块先后见 `openspec/changes/archive/2027-01-01-add-post-review/design.md`。
+
+**现状（2027-01-02 核对 main `5464bd03`）**
+- `add-post-review`、`add-author-data-rights` 已合入。`author_profiles` 的 `name`、`bio` 保存即公开；`find_author` 不看有没有已发布文章；笔名检查放过只由组合符号、未分配字符、私用区字符或 U+2800 组成的名字。
+- **作者资料开关已经打开**：`update-author-profiles`（PR 45）把默认值改成开启并已发布。线上只有站长有资料（笔名、主页地址都是 curry），没有别的作者，所以本块上线后读者和站长看到的仍然不变。
+- `add-open-writing` 与本块同时写：它新增 `create_profile`。谁后合并，谁在 `create_profile` 里先拿 `lock_quota("pen-names")` 再和别人公开的、等待通过的笔名比（用本块的 `name_taken`），并加测试；迁移谁后合并谁改号。
+
+## Goals / Non-Goals
+
+**Goals:** 任何公开位置只出现站长通过的笔名和简介；站长不多点一次；别人冒用不了站长的名字。
+**Non-Goals:** 改主页地址；后台页面（`add-blog-admin`）；导出没通过的资料（`update-author-data-for-review`）。
+
+## Decisions
+
+- **D1 `name`、`bio` 两列仍是公开的那一份，没通过的放新列** —— 备选：加「已通过」标记，在每个公开查询里判断 —— 公开查询一处不改就不会漏 —— Agent 自定 —— BR-1。
+- **D2 从未有文章公开过的作者，直接改 `name`、`bio`** —— 这时它们没有任何公开出口（D3），随第一篇文章一起被通过；「公开过」按有没有归属于他的 `posts` 行判断 —— 备选：一律走待通过（第一次就要站长点两次）—— Agent 自定。
+- **D3 站长以外的作者没有已发布文章时，作者接口与主页返回 404** —— 人确认（笔名和简介要站长通过才公开），「首篇通过才公开主页」是协调者决定。
+- **D4 通过时带上「看到的那一份」的摘要 `seen`**：服务器对将要公开的 `json.dumps([handle, name, bio], ensure_ascii=False)` 算 SHA-256，详情里给出，通过时先锁资料行再重算比对；每次通过都必带，资料没有变化时比对现在公开的那一份，相符就什么都不写 —— 备选：存一个随机编号 —— 不多存一列；改走又改回时内容就是站长看到的 —— Agent 自定。
+- **D5 通过文章时，笔名已被占用就整个失败，文章也不公开** —— 备选：只公开文章、署旧名 —— 要么全是他看到的，要么都不变 —— Agent 自定。
+- **D6 等待通过的笔名别人不能再用，退回后放开；站长不受这条限制** —— Agent 自定。
+- **D7 笔名每个字都要看得见**：字母、数字、标点、符号和字与字之间的空格可以；组合符号只能跟在字母后面；拒绝未分配、私用区字符，以及类别上算可见、实际是空白的 U+2800、U+1D159、U+13441、U+13442、U+FFFC、U+16FE4。单个表情、带肤色的表情和旗帜可以；变体选择符 U+FE0F 只能紧跟在一个符号后面（「❤️」键盘打出来就带它，现在被误伤）。用零宽字符拼成的组合表情（如一家人）和数字键帽不行 —— 备选：继续补黑名单 —— Agent 自定。
+- **D8 从第一次成功改算起 24 小时最多改 10 次，进程内计数**；没存成就还回去，和提交次数同一种做法 —— 协调者没有单独定，Agent 自定 —— BR-11。改回公开的那一份也算一次。
+- **D9 资料开始等待时记同一行 `review_submitted`，已在等待时再改不记；从未公开过的作者改资料不记** —— 站长同样要知道 —— Agent 自定；逐字相同、不带编号是协调者决定。
+- **D10 保留名**：规格里的 25 个，整个名字相同才拦 —— 协调者决定，2027-01-02（unsigned、站長、管理員、网站管理员、客服、系统、system、moderator、staff、root 是后补的；「作者」「author」「编辑」「editor」不加）。站长只受「已注销的作者」「former author」限制，和以前一样。
+- **D11 形近字母用 Unicode 官方的表** `https://www.unicode.org/Public/security/latest/confusables.txt`（UTS #39，版本 18.0.0，2026-08-06）——「用官方表、不加依赖时只收用得到的」是协调者决定。收录规则（Agent 自定）：来源字符是拉丁、西里尔、希腊字母，规范分解不变，映射结果也全是这三种字母的 291 行；ASCII 里的 `0→O`、`1→l`、`I→l`、`m→rn`、`|→l` 5 行；保留名用得到的两个汉字 `⻓→长`、`末→未`。全角字母和数学字母由兼容分解处理。表写成 `confusables.py`，文件头写明网址、版本和收录规则；Unicode 许可证放进 `LICENSES/`。
+- **D12 比法** `alike(new, old)`：对原样、`casefold`、`upper`、`title` 四种写法各算一个骨架（规范分解 → 换形近字 → 兼容分解 → 再换一次 → 去掉空格、横线、下划线、点和 U+FE0F；去完是空的就不去），一方的原样骨架等于另一方任一骨架，或者两边 `casefold` 的骨架再 `casefold` 后相等，就算同名 —— 备选：把 I、i、l 全部当成一个字母（会把「Ali」和「All」算成重名）—— Agent 自定。重音不去掉，「José」和「Jose」是两个名字。用小脚本在 43 个冒名写法和 46 个正常名字上核对过：没有漏拦，没有误伤，正常名字两两不撞。
+- **D13 和别人比时在 Python 里逐个比，先拿查重锁 `pen-names`** —— 备选：把骨架存成一列 —— 换表就得重算存量；作者最多几百个，每个名字约 5 微秒 —— Agent 自定。笔名没变时不比，免得只改简介也报重名。`lower(name)` 的唯一索引留着做第二道保险。
+- **D14 站长改笔名只受原来的唯一索引限制，不按形近比；但笔名变了也先拿 `pen-names`**（不拿的话，站长和作者同时互换笔名会在索引上互相等）—— 「站长自己不受限制」是协调者决定，落到这一步是 Agent 自定。之后别人等待通过的或第一篇要公开的笔名若与新笔名形近，通过时得到 `name_taken`；已经公开的不受影响。
+- **D15 通过时也拿 `pen-names`** —— 备选：只靠唯一索引（挡不住形近）—— Agent 自定。只在笔名要变或第一次公开时比。
+- **D16 混用字母的提示 `mixedScripts`** —— 协调者决定要有；判断方法 Agent 自定：只看字母，按 Unicode 字符名的第一个词分类；汉字、假名、注音、韩文可以和拉丁字母一起用，其余两种以上就提示。只提示，不拦。
+- **D17 资料审核列表分页，与待审核列表相同** —— arch §3 的列表约定 —— Agent 自定；名单里没有的作者不列出，与文章审核一致。
+- **D18 从未公开过的与「公开过、现在全下线了」的分开写** —— 资料接口给 `isPublic`（主页现在打不打得开）和 `awaitsFirstPost`（从未公开过）。后一种人等待通过时只写「等待站长通过。」，因为读者现在什么都看不到 —— Agent 自定。
+
+**新增存储（全部）**：`author_profiles` 加四个可空列：`proposed_name`、`proposed_bio`、`proposed_at`、`proposal_reason`。三种情况之一：四列全空；等待通过（前三列有值）；被退回（笔名、简介、原因有值，`proposed_at` 清空）。部分唯一索引：等待通过的 `lower(proposed_name)`。通过、改回公开的那一份时清空；退出与注销时整行删除。次数在进程内存里，按账号编号，满 24 小时清掉。
+
+**锁的次序**：名单行 → 工作稿 → 审核记录 → `pen-names` → 资料行。拿着 `pen-names` 的只会再等资料行；退出先独占名单行，等得到时别人都已提交。
+
+**接口**
+
+| 接口 | 谁 | 变化 |
+|---|---|---|
+| `GET/PUT /api/v1/admin/profile` | 作者本人 | 多 `proposal: {name, bio, state: pending 或 returned, reason} 或 null`、`isPublic`、`awaitsFirstPost`；PUT 多 429 `profile_limit`（`params.limit`、Retry-After） |
+| `GET /api/v1/admin/reviews/{id}` | 站长 | 多 `profile: {handle, name, bio, current: {name, bio} 或 null, seen, changed, first, mixedScripts} 或 null`（没有资料行时 null） |
+| `POST /api/v1/admin/reviews/{id}/approve` | 站长 | 正文 `{profileSeen}` 必填；409 `profile_changed`，400 `name_taken` |
+| `GET /api/v1/admin/profile-reviews` | 站长 | `{items: [{profileId, handle, current: {name, bio}, proposed: {name, bio}, seen, proposedAt, mixedScripts}], page, pageSize, total}`，最早的在前 |
+| `POST /api/v1/admin/profile-reviews/{profileId}/approve`、`/return` | 站长 | 正文 `{seen}`、`{seen, reason}`，204；409 `review_gone`、400 `name_taken`、429 `profile_busy`、`writer_leaving` |
+
+通过接口的正文是不兼容的改动：线上还没有页面用它，也没有别的作者，所以不留旧写法。
+
+**界面文字**（协调者 2027-01-02 同意先用，早上给主人看）
+
+| 位置 | 中文 | 英文 |
+|---|---|---|
+| 新笔名在等 | 等待站长通过，读者现在看到的是「{name}」。 | Waiting for the site owner’s approval. Readers still see “{name}”. |
+| 只有新简介在等 | 新简介等待站长通过，读者现在看到的还是旧的。 | Your new bio is waiting for the site owner’s approval. Readers still see the old one. |
+| 在等，但文章全下线了 | 等待站长通过。 | Waiting for the site owner’s approval. |
+| 还没有文章公开过 | 笔名、主页地址和简介会在第一篇文章通过时一起公开。 | Your pen name, page address and bio become public when your first post is approved. |
+| 被退回 | 需要修改（已有）加站长写的原因 | Changes needed（已有） |
+| 次数用完 | 24 小时内最多改 {n} 次资料，{time} 以后可以再改 | You can change your profile up to {n} times in 24 hours. You can change it again after {time}. |
+| 给后台：资料变了 | 作者刚改了资料，请重新看一遍再决定 | The writer has just changed their profile. Please look at it again before you decide. |
+| 给后台：有别的操作 | 有别的操作正在处理这份资料，请稍后再试 | Something else is being done with this profile. Please try again shortly. |
+
+## Baseline Compliance
+
+| 基线条款 | 本设计如何满足 | 是否偏离及理由 |
+|---|---|---|
+| arch §2、§5 | 整套由 GitHub 跑；并发与隔离连真实 PostgreSQL | 否 |
+| arch §3 分层、迁移 | 现有三层；只加可空列 | 否 |
+| arch §3 登记制 | 随资料行删除，写测试守住；导出由 `update-author-data-for-review` 补 | 否 |
+| arch §3 对外标识、列表分页 | 用 `author_profiles.id`（随机），不用账号编号；分页同待审核列表 | 否 |
+| arch §3 接口约定 | 不兼容的一处见上 | 否 |
+| arch §4 日志 | 一行固定文字 | 否 |
+| arch §7 | 站长守卫沿用 `require_owner` 与 `OwnerRoute` | 否 |
+| docs/baseline/design.md §5–§9 | 状态带文字、读屏读得到；错误与控件关联；320px | 否 |
+| docs/baseline/prod.md BR-1、BR-7 / AC-1、AC-2 | D1、D3 | 否 |
+| prod BR-9 | 没通过的内容只留一份；网址里没有笔名 | 否 |
+| prod BR-11 / AC-4 | D8 | 否 |
+| prod BR-13 / AC-7 | 上面的文字表，中英文各有场景 | 否 |
+| prod AC-3、AC-5、AC-6 | 失败保留输入；空列表；删除随资料行 | 否 |
+
+## Risks / Trade-offs
+
+- [作者改名后以为立刻生效] → 资料页和编辑页都写明。
+- [形近表没收的文字，如切罗基字母、希伯来字母] → 站长审的时候有混用提示；整个名字都用那种字母时没有提示，靠站长看。
+- [Python 自带的 Unicode 是 16.0，更新的表情算未分配，会被拒绝] → 升级 Python 后自动放开。
+- [名字被没公开过的作者占着时，站长也不能用] → 和现在一样；站长可以让他改，或停掉他的写作（`add-open-writing`）。
+- [开始写作时主页地址查重，会让人知道某个没公开的地址有人占了] → 只泄露「被占用」，接受。
+- [提醒邮件的正文只写「有人提交了文章」] → 这次不改邮件，`deploy/README.md` 照实写 —— 协调者决定。
+
+## Migration Plan
+
+只加可空列和索引，接在合并时 main 最后一个后面。回滚换镜像即可；`add-open-writing` 的总开关打开后不得回滚到本块之前（改名会立即公开）。
+
+## 后续事项
+
+- `add-blog-admin` 要改提醒邮件的文字、加上后台地址，到时把「文章」一起改成「文章或资料」，主人只用再运行一次 `deploy/deploy.sh infra`。
+
+## Test Strategy
+
+| Scenario | 层 |
+|---|---|
+| 公开出口只有旧的、主页 404、站长不变 | 后端集成，逐个出口，含反证（通过后能找到新的；临时让一个出口读没通过的那一份，测试要失败） |
+| 一起通过、单独通过、退回、次数、占名、退出与注销 | 后端集成；同时到达用 `overlap.py` |
+| 看不见的笔名、保留名、形近、混用字母 | 后端单元，接口各一条集成 |
+| 资料页、编辑页说明、中英文 | Vitest |
+| 改名 → 等待 → 通过 → 公开，320px、390、1280、键盘、axe，中英文 | Playwright |
+
+## Open Questions
+
+无。
+
+## 规划评审与批准
+
+2027-01-01 由没参与的新上下文只读评审两轮（`c2341ea9`、`e07af708`）。第一轮两条严重（看不见的笔名怎么判断没写清；资料没有变化时通过要带什么没写）已改；第二轮没有严重问题，逐对推演了通过、单独通过、改资料、退回、退出和抢同一笔名，没有死锁，也没有找到让没看过的资料公开的次序。
+
+主人同意笔名和简介要站长通过才公开。第一篇通过才公开主页是协调者决定；标「Agent 自定」的，主人没有单独看过。
+
+**2027-01-02 实施前修订**（在上面两轮评审之后，没有再单独评审）：按任务书补了冒用站长名字的规则（D10–D16）；按合入后的主规格改了编辑页署名的三个场景；按实际情况改了作者资料开关的说法；补了 D7 的「❤️」、D15、D17、D18、界面文字表，以及「不能冒用的笔名」「资料页写明公开了没有」「提示混用字母的笔名」「退出与注销时删除没通过的资料」四条需求。协调者 2027-01-02 答复了其中五件事，见各条。
