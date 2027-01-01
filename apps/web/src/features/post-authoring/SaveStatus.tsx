@@ -78,6 +78,10 @@ export const FIELD_KEYS: Record<string, WriteKey> = {
   bio: 'fieldBio',
 }
 
+/** To the minute, and never one in which it is still too early. */
+const minuteAfter = (time: number) =>
+  formatDateTime(new Date(Math.ceil(time / 60_000) * 60_000).toISOString())
+
 function reason(t: Translate, failure: AdminFailure, button: string, saving: boolean): string {
   switch (failure.kind) {
     case 'network':
@@ -97,7 +101,9 @@ function reason(t: Translate, failure: AdminFailure, button: string, saving: boo
     case 'pending_limit':
       return t('pendingLimit', { n: failure.limit })
     case 'submit_limit':
-      return t('submitLimit', { n: failure.limit })
+      return failure.until === undefined
+        ? t('submitLimit', { n: failure.limit })
+        : t('submitLimitUntil', { n: failure.limit, time: minuteAfter(failure.until) })
     case 'owner_publishes':
       return t('ownerPublishes')
     case 'review_required':
