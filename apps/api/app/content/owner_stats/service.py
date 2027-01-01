@@ -18,6 +18,7 @@ from app.content.owner_stats.schemas import (
     Overview,
     TopPost,
 )
+from app.content.review.repositories import submission_times
 from app.core.quota import day_start
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER
 
@@ -79,6 +80,6 @@ async def account(session: AsyncSession, account_id: str, owner_id: str) -> Acco
         likes_and_favorites=numbers.likes_and_favorites,
         # the check constraint gives every published post its time
         published=[Moment(at=at) for at in times if at],
-        # the site has no review of submissions yet (design D9)
-        pending=[],
+        # nobody reviews the owner's own posts, and a marker is on no list of writers
+        pending=[Moment(at=at) for at in await submission_times(session, account_id)],
     )

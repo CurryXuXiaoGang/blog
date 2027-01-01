@@ -90,6 +90,15 @@ class WindowCounter:
         self._used += 1
         return 0
 
+    def give_back(self, taken: datetime) -> None:
+        """Uncounts the use allowed at `taken`, unless its window is over. A window left with no
+        use was never opened."""
+        if self._opened is None or self.expired(taken):
+            return
+        self._used -= 1
+        if not self._used:
+            self._opened = None
+
 
 class KeyedWindowCounter:
     """A `WindowCounter` for each key, at most `max_keys` of them, the longest unused
@@ -111,6 +120,11 @@ class KeyedWindowCounter:
         else:
             self._counters.move_to_end(key)
         return counter.take(now)
+
+    def give_back(self, key: str, taken: datetime) -> None:
+        """`WindowCounter.give_back` for this key."""
+        if counter := self._counters.get(key):
+            counter.give_back(taken)
 
     def wait(self, key: str, now: datetime) -> int:
         """`WindowCounter.wait` for this key."""

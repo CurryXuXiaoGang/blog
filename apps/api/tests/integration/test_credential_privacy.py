@@ -27,6 +27,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    publish_as_owner_approved,
     token,
 )
 from tests.integration.posts_factory import make_post
@@ -319,15 +320,18 @@ async def test_受邀作者的编号只在归属与名单里(
     app = build_app(postgres_url, log_level="DEBUG")
     async with admin_client(postgres_url, app=app, cookie=used) as client:
         created = await client.post(_POSTS, json={"id": post_id, **content})
-        published = await client.post(f"{_POSTS}/{post_id}/publish", json={"version": 1})
+        refused = await client.post(f"{_POSTS}/{post_id}/publish", json={"version": 1})
+        await publish_as_owner_approved(app, client, post_id)
+        published = await client.get(f"{_POSTS}/{post_id}")
         public = await client.get(f"{_PUBLIC}/theirs")
 
-    assert [created.status_code, published.status_code, public.status_code] == [201, 200, 200]
+    responses = (created, refused, published, public)
+    assert [r.status_code for r in responses] == [201, 403, 200, 200]
     captured = capsys.readouterr()
     logged = captured.out + captured.err
     for secret in (WRITER, used, *used.split(".")[1:]):
         assert secret not in logged
-        assert all(secret not in r.text for r in (created, published, public))
+        assert all(secret not in r.text for r in responses)
 
     assert await _columns_holding(db_session, WRITER, used) == _OWNERSHIP
 
@@ -342,14 +346,11 @@ async def test_受邀作者的编号只在归属与名单里__也点赞收藏时
 
     app = build_app(postgres_url, reactions_enabled=True)
     async with admin_client(postgres_url, app=app, cookie=used) as client:
-        responses = [
-            await client.post(_POSTS, json={"id": post_id, **content}),
-            await client.post(f"{_POSTS}/{post_id}/publish", json={"version": 1}),
-            await client.put(_LIKE),
-            await client.put(_FAVORITE),
-        ]
+        created = await client.post(_POSTS, json={"id": post_id, **content})
+        await publish_as_owner_approved(app, client, post_id)
+        responses = [created, await client.put(_LIKE), await client.put(_FAVORITE)]
 
-    assert [r.status_code for r in responses] == [201, 200, 200, 200]
+    assert [r.status_code for r in responses] == [201, 200, 200]
     assert await _columns_holding(db_session, WRITER, used) == _OWNERSHIP | {
         "readers.user_id",
         "post_likes.user_id",

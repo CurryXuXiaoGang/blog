@@ -93,6 +93,24 @@ a:hover {
   transform: translate(-50%, -50%);
 }
 
+/* For an author's name: its text stays in line with the title, so the tap area grows only to the
+   right of the link and into the page gutter on its left. */
+.author-target {
+  position: relative;
+}
+
+.author-target::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(-1 * var(--page-gutter));
+  width: calc(100% + var(--page-gutter));
+  min-width: calc(var(--tap-target) + var(--space-4));
+  height: 100%;
+  min-height: var(--tap-target);
+  transform: translateY(-50%);
+}
+
 /* Focus ring from token (docs/baseline/design.md §2.3, §7). */
 :focus-visible {
   outline: var(--focus-ring);

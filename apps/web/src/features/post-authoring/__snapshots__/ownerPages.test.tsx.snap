@@ -1,0 +1,1470 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的确认框：已发布，改过也换了地址，下线 1`] = `
+"<dialog class="_dialog_502be6" aria-labelledby="ID" open="">
+<h2 id="ID" class="_dialogTitle_502be6">下线这篇文章？</h2>
+<p class="_text_502be6">下线后立即生效，博客首页、curryxu.com 和文章地址都看不到它，地址打开是“页面不存在”。内容保留，可以再发布。</p>
+<div class="_choices_502be6 _answers_502be6">
+<button type="button" class="_button_502be6">先不下线</button>
+<button type="button" class="_button_502be6">下线</button>
+</div>
+</dialog>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的确认框：已发布，改过也换了地址，放弃修改 1`] = `
+"<dialog class="_dialog_502be6" aria-labelledby="ID" open="">
+<h2 id="ID" class="_dialogTitle_502be6">放弃修改？</h2>
+<p class="_text_502be6">丢掉还没更新的修改，读者看到的内容不变。</p>
+<div class="_choices_502be6 _answers_502be6">
+<button type="button" class="_button_502be6">先不放弃</button>
+<button type="button" class="_button_502be6">放弃修改</button>
+</div>
+</dialog>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的确认框：已发布，改过也换了地址，更新 1`] = `
+"<dialog class="_dialog_502be6" aria-labelledby="ID" open="">
+<h2 id="ID" class="_dialogTitle_502be6">更新给读者看？</h2>
+<p class="_text_502be6">立即生效：</p>
+<ul class="_consequences_502be6">
+<li>读者看到修改后的标题、摘要和正文</li>
+<li>地址换成 /posts/moved/，旧地址自动跳过来</li>
+<li>发布时间不变，页面上显示更新日期</li>
+</ul>
+<div class="_choices_502be6 _answers_502be6">
+<button type="button" class="_button_502be6">先不更新</button>
+<button type="button" class="_primary_502be6">更新</button>
+</div>
+</dialog>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的确认框：草稿，发布 1`] = `
+"<dialog class="_dialog_502be6" aria-labelledby="ID" open="">
+<h2 id="ID" class="_dialogTitle_502be6">发布这篇文章？</h2>
+<p class="_text_502be6">发布后立即生效：</p>
+<ul class="_consequences_502be6">
+<li>任何人都能在博客首页和 /posts/my-post/ 看到它</li>
+<li>curryxu.com 首页的最近文章里也会出现</li>
+<li>发布时间从现在算起，之后不能改</li>
+</ul>
+<div class="_choices_502be6 _answers_502be6">
+<button type="button" class="_button_502be6">先不发布</button>
+<button type="button" class="_primary_502be6">发布</button>
+</div>
+</dialog>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：已下线（en） 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">Edit</button>
+<button type="button" class="_button_502be6" aria-pressed="false">Preview</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">Edit post</h1>
+<span class="_badge_502be6 _changed_502be6">Unpublished</span>
+</div>
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>Saved 21:30</span>
+</p>
+</div>
+<div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">Post language</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">Pick the language you write in; screen readers use it. The post is not translated.</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Title</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Summary</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">Tags</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="Remove tag 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="Add a tag" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">Add</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">Used before</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Address</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="my-post">
+<p id="ID-hint" class="_hint_502be6">blog.curryxu.com/posts/my-post/ · lowercase letters, numbers and hyphens only</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Body (Markdown)</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">Add images</button>
+<p id="ID" class="_hint_502be6">Up to 10 at a time. You can also drag them into the body or paste</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">Published under the name “curry”</p>
+<p class="_hint_502be6">Nobody else can see your drafts on the site, and they don’t appear in the site owner’s admin pages either. The site owner maintains the server and database and can technically access what is stored.</p>
+</div>
+</div>
+<div class="_card_502be6 _actions_502be6">
+<div aria-live="polite" class="_result_502be6">
+</div>
+<button class="_primary_502be6" type="button">Publish</button>
+<button type="button" class="_button_502be6 _wideOnly_502be6">Preview</button>
+<button type="button" class="_button_502be6">Save changes</button>
+<button class="_button_502be6" type="button" disabled="" aria-disabled="true" aria-describedby="ID">Discard changes</button>
+<p id="ID" class="_hint_502be6">No changes to update</p>
+<div aria-live="polite">
+<p class="_hint_502be6">Saves automatically a few seconds after you stop typing</p>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：已下线（zh） 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">编辑</button>
+<button type="button" class="_button_502be6" aria-pressed="false">预览</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">编辑文章</h1>
+<span class="_badge_502be6 _changed_502be6">已下线</span>
+</div>
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>已保存 21:30</span>
+</p>
+</div>
+<div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">文章语言</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">标题</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">摘要</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">标签</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="删除标签 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="输入标签" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">添加</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">用过的标签</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">地址</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="my-post">
+<p id="ID-hint" class="_hint_502be6">blog.curryxu.com/posts/my-post/ · 只用小写字母、数字和连字符</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">正文（Markdown）</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">插入图片</button>
+<p id="ID" class="_hint_502be6">一次最多 10 张，也可以拖进正文或直接粘贴</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">发布后署名「curry」</p>
+<p class="_hint_502be6">网站上别人看不到你的草稿，站长的管理页面里也没有。站长维护服务器和数据库，技术上能接触到存储的内容。</p>
+</div>
+</div>
+<div class="_card_502be6 _actions_502be6">
+<div aria-live="polite" class="_result_502be6">
+</div>
+<button class="_primary_502be6" type="button">发布</button>
+<button type="button" class="_button_502be6 _wideOnly_502be6">预览</button>
+<button type="button" class="_button_502be6">保存修改</button>
+<button class="_button_502be6" type="button" disabled="" aria-disabled="true" aria-describedby="ID">放弃修改</button>
+<p id="ID" class="_hint_502be6">没有未更新的修改</p>
+<div aria-live="polite">
+<p class="_hint_502be6">停止打字几秒后会自动保存</p>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：已下线，手机 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">编辑</button>
+<button type="button" class="_button_502be6" aria-pressed="false">预览</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">编辑文章</h1>
+<span class="_badge_502be6 _changed_502be6">已下线</span>
+</div>
+</div>
+<div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">文章语言</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">标题</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">摘要</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">标签</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="删除标签 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="输入标签" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">添加</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">用过的标签</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">地址</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="my-post">
+<p id="ID-hint" class="_hint_502be6">blog.curryxu.com/posts/my-post/ · 只用小写字母、数字和连字符</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">正文（Markdown）</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">插入图片</button>
+<p id="ID" class="_hint_502be6">一次最多 10 张</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">发布后署名「curry」</p>
+<p class="_hint_502be6">网站上别人看不到你的草稿，站长的管理页面里也没有。站长维护服务器和数据库，技术上能接触到存储的内容。</p>
+</div>
+</div>
+<div class="_quiet_502be6">
+<div class="_choices_502be6">
+<button class="_button_502be6" type="button" disabled="" aria-disabled="true" aria-describedby="ID-discard">放弃修改</button>
+</div>
+<p id="ID-discard" class="_hint_502be6">没有未更新的修改</p>
+</div>
+<div class="_dock_502be6" style="bottom: 0px;" data-dock="true">
+<div class="_dockNotices_502be6">
+</div>
+<div aria-live="polite" class="_result_502be6">
+</div>
+<div class="_dockLine_502be6">
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>已保存 21:30</span>
+</p>
+<div aria-live="polite">
+</div>
+</div>
+<div class="_dockButtons_502be6">
+<button type="button" class="_button_502be6">保存修改</button>
+<button class="_primary_502be6" type="button">发布</button>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：已发布（en） 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">Edit</button>
+<button type="button" class="_button_502be6" aria-pressed="false">Preview</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">Edit published post</h1>
+</div>
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>Saved 21:30</span>
+</p>
+</div>
+<div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">Post language</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">Pick the language you write in; screen readers use it. The post is not translated.</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Title</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Summary</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">Tags</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="Remove tag 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="Add a tag" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">Add</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">Used before</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Address</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="my-post">
+<p id="ID-hint" class="_hint_502be6">blog.curryxu.com/posts/my-post/ · lowercase letters, numbers and hyphens only</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Body (Markdown)</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">Add images</button>
+<p id="ID" class="_hint_502be6">Up to 10 at a time. You can also drag them into the body or paste</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">Published under the name “curry”</p>
+<p class="_hint_502be6">Nobody else can see your drafts on the site, and they don’t appear in the site owner’s admin pages either. The site owner maintains the server and database and can technically access what is stored.</p>
+</div>
+</div>
+<div class="_card_502be6 _actions_502be6">
+<div aria-live="polite" class="_result_502be6">
+</div>
+<button class="_primary_502be6" type="button" disabled="" aria-disabled="true" aria-describedby="ID">Update</button>
+<button type="button" class="_button_502be6 _wideOnly_502be6">Preview</button>
+<button type="button" class="_button_502be6">Save changes</button>
+<button class="_button_502be6" type="button" disabled="" aria-disabled="true" aria-describedby="ID">Discard changes</button>
+<button class="_button_502be6" type="button">Unpublish</button>
+<p id="ID" class="_hint_502be6">No changes to update</p>
+<div aria-live="polite">
+<p class="_hint_502be6">Autosave and “Save changes” don’t change what readers see</p>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：已发布（zh） 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">编辑</button>
+<button type="button" class="_button_502be6" aria-pressed="false">预览</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">修改已发布的文章</h1>
+</div>
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>已保存 21:30</span>
+</p>
+</div>
+<div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">文章语言</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">标题</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">摘要</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">标签</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="删除标签 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="输入标签" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">添加</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">用过的标签</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">地址</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="my-post">
+<p id="ID-hint" class="_hint_502be6">blog.curryxu.com/posts/my-post/ · 只用小写字母、数字和连字符</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">正文（Markdown）</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">插入图片</button>
+<p id="ID" class="_hint_502be6">一次最多 10 张，也可以拖进正文或直接粘贴</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">发布后署名「curry」</p>
+<p class="_hint_502be6">网站上别人看不到你的草稿，站长的管理页面里也没有。站长维护服务器和数据库，技术上能接触到存储的内容。</p>
+</div>
+</div>
+<div class="_card_502be6 _actions_502be6">
+<div aria-live="polite" class="_result_502be6">
+</div>
+<button class="_primary_502be6" type="button" disabled="" aria-disabled="true" aria-describedby="ID">更新</button>
+<button type="button" class="_button_502be6 _wideOnly_502be6">预览</button>
+<button type="button" class="_button_502be6">保存修改</button>
+<button class="_button_502be6" type="button" disabled="" aria-disabled="true" aria-describedby="ID">放弃修改</button>
+<button class="_button_502be6" type="button">下线</button>
+<p id="ID" class="_hint_502be6">没有未更新的修改</p>
+<div aria-live="polite">
+<p class="_hint_502be6">自动保存和“保存修改”都不会让读者看到</p>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：已发布，手机 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">编辑</button>
+<button type="button" class="_button_502be6" aria-pressed="false">预览</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">修改已发布的文章</h1>
+</div>
+</div>
+<div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">文章语言</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">标题</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">摘要</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">标签</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="删除标签 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="输入标签" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">添加</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">用过的标签</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">地址</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="my-post">
+<p id="ID-hint" class="_hint_502be6">blog.curryxu.com/posts/my-post/ · 只用小写字母、数字和连字符</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">正文（Markdown）</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">插入图片</button>
+<p id="ID" class="_hint_502be6">一次最多 10 张</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">发布后署名「curry」</p>
+<p class="_hint_502be6">网站上别人看不到你的草稿，站长的管理页面里也没有。站长维护服务器和数据库，技术上能接触到存储的内容。</p>
+</div>
+</div>
+<div class="_quiet_502be6">
+<div class="_choices_502be6">
+<button class="_button_502be6" type="button" disabled="" aria-disabled="true" aria-describedby="ID-discard">放弃修改</button>
+<button class="_button_502be6" type="button">下线</button>
+</div>
+<p id="ID-discard" class="_hint_502be6">没有未更新的修改</p>
+</div>
+<div class="_dock_502be6" style="bottom: 0px;" data-dock="true">
+<div class="_dockNotices_502be6">
+</div>
+<div aria-live="polite" class="_result_502be6">
+</div>
+<div class="_dockLine_502be6">
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>已保存 21:30</span>
+</p>
+<p id="ID" class="_hint_502be6">没有未更新的修改</p>
+<div aria-live="polite">
+</div>
+</div>
+<div class="_dockButtons_502be6">
+<button type="button" class="_button_502be6">保存修改</button>
+<button class="_primary_502be6" type="button" disabled="" aria-disabled="true" aria-describedby="ID">更新</button>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：已发布，改过也换了地址（en） 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">Edit</button>
+<button type="button" class="_button_502be6" aria-pressed="false">Preview</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">Edit published post</h1>
+</div>
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>Changes saved 21:30</span>
+</p>
+</div>
+<div>
+<div class="_tip_502be6">
+<p class="_text_502be6">Readers still see the old version. Select “Update” to replace it with what’s here.</p>
+</div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">Post language</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">Pick the language you write in; screen readers use it. The post is not translated.</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Title</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Summary</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">Tags</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="Remove tag 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="Add a tag" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">Add</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">Used before</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Address</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="moved">
+<p id="ID-hint" class="_hint_502be6">The current address is /posts/my-post/. “Update” switches to the new one, and the old one redirects to it.</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Body (Markdown)</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">Add images</button>
+<p id="ID" class="_hint_502be6">Up to 10 at a time. You can also drag them into the body or paste</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">Published under the name “curry”</p>
+<p class="_hint_502be6">Nobody else can see your drafts on the site, and they don’t appear in the site owner’s admin pages either. The site owner maintains the server and database and can technically access what is stored.</p>
+</div>
+</div>
+<div class="_card_502be6 _actions_502be6">
+<div aria-live="polite" class="_result_502be6">
+</div>
+<button class="_primary_502be6" type="button">Update</button>
+<button type="button" class="_button_502be6 _wideOnly_502be6">Preview</button>
+<button type="button" class="_button_502be6">Save changes</button>
+<button class="_button_502be6" type="button">Discard changes</button>
+<button class="_button_502be6" type="button">Unpublish</button>
+<div aria-live="polite">
+<p class="_hint_502be6">Autosave and “Save changes” don’t change what readers see</p>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：已发布，改过也换了地址（zh） 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">编辑</button>
+<button type="button" class="_button_502be6" aria-pressed="false">预览</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">修改已发布的文章</h1>
+</div>
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>修改已保存 21:30</span>
+</p>
+</div>
+<div>
+<div class="_tip_502be6">
+<p class="_text_502be6">读者现在看到的还是旧内容。点“更新”后才会换成这里的内容。</p>
+</div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">文章语言</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">标题</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">摘要</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">标签</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="删除标签 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="输入标签" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">添加</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">用过的标签</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">地址</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="moved">
+<p id="ID-hint" class="_hint_502be6">现在的地址是 /posts/my-post/。点“更新”后换成新地址，旧地址自动跳过来。</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">正文（Markdown）</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">插入图片</button>
+<p id="ID" class="_hint_502be6">一次最多 10 张，也可以拖进正文或直接粘贴</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">发布后署名「curry」</p>
+<p class="_hint_502be6">网站上别人看不到你的草稿，站长的管理页面里也没有。站长维护服务器和数据库，技术上能接触到存储的内容。</p>
+</div>
+</div>
+<div class="_card_502be6 _actions_502be6">
+<div aria-live="polite" class="_result_502be6">
+</div>
+<button class="_primary_502be6" type="button">更新</button>
+<button type="button" class="_button_502be6 _wideOnly_502be6">预览</button>
+<button type="button" class="_button_502be6">保存修改</button>
+<button class="_button_502be6" type="button">放弃修改</button>
+<button class="_button_502be6" type="button">下线</button>
+<div aria-live="polite">
+<p class="_hint_502be6">自动保存和“保存修改”都不会让读者看到</p>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：已发布，改过也换了地址，手机 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">编辑</button>
+<button type="button" class="_button_502be6" aria-pressed="false">预览</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">修改已发布的文章</h1>
+</div>
+</div>
+<div>
+<div class="_tip_502be6">
+<p class="_text_502be6">读者现在看到的还是旧内容。点“更新”后才会换成这里的内容。</p>
+</div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">文章语言</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">标题</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">摘要</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">标签</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="删除标签 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="输入标签" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">添加</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">用过的标签</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">地址</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="moved">
+<p id="ID-hint" class="_hint_502be6">现在的地址是 /posts/my-post/。点“更新”后换成新地址，旧地址自动跳过来。</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">正文（Markdown）</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">插入图片</button>
+<p id="ID" class="_hint_502be6">一次最多 10 张</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">发布后署名「curry」</p>
+<p class="_hint_502be6">网站上别人看不到你的草稿，站长的管理页面里也没有。站长维护服务器和数据库，技术上能接触到存储的内容。</p>
+</div>
+</div>
+<div class="_quiet_502be6">
+<div class="_choices_502be6">
+<button class="_button_502be6" type="button">放弃修改</button>
+<button class="_button_502be6" type="button">下线</button>
+</div>
+</div>
+<div class="_dock_502be6" style="bottom: 0px;" data-dock="true">
+<div class="_dockNotices_502be6">
+</div>
+<div aria-live="polite" class="_result_502be6">
+</div>
+<div class="_dockLine_502be6">
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>修改已保存 21:30</span>
+</p>
+<div aria-live="polite">
+</div>
+</div>
+<div class="_dockButtons_502be6">
+<button type="button" class="_button_502be6">保存修改</button>
+<button class="_primary_502be6" type="button">更新</button>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：草稿（en） 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">Edit</button>
+<button type="button" class="_button_502be6" aria-pressed="false">Preview</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">Edit post</h1>
+</div>
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>Saved 21:30</span>
+</p>
+</div>
+<div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">Post language</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">Pick the language you write in; screen readers use it. The post is not translated.</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Title</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Summary</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">Tags</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="Remove tag 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="Add a tag" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">Add</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">Used before</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Address</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="my-post">
+<p id="ID-hint" class="_hint_502be6">blog.curryxu.com/posts/my-post/ · lowercase letters, numbers and hyphens only</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">Body (Markdown)</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">Add images</button>
+<p id="ID" class="_hint_502be6">Up to 10 at a time. You can also drag them into the body or paste</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">Published under the name “curry”</p>
+<p class="_hint_502be6">Nobody else can see your drafts on the site, and they don’t appear in the site owner’s admin pages either. The site owner maintains the server and database and can technically access what is stored.</p>
+</div>
+</div>
+<div class="_card_502be6 _actions_502be6">
+<div aria-live="polite" class="_result_502be6">
+</div>
+<button class="_primary_502be6" type="button">Publish</button>
+<button type="button" class="_button_502be6 _wideOnly_502be6">Preview</button>
+<button type="button" class="_button_502be6">Save draft</button>
+<div aria-live="polite">
+<p class="_hint_502be6">Saves automatically a few seconds after you stop typing</p>
+</div>
+<button class="_button_502be6 _danger_502be6" type="button">Delete draft</button>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：草稿（zh） 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">编辑</button>
+<button type="button" class="_button_502be6" aria-pressed="false">预览</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">编辑文章</h1>
+</div>
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>已保存 21:30</span>
+</p>
+</div>
+<div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">文章语言</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">标题</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">摘要</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">标签</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="删除标签 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="输入标签" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">添加</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">用过的标签</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">地址</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="my-post">
+<p id="ID-hint" class="_hint_502be6">blog.curryxu.com/posts/my-post/ · 只用小写字母、数字和连字符</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">正文（Markdown）</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">插入图片</button>
+<p id="ID" class="_hint_502be6">一次最多 10 张，也可以拖进正文或直接粘贴</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">发布后署名「curry」</p>
+<p class="_hint_502be6">网站上别人看不到你的草稿，站长的管理页面里也没有。站长维护服务器和数据库，技术上能接触到存储的内容。</p>
+</div>
+</div>
+<div class="_card_502be6 _actions_502be6">
+<div aria-live="polite" class="_result_502be6">
+</div>
+<button class="_primary_502be6" type="button">发布</button>
+<button type="button" class="_button_502be6 _wideOnly_502be6">预览</button>
+<button type="button" class="_button_502be6">保存草稿</button>
+<div aria-live="polite">
+<p class="_hint_502be6">停止打字几秒后会自动保存</p>
+</div>
+<button class="_button_502be6 _danger_502be6" type="button">删除草稿</button>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 按文章状态提供操作 / 站长的编辑页：草稿，手机 1`] = `
+"<div class="_write_502be6">
+<div class="_choices_502be6 _tabs_502be6">
+<button type="button" class="_button_502be6" aria-pressed="true">编辑</button>
+<button type="button" class="_button_502be6" aria-pressed="false">预览</button>
+</div>
+<div class="_head_502be6">
+<div class="_titleLine_502be6">
+<h1 tabindex="-1" class="_title_502be6">编辑文章</h1>
+</div>
+</div>
+<div>
+<div class="_edit_502be6">
+<div class="_fields_502be6">
+<fieldset class="_language_502be6" aria-describedby="ID-hint">
+<legend class="_label_502be6">文章语言</legend>
+<div class="_languages_502be6">
+<label class="_languageChoice_502be6">
+<input type="radio" checked="" name="ID">
+<span lang="zh-CN">中文</span>
+</label>
+<label class="_languageChoice_502be6">
+<input type="radio" name="ID">
+<span lang="en">English</span>
+</label>
+</div>
+<p id="ID-hint" class="_hint_502be6">正文用什么语言就选什么，读屏软件按它朗读；不会翻译文章</p>
+</fieldset>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">标题</label>
+<input id="ID" lang="zh-CN" class="_input_502be6" type="text" value="示例">
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">摘要</label>
+<textarea id="ID" lang="zh-CN" class="_input_502be6" rows="3">一句话</textarea>
+</div>
+<div class="_field_502be6 _tagField_502be6">
+<label class="_label_502be6" for="ID">标签</label>
+<ul class="_list_502be6 _choices_502be6">
+<li class="_tagItem_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" aria-label="删除标签 甲">
+<span lang="zh-CN">甲</span>
+<span aria-hidden="true">×</span>
+</button>
+</li>
+</ul>
+<div class="_tagEntry_502be6">
+<input id="ID" class="_input_502be6" lang="zh-CN" autocomplete="off" placeholder="输入标签" enterkeyhint="enter" type="text" value="">
+<button type="button" class="_button_502be6">添加</button>
+</div>
+<div aria-live="polite">
+</div>
+<div role="group" aria-labelledby="ID-used" class="_field_502be6 _tagField_502be6">
+<p id="ID-used" class="_hint_502be6">用过的标签</p>
+<div class="_choices_502be6">
+<button type="button" class="_button_502be6 _tag_502be6" lang="zh-CN">
+<span aria-hidden="true">+</span>示例标签</button>
+</div>
+</div>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">地址</label>
+<input id="ID" lang="zh-CN" aria-describedby="ID-hint" class="_input_502be6" autocapitalize="none" spellcheck="false" type="text" value="my-post">
+<p id="ID-hint" class="_hint_502be6">blog.curryxu.com/posts/my-post/ · 只用小写字母、数字和连字符</p>
+</div>
+<div class="_field_502be6">
+<label class="_label_502be6" for="ID">正文（Markdown）</label>
+<div class="_images_502be6">
+<div class="_imagesLine_502be6">
+<button type="button" class="_button_502be6" aria-describedby="ID">插入图片</button>
+<p id="ID" class="_hint_502be6">一次最多 10 张</p>
+</div>
+<input class="_input_502be6" accept="image/jpeg,image/png,image/webp,image/gif" multiple="" hidden="" type="file">
+<div aria-live="polite">
+</div>
+</div>
+<textarea id="ID" lang="zh-CN" class="_input_502be6 _body_502be6" rows="20">正文</textarea>
+</div>
+<div>
+<p class="_hint_502be6">发布后署名「curry」</p>
+<p class="_hint_502be6">网站上别人看不到你的草稿，站长的管理页面里也没有。站长维护服务器和数据库，技术上能接触到存储的内容。</p>
+</div>
+</div>
+<div class="_quiet_502be6">
+<div class="_choices_502be6">
+<button class="_button_502be6 _danger_502be6" type="button">删除草稿</button>
+</div>
+</div>
+<div class="_dock_502be6" style="bottom: 0px;" data-dock="true">
+<div class="_dockNotices_502be6">
+</div>
+<div aria-live="polite" class="_result_502be6">
+</div>
+<div class="_dockLine_502be6">
+<p role="status" class="_status_502be6 ">
+<span class="_live_502be6">
+<span aria-hidden="true">✓ </span>已保存 21:30</span>
+</p>
+<div aria-live="polite">
+</div>
+</div>
+<div class="_dockButtons_502be6">
+<button type="button" class="_button_502be6">保存草稿</button>
+<button class="_primary_502be6" type="button">发布</button>
+</div>
+</div>
+</div>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 文章管理列表 / 站长的列表（en） 1`] = `
+"<div class="_write_502be6">
+<div class="_head_502be6">
+<h1 tabindex="-1" class="_title_502be6">Write</h1>
+<div class="_choices_502be6">
+<a class="_button_502be6" href="/write/profile">My page</a>
+<a class="_button_502be6" href="/write/images">Images</a>
+<a class="_button_502be6" href="/write/data">Export</a>
+<a class="_primary_502be6" href="/write/edit">New post</a>
+</div>
+</div>
+<div role="status">
+</div>
+<div class="_card_502be6">
+<ul class="_list_502be6">
+<li class="_row_502be6">
+<div class="_rowText_502be6">
+<p id="post-0" class="_rowTitle_502be6" lang="zh-CN">示例</p>
+<p class="_meta_502be6">
+<span class="_badge_502be6 ">Draft</span>
+<span>Last saved 2026-12-27 21:30</span>
+</p>
+</div>
+<a class="_button_502be6" href="/write/edit?id=0" aria-describedby="post-0">Keep writing</a>
+</li>
+<li class="_row_502be6">
+<div class="_rowText_502be6">
+<p id="post-1" class="_rowTitle_502be6" lang="zh-CN">示例</p>
+<p class="_meta_502be6">
+<span class="_badge_502be6 _live_502be6">Published</span>
+<span>Published 2026-12-20</span>
+</p>
+</div>
+<a class="_button_502be6" href="/write/edit?id=1" aria-describedby="post-1">Edit</a>
+</li>
+<li class="_row_502be6">
+<div class="_rowText_502be6">
+<p id="post-2" class="_rowTitle_502be6" lang="zh-CN">示例</p>
+<p class="_meta_502be6">
+<span class="_badge_502be6 _live_502be6">Published</span>
+<span class="_badge_502be6 _changed_502be6">Unpublished changes</span>
+<span>Published 2026-12-20</span>
+</p>
+</div>
+<a class="_button_502be6" href="/write/edit?id=2" aria-describedby="post-2">Edit</a>
+</li>
+<li class="_row_502be6">
+<div class="_rowText_502be6">
+<p id="post-3" class="_rowTitle_502be6" lang="zh-CN">示例</p>
+<p class="_meta_502be6">
+<span class="_badge_502be6 _changed_502be6">Unpublished</span>
+<span>Hidden from readers</span>
+</p>
+</div>
+<a class="_button_502be6" href="/write/edit?id=3" aria-describedby="post-3">Edit</a>
+</li>
+</ul>
+</div>
+</div>"
+`;
+
+exports[`站长的页面不变 > 文章管理列表 / 站长的列表（zh） 1`] = `
+"<div class="_write_502be6">
+<div class="_head_502be6">
+<h1 tabindex="-1" class="_title_502be6">写作</h1>
+<div class="_choices_502be6">
+<a class="_button_502be6" href="/write/profile">我的主页</a>
+<a class="_button_502be6" href="/write/images">图片</a>
+<a class="_button_502be6" href="/write/data">导出</a>
+<a class="_primary_502be6" href="/write/edit">写新文章</a>
+</div>
+</div>
+<div role="status">
+</div>
+<div class="_card_502be6">
+<ul class="_list_502be6">
+<li class="_row_502be6">
+<div class="_rowText_502be6">
+<p id="post-0" class="_rowTitle_502be6" lang="zh-CN">示例</p>
+<p class="_meta_502be6">
+<span class="_badge_502be6 ">草稿</span>
+<span>上次保存 2026-12-27 21:30</span>
+</p>
+</div>
+<a class="_button_502be6" href="/write/edit?id=0" aria-describedby="post-0">继续写</a>
+</li>
+<li class="_row_502be6">
+<div class="_rowText_502be6">
+<p id="post-1" class="_rowTitle_502be6" lang="zh-CN">示例</p>
+<p class="_meta_502be6">
+<span class="_badge_502be6 _live_502be6">已发布</span>
+<span>发布于 2026-12-20</span>
+</p>
+</div>
+<a class="_button_502be6" href="/write/edit?id=1" aria-describedby="post-1">编辑</a>
+</li>
+<li class="_row_502be6">
+<div class="_rowText_502be6">
+<p id="post-2" class="_rowTitle_502be6" lang="zh-CN">示例</p>
+<p class="_meta_502be6">
+<span class="_badge_502be6 _live_502be6">已发布</span>
+<span class="_badge_502be6 _changed_502be6">有未发布的修改</span>
+<span>发布于 2026-12-20</span>
+</p>
+</div>
+<a class="_button_502be6" href="/write/edit?id=2" aria-describedby="post-2">编辑</a>
+</li>
+<li class="_row_502be6">
+<div class="_rowText_502be6">
+<p id="post-3" class="_rowTitle_502be6" lang="zh-CN">示例</p>
+<p class="_meta_502be6">
+<span class="_badge_502be6 _changed_502be6">已下线</span>
+<span>读者看不到</span>
+</p>
+</div>
+<a class="_button_502be6" href="/write/edit?id=3" aria-describedby="post-3">编辑</a>
+</li>
+</ul>
+</div>
+</div>"
+`;

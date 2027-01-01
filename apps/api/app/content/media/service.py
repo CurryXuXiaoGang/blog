@@ -54,6 +54,9 @@ _CONTENT_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp",
 _LOCAL_IMAGE = re.compile(
     r"(?<![A-Za-z0-9._-])/media/([0-9A-Fa-f]{32})-[0-9]+x[0-9]+(?:\.[A-Za-z0-9]+)+"
 )
+# Wherever `repositories.reference` would find an id, and nowhere else: readers get an image as soon
+# as a public text contains that, however it is written (design D5).
+_MENTIONED_IMAGE = re.compile(r"/media/([0-9a-f]{32})")
 # the name in a public address, as far as the id in it; the rest is compared with the stored image
 _PUBLIC_NAME = re.compile(r"([0-9a-f]{32})-")
 
@@ -102,6 +105,12 @@ def local_media_ids(body: str) -> set[uuid.UUID]:
     return set(local_media_addresses(body).values())
 
 
+def mentioned_media_ids(body: str) -> set[uuid.UUID]:
+    """Every id that publishing this text would open to readers, if it is an image's: also in a
+    full URL, without a size, in code or in a comment."""
+    return {uuid.UUID(found) for found in _MENTIONED_IMAGE.findall(body)}
+
+
 def _alts(body: str, reference: str) -> list[str]:
     """The alternative texts given to one image in a post's text, in the order written."""
     found = [
@@ -116,13 +125,13 @@ def _alts(body: str, reference: str) -> list[str]:
     return [text.strip() for _, text in sorted(found)]
 
 
-def _not_found(headers: dict[str, str] | None = None) -> NotFoundError:
+def image_not_found(headers: dict[str, str] | None = None) -> NotFoundError:
     return NotFoundError("图片不存在", headers=headers, extra={"code": "not_found"})
 
 
 def _public_not_found() -> NotFoundError:
     """One answer for every reason, so that a draft's image cannot be told from no image."""
-    return _not_found({"Cache-Control": "no-store"})
+    return image_not_found({"Cache-Control": "no-store"})
 
 
 def _traffic_used_up(now: datetime) -> TooManyRequestsError:
@@ -293,15 +302,15 @@ class MediaService:
         still be restored, which the images page shows so that the author can tell which it is."""
         media = await repositories.find(self._session, media_id, owner_id=self._owner_id)
         if media is None:
-            raise _not_found()
+            raise image_not_found()
         key = object_key(media)
         if media.deleted_at:
             if not deleted or media.deleted_at < self._clock() - RECOVERY:
-                raise _not_found()
+                raise image_not_found()
             key = trash_key(media)
         reading = await self._read(media, key)
         if reading is None:
-            raise _not_found()
+            raise image_not_found()
         return reading
 
     async def list_images(self, *, page: int, page_size: int) -> AdminMediaPage:
@@ -350,7 +359,7 @@ class MediaService:
         await hold_membership(self._session, self._owner_id)
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
-            raise _not_found()
+            raise image_not_found()
         if media.deleted_at:
             return
         # "no source" can also be "access denied": either way there is nothing to restore from
@@ -373,7 +382,7 @@ class MediaService:
         await hold_membership(self._session, self._owner_id)
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
-            raise _not_found()
+            raise image_not_found()
         if media.deleted_at:
             if media.deleted_at < self._clock() - RECOVERY:
                 raise _gone()

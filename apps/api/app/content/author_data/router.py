@@ -127,10 +127,11 @@ async def leave_writing(
     owner_id = current_writer(request).owner_id
     await service.leave(session, owner_id, keep_published=data.keep_published)
     state = request.app.state
-    # committed: the process keeps no count under the account id (the owner cannot get here)
-    # only the export count: the reader's limits belong to the account, which is still there
+    # committed: the counts of what a writer does go (the owner cannot get here); the reader's
+    # own limits stay, as the account is still there
     if owner_id is not None:
         state.export_counts.drop(owner_id)
+        state.submit_rate.drop(owner_id)
     if state.storage.configured:
         # committed by now; after the answer, as many images take longer than a request may
         background.add_task(service.sweep_once, state.session_factory, state.storage, state.clock)

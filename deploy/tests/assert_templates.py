@@ -1004,11 +1004,11 @@ def test_app_api_environment_and_secrets_exact():
     assert 'EnvironmentFiles' not in api, 'api 容器不应从环境文件注入变量'
 
 
-@register('作者资料功能开关 / 应用栈参数只取 true 或 false，默认关闭')
+@register('线上保持开启作者资料 / 应用栈参数只取 true 或 false，默认开启')
 def test_app_author_profiles_switch():
     param = dict(_load_app().get('Parameters', {}).get('AuthorProfilesEnabled', {}))
     param.pop('Description', None)
-    assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'false'}, \
+    assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'true'}, \
         '参数 AuthorProfilesEnabled 不符：{}'.format(param)
 
 
@@ -1698,12 +1698,9 @@ def test_review_log_wording():
         with open(path, encoding='utf-8') as fh:
             source += fh.read()
     assert source, '没有读到后端源码'
-    if 'review_submitted' not in source and 'review submitted' not in source:
-        print('add-post-review 未合入，跳过')
-    else:
-        assert 'logger.info("review_submitted")' in source, \
-            '后端应以 logger.info("review_submitted") 记录提交'
-        assert 'review submitted' not in source, '带空格的写法匹配不到过滤式'
+    assert 'logger.info("review_submitted")' in source, \
+        '后端应以 logger.info("review_submitted") 记录提交'
+    assert 'review submitted' not in source, '带空格的写法匹配不到过滤式'
     td = _get_task_def(_load_app())
     for container in (_get_web_container(td), _get_api_container(td)):
         for entry in _all_branches(container.get('Environment', [])

@@ -6,7 +6,7 @@ import { formatDate, formatDateTime, formatTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import type { WriteKey } from './messages'
 import { fieldProblem, tooFastProblem } from './reasons'
-import type { SaveState } from './saveController'
+import { isPending, type SaveState } from './saveController'
 import { useWriteText, type Translate } from './useWriteText'
 import styles from './write.module.css'
 
@@ -36,12 +36,18 @@ type StatusProps = {
 }
 
 /** Whether the inputs are saved, in words; screen readers hear it change. */
-export default function SaveStatus({ state: { phase, post }, explained }: StatusProps) {
+export default function SaveStatus({ state, explained }: StatusProps) {
+  const { phase, post, dirty, conflict, gone } = state
   useToday()
   const t = useWriteText()
   const changed = post?.status === 'published' && post.hasUnpublishedChanges
+  /** The server takes no save while the post waits for the site owner. */
+  const heldBack = dirty && !gone && phase !== 'saving' && isPending(conflict?.theirs ?? post)
   return (
-    <p role="status" className={`${styles.status} ${phase === 'failed' ? styles.error : ''}`}>
+    <p
+      role="status"
+      className={`${styles.status} ${phase === 'failed' ? styles.error : ''}${heldBack ? ` ${styles.heldBack}` : ''}`}
+    >
       {phase === 'unsaved' && t('notSaved')}
       {phase === 'saving' && t('saving')}
       {phase === 'failed' && !explained && t('notSavedFailed')}
@@ -50,6 +56,12 @@ export default function SaveStatus({ state: { phase, post }, explained }: Status
           <span aria-hidden="true">✓ </span>
           {t(changed ? 'changesSavedAt' : 'savedAt', { time: savedTime(post.savedAt) })}
         </span>
+      )}
+      {heldBack && (
+        <>
+          {' '}
+          <span>{t('savedOnceWithdrawn')}</span>
+        </>
       )}
     </p>
   )
@@ -65,6 +77,10 @@ export const FIELD_KEYS: Record<string, WriteKey> = {
   name: 'fieldName',
   bio: 'fieldBio',
 }
+
+/** To the minute, and never one in which it is still too early. */
+const minuteAfter = (time: number) =>
+  formatDateTime(new Date(Math.ceil(time / 60_000) * 60_000).toISOString())
 
 function reason(t: Translate, failure: AdminFailure, button: string, saving: boolean): string {
   switch (failure.kind) {
@@ -88,8 +104,22 @@ function reason(t: Translate, failure: AdminFailure, button: string, saving: boo
       const { key, values } = tooFastProblem(failure.seconds, saving)
       return t(key, values)
     }
-    case 'daily_publish_limit':
-      return t('dailyPublishLimit', { n: failure.limit })
+    case 'pending_limit':
+      return t('pendingLimit', { n: failure.limit })
+    case 'submit_limit':
+      return failure.until === undefined
+        ? t('submitLimit', { n: failure.limit })
+        : t('submitLimitUntil', { n: failure.limit, time: minuteAfter(failure.until) })
+    case 'owner_publishes':
+      return t('ownerPublishes')
+    case 'review_required':
+      return t('reviewRequired')
+    case 'nothing_to_review':
+      return t('nothingToReview')
+    case 'under_review':
+      return t('underReview')
+    case 'not_under_review':
+      return t('notUnderReview')
     default:
       return t('whyServer', { button })
   }
