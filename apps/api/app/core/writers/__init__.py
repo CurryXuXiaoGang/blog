@@ -10,7 +10,12 @@ from app.core.writers.repositories import (
     find_writer,
     lock_member,
 )
-from app.core.writers.service import hold_membership
+from app.core.writers.service import (
+    hold_membership,
+    resume_writing,
+    stop_writing,
+    writing_stopped,
+)
 
 __all__ = [
     "KEPT_OWNER",
@@ -21,4 +26,7 @@ __all__ = [
     "find_writer",
     "hold_membership",
     "lock_member",
+    "resume_writing",
+    "stop_writing",
+    "writing_stopped",
 ]

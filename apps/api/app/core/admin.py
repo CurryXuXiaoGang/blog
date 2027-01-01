@@ -23,7 +23,7 @@ from app.core.places import is_site_owner
 from app.core.problem import PRIVATE_HEADERS, is_private_path, is_reader_path, problem_response
 from app.core.readers import MAX_BODY_BYTES as _MAX_READER_BODY_BYTES
 from app.core.readers import refuse_deleted
-from app.core.writers import WriterRecord, find_writer
+from app.core.writers import WriterRecord, find_writer, writing_stopped
 
 _MAX_BODY_BYTES = 1024 * 1024
 # the one request that carries a file; its route counts the bytes that really arrive
@@ -154,16 +154,7 @@ def _stopped_or_never_started(
 ) -> DomainError:
     if record.stopped_at is None:
         return _never_started(request, identity)
-    return ForbiddenError(
-        "你的写作已被站长停掉",
-        extra={
-            "code": "writing_stopped",
-            "params": {
-                "stoppedAt": int(record.stopped_at.timestamp()),
-                "canLeave": int(record.listed),
-            },
-        },
-    )
+    return writing_stopped(record.stopped_at, listed=record.listed)
 
 
 def _never_started(request: Request, identity: Identity) -> DomainError:

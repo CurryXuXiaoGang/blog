@@ -174,7 +174,7 @@ class ReviewService:
             clock=self.clock,
         )
         try:
-            await hold_membership(self.session, review.user_id)
+            await hold_membership(self.session, review.user_id, by_owner=True)
         except ForbiddenError, UnauthorizedError:
             # the writer has left, or the account is gone: the owner is told about the submission,
             # not about an account (design D16)
@@ -182,7 +182,7 @@ class ReviewService:
         except DBAPIError as error:
             if not waited_too_long(error):
                 raise
-            # writes share this lock, so only leaving or a deletion notice is waited for
+            # writes share this lock, so only leaving, a deletion notice or a stop is waited for
             await self.session.rollback()
             raise _try_again("这位作者正在退出或注销，请稍后再试", "writer_leaving") from None
         return review, writer

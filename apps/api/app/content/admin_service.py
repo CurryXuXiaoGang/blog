@@ -461,7 +461,7 @@ class AdminService:
         """The submission the site owner read, held as it was then until the commit: the working
         copy, its post and current slug. Whatever was read before the lock is judged again."""
         try:
-            locked = await self._lock_copy(post_id)
+            locked = await self._lock_copy(post_id, by_owner=True)
         except ForbiddenError, UnauthorizedError:
             # the writer has left, or the account is gone: the owner is told about the submission,
             # not about an account (design D16)
@@ -770,9 +770,9 @@ class AdminService:
         return await repositories.find_working_copy(self.session, post_id, owner_id=self.owner_id)
 
     async def _lock_copy(
-        self, post_id: uuid.UUID, *, include_deleted: bool = False
+        self, post_id: uuid.UUID, *, include_deleted: bool = False, by_owner: bool = False
     ) -> PostWorkingCopy | None:
-        await hold_membership(self.session, self.owner_id)
+        await hold_membership(self.session, self.owner_id, by_owner=by_owner)
         return await repositories.lock_working_copy(
             self.session, post_id, owner_id=self.owner_id, include_deleted=include_deleted
         )
