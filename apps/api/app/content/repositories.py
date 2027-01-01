@@ -5,13 +5,26 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import ColumnElement, Row, Select, Text, exists, func, select, true, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    Select,
+    Text,
+    exists,
+    func,
+    null,
+    select,
+    true,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostLike, PostViewCount
 from app.content.models import Language, Post, PostSlug, PostStatus, PostWorkingCopy
 from app.content.review.models import PostReview
 from app.core.db.ownership import owned_by, same_owner
@@ -81,6 +94,17 @@ async def count_published(
     return (await session.execute(statement)).scalar_one()
 
 
+def _views() -> ColumnElement[int]:
+    """How many times the post of the row was read; one never read has no count yet."""
+    counted = select(PostViewCount.views).where(PostViewCount.post_id == Post.id)
+    return func.coalesce(counted.scalar_subquery(), 0)
+
+
+def _likes() -> ColumnElement[int]:
+    liked = select(func.count()).select_from(PostLike).where(PostLike.post_id == Post.id)
+    return liked.scalar_subquery()
+
+
 async def list_published(
     session: AsyncSession,
     *,
@@ -90,14 +114,22 @@ async def list_published(
     month: str | None = None,
     language: Language | None = None,
     author: str | None = None,
-) -> Sequence[Row[Post, str, AuthorProfile | None]]:
+    with_views: bool,
+    with_likes: bool,
+) -> Sequence[Row[Post, str, AuthorProfile | None, int | None, int | None]]:
+    """A page of the list; a number not asked for is NULL, and nothing is read for it."""
     statement = (
         _with_profile(_browsed(tag_key, month, language, author))
+        .add_columns(
+            (_views() if with_views else null()).label("views"),
+            (_likes() if with_likes else null()).label("likes"),
+        )
         .order_by(Post.published_at.desc(), Post.id.desc())
         .offset(offset)
         .limit(limit)
     )
-    return (await session.execute(statement)).all()
+    rows = (await session.execute(statement)).all()
+    return cast("Sequence[Row[Post, str, AuthorProfile | None, int | None, int | None]]", rows)
 
 
 async def count_published_tags(

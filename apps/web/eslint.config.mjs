@@ -88,6 +88,8 @@ const config = [
       'src/features/post-authoring/messages.ts',
       'src/features/blog-admin/messages.ts',
       'src/features/blog-admin/entryMessages.ts',
+      'src/features/post-listing/messages.ts',
+      'src/features/post-listing/categoryLabels.ts',
       'src/features/post-reactions/messages.ts',
       'src/features/post-reactions/readMessages.ts',
       'src/features/reader-data/messages.ts',

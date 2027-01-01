@@ -4,12 +4,28 @@
  * Every test that inserts posts empties the tables afterwards: the other specs
  * assert against an empty database.
  */
+import { randomUUID } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
-import { clearPosts, compose, seedPosts, type SeedPost } from './seed'
+import { approve, giveBack } from './reviews'
+import {
+  addWriter,
+  clearAuthors,
+  clearPosts,
+  clearWorkingCopies,
+  compose,
+  removeWriter,
+  restoreSwitches,
+  seedAuthor,
+  seedLikes,
+  seedPosts,
+  setSwitches,
+  setViews,
+  type SeedPost,
+} from './seed'
+import { expectNoOverlap, expectTapTarget } from './tap'
 
-const INTRO = '这是 curry 的个人博客，记录技术思考与学习笔记。'
 const UNREADABLE = '文章暂时读不出来，请稍后重试'
 const SCHEMES = ['light', 'dark'] as const
 
@@ -17,6 +33,8 @@ const PALETTE = {
   light: {
     fg: 'rgb(15, 16, 17)',
     fg2: 'rgb(91, 96, 104)',
+    muted: 'rgb(107, 112, 120)',
+    surfaceWarm: 'rgb(243, 244, 245)',
     surface: 'rgb(255, 255, 255)',
     border: 'rgb(230, 230, 230)',
     accent: 'rgb(79, 106, 240)',
@@ -25,6 +43,8 @@ const PALETTE = {
   dark: {
     fg: 'rgb(247, 248, 248)',
     fg2: 'rgb(208, 214, 224)',
+    muted: 'rgb(138, 143, 152)',
+    surfaceWarm: 'rgb(35, 36, 39)',
     surface: 'rgb(25, 26, 27)',
     border: 'rgb(35, 37, 42)',
     accent: 'rgb(130, 150, 247)',
@@ -48,8 +68,8 @@ function numbered(n: number): SeedPost[] {
 }
 
 const listCard = (page: Page) => page.locator('main section')
-const authorCard = (page: Page) => page.locator('main div:has(> h1) + div')
-// The row of the card's heading: it also holds the links to tags and months (taxonomy).
+const categories = (page: Page) => page.getByRole('navigation', { name: '分类' })
+// The row of the card's heading.
 const titleRow = (page: Page) => listCard(page).getByRole('heading', { level: 2 }).locator('..')
 const items = (page: Page) => listCard(page).getByRole('listitem')
 // Each item also has a byline link: the suite runs with author profiles on.
@@ -72,7 +92,10 @@ async function seriousViolations(page: Page): Promise<string[]> {
     .map((v) => v.id)
 }
 
-test.afterEach(() => clearPosts())
+test.afterEach(() => {
+  clearPosts()
+  clearAuthors()
+})
 
 // ─── 首页最新文章列表 ──────────────────────────────────────────────────────────
 
@@ -95,14 +118,20 @@ test('首页最新文章列表 / 按发布时间倒序，不含草稿与下线�
     '/authors/curry/',
   )
   await expect(newest).toContainText('第三篇的摘要')
-  await expect(newest).toContainText('2026-12-27')
-  await expect(newest).toContainText('约 1 分钟读完')
+  await expect(newest.locator('time')).toHaveCount(0)
+  await expect(newest).not.toContainText(/2026-12-27|分钟读完/)
 })
 
 test('首页最新文章列表 / 日期按上海时区', async ({ page }) => {
   seedPosts([{ slug: 'late', title: '晚上发的', publishedAt: '2026-12-26T17:00:00Z' }])
   await page.goto('/')
-  await expect(items(page)).toContainText('2026-12-27')
+  await expect(items(page)).toHaveCount(1)
+  await expect(items(page).locator('time')).toHaveCount(0)
+  await expect(items(page)).not.toContainText(/2026-12-2[67]/)
+
+  await page.goto('/archive')
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('2026 年 12 月')
+  await expect(page.locator('main li time')).toHaveText('2026-12-27')
 })
 
 test.describe('首页最新文章列表 / 触屏', () => {
@@ -301,13 +330,13 @@ for (const width of [1280, 1024]) {
 
     const siteX = await siteNameX(page)
     const title = await box(page.locator('h1'))
+    const nav = await box(categories(page))
     const list = await box(listCard(page))
-    const author = await box(authorCard(page))
     expect(Math.abs(title.x - siteX)).toBeLessThanOrEqual(1)
-    expect(Math.abs(list.x - siteX)).toBeLessThanOrEqual(1)
-    expect(author.x).toBeGreaterThanOrEqual(list.x + list.width)
-    expect(Math.abs(author.y - list.y)).toBeLessThanOrEqual(1)
-    expect(title.y + title.height).toBeLessThanOrEqual(Math.min(list.y, author.y))
+    expect(Math.abs(nav.x - siteX)).toBeLessThanOrEqual(1)
+    expect(list.x).toBeGreaterThanOrEqual(nav.x + nav.width)
+    expect(Math.abs(nav.y - list.y)).toBeLessThanOrEqual(1)
+    expect(title.y + title.height).toBeLessThanOrEqual(Math.min(nav.y, list.y))
   })
 }
 
@@ -320,24 +349,30 @@ for (const width of [1023, 375]) {
 
     const siteX = await siteNameX(page)
     const title = await box(page.locator('h1'))
-    const author = await box(authorCard(page))
+    const nav = await box(categories(page))
     const list = await box(listCard(page))
-    for (const part of [title, author, list]) {
+    for (const part of [title, nav, list]) {
       expect(Math.abs(part.x - siteX)).toBeLessThanOrEqual(1)
     }
-    expect(title.y + title.height).toBeLessThanOrEqual(author.y)
-    expect(author.y + author.height).toBeLessThanOrEqual(list.y)
+    expect(title.y + title.height).toBeLessThanOrEqual(nav.y)
+    expect(nav.y + nav.height).toBeLessThanOrEqual(list.y)
+    if (width === 375) {
+      const search = await box(page.getByRole('search'))
+      expect(title.y + title.height).toBeLessThanOrEqual(search.y)
+      expect(search.y + search.height).toBeLessThanOrEqual(nav.y)
+    }
   })
 }
 
 for (const scheme of SCHEMES) {
   test(`首页版式 / 卡片样式 — ${scheme}`, async ({ page }) => {
     seedPosts(THREE.slice(0, 1))
+    await page.setViewportSize({ width: 1280, height: 800 })
     await page.emulateMedia({ colorScheme: scheme })
     await page.goto('/')
     await expect(items(page)).toHaveCount(1)
 
-    for (const card of [authorCard(page), listCard(page)]) {
+    for (const card of [categories(page), listCard(page)]) {
       await expect(card).toHaveCSS('background-color', PALETTE[scheme].surface)
       for (const side of ['top', 'right', 'bottom', 'left']) {
         await expect(card).toHaveCSS(`border-${side}-width`, '1px')
@@ -351,7 +386,7 @@ for (const scheme of SCHEMES) {
 }
 
 for (const scheme of SCHEMES) {
-  test(`首页版式 / 卡片样式：摘要与简介用次级文字色，标题下有通栏分隔线 — ${scheme}`, async ({
+  test(`首页版式 / 卡片样式：摘要用次级文字色，标题下有通栏分隔线 — ${scheme}`, async ({
     page,
   }) => {
     seedPosts(THREE.slice(0, 1))
@@ -361,7 +396,6 @@ for (const scheme of SCHEMES) {
 
     const colour = PALETTE[scheme]
     await expect(page.getByText('第一篇的摘要')).toHaveCSS('color', colour.fg2)
-    await expect(page.getByText(INTRO)).toHaveCSS('color', colour.fg2)
 
     const title = titleRow(page)
     await expect(title).toHaveCSS('border-bottom-width', '1px')
@@ -377,16 +411,37 @@ for (const scheme of SCHEMES) {
 
 test('首页版式 / 阅读顺序不随版式改变', async ({ page }) => {
   seedPosts(THREE.slice(0, 1))
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    await expect(items(page)).toHaveCount(1)
+
+    const order = await page
+      .locator('main')
+      .locator('h1, form, nav[aria-label="分类"], h2, h3')
+      .evaluateAll((elements) => elements.map((el) => el.tagName))
+    expect(order, `${width}px`).toEqual(['H1', 'FORM', 'NAV', 'H2', 'H3'])
+    await expect(page.locator('main h1'), `${width}px`).toHaveText('博客')
+    await expect(page.locator('main h2'), `${width}px`).toHaveText('最新文章')
+  }
+})
+
+test('首页版式 / 根字号 32px 时分类栏不压住列表', async ({ page }) => {
+  seedPosts(THREE.slice(0, 1))
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
-  await expect(items(page)).toHaveCount(1)
+  await page.addStyleTag({ content: 'html { font-size: 32px; }' })
+  await expect(page.locator('html')).toHaveCSS('font-size', '32px')
 
-  const order = await page
-    .locator('main')
-    .locator('h1, h2, p, li')
-    .evaluateAll((elements) => elements.map((el) => el.textContent?.trim() ?? ''))
-  expect(order.slice(0, 3)).toEqual(['博客', INTRO, '最新文章'])
-  expect(order[3]).toContain('第一篇')
+  expect(await hasNoHorizontalScroll(page)).toBe(true)
+  const nav = await box(categories(page))
+  const list = await box(listCard(page))
+  expect(nav.x + nav.width).toBeLessThanOrEqual(list.x)
+  // Nothing in the column spills out of it either.
+  for (const link of await categories(page).getByRole('link').all()) {
+    const item = await box(link)
+    expect(item.x + item.width).toBeLessThanOrEqual(nav.x + nav.width)
+  }
 })
 
 // ─── 首页分页 ──────────────────────────────────────────────────────────────────
@@ -423,7 +478,7 @@ test('空状态与读取失败 / 没有文章', async ({ page }) => {
   expect(response?.status()).toBe(200)
   await expect(listCard(page).getByText('还没有文章')).toBeVisible()
   await expect(items(page)).toHaveCount(0)
-  await expect(listCard(page).getByRole('link')).toHaveText(['标签', '归档'])
+  await expect(listCard(page).getByRole('link')).toHaveCount(0)
 })
 
 test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
@@ -440,7 +495,8 @@ test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
       'href',
       'https://curryxu.com/',
     )
-    await expect(page.getByText(INTRO)).toBeVisible()
+    await expect(page.getByText(/个人博客|学习笔记/)).toHaveCount(0)
+    await expect(categories(page).getByRole('link')).toHaveCount(12)
     await expect(listCard(page).getByText(UNREADABLE)).toBeVisible()
     await expect(listCard(page).getByRole('link', { name: '重试' })).toHaveAttribute('href', '/')
   } finally {
@@ -490,11 +546,11 @@ for (const scheme of SCHEMES) {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
-    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 the author's name, 12 标签, 13 归档,
-    // 14 the post title. 「登录」 takes the focus only once the answer is in.
+    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 22 the category navigation,
+    // 23 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 14; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 23; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)
@@ -512,6 +568,414 @@ test('链接可辨识 / 分页链接不在例外内', async ({ page }) => {
   const next = page.getByRole('link', { name: '下一页' })
   await expect(next).toHaveCSS('text-decoration-line', 'underline')
   await expect(next).toHaveCSS('color', PALETTE.light.accentText)
+})
+
+// ─── 列表每项的内容 ────────────────────────────────────────────────────────────
+
+const ONE: SeedPost = {
+  slug: 'first',
+  title: '第一篇',
+  tags: ['软件'],
+  publishedAt: '2026-12-12T04:00:00Z',
+}
+
+const bylineOf = (item: Locator) => item.locator('a[href^="/authors/"]')
+const tagsOf = (item: Locator) => item.locator('a[href^="/tags?"]')
+/** The small ground a tag's name stands on; the link around it is the tap area. */
+const groundOf = (tag: Locator) => tag.locator('span')
+/** The elements an item is made of: title, summary and, if there is anything for it, the rest. */
+const partsOf = (item: Locator) =>
+  item.evaluate((el) => [...el.children].map((child) => child.tagName))
+
+test('列表每项的内容 / 都开着', async ({ page, request }) => {
+  seedPosts([ONE])
+  setViews('first', 1204)
+  seedLikes('first', 46)
+
+  // Without running a script: the numbers are in the HTML the server sends.
+  const html = await (await request.get('/')).text()
+  for (const part of ['>curry<', '>1.2k<', '>阅读 1,204<', '>46<', '>点赞 46<', '>软件<']) {
+    expect.soft(html, part).toContain(part)
+  }
+
+  await page.goto('/')
+  const item = items(page).first()
+  await expect(item.getByRole('link')).toHaveText(['第一篇', 'curry', '软件'])
+  await expect(tagsOf(item)).toHaveAttribute('href', `/tags?name=${encodeURIComponent('软件')}`)
+  await expect(item.getByText('1.2k', { exact: true })).toBeVisible()
+  await expect(item.getByText('46', { exact: true })).toBeVisible()
+  await expect(item.locator('time')).toHaveCount(0)
+  await expect(item).not.toContainText('分钟读完')
+})
+
+/** A test that times out may not get through its `finally`; later spec files need the switches on. */
+function restoreSwitchesAfterAll() {
+  test.afterAll(() => {
+    test.setTimeout(180_000)
+    restoreSwitches()
+  })
+}
+
+for (const profiles of [false, true])
+  test.describe(() => {
+    restoreSwitchesAfterAll()
+    const name = profiles ? '只开作者资料' : '都关着'
+    test(`列表每项的内容 / ${name}`, async ({ page }) => {
+      // Recreating the api container, with its health check, takes a while.
+      test.setTimeout(180_000)
+      seedPosts([ONE, { slug: 'second', title: '第二篇', publishedAt: '2026-12-11T04:00:00Z' }])
+      // Numbers there are, and none of them is to be shown.
+      setViews('first', 1204)
+      seedLikes('first', 46)
+      const byline = profiles ? ['curry'] : []
+      try {
+        setSwitches({ profiles, views: false, reactions: false })
+        await page.goto('/')
+        await expect(items(page)).toHaveCount(2)
+        const first = items(page).first()
+        const second = items(page).nth(1)
+
+        await expect(first.getByRole('link')).toHaveText(['第一篇', ...byline, '软件'])
+        await expect(second.getByRole('link')).toHaveText(['第二篇', ...byline])
+        expect(await partsOf(first)).toEqual(['H3', 'P', 'DIV'])
+        expect(await partsOf(second)).toEqual(profiles ? ['H3', 'P', 'DIV'] : ['H3', 'P'])
+        await expect(items(page).locator('svg, time')).toHaveCount(0)
+        // No 0, and no number at all: the titles and summaries here have no digit.
+        expect(await listCard(page).getByRole('list').innerText()).not.toMatch(/[0-9]/)
+
+        if (!profiles) {
+          // Below its summary the second item has its own padding and nothing else.
+          const left = await second.evaluate((item) => {
+            const summary = item.querySelector('p')!
+            return (
+              item.getBoundingClientRect().bottom -
+              summary.getBoundingClientRect().bottom -
+              parseFloat(getComputedStyle(summary).marginBottom) -
+              parseFloat(getComputedStyle(item).paddingBottom)
+            )
+          })
+          expect(Math.abs(left)).toBeLessThanOrEqual(1)
+        }
+      } finally {
+        restoreSwitches()
+      }
+    })
+  })
+
+test('列表每项的内容 / 中文界面', async ({ page }) => {
+  seedPosts([ONE])
+  setViews('first', 1)
+  seedLikes('first', 1)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  const item = items(page).first()
+
+  await expect(item.getByText('阅读 1', { exact: true })).toHaveCount(1)
+  await expect(item.getByText('点赞 1', { exact: true })).toHaveCount(1)
+  const title = await box(titleLink(item))
+  const byline = await box(bylineOf(item))
+  expect(Math.abs(byline.x - title.x)).toBeLessThanOrEqual(1)
+  const columnRight = await item.evaluate(
+    (el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight),
+  )
+  const tag = await box(tagsOf(item))
+  expect(Math.abs(tag.x + tag.width - columnRight)).toBeLessThanOrEqual(1)
+})
+
+test.describe('列表每项的内容 / 英文界面', () => {
+  test.use({ locale: 'en-US' })
+
+  test('数字读作英文，署名与标签保持原文', async ({ page }) => {
+    seedPosts([
+      ONE,
+      { ...ONE, slug: 'second', title: '第二篇', publishedAt: '2026-12-11T04:00:00Z' },
+    ])
+    setViews('first', 1)
+    seedLikes('first', 1)
+    setViews('second', 1204)
+    seedLikes('second', 46)
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText('Latest posts')
+    await expect(items(page)).toHaveCount(2)
+
+    for (const [index, words] of [
+      ['1 view', '1 like'],
+      ['1,204 views', '46 likes'],
+    ].entries()) {
+      const item = items(page).nth(index)
+      for (const text of words) await expect(item.getByText(text, { exact: true })).toHaveCount(1)
+      await expect(bylineOf(item)).toHaveText('curry')
+      await expect(tagsOf(item)).toHaveText(['软件'])
+    }
+    // The titles, summaries and tags are the author's; nothing else in the list is Chinese.
+    const rest = await listCard(page)
+      .getByRole('list')
+      .evaluate((list) => {
+        const copy = list.cloneNode(true) as Element
+        for (const own of copy.querySelectorAll('h3, p, a[href^="/tags?"]')) own.remove()
+        return copy.textContent!
+      })
+    expect(rest).not.toMatch(/\p{Script=Han}/u)
+  })
+})
+
+const LONG_TAG = 'abcdefghij'.repeat(3)
+const MANY_TAGS = [LONG_TAG, '软件', '硬件', '开发工具', '项目管理']
+
+for (const locale of ['zh-CN', 'en-US']) {
+  test.describe(`列表每项的内容 / 手机与无障碍 ${locale}`, () => {
+    test.use({ locale, viewport: { width: 320, height: 640 }, hasTouch: true })
+
+    for (const fontSize of ['16px', '32px']) {
+      for (const scheme of SCHEMES) {
+        test(`320px、根字号 ${fontSize}、${scheme}`, async ({ page }) => {
+          const userId = 'e2e-author-linyi'
+          const name = '名'.repeat(30)
+          seedAuthor({ userId, handle: 'linyi', name })
+          seedPosts([{ ...ONE, userId, tags: MANY_TAGS, summary: 'a'.repeat(80) }])
+          setViews('first', 1204)
+          seedLikes('first', 46)
+          await page.emulateMedia({ colorScheme: scheme })
+          await page.goto('/')
+          await page.addStyleTag({ content: `html { font-size: ${fontSize}; }` })
+          await expect(page.locator('html')).toHaveCSS('font-size', fontSize)
+
+          const item = items(page).first()
+          await expect(bylineOf(item)).toHaveText(name)
+          await expect(tagsOf(item)).toHaveText(MANY_TAGS)
+          expect(await hasNoHorizontalScroll(page)).toBe(true)
+
+          const links = [bylineOf(item), ...(await tagsOf(item).all())]
+          const tops = await Promise.all(links.slice(1).map(async (tag) => (await box(tag)).y))
+          expect(new Set(tops).size, '标签没有换行').toBeGreaterThan(1)
+          for (const [i, link] of links.entries()) {
+            await expectTapTarget(page, link)
+            for (const other of links.slice(i + 1)) await expectNoOverlap(link, other)
+          }
+
+          const summary = item.locator('p')
+          await expect(summary).toHaveCSS('text-overflow', 'ellipsis')
+          const { height, line, cut } = await summary.evaluate((el) => ({
+            height: el.getBoundingClientRect().height,
+            line: parseFloat(getComputedStyle(el).lineHeight),
+            cut: el.scrollWidth > el.clientWidth,
+          }))
+          expect(cut).toBe(true)
+          expect(height).toBeLessThan(line * 1.5)
+          expect(await seriousViolations(page)).toEqual([])
+        })
+      }
+    }
+  })
+}
+
+test.describe('列表每项的内容 / 手机上的标签', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  test('底色是一行字高的小块，靠右；点击范围仍是 44×44', async ({ page }) => {
+    seedPosts([{ ...ONE, tags: ['软件', 'AI'] }])
+    await page.goto('/')
+    const item = items(page).first()
+    await expect(tagsOf(item)).toHaveCount(2)
+
+    for (const tag of await tagsOf(item).all()) {
+      expect((await box(groundOf(tag))).height).toBeLessThanOrEqual(28)
+      await expectTapTarget(page, tag)
+    }
+    const last = await box(groundOf(tagsOf(item).last()))
+    const columnRight = await item.evaluate((el) => el.getBoundingClientRect().right)
+    expect(Math.abs(last.x + last.width - columnRight)).toBeLessThanOrEqual(1)
+  })
+})
+
+// ─── 没公开的内容不上列表页 ────────────────────────────────────────────────────
+
+const ADMIN_POSTS = '/api/v1/admin/posts'
+const SAME_ORIGIN = { Origin: 'http://localhost:3100' }
+/** In the title, summary, tags and address of everything that is not public, and nowhere else. */
+const HIDDEN = 'hidden-e2e'
+
+/** Saves a version of the writer's post and hands it in for review. */
+async function handIn(
+  page: Page,
+  id: string,
+  content: { slug: string; title: string; summary: string; tags: string[] },
+) {
+  const path = `${ADMIN_POSTS}/${id}`
+  const { version } = (await (await page.request.get(path)).json()) as { version: number }
+  const saved = await page.request.put(path, {
+    headers: SAME_ORIGIN,
+    data: { ...content, bodyMarkdown: '示例正文', version },
+  })
+  expect(saved.status()).toBe(200)
+  const sent = await page.request.post(`${path}/submit`, {
+    headers: SAME_ORIGIN,
+    data: { version: ((await saved.json()) as { version: number }).version },
+  })
+  expect(sent.status()).toBe(200)
+}
+
+/** Publishes a post of the writer's through review, then hands in a change of it. */
+async function publishThenChange(page: Page, slug: string, title: string, change: string) {
+  const id = randomUUID()
+  const made = await page.request.post(ADMIN_POSTS, {
+    headers: SAME_ORIGIN,
+    data: { id, slug, title, summary: `${title}的摘要`, bodyMarkdown: '示例正文' },
+  })
+  expect(made.status()).toBe(201)
+  await handIn(page, id, { slug, title, summary: `${title}的摘要`, tags: ['公开标签', '硬件'] })
+  await approve(title)
+  await handIn(page, id, {
+    slug,
+    title: `${HIDDEN}-${change}-title`,
+    summary: `${HIDDEN}-${change}-summary`,
+    tags: [`${HIDDEN}-${change}`, '硬件'],
+  })
+}
+
+test.describe(() => {
+  restoreSwitchesAfterAll()
+
+  test('没公开的内容不上列表页 / 草稿、下线、待审核与退回的改动，开关都开和都关', async ({
+    page,
+    context,
+    request,
+  }) => {
+    // Recreating the api container, with its health check, takes a while.
+    test.setTimeout(240_000)
+    clearWorkingCopies()
+    const writer = `e2e-writer-${randomUUID()}`
+    addWriter(writer)
+    try {
+      seedAuthor({ userId: writer, handle: 'linyi', name: '林一' })
+      await signIn(context, 'writer', { account: writer })
+      await publishThenChange(page, 'public-a', '公开的甲', 'waiting')
+      await publishThenChange(page, 'public-b', '公开的乙', 'returned')
+      await giveBack(`${HIDDEN}-returned-title`, '示例原因')
+
+      const hidden = (kind: 'draft' | 'gone'): SeedPost => ({
+        slug: `${HIDDEN}-${kind}`,
+        title: `${HIDDEN}-${kind}-title`,
+        summary: `${HIDDEN}-${kind}-summary`,
+        tags: [`${HIDDEN}-${kind}`, '硬件'],
+        userId: writer,
+      })
+      // Taken down in the month the archive opens on.
+      seedPosts([
+        { ...hidden('draft'), status: 'draft' },
+        { ...hidden('gone'), status: 'unpublished', publishedAt: new Date().toISOString() },
+      ])
+      for (const [slug, views, likes] of [
+        ['public-a', 11, 2],
+        ['public-b', 12, 3],
+        [`${HIDDEN}-draft`, 7771, 73],
+        [`${HIDDEN}-gone`, 8881, 83],
+      ] as const) {
+        setViews(slug, views)
+        seedLikes(slug, likes)
+      }
+
+      // Their numbers, as shown, as read out and as sent along for the browser.
+      const numbers =
+        />(7\.7k|8\.8k|73|83)<|阅读 (7,771|8,881)|点赞 (73|83)<|(views|likes)\\*":(7771|8881|73|83)\b/
+
+      const check = async (on: boolean) => {
+        for (const path of [
+          '/',
+          '/tags',
+          `/tags?name=${encodeURIComponent('公开标签')}`,
+          `/tags?name=${encodeURIComponent('硬件')}`,
+          '/archive',
+          '/authors/linyi/',
+        ]) {
+          const where = `${path}，开关${on ? '都开' : '都关'}`
+          const response = await request.get(path)
+          // The author page is there only with profiles on.
+          expect(response.status(), where).toBe(!on && path.startsWith('/authors/') ? 404 : 200)
+          const html = await response.text()
+          expect(html, where).not.toContain(HIDDEN)
+          expect(html, where).not.toMatch(numbers)
+          // Profiles off: no byline, by the writer's pen name.
+          if (!on) expect(html, where).not.toContain('林一')
+          if (response.status() !== 200) continue
+          // The page did read the list: what is public is there.
+          if (path === '/tags') {
+            expect(html, where).toContain('公开标签')
+            continue
+          }
+          expect(html, where).toContain('公开的甲')
+          expect(html, where).toContain('公开的乙')
+          if (on) expect(html, where).toContain('阅读 11<')
+          else expect(html, where).not.toMatch(/阅读 [0-9]|点赞 [0-9]/)
+        }
+        // A tag only they carry opens nothing.
+        for (const kind of ['draft', 'gone', 'waiting', 'returned']) {
+          const response = await request.get(`/tags?name=${HIDDEN}-${kind}`)
+          expect(response.status(), kind).toBe(404)
+        }
+      }
+
+      await check(true)
+      try {
+        setSwitches({ profiles: false, views: false, reactions: false })
+        await check(false)
+      } finally {
+        restoreSwitches()
+      }
+    } finally {
+      clearWorkingCopies()
+      // The rows of `posts` refer to nothing of the writer's; clearPosts in afterEach takes them.
+      removeWriter(writer)
+    }
+  })
+})
+
+// ─── 链接可辨识：列表里的作者名与标签 ──────────────────────────────────────────
+
+for (const scheme of SCHEMES) {
+  test(`链接可辨识 / 列表里的作者名与标签 — ${scheme}`, async ({ page }) => {
+    seedPosts([ONE])
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto('/')
+    await moveMouseAway(page)
+    const colour = PALETTE[scheme]
+    const item = items(page).first()
+    const links = [
+      [bylineOf(item), colour.fg2],
+      [tagsOf(item), colour.muted],
+    ] as const
+
+    await expect(groundOf(tagsOf(item))).toHaveCSS('background-color', colour.surfaceWarm)
+    for (const [link, text] of links) {
+      await expect(link).toHaveCSS('text-decoration-line', 'none')
+      await expect(link).toHaveCSS('color', text)
+      await link.hover()
+      await expect(link).toHaveCSS('text-decoration-line', 'underline')
+      await expect(link).toHaveCSS('color', text)
+      await moveMouseAway(page)
+    }
+    // From the title, Tab reaches the byline and then the tag.
+    await titleLink(item).focus()
+    for (const [link, text] of links) {
+      await page.keyboard.press('Tab')
+      await expect(link).toBeFocused()
+      await expect(link).toHaveCSS('text-decoration-line', 'underline')
+      await expect(link).toHaveCSS('color', text)
+      await expect(link).toHaveCSS('outline-style', 'solid')
+      await expect(link).toHaveCSS('outline-width', '2px')
+      await expect(link).toHaveCSS('outline-color', colour.accent)
+    }
+  })
+}
+
+test('链接可辨识 / 文章页上的作者名不在例外内', async ({ page }) => {
+  seedPosts([ONE])
+  await page.goto('/posts/first/')
+  await moveMouseAway(page)
+  await expect(page.locator('article header').getByRole('link', { name: 'curry' })).toHaveCSS(
+    'text-decoration-line',
+    'underline',
+  )
 })
 
 // ─── 列表接口跨站读取 ──────────────────────────────────────────────────────────

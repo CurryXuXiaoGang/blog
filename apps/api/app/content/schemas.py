@@ -45,8 +45,15 @@ class PostDetail(PostSummary):
     unsigned: bool = Field(default=False, exclude_if=lambda unsigned: not unsigned)
 
 
+class PostListItem(PostSummary):
+    tags: list[str]
+    # None when the feature that counts it is off
+    views: int | None
+    likes: int | None
+
+
 class PostPage(CamelModel):
-    items: list[PostSummary]
+    items: list[PostListItem]
     page: int
     page_size: int
     total: int
