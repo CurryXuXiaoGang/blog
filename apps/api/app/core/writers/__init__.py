@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.core.writers.guidelines import GUIDELINES_VERSION
 from app.core.writers.models import AuthorAccount, WritingStop
 from app.core.writers.repositories import (
     KEPT_OWNER,
@@ -18,6 +19,7 @@ from app.core.writers.service import (
 )
 
 __all__ = [
+    "GUIDELINES_VERSION",
     "KEPT_OWNER",
     "REMOVED_OWNER",
     "AuthorAccount",

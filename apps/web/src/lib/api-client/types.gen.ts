@@ -774,6 +774,18 @@ export type OfflineReactionPage = {
 };
 
 /**
+ * OpenWriting
+ *
+ * What anybody is told while open writing is on.
+ */
+export type OpenWriting = {
+    /**
+     * Guidelinesversion
+     */
+    guidelinesVersion: string;
+};
+
+/**
  * Overview
  */
 export type Overview = {
@@ -1390,6 +1402,34 @@ export type Segment = {
      * Text
      */
     text: string;
+};
+
+/**
+ * StartInput
+ *
+ * What is in the fields is judged by the service, which names the field that is wrong.
+ */
+export type StartInput = {
+    /**
+     * Agreed
+     */
+    agreed: boolean;
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Guidelinesversion
+     */
+    guidelinesVersion: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
 };
 
 /**
@@ -3750,6 +3790,67 @@ export type LikePostResponses = {
 
 export type LikePostResponse = LikePostResponses[keyof LikePostResponses];
 
+export type StartWritingData = {
+    body: StartInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/writing';
+};
+
+export type StartWritingErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type StartWritingError = StartWritingErrors[keyof StartWritingErrors];
+
+export type StartWritingResponses = {
+    /**
+     * Started before; the profile there is
+     */
+    200: OwnProfile;
+    /**
+     * Successful Response
+     */
+    201: OwnProfile;
+};
+
+export type StartWritingResponse = StartWritingResponses[keyof StartWritingResponses];
+
 export type ReadMediaData = {
     body?: never;
     path: {
@@ -3803,6 +3904,31 @@ export type ListMonthsResponses = {
 };
 
 export type ListMonthsResponse = ListMonthsResponses[keyof ListMonthsResponses];
+
+export type GetOpenWritingData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/open-writing';
+};
+
+export type GetOpenWritingErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetOpenWritingError = GetOpenWritingErrors[keyof GetOpenWritingErrors];
+
+export type GetOpenWritingResponses = {
+    /**
+     * Successful Response
+     */
+    200: OpenWriting;
+};
+
+export type GetOpenWritingResponse = GetOpenWritingResponses[keyof GetOpenWritingResponses];
 
 export type ListPostsData = {
     body?: never;
