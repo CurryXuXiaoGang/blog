@@ -568,3 +568,29 @@ def test_作者公开资料__站长的初始资料(postgres_url: str) -> None:
         assert asyncio.run(_run(query)) == [(None, "curry", "curry", "")]
     finally:
         _drop_db(admin_url, dbname)
+
+
+def test_迁移0014__回滚往返(postgres_url: str) -> None:
+    """Downgrade to 0013 drops the review table and keeps working copies; re-upgrade restores it."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "post_reviews_rollback"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "head")
+        assert "post_reviews" in _list_tables(temp_url)
+
+        command.downgrade(cfg, "0013")
+        tables = _list_tables(temp_url)
+        assert "post_reviews" not in tables
+        assert "post_working_copies" in tables
+
+        command.upgrade(cfg, "head")
+        assert "post_reviews" in _list_tables(temp_url)
+    finally:
+        _drop_db(admin_url, dbname)
