@@ -5,7 +5,7 @@
 - [x] 1.2 详情接口给出 guest 与 unsigned，结构化数据省略作者（Req: 公开文章详情接口、文章结构化数据；Verify: 后端集成与 Vitest）
 
 ## 2. 图片与链接
-- [ ] 2.1 别人文章里的外站图片改成链接（Req: 别人文章里的外部图片显示成链接、外部图片照常显示；Verify: Vitest 与 Playwright）
+- [x] 2.1 别人文章里的外站图片改成链接（Req: 别人文章里的外部图片显示成链接、外部图片照常显示；Verify: Vitest 与 Playwright）
 - [x] 2.2 外站链接加标记（Req: 别人文章里的链接标明来历；Verify: Vitest）
 
 ## 3. 收尾
