@@ -1187,8 +1187,9 @@ export function createSaveController(options: Options): SaveController {
         }
         return giveUp(kind, refused, false)
       } else if (refused.kind !== 'conflict') {
-        // Refused for who is asking, which says nothing about the attempt that got no answer.
-        return giveUp(kind, refused, lost && isIdentityFailure(refused))
+        // Refused for who is asking, or how often, which says nothing about the attempt that got no
+        // answer.
+        return giveUp(kind, refused, lost && (isIdentityFailure(refused) || mustWait(refused)))
       }
 
       const latest = await api.get(id)

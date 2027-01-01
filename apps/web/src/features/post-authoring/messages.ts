@@ -424,8 +424,7 @@ export const en: Record<WriteKey, string> = {
   nothingToReview: 'There are no changes to review',
   underReview: 'This post is waiting for review. Withdraw it to edit or delete it',
   notUnderReview: 'This post isn’t waiting for review',
-  writerLeaving:
-    'This author is leaving the blog or deleting their account. Try again in a moment',
+  writerLeaving: 'This author is leaving the blog or deleting their account. Try again in a moment',
   reviewBusy: 'Something else is being done with this post. Try again in a moment',
   requiredToPublish: 'Required before publishing',
   requiredToPublishForWriters: 'Required before submitting for review',

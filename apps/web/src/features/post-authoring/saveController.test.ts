@@ -5726,6 +5726,85 @@ describe('写请求的频率上限与每天新建草稿的上限', () => {
     expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
   })
 
+  // What a writer submits and what the server makes wait, together (post-review, update-guest-limits).
+  const answered = (data: AdminPost) => ({ ok: true, data }) as const
+  const review = (state: 'pending' | 'returned') => ({
+    review: {
+      state,
+      submittedAt: '2027-01-01T01:02:03Z',
+      reason: state === 'returned' ? '请注明出处' : null,
+    },
+  })
+  const kinds = [
+    ['submit', submit, {}],
+    ['withdraw', withdraw, review('pending')],
+  ] as const
+
+  it.each(kinds)(
+    '写请求的频率上限 / %s 太快：不自己重发，说明在自动保存以后也还在',
+    async (kind, call, before) => {
+      start(post(1, written('正文'), before))
+      call.mockResolvedValue(tooFast(40))
+
+      expect(await controller.act(kind, controller.state)).toEqual(tooFast(40))
+      await pass(120_000)
+
+      expect(call).toHaveBeenCalledTimes(1)
+      expect(save).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({
+        unconfirmed: false,
+        action: { kind, failure: { kind: 'too_fast', seconds: 40 }, unsure: false },
+      })
+    },
+  )
+
+  it.each(kinds)(
+    '写请求的频率上限 / %s 没有回音，再发一次又太快：不说没做成，到时间后读到结果',
+    async (kind, call, before) => {
+      start(post(1, written('正文'), before))
+      call.mockResolvedValueOnce(failed({ kind: 'network' })).mockResolvedValueOnce(tooFast(40))
+
+      await controller.act(kind, controller.state)
+
+      expect(call).toHaveBeenCalledTimes(2)
+      expect(controller.state).toMatchObject({ unconfirmed: true, action: { kind, unsure: true } })
+
+      // the first had arrived after all
+      const after = kind === 'submit' ? review('pending') : { review: null }
+      get.mockResolvedValue(answered(post(1, written('正文'), after)))
+      await pass(40_999)
+      expect(controller.state.unconfirmed).toBe(true)
+      await pass(1)
+
+      expect(call).toHaveBeenCalledTimes(2)
+      expect(controller.state).toMatchObject({
+        unconfirmed: false,
+        action: undefined,
+        post: after,
+      })
+    },
+  )
+
+  it('写请求的频率上限 / 等待审核时：还有没保存的字也不到时间就去存', async () => {
+    start(post(1, written('正文')))
+    save.mockResolvedValueOnce(tooFast(40))
+    controller.edit(written('我写的'))
+    await pass(3000)
+    get.mockResolvedValue(answered(post(1, written('正文'), review('pending'))))
+    save.mockResolvedValue(failed({ kind: 'under_review' }))
+    await pass(41_000)
+    expect(save).toHaveBeenCalledTimes(2)
+    await pass(300_000)
+
+    // found waiting for the site owner by then, it takes no save
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(controller.state).toMatchObject({
+      dirty: true,
+      fields: written('我写的'),
+      post: review('pending'),
+    })
+  })
+
   it('写请求的频率上限 / 另存为新草稿太快：不自己重来', async () => {
     start(post(1, written('原样')))
     save.mockResolvedValue(failed({ kind: 'not_found' }))
