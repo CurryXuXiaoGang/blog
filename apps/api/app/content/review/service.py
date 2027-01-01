@@ -123,7 +123,7 @@ class ReviewService:
         review, writer = await self._to_decide(submission_id)
         post_id = review.post_id
         await writer.lock_submission(post_id, submission_id=submission_id, version=review.version)
-        # a deletion of the account erases reviews without the copy's lock (design D16)
+        # a second safeguard, should something ever delete a review without the locks (design D16)
         if not await repositories.mark_returned(self.session, post_id, reason):
             raise review_gone()
         await self.session.commit()

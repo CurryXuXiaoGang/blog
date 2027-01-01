@@ -43,11 +43,11 @@ from app.core.errors import (
     GoneError,
     NotFoundError,
     TooManyRequestsError,
+    UnauthorizedError,
     ValidationFailed,
 )
 from app.core.quota import KeyedWindowCounter, day_start, lock_quota
 from app.core.quota.limits import limits_for
-from app.core.readers import begin_write
 from app.core.schemas import CurrentVersion, FieldError
 from app.core.writers import hold_membership
 
@@ -394,7 +394,6 @@ class AdminService:
         content = data.model_dump(exclude={"version"}, exclude_none=True)
         # the same content again succeeds, so a save whose response was lost can be resent
         if any(getattr(copy, name) != value for name, value in content.items()):
-            # read again: a deletion of the account erases reviews without the copy's lock
             review = await self._refuse_under_review(post_id)
             check_version(copy, data.version, _status(post))
             for name, value in content.items():
@@ -428,7 +427,7 @@ class AdminService:
             post_id, submission_id=submission_id, version=version
         )
         await self.check_reviewed_images(copy.body_markdown)
-        # a deletion of the account erases reviews without the copy's lock (design D16)
+        # a second safeguard, should something ever delete a review without the locks (design D16)
         if not await review_repositories.delete_review(self.session, post_id):
             raise review_gone()
         published = await self._publish_locked(copy, post, public_slug, None)
@@ -441,8 +440,14 @@ class AdminService:
     ) -> tuple[PostWorkingCopy, Post | None, str | None]:
         """The submission the site owner read, held as it was then until the commit: the working
         copy, its post and current slug. Whatever was read before the lock is judged again."""
+        try:
+            locked = await self._lock_copy(post_id)
+        except ForbiddenError, UnauthorizedError:
+            # the writer has left, or the account is gone: the owner is told about the submission,
+            # not about an account (design D16)
+            raise review_gone() from None
         # not this writer's any more, or deleted
-        if await self._lock_copy(post_id) is None:
+        if locked is None:
             raise review_gone()
         review = await review_repositories.lock_state(self.session, post_id)
         row = await self._find(post_id)
@@ -536,9 +541,9 @@ class AdminService:
         self, post_id: uuid.UUID, version: int, *, rate: KeyedWindowCounter
     ) -> AdminPost:
         """Hand the working copy to the site owner; what readers see does not change."""
-        if self.owner_id is not None:
-            # before the working copy's lock (design D16); a deleted account leaves no review behind
-            await begin_write(self.session, self.owner_id)
+        # This holds the writer's list row first, which is enough for leaving and for a deletion
+        # notice to take the review along. The account's lock must not be asked for after it: a
+        # notice takes the two the other way round (design D16).
         copy, post, public_slug, _ = await self._lock(post_id)
         check_version(copy, version, _status(post))
         if self.owner_id is None:
@@ -555,8 +560,8 @@ class AdminService:
         await self.check_reviewed_images(content["body_markdown"])
         if await repositories.find_slug_owner(self.session, content["slug"]) not in (None, post_id):
             raise _slug_taken()
-        # `create` counts under this lock too. The account's lock already makes one writer's
-        # submissions take turns; this one comes after the copy's and before the review's (D16).
+        # makes one writer's submissions take turns, so that two cannot both take the last place;
+        # after the copy's lock and before the review's (design D16)
         await lock_quota(self.session, f"posts:{self.owner_id}")
         review = await review_repositories.lock_state(self.session, post_id)
         # whoever lost the response of the first submission may send it again

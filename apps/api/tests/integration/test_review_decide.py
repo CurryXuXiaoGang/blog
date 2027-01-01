@@ -76,6 +76,12 @@ async def _return(
     return await client.post(f"{_REVIEWS}/{submission}/return", json={"reason": reason})
 
 
+async def _leave(client: httpx.AsyncClient, *, keep: bool) -> httpx.Response:
+    return await client.post(
+        "/api/v1/admin/my-data/leave", json={"keepPublished": keep, "confirm": True}
+    )
+
+
 async def _decide(client: httpx.AsyncClient, decision: str, submission: object) -> httpx.Response:
     return await (_approve if decision == "approve" else _return)(client, submission)
 
@@ -357,6 +363,8 @@ _BETWEEN = [
     "被另一个窗口通过",
     "被另一个窗口退回",
     "作者注销",
+    "作者退出",
+    "作者退出并保留",
     "版本变了",
     "换了作者",
     "归了站长",
@@ -393,6 +401,8 @@ async def test_通过的就是看到的那一版__找到之后加锁之前变了
         "被另一个窗口通过": lambda: _approve(owner, submission),
         "被另一个窗口退回": lambda: _return(owner, submission, "另一个原因"),
         "作者注销": lambda: _delete_account(reader),
+        "作者退出": lambda: _leave(writer, keep=False),
+        "作者退出并保留": lambda: _leave(writer, keep=True),
     }
     found = review_repositories.find_submission
     after: list[Any] = []

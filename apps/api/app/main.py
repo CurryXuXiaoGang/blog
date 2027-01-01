@@ -15,7 +15,6 @@ from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
 from app.content.interactions.cleanup import erase_deleted_account, run_cleanup
 from app.content.interactions.views_service import ViewDedupe, run_expiry
-from app.content.review.cleanup import erase_reviews
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
 from app.core.admin import install_private_middleware
@@ -151,7 +150,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.account_cleanups = list[AccountCleanup](
         [
             erase_deleted_account,
-            erase_reviews,
             account_cleanup(None if owner is None else owner.get_secret_value()),
         ]
     )

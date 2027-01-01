@@ -51,6 +51,7 @@ from tests.integration.author_content import (
     OWNED,
     PEN_NAME,
     SITE_OWNED,
+    add_reviews,
     image_row,
     owned_tables,
     rows_of,
@@ -166,6 +167,7 @@ async def test_删除全部内容__删除后(
     await seed_others(db_session)
     await seed_writer(db_session)
     url = await _published_with_image(app, writer)
+    await add_reviews(db_session, WRITER)
     public = ["/api/v1/posts/hello", f"/api/v1{url}", "/api/v1/authors/linyi"]
 
     async with same_app_client(app, sub=None) as reader:
@@ -290,6 +292,7 @@ async def test_退出写作__失败与站长_数据库出错时什么都不变(
     await seed_others(db_session)
     await seed_writer(db_session)
     await _published_with_image(app, writer)
+    await add_reviews(db_session, WRITER)
     before = await stored_rows(db_session)
     real = repositories.delete_member
 
@@ -474,6 +477,7 @@ async def test_保留并匿名__保留后(
         f"{_ADMIN}/posts/{off}/unpublish", json={"version": await _publish(app, writer, off)}
     )
     assert hidden.status_code == 200, hidden.text
+    await add_reviews(db_session, WRITER)
 
     await _keep(writer)
 
@@ -741,6 +745,8 @@ _WRITES = {
     "unpublish": "posts",
     "discard": "post_working_copies",
     "delete_draft": "post_working_copies",
+    "submit": "post_reviews",
+    "withdraw": "post_reviews",
     "profile": "author_profiles",
     "upload": "media",
     "delete_image": "media",
@@ -776,6 +782,10 @@ async def _prepared(
         return lambda: client.put(one, json={"version": 1, **content})
     if write == "delete_draft":
         return lambda: client.post(f"{one}/delete", json={"version": 1})
+    if write in ("submit", "withdraw"):
+        if write == "withdraw":
+            assert (await client.post(f"{one}/submit", json={"version": 1})).status_code == 200
+        return lambda: client.post(f"{one}/{write}", json={"version": 1})
     version = await _publish(app, client, post_id)
     if write == "discard":
         saved = await client.put(one, json={"version": version, **content, "title": "改"})
