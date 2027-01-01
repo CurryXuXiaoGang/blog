@@ -335,6 +335,40 @@ describe('接口结果归类', () => {
       { kind: 'review_required' },
     ],
     [
+      '每天新建草稿的上限_429 daily_draft_limit',
+      () => problem(429, 'daily_draft_limit', { params: { limit: 50 }, retryAfterSeconds: 3600 }),
+      { kind: 'daily_draft_limit', limit: 50, seconds: 3600 },
+    ],
+    [
+      '写请求的频率上限_429 too_fast',
+      () => problem(429, 'too_fast', { retryAfterSeconds: 40 }),
+      { kind: 'too_fast', seconds: 40 },
+    ],
+    [
+      '写请求的频率上限_429 too_fast 的 0 秒不当成没说',
+      () => problem(429, 'too_fast', { retryAfterSeconds: 0 }),
+      { kind: 'too_fast', seconds: 0 },
+    ],
+    [
+      '写请求的频率上限_429 too_fast 只有 Retry-After',
+      () =>
+        new Response(JSON.stringify({ code: 'too_fast' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '7' },
+        }),
+      { kind: 'too_fast', seconds: 7 },
+    ],
+    [
+      '写请求的频率上限_429 too_fast 没说多久',
+      () => problem(429, 'too_fast'),
+      { kind: 'too_fast', seconds: 60 },
+    ],
+    [
+      '同时进行的写请求上限_429 leave_busy',
+      () => problem(429, 'leave_busy', { retryAfterSeconds: 5 }),
+      { kind: 'leave_busy' },
+    ],
+    [
       '正在编辑的草稿已被删除_410 post_deleted',
       () => problem(410, 'post_deleted'),
       { kind: 'deleted' },
@@ -351,6 +385,11 @@ describe('接口结果归类', () => {
     ],
     ['保存状态与错误提示_400 无 code', () => problem(400), { kind: 'server', status: 400 }],
     ['保存状态与错误提示_413', () => problem(413), { kind: 'too_large' }],
+    [
+      '请求体先收完再处理_408 当作网络慢',
+      () => problem(408, 'request_timeout'),
+      { kind: 'network' },
+    ],
   ])('%s', async (_, response, failure) => {
     vi.spyOn(Date, 'now').mockReturnValue(1_798_380_000_000)
     answer([response])
@@ -477,6 +516,30 @@ describe('上传图片', () => {
     await expect(api.uploadImage(ID, blob)).resolves.toEqual(failed({ kind: 'server', status }))
   })
 
+  it('别人传图不挡住站长 / 同一个人同时传两张：带出代号，后面的照常传', async () => {
+    answer([() => problem(429, 'upload_busy', { retryAfterSeconds: 5 })])
+
+    await expect(api.uploadImage(ID, blob)).resolves.toStrictEqual(
+      failed({ kind: 'refused', code: 'upload_busy' }),
+    )
+  })
+
+  it('写请求的频率上限 / 上传得 429 too_fast', async () => {
+    answer([() => problem(429, 'too_fast', { retryAfterSeconds: 40 })])
+
+    await expect(api.uploadImage(ID, blob)).resolves.toStrictEqual(
+      failed({ kind: 'too_fast', seconds: 40 }),
+    )
+  })
+
+  it('别人传图不挡住站长 / 传得太慢：后端回 408', async () => {
+    answer([() => problem(408, 'upload_timeout', { detail: '网速太慢，超时了' })])
+
+    await expect(api.uploadImage(ID, blob)).resolves.toStrictEqual(
+      failed({ kind: 'refused', code: 'upload_timeout' }),
+    )
+  })
+
   it('登录过期先续期再传一次', async () => {
     answer([expired, () => json(201, media)])
 
@@ -518,6 +581,24 @@ describe('上传图片', () => {
       `POST ${media}/delete`,
       `POST ${media}/restore`,
     ])
+  })
+
+  it('别人删图不挡住站长 / 等太久就放弃：页面等 20 秒，比后端长', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    answer([() => json(200, { id: ID })])
+
+    await api.removeImage(ID)
+    await api.restoreImage(ID)
+
+    expect(timeout.mock.calls).toEqual([[20000], [20000]])
+  })
+
+  it('写请求的频率上限 / 删除与恢复得 429 too_fast', async () => {
+    answer([() => problem(429, 'too_fast', { retryAfterSeconds: 40 })])
+    const limited = failed({ kind: 'too_fast', seconds: 40 })
+
+    await expect(api.removeImage(ID)).resolves.toEqual(limited)
+    await expect(api.restoreImage(ID)).resolves.toEqual(limited)
   })
 
   it('找不回的图片带出接口的原因', async () => {

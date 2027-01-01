@@ -65,7 +65,11 @@ export const zh = {
   dailyLimit: '今天已传满 {n} 张，明天 00:00 后恢复',
   storageFull: '图片已用 {used}（上限 {limit}）。删掉不用的图片，30 天后腾出空间',
   siteFull: '全站图片空间已满，请联系站长',
+  uploadBusy: '另一张图片还在上传，请稍后重试',
   draftLimit: '草稿已达 {n} 篇，删掉一些再建',
+  dailyDraftLimit: '今天新建的草稿已达 {n} 篇，明天 00:00 后恢复',
+  tooFast: '操作太快，{n} 秒后再试',
+  tooFastSaving: '写得太快，{n} 秒后自动再保存',
   pendingLimit: '最多同时有 {n} 篇等待审核',
   submitLimit: '24 小时内最多提交 {n} 次，从第一次提交算起满 24 小时后恢复',
   submitLimitUntil: '24 小时内最多提交 {n} 次，{time} 以后可以再提交',
@@ -335,6 +339,7 @@ export const zh = {
   leaveAction: '退出写作',
   leaving: '正在退出…',
   leaveFailed: '没有退出成功',
+  leaveBusy: '上一次退出还在处理，请稍后再试',
   left: '已退出写作',
 }
 
@@ -401,7 +406,12 @@ export const en: Record<WriteKey, string> = {
   storageFull:
     'Images use {used} (limit {limit}). Delete unused ones; the space is freed after 30 days',
   siteFull: 'The site’s image storage is full. Contact the site owner',
+  uploadBusy: 'Another image is still uploading. Try again shortly',
   draftLimit: 'You already have {n} drafts. Delete some before starting a new one',
+  dailyDraftLimit:
+    'You’ve reached today’s limit of {n} new drafts. You can start new ones after 00:00 tomorrow',
+  tooFast: 'Too many changes at once. Try again in {n}\u00a0s',
+  tooFastSaving: 'Saving too often. It will save again in {n}\u00a0s',
   pendingLimit: 'Up to {n} posts can wait for review at the same time',
   submitLimit:
     'You can submit up to {n} times in the 24 hours after your first submission. You can submit again once those 24 hours are over',
@@ -688,6 +698,7 @@ export const en: Record<WriteKey, string> = {
   leaveAction: 'Stop writing here',
   leaving: 'Leaving…',
   leaveFailed: 'Leaving didn’t work',
+  leaveBusy: 'Your last request to leave is still being processed. Try again shortly',
   left: 'You have stopped writing here',
 }
 

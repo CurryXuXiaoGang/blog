@@ -602,6 +602,8 @@ function EditForm(props: FormProps) {
             <div className={styles.recreating}>
               <SaveFailure
                 failure={failure}
+                // Not the autosave wording: a deleted draft is not saved again by itself.
+                what="saveFailed"
                 button={t('saveAsNew')}
                 authUrl={authUrl}
                 onRetry={() => {

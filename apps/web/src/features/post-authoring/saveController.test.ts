@@ -5440,3 +5440,307 @@ describe('站长的编辑页不变：恢复旧备份时有操作没完', () => {
     expect(save.mock.calls).toEqual([[ID, 6, wrote('旧备份')]])
   })
 })
+
+describe('写请求的频率上限与每天新建草稿的上限', () => {
+  const tooFast = (seconds: number) => failed({ kind: 'too_fast', seconds })
+  const daily = (seconds: number) => failed({ kind: 'daily_draft_limit', limit: 50, seconds })
+  const online = () => window.dispatchEvent(new Event('online'))
+  function hide() {
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    state.mockRestore()
+  }
+
+  /** 甲 was refused; the server said to wait `seconds`. */
+  async function limited(seconds: number) {
+    start(post(1, written('')))
+    save.mockResolvedValueOnce(tooFast(seconds))
+    controller.edit(written('甲'))
+    await pass(3000)
+    expect(save).toHaveBeenCalledTimes(1)
+  }
+
+  it('写请求的频率上限 / 连续写：到时间前打字、切走、联网都不发，到时间后存一次最新的', async () => {
+    await limited(40)
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      failure: { kind: 'too_fast', seconds: 40 },
+    })
+
+    for (let second = 0; second < 40; second += 1) {
+      controller.edit(written(`甲${second}`))
+      hide()
+      online()
+      await pass(1000)
+    }
+    await pass(999)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      fields: written('甲39'),
+      failure: { kind: 'too_fast' },
+    })
+    await pass(1)
+
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenLastCalledWith(ID, 1, wrote('甲39'))
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false, failure: undefined })
+    await pass(120_000)
+    expect(save).toHaveBeenCalledTimes(2)
+  })
+
+  it('写请求的频率上限 / 连续写：Retry-After 为 0 时也等 1 秒', async () => {
+    await limited(0)
+
+    await pass(999)
+    expect(save).toHaveBeenCalledTimes(1)
+    await pass(1)
+    expect(save).toHaveBeenCalledTimes(2)
+  })
+
+  it('写请求的频率上限 / 连续写：又被拒就再等那么久，不连着重试', async () => {
+    await limited(10)
+    save.mockResolvedValueOnce(tooFast(20))
+
+    await pass(11_000)
+    expect(save).toHaveBeenCalledTimes(2)
+    await pass(20_999)
+    expect(save).toHaveBeenCalledTimes(2)
+    await pass(1)
+    expect(save).toHaveBeenCalledTimes(3)
+  })
+
+  it('写请求的频率上限 / 连续写：作者点保存照发，成功后不再等，也不多存一次', async () => {
+    await limited(40)
+
+    expect(await controller.flush()).toBe(true)
+    expect(save).toHaveBeenCalledTimes(2)
+    await pass(60_000)
+    expect(save).toHaveBeenCalledTimes(2)
+
+    controller.edit(written('甲乙'))
+    await pass(3000)
+    expect(save).toHaveBeenCalledTimes(3)
+  })
+
+  it('写请求的频率上限 / 连续写：点保存途中接着打的字，成功后照常自动保存', async () => {
+    await limited(40)
+    const slow = later<Awaited<ReturnType<AdminApi['save']>>>()
+    save.mockReturnValueOnce(slow.promise)
+    const saving = controller.flush()
+    await pass(0)
+    controller.edit(written('甲乙'))
+    slow.answer({ ok: true, data: post(2, written('甲')) })
+    await saving
+    await pass(3000)
+
+    expect(save).toHaveBeenCalledTimes(3)
+    expect(save).toHaveBeenLastCalledWith(ID, 2, wrote('甲乙'))
+  })
+
+  it('写请求的频率上限 / 连续写：点保存断网后联网，仍等到时间', async () => {
+    await limited(40)
+    save.mockResolvedValueOnce(failed({ kind: 'network' }))
+    await controller.flush()
+    online()
+    controller.edit(written('甲乙'))
+    await pass(40_999)
+    expect(save).toHaveBeenCalledTimes(2)
+
+    await pass(1)
+    expect(save).toHaveBeenCalledTimes(3)
+  })
+
+  it('写请求的频率上限 / 连续写：被拒的请求还在路上时打的字，也等到时间', async () => {
+    start(post(1, written('')))
+    const slow = later<Awaited<ReturnType<AdminApi['save']>>>()
+    save.mockReturnValueOnce(slow.promise)
+    controller.edit(written('甲'))
+    await pass(3000)
+    controller.edit(written('甲乙'))
+    await pass(3000)
+    slow.answer(tooFast(40))
+    await pass(40_999)
+    expect(save).toHaveBeenCalledTimes(1)
+
+    await pass(1)
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenLastCalledWith(ID, 1, wrote('甲乙'))
+  })
+
+  it('写请求的频率上限 / 连续写：到时间时在组字，组完再存', async () => {
+    await limited(10)
+    controller.setComposing(true)
+    controller.edit(written('甲yi'))
+    await pass(15_000)
+    expect(save).toHaveBeenCalledTimes(1)
+
+    controller.edit(written('甲乙'))
+    controller.setComposing(false)
+    await pass(0)
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenLastCalledWith(ID, 1, wrote('甲乙'))
+  })
+
+  it('写请求的频率上限 / 连续写：改回原样就不用存；再改又写明要等', async () => {
+    await limited(40)
+    controller.edit(written(''))
+    expect(controller.state).toMatchObject({ phase: 'saved', failure: undefined })
+
+    controller.edit(written('乙'))
+    expect(controller.state).toMatchObject({ phase: 'failed', failure: { kind: 'too_fast' } })
+    controller.edit(written(''))
+    await pass(60_000)
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
+  it('写请求的频率上限 / 连续写：电脑睡过了时间，醒来打字照常自动保存', async () => {
+    await limited(40)
+    // The clock went on, the timers did not.
+    vi.setSystemTime(Date.now() + 3_600_000)
+    controller.edit(written('甲乙'))
+    await pass(3000)
+
+    expect(save).toHaveBeenCalledTimes(2)
+    await pass(60_000)
+    expect(save).toHaveBeenCalledTimes(2)
+  })
+
+  it('写请求的频率上限 / 离开页面后定时器不再触发，备份还在', async () => {
+    setBackupScope('')
+    start(post(1, written('')))
+    const keeper = keepBackup({
+      id: ID,
+      read: () => controller.state,
+      onAvailable: () => {},
+    })
+    onChange.mockImplementation(() => keeper.changed())
+    save.mockResolvedValue(tooFast(40))
+    controller.edit(written('甲'))
+    await pass(3000)
+    controller.edit(written('甲乙'))
+    await pass(5000)
+    expect(listBackups()).toMatchObject([{ id: ID, data: { bodyMarkdown: '甲乙' } }])
+
+    keeper.close()
+    controller.dispose()
+    await pass(120_000)
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(listBackups()).toMatchObject([{ id: ID, data: { bodyMarkdown: '甲乙' } }])
+  })
+
+  it('写请求的频率上限 / 发布太快：不自己重发，改的字也等到时间再存', async () => {
+    start(post(1, written('正文')))
+    publish.mockResolvedValue(tooFast(40))
+    await controller.act('publish', controller.state)
+    expect(controller.state).toMatchObject({
+      failure: undefined,
+      action: { kind: 'publish', failure: { kind: 'too_fast', seconds: 40 } },
+    })
+
+    controller.edit(written('正文续'))
+    await pass(40_999)
+    expect(save).not.toHaveBeenCalled()
+    expect(controller.state.failure).toBeUndefined()
+    await pass(1)
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(publish).toHaveBeenCalledTimes(1)
+    // Saved by now, but still not published.
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      action: { kind: 'publish', failure: { kind: 'too_fast' } },
+    })
+  })
+
+  it.each(['publish', 'unpublish'] as const)(
+    '写请求的频率上限 / 有没保存的字时 %s：存不上就没做成，自动保存以后也还写着',
+    async (kind) => {
+      start(post(1, written('正文'), { status: 'published', publicSlug: 'a' }))
+      save.mockResolvedValueOnce(tooFast(40))
+      controller.edit(written('正文续'))
+
+      const result = await controller.act(kind, controller.state)
+
+      const notDone = { kind, failure: { kind: 'too_fast', seconds: 40 }, unsure: false }
+      expect(result).toEqual(tooFast(40))
+      expect(controller.state).toMatchObject({
+        phase: 'failed',
+        failure: { kind: 'too_fast', seconds: 40 },
+        action: notDone,
+      })
+      // Hidden with nothing to save, and back with something: the save was refused too.
+      controller.edit(written('正文'))
+      expect(controller.state.failure).toBeUndefined()
+      controller.edit(written('正文再续'))
+      expect(controller.state.failure).toMatchObject({ kind: 'too_fast' })
+      await pass(40_999)
+      expect(save).toHaveBeenCalledTimes(1)
+      await pass(1)
+
+      expect(save).toHaveBeenCalledTimes(2)
+      expect(publish).not.toHaveBeenCalled()
+      expect(unpublish).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({ phase: 'saved', action: notDone })
+    },
+  )
+
+  it('每天新建草稿的上限 / 没建过就点发布：写明没发布，到时间后只存不发', async () => {
+    start(null)
+    create.mockResolvedValueOnce(daily(3600))
+    controller.edit(written('新的一篇'))
+
+    await controller.act('publish', controller.state)
+    await pass(3_601_000)
+
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(publish).not.toHaveBeenCalled()
+    expect(controller.state).toMatchObject({
+      phase: 'saved',
+      action: { kind: 'publish', failure: { kind: 'daily_draft_limit', limit: 50 } },
+    })
+  })
+
+  it('每天新建草稿的上限 / 反复新建再删除：恢复前不重试，到时间后建一次，输入都在', async () => {
+    start(null)
+    create.mockResolvedValueOnce(daily(7200))
+    controller.edit(written('新的一篇'))
+    await pass(3000)
+    controller.edit(written('新的一篇续'))
+    hide()
+    online()
+    await pass(7_200_999)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      phase: 'failed',
+      dirty: true,
+      post: null,
+      fields: written('新的一篇续'),
+      failure: { kind: 'daily_draft_limit', limit: 50 },
+    })
+    await pass(1)
+
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(create).toHaveBeenLastCalledWith(ID, wrote('新的一篇续'))
+    expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+  })
+
+  it('写请求的频率上限 / 另存为新草稿太快：不自己重来', async () => {
+    start(post(1, written('原样')))
+    save.mockResolvedValue(failed({ kind: 'not_found' }))
+    controller.edit(written('甲'))
+    await pass(3000)
+    create.mockResolvedValue(tooFast(40))
+
+    expect(await controller.saveAsNew()).toBe(false)
+    await pass(120_000)
+
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(controller.state).toMatchObject({
+      gone: true,
+      fields: written('甲'),
+      failure: { kind: 'too_fast', seconds: 40 },
+    })
+  })
+})

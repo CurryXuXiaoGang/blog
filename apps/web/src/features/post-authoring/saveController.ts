@@ -177,11 +177,19 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
 /** Why an action was refused that saving does nothing about: the notice stays. */
 const OUTLAST_SAVES: ReadonlySet<AdminFailure['kind']> = new Set([
   'validation',
+  'too_fast',
+  'daily_draft_limit',
   'pending_limit',
   'submit_limit',
   'owner_publishes',
   'review_required',
 ])
+
+/** Whether the server said to wait, after which the page saves again by itself. */
+export const mustWait = (
+  failure: AdminFailure | undefined,
+): failure is AdminFailure & { kind: 'too_fast' | 'daily_draft_limit' } =>
+  failure?.kind === 'too_fast' || failure?.kind === 'daily_draft_limit'
 
 /** The content of a post, or of an answer or a backup from before the optional fields. */
 type Content = PostInputFields
@@ -384,6 +392,15 @@ export function createSaveController(options: Options): SaveController {
   let disposed = false
   let idle: ReturnType<typeof setTimeout> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
+  /**
+   * The server said to wait: until then nothing is saved unless the author clicks, and then once
+   * (design D9). `told` is what the save was refused with; an action has a notice of its own.
+   */
+  let limit: {
+    until: number
+    timer: ReturnType<typeof setTimeout>
+    told: AdminFailure | undefined
+  } | null = null
 
   /** Every write goes through here, so each one uses the version the one before it returned. */
   let queue: Promise<unknown> = Promise.resolve()
@@ -398,6 +415,9 @@ export function createSaveController(options: Options): SaveController {
   /** The inputs were replaced: nothing in them was set here. */
   const forgetMine = () => tracks.forEach((track) => (track.mine = track.picked = false))
   const trackOf = (field: OptionalField) => tracks.find(({ name }) => name === field)!
+
+  /** By the clock too: timers stand still while the computer sleeps. */
+  const held = () => limit !== null && Date.now() < limit.until
 
   const stopped = () =>
     gone || conflict !== undefined || (failure !== undefined && STOPS_AUTOSAVE.has(failure.kind))
@@ -458,6 +478,25 @@ export function createSaveController(options: Options): SaveController {
     clearTimeout(idle)
     clearTimeout(deadline)
     idle = deadline = undefined
+  }
+
+  function release() {
+    clearTimeout(limit?.timer)
+    limit = null
+  }
+
+  /** Waits as long as the server said, if that is why it refused. */
+  function hold(refused: AdminFailure, told?: AdminFailure) {
+    if (disposed || !mustWait(refused)) return
+    clearTimers()
+    release()
+    // The server leaves out the part of a second.
+    const wait = (refused.seconds + 1) * 1000
+    const timer = setTimeout(() => {
+      limit = null
+      autosave()
+    }, wait)
+    limit = { until: Date.now() + wait, timer, told }
   }
 
   // A job must never wait for flush(): that is queued behind the job itself, so both would hang.
@@ -603,7 +642,7 @@ export function createSaveController(options: Options): SaveController {
    * The post was found waiting for the site owner. It takes no save, so there is nothing to choose
    * about yet: what is unsaved here stays, grown from the version it grew from.
    */
-  function hold(latest: AdminPost) {
+  function foundWaiting(latest: AdminPost) {
     // Also when the review was over before this page could read it.
     reviewed = true
     const moved = latest.version !== baseVersion
@@ -633,7 +672,7 @@ export function createSaveController(options: Options): SaveController {
   async function reread(): Promise<AdminResult<AdminPost>> {
     const latest = await api.get(id)
     if (!latest.ok) behind = true
-    else if (!recognise(latest.data)) hold(latest.data)
+    else if (!recognise(latest.data)) foundWaiting(latest.data)
     return latest
   }
 
@@ -732,7 +771,7 @@ export function createSaveController(options: Options): SaveController {
       return { next: 'save' }
     }
     if (isPending(latest.data)) {
-      hold(latest.data)
+      foundWaiting(latest.data)
       return { next: 'nothing', failure: { kind: 'under_review' } }
     }
     return { next: 'nothing', failure: clash(latest.data) }
@@ -913,7 +952,7 @@ export function createSaveController(options: Options): SaveController {
     const { byHand, done } = waiting!
     waiting = null
     if (disposed || holding || gone || conflict) return false
-    if ((resting() || paused) && !byHand) return false
+    if ((resting() || paused || held()) && !byHand) return false
     if (composing) {
       overdue = { byHand: byHand || overdue?.byHand === true }
       return false
@@ -931,7 +970,13 @@ export function createSaveController(options: Options): SaveController {
     failure = await write(fields)
     writing = null
     if (failure && isDeleted(failure)) vanish()
+    if (failure) hold(failure, failure)
     const saved = !failure && post !== null
+    if (saved && limit) {
+      release()
+      // Typed during this save, when nothing was scheduled yet.
+      if (isDirty()) schedule()
+    }
     // The action failed on who was asking or on the server, and neither is in the way any more.
     if (saved && action && !action.unsure && !OUTLAST_SAVES.has(action.failure.kind)) {
       action = undefined
@@ -960,7 +1005,7 @@ export function createSaveController(options: Options): SaveController {
   const autosave = () => void request(false)
 
   function schedule() {
-    if (resting()) return
+    if (resting() || held()) return
     clearTimeout(idle)
     if (!composing) idle = setTimeout(autosave, IDLE_MS)
     deadline ??= setTimeout(() => {
@@ -977,6 +1022,7 @@ export function createSaveController(options: Options): SaveController {
 
   /** Ends an action that was not done, or not known to be. */
   function giveUp(kind: ActionFailure['kind'], failure: AdminFailure, unsure: boolean) {
+    hold(failure)
     if (isDeleted(failure)) vanish()
     // Without a conflict to settle, the inputs only followed; `refreshed` says so already.
     else if (failure.kind !== 'conflict' || conflict || unsure)
@@ -994,6 +1040,7 @@ export function createSaveController(options: Options): SaveController {
     failure = undefined
     action = undefined
     unconfirmed = null
+    release()
     follow(latest)
     // A save without an answer may still arrive, unless the version has moved on.
     if (unanswered && latest.version !== unanswered.version) unanswered = null
@@ -1060,7 +1107,7 @@ export function createSaveController(options: Options): SaveController {
     const moved = !own || data.version !== known.version
     if (!moved) post = data
     else if (own) follow(data)
-    else if (isPending(data)) hold(data)
+    else if (isPending(data)) foundWaiting(data)
     else clash(data)
     if (moved) return askAgain('submit', data)
     return obstacle(data, seen) ? ({ ok: false, failure: conflictWith(data) } as const) : null
@@ -1082,6 +1129,10 @@ export function createSaveController(options: Options): SaveController {
     if (kind === 'submit' && !ready && isPending(post) && !same(post!, seen.post ?? BLANK)) {
       // Submitted elsewhere with something else in it, so what is here could not be saved.
       refreshed = true
+    }
+    if (!ready && !disposed && !gone && !conflict && mustWait(failure)) {
+      // What was typed is saved later by itself, the action is not: the author has to be told.
+      action = { kind, failure, unsure: false, fields }
     }
     if (!ready || disposed || gone || conflict || !post) return refusal()
     const doubtful = unconfirmed !== null
@@ -1111,8 +1162,8 @@ export function createSaveController(options: Options): SaveController {
       shifted || !sameStatus(seen) || (handsOver(kind) && !same(before, asSeen(seen)))
     if (kind !== 'withdraw' && differs()) return askAgain(kind, before)
     if (kind === 'submit') {
-      const held = await lookFirst(before, seen)
-      if (held) return held
+      const halted = await lookFirst(before, seen)
+      if (halted) return halted
       before = post
       // The answer may have told a field that was not known.
       if (differs()) return askAgain(kind, before)
@@ -1154,7 +1205,7 @@ export function createSaveController(options: Options): SaveController {
         return succeed(kind, latest.data, seen)
       }
       if (!own) {
-        if (isPending(latest.data)) hold(latest.data)
+        if (isPending(latest.data)) foundWaiting(latest.data)
         else clash(latest.data)
         return askAgain(kind, latest.data)
       }
@@ -1323,6 +1374,7 @@ export function createSaveController(options: Options): SaveController {
     gone = false
     // Sent for the old draft; this one was never asked to be deleted.
     removalSent = false
+    release()
     const answer: AdminPost = result.data
     // An earlier attempt may have got through; then what was typed since goes on top.
     if (answer.version > 1 && !matches(answer, sent)) failure = clash(answer)
@@ -1335,6 +1387,7 @@ export function createSaveController(options: Options): SaveController {
   function stop() {
     disposed = true
     clearTimers()
+    release()
     window.removeEventListener('online', online)
     document.removeEventListener('visibilitychange', hidden)
   }
@@ -1369,6 +1422,8 @@ export function createSaveController(options: Options): SaveController {
       paused = false
       if (conflict && same(fields, conflict.theirs)) settle(conflict.theirs)
       if (!isDirty() && !stopped()) failure = undefined
+      // Something to save again, which still has to wait.
+      else if (held() && !writing) failure ??= limit?.told
       // Restored content may have come with an older version; what is here now did not.
       if (post && !isDirty()) baseVersion = post.version
       schedule()

@@ -37,12 +37,13 @@ from app.core.quota import (
     ByteBudget,
     DailyByteCounter,
     day_start,
+    lock_media_id,
     lock_quota,
     seconds_to_next_day,
 )
-from app.core.quota.limits import SITE_IMAGE_BYTES, limits_for
+from app.core.quota.limits import GUEST_IMAGE_BYTES, limits_for
 from app.core.storage import ObjectStorage, StorageUnavailable
-from app.core.writers import hold_membership
+from app.core.writers import hold_membership, lock_member
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 # how long a deleted image can be restored, and so still takes up room
@@ -155,6 +156,10 @@ def trash_key(media: Media) -> str:
     return f"trash/{media.id.hex}.{media.ext}"
 
 
+def _at_any_time() -> None:
+    """The site owner's deletes and restores have no time limit."""
+
+
 @dataclass
 class Reading:
     """An image in memory, holding its share of the byte budget until `release` is called."""
@@ -195,9 +200,15 @@ class MediaService:
 
     async def upload(self, media_id: uuid.UUID, data: bytes) -> tuple[AdminMedia, bool]:
         """The stored image, and whether this request is the one that stored it."""
+        # held until commit, over the write to storage too: uploads of one pool queue, and none
+        # slips past; the site owner never waits for anybody else
+        await lock_quota(self._session, "media:owner" if self._owner_id is None else "media:guests")
+        # the two pools share the ids: without this, both could take one and the later write to
+        # storage would replace the other's bytes. Always after the pool's lock, so no deadlock.
+        await lock_media_id(self._session, media_id)
+        # only now: held while waiting above, it would make this writer's leaving and deletion
+        # notice wait for another writer's storage. Neither takes these locks, so no deadlock.
         await hold_membership(self._session, self._owner_id)
-        # held until commit, over the write to storage too: uploads queue, and none slips past
-        await lock_quota(self._session, "media")
         now = self._clock()
         existing = await repositories.find(self._session, media_id, owner_id=self._owner_id)
         # someone else's id is refused like a deleted one, and nothing of that image is told
@@ -331,45 +342,69 @@ class MediaService:
 
     async def delete(self, media_id: uuid.UUID) -> None:
         """Hide the image at once and keep its bytes while it can come back."""
+        await self.hide(media_id)
+        # also when it was already gone, perhaps with the original left behind
+        await self.remove_leftover(media_id, if_deleted=True)
+
+    async def restore(self, media_id: uuid.UUID) -> AdminMedia:
+        media = await self._unhide(media_id, _at_any_time)
+        # also when nothing was deleted: an earlier restore may have left the copy behind
+        await self.remove_leftover(media_id, if_deleted=False)
+        return self._view(media, await self._usage(self._clock()))
+
+    async def hide(
+        self, media_id: uuid.UUID, before_commit: Callable[[], None] = _at_any_time
+    ) -> None:
+        """A delete without `remove_leftover`; `before_commit` raises to call it off."""
         await hold_membership(self._session, self._owner_id)
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise image_not_found()
-        # already gone, perhaps with the original left behind: deleting again tries that once more
         if media.deleted_at:
-            await self._remove(media_id, object_key(media), if_deleted=True)
             return
         # "no source" can also be "access denied": either way there is nothing to restore from
         if not await self._storage.copy(object_key(media), trash_key(media)):
             logger.error("image object not copied: %s", object_key(media))
             raise StorageUnavailable
+        before_commit()
         media.deleted_at = self._clock()
         await self._session.commit()
-        await self._remove(media_id, object_key(media), if_deleted=True)
 
-    async def restore(self, media_id: uuid.UUID) -> AdminMedia:
+    async def bring_back(
+        self, media_id: uuid.UUID, before_commit: Callable[[], None]
+    ) -> AdminMedia:
+        """A restore without `remove_leftover`; `before_commit` raises to call it off."""
+        # the same before and after, and nothing may fail once the image is back
+        usage = await self._usage(self._clock())
+        return self._view(await self._unhide(media_id, before_commit), usage)
+
+    async def _unhide(self, media_id: uuid.UUID, before_commit: Callable[[], None]) -> Media:
         await hold_membership(self._session, self._owner_id)
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise image_not_found()
-        now = self._clock()
         if media.deleted_at:
-            if media.deleted_at < now - RECOVERY:
+            if media.deleted_at < self._clock() - RECOVERY:
                 raise _gone()
             if not await self._storage.copy(trash_key(media), object_key(media)):
                 logger.error("image object missing: %s", trash_key(media))
                 raise _gone()
+            before_commit()
             media.deleted_at = None
             await self._session.commit()
-        # also when nothing was deleted: an earlier restore may have left the copy behind
-        await self._remove(media_id, trash_key(media), if_deleted=False)
-        return self._view(media, await self._usage(now))
+        return media
 
-    async def _remove(self, media_id: uuid.UUID, key: str, *, if_deleted: bool) -> None:
-        """Drop the copy that a committed delete or restore left behind. Locked (again), because
-        the opposite action may have come in between and need it."""
+    async def remove_leftover(self, media_id: uuid.UUID, *, if_deleted: bool) -> None:
+        """Drop the copy that a delete (`if_deleted`) or a restore left behind. Locked (again),
+        because the opposite action may have come in between and need it."""
+        # before the image, as every other write: leaving and the deletion notice lock in this
+        # order too, and would keep the writer's row while they wait for the image. A writer who
+        # is gone has no image here any more.
+        if self._owner_id is not None:
+            await lock_member(self._session, self._owner_id)
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media and (media.deleted_at is not None) == if_deleted:
+            key = object_key(media) if if_deleted else trash_key(media)
             try:
                 await self._storage.delete(key)
             except StorageUnavailable:
@@ -468,11 +503,14 @@ class MediaService:
         return Reading(data, _CONTENT_TYPES[media.ext], release)
 
     async def _check_bytes(self, size: int, usage: MediaUsage, now: datetime) -> None:
-        """Refuse `size` more bytes past the writer's own limit, then past the site's."""
+        """Refuse `size` more bytes past the writer's own limit, then, unless the writer is the
+        site owner, past what everybody else may keep together."""
         if usage.total_bytes + size > usage.total_limit_bytes:
             raise _storage_full(usage.total_bytes, usage.total_limit_bytes)
-        everyone = await repositories.stored_bytes_all(self._session, deleted_after=now - RECOVERY)
-        if everyone + size > SITE_IMAGE_BYTES:
+        if self._owner_id is None:
+            return
+        guests = await repositories.stored_bytes_guests(self._session, deleted_after=now - RECOVERY)
+        if guests + size > GUEST_IMAGE_BYTES:
             # the sentence alone: no amount of anybody's
             raise ConflictError("全站图片空间已满，请联系站长", extra={"code": "site_full"})
 

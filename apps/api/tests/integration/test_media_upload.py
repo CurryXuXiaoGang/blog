@@ -27,6 +27,7 @@ from app.content.media import service as media_service
 from app.content.media.models import Media
 from app.core.images import CleanImage
 from app.core.quota import lock_quota
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER
 from tests.image_samples import jpeg, png, png_chunk
 from tests.integration.admin_client import (
     SITE,
@@ -47,7 +48,7 @@ _MB = 1024 * 1024
 _FILE_LIMIT = 5 * _MB
 _TOTAL_LIMIT = 2 * 1024**3
 _WRITER_LIMIT = 200 * _MB
-_SITE_LIMIT = 5 * 1024**3
+_GUEST_LIMIT = 3 * 1024**3
 _SITE_FULL = "全站图片空间已满，请联系站长"
 _DAY_FULL = "今天已传满 50 张，明天 00:00 后恢复"
 _FULL = "图片已用 1.99 GB（上限 2 GB）。删掉不用的图片，30 天后腾出空间"
@@ -366,10 +367,13 @@ async def test_上传可安全重试__同一编号并发只存一张(
 
 
 async def _queued(
-    session: AsyncSession, *requests: Awaitable[httpx.Response]
+    session: AsyncSession,
+    *requests: Awaitable[httpx.Response],
+    locks: tuple[str, ...] = ("media:owner",),
 ) -> list[httpx.Response]:
-    """Holds the quota lock until every request waits for it, so that they really overlap."""
-    await lock_quota(session, "media")
+    """Holds the quota locks until every request waits for one, so that they really overlap."""
+    for name in locks:
+        await lock_quota(session, name)
     waiting = text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
     tasks = [asyncio.ensure_future(request) for request in requests]
     for _ in range(1000):  # about ten seconds
@@ -519,30 +523,32 @@ async def test_上传上限__受邀作者总量(
     assert _keys(bucket) == []
 
 
-@pytest.mark.parametrize("actor", [WRITER, None], ids=["受邀作者", "站长"])
 async def test_上传上限__全站满了(
     app: FastAPI,
     postgres_url: str,
     author: httpx.AsyncClient,
     db_session: AsyncSession,
     bucket: Any,
-    actor: str | None,
 ) -> None:
+    """The others' pool is full: 甲 is refused, the site owner is not."""
     await add_writer(db_session, WRITER)
     data = png(20, 10)
-    others = _SITE_LIMIT - _MB - len(data) + 1
+    others = _GUEST_LIMIT - _MB - len(data) + 1
     await _add(
         db_session,
-        _row(size_bytes=_MB, user_id=actor),
+        _row(size_bytes=_MB, user_id=WRITER),
+        *_filling(1024**3, user_id=None),
         *_filling(others, user_id=WRITER_B),
     )
 
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
-        response = await _put(writer if actor else author, data)
+        refused = await _put(writer, data)
+    assert _keys(bucket) == []
+    accepted = await _put(author, data)
 
-    _assert_problem(response, 409, "site_full")
+    _assert_problem(refused, 409, "site_full")
     # the fixed sentence and nothing else: no amount of anybody's
-    assert response.json() == {
+    assert refused.json() == {
         "type": "about:blank",
         "title": "Conflict",
         "status": 409,
@@ -552,53 +558,161 @@ async def test_上传上限__全站满了(
         "error": "Conflict",
         "code": "site_full",
     }
-    assert _keys(bucket) == []
+    assert accepted.status_code == 201, accepted.text
 
 
-async def test_上传上限__全站仍计删除不到30天的(
-    author: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+async def test_上传上限__站长自己满了不影响别人(
+    app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
+    await add_writer(db_session, WRITER)
+    data = png(20, 10)
+    await _add(db_session, *_filling(_TOTAL_LIMIT - len(data) + 1, user_id=None))
+
+    refused = await _put(author, data)
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        accepted = await _put(writer, data)
+
+    _assert_problem(refused, 409, "storage_full")
+    assert accepted.status_code == 201, accepted.text
+
+
+# what leaving writes in place of the account id, on what stays public and on what is deleted
+@pytest.mark.parametrize(
+    ("deleted_at", "left_by"),
+    [(None, KEPT_OWNER), (_NOW - timedelta(days=29), REMOVED_OWNER)],
+    ids=["保留的在用", "删除29天仍可恢复"],
+)
+async def test_上传上限__全站仍计退出后留下的图和删除不到30天的(
+    app: FastAPI,
+    postgres_url: str,
+    db_session: AsyncSession,
+    bucket: Any,
+    deleted_at: datetime | None,
+    left_by: str,
+) -> None:
+    await add_writer(db_session, WRITER)
     data = png(20, 10)
     await _add(
         db_session,
-        *_filling(_SITE_LIMIT - _MB - len(data) + 1, user_id=WRITER_B),
-        _row(size_bytes=_MB, deleted_at=_NOW - timedelta(days=29), user_id=WRITER_B),
+        *_filling(_GUEST_LIMIT - _MB - len(data) + 1, user_id=left_by),
+        _row(size_bytes=_MB, deleted_at=deleted_at, user_id=left_by),
     )
 
-    response = await _put(author, data)
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        response = await _put(writer, data)
 
     _assert_problem(response, 409, "site_full")
     assert _keys(bucket) == []
 
 
 async def test_上传上限__全站刚好装得下且不计删除超过30天的(
-    author: httpx.AsyncClient, db_session: AsyncSession
+    app: FastAPI, postgres_url: str, db_session: AsyncSession
 ) -> None:
+    await add_writer(db_session, WRITER)
     data = png(20, 10)
     await _add(
         db_session,
-        *_filling(_SITE_LIMIT - len(data), user_id=WRITER_B),
+        *_filling(_GUEST_LIMIT - len(data), user_id=WRITER_B),
         _row(size_bytes=_MB, deleted_at=_NOW - timedelta(days=31), user_id=WRITER_B),
     )
 
-    response = await _put(author, data)
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        response = await _put(writer, data)
 
     assert response.status_code == 201, response.text
 
 
 async def test_上传上限__全站差一张时两个账号并发只成一个(
-    app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
+    app: FastAPI, postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
     data = png(20, 10)
-    await _add(db_session, *_filling(_SITE_LIMIT - len(data), user_id=WRITER_B))
+    await _add(db_session, *_filling(_GUEST_LIMIT - len(data), user_id=REMOVED_OWNER))
 
-    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
-        responses = await _queued(db_session, _put(writer, data), _put(author, data))
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as writer,
+        admin_client(postgres_url, app=app, sub=WRITER_B) as another,
+    ):
+        responses = await _queued(
+            db_session, _put(writer, data), _put(another, data), locks=("media:guests",)
+        )
 
     assert sorted(r.status_code for r in responses) == [201, 409]
     refused = next(r for r in responses if r.status_code == 409)
     assert refused.json()["code"] == "site_full"
+
+
+async def test_图片按账号隔离__站长与别人同时用同一编号(
+    app: FastAPI,
+    postgres_url: str,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+    bucket: Any,
+) -> None:
+    """The two pools have a lock each, and the id is still taken once."""
+    await add_writer(db_session, WRITER)
+    media_id = uuid.uuid4()
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        responses = await _queued(
+            db_session,
+            _put(author, png(20, 10), media_id),
+            _put(writer, png(30, 40), media_id),
+            locks=("media:owner", "media:guests"),
+        )
+
+    assert sorted(r.status_code for r in responses) == [201, 409], [r.text for r in responses]
+    refused = next(r for r in responses if r.status_code == 409)
+    assert refused.json()["code"] == "id_in_use"
+    assert await _count(db_session) == 1
+    # the bytes stored are those of the one that was accepted
+    accepted = next(r for r in responses if r.status_code == 201)
+    stored = bucket.get_object(Bucket=BUCKET, Key=f"media/{media_id.hex}.png")["Body"].read()
+    assert len(stored) == accepted.json()["sizeBytes"]
+
+
+async def test_上传上限__别人的锁被占着时站长照常上传(
+    author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await lock_quota(db_session, "media:guests")
+
+    response = await asyncio.wait_for(_put(author, png(20, 10)), 5)
+
+    assert response.status_code == 201, response.text
+    await db_session.rollback()
+
+
+async def test_图片按账号隔离__编号的锁与额度的锁分开(
+    app: FastAPI,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The id is the client's choice: its lock must not be able to stand in for a quota's."""
+    held: list[tuple[int, int]] = []
+    put = app.state.storage.put
+
+    async def observed(*args: Any) -> None:
+        # objsubid 1 is a lock of one 64-bit key, 2 a lock of two 32-bit keys
+        found = await db_session.execute(
+            text(
+                "SELECT objsubid, count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted"
+                " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+                " GROUP BY objsubid ORDER BY objsubid"
+            )
+        )
+        held.extend((row[0], row[1]) for row in found)
+        await db_session.rollback()
+        await put(*args)
+
+    monkeypatch.setattr(app.state.storage, "put", observed)
+
+    response = await _put(author, png(20, 10))
+
+    assert response.status_code == 201, response.text
+    # the pool's among the quota names, the id's among keys of its own
+    assert held == [(1, 1), (2, 1)]
 
 
 def test_只有作者能上传和管理图片__接口契约声明二进制请求体(app: FastAPI) -> None:
@@ -608,7 +722,7 @@ def test_只有作者能上传和管理图片__接口契约声明二进制请求
         "required": True,
         "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
     }
-    assert {"200", "201", "400", "401", "403", "409", "413", "429", "503"} <= set(
+    assert {"200", "201", "400", "401", "403", "408", "409", "413", "429", "503"} <= set(
         operation["responses"]
     )
 

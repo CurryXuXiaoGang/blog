@@ -74,9 +74,9 @@ class DraftStore:
             return _over_limit("daily_limit", error.message)
         except ConflictError as error:
             code = error.extra.get("code") if error.extra else None
-            if code not in ("storage_full", "site_full"):
+            if code != "storage_full":
                 raise
-            return _over_limit(str(code), error.message)
+            return _over_limit("storage_full", error.message)
 
         data = CreateInput(
             id=draft_id,

@@ -289,6 +289,44 @@ describe('提交审核与等待审核的原因', () => {
   })
 })
 
+describe('写请求的频率上限与每天新建草稿的上限', () => {
+  const TOO_FAST = { kind: 'too_fast', seconds: 40 } as const
+  const DAILY = { kind: 'daily_draft_limit', limit: 50, seconds: 3600 } as const
+
+  it.each([
+    ['zh', TOO_FAST, undefined, '保存失败：写得太快，40 秒后自动再保存'],
+    ['en', TOO_FAST, undefined, 'Couldn’t save: Saving too often. It will save again in 40\u00a0s'],
+    ['zh', TOO_FAST, 'publishFailed', '发布失败：操作太快，40 秒后再试'],
+    [
+      'en',
+      TOO_FAST,
+      'publishFailed',
+      'Couldn’t publish: Too many changes at once. Try again in 40\u00a0s',
+    ],
+    ['zh', { ...TOO_FAST, seconds: 0 }, undefined, '保存失败：写得太快，1 秒后自动再保存'],
+    ['zh', DAILY, undefined, '保存失败：今天新建的草稿已达 50 篇，明天 00:00 后恢复'],
+    [
+      'en',
+      DAILY,
+      undefined,
+      'Couldn’t save: You’ve reached today’s limit of 50 new drafts. You can start new ones after 00:00 tomorrow',
+    ],
+  ] as const)('写请求的频率上限 / 说明到了哪个上限（%s，%o，%s）', (lang, failure, what, told) => {
+    renderIn(
+      lang,
+      <SaveFailure
+        failure={failure}
+        {...(what && { what })}
+        button="x"
+        authUrl="https://curryxu.com"
+        onRetry={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('alert').textContent).toBe(told)
+  })
+})
+
 describe('上线期间新旧版本混用仍能写作', () => {
   it.each([
     ['zh', '保存失败：服务器出了问题。内容还在，请稍后点“x”。'],

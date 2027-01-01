@@ -344,6 +344,87 @@ describe('上传进度与失败', () => {
     expect(asksBeforeLeaving()).toBe(false)
   })
 
+  describe('别人传图不挡住站长 / 传得太慢', () => {
+    /** The page's own API over a stand-in for the network. */
+    async function realUpload(send: (signal: AbortSignal) => Promise<Response>) {
+      const { createAdminApi } =
+        await vi.importActual<typeof import('@/lib/admin-api')>('@/lib/admin-api')
+      const real = createAdminApi('https://curryxu.com')
+      api.uploadImage.mockImplementation((id: string, blob: Blob) => real.uploadImage(id, blob))
+      // jsdom's Request takes no relative address, and its timers are not the faked ones.
+      vi.stubGlobal(
+        'Request',
+        class {
+          signal: AbortSignal
+          headers = new Headers()
+          constructor(
+            public url: string,
+            init: RequestInit,
+          ) {
+            this.signal = init.signal!
+          }
+        },
+      )
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+        const controller = new AbortController()
+        setTimeout(() => controller.abort(new DOMException('late', 'TimeoutError')), ms)
+        return controller.signal
+      })
+      const fetch = vi.fn((request: { signal: AbortSignal }) => send(request.signal))
+      vi.stubGlobal('fetch', fetch)
+      return fetch
+    }
+    const answer = (status: number, value: object) =>
+      new Response(JSON.stringify(value), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      })
+
+    async function expectSlowThenRetried(fetch: { mock: { calls: unknown[] } }) {
+      expect(list()).toHaveTextContent('没传上去：网速太慢，超时了。正文和图片都还在。')
+      expect(body().value).toContain('打的字')
+      expect(body().value).toMatch(URL_OF)
+
+      click('重试')
+      await pass()
+
+      expect(list()).toHaveTextContent('已传好')
+      expect(body().value).toContain('打的字')
+      expect(fetch.mock.calls).toHaveLength(2)
+    }
+
+    it('后端回 408：写「网速太慢，超时了」，打的字都在，重试后传好', async () => {
+      const late = answer(408, { code: 'upload_timeout', detail: '网速太慢，超时了' })
+      const fetch = await realUpload(async () =>
+        fetch.mock.calls.length === 1 ? late : answer(201, { usage: usage() }),
+      )
+      await open()
+      await choose(file())
+      fireEvent.change(body(), { target: { value: `${body().value}打的字` } })
+      await pass(3000)
+
+      await expectSlowThenRetried(fetch)
+    })
+
+    it('页面自己等满 60 秒：同一句话，打的字都在，重试后传好', async () => {
+      const fetch = await realUpload((signal) =>
+        fetch.mock.calls.length > 1
+          ? Promise.resolve(answer(201, { usage: usage() }))
+          : new Promise((_, refuse) =>
+              signal.addEventListener('abort', () => refuse(signal.reason as Error)),
+            ),
+      )
+      await open()
+      await choose(file())
+      fireEvent.change(body(), { target: { value: `${body().value}打的字` } })
+      await pass(59_990)
+      expect(list()).toHaveTextContent('上传中……')
+      await pass(10)
+
+      await expectSlowThenRetried(fetch)
+    })
+  })
+
   it('从正文删掉：只删那一段，不再提示离开', async () => {
     api.uploadImage.mockResolvedValue(failed({ kind: 'server', status: 500 }))
     await open()

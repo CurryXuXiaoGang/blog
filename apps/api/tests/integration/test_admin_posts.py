@@ -12,6 +12,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import PostWorkingCopy
+from app.core.quota import lock_quota
 from tests.integration.admin_client import (
     SITE,
     WRITER,
@@ -412,8 +413,14 @@ async def test_语言随草稿与发布版本走__新建时记下语言_没带�
 _DRAFTS_FULL = "草稿已达 100 篇，删掉一些再建"
 
 
-async def _add_drafts(session: AsyncSession, count: int, *, user_id: str | None) -> list[str]:
-    copies = [PostWorkingCopy(id=uuid.uuid4(), user_id=user_id) for _ in range(count)]
+async def _add_drafts(
+    session: AsyncSession, count: int, *, user_id: str | None, created_at: datetime = _T0
+) -> list[str]:
+    """Made on a day long gone unless told otherwise, so that they leave today's allowance."""
+    copies = [
+        PostWorkingCopy(id=uuid.uuid4(), user_id=user_id, created_at=created_at)
+        for _ in range(count)
+    ]
     session.add_all(copies)
     await session.commit()
     return [str(copy.id) for copy in copies]
@@ -516,3 +523,123 @@ async def test_草稿数量上限__到达上限时并发新建只成一篇(
 
     assert sorted(r.status_code for r in responses) == [201, 409]
     assert await _count_copies(db_session) == 100
+
+
+_DAY_FULL = "今天新建的草稿已达 50 篇，明天 00:00 后恢复"
+# 23:00 in Shanghai on 1 January 2030
+_NOW = datetime(2030, 1, 1, 15, 0, tzinfo=UTC)
+_MIDNIGHT = _NOW + timedelta(hours=1)
+
+
+def _assert_day_full(response: httpx.Response) -> None:
+    _assert_problem(response, 429, "daily_draft_limit")
+    assert response.json()["message"] == _DAY_FULL
+    assert response.json()["params"] == {"limit": 50}
+    assert response.headers["retry-after"] == "3600"
+
+
+async def test_每天新建草稿的上限__反复新建再删除(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url)
+    now = _NOW
+    app.state.clock = lambda: now
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        for _ in range(50):
+            post = _new_post()
+            created = await writer.post(_POSTS, json=post)
+            removed = await writer.post(f"{_POSTS}/{post['id']}/delete", json={"version": 1})
+            assert (created.status_code, removed.status_code) == (201, 204), created.text
+        refused = await writer.post(_POSTS, json=_new_post())
+        rows = await _count_copies(db_session)
+        now = _MIDNIGHT
+        next_day = await writer.post(_POSTS, json=_new_post())
+
+    _assert_day_full(refused)
+    assert rows == 50
+    assert next_day.status_code == 201, next_day.text
+
+
+async def test_每天新建草稿的上限__重复提交同一编号不计(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    drafts = await _add_drafts(db_session, 49, user_id=WRITER, created_at=_NOW)
+    # yesterday's and another writer's leave the day as it is
+    await _add_drafts(
+        db_session, 5, user_id=WRITER, created_at=_MIDNIGHT - timedelta(days=1, seconds=1)
+    )
+    await _add_drafts(db_session, 5, user_id=WRITER_B, created_at=_NOW)
+    app = build_app(postgres_url)
+    app.state.clock = lambda: _NOW
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        resent = [await writer.post(_POSTS, json={"id": drafts[0]}) for _ in range(3)]
+        last = await writer.post(_POSTS, json=_new_post())
+        refused = await writer.post(_POSTS, json=_new_post())
+        resent_when_full = await writer.post(_POSTS, json={"id": drafts[0]})
+
+    assert [r.status_code for r in resent] == [200, 200, 200]
+    assert last.status_code == 201, last.text
+    _assert_day_full(refused)
+    assert resent_when_full.status_code == 200, resent_when_full.text
+
+
+async def test_每天新建草稿的上限__还差一篇时并发新建只成一篇(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    await _add_drafts(db_session, 49, user_id=WRITER, created_at=_NOW)
+    app = build_app(postgres_url)
+    app.state.clock = lambda: _NOW
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        responses = await overlapped(
+            db_session,
+            writer.post(_POSTS, json=_new_post()),
+            writer.post(_POSTS, json=_new_post()),
+        )
+
+    assert sorted(r.status_code for r in responses) == [201, 429]
+    assert await _count_copies(db_session) == 50
+
+
+async def test_每天新建草稿的上限__排队跨过零点算新的一天(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    await _add_drafts(db_session, 50, user_id=WRITER, created_at=_NOW)
+    app = build_app(postgres_url)
+    now = _NOW
+    app.state.clock = lambda: now
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        await lock_quota(db_session, f"posts:{WRITER}")
+        queued = asyncio.create_task(writer.post(_POSTS, json=_new_post()))
+        waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+        for _ in range(1000):  # about ten seconds
+            if (await db_session.execute(waiting)).scalar_one():
+                break
+            await asyncio.sleep(0.01)
+        else:
+            pytest.fail("the request never waited")
+        now = _MIDNIGHT
+        await db_session.commit()
+        created = await queued
+
+    assert created.status_code == 201, created.text
+    # the time the day was counted by, not the database's
+    assert datetime.fromisoformat(created.json()["createdAt"]) == _MIDNIGHT
+
+
+async def test_每天新建草稿的上限__站长不受限(postgres_url: str, db_session: AsyncSession) -> None:
+    await _add_drafts(db_session, 50, user_id=None, created_at=_NOW)
+    app = build_app(postgres_url)
+    app.state.clock = lambda: _NOW
+
+    async with admin_client(postgres_url, app=app) as owner:
+        created = await owner.post(_POSTS, json=_new_post())
+
+    assert created.status_code == 201, created.text

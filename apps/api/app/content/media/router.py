@@ -5,26 +5,34 @@ The public route reads no cookie and sets none (design D4).
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Receive, Scope, Send
 
 from app.content.caching import is_cached
+from app.content.media.changes import clean_up, delete_in_turn, restore_in_turn
 from app.content.media.schemas import AdminMedia, AdminMediaPage
 from app.content.media.service import MAX_FILE_BYTES, MediaService, Reading
 from app.core.admin import AuthorRoute, current_writer, require_author
 from app.core.db.session import get_session
-from app.core.errors import PayloadTooLargeError
+from app.core.errors import PayloadTooLargeError, RequestTimeoutError, TooManyRequestsError
+from app.core.places import give_place_back
 from app.core.problem import problem_responses
+
+# how long the file of anyone but the site owner may take to arrive; the writing page gives up
+# after as long
+UPLOAD_SECONDS = 60
+_BUSY_RETRY_SECONDS = 5
 
 media_router = APIRouter(
     prefix="/admin/media",
     route_class=AuthorRoute,
     dependencies=[Depends(require_author)],
-    responses=problem_responses(400, 401, 403, 413, 503),
+    responses=problem_responses(400, 401, 403, 413, 429, 503),
 )
 
 
@@ -108,6 +116,41 @@ async def _read_file(request: Request) -> bytes:
     return bytes(data)
 
 
+async def _upload_in_turn(
+    request: Request,
+    service: MediaService,
+    session: AsyncSession,
+    media_id: uuid.UUID,
+    account: str,
+) -> tuple[AdminMedia, bool]:
+    """An upload of anyone but the site owner. The place is taken before the body is read, and
+    the turn before `service` first asks for a database connection: who waits holds neither more
+    than one file nor a connection that readers and the site owner need."""
+    slots, work = request.app.state.upload_slots, request.app.state.image_work
+    # outside the `try`: who got no place has none to give back
+    if not slots.enter(account):
+        raise TooManyRequestsError(
+            "另一张图片还在上传，请稍后重试", _BUSY_RETRY_SECONDS, extra={"code": "upload_busy"}
+        )
+    try:
+        try:
+            async with asyncio.timeout(UPLOAD_SECONDS):
+                data = await _read_file(request)
+        except TimeoutError:
+            raise RequestTimeoutError(
+                "网速太慢，超时了", extra={"code": "upload_timeout"}
+            ) from None
+        async with work:
+            try:
+                return await service.upload(media_id, data)
+            finally:
+                # an upload that stored nothing still holds its connection and the pool's lock:
+                # they go before the turn does, or the next upload would overlap this one
+                await session.rollback()
+    finally:
+        slots.leave(account)
+
+
 @media_router.get("")
 async def list_admin_media(
     service: Service,
@@ -123,19 +166,35 @@ async def list_admin_media(
     response_class=Response,
     responses=problem_responses(404),
 )
-async def delete_admin_media(media_id: uuid.UUID, service: Service) -> None:
-    await service.delete(media_id)
+async def delete_admin_media(
+    media_id: uuid.UUID, request: Request, service: Service, after: BackgroundTasks
+) -> None:
+    account, state = current_writer(request).owner_id, request.app.state
+    if account is None:
+        await service.delete(media_id)
+        return
+    give_place_back(request)  # image work has turns of its own
+    await delete_in_turn(state, account, media_id, arrived=request.state.arrived)
+    after.add_task(clean_up, state, account, media_id, if_deleted=True)
 
 
 @media_router.post("/{media_id}/restore", responses=problem_responses(404, 410))
-async def restore_admin_media(media_id: uuid.UUID, service: Service) -> AdminMedia:
-    return await service.restore(media_id)
+async def restore_admin_media(
+    media_id: uuid.UUID, request: Request, service: Service, after: BackgroundTasks
+) -> AdminMedia:
+    account, state = current_writer(request).owner_id, request.app.state
+    if account is None:
+        return await service.restore(media_id)
+    give_place_back(request)
+    media = await restore_in_turn(state, account, media_id, arrived=request.state.arrived)
+    after.add_task(clean_up, state, account, media_id, if_deleted=False)
+    return media
 
 
 @media_router.put(
     "/{media_id}",
     status_code=201,
-    responses={200: {"model": AdminMedia}, **problem_responses(409, 429)},
+    responses={200: {"model": AdminMedia}, **problem_responses(408, 409)},
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -146,9 +205,18 @@ async def restore_admin_media(media_id: uuid.UUID, service: Service) -> AdminMed
     },
 )
 async def upload_admin_media(
-    media_id: uuid.UUID, request: Request, service: Service, response: Response
+    media_id: uuid.UUID,
+    request: Request,
+    service: Service,
+    session: Annotated[AsyncSession, Depends(get_session)],  # the one `service` works in
+    response: Response,
 ) -> AdminMedia:
-    media, created = await service.upload(media_id, await _read_file(request))
+    account = current_writer(request).owner_id
+    if account is None:
+        media, created = await service.upload(media_id, await _read_file(request))
+    else:
+        give_place_back(request)
+        media, created = await _upload_in_turn(request, service, session, media_id, account)
     if not created:
         response.status_code = 200
     return media
