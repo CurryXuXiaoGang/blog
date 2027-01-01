@@ -15,8 +15,13 @@ from app.core.schemas import FieldError
 from app.core.writers import hold_membership
 
 HANDLE = re.compile(r"[a-z0-9-]{2,30}")
-# compared case folded: nobody may pose as the signature of a removed account
-RESERVED_NAMES = frozenset({"已注销的作者", "former author"})
+# how the feed, whose reader's language is unknown, signs a post without a pen name
+FEED_UNSIGNED = "未署名 · Unsigned"
+FEED_FORMER_AUTHOR = "已注销的作者 · Former author"
+# compared case folded: nobody may pose as a signature the site writes itself
+RESERVED_NAMES = frozenset(
+    name.casefold() for name in ("已注销的作者", "Former author", FEED_FORMER_AUTHOR, FEED_UNSIGNED)
+)
 _LONGEST_NAME = 30
 _LONGEST_BIO = 100
 # controls, unseen format characters (look-alike names), line and paragraph breaks, and lone

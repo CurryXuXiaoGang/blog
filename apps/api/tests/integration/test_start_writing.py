@@ -198,6 +198,8 @@ async def test_开始写作__简介可空(client: httpx.AsyncClient) -> None:
         ({"handle": "lin\x00yi"}, [("handle", "handle_invalid")]),
         ({"name": ""}, [("name", "name_length")]),
         ({"name": "Former author"}, [("name", "name_reserved")]),
+        ({"name": "已注销的作者 · former AUTHOR"}, [("name", "name_reserved")]),
+        ({"name": "未署名 · Unsigned"}, [("name", "name_reserved")]),
         ({"name": "CURRY"}, [("name", "name_taken")]),
         ({"name": "a\u200bb"}, [("name", "name_invalid")]),
         ({"bio": "介" * 101}, [("bio", "bio_length")]),
