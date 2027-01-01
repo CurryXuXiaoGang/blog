@@ -382,7 +382,11 @@ deploy/deploy.sh release
 
 ## 点赞与收藏开关
 
-后端配置项 `REACTIONS_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它；关闭时点赞与收藏的接口都返回 404。打开是单独的改动：像上面的阅读量开关那样，在 `cfn/app.yaml` 后端容器的 `Environment` 里加这一项，同步改 `tests/assert_templates.py`，走一次发布。导出、删除自己的数据和账号注销后的清除不受它控制，关着也照常工作。
+后端配置项 `REACTIONS_ENABLED`，应用默认 `false`，`cfn/app.yaml` 把它设为 `'true'`。打开后站长账号和其他登录读者都能使用。
+
+要关掉：删掉 `cfn/app.yaml` 里这一项（同步改 `tests/assert_templates.py`），走一次发布。关闭后点赞与收藏的接口都返回 404，包括下线文章的单独取消点赞与单独取消收藏（`/me/offline-reactions/like`、`/me/offline-reactions/favorite`）。已存数据保留；导出、删除自己的数据和账号注销后的清除不受它控制，关着也照常工作。
+
+回滚与这个开关：值写在模板里，`rollback.sh` 用本地检出的模板，所以回滚只换镜像、开关仍开着；在没有这一项的旧检出里运行会把它关掉；回滚到不认识这个开关的旧镜像，功能随之消失。
 
 打开前，下面几条缺一不可：
 
@@ -390,6 +394,7 @@ deploy/deploy.sh release
 - 登录服务已经在向博客发账号注销通知。
 - 「curryxu主页」已经对照隐私政策核对过，并确认线上的注销接收地址对不带令牌的 `POST /api/v1/internal/account-events` 返回 401（404 表示还没上线）。
 - 主人同意。
+- update-reaction-requests 已经上线，并经「curryxu主页」核对。原因：点赞收藏接口的路径带文章地址，ALB 访问日志（已开启）会连客户端 IP 一起记下，隐私政策没有写明这一点。
 
 打开之后：
 

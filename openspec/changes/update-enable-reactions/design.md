@@ -41,7 +41,7 @@
 | Scenario | 证明 |
 |---|---|
 | 发布后登录账号能用 | `assert_templates.py` 环境变量完整集合；既有 e2e `post-reactions.spec.ts` |
-| 撤掉配置后接口不存在 | 既有 pytest `test_默认关闭__404且不写库` 与下线记录的开关关闭用例 |
+| 撤掉配置后接口不存在 | 既有 pytest `test_默认关闭__404且不写库`（含单独取消点赞与收藏）与 `test_下线记录_开关关闭404`（`/me/offline-reactions/like`、`/favorite`），均在 `apps/api/tests/integration/test_reactions.py` |
 
 ## Open Questions
 
