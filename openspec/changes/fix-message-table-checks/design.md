@@ -15,7 +15,7 @@
 - **D2 每份表一条按 key 展开的测试** —— 备选：一个测试文件查所有表 —— 失败时直接看到是哪个 key；和现有两份同类测试写法一致 —— Agent 自定。
 - **D3 `messages.ts` 的 `otherLanguage` 是唯一例外** —— 英文界面上的语言按钮就写「中文」；测试里断言它恰好是「中文」，不是整条跳过 —— Agent 自定。
 - **D4 英文也查不是空的** —— 任务只要求查中文 —— 空的英文同样能通过「没有中文」 —— Agent 自定。
-- **D5 `page-descriptions.ts` 导出它的表** —— 备选：测试里列三个页面名 —— 查全表，以后加页面不用改测试 —— Agent 自定。
+- **D5 `page-descriptions.ts` 导出它的表** —— 备选：测试里列三个页面名 —— 查全表，以后加页面不用改测试 —— Agent 自定。表里的 `en` 按 `zh` 定类型（`Record<PageKey, string>`），少写一种语言时类型检查失败 —— 依据任务「page-descriptions.ts 也一起」 —— Agent 自定。
 
 ## Baseline Compliance
 

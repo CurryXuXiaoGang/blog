@@ -39,7 +39,17 @@
 
 ### 评审
 
-每个 Task 评审一轮，均通过，无 Critical 和 Important。一条 Minor，未改：`page-descriptions.ts` 的 `en` 没有按 `zh` 定类型，只在 `en` 里多写一个 key 不会被发现；这样的 key 经 `pageDescription` 读不到。按任务书不另做收尾评审。
+每个 Task 评审一轮，均通过，无 Critical 和 Important。一条 Minor，已改（见下面「评审后的修改」）：`page-descriptions.ts` 的 `en` 原来没有按 `zh` 定类型，只在 `en` 里多写一个 key 不会被发现。按任务书不另做收尾评审。
+
+### 评审后的修改：`page-descriptions.ts` 按 `zh` 定类型
+
+与本节同一个提交。命令在 `apps/web` 下运行，临时改坏已全部还原。
+
+- 改之前：只在 `en` 里临时加 `extra`，`pnpm run typecheck` 退出 0（放过了）。
+- 改之后：只加在 `en` 里报 TS2353，只加在 `zh` 里报 TS2741，都退出 2；还原后退出 0。
+- `pnpm exec vitest run src/lib/page-descriptions.test.ts src/app/page.test.tsx src/app/tags/page.test.tsx src/app/archive/page.test.tsx --maxWorkers=2`：4 个文件、138 passed。
+- `pnpm run typecheck`、`pnpm run lint`、`pnpm run format:check`：退出 0。
+- 文字一字未改。上面「通过」表里说非测试代码对 `page-descriptions.ts` 只改了 `export`，是 `04a7ee7d` 时的情况。
 
 ## OpenSpec Verify
 
