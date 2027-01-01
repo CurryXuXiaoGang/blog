@@ -391,6 +391,8 @@ test('首页版式 / 阅读顺序不随版式改变', async ({ page }) => {
       .locator('h1, form, nav[aria-label="分类"], h2, h3')
       .evaluateAll((elements) => elements.map((el) => el.tagName))
     expect(order, `${width}px`).toEqual(['H1', 'FORM', 'NAV', 'H2', 'H3'])
+    await expect(page.locator('main h1'), `${width}px`).toHaveText('博客')
+    await expect(page.locator('main h2'), `${width}px`).toHaveText('最新文章')
   }
 })
 

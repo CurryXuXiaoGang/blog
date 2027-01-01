@@ -98,7 +98,9 @@
 
   /* ─── Layout ──────────────────────────────────────────────────────── */
   --container-max: 1200px;
-  --aside-width: 16rem; /* Side columns: post contents, archive months, writing page */
+  /* One width, so side columns look alike from page to page: post contents, archive months,
+     writing page; the home page's category column and search box are fractions of it. */
+  --aside-width: 16rem;
   --reading-max: 42rem; /* 文章正文栏最大宽度（add-post-reading D11） */
   --container-gutter-desktop: 24px;
   --container-gutter-tablet: 16px;
