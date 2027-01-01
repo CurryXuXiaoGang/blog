@@ -176,6 +176,12 @@ async def list_submissions(
     return (await session.execute(statement)).all()
 
 
+async def find_public(session: AsyncSession, post_id: uuid.UUID) -> Post | None:
+    """What readers see, or saw before a takedown, of a submission's post."""
+    statement = select(Post).where(Post.id == post_id, Post.published_at.is_not(None))
+    return (await session.execute(statement)).scalar_one_or_none()
+
+
 async def find_submission(
     session: AsyncSession, submission_id: uuid.UUID
 ) -> Row[PostReview, PostWorkingCopy, str | None, str | None, str | None] | None:

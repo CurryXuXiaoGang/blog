@@ -24,11 +24,12 @@ from app.content.admin_service import (
 )
 from app.content.media import repositories as media_repositories
 from app.content.media.service import image_not_found, mentioned_media_ids
-from app.content.models import Language, PostStatus, PostWorkingCopy
+from app.content.models import Language, Post, PostStatus, PostWorkingCopy
 from app.content.review import repositories
 from app.content.review.models import PostReview
 from app.content.review.schemas import (
     Approved,
+    ChangedField,
     PendingReview,
     PendingReviewPage,
     ReviewDetail,
@@ -70,6 +71,20 @@ def listed(row: _Submission) -> PendingReview:
     )
 
 
+def _changed(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> list[ChangedField]:
+    """What publishing the submission would show differently."""
+    submitted = as_published(copy)
+    compared: list[tuple[ChangedField, object, object]] = [
+        ("title", submitted["title"], post.title),
+        ("summary", submitted["summary"], post.summary),
+        ("slug", submitted["slug"], public_slug),
+        ("tags", clean_tags(copy.tags)[0], post.tags),
+        ("language", copy.language, post.language),
+        ("bodyMarkdown", submitted["body_markdown"], post.body_markdown),
+    ]
+    return [name for name, new, old in compared if new != old]
+
+
 class ReviewService:
     def __init__(
         self, session: AsyncSession, *, public_site_url: str, clock: Callable[[], datetime]
@@ -93,14 +108,15 @@ class ReviewService:
 
     async def get(self, submission_id: uuid.UUID) -> ReviewDetail:
         row = await self._find(submission_id)
-        _, copy, _, status, public_slug = row
+        review, copy, _, status, public_slug = row
+        public = await repositories.find_public(self.session, review.post_id)
         return ReviewDetail(
             **listed(row).model_dump(),
             **{name: text for name, text in as_published(copy).items() if name != "title"},
             tags=clean_tags(copy.tags)[0],
             language=cast(Language, copy.language),  # the column's check allows nothing else
             reading_minutes=services.reading_minutes(copy.body_markdown),
-            changed=[],
+            changed=_changed(copy, public, public_slug) if public else [],
             images=await self._images(submission_id, copy),
             public_url=services.public_url(self.public_site_url, public_slug)
             if status == PostStatus.PUBLISHED and public_slug
