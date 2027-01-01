@@ -26,6 +26,9 @@
 - **D13 范围数字超过 18 位按不认处理，给整份** —— Agent 自定
 - **D14 超出范围的错误码 `range_not_satisfiable`，不加界面文案** —— 页面不发范围请求 —— Agent 自定
 - **D15 现有测试改动**：超次数类用例改为推进时钟或改内容后再导出；为 HEAD 补隔离与权限用例 —— 原写法断言的是「每个请求计一次」—— Agent 自定
+- **D16 30 次用完要说清楚**：3 次也用完时接口回 429、代码 `export_spent`；页面状态接口加布尔字段 `downloadSpent`，页面据此写明原因与等待时间；说明文字带上「同一份最多请求 30 次」。3 次未用完时下一次请求开新的一份、照常计一次 —— 备选：沿用笼统的次数用完 —— 用户要能区分 —— 协调者决定
+- **D17 协调者已看过规划并同意**（按内容认同一份、15 分钟一次、写明大小、支持续传、不新加接口）；本机不再跑整套测试与 e2e，整套证据来自 GitHub —— 协调者决定
+- **D9 修订**：说明文字为「每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算（同一份最多请求 30 次）。」「Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted (up to 30 requests).」；用完时「这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了」「This export has been requested 30 times and can’t be downloaded again, and all 3 exports for 24 hours are used」
 
 ## Baseline Compliance
 

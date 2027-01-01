@@ -44,6 +44,15 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - GREEN: 只改文案
 - Verify: `pnpm --dir apps/web exec vitest run src/features/author-data/DataPanel.test.tsx`；`pnpm --dir apps/web exec tsc --noEmit`；`make e2e E2E_ARGS="e2e/author-data.spec.ts"`
 
+### Task 3: 30 次用完时说清楚（在合并 origin/main 之后）
+- OpenSpec tasks: 4.1
+- Proves: author-data / 同一份导出只算一次 / 不能无限重新打包；下载提示与实际一致 / 这一份的请求次数用完
+- Files: downloads.py、service.py、schemas.py、author_data 测试、DataPanel.tsx（仅下载部分）、DataPanel.test.tsx、messages.ts、serverReasons.json、`make api-client` 生成文件
+- Interfaces: `ExportCounts.spent(key, digest, now) -> bool`（同一份、未过期、剩余 0）；429 且 spent 时错误码 `export_spent`，detail「这份导出已被请求 30 次，24 小时内的 3 次导出也已用完」；`MyData.download_spent: bool`（仅当 retry_after_seconds > 0 时可为真）；文案键 downloadSpent 与 downloadLimit 见 design.md D9 修订
+- RED: 集成测试 30 次后 429 代码为 export_spent、my-data downloadSpent 为 true 且 retryAfterSeconds > 0；组件测试中英文显示 downloadSpent 与「N 小时后可以再导出」，不出现「没有导出成功」
+- GREEN: 如 Interfaces
+- Verify: `cd apps/api && uv run pytest tests/integration/test_author_export.py tests/unit/test_export_download.py`；`pnpm --dir apps/web exec vitest run src/features/author-data/DataPanel.test.tsx`
+
 ## Review Focus
 
 规格暗示、最容易咬人的五类输入（都已写进 Task 1 的 RED，测试名如下）：
@@ -67,3 +76,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 |---|---|
 | 1.1, 1.2, 2.1 | 1 |
 | 2.2, 3.1 | 2 |
+| 4.1 | 3 |
