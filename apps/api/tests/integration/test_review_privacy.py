@@ -80,6 +80,7 @@ _OUTLETS: dict[str, set[str]] = {
     },
     "收藏列表": {"GET /api/v1/me/favorites"},
     "读者的数据导出": {"GET /api/v1/me/export"},
+    "下线文章上的记录": {"GET /api/v1/me/offline-reactions"},
     "图片地址": {"GET /api/v1/media/{name}"},
 }
 # Served to anybody too, but they tell nothing of any post.
@@ -88,6 +89,9 @@ _NO_OUTLET = {
     "GET /readyz",
     "POST /api/v1/internal/account-events",
     "DELETE /api/v1/me/data",
+    # answered without looking at any post: 204 whether or not there was a record
+    "DELETE /api/v1/me/offline-reactions/like",
+    "DELETE /api/v1/me/offline-reactions/favorite",
     *(
         f"{method} {path}"
         for method in ("GET", "HEAD")
@@ -182,6 +186,7 @@ def _asks(
         ),
         _Ask("收藏列表", "GET /api/v1/me/favorites"),
         _Ask("读者的数据导出", "GET /api/v1/me/export"),
+        _Ask("下线文章上的记录", "GET /api/v1/me/offline-reactions"),
     ]
 
 
@@ -392,7 +397,15 @@ class _Scene:
         )
         lists = {key.split(" ")[0] for key, (_, answer) in answers.items() if _has_total(answer)}
         # so that finding no list cannot pass
-        assert lists == {"首页", "标签页", "按月归档", "按作者", "搜索", "收藏列表"}
+        assert lists == {
+            "首页",
+            "标签页",
+            "按月归档",
+            "按作者",
+            "搜索",
+            "收藏列表",
+            "下线文章上的记录",
+        }
         return answers
 
     async def review_changes_nothing(self, *texts: _Version) -> _Answers:
@@ -521,6 +534,10 @@ async def test_没通过的内容不公开__收藏过的文章下线后再提交
     assert _counted(hidden) == (False, 0, _OWNERS_MONTHS)
     favorites, export = _json(hidden, "收藏列表"), _json(hidden, "读者的数据导出")
     assert (favorites["items"], favorites["total"]) == ([], 0)
+    offline = _json(hidden, "下线文章上的记录")
+    assert sorted(item.pop("kind") for item in offline["items"]) == ["favorite", "like"]
+    # the kind and the time alone, which tell neither that it was changed nor that it waits
+    assert [set(item) for item in offline["items"]] == [{"reactedAt"}] * 2
     for records, at in ((export["likes"], "likedAt"), (export["favorites"], "favoritedAt")):
         (record,) = records
         assert record.pop(at).startswith("20")

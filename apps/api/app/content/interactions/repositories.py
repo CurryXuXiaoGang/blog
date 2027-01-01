@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import date, datetime
 
-from sqlalchemy import Row, Select, delete, exists, func, select
+from sqlalchemy import Row, Select, Subquery, delete, exists, func, literal, select, union_all
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -82,6 +82,12 @@ async def remove_reaction(
     await session.execute(delete(kind).where(kind.user_id == user_id, kind.post_id == post_id))
 
 
+async def remove_reactions_at(
+    session: AsyncSession, kind: type[PostLike | PostFavorite], user_id: str, at: datetime
+) -> None:
+    await session.execute(delete(kind).where(kind.user_id == user_id, kind.created_at == at))
+
+
 def _favorites(user_id: str) -> Select[str, str, str, datetime]:
     """The reader's favorites that are published now, each with its current slug."""
     return (
@@ -104,6 +110,36 @@ async def list_favorites(
     statement = (
         _favorites(user_id)
         .order_by(PostFavorite.created_at.desc(), PostFavorite.post_id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return (await session.execute(statement)).all()
+
+
+def _offline(user_id: str) -> Subquery:
+    """The reader's likes and favorites on posts that are not published now."""
+    marked = [
+        select(kind.post_id, literal(name).label("kind"), kind.created_at)
+        .join(Post, Post.id == kind.post_id)
+        .where(kind.user_id == user_id, Post.status != PostStatus.PUBLISHED)
+        for kind, name in ((PostLike, "like"), (PostFavorite, "favorite"))
+    ]
+    return union_all(*marked).subquery()
+
+
+async def count_offline_reactions(session: AsyncSession, user_id: str) -> int:
+    statement = select(func.count()).select_from(_offline(user_id))
+    return (await session.execute(statement)).scalar_one()
+
+
+async def list_offline_reactions(
+    session: AsyncSession, user_id: str, *, offset: int, limit: int
+) -> Sequence[Row[str, datetime]]:
+    """Newest first: "like" or "favorite", and when; nothing of the post itself."""
+    offline = _offline(user_id)
+    statement = (
+        select(offline.c.kind, offline.c.created_at)
+        .order_by(offline.c.created_at.desc(), offline.c.post_id.desc(), offline.c.kind.desc())
         .offset(offset)
         .limit(limit)
     )
