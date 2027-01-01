@@ -11,15 +11,12 @@ import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import CodeBlock from './CodeBlock'
+import { guestContent } from './guestContent'
+import { elements, SITE_IMAGE, type Element, type Node, type Root } from './hast'
 import { FootnoteBackref, FootnoteHeading, TableScroll, TaskCheckbox } from './MarkdownLabels'
 import { pickShareImage, type BodyShareImage } from './shareImage'
 
 export type TocItem = { id: string; text: string; depth: 2 | 3 }
-
-// hast types come from the converter's signature: @types/hast is not a direct dependency.
-type Root = Extract<Parameters<typeof toJsxRuntime>[0], { type: 'root' }>
-type Node = Root | Root['children'][number]
-type Element = Extract<Node, { type: 'element' }>
 
 // GitHub's allow list, only ever tightened. The id/name clobber prefix stays on.
 // No `source srcset`: only its first candidate would be checked for `javascript:`.
@@ -38,12 +35,6 @@ const FOOTNOTES = '脚注'
 // eslint-disable-next-line no-restricted-syntax -- 占位词，读者看到的是按语言替换后的字
 const BACK_TO = '返回引用 '
 const GENERATED_BACK_LABEL = new RegExp(`^${BACK_TO}(\\d+(?:-\\d+)?)$`)
-
-function elements(node: Node): Element[] {
-  const children = 'children' in node ? (node.children as Node[]) : []
-  const below = children.flatMap(elements)
-  return node.type === 'element' ? [node, ...below] : below
-}
 
 /** `lineBreak` is what a <br> stands for: nothing in a heading, a new line in copied code. */
 function textOf(node: Node, lineBreak = ''): string {
@@ -104,9 +95,6 @@ function demoteHeadings() {
     }
   }
 }
-
-/** The address of an uploaded image says how large it is (design D2). */
-const SITE_IMAGE = /^\/media\/[0-9a-f]{32}-(\d+)x(\d+)\.(jpg|png|webp|gif)$/
 
 /**
  * So that the page keeps room for the image before it is here. A size the author gave stays; with
@@ -251,11 +239,18 @@ export async function renderMarkdown(
   /**
    * `imageSrc` says where each image is to be read from, instead of its own address.
    * `language` is the post's, for its code and tables.
+   * `guest` says that someone other than the site owner wrote it.
    */
-  { imageSrc, language = 'zh' }: { imageSrc?: (src: string) => string; language?: Lang } = {},
+  {
+    imageSrc,
+    language = 'zh',
+    guest = false,
+  }: { imageSrc?: (src: string) => string; language?: Lang; guest?: boolean } = {},
   // Optional, so that the preview's empty result stays one of these.
 ): Promise<{ content: ReactNode; toc: TocItem[]; shareImage?: BodyShareImage | null }> {
   const tree = (await processor.run(processor.parse(source))) as Root
+  // After sanitising, so that what is let through is only ever reduced.
+  if (guest) guestContent(tree)
   const lang = htmlLang(language)
   markPreContent(tree, lang)
   const content = toJsxRuntime(tree, {

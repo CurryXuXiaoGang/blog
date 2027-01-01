@@ -5,11 +5,11 @@ import { siteUrl, type ShareImage } from '@/lib/page-metadata'
 
 /**
  * Who wrote a post: whoever left and kept it, without a page; else the pen name and author page;
- * nobody for an unsigned post; the site's one name with the feature off. `lang` is the
- * interface's, for what the site itself says there.
+ * nobody for an unsigned post; else, the owner's with the feature off, the site's one name.
+ * `lang` is the interface's, for what the site itself says there.
  */
 function authorData({ author, unsigned }: PostDetail, lang: Lang) {
-  // first: such a post is also unsigned, and must not pass for the site's
+  // first: such a post has a name and no page
   if (author?.departed) return { '@type': 'Person', name: translate(lang, 'formerAuthor') }
   if (author) {
     const url = `${siteUrl()}/authors/${author.handle}/`

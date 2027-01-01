@@ -39,7 +39,9 @@ class PostDetail(PostSummary):
     previous: PostLink | None
     next: PostLink | None
     tags: list[str]
-    # Only with author profiles on: the account has no profile, so no one is to be named.
+    # Not the site owner's: written by another account, whether or not its writer has since left.
+    guest: bool = Field(default=False, exclude_if=lambda guest: not guest)
+    # No author to give, and no one else is to be named: a guest's post, or profiles are on.
     unsigned: bool = Field(default=False, exclude_if=lambda unsigned: not unsigned)
 
 
