@@ -98,7 +98,7 @@
 
   /* ─── Layout ──────────────────────────────────────────────────────── */
   --container-max: 1200px;
-  --aside-width: 16rem; /* 首页作者卡片与文章目录一栏（add-post-reading D10、D11） */
+  --aside-width: 16rem; /* Side columns: post contents, archive months, writing page */
   --reading-max: 42rem; /* 文章正文栏最大宽度（add-post-reading D11） */
   --container-gutter-desktop: 24px;
   --container-gutter-tablet: 16px;

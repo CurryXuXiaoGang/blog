@@ -37,6 +37,8 @@ function layOut(boxWidth: number) {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  // jsdom has none of its own; one test stubs it.
+  delete (Element.prototype as Partial<Element>).scrollIntoView
 })
 
 describe('分类导航', () => {
@@ -104,7 +106,6 @@ describe('分类导航', () => {
     // 「商业」 is the ninth item: its middle, 850px, goes to the middle of the 300px box.
     expect(screen.getByRole('list').scrollLeft).toBe(700)
     expect(scrollIntoView).not.toHaveBeenCalled()
-    delete (Element.prototype as Partial<Element>).scrollIntoView
   })
 
   it('手机上当前项看得见：放得下时不滚', () => {

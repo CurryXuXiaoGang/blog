@@ -9,7 +9,6 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import { clearPosts, compose, seedPosts, type SeedPost } from './seed'
 
-const INTRO = '这是 curry 的个人博客，记录技术思考与学习笔记。'
 const UNREADABLE = '文章暂时读不出来，请稍后重试'
 const SCHEMES = ['light', 'dark'] as const
 
@@ -48,8 +47,8 @@ function numbered(n: number): SeedPost[] {
 }
 
 const listCard = (page: Page) => page.locator('main section')
-const authorCard = (page: Page) => page.locator('main div:has(> h1) + div')
-// The row of the card's heading: it also holds the links to tags and months (taxonomy).
+const categories = (page: Page) => page.getByRole('navigation', { name: '分类' })
+// The row of the card's heading.
 const titleRow = (page: Page) => listCard(page).getByRole('heading', { level: 2 }).locator('..')
 const items = (page: Page) => listCard(page).getByRole('listitem')
 // Each item also has a byline link: the suite runs with author profiles on.
@@ -301,13 +300,13 @@ for (const width of [1280, 1024]) {
 
     const siteX = await siteNameX(page)
     const title = await box(page.locator('h1'))
+    const nav = await box(categories(page))
     const list = await box(listCard(page))
-    const author = await box(authorCard(page))
     expect(Math.abs(title.x - siteX)).toBeLessThanOrEqual(1)
-    expect(Math.abs(list.x - siteX)).toBeLessThanOrEqual(1)
-    expect(author.x).toBeGreaterThanOrEqual(list.x + list.width)
-    expect(Math.abs(author.y - list.y)).toBeLessThanOrEqual(1)
-    expect(title.y + title.height).toBeLessThanOrEqual(Math.min(list.y, author.y))
+    expect(Math.abs(nav.x - siteX)).toBeLessThanOrEqual(1)
+    expect(list.x).toBeGreaterThanOrEqual(nav.x + nav.width)
+    expect(Math.abs(nav.y - list.y)).toBeLessThanOrEqual(1)
+    expect(title.y + title.height).toBeLessThanOrEqual(Math.min(nav.y, list.y))
   })
 }
 
@@ -320,24 +319,30 @@ for (const width of [1023, 375]) {
 
     const siteX = await siteNameX(page)
     const title = await box(page.locator('h1'))
-    const author = await box(authorCard(page))
+    const nav = await box(categories(page))
     const list = await box(listCard(page))
-    for (const part of [title, author, list]) {
+    for (const part of [title, nav, list]) {
       expect(Math.abs(part.x - siteX)).toBeLessThanOrEqual(1)
     }
-    expect(title.y + title.height).toBeLessThanOrEqual(author.y)
-    expect(author.y + author.height).toBeLessThanOrEqual(list.y)
+    expect(title.y + title.height).toBeLessThanOrEqual(nav.y)
+    expect(nav.y + nav.height).toBeLessThanOrEqual(list.y)
+    if (width === 375) {
+      const search = await box(page.getByRole('search'))
+      expect(title.y + title.height).toBeLessThanOrEqual(search.y)
+      expect(search.y + search.height).toBeLessThanOrEqual(nav.y)
+    }
   })
 }
 
 for (const scheme of SCHEMES) {
   test(`首页版式 / 卡片样式 — ${scheme}`, async ({ page }) => {
     seedPosts(THREE.slice(0, 1))
+    await page.setViewportSize({ width: 1280, height: 800 })
     await page.emulateMedia({ colorScheme: scheme })
     await page.goto('/')
     await expect(items(page)).toHaveCount(1)
 
-    for (const card of [authorCard(page), listCard(page)]) {
+    for (const card of [categories(page), listCard(page)]) {
       await expect(card).toHaveCSS('background-color', PALETTE[scheme].surface)
       for (const side of ['top', 'right', 'bottom', 'left']) {
         await expect(card).toHaveCSS(`border-${side}-width`, '1px')
@@ -351,7 +356,7 @@ for (const scheme of SCHEMES) {
 }
 
 for (const scheme of SCHEMES) {
-  test(`首页版式 / 卡片样式：摘要与简介用次级文字色，标题下有通栏分隔线 — ${scheme}`, async ({
+  test(`首页版式 / 卡片样式：摘要用次级文字色，标题下有通栏分隔线 — ${scheme}`, async ({
     page,
   }) => {
     seedPosts(THREE.slice(0, 1))
@@ -361,7 +366,6 @@ for (const scheme of SCHEMES) {
 
     const colour = PALETTE[scheme]
     await expect(page.getByText('第一篇的摘要')).toHaveCSS('color', colour.fg2)
-    await expect(page.getByText(INTRO)).toHaveCSS('color', colour.fg2)
 
     const title = titleRow(page)
     await expect(title).toHaveCSS('border-bottom-width', '1px')
@@ -377,16 +381,35 @@ for (const scheme of SCHEMES) {
 
 test('首页版式 / 阅读顺序不随版式改变', async ({ page }) => {
   seedPosts(THREE.slice(0, 1))
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    await expect(items(page)).toHaveCount(1)
+
+    const order = await page
+      .locator('main')
+      .locator('h1, form, nav[aria-label="分类"], h2, h3')
+      .evaluateAll((elements) => elements.map((el) => el.tagName))
+    expect(order, `${width}px`).toEqual(['H1', 'FORM', 'NAV', 'H2', 'H3'])
+  }
+})
+
+test('首页版式 / 根字号 32px 时分类栏不压住列表', async ({ page }) => {
+  seedPosts(THREE.slice(0, 1))
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/')
-  await expect(items(page)).toHaveCount(1)
+  await page.addStyleTag({ content: 'html { font-size: 32px; }' })
+  await expect(page.locator('html')).toHaveCSS('font-size', '32px')
 
-  const order = await page
-    .locator('main')
-    .locator('h1, h2, p, li')
-    .evaluateAll((elements) => elements.map((el) => el.textContent?.trim() ?? ''))
-  expect(order.slice(0, 3)).toEqual(['博客', INTRO, '最新文章'])
-  expect(order[3]).toContain('第一篇')
+  expect(await hasNoHorizontalScroll(page)).toBe(true)
+  const nav = await box(categories(page))
+  const list = await box(listCard(page))
+  expect(nav.x + nav.width).toBeLessThanOrEqual(list.x)
+  // Nothing in the column spills out of it either.
+  for (const link of await categories(page).getByRole('link').all()) {
+    const item = await box(link)
+    expect(item.x + item.width).toBeLessThanOrEqual(nav.x + nav.width)
+  }
 })
 
 // ─── 首页分页 ──────────────────────────────────────────────────────────────────
@@ -423,7 +446,7 @@ test('空状态与读取失败 / 没有文章', async ({ page }) => {
   expect(response?.status()).toBe(200)
   await expect(listCard(page).getByText('还没有文章')).toBeVisible()
   await expect(items(page)).toHaveCount(0)
-  await expect(listCard(page).getByRole('link')).toHaveText(['标签', '归档'])
+  await expect(listCard(page).getByRole('link')).toHaveCount(0)
 })
 
 test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
@@ -440,7 +463,8 @@ test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
       'href',
       'https://curryxu.com/',
     )
-    await expect(page.getByText(INTRO)).toBeVisible()
+    await expect(page.getByText(/个人博客|学习笔记/)).toHaveCount(0)
+    await expect(categories(page).getByRole('link')).toHaveCount(11)
     await expect(listCard(page).getByText(UNREADABLE)).toBeVisible()
     await expect(listCard(page).getByRole('link', { name: '重试' })).toHaveAttribute('href', '/')
   } finally {
@@ -490,11 +514,11 @@ for (const scheme of SCHEMES) {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
-    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 the author's name, 12 标签, 13 归档,
-    // 14 the post title. 「登录」 takes the focus only once the answer is in.
+    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 21 the category navigation,
+    // 22 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 14; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 22; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)

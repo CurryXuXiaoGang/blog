@@ -57,11 +57,19 @@
   }
 
   .category {
+    position: relative;
     justify-content: center;
     padding: 0 var(--space-4);
     background-color: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
+  }
+
+  /* The rounded corners of a pill take no tap; this square keeps the whole box tappable. */
+  .category::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
   }
 
   .category[aria-current='page'] {

@@ -355,9 +355,9 @@ test.describe('首页入口__320px', () => {
 
   test('首页入口__从首页进入', async ({ page }) => {
     seedPosts([dated('a', '甲', '2026-12-12T04:00:00Z')])
-    for (const [name, address] of [
-      ['标签', '/tags'],
-      ['归档', '/archive'],
+    for (const [name, address, title] of [
+      ['全部标签', '/tags', '标签'],
+      ['归档', '/archive', '归档'],
     ] as const) {
       await page.goto('/')
       const link = page.locator('main').getByRole('link', { name, exact: true })
@@ -366,7 +366,7 @@ test.describe('首页入口__320px', () => {
 
       await link.click()
       await expect(page).toHaveURL(address)
-      await expect(heading(page)).toHaveText(name)
+      await expect(heading(page)).toHaveText(title)
       await expectNoSidewaysScroll(page, address)
     }
     await expectTapTarget(page, page.getByRole('link', { name: '2026 年 12 月' }))

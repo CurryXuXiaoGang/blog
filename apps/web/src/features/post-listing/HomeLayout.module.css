@@ -1,4 +1,4 @@
-/* One column in DOM order: heading, author card, list card (design D10). */
+/* One column in DOM order: title row, categories, list card. */
 .home {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -34,59 +34,8 @@
   border-radius: var(--radius-md);
 }
 
-.name {
-  font-weight: 600;
-}
-
-.intro {
-  margin: var(--space-2) 0 0;
-  color: var(--fg-2);
-}
-
-/* Two authors or more: the site's introduction, then who writes. */
-.blogIntro {
-  margin: 0;
-  color: var(--fg-2);
-}
-
-.authorsTitle {
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-xl);
-  font-weight: 600;
-  line-height: var(--leading-snug);
-}
-
-.authors {
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.authors li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.authorLink {
-  display: inline-block;
-}
-
-.count {
-  flex: none;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-/* The heading and the links to tags and months. The divider under them runs to the card's
-   edges, over its padding. */
+/* The divider under the heading runs to the card's edges, over its padding. */
 .listHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0 var(--space-4);
   margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border);
@@ -97,17 +46,6 @@
   font-size: var(--text-xl);
   font-weight: 600;
   line-height: var(--leading-snug);
-}
-
-.entries {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-4);
-}
-
-/* inline-block lets the global `a` min size apply (24×24 target, design.md §7). */
-.entry {
-  display: inline-block;
 }
 
 /* No articles, or none could be read: centred, with more room above than below. */
@@ -136,47 +74,15 @@
     align-items: center;
     min-height: var(--space-12);
   }
-
-  /* The links are 44px tall here, so the row needs less padding of its own. */
-  .listHead {
-    padding-block: var(--space-1);
-  }
-
-  .entry {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: var(--tap-target);
-    min-width: var(--tap-target);
-  }
-
-  /* Over 44px, so that a box placed between two pixels still takes a tap at its edges. The name
-     stays on the left, in line with the introduction. */
-  .authorLink {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--space-12);
-    min-width: var(--space-12);
-  }
 }
 
+/* The categories in a column of their own, the list beside them; the rest is DOM order. */
 @media (min-width: 1024px) {
   .home {
-    grid-template-columns: minmax(0, 1fr) var(--aside-width);
+    grid-template-columns: calc(0.875 * var(--aside-width)) minmax(0, 1fr);
   }
 
   .titleRow {
     grid-column: 1 / -1;
-  }
-
-  /* The author card comes first in the DOM but sits to the right of the list. */
-  .author {
-    grid-column: 2;
-    grid-row: 2;
-  }
-
-  .list {
-    grid-column: 1;
-    grid-row: 2;
   }
 }

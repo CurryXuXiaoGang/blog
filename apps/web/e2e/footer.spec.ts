@@ -27,7 +27,7 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
 /** Press Tab until the link has focus; fails after a bounded number of presses. */
 async function tabTo(page: Page, name: string): Promise<void> {
   const link = footerLink(page, name)
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 40; i++) {
     await page.keyboard.press('Tab')
     if (await link.evaluate((el) => el === document.activeElement)) return
   }
