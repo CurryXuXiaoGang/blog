@@ -4,7 +4,7 @@ Spec: openspec/changes/add-category-picker/
 Execution: superpowers:subagent-driven-development（禁止 Native / executing-plans）
 Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
-**Goal:** 编辑页标签区固定列出八个分类开关按钮，写法以分类为准。
+**Goal:** 编辑页标签区固定列出九个分类开关按钮，写法以分类为准。
 **Architecture:** 名单与写法对照放 `apps/web/src/lib/categories.ts`；其余改动都在 `TagField`，添加仍只走 `sort()`。接口、保存与发布不动。
 **Tech Stack:** React 19、TypeScript、CSS Modules、Vitest + Testing Library、Playwright + axe。
 
@@ -30,6 +30,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | P7 | 分类名单的测试写在 `TagField.test.tsx`，不新建 `lib/categories.test.ts` | 避免与 `add-home-categories` 新增同名文件冲突 |
 | P8 | 加 Task 3（编辑页层面的测试与 D13），原 Task 3 改为 Task 4 | 协调者的任务书要求「特别注意」每条都有测试（2027-01-01） |
 | P9 | `apps/web/eslint.config.mjs` 那条中文规则的忽略名单加一行 `src/lib/categories.ts` | design.md D17，协调者批准（2027-01-01） |
+| P10 | 分类从 8 个改为 9 个，末尾加「生活」；Task 1、Task 2 提交时是 8 个，另补一个提交 | 主人 2027-01-01 23:4x 加的（design.md Context、D18） |
 
 ## Tasks
 
@@ -39,7 +40,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 1.1、1.2（写法与「用过的标签」部分）
 - Proves: post-authoring / 点选分类标签；编辑标签 / 输入与分类相同的文字
 - Files: Create `src/lib/categories.ts`；Modify `src/features/post-authoring/TagField.tsx`（`sort`、`offered`）；Test `src/features/post-authoring/TagField.test.tsx`
-- Interfaces: Produces `CATEGORIES: readonly ['AI','软件','硬件','具身智能','开发工具','项目管理','职场','商业']`、`type Category`、`categoryOf(name: string): Category | undefined`
+- Interfaces: Produces `CATEGORIES: readonly ['AI','软件','硬件','具身智能','开发工具','项目管理','职场','商业','生活']`、`type Category`、`categoryOf(name: string): Category | undefined`
 - RED:
   - [ ] 「点选分类标签 / 大小写、全角与空白不同的是同一个分类」：`categoryOf` 对 `'ai'`、`'ＡＩ'`、`' a i '` 都得 `'AI'`，`'开发 工具'` 得 `'开发工具'`
   - [ ] 「点选分类标签 / 不是分类的名称」：`'人工智能'`、`'AI工具'`、`''` 得 `undefined`
@@ -52,13 +53,13 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `pnpm --dir apps/web exec vitest run src/features/post-authoring/TagField.test.tsx` → 全部 passed
 - Commit: `feat(web): write a category tag the category's way`
 
-### Task 2: 八个开关按钮
+### Task 2: 九个开关按钮
 - OpenSpec tasks: 1.2
 - Proves: post-authoring / 点选分类标签（点一下选上再点取消、已满 5 个、旧文章写法不同、与自己输入的一起用、英文界面、只读）
 - Files: Modify `TagField.tsx`、`messages.ts`、`write.module.css`（均在 `src/features/post-authoring/`）；Test `TagField.test.tsx`
-- Interfaces: Consumes `CATEGORIES`、`categoryOf`。Produces 名为「分类」的 `group`，内有 8 个带 `aria-pressed` 的按钮，可访问名即分类名
+- Interfaces: Consumes `CATEGORIES`、`categoryOf`。Produces 名为「分类」的 `group`，内有 9 个带 `aria-pressed` 的按钮，可访问名即分类名
 - RED（`describe('点选分类标签')`，每条名字以「点选分类标签 / 」开头）:
-  - [ ] 固定列出：`used: null` 时组「分类」里 8 个按钮，顺序同 `CATEGORIES`，全部 `aria-pressed="false"`
+  - [ ] 固定列出：`used: null` 时组「分类」里 9 个按钮，顺序同 `CATEGORIES`，全部 `aria-pressed="false"`
   - [ ] 点一下选上，再点取消：点「软件」→ `edits` 得 `['软件']`、`aria-pressed="true"`、没有「删除标签 软件」、读出「已添加 软件」；再点 → `[]`、`false`、读出「已删除 软件」
   - [ ] 已满 5 个：点「商业」→ 仍 `false`，读出「最多 5 个标签」，`edits` 未调用
   - [ ] 旧文章写法不同：`tags: ['ai']` → 「AI」为 `true`，没有「删除标签 ai」，`edits` 未调用；点一次 → `[]`；再点 → `['AI']`
@@ -71,7 +72,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] 没加完的字留着，也不被加上，两种情况各一条：焦点留在输入框（只 `click`，如 iPhone）；焦点移到按钮上（`focus` 按钮再 `click`）。输入「树莓」点「硬件」→ `edits` 只有 `[['硬件']]`，输入值仍是「树莓」；选上与取消都测
   - [ ] 拼音组字中点分类，同样两种情况：`compositionStart`、输入 `shumei`、点「硬件」→ 只加「硬件」，输入值仍是 `shumei`；随后 `compositionEnd` 为「树莓」→ 输入值是「树莓」，仍没被加上；再回车才加上
   - [ ] 组字中点过分类后转入后台：仍不添加 `shumei`，字还在
-  - [ ] 只读：`readOnly` 时 8 个按钮全 `disabled`，已选的仍是 `aria-pressed="true"`
+  - [ ] 只读：`readOnly` 时 9 个按钮全 `disabled`，已选的仍是 `aria-pressed="true"`
   - [ ] 留出加粗的宽度（D14）：每个按钮的可访问名恰好是分类名（不重复读两遍）；`write.module.css` 有撑宽度的规则，含 `font-weight: 600` 与 `visibility: hidden`
   - [ ] 说明：页面有「（最多 5 个）」，与「标签」同一行、同样的样式，输入框仍名为「标签」
   - [ ] 英文界面：组名「Categories」，按钮文字仍是「软件」且 `lang="zh-CN"`，说明「(up to 5)」
@@ -101,8 +102,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] 输入框里有「树莓派」，点「软件」，马上点「发布」：保存的是 `['软件','树莓派']`（没加完的字照现有规矩在点「发布」时加上）
   - [ ] 第一次保存还没回来时再点「硬件」，马上点「发布」：`publish` 之前最后一次 `save` 是 `['软件','硬件']`
   - [ ] 自动保存失败（`network`），再点「硬件」，点「保存草稿」重试：带 `['软件','硬件']`；另一条：失败后什么都不点，等它自己重试或恢复联网，仍带 `['软件']`
-  - [ ] 保存中、发布中：8 个按钮与「添加」一样可点；发布中点「硬件」，发布成功后「硬件」仍是已选，随后保存出去
-  - [ ] 有没处理的本机备份时：8 个按钮都不能点，与「添加」一致
+  - [ ] 保存中、发布中：9 个按钮与「添加」一样可点；发布中点「硬件」，发布成功后「硬件」仍是已选，随后保存出去
+  - [ ] 有没处理的本机备份时：9 个按钮都不能点，与「添加」一致
   - [ ] D13：用假的 `getBoundingClientRect` 让按钮在改动后下移 60px → `window.scrollBy` 以 `{ top: 60, behavior: 'instant' }` 调用一次；没移动时不调用
   - 预期失败：D13 一条因没有滚动而失败；其余见上。
 - GREEN:
@@ -118,14 +119,14 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - RED: 不适用。行为已在 Task 1 至 3 由 Vitest 走过 RED，这里只做验收；替代验证是下面的 e2e 通过。
 - GREEN（用例名以「点选分类标签 / 」开头）:
   - [ ] 点一下选上，再点取消：点「软件」→ `tags` 变 `['软件']`；reload 后 `aria-pressed="true"`；再点 → `false`，`tags` 变 `[]`
-  - [ ] 320、390、1280 宽各一条：8 个按钮宽高都 ≥ 44，折成几行都不超出，`scrollWidth <= clientWidth`；逐个选上 5 个再逐个取消，每点一次 8 个按钮的 `boundingBox` 都与点之前相同（D14；差 0.5px 以内）
+  - [ ] 320、390、1280 宽各一条：9 个按钮宽高都 ≥ 44，折成几行都不超出，`scrollWidth <= clientWidth`；逐个选上 5 个再逐个取消，每点一次 9 个按钮的 `boundingBox` 都与点之前相同（D14；差 0.5px 以内）
   - [ ] 已发布的文章：390 与 1280 宽，第一次点「软件」后上方出现提示，「软件」在屏幕上的位置不变（D13），紧接着在同一坐标右边点到的是「硬件」
   - [ ] 已发布的文章打开等 5 秒再离开：列表里不是「有未发布的修改」，`hasUnpublishedChanges` 仍是 false；点一次「软件」后变 true
   - [ ] 没加完的字：真实输入法（照本文件的 `write(page, kind)`）`typed`、`composing` 两种，焦点留住与不留住两种，点「硬件」后接口里的 `tags` 只有「硬件」。`typed` 两种与「焦点留住」的 `composing`，输入框的字不变；「焦点不留住」的 `composing` 由浏览器结束组字，字也要还在
   - [ ] 点「软件」后马上「发布」并确认：公开接口的 `tags` 是 `['软件']`
   - [ ] 改三处现有定位（D10）：`write-preview.spec.ts`、`write-quality.spec.ts` 里的 `main button[aria-pressed]` 加 `.filter({ hasText: /^(编辑|预览)$/ })`
   - [ ] 键盘：聚焦「项目管理」按 Tab → 「职场」有焦点；按空格 → `aria-pressed="true"` 且焦点不动
-  - [ ] 只读：照 `write-quality.spec.ts` 的 `eachTrouble` 往 `localStorage` 写 `cx-write:backup:{id}:another-page`，reload 出现「恢复」后 8 个按钮都 `toBeDisabled()`
+  - [ ] 只读：照 `write-quality.spec.ts` 的 `eachTrouble` 往 `localStorage` 写 `cx-write:backup:{id}:another-page`，reload 出现「恢复」后 9 个按钮都 `toBeDisabled()`
   - [ ] axe：选上一个后，浅色与深色下没有 serious / critical（写法照 `write-quality.spec.ts` 的 `expectAccessible`）
 - Verify: `make e2e E2E_ARGS="e2e/write-tags.spec.ts e2e/write-quality.spec.ts e2e/write-preview.spec.ts"` → 全部 passed（后者量 320px 下编辑页所有点击范围）
 - Commit: `test(web): walk the category buttons end to end`
