@@ -24,7 +24,12 @@ from app.content.media.schemas import (
     AdminMediaPost,
     MediaUsage,
 )
-from app.content.media.thumbnails import MAX_THUMBNAIL_BYTES, ThumbnailFailed, Thumbnails
+from app.content.media.thumbnails import (
+    MAX_THUMBNAIL_BYTES,
+    ThumbnailFailed,
+    Thumbnails,
+    gets_thumbnail,
+)
 from app.content.models import Language
 from app.core.errors import (
     ConflictError,
@@ -33,7 +38,7 @@ from app.core.errors import (
     PayloadTooLargeError,
     TooManyRequestsError,
 )
-from app.core.images import MAX_PIXELS, clean_image
+from app.core.images import clean_image
 from app.core.quota import (
     ByteBudget,
     DailyByteCounter,
@@ -304,7 +309,7 @@ class MediaService:
         is one that gets a small picture; reads no bytes."""
         matched = _THUMBNAIL_NAME.fullmatch(name)
         media = matched and await repositories.find_public(self._session, uuid.UUID(matched[1]))
-        if not media or media.width * media.height > MAX_PIXELS:
+        if not media or not gets_thumbnail(media.ext, media.width, media.height):
             raise _public_not_found()
         return media
 

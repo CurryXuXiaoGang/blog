@@ -137,6 +137,31 @@ def test_生成小图不拖垮站点__画布超过800万像素不解码(
     assert decodes == []
 
 
+@pytest.mark.parametrize(
+    ("ext", "width", "height", "gets"),
+    [
+        ("webp", 1600, 2500, True),
+        ("webp", 1600, 2501, False),
+        ("png", 1600, 5000, True),
+        ("jpg", 1600, 5000, True),
+        ("gif", 4000, 2000, True),
+        ("png", 4000, 2001, False),
+    ],
+)
+def test_小图地址__太大的图片不做小图(ext: str, width: int, height: int, gets: bool) -> None:
+    assert thumbnails.gets_thumbnail(ext, width, height) is gets
+
+
+@pytest.mark.parametrize("options", [{"lossless": True}, {"quality": 80}])
+def test_小图地址__太大的图片不做小图_不解码(
+    options: dict[str, Any], decodes: list[object]
+) -> None:
+    data = _encoded(Image.new("RGB", (1600, 2501)), "WEBP", **options)
+    with pytest.raises(ValueError, match="pixels"):
+        render_thumbnail(data)
+    assert decodes == []
+
+
 def test_生成小图不拖垮站点__不常见的JPEG编码不解码(decodes: list[object]) -> None:
     data = _encoded(Image.new("RGB", (30, 20)), "JPEG")
     for kind in (0xC3, 0xC9, 0xCA):
@@ -298,8 +323,8 @@ _LARGE: dict[str, tuple[str, dict[str, Any], tuple[int, int], int]] = {
     "PNG": ("PNG", {"compress_level": 1}, (1600, 5000), 8),
     "GIF": ("GIF", {}, (3464, 2309), 6),
     "JPEG": ("JPEG", {"quality": 50, "progressive": True, "subsampling": 0}, (1600, 5000), 256),
-    "WebP有损": ("WEBP", {"quality": 70, "method": 0}, (1600, 5000), 256),
-    "WebP无损": ("WEBP", {"lossless": True, "quality": 0, "method": 0}, (1600, 5000), 8),
+    "WebP有损": ("WEBP", {"quality": 70, "method": 0}, (1600, 2500), 256),
+    "WebP无损": ("WEBP", {"lossless": True, "quality": 0, "method": 0}, (1600, 2500), 8),
 }
 
 

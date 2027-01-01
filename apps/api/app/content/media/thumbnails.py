@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 
 SIZE = (360, 240)
 MAX_THUMBNAIL_BYTES = 60 * 1024
+# lower than MAX_PIXELS, to keep one small picture within its time and memory (design D24)
+MAX_WEBP_PIXELS = 4_000_000
 # Processor time of the decoding thread, so that a busy machine does not count against a picture.
 CPU_SECONDS = 2.0
 # of one JPEG; encoders write about ten
@@ -66,6 +68,11 @@ def _check_time(deadline: float) -> None:
         raise TimeoutError("too much processor time")
 
 
+def gets_thumbnail(ext: str, width: int, height: int) -> bool:
+    """Whether an image of this format and size has a small picture."""
+    return width * height <= (MAX_WEBP_PIXELS if ext == "webp" else MAX_PIXELS)
+
+
 def render_thumbnail(data: bytes) -> bytes:
     """The middle of the picture as a small JPEG; raises for whatever cannot be decoded."""
     deadline = time.thread_time() + CPU_SECONDS
@@ -88,7 +95,7 @@ def _cropped(data: bytes, deadline: float) -> Image.Image:
     clean = read_image(data)
     orientation = exif_orientation(data)
     _check_time(deadline)
-    _check_pixels(clean.width, clean.height)
+    _check_pixels(clean.ext, clean.width, clean.height)
     if clean.ext == "jpg":
         _check_jpeg(clean.data, deadline)
     elif clean.ext == "webp":
@@ -98,7 +105,7 @@ def _cropped(data: bytes, deadline: float) -> Image.Image:
         _TimedFile(clean.data, deadline), formats=("JPEG", "PNG", "WEBP", "GIF")
     ) as image:
         # a GIF's first frame can be larger than its screen
-        _check_pixels(*image.size)
+        _check_pixels(clean.ext, *image.size)
         image.draft("RGB", (SIZE[0], SIZE[0]))  # JPEG only; it may yet be turned on its side
         image.load()
         _check_time(deadline)
@@ -112,8 +119,8 @@ def _cropped(data: bytes, deadline: float) -> Image.Image:
         return image.crop((left, top, left + shown_width, top + shown_height))
 
 
-def _check_pixels(width: int, height: int) -> None:
-    if width * height > MAX_PIXELS:
+def _check_pixels(ext: str, width: int, height: int) -> None:
+    if not gets_thumbnail(ext, width, height):
         raise ValueError("too many pixels")
 
 

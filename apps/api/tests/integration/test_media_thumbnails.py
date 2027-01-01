@@ -230,6 +230,30 @@ async def test_小图地址__超过800万像素404(
     assert reads == []
 
 
+async def test_小图地址__太大的图片不做小图(
+    author: httpx.AsyncClient,
+    reader: httpx.AsyncClient,
+    renderer: _Renderer,
+    reads: list[str],
+) -> None:
+    ids, names, _ = await _published(
+        author,
+        _encoded(Image.new("RGB", (1600, 2500)), "WEBP"),
+        _encoded(Image.new("RGB", (1600, 2501)), "WEBP"),
+        _encoded(Image.new("RGB", (1600, 5000)), "PNG"),
+    )
+    reads.clear()
+
+    small = [await reader.get(_thumb(media_id)) for media_id in ids]
+
+    assert [response.status_code for response in small] == [200, 404, 200]
+    _assert_not_found(small[1])
+    assert reads == [f"media/{ids[0].hex}.webp", f"media/{ids[2].hex}.png"]
+    assert renderer.started == 2
+    for name in names:
+        assert (await reader.get(f"{_PUBLIC}/{name}")).status_code == 200
+
+
 def _assert_used_up(response: httpx.Response) -> None:
     assert response.status_code == 429, response.text
     assert response.headers["cache-control"] == "no-store"
