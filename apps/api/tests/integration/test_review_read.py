@@ -9,10 +9,10 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.models import PostWorkingCopy
+from app.content.models import Post, PostWorkingCopy
 from app.content.review.models import PostReview
 from app.core.readers.models import DeletedAccount
 from tests.integration.admin_client import (
@@ -470,6 +470,56 @@ async def test_审核页__变化项(
     post_id = await _published(db_session, **edits)
 
     assert await _changed(writer, owner, db_session, post_id) == changed
+
+
+@pytest.mark.parametrize(
+    ("edits", "changed"),
+    [
+        ({"title": " 标题 ", "slug": " hello ", "summary": " 摘要 "}, []),
+        ({"tags": ["RUST"]}, ["tags"]),
+        ({"body_markdown": " 正文 "}, ["bodyMarkdown"]),
+    ],
+    ids=["短字段首尾空格", "标签只换大小写", "正文首尾空格"],
+)
+async def test_审核页__变化项_和通过后读者看到的一致(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    edits: dict[str, Any],
+    changed: list[str],
+) -> None:
+    # taken down: one that is public and differs only in outer space cannot be submitted at all
+    post_id = await _published(db_session, status="unpublished", tags=["Rust"])
+    await db_session.execute(update(Post).where(Post.id == post_id).values(tags=["Rust"]))
+    await db_session.execute(
+        update(PostWorkingCopy).where(PostWorkingCopy.id == post_id).values(**edits)
+    )
+    await db_session.commit()
+    stored = select(Post.title, Post.summary, Post.body_markdown, Post.tags, Post.language)
+    stored = stored.where(Post.id == post_id)
+    before = (await db_session.execute(stored)).mappings().one()
+    submission = await _submit(writer, db_session, post_id)
+
+    told = (await owner.get(f"{_REVIEWS}/{submission}")).json()["changed"]
+    approved = await owner.post(f"{_REVIEWS}/{submission}/approve")
+
+    assert approved.status_code == 200, approved.text
+    after = (await db_session.execute(stored)).mappings().one()
+    assert told == changed
+    assert [name for name in after if after[name] != before[name]] == [
+        "body_markdown" if name == "bodyMarkdown" else name for name in changed
+    ]
+    assert (await owner.get("/api/v1/posts/hello")).status_code == 200
+
+
+async def test_审核页__变化项_公开着的只多了空格交不上来(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    post_id = await _published(db_session, title=" 标题 ")
+
+    refused = await _send(writer, "submit", post_id, 3)
+
+    _assert_refused(refused, 409, "nothing_to_review")
 
 
 async def test_审核页__变化项_新文章是空的(

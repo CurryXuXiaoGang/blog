@@ -15,6 +15,19 @@
 - **WHEN** 站长打开 /write
 - **THEN** 有「博客后台」链接，没有数字，文章列表照常
 
+### Requirement: 后台入口的中英文
+写作页的后台入口与待审核数字（含读屏文字）MUST 有中文和英文，跟随界面语言。
+
+#### Scenario: 中文界面的入口
+- **GIVEN** 界面语言是中文，有 2 篇文章等待审核
+- **WHEN** 站长打开 /write
+- **THEN** 看到「博客后台」与「2 个待审核」
+
+#### Scenario: 英文界面的入口
+- **GIVEN** 界面语言是英文，有 2 篇文章等待审核
+- **WHEN** 站长打开 /write
+- **THEN** 入口与数字是英文，里面没有中文
+
 ## MODIFIED Requirements
 
 ### Requirement: 预览

@@ -128,11 +128,7 @@ async def require_owner(request: Request) -> None:
     (design D7)."""
     if getattr(request.state, "is_site_owner", False):
         return
-    cookie = request.cookies.get("cx_access")
-    # the console's query token is no login, and finds nothing here (blog-admin, owner-stats)
-    if cookie is None and request.headers.get("authorization", "").lower().startswith("bearer "):
-        raise NotFoundError("Not Found")
-    identity = await request.app.state.token_verifier.verify(cookie)
+    identity = await request.app.state.token_verifier.verify(request.cookies.get("cx_access"))
     if not is_site_owner(request, identity.sub):
         raise NotFoundError("Not Found")
     if not identity.mfa:
