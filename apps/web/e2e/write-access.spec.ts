@@ -17,6 +17,8 @@ const PUBLIC_PAGES = [
   ['/posts/e2e-public/', '公开样例'],
   ['/tags', '样例'],
   [`/tags?${new URLSearchParams({ name: '样例' })}`, '公开样例'],
+  // A category: it shares the home page's layout.
+  [`/tags?${new URLSearchParams({ name: 'AI' })}`, '公开样例'],
   ['/archive', '公开样例'],
 ] as const
 
@@ -60,7 +62,12 @@ test.beforeEach(async ({ request }) => {
   clearPosts()
   clearWorkingCopies()
   seedPosts([
-    { slug: 'e2e-public', title: '公开样例', publishedAt: '2026-01-01T00:00:00Z', tags: ['样例'] },
+    {
+      slug: 'e2e-public',
+      title: '公开样例',
+      publishedAt: '2026-01-01T00:00:00Z',
+      tags: ['样例', 'AI'],
+    },
   ])
   await seedDraft(request, '秘密草稿')
   await resetFakeAuth()

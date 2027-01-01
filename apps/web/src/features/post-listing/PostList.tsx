@@ -51,7 +51,7 @@ export default function PostList({ posts, heading: Heading = 'h3', withDate }: P
                         href={`/tags?${new URLSearchParams({ name })}`}
                         lang="zh-CN"
                       >
-                        {name}
+                        <span className={styles.ground}>{name}</span>
                       </a>
                     ))}
                   </span>
