@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
+import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import { listPosts } from '@/lib/api-client'
 import { LanguageProvider, useI18n } from '@/lib/i18n/LanguageProvider'
 import type { Lang } from '@/lib/i18n/lang'
 import RankingPage, { generateMetadata } from './page'
 
 vi.mock('@/lib/api-client', () => ({ listPosts: vi.fn() }))
+vi.mock('@/lib/account/AccountEntryProvider', () => ({ useAccountEntry: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -95,7 +97,12 @@ function quietLog(): void {
   vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
 }
 
+function givenReader(entry: 'signed-in' | 'signed-out') {
+  vi.mocked(useAccountEntry).mockReturnValue({ entry, authUrl: 'https://auth.example' })
+}
+
 beforeEach(() => {
+  givenReader('signed-out')
   listPostsMock.mockReset()
   givenRequest('zh-CN')
   document.title = ''
@@ -206,6 +213,9 @@ describe('排行榜', () => {
       expect(time).toEqual(expect.any(String))
       expect(line).toEqual({ level: 'warn', event: 'read-failed', page: 'ranking', reason })
       expect(logged[0]).not.toMatch(/secret/)
+      const metadata = await metadataAt({ page: '2' })
+      expect(metadata.alternates).toBeUndefined()
+      expect(metadata.openGraph).toBeUndefined()
     },
   )
 
@@ -288,6 +298,15 @@ describe('排行榜', () => {
     await englishAt()
 
     expect(screen.getByText('No reads yet')).toBeInTheDocument()
+  })
+
+  it('首页的写文章入口 / 只在首页：登录后的排行榜没有「写文章」', async () => {
+    givenReader('signed-in')
+    given([post('a', '甲')])
+    await openAt()
+
+    expect(screen.queryByRole('link', { name: '写文章' })).not.toBeInTheDocument()
+    expect(document.querySelector('a[href^="/write"]')).toBeNull()
   })
 
   it('排行榜 / 署名：没有资料不显示', async () => {

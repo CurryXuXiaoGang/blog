@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
-import { WriteEntry } from '@/features/post-authoring/WriteEntry'
 import { Pagination } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import ListingLayout from '@/features/post-listing/ListingLayout'
@@ -68,7 +67,6 @@ export default async function RankingPage({ searchParams }: Props) {
       <ListingLayout
         current="ranking"
         ranking={sortsOf(data).includes('views')}
-        action={<WriteEntry className={styles.write} />}
         search={<SearchForm />}
         heading={<RankingWords k="heading" />}
       >
