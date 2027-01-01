@@ -4,6 +4,12 @@ Spec: openspec/changes/fix-export-repeat-download/
 Execution: superpowers:subagent-driven-development（禁止 Native / executing-plans）
 Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
+**Goal:** 浏览器为一次下载要几遍同一份导出都只算一次，且能分段续传、页面说实话。
+
+**Architecture:** 内存里按账号记住当前打开的一份导出（内容摘要与打包时间），字节因此可复现；大小按 ZIP 结构算出；范围请求从头生成后切片。
+
+**Tech Stack:** FastAPI、zipfile、PostgreSQL、React、pytest、Vitest、Playwright
+
 ## Global Constraints
 
 - 「绿灯 = `make check` 通过。」（arch §2）
@@ -39,6 +45,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `pnpm --dir apps/web exec vitest run src/features/author-data/DataPanel.test.tsx`；`pnpm --dir apps/web exec tsc --noEmit`；`make e2e E2E_ARGS="e2e/author-data.spec.ts"`
 
 ## Review Focus
+
+规格暗示、最容易咬人的五类输入（都已写进 Task 1 的 RED，测试名如下）：
+
+1. 两个首次请求同时到达 → 只计一次（test_同一份导出只算一次__同时要只计一次）
+2. 另一账号内容完全相同 → 各算各的（test_同一份导出只算一次__账号之间不共用）
+3. `Range` 写法不认、多段或 `b<a` → 忽略，200 整份（test_导出可续传__不认的范围给整份）
+4. 后缀范围比文件还长 → 206 整份（test_导出可续传__后缀超长）
+5. 图片字节数与记录不符 → 中断，不交出长度不对的文件（test_导出自己的内容__图片大小不符时中断）
+
+另需复查：
 
 - 两个首次请求并发时是否只计一次（claim 内无 await）
 - 提前结束的范围请求是否归还图片内存额度
