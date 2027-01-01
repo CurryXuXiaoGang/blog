@@ -3,6 +3,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FocusEvent,
@@ -112,6 +113,8 @@ export default function TagField(props: Props) {
   const deferred = useRef(false)
   const area = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  /** The category button just clicked, and how far down the window it was then. */
+  const held = useRef<{ button: Element; top: number } | null>(null)
 
   /** Adds each name. Returns those refused, which stay in the input, and says why. */
   function add(names: string[]) {
@@ -245,7 +248,17 @@ export default function TagField(props: Props) {
     if (!add([name])) setText('')
   }
 
-  function toggle(category: Category) {
+  // What the click put above the tags must not move the button from under the next tap.
+  useLayoutEffect(() => {
+    if (!held.current) return
+    const { button, top } = held.current
+    held.current = null
+    const moved = button.getBoundingClientRect().top - top
+    if (Math.abs(moved) >= 0.5) window.scrollBy({ top: moved, behavior: 'instant' })
+  })
+
+  function toggle(category: Category, button: Element) {
+    held.current = { button, top: button.getBoundingClientRect().top }
     const key = tagKey(category)
     const before = current()
     const kept = before.filter((tag) => tagKey(tag) !== key)
@@ -286,7 +299,7 @@ export default function TagField(props: Props) {
             aria-pressed={taken.has(tagKey(category))}
             disabled={readOnly}
             onPointerDown={keepFocus}
-            onClick={() => toggle(category)}
+            onClick={(event) => toggle(category, event.currentTarget)}
             data-name={category}
           >
             {category}
