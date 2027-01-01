@@ -222,7 +222,7 @@
 - **THEN** 看到的都是旧版，新地址与新图片是 404
 
 ### Requirement: 提交次数上限
-每个作者同时最多有 3 篇等待审核，超出 MUST 返回 409（code 为 pending_limit）；24 小时内最多成功提交 10 次，超出 MUST 返回 429（submit_limit）与可再提交的时间。并发 MUST NOT 超过等待审核的上限。
+每个作者同时最多有 3 篇等待审核，超出 MUST 返回 409（code 为 pending_limit）；从第一次成功提交算起的 24 小时内最多成功提交 10 次，超出 MUST 返回 429（submit_limit）与可再提交的时间；满 24 小时后重新计数。并发 MUST NOT 超过等待审核的上限。
 
 #### Scenario: 第四篇
 - **GIVEN** 甲有 2 篇等待审核
@@ -230,9 +230,9 @@
 - **THEN** 一个成功，一个 409 pending_limit，页面写「最多同时有 3 篇等待审核」
 
 #### Scenario: 反复撤回再提交
-- **GIVEN** 甲 24 小时内对同一篇提交、撤回了 10 次
+- **GIVEN** 甲从第一次成功提交算起的 24 小时内，对同一篇提交、撤回了 10 次
 - **WHEN** 甲再提交
-- **THEN** 响应 429 submit_limit 带 Retry-After，文章仍可修改
+- **THEN** 响应 429 submit_limit，Retry-After 是离满 24 小时还剩的秒数，文章仍可修改
 
 ### Requirement: 提交留下一行记录
 每次提交保存成功之后，系统 MUST 记一行 INFO 级别的日志，message 字段 MUST 逐字等于 review_submitted，没有前后缀和其他字段，供提醒使用；MUST NOT 含账号编号、文章编号、标题、地址或笔名。提交失败 MUST NOT 记。
