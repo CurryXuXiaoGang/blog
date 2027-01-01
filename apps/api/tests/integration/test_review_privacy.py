@@ -530,9 +530,9 @@ async def test_没通过的内容不公开__收藏过的文章下线后再提交
     _assert_shown(await scene.look(new), new, scene.month)
 
 
-async def _console(scene: _Scene) -> tuple[list[str], int, int, str]:
+async def _console(scene: _Scene) -> tuple[list[str], int, int, int, str]:
     """What the site owner's console is told: the titles read most, the writer's number of
-    published posts in both places, and every byte."""
+    published posts in both places, how many wait for review, and every byte."""
     claims = {"aud": "blog-owner", "type": "owner.query", "sub": AUTHOR, "amr": ...}
     headers = {"Authorization": f"Bearer {sign(KEY, 'admin', **claims)}", "Cookie": ""}
     base = "/api/v1/internal/owner"
@@ -548,6 +548,7 @@ async def _console(scene: _Scene) -> tuple[list[str], int, int, str]:
         [post["title"] for post in overview["topPosts"]],
         users["users"][WRITER]["publishedPosts"],
         user["publishedPosts"],
+        len(user["pending"]),
         "".join(answer.text for answer in answers),
     )
 
@@ -556,8 +557,10 @@ async def test_没通过的内容不公开__总后台的统计只算通过了的
     old = _Version("earlier", "zh", await scene.upload(20))
     new = _Version("fresh", "en", await scene.upload(30))
 
-    async def assert_told(shown: _Version | None, *hidden: _Version) -> None:
-        titles, listed, own, everything = await _console(scene)
+    async def assert_told(shown: _Version | None, *hidden: _Version, waiting: int = 0) -> None:
+        titles, listed, own, pending, everything = await _console(scene)
+        assert pending == waiting
+        assert _REASON not in everything
         assert titles == ([shown.content["title"]] if shown else [])
         assert (listed, own) == ((1, 1) if shown else (0, 0))
         for text in hidden:
@@ -572,7 +575,7 @@ async def test_没通过的内容不公开__总后台的统计只算通过了的
         await assert_told(shown, *hidden)
         for action in ("submit", "withdraw", "submit"):
             await scene.send(action)
-            await assert_told(shown, *hidden)
+            await assert_told(shown, *hidden, waiting=int(action == "submit"))
         await scene.send_back()
         await assert_told(shown, *hidden)
 

@@ -127,6 +127,17 @@ async def count_submissions(session: AsyncSession) -> int:
     return (await session.execute(statement)).scalar_one()
 
 
+async def submission_times(session: AsyncSession, user_id: str) -> Sequence[datetime]:
+    """When one writer handed in what the site owner's list shows of theirs, newest first."""
+    statement = (
+        select(PostReview.submitted_at)
+        .join(PostWorkingCopy, _waits_as_submitted())
+        .where(PostReview.user_id == user_id)
+        .order_by(PostReview.submitted_at.desc())
+    )
+    return (await session.scalars(statement)).all()
+
+
 async def list_submissions(
     session: AsyncSession, *, offset: int, limit: int
 ) -> Sequence[Row[PostReview, PostWorkingCopy, str | None, str | None, str | None]]:
