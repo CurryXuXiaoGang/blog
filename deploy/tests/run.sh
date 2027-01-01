@@ -1259,7 +1259,7 @@ assert_called cloudformation deploy "ClusterName=mysecretary"
 assert_called cloudformation deploy "SubnetIds=subnet-aaa111,subnet-bbb222"
 assert_called cloudformation deploy "WebDesiredCount=1"
 # 开关总是显式传模板默认值，不沿用栈里的旧值
-assert_called cloudformation deploy " AuthorProfilesEnabled=false"
+assert_called cloudformation deploy " AuthorProfilesEnabled=true"
 
 end_case
 
@@ -1452,7 +1452,7 @@ assert_no_auth_params
 end_case
 
 # ================================================================
-# 用例 29b2：作者资料功能开关 / 改模板默认值即打开
+# 用例 29b2：作者资料功能开关 / 改模板默认值就传新值
 # ================================================================
 begin_case "作者资料功能开关__改了模板默认值，发布时带上"
 
@@ -1460,7 +1460,7 @@ git_dir="${_CASE_DIR}/repo"
 _make_git_repo "$git_dir"
 _deploy_copy="${_CASE_DIR}/deploy-copy"
 cp -R "$DEPLOY_DIR" "$_deploy_copy"
-_set_template_default "${_deploy_copy}/cfn/app.yaml" AuthorProfilesEnabled true
+_set_template_default "${_deploy_copy}/cfn/app.yaml" AuthorProfilesEnabled false
 
 _setup_release_responses "yes" "no" "no"
 _make_deploy_env "$_CASE_DIR"
@@ -1473,7 +1473,7 @@ PATH="$(_run_path)" \
   bash "${_deploy_copy}/release.sh" >/dev/null 2>&1 || rc=$?
 
 assert_exit "$rc" 0
-assert_called cloudformation deploy " AuthorProfilesEnabled=true"
+assert_called cloudformation deploy " AuthorProfilesEnabled=false"
 
 end_case
 
@@ -1639,6 +1639,7 @@ assert_called cloudformation deploy "WebDesiredCount=3"
 assert_called cloudformation deploy "WebCpu=512"
 assert_called cloudformation deploy "WebMemory=2048"
 # 回滚不传功能开关：cloudformation deploy 对没传的参数沿用现有栈的值
+# 所以回滚不会关掉开关，也不受模板新默认值影响
 if grep "^aws cloudformation deploy" "$_CASE_LOG" | grep -q "AuthorProfilesEnabled="; then
   _fail "回滚不应改动功能开关"
 fi
