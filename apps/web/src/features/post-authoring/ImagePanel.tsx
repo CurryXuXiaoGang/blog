@@ -45,6 +45,8 @@ type Props = {
   /** 此刻的正文；比画面上的新时，先等画面跟上 */
   currentBody(): string
   readOnly: boolean
+  /** 在等待审核：撤回之前都插不了，不写能怎么插 */
+  waiting?: boolean
   /** 发布、下线、放弃修改的确认框开着：先不改正文 */
   held: boolean
   /** 离开页面前问它：还有没有没传完的图片 */
@@ -306,14 +308,16 @@ export default function ImagePanel(props: Props) {
           type="button"
           className={styles.button}
           disabled={readOnly}
-          aria-describedby={hintId}
+          aria-describedby={props.waiting ? undefined : hintId}
           onClick={() => picker.current?.click()}
         >
           {t('addImages')}
         </button>
-        <p id={hintId} className={styles.hint}>
-          {t(wide ? 'upToTenWide' : 'upToTen')}
-        </p>
+        {!props.waiting && (
+          <p id={hintId} className={styles.hint}>
+            {t(wide ? 'upToTenWide' : 'upToTen')}
+          </p>
+        )}
       </div>
       <input
         ref={picker}
@@ -354,6 +358,7 @@ export default function ImagePanel(props: Props) {
           <button
             type="button"
             className={styles.button}
+            disabled={readOnly}
             onClick={() => {
               focusButton()
               queue.current?.retryAll()
@@ -453,7 +458,12 @@ function Upload({ item, language, alt, readOnly, ...on }: UploadProps) {
         <div className={styles.choices}>
           {inserted ? (
             <>
-              <button type="button" className={styles.button} onClick={on.onRetry}>
+              <button
+                type="button"
+                className={styles.button}
+                disabled={readOnly}
+                onClick={on.onRetry}
+              >
                 {t('retry')}
               </button>
               <button

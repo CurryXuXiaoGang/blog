@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AdminFailure } from '@/lib/admin-api'
 import type { AdminPostSummary } from '@/lib/api-client'
 import { backupsOf, setBackupScope, writeBackup as store, type Backup } from './backup'
+import { zh } from './messages'
 import PostTable from './PostTable'
 import { renderIn } from './testLang'
 
@@ -223,6 +224,27 @@ describe('文章管理列表：审核状态', () => {
     ].entries()) {
       expect(within(rows()[n]!).getByText(badge)).toBeInTheDocument()
     }
+  })
+})
+
+describe('给其他作者的话也用在列表上', () => {
+  const extra = { newPostForWriters: '作者的「写新文章」', editForWriters: '作者的「编辑」' }
+  beforeEach(() => void Object.assign(zh, extra))
+  afterEach(() => {
+    for (const key of Object.keys(extra)) Reflect.deleteProperty(zh, key)
+  })
+
+  it.each([
+    ['其他作者', account('a'), Object.values(extra)],
+    ['站长', account(null), ['写新文章', '编辑']],
+  ])('文章管理列表 / 以后加了给其他作者的话：%s看到自己那一句', async (_, who, names) => {
+    me.mockResolvedValue(who)
+    list.mockResolvedValue(
+      found([post(1, { status: 'published', publishedAt: '2026-12-20T00:00:00Z' })]),
+    )
+    await show()
+
+    for (const name of names) expect(screen.getByRole('link', { name })).toBeInTheDocument()
   })
 })
 

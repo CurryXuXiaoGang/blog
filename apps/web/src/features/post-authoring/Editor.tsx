@@ -649,6 +649,7 @@ function EditForm(props: FormProps) {
                     language={fields.language}
                     currentBody={() => controller.state.fields.bodyMarkdown}
                     readOnly={readOnly}
+                    waiting={pending}
                     held={confirming}
                     pendingRef={pendingUploadsRef}
                     onComposing={controller.setComposing}

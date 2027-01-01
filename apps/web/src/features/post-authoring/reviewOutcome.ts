@@ -23,8 +23,9 @@ export function reviewOutcome(
     return isPublic ? 'approvedNow' : null
   }
   if (isPending(post)) return null
-  if (post.review) return 'returnedNow'
   const submitted = seen.post
+  // With something else in it, it was changed and submitted anew elsewhere: that has to be said.
+  if (post.review) return submitted && same(post, submitted) ? 'returnedNow' : null
   // Withdrawing makes no version. A new one that readers see with just what was submitted was
   // approved; with something else in it, the changes were given up elsewhere.
   if (isPublic && submitted && post.version !== submitted.version && same(post, submitted)) {

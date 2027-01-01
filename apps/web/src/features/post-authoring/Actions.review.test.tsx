@@ -388,6 +388,14 @@ describe('提交与撤回之后写明结果', () => {
     expectSaid(RETURNED_NOW)
   })
 
+  it('撤回 / 别处撤回、改过、再提交又被退回：写明内容已在别处改过', async () => {
+    const elsewhere = post({ version: 2, title: '别处写的', review: RETURNED })
+    await agree('撤回', saved(WAITING), saved(elsewhere, { refreshed: true }), false)
+
+    expectSaid(null)
+    expect(screen.getByText(ELSEWHERE)).toBeInTheDocument()
+  })
+
   it('撤回 / 别处撤回后又放弃了修改：不说成已通过', async () => {
     const elsewhere = { ...PUBLISHED, version: 2, title: '线上的' }
     const after = saved(elsewhere, { refreshed: true })

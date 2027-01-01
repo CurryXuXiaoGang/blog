@@ -13,6 +13,7 @@ const api = {
   create: vi.fn(),
   save: vi.fn(),
   publish: vi.fn(),
+  submit: vi.fn(),
   unpublish: vi.fn(),
   discard: vi.fn(),
   remove: vi.fn(),
@@ -811,6 +812,40 @@ describe('登录过期与当天张数用完', () => {
     await choose(file())
     expect(screen.queryByRole('button', { name: '全部重试' })).toBeNull()
   })
+})
+
+describe('等待审核时图片也不能改', () => {
+  const HINT = /^一次最多 10 张/
+
+  it.each([
+    ['重试', { kind: 'network' }],
+    ['全部重试', { kind: 'refused', code: 'daily_limit', params: { limit: 50 }, stops: true }],
+  ] as [string, AdminFailure][])(
+    '等待审核时 / 没传上去的图片：「%s」不能点，「插入图片」旁不再写能拖进正文',
+    async (name, failure) => {
+      api.me.mockResolvedValue({ ok: true, data: { isOwner: false, backupScope: 'a' } })
+      api.uploadImage.mockResolvedValue(failed(failure))
+      await open()
+      await choose(file())
+      await pass(3000)
+      expect(button(name)).toBeEnabled()
+      expect(screen.getByText(HINT)).toBeInTheDocument()
+
+      const latest = post({ version: 2, bodyMarkdown: body().value })
+      const review = { state: 'pending', submittedAt: '2026-12-27T14:00:00Z', reason: null }
+      api.get.mockResolvedValue({ ok: true, data: latest })
+      api.submit.mockResolvedValue({ ok: true, data: { ...latest, review } })
+      click('提交审核')
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '提交审核' }))
+      await pass()
+
+      expect(body()).toHaveAttribute('readonly')
+      expect(button(name)).toBeDisabled()
+      expect(screen.queryByText(HINT)).toBeNull()
+      expect(button('插入图片')).not.toHaveAttribute('aria-describedby')
+      expect(api.uploadImage).toHaveBeenCalledOnce()
+    },
+  )
 })
 
 describe('切换语言与插入图片', () => {

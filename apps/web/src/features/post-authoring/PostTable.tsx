@@ -9,6 +9,7 @@ import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { applyScope, discardBackup, listBackups, type StoredBackup } from './backup'
 import DiscardButton from './DiscardButton'
+import { IsOwner } from './isOwner'
 import QuotaCard from './QuotaCard'
 import StatusBadge from './StatusBadge'
 import { useHeading } from './useHeading'
@@ -139,14 +140,25 @@ function BackupList({
   )
 }
 
+type ListProps = { authUrl: string; invited: boolean; setInvited(invited: boolean): void }
+
 /** The author's posts, read by the browser. Nothing of them is in the page as served. */
 export default function PostTable({ authUrl }: { authUrl: string }) {
+  // Only when the account is known not to be the site owner's (design D15).
+  const [invited, setInvited] = useState(false)
+  // Around all of the page: what is worded outside of it gets the owner's words.
+  return (
+    <IsOwner value={!invited}>
+      <PostList authUrl={authUrl} invited={invited} setInvited={setInvited} />
+    </IsOwner>
+  )
+}
+
+function PostList({ authUrl, invited, setInvited }: ListProps) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [listing, setListing] = useState<Listing | null>(null)
   const [backups, setBackups] = useState<StoredBackup[]>([])
   const [slow, setSlow] = useState(false)
-  // Only when the account is known not to be the site owner's (design D15).
-  const [invited, setInvited] = useState(false)
   /** Whether there is a profile to edit: not while author profiles are off. */
   const [hasProfile, setHasProfile] = useState(false)
   /** Null until the account is known, which the entry to exporting waits for. */
@@ -185,7 +197,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
       current = false
       clearTimeout(timer)
     }
-  }, [api, attempt])
+  }, [api, attempt, setInvited])
 
   const reload = useCallback(() => {
     setListing(null)
@@ -195,7 +207,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
     setInvited(false)
     setSlow(false)
     setAttempt((n) => n + 1)
-  }, [])
+  }, [setInvited])
 
   // A page brought back by the back button still shows what it read before.
   useEffect(() => {
