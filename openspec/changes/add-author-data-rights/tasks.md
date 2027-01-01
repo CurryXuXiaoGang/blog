@@ -1,7 +1,7 @@
 # Tasks
 
 ## 1. 导出
-- [ ] 1.1 加导出接口、状态接口与次数限制（Req: 导出自己的内容；Verify: 后端集成解包核对）
+- [x] 1.1 加导出接口、状态接口与次数限制（Req: 导出自己的内容；Verify: 后端集成解包核对）
 
 ## 2. 退出与注销
 - [x] 2.1 加迁移：retired_handles 表与 media.object_removed_at（Req: 退出后只保留主页地址、删除全部内容；Verify: 迁移测试）
