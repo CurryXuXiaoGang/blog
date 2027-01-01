@@ -62,7 +62,7 @@ describe('待审核', () => {
     expect(link).toHaveAccessibleDescription('示例 1')
   })
 
-  it('待审核 / 两栏是链接，当前一栏有程序可读的标记，总数能被读屏读到', async () => {
+  it('待审核 / 三栏是链接，当前一栏有程序可读的标记，总数能被读屏读到', async () => {
     site.mockResolvedValue({ ok: true, data: { pendingPosts: 3 } })
     await show()
 
@@ -74,9 +74,10 @@ describe('待审核', () => {
     const posts = nav.getByRole('link', { name: '全部文章' })
     expect(posts).toHaveAttribute('href', '/write/admin/posts')
     expect(posts).not.toHaveAttribute('aria-current')
-    // 第二段的栏目现在不露出来
-    expect(nav.getAllByRole('link')).toHaveLength(2)
-    expect(screen.queryByText('作者')).toBeNull()
+    const authors = nav.getByRole('link', { name: '作者' })
+    expect(authors).toHaveAttribute('href', '/write/admin/authors')
+    expect(authors).not.toHaveAttribute('aria-current')
+    expect(nav.getAllByRole('link')).toHaveLength(3)
   })
 
   it('空与失败 / 没有待审核', async () => {

@@ -8,6 +8,9 @@ import {
   returnReview,
   restoreSitePost,
   listSitePosts,
+  listSiteWriters,
+  stopSiteWriter,
+  resumeSiteWriter,
   listReviews,
   getReview,
   approveReview,
@@ -34,6 +37,8 @@ import {
   withdrawAdminPost,
   type AdminMe,
   type SitePostPage,
+  type SiteWriterPage,
+  type Stopped,
   type ReviewDetail,
   type PendingReviewPage,
   type Approved,
@@ -310,6 +315,12 @@ export function createAdminApi(authUrl: string) {
       ),
     restore: (id: string) =>
       call<void>(() => restoreSitePost({ ...options(DECISION_MS), path: { post_id: id } })),
+    writers: (page: number) =>
+      call<SiteWriterPage>(() => listSiteWriters({ ...options(), query: { page, page_size: 10 } })),
+    stopWriter: (profileId: string) =>
+      call<Stopped>(() => stopSiteWriter({ ...options(DECISION_MS), body: { profileId } })),
+    resumeWriter: (stoppedAt: string) =>
+      call<void>(() => resumeSiteWriter({ ...options(DECISION_MS), body: { stoppedAt } })),
     /** Which account this is. An API from before it answers 404. */
     me: () => call<AdminMe>(() => getAdminMe(options())),
     /** The caller's own usage and limits. An API from before them answers 404. */

@@ -706,6 +706,9 @@ describe('博客后台的接口', () => {
     await admin().takeDown(ID, '含他人电话')
     await admin().takeDown(ID)
     await admin().restore(ID)
+    await admin().writers(2)
+    await admin().stopWriter(ID)
+    await admin().resumeWriter('2027-01-05T06:03:22Z')
 
     const site = '/api/v1/admin/site'
     const reviews = '/api/v1/admin/reviews'
@@ -719,6 +722,9 @@ describe('博客后台的接口', () => {
       `POST ${site}/posts/${ID}/unpublish {"reason":"含他人电话"}`,
       `POST ${site}/posts/${ID}/unpublish {}`,
       `POST ${site}/posts/${ID}/restore`,
+      `GET ${site}/writers?page=2&page_size=10`,
+      `POST ${site}/writers/stop {"profileId":"${ID}"}`,
+      `POST ${site}/writers/resume {"stoppedAt":"2027-01-05T06:03:22Z"}`,
     ])
   })
 
