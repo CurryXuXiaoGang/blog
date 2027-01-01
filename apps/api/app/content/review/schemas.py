@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 from typing import Literal
 
+from app.content.models import Language
 from app.core.schemas import CamelModel
 
 ReviewState = Literal["pending", "returned"]
@@ -14,3 +16,39 @@ class OwnReview(CamelModel):
     state: ReviewState
     submitted_at: datetime
     reason: str | None  # the owner's, only once returned
+
+
+class PendingReview(CamelModel):
+    """A submission in the site owner's list. Names its writer as readers would see them, and
+    never by account."""
+
+    submission_id: uuid.UUID
+    title: str
+    pen_name: str | None  # None: the writer has no profile
+    submitted_at: datetime
+    is_update: bool  # the post has been public before
+
+
+class PendingReviewPage(CamelModel):
+    items: list[PendingReview]
+    page: int
+    page_size: int
+    total: int
+
+
+class ReviewImage(CamelModel):
+    id: uuid.UUID
+    path: str  # where the site owner reads it while the submission waits
+
+
+class ReviewDetail(PendingReview):
+    """The submission as it would be published."""
+
+    summary: str
+    slug: str
+    tags: list[str]
+    language: Language
+    body_markdown: str
+    reading_minutes: int
+    images: list[ReviewImage]  # in the order the text first mentions them
+    public_url: str | None  # of the post as readers see it now

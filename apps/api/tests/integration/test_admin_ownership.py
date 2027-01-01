@@ -28,7 +28,7 @@ from tests.integration.admin_client import (
     same_app_client,
 )
 from tests.integration.posts_factory import make_profile
-from tests.integration.test_admin_access import _admin_operations
+from tests.integration.test_admin_access import _admin_operations, _review_operations
 from tests.integration.test_media_serving import BUCKET, ENDPOINT, _upload
 
 _ME = "/api/v1/admin/me"
@@ -518,7 +518,10 @@ async def test_写作页显示我的额度__上海零点前的上传不算今天
 
 
 def test_别人的文章按不存在处理__每条写作路由都登记了隔离用例(postgres_url: str) -> None:
-    assert _admin_operations(build_app(postgres_url)) == set(ISOLATION_CASES)
+    operations = _admin_operations(build_app(postgres_url))
+
+    # reviews belong to no caller: who reaches them is asserted for each in test_review_read
+    assert operations - _review_operations(operations) == set(ISOLATION_CASES)
 
 
 @pytest.mark.parametrize(

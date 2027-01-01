@@ -123,13 +123,13 @@ def _alts(body: str, reference: str) -> list[str]:
     return [text.strip() for _, text in sorted(found)]
 
 
-def _not_found(headers: dict[str, str] | None = None) -> NotFoundError:
+def image_not_found(headers: dict[str, str] | None = None) -> NotFoundError:
     return NotFoundError("图片不存在", headers=headers, extra={"code": "not_found"})
 
 
 def _public_not_found() -> NotFoundError:
     """One answer for every reason, so that a draft's image cannot be told from no image."""
-    return _not_found({"Cache-Control": "no-store"})
+    return image_not_found({"Cache-Control": "no-store"})
 
 
 def _traffic_used_up(now: datetime) -> TooManyRequestsError:
@@ -289,15 +289,15 @@ class MediaService:
         still be restored, which the images page shows so that the author can tell which it is."""
         media = await repositories.find(self._session, media_id, owner_id=self._owner_id)
         if media is None:
-            raise _not_found()
+            raise image_not_found()
         key = _key(media)
         if media.deleted_at:
             if not deleted or media.deleted_at < self._clock() - RECOVERY:
-                raise _not_found()
+                raise image_not_found()
             key = _trash_key(media)
         reading = await self._read(media, key)
         if reading is None:
-            raise _not_found()
+            raise image_not_found()
         return reading
 
     async def list_images(self, *, page: int, page_size: int) -> AdminMediaPage:
@@ -331,7 +331,7 @@ class MediaService:
         """Hide the image at once and keep its bytes while it can come back."""
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
-            raise _not_found()
+            raise image_not_found()
         # already gone, perhaps with the original left behind: deleting again tries that once more
         if media.deleted_at:
             await self._remove(media_id, _key(media), if_deleted=True)
@@ -347,7 +347,7 @@ class MediaService:
     async def restore(self, media_id: uuid.UUID) -> AdminMedia:
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
-            raise _not_found()
+            raise image_not_found()
         now = self._clock()
         if media.deleted_at:
             if media.deleted_at < now - RECOVERY:

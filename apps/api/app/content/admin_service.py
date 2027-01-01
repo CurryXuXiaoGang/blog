@@ -145,7 +145,7 @@ def _own_review(review: PostReview | None) -> OwnReview | None:
     )
 
 
-def _as_published(copy: PostWorkingCopy) -> dict[str, str]:
+def as_published(copy: PostWorkingCopy) -> dict[str, str]:
     """What publishing this working copy would show: short fields trimmed, the body as it is."""
     return {
         "slug": copy.slug.strip(),
@@ -163,7 +163,7 @@ def _content_changed(copy: PostWorkingCopy, post: Post, public_slug: str | None)
         "summary": post.summary,
         "body_markdown": post.body_markdown,
     }
-    return _as_published(copy) != public
+    return as_published(copy) != public
 
 
 def _has_unpublished_changes(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> bool:
@@ -423,7 +423,7 @@ class AdminService:
         something itself commits then. A refusal leaves nothing committed.
         """
         post_id = copy.id
-        content = _as_published(copy)
+        content = as_published(copy)
         check_publishable(content)
         await self.check_images(content["body_markdown"])
         changed = post is None or _has_unpublished_changes(copy, post, public_slug)
@@ -501,7 +501,7 @@ class AdminService:
             and not _has_unpublished_changes(copy, post, public_slug)
         ):
             raise ConflictError("没有需要审核的修改", extra={"code": "nothing_to_review"})
-        content = _as_published(copy)
+        content = as_published(copy)
         check_publishable(content)
         await self.check_reviewed_images(content["body_markdown"])
         if await repositories.find_slug_owner(self.session, content["slug"]) not in (None, post_id):

@@ -5,11 +5,11 @@ from __future__ import annotations
 import re
 import time
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx
 import pytest
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.routing import iter_route_contexts
 from pydantic import ConfigDict, Field
 from sqlalchemy import delete, select
@@ -31,11 +31,13 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    same_app_client,
     token,
 )
 
 _POSTS = "/api/v1/admin/posts"
 _PROBE = "/api/v1/admin/probe"
+_REVIEWS = "/api/v1/admin/reviews"
 _NO_STORE = "private, no-store"
 _LIMIT = 1024 * 1024
 
@@ -504,6 +506,11 @@ def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
     }
 
 
+def _review_operations(operations: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Those the site owner decides on submissions with: nobody else is told that they exist."""
+    return {(method, path) for method, path in operations if f"{path}/".startswith(f"{_REVIEWS}/")}
+
+
 # what a path converter accepts; a plain parameter and {name:uuid} take a UUID
 _CONVERTED = {"path": "a/b", "int": "1", "float": "1.5"}
 
@@ -576,4 +583,82 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
     async with admin_client(postgres_url, mfa=mfa, sub=sub, app=app) as client:
         answers = await _answers(client, operations)
 
-    assert answers == dict.fromkeys(operations, (403, code, _NO_STORE))
+    reviews = _review_operations(operations)
+    assert reviews
+    # the site owner without the second factor is told so there too; to others nothing is there
+    hidden = reviews if sub != AUTHOR else set()
+    assert answers == {
+        **dict.fromkeys(operations - hidden, (403, code, _NO_STORE)),
+        **dict.fromkeys(hidden, (404, None, _NO_STORE)),
+    }
+
+
+async def test_审核接口只对站长开放__没配置站长时谁都一样(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url, author=None)
+    operations = _review_operations(_admin_operations(app))
+    assert operations
+
+    async with admin_client(postgres_url, app=app):
+        for sub in (AUTHOR, WRITER, STRANGER):
+            async with same_app_client(app, sub=sub) as client:
+                answers = await _answers(client, operations)
+            assert answers == dict.fromkeys(operations, (404, None, _NO_STORE))
+
+
+async def test_审核接口只对站长开放__不查作者名单(
+    postgres_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unreachable(session: AsyncSession, user_id: str) -> bool:
+        raise OperationalError("SELECT", {}, ConnectionError("database is gone"))
+
+    monkeypatch.setattr(admin, "is_listed", unreachable)
+    monkeypatch.setattr(admin, "is_deleted", unreachable)
+
+    async with admin_client(postgres_url, sub=WRITER) as client:
+        refused = await client.get(_REVIEWS)
+    async with admin_client(postgres_url) as client:
+        read = await client.get(_REVIEWS)
+
+    assert (refused.status_code, read.status_code) == (404, 200)
+
+
+async def test_审核接口只对站长开放__写请求的检查次序(postgres_url: str) -> None:
+    app = build_app(postgres_url)
+    probe = APIRouter(
+        prefix=f"{_REVIEWS}/probe",
+        route_class=admin.OwnerRoute,
+        dependencies=[Depends(admin.require_owner)],
+    )
+
+    @probe.post("", status_code=204)
+    async def _probe_decision(body: _Body) -> None:
+        return None
+
+    app.include_router(probe)
+    good = b'{"title": "a", "bodyMarkdown": "b", "version": 1}'
+
+    async def send(
+        content: bytes, *, path: str = f"{_REVIEWS}/probe", origin: str | None = SITE, **who: Any
+    ) -> httpx.Response:
+        headers = {"Content-Type": "application/json"}
+        async with admin_client(postgres_url, app=app, origin=origin, **who) as client:
+            return await client.post(path, content=content, headers=headers)
+
+    assert (await send(good)).status_code == 204
+    _assert_refused(await send(b"{"), 400, "validation_failed")
+    # each of the others is refused for the first thing that is wrong, never for the body
+    for content in (good, b"{", b"\xff\xfe\x00"):
+        for origin in (None, "https://curryxu.com"):
+            _assert_refused(await send(content, origin=origin), 403, "origin_not_allowed")
+            _assert_refused(await send(content, origin=origin, mfa=False), 403, "mfa_required")
+            _assert_refused(await send(content, origin=origin, cookie=None), 401, "unauthenticated")
+            for mfa in (True, False):
+                who: dict[str, Any] = {"origin": origin, "sub": STRANGER, "mfa": mfa}
+                refused = await send(content, **who)
+                missing = await send(content, path="/api/v1/admin/no-such", **who)
+                assert refused.status_code == 404
+                assert refused.content == missing.content
+                assert refused.headers.multi_items() == missing.headers.multi_items()

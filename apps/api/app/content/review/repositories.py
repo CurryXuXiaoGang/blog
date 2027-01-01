@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, Row, Select, and_, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors.models import AuthorProfile
+from app.content.models import Post, PostSlug, PostWorkingCopy
 from app.content.review.models import PostReview
 from app.core.db.ownership import owned_by
 
@@ -65,3 +68,57 @@ async def delete_review(session: AsyncSession, post_id: uuid.UUID) -> None:
 async def delete_reviews_of(session: AsyncSession, user_id: str) -> None:
     """Under the account's lock, which keeps a new review from being added meanwhile."""
     await session.execute(delete(PostReview).where(PostReview.user_id == user_id))
+
+
+# The site owner's side. These see every writer's submissions: that is what reviewing is.
+
+
+def _waits_as_submitted() -> ColumnElement[bool]:
+    """Joins a review to its working copy only while it waits and the copy is what was handed in:
+    the same writer's, not deleted, not written to since."""
+    return and_(
+        PostReview.state == "pending",
+        PostWorkingCopy.id == PostReview.post_id,
+        PostWorkingCopy.user_id == PostReview.user_id,
+        PostWorkingCopy.version == PostReview.version,
+        PostWorkingCopy.deleted_at.is_(None),
+    )
+
+
+def _submissions() -> Select[PostReview, PostWorkingCopy, str | None, str | None, str | None]:
+    """Each with the writer's name, and the status and current slug of the post once it has been
+    public."""
+    return (
+        select(PostReview, PostWorkingCopy, AuthorProfile.name, Post.status, PostSlug.slug)
+        .join(PostWorkingCopy, _waits_as_submitted())
+        .outerjoin(AuthorProfile, AuthorProfile.user_id == PostReview.user_id)
+        .outerjoin(Post, Post.id == PostReview.post_id)
+        .outerjoin(PostSlug, (PostSlug.post_id == PostReview.post_id) & PostSlug.is_current)
+    )
+
+
+async def count_submissions(session: AsyncSession) -> int:
+    statement = (
+        select(func.count()).select_from(PostReview).join(PostWorkingCopy, _waits_as_submitted())
+    )
+    return (await session.execute(statement)).scalar_one()
+
+
+async def list_submissions(
+    session: AsyncSession, *, offset: int, limit: int
+) -> Sequence[Row[PostReview, PostWorkingCopy, str | None, str | None, str | None]]:
+    """First handed in first."""
+    statement = (
+        _submissions()
+        .order_by(PostReview.submitted_at, PostReview.submission_id)
+        .offset(offset)
+        .limit(limit)
+    )
+    return (await session.execute(statement)).all()
+
+
+async def find_submission(
+    session: AsyncSession, submission_id: uuid.UUID
+) -> Row[PostReview, PostWorkingCopy, str | None, str | None, str | None] | None:
+    statement = _submissions().where(PostReview.submission_id == submission_id)
+    return (await session.execute(statement)).one_or_none()
