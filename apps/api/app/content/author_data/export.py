@@ -163,6 +163,9 @@ async def zip_stream(
                 archive.writestr(_entry(f"images/{media.id.hex}.{media.ext}", at), data)
                 for piece in pieces.drain():
                     yield piece
+                # both are the image, or part of it; kept, it would stay beside the next one,
+                # which is read once this one's bytes are given back
+                del data, piece
         except StorageUnavailable:
             # the answer has started: nothing can be said, only the connection broken
             raise RuntimeError("export interrupted") from None

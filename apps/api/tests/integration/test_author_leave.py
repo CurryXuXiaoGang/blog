@@ -690,7 +690,10 @@ async def test_退出写作__退出时仍有写请求_写在前(
     )
 
     # creating reads its row again after the commit, which leaving may have taken by then
-    reread_lost = write == "create" and written.status_code == 409
+    reread_lost = write == "create" and (written.status_code, written.json().get("code")) == (
+        409,
+        "id_in_use",
+    )
     assert written.is_success or reread_lost, written.text
     assert left.status_code == 204, left.text
     assert WRITER not in repr(await stored_rows(db_session))
