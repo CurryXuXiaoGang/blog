@@ -13,8 +13,8 @@
 
 ## 3. 基线与体积
 
-- [ ] 3.1 更新两份基线各一行（Req: 分类导航；Verify: 阅读 diff）
-- [ ] 3.2 量文章页首屏脚本，不得比改前大（Req: 分类导航；Verify: `post-quality.spec.ts` 的输出，改前改后各一次）
+- [x] 3.1 更新两份基线各一行（Req: 分类导航；Verify: 阅读 diff）
+- [x] 3.2 量文章页首屏脚本，不得比改前大（Req: 分类导航；Verify: `post-quality.spec.ts` 的输出，改前改后各一次）
 
 ## Workflow follow-up
 
