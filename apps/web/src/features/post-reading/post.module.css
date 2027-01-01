@@ -143,7 +143,9 @@
   line-height: var(--leading-snug);
 }
 
+/* A section stands further from what came before it than from its own first line. */
 .body h2 {
+  margin-top: var(--space-8);
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--border);
   font-size: var(--text-xl);
@@ -332,6 +334,15 @@
     min-height: var(--space-12);
   }
 
+  /* The 48px line is room enough; open, the list keeps off the edge. */
+  .tocInline {
+    padding-block: 0;
+  }
+
+  .tocInline[open] {
+    padding-bottom: var(--space-3);
+  }
+
   /* Line height rather than flex, which would drop the disclosure triangle. */
   .tocInline .tocTitle {
     line-height: var(--space-12);
@@ -388,8 +399,10 @@
     grid-column: 1;
   }
 
+  /* Not more at the sides: that would narrow the reading column near 1024px. */
   .sheet {
-    padding: var(--space-6);
+    gap: var(--space-8);
+    padding: var(--space-8) var(--space-6);
     background-color: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
