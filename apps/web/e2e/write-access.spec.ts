@@ -14,7 +14,7 @@ const PUBLIC_PAGES = [
   '/',
   '/posts/e2e-public/',
   '/tags',
-  `/tags/${encodeURIComponent('样例')}`,
+  `/tags?${new URLSearchParams({ name: '样例' })}`,
   '/archive',
 ]
 
@@ -99,7 +99,7 @@ test.describe('写作页面外壳与收录', () => {
 
   test('公开页面没有入口', async ({ page }) => {
     for (const path of PUBLIC_PAGES) {
-      await page.goto(path)
+      expect((await page.goto(path))?.status(), path).toBe(200)
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()
       // Counted only once the header has settled: before that nothing could have appeared yet.
       await expectHeaderSignedOut(page)
@@ -110,7 +110,7 @@ test.describe('写作页面外壳与收录', () => {
   test('登录后只有首页有一个入口', async ({ context, page }) => {
     await signIn(context, 'author')
     for (const path of PUBLIC_PAGES) {
-      await page.goto(path)
+      expect((await page.goto(path))?.status(), path).toBe(200)
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()
       await expectHeaderSignedIn(page)
       const entries = path === '/' ? 1 : 0
