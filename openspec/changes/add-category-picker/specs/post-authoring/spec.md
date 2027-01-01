@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 点选分类标签
-编辑页标签区 MUST 固定列出「AI」「软件」「硬件」「具身智能」「开发工具」「项目管理」「职场」「商业」「生活」九个按钮，与用没用过、读不读得到用过的标签无关。点未选的 MUST 加上该标签，点已选的 MUST 取消；选中状态 MUST 能被读屏读出，且不只靠颜色。本篇已有的同一标签（不分大小写、全角半角与空白）MUST 显示为已选。英文界面上按钮文字 MUST NOT 翻译。
+编辑页标签区 MUST 固定列出「AI」「软件」「硬件」「具身智能」「开发工具」「项目管理」「职场」「商业」「生活」九个按钮，与用没用过、读不读得到用过的标签无关。点未选的 MUST 加上该标签，点已选的 MUST 取消；选中状态 MUST 能被读屏读出，且不只靠颜色。本篇已有的同一标签（不分大小写、全角半角与空白）MUST 显示为已选。英文界面上按钮 MUST 写英文名，加到文章上的标签 MUST 仍是中文原文。
 
 #### Scenario: 点一下选上，再点取消
 - **GIVEN** 一篇没有标签的草稿
@@ -35,7 +35,12 @@
 
 #### Scenario: 英文界面
 - **WHEN** 英文界面打开编辑页
-- **THEN** 「Tags」后面写着「(up to 5)」，这组按钮的名称是「Categories」，输入框里的灰字是「Or type another tag」；按钮上仍是「软件」等中文，语言标为 zh-CN
+- **THEN** 「Tags」后面写着「(up to 5)」，这组按钮的名称是「Categories」，输入框里的灰字是「Or type another tag」；九个按钮依次是「AI」「Software」「Hardware」「Embodied AI」「Developer tools」「Project management」「Careers」「Business」「Life」
+
+#### Scenario: 英文界面点选
+- **GIVEN** 英文界面，一篇没有标签的草稿
+- **WHEN** 作者点「Software」
+- **THEN** 本篇的标签是「软件」，标签区写「Added Software」；换到中文界面，「软件」是已选；文章页上的标签是「软件」
 
 ## MODIFIED Requirements
 

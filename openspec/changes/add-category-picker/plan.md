@@ -15,7 +15,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 测试名包含 Requirement 或 Scenario 的名称（arch.md §5）。本计划用「点选分类标签 / …」「编辑标签 / …」。
 - 禁止 `any`；`features` 之间不互相深引用，共用名单放 `lib/`（arch.md §3、§4）。
 - 状态不能只靠颜色；点击范围 44×44；320px 无横向滚动条（design 基线 §7、§8）。
-- 界面文字中英两套（design 基线 §9）；分类按钮文字不翻译（design.md D9）。
+- 界面文字中英两套（design 基线 §9）；分类按钮在英文界面写英文名，存的仍是中文标签（design.md D9）。
 - 不动输入法、转后台、确认框的现有处理（design.md Non-Goals）：`left`、`clicked`、`hidden`、`commit`、`composed` 一行不改。发现非改不可时停下报告。
 
 ## 本计划补的决定（Agent 自定）
@@ -31,6 +31,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | P8 | 加 Task 3（编辑页层面的测试与 D13），原 Task 3 改为 Task 4 | 协调者的任务书要求「特别注意」每条都有测试（2027-01-01） |
 | P9 | `apps/web/eslint.config.mjs` 那条中文规则的忽略名单加一行 `src/lib/categories.ts` | design.md D17，协调者批准（2027-01-01） |
 | P10 | 分类从 8 个改为 9 个，末尾加「生活」；Task 1、Task 2 提交时是 8 个，另补一个提交 | 主人 2027-01-01 23:4x 加的（design.md Context、D18） |
+| P11 | 推送以后补的改动：英文名（`lib/category-labels.ts`，并登记进 lint 名单）与 `write-images.spec.ts` 的窗口高度 | 协调者 2027-01-02 决定（design.md D9、D17、D30） |
 
 ## Tasks
 
@@ -75,7 +76,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - [ ] 只读：`readOnly` 时 9 个按钮全 `disabled`，已选的仍是 `aria-pressed="true"`
   - [ ] 留出加粗的宽度（D14）：每个按钮的可访问名恰好是分类名（不重复读两遍）；`write.module.css` 有撑宽度的规则，含 `font-weight: 600` 与 `visibility: hidden`
   - [ ] 说明：页面有「（最多 5 个）」，与「标签」同一行、同样的样式，输入框仍名为「标签」
-  - [ ] 英文界面：组名「Categories」，按钮文字仍是「软件」且 `lang="zh-CN"`，说明「(up to 5)」
+  - [ ] 英文界面：组名「Categories」，按钮是英文名、没有 `lang`，点「Software」→ `edits` 得 `['软件']`、读出「Added Software」，再点 → `[]`、「Removed Software」；说明「(up to 5)」
   - [ ] 选中的样子不只靠颜色、悬停不盖掉：照「占位灰字」用例读 `write.module.css`，`.button.category[aria-pressed='true']` 规则含 `background-color: var(--accent-soft)`、`border-color: var(--accent)`、`color: var(--accent-text)`、`font-weight: 600`，且位置在 `.button…:hover` 规则之后
   - [ ] 按 P6 改两处现有断言
   - 预期失败：找不到名为「分类」的 group；占位文字仍是「输入标签」。
