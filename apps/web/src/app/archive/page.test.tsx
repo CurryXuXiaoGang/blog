@@ -349,13 +349,23 @@ describe('归档页的简介与规范地址', () => {
   })
 
   it.each([
-    ['zh-CN', '按月份浏览 curry 的博客文章。'],
-    ['en-US', "Browse curry's blog posts by month."],
+    ['zh-CN', '按月份浏览博客文章。'],
+    ['en-US', 'Browse blog posts by month.'],
   ])('页面标题与简介 / 固定文案随界面语言：归档页 %s', async (lang, description) => {
     givenRequest(lang)
     givenMonths()
 
     expect((await metadata()).description).toBe(description)
+  })
+
+  it.each(['zh-CN', 'en-US'])('页面标题与简介 / 说明里不写是谁的博客：归档页 %s', async (lang) => {
+    givenRequest(lang)
+    givenMonths(DECEMBER)
+    givenPosts([post('a', '甲')])
+    const result = await metadata()
+
+    expect(result.openGraph?.description).toBe(result.description)
+    expect(result.description).not.toMatch(/curry/i)
   })
 
   it.each([['abc'], ['3']])(
