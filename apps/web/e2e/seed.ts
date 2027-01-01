@@ -195,14 +195,15 @@ export function addWriter(userId: string): void {
 }
 
 /**
- * Removes the writer with their working copies, what they submitted and their images. Rows of
- * `posts` stay: clear those with `clearPosts`.
+ * Removes the writer with their working copies, what they submitted, their images and a stop.
+ * Rows of `posts` stay: clear those with `clearPosts`.
  */
 export function removeWriter(userId: string): void {
   psql(
     `DELETE FROM post_reviews WHERE user_id = :'userId';
      DELETE FROM post_working_copies WHERE user_id = :'userId';
      DELETE FROM media WHERE user_id = :'userId';
+     DELETE FROM writing_stops WHERE user_id = :'userId';
      DELETE FROM authors WHERE user_id = :'userId';`,
     { userId },
   )

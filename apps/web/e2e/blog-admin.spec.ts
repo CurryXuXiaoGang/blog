@@ -20,10 +20,12 @@ import {
   clearAuthors,
   clearPosts,
   clearWorkingCopies,
+  openWriting,
   removeWriter,
   seedAuthor,
   seedPosts,
 } from './seed'
+import { approve as approveByApi } from './reviews'
 import { expectTapTarget } from './tap'
 
 const SITE = 'http://localhost:3100'
@@ -109,6 +111,10 @@ const elsewhere = (asked: string[]) =>
     const { protocol, origin } = new URL(url)
     return protocol.startsWith('http') && origin !== SITE && origin !== LOGIN
   })
+
+// A writer on the list writes only while open writing is on (add-open-writing design D22).
+test.beforeAll(() => openWriting(true))
+test.afterAll(() => openWriting(false))
 
 test.beforeEach(async ({ context }) => {
   clearPosts()
@@ -555,4 +561,153 @@ test('站长没过两步验证 / 显示需要两步验证，没有标题和数�
   await expect(page.getByText('需要两步验证')).toBeVisible()
   await expect(page.getByText('示例：不该看到')).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: '后台栏目' })).not.toContainText(/\d/)
+})
+
+test.describe('停掉与恢复写作', () => {
+  const STOPPED = /你的写作已在 \d{4}-\d\d-\d\d \d\d:\d\d:\d\d 被站长停掉/
+
+  async function decideOn(page: Page, action: '停写' | '恢复', done: string | RegExp) {
+    await button(page, action).click()
+    await dialog(page).getByRole('button', { name: action }).click()
+    await expect(page.getByText(done)).toBeFocused()
+  }
+
+  test('停掉与恢复：对方保存被拒并看到停写说明，恢复后能存，公开的文章一直在', async ({
+    browser,
+    page,
+    request,
+  }) => {
+    await submit({ title: '示例：已经公开的', slug: 'stays-public' })
+    await approveByApi('示例：已经公开的')
+    const id = randomUUID()
+    const made = await writing.post(POSTS, {
+      data: { id, title: '示例草稿', slug: 'draft', summary: '', bodyMarkdown: '正文' },
+    })
+    expect(made.status(), await made.text()).toBe(201)
+
+    const context = await browser.newContext()
+    await stubExternalSites(context)
+    await signIn(context, 'writer', { account: writer })
+    const theirs = await context.newPage()
+    await theirs.goto(`/write/edit?id=${id}`)
+    const title = theirs.getByRole('textbox', { name: '标题' })
+    await expect(title).toHaveValue('示例草稿')
+
+    await page.goto('/write/admin')
+    await page.getByRole('link', { name: '作者', exact: true }).click()
+    await expect(page.getByText('现在 1 人，上限 200')).toBeVisible()
+    await decideOn(page, '停写', '已停掉「林一」的写作。')
+    await expect(rows(page)).toContainText(['已停写'])
+
+    await title.fill('停写以后改的')
+    await theirs.getByRole('button', { name: '保存草稿' }).click()
+    await expect(theirs.getByText(STOPPED)).toBeVisible()
+    expect((await visit(request, 'stays-public')).status()).toBe(200)
+
+    await decideOn(page, '恢复', '已恢复「林一」的写作。')
+    await theirs.getByRole('button', { name: '保存草稿' }).click()
+    await expect(theirs.getByRole('status').filter({ hasText: '已保存' })).toBeVisible()
+    await expect(title).toHaveValue('停写以后改的')
+    await context.close()
+  })
+
+  test('停写后退出的人：只有停写时间，能恢复', async ({ page }) => {
+    await page.goto('/write/admin/authors')
+    await decideOn(page, '停写', '已停掉「林一」的写作。')
+    const left = await writing.post('/api/v1/admin/my-data/leave', {
+      data: { keepPublished: false, confirm: true },
+    })
+    expect(left.status(), await left.text()).toBe(204)
+    await page.reload()
+
+    await expect(page.getByText('现在 0 人，上限 200')).toBeVisible()
+    await expect(page.locator('main')).not.toContainText('林一')
+    await decideOn(page, '恢复', '已恢复。')
+    await expect(rows(page)).toHaveCount(0)
+  })
+
+  test('只用键盘停写与恢复', async ({ page }) => {
+    await page.goto('/write/admin/authors')
+    await expect(rows(page)).toHaveCount(1)
+
+    for (const [action, done] of [
+      ['停写', '已停掉「林一」的写作。'],
+      ['恢复', '已恢复「林一」的写作。'],
+    ] as const) {
+      await button(page, action).focus()
+      await page.keyboard.press('Enter')
+      const confirm = dialog(page).getByRole('button', { name: action })
+      for (let i = 0; i < 5; i += 1) {
+        if (await confirm.evaluate((each) => each === document.activeElement)) break
+        await page.keyboard.press('Tab')
+      }
+      await expect(confirm).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(page.getByText(done)).toBeFocused()
+    }
+  })
+
+  for (const lang of ['zh', 'en'] as const) {
+    for (const width of [320, 390, 1280]) {
+      test(`${width}px ${lang}：作者一栏与确认框，axe、点按范围与横向滚动`, async ({
+        context,
+        page,
+      }) => {
+        const words =
+          lang === 'zh'
+            ? { stop: '停写', resume: '恢复', cancel: '取消', title: '作者' }
+            : {
+                stop: 'Stop writing',
+                resume: 'Let write again',
+                cancel: 'Cancel',
+                title: 'Authors',
+              }
+        await setAccount({ language: lang })
+        await signIn(context, 'author')
+        // one who was stopped and has left, beside one who writes under the longest pen name
+        const gone = `e2e-writer-${randomUUID()}`
+        addWriter(gone)
+        seedAuthor({ userId: gone, handle: 'gone', name: '走了的人' })
+        const departing = await asAccount(gone)
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/write/admin/authors')
+        await expect(page).toHaveTitle(words.title)
+        await rows(page)
+          .filter({ hasText: 'gone' })
+          .getByRole('button', { name: words.stop })
+          .click()
+        await dialog(page).getByRole('button', { name: words.stop }).click()
+        await expect(dialog(page)).toHaveCount(0)
+        const left = await departing.post('/api/v1/admin/my-data/leave', {
+          data: { keepPublished: false, confirm: true },
+        })
+        expect(left.status(), await left.text()).toBe(204)
+        await departing.dispose()
+        await page.reload()
+
+        await expect(rows(page)).toHaveCount(2)
+        expect(await sideways(page)).toBe(0)
+        await expectTapTarget(page, button(page, words.stop))
+        await expectTapTarget(page, button(page, words.resume))
+        await expectAccessible(page)
+        if (lang === 'en') {
+          const own = (await page.locator('main').innerText()).replaceAll('林一', '')
+          expect(own).not.toMatch(/[\u4e00-\u9fff]/)
+        }
+        await page.screenshot({
+          path: `../../.superpowers/shots/authors-${lang}-${width}.png`,
+          fullPage: true,
+        })
+        await button(page, words.stop).click()
+        await expect(dialog(page)).toBeVisible()
+        expect(await sideways(page)).toBe(0)
+        await expectAccessible(page)
+        await page.screenshot({
+          path: `../../.superpowers/shots/authors-stop-${lang}-${width}.png`,
+        })
+        await dialog(page).getByRole('button', { name: words.cancel }).click()
+        removeWriter(gone)
+      })
+    }
+  }
 })
