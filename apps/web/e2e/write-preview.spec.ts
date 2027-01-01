@@ -208,7 +208,7 @@ test('手机上的操作条 / 编辑与预览在顶部切换，电脑上「预�
   await write(page)
   await button(page, '保存草稿').click()
   await expect(status(page)).toContainText('已保存')
-  const switches = page.locator('main button[aria-pressed]')
+  const switches = page.locator('main button[aria-pressed]').filter({ hasText: /^(编辑|预览)$/ })
   await expect(switches.first()).toBeHidden()
 
   for (const width of [320, 375]) {
