@@ -58,6 +58,21 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - 换图核对：仓库外 `mktemp -d` 里复制 `apps/web`，给 `src/app/icon.svg` 追加一个换行，构建并起在 3457，`/` 里 SVG 的 href 与改前不同；停掉自己起的进程
 - Commit: `feat(web): 全站加笔尖浏览器图标`
 
+### Task 2: 页面比较不看行编号（复查 C1）
+
+- OpenSpec tasks: 2.1、2.2
+- Proves: 现有要求 公开页面不依赖登录状态、只在需要身份的接口读取登录 Cookie 的页面比较在有图标时仍成立
+- Files:
+  - Create: `apps/web/e2e/same-page.spec.ts`
+  - Modify: `apps/web/e2e/same-page.ts`（`expectSamePage(actual, expected)` 签名不变）
+- RED: 两份内容相同、行编号与次序不同的文档应判相同；旧实现失败。
+- GREEN: design D8、D9。
+- Verify:
+  - 只跑这一个 spec（临时配置放仓库外，不起站点）→ 全过
+  - 保存的真页面数据：改编号判相同；数据或标记里加 `/write` 链接、少一行、改一处文字判不同
+  - `eslint`、`tsc --noEmit`、`prettier --check` 通过；整套 e2e 交给 CI
+- Commit: `test(web): 页面比较不看 React 数据的行编号`
+
 ## Review Focus
 
 - 带尾斜杠的文章地址与 proxy 的跳转不影响图标地址（图标地址无尾斜杠；`取图标文件` 用 `maxRedirects: 0` 钉住）。
@@ -73,3 +88,5 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.1 | Task 1 RED |
 | 1.2 | Task 1 GREEN / Verify |
 | 1.3 | Task 1 Verify（换图核对） |
+| 2.1 | Task 2 RED |
+| 2.2 | Task 2 GREEN / Verify |
