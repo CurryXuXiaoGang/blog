@@ -65,6 +65,66 @@
 
 ## OpenSpec Verify
 
+### 2027-01-01 23:10（+08:00）· commit `13122630` · 新上下文（未参与规划与实施）
+
+**结论：CRITICAL 1、WARNING 0、SUGGESTION 2。规格要求的图标行为全部符合；CI 的 e2e 因本 change 变红，修好前不应合并或归档。**
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | 任务 3/3；要求 1/1 有实现 |
+| Correctness | Scenario 4/4 有实现与测试；site-icons 的 6 个用例在 CI 中运行并通过 |
+| Coherence | D1–D7 与实现一致；现有 e2e 受影响，设计没有预见（见 C1） |
+
+**CRITICAL**
+
+- **C1 CI e2e 失败，由本 change 引起。** PR 44 在 `13122630` 的运行（53153669055）：668 passed、2 failed、10 skipped。失败的是 `e2e/admin-api.spec.ts:92`「作者带登录状态看文章 › 与不带时相同」的 `/` 与 `/posts/e2e-private/`。
+  - 本分支前一次运行（53151924996，`86b0f4d8`）也红：653 passed、1 failed（只有文章页那条）。所以是时有时无，单纯重跑不能当作修好。main 最近 6 次 ci 全部成功。
+  - 原因：页面有图标时，Next 16.5.2 在元数据里多输出一个客户端组件 `IconMark`（`metadata-elements.js` 的 `if (hasIcon)`）。它与正文引用的行编号按输出先后分配，先后不固定；`e2e/same-page.ts` 只对行排序，不处理编号。
+  - 页面内容没有不同：三处失败差异去掉行编号与引用编号后逐行一致。登录 Cookie 不改变公开页面这一点仍成立。
+  - `e2e/public-pages.spec.ts:73` 用同一个比较函数，推断有同样的偶发风险（这两次运行中未见失败）。
+  - 建议：让 `same-page.ts` 的比较不依赖行编号（把引用换成被引用行的内容再比，不要只删编号），并在 design.md 与 plan.md 里补上这项影响。只改用 `metadata.icons` 不能避开，它同样输出 `IconMark`。
+  - 处理结论：未处理（本次只报告，不改代码）。
+
+**WARNING**：无。
+
+**SUGGESTION**
+
+- **S1** `读不出来时` 用例在停掉 api 后对 `/favicon.ico` 只断言状态码，规格该 Scenario 还要求类型与缓存头（design D7 已记）。本次在 api 不可达时实测三项都符合。处理结论：未处理。
+- **S2** 「地址随图片内容变化」没有自动化测试，靠手工核对（design Test Strategy 已说明）。本次复核三张图各加一个字节后地址都变。处理结论：未处理。
+
+**本次自己跑的**
+
+| 命令或做法 | 结果 |
+|---|---|
+| `pnpm exec vitest run src/app/icons.test.ts` | 3 passed |
+| `eslint .`、`prettier --check .`、`tsc --noEmit`、`pnpm build` | 退出码 0 |
+| `openspec validate add-site-icons --strict`、`.sdd/scripts/check.sh` | 通过（50 passed, 0 failed） |
+| e2e 子集（临时配置，端口 3461，api 不可达） | 4 passed |
+| 临时副本删掉三张图后重跑 | Vitest 3 failed（ENOENT）；e2e 子集 4 failed（图标标签 0 个，`/favicon.ico` 404） |
+| standalone 产物起在 3462，api 不可达 | `/`、`/write`、`/me`、404 页、503 的文章页与作者页头部都是同样三个标签；三个地址带与不带查询串均 200、类型正确、sha256 一致、`public, max-age=0, must-revalidate` |
+| 临时副本三张图各加一个换行后构建 | 三个地址的哈希都改变 |
+| `gh pr checks 44` 与日志、Playwright 报告 | check、make-check、security 通过；e2e 失败（见 C1）；site-icons 6 个用例全部通过，含本机没跑过的文章页与作者主页、读不出来时 |
+
+临时配置与临时目录已删除，自己起的进程已停。
+
+**没有核对的**：各浏览器实际选用 SVG 还是 ICO（design D2 已说明没有自动化验证）；本机没有构建站点镜像。
+
 ## Baseline Compliance
+
+核对时间与 commit 同上。规划基线 `7da48b92` 之后，`docs/baseline/` 与 `sdd-standard.md` 在 origin/main 上没有变化。
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch §2 绿灯 `make check` | CI `make-check` 通过 | 符合 |
+| arch §5 端到端、§8 发布 | CI `e2e` 2 failed | **不符合**（C1）；design 的「合并前 CI 须全绿」未满足 |
+| arch §3 目录 | 三张图在 `apps/web/src/app/`，无现有源码改动 | 符合 |
+| arch §5 分层、可追溯 | 4 个 Scenario 都有测试，测试名含需求名 | 符合 |
+| arch §5 权限与隔离 | 只有静态图与测试 | 不适用 |
+| arch §6 性能预算 | 三个静态图，不进脚本包 | 符合 |
+| arch §4 编码规范 | eslint、prettier、tsc 通过 | 符合 |
+| design §1、§2、§4、§5 零阴影零渐变与令牌 | 页面组件与样式未改；渐变只在图标文件内（design D6） | 符合 |
+| design §7、§8 可访问性与响应式 | 页面正文无改动 | 不适用 |
+| prod §8 AC-3、AC-4、AC-6 | api 不可达时图标仍可取，404 与 503 页带图标 | 符合 |
+| 公开仓库 | diff 与提交中没有邮箱（提交邮箱为 noreply）、账号编号、本机路径、花费 | 符合 |
 
 ## Human Acceptance
