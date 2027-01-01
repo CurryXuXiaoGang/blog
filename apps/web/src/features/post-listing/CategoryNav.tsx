@@ -48,6 +48,12 @@ const ICONS: Record<Category, React.ReactNode> = {
     </>
   ),
   商业: <path d="M3 17l6-6 4 4 8-8M15.5 7H21v5.5" />,
+  生活: (
+    <>
+      <path d="M5 9h12v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z" />
+      <path d="M17 10.5h1.5a2.5 2.5 0 0 1 0 5H17M9 3v2.5M13 3v2.5" />
+    </>
+  ),
 }
 
 const Icon = ({ children }: { children: React.ReactNode }) => (

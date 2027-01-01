@@ -464,7 +464,7 @@ test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
       'https://curryxu.com/',
     )
     await expect(page.getByText(/个人博客|学习笔记/)).toHaveCount(0)
-    await expect(categories(page).getByRole('link')).toHaveCount(11)
+    await expect(categories(page).getByRole('link')).toHaveCount(12)
     await expect(listCard(page).getByText(UNREADABLE)).toBeVisible()
     await expect(listCard(page).getByRole('link', { name: '重试' })).toHaveAttribute('href', '/')
   } finally {
@@ -514,11 +514,11 @@ for (const scheme of SCHEMES) {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
-    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 21 the category navigation,
-    // 22 the post title. 「登录」 takes the focus only once the answer is in.
+    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 22 the category navigation,
+    // 23 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 22; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 23; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)

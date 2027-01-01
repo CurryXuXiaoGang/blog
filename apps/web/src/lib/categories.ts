@@ -8,6 +8,7 @@ export const CATEGORIES = [
   '项目管理',
   '职场',
   '商业',
+  '生活',
 ] as const
 
 export type Category = (typeof CATEGORIES)[number]

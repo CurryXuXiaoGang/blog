@@ -11,6 +11,7 @@ const EN: Record<Category, string> = {
   项目管理: 'Project management',
   职场: 'Careers',
   商业: 'Business',
+  生活: 'Life',
 }
 
 export const categoryLabel = (lang: Lang, category: Category): string =>

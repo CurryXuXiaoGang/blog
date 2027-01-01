@@ -353,7 +353,7 @@ describe('空状态与读取失败', () => {
 
     expect(screen.getByRole('heading', { level: 1, name: '博客' })).toBeInTheDocument()
     expect(screen.queryByText(INTRO)).not.toBeInTheDocument()
-    expect(navLinks()).toHaveLength(11)
+    expect(navLinks()).toHaveLength(12)
     expect(listCard(container).getByText('文章暂时读不出来，请稍后重试')).toBeInTheDocument()
     expect(listCard(container).getByRole('link', { name: '重试' })).toHaveAttribute('href', '/')
   })

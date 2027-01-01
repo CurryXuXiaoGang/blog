@@ -14,7 +14,7 @@ describe('分类页', () => {
     expect(categoryOf(name)).toBeUndefined()
   })
 
-  it('分类导航：八个分类依次列出', () => {
+  it('分类导航：九个分类依次列出', () => {
     expect(CATEGORIES).toEqual([
       'AI',
       '软件',
@@ -24,6 +24,7 @@ describe('分类页', () => {
       '项目管理',
       '职场',
       '商业',
+      '生活',
     ])
   })
 })

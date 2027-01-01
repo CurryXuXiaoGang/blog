@@ -42,7 +42,7 @@ afterEach(() => {
 })
 
 describe('分类导航', () => {
-  it('中文界面依次是综合、八个分类、全部标签、归档', () => {
+  it('中文界面依次是综合、九个分类、全部标签、归档', () => {
     inLang('zh', <CategoryNav current={null} />)
     expect(links('分类').map((link) => link.textContent)).toEqual([
       '综合',
@@ -65,6 +65,7 @@ describe('分类导航', () => {
       'Project management',
       'Careers',
       'Business',
+      'Life',
       'All tags',
       'Archive',
     ])
