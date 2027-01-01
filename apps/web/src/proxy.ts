@@ -6,12 +6,30 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { apiOptions } from '@/lib/api'
 import { getAuthor, getPost } from '@/lib/api-client'
 import { HANDLE, logReadFailure, SLUG } from '@/lib/read-failure'
+import { getAdminSite } from '@/lib/site-admin-request'
 
 export const config = { matcher: ['/((?!_next/|healthz$).*)'] }
 
 const ARTICLE = /^\/posts\/([^/]+)\/?$/
 const AUTHOR = /^\/authors\/([^/]+)\/?$/
 const API_POST = /^\/api\/v1\/posts\/([a-z0-9-]{1,100})$/
+/** The admin pages as their address has it. Nothing else is: no route is at this address. */
+const ADMIN = /^\/write\/admin(\/.*)?$/
+/** Where their files are (app/site-admin), which is not an address of the site. */
+const ADMIN_FILES = 'site-admin'
+/** What a signed token is made of; anything else could add cookies of its own. */
+const TOKEN = /^[\w.-]+$/
+
+// Only on the pages let through: a header set in next.config.ts would be on the 404 others get.
+const ADMIN_CSP = [
+  "frame-ancestors 'none'",
+  "img-src 'self'",
+  "media-src 'none'",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join('; ')
 
 /** The same site and query with another path; setting `pathname` cannot change the host. */
 function at(request: NextRequest, pathname: string): URL {
@@ -59,6 +77,45 @@ async function authorAddress(request: NextRequest, handle: string): Promise<Next
   return unreadable(request, { response, error }, handle)
 }
 
+/** Whether a path would reach the admin pages' files, however it is written. */
+function namesAdminFiles(pathname: string): boolean {
+  let path = pathname
+  try {
+    path = decodeURIComponent(pathname)
+  } catch {
+    // Not an encoding Next can read either.
+  }
+  return path.toLowerCase().startsWith(`/${ADMIN_FILES}`)
+}
+
+/**
+ * For anyone but the site owner the request goes on as it came, and finds nothing: /write/admin is
+ * no route, so its 404 is the one every missing address gets. Only the owner is sent to the pages.
+ */
+async function adminAddress(request: NextRequest, rest: string): Promise<NextResponse> {
+  const token = request.cookies.get('cx_access')?.value
+  if (!token || !TOKEN.test(token)) return NextResponse.next()
+
+  const { response, error } = await getAdminSite({
+    ...apiOptions(),
+    headers: { Cookie: `cx_access=${token}` },
+    redirect: 'manual',
+  })
+  const status = response?.status
+  const owner =
+    status === 200 ||
+    (status === 403 && (error as { code?: string } | undefined)?.code === 'mfa_required')
+  if (!owner) {
+    // 401, 403 and 404 say who is asking; anything else is a failure worth a line.
+    if (status !== 401 && status !== 403) logReadFailure('proxy', { response, error })
+    return NextResponse.next()
+  }
+  const url = at(request, `/${ADMIN_FILES}${rest}`)
+  const answer = NextResponse.rewrite(url)
+  answer.headers.set('Content-Security-Policy', ADMIN_CSP)
+  return answer
+}
+
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl
   // Before the trailing slash is taken off: author addresses keep theirs.
@@ -71,6 +128,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     if (pathname !== '/' && pathname.endsWith('/')) {
       return NextResponse.redirect(at(request, pathname.replace(/\/+$/, '')), 308)
     }
+    if (namesAdminFiles(pathname)) return notFound(request)
+    const admin = ADMIN.exec(pathname)
+    if (admin) return adminAddress(request, admin[1] ?? '')
     return NextResponse.next()
   }
   if (!SLUG.test(slug)) return notFound(request)
