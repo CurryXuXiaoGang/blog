@@ -51,8 +51,10 @@
 
 - **C1 GitHub 端到端失败：文章页首屏脚本超预算。** `post-quality.spec.ts` 的「脚本体积」：158658 字节 > 153600（736 过、1 败、10 跳过）。main d5816895 上是 152231 字节、8 个文件，本 PR 是 9 个文件。原因：根 `apps/web/src/app/not-found.tsx` 引入 `RenewForAdmin`，它带上整个 `createAdminApi`，每个页面（含文章页、首页）都加载；本地生产构建里这个文件 18468 字节、gzip 6066，含 `admin-reopened` 与 `/api/v1/admin/site`，与 CI 多出的 6427 字节相当。建议：续期组件只在地址匹配 `/write/admin` 时动态导入接口客户端。
   处理：未处理，交实现方。
+  实现方处理（2027-01-02）：续期组件在后台地址下才 `import()` 接口客户端，别的 404 地址不下载。文章页脚本本机 158658 → 153179 字节（上限 153600）。
 - **C2 任务 4.3 未完成**（草稿 PR 上 `make check` 与 `make e2e` 通过）：`make check` 通过，`e2e` 失败（C1）。
   处理：未处理，随 C1。
+  实现方处理（2027-01-02）：4.3 等这次推送后 GitHub 全过再勾。
 
 ### WARNING
 
@@ -61,21 +63,29 @@
   - 英文 57 条：backToWriting sections loading failed nothingPending update backToPending gone summary address language changes languageZh languageEn fieldSummary fieldSlug fieldTags fieldLanguage fieldBody livePost mentionedImages imageNumber preview previewLoading previewFailed approveNew approveUpdate approveProfile cancel giveBackTitle giveBackExplained reason reasonRequired reasonTooLong reasonForbidden returned viewPost notApproved notReturned approveUnsure returnUnsure returnFailed noPosts isUnpublished takeDownNow takeDownWriter takeDownOwner takeDownAnonymous restoreTitle restoreNow takenDown restored alreadyDown postGone notRestorable takeDownFailed restoreFailed。
 
   处理：未处理，交实现方。
+  实现方处理（2027-01-02）：加 `language.test.tsx`，后台各状态中英文各走一遍，和字表对照，三个页面各断言浏览器标题；末尾断言字表每一句都在页面上出现过，没有走不到的。
 - **W2 审核页卡片文字仍贴上下边框（没改好）。** 生产构建 + Chromium，320px 与 1280px 下三张卡片的内边距都是 `0px 16px`。构建出的 CSS 里 `blog-admin.module.css` 的 `.panel { padding }` 排在 `write.module.css` 的 `.card { padding: 0 var(--space-4) }` 前面，优先级相同，被盖掉。建议：用 `.card.panel` 或等效写法，并加一条量内边距的端到端断言。
   处理：未处理，交实现方。
+  实现方处理（2027-01-02）：改为 `.panel.panel`，首尾元素不另带外边距；端到端在生产构建上量内边距（两张卡片 16px；折叠的「正文原文」左右 16px、上下由 44px 的行高留出）和上下留白，截图重拍。
 - **W3 打开 `/write` 的任何人都下载整个后台前端。** 生产构建实测，不带登录请求 `/write`，页面引用的一个脚本（27241 字节，gzip 9026）含审核页、全部文章、对话框和两套后台文字；`/`、`/no-such-page` 不引用。来源是 `write/page.tsx` 从 `@/features/blog-admin` 引 `AdminEntry`。后台地址仍是 404、接口仍有门，但与 proposal「后台脚本只在后台加载」、design.md 的「后台单独打包」、spec「其他作者 MUST NOT 为它多发请求」不符。建议：只在确认是站长后动态导入入口及它用的文字。
   处理：未处理，交实现方。
+  实现方处理（2027-01-02）：`/write` 只引 `entry.tsx`，确认是站长后才取入口和它的两句话。端到端断言别的作者和站长的 `/write` 下载的脚本里都没有后台的句子、`/write/admin` 里有；单元测试断言不画入口时不导入。
 - **W4 下线自己的或匿名的文章失败时，错误不通知读屏。** `AllPosts.tsx` 把原因放进 `ConfirmDialog` 的 `closing`，那是普通 `<p>`；写原因的对话框与恢复失败都用了 `role="alert"`。违反 docs/baseline/design.md §7「错误出现时通知读屏」。
   处理：未处理，交实现方。
+  实现方处理（2027-01-02）：`ConfirmDialog` 里那句加 `role="alert"`，组件测试先失败后通过。
 
 ### SUGGESTION
 
 - S1 不带登录请求 `/api/v1/admin/site` 回 401，不存在的接口回 404，能分出接口存在（结尾斜杠、HEAD、OPTIONS、错方法都是 404）。处理：design D15（协调者决定），与审核接口一致，记录不改。
 - S2 在 `/write/admin` 的 404 页上，浏览器会多问一次 `/api/v1/admin/site`（401 时还会尝试续期），看网络记录能与别的 404 分开。处理：design D2 与 Risks 已接受。
 - S3 场景「打开后台页面」的后端一侧（DEBUG 下带有效令牌请求 `/api/v1/admin/site`，日志无令牌）没有专门的测试；站点一侧 `proxy.test.ts` 有。
+  实现方处理（2027-01-02）：在 `test_site_admin_posts.py` 补一条：DEBUG 级别、真服务器（含访问日志）下带有效令牌请求，日志里没有令牌。
 - S4 「全部文章」翻页没有测试；「待审核」翻页的测试只查读第 2 页与「上一页」链接，没查「下一页」。
+  实现方处理（2027-01-02）：补「全部文章」两头链接与「待审核」下一页。
 - S5 下线、恢复确认框里引用的文章标题一律按中文标语言（列表接口不给语言）。
+  实现方处理（2027-01-02）：记入 design 风险。
 - S6 页眉 `SiteNav` 用 `next/link`；从后台页点它是客户端跳转，后台的 CSP（`img-src 'self'`）会留到刷新为止，站长自己文章里的外站图片可能暂时不显示。只读代码推断，没有实测。
+  实现方处理（2027-01-02）：在生产构建上试过，没有问题（见 design 风险）。
 
 ### 五个重点
 
@@ -128,3 +138,13 @@
 | 表单 `label`、错误关联与通知读屏 | 原因输入框符合；确认框里的失败提示**不符合**（W4） |
 | 版面（卡片内边距） | **不符合**（W2） |
 | 中英文都检查过 | **不完整**（W1） |
+
+## 复查后的修改（2027-01-02，实现方）
+
+- `pnpm exec vitest run src/proxy.test.ts src/components src/app src/lib src/features/{blog-admin,post-reading,post-authoring,post-listing} lint-rules --maxWorkers=2`：86 个文件、3709 条通过。
+- `uv run pytest tests/integration/test_site_admin_posts.py -k 日志`：3 条通过；该文件 ruff、mypy 通过。
+- `make e2e`，`admin-hidden`、`blog-admin`、`post-images`、`post-quality` 加临时截图脚本（没提交）：40 过、4 跳过。之后又改过 `blog-admin.spec.ts`，`admin-hidden`、`blog-admin`、`post-quality` 一起跑 28 过、1 败、4 跳过：败的是 390px 那条的 axe 超时，当时本机负载很高；`blog-admin.spec.ts` 单独重跑 17 条通过。
+- 过程中另有两次端到端出现 `connect ECONNREFUSED 127.0.0.1:8100`（本机后端容器连不上），原因没有查明，重跑通过。
+- 文章页首屏脚本（`post-quality.spec.ts`「脚本体积」，gzip）：改前 158658 字节（本机与 GitHub 在 cd3bad27 上相同），改后 153179 字节，9 个文件，上限 153600；main d5816895 在 GitHub 上是 152231 字节、8 个文件。
+- 320px 长内容（最长的标题、摘要、地址、标签、笔名、长网址、长正文）：加端到端一条，通过，没有发现要改的。
+
