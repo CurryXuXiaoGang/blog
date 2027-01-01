@@ -2,8 +2,9 @@
 
 import { useEffect, useRef } from 'react'
 import { CATEGORIES, type Category } from '@/lib/categories'
+import { categoryLabel } from '@/lib/category-labels'
 import { useI18n } from '@/lib/i18n/LanguageProvider'
-import { categoryLabel, NAV_TEXT } from './categoryLabels'
+import { NAV_TEXT } from './categoryLabels'
 import styles from './CategoryNav.module.css'
 
 // Line drawings on a 24×24 grid, from the approved mock-up.

@@ -83,6 +83,7 @@ const config = [
     ignores: [
       '**/*.test.{ts,tsx}',
       'src/lib/categories.ts',
+      'src/lib/category-labels.ts',
       'src/lib/i18n/messages.ts',
       'src/features/post-authoring/messages.ts',
       'src/features/post-listing/categoryLabels.ts',
