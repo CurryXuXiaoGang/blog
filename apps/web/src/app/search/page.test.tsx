@@ -323,7 +323,7 @@ describe('搜索结果与相关文章署名', () => {
     const author = screen.getByRole('link', { name: '林一' })
     expect(author).toHaveAttribute('href', '/authors/linyi/')
     expect(author.closest('li[lang], li [lang]')).toBeNull()
-    expect(author).toHaveClass('tap-target')
+    expect(author).toHaveClass('author-target')
     expect(author.parentElement).toHaveTextContent('林一 · 2026-12-11')
   })
 
