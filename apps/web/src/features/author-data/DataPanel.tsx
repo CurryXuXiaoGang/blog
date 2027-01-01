@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   AuthNotice,
   isIdentityFailure,
@@ -17,15 +17,28 @@ const EXPORT_URL = '/api/v1/admin/my-data/export'
 /** What the last press of the download button came to. */
 type Download = 'started' | 'noImages' | { wait: number } | { failure: AdminFailure }
 
-function DownloadSection({ api, authUrl }: { api: AdminApi; authUrl: string }) {
+function DownloadSection({
+  api,
+  authUrl,
+  wait,
+}: {
+  api: AdminApi
+  authUrl: string
+  /** Seconds until an export is allowed again, as the page was told when it opened. */
+  wait: number
+}) {
   const t = useWriteText()
-  const [outcome, setOutcome] = useState<Download | null>(null)
+  const [outcome, setOutcome] = useState<Download | null>(wait > 0 ? { wait } : null)
   const [asking, setAsking] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const waiting = typeof outcome === 'object' && outcome !== null && 'wait' in outcome
 
   // Asked first: a refused download would leave the page for the bare answer of the API, and
   // the asking renews an expired login, which opening the address cannot.
-  async function download() {
+  async function ask(thenDownload: boolean) {
     if (asking) return
+    // What was pressed may be about to go; this button stays.
+    button.current?.focus()
     setAsking(true)
     setOutcome(null)
     const result = await api.myData()
@@ -33,6 +46,7 @@ function DownloadSection({ api, authUrl }: { api: AdminApi; authUrl: string }) {
     if (!result.ok) return setOutcome({ failure: result.failure })
     const { retryAfterSeconds, imagesAvailable } = result.data
     if (retryAfterSeconds > 0) return setOutcome({ wait: retryAfterSeconds })
+    if (!thenDownload) return
     if (!imagesAvailable) return setOutcome('noImages')
     // A file to save, not a page of the site: the router has nothing to do with it.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
@@ -41,7 +55,7 @@ function DownloadSection({ api, authUrl }: { api: AdminApi; authUrl: string }) {
   }
 
   const retry = (
-    <button type="button" className={styles.button} onClick={() => void download()}>
+    <button type="button" className={styles.button} onClick={() => void ask(true)}>
       {t('retry')}
     </button>
   )
@@ -61,12 +75,22 @@ function DownloadSection({ api, authUrl }: { api: AdminApi; authUrl: string }) {
       const hours = outcome.wait >= 3600
       const n = Math.ceil(outcome.wait / (hours ? 3600 : 60))
       return (
-        <p className={styles.text}>{t(hours ? 'downloadInHours' : 'downloadInMinutes', { n })}</p>
+        <>
+          <div id="download-wait">
+            <p className={styles.text}>{t('downloadUsedUp')}</p>
+            <p className={styles.text}>
+              {t(hours ? 'downloadInHours' : 'downloadInMinutes', { n })}
+            </p>
+          </div>
+          <button type="button" className={styles.button} onClick={() => void ask(false)}>
+            {t('checkAgain')}
+          </button>
+        </>
       )
     }
     const { failure } = outcome
     if (isIdentityFailure(failure)) {
-      return <AuthNotice failure={failure} authUrl={authUrl} onRetry={() => void download()} />
+      return <AuthNotice failure={failure} authUrl={authUrl} onRetry={() => void ask(true)} />
     }
     return (
       <>
@@ -84,10 +108,14 @@ function DownloadSection({ api, authUrl }: { api: AdminApi; authUrl: string }) {
       <p className={styles.text}>{t('downloadIncludes')}</p>
       <p className={styles.hint}>{t('downloadLimit')}</p>
       <button
+        ref={button}
         type="button"
         className={styles.primary}
-        aria-disabled={asking}
-        onClick={() => void download()}
+        aria-disabled={asking || waiting}
+        aria-describedby={waiting ? 'download-wait' : undefined}
+        onClick={() => {
+          if (!waiting) void ask(true)
+        }}
       >
         {t('downloadZip')}
       </button>
@@ -113,12 +141,28 @@ function LeaveSection({
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<AdminFailure | null>(null)
 
+  const button = useRef<HTMLButtonElement>(null)
+
+  /** Null once the account has stopped writing. */
+  async function sendLeave(): Promise<AdminFailure | null> {
+    const result = await api.leave(keep)
+    if (result.ok) return null
+    // The answer may be all that was lost: an account that is no longer an author has left.
+    if (result.failure.kind === 'network') {
+      const now = await api.myData()
+      if (!now.ok && now.failure.kind === 'not_author') return null
+    }
+    return result.failure
+  }
+
   async function leave() {
+    // 「重试」 is about to go, and so are the controls that are disabled while sending.
+    button.current?.focus()
     setSending(true)
     setFailure(null)
-    const result = await api.leave(keep)
+    const refused = await sendLeave()
     setSending(false)
-    if (!result.ok) return setFailure(result.failure)
+    if (refused) return setFailure(refused)
     // The backups in this browser are the author's own: nothing here touches them.
     onLeft()
   }
@@ -196,9 +240,11 @@ function LeaveSection({
         )}
         <div>
           <button
+            ref={button}
             type="submit"
             className={`${styles.button} ${styles.danger}`}
-            disabled={!agreed || sending}
+            disabled={!agreed}
+            aria-disabled={sending}
             aria-describedby={agreed ? undefined : 'leave-why'}
           >
             {t(sending ? 'leaving' : 'leaveAction')}
@@ -282,7 +328,7 @@ export default function DataPanel({ authUrl }: { authUrl: string }) {
       </div>
       {data && !left && (
         <div className={styles.fields}>
-          <DownloadSection api={api} authUrl={authUrl} />
+          <DownloadSection api={api} authUrl={authUrl} wait={data.retryAfterSeconds} />
           {!data.isOwner && <LeaveSection api={api} authUrl={authUrl} onLeft={done} />}
         </div>
       )}

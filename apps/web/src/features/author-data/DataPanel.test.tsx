@@ -183,7 +183,10 @@ describe('退出写作', () => {
     fireEvent.click(agree())
     await press('退出写作')
 
-    expect(screen.getByRole('button', { name: '正在退出…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '正在退出…' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
     expect(radio(KEEP)).toBeDisabled()
   })
 
@@ -239,5 +242,142 @@ describe('退出写作', () => {
       screen.getByRole('checkbox', { name: 'I understand this can’t be undone' }),
     ).toBeVisible()
     expect(screen.getByRole('button', { name: 'Stop writing here' })).toBeDisabled()
+  })
+})
+
+describe('退出写作__保留已发布文章写明以后动不了', () => {
+  it('退出写作__保留的文章一直公开，本人不能再改、下线或删除（中文）', async () => {
+    await show()
+
+    expect(radio(KEEP)).toHaveAccessibleDescription(
+      /一直公开.*不能再修改、下线或删除.*重新成为作者/,
+    )
+  })
+
+  it('退出写作__保留的文章一直公开，本人不能再改、下线或删除（英文）', async () => {
+    renderIn('en', <DataPanel authUrl="https://curryxu.com" />)
+    await settle()
+
+    expect(screen.getByRole('radio', { name: /Keep published posts/ })).toHaveAccessibleDescription(
+      /stay public.*never edit, unpublish or delete them again.*become an author again/,
+    )
+  })
+})
+
+describe('导出自己的内容__次数用完', () => {
+  const downloadButton = () => screen.getByRole('button', { name: '下载 ZIP' })
+  const usedUp = () => status({ retryAfterSeconds: 7200 })
+
+  it('导出自己的内容__打开页面时就写明用完与多久后，按钮不可用并说明原因', async () => {
+    api.myData.mockResolvedValue(usedUp())
+    await show()
+
+    expect(said()).toHaveTextContent('3 / 3')
+    expect(said()).toHaveTextContent('2 小时后可以再导出')
+    expect(downloadButton()).toHaveAttribute('aria-disabled', 'true')
+    expect(downloadButton()).toHaveAccessibleDescription(/3 \/ 3.*2 小时后可以再导出/)
+    await press('下载 ZIP')
+    expect(api.myData).toHaveBeenCalledTimes(1)
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('导出自己的内容__等待过期后重新查看即可导出，焦点落在下载按钮', async () => {
+    api.myData.mockResolvedValueOnce(usedUp())
+    await show()
+
+    screen.getByRole('button', { name: '重新查看' }).focus()
+    await press('重新查看')
+
+    expect(said()).toBeEmptyDOMElement()
+    expect(downloadButton()).toHaveAttribute('aria-disabled', 'false')
+    expect(downloadButton()).not.toHaveAccessibleDescription()
+    expect(document.activeElement).toBe(downloadButton())
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('导出自己的内容__重新查看仍没到时间', async () => {
+    api.myData.mockResolvedValue(usedUp())
+    await show()
+
+    await press('重新查看')
+
+    expect(said()).toHaveTextContent('2 小时后可以再导出')
+    expect(downloadButton()).toHaveAttribute('aria-disabled', 'true')
+    expect(document.activeElement).toBe(downloadButton())
+  })
+})
+
+describe('退出写作__键盘焦点不丢', () => {
+  async function pressFocused(name: string) {
+    screen.getByRole('button', { name }).focus()
+    await press(name)
+  }
+
+  it('导出自己的内容__下载的「重试」消失后焦点在下载按钮', async () => {
+    await show()
+    api.myData.mockResolvedValueOnce(status({ imagesAvailable: false }))
+    await press('下载 ZIP')
+
+    await pressFocused('重试')
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '下载 ZIP' }))
+  })
+
+  it('退出写作__提交中按钮仍可聚焦，「重试」消失后焦点在它上面', async () => {
+    api.leave.mockResolvedValueOnce(failed({ kind: 'server', status: 500 }))
+    await show()
+    fireEvent.click(agree())
+    await press('退出写作')
+    api.leave.mockReturnValue(new Promise(() => {}))
+
+    await pressFocused('重试')
+
+    const sending = screen.getByRole('button', { name: '正在退出…' })
+    expect(document.activeElement).toBe(sending)
+    expect(sending).toBeEnabled()
+    expect(sending).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(sending)
+    expect(api.leave).toHaveBeenCalledTimes(2)
+  })
+
+  it('退出写作__在勾选框上回车提交，焦点不落在被停用的控件上', async () => {
+    api.leave.mockReturnValue(new Promise(() => {}))
+    await show()
+    fireEvent.click(agree())
+    agree().focus()
+
+    fireEvent.submit(agree().closest('form')!)
+    await settle()
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '正在退出…' }))
+  })
+})
+
+describe('退出写作__回应丢失', () => {
+  async function leave() {
+    await show()
+    fireEvent.click(agree())
+    api.leave.mockResolvedValue(failed({ kind: 'network' }))
+  }
+
+  it('退出写作__回应丢失但已退出：按已退出显示', async () => {
+    await leave()
+    api.myData.mockResolvedValue(failed({ kind: 'not_author' }))
+    await press('退出写作')
+
+    expect(screen.getByRole('heading', { level: 2, name: '已退出写作' })).toBeInTheDocument()
+    expect(screen.queryByText('没有退出成功')).toBeNull()
+  })
+
+  it.each([
+    ['仍是作者', status()],
+    ['也问不到', failed({ kind: 'network' })],
+  ])('退出写作__回应丢失、%s：显示没有退出成功', async (_, answer) => {
+    await leave()
+    api.myData.mockResolvedValue(answer)
+    await press('退出写作')
+
+    expect(api.myData).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('alert')).toHaveTextContent('没有退出成功')
   })
 })

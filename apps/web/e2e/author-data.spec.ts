@@ -152,14 +152,8 @@ test('导出自己的内容__中途失败时得到的文件打不开', async ({ 
   const coming = page.waitForEvent('download')
   await downloadButton(page).click()
   const download = await coming
-  const failure = await download.failure()
-
-  console.log(`a download the api broke off, as the browser sees it: failure=${failure}`)
-  if (failure === null) {
-    const file = await readFile(await download.path())
-    console.log(`reported as complete, ${file.length} bytes`)
-    expect(() => zipEntries(file)).toThrow()
-  }
+  // the site proxy passes the broken connection on: the browser does not call the file complete
+  expect(await download.failure()).toBe('canceled')
 })
 
 test('导出或退出写作__页面不许被嵌入', async ({ request }) => {
