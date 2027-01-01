@@ -38,7 +38,7 @@ from app.content.review.schemas import (
 from app.content.tags import clean_tags
 from app.core.db.repositories import limit_lock_waits, waited_too_long
 from app.core.errors import ForbiddenError, NotFoundError, UnauthorizedError
-from app.core.writers import hold_membership
+from app.core.writers import hold_membership, lock_stops
 
 _Submission = Row[PostReview, PostWorkingCopy, str | None, str | None, str | None]
 
@@ -168,6 +168,9 @@ class ReviewService:
         try:
             async with unless_writer_leaving(self.session):
                 await hold_membership(self.session, review.user_id, by_owner=True)
+            # a stop changes nothing of what is decided here, but is waited for as any other work
+            # on the writer: `review_busy`, should that take too long (add-writer-controls D10)
+            await lock_stops(self.session, review.user_id)
         except ForbiddenError, UnauthorizedError:
             # the writer has left, or the account is gone: the owner is told about the submission,
             # not about an account (design D16)

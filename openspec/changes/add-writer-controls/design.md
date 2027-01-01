@@ -4,7 +4,7 @@
 
 原规划是 `add-blog-admin` 的一部分（提交 `6c7f81de`），2027-01-02 拆出（协调者决定）。主人同意的是后台三栏和能停掉某个人；下面各条取舍主人没有单独看过。
 
-**实施前置**：`add-blog-admin` 已归档、`add-open-writing` 已合入 main。停写的表、函数和锁归 `add-open-writing`（`stop_writing`、`resume_writing`、`writing_stops`）；开工时先按合入后的代码核对签名与锁。
+**实施次序**：原定等 `add-blog-admin` 归档、`add-open-writing` 合入 main 之后再做；2027-01-02 改为先叠在两者的分支上写，它们合入后再合一次 main（协调者决定）。停写的表、函数归 `add-open-writing`（`stop_writing`、`resume_writing`、`writing_stops`）；锁按 D10 改了一处。
 
 ## Goals / Non-Goals
 
@@ -22,6 +22,9 @@
 - **D7 等锁最多 5 秒**，回 429 `writer_leaving`，沿用现有句子 —— Agent 自定。
 - **D8 日志** `site_admin action=stop_writing|resume_writing [id=<资料编号>]` —— 协调者决定（记日志、内容限制）。
 - **D9 被停写的人的文章照常能下线**：下线走 `lock_member`，不看停写，只补测试 —— 协调者决定。
+- **D10 停写单独排队**：停写不再独占名单行，改拿自己的一把锁（`lock_stops`，按账号）；写请求在名单行之后共享它。站长通过或退回也在名单行之后排这个队，等不到答 `review_busy`；在名单行上等不到（只有退出、注销独占它）仍答 `writer_leaving`。两种情况由「等哪一把锁超时」分清，不用事后打听 —— 备选：超时后再试探有没有停写在进行（试探时它可能已经结束，会猜错）；把提示改成两种都说得通的一句（主规格要求分开）—— Agent 自定。改了 `add-open-writing` D8 的一处：停写对名单行不加锁；账号锁仍先拿，退出和注销被它挡住，所以名单行在停写期间不会消失。锁次序：账号锁 → 名单行 → 停写队列 → 内容。
+- **D11 实施由接手的 worker 自己做，不派实施子代理** —— 协调者决定。
+- **D12 停写时资料编号查不到账号、账号不在名单里，都答 404「作者不存在」**：用已登记的句子，页面只看状态码 —— Agent 自定。
 
 **接口**（都用 `app.core.admin.OwnerRoute`）
 
@@ -33,7 +36,7 @@
 
 **地址**：`/write/admin/authors`。
 
-**锁的次序**沿用 `add-open-writing` D8。若合入的 `resume_writing` 自己不拿账号锁，由本 change 的服务先拿。
+**锁的次序**见 D10。恢复时服务先拿账号锁，再查资料编号（记日志用），这样退出不会插在两步之间。
 
 ## Baseline Compliance
 

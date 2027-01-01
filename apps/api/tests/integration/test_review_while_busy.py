@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.models import PostWorkingCopy
 from app.content.review import service
 from app.core.quota import KeyedWindowCounter
+from app.core.writers import stop_writing
 from tests.integration.admin_client import AUTHOR, same_app_client
 from tests.integration.author_content import stored_rows
 from tests.integration.test_leave_while_busy import _WAYS, _end, _Stuck, answer_only, stuck
@@ -128,6 +129,41 @@ async def test_站长处理时不久等__没有人在退出(
         decided = await _decide(owner, decision, review)
 
     assert decided.status_code == (200 if decision == "approve" else 204), decided.text
+
+
+@decisions
+async def test_站长处理时不久等__正在等一次停写(
+    app: FastAPI,
+    owner: httpx.AsyncClient,
+    guests: list[httpx.AsyncClient],
+    db_session: AsyncSession,
+    stuck: _Stuck,
+    monkeypatch: pytest.MonkeyPatch,
+    decision: str,
+) -> None:
+    """A stop waits for the writer's image; the owner, behind it, is told of no leaving."""
+    monkeypatch.setattr(service, "LOCK_SECONDS", 0.3)
+    _, review = await _submitted(guests[0], owner)
+    await stuck.writing(guests[0])
+
+    async def stop() -> None:
+        async with app.state.session_factory() as session:
+            await stop_writing(session, _GUESTS[0], datetime(2027, 1, 5, tzinfo=UTC))
+            await session.commit()
+
+    stopping = asyncio.create_task(stop())
+    await stuck.waiting_for_a_lock(1)
+    before = await stored_rows(db_session)
+
+    async with asyncio.timeout(3):
+        refused = await _decide(owner, decision, review)
+
+    assert _refused(refused, 429, "review_busy")["retryAfterSeconds"] == 5
+    assert await stored_rows(db_session) == before
+    await stuck.release()
+    async with asyncio.timeout(10):
+        await stopping
+    assert (await _decide(owner, decision, review)).is_success
 
 
 @decisions

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -12,14 +13,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories as content_repositories
 from app.content import services
-from app.content.admin_service import AdminService, post_not_found
+from app.content.admin_service import AdminService, post_not_found, unless_writer_leaving
 from app.content.models import Post, PostStatus
+from app.content.review import service as review_service
 from app.content.review.repositories import count_submissions
 from app.content.review.service import decided_soon
 from app.content.site_admin import repositories
-from app.content.site_admin.schemas import SiteOverview, SitePost, SitePostPage
-from app.core.errors import ConflictError
-from app.core.writers import KEPT_OWNER
+from app.content.site_admin.schemas import (
+    DepartedWriter,
+    SiteOverview,
+    SitePost,
+    SitePostPage,
+    SiteWriter,
+    SiteWriterPage,
+    Stopped,
+)
+from app.core.db.repositories import limit_lock_waits
+from app.core.errors import ConflictError, NotFoundError
+from app.core.quota.limits import MAX_WRITERS
+from app.core.readers import lock_account
+from app.core.writers import (
+    KEPT_OWNER,
+    count_writers,
+    resume_writing,
+    stop_writing,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +61,20 @@ def _listed(post: Post, slug: str | None, pen_name: str | None, public_site_url:
     )
 
 
-def _log(action: Literal["take_down", "restore"], post_id: uuid.UUID) -> None:
-    # nothing of the account, the title or the reason
-    logger.info("site_admin action=%s id=%s", action, post_id)
+def _log(
+    action: Literal["take_down", "restore", "stop_writing", "resume_writing"],
+    internal_id: uuid.UUID | None,
+) -> None:
+    # nothing of the account, the title, the reason or the time of a stop; one who has left has no
+    # profile, so no id either
+    if internal_id is None:
+        logger.info("site_admin action=%s", action)
+    else:
+        logger.info("site_admin action=%s id=%s", action, internal_id)
+
+
+def _writer_not_found() -> NotFoundError:
+    return NotFoundError("作者不存在", extra={"code": "not_found"})
 
 
 class SiteAdminService:
@@ -114,6 +143,69 @@ class SiteAdminService:
             )
             await self.session.commit()
         _log("restore", post_id)
+
+    async def list_writers(self, page: int, page_size: int) -> SiteWriterPage:
+        total = await count_writers(self.session)
+        offset = (page - 1) * page_size
+        rows = (
+            await repositories.list_writers(self.session, offset=offset, limit=page_size)
+            if offset < total
+            else []
+        )
+        return SiteWriterPage(
+            items=[
+                SiteWriter(
+                    profile_id=profile_id,
+                    name=name,
+                    handle=handle,
+                    since=since.astimezone(UTC),
+                    posts=posts,
+                    stopped_at=stopped_at and stopped_at.astimezone(UTC),
+                )
+                for profile_id, name, handle, since, posts, stopped_at in rows
+            ],
+            page=page,
+            page_size=page_size,
+            total=total,
+            limit=MAX_WRITERS,
+            left=[
+                DepartedWriter(stopped_at=stopped_at.astimezone(UTC))
+                for stopped_at in await repositories.list_departed_stops(self.session)
+            ],
+        )
+
+    async def stop(self, profile_id: uuid.UUID) -> Stopped:
+        """Keep one writer from writing, from now; their public posts stay."""
+        async with self._writer_lock_waits():
+            user_id = await repositories.find_account(self.session, profile_id)
+            stopped_at = (
+                await stop_writing(self.session, user_id, self.clock()) if user_id else None
+            )
+            if stopped_at is None:
+                raise _writer_not_found()
+            await self.session.commit()
+        _log("stop_writing", profile_id)
+        return Stopped(stopped_at=stopped_at.astimezone(UTC))
+
+    async def resume(self, stopped_at: datetime) -> None:
+        """Let back whoever was stopped at this time, whether or not they have left since."""
+        async with self._writer_lock_waits():
+            user_id = await repositories.find_stopped_account(self.session, stopped_at)
+            if user_id is None:
+                raise _writer_not_found()
+            # before the profile is looked for, which leaving would remove in between
+            await lock_account(self.session, user_id)
+            profile_id = await repositories.find_profile_id(self.session, user_id)
+            if not await resume_writing(self.session, stopped_at):
+                raise _writer_not_found()
+            await self.session.commit()
+        _log("resume_writing", profile_id)
+
+    @asynccontextmanager
+    async def _writer_lock_waits(self) -> AsyncGenerator[None]:
+        await limit_lock_waits(self.session, review_service.LOCK_SECONDS)
+        async with unless_writer_leaving(self.session):
+            yield
 
     async def _owner_of(self, post_id: uuid.UUID) -> str | None:
         row = await repositories.find_owner(self.session, post_id)

@@ -541,6 +541,9 @@ _SITE_OPERATIONS = {
     ("GET", f"{_SITE}/posts"),
     ("POST", f"{_SITE}/posts/{{post_id}}/unpublish"),
     ("POST", f"{_SITE}/posts/{{post_id}}/restore"),
+    ("GET", f"{_SITE}/writers"),
+    ("POST", f"{_SITE}/writers/stop"),
+    ("POST", f"{_SITE}/writers/resume"),
 }
 
 

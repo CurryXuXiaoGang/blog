@@ -9,7 +9,7 @@
 - 停写与恢复各记一行日志。
 - 部署手册写明急的时候先停谁、关总开关要多久。
 
-等 `add-open-writing`、`add-blog-admin` 合入后实施。
+叠在 `add-open-writing`、`add-blog-admin` 两个分支上实施（协调者决定，2027-01-02）。
 
 ## Capabilities
 
