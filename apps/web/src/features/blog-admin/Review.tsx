@@ -230,7 +230,7 @@ export default function Review({ authUrl }: { authUrl: string }) {
             <ReviewedPost detail={detail} authUrl={authUrl} onShown={onShown} />
           </section>
           <Hidden detail={detail} />
-          {failure && identity && (
+          {failure && identity && asking !== 'return' && (
             <AuthNotice failure={failure.why} authUrl={authUrl} onRetry={() => setFailure(null)} />
           )}
           {failure && !identity && !asking && (
@@ -272,9 +272,18 @@ export default function Review({ authUrl }: { authUrl: string }) {
               confirm={t('giveBack')}
               busy={busy}
               failed={
-                failure && !reasonProblem(failure.why)
-                  ? t(failureKey(failure.why, 'returnFailed'))
-                  : null
+                failure && isIdentityFailure(failure.why) ? (
+                  <AuthNotice
+                    failure={failure.why}
+                    authUrl={authUrl}
+                    onRetry={() => setFailure(null)}
+                    newTab
+                  />
+                ) : failure && !reasonProblem(failure.why) ? (
+                  <p className={`${styles.text} ${styles.failure}`}>
+                    {t(failureKey(failure.why, 'returnFailed'))}
+                  </p>
+                ) : null
               }
               rejected={failure ? reasonProblem(failure.why) : null}
               onConfirm={(reason) => void decide('return', reason)}

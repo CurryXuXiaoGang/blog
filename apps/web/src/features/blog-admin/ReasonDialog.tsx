@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { ConfirmDialog, writeStyles as styles } from '@/features/post-authoring'
 import type { AdminKey } from './messages'
 import { useAdminText } from './useAdminText'
@@ -13,7 +13,7 @@ type Props = {
   confirm: string
   busy: boolean
   /** Why it was not done; what was typed stays. */
-  failed: string | null
+  failed: ReactNode
   /** What the server said of the reason itself. */
   rejected: AdminKey | null
   tone?: 'primary' | 'plain'
@@ -75,11 +75,7 @@ export default function ReasonDialog(props: Props) {
           {t(wrong)}
         </p>
       )}
-      {failed && (
-        <p role="alert" className={`${styles.text} ${styles.failure}`}>
-          {failed}
-        </p>
-      )}
+      {failed && <div role="alert">{failed}</div>}
     </ConfirmDialog>
   )
 }

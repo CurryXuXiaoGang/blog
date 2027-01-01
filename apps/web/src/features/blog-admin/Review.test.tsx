@@ -214,6 +214,18 @@ describe('审核页', () => {
     expect(dialog().getByRole('textbox')).toHaveValue('请注明出处')
   })
 
+  it('退回 / 登录续不上时，对话框里能去登录，原因还在', async () => {
+    api.giveBack.mockResolvedValue(failed({ kind: 'login_required' }))
+    await show()
+    await click(button('退回'))
+    fireEvent.change(dialog().getByRole('textbox'), { target: { value: '请注明出处' } })
+    await click(dialog().getByRole('button', { name: '退回' }))
+
+    expect(dialog().getByRole('link', { name: '去登录' })).toHaveAttribute('target', '_blank')
+    expect(dialog().getByRole('textbox')).toHaveValue('请注明出处')
+    expect(screen.getAllByText('需要登录')).toHaveLength(1)
+  })
+
   it.each([[{ kind: 'review_gone' }, '作者已撤回或改过，没有发布。']] as const)(
     '作者已经撤回 / %o',
     async (failure, said) => {
