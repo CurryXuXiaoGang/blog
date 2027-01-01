@@ -224,7 +224,6 @@ export default function AllPosts({ authUrl }: { authUrl: string }) {
               ? consequences(question.post, t)
               : [t('restoreNow', { title: question.post.title })]
           }
-          closing={why && question.action === 'takeDown' ? why : undefined}
           authored={question.post.title}
           confirm={t(question.action === 'takeDown' ? 'takeDown' : 'restore')}
           cancel={t('cancel')}
@@ -233,6 +232,11 @@ export default function AllPosts({ authUrl }: { authUrl: string }) {
           onCancel={close}
         >
           {signIn}
+          {why && question.action === 'takeDown' && (
+            <p role="alert" className={`${styles.text} ${styles.failure}`}>
+              {why}
+            </p>
+          )}
         </ConfirmDialog>
       )}
     </AdminShell>

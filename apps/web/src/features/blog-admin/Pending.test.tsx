@@ -108,7 +108,7 @@ describe('待审核', () => {
     window.history.replaceState(null, '', '/write/admin?page=2')
     reviews.mockResolvedValue({
       ok: true,
-      data: { items: [item(1)], total: 11, page: 2, pageSize: 10 },
+      data: { items: [item(1)], total: 21, page: 2, pageSize: 10 },
     })
     await show()
 
@@ -116,6 +116,10 @@ describe('待审核', () => {
     expect(screen.getByRole('link', { name: '上一页' })).toHaveAttribute(
       'href',
       '/write/admin?page=1',
+    )
+    expect(screen.getByRole('link', { name: '下一页' })).toHaveAttribute(
+      'href',
+      '/write/admin?page=3',
     )
   })
 

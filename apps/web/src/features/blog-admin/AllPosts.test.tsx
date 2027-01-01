@@ -262,9 +262,10 @@ describe('全部文章', () => {
     await click(rowButton(0, '下线'))
     await click(dialog().getByRole('button', { name: '下线' }))
 
-    expect(screen.getByRole('dialog')).toHaveTextContent(zh)
+    // 读屏要能听到
+    expect(dialog().getByRole('alert')).toHaveTextContent(zh)
     view.switchTo('en')
-    expect(screen.getByRole('dialog')).toHaveTextContent(en)
+    expect(dialog().getByRole('alert')).toHaveTextContent(en)
     await click(dialog().getByRole('button', { name: 'Take offline' }))
     expect(api.takeDown).toHaveBeenCalledTimes(2)
   })
@@ -282,6 +283,42 @@ describe('全部文章', () => {
     await click(rowButton(0, 'Restore'))
     await click(dialog().getByRole('button', { name: 'Restore' }))
     expect(api.restore).toHaveBeenCalledTimes(2)
+  })
+
+  it('全部文章 / 最后一页的最后一篇没有了，重读后停在新的最后一页', async () => {
+    window.history.replaceState(null, '', '/write/admin/posts?page=2')
+    const page = (items: SitePost[], total: number, number: number) =>
+      ok({ items, total, page: number, pageSize: 10 })
+    api.sitePosts.mockResolvedValueOnce(page([post(1, { author: 'owner' })], 11, 2))
+    api.takeDown.mockResolvedValue(failed({ kind: 'not_found' }))
+    await show()
+    api.sitePosts
+      .mockResolvedValueOnce(page([], 10, 2))
+      .mockResolvedValueOnce(page([post(2)], 10, 1))
+
+    await click(rowButton(0, '下线'))
+    await click(dialog().getByRole('button', { name: '下线' }))
+
+    expect(api.sitePosts).toHaveBeenLastCalledWith(1)
+    expect(rows()[0]).toHaveTextContent('示例 2')
+    expect(screen.queryByText('还没有公开过的文章')).toBeNull()
+  })
+
+  it('全部文章 / 超过一页时分页，两头的链接带页码', async () => {
+    window.history.replaceState(null, '', '/write/admin/posts?page=2')
+    api.sitePosts.mockResolvedValue(ok({ items: [post(1)], total: 21, page: 2, pageSize: 10 }))
+    await show()
+
+    expect(api.sitePosts).toHaveBeenCalledWith(2)
+    for (const [name, page] of [
+      ['上一页', 1],
+      ['下一页', 3],
+    ] as const) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute(
+        'href',
+        `/write/admin/posts?page=${page}`,
+      )
+    }
   })
 
   it('全部文章 / 当前一栏有标记，作者写的字是纯文字', async () => {
