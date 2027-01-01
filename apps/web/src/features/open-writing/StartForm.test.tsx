@@ -77,7 +77,7 @@ describe('开始写作', () => {
     {
       lang: 'en' as const,
       title: 'Start writing',
-      note: 'Your pen name, page address and bio are public. They appear when the site owner approves your first article.',
+      note: 'Your pen name, page address and bio are public. They appear when the site owner approves your first post.',
       fields: ['Pen name', 'Page address', 'Bio (optional)'],
       hint: '2 to 30 lowercase letters, digits or hyphens. You can’t change it later.',
       agreement:
