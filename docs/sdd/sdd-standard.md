@@ -69,7 +69,7 @@ Impact 逐项回答影响清单，没有影响写「无」：
   - 无法判定：THEN 出错时提示友好。可判定：THEN 页面顶部出现提示「保存失败，请重试」，已输入的内容仍在输入框里。
   - 无法判定：THEN 搜索结果基本准确。可判定：THEN 搜索「FastAPI」，结果列表的前 3 条标题都含「FastAPI」。
 - **数字带测量条件**：时延、体积、次数等数字，必须写清设备、网络、数据量、工具，缺一项就会在验收时被质疑。「≤ 2 秒」不是判据；「中端安卓机、4G 网络、冷启动，首屏内容出现，≤ 2 秒」才是。
-- **通用验收项**：docs/baseline/prod.md §8 列出跨需求都要覆盖的验收项（AC-1 至 AC-6）。specs 对适用的项逐项写 Scenario；不适用的，在 design.md 的 Baseline Compliance 里写明理由。
+- **通用验收项**：docs/baseline/prod.md §8 列出跨需求都要覆盖的验收项（AC-1 至 AC-7，有界面文字就适用 AC-7）。specs 对适用的项逐项写 Scenario；不适用的，在 design.md 的 Baseline Compliance 里写明理由。
 - **只写可观察的结果**：写用户或外部系统看得到的内容、接口响应、产物文件；不出现组件名、源码路径、库名。
 - **MODIFIED**：先完整复制原需求，包括所有仍然有效的 Scenario，再做修改。漏掉的 Scenario 会在归档时被删除。
 - **REMOVED / RENAMED**：REMOVED 写 **Reason** 与 **Migration**；RENAMED 用 `- FROM: ### Requirement: 旧名` 和 `- TO: ### Requirement: 新名` 成对书写。
