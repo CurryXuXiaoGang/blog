@@ -32,3 +32,97 @@
 - 429 `writer_leaving`、`review_busy` 的测试：现有代码已经如此，没有先看到功能上的失败（恢复的两条先因测试里英文按钮名写错而失败）。
 
 没跑：整套 `make check` 与 `make e2e`（交给草稿 PR）；首屏脚本体积改前改后（本机没量，看 GitHub 端到端日志里的 `post page scripts`）；Safari、Firefox；线上负载均衡后面的表现。
+
+## OpenSpec Verify
+
+时间：2027-01-02 03:46 +0800。对象：cd3bad27（草稿 PR #58 头）。新上下文：是（复查者没参与实现）。本次只复查，不改实现与测试代码。
+
+结论：**2 个 CRITICAL、4 个 WARNING、6 个 SUGGESTION。修好 CRITICAL 之前不能归档。**
+
+| 维度 | 结果 |
+|---|---|
+| 完整性 | 任务 15/16；增量里 14 条 ADDED / MODIFIED 需求都有实现 |
+| 正确性 | 实现与需求没发现不一致；「后台的中英文界面」两个场景只有一部分有测试 |
+| 一致性 | 与 design.md 的决定一致；proposal 的「后台脚本只在后台加载」没做到（W3） |
+
+### CRITICAL
+
+- **C1 GitHub 端到端失败：文章页首屏脚本超预算。** `post-quality.spec.ts` 的「脚本体积」：158658 字节 > 153600（736 过、1 败、10 跳过）。main d5816895 上是 152231 字节、8 个文件，本 PR 是 9 个文件。原因：根 `apps/web/src/app/not-found.tsx` 引入 `RenewForAdmin`，它带上整个 `createAdminApi`，每个页面（含文章页、首页）都加载；本地生产构建里这个文件 18468 字节、gzip 6066，含 `admin-reopened` 与 `/api/v1/admin/site`，与 CI 多出的 6427 字节相当。建议：续期组件只在地址匹配 `/write/admin` 时动态导入接口客户端。
+  处理：未处理，交实现方。
+- **C2 任务 4.3 未完成**（草稿 PR 上 `make check` 与 `make e2e` 通过）：`make check` 通过，`e2e` 失败（C1）。
+  处理：未处理，随 C1。
+
+### WARNING
+
+- **W1 后台文字没有两种语言都测到。** 两套文字都齐（各 90 条，`messages.test.ts` 查 key、占位符、英文不含中文）。做法：在临时副本里把疑似没测的文字换成占位符，再跑 `src/features/blog-admin` 与 `PostTable.test.tsx`（311 条），只有中文的 `listSeparator`、`fieldTitle`、`imageNumber` 让测试失败。其余没有测试断言；端到端里也没有断言它们的措辞。
+  - 中文 22 条：backToWriting reviewTitle address language noChanges languageEn fieldSlug fieldTags fieldLanguage mentionedImages preview previewLoading previewFailed approveUnsigned giveBackTitle giveBackExplained reasonForbidden notReturned returnUnsure returnFailed takeDownTitle restoreTitle。中文浏览器标题一个页面都没断言。
+  - 英文 57 条：backToWriting sections loading failed nothingPending update backToPending gone summary address language changes languageZh languageEn fieldSummary fieldSlug fieldTags fieldLanguage fieldBody livePost mentionedImages imageNumber preview previewLoading previewFailed approveNew approveUpdate approveProfile cancel giveBackTitle giveBackExplained reason reasonRequired reasonTooLong reasonForbidden returned viewPost notApproved notReturned approveUnsure returnUnsure returnFailed noPosts isUnpublished takeDownNow takeDownWriter takeDownOwner takeDownAnonymous restoreTitle restoreNow takenDown restored alreadyDown postGone notRestorable takeDownFailed restoreFailed。
+
+  处理：未处理，交实现方。
+- **W2 审核页卡片文字仍贴上下边框（没改好）。** 生产构建 + Chromium，320px 与 1280px 下三张卡片的内边距都是 `0px 16px`。构建出的 CSS 里 `blog-admin.module.css` 的 `.panel { padding }` 排在 `write.module.css` 的 `.card { padding: 0 var(--space-4) }` 前面，优先级相同，被盖掉。建议：用 `.card.panel` 或等效写法，并加一条量内边距的端到端断言。
+  处理：未处理，交实现方。
+- **W3 打开 `/write` 的任何人都下载整个后台前端。** 生产构建实测，不带登录请求 `/write`，页面引用的一个脚本（27241 字节，gzip 9026）含审核页、全部文章、对话框和两套后台文字；`/`、`/no-such-page` 不引用。来源是 `write/page.tsx` 从 `@/features/blog-admin` 引 `AdminEntry`。后台地址仍是 404、接口仍有门，但与 proposal「后台脚本只在后台加载」、design.md 的「后台单独打包」、spec「其他作者 MUST NOT 为它多发请求」不符。建议：只在确认是站长后动态导入入口及它用的文字。
+  处理：未处理，交实现方。
+- **W4 下线自己的或匿名的文章失败时，错误不通知读屏。** `AllPosts.tsx` 把原因放进 `ConfirmDialog` 的 `closing`，那是普通 `<p>`；写原因的对话框与恢复失败都用了 `role="alert"`。违反 docs/baseline/design.md §7「错误出现时通知读屏」。
+  处理：未处理，交实现方。
+
+### SUGGESTION
+
+- S1 不带登录请求 `/api/v1/admin/site` 回 401，不存在的接口回 404，能分出接口存在（结尾斜杠、HEAD、OPTIONS、错方法都是 404）。处理：design D15（协调者决定），与审核接口一致，记录不改。
+- S2 在 `/write/admin` 的 404 页上，浏览器会多问一次 `/api/v1/admin/site`（401 时还会尝试续期），看网络记录能与别的 404 分开。处理：design D2 与 Risks 已接受。
+- S3 场景「打开后台页面」的后端一侧（DEBUG 下带有效令牌请求 `/api/v1/admin/site`，日志无令牌）没有专门的测试；站点一侧 `proxy.test.ts` 有。
+- S4 「全部文章」翻页没有测试；「待审核」翻页的测试只查读第 2 页与「上一页」链接，没查「下一页」。
+- S5 下线、恢复确认框里引用的文章标题一律按中文标语言（列表接口不给语言）。
+- S6 页眉 `SiteNav` 用 `next/link`；从后台页点它是客户端跳转，后台的 CSP（`img-src 'self'`）会留到刷新为止，站长自己文章里的外站图片可能暂时不显示。只读代码推断，没有实测。
+
+### 五个重点
+
+1. **别人看出后台、绕过代理**：没发现绕过。生产构建上用匿名与陌生人请求 `/site-admin`、`/write/admin` 的大小写、编码、`.rsc`、分段预取、内部请求头、HEAD / POST 等写法，都是 404（或先 308 去掉多余斜杠），没有 CSP 头、没有后台内容；站长对照为 200。能看出来的地方：W3、S1、S2，以及源码公开。
+2. **陌生人内容消毒与外站请求**：没发现问题。审核页走 `guest` 规则，标题、标签、摘要、笔名、原文当纯文字。用 ping、srcset、`//` 与大写协议、background、input image、meta refresh、base、embed、audio、track、math、style url() 等写法实测，浏览器没有因提交内容向外站发请求（记录到的唯一外部请求是页眉问登录状态）；留下的外站地址只在链接 `href`、`longdesc`、`cite` 上，不会自动请求。
+3. **下线后不经站长重新公开**：没发现。作者直接发布一律 `review_required`；下线换掉提交编号，旧审核页点通过得到 `review_gone`；提交只进待审核；作者退出时只有公开着的转匿名，下线的被删除；恢复只对匿名文章且只有站长能调；`discard` 只删退回记录，不改公开状态。
+4. **中英文**：都有，没有都测（W1）。
+5. **网址里读者或作者做了什么**：没有。页面地址只有提交编号和页码；原因在请求体；日志只记动作与文章编号。`/posts/{id}/unpublish` 是站长自己的操作。
+
+### 两处小问题
+
+- 审核页卡片文字贴边框：**没改好**（W2）。
+- 待审核翻页缺单独测试：**已有**（`Pending.test.tsx`「待审核 / 超过一页时分页，地址里的页码照读」），缺口见 S4。
+
+### 本次运行的命令
+
+- `vitest run`（proxy、RenewForAdmin、blog-admin、guestContent、PostTable、Preview、admin-api，`--maxWorkers=2`）：11 个文件、603 条通过。
+- `uv run pytest`（test_site_admin_posts、test_admin_access、test_review_read、test_owner_stats、test_review_privacy）：213 条通过。
+- `openspec validate add-blog-admin --strict`：通过。
+- 本机端到端**没跑**：`curryxu-e2e` 正被 `add-category-picker` 的工作区使用。端到端结果以 GitHub 为准。
+- cd3bad27 的 GitHub 检查：make-check、sdd-check、security 通过，e2e 失败。
+
+## Baseline Compliance
+
+对照 cd3bad27。
+
+### docs/baseline/arch.md
+
+| 条款 | 结果 |
+|---|---|
+| §2 绿灯与端到端 | `make check` 通过；`make e2e` **失败**（C1） |
+| §3 分层与依赖 | 符合：`content/site_admin/` 分层齐全，SQL 在 repositories；`features` 之间经 `index.ts`；接口经生成的客户端。站长列表不按账号过滤，design 已写明偏离 |
+| §4 编码与日志 | 符合：代理调后端有超时；操作日志只有动作与文章编号；lint、类型检查随 `make check` 通过 |
+| §5 测试 | 权限与隔离连真实 PostgreSQL；缺口见 W1、S3、S4 |
+| §6 首屏脚本 ≤ 150 KB | **不符合**（C1） |
+| §7 账号、权限、输入 | 符合：权限在服务端；Cookie 只多出代理转交一处，基线已同步改写 |
+| §8、§10 | 无迁移、基础设施、依赖、任务与成本变化 |
+
+### docs/baseline/design.md
+
+| §10 走查项 | 结果 |
+|---|---|
+| 只用令牌、没有写死的值 | 符合（`blog-admin.module.css`） |
+| 浅色与深色 | CI 端到端在两套下跑 axe，通过 |
+| 链接与状态不只靠颜色 | 符合：状态有文字，当前栏有 `aria-current` |
+| 只用键盘 | CI 端到端审核到通过，通过 |
+| 320px 无横向滚动、axe | CI 端到端通过 |
+| 200% 字号、`prefers-reduced-motion` | 没查 |
+| 二次确认（§6） | 符合：通过、退回、下线、恢复 |
+| 表单 `label`、错误关联与通知读屏 | 原因输入框符合；确认框里的失败提示**不符合**（W4） |
+| 版面（卡片内边距） | **不符合**（W2） |
+| 中英文都检查过 | **不完整**（W1） |
