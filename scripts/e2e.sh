@@ -122,6 +122,10 @@ _next_round() {
   echo "==> e2e.sh: waiting (minute ${_round}/60): $1"
 }
 
+# Why before the lock: without docker the run cannot start, so it must not queue
+# for an hour first. The backend tests run this script with a docker that fails.
+docker ps >/dev/null || { echo "==> e2e.sh: ERROR: docker is not available." >&2; exit 1; }
+
 # Why: the lock is on a descriptor of this script, not a wrapper process, so
 # signals and exit codes stay as they are. Steps inherit it, so after a kill -9
 # it is held until the orphaned step ends and stops using the containers.

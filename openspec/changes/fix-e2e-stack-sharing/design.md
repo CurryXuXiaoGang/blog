@@ -27,6 +27,7 @@
 - **D12 删遗留容器的 `down` 失败只警告，接着 `up`** —— 备选：以 1 退出 —— 与退出时 `down` 失败的处理一致 —— Agent 自定。
 - **D13 评审的 7 条 Minor 当轮不改，记在 verification.md**（其中 1、2、4 在推送前已改，见 D14 与 verification.md）—— 备选：再改一轮 —— 协调者要求每个 Task 评审一轮、要快；没有 Critical 和 Important —— Agent 自定。
 - **D14 `docker ps` 查询失败就以 1 退出，不当作没有容器** —— 备选：当作没有，让 `up` 照常报错（原规划）—— 查询偶尔失败一次、随后 `up` 成功时，会重建并删掉别人的容器 —— 来源：协调者会话推送前复查；Agent 自定。
+- **D15 打开锁文件之前先跑一次 `docker ps`，失败就以 1 退出** —— 备选：排到了再查 —— docker 没开时不用先排一小时；后端测试 `test_aws_isolation.py` 用一个总是失败的假 docker 真的执行本脚本、限时 30 秒，别人占着锁时会超时 —— 独立复查提出，协调者决定。
 
 ## Baseline Compliance
 

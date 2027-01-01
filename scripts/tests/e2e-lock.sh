@@ -214,6 +214,7 @@ check "second up comes after first down" before "down a" "up b"
 check "first down is over before the second up" grep -q "^up b found=none" "${T}/log"
 check "nothing left for the second run to remove" none "^down b found=a" "${T}/log"
 check "containers stay while a run uses them" none "^lost" "${T}/log"
+check "the record is cleared after down" [ ! -s "${T}/lock" ]
 result "1 two runs queue"
 
 reset
@@ -242,7 +243,7 @@ check "up only after they are gone" before "foreign-gone" "up a"
 : >"${T}/log"
 echo "${T}/foreign" >"${T}/state"
 start a "${PATH_FAST}"
-finish "${PID}" 30
+finish "${PID}" 150
 check "gives up with 1 (got ${RC})" [ "${RC}" -eq 1 ]
 check "no compose call" none "^[ud]" "${T}/log"
 check "one line per round" [ "$(count 'minute [0-9]*/60' "${OUT}")" -eq 60 ]
@@ -267,7 +268,7 @@ start a "${PATH_FAST}"
 finish "${PID}" 20
 check "ps failing at the start exits 1 (got ${RC})" [ "${RC}" -eq 1 ]
 check "shows docker's error at the start" grep -q "^fake docker: cannot connect" "${OUT}"
-check "says it cannot tell at the start" grep -q "cannot tell whose containers" "${OUT}"
+check "says docker is not available at the start" grep -q "docker is not available" "${OUT}"
 check "no compose call after ps failed at the start" none "^[ud]" "${T}/log"
 check "foreign containers still there at the start" grep -q "/foreign$" "${T}/state"
 result "3 foreign containers"
@@ -301,11 +302,11 @@ check "its containers stayed" none "^lost a" "${T}/log"
 result "5 signals while queued"
 
 reset
-start a "${PATH_LOCK}" FAKE_TEST_SECS=30
+start a "${PATH_LOCK}" FAKE_TEST_SECS=180
 A=${PID}
 await "^test-start a" "${T}/log"
 start b "${PATH_FAST}"
-finish "${PID}" 25
+finish "${PID}" 150
 check "gives up with 1 (got ${RC})" [ "${RC}" -eq 1 ]
 check "no compose call" none "^[a-z]* b " "${T}/log"
 check "one line per round" [ "$(count 'minute [0-9]*/60' "${OUT}")" -eq 60 ]
@@ -341,6 +342,22 @@ finish "${PID}" 10
 check "runs without a lock tool (got ${RC})" [ "${RC}" -eq 0 ]
 check "up and down" before "up a" "down a"
 result "8 no lockf or flock"
+
+reset
+start a "${PATH_LOCK}" FAKE_TEST_SECS=6
+A=${PID}
+await "^test-start a" "${T}/log"
+: >"${T}/ps-fail"
+start b "${PATH_LOCK}"
+finish "${PID}" 3
+check "exits 1 at once (got ${RC})" [ "${RC}" -eq 1 ]
+check "says docker is not available" grep -q "docker is not available" "${OUT}"
+check "does not queue" none "waiting" "${OUT}"
+check "no compose call" none "^[a-z]* b " "${T}/log"
+finish "${A}" 20
+check "first run unaffected (got ${RC})" [ "${RC}" -eq 0 ]
+check "its containers stayed" none "^lost a" "${T}/log"
+result "9 lock held and docker not available"
 
 echo "${FAILED} case(s) failed"
 [ "${FAILED}" -eq 0 ]

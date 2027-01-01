@@ -38,6 +38,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   6. 等满 60 轮：以 1 退出，没有 `docker compose` 调用，说了 60 句。
   7. 跑测试步骤时收到 INT、TERM：130、143，`down` 恰好一次；测试失败：退出码原样，`down` 一次；`down` 失败：有警告，退出码不变。
   8. 没有 `lockf` 和 `flock`：直接跑完。
+  9. 锁被占着、docker 又用不了：不排队，马上以 1 退出，没有 `docker compose` 调用，前一份不受影响（design.md D15，独立复查后补）。
   注意：非交互 bash 的后台任务会忽略 SIGINT，被测脚本就收不到，证明脚本要 `set -m`；60 轮用假的 `lockf`、`sleep` 缩短每轮时间，内部仍调真的锁；整份在一分钟左右跑完；临时目录用 `mktemp -d`，退出时只清自己的目录和进程。
 - GREEN: 改 e2e.sh，八条全过；arch.md 那一行末尾补「同一台电脑一次只跑一份，后来的自动排队」。
 - Verify: `bash scripts/tests/e2e-lock.sh` 连跑两次都全过；`bash -n scripts/e2e.sh scripts/tests/e2e-lock.sh`；有 `shellcheck` 就跑。
