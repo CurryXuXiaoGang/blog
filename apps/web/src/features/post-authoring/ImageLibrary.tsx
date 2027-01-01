@@ -10,7 +10,7 @@ import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
 import { limitText, sizeText, usageHints } from './usage'
-import { refusalProblem } from './reasons'
+import { refusalProblem, tooFastProblem } from './reasons'
 import { useHeading } from './useHeading'
 import { useWriteText, type Translate } from './useWriteText'
 import styles from './write.module.css'
@@ -149,7 +149,7 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
       )}
       {failure && !isIdentityFailure(failure) && (
         <p role="alert" className={`${styles.text} ${styles.failure}`}>
-          {failure.kind === 'refused'
+          {failure.kind === 'refused' || failure.kind === 'too_fast'
             ? refusedText(failure, t)
             : t(deletedAt ? 'restoreImageFailed' : 'deleteImageFailed')}
         </p>
@@ -184,8 +184,14 @@ function Card({ image, authUrl, failure, busy, onDelete, onRestore, onRetry }: C
   )
 }
 
-function refusedText({ code, params }: AdminFailure & { kind: 'refused' }, t: Translate): string {
-  const { key, values } = refusalProblem(code, params)
+function refusedText(
+  failure: AdminFailure & { kind: 'refused' | 'too_fast' },
+  t: Translate,
+): string {
+  const { key, values } =
+    failure.kind === 'too_fast'
+      ? tooFastProblem(failure.seconds)
+      : refusalProblem(failure.code, failure.params)
   return t(key, values)
 }
 

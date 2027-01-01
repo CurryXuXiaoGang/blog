@@ -325,6 +325,9 @@ describe('删除与恢复', () => {
   it.each([
     [{ kind: 'refused', code: 'media_gone' }, '这张图片已经找不回'],
     [{ kind: 'network' }, '没恢复成，请稍后再试'],
+    // image_busy and image_change_timeout
+    [{ kind: 'server', status: 429 }, '没恢复成，请稍后再试'],
+    [{ kind: 'too_fast', seconds: 40 }, '操作太快，40 秒后再试'],
   ] as const)('恢复失败：%o', async (failure, message) => {
     images.mockResolvedValue(found([deleted]))
     restoreImage.mockResolvedValue(failed(failure))
@@ -513,6 +516,8 @@ describe('写作页面的英文界面', () => {
     [{ kind: 'network' }, 'Delete', 'Couldn’t delete it. Try again later'],
     [{ kind: 'network' }, 'Restore', 'Couldn’t restore it. Try again later'],
     [{ kind: 'refused', code: 'media_gone' }, 'Restore', 'This image can no longer be recovered'],
+    [{ kind: 'server', status: 429 }, 'Delete', 'Couldn’t delete it. Try again later'],
+    [{ kind: 'too_fast', seconds: 40 }, 'Delete', 'Too many changes at once. Try again in 40 s'],
   ] as const)('服务器原因用界面语言 / 图片页：%o %s', async (failure, action, message) => {
     images.mockResolvedValue(found([image(1, action === 'Restore' ? { deletedAt } : {})]))
     removeImage.mockResolvedValue(failed(failure))

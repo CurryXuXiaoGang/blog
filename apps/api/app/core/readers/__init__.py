@@ -5,17 +5,18 @@ Nothing here commits; the service that calls it does. A write starts with `begin
 
 from __future__ import annotations
 
+import asyncio
 import unicodedata
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-from fastapi import HTTPException, Request, Response
+from fastapi import Request, Response
 from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.types import Message
 
 from app.core.auth import Identity
-from app.core.errors import ForbiddenError, PayloadTooLargeError, UnauthorizedError
+from app.core.bodies import run_write
+from app.core.errors import ForbiddenError, UnauthorizedError
 from app.core.quota import lock_quota
 from app.core.readers import repositories
 from app.core.readers.models import Reader
@@ -101,9 +102,9 @@ async def ensure_reader(session: AsyncSession, identity: Identity) -> Reader:
     return reader
 
 
-async def require_reader(request: Request) -> Identity:
-    """Refuse the request unless a signed-in account sent it: origin, token, not deleted."""
-    known: Identity | None = getattr(request.state, "reader", None)
+async def _identify(request: Request) -> Identity:
+    """Who sent the request, by its origin and token; the database is not asked."""
+    known: Identity | None = getattr(request.state, "reader_identity", None)
     if known is not None:
         return known
     state = request.app.state
@@ -114,33 +115,43 @@ async def require_reader(request: Request) -> Identity:
     ):
         raise ForbiddenError("请求来源不被允许", extra={"code": "origin_not_allowed"})
     identity: Identity = await state.token_verifier.verify(request.cookies.get("cx_access"))
+    request.state.reader_identity = identity
+    return identity
+
+
+async def require_reader(request: Request) -> Identity:
+    """Refuse the request unless a signed-in account sent it: origin, token, not deleted."""
+    known: Identity | None = getattr(request.state, "reader", None)
+    if known is not None:
+        return known
+    identity = await _identify(request)
     # a session of its own: the route's is a dependency, and those come after this
-    async with state.session_factory() as session:
+    async with request.app.state.session_factory() as session:
         await refuse_deleted(session, identity.sub)
     request.state.reader = identity
     return identity
 
 
 class ReaderRoute(APIRoute):
-    """Runs the guard before the body is read, as `AuthorRoute` does, and stops reading a body
-    that is too large."""
+    """Runs the guard before the body is looked at, receives a write and gives it its place, as
+    `AuthorRoute` does."""
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
+        body_limit = None if self.body_field is None else MAX_BODY_BYTES
 
         async def guarded(request: Request) -> Response:
-            await require_reader(request)
-            received = 0
-
-            async def counted() -> Message:
-                nonlocal received
-                message = await request.receive()
-                received += len(message.get("body", b""))
-                if received > MAX_BODY_BYTES:
-                    # FastAPI makes a 400 of any other exception raised while it reads the body
-                    raise HTTPException(413, PayloadTooLargeError().message)
-                return message
-
-            return await handler(Request(request.scope, counted))
+            arrived = asyncio.get_running_loop().time()
+            if request.method in _SAFE_METHODS:
+                await require_reader(request)
+                return await handler(request)
+            return await run_write(
+                request,
+                (await _identify(request)).sub,
+                require_reader,
+                handler,
+                arrived=arrived,
+                body_limit=body_limit,
+            )
 
         return guarded

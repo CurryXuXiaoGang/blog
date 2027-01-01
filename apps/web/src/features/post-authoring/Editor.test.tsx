@@ -1428,6 +1428,21 @@ describe('正在编辑的草稿已被删除', () => {
     expect(backupKeys().length).toBe(0)
   })
 
+  it('写请求的频率上限 / 另存为新草稿太快：写明几秒后再试，不说会自动再保存', async () => {
+    api.get.mockResolvedValue(found(post()))
+    api.save.mockResolvedValue(failed({ kind: 'not_found' }))
+    await open(ID)
+    type('标题', '手机上写的')
+    await pass(3000)
+    api.create.mockResolvedValue(failed({ kind: 'too_fast', seconds: 40 }))
+
+    click('另存为新草稿')
+    await pass(0)
+
+    expect(screen.getByText('保存失败：操作太快，40 秒后再试')).toBeVisible()
+    expect(field('标题').value).toBe('手机上写的')
+  })
+
   it('丢弃 / 删掉本机备份，回到列表，不再问', async () => {
     api.get.mockResolvedValue(found(post()))
     api.save.mockResolvedValue(failed({ kind: 'not_found' }))

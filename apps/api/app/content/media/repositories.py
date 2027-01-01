@@ -160,7 +160,9 @@ async def stored_bytes(
     return (await session.execute(statement)).scalar_one()
 
 
-async def stored_bytes_all(session: AsyncSession, *, deleted_after: datetime) -> int:
-    """The same over every account, as a total only."""
-    statement = select(func.coalesce(func.sum(Media.size_bytes), 0)).where(_listed(deleted_after))
+async def stored_bytes_guests(session: AsyncSession, *, deleted_after: datetime) -> int:
+    """The same over every account but the site owner's, as a total only."""
+    statement = select(func.coalesce(func.sum(Media.size_bytes), 0)).where(
+        Media.user_id.is_not(None), _listed(deleted_after)
+    )
     return (await session.execute(statement)).scalar_one()
