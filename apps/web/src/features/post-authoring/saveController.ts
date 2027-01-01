@@ -255,10 +255,25 @@ export const isPending = (post: AdminPost | null) => post?.review?.state === 'pe
 /** Whether others get to see what the author agreed to: it has to be just that. */
 const handsOver = (kind: ActionKind) => kind === 'publish' || kind === 'submit'
 
+/** Whether a submission arrived: it waits, or the site owner has decided on it since. */
+function wasSubmitted(latest: AdminPost, before: AdminPost): boolean {
+  if (isPending(latest)) return true
+  const { review } = latest
+  if (review) {
+    const { review: earlier } = before
+    return earlier?.state !== 'returned' || review.submittedAt !== earlier.submittedAt
+  }
+  const isPublic = latest.status === 'published' && !latest.hasUnpublishedChanges
+  // A writer's post becomes public, or changes for readers, only by an approval.
+  const anew = before.status !== 'published' || latest.publicUpdatedAt !== before.publicUpdatedAt
+  return isPublic && anew
+}
+
 /** Whether the post is as the action leaves it; what it holds is for the caller to compare. */
 function isDone(kind: ActionKind, latest: AdminPost, before: AdminPost): boolean {
-  if (kind === 'submit') return isPending(latest)
-  if (kind === 'withdraw') return !isPending(latest)
+  if (kind === 'submit') return wasSubmitted(latest, before)
+  // Withdrawing makes no version: with a new one, the site owner has approved it.
+  if (kind === 'withdraw') return !isPending(latest) && latest.version === before.version
   if (kind === 'unpublish') return latest.status === 'unpublished'
   if (latest.hasUnpublishedChanges) return false
   if (kind === 'publish') return latest.status === 'published'
@@ -299,6 +314,8 @@ export function createSaveController(options: Options): SaveController {
   })
   /** The version of the last answer. */
   let lineage = post?.version
+  /** Whether the post is, or was, in review. Never for the site owner, whose posts are not. */
+  let reviewed = Boolean(post?.review)
   /** The fields that answers came without; those got the known values. */
   const unreported = new WeakMap<AdminPost, OptionalField[]>()
   const unsaid = tracks.filter(({ sure }) => !sure).map(({ name }) => name)
@@ -436,6 +453,7 @@ export function createSaveController(options: Options): SaveController {
    */
   function learn<T extends AdminPost>(answer: T, made: (number | undefined)[]): T {
     lineage = answer.version
+    reviewed ||= Boolean(answer.review)
     const missing: OptionalField[] = []
     let told = answer
     let surprised = false
@@ -544,11 +562,12 @@ export function createSaveController(options: Options): SaveController {
   }
 
   /**
-   * Takes over an answer that says nothing about the inputs: grown from an older version, they
-   * still are, so that saving them finds the conflict.
+   * Takes over an answer that says nothing about the inputs. Once the post was in review, they may
+   * have been held back while it changed elsewhere: grown from an older version, they still are, so
+   * that saving them finds the conflict.
    */
   function follow(answer: AdminPost) {
-    const older = baseVersion !== post?.version
+    const older = reviewed && baseVersion !== post?.version
     const grownFrom = baseVersion
     accept(answer)
     if (older) baseVersion = grownFrom
@@ -559,6 +578,8 @@ export function createSaveController(options: Options): SaveController {
    * about yet: what is unsaved here stays, grown from the version it grew from.
    */
   function hold(latest: AdminPost) {
+    // Also when the review was over before this page could read it.
+    reviewed = true
     const moved = latest.version !== baseVersion
     const clean = stored !== null && !isOpen() && same(fields, stored)
     if (moved) {
@@ -647,6 +668,12 @@ export function createSaveController(options: Options): SaveController {
     const done = isDone(kind, latest, before)
     if (!matches(latest, before) && !(kind === 'discard' && done)) return null
     follow(latest)
+    if (!done && kind === 'withdraw' && !isPending(latest)) {
+      // Approved before the withdrawal arrived: there is nothing left to withdraw.
+      unconfirmed = null
+      action = undefined
+      refreshed = true
+    }
     if (!done) return { next: 'save' }
     unconfirmed = null
     action = undefined
@@ -812,7 +839,9 @@ export function createSaveController(options: Options): SaveController {
       const latest = await api.get(id)
       if (!latest.ok) return latest.failure
       const own = recognise(latest.data)
-      if (!own) return clash(latest.data)
+      // Its own action, but what is here grew from before a change made elsewhere.
+      const older = reviewed && baseVersion !== latest.data.version
+      if (!own || older) return clash(latest.data)
       unanswered = null
       if (surprise) return clash(surprise)
       fillIn()
@@ -869,6 +898,8 @@ export function createSaveController(options: Options): SaveController {
     if (byHand) refreshed = false
     writing = { fields, done }
     cameOnline = false
+    // What is typed meanwhile sets no timer then.
+    const rested = isPending(post)
     emit()
     failure = await write(fields)
     writing = null
@@ -880,8 +911,8 @@ export function createSaveController(options: Options): SaveController {
     }
     // What was refused may be gone from the inputs by now.
     if (!isDirty() && !stopped()) failure = undefined
-    // Decided on between the refusal and the reading: it can be saved now.
-    if (failure?.kind === 'under_review' && !isPending(post) && isDirty()) schedule()
+    // Decided on, as it turned out: what is still here can be saved now.
+    if ((rested || failure?.kind === 'under_review') && !isPending(post) && isDirty()) schedule()
     emit()
     if (cameOnline) retryOnline()
     return saved
@@ -966,10 +997,12 @@ export function createSaveController(options: Options): SaveController {
   function isDoneAlready(kind: ActionKind, seen: Agreed): boolean {
     if (!post) return false
     // Neither submitting nor withdrawing makes a version.
-    const reviewed = kind === 'submit' || kind === 'withdraw'
-    const moved = reviewed
-      ? isPending(post) !== isPending(seen.post)
-      : post.version !== seen.post?.version
+    const moved =
+      kind === 'submit'
+        ? !isPending(seen.post)
+        : kind === 'withdraw'
+          ? isPending(seen.post)
+          : post.version !== seen.post?.version
     if (!moved) return false
     return isDone(kind, post, seen.post ?? post) && (!handsOver(kind) || same(post, asSeen(seen)))
   }
@@ -985,7 +1018,11 @@ export function createSaveController(options: Options): SaveController {
     apart: boolean,
   ): Promise<AdminResult<AdminPost>> {
     // That save was queued before this job, so waiting for it cannot hang.
-    const ready = saved === null || (await saved)
+    let ready = saved === null || (await saved)
+    if (kind === 'unpublish' && failure?.kind === 'under_review' && isPending(post)) {
+      // Found waiting only now. It can be taken offline at any time, so what is here waits.
+      ready = apart = true
+    }
     if (!ready || disposed || gone || conflict || !post) return refusal()
     const doubtful = unconfirmed !== null
     const known = await catchUp()
@@ -994,12 +1031,17 @@ export function createSaveController(options: Options): SaveController {
     if (known.next === 'nothing' && known.failure && !waits) {
       return giveUp(kind, known.failure, doubtful || unknownOutcome(known.failure))
     }
+    // The inputs may have followed: what is typed during the request must go on from that.
+    if (waits) emit()
     if (baseVersion !== post.version && !apart) {
       // Restored content grew from an older version; the author has not seen the newer one.
       clash(post)
       return askAgain(kind, post)
     }
     const before = post
+    if (kind === 'withdraw' && !isPending(before) && before.version !== seen.post?.version) {
+      return askAgain(kind, before)
+    }
     const anyContent = kind === 'discard' || kind === 'withdraw'
     if ((!shifted || anyContent) && isDoneAlready(kind, seen)) {
       return succeed(kind, before, seen)
@@ -1019,9 +1061,8 @@ export function createSaveController(options: Options): SaveController {
         unconfirmed = { kind, before, seen }
       } else if (refused.kind === 'under_review' || refused.kind === 'not_under_review') {
         const latest = await reread()
-        // The attempt without an answer did it; another version would be somebody else's doing.
-        const own = lost && latest.ok && latest.data.version === before.version
-        if (own && kind === 'withdraw' && isDone(kind, latest.data, before)) {
+        // The attempt without an answer did it.
+        if (lost && kind === 'withdraw' && latest.ok && isDone(kind, latest.data, before)) {
           return succeed(kind, latest.data, seen)
         }
         return giveUp(kind, refused, false)
@@ -1038,9 +1079,7 @@ export function createSaveController(options: Options): SaveController {
       const own =
         matches(latest.data, before) ||
         (unanswered !== null && matches(latest.data, unanswered.fields))
-      // Withdrawing makes no version: with a new one, the site owner has approved it.
-      const approved = kind === 'withdraw' && latest.data.version !== before.version
-      if (isDone(kind, latest.data, before) && !approved && (own || kind === 'discard')) {
+      if (isDone(kind, latest.data, before) && (own || kind === 'discard')) {
         return succeed(kind, latest.data, seen)
       }
       if (!own) {
@@ -1049,6 +1088,11 @@ export function createSaveController(options: Options): SaveController {
         return askAgain(kind, latest.data)
       }
       follow(latest.data)
+      if (kind === 'withdraw' && !isPending(latest.data)) {
+        // Approved before the withdrawal arrived: there is nothing left to withdraw.
+        unconfirmed = null
+        return askAgain(kind, latest.data)
+      }
       // Changed elsewhere, if not in what it holds.
       if (!lost) return askAgain(kind, latest.data)
       if (again) return giveUp(kind, refused, true)

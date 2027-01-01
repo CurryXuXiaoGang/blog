@@ -29,8 +29,11 @@ function bytesText(used: number, limit: number, t: Translate): string {
 }
 
 function itemsOf(quota: AdminQuota, t: Translate): Item[] {
-  const count = (name: WriteKey, key: WriteKey, used: number, limit: number | null) =>
-    limit === null ? [] : [{ name, used, limit, text: t(key, { n: used, m: limit }) }]
+  const count = (name: WriteKey, key: WriteKey, used: number, limit: number | null | undefined) =>
+    // An API from before this number does not report it.
+    limit === null || limit === undefined
+      ? []
+      : [{ name, used, limit, text: t(key, { n: used, m: limit }) }]
   const daily = (items: Item[]) => items.map((item) => ({ ...item, note: 'quotaResets' as const }))
   return [
     {

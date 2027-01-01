@@ -4859,4 +4859,309 @@ describe('提交审核与等待审核时不能改', () => {
       expect(save.mock.calls[1]).toEqual([ID, 4, wrote('我写的')])
     })
   })
+
+  describe('等待审核时 / 两个窗口与丢了的回音', () => {
+    const online = (body: string, version: number, over: Partial<AdminPost> = {}) =>
+      post(version, written(body), { ...ONLINE, review: null, ...over })
+    const approved = (body: string, version: number) =>
+      online(body, version, {
+        hasUnpublishedChanges: false,
+        publicUpdatedAt: '2027-01-01T02:00:00Z',
+      })
+    const later2 = { ...RETURNED.review, submittedAt: '2027-01-01T03:00:00Z' }
+
+    /** Saves as the server does: only over the version it has. */
+    const serve = (latest: AdminPost) => {
+      get.mockResolvedValue(answer(latest))
+      save.mockImplementation(async (_, version, fields) =>
+        version === latest.version
+          ? answer({ ...latest, ...fields, version: version + 1 })
+          : conflict(latest.version),
+      )
+    }
+
+    it.each([
+      ['对方撤回', online('别处写的', 4)],
+      ['站长退回', online('别处写的', 4, RETURNED)],
+      ['站长通过', approved('别处写的', 5)],
+    ])('等待审核时下线 / 下线请求丢了，随后%s：不盖掉别处写的，请作者选', async (_, latest) => {
+      start(online('正文', 3))
+      save.mockResolvedValueOnce(UNDER_REVIEW)
+      get.mockResolvedValue(answer(online('别处写的', 4, PENDING)))
+      controller.edit(written('我写的'))
+      await pass(3000)
+      unpublish.mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValueOnce(failed(NETWORK))
+      await controller.act('unpublish', controller.state)
+
+      serve(latest)
+      window.dispatchEvent(new Event('online'))
+      await pass(60_000)
+
+      expect(save.mock.calls.map(([, version]) => version)).not.toContain(latest.version)
+      expect(controller.state).toMatchObject({
+        fields: written('我写的'),
+        conflict: { theirs: { bodyMarkdown: '别处写的' } },
+      })
+    })
+
+    it('等待审核时下线 / 窗口还不知道在等待审核：第一次就能下线，输入留着再存上', async () => {
+      start(online('正文', 3))
+      save.mockResolvedValueOnce(UNDER_REVIEW)
+      get.mockResolvedValue(answer(online('正文', 3, PENDING)))
+      unpublish.mockResolvedValue(answer(online('正文', 4, { status: 'unpublished' })))
+      controller.edit(written('我写的'))
+
+      expect(await controller.act('unpublish', controller.state)).toMatchObject({ ok: true })
+
+      expect(unpublish.mock.calls).toEqual([[ID, 3]])
+      expect(controller.state).toMatchObject({
+        post: { status: 'unpublished' },
+        failure: undefined,
+        action: undefined,
+        fields: written('我写的'),
+      })
+      await pass(3000)
+      expect(save.mock.lastCall).toEqual([ID, 4, wrote('我写的')])
+    })
+
+    it('等待审核时下线 / 不知道在等待审核，提交的又是别处写的：能下线，之后请作者选', async () => {
+      start(online('正文', 3))
+      save.mockResolvedValueOnce(UNDER_REVIEW)
+      get.mockResolvedValue(answer(online('别处写的', 4, PENDING)))
+      const offline = online('别处写的', 5, { status: 'unpublished' })
+      unpublish.mockResolvedValue(answer(offline))
+      controller.edit(written('我写的'))
+
+      expect(await controller.act('unpublish', controller.state)).toMatchObject({ ok: true })
+      expect(unpublish.mock.calls).toEqual([[ID, 4]])
+      serve(offline)
+      await pass(3000)
+
+      expect(save.mock.lastCall).toEqual([ID, 3, wrote('我写的')])
+      expect(controller.state).toMatchObject({
+        fields: written('我写的'),
+        conflict: { theirs: { bodyMarkdown: '别处写的' } },
+      })
+    })
+
+    it('等待审核时不能改 / 站长已退回而页面不知道：手动保存期间又写的也会自动保存', async () => {
+      start(pending())
+      const first = later<Awaited<ReturnType<AdminApi['save']>>>()
+      save.mockReturnValueOnce(first.promise)
+      controller.edit(written('我写的'))
+      const saving = controller.flush()
+      await pass(0)
+      controller.edit(written('我写的更多'))
+      first.answer(answer(post(4, written('我写的'), RETURNED)))
+      await saving
+      await pass(3000)
+
+      expect(save.mock.calls[1]).toEqual([ID, 4, wrote('我写的更多')])
+      expect(controller.state).toMatchObject({ phase: 'saved', dirty: false })
+    })
+
+    it.each([
+      ['从没提交过', { review: null }],
+      ['上次也被退回', RETURNED],
+    ])('提交审核 / 提交的回音丢了，重读时已被退回（%s）：不再提交，原因还在', async (_, over) => {
+      start(post(3, written('正文'), over))
+      submit.mockResolvedValueOnce(failed(NETWORK)).mockResolvedValue(answer(pending()))
+      get.mockResolvedValue(answer(post(3, written('正文'), { review: later2 })))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
+
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(controller.state).toMatchObject({ ...idle, post: { review: later2 } })
+    })
+
+    it.each([
+      ['新文章', draft()],
+      ['改过的已发布文章', post(3, written('正文'), { ...ONLINE, review: null })],
+      ['下线的文章', post(3, written('正文'), { ...ONLINE, status: 'unpublished' as const })],
+    ])('提交审核 / 提交的回音丢了，重读时%s已通过：不说提交失败', async (_, from) => {
+      start(from)
+      submit
+        .mockResolvedValueOnce(failed(NETWORK))
+        .mockResolvedValue(failed({ kind: 'nothing_to_review' }))
+      get.mockResolvedValue(answer(approved('正文', 4)))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
+
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(controller.state).toMatchObject({ ...idle, post: { status: 'published' } })
+    })
+
+    it.each([
+      ['退回', post(3, written('正文'), { review: later2 })],
+      ['通过', approved('正文', 4)],
+    ])('提交审核 / 没确认的提交，联网后读到已%s：不再说没确认', async (_, latest) => {
+      start(draft())
+      submit.mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValueOnce(failed(NETWORK))
+      await controller.act('submit', controller.state)
+      const seen = controller.state
+      get.mockResolvedValue(answer(latest))
+      window.dispatchEvent(new Event('online'))
+      await pass(0)
+      expect(controller.state).toMatchObject({ ...idle, post: latest })
+
+      // Agreed to before that was known: nothing is submitted over the reason.
+      await controller.act('submit', seen)
+      expect(submit).toHaveBeenCalledTimes(1)
+    })
+
+    it('提交审核 / 改回和读者看到的一样再提交：说没有要审核的修改，不当成已通过', async () => {
+      start(online('改过的', 3))
+      save.mockResolvedValue(answer(online('公开的', 4, { hasUnpublishedChanges: false })))
+      submit.mockResolvedValue(failed({ kind: 'nothing_to_review' }))
+      controller.edit(written('公开的'))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: false })
+
+      expect(controller.state.action?.failure).toEqual({ kind: 'nothing_to_review' })
+    })
+
+    it.each(['再点撤回', '联网'])(
+      '撤回 / 撤回的请求丢了，站长随后通过，%s：不当成撤回了',
+      async (next) => {
+        start(pending())
+        withdraw.mockResolvedValue(failed(NETWORK))
+        get.mockResolvedValueOnce(failed(NETWORK))
+        await controller.act('withdraw', controller.state)
+        withdraw.mockResolvedValue(failed({ kind: 'not_under_review' }))
+        get.mockResolvedValue(answer(approved('正文', 4)))
+
+        if (next === '联网') {
+          window.dispatchEvent(new Event('online'))
+          await pass(0)
+        } else {
+          expect(await controller.act('withdraw', controller.state)).toMatchObject({ ok: false })
+        }
+
+        expect(withdraw).toHaveBeenCalledTimes(1)
+        expect(controller.state).toMatchObject({
+          refreshed: true,
+          unconfirmed: false,
+          action: undefined,
+          post: { status: 'published' },
+        })
+      },
+    )
+
+    it('重复撤回 / 页面上就不在等待审核：由服务器回答，不当成撤回了', async () => {
+      start(draft())
+      withdraw.mockResolvedValue(failed({ kind: 'not_under_review' }))
+
+      expect(await controller.act('withdraw', controller.state)).toMatchObject({ ok: false })
+
+      expect(withdraw).toHaveBeenCalledTimes(1)
+    })
+
+    it('提交审核 / 已在等待审核时又提交、回音丢了，重读时已被退回：不再提交', async () => {
+      start(pending())
+      submit.mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValue(answer(post(3, written('正文'), RETURNED)))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: true })
+
+      expect(submit).toHaveBeenCalledTimes(1)
+    })
+
+    it('重复撤回 / 页面一直没见到审核，别处改过又通过了：不盖掉别处写的，请作者选', async () => {
+      start(draft())
+      withdraw
+        .mockResolvedValueOnce(failed({ kind: 'not_under_review' }))
+        .mockResolvedValueOnce(conflict(5))
+      const first = controller.act('withdraw', controller.state)
+      controller.edit(written('我写的'))
+      get.mockResolvedValueOnce(answer(draft('别处写的', 4)))
+      await first
+      serve(approved('别处写的', 5))
+      await controller.act('withdraw', controller.state)
+      await pass(3000)
+
+      expect(save.mock.calls).toEqual([[ID, 3, wrote('我写的')]])
+      expect(controller.state).toMatchObject({
+        fields: written('我写的'),
+        conflict: { theirs: { bodyMarkdown: '别处写的' } },
+      })
+    })
+
+    it('撤回 / 先读到别处写的那一版：撤回还没回应时页面就换成它', async () => {
+      start(pending())
+      withdraw.mockResolvedValueOnce(conflict(4))
+      get.mockResolvedValueOnce(failed(NETWORK))
+      await controller.act('withdraw', controller.state)
+      get.mockResolvedValue(answer(pending('别处写的', 4)))
+      const sent = later<Awaited<ReturnType<AdminApi['withdraw']>>>()
+      withdraw.mockReturnValueOnce(sent.promise)
+      const withdrawing = controller.act('withdraw', controller.state)
+      await pass(0)
+
+      expect(onChange.mock.lastCall![0]).toMatchObject({ fields: written('别处写的') })
+      sent.answer(answer(draft('别处写的', 4)))
+      expect(await withdrawing).toMatchObject({ ok: true })
+    })
+
+    it('撤回 / 撤回的回音丢了，重读时已通过：不当成撤回了，也不再撤回', async () => {
+      start(pending())
+      withdraw.mockResolvedValue(failed(NETWORK))
+      get.mockResolvedValue(answer(approved('正文', 4)))
+
+      expect(await controller.act('withdraw', controller.state)).toMatchObject({ ok: false })
+
+      expect(withdraw).toHaveBeenCalledTimes(1)
+      expect(controller.state).toMatchObject({
+        refreshed: true,
+        unconfirmed: false,
+        action: undefined,
+      })
+    })
+  })
+})
+
+describe('站长的编辑页不变：恢复旧备份时有操作没完', () => {
+  const ONLINE = { status: 'published', publicSlug: 'a', publicUpdatedAt: 'x' } as const
+  const OLD: Backup = { ...written('旧备份'), baseVersion: 3, changedAt: '2026-12-27T13:00:00Z' }
+
+  it('发布还没回应时恢复：之后照旧存在最新版本上', async () => {
+    start(post(5, written('正文')))
+    const sent = later<Awaited<ReturnType<AdminApi['publish']>>>()
+    publish.mockReturnValue(sent.promise)
+    const publishing = controller.act('publish', controller.state)
+    await pass(0)
+    controller.restore(OLD)
+    sent.answer({ ok: true, data: post(6, written('正文'), ONLINE) })
+    await publishing
+    await pass(3000)
+
+    expect(save.mock.calls).toEqual([[ID, 6, wrote('旧备份')]])
+  })
+
+  it('保存没收到回音时恢复：之后照旧存在最新版本上', async () => {
+    start(post(5, written('正文')))
+    save.mockResolvedValueOnce(failed({ kind: 'network' })).mockResolvedValueOnce(conflict(5))
+    controller.edit(written('新写的'))
+    await pass(3000)
+    controller.restore(OLD)
+    await pass(3000)
+
+    expect(save.mock.calls.slice(1)).toEqual([
+      [ID, 3, wrote('旧备份')],
+      [ID, 5, wrote('旧备份')],
+    ])
+  })
+
+  it('发布没确认时恢复：认出来之后照旧存在最新版本上', async () => {
+    start(post(5, written('正文')))
+    publish.mockResolvedValue(failed({ kind: 'network' }))
+    get.mockResolvedValueOnce(failed({ kind: 'network' }))
+    await controller.act('publish', controller.state)
+    controller.restore(OLD)
+    get.mockResolvedValue({ ok: true, data: post(6, written('正文'), ONLINE) })
+    await pass(3000)
+
+    expect(save.mock.calls).toEqual([[ID, 6, wrote('旧备份')]])
+  })
 })

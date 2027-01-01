@@ -129,6 +129,19 @@ describe('写作页显示我的额度', () => {
     expect(status).toHaveTextContent('Delete some drafts before starting a new one')
   })
 
+  it('写作页显示我的额度 / 旧接口还没有等待审核的数：不显示这一项，其余照常', async () => {
+    const older: Partial<AdminQuota> = { ...used().data }
+    delete older.pendingReviews
+    delete older.pendingReviewsLimit
+    quota.mockResolvedValue({ ok: true, data: older })
+
+    await show()
+
+    expect(screen.queryByText('等待审核')).toBeNull()
+    expect(screen.getAllByRole('progressbar')).toHaveLength(3)
+    expect(screen.getByRole('region').textContent).not.toMatch(/[{}]/)
+  })
+
   it('写作页显示我的额度 / 显示与提示：英文界面', async () => {
     const { container } = renderIn('en', <QuotaCard api={api} />)
     await act(async () => {})
