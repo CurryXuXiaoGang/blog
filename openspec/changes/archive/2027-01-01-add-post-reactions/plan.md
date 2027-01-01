@@ -10,6 +10,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 > 由 add-post-interactions 按批拆出；Task 编号沿用拆分前。开工前确认 design.md 的上线门禁。
 
+> **执行修订（2026-12-31）**：开工前评审后的取舍见 design.md「规划评审（实施前）」（D46–D52），与下文冲突时以它为准。
+
 ## Global Constraints
 
 - arch.md §2：「**绿灯 = `make check` 通过。**」端到端另跑 `make e2e`。

@@ -91,8 +91,8 @@ async def _assert_unavailable(verifier: TokenVerifier, token: str) -> None:
 
 
 async def test_合格令牌(verifier: TokenVerifier, endpoint: KeyEndpoint) -> None:
-    # nickname_rev: a claim the contract added later; extra claims are not a reason to refuse
-    identity = await verifier.verify(sign(KEY_1, "k1", nickname_rev=3))
+    # extra claims are not a reason to refuse
+    identity = await verifier.verify(sign(KEY_1, "k1", added_later=3))
 
     assert identity == Identity(sub="1001", mfa=True)
     with pytest.raises(dataclasses.FrozenInstanceError):
@@ -100,6 +100,27 @@ async def test_合格令牌(verifier: TokenVerifier, endpoint: KeyEndpoint) -> N
     [request] = endpoint.requests
     assert str(request.url) == "https://curryxu.com/api/auth/jwks.json"
     assert set(request.extensions["timeout"].values()) == {3.0}
+
+
+@pytest.mark.parametrize(
+    ("claimed", "nickname", "nickname_rev"),
+    [
+        ({"nickname": "甲", "nickname_rev": 3}, "甲", 3),
+        ({}, None, 0),
+        ({"nickname_rev": 2}, None, 2),
+        ({"nickname": ["甲"], "nickname_rev": "3"}, None, 0),
+        ({"nickname": None, "nickname_rev": True}, None, 0),
+        ({"nickname": "甲", "nickname_rev": -1}, "甲", 0),
+        ({"nickname": "甲", "nickname_rev": 2**31}, "甲", 0),
+    ],
+    ids=["都有", "都没有", "未设昵称", "类型不对", "布尔不是次数", "负数", "超出数据库整数"],
+)
+async def test_只公开昵称__从令牌读昵称与修改次数(
+    verifier: TokenVerifier, claimed: dict[str, Any], nickname: str | None, nickname_rev: int
+) -> None:
+    identity = await verifier.verify(sign(KEY_1, "k1", **claimed))
+
+    assert (identity.nickname, identity.nickname_rev) == (nickname, nickname_rev)
 
 
 BAD_TOKENS: dict[str, Callable[[], str | None]] = {

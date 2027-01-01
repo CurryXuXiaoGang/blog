@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 
 from fastapi import Request
-from sqlalchemy import Connection, event
+from sqlalchemy import Connection, ExceptionContext, event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -20,6 +20,27 @@ INBOX_LOCK_TIMEOUT_SECONDS = 600
 INBOX_STATEMENT_TIMEOUT_SECONDS = 660
 
 
+def _drop_error_detail(context: ExceptionContext) -> None:
+    error = context.original_exception
+    primary = getattr(getattr(error, "diag", None), "message_primary", None)
+    if primary is None:  # not an answer of the server, such as a failed connection
+        return
+    full = str(error)
+    error.args = (primary,)
+    wrapped = context.sqlalchemy_exception
+    if wrapped is not None:
+        wrapped.args = (str(wrapped.args[0]).replace(full, primary), *wrapped.args[1:])
+
+
+def strip_error_detail(engine: AsyncEngine) -> None:
+    """Leave only the main message in the errors PostgreSQL answers with.
+
+    Their DETAIL quotes the refused key or the whole row, account ids included, and would go
+    wherever the error is written. `diag` still has every field.
+    """
+    event.listen(engine.sync_engine, "handle_error", _drop_error_detail)
+
+
 def create_session_factory(settings: Settings) -> async_sessionmaker[AsyncSession]:
     # engine is lazy; connections are established on first use, not at factory creation
     # hide_parameters keeps bound values out of DBAPIError messages
@@ -28,6 +49,7 @@ def create_session_factory(settings: Settings) -> async_sessionmaker[AsyncSessio
     engine = create_async_engine(
         settings.sqlalchemy_url(), echo=False, hide_parameters=True, pool_pre_ping=True
     )
+    strip_error_detail(engine)
     return async_sessionmaker(bind=engine, expire_on_commit=False, class_=AsyncSession)
 
 
