@@ -736,6 +736,20 @@ async def test_导出自己的内容__退出后不再按账号编号计次(
     assert WRITER not in app.state.export_counts._counters
 
 
+async def test_作者退出写作时删除审核记录__退出后不再按账号编号记提交次数(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_writer(db_session)
+    post_id = await _create(writer, "w", _BODY)
+    sent = await writer.post(f"{_ADMIN}/posts/{post_id}/submit", json={"version": 1})
+    assert sent.status_code == 200, sent.text
+    assert WRITER in app.state.submit_rate._counters
+
+    await _leave(writer)
+
+    assert WRITER not in app.state.submit_rate._counters
+
+
 # -- a write under way while its writer leaves (design D7) --
 
 # each write of an invited writer, and the table it writes; publishing is not theirs any more
