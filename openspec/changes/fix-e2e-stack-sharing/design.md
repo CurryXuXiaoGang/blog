@@ -25,7 +25,8 @@
 - **D10 测试脚本放 `scripts/tests/`，不接进 `make check`** —— 备选：接进 `deploy-check.sh` —— 它靠时间先后判断，在忙的机器上可能误报，会挡住所有人 —— Agent 自定。
 - **D11 没有 `lockf` 和 `flock` 时仍查一次别人的容器，只把本工作目录的算作遗留（不读锁文件里的记录）** —— 备选：连查也跳过 —— 没有锁时记录指的可能是还在跑的那一份；代价是同一工作目录同时跑两份时，后一份仍会删前一份的容器 —— Agent 自定。
 - **D12 删遗留容器的 `down` 失败只警告，接着 `up`** —— 备选：以 1 退出 —— 与退出时 `down` 失败的处理一致 —— Agent 自定。
-- **D13 评审的 7 条 Minor 本次不改，记在 verification.md** —— 备选：再改一轮 —— 协调者要求每个 Task 评审一轮、要快；没有 Critical 和 Important —— Agent 自定。
+- **D13 评审的 7 条 Minor 当轮不改，记在 verification.md**（其中 1、2、4 在推送前已改，见 D14 与 verification.md）—— 备选：再改一轮 —— 协调者要求每个 Task 评审一轮、要快；没有 Critical 和 Important —— Agent 自定。
+- **D14 `docker ps` 查询失败就以 1 退出，不当作没有容器** —— 备选：当作没有，让 `up` 照常报错（原规划）—— 查询偶尔失败一次、随后 `up` 成功时，会重建并删掉别人的容器 —— 来源：协调者会话推送前复查；Agent 自定。
 
 ## Baseline Compliance
 
