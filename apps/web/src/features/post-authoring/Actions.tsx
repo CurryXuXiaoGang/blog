@@ -1,14 +1,32 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import ConfirmDialog from './ConfirmDialog'
-import { deleteConfirm, discardConfirm, publishConfirm, unpublishConfirm } from './confirmText'
+import {
+  deleteConfirm,
+  discardConfirm,
+  publishConfirm,
+  submitConfirm,
+  unpublishConfirm,
+  withdrawConfirm,
+} from './confirmText'
 import Dock from './Dock'
+import { IsOwner } from './isOwner'
 import type { WriteKey } from './messages'
+import { reviewOutcome } from './reviewOutcome'
 import {
   actionErrors,
   isBlank,
+  isPending,
   mustWait,
   type ActionFailure,
   type ActionKind,
@@ -28,6 +46,8 @@ type Props = {
   blocked: boolean
   /** A tag is typed and would be added: 「更新」 can be pressed, which adds it first. */
   tagPending?: boolean
+  /** The name the post will show, where it is known to show one. */
+  penName?: string | undefined
   backupFailed: boolean
   authUrl: string
   /** The draft is gone from the server, as the author wanted. */
@@ -36,6 +56,8 @@ type Props = {
   heading: Heading
   /** Told while the author is asked about publishing, taking offline or discarding. */
   onConfirming?(open: boolean): void
+  /** What was agreed to is over, done or not, and the dialog is closing. */
+  onActed?(): void
   /** Comes right after the main button, where the buttons stand in a card. */
   children?: ReactNode
 }
@@ -52,6 +74,8 @@ const TONES = {
   publish: 'primary',
   unpublish: 'plain',
   discard: 'plain',
+  submit: 'primary',
+  withdraw: 'plain',
   remove: 'danger',
 } as const
 
@@ -68,6 +92,11 @@ export default function Actions(props: Props) {
   const [refusedBlank, setRefusedBlank] = useState<'publish' | 'save' | null>(null)
   /** The button that opened the dialog and gets the focus back when it closes. */
   const [held, setHeld] = useState<Kind | null>(null)
+  /** A submission or withdrawal that was agreed to, until the post shows what became of it. */
+  const [awaited, setAwaited] = useState<Question | null>(null)
+  /** What became of it, until the author goes on writing. */
+  const [told, setTold] = useState<{ what: WriteKey; fields: SaveState['fields'] } | null>(null)
+  const isOwner = useContext(IsOwner)
   const reasonId = useId()
   const t = useWriteText()
   const conflictId = conflict ? `${reasonId}-conflict` : undefined
@@ -82,16 +111,38 @@ export default function Actions(props: Props) {
     publish: publishLabel,
     unpublish: t('unpublish'),
     discard: t('discardChanges'),
+    submit: t('submitForReview'),
+    withdraw: t('withdraw'),
     remove: t('deleteDraft'),
   }
   const failed: Record<Kind, WriteKey> = {
     publish: status === 'published' ? 'updateFailed' : 'publishFailed',
     unpublish: 'unpublishFailed',
     discard: 'discardFailed',
+    submit: 'submitFailed',
+    withdraw: 'withdrawFailed',
     remove: 'deleteFailed',
   }
   const blank = !post && isBlank(fields)
-  const unchanged = status !== 'draft' && !post?.hasUnpublishedChanges && !dirty
+  /** The site owner has it to decide on: it takes no change before it is withdrawn. */
+  const pending = isPending(post)
+  const unchanged = status !== 'draft' && !post?.hasUnpublishedChanges && !dirty && !pending
+
+  /** What leads to readers: the site owner publishes, other writers submit for review. */
+  const forward = isOwner ? 'publish' : 'submit'
+
+  // While rendering, so that no one sees the page between the two. Not known to be done, it may
+  // turn out only later, when the page is online again.
+  if (awaited && !busy && !state.unconfirmed) {
+    const { kind, seen } = awaited
+    const what = kind === 'submit' || kind === 'withdraw' ? reviewOutcome(kind, seen, state) : null
+    setAwaited(null)
+    setTold(what && { what, fields })
+  }
+  const outcome =
+    told && told.fields === fields && pending === (told.what === 'submittedNow') ? told.what : null
+  /** Said in a sentence of its own; the general ones about the same thing would only confuse. */
+  const decidedFirst = (outcome === 'approvedFirst' || outcome === 'returnedNow') && !conflict
 
   const confirming = open && question?.kind !== 'remove'
   const { onConfirming } = props
@@ -124,13 +175,19 @@ export default function Actions(props: Props) {
 
   function wording({ kind, seen }: Question) {
     if (kind === 'publish') return publishConfirm(seen.post, seen.fields, t, seen.languageUnknown)
-    if (kind === 'unpublish') return unpublishConfirm(t)
-    if (kind === 'discard') return discardConfirm(t)
+    if (kind === 'submit') {
+      return submitConfirm(seen.post, seen.fields, t, seen.languageUnknown, props.penName)
+    }
+    if (kind === 'withdraw') return withdrawConfirm(t)
+    if (kind === 'unpublish') return unpublishConfirm(t, seen.post)
+    if (kind === 'discard') return discardConfirm(t, seen.post)
     return deleteConfirm(seen.fields.title, t)
   }
 
   async function agree({ kind, seen }: Question) {
     setBusy(true)
+    setTold(null)
+    setAwaited({ kind, seen })
     if (kind === 'remove') {
       const { ok } = await controller.remove(seen)
       // The dialog stays until the page is left, so that nothing more is typed.
@@ -141,6 +198,7 @@ export default function Actions(props: Props) {
     setBusy(false)
     setOpen(false)
     heading.rescue()
+    props.onActed?.()
   }
 
   /**
@@ -151,7 +209,7 @@ export default function Actions(props: Props) {
   const asking = (kind: Kind, reason?: string) => {
     const idle = reason !== undefined && unchanged
     // By the time the click arrives the tag is added; if it is not, the button stays idle.
-    const off = idle && !(kind === 'publish' && props.tagPending)
+    const off = idle && !(kind === forward && props.tagPending)
     return {
       type: 'button' as const,
       disabled: blocked || (off && held !== kind),
@@ -170,7 +228,7 @@ export default function Actions(props: Props) {
   }
   const discardReasonId = wide ? reasonId : `${reasonId}-discard`
 
-  const notice = action && (
+  const notice = action && !decidedFirst && (
     <ActionNotice
       id={foundByAction || !failure ? conflictId : undefined}
       action={action}
@@ -182,6 +240,8 @@ export default function Actions(props: Props) {
     />
   )
 
+  /** Of the buttons in the bar at the bottom of a narrow screen. */
+  const isDocked = action && ['publish', 'submit', 'withdraw'].includes(action.kind)
   const notices = (
     <>
       {failure && !gone && (
@@ -196,8 +256,8 @@ export default function Actions(props: Props) {
           }}
         />
       )}
-      {(wide ? action?.kind !== 'remove' : action?.kind === 'publish') && notice}
-      {refreshed && <Notice>{t('changedElsewhere')}</Notice>}
+      {(wide ? action?.kind !== 'remove' : isDocked) && notice}
+      {refreshed && !decidedFirst && <Notice>{t('changedElsewhere')}</Notice>}
       {refusedBlank && blank && (refusedBlank === 'publish' || !dirty) && (
         <Notice>
           {t(refusedBlank === 'save' ? 'writeBeforeSaving' : 'writeBeforePublishing')}
@@ -211,32 +271,39 @@ export default function Actions(props: Props) {
   // Always there, so that screen readers notice when it says something.
   const result = (
     <div aria-live="polite" className={styles.result}>
+      {outcome && <p className={styles.text}>{t(outcome)}</p>}
       {shown && post?.publicSlug && (
-        <>
-          <p className={`${styles.text} ${styles.live}`}>
-            {t(shown === 'published' ? 'publishedNow' : 'updatedNow')}
-          </p>
-          <a
-            className={styles.textLink}
-            href={`/posts/${post.publicSlug}/`}
-            target="_blank"
-            rel="noopener"
-          >
-            {t('viewPost')}
-          </a>
-        </>
+        <p className={`${styles.text} ${styles.live}`}>
+          {t(shown === 'published' ? 'publishedNow' : 'updatedNow')}
+        </p>
+      )}
+      {(shown || outcome === 'approvedFirst' || outcome === 'approvedNow') && post?.publicSlug && (
+        <a
+          className={styles.textLink}
+          href={`/posts/${post.publicSlug}/`}
+          target="_blank"
+          rel="noopener"
+        >
+          {t('viewPost')}
+        </a>
       )}
     </div>
   )
-  const publishButton = (
+  // Keyed: the one that takes another's place must not take over its focus as well.
+  const mainButton = pending ? (
+    <button key="withdraw" className={styles.button} {...asking('withdraw')}>
+      {t('withdraw')}
+    </button>
+  ) : (
     <button
+      key={forward}
       className={styles.primary}
-      {...asking('publish', status === 'published' ? reasonId : undefined)}
+      {...asking(forward, status === 'published' ? reasonId : undefined)}
     >
-      {publishLabel}
+      {labels[forward]}
     </button>
   )
-  const saveButton = (
+  const saveButton = !pending && (
     <button
       type="button"
       className={styles.button}
@@ -247,7 +314,7 @@ export default function Actions(props: Props) {
       {saveLabel}
     </button>
   )
-  const discardButton = status !== 'draft' && (
+  const discardButton = status !== 'draft' && !pending && (
     <button className={styles.button} {...asking('discard', discardReasonId)}>
       {t('discardChanges')}
     </button>
@@ -257,7 +324,7 @@ export default function Actions(props: Props) {
       {t('unpublish')}
     </button>
   )
-  const removeButton = post?.status === 'draft' && (
+  const removeButton = post?.status === 'draft' && !pending && (
     <button className={`${styles.button} ${styles.danger}`} {...asking('remove')}>
       {t('deleteDraft')}
     </button>
@@ -269,20 +336,19 @@ export default function Actions(props: Props) {
         <div className={`${styles.card} ${styles.actions}`}>
           {notices}
           {result}
-          {publishButton}
+          {mainButton}
           {props.children}
           {saveButton}
           {discardButton}
           {unpublishButton}
           {unchanged && <Reason id={reasonId} />}
           <div aria-live="polite">
-            {status === 'published' ? (
-              <p className={styles.hint}>{t('autosaveHidden')}</p>
-            ) : (
-              // Not so while the server has the page wait; the notice says until when.
-              !mustWait(failure) &&
-              !mustWait(action?.failure) && <p className={styles.hint}>{t('autosaves')}</p>
-            )}
+            {status === 'published'
+              ? !pending && <p className={styles.hint}>{t('autosaveHidden')}</p>
+              : // Not so while the server has the page wait; the notice says until when.
+                !pending &&
+                !mustWait(failure) &&
+                !mustWait(action?.failure) && <p className={styles.hint}>{t('autosaves')}</p>}
             {noBackup}
           </div>
           {action?.kind === 'remove' && notice}
@@ -290,9 +356,9 @@ export default function Actions(props: Props) {
         </div>
       ) : (
         <>
-          {post && (
+          {post && (!pending || status === 'published' || (action && !isDocked)) && (
             <div className={styles.quiet}>
-              {action && action.kind !== 'publish' && notice}
+              {action && !isDocked && notice}
               <div className={styles.choices}>
                 {discardButton}
                 {unpublishButton}
@@ -311,7 +377,7 @@ export default function Actions(props: Props) {
             </div>
             <div className={styles.dockButtons}>
               {saveButton}
-              {publishButton}
+              {mainButton}
             </div>
           </Dock>
         </>

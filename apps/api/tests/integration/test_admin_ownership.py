@@ -28,10 +28,11 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    publish_as_owner_approved,
     same_app_client,
 )
-from tests.integration.posts_factory import make_post, make_profile
-from tests.integration.test_admin_access import _admin_operations
+from tests.integration.posts_factory import make_profile
+from tests.integration.test_admin_access import _admin_operations, _review_operations
 from tests.integration.test_media_serving import BUCKET, ENDPOINT, _upload
 
 _ME = "/api/v1/admin/me"
@@ -60,6 +61,18 @@ async def _create(client: httpx.AsyncClient, slug: str, **content: object) -> st
 async def _publish(client: httpx.AsyncClient, post_id: str, version: int = 1) -> None:
     response = await client.post(f"{_POSTS}/{post_id}/publish", json={"version": version})
     assert response.status_code == 200, response.text
+
+
+async def _is_owner(client: httpx.AsyncClient) -> bool:
+    return bool((await client.get(_ME)).json()["isOwner"])
+
+
+async def _make_public(app: FastAPI, client: httpx.AsyncClient, post_id: str) -> None:
+    """The site owner publishes; another writer's post goes through the owner's approval."""
+    if await _is_owner(client):
+        await _publish(client, post_id)
+    else:
+        await publish_as_owner_approved(app, client, post_id)
 
 
 async def _delete(client: httpx.AsyncClient, post_id: str, version: int = 1) -> httpx.Response:
@@ -94,10 +107,11 @@ async def test_别人的文章按不存在处理__用别人的编号新建(
 ) -> None:
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
-    async with admin_client(postgres_url, sub=victim) as writer:
+    app = build_app(postgres_url)
+    async with admin_client(postgres_url, sub=victim, app=app) as writer:
         post_id = await _create(writer, "theirs")
         if state == "published":
-            await _publish(writer, post_id)
+            await _make_public(app, writer, post_id)
         if state == "deleted":
             assert (await _delete(writer, post_id)).status_code == 204
     before = await db_session.get_one(PostWorkingCopy, uuid.UUID(post_id))
@@ -157,7 +171,7 @@ async def _attempt(client: httpx.AsyncClient, operation: str, post_id: str) -> h
     return await client.post(f"{url}/{operation}", json={"version": version})
 
 
-async def _post_to_attack(client: httpx.AsyncClient, operation: str) -> str:
+async def _post_to_attack(app: FastAPI, client: httpx.AsyncClient, operation: str) -> str:
     """A post on which `_attempt` of the operation would succeed, were it the caller's own."""
     if operation == "delete":
         # only a draft never published can be deleted
@@ -167,12 +181,21 @@ async def _post_to_attack(client: httpx.AsyncClient, operation: str) -> str:
         # published, then edited: there is something to publish, discard or take down
         slug, version = "theirs", 2
         post_id = await _create(client, slug)
-        await _publish(client, post_id)
+        await _make_public(app, client, post_id)
     content = {**_CONTENT, "slug": slug, "title": "未发布的修改"}
     saved = await client.put(f"{_POSTS}/{post_id}", json={"version": version, **content})
     assert saved.status_code == 200, saved.text
     assert saved.json()["version"] == version + 1
+    if operation == "withdraw":
+        # the site owner's own posts are never under review: theirs is only looked for
+        submitted = await client.post(f"{_POSTS}/{post_id}/submit", json={"version": version + 1})
+        assert submitted.status_code == 200 or submitted.json()["code"] == "owner_publishes"
     return post_id
+
+
+async def _status_of_missing(actor: httpx.AsyncClient, operation: str) -> int:
+    """What the operation answers for an id nobody has: only the site owner may publish at all."""
+    return 403 if operation == "publish" and not await _is_owner(actor) else 404
 
 
 @pytest.mark.parametrize("operation", ["get", "save", "publish", "unpublish", "discard", "delete"])
@@ -182,18 +205,20 @@ async def test_别人的文章按不存在处理__读和改别人的草稿(
 ) -> None:
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
-    async with admin_client(postgres_url, sub=victim) as writer:
-        post_id = await _post_to_attack(writer, operation)
+    app = build_app(postgres_url)
+    async with admin_client(postgres_url, sub=victim, app=app) as writer:
+        post_id = await _post_to_attack(app, writer, operation)
         before = (await writer.get(f"{_POSTS}/{post_id}")).json()
 
     async with admin_client(postgres_url, sub=actor) as other:
         refused = await _attempt(other, operation, post_id)
         missing = await _attempt(other, operation, str(uuid.uuid4()))
+        expected = await _status_of_missing(other, operation)
 
     async with admin_client(postgres_url, sub=victim) as writer:
         after = (await writer.get(f"{_POSTS}/{post_id}")).json()
 
-    assert missing.status_code == 404, missing.text
+    assert missing.status_code == expected, missing.text
     assert _answer(refused) == _answer(missing)
     assert after == before
 
@@ -202,13 +227,14 @@ async def test_别人的文章按不存在处理__发布写入归属(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    app = build_app(postgres_url)
     async with (
-        admin_client(postgres_url) as owner,
-        admin_client(postgres_url, sub=WRITER) as writer,
+        admin_client(postgres_url, app=app) as owner,
+        same_app_client(app, sub=WRITER) as writer,
     ):
         owners, writers = await _create(owner, "a"), await _create(writer, "b")
         await _publish(owner, owners)
-        await _publish(writer, writers)
+        await publish_as_owner_approved(app, writer, writers)
 
     assert (await db_session.get_one(Post, uuid.UUID(writers))).user_id == WRITER
     assert (await db_session.get_one(Post, uuid.UUID(owners))).user_id is None
@@ -236,6 +262,7 @@ async def test_别人的文章按不存在处理__删掉的草稿仍归原作者
 class _Accounts:
     """Two writers of one running app."""
 
+    app: FastAPI
     victim: httpx.AsyncClient
     actor: httpx.AsyncClient
 
@@ -256,7 +283,8 @@ async def _lists_no_posts(accounts: _Accounts) -> None:
 
 
 async def _suggests_no_tags(accounts: _Accounts) -> None:
-    await _publish(accounts.victim, await _create(accounts.victim, "theirs", tags=["摄影"]))
+    post_id = await _create(accounts.victim, "theirs", tags=["摄影"])
+    await _make_public(accounts.app, accounts.victim, post_id)
 
     assert (await accounts.actor.get(_TAGS)).json() == {"items": []}
 
@@ -273,13 +301,13 @@ async def _cannot_take_a_post_id(accounts: _Accounts) -> None:
 
 
 async def _cannot_reach_a_post(operation: str, accounts: _Accounts) -> None:
-    post_id = await _post_to_attack(accounts.victim, operation)
+    post_id = await _post_to_attack(accounts.app, accounts.victim, operation)
     before = (await accounts.victim.get(f"{_POSTS}/{post_id}")).json()
 
     refused = await _attempt(accounts.actor, operation, post_id)
     missing = await _attempt(accounts.actor, operation, str(uuid.uuid4()))
 
-    assert missing.status_code == 404, missing.text
+    assert missing.status_code == await _status_of_missing(accounts.actor, operation), missing.text
     assert _answer(refused) == _answer(missing)
     assert (await accounts.victim.get(f"{_POSTS}/{post_id}")).json() == before
 
@@ -340,17 +368,20 @@ async def _cannot_restore_an_image(accounts: _Accounts) -> None:
     assert gone.status_code == 404, gone.text
 
 
-_NOTHING_USED = ("imageBytes", "uploadsToday", "drafts", "publishedToday")
+_NOTHING_USED = ("imageBytes", "uploadsToday", "drafts", "pendingReviews")
 
 
-async def _use_some_of_everything(client: httpx.AsyncClient) -> None:
+async def _use_some_of_everything(app: FastAPI, client: httpx.AsyncClient) -> None:
     await _upload(client)
-    await _create(client, "kept-draft")
-    await _publish(client, await _create(client, "out"))
+    draft = await _create(client, "kept-draft")
+    if not await _is_owner(client):
+        submitted = await client.post(f"{_POSTS}/{draft}/submit", json={"version": 1})
+        assert submitted.status_code == 200, submitted.text
+    await _make_public(app, client, await _create(client, "out"))
 
 
 async def _counts_only_its_own_usage(accounts: _Accounts) -> None:
-    await _use_some_of_everything(accounts.victim)
+    await _use_some_of_everything(accounts.app, accounts.victim)
 
     mine = (await accounts.actor.get(_QUOTA)).json()
 
@@ -417,7 +448,7 @@ async def _is_told_only_of_its_own_data(accounts: _Accounts) -> None:
 
 
 async def _exports_only_its_own_content(accounts: _Accounts) -> None:
-    await _post_to_attack(accounts.victim, "publish")  # published, then edited
+    await _post_to_attack(accounts.app, accounts.victim, "publish")  # published, then edited
     draft = await _create(accounts.victim, "their-draft")
     media_id, _ = await _upload(accounts.victim)
     own = await _create(accounts.actor, "mine", title="我的标题", bodyMarkdown="我的正文")
@@ -470,6 +501,8 @@ ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] =
     ("POST", f"{_POST}/publish"): partial(_cannot_reach_a_post, "publish"),
     ("POST", f"{_POST}/unpublish"): partial(_cannot_reach_a_post, "unpublish"),
     ("POST", f"{_POST}/discard"): partial(_cannot_reach_a_post, "discard"),
+    ("POST", f"{_POST}/submit"): partial(_cannot_reach_a_post, "submit"),
+    ("POST", f"{_POST}/withdraw"): partial(_cannot_reach_a_post, "withdraw"),
     ("POST", f"{_POST}/delete"): partial(_cannot_reach_a_post, "delete"),
     ("GET", _MEDIA): _lists_no_images,
     ("PUT", _IMAGE): _cannot_take_an_image_id,
@@ -500,7 +533,7 @@ async def test_写作页显示我的额度__受邀作者的四项已用与上限
 ) -> None:
     await add_writer(db_session, WRITER)
     async with admin_client(postgres_url, sub=WRITER, app=media_app) as writer:
-        await _use_some_of_everything(writer)
+        await _use_some_of_everything(media_app, writer)
         # a deleted image can still be restored, so it still takes up room
         media_id, _ = await _upload(writer)
         assert (await writer.post(f"{_MEDIA}/{media_id}/delete")).status_code == 204
@@ -515,12 +548,12 @@ async def test_写作页显示我的额度__受邀作者的四项已用与上限
         "uploadsLimit": 20,
         "drafts": 1,
         "draftsLimit": 100,
-        "publishedToday": 1,
-        "publishesLimit": 5,
+        "pendingReviews": 1,
+        "pendingReviewsLimit": 3,
     }
 
 
-async def test_写作页显示我的额度__站长没有草稿与发布上限(
+async def test_写作页显示我的额度__站长没有草稿与等待审核上限(
     postgres_url: str, db_session: AsyncSession, media_app: FastAPI
 ) -> None:
     await add_writer(db_session, WRITER)
@@ -528,7 +561,7 @@ async def test_写作页显示我的额度__站长没有草稿与发布上限(
         admin_client(postgres_url, app=media_app) as owner,
         same_app_client(media_app, sub=WRITER) as writer,
     ):
-        await _use_some_of_everything(owner)
+        await _use_some_of_everything(media_app, owner)
         await _create(writer, "not-the-owners")
         answer = (await owner.get(_QUOTA)).json()
 
@@ -540,20 +573,18 @@ async def test_写作页显示我的额度__站长没有草稿与发布上限(
         "uploadsLimit": 50,
         "drafts": 1,
         "draftsLimit": None,
-        "publishedToday": 1,
-        "publishesLimit": None,
+        "pendingReviews": 0,
+        "pendingReviewsLimit": None,
     }
 
 
-async def test_写作页显示我的额度__上海零点前的上传与发布不算今天的(
+async def test_写作页显示我的额度__上海零点前的上传不算今天的(
     postgres_url: str, db_session: AsyncSession, media_app: FastAPI
 ) -> None:
     # one minute past 00:00 on 2 March in Asia/Shanghai, which is still 1 March in UTC
     media_app.state.clock = lambda: datetime(2026, 3, 1, 16, 1, tzinfo=UTC)
     before = datetime(2026, 3, 1, 15, 59, tzinfo=UTC)
     await add_writer(db_session, WRITER)
-    post = await make_post(db_session, "yesterdays", published_at=before)
-    post.user_id = WRITER
     db_session.add(
         Media(
             id=uuid.uuid4(),
@@ -571,13 +602,15 @@ async def test_写作页显示我的额度__上海零点前的上传与发布不
     async with admin_client(postgres_url, app=media_app, sub=WRITER) as writer:
         answer = (await writer.get(_QUOTA)).json()
 
-    # the rows are the writer's, and are counted where the day does not matter
-    assert answer["imageBytes"] == 7
-    assert (answer["uploadsToday"], answer["publishedToday"]) == (0, 0)
+    # the image is the writer's, and is counted where the day does not matter
+    assert (answer["imageBytes"], answer["uploadsToday"]) == (7, 0)
 
 
 def test_别人的文章按不存在处理__每条写作路由都登记了隔离用例(postgres_url: str) -> None:
-    assert _admin_operations(build_app(postgres_url)) == set(ISOLATION_CASES)
+    operations = _admin_operations(build_app(postgres_url))
+
+    # reviews belong to no caller: who reaches them is asserted for each in test_review_read
+    assert operations - _review_operations(operations) == set(ISOLATION_CASES)
 
 
 @pytest.mark.parametrize(
@@ -600,4 +633,4 @@ async def test_别人的文章按不存在处理__写作路由隔离用例(
         admin_client(postgres_url, sub=victim, app=media_app) as owning,
         same_app_client(media_app, sub=actor) as other,
     ):
-        await ISOLATION_CASES[route](_Accounts(owning, other))
+        await ISOLATION_CASES[route](_Accounts(media_app, owning, other))

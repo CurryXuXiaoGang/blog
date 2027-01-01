@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 # every account but the site owner's, together; the owner's own room is not part of it
 GUEST_IMAGE_BYTES = 3 * 1024**3
+# submissions a writer may make in 24 hours (post-review design D9)
+DAILY_SUBMITS = 10
 
 
 @dataclass(frozen=True)
@@ -14,7 +16,7 @@ class Limits:
     image_bytes: int  # deleted but restorable ones included
     drafts: int | None  # None: no limit
     daily_drafts: int | None  # new ones, deleted since or not
-    daily_publishes: int | None
+    pending_reviews: int | None  # the site owner's posts are never reviewed
 
 
 _OWNER = Limits(
@@ -22,14 +24,14 @@ _OWNER = Limits(
     image_bytes=2 * 1024**3,
     drafts=None,
     daily_drafts=None,
-    daily_publishes=None,
+    pending_reviews=None,
 )
 _INVITED = Limits(
     daily_images=20,
     image_bytes=200 * 1024**2,
     drafts=100,
     daily_drafts=50,
-    daily_publishes=5,
+    pending_reviews=3,
 )
 
 

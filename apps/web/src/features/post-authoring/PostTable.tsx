@@ -9,6 +9,7 @@ import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import { applyScope, discardBackup, listBackups, type StoredBackup } from './backup'
 import DiscardButton from './DiscardButton'
+import { IsOwner } from './isOwner'
 import QuotaCard from './QuotaCard'
 import StatusBadge from './StatusBadge'
 import { useHeading } from './useHeading'
@@ -37,6 +38,18 @@ function when({ status, savedAt, publishedAt }: AdminPostSummary, t: Translate):
   return t('publishedOn', { date: formatDate(publishedAt!) })
 }
 
+/** Where the post stands with the site owner; of a public one, its changes do. */
+function ReviewBadge({ status, review }: AdminPostSummary) {
+  const t = useWriteText()
+  if (!review) return null
+  const waits = review.state === 'pending'
+  const said =
+    status === 'published'
+      ? t(waits ? 'changesPending' : 'changesReturned')
+      : t(waits ? 'reviewPending' : 'reviewReturned')
+  return <span className={`${styles.badge} ${waits ? '' : styles.changed}`}>{said}</span>
+}
+
 /** A post's title in the author's words, or the interface's word for having none. */
 function RowTitle({ id, title, language }: { id: string; title: string; language?: Lang }) {
   const t = useWriteText()
@@ -50,22 +63,28 @@ function RowTitle({ id, title, language }: { id: string; title: string; language
 
 function Row({ post }: { post: AdminPostSummary }) {
   const t = useWriteText()
+  // It can only be looked at while it waits for the site owner.
+  const waits = post.review?.state === 'pending'
   const titleId = `post-${post.id}`
   return (
     <li className={styles.row}>
       <div className={styles.rowText}>
         <RowTitle id={titleId} title={post.title} language={post.language} />
         <p className={styles.meta}>
-          <StatusBadge status={post.status} />
-          {post.status === 'published' && post.hasUnpublishedChanges && (
+          {/* A post never public is a draft, unless the site owner has it or returned it. */}
+          {!(post.status === 'draft' && post.review) && <StatusBadge status={post.status} />}
+          <ReviewBadge {...post} />
+          {post.status === 'published' && post.hasUnpublishedChanges && !post.review && (
             <span className={`${styles.badge} ${styles.changed}`}>{t('hasChanges')}</span>
           )}
           <span>{when(post, t)}</span>
         </p>
+        {/* As typed, and in no language that anybody has named. */}
+        {post.review?.reason && <p className={styles.reason}>{post.review.reason}</p>}
       </div>
       {/* A plain link: leaving the writing pages reloads the document (design D7). */}
       <a className={styles.button} href={`/write/edit?id=${post.id}`} aria-describedby={titleId}>
-        {t(post.status === 'draft' ? 'keepWriting' : 'edit')}
+        {t(waits ? 'view' : post.status === 'draft' ? 'keepWriting' : 'edit')}
       </a>
     </li>
   )
@@ -123,14 +142,25 @@ function BackupList({
   )
 }
 
+type ListProps = { authUrl: string; invited: boolean; setInvited(invited: boolean): void }
+
 /** The author's posts, read by the browser. Nothing of them is in the page as served. */
 export default function PostTable({ authUrl }: { authUrl: string }) {
+  // Only when the account is known not to be the site owner's (design D15).
+  const [invited, setInvited] = useState(false)
+  // Around all of the page: what is worded outside of it gets the owner's words.
+  return (
+    <IsOwner value={!invited}>
+      <PostList authUrl={authUrl} invited={invited} setInvited={setInvited} />
+    </IsOwner>
+  )
+}
+
+function PostList({ authUrl, invited, setInvited }: ListProps) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [listing, setListing] = useState<Listing | null>(null)
   const [backups, setBackups] = useState<StoredBackup[]>([])
   const [slow, setSlow] = useState(false)
-  // Only when the account is known not to be the site owner's (design D15).
-  const [invited, setInvited] = useState(false)
   /** Whether there is a profile to edit: not while author profiles are off. */
   const [hasProfile, setHasProfile] = useState(false)
   /** Null until the account is known, which the entry to exporting waits for. */
@@ -169,7 +199,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
       current = false
       clearTimeout(timer)
     }
-  }, [api, attempt])
+  }, [api, attempt, setInvited])
 
   const reload = useCallback(() => {
     setListing(null)
@@ -179,7 +209,7 @@ export default function PostTable({ authUrl }: { authUrl: string }) {
     setInvited(false)
     setSlow(false)
     setAttempt((n) => n + 1)
-  }, [])
+  }, [setInvited])
 
   // A page brought back by the back button still shows what it read before.
   useEffect(() => {

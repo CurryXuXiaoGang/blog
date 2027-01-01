@@ -35,6 +35,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    publish_as_owner_approved,
     same_app_client,
     token,
 )
@@ -142,7 +143,7 @@ def _parsed(document: bytes) -> tuple[dict[str, Any], str]:
 
 
 async def test_导出自己的内容__导出内容(
-    writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
 ) -> None:
     await seed_others(db_session)
     image, gone = await _upload(writer), await _upload(writer)
@@ -152,16 +153,13 @@ async def test_导出自己的内容__导出内容(
     response = await writer.post(f"{_ADMIN}/posts/{dropped}/delete", json={"version": 1})
     assert response.is_success, response.text
     live = await _create(writer, "hello", f"线上版 ![图]({image['url']})")
-    published = await writer.post(f"{_ADMIN}/posts/{live}/publish", json={"version": 1})
-    assert published.status_code == 200, published.text
+    await publish_as_owner_approved(app, writer, live)
     edit = {"slug": "hello", "title": "改后标题", "summary": "改后摘要", "bodyMarkdown": "修改版"}
-    saved = await writer.put(
-        f"{_ADMIN}/posts/{live}", json={"version": published.json()["version"], **edit}
-    )
+    saved = await writer.put(f"{_ADMIN}/posts/{live}", json={"version": 2, **edit})
     assert saved.status_code == 200, saved.text
     # published and not edited since: no file of changes
     same = await _create(writer, "same", "没改过")
-    assert (await writer.post(f"{_ADMIN}/posts/{same}/publish", json={"version": 1})).is_success
+    await publish_as_owner_approved(app, writer, same)
 
     files = await _download(writer)
 
@@ -756,19 +754,18 @@ async def _slow_receivers(
         await asyncio.gather(*tasks)
 
 
-async def _published_image(client: httpx.AsyncClient) -> str:
+async def _published_image(app: FastAPI, client: httpx.AsyncClient) -> str:
     """An image readers can see: its public address."""
     image = await _upload(client)
     post_id = await _create(client, "with-image", f"![图]({image['url']})")
-    published = await client.post(f"{_ADMIN}/posts/{post_id}/publish", json={"version": 1})
-    assert published.status_code == 200, published.text
+    await publish_as_owner_approved(app, client, post_id)
     return f"/api/v1{image['url']}"
 
 
 async def test_导出不挤占别人__分很多段同时要(
     app: FastAPI, writer: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    address = await _published_image(writer)
+    address = await _published_image(app, writer)
     places = app.state.export_places
     assert (places.per_key, places.wait_seconds) == (3, 15)
     reads: list[None] = []
@@ -819,7 +816,7 @@ async def test_导出不挤占别人__请求结束即归还名额(app: FastAPI, 
 async def test_导出不挤占别人__慢速导出不占公开图片的内存(
     app: FastAPI, writer: httpx.AsyncClient
 ) -> None:
-    address = await _published_image(writer)
+    address = await _published_image(app, writer)
     size = (await writer.get(address)).headers["content-length"]
     # room for one of the image, for readers
     app.state.reader_memory = ByteBudget(int(size), wait_seconds=0.1)

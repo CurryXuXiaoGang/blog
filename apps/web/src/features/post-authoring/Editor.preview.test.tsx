@@ -22,6 +22,7 @@ const POST: AdminPost = {
   publishedAt: null,
   publicUpdatedAt: null,
   savedAt: '2026-12-27T13:30:00Z',
+  review: null,
 }
 
 vi.mock('@/lib/admin-api', () => ({

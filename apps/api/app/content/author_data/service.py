@@ -15,6 +15,7 @@ from app.content.author_data.downloads import ExportCounts
 from app.content.author_data.schemas import MyData
 from app.content.media.models import Media
 from app.content.media.service import RECOVERY, object_key, trash_key
+from app.content.review.repositories import delete_reviews_of
 from app.core.account_events import AccountCleanup
 from app.core.errors import (
     ConflictError,
@@ -42,6 +43,8 @@ async def remove_author(session: AsyncSession, user_id: str, *, keep_published: 
         raise ValueError("not an account id")
     # first, so that the writes this account has under way finish before anything is removed
     await lock_member(session, user_id, exclusive=True)
+    # by hand: the working copies they refer to stay as rows, so nothing would cascade
+    await delete_reviews_of(session, user_id)
     if keep_published:
         await repositories.keep_published(session, user_id)
     await repositories.remove_posts(session, user_id)

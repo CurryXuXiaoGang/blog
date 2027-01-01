@@ -10,6 +10,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import { screenshot } from './image-samples'
+import { approve } from './reviews'
 import {
   clearAuthors,
   clearMedia,
@@ -65,11 +66,12 @@ async function seedContent(context: BrowserContext, page: Page): Promise<void> {
     })
     expect(made.status()).toBe(201)
   }
-  const published = await context.request.post(`/api/v1/admin/posts/${POST}/publish`, {
+  const submitted = await context.request.post(`/api/v1/admin/posts/${POST}/submit`, {
     headers: ORIGIN,
     data: { version: 1 },
   })
-  expect(published.status()).toBe(200)
+  expect(submitted.status()).toBe(200)
+  await approve('示例文章')
 }
 
 /** The names in a ZIP of stored entries, each checked against its CRC; throws on anything else. */

@@ -42,6 +42,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    publish_as_owner_approved,
     same_app_client,
 )
 from tests.integration.author_content import (
@@ -49,6 +50,8 @@ from tests.integration.author_content import (
     BIO,
     OWNED,
     PEN_NAME,
+    SITE_OWNED,
+    add_reviews,
     image_row,
     owned_tables,
     rows_of,
@@ -126,13 +129,12 @@ async def _upload(client: httpx.AsyncClient) -> dict[str, Any]:
     return image
 
 
-async def _published_with_image(client: httpx.AsyncClient) -> str:
+async def _published_with_image(app: FastAPI, client: httpx.AsyncClient) -> str:
     """A published post at /posts/hello/ with a picture; returns the picture's address."""
     image = await _upload(client)
     url: str = image["url"]
     post_id = await _create(client, "hello", f"{_BODY} ![图]({url})")
-    published = await client.post(f"{_ADMIN}/posts/{post_id}/publish", json={"version": 1})
-    assert published.status_code == 200, published.text
+    await publish_as_owner_approved(app, client, post_id)
     return url
 
 
@@ -150,9 +152,10 @@ async def _keep(client: httpx.AsyncClient) -> None:
     assert (response.status_code, response.content) == (204, b""), response.text
 
 
-async def _publish(client: httpx.AsyncClient, post_id: str) -> int:
+async def _publish(app: FastAPI, client: httpx.AsyncClient, post_id: str) -> int:
     """Returns the version the next action has to name."""
-    response = await client.post(f"{_ADMIN}/posts/{post_id}/publish", json={"version": 1})
+    await publish_as_owner_approved(app, client, post_id)
+    response = await client.get(f"{_ADMIN}/posts/{post_id}")
     assert response.status_code == 200, response.text
     version: int = response.json()["version"]
     return version
@@ -163,7 +166,8 @@ async def test_删除全部内容__删除后(
 ) -> None:
     await seed_others(db_session)
     await seed_writer(db_session)
-    url = await _published_with_image(writer)
+    url = await _published_with_image(app, writer)
+    await add_reviews(db_session, WRITER)
     public = ["/api/v1/posts/hello", f"/api/v1{url}", "/api/v1/authors/linyi"]
 
     async with same_app_client(app, sub=None) as reader:
@@ -190,7 +194,7 @@ async def test_删除全部内容__归属写删除标记而不是置空(
 ) -> None:
     await seed_others(db_session)
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     # both deleted before leaving, the image still restorable
     draft = await _create(writer, "draft", _BODY)
     deleted = await writer.post(f"{_ADMIN}/posts/{draft}/delete", json={"version": 1})
@@ -224,10 +228,10 @@ async def test_删除全部内容__归属写删除标记而不是置空(
 
 
 async def test_删除全部内容__标题摘要占位(
-    writer: httpx.AsyncClient, db_session: AsyncSession
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
 
     await _leave(writer)
 
@@ -239,7 +243,7 @@ async def test_删除全部内容__地址不复用(
     app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     await _leave(writer)
 
     async with same_app_client(app, sub=AUTHOR) as owner:
@@ -251,10 +255,10 @@ async def test_删除全部内容__地址不复用(
 
 
 async def test_删除全部内容__只留列出的字段(
-    writer: httpx.AsyncClient, db_session: AsyncSession
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     await _create(writer, "draft", _BODY)
     # written by hand, without a publication time: the row may not stay without one
     never = await make_post(
@@ -287,7 +291,8 @@ async def test_退出写作__失败与站长_数据库出错时什么都不变(
 ) -> None:
     await seed_others(db_session)
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
+    await add_reviews(db_session, WRITER)
     before = await stored_rows(db_session)
     real = repositories.delete_member
 
@@ -344,14 +349,14 @@ async def test_退出写作__确认与取消_没有确认就拒绝(
 
 
 async def test_站长的内容不受退出与注销影响__退出(
-    writer: httpx.AsyncClient, db_session: AsyncSession
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_others(db_session)
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     before = await stored_rows(db_session)
     owner, other = rows_of(before, None), rows_of(before, WRITER_B)
-    assert all(owner[name] for name in OWNED - {"authors"})  # the owner is never listed
+    assert all(owner[name] for name in SITE_OWNED)
     assert all(other[name] for name in OWNED)
 
     counts = view_counts_of(before, owner["posts"])
@@ -454,7 +459,7 @@ async def test_保留并匿名__保留后(
     used, unused, only_in_edit = [await _upload(writer) for _ in range(3)]
     online = f"{_BODY} ![图]({used['url']})"
     kept = await _create(writer, "hello", online)
-    version = await _publish(writer, kept)
+    version = await _publish(app, writer, kept)
     edit = {
         "version": version,
         "slug": "hello-edited",
@@ -469,9 +474,10 @@ async def test_保留并匿名__保留后(
     await _create(writer, "draft", "草稿正文")
     off = await _create(writer, "off", "下线正文")
     hidden = await writer.post(
-        f"{_ADMIN}/posts/{off}/unpublish", json={"version": await _publish(writer, off)}
+        f"{_ADMIN}/posts/{off}/unpublish", json={"version": await _publish(app, writer, off)}
     )
     assert hidden.status_code == 200, hidden.text
+    await add_reviews(db_session, WRITER)
 
     await _keep(writer)
 
@@ -516,10 +522,10 @@ async def test_保留并匿名__保留后(
 
 
 async def test_保留并匿名__匿名标记与删除标记不同且不置空(
-    writer: httpx.AsyncClient, db_session: AsyncSession
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     await _upload(writer)  # referred to by nothing
     draft = await _create(writer, "draft", _BODY)
 
@@ -542,7 +548,7 @@ async def test_保留并匿名__完整地址引用的图片保留(
 ) -> None:
     await seed_writer(db_session)
     image = await _upload(writer)
-    await _publish(writer, await _create(writer, "hello", f"![图]({SITE}{image['url']})"))
+    await _publish(app, writer, await _create(writer, "hello", f"![图]({SITE}{image['url']})"))
 
     await _keep(writer)
 
@@ -554,7 +560,7 @@ async def test_保留并匿名__再次加入(
     app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     await _keep(writer)
     await add_writer(db_session, WRITER)
 
@@ -572,7 +578,7 @@ async def test_匿名文章的署名__更新时间不变(
     app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     week_ago = datetime.now(UTC) - timedelta(days=7)
     await db_session.execute(update(Post).values(updated_at=week_ago))
     await db_session.commit()
@@ -588,7 +594,7 @@ async def test_匿名文章的署名__各处署名(
     app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
 
     await _keep(writer)
 
@@ -618,7 +624,7 @@ async def test_匿名文章的署名__开关关闭时仍带署名(
 
 
 async def test_站长的内容不受退出与注销影响__保留退出(
-    writer: httpx.AsyncClient, db_session: AsyncSession
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_others(db_session)
     await seed_writer(db_session)
@@ -628,10 +634,15 @@ async def test_站长的内容不受退出与注销影响__保留退出(
     await db_session.commit()
     address = f"/media/{picture.id.hex}.png"
     await make_post(db_session, "pictured", published_at=AT, body=f"![图]({address})")
-    await _publish(writer, await _create(writer, "hello", f"![图]({address})"))
+    # written to the database: approval refuses a text with somebody else's picture
+    hello = await make_post(
+        db_session, "hello", published_at=AT, body=f"![图]({address})", user_id=WRITER
+    )
+    db_session.add(working_copy(WRITER, id=hello.id))
+    await db_session.commit()
     before = await stored_rows(db_session)
     owner, other = rows_of(before, None), rows_of(before, WRITER_B)
-    assert all(owner[name] for name in OWNED - {"authors"})
+    assert all(owner[name] for name in SITE_OWNED)
 
     counts = view_counts_of(before, owner["posts"])
     assert counts and {row["version"] for row in owner["post_working_copies"]} == {2}
@@ -646,10 +657,10 @@ async def test_站长的内容不受退出与注销影响__保留退出(
 
 @pytest.mark.parametrize("keep", [False, True], ids=["删除", "保留"])
 async def test_退出后只保留主页地址__保留的地址对不上任何记录的时间(
-    writer: httpx.AsyncClient, db_session: AsyncSession, keep: bool
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, keep: bool
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     await _upload(writer)  # referred to by nothing
     await _create(writer, "draft", _BODY)
     week_ago = datetime.now(UTC) - timedelta(days=7)
@@ -675,10 +686,10 @@ async def test_退出后只保留主页地址__保留的地址对不上任何记
 
 
 async def test_删除全部内容__只留列出的字段_版本归一且阅读量删除(
-    writer: httpx.AsyncClient, db_session: AsyncSession
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     await db_session.execute(update(PostWorkingCopy).values(version=5))
     post_id = await db_session.scalar(select(Post.id))
     db_session.add(PostViewCount(post_id=post_id, views=3))
@@ -692,10 +703,10 @@ async def test_删除全部内容__只留列出的字段_版本归一且阅读�
 
 
 async def test_保留并匿名__只有删除的文章清掉阅读量与版本(
-    writer: httpx.AsyncClient, db_session: AsyncSession
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _published_with_image(writer)
+    await _published_with_image(app, writer)
     kept = await db_session.scalar(select(Post.id))
     off = await make_post(db_session, "off", status="unpublished", published_at=AT, user_id=WRITER)
     off_id = off.id
@@ -725,16 +736,31 @@ async def test_导出自己的内容__退出后不再按账号编号计次(
     assert WRITER not in app.state.export_counts._counters
 
 
+async def test_作者退出写作时删除审核记录__退出后不再按账号编号记提交次数(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_writer(db_session)
+    post_id = await _create(writer, "w", _BODY)
+    sent = await writer.post(f"{_ADMIN}/posts/{post_id}/submit", json={"version": 1})
+    assert sent.status_code == 200, sent.text
+    assert WRITER in app.state.submit_rate._counters
+
+    await _leave(writer)
+
+    assert WRITER not in app.state.submit_rate._counters
+
+
 # -- a write under way while its writer leaves (design D7) --
 
-# each write of an invited writer, and the table it writes
+# each write of an invited writer, and the table it writes; publishing is not theirs any more
 _WRITES = {
     "create": "post_working_copies",
     "save": "post_working_copies",
-    "publish": "posts",
     "unpublish": "posts",
     "discard": "post_working_copies",
     "delete_draft": "post_working_copies",
+    "submit": "post_reviews",
+    "withdraw": "post_reviews",
     "profile": "author_profiles",
     "upload": "media",
     "delete_image": "media",
@@ -743,7 +769,7 @@ _WRITES = {
 
 
 async def _prepared(
-    client: httpx.AsyncClient, write: str
+    app: FastAPI, client: httpx.AsyncClient, write: str
 ) -> Callable[[], Awaitable[httpx.Response]]:
     """What the write needs, made now; the call that then makes it."""
     post = f"{_ADMIN}/posts"
@@ -768,11 +794,13 @@ async def _prepared(
     one = f"{post}/{post_id}"
     if write == "save":
         return lambda: client.put(one, json={"version": 1, **content})
-    if write == "publish":
-        return lambda: client.post(f"{one}/publish", json={"version": 1})
     if write == "delete_draft":
         return lambda: client.post(f"{one}/delete", json={"version": 1})
-    version = await _publish(client, post_id)
+    if write in ("submit", "withdraw"):
+        if write == "withdraw":
+            assert (await client.post(f"{one}/submit", json={"version": 1})).status_code == 200
+        return lambda: client.post(f"{one}/{write}", json={"version": 1})
+    version = await _publish(app, client, post_id)
     if write == "discard":
         saved = await client.put(one, json={"version": version, **content, "title": "改"})
         version = saved.json()["version"]
@@ -790,10 +818,10 @@ async def _notify_deleted(client: httpx.AsyncClient) -> httpx.Response:
 @pytest.mark.parametrize("notice", [False, True], ids=["退出", "注销"])
 @pytest.mark.parametrize("write", _WRITES)
 async def test_退出写作__退出时仍有写请求_写在前(
-    writer: httpx.AsyncClient, db_session: AsyncSession, write: str, notice: bool
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, write: str, notice: bool
 ) -> None:
     await seed_writer(db_session)
-    send = await _prepared(writer, write)
+    send = await _prepared(app, writer, write)
     going = _notify_deleted(writer) if notice else writer.post(_LEAVE, json=_DELETE_ALL)
 
     written, left = await overlapped(db_session, send(), going, table=_WRITES[write])
@@ -813,10 +841,10 @@ async def test_退出写作__退出时仍有写请求_写在前(
 @pytest.mark.parametrize("notice", [False, True], ids=["退出", "注销"])
 @pytest.mark.parametrize("write", _WRITES)
 async def test_退出写作__退出时仍有写请求_退出在前(
-    writer: httpx.AsyncClient, db_session: AsyncSession, write: str, notice: bool
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, write: str, notice: bool
 ) -> None:
     await seed_writer(db_session)
-    send = await _prepared(writer, write)
+    send = await _prepared(app, writer, write)
     going = _notify_deleted(writer) if notice else writer.post(_LEAVE, json=_DELETE_ALL)
 
     # leaving is held at its last statement: everything is removed and nothing committed
@@ -827,6 +855,43 @@ async def test_退出写作__退出时仍有写请求_退出在前(
     refused = (401, "unauthenticated") if notice else (403, "not_author")
     assert (written.status_code, written.json()["code"]) == refused, written.text
     rows = await stored_rows(db_session)
+    assert take_deletion_markers(rows) == ([WRITER] if notice else [])
+    assert WRITER not in repr(rows)
+
+
+@pytest.mark.parametrize("notice", [False, True], ids=["退出", "注销"])
+@pytest.mark.parametrize("write_first", [True, False], ids=["写在前", "退出在前"])
+async def test_退出写作__退出时仍有写请求_直接发布被拒绝也没有写入(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    write_first: bool,
+    notice: bool,
+) -> None:
+    await seed_writer(db_session)
+    save = await _prepared(app, writer, "save")
+    post_id = str(await db_session.scalar(select(PostWorkingCopy.id)))
+    await db_session.rollback()
+
+    async def publish_then_save() -> tuple[httpx.Response, httpx.Response]:
+        # refused before it waits for anything, so a save is what overlaps with leaving
+        refused = await writer.post(f"{_ADMIN}/posts/{post_id}/publish", json={"version": 1})
+        return refused, await save()
+
+    going = _notify_deleted(writer) if notice else writer.post(_LEAVE, json=_DELETE_ALL)
+    writes = publish_then_save()
+    answers = await overlapped(
+        db_session,
+        *((writes, going) if write_first else (going, writes)),
+        table="post_working_copies" if write_first else "authors",
+    )
+
+    (published, saved), left = answers if write_first else reversed(answers)
+    assert (published.status_code, published.json()["code"]) == (403, "review_required")
+    assert saved.is_success is write_first, saved.text
+    assert left.status_code == 204, left.text
+    rows = await stored_rows(db_session)
+    assert rows["posts"] == []
     assert take_deletion_markers(rows) == ([WRITER] if notice else [])
     assert WRITER not in repr(rows)
 
@@ -936,7 +1001,7 @@ async def test_站长的内容不受退出与注销影响__清扫不碰站长与
 ) -> None:
     await seed_writer(db_session)
     used, unused = await _upload(writer), await _upload(writer)
-    await _publish(writer, await _create(writer, "hello", f"![图]({used['url']})"))
+    await _publish(app, writer, await _create(writer, "hello", f"![图]({used['url']})"))
     async with same_app_client(app, sub=AUTHOR) as owner:
         kept, deleted = await _upload(owner), await _upload(owner)
         response = await owner.post(f"{_ADMIN}/media/{deleted['id']}/delete")
@@ -1175,7 +1240,7 @@ async def test_匿名文章的署名__搜索与相关文章的缓存在退出后
     app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
-    await _publish(writer, await _create(writer, "hello", "数据库索引让查询少读几页"))
+    await _publish(app, writer, await _create(writer, "hello", "数据库索引让查询少读几页"))
     title = "林一的标题 hello"
     await make_post(db_session, "near", published_at=AT, body="数据库索引的列顺序影响查询")
     await make_post(db_session, "far", published_at=AT, title="红烧肉", body="五花肉小火慢炖")
@@ -1210,7 +1275,7 @@ async def test_匿名文章的署名__站点地图里没有离开者的主页(
     app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, keep: bool
 ) -> None:
     await seed_writer(db_session)
-    await _publish(writer, await _create(writer, "hello", _BODY))
+    await _publish(app, writer, await _create(writer, "hello", _BODY))
     page, post = f"<loc>{SITE}/authors/linyi/</loc>", f"<loc>{SITE}/posts/hello/</loc>"
 
     async with same_app_client(app, sub=None) as reader:
