@@ -201,6 +201,33 @@ describe('退出写作', () => {
     expect(screen.getByRole('heading', { level: 2, name: '已退出写作' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['zh', '退出写作', '我知道退出后不能撤销', '重试', '操作太快，42 秒后再试'],
+    [
+      'en',
+      'Stop writing here',
+      'I understand this can’t be undone',
+      'Try again',
+      'Too many changes at once. Try again in 42 s',
+    ],
+  ] as const)(
+    '退出写作__写请求太快时写明多久后再试，保留重试（%s）',
+    async (lang, action, agreement, retry, words) => {
+      api.leave.mockResolvedValueOnce(failed({ kind: 'too_fast', seconds: 42 }))
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" />)
+      await settle()
+      fireEvent.click(screen.getByRole('checkbox', { name: agreement }))
+      await press(action)
+
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent(words)
+      expect(alert).not.toHaveTextContent(/没有退出成功|Leaving didn’t work/)
+
+      await press(retry)
+      expect(api.leave).toHaveBeenCalledTimes(2)
+    },
+  )
+
   it('退出写作__确认与取消：失败后取消勾选或改选，不能再凭「重试」退出', async () => {
     api.leave.mockResolvedValue(failed({ kind: 'server', status: 500 }))
     await show()
@@ -450,6 +477,45 @@ describe('退出写作__结果不明之后', () => {
 
     expect(left()).toBeInTheDocument()
   })
+
+  it.each([
+    [
+      'zh',
+      '退出写作',
+      '我知道退出后不能撤销',
+      '重试',
+      '上一次退出还在处理，请稍后再试',
+      '已退出写作',
+    ],
+    [
+      'en',
+      'Stop writing here',
+      'I understand this can’t be undone',
+      'Try again',
+      'Your last request to leave is still being processed. Try again shortly',
+      'You have stopped writing here',
+    ],
+  ] as const)(
+    '退出写作__上一次还在处理时照实说，再试时已退出就显示已退出（%s）',
+    async (lang, action, agreement, retry, words, done) => {
+      api.leave
+        .mockResolvedValueOnce(failed({ kind: 'network' }))
+        .mockResolvedValueOnce(failed({ kind: 'leave_busy' }))
+        .mockResolvedValue(gone())
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" />)
+      await settle()
+      fireEvent.click(screen.getByRole('checkbox', { name: agreement }))
+      await press(action)
+      await press(retry)
+
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent(words)
+      expect(alert).not.toHaveTextContent(/没有退出成功|Leaving didn’t work/)
+
+      await press(retry)
+      expect(screen.getByRole('heading', { level: 2, name: done })).toBeInTheDocument()
+    },
+  )
 
   it('退出写作__没有结果不明时的「不是作者」不算退出成功', async () => {
     await show()

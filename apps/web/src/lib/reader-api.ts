@@ -42,6 +42,8 @@ function classify(response: Response, error: unknown): ReaderFailure {
   }
   if (status === 503 && code === 'auth_unavailable') return { kind: 'unavailable' }
   if (status === 404) return { kind: 'not_found' }
+  // It did not arrive in time: to the page, a slow network like any other.
+  if (status === 408) return { kind: 'network' }
   if (code === 'blocked' || code === 'nickname_required') return { kind: code }
   if (status < 500 && code) return { kind: 'refused', code }
   return { kind: 'server' }

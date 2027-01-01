@@ -64,15 +64,17 @@ async def sitemap_xml(session: AsyncSession, *, public_site_url: str, with_autho
     return _serialize(urlset)
 
 
-def author_of(user_id: str | None, pen_name: str | None, *, with_authors: bool) -> str:
+def author_of(user_id: str | None, name: str | None, *, with_authors: bool) -> str:
     """Who wrote a post, as the feed names them: the one place that says so."""
     # before the switch is looked at, or the post would pass for the site owner's
     if user_id == KEPT_OWNER:
         return services.FORMER_AUTHOR
-    if not with_authors:
-        return "curry"
     # a name can be nothing but characters XML cannot hold
-    return clean_xml(pen_name or "") or "curryxu"
+    pen_name = clean_xml(name or "") if with_authors else ""
+    # only a post with no account is the site owner's
+    if user_id is None:
+        return (pen_name or "curryxu") if with_authors else "curry"
+    return pen_name or "未署名"
 
 
 def _add_text(parent: ElementTree.Element, name: str, text: str) -> ElementTree.Element:

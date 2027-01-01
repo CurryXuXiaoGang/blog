@@ -13,7 +13,7 @@ from sqlalchemy.orm import aliased
 
 from app.content.authors.models import AuthorProfile
 from app.content.models import Language, Post, PostSlug, PostStatus, PostWorkingCopy
-from app.core.db.ownership import owned_by
+from app.core.db.ownership import owned_by, same_owner
 
 
 def _published() -> Select[Post, str]:
@@ -31,7 +31,7 @@ def _with_profile(
     """Each post also with its writer's profile, if there is one."""
     # NULL, the site owner, matches NULL; one profile per account, so no row is repeated
     joined = statement.add_columns(AuthorProfile).outerjoin(
-        AuthorProfile, Post.user_id.is_not_distinct_from(AuthorProfile.user_id)
+        AuthorProfile, same_owner(Post.user_id, AuthorProfile.user_id)
     )
     return cast("Select[Post, str, AuthorProfile | None]", joined)
 
@@ -192,7 +192,7 @@ async def list_published_versions(
             AuthorProfile.name,
             AuthorProfile.handle,
         )
-        .outerjoin(AuthorProfile, Post.user_id.is_not_distinct_from(AuthorProfile.user_id))
+        .outerjoin(AuthorProfile, same_owner(Post.user_id, AuthorProfile.user_id))
         .order_by(Post.published_at.desc(), Post.id.desc())
     )
     return (await session.execute(statement)).all()
@@ -205,7 +205,7 @@ async def list_published_addresses(
     statement = (
         _published()
         .with_only_columns(PostSlug.slug, Post.updated_at, AuthorProfile.handle)
-        .outerjoin(AuthorProfile, Post.user_id.is_not_distinct_from(AuthorProfile.user_id))
+        .outerjoin(AuthorProfile, same_owner(Post.user_id, AuthorProfile.user_id))
         .order_by(Post.published_at.desc(), Post.id.desc())
     )
     return (await session.execute(statement)).all()
@@ -230,7 +230,7 @@ async def list_feed_entries(
             Post.user_id,
             AuthorProfile.name,
         )
-        .outerjoin(AuthorProfile, Post.user_id.is_not_distinct_from(AuthorProfile.user_id))
+        .outerjoin(AuthorProfile, same_owner(Post.user_id, AuthorProfile.user_id))
         .order_by(Post.published_at.desc(), Post.id.desc())
         .limit(limit)
     )
@@ -279,6 +279,18 @@ async def count_drafts(session: AsyncSession, *, owner_id: str | None) -> int:
             PostWorkingCopy.deleted_at.is_(None),
             Post.id.is_(None),
         )
+    )
+    return (await session.execute(statement)).scalar_one()
+
+
+async def count_created_drafts_since(
+    session: AsyncSession, since: datetime, *, owner_id: str | None
+) -> int:
+    """Working copies made at `since` or later, whether or not they are deleted or published."""
+    statement = (
+        select(func.count())
+        .select_from(PostWorkingCopy)
+        .where(owned_by(PostWorkingCopy.user_id, owner_id), PostWorkingCopy.created_at >= since)
     )
     return (await session.execute(statement)).scalar_one()
 

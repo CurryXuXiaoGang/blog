@@ -32,6 +32,6 @@ async def export_my_data(
     return await data_service.export_reader(session, identity.sub)
 
 
-@data_router.delete("/data", status_code=204, responses=problem_responses(401, 403, 503))
+@data_router.delete("/data", status_code=204, responses=problem_responses(401, 403, 429, 503))
 async def erase_my_data(session: _Session, identity: _Reader) -> None:
     await data_service.erase_own_data(session, identity.sub)

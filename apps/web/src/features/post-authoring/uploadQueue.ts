@@ -8,7 +8,7 @@ import { identityKey, isIdentityFailure } from './AuthNotice'
 import type { Problem } from './messages'
 import type { Added } from './imageMarkdown'
 import type { ProcessedImage } from './processImage'
-import { refusalProblem } from './reasons'
+import { refusalProblem, tooFastProblem } from './reasons'
 
 const AT_MOST = 10
 
@@ -39,7 +39,9 @@ export type Place = { at: number; text: string }
 
 /** 这样的失败，后面排队的试了也一样 */
 export const stopsQueue = (failure: AdminFailure | undefined) =>
-  failure?.kind === 'login_required' || (failure?.kind === 'refused' && failure.stops === true)
+  failure?.kind === 'login_required' ||
+  failure?.kind === 'too_fast' ||
+  (failure?.kind === 'refused' && failure.stops === true)
 
 type Deps = {
   process(file: File): Promise<ProcessedImage>
@@ -57,6 +59,7 @@ type Deps = {
 
 function reason(failure: AdminFailure): Problem {
   if (failure.kind === 'refused') return refusalProblem(failure.code, failure.params)
+  if (failure.kind === 'too_fast') return tooFastProblem(failure.seconds)
   if (failure.kind === 'network') return { key: 'noConnection' }
   if (failure.kind === 'timeout') return { key: 'slowTimeout' }
   return { key: isIdentityFailure(failure) ? identityKey(failure.kind) : 'serverBroke' }

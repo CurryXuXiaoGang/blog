@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import httpx
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.admin_router import admin_router
 from app.content.models import PostWorkingCopy
 from app.core import admin
+from app.core.quota import KeyedWindowCounter
 from app.core.readers.models import DeletedAccount
 from app.core.schemas import CamelModel
 from app.core.writers import AuthorAccount, is_listed
@@ -31,6 +33,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    same_app_client,
     token,
 )
 
@@ -600,3 +603,161 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
         answers = await _answers(client, operations)
 
     assert answers == _refused(operations, 403, code)
+
+
+_NOW = datetime(2030, 1, 1, 4, 0, tzinfo=UTC)
+
+
+def _one_write_a_minute(app: FastAPI, now: datetime = _NOW) -> KeyedWindowCounter:
+    """With room for one, a second count of anything shows at once."""
+    app.state.clock = lambda: now
+    rate = app.state.write_rate = KeyedWindowCounter(1, 60)
+    return rate
+
+
+async def test_写请求的频率上限__连续写(postgres_url: str, db_session: AsyncSession) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    app = build_app(postgres_url)
+    now = _NOW
+    app.state.clock = lambda: now
+    post_id = str(uuid.uuid4())
+    one = f"{_POSTS}/{post_id}"
+    saved = {"slug": "", "title": "标题", "summary": "", "bodyMarkdown": "", "version": 1}
+
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as writer,
+        same_app_client(app, sub=WRITER_B) as other,
+    ):
+        created = await writer.post(_POSTS, json={"id": post_id, "title": "标题"})
+        saves = [await writer.put(one, json=saved) for _ in range(119)]
+        now = _NOW + timedelta(seconds=20)
+        refused = await writer.put(one, json={**saved, "title": "改过"})
+        read = await writer.get(one)
+        others = await other.post(_POSTS, json={"id": str(uuid.uuid4())})
+        now = _NOW + timedelta(seconds=60)
+        later = await writer.put(one, json={**saved, "title": "改过"})
+
+    assert created.status_code == 201, created.text
+    assert {r.status_code for r in saves} == {200}
+    _assert_refused(refused, 429, "too_fast")
+    assert refused.json()["message"] == "操作太快，40 秒后再试"
+    assert refused.json()["retryAfterSeconds"] == 40
+    assert refused.headers["retry-after"] == "40"
+    # reading goes on, and shows that nothing was written
+    assert read.status_code == 200, read.text
+    assert (read.json()["title"], read.json()["version"]) == ("标题", 1)
+    assert others.status_code == 201, others.text
+    assert later.status_code == 200, later.text
+
+
+async def test_写请求的频率上限__站长不受限(postgres_url: str) -> None:
+    app = build_app(postgres_url)
+    app.state.clock = lambda: _NOW
+    post = {"id": str(uuid.uuid4()), "title": "标题"}
+
+    async with admin_client(postgres_url, app=app) as owner:
+        answers = [(await owner.post(_POSTS, json=post)).status_code for _ in range(121)]
+        rate = _one_write_a_minute(app)
+        answers.append((await owner.post(_POSTS, json=post)).status_code)
+
+    assert answers == [201] + [200] * 121
+    assert rate.take(AUTHOR, _NOW) == 0, "the owner's writes are not even counted"
+
+
+async def test_写请求的频率上限__一次请求只计一次且读不计(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url)
+    _one_write_a_minute(app)
+    post = {"id": str(uuid.uuid4()), "title": "标题"}
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        before = await writer.get(_POSTS)
+        first = await writer.post(_POSTS, json=post)
+        second = await writer.post(_POSTS, json=post)
+        after = await writer.get(_POSTS)
+
+    assert (before.status_code, first.status_code, after.status_code) == (200, 201, 200)
+    _assert_refused(second, 429, "too_fast")
+
+
+@pytest.mark.parametrize(
+    ("reason", "status", "code"),
+    [
+        ("已注销", 401, "unauthenticated"),
+        ("不在名单", 403, "not_author"),
+        ("未过两步验证", 403, "mfa_required"),
+        ("错误来源", 403, "origin_not_allowed"),
+    ],
+)
+async def test_写请求的频率上限__被拒绝的请求不计(
+    postgres_url: str, db_session: AsyncSession, reason: str, status: int, code: str
+) -> None:
+    if reason != "不在名单":
+        await add_writer(db_session, WRITER)
+    if reason == "已注销":
+        db_session.add(DeletedAccount(user_id=WRITER))
+        await db_session.commit()
+    app = build_app(postgres_url)
+    # the present: the app clears the marks of accounts deleted more than a day ago
+    now = datetime.now(UTC)
+    rate = _one_write_a_minute(app, now)
+
+    async with admin_client(
+        postgres_url,
+        app=app,
+        sub=WRITER,
+        mfa=reason != "未过两步验证",
+        origin="https://curryxu.com" if reason == "错误来源" else SITE,
+    ) as writer:
+        answers = [await writer.post(_POSTS, json={"id": str(uuid.uuid4())}) for _ in range(2)]
+
+    for answer in answers:
+        _assert_refused(answer, status, code)
+    assert rate.take(WRITER, now) == 0, "a refused request was counted"
+
+
+async def test_写请求的频率上限__每一个写路由都受限读路由都不受限(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url)
+    rate = _one_write_a_minute(app)
+    assert rate.take(WRITER, _NOW) == 0
+    operations = _admin_operations(app)
+    writes = {(method, path) for method, path in operations if method not in ("GET", "HEAD")}
+    image = "/api/v1/admin/media/{media_id}"
+    # so that finding nothing cannot pass
+    assert writes >= {
+        ("POST", _POSTS),
+        ("PUT", "/api/v1/admin/profile"),
+        ("PUT", image),
+        ("POST", f"{image}/delete"),
+        ("POST", f"{image}/restore"),
+    }
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        answers = await _answers(writer, operations)
+
+    limited = (429, "too_fast", _NO_STORE)
+    assert {operation for operation, got in answers.items() if got == limited} == writes
+
+
+def test_写请求的频率上限__每分钟一百二十次且过期就清掉(postgres_url: str) -> None:
+    state = build_app(postgres_url).state
+
+    assert (state.write_rate.limit, state.write_rate.window_seconds) == (120, 60)
+    # cleared by the loop that clears every counter kept by account id
+    assert any(counter is state.write_rate for counter in state.account_counters)
+
+
+def test_写请求的频率上限__每个写作路由都声明429(postgres_url: str) -> None:
+    app = build_app(postgres_url)
+    paths = app.openapi()["paths"]
+
+    for method, path in _admin_operations(app):
+        # HEAD is left out of the schema (export-repeat design D12)
+        if method != "HEAD":
+            assert "429" in paths[path][method.lower()]["responses"], (method, path)

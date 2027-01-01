@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable, Coroutine
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
@@ -12,15 +12,45 @@ from starlette.types import Receive, Scope, Send
 
 from app.content.author_data import service
 from app.content.author_data.schemas import LeaveInput, MyData
-from app.core.admin import AuthorRoute, current_writer, require_author
+from app.core.admin import AuthorRoute, current_writer, identify, require_author
 from app.core.db.session import get_session
+from app.core.errors import TooManyRequestsError
+from app.core.places import RETRY_SECONDS, is_site_owner
 from app.core.problem import problem_responses
+
+
+class _MyDataRoute(AuthorRoute):
+    """An account leaves once at a time (update-guest-limits design D16): refused before anything
+    asks the database, which a dependency would be too late for."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+        if not self.path.endswith("/leave"):
+            return handler
+
+        async def leaving(request: Request) -> Response:
+            account = (await identify(request)).sub
+            if is_site_owner(request, account):  # told that the owner cannot leave
+                return await handler(request)
+            slots = request.app.state.leave_slots
+            if not slots.enter(account):
+                raise TooManyRequestsError(
+                    "上一次退出还在处理，请稍后再试", RETRY_SECONDS, extra={"code": "leave_busy"}
+                )
+            request.state.is_leaving = True  # for app.core.bodies
+            try:
+                return await handler(request)
+            finally:
+                slots.leave(account)
+
+        return leaving
+
 
 my_data_router = APIRouter(
     prefix="/admin/my-data",
-    route_class=AuthorRoute,
+    route_class=_MyDataRoute,
     dependencies=[Depends(require_author)],
-    responses=problem_responses(400, 401, 403, 413, 503),
+    responses=problem_responses(400, 401, 403, 408, 413, 429, 503),
 )
 
 

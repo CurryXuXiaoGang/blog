@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import PostStatus
-from tests.integration.admin_client import AUTHOR, WRITER, WRITER_B, admin_client
+from tests.integration.admin_client import AUTHOR, WRITER, WRITER_B, admin_client, build_app
 from tests.integration.posts_factory import make_post, make_profile
 
 _URL = "/api/v1/posts"
@@ -306,7 +308,77 @@ async def test_文章结构化数据__有资料时不带无署名标记(
     assert "unsigned" not in (await reader.get(f"{_URL}/own")).json()
 
 
-async def test_文章结构化数据__开关关闭(client: AsyncClient, db_session: AsyncSession) -> None:
+async def test_文章结构化数据__开关关闭时别人的文章(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
     await make_post(db_session, "none", published_at=_T, user_id=WRITER_B)
 
-    assert "unsigned" not in (await client.get(f"{_URL}/none")).json()
+    body = (await client.get(f"{_URL}/none")).json()
+
+    assert (body["author"], body["guest"], body["unsigned"]) == (None, True, True)
+
+
+@pytest.mark.parametrize(
+    ("profiles", "pen_name"), [(False, "站长笔名"), (True, "站长笔名"), (True, None)]
+)
+async def test_公开文章详情接口__站长的响应不变(
+    postgres_url: str, db_session: AsyncSession, profiles: bool, pen_name: str | None
+) -> None:
+    if pen_name is not None:
+        await make_profile(db_session, "curry", pen_name, user_id=None)
+    await make_post(db_session, "own", published_at=_T, title="标题")
+    app = build_app(postgres_url, author_profiles_enabled=profiles)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
+        content = (await anonymous.get(f"{_URL}/own")).content
+
+    named = profiles and pen_name is not None
+    expected: dict[str, object] = {
+        "slug": "own",
+        "title": "标题",
+        "summary": "摘要",
+        "coverImageUrl": None,
+        "url": "https://blog.curryxu.com/posts/own/",
+        "publishedAt": "2026-01-01T08:00:00Z",
+        "updatedAt": "2026-01-01T08:00:00Z",
+        "readingMinutes": 1,
+        "language": "zh",
+        "author": {"name": pen_name, "handle": "curry", "departed": False} if named else None,
+        "bodyMarkdown": "",
+        "previous": None,
+        "next": None,
+        "tags": [],
+        **({"unsigned": True} if profiles and not named else {}),
+    }
+    assert content == json.dumps(expected, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+@pytest.mark.parametrize("profiles", [True, False])
+async def test_公开文章详情接口__别人的文章带标记(
+    postgres_url: str, db_session: AsyncSession, profiles: bool
+) -> None:
+    await make_profile(db_session, "curry", "站长笔名", user_id=None)
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await make_post(db_session, "own", published_at=_T)
+    await make_post(db_session, "jia", published_at=_T, user_id=WRITER)
+    await make_post(db_session, "left", published_at=_T, user_id="departed")
+    app = build_app(postgres_url, author_profiles_enabled=profiles)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as anonymous:
+        responses = [await anonymous.get(f"{_URL}/{slug}") for slug in ("own", "jia", "left")]
+
+    own, jia, left = (response.json() for response in responses)
+    assert "guest" not in own
+    assert (jia["guest"], left["guest"]) == (True, True)
+    # a name is there to be given for each with profiles on, and for whoever left always
+    assert "unsigned" not in own
+    assert "unsigned" not in left
+    assert left["author"] == {"name": "已注销的作者", "handle": None, "departed": True}
+    if profiles:
+        assert jia["author"]["name"] == "林一"
+        assert "unsigned" not in jia
+    else:
+        assert (jia["author"], jia["unsigned"]) == (None, True)
+    for response in responses:
+        assert WRITER not in response.text
+        assert AUTHOR not in response.text

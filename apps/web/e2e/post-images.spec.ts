@@ -114,6 +114,91 @@ test('很宽的外部图片在 320px 不超过正文栏，地址和尺寸不改'
   expect(await fitsAcross(page)).toBe(true)
 })
 
+// ─── 别人文章里的外部图片显示成链接 ──────────────────────────────────────────
+
+const GUEST = 'e2e-guest-author'
+const NOT_AN_IMAGE = '/api/v1/posts/read-as-an-image'
+
+/** Every way the specification names, each with an address of its own; this site's image is last. */
+const ALL_FORMS = [
+  '![示例](https://example.com/markdown.png)',
+  '<img src="https://example.com/img.png" srcset="https://example.com/srcset.png 2x" alt="手写">',
+  '<picture><source srcset="https://example.com/source.webp"><img src="https://example.com/picture.png" alt="多种"></picture>',
+  '<img src="//example.com/no-protocol.png" alt="无协议">',
+  `<img src="${NOT_AN_IMAGE}" alt="接口">`,
+  '<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="内嵌">',
+  '<video src="https://example.com/video.mp4" poster="https://example.com/poster.png" autoplay></video>',
+  '<audio src="https://example.com/audio.mp3" preload="auto"></audio>',
+  '<p style="background: url(https://example.com/style.png)">带样式的一段</p>',
+  '<svg><image href="https://example.com/svg.png"></image></svg>',
+  '<link rel="prefetch" href="https://example.com/prefetch">',
+  '一段正文。\n\n'.repeat(80),
+  `![本站](${LOCAL})`,
+].join('\n\n')
+
+test('别人文章里的外部图片显示成链接 / 各种写法：打开并滚到底，浏览器不向站外要任何内容', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const publishedAt = '2026-12-20T00:00:00Z'
+  seedPosts([
+    { slug: 'guest', title: '示例甲', body: ALL_FORMS, publishedAt, userId: GUEST },
+    { slug: 'owner', title: '示例', body: ALL_FORMS, publishedAt },
+  ])
+  await page.goto('/write')
+  const png = (await screenshot(page, 1600, 1200)).buffer
+  const picture = { contentType: 'image/png', body: png }
+  await page.route('**/media/**', (route) => route.fulfill(picture))
+  // Recorded as any other request, and answered here: nothing leaves this computer.
+  await context.route(/^https?:\/\/(?!localhost[:/])/, (route) => route.fulfill(picture))
+  let requests: string[] = []
+  context.on('request', (request) => requests.push(request.url()))
+
+  const site = new URL(baseURL!).origin
+  const readToTheEnd = async (slug: string) => {
+    requests = []
+    await page.goto(`/posts/${slug}/`, { waitUntil: 'networkidle' })
+    const last = page.getByRole('img', { name: '本站' })
+    // Lazy images are read as they come near: pass all of them on the way down.
+    for (const image of await postBody(page).locator('img').all())
+      await image.scrollIntoViewIfNeeded()
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await expect.poll(() => loaded(last)).toBe(1600)
+    await page.waitForLoadState('networkidle')
+    const asked = requests.map((url) => new URL(url))
+    return {
+      origins: [...new Set(asked.map(({ origin }) => origin))],
+      outside: asked.filter(({ host }) => host === 'example.com').map(({ pathname }) => pathname),
+      notAnImage: asked.filter(({ pathname }) => pathname === NOT_AN_IMAGE).length,
+    }
+  }
+
+  // The same text by the site owner is seen to ask for them, so the record can be trusted.
+  const byOwner = await readToTheEnd('owner')
+  expect(byOwner.outside.sort()).toEqual([
+    '/img.png',
+    '/markdown.png',
+    '/no-protocol.png',
+    '/picture.png',
+  ])
+  expect(byOwner.notAnImage).toBe(1)
+
+  const byGuest = await readToTheEnd('guest')
+  expect(byGuest.outside).toEqual([])
+  expect(byGuest.notAnImage).toBe(0)
+  // The site itself, and the login service every page asks who is reading.
+  for (const origin of byGuest.origins) expect([site, 'http://localhost:5175']).toContain(origin)
+
+  await expect(postBody(page).locator('img')).toHaveCount(1)
+  for (const name of ['示例', '手写', '多种', '无协议'])
+    await expect(postBody(page).getByRole('link', { name })).toHaveAttribute(
+      'href',
+      /^https?:\/\/example\.com\//,
+    )
+  for (const words of ['接口', '内嵌']) await expect(postBody(page)).toContainText(words)
+})
+
 test('草稿预览看得到图，公开地址 404；登录过期时续期一次后照样看得到', async ({
   page,
   context,

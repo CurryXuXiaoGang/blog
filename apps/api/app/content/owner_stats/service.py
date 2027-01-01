@@ -1,0 +1,84 @@
+"""What the site owner's console is told (owner-stats)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.content.authors.repositories import find_profile
+from app.content.owner_stats import repositories
+from app.content.owner_stats.schemas import (
+    AccountDetail,
+    AccountNumbers,
+    Accounts,
+    DayViews,
+    Moment,
+    Overview,
+    TopPost,
+)
+from app.core.quota import day_start
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER
+
+_TOP_POSTS = 5
+_LATEST = 50
+# they stand where a departed writer's id stood, and are nobody's account
+_MARKERS = (REMOVED_OWNER, KEPT_OWNER)
+
+
+async def overview(session: AsyncSession, days: int, now: datetime) -> Overview:
+    """The `days` Asia/Shanghai days up to yesterday; none before the first total."""
+    today = day_start(now).date()
+    since = await repositories.first_view_day(session)
+    # without a total there is no day to report, only the posts' own counts
+    start = max(since or today, today - timedelta(days=days))
+    totals = await repositories.views_by_day(session, start, today)
+    dates = (start + timedelta(days=offset) for offset in range((today - start).days))
+    daily = [DayViews(date=day, views=totals.get(day, 0)) for day in dates]
+    top = await repositories.top_posts(session, _TOP_POSTS)
+    return Overview(
+        daily=daily,
+        since=since,
+        views=sum(day.views for day in daily),
+        top_posts=[TopPost(title=title, views=views) for title, views in top],
+    )
+
+
+async def _numbers(session: AsyncSession, account_id: str, owner_id: str) -> AccountNumbers:
+    published = 0
+    if account_id not in _MARKERS:
+        # the owner's posts are stored under NULL
+        writer = None if account_id == owner_id else account_id
+        published = await repositories.count_published(session, writer)
+    return AccountNumbers(
+        published_posts=published,
+        likes_and_favorites=await repositories.count_reactions(session, account_id),
+    )
+
+
+# a few queries for each of at most 50 accounts, asked by one person
+async def accounts(session: AsyncSession, ids: Sequence[str], owner_id: str) -> Accounts:
+    return Accounts(
+        users={account_id: await _numbers(session, account_id, owner_id) for account_id in ids}
+    )
+
+
+async def account(session: AsyncSession, account_id: str, owner_id: str) -> AccountDetail:
+    numbers = await _numbers(session, account_id, owner_id)
+    pen_name: str | None = None
+    times: Sequence[datetime | None] = []
+    if account_id not in _MARKERS:
+        writer = None if account_id == owner_id else account_id
+        profile = await find_profile(session, writer)
+        pen_name = profile.name if profile else None
+        times = await repositories.publication_times(session, writer, _LATEST)
+    return AccountDetail(
+        pen_name=pen_name,
+        published_posts=numbers.published_posts,
+        likes_and_favorites=numbers.likes_and_favorites,
+        # the check constraint gives every published post its time
+        published=[Moment(at=at) for at in times if at],
+        # the site has no review of submissions yet (design D9)
+        pending=[],
+    )
