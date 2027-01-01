@@ -69,13 +69,13 @@
 #### Scenario: 三种说明的中英文
 - **GIVEN** 界面语言分别为中文与英文
 - **WHEN** 没开始过、被停写、开放写作关闭而开始过的账号分别打开 /write
-- **THEN** 标题依次是「先填一下笔名」「你的写作已在 2027-01-05 14:03:22 被站长停掉」「写作暂时关闭」
-- **AND** 英文依次是 “Choose a pen name first”“The site owner stopped your writing on 2027-01-05 14:03:22”“Writing is paused for now”，没有中文
+- **THEN** 标题依次是「先填一下笔名」「站长在 2027-01-05 14:03:22（北京时间）停了你的写作」「写作暂时关闭」
+- **AND** 英文依次是 “Choose a pen name first”“The site owner stopped your writing on 2027-01-05 14:03:22 (Beijing time)”“Writing is paused for now”，没有中文
 
 #### Scenario: 编辑途中被停写
 - **GIVEN** 甲正在编辑，站长停掉了甲的写作
 - **WHEN** 自动保存
-- **THEN** 输入仍在本机，页面写「你的写作已在 2027-01-05 14:03:22 被站长停掉」、申诉办法与「导出或退出写作」链接
+- **THEN** 输入仍在本机，页面写「站长在 2027-01-05 14:03:22（北京时间）停了你的写作」、申诉办法与「导出或退出写作」链接
 
 ### Requirement: 写作页面外壳与收录
 站点 MUST 在 /write、/write/edit 与 /write/images 提供写作页面。页面的初始 HTML MUST NOT 含任何文章内容，且与请求是否带登录 Cookie 无关；三页 MUST 声明不被搜索引擎收录。页眉、页脚与公开页面 MUST NOT 链接到它们，只有博客首页的「写文章」例外（什么时候出现见「首页的写文章入口」）。
