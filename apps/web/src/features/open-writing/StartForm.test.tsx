@@ -68,18 +68,18 @@ describe('开始写作', () => {
     {
       lang: 'zh' as const,
       title: '开始写作',
-      note: '笔名、主页地址和简介会公开，站长通过你的第一篇文章时一起公开。',
+      note: '站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。',
       fields: ['笔名', '主页地址', '简介（可不填）'],
-      hint: '2 到 30 个小写字母、数字或连字符。定下以后不能改。',
+      hint: '例如 blog.curryxu.com/authors/linyi/。用 2 到 30 个小写字母、数字或连字符，定下以后不能改。',
       agreement: '我看过并同意作者守则、用户协议和隐私政策',
       links: ['作者守则', '用户协议', '隐私政策'],
     },
     {
       lang: 'en' as const,
       title: 'Start writing',
-      note: 'Your pen name, page address and bio are public. They appear when the site owner approves your first post.',
+      note: 'Your pen name, page address and bio become public once the site owner approves your first post.',
       fields: ['Pen name', 'Page address', 'Bio (optional)'],
-      hint: '2 to 30 lowercase letters, digits or hyphens. You can’t change it later.',
+      hint: 'For example, blog.curryxu.com/authors/linyi/. Use 2 to 30 lowercase letters, digits or hyphens. You can’t change it later.',
       agreement:
         'I have read and agree to the author guidelines, the Terms of Service and the Privacy Policy',
       links: ['author guidelines', 'Terms of Service', 'Privacy Policy'],
@@ -157,15 +157,13 @@ describe('开始写作', () => {
     expect(api.startWriting).not.toHaveBeenCalled()
     expect(box('笔名')).toHaveAccessibleDescription('笔名要 1 到 30 个字符')
     expect(box('主页地址').getAttribute('aria-describedby')).toContain('-error')
-    expect(box('主页地址')).toHaveAccessibleDescription(
-      /主页地址要 2 到 30 个小写字母、数字或连字符/,
-    )
+    expect(box('主页地址')).toHaveAccessibleDescription(/地址格式不对，请照下面的要求改/)
     expect(agree()).toHaveAccessibleDescription('要先同意才能开始')
     expect(document.activeElement).toBe(box('笔名'))
   })
 
   it.each([
-    ['handle', 'handle_invalid', '主页地址', '主页地址要 2 到 30 个小写字母、数字或连字符'],
+    ['handle', 'handle_invalid', '主页地址', '地址格式不对，请照下面的要求改'],
     ['handle', 'handle_taken', '主页地址', '这个地址已被使用'],
     ['handle', 'handle_retired', '主页地址', '这个地址不能用'],
     ['name', 'name_taken', '笔名', '这个笔名已经有人用了'],
@@ -184,6 +182,56 @@ describe('开始写作', () => {
     expect(screen.queryByText('服务器的话')).toBeNull()
     kept()
     expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      'zh',
+      '开始写作',
+      '主页地址',
+      '地址格式不对，请照下面的要求改',
+      '例如 blog.curryxu.com/authors/linyi/。用 2 到 30 个小写字母、数字或连字符，定下以后不能改。',
+    ],
+    [
+      'en',
+      'Start writing',
+      'Page address',
+      'That address doesn’t fit the rule below',
+      'For example, blog.curryxu.com/authors/linyi/. Use 2 to 30 lowercase letters, digits or hyphens. You can’t change it later.',
+    ],
+  ] as const)('地址格式不对（%s）：要求显示在错误下面', async (lang, button, label, why, hint) => {
+    await show(lang)
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    await settle()
+
+    const error = screen.getByText(why)
+    expect(error.compareDocumentPosition(screen.getByText(hint))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(box(label)).toHaveAccessibleDescription(`${why} ${hint}`)
+  })
+
+  it.each([
+    [
+      { kind: 'start_limit', seconds: 5 },
+      'You can start writing up to 3 times in 24 hours. Try again in about 1 hour.',
+    ],
+    [
+      { kind: 'start_limit', seconds: 3601 },
+      'You can start writing up to 3 times in 24 hours. Try again in about 2 hours.',
+    ],
+    [{ kind: 'too_fast', seconds: 42 }, 'Too many tries. Please wait a moment and try again.'],
+  ] as [AdminFailure, string][])('整张表的失败的英文（%o）', async (failure, said) => {
+    api.startWriting.mockResolvedValue(failed(failure))
+    await show('en')
+    const [name, handle] = screen.getAllByRole<HTMLInputElement>('textbox')
+    fireEvent.change(name!, { target: { value: 'Lin' } })
+    fireEvent.change(handle!, { target: { value: 'linyi' } })
+    fireEvent.click(agree())
+    fireEvent.click(screen.getByRole('button', { name: 'Start writing' }))
+    await settle()
+
+    expect(screen.getByRole('alert').textContent).toBe(said)
   })
 
   it.each([
@@ -306,7 +354,7 @@ describe('开始写作', () => {
     [{ kind: 'mfa_required' }, '需要两步验证'],
     [
       { kind: 'writing_stopped', stoppedAt: 1799129002, canLeave: false },
-      '你的写作已在 2027-01-05 14:03:22 被站长停掉',
+      '站长在 2027-01-05 14:03:22（北京时间）停了你的写作',
     ],
   ] as [AdminFailure, string][])('打开时不能填（%o）：只显示原因', async (failure, title) => {
     api.me.mockResolvedValue(failed(failure))

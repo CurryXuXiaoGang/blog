@@ -296,7 +296,9 @@ describe('身份不够时的页面', () => {
 
     expect(field('标题')).toHaveValue('改过')
     expect(readBackup(ID)?.title).toBe('改过')
-    expect(screen.getByText('你的写作已在 2027-01-05 14:03:22 被站长停掉')).toBeInTheDocument()
+    expect(
+      screen.getByText('站长在 2027-01-05 14:03:22（北京时间）停了你的写作'),
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '导出或退出写作' })).toHaveAttribute(
       'href',
       '/write/data',

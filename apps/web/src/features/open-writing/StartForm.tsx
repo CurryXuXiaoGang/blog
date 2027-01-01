@@ -7,7 +7,6 @@ import {
   Field,
   fieldProblem,
   isIdentityFailure,
-  tooFastProblem,
   useHeading,
   useWriteText,
   writeStyles,
@@ -183,12 +182,12 @@ export default function StartForm({ authUrl, version }: Props) {
         return t('guidelinesChanged')
       case 'writers_full':
         return t('writersFull')
-      case 'start_limit':
-        return t('startLimit', { n: Math.max(1, Math.ceil(refused.seconds / 3600)) })
-      case 'too_fast': {
-        const { key, values } = tooFastProblem(refused.seconds)
-        return write(key, values)
+      case 'start_limit': {
+        const n = Math.max(1, Math.ceil(refused.seconds / 3600))
+        return t(n === 1 ? 'startLimitOne' : 'startLimit', { n })
       }
+      case 'too_fast':
+        return t('tooFast', { n: Math.max(1, refused.seconds) })
       default:
         return t('startFailed')
     }
