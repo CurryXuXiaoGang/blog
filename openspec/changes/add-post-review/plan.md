@@ -145,6 +145,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring`；`make e2e E2E_ARGS="e2e/write-review.spec.ts"`
 - Commit: `feat(web): show why a post was returned before it is submitted again`
 
+### Task 14: 不在名单里的作者的提交不显示（与写作页的任务可以同时做）
+- OpenSpec tasks: 2.7
+- Proves: post-review / 不在名单里的作者的提交不显示；design D20
+- Files: Modify `app/content/review/repositories.py`；Create `tests/integration/test_review_off_list.py`
+- Interfaces: 接口不变。只在 `_waits_as_submitted` 里加「`authors` 里有 `PostReview.user_id` 这一行」，列表、总数、`find_submission` 都经过它
+- RED: 规格三个场景。先证明现在的代码会把移出名单的那篇列出来、算进总数、给出详情和图片。分页：三篇里中间那篇藏起来，每页 1 条，逐页核对总数、条数、内容；空页也对。详情与图片的 404 和不存在的编号逐字节相同。加回名单后列出、能通过；另一篇能退回。一条测试守住「名单还在就照常显示、能通过、能退回」，测试名写明是为了以后的停写。作者自己退出、注销的测试不变。
+- GREEN: 加一个条件，不改别处。
+- Verify: `test_review_off_list`、所有 `test_review_*`、`test_author_leave`；mypy、ruff
+- Commit: `feat(api): hide the submissions of an account that is off the list`
+
 ### Task 10: 收尾
 - OpenSpec tasks: 3.4
 - Proves: 全部
@@ -176,6 +186,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 2.2 | 5 |
 | 2.3、2.4 | 6 |
 | 2.5、2.6 | 7 |
+| 2.7 | 14 |
 | 3.1 | 8 |
 | 3.2、3.3 | 9 |
 | 3.5 | 13 |
