@@ -41,6 +41,8 @@
 | `tsc` / `eslint` / `prettier --check` | 通过 |
 | gitleaks（origin/main..HEAD） | no leaks found |
 
+GitHub 检查（779d961e）：check、security、make-check（整套单元与集成）、e2e（含经站点代理的 HEAD 与分段用例）全部通过。任务 2.2、5.1、6.1 据此勾选。
+
 ## OpenSpec Verify
 
 - 时间：2027-01-02 00:26（Asia/Shanghai）
