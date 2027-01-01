@@ -750,7 +750,7 @@ describe('最新与最热页签', () => {
     [{}, ['page', null], '/?page=2'],
     [{ sort: 'hot' }, [null, 'page'], '/?sort=hot&page=2'],
   ] as const)(
-    '最新与最热页签 / 在分类里看最热：首页 %j 的页签、当前项与翻页',
+    '最新与最热页签：首页 %j 的页签、当前项与翻页',
     async (query, [latest, hot], next) => {
       givenSorted([post('a', '甲')], ON, 11)
       const { container } = await openAt(query)
@@ -767,7 +767,7 @@ describe('最新与最热页签', () => {
     },
   )
 
-  it('最新与最热页签 / 没有文章的分类：首页没有文章时页签照旧', async () => {
+  it('最新与最热页签：首页没有文章时页签照旧', async () => {
     givenSorted([], ON, 0)
     await openAt({ sort: 'hot' })
 
