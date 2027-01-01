@@ -22,8 +22,20 @@ export default function RelatedPosts({ posts }: { posts: RelatedPost[] }) {
             >
               {post.title}
             </a>
-            <p className={styles.meta}>
-              <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+            <p className={post.author ? `${styles.meta} ${styles.byline}` : styles.meta}>
+              {post.author ? (
+                <>
+                  {/* The pen name as written: never translated, and in no known language. */}
+                  <a className="tap-target" href={`/authors/${post.author.handle}/`}>
+                    {post.author.name}
+                  </a>
+                  {' · '}
+                  <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+                </>
+              ) : (
+                // Alone, not after an empty slot: the page's inlined data would carry that too.
+                <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+              )}
             </p>
           </li>
         ))}

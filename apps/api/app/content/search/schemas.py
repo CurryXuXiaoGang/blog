@@ -2,8 +2,16 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from pydantic import Field
+
 from app.content.models import Language
+from app.content.schemas import Byline
 from app.core.schemas import CamelModel
+
+
+def _nobody(author: Byline | None) -> bool:
+    """Leaves the field out altogether: without a byline the response has no `author`."""
+    return author is None
 
 
 class Segment(CamelModel):
@@ -19,6 +27,7 @@ class SearchHit(CamelModel):
     published_at: datetime
     snippet: list[Segment]
     language: Language
+    author: Byline | None = Field(default=None, exclude_if=_nobody)
 
 
 class SearchPage(CamelModel):
@@ -33,6 +42,7 @@ class RelatedPost(CamelModel):
     title: str
     published_at: datetime
     language: Language
+    author: Byline | None = Field(default=None, exclude_if=_nobody)
 
 
 class RelatedPosts(CamelModel):

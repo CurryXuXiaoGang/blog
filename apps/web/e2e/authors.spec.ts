@@ -7,7 +7,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import { clearAuthors, clearPosts, compose, seedAuthor, seedPosts, type SeedPost } from './seed'
-import { expectTapTarget } from './tap'
+import { expectNoOverlap, expectTapTarget } from './tap'
 
 const INTRO = '这是 curry 的个人博客，记录技术思考与学习笔记。'
 const BIO = '写数据库与缓存。'
@@ -186,6 +186,86 @@ test.describe('首页最新文章列表 / 触屏', () => {
     await page.goto('/posts/lin-2/')
     await expectTapTarget(page, articleByline(page))
   })
+})
+
+test('文章结构化数据 / 字段取值：author 是笔名与作者主页', async ({ request, baseURL }) => {
+  seedTwoAuthors()
+
+  const html = await (await request.get('/posts/lin-1/')).text()
+  const block = /<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)![1]!
+
+  expect(JSON.parse(block)).toMatchObject({
+    author: { '@type': 'Person', name: '林一', url: `${baseURL}/authors/linyi/` },
+  })
+})
+
+test('作者主页的元信息 / 不存在或关闭：带 noindex，没有 canonical', async ({ request }) => {
+  const response = await request.get('/authors/nobody/')
+  const html = await response.text()
+
+  expect(response.status()).toBe(404)
+  expect(html).toMatch(/<meta name="robots" content="noindex/)
+  expect(html).not.toContain('rel="canonical"')
+})
+
+/** Posts alike enough to be found together and to be each other's related posts. */
+function seedAlikePosts(name: string): void {
+  seedAuthor({ userId: LIN, handle: 'linyi', name })
+  const about = (slug: string, title: string, day: number, userId?: string) =>
+    post(slug, title, day, { userId, body: '数据库索引让查询更快，缓存失效以后要重建索引。' })
+  seedPosts([
+    about('jia', '数据库索引与缓存', 1, LIN),
+    about('yi', '数据库索引的代价', 2),
+    about('bing', '数据库索引怎么选', 3, LIN),
+    post('cook', '做饭', 4, { body: '先洗米，再下锅。' }),
+  ])
+}
+
+const BYLINE_PAGES = [
+  { what: '搜索', path: `/search?q=${encodeURIComponent('索引')}`, within: 'main', bylines: 3 },
+  {
+    what: '相关文章',
+    path: '/posts/jia/',
+    within: 'section[aria-labelledby="related-posts"]',
+    bylines: 2,
+  },
+]
+
+for (const width of [390, 320]) {
+  test.describe(`搜索结果与相关文章署名 / 触屏 ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch: true })
+
+    for (const { what, path, within, bylines } of BYLINE_PAGES) {
+      test(`${what}带笔名：署名链接不小于 44×44，不压住标题链接`, async ({ page }) => {
+        seedAlikePosts('林一')
+        await page.goto(path)
+        const list = page.locator(`${within} ul`).last()
+        const authors = list.locator('a[href^="/authors/"]')
+        const titleLinks = await list.locator('a[href^="/posts/"]').all()
+
+        await expect(authors).toHaveCount(bylines)
+        expect(titleLinks).toHaveLength(bylines)
+        for (const author of await authors.all()) {
+          await expectTapTarget(page, author)
+          for (const title of titleLinks) await expectNoOverlap(author, title)
+        }
+        expect(await hasNoHorizontalScroll(page)).toBe(true)
+      })
+    }
+  })
+}
+
+test('搜索结果与相关文章署名 / 320px 宽最长笔名没有横向滚动', async ({ page }) => {
+  seedAlikePosts('W'.repeat(30))
+  await page.setViewportSize({ width: 320, height: 640 })
+  for (const { path, within, bylines } of BYLINE_PAGES) {
+    await page.goto(path)
+    await expect(page.locator(`${within} ul a[href="/authors/linyi/"]`).first()).toBeVisible()
+    await expect(page.locator(`${within} ul`).last().locator('a[href^="/authors/"]')).toHaveCount(
+      bylines,
+    )
+    expect(await hasNoHorizontalScroll(page), path).toBe(true)
+  }
 })
 
 test.describe('维护自己的资料', () => {

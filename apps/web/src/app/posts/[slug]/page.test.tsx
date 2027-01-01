@@ -2,7 +2,14 @@ import { render, screen, within } from '@testing-library/react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { countPostView, getPost, getPostLikes, getPostStats, relatedPosts } from '@/lib/api-client'
+import {
+  countPostView,
+  getAuthor,
+  getPost,
+  getPostLikes,
+  getPostStats,
+  relatedPosts,
+} from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { proxy } from '@/proxy'
 import PostPage, { generateMetadata } from './page'
@@ -13,6 +20,7 @@ vi.mock('@/lib/api-client', () => ({
   getPostStats: vi.fn(),
   countPostView: vi.fn(),
   getPostLikes: vi.fn(),
+  getAuthor: vi.fn(),
 }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -63,6 +71,9 @@ beforeEach(() => {
   vi.mocked(getPostLikes)
     .mockReset()
     .mockResolvedValue({ response: new Response(null, { status: 404 }) } as never)
+  vi.mocked(getAuthor)
+    .mockReset()
+    .mockResolvedValue({ data: { bio: '' } } as never)
 })
 
 afterEach(() => vi.restoreAllMocks())
@@ -390,6 +401,40 @@ describe('文章页的分享图与结构化数据', () => {
       mainEntityOfPage: POST.url,
     })
     expect(container.querySelector('b')).toBeNull()
+  })
+
+  const authorOf = async (data: object) => {
+    apiAnswers(200, { ...POST, ...data })
+    const { container } = await openArticle()
+    expect(jsonLd(container)).toHaveLength(1)
+    expect(container.querySelector('b')).toBeNull()
+    return JSON.parse(jsonLd(container)[0]!.textContent!) as { author?: object }
+  }
+
+  it('文章结构化数据 / 字段取值：author 是笔名与作者主页', async () => {
+    const { author } = await authorOf({ author: { name: 'curry', handle: 'curry' } })
+
+    expect(author).toEqual({
+      '@type': 'Person',
+      name: 'curry',
+      url: 'https://blog.curryxu.com/authors/curry/',
+    })
+  })
+
+  it('文章结构化数据 / 笔名含标记字符：没有多出的元素，author.name 与笔名相同', async () => {
+    const name = `</script>&"'😀`
+    const { author } = await authorOf({ author: { name, handle: 'linyi' } })
+
+    expect(author).toMatchObject({ name })
+    expect(document.querySelectorAll('script:not([type="application/ld+json"])')).toHaveLength(0)
+  })
+
+  it('文章结构化数据 / 归属账号没有资料：没有 author 字段', async () => {
+    expect(await authorOf({ author: null, unsigned: true })).not.toHaveProperty('author')
+  })
+
+  it('文章结构化数据 / 开关关闭：author 恰是名为 curry 的 Person', async () => {
+    expect((await authorOf({ author: null })).author).toEqual({ '@type': 'Person', name: 'curry' })
   })
 
   it.each([500, undefined])('文章结构化数据 / 读不到文章（%s）时不输出', async (status) => {

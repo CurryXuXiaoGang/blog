@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import NoReturn
 from xml.etree import ElementTree
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +14,7 @@ from app.content.models import PostStatus, PostWorkingCopy
 from app.content.repositories import set_current_slug
 from app.core.db.session import get_session
 from tests.integration.admin_client import SITE, build_app
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 
 _SITEMAP = "/api/v1/sitemap.xml"
 _FEED = "/api/v1/feed.xml"
@@ -361,3 +362,127 @@ async def test_订阅源始终合法__没有文章(client: AsyncClient) -> None:
 
     assert feed.findall(f"{_A}entry") == []
     assert feed.findtext(f"{_A}updated") == "1970-01-01T00:00:00Z"
+
+
+# the account ids of the two other authors: neither file may ever hold one
+_LINYI = "account-linyi-7c1e"
+_DRAFTER = "account-drafter-93bd"
+
+
+def _authors(feed: ElementTree.Element) -> dict[str, str]:
+    """Each entry's title with the name of its author, which is all an author element holds."""
+    found = {}
+    for entry in feed.findall(f"{_A}entry"):
+        (author,) = entry.findall(f"{_A}author")
+        assert [child.tag for child in author] == [f"{_A}name"]
+        found[entry.findtext(f"{_A}title", "")] = author.findtext(f"{_A}name", "")
+    return found
+
+
+async def _two_authors(session: AsyncSession) -> None:
+    """The site owner and 林一, one published post each."""
+    await make_profile(session, "curry", "站长笔名", user_id=None)
+    await make_profile(session, "linyi", "林一", user_id=_LINYI)
+    await make_post(session, "owners", published_at=_at(1), updated_at=_at(2))
+    await make_post(session, "linyis", published_at=_at(3), updated_at=_at(4), user_id=_LINYI)
+
+
+async def test_订阅源内容__别的作者的条目(reader: AsyncClient, db_session: AsyncSession) -> None:
+    await _two_authors(db_session)
+
+    assert _authors(await _feed(reader)) == {"linyis": "林一", "owners": "站长笔名"}
+    assert _LINYI not in (await reader.get(_FEED)).text
+
+
+async def test_订阅源内容__归属账号没有资料(reader: AsyncClient, db_session: AsyncSession) -> None:
+    await make_post(db_session, "orphan", published_at=_at(1), user_id=_LINYI)
+
+    assert _authors(await _feed(reader)) == {"orphan": "curryxu"}
+    assert _LINYI not in (await reader.get(_FEED)).text
+
+
+async def test_订阅源内容__开关关闭(client: AsyncClient, db_session: AsyncSession) -> None:
+    await _two_authors(db_session)
+
+    assert _authors(await _feed(client)) == {"linyis": "curry", "owners": "curry"}
+    text = (await client.get(_FEED)).text
+    for hidden in ("林一", "站长笔名", _LINYI):
+        assert hidden not in text
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [("A&B <i> \"q\" 'a' 🎉\ufffe", "A&B <i> \"q\" 'a' 🎉"), ("\ufffe", "curryxu")],
+)
+async def test_订阅源内容__笔名含标记字符(
+    reader: AsyncClient, db_session: AsyncSession, name: str, shown: str
+) -> None:
+    await make_profile(db_session, "linyi", name, user_id=_LINYI)
+    await make_post(db_session, "marked", published_at=_at(1), user_id=_LINYI)
+
+    assert _authors(await _feed(reader)) == {"marked": shown}
+    assert _LINYI not in (await reader.get(_FEED)).text
+
+
+async def test_订阅源内容__改笔名后(reader: AsyncClient, db_session: AsyncSession) -> None:
+    await make_profile(db_session, "curry", "旧笔名", user_id=None)
+    post = await make_post(db_session, "kept", published_at=_at(1))
+    first = await reader.get(_FEED)
+
+    await make_profile(db_session, "curry", "新笔名", user_id=None)
+
+    after = await reader.get(_FEED, headers={"If-None-Match": first.headers["etag"]})
+    assert after.status_code == 200
+    assert after.headers["etag"] != first.headers["etag"]
+    feed = ElementTree.fromstring(after.content)
+    assert feed.findtext(f"{_A}entry/{_A}id") == f"urn:uuid:{post.id}"
+    assert _authors(feed) == {"kept": "新笔名"}
+
+
+async def test_站点地图__作者主页(reader: AsyncClient, db_session: AsyncSession) -> None:
+    await _two_authors(db_session)
+    await make_profile(db_session, "drafter", "乙", user_id=_DRAFTER)
+    await make_post(db_session, "draft", status="draft", published_at=None, user_id=_DRAFTER)
+    # published before "linyis" but updated after it: the page takes the latest update
+    await make_post(db_session, "older", published_at=_at(2), updated_at=_at(9), user_id=_LINYI)
+    await make_post(db_session, "orphan", published_at=_at(1, 7), user_id="account-orphan-51aa")
+
+    assert await _entries(reader) == {
+        f"{SITE}/": "2026-12-09T08:00:00Z",
+        f"{SITE}/posts/owners/": "2026-12-02T08:00:00Z",
+        f"{SITE}/posts/linyis/": "2026-12-04T08:00:00Z",
+        f"{SITE}/posts/older/": "2026-12-09T08:00:00Z",
+        f"{SITE}/posts/orphan/": "2026-12-01T07:00:00Z",
+        f"{SITE}/authors/curry/": "2026-12-02T08:00:00Z",
+        f"{SITE}/authors/linyi/": "2026-12-09T08:00:00Z",
+    }
+    assert "account-" not in (await reader.get(_SITEMAP)).text
+
+
+async def test_站点地图__作者主页_开关关闭(client: AsyncClient, db_session: AsyncSession) -> None:
+    await _two_authors(db_session)
+
+    assert await _entries(client) == {
+        f"{SITE}/": "2026-12-04T08:00:00Z",
+        f"{SITE}/posts/owners/": "2026-12-02T08:00:00Z",
+        f"{SITE}/posts/linyis/": "2026-12-04T08:00:00Z",
+    }
+    assert _LINYI not in (await client.get(_SITEMAP)).text
+
+
+async def test_站点地图__作者最后一篇下线后(reader: AsyncClient, db_session: AsyncSession) -> None:
+    await make_profile(db_session, "curry", "站长笔名", user_id=None)
+    await make_profile(db_session, "linyi", "林一", user_id=_LINYI)
+    await make_post(db_session, "owners", published_at=_at(1))
+    post = await make_post(db_session, "only", published_at=_at(2), user_id=_LINYI)
+    assert f"{SITE}/authors/linyi/" in await _entries(reader)
+
+    post.status = PostStatus.UNPUBLISHED
+    await db_session.commit()
+
+    assert set(await _entries(reader)) == {
+        f"{SITE}/",
+        f"{SITE}/posts/owners/",
+        f"{SITE}/authors/curry/",
+    }
+    assert _LINYI not in (await reader.get(_SITEMAP)).text

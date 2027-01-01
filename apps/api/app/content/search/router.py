@@ -29,7 +29,12 @@ async def search_posts(
     if seconds := state.search_rate.take(state.clock()):
         raise TooManyRequestsError("Too many searches", seconds, extra={"code": "search_busy"})
     found = await service.search_posts(
-        session, state.search_index, query, page=page, page_size=page_size
+        session,
+        state.search_index,
+        query,
+        page=page,
+        page_size=page_size,
+        with_authors=state.settings.author_profiles_enabled,
     )
     return cached_json(request, found, {})
 
@@ -38,5 +43,8 @@ async def search_posts(
 async def related_posts(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)], slug: str
 ) -> Response:
-    found = await service.related_posts(session, request.app.state.search_index, slug)
+    state = request.app.state
+    found = await service.related_posts(
+        session, state.search_index, slug, with_authors=state.settings.author_profiles_enabled
+    )
     return cached_json(request, found, {})

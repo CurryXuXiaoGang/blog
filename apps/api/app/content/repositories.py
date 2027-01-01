@@ -162,10 +162,13 @@ async def find_neighbour(
 
 async def list_published_versions(
     session: AsyncSession,
-) -> Sequence[Row[uuid.UUID, datetime, datetime | None, str, list[str], str]]:
+) -> Sequence[
+    Row[uuid.UUID, datetime, datetime | None, str, list[str], str, str | None, str | None]
+]:
     """What search needs to tell which published posts are new to it, newest first, with the
     tags they are matched by and their language: an update of either alone leaves `updated_at`
-    as it was."""
+    as it was. Each with its writer's pen name and handle, both None without a profile: a profile
+    changes without any of its posts doing so."""
     statement = (
         _published()
         .with_only_columns(
@@ -175,17 +178,23 @@ async def list_published_versions(
             PostSlug.slug,
             Post.tag_keys,
             Post.language,
+            AuthorProfile.name,
+            AuthorProfile.handle,
         )
+        .outerjoin(AuthorProfile, Post.user_id.is_not_distinct_from(AuthorProfile.user_id))
         .order_by(Post.published_at.desc(), Post.id.desc())
     )
     return (await session.execute(statement)).all()
 
 
-async def list_published_addresses(session: AsyncSession) -> Sequence[Row[str, datetime]]:
-    """The current slug and last update of every published post, newest first."""
+async def list_published_addresses(
+    session: AsyncSession,
+) -> Sequence[Row[str, datetime, str | None]]:
+    """The current slug, last update and author's handle of every published post, newest first."""
     statement = (
         _published()
-        .with_only_columns(PostSlug.slug, Post.updated_at)
+        .with_only_columns(PostSlug.slug, Post.updated_at, AuthorProfile.handle)
+        .outerjoin(AuthorProfile, Post.user_id.is_not_distinct_from(AuthorProfile.user_id))
         .order_by(Post.published_at.desc(), Post.id.desc())
     )
     return (await session.execute(statement)).all()
@@ -193,7 +202,7 @@ async def list_published_addresses(session: AsyncSession) -> Sequence[Row[str, d
 
 async def list_feed_entries(
     session: AsyncSession, *, limit: int
-) -> Sequence[Row[uuid.UUID, str, str, str, str, datetime | None, datetime]]:
+) -> Sequence[Row[uuid.UUID, str, str, str, str, datetime | None, datetime, str | None]]:
     """What the feed shows of the newest `limit` published posts, newest first."""
     statement = (
         _published()
@@ -205,7 +214,9 @@ async def list_feed_entries(
             Post.language,
             Post.published_at,
             Post.updated_at,
+            AuthorProfile.name,
         )
+        .outerjoin(AuthorProfile, Post.user_id.is_not_distinct_from(AuthorProfile.user_id))
         .order_by(Post.published_at.desc(), Post.id.desc())
         .limit(limit)
     )

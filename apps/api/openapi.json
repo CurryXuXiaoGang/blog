@@ -1046,6 +1046,11 @@
             "title": "Title",
             "type": "string"
           },
+          "unsigned": {
+            "default": false,
+            "title": "Unsigned",
+            "type": "boolean"
+          },
           "updatedAt": {
             "format": "date-time",
             "title": "Updatedat",
@@ -1460,6 +1465,16 @@
       },
       "RelatedPost": {
         "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Byline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "language": {
             "enum": [
               "zh",
@@ -1573,6 +1588,16 @@
       },
       "SearchHit": {
         "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Byline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "language": {
             "enum": [
               "zh",

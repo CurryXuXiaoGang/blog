@@ -283,3 +283,30 @@ async def test_作者资料功能开关__关闭时详情不署名(
     response = await client.get(f"{_URL}/own")
 
     assert (response.status_code, response.json()["author"]) == (200, None)
+
+
+async def test_文章结构化数据__归属账号没有资料(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "none", published_at=_T, user_id=WRITER_B)
+
+    response = await reader.get(f"{_URL}/none")
+
+    assert response.json()["unsigned"] is True
+    assert response.json()["author"] is None
+    assert WRITER_B not in response.text
+
+
+async def test_文章结构化数据__有资料时不带无署名标记(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    await make_post(db_session, "own", published_at=_T)
+
+    assert "unsigned" not in (await reader.get(f"{_URL}/own")).json()
+
+
+async def test_文章结构化数据__开关关闭(client: AsyncClient, db_session: AsyncSession) -> None:
+    await make_post(db_session, "none", published_at=_T, user_id=WRITER_B)
+
+    assert "unsigned" not in (await client.get(f"{_URL}/none")).json()
