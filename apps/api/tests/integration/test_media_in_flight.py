@@ -22,6 +22,7 @@ import uvicorn
 from fastapi import FastAPI
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import State
 from starlette.types import Message
 
 from app.content.media import changes
@@ -743,8 +744,10 @@ def _changing(app: FastAPI, account: str) -> bool:
     return True
 
 
-def _assert_gave_up(response: httpx.Response, action: str) -> None:
-    assert response.status_code == 503, response.text
+def _assert_gave_up(response: httpx.Response, action: str, status: int = 503) -> None:
+    """429 when no turn came, which is a limit and no fault; 503 when the work took too long."""
+    assert response.status_code == status, response.text
+    assert response.headers.get("retry-after") == ("5" if status == 429 else None)
     assert response.json()["code"] == "image_change_timeout"
     assert response.json()["message"] == _FAILED[action]
     assert response.headers["cache-control"] == "private, no-store"
@@ -797,7 +800,7 @@ async def test_别人删图不挡住站长__存储卡住(
         if response.status_code == _DONE[action]:
             assert await _is_deleted(db_session, image) is (action == "delete")
         else:
-            _assert_gave_up(response, action)
+            _assert_gave_up(response, action, 429)
             await _assert_unchanged(db_session, client, image, action)
 
 
@@ -821,7 +824,7 @@ async def test_别人删图不挡住站长__等太久就放弃(
 
     response = await _change(guests[0], image, action)
 
-    _assert_gave_up(response, action)
+    _assert_gave_up(response, action, 429)
     for _ in range(2):
         app.state.image_work.release()
     await asyncio.sleep(0.5)
@@ -876,9 +879,13 @@ async def test_别人删图不挡住站长__时限从请求到达算起(
     monkeypatch.setattr("app.core.admin.is_listed", slow)
     monkeypatch.setattr(changes, "COMMIT_SECONDS", 0.5)
 
+    turns = app.state.image_work = _WatchedTurns(app)
+
     _assert_gave_up(await _change(guests[0], image, "delete"), "delete")
 
     await _assert_all_free(app, _GUESTS[0])
+    # too late from the start, so no turn was taken
+    assert turns.connections == []
     await _assert_unchanged(db_session, guests[0], image, "delete")
 
 
@@ -904,6 +911,37 @@ async def test_别人删图不挡住站长__已经在提交就等到结果(
 
     assert response.status_code == _DONE[action], response.text
     assert await _is_deleted(db_session, image) is (action == "delete")
+
+
+@pytest.mark.parametrize("action", ["delete", "restore"])
+async def test_别人删图不挡住站长__提交途中请求被取消也清理(
+    app: FastAPI,
+    guests: list[httpx.AsyncClient],
+    bucket: Any,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    image = await _ready_for(guests[0], action)
+    real = AsyncSession.commit
+    committing, released = asyncio.Event(), asyncio.Event()
+
+    async def held(session: AsyncSession) -> None:
+        committing.set()
+        await released.wait()
+        await real(session)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(AsyncSession, "commit", held)
+        change = asyncio.create_task(_change(guests[0], image, action))
+        await asyncio.wait_for(committing.wait(), 10)
+        change.cancel()
+        await asyncio.wait([change])
+        released.set()
+        await _assert_all_free(app, _GUESTS[0])
+
+    assert await _is_deleted(db_session, image) is (action == "delete")
+    assert _objects(bucket) == {_target(image, action)}
 
 
 @pytest.mark.parametrize("stage", ["排队", "复制"])
@@ -1107,6 +1145,33 @@ async def test_别人删图不挡住站长__停机前等清理做完(
 
     assert slow.ended[-2:] == [("copy", _object(image)), ("delete", _object(image))]
     assert _objects(bucket) == {_object(image, "trash")}
+
+
+async def test_别人删图不挡住站长__停机等够二十秒就取消并等它们留下的事做完(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert changes._SETTLE_SECONDS == 20  # the container is killed 30 s after it is told to stop
+    monkeypatch.setattr(changes, "_SETTLE_SECONDS", 0.1)
+    state = State({"image_tasks": set()})
+    ended: list[str] = []
+
+    async def undo() -> None:
+        await asyncio.sleep(0.1)
+        ended.append("undo")
+
+    async def stuck() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ended.append("stuck")
+            changes._keep(state, undo())
+
+    changes._keep(state, stuck())
+
+    await changes.settle(state)
+
+    assert ended == ["stuck", "undo"]
+    assert not state.image_tasks
 
 
 class _GatedTurns(asyncio.Semaphore):

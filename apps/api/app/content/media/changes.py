@@ -31,9 +31,11 @@ from app.core.errors import (
 # committed
 QUEUE_SECONDS = 5
 COMMIT_SECONDS = 10
-# how long a stopping process waits for what is under way, longer than one slow call to storage
-_SETTLE_SECONDS = 30
+# how long a stopping process lets what is under way go on: the container is killed 30 s after it
+# is told to stop
+_SETTLE_SECONDS = 20
 _BUSY_RETRY_SECONDS = 5
+_TIMEOUT_CODE = "image_change_timeout"
 _NOT_DELETED = "没删成，请稍后再试"
 _NOT_RESTORED = "没恢复成，请稍后再试"
 
@@ -50,6 +52,7 @@ async def delete_in_turn(
         lambda service, before_commit: service.hide(media_id, before_commit),
         arrived=arrived,
         sentence=_NOT_DELETED,
+        tidy=lambda: _clean_up(state, account, media_id, if_deleted=True),
     )
 
 
@@ -63,6 +66,7 @@ async def restore_in_turn(
         lambda service, before_commit: service.bring_back(media_id, before_commit),
         arrived=arrived,
         sentence=_NOT_RESTORED,
+        tidy=lambda: _clean_up(state, account, media_id, if_deleted=False),
         undo=lambda: _clean_up(state, account, media_id, if_deleted=True),
     )
 
@@ -77,12 +81,17 @@ async def settle(state: State) -> None:
     """Let what is under way end, before the database goes away."""
     try:
         async with asyncio.timeout(_SETTLE_SECONDS):
-            while state.image_tasks:
-                await asyncio.wait(state.image_tasks)
+            await _until_none(state)
     except TimeoutError:
         for task in list(state.image_tasks):
             task.cancel()
-            await asyncio.wait([task])
+        await _until_none(state)
+
+
+async def _until_none(state: State) -> None:
+    # again and again, because one that ends may leave its cleaning up to another
+    while state.image_tasks:
+        await asyncio.wait(state.image_tasks)
 
 
 class _Limit:
@@ -107,23 +116,32 @@ async def _in_turn[T](
     *,
     arrived: float,
     sentence: str,
+    tidy: Callable[[], Coroutine[Any, Any, None]],
     undo: Callable[[], Coroutine[Any, Any, None]] | None = None,
 ) -> T:
+    """`tidy` is run here only if the request goes away while the change is being committed;
+    `undo` after a failure."""
+
     def failure() -> DomainError:
-        return ServiceUnavailableError(sentence, extra={"code": "image_change_timeout"})
+        return ServiceUnavailableError(sentence, extra={"code": _TIMEOUT_CODE})
 
     slots, work = state.image_change_slots, state.image_work
-    if not slots.enter(account):
-        raise TooManyRequestsError(sentence, _BUSY_RETRY_SECONDS, extra={"code": "image_busy"})
     limit = _Limit(arrived + COMMIT_SECONDS, failure)
     loop = asyncio.get_running_loop()
+    if loop.time() > limit.deadline:
+        raise failure()
+    if not slots.enter(account):
+        raise TooManyRequestsError(sentence, _BUSY_RETRY_SECONDS, extra={"code": "image_busy"})
     try:
         async with asyncio.timeout_at(min(loop.time() + QUEUE_SECONDS, limit.deadline)):
             await work.acquire()
     except BaseException as error:
         slots.leave(account)
         if isinstance(error, TimeoutError):
-            raise failure() from None
+            # a limit that was set, not a fault: a 503 would count towards the server-error alarm
+            raise TooManyRequestsError(
+                sentence, _BUSY_RETRY_SECONDS, extra={"code": _TIMEOUT_CODE}
+            ) from None
         raise
 
     async def run() -> T:
@@ -134,8 +152,13 @@ async def _in_turn[T](
     def ended(task: asyncio.Task[T]) -> None:
         work.release()
         slots.leave(account)
-        error = None if task.cancelled() else task.exception()
+        if task.cancelled():
+            return
+        error = task.exception()
         if error is None:
+            # the request that would have cleaned up after its answer is gone
+            if limit.given_up:
+                _keep(state, tidy())
             return
         # nobody is left to be told
         if limit.given_up and not isinstance(error, DomainError):
