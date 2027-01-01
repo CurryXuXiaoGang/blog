@@ -12,6 +12,7 @@ from app.content.authors.models import AuthorProfile
 from app.content.models import Post, PostSlug, PostWorkingCopy
 from app.content.review.models import PostReview
 from app.core.db.ownership import owned_by
+from app.core.writers import AuthorAccount
 
 
 async def lock_state(session: AsyncSession, post_id: uuid.UUID) -> PostReview | None:
@@ -91,13 +92,18 @@ async def delete_reviews_of(session: AsyncSession, user_id: str) -> None:
 
 def _waits_as_submitted() -> ColumnElement[bool]:
     """Joins a review to its working copy only while it waits and the copy is what was handed in:
-    the same writer's, not deleted, not written to since."""
+    the same writer's, not deleted, not written to since.
+
+    The writer must also still be listed: taking somebody off the list by hand leaves their reviews
+    behind, and nobody could decide on them. Only the row counts, not whether they may write now
+    (design D20)."""
     return and_(
         PostReview.state == "pending",
         PostWorkingCopy.id == PostReview.post_id,
         PostWorkingCopy.user_id == PostReview.user_id,
         PostWorkingCopy.version == PostReview.version,
         PostWorkingCopy.deleted_at.is_(None),
+        PostReview.user_id.in_(select(AuthorAccount.user_id)),
     )
 
 
@@ -106,6 +112,7 @@ def _submissions() -> Select[PostReview, PostWorkingCopy, str | None, str | None
     public."""
     return (
         select(PostReview, PostWorkingCopy, AuthorProfile.name, Post.status, PostSlug.slug)
+        .select_from(PostReview)
         .join(PostWorkingCopy, _waits_as_submitted())
         .outerjoin(AuthorProfile, AuthorProfile.user_id == PostReview.user_id)
         .outerjoin(Post, Post.id == PostReview.post_id)
