@@ -28,7 +28,7 @@ describe('首页的写文章入口', () => {
   it.each([
     ['zh', '写文章'],
     ['en', 'Write'],
-  ] as const)('已登录（%s）：链接「%s」指向 /write', (lang, name) => {
+  ] as const)('登录后从首页到写作页（%s）：链接「%s」指向 /write', (lang, name) => {
     is('signed-in')
     draw(lang)
 
@@ -37,10 +37,13 @@ describe('首页的写文章入口', () => {
     expect(link).toHaveClass('place')
   })
 
-  it.each(['pending', 'signed-out'] as const)('%s：什么都不输出', (entry) => {
-    is(entry)
-    const { container } = draw()
+  it.each(['pending', 'signed-out'] as const)(
+    '没登录或问不到时不显示（%s）：什么都不输出',
+    (entry) => {
+      is(entry)
+      const { container } = draw()
 
-    expect(container).toBeEmptyDOMElement()
-  })
+      expect(container).toBeEmptyDOMElement()
+    },
+  )
 })

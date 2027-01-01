@@ -24,7 +24,8 @@ const expectSignedOut = (page: Page) => expect(headerLoginLinks(page)).toHaveCou
 
 async function expectNoEntry(page: Page): Promise<void> {
   await expect(heading(page)).toBeVisible()
-  await expect(entry(page)).toHaveCount(0)
+  // The whole page, not only the body: nowhere on the home page leads to the writing page.
+  await expect(page.locator('a[href*="/write"]')).toHaveCount(0)
   await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0)
 }
 
@@ -303,7 +304,7 @@ test.describe('写文章入口的版式', () => {
     }
   }
 
-  for (const width of [640, 1280]) {
+  for (const width of [640, 1024, 1280]) {
     test(`字号调大时下面不动（${width}px）`, async ({ context, page }) => {
       await page.setViewportSize({ width, height: 800 })
       await signIn(context, 'author')
@@ -322,6 +323,9 @@ test.describe('写文章入口的版式', () => {
       expect(belowAfter).toEqual(below)
       expect(formAfter.y).toBe(form.y)
       expect(formAfter.width).toBeLessThanOrEqual(form.width)
+      // Here the button does not fit beside the form as it was: only a row that cannot wrap
+      // keeps the form on the line.
+      if (width === 1024) expect(formAfter.width).toBeLessThan(form.width)
     })
   }
 })
