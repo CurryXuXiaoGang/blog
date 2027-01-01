@@ -54,10 +54,10 @@ _IMAGE_MEMORY_BYTES = 64 * 1024**2
 _IMAGE_MEMORY_WAIT_SECONDS = 10
 # the same for exports, which hold an image for as long as their receiver takes: their own, so that
 # slow downloads leave readers their images (fix-export-repeat-download design D18)
-_EXPORT_MEMORY_BYTES = 32 * 1024**2
+_EXPORT_MEMORY_BYTES = 48 * 1024**2
 # export requests under way for each account, and how long one more waits for one of them to end;
 # below the proxy's 30 idle seconds (same)
-_EXPORTS_PER_ACCOUNT = 3
+_EXPORTS_PER_ACCOUNT = 8
 _EXPORT_WAIT_SECONDS = 15
 # uploads under way of everyone but the site owner, one for each account; and how many of them,
 # and of deletes and restores of images, are processed at a time, each holding a database connection

@@ -767,7 +767,7 @@ async def test_导出不挤占别人__分很多段同时要(
 ) -> None:
     address = await _published_image(app, writer)
     places = app.state.export_places
-    assert (places.per_key, places.wait_seconds) == (3, 15)
+    assert (places.per_key, places.wait_seconds) == (8, 15)
     reads: list[None] = []
     real = repositories.export_posts
 
@@ -777,7 +777,7 @@ async def test_导出不挤占别人__分很多段同时要(
 
     monkeypatch.setattr(repositories, "export_posts", counted)
 
-    async with _slow_receivers(app, 3) as release:
+    async with _slow_receivers(app, 8) as release:
         places.wait_seconds = 0.1
         for refused in (await writer.get(_EXPORT), await writer.head(_EXPORT)):
             assert refused.status_code == 429, refused.headers
@@ -785,27 +785,27 @@ async def test_导出不挤占别人__分很多段同时要(
         again = await writer.get(_EXPORT)
         assert again.json()["code"] == "export_busy"
         assert again.json()["detail"] == "同时下载的请求太多，请稍后再试"
-        assert len(reads) == 3  # nothing was read for those refused
+        assert len(reads) == 8  # nothing was read for those refused
         assert (await writer.get(address)).status_code == 200
         # each account has places of its own
         async with same_app_client(app, sub=AUTHOR) as owner:
             await _download(owner)
 
         places.wait_seconds = 15
-        fourth = asyncio.create_task(writer.get(_EXPORT))
+        ninth = asyncio.create_task(writer.get(_EXPORT))
         await asyncio.sleep(0.2)
-        assert not fourth.done()
+        assert not ninth.done()
         release.set()
-        assert (await fourth).status_code == 200
+        assert (await ninth).status_code == 200
 
 
 async def test_导出不挤占别人__请求结束即归还名额(app: FastAPI, writer: httpx.AsyncClient) -> None:
     app.state.export_places.wait_seconds = 0.1
     await _upload(writer)
-    for _ in range(4):
+    for _ in range(9):
         with pytest.raises(BaseException):  # noqa: B017  # however the server reports the loss
             await _raw_export(app, [], lost_after=2)
-    for _ in range(4):
+    for _ in range(9):
         refused = await writer.get(_EXPORT, headers={"Range": "bytes=1000000-"})
         assert refused.status_code == 416, refused.text
         assert (await writer.head(_EXPORT)).status_code == 200
@@ -820,13 +820,26 @@ async def test_导出不挤占别人__慢速导出不占公开图片的内存(
     size = (await writer.get(address)).headers["content-length"]
     # room for one of the image, for readers
     app.state.reader_memory = ByteBudget(int(size), wait_seconds=0.1)
-    assert app.state.export_memory.limit == 32 * 1024**2
+    assert app.state.export_memory.limit == 48 * 1024**2
 
     async with _slow_receivers(app, 1, at=b"\x89PNG"):
         assert app.state.export_memory.used == int(size)
         seen = await writer.get(address)
 
     assert seen.status_code == 200, seen.text
+
+
+async def test_导出不挤占别人__八个慢速接收者不互相打断(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    address = await _published_image(app, writer)
+    size = int((await writer.get(address)).headers["content-length"])
+    # the budget scaled down: as many of this image as it holds images of the largest size
+    fit = app.state.export_memory.limit // (5 * 1024**2)
+    app.state.export_memory = ByteBudget(fit * size, wait_seconds=0.1)
+
+    async with _slow_receivers(app, 8, at=b"\x89PNG"):
+        assert app.state.export_memory.used == 8 * size
 
 
 async def test_导出不挤占别人__次数用完不读内容(
