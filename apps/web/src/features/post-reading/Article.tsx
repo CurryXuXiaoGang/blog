@@ -31,7 +31,7 @@ async function readAuthor({ slug, author }: PostDetail) {
 export default async function Article({ post, related }: Props) {
   const { language, title, publishedAt, updatedAt, readingMinutes, previous, next } = post
   const [{ content, toc }, author] = await Promise.all([
-    renderArticle(post.bodyMarkdown, language ?? 'zh'),
+    renderArticle(post.bodyMarkdown, language ?? 'zh', post.guest ?? false),
     readAuthor(post),
   ])
   return (

@@ -150,6 +150,10 @@
   margin-top: calc(-1 * var(--space-2));
 }
 
+.offlinePost {
+  margin: 0;
+}
+
 .meta {
   margin: 0;
   color: var(--muted);

@@ -5,7 +5,7 @@ import type { AdminFailure } from '@/lib/admin-api'
 import { formatDate, formatDateTime, formatTime } from '@/lib/dates'
 import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import type { WriteKey } from './messages'
-import { fieldProblem } from './reasons'
+import { fieldProblem, tooFastProblem } from './reasons'
 import type { SaveState } from './saveController'
 import { useWriteText, type Translate } from './useWriteText'
 import styles from './write.module.css'
@@ -82,6 +82,12 @@ function reason(t: Translate, failure: AdminFailure, button: string, saving: boo
       return t('whyIdTaken', { button })
     case 'draft_limit':
       return t('draftLimit', { n: failure.limit })
+    case 'daily_draft_limit':
+      return t('dailyDraftLimit', { n: failure.limit })
+    case 'too_fast': {
+      const { key, values } = tooFastProblem(failure.seconds, saving)
+      return t(key, values)
+    }
     case 'daily_publish_limit':
       return t('dailyPublishLimit', { n: failure.limit })
     default:

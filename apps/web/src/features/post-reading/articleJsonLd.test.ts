@@ -109,7 +109,18 @@ describe('文章结构化数据：作者', () => {
     ])
   })
 
-  // unsigned is what the API says of a departed post with the feature on, and not with it off
+  it('开关关闭时别人的文章：没有 author 字段，也没有把 curry 写成作者', () => {
+    const json = articleJsonLd(
+      { ...post, author: null, guest: true, unsigned: true },
+      canonical,
+      image,
+    )
+
+    expect(JSON.parse(json)).not.toHaveProperty('author')
+    expect(json).not.toContain('"curry"')
+  })
+
+  // the name wins whether or not the answer also says unsigned
   it.each([
     ['zh', true, '已注销的作者'],
     ['zh', false, '已注销的作者'],
@@ -120,6 +131,21 @@ describe('文章结构化数据：作者', () => {
     const json = articleJsonLd({ ...post, author, unsigned }, canonical, image, lang)
 
     expect(JSON.parse(json).author).toEqual({ '@type': 'Person', name })
+  })
+
+  it.each([
+    [null, '{"@type":"Person","name":"curry"}'],
+    [
+      { name: '站长笔名', handle: 'curry', departed: false },
+      '{"@type":"Person","name":"站长笔名","url":"https://blog.curryxu.com/authors/curry/"}',
+    ],
+  ])('字段取值：站长文章的结构化数据逐字节不变（%#）', (author, written) => {
+    expect(articleJsonLd({ ...post, author }, canonical, image)).toBe(
+      '{"@context":"https://schema.org","@type":"BlogPosting","headline":"第一篇",' +
+        '"description":"这是摘要","image":"https://blog.curryxu.com/og-default.png",' +
+        '"datePublished":"2026-12-01T08:00:00Z","dateModified":"2026-12-02T08:00:00Z",' +
+        `"inLanguage":"zh-CN","author":${written},"mainEntityOfPage":"${canonical}"}`,
+    )
   })
 
   it('开关关闭：author 恰是名为 curry 的 Person', () => {

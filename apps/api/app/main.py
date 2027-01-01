@@ -5,6 +5,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from fastapi import FastAPI
@@ -15,6 +16,7 @@ from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
 from app.content.interactions.cleanup import erase_deleted_account, run_cleanup
 from app.content.interactions.views_service import ViewDedupe, run_expiry
+from app.content.media.changes import settle
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
 from app.core.admin import install_private_middleware
@@ -35,6 +37,7 @@ from app.core.quota import (
     WindowCounter,
     run_counter_expiry,
 )
+from app.core.quota.slots import Places, Slots
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -47,6 +50,21 @@ _DAILY_IMAGE_TRAFFIC_BYTES = 3 * 1024**3
 # but the wait followed by a slow bucket read (up to about 26 s with its retry) can exceed it
 _IMAGE_MEMORY_BYTES = 64 * 1024**2
 _IMAGE_MEMORY_WAIT_SECONDS = 10
+# uploads under way of everyone but the site owner, one for each account; and how many of them,
+# and of deletes and restores of images, are processed at a time, each holding a database connection
+# (update-guest-limits design D3, D6)
+_GUEST_UPLOADS = 6
+_GUEST_IMAGE_WORK = 2
+# writes under way of everyone but the site owner, for each account and together, each holding a
+# database connection, and how long one waits for a place; sized so that the site owner and readers
+# keep at least 5 of the pool's connections (update-guest-limits design D16)
+_WRITES_PER_ACCOUNT = 3
+_WRITES_TOGETHER = 4
+_WRITE_WAIT_SECONDS = 5
+# bodies of those writes being received, for each account and together, each up to 1 MB in memory;
+# who finds all taken waits as long as for a place, unread (update-guest-limits design D18)
+_BODIES_PER_ACCOUNT = 3
+_BODIES_TOGETHER = 16
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -108,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     task.cancel()
                     # not `await task`: that would raise the cancellation just asked for
                     await asyncio.wait([task])
+            await settle(app.state)
             await dispose_session_factory(factory)
 
     # A slash redirect is absolute and, behind the site's proxy, would name the address inside the
@@ -122,6 +141,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reader_memory = ByteBudget(
         _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
+    app.state.upload_slots = Slots(_GUEST_UPLOADS)
+    app.state.image_change_slots = Slots(None)  # one delete or restore for each account
+    app.state.image_tasks = set[asyncio.Task[Any]]()  # those under way, and their cleaning up
+    app.state.image_work = asyncio.Semaphore(_GUEST_IMAGE_WORK)
+    app.state.write_places = Places(
+        _WRITES_PER_ACCOUNT, _WRITES_TOGETHER, wait_seconds=_WRITE_WAIT_SECONDS
+    )
+    app.state.body_places = Places(
+        _BODIES_PER_ACCOUNT, _BODIES_TOGETHER, wait_seconds=_WRITE_WAIT_SECONDS
+    )
+    app.state.leave_slots = Slots(None)  # one leaving for each account
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
     # view counting (post-views design D8, D15): all in this process, which is the only task
@@ -135,12 +165,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # an author's downloads of their own content in 24 hours, keyed by account id (design D8);
     # not export_rate, which limits a reader's data. A restart counts from nothing
     app.state.export_counts = KeyedWindowCounter(3, 86400)
+    # writes of everyone but the site owner, for each account (update-guest-limits design D5)
+    app.state.write_rate = KeyedWindowCounter(120, 60)
     # every counter kept by account id, for the loop that clears them; later ones append here
     app.state.account_counters = [
         app.state.export_counts,
         app.state.reaction_minute_rate,
         app.state.reaction_daily_rate,
         app.state.export_rate,
+        app.state.write_rate,
     ]
     # what a deleted account's notice runs; a change that keeps data about readers appends here
     owner = _settings.author_account_id

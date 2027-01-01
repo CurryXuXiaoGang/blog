@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors.models import AuthorProfile
 from app.content.models import Post, PostStatus
+from app.core.db.ownership import same_owner
 
 
 def _with_post_counts() -> Select[AuthorProfile, int]:
@@ -17,8 +18,7 @@ def _with_post_counts() -> Select[AuthorProfile, int]:
         .outerjoin(
             Post,
             # NULL, the site owner, matches NULL
-            Post.user_id.is_not_distinct_from(AuthorProfile.user_id)
-            & (Post.status == PostStatus.PUBLISHED),
+            same_owner(Post.user_id, AuthorProfile.user_id) & (Post.status == PostStatus.PUBLISHED),
         )
         .group_by(AuthorProfile.id)
     )

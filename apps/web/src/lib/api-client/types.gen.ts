@@ -5,6 +5,78 @@ export type ClientOptions = {
 };
 
 /**
+ * AccountDetail
+ */
+export type AccountDetail = {
+    /**
+     * Likesandfavorites
+     */
+    likesAndFavorites: number;
+    /**
+     * Penname
+     */
+    penName: string | null;
+    /**
+     * Pending
+     */
+    pending: Array<Moment>;
+    /**
+     * Published
+     */
+    published: Array<Moment>;
+    /**
+     * Publishedposts
+     */
+    publishedPosts: number;
+};
+
+/**
+ * AccountNumbers
+ */
+export type AccountNumbers = {
+    /**
+     * Likesandfavorites
+     */
+    likesAndFavorites: number;
+    /**
+     * Publishedposts
+     */
+    publishedPosts: number;
+};
+
+/**
+ * AccountQuery
+ */
+export type AccountQuery = {
+    /**
+     * Id
+     */
+    id: string;
+};
+
+/**
+ * Accounts
+ */
+export type Accounts = {
+    /**
+     * Users
+     */
+    users: {
+        [key: string]: AccountNumbers;
+    };
+};
+
+/**
+ * AccountsQuery
+ */
+export type AccountsQuery = {
+    /**
+     * Ids
+     */
+    ids: Array<string>;
+};
+
+/**
  * AdminMe
  *
  * What the writing page may know of its account; never the account id.
@@ -433,6 +505,27 @@ export type CurrentVersion = {
 };
 
 /**
+ * DayViews
+ */
+export type DayViews = {
+    /**
+     * Date
+     */
+    date: string;
+    /**
+     * Views
+     */
+    views: number;
+};
+
+/**
+ * Days
+ *
+ * An enum and not a Literal, which would refuse the text of a query string.
+ */
+export type Days = 7 | 30 | 90;
+
+/**
  * ExportedFavorite
  */
 export type ExportedFavorite = {
@@ -577,6 +670,16 @@ export type MediaUsage = {
 };
 
 /**
+ * Moment
+ */
+export type Moment = {
+    /**
+     * At
+     */
+    at: string;
+};
+
+/**
  * MonthCount
  */
 export type MonthCount = {
@@ -619,6 +722,68 @@ export type MyData = {
 };
 
 /**
+ * OfflineReaction
+ *
+ * A like or favorite on a post that is not published, and nothing that tells which post.
+ *
+ * Not the id either: the feed publishes it beside the title. Its kind and time name it.
+ */
+export type OfflineReaction = {
+    /**
+     * Kind
+     */
+    kind: 'like' | 'favorite';
+    /**
+     * Reactedat
+     */
+    reactedAt: string;
+};
+
+/**
+ * OfflineReactionPage
+ */
+export type OfflineReactionPage = {
+    /**
+     * Items
+     */
+    items: Array<OfflineReaction>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
+ * Overview
+ */
+export type Overview = {
+    /**
+     * Daily
+     */
+    daily: Array<DayViews>;
+    /**
+     * Since
+     */
+    since: string | null;
+    /**
+     * Topposts
+     */
+    topPosts: Array<TopPost>;
+    /**
+     * Views
+     */
+    views: number;
+};
+
+/**
  * OwnProfile
  *
  * What a writer sees of their own profile; the handle is read only.
@@ -651,6 +816,10 @@ export type PostDetail = {
      * Coverimageurl
      */
     coverImageUrl: string | null;
+    /**
+     * Guest
+     */
+    guest?: boolean;
     /**
      * Language
      */
@@ -1081,6 +1250,20 @@ export type TagList = {
 };
 
 /**
+ * TopPost
+ */
+export type TopPost = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Views
+     */
+    views: number;
+};
+
+/**
  * VersionInput
  *
  * An action on the stored working copy, naming the version it was decided on.
@@ -1123,9 +1306,17 @@ export type GetAdminMeErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1177,6 +1368,10 @@ export type ListAdminMediaErrors = {
      */
     413: ProblemDetails;
     /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
      * Service Unavailable
      */
     503: ProblemDetails;
@@ -1218,6 +1413,10 @@ export type UploadAdminMediaErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
     /**
      * Conflict
      */
@@ -1290,6 +1489,10 @@ export type ReadAdminMediaErrors = {
      */
     413: ProblemDetails;
     /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
      * Service Unavailable
      */
     503: ProblemDetails;
@@ -1339,6 +1542,10 @@ export type DeleteAdminMediaErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1394,6 +1601,10 @@ export type RestoreAdminMediaErrors = {
      */
     413: ProblemDetails;
     /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
      * Service Unavailable
      */
     503: ProblemDetails;
@@ -1431,9 +1642,17 @@ export type ReadMyDataErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1471,6 +1690,10 @@ export type ExportMyContentErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
     /**
      * Content Too Large
      */
@@ -1517,6 +1740,10 @@ export type LeaveWritingErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1524,6 +1751,10 @@ export type LeaveWritingErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1571,9 +1802,17 @@ export type ListAdminPostsErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1612,6 +1851,10 @@ export type CreateAdminPostErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1623,6 +1866,10 @@ export type CreateAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1674,9 +1921,17 @@ export type GetAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1724,6 +1979,10 @@ export type SaveAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1731,6 +1990,10 @@ export type SaveAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1778,6 +2041,10 @@ export type DeleteAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1785,6 +2052,10 @@ export type DeleteAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1832,6 +2103,10 @@ export type DiscardAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1839,6 +2114,10 @@ export type DiscardAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1885,6 +2164,10 @@ export type PublishAdminPostErrors = {
      * Not Found
      */
     404: ProblemDetails;
+    /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
     /**
      * Conflict
      */
@@ -1944,6 +2227,10 @@ export type UnpublishAdminPostErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Conflict
      */
     409: ProblemDetails;
@@ -1951,6 +2238,10 @@ export type UnpublishAdminPostErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -1993,9 +2284,17 @@ export type GetAdminProfileErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2038,9 +2337,17 @@ export type SaveAdminProfileErrors = {
      */
     404: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2079,9 +2386,17 @@ export type GetAdminQuotaErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2120,9 +2435,17 @@ export type ListAdminTagsErrors = {
      */
     403: ProblemDetails;
     /**
+     * Request Timeout
+     */
+    408: ProblemDetails;
+    /**
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2249,6 +2572,135 @@ export type ReceiveAccountEventResponses = {
 
 export type ReceiveAccountEventResponse = ReceiveAccountEventResponses[keyof ReceiveAccountEventResponses];
 
+export type ReadOwnerOverviewData = {
+    body?: never;
+    path?: never;
+    query?: {
+        days?: Days;
+    };
+    url: '/api/v1/internal/owner/overview';
+};
+
+export type ReadOwnerOverviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadOwnerOverviewError = ReadOwnerOverviewErrors[keyof ReadOwnerOverviewErrors];
+
+export type ReadOwnerOverviewResponses = {
+    /**
+     * Successful Response
+     */
+    200: Overview;
+};
+
+export type ReadOwnerOverviewResponse = ReadOwnerOverviewResponses[keyof ReadOwnerOverviewResponses];
+
+export type ReadOwnerAccountData = {
+    body: AccountQuery;
+    path?: never;
+    query?: never;
+    url: '/api/v1/internal/owner/user';
+};
+
+export type ReadOwnerAccountErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadOwnerAccountError = ReadOwnerAccountErrors[keyof ReadOwnerAccountErrors];
+
+export type ReadOwnerAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: AccountDetail;
+};
+
+export type ReadOwnerAccountResponse = ReadOwnerAccountResponses[keyof ReadOwnerAccountResponses];
+
+export type ReadOwnerAccountsData = {
+    body: AccountsQuery;
+    path?: never;
+    query?: never;
+    url: '/api/v1/internal/owner/users';
+};
+
+export type ReadOwnerAccountsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadOwnerAccountsError = ReadOwnerAccountsErrors[keyof ReadOwnerAccountsErrors];
+
+export type ReadOwnerAccountsResponses = {
+    /**
+     * Successful Response
+     */
+    200: Accounts;
+};
+
+export type ReadOwnerAccountsResponse = ReadOwnerAccountsResponses[keyof ReadOwnerAccountsResponses];
+
 export type EraseMyDataData = {
     body?: never;
     path?: never;
@@ -2265,6 +2717,10 @@ export type EraseMyDataErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
@@ -2360,6 +2816,152 @@ export type ListMyFavoritesResponses = {
 };
 
 export type ListMyFavoritesResponse = ListMyFavoritesResponses[keyof ListMyFavoritesResponses];
+
+export type ListMyOfflineReactionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/me/offline-reactions';
+};
+
+export type ListMyOfflineReactionsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListMyOfflineReactionsError = ListMyOfflineReactionsErrors[keyof ListMyOfflineReactionsErrors];
+
+export type ListMyOfflineReactionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: OfflineReactionPage;
+};
+
+export type ListMyOfflineReactionsResponse = ListMyOfflineReactionsResponses[keyof ListMyOfflineReactionsResponses];
+
+export type RemoveOfflineFavoriteData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Reacted At
+         */
+        reacted_at: string;
+    };
+    url: '/api/v1/me/offline-reactions/favorite';
+};
+
+export type RemoveOfflineFavoriteErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type RemoveOfflineFavoriteError = RemoveOfflineFavoriteErrors[keyof RemoveOfflineFavoriteErrors];
+
+export type RemoveOfflineFavoriteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveOfflineFavoriteResponse = RemoveOfflineFavoriteResponses[keyof RemoveOfflineFavoriteResponses];
+
+export type RemoveOfflineLikeData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Reacted At
+         */
+        reacted_at: string;
+    };
+    url: '/api/v1/me/offline-reactions/like';
+};
+
+export type RemoveOfflineLikeErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type RemoveOfflineLikeError = RemoveOfflineLikeErrors[keyof RemoveOfflineLikeErrors];
+
+export type RemoveOfflineLikeResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveOfflineLikeResponse = RemoveOfflineLikeResponses[keyof RemoveOfflineLikeResponses];
 
 export type GetMyReactionsData = {
     body?: never;

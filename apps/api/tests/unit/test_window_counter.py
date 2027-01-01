@@ -174,6 +174,7 @@ async def test_内存里的记录按时清除__什么都没配置也运行(
             app.state.reaction_minute_rate,
             app.state.reaction_daily_rate,
             app.state.export_rate,
+            app.state.write_rate,
         ]
     ]
 
