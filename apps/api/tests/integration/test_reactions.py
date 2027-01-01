@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -13,7 +14,8 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.models import PostStatus
+from app.content.interactions.models import PostFavorite, PostLike
+from app.content.models import Post, PostStatus
 from app.core import quota
 from app.core.auth import TokenVerifier
 from app.core.readers import lock_account
@@ -25,6 +27,7 @@ from tests.integration.reader_client import OTHER_READER, READER, reader_client,
 
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 _FAVORITES = "/api/v1/me/favorites"
+_OFFLINE = "/api/v1/me/offline-reactions"
 _NEITHER = {"liked": False, "favorited": False}
 
 
@@ -542,3 +545,206 @@ async def test_读者数据不含邮箱__点赞收藏后库里只有编号与昵
     assert READER in stored and "读者甲" in stored
     for secret in (email, used, *used.split(".")[1:]):
         assert secret not in stored
+
+
+def _offline(post_id: uuid.UUID, action: str) -> str:
+    return f"{_OFFLINE}/{post_id}/{action}"
+
+
+async def _offline_post(
+    session: AsyncSession, *kinds: type[PostLike | PostFavorite], slug: str = "gone"
+) -> Post:
+    """An unpublished post the reader has marked, seeded directly: no write of theirs is made."""
+    post = await make_post(session, slug, status=PostStatus.UNPUBLISHED, published_at=_T)
+    session.add_all(kind(post_id=post.id, user_id=READER) for kind in kinds)
+    await session.commit()
+    return post
+
+
+async def test_列出下线文章上的记录__只有编号类型时间(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    gone = await make_post(db_session, "gone", title="下线的标题", published_at=_T)
+    for slug in ("a", "gone"):
+        for action in ("like", "favorite"):
+            await reader.put(_mine(slug, action))
+    gone.status = PostStatus.UNPUBLISHED
+    await db_session.commit()
+
+    response = await reader.get(_OFFLINE)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["page"], body["pageSize"], body["total"]) == (1, 10, 2)
+    assert [set(item) for item in body["items"]] == [{"postId", "kind", "reactedAt"}] * 2
+    assert {item["kind"] for item in body["items"]} == {"like", "favorite"}
+    assert {item["postId"] for item in body["items"]} == {str(gone.id)}
+    assert all(item["reactedAt"].endswith("Z") for item in body["items"])
+    assert "gone" not in response.text and "下线的标题" not in response.text
+
+
+async def test_单独取消一条__另一条仍在且重新发布后不计赞(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    gone = await make_post(db_session, "a", published_at=_T)
+    for action in ("like", "favorite"):
+        await reader.put(_mine(action=action))
+    gone.status = PostStatus.UNPUBLISHED
+    await db_session.commit()
+
+    cancelled = await reader.delete(_offline(gone.id, "like"))
+
+    assert (cancelled.status_code, cancelled.content) == (204, b"")
+    assert [item["kind"] for item in (await reader.get(_OFFLINE)).json()["items"]] == ["favorite"]
+    gone.status = PostStatus.PUBLISHED
+    await db_session.commit()
+    assert await _likes(reader) == 0
+
+
+async def test_超过10条__分页(reader: httpx.AsyncClient, db_session: AsyncSession) -> None:
+    expected: list[tuple[str, str]] = []
+    # 26 posts, each a favorite and all but the last a like: 51 records, in pairs of one moment
+    for number in range(26):
+        post = await make_post(
+            db_session, f"p{number}", status=PostStatus.UNPUBLISHED, published_at=_T
+        )
+        kinds = (PostFavorite, PostLike) if number < 25 else (PostFavorite,)
+        at = _T + timedelta(seconds=number)
+        db_session.add_all(kind(post_id=post.id, user_id=READER, created_at=at) for kind in kinds)
+        await db_session.commit()
+        names = ("like", "favorite") if number < 25 else ("favorite",)
+        expected = [(str(post.id), name) for name in names] + expected
+
+    first = (await reader.get(_OFFLINE, params={"page_size": 50})).json()
+    second = (await reader.get(_OFFLINE, params={"page_size": 50, "page": 2})).json()
+
+    assert (len(first["items"]), len(second["items"])) == (50, 1)
+    assert first["total"] == second["total"] == 51
+    listed = [(i["postId"], i["kind"]) for i in first["items"] + second["items"]]
+    assert listed == expected
+    far = await reader.get(_OFFLINE, params={"page": 10**30, "page_size": 50})
+    assert far.status_code == 200, far.text
+    assert far.json() == {"items": [], "page": 10**30, "pageSize": 50, "total": 51}
+    for wrong in ({"page": 0}, {"page_size": 0}, {"page_size": 51}):
+        assert (await reader.get(_OFFLINE, params=wrong)).status_code == 400
+
+
+async def test_别人看不到也删不掉(reader: httpx.AsyncClient, db_session: AsyncSession) -> None:
+    gone = await _offline_post(db_session, PostFavorite)
+    other = _as(OTHER_READER)
+
+    listed = (await reader.get(_OFFLINE, headers=other)).json()
+    assert listed == {"items": [], "page": 1, "pageSize": 10, "total": 0}
+    response = await reader.delete(_offline(gone.id, "favorite"), headers=other)
+
+    assert response.status_code == 204
+    assert (await _rows(db_session))["post_favorites"] == 1
+
+
+@pytest.mark.parametrize("action", ["like", "favorite"])
+async def test_编号不存在__204(
+    reader: httpx.AsyncClient, db_session: AsyncSession, action: str
+) -> None:
+    response = await reader.delete(_offline(uuid.uuid4(), action))
+
+    assert (response.status_code, response.content) == (204, b"")
+    assert await _rows(db_session) == _NO_ROWS
+
+
+async def test_下线记录_未登录401且不删(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    gone = await _offline_post(db_session, PostLike, PostFavorite)
+    anonymous = {"Cookie": ""}
+
+    responses = [
+        await reader.get(_OFFLINE, headers=anonymous),
+        await reader.delete(_offline(gone.id, "like"), headers=anonymous),
+        await reader.delete(_offline(gone.id, "favorite"), headers=anonymous),
+    ]
+
+    assert [r.status_code for r in responses] == [401] * 3
+    assert await _rows(db_session) == {**_NO_ROWS, "post_likes": 1, "post_favorites": 1}
+
+
+async def test_下线记录_超过次数429记录仍在(
+    app: FastAPI, reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    gone = await _offline_post(db_session, PostLike, PostFavorite)
+    for _ in range(30):
+        app.state.reaction_minute_rate.take(READER, _T)
+
+    for action in ("like", "favorite"):
+        refused = await reader.delete(_offline(gone.id, action))
+        assert refused.status_code == 429
+        assert refused.headers["Retry-After"] == "60"
+
+    assert await _rows(db_session) == {**_NO_ROWS, "post_likes": 1, "post_favorites": 1}
+    # reading is not limited
+    assert (await reader.get(_OFFLINE)).status_code == 200
+
+
+async def test_下线记录_开关关闭404(postgres_url: str, db_session: AsyncSession) -> None:
+    gone = await _offline_post(db_session, PostLike, PostFavorite)
+
+    async with reader_client(postgres_url, app=build_app(postgres_url)) as client:
+        responses = [
+            await client.get(_OFFLINE),
+            await client.delete(_offline(gone.id, "like")),
+            await client.delete(_offline(gone.id, "favorite")),
+            await client.delete(_offline(gone.id, "like"), headers={"Cookie": ""}),
+        ]
+
+    assert [r.status_code for r in responses] == [404] * 4
+    assert await _rows(db_session) == {**_NO_ROWS, "post_likes": 1, "post_favorites": 1}
+
+
+@pytest.mark.parametrize("action", ["like", "favorite"])
+async def test_取消下线记录__昵称随写操作更新(
+    reader: httpx.AsyncClient, db_session: AsyncSession, action: str
+) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    await reader.put(_mine(action="like"), headers=_as(READER, nickname="旧", nickname_rev=1))
+    gone = await _offline_post(db_session, PostFavorite)
+
+    renamed = _as(READER, nickname="新", nickname_rev=2)
+    assert (await reader.get(_OFFLINE, headers=renamed)).status_code == 200
+    assert await _nickname(db_session) == "旧"
+    response = await reader.delete(_offline(gone.id, action), headers=renamed)
+
+    assert response.status_code == 204
+    assert await _nickname(db_session) == "新"
+
+
+async def test_取消下线记录__不建读者资料(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    gone = await _offline_post(db_session, PostLike, PostFavorite)
+
+    for action in ("like", "favorite"):
+        assert (await reader.delete(_offline(gone.id, action))).status_code == 204
+
+    assert await _rows(db_session) == _NO_ROWS
+
+
+async def test_取消下线记录__已注销的账号401且记录仍在(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    gone = await _offline_post(db_session, PostLike, PostFavorite)
+    # the notice's transaction: the requests are let in before it commits, and wait for its lock
+    await lock_account(db_session, READER)
+    db_session.add(DeletedAccount(user_id=READER))
+    await db_session.flush()
+
+    responses = await overlapped(
+        db_session,
+        reader.delete(_offline(gone.id, "like")),
+        reader.delete(_offline(gone.id, "favorite")),
+    )
+
+    assert [r.status_code for r in responses] == [401] * 2
+    late = await reader.delete(_offline(gone.id, "like"))
+    assert late.status_code == 401
+    assert (await reader.get(_OFFLINE)).status_code == 401
+    assert await _rows(db_session) == {**_NO_ROWS, "post_likes": 1, "post_favorites": 1}

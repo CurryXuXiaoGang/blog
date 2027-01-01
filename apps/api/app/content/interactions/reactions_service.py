@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
-from typing import cast
+from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.interactions import repositories
 from app.content.interactions.models import PostFavorite, PostLike
-from app.content.interactions.schemas import Favorite, FavoritePage, LikeCount, ReactionState
+from app.content.interactions.schemas import (
+    Favorite,
+    FavoritePage,
+    LikeCount,
+    OfflineReaction,
+    OfflineReactionPage,
+    ReactionState,
+)
 from app.content.models import Language
 from app.content.services import published_id
 from app.core.auth import Identity
@@ -62,6 +70,47 @@ async def remove_reaction(
     liked, favorited = await repositories.find_reactions(session, identity.sub, post_id)
     await session.commit()
     return ReactionState(liked=liked, favorited=favorited)
+
+
+async def remove_offline(
+    session: AsyncSession,
+    post_id: uuid.UUID,
+    identity: Identity,
+    kind: type[PostLike | PostFavorite],
+) -> None:
+    """The post is never looked at, so the answer cannot tell whether there is one."""
+    await begin_write(session, identity.sub)
+    # a cancel never makes a reader (D33)
+    if reader := await find_reader(session, identity.sub):
+        await refresh_nickname(session, reader, identity)
+    await repositories.remove_reaction(session, kind, identity.sub, post_id)
+    await session.commit()
+
+
+async def list_offline(
+    session: AsyncSession, user_id: str, *, page: int, page_size: int
+) -> OfflineReactionPage:
+    total = await repositories.count_offline_reactions(session, user_id)
+    offset = (page - 1) * page_size
+    # past the end there is nothing to fetch, as in `list_favorites`
+    rows = (
+        await repositories.list_offline_reactions(session, user_id, offset=offset, limit=page_size)
+        if offset < total
+        else []
+    )
+    return OfflineReactionPage(
+        items=[
+            OfflineReaction(
+                post_id=post_id,
+                kind=cast(Literal["like", "favorite"], kind),  # the query's own literals
+                reacted_at=reacted_at.astimezone(UTC),
+            )
+            for post_id, kind, reacted_at in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
 
 
 async def list_favorites(

@@ -619,6 +619,48 @@ export type MyData = {
 };
 
 /**
+ * OfflineReaction
+ *
+ * A like or favorite on a post that is not published: no slug, no title.
+ */
+export type OfflineReaction = {
+    /**
+     * Kind
+     */
+    kind: 'like' | 'favorite';
+    /**
+     * Postid
+     */
+    postId: string;
+    /**
+     * Reactedat
+     */
+    reactedAt: string;
+};
+
+/**
+ * OfflineReactionPage
+ */
+export type OfflineReactionPage = {
+    /**
+     * Items
+     */
+    items: Array<OfflineReaction>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
  * OwnProfile
  *
  * What a writer sees of their own profile; the handle is read only.
@@ -2360,6 +2402,152 @@ export type ListMyFavoritesResponses = {
 };
 
 export type ListMyFavoritesResponse = ListMyFavoritesResponses[keyof ListMyFavoritesResponses];
+
+export type ListMyOfflineReactionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/me/offline-reactions';
+};
+
+export type ListMyOfflineReactionsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListMyOfflineReactionsError = ListMyOfflineReactionsErrors[keyof ListMyOfflineReactionsErrors];
+
+export type ListMyOfflineReactionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: OfflineReactionPage;
+};
+
+export type ListMyOfflineReactionsResponse = ListMyOfflineReactionsResponses[keyof ListMyOfflineReactionsResponses];
+
+export type RemoveOfflineFavoriteData = {
+    body?: never;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/me/offline-reactions/{post_id}/favorite';
+};
+
+export type RemoveOfflineFavoriteErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type RemoveOfflineFavoriteError = RemoveOfflineFavoriteErrors[keyof RemoveOfflineFavoriteErrors];
+
+export type RemoveOfflineFavoriteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveOfflineFavoriteResponse = RemoveOfflineFavoriteResponses[keyof RemoveOfflineFavoriteResponses];
+
+export type RemoveOfflineLikeData = {
+    body?: never;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/me/offline-reactions/{post_id}/like';
+};
+
+export type RemoveOfflineLikeErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type RemoveOfflineLikeError = RemoveOfflineLikeErrors[keyof RemoveOfflineLikeErrors];
+
+export type RemoveOfflineLikeResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveOfflineLikeResponse = RemoveOfflineLikeResponses[keyof RemoveOfflineLikeResponses];
 
 export type GetMyReactionsData = {
     body?: never;

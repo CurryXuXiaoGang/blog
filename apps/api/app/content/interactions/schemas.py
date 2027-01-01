@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
+from typing import Literal
 
 from app.content.models import Language
 from app.core.schemas import CamelModel
@@ -30,6 +32,21 @@ class Favorite(CamelModel):
 
 class FavoritePage(CamelModel):
     items: list[Favorite]
+    page: int
+    page_size: int
+    total: int
+
+
+class OfflineReaction(CamelModel):
+    """A like or favorite on a post that is not published: no slug, no title."""
+
+    post_id: uuid.UUID
+    kind: Literal["like", "favorite"]
+    reacted_at: datetime
+
+
+class OfflineReactionPage(CamelModel):
+    items: list[OfflineReaction]
     page: int
     page_size: int
     total: int
