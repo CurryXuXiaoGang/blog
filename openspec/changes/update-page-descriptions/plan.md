@@ -44,7 +44,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 | page | zh | en |
 |---|---|---|
-| home | 读 AI、软件、硬件、具身智能、开发工具、项目管理、职场和商业方面的文章。 | Posts on AI, software, hardware, embodied AI, developer tools, project management, careers and business. |
+| home | 读 AI、软件、硬件、具身智能、开发工具、项目管理、职场、商业和生活方面的文章。 | Posts on AI, software, hardware, embodied AI, developer tools, project management, careers, business and life. |
 | tags | 按标签浏览博客文章。 | Browse blog posts by tag. |
 | archive | 按月份浏览博客文章。 | Browse blog posts by month. |
 
