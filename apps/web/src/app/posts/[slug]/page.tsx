@@ -71,6 +71,8 @@ export default async function PostPage({ params, searchParams }: Props) {
   }
 
   if (!related.data) logReadFailure('related', related, slug)
+  // An API from before the counts sends none, during a release or after a rollback.
+  const views = data.views ?? null
   const jsonLd = articleJsonLd(data, data.url, await articleShareImage(data), await requestLang())
   return (
     <>
@@ -81,9 +83,9 @@ export default async function PostPage({ params, searchParams }: Props) {
       />
       <Article
         post={data}
+        stats={views !== null && <ViewCount key={slug} slug={slug} views={views} />}
         related={
           <>
-            <ViewCount key={slug} slug={slug} />
             <ReactionBar key={`reactions-${slug}`} slug={slug} />
             <RelatedPosts posts={related.data?.items ?? []} />
           </>

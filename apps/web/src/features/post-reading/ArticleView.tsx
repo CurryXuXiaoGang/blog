@@ -22,6 +22,8 @@ type Props = {
   toc: TocItem[]
   /** Absent in the preview, and wherever the API names nobody. */
   author?: { name: string; handle: string | null; departed?: boolean; bio: string } | null
+  /** Ends the line with the date. */
+  stats?: ReactNode
   /** Comes after the body. */
   children?: ReactNode
 }
@@ -29,7 +31,7 @@ type Props = {
 /** How an article looks, on its own page and in the preview; whatever is null is not shown. */
 export default function ArticleView(props: Props) {
   const { title, publishedAt, updatedAt, readingMinutes, content, toc, children } = props
-  const { tags, linkTags, language = 'zh', author } = props
+  const { tags, linkTags, language = 'zh', author, stats } = props
   const published = publishedAt && formatDate(publishedAt)
   const updated = updatedAt && formatDate(updatedAt)
   const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
@@ -53,7 +55,7 @@ export default function ArticleView(props: Props) {
         <h1 className={styles.title} lang={htmlLang(language)}>
           {title}
         </h1>
-        {(byline || publishedAt || minutes) && (
+        {(byline || publishedAt || minutes || stats) && (
           <p className={styles.meta}>
             {byline}
             {byline && (publishedAt || minutes) && ' · '}
@@ -71,6 +73,8 @@ export default function ArticleView(props: Props) {
             )}
             {minutes && publishedAt && ' · '}
             {minutes}
+            {stats && (byline || publishedAt || minutes) && ' · '}
+            {stats}
           </p>
         )}
         {tags.length > 0 && (

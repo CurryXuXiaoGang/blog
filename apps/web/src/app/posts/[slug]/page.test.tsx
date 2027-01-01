@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
@@ -123,8 +123,8 @@ describe('文章读取失败', () => {
   })
 })
 
-describe('文章页内容', () => {
-  it('文章页内容 / 浏览器标题含文章标题', async () => {
+describe('文章页标题区', () => {
+  it('文章页标题区 / 浏览器标题含文章标题', async () => {
     apiAnswers(200, { title: '乙' })
 
     const metadata = await generateMetadata(props())
@@ -135,7 +135,7 @@ describe('文章页内容', () => {
     )
   })
 
-  it('文章页内容 / 读不到数据时沿用站点标题', async () => {
+  it('文章页标题区 / 读不到数据时沿用站点标题', async () => {
     apiAnswers(undefined)
 
     expect((await generateMetadata(props())).title).toBeUndefined()
@@ -170,6 +170,7 @@ describe('文章页的相关文章', () => {
     updatedAt: '2026-12-20T04:00:00Z',
     readingMinutes: 3,
     author: null,
+    views: 1234,
     bodyMarkdown: '正文在这里',
     previous: { slug: 'older', title: '更早的一篇' },
     next: null,
@@ -210,38 +211,50 @@ describe('文章页的相关文章', () => {
     expect(screen.queryByText('相关文章')).toBeNull()
   })
 
-  it('文章页显示阅读量 / 显示阅读量：在正文之后、相关文章之前', async () => {
+  it('文章页显示阅读量 / 显示阅读量：在标题下，正文之前', async () => {
     apiAnswers(200, POST)
-    vi.mocked(relatedPosts).mockResolvedValue({ data: { items: RELATED } } as never)
-    await openArticle()
+    const { container } = await openArticle()
 
-    const views = await screen.findByText('阅读 1,234')
+    const views = screen.getByText('阅读 1,234')
+    expect(container.querySelector('header')).toContainElement(views)
     const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
-    expect(screen.getByText('正文在这里').compareDocumentPosition(views) & FOLLOWING).toBeTruthy()
-    const section = screen.getByRole('region', { name: '相关文章' })
-    expect(views.compareDocumentPosition(section) & FOLLOWING).toBeTruthy()
-    expect(getPostStats).toHaveBeenCalledExactlyOnceWith({ path: { slug: 'a' } })
+    expect(views.compareDocumentPosition(screen.getByText('正文在这里')) & FOLLOWING).toBeTruthy()
   })
 
   it('文章页显示阅读量 / 换到另一篇时不沿用上一篇的数字', async () => {
     apiAnswers(200, POST)
     const page = await openArticle()
-    await screen.findByText('阅读 1,234')
 
-    vi.mocked(getPostStats).mockReturnValue(new Promise(() => {}) as never)
+    apiAnswers(200, { ...POST, slug: 'b', views: 7 })
     page.rerender(await articleTree('b'))
 
-    expect(getPostStats).toHaveBeenLastCalledWith({ path: { slug: 'b' } })
+    expect(screen.getByText('阅读 7')).toBeInTheDocument()
     expect(screen.queryByText('阅读 1,234')).toBeNull()
   })
 
-  it('停留后计一次阅读 / 只抓取页面：服务端渲染不读也不计阅读量', async () => {
+  it('停留后计一次阅读 / 只抓取页面：阅读量在 HTML 里，服务端渲染不读也不计', async () => {
     apiAnswers(200, POST)
     const html = renderToStaticMarkup(await articleTree())
 
     expect(html).toContain('正文在这里')
-    expect(html).not.toContain('阅读 ')
+    expect(html).toContain('阅读 1,234')
     expect(getPostStats).not.toHaveBeenCalled()
+    expect(countPostView).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['开关关着或读不出来', { views: null }],
+    ['旧接口没有这个字段', { views: undefined }],
+  ])('文章页显示阅读量 / 计数读取失败：%s 时没有阅读数字，不计数', async (_, data) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    apiAnswers(200, { ...POST, ...data })
+    const { container } = await openArticle()
+    await act(() => vi.advanceTimersByTimeAsync(6000))
+    vi.useRealTimers()
+
+    expect(screen.getByText('正文在这里')).toBeInTheDocument()
+    expect(container.querySelector('header')).not.toHaveTextContent('阅读 ')
+    expect(container.querySelector('svg')).toBeNull()
     expect(countPostView).not.toHaveBeenCalled()
   })
 

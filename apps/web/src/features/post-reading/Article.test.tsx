@@ -35,8 +35,8 @@ const renderArticle = async (overrides: Partial<PostDetail> = {}) =>
 const headings = (n: number) =>
   Array.from({ length: n }, (_, i) => `## 第 ${i + 1} 节\n\n内容`).join('\n\n')
 
-describe('文章页内容', () => {
-  it('文章页内容 / 发布后修改过：发布与更新日期、阅读时长、唯一的一级标题', async () => {
+describe('文章页标题区', () => {
+  it('文章页标题区 / 发布后修改过：发布与更新日期、阅读时长、唯一的一级标题', async () => {
     const { container } = await renderArticle({
       updatedAt: '2026-12-28T04:00:00Z',
       bodyMarkdown: '# 甲\n\n正文',
@@ -50,7 +50,7 @@ describe('文章页内容', () => {
     expect(header.textContent).toContain('约 3 分钟读完')
   })
 
-  it('文章页内容 / 当天内没有另一天的更新：上海时区同一天不显示「更新」', async () => {
+  it('文章页标题区 / 当天内没有另一天的更新：上海时区同一天不显示「更新」', async () => {
     // 2026-12-19T17:00Z is already the 20th in Shanghai, the same day as the update.
     const { container } = await renderArticle({
       publishedAt: '2026-12-19T17:00:00Z',
@@ -62,7 +62,7 @@ describe('文章页内容', () => {
     expect(header.textContent).not.toContain('更新')
   })
 
-  it('文章页内容 / 发布后修改过：UTC 同一天但上海已是次日时显示「更新」', async () => {
+  it('文章页标题区 / 发布后修改过：UTC 同一天但上海已是次日时显示「更新」', async () => {
     const { container } = await renderArticle({ updatedAt: '2026-12-20T17:00:00Z' })
 
     expect(container.querySelector('header')!.textContent).toContain('更新 2026-12-21')
