@@ -1,7 +1,7 @@
 // Why not messages.ts: the browser never shows these, so it should not download them.
 import type { Lang } from '@/lib/i18n/lang'
 
-const descriptions = {
+export const descriptions = {
   zh: {
     home: '读 AI、软件、硬件、具身智能、开发工具、项目管理、职场、商业和生活方面的文章。',
     tags: '按标签浏览博客文章。',
