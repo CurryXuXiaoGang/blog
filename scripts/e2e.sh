@@ -13,6 +13,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 COMPOSE_FILE="${REPO_ROOT}/docker-compose.yml"
 COMPOSE_PROJECT="curryxu-e2e"
+# Why: fixed, with no override, so that every workspace on the machine meets on
+# the same lock: they all share the project name above and the ports below.
+LOCK_FILE="/tmp/curryxu-e2e.lock"
 
 export POSTGRES_PORT=5532
 export API_PORT=8100
@@ -41,10 +44,14 @@ export E2E_API_SERVICE="api"
 # canonical signal exit code, which triggers the EXIT handler; without the
 # guard _teardown would run once from INT/TERM and again from EXIT.
 _teardown_done=false
+# Why: a run that never got as far as the stack must not remove it, because the
+# containers then belong to someone else.
+_stack_started=false
 
 _teardown() {
   $_teardown_done && return
   _teardown_done=true
+  $_stack_started || return 0
   echo "==> e2e.sh: tearing down compose stack..."
   # Run compose down without suppressing stderr so failures are visible.
   _down_rc=0
@@ -52,6 +59,9 @@ _teardown() {
     down -v --remove-orphans || _down_rc=$?
   if [ "${_down_rc}" -ne 0 ]; then
     echo "==> e2e.sh: WARNING: compose down failed (exit ${_down_rc}); stack may need manual cleanup." >&2
+  else
+    # Why: emptied only on success, so the next run can still claim what is left.
+    : >"${LOCK_FILE}" || true
   fi
 }
 
@@ -99,6 +109,83 @@ _run() {
   _step_pid=0
   return "${rc}"
 }
+
+# _next_round <reason>: announce one more minute of waiting, or give up. Both
+# kinds of waiting draw on the same hour.
+_round=0
+_next_round() {
+  _round=$((_round + 1))
+  if [ "${_round}" -gt 60 ]; then
+    echo "==> e2e.sh: ERROR: gave up after waiting 60 minutes." >&2
+    exit 1
+  fi
+  echo "==> e2e.sh: waiting (minute ${_round}/60): $1"
+}
+
+# Why: the lock is on a descriptor of this script, not a wrapper process, so
+# signals and exit codes stay as they are. Steps inherit it, so after a kill -9
+# it is held until the orphaned step ends and stops using the containers.
+exec 9>>"${LOCK_FILE}"
+_lock_tool=""
+if command -v lockf >/dev/null 2>&1; then
+  _lock_tool="lockf -s -t"
+  _busy_rc=75
+elif command -v flock >/dev/null 2>&1; then
+  _lock_tool="flock -w"
+  _busy_rc=1
+fi
+
+# _previous: the workspace whose leftover containers this run may remove.
+_previous=""
+if [ -n "${_lock_tool}" ]; then
+  _lock_wait=0
+  while true; do
+    _lock_rc=0
+    # Why _run: a foreground wait would delay Ctrl-C until the round is over.
+    # shellcheck disable=SC2086
+    _run ${_lock_tool} "${_lock_wait}" 9 || _lock_rc=$?
+    [ "${_lock_rc}" -eq 0 ] && break
+    if [ "${_lock_rc}" -ne "${_busy_rc}" ]; then
+      echo "==> e2e.sh: ERROR: cannot lock ${LOCK_FILE} (exit ${_lock_rc})." >&2
+      exit 1
+    fi
+    _lock_wait=60
+    _holder="$(cat "${LOCK_FILE}" 2>/dev/null)" || _holder=""
+    _next_round "another run holds the lock${_holder:+ (containers of ${_holder})}."
+  done
+  IFS= read -r _previous <"${LOCK_FILE}" || true
+else
+  echo "==> e2e.sh: neither lockf nor flock found; running without a lock."
+  # Why: without the lock the record may name a run that is still going.
+  _previous="${REPO_ROOT}"
+fi
+
+# Why: a branch with the older script takes no lock, and 'up' would recreate and
+# then remove its containers.
+while true; do
+  _owners="$(docker ps -a --filter "label=com.docker.compose.project=${COMPOSE_PROJECT}" \
+    --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null)" || _owners=""
+  _foreign=""
+  while IFS= read -r _owner; do
+    if [ -n "${_owner}" ] && [ "${_owner}" != "${_previous}" ]; then
+      _foreign="${_owner}"
+    fi
+  done <<EOF
+${_owners}
+EOF
+  [ -z "${_foreign}" ] && break
+  _next_round "containers of ${_foreign} exist; if nobody is using them: docker compose -p ${COMPOSE_PROJECT} --profile full down -v --remove-orphans"
+  _run sleep 60
+done
+
+_stack_started=true
+# Why: left by a run that was killed; its data must not leak into this one.
+if [ -n "${_owners}" ]; then
+  echo "==> e2e.sh: removing the stack left by an interrupted run..."
+  _run docker compose -p "${COMPOSE_PROJECT}" --profile full -f "${COMPOSE_FILE}" \
+    down -v --remove-orphans || echo "==> e2e.sh: WARNING: compose down failed; continuing." >&2
+fi
+printf '%s\n' "${REPO_ROOT}" >"${LOCK_FILE}"
 
 echo "==> e2e.sh: starting compose stack (project=${COMPOSE_PROJECT}, postgres=${POSTGRES_PORT}, api=${API_PORT})..."
 _run docker compose -p "${COMPOSE_PROJECT}" --profile full -f "${COMPOSE_FILE}" \

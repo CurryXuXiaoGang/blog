@@ -2,9 +2,9 @@
 
 ## 1. make e2e 排队，不删别人的容器
 
-- [ ] 1.1 写证明脚本并看它对现在的 e2e.sh 失败（Req: 无（skip_specs）；Verify: 排队、不碰别人容器的几条失败，信号与退出码的几条通过）
-- [ ] 1.2 给 e2e.sh 加锁、排队和「起过才删」（Req: 无；Verify: 证明脚本全过）
-- [ ] 1.3 在 arch.md 的 `make e2e` 一行补一句（Req: 无；Verify: 读文件）
+- [x] 1.1 写证明脚本并看它对现在的 e2e.sh 失败（Req: 无（skip_specs）；Verify: 排队、不碰别人容器的几条失败，信号与退出码的几条通过）
+- [x] 1.2 给 e2e.sh 加锁、排队和「起过才删」（Req: 无；Verify: 证明脚本全过）
+- [x] 1.3 在 arch.md 的 `make e2e` 一行补一句（Req: 无；Verify: 读文件）
 
 ## Workflow follow-up
 
