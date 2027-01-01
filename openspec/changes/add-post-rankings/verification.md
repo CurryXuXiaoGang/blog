@@ -171,3 +171,16 @@ list-sort 第 1 次没有跑起任何用例：`Timeout waiting for worker to res
 - 已修（`8c5abea2`）：登记为 `null`，和「文章不存在」一样，写作页不会收到它。本机改前 1 failed、1 passed，改后 2 passed；`reasons.test.ts` 79 通过。
 - 顺带在本机补跑、都通过：`test_openapi.py` 6；前端 ItemStats 9、read-failure 5、tokens 20、layout-container 5、lint-rules 22、archive/page 42、authors/[handle]/page 21、layout 12，以及 posts/[slug]/page、api-client、page-metadata、next-config。
 - security、规格校验通过。e2e 写这一段时还在跑。
+
+### 合并 PR 60 最新提交之后（派发会话，commit `e0769fa0`，负载 17 到 19，一次一份）
+
+合入 `feature/add-list-details` 76a6f8b9（两个前置 change 已归档，含 origin/main 50f71ef2），没有冲突。`openspec validate add-post-rankings --strict` 为 valid，原来「分类导航 not found」那条 INFO 没有了。
+
+| 检查 | 结果 |
+|---|---|
+| `vitest run --maxWorkers=2`：app/page / tags/page / ranking/page / archive/page / authors/[handle]/page / CategoryNav / ItemStats / reasons / no-hardcoded-values / layout-container | 82 / 86 / 24 / 42 / 21 / 15 / 9 / 79 / 4 / 5 通过 |
+| `pytest`：test_reasons_registered / test_openapi / test_post_list_sort_api / test_post_list_api / test_review_privacy | 2 / 6 / 25 / 48 / 6 通过 |
+| `tsc`、`eslint src e2e`、`prettier --check`、`make api-contract`、`.sdd/scripts/check.sh` | 退出 0 |
+| gitleaks、提交邮箱 | 没有发现；全是 noreply |
+
+整套 `make check` 与 e2e 由这次推送后的 GitHub 检查跑。
