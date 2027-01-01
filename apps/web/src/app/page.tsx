@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
+import { WriteEntry } from '@/features/post-authoring/WriteEntry'
 import { AuthorCard, Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import SearchForm from '@/features/post-search/SearchForm'
@@ -79,6 +80,7 @@ export default async function HomePage({ searchParams }: Props) {
         <h1 className={styles.title}>
           <T k="blog" />
         </h1>
+        <WriteEntry className={styles.write} />
         <SearchForm />
       </div>
       <AuthorCard authors={authors} />
