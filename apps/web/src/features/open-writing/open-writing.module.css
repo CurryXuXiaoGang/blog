@@ -40,3 +40,20 @@
     min-height: var(--space-12);
   }
 }
+
+/* The agreement: the box beside a sentence that runs on, with its three links. */
+.agree {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: var(--space-12);
+  padding-block: var(--space-3);
+}
+
+.agree input {
+  flex: none;
+  width: var(--space-6);
+  height: var(--space-6);
+  margin: 0;
+  accent-color: var(--accent);
+}

@@ -325,3 +325,16 @@ describe('开放写作开关', () => {
     expect(getOpenWriting).not.toHaveBeenCalled()
   })
 })
+
+describe('开始写作页不许被嵌入', () => {
+  it('开启时 /write/start 带 frame-ancestors，守则页不带；关着时 404 也不带', async () => {
+    openWritingAnswers(200)
+    const start = await call('/write/start')
+    expect(start.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'none'")
+    const guidelines = await call('/write/guidelines')
+    expect(guidelines.headers.get('Content-Security-Policy')).toBeNull()
+
+    openWritingAnswers(404)
+    expect((await call('/write/start')).headers.get('Content-Security-Policy')).toBeNull()
+  })
+})

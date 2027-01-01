@@ -64,7 +64,15 @@ async function authorAddress(request: NextRequest, handle: string): Promise<Next
 /** Switched off, or not to be read, the address is like any that names nothing. */
 async function openWritingAddress(request: NextRequest): Promise<NextResponse> {
   const { response, error } = await getOpenWriting(apiOptions())
-  if (response?.status === 200) return NextResponse.next()
+  if (response?.status === 200) {
+    const page = NextResponse.next()
+    // The form acts with the login of whoever is there, so no page may frame it. Set here and
+    // not in next.config.ts: switched off, the address must answer like one that names nothing.
+    if (request.nextUrl.pathname === '/write/start') {
+      page.headers.set('Content-Security-Policy', "frame-ancestors 'none'")
+    }
+    return page
+  }
   logReadFailure('proxy', { response, error })
   return notFound(request)
 }
