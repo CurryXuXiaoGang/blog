@@ -62,7 +62,7 @@ Parameters:
   AuthorProfilesEnabled:
     Type: String
     AllowedValues: ['true', 'false']
-    Default: 'false'
+    Default: 'true'
     Description: 作者资料功能开关（署名、作者主页、资料维护）；打开前先对照隐私政策核对
   OpenWritingEnabled:
     Type: String

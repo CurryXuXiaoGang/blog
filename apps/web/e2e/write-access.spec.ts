@@ -10,6 +10,15 @@ import { clearPosts, clearWorkingCopies, seedPosts } from './seed'
 const SITE = 'http://localhost:3100'
 const AUTH = 'http://localhost:5175'
 const LIST_REQUEST = '**/api/v1/admin/posts?*'
+// Each with words only its content has: a page that could not read it still answers 200 with its
+// heading, and has no link to find either.
+const PUBLIC_PAGES = [
+  ['/', '公开样例'],
+  ['/posts/e2e-public/', '公开样例'],
+  ['/tags', '样例'],
+  [`/tags?${new URLSearchParams({ name: '样例' })}`, '公开样例'],
+  ['/archive', '公开样例'],
+] as const
 
 // The header has a 「登录」 of its own when signed out, so the page's notices are looked for
 // everywhere outside it, and the header's entry is checked by itself.
@@ -50,7 +59,9 @@ async function seedDraft(request: APIRequestContext, title: string): Promise<voi
 test.beforeEach(async ({ request }) => {
   clearPosts()
   clearWorkingCopies()
-  seedPosts([{ slug: 'e2e-public', title: '公开样例', publishedAt: '2026-01-01T00:00:00Z' }])
+  seedPosts([
+    { slug: 'e2e-public', title: '公开样例', publishedAt: '2026-01-01T00:00:00Z', tags: ['样例'] },
+  ])
   await seedDraft(request, '秘密草稿')
   await resetFakeAuth()
 })
@@ -89,10 +100,26 @@ test.describe('写作页面外壳与收录', () => {
   })
 
   test('公开页面没有入口', async ({ page }) => {
-    for (const path of ['/', '/posts/e2e-public/']) {
-      await page.goto(path)
-      await expect(page.getByRole('main')).toContainText('公开样例')
+    for (const [path, content] of PUBLIC_PAGES) {
+      expect((await page.goto(path))?.status(), path).toBe(200)
+      await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.getByRole('main'), path).toContainText(content)
+      // Counted only once the header has settled: before that nothing could have appeared yet.
+      await expectHeaderSignedOut(page)
       await expect(page.locator('a[href*="/write"]')).toHaveCount(0)
+    }
+  })
+
+  test('登录后只有首页有一个入口', async ({ context, page }) => {
+    await signIn(context, 'author')
+    for (const [path, content] of PUBLIC_PAGES) {
+      expect((await page.goto(path))?.status(), path).toBe(200)
+      await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.getByRole('main'), path).toContainText(content)
+      await expectHeaderSignedIn(page)
+      const entries = path === '/' ? 1 : 0
+      await expect(page.locator('a[href*="/write"]'), path).toHaveCount(entries)
+      await expect(page.locator('main a[href="/write"]'), path).toHaveCount(entries)
     }
   })
 })

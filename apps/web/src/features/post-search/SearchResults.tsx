@@ -46,7 +46,7 @@ export default function SearchResults({ page: { items, total } }: { page: Search
                     <T k="formerAuthor" />
                   ) : (
                     // The pen name as written: never translated, and in no known language.
-                    <a className="tap-target" href={`/authors/${post.author.handle}/`}>
+                    <a className="author-target" href={`/authors/${post.author.handle}/`}>
                       {post.author.name}
                     </a>
                   )}
