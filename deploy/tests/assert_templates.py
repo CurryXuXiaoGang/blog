@@ -8,6 +8,7 @@ assert_templates.py — CloudFormation 模板断言测试套件
 
 import sys
 import os
+import glob
 import json
 import re
 import yaml
@@ -427,7 +428,15 @@ def test_log_group_14_day_retention():
 def test_cloudwatch_alarms():
     t = _load_base()
     alarms = resources_by_type(t, 'AWS::CloudWatch::Alarm')
-    assert len(alarms) == 4, '期望 4 条 CloudWatch 告警，实际 {} 条'.format(len(alarms))
+    # 待审核提醒单独核对（见文末）；按名称取出它之后，其余必须恰为原来 4 条
+    reminders = [lid for lid, a in alarms.items()
+                 if a['Properties'].get('AlarmName') == _REMIND_ALARM_NAME]
+    assert len(reminders) == 1, '提醒告警应恰有一条，实际：{}'.format(reminders)
+    del alarms[reminders[0]]
+    names = sorted(a['Properties'].get('AlarmName', '') for a in alarms.values())
+    assert names == ['curryxu-blog-5xx-count', 'curryxu-blog-cpu-high',
+                     'curryxu-blog-memory-high', 'curryxu-blog-unhealthy-hosts'], \
+        '其余告警应恰为原来 4 条，实际：{}'.format(names)
 
     alert_ref = {'Ref': 'AlertTopicArn'}
     for lid, alarm in alarms.items():
@@ -1537,6 +1546,177 @@ def test_ci_no_ssm():
     actions = _all_actions_flat(_get_all_statements(_get_ci_role(_load_ci())))
     bad = [a for a in actions if a == '*' or a.startswith('SSM:')]
     assert not bad, 'CI 角色不应有 SSM 权限，实际：{}'.format(bad)
+
+
+# ---------------------------------------------------------------------------
+# 待审核提醒：日志计数与告警
+# ---------------------------------------------------------------------------
+
+_REMIND_REQ = '有新提交时提醒站长'
+_SAFE_REQ = '提醒不影响网站与发布'
+_REMIND_ALARM_NAME = 'curryxu-blog-review-waiting'
+
+
+def _log_line(message, logger='app.content.posts.review', level='INFO'):
+    """后端 JSON 日志的一行（apps/api/app/core/logging.py 的字段）。"""
+    return json.dumps({'level': level, 'logger': logger, 'message': message,
+                       'timestamp': '2027-01-01T00:00:00+00:00'}, ensure_ascii=False)
+
+
+def _review_filter():
+    res = _load_base().get('Resources', {}).get('ReviewSubmittedFilter')
+    assert res, '没有 ReviewSubmittedFilter'
+    assert res.get('Type') == 'AWS::Logs::MetricFilter', res.get('Type')
+    return res['Properties']
+
+
+def _review_alarm():
+    res = _load_base().get('Resources', {}).get('AlarmReviewWaiting')
+    assert res, '没有 AlarmReviewWaiting'
+    assert res.get('Type') == 'AWS::CloudWatch::Alarm', res.get('Type')
+    return res['Properties']
+
+
+def _filter_matches(line):
+    """按 CloudWatch 的 JSON 过滤式 { $.字段 = "值" } 求值；其他写法一律不认。"""
+    pattern = _review_filter()['FilterPattern']
+    parsed = re.fullmatch(r'\{ \$\.(\w+) = "([^"*%]+)" \}', pattern)
+    assert parsed, '过滤式不是 { $.字段 = "值" }：' + pattern
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(record, dict) and record.get(parsed.group(1)) == parsed.group(2)
+
+
+def _times_into_alarm(counts):
+    """按模板里告警的取值逐分钟推算状态，返回进入告警的次数（每次发一封邮件）。
+
+    counts 是逐分钟的提交次数；没有提交的分钟，计数上报 0。
+    """
+    a = _review_alarm()
+    assert a['Statistic'] == 'Sum', a['Statistic']
+    assert a['ComparisonOperator'] == 'GreaterThanOrEqualToThreshold', a['ComparisonOperator']
+    assert a['Period'] % 60 == 0, a['Period']
+    minutes = a['Period'] // 60
+    times, alarming = 0, False
+    for now in range(len(counts) + a['EvaluationPeriods'] * minutes):
+        points = []
+        for back in range(a['EvaluationPeriods']):
+            end = now + 1 - back * minutes
+            points.append(sum(counts[max(end - minutes, 0):max(end, 0)]))
+        breaching = sum(p >= a['Threshold'] for p in points) >= a['DatapointsToAlarm']
+        times += breaching and not alarming
+        alarming = breaching
+    return times
+
+
+def _counts(*submitted_at, length=30):
+    """在给定分钟各提交一次。"""
+    return [submitted_at.count(minute) for minute in range(length)]
+
+
+@register(_REMIND_REQ + ' / 有人提交')
+def test_review_reminder_on_submit():
+    f = _review_filter()
+    a = _review_alarm()
+    assert f['LogGroupName'] == {'Ref': 'ApiLogGroup'}, f['LogGroupName']
+    assert _filter_matches(_log_line('review_submitted')), '约定的日志行没有命中过滤式'
+    assert len(f['MetricTransformations']) == 1, f['MetricTransformations']
+    m = f['MetricTransformations'][0]
+    assert (m['MetricNamespace'], m['MetricName'], m['MetricValue']) == \
+        ('curryxu-blog', 'ReviewSubmitted', '1'), m
+    assert (a['Namespace'], a['MetricName']) == (m['MetricNamespace'], m['MetricName']), a
+    assert 'Dimensions' not in m and 'Dimensions' not in a, '计数与告警都不带维度'
+    assert a['AlarmName'] == _REMIND_ALARM_NAME, a['AlarmName']
+    assert a['AlarmActions'] == [{'Ref': 'AlertTopicArn'}], a['AlarmActions']
+    text = a['AlarmDescription']
+    assert isinstance(text, str), '说明不能含引用：{}'.format(text)
+    assert '审核' in text and '不是网站故障' in text, text
+    assert not re.search(r'@|http|\d|\$\{|\{\{|[{}<>%]', text), '说明里有地址、数字或占位：' + text
+
+
+@register(_REMIND_REQ + ' / 其他日志不触发')
+def test_review_reminder_ignores_other_logs():
+    trace = 'Traceback (most recent call last):\n  ValueError: review_submitted'
+    others = [
+        _log_line('10.0.0.1:5000 - "GET /api/v1/posts HTTP/1.1" 200', 'uvicorn.access'),
+        _log_line('10.0.0.1:5000 - "GET /review_submitted HTTP/1.1" 404', 'uvicorn.access'),
+        _log_line(trace, 'uvicorn.error', 'ERROR'),
+        _log_line('started', logger='review_submitted'),
+        _log_line('x review_submitted'),
+        _log_line('review_submitted x'),
+        _log_line('Review_Submitted'),
+        'review_submitted',
+    ]
+    for line in others:
+        assert not _filter_matches(line), '不该命中：' + line
+
+
+@register(_REMIND_REQ + ' / 几分钟后又有人提交')
+def test_review_reminder_again_after_minutes():
+    assert _times_into_alarm(_counts(0, 5)) == 2, '相隔 5 分钟的两次提交应有两封邮件'
+    # 每 4 分钟一次、持续 24 小时：每次都另发一封（design D3 的上限）
+    every_four = _counts(*range(0, 24 * 60, 4), length=24 * 60)
+    assert _times_into_alarm(every_four) == 360, _times_into_alarm(every_four)
+
+
+@register(_REMIND_REQ + ' / 很短时间内连着提交')
+def test_review_reminder_merges_bursts():
+    assert _times_into_alarm(_counts(0, 0, 0)) == 1, '同一分钟三次提交应只有一封'
+    assert _times_into_alarm(_counts(0, 2)) == 1, '相隔 2 分钟应合成一封'
+
+
+@register(_REMIND_REQ + ' / 没有人提交')
+def test_review_reminder_silent_without_submit():
+    assert _times_into_alarm(_counts()) == 0, '没有提交不该进入告警'
+    a = _review_alarm()
+    assert 'OKActions' not in a, '恢复时不发信'
+    assert 'InsufficientDataActions' not in a, '数据不足时不发信'
+    assert a['TreatMissingData'] == 'notBreaching', a['TreatMissingData']
+    m = _review_filter()['MetricTransformations'][0]
+    assert m.get('DefaultValue') == 0, '没有匹配时应上报 0：{}'.format(m)
+
+
+@register(_REMIND_REQ + ' / 有人提交__日志约定')
+def test_review_log_wording():
+    source = ''
+    for path in glob.glob(os.path.join(REPO_ROOT, 'apps', 'api', 'app', '**', '*.py'),
+                          recursive=True):
+        with open(path, encoding='utf-8') as fh:
+            source += fh.read()
+    assert source, '没有读到后端源码'
+    if 'review_submitted' not in source and 'review submitted' not in source:
+        print('add-post-review 未合入，跳过')
+    else:
+        assert 'logger.info("review_submitted")' in source, \
+            '后端应以 logger.info("review_submitted") 记录提交'
+        assert 'review submitted' not in source, '带空格的写法匹配不到过滤式'
+    for container in _get_task_def(_load_app())['ContainerDefinitions']:
+        for entry in container.get('Environment', []) + container.get('Secrets', []):
+            if entry.get('Name') == 'LOG_LEVEL':
+                assert entry.get('Value') in ('INFO', 'DEBUG'), \
+                    'LOG_LEVEL 高于 INFO 时这一行不输出：{}'.format(entry)
+
+
+@register(_SAFE_REQ + ' / 提醒正在响时发布、提醒没有建好')
+def test_review_reminder_does_not_gate_release():
+    paths = []
+    for pattern in ('deploy/*.sh', 'deploy/lib/*.sh', 'deploy/cfn/app.yaml',
+                    'deploy/cfn/migrate.yaml', '.github/workflows/*'):
+        found = glob.glob(os.path.join(REPO_ROOT, pattern))
+        assert found, '没有匹配到文件：' + pattern
+        paths += found
+    banned = ('describe-alarms', 'rollback-configuration', 'monitoring-time',
+              'AlarmReviewWaiting', 'ReviewSubmitted', _REMIND_ALARM_NAME)
+    for path in paths:
+        with open(path, encoding='utf-8') as fh:
+            content = fh.read()
+        for word in banned:
+            assert word not in content, '{} 里出现了 {}'.format(
+                os.path.relpath(path, REPO_ROOT), word)
+    config = _get_service(_load_app()).get('DeploymentConfiguration', {})
+    assert 'Alarms' not in config, 'ECS 服务不应有部署告警'
 
 
 # ---------------------------------------------------------------------------
