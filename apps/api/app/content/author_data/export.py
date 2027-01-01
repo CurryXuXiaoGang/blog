@@ -23,6 +23,9 @@ _SEND_CHUNK_BYTES = 64 * 1024
 # past either, the archive needs zip64 records, which `length` does not reckon with
 _MAX_SIZED_BYTES = 2**31 - 1
 _MAX_SIZED_ENTRIES = 65535
+# past this a part is not given: it is made by reading all before it again, which for a late part
+# of a large archive can outlast the proxy's idle limit (fix-export-repeat-download design D20)
+MAX_RANGED_BYTES = 64 * 1024**2
 # no more digits than a file can have; int() refuses thousands of them
 _RANGE = re.compile(r"bytes=([0-9]{0,18})-([0-9]{0,18})")
 
@@ -134,6 +137,11 @@ def length(texts: Sequence[Document], images: Sequence[Media]) -> int | None:
     return total
 
 
+def ranged(length: int | None) -> bool:
+    """Whether an archive of `length` bytes is also given in parts."""
+    return length is not None and length <= MAX_RANGED_BYTES
+
+
 def byte_range(header: str | None, length: int) -> tuple[int, int] | None:
     """The first and last byte a Range header asks for. None for the whole file, which also
     answers what is not understood and several ranges at once."""
@@ -156,7 +164,7 @@ def byte_range(header: str | None, length: int) -> tuple[int, int] | None:
     return start, min(end, length - 1)
 
 
-async def slice(stream: AsyncGenerator[bytes], start: int, end: int) -> AsyncGenerator[bytes]:
+async def part_of(stream: AsyncGenerator[bytes], start: int, end: int) -> AsyncGenerator[bytes]:
     """The bytes from `start` to `end`, both included; the stream is closed after the last."""
     position = 0
     try:

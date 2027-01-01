@@ -135,14 +135,17 @@ async def my_data(
     key = _export_key(owner_id)
     wait = counts.wait(key, now)
     spent = False
-    if wait:
-        digest = export.digest(*await _content(session, owner_id))
+    # with nothing left and nothing open, what the content is makes no difference
+    if wait and counts.open(key, now):
+        texts, images = await _content(session, owner_id)
+        digest = export.digest(texts, images)
         # used up, but the last one may still be had again: the page must not say otherwise
         if counts.held(key, digest, now):
             wait = 0
         else:
             spent = counts.spent(key, digest, now)
-    images = await repositories.export_media(session, owner_id)
+    else:
+        images = await repositories.export_media(session, owner_id)
     await session.close()  # no connection is held while the storage answers
     available = True
     if images:
@@ -162,6 +165,7 @@ async def my_data(
 class Export:
     etag: str
     length: int | None  # of the whole archive
+    ranged: bool  # whether parts of it are given
     span: tuple[int, int] | None  # the first and last byte `stream` holds, when not all of them
     stream: AsyncGenerator[bytes]
 
@@ -182,6 +186,10 @@ async def export_content(
     first byte; only an export that starts is counted, once however often it is asked for."""
     _refuse_marker(owner_id)
     key = _export_key(owner_id)
+    now = clock()
+    # refused before anything is read: with nothing open, no content could be had again
+    if (wait := counts.wait(key, now)) and not counts.open(key, now):
+        raise _export_limit(wait, spent=False)
     texts, images = await _content(session, owner_id)
     await session.close()  # a slow download must not keep a connection
     digest = export.digest(texts, images)
@@ -201,9 +209,10 @@ async def export_content(
     at = counts.held(key, digest, now) or now
     etag = f'"{digest[:32]}-{int(at.timestamp())}"'
     length = export.length(texts, images)
+    ranged = export.ranged(length)
     span = None
     # a range of another version would be spliced onto what the caller already has
-    if not size_only and length is not None and if_range in (None, etag):
+    if not size_only and length is not None and ranged and if_range in (None, etag):
         try:
             span = export.byte_range(range_header, length)
         except export.RangeNotSatisfiable:
@@ -213,8 +222,8 @@ async def export_content(
         raise _export_limit(claimed, spent=counts.spent(key, digest, now))
     stream = export.zip_stream(texts, images, storage, memory, claimed)
     if span:
-        stream = export.slice(stream, *span)
-    return Export(etag, length, span, stream)
+        stream = export.part_of(stream, *span)
+    return Export(etag, length, ranged, span, stream)
 
 
 async def _move_away(storage: ObjectStorage, media: Media, now: datetime) -> bool:

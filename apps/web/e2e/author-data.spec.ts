@@ -170,6 +170,9 @@ test('导出自己的内容__经站点代理下载到完整的 ZIP', async ({ co
 })
 
 test('导出自己的内容__中途失败时得到的文件打不开', async ({ context, page }) => {
+  // With the size and a version given, the browser may try to go on a few times before it gives
+  // up; each try breaks at the same image.
+  test.slow()
   await seedContent(context, page)
   // The first image is what is looked at before the answer starts; this one fails after it.
   loseImageObject(LAST)

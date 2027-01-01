@@ -10,7 +10,8 @@ import io
 import json
 import uuid
 import zipfile
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -22,7 +23,8 @@ from moto import mock_aws
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Message, Receive, Scope, Send
 
-from app.content.author_data import export
+from app.content.author_data import export, repositories
+from app.core.quota import ByteBudget
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import (
@@ -323,10 +325,16 @@ async def test_导出自己的内容__图片存储故障(
     for minutes in (0, 15, 30):
         app.state.clock = lambda minutes=minutes: now + timedelta(minutes=minutes)
         await _download(writer)
-    assert app.state.reader_memory.used == 0
+    assert app.state.export_memory.used == 0
 
 
-async def _raw_export(app: FastAPI, sent: list[Message], *, lost_after: int | None = None) -> None:
+async def _raw_export(
+    app: FastAPI,
+    sent: list[Message],
+    *,
+    lost_after: int | None = None,
+    stall: Callable[[Message], Awaitable[object]] | None = None,
+) -> None:
     """The export as the server sees it sent; with `lost_after`, the connection breaks then."""
     scope: Scope = {
         "type": "http",
@@ -349,6 +357,8 @@ async def _raw_export(app: FastAPI, sent: list[Message], *, lost_after: int | No
     async def send(message: Message) -> None:
         if lost_after is not None and len(sent) >= lost_after:
             raise OSError("connection lost")
+        if stall is not None:
+            await stall(message)
         sent.append(message)
 
     receiving: Receive = receive
@@ -374,7 +384,7 @@ async def test_导出自己的内容__图片存储故障_中途缺失时中断(
     assert received
     with pytest.raises(zipfile.BadZipFile):
         zipfile.ZipFile(io.BytesIO(received))
-    assert app.state.reader_memory.used == 0
+    assert app.state.export_memory.used == 0
 
 
 async def test_导出自己的内容__导出内容_连接断开时归还内存额度(
@@ -390,7 +400,7 @@ async def test_导出自己的内容__导出内容_连接断开时归还内存�
         await _raw_export(app, [], lost_after=image_at)
 
     assert lost.value is not None
-    assert app.state.reader_memory.used == 0
+    assert app.state.export_memory.used == 0
 
 
 async def test_导出自己的内容__导出内容_只含调用者的行(
@@ -637,7 +647,7 @@ async def test_导出自己的内容__图片大小不符时中断(
     assert all(message["more_body"] for message in sent[1:])
     with pytest.raises(zipfile.BadZipFile):
         zipfile.ZipFile(io.BytesIO(b"".join(message["body"] for message in sent[1:])))
-    assert app.state.reader_memory.used == 0
+    assert app.state.export_memory.used == 0
 
 
 async def test_导出可续传__范围停在图片中间时归还内存额度(
@@ -668,7 +678,7 @@ async def test_导出可续传__范围停在图片中间时归还内存额度(
 
     assert (part.status_code, len(part.content)) == (206, inside + 1), part.headers
     assert len(made) == 1
-    assert app.state.reader_memory.used == 0
+    assert app.state.export_memory.used == 0
 
 
 @pytest.mark.parametrize("failure", ["存储不可用", "对象缺失"])
@@ -719,3 +729,167 @@ async def test_同一份导出只算一次__只问大小不占带内容的次数
 
     # all of it was the one export
     assert await _left(writer) == 2
+
+
+@asynccontextmanager
+async def _slow_receivers(
+    app: FastAPI, count: int, *, at: bytes = b""
+) -> AsyncIterator[asyncio.Event]:
+    """`count` exports of the writer, each not taking the first piece that starts with `at`,
+    until the event given is set."""
+    release = asyncio.Event()
+    holding = asyncio.Semaphore(0)
+
+    async def stall(message: Message) -> None:
+        if not release.is_set() and message.get("body", b"").startswith(at or b"PK"):
+            holding.release()
+            await release.wait()
+
+    tasks = [asyncio.create_task(_raw_export(app, [], stall=stall)) for _ in range(count)]
+    try:
+        async with asyncio.timeout(20):
+            for _ in range(count):
+                await holding.acquire()
+        yield release
+    finally:
+        release.set()
+        await asyncio.gather(*tasks)
+
+
+async def _published_image(client: httpx.AsyncClient) -> str:
+    """An image readers can see: its public address."""
+    image = await _upload(client)
+    post_id = await _create(client, "with-image", f"![图]({image['url']})")
+    published = await client.post(f"{_ADMIN}/posts/{post_id}/publish", json={"version": 1})
+    assert published.status_code == 200, published.text
+    return f"/api/v1{image['url']}"
+
+
+async def test_导出不挤占别人__分很多段同时要(
+    app: FastAPI, writer: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    address = await _published_image(writer)
+    places = app.state.export_places
+    assert (places.per_key, places.wait_seconds) == (3, 15)
+    reads: list[None] = []
+    real = repositories.export_posts
+
+    async def counted(*args: Any) -> Any:
+        reads.append(None)
+        return await real(*args)
+
+    monkeypatch.setattr(repositories, "export_posts", counted)
+
+    async with _slow_receivers(app, 3) as release:
+        places.wait_seconds = 0.1
+        for refused in (await writer.get(_EXPORT), await writer.head(_EXPORT)):
+            assert refused.status_code == 429, refused.headers
+            assert refused.headers["retry-after"] == "5"
+        again = await writer.get(_EXPORT)
+        assert again.json()["code"] == "export_busy"
+        assert again.json()["detail"] == "同时下载的请求太多，请稍后再试"
+        assert len(reads) == 3  # nothing was read for those refused
+        assert (await writer.get(address)).status_code == 200
+        # each account has places of its own
+        async with same_app_client(app, sub=AUTHOR) as owner:
+            await _download(owner)
+
+        places.wait_seconds = 15
+        fourth = asyncio.create_task(writer.get(_EXPORT))
+        await asyncio.sleep(0.2)
+        assert not fourth.done()
+        release.set()
+        assert (await fourth).status_code == 200
+
+
+async def test_导出不挤占别人__请求结束即归还名额(app: FastAPI, writer: httpx.AsyncClient) -> None:
+    app.state.export_places.wait_seconds = 0.1
+    await _upload(writer)
+    for _ in range(4):
+        with pytest.raises(BaseException):  # noqa: B017  # however the server reports the loss
+            await _raw_export(app, [], lost_after=2)
+    for _ in range(4):
+        refused = await writer.get(_EXPORT, headers={"Range": "bytes=1000000-"})
+        assert refused.status_code == 416, refused.text
+        assert (await writer.head(_EXPORT)).status_code == 200
+
+    assert (await writer.get(_EXPORT)).status_code == 200
+
+
+async def test_导出不挤占别人__慢速导出不占公开图片的内存(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    address = await _published_image(writer)
+    size = (await writer.get(address)).headers["content-length"]
+    # room for one of the image, for readers
+    app.state.reader_memory = ByteBudget(int(size), wait_seconds=0.1)
+    assert app.state.export_memory.limit == 32 * 1024**2
+
+    async with _slow_receivers(app, 1, at=b"\x89PNG"):
+        assert app.state.export_memory.used == int(size)
+        seen = await writer.get(address)
+
+    assert seen.status_code == 200, seen.text
+
+
+async def test_导出不挤占别人__次数用完不读内容(
+    app: FastAPI, writer: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _upload(writer)
+    for _ in range(3):
+        assert (await _changed(writer)).status_code == 200
+    later = app.state.clock() + timedelta(minutes=15)
+    app.state.clock = lambda: later
+
+    async def unread(*_: object) -> None:
+        raise AssertionError("content was read for an account with no export left")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(repositories, "export_posts", unread)
+        patched.setattr(app.state.storage, "get", unread)
+        patched.setattr(app.state.storage, "exists", unread)
+        for refused in (await writer.get(_EXPORT), await writer.head(_EXPORT)):
+            assert refused.status_code == 429, refused.headers
+        assert (await writer.get(_EXPORT)).json()["code"] == "export_limit"
+        patched.undo()
+        patched.setattr(repositories, "export_posts", unread)
+        status = (await writer.get(_STATUS)).json()
+        assert status["retryAfterSeconds"] > 0
+        assert status["downloadSpent"] is False
+
+
+async def test_导出自己的内容__查询状态时图片只查一次(
+    writer: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for _ in range(3):
+        assert (await _changed(writer)).status_code == 200
+    reads: list[None] = []
+    real = repositories.export_media
+
+    async def counted(*args: Any) -> Any:
+        reads.append(None)
+        return await real(*args)
+
+    monkeypatch.setattr(repositories, "export_media", counted)
+
+    assert (await writer.get(_STATUS)).json()["retryAfterSeconds"] == 0
+
+    assert len(reads) == 1
+
+
+async def test_导出可续传__超过上限给整份(
+    writer: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _upload(writer)
+    size = len((await writer.get(_EXPORT)).content)
+    monkeypatch.setattr(export, "MAX_RANGED_BYTES", size - 1)
+
+    asked = await writer.head(_EXPORT)
+    assert asked.headers["content-length"] == str(size)
+    assert "accept-ranges" not in asked.headers
+    for header in ("bytes=0-9", f"bytes={size}-"):
+        whole = await writer.get(_EXPORT, headers={"Range": header})
+        assert whole.status_code == 200, whole.text
+        assert (whole.headers["content-length"], len(whole.content)) == (str(size), size)
+        assert "accept-ranges" not in whole.headers
+        assert "content-range" not in whole.headers

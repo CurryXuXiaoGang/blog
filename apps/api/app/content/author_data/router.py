@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Callable, Coroutine
+from functools import partial
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
@@ -56,10 +57,14 @@ my_data_router = APIRouter(
 
 class _Download(StreamingResponse):
     """Closes what it streams however the sending ends, so that a lost connection gives the
-    image's bytes back at once."""
+    image's bytes back at once; then calls `ended`."""
 
     def __init__(
-        self, content: AsyncGenerator[bytes], status_code: int, headers: dict[str, str]
+        self,
+        content: AsyncGenerator[bytes],
+        status_code: int,
+        headers: dict[str, str],
+        ended: Callable[[], None],
     ) -> None:
         super().__init__(
             content,
@@ -72,12 +77,16 @@ class _Download(StreamingResponse):
             },
         )
         self._content = content
+        self._ended = ended
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             await super().__call__(scope, receive, send)
         finally:
-            await self._content.aclose()
+            try:
+                await self._content.aclose()
+            finally:
+                self._ended()
 
 
 @my_data_router.get("")
@@ -117,21 +126,42 @@ async def export_my_content(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> Response:
     state = request.app.state
+    owner_id = current_writer(request).owner_id
+    # taken before the content is read, and held until the answer ends (design D18); no account id
+    # is empty, so the owner has places of its own
+    account = owner_id or ""
+    if not await state.export_places.enter(account):
+        raise TooManyRequestsError(
+            "同时下载的请求太多，请稍后再试", RETRY_SECONDS, extra={"code": "export_busy"}
+        )
+    leave = partial(state.export_places.leave, account)
+    try:
+        return await _export(request, session, owner_id, leave)
+    except BaseException:
+        leave()  # there is no answer whose end would
+        raise
+
+
+async def _export(
+    request: Request, session: AsyncSession, owner_id: str | None, ended: Callable[[], None]
+) -> Response:
+    state = request.app.state
     size_only = request.method == "HEAD"
     found = await service.export_content(
         session,
         state.storage,
-        state.reader_memory,
+        state.export_memory,
         state.export_counts,
         state.clock,
-        current_writer(request).owner_id,
+        owner_id,
         size_only=size_only,
         range_header=request.headers.get("range"),
         if_range=request.headers.get("if-range"),
     )
     status, headers = 200, {"ETag": found.etag}
     if found.length is not None:
-        headers["Accept-Ranges"] = "bytes"
+        if found.ranged:
+            headers["Accept-Ranges"] = "bytes"
         headers["Content-Length"] = str(found.length)
         if found.span:
             start, end = found.span
@@ -142,7 +172,7 @@ async def export_my_content(
     if size_only:
         await stream.aclose()  # never started: nothing is read for a size
         stream = _nothing()
-    return _Download(stream, status, headers)
+    return _Download(stream, status, headers, ended)
 
 
 @my_data_router.post(

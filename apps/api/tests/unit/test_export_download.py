@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
@@ -12,6 +13,7 @@ from app.content.author_data import export
 from app.content.author_data.downloads import ExportCounts
 from app.content.media.models import Media
 from app.core.quota import ByteBudget
+from app.core.quota.slots import Turns
 from app.core.storage import ObjectStorage
 
 _T = datetime(2030, 1, 1, tzinfo=UTC)
@@ -100,7 +102,7 @@ async def test_导出可续传__只发要的那段并关闭来源(start: int, en
         finally:
             closed.append(True)
 
-    sent = b"".join([piece async for piece in export.slice(source(), start, end)])
+    sent = b"".join([piece async for piece in export.part_of(source(), start, end)])
 
     assert sent == b"0123456789"[start : end + 1]
     assert closed == [True]
@@ -145,3 +147,23 @@ def test_同一份导出只算一次__哪一份的请求次数用完() -> None:
     assert not counts.spent("a", "other", _T)
     assert not counts.spent("b", "d", _T)
     assert not counts.spent("a", "d", _after(900))
+
+
+@pytest.mark.parametrize(
+    ("length", "ranged"), [(67_108_864, True), (67_108_865, False), (None, False)]
+)
+def test_导出可续传__只有不超过上限才分段(length: int | None, ranged: bool) -> None:
+    assert export.ranged(length) is ranged
+
+
+async def test_导出不挤占别人__放弃等待不留下记录也不占名额() -> None:
+    turns = Turns(1, wait_seconds=10)
+    assert await turns.enter("a")
+    waiting = asyncio.create_task(turns.enter("a"))
+    await asyncio.sleep(0)
+    waiting.cancel()
+    await asyncio.wait([waiting])
+    turns.leave("a")
+
+    assert not turns._keys
+    assert await turns.enter("a")

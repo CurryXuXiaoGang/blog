@@ -36,6 +36,11 @@ class ExportCounts(KeyedWindowCounter):
             return None
         return found
 
+    def open(self, key: str, now: datetime) -> bool:
+        """Whether an export of this key is still open, whatever it holds and has had."""
+        found = self._open.get(key)
+        return found is not None and not found.over(now)
+
     def held(self, key: str, digest: str, now: datetime) -> datetime | None:
         """When the export that may be had again was made, or None."""
         found = self._current(key, digest, now)
