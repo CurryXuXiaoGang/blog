@@ -45,6 +45,7 @@ _NOW = datetime(2030, 1, 1, 2, 0, tzinfo=UTC)
 _HANDLE = "jia"
 _REASON = "请注明出处"
 _OLDER, _NEWER = "older-post", "newer-post"  # the site owner's, published around the writer's
+_OWNERS_MONTHS = {"2020-06": 1, "2099-06": 1}
 _SUBJECT = "阳台番茄的修剪、浇水与施肥"  # makes the posts alike enough to be related
 
 # The table of public outlets in the design of add-post-review, and where each is served. What is
@@ -112,9 +113,8 @@ _SHOWN = {
 }
 
 
-def _this_month() -> str:
-    """Of the real time: the database, not the app's clock, dates a first publication."""
-    return datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m")
+def _month_of(at: datetime) -> str:
+    return at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m")
 
 
 class _Ask(NamedTuple):
@@ -279,13 +279,26 @@ def _json_of(answers: _Answers, version: _Version) -> Any:
     return json.loads(answer.partition(b"\r\n\r\n")[2])
 
 
-def _counted(answers: _Answers) -> tuple[bool, int, bool]:
-    """Whether the writer is among the authors, their number of posts, and whether the month they
-    published in is among the months."""
+def _has_total(answer: bytes) -> bool:
+    """Whether this is a list that gives the number of its items, which must then be right: one
+    page holds them all here, so a larger number would tell of a post that is not shown."""
+    try:
+        body = json.loads(answer.partition(b"\r\n\r\n")[2])
+    except ValueError:
+        return False  # an image, XML or nothing
+    if not {"items", "total"} <= body.keys():
+        return False
+    assert body["total"] == len(body["items"]), body
+    return True
+
+
+def _counted(answers: _Answers) -> tuple[bool, int, dict[str, int]]:
+    """Whether the writer is among the authors, their number of posts, and every month with its
+    number of posts."""
     return (
         _HANDLE in [author["handle"] for author in _json(answers, "作者列表")["items"]],
         _json(answers, "作者主页与篇数")["postCount"],
-        _this_month() in [month["month"] for month in _json(answers, "月份数")["items"]],
+        {month["month"]: month["count"] for month in _json(answers, "月份数")["items"]},
     )
 
 
@@ -294,10 +307,10 @@ def _assert_hidden(answers: _Answers, version: _Version) -> None:
     assert _statuses(answers, version) == {404}
 
 
-def _assert_shown(answers: _Answers, version: _Version) -> None:
+def _assert_shown(answers: _Answers, version: _Version, month: str) -> None:
     assert _found(answers, version) == _SHOWN
     assert _statuses(answers, version) == {200, 204}
-    assert _counted(answers) == (True, 1, True)
+    assert _counted(answers) == (True, 1, _OWNERS_MONTHS | {month: 1})
 
 
 @dataclass
@@ -310,6 +323,9 @@ class _Scene:
     other: httpx.AsyncClient  # a second writer
     post_id: uuid.UUID = field(default_factory=uuid.uuid4)
     version: int = 0
+    # The month asked for. The database dates a publication by its own clock and lets nobody change
+    # it, so this is a guess, made once, until the first approval tells.
+    month: str = field(default_factory=lambda: _month_of(datetime.now(UTC)))
 
     async def upload(self, size: int) -> str:
         response = await self.writer.put(f"{_MEDIA}/{uuid.uuid4()}", content=png(size, 10))
@@ -345,7 +361,9 @@ class _Scene:
     async def approve(self) -> None:
         response = await self.owner.post(f"{await self._waiting()}/approve")
         assert response.status_code == 200, response.text
-        self._take(await self.writer.get(f"{_POSTS}/{self.post_id}"))
+        own = await self.writer.get(f"{_POSTS}/{self.post_id}")
+        self._take(own)
+        self.month = _month_of(datetime.fromisoformat(own.json()["publishedAt"]))
 
     async def like_and_keep(self, text: _Version) -> None:
         for action in ("like", "favorite"):
@@ -353,15 +371,19 @@ class _Scene:
             assert response.status_code == 200, response.text
 
     async def look(self, *texts: _Version) -> _Answers:
-        return await public_answers(
+        answers = await public_answers(
             self.reader,
             slugs=[text.slug for text in texts],
             tags=[text.tag for text in texts],
-            month=_this_month(),
+            month=self.month,
             handle=_HANDLE,
             queries=[text.marks[part] for text in texts for part in ("title", "summary", "body")],
             image_names=[text.image for text in texts],
         )
+        lists = {key.split(" ")[0] for key, (_, answer) in answers.items() if _has_total(answer)}
+        # so that finding no list cannot pass
+        assert lists == {"首页", "标签页", "按月归档", "按作者", "搜索", "收藏列表"}
+        return answers
 
     async def review_changes_nothing(self, *texts: _Version) -> _Answers:
         """Look before the post is handed in, while it waits and after it was sent back: readers
@@ -422,7 +444,7 @@ def test_没通过的内容不公开__每个公开接口都在出口表里(app: 
     }
     asked: dict[str, set[str]] = {}
     for ask in _asks(
-        slugs=["a"], tags=["a"], month=_this_month(), handle="a", queries=["a"], image_names=["a"]
+        slugs=["a"], tags=["a"], month="2024-05", handle="a", queries=["a"], image_names=["a"]
     ):
         asked.setdefault(ask.outlet, set()).add(ask.operation)
 
@@ -437,12 +459,12 @@ async def test_没通过的内容不公开__新文章等待审核或被退回(sc
     hidden = await scene.review_changes_nothing(new)
 
     _assert_hidden(hidden, new)
-    assert _counted(hidden) == (False, 0, False)
+    assert _counted(hidden) == (False, 0, _OWNERS_MONTHS)
     # the same look finds all of it once it is approved
     await scene.send("submit")
     await scene.approve()
     await scene.like_and_keep(new)
-    _assert_shown(await scene.look(new), new)
+    _assert_shown(await scene.look(new), new, scene.month)
 
 
 async def test_没通过的内容不公开__已发布的文章改过(scene: _Scene) -> None:
@@ -457,12 +479,12 @@ async def test_没通过的内容不公开__已发布的文章改过(scene: _Sce
     seen = await scene.review_changes_nothing(old, new)
 
     _assert_hidden(seen, new)
-    _assert_shown(seen, old)
+    _assert_shown(seen, old, scene.month)
     assert _json_of(seen, old)["language"] == "zh"
     await scene.send("submit")
     await scene.approve()
     approved = await scene.look(old, new)
-    _assert_shown(approved, new)
+    _assert_shown(approved, new, scene.month)
     assert _json_of(approved, new)["language"] == "en"
     assert _found(approved, old) == {}
     # the old address leads to the new one, which nobody was told before
@@ -477,7 +499,7 @@ async def test_没通过的内容不公开__收藏过的文章下线后再提交
     await scene.send("submit")
     await scene.approve()
     await scene.like_and_keep(old)
-    _assert_shown(await scene.look(old), old)
+    _assert_shown(await scene.look(old), old, scene.month)
     await scene.send("unpublish")
     await scene.write(new)
 
@@ -485,7 +507,7 @@ async def test_没通过的内容不公开__收藏过的文章下线后再提交
 
     for version in (old, new):
         _assert_hidden(hidden, version)
-    assert _counted(hidden) == (False, 0, False)
+    assert _counted(hidden) == (False, 0, _OWNERS_MONTHS)
     favorites, export = _json(hidden, "收藏列表"), _json(hidden, "读者的数据导出")
     assert (favorites["items"], favorites["total"]) == ([], 0)
     for records, at in ((export["likes"], "likedAt"), (export["favorites"], "favoritedAt")):
@@ -494,7 +516,7 @@ async def test_没通过的内容不公开__收藏过的文章下线后再提交
         assert record == {"slug": None, "title": None}
     await scene.send("submit")
     await scene.approve()
-    _assert_shown(await scene.look(new), new)
+    _assert_shown(await scene.look(new), new, scene.month)
 
 
 async def test_图片编号不换内容__通过后的每一步(scene: _Scene) -> None:

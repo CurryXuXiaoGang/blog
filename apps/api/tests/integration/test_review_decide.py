@@ -868,16 +868,17 @@ async def test_退回并写原因__太长的原因不回显也不进日志(
     caplog: pytest.LogCaptureFixture,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    submission = await _submit(writer, db_session, await _draft(db_session))
     caplog.set_level(logging.DEBUG)
+    submission = await _submit(writer, db_session, await _draft(db_session))
 
     response = await _return(owner, submission, "绝密词丙" * 200)
 
     assert _field_errors(response) == [("reason", "too_long")]
     captured = capsys.readouterr()
     logged = captured.out + captured.err + caplog.text
-    # so that an empty log cannot pass
-    assert f"{_REVIEWS}/{submission}/return" in logged
+    # the service's own line about the submission, so that an empty log cannot pass; the address
+    # of the request would not do, for the test's client logs that too
+    assert "review_submitted" in logged
     assert traces_of("绝密词丙", response.text) == traces_of("绝密词丙", logged) == []
 
 
