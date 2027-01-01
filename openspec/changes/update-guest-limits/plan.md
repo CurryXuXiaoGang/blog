@@ -96,6 +96,17 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: 相关后端集成、`DataPanel.test.tsx`、ruff、mypy、tsc、eslint、prettier
 - Commit: `fix(api): ...`、`fix(web): ...`
 
+### Task 8: 同时进行的写请求上限
+- OpenSpec tasks: 2.3
+- Proves: post-authoring / 同时进行的写请求上限
+- Files: Create `app/core/places.py`；Modify `app/core/quota/slots.py`、`app/core/{admin,readers/__init__}.py`、`app/core/writers/repositories.py`、`app/core/db/session.py`、`app/main.py`、`content/media/{router,service}.py`、`content/author_data/router.py`、`content/interactions/data_router.py`；页面 `DataPanel.tsx`、`admin-api.ts`、`messages.ts`、`serverReasons.json`；Test `tests/unit/test_write_places.py`、`tests/integration/test_account_places.py`、`DataPanel.test.tsx`
+- Interfaces: `class Places(per_key, total, *, wait_seconds)`：`async enter(key) -> bool`、`leave(key)`；`app.state.write_places = Places(3, 4, wait_seconds=5)`；`app.state.leave_slots = Slots(None)`；code `leave_busy`
+- RED: 规格三个场景；怎样结束都归还（成功、被拒绝、出错、被取消）；站长与注销通知不受限；本人一直在传图和删图时注销也轮得到
+- GREEN: design D16、D17
+- 反证: 放开名额、去掉先来先得、去掉退出的名额、不归还，各自的测试必须失败，改回
+- Verify: 后端整套、网页整套、`make api-contract`
+- Commit: `feat(api): bound the writes one account and all accounts have under way`
+
 ## Review Focus
 
 1. 有没有哪条路让站长的上传或公开页面等别人。
@@ -113,3 +124,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 3.1、3.2 | 5 |
 | 3.3 | 6 |
 | 1.4 | 7 |
+| 2.3 | 8 |
