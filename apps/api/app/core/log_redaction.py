@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import logging
 import re
+import sys
+import traceback
 from collections.abc import Iterable
+from types import TracebackType
 
 # Email addresses
 _EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
@@ -24,6 +27,12 @@ _SENSITIVE_KV_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The DETAIL of a PostgreSQL error quotes the refused key or the whole row, account id included.
+# The engines of the service strip it (core/db/session.py); this is for errors of any other
+# connection. The quoted values can hold any text, a made-up end of the error too, so everything
+# from DETAIL on goes. Relies on the server's messages being in English (lc_messages).
+_DB_DETAIL_RE = re.compile(r"DETAIL:.*", re.DOTALL)
+
 # Exact sensitive attribute key names (for LogRecord extra fields)
 _SENSITIVE_KEYS_RE = re.compile(
     r"^(password|passwd|code|token|accessToken|refreshToken|secret|authorization|cx_access)$",
@@ -32,7 +41,9 @@ _SENSITIVE_KEYS_RE = re.compile(
 
 
 def redact(text: str) -> str:
-    """Return *text* with emails, tokens, password hashes, and sensitive key-value pairs masked."""
+    """Return *text* with emails, tokens, password hashes, sensitive key-value pairs, and the values
+    a database error quotes masked."""
+    text = _DB_DETAIL_RE.sub("DETAIL: [redacted]", text)
     text = _ARGON2_HASH_RE.sub("[hash]", text)
     text = _TOKEN_RE.sub("[token]", text)
     text = _EMAIL_RE.sub("[email]", text)
@@ -70,3 +81,10 @@ def install_log_redaction(handlers: Iterable[logging.Handler]) -> None:
     for handler in handlers:
         if not any(isinstance(f, RedactingFilter) for f in handler.filters):
             handler.addFilter(RedactingFilter())
+
+
+def redacted_excepthook(
+    kind: type[BaseException], error: BaseException, trace: TracebackType | None
+) -> None:
+    """For sys.excepthook: the traceback of an uncaught error, redacted like a log line."""
+    sys.stderr.write(redact("".join(traceback.format_exception(kind, error, trace))))

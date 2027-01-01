@@ -570,8 +570,133 @@ def test_作者公开资料__站长的初始资料(postgres_url: str) -> None:
         _drop_db(admin_url, dbname)
 
 
-def test_迁移0014__回滚往返(postgres_url: str) -> None:
-    """Downgrade to 0013 drops the review table and keeps working copies; re-upgrade restores it."""
+def test_迁移0014__读者表与注销标记表_回滚往返(postgres_url: str) -> None:
+    """0014 adds two tables and touches nothing else; the marker holds an account id and times."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "readers_roundtrip"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+
+    def _columns(table: str) -> set[str]:
+        async def _run() -> set[str]:
+            engine = create_async_engine(temp_url)
+            async with engine.connect() as conn:
+                result = await conn.execute(
+                    text(
+                        "SELECT column_name FROM information_schema.columns WHERE table_name = :t"
+                    ),
+                    {"t": table},
+                )
+                names = {str(row[0]) for row in result.fetchall()}
+            await engine.dispose()
+            return names
+
+        return asyncio.run(_run())
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0013")
+        before = set(_list_tables(temp_url))
+
+        for _ in range(2):
+            command.upgrade(cfg, "0014")
+            assert set(_list_tables(temp_url)) == before | {"readers", "deleted_accounts"}
+            assert _columns("deleted_accounts") == {"user_id", "created_at", "updated_at"}
+            assert _columns("readers") == {
+                "id",
+                "user_id",
+                "nickname",
+                "nickname_rev",
+                "trusted",
+                "blocked_at",
+                "created_at",
+                "updated_at",
+            }
+
+            command.downgrade(cfg, "0013")
+            assert set(_list_tables(temp_url)) == before
+    finally:
+        _drop_db(admin_url, dbname)
+
+
+def test_迁移0015__点赞与收藏两张表_回滚往返(postgres_url: str) -> None:
+    """0015 adds two tables and touches nothing else; going back leaves the posts alone."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "reactions_roundtrip"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+
+    def _fetch(query: str) -> list[tuple[str, ...]]:
+        async def _run() -> list[tuple[str, ...]]:
+            engine = create_async_engine(temp_url)
+            async with engine.begin() as conn:
+                result = await conn.execute(text(query))
+                rows = [tuple(map(str, row)) for row in result] if result.returns_rows else []
+            await engine.dispose()
+            return rows
+
+        return asyncio.run(_run())
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0014")
+        before = set(_list_tables(temp_url))
+        _fetch(
+            "INSERT INTO posts (id, title, summary, body_markdown, status)"
+            " VALUES (gen_random_uuid(), 't', 's', 'b', 'draft')"
+        )
+
+        for _ in range(2):
+            command.upgrade(cfg, "0015")
+            assert set(_list_tables(temp_url)) == before | {"post_likes", "post_favorites"}
+            for table in ("post_likes", "post_favorites"):
+                columns = _fetch(
+                    "SELECT column_name FROM information_schema.columns"  # noqa: S608
+                    f" WHERE table_name = '{table}'"
+                )
+                assert set(columns) == {
+                    ("post_id",),
+                    ("user_id",),
+                    ("created_at",),
+                    ("updated_at",),
+                }
+                definitions = {
+                    name: definition
+                    for name, definition in _fetch(
+                        "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint"  # noqa: S608
+                        f" WHERE conrelid = '{table}'::regclass AND contype IN ('p', 'f')"
+                        " UNION ALL SELECT indexname, indexdef FROM pg_indexes"
+                        f" WHERE tablename = '{table}' AND indexname LIKE 'ix_%'"
+                    )
+                }
+                assert definitions == {
+                    f"pk_{table}": "PRIMARY KEY (post_id, user_id)",
+                    f"fk_{table}_post_id_posts": "FOREIGN KEY (post_id) REFERENCES posts(id)",
+                    f"ix_{table}_user_id": f"CREATE INDEX ix_{table}_user_id"
+                    f" ON public.{table} USING btree (user_id)",
+                }
+                _fetch(f"INSERT INTO {table} (post_id, user_id) SELECT id, 'u' FROM posts")  # noqa: S608
+
+            # compared at the head: the models also hold what later migrations add
+            command.upgrade(cfg, "head")
+            command.check(cfg)  # the models say the same as the migrations
+            command.downgrade(cfg, "0014")
+            assert set(_list_tables(temp_url)) == before
+            assert _fetch("SELECT count(*) FROM posts") == [("1",)]
+    finally:
+        _drop_db(admin_url, dbname)
+
+
+def test_迁移0016__回滚往返(postgres_url: str) -> None:
+    """Downgrade to 0015 drops the review table and keeps working copies; re-upgrade restores it."""
     from alembic.config import Config
 
     from alembic import command
@@ -585,7 +710,7 @@ def test_迁移0014__回滚往返(postgres_url: str) -> None:
         command.upgrade(cfg, "head")
         assert "post_reviews" in _list_tables(temp_url)
 
-        command.downgrade(cfg, "0013")
+        command.downgrade(cfg, "0015")
         tables = _list_tables(temp_url)
         assert "post_reviews" not in tables
         assert "post_working_copies" in tables

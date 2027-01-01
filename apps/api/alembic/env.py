@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import sys
 from logging.config import fileConfig
 from typing import Any
 
@@ -12,11 +14,18 @@ import app.models  # noqa: F401
 from alembic import context
 from app.core.config import get_settings
 from app.core.db.base import Base
+from app.core.db.session import strip_error_detail
+from app.core.log_redaction import install_log_redaction, redacted_excepthook
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
+
+# In production this runs as a task that writes to the log group of the service, and a failed
+# migration ends in a traceback Python prints itself: both get the redaction of the service's log.
+install_log_redaction(logging.getLogger().handlers)
+sys.excepthook = redacted_excepthook
 
 target_metadata = Base.metadata
 
@@ -55,7 +64,10 @@ def do_run_migrations(connection: Connection) -> None:
 async def run_async_migrations() -> None:
     configuration: dict[str, Any] = dict(config.get_section(config.config_ini_section) or {})
     configuration["sqlalchemy.url"] = get_url()
-    connectable = async_engine_from_config(configuration, prefix="sqlalchemy.")
+    connectable = async_engine_from_config(
+        configuration, prefix="sqlalchemy.", hide_parameters=True
+    )
+    strip_error_detail(connectable)
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()

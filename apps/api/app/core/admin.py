@@ -1,4 +1,5 @@
-"""Guard of the authoring API: who may call it and what every response of it carries (D1 to D3)."""
+"""Guard of the authoring API: who may call it (D1 to D3). Also what every response carries that is
+for one person only: of this API and of the readers' own (app.core.readers)."""
 
 from __future__ import annotations
 
@@ -13,8 +14,10 @@ from fastapi.routing import APIRoute
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.errors import ForbiddenError
-from app.core.problem import ADMIN_HEADERS, is_admin_path, problem_response
+from app.core.errors import ForbiddenError, UnauthorizedError
+from app.core.problem import PRIVATE_HEADERS, is_private_path, is_reader_path, problem_response
+from app.core.readers import MAX_BODY_BYTES as _MAX_READER_BODY_BYTES
+from app.core.readers import is_deleted
 from app.core.writers import is_listed
 
 _MAX_BODY_BYTES = 1024 * 1024
@@ -76,6 +79,9 @@ async def _writer(request: Request, sub: str) -> Writer:
     async with request.app.state.session_factory() as session:
         if not await is_listed(session, sub):
             raise _forbidden("not_author", "该账号不能写作")
+        # still listed, but the account is gone and only its last token is left
+        if await is_deleted(session, sub):
+            raise UnauthorizedError("请先登录", extra={"code": "unauthenticated"})
     return Writer(sub)
 
 
@@ -93,30 +99,37 @@ class AuthorRoute(APIRoute):
         return guarded
 
 
-class _AdminResponses:
-    """``private, no-store`` on every admin response, and no oversized request body."""
+def _body_limit(method: str, path: str) -> int:
+    if is_reader_path(path):
+        return _MAX_READER_BODY_BYTES
+    if method == "PUT" and _UPLOAD_PATH.fullmatch(path):
+        return _MAX_UPLOAD_BYTES
+    return _MAX_BODY_BYTES
+
+
+class _PrivateResponses:
+    """``private, no-store`` on every response of the authoring API and the readers' own, and no
+    oversized request body."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not is_admin_path(scope["path"]):
+        if scope["type"] != "http" or not is_private_path(scope["path"]):
             await self.app(scope, receive, send)
             return
 
         async def send_uncached(message: Message) -> None:
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message).update(ADMIN_HEADERS)
+                MutableHeaders(scope=message).update(PRIVATE_HEADERS)
             await send(message)
 
         length = Headers(scope=scope).get("content-length", "")
-        upload = scope["method"] == "PUT" and _UPLOAD_PATH.fullmatch(scope["path"])
-        limit = _MAX_UPLOAD_BYTES if upload else _MAX_BODY_BYTES
-        if length.isdigit() and int(length) > limit:
+        if length.isdigit() and int(length) > _body_limit(scope["method"], scope["path"]):
             await problem_response(413, "提交的内容过大")(scope, receive, send_uncached)
             return
         await self.app(scope, receive, send_uncached)
 
 
-def install_admin_middleware(app: FastAPI) -> None:
-    app.add_middleware(_AdminResponses)
+def install_private_middleware(app: FastAPI) -> None:
+    app.add_middleware(_PrivateResponses)
