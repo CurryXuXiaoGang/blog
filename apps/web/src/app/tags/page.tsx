@@ -167,6 +167,7 @@ export default async function TagsPage({ searchParams }: Props) {
         )}
         <ListingLayout
           current={category}
+          ranking={sortsOf(posts).includes('views')}
           search={<SearchForm />}
           heading={<CategoryName category={category} />}
           tabs={tabs}

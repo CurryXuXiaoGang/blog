@@ -5,7 +5,9 @@ import styles from './HomeLayout.module.css'
 import list from './PostList.module.css'
 
 type Props = {
-  current: Category | null
+  current: Category | 'ranking' | null
+  /** The categories start with the ranking. */
+  ranking?: boolean
   /** At the right of the title, before the search form; only the home page has one. */
   action?: React.ReactNode
   search: React.ReactNode
@@ -19,7 +21,7 @@ type Props = {
 
 /** The frame of a list of posts: title and search, the categories, then the card of the list. */
 export default function ListingLayout(props: Props) {
-  const { current, action, search, heading, tabs, quietHeading, children } = props
+  const { current, ranking, action, search, heading, tabs, quietHeading, children } = props
   const title = (
     <h2 id="latest-posts" className={quietHeading ? list.srOnly : styles.listTitle}>
       {heading}
@@ -34,7 +36,7 @@ export default function ListingLayout(props: Props) {
         {action}
         {search}
       </div>
-      <CategoryNav current={current} />
+      <CategoryNav current={current} ranking={ranking} />
       <section className={styles.card} aria-labelledby="latest-posts">
         {quietHeading ? title : <div className={styles.listHead}>{title}</div>}
         {tabs}

@@ -434,7 +434,11 @@ describe('分类页', () => {
   it('分类页 / 没有文章的分类：第 2 页是 404', async () => {
     givenTags()
     givenPosts([])
-    await expectNotFound({ name: '硬件', page: '2' })
+    const search = { name: '硬件', page: '2' }
+    await expect(open(search)).rejects.toMatchObject({ digest: expect.stringContaining('404') })
+    // Counted before the metadata: outside a request, nothing shares the read with it.
+    expect(listPostsMock).toHaveBeenCalledTimes(1)
+    expect(await tab(search)).toBeUndefined()
   })
 
   it('分类页 / 两次读取之间下线了：显示「还没有文章」而不是 404', async () => {
@@ -645,6 +649,8 @@ describe('分类页', () => {
     expect(screen.getByText(UNREADABLE)).toBeInTheDocument()
     expect(screen.queryByText('还没有文章')).not.toBeInTheDocument()
     expect(sortNav()).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '重试' })).toHaveAttribute('href', addressOf('硬件'))
+    expect((await metadata({ name: '硬件' })).alternates).toBeUndefined()
   })
 
   it.each([
@@ -748,7 +754,33 @@ describe('分类页', () => {
     givenPosts([post('a', '甲')])
     const { container } = await renderTags({ name: '生活' })
 
-    expect(container).not.toHaveTextContent(/排行榜|最热|喜欢/)
+    expect(container).not.toHaveTextContent(/喜欢/)
+  })
+
+  const rankingLink = () => within(nav()).queryByRole('link', { name: '排行榜' })
+
+  it('分类导航 / 中文界面：阅读量开着时分类页有「排行榜」', async () => {
+    givenTags({ name: '生活', count: 1 })
+    givenPosts([post('a', '甲')], 1, 1, ['latest', 'views'])
+    await renderTags({ name: '生活' })
+
+    expect(rankingLink()).toHaveAttribute('href', '/ranking')
+    expect(current()).toEqual(['生活'])
+  })
+
+  it.each([
+    [
+      '接口不提供 views',
+      { data: { items: [], page: 1, pageSize: 10, total: 0, sorts: ['latest'] } },
+    ],
+    ['旧接口没有 sorts', { data: { items: [], page: 1, pageSize: 10, total: 0 } }],
+    ['列表读不到', { error: new TypeError('fetch failed') }],
+  ])('分类导航 / 阅读量关着：分类页在%s时没有「排行榜」', async (_, answer) => {
+    givenTags({ name: '生活', count: 1 })
+    listPostsMock.mockResolvedValue(answer as never)
+    await renderTags({ name: '生活' })
+
+    expect(rankingLink()).not.toBeInTheDocument()
   })
 })
 

@@ -604,7 +604,7 @@ for (const width of [1280, 1024]) {
     const nav = page.getByRole('navigation', { name: 'Categories' })
     const card = (await nav.boundingBox())!
     const links = await nav.getByRole('link').all()
-    expect(links).toHaveLength(12)
+    expect(links).toHaveLength(13)
     for (const link of links) {
       const box = (await link.boundingBox())!
       const name = await link.innerText()
@@ -627,7 +627,7 @@ test.describe('分类导航__手机', () => {
       await expect(currentCategory(page)).toHaveText(name)
       await expect(currentCategory(page)).toBeInViewport({ ratio: 1 })
       const links = await categoryLinks(page).all()
-      expect(links).toHaveLength(12)
+      expect(links).toHaveLength(13)
       for (const link of links) {
         const box = (await link.boundingBox())!
         expect(box.width).toBeGreaterThanOrEqual(44)
@@ -667,7 +667,7 @@ test('分类页__没有文章的分类', async ({ page, request }) => {
 
   expect(response?.status()).toBe(200)
   await expect(listCard(page).getByText('还没有文章')).toBeVisible()
-  await expect(categoryLinks(page)).toHaveCount(12)
+  await expect(categoryLinks(page)).toHaveCount(13)
   await expect(page.locator('body')).not.toContainText('硬件草稿')
   expect((await request.get(`${addressOf('硬件')}&page=2`)).status()).toBe(404)
 })
@@ -735,7 +735,7 @@ test('分类页__第二页', async ({ page, baseURL }) => {
   await expect(page).toHaveURL('/tags?name=AI&page=2')
   await expect(categoryTitles(page)).toHaveText(['文章 1'])
   await expect(currentCategory(page)).toHaveText('AI')
-  await expect(categoryLinks(page)).toHaveCount(12)
+  await expect(categoryLinks(page)).toHaveCount(13)
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     'href',
     `${baseURL}/tags?name=AI&page=2`,
@@ -895,7 +895,7 @@ for (const width of [390, 1280]) {
       await page.goto(address, { waitUntil: 'commit' })
       await expect(categoryTitles(page)).toHaveCount(10)
       const links = await categoryLinks(page).all()
-      expect(links).toHaveLength(12)
+      expect(links).toHaveLength(13)
       for (const link of links) {
         await expect(link).toBeVisible()
         await link.click({ trial: true })

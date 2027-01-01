@@ -408,6 +408,29 @@ for (const scheme of SCHEMES) {
   })
 }
 
+for (const [locale, name, first] of [
+  ['zh-CN', '分类', ['排行榜', '综合']],
+  ['en-US', 'Categories', ['Most read', 'All']],
+] as const) {
+  test.describe(`分类导航 / 中文界面、英文界面 ${locale}`, () => {
+    test.use({ locale })
+
+    test('「排行榜」排在「综合」之前，320px 没有横向滚动', async ({ page }) => {
+      seedPosts(THREE.slice(0, 1))
+      for (const width of [1280, 320]) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/')
+        const links = page.getByRole('navigation', { name }).getByRole('link')
+        await expect(links.nth(0)).toHaveText(first[0])
+        await expect(links.nth(0)).toHaveAttribute('href', '/ranking')
+        await expect(links.nth(1)).toHaveText(first[1])
+        await expect(links.nth(1)).toHaveAttribute('aria-current', 'page')
+        expect(await hasNoHorizontalScroll(page), `${width}px`).toBe(true)
+      }
+    })
+  })
+}
+
 test('首页版式 / 阅读顺序不随版式改变', async ({ page }) => {
   seedPosts(THREE.slice(0, 1))
   for (const width of [1280, 375]) {
@@ -546,11 +569,11 @@ for (const scheme of SCHEMES) {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
-    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 22 the category navigation,
-    // 23 最新, 24 最热, 25 the post title. 「登录」 takes the focus only once the answer is in.
+    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 23 the category navigation,
+    // 24 最新, 25 最热, 26 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 25; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 26; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)

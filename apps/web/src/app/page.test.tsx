@@ -378,6 +378,33 @@ describe('分类导航', () => {
 
     expect(screen.queryByText(/排行榜|最热|喜欢/)).not.toBeInTheDocument()
   })
+
+  const rankingLink = () =>
+    within(screen.getByRole('navigation', { name: '分类' })).queryByRole('link', {
+      name: '排行榜',
+    })
+
+  it('分类导航 / 中文界面：阅读量开着时有「排行榜」', async () => {
+    givenSorted([post('a', '甲')], ['latest', 'views'])
+    await openAt({})
+
+    expect(rankingLink()).toHaveAttribute('href', '/ranking')
+  })
+
+  it.each([
+    [
+      '接口不提供 views',
+      { data: { items: [], page: 1, pageSize: 10, total: 0, sorts: ['latest'] } },
+    ],
+    ['旧接口没有 sorts', { data: { items: [], page: 1, pageSize: 10, total: 0 } }],
+    ['列表读不到', { error: new TypeError('fetch failed') }],
+  ])('分类导航 / 阅读量关着：%s时没有「排行榜」', async (_, answer) => {
+    listPostsMock.mockResolvedValue(answer as never)
+    captureLog()
+    await openAt({})
+
+    expect(rankingLink()).not.toBeInTheDocument()
+  })
 })
 
 describe('首页版式', () => {

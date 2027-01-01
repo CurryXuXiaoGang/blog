@@ -88,6 +88,7 @@ export default async function HomePage({ searchParams }: Props) {
       )}
       <ListingLayout
         current={null}
+        ranking={sortsOf(data).includes('views')}
         action={<WriteEntry className={styles.write} />}
         search={<SearchForm />}
         heading={hot ? <HotHeading /> : <T k="latestPosts" />}
