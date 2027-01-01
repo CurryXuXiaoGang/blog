@@ -88,6 +88,7 @@ const config = [
       'src/features/post-reactions/readMessages.ts',
       'src/features/reader-data/messages.ts',
       'src/app/subscribe/messages.ts',
+      'src/lib/page-descriptions.ts',
     ],
     rules: {
       'no-restricted-syntax': [

@@ -7,6 +7,7 @@ import { listMonths, listPosts } from '@/lib/api-client'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
+import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
 import { logReadFailure } from '@/lib/read-failure'
@@ -59,7 +60,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   if (!opened) return {}
   const lang = await requestLang()
   const title = translate(lang, 'archiveTitle')
-  const description = translate(lang, 'archiveDescription')
+  const description = pageDescription(lang, 'archive')
   // What cannot be read names no address, and stays open to be indexed (design D9). With no
   // month there is no article to read.
   const read = opened.months && (opened.month === undefined || opened.posts)

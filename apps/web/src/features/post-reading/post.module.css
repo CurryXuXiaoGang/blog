@@ -324,14 +324,11 @@
     min-height: var(--space-12);
   }
 
-  /* A box of its own, not .tap-target: that would reach over the tags just below. Wider than
-     44px, so that a short name placed between two pixels still takes a tap at its edges. */
+  /* A box of its own, 44px tall, so that the tap area stays off the tags just below. */
   .author {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
     min-height: var(--tap-target);
-    min-width: var(--space-12);
   }
 
   /* Only the links are targets; the preview's words keep their size. */
@@ -358,6 +355,11 @@
 
   .tocInline {
     display: none;
+  }
+
+  /* A mouse needs no wider area than the link itself. */
+  a.author::after {
+    content: none;
   }
 
   /* Comes before the body in the DOM, and sits to its right. */
