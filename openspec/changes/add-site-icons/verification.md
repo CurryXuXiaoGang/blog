@@ -143,6 +143,48 @@
 
 **没有核对的**：各浏览器实际选用 SVG 还是 ICO（design D2 已说明没有自动化验证）；本机没有构建站点镜像。
 
+### 2027-01-01 23:55（+08:00）· commit `2eb7d914` · 新上下文（未参与规划、实施与 C1 修复）
+
+**结论：CRITICAL 0、WARNING 3、SUGGESTION 3。C1 已解决，CI 全绿，可以归档（带下列改进项）。页面比较对构造出的少数畸形或罕见数据仍会判“相同”，没有做到“任何内容差异都判不同”。**
+
+| 维度 | 结果 |
+|---|---|
+| Completeness | 任务 5/5；要求 1/1 有实现 |
+| Correctness | Scenario 4/4 有实现与测试，CI 通过 |
+| Coherence | D1–D8 与实现一致；D9「解析不了的数据直接报错」没有完全做到（W1） |
+
+**CRITICAL**：无。上一轮 C1：`4dbb3a86` 只改 `same-page.ts` 并新增 `same-page.spec.ts`，`admin-api.spec.ts`、`public-pages.spec.ts` 未改；CI e2e 通过。
+
+**WARNING**（均只报告，未处理；HTML 标记仍逐字比较，页面上看得见的差异不受影响）
+
+- **W1 解析出错可能被吞。** `same-page.ts:43-47`：文本行的长度不是十六进制数时，解析就此停止，后面的行全部丢掉，两份后续行不同的数据判“相同”。另外，末行没有换行时 `same-page.ts:49-52` 不前进，15 秒内未结束（不会通过，但也不报错）。建议：找不到分隔符或长度不是数时抛错。
+- **W2 长文本行被当作引用展开。** `same-page.ts:100`：文本行的值也走 `expand`。两份文本行分别是 `$2:甲`、`$2:乙`（第 2 行是对象）时判“相同”。建议：`tag === 'T'` 的值不展开。
+- **W3 成环引用改指看不出。** `same-page.ts:94`：回到祖先一律记为 `'itself'`，不记是哪一个。第 2 行由指向第 1 行改为指向自己，判“相同”。建议：记下回到的是上面第几层。
+
+W1–W3 的输入是手工构造的；本次取到的真页面数据里没有文本行，没有见到这些情况。
+
+**SUGGESTION**
+
+- **S1、S2**：同上一轮，未处理。
+- **S3** 两个指向不同但都不存在的属性的路径引用判“相同”（`same-page.ts:83-89`）；“两处引用同一行”与“引用两个内容相同的行”判“相同”（内容一致，行数不同）。处理结论：未处理。
+
+**本次自己跑的**
+
+| 命令或做法 | 结果 |
+|---|---|
+| 反例脚本（不进仓库）：文字、链接地址、多/少一行、多一条资源提示、类型、行标签、引用改指、引用指向不存在的行、`$$` 转义 | 都判“不同” |
+| 反例脚本：标记里或数据脚本之后多「写作」链接、带属性的脚本、formState 与二进制 chunk | 都判“不同” |
+| 反例脚本：没有数据、没有第 0 行、坏 JSON | 抛错 |
+| 反例脚本：上面 W1–W3、S3 | 判“相同”（末行无换行为超时） |
+| 现有构建（合并 main 之前，未重新构建）起在 3461、api 不可达，取 `/`、`/write`、`/me`、`/subscribe`、404、503 文章页的真数据后改写 | 原样与改行编号判“相同”；数据或标记里加 `/write` 链接、多一行、删 `IconMark` 行、改一处文字判“不同” |
+| `same-page.spec.ts` | 17 passed |
+| `icons.test.ts`、`tsc --noEmit`、`eslint` 与 `prettier --check`（两个比较文件）、`.sdd/scripts/check.sh` | 3 passed；退出码 0；51 passed |
+| `gh pr checks 44`（head `2eb7d914`，run 53158590610） | check、make-check、e2e、security 通过；e2e 687 passed、10 skipped、0 failed |
+
+CI 日志是点号输出，不带用例名。按 `playwright test --list` 的 697 个用例与日志里 697 个点号按序对应：`admin-api` 8、`public-pages` 8、`site-icons` 6、`same-page` 17 全部通过、无跳过；10 个跳过全是截图用例。没有读取 Playwright 报告。
+
+C1 原先时有时无，一次通过本身不能证明已修；依据是上面对真页面数据改编号的核对和 `same-page.spec.ts`。自己起的进程已停。
+
 ## Baseline Compliance
 
 核对时间与 commit 同上。规划基线 `7da48b92` 之后，`docs/baseline/` 与 `sdd-standard.md` 在 origin/main 上没有变化。
@@ -160,5 +202,18 @@
 | design §7、§8 可访问性与响应式 | 页面正文无改动 | 不适用 |
 | prod §8 AC-3、AC-4、AC-6 | api 不可达时图标仍可取，404 与 503 页带图标 | 符合 |
 | 公开仓库 | diff 与提交中没有邮箱（提交邮箱为 noreply）、账号编号、本机路径、花费 | 符合 |
+
+### 2027-01-01 23:55（+08:00）· commit `2eb7d914`
+
+`docs/baseline/` 与 `sdd-standard.md` 与 origin/main（`ea6f24dd`）相同。
+
+| 基线条款 | 证据 | 结论 |
+|---|---|---|
+| arch §2 绿灯 `make check` | CI `make-check` 通过 | 符合 |
+| arch §5 端到端、§8 发布 | CI `e2e` 687 passed、0 failed | 符合（上一轮的不符合已解决） |
+| arch §4 编码规范 | CI `make-check` 通过；改动文件 eslint、prettier、tsc 通过 | 符合 |
+| arch §5 分层、可追溯 | 图标 4 个 Scenario 有测试；比较函数有自己的用例（边角见 W1–W3） | 符合 |
+| design（界面条款） | C1 修复只改测试代码，界面无改动 | 与上一轮相同 |
+| 公开仓库 | diff 中未搜到邮箱、本机路径、账号编号 | 符合 |
 
 ## Human Acceptance
