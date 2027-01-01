@@ -682,6 +682,10 @@ deploy/release.sh --tag <标签>
 
 署名、作者主页与资料维护默认关闭。打开的办法：把 `deploy/cfn/app.yaml` 里 `AuthorProfilesEnabled` 的 `Default` 改为 `'true'`，发一个 PR 合并（发布时显式传给应用栈）。打开前必须先对照隐私政策核对读者与作者两面。回滚不改这个开关。
 
+### 开放写作开关
+
+登录的人都能开始写作，默认关闭。打开的办法与上一个开关相同：把 `deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 改为 `'true'`，发一个 PR 合并。只有它、`AuthorProfilesEnabled` 都开着并且配置了站长账号才生效，缺一样就当关着。打开前必须先做完 `add-open-writing` 设计里「对别人打开开关之前必须做完」的清单。回滚不改这个开关。
+
 ### 规格与期望任务数
 
 每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`WebDesiredCount`。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（例如升规格，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。

@@ -266,3 +266,30 @@ def test_作者资料功能开关__默认关闭且空串视为关闭(
         monkeypatch.setenv("AUTHOR_PROFILES_ENABLED", value)
 
     assert Settings(database_url=_DATABASE_URL).author_profiles_enabled is expected
+
+
+@pytest.mark.parametrize("opened", [False, True])
+@pytest.mark.parametrize("profiles", [False, True])
+@pytest.mark.parametrize("owner", [None, "some-owner"])
+def test_开放写作开关__三样都有才生效(opened: bool, profiles: bool, owner: str | None) -> None:
+    settings = Settings(
+        database_url=_DATABASE_URL,
+        open_writing_enabled=opened,
+        author_profiles_enabled=profiles,
+        author_account_id=owner,
+    )
+
+    assert settings.open_writing is (opened and profiles and owner is not None)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(None, False), ("", False), ("false", False), ("true", True)]
+)
+def test_开放写作开关__默认关闭且空串视为关闭(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: bool
+) -> None:
+    monkeypatch.delenv("OPEN_WRITING_ENABLED", raising=False)
+    if value is not None:
+        monkeypatch.setenv("OPEN_WRITING_ENABLED", value)
+
+    assert Settings(database_url=_DATABASE_URL).open_writing_enabled is expected

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.core.writers.models import AuthorAccount
+from app.core.writers.models import AuthorAccount, WritingStop
 from app.core.writers.repositories import (
     KEPT_OWNER,
     REMOVED_OWNER,
@@ -15,6 +15,7 @@ __all__ = [
     "KEPT_OWNER",
     "REMOVED_OWNER",
     "AuthorAccount",
+    "WritingStop",
     "hold_membership",
     "is_listed",
     "lock_member",
