@@ -193,6 +193,32 @@ macOS 不能把进程固定在性能核上，「正常调度」两行不保证�
 复查会话另核实（PR #41 的一次运行）：make-check 与 e2e 用的是 CPython 3.14.11；make-check 通过（后端 2195 passed），
 e2e 646 passed，security、sdd-check 通过。
 
+### 第二遍复查
+
+时间：2027-01-01 17:25 CST。被验证提交：`561a51ae`（查 `2bb6f76b..561a51ae`，只改了本 change 的四个文档，代码与工作流和第一遍相同）。
+复查会话与第一遍是同一个（不是新上下文），仍未参与编写。
+
+结论：**没有 CRITICAL，没有 WARNING**；SUGGESTION 4 条。tasks 5/5 勾选；无 delta specs，Requirement / Scenario 检查不适用。
+
+| 第一遍 | 结果 |
+|---|---|
+| CRITICAL 1（缺证明记录） | 已处理。tasks 已勾选，A/B/C 有记录；抽查见下 |
+| WARNING 1（「不更松」只在快核成立；不再按绝对秒数守 D16） | 已处理（写明范围与接受的风险）：design D5、Risks，本文件的尺子表。CI 机器上的尺子值仍未量 |
+| WARNING 2（PR 与发布的机器镜像不同） | 已处理（记为风险）：design Risks。差异本身还在 |
+| WARNING 3（推断写成定论） | 已处理。PR 正文改为推断；之后协调者在本机整套里验证了回收落点（used 0.493 / 0.543 秒中回收占 0.456 / 0.469 秒），第一遍「回收量级是否够」的疑问由此解除。CI 上的超限没有复现，design 与本文件保留了这一界限 |
+
+本次另核实：
+- 抽查 A：`561a51ae` 导出到临时目录，去掉 `_inline_check` 里的检查，CPython 3.14.11 跑
+  `pytest tests/unit/test_search_text.py -k 中途停下`：3 failed（`[[][[]`、`[^[^[`、`[a]: `）、40 passed，与 A 表一致。其余几行没有重跑。
+- GitHub run 53114190178 的三次 attempt：make-check 都通过，后端 2195 passed（344.25 / 285.72 / 350.85 秒），CPython 3.14.11，代码 `2bb6f76b`。e2e 没有重跑。
+- 新增文档与提交里没发现个人邮箱、账号编号、本机路径、花费。
+
+SUGGESTION（均未处理，留给协调者）：
+1. PR 正文已落后：仍写原因「没有在整套里验证过」、After「进行中」，与 design / proposal 不一致。标 ready 前更新。
+2. proposal 的 Why 把 CI 三次失败的原因写成「本机整套已验证」。验证到的是回收落在那两个输入上，CI 上的超限没有复现；措辞可收窄。
+3. 「整套里的回收落点」一节只有结果，没有命令与插件做法（CLAUDE.md 硬性规则 8）。本会话没有复核这组数字。
+4. 慢核上 `[^[^[`、`[[][[]` 的刁钻测试只剩 16%–19% 余量；更慢或尺子抖动大的机器上仍可能误报。
+
 ## Baseline Compliance
 
 | 条款 | 核对方式 | 结果 |
