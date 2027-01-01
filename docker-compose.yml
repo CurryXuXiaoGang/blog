@@ -67,7 +67,7 @@ services:
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://blog.curryxu.com}
       # view counts are off unless asked for; production turns them on (deploy/cfn/app.yaml)
       VIEW_COUNT_ENABLED: ${VIEW_COUNT_ENABLED:-false}
-      # likes and favorites too
+      # likes and favorites are off unless asked for
       REACTIONS_ENABLED: ${REACTIONS_ENABLED:-false}
       # images go to the s3 service above; the credentials are placeholders, never a real login
       MEDIA_BUCKET: curryxu-media-local
