@@ -28,7 +28,7 @@
 - [x] 3.5 再次提交前先让作者看到这一次退回的原因（Req: 再次提交前先看到退回原因；Verify: Vitest 与两个窗口的 Playwright，含反证）
 - [x] 3.6 给其他作者的说明、确认框与提示改准，站长的不变（Req: 编辑页说明署名、按文章状态提供操作、文章管理列表、写作页显示我的额度、再次提交前先看到退回原因；Verify: Vitest 与 Playwright，站长快照不变）
 - [x] 3.7 按独立复查的结论改：确认框写出是哪个笔名、没有署名就不写；存库失败把提交次数还回去；次数用完写明几点以后能再提交（Req: 按文章状态提供操作、提交次数上限；Verify: Vitest 与后端集成含并发，先看到失败）
-- [ ] 3.4 能力地图加 post-review，跑全量检查（Req: 提交审核；Verify: 草稿 PR 上的 make check 与 make e2e 写入 verification.md）
+- [x] 3.4 能力地图加 post-review，跑全量检查（Req: 提交审核；Verify: 草稿 PR 上的 make check 与 make e2e 写入 verification.md）
 
 ## Workflow follow-up
 - 归档前合入最新的 main，核对迁移仍接在最后一个后面
