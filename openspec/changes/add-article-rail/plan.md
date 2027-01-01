@@ -111,8 +111,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 4: 版面：卡片、左栏与底栏
 - OpenSpec tasks: 2.1
-- Proves: post-reading / 文章页版面（宽屏、手机）、文章页互动栏（打开时不跳、提示不推动内容、底栏不挡东西、名字状态与点击范围、中文界面、英文界面、脚本没下来）
-- Files: Modify `web/src/features/post-reading/{ArticleView.tsx,post.module.css}`、`post-reactions/rail.module.css`、`web/e2e/{post-reading,post-reactions}.spec.ts`
+- Proves: post-reading / 文章页版面（宽屏、手机、手机横过来、没有刘海的手机与别的页面）、文章页互动栏（打开时不跳、提示不推动内容、底栏不挡东西、名字状态与点击范围、中文界面、英文界面、脚本没下来）
+- Files: Modify `web/src/app/posts/[slug]/{page.tsx,page.test.tsx}`（`viewport`）、`web/src/app/globals.css`、`web/src/features/post-reading/{ArticleView.tsx,post.module.css}`、`post-reactions/rail.module.css`、`web/e2e/{post-reading,post-reactions}.spec.ts`
 - Interfaces: Consumes `rail`。结构固定为 `article.page > [rail, div.article]`；`div.article`（现有网格）依次是目录侧栏、`div.sheet`（header、折叠目录、正文）、关于作者、children。无 `rail`（预览）时只有 `div.article`。
 - 决定:
   - 更窄：`.page` 是纵向 flex，栏 `order: 1`，`position: sticky; bottom: 0`。**包含块是 `article.page`**，它止于上下篇，所以读到末尾栏停在文章下面、盖不到页脚。横排、每个按钮等宽、底色 `var(--surface)`、上边线、用 `margin-inline: calc(-1 * var(--page-gutter))` 左右铺满（栏的祖先都不能设 `overflow: hidden/auto/scroll`，否则 `sticky` 不再跟着屏幕；有横向溢出就改宽度，不要裁掉）、`padding-bottom: env(safe-area-inset-bottom)`。
@@ -120,6 +120,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - ≥1024：`.page` 为 `auto minmax(0,1fr)` 两列；栏 `position: sticky; top: var(--space-4); align-self: start`，竖排。只有两个子元素，左列的格子与右列同高。
   - `.sheet` ≥1024：`surface`、`1px solid var(--border)`、`radius-md`、`padding: var(--space-6)`；更窄无底无边无内边距。正文仍 ≤ 42rem（列宽要算上内边距）。`.body h2` 下加 `1px solid var(--border)` 与 `padding-bottom: var(--space-2)`（design D20，预览同样）。
   - `.article` 只在有 `.tocAside` 时分出第二列；侧栏 `grid-column: 2; grid-row: 1`。
+  - 安全区（design D21）：`page.tsx` 导出 `viewport = { viewportFit: 'cover' }`，只在文章页。`globals.css`：`body` 加 `padding-inline: env(safe-area-inset-left) env(safe-area-inset-right)`，`.skip-link` 的 `left` 加 `env(safe-area-inset-left)`；不改 `SiteHeader.module.css`。底栏左右的负边距再加上安全区，同样大小的内边距把按钮留在里面。
   - DOM 里栏在前：宽屏 Tab 顺序与视觉一致；手机上先到常驻底栏（design D13）。
 - RED:
   - `post-reading.spec.ts`：「正文左对齐且不加卡片底」必然失败，换成「文章页版面 / 宽屏」（1440、1280、1024 × 浅深：栏左缘与站名差 ≤ 1、卡片底色/边线/12px/无阴影、h1 与正文同左缘、正文 ≤ 672、二级标题下有 1px 边线、无横向滚动；无目录时 `.article` 单列）与「/ 手机」（375、320：h1、正文与站名差 ≤ 1，无底色边框，栏底 = 视口高，栏左右贴屏幕边、底色是卡片色）。describe 与用例名「文章页内容」→「文章页标题区」。目录两例应仍通过。
@@ -131,6 +132,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
     - 英文界面：320 与 1280，未登录点「Like 46」，提示文字完整、在视口内、不盖住互动栏，无横向滚动。
     - 名字、状态与点击范围：46 个赞，浅深色：名字依次「点赞 46」「收藏」「分享」，`expectTapTarget`、两两 `expectNoOverlap`，axe 0 项。
     - 按钮的脚本没下来：先取页面 HTML 里的 `<script src>` 名单，拦掉名单以外的 `.js`；数字、「暂时读不出来」、「重试」在，正文在；`unroute` 后点「重试」能点赞。
+  - 「文章页版面 / 手机横过来」与「/ 没有刘海的手机与别的页面」：874×402，CDP `Emulation.setSafeAreaInsetsOverride` 设左右 62、底部 20，中英文各一条；竖屏 390×844 设底部 34，按钮底边 ≤ 810。不设时文章页、首页、归档页的站名与内容左右边距等于 `--page-gutter`，只有文章页的 HTML 含 `viewport-fit=cover`。
 - GREEN: 按决定写样式。
 - Verify: `make e2e E2E_ARGS="e2e/post-reading.spec.ts e2e/post-reactions.spec.ts e2e/post-language.spec.ts e2e/language.spec.ts e2e/site-shell.spec.ts e2e/post-images.spec.ts e2e/post-browsing.spec.ts e2e/post-search.spec.ts e2e/author-data.spec.ts"` → 通过；`pnpm --dir apps/web exec vitest run src/features/post-reading src/styles` → 通过
 - Commit: `feat: put the article in a card with the rail beside it`
