@@ -13,10 +13,11 @@ from app import probes
 from app.content.author_data.service import account_cleanup, run_sweep
 from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
+from app.content.interactions.cleanup import erase_deleted_account, run_cleanup
 from app.content.interactions.views_service import ViewDedupe, run_expiry
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
-from app.core.admin import install_admin_middleware
+from app.core.admin import install_private_middleware
 from app.core.auth import TokenVerifier
 from app.core.config import Settings, get_settings
 from app.core.db.session import (
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         counter_expiry = asyncio.create_task(
             run_counter_expiry(lambda: app.state.clock(), app.state.account_counters)
         )
+        cleanup = asyncio.create_task(run_cleanup(factory, lambda: app.state.clock()))
         try:
             if _settings.view_count_enabled:
                 expiry = asyncio.create_task(
@@ -101,7 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     )
                 yield
         finally:
-            for task in (inbox, expiry, counter_expiry, sweep):
+            for task in (inbox, expiry, counter_expiry, cleanup, sweep):
                 if task is not None:
                     task.cancel()
                     # not `await task`: that would raise the cancellation just asked for
@@ -120,26 +122,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reader_memory = ByteBudget(
         _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
-    # exports of one account in 24 hours; a restart counts from nothing (design D8)
-    app.state.export_counts = KeyedWindowCounter(3, 86400)
-    # every counter kept by account id, for the loop that clears them; later ones append here
-    app.state.account_counters = [app.state.export_counts]
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
     # view counting (post-views design D8, D15): all in this process, which is the only task
     app.state.view_address_rate = KeyedWindowCounter(30, 60)
     app.state.view_site_rate = WindowCounter(600, 60)
     app.state.view_dedupe = ViewDedupe()
+    # likes and favorites, for each account; what the minute refuses takes nothing from the day's
+    app.state.reaction_minute_rate = KeyedWindowCounter(30, 60)
+    app.state.reaction_daily_rate = KeyedWindowCounter(500, 86400)
+    app.state.export_rate = KeyedWindowCounter(5, 3600)  # a reader's own data, for each account
+    # an author's downloads of their own content in 24 hours, keyed by account id (design D8);
+    # not export_rate, which limits a reader's data. A restart counts from nothing
+    app.state.export_counts = KeyedWindowCounter(3, 86400)
+    # every counter kept by account id, for the loop that clears them; later ones append here
+    app.state.account_counters = [
+        app.state.export_counts,
+        app.state.reaction_minute_rate,
+        app.state.reaction_daily_rate,
+        app.state.export_rate,
+    ]
     # what a deleted account's notice runs; a change that keeps data about readers appends here
     owner = _settings.author_account_id
     app.state.account_cleanups = list[AccountCleanup](
-        [account_cleanup(None if owner is None else owner.get_secret_value())]
+        [
+            erase_deleted_account,
+            account_cleanup(None if owner is None else owner.get_secret_value()),
+        ]
     )
     app.state.feed_rate = WindowCounter(120, 60)  # both addresses, all readers (design D21)
     app.include_router(probes.router)
     app.include_router(api_v1)
     install_error_handlers(app)
-    install_admin_middleware(app)
+    install_private_middleware(app)
     install_custom_openapi(app)
 
     return app

@@ -24,6 +24,7 @@ _LEEWAY_SECONDS = 30
 _FETCH_TIMEOUT_SECONDS = 3.0
 _CACHE_SECONDS = 3600
 _MIN_FETCH_INTERVAL_SECONDS = 30
+_MAX_NICKNAME_REV = 2**31 - 1  # what the database column holds
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,8 @@ class Identity:
 
     sub: str
     mfa: bool
+    nickname: str | None = None  # as claimed; app.core.readers cleans what it keeps
+    nickname_rev: int = 0  # how often the account has changed it
 
 
 def _unauthenticated(reason: str, *, log: bool) -> UnauthorizedError:
@@ -60,7 +63,15 @@ class TokenVerifier:
     async def verify(self, token: str | None) -> Identity:
         claims = await self._claims(token, _AUDIENCE, log=True)
         amr = claims.get("amr")
-        return Identity(sub=claims["sub"], mfa=isinstance(amr, list) and "mfa" in amr)
+        nickname = claims.get("nickname")
+        rev = claims.get("nickname_rev")
+        return Identity(
+            sub=claims["sub"],
+            mfa=isinstance(amr, list) and "mfa" in amr,
+            nickname=nickname if isinstance(nickname, str) else None,
+            # type(), because a bool is an int too, and is not a count
+            nickname_rev=rev if type(rev) is int and 0 <= rev <= _MAX_NICKNAME_REV else 0,
+        )
 
     async def verify_event(self, token: str | None) -> str:
         """The account a deletion notice is about; nothing about a notice is logged."""

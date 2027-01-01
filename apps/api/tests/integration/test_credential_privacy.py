@@ -1,4 +1,6 @@
-"""The login cookie is read by the authoring API only; tokens and account ids are kept nowhere."""
+"""Only the authoring API and the readers' own read the login cookie. Tokens are kept nowhere, and
+account ids only as data about readers, as the ownership and list of invited writers, and in the
+markers of deleted accounts."""
 
 from __future__ import annotations
 
@@ -14,10 +16,12 @@ from sqlalchemy import Text, literal_column, select, table, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.readers.models import DeletedAccount
 from tests.auth_keys import jwks
 from tests.integration.admin_client import (
     AUTHOR,
     JWK,
+    SITE,
     STRANGER,
     WRITER,
     add_writer,
@@ -26,9 +30,14 @@ from tests.integration.admin_client import (
     token,
 )
 from tests.integration.posts_factory import make_post
+from tests.integration.reader_client import OTHER_READER, PROBE, READER, probe_app, reader_token
+from tests.service_logs import served
 
 _POSTS = "/api/v1/admin/posts"
 _PUBLIC = "/api/v1/posts"
+_LIKE = "/api/v1/me/posts/hello/like"
+_FAVORITE = "/api/v1/me/posts/hello/favorite"
+_EXPORT = "/api/v1/me/export"
 
 
 @pytest.fixture
@@ -38,7 +47,7 @@ def _restore_log_level() -> Generator[None]:
     logging.getLogger().setLevel(level)
 
 
-async def test_只在写作接口读取登录Cookie__公开接口不读它(
+async def test_只在需要身份的接口读取登录Cookie__公开接口不读它(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await make_post(
@@ -54,14 +63,19 @@ async def test_只在写作接口读取登录Cookie__公开接口不读它(
         fetched.append(str(request.url))
         return httpx.Response(200, json=jwks(JWK))
 
-    app = build_app(postgres_url)
+    app = build_app(postgres_url, reactions_enabled=True)
     cookie = {"Cookie": f"cx_access={token()}"}
     async with (
         admin_client(postgres_url, app=app, cookie=None, origin=None) as client,
         httpx.AsyncClient(transport=httpx.MockTransport(serve_keys)) as keys,
     ):
         app.state.token_verifier.http = keys
-        for path, status in ((_PUBLIC, 200), (f"{_PUBLIC}/hello", 200), (f"{_PUBLIC}/none", 404)):
+        for path, status in (
+            (_PUBLIC, 200),
+            (f"{_PUBLIC}/hello", 200),
+            (f"{_PUBLIC}/none", 404),
+            (f"{_PUBLIC}/hello/likes", 200),
+        ):
             anonymous = await client.get(path)
             signed_in = await client.get(path, headers=cookie)
 
@@ -123,6 +137,23 @@ async def _everything_stored(session: AsyncSession) -> str:
         statement = select(literal_column("t::text", Text)).select_from(table(name).alias("t"))
         rows.extend((await session.execute(statement)).scalars().all())
     return "\n".join(rows)
+
+
+_OWNERSHIP = {"authors.user_id", "posts.user_id", "post_working_copies.user_id"}
+
+
+async def _columns_holding(session: AsyncSession, account_id: str, used: str) -> set[str]:
+    """Every column of every table that holds the account id; the token is in none."""
+    names = await session.execute(
+        text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+    )
+    holding: set[str] = set()
+    for name in names.scalars().all():
+        statement = select(literal_column("to_jsonb(t)", JSONB)).select_from(table(name).alias("t"))
+        for row in (await session.execute(statement)).scalars().all():
+            holding |= {f"{name}.{key}" for key, value in row.items() if account_id in str(value)}
+            assert used not in str(row)
+    return holding
 
 
 @pytest.mark.usefixtures("_restore_log_level")
@@ -191,6 +222,92 @@ async def test_各种结果下的日志与数据库(
 
 
 @pytest.mark.usefixtures("_restore_log_level")
+async def test_读者操作的日志__无账号编号(
+    postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good = reader_token(nickname="甲", nickname_rev=1)
+    expired = reader_token(exp=int(time.time()) - 60)
+    app = probe_app(postgres_url, log_level="DEBUG")
+    serve_keys = httpx.MockTransport(lambda _: httpx.Response(200, json=jwks(JWK)))
+    # a real server, so that its access log is searched too
+    async with served(app) as client, httpx.AsyncClient(transport=serve_keys) as keys:
+        # once this is answered the app has started, and has the verifier whose keys are replaced
+        assert (await client.get("/healthz")).status_code == 200
+        app.state.token_verifier.http = keys
+        client.headers.update({"Cookie": f"cx_access={good}", "Origin": SITE})
+        responses = [
+            await client.put(PROBE),  # makes the row
+            await client.get(PROBE),  # reads it
+            await client.put(PROBE),
+            await client.delete(PROBE),
+            await client.put(PROBE, headers={"Origin": "https://curryxu.com"}),
+            await client.get(PROBE, headers={"Cookie": f"cx_access={expired}"}),
+            await client.post(PROBE, json={}),
+            await client.get(f"{PROBE}/boom"),
+        ]
+        db_session.add(DeletedAccount(user_id=READER))
+        await db_session.commit()
+        responses.append(await client.put(PROBE))
+
+    assert [r.status_code for r in responses] == [204, 200, 204, 204, 403, 401, 400, 500, 401]
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err
+    stored = await _everything_stored(db_session)
+    # both searches look at the real thing
+    assert "authentication failed: unauthenticated" in logged
+    assert "unhandled error" in logged
+    assert READER in stored and "甲" in stored
+
+    for used in (good, expired):
+        for secret in (used, *used.split(".")[1:]):
+            assert secret not in logged
+            assert secret not in stored
+            assert all(secret not in r.text for r in responses)
+    assert READER not in logged
+    assert all(READER not in r.text for r in responses)
+
+
+@pytest.mark.usefixtures("_restore_log_level")
+async def test_读者操作的日志__点赞收藏与导出直到被限流(
+    postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    await make_post(db_session, "hello", published_at=now, title="标题", body="正文")
+    liker, exporter = reader_token(), reader_token(OTHER_READER)
+    app = build_app(postgres_url, reactions_enabled=True, log_level="DEBUG")
+    # held still, so that no rate window closes during the test
+    app.state.clock = lambda: now
+    serve_keys = httpx.MockTransport(lambda _: httpx.Response(200, json=jwks(JWK)))
+    # a real server, so that its access log is searched too
+    async with served(app) as client, httpx.AsyncClient(transport=serve_keys) as keys:
+        # once this is answered the app has started, and has the verifier whose keys are replaced
+        assert (await client.get("/healthz")).status_code == 200
+        app.state.token_verifier.http = keys
+        assert logging.getLogger().level == logging.DEBUG
+        client.headers.update({"Cookie": f"cx_access={liker}", "Origin": SITE})
+        reactions = [await client.put((_LIKE, _FAVORITE)[n % 2]) for n in range(32)]
+        client.headers.update({"Cookie": f"cx_access={exporter}"})
+        exports = [await client.get(_EXPORT) for _ in range(6)]
+
+    # both buttons share the limit
+    assert [r.status_code for r in reactions] == [200] * 30 + [429] * 2
+    assert [r.status_code for r in exports] == [200] * 5 + [429]
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err
+    # the search looks at the real thing: every request is in the access log, the refused ones too
+    for path in (_LIKE, _FAVORITE, _EXPORT):
+        assert path in logged
+    assert "429" in logged
+    # and the account did act
+    assert READER in await _everything_stored(db_session)
+
+    for account, used in ((READER, liker), (OTHER_READER, exporter)):
+        for secret in (account, used, *used.split(".")[1:]):
+            assert secret not in logged
+            assert all(secret not in r.text for r in [*reactions, *exports])
+
+
+@pytest.mark.usefixtures("_restore_log_level")
 async def test_受邀作者的编号只在归属与名单里(
     postgres_url: str, db_session: AsyncSession, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -212,13 +329,29 @@ async def test_受邀作者的编号只在归属与名单里(
         assert secret not in logged
         assert all(secret not in r.text for r in (created, published, public))
 
-    names = await db_session.execute(
-        text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
-    )
-    holding: set[str] = set()
-    for name in names.scalars().all():
-        statement = select(literal_column("to_jsonb(t)", JSONB)).select_from(table(name).alias("t"))
-        for row in (await db_session.execute(statement)).scalars().all():
-            holding |= {f"{name}.{key}" for key, value in row.items() if WRITER in str(value)}
-            assert used not in str(row)
-    assert holding == {"authors.user_id", "posts.user_id", "post_working_copies.user_id"}
+    assert await _columns_holding(db_session, WRITER, used) == _OWNERSHIP
+
+
+async def test_受邀作者的编号只在归属与名单里__也点赞收藏时另在读者数据里(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    used = token(sub=WRITER)
+    post_id = str(uuid.uuid4())
+    content = {"slug": "hello", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
+
+    app = build_app(postgres_url, reactions_enabled=True)
+    async with admin_client(postgres_url, app=app, cookie=used) as client:
+        responses = [
+            await client.post(_POSTS, json={"id": post_id, **content}),
+            await client.post(f"{_POSTS}/{post_id}/publish", json={"version": 1}),
+            await client.put(_LIKE),
+            await client.put(_FAVORITE),
+        ]
+
+    assert [r.status_code for r in responses] == [201, 200, 200, 200]
+    assert await _columns_holding(db_session, WRITER, used) == _OWNERSHIP | {
+        "readers.user_id",
+        "post_likes.user_id",
+        "post_favorites.user_id",
+    }

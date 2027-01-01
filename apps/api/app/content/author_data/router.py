@@ -69,7 +69,7 @@ async def read_my_data(
         **problem_responses(429),
     },
 )
-async def export_my_data(
+async def export_my_content(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> Response:
     state = request.app.state
@@ -98,9 +98,9 @@ async def leave_writing(
     await service.leave(session, owner_id, keep_published=data.keep_published)
     state = request.app.state
     # committed: the process keeps no count under the account id (the owner cannot get here)
+    # only the export count: the reader's limits belong to the account, which is still there
     if owner_id is not None:
-        for counter in state.account_counters:
-            counter.drop(owner_id)
+        state.export_counts.drop(owner_id)
     if state.storage.configured:
         # committed by now; after the answer, as many images take longer than a request may
         background.add_task(service.sweep_once, state.session_factory, state.storage, state.clock)

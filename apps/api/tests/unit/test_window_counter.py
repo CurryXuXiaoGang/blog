@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.core import quota
 from app.core.config import Settings
 from app.core.quota import KeyedWindowCounter, WindowCounter, run_counter_expiry
 from app.main import create_app
@@ -166,4 +168,42 @@ async def test_内存里的记录按时清除__什么都没配置也运行(
         await asyncio.sleep(0)
 
     assert not app.state.storage.configured
-    assert running == [[app.state.export_counts]]
+    assert running == [
+        [
+            app.state.export_counts,
+            app.state.reaction_minute_rate,
+            app.state.reaction_daily_rate,
+            app.state.export_rate,
+        ]
+    ]
+
+
+async def test_限流记录每分钟清除__一次出错不停止且不记账号(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    passes = 0
+
+    async def sleep(seconds: float) -> None:
+        nonlocal passes
+        passes += 1
+        if passes == 3:
+            raise asyncio.CancelledError
+
+    class Failing(KeyedWindowCounter):
+        def expire(self, now: datetime) -> None:
+            if passes == 1:
+                raise RuntimeError("900000000789")
+            super().expire(now)
+
+    monkeypatch.setattr(quota, "sleep", sleep)
+    failing, other = Failing(1, 60), KeyedWindowCounter(1, 60)
+    failing.take("a", _T)
+    other.take("a", _T)
+
+    with caplog.at_level(logging.ERROR), pytest.raises(asyncio.CancelledError):
+        await quota.run_counter_expiry(lambda: _after(60), [failing, other])
+
+    assert not failing._counters and not other._counters
+    assert [r.getMessage() for r in caplog.records] == [
+        "rate limits: expiry failed error=RuntimeError"
+    ]

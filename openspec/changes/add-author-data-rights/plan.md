@@ -32,8 +32,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 1: 迁移与日志脱敏
 - OpenSpec tasks: 2.1、2.8
 - Proves: author-data / 退出后只保留主页地址、删除全部内容
-- Files: Create `apps/api/alembic/versions/20270101_0014_author_data_rights.py`（down_revision `0013`）、`app/content/author_data/{__init__,models}.py`（`RetiredHandle`：`handle text pk`，`TimestampMixin`）；Modify `content/media/models.py`（`object_removed_at` 可空 timestamptz）、`app/models.py`、`core/log_redaction.py`、`tests/unit/test_log_redaction.py`、`tests/integration/test_migrations.py`
-- RED: 迁移测试（0013→0014 有表与列，旧行保留）；脱敏测试照抄 `git show feature/add-post-reactions:apps/api/tests/unit/test_log_redaction.py` 里 `…去掉数据库错误的DETAIL而保留其余` 一项（函数名、内容一致）。
+- Files: Create `apps/api/alembic/versions/20270101_0016_author_data_rights.py`（down_revision `0015`）、`app/content/author_data/{__init__,models}.py`（`RetiredHandle`：`handle text pk`，`TimestampMixin`）；Modify `content/media/models.py`（`object_removed_at` 可空 timestamptz）、`app/models.py`、`core/log_redaction.py`、`tests/unit/test_log_redaction.py`、`tests/integration/test_migrations.py`
+- RED: 迁移测试（0015→0016 有表与列，旧行保留）；脱敏测试照抄 `git show feature/add-post-reactions:apps/api/tests/unit/test_log_redaction.py` 里 `…去掉数据库错误的DETAIL而保留其余` 一项（函数名、内容一致）。
 - GREEN: 脱敏改动与 `git diff origin/main...feature/add-post-reactions -- apps/api/app/core/log_redaction.py` **逐字相同**（只读该分支，不切换、不改它）。
 - Verify: `uv run pytest tests/unit/test_log_redaction.py tests/integration/test_migrations.py`
 - Commit: `feat(api): add the tables authors leaving needs, and keep database error details out of the log`

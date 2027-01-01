@@ -20,6 +20,8 @@ AT = datetime(2026, 12, 1, tzinfo=UTC)
 PEN_NAME = "林一笔名"
 BIO = "林一的简介"
 OWNED = {"posts", "post_working_copies", "media", "author_profiles", "authors"}
+# a reader's, removed by `erase_deleted_account` and not by anything an author does
+READER_OWNED = {"readers", "deleted_accounts", "post_likes", "post_favorites"}
 
 Rows = dict[str, list[dict[str, Any]]]
 
@@ -37,8 +39,14 @@ async def stored_rows(session: AsyncSession) -> Rows:
 def owned_tables() -> list[Table]:
     tables = [table for table in Base.metadata.sorted_tables if "user_id" in table.c]
     # so that finding nothing cannot pass, and a new table is looked at when it arrives
-    assert {table.name for table in tables} == OWNED
-    return tables
+    assert {table.name for table in tables} == OWNED | READER_OWNED
+    return [table for table in tables if table.name in OWNED]
+
+
+def take_deletion_markers(rows: Rows) -> list[str]:
+    """Takes the markers of deleted accounts out of `rows`: the one place an id of such an account
+    stays (reader-data), so that the rest can be compared or searched."""
+    return [row["user_id"] for row in rows.pop("deleted_accounts")]
 
 
 def rows_of(rows: Rows, user_id: str | None) -> Rows:

@@ -40,6 +40,7 @@ from tests.integration.author_content import (
     seed_others,
     seed_writer,
     stored_rows,
+    take_deletion_markers,
     view_counts_of,
     working_copy,
 )
@@ -260,7 +261,8 @@ async def test_处理通知不留账号信息__接受后数据库与日志(
 
     assert response.status_code == 204
     _assert_nothing_logged(caplog, notice)
-    assert await _row_counts(db_session) == before
+    # the marker that refuses the account's old tokens, and nothing else (post-reactions D37)
+    assert await _row_counts(db_session) == {**before, "deleted_accounts": 1}
 
 
 async def test_处理通知不留账号信息__拒绝后的日志(
@@ -312,6 +314,7 @@ async def test_账号注销后处理作者内容__直接注销(
         assert [(await reader.get(path)).status_code for path in public] == [404, 404]
     rows = await stored_rows(db_session)
     assert rows == first
+    assert take_deletion_markers(rows) == [WRITER]
     stored = repr(rows)
     for secret in (WRITER, PEN_NAME, "林一"):
         assert secret not in stored
@@ -361,7 +364,9 @@ async def test_账号注销后处理作者内容__处理失败(
 
         assert await _notify(client, WRITER) == 204
 
-    assert WRITER not in repr(await stored_rows(db_session))
+    rows = await stored_rows(db_session)
+    assert take_deletion_markers(rows) == [WRITER]
+    assert WRITER not in repr(rows)
 
 
 async def test_账号注销后处理作者内容__保留匿名的文章不受影响(
@@ -440,7 +445,10 @@ async def test_站长的内容不受退出与注销影响__站长账号的通知
     async with _notices(postgres_url, build_app(postgres_url)) as client:
         assert await _notify(client, AUTHOR) == 204
 
-    assert await stored_rows(db_session) == before
+    after = await stored_rows(db_session)
+    # the account is marked as deleted, as any reader's; no content row changes
+    assert (take_deletion_markers(before), take_deletion_markers(after)) == ([], [AUTHOR])
+    assert after == before
 
 
 async def test_站长的内容不受退出与注销影响__没有配置站长(
@@ -455,6 +463,7 @@ async def test_站长的内容不受退出与注销影响__没有配置站长(
 
     after = await stored_rows(db_session)
     assert rows_of(after, None) == rows_of(before, None)
+    assert take_deletion_markers(after) == [WRITER]
     assert WRITER not in repr(after)  # the notice was handled, not ignored
 
 

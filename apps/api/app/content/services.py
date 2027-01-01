@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import uuid
 from datetime import UTC
 from typing import cast
 
@@ -161,16 +162,26 @@ def _link(row: Row[Post, str] | None) -> PostLink | None:
     return PostLink(slug=slug, title=post.title, language=cast(Language, post.language))
 
 
-async def get_post(
-    session: AsyncSession, slug: str, *, public_site_url: str, with_authors: bool
-) -> PostDetail | str:
-    """The published post at `slug`, or its current slug when `slug` is a former one."""
+async def _published(session: AsyncSession, slug: str) -> Row[Post, str, AuthorProfile | None]:
+    """The published post that uses or once used `slug`, with its current slug."""
     # anything else cannot be stored, and PostgreSQL rejects NUL in a query parameter
     row = await repositories.find_published(session, slug) if SLUG.fullmatch(slug) else None
     if row is None:
         # the same answer for unknown, draft and unpublished, so none can be told apart
         raise NotFoundError("文章不存在", headers={"Cache-Control": "no-store"})
-    post, current_slug, profile = row
+    return row
+
+
+async def published_id(session: AsyncSession, slug: str) -> uuid.UUID:
+    """For what is counted or kept about a post: not found just as reading the post is."""
+    return (await _published(session, slug))[0].id
+
+
+async def get_post(
+    session: AsyncSession, slug: str, *, public_site_url: str, with_authors: bool
+) -> PostDetail | str:
+    """The published post at `slug`, or its current slug when `slug` is a former one."""
+    post, current_slug, profile = await _published(session, slug)
     if current_slug != slug:
         return current_slug
     previous = await repositories.find_neighbour(session, post, newer=False)

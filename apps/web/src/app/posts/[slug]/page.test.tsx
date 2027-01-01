@@ -3,7 +3,14 @@ import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { countPostView, getAuthor, getPost, getPostStats, relatedPosts } from '@/lib/api-client'
+import {
+  countPostView,
+  getAuthor,
+  getPost,
+  getPostLikes,
+  getPostStats,
+  relatedPosts,
+} from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { proxy } from '@/proxy'
 import PostPage, { generateMetadata } from './page'
@@ -13,6 +20,7 @@ vi.mock('@/lib/api-client', () => ({
   relatedPosts: vi.fn(),
   getPostStats: vi.fn(),
   countPostView: vi.fn(),
+  getPostLikes: vi.fn(),
   getAuthor: vi.fn(),
 }))
 const sent = vi.hoisted(() => ({ language: 'zh-CN' }))
@@ -65,6 +73,10 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ data: { views: 1234 } } as never)
   vi.mocked(countPostView).mockReset()
+  // Switched off, as by default.
+  vi.mocked(getPostLikes)
+    .mockReset()
+    .mockResolvedValue({ response: new Response(null, { status: 404 }) } as never)
   vi.mocked(getAuthor)
     .mockReset()
     .mockResolvedValue({ data: { bio: '' } } as never)
