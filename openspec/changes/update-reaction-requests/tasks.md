@@ -11,8 +11,8 @@
 ## 2. 页面
 
 - [x] 2.1 文章页按钮、收藏列表与下线区块改用新接口（Req: 点赞收藏的请求网址不含文章；Verify: 三个组件的 Vitest）
-- [ ] 2.2 端到端中英文各走一遍并检查全部请求网址，更新受影响的用例（Req: 点赞收藏的请求网址不含文章；Verify: `make e2e E2E_ARGS="e2e/post-reactions.spec.ts"` 与 `e2e/reader-data.spec.ts`）
-- [ ] 2.3 量改前改后的首屏脚本字节数，存中英文、深浅色、各宽度截图（Req: 点赞收藏的请求网址不含文章；Verify: `e2e/post-quality.spec.ts` 输出与截图）
+- [x] 2.2 端到端中英文各走一遍并检查全部请求网址，更新受影响的用例（Req: 点赞收藏的请求网址不含文章；Verify: `make e2e E2E_ARGS="e2e/post-reactions.spec.ts"` 与 `e2e/reader-data.spec.ts`）
+- [x] 2.3 量改前改后的首屏脚本字节数，存中英文、深浅色、各宽度截图（Req: 点赞收藏的请求网址不含文章；Verify: `e2e/post-quality.spec.ts` 输出与截图）
 
 ## Workflow follow-up
 
