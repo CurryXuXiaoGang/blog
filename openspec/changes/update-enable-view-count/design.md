@@ -17,6 +17,7 @@
 - **D4 用 `post-views` 的新增需求记录线上状态** —— 备选：`skip_specs` —— 读者看得到线上变化；原「默认关闭」需求指应用默认，不改 —— Agent 自定。
 - **D5 在现有独立 worktree、分支 `CurryXuXiaoGang/enable-views-likes` 上做** —— 备选：另建 `.worktrees/<id>` —— 任务书指定 —— 人确认。
 - **D6 规划与归档不停下等批准** —— 按主人指示，协调者决定（任务书「授权」）。
+- **D7 沿用偏离 D45，不在本 change 里补加载与错误状态** —— 备选：补骨架屏与重试（要改应用代码）—— 2027-01-01 协调者依主人过夜授权暂定接受，理由之一是「功能目前关着」；打开后这条理由不在了，**须主人复看** —— Agent 自定（沿用，已上报协调者）。
 
 ## Baseline Compliance
 
@@ -27,7 +28,8 @@
 | arch.md §5 测试分层 | 模板断言先红后绿；行为由既有 e2e 证明 | 否 |
 | arch.md §6 首屏体积 | 无代码改动；`post-quality` 端到端把关 | 否 |
 | arch.md §8 发布 | 合并即发布；回滚见 D3 | 否 |
-| design.md | 无新界面；打开后的页面中英文截图检查 | 否 |
+| design.md §6 加载与错误状态 | 阅读数读取中、失败、429 时什么都不显示（add-post-views D45） | **偏离基线：design.md §6**，见 D7 |
+| design.md 其余条款 | 无新界面；打开后的页面中英文截图检查 | 否 |
 | prod.md BR-13、AC-7 | 文字已有中英两套，由 `post-views.spec.ts`「中英两种」证明，两种语言截图 | 否 |
 
 ## Risks / Trade-offs
@@ -43,8 +45,8 @@
 
 | Scenario | 证明 |
 |---|---|
-| 发布后阅读量打开而点赞收藏仍关 | `deploy/tests/assert_templates.py` 环境变量完整集合；既有 e2e `post-views.spec.ts` |
-| 回滚后仍打开 | 同一断言（模板里写死）加 `deploy/tests/run.sh` 的回滚用例（回滚部署的是本地模板） |
+| 发布后阅读量打开而点赞收藏仍关 | `deploy/tests/assert_templates.py` 环境变量完整集合；既有 e2e `post-views.spec.ts`、`post-reactions.spec.ts` 的关闭用例；线上组合（阅读量开、点赞收藏关）另有截图 |
+| 回滚后仍打开 | 同一断言（模板里写死）；回滚部署本地模板见 `deploy/rollback.sh`，靠读代码核对，没有单独的自动化断言 |
 
 ## Open Questions
 
