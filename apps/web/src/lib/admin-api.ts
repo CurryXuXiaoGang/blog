@@ -4,6 +4,13 @@
  */
 import {
   createAdminPost,
+  takeDownSitePost,
+  returnReview,
+  restoreSitePost,
+  listSitePosts,
+  listReviews,
+  getReview,
+  approveReview,
   deleteAdminMedia,
   deleteAdminPost,
   discardAdminPost,
@@ -26,6 +33,10 @@ import {
   uploadAdminMedia,
   withdrawAdminPost,
   type AdminMe,
+  type SitePostPage,
+  type ReviewDetail,
+  type PendingReviewPage,
+  type Approved,
   type AdminMedia,
   type AdminMediaPage,
   type AdminPost as ApiPost,
@@ -67,6 +78,12 @@ export type AdminFailure =
         /** Only the site owner publishes directly, and has nothing to submit. */
         | 'review_required'
         | 'owner_publishes'
+        /** The submission the site owner read no longer waits. */
+        | 'review_gone'
+        /** Somebody else holds the writer or the post; over soon. */
+        | 'writer_leaving'
+        | 'review_busy'
+        | 'not_restorable'
     }
   /** A new draft past the number an invited writer may keep. */
   | { kind: 'draft_limit'; limit: number }
@@ -120,6 +137,7 @@ type Action = (sent: {
 const options = (ms = 10000) => ({ baseUrl: '', signal: AbortSignal.timeout(ms) })
 // The API gives up on these after 10 seconds: this page waits to hear so (design D11).
 const IMAGE_CHANGE_MS = 20000
+const DECISION_MS = 20000
 
 /** How long the API says to wait; zero is an answer too. */
 function waitSeconds(problem: Partial<ProblemDetails>, headers: Headers): number {
@@ -138,6 +156,11 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     }
   }
   if (status === 503 && code === 'auth_unavailable') return { kind: code }
+  if ((status === 404 || status === 409) && code === 'review_gone') return { kind: code }
+  if (status === 429 && (code === 'writer_leaving' || code === 'review_busy')) {
+    return { kind: code }
+  }
+  if (status === 409 && code === 'not_restorable') return { kind: code }
   if (status === 404) {
     if (code === 'not_found' || code === 'profiles_off' || code === 'profile_missing') {
       return { kind: code }
@@ -264,6 +287,29 @@ export function createAdminApi(authUrl: string) {
   return {
     /** The site owner's summary; to anyone else there is no such address. */
     site: () => call(() => readSiteOverview(options())),
+    reviews: (page: number) =>
+      call<PendingReviewPage>(() => listReviews({ ...options(), query: { page, page_size: 10 } })),
+    review: (id: string) =>
+      call<ReviewDetail>(() => getReview({ ...options(), path: { submission_id: id } })),
+    // A decision waits up to 5 seconds for each lock: longer than the other calls.
+    approve: (id: string) =>
+      call<Approved>(() => approveReview({ ...options(DECISION_MS), path: { submission_id: id } })),
+    giveBack: (id: string, reason: string) =>
+      call<void>(() =>
+        returnReview({ ...options(DECISION_MS), path: { submission_id: id }, body: { reason } }),
+      ),
+    sitePosts: (page: number) =>
+      call<SitePostPage>(() => listSitePosts({ ...options(), query: { page, page_size: 10 } })),
+    takeDown: (id: string, reason?: string) =>
+      call<void>(() =>
+        takeDownSitePost({
+          ...options(DECISION_MS),
+          path: { post_id: id },
+          body: reason === undefined ? {} : { reason },
+        }),
+      ),
+    restore: (id: string) =>
+      call<void>(() => restoreSitePost({ ...options(DECISION_MS), path: { post_id: id } })),
     /** Which account this is. An API from before it answers 404. */
     me: () => call<AdminMe>(() => getAdminMe(options())),
     /** The caller's own usage and limits. An API from before them answers 404. */

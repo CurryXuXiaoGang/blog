@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { AdminEntry } from '@/features/blog-admin'
 import { PostTable } from '@/features/post-authoring'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
@@ -16,10 +17,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** An empty shell: the browser reads the posts itself, so no cookie is read here (design D2). */
 export default function WritePage() {
+  const authUrl = process.env['AUTH_SERVICE_URL'] ?? 'https://curryxu.com'
   return (
     <>
       <DocumentTitle k="writeTitle" />
-      <PostTable authUrl={process.env['AUTH_SERVICE_URL'] ?? 'https://curryxu.com'} />
+      <PostTable authUrl={authUrl} ownerEntry={<AdminEntry authUrl={authUrl} />} />
     </>
   )
 }

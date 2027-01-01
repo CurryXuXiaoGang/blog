@@ -1,0 +1,12 @@
+.sections {
+  margin-bottom: var(--space-4);
+}
+
+.section[aria-current='page'] {
+  background-color: var(--surface-warm);
+  font-weight: 600;
+}
+
+.count {
+  white-space: pre;
+}
