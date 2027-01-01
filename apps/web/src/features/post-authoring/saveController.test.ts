@@ -4688,6 +4688,34 @@ describe('提交审核与等待审核时不能改', () => {
       })
     })
 
+    it('上次没读到的别处版本，提交前读到已被退回 / 停在原因上', async () => {
+      start(draft())
+      save.mockResolvedValueOnce(conflict(4))
+      get.mockResolvedValueOnce(failed(NETWORK))
+      controller.edit(written('改了又改回'))
+      await pass(3000)
+      controller.edit(written('正文'))
+      get.mockResolvedValue(answer(back('别处写的', 4)))
+
+      expect(await controller.act('submit', controller.state)).toMatchObject({ ok: false })
+      expect(submit).not.toHaveBeenCalled()
+      expect(controller.state).toMatchObject({ withheld: 'returned', post: RETURNED })
+    })
+
+    it.each(['正文', '别处写的'])(
+      '提交因版本不同被拒，重读到已被退回（内容：%s）/ 停在原因上',
+      async (body) => {
+        start(draft())
+        readFirst(draft())
+        submit.mockResolvedValue(conflict(4))
+        get.mockResolvedValue(answer(back(body, 4)))
+
+        expect(await controller.act('submit', controller.state)).toMatchObject({ ok: false })
+        expect(submit).toHaveBeenCalledTimes(1)
+        expect(controller.state).toMatchObject({ withheld: 'returned', post: RETURNED })
+      },
+    )
+
     it('没有退回过 / 只多读一次就提交', async () => {
       start(draft())
       submit.mockResolvedValue(answer(pending()))
@@ -5304,7 +5332,7 @@ describe('提交审核与等待审核时不能改', () => {
       expect(withdraw).toHaveBeenCalledTimes(1)
     })
 
-    it('提交审核 / 已在等待审核时又提交、回音丢了，重读时已被退回：不再提交', async () => {
+    it('提交审核 / 页面以为在等待审核，读到已不在，提交的回音丢了又已被退回：不再提交', async () => {
       start(pending())
       readFirst(draft())
       submit.mockResolvedValue(failed(NETWORK))

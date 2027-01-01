@@ -199,6 +199,42 @@ test('两个窗口：旧窗口只看过第一次的原因，再提交前先看�
   expect(await (await visit(request, 'two-windows')).text()).toContain('旧窗口里改的正文')
 })
 
+test('两个窗口改得不一样：先看到这一次的原因，用键盘选一版，再提交', async ({ page, context }) => {
+  const id = await create(page, '示例：两处都改', 'both-changed')
+  await submit(page, id)
+  await giveBack('示例：两处都改', '第一次：请注明出处。')
+  const old = await context.newPage()
+  await old.setViewportSize({ width: 390, height: 700 })
+  for (const each of [old, page]) {
+    await each.goto(`/write/edit?id=${id}`)
+    await expect(each.getByText('第一次：请注明出处。')).toBeVisible()
+  }
+  await field(page, '标题').fill('示例：别处写的')
+  await act(page, '提交审核')
+  await expect(page.getByText(WAITING)).toBeVisible()
+  await giveBack('示例：别处写的', '第二次：标题太长。')
+
+  await old.bringToFront()
+  await field(old, '标题').fill('示例：我写的')
+  await act(old, '提交审核')
+  const note = old.getByRole('group', { name: '需要修改' })
+  await expect(note).toBeFocused()
+  await expect(note).toBeInViewport({ ratio: 1 })
+  await expect(note).toContainText('第二次：标题太长。')
+  await expect(old.getByText('第一次：请注明出处。')).toHaveCount(0)
+  await expectAccessible(old)
+
+  await old.keyboard.press('Tab')
+  await expect(button(old, '用本机内容覆盖')).toBeFocused()
+  await old.keyboard.press('Enter')
+  await expect(button(old, '用本机内容覆盖')).toHaveCount(0)
+  await expect(note).toContainText('第二次：标题太长。')
+  await expect(field(old, '标题')).toHaveValue('示例：我写的')
+  await act(old, '提交审核')
+  await expect(old.getByText(WAITING)).toBeVisible()
+  await approve('示例：我写的')
+})
+
 test('撤回时站长已经通过：说明已公开，不说已撤回', async ({ page }) => {
   const id = await create(page, '示例：抢先通过', 'approved-first')
   await submit(page, id)

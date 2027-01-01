@@ -7,7 +7,7 @@ type Props = {
   review: AdminPost['review']
   /** Called once a reason is on the page, with when what was returned had been submitted. */
   onShown?: ((submittedAt: string) => void) | undefined
-  /** Of the reason, to move the focus to it. */
+  /** To move the focus to it: a screen reader then says what has come up. */
   ref?: Ref<HTMLDivElement>
 }
 
@@ -25,8 +25,16 @@ export default function ReviewNote({ review, onShown, ref }: Props) {
   if (!review) return null
   if (review.state === 'pending') {
     return (
-      <div className={styles.tip}>
-        <p className={styles.text}>{t('withdrawToEdit')}</p>
+      <div
+        ref={ref}
+        tabIndex={-1}
+        role="group"
+        aria-labelledby={`${id}-waits`}
+        className={styles.tip}
+      >
+        <p id={`${id}-waits`} className={styles.text}>
+          {t('withdrawToEdit')}
+        </p>
       </div>
     )
   }

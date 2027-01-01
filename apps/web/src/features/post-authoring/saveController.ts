@@ -59,8 +59,9 @@ export type SaveState = {
   /** The return whose reason this page has shown, by when that version was submitted. */
   reasonShown?: string | undefined
   /**
-   * Why the last submission was not sent: the post was returned, for a reason this page had not
-   * shown yet, or it was waiting for the site owner already (design D19).
+   * What the last submission came upon instead of being done: a return, for a reason this page had
+   * not shown yet, or the post waiting for the site owner already (design D19). In a conflict it
+   * is about the version changed elsewhere.
    */
   withheld?: 'returned' | 'waiting' | undefined
   /** The draft is being deleted, or was: nothing may be typed and nothing is saved. */
@@ -1033,6 +1034,16 @@ export function createSaveController(options: Options): SaveController {
   const sameStatus = (seen: Agreed) => (post?.status ?? 'draft') === (seen.post?.status ?? 'draft')
 
   /**
+   * What the author has to see before the post is submitted. Shown counts from when they were
+   * asked: an answer since then may have brought the reason, behind the dialog.
+   */
+  function obstacle(latest: AdminPost | null, seen: Agreed): SaveState['withheld'] {
+    if (isPending(latest)) return 'waiting'
+    const review = latest?.review
+    return review && review.submittedAt !== seen.reasonShown ? 'returned' : undefined
+  }
+
+  /**
    * Reads what has happened elsewhere before the post is submitted: a submission takes the reason of
    * the last return with it, and the server takes a second one for the first (design D19). Null
    * when it can be sent.
@@ -1048,15 +1059,8 @@ export function createSaveController(options: Options): SaveController {
     else if (own) follow(data)
     else if (isPending(data)) hold(data)
     else clash(data)
-    // In a conflict the page shows neither before the author has chosen.
-    if (!conflict) {
-      const { review } = data
-      if (isPending(data)) withheld = 'waiting'
-      // What the page showed when the author was asked: an answer since then may have brought it.
-      else if (review && review.submittedAt !== seen.reasonShown) withheld = 'returned'
-    }
     if (moved) return askAgain('submit', data)
-    return withheld ? ({ ok: false, failure: conflictWith(data) } as const) : null
+    return obstacle(data, seen) ? ({ ok: false, failure: conflictWith(data) } as const) : null
   }
 
   async function actNow(
@@ -1164,6 +1168,16 @@ export function createSaveController(options: Options): SaveController {
 
   async function perform(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>> {
     withheld = undefined
+    const result = await attempt(kind, seen)
+    // However it was found out: by the save before, by reading, or by what was refused.
+    if (kind === 'submit' && !result.ok && !gone) {
+      withheld = obstacle(conflict?.theirs ?? post, seen)
+      if (withheld) emit()
+    }
+    return result
+  }
+
+  async function attempt(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>> {
     // Whatever the post holds by now, withdrawing it is what the author wants.
     if (post && !conflict && !gone && kind !== 'withdraw' && !isDoneAlready(kind, seen)) {
       const changed = !isAsSeen(seen)
@@ -1261,6 +1275,7 @@ export function createSaveController(options: Options): SaveController {
   }
 
   async function erase(seen: Agreed): Promise<AdminResult<void>> {
+    withheld = undefined
     // A changed status is for the server to refuse, with its own reason.
     if (post && !conflict && !gone && !isAsSeen(seen)) return askAgain('remove', post)
     action = undefined

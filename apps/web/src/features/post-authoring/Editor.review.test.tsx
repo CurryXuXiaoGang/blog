@@ -14,6 +14,7 @@ const api = {
   save: vi.fn(),
   submit: vi.fn(),
   withdraw: vi.fn(),
+  remove: vi.fn(),
   tags: vi.fn(),
   me: vi.fn(),
 }
@@ -236,6 +237,8 @@ describe('再次提交前先看到退回原因', () => {
   const SUBMITTED = '已提交，站长通过后才会公开。'
   const ELSEWHERE = '内容已在别处改过，请确认后再操作。'
   const note = () => screen.getByRole('group', { name: '需要修改' })
+  const FIRST = '请注明出处'
+  const SECOND = '第二次：标题太长'
 
   it('另一个窗口不知道被退回 / 没有提交，显示原因并把焦点移过去；再点一次就提交', async () => {
     await open(post())
@@ -333,6 +336,103 @@ describe('再次提交前先看到退回原因', () => {
     expect(field('标题')).toHaveValue('示例')
   })
 
+  it('停下之后删除草稿没删成 / 焦点不再移到原因', async () => {
+    api.remove.mockResolvedValue(failed({ kind: 'server', status: 500 }))
+    await open(post())
+    elsewhere(post({ review: RETURNED }))
+    await agree('提交审核')
+    expect(note()).toHaveFocus()
+    button('删除草稿').focus()
+    await agree('删除草稿')
+
+    expect(api.remove).toHaveBeenCalledTimes(1)
+    expect(note()).not.toHaveFocus()
+  })
+
+  describe('两处内容不一样，等作者选的时候', () => {
+    const theirs = post({ version: 2, title: '别处写的', review: RETURNED_AGAIN })
+
+    /** Both windows have shown the first reason; the save of this one finds the other's version. */
+    async function foundBySaving() {
+      await open(post({ review: RETURNED }))
+      elsewhere(theirs)
+      type('标题', '我写的')
+      await agree('提交审核')
+    }
+
+    /** Typed only while the post is being read, so that the read finds it. */
+    async function foundByReading() {
+      await open(post({ review: RETURNED }))
+      elsewhere(theirs)
+      let arrive = () => {}
+      api.get.mockImplementationOnce(
+        () => new Promise((resolve) => (arrive = () => resolve(found(theirs)))),
+      )
+      await agree('提交审核')
+      type('标题', '我写的')
+      await act(async () => arrive())
+      await pass(0)
+    }
+
+    describe.each([
+      ['保存时发现', foundBySaving],
+      ['读最新状态时发现', foundByReading],
+    ])('%s', (_, clash) => {
+      it('显示这一次的原因并把焦点移过去，没有提交，两边的字都在', async () => {
+        await clash()
+
+        expect(api.submit).not.toHaveBeenCalled()
+        expect(note()).toHaveAccessibleDescription(SECOND)
+        expect(note()).toHaveFocus()
+        expect(screen.queryByText(FIRST)).toBeNull()
+        expect(field('标题')).toHaveValue('我写的')
+        expect(screen.getByText('别处写的')).toBeInTheDocument()
+        // The choice comes right after the reason.
+        const choice = button('用本机内容覆盖')
+        expect(choice).toBeEnabled()
+        expect(note().compareDocumentPosition(choice)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      })
+
+      it.each([
+        ['用本机内容覆盖', '我写的', 3],
+        ['改用别处的版本', '别处写的', 2],
+      ])('%s：原因还在，再点一次提交就提交一次', async (choice, title, version) => {
+        await clash()
+        fireEvent.click(button(choice))
+        await pass(0)
+
+        expect(screen.getByText(SECOND)).toBeInTheDocument()
+        expect(field('标题')).toHaveValue(title)
+        expect(api.submit).not.toHaveBeenCalled()
+
+        await agree('提交审核')
+        expect(api.submit.mock.calls).toEqual([[ID, version]])
+        expect(screen.getByText(WAITING)).toBeInTheDocument()
+      })
+    })
+
+    it.each([
+      ['已经通过', { ...ONLINE, status: 'published', review: null }, null],
+      ['没有审核记录', { review: null }, null],
+      ['在等待审核', { review: PENDING_AGAIN }, WAITING],
+    ] as const)('别处那一版%s：不再显示旧的原因', async (_, over, text) => {
+      await open(post({ review: RETURNED }))
+      const latest = post({ version: 2, title: '别处写的', ...over })
+      elsewhere(latest)
+      // Submitted only after the save was refused for its version, if it waits.
+      const { version, savedAt, status } = latest
+      api.save.mockResolvedValueOnce(failed({ kind: 'conflict', version, savedAt, status }))
+      type('标题', '我写的')
+      await agree('提交审核')
+
+      expect(button('用本机内容覆盖')).toBeEnabled()
+      expect(screen.queryByText(FIRST)).toBeNull()
+      expect(screen.queryByText('需要修改')).toBeNull()
+      expect(screen.queryByText(WAITING) !== null).toBe(text !== null)
+      expect(api.submit).not.toHaveBeenCalled()
+    })
+  })
+
   describe('别处已经提交、通过、下线或放弃修改', () => {
     const changed = { ...ONLINE, status: 'published', hasUnpublishedChanges: true } as const
     const approved = post({ ...ONLINE, status: 'published', version: 2 })
@@ -346,7 +446,8 @@ describe('再次提交前先看到退回原因', () => {
       expect(screen.getByText(WAITING)).toBeInTheDocument()
       expect(screen.queryByText(SUBMITTED)).toBeNull()
       expect(screen.queryByRole('alert')).toBeNull()
-      expect(screen.getByRole('heading', { level: 1 })).toHaveFocus()
+      // So that a screen reader says what the post has become.
+      expect(screen.getByRole('group', { name: WAITING })).toHaveFocus()
     })
 
     it('已经提交，内容不同：换成别处那一版与等待审核，写明别处改过', async () => {

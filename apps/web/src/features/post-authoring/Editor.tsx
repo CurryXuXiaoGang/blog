@@ -478,9 +478,9 @@ function EditForm(props: FormProps) {
     giveBack()
   }
 
-  /** The post was returned, for a reason not seen here: it is read before submitting again. */
+  /** Submitting came upon a return not seen here, or upon the post waiting already. */
   const noteRef = useRef<HTMLDivElement>(null)
-  const [stopped, goToReason] = useReducer((n: number) => n + 1, 0)
+  const [stopped, goToNote] = useReducer((n: number) => n + 1, 0)
   // Once the dialog is closed, which gives the focus back to the button.
   useEffect(() => {
     if (stopped) noteRef.current?.focus()
@@ -544,7 +544,8 @@ function EditForm(props: FormProps) {
         <div hidden={previewing}>
           <ReviewNote
             ref={noteRef}
-            review={post?.review}
+            // While the author has to choose, about the version they have not seen.
+            review={(conflict?.theirs ?? post)?.review}
             // In the preview it is hidden, which is not shown.
             onShown={previewing ? undefined : controller.reasonShown}
           />
@@ -682,7 +683,7 @@ function EditForm(props: FormProps) {
               heading={heading}
               onConfirming={setConfirming}
               onActed={() => {
-                if (controller.state.withheld === 'returned') goToReason()
+                if (controller.state.withheld) goToNote()
               }}
             >
               <button
