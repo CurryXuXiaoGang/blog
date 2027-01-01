@@ -14,6 +14,7 @@ import {
 import { resetFakeAuth, setAccount, signIn } from './auth'
 import { approve, giveBack } from './reviews'
 import {
+  openWriting,
   addWriter,
   clearAuthors,
   clearPosts,
@@ -105,6 +106,10 @@ async function signInWriter(context: BrowserContext) {
   addWriter(writer)
   await signIn(context, 'writer', { account: writer })
 }
+
+// A writer on the list writes only while open writing is on (add-open-writing design D22).
+test.beforeAll(() => openWriting(true))
+test.afterAll(() => openWriting(false))
 
 test.beforeEach(async ({ context }) => {
   clearPosts()

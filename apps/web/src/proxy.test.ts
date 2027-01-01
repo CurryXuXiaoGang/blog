@@ -6,10 +6,14 @@
 import { NextRequest } from 'next/server'
 import { getRewrittenUrl, isRewrite } from 'next/experimental/testing/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getAuthor, getPost } from '@/lib/api-client'
+import { getAuthor, getOpenWriting, getPost } from '@/lib/api-client'
 import { config, proxy } from './proxy'
 
-vi.mock('@/lib/api-client', () => ({ getAuthor: vi.fn(), getPost: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({
+  getAuthor: vi.fn(),
+  getOpenWriting: vi.fn(),
+  getPost: vi.fn(),
+}))
 
 const ORIGIN = 'http://blog.example.test'
 
@@ -33,6 +37,7 @@ let logged: string[]
 beforeEach(() => {
   vi.mocked(getPost).mockReset()
   vi.mocked(getAuthor).mockReset()
+  vi.mocked(getOpenWriting).mockReset()
   logged = []
   vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
     logged.push(String(chunk))
@@ -278,4 +283,58 @@ describe('作者主页', () => {
       })
     },
   )
+})
+
+function openWritingAnswers(status: number | undefined): void {
+  vi.mocked(getOpenWriting).mockResolvedValue({
+    response: status === undefined ? undefined : new Response(null, { status }),
+  } as unknown as Awaited<ReturnType<typeof getOpenWriting>>)
+}
+
+describe('开放写作开关', () => {
+  const PAGES = ['/write/guidelines', '/write/start']
+
+  it.each(PAGES)('开放写作开关 / 开启时 %s 放行', async (path) => {
+    openWritingAnswers(200)
+
+    expect(passedThrough(await call(path))).toBe(true)
+    expect(vi.mocked(getOpenWriting).mock.calls[0]![0]).toMatchObject({ cache: 'no-store' })
+    expect(vi.mocked(getOpenWriting).mock.calls[0]![0]!.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it.each(PAGES)('开放写作开关 / 默认关闭：%s 与不存在的网址一样是 404', async (path) => {
+    openWritingAnswers(404)
+
+    isNotFound(await call(path))
+    expect(logged).toEqual([])
+  })
+
+  it.each([500, undefined])(
+    '开放写作开关 / 读不出开关（%s）时按关着：404，记一条 warn',
+    async (status) => {
+      openWritingAnswers(status)
+
+      isNotFound(await call('/write/guidelines'))
+      expect(logged).toHaveLength(1)
+      expect(JSON.parse(logged[0]!)).toMatchObject({ event: 'read-failed', page: 'proxy' })
+    },
+  )
+
+  it('开放写作开关 / 结尾带斜杠的地址照其他地址一样 308，不问开关', async () => {
+    expect((await call('/write/guidelines/')).status).toBe(308)
+    expect(getOpenWriting).not.toHaveBeenCalled()
+  })
+})
+
+describe('开始写作页不许被嵌入', () => {
+  it('开启时 /write/start 带 frame-ancestors，守则页不带；关着时 404 也不带', async () => {
+    openWritingAnswers(200)
+    const start = await call('/write/start')
+    expect(start.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'none'")
+    const guidelines = await call('/write/guidelines')
+    expect(guidelines.headers.get('Content-Security-Policy')).toBeNull()
+
+    openWritingAnswers(404)
+    expect((await call('/write/start')).headers.get('Content-Security-Policy')).toBeNull()
+  })
 })

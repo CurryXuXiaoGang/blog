@@ -1,0 +1,59 @@
+/* The open-writing pages: one centred reading column — tokens only (docs/baseline/design.md §2.1). */
+
+.page {
+  max-width: var(--reading-max);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  margin: 0 0 var(--space-4);
+}
+
+.version {
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.list {
+  margin: 0 0 var(--space-6);
+  padding-inline-start: var(--space-6);
+  color: var(--fg-reading);
+  font-size: var(--text-reading);
+  line-height: var(--leading-reading);
+}
+
+.list li {
+  margin-bottom: var(--space-2);
+}
+
+/* inline-flex lets the global `a` min size apply (24×24 target, design.md §7). */
+.link {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Touch targets below the desktop breakpoint are at least 44px tall (design.md §7). */
+@media (max-width: 1023.98px) {
+  .link {
+    min-height: var(--space-12);
+  }
+}
+
+/* The agreement: the box beside a sentence that runs on, with its three links. */
+.agree {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: var(--space-12);
+  padding-block: var(--space-3);
+}
+
+.agree input {
+  flex: none;
+  width: var(--space-6);
+  height: var(--space-6);
+  margin: 0;
+  accent-color: var(--accent);
+}

@@ -20,7 +20,7 @@
 - **THEN** 状态 200，显示「还没有标签」与回博客首页链接
 
 ### Requirement: 单个标签的文章
-/tags?name=标签 MUST 返回 200，一级标题含该标签，按首次发布时间从新到旧列出带它的已发布文章（项的内容同首页），并有回「全部标签」的链接。名称匹配 MUST 不分大小写、全角半角与空白。没有已发布文章带它时 MUST 返回 404。
+/tags?name=标签 MUST 返回 200，一级标题含该标签，按首次发布时间从新到旧列出带它的已发布文章（项的内容同首页），并有回「全部标签」的链接。名称匹配 MUST 不分大小写、全角半角与空白。没有已发布文章带它时 MUST 返回 404。九个分类例外，见「分类页」。
 
 #### Scenario: 中文与大小写全半角
 - **GIVEN** 已发布文章分别带「机器学习」与「FastAPI」
@@ -76,10 +76,10 @@
 - **THEN** 三页都是 200，显示上述提示与「重试」
 
 ### Requirement: 首页入口
-首页「最新文章」标题所在行 MUST 有链接「标签」（/tags）与「归档」（/archive），文章列表读取失败或为空时也在。页眉、手机菜单与页脚 MUST NOT 增加这两个入口。
+首页的分类导航末尾 MUST 有链接「全部标签」（/tags）与「归档」（/archive），文章列表读取失败或为空时也在。页眉、手机菜单与页脚 MUST NOT 增加这两个入口。
 
 #### Scenario: 从首页进入
-- **WHEN** 读者在 320px 宽打开首页
+- **WHEN** 读者在 320px 宽打开首页，把分类滑到末尾
 - **THEN** 两个链接可见、点击范围不小于 44×44，页面无横向滚动条，分别打开 /tags 与 /archive
 
 #### Scenario: 导航不变
@@ -87,7 +87,7 @@
 - **THEN** 导航入口仍只有「博客」「我的秘书」「每日 AI 新闻」「下载」和账号
 
 ### Requirement: 浏览页的语言与标题
-/tags 与 /archive 的界面文字、月份名与浏览器标签标题 MUST 按站点界面语言显示中文或英文，标签与文章内容 MUST 保持原文并标明内容语言。标签标题依次为「标签 · curryxu」「标签：名称 · curryxu」「归档 · curryxu」。两页 MUST NOT 声明 noindex。
+/tags 与 /archive 的界面文字、月份名与浏览器标签标题 MUST 按站点界面语言显示中文或英文，标签与文章内容 MUST 保持原文并标明内容语言。标签标题依次为「标签 · curryxu」「标签：名称 · curryxu」「归档 · curryxu」，九个分类为「分类名 · curryxu」。两页 MUST NOT 声明 noindex。
 
 #### Scenario: 英文界面
 - **GIVEN** 界面语言为英文
@@ -97,6 +97,11 @@
 #### Scenario: 收录
 - **WHEN** 爬虫请求 /tags 与 /archive
 - **THEN** 响应里没有 noindex
+
+#### Scenario: 分类的标题随语言
+- **GIVEN** 有 1 篇带「软件」的已发布文章
+- **WHEN** 分别用中文与英文界面打开 /tags?name=软件
+- **THEN** 标签标题依次是「软件 · curryxu」与「Software · curryxu」
 
 ### Requirement: 浏览页的手机宽度与可访问性
 /tags 与 /archive 在 320px 宽时 MUST NOT 出现页面级横向滚动条；浅色与深色下自动化无障碍检查 MUST 没有 serious 或 critical 问题。
@@ -108,4 +113,54 @@
 
 #### Scenario: 无障碍检查
 - **WHEN** 在浅色与深色下对有数据与空数据的两页做检查
+- **THEN** 0 项 serious 或 critical
+
+### Requirement: 分类导航
+首页与九个分类页 MUST 有名为「分类」的导航，依次是「综合」（/）、「AI」「软件」「硬件」「具身智能」「开发工具」「项目管理」「职场」「商业」「生活」（/tags?name=该标签）、「全部标签」「归档」。当前一项 MUST 标明为当前页，且除颜色外字重也不同。1024px 以下 MUST 是一排可左右滑的按钮，打开时当前一项 MUST 在可见范围内。没有脚本时 MUST 同样可用。
+
+#### Scenario: 点分类再后退
+- **GIVEN** 有带「硬件」的已发布文章，视口宽 1280px
+- **WHEN** 读者在首页点「硬件」，再按浏览器后退
+- **THEN** 先到 /tags?name=硬件（地址经过编码），「硬件」是当前项、「综合」不是；后退回到 /，「综合」是当前项
+
+#### Scenario: 手机上当前项看得见
+- **GIVEN** 视口宽 320px
+- **WHEN** 读者打开 /tags?name=商业
+- **THEN** 「商业」整个按钮在视口内，每个按钮点击范围不小于 44×44，页面没有横向滚动条；按 Tab 能走到每一项，焦点所在的一项在视口内
+
+#### Scenario: 英文界面
+- **WHEN** 英文界面打开首页
+- **THEN** 导航名为「Categories」，各项依次是「All」「AI」「Software」「Hardware」「Embodied AI」「Developer tools」「Project management」「Careers」「Business」「Life」「All tags」「Archive」，地址与中文界面相同
+- **AND** 1280px 与 1024px 宽时每项文字是一行，不超出左栏
+- **AND** 文章页上的标签「软件」仍是「软件」
+
+#### Scenario: 还没有的功能不出现
+- **WHEN** 读者打开首页与任一分类页
+- **THEN** 没有「排行榜」「最热」「喜欢」，也没有指向它们的链接
+
+### Requirement: 分类页
+/tags?name= 的名称与九个分类之一相同（不分大小写、全角半角与空白）时，MUST 显示与首页相同的版式：一级标题「博客」、搜索框、分类导航、以分类名为二级标题的文章列表。没有已发布文章带它时 MUST 返回 200 并显示「还没有文章」。canonical MUST 用分类的固定写法，与文章上怎么写无关。
+
+#### Scenario: 没有文章的分类
+- **GIVEN** 只有一篇草稿带「硬件」
+- **WHEN** 读者打开 /tags?name=硬件 与 /tags?name=硬件&page=2
+- **THEN** 前者 200，列表卡片里是「还没有文章」，没有草稿的标题；后者 404
+
+#### Scenario: 写法不同只有一个规范地址
+- **GIVEN** 最新一篇已发布文章的标签写作「ai」
+- **WHEN** 请求 /tags?name=ai、/tags?name=ＡＩ 与 /tags?name=AI
+- **THEN** 三页都是 200、列出同样的文章，二级标题都是「AI」，canonical 都是 https://blog.curryxu.com/tags?name=AI
+
+#### Scenario: 第二页
+- **GIVEN** 「AI」下有 11 篇
+- **WHEN** 读者打开它并点「下一页」
+- **THEN** 地址含 name=AI 与 page=2，只列最早的 1 篇，「AI」仍是当前项，canonical 是 https://blog.curryxu.com/tags?name=AI&page=2
+
+#### Scenario: 读取失败
+- **GIVEN** 文章接口不可用
+- **WHEN** 读者打开 /tags?name=AI
+- **THEN** 200，分类仍在，列表卡片里是「文章暂时读不出来，请稍后重试」与指向当前地址的「重试」，没有 canonical
+
+#### Scenario: 无障碍检查
+- **WHEN** 在浅色与深色、320px 与 1280px 下对有文章和没有文章的分类页做自动化检查
 - **THEN** 0 项 serious 或 critical
