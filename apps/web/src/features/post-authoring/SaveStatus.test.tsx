@@ -19,6 +19,7 @@ const POST: AdminPost = {
   publishedAt: null,
   publicUpdatedAt: null,
   savedAt: '2026-12-27T13:30:00Z',
+  review: null,
 }
 
 function show(over: Partial<AdminPost>) {
@@ -171,6 +172,59 @@ describe('草稿数量上限', () => {
     )
 
     expect(screen.getByRole('alert').textContent).toBe(told)
+  })
+})
+
+describe('提交审核与等待审核的原因', () => {
+  it.each([
+    [
+      { kind: 'pending_limit', limit: 3 },
+      '最多同时有 3 篇等待审核',
+      'Up to 3 posts can wait for review at the same time',
+    ],
+    [
+      { kind: 'submit_limit', limit: 10 },
+      '24 小时内最多提交 10 次，从第一次提交算起满 24 小时后恢复',
+      'You can submit up to 10 times in the 24 hours after your first submission. You can submit again once those 24 hours are over',
+    ],
+    [{ kind: 'nothing_to_review' }, '没有需要审核的修改', 'There are no changes to review'],
+    [
+      { kind: 'owner_publishes' },
+      '站长的文章直接发布，不用审核',
+      'The site owner’s posts are published directly, without review',
+    ],
+    [
+      { kind: 'review_required' },
+      '文章要先提交审核，通过后才公开',
+      'Posts must be submitted for review and are public only once approved',
+    ],
+    [{ kind: 'not_under_review' }, '文章不在等待审核', 'This post isn’t waiting for review'],
+    [
+      { kind: 'under_review' },
+      '文章在等待审核，撤回后才能修改或删除',
+      'This post is waiting for review. Withdraw it to edit or delete it',
+    ],
+  ] as const)('提交次数上限与等待审核时不能改 / 两种语言的说明：%j', (failure, zh, en) => {
+    const shown = (lang: 'zh' | 'en', what?: 'submitFailed') => {
+      const { unmount } = renderIn(
+        lang,
+        <SaveFailure
+          failure={failure}
+          {...(what && { what })}
+          button="x"
+          authUrl="https://curryxu.com"
+          onRetry={() => {}}
+        />,
+      )
+      const text = screen.getByRole('alert').textContent
+      unmount()
+      return text
+    }
+
+    expect(shown('zh')).toBe(`保存失败：${zh}`)
+    expect(shown('en')).toBe(`Couldn’t save: ${en}`)
+    expect(shown('zh', 'submitFailed')).toBe(`提交审核失败：${zh}`)
+    expect(shown('en', 'submitFailed')).toBe(`Couldn’t submit for review: ${en}`)
   })
 })
 

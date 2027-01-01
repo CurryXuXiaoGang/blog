@@ -46,7 +46,7 @@ function itemsOf(quota: AdminQuota, t: Translate): Item[] {
       ...item,
       free: 'quotaDraftsFree' as const,
     })),
-    ...daily(count('quotaPublished', 'quotaPostCount', quota.publishedToday, quota.publishesLimit)),
+    ...count('quotaPending', 'quotaPostCount', quota.pendingReviews, quota.pendingReviewsLimit),
   ]
 }
 

@@ -71,7 +71,7 @@ export type SaveState = {
   languageNeverSeen?: boolean
 }
 
-export type ActionKind = 'publish' | 'unpublish' | 'discard'
+export type ActionKind = 'publish' | 'unpublish' | 'discard' | 'submit' | 'withdraw'
 
 /** What the author saw when the confirmation opened; an action is agreed to for that only. */
 export type Agreed = Pick<SaveState, 'post' | 'fields' | 'tagsUnknown' | 'languageUnknown'>
@@ -128,8 +128,11 @@ export type SaveController = {
   /** In a conflict: puts the version changed elsewhere into the inputs. */
   resolveTheirs(): void
   /**
-   * Publishes, takes offline or discards, after the author agreed to it. The first two save what
-   * the inputs hold; discarding drops what is not sent yet. A second call joins the first.
+   * Publishes, takes offline, discards, submits or withdraws, after the author agreed to it.
+   * Publishing, taking offline and submitting save what the inputs hold; discarding drops what is
+   * not sent yet. While the post waits for the site owner it takes no save, so withdrawing and
+   * taking offline leave what the inputs hold unsaved until they are done.
+   * A second call joins the first.
    * Not done, but `refreshed`, when the post is no longer what the author agreed to act on.
    */
   act(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>>
@@ -158,7 +161,10 @@ const STOPS_AUTOSAVE: ReadonlySet<AdminFailure['kind']> = new Set([
 /** Why an action was refused that saving does nothing about: the notice stays. */
 const OUTLAST_SAVES: ReadonlySet<AdminFailure['kind']> = new Set([
   'validation',
-  'daily_publish_limit',
+  'pending_limit',
+  'submit_limit',
+  'owner_publishes',
+  'review_required',
 ])
 
 /** The content of a post, or of an answer or a backup from before the optional fields. */
@@ -243,8 +249,16 @@ const unknownOutcome = (failure: AdminFailure) =>
 /** Whether the failure says that the draft was deleted. */
 export const isDeleted = ({ kind }: AdminFailure) => kind === 'not_found' || kind === 'deleted'
 
+/** Whether the site owner has it to decide on. An API from before reviews says nothing: no. */
+export const isPending = (post: AdminPost | null) => post?.review?.state === 'pending'
+
+/** Whether others get to see what the author agreed to: it has to be just that. */
+const handsOver = (kind: ActionKind) => kind === 'publish' || kind === 'submit'
+
 /** Whether the post is as the action leaves it; what it holds is for the caller to compare. */
 function isDone(kind: ActionKind, latest: AdminPost, before: AdminPost): boolean {
+  if (kind === 'submit') return isPending(latest)
+  if (kind === 'withdraw') return !isPending(latest)
   if (kind === 'unpublish') return latest.status === 'unpublished'
   if (latest.hasUnpublishedChanges) return false
   if (kind === 'publish') return latest.status === 'published'
@@ -346,6 +360,11 @@ export function createSaveController(options: Options): SaveController {
 
   const stopped = () =>
     gone || conflict !== undefined || (failure !== undefined && STOPS_AUTOSAVE.has(failure.kind))
+  /**
+   * Nothing is saved by itself. Waiting for the site owner, the post takes no save; but while an
+   * action is not known to be done, it may not be waiting any more, which has to be read.
+   */
+  const resting = () => stopped() || (isPending(post) && !unconfirmed)
 
   // A post not created yet is compared with a blank one, so an empty one is never created.
   // A language chosen for it waits for something to go with (design D12).
@@ -477,6 +496,8 @@ export function createSaveController(options: Options): SaveController {
     publish: (postId, v) => heard(options.api.publish(postId, v), over(v)),
     unpublish: (postId, v) => heard(options.api.unpublish(postId, v), over(v)),
     discard: (postId, v) => heard(options.api.discard(postId, v), over(v)),
+    submit: (postId, v) => heard(options.api.submit(postId, v), [v]),
+    withdraw: (postId, v) => heard(options.api.withdraw(postId, v), [v]),
     remove: (postId, v) => options.api.remove(postId, v),
   }
 
@@ -520,6 +541,53 @@ export function createSaveController(options: Options): SaveController {
       track.open = false
       if (sameField(track.name, answer, fields)) track.mine = track.picked = false
     }
+  }
+
+  /**
+   * Takes over an answer that says nothing about the inputs: grown from an older version, they
+   * still are, so that saving them finds the conflict.
+   */
+  function follow(answer: AdminPost) {
+    const older = baseVersion !== post?.version
+    const grownFrom = baseVersion
+    accept(answer)
+    if (older) baseVersion = grownFrom
+  }
+
+  /**
+   * The post was found waiting for the site owner. It takes no save, so there is nothing to choose
+   * about yet: what is unsaved here stays, grown from the version it grew from.
+   */
+  function hold(latest: AdminPost) {
+    const moved = latest.version !== baseVersion
+    const clean = stored !== null && !isOpen() && same(fields, stored)
+    if (moved) {
+      // Sent over an older version, they can no longer arrive.
+      unanswered = null
+      unconfirmed = null
+      action = undefined
+    }
+    behind = false
+    if (same(latest, fields)) accept(latest)
+    else if (clean && !composing) {
+      accept(latest)
+      fields = pick(latest)
+      forgetMine()
+      refreshed = true
+      shifted = true
+    } else {
+      post = latest
+      // Not what the inputs grew from: going back to that is a change as well.
+      if (!unanswered) stored = pick(latest)
+    }
+  }
+
+  /** Reads the post after an answer about its review that this page did not expect. */
+  async function reread(): Promise<AdminResult<AdminPost>> {
+    const latest = await api.get(id)
+    if (!latest.ok) behind = true
+    else if (!recognise(latest.data)) hold(latest.data)
+    return latest
   }
 
   /**
@@ -578,7 +646,7 @@ export function createSaveController(options: Options): SaveController {
     const { kind, before, seen } = unconfirmed
     const done = isDone(kind, latest, before)
     if (!matches(latest, before) && !(kind === 'discard' && done)) return null
-    accept(latest)
+    follow(latest)
     if (!done) return { next: 'save' }
     unconfirmed = null
     action = undefined
@@ -608,6 +676,10 @@ export function createSaveController(options: Options): SaveController {
       behind = false
       post = latest.data
       return { next: 'save' }
+    }
+    if (isPending(latest.data)) {
+      hold(latest.data)
+      return { next: 'nothing', failure: { kind: 'under_review' } }
     }
     return { next: 'nothing', failure: clash(latest.data) }
   }
@@ -714,6 +786,7 @@ export function createSaveController(options: Options): SaveController {
       const added = await add(sent)
       if (added.next === 'nothing') return added.failure
     } else {
+      const doubtful = unanswered !== null || behind || unconfirmed !== null
       const ready = await catchUp()
       if (ready.next === 'nothing') return ready.failure
       // Never over a value this page has not seen: read it, and wait if it is still not told.
@@ -729,6 +802,8 @@ export function createSaveController(options: Options): SaveController {
         unanswered = null
         return undefined
       }
+      // Just read: the save would only be refused.
+      if (doubtful && isPending(post)) return { kind: 'under_review' }
     }
 
     let { result, elsewhere, held } = await send(baseVersion!, sent)
@@ -760,6 +835,11 @@ export function createSaveController(options: Options): SaveController {
       behind = true
       const latest = await api.get(id)
       return latest.ok ? clash(latest.data) : latest.failure
+    } else if (failure.kind === 'under_review') {
+      const latest = await reread()
+      if (!latest.ok) return latest.failure
+      // It was an earlier save without an answer that got through.
+      if (stored && !isOpen() && same(stored, sent)) return undefined
     }
     return failure
   }
@@ -777,7 +857,7 @@ export function createSaveController(options: Options): SaveController {
     const { byHand, done } = waiting!
     waiting = null
     if (disposed || holding || gone || conflict) return false
-    if ((stopped() || paused) && !byHand) return false
+    if ((resting() || paused) && !byHand) return false
     if (composing) {
       overdue = { byHand: byHand || overdue?.byHand === true }
       return false
@@ -800,6 +880,8 @@ export function createSaveController(options: Options): SaveController {
     }
     // What was refused may be gone from the inputs by now.
     if (!isDirty() && !stopped()) failure = undefined
+    // Decided on between the refusal and the reading: it can be saved now.
+    if (failure?.kind === 'under_review' && !isPending(post) && isDirty()) schedule()
     emit()
     if (cameOnline) retryOnline()
     return saved
@@ -820,7 +902,7 @@ export function createSaveController(options: Options): SaveController {
   const autosave = () => void request(false)
 
   function schedule() {
-    if (stopped()) return
+    if (resting()) return
     clearTimeout(idle)
     if (!composing) idle = setTimeout(autosave, IDLE_MS)
     deadline ??= setTimeout(() => {
@@ -854,7 +936,7 @@ export function createSaveController(options: Options): SaveController {
     failure = undefined
     action = undefined
     unconfirmed = null
-    accept(latest)
+    follow(latest)
     // A save without an answer may still arrive, unless the version has moved on.
     if (unanswered && latest.version !== unanswered.version) unanswered = null
     if (kind === 'discard' && !composing && isAsSeen(seen)) {
@@ -882,8 +964,14 @@ export function createSaveController(options: Options): SaveController {
 
   /** Whether the post has become what the author wants, by an earlier attempt or elsewhere. */
   function isDoneAlready(kind: ActionKind, seen: Agreed): boolean {
-    if (!post || post.version === seen.post?.version) return false
-    return isDone(kind, post, seen.post ?? post) && (kind !== 'publish' || same(post, asSeen(seen)))
+    if (!post) return false
+    // Neither submitting nor withdrawing makes a version.
+    const reviewed = kind === 'submit' || kind === 'withdraw'
+    const moved = reviewed
+      ? isPending(post) !== isPending(seen.post)
+      : post.version !== seen.post?.version
+    if (!moved) return false
+    return isDone(kind, post, seen.post ?? post) && (!handsOver(kind) || same(post, asSeen(seen)))
   }
 
   /** The confirmation says something else for another status. */
@@ -893,38 +981,50 @@ export function createSaveController(options: Options): SaveController {
     kind: ActionKind,
     saved: Promise<boolean> | null,
     seen: Agreed,
+    /** Done whatever the inputs hold, which stays unsaved meanwhile. */
+    apart: boolean,
   ): Promise<AdminResult<AdminPost>> {
     // That save was queued before this job, so waiting for it cannot hang.
     const ready = saved === null || (await saved)
     if (!ready || disposed || gone || conflict || !post) return refusal()
     const doubtful = unconfirmed !== null
     const known = await catchUp()
-    if (known.next === 'nothing' && known.failure) {
+    // That it waits for the site owner is no obstacle to what is done apart from the inputs.
+    const waits = apart && known.next === 'nothing' && known.failure?.kind === 'under_review'
+    if (known.next === 'nothing' && known.failure && !waits) {
       return giveUp(kind, known.failure, doubtful || unknownOutcome(known.failure))
     }
-    if (baseVersion !== post.version) {
+    if (baseVersion !== post.version && !apart) {
       // Restored content grew from an older version; the author has not seen the newer one.
       clash(post)
       return askAgain(kind, post)
     }
     const before = post
-    if ((!shifted || kind === 'discard') && isDoneAlready(kind, seen)) {
+    const anyContent = kind === 'discard' || kind === 'withdraw'
+    if ((!shifted || anyContent) && isDoneAlready(kind, seen)) {
       return succeed(kind, before, seen)
     }
-    // Readers get exactly what the author saw when agreeing.
-    if (shifted || !sameStatus(seen) || (kind === 'publish' && !same(before, asSeen(seen)))) {
-      return askAgain(kind, before)
-    }
+    // Readers, or the site owner, get exactly what the author saw when agreeing.
+    const differs = shifted || !sameStatus(seen) || (handsOver(kind) && !same(before, asSeen(seen)))
+    if (differs && kind !== 'withdraw') return askAgain(kind, before)
 
     let lost = false
     for (let again = false; ; again = true) {
       if (disposed) return giveUp(kind, { kind: 'network' }, lost)
-      const result = await api[kind](id, baseVersion)
+      const result = await api[kind](id, post.version)
       if (result.ok) return succeed(kind, result.data, seen)
       const refused = result.failure
       if (unknownOutcome(refused)) {
         lost = true
         unconfirmed = { kind, before, seen }
+      } else if (refused.kind === 'under_review' || refused.kind === 'not_under_review') {
+        const latest = await reread()
+        // The attempt without an answer did it; another version would be somebody else's doing.
+        const own = lost && latest.ok && latest.data.version === before.version
+        if (own && kind === 'withdraw' && isDone(kind, latest.data, before)) {
+          return succeed(kind, latest.data, seen)
+        }
+        return giveUp(kind, refused, false)
       } else if (refused.kind !== 'conflict') {
         // Refused for who is asking, which says nothing about the attempt that got no answer.
         return giveUp(kind, refused, lost && isIdentityFailure(refused))
@@ -938,14 +1038,17 @@ export function createSaveController(options: Options): SaveController {
       const own =
         matches(latest.data, before) ||
         (unanswered !== null && matches(latest.data, unanswered.fields))
-      if (isDone(kind, latest.data, before) && (own || kind === 'discard')) {
+      // Withdrawing makes no version: with a new one, the site owner has approved it.
+      const approved = kind === 'withdraw' && latest.data.version !== before.version
+      if (isDone(kind, latest.data, before) && !approved && (own || kind === 'discard')) {
         return succeed(kind, latest.data, seen)
       }
       if (!own) {
-        clash(latest.data)
+        if (isPending(latest.data)) hold(latest.data)
+        else clash(latest.data)
         return askAgain(kind, latest.data)
       }
-      accept(latest.data)
+      follow(latest.data)
       // Changed elsewhere, if not in what it holds.
       if (!lost) return askAgain(kind, latest.data)
       if (again) return giveUp(kind, refused, true)
@@ -953,7 +1056,8 @@ export function createSaveController(options: Options): SaveController {
   }
 
   async function perform(kind: ActionKind, seen: Agreed): Promise<AdminResult<AdminPost>> {
-    if (post && !conflict && !gone && !isDoneAlready(kind, seen)) {
+    // Whatever the post holds by now, withdrawing it is what the author wants.
+    if (post && !conflict && !gone && kind !== 'withdraw' && !isDoneAlready(kind, seen)) {
       const changed = !isAsSeen(seen)
       if (changed && kind !== 'discard' && replaced?.by === post && same(fields, post)) {
         // Thrown away by the earlier discard, but wanted again since.
@@ -980,14 +1084,15 @@ export function createSaveController(options: Options): SaveController {
     refreshed = false
     shifted = false
     keeping = kind !== 'discard'
+    const apart = kind === 'withdraw' || (kind === 'unpublish' && isPending(post))
     let saved: Promise<boolean> | null = null
     if (kind === 'discard') {
       clearTimers()
       holding = true
-    } else if (isDirty() || !post) {
+    } else if (!apart && (isDirty() || !post)) {
       saved = request(true)
     }
-    const result = await enqueue(() => actNow(kind, saved, seen))
+    const result = await enqueue(() => actNow(kind, saved, seen, apart))
     if (result.ok) announce(kind, result.data, seen.post?.status ?? 'draft')
     holding = false
     keeping = false
@@ -1017,6 +1122,10 @@ export function createSaveController(options: Options): SaveController {
       const result = await api.remove(id, baseVersion!)
       if (result.ok) return done()
       const refused = result.failure
+      if (refused.kind === 'under_review') {
+        await reread()
+        return giveUp('remove', refused, false)
+      }
       if (refused.kind !== 'conflict' && refused.kind !== 'not_draft') {
         removalSent ||= unknownOutcome(refused)
         return notRemoved(refused, unknownOutcome(refused))

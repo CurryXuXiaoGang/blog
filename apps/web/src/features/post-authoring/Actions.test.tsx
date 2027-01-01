@@ -37,6 +37,7 @@ function post(over: Partial<AdminPost> = {}): AdminPost {
     publishedAt: null,
     publicUpdatedAt: null,
     savedAt: '2026-12-27T13:30:00Z',
+    review: null,
     ...over,
   }
 }
@@ -787,23 +788,23 @@ describe('作者写的内容不翻译：确认框按所选语言', () => {
   })
 })
 
-describe('每日发布上限', () => {
-  const USED_UP: AdminFailure = { kind: 'daily_publish_limit', limit: 5 }
-
+describe('提交次数上限', () => {
   it.each([
-    ['zh', '发布失败：今天已发布 5 篇，明天 00:00 后恢复'],
-    [
-      'en',
-      'Couldn’t publish: You’ve reached today’s limit of 5 published posts. Publishing resumes after 00:00 tomorrow',
-    ],
-  ] as const)('每日发布上限 / 第六篇的说明（%s）', (lang, told) => {
+    ['zh', '提交审核失败：最多同时有 3 篇等待审核'],
+    ['en', 'Couldn’t submit for review: Up to 3 posts can wait for review at the same time'],
+  ] as const)('提交次数上限 / 第四篇的说明（%s）', (lang, told) => {
     renderIn(
       lang,
       <Actions
         controller={controller}
         state={{
           ...saved(DRAFT),
-          action: { kind: 'publish', failure: USED_UP, unsure: false, fields: FIELDS },
+          action: {
+            kind: 'submit',
+            failure: { kind: 'pending_limit', limit: 3 },
+            unsure: false,
+            fields: FIELDS,
+          },
         }}
         blocked={false}
         backupFailed={false}

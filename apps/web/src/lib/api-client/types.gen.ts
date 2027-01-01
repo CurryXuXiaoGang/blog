@@ -184,6 +184,7 @@ export type AdminPost = {
      * Readingminutes
      */
     readingMinutes: number;
+    review: OwnReview | null;
     /**
      * Savedat
      */
@@ -269,6 +270,7 @@ export type AdminPostSummary = {
      * Publishedat
      */
     publishedAt: string | null;
+    review: OwnReview | null;
     /**
      * Savedat
      */
@@ -323,13 +325,13 @@ export type AdminQuota = {
      */
     isOwner: boolean;
     /**
-     * Publishedtoday
+     * Pendingreviews
      */
-    publishedToday: number;
+    pendingReviews: number;
     /**
-     * Publisheslimit
+     * Pendingreviewslimit
      */
-    publishesLimit: number | null;
+    pendingReviewsLimit: number | null;
     /**
      * Uploadslimit
      */
@@ -348,6 +350,16 @@ export type AdminTags = {
      * Items
      */
     items: Array<string>;
+};
+
+/**
+ * Approved
+ */
+export type Approved = {
+    /**
+     * Publicurl
+     */
+    publicUrl: string;
 };
 
 /**
@@ -600,6 +612,77 @@ export type OwnProfile = {
      * Name
      */
     name: string;
+};
+
+/**
+ * OwnReview
+ *
+ * Where the writer's own post stands with the site owner.
+ */
+export type OwnReview = {
+    /**
+     * Reason
+     */
+    reason: string | null;
+    /**
+     * State
+     */
+    state: 'pending' | 'returned';
+    /**
+     * Submittedat
+     */
+    submittedAt: string;
+};
+
+/**
+ * PendingReview
+ *
+ * A submission in the site owner's list. Names its writer as readers would see them, and
+ * never by account.
+ */
+export type PendingReview = {
+    /**
+     * Isupdate
+     */
+    isUpdate: boolean;
+    /**
+     * Penname
+     */
+    penName: string | null;
+    /**
+     * Submissionid
+     */
+    submissionId: string;
+    /**
+     * Submittedat
+     */
+    submittedAt: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * PendingReviewPage
+ */
+export type PendingReviewPage = {
+    /**
+     * Items
+     */
+    items: Array<PendingReview>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
 };
 
 /**
@@ -917,6 +1000,90 @@ export type RelatedPosts = {
      * Items
      */
     items: Array<RelatedPost>;
+};
+
+/**
+ * ReturnInput
+ */
+export type ReturnInput = {
+    /**
+     * Reason
+     */
+    reason: string;
+};
+
+/**
+ * ReviewDetail
+ *
+ * The submission as it would be published.
+ */
+export type ReviewDetail = {
+    /**
+     * Bodymarkdown
+     */
+    bodyMarkdown: string;
+    /**
+     * Images
+     */
+    images: Array<ReviewImage>;
+    /**
+     * Isupdate
+     */
+    isUpdate: boolean;
+    /**
+     * Language
+     */
+    language: 'zh' | 'en';
+    /**
+     * Penname
+     */
+    penName: string | null;
+    /**
+     * Publicurl
+     */
+    publicUrl: string | null;
+    /**
+     * Readingminutes
+     */
+    readingMinutes: number;
+    /**
+     * Slug
+     */
+    slug: string;
+    /**
+     * Submissionid
+     */
+    submissionId: string;
+    /**
+     * Submittedat
+     */
+    submittedAt: string;
+    /**
+     * Summary
+     */
+    summary: string;
+    /**
+     * Tags
+     */
+    tags: Array<string>;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * ReviewImage
+ */
+export type ReviewImage = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Path
+     */
+    path: string;
 };
 
 /**
@@ -1727,10 +1894,6 @@ export type PublishAdminPostErrors = {
      */
     413: ProblemDetails;
     /**
-     * Too Many Requests
-     */
-    429: ProblemDetails;
-    /**
      * Service Unavailable
      */
     503: ProblemDetails;
@@ -1746,6 +1909,64 @@ export type PublishAdminPostResponses = {
 };
 
 export type PublishAdminPostResponse = PublishAdminPostResponses[keyof PublishAdminPostResponses];
+
+export type SubmitAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/submit';
+};
+
+export type SubmitAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type SubmitAdminPostError = SubmitAdminPostErrors[keyof SubmitAdminPostErrors];
+
+export type SubmitAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type SubmitAdminPostResponse = SubmitAdminPostResponses[keyof SubmitAdminPostResponses];
 
 export type UnpublishAdminPostData = {
     body: VersionInput;
@@ -1800,6 +2021,60 @@ export type UnpublishAdminPostResponses = {
 };
 
 export type UnpublishAdminPostResponse = UnpublishAdminPostResponses[keyof UnpublishAdminPostResponses];
+
+export type WithdrawAdminPostData = {
+    body: VersionInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/posts/{post_id}/withdraw';
+};
+
+export type WithdrawAdminPostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type WithdrawAdminPostError = WithdrawAdminPostErrors[keyof WithdrawAdminPostErrors];
+
+export type WithdrawAdminPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminPost;
+};
+
+export type WithdrawAdminPostResponse = WithdrawAdminPostResponses[keyof WithdrawAdminPostResponses];
 
 export type GetAdminProfileData = {
     body?: never;
@@ -1931,6 +2206,272 @@ export type GetAdminQuotaResponses = {
 };
 
 export type GetAdminQuotaResponse = GetAdminQuotaResponses[keyof GetAdminQuotaResponses];
+
+export type ListReviewsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/reviews';
+};
+
+export type ListReviewsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListReviewsError = ListReviewsErrors[keyof ListReviewsErrors];
+
+export type ListReviewsResponses = {
+    /**
+     * Successful Response
+     */
+    200: PendingReviewPage;
+};
+
+export type ListReviewsResponse = ListReviewsResponses[keyof ListReviewsResponses];
+
+export type GetReviewData = {
+    body?: never;
+    path: {
+        /**
+         * Submission Id
+         */
+        submission_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/reviews/{submission_id}';
+};
+
+export type GetReviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetReviewError = GetReviewErrors[keyof GetReviewErrors];
+
+export type GetReviewResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReviewDetail;
+};
+
+export type GetReviewResponse = GetReviewResponses[keyof GetReviewResponses];
+
+export type ApproveReviewData = {
+    body?: never;
+    path: {
+        /**
+         * Submission Id
+         */
+        submission_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/reviews/{submission_id}/approve';
+};
+
+export type ApproveReviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ApproveReviewError = ApproveReviewErrors[keyof ApproveReviewErrors];
+
+export type ApproveReviewResponses = {
+    /**
+     * Successful Response
+     */
+    200: Approved;
+};
+
+export type ApproveReviewResponse = ApproveReviewResponses[keyof ApproveReviewResponses];
+
+export type ReadReviewImageData = {
+    body?: never;
+    path: {
+        /**
+         * Submission Id
+         */
+        submission_id: string;
+        /**
+         * Media Id
+         */
+        media_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/reviews/{submission_id}/images/{media_id}';
+};
+
+export type ReadReviewImageErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadReviewImageError = ReadReviewImageErrors[keyof ReadReviewImageErrors];
+
+export type ReadReviewImageResponses = {
+    /**
+     * Successful Response
+     */
+    200: Blob | File;
+};
+
+export type ReadReviewImageResponse = ReadReviewImageResponses[keyof ReadReviewImageResponses];
+
+export type ReturnReviewData = {
+    body: ReturnInput;
+    path: {
+        /**
+         * Submission Id
+         */
+        submission_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/reviews/{submission_id}/return';
+};
+
+export type ReturnReviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReturnReviewError = ReturnReviewErrors[keyof ReturnReviewErrors];
+
+export type ReturnReviewResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ReturnReviewResponse = ReturnReviewResponses[keyof ReturnReviewResponses];
 
 export type ListAdminTagsData = {
     body?: never;

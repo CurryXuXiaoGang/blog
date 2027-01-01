@@ -82,8 +82,20 @@ function reason(t: Translate, failure: AdminFailure, button: string, saving: boo
       return t('whyIdTaken', { button })
     case 'draft_limit':
       return t('draftLimit', { n: failure.limit })
-    case 'daily_publish_limit':
-      return t('dailyPublishLimit', { n: failure.limit })
+    case 'pending_limit':
+      return t('pendingLimit', { n: failure.limit })
+    case 'submit_limit':
+      return t('submitLimit', { n: failure.limit })
+    case 'owner_publishes':
+      return t('ownerPublishes')
+    case 'review_required':
+      return t('reviewRequired')
+    case 'nothing_to_review':
+      return t('nothingToReview')
+    case 'under_review':
+      return t('underReview')
+    case 'not_under_review':
+      return t('notUnderReview')
     default:
       return t('whyServer', { button })
   }

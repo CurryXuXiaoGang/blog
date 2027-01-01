@@ -18,8 +18,10 @@ import {
   restoreAdminMedia,
   saveAdminPost,
   saveAdminProfile,
+  submitAdminPost,
   unpublishAdminPost,
   uploadAdminMedia,
+  withdrawAdminPost,
   type AdminMe,
   type AdminMedia,
   type AdminMediaPage,
@@ -53,11 +55,20 @@ export type AdminFailure =
         | 'timeout'
         | 'profiles_off'
         | 'profile_missing'
+        /** Waiting for the site owner: the post takes no save, discard or deletion. */
+        | 'under_review'
+        | 'not_under_review'
+        | 'nothing_to_review'
+        /** Only the site owner publishes directly, and has nothing to submit. */
+        | 'review_required'
+        | 'owner_publishes'
     }
   /** A new draft past the number an invited writer may keep. */
   | { kind: 'draft_limit'; limit: number }
-  /** A first publication past the number an invited writer may make in a day. */
-  | { kind: 'daily_publish_limit'; limit: number }
+  /** A submission past the number of posts that may wait for the site owner at a time. */
+  | { kind: 'pending_limit'; limit: number }
+  /** A submission past the number counted within 24 hours of the first one. */
+  | { kind: 'submit_limit'; limit: number }
   /** An upload or restore refused for a reason the author gets to see, as the API's code. */
   | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
@@ -82,12 +93,12 @@ type Later = 'tags' | 'language'
 export type PostInputFields = Omit<PostFields, Later> & Partial<Pick<PostFields, Later>>
 
 /** What an answer from an older API lacks, it does not say: that is not the same as blank. */
-export type AdminPost = Omit<ApiPost, Later> & Partial<Pick<ApiPost, Later>>
+export type AdminPost = Omit<ApiPost, Later | 'review'> & Partial<Pick<ApiPost, Later | 'review'>>
 
 /** What the generated client resolves to; without a response the request got no answer. */
 type Outcome<T> = { data?: T; error?: unknown; response?: Response }
 
-/** What publish, unpublish and discard share; the errors each declares differ. */
+/** What the actions on a post share, publish and the like; the errors each declares differ. */
 type Action = (sent: {
   baseUrl: string
   signal: AbortSignal
@@ -102,7 +113,11 @@ const options = () => ({ baseUrl: '', signal: AbortSignal.timeout(10000) })
 function classify(status: number, error: unknown): AdminFailure {
   // A forwarding failure answers with plain text, which has none of these.
   const { code, current, errors, params } = (error ?? {}) as Partial<ProblemDetails>
-  if (status === 403 && (code === 'mfa_required' || code === 'not_author')) return { kind: code }
+  if (status === 403) {
+    if (code === 'mfa_required' || code === 'not_author' || code === 'review_required') {
+      return { kind: code }
+    }
+  }
   if (status === 503 && code === 'auth_unavailable') return { kind: code }
   if (status === 404) {
     if (code === 'not_found' || code === 'profiles_off' || code === 'profile_missing') {
@@ -114,14 +129,16 @@ function classify(status: number, error: unknown): AdminFailure {
       const { version, savedAt, status } = current
       return { kind: 'conflict', version, savedAt, status }
     }
-    if (code === 'draft_limit' && params?.limit !== undefined) {
+    if ((code === 'draft_limit' || code === 'pending_limit') && params?.limit !== undefined) {
       return { kind: code, limit: params.limit }
     }
     if (code === 'id_in_use' || code === 'not_published' || code === 'not_draft') {
       return { kind: code }
     }
+    if (code === 'under_review' || code === 'not_under_review') return { kind: code }
+    if (code === 'nothing_to_review' || code === 'owner_publishes') return { kind: code }
   }
-  if (status === 429 && code === 'daily_publish_limit' && params?.limit !== undefined) {
+  if (status === 429 && code === 'submit_limit' && params?.limit !== undefined) {
     return { kind: code, limit: params.limit }
   }
   if (status === 410 && code === 'post_deleted') return { kind: 'deleted' }
@@ -253,6 +270,8 @@ export function createAdminApi(authUrl: string) {
     publish: (id: string, version: number) => act(publishAdminPost, id, version),
     unpublish: (id: string, version: number) => act(unpublishAdminPost, id, version),
     discard: (id: string, version: number) => act(discardAdminPost, id, version),
+    submit: (id: string, version: number) => act(submitAdminPost, id, version),
+    withdraw: (id: string, version: number) => act(withdrawAdminPost, id, version),
     remove: (id: string, version: number) =>
       call<void>(() => deleteAdminPost({ ...options(), path: { post_id: id }, body: { version } })),
   }

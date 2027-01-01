@@ -40,12 +40,14 @@ type Props = {
 }
 
 type Kind = ActionKind | 'remove'
+/** What this card asks about; submitting and withdrawing have no button here yet. */
+type Asked = Exclude<Kind, 'submit' | 'withdraw'>
 
 /**
  * What was asked, and what the author saw then: the answer counts for that only. Worded from it on
  * every render, so that an open dialog follows the language.
  */
-type Question = { kind: Kind; seen: SaveState }
+type Question = { kind: Asked; seen: SaveState }
 
 const TONES = {
   publish: 'primary',
@@ -81,12 +83,16 @@ export default function Actions(props: Props) {
     publish: publishLabel,
     unpublish: t('unpublish'),
     discard: t('discardChanges'),
+    submit: t('submitForReview'),
+    withdraw: t('withdraw'),
     remove: t('deleteDraft'),
   }
   const failed: Record<Kind, WriteKey> = {
     publish: status === 'published' ? 'updateFailed' : 'publishFailed',
     unpublish: 'unpublishFailed',
     discard: 'discardFailed',
+    submit: 'submitFailed',
+    withdraw: 'withdrawFailed',
     remove: 'deleteFailed',
   }
   const blank = !post && isBlank(fields)
@@ -111,7 +117,7 @@ export default function Actions(props: Props) {
     if (!blank || dirty) void controller.flush()
   }
 
-  function ask(kind: Kind) {
+  function ask(kind: Asked) {
     if (blank) {
       setRefusedBlank('publish')
       return
@@ -147,7 +153,7 @@ export default function Actions(props: Props) {
    * screen readers. A disabled button cannot have the focus though, so the one that gets it back
    * from the dialog is only really disabled once the focus moves on.
    */
-  const asking = (kind: Kind, reason?: string) => {
+  const asking = (kind: Asked, reason?: string) => {
     const idle = reason !== undefined && unchanged
     // By the time the click arrives the tag is added; if it is not, the button stays idle.
     const off = idle && !(kind === 'publish' && props.tagPending)
@@ -177,7 +183,9 @@ export default function Actions(props: Props) {
       what={failed[action.kind]}
       button={labels[action.kind]}
       authUrl={authUrl}
-      onRetry={() => ask(action.kind)}
+      onRetry={() => {
+        if (action.kind !== 'submit' && action.kind !== 'withdraw') ask(action.kind)
+      }}
     />
   )
 

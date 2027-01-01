@@ -52,6 +52,7 @@ const post = (over: Partial<AdminPost> = {}): AdminPost => ({
   publishedAt: null,
   publicUpdatedAt: null,
   savedAt: '2026-12-27T13:30:00Z',
+  review: null,
   ...over,
 })
 

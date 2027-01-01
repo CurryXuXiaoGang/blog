@@ -19,8 +19,8 @@ const used = (over: Partial<AdminQuota> = {}) => ({
     uploadsLimit: 20,
     drafts: 3,
     draftsLimit: 100,
-    publishedToday: 0,
-    publishesLimit: 5,
+    pendingReviews: 0,
+    pendingReviewsLimit: 3,
     ...over,
   },
 })
@@ -46,7 +46,7 @@ describe('写作页显示我的额度', () => {
       ['图片总量', '24 / 200 MB', 24 * MB, 200 * MB],
       ['今天上传', '16 / 20 张', 16, 20],
       ['草稿', '3 / 100 篇', 3, 100],
-      ['今天发布', '0 / 5 篇', 0, 5],
+      ['等待审核', '0 / 3 篇', 0, 3],
     ] as const) {
       expect(screen.getByText(text)).toBeInTheDocument()
       expect(bar(name)).toHaveAttribute('value', String(value))
@@ -58,13 +58,13 @@ describe('写作页显示我的额度', () => {
 
   it('写作页显示我的额度 / 显示与提示：刚到八成才提示，满了写已达上限', async () => {
     quota.mockResolvedValue(
-      used({ imageBytes: 160 * MB, uploadsToday: 15, drafts: 79, publishedToday: 5 }),
+      used({ imageBytes: 160 * MB, uploadsToday: 15, drafts: 79, pendingReviews: 3 }),
     )
 
     await show()
 
     expect(screen.getByRole('status')).toHaveTextContent(
-      /^图片总量接近上限删掉不用的图片，30 天后腾出空间今天发布已达上限$/,
+      /^图片总量接近上限删掉不用的图片，30 天后腾出空间等待审核已达上限$/,
     )
   })
 
@@ -95,7 +95,8 @@ describe('写作页显示我的额度', () => {
   it('写作页显示我的额度 / 显示与提示：写明何时重新计数，图片总量含可恢复的', async () => {
     await show()
 
-    expect(screen.getAllByText('明天 00:00 后重新计数')).toHaveLength(2)
+    // Only uploads are counted by the day; what waits for review goes down as it is decided on.
+    expect(screen.getAllByText('明天 00:00 后重新计数')).toHaveLength(1)
     expect(screen.getByText('含删除后仍可恢复的图片')).toBeInTheDocument()
   })
 
