@@ -50,6 +50,7 @@ _MEDIA = "/api/v1/admin/media"
 _REVIEWS = "/api/v1/admin/reviews"
 _MISSING = "/api/v1/admin/no-such"
 _NOW = datetime(2030, 1, 1, 15, 0, tzinfo=UTC)  # the app's clock
+_OVERSIZED = b" " * (1024 * 1024 + 1)
 _EMPTY = {"items": [], "page": 1, "pageSize": 10, "total": 0}
 
 
@@ -386,6 +387,15 @@ async def test_审核接口只对站长开放__各种身份(
                 missing = await client.request(method, _MISSING, content=b"{")
                 assert refused.status_code == 404
                 assert _wire(refused) == _wire(missing), (method, url)
+                # a slash at the end or a body too large to be read tells no more
+                slashed = await client.request(method, f"{url}/")
+                assert slashed.status_code == 404
+                assert _wire(slashed) == _wire(await client.request(method, f"{_MISSING}/"))
+                oversized = await client.request(method, url, content=_OVERSIZED)
+                assert oversized.status_code == 413
+                assert _wire(oversized) == _wire(
+                    await client.request(method, _MISSING, content=_OVERSIZED)
+                )
 
     assert await _rows(db_session) == before
 

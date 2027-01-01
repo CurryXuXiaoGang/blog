@@ -464,7 +464,7 @@ async def test_写作页显示我的额度__受邀作者的四项已用与上限
     }
 
 
-async def test_写作页显示我的额度__站长没有草稿与发布上限(
+async def test_写作页显示我的额度__站长没有草稿与等待审核上限(
     postgres_url: str, db_session: AsyncSession, media_app: FastAPI
 ) -> None:
     await add_writer(db_session, WRITER)

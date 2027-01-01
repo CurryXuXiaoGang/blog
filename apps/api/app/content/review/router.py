@@ -63,7 +63,7 @@ async def read_review_image(
     request: Request,
     session: Session,
 ) -> Response:
-    writer = await service.author_of(submission_id, media_id)
+    writer = await service.writer_of_image(submission_id, media_id)
     return private_image(await media_service(request, session, writer).read_for_author(media_id))
 
 

@@ -101,7 +101,7 @@ class ReviewService:
             else None,
         )
 
-    async def author_of(self, submission_id: uuid.UUID, media_id: uuid.UUID) -> str:
+    async def writer_of_image(self, submission_id: uuid.UUID, media_id: uuid.UUID) -> str:
         """Whose submission it is, if its text mentions the image: the only ones shown here."""
         review, copy, *_ = await self._find(submission_id)
         if media_id not in mentioned_media_ids(copy.body_markdown):

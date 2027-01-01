@@ -553,8 +553,8 @@ class AdminService:
         await self.check_reviewed_images(content["body_markdown"])
         if await repositories.find_slug_owner(self.session, content["slug"]) not in (None, post_id):
             raise _slug_taken()
-        # held until the commit, so that two submissions cannot both take the last place; asked for
-        # before the review's row (design D16)
+        # `create` counts under this lock too. The account's lock already makes one writer's
+        # submissions take turns; this one comes after the copy's and before the review's (D16).
         await lock_quota(self.session, f"posts:{self.owner_id}")
         review = await review_repositories.lock_state(self.session, post_id)
         # whoever lost the response of the first submission may send it again

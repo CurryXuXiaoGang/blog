@@ -16,7 +16,6 @@ class Limits:
     image_bytes: int  # deleted but restorable ones included
     drafts: int | None  # None: no limit
     pending_reviews: int | None  # the site owner's posts are never reviewed
-    daily_submits: int | None
 
 
 _OWNER = Limits(
@@ -24,14 +23,12 @@ _OWNER = Limits(
     image_bytes=2 * 1024**3,
     drafts=None,
     pending_reviews=None,
-    daily_submits=None,
 )
 _INVITED = Limits(
     daily_images=20,
     image_bytes=200 * 1024**2,
     drafts=100,
     pending_reviews=3,
-    daily_submits=DAILY_SUBMITS,
 )
 
 
