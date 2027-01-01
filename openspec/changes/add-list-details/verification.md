@@ -6,7 +6,7 @@
 
 时间：2027-01-02。代码 commit：`0db55da8`（含 `3fb84915`、`f7165b10`）。本机负载高（1 分钟平均约 40 到 90）。
 
-范围：tasks.md 的 1.1、1.2、2.1。0.1、2.2、2.3 未做（首页的 change 还没合入，协调者决定先不做）。
+第一段范围：tasks.md 的 1.1、1.2、2.1。0.1 见下；2.2、2.3 见文末「第二段」。
 
 ### Task 0 开工对齐（2027-01-02）
 第一步 `add-home-categories` 还没合入归档。协调者改了次序：先合它的分支（`66793f2b`），PR 叠在它上面，等它先合。对照的底是「`origin/main` d5816895 的主规格 + `add-home-categories` 的 MODIFIED」：四条 MODIFIED 需求与它只差本 change 有意改的句子和场景，没有重写。合并只有 `eslint.config.mjs` 名单一处冲突，两边都留。合并后 `tsc --noEmit`、`eslint` 退出 0，`openspec validate add-list-details --strict` 为 valid。
@@ -76,3 +76,45 @@ Task 1、Task 2 各由一个新上下文子代理评审：无 Critical / Importa
 
 ### 基线自检（只含本段）
 SQL 只在 `repositories`（`test_layering.py`）；接口只加字段，客户端已重新生成（`api-contract`）；样式只用令牌（`src/styles` 三份）；新中文只在 `messages.ts` 并已登记（`eslint`）；无迁移、无新依赖。文章页脚本体积、版式、无障碍要到 2.3 才能验证。
+
+### 第二段：Task 3、Task 4（2027-01-02）
+
+代码 commit：`5e49a57e`、`2bb1dda7`、`f304093b`、`bd4a61ba`。范围：tasks.md 的 2.2、2.3。
+
+**本机没有跑**：`make check`、`make test`、`make e2e`（协调者决定，由 GitHub 跑）。所以新写和改过的浏览器用例还没有对真实后端跑过，文章页脚本体积也没有量（改前：main `d5816895` 在 GitHub 上 152231 字节，上限 153600）。
+
+**先失败**（实现子代理的记录）：`app/page.test.tsx` 13 失败、归档 / 标签 / 作者页各 1 失败（仍有日期和阅读时长，没有标签和数字）；`no-hardcoded-values.test.ts` 1 失败（清单里的 `.byline`、`.tag` 样式里还没有）。
+
+**协调会话重跑**（一次一份，`--maxWorkers=2`）：
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run src/app/page.test.tsx` | 57 通过 |
+| `vitest run src/app/archive/page.test.tsx` | 42 通过 |
+| `vitest run src/app/tags/page.test.tsx` | 61 通过 |
+| `vitest run "src/app/authors/[handle]/page.test.tsx"` | 21 通过 |
+| `vitest run src/styles`（最后一个代码提交之后） | 29 通过 |
+| `tsc --noEmit`、`eslint src e2e`、`prettier --check src e2e`（同上） | 退出 0 |
+| `openspec validate add-list-details --strict` | valid |
+
+`ItemStats.test.tsx` 9 通过是实现子代理跑的，组件在本段没改。
+
+**浏览器（不是 `make e2e`）**：实现子代理用自己构建的站点加假数据服务跑了用例副本。第 1 轮 110 条，105 通过 5 失败：4 条是 16px 根字号下短标签圆角外点不中（`2bb1dda7` 修），1 条因本机没起假登录服务。修后去掉那一条，109 通过。隐私用例只跑过改编版（审核流程换成直接写假数据），只证明页面层断言和选择器写得对。之后 `bd4a61ba` 改过的用例和种子函数没有在任何地方运行过。
+
+**截图**：16 张，在本机 `.superpowers/shots/`（不提交）。中英文、390 与 1280、三开关全开与只开作者资料、深色；320px 无横向滚动。与样图的差别：手机上标签底色跟着 44×44 的盒子，比样图的小扁块高（D11）；短笔名后的间距较宽（D13）；两个标签放不下时整组换行（D10）；摘要用次级文字色（既有规格）；信息行 13px（最近的令牌）。排行榜、封面、页签属于后续 change。
+
+**Scenario → 测试**（`post-listing.spec.ts` 由 GitHub 跑）
+
+| Scenario | 测试 |
+|---|---|
+| 都开着、都关着、只开作者资料 | 页面 Vitest；`post-listing.spec.ts`「列表每项的内容 / …」 |
+| 真的是 0、大数字的写法 | `count.test.ts`、`ItemStats.test.tsx`、页面 Vitest |
+| 中文界面、英文界面、手机与无障碍 | `post-listing.spec.ts` 同名用例 |
+| 按发布时间倒序、日期按上海时区、归档有日期 | `post-listing.spec.ts`、`archive/page.test.tsx` |
+| 署名链接、作者名对齐与点击范围 | `authors.spec.ts`（量法未改） |
+| 列表里的作者名与标签、文章页上的作者名不在例外内 | `post-listing.spec.ts`「链接可辨识 / …」 |
+| 没公开的内容不上页面（开关都开、都关） | `post-listing.spec.ts`「没公开的内容不上列表页 / …」 |
+
+**评审**：Task 3 一次、整段一次，均由新上下文子代理：无 Critical / Important。整段评审的 4 条 Minor 在 `bd4a61ba` 修了。
+
+**基线自检**：样式只用令牌、静止无下划线的两处已列进 `no-hardcoded-values.test.ts`；新中文没有写进组件（`eslint`）；`docs/baseline/design.md` 只改了 §5「链接」「文章卡片」两行；无迁移、无新依赖；`authors.spec.ts` 未改。44×44、320px、axe 要以 GitHub 的结果为准。
