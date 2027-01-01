@@ -65,6 +65,11 @@ async def delete_stop(session: AsyncSession, user_id: str, stopped_at: datetime)
     return await session.scalar(statement.returning(WritingStop.user_id)) is not None
 
 
+async def forget_stop(session: AsyncSession, user_id: str) -> None:
+    """For an account that is gone; nothing when it was not stopped."""
+    await session.execute(delete(WritingStop).where(WritingStop.user_id == user_id))
+
+
 async def lock_member(session: AsyncSession, user_id: str, *, exclusive: bool = False) -> bool:
     """Lock the writer's row until the transaction ends; False when there is none.
 

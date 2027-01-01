@@ -11,6 +11,7 @@ from app.core.writers.repositories import (
     add_writer,
     count_writers,
     find_writer,
+    forget_stop,
     lock_member,
 )
 from app.core.writers.service import (
@@ -30,6 +31,7 @@ __all__ = [
     "add_writer",
     "count_writers",
     "find_writer",
+    "forget_stop",
     "hold_membership",
     "lock_member",
     "resume_writing",

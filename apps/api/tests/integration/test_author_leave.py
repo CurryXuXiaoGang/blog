@@ -44,6 +44,7 @@ from tests.integration.admin_client import (
     build_app,
     publish_as_owner_approved,
     same_app_client,
+    token,
 )
 from tests.integration.author_content import (
     AT,
@@ -748,6 +749,32 @@ async def test_作者退出写作时删除审核记录__退出后不再按账号
     await _leave(writer)
 
     assert WRITER not in app.state.submit_rate._counters
+
+
+@pytest.mark.parametrize(
+    ("opened", "mfa", "code"),
+    [(True, False, "not_started"), (False, False, "mfa_required"), (False, True, "not_author")],
+    ids=["写作开着", "写作关着没有两步验证", "写作关着有两步验证"],
+)
+async def test_退出的回应丢了也认得出__已经退出的答复(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    opened: bool,
+    mfa: bool,
+    code: str,
+) -> None:
+    """One who was stopped as well: 关闭时退出[被停写] in test_open_writing_access."""
+    await seed_writer(db_session)
+    app.state.settings.open_writing_enabled = opened
+    writer.headers["Cookie"] = f"cx_access={token(sub=WRITER, mfa=mfa)}"
+    before = await writer.get(f"{_ADMIN}/my-data")
+
+    await _leave(writer)
+
+    after = await writer.get(f"{_ADMIN}/my-data")
+    assert before.status_code == 200, before.text
+    assert (after.status_code, after.json()["code"]) == (403, code)
 
 
 # -- a write under way while its writer leaves (design D7) --

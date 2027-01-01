@@ -13,8 +13,10 @@ from fastapi import FastAPI
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.author_data import service
 from app.content.review.models import PostReview
-from app.core.readers import lock_account
+from app.core import admin
+from app.core.readers import lock_account, refuse_deleted
 from app.core.writers import resume_writing, stop_writing
 from tests.integration.admin_client import (
     AUTHOR,
@@ -313,6 +315,41 @@ async def test_开始_退出_注销与停写互斥__恢复先拿账号锁(
     assert await resuming is True
     assert not went_ahead
     assert await _stops(db_session) == {}
+
+
+@pytest.mark.parametrize("stopped", [True, False], ids=["停写后退出", "只退出"])
+async def test_停写的人不能重新开始__放行之后处理之前退出(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    stopped: bool,
+) -> None:
+    await seed_writer(db_session)
+    send = await _prepared(app, writer, "save")
+
+    async def gone_just_after(session: AsyncSession, user_id: str) -> None:
+        await refuse_deleted(session, user_id)
+        if stopped:
+            await _stop(app)
+        async with app.state.session_factory() as leaving:
+            await service.leave(leaving, user_id, keep_published=False)
+
+    # the guard's own question alone
+    with monkeypatch.context() as patched:
+        patched.setattr(admin, "refuse_deleted", gone_just_after)
+        refused = await send()
+
+    if stopped:
+        assert (refused.status_code, refused.json()["code"]) == (403, "writing_stopped")
+        assert refused.json()["params"] == {"stoppedAt": int(_SECOND.timestamp()), "canLeave": 0}
+    else:
+        assert (refused.status_code, refused.json()["code"]) == (403, "not_author")
+    rows = await stored_rows(db_session)
+    assert rows.pop("writing_stops") == (
+        [{"user_id": WRITER, "stopped_at": _SECOND}] if stopped else []
+    )
+    assert WRITER not in repr(rows)
 
 
 # -- what was handed in before --
