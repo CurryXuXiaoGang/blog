@@ -105,6 +105,13 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 - 页面（来源：页面会话）：退出后再问的四种答复要求先证明旧代码误报，用例在 `DataPanel.test.tsx`；本会话没有看到它的失败输出。
 - 端到端里只能在浏览器证明的场景，为开开关改过的 `write-quota`、`write-review`、`author-data`、`authors` 在 GitHub 上第一次跑；`092e856a` 新加的版式与入口用例在本机跑过并通过，没有故意改坏版式看它失败。
 
+### 端到端里替身登录服务断线（design D47）
+
+- 现象：GitHub 上 `2ee62cad` 的 e2e 772 通过、1 失败（`open-writing.spec.ts:130`，zh，390px）。不是断言失败，是 `beforeEach` 里 `resetFakeAuth` 的 `fetch` 报 `fetch failed`，cause 是 `SocketError: other side closed`，发生在同步等待 6.3 秒的 `openWriting(true)` 之后 3 毫秒内。
+- 原因没查到。猜测是空闲连接被对方关掉后又被拿来用，但用同版本 Node、同样的等待时间、在 Playwright 的 `beforeAll`/`beforeEach` 里照样重放，都没有复现（来源：派活方）。重发一次能不能挡住 GitHub 上那种失败，因此没有证实。
+- `vitest run src/e2e-auth.test.ts`：去掉重发时 6 failed、2 passed（通过的是「非 2xx 不重发」「别的错误不重发」）；加上后 8 passed。本机没有跑 e2e。
+- 没有改或删现有断言。
+
 ### 改了的现有测试
 
 开关开着才能让名单里的作者写，所以这些文件改用「开放写作已生效」的应用（design D22）：test_admin_access、test_admin_ownership、test_admin_posts、test_admin_publish、test_author_profiles、test_credential_privacy、test_author_leave、test_review_submit、test_review_locks、test_review_privacy、test_review_account_deleted、test_author_export、test_media_upload、test_media_library、test_agent_drafts、test_media_in_flight（test_account_places、test_request_bodies、test_leave_while_busy、test_review_while_busy 共用它的应用）、test_post_schema。
