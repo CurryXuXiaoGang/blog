@@ -10,15 +10,19 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
+import jwt
 import pytest
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.interactions.models import PostFavorite, PostLike, PostViewCount, SiteViewDay
 from app.content.models import Post
+from app.content.owner_stats import repositories
+from tests.auth_keys import claims as token_claims
 from tests.auth_keys import make_keypair, sign
 from tests.integration.admin_client import (
     AUTHOR,
+    JWK,
     KEY,
     STRANGER,
     WRITER,
@@ -47,6 +51,12 @@ _REQUESTS: list[tuple[str, str, dict[str, Any] | None]] = [
 def _query_token(kid: str = "admin", **claims: object) -> str:
     merged = {"aud": "blog-owner", "type": "owner.query", "sub": AUTHOR, "amr": ..., **claims}
     return sign(KEY, kid, **merged)
+
+
+def _signed_with(algorithm: str, key: Any) -> str:
+    """An otherwise acceptable query token under another algorithm than RS256."""
+    payload = token_claims(aud="blog-owner", type="owner.query", sub=AUTHOR, amr=...)
+    return jwt.encode(payload, key, algorithm=algorithm, headers={"kid": "admin"})
 
 
 def _bearer(value: str | None = None) -> dict[str, str]:
@@ -102,6 +112,9 @@ _REFUSED: dict[str, Callable[[], str | None]] = {
     "别的私钥": lambda: (
         f"Bearer {sign(_OTHER_KEY, 'admin', aud='blog-owner', type='owner.query', sub=AUTHOR)}"
     ),
+    "alg none": lambda: f"Bearer {_signed_with('none', None)}",
+    "alg HS256": lambda: f"Bearer {_signed_with('HS256', JWK['n'])}",
+    "alg RS512": lambda: f"Bearer {_signed_with('RS512', KEY)}",
     "别的 iss": lambda: f"Bearer {_query_token(iss='https://evil.example')}",
     "受众 curryxu": lambda: f"Bearer {_query_token(aud='curryxu')}",
     "过期 31 秒": lambda: f"Bearer {_query_token(exp=int(time.time()) - 31)}",
@@ -171,6 +184,7 @@ async def test_只认站长查询令牌__取不到公钥(postgres_url: str) -> N
 
     assert [a.status_code for a in answers] == [503] * 3
     assert {a.json()["code"] for a in answers} == {"auth_unavailable"}
+    assert all("no-store" in a.headers["cache-control"] for a in answers)
 
 
 async def test_只认站长查询令牌__其他接口拒绝查询令牌(
@@ -214,6 +228,26 @@ async def test_站长接口不缓存不记内容__日志(
 
     assert [a.status_code for a in answers] == [200] * 3
     logged = caplog.text + "".join(str(vars(record)) for record in caplog.records)
+    for secret in (WRITER, AUTHOR, query, *query.split(".")):
+        assert secret not in logged
+
+
+async def test_站长接口不缓存不记内容__响应头与日志_处理失败(
+    postgres_url: str, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _fail(_: AsyncSession, __: str) -> int:
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(repositories, "count_reactions", _fail)
+    query = _query_token()
+    app = _app(postgres_url, log_level="DEBUG")
+    async with _console(postgres_url, app) as client:
+        answer = await client.post(f"{_BASE}/users", json={"ids": [WRITER]}, headers=_bearer(query))
+
+    assert answer.status_code == 500
+    assert "no-store" in answer.headers["cache-control"]
+    logged = caplog.text + "".join(str(vars(record)) for record in caplog.records)
+    assert "database gone" in logged  # the failure was logged, so there is a log to search
     for secret in (WRITER, AUTHOR, query, *query.split(".")):
         assert secret not in logged
 
