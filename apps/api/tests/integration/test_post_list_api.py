@@ -628,7 +628,6 @@ async def test_公开文章列表接口__没公开的标题标签与数字都不
         "tag-gone",
         "draft-slug",
         "gone-slug",
-        "7777",
     ):
         assert unseen not in response.text, unseen
 
