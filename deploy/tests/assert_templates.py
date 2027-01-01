@@ -1678,6 +1678,18 @@ def test_review_reminder_silent_without_submit():
     assert m.get('DefaultValue') == 0, '没有匹配时应上报 0：{}'.format(m)
 
 
+def _all_branches(entries):
+    """环境变量与密钥条目，Fn::If 的两个分支都算；认不出的写法判失败。"""
+    for entry in entries:
+        if entry == {'Ref': 'AWS::NoValue'}:
+            continue
+        if 'Fn::If' in entry:
+            yield from _all_branches(entry['Fn::If'][1:])
+        else:
+            assert 'Name' in entry, '认不出的环境变量条目：{}'.format(entry)
+            yield entry
+
+
 @register(_REMIND_REQ + ' / 有人提交__日志约定')
 def test_review_log_wording():
     source = ''
@@ -1692,9 +1704,11 @@ def test_review_log_wording():
         assert 'logger.info("review_submitted")' in source, \
             '后端应以 logger.info("review_submitted") 记录提交'
         assert 'review submitted' not in source, '带空格的写法匹配不到过滤式'
-    for container in _get_task_def(_load_app())['ContainerDefinitions']:
-        for entry in container.get('Environment', []) + container.get('Secrets', []):
-            if entry.get('Name') == 'LOG_LEVEL':
+    td = _get_task_def(_load_app())
+    for container in (_get_web_container(td), _get_api_container(td)):
+        for entry in _all_branches(container.get('Environment', [])
+                                   + container.get('Secrets', [])):
+            if entry['Name'] == 'LOG_LEVEL':
                 assert entry.get('Value') in ('INFO', 'DEBUG'), \
                     'LOG_LEVEL 高于 INFO 时这一行不输出：{}'.format(entry)
 
