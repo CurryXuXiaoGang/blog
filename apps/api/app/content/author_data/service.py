@@ -172,7 +172,11 @@ async def export_content(
     now = clock()
     if counts.held(key, digest, now) is None and (wait := counts.wait(key, now)):
         raise _export_limit(wait)
-    if images:
+    if images and size_only:
+        # no bytes are wanted, so none are read
+        if not await storage.exists(object_key(images[0])):
+            raise StorageUnavailable
+    elif images:
         async with export.image_bytes(storage, memory, images[0]):
             pass
     # read after the waits, and nothing is awaited from here on: requests that came together

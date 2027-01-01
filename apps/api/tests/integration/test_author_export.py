@@ -10,7 +10,7 @@ import io
 import json
 import uuid
 import zipfile
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -22,6 +22,7 @@ from moto import mock_aws
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Message, Receive, Scope, Send
 
+from app.content.author_data import export
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
 from tests.integration.admin_client import (
@@ -514,7 +515,7 @@ async def test_同一份导出只算一次__退出后忘掉打开的那份(
     assert WRITER not in app.state.export_counts._open
 
 
-async def test_导出可续传__分段取得(app: FastAPI, writer: httpx.AsyncClient) -> None:
+async def test_导出可续传__分段取得(writer: httpx.AsyncClient) -> None:
     await _create(writer, "mine", "正文" * 100)
     await _upload(writer)
 
@@ -534,8 +535,6 @@ async def test_导出可续传__分段取得(app: FastAPI, writer: httpx.AsyncCl
         assert part.headers["content-length"] == str(end - start + 1)
         assert part.headers["etag"] == tag
         parts.append(part.content)
-        # a range that ends inside an image gives its bytes back all the same
-        assert app.state.reader_memory.used == 0
     whole = await writer.get(_EXPORT)
     assert (whole.headers["content-length"], whole.headers["etag"]) == (str(size), tag)
     assert whole.headers["accept-ranges"] == "bytes"
@@ -606,3 +605,84 @@ async def test_导出自己的内容__图片大小不符时中断(
     with pytest.raises(zipfile.BadZipFile):
         zipfile.ZipFile(io.BytesIO(b"".join(message["body"] for message in sent[1:])))
     assert app.state.reader_memory.used == 0
+
+
+async def test_导出可续传__范围停在图片中间时归还内存额度(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    size = 200 * 1024  # more than one piece is sent in
+    row = image_row(WRITER)
+    row.size_bytes = size
+    db_session.add(row)
+    await db_session.commit()
+    bucket.put_object(Bucket=BUCKET, Key=f"media/{row.id.hex}.png", Body=b"\x01" * size)
+    inside = (await writer.get(_EXPORT)).content.index(b"\x01" * size) + size // 2
+    made = []
+    real = export.zip_stream
+
+    def kept(*args: Any) -> AsyncGenerator[bytes]:
+        # held here, so that collecting the stream cannot give the budget back
+        made.append(real(*args))
+        return made[-1]
+
+    monkeypatch.setattr(export, "zip_stream", kept)
+
+    part = await writer.get(_EXPORT, headers={"Range": f"bytes=0-{inside}"})
+
+    assert (part.status_code, len(part.content)) == (206, inside + 1), part.headers
+    assert len(made) == 1
+    assert app.state.reader_memory.used == 0
+
+
+@pytest.mark.parametrize("failure", ["存储不可用", "对象缺失"])
+async def test_导出自己的内容__图片存储故障_只问大小(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    image = await _upload(writer)
+
+    async def unavailable(*_: str) -> None:
+        raise StorageUnavailable
+
+    if failure == "对象缺失":
+        bucket.delete_object(Bucket=BUCKET, Key=_key(image))
+    else:
+        monkeypatch.setattr(app.state.storage, "exists", unavailable)
+
+    response = await writer.head(_EXPORT)
+
+    assert response.status_code == 503, response.headers
+    assert not app.state.export_counts._counters
+
+
+async def test_导出可续传__只问大小不读图片(
+    app: FastAPI, writer: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _upload(writer)
+
+    async def unread(*_: str) -> None:
+        raise AssertionError("an image was read for a size")
+
+    monkeypatch.setattr(app.state.storage, "get", unread)
+
+    response = await writer.head(_EXPORT)
+
+    assert response.status_code == 200, response.headers
+    assert int(response.headers["content-length"]) > 0
+
+
+async def test_同一份导出只算一次__只问大小不占带内容的次数(writer: httpx.AsyncClient) -> None:
+    for _ in range(31):
+        assert (await writer.head(_EXPORT)).status_code == 200
+
+    assert (await writer.get(_EXPORT)).status_code == 200
+
+    # all of it was the one export
+    assert await _left(writer) == 2
