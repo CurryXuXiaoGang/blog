@@ -28,6 +28,12 @@ export const zh = {
   unfavorite: '取消收藏',
   unfavoriteTitle: '取消收藏：{title}',
   unfavorited: '已取消收藏：{title}',
+  offline: '已下线文章的点赞和收藏',
+  offlinePost: '这篇文章已下线',
+  likedOn: '点赞于 {date}',
+  unlike: '取消点赞',
+  unliked: '已取消点赞',
+  unfavoritedOffline: '已取消收藏',
 }
 
 export type ReactionKey = keyof typeof zh
@@ -58,6 +64,12 @@ export const en: Record<ReactionKey, string> = {
   unfavorite: 'Remove',
   unfavoriteTitle: 'Remove: {title}',
   unfavorited: 'Removed from favorites: {title}',
+  offline: 'Likes and favorites on posts taken offline',
+  offlinePost: 'This post has been taken offline',
+  likedOn: 'Liked on {date}',
+  unlike: 'Unlike',
+  unliked: 'Like removed',
+  unfavoritedOffline: 'Removed from favorites',
 }
 
 const tables = { zh, en }
