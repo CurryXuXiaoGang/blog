@@ -42,7 +42,7 @@ function Details({ detail }: { detail: ReviewDetail }) {
   const { changed, language } = detail
   const fields = changed.map((name) => t(FIELD_NAMES[name])).join(t('listSeparator'))
   return (
-    <div className={styles.card}>
+    <div className={`${styles.card} ${own.panel}`}>
       <p className={styles.meta}>
         <span className={`${styles.badge} ${detail.isUpdate ? styles.changed : ''}`}>
           {t(detail.isUpdate ? 'update' : 'newPost')}
@@ -82,7 +82,7 @@ function Hidden({ detail }: { detail: ReviewDetail }) {
   return (
     <>
       {detail.images.length > 0 && (
-        <section className={styles.card} aria-labelledby="mentioned">
+        <section className={`${styles.card} ${own.panel}`} aria-labelledby="mentioned">
           <h2 id="mentioned" className={styles.subtitle}>
             {t('mentionedImages')}
           </h2>
@@ -96,7 +96,7 @@ function Hidden({ detail }: { detail: ReviewDetail }) {
           </ul>
         </section>
       )}
-      <details className={styles.card}>
+      <details className={`${styles.card} ${own.panel}`}>
         <summary className={own.summary}>{t('source')}</summary>
         <pre className={own.source} lang={htmlLang(detail.language)}>
           {lines.map((line, index) => (
@@ -197,7 +197,7 @@ export default function Review({ authUrl }: { authUrl: string }) {
       decided={done ? 1 : 0}
       heading={!detail || !!done || !shown}
     >
-      <a className={styles.button} href="/write/admin">
+      <a className={`${styles.button} ${own.back}`} href="/write/admin">
         {t('backToPending')}
       </a>
       <ReadState
@@ -226,7 +226,7 @@ export default function Review({ authUrl }: { authUrl: string }) {
       {detail && !done && (
         <>
           <Details detail={detail} />
-          <section className={styles.card} aria-label={t('preview')}>
+          <section className={`${styles.card} ${own.panel}`} aria-label={t('preview')}>
             <ReviewedPost detail={detail} authUrl={authUrl} onShown={onShown} />
           </section>
           <Hidden detail={detail} />

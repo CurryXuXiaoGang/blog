@@ -1,5 +1,12 @@
-.sections {
+.sections,
+.back {
   margin-bottom: var(--space-4);
+}
+
+/* The writing pages' card takes its room from the rows inside; these hold other things. */
+.panel {
+  margin-bottom: var(--space-4);
+  padding: var(--space-4);
 }
 
 .section[aria-current='page'] {
