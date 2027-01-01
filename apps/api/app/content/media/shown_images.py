@@ -20,8 +20,8 @@ _LOCAL = re.compile(r"/media/([0-9a-f]{32})-[0-9]{1,5}x[0-9]{1,5}\.(?:jpg|png|we
 _MAX_ADDRESS = 100
 
 # the containers a line starts with, and what can start a block inside them
-_QUOTE = re.compile(r" {0,3}> ?")
-_ITEM = re.compile(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)])(?:[ \t]{1,4}(?![ \t])|[ \t]|$)")
+_MARKER = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])(?=[ \t]|$)")
+_BREAK = re.compile(r"(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,})$")
 _INDENT = re.compile(r"[ \t]*")
 _FENCE = re.compile(r"`{3,}|~{3,}")
 _HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
@@ -78,8 +78,6 @@ _Image = tuple[str, uuid.UUID]
 class _Literal:
     """A fenced code block or a raw HTML block that is still open."""
 
-    quotes: int
-    indent: int
     fence: str = ""  # empty for HTML
     end: re.Pattern[str] | None = None  # of HTML that a blank line does not end
     lines: list[str] = field(default_factory=list)
@@ -224,7 +222,9 @@ def _scan(text: str, found: _Found, *, markdown: bool) -> None:
                 elif closer := _UNSHOWN.get(name):
                     end = closer.search(text, at)
                     if not end:
-                        found.until = closer
+                        # a sentence may only mention the tag: the page shows what comes after
+                        if not markdown or name == "template":
+                            found.until = closer
                         return
                     at = end.end()
             elif other := _END_TAG.match(text, start) or _AUTOLINK.match(text, start):
@@ -277,12 +277,20 @@ def _columns(line: str, at: int) -> tuple[int, int]:
     return len(indent[0].expandtabs(4)), indent.end()
 
 
+def _after_quote(line: str, at: int) -> tuple[int, int]:
+    """`_columns` after the ">" at `at`, less the one space that belongs to it."""
+    width, content = _columns(line, at + 1)
+    return max(0, width - 1), content
+
+
 class _Blocks:
     def __init__(self) -> None:
         self.found = _Found()
         self.paragraph: list[str] = []
-        self.quotes = 0  # of the paragraph
         self.literal: _Literal | None = None
+        # the open block quotes (None) and list items (the columns their content is indented by)
+        self.containers: list[int | None] = []
+        self.quotes: list[int] = []  # where the quotes are in `containers`
 
     def flush(self) -> None:
         if self.paragraph:
@@ -294,70 +302,128 @@ class _Blocks:
         if literal and not literal.fence:
             _scan("\n".join(literal.lines), self.found, markdown=False)
 
-    def _continue(self, line: str) -> bool:
+    def _match(self, line: str) -> tuple[int, int, int]:
+        """How many of the open containers the line is in, and `_columns` of what follows."""
+        width, at = _columns(line, 0)
+        matched = 0
+        while matched < len(self.containers):
+            if at == len(line):
+                # a blank line stays in every list item, up to the next quote
+                quote = bisect_left(self.quotes, matched)
+                end = self.quotes[quote] if quote < len(self.quotes) else len(self.containers)
+                return end, width, at
+            indent = self.containers[matched]
+            if indent is not None:
+                if width < indent:
+                    break
+                width -= indent
+            elif width <= 3 and line[at] == ">":
+                width, at = _after_quote(line, at)
+            else:
+                break
+            matched += 1
+        return matched, width, at
+
+    def _open(
+        self, line: str, width: int, at: int, same: bool
+    ) -> tuple[list[int | None], int, int]:
+        """The containers that the line opens; `same` if it has left none."""
+        opened: list[int | None] = []
+        unbroken = True  # a thematic break is looked for once
+        while width <= 3 and at < len(line):
+            if line[at] == ">":
+                opened.append(None)
+                width, at = _after_quote(line, at)
+                continue
+            marker = _MARKER.match(line, at)
+            if not marker:
+                break
+            if unbroken and _BREAK.match(line, at):
+                break
+            unbroken = False
+            after, content = _columns(line, marker.end())
+            empty = content == len(line)
+            # not every marker may interrupt a paragraph
+            interrupts = not empty and (not marker[0][0].isdigit() or marker[0][:-1] == "1")
+            if self.paragraph and same and not opened and not interrupts:
+                break
+            # from five columns on, all but one of them are the content's own indentation
+            spaces = 1 if empty or after > 4 else after
+            opened.append(width + len(marker[0]) + spaces)
+            width, at = max(0, after - spaces), content
+        return opened, width, at
+
+    def read(self, line: str) -> None:
+        matched, width, at = self._match(line)
+        all_matched = matched == len(self.containers)
+        if self.literal:
+            if all_matched and self._continue(line, width, at):
+                return
+            self.close()
+        opened, width, at = self._open(line, width, at, all_matched)
+        blank = at == len(line)
+        # a paragraph goes on without the markers of its containers
+        lazy = self.paragraph and not blank and not opened and not all_matched
+        if lazy and (width >= 4 or not self._interrupts(line, at)):
+            self.paragraph.append(line[at:])
+            return
+        if opened or not all_matched:
+            self.flush()
+            del self.containers[matched:]
+            del self.quotes[bisect_left(self.quotes, matched) :]
+            for container in opened:
+                if container is None:
+                    self.quotes.append(len(self.containers))
+                self.containers.append(container)
+        if blank:
+            self.flush()
+        elif width >= 4:
+            # indented code, unless it only continues a paragraph
+            if self.paragraph:
+                self.paragraph.append(line[at:])
+        else:
+            self._start(line, at)
+
+    def _continue(self, line: str, width: int, at: int) -> bool:
         """Whether the line belongs to the open code or HTML block."""
         literal = self.literal
         assert literal
-        at = 0
-        for _ in range(literal.quotes):
-            quote = _QUOTE.match(line, at)
-            if not quote:
-                return False
-            at = quote.end()
-        width, content = _columns(line, at)
-        blank = content == len(line)
-        if not blank and width < literal.indent:
-            return False
         if literal.fence:
-            closing = _FENCE.match(line, content)
+            closing = _FENCE.match(line, at)
             if (
                 closing
-                and width - literal.indent <= 3
+                and width <= 3
                 and closing[0].startswith(literal.fence)
                 and _blank(line, closing.end())
             ):
                 self.literal = None
             return True
-        if blank and not literal.end:
+        if at == len(line) and not literal.end:
             return False
         literal.lines.append(line[at:])
         if literal.end and literal.end.search(line, at):
             self.close()
         return True
 
-    def read(self, line: str) -> None:
-        if self.literal:
-            if self._continue(line):
-                return
-            self.close()
-        at, quotes, item = 0, 0, False
-        while True:
-            if quote := _QUOTE.match(line, at):
-                quotes, at = quotes + 1, quote.end()
-            elif marker := _ITEM.match(line, at):
-                item, at = True, marker.end()
-            else:
-                break
-        if item or quotes > self.quotes:
-            self.flush()
-        if not self.paragraph:
-            self.quotes = quotes
-        width, content = _columns(line, at)
-        if content == len(line):
-            self.flush()
-        elif width >= 4:
-            # indented code, unless it only continues a paragraph
-            if self.paragraph:
-                self.paragraph.append(line[content:])
-        else:
-            self._start(line, content, quotes, at if item else 0)
+    def _interrupts(self, line: str, at: int) -> bool:
+        """Whether the line ends a paragraph that it does not share the containers of."""
+        fence = _FENCE.match(line, at)
+        if fence and not (fence[0][0] == "`" and "`" in line[fence.end() :]):
+            return True
+        return bool(
+            _HEADING.match(line, at)
+            or _RULE.match(line, at)
+            or _RAW_TEXT.match(line, at)
+            or line.startswith("<!--", at)
+            or _BLOCK_TAG.match(line, at)
+        )
 
-    def _start(self, line: str, at: int, quotes: int, indent: int) -> None:
+    def _start(self, line: str, at: int) -> None:
         """A line that may open a block of its own; `at` is where its text begins."""
         fence = _FENCE.match(line, at)
         if fence and not (fence[0][0] == "`" and "`" in line[fence.end() :]):
             self.flush()
-            self.literal = _Literal(quotes, indent, fence=fence[0])
+            self.literal = _Literal(fence=fence[0])
             return
         end: re.Pattern[str] | None = None
         if _RAW_TEXT.match(line, at):
@@ -377,7 +443,7 @@ class _Blocks:
                 self._text(line, at)
                 return
         self.flush()
-        self.literal = _Literal(quotes, indent, end=end, lines=[line[at:]])
+        self.literal = _Literal(end=end, lines=[line[at:]])
         if end and end.search(line, at):
             self.close()
 

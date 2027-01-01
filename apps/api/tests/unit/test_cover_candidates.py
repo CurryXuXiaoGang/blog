@@ -241,3 +241,66 @@ def test_生成小图不拖垮站点__很长的正文找图也很快(unit: str) 
         started = time.process_time()
         cover_candidates(body)
         assert time.process_time() - started < 10
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        f"> - ```\n>   {_image(_HIDDEN)}\n>   ```",
+        f"> 1. ~~~\n>    {_image(_HIDDEN)}\n>    ~~~",
+        f"- a\n    ```\n    {_image(_HIDDEN)}\n\n    {_image(_HIDDEN)}\n    ```",
+        f"1. a\n    ```\n    x\n\n    {_image(_HIDDEN)}\n    ```",
+        f"1. a\n\n    > ```\n    > {_image(_HIDDEN)}\n    > ```",
+        f"1. step\n\n       {_image(_HIDDEN)}",
+        f"- a\n\n      {_image(_HIDDEN)}",
+        f"- a\n\nb\n\n    {_image(_HIDDEN)}",
+        f"- - -\n    {_image(_HIDDEN)}",
+    ],
+)
+def test_列表里的小图__列表里的代码不算(hidden: str) -> None:
+    assert _ids(f"{hidden}\n\n{_B}") == [_SHOWN]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"1. step\n\n    {_B}",
+        f"- step\n  - sub\n\n    {_B}",
+        f"1. step\n   - sub\n\n    {_B}",
+        f"1. step\n   - sub\n\n       {_B}",
+        f"> - step\n>\n>     {_B}",
+    ],
+)
+def test_列表里的小图__列表项后面段落里的图算(body: str) -> None:
+    assert _ids(body) == [_SHOWN]
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["List<Title> 的写法", "写一个 <style> 标签", "## 关于 <textarea>", "- 用 <script> 引入"],
+)
+def test_列表里的小图__句子里提到的标签不挡后面的图(before: str) -> None:
+    assert _ids(f"{before}\n\n{_B}") == [_SHOWN]
+
+
+def test_列表里的小图__句子里的template到闭合前都不算() -> None:
+    body = f"a <template>\n\n{_image(_HIDDEN)}\n\n</template>\n\n{_B}"
+
+    assert _ids(body) == [_SHOWN]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "- " * 200_000 + "a" + "\n" * 600_000,
+        "> " + "- " * 200_000 + "a\n" + ">\n" * 300_000,
+        "- " * 100_000 + "a\n" + " " * 200_000 + "b\n" + (" " * 1000 + "c\n") * 600,
+        "".join(" " * n + "- a\n" for n in range(0, 2800, 2))[: _LONGEST // 2],
+        "- a\n" + "b\n" * 500_000,
+    ],
+    ids=["深列表空行", "引用里深列表", "深列表长缩进", "逐级缩进", "续行"],
+)
+def test_生成小图不拖垮站点__很深的列表找图也很快(body: str) -> None:
+    started = time.process_time()
+    cover_candidates(body[:_LONGEST])
+    assert time.process_time() - started < 10
