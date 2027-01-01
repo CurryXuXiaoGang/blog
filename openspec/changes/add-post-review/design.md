@@ -64,6 +64,7 @@ PR 33 带来的 7 处不一致：1 归本块；2、6 归 ②；3 归 ④；4、5
 - **D14 站长撤回得到 409 `not_under_review`；提交时先查 409 `owner_publishes` 与 `nothing_to_review`，再查填写、图片、地址** —— 备选：照原表两个都回 `owner_publishes`；照原计划先查填写 —— 以规格为准：「没有等待审核时撤回」「站长提交自己的文章」「没有未发布修改」都没有例外 —— Agent 自定（实施时改）。
 - **D15 作者注销时，按账号删掉 `post_reviews` 里的全部记录，待审核和被退回的都删** —— 备选：通过时查已注销标记 —— 标记最短只留 1 天，删掉记录才一直有效，也满足登记制。清理函数在 `content/review/cleanup.py`，接在 `app.state.account_cleanups` 后面，不提交、可重复执行、不记日志 —— Agent 自定（派任务的人要求，做法自定）。
 - **D16 加锁的次序：账号锁（`core.readers.lock_account`）→ 工作稿行 → `lock_quota("posts:<账号>")` → 审核记录行；拿着后面的，不再去要前面的** —— 提交第一步是 `begin_write`，已注销的得到 401，所以注销完成后不会再留下记录。注销只要账号锁和审核记录行，不碰工作稿。保存、撤回、放弃、下线、通过、退回不要账号锁；通过时删审核记录要真的删到一行，删不到就是 409 `review_gone` —— 备选：注销也锁工作稿 —— 要锁的行数不定，次序难保证 —— Agent 自定。
+- **D17 审核接口的地址用错请求方法也回 404，不回 405** —— 405 和它的 `Allow` 会告诉别人地址存在；站长也一样得到 404 —— Agent 自定。
 
 **新增存储（全部）**：表 `post_reviews`，七列：`post_id`（主键，外键到 post_working_copies）、`user_id`（非空，带索引）、`submission_id`（唯一，随机）、`state`（pending 或 returned）、`version`、`submitted_at`、`reason`（可空）。约束：有原因当且仅当 returned。撤回、通过、等待审核时下线、放弃修改、删草稿都删整行。没有别的新列。
 
@@ -72,8 +73,8 @@ PR 33 带来的 7 处不一致：1 归本块；2、6 归 ②；3 归 ④；4、5
 | 接口 | 谁 | 结果 |
 |---|---|---|
 | `POST /api/v1/admin/posts/{id}/submit`、`/withdraw`，正文 `{version}` | 作者本人 | `AdminPost`，多一个 `review: {state, submittedAt, reason} 或 null` |
-| `GET /api/v1/admin/reviews?page=` | 站长 | `{items: [{submissionId, title, penName, submittedAt, isUpdate}], page, pageSize, total}` |
-| `GET /api/v1/admin/reviews/{submissionId}` | 站长 | 提交内容、`images`、`publicUrl` |
+| `GET /api/v1/admin/reviews?page=` | 站长 | `{items: [{submissionId, title, penName, submittedAt, isUpdate}], page, pageSize, total}`；另有 `page_size`（1–50，默认 10）；`penName` 没有作者资料时为 null |
+| `GET /api/v1/admin/reviews/{submissionId}` | 站长 | 列表的五项，加 `summary, slug, tags, language, bodyMarkdown, readingMinutes`、`images: [{id, path}]`（`path` 是下一行的地址，按正文里先后）、`publicUrl`（现在没公开为 null） |
 | `GET /api/v1/admin/reviews/{submissionId}/images/{mediaId}` | 站长 | 图片 |
 | `POST /api/v1/admin/reviews/{submissionId}/approve` | 站长 | `{publicUrl}` |
 | `POST /api/v1/admin/reviews/{submissionId}/return`，正文 `{reason}` | 站长 | 204 |

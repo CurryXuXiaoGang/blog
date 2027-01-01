@@ -69,7 +69,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 2.2
 - Proves: post-review / 审核接口只对站长开放、待审核列表、查看提交的那一版
 - Files: Create `app/content/review/router.py`、`tests/integration/test_review_read.py`；Modify `app/core/admin.py`、`app/router.py`、`app/content/review/*`、`tests/integration/test_admin_access.py`
-- Interfaces: `async def require_owner(request) -> None`、`class OwnerRoute(APIRoute)`（请求体解析之前运行）；`ReviewService(session, *, public_site_url, clock)`，`list_pending(page, page_size)`、`get(submission_id)`、`author_of(submission_id) -> str`；`review_gone` 为 `NotFoundError`（读）或 `ConflictError`（写）
+- Interfaces: `async def require_owner(request) -> None`、`class OwnerRoute(APIRoute)`（请求体解析之前运行）；`ReviewService(session, *, public_site_url, clock)`，`list_pending(page, page_size)`、`get(submission_id)`、`writer_of_image(submission_id, media_id) -> str`（一次读取里同时核对正文提到了这张图）；`review_gone` 为 `NotFoundError`（读）或 `ConflictError`（写）
 - RED: 用 `_admin_operations` 找出全部 `/admin/reviews` 路由，四种身份逐个断言；404 的正文与头和 `/api/v1/admin/no-such` 逐字节相同；没配置站长时全部 404；没过两步验证的作者也是 404，不是 mfa_required。图片：用到的 200，没用到的、别人的、已删的、撤回后、退回后的 404；退回后作者再保存的内容在列表和详情里都找不到。响应全文找不到账号编号。
 - GREEN: `require_owner`：验令牌（401）→ 与站长编号常数时间比较，不等则 `NotFoundError("Not Found")` → `mfa` → Origin。查询连工作稿时要求 `copy.user_id == review.user_id`、未删除、`copy.version == review.version`。图片用 `MediaService(owner_id=<作者>)`，编号须在 `mentioned_media_ids(正文)` 里。现有「每一个注册的写作路由都拒绝无权账号」把审核路由分开断言 404，其余不变。
 - Verify: `uv run pytest tests/integration/test_review_read.py tests/integration/test_admin_access.py`
