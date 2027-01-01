@@ -105,7 +105,7 @@
 | post-listing / 按发布时间倒序、不靠下划线也能辨认标题、日期按上海时区、署名链接、没有资料的归属 | `app/page.test.tsx`、`lib/dates.test.ts`、`test_post_list_api.py`、`e2e/post-listing.spec.ts`、`e2e/authors.spec.ts` |
 | post-listing / 取最近三篇、没有文章、参数超限、按作者筛选未知地址 | `test_post_list_api.py` |
 | post-reading / 署名与关于作者、简介为空或没有资料 | `Article.test.tsx` |
-| post-reading / 匿名文章 | `Article.test.tsx` `文章页没有链接，不读作者接口`。**该测试断言「关于作者」块仍在、只有署名；本 change 的 post-reading 增量写「没有「关于作者」块」。代码与规格不一致，需要派活方决定改哪一边**（见「遗留问题」第 1 条） |
+| post-reading / 匿名文章 | `Article.test.tsx` `文章页没有链接，不读作者接口` |
 | post-reading / 读取与缓存、下线后立即生效、详情带署名 | `test_post_detail_api.py` |
 | seo-metadata / 字段取值、标题含标记字符、笔名含标记字符、归属账号没有资料、开关关闭 | `articleJsonLd.test.ts`、`posts/[slug]/page.test.tsx`、`test_post_detail_api.py` |
 | seo-metadata / 匿名文章 | `articleJsonLd.test.ts` `各处署名`（中、英、unsigned） |
@@ -208,7 +208,7 @@
 
 ### 遗留问题（未改代码）
 
-1. **匿名文章页仍显示「关于作者」块（只有「已注销的作者」，无链接、无简介），与 post-reading 增量「没有「关于作者」块」相反。** 实施时的决定是保留（D25），增量文字是后来补写的。归档会把增量同步进主规格，归档前须定。
+1. （已处理）匿名文章页的「关于作者」块：post-reading 增量原写「没有该块」，与代码和测试不符。按「凡写作者处都写已注销的作者」改增量为「只写这个名字、无链接与简介」，代码未改（Agent 自定）。
 2. **读者不能单独取消已下架或已删除文章上的点赞收藏**（取消接口对未公开文章回 404，是 add-post-reactions 的既有行为），只能「删除我的数据」或注销账号；政策写的是「保存到本人取消」。需派活方决定。
 3. 与删除同时到达的一次浏览，可能在删除后又写回一行阅读量（`add_view` 不锁文章）。只是一个数字，不含读者信息。
 4. 已过守卫的请求可能在计数器清掉之后再记一次（导出次数等），账号编号在进程内存里最多再留 24 小时多 1 分钟。
