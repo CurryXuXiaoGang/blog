@@ -120,6 +120,8 @@ describe('全部文章', () => {
     await click(rowButton(0, '下线'))
 
     expect(screen.getByRole('dialog')).toHaveTextContent(line)
+    // 标题按中文读，英文界面下也一样
+    expect(dialog().getByText('示例 1')).toHaveAttribute('lang', 'zh-CN')
     expect(dialog().queryByRole('textbox')).toBeNull()
     await click(dialog().getByRole('button', { name: '下线' }))
     expect(api.takeDown).toHaveBeenCalledWith(post(1).id, undefined)

@@ -11,6 +11,7 @@ import { Pagination } from '@/features/post-listing'
 import { createAdminApi, type AdminFailure } from '@/lib/admin-api'
 import type { SitePost } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
+import { htmlLang } from '@/lib/i18n/lang'
 import AdminShell from './AdminShell'
 import { failureKey, reasonProblem } from './failureKey'
 import type { AdminKey } from './messages'
@@ -88,7 +89,8 @@ function Row({ post, onAsk }: { post: SitePost; onAsk(action: Action): void }) {
 
 /** What taking this post down does, which depends on whose it is. */
 function consequences({ title, author }: SitePost, t: AdminTranslate): ReactNode[] {
-  const now = withAuthored(t, 'takeDownNow', { title })
+  // The list does not tell a post's language; it counts as Chinese, as elsewhere.
+  const now = withAuthored(t, 'takeDownNow', { title }, {}, htmlLang('zh'))
   if (author === 'owner') return [now, t('takeDownOwner')]
   if (author === 'anonymous') return [now, t('takeDownAnonymous')]
   return [now, t('takeDownWriter'), t('takeDownPending')]

@@ -11,6 +11,8 @@ export function withAuthored(
   key: AdminKey,
   authored: Record<string, string>,
   values: Record<string, string | number> = {},
+  /** The language of what they wrote, where it is not that of the sentence around it. */
+  lang?: string,
 ): ReactNode {
   // Holes with no value stay in the sentence; the odd parts are their names.
   return t(key, values)
@@ -19,7 +21,9 @@ export function withAuthored(
       index % 2 === 0 ? (
         <Fragment key={index}>{part}</Fragment>
       ) : (
-        <bdi key={index}>{authored[part]}</bdi>
+        <bdi key={index} lang={lang}>
+          {authored[part]}
+        </bdi>
       ),
     )
 }
