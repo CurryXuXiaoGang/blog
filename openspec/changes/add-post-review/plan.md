@@ -183,6 +183,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: `test_window_counter`、`test_review_submit`；`pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring`；`make e2e E2E_ARGS="e2e/write-review.spec.ts"`
 - Commit: `fix(api): count only the submissions that were stored`、`fix(web): name the pen name only where the post will show one`
 
+### Task 17: 与 update-guest-limits 接在一起
+- OpenSpec tasks: 2.8
+- Proves: post-review / 站长处理时不久等；design D16、D22
+- Files: Modify `app/core/db/repositories.py`、`app/content/review/{router,service}.py`、`app/content/admin_service.py`、`features/post-authoring/{messages,reasons,saveController}.ts`、`serverReasons.json`；Create `tests/integration/test_review_while_busy.py`
+- Interfaces: 通过与退回多一种 429：`writer_leaving`、`review_busy`，带 `retryAfterSeconds`；`refusalProblem(code)` 认得这两个，供后台页面用
+- RED: 图片真的卡在存储里、退出或注销在等：通过与退回都在上限时得到 429，库里一行没变，连接已放开，放行后再试是 409；没有退出时立刻成功；工作稿行被占着时是 `review_busy`。作者的名额满了时提交得到 `too_fast`，不扣提交次数。页面：提交第一次没有回音、第二次得到 `too_fast` 时不说「提交审核失败」。
+- GREEN: 只给这一个事务设 `lock_timeout`。
+- Verify: `test_review_while_busy`、所有 `test_review_*`、`test_leave_while_busy`；Vitest
+- Commit: `feat(api): bound how long the site owner waits to decide`
+
 ### Task 10: 收尾
 - OpenSpec tasks: 3.4
 - Proves: 全部
@@ -215,6 +225,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 2.3、2.4 | 6 |
 | 2.5、2.6 | 7 |
 | 2.7 | 14 |
+| 2.8 | 17 |
 | 3.1 | 8 |
 | 3.2、3.3 | 9 |
 | 3.5 | 13 |
