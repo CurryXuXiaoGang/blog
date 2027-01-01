@@ -3,6 +3,7 @@ for one person only: of this API and of the readers' own (app.core.readers)."""
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import re
 from collections.abc import Callable, Coroutine
@@ -93,6 +94,8 @@ class AuthorRoute(APIRoute):
         handler = super().get_route_handler()
 
         async def guarded(request: Request) -> Response:
+            # by the event loop's clock, for a route that answers for how long it all took
+            request.state.arrived = asyncio.get_running_loop().time()
             await require_author(request)
             return await handler(request)
 

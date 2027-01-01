@@ -5,6 +5,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from fastapi import FastAPI
@@ -14,6 +15,7 @@ from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
 from app.content.interactions.cleanup import erase_deleted_account, run_cleanup
 from app.content.interactions.views_service import ViewDedupe, run_expiry
+from app.content.media.changes import settle
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
 from app.core.admin import install_private_middleware
@@ -47,8 +49,9 @@ _DAILY_IMAGE_TRAFFIC_BYTES = 3 * 1024**3
 # but the wait followed by a slow bucket read (up to about 26 s with its retry) can exceed it
 _IMAGE_MEMORY_BYTES = 64 * 1024**2
 _IMAGE_MEMORY_WAIT_SECONDS = 10
-# uploads under way of everyone but the site owner, one for each account; and how many of them are
-# processed at a time, each holding a database connection (update-guest-limits design D3)
+# uploads under way of everyone but the site owner, one for each account; and how many of them,
+# and of deletes and restores of images, are processed at a time, each holding a database connection
+# (update-guest-limits design D3, D6)
 _GUEST_UPLOADS = 6
 _GUEST_IMAGE_WORK = 2
 
@@ -108,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     task.cancel()
                     # not `await task`: that would raise the cancellation just asked for
                     await asyncio.wait([task])
+            await settle(app.state)
             await dispose_session_factory(factory)
 
     # A slash redirect is absolute and, behind the site's proxy, would name the address inside the
@@ -123,6 +127,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
     app.state.upload_slots = Slots(_GUEST_UPLOADS)
+    app.state.image_change_slots = Slots(None)  # one delete or restore for each account
+    app.state.image_tasks = set[asyncio.Task[Any]]()  # those under way, and their cleaning up
     app.state.image_work = asyncio.Semaphore(_GUEST_IMAGE_WORK)
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)

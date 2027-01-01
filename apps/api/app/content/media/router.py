@@ -9,11 +9,12 @@ import asyncio
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Receive, Scope, Send
 
 from app.content.caching import is_cached
+from app.content.media.changes import clean_up, delete_in_turn, restore_in_turn
 from app.content.media.schemas import AdminMedia, AdminMediaPage
 from app.content.media.service import MAX_FILE_BYTES, MediaService, Reading
 from app.core.admin import AuthorRoute, current_writer, require_author
@@ -151,15 +152,29 @@ async def list_admin_media(
     "/{media_id}/delete",
     status_code=204,
     response_class=Response,
-    responses=problem_responses(404),
+    responses=problem_responses(404, 429),
 )
-async def delete_admin_media(media_id: uuid.UUID, service: Service) -> None:
-    await service.delete(media_id)
+async def delete_admin_media(
+    media_id: uuid.UUID, request: Request, service: Service, after: BackgroundTasks
+) -> None:
+    account, state = current_writer(request).owner_id, request.app.state
+    if account is None:
+        await service.delete(media_id)
+        return
+    await delete_in_turn(state, account, media_id, arrived=request.state.arrived)
+    after.add_task(clean_up, state, account, media_id, if_deleted=True)
 
 
-@media_router.post("/{media_id}/restore", responses=problem_responses(404, 410))
-async def restore_admin_media(media_id: uuid.UUID, service: Service) -> AdminMedia:
-    return await service.restore(media_id)
+@media_router.post("/{media_id}/restore", responses=problem_responses(404, 410, 429))
+async def restore_admin_media(
+    media_id: uuid.UUID, request: Request, service: Service, after: BackgroundTasks
+) -> AdminMedia:
+    account, state = current_writer(request).owner_id, request.app.state
+    if account is None:
+        return await service.restore(media_id)
+    media = await restore_in_turn(state, account, media_id, arrived=request.state.arrived)
+    after.add_task(clean_up, state, account, media_id, if_deleted=False)
+    return media
 
 
 @media_router.put(

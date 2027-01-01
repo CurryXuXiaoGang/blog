@@ -146,6 +146,10 @@ def _trash_key(media: Media) -> str:
     return f"trash/{media.id.hex}.{media.ext}"
 
 
+def _at_any_time() -> None:
+    """The site owner's deletes and restores have no time limit."""
+
+
 @dataclass
 class Reading:
     """An image in memory, holding its share of the byte budget until `release` is called."""
@@ -325,43 +329,62 @@ class MediaService:
 
     async def delete(self, media_id: uuid.UUID) -> None:
         """Hide the image at once and keep its bytes while it can come back."""
+        await self.hide(media_id)
+        # also when it was already gone, perhaps with the original left behind
+        await self.remove_leftover(media_id, if_deleted=True)
+
+    async def restore(self, media_id: uuid.UUID) -> AdminMedia:
+        media = await self._unhide(media_id, _at_any_time)
+        # also when nothing was deleted: an earlier restore may have left the copy behind
+        await self.remove_leftover(media_id, if_deleted=False)
+        return self._view(media, await self._usage(self._clock()))
+
+    async def hide(
+        self, media_id: uuid.UUID, before_commit: Callable[[], None] = _at_any_time
+    ) -> None:
+        """A delete without `remove_leftover`; `before_commit` raises to call it off."""
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise _not_found()
-        # already gone, perhaps with the original left behind: deleting again tries that once more
         if media.deleted_at:
-            await self._remove(media_id, _key(media), if_deleted=True)
             return
         # "no source" can also be "access denied": either way there is nothing to restore from
         if not await self._storage.copy(_key(media), _trash_key(media)):
             logger.error("image object not copied: %s", _key(media))
             raise StorageUnavailable
+        before_commit()
         media.deleted_at = self._clock()
         await self._session.commit()
-        await self._remove(media_id, _key(media), if_deleted=True)
 
-    async def restore(self, media_id: uuid.UUID) -> AdminMedia:
+    async def bring_back(
+        self, media_id: uuid.UUID, before_commit: Callable[[], None]
+    ) -> AdminMedia:
+        """A restore without `remove_leftover`; `before_commit` raises to call it off."""
+        # the same before and after, and nothing may fail once the image is back
+        usage = await self._usage(self._clock())
+        return self._view(await self._unhide(media_id, before_commit), usage)
+
+    async def _unhide(self, media_id: uuid.UUID, before_commit: Callable[[], None]) -> Media:
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media is None:
             raise _not_found()
-        now = self._clock()
         if media.deleted_at:
-            if media.deleted_at < now - RECOVERY:
+            if media.deleted_at < self._clock() - RECOVERY:
                 raise _gone()
             if not await self._storage.copy(_trash_key(media), _key(media)):
                 logger.error("image object missing: %s", _trash_key(media))
                 raise _gone()
+            before_commit()
             media.deleted_at = None
             await self._session.commit()
-        # also when nothing was deleted: an earlier restore may have left the copy behind
-        await self._remove(media_id, _trash_key(media), if_deleted=False)
-        return self._view(media, await self._usage(now))
+        return media
 
-    async def _remove(self, media_id: uuid.UUID, key: str, *, if_deleted: bool) -> None:
-        """Drop the copy that a committed delete or restore left behind. Locked (again), because
-        the opposite action may have come in between and need it."""
+    async def remove_leftover(self, media_id: uuid.UUID, *, if_deleted: bool) -> None:
+        """Drop the copy that a delete (`if_deleted`) or a restore left behind. Locked (again),
+        because the opposite action may have come in between and need it."""
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media and (media.deleted_at is not None) == if_deleted:
+            key = _key(media) if if_deleted else _trash_key(media)
             try:
                 await self._storage.delete(key)
             except StorageUnavailable:
