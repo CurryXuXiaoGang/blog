@@ -129,7 +129,7 @@
 
 ## 后续事项
 
-- `add-blog-admin` 要改提醒邮件的文字、加上后台地址，到时把「文章」一起改成「文章或资料」，主人只用再运行一次 `deploy/deploy.sh infra`。
+- 提醒邮件的文字要把「文章」改成「文章或资料」、加上后台地址，主人只用再运行一次 `deploy/deploy.sh infra`。原定由 `add-blog-admin` 做，拆分以后在 `add-profile-review-admin` 的规划里。
 - **归 `add-profile-review-admin`**（curryxu主页 已写好规划）：单独审资料的页面（本块只有接口）；`GET /api/v1/internal/owner/todo` 的 `profiles`、`profilesTotal`（PR 58 里固定是空的和 0，本块上线后就不对了）—— 协调者决定，2027-01-02。
 
 **打开 `add-open-writing` 的总开关之前必须做完**（加进它的清单）
