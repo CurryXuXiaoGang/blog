@@ -47,14 +47,14 @@ describe('导出自己的内容', () => {
   it('导出自己的内容__说明内容与次数，能导出时打开下载地址', async () => {
     await show()
     expect(screen.getByText(/草稿.*图片.*公开资料/)).toBeInTheDocument()
-    expect(screen.getByText(/每 24 小时最多 3 次/)).toBeInTheDocument()
+    expect(screen.getByText(/每 24 小时最多导出 3 次/)).toBeInTheDocument()
     expect(assign).not.toHaveBeenCalled()
 
     await press('下载 ZIP')
 
     expect(api.myData).toHaveBeenCalledTimes(2)
     expect(assign).toHaveBeenCalledWith('/api/v1/admin/my-data/export')
-    expect(said()).toHaveTextContent('已开始下载')
+    expect(said()).toHaveTextContent('已交给浏览器下载')
   })
 
   it.each([
@@ -105,6 +105,45 @@ describe('导出自己的内容', () => {
     expect(screen.getByRole('link', { name: '去登录' })).toBeInTheDocument()
     expect(assign).not.toHaveBeenCalled()
   })
+})
+
+describe('下载提示与实际一致', () => {
+  it.each([
+    {
+      lang: 'zh' as const,
+      region: '下载我的内容',
+      button: '下载 ZIP',
+      limit: '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算。',
+      handed: '已交给浏览器下载。没下成可以再点，15 分钟内内容没变不另算次数',
+    },
+    {
+      lang: 'en' as const,
+      region: 'Download your content',
+      button: 'Download ZIP',
+      limit:
+        'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted.',
+      handed:
+        'Sent to your browser. If it didn’t save, press again: the same content within 15 min isn’t counted again',
+    },
+  ])(
+    '下载提示与实际一致__点下载之后写明已交给浏览器，可以再点（$lang）',
+    async ({ lang, region, button, limit, handed }) => {
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" />)
+      await settle()
+      expect(screen.getByText(limit)).toBeInTheDocument()
+
+      await press(button)
+
+      const note = within(screen.getByRole('region', { name: region })).getByRole('status')
+      expect(note.textContent).toBe(handed)
+      expect(screen.getByRole('button', { name: button })).toHaveAttribute('aria-disabled', 'false')
+
+      await press(button)
+
+      expect(assign).toHaveBeenCalledTimes(2)
+      expect(note.textContent).toBe(handed)
+    },
+  )
 })
 
 describe('退出写作', () => {

@@ -258,9 +258,9 @@ export const zh = {
   downloadTitle: '下载我的内容',
   downloadIncludes:
     'ZIP 里有你的草稿、已发布和已下线文章的原文与标题等信息、还没更新到线上的修改、图片和公开资料。',
-  downloadLimit: '每 24 小时最多 3 次。',
+  downloadLimit: '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算。',
   downloadZip: '下载 ZIP',
-  downloadStarted: '已开始下载，请看浏览器的下载列表',
+  downloadStarted: '已交给浏览器下载。没下成可以再点，15 分钟内内容没变不另算次数',
   downloadInHours: '{n} 小时后可以再导出',
   downloadInMinutes: '{n} 分钟后可以再导出',
   downloadNoImages: '图片存储暂时不可用',
@@ -548,9 +548,11 @@ export const en: Record<WriteKey, string> = {
   downloadTitle: 'Download your content',
   downloadIncludes:
     'The ZIP holds your drafts, the text, titles and other details of your published and unpublished posts, the changes you haven’t published yet, your images and your public profile.',
-  downloadLimit: 'Up to 3 times in 24 hours.',
+  downloadLimit:
+    'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted.',
   downloadZip: 'Download ZIP',
-  downloadStarted: 'Download started. Check your browser’s downloads',
+  downloadStarted:
+    'Sent to your browser. If it didn’t save, press again: the same content within 15 min isn’t counted again',
   downloadInHours: 'You can export again in {n} hr',
   downloadInMinutes: 'You can export again in {n} min',
   downloadNoImages: 'Image storage is unavailable right now',
