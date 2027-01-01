@@ -76,4 +76,17 @@
 
 - 逐 Task 评审：Task 1 通过；Task 2 一轮修复后通过。整分支终审没有 Critical 与 Important。
 - 截图 8 张（390 与 1280px，登录与否、中英、深色）看过，与规格一致；截图不入库。
-- 未验证：`make check` 与整套 `make e2e`；与最新 main 合并后的结果；真机上的样子（归档后由主人在手机上看）。
+- 未验证：`make check` 与整套 `make e2e`（由草稿 PR 的 CI 跑）；真机上的样子（发布后由主人在手机上看）。
+
+### 并入 main 之后
+
+并入 `origin/main` 的 `ea6f24dd`，无冲突。在合并后的代码上，主控会话自己运行：
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run`（WriteEntry、styles、lib/i18n、lib/account、app/page、components） | 248 个用例通过 |
+| `tsc --noEmit`、`prettier --check`（本次改过的文件） | 退出 0 |
+| 后端「列出全部」的几类（接口契约、写作路由、按账号计次的计数器、数据库的表与迁移） | 18 passed |
+| `make api-client` | 退出 0，没有改动 |
+| gitleaks v8.30.1（`origin/main..HEAD`） | no leaks found |
+| 端到端 | 合并后本机没有重跑，由 CI 跑整套 |
