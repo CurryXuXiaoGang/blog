@@ -45,6 +45,8 @@ _NOT_IN_A_BIO = frozenset({"Cc", "Cs", "Zl", "Zp"})
 _SEEN_IN_A_NAME = frozenset("LNPS")
 # U+FE0F turns the symbol right before it into an emoji, as keyboards type "❤️"
 _EMOJI_SELECTOR = "\ufe0f"
+# emoji too, though Unicode files them under letters and punctuation: ‼ ⁉ ℹ 〰 〽
+_EMOJI_NOT_SYMBOLS = frozenset("\u203c\u2049\u2139\u3030\u303d")
 # unseen or blank although the category says otherwise: joiners of marks, Hangul and Khmer fillers,
 # variation selectors, tags, blank braille, blank note head and hieroglyphs, object replacement,
 # Khitan filler
@@ -83,11 +85,13 @@ def _refused_in_a_name(name: str) -> bool:
     if _UNSEEN_IN_A_NAME.search(name):
         return True
     on_letter = False  # whether the last character that is not a mark is a letter
-    previous = ""  # the category of the character right before
+    previous = ""  # the character right before
     for char in unicodedata.normalize("NFC", name):
         category = unicodedata.category(char)
         if char == _EMOJI_SELECTOR:
-            if not previous.startswith("S"):
+            if not previous or not (
+                unicodedata.category(previous).startswith("S") or previous in _EMOJI_NOT_SYMBOLS
+            ):
                 return True
         elif category.startswith("M"):
             if not on_letter:
@@ -97,7 +101,7 @@ def _refused_in_a_name(name: str) -> bool:
             return True
         else:
             on_letter = category.startswith("L")
-        previous = category
+        previous = char
     return False
 
 
