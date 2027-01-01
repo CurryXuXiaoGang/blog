@@ -30,6 +30,7 @@ concurrency:
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
+  UV_MANAGED_PYTHON: "1"
 
 jobs:
   check:
