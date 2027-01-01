@@ -71,6 +71,23 @@ const Icon = ({ children }: { children: React.ReactNode }) => (
   </svg>
 )
 
+/** Scrolls the row, and only the row, until `item` is in its middle. */
+function centre(row: Element, item: Element) {
+  const outer = row.getBoundingClientRect()
+  const inner = item.getBoundingClientRect()
+  row.scrollLeft += inner.left + inner.width / 2 - (outer.left + outer.width / 2)
+}
+
+// A browser leaves an item that already shows in part where it is. Keyboard focus only: a row
+// that moves under a pointer takes the link away before the click lands.
+function reveal({ currentTarget: row, target }: React.FocusEvent<HTMLUListElement>) {
+  if (!target.matches(':focus-visible')) return
+  const outer = row.getBoundingClientRect()
+  const inner = target.getBoundingClientRect()
+  const whole = inner.left >= outer.left && inner.left + inner.width <= outer.left + outer.width
+  if (!whole) centre(row, target)
+}
+
 /** The categories, then all tags and the archive; `current` null is the home page's "All". */
 export default function CategoryNav({ current }: { current: Category | null }) {
   const { lang, t } = useI18n()
@@ -81,9 +98,7 @@ export default function CategoryNav({ current }: { current: Category | null }) {
     const row = list.current
     const item = row?.querySelector('[aria-current="page"]')
     if (!row || !item || row.scrollWidth <= row.clientWidth) return
-    const outer = row.getBoundingClientRect()
-    const inner = item.getBoundingClientRect()
-    row.scrollLeft += inner.left + inner.width / 2 - (outer.left + outer.width / 2)
+    centre(row, item)
   }, [current, lang])
 
   const items = [
@@ -98,7 +113,7 @@ export default function CategoryNav({ current }: { current: Category | null }) {
 
   return (
     <nav className={styles.nav} aria-label={NAV_TEXT[lang].nav}>
-      <ul ref={list} className={styles.list}>
+      <ul ref={list} className={styles.list} onFocus={reveal}>
         {/* Plain anchors: every visit asks the server. */}
         {items.map(({ category, href, label, icon }) => (
           <li key={href} className={styles.item}>

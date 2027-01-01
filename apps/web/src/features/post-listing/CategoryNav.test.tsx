@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CATEGORIES } from '@/lib/categories'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
@@ -107,6 +107,20 @@ describe('分类导航', () => {
     // 「商业」 is the ninth item: its middle, 850px, goes to the middle of the 300px box.
     expect(screen.getByRole('list').scrollLeft).toBe(700)
     expect(scrollIntoView).not.toHaveBeenCalled()
+  })
+
+  it('手机上当前项看得见：焦点移到没露全的一项时，这一排滚到它', () => {
+    layOut(300)
+    inLang('zh', <CategoryNav current={null} />)
+    const row = screen.getByRole('list')
+    // jsdom does not clamp what centring the first item wrote on opening.
+    row.scrollLeft = 0
+    // The second item is whole inside the 300px box: nothing moves.
+    act(() => links('分类')[1]!.focus())
+    expect(row.scrollLeft).toBe(0)
+    // The fourth starts where the box ends: its middle, 350px, goes to the middle of the box.
+    act(() => links('分类')[3]!.focus())
+    expect(row.scrollLeft).toBe(200)
   })
 
   it('手机上当前项看得见：放得下时不滚', () => {

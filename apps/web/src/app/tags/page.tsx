@@ -1,12 +1,20 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
-import { TagIndex, TagPosts } from '@/features/post-browsing'
+import { PostCardBody, TagIndex, TagPosts } from '@/features/post-browsing'
+import { CategoryName } from '@/features/post-listing/CategoryName'
+import { categoryLabel } from '@/features/post-listing/categoryLabels'
+import { CategoryTitle } from '@/features/post-listing/CategoryTitle'
+import styles from '@/features/post-listing/HomeLayout.module.css'
+import ListingLayout from '@/features/post-listing/ListingLayout'
+import SearchForm from '@/features/post-search/SearchForm'
 import { apiOptions } from '@/lib/api'
-import { listPosts, listTags } from '@/lib/api-client'
+import { listPosts, listTags, type PostPage } from '@/lib/api-client'
+import { categoryOf } from '@/lib/categories'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
+import { T } from '@/lib/i18n/T'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
 import { logReadFailure } from '@/lib/read-failure'
@@ -44,6 +52,8 @@ async function openTags(searchParams: Props['searchParams']) {
     base,
     here,
     page,
+    // A category has a page of its own whether or not any article carries it.
+    category: categoryOf(name),
     // Stays unknown when the tags cannot be read.
     spelling: undefined as string | undefined,
   }
@@ -51,11 +61,27 @@ async function openTags(searchParams: Props['searchParams']) {
   // The tags come first: an API from before tags ignores `tag` and would list every article.
   const tags = await readTags(name)
   if (!tags) return opened
-  if (tags.length === 0) return null
+  const { category } = opened
+  if (tags.length === 0) {
+    if (!category || page > 1) return null
+    const posts: PostPage = { items: [], total: 0, page: 1, pageSize: 10 }
+    return { ...opened, spelling: category as string, posts }
+  }
   const posts = await readPosts(name, page)
-  // No articles at all: the last one was taken down between the two reads.
-  if (posts && (posts.total === 0 || page > Math.ceil(posts.total / posts.pageSize))) return null
+  if (posts) {
+    // No articles at all: the last one was taken down between the two reads.
+    if (posts.total === 0 && !category) return null
+    const pages = Math.max(1, Math.ceil(posts.total / posts.pageSize))
+    if (page > pages) return null
+  }
   return { ...opened, spelling: tags[0]!.name, posts }
+}
+
+/** The address of a tag or category as it is to be indexed. */
+function canonical(name: string, page: number): string {
+  const query = new URLSearchParams({ name })
+  if (page > 1) query.set('page', String(page))
+  return `${siteUrl()}/tags?${query}`
 }
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
@@ -71,19 +97,25 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     const url = `${siteUrl()}/tags`
     return pageMetadata({ title, ogTitle: translate(lang, 'tags'), description, url, lang })
   }
+  const { category, page } = opened
+  if (category) {
+    const label = categoryLabel(lang, category)
+    const title = `${label} · curryxu`
+    if (!('posts' in opened) || !opened.posts) return { title, description }
+    const url = canonical(category, page)
+    return pageMetadata({ title, ogTitle: label, description, url, lang })
+  }
   // Without the tags neither the spelling nor the posts are known.
   if (!('posts' in opened)) return { title: translate(lang, 'tagsTitle'), description }
-  const { spelling: name, posts, page } = opened
+  const { spelling: name, posts } = opened
   const title = translate(lang, 'tagTitle', { name })
   if (!posts) return { title, description }
   // The address of the tag as the API spells it, not as it was asked for.
-  const query = new URLSearchParams({ name })
-  if (page > 1) query.set('page', String(page))
   return pageMetadata({
     title,
     ogTitle: translate(lang, 'tagHeading', { name }),
     description,
-    url: `${siteUrl()}/tags?${query}`,
+    url: canonical(name, page),
     lang,
   })
 }
@@ -100,7 +132,31 @@ export default async function TagsPage({ searchParams }: Props) {
       </>
     )
   }
-  const { spelling } = opened
+  const { category, spelling } = opened
+  if (category) {
+    const { page, base, here } = opened
+    const posts = 'posts' in opened ? opened.posts : undefined
+    return (
+      <>
+        <CategoryTitle category={category} />
+        <ListingLayout
+          current={category}
+          search={<SearchForm />}
+          heading={<CategoryName category={category} />}
+        >
+          {posts?.total === 0 ? (
+            <div className={styles.notice}>
+              <p className={`${styles.status} ${styles.empty}`}>
+                <T k="noPosts" />
+              </p>
+            </div>
+          ) : (
+            <PostCardBody posts={posts} heading="h3" page={page} base={base} here={here} />
+          )}
+        </ListingLayout>
+      </>
+    )
+  }
   return (
     <>
       {spelling === undefined ? (
