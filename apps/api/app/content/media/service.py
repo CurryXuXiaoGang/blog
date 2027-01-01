@@ -191,13 +191,15 @@ class MediaService:
 
     async def upload(self, media_id: uuid.UUID, data: bytes) -> tuple[AdminMedia, bool]:
         """The stored image, and whether this request is the one that stored it."""
-        await hold_membership(self._session, self._owner_id)
         # held until commit, over the write to storage too: uploads of one pool queue, and none
         # slips past; the site owner never waits for anybody else
         await lock_quota(self._session, "media:owner" if self._owner_id is None else "media:guests")
         # the two pools share the ids: without this, both could take one and the later write to
         # storage would replace the other's bytes. Always after the pool's lock, so no deadlock.
         await lock_media_id(self._session, media_id)
+        # only now: held while waiting above, it would make this writer's leaving and deletion
+        # notice wait for another writer's storage. Neither takes these locks, so no deadlock.
+        await hold_membership(self._session, self._owner_id)
         now = self._clock()
         existing = await repositories.find(self._session, media_id, owner_id=self._owner_id)
         # someone else's id is refused like a deleted one, and nothing of that image is told

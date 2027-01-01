@@ -20,7 +20,7 @@ my_data_router = APIRouter(
     prefix="/admin/my-data",
     route_class=AuthorRoute,
     dependencies=[Depends(require_author)],
-    responses=problem_responses(400, 401, 403, 413, 503),
+    responses=problem_responses(400, 401, 403, 413, 429, 503),
 )
 
 

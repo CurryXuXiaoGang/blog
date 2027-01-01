@@ -1459,6 +1459,10 @@ export type ReadMyDataErrors = {
      */
     413: ProblemDetails;
     /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
      * Service Unavailable
      */
     503: ProblemDetails;
@@ -1548,6 +1552,10 @@ export type LeaveWritingErrors = {
      * Content Too Large
      */
     413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
     /**
      * Service Unavailable
      */
