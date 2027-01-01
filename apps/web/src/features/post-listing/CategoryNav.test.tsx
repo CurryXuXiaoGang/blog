@@ -123,6 +123,21 @@ describe('分类导航', () => {
     expect(row.scrollLeft).toBe(200)
   })
 
+  it('手机上当前项看得见：指针带来的焦点不移动这一排', () => {
+    layOut(300)
+    // jsdom takes every focus for a visible one.
+    const matches = Element.prototype.matches
+    vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector) {
+      return selector !== ':focus-visible' && matches.call(this, selector)
+    })
+    inLang('zh', <CategoryNav current={null} />)
+    const row = screen.getByRole('list')
+    row.scrollLeft = 0
+    act(() => links('分类')[3]!.focus())
+    expect(links('分类')[3]).toHaveFocus()
+    expect(row.scrollLeft).toBe(0)
+  })
+
   it('手机上当前项看得见：放得下时不滚', () => {
     layOut(2000)
     inLang('zh', <CategoryNav current="商业" />)

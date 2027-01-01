@@ -65,7 +65,7 @@ async function openTags(searchParams: Props['searchParams']) {
   if (tags.length === 0) {
     if (!category || page > 1) return null
     const posts: PostPage = { items: [], total: 0, page: 1, pageSize: 10 }
-    return { ...opened, spelling: category as string, posts }
+    return { ...opened, posts }
   }
   const posts = await readPosts(name, page)
   if (posts) {
@@ -106,7 +106,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     return pageMetadata({ title, ogTitle: label, description, url, lang })
   }
   // Without the tags neither the spelling nor the posts are known.
-  if (!('posts' in opened)) return { title: translate(lang, 'tagsTitle'), description }
+  if (!('posts' in opened) || opened.spelling === undefined)
+    return { title: translate(lang, 'tagsTitle'), description }
   const { spelling: name, posts } = opened
   const title = translate(lang, 'tagTitle', { name })
   if (!posts) return { title, description }

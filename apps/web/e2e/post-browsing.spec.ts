@@ -772,6 +772,14 @@ const layoutOf = (page: Page) =>
     }),
   }))
 
+/** React puts its props on a node it has hydrated; looking for them changes no layout. */
+const hydrated = (page: Page) =>
+  page.evaluate(() =>
+    Object.keys(document.querySelector('main nav ul')!).some((key) =>
+      key.startsWith('__reactProps'),
+    ),
+  )
+
 for (const width of [390, 1280]) {
   for (const [name, address] of [
     ['首页', '/'],
@@ -812,10 +820,16 @@ for (const width of [390, 1280]) {
       })
       const before = await layoutOf(page)
       expect(before.scrollY).toBe(40)
+      expect(await hydrated(page)).toBe(false)
 
       release()
       await page.waitForLoadState('load')
       await page.waitForLoadState('networkidle')
+      await expect.poll(() => hydrated(page)).toBe(true)
+      // Two frames, so that the effects of that commit have run.
+      await page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+      )
       if (width === 390 && name === '商业') {
         await expect(currentCategory(page)).toBeInViewport({ ratio: 1 })
       }
