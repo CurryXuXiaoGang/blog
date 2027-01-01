@@ -55,6 +55,25 @@
 - `pnpm run typecheck`、`pnpm run lint`、`pnpm run format:check`：退出 0。
 - 文字一字未改。上面「通过」表里说非测试代码对 `page-descriptions.ts` 只改了 `export`，是 `04a7ee7d` 时的情况。
 
+### 独立复查以后补的（2027-01-02）
+
+改动很小，由协调会话直接做，没有派子代理。下面的改坏都已还原。
+
+先证明抓不到：`post-authoring/messages.ts`、`post-reactions/messages.ts`、`readMessages.ts` 各把一句英文、一句中文改成空格，再在 ESLint 名单里多登记一份 `src/lib/new-words.ts`。`typecheck` 退出 0；七个相关测试文件 841 passed，全部放过。
+
+加 `src/message-tables.test.ts` 以后：
+
+| 改坏 | 结果 |
+|---|---|
+| 上面那些 | 4 failed：三份表各列出留空的 key；名单那条指出 `src/lib/new-words.ts` 没查，并说明怎么加 |
+| 名单里去掉 `app/subscribe/messages.ts`；`reader-data` 一句英文填中文；写作页少一句英文；`page-descriptions` 少一句中文；`otherLanguage` 的英文改掉 | 5 failed，每处都说出文件和 key |
+| 放进 `add-home-categories` 的 `categoryLabels.ts` 和 `categories.ts`，把「职场」的英文改成中文 | 1 failed，只报「职场」；其他中文 key 没有误报 |
+| `otherLanguage` 的中文界面那一格改错 | 新测试不查这一句写得对不对；页眉的现有测试 2 failed |
+
+全部还原以后：新测试、`lint-rules.test.ts`、三处字表的测试，5 个文件、447 passed；`typecheck`、`lint`、`format:check` 退出 0。非测试代码相对 `cff3ea34` 没有改动。
+
+删掉的重复检查：上文 `04a7ee7d` 新建的四个测试文件；`post-authoring/messages.test.ts` 的「key 相同」和「英文不含中文」；`post-reactions/messages.test.ts` 的「英文里没有中文」。新测试都覆盖了。整套检查等 GitHub。
+
 ## OpenSpec Verify
 
 ## Baseline Compliance

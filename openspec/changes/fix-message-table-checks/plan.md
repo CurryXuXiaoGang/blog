@@ -37,6 +37,15 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: 四个新测试文件；`src/features/reader-data/DataSection.test.tsx`；typecheck、lint、format:check
 - Commit: `test(web): fail when an English message holds Chinese or a message is empty`
 
+### Task 3: 集中检查，名单对得上（独立复查以后补）
+
+- OpenSpec tasks: 1.3、1.4
+- Files: Create `apps/web/src/message-tables.test.ts`；Delete Task 2 新建的四个测试文件；Modify `post-authoring/messages.test.ts`、`post-reactions/messages.test.ts`（删掉重复的检查，别的不动）
+- RED: 三份表各留空一句英文、一句中文，名单里多登记一份不存在的文件：typecheck 与现有测试都通过。
+- GREEN: 新测试在同样的改坏下失败，说出文件和 key；还原后通过。
+- Verify: 新测试、`lint-rules.test.ts`、三处字表的测试；typecheck、lint、format:check
+- Commit: `test(web): check every message table in one place and miss none`
+
 ## Review Focus
 
 - 例外只有 `otherLanguage` 一个，且断言了它的值。
@@ -48,4 +57,5 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | tasks.md | Plan Task |
 |---|---|
 | 1.1 | Task 1 |
-| 1.2 | Task 2 |
+| 1.2 | Task 2（测试文件后来由 Task 3 换掉） |
+| 1.3、1.4 | Task 3 |
