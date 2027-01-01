@@ -8,6 +8,10 @@ from dataclasses import dataclass
 GUEST_IMAGE_BYTES = 3 * 1024**3
 # submissions a writer may make in 24 hours (post-review design D9)
 DAILY_SUBMITS = 10
+# accounts that have started writing, the site owner's not among them (add-open-writing D10)
+MAX_WRITERS = 200
+# times an account may start writing in 24 hours: leaving resets what it has used (D14)
+DAILY_STARTS = 3
 
 
 @dataclass(frozen=True)

@@ -34,6 +34,18 @@ async def find_writer(session: AsyncSession, user_id: str) -> WriterRecord:
     return WriterRecord(listed=row[0], stopped_at=row[1])
 
 
+async def count_writers(session: AsyncSession) -> int:
+    """How many accounts have started writing; the site owner is never one of them."""
+    statement = select(func.count()).select_from(AuthorAccount)
+    return (await session.execute(statement)).scalar_one()
+
+
+async def add_writer(session: AsyncSession, user_id: str, guidelines_version: str) -> None:
+    await session.execute(
+        insert(AuthorAccount).values(user_id=user_id, guidelines_version=guidelines_version)
+    )
+
+
 async def find_stopped_account(session: AsyncSession, stopped_at: datetime) -> str | None:
     """Whose stop has this time; no two have the same."""
     return await session.scalar(
