@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
-import { listPosts } from '@/lib/api-client'
+import { renderToString } from 'react-dom/server'
+import { getOpenWriting, listPosts } from '@/lib/api-client'
 import { LanguageProvider, useI18n } from '@/lib/i18n/LanguageProvider'
 import type { Lang } from '@/lib/i18n/lang'
 import HomePage, { generateMetadata } from './page'
 
-vi.mock('@/lib/api-client', () => ({ listPosts: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({ getOpenWriting: vi.fn(), listPosts: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -90,8 +91,23 @@ function expectOneWarning(logged: string[], fields: object): void {
   expect(logged[0]).not.toMatch(/secret/)
 }
 
+const openWritingMock = vi.mocked(getOpenWriting)
+
+/** What the API says about open writing: 404 is its answer while it is switched off. */
+function givenOpenWriting(status: 200 | 404 | 500 | undefined) {
+  openWritingMock.mockResolvedValue(
+    (status === 200
+      ? { data: { guidelinesVersion: '2027-01-01' }, response: new Response(null, { status }) }
+      : status === undefined
+        ? { error: new TypeError('fetch failed') }
+        : { error: {}, response: new Response(null, { status }) }) as never,
+  )
+}
+
 beforeEach(() => {
   listPostsMock.mockReset()
+  openWritingMock.mockReset()
+  givenOpenWriting(404)
   givenRequest('zh-CN')
   document.title = ''
 })
@@ -546,4 +562,47 @@ describe('首页的简介与规范地址', () => {
     expect(result.robots).toBeUndefined()
     expect(result.title).toBe('博客 · curryxu')
   })
+})
+
+describe('首页的写文章入口', () => {
+  const entries = () => screen.queryAllByRole('link', { name: '写文章' })
+
+  it('开启时：服务端画出的首页就有一个「写文章」，指向 /write', async () => {
+    givenPosts([post('a', '甲')])
+    givenOpenWriting(200)
+    const html = renderToString(await HomePage({ searchParams: Promise.resolve({}) }))
+
+    const page = new DOMParser().parseFromString(html, 'text/html')
+    expect([...page.querySelectorAll('a[href="/write"]')].map((a) => a.textContent)).toEqual([
+      '写文章',
+    ])
+  })
+
+  it('关闭时：首页没有指向 /write 的链接，不记日志', async () => {
+    givenPosts([post('a', '甲')])
+    const logged = captureLog()
+    const { container } = await renderHome()
+
+    expect(openWritingMock).toHaveBeenCalledTimes(1)
+    expect(entries()).toHaveLength(0)
+    expect(container.querySelector('a[href="/write"]')).toBeNull()
+    expect(logged).toEqual([])
+  })
+
+  it.each([
+    [500, 500],
+    [undefined, 'TypeError'],
+  ] as const)(
+    '读不出开关时（%s）：照常显示首页，没有「写文章」，记一条 warn',
+    async (status, reason) => {
+      givenPosts([post('a', '甲')])
+      givenOpenWriting(status)
+      const logged = captureLog()
+      await renderHome()
+
+      expect(screen.getByRole('link', { name: '甲' })).toBeInTheDocument()
+      expect(entries()).toHaveLength(0)
+      expectOneWarning(logged, { page: 'home', reason })
+    },
+  )
 })
