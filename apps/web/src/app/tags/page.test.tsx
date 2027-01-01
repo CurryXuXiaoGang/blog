@@ -334,8 +334,8 @@ describe('标签页的简介与规范地址', () => {
   )
 
   it.each([
-    ['zh-CN', '按标签浏览 curry 的博客文章。'],
-    ['en-US', "Browse curry's blog posts by tag."],
+    ['zh-CN', '按标签浏览博客文章。'],
+    ['en-US', 'Browse blog posts by tag.'],
   ])('页面标题与简介 / 固定文案随界面语言：标签页 %s', async (lang, description) => {
     givenRequest(lang)
     givenTags({ name: '示例', count: 1 })
@@ -343,6 +343,18 @@ describe('标签页的简介与规范地址', () => {
 
     expect((await metadata()).description).toBe(description)
     expect((await metadata({ name: '示例' })).description).toBe(description)
+  })
+
+  it.each(['zh-CN', 'en-US'])('页面标题与简介 / 说明里不写是谁的博客：标签页 %s', async (lang) => {
+    givenRequest(lang)
+    givenTags({ name: '示例', count: 1 })
+    givenPosts([post('a', '甲')])
+
+    for (const search of [{}, { name: '示例' }]) {
+      const result = await metadata(search)
+      expect(result.openGraph?.description).toBe(result.description)
+      expect(result.description).not.toMatch(/curry/i)
+    }
   })
 
   it.each([['abc'], ['3']])(

@@ -5,7 +5,7 @@
 import type { Lang } from '@/lib/i18n/lang'
 
 export const zh = {
-  subscribeDescription: '用订阅阅读器接收 curry 博客的新文章。',
+  subscribeDescription: '用订阅阅读器接收博客的新文章。',
   subscribeHelp:
     '把下面的订阅地址添加到订阅阅读器，有新文章时会自动收到。订阅里只有摘要，全文回博客看。',
   feedAddress: '订阅地址',
@@ -15,7 +15,7 @@ export const zh = {
 export type SubscribeKey = keyof typeof zh
 
 export const en: Record<SubscribeKey, string> = {
-  subscribeDescription: "Get new posts from curry's blog in a feed reader.",
+  subscribeDescription: 'Get new posts from the blog in a feed reader.',
   subscribeHelp:
     'Add the address below to a feed reader to receive new posts. The feed has summaries only; read the full post on the blog.',
   feedAddress: 'Feed address',
