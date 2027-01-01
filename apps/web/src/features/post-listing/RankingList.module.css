@@ -50,4 +50,9 @@
   .meta {
     margin-top: 0;
   }
+
+  /* A very short title is narrower than a finger. */
+  .body h3 > a {
+    min-width: var(--tap-target);
+  }
 }

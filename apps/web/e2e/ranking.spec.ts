@@ -8,8 +8,6 @@ import { test, expect, type Page } from '@playwright/test'
 import { clearPosts, seedPosts, setViews, type SeedPost } from './seed'
 import { expectNoOverlap, expectTapTarget } from './tap'
 
-const SITE = 'https://blog.curryxu.com'
-
 /** Posts 1 to n, a day apart; post n is the newest. */
 function numbered(n: number): SeedPost[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -64,14 +62,18 @@ test('排行榜 / 还没人读过', async ({ page, request }) => {
   expect((await request.get('/ranking?page=2')).status()).toBe(404)
 })
 
-test('排行榜与最热的元信息 / 规范地址与分享字段；站点地图不列出', async ({ page, request }) => {
+test('排行榜与最热的元信息 / 规范地址与分享字段；站点地图不列出', async ({
+  page,
+  request,
+  baseURL,
+}) => {
   seedRead(
     numbered(11),
     Array.from({ length: 11 }, (_, i) => i + 1),
   )
   for (const [path, canonical] of [
-    ['/ranking?page=1', `${SITE}/ranking`],
-    ['/ranking?page=2', `${SITE}/ranking?page=2`],
+    ['/ranking?page=1', `${baseURL}/ranking`],
+    ['/ranking?page=2', `${baseURL}/ranking?page=2`],
   ] as const) {
     await page.goto(path)
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', canonical)
@@ -94,7 +96,7 @@ for (const [locale, heading] of [
 
     for (const width of [320, 1280]) {
       for (const scheme of ['light', 'dark'] as const) {
-        test(`${width}px、${scheme}`, async ({ page }) => {
+        test(`${width}px、${scheme}`, async ({ page, baseURL }) => {
           const titles = [`${'a'.repeat(80)}`, 'Second', 'Third', 'Fourth']
           seedRead(
             numbered(4).map((post, i) => ({ ...post, title: titles[i]!, summary: 'summary' })),
@@ -108,7 +110,7 @@ for (const [locale, heading] of [
           await expect(page).toHaveTitle(`${heading} · curryxu`)
           await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
             'href',
-            `${SITE}/ranking`,
+            `${baseURL}/ranking`,
           )
           await expect(page.locator('meta[name="robots"]')).toHaveCount(0)
           await expect(ranks(page)).toHaveText(['1', '2', '3', '4'])
