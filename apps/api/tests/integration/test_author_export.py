@@ -5,6 +5,7 @@ Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import uuid
@@ -28,6 +29,7 @@ from tests.integration.admin_client import (
     STRANGER,
     WRITER,
     WRITER_B,
+    add_writer,
     admin_client,
     build_app,
     same_app_client,
@@ -205,7 +207,9 @@ async def test_导出自己的内容__导出内容_站长只有归属为空的(
     await _create(writer, "linyi-draft", "林一的正文")
     rows = await stored_rows(db_session)
     for row in rows["media"]:
-        bucket.put_object(Bucket=BUCKET, Key=f"media/{row['id'].hex}.png", Body=b"x")
+        bucket.put_object(
+            Bucket=BUCKET, Key=f"media/{row['id'].hex}.png", Body=b"x" * row["size_bytes"]
+        )
     drafts = {
         f"drafts/{row['id']}.md"
         for row in rows["post_working_copies"]
@@ -243,8 +247,9 @@ async def test_导出自己的内容__导出内容_没有内容时只含资料(w
 
 async def test_导出自己的内容__超过次数与未登录(app: FastAPI, writer: httpx.AsyncClient) -> None:
     now = datetime(2026, 12, 1, 10, tzinfo=UTC)
-    app.state.clock = lambda: now
-    for _ in range(3):
+    # 15 minutes apart, so that each one is a new export
+    for minutes in (0, 15, 30):
+        app.state.clock = lambda minutes=minutes: now + timedelta(minutes=minutes)
         await _download(writer)
     app.state.clock = lambda: now + timedelta(hours=1)
 
@@ -298,7 +303,9 @@ async def test_导出自己的内容__图片存储故障(
         bucket.put_object(Bucket=BUCKET, Key=_key(image), Body=original)
 
     # none of the failures was counted
-    for _ in range(3):
+    now = app.state.clock()
+    for minutes in (0, 15, 30):
+        app.state.clock = lambda minutes=minutes: now + timedelta(minutes=minutes)
         await _download(writer)
     assert app.state.reader_memory.used == 0
 
@@ -377,7 +384,9 @@ async def test_导出自己的内容__导出内容_只含调用者的行(
     await _create(writer, "mine", "正文")
     rows = await stored_rows(db_session)
     for row in rows["media"]:
-        bucket.put_object(Bucket=BUCKET, Key=f"media/{row['id'].hex}.png", Body=b"x")
+        bucket.put_object(
+            Bucket=BUCKET, Key=f"media/{row['id'].hex}.png", Body=b"x" * row["size_bytes"]
+        )
 
     async with same_app_client(app, sub=WRITER_B) as other:
         files = await _download(other)
@@ -389,3 +398,211 @@ async def test_导出自己的内容__导出内容_只含调用者的行(
         "profile.json",
         *(f"drafts/{r['id']}.md" for r in rows["post_working_copies"] if r["user_id"] == WRITER),
     }
+
+
+async def _changed(client: httpx.AsyncClient) -> httpx.Response:
+    """The export asked for after the content changed, so that it can only be a new one."""
+    await _create(client, f"more-{uuid.uuid4().hex}", "新内容")
+    return await client.get(_EXPORT)
+
+
+async def _left(client: httpx.AsyncClient) -> int:
+    """How many more exports the account gets."""
+    for left in range(4):
+        response = await _changed(client)
+        if response.status_code == 429:
+            return left
+        assert response.status_code == 200, response.text
+    raise AssertionError("no limit")
+
+
+async def _retry_after(client: httpx.AsyncClient) -> int:
+    seconds: int = (await client.get(_STATUS)).json()["retryAfterSeconds"]
+    return seconds
+
+
+async def test_同一份导出只算一次__下载程序多次索要(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    await _upload(writer)
+    for _ in range(2):
+        with pytest.raises(BaseException):  # noqa: B017  # however the server reports the loss
+            await _raw_export(app, [], lost_after=2)
+
+    whole = [await writer.get(_EXPORT) for _ in range(3)]
+
+    assert [response.status_code for response in whole] == [200] * 3
+    assert len({response.content for response in whole}) == 1
+    assert await _left(writer) == 2
+
+
+async def test_同一份导出只算一次__次数用完仍能重下(writer: httpx.AsyncClient) -> None:
+    for _ in range(2):
+        assert (await _changed(writer)).status_code == 200
+    third = await _changed(writer)
+
+    assert await _retry_after(writer) == 0
+    again = await writer.get(_EXPORT)
+
+    assert again.status_code == 200, again.text
+    assert again.content == third.content
+
+
+async def test_同一份导出只算一次__不能无限重新打包(writer: httpx.AsyncClient) -> None:
+    for _ in range(2):
+        assert (await _changed(writer)).status_code == 200
+    assert (await _changed(writer)).status_code == 200
+    for _ in range(29):
+        assert (await writer.get(_EXPORT)).status_code == 200
+
+    refused = await writer.get(_EXPORT)
+
+    assert (refused.status_code, refused.json()["code"]) == (429, "export_limit")
+    assert await _retry_after(writer) > 0
+
+
+async def test_同一份导出只算一次__内容变了或过了时限(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    now = datetime(2026, 12, 1, 10, tzinfo=UTC)
+    app.state.clock = lambda: now
+    first = await writer.get(_EXPORT)
+    second = await _changed(writer)
+    assert second.content != first.content
+    app.state.clock = lambda: now + timedelta(minutes=15)
+
+    third = await writer.get(_EXPORT)
+
+    assert third.status_code == 200, third.text
+    assert third.headers["etag"] != second.headers["etag"]
+    assert await _left(writer) == 0
+
+
+async def test_同一份导出只算一次__同时要只计一次(writer: httpx.AsyncClient) -> None:
+    await _upload(writer)
+
+    responses = await asyncio.gather(*(writer.get(_EXPORT) for _ in range(5)))
+
+    assert [response.status_code for response in responses] == [200] * 5
+    assert len({response.content for response in responses}) == 1
+    assert await _left(writer) == 2
+
+
+async def test_同一份导出只算一次__账号之间不共用(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    # neither has a profile or anything written: the same content, byte for byte
+    await add_writer(db_session, WRITER_B)
+    async with (
+        same_app_client(app, sub=AUTHOR) as owner,
+        same_app_client(app, sub=WRITER_B) as other,
+    ):
+        assert await _download(owner) == await _download(other)
+
+    assert set(app.state.export_counts._counters) == {"", WRITER_B}
+
+
+async def test_同一份导出只算一次__退出后忘掉打开的那份(
+    app: FastAPI, writer: httpx.AsyncClient
+) -> None:
+    await _download(writer)
+    assert WRITER in app.state.export_counts._open
+
+    left = await writer.post(f"{_STATUS}/leave", json={"keepPublished": False, "confirm": True})
+
+    assert left.status_code == 204, left.text
+    assert WRITER not in app.state.export_counts._open
+
+
+async def test_导出可续传__分段取得(app: FastAPI, writer: httpx.AsyncClient) -> None:
+    await _create(writer, "mine", "正文" * 100)
+    await _upload(writer)
+
+    asked = await writer.head(_EXPORT)
+
+    assert asked.status_code == 200, asked.text
+    assert asked.content == b""
+    assert asked.headers["accept-ranges"] == "bytes"
+    assert asked.headers["cache-control"] == "private, no-store"
+    size, tag = int(asked.headers["content-length"]), asked.headers["etag"]
+    third = size // 3
+    parts = []
+    for start, end in ((0, third - 1), (third, 2 * third - 1), (2 * third, size - 1)):
+        part = await writer.get(_EXPORT, headers={"Range": f"bytes={start}-{end}", "If-Range": tag})
+        assert part.status_code == 206, part.text
+        assert part.headers["content-range"] == f"bytes {start}-{end}/{size}"
+        assert part.headers["content-length"] == str(end - start + 1)
+        assert part.headers["etag"] == tag
+        parts.append(part.content)
+        # a range that ends inside an image gives its bytes back all the same
+        assert app.state.reader_memory.used == 0
+    whole = await writer.get(_EXPORT)
+    assert (whole.headers["content-length"], whole.headers["etag"]) == (str(size), tag)
+    assert whole.headers["accept-ranges"] == "bytes"
+    assert b"".join(parts) == whole.content
+    with zipfile.ZipFile(io.BytesIO(whole.content)) as archive:
+        assert archive.testzip() is None
+    assert await _left(writer) == 2
+
+
+async def test_导出可续传__内容已变的续传(writer: httpx.AsyncClient) -> None:
+    first = await writer.get(_EXPORT, headers={"Range": "bytes=0-9"})
+    assert first.status_code == 206, first.text
+    await _create(writer, "mine", "正文")
+
+    rest = await writer.get(
+        _EXPORT, headers={"Range": "bytes=10-", "If-Range": first.headers["etag"]}
+    )
+
+    assert rest.status_code == 200, rest.text
+    assert rest.headers["etag"] != first.headers["etag"]
+    assert int(rest.headers["content-length"]) == len(rest.content)
+    with zipfile.ZipFile(io.BytesIO(rest.content)) as archive:
+        assert archive.testzip() is None
+
+
+async def test_导出可续传__范围超出文件(writer: httpx.AsyncClient) -> None:
+    size = len((await writer.get(_EXPORT)).content)
+
+    refused = await writer.get(_EXPORT, headers={"Range": f"bytes={size}-"})
+
+    assert refused.status_code == 416, refused.text
+    assert refused.headers["content-range"] == f"bytes */{size}"
+    assert refused.headers["content-type"] == "application/problem+json"
+    assert refused.json()["code"] == "range_not_satisfiable"
+
+
+@pytest.mark.parametrize("header", ["bytes=0-1,3-4", "bytes=5-4", "lines=0-1"])
+async def test_导出可续传__不认的范围给整份(writer: httpx.AsyncClient, header: str) -> None:
+    response = await writer.get(_EXPORT, headers={"Range": header})
+
+    assert response.status_code == 200, response.text
+    assert "content-range" not in response.headers
+    assert int(response.headers["content-length"]) == len(response.content)
+
+
+async def test_导出可续传__后缀超长(writer: httpx.AsyncClient) -> None:
+    response = await writer.get(_EXPORT, headers={"Range": "bytes=-1000000"})
+
+    assert response.status_code == 206, response.text
+    size = len(response.content)
+    assert response.headers["content-range"] == f"bytes 0-{size - 1}/{size}"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.testzip() is None
+
+
+async def test_导出自己的内容__图片大小不符时中断(
+    app: FastAPI, writer: httpx.AsyncClient, bucket: Any
+) -> None:
+    images = [await _upload(writer, 4), await _upload(writer, 5)]
+    later = max(images, key=lambda image: uuid.UUID(image["id"]))
+    bucket.put_object(Bucket=BUCKET, Key=_key(later), Body=b"x")
+    sent: list[Message] = []
+
+    with pytest.raises(Exception, match="export interrupted"):
+        await _raw_export(app, sent)
+
+    assert all(message["more_body"] for message in sent[1:])
+    with pytest.raises(zipfile.BadZipFile):
+        zipfile.ZipFile(io.BytesIO(b"".join(message["body"] for message in sent[1:])))
+    assert app.state.reader_memory.used == 0

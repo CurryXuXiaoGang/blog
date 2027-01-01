@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from fastapi.responses import StreamingResponse
@@ -28,13 +28,17 @@ class _Download(StreamingResponse):
     """Closes what it streams however the sending ends, so that a lost connection gives the
     image's bytes back at once."""
 
-    def __init__(self, content: AsyncGenerator[bytes]) -> None:
+    def __init__(
+        self, content: AsyncGenerator[bytes], status_code: int, headers: dict[str, str]
+    ) -> None:
         super().__init__(
             content,
+            status_code=status_code,
             media_type="application/zip",
             headers={
                 "Content-Disposition": 'attachment; filename="my-blog-content.zip"',
                 "X-Content-Type-Options": "nosniff",
+                **headers,
             },
         )
         self._content = content
@@ -60,29 +64,55 @@ async def read_my_data(
     )
 
 
-# a GET without an origin check, so that the browser can open it (design D15)
+async def _nothing() -> AsyncGenerator[bytes]:
+    empty: tuple[bytes, ...] = ()
+    for piece in empty:
+        yield piece
+
+
+_ZIP: dict[str, Any] = {
+    "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}
+}
+
+
+# a GET without an origin check, so that the browser can open it (design D15); HEAD is how a
+# download manager asks for the size, and is left out of the generated client
+@my_data_router.head("/export", response_class=Response, include_in_schema=False)
 @my_data_router.get(
     "/export",
     response_class=Response,
-    responses={
-        200: {"content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
-        **problem_responses(429),
-    },
+    responses={200: _ZIP, 206: _ZIP, **problem_responses(416, 429)},
 )
 async def export_my_content(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> Response:
     state = request.app.state
-    return _Download(
-        await service.export_content(
-            session,
-            state.storage,
-            state.reader_memory,
-            state.export_counts,
-            state.clock(),
-            current_writer(request).owner_id,
-        )
+    size_only = request.method == "HEAD"
+    found = await service.export_content(
+        session,
+        state.storage,
+        state.reader_memory,
+        state.export_counts,
+        state.clock,
+        current_writer(request).owner_id,
+        size_only=size_only,
+        range_header=request.headers.get("range"),
+        if_range=request.headers.get("if-range"),
     )
+    status, headers = 200, {"ETag": found.etag}
+    if found.length is not None:
+        headers["Accept-Ranges"] = "bytes"
+        headers["Content-Length"] = str(found.length)
+        if found.span:
+            start, end = found.span
+            status = 206
+            headers["Content-Range"] = f"bytes {start}-{end}/{found.length}"
+            headers["Content-Length"] = str(end - start + 1)
+    stream = found.stream
+    if size_only:
+        await stream.aclose()  # never started: nothing is read for a size
+        stream = _nothing()
+    return _Download(stream, status, headers)
 
 
 @my_data_router.post(

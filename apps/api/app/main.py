@@ -10,6 +10,7 @@ import httpx
 from fastapi import FastAPI
 
 from app import probes
+from app.content.author_data.downloads import ExportCounts
 from app.content.author_data.service import account_cleanup, run_sweep
 from app.content.inbox.processor import run_inbox
 from app.content.inbox.service import DraftStore
@@ -134,7 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.export_rate = KeyedWindowCounter(5, 3600)  # a reader's own data, for each account
     # an author's downloads of their own content in 24 hours, keyed by account id (design D8);
     # not export_rate, which limits a reader's data. A restart counts from nothing
-    app.state.export_counts = KeyedWindowCounter(3, 86400)
+    app.state.export_counts = ExportCounts()
     # every counter kept by account id, for the loop that clears them; later ones append here
     app.state.account_counters = [
         app.state.export_counts,

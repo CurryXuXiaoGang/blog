@@ -541,13 +541,20 @@ async def _answers(
     answers = {}
     for method, path in sorted(operations):
         response = await client.request(method, _address(path))
-        is_json = "json" in response.headers.get("content-type", "")
+        # an answer to HEAD has no body, so no code to read
+        is_json = method != "HEAD" and "json" in response.headers.get("content-type", "")
         answers[method, path] = (
             response.status_code,
             response.json().get("code") if is_json else None,
             response.headers.get("cache-control"),
         )
     return answers
+
+
+def _refused(
+    operations: set[tuple[str, str]], status: int, code: str
+) -> dict[tuple[str, str], tuple[int, str | None, str | None]]:
+    return {(m, p): (status, None if m == "HEAD" else code, _NO_STORE) for m, p in operations}
 
 
 async def test_写作接口只对作者开放__每一个注册的写作路由都拒绝未登录请求(
@@ -573,7 +580,7 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
     async with admin_client(postgres_url, cookie=None, app=app) as client:
         answers = await _answers(client, operations)
 
-    assert answers == dict.fromkeys(operations, (401, "unauthenticated", _NO_STORE))
+    assert answers == _refused(operations, 401, "unauthenticated")
 
 
 @pytest.mark.parametrize(
@@ -592,4 +599,4 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
     async with admin_client(postgres_url, mfa=mfa, sub=sub, app=app) as client:
         answers = await _answers(client, operations)
 
-    assert answers == dict.fromkeys(operations, (403, code, _NO_STORE))
+    assert answers == _refused(operations, 403, code)
