@@ -6,7 +6,15 @@ import AxeBuilder from '@axe-core/playwright'
 import { test, expect } from '@playwright/test'
 import { signIn } from './auth'
 import { screenshot } from './image-samples'
-import { clearMedia, clearPosts, clearWorkingCopies, compose, seedPosts } from './seed'
+import {
+  clearAuthors,
+  clearMedia,
+  clearPosts,
+  clearWorkingCopies,
+  compose,
+  seedAuthor,
+  seedPosts,
+} from './seed'
 
 const UNKNOWN_BOT = { 'User-Agent': 'UnknownBot/1.0' }
 const PUBLISHED_AT = '2026-12-20T04:00:00Z'
@@ -123,7 +131,7 @@ test.describe('分享图的选择 / 图片可匿名读取', () => {
 
 // ─── 文章结构化数据 ────────────────────────────────────────────────────────────
 
-test('文章结构化数据 / 字段取值', async ({ request }) => {
+test('文章结构化数据 / 字段取值', async ({ request, baseURL }) => {
   seedPosts([{ slug: 'a', title: '第一篇', summary: '这是摘要', publishedAt: PUBLISHED_AT }])
 
   const html = await (await request.get('/posts/a/')).text()
@@ -135,7 +143,7 @@ test('文章结构化数据 / 字段取值', async ({ request }) => {
     headline: '第一篇',
     description: '这是摘要',
     inLanguage: 'zh-CN',
-    author: { name: 'curry' },
+    author: { '@type': 'Person', name: 'curry', url: `${baseURL}/authors/curry/` },
     image: shared(html, 'og:image'),
     mainEntityOfPage: /<link rel="canonical" href="([^"]+)"/.exec(html)![1],
   })
@@ -158,6 +166,41 @@ test('站点地图与订阅源 经站点 / 含已发布文章，不含草稿', a
     expect(xml, path).not.toContain('secret-draft')
     expect(xml, path).not.toContain('没发布的草稿')
   }
+})
+
+test.describe('开关开启时的作者', () => {
+  test.beforeEach(() => {
+    seedAuthor({ userId: 'e2e-author-linyi', handle: 'linyi', name: '林一' })
+    seedPosts([
+      { slug: 'own', title: '站长的一篇', publishedAt: PUBLISHED_AT },
+      { slug: 'lin', title: '林一的一篇', publishedAt: PUBLISHED_AT, userId: 'e2e-author-linyi' },
+    ])
+  })
+  test.afterEach(() => clearAuthors())
+
+  test('站点地图 / 作者主页', async ({ request, baseURL }) => {
+    const xml = await (await request.get('/sitemap.xml')).text()
+    const addresses = [...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1])
+
+    expect(addresses.sort()).toEqual(
+      ['/', '/authors/curry/', '/authors/linyi/', '/posts/lin/', '/posts/own/'].map(
+        (path) => `${baseURL}${path}`,
+      ),
+    )
+    expect(xml).not.toContain('e2e-author')
+  })
+
+  test('订阅源内容 / 别的作者的条目', async ({ request }) => {
+    const xml = await (await request.get('/feed.xml')).text()
+    const entries = xml.split('<entry ').slice(1)
+    const authorOf = (slug: string) =>
+      /<author>\s*<name>([^<]*)<\/name>/.exec(
+        entries.find((entry) => entry.includes(`/posts/${slug}/`))!,
+      )?.[1]
+
+    expect([authorOf('own'), authorOf('lin')]).toEqual(['curry', '林一'])
+    expect(xml).not.toContain('e2e-author')
+  })
 })
 
 // ─── 站点地图与订阅源的缓存与限流，经站点 ──────────────────────────────────────

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from pydantic import Field
+
 from app.content.models import Language
 from app.core.schemas import CamelModel
 
@@ -37,6 +39,8 @@ class PostDetail(PostSummary):
     previous: PostLink | None
     next: PostLink | None
     tags: list[str]
+    # Only with author profiles on: the account has no profile, so no one is to be named.
+    unsigned: bool = Field(default=False, exclude_if=lambda unsigned: not unsigned)
 
 
 class PostPage(CamelModel):

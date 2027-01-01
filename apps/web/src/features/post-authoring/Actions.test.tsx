@@ -786,3 +786,33 @@ describe('作者写的内容不翻译：确认框按所选语言', () => {
     expect(within(dialog()).getByText('Sample')).toHaveAttribute('lang', 'en')
   })
 })
+
+describe('每日发布上限', () => {
+  const USED_UP: AdminFailure = { kind: 'daily_publish_limit', limit: 5 }
+
+  it.each([
+    ['zh', '发布失败：今天已发布 5 篇，明天 00:00 后恢复'],
+    [
+      'en',
+      'Couldn’t publish: You’ve reached today’s limit of 5 published posts. Publishing resumes after 00:00 tomorrow',
+    ],
+  ] as const)('每日发布上限 / 第六篇的说明（%s）', (lang, told) => {
+    renderIn(
+      lang,
+      <Actions
+        controller={controller}
+        state={{
+          ...saved(DRAFT),
+          action: { kind: 'publish', failure: USED_UP, unsure: false, fields: FIELDS },
+        }}
+        blocked={false}
+        backupFailed={false}
+        onDeleted={onDeleted}
+        heading={{ focus() {}, rescue() {} }}
+        authUrl="https://curryxu.com"
+      />,
+    )
+
+    expect(screen.getByRole('alert').textContent).toBe(told)
+  })
+})

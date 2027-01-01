@@ -48,20 +48,31 @@ def _add_url(urlset: ElementTree.Element, address: str, updated_at: datetime | N
         ElementTree.SubElement(url, "lastmod").text = rfc3339(updated_at)
 
 
-async def sitemap_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
-    """The home page and every published post, as they are now."""
+async def sitemap_xml(session: AsyncSession, *, public_site_url: str, with_authors: bool) -> bytes:
+    """The home page, every published post and, `with_authors`, their authors' pages."""
     rows = await repositories.list_published_addresses(session)
     urlset = ElementTree.Element("urlset", xmlns=_SITEMAP)
-    newest = max((updated_at for _, updated_at in rows), default=None)
+    newest = max((updated_at for _, updated_at, _ in rows), default=None)
     _add_url(urlset, f"{public_site_url}/", newest)
-    for slug, updated_at in rows:
+    pages: dict[str, datetime] = {}
+    for slug, updated_at, handle in rows:
         _add_url(urlset, services.public_url(public_site_url, slug), updated_at)
+        if with_authors and handle:
+            pages[handle] = max(updated_at, pages.get(handle, updated_at))
+    for handle, updated_at in pages.items():
+        _add_url(urlset, f"{public_site_url}/authors/{handle}/", updated_at)
     return _serialize(urlset)
 
 
-def author_of(user_id: str | None) -> str:
-    """Who wrote a post of this owner: the one place that says so."""
-    return services.FORMER_AUTHOR if user_id == KEPT_OWNER else "curry"
+def author_of(user_id: str | None, pen_name: str | None, *, with_authors: bool) -> str:
+    """Who wrote a post, as the feed names them: the one place that says so."""
+    # before the switch is looked at, or the post would pass for the site owner's
+    if user_id == KEPT_OWNER:
+        return services.FORMER_AUTHOR
+    if not with_authors:
+        return "curry"
+    # a name can be nothing but characters XML cannot hold
+    return clean_xml(pen_name or "") or "curryxu"
 
 
 def _add_text(parent: ElementTree.Element, name: str, text: str) -> ElementTree.Element:
@@ -74,7 +85,7 @@ def _add_link(parent: ElementTree.Element, rel: str, address: str) -> None:
     ElementTree.SubElement(parent, "link", rel=rel, href=clean_xml(address))
 
 
-async def feed_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
+async def feed_xml(session: AsyncSession, *, public_site_url: str, with_authors: bool) -> bytes:
     """The newest published posts by their summaries, the same for every reader."""
     rows = await repositories.list_feed_entries(session, limit=_FEED_LENGTH)
     home = f"{public_site_url}/"
@@ -85,7 +96,7 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
     _add_text(feed, "updated", rfc3339(max((row.updated_at for row in rows), default=_NEVER)))
     _add_link(feed, "alternate", home)
     _add_link(feed, "self", f"{public_site_url}/feed.xml")
-    for post_id, slug, title, summary, language, published_at, updated_at, user_id in rows:
+    for post_id, slug, title, summary, language, published_at, updated_at, user_id, name in rows:
         assert published_at  # the published_at_set constraint covers published posts
         entry = ElementTree.SubElement(feed, "entry", {"xml:lang": language_tag(language)})
         _add_text(entry, "id", f"urn:uuid:{post_id}")
@@ -94,5 +105,6 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str) -> bytes:
         _add_text(entry, "published", rfc3339(published_at))
         _add_text(entry, "updated", rfc3339(updated_at))
         _add_text(entry, "summary", summary).set("type", "text")
-        _add_text(ElementTree.SubElement(entry, "author"), "name", author_of(user_id))
+        author = author_of(user_id, name, with_authors=with_authors)
+        _add_text(ElementTree.SubElement(entry, "author"), "name", author)
     return _serialize(feed)

@@ -44,21 +44,31 @@ def clean_query(raw: str) -> str:
 
 
 async def search_posts(
-    session: AsyncSession, index: SearchIndex, query: str, *, page: int, page_size: int
+    session: AsyncSession,
+    index: SearchIndex,
+    query: str,
+    *,
+    page: int,
+    page_size: int,
+    with_authors: bool,
 ) -> SearchPage:
     """Posts that contain every term of `query`, which `clean_query` has passed."""
     posts = await index.snapshot(session)
-    return await asyncio.to_thread(_search, posts, query, page, page_size)
+    return await asyncio.to_thread(_search, posts, query, page, page_size, with_authors)
 
 
-def _search(posts: list[IndexedPost], query: str, page: int, page_size: int) -> SearchPage:
+def _search(
+    posts: list[IndexedPost], query: str, page: int, page_size: int, with_authors: bool
+) -> SearchPage:
     try:
         patterns = term_patterns(_distinct(query))
         found = [p for p in posts if matches(patterns, p.title, p.summary, p.body)]
         found.sort(key=lambda post: (_score(patterns, post), post.published_at), reverse=True)
         offset = (page - 1) * page_size
         return SearchPage(
-            items=[_hit(patterns, post) for post in found[offset : offset + page_size]],
+            items=[
+                _hit(patterns, post, with_authors) for post in found[offset : offset + page_size]
+            ],
             total=len(found),
             page=page,
             page_size=page_size,
@@ -83,13 +93,14 @@ def _score(patterns: list[re.Pattern[str]], post: IndexedPost) -> int:
     return sum(weight for p in patterns for field, weight in fields if p.search(field))
 
 
-def _hit(patterns: list[re.Pattern[str]], post: IndexedPost) -> SearchHit:
+def _hit(patterns: list[re.Pattern[str]], post: IndexedPost, with_authors: bool) -> SearchHit:
     return SearchHit(
         slug=post.slug,
         title=_segments(mark(patterns, post.title)),
         published_at=post.published_at.astimezone(UTC),
         snippet=_segments(snippet(patterns, post.body, post.summary)),
         language=cast(Language, post.language),
+        author=post.author if with_authors else None,
     )
 
 
@@ -97,7 +108,9 @@ def _segments(segments: list[TextSegment]) -> list[Segment]:
     return [Segment(text=segment.text, hit=segment.hit) for segment in segments]
 
 
-async def related_posts(session: AsyncSession, index: SearchIndex, slug: str) -> RelatedPosts:
+async def related_posts(
+    session: AsyncSession, index: SearchIndex, slug: str, *, with_authors: bool
+) -> RelatedPosts:
     posts = await index.snapshot(session)
     current = next((post for post in posts if post.slug == slug), None)
     if current is None:
@@ -111,6 +124,7 @@ async def related_posts(session: AsyncSession, index: SearchIndex, slug: str) ->
                 title=post.title,
                 published_at=post.published_at.astimezone(UTC),
                 language=cast(Language, post.language),
+                author=post.author if with_authors else None,
             )
             for post in ranked
         ]

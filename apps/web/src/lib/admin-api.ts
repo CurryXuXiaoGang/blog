@@ -11,6 +11,7 @@ import {
   getAdminPost,
   getAdminProfile,
   leaveWriting,
+  getAdminQuota,
   listAdminMedia,
   listAdminPosts,
   listAdminTags,
@@ -26,6 +27,7 @@ import {
   type AdminMediaPage,
   type AdminPost as ApiPost,
   type AdminPostPage,
+  type AdminQuota,
   type AdminTags,
   type FieldError,
   type MyData,
@@ -55,6 +57,10 @@ export type AdminFailure =
         | 'profiles_off'
         | 'profile_missing'
     }
+  /** A new draft past the number an invited writer may keep. */
+  | { kind: 'draft_limit'; limit: number }
+  /** A first publication past the number an invited writer may make in a day. */
+  | { kind: 'daily_publish_limit'; limit: number }
   /** An upload or restore refused for a reason the author gets to see, as the API's code. */
   | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
@@ -84,13 +90,21 @@ export type AdminPost = Omit<ApiPost, Later> & Partial<Pick<ApiPost, Later>>
 /** What the generated client resolves to; without a response the request got no answer. */
 type Outcome<T> = { data?: T; error?: unknown; response?: Response }
 
+/** What publish, unpublish and discard share; the errors each declares differ. */
+type Action = (sent: {
+  baseUrl: string
+  signal: AbortSignal
+  path: { post_id: string }
+  body: { version: number }
+}) => Promise<Outcome<ApiPost>>
+
 // Same origin, so the browser sends the login cookie by itself. Built anew for every attempt,
 // because a timeout signal starts counting when it is made.
 const options = () => ({ baseUrl: '', signal: AbortSignal.timeout(10000) })
 
 function classify(status: number, error: unknown): AdminFailure {
   // A forwarding failure answers with plain text, which has none of these.
-  const { code, current, errors } = (error ?? {}) as Partial<ProblemDetails>
+  const { code, current, errors, params } = (error ?? {}) as Partial<ProblemDetails>
   if (status === 403 && (code === 'mfa_required' || code === 'not_author')) return { kind: code }
   if (status === 503 && code === 'auth_unavailable') return { kind: code }
   if (status === 404) {
@@ -103,9 +117,15 @@ function classify(status: number, error: unknown): AdminFailure {
       const { version, savedAt, status } = current
       return { kind: 'conflict', version, savedAt, status }
     }
+    if (code === 'draft_limit' && params?.limit !== undefined) {
+      return { kind: code, limit: params.limit }
+    }
     if (code === 'id_in_use' || code === 'not_published' || code === 'not_draft') {
       return { kind: code }
     }
+  }
+  if (status === 429 && code === 'daily_publish_limit' && params?.limit !== undefined) {
+    return { kind: code, limit: params.limit }
   }
   if (status === 410 && code === 'post_deleted') return { kind: 'deleted' }
   if (status === 400 && (code === 'validation_failed' || code === 'slug_taken')) {
@@ -165,7 +185,7 @@ export function createAdminApi(authUrl: string) {
     return { ok: true, data: read(data as T, response.status) }
   }
 
-  const act = (action: typeof publishAdminPost, id: string, version: number) =>
+  const act = (action: Action, id: string, version: number) =>
     call<AdminPost>(() => action({ ...options(), path: { post_id: id }, body: { version } }))
 
   /** Longer than the others, and telling a slow network apart from none. */
@@ -197,6 +217,8 @@ export function createAdminApi(authUrl: string) {
   return {
     /** Which account this is. An API from before it answers 404. */
     me: () => call<AdminMe>(() => getAdminMe(options())),
+    /** The caller's own usage and limits. An API from before them answers 404. */
+    quota: () => call<AdminQuota>(() => getAdminQuota(options())),
     imageReadable,
     /** What the export-or-leave page needs to know; also renews an expired login for a download. */
     myData: () => call<MyData>(() => readMyData(options())),

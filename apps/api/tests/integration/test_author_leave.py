@@ -815,7 +815,9 @@ async def test_退出写作__退出时仍有写请求_退出在前(
 
 
 async def test_退出写作__退出时仍有写请求_渠道替换也要在名单里(db_session: AsyncSession) -> None:
-    drafts = AdminService(db_session, public_site_url=SITE, owner_id=WRITER)
+    drafts = AdminService(
+        db_session, public_site_url=SITE, owner_id=WRITER, clock=lambda: datetime.now(UTC)
+    )
     data = CreateInput(id=uuid.uuid4(), slug="w", title="题", summary="摘", body_markdown="文")
 
     # nothing to replace, so no working copy is locked on the way

@@ -16,9 +16,10 @@ const backupKeys = () =>
 
 const list = vi.fn()
 const me = vi.fn()
+const quota = vi.fn()
 const profile = vi.fn()
 
-vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ list, me, profile }) }))
+vi.mock('@/lib/admin-api', () => ({ createAdminApi: () => ({ list, me, quota, profile }) }))
 
 function post(n: number, over: Partial<AdminPostSummary> = {}): AdminPostSummary {
   return {
@@ -71,6 +72,7 @@ beforeEach(() => {
   localStorage.clear()
   setBackupScope(null)
   me.mockReset().mockResolvedValue(account(null))
+  quota.mockReset().mockResolvedValue(failed({ kind: 'network' }))
   profile.mockReset().mockResolvedValue({ ok: false, failure: { kind: 'profiles_off' } })
   window.history.replaceState(null, '', '/write')
 })
@@ -656,6 +658,44 @@ describe('本机备份按账号分开', () => {
 
     expect(screen.getByText('示例 1')).toBeInTheDocument()
     expect(screen.queryByText('甲没保存的')).toBeNull()
+  })
+})
+
+describe('写作页显示我的额度', () => {
+  const card = () => screen.queryByRole('region', { name: '我的额度' })
+
+  it('写作页显示我的额度 / 显示与提示：受邀作者的页面有额度卡', async () => {
+    list.mockResolvedValue(found([post(1)]))
+    me.mockResolvedValue(account('a'))
+
+    await show()
+
+    expect(card()).toBeInTheDocument()
+  })
+
+  it.each([
+    ['站长', account(null)],
+    ['问账号失败', failed({ kind: 'network' })],
+    ['旧接口没有账号地址', failed({ kind: 'not_found' })],
+  ])('写作页显示我的额度 / %s：不请求也不显示额度', async (_, answered) => {
+    list.mockResolvedValue(found([post(1)]))
+    me.mockResolvedValue(answered)
+
+    await show()
+
+    expect(card()).toBeNull()
+    expect(quota).not.toHaveBeenCalled()
+  })
+
+  it('写作页显示我的额度 / 额度读取失败：文章列表照常', async () => {
+    list.mockResolvedValue(found([post(1)]))
+    me.mockResolvedValue(account('a'))
+
+    await show()
+
+    expect(card()).toHaveTextContent('额度暂时读不出来')
+    expect(screen.getByText('示例 1')).toBeInTheDocument()
+    expect(newLink()).toBeInTheDocument()
   })
 })
 

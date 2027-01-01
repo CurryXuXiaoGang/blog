@@ -15,8 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content import repositories
 from app.content.models import PostStatus, PostWorkingCopy
 from app.content.search import index, service
-from tests.integration.admin_client import admin_client, build_app
-from tests.integration.posts_factory import make_post
+from tests.integration.admin_client import WRITER, admin_client, build_app
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.test_credential_privacy import _everything_stored
 from tests.service_logs import served, traces_of
 
@@ -417,3 +417,82 @@ async def test_公开接口给出文章语言__只改语言更新后立即生效
     await db_session.commit()
 
     assert [hit["language"] for hit in (await _search(client, "缓存")).json()["items"]] == ["en"]
+
+
+_LINYI = {"name": "林一", "handle": "linyi", "departed": False}
+
+
+async def _written(session: AsyncSession) -> None:
+    """One post by 林一, who has a profile."""
+    await make_profile(session, "linyi", "林一", user_id=WRITER)
+    await make_post(session, "a", published_at=_T, title="FastAPI 入门", user_id=WRITER)
+
+
+async def test_搜索结果与相关文章署名__结果带笔名(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _written(db_session)
+
+    response = await _search(reader, "FastAPI")
+
+    assert [item["author"] for item in response.json()["items"]] == [_LINYI]
+    assert WRITER not in response.text
+
+
+async def test_搜索结果与相关文章署名__搜笔名不命中(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _written(db_session)
+
+    assert await _slugs(reader, "林一") == []
+
+
+async def test_搜索结果与相关文章署名__改笔名后(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _written(db_session)
+    first = await _search(reader, "FastAPI")
+
+    # the post itself is untouched, so its text stays cached
+    await make_profile(db_session, "linyi", "林二", user_id=WRITER)
+    again = await _search(reader, "FastAPI")
+
+    assert [item["author"]["name"] for item in first.json()["items"]] == ["林一"]
+    assert [item["author"]["name"] for item in again.json()["items"]] == ["林二"]
+    assert again.headers["etag"] != first.headers["etag"]
+
+
+async def test_搜索结果与相关文章署名__归属账号没有资料(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_post(db_session, "a", published_at=_T, title="FastAPI 入门", user_id=WRITER)
+
+    [item] = (await _search(reader, "FastAPI")).json()["items"]
+
+    assert set(item) == {"slug", "title", "publishedAt", "snippet", "language"}
+    assert item["slug"] == "a"
+
+
+async def test_搜索结果与相关文章署名__开关关闭(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    await _written(db_session)
+
+    [item] = (await _search(client, "FastAPI")).json()["items"]
+
+    assert set(item) == {"slug", "title", "publishedAt", "snippet", "language"}
+
+
+async def test_搜索结果与相关文章署名__站长的文章(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    for slug in ("a", "b", "c"):
+        await make_post(db_session, slug, published_at=_T, title="FastAPI 缓存", body="缓存失效")
+    owner = {"name": "curry", "handle": "curry", "departed": False}
+
+    found = (await _search(reader, "FastAPI")).json()["items"]
+    related = (await reader.get("/api/v1/posts/a/related")).json()["items"]
+
+    assert [item["author"] for item in found] == [owner] * 3
+    assert [item["author"] for item in related] == [owner] * 2

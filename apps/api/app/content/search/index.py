@@ -12,6 +12,7 @@ from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories
+from app.content.schemas import Byline
 from app.content.search.budget import CpuBudget, OverBudgetError
 from app.content.search.plain import plain_text
 from app.content.search.related import features
@@ -37,6 +38,7 @@ class IndexedPost:
     features: Counter[str]
     tags: frozenset[str] = frozenset()
     language: str = "zh"
+    author: Byline | None = None
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,7 @@ class SearchIndex:
             texts = self._texts
 
         posts: list[IndexedPost] = []
-        for post_id, updated_at, published_at, slug, tag_keys, language in versions:
+        for post_id, updated_at, published_at, slug, tag_keys, language, name, handle in versions:
             text = texts.get((post_id, updated_at))
             if text is None:
                 continue  # unpublished between the two queries
@@ -101,6 +103,10 @@ class SearchIndex:
                     features=text.features,
                     tags=frozenset(tag_keys),
                     language=language,
+                    # both columns are NOT NULL: they are missing together, with the profile
+                    author=None
+                    if name is None
+                    else Byline(name=name, handle=handle, departed=False),
                 )
             )
         return posts

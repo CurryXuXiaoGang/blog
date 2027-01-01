@@ -297,6 +297,50 @@ export type AdminPostSummary = {
 };
 
 /**
+ * AdminQuota
+ *
+ * The caller's own usage next to their limits; a limit of None is no limit.
+ */
+export type AdminQuota = {
+    /**
+     * Drafts
+     */
+    drafts: number;
+    /**
+     * Draftslimit
+     */
+    draftsLimit: number | null;
+    /**
+     * Imagebytes
+     */
+    imageBytes: number;
+    /**
+     * Imagebyteslimit
+     */
+    imageBytesLimit: number;
+    /**
+     * Isowner
+     */
+    isOwner: boolean;
+    /**
+     * Publishedtoday
+     */
+    publishedToday: number;
+    /**
+     * Publisheslimit
+     */
+    publishesLimit: number | null;
+    /**
+     * Uploadslimit
+     */
+    uploadsLimit: number;
+    /**
+     * Uploadstoday
+     */
+    uploadsToday: number;
+};
+
+/**
  * AdminTags
  */
 export type AdminTags = {
@@ -548,6 +592,10 @@ export type PostDetail = {
      */
     title: string;
     /**
+     * Unsigned
+     */
+    unsigned?: boolean;
+    /**
      * Updatedat
      */
     updatedAt: string;
@@ -740,6 +788,7 @@ export type PublicAuthor = {
  * RelatedPost
  */
 export type RelatedPost = {
+    author?: Byline | null;
     /**
      * Language
      */
@@ -808,6 +857,7 @@ export type SaveInput = {
  * SearchHit
  */
 export type SearchHit = {
+    author?: Byline | null;
     /**
      * Language
      */
@@ -1706,6 +1756,10 @@ export type PublishAdminPostErrors = {
      */
     413: ProblemDetails;
     /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
      * Service Unavailable
      */
     503: ProblemDetails;
@@ -1865,6 +1919,47 @@ export type SaveAdminProfileResponses = {
 };
 
 export type SaveAdminProfileResponse = SaveAdminProfileResponses[keyof SaveAdminProfileResponses];
+
+export type GetAdminQuotaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/quota';
+};
+
+export type GetAdminQuotaErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetAdminQuotaError = GetAdminQuotaErrors[keyof GetAdminQuotaErrors];
+
+export type GetAdminQuotaResponses = {
+    /**
+     * Successful Response
+     */
+    200: AdminQuota;
+};
+
+export type GetAdminQuotaResponse = GetAdminQuotaResponses[keyof GetAdminQuotaResponses];
 
 export type ListAdminTagsData = {
     body?: never;

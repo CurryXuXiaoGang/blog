@@ -1,17 +1,24 @@
 import type { PostDetail } from '@/lib/api-client'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import { translate } from '@/lib/i18n/messages'
-import type { ShareImage } from '@/lib/page-metadata'
-
-/** Who wrote a post: curry (design D5), unless its writer left and it was kept anonymously. */
-export function authorName(post: PostDetail, lang: Lang = 'zh'): string {
-  return post.author?.departed ? translate(lang, 'formerAuthor') : 'curry'
-}
+import { siteUrl, type ShareImage } from '@/lib/page-metadata'
 
 /**
- * The BlogPosting data of an article, safe to put inside a <script> element (design D14). `lang`
- * is the interface's, for what the site itself says there.
+ * Who wrote a post: whoever left and kept it, without a page; else the pen name and author page;
+ * nobody for an unsigned post; the site's one name with the feature off. `lang` is the
+ * interface's, for what the site itself says there.
  */
+function authorData({ author, unsigned }: PostDetail, lang: Lang) {
+  // first: such a post is also unsigned, and must not pass for the site's
+  if (author?.departed) return { '@type': 'Person', name: translate(lang, 'formerAuthor') }
+  if (author) {
+    const url = `${siteUrl()}/authors/${author.handle}/`
+    return { '@type': 'Person', name: author.name, url }
+  }
+  return unsigned ? undefined : { '@type': 'Person', name: 'curry' }
+}
+
+/** The BlogPosting data of an article, safe to put inside a <script> element (design D14). */
 export function articleJsonLd(
   post: PostDetail,
   canonical: string,
@@ -27,7 +34,7 @@ export function articleJsonLd(
     datePublished: post.publishedAt,
     dateModified: post.updatedAt,
     inLanguage: htmlLang(post.language ?? 'zh'),
-    author: { '@type': 'Person', name: authorName(post, lang) },
+    author: authorData(post, lang),
     mainEntityOfPage: canonical,
   }).replace(/</g, '\\u003c')
 }

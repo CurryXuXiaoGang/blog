@@ -40,12 +40,11 @@ from app.core.quota import (
     lock_quota,
     seconds_to_next_day,
 )
+from app.core.quota.limits import SITE_IMAGE_BYTES, limits_for
 from app.core.storage import ObjectStorage, StorageUnavailable
 from app.core.writers import hold_membership
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
-TOTAL_LIMIT_BYTES = 2 * 1024**3
-DAILY_LIMIT = 50
 # how long a deleted image can be restored, and so still takes up room
 RECOVERY = timedelta(days=30)
 _CONTENT_TYPES = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif"}
@@ -79,10 +78,16 @@ def size_text(size: int) -> str:
     return f"{hundredths // 100}.{hundredths % 100:02d} GB"
 
 
-def _storage_full(total_bytes: int) -> ConflictError:
+def _limit_text(limit: int) -> str:
+    """A limit is a round number: whole GB as "2 GB", anything else in MB (design D11)."""
+    return f"{limit // 1024**3} GB" if limit % 1024**3 == 0 else f"{limit // 1024**2} MB"
+
+
+def _storage_full(total_bytes: int, limit: int) -> ConflictError:
     return ConflictError(
-        f"图片已用 {size_text(total_bytes)}（上限 2 GB）。删掉不用的图片，30 天后腾出空间",
-        extra={"code": "storage_full", "params": {"usedBytes": total_bytes}},
+        f"图片已用 {size_text(total_bytes)}（上限 {_limit_text(limit)}）。"
+        "删掉不用的图片，30 天后腾出空间",
+        extra={"code": "storage_full", "params": {"usedBytes": total_bytes, "limitBytes": limit}},
     )
 
 
@@ -177,6 +182,7 @@ class MediaService:
         self._memory = memory
         # whose images these are; None is the site owner. Public reading does not depend on it.
         self._owner_id = owner_id
+        self._limits = limits_for(is_owner=owner_id is None)
 
     async def upload(self, media_id: uuid.UUID, data: bytes) -> tuple[AdminMedia, bool]:
         """The stored image, and whether this request is the one that stored it."""
@@ -194,19 +200,19 @@ class MediaService:
             return self._view(existing, await self._usage(now)), False
 
         usage = await self._usage(now)
-        if usage.today_count >= DAILY_LIMIT:
+        limit = usage.daily_limit
+        if usage.today_count >= limit:
             raise TooManyRequestsError(
-                f"今天已传满 {DAILY_LIMIT} 张，明天 00:00 后恢复",
+                f"今天已传满 {limit} 张，明天 00:00 后恢复",
                 seconds_to_next_day(now),
-                extra={"code": "daily_limit", "params": {"limit": DAILY_LIMIT}},
+                extra={"code": "daily_limit", "params": {"limit": limit}},
             )
         image = await asyncio.to_thread(clean_image, data)
         size = len(image.data)
         # cleaning can add a padding byte to what was received
         if size > MAX_FILE_BYTES:
             raise PayloadTooLargeError
-        if usage.total_bytes + size > TOTAL_LIMIT_BYTES:
-            raise _storage_full(usage.total_bytes)
+        await self._check_bytes(size, usage, now)
 
         media = Media(
             id=media_id,
@@ -240,14 +246,13 @@ class MediaService:
             return
         now = self._clock()
         usage = await self._usage(now)
-        if usage.today_count + len(new) > DAILY_LIMIT:
-            left = max(DAILY_LIMIT - usage.today_count, 0)
+        if usage.today_count + len(new) > usage.daily_limit:
+            left = max(usage.daily_limit - usage.today_count, 0)
             raise TooManyRequestsError(
                 f"今天还能传 {left} 张，本包要 {len(new)} 张，明天 00:00 后恢复",
                 seconds_to_next_day(now),
             )
-        if usage.total_bytes + sum(new) > TOTAL_LIMIT_BYTES:
-            raise _storage_full(usage.total_bytes)
+        await self._check_bytes(sum(new), usage, now)
 
     async def find_public(self, name: str) -> Media:
         """The image at /media/`name`, if readers may see it; reads no bytes."""
@@ -453,14 +458,26 @@ class MediaService:
             return None
         return Reading(data, _CONTENT_TYPES[media.ext], release)
 
+    async def _check_bytes(self, size: int, usage: MediaUsage, now: datetime) -> None:
+        """Refuse `size` more bytes past the writer's own limit, then past the site's."""
+        if usage.total_bytes + size > usage.total_limit_bytes:
+            raise _storage_full(usage.total_bytes, usage.total_limit_bytes)
+        everyone = await repositories.stored_bytes_all(self._session, deleted_after=now - RECOVERY)
+        if everyone + size > SITE_IMAGE_BYTES:
+            # the sentence alone: no amount of anybody's
+            raise ConflictError("全站图片空间已满，请联系站长", extra={"code": "site_full"})
+
     async def _usage(self, now: datetime) -> MediaUsage:
+        """The writer's own."""
         return MediaUsage(
             total_bytes=await repositories.stored_bytes(
-                self._session, deleted_after=now - RECOVERY
+                self._session, deleted_after=now - RECOVERY, owner_id=self._owner_id
             ),
-            total_limit_bytes=TOTAL_LIMIT_BYTES,
-            today_count=await repositories.count_created_since(self._session, day_start(now)),
-            daily_limit=DAILY_LIMIT,
+            total_limit_bytes=self._limits.image_bytes,
+            today_count=await repositories.count_created_since(
+                self._session, day_start(now), owner_id=self._owner_id
+            ),
+            daily_limit=self._limits.daily_images,
         )
 
     def _view(self, media: Media, usage: MediaUsage) -> AdminMedia:

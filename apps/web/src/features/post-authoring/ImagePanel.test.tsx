@@ -910,6 +910,18 @@ describe('切换语言与插入图片', () => {
     expect(panel().textContent).not.toMatch(HAN)
   })
 
+  it('服务器原因用界面语言 / 全站满了', async () => {
+    api.uploadImage.mockResolvedValue(failed({ kind: 'refused', code: 'site_full' }))
+    await openIn('en')
+
+    await choose(file())
+
+    expect(added()).toHaveTextContent(
+      'Not uploaded: The site’s image storage is full. Contact the site owner',
+    )
+    expect(panel().textContent).not.toMatch(HAN)
+  })
+
   it('写作页面的英文界面 / 插图区的按钮、提示、描述框', async () => {
     api.uploadImage.mockResolvedValue(failed({ kind: 'login_required' }))
     await openIn('en')

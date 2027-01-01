@@ -178,4 +178,5 @@ async def get_post(
         previous=_link(previous),
         next=_link(following),
         tags=post.tags,
+        unsigned=with_authors and profile is None,
     )
