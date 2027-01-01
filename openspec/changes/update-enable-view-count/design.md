@@ -27,7 +27,8 @@
 | arch.md §5 测试分层 | 模板断言先红后绿；行为由既有 e2e 证明 | 否 |
 | arch.md §6 首屏体积 | 无代码改动；`post-quality` 端到端把关 | 否 |
 | arch.md §8 发布 | 合并即发布；回滚见 D3 | 否 |
-| design.md | 无新界面；打开后的页面截图检查 | 否 |
+| design.md | 无新界面；打开后的页面中英文截图检查 | 否 |
+| prod.md BR-13、AC-7 | 文字已有中英两套，由 `post-views.spec.ts`「中英两种」证明，两种语言截图 | 否 |
 
 ## Risks / Trade-offs
 
