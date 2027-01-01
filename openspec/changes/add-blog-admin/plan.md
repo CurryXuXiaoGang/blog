@@ -18,6 +18,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 第一段（现在做）：Task 1（含总后台待办与 `changed`）、页面的 Task 3 到 7 里不涉及停写、作者栏和资料审核的部分。Task 2、Task 8 和「从提交到公开」的验收是第二段。第一段的服务端在 `feature/add-blog-admin`，页面在 `feature/add-blog-admin-web` 同时写（协调者决定）。名单行用现有的 `lock_member`，见 design D10；下文的 `hold_membership(by_owner=True)` 以 D10 为准。
 
+页面另做 tasks 3.7（外部图片的链接，见 post-reading 增量）与各页面的中英文场景（BR-13、AC-7）。
+
 ## Global Constraints
 
 - 每个后台接口都用 `OwnerRoute`；别人得到的 404 与不存在的接口逐字节相同。

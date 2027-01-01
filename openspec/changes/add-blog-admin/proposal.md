@@ -22,6 +22,7 @@
 ### Modified Capabilities
 - `post-authoring`: 后台入口、预览
 - `owner-stats`: 总后台读等待审核的内容
+- `post-reading`: 别人文章里外部图片换成的链接写明是图片（协调者决定）
 - `integration-curryxu`: 打开后台页面时转交登录 Cookie
 
 ## Impact

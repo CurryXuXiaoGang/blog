@@ -7,3 +7,9 @@
 - 审核相关其余文件在 5e298406 上随 677 项一起通过。
 - `make api-contract`、`tsc --noEmit`（apps/web）通过；ruff、ruff format 通过，mypy 在 952529af 通过。
 - 没跑：`make check`、`make e2e`（交给草稿 PR）。
+
+## 第一段评审后的补充（2027-01-02）
+
+- 补测试（4a5f1250）：三处缺口、不在名单的作者三处都不算、`changed` 与通过后读者看到的一致。超过 50 篇已有 test_总后台读等待审核的内容__超过50篇。没有测出代码错误。
+- `uv run pytest tests/integration/test_site_admin_posts.py tests/integration/test_review_read.py`：80 过；ruff、ruff format、mypy 通过。
+- `openspec validate add-blog-admin --strict` 通过。
