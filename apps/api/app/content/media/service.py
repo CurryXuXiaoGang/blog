@@ -24,6 +24,7 @@ from app.content.media.schemas import (
     AdminMediaPost,
     MediaUsage,
 )
+from app.content.media.shown_images import cover_candidates as cover_candidates
 from app.content.media.thumbnails import (
     MAX_THUMBNAIL_BYTES,
     ThumbnailFailed,
@@ -130,6 +131,36 @@ def _alts(body: str, reference: str) -> list[str]:
         if alt and source.search(tag[0]):
             found.append((tag.start(), html.unescape(alt[1] or alt[2] or "")))
     return [text.strip() for _, text in sorted(found)]
+
+
+async def cover_urls(
+    session: AsyncSession, posts: Sequence[tuple[str | None, str]], *, public_site_url: str
+) -> list[str | None]:
+    """The small picture of each post given as (writer's account, text), with one query for all
+    (design D6)."""
+    # in a thread: the texts are long, and this runs for every list
+    candidates = await asyncio.to_thread(lambda: [cover_candidates(body) for _, body in posts])
+    wanted = {
+        (media_id, owner)
+        for (owner, _), images in zip(posts, candidates, strict=True)
+        for _, media_id in images
+    }
+    found = await repositories.find_owned_in_use(session, wanted) if wanted else []
+    by_id = {media.id: media for media in found}
+
+    def first(owner: str | None, images: list[tuple[str, uuid.UUID]]) -> str | None:
+        for address, media_id in images:
+            media = by_id.get(media_id)
+            if (
+                media
+                and media.user_id == owner
+                and media_url(media) == address
+                and gets_thumbnail(media.ext, media.width, media.height)
+            ):
+                return f"{public_site_url}/media/{media.id.hex}-thumb.jpg"
+        return None
+
+    return [first(owner, images) for (owner, _), images in zip(posts, candidates, strict=True)]
 
 
 def image_not_found(headers: dict[str, str] | None = None) -> NotFoundError:

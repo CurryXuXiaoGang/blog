@@ -109,10 +109,10 @@ _CONSOLE = {
 
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
 _SHOWN = {
-    "首页": {"title", "summary", "address", "tag"},
-    "标签页": {"title", "summary", "address", "tag"},
-    "按月归档": {"title", "summary", "address", "tag"},
-    "按作者": {"title", "summary", "address", "tag"},
+    "首页": {"title", "summary", "address", "tag", "image"},
+    "标签页": {"title", "summary", "address", "tag", "image"},
+    "按月归档": {"title", "summary", "address", "tag", "image"},
+    "按作者": {"title", "summary", "address", "tag", "image"},
     "标签数": {"tag"},
     "文章页": {"title", "summary", "body", "tag", "address", "image"},
     "上一篇": {"title", "address"},

@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime
 
-from sqlalchemy import Row, func, or_, select
+from sqlalchemy import Row, and_, func, or_, select
 from sqlalchemy import exists as sql_exists
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -135,6 +135,17 @@ async def find_in_use(
     statement = select(Media).where(
         Media.id.in_(media_ids), owned_by(Media.user_id, owner_id), Media.deleted_at.is_(None)
     )
+    return (await session.execute(statement)).scalars().all()
+
+
+async def find_owned_in_use(
+    session: AsyncSession, wanted: set[tuple[uuid.UUID, str | None]]
+) -> Sequence[Media]:
+    """Those of the (id, writer) pairs that are that writer's image and not deleted."""
+    pairs = or_(
+        *(and_(Media.id == media_id, owned_by(Media.user_id, owner)) for media_id, owner in wanted)
+    )
+    statement = select(Media).where(pairs, Media.deleted_at.is_(None))
     return (await session.execute(statement)).scalars().all()
 
 
