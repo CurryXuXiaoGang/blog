@@ -21,7 +21,7 @@ from app.content.models import PostWorkingCopy
 from app.core import admin
 from app.core.readers.models import DeletedAccount
 from app.core.schemas import CamelModel
-from app.core.writers import AuthorAccount
+from app.core.writers import AuthorAccount, is_listed
 from tests.integration.admin_client import (
     AUTHOR,
     SITE,
@@ -193,6 +193,26 @@ async def test_旧凭据再写入__名单里的作者注销后写作接口也拒
     _assert_refused(read, 401, "unauthenticated")
     _assert_refused(written, 401, "unauthenticated")
     assert (await db_session.execute(select(PostWorkingCopy.id))).all() == []
+
+
+async def test_旧凭据再写入__注销通知在守卫查询之间提交仍是401(
+    postgres_url: str, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await add_writer(db_session, WRITER)
+
+    async def after_the_notice(session: AsyncSession, user_id: str) -> bool:
+        # what the notice commits: the marker, and the account off the list
+        db_session.add(DeletedAccount(user_id=user_id))
+        await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == user_id))
+        await db_session.commit()
+        return await is_listed(session, user_id)
+
+    monkeypatch.setattr(admin, "is_listed", after_the_notice)
+
+    async with admin_client(postgres_url, sub=WRITER) as client:
+        response = await client.get(_POSTS)
+
+    _assert_refused(response, 401, "unauthenticated")
 
 
 async def test_写作接口只对作者开放__站长也在名单里仍是站长(

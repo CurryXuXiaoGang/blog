@@ -16,6 +16,7 @@ from app.content.media.service import RECOVERY, object_key, trash_key
 from app.core.account_events import AccountCleanup
 from app.core.errors import ConflictError, ForbiddenError, TooManyRequestsError
 from app.core.quota import ByteBudget, KeyedWindowCounter
+from app.core.readers import refuse_deleted
 from app.core.storage import ObjectStorage, StorageUnavailable
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER, lock_member
 
@@ -49,6 +50,10 @@ async def leave(session: AsyncSession, owner_id: str | None, *, keep_published: 
     """All of it or none: an error leaves the session uncommitted."""
     if owner_id is None:
         raise ConflictError("站长不能退出写作", extra={"code": "owner_cannot_leave"})
+    # no row may mean a deletion notice went first. Exclusive at once: going up from a shared
+    # lock would deadlock two leaves
+    if not await lock_member(session, owner_id, exclusive=True):
+        await refuse_deleted(session, owner_id)
     await remove_author(session, owner_id, keep_published=keep_published)
     await session.commit()
 

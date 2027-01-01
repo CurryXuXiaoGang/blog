@@ -831,6 +831,26 @@ async def test_退出写作__退出时仍有写请求_退出在前(
     assert WRITER not in repr(rows)
 
 
+async def test_退出写作__退出时仍有写请求_退出排在注销通知之后得到401(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_writer(db_session)
+
+    # the notice is held before it commits; leaving passes the guard and waits for the list row
+    notified, left = await overlapped(
+        db_session,
+        _notify_deleted(writer),
+        writer.post(_LEAVE, json=_DELETE_ALL),
+        table="authors",
+    )
+
+    assert notified.status_code == 204, notified.text
+    assert (left.status_code, left.json()["code"]) == (401, "unauthenticated"), left.text
+    rows = await stored_rows(db_session)
+    assert take_deletion_markers(rows) == [WRITER]
+    assert WRITER not in repr(rows)
+
+
 async def test_退出写作__退出时仍有写请求_渠道替换也要在名单里(db_session: AsyncSession) -> None:
     drafts = AdminService(
         db_session, public_site_url=SITE, owner_id=WRITER, clock=lambda: datetime.now(UTC)

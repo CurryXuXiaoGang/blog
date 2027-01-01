@@ -77,9 +77,11 @@ async def _writer(request: Request, sub: str) -> Writer:
         return Writer(None)
     # looked up on every request, so a removal counts at once; a database failure propagates
     async with request.app.state.session_factory() as session:
-        # first: the notice that marks the account also takes it off the list
+        listed = await is_listed(session, sub)
+        # after the list: the notice that marks the account also takes it off, and one that
+        # commits between the two must be answered as deleted, not as unlisted
         await refuse_deleted(session, sub)
-        if not await is_listed(session, sub):
+        if not listed:
             raise _forbidden("not_author", "该账号不能写作")
     return Writer(sub)
 
