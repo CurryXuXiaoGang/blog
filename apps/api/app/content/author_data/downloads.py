@@ -41,6 +41,11 @@ class ExportCounts(KeyedWindowCounter):
         found = self._current(key, digest, now)
         return None if found is None else found.at
 
+    def spent(self, key: str, digest: str, now: datetime) -> bool:
+        """Whether this export is still open and has had all its requests."""
+        found = self._open.get(key)
+        return bool(found and found.digest == digest and not found.left and not found.over(now))
+
     def claim(self, key: str, digest: str, now: datetime, *, spend: bool) -> datetime | int:
         """When the export to send was made, or the seconds until a new one is allowed;
         `spend` for a request that gets content."""

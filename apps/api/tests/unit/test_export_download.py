@@ -131,3 +131,17 @@ def test_同一份导出只算一次__过期与注销时忘掉打开的那份() 
     counts.drop("b")
     assert not counts._open
     assert set(counts._counters) == {"a"}
+
+
+def test_同一份导出只算一次__哪一份的请求次数用完() -> None:
+    counts = ExportCounts()
+    assert not counts.spent("a", "d", _T)
+    for _ in range(29):
+        counts.claim("a", "d", _T, spend=True)
+    assert not counts.spent("a", "d", _T)
+    counts.claim("a", "d", _T, spend=True)
+
+    assert counts.spent("a", "d", _after(899))
+    assert not counts.spent("a", "other", _T)
+    assert not counts.spent("b", "d", _T)
+    assert not counts.spent("a", "d", _after(900))

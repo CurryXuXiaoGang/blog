@@ -262,7 +262,8 @@ export const zh = {
   downloadTitle: '下载我的内容',
   downloadIncludes:
     'ZIP 里有你的草稿、已发布和已下线文章的原文与标题等信息、还没更新到线上的修改、图片和公开资料。',
-  downloadLimit: '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算。',
+  downloadLimit:
+    '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算（同一份最多请求 30 次）。',
   downloadZip: '下载 ZIP',
   downloadStarted: '已交给浏览器下载。没下成可以再点，15 分钟内内容没变不另算次数',
   downloadInHours: '{n} 小时后可以再导出',
@@ -270,6 +271,7 @@ export const zh = {
   downloadNoImages: '图片存储暂时不可用',
   downloadFailed: '没有导出成功',
   downloadUsedUp: '24 小时内的 3 次已经用完（3 / 3）',
+  downloadSpent: '这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了',
   checkAgain: '重新查看',
   leaveTitle: '退出写作',
   leaveIntro: '退出后你不再是这个博客的作者。需要留一份内容的话，请先下载。',
@@ -559,7 +561,7 @@ export const en: Record<WriteKey, string> = {
   downloadIncludes:
     'The ZIP holds your drafts, the text, titles and other details of your published and unpublished posts, the changes you haven’t published yet, your images and your public profile.',
   downloadLimit:
-    'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted.',
+    'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted (up to 30 requests).',
   downloadZip: 'Download ZIP',
   downloadStarted:
     'Sent to your browser. If it didn’t save, press again: the same content within 15 min isn’t counted again',
@@ -568,6 +570,8 @@ export const en: Record<WriteKey, string> = {
   downloadNoImages: 'Image storage is unavailable right now',
   downloadFailed: 'The export didn’t work',
   downloadUsedUp: 'All 3 exports for 24 hours are used (3 / 3)',
+  downloadSpent:
+    'This export has been requested 30 times and can’t be downloaded again, and all 3 exports for 24 hours are used',
   checkAgain: 'Check again',
   leaveTitle: 'Stop writing here',
   leaveIntro:

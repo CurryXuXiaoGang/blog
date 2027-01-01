@@ -708,6 +708,10 @@ export type MonthList = {
  */
 export type MyData = {
     /**
+     * Downloadspent
+     */
+    downloadSpent: boolean;
+    /**
      * Imagesavailable
      */
     imagesAvailable: boolean;

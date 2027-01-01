@@ -91,7 +91,13 @@ def _refuse_marker(owner_id: str | None) -> None:
         raise ForbiddenError("该账号不能写作", extra={"code": "not_author"})
 
 
-def _export_limit(wait: int) -> TooManyRequestsError:
+def _export_limit(wait: int, *, spent: bool) -> TooManyRequestsError:
+    if spent:
+        return TooManyRequestsError(
+            "这份导出已被请求 30 次，24 小时内的 3 次导出也已用完",
+            wait,
+            extra={"code": "export_spent"},
+        )
     return TooManyRequestsError("24 小时内最多导出 3 次", wait, extra={"code": "export_limit"})
 
 
@@ -128,9 +134,14 @@ async def my_data(
     _refuse_marker(owner_id)
     key = _export_key(owner_id)
     wait = counts.wait(key, now)
-    # used up, but the last one may still be had again: the page must not say otherwise
-    if wait and counts.held(key, export.digest(*await _content(session, owner_id)), now):
-        wait = 0
+    spent = False
+    if wait:
+        digest = export.digest(*await _content(session, owner_id))
+        # used up, but the last one may still be had again: the page must not say otherwise
+        if counts.held(key, digest, now):
+            wait = 0
+        else:
+            spent = counts.spent(key, digest, now)
     images = await repositories.export_media(session, owner_id)
     await session.close()  # no connection is held while the storage answers
     available = True
@@ -139,7 +150,12 @@ async def my_data(
             available = await storage.exists(object_key(images[0]))
         except StorageUnavailable:
             available = False
-    return MyData(is_owner=owner_id is None, retry_after_seconds=wait, images_available=available)
+    return MyData(
+        is_owner=owner_id is None,
+        retry_after_seconds=wait,
+        images_available=available,
+        download_spent=spent,
+    )
 
 
 @dataclass(frozen=True)
@@ -171,7 +187,7 @@ async def export_content(
     digest = export.digest(texts, images)
     now = clock()
     if counts.held(key, digest, now) is None and (wait := counts.wait(key, now)):
-        raise _export_limit(wait)
+        raise _export_limit(wait, spent=counts.spent(key, digest, now))
     if images and size_only:
         # no bytes are wanted, so none are read
         if not await storage.exists(object_key(images[0])):
@@ -194,7 +210,7 @@ async def export_content(
             raise _RangeRefused(length) from None
     claimed = counts.claim(key, digest, now, spend=not size_only)
     if isinstance(claimed, int):  # others of this account may have started meanwhile
-        raise _export_limit(claimed)
+        raise _export_limit(claimed, spent=counts.spent(key, digest, now))
     stream = export.zip_stream(texts, images, storage, memory, claimed)
     if span:
         stream = export.slice(stream, *span)

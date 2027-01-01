@@ -11,7 +11,13 @@ const assign = vi.fn()
 
 const status = (over: object = {}) => ({
   ok: true,
-  data: { isOwner: false, retryAfterSeconds: 0, imagesAvailable: true, ...over },
+  data: {
+    isOwner: false,
+    retryAfterSeconds: 0,
+    imagesAvailable: true,
+    downloadSpent: false,
+    ...over,
+  },
 })
 const failed = (failure: AdminFailure) => ({ ok: false, failure })
 
@@ -113,7 +119,8 @@ describe('下载提示与实际一致', () => {
       lang: 'zh' as const,
       region: '下载我的内容',
       button: '下载 ZIP',
-      limit: '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算。',
+      limit:
+        '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算（同一份最多请求 30 次）。',
       handed: '已交给浏览器下载。没下成可以再点，15 分钟内内容没变不另算次数',
     },
     {
@@ -121,7 +128,7 @@ describe('下载提示与实际一致', () => {
       region: 'Download your content',
       button: 'Download ZIP',
       limit:
-        'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted.',
+        'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted (up to 30 requests).',
       handed:
         'Sent to your browser. If it didn’t save, press again: the same content within 15 min isn’t counted again',
     },
@@ -142,6 +149,51 @@ describe('下载提示与实际一致', () => {
 
       expect(assign).toHaveBeenCalledTimes(2)
       expect(note.textContent).toBe(handed)
+    },
+  )
+})
+
+describe('下载提示与实际一致__这一份的请求次数用完', () => {
+  it.each([
+    {
+      lang: 'zh' as const,
+      region: '下载我的内容',
+      button: '下载 ZIP',
+      why: '这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了',
+      when: '2 小时后可以再导出',
+      failed: '没有导出成功',
+    },
+    {
+      lang: 'en' as const,
+      region: 'Download your content',
+      button: 'Download ZIP',
+      why: 'This export has been requested 30 times and can’t be downloaded again, and all 3 exports for 24 hours are used',
+      when: 'You can export again in 2 hr',
+      failed: 'The export didn’t work',
+    },
+  ])(
+    '下载提示与实际一致__这一份的请求次数用完，打开时或点下载时都写明（$lang）',
+    async ({ lang, region, button, why, when, failed }) => {
+      const spent = status({ retryAfterSeconds: 7200, downloadSpent: true })
+      const note = () => within(screen.getByRole('region', { name: region })).getByRole('status')
+      const page = <DataPanel authUrl="https://curryxu.com" />
+      const view = renderIn(lang, page)
+      await settle()
+      api.myData.mockResolvedValue(spent)
+
+      await press(button)
+
+      expect(note()).toHaveTextContent(why)
+      expect(note()).toHaveTextContent(when)
+      expect(note()).not.toHaveTextContent(failed)
+      expect(assign).not.toHaveBeenCalled()
+
+      view.unmount()
+      renderIn(lang, page)
+      await settle()
+
+      expect(note()).toHaveTextContent(why)
+      expect(note()).toHaveTextContent(when)
     },
   )
 })

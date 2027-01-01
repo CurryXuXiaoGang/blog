@@ -16,20 +16,26 @@ const EXPORT_URL = '/api/v1/admin/my-data/export'
 
 /** What the last asking came to; a failed one remembers whether a download was to follow. */
 type Download =
-  'started' | 'noImages' | { wait: number } | { failure: AdminFailure; thenDownload: boolean }
+  | 'started'
+  | 'noImages'
+  | { wait: number; spent: boolean }
+  | { failure: AdminFailure; thenDownload: boolean }
 
 function DownloadSection({
   api,
   authUrl,
   wait,
+  spent,
 }: {
   api: AdminApi
   authUrl: string
   /** Seconds until an export is allowed again, as the page was told when it opened. */
   wait: number
+  /** Whether that is because the export now open has had all its requests. */
+  spent: boolean
 }) {
   const t = useWriteText()
-  const [outcome, setOutcome] = useState<Download | null>(wait > 0 ? { wait } : null)
+  const [outcome, setOutcome] = useState<Download | null>(wait > 0 ? { wait, spent } : null)
   const [asking, setAsking] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const waiting = typeof outcome === 'object' && outcome !== null && 'wait' in outcome
@@ -45,8 +51,10 @@ function DownloadSection({
     const result = await api.myData()
     setAsking(false)
     if (!result.ok) return setOutcome({ failure: result.failure, thenDownload })
-    const { retryAfterSeconds, imagesAvailable } = result.data
-    if (retryAfterSeconds > 0) return setOutcome({ wait: retryAfterSeconds })
+    const { retryAfterSeconds, imagesAvailable, downloadSpent } = result.data
+    if (retryAfterSeconds > 0) {
+      return setOutcome({ wait: retryAfterSeconds, spent: downloadSpent })
+    }
     if (!thenDownload) return
     if (!imagesAvailable) return setOutcome('noImages')
     // A file to save, not a page of the site: the router has nothing to do with it.
@@ -78,7 +86,7 @@ function DownloadSection({
       return (
         <>
           <div id="download-wait">
-            <p className={styles.text}>{t('downloadUsedUp')}</p>
+            <p className={styles.text}>{t(outcome.spent ? 'downloadSpent' : 'downloadUsedUp')}</p>
             <p className={styles.text}>
               {t(hours ? 'downloadInHours' : 'downloadInMinutes', { n })}
             </p>
@@ -342,7 +350,12 @@ export default function DataPanel({ authUrl }: { authUrl: string }) {
       </div>
       {data && !left && (
         <div className={styles.fields}>
-          <DownloadSection api={api} authUrl={authUrl} wait={data.retryAfterSeconds} />
+          <DownloadSection
+            api={api}
+            authUrl={authUrl}
+            wait={data.retryAfterSeconds}
+            spent={data.downloadSpent}
+          />
           {!data.isOwner && <LeaveSection api={api} authUrl={authUrl} onLeft={done} />}
         </div>
       )}

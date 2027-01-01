@@ -227,7 +227,12 @@ async def test_导出自己的内容__导出内容_站长只有归属为空的(
         status = await owner.get(_STATUS)
         files = await _download(owner)
 
-    assert status.json() == {"isOwner": True, "retryAfterSeconds": 0, "imagesAvailable": True}
+    assert status.json() == {
+        "isOwner": True,
+        "retryAfterSeconds": 0,
+        "imagesAvailable": True,
+        "downloadSpent": False,
+    }
     assert set(files) == {
         "posts/curry-live.md",
         "posts/curry-off.md",
@@ -242,7 +247,12 @@ async def test_导出自己的内容__导出内容_站长只有归属为空的(
 async def test_导出自己的内容__导出内容_没有内容时只含资料(writer: httpx.AsyncClient) -> None:
     status = await writer.get(_STATUS)
 
-    assert status.json() == {"isOwner": False, "retryAfterSeconds": 0, "imagesAvailable": True}
+    assert status.json() == {
+        "isOwner": False,
+        "retryAfterSeconds": 0,
+        "imagesAvailable": True,
+        "downloadSpent": False,
+    }
     assert set(await _download(writer)) == {"profile.json"}
 
 
@@ -299,7 +309,12 @@ async def test_导出自己的内容__图片存储故障(
             assert response.status_code == 503, response.text
             assert response.json()["code"] == "storage_unavailable"
         status = await writer.get(_STATUS)
-        assert status.json() == {"isOwner": False, "retryAfterSeconds": 0, "imagesAvailable": False}
+        assert status.json() == {
+            "isOwner": False,
+            "retryAfterSeconds": 0,
+            "imagesAvailable": False,
+            "downloadSpent": False,
+        }
     if failure == "对象缺失":
         bucket.put_object(Bucket=BUCKET, Key=_key(image), Body=original)
 
@@ -450,16 +465,34 @@ async def test_同一份导出只算一次__次数用完仍能重下(writer: htt
 
 
 async def test_同一份导出只算一次__不能无限重新打包(writer: httpx.AsyncClient) -> None:
+    await _upload(writer)
     for _ in range(2):
         assert (await _changed(writer)).status_code == 200
     assert (await _changed(writer)).status_code == 200
-    for _ in range(29):
+    for _ in range(28):
         assert (await writer.get(_EXPORT)).status_code == 200
+    assert (await writer.get(_STATUS)).json()["downloadSpent"] is False
 
+    # both are let in while one request is left, and wait for the image
+    last, late = sorted(
+        await asyncio.gather(writer.get(_EXPORT), writer.get(_EXPORT)),
+        key=lambda response: response.status_code,
+    )
     refused = await writer.get(_EXPORT)
 
-    assert (refused.status_code, refused.json()["code"]) == (429, "export_limit")
-    assert await _retry_after(writer) > 0
+    assert last.status_code == 200, last.text
+    for response in (late, refused):
+        assert (response.status_code, response.json()["code"]) == (429, "export_spent")
+        assert response.json()["detail"] == "这份导出已被请求 30 次，24 小时内的 3 次导出也已用完"
+        assert response.json()["retryAfterSeconds"] > 0
+    status = (await writer.get(_STATUS)).json()
+    assert status["downloadSpent"] is True
+    assert status["retryAfterSeconds"] > 0
+
+    # changed content is another export: only the 3 in 24 hours stand in its way
+    changed = await _changed(writer)
+    assert (changed.status_code, changed.json()["code"]) == (429, "export_limit")
+    assert (await writer.get(_STATUS)).json()["downloadSpent"] is False
 
 
 async def test_同一份导出只算一次__内容变了或过了时限(

@@ -1133,6 +1133,10 @@
       },
       "MyData": {
         "properties": {
+          "downloadSpent": {
+            "title": "Downloadspent",
+            "type": "boolean"
+          },
           "imagesAvailable": {
             "title": "Imagesavailable",
             "type": "boolean"
@@ -1149,7 +1153,8 @@
         "required": [
           "isOwner",
           "retryAfterSeconds",
-          "imagesAvailable"
+          "imagesAvailable",
+          "downloadSpent"
         ],
         "title": "MyData",
         "type": "object"
