@@ -21,8 +21,8 @@
   line-height: round(calc(var(--leading-snug) * 1em), 1px);
 }
 
-/* The one exception to underlined links (site-shell / 链接可辨识): a list title looks like
-   a heading at rest and is underlined on hover and keyboard focus. */
+/* An exception to underlined links, like the byline and tags (site-shell / 链接可辨识): a list
+   title looks like a heading at rest and is underlined on hover and keyboard focus. */
 .titleLink {
   display: inline-block;
   color: var(--fg);
