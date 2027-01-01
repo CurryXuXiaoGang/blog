@@ -38,6 +38,16 @@
 | `eslint`、`prettier --check`（改到的目录与 `eslint.config.mjs`） | 通过 |
 | `openspec validate add-list-details --strict` | valid |
 
+### 派发会话复跑（2027-01-02，图标改成样图画法之后）
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest -q tests/integration/test_review_privacy.py` | 6 通过 |
+| `uv run pytest -q tests/integration/test_post_list_api.py` | 第 1 次（负载约 50）：48 条全部 ERROR，没有一条跑到断言，输出被截断，原因没有记下；第 2 次（负载 39）：48 通过 |
+| `uv run pytest -q tests/integration/test_author_public_fields.py` | 1 通过 |
+| `vitest run --maxWorkers=2 src/lib/count.test.ts src/features/post-listing/ItemStats.test.tsx` | 20 通过（`count.test.ts` 补了 999950） |
+| `eslint`、`prettier --check`（改到的目录） | 通过 |
+
 ### 1.1 测量
 临时测试文件（未提交，量完已删），testcontainers 的 PostgreSQL 16：201 位作者（含迁移带的 1 行）、5000 篇、10 万个赞、5000 行阅读量，`ANALYZE` 后调 `list_published` 第 1 页（10 篇，两个开关开）。
 
@@ -59,7 +69,7 @@
 | 列表每项的内容 / 读屏文字、开关关着不显示、真的是 0 | `ItemStats.test.tsx`（组件层；接进列表是 2.2） |
 
 ### 评审
-Task 1、Task 2 各由一个新上下文子代理评审：无 Critical / Important。留下的 Minor：curryxu.com 护栏用例里只有 `zh` 文章；`ItemStats.test.tsx` 用清 `innerHTML` 代替 `unmount()`；`count.test.ts` 没有 999950 这个值（999999 走同一分支）。
+Task 1、Task 2 各由一个新上下文子代理评审：无 Critical / Important。留下的 Minor：curryxu.com 护栏用例里只有 `zh` 文章；`ItemStats.test.tsx` 用清 `innerHTML` 代替 `unmount()`。`count.test.ts` 缺的 999950 已补。
 
 ### 基线自检（只含本段）
 SQL 只在 `repositories`（`test_layering.py`）；接口只加字段，客户端已重新生成（`api-contract`）；样式只用令牌（`src/styles` 三份）；新中文只在 `messages.ts` 并已登记（`eslint`）；无迁移、无新依赖。文章页脚本体积、版式、无障碍要到 2.3 才能验证。

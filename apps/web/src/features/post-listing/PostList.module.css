@@ -55,8 +55,9 @@
 }
 
 .stat svg {
-  width: 1em;
-  height: 1em;
+  flex: none;
+  width: 1.3em;
+  height: 1.3em;
 }
 
 /* For screen readers only. */
