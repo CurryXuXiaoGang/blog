@@ -3,7 +3,11 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import * as subscribe from './app/subscribe/messages'
+import { enEntry, zhEntry } from './features/blog-admin/entryMessages'
+import * as admin from './features/blog-admin/messages'
 import * as authoring from './features/post-authoring/messages'
+import { NAV_TEXT } from './features/post-listing/categoryLabels'
+import * as listing from './features/post-listing/messages'
 import * as reactions from './features/post-reactions/messages'
 import { readText } from './features/post-reactions/readMessages'
 import * as readerData from './features/reader-data/messages'
@@ -24,6 +28,10 @@ const categories = (lang: 'zh' | 'en'): Words =>
 const TABLES: Record<string, { zh: Words; en: Words }> = {
   'src/lib/i18n/messages.ts': shared,
   'src/features/post-authoring/messages.ts': authoring,
+  'src/features/blog-admin/messages.ts': admin,
+  'src/features/blog-admin/entryMessages.ts': { zh: zhEntry, en: enEntry },
+  'src/features/post-listing/messages.ts': listing,
+  'src/features/post-listing/categoryLabels.ts': NAV_TEXT,
   'src/features/post-reactions/messages.ts': reactions,
   'src/features/post-reactions/readMessages.ts': readText,
   'src/features/reader-data/messages.ts': readerData,
