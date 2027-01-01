@@ -162,6 +162,15 @@
   /* A short tag sits in the middle of its ground. */
   .tag {
     justify-content: center;
+    position: relative;
+  }
+
+  /* Rounded corners take no tap; a square box of the same size over them does. Nothing is
+     widened, so nothing comes to lie on a neighbour. */
+  .tag::after {
+    content: '';
+    position: absolute;
+    inset: 0;
   }
 
   .pageStep {
