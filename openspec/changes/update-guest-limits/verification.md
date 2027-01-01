@@ -2,7 +2,7 @@
 
 ## Implementation Evidence
 
-2027-01-01，macOS 本机，测试容器里的真实 PostgreSQL。代码提交到 `a18070e4` 为止；其后只有规划与记录（`0bb42e91`）。本分支合到 origin/main `ae4e479c`，之后的 main 变化没有合入、没有验证。
+2027-01-01，macOS 本机，测试容器里的真实 PostgreSQL。下面到「基线自检」为止是 Task 1 至 5 的记录：代码提交到 `84c23420` 为止，其后只有规划与记录（`ae077d8b`），当时本分支合到 origin/main `ae4e479c`。之后合入 origin/main `804567f4`（`3284a827`），合并后的结果见末尾「合并 main 之后（Task 7）」。
 
 ### 命令与结果
 
@@ -65,3 +65,36 @@
 | arch §4 依赖与迁移 | 相对 `ae4e479c`，依赖清单、锁文件、迁移目录无改动 | 通过 |
 | design.md §6 | 页面用例与端到端：原因、恢复时间、输入保留；390 与 1280 宽、中英文无横向溢出 | 通过 |
 | prod BR-11 / AC-4 | 上面的场景表 | 通过 |
+
+### 合并 main 之后（Task 7：退出和注销不被排队挡住）
+
+代码提交：`b6425a65`、`4a5a896b`（规划 `d3bd3fb5`）。下面的命令在 `4a5a896b` 上重跑。
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest tests/unit` 加 admin（access、posts、publish、unpublish/discard、ownership）、agent（drafts、inbox）、media（upload、library、in_flight、serving）、author（profiles、leave、export）、账号事件与下线接口、reader_data、`test_leave_while_busy.py` | 1743 passed |
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过（210 个文件） |
+| `pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring src/features/author-data` | 44 个文件，2320 passed |
+| `tsc --noEmit`、`eslint src e2e`、`prettier --check src e2e` | 通过 |
+| `make api-contract` | 通过 |
+| `openspec validate update-guest-limits --strict` | 通过 |
+| 端到端 | 未重跑：退出页的新提示由 `DataPanel.test.tsx` 证明 |
+
+场景与测试（`test_leave_while_busy.py`，另注明的除外；「两秒」是本块自定的上限）：
+
+| Requirement / Scenario | 测试 |
+|---|---|
+| 别人传图不挡住站长：名额全卡住时，没有在途请求的作者退出和注销 | `test_别人传图不挡住站长__名额全卡住时没有在途请求的作者两秒内退出和注销`（注销、退出） |
+| 账号注销后处理作者内容、退出写作：图片还在等锁或排队时 | `…__图片还没轮到时两秒内完成之后什么都不存`（等锁、排队 × 注销 401、退出 403） |
+| 注销时仍有写请求、退出时仍有写请求：本人的图正在存储 | `…__本人的图正在存储时先等它写完`（注销、退出） |
+| 账号注销后处理作者内容 / 处理失败 | `…__清理中途出错什么都不改再发成功`（注销、退出） |
+| 图片原文件移走：名额全占时的清扫 | `…__名额全占时提交后的清扫仍移走文件且不占名额`（注销、退出） |
+| 注销提交后写请求计数里没有该账号 | `test_账号注销后处理作者内容__注销提交后写请求计数里没有该账号` |
+| 写请求的频率上限：退出页 | `DataPanel.test.tsx`：`退出写作__写请求太快时写明多久后再试，保留重试`（中、英） |
+
+先红后绿：按旧的加锁顺序，「正在等媒体锁」的两条失败（`2 failed, 11 passed`），改后 13 passed；页面两条改前失败。其余场景改前就成立，由反证说明它们能失败：让注销和退出先拿 `image_work`，两条「没有在途请求」的测试超时失败（`2 failed`），已改回。
+
+独立复查（新的子代理，只读）：规格符合，质量通过，没有严重或一般问题。
+
+基线自检：相对 `804567f4`，依赖清单、锁文件、迁移、部署目录和主规格没有改动；退出和注销没有加排队或时限。
+
