@@ -7,10 +7,15 @@ import * as authoring from './features/post-authoring/messages'
 import * as reactions from './features/post-reactions/messages'
 import { readText } from './features/post-reactions/readMessages'
 import * as readerData from './features/reader-data/messages'
+import { CATEGORIES } from './lib/categories'
+import { categoryLabel } from './lib/category-labels'
 import * as shared from './lib/i18n/messages'
 import { descriptions } from './lib/page-descriptions'
 
 type Words = Record<string, string>
+
+const categories = (lang: 'zh' | 'en'): Words =>
+  Object.fromEntries(CATEGORIES.map((category) => [category, categoryLabel(lang, category)]))
 
 /**
  * Every file that eslint.config.mjs lets hold Chinese, with its words by key. Only the values are
@@ -24,6 +29,7 @@ const TABLES: Record<string, { zh: Words; en: Words }> = {
   'src/features/reader-data/messages.ts': readerData,
   'src/app/subscribe/messages.ts': subscribe,
   'src/lib/page-descriptions.ts': descriptions,
+  'src/lib/category-labels.ts': { zh: categories('zh'), en: categories('en') },
 }
 
 /** The files on that list that hold no words of the interface, and why. */
