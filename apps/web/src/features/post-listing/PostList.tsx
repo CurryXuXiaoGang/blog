@@ -1,11 +1,11 @@
-import type { PostSummary } from '@/lib/api-client'
+import type { PostListItem } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
 import { htmlLang } from '@/lib/i18n/lang'
 import { T } from '@/lib/i18n/T'
 import styles from './PostList.module.css'
 
 type Props = {
-  posts: PostSummary[]
+  posts: PostListItem[]
   /** The level of the titles: one below the heading above the list. */
   heading?: 'h2' | 'h3'
 }

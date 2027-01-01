@@ -109,10 +109,10 @@ _CONSOLE = {
 
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
 _SHOWN = {
-    "首页": {"title", "summary", "address"},
-    "标签页": {"title", "summary", "address"},
-    "按月归档": {"title", "summary", "address"},
-    "按作者": {"title", "summary", "address"},
+    "首页": {"title", "summary", "address", "tag"},
+    "标签页": {"title", "summary", "address", "tag"},
+    "按月归档": {"title", "summary", "address", "tag"},
+    "按作者": {"title", "summary", "address", "tag"},
     "标签数": {"tag"},
     "文章页": {"title", "summary", "body", "tag", "address", "image"},
     "上一篇": {"title", "address"},
@@ -411,6 +411,11 @@ class _Scene:
     async def review_changes_nothing(self, *texts: _Version) -> _Answers:
         """Look before the post is handed in, while it waits and after it was sent back: readers
         get the same to the last byte."""
+        # a look counts a read of each public post, which the lists show from then on, so the
+        # reads are counted first. Not by a whole look: that would use up one of the reader's
+        # few exports an hour.
+        for text in texts:
+            await self.reader.post(f"/api/v1/posts/{text.slug}/views")
         before = await self.look(*texts)  # builds what search keeps, too
         await self.send("submit")
         assert await self.look(*texts) == before

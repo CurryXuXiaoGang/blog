@@ -29,6 +29,9 @@ function givenPosts(titles: string[], total = titles.length, page = 1) {
     summary: `${title}的摘要`,
     publishedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 1,
+    tags: [],
+    views: null,
+    likes: null,
     author: { name: '林一', handle: 'linyi' },
     language: 'zh',
   }))

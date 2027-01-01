@@ -29,6 +29,9 @@ function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
     publishedAt: '2026-12-26T17:00:00Z',
     updatedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 6,
+    tags: [],
+    views: null,
+    likes: null,
     author: null,
     language,
   }
