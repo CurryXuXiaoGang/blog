@@ -37,7 +37,7 @@ from app.core.quota import (
     WindowCounter,
     run_counter_expiry,
 )
-from app.core.quota.slots import Slots
+from app.core.quota.slots import Places, Slots
 from app.core.storage import StorageUnavailable, storage_from_settings
 from app.router import api_v1
 
@@ -55,6 +55,12 @@ _IMAGE_MEMORY_WAIT_SECONDS = 10
 # (update-guest-limits design D3, D6)
 _GUEST_UPLOADS = 6
 _GUEST_IMAGE_WORK = 2
+# writes under way of everyone but the site owner, for each account and together, each holding a
+# database connection, and how long one waits for a place; sized so that the site owner and readers
+# keep at least 5 of the pool's connections (update-guest-limits design D16)
+_WRITES_PER_ACCOUNT = 3
+_WRITES_TOGETHER = 4
+_WRITE_WAIT_SECONDS = 5
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -135,6 +141,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.image_change_slots = Slots(None)  # one delete or restore for each account
     app.state.image_tasks = set[asyncio.Task[Any]]()  # those under way, and their cleaning up
     app.state.image_work = asyncio.Semaphore(_GUEST_IMAGE_WORK)
+    app.state.write_places = Places(
+        _WRITES_PER_ACCOUNT, _WRITES_TOGETHER, wait_seconds=_WRITE_WAIT_SECONDS
+    )
+    app.state.leave_slots = Slots(None)  # one leaving for each account
     app.state.search_index = SearchIndex()
     app.state.search_rate = WindowCounter(60, 60)  # all readers together (design D10)
     # view counting (post-views design D8, D15): all in this process, which is the only task

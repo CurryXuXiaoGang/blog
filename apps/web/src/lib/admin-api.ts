@@ -53,6 +53,7 @@ export type AdminFailure =
         | 'id_in_use'
         | 'deleted'
         | 'not_draft'
+        | 'leave_busy'
         | 'timeout'
         | 'profiles_off'
         | 'profile_missing'
@@ -147,6 +148,7 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
   if (status === 429 && code === 'too_fast') {
     return { kind: code, seconds: waitSeconds(problem, headers) }
   }
+  if (status === 429 && code === 'leave_busy') return { kind: code }
   if (status === 410 && code === 'post_deleted') return { kind: 'deleted' }
   if (status === 400 && (code === 'validation_failed' || code === 'slug_taken')) {
     return { kind: 'validation', errors: errors ?? [] }

@@ -17,6 +17,7 @@
   "草稿已达 {} 篇，删掉一些再建": "draftLimit",
   "今天新建的草稿已达 {} 篇，明天 00:00 后恢复": "dailyDraftLimit",
   "操作太快，{} 秒后再试": "tooFast",
+  "上一次退出还在处理，请稍后再试": "leaveBusy",
   "今天已发布 {} 篇，明天 00:00 后恢复": "dailyPublishLimit",
   "发布前必须填写": "requiredToPublish",
   "只能用小写字母、数字和连字符，最多 100 个字符": "slugRule",

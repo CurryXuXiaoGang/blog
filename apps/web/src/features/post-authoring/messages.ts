@@ -285,6 +285,7 @@ export const zh = {
   leaveAction: '退出写作',
   leaving: '正在退出…',
   leaveFailed: '没有退出成功',
+  leaveBusy: '上一次退出还在处理，请稍后再试',
   left: '已退出写作',
 }
 
@@ -581,6 +582,7 @@ export const en: Record<WriteKey, string> = {
   leaveAction: 'Stop writing here',
   leaving: 'Leaving…',
   leaveFailed: 'Leaving didn’t work',
+  leaveBusy: 'Your last request to leave is still being processed. Try again shortly',
   left: 'You have stopped writing here',
 }
 

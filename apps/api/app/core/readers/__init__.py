@@ -16,6 +16,7 @@ from starlette.types import Message
 
 from app.core.auth import Identity
 from app.core.errors import ForbiddenError, PayloadTooLargeError, UnauthorizedError
+from app.core.places import write_place
 from app.core.quota import lock_quota
 from app.core.readers import repositories
 from app.core.readers.models import Reader
@@ -101,9 +102,9 @@ async def ensure_reader(session: AsyncSession, identity: Identity) -> Reader:
     return reader
 
 
-async def require_reader(request: Request) -> Identity:
-    """Refuse the request unless a signed-in account sent it: origin, token, not deleted."""
-    known: Identity | None = getattr(request.state, "reader", None)
+async def _identify(request: Request) -> Identity:
+    """Who sent the request, by its origin and token; the database is not asked."""
+    known: Identity | None = getattr(request.state, "reader_identity", None)
     if known is not None:
         return known
     state = request.app.state
@@ -114,21 +115,31 @@ async def require_reader(request: Request) -> Identity:
     ):
         raise ForbiddenError("请求来源不被允许", extra={"code": "origin_not_allowed"})
     identity: Identity = await state.token_verifier.verify(request.cookies.get("cx_access"))
+    request.state.reader_identity = identity
+    return identity
+
+
+async def require_reader(request: Request) -> Identity:
+    """Refuse the request unless a signed-in account sent it: origin, token, not deleted."""
+    known: Identity | None = getattr(request.state, "reader", None)
+    if known is not None:
+        return known
+    identity = await _identify(request)
     # a session of its own: the route's is a dependency, and those come after this
-    async with state.session_factory() as session:
+    async with request.app.state.session_factory() as session:
         await refuse_deleted(session, identity.sub)
     request.state.reader = identity
     return identity
 
 
 class ReaderRoute(APIRoute):
-    """Runs the guard before the body is read, as `AuthorRoute` does, and stops reading a body
-    that is too large."""
+    """Runs the guard before the body is read and gives a write its place, as `AuthorRoute` does,
+    and stops reading a body that is too large."""
 
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
 
-        async def guarded(request: Request) -> Response:
+        async def admitted(request: Request) -> Response:
             await require_reader(request)
             received = 0
 
@@ -142,5 +153,11 @@ class ReaderRoute(APIRoute):
                 return message
 
             return await handler(Request(request.scope, counted))
+
+        async def guarded(request: Request) -> Response:
+            if request.method in _SAFE_METHODS:
+                return await admitted(request)
+            async with write_place(request, (await _identify(request)).sub):
+                return await admitted(request)
 
         return guarded

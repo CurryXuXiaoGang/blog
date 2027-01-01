@@ -43,7 +43,7 @@ from app.core.quota import (
 )
 from app.core.quota.limits import GUEST_IMAGE_BYTES, limits_for
 from app.core.storage import ObjectStorage, StorageUnavailable
-from app.core.writers import hold_membership
+from app.core.writers import hold_membership, lock_member
 
 MAX_FILE_BYTES = 5 * 1024 * 1024
 # how long a deleted image can be restored, and so still takes up room
@@ -388,6 +388,11 @@ class MediaService:
     async def remove_leftover(self, media_id: uuid.UUID, *, if_deleted: bool) -> None:
         """Drop the copy that a delete (`if_deleted`) or a restore left behind. Locked (again),
         because the opposite action may have come in between and need it."""
+        # before the image, as every other write: leaving and the deletion notice lock in this
+        # order too, and would keep the writer's row while they wait for the image. A writer who
+        # is gone has no image here any more.
+        if self._owner_id is not None:
+            await lock_member(self._session, self._owner_id)
         media = await repositories.lock(self._session, media_id, owner_id=self._owner_id)
         if media and (media.deleted_at is not None) == if_deleted:
             key = object_key(media) if if_deleted else trash_key(media)

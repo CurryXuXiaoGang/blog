@@ -20,6 +20,7 @@ from app.content.media.service import MAX_FILE_BYTES, MediaService, Reading
 from app.core.admin import AuthorRoute, current_writer, require_author
 from app.core.db.session import get_session
 from app.core.errors import PayloadTooLargeError, RequestTimeoutError, TooManyRequestsError
+from app.core.places import give_place_back
 from app.core.problem import problem_responses
 
 # how long the file of anyone but the site owner may take to arrive; the writing page gives up
@@ -161,6 +162,7 @@ async def delete_admin_media(
     if account is None:
         await service.delete(media_id)
         return
+    give_place_back(request)  # image work has turns of its own
     await delete_in_turn(state, account, media_id, arrived=request.state.arrived)
     after.add_task(clean_up, state, account, media_id, if_deleted=True)
 
@@ -172,6 +174,7 @@ async def restore_admin_media(
     account, state = current_writer(request).owner_id, request.app.state
     if account is None:
         return await service.restore(media_id)
+    give_place_back(request)
     media = await restore_in_turn(state, account, media_id, arrived=request.state.arrived)
     after.add_task(clean_up, state, account, media_id, if_deleted=False)
     return media
@@ -201,6 +204,7 @@ async def upload_admin_media(
     if account is None:
         media, created = await service.upload(media_id, await _read_file(request))
     else:
+        give_place_back(request)
         media, created = await _upload_in_turn(request, service, session, media_id, account)
     if not created:
         response.status_code = 200

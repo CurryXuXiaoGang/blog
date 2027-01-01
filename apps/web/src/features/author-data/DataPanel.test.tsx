@@ -439,6 +439,45 @@ describe('退出写作__结果不明之后', () => {
     expect(left()).toBeInTheDocument()
   })
 
+  it.each([
+    [
+      'zh',
+      '退出写作',
+      '我知道退出后不能撤销',
+      '重试',
+      '上一次退出还在处理，请稍后再试',
+      '已退出写作',
+    ],
+    [
+      'en',
+      'Stop writing here',
+      'I understand this can’t be undone',
+      'Try again',
+      'Your last request to leave is still being processed. Try again shortly',
+      'You have stopped writing here',
+    ],
+  ] as const)(
+    '退出写作__上一次还在处理时照实说，再试时已退出就显示已退出（%s）',
+    async (lang, action, agreement, retry, words, done) => {
+      api.leave
+        .mockResolvedValueOnce(failed({ kind: 'network' }))
+        .mockResolvedValueOnce(failed({ kind: 'leave_busy' }))
+        .mockResolvedValue(gone())
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" />)
+      await settle()
+      fireEvent.click(screen.getByRole('checkbox', { name: agreement }))
+      await press(action)
+      await press(retry)
+
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent(words)
+      expect(alert).not.toHaveTextContent(/没有退出成功|Leaving didn’t work/)
+
+      await press(retry)
+      expect(screen.getByRole('heading', { level: 2, name: done })).toBeInTheDocument()
+    },
+  )
+
   it('退出写作__没有结果不明时的「不是作者」不算退出成功', async () => {
     await show()
     api.leave.mockResolvedValue(gone())

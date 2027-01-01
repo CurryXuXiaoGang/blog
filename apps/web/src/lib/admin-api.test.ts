@@ -309,6 +309,11 @@ describe('接口结果归类', () => {
       { kind: 'too_fast', seconds: 60 },
     ],
     [
+      '同时进行的写请求上限_429 leave_busy',
+      () => problem(429, 'leave_busy', { retryAfterSeconds: 5 }),
+      { kind: 'leave_busy' },
+    ],
+    [
       '正在编辑的草稿已被删除_410 post_deleted',
       () => problem(410, 'post_deleted'),
       { kind: 'deleted' },
