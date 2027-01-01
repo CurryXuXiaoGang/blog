@@ -133,7 +133,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 在 Task 5 之后、Task 6 之前做，和网页无关。
 - Files: Modify `app/content/feeds/service.py`、`app/content/authors/service.py`（保留笔名）；Test `tests/integration/{test_feeds_api,test_author_profiles,test_author_leave}.py` 与现有断言旧文字的用例
 - Interfaces: 无新接口；`services.FORMER_AUTHOR` 仍是网页与接口用的那一份，不改
-- RED: 开关两种状态下 subtitle、没有资料的作者、匿名作者各是中英文写在一处；站长的、没有资料的、匿名的三篇，条目 id 恰为 `urn:uuid:<文章编号>`，链接、published、updated、title、summary 与改之前的固定值相同；把笔名改成「已注销的作者 · former author」被拒。
+- RED: 开关两种状态下 subtitle、没有资料的作者、匿名作者各是中英文写在一处；站长的、没有资料的、匿名的三篇，条目 id 恰为 `urn:uuid:<文章编号>`，链接、published、updated、title、summary 与改之前的固定值相同；把笔名改成「已注销的作者 · former author」或「未署名 · unsigned」（不分大小写）被拒。
 - GREEN: 三个常量。
 - Verify: `uv run pytest tests/integration/test_feeds_api.py tests/integration/test_author_profiles.py tests/integration/test_author_leave.py`
 - Commit: `feat(api): word the feed in Chinese and English at once`
