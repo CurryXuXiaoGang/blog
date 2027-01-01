@@ -28,4 +28,5 @@
 - [ ] 4.2 跑全量检查（Req: 开放写作开关；Verify: 草稿 PR 上的 make check 与 make e2e）
 
 ## Workflow follow-up
+- 归档时改写 `post-authoring` 主规格的 Purpose：「让站点唯一的作者在通过两步验证后」不再成立（站长要两步验证，别人登录并开始写作即可写；增量不能改已有规格的 Purpose）
 - 打开开关按 design.md「必须做完」逐条核对，另发 PR

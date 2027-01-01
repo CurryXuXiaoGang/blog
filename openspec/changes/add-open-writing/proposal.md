@@ -17,8 +17,8 @@
 
 ### Modified Capabilities
 - `post-authoring`: 谁能用写作接口
-- `integration-curryxu`: 哪里保存账号编号
-- `author-data`、`author-profile`、`feeds`: 各改一两条
+- `integration-curryxu`: 哪里保存账号编号；谁会看到「需要两步验证」
+- `author-data`、`author-profile`、`feeds`、`media`: 各改一两条
 
 ## Impact
 - 用户可见行为：关着时只有订阅源的三处文字变。
