@@ -34,7 +34,7 @@ async def writer(postgres_url: str, db_session: AsyncSession) -> AsyncIterator[h
     await make_profile(db_session, "curry", "curry", user_id=None)
     await make_profile(db_session, "linyi", "林一", user_id=WRITER, bio="旧简介")
     await add_writer(db_session, WRITER)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
     async with admin_client(postgres_url, app=app, sub=WRITER) as ac:
         yield ac
 
@@ -194,7 +194,7 @@ async def test_维护自己的资料__主页地址只读(
 
 async def test_维护自己的资料__没有资料不新建(postgres_url: str, db_session: AsyncSession) -> None:
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
 
     async with admin_client(postgres_url, app=app, sub=WRITER_B) as client:
         answers = [
@@ -257,7 +257,7 @@ async def test_维护自己的资料__并发改同名一成一败(
     await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
 
     async with (
         admin_client(postgres_url, app=app, sub=WRITER) as first,

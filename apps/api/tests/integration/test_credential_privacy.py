@@ -317,7 +317,7 @@ async def test_受邀作者的编号只在归属与名单里(
     post_id = str(uuid.uuid4())
     content = {"slug": "theirs", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
 
-    app = build_app(postgres_url, log_level="DEBUG")
+    app = build_app(postgres_url, open_writing=True, log_level="DEBUG")
     async with admin_client(postgres_url, app=app, cookie=used) as client:
         created = await client.post(_POSTS, json={"id": post_id, **content})
         refused = await client.post(f"{_POSTS}/{post_id}/publish", json={"version": 1})
@@ -344,7 +344,7 @@ async def test_受邀作者的编号只在归属与名单里__也点赞收藏时
     post_id = str(uuid.uuid4())
     content = {"slug": "hello", "title": "标题", "summary": "摘要", "bodyMarkdown": "正文"}
 
-    app = build_app(postgres_url, reactions_enabled=True)
+    app = build_app(postgres_url, open_writing=True, reactions_enabled=True)
     async with admin_client(postgres_url, app=app, cookie=used) as client:
         created = await client.post(_POSTS, json={"id": post_id, **content})
         await publish_as_owner_approved(app, client, post_id)

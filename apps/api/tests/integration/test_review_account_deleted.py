@@ -49,7 +49,7 @@ async def _writers(db_session: AsyncSession) -> None:
 
 @pytest.fixture
 def app(postgres_url: str) -> FastAPI:
-    return build_app(postgres_url)
+    return build_app(postgres_url, open_writing=True)
 
 
 @pytest.fixture

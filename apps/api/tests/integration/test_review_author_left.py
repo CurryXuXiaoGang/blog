@@ -228,7 +228,7 @@ async def test_作者退出写作时删除审核记录__作者自己再提交或
 
     response = await _send(scene, action)
 
-    refused: tuple[int, str] = (401, "unauthenticated") if way == "注销" else (403, "not_author")
+    refused: tuple[int, str] = (401, "unauthenticated") if way == "注销" else (403, "not_started")
     _refused(response, *refused)
     assert await stored_rows(db_session) == before
 

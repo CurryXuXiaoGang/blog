@@ -6,7 +6,8 @@ from app.core.writers.models import AuthorAccount, WritingStop
 from app.core.writers.repositories import (
     KEPT_OWNER,
     REMOVED_OWNER,
-    is_listed,
+    WriterRecord,
+    find_writer,
     lock_member,
 )
 from app.core.writers.service import hold_membership
@@ -15,8 +16,9 @@ __all__ = [
     "KEPT_OWNER",
     "REMOVED_OWNER",
     "AuthorAccount",
+    "WriterRecord",
     "WritingStop",
+    "find_writer",
     "hold_membership",
-    "is_listed",
     "lock_member",
 ]

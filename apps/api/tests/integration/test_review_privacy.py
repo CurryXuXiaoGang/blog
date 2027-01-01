@@ -430,7 +430,7 @@ def app(postgres_url: str) -> Iterator[FastAPI]:
             s3_endpoint_url=ENDPOINT,
             reactions_enabled=True,
             view_count_enabled=True,
-            author_profiles_enabled=True,
+            open_writing=True,
         )
         ticks = itertools.count()
         app.state.clock = lambda: _NOW + timedelta(seconds=10 * next(ticks))
