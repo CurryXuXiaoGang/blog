@@ -75,7 +75,7 @@
 | 审核时不露账号 / 两个场景 | be `test_审核时不露账号__…` |
 | 提示混用字母的笔名 / 两个场景 | be 单元与集成 `test_提示混用字母的笔名…` |
 | 退出与注销时删除没通过的资料 / 两个场景 | be `test_退出与注销时删除没通过的资料__…` |
-| 审核页写明会一起公开的资料 / 四个场景 | **没做**，属于 Task 9 |
+| 审核页写明会一起公开的资料 / 五个场景 | web `blog-admin/Review.test.tsx`「审核页写明会一起公开的资料」、`language.test.tsx`、`authored.test.tsx`；e2e `blog-admin.spec.ts` 同名两条 |
 
 ### 反证
 
@@ -103,8 +103,29 @@
 
 见 design 的 D19–D22、D27、D28、D30，以及 D11、D12 里标「Agent 自定」的补充。
 
+### 合并与 Task 9（2027-01-02 早上，代码提交 `76ac199e`）
+
+上面「范围」里写没做的合并 main 与 Task 9，在这里补做。先合 `origin/main`（PR 49、53），再合 `origin/feature/add-blog-admin-web`（PR 58，`4197622d`，还没有合进 main）。9 个文件有冲突：4 个是生成的，重新生成；其余两边的内容都留下，等锁和清洗原因的函数用 PR 58 抽出来的那一份。
+
+PR 58 的测试有 5 条因为通过时没带看到的资料而失败，补上作者资料和 `profileSeen`，断言没有改。「列出全部」的测试有 3 条失败：`profile_rate` 没登记，`profile-reviews` 没列进只给站长的地址；看清守的是什么以后加进名单，比法没有放宽。这两处在只跑本块的文件时没有发现。
+
+| 命令（在 `76ac199e` 的代码上） | 结果 |
+|---|---|
+| `uv run pytest tests/unit` | 1153 passed |
+| `uv run pytest` review_{read,decide,while_busy}、site_admin_posts、profile_reviews、admin_access、owner_stats、author_and_reader | 第一次 393 passed、8 failed（原因见上）；改后重跑 review_read、site_admin_posts、author_and_reader：109 passed |
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过（258 个文件） |
+| `pnpm --dir apps/web exec vitest run --maxWorkers=2` | 102 个文件，4110 passed |
+| `tsc --noEmit`、`eslint .`、`prettier --check .`、`make api-contract` | 通过 |
+| `make e2e SCREENSHOTS=1`，只跑 blog-admin、profile-review、write-review、admin-hidden | 41 passed |
+| `openspec validate --all --strict` | 25 passed |
+
+合并 PR 58 之前，在只合了 main 的代码（`a78309bf`）上跑过：本块与「列出全部」的 12 个集成测试文件 495 passed，Vitest 3689 passed，单元测试 1153 passed。
+
+先看到失败：Task 9 的 Vitest 在改页面之前 28 failed、400 passed，都因为页面还没有这一块、接口还没带 `profileSeen`。两条端到端是页面写好以后才第一次跑的，没有看到过它们失败；同样的行为由上面的 Vitest 先失败过。
+
+截图另有 4 张：`review-page-profile-{zh,en}-{390,1280}.png`，打开看过，没有溢出和漏翻。
+
 ### 留给人处理的
 
-- 主规格 post-authoring「还没有作者资料的人提交」的前提写「文章公开后不会有署名」，本次之后不会出现（没有资料行时通过是 409）。归档前需要一个规格增量。
 - 没有资料行的作者自己也建不了资料（`add-open-writing` 之前），「填好以后才能通过」在那之前做不到。
 - 单个表情里「‼️ ⁉️ 〽️ 〰️ ℹ️」这几个会被拒绝（D7 的直接结果）；「周末」与「周未」按 D11 算同一个名字。
