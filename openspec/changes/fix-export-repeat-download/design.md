@@ -33,6 +33,7 @@
 - **D19 次数用完且没有打开的导出时，先拒绝再读内容** —— Agent 自定
 - **D20 超过 64 MiB 不提供分段** —— 备选：缓存校验值后跳读 —— 靠后的分段要先重读前面全部图片，可能超过代理的空闲限制；未实测阈值，取保守值 —— Agent 自定
 - **D21 直接打开下载地址被拒时 303 转回导出页**（只认 `Accept` 含 `text/html` 且不带 `Range`：带 `Range` 的是续传，转回网页会把网页接进文件里，后一条 Agent 自定；网址只带错误代码与秒数）—— 备选：接口返回本地化网页 —— 文案与语言只在页面维护一处 —— 协调者决定（行为）；参数形式 Agent 自定
+- 页面对次数类原因（`export_limit`、`export_spent`）不读网址：原因与要等多久只取状态接口的当前回答，网址旧参数不会让按钮停用；网址里的 `wait` 页面不用（复查 W5，Agent 自定做法）
 - **D22 下载后的提示写明 30 次限制**：「已交给浏览器下载。没下成可以再点：内容没变时，15 分钟内同一份最多请求 30 次，不另算次数」「Sent to your browser. If it didn’t save, press again: for 15 min the same content isn’t counted again, up to 30 requests」—— 协调者决定
 
 ## Baseline Compliance
