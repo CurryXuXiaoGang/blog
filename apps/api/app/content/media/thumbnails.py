@@ -7,6 +7,7 @@ time, and, where the decoder does not come back in between, in how much a file m
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import time
 import uuid
@@ -40,6 +41,8 @@ _QUALITIES = (80, 65, 50, 35, 20)
 # frame headers other than baseline, extended and progressive (C0-C2)
 _JPEG_OTHER_FRAMES = frozenset(range(0xC3, 0xD0)) - {0xC4, 0xC8, 0xCC}
 _JPEG_SCAN_END = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
+
+logger = logging.getLogger(__name__)
 
 
 class ThumbnailFailed(Exception):
@@ -247,6 +250,8 @@ class Thumbnails:
             self._failed[key] = None
             if len(self._failed) > MAX_FAILED:
                 self._failed.popitem(last=False)
+            # here, and not where it is raised again: once, whether or not anybody still waits
+            logger.warning("thumbnail not made: %s", key.hex)
             raise ThumbnailFailed
         self._keep(key, small)
         return small

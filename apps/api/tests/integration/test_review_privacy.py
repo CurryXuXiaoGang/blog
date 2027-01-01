@@ -131,6 +131,11 @@ def _month_of(at: datetime) -> str:
     return at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m")
 
 
+def _thumbnail(name: str) -> str:
+    """The address of the small picture of the image at `name`."""
+    return f"{name[:32]}-thumb.jpg"
+
+
 class _Ask(NamedTuple):
     outlet: str
     operation: str  # the method and the path as registered
@@ -167,7 +172,11 @@ def _asks(
         *(_Ask("订阅源", f"{method} /api/v1/feed.xml") for method in ("GET", "HEAD")),
         _Ask("作者列表", "GET /api/v1/authors"),
         _Ask("作者主页与篇数", "GET /api/v1/authors/{handle}", handle),
-        *(_Ask("图片地址", "GET /api/v1/media/{name}", name) for name in image_names),
+        *(
+            _Ask("图片地址", "GET /api/v1/media/{name}", asked)
+            for name in image_names
+            for asked in (name, _thumbnail(name))
+        ),
         *(
             _Ask(outlet, operation, slug)
             for slug in slugs
@@ -280,7 +289,11 @@ def _found(answers: _Answers, version: _Version) -> dict[str, set[str]]:
 
 def _statuses(answers: _Answers, version: _Version) -> set[int]:
     """What the addresses of the post and of its image answer."""
-    own = (f"/posts/{version.slug}", f"/media/{version.image}")
+    own = (
+        f"/posts/{version.slug}",
+        f"/media/{version.image}",
+        f"/media/{_thumbnail(version.image)}",
+    )
     return {status for key, (status, _) in answers.items() if any(path in key for path in own)}
 
 

@@ -24,6 +24,7 @@ from app.content.media.schemas import (
     AdminMediaPost,
     MediaUsage,
 )
+from app.content.media.thumbnails import MAX_THUMBNAIL_BYTES, ThumbnailFailed, Thumbnails
 from app.content.models import Language
 from app.core.errors import (
     ConflictError,
@@ -32,7 +33,7 @@ from app.core.errors import (
     PayloadTooLargeError,
     TooManyRequestsError,
 )
-from app.core.images import clean_image
+from app.core.images import MAX_PIXELS, clean_image
 from app.core.quota import (
     ByteBudget,
     DailyByteCounter,
@@ -59,6 +60,7 @@ _LOCAL_IMAGE = re.compile(
 _MENTIONED_IMAGE = re.compile(r"/media/([0-9a-f]{32})")
 # the name in a public address, as far as the id in it; the rest is compared with the stored image
 _PUBLIC_NAME = re.compile(r"([0-9a-f]{32})-")
+_THUMBNAIL_NAME = re.compile(r"([0-9a-f]{32})-thumb\.jpg")
 
 # an image written in Markdown or as a tag, to read its alternative text
 _MARKDOWN_IMAGE = r"!\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]\(\s*<?"
@@ -296,6 +298,40 @@ class MediaService:
             reading.release()
             raise _traffic_used_up(now)
         return reading
+
+    async def find_public_thumbnail(self, name: str) -> Media:
+        """The image whose small picture is at /media/`name`, if readers may see the image and it
+        is one that gets a small picture; reads no bytes."""
+        matched = _THUMBNAIL_NAME.fullmatch(name)
+        media = matched and await repositories.find_public(self._session, uuid.UUID(matched[1]))
+        if not media or media.width * media.height > MAX_PIXELS:
+            raise _public_not_found()
+        return media
+
+    async def read_thumbnail(
+        self, media: Media, traffic: DailyByteCounter, thumbnails: Thumbnails
+    ) -> bytes:
+        """The small picture of an image found by `find_public_thumbnail`, within the day's
+        traffic, which it counts towards with its own size."""
+        now = self._clock()
+        data = thumbnails.cached(media.id)
+        # before it is made: the most it can take, so that nothing is made only to be refused
+        if not traffic.fits(MAX_THUMBNAIL_BYTES if data is None else len(data), now):
+            raise _traffic_used_up(now)
+        if data is None:
+            # the connection goes back before the queue; `_read` takes memory only at its turn
+            await self._session.close()
+            try:
+                data = await thumbnails.make(
+                    media.id, partial(self._read, media, object_key(media))
+                )
+            except ThumbnailFailed:
+                raise _public_not_found() from None
+            if data is None:
+                raise _public_not_found()
+        if not traffic.allow(len(data), now):
+            raise _traffic_used_up(now)
+        return data
 
     async def read_for_author(self, media_id: uuid.UUID, *, deleted: bool = False) -> Reading:
         """Any image that is not deleted, published or not; with `deleted`, also one that can

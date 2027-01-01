@@ -17,6 +17,7 @@ from app.content.inbox.service import DraftStore
 from app.content.interactions.cleanup import erase_deleted_account, run_cleanup
 from app.content.interactions.views_service import ViewDedupe, run_expiry
 from app.content.media.changes import settle
+from app.content.media.thumbnails import Thumbnails
 from app.content.search.index import SearchIndex
 from app.core.account_events import AccountCleanup
 from app.core.admin import install_private_middleware
@@ -142,6 +143,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.reader_memory = ByteBudget(
         _IMAGE_MEMORY_BYTES, wait_seconds=_IMAGE_MEMORY_WAIT_SECONDS
     )
+    app.state.thumbnails = Thumbnails()
     app.state.upload_slots = Slots(_GUEST_UPLOADS)
     app.state.image_change_slots = Slots(None)  # one delete or restore for each account
     app.state.image_tasks = set[asyncio.Task[Any]]()  # those under way, and their cleaning up
