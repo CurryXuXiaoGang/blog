@@ -48,6 +48,8 @@
 - **D23 通过文章时资料的细节**：从未公开过的，`changed` 为真、`current` 为 null（读者现在什么都看不到）；没有变化时 `current` 也是 null；作者资料开关关着时详情和通过照样带、照样核对这一份；没有资料行的作者通过时得到和「资料变了」相同的 409 `profile_changed`；写新笔名撞上唯一索引时按 `name_taken` 处理 —— Agent 自定。
 - **D23 资料编号只放请求正文，不进网址** —— 负载均衡的访问日志记完整网址，留 30 天；编号在网址里就写出了站长处理了谁的资料 —— 协调者决定，2027-01-02。本块别的新接口核对过：网址里都没有编号。
 - **D24 博客后台的审核页（`add-blog-admin`，PR 58）要把看到的 `seen` 交回来，谁后合并谁补** —— 不补的话，两个都合进来以后站长通不过任何文章。遇到 `profile_changed` 提示「作者刚改了资料，请重新看一遍再决定」并重新读一次 —— 协调者决定，2027-01-02。
+- **D25 文章审核接口和后台审核页的网址里留着提交编号，不改** —— 编号是随机的，每次提交都换，只有站长自己会访问，日志里看不出是谁写的、写了什么；`/write/admin/review?id=` 是和 curryxu.com 总后台约好的固定地址 —— 协调者决定，2027-01-02。
+- **D26 没有资料行的作者，文章不让通过，答 409 `profile_missing`** —— 备选：沿用 `profile_changed`（再看多少遍都通不过，提示不对）；不署名通过 —— 提示「这位作者还没有填笔名，填好以后才能通过」。PR 58 确认框里「可以不署名通过」那句，谁后合并谁改掉 —— 协调者决定，2027-01-02。
 
 **新增存储（全部）**：`author_profiles` 加四个可空列：`proposed_name`、`proposed_bio`、`proposed_at`、`proposal_reason`。三种情况之一：四列全空；等待通过（前三列有值）；被退回（笔名、简介、原因有值，`proposed_at` 清空）。部分唯一索引：等待通过的 `lower(proposed_name)`。通过、改回公开的那一份时清空；退出与注销时整行删除。次数在进程内存里，按账号编号，满 24 小时清掉。
 
@@ -59,7 +61,7 @@
 |---|---|---|
 | `GET/PUT /api/v1/admin/profile` | 作者本人 | 多 `proposal: {name, bio, state: pending 或 returned, reason} 或 null`、`isPublic`、`awaitsFirstPost`；PUT 多 429 `profile_limit`（`params.limit`、Retry-After） |
 | `GET /api/v1/admin/reviews/{id}` | 站长 | 多 `profile: {handle, name, bio, current: {name, bio} 或 null, seen, changed, first, mixedScripts} 或 null`（没有资料行时 null） |
-| `POST /api/v1/admin/reviews/{id}/approve` | 站长 | 正文 `{profileSeen}` 必填；409 `profile_changed`，400 `name_taken` |
+| `POST /api/v1/admin/reviews/{id}/approve` | 站长 | 正文 `{profileSeen}` 必填；409 `profile_changed`、`profile_missing`，400 `name_taken` |
 | `GET /api/v1/admin/profile-reviews` | 站长 | `{items: [{profileId, handle, current: {name, bio}, proposed: {name, bio}, seen, proposedAt, mixedScripts}], page, pageSize, total}`，最早的在前 |
 | `POST /api/v1/admin/profile-reviews/approve`、`/return` | 站长 | 正文 `{profileId, seen}`、`{profileId, seen, reason}`，204；409 `review_gone`、400 `name_taken`、429 `profile_busy`、`writer_leaving` |
 
@@ -77,6 +79,7 @@
 | 次数用完 | 24 小时内最多改 {n} 次资料，{time} 以后可以再改 | You can change your profile up to {n} times in 24 hours. You can change it again after {time}. |
 | 给后台：资料变了 | 作者刚改了资料，请重新看一遍再决定 | The writer has just changed their profile. Please look at it again before you decide. |
 | 给后台：有别的操作 | 有别的操作正在处理这份资料，请稍后再试 | Something else is being done with this profile. Please try again shortly. |
+| 给后台：作者没有资料 | 这位作者还没有填笔名，填好以后才能通过 | This author hasn’t set a pen name yet. You can approve this once they have. |
 
 ## Baseline Compliance
 

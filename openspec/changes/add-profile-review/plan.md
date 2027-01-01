@@ -73,8 +73,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 2.1
 - Proves: post-review / 文章带着新笔名一起审、提示混用字母的笔名
 - Files: Modify `app/content/review/{router,schemas,service}.py`、`app/content/admin_service.py`、`app/content/authors/{service,repositories}.py`、`tests/integration/admin_client.py`；Test `tests/integration/{test_review_decide,test_review_read,test_review_privacy}.py` 和其他调用通过接口的文件、`apps/web/e2e/{reviews.ts,write-review.spec.ts}`；接口客户端
-- Interfaces: `ReviewedProfile`（字段见 design）；`authors.service.profile_to_publish(session, user_id) -> ReviewedProfile | None`；`authors.service.accept_profile(session, user_id, seen) -> None`（不提交；不符或没有资料行抛 409 `profile_changed`，重名抛 400 `name_taken`）；`ReviewService.approve(submission_id, profile_seen)`；`publish_reviewed(..., profile_seen)`
-- RED: 第一篇通过后主页、署名同时出现；看的时候改了简介得到 409 且文章、资料都没公开；被退回的资料不随文章公开，详情里给的是公开的那一份；改资料与通过同时到达恰有一个结果且公开的就是看到的；笔名被占用（含形近）时 400 且文章没公开；没有资料行的作者得到 409 而不是 500；缺 `profileSeen` 是 400；响应里没有账号编号、邮箱、昵称；站长以外的人仍是 404。
+- Interfaces: `ReviewedProfile`（字段见 design）；`authors.service.profile_to_publish(session, user_id) -> ReviewedProfile | None`；`authors.service.accept_profile(session, user_id, seen) -> None`（不提交；不符抛 409 `profile_changed`，没有资料行抛 409 `profile_missing`，重名抛 400 `name_taken`）；`ReviewService.approve(submission_id, profile_seen)`；`publish_reviewed(..., profile_seen)`
+- RED: 第一篇通过后主页、署名同时出现；看的时候改了简介得到 409 且文章、资料都没公开；被退回的资料不随文章公开，详情里给的是公开的那一份；改资料与通过同时到达恰有一个结果且公开的就是看到的；笔名被占用（含形近）时 400 且文章没公开；没有资料行的作者得到 409 `profile_missing` 而不是 500；缺 `profileSeen` 是 400；响应里没有账号编号、邮箱、昵称；站长以外的人仍是 404。
 - GREEN: 在 `publish_reviewed` 里，核对提交之后、`_publish_locked` 之前调 `accept_profile`，同一事务。`accept_profile`：笔名要变或第一次公开时先 `refuse_taken_name`，不论有没有变化都锁资料行再重算 `seen`；相符且无变化时不写。先不带锁读一次决定要不要拿 `pen-names`，拿到行锁后发现要拿却没拿就按 `profile_changed` 处理。`authors` 不导入 `review`。现有测试只补 `profileSeen` 和资料行，断言不放宽。
 - Verify: `uv run pytest tests/integration/test_review_*.py tests/integration/test_admin_publish.py tests/integration/test_admin_ownership.py tests/integration/test_author_export.py tests/integration/test_author_leave.py tests/integration/test_owner_stats.py tests/integration/test_credential_privacy.py`（分组跑）
 - Commit: `feat(api): accept a writer's name together with their post`
@@ -109,11 +109,11 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: 「列出全部」的几类测试（计数器、写作路由、接口清单、数据库的表）；草稿 PR 上的 `make check` 与 `make e2e`
 - Commit: `docs(spec): record the evidence of add-profile-review`
 
-### Task 9: 审核页交回看到的资料（PR 58 先合进 main 时才做，否则由它做）
+### Task 9: 审核页交回看到的资料（先合 `origin/feature/add-blog-admin-web` 来做，PR 正文写明等 PR 58 先合）
 - OpenSpec tasks: 3.5
 - Proves: post-review / 文章带着新笔名一起审（看的时候资料变了）
 - Files: Modify `apps/web/src/lib/admin-api.ts`、`apps/web/src/features/blog-admin/Review.tsx`、它的 `messages.ts` 与测试、`apps/web/e2e/` 里后台审核的用例
-- Interfaces: `approve(id, profileSeen)`；`AdminFailure` 加 `profile_changed`、`name_taken` 的说法
+- Interfaces: `approve(id, profileSeen)`；`AdminFailure` 加 `profile_changed`，`failureKey` 加 `profile_changed`、`profile_missing`、`name_taken` 的说法；去掉确认框里「可以不署名通过」那句（`approveUnsigned`），没有资料时写 `profile_missing` 那一句、不给通过
 - RED: 通过的请求带着详情里的 `seen`；得到 `profile_changed` 时提示那一句（中英文）、重新读一次、不说成已通过，再点一次带的是新的 `seen`。端到端：站长打开 → 作者改资料 → 站长点通过得到提示 → 再看一遍后通过，文章公开。
 - GREEN: 最小改动，只改交回和提示。
 - Verify: `pnpm --dir apps/web exec vitest run src/features/blog-admin src/lib`；端到端在 GitHub 上跑
