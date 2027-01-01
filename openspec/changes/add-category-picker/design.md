@@ -52,6 +52,7 @@
 | docs/baseline/design.md §2、§5 | 只用令牌；焦点环照基线 | 是：未选中的分类按钮用浅边框 `border`，不到 3:1，照样图，人确认，见 D15 |
 | docs/baseline/design.md §7、§8 | `aria-pressed`、分组有名字、焦点不丢、44×44、320px | 否 |
 | docs/baseline/design.md §9 | 中英两套 | 否 |
+| prod.md BR-13、AC-7 | 新增的三处文字中英各一份，规格各有一个 Scenario；分类是文章的标签，不翻译，标 zh-CN（D9） | 否 |
 | prod.md AC-2 | 写作页权限不变 | 不适用 |
 | prod.md AC-1、AC-3 至 AC-6 | 不展示公开内容、无外部服务、成本、个人数据 | 不适用 |
 
