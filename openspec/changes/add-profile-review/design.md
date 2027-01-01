@@ -19,7 +19,7 @@
 ## Goals / Non-Goals
 
 **Goals:** 任何公开位置只出现站长通过的笔名和简介；站长不多点一次；别人冒用不了站长的名字。
-**Non-Goals:** 改主页地址；后台页面（`add-blog-admin`）；导出没通过的资料（`update-author-data-for-review`）。
+**Non-Goals:** 改主页地址；单独审资料的页面（`add-profile-review-admin`）；导出没通过的资料（`update-author-data-for-review`）。
 
 ## Decisions
 
@@ -51,6 +51,7 @@
 - **D25 文章审核接口和后台审核页的网址里留着提交编号，不改** —— 编号是随机的，每次提交都换，只有站长自己会访问，日志里看不出是谁写的、写了什么；`/write/admin/review?id=` 是和 curryxu.com 总后台约好的固定地址 —— 协调者决定，2027-01-02。
 - **D26 没有资料行的作者，文章不让通过，答 409 `profile_missing`** —— 备选：沿用 `profile_changed`（再看多少遍都通不过，提示不对）；不署名通过 —— 提示「这位作者还没有填笔名，填好以后才能通过」。PR 58 确认框里「可以不署名通过」那句，谁后合并谁改掉 —— 协调者决定，2027-01-02。
 - **D27 单独审资料时补的细节**：没有这份资料、是站长自己的、没有在等的（含退回过的），都和「看过之后又改了」一样回 409 `review_gone`，文字沿用文章审核的「这次提交已经不在等待审核」；通过时总是先拿 `pen-names`，笔名与公开的相同时不和别人比（只改简介不会因重名失败）；等资料行或 `pen-names` 超时是 `profile_busy`；作者资料开关关着时这三个接口照常可用，与 D28 一致 —— Agent 自定。
+- **D29 审核页写明会一起公开的资料** —— 只在第一篇，或者有等待通过的修改时，在文章信息下面多一块：笔名、主页地址、简介，改过的写出现在公开的是什么；混用字母时提示；确认框用将要公开的笔名 —— 备选：只把 `seen` 原样交回（站长会通过他没看到的简介和新笔名）—— 这就是「站长通过的就是他看到的那一份」 —— 协调者决定，2027-01-02；文字给主人看过之前都算草稿。
 
 **新增存储（全部）**：`author_profiles` 加四个可空列：`proposed_name`、`proposed_bio`、`proposed_at`、`proposal_reason`。三种情况之一：四列全空；等待通过（前三列有值）；被退回（笔名、简介、原因有值，`proposed_at` 清空）。部分唯一索引：等待通过的 `lower(proposed_name)`。通过、改回公开的那一份时清空；退出与注销时整行删除。次数在进程内存里，按账号编号，满 24 小时清掉。
 
@@ -81,6 +82,19 @@
 | 给后台：资料变了 | 作者刚改了资料，请重新看一遍再决定 | The writer has just changed their profile. Please look at it again before you decide. |
 | 给后台：有别的操作 | 有别的操作正在处理这份资料，请稍后再试 | Something else is being done with this profile. Please try again shortly. |
 | 给后台：作者没有资料 | 这位作者还没有填笔名，填好以后才能通过 | This author hasn’t set a pen name yet. You can approve this once they have. |
+
+**审核页的文字**（协调者 2027-01-02 同意先用，早上给主人看）
+
+| 位置 | 中文 | 英文 |
+|---|---|---|
+| 小标题 | 会一起公开的资料 | Published along with this post |
+| 三行的名称 | 笔名；主页地址；简介 | Pen name; Page address; Bio |
+| 简介是空的 | 没有填 | Not filled in |
+| 改过的那一行 | 现在公开的是「{text}」 | Readers now see “{text}” |
+| 改过，原来是空的 | 现在公开的是空的 | Readers now see nothing here |
+| 混用字母 | 这个笔名混用了两种以上字母，长得一样的字可能不是同一个。 | This pen name mixes letters from more than one alphabet. Letters that look the same may not be. |
+| 确认框，有资料一起公开时 | 笔名「{name}」、主页地址和简介会一起公开。（PR 58 已有） | The pen name “{name}”, the author page address and the bio become public too.（PR 58 已有） |
+| 笔名被占用 | 这个笔名已经被别人用了，没有发布。可以退回，请作者换一个。 | Someone else already uses this pen name, so it wasn’t published. You can return it and ask the writer for another one. |
 
 ## Baseline Compliance
 
@@ -116,6 +130,15 @@
 ## 后续事项
 
 - `add-blog-admin` 要改提醒邮件的文字、加上后台地址，到时把「文章」一起改成「文章或资料」，主人只用再运行一次 `deploy/deploy.sh infra`。
+- **归 `add-profile-review-admin`**（curryxu主页 已写好规划）：单独审资料的页面（本块只有接口）；`GET /api/v1/internal/owner/todo` 的 `profiles`、`profilesTotal`（PR 58 里固定是空的和 0，本块上线后就不对了）—— 协调者决定，2027-01-02。
+
+**打开 `add-open-writing` 的总开关之前必须做完**（加进它的清单）
+
+| 事 | 谁 |
+|---|---|
+| 单独审资料的页面上线。没有它，作者只改笔名或简介时会一直等着 | `add-profile-review-admin` |
+| 总后台的待办给出等待通过的资料 | `add-profile-review-admin` |
+| 博客后台的审核页交回看到的资料（Task 9）上线。没有它，站长通不过任何文章 | 本块 |
 
 ## Test Strategy
 

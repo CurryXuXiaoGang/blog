@@ -111,11 +111,11 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 9: 审核页交回看到的资料（先合 `origin/feature/add-blog-admin-web` 来做，PR 正文写明等 PR 58 先合）
 - OpenSpec tasks: 3.5
-- Proves: post-review / 文章带着新笔名一起审（看的时候资料变了）
+- Proves: post-review / 审核页写明会一起公开的资料、文章带着新笔名一起审（看的时候资料变了）
 - Files: Modify `apps/web/src/lib/admin-api.ts`、`apps/web/src/features/blog-admin/Review.tsx`、它的 `messages.ts` 与测试、`apps/web/e2e/` 里后台审核的用例
 - Interfaces: `approve(id, profileSeen)`；`AdminFailure` 加 `profile_changed`，`failureKey` 加 `profile_changed`、`profile_missing`、`name_taken` 的说法；去掉确认框里「可以不署名通过」那句（`approveUnsigned`），没有资料时写 `profile_missing` 那一句、不给通过
-- RED: 通过的请求带着详情里的 `seen`；得到 `profile_changed` 时提示那一句（中英文）、重新读一次、不说成已通过，再点一次带的是新的 `seen`。端到端：站长打开 → 作者改资料 → 站长点通过得到提示 → 再看一遍后通过，文章公开。
-- GREEN: 最小改动，只改交回和提示。
+- RED: 规格「审核页写明会一起公开的资料」每个场景，两种语言；通过的请求带着详情里的 `seen`；得到 `profile_changed` 时提示那一句、重新读一次、不说成已通过，再点一次带的是新的 `seen`；`name_taken`、`profile_missing` 各有说法；笔名和简介只当文字显示，不当代码。端到端：站长打开 → 作者改资料 → 站长点通过得到提示 → 再看一遍后通过，文章公开；390 与 1280 宽，中英文截图。
+- GREEN: 资料那一块单独一个组件，放在文章信息下面；`profile.first || profile.changed` 才显示。文字照 design「审核页的文字」。重新读时页面上的文章留着，提示读屏读得到。
 - Verify: `pnpm --dir apps/web exec vitest run src/features/blog-admin src/lib`；端到端在 GitHub 上跑
 - Commit: `fix(web): send back the profile the site owner read`
 
