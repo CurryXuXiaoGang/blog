@@ -142,6 +142,7 @@
 
 ## Risks / Trade-offs
 
+- [站长通过或退回时正好在等一次停写] → 现在会答 429 `writer_leaving`「这位作者正在退出或注销」，主规格 `post-review`「站长处理时不久等」要求这种情况答 `review_busy`。本块没有任何入口能调 `stop_writing`，所以看不到；`add-blog-admin` 加按钮时 MUST 一并处理，并让调用方限定等锁时间（`limit_lock_waits`）—— Agent 自定，2027-01-02。
 - [关开关要发一次版，不是点一下] → 出事先停写某个人或下线文章（后台即时生效）；要整站立即关，以后可以加后台按钮。
 - [一个人注册很多账号] → 名额、等待审核上限、站长停写；挡不住有耐心的人。
 - [回滚到本块之前] → 开关打开后不得回滚到 `add-post-review`、`add-author-data-rights`、`update-guest-post-display` 之前，写进 deploy/README。
