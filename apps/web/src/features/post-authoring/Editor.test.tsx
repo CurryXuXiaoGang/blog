@@ -7,6 +7,7 @@ import Editor from './Editor'
 import './Preview'
 import { zh } from './messages'
 import { renderIn } from './testLang'
+import { CATEGORIES } from '@/lib/categories'
 import type { Lang } from '@/lib/i18n/lang'
 
 /** A copy as another page keeps it. */
@@ -2940,5 +2941,246 @@ describe('编辑页说明署名', () => {
       expect.objectContaining({ bodyMarkdown: '继续写' }),
     )
     expect(status()).toHaveTextContent('已保存')
+  })
+})
+
+describe('编辑页里的分类', () => {
+  const tagBox = () => screen.getByRole<HTMLInputElement>('textbox', { name: '标签' })
+  const focus = (element: HTMLElement) => act(() => element.focus())
+  function typeTag(value: string) {
+    focus(tagBox())
+    fireEvent.change(tagBox(), { target: { value } })
+  }
+  const confirm = () =>
+    fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button')[1]!)
+  const button = (name: string) => screen.getByRole('button', { name })
+  const update = () => button('更新')
+  const sentTags = () => api.save.mock.calls.map(([, , fields]) => (fields as PostFields).tags)
+  const published = post({ status: 'published', publicSlug: 'my-post' })
+  function serve(opened: AdminPost) {
+    api.get.mockResolvedValue(found(opened))
+    api.save.mockImplementation(async (id: string, version: number, fields: PostFields) =>
+      found({ ...opened, id, ...fields, version: version + 1, hasUnpublishedChanges: true }),
+    )
+    api.publish.mockImplementation(async (_: string, version: number) =>
+      found({ ...opened, status: 'published', version: version + 1 }),
+    )
+  }
+  async function openClean(opened: AdminPost = published) {
+    serve(opened)
+    await open(ID)
+  }
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((done) => {
+      resolve = done
+    })
+    return { promise, resolve }
+  }
+
+  /** Opened with 「ai」 and left alone for a while, in front and in the background. */
+  async function openOld() {
+    await openClean({ ...published, tags: ['ai'] })
+    await pass(60_000)
+    window.dispatchEvent(new Event('pagehide'))
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    for (const state of ['hidden', 'visible'] as const) {
+      visibility.mockReturnValue(state)
+      act(() => void document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+    }
+    await pass(60_000)
+  }
+
+  it('点选分类标签 / 打开写法不同的旧文章，不点就不改', async () => {
+    await openOld()
+
+    expect(button('AI')).toHaveAttribute('aria-pressed', 'true')
+    expect(api.save).not.toHaveBeenCalled()
+    expect(api.publish).not.toHaveBeenCalled()
+    expect(screen.queryByText(zh.oldContentShown)).toBeNull()
+    expect(update()).toBeDisabled()
+    expect(backupKeys()).toEqual([])
+  })
+
+  it('点选分类标签 / 点旧文章里写法不同的分类才改', async () => {
+    await openOld()
+
+    click('AI')
+
+    expect(screen.getByText(zh.oldContentShown)).toBeInTheDocument()
+    expect(update()).toBeEnabled()
+    await pass(3000)
+    expect(sentTags()).toEqual([[]])
+  })
+
+  it.each([
+    ['发布', '焦点移到按钮上', post(), true],
+    ['发布', '焦点没有移走', post(), false],
+    ['更新', '焦点移到按钮上', published, true],
+    ['更新', '焦点没有移走', published, false],
+  ])('点选分类标签 / 点完马上点「%s」（%s）也发出去', async (name, _, opened, moves) => {
+    await openClean(opened)
+
+    click('软件')
+    if (moves) focus(button(name))
+    fireEvent.click(button(name))
+    confirm()
+    await pass(0)
+
+    expect(sentTags()).toEqual([['软件']])
+    expect(api.publish.mock.calls).toEqual([[ID, 2]])
+    expect(api.save.mock.invocationCallOrder[0]!).toBeLessThan(
+      api.publish.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  it('点选分类标签 / 没加完的字与点的分类一起发布', async () => {
+    await openClean(post())
+
+    typeTag('树莓派')
+    click('软件')
+    click('发布')
+    confirm()
+    await pass(0)
+
+    expect(sentTags()).toEqual([['软件', '树莓派']])
+    expect(api.publish.mock.calls).toEqual([[ID, 2]])
+  })
+
+  it('点选分类标签 / 保存还没回来时又点一个，马上发布带两个', async () => {
+    await openClean(post())
+    const first = deferred<unknown>()
+    api.save.mockReturnValueOnce(first.promise)
+    click('软件')
+    await pass(3000)
+    expect(sentTags()).toEqual([['软件']])
+
+    click('硬件')
+    click('发布')
+    confirm()
+    await pass(0)
+    expect(api.publish).not.toHaveBeenCalled()
+    first.resolve(found(post({ tags: ['软件'], version: 2 })))
+    await pass(0)
+
+    expect(sentTags()).toEqual([['软件'], ['软件', '硬件']])
+    expect(api.publish.mock.calls).toEqual([[ID, 3]])
+    expect(api.save.mock.invocationCallOrder[1]!).toBeLessThan(
+      api.publish.mock.invocationCallOrder[0]!,
+    )
+  })
+
+  /** The save that 「软件」 leads to gets no answer. */
+  async function loseSave() {
+    await openClean(post())
+    api.save.mockResolvedValueOnce(failed({ kind: 'network' }))
+    click('软件')
+    await pass(3000)
+    expect(screen.getByRole('alert')).toHaveTextContent('保存失败')
+  }
+
+  it('点选分类标签 / 保存失败后又点一个，手动重试带两个', async () => {
+    await loseSave()
+
+    click('硬件')
+    click('保存草稿')
+    await pass(0)
+
+    expect(sentTags()).toEqual([['软件'], ['软件', '硬件']])
+  })
+
+  it('点选分类标签 / 保存失败后恢复联网，重试仍带点过的分类', async () => {
+    await loseSave()
+
+    await pass(1000)
+    window.dispatchEvent(new Event('online'))
+    await pass(0)
+
+    expect(sentTags()).toEqual([['软件'], ['软件']])
+    expect(button('软件')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  function expectCategories(enabled: boolean) {
+    const group = screen.getByRole('group', { name: '分类' })
+    const buttons = within(group).getAllByRole('button')
+    expect(buttons).toHaveLength(CATEGORIES.length)
+    for (const each of [...buttons, button('添加')]) {
+      if (enabled) expect(each).toBeEnabled()
+      else expect(each).toBeDisabled()
+    }
+  }
+
+  it('点选分类标签 / 保存中照样能点', async () => {
+    await openClean(post())
+    api.save.mockReturnValue(new Promise(() => {}))
+    click('软件')
+    await pass(3000)
+    expect(status()).toHaveTextContent('保存中')
+
+    expectCategories(true)
+  })
+
+  it('点选分类标签 / 发布中照样能点，发布成功后仍是已选并保存出去', async () => {
+    await openClean(post({ tags: ['软件'] }))
+    const publishing = deferred<unknown>()
+    api.publish.mockReturnValue(publishing.promise)
+    click('发布')
+    confirm()
+    await pass(0)
+    expect(api.publish.mock.calls).toEqual([[ID, 1]])
+
+    // The dialog is still open and covers them in a browser; here the click reaches them.
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expectCategories(true)
+    click('硬件')
+    publishing.resolve(found(post({ status: 'published', tags: ['软件'], version: 2 })))
+    await pass(0)
+
+    expect(button('硬件')).toHaveAttribute('aria-pressed', 'true')
+    await pass(3000)
+    expect(api.save.mock.calls).toEqual([
+      [ID, 2, expect.objectContaining({ tags: ['软件', '硬件'] })],
+    ])
+  })
+
+  it('点选分类标签 / 有没处理的本机备份时不能点', async () => {
+    writeBackup(ID, backup({ changedAt: '2026-12-27T13:00:00Z' }))
+    await openClean(post())
+
+    expectCategories(false)
+  })
+
+  /** jsdom lays nothing out: 「软件」 is `down` lower once readers see the old content. */
+  async function layOut(down: number) {
+    await openClean()
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const below = this === button('软件') && screen.queryByText(zh.oldContentShown)
+      return { top: below ? 400 + down : 400 } as DOMRect
+    })
+    return vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+  }
+
+  it('点选分类标签 / 上方多出一行时页面跟着滚，按钮不动', async () => {
+    const scrolled = await layOut(60)
+
+    click('软件')
+
+    expect(screen.getByText(zh.oldContentShown)).toBeInTheDocument()
+    expect(scrolled.mock.calls).toEqual([[{ top: 60, behavior: 'instant' }]])
+    // Measured once for the click, not again on what renders later.
+    type('标题', '改过')
+    await pass(3000)
+    expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([0, 0.4])('点选分类标签 / 按钮只移动 %s px 时页面不滚', async (down) => {
+    const scrolled = await layOut(down)
+
+    click('软件')
+
+    expect(screen.getByText(zh.oldContentShown)).toBeInTheDocument()
+    expect(scrolled).not.toHaveBeenCalled()
   })
 })
