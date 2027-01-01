@@ -53,6 +53,15 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - GREEN: 如 Interfaces
 - Verify: `cd apps/api && uv run pytest tests/integration/test_author_export.py tests/unit/test_export_download.py`；`pnpm --dir apps/web exec vitest run src/features/author-data/DataPanel.test.tsx`
 
+### Task 4: 整分支复审的修复
+- OpenSpec tasks: 5.1
+- Proves: author-data / 导出不挤占别人；导出可续传
+- Files: author_data 的 router、service、export、downloads；main.py；测试；messages.ts/serverReasons.json（如需）
+- Interfaces: design.md D18 至 D20
+- RED: 见规格两条 Scenario；超过 64 MiB 带 Range 得 200 且无 Accept-Ranges
+- GREEN: 如 D18 至 D20
+- Verify: 相关单个测试文件、mypy、ruff
+
 ## Review Focus
 
 规格暗示、最容易咬人的五类输入（都已写进 Task 1 的 RED，测试名如下）：
@@ -77,3 +86,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.1, 1.2, 2.1 | 1 |
 | 2.2, 3.1 | 2 |
 | 4.1 | 3 |
+| 5.1 | 4 |
