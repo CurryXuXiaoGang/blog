@@ -46,6 +46,8 @@
 - **D21 被退回的那一份不算「已存的」**：退回后保存公开的那一份，四列清空；原样再存被退回的内容，重新进入等待。两种都算一次。依据是「改回公开的那一份时清空」「原因再次保存时删除」 —— Agent 自定。
 - **D22 保存时拿到行锁后发现笔名需要比对而没拿 `pen-names`**（同一作者两个窗口同时存），就回滚、带着锁重来一次。「新笔名」指既不是公开的、也不是等待中的那个 —— Agent 自定。
 - **D23 通过文章时资料的细节**：从未公开过的，`changed` 为真、`current` 为 null（读者现在什么都看不到）；没有变化时 `current` 也是 null；作者资料开关关着时详情和通过照样带、照样核对这一份；没有资料行的作者通过时得到和「资料变了」相同的 409 `profile_changed`；写新笔名撞上唯一索引时按 `name_taken` 处理 —— Agent 自定。
+- **D23 资料编号只放请求正文，不进网址** —— 负载均衡的访问日志记完整网址，留 30 天；编号在网址里就写出了站长处理了谁的资料 —— 协调者决定，2027-01-02。本块别的新接口核对过：网址里都没有编号。
+- **D24 博客后台的审核页（`add-blog-admin`，PR 58）要把看到的 `seen` 交回来，谁后合并谁补** —— 不补的话，两个都合进来以后站长通不过任何文章。遇到 `profile_changed` 提示「作者刚改了资料，请重新看一遍再决定」并重新读一次 —— 协调者决定，2027-01-02。
 
 **新增存储（全部）**：`author_profiles` 加四个可空列：`proposed_name`、`proposed_bio`、`proposed_at`、`proposal_reason`。三种情况之一：四列全空；等待通过（前三列有值）；被退回（笔名、简介、原因有值，`proposed_at` 清空）。部分唯一索引：等待通过的 `lower(proposed_name)`。通过、改回公开的那一份时清空；退出与注销时整行删除。次数在进程内存里，按账号编号，满 24 小时清掉。
 
@@ -59,7 +61,7 @@
 | `GET /api/v1/admin/reviews/{id}` | 站长 | 多 `profile: {handle, name, bio, current: {name, bio} 或 null, seen, changed, first, mixedScripts} 或 null`（没有资料行时 null） |
 | `POST /api/v1/admin/reviews/{id}/approve` | 站长 | 正文 `{profileSeen}` 必填；409 `profile_changed`，400 `name_taken` |
 | `GET /api/v1/admin/profile-reviews` | 站长 | `{items: [{profileId, handle, current: {name, bio}, proposed: {name, bio}, seen, proposedAt, mixedScripts}], page, pageSize, total}`，最早的在前 |
-| `POST /api/v1/admin/profile-reviews/{profileId}/approve`、`/return` | 站长 | 正文 `{seen}`、`{seen, reason}`，204；409 `review_gone`、400 `name_taken`、429 `profile_busy`、`writer_leaving` |
+| `POST /api/v1/admin/profile-reviews/approve`、`/return` | 站长 | 正文 `{profileId, seen}`、`{profileId, seen, reason}`，204；409 `review_gone`、400 `name_taken`、429 `profile_busy`、`writer_leaving` |
 
 通过接口的正文是不兼容的改动：线上还没有页面用它，也没有别的作者，所以不留旧写法。
 

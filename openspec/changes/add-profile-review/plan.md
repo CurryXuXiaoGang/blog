@@ -83,7 +83,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 2.2、2.3
 - Proves: post-review / 单独审笔名和简介、退回笔名和简介、审核时不露账号、提示混用字母的笔名、退出与注销时删除没通过的资料
 - Files: Create `app/content/review/{profiles_router,profiles_service}.py`、`tests/integration/test_profile_reviews.py`；Modify `app/content/authors/repositories.py`、`app/content/review/{schemas,service}.py`、`app/router.py`；Test `tests/integration/{test_admin_access,test_author_leave,test_account_events}.py`、`tests/integration/test_review_privacy.py` 的出口表；接口客户端
-- Interfaces: 路由与字段见 design；`ProfileReviewService.list(page, page_size)`、`approve(profile_id, seen)`、`give_back(profile_id, seen, reason)`；`_clean_reason` 与「等锁最多 5 秒」从 `review/service.py` 共用，不另写；code `profile_busy`
+- Interfaces: 路由与字段见 design；`ProfileReviewService.list(page, page_size)`、`approve(profile_id, seen)`、`give_back(profile_id, seen, reason)`，`profileId` 放请求正文、不进网址（D23）；`_clean_reason` 与「等锁最多 5 秒」从 `review/service.py` 共用，不另写；code `profile_busy`
 - RED: 规格每个场景；两个窗口一个通过一个退回恰有一个成功；从未公开过的作者、不在名单里的作者不在列表里；各种身份和用错请求方法对每个新路由的结果与文章审核相同；响应里没有账号编号；退出（两种方式）与注销后四列的内容在全库找不到，等待的笔名别人可以用；退出与通过同时到达两个请求都有结果。
 - GREEN: 路由用 `OwnerRoute` 与 `require_owner`；`seen` 不符或不在等待 → 409 `review_gone`。先找行拿到账号，再锁名单行、（通过时）`pen-names`、资料行，拿到之后重新判断；行不在也是 `review_gone`。
 - Verify: `uv run pytest tests/integration/test_profile_reviews.py tests/integration/test_admin_access.py tests/integration/test_review_privacy.py tests/integration/test_author_leave.py tests/integration/test_account_events.py tests/integration/test_review_while_busy.py`
@@ -109,6 +109,16 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: 「列出全部」的几类测试（计数器、写作路由、接口清单、数据库的表）；草稿 PR 上的 `make check` 与 `make e2e`
 - Commit: `docs(spec): record the evidence of add-profile-review`
 
+### Task 9: 审核页交回看到的资料（PR 58 先合进 main 时才做，否则由它做）
+- OpenSpec tasks: 3.5
+- Proves: post-review / 文章带着新笔名一起审（看的时候资料变了）
+- Files: Modify `apps/web/src/lib/admin-api.ts`、`apps/web/src/features/blog-admin/Review.tsx`、它的 `messages.ts` 与测试、`apps/web/e2e/` 里后台审核的用例
+- Interfaces: `approve(id, profileSeen)`；`AdminFailure` 加 `profile_changed`、`name_taken` 的说法
+- RED: 通过的请求带着详情里的 `seen`；得到 `profile_changed` 时提示那一句（中英文）、重新读一次、不说成已通过，再点一次带的是新的 `seen`。端到端：站长打开 → 作者改资料 → 站长点通过得到提示 → 再看一遍后通过，文章公开。
+- GREEN: 最小改动，只改交回和提示。
+- Verify: `pnpm --dir apps/web exec vitest run src/features/blog-admin src/lib`；端到端在 GitHub 上跑
+- Commit: `fix(web): send back the profile the site owner read`
+
 ## Review Focus
 
 1. 有没有哪个公开出口会出现没通过的笔名、简介，或没有已发布文章的作者。
@@ -128,3 +138,4 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 2.2、2.3 | 6 |
 | 3.1、3.2 | 7 |
 | 3.3、3.4 | 8 |
+| 3.5 | 9 |
