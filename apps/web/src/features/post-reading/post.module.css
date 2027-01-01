@@ -372,4 +372,13 @@
   .body {
     grid-row: 2;
   }
+
+  /* With the action buttons in the first row, the rest stands one row lower. */
+  .article:has(> [role='group']) .tocAside {
+    grid-row: 3 / span 2;
+  }
+
+  .article:has(> [role='group']) .body {
+    grid-row: 3;
+  }
 }

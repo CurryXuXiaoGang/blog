@@ -24,6 +24,8 @@ type Props = {
   author?: { name: string; handle: string | null; departed?: boolean; bio: string } | null
   /** Ends the line with the date. */
   stats?: ReactNode
+  /** The action buttons, first in the article (design D13). Absent in the preview. */
+  rail?: ReactNode
   /** Comes after the body. */
   children?: ReactNode
 }
@@ -31,7 +33,7 @@ type Props = {
 /** How an article looks, on its own page and in the preview; whatever is null is not shown. */
 export default function ArticleView(props: Props) {
   const { title, publishedAt, updatedAt, readingMinutes, content, toc, children } = props
-  const { tags, linkTags, language = 'zh', author, stats } = props
+  const { tags, linkTags, language = 'zh', author, stats, rail } = props
   const published = publishedAt && formatDate(publishedAt)
   const updated = updatedAt && formatDate(updatedAt)
   const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
@@ -50,6 +52,7 @@ export default function ArticleView(props: Props) {
 
   return (
     <article className={styles.article}>
+      {rail}
       <header className={styles.header}>
         {/* The author's words, never translated. */}
         <h1 className={styles.title} lang={htmlLang(language)}>

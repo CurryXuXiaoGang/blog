@@ -7,7 +7,7 @@
 ## 1. 数字随页面到
 
 - [x] 1.1 详情接口加 views 与 likes，读失败给 null，重新生成客户端（Req: 公开文章详情接口、文章页显示阅读量；Verify: 后端集成与 `make api-contract`）
-- [ ] 1.2 标题下显示阅读量，计数不再先发读取请求（Req: 文章页显示阅读量、文章页标题区；Verify: Vitest 与 `post-views.spec.ts`）
+- [x] 1.2 标题下显示阅读量，计数不再先发读取请求（Req: 文章页显示阅读量、文章页标题区；Verify: Vitest 与 `post-views.spec.ts`）
 
 ## 2. 互动栏
 

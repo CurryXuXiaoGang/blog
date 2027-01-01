@@ -4,9 +4,6 @@ import { readText } from './readMessages'
 
 export const zh = {
   ...readText.zh,
-  like: '点赞',
-  favorite: '收藏',
-  reactions: '点赞和收藏',
   signInToReact: '登录后才能点赞和收藏',
   signIn: '登录',
   unconfirmed: '暂时无法确认身份',
@@ -40,9 +37,6 @@ export type ReactionKey = keyof typeof zh
 
 export const en: Record<ReactionKey, string> = {
   ...readText.en,
-  like: 'Like',
-  favorite: 'Favorite',
-  reactions: 'Like and favorite',
   signInToReact: 'Sign in to like and favorite posts',
   signIn: 'Sign in',
   unconfirmed: 'We can’t confirm who you are right now',

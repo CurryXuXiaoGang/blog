@@ -1,0 +1,107 @@
+/* The article's action buttons — tokens only (docs/baseline/design.md §2.1). */
+
+.rail {
+  position: relative;
+  display: flex;
+  grid-column: 1;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Groups the buttons with their notice, without a box of its own. */
+.part {
+  display: contents;
+}
+
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: var(--space-12);
+  height: var(--space-12);
+  padding: 0;
+  color: var(--fg-2);
+  background-color: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  font: inherit;
+  cursor: pointer;
+}
+
+.button:hover {
+  background-color: var(--surface-warm);
+}
+
+.button[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Greyed only with a reason to tell: waiting for its script, a button looks as it will. */
+.button[aria-disabled='true'][aria-describedby] {
+  color: var(--muted);
+}
+
+.button[aria-pressed='true'] {
+  color: var(--accent-text);
+}
+
+.icon {
+  width: var(--space-5);
+  height: var(--space-5);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.button[aria-pressed='true'] .icon {
+  fill: currentColor;
+}
+
+/* Room of its own, so that a new number moves nothing. */
+.count {
+  min-width: var(--space-8);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+@media (min-width: 1024px) {
+  .rail {
+    flex-direction: column;
+    justify-self: start;
+    gap: var(--space-4);
+  }
+
+  .button {
+    width: var(--space-12);
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+  }
+
+  /* On the button's top right corner, taking no room inside it. */
+  .count {
+    position: absolute;
+    top: calc(-1 * var(--space-2));
+    left: var(--space-8);
+    min-width: 0;
+    padding-inline: var(--space-2);
+    color: var(--surface);
+    background-color: var(--muted);
+    border-radius: var(--radius-pill);
+    line-height: var(--leading-snug);
+  }
+
+  .button[aria-pressed='true'] {
+    border-color: var(--accent);
+  }
+
+  .button[aria-pressed='true'] .count {
+    color: var(--accent-on);
+    background-color: var(--accent);
+  }
+}

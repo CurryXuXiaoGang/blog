@@ -10,6 +10,8 @@ type Props = {
   post: PostDetail
   /** Ends the line with the date. */
   stats?: ReactNode
+  /** The action buttons; they come before the title. */
+  rail?: ReactNode
   /** Comes between the body and the previous and next posts. */
   related?: ReactNode
 }
@@ -30,7 +32,7 @@ async function readAuthor({ slug, author }: PostDetail) {
   return { ...author, bio: data?.bio ?? '' }
 }
 
-export default async function Article({ post, stats, related }: Props) {
+export default async function Article({ post, stats, rail, related }: Props) {
   const { language, title, publishedAt, updatedAt, readingMinutes, previous, next } = post
   const [{ content, toc }, author] = await Promise.all([
     renderArticle(post.bodyMarkdown, language ?? 'zh', post.guest ?? false),
@@ -42,7 +44,7 @@ export default async function Article({ post, stats, related }: Props) {
       // An API from before tags sends none, during a release or after a rollback.
       tags={post.tags ?? []}
       linkTags
-      {...{ content, toc, author, stats }}
+      {...{ content, toc, author, stats, rail }}
     >
       {related}
       <PostNav previous={previous} next={next} />

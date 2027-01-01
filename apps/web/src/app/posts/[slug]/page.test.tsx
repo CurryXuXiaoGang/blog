@@ -232,6 +232,27 @@ describe('文章页的相关文章', () => {
     expect(screen.queryByText('阅读 1,234')).toBeNull()
   })
 
+  it('文章页互动栏 / 互动栏在正文之前，点赞数在 HTML 里', async () => {
+    apiAnswers(200, { ...POST, likes: 46 })
+    const { container } = await openArticle()
+
+    const group = screen.getByRole('group', { name: '互动' })
+    expect(container.querySelector('article')!.firstElementChild).toBe(group)
+    expect(within(group).getByRole('button', { name: '点赞 46' })).toBeInTheDocument()
+    expect(within(group).getAllByRole('button')).toHaveLength(3)
+  })
+
+  it.each([
+    ['开关关着或读不出来', { likes: null }],
+    ['旧接口没有这个字段', { likes: undefined }],
+  ])('文章页互动栏 / 只有分享：%s', async (_, data) => {
+    apiAnswers(200, { ...POST, ...data })
+    await openArticle()
+
+    const buttons = within(screen.getByRole('group', { name: '互动' })).getAllByRole('button')
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['分享'])
+  })
+
   it('停留后计一次阅读 / 只抓取页面：阅读量在 HTML 里，服务端渲染不读也不计', async () => {
     apiAnswers(200, POST)
     const html = renderToStaticMarkup(await articleTree())
@@ -254,7 +275,9 @@ describe('文章页的相关文章', () => {
 
     expect(screen.getByText('正文在这里')).toBeInTheDocument()
     expect(container.querySelector('header')).not.toHaveTextContent('阅读 ')
-    expect(container.querySelector('svg')).toBeNull()
+    // The only icons left are those of the action buttons.
+    const icons = [...container.querySelectorAll('svg')]
+    expect(icons.filter((icon) => !icon.closest('[role="group"]'))).toEqual([])
     expect(countPostView).not.toHaveBeenCalled()
   })
 

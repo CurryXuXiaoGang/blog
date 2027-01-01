@@ -33,6 +33,22 @@ const like = (page: Page) => page.getByRole('button', { name: /^点赞/ })
 const favorite = (page: Page) => page.getByRole('button', { name: '收藏', exact: true })
 const viewFavorites = (page: Page) => page.getByRole('link', { name: '查看我的收藏' })
 
+/**
+ * An account of its own, for a test that saves more than once: the limit of 30 writes a minute
+ * counts per account, across the tests.
+ */
+const own = (name: string) => ({ account: `walrus-reader-${name}` })
+
+/** Takes the favorite back and makes it again, which brings the link to /me. */
+async function refavorite(page: Page): Promise<void> {
+  for (const pressed of ['false', 'true']) {
+    const answer = written(page)
+    await favorite(page).click()
+    await answer
+    await expect(favorite(page)).toHaveAttribute('aria-pressed', pressed)
+  }
+}
+
 /** Lets the reader have favorited p1 to pn; pn is the newest. */
 const favoriteAll = (n: number) =>
   seedFavorites(
@@ -52,14 +68,14 @@ async function expectSound(page: Page): Promise<void> {
 
 test('点赞与取消、收藏一篇、有收藏：重新载入后仍在，/me 里看得到', async ({ page, context }) => {
   seed()
-  await signIn(context, 'reader')
+  await signIn(context, 'reader', own('reload'))
   await page.goto('/posts/p1/')
-  await expect(like(page)).toHaveText('点赞 0')
+  await expect(like(page)).toHaveAccessibleName('点赞 0')
   await expect(like(page)).toHaveAttribute('aria-pressed', 'false')
 
   let answer = written(page)
   await like(page).click()
-  await expect(like(page)).toHaveText('点赞 1')
+  await expect(like(page)).toHaveAccessibleName('点赞 1')
   await answer
   answer = written(page)
   await favorite(page).click()
@@ -68,12 +84,15 @@ test('点赞与取消、收藏一篇、有收藏：重新载入后仍在，/me �
 
   await page.reload()
   await expect(like(page)).toHaveAttribute('aria-pressed', 'true')
-  await expect(like(page)).toHaveText('点赞 1')
+  await expect(like(page)).toHaveAccessibleName('点赞 1')
   await expect(favorite(page)).toHaveAttribute('aria-pressed', 'true')
+  // The link only follows a click that has just made it a favorite.
+  await expect(viewFavorites(page)).toHaveCount(0)
+  await refavorite(page)
 
   answer = written(page)
   await like(page).click()
-  await expect(like(page)).toHaveText('点赞 0')
+  await expect(like(page)).toHaveAccessibleName('点赞 0')
   await answer
 
   await viewFavorites(page).click()
@@ -127,7 +146,7 @@ test('未登录点赞：打开时不碰个人接口，点了才提示登录，�
     'href',
     `http://localhost:5175/login?next=${encodeURIComponent(here)}`,
   )
-  await expect(like(page)).toHaveText('点赞 0')
+  await expect(like(page)).toHaveAccessibleName('点赞 0')
   await expect(like(page)).toHaveAttribute('aria-pressed', 'false')
   expect(page.url()).toBe(here)
 })
@@ -151,34 +170,71 @@ test('保存失败：回到点击前，重试后保存', async ({ page, context 
   await page.goto('/posts/p1/')
   await like(page).click()
   await expect(page.getByText('没有保存成功')).toBeVisible()
-  await expect(like(page)).toHaveText('点赞 0')
+  await expect(like(page)).toHaveAccessibleName('点赞 0')
 
   const answer = written(page)
   await page.getByRole('button', { name: '重试' }).click()
   await answer
-  await expect(like(page)).toHaveText('点赞 1')
+  await expect(like(page)).toHaveAccessibleName('点赞 1')
   await expect(page.getByText('没有保存成功')).toHaveCount(0)
 })
 
-test('默认关闭：读取 404 时没有按钮，也不多下载脚本', async ({ page }) => {
+test('按钮的脚本没下来：点赞数仍在，恢复后点「重试」可以点赞', async ({ page, context }) => {
   seed()
-  const scripts = async () => {
-    const loaded: string[] = []
-    const note = (r: { url(): string }) => /\.js(\?|$)/.test(r.url()) && loaded.push(r.url())
-    page.on('request', note)
-    await page.goto('/posts/p1/', { waitUntil: 'networkidle' })
-    page.off('request', note)
-    return new Set(loaded).size
-  }
-  const on = await scripts()
-  await expect(like(page)).toBeVisible()
+  await signIn(context, 'reader', own('chunk'))
+  // What the page's HTML names is let through; everything asked for later is not.
+  const html = await (await page.request.get('/posts/p1/')).text()
+  const named = new Set([...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map(([, src]) => src))
+  const later = (url: URL) => url.pathname.endsWith('.js') && !named.has(url.pathname)
+  await page.route(later, (route) => route.abort())
+  await page.goto('/posts/p1/')
 
-  await page.route('**/api/v1/posts/p1/likes', (route) => route.fulfill({ status: 404 }))
-  const off = await scripts()
+  await expect(page.getByText('暂时读不出来')).toBeVisible()
+  await expect(like(page)).toHaveAccessibleName('点赞 0')
+  await expect(like(page)).toHaveText('0')
+  await expect(like(page)).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByRole('heading', { level: 1, name: '示例：第 1 篇' })).toBeVisible()
-  await expect(like(page)).toHaveCount(0)
-  await expect(favorite(page)).toHaveCount(0)
-  expect(off).toBeLessThan(on)
+
+  await page.unroute(later)
+  await page.getByRole('button', { name: '重试' }).click()
+  await expect(like(page)).toHaveAttribute('aria-disabled', 'false')
+  await expect(page.getByText('暂时读不出来')).toHaveCount(0)
+  const answer = written(page)
+  await like(page).click()
+  await answer
+  await expect(like(page)).toHaveAccessibleName('点赞 1')
+})
+
+test('登录后回到这篇文章看到自己的状态，退出后重新打开没有按下的按钮', async ({
+  page,
+  context,
+}) => {
+  seed()
+  await page.goto('/posts/p1/?from=x')
+  await like(page).click()
+  const link = page.getByRole('article').getByRole('link', { name: '登录' })
+  const next = new URL((await link.getAttribute('href'))!).searchParams.get('next')!
+  expect(next).toBe('http://localhost:3100/posts/p1/?from=x')
+
+  // The fake login service has no page to sign in on: the cookies it would leave, and back.
+  await signIn(context, 'reader', own('return'))
+  seedFavorites(own('return').account, ['p1'])
+  await page.goto(next)
+  await expect(favorite(page)).toHaveAttribute('aria-pressed', 'true')
+  await expect(like(page)).toHaveAttribute('aria-pressed', 'false')
+  const answer = written(page)
+  await like(page).click()
+  await answer
+  await page.reload()
+  await expect(like(page)).toHaveAttribute('aria-pressed', 'true')
+  await expect(favorite(page)).toHaveAttribute('aria-pressed', 'true')
+
+  await context.clearCookies()
+  await page.goto(next, { waitUntil: 'networkidle' })
+  await expect(like(page)).toHaveAttribute('aria-disabled', 'false')
+  await expect(like(page)).toHaveAccessibleName('点赞 1')
+  await expect(like(page)).toHaveAttribute('aria-pressed', 'false')
+  await expect(favorite(page)).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('有收藏与下线的文章：每页 10 篇，最新在前；取消后空了的一页回到上一页', async ({
@@ -258,7 +314,7 @@ const WORDS = {
   zh: {
     locale: 'zh-CN',
     lang: 'zh-CN',
-    group: '点赞和收藏',
+    group: '互动',
     like: '点赞',
     favorite: '收藏',
     viewFavorites: '查看我的收藏',
@@ -277,7 +333,7 @@ const WORDS = {
   en: {
     locale: 'en-US',
     lang: 'en',
-    group: 'Like and favorite',
+    group: 'Actions',
     like: 'Like',
     favorite: 'Favorite',
     viewFavorites: 'View my favorites',
@@ -318,10 +374,13 @@ for (const [language, words] of Object.entries(WORDS)) {
       await expect(page.locator('html')).toHaveAttribute('lang', words.lang)
 
       const group = page.getByRole('group', { name: words.group, exact: true })
-      const buttons = group.getByRole('button')
+      // Without sharing and the notice's close button.
+      const buttons = group.locator('[data-action="like"], [data-action="favorite"]')
       const link = group.getByRole('link')
       const shows = async (likes: 0 | 1, favorited: boolean) => {
-        await expect(buttons).toHaveText([`${words.like} ${likes}`, words.favorite])
+        await expect(buttons).toHaveCount(2)
+        await expect(buttons.first()).toHaveAccessibleName(`${words.like} ${likes}`)
+        await expect(buttons.last()).toHaveAccessibleName(words.favorite)
         await expect(buttons.first()).toHaveAttribute('aria-pressed', String(likes === 1))
         await expect(buttons.last()).toHaveAttribute('aria-pressed', String(favorited))
         await expect(link).toHaveCount(favorited ? 1 : 0)
@@ -399,7 +458,8 @@ test('只用键盘：点赞、收藏、到 /me 取消收藏', async ({ page, con
   seed()
   await signIn(context, 'reader')
   await page.goto('/posts/p1/')
-  await expect(like(page)).toBeVisible()
+  // Drawn with the page, and unusable until its script is here.
+  await expect(like(page)).toHaveAttribute('aria-disabled', 'false')
   await like(page).focus()
   let answer = written(page)
   await page.keyboard.press('Space')
@@ -442,9 +502,14 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByText('需要登录')).toBeVisible()
     await expectSound(page)
 
-    await signIn(context, 'reader')
-    favoriteAll(11)
+    await signIn(context, 'reader', own(scheme))
+    seedFavorites(
+      own(scheme).account,
+      Array.from({ length: 11 }, (_, i) => `p${i + 1}`),
+    )
     await page.goto('/posts/p1/')
+    await expect(favorite(page)).toHaveAttribute('aria-pressed', 'true')
+    await refavorite(page)
     await expect(viewFavorites(page)).toBeVisible()
     const answer = written(page)
     await like(page).click()
