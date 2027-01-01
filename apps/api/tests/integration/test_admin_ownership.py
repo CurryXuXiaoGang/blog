@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import io
+import json
 import uuid
+import zipfile
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from functools import partial
 
+import boto3
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -33,7 +37,9 @@ _POSTS = "/api/v1/admin/posts"
 _TAGS = "/api/v1/admin/tags"
 _MEDIA = "/api/v1/admin/media"
 _PROFILE = "/api/v1/admin/profile"
-_LEAVE = "/api/v1/admin/my-data/leave"
+_MY_DATA = "/api/v1/admin/my-data"
+_EXPORT = f"{_MY_DATA}/export"
+_LEAVE = f"{_MY_DATA}/leave"
 _CONTENT = {"title": "别人的标题", "summary": "摘要", "bodyMarkdown": "正文"}
 # whose content it is, and who reaches for it; AUTHOR is the site owner, whose rows hold NULL
 _PAIRS = [(WRITER, WRITER_B), (WRITER, AUTHOR), (AUTHOR, WRITER)]
@@ -362,6 +368,54 @@ async def _leaves_without_taking_anothers(accounts: _Accounts) -> None:
     assert (await accounts.victim.get(f"{_MEDIA}/{media_id}/content")).status_code == 200
 
 
+async def _export(client: httpx.AsyncClient) -> dict[str, bytes]:
+    response = await client.get(_EXPORT)
+    assert response.status_code == 200, response.text
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
+async def _is_told_only_of_its_own_data(accounts: _Accounts) -> None:
+    media_id, _ = await _upload(accounts.victim)
+    for _attempt_number in range(3):
+        await _export(accounts.victim)
+    # the victim's image is lost: only the victim's answer may say so
+    storage = boto3.session.Session().client(
+        "s3", region_name="ap-southeast-1", endpoint_url=ENDPOINT
+    )
+    storage.delete_object(Bucket=BUCKET, Key=f"media/{media_id.hex}.png")
+    theirs = (await accounts.victim.get(_MY_DATA)).json()
+    assert theirs["retryAfterSeconds"] > 0 and not theirs["imagesAvailable"], theirs
+
+    mine = (await accounts.actor.get(_MY_DATA)).json()
+
+    assert (mine["retryAfterSeconds"], mine["imagesAvailable"]) == (0, True), mine
+
+
+async def _exports_only_its_own_content(accounts: _Accounts) -> None:
+    await _post_to_attack(accounts.victim, "publish")  # published, then edited
+    draft = await _create(accounts.victim, "their-draft")
+    media_id, _ = await _upload(accounts.victim)
+    own = await _create(accounts.actor, "mine", title="我的标题", bodyMarkdown="我的正文")
+    theirs = await _export(accounts.victim)
+    their_names = {
+        "posts/theirs.md",
+        "posts/theirs.changes.md",
+        f"drafts/{draft}.md",
+        f"images/{media_id.hex}.png",
+    }
+    assert their_names <= set(theirs), set(theirs)
+
+    mine = await _export(accounts.actor)
+
+    assert set(mine) == {f"drafts/{own}.md", "profile.json"}
+    handle = (await accounts.actor.get(_PROFILE)).json()["handle"]
+    assert json.loads(mine["profile.json"])["handle"] == handle
+    assert json.loads(theirs["profile.json"])["handle"] != handle
+    everything = b"".join(mine.values()).decode()
+    assert "别人的标题" not in everything and "未发布的修改" not in everything
+
+
 _POST = f"{_POSTS}/{{post_id}}"
 _IMAGE = f"{_MEDIA}/{{media_id}}"
 # one cross-account check for every route of the authoring API: a new route needs one too
@@ -384,6 +438,8 @@ ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] =
     ("GET", f"{_IMAGE}/content"): _cannot_read_an_image,
     ("POST", f"{_IMAGE}/delete"): _cannot_delete_an_image,
     ("POST", f"{_IMAGE}/restore"): _cannot_restore_an_image,
+    ("GET", _MY_DATA): _is_told_only_of_its_own_data,
+    ("GET", _EXPORT): _exports_only_its_own_content,
     ("POST", _LEAVE): _leaves_without_taking_anothers,
 }
 
