@@ -58,6 +58,12 @@
 | cfd3ccd0 | docs: add post-review to the capability map |
 | eec61971 | fix(web): keep a waiting post's images locked and name changes made elsewhere |
 | 2b96dc19 | feat(web): show why a post was returned before it is submitted again |
+| 6c069458 | docs(spec): tick what writers see in the list and the editor |
+| 08a7307c | fix(web): show this return's reason while two versions wait for a choice |
+| f2e6774d | docs(spec): tell writers what submitting, withdrawing and discarding do |
+| 3f25d3d9 | docs(spec): tick showing the reason first and record the evidence so far |
+| 2dc3335c | docs(spec): note how long the site owner may wait for a leaving writer |
+| 67dbb75e | feat(web): tell writers what submitting, withdrawing and discarding do |
 
 合并 main 三次：ecb77b3d（点赞、收藏、读者数据）、424c5852（待审核提醒）、6fc5bc47（作者数据）。迁移改为 0016，接在 0015 后面，只有一个头。6fc5bc47 之前有 58 项 main 的测试失败，原因都是作者不能再直接发布，或者「有账号的表」多了 `post_reviews`；用例没有去掉，断言没有放宽，改动经评审逐项核对。
 
@@ -65,7 +71,7 @@
 
 | 内容 | 提交 | 命令（后端在 `apps/api`，都带卡住就退出的两个选项） | 结果 |
 |---|---|---|---|
-| 全部集成测试，按组分开跑 | a1bc44da | `uv run pytest tests/integration/…` | 1495 passed。没跑 cleanup_fixture、readyz、session_dependency、working_copy_schema |
+| 全部集成测试，按组分开跑 | a1bc44da | `uv run pytest tests/integration/…` | 1495 passed，另外四个文件见下面 |
 | 单元测试 | a1bc44da | `uv run pytest tests/unit` | 968 passed |
 | 用到 `overlapped` 的 15 个文件 | 6c2ff08c | 同上，分两组 | 306 passed；336 passed |
 | 退出后清掉提交次数 | a3d8b562 | `test_author_leave.py test_account_events.py` | 132 passed |
@@ -76,8 +82,14 @@
 | 写作页的单元与组件测试 | 994e97da | `pnpm --dir apps/web exec vitest run src/lib src/features/post-authoring src/app` | 2768 passed |
 | 前端类型与格式 | 994e97da | `tsc --noEmit`、`eslint .`、`prettier --check .` | 通过 |
 | 端到端：会打开写作页的全部文件 | 994e97da | `make e2e E2E_ARGS="…"` 分三次 | 119 passed、6 skipped；7 passed；128 passed |
-| 写作页的单元与组件测试（最终代码） | 2b96dc19 | 同上 | 2801 passed |
-| 端到端（最终代码） | 2b96dc19 | `make e2e E2E_ARGS="e2e/write-review.spec.ts e2e/write-images.spec.ts e2e/write-list.spec.ts"` | 38 passed，含真的开两个窗口的一条 |
+| 写作页的单元与组件测试（Task 13） | 2b96dc19 | 同上 | 2801 passed |
+| 端到端（Task 13） | 2b96dc19 | `make e2e E2E_ARGS="e2e/write-review.spec.ts e2e/write-images.spec.ts e2e/write-list.spec.ts"` | 38 passed，含真的开两个窗口的一条 |
+| 两版冲突时显示这一次的原因 | 08a7307c | Vitest 同上；`make e2e` 跑 write-review、write-conflict | 2814 passed；17 passed |
+| 写作页的单元与组件测试（最终代码） | 67dbb75e | 同上 | 2876 passed；tsc、eslint、prettier 通过 |
+| 端到端（最终代码） | 67dbb75e | `make e2e` 跑 write-review、write-quota、authors、write-list | 45 passed |
+| 端到端：其余会打开写作页的文件（最终代码） | 67dbb75e | `make e2e` 跑另外 15 个 write-* 与 author-data | 215 passed、6 skipped |
+| 之前没跑的四个集成测试文件（最终代码） | 67dbb75e | `uv run pytest` 跑 cleanup_fixture、readyz、session_dependency、working_copy_schema | 11 passed |
+| 单元测试、类型、格式、接口客户端（最终代码） | 67dbb75e | `uv run pytest tests/unit`、`mypy`、`ruff check`、`ruff format --check`、`make api-contract` | 968 passed，其余通过 |
 
 跳过的 6 项是 `write-quality.spec.ts` 里仓库原有的截图用例，只在设了 `SCREENSHOTS` 时跑，本块没有改它。
 
@@ -159,7 +171,16 @@
 | 按文章状态提供操作 / 其他作者的草稿 | Editor.review `草稿 / 新文章：有「提交审核」「预览」「保存草稿」，没有「发布」` |
 | 按文章状态提供操作 / 等待审核时 | Editor.review `写明要先撤回…`、`撤回并确认后可以修改`；端到端 `只用键盘提交与撤回` |
 | 按文章状态提供操作 / 被退回后 | Editor.review `上方写「需要修改」与原因…`、`保存修改不去掉原因` |
+| 按文章状态提供操作 / 其他作者的确认框 | confirmText `其他作者的确认框 / …`；Editor.review `修改被退回：提交写原因会删掉，放弃写原因一起删掉`；端到端 write-review |
+| 写作页显示我的额度 / 等待审核到上限 | QuotaCard `等待审核到上限`（8、10、11 篇与英文）；端到端 `write-quota.spec.ts` |
 | 写作页显示我的额度 / 显示与提示、额度读取失败 | QuotaCard 同名用例；端到端 `write-quota.spec.ts` |
+
+#### author-profile
+
+| Requirement / Scenario | 测试 |
+|---|---|
+| 编辑页说明署名 / 打开编辑页 | 作者：Editor.review `写通过后署名与谁能看到；确认框写笔名，资料只读一次`，端到端 `authors.spec.ts`；站长：Editor.test 与 ownerPages 快照 |
+| 编辑页说明署名 / 资料读不出来 | Editor.review `不写笔名一行，确认框仍写会署名` |
 
 **点「提交审核」时，这个窗口还不知道的变化（design D19 的表）**，用例在 `Editor.review.test.tsx` 的「再次提交前先看到退回原因」里：
 
@@ -215,6 +236,8 @@
 
 **再次提交前先看到退回原因**：在加这个功能之前的代码上，打开一篇草稿，在别处把它退回，再点一次「提交审核」。应当是「页面显示了原因，服务器上仍是 returned」，实际是「发出提交，服务器上的审核状态：pending」，原因从没显示过（1 failed）。
 
+**给其他作者的文字**（Task 15）：新测试放到改之前的代码上，43 failed、831 passed。另外故意改坏三处，分别有 1、1、5 项失败。
+
 ### Task 9「先失败」的证明（2027-01-01 重跑）
 
 `apps/web/src` 临时换成改动之前的 e826cb33，放上 994e97da 的七个测试文件与站长的快照；`isOwner.ts` 与 `ReviewNote.tsx` 那时还没有，放了什么都不做的空壳。跑完已还原。
@@ -246,6 +269,8 @@ Test Files  5 failed | 2 passed (7)
 
 - `make check` 与完整的 `make e2e`（任务 3.4），等 PR 上的 GitHub 检查；页面和端到端以它为准。
 - 没有在真实的手机和读屏软件上试过，只有自动检查。
+- 两种很少见的先后，评审读代码发现、没有实际跑过，都不会误提交、不丢字：前一次提交没有回音、随后那次读取也失败，再点一次时发现被退回，页面写「刚才没有提交」，指的是这一次点击，前一次可能已经送到；停下以后在别的窗口又提交并被退回，自动保存带回新的原因时，「刚才没有提交」那一句还留着。
+- 两版内容要选、别处那一版又在等待审核时，页面写「要修改请先撤回」，选完以后才有「撤回」按钮。
 - 停写还不存在，守着它的测试只试了「名单还在」的作者（D20）。
 - 「站长读取之后、加锁之前，作者被手工移出名单」没有单独的测试；退出和注销走同一处拒绝，都有测试。
 - 读最新状态和发出提交之间有很短的间隔；作者在别处的提交和站长的退回都正好落在这中间时，那次的原因没人看到。接口不变，接受（协调者决定，design 的风险里写明）。
