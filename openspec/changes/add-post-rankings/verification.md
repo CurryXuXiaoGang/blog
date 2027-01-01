@@ -4,7 +4,7 @@
 
 绿灯（整套 `make check`）与 e2e 由 PR 的 CI 跑，本机只跑相关测试。目前还没有推送和 PR，两样都没跑过。
 
-**实施停在 Task 1 之后**：测量（1.1）超过 100 毫秒，按 design D18 与任务要求停下，没有改查询。Task 2 到 6 没有开始。
+**Task 0 到 6 与 1b 已做完。** 曾按 D18 停在 Task 1 之后，协调者批准 D22 后继续。
 
 ### Task 0
 
@@ -106,3 +106,45 @@ likes 末页第 1 轮 10 次里有 3 次超过 100（105.0、104.9、114.5）；
 | 分类 AI 的 likes 末页（56） | 17.5 17.1 16.9 17.5 17.4 19.5 18.9 20.3 20.0 19.6 |
 
 第一遍测量 latest 第 1 页那行被输出过滤丢掉，整遍重跑（上面是第二遍）；第一遍其余的数与之相近。失败过的：命令写错带起了另一个临时测试（KeyError，重跑通过）；mypy 一次 3 个类型错误、ruff 一次 E501，均已修。
+
+### Task 2 到 6 与看过浏览器后的修改
+
+| 内容 | commit | 改代码前（先失败） | 改后 |
+|---|---|---|---|
+| Task 2 首页页签 | `5a10edc0` | `list-sort.test.ts` 引不到模块；`app/page.test.tsx` 19 failed、59 passed（没有「排序」导航、sort 被忽略）；`no-hardcoded-values` 1 failed | 10、78、4 passed |
+| Task 3 分类页页签 | `a8c4de41` | `tags/page.test.tsx` 21 failed、61 passed | 82 passed |
+| Task 4 导航「排行榜」 | `9b08a475` | CategoryNav 3、首页 1、分类页 2 failed（其中 1 条是断言放错位置，已挪） | 15、82、86 passed |
+| Task 5 排行榜页 | `bcd50ae9` | `ranking/page.test.tsx` 引不到 `./page`（整个文件失败，看不到逐条原因） | 23 passed |
+| /ranking 去掉「写文章」 | `dd48ab51` | 已登录用例 1 failed、23 passed | 24 passed |
+| Task 6 设计基线两行 | `ab1d2022` | 文档，无测试 | diff 只多两行 |
+| 短标题宽度、用例里的站点地址 | `e81537ba` | 假数据站点：先 9 failed（写死线上域名），改用例后 4 failed（宽 42.5） | 12 passed，宽 44.5 |
+
+每个 Task 由新上下文只读评审，Critical、Important 无；整支分支另有一次终审（commit `e81537ba`），结论是代码没有挡草稿 PR 的问题，要补记录。
+
+失败过的还有：`no-hardcoded-values` 一次超时（5 秒，机器忙，负载降到约 35 重跑通过）；eslint 一次 5 个错误（`sortText.ts` 没登记进文字表名单，按计划登记）；`rankingText.ts` 同样登记。
+
+### 协调会话重跑（commit `e81537ba`，负载 23 到 36，一条命令一个文件）
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest` test_post_list_sort_api / test_post_list_api / test_post_browsing_api / test_review_privacy / unit/test_layering | 25 / 48 / 37 / 6 / 1 passed |
+| `uv run ruff check .`、`uv run mypy .` | 通过（245 个文件） |
+| `vitest run --maxWorkers=2`：list-sort / app/page / tags/page / ranking/page / CategoryNav / read-failure / no-hardcoded-values | 10 / 82 / 86 / 24 / 15 / 5 / 4 passed |
+| `tsc --noEmit`、`eslint src e2e`、`prettier --check src e2e eslint.config.mjs` | 退出 0 |
+| `openspec validate add-post-rankings --strict` | valid，另有 D20 说的那条 INFO |
+
+`make api-contract` 只在 Task 1 跑过（通过）；之后接口没有改。
+
+### 浏览器（假数据站点，不是正式的 e2e 结果，代码 `ab1d2022`）
+
+`next build` 加 `next start`，接口是本机的假数据服务，浏览器没有访问本机以外的地址。看过：两个开关都开时的首页与排行榜（390、1280，中英文，另有深色与「最新」）；320px 下首页、最热、排行榜、分类页无横向滚动；开关关着时没有页签或「排行榜」，直接打开是站内 404；接口 500 时是读取失败加「重试」。
+
+副本用例 40 个：29 过、11 败（9 个是写死域名，已修；2 个是顺带匹到的旧用例，假接口缺归档和单篇接口）；`ranking.spec.ts` 在 `e81537ba` 上 12 过。
+
+与样图一致：页签位置、分隔线、当前项、导航里「排行榜」的图标和次序、名次大小与前三名强调色、每项内容、换行。不同：有可见标题「排行榜」（规格）；/ranking 没有「写文章」（D24）；名次字重 600、色用 `accent-text`；标题到署名的间距更大（44px 点击范围）；电脑标题行里「写文章」在搜索框前、手机卡片不通栏等是之前的版式。
+
+### 没验证，由 PR 的 CI 跑
+
+- 整套 `make check` 与真后端的 e2e。「没公开的内容不上榜也不进最热」一次都没跑过（要真后端的投稿和审核）。
+- 文章页首屏脚本：改前 152088 字节；改后没量。`post-quality.spec.ts` 只卡 153600，不变大要人工对比。
+
