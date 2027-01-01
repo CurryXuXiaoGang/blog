@@ -15,7 +15,7 @@
 
 ## 3. 页面与收尾
 - [x] 3.1 公开署名「已注销的作者」，含订阅源与结构化数据（Req: 匿名文章的署名、作者资料功能开关；Verify: 后端集成与 Vitest）
-- [ ] 3.2 加导出或退出写作页与入口（Req: 退出写作、导出自己的内容；Verify: Vitest 与 e2e）
+- [x] 3.2 加导出或退出写作页与入口（Req: 退出写作、导出自己的内容；Verify: Vitest 与 e2e）
 - [ ] 3.3 能力地图补 author-data，跑全量检查（Req: 导出自己的内容；Verify: make check 与 make e2e 写入 verification.md）
 - [ ] 3.4 对照 V3.7 写出「存什么、公开什么、记什么日志、保存多久」交协调方（Req: 删除全部内容；Verify: verification.md 记录逐条结果）
 
