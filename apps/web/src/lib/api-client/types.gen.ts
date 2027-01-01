@@ -1163,6 +1163,32 @@ export type PublicAuthor = {
 };
 
 /**
+ * PublicAuthorDetail
+ */
+export type PublicAuthorDetail = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Postcount
+     */
+    postCount: number;
+    /**
+     * Views
+     */
+    views: number | null;
+};
+
+/**
  * ReactionRequest
  *
  * What the reader wants to be so; in a body, because addresses are logged.
@@ -3134,7 +3160,7 @@ export type GetAuthorResponses = {
     /**
      * Successful Response
      */
-    200: PublicAuthor;
+    200: PublicAuthorDetail;
 };
 
 export type GetAuthorResponse = GetAuthorResponses[keyof GetAuthorResponses];

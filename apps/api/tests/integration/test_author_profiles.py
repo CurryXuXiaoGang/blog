@@ -6,10 +6,12 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostViewCount
+from app.content.models import Post, PostStatus
 from tests.integration.admin_client import (
     AUTHOR,
     SITE,
@@ -291,7 +293,7 @@ async def test_作者公开资料__公开接口不带账号信息(
     one = await reader.get("/api/v1/authors/linyi")
 
     assert (listed.status_code, listed.json()) == (200, {"items": [expected]})
-    assert (one.status_code, one.json()) == (200, expected)
+    assert (one.status_code, one.json()) == (200, {**expected, "views": None})
     assert WRITER not in listed.text + one.text
     assert AUTHOR not in listed.text + one.text
 
@@ -313,6 +315,60 @@ async def test_作者主页__只列本人已发布的文章__篇数(
 
     assert (await reader.get("/api/v1/authors/linyi")).json()["postCount"] == 2
     assert (await reader.get("/api/v1/authors/curry")).json()["postCount"] == 1
+
+
+async def _read_posts(session: AsyncSession) -> None:
+    """Jia has two published posts read 10 and 5 times, an unpublished one read 100 times and a
+    draft; the site owner has one read 7 times."""
+    await make_profile(session, "curry", "curry", user_id=None)
+    await make_profile(session, "jia", "甲", user_id=WRITER)
+    for slug, status, owner, views in (
+        ("a", "published", WRITER, 10),
+        ("b", "published", WRITER, 5),
+        ("c", "unpublished", WRITER, 100),
+        ("d", "draft", WRITER, None),
+        ("e", "published", None, 7),
+    ):
+        at = None if status == "draft" else _DAY[0]
+        post = await make_post(session, slug, status=status, published_at=at, user_id=owner)
+        if views is not None:
+            session.add(PostViewCount(post_id=post.id, views=views))
+    await session.commit()
+
+
+async def test_作者的阅读总数__只算已发布(postgres_url: str, db_session: AsyncSession) -> None:
+    await _read_posts(db_session)
+    await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
+    app = build_app(postgres_url, author_profiles_enabled=True, view_count_enabled=True)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as client:
+        jia = (await client.get("/api/v1/authors/jia")).json()
+        owner = (await client.get("/api/v1/authors/curry")).json()
+        unread = (await client.get("/api/v1/authors/yi")).json()
+        await db_session.execute(
+            update(Post).where(Post.title == "b").values(status=PostStatus.UNPUBLISHED)
+        )
+        await db_session.commit()
+        after = (await client.get("/api/v1/authors/jia")).json()
+
+    assert (jia["views"], owner["views"], unread["views"]) == (15, 7, 0)
+    assert after["views"] == 10
+
+
+async def test_作者的阅读总数__开关关着(postgres_url: str, db_session: AsyncSession) -> None:
+    await _read_posts(db_session)
+    app = build_app(postgres_url, author_profiles_enabled=True, view_count_enabled=False)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as client:
+        response = await client.get("/api/v1/authors/jia")
+
+    assert response.json() == {
+        "handle": "jia",
+        "name": "甲",
+        "bio": "",
+        "postCount": 2,
+        "views": None,
+    }
 
 
 async def test_首页作者列表__站长排第一其余按首次发布时间(

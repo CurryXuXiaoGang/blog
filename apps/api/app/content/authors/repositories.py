@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import Row, Select, func, select, update
+from sqlalchemy import Row, Select, Text, func, literal, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostViewCount
 from app.content.models import Post, PostStatus
 from app.core.db.ownership import same_owner
 
@@ -41,6 +42,19 @@ async def list_published_authors(session: AsyncSession) -> Sequence[Row[AuthorPr
 async def find_author(session: AsyncSession, handle: str) -> Row[AuthorProfile, int] | None:
     statement = _with_post_counts().where(AuthorProfile.handle == handle)
     return (await session.execute(statement)).one_or_none()
+
+
+async def sum_views(session: AsyncSession, user_id: str | None) -> int:
+    """How often the writer's published posts have been read; NULL is the site owner."""
+    statement = (
+        select(func.coalesce(func.sum(PostViewCount.views), 0))
+        .join(Post, Post.id == PostViewCount.post_id)
+        .where(
+            same_owner(Post.user_id, literal(user_id, Text)), Post.status == PostStatus.PUBLISHED
+        )
+    )
+    # PostgreSQL sums bigint into numeric
+    return int((await session.execute(statement)).scalar_one())
 
 
 async def find_profile(session: AsyncSession, user_id: str | None) -> AuthorProfile | None:

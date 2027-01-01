@@ -1933,6 +1933,46 @@
         "title": "PublicAuthor",
         "type": "object"
       },
+      "PublicAuthorDetail": {
+        "properties": {
+          "bio": {
+            "title": "Bio",
+            "type": "string"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "postCount": {
+            "title": "Postcount",
+            "type": "integer"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "handle",
+          "name",
+          "bio",
+          "postCount",
+          "views"
+        ],
+        "title": "PublicAuthorDetail",
+        "type": "object"
+      },
       "ReactionRequest": {
         "additionalProperties": false,
         "description": "What the reader wants to be so; in a body, because addresses are logged.",
@@ -5628,7 +5668,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PublicAuthor"
+                  "$ref": "#/components/schemas/PublicAuthorDetail"
                 }
               }
             },

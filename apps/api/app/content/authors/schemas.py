@@ -12,6 +12,11 @@ class PublicAuthor(CamelModel):
     post_count: int
 
 
+class PublicAuthorDetail(PublicAuthor):
+    # null while view counting is switched off
+    views: int | None
+
+
 class AuthorList(CamelModel):
     items: list[PublicAuthor]
 
