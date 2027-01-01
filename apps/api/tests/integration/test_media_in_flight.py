@@ -483,6 +483,64 @@ async def test_别人传图不挡住站长__存储报错或程序抛异常后归
     await _assert_all_given_back(app, guests[0])
 
 
+class _WatchedTurns(asyncio.Semaphore):
+    """Notes how many database connections are in use whenever a turn is given up."""
+
+    def __init__(self, app: FastAPI) -> None:
+        super().__init__(2)
+        self._app = app
+        self.connections: list[int] = []
+
+    def release(self) -> None:
+        self.connections.append(_connections(self._app))
+        super().release()
+
+
+@pytest.mark.parametrize(
+    ("case", "status"), [("存储报错", 503), ("当天用完", 429), ("编号已用", 409), ("重复上传", 200)]
+)
+async def test_别人传图不挡住站长__没存成的先放开数据库再让出处理名额(
+    app: FastAPI,
+    author: httpx.AsyncClient,
+    guests: list[httpx.AsyncClient],
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    status: int,
+) -> None:
+    media_id = uuid.uuid4()
+    if case == "存储报错":
+
+        async def put(*_: object) -> None:
+            raise StorageUnavailable
+
+        monkeypatch.setattr(app.state.storage, "put", put)
+    elif case == "当天用完":
+        db_session.add_all(
+            Media(
+                id=uuid.uuid4(),
+                ext="png",
+                width=1,
+                height=1,
+                size_bytes=1,
+                created_at=_NOW,
+                updated_at=_NOW,
+                user_id=_GUESTS[0],
+            )
+            for _ in range(20)
+        )
+        await db_session.commit()
+    else:
+        first = author if case == "编号已用" else guests[0]
+        assert (await _put(first, media_id)).status_code == 201
+    turns = app.state.image_work = _WatchedTurns(app)
+
+    response = await _put(guests[0], media_id)
+
+    assert response.status_code == status, response.text
+    assert turns.connections == [0]
+
+
 @pytest.mark.parametrize("stage", ["读请求体", "排队", "写存储"])
 async def test_别人传图不挡住站长__任务被取消后归还名额(
     app: FastAPI, guests: list[httpx.AsyncClient], storage: _StuckStorage, stage: str

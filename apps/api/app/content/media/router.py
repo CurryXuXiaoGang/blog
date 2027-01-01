@@ -104,7 +104,11 @@ async def _read_file(request: Request) -> bytes:
 
 
 async def _upload_in_turn(
-    request: Request, service: MediaService, media_id: uuid.UUID, account: str
+    request: Request,
+    service: MediaService,
+    session: AsyncSession,
+    media_id: uuid.UUID,
+    account: str,
 ) -> tuple[AdminMedia, bool]:
     """An upload of anyone but the site owner. The place is taken before the body is read, and
     the turn before `service` first asks for a database connection: who waits holds neither more
@@ -124,7 +128,12 @@ async def _upload_in_turn(
                 "网速太慢，超时了", extra={"code": "upload_timeout"}
             ) from None
         async with work:
-            return await service.upload(media_id, data)
+            try:
+                return await service.upload(media_id, data)
+            finally:
+                # an upload that stored nothing still holds its connection and the pool's lock:
+                # they go before the turn does, or the next upload would overlap this one
+                await session.rollback()
     finally:
         slots.leave(account)
 
@@ -167,13 +176,17 @@ async def restore_admin_media(media_id: uuid.UUID, service: Service) -> AdminMed
     },
 )
 async def upload_admin_media(
-    media_id: uuid.UUID, request: Request, service: Service, response: Response
+    media_id: uuid.UUID,
+    request: Request,
+    service: Service,
+    session: Annotated[AsyncSession, Depends(get_session)],  # the one `service` works in
+    response: Response,
 ) -> AdminMedia:
     account = current_writer(request).owner_id
     if account is None:
         media, created = await service.upload(media_id, await _read_file(request))
     else:
-        media, created = await _upload_in_turn(request, service, media_id, account)
+        media, created = await _upload_in_turn(request, service, session, media_id, account)
     if not created:
         response.status_code = 200
     return media
