@@ -11,7 +11,7 @@
 ## 3. 页头
 - [x] 3.1 JSON-LD 按开关取该文笔名与主页（Req: 文章结构化数据；Verify: 后端集成与 Vitest）
 - [x] 3.2 补作者主页元信息的测试（Req: 作者主页的元信息；Verify: Vitest 与 e2e）
-- [ ] 3.3 跑全量检查与首屏脚本体积（Req: 站点地图；Verify: make check 与 make e2e 写入 verification.md）
+- [x] 3.3 跑全量检查与首屏脚本体积（Req: 站点地图；Verify: make check 与 make e2e 写入 verification.md）
 
 ## Workflow follow-up
 - 打开开关并部署后用订阅阅读器看作者名（人工验收）
