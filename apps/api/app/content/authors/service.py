@@ -2,20 +2,24 @@ from __future__ import annotations
 
 import re
 import unicodedata
+import uuid
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.authors import repositories
+from app.content.authors import names, repositories
 from app.content.authors.models import AuthorProfile
 from app.content.authors.schemas import AuthorList, OwnProfile, ProfileInput, PublicAuthor
 from app.core.errors import NotFoundError, ValidationFailed
+from app.core.quota import lock_quota
 from app.core.schemas import FieldError
 from app.core.writers import hold_membership
 
 HANDLE = re.compile(r"[a-z0-9-]{2,30}")
-# compared case folded: nobody may pose as the signature of a removed account
-RESERVED_NAMES = frozenset({"已注销的作者", "former author"})
+# compared case folded: not even the site owner may pose as the signature of a removed account
+_NOT_FOR_THE_OWNER = frozenset({"已注销的作者", "former author"})
+# held while a pen name is compared with the others and saved
+_PEN_NAMES = "pen-names"
 _LONGEST_NAME = 30
 _LONGEST_BIO = 100
 # controls, line and paragraph breaks, and lone surrogates, which cannot be stored; format
@@ -82,13 +86,14 @@ def _refused_in_a_name(name: str) -> bool:
     return False
 
 
-def _name_error(name: str) -> FieldError | None:
+def _name_error(name: str, *, by_owner: bool) -> FieldError | None:
     if _refused_in_a_name(name):
         return FieldError(field="name", code="name_invalid", message="含有不允许的字符")
     if not 1 <= len(name) <= _LONGEST_NAME:
         message = f"笔名要 1 到 {_LONGEST_NAME} 个字符"
         return FieldError(field="name", code="name_length", message=message)
-    if name.casefold() in RESERVED_NAMES:
+    reserved = name.casefold() in _NOT_FOR_THE_OWNER if by_owner else names.is_reserved(name)
+    if reserved:
         message = "这个笔名是保留名，不能使用"
         return FieldError(field="name", code="name_reserved", message=message)
     return None
@@ -103,10 +108,29 @@ def _bio_error(bio: str) -> FieldError | None:
     return None
 
 
-async def get_own_profile(session: AsyncSession, user_id: str | None) -> OwnProfile:
+def _name_taken() -> ValidationFailed:
+    taken = FieldError(field="name", code="name_taken", message="这个笔名已经有人用了")
+    return ValidationFailed([taken.model_dump()])
+
+
+async def refuse_taken_name(session: AsyncSession, profile_id: uuid.UUID, name: str) -> None:
+    """Refuses a name that passes for someone else's. Holds `pen-names` until the transaction
+    ends, so that no such name can be saved in between; take it before the profile row."""
+    await lock_quota(session, _PEN_NAMES)
+    others = await repositories.names_of_others(session, profile_id)
+    if any(names.alike(name, other) for other in others):
+        raise _name_taken()
+
+
+async def _own_profile(session: AsyncSession, user_id: str | None) -> AuthorProfile:
     profile = await repositories.find_profile(session, user_id)
     if profile is None:
         raise NotFoundError("还没有作者资料", extra={"code": "profile_missing"})
+    return profile
+
+
+async def get_own_profile(session: AsyncSession, user_id: str | None) -> OwnProfile:
+    profile = await _own_profile(session, user_id)
     return OwnProfile(handle=profile.handle, name=profile.name, bio=profile.bio)
 
 
@@ -115,15 +139,26 @@ async def update_own_profile(
 ) -> OwnProfile:
     """Changes the profile there is; it never creates one (design D13)."""
     await hold_membership(session, user_id)
-    current = await get_own_profile(session, user_id)
+    current = await _own_profile(session, user_id)
     name, bio = data.name.strip(), data.bio.strip()
     # HTML shows a run of spaces as one, so two names differing only there would look the same;
     # a refused name is left as sent, or splitting would swallow the break it is refused for
     # NFC for the same reason: one composed and one decomposed letter look alike
     if not _refused_in_a_name(name):
         name = unicodedata.normalize("NFC", " ".join(name.split()))
-    if errors := [e.model_dump() for e in (_name_error(name), _bio_error(bio)) if e]:
+    found = (_name_error(name, by_owner=user_id is None), _bio_error(bio))
+    if errors := [e.model_dump() for e in found if e]:
         raise ValidationFailed(errors)
+    # an unchanged name is not compared: saving a bio must not fail over the name
+    if name != current.name:
+        if user_id is None:
+            # the owner is not compared, but must wait like everyone else: swapping names with a
+            # writer at the same moment could leave both waiting on the unique index
+            await lock_quota(session, _PEN_NAMES)
+        else:
+            await refuse_taken_name(session, current.id, name)
+    # read now: a rollback expires the row
+    handle = current.handle
     try:
         await repositories.update_profile(session, user_id, name=name, bio=bio)
         await session.commit()
@@ -131,6 +166,5 @@ async def update_own_profile(
         await session.rollback()
         if not repositories.is_name_conflict(error):
             raise
-        taken = FieldError(field="name", code="name_taken", message="这个笔名已经有人用了")
-        raise ValidationFailed([taken.model_dump()]) from None
-    return OwnProfile(handle=current.handle, name=name, bio=bio)
+        raise _name_taken() from None
+    return OwnProfile(handle=handle, name=name, bio=bio)

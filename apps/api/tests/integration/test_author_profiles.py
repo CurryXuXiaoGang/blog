@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 
 import httpx
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import event, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors.models import AuthorProfile
+from app.core.quota import lock_quota
 from tests.integration.admin_client import (
     AUTHOR,
     SITE,
@@ -93,8 +95,8 @@ async def test_维护自己的资料__长度按码点计(writer: httpx.AsyncClie
 @pytest.mark.parametrize(
     ("field", "value", "code"),
     [
-        ("name", "CURRY", "name_taken"),
-        ("name", " curry ", "name_taken"),
+        ("name", "CURRY", "name_reserved"),
+        ("name", " curry ", "name_reserved"),
         ("name", "已注销的作者", "name_reserved"),
         ("name", "Former author", "name_reserved"),
         ("name", "Former  author", "name_reserved"),
@@ -436,3 +438,189 @@ async def test_作者公开资料__公开查询不读没通过的列(
 
     assert any("author_profiles.name" in statement for statement in sent)
     assert not [statement for statement in sent if "proposed_" in statement]
+
+
+_RESERVED_ERROR = ("name", "name_reserved", "这个笔名是保留名，不能使用")
+_TAKEN_ERROR = ("name", "name_taken", "这个笔名已经有人用了")
+
+
+def _errors(response: httpx.Response) -> list[tuple[str, str, str]]:
+    assert response.status_code == 400, response.text
+    return [(e["field"], e["code"], e["message"]) for e in response.json()["errors"]]
+
+
+async def _propose(
+    session: AsyncSession, handle: str, name: str, *, reason: str | None = None
+) -> None:
+    """A name waiting for the site owner, or sent back with a reason."""
+    await session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.handle == handle)
+        .values(
+            proposed_name=name,
+            proposed_bio="",
+            proposed_at=_DAY[0] if reason is None else None,
+            proposal_reason=reason,
+        )
+    )
+    await session.commit()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "站长",
+        "CurryXu",
+        "Ad-min",
+        "c.u r_r y",
+        "ｃｕｒｒｙ",
+        "\u0441urry",
+        "\u03bfwner",
+        "r00t",
+    ],
+    ids=ascii,
+)
+async def test_不能冒用的笔名__保留名的各种写法与形近字母(
+    writer: httpx.AsyncClient, db_session: AsyncSession, name: str
+) -> None:
+    response = await writer.put(_PROFILE, json={"name": name, "bio": "新简介"})
+
+    assert _errors(response) == [_RESERVED_ERROR]
+    assert await _stored(db_session) == _UNTOUCHED
+
+
+async def test_不能冒用的笔名__只是含有保留名(writer: httpx.AsyncClient) -> None:
+    for name in ("小站长日记", "Curry的猫"):
+        response = await writer.put(_PROFILE, json={"name": name, "bio": ""})
+
+        assert (response.status_code, response.json()["name"]) == (200, name), response.text
+
+
+async def test_不能冒用的笔名__站长改名后新笔名也受保护(
+    writer: httpx.AsyncClient, postgres_url: str, db_session: AsyncSession
+) -> None:
+    app = build_app(postgres_url, author_profiles_enabled=True)
+    async with admin_client(postgres_url, app=app) as owner:
+        assert (await owner.put(_PROFILE, json={"name": "Nova", "bio": ""})).status_code == 200
+
+    for name in ("nova", "N\u043eva"):
+        response = await writer.put(_PROFILE, json={"name": name, "bio": "新简介"})
+
+        assert _errors(response) == [_TAKEN_ERROR]
+    assert await _stored(db_session) == {("curry", "Nova", ""), ("linyi", "林一", "旧简介")}
+
+
+async def test_不能冒用的笔名__站长用保留名(postgres_url: str, db_session: AsyncSession) -> None:
+    await make_profile(db_session, "curry", "curry", user_id=None)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+
+    async with admin_client(postgres_url, app=app) as owner:
+        for name in ("站长", "curryxu", "curry"):
+            response = await owner.put(_PROFILE, json={"name": name, "bio": ""})
+            assert (response.status_code, response.json()["name"]) == (200, name), response.text
+        for name in ("已注销的作者", "Former author"):
+            response = await owner.put(_PROFILE, json={"name": name, "bio": ""})
+            assert _errors(response) == [_RESERVED_ERROR]
+
+    assert await _stored(db_session) == {("curry", "curry", "")}
+
+
+@pytest.mark.parametrize("waiting", [False, True], ids=["public", "pending"])
+@pytest.mark.parametrize(
+    ("theirs", "sent"),
+    [("Anna", "\u0410nna"), ("林二", "林二"), ("Same Name", "same-name")],
+    ids=ascii,
+)
+async def test_不能冒用的笔名__和别的作者形近(
+    writer: httpx.AsyncClient, db_session: AsyncSession, theirs: str, sent: str, waiting: bool
+) -> None:
+    await make_profile(db_session, "yi", "乙" if waiting else theirs, user_id=WRITER_B)
+    if waiting:
+        await _propose(db_session, "yi", theirs)
+    before = await _stored(db_session)
+
+    response = await writer.put(_PROFILE, json={"name": sent, "bio": "新简介"})
+
+    assert _errors(response) == [_TAKEN_ERROR]
+    assert await _stored(db_session) == before
+
+
+async def test_不能冒用的笔名__退回的与自己等待中的笔名不占用(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
+    await _propose(db_session, "yi", "Anna", reason="不能冒充别人")
+    await _propose(db_session, "linyi", "Bella")
+
+    for name in ("\u0410nna", "Bella"):
+        response = await writer.put(_PROFILE, json={"name": name, "bio": ""})
+
+        assert response.status_code == 200, response.text
+
+
+async def test_不能冒用的笔名__笔名没变时不比也不拿查重锁(
+    writer: httpx.AsyncClient, postgres_url: str, db_session: AsyncSession
+) -> None:
+    # two names that pass for each other, as could be saved before they were compared
+    await make_profile(db_session, "curry", "Nova", user_id=None)
+    await make_profile(db_session, "linyi", "N\u043eva", user_id=WRITER)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+
+    async with admin_client(postgres_url, app=app) as owner:
+        await lock_quota(db_session, "pen-names")  # held by someone else
+        async with asyncio.timeout(30):
+            answers = [
+                await writer.put(_PROFILE, json={"name": "N\u043eva", "bio": "改"}),
+                await owner.put(_PROFILE, json={"name": "Nova", "bio": "改"}),
+            ]
+        await db_session.rollback()
+
+    assert [a.status_code for a in answers] == [200, 200], [a.text for a in answers]
+
+
+async def test_不能冒用的笔名__两位作者同时改成形近的名字一成一败(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as first,
+        same_app_client(app, sub=WRITER_B) as second,
+    ):
+        answers = await overlapped(
+            db_session,
+            first.put(_PROFILE, json={"name": "Anna", "bio": ""}),
+            second.put(_PROFILE, json={"name": "\u0410nna", "bio": ""}),
+            table="author_profiles",
+        )
+
+    assert answers[0].status_code == 200, answers[0].text
+    assert _errors(answers[1]) == [_TAKEN_ERROR]
+    assert await _stored(db_session) == {("linyi", "Anna", ""), ("yi", "乙", "")}
+
+
+async def test_不能冒用的笔名__站长与作者同时互换笔名(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "curry", "Nova", user_id=None)
+    await make_profile(db_session, "linyi", "林一", user_id=WRITER)
+    await add_writer(db_session, WRITER)
+    app = build_app(postgres_url, author_profiles_enabled=True)
+
+    async with (
+        admin_client(postgres_url, app=app) as owner,
+        same_app_client(app, sub=WRITER) as writer,
+    ):
+        answers = await overlapped(
+            db_session,
+            owner.put(_PROFILE, json={"name": "林一", "bio": ""}),
+            writer.put(_PROFILE, json={"name": "Nova", "bio": ""}),
+            table="author_profiles",
+        )
+
+    assert [_errors(answer) for answer in answers] == [[_TAKEN_ERROR]] * 2
+    assert await _stored(db_session) == {("curry", "Nova", ""), ("linyi", "林一", "")}

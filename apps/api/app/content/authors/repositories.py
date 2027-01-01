@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
 
 from sqlalchemy import Row, Select, func, select, update
@@ -57,6 +58,17 @@ async def update_profile(
         .where(AuthorProfile.user_id.is_not_distinct_from(user_id))
         .values(name=name, bio=bio)
     )
+
+
+async def names_of_others(session: AsyncSession, profile_id: uuid.UUID) -> Sequence[str]:
+    """The public and the waiting pen names of every other profile, the site owner's included."""
+    # by profile id: the owner's account id is NULL, which no `user_id != ...` matches
+    others = AuthorProfile.id != profile_id
+    statement = select(AuthorProfile.name).where(others)
+    waiting = select(AuthorProfile.proposed_name).where(
+        others, AuthorProfile.proposed_at.is_not(None)
+    )
+    return (await session.scalars(statement.union_all(waiting))).all()
 
 
 def is_name_conflict(error: IntegrityError) -> bool:
