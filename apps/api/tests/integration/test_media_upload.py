@@ -669,6 +669,49 @@ async def test_图片按账号隔离__站长与别人同时用同一编号(
     assert len(stored) == accepted.json()["sizeBytes"]
 
 
+async def test_上传上限__别人的锁被占着时站长照常上传(
+    author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await lock_quota(db_session, "media:guests")
+
+    response = await asyncio.wait_for(_put(author, png(20, 10)), 5)
+
+    assert response.status_code == 201, response.text
+    await db_session.rollback()
+
+
+async def test_图片按账号隔离__编号的锁与额度的锁分开(
+    app: FastAPI,
+    author: httpx.AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The id is the client's choice: its lock must not be able to stand in for a quota's."""
+    held: list[tuple[int, int]] = []
+    put = app.state.storage.put
+
+    async def observed(*args: Any) -> None:
+        # objsubid 1 is a lock of one 64-bit key, 2 a lock of two 32-bit keys
+        found = await db_session.execute(
+            text(
+                "SELECT objsubid, count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted"
+                " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+                " GROUP BY objsubid ORDER BY objsubid"
+            )
+        )
+        held.extend((row[0], row[1]) for row in found)
+        await db_session.rollback()
+        await put(*args)
+
+    monkeypatch.setattr(app.state.storage, "put", observed)
+
+    response = await _put(author, png(20, 10))
+
+    assert response.status_code == 201, response.text
+    # the pool's among the quota names, the id's among keys of its own
+    assert held == [(1, 1), (2, 1)]
+
+
 def test_只有作者能上传和管理图片__接口契约声明二进制请求体(app: FastAPI) -> None:
     operation = app.openapi()["paths"][f"{_MEDIA}/{{media_id}}"]["put"]
 

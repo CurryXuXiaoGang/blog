@@ -37,6 +37,7 @@ from app.core.quota import (
     ByteBudget,
     DailyByteCounter,
     day_start,
+    lock_media_id,
     lock_quota,
     seconds_to_next_day,
 )
@@ -190,7 +191,7 @@ class MediaService:
         await lock_quota(self._session, "media:owner" if self._owner_id is None else "media:guests")
         # the two pools share the ids: without this, both could take one and the later write to
         # storage would replace the other's bytes. Always after the pool's lock, so no deadlock.
-        await lock_quota(self._session, f"media-id:{media_id.hex}")
+        await lock_media_id(self._session, media_id)
         now = self._clock()
         existing = await repositories.find(self._session, media_id, owner_id=self._owner_id)
         # someone else's id is refused like a deleted one, and nothing of that image is told

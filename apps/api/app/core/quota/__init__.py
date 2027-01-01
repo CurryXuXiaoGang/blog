@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from app.core.quota.repositories import lock_quota
+from app.core.quota.repositories import lock_media_id, lock_quota
 
 __all__ = [
     "ByteBudget",
@@ -19,6 +19,7 @@ __all__ = [
     "KeyedWindowCounter",
     "WindowCounter",
     "day_start",
+    "lock_media_id",
     "lock_quota",
     "run_counter_expiry",
     "seconds_to_next_day",
