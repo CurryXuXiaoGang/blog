@@ -1,5 +1,8 @@
 import contextlib
+import gc
+import re
 import time
+from collections.abc import Iterator
 
 import pytest
 
@@ -17,6 +20,43 @@ from app.content.search.text import (
 
 def plain_text(markdown: str) -> str:
     return _plain_text(markdown, CpuBudget(20))
+
+
+# The timing tests count their limits in runs of `_ruler`, not in seconds, so that a slower
+# machine is allowed longer and a slower parser is not.
+_RULER_LINE = "see [the docs](/a) and `code` with **bold** words, item 42. " * 20
+_RULER_WORD = re.compile(r"[a-z]+|\d+")
+# a run takes about 0.05 s on a fast core
+_STOP_RULERS = 8  # how far past its budget of 0.1 s a parse may run before it stops
+_PARSE_RULERS = 30  # for each 100 KB; design D16 allows 2 s for a whole post
+
+
+class _Piece:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def size(self) -> int:
+        return len(self.text)
+
+
+def _ruler() -> float:
+    """CPU seconds this thread now needs for a fixed piece of work, none of it the app's."""
+    started = time.thread_time()
+    pieces: list[_Piece] = []
+    for _ in range(600):
+        pieces += [_Piece(found.group()) for found in _RULER_WORD.finditer(_RULER_LINE)]
+    assert sum(piece.size() for piece in pieces) > 0
+    return time.thread_time() - started
+
+
+@pytest.fixture
+def old_objects_left_out() -> Iterator[None]:
+    """Keep a collection while timing from walking what earlier tests left alive."""
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
 
 
 @pytest.mark.parametrize(
@@ -332,20 +372,28 @@ _HOSTILE = [
 ]
 
 
+@pytest.mark.usefixtures("old_objects_left_out")
 @pytest.mark.parametrize("body", _HOSTILE, ids=lambda body: repr(body[:10]))
 def test_按读者看到的文字匹配__刁钻输入不拖慢(body: str) -> None:
+    before = _ruler()
     started = time.thread_time()
     plain_text(body)
-    # 1.5 s for 100 KB (design D16); the bodies here are up to 700 KB
-    assert time.thread_time() - started < 1.5 * max(1, len(body) / 100_000)
+    spent = time.thread_time() - started
+    ruler = (before + _ruler()) / 2
+    # for 100 KB; the bodies here are up to 700 KB
+    assert spent < _PARSE_RULERS * ruler * max(1, len(body) / 100_000)
 
 
+@pytest.mark.usefixtures("old_objects_left_out")
 @pytest.mark.parametrize("body", _HOSTILE, ids=lambda body: repr(body[:10]))
 def test_按读者看到的文字匹配__任何输入都能中途停下(body: str) -> None:
+    before = _ruler()
     budget = CpuBudget(0.1)
     with contextlib.suppress(OverBudgetError):  # some are done by then
         features("", "", _plain_text(body, budget), budget)
-    assert budget.used() < 0.6
+    used = budget.used()
+    ruler = (before + _ruler()) / 2
+    assert used < 0.1 + _STOP_RULERS * ruler
 
 
 def test_按读者看到的文字匹配__算相关文章的特征也能中途停下() -> None:
