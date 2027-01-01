@@ -10,4 +10,4 @@
 
 ## 3. 收尾
 - [x] 3.1 改写按作者连表的条件，结果不变（Req: 订阅源内容；Verify: 后端集成；改前改后的执行计划与耗时写入 verification.md）
-- [ ] 3.2 跑全量检查（Req: 文章结构化数据；Verify: 草稿 PR 上的 make check 与 make e2e）
+- [x] 3.2 跑全量检查（Req: 文章结构化数据；Verify: 草稿 PR 上的 make check 与 make e2e；依据：`195357d3` 上 check、make-check、e2e、security 四项都通过）

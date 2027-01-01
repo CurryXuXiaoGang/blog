@@ -20,7 +20,11 @@ Vitest 第一次不限并发时，当时 1 分钟负载约 700，`articleJsonLd.
 
 ### 没有在本机运行
 
-`make check`、`make test`、整套 e2e、`make build`、`make deploy-check`：任务书要求不在本机跑全量，由草稿 PR 上的检查来跑（tasks.md 3.2，尚未勾选）。
+`make check`、`make test`、整套 e2e、`make build`、`make deploy-check`：任务书要求不在本机跑全量，由草稿 PR 上的检查来跑（tasks.md 3.2）。
+
+### PR 上的整套检查
+
+提交 `195357d3`（与 `c5521386` 只差本文件）：`check`、`make-check`、`e2e`、`security` 四项都通过，第一次就通过，没有重跑。`make-check` 里后端 2214 passed、网页 3076 passed；`e2e` 647 passed、10 skipped。3.2 据此勾选。
 
 ### 先失败后通过
 
@@ -104,27 +108,40 @@ Vitest 第一次不限并发时，当时 1 分钟负载约 700，`articleJsonLd.
 
 | 维度 | 状态 |
 |---|---|
-| Completeness | 任务 5/6；增量里 6 条要求都找到实现 |
+| Completeness | 任务 6/6（复查时 5/6，3.2 后来完成）；增量里 6 条要求都找到实现 |
 | Correctness | 6 条要求都有实现与测试；实测没有发现外站请求，也没有发现文章被写成站长写的 |
 | Coherence | 设计决定 D1–D14 与代码一致 |
 
-CRITICAL 1，WARNING 2，SUGGESTION 4。CRITICAL 是流程项，代码本身没有发现必须先改的问题。
+复查时：CRITICAL 1，WARNING 2，SUGGESTION 4。CRITICAL 是流程项，代码本身没有发现必须先改的问题。
+
+归档前（2027-01-01，提交 `195357d3`）：CRITICAL 0，唯一一条已关闭；其余各条的归属见下面「没有在这里解决的」。
 
 ### CRITICAL
 
-1. `tasks.md:13` 任务 3.2 未完成：`c5521386` 在 GitHub 上的 `e2e` 失败（1 failed、646 passed、10 skipped），另外三项通过。失败的是 `apps/web/e2e/post-reading.spec.ts:433`「上一篇与下一篇 / 中间一篇的版式 — 1280px」，位置差 84 像素。原因：测试先后量两个段落的位置，点赞栏恰好在两次测量之间加载出来，把下面的内容推下去 84 像素。把点赞请求压住再放行，本提交与 main `804567f4` 都移动 84 像素，所以与本 PR 的改动无关。根源是 `apps/web/src/features/post-reactions/ReactionBar.tsx` 读到数据之前什么都不显示，也没有留位置。处理结论：**不在本 PR 修**（协调者决定），由点赞那一块改页面和测试；3.2 等最后的提交四项都通过再勾。
+1. **已关闭。** `tasks.md:13` 任务 3.2 未完成：`c5521386` 在 GitHub 上的 `e2e` 失败（1 failed、646 passed、10 skipped），另外三项通过。失败的是 `apps/web/e2e/post-reading.spec.ts:433`「上一篇与下一篇 / 中间一篇的版式 — 1280px」，位置差 84 像素。原因：测试先后量两个段落的位置，点赞栏恰好在两次测量之间加载出来，把下面的内容推下去 84 像素。把点赞请求压住再放行，本提交与 main `804567f4` 都移动 84 像素，所以与本 PR 的改动无关。根源是 `apps/web/src/features/post-reactions/ReactionBar.tsx` 读到数据之前什么都不显示，也没有留位置。处理结论：`195357d3` 上四项都通过，3.2 已勾；这条会偶尔失败的测试**不在本 PR 修**（协调者决定），归点赞收藏那边。
 
 ### WARNING
 
-1. 别人可以把笔名改成「curryxu」「站长」，或用形近字母写的「сurry」，接口都返回 200（`apps/api/app/content/authors/service.py:18` 的保留名只有「已注销的作者」与「former author」；站长笔名是「curry」，所以「curry」因重名被拒）。改名不经审核。改成「curryxu」后，订阅源与结构化数据里这篇文章的作者就是「curryxu」，与站长没有笔名时订阅源写的完全一样（`feeds/service.py:76`）。「未署名」也能当笔名。这是早先就有的行为，本 PR 没有改坏，但它绕过了本 change 要守的第一句话，开放写作前应补上保留名。处理结论：**待定**。
-2. 作者资料开关关着时，网页上看不出哪篇是别人写的：首页、标签、归档、搜索与相关文章里，站长的和别人的文章都没有署名，首页卡片写着「curry」「这是 curry 的个人博客」（`apps/web/src/features/post-listing/AuthorCard.tsx:51,55`），标签页与归档页的描述写「浏览 curry 的博客文章」（`apps/web/src/lib/i18n/messages.ts:64,67`）。没有一处直接写成「作者 curry」，符合规格，但读者会以为都是站长写的。开关开着时，没有笔名的人也没有署名。修法：在 `add-open-writing` 里规定别人的文章公开前必须先打开作者资料开关且有笔名，或给别人的文章写「未署名」。处理结论：**待定**。
+1. 别人可以把笔名改成「curryxu」「站长」，或用形近字母写的「сurry」，接口都返回 200（`apps/api/app/content/authors/service.py:18` 的保留名只有「已注销的作者」与「former author」；站长笔名是「curry」，所以「curry」因重名被拒）。改名不经审核。改成「curryxu」后，订阅源与结构化数据里这篇文章的作者就是「curryxu」，与站长没有笔名时订阅源写的完全一样（`feeds/service.py:76`）。「未署名」也能当笔名。这是早先就有的行为，本 PR 没有改坏，但它绕过了本 change 要守的第一句话，开放写作前应补上保留名。处理结论：**归 `add-profile-review`**。
+2. 作者资料开关关着时，网页上看不出哪篇是别人写的：首页、标签、归档、搜索与相关文章里，站长的和别人的文章都没有署名，首页卡片写着「curry」「这是 curry 的个人博客」（`apps/web/src/features/post-listing/AuthorCard.tsx:51,55`），标签页与归档页的描述写「浏览 curry 的博客文章」（`apps/web/src/lib/i18n/messages.ts:64,67`）。没有一处直接写成「作者 curry」，符合规格，但读者会以为都是站长写的。开关开着时，没有笔名的人也没有署名。修法：在 `add-open-writing` 里规定别人的文章公开前必须先打开作者资料开关且有笔名，或给别人的文章写「未署名」。处理结论：**归 `add-open-writing`**。
 
 ### SUGGESTION
 
-1. `apps/web/src/features/post-reading/guestContent.ts:25`：链接里只有一张没写描述、又不是网址的图片时，链接没有文字，键盘能停上去但读屏读不出，axe 报 serious（link-name）。修法：这种情况用链接自己的网址作文字。
-2. 同处：换成的链接只有描述文字，看不出原来是图片；两张图紧挨着时两个链接连成「甲乙」。修法：加「（图片）」之类的字，或在守则里说明。
-3. 规格的例外只列了大写协议与地址前有空格。实测协议中间夹制表符或换行（`ht&#9;tps://`）、地址前有控制字符时，也只显示描述文字。不发请求，只是规格没写全。另外「不向本站以外的地址要任何内容」按字面不含登录服务，而每个页面都会问它是否已登录（原有行为）；建议写明。
-4. 浏览器测试只用 Chromium，只测直接打开，没有 WebKit、站内跳转与预加载。本次手工补测过，没有问题。
+1. `apps/web/src/features/post-reading/guestContent.ts:25`：链接里只有一张没写描述、又不是网址的图片时，链接没有文字，键盘能停上去但读屏读不出，axe 报 serious（link-name）。修法：这种情况用链接自己的网址作文字。处理结论：**归 `add-blog-admin`**。
+2. 同处：换成的链接只有描述文字，看不出原来是图片；两张图紧挨着时两个链接连成「甲乙」。修法：加「（图片）」之类的字，或在守则里说明。处理结论：**归 `add-blog-admin`**。
+3. 规格的例外只列了大写协议与地址前有空格。实测协议中间夹制表符或换行（`ht&#9;tps://`）、地址前有控制字符时，也只显示描述文字。不发请求，只是规格没写全。另外「不向本站以外的地址要任何内容」按字面不含登录服务，而每个页面都会问它是否已登录（原有行为）；建议写明。处理结论：**例外已在规格与 design D13 写全**，意思不变；登录服务那一句没有改。写全前用渲染代码逐种试过：协议大写与混合、前面有空格、制表符、换行或控制字符、协议中间夹制表符或换行，共 12 种都只剩描述；制表符夹在冒号之后、或不写协议的地址前有空格时，照常成为链接（6 种）。
+4. 浏览器测试只用 Chromium，只测直接打开，没有 WebKit、站内跳转与预加载。本次手工补测过，没有问题。处理结论：**没有安排**，记在这里。
+
+### 没有在这里解决的
+
+由协调者指定归属，都要在对别人开放写作之前做完：
+
+| 问题 | 归谁 | 怎么解决 |
+|---|---|---|
+| 冒用站长的笔名（WARNING 1） | `add-profile-review` | 笔名要站长通过才公开，再加上保留名和形近字母的限制 |
+| 首页和页面说明里「curry 的博客」这类话（WARNING 2） | `add-open-writing` | 在那一块里改 |
+| 链接没有文字、看不出原来是图片、两张图连在一起（SUGGESTION 1、2） | `add-blog-admin` | 它要用同一套显示规则，在那里一起改 |
+| 会偶尔失败的版式测试 `post-reading.spec.ts:433`（CRITICAL 1） | 点赞收藏那边 | 改页面和测试 |
 
 ### 实测：打开别人的文章
 
@@ -218,7 +235,7 @@ CRITICAL 1，WARNING 2，SUGGESTION 4。CRITICAL 是流程项，代码本身没�
 
 | 基线条款 | 依据 | 结论 |
 |---|---|---|
-| arch §2 绿灯 | GitHub `make-check` 通过；`e2e` 失败 | 部分 |
+| arch §2 绿灯 | `195357d3` 上 `make-check` 与 `e2e` 都通过（`c5521386` 的 `e2e` 失败过一条，见 CRITICAL 1） | 符合 |
 | arch §3 分层与接口 | SQL 只在 repositories；`core` 不依赖 `content`；只加可缺省字段，契约检查随 `make-check` 通过 | 符合 |
 | arch §4 编码 | 消毒规则未改，改写在消毒之后；没有新增 `dangerouslySetInnerHTML`；类型与 lint 通过 | 符合 |
 | arch §5 测试 | 连真实 PostgreSQL；每处改坏都有测试失败 | 符合 |
