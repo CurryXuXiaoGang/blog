@@ -65,7 +65,7 @@
 | 2dc3335c | docs(spec): note how long the site owner may wait for a leaving writer |
 | 67dbb75e | feat(web): tell writers what submitting, withdrawing and discarding do |
 
-合并 main 三次：ecb77b3d（点赞、收藏、读者数据）、424c5852（待审核提醒）、6fc5bc47（作者数据）。迁移改为 0016，接在 0015 后面，只有一个头。6fc5bc47 之前有 58 项 main 的测试失败，原因都是作者不能再直接发布，或者「有账号的表」多了 `post_reviews`；用例没有去掉，断言没有放宽，改动经评审逐项核对。
+合并 main 三次：ecb77b3d（点赞、收藏、读者数据）、424c5852（待审核提醒）、6fc5bc47（作者数据）。迁移最后是 0017，接在 0016（作者数据）后面，只有一个头。6fc5bc47 之前有 58 项 main 的测试失败，原因都是作者不能再直接发布，或者「有账号的表」多了 `post_reviews`；用例没有去掉，断言没有放宽，改动经评审逐项核对。
 
 ### 检查
 
