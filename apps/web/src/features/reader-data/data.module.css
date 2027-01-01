@@ -1,0 +1,78 @@
+/* The data section of /me — tokens only (docs/baseline/design.md §2.1). It looks like the favorites
+   beside it, whose styles belong to another feature. */
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
+
+.buttons,
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* Always in the page for screen readers; while empty it takes back the gap around it. */
+.notice:empty {
+  margin-top: calc(-1 * var(--space-3));
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--space-12);
+  min-width: var(--space-12);
+  padding: var(--space-2) var(--space-4);
+  color: var(--fg);
+  background-color: transparent;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font: inherit;
+  cursor: pointer;
+}
+
+.button:hover {
+  background-color: var(--surface-warm);
+}
+
+.button[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.text {
+  margin: 0;
+}
+
+.confirm {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+}
+
+.question {
+  margin: 0;
+  font-weight: 600;
+}
+
+.danger:not([aria-disabled='true']) {
+  color: var(--danger-text);
+  border-color: var(--danger);
+}

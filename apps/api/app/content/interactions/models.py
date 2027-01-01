@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import BigInteger, ForeignKey
+from sqlalchemy import BigInteger, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db.base import Base, TimestampMixin
@@ -16,3 +16,20 @@ class PostViewCount(TimestampMixin, Base):
 
     post_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("posts.id"), primary_key=True)
     views: Mapped[int] = mapped_column(BigInteger)
+
+
+class _Reaction(TimestampMixin):
+    """One reader's mark on one post; ``user_id`` is the account at curryxu.com."""
+
+    post_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("posts.id"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True, index=True)
+
+
+class PostLike(_Reaction, Base):
+    __tablename__ = "post_likes"
+
+
+class PostFavorite(_Reaction, Base):
+    """Only ever shown to the reader whose it is."""
+
+    __tablename__ = "post_favorites"

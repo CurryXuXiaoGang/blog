@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import main
+from app.content import services
 from app.content.interactions import views_router, views_service
 from app.content.models import PostSlug, PostStatus
 from app.core.config import Settings
@@ -280,7 +281,7 @@ async def test_内存里的记录按时清除__查文章时跨过零点_摘要�
     midnight = datetime(2026, 1, 1, 16, 0, tzinfo=UTC)
     now = midnight - timedelta(seconds=1)
     app.state.clock = lambda: now
-    lookup = views_service._published_id
+    lookup = services.published_id
 
     async def crossing(session: AsyncSession, slug: str) -> uuid.UUID:
         nonlocal now
@@ -290,7 +291,7 @@ async def test_内存里的记录按时清除__查文章时跨过零点_摘要�
         return post_id
 
     with monkeypatch.context() as patched:
-        patched.setattr(views_service, "_published_id", crossing)
+        patched.setattr(views_service, "published_id", crossing)
         assert (await _view(app)).status_code == 204
 
     assert app.state.view_dedupe._day == date(2026, 1, 2)

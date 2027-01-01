@@ -14,11 +14,10 @@ from datetime import date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content import repositories as posts
 from app.content.interactions import repositories
 from app.content.interactions.schemas import ViewStats
-from app.content.services import SLUG
-from app.core.errors import NotFoundError, TooManyRequestsError
+from app.content.services import published_id
+from app.core.errors import TooManyRequestsError
 from app.core.quota import (
     KeyedWindowCounter,
     WindowCounter,
@@ -93,17 +92,8 @@ def check_rate(
         raise TooManyRequestsError("Too many requests", seconds, extra={"code": "views_busy"})
 
 
-async def _published_id(session: AsyncSession, slug: str) -> uuid.UUID:
-    # anything else cannot be stored, and PostgreSQL rejects NUL in a query parameter
-    row = await posts.find_published(session, slug) if SLUG.fullmatch(slug) else None
-    if row is None:
-        # the same answer as reading the post gives, for unknown, draft and unpublished alike
-        raise NotFoundError("文章不存在", headers={"Cache-Control": "no-store"})
-    return row[0].id
-
-
 async def get_stats(session: AsyncSession, slug: str) -> ViewStats:
-    post_id = await _published_id(session, slug)
+    post_id = await published_id(session, slug)
     return ViewStats(views=await repositories.find_views(session, post_id))
 
 
@@ -116,7 +106,7 @@ async def record_view(
     clock: Callable[[], datetime],
     dedupe: ViewDedupe,
 ) -> None:
-    post_id = await _published_id(session, slug)
+    post_id = await published_id(session, slug)
     # the clock is read after the lookup, with nothing awaited before the digest is kept: the day
     # may have turned, and been cleared, while it ran
     if _BOT.search(user_agent) or not dedupe.first_today(ip, user_agent, post_id, clock()):

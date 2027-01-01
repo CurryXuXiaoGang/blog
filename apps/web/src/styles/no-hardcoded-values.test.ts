@@ -22,9 +22,9 @@ function findCssFiles(dir: string): string[] {
  * file: path relative to src, e.g. 'components/SiteHeader.module.css'
  * Rules:
  * ①  Only components/SiteHeader.module.css may set text-decoration: none on link selectors
- *     (bare `a`, .siteName, .navLink, or any class containing 'link'), plus the one approved
- *     exception: .titleLink, the title link of the home page post list
- *     (site-shell / 链接可辨识, add-post-reading D19).
+ *     (bare `a`, .siteName, .navLink, or any class containing 'link'), plus the approved
+ *     exception: .titleLink, the title link of a list of posts
+ *     (site-shell / 链接可辨识, add-post-reading D19; docs/baseline/design.md §5).
  * ②  Every such selector with text-decoration: none must have both a :hover
  *     and a :focus-visible counterpart (possibly in a grouped selector) with
  *     text-decoration: underline.
@@ -80,12 +80,15 @@ function findLinkUnderlineViolations(file: string, content: string): string[] {
     for (const sel of selector.split(',').map((s) => s.trim())) {
       if (!isLinkSelector(sel)) continue
       const isListTitle =
-        file === 'features/post-listing/PostList.module.css' && sel === '.titleLink'
+        [
+          'features/post-listing/PostList.module.css',
+          'features/post-reactions/reactions.module.css',
+        ].includes(file) && sel === '.titleLink'
       if (!isSiteHeader && !isListTitle) {
         // Rule ①: nothing else may set text-decoration: none on link selectors.
         violations.push(
           `"${sel}" sets text-decoration: none (only allowed in components/SiteHeader.module.css, ` +
-            'and for the list title .titleLink in features/post-listing/PostList.module.css)',
+            'and for the list title .titleLink in post-listing and post-reactions)',
         )
       } else {
         // Rule ②: must have :hover and :focus-visible counterparts with underline.
@@ -133,6 +136,7 @@ const NO_UNDERLINE = [
   'features/post-authoring/write.module.css .button',
   'features/post-authoring/write.module.css .primary',
   'features/post-listing/PostList.module.css .titleLink',
+  'features/post-reactions/reactions.module.css .titleLink',
 ]
 
 /**
@@ -221,7 +225,7 @@ describe('样式约束', () => {
       ),
     ).not.toHaveLength(0)
 
-    // Self-check: the list title exception covers that one selector in that one file,
+    // Self-check: the list title exception covers that one selector in the files of the lists,
     // and still demands an underline on hover and focus.
     const titleRules =
       '.titleLink { text-decoration: none; }\n' +

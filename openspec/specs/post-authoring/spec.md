@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 写作接口只对作者开放
-/api/v1/admin/ 下的接口 MUST 只为令牌有效、通过两步验证且账号是作者（站长，或作者名单里的账号）的请求服务。令牌缺失、无效或过期 MUST 返回 401（code 为 unauthenticated）；有效但未通过两步验证 MUST 返回 403（mfa_required）；通过两步验证但不是作者 MUST 返回 403（not_author）。拒绝 MUST 发生在读取任何文章之前。
+/api/v1/admin/ 下的接口 MUST 只为令牌有效、通过两步验证且账号是作者（站长，或作者名单里的账号）的请求服务。令牌缺失、无效或过期 MUST 返回 401（code 为 unauthenticated）；有效但未通过两步验证 MUST 返回 403（mfa_required）；通过两步验证但不是作者 MUST 返回 403（not_author）。名单里的作者（站长除外）注销账号后，即使令牌有效且通过两步验证，读与写也 MUST 返回 401（unauthenticated）。拒绝 MUST 发生在读取任何文章之前。
 
 #### Scenario: 作者通过两步验证
 - **GIVEN** 作者持有有效且含两步验证标记的令牌
@@ -33,6 +33,11 @@
 - **WHEN** 甲请求文章列表
 - **THEN** 响应状态为 200
 - **AND** 把甲从名单删除后再请求，响应 403 not_author
+
+#### Scenario: 名单里的作者注销后写作接口也拒绝
+- **GIVEN** 甲在作者名单里、不是站长，账号已注销，令牌仍有效且含两步验证标记
+- **WHEN** 甲请求文章列表，再新建一篇草稿
+- **THEN** 两个响应都是 401，code 为 unauthenticated，没有草稿被保存
 
 ### Requirement: 身份服务不可用时拒绝
 校验令牌所需的公钥取不到时，写作接口 MUST 返回 503（code 为 auth_unavailable）且 MUST NOT 改动任何数据；公开页面与公开接口 MUST 照常响应。公钥恢复可取后，同一请求 MUST 能成功，无须重启。
