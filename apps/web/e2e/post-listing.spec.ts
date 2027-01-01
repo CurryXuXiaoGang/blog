@@ -1001,6 +1001,62 @@ test('没公开的内容不上列表页 / 草稿、下线、待审核与退回�
   }
 })
 
+test('排行榜 / 没公开的内容不上榜也不进最热：数字再大，名次仍然连续', async ({ page, context }) => {
+  // Several posts go through submission and review.
+  test.setTimeout(120_000)
+  clearWorkingCopies()
+  const writer = `e2e-writer-${randomUUID()}`
+  addWriter(writer)
+  try {
+    seedAuthor({ userId: writer, handle: 'linyi', name: '林一' })
+    await signIn(context, 'writer', { account: writer })
+    // Handed in and never approved: there is no public post yet, so nothing to count on it.
+    const id = randomUUID()
+    const pending = { slug: `${HIDDEN}-new`, title: `${HIDDEN}-new-title`, summary: '示例' }
+    const made = await page.request.post(ADMIN_POSTS, {
+      headers: SAME_ORIGIN,
+      data: { id, ...pending, bodyMarkdown: '示例正文' },
+    })
+    expect(made.status()).toBe(201)
+    await handIn(page, id, { ...pending, tags: ['硬件'] })
+    // Both carry a change that is not approved: the approved version is what is ranked.
+    await publishThenChange(page, 'public-a', '公开的甲', 'waiting')
+    await publishThenChange(page, 'public-b', '公开的乙', 'returned')
+    await giveBack(`${HIDDEN}-returned-title`, '示例原因')
+    seedPosts([
+      { slug: 'public-c', title: '公开的丙', publishedAt: '2026-12-01T04:00:00Z' },
+      { slug: `${HIDDEN}-draft`, title: `${HIDDEN}-draft-title`, status: 'draft' },
+      {
+        slug: `${HIDDEN}-gone`,
+        title: `${HIDDEN}-gone-title`,
+        status: 'unpublished',
+        publishedAt: '2026-12-02T04:00:00Z',
+      },
+    ])
+    for (const [slug, views, likes] of [
+      ['public-a', 11, 2],
+      ['public-b', 12, 3],
+      ['public-c', 5, 1],
+      [`${HIDDEN}-draft`, 7771, 73],
+      [`${HIDDEN}-gone`, 8881, 83],
+    ] as const) {
+      setViews(slug, views)
+      seedLikes(slug, likes)
+    }
+
+    for (const path of ['/ranking', '/?sort=hot']) {
+      await page.goto(path)
+      await expect(titleLinks(page), path).toHaveText(['公开的乙', '公开的甲', '公开的丙'])
+      expect(await page.content(), path).not.toContain(HIDDEN)
+    }
+    await page.goto('/ranking')
+    await expect(items(page).locator(':scope > span')).toHaveText(['1', '2', '3'])
+  } finally {
+    clearWorkingCopies()
+    removeWriter(writer)
+  }
+})
+
 // ─── 链接可辨识：列表里的作者名与标签 ──────────────────────────────────────────
 
 for (const scheme of SCHEMES) {
