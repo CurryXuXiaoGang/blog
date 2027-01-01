@@ -419,7 +419,8 @@ async def test_开始写作__未登录或来源不对(
 async def test_开始写作与注销同时发生__注销后用旧登录(
     client: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
-    db_session.add(DeletedAccount(user_id=WRITER))
+    # stamped by the app's clock: one with the real time may be purged as old at startup
+    db_session.add(DeletedAccount(user_id=WRITER, created_at=_NOW))
     await db_session.commit()
     before = await stored_rows(db_session)
 
