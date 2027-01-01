@@ -46,7 +46,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 3: 删除与恢复排队
 - OpenSpec tasks: 1.3
 - Proves: media / 别人删图不挡住站长
-- Files: Modify `apps/api/app/content/media/{router,service}.py`、`app/main.py`；Test `tests/integration/{test_media_in_flight,test_media_library}.py`
+- Files: Create `apps/api/app/content/media/changes.py`（排队、时限与清理，design D12，Agent 自定）；Modify `apps/api/app/content/media/{router,service}.py`、`app/core/admin.py`（记下请求到达的时刻）、`app/main.py`；Test `tests/integration/{test_media_in_flight,test_media_library}.py`
 - Interfaces: `app.state.image_change_slots = Slots(None)`；code `image_busy`（429，Retry-After 5）；常量：排队 5 秒、提交时限 10 秒
 - RED: 存储 `copy` 卡住，15 个作者的删除和恢复同时在途，站长上传、站长删除与 `GET /api/v1/posts` 在 2 秒内返回，且排队的那些没有占数据库连接；排队超时后放开名额，图还在、`deleted_at` 为空、仍能读；复制比提交时限慢时也一样；同一人第二个 429；出错、超时、取消后两种名额都归还；提交后清理卡住时，回答已经发出；提交之后的清理不会删掉刚恢复的文件；站长不受限。反证：去掉排队时「存储卡住」必须失败。
 - GREEN: 非站长：`enter` → `asyncio.timeout(5)` 里拿 `working` → service。顺序必须是先排队再碰数据库。提交之前查时限；清理用 `BackgroundTasks` 和自己的会话，先拿 `working`，照旧重新锁行再看状态，出错只记类型。
