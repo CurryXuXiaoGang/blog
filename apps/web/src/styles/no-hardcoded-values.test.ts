@@ -135,6 +135,8 @@ const NO_UNDERLINE = [
   // Links styled as buttons on the writing pages, with a border or background instead.
   'features/post-authoring/write.module.css .button',
   'features/post-authoring/write.module.css .primary',
+  // The category navigation: underlined on hover and focus, as the header's links are.
+  'features/post-listing/CategoryNav.module.css .category',
   'features/post-listing/PostList.module.css .titleLink',
   'features/post-reactions/reactions.module.css .titleLink',
 ]
