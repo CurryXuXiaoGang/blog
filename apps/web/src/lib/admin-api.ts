@@ -95,6 +95,8 @@ export type AdminFailure =
   | { kind: 'pending_limit'; limit: number }
   /** A submission past the number counted within 24 hours of the first one. */
   | { kind: 'submit_limit'; limit: number; until?: number }
+  /** A change of the profile past the number counted within 24 hours of the first one. */
+  | { kind: 'profile_limit'; limit: number; until?: number }
   /** An upload or restore refused for a reason the author gets to see, as the API's code. */
   | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
@@ -180,7 +182,8 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     if (code === 'under_review' || code === 'not_under_review') return { kind: code }
     if (code === 'nothing_to_review' || code === 'owner_publishes') return { kind: code }
   }
-  if (status === 429 && code === 'submit_limit' && params?.limit !== undefined) {
+  const daily = code === 'submit_limit' || code === 'profile_limit'
+  if (status === 429 && daily && params?.limit !== undefined) {
     const wait = problem.retryAfterSeconds
     return { kind: code, limit: params.limit, ...(wait && { until: Date.now() + wait * 1000 }) }
   }

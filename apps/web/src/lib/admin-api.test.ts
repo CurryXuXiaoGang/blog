@@ -310,6 +310,21 @@ describe('接口结果归类', () => {
       { kind: 'server', status: 429 },
     ],
     [
+      '资料修改的次数_429 profile_limit',
+      () => problem(429, 'profile_limit', { params: { limit: 10 }, retryAfterSeconds: 60 }),
+      { kind: 'profile_limit', limit: 10, until: 1_798_380_060_000 },
+    ],
+    [
+      '资料修改的次数_429 没说还要等多久',
+      () => problem(429, 'profile_limit', { params: { limit: 10 } }),
+      { kind: 'profile_limit', limit: 10 },
+    ],
+    [
+      '资料修改的次数_429 缺 params',
+      () => problem(429, 'profile_limit'),
+      { kind: 'server', status: 429 },
+    ],
+    [
       '等待审核时不能改_409 under_review',
       () => problem(409, 'under_review'),
       { kind: 'under_review' },
