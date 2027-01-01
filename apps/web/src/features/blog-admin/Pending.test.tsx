@@ -1,4 +1,4 @@
-/** Proves: blog-admin / 后台三栏（待审核、空与失败、站长没过两步验证） */
+/** Proves: blog-admin / 后台的栏目（待审核、空与失败、站长没过两步验证） */
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIn } from '@/features/post-authoring/testLang'
