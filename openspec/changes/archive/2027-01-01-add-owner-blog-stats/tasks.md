@@ -14,3 +14,4 @@
 
 ## Workflow follow-up
 - 发布后由登录服务一侧联调
+- `add-post-review` 合并时（或本 change 后合并时），把 `pending` 接到待审提交的时间，现在固定为空数组
