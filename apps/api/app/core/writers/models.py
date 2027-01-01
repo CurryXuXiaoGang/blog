@@ -9,7 +9,7 @@ from app.core.db.base import Base, TimestampMixin
 
 
 class AuthorAccount(TimestampMixin, Base):
-    """An invited writer. The site owner is configured, not listed here."""
+    """An account that has started writing. The site owner is configured, not listed here."""
 
     __tablename__ = "authors"
 

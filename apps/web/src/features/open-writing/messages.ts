@@ -35,7 +35,7 @@ const en: typeof zh = {
   guidelinesTitle: 'Author guidelines',
   guidelinesVersion: 'Version date: {date}',
   start: 'Start writing',
-  note: 'Your pen name, page address and bio are public. They appear when the site owner approves your first article.',
+  note: 'Your pen name, page address and bio are public. They appear when the site owner approves your first post.',
   penName: 'Pen name',
   pageAddress: 'Page address',
   bio: 'Bio (optional)',

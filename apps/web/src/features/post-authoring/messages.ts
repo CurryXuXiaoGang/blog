@@ -402,7 +402,7 @@ export const en: Record<WriteKey, string> = {
   writingStopped: 'The site owner stopped your writing on {time}',
   writingStoppedAppeal: 'If you disagree, email support@curryxu.com and include this time.',
   writingPaused: 'Writing is paused for now',
-  writingPausedPublic: 'Your public articles stay up.',
+  writingPausedPublic: 'Your public posts stay up.',
   unconfirmed: 'Couldn’t confirm your sign-in',
   authUnavailable: 'Can’t verify who you are right now',
   signIn: 'Sign in',

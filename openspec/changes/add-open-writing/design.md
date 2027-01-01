@@ -48,15 +48,32 @@
 - **D24 网址里不写某个人的状态** —— 负载均衡的访问日志连 IP 一起记，留 30 天；下载被拒的原因码原样进网址，就能看出谁被停写过 —— 网址里只放导出页认识的 `export_busy`、`export_limit`、`export_spent`，其余写成 `refused`，去掉页面没用到的 `wait`；真正的原因由页面自己再问 —— 协调者决定，2027-01-02 —— BR-9。「先填一下笔名」里的链接用普通链接，不预取；开始写作的表单控件不带 `name`，脚本没运行时也不会进网址 —— Agent 自定。
 - **D25 服务端与页面分两个会话写** —— 页面（3.1 到 3.7）在 `feature/add-open-writing-web`，只改 `apps/web`，不动生成的客户端，写完合回本分支；接口形状先单独提交一次 —— 协调者决定，2027-01-02。
 - **D26 开始写作的接口**：不合格的字段答 400 `validation_failed` 加 `errors`（`handle_taken`、`handle_retired`、`handle_invalid`、`agreement_required` 与笔名、简介原有的几种都是其中一项），页面才能指到字段；整张表的失败才用单独的 code：`guidelines_changed`、`writers_full`、`owner_writes`（409）、`start_limit`（429）、`writing_stopped`（403）。「我现在能不能写」沿用 `GET /api/v1/admin/me`，不加新接口 —— Agent 自定。
-- **D27 开始写作的几处次序与边角** —— 次数在提交前计、提交失败就退还（计次时还握着账号锁，注销清计数一定在它之后）；先看次数、再看名额，两者都在字段检查之前；格式不合格时先只说格式与没勾选，占用等格式对了才说；站长不看正文就答 409；名单里有行却没有资料的账号答现有的 404 `profile_missing`，不补建；账号编号是内部标记的开始写作答 403 `not_author`，守卫本身不另查 —— Agent 自定。
+- **D27 开始写作的几处次序与边角** —— 次数在提交前计、提交失败就退还（计次时还握着账号锁，注销清计数一定在它之后）；先看次数、再看名额，两者都在字段检查之前；格式不合格时先只说格式与没勾选，占用等格式对了才说；站长的正文只要读得成 JSON，不看字段就答 409，读不成的先答 400（见 D44）；名单里有行却没有资料的账号答现有的 404 `profile_missing`，不补建；账号编号是内部标记的开始写作答 403 `not_author`，守卫本身不另查 —— Agent 自定。
 - **D28 互斥带来的两处行为** —— 停写后中途退出的写请求答 403 `writing_stopped`（`canLeave` 0），不答 `not_author`；退出先拿账号锁，所以它和本账号进行中的点赞、收藏、读者数据删除互相等待，本账号的图片卡在存储里而退出在等时，这些操作也跟着等 —— Agent 自定。
+- **D29 读不出开关时，`/write/start`、`/write/guidelines` 和关着一样是 404，记一条 warn** —— 备选：显示「读不出来」加重试 —— 不能在关着时露出有这两页 —— Agent 自定。
+- **D30 `/write/start` 的防嵌入响应头由 `proxy.ts` 在开着时加，不写进 `next.config`** —— 写进去的话，关着时的 404 会比不存在的网址多出这几个头 —— Agent 自定。
+- **D31 守则页的浏览器标题是「作者守则 · curryxu」、“Author guidelines · curryxu”；守则里的 support 地址是纯文字，不做成链接** —— 定稿一个字不改 —— Agent 自定。
+- **D32 「被停写」「写作关闭」两句按分号拆成标题和正文** —— 文字不变，只分成两行 —— Agent 自定。
+- **D33 站长没过两步验证打开开始写作页，看到现有的「需要两步验证」，过了才看到「你是站长」** —— 页面先问 `GET /api/v1/admin/me`，它对站长先要两步验证；直接请求开始写作仍是 409 `owner_writes` —— Agent 自定。
+- **D34 没勾选时不发请求；同时在浏览器里查笔名为空、地址格式不对，用现有的和上表里的文字** —— 服务端照样检查 —— Agent 自定。
+- **D35 同意那一句里的三个链接在新标签页打开** —— 填了一半的表不会丢 —— Agent 自定。
+- **D36 守则换版本后取消勾选，并重新问一次版本号** —— 之前的同意不算新版本的 —— Agent 自定。
+- **D37 开始写作页读不出身份时用现有的「这一页读不出来」加重试；操作太快也用现有那句** —— 不另造文字 —— Agent 自定。
+- **D38 三种新的 403（没开始、停写、关闭）会停掉自动保存和图片上传队列；图片区旁也显示原因** —— 再试也不会成功 —— Agent 自定。
+- **D39 页面部分不派实施子代理，由页面会话自己写** —— 偏离「只用 subagent-driven-development」的执行方式 —— 协调者决定，2027-01-02。
+- **D40 `eslint.config.mjs` 的文字表清单加两行**（`features/open-writing/messages.ts`、`guidelines.ts`）—— 界面文字只许写在清单里的文件，新能力的文字单独成表，不进每个公开页面都下载的那张；规则本身不放宽 —— 协调者决定，2027-01-02。
+- **D41 prod §2 站长一栏除了去掉「邀请作者」，还写上「审核别人提交的文章」，「看不到别人的草稿」改为「看不到没有提交审核的」** —— `post-review` 主规格已经这样，基线没跟上 —— Agent 自定。
+- **D42 回滚下限多写一项：本块自己** —— 旧版本不认停写记录，注销通知也不删它，会留下账号编号 —— Agent 自定。
+- **D43 开始写作与写作接口共用每个账号每分钟 120 次的写请求计数** —— 备选：只靠 24 小时 3 次（只计成功的，填错的可以无限次重试）—— 要计：派活方决定，2027-01-02。怎么计 Agent 自定：登录检查通过后、看正文和拿任何锁之前计，所以填错的、读不出来的、太大或没收完的也算；没登录、已注销的不算，站长不计；超出答 429 `too_fast` 带 `Retry-After`，与写作接口相同（提交 `a5f44ab6`）—— BR-11。
+- **D44 开始写作的正文形状不对时，也答 400 `validation_failed` 加 `errors`** —— 备选：沿用 `/api/v1/me/` 原来的英文 400，页面指不到字段 —— 要指出字段：派活方决定，2027-01-02。怎么指 Agent 自定：少了字段是该字段 `required`，类型不对是该字段 `invalid_format`；没有正文是 `body` `required`；读不成 JSON、不是对象、带了不认识的字段都是 `body` `invalid_format`（不照抄对方起的字段名）；只改这一个接口，其他读者接口的 400 一字不变（提交 `a5f44ab6`）。
+- **D45 归档前补的增量** —— `media`「未登录与无权」加前提「开放写作关闭」；`integration-curryxu`「未过两步验证时给链接」与 `post-authoring`「编辑途中失去权限」里会看到两步验证提示的人改为站长（关着时还有没开始过的账号）—— 与下面「谁能做什么」一致 —— 补哪几条派活方决定，`post-authoring` 那一处与措辞 Agent 自定，2027-01-02。
 
 **页面文字**（守则正文另见定稿；给主人看过之前都算草稿，先照它做；来源 Agent 自定，协调者 2027-01-02 同意先用）
 
 | 位置 | 中文 | 英文 |
 |---|---|---|
 | 开始写作页标题、按钮、浏览器标题 | 开始写作 | Start writing |
-| 说明 | 笔名、主页地址和简介会公开，站长通过你的第一篇文章时一起公开。 | Your pen name, page address and bio are public. They appear when the site owner approves your first article. |
+| 说明 | 笔名、主页地址和简介会公开，站长通过你的第一篇文章时一起公开。 | Your pen name, page address and bio are public. They appear when the site owner approves your first post. |
 | 字段 | 笔名；主页地址；简介（可不填） | Pen name; Page address; Bio (optional) |
 | 主页地址提示 | 2 到 30 个小写字母、数字或连字符。定下以后不能改。 | 2 to 30 lowercase letters, digits or hyphens. You can’t change it later. |
 | 勾选 | 我看过并同意作者守则、用户协议和隐私政策 | I have read and agree to the author guidelines, the Terms of Service and the Privacy Policy |
@@ -69,7 +86,7 @@
 | 其他失败 | 没有成功，请重试。填的内容都还在。 | That didn’t work. Please try again. What you typed is still here. |
 | 没开始过 | 先填一下笔名（链接「开始写作」） | Choose a pen name first (link “Start writing”) |
 | 被停写 | 你的写作已在 {time} 被站长停掉；不同意可以写信到 support@curryxu.com，并附上这个时间。 | The site owner stopped your writing on {time}; If you disagree, email support@curryxu.com and include this time. |
-| 写作关闭 | 写作暂时关闭；已公开的文章照常显示。 | Writing is paused for now; Your public articles stay up. |
+| 写作关闭 | 写作暂时关闭；已公开的文章照常显示。 | Writing is paused for now; Your public posts stay up. |
 | 守则页标题、版本 | 作者守则；版本日期：2027-01-01 | Author guidelines; Version date: 2027-01-01 |
 
 说明里「站长通过第一篇文章时一起公开」要等 `add-profile-review` 上线才成立：在那之前建好资料，作者主页就打得开。开关在它上线以前不打开，见下面的清单。
@@ -99,9 +116,10 @@
 | `docs/baseline/prod.md` §2 角色、§5 术语「作者」、§9 第二条 | 角色「作者：登录后填笔名、同意守则即可写，公开须经站长通过」；站长一栏去掉「邀请作者」；§9 改为「不做多租户；登录用户可以写，站长通过才公开」；§5 补等待审核、需要修改、提交审核、撤回、开始写作、停写、博客后台 |
 | `docs/baseline/prod.md` §3 | 加 `open-writing`；`integration-curryxu` 一行的「受邀作者」改「作者」 |
 | `docs/baseline/arch.md` §7 角色与权限 | 站长必须两步验证，其他作者不要求；作者判定改为本设计的表 |
-| `core/writers/{__init__,models}.py`、`core/admin.py`、`core/quota/limits.py`、`content/admin_service.py` 的注释与 `_INVITED` | writer、`_GUEST` |
-| 网页 `PostTable.tsx`、`QuotaCard.tsx`、`admin-api.ts`、`write.module.css` 的注释与变量 `invited` | writer、`guest` |
+| `core/config.py` 的「the one account allowed to write」，`core/writers/{__init__,models}.py`、`core/admin.py`、`core/quota/limits.py`、`content/admin_service.py` 的注释与 `_INVITED` | writer、`_GUEST` |
+| 网页 `DataPanel.tsx`、`PostTable.tsx`、`QuotaCard.tsx`、`admin-api.ts`、`write.module.css` 的注释与变量 `invited` | writer、`guest` |
 | 主规格场景名「受邀作者…」（media、integration-curryxu） | 名称是归档匹配键，保留；正文已改 |
+| 测试的名称、注释与变量里的「受邀作者」、invited | 名称取自上面的场景名；测试不随改名动，保留 |
 | 页面文字「这个账号没有写作权限」 | 只在开关关着时出现，不改 |
 
 **对别人打开开关之前必须做完**（以前写「加第一个受邀作者之前」的都归到这里）
@@ -145,8 +163,8 @@
 | prod BR-11 / AC-4 | 200 个名额 | 否 |
 | prod AC-3、AC-6 | 失败保留输入 | 否 |
 
-| docs/sdd/sdd-standard.md §2 规模 | 19 条任务、6 个能力，超过拆分线 | **偏离**：任务书把退出页、订阅源与公开页面文字并进本块，各只改一两条需求（协调者决定，2027-01-02） |
-| prod BR-13 / AC-7（PR 48，正在合并） | 上面的文字表，中英文各有场景 | 否 |
+| docs/sdd/sdd-standard.md §2 规模 | 19 条任务、7 个能力，超过拆分线 | **偏离**：任务书把退出页、订阅源与公开页面文字并进本块，各只改一两条需求（协调者决定，2027-01-02） |
+| prod BR-13 / AC-7（PR 48，已合入） | 上面的文字表，中英文各有场景 | 否 |
 
 ## Risks / Trade-offs
 
@@ -183,3 +201,5 @@
 批准依据见 `openspec/changes/add-post-review/design.md` 的 Context。主人同意的是：登录就能写、不要求两步验证、站长仍要、首页「写文章」。200 个名额是协调者决定，主人还没看过；24 小时最多开始 3 次等标「Agent 自定」的，主人没有单独看过。守则文字由主人定稿。
 
 **2027-01-02 实施前修订**（评审之后；来源见各条）：按合入后的代码与任务书补了 D6b、D16–D22、页面文字表、`author-data`、`author-profile`、`feeds`、`post-listing` 四份增量（`post-listing` 后来去掉，见 D18）；首页入口改为在 `add-write-entry` 上改，原 `open-writing` 里的同名需求移到 `post-authoring`；`identify` 不再对站长以外的人要求两步验证，所以「请求体先收完再处理」跟着改一句。主人的原话：2027-01-01 早上「别的登录的用户可以写自己的文章……他们写完只能等待我审核之后才能发布」「不是说邀请谁来写作，是自己登录了就能写。只是发布必须经过我的审核才能让其他人看到」；「如果审核通过了，也可以在一个地方让别人看到我写的文章，不是说只能看到自己写的文章」；「可以，开始写代码」。守则：主人 2027-01-01「可以，都照这样写」。
+
+**2027-01-02 与 main 对齐**（合入 PR 48、49、53、59 之后；冲突时以 main 和代码为准）：逐条比对了六份增量里全部 MODIFIED 需求与现在的主规格，只有一条会盖掉别人的改动——`post-authoring`「写文章入口的版式」，main 的「分类」（来自 `add-home-categories`，PR 59）在增量里还是「作者卡片」，已以 main 的正文为底重写，只留下本块加的开关前提。`open-writing`「开放后不说博客是某一个人的」写明首页没有介绍（`post-listing`，PR 59）和页面说明（`seo-metadata`，PR 49）不看本开关。基线在 main 现有文字上改，PR 48 加的 BR-13、AC-7 与 PR 59 改的能力地图都保留。「导出自己的内容」等 PR 47 合入后还要再比对一次（tasks 3.9）。

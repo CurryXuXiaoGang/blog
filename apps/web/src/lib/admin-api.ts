@@ -105,11 +105,11 @@ export type AdminFailure =
   | { kind: 'writing_stopped'; stoppedAt: number; canLeave: boolean }
   /** Started to write too often; `seconds` is how long to wait. */
   | { kind: 'start_limit'; seconds: number }
-  /** A new draft past the number an invited writer may keep. */
+  /** A new draft past the number a writer may keep. */
   | { kind: 'draft_limit'; limit: number }
-  /** A new draft past the number an invited writer may start in a day. */
+  /** A new draft past the number a writer may start in a day. */
   | { kind: 'daily_draft_limit'; limit: number; seconds: number }
-  /** More writes than an invited writer may send in a minute; `seconds` is how long to wait. */
+  /** More writes than a writer may send in a minute; `seconds` is how long to wait. */
   | { kind: 'too_fast'; seconds: number }
   /** A submission past the number of posts that may wait for the site owner at a time. */
   | { kind: 'pending_limit'; limit: number }

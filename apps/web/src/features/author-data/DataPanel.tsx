@@ -277,7 +277,7 @@ function LeaveSection({
   )
 }
 
-/** Taking one's content away, and for an invited author leaving with or without it. */
+/** Taking one's content away, and for a writer who is not the site owner leaving. */
 export default function DataPanel({ authUrl }: { authUrl: string }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [data, setData] = useState<MyData | null>(null)

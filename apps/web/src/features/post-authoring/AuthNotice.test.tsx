@@ -132,7 +132,7 @@ describe('身份不够时的页面：开放写作', () => {
 
   it.each([
     ['zh', '写作暂时关闭', '已公开的文章照常显示。', '导出或退出写作'],
-    ['en', 'Writing is paused for now', 'Your public articles stay up.', 'Export or leave'],
+    ['en', 'Writing is paused for now', 'Your public posts stay up.', 'Export or leave'],
   ] as const)('三种说明的中英文：写作关闭（%s）', (lang, title, said, name) => {
     const { container } = notice(lang, { kind: 'writing_paused' })
 

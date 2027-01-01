@@ -129,7 +129,7 @@ Task 6、7、8 由页面会话在 `feature/add-open-writing-web` 做，只改 `a
 - Files: Modify `docs/baseline/{prod,arch}.md`、`deploy/README.md` 与 design.md 清单里的代码文件；Create `openspec/changes/add-open-writing/verification.md`
 - Interfaces: 无
 - RED: 无（文档与改名；改名靠现有测试守住）
-- GREEN: 按清单逐条；deploy/README 写开关怎么开、怎么关、不得回滚到哪里、注销漏删的人工核对办法。
+- GREEN: 按清单逐条，在 main 现有的基线文字上改（PR 48、59 已改过，不盖掉）；增量与主规格逐条比对，以 main 为准（design「2027-01-02 与 main 对齐」）；deploy/README 写开关怎么开、怎么关、不得回滚到哪里、注销漏删的人工核对办法。
 - Verify: `grep -rn "受邀\|invited" apps docs/baseline deploy`；草稿 PR 上的 `make check` 与 `make e2e`
 - Commit: `docs: say who may write now`
 

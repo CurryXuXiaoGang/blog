@@ -15,13 +15,14 @@ import {
   seedAuthor,
   seedPosts,
 } from './seed'
-import { expectTapTarget } from './tap'
+import { boxOf, expectNoOverlap, expectTapTarget } from './tap'
 
 const SITE = 'http://localhost:3100'
 const AUTH = 'http://localhost:5175'
 const ONE_PERSONS_BLOG = /curry\s*的(个人)?博客|curry(['’]|&#x27;)s\s+(personal\s+)?blog/i
 const PAGES = ['/write/start', '/write/guidelines']
-const OTHER_PAGES = ['/posts/e2e-open/', '/tags', '/archive', '/subscribe']
+const TAG_PAGE = `/tags?name=${encodeURIComponent('样例')}`
+const OTHER_PAGES = ['/posts/e2e-open/', '/tags', TAG_PAGE, '/archive', '/subscribe']
 
 const WORDS = {
   zh: {
@@ -50,6 +51,16 @@ const WORDS = {
 const main = (page: Page) => page.getByRole('main')
 /** Links that lead to writing, directly or by way of the login page, where the address is encoded. */
 const toWriting = (page: Page) => page.locator('a[href*="/write"], a[href*="%2Fwrite"]')
+
+/** The header has settled: before that, nothing that depends on the answer could have changed. */
+async function expectSettled(page: Page, signedIn: boolean): Promise<void> {
+  // The account link is there, unseen, before the answer too, so here it has to be visible.
+  if (signedIn) {
+    await expect(page.getByRole('banner').getByRole('link', { name: '账号' })).toBeVisible()
+  }
+  const loginLinks = page.locator(`body > header a[href^="${AUTH}/login"]`)
+  await expect(loginLinks).toHaveCount(signedIn ? 0 : 2)
+}
 
 /** A new account for each test: an account may start only so many times within 24 hours. */
 const newcomer = (context: BrowserContext) =>
@@ -256,14 +267,59 @@ test.describe('开放写作开着', () => {
     })
   }
 
-  test('首页的写文章入口 / 开启时只有首页一处', async ({ page }) => {
-    for (const path of OTHER_PAGES) {
-      await page.goto(path)
-      await expect(main(page).getByRole('heading', { level: 1 })).toBeVisible()
-      await expect(toWriting(page), path).toHaveCount(0)
+  for (const signedIn of [false, true]) {
+    test(`首页的写文章入口 / 开启时只有首页一处（${signedIn ? '已登录' : '没登录'}）`, async ({
+      context,
+      page,
+    }) => {
+      if (signedIn) await newcomer(context)
+      for (const path of OTHER_PAGES) {
+        await page.goto(path)
+        await expect(main(page).getByRole('heading', { level: 1 })).toBeVisible()
+        await expectSettled(page, signedIn)
+        await expect(toWriting(page), path).toHaveCount(0)
+      }
+      await page.goto('/')
+      await expectSettled(page, signedIn)
+      await expect(page.locator('main').getByRole('link', { name: '写文章' })).toHaveCount(1)
+      await expect(toWriting(page)).toHaveCount(1)
+    })
+  }
+
+  for (const width of [320, 390, 1280]) {
+    for (const lang of ['zh', 'en'] as const) {
+      for (const colorScheme of ['light', 'dark'] as const) {
+        test(`写文章入口的版式 / 各种宽度下不挤，没登录（${width}px ${lang} ${colorScheme}）`, async ({
+          context,
+          page,
+        }) => {
+          await page.setViewportSize({ width, height: 800 })
+          await page.emulateMedia({ colorScheme })
+          await context.addCookies([{ name: 'blog_lang', value: lang, url: SITE }])
+          await page.goto('/')
+          await expectSettled(page, false)
+          const link = toWriting(page)
+          await expect(link).toHaveText(WORDS[lang].entry)
+          await expect(link).toHaveAttribute('href', /\/login\?next=/)
+
+          const lines = await link.evaluate((el) => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            return range.getClientRects().length
+          })
+          expect(lines).toBe(1)
+          const heading = main(page).getByRole('heading', { level: 1 })
+          const [box, title] = [await boxOf(link), await boxOf(heading)]
+          expect(
+            Math.abs(box.y + box.height / 2 - (title.y + title.height / 2)),
+          ).toBeLessThanOrEqual(1)
+          expect(box.x).toBeGreaterThanOrEqual(title.x + title.width)
+          await expectNoOverlap(link, heading)
+          await expectNoOverlap(link, page.locator('main form'))
+          await expectTapTarget(page, link)
+          await expectSound(page, 'home')
+        })
+      }
     }
-    await page.goto('/')
-    await expect(page.locator('main').getByRole('link', { name: '写文章' })).toHaveCount(1)
-    await expect(toWriting(page)).toHaveCount(1)
-  })
+  }
 })
