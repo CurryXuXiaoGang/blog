@@ -767,8 +767,7 @@ def test_全站每天阅读总数__迁移0018升降级(postgres_url: str) -> Non
 
         command.upgrade(cfg, "0018")
         asyncio.run(_run("INSERT INTO site_view_days (day, views) VALUES ('2026-01-01', 1)"))
-        rows = asyncio.run(_run("SELECT views, created_at, updated_at FROM site_view_days"))
-        assert rows[0][0] == 1 and None not in rows[0]
+        assert asyncio.run(_run("SELECT views FROM site_view_days")) == [(1,)]
         with pytest.raises(IntegrityError, match="pk_site_view_days"):
             asyncio.run(_run("INSERT INTO site_view_days (day, views) VALUES ('2026-01-01', 1)"))
 

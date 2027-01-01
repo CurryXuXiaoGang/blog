@@ -449,3 +449,13 @@ async def test_全站每天阅读总数__同时到达的计数一个不丢(
     assert [r.status_code for r in responses] == [204] * 10
     assert await _days(db_session) == [(date(2026, 1, 1), 10)]
     assert await _views(app, "a") + await _views(app, "b") == 10
+
+
+async def test_全站每天阅读总数__记录只有日期和次数(app: FastAPI, db_session: AsyncSession) -> None:
+    await make_post(db_session, "a", published_at=_T)
+    await _view(app)
+
+    await db_session.rollback()
+    result = await db_session.execute(text("SELECT * FROM site_view_days"))
+
+    assert list(result.keys()) == ["day", "views"]

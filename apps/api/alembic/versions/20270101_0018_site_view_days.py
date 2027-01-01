@@ -24,12 +24,6 @@ def upgrade() -> None:
         "site_view_days",
         sa.Column("day", sa.Date(), nullable=False),
         sa.Column("views", sa.BigInteger(), nullable=False),
-        *[
-            sa.Column(
-                name, sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
-            )
-            for name in ("created_at", "updated_at")
-        ],
         sa.PrimaryKeyConstraint("day", name=op.f("pk_site_view_days")),
     )
 
