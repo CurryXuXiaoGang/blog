@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PostDetail } from '@/lib/api-client'
@@ -78,7 +79,10 @@ describe('外部图片照常显示', () => {
 })
 
 async function guestBody(source: string): Promise<HTMLElement> {
-  const { content } = await renderMarkdown(source, { guest: true })
+  return parsed((await renderMarkdown(source, { guest: true })).content)
+}
+
+function parsed(content: ReactNode): HTMLElement {
   const body = document.createElement('div')
   body.innerHTML = renderToStaticMarkup(content)
   return body
@@ -215,6 +219,39 @@ describe('别人文章里的外部图片显示成链接', () => {
     expect(await html(`[![](${IMAGE})](https://example.org/)`)).toBe(
       `<p><a href="https://example.org/" ${REL}>${IMAGE}</a></p>`,
     )
+  })
+
+  it.each([
+    ['name', '<a name="q">'],
+    ['id', '<a id="q">'],
+  ])('外部图片 / 在只有 %s 的锚点里也成为链接，锚点仍能跳到', async (_, anchor) => {
+    const body = await guestBody(
+      `${anchor}前<img src="${IMAGE}" alt="甲">中<b><img src="${IMAGE}" alt="乙"></b>后</a>\n\n[跳](#q)`,
+    )
+
+    const links = Array.from(body.querySelectorAll(`a[href="${IMAGE}"]`), (a) => a.outerHTML)
+    expect(links).toEqual(['甲', '乙'].map((alt) => `<a href="${IMAGE}" ${REL}>${alt}</a>`))
+    expect(body.querySelector('a a')).toBeNull()
+    expect(body.querySelector('p')!.textContent).toBe('前甲中乙后')
+    const target = body.querySelector('a[name], a[id]')!
+    expect(target.getAttribute('name') ?? target.id).toBe('user-content-q')
+    expect(target.compareDocumentPosition(body.querySelector('a[href]')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(body.querySelector('p:last-child > a')).toHaveAttribute('href', '#user-content-q')
+  })
+
+  it('外部图片 / 所在链接的地址在消毒时被去掉：图片自己成为链接', async () => {
+    const body = await guestBody(`[![图](${IMAGE})](javascript:alert)`)
+
+    expect(body.querySelector('a[href]')!.outerHTML).toBe(`<a href="${IMAGE}" ${REL}>图</a>`)
+    expect(body.querySelector('a a')).toBeNull()
+  })
+
+  it('没有外部图片的锚点原样不动', async () => {
+    const source = `<p><a name="q">字<img src="${SITE}" alt="图"></a></p>`
+    const { content } = await renderMarkdown(source)
+    expect(await html(source)).toBe(parsed(content).innerHTML)
   })
 
   it('已匿名保留的文章也算别人的：显示「已注销的作者」，外部图片是链接', async () => {
