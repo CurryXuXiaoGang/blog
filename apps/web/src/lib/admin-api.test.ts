@@ -297,6 +297,11 @@ describe('接口结果归类', () => {
     [
       '提交次数上限_429 submit_limit',
       () => problem(429, 'submit_limit', { params: { limit: 10 }, retryAfterSeconds: 60 }),
+      { kind: 'submit_limit', limit: 10, until: 1_798_380_060_000 },
+    ],
+    [
+      '提交次数上限_429 没说还要等多久',
+      () => problem(429, 'submit_limit', { params: { limit: 10 } }),
       { kind: 'submit_limit', limit: 10 },
     ],
     [
@@ -347,6 +352,7 @@ describe('接口结果归类', () => {
     ['保存状态与错误提示_400 无 code', () => problem(400), { kind: 'server', status: 400 }],
     ['保存状态与错误提示_413', () => problem(413), { kind: 'too_large' }],
   ])('%s', async (_, response, failure) => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_798_380_000_000)
     answer([response])
 
     await expect(api.save(ID, 2, FIELDS)).resolves.toEqual(failed(failure))

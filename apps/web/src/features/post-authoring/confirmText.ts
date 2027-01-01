@@ -84,8 +84,8 @@ export function submitConfirm(
   fields: PostFields,
   t: Translate,
   languageUnknown?: boolean,
-  /** Author profiles are off, so that no post shows who wrote it. */
-  unsigned?: boolean,
+  /** Left out where the post will show none, or it is not known which. */
+  penName?: string,
 ): ConfirmText {
   const slug = fields.slug.trim()
   const isUpdate = post?.status === 'published'
@@ -95,7 +95,7 @@ export function submitConfirm(
       t('submitEffect'),
       ...(isUpdate ? [t('submitKeepsOld')] : []),
       t('submitVisible', { slug: slug || t('yourAddress') }),
-      ...(unsigned ? [] : [t('submitSigned')]),
+      ...(penName === undefined ? [] : [t('submitSigned', { name: penName })]),
       ...(movesAddress(post, slug) ? [t('submitMoves', { slug })] : []),
       ...(isReturned(post) ? [t('submitDropsReason')] : []),
       ...reminders(fields, t, languageUnknown),

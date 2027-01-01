@@ -68,6 +68,7 @@ export const zh = {
   draftLimit: '草稿已达 {n} 篇，删掉一些再建',
   pendingLimit: '最多同时有 {n} 篇等待审核',
   submitLimit: '24 小时内最多提交 {n} 次，从第一次提交算起满 24 小时后恢复',
+  submitLimitUntil: '24 小时内最多提交 {n} 次，{time} 以后可以再提交',
   ownerPublishes: '站长的文章直接发布，不用审核',
   reviewRequired: '文章要先提交审核，通过后才公开',
   nothingToReview: '没有需要审核的修改',
@@ -206,7 +207,7 @@ export const zh = {
   submitQuestion: '提交审核？',
   submitEffect: '提交后要等站长通过才公开，等待期间不能改。',
   submitVisible: '通过后，所有人都能在博客首页和 /posts/{slug}/ 看到它，不用登录',
-  submitSigned: '会写着你的笔名',
+  submitSigned: '会写着你的笔名「{name}」',
   submitDropsReason: '再次提交后，上一次退回的原因会删掉',
   submitKeepsOld: '通过之前，读者看到的还是旧内容',
   submitMoves: '通过后地址换成 /posts/{slug}/，旧地址自动跳过来',
@@ -404,6 +405,8 @@ export const en: Record<WriteKey, string> = {
   pendingLimit: 'Up to {n} posts can wait for review at the same time',
   submitLimit:
     'You can submit up to {n} times in the 24 hours after your first submission. You can submit again once those 24 hours are over',
+  submitLimitUntil:
+    'You can submit up to {n} times in the 24 hours after your first submission. You can submit again after {time}',
   ownerPublishes: 'The site owner’s posts are published directly, without review',
   reviewRequired: 'Posts must be submitted for review and are public only once approved',
   nothingToReview: 'There are no changes to review',
@@ -550,7 +553,7 @@ export const en: Record<WriteKey, string> = {
     'It becomes public only after the site owner approves it. You can’t edit it while it waits.',
   submitVisible:
     'Once approved, anyone can see it on the blog home and at /posts/{slug}/, without signing in',
-  submitSigned: 'It shows your pen name',
+  submitSigned: 'It shows your pen name “{name}”',
   submitDropsReason: 'Once you submit again, the reason for the last return is deleted',
   submitKeepsOld: 'Until then, readers still see the old version',
   submitMoves:

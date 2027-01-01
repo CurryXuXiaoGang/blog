@@ -317,7 +317,7 @@ describe('按文章状态提供操作：提交审核的确认', () => {
   const draft = post({ status: 'draft', publicSlug: null, publishedAt: null })
 
   const PUBLIC = '通过后，所有人都能在博客首页和 /posts/my-post/ 看到它，不用登录'
-  const SIGNED = '会写着你的笔名'
+  const SIGNED = '会写着你的笔名「林一」'
   const returned = {
     state: 'returned',
     submittedAt: '2026-12-27T13:30:00Z',
@@ -325,7 +325,7 @@ describe('按文章状态提供操作：提交审核的确认', () => {
   } as const
 
   it('提交新文章 / 写明要等站长通过、等待期间不能改，通过后在哪里能看到、会写笔名', () => {
-    expect(submitConfirm(draft, FIELDS, asWriter)).toEqual({
+    expect(submitConfirm(draft, FIELDS, asWriter, false, '林一')).toEqual({
       title: '提交审核？',
       lines: [EFFECT, PUBLIC, SIGNED],
       confirm: '提交审核',
@@ -336,7 +336,7 @@ describe('按文章状态提供操作：提交审核的确认', () => {
   it('提交修改并改地址 / 写明通过之前读者看旧内容、通过后才换地址', () => {
     const fields = { ...FIELDS, slug: 'moved', bodyMarkdown: '![](/media/a.png)' }
 
-    expect(submitConfirm(post(), fields, asWriter).lines).toEqual([
+    expect(submitConfirm(post(), fields, asWriter, false, '林一').lines).toEqual([
       EFFECT,
       '通过之前，读者看到的还是旧内容',
       '通过后，所有人都能在博客首页和 /posts/moved/ 看到它，不用登录',
@@ -370,8 +370,8 @@ describe('按文章状态提供操作：提交审核的确认', () => {
     expect(unpublishConfirm(asWriter, post()).lines).toHaveLength(1)
   })
 
-  it('其他作者的确认框 / 作者资料功能关着时没有署名：不写笔名，其余照写', () => {
-    expect(submitConfirm(draft, FIELDS, asWriter, false, true).lines).toEqual([EFFECT, PUBLIC])
+  it('其他作者的确认框 / 没有笔名可写时不写署名，其余照写', () => {
+    expect(submitConfirm(draft, FIELDS, asWriter).lines).toEqual([EFFECT, PUBLIC])
   })
 
   it.each([
@@ -428,11 +428,11 @@ describe('按文章状态提供操作：提交审核的确认', () => {
   it('写作页面的英文界面 / 其他作者的确认框逐字', () => {
     const from = post({ review: returned })
 
-    expect(submitConfirm(from, FIELDS, asEnglishWriter).lines).toEqual([
+    expect(submitConfirm(from, FIELDS, asEnglishWriter, false, '林一').lines).toEqual([
       'It becomes public only after the site owner approves it. You can’t edit it while it waits.',
       'Until then, readers still see the old version',
       'Once approved, anyone can see it on the blog home and at /posts/my-post/, without signing in',
-      'It shows your pen name',
+      'It shows your pen name “林一”',
       'Once you submit again, the reason for the last return is deleted',
     ])
     expect(discardConfirm(asEnglishWriter, from).lines.at(-1)).toBe(

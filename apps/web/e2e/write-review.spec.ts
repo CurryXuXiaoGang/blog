@@ -13,7 +13,14 @@ import {
 } from '@playwright/test'
 import { resetFakeAuth, setAccount, signIn } from './auth'
 import { approve, giveBack } from './reviews'
-import { addWriter, clearPosts, clearWorkingCopies, removeWriter } from './seed'
+import {
+  addWriter,
+  clearAuthors,
+  clearPosts,
+  clearWorkingCopies,
+  removeWriter,
+  seedAuthor,
+} from './seed'
 import { expectTapTarget } from './tap'
 
 const POSTS = '/api/v1/admin/posts'
@@ -109,11 +116,13 @@ test.beforeEach(async ({ context }) => {
 test.afterEach(async () => {
   clearPosts()
   clearWorkingCopies()
+  clearAuthors()
   removeWriter(writer)
   await resetFakeAuth()
 })
 
 test('提交、撤回、退回、再提交、通过', async ({ page, request }) => {
+  seedAuthor({ userId: writer, handle: 'linyi', name: '林一' })
   await page.goto('/write/edit')
   await field(page, '标题').fill('示例：第一稿')
   await field(page, '摘要').fill('示例摘要')
@@ -127,7 +136,7 @@ test('提交、撤回、退回、再提交、通过', async ({ page, request }) 
   await expect(dialog(page)).toContainText(
     '通过后，所有人都能在博客首页和 /posts/reviewed/ 看到它，不用登录',
   )
-  await expect(dialog(page)).toContainText('会写着你的笔名')
+  await expect(dialog(page)).toContainText('会写着你的笔名「林一」')
   await expect(dialog(page)).not.toContainText('原因会删掉')
   await dialog(page).getByRole('button', { name: '提交审核', exact: true }).click()
   await expect(page.getByText(WAITING)).toBeVisible()
@@ -171,6 +180,19 @@ test('提交、撤回、退回、再提交、通过', async ({ page, request }) 
   expect(await open.text()).toContain('示例：第三稿')
   await page.goto('/write')
   await expect(rows(page).filter({ hasText: '示例：第三稿' })).toContainText('已发布')
+})
+
+test('还没有作者资料的人提交：确认框不说会署名，公开后也没有署名', async ({ page, request }) => {
+  const id = await create(page, '示例：没有署名', 'nameless')
+  await page.goto(`/write/edit?id=${id}`)
+  await expect(heading(page)).toBeVisible()
+  await expectAsked(page, '提交审核', ['/posts/nameless/ 看到它，不用登录'], ['笔名'])
+
+  await act(page, '提交审核')
+  await expect(page.getByText(WAITING)).toBeVisible()
+  await approve('示例：没有署名')
+  const public_ = await request.get('/api/v1/posts/nameless')
+  expect(await public_.json()).toMatchObject({ author: null })
 })
 
 test('两个窗口：旧窗口只看过第一次的原因，再提交前先看到第二次的', async ({

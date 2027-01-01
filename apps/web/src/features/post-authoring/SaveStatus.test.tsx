@@ -242,6 +242,12 @@ describe('提交审核与等待审核的原因', () => {
       '24 小时内最多提交 10 次，从第一次提交算起满 24 小时后恢复',
       'You can submit up to 10 times in the 24 hours after your first submission. You can submit again once those 24 hours are over',
     ],
+    [
+      // 14:20:30 in Shanghai on the day after: never a minute too early
+      { kind: 'submit_limit', limit: 10, until: Date.parse('2026-12-28T06:20:30Z') },
+      '24 小时内最多提交 10 次，2026-12-28 14:21 以后可以再提交',
+      'You can submit up to 10 times in the 24 hours after your first submission. You can submit again after 2026-12-28 14:21',
+    ],
     [{ kind: 'nothing_to_review' }, '没有需要审核的修改', 'There are no changes to review'],
     [
       { kind: 'owner_publishes' },

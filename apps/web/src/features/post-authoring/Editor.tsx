@@ -33,7 +33,7 @@ import {
   keepBackup,
   type StoredBackup,
 } from './backup'
-import BylineNote, { isUnsigned, type ProfileRead } from './BylineNote'
+import BylineNote, { penNameOf, type ProfileRead } from './BylineNote'
 import ConflictPanel from './ConflictPanel'
 import DeletedPanel from './DeletedPanel'
 import DiscardButton from './DiscardButton'
@@ -694,7 +694,7 @@ function EditForm(props: FormProps) {
               state={state}
               blocked={asking}
               tagPending={tagPending}
-              unsigned={isUnsigned(profile)}
+              penName={penNameOf(profile)}
               backupFailed={backupFailed}
               authUrl={authUrl}
               onDeleted={leave}

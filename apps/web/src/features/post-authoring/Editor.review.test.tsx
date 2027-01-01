@@ -587,6 +587,7 @@ describe('编辑页说明署名：其他作者', () => {
   const NOTE =
     /^没提交的草稿，网站上只有你看得到，站长的后台里也没有；提交审核后站长能看到提交的那一版。/
   const SIGNED = '会写着你的笔名'
+  const PUBLIC = '所有人都能在博客首页和 /posts/my-post/ 看到它，不用登录'
   const ask = () => fireEvent.click(button('提交审核'))
   const dialog = () => screen.getByRole('dialog')
 
@@ -596,7 +597,7 @@ describe('编辑页说明署名：其他作者', () => {
     expect(screen.getByText('通过后署名「林一」')).toBeInTheDocument()
     expect(screen.getByText(NOTE)).toBeInTheDocument()
     ask()
-    expect(dialog()).toHaveTextContent(SIGNED)
+    expect(dialog()).toHaveTextContent(`${SIGNED}「林一」`)
     expect(api.profile).toHaveBeenCalledTimes(1)
   })
 
@@ -607,25 +608,33 @@ describe('编辑页说明署名：其他作者', () => {
     expect(screen.queryByText(NOTE)).toBeNull()
     ask()
     expect(dialog()).not.toHaveTextContent(SIGNED)
-    expect(dialog()).toHaveTextContent('所有人都能在博客首页和 /posts/my-post/ 看到它，不用登录')
+    expect(dialog()).toHaveTextContent(PUBLIC)
   })
 
-  it('资料读不出来 / 不写笔名一行，确认框仍写会署名', async () => {
-    api.profile.mockResolvedValue(failed({ kind: 'network' }))
+  it.each([
+    ['还没有作者资料的人提交', { kind: 'profile_missing' }],
+    ['笔名没读出来', { kind: 'network' }],
+  ] as const)('%s / 底部不写笔名，确认框也不写会署名，其他几句照常', async (_, failure) => {
+    api.profile.mockResolvedValue(failed(failure))
     await open(post())
 
     expect(screen.queryByText(/通过后署名/)).toBeNull()
     expect(screen.getByText(NOTE)).toBeInTheDocument()
     ask()
-    expect(dialog()).toHaveTextContent(SIGNED)
+    expect(dialog()).not.toHaveTextContent(SIGNED)
+    expect(dialog()).toHaveTextContent(PUBLIC)
   })
 
-  it('打开确认框时资料还没读到 / 仍写会署名', async () => {
-    api.profile.mockReturnValue(new Promise(() => {}))
+  it('打开确认框以后才读到笔名 / 读到了就写上', async () => {
+    let read: (profile: object) => void = () => {}
+    api.profile.mockReturnValue(new Promise((resolve) => (read = resolve)))
     await open(post())
     ask()
+    expect(dialog()).not.toHaveTextContent(SIGNED)
 
-    expect(dialog()).toHaveTextContent(SIGNED)
+    await act(async () => read({ ok: true, data: { handle: 'linyi', name: '林一', bio: '' } }))
+
+    expect(dialog()).toHaveTextContent(`${SIGNED}「林一」`)
   })
 })
 

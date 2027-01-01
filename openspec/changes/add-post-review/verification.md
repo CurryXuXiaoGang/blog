@@ -257,6 +257,18 @@ Test Files  5 failed | 2 passed (7)
 
 没有失败的两个文件：ownerPages 是站长的快照，在旧代码上通过，说明站长的页面没有变；messages 的给作者的文字另有上面的反证（换成站长的文字，18 项失败）。
 
+### 独立复查查出的几处（Task 16，2027-01-01）
+
+W1、W2、S1、S2 已改，S3 写进 design 的风险（已知情况）。
+
+| 内容 | 先失败 | 改好以后 |
+|---|---|---|
+| W2 存库失败不算一次（07fd1a34） | 4 项：存库失败两次以后只能再成功 8 次，第 9 次得到 429；计数器没有「还回去」 | `test_window_counter`、`test_review_submit` 62 passed；mypy、ruff 通过 |
+| W1 确认框的笔名、S2 几点以后能再提交 | 10 项：没有资料或没读出来时仍写「会写着你的笔名」，有笔名时没写是哪个；次数用完只写「满 24 小时后恢复」 | `vitest run src/lib src/features/post-authoring src/app` 2881 passed；tsc、eslint、prettier 通过；`make e2e` 跑 write-review，13 passed |
+
+- 「只剩一次时同时提交两篇」改之前就通过：上限由同一位作者的提交排队守住，这条是防以后改坏。
+- write-review 的端到端原来用没有资料的作者，却断言写着「会写着你的笔名」，正好把 W1 的错当成对的。改成：有资料的写出「林一」；没有资料的不写，通过以后公开接口的 `author` 也是空。
+
 ### 评审时误改过 `apps/web/node_modules`
 
 2027-01-01 17:03，Task 9 的评审子代理在 `.superpowers/` 里放了一份旧代码核对站长的快照，把真的 `node_modules` 链接了进去；`pnpm exec` 自动安装时经这个链接改写了真的目录，31 个链接绕到了那份临时目录，仍然指向同样的包。当时写作页的 10 个端到端文件正在跑，结果是 128 项通过。测试结束后用 `pnpm --dir apps/web install --frozen-lockfile` 按锁文件装回，确认没有链接再经过临时目录，然后删掉它；之后 `tsc` 与 Vitest 2768 项通过。锁文件和仓库没有变。因此页面和端到端以 GitHub 上整套跑的结果为准。

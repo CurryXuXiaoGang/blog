@@ -45,8 +45,8 @@ type Props = {
   blocked: boolean
   /** A tag is typed and would be added: 「更新」 can be pressed, which adds it first. */
   tagPending?: boolean
-  /** Author profiles are off: posts do not show who wrote them. */
-  unsigned?: boolean
+  /** The name the post will show, where it is known to show one. */
+  penName?: string | undefined
   backupFailed: boolean
   authUrl: string
   /** The draft is gone from the server, as the author wanted. */
@@ -175,7 +175,7 @@ export default function Actions(props: Props) {
   function wording({ kind, seen }: Question) {
     if (kind === 'publish') return publishConfirm(seen.post, seen.fields, t, seen.languageUnknown)
     if (kind === 'submit') {
-      return submitConfirm(seen.post, seen.fields, t, seen.languageUnknown, props.unsigned)
+      return submitConfirm(seen.post, seen.fields, t, seen.languageUnknown, props.penName)
     }
     if (kind === 'withdraw') return withdrawConfirm(t)
     if (kind === 'unpublish') return unpublishConfirm(t, seen.post)

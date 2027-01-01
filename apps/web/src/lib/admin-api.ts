@@ -71,7 +71,7 @@ export type AdminFailure =
   /** A submission past the number of posts that may wait for the site owner at a time. */
   | { kind: 'pending_limit'; limit: number }
   /** A submission past the number counted within 24 hours of the first one. */
-  | { kind: 'submit_limit'; limit: number }
+  | { kind: 'submit_limit'; limit: number; until?: number }
   /** An upload or restore refused for a reason the author gets to see, as the API's code. */
   | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
@@ -115,7 +115,8 @@ const options = () => ({ baseUrl: '', signal: AbortSignal.timeout(10000) })
 
 function classify(status: number, error: unknown): AdminFailure {
   // A forwarding failure answers with plain text, which has none of these.
-  const { code, current, errors, params } = (error ?? {}) as Partial<ProblemDetails>
+  const { code, current, errors, params, retryAfterSeconds } = (error ??
+    {}) as Partial<ProblemDetails>
   if (status === 403) {
     if (code === 'mfa_required' || code === 'not_author' || code === 'review_required') {
       return { kind: code }
@@ -142,7 +143,8 @@ function classify(status: number, error: unknown): AdminFailure {
     if (code === 'nothing_to_review' || code === 'owner_publishes') return { kind: code }
   }
   if (status === 429 && code === 'submit_limit' && params?.limit !== undefined) {
-    return { kind: code, limit: params.limit }
+    const wait = retryAfterSeconds
+    return { kind: code, limit: params.limit, ...(wait && { until: Date.now() + wait * 1000 }) }
   }
   if (status === 410 && code === 'post_deleted') return { kind: 'deleted' }
   if (status === 400 && (code === 'validation_failed' || code === 'slug_taken')) {
