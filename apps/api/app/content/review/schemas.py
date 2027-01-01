@@ -11,6 +11,7 @@ from app.content.models import Language
 from app.core.schemas import CamelModel
 
 ReviewState = Literal["pending", "returned"]
+ChangedField = Literal["title", "summary", "slug", "tags", "language", "bodyMarkdown"]
 
 
 class OwnReview(CamelModel):
@@ -56,6 +57,8 @@ class ReviewDetail(PendingReview):
     images: list[ReviewImage]  # in the order the text first mentions them
     public_url: str | None  # of the post as readers see it now
     profile: ReviewedProfile | None  # None: the writer has no profile
+    # what differs from what is, or before a takedown was, public; empty for a new post
+    changed: list[ChangedField]
 
 
 class ApproveInput(CamelModel):

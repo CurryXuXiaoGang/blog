@@ -856,3 +856,22 @@ describe('导出与退出写作的入口', () => {
     expect(entry('Export or leave')).toHaveAttribute('href', '/write/data')
   })
 })
+
+describe('从写作页进后台', () => {
+  const entry = <a href="/write/admin">后台入口</a>
+
+  it.each([
+    ['站长', null, 1],
+    ['别人', 'writer-1', 0],
+  ])('站长与别人 / %s', async (_who, scope, links) => {
+    list.mockResolvedValue(found([]))
+    me.mockResolvedValue(account(scope))
+    profile.mockResolvedValue(failed({ kind: 'profiles_off' }))
+    quota.mockResolvedValue(failed({ kind: 'not_found' }))
+    await act(async () => {
+      renderIn('zh', <PostTable authUrl="https://curryxu.com" ownerEntry={entry} />)
+    })
+
+    expect(screen.queryAllByRole('link', { name: '后台入口' })).toHaveLength(links)
+  })
+})

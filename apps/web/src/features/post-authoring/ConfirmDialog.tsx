@@ -1,3 +1,5 @@
+'use client'
+
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import type { ConfirmText } from './confirmText'
@@ -9,6 +11,8 @@ type Props = Omit<ConfirmText, 'lines'> & {
   open: boolean
   /** Said after the list. */
   closing?: string
+  /** What is asked for before the answer can be yes, such as a reason. */
+  children?: ReactNode
   /** What the author wrote, quoted in the first line: marked so that it is read as it is. */
   authored?: string
   /** The language of the post `authored` is from; unknown counts as Chinese. */
@@ -27,6 +31,7 @@ export default function ConfirmDialog(props: Props) {
     title,
     lines,
     closing,
+    children,
     authored,
     language,
     confirm,
@@ -90,7 +95,7 @@ export default function ConfirmDialog(props: Props) {
         {authored && typeof first === 'string' && at >= 0 ? (
           <>
             {first.slice(0, at)}
-            <span lang={htmlLang(language ?? 'zh')}>{authored}</span>
+            <bdi lang={htmlLang(language ?? 'zh')}>{authored}</bdi>
             {first.slice(at + authored.length)}
           </>
         ) : (
@@ -106,6 +111,7 @@ export default function ConfirmDialog(props: Props) {
         </ul>
       )}
       {closing && <p className={styles.text}>{closing}</p>}
+      {children}
       <div className={`${styles.choices} ${styles.answers}`}>
         <button type="button" className={styles.button} disabled={busy} onClick={onCancel}>
           {cancel}

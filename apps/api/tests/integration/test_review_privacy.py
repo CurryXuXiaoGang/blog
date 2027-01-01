@@ -105,6 +105,7 @@ _CONSOLE = {
     "GET /api/v1/internal/owner/overview",
     "POST /api/v1/internal/owner/users",
     "POST /api/v1/internal/owner/user",
+    "GET /api/v1/internal/owner/todo",
 }
 
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
