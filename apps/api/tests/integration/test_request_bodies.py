@@ -34,7 +34,8 @@ __all__ = ["app", "author", "bucket", "guests", "port"]  # fixtures
 _SOON = 2
 _POSTS = "/api/v1/admin/posts"
 _LEAVE = "/api/v1/admin/my-data/leave"
-_LIKE = "/api/v1/me/posts/live/like"
+_REACTIONS = "/api/v1/me/reactions"
+_LIKED = {"slug": "live", "kind": "like", "on": True}
 _JSON = {"Content-Type": "application/json"}
 
 Start = Callable[[Coroutine[Any, Any, httpx.Response]], asyncio.Task[httpx.Response]]
@@ -139,7 +140,7 @@ async def test_请求体先收完再处理__没收完的到时间回408别人照
 
     async with asyncio.timeout(_SOON):
         saved = await _create(guests[4])
-        liked = await guests[5].put(_LIKE)
+        liked = await guests[5].post(_REACTIONS, json=_LIKED)
 
     assert (saved.status_code, liked.status_code) == (201, 200)
     async with asyncio.timeout(20):
@@ -234,7 +235,10 @@ async def test_请求体先收完再处理__每个账号同时最多接收三个
         # neither another account's nor what is not received here
         assert (await _create(guests[1])).status_code == 201
         assert (await _put(guests[0])).status_code == 201
-        assert (await guests[0].put(_LIKE)).status_code == 200
+        assert (await guests[0].delete("/api/v1/me/data")).status_code == 204
+        # a like is received here too, in the same places
+        _assert_too_fast(await guests[0].post(_REACTIONS, json=_LIKED))
+        assert (await guests[1].post(_REACTIONS, json=_LIKED)).status_code == 200
 
     owners = [_stalled() for _ in range(5)]
     owner = [start(_create(author, body)) for body in owners]
