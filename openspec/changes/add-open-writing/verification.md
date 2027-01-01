@@ -39,6 +39,7 @@
 | `a5f44ab6` | 每分钟次数与字段错误 | 374 + 275 passed（两批有重叠） |
 | `2ee62cad` | 合入页面分支 | vitest 57 文件 2949 passed；pytest（守则版本、计数器、开始写作）93 passed |
 | `092e856a` | 端到端补两条 | `make e2e E2E_ARGS="e2e/open-writing.spec.ts"` 25 passed |
+| `2d883614`（代码同 `092e856a`，含页面用词修改 `da6472bf`） | 页面单元测试重跑 | vitest 指定范围 57 文件 2949 passed |
 
 页面分支上另跑过（来源：页面会话的报告，本会话没有重跑）：Vitest 99 文件 3797 passed；`open-writing.spec.ts` 本机通过。
 
