@@ -24,6 +24,9 @@ const REFUSALS = new Map<string, WriteKey>([
   ['storage_unavailable', 'storageUnavailable'],
   ['slug_taken', 'slugTaken'],
   ['missing_image', 'missingImage'],
+  // what the site owner is told when deciding on a submission
+  ['writer_leaving', 'writerLeaving'],
+  ['review_busy', 'reviewBusy'],
   ['name_taken', 'nameTaken'],
   ['name_reserved', 'nameReserved'],
   ['name_invalid', 'forbiddenChars'],

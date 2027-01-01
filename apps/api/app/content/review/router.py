@@ -67,11 +67,13 @@ async def read_review_image(
     return private_image(await media_service(request, session, writer).read_for_author(media_id))
 
 
-@review_router.post("/{submission_id}/approve", responses=problem_responses(409))
+@review_router.post("/{submission_id}/approve", responses=problem_responses(409, 429))
 async def approve_review(submission_id: uuid.UUID, service: Service) -> Approved:
     return await service.approve(submission_id)
 
 
-@review_router.post("/{submission_id}/return", status_code=204, responses=problem_responses(409))
+@review_router.post(
+    "/{submission_id}/return", status_code=204, responses=problem_responses(409, 429)
+)
 async def return_review(submission_id: uuid.UUID, data: ReturnInput, service: Service) -> None:
     await service.give_back(submission_id, data.reason)

@@ -78,6 +78,8 @@ export const zh = {
   nothingToReview: '没有需要审核的修改',
   underReview: '文章在等待审核，撤回后才能修改或删除',
   notUnderReview: '文章不在等待审核',
+  writerLeaving: '这位作者正在退出或注销，请稍后再试',
+  reviewBusy: '有别的操作正在处理这篇文章，请稍后再试',
   requiredToPublish: '发布前必须填写',
   requiredToPublishForWriters: '提交审核前必须填写',
   slugRule: '只能用小写字母、数字和连字符，最多 100 个字符',
@@ -422,6 +424,9 @@ export const en: Record<WriteKey, string> = {
   nothingToReview: 'There are no changes to review',
   underReview: 'This post is waiting for review. Withdraw it to edit or delete it',
   notUnderReview: 'This post isn’t waiting for review',
+  writerLeaving:
+    'This author is leaving the blog or deleting their account. Try again in a moment',
+  reviewBusy: 'Something else is being done with this post. Try again in a moment',
   requiredToPublish: 'Required before publishing',
   requiredToPublishForWriters: 'Required before submitting for review',
   slugRule: 'Use lowercase letters, numbers and hyphens, up to 100 characters',
