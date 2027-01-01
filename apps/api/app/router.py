@@ -19,6 +19,7 @@ from app.content.review.router import review_router
 from app.content.routers import browse_router
 from app.content.routers import router as posts_router
 from app.content.search.router import router as search_router
+from app.content.site_admin.router import site_admin_router
 
 # downstream changes attach their routers here via include_router
 api_v1 = APIRouter(prefix="/api/v1")
@@ -28,6 +29,7 @@ api_v1.include_router(admin_router)
 api_v1.include_router(my_data_router)
 api_v1.include_router(media_router)
 api_v1.include_router(review_router)
+api_v1.include_router(site_admin_router)
 api_v1.include_router(public_media_router)
 api_v1.include_router(search_router)
 api_v1.include_router(views_router)
