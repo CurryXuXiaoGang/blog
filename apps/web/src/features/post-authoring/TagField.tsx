@@ -12,7 +12,7 @@ import {
   type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
-import { categoryOf } from '@/lib/categories'
+import { CATEGORIES, categoryOf, type Category } from '@/lib/categories'
 import { CONTENT_LANG } from '@/lib/i18n/lang'
 import { cleanLine } from './cleanText'
 import type { WriteKey } from './messages'
@@ -245,6 +245,22 @@ export default function TagField(props: Props) {
     if (!add([name])) setText('')
   }
 
+  function toggle(category: Category) {
+    const key = tagKey(category)
+    const before = current()
+    const kept = before.filter((tag) => tagKey(tag) !== key)
+    if (kept.length < before.length) {
+      onEdit(kept)
+      setSaid([{ key: 'tagRemoved', values: { name: category } }])
+    } else if (add([category])) return
+    // The same word typed would only add it again on leaving. It goes, composed or not.
+    if (tagKey(text) !== key) return
+    composing.current = false
+    unfinished.current = false
+    setText('')
+  }
+
+  const others = value.filter((tag) => !categoryOf(tag))
   const taken = new Set(value.map(tagKey))
   const wanted = tagKey(text)
   const offered = (used ?? [])
@@ -253,12 +269,33 @@ export default function TagField(props: Props) {
 
   return (
     <div ref={area} className={`${styles.field} ${styles.tagField}`} onBlur={left}>
-      <label className={styles.label} htmlFor={id}>
-        {t('fieldTags')}
-      </label>
-      {value.length > 0 && (
+      <div>
+        <label className={styles.label} htmlFor={id}>
+          {t('fieldTags')}
+        </label>
+        {/* Beside the label, not in it: the input is still called by the name alone. */}
+        <span className={styles.label}>{t('tagAtMost', { n: MOST_TAGS })}</span>
+      </div>
+      <div role="group" aria-label={t('tagCategories')} className={styles.choices}>
+        {CATEGORIES.map((category) => (
+          <button
+            key={category}
+            type="button"
+            className={`${styles.button} ${styles.tag} ${styles.category}`}
+            lang={CONTENT_LANG}
+            aria-pressed={taken.has(tagKey(category))}
+            disabled={readOnly}
+            onPointerDown={keepFocus}
+            onClick={() => toggle(category)}
+            data-name={category}
+          >
+            {category}
+          </button>
+        ))}
+      </div>
+      {others.length > 0 && (
         <ul className={`${styles.list} ${styles.choices}`}>
-          {value.map((tag) => (
+          {others.map((tag) => (
             <li key={tag} className={styles.tagItem}>
               <button
                 type="button"

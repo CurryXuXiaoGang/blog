@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { categoryOf } from '@/lib/categories'
+import { CATEGORIES, categoryOf } from '@/lib/categories'
 import type { Lang } from '@/lib/i18n/lang'
 import { contrastRatio, parseColor, readTokens } from '@/styles/contrast'
 import TagField from './TagField'
@@ -431,7 +431,7 @@ describe('用过的标签', () => {
     expect(offered()).toEqual(['FastAPI'])
 
     type('没有这个')
-    expect(screen.queryByRole('group')).toBeNull()
+    expect(screen.queryByRole('group', { name: '用过的标签' })).toBeNull()
   })
 
   it('编辑标签 / 最多列 10 个', () => {
@@ -713,8 +713,8 @@ describe('看不见的字符', () => {
 
 describe('占位灰字与加号', () => {
   it.each([
-    ['zh', '标签', '输入标签'],
-    ['en', 'Tags', 'Add a tag'],
+    ['zh', '标签', '也可以自己输入别的标签'],
+    ['en', 'Tags', 'Or type another tag'],
   ] as const)('编辑标签 / 输入框的占位灰字（%s）', (lang, name, placeholder) => {
     show({ lang })
 
@@ -738,5 +738,278 @@ describe('占位灰字与加号', () => {
 
     expect(pick).toHaveTextContent('+FastAPI')
     expect(within(pick).getByText('+')).toHaveAttribute('aria-hidden', 'true')
+  })
+})
+
+describe('点选分类标签', () => {
+  const group = (name = '分类') => screen.getByRole('group', { name })
+  const categories = (name?: string) => within(group(name)).getAllByRole('button')
+  const pressed = (name: string) => button(name).getAttribute('aria-pressed')
+  const compose = (letters: string) => {
+    focus(input())
+    fireEvent.compositionStart(input())
+    fireEvent.change(input(), { target: { value: letters } })
+  }
+  const end = (value: string) => fireEvent.compositionEnd(input(), { target: { value } })
+  /** As on an iPhone the input keeps the focus; elsewhere the button may take it. */
+  const taps = [
+    ['焦点留在输入框', (name: string) => void fireEvent.click(button(name))],
+    [
+      '焦点移到按钮上',
+      (name: string) => {
+        focus(button(name))
+        fireEvent.click(button(name))
+      },
+    ],
+  ] as const
+
+  it('点选分类标签 / 固定列出八个，读不到用过的标签时也在', () => {
+    show({ used: null })
+
+    expect(categories().map((b) => b.textContent)).toEqual([...CATEGORIES])
+    expect(categories().map((b) => b.getAttribute('aria-pressed'))).toEqual(Array(8).fill('false'))
+  })
+
+  it('点选分类标签 / 点一下选上，再点取消', () => {
+    show()
+
+    fireEvent.click(button('软件'))
+
+    expect(edits).toHaveBeenLastCalledWith(['软件'])
+    expect(pressed('软件')).toBe('true')
+    expect(queryButton('删除标签 软件')).toBeNull()
+    expect(screen.queryByRole('list')).toBeNull()
+    expect(said()).toBe('已添加 软件')
+
+    fireEvent.click(button('软件'))
+
+    expect(edits).toHaveBeenLastCalledWith([])
+    expect(pressed('软件')).toBe('false')
+    expect(said()).toBe('已删除 软件')
+  })
+
+  it('点选分类标签 / 已满 5 个时不加上', () => {
+    show({ tags: ['1', '2', '3', '4', '5'] })
+
+    fireEvent.click(button('商业'))
+
+    expect(pressed('商业')).toBe('false')
+    expect(said()).toBe('最多 5 个标签')
+    expect(edits).not.toHaveBeenCalled()
+  })
+
+  it('点选分类标签 / 旧文章写法不同', () => {
+    show({ tags: ['ai'] })
+
+    expect(pressed('AI')).toBe('true')
+    expect(queryButton('删除标签 ai')).toBeNull()
+    expect(edits).not.toHaveBeenCalled()
+
+    fireEvent.click(button('AI'))
+    expect(edits.mock.calls).toEqual([[[]]])
+    fireEvent.click(button('AI'))
+    expect(edits).toHaveBeenLastCalledWith(['AI'])
+  })
+
+  it('点选分类标签 / 与自己输入的一起用', () => {
+    show()
+    type('树莓派')
+
+    fireEvent.click(button('硬件'))
+    expect(input()).toHaveValue('树莓派')
+    fireEvent.click(button('添加'))
+
+    expect(edits).toHaveBeenLastCalledWith(['硬件', '树莓派'])
+    expect(tags()).toEqual(['树莓派'])
+  })
+
+  it('点选分类标签 / 指针按下不让输入框失焦', () => {
+    show()
+
+    expect(fireEvent.pointerDown(button('软件'))).toBe(false)
+  })
+
+  it('点选分类标签 / 键盘取消后焦点留在按钮上', () => {
+    show({ tags: ['职场'] })
+    type('乙')
+
+    focus(button('职场'))
+    fireEvent.click(button('职场'))
+
+    expect(button('职场')).toHaveFocus()
+    expect(input()).toHaveValue('乙')
+    expect(edits.mock.calls).toEqual([[[]]])
+  })
+
+  it('点选分类标签 / 输入的是同一个词时点选上，输入框清空', () => {
+    show()
+    type('ai')
+
+    fireEvent.click(button('AI'))
+
+    expect(input()).toHaveValue('')
+    expect(edits.mock.calls).toEqual([[['AI']]])
+  })
+
+  it('点选分类标签 / 输入的是同一个词时取消，离开后不再加回去', () => {
+    show({ tags: ['AI'] })
+    type('ai')
+
+    fireEvent.click(button('AI'))
+    expect(input()).toHaveValue('')
+    focus(button('别处'))
+
+    expect(edits.mock.calls).toEqual([[[]]])
+  })
+
+  it('点选分类标签 / 已满时同一个词留着', () => {
+    show({ tags: ['1', '2', '3', '4', '5'] })
+    type('商业')
+
+    fireEvent.click(button('商业'))
+
+    expect(input()).toHaveValue('商业')
+  })
+
+  it('点选分类标签 / 组字中点同一个词，之后输入照常添加', () => {
+    show()
+    compose('ai')
+
+    fireEvent.click(button('AI'))
+    expect(edits.mock.calls).toEqual([[['AI']]])
+    expect(input()).toHaveValue('')
+    type('示例，')
+
+    expect(edits).toHaveBeenLastCalledWith(['AI', '示例'])
+    expect(input()).toHaveValue('')
+  })
+
+  it('点选分类标签 / 组字中点同一个词而没收到组字结束，之后切后台照旧添加', () => {
+    show()
+    compose('ai')
+    fireEvent.click(button('AI'))
+    type('示例')
+
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => void document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+    state.mockRestore()
+
+    expect(edits).toHaveBeenLastCalledWith(['AI', '示例'])
+  })
+
+  it.each(taps)('点选分类标签 / 没加完的字留着，也不被加上：%s', (_, tap) => {
+    show()
+    type('树莓')
+
+    tap('硬件')
+    expect(edits.mock.calls).toEqual([[['硬件']]])
+    expect(input()).toHaveValue('树莓')
+    tap('硬件')
+
+    expect(edits.mock.calls).toEqual([[['硬件']], [[]]])
+    expect(input()).toHaveValue('树莓')
+  })
+
+  it.each(taps)('点选分类标签 / 拼音组字中点分类，半截拼音留着：%s', (_, tap) => {
+    show()
+    compose('shumei')
+
+    tap('硬件')
+    expect(edits.mock.calls).toEqual([[['硬件']]])
+    expect(input()).toHaveValue('shumei')
+    end('树莓')
+
+    expect(input()).toHaveValue('树莓')
+    expect(edits.mock.calls).toEqual([[['硬件']]])
+    enter()
+    expect(edits).toHaveBeenLastCalledWith(['硬件', '树莓'])
+  })
+
+  it.each(taps)('点选分类标签 / 拼音组字中取消分类，半截拼音留着：%s', (_, tap) => {
+    show({ tags: ['硬件'] })
+    compose('shumei')
+
+    tap('硬件')
+
+    expect(edits.mock.calls).toEqual([[[]]])
+    expect(input()).toHaveValue('shumei')
+  })
+
+  it.each(taps)('点选分类标签 / 组字中点过分类后转入后台，仍不添加：%s', (_, tap) => {
+    show()
+    compose('shumei')
+    tap('硬件')
+
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    act(() => void document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+    state.mockRestore()
+
+    expect(edits.mock.calls).toEqual([[['硬件']]])
+    expect(input()).toHaveValue('shumei')
+  })
+
+  it('点选分类标签 / 只读时不能点，已选的看得出', () => {
+    show({ readOnly: true, tags: ['软件'] })
+
+    for (const category of categories()) expect(category).toBeDisabled()
+    expect(pressed('软件')).toBe('true')
+  })
+
+  const css = () => readFileSync(join(import.meta.dirname, 'write.module.css'), 'utf-8')
+  const rule = (selector: string) => {
+    const start = css().indexOf(`\n${selector} {`)
+    return { start, body: css().slice(start, css().indexOf('}', start)) }
+  }
+
+  it('点选分类标签 / 留出加粗的宽度，名称只读一遍', () => {
+    show()
+
+    categories().forEach((category, i) => {
+      expect(category).toHaveAccessibleName(CATEGORIES[i])
+      expect(category).toHaveAttribute('data-name', CATEGORIES[i])
+    })
+    const spacer = rule('.button.category::after')
+    expect(spacer.start).toBeGreaterThan(-1)
+    expect(spacer.body).toContain('content: attr(data-name);')
+    expect(spacer.body).toContain('font-weight: 600;')
+    expect(spacer.body).toContain('visibility: hidden;')
+    expect(spacer.body).toContain('height: 0;')
+  })
+
+  it.each([
+    ['zh', '标签', '（最多 5 个）', '标签（最多 5 个）'],
+    ['en', 'Tags', '(up to 5)', 'Tags (up to 5)'],
+  ] as const)(
+    '点选分类标签 / 「最多 5 个」与名字同一行、同样的样式（%s）',
+    (lang, name, note, line) => {
+      show({ lang })
+
+      const label = screen.getByText(name, { selector: 'label' })
+      const most = screen.getByText(note)
+      expect(most.parentElement).toBe(label.parentElement)
+      expect(most.parentElement!.textContent).toBe(line)
+      expect(most.className).toBe(label.className)
+      expect(label.className).not.toBe('')
+      expect(screen.getByRole('textbox', { name })).toBeInTheDocument()
+    },
+  )
+
+  it('点选分类标签 / 英文界面不翻译按钮', () => {
+    show({ lang: 'en' })
+
+    expect(categories('Categories').map((b) => b.textContent)).toEqual([...CATEGORIES])
+    expect(button('软件')).toHaveAttribute('lang', 'zh-CN')
+  })
+
+  it('点选分类标签 / 选中的样子不只靠颜色，悬停不盖掉', () => {
+    const selected = rule(".button.category[aria-pressed='true']")
+
+    expect(selected.body).toContain('background-color: var(--accent-soft);')
+    expect(selected.body).toContain('border-color: var(--accent);')
+    expect(selected.body).toContain('color: var(--accent-text);')
+    expect(selected.body).toContain('font-weight: 600;')
+    expect(selected.start).toBeGreaterThan(
+      rule(".button:not(:disabled, [aria-disabled='true']):hover").start,
+    )
   })
 })
