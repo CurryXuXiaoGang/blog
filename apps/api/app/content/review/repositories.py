@@ -73,6 +73,31 @@ async def mark_returned(session: AsyncSession, post_id: uuid.UUID, reason: str) 
     return (await session.execute(statement)).first() is not None
 
 
+async def put_returned(
+    session: AsyncSession,
+    post_id: uuid.UUID,
+    *,
+    user_id: str,
+    reason: str,
+    version: int,
+    now: datetime,
+) -> None:
+    """Give the writer a post the site owner took offline, in place of any review it had. That
+    review's time of submission stays, and its submission can no longer be decided on."""
+    returned = {
+        "submission_id": uuid.uuid4(),
+        "state": "returned",
+        "version": version,
+        "reason": reason,
+    }
+    statement = (
+        insert(PostReview)
+        .values(post_id=post_id, user_id=user_id, submitted_at=now, **returned)
+        .on_conflict_do_update(index_elements=[PostReview.post_id], set_=returned)
+    )
+    await session.execute(statement)
+
+
 async def delete_review(session: AsyncSession, post_id: uuid.UUID) -> bool:
     """Whether there still was one to delete."""
     statement = (
@@ -149,6 +174,12 @@ async def list_submissions(
         .limit(limit)
     )
     return (await session.execute(statement)).all()
+
+
+async def find_public(session: AsyncSession, post_id: uuid.UUID) -> Post | None:
+    """What readers see, or saw before a takedown, of a submission's post."""
+    statement = select(Post).where(Post.id == post_id, Post.published_at.is_not(None))
+    return (await session.execute(statement)).scalar_one_or_none()
 
 
 async def find_submission(

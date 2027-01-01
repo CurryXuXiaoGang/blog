@@ -10,13 +10,13 @@ from datetime import UTC
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.content.admin_service import review_gone
+from app.content.admin_service import clean_reason, review_gone
 from app.content.authors import names, repositories
 from app.content.authors import service as authors
 from app.content.authors.models import AuthorProfile
 from app.content.authors.schemas import ProfileText
 from app.content.review.schemas import PendingProfile, PendingProfilePage
-from app.content.review.service import clean_reason, decided_soon, hold_writer
+from app.content.review.service import decided_soon, hold_writer
 from app.core.quota import lock_quota
 
 

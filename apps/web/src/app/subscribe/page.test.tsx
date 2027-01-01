@@ -90,36 +90,40 @@ describe('订阅说明页', () => {
   })
 
   it.each([
-    ['zh-CN', '订阅 · curryxu', '订阅', '用订阅阅读器接收 curry 博客的新文章。', 'zh_CN'],
+    ['zh-CN', '订阅 · curryxu', '订阅', '用订阅阅读器接收博客的新文章。', 'zh_CN'],
     [
       'en-US',
       'Subscribe · curryxu',
       'Subscribe',
-      "Get new posts from curry's blog in a feed reader.",
+      'Get new posts from the blog in a feed reader.',
       'en_US',
     ],
-  ])('页面标题与简介 / 订阅说明页 %s', async (accept, title, ogTitle, description, locale) => {
-    givenRequest(accept)
+  ])(
+    '页面标题与简介 / 订阅说明页、说明里不写是谁的博客 %s',
+    async (accept, title, ogTitle, description, locale) => {
+      givenRequest(accept)
 
-    const metadata = await generateMetadata()
+      const metadata = await generateMetadata()
 
-    expect(metadata).toMatchObject({
-      title,
-      description,
-      alternates: {
-        canonical: 'https://blog.curryxu.com/subscribe',
-        types: { 'application/atom+xml': ADDRESS },
-      },
-      openGraph: {
-        title: ogTitle,
+      expect(metadata).toMatchObject({
+        title,
         description,
-        url: 'https://blog.curryxu.com/subscribe',
-        type: 'website',
-        locale,
-        images: [{ url: 'https://blog.curryxu.com/og-default.png', width: 1200, height: 630 }],
-      },
-      twitter: { card: 'summary_large_image' },
-    })
-    expect(metadata.robots).toBeUndefined()
-  })
+        alternates: {
+          canonical: 'https://blog.curryxu.com/subscribe',
+          types: { 'application/atom+xml': ADDRESS },
+        },
+        openGraph: {
+          title: ogTitle,
+          description,
+          url: 'https://blog.curryxu.com/subscribe',
+          type: 'website',
+          locale,
+          images: [{ url: 'https://blog.curryxu.com/og-default.png', width: 1200, height: 630 }],
+        },
+        twitter: { card: 'summary_large_image' },
+      })
+      expect(metadata.description).not.toMatch(/curry/i)
+      expect(metadata.robots).toBeUndefined()
+    },
+  )
 })

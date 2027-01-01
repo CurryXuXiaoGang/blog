@@ -1,4 +1,4 @@
-"""The three endpoints of the site owner's console. Every route here is behind app.core.owner."""
+"""The endpoints of the site owner's console. Every route here is behind app.core.owner."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from app.content.owner_stats.schemas import (
     AccountsQuery,
     Days,
     Overview,
+    OwnerTodo,
 )
 from app.core.db.session import get_session
 from app.core.owner import OwnerRoute
@@ -58,3 +59,8 @@ async def read_owner_account(
     query: AccountQuery, request: Request, session: _Session
 ) -> AccountDetail:
     return await service.account(session, query.id, request.state.owner_id)
+
+
+@router.get("/todo")
+async def read_owner_todo(session: _Session) -> OwnerTodo:
+    return await service.todo(session)

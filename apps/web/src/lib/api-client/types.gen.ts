@@ -856,6 +856,30 @@ export type OwnReview = {
 };
 
 /**
+ * OwnerTodo
+ */
+export type OwnerTodo = {
+    /**
+     * Posts
+     */
+    posts: Array<TodoPost>;
+    /**
+     * Poststotal
+     */
+    postsTotal: number;
+    /**
+     * Profiles
+     */
+    profiles: Array<{
+        [key: string]: string;
+    }>;
+    /**
+     * Profilestotal
+     */
+    profilesTotal: number;
+};
+
+/**
  * PendingProfile
  *
  * A writer's new pen name or bio in the site owner's list, beside what readers see. Names
@@ -1375,6 +1399,10 @@ export type ReviewDetail = {
      */
     bodyMarkdown: string;
     /**
+     * Changed
+     */
+    changed: Array<'title' | 'summary' | 'slug' | 'tags' | 'language' | 'bodyMarkdown'>;
+    /**
      * Images
      */
     images: Array<ReviewImage>;
@@ -1578,6 +1606,74 @@ export type Segment = {
 };
 
 /**
+ * SiteOverview
+ */
+export type SiteOverview = {
+    /**
+     * Pendingposts
+     */
+    pendingPosts: number;
+};
+
+/**
+ * SitePost
+ *
+ * A post that has been public, as readers see or saw it. Never names its writer by account.
+ */
+export type SitePost = {
+    /**
+     * Author
+     */
+    author: 'owner' | 'writer' | 'anonymous';
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Penname
+     */
+    penName: string | null;
+    /**
+     * Publicurl
+     */
+    publicUrl: string | null;
+    /**
+     * Publishedat
+     */
+    publishedAt: string;
+    /**
+     * Status
+     */
+    status: 'published' | 'unpublished';
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * SitePostPage
+ */
+export type SitePostPage = {
+    /**
+     * Items
+     */
+    items: Array<SitePost>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
  * TagCount
  */
 export type TagCount = {
@@ -1599,6 +1695,44 @@ export type TagList = {
      * Items
      */
     items: Array<TagCount>;
+};
+
+/**
+ * TakeDownInput
+ */
+export type TakeDownInput = {
+    /**
+     * Reason
+     */
+    reason?: string | null;
+};
+
+/**
+ * TodoPost
+ *
+ * A post that waits for the site owner: no account id and none of its text.
+ */
+export type TodoPost = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Isupdate
+     */
+    isUpdate: boolean;
+    /**
+     * Penname
+     */
+    penName: string;
+    /**
+     * Submittedat
+     */
+    submittedAt: string;
+    /**
+     * Title
+     */
+    title: string;
 };
 
 /**
@@ -3324,6 +3458,221 @@ export type ReturnReviewResponses = {
 
 export type ReturnReviewResponse = ReturnReviewResponses[keyof ReturnReviewResponses];
 
+export type ReadSiteOverviewData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/site';
+};
+
+export type ReadSiteOverviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadSiteOverviewError = ReadSiteOverviewErrors[keyof ReadSiteOverviewErrors];
+
+export type ReadSiteOverviewResponses = {
+    /**
+     * Successful Response
+     */
+    200: SiteOverview;
+};
+
+export type ReadSiteOverviewResponse = ReadSiteOverviewResponses[keyof ReadSiteOverviewResponses];
+
+export type ListSitePostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/site/posts';
+};
+
+export type ListSitePostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListSitePostsError = ListSitePostsErrors[keyof ListSitePostsErrors];
+
+export type ListSitePostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SitePostPage;
+};
+
+export type ListSitePostsResponse = ListSitePostsResponses[keyof ListSitePostsResponses];
+
+export type RestoreSitePostData = {
+    body?: never;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/site/posts/{post_id}/restore';
+};
+
+export type RestoreSitePostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type RestoreSitePostError = RestoreSitePostErrors[keyof RestoreSitePostErrors];
+
+export type RestoreSitePostResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RestoreSitePostResponse = RestoreSitePostResponses[keyof RestoreSitePostResponses];
+
+export type TakeDownSitePostData = {
+    body: TakeDownInput;
+    path: {
+        /**
+         * Post Id
+         */
+        post_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/site/posts/{post_id}/unpublish';
+};
+
+export type TakeDownSitePostErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type TakeDownSitePostError = TakeDownSitePostErrors[keyof TakeDownSitePostErrors];
+
+export type TakeDownSitePostResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type TakeDownSitePostResponse = TakeDownSitePostResponses[keyof TakeDownSitePostResponses];
+
 export type ListAdminTagsData = {
     body?: never;
     path?: never;
@@ -3528,6 +3877,47 @@ export type ReadOwnerOverviewResponses = {
 };
 
 export type ReadOwnerOverviewResponse = ReadOwnerOverviewResponses[keyof ReadOwnerOverviewResponses];
+
+export type ReadOwnerTodoData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/internal/owner/todo';
+};
+
+export type ReadOwnerTodoErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReadOwnerTodoError = ReadOwnerTodoErrors[keyof ReadOwnerTodoErrors];
+
+export type ReadOwnerTodoResponses = {
+    /**
+     * Successful Response
+     */
+    200: OwnerTodo;
+};
+
+export type ReadOwnerTodoResponse = ReadOwnerTodoResponses[keyof ReadOwnerTodoResponses];
 
 export type ReadOwnerAccountData = {
     body: AccountQuery;
