@@ -109,6 +109,55 @@
 
 1 个 CRITICAL（任务未完成，等 CI），2 个 WARNING，4 个 SUGGESTION。归档前先处理 CRITICAL。
 
+## OpenSpec Verify（第二次）
+
+- 时间：2027-01-01
+- commit：8721ec61
+- 新上下文：是。本次由不同的 Agent 实例独立检查，未参与第一次 Verify 或实现。
+- 范围：仅检查 8721ec61 修复的正确性、CI 状态（是否关闭 C1），以及开关关闭时页面内联数据是否还有与 origin/main 的差异。未重跑全量测试，仅运行 post-search 与 app/search 的 vitest 目录。
+
+### 本次运行
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm --dir apps/web exec vitest run src/features/post-search src/app/search` | 5 个文件，58 passed |
+| `gh pr checks 33`（head 8721ec61） | check、e2e、make-check、security 全部 pass |
+
+### 代码检查：8721ec61 修复
+
+`SearchResults.tsx:42–55` 与 `RelatedPosts.tsx:25–38`：均已将 `{post.author && (...)}` + 独立 `<time>` 改为三元表达式，无署名时 `<p>` 的唯一子节点就是 `<time>`，不留空位。有署名时的片段（author 链接、分隔符、时间）与修复前相同。未新增 `'use client'` 或客户端引用。
+
+`byline.test.tsx` 两条测试：`metaLine()` 提取 `<p>` 的 `children`；旧代码 `children` 为 `[false, <time>]`（`toMatchObject({ type: 'time' })` 不通过），新代码 `children` 直接是 `<time>` 元素（通过）。测试能区分旧新代码，满足「新测试在旧代码上真的失败」的要求。
+
+### 开关关闭时的内联数据
+
+已检查所有与 origin/main 有差异的非测试源文件（5 个）：
+
+- `SearchResults.tsx`、`RelatedPosts.tsx`：三元修复后，无 author 时输出结构与 origin/main 完全一致（单个 `<time>` 子节点）。
+- `articleJsonLd.ts`：开关关闭（`author: null`，`unsigned` 为 falsy）时输出 `{ '@type': 'Person', name: 'curry' }`，与 origin/main 相同。
+- `search.module.css`：仅样式，不影响内联数据。
+- `types.gen.ts`：生成的类型文件，无渲染。
+
+其余含 author 用法的文件（`ArticleView.tsx`、`PostList.tsx`、`app/page.tsx`、`app/posts/[slug]/page.tsx`、`app/authors/[handle]/page.tsx`）均未变动，与 origin/main 相同。
+
+结论：8721ec61 后，开关关闭时页面内联数据与 origin/main 无差异。W1 已关闭。
+
+### CRITICAL
+
+无。C1（tasks 3.3 未勾选）已关闭：PR #33 的 check、e2e、make-check、security 在 commit 8721ec61 均为 pass。
+
+### WARNING
+
+无活跃。W1（开关关闭时页面内联数据多一个空位）已由 8721ec61 修复，本次代码检查与测试运行确认。W2（G1 未批准）未变更，留待 owner 确认，不在本次范围。
+
+### SUGGESTION
+
+无新发现。
+
+### 结论
+
+0 CRITICAL，0 WARNING（活跃），0 SUGGESTION（新）。C1 关闭，W1 关闭，W2 留待 owner 确认。可进入归档阶段。
+
 ## Baseline Compliance
 
 对照 commit 788fbd09。
@@ -159,3 +208,5 @@
 e2e 前两次没过：第 1 次 617 passed、1 failed（`site-shell.spec.ts`「链接可辨识__正文链接始终带下划线」往首页插入的测试链接找不到；本分支没改首页与布局，同一用例在 788fbd09 与第 3 次都通过，判为偶发，原因未查清）；第 2 次拉取数据库镜像时 Docker Hub 返回 502，没有跑到测试。两次都只重跑失败的任务，没改代码。
 
 首屏脚本体积沿用上文 151235 B；其后的修复只改服务端组件。
+
+补记（归档前）：上表「§2 绿灯」与「§7 目标尺寸、§8 320px」在复查时尚未确认；8721ec61 上 `make-check` 与整套 e2e（含 44×44、320px 断言）已通过，见「全量检查」。深色、键盘、200% 字号仍未人工核对。
