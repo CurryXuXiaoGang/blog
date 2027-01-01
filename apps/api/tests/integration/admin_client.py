@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from types import EllipsisType
@@ -10,8 +11,10 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 from pydantic import SecretStr
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.review.models import PostReview
 from app.core.config import Settings
 from app.core.writers import AuthorAccount
 from app.main import create_app
@@ -90,3 +93,22 @@ def build_app(postgres_url: str, *, author: str | None = AUTHOR, **settings: Any
             **settings,
         )
     )
+
+
+async def publish_as_owner_approved(
+    app: FastAPI, writer_client: httpx.AsyncClient, post_id: uuid.UUID | str
+) -> None:
+    """Submit a writer's post and have the site owner approve it, in an app that an `admin_client`
+    keeps running. Its version is one higher afterwards."""
+    url = f"/api/v1/admin/posts/{post_id}"
+    version = (await writer_client.get(url)).json()["version"]
+    submitted = await writer_client.post(f"{url}/submit", json={"version": version})
+    assert submitted.status_code == 200, submitted.text
+    async with app.state.session_factory() as session:
+        statement = select(PostReview.submission_id).where(
+            PostReview.post_id == uuid.UUID(str(post_id))
+        )
+        submission = (await session.scalars(statement)).one()
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        approved = await owner.post(f"/api/v1/admin/reviews/{submission}/approve")
+    assert approved.status_code == 200, approved.text

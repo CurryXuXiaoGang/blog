@@ -39,7 +39,14 @@ from app.core.images import clean_image
 from app.core.quota.limits import GUEST_IMAGE_BYTES, limits_for
 from app.core.storage import StorageUnavailable
 from tests.image_samples import png
-from tests.integration.admin_client import SITE, WRITER, add_writer, admin_client, build_app
+from tests.integration.admin_client import (
+    SITE,
+    WRITER,
+    add_writer,
+    admin_client,
+    build_app,
+    same_app_client,
+)
 from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
 from tests.integration.test_agent_inbox import _key, _zip
@@ -1351,3 +1358,39 @@ async def test_代存只涉及站长名下的内容__别人占了投递编号(
     assert (outcome.status, outcome.post_id) == ("saved", post_id(package, 1)), outcome
     assert (await _rows(db_session))[theirs] == before
     assert await _owner_of(db_session, post_id(package, 1)) is None
+
+
+async def test_代存的草稿不进审核__代存后发布(
+    store: DraftStore, app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    theirs = uuid.uuid4()
+    await _writers_draft(app, theirs)
+    async with same_app_client(app, sub=WRITER) as writer:
+        handed_in = await writer.post(f"{_POSTS}/{theirs}/submit", json={"version": 1})
+        assert handed_in.status_code == 200, handed_in.text
+    stored = await _stored(store)
+    assert await _owner_of(db_session, stored) is None
+
+    waiting = (await author.get("/api/v1/admin/reviews")).json()
+
+    assert ([item["title"] for item in waiting["items"]], waiting["total"]) == (["甲的"], 1)
+    await _act(author, stored, "publish")
+    assert (await _draft(author, stored))["status"] == "published"
+
+
+async def test_代存的草稿不进审核__作者碰不到代存草稿(
+    store: DraftStore, app: FastAPI, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    stored = await _stored(store)
+    before = await _rows(db_session)
+
+    async with same_app_client(app, sub=WRITER) as writer:
+        theirs, missing = [
+            await writer.post(f"{_POSTS}/{draft_id}/submit", json={"version": 1})
+            for draft_id in (stored, uuid.uuid4())
+        ]
+
+    assert (theirs.status_code, missing.status_code) == (404, 404)
+    assert theirs.content == missing.content
+    assert await _rows(db_session) == before

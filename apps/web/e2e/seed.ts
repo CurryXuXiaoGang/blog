@@ -170,7 +170,8 @@ export function deleteWorkingCopy(id: string): void {
 
 /** Empties the authoring list; `clearPosts` does not. */
 export function clearWorkingCopies(): void {
-  psql('TRUNCATE post_working_copies;')
+  // What is submitted refers to them, so it has to go in the same statement.
+  psql('TRUNCATE post_working_copies, post_reviews;')
 }
 
 /** Forgets the uploaded images; their objects stay in the stand-in for S3 until it is restarted. */
@@ -184,12 +185,13 @@ export function addWriter(userId: string): void {
 }
 
 /**
- * Removes the writer with their working copies and images. Rows of `posts` stay: clear those with
- * `clearPosts`.
+ * Removes the writer with their working copies, what they submitted and their images. Rows of
+ * `posts` stay: clear those with `clearPosts`.
  */
 export function removeWriter(userId: string): void {
   psql(
-    `DELETE FROM post_working_copies WHERE user_id = :'userId';
+    `DELETE FROM post_reviews WHERE user_id = :'userId';
+     DELETE FROM post_working_copies WHERE user_id = :'userId';
      DELETE FROM media WHERE user_id = :'userId';
      DELETE FROM authors WHERE user_id = :'userId';`,
     { userId },

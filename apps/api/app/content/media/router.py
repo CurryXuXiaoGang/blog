@@ -36,7 +36,7 @@ media_router = APIRouter(
 )
 
 
-def _service(request: Request, session: AsyncSession, owner_id: str | None) -> MediaService:
+def media_service(request: Request, session: AsyncSession, owner_id: str | None) -> MediaService:
     state = request.app.state
     return MediaService(session, state.storage, state.clock, state.reader_memory, owner_id=owner_id)
 
@@ -44,7 +44,7 @@ def _service(request: Request, session: AsyncSession, owner_id: str | None) -> M
 def _author_service(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)]
 ) -> MediaService:
-    return _service(request, session, current_writer(request).owner_id)
+    return media_service(request, session, current_writer(request).owner_id)
 
 
 def _public_service(
@@ -52,7 +52,7 @@ def _public_service(
 ) -> MediaService:
     """Readers have no account, and their login is never read. An image is public only when the
     published post that refers to it has the same owner as the image."""
-    return _service(request, session, None)
+    return media_service(request, session, None)
 
 
 Service = Annotated[MediaService, Depends(_author_service)]
@@ -60,7 +60,7 @@ PublicService = Annotated[MediaService, Depends(_public_service)]
 
 public_media_router = APIRouter(prefix="/media")
 
-_IMAGE_CONTENT: dict[str, object] = {
+IMAGE_CONTENT: dict[str, object] = {
     content_type: {"schema": {"type": "string", "format": "binary"}}
     for content_type in ("image/jpeg", "image/png", "image/webp", "image/gif")
 }
@@ -93,6 +93,17 @@ class _ImageResponse(Response):
             await send({"type": "http.response.body", "body": b""})
         finally:
             self._release()
+
+
+def private_image(reading: Reading) -> Response:
+    """An image for one person's pages only, not yet public perhaps."""
+    return _ImageResponse(
+        reading,
+        headers={
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 async def _read_file(request: Request) -> bytes:
@@ -214,27 +225,20 @@ async def upload_admin_media(
 @media_router.get(
     "/{media_id}/content",
     response_class=Response,
-    responses={200: {"content": _IMAGE_CONTENT}, **problem_responses(404)},
+    responses={200: {"content": IMAGE_CONTENT}, **problem_responses(404)},
 )
 async def read_admin_media(
     media_id: uuid.UUID, service: Service, deleted: bool = False
 ) -> Response:
     """`deleted` is for the images page only: the writing preview leaves it out."""
-    reading = await service.read_for_author(media_id, deleted=deleted)
-    return _ImageResponse(
-        reading,
-        headers={
-            "Cross-Origin-Resource-Policy": "same-origin",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    return private_image(await service.read_for_author(media_id, deleted=deleted))
 
 
 @public_media_router.get(
     "/{name}",
     response_class=Response,
     responses={
-        200: {"content": _IMAGE_CONTENT},
+        200: {"content": IMAGE_CONTENT},
         304: {"description": "Not Modified"},
         **problem_responses(404, 429, 503),
     },
