@@ -62,5 +62,5 @@ async def read_owner_account(
 
 
 @router.get("/todo")
-async def read_owner_todo() -> OwnerTodo:
-    return OwnerTodo(posts=[], posts_total=0, profiles=[], profiles_total=0)
+async def read_owner_todo(session: _Session) -> OwnerTodo:
+    return await service.todo(session)

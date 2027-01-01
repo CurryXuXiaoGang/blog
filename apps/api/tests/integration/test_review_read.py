@@ -423,3 +423,73 @@ async def test_审核接口只对站长开放__别的请求方法也像没有这
             assert refused.status_code == 404
             # a 405 would name the methods there are
             assert _wire(refused) == _wire(await client.request(method, _MISSING)), (method, url)
+
+
+async def _changed(
+    writer: httpx.AsyncClient, owner: httpx.AsyncClient, session: AsyncSession, post_id: uuid.UUID
+) -> list[str]:
+    submission = await _submit(writer, session, post_id)
+    response = await owner.get(f"{_REVIEWS}/{submission}")
+    assert response.status_code == 200, response.text
+    changed: list[str] = response.json()["changed"]
+    return changed
+
+
+@pytest.mark.parametrize(
+    ("edits", "changed"),
+    [
+        ({"title": "改过"}, ["title"]),
+        ({"summary": "改过"}, ["summary"]),
+        ({"slug": "moved"}, ["slug"]),
+        ({"tags": ["新"]}, ["tags"]),
+        ({"language": "en"}, ["language"]),
+        ({"body_markdown": "改过"}, ["bodyMarkdown"]),
+        (
+            {
+                "body_markdown": "改过",
+                "language": "en",
+                "tags": ["新"],
+                "slug": "moved",
+                "summary": "改过",
+                "title": "改过",
+            },
+            ["title", "summary", "slug", "tags", "language", "bodyMarkdown"],
+        ),
+        # outer space is not published, so it is no change
+        ({"title": " 标题 ", "slug": " hello ", "summary": "改过"}, ["summary"]),
+    ],
+    ids=["标题", "摘要", "地址", "标签", "语言", "正文", "全部", "首尾空格"],
+)
+async def test_审核页__变化项(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    edits: dict[str, Any],
+    changed: list[str],
+) -> None:
+    post_id = await _published(db_session, **edits)
+
+    assert await _changed(writer, owner, db_session, post_id) == changed
+
+
+async def test_审核页__变化项_新文章是空的(
+    writer: httpx.AsyncClient, owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    assert await _changed(writer, owner, db_session, await _draft(db_session)) == []
+
+
+@pytest.mark.parametrize(
+    ("edits", "changed"),
+    [({}, []), ({"title": "改过", "body_markdown": "改过"}, ["title", "bodyMarkdown"])],
+    ids=["没改", "改了标题和正文"],
+)
+async def test_审核页__变化项_下线的照样比(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    edits: dict[str, Any],
+    changed: list[str],
+) -> None:
+    post_id = await _published(db_session, status="unpublished", **edits)
+
+    assert await _changed(writer, owner, db_session, post_id) == changed

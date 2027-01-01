@@ -45,6 +45,8 @@ _TAG = re.compile(
 SLUG = re.compile(r"[a-z0-9-]{1,100}")
 # what stands for the writer of a post kept by someone who left (the feed is Chinese)
 FORMER_AUTHOR = "已注销的作者"
+# and for a writer without a profile, where a name has to be given
+NO_PEN_NAME = "未署名"
 
 
 def reading_minutes(body_markdown: str) -> int:
