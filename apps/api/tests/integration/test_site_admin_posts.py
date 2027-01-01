@@ -645,14 +645,12 @@ async def test_后台操作的日志__失败不记(
     assert _logged(caplog) == []
 
 
-async def test_别人打开后台是不存在__查询令牌进不了后台(
+async def test_总后台读等待审核的内容__拿错凭证_查询令牌进不了后台(
     app: FastAPI, writer: httpx.AsyncClient
 ) -> None:
-    """The console's token is no login: at these addresses it finds what it finds at a missing
-    one."""
+    """The console's token is no login: it gets what a request with no credential gets."""
     query = sign(KEY, "admin", sub=AUTHOR, aud="blog-owner", type="owner.query", amr=...)
     headers = {"Authorization": f"Bearer {query}"}
-    missing = "/api/v1/admin/no-such"
     some = uuid.uuid4()
 
     async with same_app_client(app, sub=None) as console:
@@ -663,6 +661,6 @@ async def test_别人打开后台是不存在__查询令牌进不了后台(
             ("POST", f"{_ALL}/{some}/restore"),
         ):
             asked = await console.request(method, path, headers=headers)
-            nothing = await console.request(method, missing, headers=headers)
-            assert asked.status_code == 404
+            nothing = await console.request(method, path)
+            _refused(asked, 401, "unauthenticated")
             assert _wire(asked) == _wire(nothing), (method, path)
