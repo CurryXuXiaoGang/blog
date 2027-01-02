@@ -151,7 +151,7 @@ export default function MyFollows({ onRead, onSignedOut }: Props) {
         )}
         {removed && <span>{text.unfollowed}</span>}
       </div>
-      {list?.length === 0 && <p className={shared.meta}>{text.nobody}</p>}
+      {list?.length === 0 && <p className={styles.nobody}>{text.nobody}</p>}
       {list && list.length > 0 && (
         <ul className={shared.list}>
           {list.map((author) => {

@@ -22,3 +22,8 @@
   font-weight: 600;
   line-height: var(--leading-snug);
 }
+
+/* Reads like the other empty states of /me. */
+.nobody {
+  margin: 0;
+}
