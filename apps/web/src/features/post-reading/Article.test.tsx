@@ -700,6 +700,27 @@ describe('作者卡片', () => {
     expect(initials()).toEqual([initial, initial])
   })
 
+  it('作者卡片 / 笔名与简介里的标签只当文字', async () => {
+    const name = '<b>林一</b><img src=x onerror=alert(1)>'
+    const bio = '<script>alert(2)</script><b>写技术</b><img src=x onerror=alert(3)>'
+    const author = given({ name, bio, postCount: 18, views: 12345 })
+    const { container } = await renderArticle({ author })
+
+    const markup = 'b, img, script'
+    for (const card of cards()) {
+      const link = within(card).getByRole('link')
+      expect(link.textContent).toBe(name)
+      // The name and the bio; the numbers below have a `b` of their own.
+      const words = link.parentElement!.parentElement!
+      expect(words.textContent).toBe(`${name}${bio}`)
+      expect(words.querySelector(markup)).toBeNull()
+    }
+    expect(initials()).toEqual(['<', '<'])
+    const byline = container.querySelector('header')!
+    expect(within(byline).getByRole('link').textContent).toBe(name)
+    expect(byline.querySelector(markup)).toBeNull()
+  })
+
   it('作者卡片 / 作者资料关着：只有 2 个标题时没有卡片、目录，也没有右栏', async () => {
     const { container } = await renderArticle({ author: null, bodyMarkdown: headings(2) })
 
