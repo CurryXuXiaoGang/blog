@@ -8,7 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors import repositories
 from app.content.authors.models import AuthorProfile
-from app.content.authors.schemas import AuthorList, OwnProfile, ProfileInput, PublicAuthor
+from app.content.authors.schemas import (
+    AuthorList,
+    OwnProfile,
+    ProfileInput,
+    PublicAuthor,
+    PublicAuthorDetail,
+)
 from app.core.errors import NotFoundError, ValidationFailed
 from app.core.schemas import FieldError
 from app.core.writers import hold_membership
@@ -41,13 +47,17 @@ async def list_authors(session: AsyncSession) -> AuthorList:
     return AuthorList(items=[_public(profile, count) for profile, count in rows])
 
 
-async def get_author(session: AsyncSession, handle: str) -> PublicAuthor:
+async def get_author(
+    session: AsyncSession, handle: str, *, follows_enabled: bool
+) -> PublicAuthorDetail:
     # anything else cannot be stored, and PostgreSQL rejects NUL in a query parameter
     row = await repositories.find_author(session, handle) if HANDLE.fullmatch(handle) else None
     if row is None:
         raise NotFoundError("作者不存在", headers={"Cache-Control": "no-store"})
     profile, count = row
-    return _public(profile, count)
+    return PublicAuthorDetail(
+        **_public(profile, count).model_dump(), followable=follows_enabled and count > 0
+    )
 
 
 def _has(value: str, categories: frozenset[str]) -> bool:

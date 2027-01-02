@@ -21,8 +21,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from moto import mock_aws
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors.models import AuthorProfile
+from app.content.follows.models import AuthorFollow
 from tests.auth_keys import sign
 from tests.image_samples import jpeg, png
 from tests.integration.admin_client import (
@@ -83,6 +86,8 @@ _OUTLETS: dict[str, set[str]] = {
     "收藏列表": {"GET /api/v1/me/favorites"},
     "读者的数据导出": {"GET /api/v1/me/export"},
     "下线文章上的记录": {"GET /api/v1/me/offline-reactions"},
+    "喜欢": {"GET /api/v1/me/follows/posts"},
+    "关注的人": {"GET /api/v1/me/follows"},
     "图片地址": {"GET /api/v1/media/{name}"},
 }
 # Served to anybody too, but they tell nothing of any post.
@@ -115,6 +120,8 @@ _CONSOLE = {
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
 _SHOWN = {
     "首页": {"title", "summary", "address", "tag"},
+    # the reader asking follows the writer
+    "喜欢": {"title", "summary", "address", "tag"},
     "最热": {"title", "summary", "address", "tag"},
     "排行榜": {"title", "summary", "address", "tag"},
     "标签页": {"title", "summary", "address", "tag"},
@@ -195,6 +202,8 @@ def _asks(
         _Ask("收藏列表", "GET /api/v1/me/favorites"),
         _Ask("读者的数据导出", "GET /api/v1/me/export"),
         _Ask("下线文章上的记录", "GET /api/v1/me/offline-reactions"),
+        _Ask("喜欢", "GET /api/v1/me/follows/posts"),
+        _Ask("关注的人", "GET /api/v1/me/follows"),
         # after the reads above are counted: it lists only what has been read
         _Ask("排行榜", posts, query={"sort": "views"}),
     ]
@@ -417,6 +426,8 @@ class _Scene:
             "搜索",
             "收藏列表",
             "下线文章上的记录",
+            "喜欢",
+            "关注的人",
         }
         return answers
 
@@ -448,6 +459,7 @@ def app(postgres_url: str) -> Iterator[FastAPI]:
             reactions_enabled=True,
             view_count_enabled=True,
             author_profiles_enabled=True,
+            author_follows_enabled=True,
         )
         ticks = itertools.count()
         app.state.clock = lambda: _NOW + timedelta(seconds=10 * next(ticks))
@@ -460,6 +472,12 @@ async def scene(app: FastAPI, postgres_url: str, db_session: AsyncSession) -> As
         await add_writer(db_session, account)
     await make_profile(db_session, "curry", "站长", user_id=None)
     await make_profile(db_session, _HANDLE, "甲", user_id=WRITER)
+    # stored directly: nobody can follow a writer before their first public post
+    writer_profile = select(AuthorProfile.id).where(AuthorProfile.handle == _HANDLE)
+    db_session.add(
+        AuthorFollow(user_id=READER, author_id=(await db_session.scalars(writer_profile)).one())
+    )
+    await db_session.commit()
     for slug, year in ((_OLDER, 2020), (_NEWER, 2099)):
         at = datetime(year, 6, 1, tzinfo=UTC)
         await make_post(db_session, slug, published_at=at, body=_SUBJECT)

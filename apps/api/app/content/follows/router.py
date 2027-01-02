@@ -5,13 +5,20 @@ from __future__ import annotations
 from collections.abc import Callable, Coroutine
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException
 
 from app.content.follows import service
-from app.content.follows.schemas import FollowInput, FollowQuery, FollowState
+from app.content.follows.schemas import (
+    FollowedPostPage,
+    FollowInput,
+    FollowPage,
+    FollowQuery,
+    FollowState,
+)
 from app.core.auth import Identity
+from app.core.config import Settings
 from app.core.db.session import get_session
 from app.core.places import is_site_owner
 from app.core.problem import problem_responses
@@ -81,3 +88,31 @@ async def get_follow_state(
     session: _Session, identity: _Reader, own_id: _OwnId, body: FollowQuery
 ) -> FollowState:
     return await service.get_state(session, identity.sub, own_id, body.handle)
+
+
+@follows_router.get("", responses=problem_responses(400, 401, 404, 503))
+async def list_follows(
+    session: _Session,
+    identity: _Reader,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=50)] = 10,
+) -> FollowPage:
+    return await service.list_followed(session, identity.sub, page=page, page_size=page_size)
+
+
+@follows_router.get("/posts", responses=problem_responses(400, 401, 404, 503))
+async def list_followed_posts(
+    request: Request,
+    session: _Session,
+    identity: _Reader,
+    page: Annotated[int, Query(ge=1)] = 1,
+) -> FollowedPostPage:
+    settings: Settings = request.app.state.settings
+    return await service.list_followed_posts(
+        session,
+        identity.sub,
+        page=page,
+        public_site_url=settings.public_site_url,
+        with_views=settings.view_count_enabled,
+        with_likes=settings.reactions_enabled,
+    )

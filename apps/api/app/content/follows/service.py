@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content import services
 from app.content.authors.models import AuthorProfile
 from app.content.authors.service import HANDLE
 from app.content.follows import repositories
-from app.content.follows.schemas import FollowState
+from app.content.follows.schemas import (
+    FollowedAuthor,
+    FollowedPostPage,
+    FollowPage,
+    FollowState,
+)
 from app.core.auth import Identity
 from app.core.errors import ConflictError, NotFoundError, TooManyRequestsError
 from app.core.quota import KeyedWindowCounter
 from app.core.readers import begin_write, ensure_reader, find_reader, refresh_nickname
+
+# the same as the home page's
+_POSTS_A_PAGE = 10
 
 
 def check_rate(
@@ -68,3 +77,57 @@ async def set_following(
     await repositories.add_follow(session, identity.sub, profile.id)
     await session.commit()
     return FollowState(following=True, is_self=False)
+
+
+async def list_followed(
+    session: AsyncSession, user_id: str, *, page: int, page_size: int
+) -> FollowPage:
+    total = await repositories.count_followed(session, user_id)
+    offset = (page - 1) * page_size
+    # past the end there is nothing to fetch, and a huge page would overflow the database offset
+    rows = (
+        await repositories.list_followed(session, user_id, offset=offset, limit=page_size)
+        if offset < total
+        else []
+    )
+    return FollowPage(
+        items=[
+            FollowedAuthor(
+                handle=handle, name=name, followed_at=at.astimezone(UTC), published=published
+            )
+            for handle, name, at, published in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+async def list_followed_posts(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    page: int,
+    public_site_url: str,
+    with_views: bool,
+    with_likes: bool,
+) -> FollowedPostPage:
+    """The public list, narrowed to the authors the reader follows."""
+    posts = await services.list_posts(
+        session,
+        page=page,
+        page_size=_POSTS_A_PAGE,
+        public_site_url=public_site_url,
+        # follows are off without profiles, so there are profiles here
+        with_authors=True,
+        with_views=with_views,
+        with_likes=with_likes,
+        followed_by=user_id,
+    )
+    return FollowedPostPage(
+        items=posts.items,
+        page=page,
+        page_size=posts.page_size,
+        total=posts.total,
+        followed=await repositories.count_followed(session, user_id),
+    )

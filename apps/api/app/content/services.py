@@ -117,6 +117,8 @@ async def list_posts(
     sort: SortKey = "latest",
     likes_enabled: bool = False,
     views_enabled: bool = False,
+    follows_enabled: bool = False,
+    followed_by: str | None = None,
 ) -> PostPage:
     sorts: list[SortKey] = ["latest"]
     if likes_enabled:
@@ -128,9 +130,22 @@ async def list_posts(
     key = None if tag is None else _wanted_key(tag)
     # nobody is found with the feature off, nor by what cannot be a handle (NUL included)
     if author is not None and not (with_authors and HANDLE.fullmatch(author)):
-        return PostPage(items=[], page=page, page_size=page_size, total=0, sorts=sorts)
+        return PostPage(
+            items=[],
+            page=page,
+            page_size=page_size,
+            total=0,
+            sorts=sorts,
+            following=follows_enabled,
+        )
     total = await repositories.count_published(
-        session, tag_key=key, month=month, language=language, author=author, sort=sort
+        session,
+        tag_key=key,
+        month=month,
+        language=language,
+        author=author,
+        sort=sort,
+        followed_by=followed_by,
     )
     offset = (page - 1) * page_size
     # past the end there is nothing to fetch, and a huge page would overflow the database offset
@@ -146,6 +161,7 @@ async def list_posts(
             with_views=with_views,
             with_likes=with_likes,
             sort=sort,
+            followed_by=followed_by,
         )
         if offset < total
         else []
@@ -169,6 +185,7 @@ async def list_posts(
         page_size=page_size,
         total=total,
         sorts=sorts,
+        following=follows_enabled,
     )
 
 

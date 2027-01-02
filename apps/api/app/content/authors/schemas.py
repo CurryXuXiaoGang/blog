@@ -12,6 +12,11 @@ class PublicAuthor(CamelModel):
     post_count: int
 
 
+class PublicAuthorDetail(PublicAuthor):
+    # whether a reader can follow them now
+    followable: bool
+
+
 class AuthorList(CamelModel):
     items: list[PublicAuthor]
 

@@ -85,5 +85,8 @@ async def test_作者公开资料__公开接口不带账号信息_每个出口�
     assert set(detail) == _DETAIL
     assert set(detail["author"]) == _BYLINE
     assert set(detail["previous"]) == set(detail["next"]) == _LINK
-    for author in authors:
+    # the single author's answer also says whether they can be followed, the list does not
+    for author in authors[:-2]:
         assert set(author) == _AUTHOR
+    for author in authors[-2:]:
+        assert set(author) == _AUTHOR | {"followable"}

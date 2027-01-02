@@ -1,9 +1,13 @@
-"""author-follows: following, unfollowing and the button's state, against a real database."""
+"""author-follows: following, both lists and the public switch fields, against a real database."""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
+import json
+import logging
+import uuid
+from collections.abc import AsyncGenerator, Generator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -16,9 +20,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.models import Post, PostStatus
 from app.core.quota.slots import Places
 from app.core.readers.models import DeletedAccount
-from tests.integration.admin_client import AUTHOR, WRITER_B, build_app
+from tests.auth_keys import jwks, sign
+from tests.integration.admin_client import (
+    AUTHOR,
+    JWK,
+    KEY,
+    SITE,
+    WRITER_B,
+    add_writer,
+    build_app,
+    same_app_client,
+    token,
+)
 from tests.integration.posts_factory import make_post, make_profile
-from tests.integration.reader_client import READER, reader_client, reader_token
+from tests.integration.reader_client import OTHER_READER, READER, reader_client, reader_token
+from tests.service_logs import served, traces_of
 
 # WRITER of admin_client is the same account as READER, so the authors here are others
 _LINYI = WRITER_B
@@ -26,6 +42,7 @@ _DRAFTER = "900000000654"
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 _FOLLOWS = "/api/v1/me/follows"
 _STATE = "/api/v1/me/follows/state"
+_FEED = "/api/v1/me/follows/posts"
 _NOBODY = {"following": False, "self": False}
 _FOLLOWED = {"following": True, "self": False}
 
@@ -302,22 +319,367 @@ async def test_关注默认关闭__默认关闭(
 
     # the background purge is not what these requests do
     monkeypatch.setattr("app.main.run_cleanup", nothing)
-    statements: list[str] = []
-
-    def record(conn: object, cursor: object, statement: str, *args: object) -> None:
-        statements.append(statement)
-
     async with reader_client(postgres_url, app=build_app(postgres_url, **settings)) as client:
-        event.listen(Engine, "before_cursor_execute", record)
-        try:
+        with _statements() as statements:
             responses = [
                 await client.request(method, path, headers=headers, content=body)
-                for method, path in (("PUT", _FOLLOWS), ("POST", _STATE))
+                for method, path in (
+                    ("PUT", _FOLLOWS),
+                    ("POST", _STATE),
+                    ("GET", _FOLLOWS),
+                    ("GET", _FEED),
+                )
                 for headers in ({}, {"Cookie": ""}, {"Origin": "https://evil.example"})
                 for body in (b'{"handle": "curry", "following": true}', b"{")
             ]
-        finally:
-            event.remove(Engine, "before_cursor_execute", record)
 
-    assert [r.status_code for r in responses] == [404] * 12
+    assert [r.status_code for r in responses] == [404] * 24
     assert statements == []
+
+
+def _day(day: int) -> datetime:
+    return datetime(2026, 2, day, 8, 0, tzinfo=UTC)
+
+
+async def _feed(client: httpx.AsyncClient, **kwargs: Any) -> dict[str, Any]:
+    response = await client.get(_FEED, **kwargs)
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "private, no-store"
+    body: dict[str, Any] = response.json()
+    return body
+
+
+def _slugs(page: dict[str, Any]) -> list[str]:
+    return [item["slug"] for item in page["items"]]
+
+
+@contextmanager
+def _statements() -> Iterator[list[str]]:
+    """Every statement sent to the database meanwhile."""
+    sent: list[str] = []
+
+    def record(conn: object, cursor: object, statement: str, *args: object) -> None:
+        sent.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", record)
+    try:
+        yield sent
+    finally:
+        event.remove(Engine, "before_cursor_execute", record)
+
+
+async def test_喜欢__只列关注的人(postgres_url: str, db_session: AsyncSession) -> None:
+    await make_profile(db_session, "curry", "站长", user_id=None)
+    await make_profile(db_session, "jia", "甲", user_id=_LINYI)
+    await make_profile(db_session, "yi", "乙", user_id=_DRAFTER)
+    for slug, day, owner, status in (
+        ("owners-old", 1, None, PostStatus.PUBLISHED),
+        ("jias-old", 2, _LINYI, PostStatus.PUBLISHED),
+        ("yis", 3, _DRAFTER, PostStatus.PUBLISHED),
+        ("owners-new", 4, None, PostStatus.PUBLISHED),
+        ("jias-new", 5, _LINYI, PostStatus.PUBLISHED),
+        ("jias-offline", 6, _LINYI, PostStatus.UNPUBLISHED),
+        ("jias-draft", 7, _LINYI, PostStatus.DRAFT),
+    ):
+        await make_post(
+            db_session,
+            slug,
+            status=status,
+            published_at=None if status == PostStatus.DRAFT else _day(day),
+            # updated in the opposite order, which must not matter
+            updated_at=_day(28 - day),
+            user_id=owner,
+            tags=["索引"],
+        )
+    app = build_app(
+        postgres_url,
+        author_profiles_enabled=True,
+        author_follows_enabled=True,
+        reactions_enabled=True,
+        view_count_enabled=True,
+    )
+    async with reader_client(postgres_url, app=app) as client:
+        nothing = await _feed(client)
+        assert nothing == {"items": [], "page": 1, "pageSize": 10, "total": 0, "followed": 0}
+        for handle in ("curry", "jia"):
+            assert (await _follow(client, handle)).status_code == 200
+        assert (await client.put("/api/v1/me/posts/jias-old/like")).status_code == 200
+        assert (await client.post("/api/v1/posts/owners-new/views")).status_code == 204
+
+        feed = await _feed(client)
+        assert _slugs(feed) == ["jias-new", "owners-new", "jias-old", "owners-old"]
+        assert (feed["total"], feed["followed"], feed["pageSize"]) == (4, 2, 10)
+        public = {i["slug"]: i for i in (await client.get("/api/v1/posts")).json()["items"]}
+        assert feed["items"] == [public[slug] for slug in _slugs(feed)]
+
+        assert (await _follow(client, "jia", following=False)).status_code == 200
+        after = await _feed(client)
+        assert _slugs(after) == ["owners-new", "owners-old"]
+        assert (after["total"], after["followed"]) == (2, 1)
+        # the public list takes no such filter
+        unfiltered = await client.get("/api/v1/posts", params={"followed_by": READER})
+        assert unfiltered.json()["total"] == 5
+
+
+async def test_喜欢__翻页不重不漏且同一发布时间跨页(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await make_profile(db_session, "linyi", "林一", user_id=_LINYI)
+    for day in range(11, 2, -1):
+        await make_post(db_session, f"day-{day}", published_at=_day(day), user_id=_LINYI)
+    # the lower id first, so that neither insertion order nor chance gives the expected one
+    for number in (1, 2):
+        await make_post(
+            db_session,
+            f"tied-{number}",
+            published_at=_day(1),
+            user_id=_LINYI,
+            post_id=uuid.UUID(int=number),
+        )
+    await _follow(reader)
+
+    with _statements() as sent:
+        first = await _feed(reader)
+    second = await _feed(reader, params={"page": 2})
+    # the answers below come out right without the id too, as long as an index happens to give
+    # that order
+    assert any("ORDER BY posts.published_at DESC, posts.id DESC" in one for one in sent)
+
+    assert _slugs(first) == [*(f"day-{day}" for day in range(11, 2, -1)), "tied-2"]
+    assert _slugs(second) == ["tied-1"]
+    assert (first["total"], second["total"], second["page"]) == (11, 11, 2)
+    for page in (3, 10**18):
+        beyond = await _feed(reader, params={"page": page})
+        assert (beyond["items"], beyond["total"], beyond["followed"]) == ([], 11, 1)
+    assert (await reader.get(_FEED, params={"page": 0})).status_code == 400
+
+
+async def _followed_at(session: AsyncSession, handle: str, at: datetime) -> None:
+    await session.execute(
+        text(
+            "UPDATE author_follows SET created_at = :at WHERE author_id ="
+            " (SELECT id FROM author_profiles WHERE handle = :handle)"
+        ),
+        {"at": at, "handle": handle},
+    )
+    await session.commit()
+
+
+async def test_管理关注的人__列表(
+    reader: httpx.AsyncClient, db_session: AsyncSession, authors: dict[str, Post]
+) -> None:
+    for day, handle in ((2, "curry"), (1, "linyi")):
+        await _follow(reader, handle)
+        await _followed_at(db_session, handle, _day(day))
+    authors["linyi"].status = PostStatus.UNPUBLISHED
+    await db_session.commit()
+
+    listed = await reader.get(_FOLLOWS)
+
+    assert listed.status_code == 200, listed.text
+    assert listed.headers["Cache-Control"] == "private, no-store"
+    assert listed.json() == {
+        "items": [
+            {
+                "handle": "curry",
+                "name": "站长",
+                "followedAt": "2026-02-02T08:00:00Z",
+                "published": True,
+            },
+            {
+                "handle": "linyi",
+                "name": "林一",
+                "followedAt": "2026-02-01T08:00:00Z",
+                "published": False,
+            },
+        ],
+        "page": 1,
+        "pageSize": 10,
+        "total": 2,
+    }
+    other = (await reader.get(_FOLLOWS, headers=_as(OTHER_READER))).json()
+    assert (other["items"], other["total"]) == ([], 0)
+    assert (await _feed(reader, headers=_as(OTHER_READER)))["followed"] == 0
+    for params in ({"page": 0}, {"page_size": 0}, {"page_size": 51}):
+        assert (await reader.get(_FOLLOWS, params=params)).status_code == 400, params
+
+
+async def test_管理关注的人__同一关注时间翻页不重不漏(
+    reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    handles = [f"author-{number}" for number in range(5)]
+    for number, handle in enumerate(handles):
+        owner = f"90000000070{number}"
+        await make_profile(db_session, handle, handle, user_id=owner)
+        await make_post(db_session, f"by-{number}", published_at=_T, user_id=owner)
+        await _follow(reader, handle)
+    await db_session.execute(text("UPDATE author_follows SET created_at = :at"), {"at": _T})
+    await db_session.commit()
+
+    with _statements() as sent:
+        pages = [
+            (await reader.get(_FOLLOWS, params={"page": page, "page_size": 2})).json()
+            for page in (1, 2, 3)
+        ]
+    # ties may come out right by chance, so the unique column is looked for too
+    tiebreaker = "ORDER BY author_follows.created_at DESC, author_follows.author_id DESC"
+    assert any(tiebreaker in one for one in sent)
+
+    assert sorted(item["handle"] for page in pages for item in page["items"]) == handles
+    assert [page["total"] for page in pages] == [5, 5, 5]
+    beyond = await reader.get(_FOLLOWS, params={"page": 10**18})
+    assert (beyond.status_code, beyond.json()["items"]) == (200, [])
+
+
+async def test_只读不建读者资料__两个列表(
+    reader: httpx.AsyncClient, db_session: AsyncSession, authors: dict[str, Post]
+) -> None:
+    assert (await reader.get(_FOLLOWS)).status_code == 200
+    await _feed(reader)
+
+    assert await _rows(db_session, "readers") == 0
+
+
+def _keys(value: object) -> set[str]:
+    if isinstance(value, dict):
+        return set(value) | {key for item in value.values() for key in _keys(item)}
+    if isinstance(value, list):
+        return {key for item in value for key in _keys(item)}
+    return set()
+
+
+async def test_关注只有本人知道__别人看不到(
+    postgres_url: str, db_session: AsyncSession, authors: dict[str, Post]
+) -> None:
+    # every public number is switched on, so that a count of followers would have somewhere to show
+    app = build_app(
+        postgres_url,
+        author_profiles_enabled=True,
+        author_follows_enabled=True,
+        reactions_enabled=True,
+        view_count_enabled=True,
+    )
+    async with reader_client(postgres_url, app=app) as reader:
+        await _assert_nobody_is_told(app, reader, db_session)
+
+
+async def _assert_nobody_is_told(
+    app: FastAPI, reader: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, _LINYI)
+    # 甲 has a reader's row already, so that following 乙 changes nothing but the follow
+    assert (await _follow(reader, "curry")).status_code == 200
+    claims = {"aud": "blog-owner", "type": "owner.query", "sub": AUTHOR, "amr": ...}
+    console = {"Authorization": f"Bearer {sign(KEY, 'admin', **claims)}", "Cookie": ""}
+
+    async def told() -> list[tuple[str, int, str]]:
+        answers = []
+        async with (
+            same_app_client(app, sub=_LINYI) as writer,
+            same_app_client(app, sub=AUTHOR) as owner,
+        ):
+            for client in (writer, owner):
+                for path in (
+                    "/api/v1/authors",
+                    "/api/v1/authors/linyi",
+                    "/api/v1/posts",
+                    "/api/v1/posts/linyis",
+                    "/api/v1/admin/posts",
+                    "/api/v1/admin/profile",
+                ):
+                    response = await client.get(path)
+                    answers.append((path, response.status_code, response.text))
+        base = "/api/v1/internal/owner"
+        for response in (
+            await reader.get(f"{base}/overview", headers=console),
+            await reader.post(f"{base}/users", json={"ids": [_LINYI]}, headers=console),
+            await reader.post(f"{base}/user", json={"id": _LINYI}, headers=console),
+            await reader.get(_FOLLOWS, headers=_as(OTHER_READER)),
+            await reader.get(_FEED, headers=_as(OTHER_READER)),
+        ):
+            answers.append((response.url.path, response.status_code, response.text))
+        return answers
+
+    before = await told()
+    assert (await _follow(reader, "linyi")).status_code == 200
+    after = await told()
+
+    assert [status for _, status, _ in after] == [200] * len(after)
+    # not even a number moved
+    assert after == before
+    for path, _, answer in after:
+        assert READER not in answer, path
+        assert not [key for key in _keys(json.loads(answer)) if "follower" in key.lower()], path
+
+
+@pytest.fixture
+def _restore_log_level() -> Generator[None]:
+    level = logging.getLogger().level
+    yield
+    logging.getLogger().setLevel(level)
+
+
+@pytest.mark.usefixtures("_restore_log_level")
+async def test_关注只有本人知道__日志(
+    postgres_url: str, authors: dict[str, Post], capsys: pytest.CaptureFixture[str]
+) -> None:
+    app = build_app(
+        postgres_url, author_profiles_enabled=True, author_follows_enabled=True, log_level="DEBUG"
+    )
+    serve_keys = httpx.MockTransport(lambda _: httpx.Response(200, json=jwks(JWK)))
+    # a real server, so that its access log is searched too
+    async with served(app) as client, httpx.AsyncClient(transport=serve_keys) as keys:
+        assert (await client.get("/healthz")).status_code == 200
+        app.state.token_verifier.http = keys
+        assert logging.getLogger().level == logging.DEBUG
+        client.headers.update({"Cookie": f"cx_access={token(mfa=False, sub=READER)}"})
+        client.headers.update({"Origin": SITE})
+        responses = [
+            await _follow(client),
+            await _state(client),
+            await client.get(_FOLLOWS),
+            await client.get(_FEED),
+            await _follow(client, following=False),
+        ]
+
+    assert [r.status_code for r in responses] == [200] * 5
+    assert responses[2].json()["items"][0]["handle"] == "linyi"
+    captured = capsys.readouterr()
+    logged = captured.out + captured.err
+    # the search looks at the real thing
+    assert _FEED in logged and _STATE in logged
+    for word in ("linyi", "林一", READER):
+        assert traces_of(word, logged) == [], word
+
+
+def test_关注只有本人知道__网址里没有作者(app: FastAPI) -> None:
+    """Holds for addresses added later too."""
+    paths = {
+        path: operations
+        for path, operations in app.openapi()["paths"].items()
+        if path.startswith(_FOLLOWS) or path in ("/api/v1/me/export", "/api/v1/me/data")
+    }
+
+    assert {_FOLLOWS, _STATE, _FEED, "/api/v1/me/export", "/api/v1/me/data"} <= set(paths)
+    for path, operations in paths.items():
+        assert "{" not in path
+        for operation in operations.values():
+            query = {p["name"] for p in operation.get("parameters", []) if p["in"] == "query"}
+            assert query <= {"page", "page_size"}, path
+
+
+@pytest.mark.parametrize("on", [True, False], ids=["开", "关"])
+async def test_喜欢__公开接口给出开没开(
+    postgres_url: str, db_session: AsyncSession, authors: dict[str, Post], on: bool
+) -> None:
+    app = build_app(postgres_url, author_profiles_enabled=True, author_follows_enabled=on)
+    async with reader_client(postgres_url, app=app, cookie=None) as client:
+        listed = (await client.get("/api/v1/posts")).json()
+        nobody = (await client.get("/api/v1/posts", params={"author": "Not A Handle"})).json()
+        linyi = (await client.get("/api/v1/authors/linyi")).json()
+        drafter = (await client.get("/api/v1/authors/drafter")).json()
+        every = (await client.get("/api/v1/authors")).json()["items"]
+
+    assert (listed["following"], nobody["following"]) == (on, on)
+    assert (linyi["followable"], drafter["followable"]) == (on, False)
+    assert all("followable" not in author for author in every)

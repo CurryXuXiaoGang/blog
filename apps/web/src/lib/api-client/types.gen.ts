@@ -650,6 +650,28 @@ export type FollowInput = {
 };
 
 /**
+ * FollowPage
+ */
+export type FollowPage = {
+    /**
+     * Items
+     */
+    items: Array<FollowedAuthor>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
+};
+
+/**
  * FollowQuery
  *
  * The author is named in a body only: addresses end up in access logs.
@@ -675,6 +697,54 @@ export type FollowState = {
      * Self
      */
     self: boolean;
+};
+
+/**
+ * FollowedAuthor
+ */
+export type FollowedAuthor = {
+    /**
+     * Followedat
+     */
+    followedAt: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Published
+     */
+    published: boolean;
+};
+
+/**
+ * FollowedPostPage
+ */
+export type FollowedPostPage = {
+    /**
+     * Followed
+     */
+    followed: number;
+    /**
+     * Items
+     */
+    items: Array<PostListItem>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
 };
 
 /**
@@ -1067,6 +1137,10 @@ export type PostListItem = {
  */
 export type PostPage = {
     /**
+     * Following
+     */
+    following: boolean;
+    /**
      * Items
      */
     items: Array<PostListItem>;
@@ -1170,6 +1244,32 @@ export type PublicAuthor = {
      * Bio
      */
     bio: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Postcount
+     */
+    postCount: number;
+};
+
+/**
+ * PublicAuthorDetail
+ */
+export type PublicAuthorDetail = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Followable
+     */
+    followable: boolean;
     /**
      * Handle
      */
@@ -3136,7 +3236,7 @@ export type GetAuthorResponses = {
     /**
      * Successful Response
      */
-    200: PublicAuthor;
+    200: PublicAuthorDetail;
 };
 
 export type GetAuthorResponse = GetAuthorResponses[keyof GetAuthorResponses];
@@ -3440,6 +3540,52 @@ export type ListMyFavoritesResponses = {
 
 export type ListMyFavoritesResponse = ListMyFavoritesResponses[keyof ListMyFavoritesResponses];
 
+export type ListFollowsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/me/follows';
+};
+
+export type ListFollowsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListFollowsError = ListFollowsErrors[keyof ListFollowsErrors];
+
+export type ListFollowsResponses = {
+    /**
+     * Successful Response
+     */
+    200: FollowPage;
+};
+
+export type ListFollowsResponse = ListFollowsResponses[keyof ListFollowsResponses];
+
 export type SetFollowData = {
     body: FollowInput;
     path?: never;
@@ -3488,6 +3634,48 @@ export type SetFollowResponses = {
 };
 
 export type SetFollowResponse = SetFollowResponses[keyof SetFollowResponses];
+
+export type ListFollowedPostsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+    };
+    url: '/api/v1/me/follows/posts';
+};
+
+export type ListFollowedPostsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListFollowedPostsError = ListFollowedPostsErrors[keyof ListFollowedPostsErrors];
+
+export type ListFollowedPostsResponses = {
+    /**
+     * Successful Response
+     */
+    200: FollowedPostPage;
+};
+
+export type ListFollowedPostsResponse = ListFollowedPostsResponses[keyof ListFollowedPostsResponses];
 
 export type GetFollowStateData = {
     body: FollowQuery;

@@ -291,7 +291,8 @@ async def test_作者公开资料__公开接口不带账号信息(
     one = await reader.get("/api/v1/authors/linyi")
 
     assert (listed.status_code, listed.json()) == (200, {"items": [expected]})
-    assert (one.status_code, one.json()) == (200, expected)
+    # follows are off here, so nobody can be followed
+    assert (one.status_code, one.json()) == (200, expected | {"followable": False})
     assert WRITER not in listed.text + one.text
     assert AUTHOR not in listed.text + one.text
 

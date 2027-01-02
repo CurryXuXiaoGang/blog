@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors import service
-from app.content.authors.schemas import AuthorList, PublicAuthor
+from app.content.authors.schemas import AuthorList, PublicAuthorDetail
 from app.content.caching import cached_json
 from app.core.db.session import get_session
 from app.core.errors import NotFoundError
@@ -28,8 +28,10 @@ async def list_authors(
     return cached_json(request, await service.list_authors(session), {})
 
 
-@router.get("/{handle}", response_model=PublicAuthor, responses=problem_responses(404))
+@router.get("/{handle}", response_model=PublicAuthorDetail, responses=problem_responses(404))
 async def get_author(
     request: Request, session: Annotated[AsyncSession, Depends(get_session)], handle: str
 ) -> Response:
-    return cached_json(request, await service.get_author(session, handle), {})
+    follows_enabled = request.app.state.settings.follows_on
+    author = await service.get_author(session, handle, follows_enabled=follows_enabled)
+    return cached_json(request, author, {})
