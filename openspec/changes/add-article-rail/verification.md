@@ -99,6 +99,18 @@
 - 安全区用 CDP 模拟；本次实施没有在 iPhone 模拟器里再看。
 - 视口 1024 到约 1122px 且有目录时，正文列比写作预览窄（574 对 646px）。
 
+### 合入 PR 52（cf722aa4）以后
+
+它含 main ae956957 与 PR 56 至 61、58。下面各项在合并后的代码上跑，合并提交就是本文件所在的提交。**整套 `make check` 与端到端由 GitHub 跑，结果待补。**
+
+- 冲突三处：`repositories.list_published` 保留「先取当页再数」，两列改用共用的 `_counts`；`readMessages.ts` 合成一份，`message-tables.test.ts` 照旧查它；接口客户端重新生成。
+- MODIFIED 与 REMOVED 和新的主规格逐条比过，只差本次的改动。
+- **查出一处合并带来的走样并改好**：博客后台的审核页也用 `ArticleView`，新卡片出现在它自己的卡片里。改前量得上边 50、左边 42（应为 17），正文下多 22.6；改后 320、1024、1280 三种宽度都是上 17、左 17，正文不超过 672。`blog-admin.spec.ts`「卡片里的字上下留白和左右一样」加了左边距与正文宽度两个断言，原断言不变。
+- 前端 `src/features src/app src/styles` 与字表检查：85 files、3435 passed（改审核页样式之前）；改完以后 `src/styles`、`blog-admin`、`post-reading` 与字表检查：20 files、624 passed。中间一次 `no-hardcoded-values.test.ts` 失败 1 条：新变量没有在同一份样式里声明，改成先声明后通过。
+- 后端详情、列表、作者公开字段、审核隐私、openapi、分层：90 passed；ruff、mypy、tsc、eslint、prettier 通过。
+- 构建好的网站加假接口：文章页版面、目录、上下篇、互动栏、分享、预览与审核页 68 passed。整份跑 `post-reading`、`post-reactions`、`post-images` 与预览是 98 passed、12 failed，失败的都停在假接口没有做的功能上（`/me` 列表、`feed.xml`、下线、上传、别人的文章标记、登录服务不可达）。
+- 首屏脚本 **152978 字节**（合并前 152134；多出来的来自合进来的改动）。协调者 2027-01-02 定：合并后以规格上限 153600 为准，不再用 152210 的停工线。
+
 ### 一次波及别人的运行
 
 2027-01-02 约 05:34，本 change 的一次 `make e2e` 在构建镜像期间撞上别人刚起的运行；本次失败后的清理删掉了对方的容器。那次运行需要重跑。

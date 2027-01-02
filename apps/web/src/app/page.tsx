@@ -6,6 +6,9 @@ import { WriteEntry } from '@/features/post-authoring/WriteEntry'
 import { Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import ListingLayout from '@/features/post-listing/ListingLayout'
+import { ListingTitle } from '@/features/post-listing/ListingTitle'
+import { HotHeading, SortTabs } from '@/features/post-listing/SortTabs'
+import { SORT_TEXT } from '@/features/post-listing/sortText'
 import SearchForm from '@/features/post-search/SearchForm'
 import { apiOptions } from '@/lib/api'
 import { listPosts } from '@/lib/api-client'
@@ -13,34 +16,40 @@ import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
 import { T } from '@/lib/i18n/T'
+import { hotRequested, sortsOf } from '@/lib/list-sort'
 import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { logReadFailure } from '@/lib/read-failure'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
 
-type Props = { searchParams: Promise<{ page?: string | string[] }> }
+type Props = { searchParams: Promise<{ page?: string | string[]; sort?: string | string[] }> }
 
 // Why cache: the title and the page both need the answer; the API is asked once per request.
-const readPage = cache(async (page: number) => {
-  const { data, response, error } = await listPosts({ ...apiOptions(), query: { page } })
+const readPage = cache(async (page: number, hot: boolean) => {
+  const query = hot ? { page, sort: 'likes' as const } : { page }
+  const { data, response, error } = await listPosts({ ...apiOptions(), query })
   if (!data) logReadFailure('home', { response, error })
-  return data
+  return { data, status: response?.status }
 })
 
 /** What the address opens, or null when it names no page of the list. */
 async function openHome(searchParams: Props['searchParams']) {
-  const { page: raw = '1' } = await searchParams
+  const { page: raw = '1', sort } = await searchParams
+  const hot = hotRequested(sort)
+  if (hot === null) return null
   if (typeof raw !== 'string' || !PAGE_NUMBER.test(raw)) return null
   const page = Number(raw)
   // Larger numbers would reach the API in exponent form and be rejected as invalid.
   if (!Number.isSafeInteger(page)) return null
 
   // No data means the API failed or timed out: the page still answers 200 (design D10).
-  const data = await readPage(page)
+  const { data, status } = await readPage(page, hot)
+  // Likes switched off, or an API from before the orders: the latest list is not the hot one.
+  if (hot && (status === 404 || (data && !sortsOf(data).includes('likes')))) return null
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : null
   if (pages !== null && page > pages) return null
-  return { page, data, pages }
+  return { page, hot, base: hot ? '/?sort=hot' : '/', data, pages }
 }
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
@@ -48,16 +57,17 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const opened = await openHome(searchParams)
   if (!opened) return {}
   const lang = await requestLang()
-  const title = translate(lang, 'homeTitle')
+  const { page, hot, base } = opened
+  const title = hot ? SORT_TEXT[lang].hotTitle : translate(lang, 'homeTitle')
   const description = pageDescription(lang, 'home')
   // A list that cannot be read names no address, and stays open to be indexed (design D9).
   if (!opened.data) return { title, description }
-  const query = opened.page === 1 ? '' : `?page=${opened.page}`
+  const query = page === 1 ? '' : `${hot ? '&' : '?'}page=${page}`
   return pageMetadata({
     title,
-    ogTitle: translate(lang, 'blog'),
+    ogTitle: hot ? SORT_TEXT[lang].hot : translate(lang, 'blog'),
     description,
-    url: `${siteUrl()}/${query}`,
+    url: `${siteUrl()}${base}${query}`,
     lang,
   })
 }
@@ -65,23 +75,32 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 export default async function HomePage({ searchParams }: Props) {
   const opened = await openHome(searchParams)
   if (!opened) notFound()
-  const { page, data, pages } = opened
+  const { page, hot, base, data, pages } = opened
+  // "Latest" alone is no choice, so there are tabs only with likes on.
+  const tabs = sortsOf(data).includes('likes') ? <SortTabs base="/" hot={hot} /> : undefined
 
   return (
     <>
-      <DocumentTitle k="homeTitle" />
+      {hot ? (
+        <ListingTitle titles={{ zh: SORT_TEXT.zh.hotTitle, en: SORT_TEXT.en.hotTitle }} />
+      ) : (
+        <DocumentTitle k="homeTitle" />
+      )}
       <ListingLayout
         current={null}
+        ranking={sortsOf(data).includes('views')}
         action={<WriteEntry className={styles.write} />}
         search={<SearchForm />}
-        heading={<T k="latestPosts" />}
+        heading={hot ? <HotHeading /> : <T k="latestPosts" />}
+        tabs={tabs}
+        quietHeading={hot || tabs !== undefined}
       >
         {!data ? (
           <div className={styles.notice}>
             <p className={styles.status}>
               <T k="readFailed" />
             </p>
-            <Link className={styles.retry} href="/">
+            <Link className={styles.retry} href={hot && page > 1 ? `${base}&page=${page}` : base}>
               <T k="retry" />
             </Link>
           </div>
@@ -94,7 +113,7 @@ export default async function HomePage({ searchParams }: Props) {
         ) : (
           <>
             <PostList posts={data.items} />
-            <Pagination page={page} pages={pages!} />
+            <Pagination page={page} pages={pages!} base={base} />
           </>
         )}
       </ListingLayout>

@@ -69,8 +69,7 @@ function numbered(n: number): SeedPost[] {
 
 const listCard = (page: Page) => page.locator('main section')
 const categories = (page: Page) => page.getByRole('navigation', { name: '分类' })
-// The row of the card's heading.
-const titleRow = (page: Page) => listCard(page).getByRole('heading', { level: 2 }).locator('..')
+const sortNav = (page: Page) => listCard(page).getByRole('navigation', { name: '排序' })
 const items = (page: Page) => listCard(page).getByRole('listitem')
 // Each item also has a byline link: the suite runs with author profiles on.
 const titleLink = (item: Locator) => item.getByRole('heading').getByRole('link')
@@ -397,7 +396,7 @@ for (const scheme of SCHEMES) {
     const colour = PALETTE[scheme]
     await expect(page.getByText('第一篇的摘要')).toHaveCSS('color', colour.fg2)
 
-    const title = titleRow(page)
+    const title = sortNav(page)
     await expect(title).toHaveCSS('border-bottom-width', '1px')
     await expect(title).toHaveCSS('border-bottom-style', 'solid')
     await expect(title).toHaveCSS('border-bottom-color', colour.border)
@@ -406,6 +405,29 @@ for (const scheme of SCHEMES) {
     const card = await box(listCard(page))
     expect(Math.abs(line.x - (card.x + 1))).toBeLessThanOrEqual(0.5)
     expect(Math.abs(line.width - (card.width - 2))).toBeLessThanOrEqual(0.5)
+  })
+}
+
+for (const [locale, name, first] of [
+  ['zh-CN', '分类', ['排行榜', '综合']],
+  ['en-US', 'Categories', ['Most read', 'All']],
+] as const) {
+  test.describe(`分类导航 / 中文界面、英文界面 ${locale}`, () => {
+    test.use({ locale })
+
+    test('「排行榜」排在「综合」之前，320px 没有横向滚动', async ({ page }) => {
+      seedPosts(THREE.slice(0, 1))
+      for (const width of [1280, 320]) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/')
+        const links = page.getByRole('navigation', { name }).getByRole('link')
+        await expect(links.nth(0)).toHaveText(first[0])
+        await expect(links.nth(0)).toHaveAttribute('href', '/ranking')
+        await expect(links.nth(1)).toHaveText(first[1])
+        await expect(links.nth(1)).toHaveAttribute('aria-current', 'page')
+        expect(await hasNoHorizontalScroll(page), `${width}px`).toBe(true)
+      }
+    })
   })
 }
 
@@ -478,7 +500,8 @@ test('空状态与读取失败 / 没有文章', async ({ page }) => {
   expect(response?.status()).toBe(200)
   await expect(listCard(page).getByText('还没有文章')).toBeVisible()
   await expect(items(page)).toHaveCount(0)
-  await expect(listCard(page).getByRole('link')).toHaveCount(0)
+  // The two sort tabs and nothing else.
+  await expect(listCard(page).getByRole('link')).toHaveText(['最新', '最热'])
 })
 
 test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
@@ -546,11 +569,11 @@ for (const scheme of SCHEMES) {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
-    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 22 the category navigation,
-    // 23 the post title. 「登录」 takes the focus only once the answer is in.
+    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 23 the category navigation,
+    // 24 最新, 25 最热, 26 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 23; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 26; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)
@@ -570,6 +593,91 @@ test('链接可辨识 / 分页链接不在例外内', async ({ page }) => {
   await expect(next).toHaveCSS('color', PALETTE.light.accentText)
 })
 
+// ─── 最新与最热页签 ────────────────────────────────────────────────────────────
+
+/** Eleven posts, the older the more liked: the most liked order is the latest one reversed. */
+function seedLiked(): void {
+  seedPosts(numbered(11))
+  for (let n = 1; n <= 11; n++) seedLikes(`post-${n}`, 12 - n)
+}
+
+const sortTabs = (page: Page) => sortNav(page).getByRole('link')
+
+test('最新与最热页签 / 最热与翻页', async ({ page }) => {
+  seedLiked()
+  await page.goto('/')
+  await expect(sortTabs(page)).toHaveText(['最新', '最热'])
+  await expect(titleLinks(page).first()).toHaveText('文章 11')
+
+  await sortTabs(page).nth(1).click()
+  await expect(page).toHaveURL('/?sort=hot')
+  await expect(page).toHaveTitle('最热 · curryxu')
+  await expect(sortTabs(page).nth(1)).toHaveAttribute('aria-current', 'page')
+  await expect(sortTabs(page).nth(0)).not.toHaveAttribute('aria-current')
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('最热文章')
+  await expect(titleLinks(page)).toHaveText(numbered(10).map((post) => post.title))
+
+  await page.getByRole('link', { name: '下一页' }).click()
+  await expect(page).toHaveURL('/?sort=hot&page=2')
+  await expect(titleLinks(page)).toHaveText(['文章 11'])
+
+  await page.goBack()
+  await page.goBack()
+  await expect(page).toHaveURL('/')
+  await expect(sortTabs(page).nth(0)).toHaveAttribute('aria-current', 'page')
+  await expect(titleLinks(page).first()).toHaveText('文章 11')
+})
+
+for (const scheme of SCHEMES) {
+  test(`最新与最热页签 / 手机、样子与无障碍 — ${scheme}`, async ({ page }) => {
+    seedLiked()
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto('/?sort=hot')
+    await moveMouseAway(page)
+    const [latest, hot] = [sortTabs(page).nth(0), sortTabs(page).nth(1)]
+
+    for (const tab of [latest, hot]) {
+      const { width, height } = await box(tab)
+      expect(width).toBeGreaterThanOrEqual(44)
+      expect(height).toBeGreaterThanOrEqual(44)
+      await expect(tab).toHaveCSS('text-decoration-line', 'none')
+    }
+    await expectNoOverlap(latest, hot)
+    const colour = PALETTE[scheme]
+    await expect(hot).toHaveCSS('color', colour.fg)
+    await expect(hot).toHaveCSS('font-weight', '600')
+    await expect(hot).toHaveCSS('border-bottom-width', '2px')
+    await expect(hot).toHaveCSS('border-bottom-color', colour.accent)
+    await expect(latest).toHaveCSS('color', colour.muted)
+    await latest.hover()
+    await expect(latest).toHaveCSS('text-decoration-line', 'underline')
+    await moveMouseAway(page)
+    await hot.focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(latest).toBeFocused()
+    await expect(latest).toHaveCSS('text-decoration-line', 'underline')
+
+    expect(await seriousViolations(page)).toEqual([])
+    await page.setViewportSize({ width: 320, height: 640 })
+    expect(await hasNoHorizontalScroll(page)).toBe(true)
+  })
+}
+
+test.describe('最新与最热页签 / 英文界面与标签标题', () => {
+  test.use({ locale: 'en-US' })
+
+  test('页签与标签标题是英文', async ({ page }) => {
+    seedLiked()
+    await page.goto('/?sort=hot')
+
+    const tabs = page.getByRole('navigation', { name: 'Sort' }).getByRole('link')
+    await expect(tabs).toHaveText(['Latest', 'Most liked'])
+    await expect(page).toHaveTitle('Most liked · curryxu')
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText('Most liked posts')
+  })
+})
+
 // ─── 列表每项的内容 ────────────────────────────────────────────────────────────
 
 const ONE: SeedPost = {
@@ -581,6 +689,8 @@ const ONE: SeedPost = {
 
 const bylineOf = (item: Locator) => item.locator('a[href^="/authors/"]')
 const tagsOf = (item: Locator) => item.locator('a[href^="/tags?"]')
+/** The small ground a tag's name stands on; the link around it is the tap area. */
+const groundOf = (tag: Locator) => tag.locator('span')
 /** The elements an item is made of: title, summary and, if there is anything for it, the rest. */
 const partsOf = (item: Locator) =>
   item.evaluate((el) => [...el.children].map((child) => child.tagName))
@@ -606,49 +716,59 @@ test('列表每项的内容 / 都开着', async ({ page, request }) => {
   await expect(item).not.toContainText('分钟读完')
 })
 
-for (const profiles of [false, true]) {
-  const name = profiles ? '只开作者资料' : '都关着'
-  test(`列表每项的内容 / ${name}`, async ({ page }) => {
-    // Recreating the api container, with its health check, takes a while.
+/** A test that times out may not get through its `finally`; later spec files need the switches on. */
+function restoreSwitchesAfterAll() {
+  test.afterAll(() => {
     test.setTimeout(180_000)
-    seedPosts([ONE, { slug: 'second', title: '第二篇', publishedAt: '2026-12-11T04:00:00Z' }])
-    // Numbers there are, and none of them is to be shown.
-    setViews('first', 1204)
-    seedLikes('first', 46)
-    const byline = profiles ? ['curry'] : []
-    try {
-      setSwitches({ profiles, views: false, reactions: false })
-      await page.goto('/')
-      await expect(items(page)).toHaveCount(2)
-      const first = items(page).first()
-      const second = items(page).nth(1)
-
-      await expect(first.getByRole('link')).toHaveText(['第一篇', ...byline, '软件'])
-      await expect(second.getByRole('link')).toHaveText(['第二篇', ...byline])
-      expect(await partsOf(first)).toEqual(['H3', 'P', 'DIV'])
-      expect(await partsOf(second)).toEqual(profiles ? ['H3', 'P', 'DIV'] : ['H3', 'P'])
-      await expect(items(page).locator('svg, time')).toHaveCount(0)
-      // No 0, and no number at all: the titles and summaries here have no digit.
-      expect(await listCard(page).getByRole('list').innerText()).not.toMatch(/[0-9]/)
-
-      if (!profiles) {
-        // Below its summary the second item has its own padding and nothing else.
-        const left = await second.evaluate((item) => {
-          const summary = item.querySelector('p')!
-          return (
-            item.getBoundingClientRect().bottom -
-            summary.getBoundingClientRect().bottom -
-            parseFloat(getComputedStyle(summary).marginBottom) -
-            parseFloat(getComputedStyle(item).paddingBottom)
-          )
-        })
-        expect(Math.abs(left)).toBeLessThanOrEqual(1)
-      }
-    } finally {
-      restoreSwitches()
-    }
+    restoreSwitches()
   })
 }
+
+for (const profiles of [false, true])
+  test.describe(() => {
+    restoreSwitchesAfterAll()
+    const name = profiles ? '只开作者资料' : '都关着'
+    test(`列表每项的内容 / ${name}`, async ({ page }) => {
+      // Recreating the api container, with its health check, takes a while.
+      test.setTimeout(180_000)
+      seedPosts([ONE, { slug: 'second', title: '第二篇', publishedAt: '2026-12-11T04:00:00Z' }])
+      // Numbers there are, and none of them is to be shown.
+      setViews('first', 1204)
+      seedLikes('first', 46)
+      const byline = profiles ? ['curry'] : []
+      try {
+        setSwitches({ profiles, views: false, reactions: false })
+        await page.goto('/')
+        await expect(items(page)).toHaveCount(2)
+        const first = items(page).first()
+        const second = items(page).nth(1)
+
+        await expect(first.getByRole('link')).toHaveText(['第一篇', ...byline, '软件'])
+        await expect(second.getByRole('link')).toHaveText(['第二篇', ...byline])
+        expect(await partsOf(first)).toEqual(['H3', 'P', 'DIV'])
+        expect(await partsOf(second)).toEqual(profiles ? ['H3', 'P', 'DIV'] : ['H3', 'P'])
+        await expect(items(page).locator('svg, time')).toHaveCount(0)
+        // No 0, and no number at all: the titles and summaries here have no digit.
+        expect(await listCard(page).getByRole('list').innerText()).not.toMatch(/[0-9]/)
+
+        if (!profiles) {
+          // Below its summary the second item has its own padding and nothing else.
+          const left = await second.evaluate((item) => {
+            const summary = item.querySelector('p')!
+            return (
+              item.getBoundingClientRect().bottom -
+              summary.getBoundingClientRect().bottom -
+              parseFloat(getComputedStyle(summary).marginBottom) -
+              parseFloat(getComputedStyle(item).paddingBottom)
+            )
+          })
+          expect(Math.abs(left)).toBeLessThanOrEqual(1)
+        }
+      } finally {
+        restoreSwitches()
+      }
+    })
+  })
 
 test('列表每项的内容 / 中文界面', async ({ page }) => {
   seedPosts([ONE])
@@ -757,6 +877,25 @@ for (const locale of ['zh-CN', 'en-US']) {
   })
 }
 
+test.describe('列表每项的内容 / 手机上的标签', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  test('底色是一行字高的小块，靠右；点击范围仍是 44×44', async ({ page }) => {
+    seedPosts([{ ...ONE, tags: ['软件', 'AI'] }])
+    await page.goto('/')
+    const item = items(page).first()
+    await expect(tagsOf(item)).toHaveCount(2)
+
+    for (const tag of await tagsOf(item).all()) {
+      expect((await box(groundOf(tag))).height).toBeLessThanOrEqual(28)
+      await expectTapTarget(page, tag)
+    }
+    const last = await box(groundOf(tagsOf(item).last()))
+    const columnRight = await item.evaluate((el) => el.getBoundingClientRect().right)
+    expect(Math.abs(last.x + last.width - columnRight)).toBeLessThanOrEqual(1)
+  })
+})
+
 // ─── 没公开的内容不上列表页 ────────────────────────────────────────────────────
 
 const ADMIN_POSTS = '/api/v1/admin/posts'
@@ -802,38 +941,139 @@ async function publishThenChange(page: Page, slug: string, title: string, change
   })
 }
 
-test('没公开的内容不上列表页 / 草稿、下线、待审核与退回的改动，开关都开和都关', async ({
-  page,
-  context,
-  request,
-}) => {
-  // Recreating the api container, with its health check, takes a while.
-  test.setTimeout(240_000)
+test.describe(() => {
+  restoreSwitchesAfterAll()
+
+  test('没公开的内容不上列表页 / 草稿、下线、待审核与退回的改动，开关都开和都关', async ({
+    page,
+    context,
+    request,
+  }) => {
+    // Recreating the api container, with its health check, takes a while.
+    test.setTimeout(240_000)
+    clearWorkingCopies()
+    const writer = `e2e-writer-${randomUUID()}`
+    addWriter(writer)
+    try {
+      seedAuthor({ userId: writer, handle: 'linyi', name: '林一' })
+      await signIn(context, 'writer', { account: writer })
+      await publishThenChange(page, 'public-a', '公开的甲', 'waiting')
+      await publishThenChange(page, 'public-b', '公开的乙', 'returned')
+      await giveBack(`${HIDDEN}-returned-title`, '示例原因')
+
+      const hidden = (kind: 'draft' | 'gone'): SeedPost => ({
+        slug: `${HIDDEN}-${kind}`,
+        title: `${HIDDEN}-${kind}-title`,
+        summary: `${HIDDEN}-${kind}-summary`,
+        tags: [`${HIDDEN}-${kind}`, '硬件'],
+        userId: writer,
+      })
+      // Taken down in the month the archive opens on.
+      seedPosts([
+        { ...hidden('draft'), status: 'draft' },
+        { ...hidden('gone'), status: 'unpublished', publishedAt: new Date().toISOString() },
+      ])
+      for (const [slug, views, likes] of [
+        ['public-a', 11, 2],
+        ['public-b', 12, 3],
+        [`${HIDDEN}-draft`, 7771, 73],
+        [`${HIDDEN}-gone`, 8881, 83],
+      ] as const) {
+        setViews(slug, views)
+        seedLikes(slug, likes)
+      }
+
+      // Their numbers, as shown, as read out and as sent along for the browser.
+      const numbers =
+        />(7\.7k|8\.8k|73|83)<|阅读 (7,771|8,881)|点赞 (73|83)<|(views|likes)\\*":(7771|8881|73|83)\b/
+
+      const check = async (on: boolean) => {
+        for (const path of [
+          '/',
+          '/tags',
+          `/tags?name=${encodeURIComponent('公开标签')}`,
+          `/tags?name=${encodeURIComponent('硬件')}`,
+          '/archive',
+          '/authors/linyi/',
+        ]) {
+          const where = `${path}，开关${on ? '都开' : '都关'}`
+          const response = await request.get(path)
+          // The author page is there only with profiles on.
+          expect(response.status(), where).toBe(!on && path.startsWith('/authors/') ? 404 : 200)
+          const html = await response.text()
+          expect(html, where).not.toContain(HIDDEN)
+          expect(html, where).not.toMatch(numbers)
+          // Profiles off: no byline, by the writer's pen name.
+          if (!on) expect(html, where).not.toContain('林一')
+          if (response.status() !== 200) continue
+          // The page did read the list: what is public is there.
+          if (path === '/tags') {
+            expect(html, where).toContain('公开标签')
+            continue
+          }
+          expect(html, where).toContain('公开的甲')
+          expect(html, where).toContain('公开的乙')
+          if (on) expect(html, where).toContain('阅读 11<')
+          else expect(html, where).not.toMatch(/阅读 [0-9]|点赞 [0-9]/)
+        }
+        // A tag only they carry opens nothing.
+        for (const kind of ['draft', 'gone', 'waiting', 'returned']) {
+          const response = await request.get(`/tags?name=${HIDDEN}-${kind}`)
+          expect(response.status(), kind).toBe(404)
+        }
+      }
+
+      await check(true)
+      try {
+        setSwitches({ profiles: false, views: false, reactions: false })
+        await check(false)
+      } finally {
+        restoreSwitches()
+      }
+    } finally {
+      clearWorkingCopies()
+      // The rows of `posts` refer to nothing of the writer's; clearPosts in afterEach takes them.
+      removeWriter(writer)
+    }
+  })
+})
+
+test('排行榜 / 没公开的内容不上榜也不进最热：数字再大，名次仍然连续', async ({ page, context }) => {
+  // Several posts go through submission and review.
+  test.setTimeout(120_000)
   clearWorkingCopies()
   const writer = `e2e-writer-${randomUUID()}`
   addWriter(writer)
   try {
     seedAuthor({ userId: writer, handle: 'linyi', name: '林一' })
     await signIn(context, 'writer', { account: writer })
+    // Handed in and never approved: there is no public post yet, so nothing to count on it.
+    const id = randomUUID()
+    const pending = { slug: `${HIDDEN}-new`, title: `${HIDDEN}-new-title`, summary: '示例' }
+    const made = await page.request.post(ADMIN_POSTS, {
+      headers: SAME_ORIGIN,
+      data: { id, ...pending, bodyMarkdown: '示例正文' },
+    })
+    expect(made.status()).toBe(201)
+    await handIn(page, id, { ...pending, tags: ['硬件'] })
+    // Both carry a change that is not approved: the approved version is what is ranked.
     await publishThenChange(page, 'public-a', '公开的甲', 'waiting')
     await publishThenChange(page, 'public-b', '公开的乙', 'returned')
     await giveBack(`${HIDDEN}-returned-title`, '示例原因')
-
-    const hidden = (kind: 'draft' | 'gone'): SeedPost => ({
-      slug: `${HIDDEN}-${kind}`,
-      title: `${HIDDEN}-${kind}-title`,
-      summary: `${HIDDEN}-${kind}-summary`,
-      tags: [`${HIDDEN}-${kind}`, '硬件'],
-      userId: writer,
-    })
-    // Taken down in the month the archive opens on.
     seedPosts([
-      { ...hidden('draft'), status: 'draft' },
-      { ...hidden('gone'), status: 'unpublished', publishedAt: new Date().toISOString() },
+      { slug: 'public-c', title: '公开的丙', publishedAt: '2026-12-01T04:00:00Z' },
+      { slug: `${HIDDEN}-draft`, title: `${HIDDEN}-draft-title`, status: 'draft' },
+      {
+        slug: `${HIDDEN}-gone`,
+        title: `${HIDDEN}-gone-title`,
+        status: 'unpublished',
+        publishedAt: '2026-12-02T04:00:00Z',
+      },
     ])
     for (const [slug, views, likes] of [
       ['public-a', 11, 2],
       ['public-b', 12, 3],
+      ['public-c', 5, 1],
       [`${HIDDEN}-draft`, 7771, 73],
       [`${HIDDEN}-gone`, 8881, 83],
     ] as const) {
@@ -841,54 +1081,15 @@ test('没公开的内容不上列表页 / 草稿、下线、待审核与退回�
       seedLikes(slug, likes)
     }
 
-    // Their numbers, as shown, as read out and as sent along for the browser.
-    const numbers =
-      />(7\.7k|8\.8k|73|83)<|阅读 (7,771|8,881)|点赞 (73|83)<|(views|likes)\\*":(7771|8881|73|83)\b/
-
-    const check = async (on: boolean) => {
-      for (const path of [
-        '/',
-        '/tags',
-        `/tags?name=${encodeURIComponent('公开标签')}`,
-        `/tags?name=${encodeURIComponent('硬件')}`,
-        '/archive',
-        '/authors/linyi/',
-      ]) {
-        const where = `${path}，开关${on ? '都开' : '都关'}`
-        const response = await request.get(path)
-        // The author page is there only with profiles on.
-        expect(response.status(), where).toBe(!on && path.startsWith('/authors/') ? 404 : 200)
-        const html = await response.text()
-        expect(html, where).not.toContain(HIDDEN)
-        expect(html, where).not.toMatch(numbers)
-        if (response.status() !== 200) continue
-        // The page did read the list: what is public is there.
-        if (path === '/tags') {
-          expect(html, where).toContain('公开标签')
-          continue
-        }
-        expect(html, where).toContain('公开的甲')
-        expect(html, where).toContain('公开的乙')
-        if (on) expect(html, where).toContain('阅读 11<')
-        else expect(html, where).not.toMatch(/阅读 [0-9]|点赞 [0-9]/)
-      }
-      // A tag only they carry opens nothing.
-      for (const kind of ['draft', 'gone', 'waiting', 'returned']) {
-        const response = await request.get(`/tags?name=${HIDDEN}-${kind}`)
-        expect(response.status(), kind).toBe(404)
-      }
+    for (const path of ['/ranking', '/?sort=hot']) {
+      await page.goto(path)
+      await expect(titleLinks(page), path).toHaveText(['公开的乙', '公开的甲', '公开的丙'])
+      expect(await page.content(), path).not.toContain(HIDDEN)
     }
-
-    await check(true)
-    try {
-      setSwitches({ profiles: false, views: false, reactions: false })
-      await check(false)
-    } finally {
-      restoreSwitches()
-    }
+    await page.goto('/ranking')
+    await expect(items(page).locator(':scope > span')).toHaveText(['1', '2', '3'])
   } finally {
     clearWorkingCopies()
-    // The rows of `posts` refer to nothing of the writer's; clearPosts in afterEach takes them.
     removeWriter(writer)
   }
 })
@@ -908,7 +1109,7 @@ for (const scheme of SCHEMES) {
       [tagsOf(item), colour.muted],
     ] as const
 
-    await expect(tagsOf(item)).toHaveCSS('background-color', colour.surfaceWarm)
+    await expect(groundOf(tagsOf(item))).toHaveCSS('background-color', colour.surfaceWarm)
     for (const [link, text] of links) {
       await expect(link).toHaveCSS('text-decoration-line', 'none')
       await expect(link).toHaveCSS('color', text)
@@ -1008,7 +1209,7 @@ for (const width of [375, 1280]) {
     await expect(message).toHaveCSS('color', PALETTE.light.fg2)
     expect(await offCentre(page, message)).toBeLessThanOrEqual(1)
     const [heading, text, card] = await Promise.all([
-      box(titleRow(page)),
+      box(sortNav(page)),
       box(message),
       box(listCard(page)),
     ])

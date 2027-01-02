@@ -444,12 +444,16 @@ async def test_写作接口只对作者开放__注销后每个写作与我的数
     assert len(calls) >= 15
 
     # the site owner's alone: to every other account, gone or not, there is no such address
-    reviews = {path for _, path in calls if path.startswith("/api/v1/admin/reviews")}
-    assert reviews
+    owners = {
+        path
+        for _, path in calls
+        if f"{path}/".startswith(("/api/v1/admin/reviews/", "/api/v1/admin/site/"))
+    }
+    assert "/api/v1/admin/site" in owners and "/api/v1/admin/reviews" in owners
 
     for method, path in calls:
         response = await signed_in[WRITER].request(method, path)
-        refused = (404, None) if path in reviews else (401, "unauthenticated")
+        refused = (404, None) if path in owners else (401, "unauthenticated")
         assert (response.status_code, response.json().get("code")) == refused, path
     assert await stored_rows(db_session) == before
 

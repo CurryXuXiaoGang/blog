@@ -55,6 +55,8 @@ _SUBJECT = "阳台番茄的修剪、浇水与施肥"  # makes the posts alike en
 # from the answer of 文章页.
 _OUTLETS: dict[str, set[str]] = {
     "首页": {"GET /api/v1/posts"},
+    "最热": {"GET /api/v1/posts"},
+    "排行榜": {"GET /api/v1/posts"},
     "标签页": {"GET /api/v1/posts"},
     "按月归档": {"GET /api/v1/posts"},
     "按作者": {"GET /api/v1/posts"},
@@ -101,11 +103,14 @@ _CONSOLE = {
     "GET /api/v1/internal/owner/overview",
     "POST /api/v1/internal/owner/users",
     "POST /api/v1/internal/owner/user",
+    "GET /api/v1/internal/owner/todo",
 }
 
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
 _SHOWN = {
     "首页": {"title", "summary", "address", "tag"},
+    "最热": {"title", "summary", "address", "tag"},
+    "排行榜": {"title", "summary", "address", "tag"},
     "标签页": {"title", "summary", "address", "tag"},
     "按月归档": {"title", "summary", "address", "tag"},
     "按作者": {"title", "summary", "address", "tag"},
@@ -149,6 +154,7 @@ def _asks(
     return [
         _Ask("首页", posts),
         *(_Ask("首页", posts, query={"language": language}) for language in ("zh", "en")),
+        _Ask("最热", posts, query={"sort": "likes"}),
         *(_Ask("标签页", posts, query={"tag": tag}) for tag in tags),
         _Ask("按月归档", posts, query={"month": month}),
         _Ask("按作者", posts, query={"author": handle}),
@@ -189,6 +195,8 @@ def _asks(
         _Ask("收藏列表", "GET /api/v1/me/favorites"),
         _Ask("读者的数据导出", "GET /api/v1/me/export"),
         _Ask("下线文章上的记录", "GET /api/v1/me/offline-reactions"),
+        # after the reads above are counted: it lists only what has been read
+        _Ask("排行榜", posts, query={"sort": "views"}),
     ]
 
 
@@ -409,6 +417,8 @@ class _Scene:
         # so that finding no list cannot pass
         assert lists == {
             "首页",
+            "最热",
+            "排行榜",
             "标签页",
             "按月归档",
             "按作者",

@@ -135,21 +135,24 @@ export function unpublish(slug: string): void {
   )
 }
 
-/** Sets the view count of a seeded post. */
+/** Sets the view count of a seeded post; an unknown slug fails, as post_id cannot be null. */
 export function setViews(slug: string, views: number): void {
   psql(
     `INSERT INTO post_view_counts (post_id, views)
-     SELECT post_id, :'views'::bigint FROM post_slugs WHERE slug = :'slug';`,
+     VALUES ((SELECT post_id FROM post_slugs WHERE slug = :'slug'), :'views'::bigint);`,
     { slug, views: String(views) },
   )
 }
 
-/** Gives a seeded post `count` likes, each from an account that exists nowhere else. */
+/**
+ * Gives a seeded post `count` likes, each from an account that exists nowhere else; an unknown
+ * slug fails, as post_id cannot be null.
+ */
 export function seedLikes(slug: string, count: number): void {
   psql(
     `INSERT INTO post_likes (post_id, user_id)
-     SELECT post_id, 'e2e-liker-' || n
-     FROM post_slugs, generate_series(1, :'count'::int) AS n WHERE slug = :'slug';`,
+     SELECT (SELECT post_id FROM post_slugs WHERE slug = :'slug'), 'e2e-liker-' || n
+     FROM generate_series(1, :'count'::int) AS n;`,
     { slug, count: String(count) },
   )
 }

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import asyncio
 import socket
-import time
+import types
 from pathlib import Path
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import Settings
+from app.core.db import health
 from app.main import create_app
 
 CERT_BUNDLE = Path(__file__).parents[2] / "certs" / "rds-ap-southeast-1-bundle.pem"
@@ -46,8 +49,16 @@ async def test_readyz__数据库拒绝连接时返回503() -> None:
     assert "detail" in body
 
 
-async def test_readyz__数据库挂起时2秒内返回503() -> None:
-    """With a listen-but-never-accept socket, /readyz returns 503 in under 3 seconds."""
+async def test_readyz__数据库挂起时2秒内返回503(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With a listen-but-never-accept socket, /readyz gives up by its own limit, which is the 2
+    seconds; what the test itself allows only ends a request that never would."""
+    limits: list[float] = []
+
+    def timeout(seconds: float) -> asyncio.Timeout:
+        limits.append(seconds)
+        return asyncio.timeout(seconds)
+
+    monkeypatch.setattr(health, "asyncio", types.SimpleNamespace(timeout=timeout))
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", 0))
@@ -58,7 +69,6 @@ async def test_readyz__数据库挂起时2秒内返回503() -> None:
     settings = Settings(app_env="local", database_url=database_url)
     app = create_app(settings=settings)
 
-    start = time.monotonic()
     try:
         async with (
             app.router.lifespan_context(app),
@@ -67,13 +77,13 @@ async def test_readyz__数据库挂起时2秒内返回503() -> None:
                 base_url="http://test",
             ) as ac,
         ):
-            response = await ac.get("/readyz")
+            async with asyncio.timeout(20):
+                response = await ac.get("/readyz")
     finally:
         sock.close()
 
-    elapsed = time.monotonic() - start
     assert response.status_code == 503, f"Expected 503, got {response.status_code}"
-    assert elapsed < 3.0, f"Response took {elapsed:.2f}s; must be under 3s"
+    assert limits == [2.0]
 
 
 async def _readyz_status(settings: Settings) -> int:

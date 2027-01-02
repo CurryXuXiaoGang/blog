@@ -250,7 +250,7 @@ export async function renderMarkdown(
 ): Promise<{ content: ReactNode; toc: TocItem[]; shareImage?: BodyShareImage | null }> {
   const tree = (await processor.run(processor.parse(source))) as Root
   // After sanitising, so that what is let through is only ever reduced.
-  if (guest) guestContent(tree)
+  if (guest) guestContent(tree, language)
   const lang = htmlLang(language)
   markPreContent(tree, lang)
   const content = toJsxRuntime(tree, {

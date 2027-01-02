@@ -1,7 +1,7 @@
 import type { PostListItem } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
 import { htmlLang } from '@/lib/i18n/lang'
-import { T } from '@/lib/i18n/T'
+import Byline from './Byline'
 import ItemStats from './ItemStats'
 import styles from './PostList.module.css'
 
@@ -36,18 +36,7 @@ export default function PostList({ posts, heading: Heading = 'h3', withDate }: P
             {/* No box at all when there is nothing to put in it. */}
             {hasMeta && (
               <div className={styles.meta}>
-                {post.author &&
-                  (post.author.departed ? (
-                    // Someone who left has no pen name and no page: the site says so.
-                    <span className={styles.former}>
-                      <T k="formerAuthor" />
-                    </span>
-                  ) : (
-                    // The pen name as written: never translated, and in no known language.
-                    <a className={styles.byline} href={`/authors/${post.author.handle}/`}>
-                      {post.author.name}
-                    </a>
-                  ))}
+                {post.author && <Byline author={post.author} />}
                 {withDate && (
                   <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
                 )}
@@ -62,7 +51,7 @@ export default function PostList({ posts, heading: Heading = 'h3', withDate }: P
                         href={`/tags?${new URLSearchParams({ name })}`}
                         lang="zh-CN"
                       >
-                        {name}
+                        <span className={styles.ground}>{name}</span>
                       </a>
                     ))}
                   </span>

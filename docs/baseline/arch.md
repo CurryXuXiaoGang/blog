@@ -50,7 +50,7 @@
 | lint | `make lint` | 后端 `ruff check` 与 `ruff format --check`；前端 ESLint 与 Prettier 检查 |
 | 构建 | `make build` | 前端生产构建（`pnpm build`）+ 后端容器镜像构建（`docker build`）+ 站点镜像构建（`docker build apps/web`，`add-site-deployment` 新增） |
 | CloudFormation 离线检查 | `make deploy-check` | `cfn-lint` 模板语法、模板断言、镜像检查、`bash deploy/tests/run.sh`；shellcheck 与 actionlint「有则运行、没有就跳过」（actionlint 在 CI 里由 `ci.yml` 的 `security` 作业另行下载运行）（`add-site-deployment` 新增） |
-| 端到端 | `make e2e` | `scripts/e2e.sh`：独立 compose 项目（`curryxu-e2e`）起 PostgreSQL（5532）与 API（8100）；站点由 Playwright `webServer` 以 `next start` 起（端口 3100）；含可访问性检查；`E2E_ARGS` 可传单个用例路径 |
+| 端到端 | `make e2e` | `scripts/e2e.sh`：独立 compose 项目（`curryxu-e2e`）起 PostgreSQL（5532）与 API（8100）；站点由 Playwright `webServer` 以 `next start` 起（端口 3100）；含可访问性检查；`E2E_ARGS` 可传单个用例路径；同一台电脑一次只跑一份，后来的自动排队 |
 | 本地运行 | `make dev` | `scripts/dev.sh`：docker compose 起 PostgreSQL 与 S3 替身 moto（端口 9100，内存存储，只用占位凭据）；`make migrate`；并行起 API 热更新（`APP_ENV=local`，端口 8000）与前端热更新开发服务（端口 3000）；Ctrl-C 同时退出两者、留下 postgres 与 s3。不起邮件捕获工具；邮件发送、SQS 本地模拟、worker 由首个用到它们的 change 加入并同步改写本行 |
 | 数据库迁移 | `make migrate` | `cd apps/api && uv run alembic upgrade head` |
 | 重新生成接口客户端 | `make api-client` | 导出 `apps/api/openapi.json`，生成 `apps/web/src/lib/api-client/`（`scripts/api-client.sh`） |
@@ -205,7 +205,7 @@ tools/<tool>/  每个工具一个模块
 | 月度 AWS 成本 | 上限未定，见遗留事项 | AWS Budgets |
 
 ## 7. 安全与隐私
-- **账号**：账号、登录、会话与协议由 curryxu.com 提供；博客不接触密码与邮箱，页面只放指向 curryxu.com 登录页、账号页与协议页的链接。公开页面由读者的浏览器向 curryxu.com 询问是否已登录与界面语言；博客服务器不调用它、不保存答复，只经会话 Cookie `blog_lang` 看到语言及是否来自账号；已登录读者点语言时，浏览器把所选语言记到账号（`add-account-entry`，owner 2026-12-29 批准）。后端识别登录用户（`add-author-api`）：读登录 Cookie `cx_access`，用 curryxu.com 的公钥（JWKS）验 RS256 签名与声明；**只有 `/api/v1/admin/` 与 `/api/v1/me/` 读它**，后者是读者自己的接口，不要求二次验证（`add-post-reactions`）；令牌不入库、不进日志与错误响应。
+- **账号**：账号、登录、会话与协议由 curryxu.com 提供；博客不接触密码与邮箱，页面只放指向 curryxu.com 登录页、账号页与协议页的链接。公开页面由读者的浏览器向 curryxu.com 询问是否已登录与界面语言；博客服务器不调用它、不保存答复，只经会话 Cookie `blog_lang` 看到语言及是否来自账号；已登录读者点语言时，浏览器把所选语言记到账号（`add-account-entry`，owner 2026-12-29 批准）。后端识别登录用户（`add-author-api`）：读登录 Cookie `cx_access`，用 curryxu.com 的公钥（JWKS）验 RS256 签名与声明；**只有 `/api/v1/admin/` 与 `/api/v1/me/` 读它**，后者是读者自己的接口，不要求二次验证（`add-post-reactions`）；另有一处：打开 `/write/admin` 及其下的页面时，站点把 `cx_access` 转给博客后端问是不是站长（`add-blog-admin`）；令牌不入库、不进日志与错误响应。
 - **角色与权限**：visitor、user、author 三种角色，**权限只在服务端校验**。author 含站长与受邀作者，**必须启用二次验证（TOTP）**。作者判定（`add-author-api`，`add-post-ownership` 改写）：令牌的账号编号等于站长账号编号（未配置则全部拒绝）或在作者名单内，且 `amr` 含 `mfa`。名单里的作者注销账号后，令牌即使仍有效，读写一律 401；站长由配置指定，不查已注销标记（`add-post-reactions`）。
 - **数据隔离**：BR-7 在代码里的落点见 §3「个人数据的强制规则」。
 - **个人数据**：RDS 与 S3 开启静态加密；全程 HTTPS，开启 HSTS；备份受同样的访问控制。数据导出与账号注销的实现见 §3 的登记制（BR-8）。

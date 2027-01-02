@@ -383,13 +383,15 @@
 
   /* Wide enough for the reading column inside the card's padding and border. */
   .article {
-    grid-template-columns: minmax(0, calc(var(--reading-max) + 2 * var(--space-6) + 2px));
+    --sheet-room: calc(2 * var(--space-6) + 2px);
+
+    grid-template-columns: minmax(0, calc(var(--reading-max) + var(--sheet-room)));
   }
 
   /* A second column only for a table of contents, never an empty one. */
   .article:has(> .tocAside) {
     grid-template-columns:
-      minmax(0, calc(var(--reading-max) + 2 * var(--space-6) + 2px))
+      minmax(0, calc(var(--reading-max) + var(--sheet-room)))
       var(--aside-width);
   }
 

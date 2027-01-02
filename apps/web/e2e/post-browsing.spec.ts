@@ -8,7 +8,14 @@ import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import { expectSamePage } from './same-page'
-import { clearPosts, clearWorkingCopies, compose, seedPosts, type SeedPost } from './seed'
+import {
+  clearPosts,
+  clearWorkingCopies,
+  compose,
+  seedLikes,
+  seedPosts,
+  type SeedPost,
+} from './seed'
 import { expectTapTarget } from './tap'
 
 const UNREADABLE = '文章暂时读不出来，请稍后重试'
@@ -24,6 +31,8 @@ const categoryLinks = (page: Page) => categoryNav(page).getByRole('link')
 const currentCategory = (page: Page) => categoryNav(page).locator('[aria-current="page"]')
 const listCard = (page: Page) => page.locator('main section')
 const categoryTitles = (page: Page) => page.locator('main li h3')
+const sortTabs = (page: Page) =>
+  listCard(page).getByRole('navigation', { name: '排序' }).getByRole('link')
 
 function tagged(slug: string, title: string, day: number, tags: string[]): SeedPost {
   return { slug, title, tags, publishedAt: new Date(Date.UTC(2026, 10, day)).toISOString() }
@@ -595,7 +604,7 @@ for (const width of [1280, 1024]) {
     const nav = page.getByRole('navigation', { name: 'Categories' })
     const card = (await nav.boundingBox())!
     const links = await nav.getByRole('link').all()
-    expect(links).toHaveLength(12)
+    expect(links).toHaveLength(13)
     for (const link of links) {
       const box = (await link.boundingBox())!
       const name = await link.innerText()
@@ -618,7 +627,7 @@ test.describe('分类导航__手机', () => {
       await expect(currentCategory(page)).toHaveText(name)
       await expect(currentCategory(page)).toBeInViewport({ ratio: 1 })
       const links = await categoryLinks(page).all()
-      expect(links).toHaveLength(12)
+      expect(links).toHaveLength(13)
       for (const link of links) {
         const box = (await link.boundingBox())!
         expect(box.width).toBeGreaterThanOrEqual(44)
@@ -658,7 +667,7 @@ test('分类页__没有文章的分类', async ({ page, request }) => {
 
   expect(response?.status()).toBe(200)
   await expect(listCard(page).getByText('还没有文章')).toBeVisible()
-  await expect(categoryLinks(page)).toHaveCount(12)
+  await expect(categoryLinks(page)).toHaveCount(13)
   await expect(page.locator('body')).not.toContainText('硬件草稿')
   expect((await request.get(`${addressOf('硬件')}&page=2`)).status()).toBe(404)
 })
@@ -726,11 +735,51 @@ test('分类页__第二页', async ({ page, baseURL }) => {
   await expect(page).toHaveURL('/tags?name=AI&page=2')
   await expect(categoryTitles(page)).toHaveText(['文章 1'])
   await expect(currentCategory(page)).toHaveText('AI')
-  await expect(categoryLinks(page)).toHaveCount(12)
+  await expect(categoryLinks(page)).toHaveCount(13)
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     'href',
     `${baseURL}/tags?name=AI&page=2`,
   )
+})
+
+test('最新与最热页签__在分类里看最热', async ({ page, baseURL }) => {
+  // The older a post, the more liked it is: the most liked order is the latest one reversed.
+  seedPosts(eleven().map((post) => ({ ...post, tags: ['AI'] })))
+  for (let n = 1; n <= 11; n++) seedLikes(`post-${n}`, 12 - n)
+  await page.goto(addressOf('AI'))
+  await expect(sortTabs(page)).toHaveText(['最新', '最热'])
+  await expect(categoryTitles(page).first()).toHaveText('文章 11')
+
+  await sortTabs(page).nth(1).click()
+  await expect(page).toHaveURL('/tags?name=AI&sort=hot')
+  await expect(page).toHaveTitle('AI · 最热 · curryxu')
+  await expect(sortTabs(page).nth(1)).toHaveAttribute('aria-current', 'page')
+  await expect(sortTabs(page).nth(0)).not.toHaveAttribute('aria-current')
+  await expect(currentCategory(page)).toHaveText('AI')
+  await expect(categoryTitles(page).first()).toHaveText('文章 1')
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    'href',
+    `${baseURL}/tags?name=AI&sort=hot`,
+  )
+
+  await page.getByRole('link', { name: '下一页' }).click()
+  await expect(page).toHaveURL('/tags?name=AI&sort=hot&page=2')
+  await expect(categoryTitles(page)).toHaveText(['文章 11'])
+
+  await page.goBack()
+  await page.goBack()
+  await expect(page).toHaveURL(addressOf('AI'))
+  await expect(sortTabs(page).nth(0)).toHaveAttribute('aria-current', 'page')
+  await expect(categoryTitles(page).first()).toHaveText('文章 11')
+})
+
+test('最新与最热页签__没有文章的分类', async ({ page }) => {
+  for (const address of [addressOf('硬件'), `${addressOf('硬件')}&sort=hot`]) {
+    const response = await page.goto(address)
+    expect(response?.status(), address).toBe(200)
+    await expect(sortTabs(page)).toHaveText(['最新', '最热'])
+    await expect(listCard(page).getByText('还没有文章')).toBeVisible()
+  }
 })
 
 test('浏览页的语言与标题__分类的标题随语言', async ({ page }) => {
@@ -846,7 +895,7 @@ for (const width of [390, 1280]) {
       await page.goto(address, { waitUntil: 'commit' })
       await expect(categoryTitles(page)).toHaveCount(10)
       const links = await categoryLinks(page).all()
-      expect(links).toHaveLength(12)
+      expect(links).toHaveLength(13)
       for (const link of links) {
         await expect(link).toBeVisible()
         await link.click({ trial: true })
