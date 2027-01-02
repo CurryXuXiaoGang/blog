@@ -4,6 +4,7 @@ import { htmlLang } from '@/lib/i18n/lang'
 import { T } from '@/lib/i18n/T'
 import ItemStats from './ItemStats'
 import styles from './PostList.module.css'
+import PostTag from './PostTag'
 
 type Props = {
   posts: PostListItem[]
@@ -56,14 +57,7 @@ export default function PostList({ posts, heading: Heading = 'h3', withDate }: P
                   // Plain links, not a list: a list inside a list is read out twice over.
                   <span className={styles.tags}>
                     {tags.map((name) => (
-                      <a
-                        key={name}
-                        className={styles.tag}
-                        href={`/tags?${new URLSearchParams({ name })}`}
-                        lang="zh-CN"
-                      >
-                        {name}
-                      </a>
+                      <PostTag key={name} name={name} />
                     ))}
                   </span>
                 )}

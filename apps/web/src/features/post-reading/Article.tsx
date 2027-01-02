@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { PostTag } from '@/features/post-listing'
 import { apiOptions } from '@/lib/api'
 import { getAuthor, type PostDetail } from '@/lib/api-client'
 import { logReadFailure } from '@/lib/read-failure'
@@ -10,6 +11,7 @@ import TocFollow from './TocFollow'
 
 type Props = {
   post: PostDetail
+  Tag: typeof PostTag
   /** Stands between the dates and the reading time. */
   stats?: ReactNode
   /** The action buttons; they come before the title. */
@@ -47,7 +49,7 @@ async function readAuthor({ slug, author }: PostDetail): Promise<CardAuthor | nu
   }
 }
 
-export default async function Article({ post, stats, rail, related }: Props) {
+export default async function Article({ post, Tag, stats, rail, related }: Props) {
   const { language, title, publishedAt, updatedAt, readingMinutes, previous, next } = post
   const [{ content, toc }, author] = await Promise.all([
     renderArticle(post.bodyMarkdown, language ?? 'zh', post.guest ?? false),
@@ -58,6 +60,7 @@ export default async function Article({ post, stats, rail, related }: Props) {
       {...{ language, title, publishedAt, updatedAt, readingMinutes }}
       // An API from before tags sends none, during a release or after a rollback.
       tags={post.tags ?? []}
+      Tag={Tag}
       linkTags
       {...{ content, toc, author, stats, rail }}
     >

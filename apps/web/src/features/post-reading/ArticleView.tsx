@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { PostTag } from '@/features/post-listing'
 import { formatDate } from '@/lib/dates'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
 import { LabelledNav } from '@/lib/i18n/LabelledNav'
@@ -16,6 +17,8 @@ type Props = {
   updatedAt: string | null
   readingMinutes: number | null
   tags: string[]
+  /** Handed in: through its index, every script of the lists would come to the article page. */
+  Tag: typeof PostTag
   /** Off in the preview: the author would leave the editor. */
   linkTags?: boolean
   /** The rendered body, with its table of contents. */
@@ -34,7 +37,7 @@ type Props = {
 /** How an article looks, on its own page and in the preview; whatever is null is not shown. */
 export default function ArticleView(props: Props) {
   const { title, publishedAt, updatedAt, readingMinutes, content, toc, children } = props
-  const { tags, linkTags, language = 'zh', author, stats, rail } = props
+  const { tags, Tag, linkTags, language = 'zh', author, stats, rail } = props
   const published = publishedAt && formatDate(publishedAt)
   const updated = updatedAt && formatDate(updatedAt)
   const minutes = readingMinutes !== null && <T k="readingMinutes" v={{ n: readingMinutes }} />
@@ -47,22 +50,6 @@ export default function ArticleView(props: Props) {
     <article className={rail ? styles.page : undefined}>
       {rail}
       <div className={styles.article}>
-        {/* Comes before the body, and sits to its right on a desktop. What it holds has a second
-            copy for narrower screens; the stylesheet hides the other, so no script. */}
-        {(author || hasToc) && (
-          <div className={styles.side}>
-            {author && <AuthorCard author={author} id="about-author-side" />}
-            {hasToc && (
-              <LabelledNav
-                k="contents"
-                className={`${styles.card} ${styles.tocAside}`}
-                data-toc-scroll=""
-              >
-                <Toc items={toc} language={language} at="aside" />
-              </LabelledNav>
-            )}
-          </div>
-        )}
         <div className={styles.sheet}>
           <header className={styles.header}>
             {/* The author's words, never translated. */}
@@ -110,13 +97,7 @@ export default function ArticleView(props: Props) {
                   <ul className={styles.tags} lang="zh-CN">
                     {tags.map((name) => (
                       <li key={name}>
-                        {linkTags ? (
-                          <a className={styles.tag} href={`/tags?${new URLSearchParams({ name })}`}>
-                            {name}
-                          </a>
-                        ) : (
-                          <span className={styles.tag}>{name}</span>
-                        )}
+                        <Tag name={name} linked={linkTags ?? false} />
                       </li>
                     ))}
                   </ul>
@@ -136,6 +117,22 @@ export default function ArticleView(props: Props) {
             {content}
           </div>
         </div>
+        {/* After the body for the keyboard, and to its right on a desktop. What it holds has a
+            second copy for narrower screens; the stylesheet hides the other, so no script. */}
+        {(author || hasToc) && (
+          <div className={styles.side}>
+            {author && <AuthorCard author={author} id="about-author-side" />}
+            {hasToc && (
+              <LabelledNav
+                k="contents"
+                className={`${styles.card} ${styles.tocAside}`}
+                data-toc-scroll=""
+              >
+                <Toc items={toc} language={language} at="aside" />
+              </LabelledNav>
+            )}
+          </div>
+        )}
         {author && <AuthorCard author={author} id="about-author" className={styles.about} />}
         {children}
       </div>

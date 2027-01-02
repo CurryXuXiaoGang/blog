@@ -82,8 +82,13 @@
 }
 
 .tag {
-  padding-inline: var(--space-2);
   color: var(--muted);
+}
+
+/* The ground a tag's name stands on: a line high, also where the link around it is larger. */
+.ground {
+  min-width: 0;
+  padding-inline: var(--space-2);
   background: var(--surface-warm);
   border-radius: var(--radius-sm);
 }
@@ -159,18 +164,9 @@
     min-width: var(--tap-target);
   }
 
-  /* A short tag sits in the middle of its ground. */
+  /* A short tag keeps to the right of its box, in line with the edge of the text. */
   .tag {
-    justify-content: center;
-    position: relative;
-  }
-
-  /* Rounded corners take no tap; a square box of the same size over them does. Nothing is
-     widened, so nothing comes to lie on a neighbour. */
-  .tag::after {
-    content: '';
-    position: absolute;
-    inset: 0;
+    justify-content: flex-end;
   }
 
   .pageStep {

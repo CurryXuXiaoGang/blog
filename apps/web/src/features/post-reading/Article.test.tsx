@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PostList, PostTag } from '@/features/post-listing'
 import { getAuthor, type PostDetail } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { followSections } from './followSections'
@@ -32,7 +33,7 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
 }
 
 const renderArticle = async (overrides: Partial<PostDetail> = {}) =>
-  render(await Article({ post: post(overrides) }))
+  render(await Article({ Tag: PostTag, post: post(overrides) }))
 
 const headings = (n: number) =>
   Array.from({ length: n }, (_, i) => `## 第 ${i + 1} 节\n\n内容`).join('\n\n')
@@ -76,6 +77,7 @@ describe('文章页标题区', () => {
     } as never)
     const { container } = render(
       await Article({
+        Tag: PostTag,
         post: post({
           author: { name: '林一', handle: 'linyi', departed: false },
           updatedAt: '2026-12-28T04:00:00Z',
@@ -106,6 +108,7 @@ describe('文章页标题区', () => {
   ])('文章页标题区 / 次序与标签的位置：%s', (_, tags, parts) => {
     const { container } = render(
       <ArticleView
+        Tag={PostTag}
         title="示例"
         publishedAt={null}
         updatedAt={null}
@@ -144,6 +147,17 @@ describe('文章页的标签', () => {
     }
   })
 
+  it('文章页的标签 / 点标签：和首页列表里的标签是同一个样子', async () => {
+    const { container } = await renderArticle({ tags: NAMES })
+    const item = { ...post({ tags: NAMES }), coverImageUrl: null }
+    const list = render(<PostList posts={[item]} />)
+
+    const tagsIn = (root: Element) =>
+      [...root.querySelectorAll('a[href^="/tags?"]')].map((tag) => tag.outerHTML)
+    expect(tagsIn(container)).toHaveLength(2)
+    expect(tagsIn(container)).toEqual(tagsIn(list.container))
+  })
+
   it('文章页的标签 / 没有标签：标题区没有列表', async () => {
     const { container } = await renderArticle()
 
@@ -153,7 +167,7 @@ describe('文章页的标签', () => {
   it('文章页的标签 / 旧接口的回应没有 tags：照常显示，没有列表', async () => {
     const old: Partial<PostDetail> = post()
     delete old.tags
-    const { container } = render(await Article({ post: old as PostDetail }))
+    const { container } = render(await Article({ Tag: PostTag, post: old as PostDetail }))
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('乙')
     expect(container.querySelector('header ul')).toBeNull()
@@ -244,6 +258,7 @@ describe('文章目录 / 看到哪一节就标哪一节', () => {
     const { content, toc } = await renderMarkdown(headings(3))
     const { container } = render(
       <ArticleView
+        Tag={PostTag}
         title="示例"
         publishedAt={null}
         updatedAt={null}
@@ -287,7 +302,7 @@ const langOf = (el: Element) => el.closest('[lang]')?.getAttribute('lang')
 const renderEnglish = async (overrides: Partial<PostDetail> = {}) =>
   render(
     <LanguageProvider initialLang="en">
-      {await Article({ post: post(overrides) })}
+      {await Article({ Tag: PostTag, post: post(overrides) })}
     </LanguageProvider>,
   )
 
@@ -349,6 +364,7 @@ describe('英文界面的文章页', () => {
     const { container } = render(
       <LanguageProvider initialLang="en">
         <ArticleView
+          Tag={PostTag}
           title="乙"
           publishedAt="2026-12-20T04:00:00Z"
           updatedAt={null}
@@ -388,7 +404,10 @@ describe('按文章语言标注的文章页', () => {
   it('内容保持原文并标明语言 / 中文界面看英文文章', async () => {
     const { container } = render(
       <LanguageProvider initialLang="zh">
-        {await Article({ post: post({ language: 'en', tags: ['示例'], bodyMarkdown: BODY }) })}
+        {await Article({
+          Tag: PostTag,
+          post: post({ language: 'en', tags: ['示例'], bodyMarkdown: BODY }),
+        })}
       </LanguageProvider>,
     )
 
@@ -472,7 +491,7 @@ describe('文章页署名', () => {
   it('文章页署名 / 署名与关于作者：标题下与正文后各有链接，简介在相关文章之前', async () => {
     givenProfile('写一点方法和工具')
     const { container } = render(
-      await Article({ post: post({ author }), related: <p>相关在这里</p> }),
+      await Article({ Tag: PostTag, post: post({ author }), related: <p>相关在这里</p> }),
     )
 
     const header = container.querySelector('header')!
@@ -568,6 +587,7 @@ describe('文章页署名', () => {
     const { content, toc } = await renderMarkdown('正文')
     const { container } = render(
       <ArticleView
+        Tag={PostTag}
         title="乙"
         publishedAt="2026-12-20T04:00:00Z"
         updatedAt={null}
@@ -598,9 +618,9 @@ describe('作者卡片', () => {
   beforeEach(() => vi.mocked(getAuthor).mockReset())
   afterEach(() => vi.restoreAllMocks())
 
-  it('作者卡片 / 电脑与手机：两份内容相同，一份在正文之前，一份在正文之后、相关文章之前', async () => {
+  it('作者卡片 / 电脑与手机：两份内容相同，两份都在正文之后，第二份在相关文章之前', async () => {
     const author = given({ name: 'curry', bio: '写技术', postCount: 18, views: 12345 })
-    render(await Article({ post: post({ author }), related: <p>相关在这里</p> }))
+    render(await Article({ Tag: PostTag, post: post({ author }), related: <p>相关在这里</p> }))
 
     const [side, end] = cards() as [HTMLElement, HTMLElement]
     for (const card of [side, end]) {
@@ -617,8 +637,9 @@ describe('作者卡片', () => {
 
     const { DOCUMENT_POSITION_FOLLOWING: FOLLOWING } = Node
     const body = screen.getByText('正文')
-    expect(side.compareDocumentPosition(body) & FOLLOWING).toBeTruthy()
-    expect(body.compareDocumentPosition(end) & FOLLOWING).toBeTruthy()
+    // Tab meets the title and the body before the column beside them.
+    expect(body.compareDocumentPosition(side) & FOLLOWING).toBeTruthy()
+    expect(side.compareDocumentPosition(end) & FOLLOWING).toBeTruthy()
     expect(end.compareDocumentPosition(screen.getByText('相关在这里')) & FOLLOWING).toBeTruthy()
   })
 
@@ -684,8 +705,9 @@ describe('作者卡片', () => {
 
     expect(screen.queryByRole('region')).toBeNull()
     expect(screen.queryByRole('navigation', { name: '目录' })).toBeNull()
-    // The title block and the body come first in the column: nothing stands beside them.
-    expect(container.querySelector('header')!.parentElement!.previousElementSibling).toBeNull()
+    // Straight after the title block and the body come the previous and next posts.
+    const sheet = container.querySelector('header')!.parentElement!
+    expect(sheet.nextElementSibling!.tagName).toBe('NAV')
   })
 })
 

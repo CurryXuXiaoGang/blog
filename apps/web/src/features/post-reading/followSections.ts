@@ -7,10 +7,14 @@ function keepInBox(link: HTMLElement) {
   const item = link.parentElement!.getBoundingClientRect()
   // No height: this copy is hidden or closed.
   if (!box || !item.height) return
-  const { top, bottom, height } = box.getBoundingClientRect()
+  // The keyboard is on an item, and reaching it may be what scrolled the page: it stays in sight.
+  if (box.querySelector('a:focus-visible')) return
+  // The title row stays at the top of the box, over the list.
+  const top = box.querySelector('summary')!.getBoundingClientRect().bottom
+  const { bottom } = box.getBoundingClientRect()
   if (item.top >= top && item.bottom <= bottom) return
   // To the middle, so that what comes before and after shows too.
-  box.scrollTop += item.top - top - (height - item.height) / 2
+  box.scrollTop += (item.top + item.bottom - top - bottom) / 2
 }
 
 /** Marks the section being read in every copy of the contents, until the returned function runs. */

@@ -6,6 +6,8 @@ const SECTIONS = ['前言', '一、先找到把手', '二、力气用多大', '�
 const GAP = 500
 const ITEM = 32
 const BOX = { top: 16, height: 320 }
+/** The title row, which stays at the top of the box and covers what scrolls under it. */
+const HEAD = 50
 
 let stop: () => void
 let scrollY: number
@@ -23,8 +25,8 @@ function page(count = SECTIONS.length) {
   const names = Array.from({ length: count }, (_, i) => SECTIONS[i] ?? `第 ${i + 1} 节`)
   const list = names.map((n) => `<li><a href="#${encodeURIComponent(n)}">${n}</a></li>`).join('')
   document.body.innerHTML = `
-    <nav data-toc-scroll><details data-toc="aside" open><ul>${list}</ul></details></nav>
-    <details data-toc="inline"><ul>${list}</ul></details>
+    <nav data-toc-scroll><details data-toc="aside" open><summary>目录</summary><ul>${list}</ul></details></nav>
+    <details data-toc="inline"><summary>目录</summary><ul>${list}</ul></details>
     <main>${names.map((n) => `<h2 id="${n}">${n}</h2>`).join('')}</main>`
   document.querySelectorAll('h2').forEach((heading, i) => {
     heading.getBoundingClientRect = () => {
@@ -33,11 +35,12 @@ function page(count = SECTIONS.length) {
     }
   })
   scrollBox().getBoundingClientRect = () => rect(BOX.top, BOX.height)
+  aside().querySelector('summary')!.getBoundingClientRect = () => rect(BOX.top, HEAD)
   aside()
     .querySelectorAll('li')
     .forEach((item, i) => {
       item.getBoundingClientRect = () =>
-        aside().open ? rect(BOX.top + i * ITEM - scrollBox().scrollTop, ITEM) : rect(0, 0)
+        aside().open ? rect(BOX.top + HEAD + i * ITEM - scrollBox().scrollTop, ITEM) : rect(0, 0)
     })
 }
 
@@ -136,10 +139,10 @@ describe('文章目录 / 看到哪一节就标哪一节', () => {
 })
 
 describe('文章目录 / 很长的目录', () => {
-  /** Whether the whole item is inside the box. */
+  /** Whether the whole item is inside the box, and below its title row. */
   function inBox(index: number) {
-    const top = index * ITEM - scrollBox().scrollTop
-    return top >= 0 && top + ITEM <= BOX.height
+    const top = HEAD + index * ITEM - scrollBox().scrollTop
+    return top >= HEAD && top + ITEM <= BOX.height
   }
 
   it('当前项在框外时只滚目录框；在框里时框不动', () => {
@@ -156,6 +159,37 @@ describe('文章目录 / 很长的目录', () => {
 
     scrollTo(5)
     expect(inBox(0)).toBe(true)
+  })
+
+  it('标题行下面才算看得见：被它盖住的当前项滚出来，没盖住的不动', () => {
+    page(40)
+    stop = followSections()
+    scrollTo(5)
+    // The 11th item stands right under the title row; the 10th is behind it.
+    scrollBox().scrollTop = 10 * ITEM
+    scrollTo(10 * GAP + 5)
+    expect(scrollBox().scrollTop).toBe(10 * ITEM)
+
+    scrollTo(9 * GAP + 5)
+    expect(inBox(9)).toBe(true)
+    // In the middle of what the title row leaves free.
+    expect(scrollBox().scrollTop).toBe(9 * ITEM - (BOX.height - HEAD - ITEM) / 2)
+  })
+
+  it('键盘正停在某一项上：换了当前项也不把它带出框', () => {
+    page(40)
+    stop = followSections()
+    scrollBox().scrollTop = 20 * ITEM
+    const link = aside().querySelectorAll('a')[22]!
+    link.focus()
+    expect(link.matches(':focus-visible')).toBe(true)
+    scrollTo(5)
+    expect(current()).toEqual(both('前言'))
+    expect(scrollBox().scrollTop).toBe(20 * ITEM)
+
+    link.blur()
+    scrollTo(GAP + 5)
+    expect(inBox(1)).toBe(true)
   })
 
   it('收起时滚动不动目录框，展开后当前项在框里', () => {

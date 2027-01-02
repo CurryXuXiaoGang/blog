@@ -61,37 +61,61 @@
   vertical-align: -0.125em;
 }
 
-/* At the right end of the line, on a line of their own when they do not fit. */
+/* Every line of them starts at the left. `anywhere`, as for .tocItem: a long tag without spaces
+   must wrap on a phone. */
 .tags {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   gap: var(--space-2);
   margin: 0;
-  margin-inline-start: auto;
   padding: 0;
-  color: var(--fg);
   list-style: none;
+  overflow-wrap: anywhere;
 }
 
 .tags li {
+  display: flex;
   min-width: 0;
 }
 
-/* `anywhere`, as for .tocItem: a long tag without spaces must wrap on a phone. */
-.tag {
-  display: inline-block;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow-wrap: anywhere;
+/* On a phone always a line of their own; the ground of a short tag starts where the title does,
+   not in the middle of its tap area. */
+@media (max-width: 639.98px) {
+  .tags {
+    flex-basis: 100%;
+  }
+
+  .tags a {
+    justify-content: flex-start;
+  }
 }
 
-/* inline-block lets the global `a` min size apply (24×24 target, design.md §7); `anywhere`, as
-   for .tag, for a long pen name on a phone. */
+/* The room left over goes before them, so that they end the line they share and start a line of
+   their own. */
+@media (min-width: 640px) {
+  .meta > :has(+ .tags) {
+    margin-inline-end: auto;
+  }
+
+  .tags:first-child {
+    margin-inline-start: auto;
+  }
+}
+
+/* The colour of the words around it: of the date under the title, of the text in the card. Told
+   apart by its place, and underlined when pointed at (site-shell / 链接可辨识). inline-block lets
+   the global `a` min size apply (24×24 target, design.md §7); `anywhere`, as for .tags, for a
+   long pen name on a phone. */
 .author {
   display: inline-block;
+  color: inherit;
   overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.author:hover,
+.author:focus-visible {
+  text-decoration: underline;
 }
 
 .card {
@@ -505,13 +529,9 @@
     min-height: var(--space-6);
   }
 
-  /* Only the links are targets; the preview's words keep their size. */
-  a.tag {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: var(--tap-target);
-    min-width: var(--tap-target);
+  /* The tap areas are taller than the tags: a little between two lines is enough. */
+  .tags {
+    row-gap: var(--space-1);
   }
 }
 
@@ -585,14 +605,51 @@
     display: grid;
   }
 
-  /* Stays on the screen down to the end of the article. */
+  /* Stays on the screen down to the end of the article. An item that gets the focus stops below
+     the title row, which is as high as its padding, its line and the line under it. */
   .tocAside {
     position: sticky;
     top: var(--space-4);
     flex: none;
     max-height: calc(100vh - 2 * var(--space-4));
-    padding-block: var(--space-4);
+    padding-block: 0;
     overflow-y: auto;
+    scroll-padding-top: calc(
+      var(--space-4) + var(--leading-body) * var(--text-lg) + var(--space-2) + 1px
+    );
+  }
+
+  /* Stays at the top of the box. It covers the box's own padding, and above the marks of the
+     items, so that nothing shows around it while the list scrolls under it. */
+  .tocAside .tocTitle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-inline: calc(-1 * var(--space-4));
+    padding: var(--space-4);
+    background-color: var(--surface);
+    /* Outside the row, the box would cut the ring off. */
+    outline-offset: calc(-1 * var(--space-2));
+  }
+
+  .tocAside [open] > .tocTitle {
+    padding-bottom: calc(var(--space-2) + 1px);
+  }
+
+  /* The list's line, kept with the row. */
+  .tocAside [open] > .tocTitle::after {
+    content: '';
+    position: absolute;
+    right: var(--space-4);
+    bottom: 0;
+    left: var(--space-4);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .tocAside .tocList {
+    margin-top: 0;
+    padding-bottom: var(--space-4);
+    border-top: 0;
   }
 
   .tocAside .tocTitle > :first-child {

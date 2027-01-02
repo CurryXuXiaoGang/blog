@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PostTag } from '@/features/post-listing'
 import type { PostDetail } from '@/lib/api-client'
 import { Article, renderMarkdown } from './index'
 
@@ -53,7 +54,7 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
 }
 
 const pageHtml = async (overrides: Partial<PostDetail> = {}) =>
-  renderToStaticMarkup(await Article({ post: post(overrides) }))
+  renderToStaticMarkup(await Article({ Tag: PostTag, post: post(overrides) }))
 
 beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', 'https://blog.curryxu.com'))
 afterEach(() => vi.unstubAllEnvs())
