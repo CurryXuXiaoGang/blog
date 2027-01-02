@@ -8,7 +8,7 @@
 
 前置：`add-list-details` 与 `update-reaction-requests` 的代码已合进本分支（叠着写：协调者 2027-01-02 决定；两者先进 main，本 change 才能合并）。后者把点赞、收藏、取消合成一个网址 `POST /api/v1/me/reactions`，文章只写在正文里（`slug`、`kind`、`on`），客户端函数是 `setReaction`；读本人状态的 `GET /api/v1/me/posts/{slug}` 与读点赞数的接口不变。本 change 只换按钮的样子和下载时机，调用照它的，不改接口。分批、会撞的文件见 `add-list-details/design.md`「分批与撞车」。
 
-2027-01-02 对照 `origin/main` 63ec394a：投稿与审核不改公开的文章详情接口；PR 45 把文章页署名链接换成 `author-target`，保留。阅读量开关打开中，点赞收藏关着。
+2027-01-02 对照 `origin/main` 63ec394a：投稿与审核不改公开的文章详情接口；PR 45 把文章页署名链接换成 `author-target`，保留。阅读量开关打开中，点赞收藏关着。同日稍后 PR 54 合入 main（cbd40484），点赞收藏的线上开关也打开了：本 change 上线时两个都开着，D19 那种情形不会出现。
 
 现状：文章页先出正文，浏览器再发 `GET …/stats` 和 `GET …/likes`，拿到数字后才插进文章末尾，把相关文章往下推（待办 148）。文章页每次都由服务器读，没有共享缓存。首屏脚本 152210 / 153600 字节。
 

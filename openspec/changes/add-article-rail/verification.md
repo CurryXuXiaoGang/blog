@@ -109,6 +109,7 @@
 - 前端 `src/features src/app src/styles` 与字表检查：85 files、3435 passed（改审核页样式之前）；改完以后 `src/styles`、`blog-admin`、`post-reading` 与字表检查：20 files、624 passed。中间一次 `no-hardcoded-values.test.ts` 失败 1 条：新变量没有在同一份样式里声明，改成先声明后通过。
 - 后端详情、列表、作者公开字段、审核隐私、openapi、分层：90 passed；ruff、mypy、tsc、eslint、prettier 通过。
 - 构建好的网站加假接口：文章页版面、目录、上下篇、互动栏、分享、预览与审核页 68 passed。整份跑 `post-reading`、`post-reactions`、`post-images` 与预览是 98 passed、12 failed，失败的都停在假接口没有做的功能上（`/me` 列表、`feed.xml`、下线、上传、别人的文章标记、登录服务不可达）。
+- 之后又合了 PR 52 的 6b318fd6 与 main 的 cbd40484（PR 54，打开点赞收藏的线上开关）：`git diff 277f5307 HEAD -- apps` 为空，上面的结果不用重跑。
 - 首屏脚本 **152978 字节**（合并前 152134；多出来的来自合进来的改动）。协调者 2027-01-02 定：合并后以规格上限 153600 为准，不再用 152210 的停工线。
 
 ### 一次波及别人的运行
