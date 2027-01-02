@@ -29,3 +29,23 @@ export const followingText: Record<Lang, Record<ListKey, string>> = {
     noPosts: 'The people you follow have no public posts yet',
   },
 }
+
+type MineKey = 'title' | 'since' | 'unfollow' | 'unfollowed' | 'nobody'
+
+/** The words of the followed authors on /me. */
+export const myFollowsText: Record<Lang, Record<MineKey, string>> = {
+  zh: {
+    title: '我关注的人',
+    since: '关注于 {date}',
+    unfollow: '取消关注',
+    unfollowed: '已取消关注',
+    nobody: '还没有关注的人',
+  },
+  en: {
+    title: 'People I follow',
+    since: 'Followed on {date}',
+    unfollow: 'Unfollow',
+    unfollowed: 'Unfollowed',
+    nobody: 'You don’t follow anyone yet',
+  },
+}

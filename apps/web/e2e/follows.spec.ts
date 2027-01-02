@@ -719,4 +719,223 @@ test.describe('打开这两页不透露关注了谁', () => {
       expect(asked).toContain(`${SITE}${PAGE}`)
     })
   }
+
+  for (const width of [1280, 375]) {
+    test(`打开我的页 ${width}px：点任何链接之前，网址里看不出关注了谁`, async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(120_000)
+      clearPosts()
+      const image = await uploadAsLin(context, page)
+      const posts = notes(11, `示例正文。\n\n![示例图](${image})`)
+      seedPosts(posts)
+      seedFollows(READER, ['linyi'])
+      const ids = await postIds(page, 11)
+      await signIn(context, 'reader')
+
+      // A page of its own, listened to from before it opens; nothing is left out.
+      const reading = await context.newPage()
+      await reading.setViewportSize({ width, height: 800 })
+      const asked = addresses(reading)
+      await reading.goto(`${SITE}/me`)
+      const author = followed(reading).getByRole('link', { name: '林一' })
+      await expect(author).toBeVisible()
+      await expect(reading.locator('main img')).toHaveCount(0)
+      expect(await wander(reading)).toContain(PAGE)
+
+      // The recording is not empty: it has the page itself and the read of the list.
+      expect(asked).toContain(`${SITE}/me`)
+      expect(asked).toContain(`${SITE}${FOLLOWS}?page=1&page_size=50`)
+      expectWithout(asked, [
+        'linyi',
+        '林一',
+        IMAGE_ID,
+        IMAGE_ID.replaceAll('-', ''),
+        ...posts.map((post) => post.slug),
+        ...ids,
+      ])
+      expect(asked.filter((url) => /[0-9a-f]{8}-[0-9a-f]{4}-/.test(url))).toEqual([])
+      await expect(
+        reading.locator(
+          'link[rel="prefetch"], link[rel="prerender"], script[type="speculationrules"]',
+        ),
+      ).toHaveCount(0)
+
+      // Only the reader's own click asks for the address, and the recording sees it.
+      await author.click()
+      await expect(reading).toHaveURL(`${SITE}${PAGE}`)
+      expect(asked).toContain(`${SITE}${PAGE}`)
+    })
+  }
 })
+
+// ─── 我关注的人 ────────────────────────────────────────────────────────────────
+
+const followed = (page: Page, name = '我关注的人') => page.getByRole('region', { name })
+const rows = (page: Page, name?: string) => followed(page, name).getByRole('listitem')
+const unfollow = (page: Page, author: string, name = '取消关注', section?: string) =>
+  rows(page, section).filter({ hasText: author }).getByRole('button', { name, exact: true })
+
+test('关注只有本人知道 / 网址里没有作者：文章、关注、喜欢两页、取消、导出', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000)
+  // An account of its own, so as not to use up an export of `reader`.
+  const account = 'walrus-follows-reader'
+  clearPosts()
+  const posts = notes(11)
+  seedPosts(posts)
+  const ids = await postIds(page, 11)
+  await signIn(context, 'reader', { account })
+  const asked = addresses(page)
+
+  await page.goto(`/posts/${posts[0]!.slug}/`)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('札记 1')
+  // The article page has no follow button yet: following is done on the author's page.
+  await page.goto(PAGE)
+  await ready(page)
+  await click(page, '关注')
+
+  await page.goto(FOLLOWING)
+  await expect(titles(page)).toHaveCount(10)
+  await card(page).getByRole('link', { name: '下一页' }).click()
+  await expect(titles(page)).toHaveText(['札记 11'])
+
+  await page.goto('/me')
+  const answer = saved(page)
+  await unfollow(page, '林一').click()
+  await answer
+  await expect(followed(page)).toContainText('还没有关注的人')
+
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出我的数据' }).click()
+  await downloading
+
+  const own = asked.filter((url) => url.includes('/api/v1/me/'))
+  expect(own).toEqual(
+    expect.arrayContaining([
+      `${SITE}${FOLLOWS}/state`,
+      `${SITE}${FOLLOWS}`,
+      `${SITE}${FOLLOWS}/posts?page=1`,
+      `${SITE}${FOLLOWS}/posts?page=2`,
+      `${SITE}${FOLLOWS}?page=1&page_size=50`,
+      `${SITE}/api/v1/me/export`,
+    ]),
+  )
+  const followingPages = asked.filter((url) => new URL(url).pathname === FOLLOWING)
+  expect(followingPages).toContain(`${SITE}${FOLLOWING}?page=2`)
+  for (const url of [...own, ...followingPages]) {
+    for (const word of ['linyi', '林一', account, ...ids]) expect(url).not.toContain(word)
+    expect(url).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
+    const parameters = [...new URL(url).searchParams.keys()]
+    expect(parameters.filter((key) => key !== 'page' && key !== 'page_size')).toEqual([])
+  }
+})
+
+const MINE = {
+  'zh-CN': {
+    section: '我关注的人',
+    since: /^关注于 \d{4}-\d\d-\d\d$/,
+    unfollow: '取消关注',
+    unfollowed: '已取消关注',
+    nobody: '还没有关注的人',
+    data: '我的数据',
+    about: '点赞、收藏、关注和昵称可以导出',
+    erase: '删除我的数据',
+    means: /^你的点赞、收藏、关注和昵称会马上删除，不能恢复。/,
+    confirm: '确认删除',
+    erased: '已删除你的点赞、收藏、关注和昵称',
+  },
+  'en-US': {
+    section: 'People I follow',
+    since: /^Followed on \d{4}-\d\d-\d\d$/,
+    unfollow: 'Unfollow',
+    unfollowed: 'Unfollowed',
+    nobody: 'You don’t follow anyone yet',
+    data: 'My data',
+    about: 'You can export your likes, favorites, follows and nickname',
+    erase: 'Delete my data',
+    means: /^Your likes, favorites, follows and nickname are deleted right away/,
+    confirm: 'Confirm deletion',
+    erased: 'Your likes, favorites, follows and nickname have been deleted',
+  },
+} as const
+
+for (const locale of ['zh-CN', 'en-US'] as const) {
+  test.describe(`管理关注的人 / ${locale === 'zh-CN' ? '中文' : '英文'}界面`, () => {
+    test.use({ locale })
+
+    for (const scheme of ['light', 'dark'] as const) {
+      test(`320px ${scheme}：取消一位、没有链接的作者、数据的说明`, async ({ page, context }) => {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width: 320, height: 800 })
+        const words = MINE[locale]
+        // No published post: still listed, but with nothing to link to.
+        seedAuthor({ userId: 'e2e-other-writer', handle: 'zhou', name: '小周' })
+        seedFollows(READER, ['zhou'])
+        seedFollows(READER, ['linyi'])
+        await signIn(context, 'reader')
+        await page.goto('/me')
+        const section = followed(page, words.section)
+        const shot = (what: string) =>
+          page.screenshot({
+            path: `${SHOTS}/me-follows-${what}-${locale}-${scheme}-320.png`,
+            fullPage: true,
+          })
+
+        await expect(rows(page, words.section)).toHaveCount(2)
+        await expect(rows(page, words.section).getByText(words.since)).toHaveCount(2)
+        await expect(section.getByRole('link')).toHaveText(['林一'])
+        await expectTapTarget(page, section.getByRole('link', { name: '林一' }))
+        const button = unfollow(page, '小周', words.unfollow, words.section)
+        await expectTapTarget(page, button)
+        await button.hover()
+        await expect
+          .poll(() => button.evaluate((el) => getComputedStyle(el).backgroundColor))
+          .toBe(await token(page, '--surface-warm'))
+        await page.mouse.down()
+        await expect
+          .poll(() => button.evaluate((el) => getComputedStyle(el).backgroundColor))
+          .toBe(await token(page, '--border'))
+        // Let go elsewhere, so that it is no click.
+        await page.mouse.move(0, 0)
+        await page.mouse.up()
+        await button.focus()
+        await page.keyboard.press('Shift+Tab')
+        await page.keyboard.press('Tab')
+        await expect(button).toBeFocused()
+        expect(await button.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none')
+        expect(await sideways(page)).toBe(0)
+        expect(await seriousViolations(page)).toEqual([])
+        await shot('listed')
+
+        await page.keyboard.press('Enter')
+        await expect(section.getByRole('status').filter({ hasText: words.unfollowed })).toHaveCount(
+          1,
+        )
+        await expect(rows(page, words.section)).toHaveCount(1)
+        await expect(section.getByRole('heading', { name: words.section })).toBeFocused()
+        await unfollow(page, '林一', words.unfollow, words.section).click()
+        await expect(section.getByText(words.nobody, { exact: true })).toBeVisible()
+        if (locale === 'en-US') {
+          expect(await section.innerText()).not.toMatch(/[一-鿿]/)
+        }
+
+        const data = page.getByRole('region', { name: words.data })
+        await expect(data).toContainText(words.about)
+        await data.getByRole('button', { name: words.erase }).click()
+        await expect(data.getByRole('group')).toHaveAccessibleDescription(words.means)
+        if (locale === 'en-US') {
+          expect(await data.innerText()).not.toMatch(/[一-鿿]/)
+        }
+        await data.getByRole('button', { name: words.confirm }).click()
+        await expect(data.getByText(words.erased, { exact: true })).toBeVisible()
+        expect(await sideways(page)).toBe(0)
+        expect(await seriousViolations(page)).toEqual([])
+        await shot('erased')
+      })
+    }
+  })
+}

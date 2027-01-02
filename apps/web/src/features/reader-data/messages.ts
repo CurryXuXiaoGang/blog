@@ -11,6 +11,12 @@ export const zh = {
   exportFailed: '没有导出成功',
   exportTooOften: '每小时最多导出 5 次，请在 {wait}后再试',
   eraseData: '删除我的数据',
+  // With following switched on, these three name the follows too.
+  aboutFollows:
+    '你点赞或收藏后，博客会保存账号编号、点赞、收藏、关注和昵称。点赞、收藏、关注和昵称可以导出成一个 JSON 文件，也可以把这些数据全部删除。',
+  eraseMeansFollows:
+    '你的点赞、收藏、关注和昵称会马上删除，不能恢复。数据库备份里的副本会在 7 天后清除。你在 curryxu.com 的账号不受影响。',
+  erasedFollows: '已删除你的点赞、收藏、关注和昵称',
   eraseQuestion: '删除你在博客的数据？',
   eraseMeans:
     '你的点赞、收藏和昵称会马上删除，不能恢复。数据库备份里的副本会在 7 天后清除。你在 curryxu.com 的账号不受影响。',
@@ -34,6 +40,11 @@ export const en: Record<DataKey, string> = {
   exportFailed: 'That was not exported',
   exportTooOften: 'You can export 5 times an hour. Please try again in {wait}',
   eraseData: 'Delete my data',
+  aboutFollows:
+    'Once you like or favorite a post, the blog keeps your account ID, likes, favorites, follows and nickname. You can export your likes, favorites, follows and nickname as a JSON file, or delete all of it.',
+  eraseMeansFollows:
+    'Your likes, favorites, follows and nickname are deleted right away and can’t be restored. Copies in database backups are gone after 7 days. Your curryxu.com account stays as it is.',
+  erasedFollows: 'Your likes, favorites, follows and nickname have been deleted',
   eraseQuestion: 'Delete your data on the blog?',
   eraseMeans:
     'Your likes, favorites and nickname are deleted right away and can’t be restored. Copies in database backups are gone after 7 days. Your curryxu.com account stays as it is.',

@@ -1,0 +1,24 @@
+/* What the section adds to those of /me it shares its look with — tokens only. */
+
+.follows button:not([aria-disabled='true']):active {
+  background-color: var(--border);
+}
+
+.follows a:hover {
+  color: var(--accent-hover);
+}
+
+.follows a:active {
+  color: var(--accent-active);
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap-target);
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: var(--leading-snug);
+}
