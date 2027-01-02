@@ -329,3 +329,11 @@ def test_提示混用字母的笔名__混用(name: str) -> None:
 )
 def test_提示混用字母的笔名__不算混用(name: str) -> None:
     assert not names.mixes_scripts(name)
+
+
+@pytest.mark.parametrize("base", "\u203c\u2049\u2139\u3030\u303d")
+def test_常见的名字都能用__类别不算符号的单个表情(base: str) -> None:
+    # the only emoji but the keycaps whose first character is no symbol by category
+    assert not _refused_in_a_name(f"{base}\ufe0f")
+    assert not names.is_reserved(f"{base}\ufe0f")
+    assert _refused_in_a_name(f"{base}\ufe0f\ufe0f")
