@@ -131,7 +131,7 @@ async function checkTitles(page: Page, path: string): Promise<void> {
   expect(await hasNoHorizontalScroll(page)).toBe(true)
 }
 
-/** The page number is clear of both links, and the links of each other. */
+/** The page number and the links of the last post are clear of both links, and these of each other. */
 async function expectPagerApart(page: Page): Promise<void> {
   const links = pager(page).getByRole('link')
   await expect(links).toHaveCount(2)
@@ -139,6 +139,11 @@ async function expectPagerApart(page: Page): Promise<void> {
   await expectNoOverlap(links.nth(0), links.nth(1))
   for (const link of await links.all()) await expectNoOverlap(link, number)
   await expectClearOfLinks(number)
+  const above = page.getByRole('main').getByRole('listitem').last().getByRole('link')
+  await expect(above).not.toHaveCount(0)
+  for (const link of await links.all()) {
+    for (const other of await above.all()) await expectNoOverlap(link, other)
+  }
 }
 
 async function expectPagerTargets(page: Page): Promise<void> {
