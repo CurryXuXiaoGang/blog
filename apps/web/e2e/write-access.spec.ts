@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { refreshCount, resetFakeAuth, signIn } from './auth'
-import { clearPosts, clearWorkingCopies, seedPosts } from './seed'
+import { clearPosts, clearWorkingCopies, seedPosts, setViews } from './seed'
 
 const SITE = 'http://localhost:3100'
 const AUTH = 'http://localhost:5175'
@@ -20,7 +20,14 @@ const PUBLIC_PAGES = [
   // A category: it shares the home page's layout.
   [`/tags?${new URLSearchParams({ name: 'AI' })}`, '公开样例'],
   ['/archive', '公开样例'],
+  ['/ranking', '公开样例'],
 ] as const
+/** The list pages, which have the link once somebody is signed in: home, a category, the ranking. */
+const WITH_ENTRY = new Set<string>([
+  '/',
+  `/tags?${new URLSearchParams({ name: 'AI' })}`,
+  '/ranking',
+])
 
 // The header has a 「登录」 of its own when signed out, so the page's notices are looked for
 // everywhere outside it, and the header's entry is checked by itself.
@@ -107,6 +114,8 @@ test.describe('写作页面外壳与收录', () => {
   })
 
   test('公开页面没有入口', async ({ page }) => {
+    // Without a read the ranking lists nothing.
+    setViews('e2e-public', 3)
     for (const [path, content] of PUBLIC_PAGES) {
       expect((await page.goto(path))?.status(), path).toBe(200)
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()
@@ -118,13 +127,19 @@ test.describe('写作页面外壳与收录', () => {
   })
 
   test('登录后只有首页有一个入口', async ({ context, page }) => {
+    setViews('e2e-public', 3)
     await signIn(context, 'author')
-    for (const [path, content] of PUBLIC_PAGES) {
+    for (const [path, content] of [
+      ...PUBLIC_PAGES,
+      [`/search?${new URLSearchParams({ q: '公开' })}`, '公开样例'],
+      ['/authors/curry/', '公开样例'],
+      ['/subscribe', '订阅'],
+    ] as const) {
       expect((await page.goto(path))?.status(), path).toBe(200)
       await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeVisible()
       await expect(page.getByRole('main'), path).toContainText(content)
       await expectHeaderSignedIn(page)
-      const entries = path === '/' ? 1 : 0
+      const entries = WITH_ENTRY.has(path) ? 1 : 0
       await expect(page.locator('a[href*="/write"]'), path).toHaveCount(entries)
       await expect(page.locator('main a[href="/write"]'), path).toHaveCount(entries)
     }
