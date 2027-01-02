@@ -55,6 +55,8 @@ _SUBJECT = "阳台番茄的修剪、浇水与施肥"  # makes the posts alike en
 # from the answer of 文章页.
 _OUTLETS: dict[str, set[str]] = {
     "首页": {"GET /api/v1/posts"},
+    "最热": {"GET /api/v1/posts"},
+    "排行榜": {"GET /api/v1/posts"},
     "标签页": {"GET /api/v1/posts"},
     "按月归档": {"GET /api/v1/posts"},
     "按作者": {"GET /api/v1/posts"},
@@ -101,11 +103,14 @@ _CONSOLE = {
     "GET /api/v1/internal/owner/overview",
     "POST /api/v1/internal/owner/users",
     "POST /api/v1/internal/owner/user",
+    "GET /api/v1/internal/owner/todo",
 }
 
 # The parts of a public post that each outlet shows; the outlets left out show numbers only.
 _SHOWN = {
     "首页": {"title", "summary", "address", "tag"},
+    "最热": {"title", "summary", "address", "tag"},
+    "排行榜": {"title", "summary", "address", "tag"},
     "标签页": {"title", "summary", "address", "tag"},
     "按月归档": {"title", "summary", "address", "tag"},
     "按作者": {"title", "summary", "address", "tag"},
@@ -149,6 +154,7 @@ def _asks(
     return [
         _Ask("首页", posts),
         *(_Ask("首页", posts, query={"language": language}) for language in ("zh", "en")),
+        _Ask("最热", posts, query={"sort": "likes"}),
         *(_Ask("标签页", posts, query={"tag": tag}) for tag in tags),
         _Ask("按月归档", posts, query={"month": month}),
         _Ask("按作者", posts, query={"author": handle}),
@@ -189,6 +195,8 @@ def _asks(
         _Ask("收藏列表", "GET /api/v1/me/favorites"),
         _Ask("读者的数据导出", "GET /api/v1/me/export"),
         _Ask("下线文章上的记录", "GET /api/v1/me/offline-reactions"),
+        # after the reads above are counted: it lists only what has been read
+        _Ask("排行榜", posts, query={"sort": "views"}),
     ]
 
 
@@ -316,11 +324,12 @@ def _has_total(answer: bytes) -> bool:
 
 
 def _counted(answers: _Answers) -> tuple[bool, int, dict[str, int]]:
-    """Whether the writer is among the authors, their number of posts, and every month with its
-    number of posts."""
+    """Whether the writer is among the authors, their number of posts (the status of their page
+    instead, when it does not open), and every month with its number of posts."""
+    ((status, _),) = [v for key, v in answers.items() if key.split(" ")[0] == "作者主页与篇数"]
     return (
         _HANDLE in [author["handle"] for author in _json(answers, "作者列表")["items"]],
-        _json(answers, "作者主页与篇数")["postCount"],
+        _json(answers, "作者主页与篇数")["postCount"] if status == 200 else status,
         {month["month"]: month["count"] for month in _json(answers, "月份数")["items"]},
     )
 
@@ -382,7 +391,9 @@ class _Scene:
         assert response.status_code == 204, response.text
 
     async def approve(self) -> None:
-        response = await self.owner.post(f"{await self._waiting()}/approve")
+        review = await self._waiting()
+        seen = (await self.owner.get(review)).json()["profile"]["seen"]
+        response = await self.owner.post(f"{review}/approve", json={"profileSeen": seen})
         assert response.status_code == 200, response.text
         own = await self.writer.get(f"{_POSTS}/{self.post_id}")
         self._take(own)
@@ -409,6 +420,8 @@ class _Scene:
         # so that finding no list cannot pass
         assert lists == {
             "首页",
+            "最热",
+            "排行榜",
             "标签页",
             "按月归档",
             "按作者",
@@ -498,7 +511,7 @@ async def test_没通过的内容不公开__新文章等待审核或被退回(sc
     hidden = await scene.review_changes_nothing(new)
 
     _assert_hidden(hidden, new)
-    assert _counted(hidden) == (False, 0, _OWNERS_MONTHS)
+    assert _counted(hidden) == (False, 404, _OWNERS_MONTHS)
     # the same look finds all of it once it is approved
     await scene.send("submit")
     await scene.approve()
@@ -546,7 +559,7 @@ async def test_没通过的内容不公开__收藏过的文章下线后再提交
 
     for version in (old, new):
         _assert_hidden(hidden, version)
-    assert _counted(hidden) == (False, 0, _OWNERS_MONTHS)
+    assert _counted(hidden) == (False, 404, _OWNERS_MONTHS)
     favorites, export = _json(hidden, "收藏列表"), _json(hidden, "读者的数据导出")
     assert (favorites["items"], favorites["total"]) == ([], 0)
     offline = _json(hidden, "下线文章上的记录")

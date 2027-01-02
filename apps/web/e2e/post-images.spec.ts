@@ -265,6 +265,21 @@ for (const width of [320, 375, 1280]) {
   })
 }
 
+test('预览里正文自己写的折叠和链接不跟着目录变大', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/write/edit', { waitUntil: 'networkidle' })
+  await field(page, '标题').fill('示例')
+  const own =
+    '<details><summary>作者的折叠</summary>\n\n[折叠里的链接](https://example.test/)\n\n</details>'
+  await body(page).fill(`${SECTIONS}\n\n${own}`)
+  await button(page, '预览').click()
+  await postBody(page).getByText('作者的折叠').click()
+
+  const link = postBody(page).getByRole('link', { name: '折叠里的链接' })
+  await expect(link).toHaveCSS('display', 'inline')
+  expect((await link.boundingBox())!.height).toBeLessThan(44)
+})
+
 test('文章页的「复制」还是原来的大小', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   seedPosts([{ slug: 'sizes', title: '示例', body: SECTIONS, publishedAt: '2026-12-20T00:00:00Z' }])

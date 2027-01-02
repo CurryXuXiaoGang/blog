@@ -1154,3 +1154,16 @@ test('链接可辨识 / 文章页的标签与首页列表里的样子逐项相�
     expect(await lookOf(tagLink(page, TAG)), `${width}`).toEqual(expected)
   }
 })
+
+test('链接可辨识 / 文章页上的作者名不在例外内：相关文章里的带下划线', async ({ page }) => {
+  seed({ posts: 3 })
+  await page.goto('/posts/a/')
+  const names = page
+    .getByRole('region', { name: '相关文章' })
+    .getByRole('link', { name: 'carol', exact: true })
+  await expect(names).toHaveCount(2)
+  await page.mouse.move(0, 400)
+  for (const name of await names.all()) {
+    await expect(name).toHaveCSS('text-decoration-line', 'underline')
+  }
+})

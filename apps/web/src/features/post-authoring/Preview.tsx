@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { useContext, useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { PostTag } from '@/features/post-listing'
 import { ArticleView, renderMarkdown } from '@/features/post-reading'
 import { createAdminApi, type PostFields } from '@/lib/admin-api'
 import type { Lang } from '@/lib/i18n/lang'
+import { IsOwner } from './isOwner'
 import { focusHeading } from './useHeading'
 import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
@@ -38,16 +39,18 @@ export default function Preview(props: Props) {
   const [rendered, setRendered] = useState(NOTHING)
   const article = useRef<HTMLDivElement>(null)
   const t = useWriteText()
+  // Anyone else's post is shown to readers with the limits for guests, and so is their preview.
+  const guest = !useContext(IsOwner)
 
   useEffect(() => {
     let current = true
-    void renderMarkdown(bodyMarkdown, { imageSrc: asAuthor, language }).then((next) => {
+    void renderMarkdown(bodyMarkdown, { imageSrc: asAuthor, language, guest }).then((next) => {
       if (current) setRendered(next)
     })
     return () => {
       current = false
     }
-  }, [bodyMarkdown, language])
+  }, [bodyMarkdown, language, guest])
 
   // The button that led here is hidden, unless it was the switch above.
   useEffect(() => focusHeading(article.current!.querySelector('h1'), true), [])
@@ -60,7 +63,8 @@ export default function Preview(props: Props) {
         link.removeAttribute('rel')
       } else {
         link.target = '_blank'
-        link.rel = 'noopener'
+        // Added to what the renderer put there, which for a guest's post says more.
+        link.relList.add('noopener')
       }
     }
   }, [rendered])

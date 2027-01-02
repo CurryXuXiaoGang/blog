@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -37,6 +39,12 @@ def token(*, mfa: bool = True, sub: str = AUTHOR, **claims: object) -> str:
 async def add_writer(session: AsyncSession, user_id: str) -> None:
     session.add(AuthorAccount(user_id=user_id))
     await session.commit()
+
+
+def seen_of(handle: str, name: str, bio: str = "") -> str:
+    """The `profileSeen` of a profile to be published (add-profile-review D4)."""
+    text = json.dumps([handle, name, bio], ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _serve_keys(_: httpx.Request) -> httpx.Response:
@@ -110,5 +118,7 @@ async def publish_as_owner_approved(
         )
         submission = (await session.scalars(statement)).one()
     async with same_app_client(app, sub=AUTHOR) as owner:
-        approved = await owner.post(f"/api/v1/admin/reviews/{submission}/approve")
+        review = f"/api/v1/admin/reviews/{submission}"
+        seen = (await owner.get(review)).json()["profile"]["seen"]
+        approved = await owner.post(f"{review}/approve", json={"profileSeen": seen})
     assert approved.status_code == 200, approved.text

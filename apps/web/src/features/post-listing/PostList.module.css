@@ -21,8 +21,8 @@
   line-height: round(calc(var(--leading-snug) * 1em), 1px);
 }
 
-/* The one exception to underlined links (site-shell / 链接可辨识): a list title looks like
-   a heading at rest and is underlined on hover and keyboard focus. */
+/* An exception to underlined links, like the byline and tags (site-shell / 链接可辨识): a list
+   title looks like a heading at rest and is underlined on hover and keyboard focus. */
 .titleLink {
   display: inline-block;
   color: var(--fg);
@@ -167,6 +167,11 @@
   /* A short tag keeps to the right of its box, in line with the edge of the text. */
   .tag {
     justify-content: flex-end;
+  }
+
+  /* The boxes are taller than what they show: a little between two lines is enough. */
+  .tags {
+    row-gap: var(--space-1);
   }
 
   .pageStep {

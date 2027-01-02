@@ -112,14 +112,29 @@ describe('作者主页', () => {
     )
   })
 
-  it('作者主页 / 还没有已发布文章：提示与回首页链接', async () => {
-    givenAuthor(0)
+  it('作者主页 / 还没有已发布文章：站长的主页有提示与回首页链接', async () => {
+    getAuthorMock.mockResolvedValue({
+      data: { name: 'curry', handle: 'curry', bio: '', postCount: 0 },
+    } as never)
     givenPosts([], 0)
-    await open()
+    render(
+      <LanguageProvider initialLang="zh">
+        {await AuthorRoute(props(undefined, 'curry'))}
+      </LanguageProvider>,
+    )
 
     expect(screen.getByText('还没有已发布的文章')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '回到博客首页' })).toHaveAttribute('href', '/')
     expect(screen.getByText('0 篇')).toBeInTheDocument()
+  })
+
+  it('作者主页 / 还没有已发布文章：其他作者是 404，没有笔名与简介', async () => {
+    // the API answers for such a writer as for an address nobody has
+    getAuthorMock.mockResolvedValue({ response: new Response(null, { status: 404 }) } as never)
+
+    await expect(AuthorRoute(props(undefined, 'yi'))).rejects.toThrow(NOT_FOUND)
+    expect(await generateMetadata(props(undefined, 'yi'))).toEqual({})
+    expect(listPostsMock).not.toHaveBeenCalled()
   })
 
   it.each(['2', '0', 'abc'])('作者主页 / 超出页数：?page=%s 是 404', async (page) => {

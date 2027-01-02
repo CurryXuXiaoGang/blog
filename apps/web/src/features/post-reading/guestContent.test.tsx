@@ -112,7 +112,7 @@ describe('别人文章里的外部图片显示成链接', () => {
   it('外部图片：成为指向该网址的链接，本站图片照常显示', async () => {
     const body = await guestBody(`![示例](${IMAGE})\n\n![本站](${SITE})`)
 
-    expect(body.querySelector('a')!.outerHTML).toBe(`<a href="${IMAGE}" ${REL}>示例</a>`)
+    expect(body.querySelector('a')!.outerHTML).toBe(`<a href="${IMAGE}" ${REL}>图片：示例</a>`)
     expect(Array.from(body.querySelectorAll('img'), (img) => img.outerHTML)).toEqual([
       `<img loading="lazy" width="1600" height="1200" src="${SITE}" alt="本站">`,
     ])
@@ -181,7 +181,7 @@ describe('别人文章里的外部图片显示成链接', () => {
 
     expect(body.querySelector('img')).toBeNull()
     expect(body.querySelector('a')).toHaveAttribute('href', href)
-    expect(body.textContent).toBe('图')
+    expect(body.textContent).toBe('图片：图')
   })
 
   it.each([
@@ -214,7 +214,7 @@ describe('别人文章里的外部图片显示成链接', () => {
 
   it.each(['', ' '])('描述为空（%j）时链接文字是网址', async (alt) => {
     const body = await guestBody(`<img src="${IMAGE}" alt="${alt}">`)
-    expect(body.innerHTML).toBe(`<a href="${IMAGE}" ${REL}>${IMAGE}</a>`)
+    expect(body.innerHTML).toBe(`<a href="${IMAGE}" ${REL}>图片：${IMAGE}</a>`)
   })
 
   it('没有写描述、也不是网址的图片：什么都不显示', async () => {
@@ -223,10 +223,10 @@ describe('别人文章里的外部图片显示成链接', () => {
 
   it('已在链接里的图片只留文字，链接里不再有链接', async () => {
     expect(await html(`[**![图](${IMAGE})**](https://example.org/)`)).toBe(
-      `<p><a href="https://example.org/" ${REL}><strong>图</strong></a></p>`,
+      `<p><a href="https://example.org/" ${REL}><strong>图片：图</strong></a></p>`,
     )
     expect(await html(`[![](${IMAGE})](https://example.org/)`)).toBe(
-      `<p><a href="https://example.org/" ${REL}>${IMAGE}</a></p>`,
+      `<p><a href="https://example.org/" ${REL}>图片：${IMAGE}</a></p>`,
     )
   })
 
@@ -239,9 +239,9 @@ describe('别人文章里的外部图片显示成链接', () => {
     )
 
     const links = Array.from(body.querySelectorAll(`a[href="${IMAGE}"]`), (a) => a.outerHTML)
-    expect(links).toEqual(['甲', '乙'].map((alt) => `<a href="${IMAGE}" ${REL}>${alt}</a>`))
+    expect(links).toEqual(['甲', '乙'].map((alt) => `<a href="${IMAGE}" ${REL}>图片：${alt}</a>`))
     expect(body.querySelector('a a')).toBeNull()
-    expect(body.querySelector('p')!.textContent).toBe('前甲中乙后')
+    expect(body.querySelector('p')!.textContent).toBe('前图片：甲中图片：乙后')
     const target = body.querySelector('a[name], a[id]')!
     expect(target.getAttribute('name') ?? target.id).toBe('user-content-q')
     expect(target.compareDocumentPosition(body.querySelector('a[href]')!)).toBe(
@@ -253,7 +253,7 @@ describe('别人文章里的外部图片显示成链接', () => {
   it('外部图片 / 所在链接的地址在消毒时被去掉：图片自己成为链接', async () => {
     const body = await guestBody(`[![图](${IMAGE})](javascript:alert)`)
 
-    expect(body.querySelector('a[href]')!.outerHTML).toBe(`<a href="${IMAGE}" ${REL}>图</a>`)
+    expect(body.querySelector('a[href]')!.outerHTML).toBe(`<a href="${IMAGE}" ${REL}>图片：图</a>`)
     expect(body.querySelector('a a')).toBeNull()
   })
 
@@ -272,18 +272,86 @@ describe('别人文章里的外部图片显示成链接', () => {
     // The site's own icon beside the reading time, drawn in the page: it reads nothing.
     page.querySelector('header svg[class*="clock"]')!.remove()
     expect(reads(page)).toEqual([])
-    expect(page.innerHTML).toContain(`<a href="${IMAGE}" ${REL}>示例</a>`)
+    expect(page.innerHTML).toContain(`<a href="${IMAGE}" ${REL}>图片：示例</a>`)
   })
 
   it('描述里的标记字符是文字', async () => {
     const body = await guestBody(`<img src="${IMAGE}" alt="<img src=https://example.com/x>">`)
     expect(body.querySelector('img')).toBeNull()
-    expect(body.textContent).toBe('<img src=https://example.com/x>')
+    expect(body.textContent).toBe('图片：<img src=https://example.com/x>')
   })
 
   it('标题里的图片：换成的文字进目录', async () => {
     const { toc } = await renderMarkdown(`## 见 ![示例](${IMAGE})`, { guest: true })
-    expect(toc.map(({ text }) => text)).toEqual(['见 示例'])
+    expect(toc.map(({ text }) => text)).toEqual(['见 图片：示例'])
+  })
+})
+
+describe('别人文章里换成链接的图片', () => {
+  /** Characters that take a place in the text and show nothing. */
+  const UNSEEN = [
+    ['零宽空格', '\u200b'],
+    ['零宽连接符', '\u200d'],
+    ['不换行零宽', '\ufeff'],
+    ['方向标记', '\u200e\u202e\u2066'],
+    ['软连字符', '\u00ad'],
+    ['盲文空格', '\u2800'],
+    ['韩文填充符', '\u3164\uffa0\u115f\u1160'],
+    ['变体选择符', '\ufe0f'],
+    ['不换行空格', '\u00a0\u3000'],
+  ] as const
+
+  it.each(UNSEEN)('描述里只有看不见的字（%s）：链接文字是网址', async (_, alt) => {
+    const body = await guestBody(`<img src="${IMAGE}" alt="${alt}">`)
+    expect(body.innerHTML).toBe(`<a href="${IMAGE}" ${REL}>图片：${IMAGE}</a>`)
+  })
+
+  it('描述里有看得见的字，看不见的照原样留着', async () => {
+    const body = await guestBody(`<img src="${IMAGE}" alt="甲\u200d乙">`)
+    expect(body.textContent).toBe('图片：甲\u200d乙')
+  })
+
+  it.each([
+    ['zh', '图片：甲'],
+    ['en', 'Image: 甲'],
+  ] as const)('写明是图片，按文章的语言（%s）', async (language, said) => {
+    const { content } = await renderMarkdown(`![甲](${IMAGE})`, { guest: true, language })
+    expect(parsed(content).querySelector('a')!.textContent).toBe(said)
+  })
+
+  it('公开的文章页按文章的语言写', async () => {
+    const page = document.createElement('div')
+    page.innerHTML = await pageHtml({ guest: true, language: 'en' })
+    expect(page.querySelector(`a[href="${IMAGE}"]`)!.textContent).toBe('Image: 示例')
+  })
+
+  it.each([
+    ['两张 Markdown 图', `![甲](${IMAGE})![乙](${IMAGE})`],
+    ['两个 img', `<img src="${IMAGE}" alt="甲"><img src="${IMAGE}" alt="乙">`],
+    [
+      '两个 picture',
+      `<picture><img src="${IMAGE}" alt="甲"></picture><picture><img src="${IMAGE}" alt="乙"></picture>`,
+    ],
+    [
+      '套着别的元素',
+      `<span><img src="${IMAGE}" alt="甲"></span><b><img src="${IMAGE}" alt="乙"></b>`,
+    ],
+    ['链在一起的两张', `[![甲](${IMAGE})![乙](${IMAGE})](https://example.org/)`],
+  ])('紧挨着的两张图分得开：%s', async (_, source) => {
+    const body = await guestBody(source)
+    expect(body.textContent!.trim()).toBe('图片：甲 图片：乙')
+  })
+
+  it('中间本来有字的，不再加空格', async () => {
+    const body = await guestBody(`![甲](${IMAGE})和![乙](${IMAGE})`)
+    expect(body.textContent).toBe('图片：甲和图片：乙')
+  })
+
+  it('站长的文章紧挨着的图还是图', async () => {
+    const { content } = await renderMarkdown(`![甲](${IMAGE})![乙](${IMAGE})`)
+    const body = parsed(content)
+    expect(body.querySelectorAll('img')).toHaveLength(2)
+    expect(body.textContent).not.toContain('图片：')
   })
 })
 

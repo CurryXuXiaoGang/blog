@@ -495,6 +495,24 @@ for (const width of [1280, 1024]) {
   })
 }
 
+test('文章目录 / 宽屏与手机 — 1280px 键盘先到标题区与正文，再到右边的目录', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  seedPosts([article(`[正文里的链接](#nowhere)\n\n${WITH_TOC}`, { tags: ['示例标签'] })])
+  await page.goto('/posts/a/', { waitUntil: 'networkidle' })
+
+  const header = page.locator('main header')
+  await rail(page).getByRole('button', { name: '分享', exact: true }).focus()
+  for (const link of [
+    header.getByRole('link', { name: 'curry' }),
+    header.getByRole('link', { name: '示例标签' }),
+    postBody(page).getByRole('link', { name: '正文里的链接' }),
+    asideToc(page).getByRole('link').first(),
+  ]) {
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+  }
+})
+
 for (const width of [1023, 375]) {
   test(`文章目录 / 宽屏与手机 — ${width}px 正文前收起，点第 2 项跳到第 2 个标题`, async ({
     page,

@@ -123,7 +123,7 @@ describe('按文章状态提供操作', () => {
     expect(screen.getByText(WAITING)).toBeInTheDocument()
     for (const name of INPUTS) expect(field(name)).toHaveAttribute('readonly')
     for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled()
-    for (const name of ['插入图片', '添加', '删除标签 甲', '乙']) {
+    for (const name of ['插入图片', '添加', '删除标签 甲', '乙', '软件', '生活']) {
       expect(button(name)).toBeDisabled()
     }
     fireEvent.click(screen.getAllByRole('button', { name: '预览' })[0]!)
@@ -599,6 +599,46 @@ describe('编辑页说明署名：其他作者', () => {
     ask()
     expect(dialog()).toHaveTextContent(`${SIGNED}「林一」`)
     expect(api.profile).toHaveBeenCalledTimes(1)
+  })
+
+  const proposed = (state: 'pending' | 'returned') => ({
+    ok: true,
+    data: {
+      handle: 'linyi',
+      name: '林一',
+      bio: '',
+      proposal: { name: '林二', bio: '', state, reason: state === 'returned' ? '换一个' : null },
+      isPublic: true,
+      awaitsFirstPost: false,
+    },
+  })
+
+  it('编辑页说明署名 / 新笔名还没通过：底部与确认框都写新的', async () => {
+    api.profile.mockResolvedValue(proposed('pending'))
+    await open(post())
+
+    expect(screen.getByText('通过后署名「林二」')).toBeInTheDocument()
+    ask()
+    expect(dialog()).toHaveTextContent(`${SIGNED}「林二」`)
+  })
+
+  it('编辑页说明署名 / 新笔名还没通过：英文界面', async () => {
+    api.profile.mockResolvedValue(proposed('pending'))
+    api.get.mockResolvedValue({ ok: true, data: post() })
+    window.history.replaceState(null, '', `/write/edit?id=${ID}`)
+    renderIn('en', <Editor authUrl="https://curryxu.com" />)
+    await pass(0)
+
+    expect(screen.getByText('Published under the name “林二” once approved')).toBeInTheDocument()
+  })
+
+  it('编辑页说明署名 / 新笔名被退回：还写公开的那个', async () => {
+    api.profile.mockResolvedValue(proposed('returned'))
+    await open(post())
+
+    expect(screen.getByText('通过后署名「林一」')).toBeInTheDocument()
+    ask()
+    expect(dialog()).toHaveTextContent(`${SIGNED}「林一」`)
   })
 
   it('作者资料功能关着 / 没有署名说明，确认框不写笔名，也写公开的地方', async () => {

@@ -147,6 +147,8 @@ const NO_UNDERLINE = [
   'features/post-reading/post.module.css .author',
   // An article's table of contents is navigation: underlined on hover and focus.
   'features/post-reading/post.module.css .tocItem',
+  // The sort tabs: a bar under the current one, underlined on hover and focus.
+  'features/post-listing/SortTabs.module.css .tab',
   'features/post-reactions/reactions.module.css .titleLink',
 ]
 

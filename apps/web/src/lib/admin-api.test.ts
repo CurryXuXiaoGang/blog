@@ -310,6 +310,21 @@ describe('接口结果归类', () => {
       { kind: 'server', status: 429 },
     ],
     [
+      '资料修改的次数_429 profile_limit',
+      () => problem(429, 'profile_limit', { params: { limit: 10 }, retryAfterSeconds: 60 }),
+      { kind: 'profile_limit', limit: 10, until: 1_798_380_060_000 },
+    ],
+    [
+      '资料修改的次数_429 没说还要等多久',
+      () => problem(429, 'profile_limit', { params: { limit: 10 } }),
+      { kind: 'profile_limit', limit: 10 },
+    ],
+    [
+      '资料修改的次数_429 缺 params',
+      () => problem(429, 'profile_limit'),
+      { kind: 'server', status: 429 },
+    ],
+    [
       '等待审核时不能改_409 under_review',
       () => problem(409, 'under_review'),
       { kind: 'under_review' },
@@ -681,5 +696,57 @@ describe('退出写作与导出', () => {
     expect((await api.leave(keep)).ok).toBe(true)
     expect(new URL(requests[0]!.url).pathname).toBe('/api/v1/admin/my-data/leave')
     expect(await requests[0]!.json()).toEqual({ keepPublished: keep, confirm: true })
+  })
+})
+
+describe('博客后台的接口', () => {
+  const admin = () => createAdminApi(AUTH)
+  const sentLines = () =>
+    Promise.all(
+      requests.map(async (request) => {
+        const { pathname, search } = new URL(request.url)
+        const body = await request.clone().text()
+        return `${request.method} ${pathname}${search}${body && ` ${body}`}`
+      }),
+    )
+
+  it('博客后台 / 各个接口的地址与请求体', async () => {
+    answer([() => json(200, {})])
+    await admin().site()
+    await admin().reviews(2)
+    await admin().review(ID)
+    await admin().approve(ID, 'seen')
+    await admin().giveBack(ID, '请注明出处')
+    await admin().sitePosts(3)
+    await admin().takeDown(ID, '含他人电话')
+    await admin().takeDown(ID)
+    await admin().restore(ID)
+
+    const site = '/api/v1/admin/site'
+    const reviews = '/api/v1/admin/reviews'
+    expect(await sentLines()).toEqual([
+      `GET ${site}`,
+      `GET ${reviews}?page=2&page_size=10`,
+      `GET ${reviews}/${ID}`,
+      `POST ${reviews}/${ID}/approve {"profileSeen":"seen"}`,
+      `POST ${reviews}/${ID}/return {"reason":"请注明出处"}`,
+      `GET ${site}/posts?page=3&page_size=10`,
+      `POST ${site}/posts/${ID}/unpublish {"reason":"含他人电话"}`,
+      `POST ${site}/posts/${ID}/unpublish {}`,
+      `POST ${site}/posts/${ID}/restore`,
+    ])
+  })
+
+  it.each([
+    [404, 'review_gone'],
+    [409, 'review_gone'],
+    [429, 'writer_leaving'],
+    [429, 'review_busy'],
+    [409, 'not_restorable'],
+    [409, 'profile_changed'],
+    [409, 'profile_missing'],
+  ])('博客后台 / %i %s 认得出', async (status, code) => {
+    answer([() => problem(status, code)])
+    expect(await admin().approve(ID, 'seen')).toEqual({ ok: false, failure: { kind: code } })
   })
 })

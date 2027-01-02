@@ -28,8 +28,6 @@ export default function RailButton(props: Props) {
       type="button"
       className={styles.button}
       data-action={action}
-      aria-label={label}
-      title={label}
       aria-pressed={pressed}
       aria-disabled={waiting}
       aria-describedby={describedBy}
@@ -37,10 +35,14 @@ export default function RailButton(props: Props) {
     >
       {icon}
       {count !== undefined && (
-        <span className={styles.count} aria-hidden="true">
+        <span className={styles.count} title={label} aria-hidden="true">
           {count}
         </span>
       )}
+      {/* The name is content, so that it holds what is in view (axe). */}
+      <span className={styles.srOnly}>{label}</span>
+      {/* The hover text: on the button itself it would be read out after the name. */}
+      <span className={styles.hover} title={label} aria-hidden="true" />
     </button>
   )
 }

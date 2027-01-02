@@ -12,7 +12,7 @@ import {
   type Page,
 } from '@playwright/test'
 import { resetFakeAuth, setAccount, signIn } from './auth'
-import { approve, giveBack } from './reviews'
+import { approve, expectApprovalRefused, giveBack } from './reviews'
 import {
   addWriter,
   clearAuthors,
@@ -106,6 +106,9 @@ async function signInWriter(context: BrowserContext) {
   await signIn(context, 'writer', { account: writer })
 }
 
+/** The profile the site owner approves along with a post. */
+const seedProfile = () => seedAuthor({ userId: writer, handle: 'sample', name: '示例作者' })
+
 test.beforeEach(async ({ context }) => {
   clearPosts()
   clearWorkingCopies()
@@ -190,7 +193,12 @@ test('还没有作者资料的人提交：确认框不说会署名，公开后�
 
   await act(page, '提交审核')
   await expect(page.getByText(WAITING)).toBeVisible()
+  // 没有资料时通过不了；有了资料才通过，之后没了资料的文章没有署名
+  await expectApprovalRefused('示例：没有署名')
+  expect((await request.get('/api/v1/posts/nameless')).status()).toBe(404)
+  seedProfile()
   await approve('示例：没有署名')
+  clearAuthors()
   const public_ = await request.get('/api/v1/posts/nameless')
   expect(await public_.json()).toMatchObject({ author: null })
 })
@@ -202,6 +210,7 @@ test('两个窗口：旧窗口只看过第一次的原因，再提交前先看�
 }) => {
   const title = '示例：两个窗口'
   const second = '第二次：标题太长。'
+  seedProfile()
   const id = await create(page, title, 'two-windows')
   await submit(page, id)
   await giveBack(title, '第一次：请注明出处。')
@@ -243,6 +252,7 @@ test('两个窗口：旧窗口只看过第一次的原因，再提交前先看�
 })
 
 test('两个窗口改得不一样：先看到这一次的原因，用键盘选一版，再提交', async ({ page, context }) => {
+  seedProfile()
   const id = await create(page, '示例：两处都改', 'both-changed')
   await submit(page, id)
   await giveBack('示例：两处都改', '第一次：请注明出处。')
@@ -300,6 +310,7 @@ test('别处已经提交，这里还有没保存的字：写明撤回以后才�
 })
 
 test('已发布文章的修改被退回：放弃修改写明原因一起删掉，下线不提 curryxu.com', async ({ page }) => {
+  seedProfile()
   const id = await create(page, '示例：改过的', 'returned-change')
   await submit(page, id)
   await approve('示例：改过的')
@@ -317,6 +328,7 @@ test('已发布文章的修改被退回：放弃修改写明原因一起删掉�
 })
 
 test('撤回时站长已经通过：说明已公开，不说已撤回', async ({ page }) => {
+  seedProfile()
   const id = await create(page, '示例：抢先通过', 'approved-first')
   await submit(page, id)
   await page.goto(`/write/edit?id=${id}`)
@@ -336,6 +348,7 @@ test('撤回时站长已经通过：说明已公开，不说已撤回', async ({
 })
 
 test('已发布文章的修改在等待审核：列表写明，能下线，读者一直看旧版', async ({ page, request }) => {
+  seedProfile()
   const id = await create(page, '示例：旧标题', 'changed')
   await submit(page, id)
   await approve('示例：旧标题')

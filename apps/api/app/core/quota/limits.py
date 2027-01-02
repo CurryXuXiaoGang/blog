@@ -8,6 +8,9 @@ from dataclasses import dataclass
 GUEST_IMAGE_BYTES = 3 * 1024**3
 # submissions a writer may make in 24 hours (post-review design D9)
 DAILY_SUBMITS = 10
+# changes of their pen name and bio a writer other than the site owner may save in 24 hours
+# (add-profile-review D8)
+DAILY_PROFILE_CHANGES = 10
 
 
 @dataclass(frozen=True)

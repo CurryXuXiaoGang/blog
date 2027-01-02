@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pagination } from '@/features/post-listing'
 import { createAdminApi, type AdminApi, type AdminResult } from '@/lib/admin-api'
 import type { AdminPostPage, AdminPostSummary } from '@/lib/api-client'
@@ -142,21 +142,33 @@ function BackupList({
   )
 }
 
-type ListProps = { authUrl: string; invited: boolean; setInvited(invited: boolean): void }
+type ListProps = {
+  authUrl: string
+  /** The way into the admin pages, drawn only once the account is known to be the owner's. */
+  ownerEntry: ReactNode
+  invited: boolean
+  setInvited(invited: boolean): void
+}
 
 /** The author's posts, read by the browser. Nothing of them is in the page as served. */
-export default function PostTable({ authUrl }: { authUrl: string }) {
+export default function PostTable(props: { authUrl: string; ownerEntry?: ReactNode }) {
+  const { authUrl, ownerEntry } = props
   // Only when the account is known not to be the site owner's (design D15).
   const [invited, setInvited] = useState(false)
   // Around all of the page: what is worded outside of it gets the owner's words.
   return (
     <IsOwner value={!invited}>
-      <PostList authUrl={authUrl} invited={invited} setInvited={setInvited} />
+      <PostList
+        authUrl={authUrl}
+        ownerEntry={ownerEntry}
+        invited={invited}
+        setInvited={setInvited}
+      />
     </IsOwner>
   )
 }
 
-function PostList({ authUrl, invited, setInvited }: ListProps) {
+function PostList({ authUrl, ownerEntry, invited, setInvited }: ListProps) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [listing, setListing] = useState<Listing | null>(null)
   const [backups, setBackups] = useState<StoredBackup[]>([])
@@ -244,6 +256,7 @@ function PostList({ authUrl, invited, setInvited }: ListProps) {
         </h1>
         {result && !(failure && isIdentityFailure(failure)) && (
           <div className={styles.choices}>
+            {isOwner && ownerEntry}
             {hasProfile && (
               <a className={styles.button} href="/write/profile">
                 {t('myPage')}

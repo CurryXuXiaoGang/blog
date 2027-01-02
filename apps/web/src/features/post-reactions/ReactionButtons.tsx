@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import { getPostLikes } from '@/lib/api-client'
 import { shortCount } from '@/lib/count'
@@ -24,6 +24,9 @@ type Status = 'ready' | 'reading' | 'failed' | 'gone'
 /** Stands for the link to the favorites, which a closed notice remembers like a problem. */
 const LINK = {}
 
+/** The posts whose buttons this document has shown. */
+export const opened = new Set<string>()
+
 /** The like and favorite buttons of the rail; `likes` is the number the page came with. */
 export default function ReactionButtons(props: { slug: string; likes: number; icons: RailIcons }) {
   const { slug, likes, icons } = props
@@ -34,7 +37,10 @@ export default function ReactionButtons(props: { slug: string; likes: number; ic
   const [view, setView] = useState<{
     store: ReturnType<typeof createReactions>
     status: Status
-  }>(() => ({ store: createReactions(slug, authUrl, likes), status: 'ready' }))
+  }>(() => ({
+    store: createReactions(slug, authUrl, likes),
+    status: opened.has(slug) ? 'reading' : 'ready',
+  }))
   const { store, status } = view
   const { saved, want, problem, ...shown } = useSyncExternalStore(
     store.subscribe,
@@ -82,6 +88,13 @@ export default function ReactionButtons(props: { slug: string; likes: number; ic
     setRetrying(false)
     void read()
   })
+  // Back by a link or the back button within the site, the page comes with the number it first
+  // had, which may or may not count this reader (design D29).
+  const catchUp = useEffectEvent(() => {
+    opened.add(slug)
+    if (status === 'reading') void read()
+  })
+  useEffect(() => catchUp(), [])
 
   if (status === 'gone') return null
 
