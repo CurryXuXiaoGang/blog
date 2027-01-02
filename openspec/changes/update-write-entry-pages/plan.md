@@ -67,10 +67,10 @@ OpenSpec: 2.1、2.2。证明：写文章入口的版式、写作页面外壳与�
 **Interfaces:**
 - Consumes: Task 1 的三类页面
 
-- [ ] **Step 1: 写测试**：页面清单参数化为 `/`、`/tags?name=软件`、`/ranking`，首页独有的用例不重复；开启时的放进 `open-writing.spec.ts` 已有组。
+- [ ] **Step 1: 写测试**：页面清单参数化为 `/`、`/tags?name=软件`、`/tags?name=项目管理`（英文名最长，320 宽量一次）、`/ranking`，首页独有的用例不重复；开启时的放进 `open-writing.spec.ts` 已有组。
 - [ ] **Step 2: 更新**「只有首页」的两处：首页、分类页、排行榜各恰好一个；普通标签页（`样例`）、文章、全部标签、归档、搜索、作者、订阅为 0。
 - [ ] **Step 3: 构建并跑** `sh .superpowers/t4/measure.sh write-entry.spec.ts write-access.spec.ts`（名单补文件；假接口缺的临时补上并记录）。先在改动前的构建上跑一次新用例看到失败，再在改动后跑到通过。
-- [ ] **Step 4: 量**改后首屏字节与缓存头。
+- [ ] **Step 4: 量**改后首屏字节与缓存头；任何一页变大就停下写进 `.superpowers/questions.md`。
 - [ ] **Step 5: 截图**六张到 `.superpowers/shots/`（分类页 390、1280 × 中英文；排行榜 390、1280 中文），逐张看过。
 - [ ] **Step 6: 提交** `test(web): cover the write link on category and ranking pages`
 
