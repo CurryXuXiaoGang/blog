@@ -786,7 +786,11 @@ deploy/deploy.sh rollback <标签>
 
 点赞与收藏打开以后，不要回滚到 PR 57（update-reaction-requests）之前的镜像，否则文章地址又会进访问日志，见「点赞与收藏开关」。
 
-关注打开过之后，不得回滚到带关注清理的版本之前（下表最后一行），见「关注开关」。
+关注打开过之后，不得回滚到带关注清理的版本之前，见「关注开关」。回滚过去，账号注销后那个人自己的关注记录不删，留下账号编号；读者删除自己的数据时也删不掉关注记录。回滚前确认目标标签包含它，没有任何输出即包含：
+
+```bash
+git cat-file -e <标签>:apps/api/app/content/follows/service.py
+```
 
 **不要整体 revert 合并提交。** 发布出问题时用上面的 rollback 换回旧镜像。已经在线上执行过的迁移文件（`apps/api/alembic/versions/`）不能从仓库里删掉：线上数据库记着它的版本号，删掉后下一次发布会停在迁移这一步，线上仍是旧版本。确实要撤掉功能时，保留迁移文件，只撤其他代码。
 
@@ -803,9 +807,8 @@ deploy/deploy.sh rollback <标签>
 | `add-post-review`（PR 42） | 名单里开了两步验证的人不经审核就能直接公开文章；等待审核的文章没有页面能处理 |
 | `add-open-writing` 自己 | 不认停写记录：被停写而开了两步验证的人又能写；注销通知不删停写记录，会留下账号编号 |
 | `add-profile-review`（PR 62） | 作者改笔名和简介会立即公开，不经站长通过；等待通过的修改没有地方处理 |
-| 带关注清理的版本（`add-author-follows`；关注打开过之后才适用） | 账号注销后读者自己的关注记录不删，留下账号编号；读者删除自己的数据时也删不掉关注记录 |
 
-回滚前逐项确认目标标签包含它们。标签就是提交号，打印「包含」或没有任何输出才算通过：前三条打印「包含」，后三条没有输出即包含：
+回滚前逐项确认目标标签包含它们。标签就是提交号，打印「包含」或没有任何输出才算通过：前三条打印「包含」，后两条没有输出即包含：
 
 ```bash
 git merge-base --is-ancestor 804567f4 <标签> && echo "包含 add-author-data-rights"
@@ -813,10 +816,9 @@ git merge-base --is-ancestor 3b35bfda <标签> && echo "包含 update-guest-post
 git merge-base --is-ancestor 45640519 <标签> && echo "包含 add-post-review"
 git cat-file -e <标签>:apps/api/app/content/authors/start_service.py
 git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
-git cat-file -e <标签>:apps/api/app/content/follows/service.py
 ```
 
-打开开放写作开关之前，带前五项的版本要先发布完、旧任务全部换掉。关注开关的条件见「关注开关」。
+打开开关之前，带这五项的版本要先发布完、旧任务全部换掉。
 
 ### 人工核对注销漏删的账号编号
 
