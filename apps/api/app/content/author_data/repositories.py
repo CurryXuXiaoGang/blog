@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import ColumnElement, SQLColumnExpression, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -20,6 +21,7 @@ from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
 from app.content.media.repositories import reference
 from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
+from app.content.review.models import PostReview
 from app.core.db.ownership import owned_by
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
 
@@ -231,12 +233,33 @@ async def export_media(session: AsyncSession, owner_id: str | None) -> Sequence[
     return (await session.scalars(query)).all()
 
 
-async def export_profile(session: AsyncSession, owner_id: str | None) -> dict[str, str | None]:
-    """What readers see of the writer; every value None when there is no profile."""
-    query = select(AuthorProfile.handle, AuthorProfile.name, AuthorProfile.bio).where(
-        owned_by(AuthorProfile.user_id, owner_id)
-    )
+async def export_reviews(
+    session: AsyncSession, owner_id: str | None
+) -> dict[uuid.UUID, PostReview]:
+    """Where the writer's posts are in review, by post id; the owner's are never reviewed."""
+    if owner_id is None:
+        return {}
+    query = select(PostReview).where(owned_by(PostReview.user_id, owner_id))
+    return {review.post_id: review for review in await session.scalars(query)}
+
+
+async def export_profile(
+    session: AsyncSession, owner_id: str | None
+) -> dict[str, str | datetime | None]:
+    """What readers see of the writer and, of anyone but the site owner, what they proposed in its
+    place; every value None where there is nothing."""
+    columns: dict[str, SQLColumnExpression[Any]] = {
+        "handle": AuthorProfile.handle,
+        "name": AuthorProfile.name,
+        "bio": AuthorProfile.bio,
+    }
+    if owner_id is not None:
+        columns |= {
+            "proposedName": AuthorProfile.proposed_name,
+            "proposedBio": AuthorProfile.proposed_bio,
+            "proposedAt": AuthorProfile.proposed_at,
+            "proposalReason": AuthorProfile.proposal_reason,
+        }
+    query = select(*columns.values()).where(owned_by(AuthorProfile.user_id, owner_id))
     row = (await session.execute(query)).one_or_none()
-    if row is None:
-        return {"handle": None, "name": None, "bio": None}
-    return {"handle": row.handle, "name": row.name, "bio": row.bio}
+    return dict(zip(columns, row or [None] * len(columns), strict=True))
