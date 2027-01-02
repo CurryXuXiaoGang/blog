@@ -259,6 +259,37 @@ describe('关注和取消关注', () => {
     expect(button('已关注')).toHaveFocus()
   })
 
+  it.each([
+    ['断网', offline],
+    ['500', refused(500)],
+  ])(
+    '保存失败与不存在 / 关注存下了但回应没到（%s），其间又点取消：取消仍然发出',
+    async (_, answer) => {
+      // What the API has stored: the follow is carried out, and only its answer is lost.
+      let stored = false
+      const pending = later()
+      vi.mocked(setFollow).mockImplementation((async (options: {
+        body: { following: boolean }
+      }) => {
+        stored = options.body.following
+        return stored ? pending.answer : state(false)
+      }) as never)
+      await open()
+      await click(button())
+      await click(button('已关注'))
+      expect(setFollow).toHaveBeenCalledTimes(1)
+      expect(stored).toBe(true)
+
+      await pending.give(answer)
+
+      expect(setFollow).toHaveBeenCalledTimes(2)
+      expect(setFollow).toHaveBeenLastCalledWith(sent(false))
+      expect(stored).toBe(false)
+      expectButton('关注', false)
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    },
+  )
+
   it('超过每分钟次数 / 429：「操作太频繁」与时间，到时间才恢复', async () => {
     vi.mocked(setFollow).mockResolvedValueOnce(
       refused(429, { code: 'follows_busy', retryAfterSeconds: 30 }),

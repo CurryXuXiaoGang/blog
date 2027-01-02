@@ -156,6 +156,21 @@ describe('管理关注的人', () => {
     expect(screen.queryByText('没有保存成功')).toBeNull()
   })
 
+  it('保存失败 / 断网后再点「取消关注」：再发一次', async () => {
+    write.mockResolvedValueOnce({ error: new TypeError('x') } as never)
+    await open()
+    await click(button('取消关注', '林一'))
+    expect(names()).toEqual(['林一', 'curry'])
+
+    await click(button('取消关注', '林一'))
+
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(write).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: { handle: 'linyi', following: false } }),
+    )
+    expect(names()).toEqual(['curry'])
+  })
+
   it('读取失败 / 没读成功过：只写「暂时读不出来」与「重试」，焦点留在这一段', async () => {
     read.mockResolvedValueOnce(refused(500))
     const view = await open()
