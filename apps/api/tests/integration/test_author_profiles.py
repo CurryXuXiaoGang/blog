@@ -39,7 +39,7 @@ async def writer(postgres_url: str, db_session: AsyncSession) -> AsyncIterator[h
     await make_profile(db_session, "curry", "curry", user_id=None)
     await make_profile(db_session, "linyi", "林一", user_id=WRITER, bio="旧简介")
     await add_writer(db_session, WRITER)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
     async with admin_client(postgres_url, app=app, sub=WRITER) as ac:
         yield ac
 
@@ -110,6 +110,11 @@ async def test_维护自己的资料__长度按码点计(writer: httpx.AsyncClie
         ("name", "Former  author", "name_reserved"),
         ("name", "Former\u3000author", "name_reserved"),
         ("name", "FORMER AUTHOR", "name_reserved"),
+        ("name", "已注销的作者 · Former author", "name_reserved"),
+        ("name", "已注销的作者 · former author", "name_reserved"),
+        ("name", "未署名 · Unsigned", "name_reserved"),
+        ("name", "未署名 · unsigned", "name_reserved"),
+        ("name", "未署名  ·  UNSIGNED", "name_reserved"),
         ("name", "", "name_length"),
         ("name", "   ", "name_length"),
         ("name", "名" * 31, "name_length"),
@@ -205,7 +210,7 @@ async def test_维护自己的资料__主页地址只读(
 
 async def test_维护自己的资料__没有资料不新建(postgres_url: str, db_session: AsyncSession) -> None:
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
 
     async with admin_client(postgres_url, app=app, sub=WRITER_B) as client:
         answers = [
@@ -268,7 +273,7 @@ async def test_维护自己的资料__并发改同名一成一败(
     await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
 
     async with (
         admin_client(postgres_url, app=app, sub=WRITER) as first,
@@ -375,7 +380,7 @@ async def test_作者主页__第一篇通过与最后一篇下线(
 ) -> None:
     await make_profile(db_session, "linyi", "林一", user_id=WRITER)
     await add_writer(db_session, WRITER)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
     post_id = str(uuid.uuid4())
     url = f"/api/v1/admin/posts/{post_id}"
     draft = {
@@ -556,7 +561,7 @@ async def test_不能冒用的笔名__只是含有保留名(writer: httpx.AsyncC
 async def test_不能冒用的笔名__站长改名后新笔名也受保护(
     writer: httpx.AsyncClient, postgres_url: str, db_session: AsyncSession
 ) -> None:
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
     async with admin_client(postgres_url, app=app) as owner:
         assert (await owner.put(_PROFILE, json={"name": "Nova", "bio": ""})).status_code == 200
 
@@ -621,7 +626,7 @@ async def test_不能冒用的笔名__笔名没变时不比也不拿查重锁(
     # two names that pass for each other, as could be saved before they were compared
     await make_profile(db_session, "curry", "Nova", user_id=None)
     await make_profile(db_session, "linyi", "N\u043eva", user_id=WRITER)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
 
     async with admin_client(postgres_url, app=app) as owner:
         await lock_quota(db_session, "pen-names")  # held by someone else
@@ -642,7 +647,7 @@ async def test_不能冒用的笔名__两位作者同时改成形近的名字一
     await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
 
     async with (
         admin_client(postgres_url, app=app, sub=WRITER) as first,
@@ -666,7 +671,7 @@ async def test_不能冒用的笔名__站长与作者同时互换笔名(
     await make_profile(db_session, "curry", "Nova", user_id=None)
     await make_profile(db_session, "linyi", "林一", user_id=WRITER)
     await add_writer(db_session, WRITER)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
 
     async with (
         admin_client(postgres_url, app=app) as owner,

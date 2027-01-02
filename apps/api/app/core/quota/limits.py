@@ -8,6 +8,10 @@ from dataclasses import dataclass
 GUEST_IMAGE_BYTES = 3 * 1024**3
 # submissions a writer may make in 24 hours (post-review design D9)
 DAILY_SUBMITS = 10
+# accounts that have started writing, the site owner's not among them (add-open-writing D10)
+MAX_WRITERS = 200
+# times an account may start writing in 24 hours: leaving resets what it has used (D14)
+DAILY_STARTS = 3
 # changes of their pen name and bio a writer other than the site owner may save in 24 hours
 # (add-profile-review D8)
 DAILY_PROFILE_CHANGES = 10
@@ -29,7 +33,7 @@ _OWNER = Limits(
     daily_drafts=None,
     pending_reviews=None,
 )
-_INVITED = Limits(
+_GUEST = Limits(
     daily_images=20,
     image_bytes=200 * 1024**2,
     drafts=100,
@@ -39,4 +43,4 @@ _INVITED = Limits(
 
 
 def limits_for(*, is_owner: bool) -> Limits:
-    return _OWNER if is_owner else _INVITED
+    return _OWNER if is_owner else _GUEST

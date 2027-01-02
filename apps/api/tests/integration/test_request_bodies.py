@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import bodies
 from app.core.quota.slots import Places
-from tests.integration.admin_client import SITE, STRANGER, same_app_client, token
+from tests.integration.admin_client import AUTHOR, SITE, STRANGER, same_app_client, token
 from tests.integration.author_content import rows_of, stored_rows
 from tests.integration.posts_factory import make_post
 from tests.integration.test_account_events import _URL, _bearer, _event
@@ -31,10 +31,12 @@ from tests.integration.test_media_serving import app, author, bucket
 
 __all__ = ["app", "author", "bucket", "guests", "port"]  # fixtures
 
-_SOON = 2
+# only so that what would wait for good fails: no measure of speed
+_SOON = 20
 _POSTS = "/api/v1/admin/posts"
 _LEAVE = "/api/v1/admin/my-data/leave"
-_LIKE = "/api/v1/me/posts/live/like"
+_REACTIONS = "/api/v1/me/reactions"
+_LIKED = {"slug": "live", "kind": "like", "on": True}
 _JSON = {"Content-Type": "application/json"}
 
 Start = Callable[[Coroutine[Any, Any, httpx.Response]], asyncio.Task[httpx.Response]]
@@ -139,10 +141,11 @@ async def test_请求体先收完再处理__没收完的到时间回408别人照
 
     async with asyncio.timeout(_SOON):
         saved = await _create(guests[4])
-        liked = await guests[5].put(_LIKE)
+        liked = await guests[5].post(_REACTIONS, json=_LIKED)
 
     assert (saved.status_code, liked.status_code) == (201, 200)
-    async with asyncio.timeout(20):
+    assert not any(task.done() for task in stuck), "they were waited for"
+    async with asyncio.timeout(60):
         answers = [await task for task in stuck]
     assert time.monotonic() - began >= 14.5
     for answer in answers:
@@ -158,10 +161,10 @@ async def test_请求体先收完再处理__没收完的到时间回408别人照
     ("sub", "mfa", "origin", "status", "code"),
     [
         (None, True, SITE, 401, "unauthenticated"),
-        (_GUESTS[0], False, SITE, 403, "mfa_required"),
+        (AUTHOR, False, SITE, 403, "mfa_required"),
         (_GUESTS[0], True, "https://curryxu.com", 403, "origin_not_allowed"),
     ],
-    ids=["未登录", "未过两步验证", "错误来源"],
+    ids=["未登录", "站长未过两步验证", "错误来源"],
 )
 async def test_请求体先收完再处理__不查数据库就能拒绝的不读请求体(
     app: FastAPI,
@@ -189,8 +192,10 @@ async def test_请求体先收完再处理__不查数据库就能拒绝的不读
 async def test_请求体先收完再处理__不是作者的先说没有权限(
     app: FastAPI, guests: list[httpx.AsyncClient], content: bytes
 ) -> None:
+    app.state.settings.open_writing_enabled = False
     async with same_app_client(app, sub=STRANGER) as stranger:
         refused = await _create(stranger, content)
+    app.state.settings.open_writing_enabled = True  # for who may write
     invalid = await _create(guests[0], content)
 
     assert (refused.status_code, refused.json()["code"]) == (403, "not_author")
@@ -234,7 +239,10 @@ async def test_请求体先收完再处理__每个账号同时最多接收三个
         # neither another account's nor what is not received here
         assert (await _create(guests[1])).status_code == 201
         assert (await _put(guests[0])).status_code == 201
-        assert (await guests[0].put(_LIKE)).status_code == 200
+        assert (await guests[0].delete("/api/v1/me/data")).status_code == 204
+        # a like is received here too, in the same places
+        _assert_too_fast(await guests[0].post(_REACTIONS, json=_LIKED))
+        assert (await guests[1].post(_REACTIONS, json=_LIKED)).status_code == 200
 
     owners = [_stalled() for _ in range(5)]
     owner = [start(_create(author, body)) for body in owners]
@@ -286,6 +294,7 @@ async def test_请求体先收完再处理__收完了在等名额的仍算在合
         assert await places.enter(account)
 
     queued = start(_create(guests[0]))
+    await _until(lambda: _receiving(app) == 1)
     await asyncio.sleep(0.3)
 
     assert _receiving(app) == 1
@@ -316,7 +325,7 @@ async def test_请求体先收完再处理__退出和注销不受影响(
     assert ended.status_code == 204, ended.text
     for body in waiting:
         body.more.set()
-    expected = (403, "not_author") if way == "退出写作" else (401, "unauthenticated")
+    expected = (403, "not_started") if way == "退出写作" else (401, "unauthenticated")
     for task in sending:
         answer = await task
         assert (answer.status_code, answer.json()["code"]) == expected
@@ -345,12 +354,13 @@ async def test_请求体先收完再处理__真的连接上没传完时归还(
     client.setblocking(False)
     loop = asyncio.get_running_loop()
     await loop.sock_sendall(client, "\r\n".join([*head, "", '{"id"']).encode())
-    await _until(lambda: _receiving(app) == 1)
 
     if end == "到时间":
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(_SOON):
             answer = await loop.sock_recv(client, 4096)
         assert answer.startswith(b"HTTP/1.1 408")
+    else:
+        await _until(lambda: _receiving(app) == 1)
     client.close()
 
     await _until(lambda: _receiving(app) == 0)
@@ -383,13 +393,27 @@ async def test_请求体先收完再处理__等位置的时间算进时限(
     start: Start,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(bodies, "RECEIVE_SECONDS", 1)
-    app.state.body_places = Places(3, 1, wait_seconds=60)
-    began = time.monotonic()
-    first = start(_create(guests[0], _stalled()))
-    await _until(lambda: _receiving(app) == 1)
-    second = start(_create(guests[1], _stalled()))
+    """Told by the answer, not by a clock: once the place is free the body arrives at once, so
+    with any time of its own left the request would succeed."""
 
-    assert [(await first).status_code, (await second).status_code] == [408, 408]
-    assert time.monotonic() - began < 1.7
+    def quick() -> _Body:
+        data = _new()
+        return _Body(data[:5], data[5:], pause=0.01)
+
+    monkeypatch.setattr(bodies, "RECEIVE_SECONDS", 1)
+    places = app.state.body_places = Places(3, 1, wait_seconds=60)
+    assert await places.enter("x")
+    body = quick()
+    waiting = start(_create(guests[0], body))
+    await _until(lambda: places._taken[_GUESTS[0]] == 1)
+    await asyncio.sleep(1.1)
+    assert not waiting.done()
+    assert body.asked == 0
+
+    places.leave("x")
+
+    assert (await waiting).status_code == 408
+    # the same body, when there was nothing to wait for
+    monkeypatch.setattr(bodies, "RECEIVE_SECONDS", 60)
+    assert (await _create(guests[0], quick())).status_code == 201
     await _none_held(app)

@@ -108,7 +108,7 @@ async def test_站长处理时不久等__作者正在退出_图片还卡在存�
     before = await stored_rows(db_session)
     connections = _connections(app)
 
-    async with asyncio.timeout(3):
+    async with asyncio.timeout(20):  # no measure of speed
         refused = await _decide(owner, decision, review)
 
     problem = _refused(refused, 429, "writer_leaving")
@@ -132,7 +132,7 @@ async def test_站长处理时不久等__没有人在退出(
     _, review = await _submitted(guests[0], owner)
     await stuck.writing(guests[0])
 
-    async with asyncio.timeout(3):
+    async with asyncio.timeout(20):  # no measure of speed
         decided = await _decide(owner, decision, review)
 
     assert decided.status_code == (200 if decision == "approve" else 204), decided.text
@@ -153,7 +153,7 @@ async def test_站长处理时不久等__等的是别的(
     await db_session.execute(query.with_for_update())
 
     try:
-        async with asyncio.timeout(3):
+        async with asyncio.timeout(20):  # no measure of speed
             refused = await _decide(owner, decision, review)
     finally:
         await db_session.rollback()

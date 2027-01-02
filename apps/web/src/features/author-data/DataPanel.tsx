@@ -167,6 +167,14 @@ function DownloadSection({
   )
 }
 
+/** What asking about an account that has left answers, by how it left and what is switched on. */
+const NO_LONGER_A_WRITER = new Set<AdminFailure['kind']>([
+  'not_started',
+  'writing_stopped',
+  'mfa_required',
+  'not_author',
+])
+
 function LeaveSection({
   api,
   authUrl,
@@ -196,11 +204,11 @@ function LeaveSection({
     if (kind === 'network' || kind === 'server') {
       unsure.current = true
       const now = await api.myData()
-      if (!now.ok && now.failure.kind === 'not_author') return null
+      if (!now.ok && NO_LONGER_A_WRITER.has(now.failure.kind)) return null
     }
     // An earlier attempt is under way, and may have gone through by the next one.
     if (kind === 'leave_busy') unsure.current = true
-    if (kind === 'not_author' && unsure.current) return null
+    if (unsure.current && NO_LONGER_A_WRITER.has(kind)) return null
     return result.failure
   }
 
@@ -308,7 +316,7 @@ function LeaveSection({
   )
 }
 
-/** Taking one's content away, and for an invited author leaving with or without it. */
+/** Taking one's content away, and for a writer who is not the site owner leaving with or without it. */
 export default function DataPanel({
   authUrl,
   refused,

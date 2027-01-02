@@ -6,7 +6,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -15,6 +15,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.author_data import repositories, service
+from app.content.interactions.cleanup import erase_deleted_account
+from app.core.writers import WritingStop
 from tests.auth_keys import jwks, make_keypair, sign
 from tests.integration.admin_client import (
     AUTHOR,
@@ -354,12 +356,54 @@ async def test_退出后只保留主页地址__公开过的账号注销(
     assert rows["author_profiles"] == []
 
 
+@pytest.mark.parametrize("swapped", [False, True], ids=["登记次序", "次序调换"])
+@pytest.mark.parametrize("left", [False, True], ids=["没退出", "已退出"])
+async def test_开始写作与注销同时发生__停写记录随注销删除(
+    postgres_url: str, db_session: AsyncSession, left: bool, swapped: bool
+) -> None:
+    await _seed_content(db_session)
+    await add_writer(db_session, STRANGER)
+    times = {
+        user_id: AT + timedelta(seconds=n) for n, user_id in enumerate((WRITER, WRITER_B, STRANGER))
+    }
+    db_session.add_all(WritingStop(user_id=who, stopped_at=at) for who, at in times.items())
+    await db_session.commit()
+    app = build_app(postgres_url)
+    if left:
+        await service.leave(db_session, WRITER, keep_published=False)
+        kept = (await stored_rows(db_session))["writing_stops"]
+        assert {row["user_id"] for row in kept} == set(times)
+    if swapped:
+        app.state.account_cleanups.reverse()
+
+    async with _notices(postgres_url, app) as client:
+        for _ in range(2):  # the notice may come again
+            assert await _notify(client, WRITER) == 204
+
+    rows = await stored_rows(db_session)
+    assert take_deletion_markers(rows) == [WRITER]
+    assert WRITER not in repr(rows)
+    # nobody else's
+    assert {row["user_id"]: row["stopped_at"] for row in rows["writing_stops"]} == {
+        who: at for who, at in times.items() if who != WRITER
+    }
+
+
+def test_账号注销后处理作者内容__恰有读者与作者两个清理(postgres_url: str) -> None:
+    cleanups = build_app(postgres_url).state.account_cleanups
+
+    author = service.account_cleanup(AUTHOR)
+    assert len(cleanups) == 2
+    assert cleanups[0] is erase_deleted_account
+    assert cleanups[1].__code__ is author.__code__
+
+
 @pytest.mark.parametrize("state", ["等待", "被退回"])
 async def test_退出与注销时删除没通过的资料__被退回后注销(
     postgres_url: str, db_session: AsyncSession, state: str
 ) -> None:
     await _seed_content(db_session)
-    app = build_app(postgres_url, author_profiles_enabled=True)
+    app = build_app(postgres_url, open_writing=True)
     name, bio, reason = "林二笔名", "还没通过的简介", "不能冒充别人"
     reviews = "/api/v1/admin/profile-reviews"
     profile = "/api/v1/admin/profile"

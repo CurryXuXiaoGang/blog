@@ -37,6 +37,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    open_writing_in,
 )
 from tests.integration.test_agent_drafts import _package
 
@@ -483,6 +484,7 @@ async def test_上传上限__受邀作者的上限(
     app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     await _add(db_session, *(_row(user_id=WRITER) for _ in range(20)))
 
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
@@ -502,6 +504,7 @@ async def test_上传上限__受邀作者总量(
     app: FastAPI, postgres_url: str, db_session: AsyncSession, bucket: Any, over: int
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     data = png(20, 10)
     used = _WRITER_LIMIT - len(data) + over
     await _add(db_session, *_filling(used, user_id=WRITER))
@@ -532,6 +535,7 @@ async def test_上传上限__全站满了(
 ) -> None:
     """The others' pool is full: 甲 is refused, the site owner is not."""
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     data = png(20, 10)
     others = _GUEST_LIMIT - _MB - len(data) + 1
     await _add(
@@ -565,6 +569,7 @@ async def test_上传上限__站长自己满了不影响别人(
     app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     data = png(20, 10)
     await _add(db_session, *_filling(_TOTAL_LIMIT - len(data) + 1, user_id=None))
 
@@ -596,6 +601,7 @@ async def test_上传上限__全站仍计退出后留下的图和删除不到30�
     left_by: str,
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     data = png(20, 10)
     await _add(
         db_session,
@@ -614,6 +620,7 @@ async def test_上传上限__全站刚好装得下且不计删除超过30天的(
     app: FastAPI, postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     data = png(20, 10)
     await _add(
         db_session,
@@ -670,6 +677,7 @@ async def test_上传上限__全站差一张时两个账号并发只成一个(
     app: FastAPI, postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     await add_writer(db_session, WRITER_B)
     data = png(20, 10)
     await _add(db_session, *_filling(_GUEST_LIMIT - len(data), user_id=REMOVED_OWNER))
@@ -696,6 +704,7 @@ async def test_图片按账号隔离__站长与别人同时用同一编号(
 ) -> None:
     """The two pools have a lock each, and the id is still taken once."""
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     media_id = uuid.uuid4()
 
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
@@ -781,6 +790,7 @@ async def test_图片按账号隔离__用别人的编号上传(
     actor: str,
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     await add_writer(db_session, WRITER_B)
     media_id = uuid.uuid4()
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
@@ -810,6 +820,7 @@ async def test_图片按账号隔离__代存图片编号被别人占了(
     app: FastAPI, postgres_url: str, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     data = png(20, 10)
     taken = package_media_id(data)
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
@@ -835,6 +846,7 @@ async def test_图片按账号隔离__代存图片编号被别人占了仍计入
     bucket: Any,
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     first, second = png(20, 10), png(30, 40)
     async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
         assert (await _put(writer, first, package_media_id(first))).status_code == 201

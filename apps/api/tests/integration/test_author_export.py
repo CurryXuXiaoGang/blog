@@ -32,6 +32,7 @@ from app.content.review.models import PostReview
 from app.core.errors import TooManyRequestsError
 from app.core.quota import ByteBudget
 from app.core.storage import StorageUnavailable
+from app.core.writers import WritingStop
 from tests.image_samples import png
 from tests.integration.admin_client import (
     AUTHOR,
@@ -83,7 +84,7 @@ def app(postgres_url: str, bucket: Any, monkeypatch: pytest.MonkeyPatch) -> Fast
         return
 
     monkeypatch.setattr("app.main.run_sweep", never)
-    return build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+    return build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT, open_writing=True)
 
 
 @pytest.fixture
@@ -460,6 +461,7 @@ async def test_导出自己的内容__导出内容_没有内容时只含资料(w
 
 
 async def test_导出自己的内容__超过次数与未登录(app: FastAPI, writer: httpx.AsyncClient) -> None:
+    app.state.settings.open_writing_enabled = False  # as a stranger is told then
     now = datetime(2026, 12, 1, 10, tzinfo=UTC)
     # 15 minutes apart, so that each one is a new export
     for minutes in (0, 15, 30):
@@ -1231,6 +1233,52 @@ async def test_直接打开下载地址被拒时回到页面__图片存储故障
     refused = await writer.get(_EXPORT)
     assert refused.status_code == 503, refused.text
     _back_to_page(await writer.get(_EXPORT, headers=_BROWSER), "refused=refused")
+
+
+@pytest.mark.parametrize(
+    ("who", "code"),
+    [
+        ("没登录", "unauthenticated"),
+        ("没开始写作", "not_started"),
+        ("被停写后退出", "writing_stopped"),
+        ("站长没过两步验证", "mfa_required"),
+        ("开关关着_没开始过_没开两步验证", "mfa_required"),
+        ("开关关着_没开始过_开了两步验证", "not_author"),
+        ("作者遇到图片存储不可用", "storage_unavailable"),
+    ],
+)
+async def test_网址里看不出某个人的状态__各种拒绝的网址都一样(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    bucket: Any,
+    who: str,
+    code: str,
+) -> None:
+    sub: str | None = STRANGER
+    mfa = False
+    if who == "没登录":
+        sub = None
+    elif who == "被停写后退出":
+        db_session.add(WritingStop(user_id=STRANGER, stopped_at=AT))
+        await db_session.commit()
+    elif who == "站长没过两步验证":
+        sub = AUTHOR
+    elif who.startswith("开关关着"):
+        app.state.settings.open_writing_enabled = False
+        mfa = code == "not_author"
+    elif who == "作者遇到图片存储不可用":
+        sub = WRITER
+        image = await _upload(writer)
+        bucket.delete_object(Bucket=BUCKET, Key=f"media/{uuid.UUID(image['id']).hex}.png")
+    cookie = {} if sub is None else {"Cookie": f"cx_access={token(sub=sub, mfa=mfa)}"}
+
+    async with same_app_client(app, sub=None) as client:
+        plain = await client.get(_EXPORT, headers=cookie)
+        opened = await client.get(_EXPORT, headers={**cookie, **_BROWSER})
+
+    assert plain.json()["code"] == code, plain.text  # it is this refusal that is looked at
+    _back_to_page(opened, "refused=refused")
 
 
 @pytest.mark.parametrize(

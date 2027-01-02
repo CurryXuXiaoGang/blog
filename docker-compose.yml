@@ -63,11 +63,13 @@ services:
       AUTHOR_ACCOUNT_ID: ${AUTHOR_ACCOUNT_ID:-}
       # empty means off
       AUTHOR_PROFILES_ENABLED: ${AUTHOR_PROFILES_ENABLED:-}
+      # anyone signed in may start writing; empty means off, and it needs the two settings above
+      OPEN_WRITING_ENABLED: ${OPEN_WRITING_ENABLED:-}
       # the site's own address; writes must carry it as Origin
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://blog.curryxu.com}
-      # view counts are off unless asked for, as in production
+      # view counts are off unless asked for; production turns them on (deploy/cfn/app.yaml)
       VIEW_COUNT_ENABLED: ${VIEW_COUNT_ENABLED:-false}
-      # likes and favorites too
+      # likes and favorites are off unless asked for
       REACTIONS_ENABLED: ${REACTIONS_ENABLED:-false}
       # images go to the s3 service above; the credentials are placeholders, never a real login
       MEDIA_BUCKET: curryxu-media-local

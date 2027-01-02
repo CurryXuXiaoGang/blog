@@ -13,10 +13,10 @@ vi.mock('@/lib/account/AccountEntryProvider', () => ({ useAccountEntry: vi.fn() 
 const is = (entry: AccountEntry) =>
   vi.mocked(useAccountEntry).mockReturnValue({ entry, authUrl: 'https://auth.example' })
 
-const draw = (lang: Lang = 'zh') =>
+const draw = (lang: Lang = 'zh', open?: boolean) =>
   render(
     <LanguageProvider initialLang={lang}>
-      <WriteEntry className="place" />
+      <WriteEntry className="place" open={open} />
     </LanguageProvider>,
   )
 
@@ -46,4 +46,34 @@ describe('首页的写文章入口', () => {
       expect(container).toBeEmptyDOMElement()
     },
   )
+})
+
+describe('首页的写文章入口：开放写作开启', () => {
+  const LOGIN = `https://auth.example/login?next=${encodeURIComponent(`${window.location.origin}/write`)}`
+
+  it.each([
+    ['zh', '写文章'],
+    ['en', 'Write'],
+  ] as const)('开启时没登录的人点写文章（%s）：指向登录页，登录后回到 /write', (lang, name) => {
+    is('signed-out')
+    draw(lang, true)
+
+    const link = screen.getByRole('link', { name })
+    expect(link).toHaveAttribute('href', LOGIN)
+    expect(link).toHaveClass('place')
+  })
+
+  it.each(['pending', 'signed-in'] as const)('开启时始终显示，指向 /write（%s）', (entry) => {
+    is(entry)
+    draw('zh', true)
+
+    expect(screen.getByRole('link', { name: '写文章' })).toHaveAttribute('href', '/write')
+  })
+
+  it('读不出开关时：没登录的人看不到入口', () => {
+    is('signed-out')
+    const { container } = draw('zh', false)
+
+    expect(container).toBeEmptyDOMElement()
+  })
 })

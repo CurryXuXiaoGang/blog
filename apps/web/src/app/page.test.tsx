@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
-import { listAuthors, listPosts } from '@/lib/api-client'
+import { renderToString } from 'react-dom/server'
+import { getOpenWriting, listPosts } from '@/lib/api-client'
 import { LanguageProvider, useI18n } from '@/lib/i18n/LanguageProvider'
 import type { Lang } from '@/lib/i18n/lang'
 import HomePage, { generateMetadata } from './page'
 
-vi.mock('@/lib/api-client', () => ({ listAuthors: vi.fn(), listPosts: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({ getOpenWriting: vi.fn(), listPosts: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -14,26 +15,6 @@ vi.mock('next/navigation', async (importOriginal) => ({
 }))
 
 const listPostsMock = vi.mocked(listPosts)
-const listAuthorsMock = vi.mocked(listAuthors)
-
-const author = (name: string, handle: string, postCount: number) => ({
-  name,
-  handle,
-  postCount,
-  bio: '',
-})
-
-function givenAuthors(...items: ReturnType<typeof author>[]) {
-  listAuthorsMock.mockResolvedValue({ data: { items } } as never)
-}
-
-/** The switch off, which is how the site starts. */
-function givenNoAuthors() {
-  listAuthorsMock.mockResolvedValue({ response: new Response(null, { status: 404 }) } as never)
-}
-
-const authorCard = () =>
-  screen.getByRole('heading', { level: 1 }).parentElement!.nextElementSibling as HTMLElement
 
 function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
   return {
@@ -78,6 +59,14 @@ async function renderEnglish(page?: string) {
   )
 }
 
+const INTRO = /这是 curry 的个人博客|这里记录技术思考与学习笔记|personal blog|Notes on technology/
+
+/** The links of the category navigation, as text and address. */
+const navLinks = (name = '分类') =>
+  within(screen.getByRole('navigation', { name }))
+    .getAllByRole('link')
+    .map((link) => [link.textContent, link.getAttribute('href')])
+
 /** The list card is the only section on the home page. */
 function listCard(container: HTMLElement) {
   return within(container.querySelector('section')!)
@@ -102,10 +91,23 @@ function expectOneWarning(logged: string[], fields: object): void {
   expect(logged[0]).not.toMatch(/secret/)
 }
 
+const openWritingMock = vi.mocked(getOpenWriting)
+
+/** What the API says about open writing: 404 is its answer while it is switched off. */
+function givenOpenWriting(status: 200 | 404 | 500 | undefined) {
+  openWritingMock.mockResolvedValue(
+    (status === 200
+      ? { data: { guidelinesVersion: '2027-01-01' }, response: new Response(null, { status }) }
+      : status === undefined
+        ? { error: new TypeError('fetch failed') }
+        : { error: {}, response: new Response(null, { status }) }) as never,
+  )
+}
+
 beforeEach(() => {
   listPostsMock.mockReset()
-  listAuthorsMock.mockReset()
-  givenNoAuthors()
+  openWritingMock.mockReset()
+  givenOpenWriting(404)
   givenRequest('zh-CN')
   document.title = ''
 })
@@ -115,9 +117,9 @@ afterEach(() => vi.restoreAllMocks())
 describe('首页最新文章列表', () => {
   it('首页最新文章列表 / 按发布时间倒序：每项有标题链接、摘要、日期与阅读时长', async () => {
     givenPosts([post('newer', '较新的一篇'), post('older', '较早的一篇')])
-    await renderHome()
+    const { container } = await renderHome()
 
-    const items = screen.getAllByRole('listitem')
+    const items = listCard(container).getAllByRole('listitem')
     expect(items).toHaveLength(2)
 
     const links = within(items[0]!).getAllByRole('link')
@@ -134,9 +136,9 @@ describe('首页最新文章列表', () => {
     givenPosts([
       { ...post('a', '甲', 'en'), author: { name: '林一', handle: 'linyi', departed: false } },
     ])
-    await renderEnglish()
+    const { container } = await renderEnglish()
 
-    const item = screen.getByRole('listitem')
+    const item = listCard(container).getByRole('listitem')
     expect(within(item).getAllByRole('link')).toHaveLength(2)
     const byline = within(item).getByRole('link', { name: '林一' })
     expect(byline).toHaveAttribute('href', '/authors/linyi/')
@@ -149,9 +151,9 @@ describe('首页最新文章列表', () => {
     ['旧接口的回应没有 author', undefined],
   ])('首页最新文章列表 / 没有资料的归属：%s时元信息行与原来一样', async (_, author) => {
     givenPosts([{ ...post('a', '甲'), author: author as null }])
-    await renderHome()
+    const { container } = await renderHome()
 
-    const item = screen.getByRole('listitem')
+    const item = listCard(container).getByRole('listitem')
     expect(within(item).getAllByRole('link')).toHaveLength(1)
     expect(within(item).getByText('2026-12-27').parentElement!.textContent).toBe(
       '2026-12-27 · 约 6 分钟读完',
@@ -200,16 +202,14 @@ describe('英文界面的首页', () => {
   const tab = async (page?: string) =>
     (await generateMetadata({ searchParams: Promise.resolve(page ? { page } : {}) })).title
 
-  it('英文界面的文字 / 首页：标题、简介、列表、分页与标签标题', async () => {
+  it('英文界面的文字 / 首页：标题、列表、分页与标签标题，没有介绍', async () => {
     givenPosts([{ ...post('a', '甲'), readingMinutes: 1 }], 11)
-    await renderEnglish()
+    const { container } = await renderEnglish()
 
     expect(screen.getByRole('heading', { level: 1, name: 'Blog' })).toBeInTheDocument()
-    expect(
-      screen.getByText('curry’s personal blog, with notes on technology and things I’m learning.'),
-    ).toBeInTheDocument()
+    expect(screen.queryByText(INTRO)).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 2, name: 'Latest posts' })).toBeInTheDocument()
-    expect(screen.getByRole('listitem')).toHaveTextContent('2026-12-27 · 1 min read')
+    expect(listCard(container).getByRole('listitem')).toHaveTextContent('2026-12-27 · 1 min read')
     const pager = within(screen.getByRole('navigation', { name: 'Pagination' }))
     expect(pager.getByText('Page 1')).toBeInTheDocument()
     expect(pager.getByRole('link', { name: 'Next' })).toBeInTheDocument()
@@ -244,13 +244,13 @@ describe('英文界面的首页', () => {
 
   it('内容保持原文并标明语言：标题与摘要是 zh-CN，换语言只换界面文字与标签', async () => {
     givenPosts([post('a', '甲')])
-    await renderEnglish()
+    const { container } = await renderEnglish()
 
     const title = screen.getByRole('heading', { level: 3, name: '甲' })
     const summary = screen.getByText('甲的摘要')
     expect(title).toHaveAttribute('lang', 'zh-CN')
     expect(summary).toHaveAttribute('lang', 'zh-CN')
-    expect(screen.getByRole('listitem')).not.toHaveAttribute('lang')
+    expect(listCard(container).getByRole('listitem')).not.toHaveAttribute('lang')
 
     fireEvent.click(screen.getByRole('button', { name: 'to zh' }))
 
@@ -277,27 +277,43 @@ describe('英文界面的首页', () => {
   )
 })
 
-describe('首页版式', () => {
-  it('首页版式 / 阅读顺序不随版式改变：h1、搜索框、作者卡片、列表卡片', async () => {
+describe('首页最新文章列表 / 没有介绍', () => {
+  it.each(['zh', 'en'] as const)(
+    '首页最新文章列表 / 没有介绍：%s 页面上没有介绍文字',
+    async (lang) => {
+      givenPosts([post('a', '甲')])
+      const home = await HomePage({ searchParams: Promise.resolve({}) })
+      render(<LanguageProvider initialLang={lang}>{home}</LanguageProvider>)
+
+      expect(screen.queryByText(INTRO)).not.toBeInTheDocument()
+    },
+  )
+})
+
+describe('分类导航', () => {
+  it('分类导航 / 还没有的功能不出现：整个首页没有排行榜、最热、喜欢', async () => {
     givenPosts([post('a', '甲')])
-    const { container } = await renderHome()
+    await renderHome()
+
+    expect(screen.queryByText(/排行榜|最热|喜欢/)).not.toBeInTheDocument()
+  })
+})
+
+describe('首页版式', () => {
+  it('首页版式 / 阅读顺序不随版式改变：h1、搜索框、分类导航、列表卡片', async () => {
+    givenPosts([post('a', '甲')])
+    await renderHome()
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
 
     const h1 = screen.getByRole('heading', { level: 1, name: '博客' })
     const search = h1.nextElementSibling!
     expect(search).toBe(screen.getByRole('search'))
-    const author = h1.parentElement!.nextElementSibling!
-    const list = author.nextElementSibling!
-    expect(author.tagName).toBe('DIV')
+    const categories = h1.parentElement!.nextElementSibling!
+    expect(categories).toBe(screen.getByRole('navigation', { name: '分类' }))
+    const list = categories.nextElementSibling!
     expect(list.tagName).toBe('SECTION')
-
-    const name = within(author as HTMLElement).getByText('curry')
-    expect(name.tagName).not.toBe('P')
-    expect(container.querySelector('p')).toHaveTextContent(
-      '这是 curry 的个人博客，记录技术思考与学习笔记。',
-    )
-    expect(author).toContainElement(container.querySelector('p'))
+    expect(list.nextElementSibling).toBeNull()
     expect(
       within(list as HTMLElement).getByRole('heading', { level: 2, name: '最新文章' }),
     ).toBeInTheDocument()
@@ -351,9 +367,9 @@ describe('空状态与读取失败', () => {
     const { container } = await renderHome()
 
     expect(listCard(container).getByText('还没有文章')).toBeInTheDocument()
-    expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
-    // Only the two entry links: nothing to page through.
-    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['标签', '归档'])
+    expect(listCard(container).queryByRole('listitem')).not.toBeInTheDocument()
+    // Nothing to page through, and no entry links of the card's own.
+    expect(listCard(container).queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('空状态与读取失败 / 文章数据读不到：列表卡片里有提示与「重试」', async () => {
@@ -361,7 +377,8 @@ describe('空状态与读取失败', () => {
     const { container } = await renderHome()
 
     expect(screen.getByRole('heading', { level: 1, name: '博客' })).toBeInTheDocument()
-    expect(screen.getByText('这是 curry 的个人博客，记录技术思考与学习笔记。')).toBeInTheDocument()
+    expect(screen.queryByText(INTRO)).not.toBeInTheDocument()
+    expect(navLinks()).toHaveLength(12)
     expect(listCard(container).getByText('文章暂时读不出来，请稍后重试')).toBeInTheDocument()
     expect(listCard(container).getByRole('link', { name: '重试' })).toHaveAttribute('href', '/')
   })
@@ -398,25 +415,24 @@ describe('首页入口', () => {
     ['有文章', () => givenPosts([post('a', '甲')])],
     ['没有文章', () => givenPosts([], 0)],
     ['读取失败', givenFailure],
-  ])('首页入口 / %s：标题行有「标签」与「归档」', async (_, given) => {
+  ])('首页入口 / %s：分类导航末两项是「全部标签」与「归档」', async (_, given) => {
     given()
-    const { container } = await renderHome()
+    await renderHome()
 
-    const row = screen.getByRole('heading', { level: 2, name: '最新文章' }).parentElement!
-    expect(container.querySelector('section')).toContainElement(row)
-    const links = within(row).getAllByRole('link')
-    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-      ['标签', '/tags'],
+    expect(navLinks().slice(-2)).toEqual([
+      ['全部标签', '/tags'],
       ['归档', '/archive'],
     ])
   })
 
-  it('首页入口 / 英文界面：Tags 与 Archive', async () => {
+  it('首页入口 / 英文界面：All tags 与 Archive', async () => {
     givenPosts([post('a', '甲')])
     await renderEnglish()
 
-    expect(screen.getByRole('link', { name: 'Tags' })).toHaveAttribute('href', '/tags')
-    expect(screen.getByRole('link', { name: 'Archive' })).toHaveAttribute('href', '/archive')
+    expect(navLinks('Categories').slice(-2)).toEqual([
+      ['All tags', '/tags'],
+      ['Archive', '/archive'],
+    ])
   })
 })
 
@@ -548,75 +564,45 @@ describe('首页的简介与规范地址', () => {
   })
 })
 
-const INTRO = '这是 curry 的个人博客，记录技术思考与学习笔记。'
+describe('首页的写文章入口', () => {
+  const entries = () => screen.queryAllByRole('link', { name: '写文章' })
 
-describe('首页作者列表', () => {
-  it('首页作者列表 / 两位以上：新简介与「作者」列表，按接口顺序', async () => {
+  it('开启时：服务端画出的首页就有一个「写文章」，指向 /write', async () => {
     givenPosts([post('a', '甲')])
-    givenAuthors(author('curry', 'curry', 3), author('林一', 'linyi', 1))
-    await renderHome()
+    givenOpenWriting(200)
+    const html = renderToString(await HomePage({ searchParams: Promise.resolve({}) }))
 
-    const card = within(authorCard())
-    expect(card.getByRole('heading', { level: 2, name: '作者' })).toBeInTheDocument()
-    expect(card.getByText('这里记录技术思考与学习笔记。')).toBeInTheDocument()
-    expect(screen.queryByText(INTRO)).not.toBeInTheDocument()
-    expect(card.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'curry3 篇',
-      '林一1 篇',
-    ])
-    expect(card.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
-      '/authors/curry/',
-      '/authors/linyi/',
+    const page = new DOMParser().parseFromString(html, 'text/html')
+    expect([...page.querySelectorAll('a[href="/write"]')].map((a) => a.textContent)).toEqual([
+      '写文章',
     ])
   })
 
-  it('首页作者列表 / 两位以上，英文界面：笔名不翻译', async () => {
+  it('关闭时：首页没有指向 /write 的链接，不记日志', async () => {
     givenPosts([post('a', '甲')])
-    givenAuthors(author('curry', 'curry', 3), author('林一', 'linyi', 1))
-    await renderEnglish()
+    const logged = captureLog()
+    const { container } = await renderHome()
 
-    const card = within(authorCard())
-    expect(card.getByRole('heading', { level: 2, name: 'Authors' })).toBeInTheDocument()
-    expect(card.getByText('Notes on technology and things I’m learning.')).toBeInTheDocument()
-    expect(card.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'curry3 posts',
-      '林一1 post',
-    ])
-  })
-
-  it('首页作者列表 / 只有站长：现有卡片，名字链到主页，没有「作者」列表', async () => {
-    givenPosts([post('a', '甲')])
-    givenAuthors(author('curry', 'curry', 3))
-    await renderHome()
-
-    const card = within(authorCard())
-    expect(card.getByRole('link', { name: 'curry' })).toHaveAttribute('href', '/authors/curry/')
-    expect(card.getByText(INTRO)).toBeInTheDocument()
-    expect(card.queryByRole('heading')).not.toBeInTheDocument()
-    expect(card.queryByRole('list')).not.toBeInTheDocument()
+    expect(openWritingMock).toHaveBeenCalledTimes(1)
+    expect(entries()).toHaveLength(0)
+    expect(container.querySelector('a[href="/write"]')).toBeNull()
+    expect(logged).toEqual([])
   })
 
   it.each([
-    ['开关关闭（404）', givenNoAuthors, false],
-    [
-      '接口 500',
-      () =>
-        listAuthorsMock.mockResolvedValue({
-          response: new Response(null, { status: 500 }),
-        } as never),
-      true,
-    ],
-    ['超时', () => listAuthorsMock.mockResolvedValue({ error: new TypeError('x') } as never), true],
-  ])('首页作者列表 / 作者列表读不出来：%s时卡片与今天一样', async (_, given, warns) => {
-    givenPosts([post('a', '甲')])
-    given()
-    const logged = captureLog()
-    await renderHome()
+    [500, 500],
+    [undefined, 'TypeError'],
+  ] as const)(
+    '读不出开关时（%s）：照常显示首页，没有「写文章」，记一条 warn',
+    async (status, reason) => {
+      givenPosts([post('a', '甲')])
+      givenOpenWriting(status)
+      const logged = captureLog()
+      await renderHome()
 
-    expect(authorCard().textContent).toBe(`curry${INTRO}`)
-    expect(within(authorCard()).queryByRole('link')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 3, name: '甲' })).toBeInTheDocument()
-    expect(logged).toHaveLength(warns ? 1 : 0)
-    expect(listAuthorsMock.mock.calls[0]![0]!.signal).toBeInstanceOf(AbortSignal)
-  })
+      expect(screen.getByRole('link', { name: '甲' })).toBeInTheDocument()
+      expect(entries()).toHaveLength(0)
+      expectOneWarning(logged, { page: 'home', reason })
+    },
+  )
 })

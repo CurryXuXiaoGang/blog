@@ -32,7 +32,7 @@ function requireEnv(name: string): string {
 }
 
 /** Runs `docker compose` against the e2e stack. No shell, so nothing is expanded. */
-export function compose(args: string[], input?: string): void {
+export function compose(args: string[], input?: string, env?: Record<string, string>): void {
   execFileSync(
     'docker',
     [
@@ -43,8 +43,18 @@ export function compose(args: string[], input?: string): void {
       requireEnv('E2E_COMPOSE_FILE'),
       ...args,
     ],
-    { input, stdio: ['pipe', 'pipe', 'pipe'] },
+    { input, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } },
   )
+}
+
+/**
+ * Switches open writing on or off, which takes a new api container; the suite runs with it off, as
+ * the site does. Whoever switches it on switches it off again (add-open-writing design D23).
+ */
+export function openWriting(on: boolean): void {
+  compose(['up', '-d', '--wait', '--no-deps', 'api'], undefined, {
+    OPEN_WRITING_ENABLED: on ? 'true' : '',
+  })
 }
 
 /** SQL goes through stdin, where psql expands :'name' into a quoted literal. */
@@ -246,9 +256,14 @@ export function seedWriter(userId: string): void {
   psql(`INSERT INTO authors (user_id) VALUES (:'userId');`, { userId })
 }
 
-/** Takes every invited writer off the list, with the addresses kept for those who have left. */
+/** Stops an account's writing, as the site owner would. */
+export function stopWriter(userId: string): void {
+  psql(`INSERT INTO writing_stops (user_id, stopped_at) VALUES (:'userId', now());`, { userId })
+}
+
+/** Takes every invited writer off the list, with the stops and the addresses of those who left. */
 export function clearWriters(): void {
-  psql('DELETE FROM authors; TRUNCATE retired_handles;')
+  psql('DELETE FROM authors; TRUNCATE retired_handles, writing_stops;')
 }
 
 /** Points an image's row at an object that is not there: reading it fails. */

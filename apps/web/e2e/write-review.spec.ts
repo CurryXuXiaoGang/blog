@@ -18,6 +18,7 @@ import {
   clearAuthors,
   clearPosts,
   clearWorkingCopies,
+  openWriting,
   removeWriter,
   seedAuthor,
 } from './seed'
@@ -105,6 +106,10 @@ async function signInWriter(context: BrowserContext) {
   addWriter(writer)
   await signIn(context, 'writer', { account: writer })
 }
+
+// A writer on the list writes only while open writing is on (add-open-writing design D22).
+test.beforeAll(() => openWriting(true))
+test.afterAll(() => openWriting(false))
 
 /** The profile the site owner approves along with a post. */
 const seedProfile = () => seedAuthor({ userId: writer, handle: 'sample', name: '示例作者' })

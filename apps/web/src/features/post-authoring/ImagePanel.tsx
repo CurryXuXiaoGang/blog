@@ -7,7 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import type { AdminApi } from '@/lib/admin-api'
 import type { MediaUsage } from '@/lib/api-client'
 import { htmlLang, type Lang } from '@/lib/i18n/lang'
-import AuthNotice from './AuthNotice'
+import AuthNotice, { isIdentityFailure } from './AuthNotice'
 import {
   getAlt,
   insertImage,
@@ -296,8 +296,9 @@ export default function ImagePanel(props: Props) {
   /** 语法被去掉的收起来，数据还留着 */
   const shown = items.filter((item) => !item.url || body.includes(item.url))
   const stopped = shown.some((item) => stopsQueue(item.failure))
+  // Said once beside the images, with what can be done about it.
   const login = shown.find(
-    ({ failure }) => failure?.kind === 'login_required' || failure?.kind === 'mfa_required',
+    ({ failure }) => failure && isIdentityFailure(failure) && failure.kind !== 'auth_unavailable',
   )?.failure
 
   return (

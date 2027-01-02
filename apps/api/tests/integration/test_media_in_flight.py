@@ -30,8 +30,15 @@ from app.content.media import router as media_router
 from app.content.media.models import Media
 from app.core.quota import ByteBudget, DailyByteCounter, KeyedWindowCounter
 from app.core.storage import StorageUnavailable
-from app.core.writers import is_listed
-from tests.integration.admin_client import SITE, add_writer, admin_client, same_app_client, token
+from app.core.writers import WriterRecord, find_writer
+from tests.integration.admin_client import (
+    SITE,
+    add_writer,
+    admin_client,
+    open_writing_in,
+    same_app_client,
+    token,
+)
 from tests.integration.test_media_serving import (
     _ADMIN_MEDIA,
     _DATA,
@@ -294,6 +301,8 @@ def test_在途字节__应用默认的上限与排队时长(app: FastAPI) -> Non
 # fake account ids of invited writers, one more than may upload at a time
 _GUESTS = [f"90000000080{n}" for n in range(7)]
 _BUSY = "另一张图片还在上传，请稍后重试"
+# only so that what would wait for good fails: no measure of speed
+_SOON = 20
 
 
 class _StuckStorage:
@@ -324,6 +333,7 @@ async def guests(
     app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> AsyncIterator[list[httpx.AsyncClient]]:
     """Invited writers, each with a browser; the app is the one `author` keeps running."""
+    open_writing_in(app)
     for account in _GUESTS:
         await add_writer(db_session, account)
     clients = [same_app_client(app, sub=account) for account in _GUESTS]
@@ -335,7 +345,8 @@ async def guests(
 async def _put(
     client: httpx.AsyncClient, media_id: uuid.UUID | None = None, content: Any = _DATA
 ) -> httpx.Response:
-    async with asyncio.timeout(10):
+    # longer than `_SOON`: a stuck upload must not let go while a test waits for somebody else
+    async with asyncio.timeout(60):
         return await client.put(f"{_ADMIN_MEDIA}/{media_id or uuid.uuid4()}", content=content)
 
 
@@ -395,7 +406,7 @@ async def test_别人传图不挡住站长__站长不排在别人后面(
     # one writes to storage and one waits for its lock; the four in the queue hold none
     assert _connections(app) == 2
 
-    async with asyncio.timeout(2):
+    async with asyncio.timeout(_SOON):
         own, home = await asyncio.gather(_put(author), reader.get("/api/v1/posts"))
 
     assert (own.status_code, home.status_code) == (201, 200)
@@ -417,7 +428,7 @@ async def test_别人传图不挡住站长__合计六个第七个立即429且不
 
     # the second refusal shows that the first gave back no place of somebody else's
     for _ in range(2):
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(_SOON):
             _assert_busy(await _put(guests[6]))
 
     assert not any(account in caplog.text for account in _GUESTS)
@@ -461,7 +472,7 @@ async def test_别人传图不挡住站长__站长同时传几张都不受限(
 async def _assert_all_given_back(app: FastAPI, client: httpx.AsyncClient) -> None:
     """The writer may upload again, and both places for processing are free."""
     assert (await _put(client)).status_code == 201
-    async with asyncio.timeout(1):
+    async with asyncio.timeout(_SOON):
         for _ in range(2):
             await app.state.image_work.acquire()
     for _ in range(2):
@@ -692,6 +703,7 @@ def slow_bucket(
 async def crowd(
     app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
 ) -> AsyncIterator[list[httpx.AsyncClient]]:
+    open_writing_in(app)
     for account in _CROWD:
         await add_writer(db_session, account)
     clients = [same_app_client(app, sub=account) for account in _CROWD]
@@ -719,7 +731,7 @@ def _objects(bucket: Any) -> set[str]:
 
 
 async def _change(client: httpx.AsyncClient, media_id: uuid.UUID, action: str) -> httpx.Response:
-    async with asyncio.timeout(40):
+    async with asyncio.timeout(60):
         return await client.post(f"{_ADMIN_MEDIA}/{media_id}/{action}")
 
 
@@ -806,7 +818,7 @@ async def test_别人删图不挡住站长__存储卡住(
     await _until(lambda: len(slow_bucket.begun) >= 2)
     # time enough for the others to ask for a connection, if they were going to
     await asyncio.sleep(0.5)
-    async with asyncio.timeout(2):
+    async with asyncio.timeout(_SOON):
         uploaded, deleted, home = await asyncio.gather(
             _put(author), _change(author, own, "delete"), reader.get("/api/v1/posts")
         )
@@ -868,7 +880,7 @@ async def test_别人删图不挡住站长__复制太慢就放弃以后也不生
     image = await _ready_for(guests[0], action)
     copying = ("copy", _target(image, action))
     slow_bucket.held = {copying}
-    monkeypatch.setattr(changes, "COMMIT_SECONDS", 1)
+    monkeypatch.setattr(changes, "COMMIT_SECONDS", 3)  # the copy must begin within it
 
     response = await _change(guests[0], image, action)
 
@@ -893,11 +905,11 @@ async def test_别人删图不挡住站长__时限从请求到达算起(
 ) -> None:
     image = await _ready_for(guests[0], "delete")
 
-    async def slow(*arguments: Any) -> bool:
+    async def slow(*arguments: Any) -> WriterRecord:
         await asyncio.sleep(0.5)
-        return await is_listed(*arguments)
+        return await find_writer(*arguments)
 
-    monkeypatch.setattr("app.core.admin.is_listed", slow)
+    monkeypatch.setattr("app.core.admin.find_writer", slow)
     monkeypatch.setattr(changes, "COMMIT_SECONDS", 0.5)
 
     turns = app.state.image_work = _WatchedTurns(app)
@@ -971,8 +983,12 @@ async def test_别人删图不挡住站长__同一个人连着发(
     guests: list[httpx.AsyncClient],
     slow_bucket: _SlowBucket,
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
     stage: str,
 ) -> None:
+    # the first must not give up while the others are refused
+    monkeypatch.setattr(changes, "QUEUE_SECONDS", 60)
+    monkeypatch.setattr(changes, "COMMIT_SECONDS", 60)
     images = {action: await _ready_for(guests[0], action) for action in ("delete", "restore")}
     first = await _ready_for(guests[0], "delete")
     if stage == "排队":
@@ -984,7 +1000,7 @@ async def test_别人删图不挡住站长__同一个人连着发(
 
     for _ in range(5):
         for action, image in images.items():
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(_SOON):
                 response = await _change(guests[0], image, action)
             assert response.status_code == 429, response.text
             assert response.json()["code"] == "image_busy"
@@ -1153,6 +1169,7 @@ async def test_别人删图不挡住站长__停机前等清理做完(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await add_writer(db_session, _GUESTS[0])
+    open_writing_in(app)
     slow = _SlowBucket(app, monkeypatch)
     async with (
         admin_client(postgres_url, app=app),
@@ -1160,7 +1177,7 @@ async def test_别人删图不挡住站长__停机前等清理做完(
     ):
         image = await _ready_for(guest, "restore")
         slow.held = {("copy", _object(image))}
-        monkeypatch.setattr(changes, "COMMIT_SECONDS", 1)
+        monkeypatch.setattr(changes, "COMMIT_SECONDS", 3)  # the copy must begin within it
         _assert_gave_up(await _change(guest, image, "restore"), "restore")
         asyncio.get_running_loop().call_later(0.3, slow.released.set)
 

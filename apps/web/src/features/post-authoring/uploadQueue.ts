@@ -4,7 +4,7 @@
  */
 import type { AdminFailure, AdminResult } from '@/lib/admin-api'
 import type { AdminMedia, MediaUsage } from '@/lib/api-client'
-import { identityKey, isIdentityFailure } from './AuthNotice'
+import { identityProblem, isIdentityFailure } from './AuthNotice'
 import type { Problem } from './messages'
 import type { Added } from './imageMarkdown'
 import type { ProcessedImage } from './processImage'
@@ -40,6 +40,9 @@ export type Place = { at: number; text: string }
 /** 这样的失败，后面排队的试了也一样 */
 export const stopsQueue = (failure: AdminFailure | undefined) =>
   failure?.kind === 'login_required' ||
+  failure?.kind === 'not_started' ||
+  failure?.kind === 'writing_stopped' ||
+  failure?.kind === 'writing_paused' ||
   failure?.kind === 'too_fast' ||
   (failure?.kind === 'refused' && failure.stops === true)
 
@@ -62,7 +65,7 @@ function reason(failure: AdminFailure): Problem {
   if (failure.kind === 'too_fast') return tooFastProblem(failure.seconds)
   if (failure.kind === 'network') return { key: 'noConnection' }
   if (failure.kind === 'timeout') return { key: 'slowTimeout' }
-  return { key: isIdentityFailure(failure) ? identityKey(failure.kind) : 'serverBroke' }
+  return isIdentityFailure(failure) ? identityProblem(failure) : { key: 'serverBroke' }
 }
 
 export function createUploadQueue(deps: Deps) {

@@ -28,10 +28,12 @@ class Settings(BaseSettings):
     public_site_url: str = Field("https://blog.curryxu.com", pattern=_ORIGIN_PATTERN)
     # the login service: issuer of the access tokens and source of its public keys
     auth_service_url: str = Field("https://curryxu.com", pattern=_ORIGIN_PATTERN)
-    # the one account allowed to write; unset means nobody is
+    # the site owner's account; unset means nobody may write
     author_account_id: SecretStr | None = None
     # bylines, author pages and profile editing; off until the privacy policy covers them
     author_profiles_enabled: bool = False
+    # whoever is signed in may start writing; read `open_writing`, not this
+    open_writing_enabled: bool = False
     # image storage: no bucket means uploads are unavailable. The endpoint is for local stand-ins
     # only; without it boto3 talks to AWS, which only production may do (core/storage.py)
     media_bucket: str | None = None
@@ -53,7 +55,7 @@ class Settings(BaseSettings):
     def _empty_is_unset(cls, value: object) -> object:
         return None if value == "" else value
 
-    @field_validator("author_profiles_enabled", mode="before")
+    @field_validator("author_profiles_enabled", "open_writing_enabled", mode="before")
     @classmethod
     def _empty_is_off(cls, value: object) -> object:
         return False if value == "" else value
@@ -94,6 +96,16 @@ class Settings(BaseSettings):
             database=self.db_name,
             query={"sslmode": self.db_sslmode, "sslrootcert": self.db_sslrootcert},
         ).render_as_string(hide_password=False)
+
+    @property
+    def open_writing(self) -> bool:
+        # without profiles a writer's post would carry no byline; without a configured owner the
+        # owner would be taken for just another writer
+        return (
+            self.open_writing_enabled
+            and self.author_profiles_enabled
+            and self.author_account_id is not None
+        )
 
     @property
     def is_production(self) -> bool:

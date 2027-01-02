@@ -64,6 +64,11 @@ Parameters:
     AllowedValues: ['true', 'false']
     Default: 'true'
     Description: 作者资料功能开关（署名、作者主页、资料维护）；打开前先对照隐私政策核对
+  OpenWritingEnabled:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: 开放写作开关（登录的人都能开始写作）；作者资料开关开着且配置了站长账号才生效，打开前先核对设计里的清单
 
 Conditions:
   HasApi: !Not [!Equals [!Ref ApiImageTag, '']]
@@ -151,6 +156,8 @@ Resources:
               - { Name: CORS_ALLOW_ORIGIN, Value: 'https://curryxu.com' }
               - { Name: MEDIA_BUCKET, Value: !Ref MediaBucketName }
               - { Name: AUTHOR_PROFILES_ENABLED, Value: !Ref AuthorProfilesEnabled }
+              - { Name: OPEN_WRITING_ENABLED, Value: !Ref OpenWritingEnabled }
+              - { Name: VIEW_COUNT_ENABLED, Value: 'true' }
             Secrets:
               - { Name: DB_USER, ValueFrom: !Sub '${DbSecretArn}:username::' }
               - { Name: DB_PASSWORD, ValueFrom: !Sub '${DbSecretArn}:password::' }

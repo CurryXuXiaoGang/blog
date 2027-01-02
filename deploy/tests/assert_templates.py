@@ -992,6 +992,8 @@ def test_app_api_environment_and_secrets_exact():
         {'Name': 'DB_NAME', 'Value': 'blog'},
         {'Name': 'DB_PORT', 'Value': '5432'},
         {'Name': 'MEDIA_BUCKET', 'Value': {'Ref': 'MediaBucketName'}},
+        {'Name': 'OPEN_WRITING_ENABLED', 'Value': {'Ref': 'OpenWritingEnabled'}},
+        {'Name': 'VIEW_COUNT_ENABLED', 'Value': 'true'},
     ], 'api 环境变量不符：{}'.format(api.get('Environment'))
     assert sorted(api.get('Secrets', []), key=lambda e: e.get('Name', '')) == [
         # 条件项没有 Name，排在最前
@@ -1010,6 +1012,14 @@ def test_app_author_profiles_switch():
     param.pop('Description', None)
     assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'true'}, \
         '参数 AuthorProfilesEnabled 不符：{}'.format(param)
+
+
+@register('开放写作开关 / 应用栈参数只取 true 或 false，默认关闭')
+def test_app_open_writing_switch():
+    param = dict(_load_app().get('Parameters', {}).get('OpenWritingEnabled', {}))
+    param.pop('Description', None)
+    assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'false'}, \
+        '参数 OpenWritingEnabled 不符：{}'.format(param)
 
 
 @register('站点任务只接受来自负载均衡的连接 / 站点把接口请求发给任务内的回环地址')
