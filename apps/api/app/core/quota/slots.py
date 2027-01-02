@@ -60,3 +60,40 @@ class Places:
         self._taken[key] -= 1
         if not self._taken[key]:
             del self._taken[key]
+
+
+class Turns:
+    """At most `per_key` places for each key at a time, and no limit together. Who finds the key's
+    taken waits up to `wait_seconds`, in the order of asking. A key is remembered only while a
+    place of its is taken or waited for."""
+
+    def __init__(self, per_key: int, *, wait_seconds: float) -> None:
+        self.per_key = per_key
+        self.wait_seconds = wait_seconds
+        self._keys: dict[str, asyncio.Semaphore] = {}
+        self._users: Counter[str] = Counter()  # holding or waiting
+
+    async def enter(self, key: str) -> bool:
+        """True when there was a place in time: `leave(key)` is then the caller's, and only then."""
+        free = self._keys.get(key)
+        if free is None:
+            free = self._keys[key] = asyncio.Semaphore(self.per_key)
+        self._users[key] += 1
+        try:
+            async with asyncio.timeout(self.wait_seconds):
+                await free.acquire()
+        except BaseException as error:
+            self._forget(key)
+            if isinstance(error, TimeoutError):
+                return False
+            raise
+        return True
+
+    def leave(self, key: str) -> None:
+        self._keys[key].release()
+        self._forget(key)
+
+    def _forget(self, key: str) -> None:
+        self._users[key] -= 1
+        if not self._users[key]:
+            del self._users[key], self._keys[key]
