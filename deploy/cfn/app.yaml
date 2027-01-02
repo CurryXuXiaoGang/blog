@@ -151,6 +151,7 @@ Resources:
               - { Name: CORS_ALLOW_ORIGIN, Value: 'https://curryxu.com' }
               - { Name: MEDIA_BUCKET, Value: !Ref MediaBucketName }
               - { Name: AUTHOR_PROFILES_ENABLED, Value: !Ref AuthorProfilesEnabled }
+              - { Name: REACTIONS_ENABLED, Value: 'true' }
               - { Name: VIEW_COUNT_ENABLED, Value: 'true' }
             Secrets:
               - { Name: DB_USER, ValueFrom: !Sub '${DbSecretArn}:username::' }
