@@ -38,6 +38,36 @@ test('阅读量默认关闭 / 打开开关：文章页显示阅读量，中英�
   await expect(page.getByRole('article').getByText('1,234 views', { exact: true })).toBeVisible()
 })
 
+test('文章页显示阅读量 / 关掉脚本也看得到', async ({ browser, baseURL }) => {
+  seed(1234)
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false })
+  try {
+    const page = await context.newPage()
+    await page.goto('/posts/a/')
+    await expect(page.getByRole('article').getByText('阅读 1,234', { exact: true })).toBeVisible()
+    await expect(page.getByText('一段正文。')).toBeVisible()
+  } finally {
+    await context.close()
+  }
+})
+
+test('文章页显示阅读量 / 中英两种：点语言按钮立刻换', async ({ page }) => {
+  seed(1234)
+  await page.goto('/posts/a/')
+  await page.waitForLoadState('networkidle')
+  // A full reload would drop the mark, so it shows the switch happened in place.
+  await page.evaluate(() => {
+    ;(window as unknown as { mark: string }).mark = 'kept'
+  })
+
+  await page.getByRole('button', { name: 'English', exact: true }).click()
+  await expect(page.getByRole('article').getByText('1,234 views', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: '中文', exact: true }).click()
+  await expect(page.getByRole('article').getByText('阅读 1,234', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { mark?: string }).mark)).toBe('kept')
+})
+
 test('停留后计一次阅读 / 停留满 5 秒：重新载入后加 1，不留标识', async ({ page, context }) => {
   seed(10)
   const answer = counted(page)
