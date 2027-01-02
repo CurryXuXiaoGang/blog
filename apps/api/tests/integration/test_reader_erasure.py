@@ -28,7 +28,8 @@ from tests.integration.reader_client import OTHER_READER, READER, reader_client,
 
 _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 _NOTICES = "/api/v1/internal/account-events"
-_LIKE = "/api/v1/me/posts/a/like"
+_REACTIONS = "/api/v1/me/reactions"
+_LIKED = {"slug": "a", "kind": "like", "on": True}
 _TABLES = ("readers", "post_likes", "post_favorites", "deleted_accounts")
 _KEPT = {"readers": 1, "post_likes": 1, "post_favorites": 1, "deleted_accounts": 0}
 _ERASED = {"readers": 0, "post_likes": 0, "post_favorites": 0, "deleted_accounts": 1}
@@ -183,7 +184,8 @@ async def test_收到通知__与进行中的点赞同时_不留数据(
     await _keep(db_session)
     # both are let in, then wait for the account's lock, which they get in the order they came
     await lock_account(db_session, READER)
-    like, notice = client.put(_LIKE), client.post(_NOTICES, headers=_notice())
+    like = client.post(_REACTIONS, json=_LIKED)
+    notice = client.post(_NOTICES, headers=_notice())
 
     responses = await overlapped(db_session, *((like, notice) if like_first else (notice, like)))
 
@@ -247,8 +249,15 @@ async def test_旧凭据再写入__401(
         if path.startswith("/api/v1/me/")
         for method in operations
     ]
-    assert {"get", "put", "delete"} == {method for method, _ in calls}
-    assert len(calls) >= 8
+    assert set(calls) == {
+        ("get", "/api/v1/me/posts/a"),
+        ("post", _REACTIONS),
+        ("get", "/api/v1/me/favorites"),
+        ("get", "/api/v1/me/offline-reactions"),
+        ("post", "/api/v1/me/offline-reactions/cancel"),
+        ("get", "/api/v1/me/export"),
+        ("delete", "/api/v1/me/data"),
+    }
     old = {"Cookie": f"cx_access={reader_token(nickname='昵称', nickname_rev=9)}"}
     # the token is good until the notice comes
     assert (await client.get("/api/v1/me/favorites", headers=old)).status_code == 200
