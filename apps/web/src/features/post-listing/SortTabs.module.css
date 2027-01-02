@@ -1,0 +1,35 @@
+/* At the top of the list card; its divider runs to the card's edges, over its padding. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-8);
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+  padding-inline: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+/* The bar of the current tab sits on that divider. */
+.tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap-target);
+  min-width: var(--tap-target);
+  padding-block: var(--space-3);
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: var(--text-lg);
+  text-decoration: none;
+}
+
+.tab[aria-current='page'] {
+  border-bottom-color: var(--accent);
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.tab:hover,
+.tab:focus-visible {
+  color: var(--fg);
+  text-decoration: underline;
+}
