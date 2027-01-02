@@ -23,7 +23,7 @@ from app.content.media.repositories import reference
 from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
 from app.content.review.models import PostReview
 from app.core.db.ownership import owned_by
-from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount, WritingStop
 
 # Every UPDATE below names updated_at, which keeps onupdate from refreshing it: the time of leaving
 # on these rows would link them to the account's other traces. What stays public keeps its own
@@ -277,3 +277,25 @@ async def export_profile(
     query = select(*columns.values()).where(owned_by(AuthorProfile.user_id, owner_id))
     row = (await session.execute(query)).one_or_none()
     return dict(zip(columns, row or [None] * len(columns), strict=True))
+
+
+async def export_membership(
+    session: AsyncSession, owner_id: str | None
+) -> dict[str, str | datetime | None]:
+    """Since when they write, what they agreed to and since when they are stopped; nothing, not
+    even the names, for the site owner, who is never listed."""
+    if owner_id is None:
+        return {}
+    query = (
+        select(AuthorAccount.created_at, AuthorAccount.guidelines_version, WritingStop.stopped_at)
+        .outerjoin(WritingStop, WritingStop.user_id == AuthorAccount.user_id)
+        .where(AuthorAccount.user_id == owner_id)
+    )
+    # none when they left since the guard let them in
+    row = (await session.execute(query)).one_or_none()
+    started_at, guidelines_version, stopped_at = row or (None, None, None)
+    return {
+        "startedAt": started_at,
+        "guidelinesVersion": guidelines_version,
+        "stoppedAt": stopped_at,
+    }

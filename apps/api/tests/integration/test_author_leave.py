@@ -1620,17 +1620,13 @@ async def test_不再公开的内容时间只留到天__刚存过稿就注销(
     recent = datetime.now(UTC) - timedelta(minutes=1)
     # every kind of time that could be matched is there to begin with
     for table in _CONTENT:
+        assert mine[table], table
         for column in _TIMES:
-            if (
-                mine[table]
-                and column in mine[table][0]
-                and (table, column) != ("posts", "created_at")
-            ):
+            if column in mine[table][0] and (table, column) != ("posts", "created_at"):
                 assert any(row[column] and row[column] > recent for row in mine[table]), (
                     table,
                     column,
                 )
-        assert mine[table], table
 
     assert (await _notify_deleted(writer)).status_code == 204
     await _sweep(app)
@@ -1671,17 +1667,33 @@ async def test_不再公开的内容时间只留到天__刚改过就保留退出
     edit = {"version": version, "slug": "hello", "title": "改", "summary": "摘"}
     saved = await writer.put(f"{_ADMIN}/posts/{post_id}", json=edit | {"bodyMarkdown": body})
     assert saved.status_code == 200, saved.text
+    # public once and taken offline: nobody can read it any more, so it is not kept
+    off = await _create(writer, "off", _BODY)
+    taken = await writer.post(
+        f"{_ADMIN}/posts/{off}/unpublish", json={"version": await _publish(app, writer, off)}
+    )
+    assert taken.status_code == 200, taken.text
     mine, others = _split(await stored_rows(db_session))
-    (copy,) = mine["post_working_copies"]
-    assert copy["updated_at"] > datetime.now(UTC) - timedelta(minutes=1)
+    (copy,) = [row for row in mine["post_working_copies"] if str(row["id"]) == post_id]
+    (address,) = [row for row in mine["post_slugs"] if str(row["post_id"]) == off]
+    for recent in (copy["updated_at"], address["created_at"], address["updated_at"]):
+        assert recent > datetime.now(UTC) - timedelta(minutes=1)
 
     await _keep(writer)
     await _sweep(app)
 
     after = await stored_rows(db_session)
-    for table in ("posts", "post_slugs", "media"):
-        assert mine[table], table
-        for old in mine[table]:
+    now = _now_of(after, "post_slugs", address)
+    for column in ("created_at", "updated_at"):
+        assert now[column] == day_start(address[column]), column
+    public = {
+        "posts": [row for row in mine["posts"] if str(row["id"]) == post_id],
+        "post_slugs": [row for row in mine["post_slugs"] if str(row["post_id"]) == post_id],
+        "media": mine["media"],
+    }
+    for table, rows in public.items():
+        assert rows, table
+        for old in rows:
             now = _now_of(after, table, old)
             for column in (*_TIMES, "published_at", "object_removed_at"):
                 assert now.get(column) == old.get(column), (table, column)

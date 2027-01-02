@@ -37,7 +37,7 @@ from tests.integration.admin_client import (
 )
 from tests.integration.author_content import seed_writer, stored_rows, working_copy
 from tests.integration.overlap import overlapped
-from tests.integration.posts_factory import make_profile
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.test_admin_access import _assert_refused
 
 _START = "/api/v1/me/writing"
@@ -518,6 +518,8 @@ async def test_开始写作__主页地址与退出同时发生时不重新分出
     client: httpx.AsyncClient, app: FastAPI, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
+    # seen by readers, or the address would simply be free again
+    await make_post(db_session, "mine", published_at=_NOW, user_id=WRITER)
     waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
 
     async with app.state.session_factory() as leaving:

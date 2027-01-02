@@ -32,7 +32,7 @@ from app.content.review.models import PostReview
 from app.core.errors import TooManyRequestsError
 from app.core.quota import ByteBudget
 from app.core.storage import StorageUnavailable
-from app.core.writers import WritingStop
+from app.core.writers import AuthorAccount, WritingStop, stop_writing
 from tests.image_samples import png
 from tests.integration.admin_client import (
     AUTHOR,
@@ -144,6 +144,17 @@ async def _download(client: httpx.AsyncClient) -> dict[str, bytes]:
         return {name: archive.read(name) for name in archive.namelist()}
 
 
+async def _started_at(session: AsyncSession) -> str:
+    """When the writer started, as the export writes it."""
+    at = (
+        await session.scalars(
+            select(AuthorAccount.created_at).where(AuthorAccount.user_id == WRITER)
+        )
+    ).one()
+    await session.rollback()
+    return at.astimezone(UTC).isoformat()
+
+
 def _parsed(document: bytes) -> tuple[dict[str, Any], str]:
     head, body = document.decode().removeprefix("---\n").split("\n---\n\n", 1)
     pairs = (line.split(": ", 1) for line in head.split("\n"))
@@ -209,6 +220,9 @@ async def test_导出自己的内容__导出内容(
         "proposedBio": None,
         "proposedAt": None,
         "proposalReason": None,
+        "startedAt": await _started_at(db_session),
+        "guidelinesVersion": None,
+        "stoppedAt": None,
     }
 
 
@@ -421,6 +435,9 @@ async def test_导出自己的内容__导出审核中的内容(
         "proposedBio": "新简介",
         "proposedAt": at,
         "proposalReason": None,
+        "startedAt": await _started_at(db_session),
+        "guidelinesVersion": None,
+        "stoppedAt": None,
     }
     # stored, not compressed: the bytes of the ZIP hold every name and text as it is
     for internal in [WRITER, WRITER_B, *map(str, submissions), *(s.hex for s in submissions)]:
@@ -447,7 +464,59 @@ async def test_导出自己的内容__导出审核中的内容_资料被退回(
         "proposedBio": "",
         "proposedAt": None,
         "proposalReason": _REASON,
+        "startedAt": await _started_at(db_session),
+        "guidelinesVersion": None,
+        "stoppedAt": None,
     }
+
+
+async def test_导出自己的内容__导出审核中的内容_被停写且没有两步验证标记(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_reviews(db_session, WRITER)
+    await db_session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.user_id == WRITER)
+        .values(proposed_name="林二", proposed_bio="新简介", proposed_at=AT)
+    )
+    await db_session.execute(
+        update(AuthorAccount)
+        .where(AuthorAccount.user_id == WRITER)
+        .values(created_at=AT, guidelines_version="2027-01-02")
+    )
+    stopped_at = datetime(2026, 12, 3, 4, 5, 6, tzinfo=UTC)
+    assert await stop_writing(db_session, WRITER, stopped_at) == stopped_at
+    await db_session.commit()
+    submissions = (await db_session.scalars(select(PostReview.submission_id))).all()
+    assert len(submissions) == 2
+    cookie = {"Cookie": f"cx_access={token(sub=WRITER, mfa=False)}"}
+
+    async with same_app_client(app, sub=None) as client:
+        response = await client.get(_EXPORT, headers=cookie)
+
+    assert response.status_code == 200, response.text
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    at = "2026-12-01T00:00:00+00:00"
+    assert json.loads(files["profile.json"]) == {
+        "handle": "linyi",
+        "name": PEN_NAME,
+        "bio": BIO,
+        "proposedName": "林二",
+        "proposedBio": "新简介",
+        "proposedAt": at,
+        "proposalReason": None,
+        "startedAt": at,
+        "guidelinesVersion": "2027-01-02",
+        "stoppedAt": "2026-12-03T04:05:06+00:00",
+    }
+    heads = [_parsed(text)[0] for name, text in files.items() if name.startswith("drafts/")]
+    reviews = {
+        head["reviewState"]: (head["submittedAt"], head.get("reviewReason")) for head in heads
+    }
+    assert reviews == {"pending": (at, None), "returned": (at, "请注明出处")}
+    for internal in [WRITER, *map(str, submissions), *(s.hex for s in submissions)]:
+        assert internal.encode() not in response.content
 
 
 async def test_导出自己的内容__导出内容_没有内容时只含资料(writer: httpx.AsyncClient) -> None:
@@ -770,6 +839,9 @@ async def test_同一份导出只算一次__账号之间不共用(
     # neither has a profile or anything written: the same content, byte for byte
     await add_writer(db_session, STRANGER)
     await add_writer(db_session, WRITER_B)
+    # the file also says when each started
+    await db_session.execute(update(AuthorAccount).values(created_at=AT))
+    await db_session.commit()
     async with (
         same_app_client(app, sub=STRANGER) as one,
         same_app_client(app, sub=WRITER_B) as other,

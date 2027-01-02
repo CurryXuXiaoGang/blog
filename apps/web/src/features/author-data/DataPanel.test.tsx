@@ -120,12 +120,12 @@ describe('导出自己的内容__下载说明作者多一句', () => {
     {
       lang: 'zh' as const,
       region: '下载我的内容',
-      note: '还有审核状态、提交时间和站长写的原因，没通过的笔名和简介。',
+      note: '还有审核状态、提交时间和站长写的原因，没通过的笔名和简介，开始写作和停写的时间，以及同意的守则版本。',
     },
     {
       lang: 'en' as const,
       region: 'Download your content',
-      note: 'It also holds review states, when you submitted and the site owner’s reasons, and any pen name and bio not approved.',
+      note: 'It also holds review states, when you submitted and the site owner’s reasons, any pen name and bio not approved, when you started and were stopped from writing, and the version of the guidelines you agreed to.',
     },
   ])('导出自己的内容__作者有这一句，站长没有（$lang）', async ({ lang, region, note }) => {
     const page = <DataPanel authUrl="https://curryxu.com" />

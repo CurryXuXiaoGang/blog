@@ -334,7 +334,8 @@ export const zh = {
   downloadTitle: '下载我的内容',
   downloadIncludes:
     'ZIP 里有你的草稿、已发布和已下线文章的原文与标题等信息、还没更新到线上的修改、图片和公开资料。',
-  downloadReviews: '还有审核状态、提交时间和站长写的原因，没通过的笔名和简介。',
+  downloadReviews:
+    '还有审核状态、提交时间和站长写的原因，没通过的笔名和简介，开始写作和停写的时间，以及同意的守则版本。',
   downloadLimit:
     '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算（同一份最多请求 30 次）。',
   downloadZip: '下载 ZIP',
@@ -725,7 +726,7 @@ export const en: Record<WriteKey, string> = {
   downloadIncludes:
     'The ZIP holds your drafts, the text, titles and other details of your published and unpublished posts, the changes you haven’t published yet, your images and your public profile.',
   downloadReviews:
-    'It also holds review states, when you submitted and the site owner’s reasons, and any pen name and bio not approved.',
+    'It also holds review states, when you submitted and the site owner’s reasons, any pen name and bio not approved, when you started and were stopped from writing, and the version of the guidelines you agreed to.',
   downloadLimit:
     'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted (up to 30 requests).',
   downloadZip: 'Download ZIP',

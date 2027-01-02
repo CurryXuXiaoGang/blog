@@ -129,7 +129,8 @@ async def _content(
     texts = export.documents(
         await repositories.export_posts(session, owner_id),
         await repositories.export_working_copies(session, owner_id),
-        await repositories.export_profile(session, owner_id),
+        await repositories.export_profile(session, owner_id)
+        | await repositories.export_membership(session, owner_id),
         await repositories.export_reviews(session, owner_id),
     )
     return texts, await repositories.export_media(session, owner_id)
