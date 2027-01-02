@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Notice, reactionText, useRestored } from '@/features/post-reactions'
+import { readText } from '@/features/post-reactions/readMessages'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import { useI18n } from '@/lib/i18n/LanguageProvider'
 import styles from './follow.module.css'
@@ -30,7 +31,7 @@ function focusButton(handle: string): void {
   }
 }
 
-/** The button with its logic: a chunk of its own, which FollowButton fetches. */
+/** The button with its logic: a chunk of its own, which FollowLoader fetches. */
 export default function FollowControl({ handle, takeFocus }: Props) {
   const { entry, authUrl } = useAccountEntry()
   const { lang } = useI18n()
@@ -62,7 +63,7 @@ export default function FollowControl({ handle, takeFocus }: Props) {
     prompted && entry === 'signed-out' ? ({ kind: 'login_required' } as const) : problem?.failure
   const shown = !saved?.self && failure !== undefined && !(mustWait && closed)
 
-  const close = useEffectEvent(() => {
+  const close = () => {
     // First, and for any copy: dismissing re-renders before the next copy's listener runs, and
     // takes that listener away.
     focusButton(handle)
@@ -72,11 +73,12 @@ export default function FollowControl({ handle, takeFocus }: Props) {
       setPrompted(false)
       store.dismiss()
     }
-  })
+  }
+  const escaped = useEffectEvent(close)
   useEffect(() => {
     if (!shown) return
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close()
+      if (event.key === 'Escape') escaped()
     }
     document.addEventListener('keydown', escape)
     return () => document.removeEventListener('keydown', escape)
@@ -108,29 +110,40 @@ export default function FollowControl({ handle, takeFocus }: Props) {
       >
         {followText[lang][pressed ? 'following' : 'follow']}
       </button>
-      <div
-        id={noticeId}
-        className={styles.notice}
-        role="status"
-        data-closed={(mustWait && closed) || undefined}
-      >
+      <div className={styles.notice} role="status" data-closed={(mustWait && closed) || undefined}>
         {failure && (
-          <Notice
-            failure={failure}
-            authUrl={authUrl}
-            signInKey="signInToFollow"
-            other={reactionText(lang, 'notSaved')}
-            onRetry={() => {
-              // The retry button is about to go.
+          // Apart from the close button, whose word is no part of the button's description.
+          <div id={noticeId} className={styles.message}>
+            <Notice
+              failure={failure}
+              authUrl={authUrl}
+              signInKey="signInToFollow"
+              other={reactionText(lang, 'notSaved')}
+              onRetry={() => {
+                // The retry button is about to go.
+                button.current?.focus()
+                // A notice with a retry button is one of the store's.
+                store.ask(problem!.target)
+              }}
+              onExpire={() => {
+                setClosed(false)
+                store.dismiss()
+              }}
+            />
+          </div>
+        )}
+        {failure && (
+          <button
+            type="button"
+            className={styles.retry}
+            onClick={() => {
+              // Not every browser moves the focus to a clicked button.
               button.current?.focus()
-              // A notice with a retry button is one of the store's.
-              store.ask(problem!.target)
+              close()
             }}
-            onExpire={() => {
-              setClosed(false)
-              store.dismiss()
-            }}
-          />
+          >
+            {readText[lang].close}
+          </button>
         )}
       </div>
     </>

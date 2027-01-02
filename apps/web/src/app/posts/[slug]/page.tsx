@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
+// Not through an index: whoever imports one downloads everything in it.
+import FollowButton from '@/features/author-follows/FollowButton'
 import PostTag from '@/features/post-listing/PostTag'
 import { Article, articleJsonLd, articleShareImage } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
@@ -88,6 +90,7 @@ export default async function PostPage({ params, searchParams }: Props) {
       <Article
         post={data}
         Tag={PostTag}
+        follow={(handle) => <FollowButton handle={handle} />}
         stats={views !== null && <ViewCount key={slug} slug={slug} views={views} />}
         rail={
           <ActionRail

@@ -641,4 +641,46 @@ describe('关注和取消关注', () => {
 
     expect(visible).toHaveFocus()
   })
+
+  it('关注和取消关注 / 首屏外壳：英文由服务器画好', () => {
+    const html = renderToString(tree('en'))
+
+    expect(html).toContain('Follow</button>')
+    expect(html).not.toContain('关注')
+  })
+
+  it.each([
+    ['没登录', 'zh', 'signed-out', refused(500), '关闭'],
+    ['保存失败', 'zh', 'signed-in', refused(500), '关闭'],
+    ['保存失败（英文）', 'en', 'signed-in', refused(500), 'Close'],
+  ] as const)(
+    '没登录 / 提示能关掉：%s，点关闭键后提示消失、焦点回到按钮',
+    async (_, lang, entry, answer, close) => {
+      account.entry = entry
+      vi.mocked(setFollow).mockResolvedValue(answer)
+      await open(lang)
+      const name = lang === 'zh' ? '关注' : 'Follow'
+      await click(button(name))
+
+      await click(screen.getByRole('button', { name: close }))
+
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+      expect(button(name)).toHaveFocus()
+      await click(button(name))
+      expect(screen.getByRole('status')).not.toBeEmptyDOMElement()
+    },
+  )
+
+  it('超过每分钟次数 / 关闭键只收起提示，按钮的说明里没有「关闭」', async () => {
+    vi.mocked(setFollow).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+    await open()
+    await click(button())
+    expect(button()).toHaveAccessibleDescription('操作太频繁，请在 30 秒后再试')
+
+    await click(screen.getByRole('button', { name: '关闭' }))
+
+    expect(screen.getByRole('status')).toHaveAttribute('data-closed')
+    expectButton('关注', false, true)
+    expect(button()).toHaveFocus()
+  })
 })

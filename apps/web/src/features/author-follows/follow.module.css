@@ -89,11 +89,19 @@
   color: var(--muted);
 }
 
+.message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
 /* Over what is below, so that nothing moves. Always in the page, so that screen readers notice
    what comes into it. */
 .notice {
   position: absolute;
-  z-index: 1;
+  /* Over the bar of buttons at the bottom of a phone too. */
+  z-index: 2;
   top: calc(100% + var(--space-2));
   left: 0;
   display: flex;
@@ -106,6 +114,17 @@
   background-color: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+}
+
+/* Where the button fills an author card, the notice stays within it and cannot leave the screen,
+   and the words for oneself stand where the button's would. */
+:global([data-card-follow]) .notice {
+  right: 0;
+  width: auto;
+}
+
+:global([data-card-follow]) .self {
+  justify-content: center;
 }
 
 /* Not `display: none`: that can hide it from screen readers. */

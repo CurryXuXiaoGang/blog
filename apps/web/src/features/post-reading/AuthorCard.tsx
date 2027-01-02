@@ -13,6 +13,8 @@ export type CardAuthor = {
   /** Null or absent when it cannot be told; then it is not shown. */
   postCount?: number | null
   views?: number | null
+  /** The reader can be offered to follow this author. */
+  followable?: boolean
 }
 
 /** A plain anchor, like the other links of an article; the pen name is never translated. */
@@ -34,10 +36,16 @@ function Figure({ n, children }: { n: number; children: ReactNode }) {
   )
 }
 
-type Props = { author: CardAuthor; id: string; className?: string }
+type Props = {
+  author: CardAuthor
+  id: string
+  className?: string
+  /** The follow button; absent when the author cannot be followed, and in the preview. */
+  follow?: ReactNode
+}
 
 /** Who wrote the article. `id` names the card's heading: the page holds two copies. */
-export function AuthorCard({ author, id, className = '' }: Props) {
+export function AuthorCard({ author, id, className = '', follow }: Props) {
   const { bio, initial, postCount = null, views = null } = author
   return (
     <section className={`${styles.card} ${styles.authorCard} ${className}`} aria-labelledby={id}>
@@ -69,6 +77,11 @@ export function AuthorCard({ author, id, className = '' }: Props) {
               <T k={views === 1 ? 'authorView' : 'authorViews'} />
             </Figure>
           )}
+        </div>
+      )}
+      {follow && (
+        <div className={styles.follow} data-card-follow="">
+          {follow}
         </div>
       )}
     </section>

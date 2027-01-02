@@ -1,11 +1,13 @@
 /**
- * e2e tests for following an author (author-follows): the button on the author page, and the
- * followed authors' posts at /following. scripts/e2e.sh switches follows on.
+ * e2e tests for following an author (author-follows): the button on the author page and on the
+ * author card of an article, and the followed authors' posts at /following. scripts/e2e.sh
+ * switches follows on. `SCREENSHOTS=1` also takes the pictures the owner reviews.
  */
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type BrowserContext, type Page } from '@playwright/test'
 import { resetFakeAuth, signIn } from './auth'
 import { screenshot } from './image-samples'
+import { OWNER_SAMPLES } from './owner-samples'
 import { addresses, expectWithout, postIds, SITE } from './reactions'
 import {
   addWriter,
@@ -13,6 +15,7 @@ import {
   clearFollows,
   clearMedia,
   clearPosts,
+  openWriting,
   removeWriter,
   seedAuthor,
   seedFollows,
@@ -359,6 +362,343 @@ test.describe('关注和取消关注 / 英文界面', () => {
   }
 })
 
+// ─── 作者卡片上的按钮 ───────────────────────────────────────────────────────────
+
+const ARTICLE = '/posts/lin-1/'
+
+/** The author card this width shows; its twin is hidden by the style sheet. */
+const authorCard = (page: Page) =>
+  page.getByRole('region', { name: /^(关于作者|About the author)$/ })
+const onCard = (page: Page, name = '关注') =>
+  authorCard(page).getByRole('button', { name, exact: true })
+const cardNotice = (page: Page) => authorCard(page).getByRole('status')
+const previousAndNext = (page: Page) =>
+  page.getByRole('navigation', { name: /^(上一篇与下一篇|Previous and next posts)$/ })
+
+async function readyOnCard(page: Page, name = '关注'): Promise<void> {
+  await expect(onCard(page, name)).toHaveAttribute('aria-disabled', 'false')
+}
+
+/**
+ * The notice is all on the screen, and nothing lies over it: at its middle and near its corners it
+ * is what a pointer would reach.
+ */
+async function expectInFront(page: Page): Promise<void> {
+  const notice = cardNotice(page)
+  await notice.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  const covered = await notice.evaluate((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect()
+    const width = document.documentElement.clientWidth
+    const off = left < 0 || right > width || top < 0 || bottom > window.innerHeight
+    const points = [
+      [(left + right) / 2, (top + bottom) / 2],
+      [left + 4, top + 4],
+      [right - 4, top + 4],
+      [left + 4, bottom - 4],
+      [right - 4, bottom - 4],
+    ]
+    return [
+      ...(off ? [`off the screen: ${left} ${top} ${right} ${bottom}`] : []),
+      ...points
+        .filter(([x, y]) => !el.contains(document.elementFromPoint(x!, y!)))
+        .map(([x, y]) => `covered at ${x} ${y}`),
+    ]
+  })
+  expect(covered).toEqual([])
+  expect(await sideways(page)).toBe(0)
+}
+
+test('关注和取消关注 / 关注再取消：文章页关注，作者主页与重新载入后一致', async ({
+  page,
+  context,
+}) => {
+  await signIn(context, 'reader')
+  await page.goto(ARTICLE)
+  await readyOnCard(page)
+  const answer = saved(page)
+  await onCard(page).click()
+  await answer
+  await expect(onCard(page, '已关注')).toHaveAttribute('aria-pressed', 'true')
+
+  await page.goto(PAGE)
+  await ready(page, '已关注')
+  await click(page, '已关注')
+
+  await page.goto(ARTICLE)
+  await readyOnCard(page)
+  await page.reload()
+  await readyOnCard(page)
+  await expect(onCard(page)).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('关注和取消关注 / 两份卡片：点一份，换了宽度看另一份也变了', async ({ page, context }) => {
+  await signIn(context, 'reader')
+  const asked = addresses(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(ARTICLE)
+  await readyOnCard(page)
+  const answer = saved(page)
+  await onCard(page).click()
+  await answer
+
+  await page.setViewportSize({ width: 375, height: 800 })
+  await expect(onCard(page, '已关注')).toHaveAttribute('aria-pressed', 'true')
+  expect(asked.filter((url) => url === `${SITE}${FOLLOWS}/state`)).toHaveLength(1)
+})
+
+for (const width of [1280, 375]) {
+  test(`关注和取消关注 / 文章页没登录 ${width}px：提示能关掉，别的位置不动`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const asked = addresses(page)
+    await page.goto(ARTICLE)
+    await readyOnCard(page)
+    await onCard(page).scrollIntoViewIfNeeded()
+    const others = [onCard(page), authorCard(page), heading(page), previousAndNext(page)]
+    const before = await Promise.all(others.map(boxOf))
+
+    await onCard(page).click()
+    await expect(cardNotice(page)).toContainText('登录后才能关注')
+    // On a phone the header's link is folded away, and still there.
+    const header = page
+      .getByRole('banner')
+      .getByRole('link', { name: '登录', includeHidden: true })
+      .first()
+    await expect(cardNotice(page).getByRole('link', { name: '登录' })).toHaveAttribute(
+      'href',
+      (await header.getAttribute('href'))!,
+    )
+    expect(await Promise.all(others.map(boxOf))).toEqual(before)
+    await expectTapTarget(page, cardNotice(page).getByRole('button', { name: '关闭' }))
+    await expectInFront(page)
+    expect(await seriousViolations(page)).toEqual([])
+
+    await cardNotice(page).getByRole('button', { name: '关闭' }).click()
+    await expect(cardNotice(page)).toBeEmpty()
+    await expect(onCard(page)).toBeFocused()
+
+    await onCard(page).click()
+    await page.keyboard.press('Escape')
+    await expect(cardNotice(page)).toBeEmpty()
+    await expect(onCard(page)).toBeFocused()
+    expect(asked.filter((url) => url.includes(FOLLOWS))).toEqual([])
+  })
+
+  // Both copies hold the notice, one of them hidden: a real key press runs both listeners.
+  test(`关注和取消关注 / 文章页保存失败 ${width}px：真按 Escape，焦点回到看得见的按钮`, async ({
+    page,
+    context,
+  }) => {
+    await signIn(context, 'reader')
+    await page.route(`**${FOLLOWS}`, (route) => route.fulfill({ status: 500 }))
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(ARTICLE)
+    await readyOnCard(page)
+    const retry = cardNotice(page).getByRole('button', { name: '重试' })
+
+    await onCard(page).click()
+    await expectInFront(page)
+    await retry.focus()
+    await page.keyboard.press('Escape')
+    await expect(retry).toHaveCount(0)
+    await expect(onCard(page)).toBeFocused()
+
+    await onCard(page).click()
+    await expect(retry).toBeVisible()
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+    await page.keyboard.press('Escape')
+    await expect(retry).toHaveCount(0)
+    await expect(onCard(page)).toBeFocused()
+  })
+
+  test(`关注和取消关注 / 文章页自己 ${width}px：写「这是你」，卡片高度与看别人时相同`, async ({
+    page,
+    context,
+    browser,
+  }) => {
+    const theirs = await browser.newContext({ locale: 'zh-CN', viewport: { width, height: 800 } })
+    const other = await theirs.newPage()
+    await other.goto(`${SITE}${ARTICLE}`)
+    await readyOnCard(other)
+    const seenByOthers = (await boxOf(authorCard(other))).height
+    await theirs.close()
+
+    await signIn(context, 'writer')
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(ARTICLE)
+    await expect(authorCard(page).getByText('这是你', { exact: true })).toBeVisible()
+    await expect(authorCard(page).getByRole('button')).toHaveCount(0)
+    expect((await boxOf(authorCard(page))).height).toBe(seenByOthers)
+    expect(await tabStops(page, '这是你')).toBe(0)
+    expect(await seriousViolations(page)).toEqual([])
+  })
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of [1280, 375]) {
+    test(`关注和取消关注 / 卡片按钮的样子 ${scheme} ${width}px`, async ({ page, context }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width, height: 800 })
+      await signIn(context, 'reader')
+      await page.goto(ARTICLE)
+      await readyOnCard(page)
+      const looks = (name: string) =>
+        onCard(page, name).evaluate((el) => {
+          const { backgroundColor, borderTopColor, color } = getComputedStyle(el)
+          return { backgroundColor, borderTopColor, color }
+        })
+
+      const accent = await token(page, '--accent')
+      expect(await looks('关注')).toEqual({
+        backgroundColor: accent,
+        borderTopColor: accent,
+        color: await token(page, '--accent-on'),
+      })
+      // As wide as the card lets anything be.
+      const inside = await authorCard(page).evaluate((el) => {
+        const { paddingLeft, paddingRight } = getComputedStyle(el)
+        return el.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+      })
+      const before = await boxOf(onCard(page))
+      expect(before.width).toBeCloseTo(inside, 0)
+      await expectTapTarget(page, onCard(page))
+      expect(await tabStops(page, '关注')).toBe(1)
+      expect(await sideways(page)).toBe(0)
+
+      const answer = saved(page)
+      await onCard(page).click()
+      await answer
+      await page.mouse.move(0, 0)
+      expect(await looks('已关注')).toEqual({
+        backgroundColor: 'rgba(0, 0, 0, 0)',
+        borderTopColor: await token(page, '--border-input'),
+        color: await token(page, '--fg'),
+      })
+      expect(await boxOf(onCard(page, '已关注'))).toEqual(before)
+      expect(await seriousViolations(page)).toEqual([])
+      await onCard(page, '已关注').focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await expect(onCard(page, '已关注')).toBeFocused()
+      expect(
+        await onCard(page, '已关注').evaluate((el) => getComputedStyle(el).outlineStyle),
+      ).not.toBe('none')
+    })
+  }
+}
+
+for (const locale of ['zh-CN', 'en-US'] as const) {
+  const words =
+    locale === 'zh-CN'
+      ? { follow: '关注', prompt: '登录后才能关注', close: '关闭' }
+      : { follow: 'Follow', prompt: 'Sign in to follow authors', close: 'Close' }
+
+  test.describe(`关注和取消关注 / 卡片上的提示 ${locale}`, () => {
+    test.use({ locale })
+
+    for (const width of [320, 390, 1024]) {
+      test(`${width}px：在屏幕里、没被盖住，没有横向滚动`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 640 })
+        await page.goto(ARTICLE)
+        await readyOnCard(page, words.follow)
+        expect(await sideways(page)).toBe(0)
+
+        await onCard(page, words.follow).click()
+        await expect(cardNotice(page)).toContainText(words.prompt)
+        await expectInFront(page)
+        if (locale === 'en-US') {
+          expect(await authorCard(page).getByRole('status').innerText()).not.toMatch(/[一-鿿]/)
+        }
+        await cardNotice(page).getByRole('button', { name: words.close }).click()
+        await expect(cardNotice(page)).toBeEmpty()
+      })
+    }
+  })
+}
+
+// ─── 给 owner 看的截图 ─────────────────────────────────────────────────────────
+
+test.describe('给主人的截图', () => {
+  test.skip(!process.env['SCREENSHOTS'], '只在 SCREENSHOTS=1 时生成')
+  test.use({ deviceScaleFactor: 2 })
+
+  for (const locale of ['zh-CN', 'en-US'] as const) {
+    test.describe(locale, () => {
+      test.use({ locale })
+
+      for (const width of [390, 1280]) {
+        test(`截图 ${locale} ${width}px`, async ({ page, context }) => {
+          test.setTimeout(90_000)
+          const zh = locale === 'zh-CN'
+          const [follow, following, self] = zh
+            ? ['关注', '已关注', '这是你']
+            : ['Follow', 'Following', 'This is you']
+          clearPosts()
+          seedPosts(OWNER_SAMPLES.map((post) => ({ ...post, userId: LIN })))
+          await page.setViewportSize({ width, height: 844 })
+          const shot = (what: string, fullPage = true) =>
+            page.screenshot({
+              path: `${SHOTS}/owner/${what}-${zh ? 'zh' : 'en'}-${width}.png`,
+              fullPage,
+            })
+          const article = '/posts/hosting-cost/'
+          const card = async (what: string) => {
+            await authorCard(page).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+            await page.mouse.move(0, 0)
+            await shot(what, false)
+          }
+
+          await page.goto(article)
+          await readyOnCard(page, follow)
+          await onCard(page, follow!).click()
+          await expect(cardNotice(page).getByRole('link')).toBeVisible()
+          await card('signed-out-click')
+
+          await signIn(context, 'reader')
+          await page.goto(FOLLOWING)
+          await expect(page.locator('main section')).toContainText(
+            zh ? '还没有关注的人' : 'You don’t follow anyone yet',
+          )
+          await shot('following-nobody')
+
+          await page.goto(PAGE)
+          await ready(page, follow)
+          await shot('author-follow')
+          await page.goto(article)
+          await readyOnCard(page, follow)
+          await card('card-follow')
+          const answer = saved(page)
+          await onCard(page, follow!).click()
+          await answer
+          await card('card-following')
+          await page.goto(PAGE)
+          await ready(page, following)
+          await shot('author-following')
+
+          await page.goto('/')
+          await expect(page.getByRole('navigation', { name: zh ? '排序' : 'Sort' })).toContainText(
+            zh ? '喜欢' : 'Following',
+          )
+          await shot('home-tabs')
+          await page.goto(FOLLOWING)
+          await expect(page.locator('main section').getByRole('heading', { level: 3 })).toHaveCount(
+            3,
+          )
+          await shot('following-listed')
+          await page.goto('/me')
+          const mine = page.getByRole('region', { name: zh ? '我关注的人' : 'People I follow' })
+          await expect(mine.getByRole('listitem')).toHaveCount(1)
+          await shot('me-follows')
+
+          await signIn(context, 'writer')
+          await page.goto(article)
+          await expect(authorCard(page).getByText(self!, { exact: true })).toBeVisible()
+          await card('card-self')
+        })
+      }
+    })
+  }
+})
+
 // ─── 喜欢 ──────────────────────────────────────────────────────────────────────
 
 const FOLLOWING = '/following'
@@ -644,6 +984,9 @@ async function wander(page: Page): Promise<string[]> {
 }
 
 test.describe('打开这两页不透露关注了谁', () => {
+  // A writer on the list writes, and so uploads, only while open writing is on.
+  test.beforeAll(() => openWriting(true))
+  test.afterAll(() => openWriting(false))
   test.afterEach(() => {
     removeWriter(LIN)
     clearMedia()
@@ -793,8 +1136,6 @@ test('关注只有本人知道 / 网址里没有作者：文章、关注、喜�
 
   await page.goto(`/posts/${posts[0]!.slug}/`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('札记 1')
-  // The article page has no follow button yet: following is done on the author's page.
-  await page.goto(PAGE)
   await ready(page)
   await click(page, '关注')
 
