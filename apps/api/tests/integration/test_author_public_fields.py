@@ -22,6 +22,8 @@ _SUMMARY = _LINK | {
     "readingMinutes",
     "author",
 }
+# an item of the post list; the post page is a summary with more of its own
+_ITEM = _SUMMARY | {"tags", "views", "likes"}
 _DETAIL = _SUMMARY | {"bodyMarkdown", "previous", "next", "tags"}
 _BODY = "数据库索引让查询更快，缓存失效以后要重建索引。"
 
@@ -76,7 +78,7 @@ async def test_作者公开资料__公开接口不带账号信息_每个出口�
         answers["/api/v1/authors/curry"].json(),
     ]
     assert (len(listed), len(own), len(related), len(hits), len(authors)) == (4, 2, 2, 3, 4)
-    for items, keys in ((listed + own, _SUMMARY), (related, _RELATED), (hits, _HIT)):
+    for items, keys in ((listed + own, _ITEM), (related, _RELATED), (hits, _HIT)):
         for item in items:
             assert set(item) == keys
             assert set(item["author"]) == _BYLINE

@@ -46,6 +46,8 @@ async def list_posts(
         language=language,
         author=author,
         with_authors=settings.author_profiles_enabled,
+        with_views=settings.view_count_enabled,
+        with_likes=settings.reactions_enabled,
     )
     # Cross-origin reads are allowed on this route only, hence no CORS middleware.
     headers = {"Vary": "Origin"}

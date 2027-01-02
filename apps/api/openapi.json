@@ -1599,11 +1599,120 @@
         "title": "PostLink",
         "type": "object"
       },
+      "PostListItem": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Byline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "coverImageUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverimageurl"
+          },
+          "language": {
+            "enum": [
+              "zh",
+              "en"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "likes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likes"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "title": "Publishedat",
+            "type": "string"
+          },
+          "readingMinutes": {
+            "title": "Readingminutes",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "summary",
+          "coverImageUrl",
+          "url",
+          "publishedAt",
+          "updatedAt",
+          "readingMinutes",
+          "language",
+          "author",
+          "tags",
+          "views",
+          "likes"
+        ],
+        "title": "PostListItem",
+        "type": "object"
+      },
       "PostPage": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/PostSummary"
+              "$ref": "#/components/schemas/PostListItem"
             },
             "title": "Items",
             "type": "array"
@@ -1638,83 +1747,6 @@
         ],
         "title": "PostStatus",
         "type": "string"
-      },
-      "PostSummary": {
-        "properties": {
-          "author": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Byline"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "coverImageUrl": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Coverimageurl"
-          },
-          "language": {
-            "enum": [
-              "zh",
-              "en"
-            ],
-            "title": "Language",
-            "type": "string"
-          },
-          "publishedAt": {
-            "format": "date-time",
-            "title": "Publishedat",
-            "type": "string"
-          },
-          "readingMinutes": {
-            "title": "Readingminutes",
-            "type": "integer"
-          },
-          "slug": {
-            "title": "Slug",
-            "type": "string"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "title": "Updatedat",
-            "type": "string"
-          },
-          "url": {
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "slug",
-          "title",
-          "summary",
-          "coverImageUrl",
-          "url",
-          "publishedAt",
-          "updatedAt",
-          "readingMinutes",
-          "language",
-          "author"
-        ],
-        "title": "PostSummary",
-        "type": "object"
       },
       "ProblemDetails": {
         "description": "RFC 9457 problem detail schema used by all error responses.",
