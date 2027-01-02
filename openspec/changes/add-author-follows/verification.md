@@ -150,6 +150,10 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 | `1c69646e` | 188 | 0 | 0（其余为 200、204、401、404、409、429） |
 | 改之前的 `app/`（`cf71dded`，同一脚本与种子，用完还原） | 194 | 1 | 1（退出写作） |
 
+这次随机并发只是旁证：改之前的代码 194 轮里也只死锁了 1 次，所以改后 188 轮 0 次说明不了多少。立得住的依据是顺序用例（上面的改坏能抓到）和「所有删关注的路径按同一个顺序一次锁住」的推理。
+
+也不能说别的账号从此完全不受影响：一个删除停在某一条关注记录上等锁时，它已经锁住的那些行仍被它占着，要用到这些行的别的账号会跟着等（是等待，不是死锁）。
+
 合 main 时要再核对：PR 66 也改了离开和注销，合它时把「资料行、关注行、两个清理的先后」这个顺序再对一遍。
 
 ### Task 6：「喜欢」页签与 /following（2027-01-02，代码是 `e614cd8b`）
@@ -334,3 +338,20 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 | `erase_followers` 的账号范围改成所有账号 | `test_author_and_reader.py` | 1 失败、37 通过：「三方同时」里丙被关注的那一行没了 |
 
 还原后：`pytest tests/integration/test_follows.py` 36 passed；`ruff check`、`ruff format --check`、`mypy` 干净。
+
+## 评审修复（2027-01-02，代码是 `3a4adbb8`、`05a6dacc`）
+
+- 后端（`3a4adbb8`，只改测试）：顺序用例加了 `removed`、`departed` 两种编号的注销通知，它们自己的关注按 `(user_id, author_id)` 锁住并删掉。「退出与关注同时到」不再需要单独停住注销通知的第二张表（两个清理换过先后），两处过时的注释改准。
+- 改坏再跑（`test_author_and_reader`、`test_author_leave` 的顺序与同时到用例，每种一次，均已还原）：标记编号跳过删关注，只有新增的 2 个用例失败；去掉排序，顺序用例 7 个失败；去掉 `FOR KEY SHARE`，「退出与关注同时到」6 个和「关注进行中账号注销」共 7 个失败。
+- 网页（`05a6dacc`）：限流提示收起后不再渲染看不见的「关闭」键。先红：`FollowButton.test.tsx` 1 failed（收起后仍找得到「关闭」），改后通过。另补：卡片键盘次序按语言只认一种文字、没有署名的文章不留空位、320px 上英文的限流与「没有保存成功」提示在屏幕里、没被盖住（作者主页与文章卡片）。
+
+| 命令 | 结果 |
+|---|---|
+| `pytest` 上一节列的 15 个集成文件 | 552 passed |
+| `ruff format` 两个测试文件之后再跑 `test_author_and_reader`、`test_author_leave` | 161 passed |
+| `pytest tests/unit` | 1303 passed |
+| `ruff check`、`ruff format --check`、`mypy .` | 通过（281 个文件） |
+| `vitest run --maxWorkers=2 src/features/author-follows src/features/post-reading src/styles src/message-tables.test.ts src/lint-rules.test.ts` | 17 个文件、473 passed |
+| `tsc --noEmit`；改过文件的 eslint 与 prettier | 通过 |
+| `make e2e E2E_ARGS="e2e/follows.spec.ts e2e/article-sidebar.spec.ts"` | 116 passed、4 skipped（只在 `SCREENSHOTS=1` 时跑的截图） |
+
