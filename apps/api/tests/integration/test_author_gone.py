@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -34,9 +34,9 @@ from app.content.interactions.models import (
 )
 from app.content.review.models import PostReview
 from app.core.db.base import Base
-from app.core.readers import add_deleted_account
+from app.core.readers import add_deleted_account, lock_account
 from app.core.readers.models import Reader
-from app.core.writers import WritingStop
+from app.core.writers import AuthorAccount, WritingStop, stop_writing
 from tests.auth_keys import sign
 from tests.integration.admin_client import (
     AUTHOR,
@@ -55,16 +55,21 @@ from tests.integration.author_content import (
     PEN_NAME,
     Rows,
     add_reviews,
+    age_times,
     image_row,
     rows_mentioning,
     seed_others,
     seed_writer,
     stored_rows,
+    stored_times,
     tables_with_an_owner,
     working_copy,
 )
 from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
+from tests.integration.test_author_leave import _coarse
+from tests.integration.test_writing_races import _FORM, _NOW, _stop
+from tests.integration.test_writing_races import _seed as _seed_public
 
 _ADMIN = "/api/v1/admin"
 _LEAVE = f"{_ADMIN}/my-data/leave"
@@ -76,6 +81,7 @@ _NEW_BIO = "还没通过的简介"
 _PROFILE_REASON = "资料退回的原因"
 _POST_REASON = "文章退回的原因"
 _UNSEEN = "甲的未公开正文"  # in every text of the leaver's that readers cannot see
+_GUIDELINES = "甲同意的守则版本"
 
 WAYS = ["删除", "保留", "注销"]
 # what of a reader's stays when a writer only leaves (design: 各处删除由谁负责)
@@ -158,6 +164,10 @@ async def _seed(session: AsyncSession) -> None:
     ).one()
     mine.proposed_name, mine.proposed_bio = _NEW_NAME, _NEW_BIO
     mine.proposal_reason = _PROFILE_REASON
+    agreed = (
+        await session.scalars(select(AuthorAccount).where(AuthorAccount.user_id == WRITER))
+    ).one()
+    agreed.guidelines_version = _GUIDELINES
     used = image_row(WRITER)
     session.add_all([used, image_row(WRITER), image_row(WRITER, deleted_at=AT)])
     await session.flush()
@@ -200,6 +210,7 @@ _SEEDED = {
     _NEW_BIO: {"author_profiles": 1},
     _PROFILE_REASON: {"author_profiles": 1},
     _POST_REASON: {"post_reviews": 1},
+    _GUIDELINES: {"authors": 1},
     _UNSEEN: {"posts": 1, "post_working_copies": 6},
 }
 
@@ -350,6 +361,7 @@ async def test_离开后审核记录一条不剩__中途失败后重发(
     clean = await stored_rows(db_session)
     assert await rows_mentioning(db_session, [WRITER]) == {"deleted_accounts": 1}
     unseen = [PEN_NAME, _NEW_NAME, BIO, _NEW_BIO, _PROFILE_REASON, _POST_REASON, _UNSEEN]
+    unseen.append(_GUIDELINES)
     assert await rows_mentioning(db_session, unseen) == {}
 
     assert (await _notify(login)).status_code == 204
@@ -493,3 +505,205 @@ async def test_离开与站长处理同时到达__保留退出与注销(
     assert await rows_mentioning(db_session, [WRITER]) == {"deleted_accounts": 1}
     unseen = [PEN_NAME, BIO, _POST_REASON, _UNSEEN]
     assert await rows_mentioning(db_session, unseen) == {}
+
+
+# -- a stopped writer --
+
+
+@pytest.mark.parametrize("way", WAYS)
+async def test_离开后审核记录一条不剩__被停写的人(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    login: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: str,
+) -> None:
+    await _seed_public(db_session)
+    # so that a time near the stop can only be one written from here on
+    await age_times(db_session, timedelta(days=7))
+    async with app.state.session_factory() as session:
+        stopped_at = await stop_writing(session, WRITER, datetime.now(UTC))
+        await session.commit()
+    assert stopped_at is not None
+
+    gone = await _go(way, writer, login)
+
+    assert gone.status_code == 204, gone.text
+    rows = await stored_rows(db_session)
+    # the account id and when: the whole record, and after the notice not even that
+    assert rows["writing_stops"] == (
+        [] if way == "注销" else [{"user_id": WRITER, "stopped_at": stopped_at}]
+    )
+    assert await rows_mentioning(db_session, [WRITER]) == (
+        {"deleted_accounts": 1} if way == "注销" else {"writing_stops": 1}
+    )
+    times = await stored_times(db_session)
+    assert any((table, column) == ("media", "deleted_at") for table, column, _ in times)
+    # no time that leaving wrote says which content was of the account that was stopped then
+    near = [
+        (table, column, at)
+        for table, column, at in times
+        if table not in ("writing_stops", "deleted_accounts")
+        and not _coarse(at)
+        and abs(at - stopped_at) < timedelta(minutes=1)
+    ]
+    assert near == []
+
+
+@pytest.mark.parametrize("what", ["文章", "资料"])
+@pytest.mark.parametrize("stop_first", [True, False], ids=["停写在前", "通过在前"])
+async def test_离开与站长处理同时到达__停写与通过(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    stop_first: bool,
+    what: str,
+) -> None:
+    submission = await _waiting_post(db_session)
+    if what == "文章":
+        approve = owner.post(
+            f"{_ADMIN}/reviews/{submission}/approve",
+            json={"profileSeen": seen_of("linyi", PEN_NAME, BIO)},
+        )
+        table = "post_working_copies"
+    else:
+        # a new name waits only where readers see the old one
+        await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
+        saved = await writer.put(f"{_ADMIN}/profile", json={"name": _NEW_NAME, "bio": BIO})
+        assert saved.status_code == 200, saved.text
+        (item,) = (await owner.get(f"{_ADMIN}/profile-reviews")).json()["items"]
+        approve = owner.post(
+            f"{_ADMIN}/profile-reviews/approve",
+            json={"profileId": item["profileId"], "seen": item["seen"]},
+        )
+        table = "author_profiles"
+    stop = _stop(app)
+
+    answers = await overlapped(
+        db_session,
+        *((stop, approve) if stop_first else (approve, stop)),
+        table="writing_stops" if stop_first else table,
+    )
+
+    stopped, approved = answers if stop_first else reversed(answers)
+    assert stopped == _NOW
+    assert approved.status_code == (200 if what == "文章" else 204), approved.text
+    rows = await stored_rows(db_session)
+    assert rows["writing_stops"] == [{"user_id": WRITER, "stopped_at": _NOW}]
+    if what == "文章":
+        assert [(p["user_id"], p["status"]) for p in rows["posts"]] == [(WRITER, "published")]
+    else:
+        assert [row["name"] for row in rows["author_profiles"]] == [_NEW_NAME]
+
+
+# -- leaving and starting to write (test_writing_races.py has the rest) --
+
+
+async def _start_as(client: httpx.AsyncClient, handle: str) -> httpx.Response:
+    return await client.post("/api/v1/me/writing", json={**_FORM, "handle": handle})
+
+
+async def _together(
+    session: AsyncSession, first: Any, second: Any, *, leave_first: bool
+) -> tuple[httpx.Response, httpx.Response]:
+    """Both let in while the account is held, and on in the order given: leaving's answer, then
+    the other's."""
+    await lock_account(session, WRITER)
+    answers = await overlapped(session, *((first, second) if leave_first else (second, first)))
+    left, other = answers if leave_first else reversed(answers)
+    return left, other
+
+
+def _owned_by_writer(rows: Rows) -> list[str]:
+    content = ("posts", "post_working_copies", "media", "author_profiles", "authors")
+    return [table for table in content for row in rows[table] if row["user_id"] == WRITER]
+
+
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("leave_first", [True, False], ids=["离开在前", "开始在前"])
+async def test_离开与站长处理同时到达__离开与开始写作(
+    writer: httpx.AsyncClient,
+    login: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: str,
+    leave_first: bool,
+) -> None:
+    await _seed_public(db_session)  # a public post, a draft and an image, at linyi
+
+    left, started = await _together(
+        db_session,
+        _go(way, writer, login),
+        _start_as(writer, "linyi"),
+        leave_first=leave_first,
+    )
+
+    assert left.status_code == 204, left.text
+    if not leave_first:
+        # a writer still: told of the profile there is, and then left as ever
+        assert (started.status_code, started.json()["handle"]) == (200, "linyi"), started.text
+    elif way == "注销":
+        assert (started.status_code, started.json()["code"]) == (401, "unauthenticated")
+    else:
+        # the address readers saw is not given out again, not to the same account either
+        assert started.status_code == 400, started.text
+        assert "handle_retired" in started.text
+    rows = await stored_rows(db_session)
+    assert _owned_by_writer(rows) == []
+    assert [row["handle"] for row in rows["retired_handles"]] == ["linyi"]
+
+    if leave_first and way != "注销":
+        # a new account with nothing in it
+        again = await _start_as(writer, "linyi-2")
+        assert again.status_code == 201, again.text
+        rows = await stored_rows(db_session)
+        assert _owned_by_writer(rows) == ["author_profiles", "authors"]
+
+
+@pytest.mark.parametrize("way", ["删除", "保留"])
+async def test_离开与站长处理同时到达__离开与开始写作_没公开过的地址(
+    writer: httpx.AsyncClient,
+    login: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: str,
+) -> None:
+    await seed_writer(db_session)
+    db_session.add(working_copy(WRITER))
+    await db_session.commit()
+
+    left, started = await _together(
+        db_session, _go(way, writer, login), _start_as(writer, "linyi"), leave_first=True
+    )
+
+    assert left.status_code == 204, left.text
+    assert (started.status_code, started.json()["handle"]) == (201, "linyi"), started.text
+    rows = await stored_rows(db_session)
+    assert _owned_by_writer(rows) == ["author_profiles", "authors"]
+    assert rows["retired_handles"] == []
+
+
+@pytest.mark.parametrize("way", ["删除", "保留"])
+@pytest.mark.parametrize("leave_first", [True, False], ids=["离开在前", "开始在前"])
+async def test_离开与站长处理同时到达__离开与开始写作_被停写(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    login: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: str,
+    leave_first: bool,
+) -> None:
+    await _seed_public(db_session)
+    assert await _stop(app) == _NOW
+
+    left, started = await _together(
+        db_session,
+        _go(way, writer, login),
+        _start_as(writer, "linyi-2"),
+        leave_first=leave_first,
+    )
+
+    assert left.status_code == 204, left.text
+    assert (started.status_code, started.json()["code"]) == (403, "writing_stopped"), started.text
+    rows = await stored_rows(db_session)
+    assert rows["writing_stops"] == [{"user_id": WRITER, "stopped_at": _NOW}]
+    assert _owned_by_writer(rows) == []
