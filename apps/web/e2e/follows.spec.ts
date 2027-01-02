@@ -6,6 +6,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type BrowserContext, type Page } from '@playwright/test'
 import { resetFakeAuth, signIn } from './auth'
+import { asAnswered } from './flight'
 import { screenshot } from './image-samples'
 import { OWNER_SAMPLES } from './owner-samples'
 import { addresses, expectWithout, postIds, SITE } from './reactions'
@@ -443,6 +444,37 @@ test('关注和取消关注 / 两份卡片：点一份，换了宽度看另一�
   await page.setViewportSize({ width: 375, height: 800 })
   await expect(onCard(page, '已关注')).toHaveAttribute('aria-pressed', 'true')
   expect(asked.filter((url) => url === `${SITE}${FOLLOWS}/state`)).toHaveLength(1)
+})
+
+test('关注和取消关注 / 按钮的脚本没下来：卡片写「暂时读不出来」，点卡片里的「重试」后可以关注', async ({
+  page,
+  context,
+}) => {
+  await signIn(context, 'reader')
+  // What the page's HTML names is let through; everything asked for later is not.
+  const html = await (await page.request.get(ARTICLE)).text()
+  const named = new Set([...html.matchAll(/<script\b[^>]*\ssrc="([^"]+)"/g)].map(([, src]) => src))
+  const later = (url: URL) => url.pathname.endsWith('.js') && !named.has(url.pathname)
+  await page.route(later, (route) => route.abort())
+  await page.goto(ARTICLE)
+
+  // The buttons of likes lost their script too, and say so for themselves.
+  const rail = page.getByRole('group', { name: '互动' })
+  await expect(cardNotice(page)).toContainText('暂时读不出来')
+  await expect(rail.getByText('暂时读不出来')).toBeVisible()
+  // The notice stands where the button was.
+  await expect(onCard(page)).toHaveCount(0)
+
+  await page.unroute(later)
+  await cardNotice(page).getByRole('button', { name: '重试' }).click()
+  await readyOnCard(page)
+  await expect(authorCard(page).getByText('暂时读不出来')).toHaveCount(0)
+  // The other notice is not the card's to take away.
+  await expect(rail.getByRole('button', { name: '重试' })).toBeVisible()
+  const answer = saved(page)
+  await onCard(page).click()
+  await answer
+  await expect(onCard(page, '已关注')).toHaveAttribute('aria-pressed', 'true')
 })
 
 for (const width of [1280, 375]) {
@@ -929,22 +961,6 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
       })
     }
   })
-}
-
-/**
- * A page as the server answered it, whatever order its parts were finished in: Next sends the data
- * for the browser in rows, as they are ready.
- */
-function asAnswered(html: string): string[] {
-  let data = ''
-  // A nonce is new with every answer, whoever asks.
-  const markup = html
-    .replace(/ nonce="[^"]*"/g, '')
-    .replace(/<script>self\.__next_f\.push\(\[1,"(.*?)"\]\)<\/script>/gs, (_, chunk: string) => {
-      data += chunk
-      return ''
-    })
-  return [markup, ...data.split('\\n').sort()]
 }
 
 test('关注只有本人知道 / 初始页面：带与不带登录 Cookie 的 HTML 相同', async ({
