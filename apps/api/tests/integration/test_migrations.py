@@ -803,3 +803,71 @@ def test_迁移0019__回滚往返(postgres_url: str) -> None:
         assert "post_reviews" in _list_tables(temp_url)
     finally:
         _drop_db(admin_url, dbname)
+
+
+def test_migrations__author_follows_升级降级再升级(postgres_url: str) -> None:
+    """0022 adds one table and touches nothing else; going back drops it."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "author_follows_roundtrip"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+
+    def _fetch(query: str) -> list[tuple[str, ...]]:
+        async def _run() -> list[tuple[str, ...]]:
+            engine = create_async_engine(temp_url)
+            async with engine.begin() as conn:
+                result = await conn.execute(text(query))
+                rows = [tuple(map(str, row)) for row in result]
+            await engine.dispose()
+            return rows
+
+        return asyncio.run(_run())
+
+    _create_db(admin_url, dbname)
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0019")
+        before = set(_list_tables(temp_url))
+
+        for _ in range(2):
+            command.upgrade(cfg, "0022")
+            assert set(_list_tables(temp_url)) == before | {"author_follows"}
+            columns = _fetch(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_name = 'author_follows'"
+            )
+            assert set(columns) == {
+                ("user_id",),
+                ("author_id",),
+                ("created_at",),
+                ("updated_at",),
+            }
+            definitions = {
+                name: definition
+                for name, definition in _fetch(
+                    "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint"
+                    " WHERE conrelid = 'author_follows'::regclass AND contype IN ('p', 'f')"
+                    " UNION ALL SELECT indexname, indexdef FROM pg_indexes"
+                    " WHERE tablename = 'author_follows' AND indexname LIKE 'ix_%'"
+                )
+            }
+            assert definitions == {
+                "pk_author_follows": "PRIMARY KEY (user_id, author_id)",
+                "fk_author_follows_author_id_author_profiles": "FOREIGN KEY (author_id)"
+                " REFERENCES author_profiles(id) ON DELETE CASCADE",
+                "ix_author_follows_user_id": "CREATE INDEX ix_author_follows_user_id"
+                " ON public.author_follows USING btree (user_id)",
+                "ix_author_follows_author_id": "CREATE INDEX ix_author_follows_author_id"
+                " ON public.author_follows USING btree (author_id)",
+            }
+
+            # compared at the head: the models also hold what later migrations add
+            command.upgrade(cfg, "head")
+            command.check(cfg)  # the models say the same as the migrations
+            command.downgrade(cfg, "0019")
+            assert set(_list_tables(temp_url)) == before
+    finally:
+        _drop_db(admin_url, dbname)

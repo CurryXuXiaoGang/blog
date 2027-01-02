@@ -24,7 +24,7 @@ OWNED = {"posts", "post_working_copies", "media", "author_profiles", "authors", 
 # the site owner is never listed, and never reviewed
 SITE_OWNED = OWNED - {"authors", "post_reviews"}
 # a reader's, removed by `erase_deleted_account` and not by anything an author does
-READER_OWNED = {"readers", "deleted_accounts", "post_likes", "post_favorites"}
+READER_OWNED = {"readers", "deleted_accounts", "post_likes", "post_favorites", "author_follows"}
 
 Rows = dict[str, list[dict[str, Any]]]
 
