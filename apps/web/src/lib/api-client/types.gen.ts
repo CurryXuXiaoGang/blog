@@ -1048,6 +1048,10 @@ export type PostDetail = {
      * Language
      */
     language: 'zh' | 'en';
+    /**
+     * Likes
+     */
+    likes: number | null;
     next: PostLink | null;
     previous: PostLink | null;
     /**
@@ -1086,6 +1090,10 @@ export type PostDetail = {
      * Url
      */
     url: string;
+    /**
+     * Views
+     */
+    views: number | null;
 };
 
 /**

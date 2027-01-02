@@ -1,9 +1,9 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { Article, articleJsonLd, articleShareImage } from '@/features/post-reading'
 import styles from '@/features/post-reading/post.module.css'
-import ReactionBar from '@/features/post-reactions/ReactionBar'
+import ActionRail from '@/features/post-reactions/ActionRail'
 import { RelatedPosts } from '@/features/post-search'
 import { ViewCount } from '@/features/post-views'
 import { apiOptions } from '@/lib/api'
@@ -17,6 +17,9 @@ type Props = {
   params: Promise<{ slug: string }>
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }
+
+// Only here: the bar at the bottom of a phone has to reach the edges of the screen (design D21).
+export const viewport: Viewport = { viewportFit: 'cover' }
 
 // Cached per request, so that the title and the page share one call to the API.
 const load = cache((slug: string) =>
@@ -71,6 +74,8 @@ export default async function PostPage({ params, searchParams }: Props) {
   }
 
   if (!related.data) logReadFailure('related', related, slug)
+  // An API from before the counts sends none, during a release or after a rollback.
+  const views = data.views ?? null
   const jsonLd = articleJsonLd(data, data.url, await articleShareImage(data), await requestLang())
   return (
     <>
@@ -81,13 +86,17 @@ export default async function PostPage({ params, searchParams }: Props) {
       />
       <Article
         post={data}
-        related={
-          <>
-            <ViewCount key={slug} slug={slug} />
-            <ReactionBar key={`reactions-${slug}`} slug={slug} />
-            <RelatedPosts posts={related.data?.items ?? []} />
-          </>
+        stats={views !== null && <ViewCount key={slug} slug={slug} views={views} />}
+        rail={
+          <ActionRail
+            key={slug}
+            slug={slug}
+            likes={data.likes ?? null}
+            url={data.url}
+            title={data.title}
+          />
         }
+        related={<RelatedPosts posts={related.data?.items ?? []} />}
       />
     </>
   )

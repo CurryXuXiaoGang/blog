@@ -21,6 +21,8 @@ function post(overrides: Partial<PostDetail> = {}): PostDetail {
     language: 'zh',
     bodyMarkdown: '正文',
     tags: [],
+    views: null,
+    likes: null,
     previous: null,
     next: null,
     ...overrides,
@@ -33,8 +35,8 @@ const renderArticle = async (overrides: Partial<PostDetail> = {}) =>
 const headings = (n: number) =>
   Array.from({ length: n }, (_, i) => `## 第 ${i + 1} 节\n\n内容`).join('\n\n')
 
-describe('文章页内容', () => {
-  it('文章页内容 / 发布后修改过：发布与更新日期、阅读时长、唯一的一级标题', async () => {
+describe('文章页标题区', () => {
+  it('文章页标题区 / 发布后修改过：发布与更新日期、阅读时长、唯一的一级标题', async () => {
     const { container } = await renderArticle({
       updatedAt: '2026-12-28T04:00:00Z',
       bodyMarkdown: '# 甲\n\n正文',
@@ -48,7 +50,7 @@ describe('文章页内容', () => {
     expect(header.textContent).toContain('约 3 分钟读完')
   })
 
-  it('文章页内容 / 当天内没有另一天的更新：上海时区同一天不显示「更新」', async () => {
+  it('文章页标题区 / 当天内没有另一天的更新：上海时区同一天不显示「更新」', async () => {
     // 2026-12-19T17:00Z is already the 20th in Shanghai, the same day as the update.
     const { container } = await renderArticle({
       publishedAt: '2026-12-19T17:00:00Z',
@@ -60,7 +62,7 @@ describe('文章页内容', () => {
     expect(header.textContent).not.toContain('更新')
   })
 
-  it('文章页内容 / 发布后修改过：UTC 同一天但上海已是次日时显示「更新」', async () => {
+  it('文章页标题区 / 发布后修改过：UTC 同一天但上海已是次日时显示「更新」', async () => {
     const { container } = await renderArticle({ updatedAt: '2026-12-20T17:00:00Z' })
 
     expect(container.querySelector('header')!.textContent).toContain('更新 2026-12-21')
@@ -122,6 +124,25 @@ describe('文章目录', () => {
         expect(document.getElementById(id)?.textContent).toBe(a.textContent)
       }
     }
+  })
+
+  it('文章目录 / 宽屏与手机：右边那份在页面结构里排在正文之后、关于作者之前', () => {
+    render(
+      <ArticleView
+        title="乙"
+        publishedAt={null}
+        updatedAt={null}
+        readingMinutes={null}
+        tags={[]}
+        content={<p>正文</p>}
+        toc={[1, 2, 3].map((n) => ({ id: `s${n}`, text: `第 ${n} 节`, depth: 2 as const }))}
+        author={{ name: 'curry', handle: 'curry', bio: '' }}
+      />,
+    )
+
+    const nav = screen.getByRole('navigation', { name: '目录' })
+    expect(nav.previousElementSibling!.querySelector('[data-post-body]')).not.toBeNull()
+    expect(nav.nextElementSibling).toBe(screen.getByRole('region', { name: '关于作者' }))
   })
 
   it('文章目录 / 标题不足：只有 2 个时没有目录', async () => {

@@ -98,6 +98,9 @@ for (const width of [375, 1280]) {
     await expect(page.locator('article header')).toContainText('分钟读完')
     await expect(page.locator('main script')).toHaveCount(0)
     expect(await page.evaluate(() => 'hacked' in window)).toBe(false)
+    // What only readers get: the action rail and the view count.
+    await expect(page.getByRole('group', { name: '互动' })).toHaveCount(0)
+    await expect(page.locator('article header')).not.toContainText(/阅读 \d/)
     expect((await request.get('/posts/my-post/')).status()).toBe(404)
     const previewed = [await outline(page), await looks(page), await minutes(page)]
     const text = await postBody(page).textContent()
