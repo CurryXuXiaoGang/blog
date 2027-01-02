@@ -195,7 +195,7 @@ test.describe(`${NAME} 其他翻页`, () => {
       seedPosts(THREE_PAGES)
       seedWorkingCopies()
       await signIn(context, 'author')
-      await page.goto('/write?page=2')
+      await page.goto('/write?page=2', { waitUntil: 'networkidle' })
       await expectPagerTargets(page)
     } finally {
       clearWorkingCopies()
