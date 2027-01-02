@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import * as subscribe from './app/subscribe/messages'
+import { followingText, followText, myFollowsText } from './features/author-follows/followText'
 import { enEntry, zhEntry } from './features/blog-admin/entryMessages'
 import * as admin from './features/blog-admin/messages'
 import * as guidelines from './features/open-writing/guidelines'
@@ -28,6 +29,17 @@ const categories = (lang: 'zh' | 'en'): Words =>
 /** A list has no keys of its own: each sentence goes by its place. */
 const numbered = (list: string[]): Words => Object.fromEntries(list.entries())
 
+/** The tables of one file as one, each key under its table's name: none can cover another. */
+const together = (tables: Record<string, Record<'zh' | 'en', Words>>) => {
+  const words = (lang: 'zh' | 'en'): Words =>
+    Object.fromEntries(
+      Object.entries(tables).flatMap(([name, table]) =>
+        Object.entries(table[lang]).map(([key, text]) => [`${name}.${key}`, text]),
+      ),
+    )
+  return { zh: words('zh'), en: words('en') }
+}
+
 /**
  * Every file that eslint.config.mjs lets hold Chinese, with its words by key. Only the values are
  * checked, so a key may be Chinese.
@@ -50,6 +62,11 @@ const TABLES: Record<string, { zh: Words; en: Words }> = {
   'src/features/post-reactions/readMessages.ts': readText,
   'src/features/reader-data/messages.ts': readerData,
   'src/app/subscribe/messages.ts': subscribe,
+  'src/features/author-follows/followText.ts': together({
+    followText,
+    followingText,
+    myFollowsText,
+  }),
   'src/lib/page-descriptions.ts': descriptions,
   'src/lib/category-labels.ts': { zh: categories('zh'), en: categories('en') },
 }
