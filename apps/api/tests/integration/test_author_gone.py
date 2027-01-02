@@ -10,6 +10,8 @@ Real PostgreSQL. Races that other files already hold, in both orders, are not re
 - the notice with a writer's own requests: test_review_account_deleted.py; every write with
   leaving or the notice, and delete-all leaving behind the notice: test_author_leave.py,
   `退出时仍有写请求`
+- leaving with a stop, and leaving or the notice with starting to write: test_writing_races.py,
+  `开始_退出_注销与停写互斥`
 """
 
 from __future__ import annotations
@@ -32,12 +34,14 @@ from app.content.interactions.models import (
     PostViewCount,
     SiteViewDay,
 )
+from app.content.media.models import Media
 from app.content.review.models import PostReview
 from app.core.db.base import Base
 from app.core.readers import add_deleted_account, lock_account
 from app.core.readers.models import Reader
 from app.core.writers import AuthorAccount, WritingStop, stop_writing
 from tests.auth_keys import sign
+from tests.integration import test_author_leave as leaving
 from tests.integration.admin_client import (
     AUTHOR,
     KEY,
@@ -67,7 +71,7 @@ from tests.integration.author_content import (
 )
 from tests.integration.overlap import overlapped
 from tests.integration.posts_factory import make_post
-from tests.integration.test_author_leave import _coarse
+from tests.integration.test_author_leave import BUCKET, ENDPOINT, _coarse, _names, _sweep
 from tests.integration.test_writing_races import _FORM, _NOW, _stop
 from tests.integration.test_writing_races import _seed as _seed_public
 
@@ -99,9 +103,12 @@ def _no_passes_beside(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.main.run_cleanup", never)
 
 
+bucket = leaving.bucket  # moto, for the passes that move image objects away
+
+
 @pytest.fixture
-def app(postgres_url: str) -> FastAPI:
-    return build_app(postgres_url, open_writing=True)
+def app(postgres_url: str, bucket: Any) -> FastAPI:
+    return build_app(postgres_url, open_writing=True, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
 
 
 @pytest.fixture
@@ -516,9 +523,12 @@ async def test_离开后审核记录一条不剩__被停写的人(
     writer: httpx.AsyncClient,
     login: httpx.AsyncClient,
     db_session: AsyncSession,
+    bucket: Any,
     way: str,
 ) -> None:
     await _seed_public(db_session)
+    for image in (await db_session.scalars(select(Media))).all():
+        bucket.put_object(Bucket=BUCKET, Key=_names(image)[0], Body=b"x")
     # so that a time near the stop can only be one written from here on
     await age_times(db_session, timedelta(days=7))
     async with app.state.session_factory() as session:
@@ -529,6 +539,7 @@ async def test_离开后审核记录一条不剩__被停写的人(
     gone = await _go(way, writer, login)
 
     assert gone.status_code == 204, gone.text
+    await _sweep(app)
     rows = await stored_rows(db_session)
     # the account id and when: the whole record, and after the notice not even that
     assert rows["writing_stops"] == (
@@ -538,7 +549,8 @@ async def test_离开后审核记录一条不剩__被停写的人(
         {"deleted_accounts": 1} if way == "注销" else {"writing_stops": 1}
     )
     times = await stored_times(db_session)
-    assert any((table, column) == ("media", "deleted_at") for table, column, _ in times)
+    checked = {(table, column) for table, column, _ in times}
+    assert {("media", "deleted_at"), ("media", "object_removed_at")} <= checked
     # no time that leaving wrote says which content was of the account that was stopped then
     near = [
         (table, column, at)
@@ -650,6 +662,10 @@ async def test_离开与站长处理同时到达__离开与开始写作(
         assert "handle_retired" in started.text
     rows = await stored_rows(db_session)
     assert _owned_by_writer(rows) == []
+    # nowhere else either: only the marker after the notice, and nothing after leaving
+    assert await rows_mentioning(db_session, [WRITER]) == (
+        {"deleted_accounts": 1} if way == "注销" else {}
+    )
     assert [row["handle"] for row in rows["retired_handles"]] == ["linyi"]
 
     if leave_first and way != "注销":
@@ -707,3 +723,4 @@ async def test_离开与站长处理同时到达__离开与开始写作_被停�
     rows = await stored_rows(db_session)
     assert rows["writing_stops"] == [{"user_id": WRITER, "stopped_at": _NOW}]
     assert _owned_by_writer(rows) == []
+    assert await rows_mentioning(db_session, [WRITER]) == {"writing_stops": 1}
