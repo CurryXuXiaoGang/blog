@@ -225,7 +225,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ## Review Focus
 
-- 文末一节很短、滚到底标题仍在 96px 以下：按 design D3 标上一节，不报错、不闪动 —— Task 4 单测钉住这个行为。
+- 文末一节很短、滚到底标题仍在 96px 以下：按 design D3，点了它就标它，直到读者再滚动；没点时页面滚到最底标最后一节，不报错、不闪动 —— `followSections.test.ts` 与 `article-sidebar.spec.ts`「末尾很短的一节」钉住这个行为。
+- 目录滚到头时不带着页面滚，短目录与收起的目录上滚轮照样滚页面（design D32） —— 同两个文件。
 - 带 `#小节` 打开或后退恢复到中段：不滚动就应标对（Task 4 单测）。
 - 窗口拖过 1024px：两份目录都标同一项（Task 4 单测）。
 - 收起目录时继续滚动：不报错、页面不跳，展开后标记正确（Task 4 e2e）。
