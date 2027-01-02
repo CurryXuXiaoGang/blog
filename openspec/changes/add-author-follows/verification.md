@@ -255,6 +255,19 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 - 第一次（代码是 `ae160981`）：4 failed、164 passed。失败的都是 320px 的「管理关注的人」中英文浅深四条：名单链接改成 44px 高后，点击范围下沿的三个探测点没命中。改为有没有链接都是 48px（`791096ac`，先改 Vitest 看它失败：1 failed、17 passed；改后 `src/app/me`、`src/features/author-follows`、`src/styles` 138 passed，tsc、eslint、prettier 通过）。
 - 第二次（代码是 `791096ac`，工作区只有本文件未提交）：168 passed，退出 0。含 /following 320px 中英文浅深的用例。
 
+### 实施结束时主控自跑（2027-01-02，代码在 `2e87fdf0`）
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest tests/unit` 加关注相关的 8 个集成文件 | 1623 passed |
+| `pnpm exec vitest run src/features src/app src/components` 等 | 106 个文件、4114 passed |
+| `ruff check`、`ruff format --check`、`mypy .` | 通过 |
+| `tsc --noEmit`；改过的网页文件跑 `eslint`、`prettier --check` | 通过 |
+| `make api-contract` | PASSED，工作区没有变化 |
+| `openspec validate add-author-follows --strict` | valid |
+
+整套 `make check` 与整套 `make e2e` 没在本机跑，由 GitHub 跑。
+
 ## OpenSpec Verify
 
 ## Baseline Compliance
