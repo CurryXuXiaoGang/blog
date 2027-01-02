@@ -617,17 +617,30 @@ async function uploadAsLin(context: BrowserContext, page: Page): Promise<string>
   return ((await sent.json()) as { url: string }).url
 }
 
-/** Everything a reader can do on a page short of following a link. */
-async function wander(page: Page): Promise<void> {
+/**
+ * Everything a reader can do on a page short of following a link. Returns the addresses of the
+ * links in the list's rows that Tab reached, so a caller can tell that the walk got that far.
+ */
+async function wander(page: Page): Promise<string[]> {
+  const reached: string[] = []
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
   const links = page.locator('header a:visible, main a:visible, footer a:visible')
   for (const link of await links.all()) await link.hover()
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   for (let i = 0; i < 120; i += 1) {
     await page.keyboard.press('Tab')
-    if (await page.evaluate(() => document.activeElement === document.body)) break
+    const here = await page.evaluate(() =>
+      document.activeElement === document.body
+        ? null
+        : document.activeElement?.closest('main li')
+          ? (document.activeElement.getAttribute('href') ?? '')
+          : '',
+    )
+    if (here === null) break
+    if (here) reached.push(decodeURIComponent(here))
   }
   await page.waitForTimeout(5000)
+  return reached
 }
 
 test.describe('打开这两页不透露关注了谁', () => {
@@ -677,14 +690,18 @@ test.describe('打开这两页不透露关注了谁', () => {
       await reading.goto(`${SITE}${FOLLOWING}`)
       await expect(titles(reading)).toHaveCount(10)
       await expect(card(reading).locator('img')).toHaveCount(0)
-      await wander(reading)
+      expect(await wander(reading)).toEqual(
+        expect.arrayContaining(['/posts/zq7-note-1/', PAGE, '/tags?name=软件']),
+      )
       // The recording is not empty: it has the read of the list.
       expect(asked).toContain(`${SITE}/api/v1/me/follows/posts?page=1`)
       await expectNothingTold()
 
       await card(reading).getByRole('link', { name: '下一页' }).click()
       await expect(titles(reading)).toHaveText(['札记 11'])
-      await wander(reading)
+      expect(await wander(reading)).toEqual(
+        expect.arrayContaining(['/posts/zq7-note-11/', PAGE, '/tags?name=软件']),
+      )
       await expectNothingTold()
 
       // Only now, by the reader's own click, is the address asked for; the recording sees it.

@@ -10,7 +10,7 @@ export const followText: Record<Lang, Record<FollowKey, string>> = {
 
 type ListKey = 'signedOut' | 'followedOne' | 'followedMany' | 'manage' | 'followsNobody' | 'noPosts'
 
-/** The words of the followed authors' posts; apart, so that the button does not carry them. */
+/** The words of the followed authors' posts. */
 export const followingText: Record<Lang, Record<ListKey, string>> = {
   zh: {
     signedOut: '登录后看你关注的人写的文章',
