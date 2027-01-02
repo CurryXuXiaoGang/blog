@@ -131,6 +131,23 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 
 开关关着的 `/following` 只在 Vitest 证明（端到端的栈开关是开着的）：页面抛出与不存在地址相同的 404，元信息为空。响应头不同一处：`/following` 不论开关都带 `frame-ancestors 'none'`。
 
+### Task 7：/me 的「我关注的人」（2027-01-02，代码是 `94110fe6`）
+
+先红：
+
+- Vitest（`src/features/author-follows`、`src/features/reader-data`、`src/app/me`）：4 failed、112 passed，另有 `MyFollows.test.tsx` 因为组件不存在而整份失败。4 条是 `/me` 没有「我关注的人」、恢复后读不到新名单、数据说明中英文都不提关注。
+- 端到端（只改了用例，页面是 `10c7eae7` 的，`--grep` 选相关用例）：10 failed、3 passed。失败的是打开我的页两种宽度、网址里没有作者、管理关注的人中英文浅深四条、`reader-data.spec.ts` 里三条改了删除完成文字的；通过的 3 条里有打开喜欢两种宽度，即 `wander()` 新加的「Tab 走到过标题、署名、标签链接」断言。
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run src/features/author-follows src/features/reader-data src/app/me src/styles` | 8 个文件、163 passed |
+| `tsc --noEmit`；改过文件的 eslint 与 prettier | 通过 |
+| `make e2e E2E_ARGS="e2e/follows.spec.ts e2e/reader-data.spec.ts e2e/post-reactions.spec.ts"` | 62 passed |
+
+`post-reactions.spec.ts` 也访问 `/me`，所以一起跑。`7f23ca01` 上先跑过一次，同样 62 passed；之后只改了空名单那一行的样式，重跑得到上表的结果。
+
+开关关着时 `/me` 不变只在 Vitest 证明（端到端的栈开关是开着的）：接口 404 时二级标题只有「我的收藏」「我的数据」，「我的数据」的说明、删除确认与完成提示逐字相同。
+
 ## OpenSpec Verify
 
 ## Baseline Compliance
