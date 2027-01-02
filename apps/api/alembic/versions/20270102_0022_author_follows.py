@@ -37,7 +37,6 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("user_id", "author_id", name=op.f("pk_author_follows")),
     )
-    op.create_index("ix_author_follows_user_id", "author_follows", ["user_id"])
     op.create_index("ix_author_follows_author_id", "author_follows", ["author_id"])
 
 

@@ -1005,8 +1005,6 @@ def test_migrations__author_follows_升级降级再升级(postgres_url: str) -> 
                 "pk_author_follows": "PRIMARY KEY (user_id, author_id)",
                 "fk_author_follows_author_id_author_profiles": "FOREIGN KEY (author_id)"
                 " REFERENCES author_profiles(id) ON DELETE CASCADE",
-                "ix_author_follows_user_id": "CREATE INDEX ix_author_follows_user_id"
-                " ON public.author_follows USING btree (user_id)",
                 "ix_author_follows_author_id": "CREATE INDEX ix_author_follows_author_id"
                 " ON public.author_follows USING btree (author_id)",
             }

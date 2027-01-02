@@ -14,7 +14,7 @@ class AuthorFollow(TimestampMixin, Base):
 
     __tablename__ = "author_follows"
 
-    user_id: Mapped[str] = mapped_column(Text, primary_key=True, index=True)
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True)
     # the profile and not the author's account id: the owner has none, and a writer who leaves
     # takes the follows along with the profile (add-author-follows D1)
     author_id: Mapped[uuid.UUID] = mapped_column(
