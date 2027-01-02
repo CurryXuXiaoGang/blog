@@ -69,6 +69,27 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 
 - 未跑：`e2e/reader-data.spec.ts`（只改了导出的期望值，加 `follows: []`）。
 
+### Task 4b：互相关注的两位作者同时注销（2027-01-02，在 `765a2a35` 加本次改动上）
+
+命令：`uv run pytest tests/integration/test_author_and_reader.py -k "互相关注 or 关注着对方"`。两条通知用 `deleted_accounts` 的表锁停住：它在删完自己的关注之后、删资料之前。
+
+| 时点 | 结果 |
+|---|---|
+| 改代码前 | 1 failed、2 passed：`[204, 500]`，日志里是 `psycopg.errors.DeadlockDetected` |
+| `run_account_cleanups` 加全局建议锁后（连同「互相点过赞」） | 4 passed |
+| 去掉这把锁 | 1 failed、2 passed：`[500, 204]`，同一个 `DeadlockDetected`；已还原 |
+
+其余组合不会成环：
+
+- 甲注销与乙退出写作：两边只有「甲关注乙」这一行重合，退出只删关注自己的行，不持有通知要的任何行。两个顺序仍有用例（`关注着对方的作者同时退出`），改代码前就通过。
+- 两人同时退出写作：各自只级联删关注自己的行，两组行不相交。
+- 甲删除自己的数据与乙注销：两边只有「甲关注乙」这一行重合，甲删的其余行乙都不要。
+- 甲关注乙的同时乙关注甲：各插自己的一行，对对方资料取的 `FOR KEY SHARE` 彼此相容。
+
+加锁后「互相点过赞的两位作者同时注销」里的两条通知也变成先后执行，它不再让两边的清理交叠。
+
+回归：账号通知、关注、点赞、读者数据、作者离开、审核相关的 12 个集成文件 407 passed；`tests/unit` 977 passed；ruff、format、mypy 通过。
+
 ## OpenSpec Verify
 
 ## Baseline Compliance

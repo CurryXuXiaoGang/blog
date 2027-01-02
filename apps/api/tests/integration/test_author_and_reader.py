@@ -15,6 +15,8 @@ from fastapi import FastAPI
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors.models import AuthorProfile
+from app.content.follows.models import AuthorFollow
 from app.content.interactions.models import PostFavorite, PostLike
 from app.content.models import Post
 from app.core.account_events import AccountCleanup
@@ -348,6 +350,61 @@ async def test_账号注销后处理作者内容__互相点过赞的两位作者
     rows = await stored_rows(db_session)
     assert sorted(take_deletion_markers(rows)) == [WRITER, WRITER_B]
     assert WRITER not in repr(rows) and WRITER_B not in repr(rows)
+
+
+async def _follow_each_other(session: AsyncSession) -> None:
+    """WRITER and WRITER_B, who both have a profile, each follow the other."""
+    for follower, followed in ((WRITER, WRITER_B), (WRITER_B, WRITER)):
+        author_id = await session.scalar(
+            select(AuthorProfile.id).where(AuthorProfile.user_id == followed)
+        )
+        assert author_id
+        session.add(AuthorFollow(user_id=follower, author_id=author_id))
+    await session.commit()
+
+
+async def test_账号注销后处理作者内容__互相关注的两位作者同时注销(
+    login_service: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await _seed(db_session)
+    await _follow_each_other(db_session)
+
+    # each would have erased its own follow, which the other's profile takes along, before
+    # either goes on
+    responses = await overlapped(
+        db_session,
+        _notify(login_service, WRITER),
+        _notify(login_service, WRITER_B),
+        table="deleted_accounts",
+    )
+
+    assert [r.status_code for r in responses] == [204, 204], [r.text for r in responses]
+    rows = await stored_rows(db_session)
+    assert rows["author_follows"] == []
+    assert sorted(take_deletion_markers(rows)) == [WRITER, WRITER_B]
+    assert WRITER not in repr(rows) and WRITER_B not in repr(rows)
+
+
+@pytest.mark.parametrize("notice_first", [True, False], ids=["通知在前", "退出在前"])
+async def test_账号注销后处理作者内容__关注着对方的作者同时退出(
+    login_service: httpx.AsyncClient,
+    signed_in: dict[str, httpx.AsyncClient],
+    db_session: AsyncSession,
+    notice_first: bool,
+) -> None:
+    await _seed(db_session)
+    await _follow_each_other(db_session)
+    notice = _notify(login_service, WRITER)
+    leave = signed_in[WRITER_B].post(_LEAVE, json={"keepPublished": False, "confirm": True})
+
+    responses = await overlapped(
+        db_session, *((notice, leave) if notice_first else (leave, notice)), table="authors"
+    )
+
+    assert [r.status_code for r in responses] == [204, 204], [r.text for r in responses]
+    rows = await stored_rows(db_session)
+    assert rows["author_follows"] == []
+    assert take_deletion_markers(rows) == [WRITER]
 
 
 @pytest.mark.parametrize("swapped", [False, True], ids=["登记次序", "次序调换"])
