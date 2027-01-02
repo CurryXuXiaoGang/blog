@@ -12,7 +12,6 @@ import {
   seedPosts,
   setSwitches,
   setViews,
-  type SeedPost,
 } from './seed'
 
 const AUTHOR = 'e2e-author-sidebar'
@@ -28,19 +27,23 @@ test.afterEach(() => {
   clearAuthors()
 })
 
-type Seed = { name?: string; bio?: string; posts?: number; views?: number } & Partial<SeedPost>
+type Seed = { name?: string; bio?: string; body?: string; posts?: number; views?: number }
 
-/** An author with `posts` published posts, the one at /posts/a/ among them, read `views` times. */
-function seed({ name = 'curry', bio = BIO, posts = 1, views = 12345, ...first }: Seed = {}): void {
+/**
+ * An author with `posts` published posts alike, the one at /posts/a/ among them, read `views`
+ * times in all. Related posts take three or more. No two authors may share a name, and the site
+ * owner is already called curry.
+ */
+function seed(author: Seed = {}): void {
+  const { name = 'carol', bio = BIO, body = WITH_TOC, posts = 1, views = 12345 } = author
   seedAuthor({ userId: AUTHOR, handle: 'someone', name, bio })
   seedPosts(
     Array.from({ length: posts }, (_, i) => ({
       slug: i ? `a-${i}` : 'a',
       title: `示例 ${i}`,
-      body: WITH_TOC,
+      body,
       userId: AUTHOR,
       publishedAt: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
-      ...(i ? {} : first),
     })),
   )
   setViews('a', posts > 1 ? views - 345 : views)
@@ -63,7 +66,7 @@ async function box(locator: Locator) {
 const noPageScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
 
-/** The card's pieces whose text runs out of the card, or out of a box that hides the rest. */
+/** The card's pieces whose text runs out of the card; nothing inside the card hides what overflows. */
 const cutOff = (page: Page) =>
   card(page).evaluate((el) => {
     const outer = el.getBoundingClientRect()
@@ -114,7 +117,7 @@ test('作者卡片 / 电脑与手机：1280px 在目录上面，375px 在正文�
   await page.goto('/posts/a/')
 
   await expect(card(page)).toHaveCount(1)
-  for (const text of ['C', 'curry', BIO]) {
+  for (const text of ['C', 'carol', BIO]) {
     await expect(card(page).getByText(text, { exact: true })).toBeVisible()
   }
   await expect(card(page).getByText('18 文章', { exact: true })).toBeVisible()
@@ -129,7 +132,7 @@ test('作者卡片 / 电脑与手机：1280px 在目录上面，375px 在正文�
 
   await page.setViewportSize({ width: 375, height: 700 })
   await expect(card(page)).toHaveCount(1)
-  for (const text of ['C', 'curry', BIO]) {
+  for (const text of ['C', 'carol', BIO]) {
     await expect(card(page).getByText(text, { exact: true })).toBeVisible()
   }
   await expect(card(page).getByText('18 文章', { exact: true })).toBeHidden()
@@ -282,7 +285,7 @@ for (const [what, width, rootFont] of [
 test('作者卡片 / 短文章：相关文章不叠到右栏上', async ({ page }) => {
   // Long headings take more lines beside the article than in it, so the column is the taller one.
   const headings = ['一', '二', '三'].map((n) => `## ${n.repeat(90)}`)
-  seed({ posts: 2, body: headings.join('\n\n') })
+  seed({ posts: 3, body: headings.join('\n\n') })
   await page.setViewportSize({ width: 1024, height: 800 })
   await page.goto('/posts/a/')
 
