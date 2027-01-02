@@ -240,6 +240,7 @@ async def test_存储__同时读桶至多8个(monkeypatch: pytest.MonkeyPatch) -
     asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=32))
     store = _storage()
     lock = threading.Lock()
+    full = threading.Event()
     running = peak = 0
 
     def slow_read(bucket: str, key: str) -> bytes:
@@ -247,7 +248,10 @@ async def test_存储__同时读桶至多8个(monkeypatch: pytest.MonkeyPatch) -
         with lock:
             running += 1
             peak = max(peak, running)
-        time.sleep(0.05)
+            if running == 8:
+                full.set()
+        full.wait(20)  # however slowly the threads start
+        time.sleep(0.05)  # time for a ninth
         with lock:
             running -= 1
         return b""
