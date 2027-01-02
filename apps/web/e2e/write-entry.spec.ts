@@ -15,7 +15,7 @@ const ASK = `${AUTH}/api/auth/signed-in`
 const entry = (page: Page) => page.locator('main a[href="/write"]')
 const heading = (page: Page) => page.getByRole('main').getByRole('heading', { level: 1 })
 const searchForm = (page: Page) => page.locator('main form')
-/** The author card and the list card, under the title row. */
+/** The categories and the list card, under the title row. */
 const cards = (page: Page) => page.locator('main > div > :not(:first-child)')
 const headerLoginLinks = (page: Page) => page.locator(`body > header a[href^="${AUTH}/login"]`)
 

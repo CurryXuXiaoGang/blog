@@ -3,11 +3,12 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
 import { WriteEntry } from '@/features/post-authoring/WriteEntry'
-import { AuthorCard, Pagination, PostList } from '@/features/post-listing'
+import { Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
+import ListingLayout from '@/features/post-listing/ListingLayout'
 import SearchForm from '@/features/post-search/SearchForm'
 import { apiOptions } from '@/lib/api'
-import { listAuthors, listPosts } from '@/lib/api-client'
+import { listPosts } from '@/lib/api-client'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
@@ -26,13 +27,6 @@ const readPage = cache(async (page: number) => {
   if (!data) logReadFailure('home', { response, error })
   return data
 })
-
-/** Who has published; null when that cannot be said, as with the feature off (404). */
-async function readAuthors() {
-  const { data, response, error } = await listAuthors(apiOptions())
-  if (!data) logReadFailure('home', { response, error })
-  return data?.items ?? null
-}
 
 /** What the address opens, or null when it names no page of the list. */
 async function openHome(searchParams: Props['searchParams']) {
@@ -69,36 +63,19 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 export default async function HomePage({ searchParams }: Props) {
-  const [opened, authors] = await Promise.all([openHome(searchParams), readAuthors()])
+  const opened = await openHome(searchParams)
   if (!opened) notFound()
   const { page, data, pages } = opened
 
   return (
-    <div className={styles.home}>
+    <>
       <DocumentTitle k="homeTitle" />
-      <div className={styles.titleRow}>
-        <h1 className={styles.title}>
-          <T k="blog" />
-        </h1>
-        <WriteEntry className={styles.write} />
-        <SearchForm />
-      </div>
-      <AuthorCard authors={authors} />
-      <section className={`${styles.card} ${styles.list}`} aria-labelledby="latest-posts">
-        <div className={styles.listHead}>
-          <h2 id="latest-posts" className={styles.listTitle}>
-            <T k="latestPosts" />
-          </h2>
-          <div className={styles.entries}>
-            {/* Plain anchors: every visit asks the server. */}
-            <a className={styles.entry} href="/tags">
-              <T k="tags" />
-            </a>
-            <a className={styles.entry} href="/archive">
-              <T k="archive" />
-            </a>
-          </div>
-        </div>
+      <ListingLayout
+        current={null}
+        action={<WriteEntry className={styles.write} />}
+        search={<SearchForm />}
+        heading={<T k="latestPosts" />}
+      >
         {!data ? (
           <div className={styles.notice}>
             <p className={styles.status}>
@@ -120,7 +97,7 @@ export default async function HomePage({ searchParams }: Props) {
             <Pagination page={page} pages={pages!} />
           </>
         )}
-      </section>
-    </div>
+      </ListingLayout>
+    </>
   )
 }

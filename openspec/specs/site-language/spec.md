@@ -109,7 +109,7 @@
 #### Scenario: 首页
 - **GIVEN** 有 11 篇已发布文章，第一篇阅读时长 1 分钟
 - **WHEN** 英文界面打开首页
-- **THEN** 标题「Blog」，简介「curry’s personal blog, with notes on technology and things I’m learning.」，二级标题「Latest posts」
+- **THEN** 标题「Blog」，二级标题「Latest posts」，没有介绍博客的句子
 - **AND** 该项显示日期与「1 min read」，分页是「Page 1」与「Next」；第 2 页有「Previous」
 - **AND** 标签标题是「Blog · curryxu」
 

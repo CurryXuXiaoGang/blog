@@ -41,7 +41,7 @@ proposal 的 capability 名称优先取自这里；一个 capability 对应 `ope
 | 内容站 | `post-listing` | 首页与文章列表：分页、排序 |
 | 内容站 | `author-profile` | 作者的公开身份（笔名、主页地址、简介）与作者主页；作者维护自己的资料 |
 | 内容站 | `author-data` | 作者内容的导出、退出写作与账号注销后的处理；站长的内容不受影响 |
-| 内容站 | `taxonomy` | 标签与按标签、按年月浏览 |
+| 内容站 | `taxonomy` | 标签与按标签、按年月浏览；九个固定分类 |
 | 内容站 | `feeds` | RSS / Atom 订阅源 |
 | 内容站 | `seo-metadata` | 搜索与分享元数据：title、description、canonical、Open Graph、sitemap、robots |
 | 内容站 | `site-search` | 站内搜索与相关文章 |
