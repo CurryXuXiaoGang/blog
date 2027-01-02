@@ -7,5 +7,5 @@
 
 ## 2. 页面不变的守卫
 
-- [ ] 2.1 补端到端：关掉脚本看得到阅读量，点语言按钮阅读量立刻换（Req: 文章页显示阅读量；Verify: 假接口上两条用例通过）
-- [ ] 2.2 记录首屏字节改前改后与各项证据到 verification.md（Req: 文章页手机宽度、可访问性与脚本体积；Verify: `node .superpowers/slim/list.cjs` 的输出）
+- [x] 2.1 补端到端：关掉脚本看得到阅读量，点语言按钮阅读量立刻换（Req: 文章页显示阅读量；Verify: 假接口上两条用例通过）
+- [x] 2.2 记录首屏字节改前改后与各项证据到 verification.md（Req: 文章页手机宽度、可访问性与脚本体积；Verify: `node .superpowers/slim/list.cjs` 的输出）
