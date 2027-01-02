@@ -1492,6 +1492,10 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "uncommonLetters": {
+            "title": "Uncommonletters",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1501,7 +1505,8 @@
           "proposed",
           "seen",
           "proposedAt",
-          "mixedScripts"
+          "mixedScripts",
+          "uncommonLetters"
         ],
         "title": "PendingProfile",
         "type": "object"
@@ -1886,6 +1891,18 @@
             "title": "Pagesize",
             "type": "integer"
           },
+          "sorts": {
+            "items": {
+              "enum": [
+                "latest",
+                "likes",
+                "views"
+              ],
+              "type": "string"
+            },
+            "title": "Sorts",
+            "type": "array"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -1895,7 +1912,8 @@
           "items",
           "page",
           "pageSize",
-          "total"
+          "total",
+          "sorts"
         ],
         "title": "PostPage",
         "type": "object"
@@ -2541,6 +2559,10 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "uncommonLetters": {
+            "title": "Uncommonletters",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2551,7 +2573,8 @@
           "seen",
           "changed",
           "first",
-          "mixedScripts"
+          "mixedScripts",
+          "uncommonLetters"
         ],
         "title": "ReviewedProfile",
         "type": "object"
@@ -8167,6 +8190,21 @@
               ],
               "title": "Author"
             }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "latest",
+              "enum": [
+                "latest",
+                "likes",
+                "views"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8189,6 +8227,16 @@
               }
             },
             "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
           }
         },
         "summary": "List Posts"

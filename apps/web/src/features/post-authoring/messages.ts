@@ -389,7 +389,7 @@ export const en: Record<WriteKey, string> = {
   profileLimit:
     'You can change your profile up to {n} times in 24 hours. You can change it again after {time}.',
   profileChanged:
-    'The writer has just changed their profile. Please look at it again before you decide.',
+    'The author has just changed their profile. Please look at it again before you decide.',
   profileBusy: 'Something else is being done with this profile. Please try again shortly.',
   pageMissing: 'Page not found',
   bylineName: 'Published under the name “{name}”',

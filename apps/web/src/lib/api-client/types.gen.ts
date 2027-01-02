@@ -940,6 +940,10 @@ export type PendingProfile = {
      * Seen
      */
     seen: string;
+    /**
+     * Uncommonletters
+     */
+    uncommonLetters: boolean;
 };
 
 /**
@@ -1165,6 +1169,10 @@ export type PostPage = {
      * Pagesize
      */
     pageSize: number;
+    /**
+     * Sorts
+     */
+    sorts: Array<'latest' | 'likes' | 'views'>;
     /**
      * Total
      */
@@ -1566,6 +1574,10 @@ export type ReviewedProfile = {
      * Seen
      */
     seen: string;
+    /**
+     * Uncommonletters
+     */
+    uncommonLetters: boolean;
 };
 
 /**
@@ -4575,6 +4587,10 @@ export type ListPostsData = {
          * Author
          */
         author?: string | null;
+        /**
+         * Sort
+         */
+        sort?: 'latest' | 'likes' | 'views';
     };
     url: '/api/v1/posts';
 };
@@ -4584,6 +4600,10 @@ export type ListPostsErrors = {
      * Bad Request
      */
     400: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
 };
 
 export type ListPostsError = ListPostsErrors[keyof ListPostsErrors];

@@ -6,8 +6,9 @@ import { useAdminText } from './useAdminText'
 import { withAuthored } from './withAuthored'
 
 /** Whether approving the post makes something of its writer's profile public too. */
-export const isPublishedToo = (profile: ReviewedProfile | null): profile is ReviewedProfile =>
-  profile !== null && (profile.first || profile.changed)
+export const isPublishedToo = (
+  profile: ReviewedProfile | null | undefined,
+): profile is ReviewedProfile => !!profile && (profile.first || profile.changed)
 
 /**
  * What approving the post makes public besides it: the site owner approves only what stands here.
@@ -16,6 +17,12 @@ export const isPublishedToo = (profile: ReviewedProfile | null): profile is Revi
 export default function PublishedProfile({ profile }: { profile: ReviewedProfile }) {
   const t = useAdminText()
   const { current } = profile
+  // One line at most: letters of two alphabets say more about the name than rare ones.
+  const odd = profile.mixedScripts
+    ? 'mixedScripts'
+    : profile.uncommonLetters
+      ? 'uncommonLetters'
+      : null
 
   function row(label: AdminKey, text: string, now: string | undefined) {
     return (
@@ -44,7 +51,7 @@ export default function PublishedProfile({ profile }: { profile: ReviewedProfile
         <dd>{`/authors/${profile.handle}/`}</dd>
         {row('bio', profile.bio, current?.bio)}
       </dl>
-      {profile.mixedScripts && <p className={styles.tip}>{t('mixedScripts')}</p>}
+      {odd && <p className={styles.tip}>{t(odd)}</p>}
     </section>
   )
 }

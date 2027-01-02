@@ -95,6 +95,7 @@ beforeEach(() => {
         changed: true,
         first: false,
         mixedScripts: false,
+        uncommonLetters: false,
       },
     }),
   )

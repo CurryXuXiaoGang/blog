@@ -47,16 +47,6 @@ export function compose(args: string[], input?: string, env?: Record<string, str
   )
 }
 
-/**
- * Switches open writing on or off, which takes a new api container; the suite runs with it off, as
- * the site does. Whoever switches it on switches it off again (add-open-writing design D23).
- */
-export function openWriting(on: boolean): void {
-  compose(['up', '-d', '--wait', '--no-deps', 'api'], undefined, {
-    OPEN_WRITING_ENABLED: on ? 'true' : '',
-  })
-}
-
 const recreateApi = (env?: Record<string, string>) =>
   compose(['up', '-d', '--no-deps', '--wait', 'api'], undefined, env)
 
@@ -73,6 +63,14 @@ export function setSwitches(on: { profiles: boolean; views: boolean; reactions: 
 }
 
 export const restoreSwitches = (): void => recreateApi()
+
+/**
+ * Switches open writing on or off, which takes a new api container; the suite runs with it off, as
+ * the site does. Whoever switches it on switches it off again (add-open-writing design D23).
+ */
+export function openWriting(on: boolean): void {
+  recreateApi({ OPEN_WRITING_ENABLED: on ? 'true' : '' })
+}
 
 /** SQL goes through stdin, where psql expands :'name' into a quoted literal. */
 function psql(sql: string, vars: Record<string, string> = {}): void {

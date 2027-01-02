@@ -16,6 +16,7 @@ import {
   clearWorkingCopies,
   compose,
   removeWriter,
+  openWriting,
   restoreSwitches,
   seedAuthor,
   seedLikes,
@@ -69,8 +70,7 @@ function numbered(n: number): SeedPost[] {
 
 const listCard = (page: Page) => page.locator('main section')
 const categories = (page: Page) => page.getByRole('navigation', { name: '分类' })
-// The row of the card's heading.
-const titleRow = (page: Page) => listCard(page).getByRole('heading', { level: 2 }).locator('..')
+const sortNav = (page: Page) => listCard(page).getByRole('navigation', { name: '排序' })
 const items = (page: Page) => listCard(page).getByRole('listitem')
 // Each item also has a byline link: the suite runs with author profiles on.
 const titleLink = (item: Locator) => item.getByRole('heading').getByRole('link')
@@ -397,7 +397,7 @@ for (const scheme of SCHEMES) {
     const colour = PALETTE[scheme]
     await expect(page.getByText('第一篇的摘要')).toHaveCSS('color', colour.fg2)
 
-    const title = titleRow(page)
+    const title = sortNav(page)
     await expect(title).toHaveCSS('border-bottom-width', '1px')
     await expect(title).toHaveCSS('border-bottom-style', 'solid')
     await expect(title).toHaveCSS('border-bottom-color', colour.border)
@@ -406,6 +406,29 @@ for (const scheme of SCHEMES) {
     const card = await box(listCard(page))
     expect(Math.abs(line.x - (card.x + 1))).toBeLessThanOrEqual(0.5)
     expect(Math.abs(line.width - (card.width - 2))).toBeLessThanOrEqual(0.5)
+  })
+}
+
+for (const [locale, name, first] of [
+  ['zh-CN', '分类', ['排行榜', '综合']],
+  ['en-US', 'Categories', ['Most read', 'All']],
+] as const) {
+  test.describe(`分类导航 / 中文界面、英文界面 ${locale}`, () => {
+    test.use({ locale })
+
+    test('「排行榜」排在「综合」之前，320px 没有横向滚动', async ({ page }) => {
+      seedPosts(THREE.slice(0, 1))
+      for (const width of [1280, 320]) {
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/')
+        const links = page.getByRole('navigation', { name }).getByRole('link')
+        await expect(links.nth(0)).toHaveText(first[0])
+        await expect(links.nth(0)).toHaveAttribute('href', '/ranking')
+        await expect(links.nth(1)).toHaveText(first[1])
+        await expect(links.nth(1)).toHaveAttribute('aria-current', 'page')
+        expect(await hasNoHorizontalScroll(page), `${width}px`).toBe(true)
+      }
+    })
   })
 }
 
@@ -478,7 +501,8 @@ test('空状态与读取失败 / 没有文章', async ({ page }) => {
   expect(response?.status()).toBe(200)
   await expect(listCard(page).getByText('还没有文章')).toBeVisible()
   await expect(items(page)).toHaveCount(0)
-  await expect(listCard(page).getByRole('link')).toHaveCount(0)
+  // The two sort tabs and nothing else.
+  await expect(listCard(page).getByRole('link')).toHaveText(['最新', '最热'])
 })
 
 test('空状态与读取失败 / 文章数据读不到', async ({ page }) => {
@@ -546,11 +570,11 @@ for (const scheme of SCHEMES) {
     const link = await openWithOnePost(page, scheme)
     await expect(link).toHaveCSS('text-decoration-line', 'none')
     // The stops in order: 1 跳到正文, 2 curryxu, 3 博客, 4 我的秘书, 5 每日 AI 新闻, 6 下载,
-    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 22 the category navigation,
-    // 23 the post title. 「登录」 takes the focus only once the answer is in.
+    // 7 登录, 8 English, 9 the search box, 10 搜索, 11 to 23 the category navigation,
+    // 24 最新, 25 最热, 26 the post title. 「登录」 takes the focus only once the answer is in.
     const nav = page.getByRole('navigation', { name: '主导航' })
     await expect(nav.getByRole('link', { name: '登录' })).toBeVisible()
-    for (let i = 0; i < 23; i++) await page.keyboard.press('Tab')
+    for (let i = 0; i < 26; i++) await page.keyboard.press('Tab')
     await expect(link).toBeFocused()
     await expect(link).toHaveCSS('text-decoration-line', 'underline')
     await expect(link).toHaveCSS('color', PALETTE[scheme].fg)
@@ -568,6 +592,91 @@ test('链接可辨识 / 分页链接不在例外内', async ({ page }) => {
   const next = page.getByRole('link', { name: '下一页' })
   await expect(next).toHaveCSS('text-decoration-line', 'underline')
   await expect(next).toHaveCSS('color', PALETTE.light.accentText)
+})
+
+// ─── 最新与最热页签 ────────────────────────────────────────────────────────────
+
+/** Eleven posts, the older the more liked: the most liked order is the latest one reversed. */
+function seedLiked(): void {
+  seedPosts(numbered(11))
+  for (let n = 1; n <= 11; n++) seedLikes(`post-${n}`, 12 - n)
+}
+
+const sortTabs = (page: Page) => sortNav(page).getByRole('link')
+
+test('最新与最热页签 / 最热与翻页', async ({ page }) => {
+  seedLiked()
+  await page.goto('/')
+  await expect(sortTabs(page)).toHaveText(['最新', '最热'])
+  await expect(titleLinks(page).first()).toHaveText('文章 11')
+
+  await sortTabs(page).nth(1).click()
+  await expect(page).toHaveURL('/?sort=hot')
+  await expect(page).toHaveTitle('最热 · curryxu')
+  await expect(sortTabs(page).nth(1)).toHaveAttribute('aria-current', 'page')
+  await expect(sortTabs(page).nth(0)).not.toHaveAttribute('aria-current')
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText('最热文章')
+  await expect(titleLinks(page)).toHaveText(numbered(10).map((post) => post.title))
+
+  await page.getByRole('link', { name: '下一页' }).click()
+  await expect(page).toHaveURL('/?sort=hot&page=2')
+  await expect(titleLinks(page)).toHaveText(['文章 11'])
+
+  await page.goBack()
+  await page.goBack()
+  await expect(page).toHaveURL('/')
+  await expect(sortTabs(page).nth(0)).toHaveAttribute('aria-current', 'page')
+  await expect(titleLinks(page).first()).toHaveText('文章 11')
+})
+
+for (const scheme of SCHEMES) {
+  test(`最新与最热页签 / 手机、样子与无障碍 — ${scheme}`, async ({ page }) => {
+    seedLiked()
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto('/?sort=hot')
+    await moveMouseAway(page)
+    const [latest, hot] = [sortTabs(page).nth(0), sortTabs(page).nth(1)]
+
+    for (const tab of [latest, hot]) {
+      const { width, height } = await box(tab)
+      expect(width).toBeGreaterThanOrEqual(44)
+      expect(height).toBeGreaterThanOrEqual(44)
+      await expect(tab).toHaveCSS('text-decoration-line', 'none')
+    }
+    await expectNoOverlap(latest, hot)
+    const colour = PALETTE[scheme]
+    await expect(hot).toHaveCSS('color', colour.fg)
+    await expect(hot).toHaveCSS('font-weight', '600')
+    await expect(hot).toHaveCSS('border-bottom-width', '2px')
+    await expect(hot).toHaveCSS('border-bottom-color', colour.accent)
+    await expect(latest).toHaveCSS('color', colour.muted)
+    await latest.hover()
+    await expect(latest).toHaveCSS('text-decoration-line', 'underline')
+    await moveMouseAway(page)
+    await hot.focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(latest).toBeFocused()
+    await expect(latest).toHaveCSS('text-decoration-line', 'underline')
+
+    expect(await seriousViolations(page)).toEqual([])
+    await page.setViewportSize({ width: 320, height: 640 })
+    expect(await hasNoHorizontalScroll(page)).toBe(true)
+  })
+}
+
+test.describe('最新与最热页签 / 英文界面与标签标题', () => {
+  test.use({ locale: 'en-US' })
+
+  test('页签与标签标题是英文', async ({ page }) => {
+    seedLiked()
+    await page.goto('/?sort=hot')
+
+    const tabs = page.getByRole('navigation', { name: 'Sort' }).getByRole('link')
+    await expect(tabs).toHaveText(['Latest', 'Most liked'])
+    await expect(page).toHaveTitle('Most liked · curryxu')
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText('Most liked posts')
+  })
 })
 
 // ─── 列表每项的内容 ────────────────────────────────────────────────────────────
@@ -847,6 +956,8 @@ test.describe(() => {
     const writer = `e2e-writer-${randomUUID()}`
     addWriter(writer)
     try {
+      // a writer on the list writes only while open writing is on (add-open-writing design D22)
+      openWriting(true)
       seedAuthor({ userId: writer, handle: 'linyi', name: '林一' })
       await signIn(context, 'writer', { account: writer })
       await publishThenChange(page, 'public-a', '公开的甲', 'waiting')
@@ -928,6 +1039,65 @@ test.describe(() => {
       removeWriter(writer)
     }
   })
+})
+
+test('排行榜 / 没公开的内容不上榜也不进最热：数字再大，名次仍然连续', async ({ page, context }) => {
+  // Several posts go through submission and review, and the api container is recreated twice.
+  test.setTimeout(180_000)
+  clearWorkingCopies()
+  const writer = `e2e-writer-${randomUUID()}`
+  addWriter(writer)
+  try {
+    // a writer on the list writes only while open writing is on (add-open-writing design D22)
+    openWriting(true)
+    seedAuthor({ userId: writer, handle: 'linyi', name: '林一' })
+    await signIn(context, 'writer', { account: writer })
+    // Handed in and never approved: there is no public post yet, so nothing to count on it.
+    const id = randomUUID()
+    const pending = { slug: `${HIDDEN}-new`, title: `${HIDDEN}-new-title`, summary: '示例' }
+    const made = await page.request.post(ADMIN_POSTS, {
+      headers: SAME_ORIGIN,
+      data: { id, ...pending, bodyMarkdown: '示例正文' },
+    })
+    expect(made.status()).toBe(201)
+    await handIn(page, id, { ...pending, tags: ['硬件'] })
+    // Both carry a change that is not approved: the approved version is what is ranked.
+    await publishThenChange(page, 'public-a', '公开的甲', 'waiting')
+    await publishThenChange(page, 'public-b', '公开的乙', 'returned')
+    await giveBack(`${HIDDEN}-returned-title`, '示例原因')
+    seedPosts([
+      { slug: 'public-c', title: '公开的丙', publishedAt: '2026-12-01T04:00:00Z' },
+      { slug: `${HIDDEN}-draft`, title: `${HIDDEN}-draft-title`, status: 'draft' },
+      {
+        slug: `${HIDDEN}-gone`,
+        title: `${HIDDEN}-gone-title`,
+        status: 'unpublished',
+        publishedAt: '2026-12-02T04:00:00Z',
+      },
+    ])
+    for (const [slug, views, likes] of [
+      ['public-a', 11, 2],
+      ['public-b', 12, 3],
+      ['public-c', 5, 1],
+      [`${HIDDEN}-draft`, 7771, 73],
+      [`${HIDDEN}-gone`, 8881, 83],
+    ] as const) {
+      setViews(slug, views)
+      seedLikes(slug, likes)
+    }
+
+    for (const path of ['/ranking', '/?sort=hot']) {
+      await page.goto(path)
+      await expect(titleLinks(page), path).toHaveText(['公开的乙', '公开的甲', '公开的丙'])
+      expect(await page.content(), path).not.toContain(HIDDEN)
+    }
+    await page.goto('/ranking')
+    await expect(items(page).locator(':scope > span')).toHaveText(['1', '2', '3'])
+  } finally {
+    openWriting(false)
+    clearWorkingCopies()
+    removeWriter(writer)
+  }
 })
 
 // ─── 链接可辨识：列表里的作者名与标签 ──────────────────────────────────────────
@@ -1045,7 +1215,7 @@ for (const width of [375, 1280]) {
     await expect(message).toHaveCSS('color', PALETTE.light.fg2)
     expect(await offCentre(page, message)).toBeLessThanOrEqual(1)
     const [heading, text, card] = await Promise.all([
-      box(titleRow(page)),
+      box(sortNav(page)),
       box(message),
       box(listCard(page)),
     ])

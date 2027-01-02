@@ -7,7 +7,8 @@ Only the rows a pen name needs are kept (add-profile-review D11), 299 of them:
 - 291 rows whose source is a Latin, Cyrillic or Greek letter outside ASCII that canonical
   decomposition leaves as it is, and whose target is made of such letters only;
 - the ASCII rows for 0, 1, I, m and |;
-- U+2ED3, U+2ED1 and U+672B, the three Chinese characters that pass for one in a reserved name.
+- U+2ED3 and U+672B, Chinese characters that pass for one in a reserved name;
+- U+2ED1 for the same reason: this row is our own, Unicode's table does not have it.
 Full-width and mathematical letters need no row: compatibility decomposition handles them.
 """
 
