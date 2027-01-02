@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   AuthNotice,
   ConfirmDialog,
@@ -25,6 +25,8 @@ export type Outcome = 'profileApproved' | 'returned' | 'profileGone' | null
 
 type Props = {
   profile: PendingProfile
+  /** The read of the list that holds it: another one for every time the list is read. */
+  read: object
   api: AdminApi
   authUrl: string
   onDecided(outcome: Outcome): void
@@ -44,7 +46,7 @@ function failureKey(failure: AdminFailure, action: Action): AdminKey {
 const isUnsure = (failure: AdminFailure) => failure.kind === 'network' || failure.kind === 'server'
 
 /** The pen name and bio that wait, beside the public ones, and the two decisions on them. */
-export default function ProfileRow({ profile, api, authUrl, onDecided }: Props) {
+export default function ProfileRow({ profile, read, api, authUrl, onDecided }: Props) {
   const { profileId, seen, current, proposed } = profile
   const t = useAdminText()
   const id = useId()
@@ -53,6 +55,17 @@ export default function ProfileRow({ profile, api, authUrl, onDecided }: Props) 
   const [failure, setFailure] = useState<AdminFailure | null>(null)
   /** Set at once, before the buttons are disabled: a second click sends nothing. */
   const sending = useRef(false)
+  /** The answer is in and the list is being read again. */
+  const answered = useRef(false)
+
+  // The list was read again and still holds this one: it can be decided on anew. Not while the
+  // answer is still out, or the same decision could be sent twice.
+  useEffect(() => {
+    if (!answered.current) return
+    answered.current = false
+    sending.current = false
+    setBusy(false)
+  }, [read])
 
   function ask(action: Action) {
     if (sending.current) return
@@ -79,7 +92,8 @@ export default function ProfileRow({ profile, api, authUrl, onDecided }: Props) 
       if (still !== true) outcome = still === false ? 'profileGone' : null
     }
     if (outcome !== undefined) {
-      // Stays as it is, sending nothing more, until the list that is read again replaces it.
+      // Sends nothing more until the list is read again: then this goes, or can be clicked anew.
+      answered.current = true
       setAsking(null)
       onDecided(outcome)
       return
@@ -111,7 +125,12 @@ export default function ProfileRow({ profile, api, authUrl, onDecided }: Props) 
           <span>{t('submittedAt', { time: formatDateTime(profile.proposedAt) })}</span>
         </p>
         <dl className={own.details}>
-          <ProfileField label="penName" next={proposed.name} now={current.name} />
+          <ProfileField
+            label="penName"
+            next={proposed.name}
+            now={current.name}
+            nowId={`${id}-now`}
+          />
           <ProfileField label="bio" next={proposed.bio} now={current.bio} />
         </dl>
         {profile.mixedScripts && <p className={styles.tip}>{t('mixedScripts')}</p>}
@@ -126,7 +145,7 @@ export default function ProfileRow({ profile, api, authUrl, onDecided }: Props) 
         <button
           type="button"
           className={styles.button}
-          aria-describedby={id}
+          aria-describedby={`${id} ${id}-now`}
           onClick={() => ask('return')}
         >
           {t('giveBack')}
@@ -134,7 +153,7 @@ export default function ProfileRow({ profile, api, authUrl, onDecided }: Props) 
         <button
           type="button"
           className={styles.button}
-          aria-describedby={id}
+          aria-describedby={`${id} ${id}-now`}
           onClick={() => ask('approve')}
         >
           {t('approveOnly')}

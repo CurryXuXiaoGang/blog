@@ -8,6 +8,7 @@ import type { AdminFailure } from '@/lib/admin-api'
 import type { PendingProfile, PendingReview } from '@/lib/api-client'
 import type { Lang } from '@/lib/i18n/lang'
 import Pending from './Pending'
+import ProfileRow from './ProfileRow'
 
 const api = {
   site: vi.fn(),
@@ -289,6 +290,52 @@ describe('在待审核里处理资料修改', () => {
     expect(document.body).not.toHaveTextContent(/没有通过成功|已经不在等待|已通过/)
   })
 
+  it.each<[string, AdminFailure, boolean]>([
+    ['决定没有回音、查它的那次重读也失败', { kind: 'network' }, true],
+    ['回说不在等待、重读到的还是同一份（改了又改回）', { kind: 'review_gone' }, false],
+  ])('名单重读以后还在等的一定能点 / %s', async (_, failure, checkFails) => {
+    api.approveProfile.mockImplementationOnce(async () => {
+      if (checkFails) api.profileReviews.mockResolvedValueOnce(failed({ kind: 'network' }))
+      return failed(failure)
+    })
+    api.approveProfile.mockImplementation(async () => takes())
+    await show()
+    await click('通过', rows()[0])
+    await click('通过', dialog())
+    // 重读本身不会再发一次决定
+    expect(api.approveProfile).toHaveBeenCalledTimes(1)
+
+    await click('通过', rows()[0])
+    await click('通过', dialog())
+
+    expect(api.approveProfile).toHaveBeenCalledTimes(2)
+    expect(said()).toHaveTextContent('已通过。')
+  })
+
+  it('名单重读以后还在等的一定能点 / 自己的答复还没到时，重读到它也不能再发', async () => {
+    api.approveProfile.mockImplementation(() => new Promise(() => {}))
+    const row = () => (
+      <ul>
+        <ProfileRow
+          profile={profile()}
+          read={{}}
+          api={api as never}
+          authUrl={AUTH}
+          onDecided={vi.fn()}
+        />
+      </ul>
+    )
+    const { rerender } = renderIn('zh', row())
+    await click('通过')
+    await click('通过', dialog())
+
+    rerender(row())
+    await settle()
+    await click('通过', dialog())
+
+    expect(api.approveProfile).toHaveBeenCalledTimes(1)
+  })
+
   it('笔名已被占用 / 写明原因，这一项仍在', async () => {
     api.approveProfile.mockResolvedValue(
       failed({
@@ -361,6 +408,24 @@ describe('在待审核里处理资料修改', () => {
     const isolated = [...rows()[0]!.querySelectorAll('bdi')].map((element) => element.textContent)
     for (const words of ['旧名', '旧简介', '新名', '新简介']) {
       expect(isolated).toContain(turn(words))
+    }
+  })
+})
+
+describe('读屏分得清是谁的资料', () => {
+  it.each([
+    ['改了笔名', { name: '林二', bio: '写代码的人' }, '改了资料 现在公开的是「林一」'],
+    ['只改了简介', { name: '林一', bio: '新的' }, '改了资料 林一'],
+  ])('%s：两个按钮都说出现在公开的笔名', async (_, proposed, description) => {
+    profiles = [
+      profile({ proposed }),
+      profile({ profileId: 'b', current: { name: '王五', bio: '' }, seen: 'seen-b' }),
+    ]
+    await show()
+
+    for (const name of ['退回', '通过']) {
+      const button = within(rows()[0]!).getByRole('button', { name })
+      expect(button).toHaveAccessibleDescription(description)
     }
   })
 })

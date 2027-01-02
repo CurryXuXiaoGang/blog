@@ -92,6 +92,7 @@ export default function Pending({ authUrl }: { authUrl: string }) {
                 <ProfileRow
                   key={`${item.profile.profileId} ${item.profile.seen}`}
                   profile={item.profile}
+                  read={data}
                   api={api}
                   authUrl={authUrl}
                   onDecided={onDecided}
