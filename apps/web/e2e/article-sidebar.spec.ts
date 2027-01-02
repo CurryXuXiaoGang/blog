@@ -52,6 +52,8 @@ function seed(author: Seed = {}): void {
       tags,
       userId: AUTHOR,
       publishedAt: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
+      // Else the database says "now", and the line under the title gets a second date.
+      updatedAt: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
     })),
   )
   setViews('a', posts > 1 ? views - 345 : views)
