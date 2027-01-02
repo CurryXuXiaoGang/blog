@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import Field
 
 from app.content.models import Language
 from app.core.schemas import CamelModel
+
+SortKey = Literal["latest", "likes", "views"]
 
 
 class Byline(CamelModel):
@@ -45,11 +48,20 @@ class PostDetail(PostSummary):
     unsigned: bool = Field(default=False, exclude_if=lambda unsigned: not unsigned)
 
 
+class PostListItem(PostSummary):
+    tags: list[str]
+    # None when the feature that counts it is off
+    views: int | None
+    likes: int | None
+
+
 class PostPage(CamelModel):
-    items: list[PostSummary]
+    items: list[PostListItem]
     page: int
     page_size: int
     total: int
+    # what `sort` accepts right now, so the web offers nothing that would be a 404
+    sorts: list[SortKey]
 
 
 class TagCount(CamelModel):

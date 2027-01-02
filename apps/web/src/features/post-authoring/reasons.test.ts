@@ -45,7 +45,7 @@ describe('服务器原因用界面语言', () => {
     [
       'profile_changed',
       '作者刚改了资料，请重新看一遍再决定',
-      'The writer has just changed their profile. Please look at it again before you decide.',
+      'The author has just changed their profile. Please look at it again before you decide.',
     ],
     [
       'profile_busy',

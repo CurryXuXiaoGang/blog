@@ -39,6 +39,7 @@ def _listed(profile: AuthorProfile) -> PendingProfile:
         seen=authors.seen_of(profile.handle, name, bio),
         proposed_at=profile.proposed_at.astimezone(UTC),
         mixed_scripts=names.mixes_scripts(name),
+        uncommon_letters=names.has_uncommon_letters(name),
     )
 
 

@@ -5,15 +5,29 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import ColumnElement, Row, Select, Text, exists, func, select, true, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    Select,
+    Text,
+    exists,
+    func,
+    null,
+    select,
+    true,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by, insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostLike, PostViewCount
 from app.content.models import Language, Post, PostSlug, PostStatus, PostWorkingCopy
 from app.content.review.models import PostReview
+from app.content.schemas import SortKey
 from app.core.db.ownership import owned_by, same_owner
 
 
@@ -42,13 +56,21 @@ def _month() -> ColumnElement[str]:
     return func.to_char(func.timezone("Asia/Shanghai", Post.published_at), "YYYY-MM")
 
 
+# aliased, or the subquery that reads a row's views would correlate to the joined table
+_RANKED = aliased(PostViewCount)
+
+
 def _browsed(
     tag_key: str | None,
     month: str | None,
     language: Language | None,
     author: str | None,
+    sort: SortKey,
 ) -> Select[Post, str]:
     statement = _published()
+    if sort == "views":
+        # the ranking leaves out what nobody has read
+        statement = statement.join(_RANKED, (_RANKED.post_id == Post.id) & (_RANKED.views > 0))
     if tag_key is not None:
         statement = statement.where(Post.tag_keys.contains([tag_key]))
     if month is not None:
@@ -75,10 +97,22 @@ async def count_published(
     month: str | None = None,
     language: Language | None = None,
     author: str | None = None,
+    sort: SortKey = "latest",
 ) -> int:
-    browsed = _browsed(tag_key, month, language, author)
+    browsed = _browsed(tag_key, month, language, author, sort)
     statement = select(func.count()).select_from(browsed.subquery())
     return (await session.execute(statement)).scalar_one()
+
+
+def _views() -> ColumnElement[int]:
+    """How many times the post of the row was read; one never read has no count yet."""
+    counted = select(PostViewCount.views).where(PostViewCount.post_id == Post.id)
+    return func.coalesce(counted.scalar_subquery(), 0)
+
+
+def _likes() -> ColumnElement[int]:
+    liked = select(func.count()).select_from(PostLike).where(PostLike.post_id == Post.id)
+    return liked.scalar_subquery()
 
 
 async def list_published(
@@ -90,14 +124,43 @@ async def list_published(
     month: str | None = None,
     language: Language | None = None,
     author: str | None = None,
-) -> Sequence[Row[Post, str, AuthorProfile | None]]:
-    statement = (
-        _with_profile(_browsed(tag_key, month, language, author))
-        .order_by(Post.published_at.desc(), Post.id.desc())
+    with_views: bool,
+    with_likes: bool,
+    sort: SortKey = "latest",
+) -> Sequence[Row[Post, str, AuthorProfile | None, int | None, int | None]]:
+    """A page of the list; a number not asked for is NULL, and nothing is read for it."""
+    browsed = _browsed(tag_key, month, language, author, sort)
+    first: tuple[ColumnElement[int], ...] = ()
+    if sort == "likes":
+        liked = select(PostLike.post_id, func.count().label("n")).group_by(PostLike.post_id)
+        counts = liked.subquery()
+        browsed = browsed.outerjoin(counts, counts.c.post_id == Post.id)
+        first = (func.coalesce(counts.c.n, 0).desc(),)
+    elif sort == "views":
+        first = (_RANKED.views.desc(),)
+    order: tuple[
+        ColumnElement[int] | ColumnElement[datetime | None] | ColumnElement[uuid.UUID], ...
+    ]
+    order = (*first, Post.published_at.desc(), Post.id.desc())
+    # the page's ids first: counted in the same query, every skipped post is counted as well
+    position = func.row_number().over(order_by=order).label("position")
+    page = (
+        browsed.with_only_columns(Post.id, position)
+        .order_by(*order)
         .offset(offset)
         .limit(limit)
+        .subquery()
     )
-    return (await session.execute(statement)).all()
+    statement = (
+        _with_profile(_published().join(page, page.c.id == Post.id))
+        .add_columns(
+            (_views() if with_views else null()).label("views"),
+            (_likes() if with_likes else null()).label("likes"),
+        )
+        .order_by(page.c.position)
+    )
+    rows = (await session.execute(statement)).all()
+    return cast("Sequence[Row[Post, str, AuthorProfile | None, int | None, int | None]]", rows)
 
 
 async def count_published_tags(

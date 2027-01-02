@@ -12,14 +12,16 @@ type Props = {
   base: string
   /** The address being looked at. */
   here: string
+  /** Passed on to the list. */
+  withDate?: boolean
 }
 
 /** What the card of a tag or a month holds. */
-export default function PostCardBody({ posts, heading, page, base, here }: Props) {
+export default function PostCardBody({ posts, heading, page, base, here, withDate }: Props) {
   if (!posts) return <ReadFailed href={here} />
   return (
     <>
-      <PostList posts={posts.items} heading={heading} />
+      <PostList posts={posts.items} heading={heading} withDate={withDate} />
       <Pagination page={page} pages={Math.ceil(posts.total / posts.pageSize)} base={base} />
     </>
   )
