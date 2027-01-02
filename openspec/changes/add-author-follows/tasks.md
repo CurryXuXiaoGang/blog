@@ -13,14 +13,14 @@
 
 ## 2. 页面
 
-- [ ] 2.1 作者卡片与作者主页的「关注」（Req: 关注和取消关注；Verify: Vitest 与端到端）
+- [x] 2.1 作者卡片与作者主页的「关注」（Req: 关注和取消关注；Verify: Vitest 与端到端）
 - [x] 2.2 「喜欢」页签与 /following，不放小图、不预取（Req: 喜欢、喜欢页签、打开这两页不透露关注了谁；Verify: Vitest 与端到端）
 - [x] 2.3 /me 的「我关注的人」（Req: 管理关注的人、打开这两页不透露关注了谁；Verify: Vitest 与端到端）
 
 ## 3. 收尾
 
-- [ ] 3.1 改产品基线两处，deploy/README 写开关与打开、回滚的条件（Req: 关注默认关闭；Verify: 阅读 diff）
-- [ ] 3.2 量文章页首屏脚本（Req: 关注和取消关注；Verify: `post-quality.spec.ts` 输出 ≤ 153600）
+- [x] 3.1 改产品基线两处，deploy/README 写开关与打开、回滚的条件（Req: 关注默认关闭；Verify: 阅读 diff）
+- [x] 3.2 量文章页首屏脚本（Req: 关注和取消关注；Verify: `post-quality.spec.ts` 输出 ≤ 153600）
 
 ## Workflow follow-up
 
