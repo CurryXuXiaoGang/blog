@@ -179,4 +179,21 @@
     align-items: center;
     min-height: var(--space-12);
   }
+
+  /* An unseen tap area, not a wider box: that would move the pagination and the focus ring. */
+  .titleLink,
+  .pageStep {
+    position: relative;
+  }
+
+  .titleLink::after,
+  .pageStep::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 50%;
+    width: 100%;
+    min-width: var(--tap-target);
+    transform: translateX(-50%);
+  }
 }
