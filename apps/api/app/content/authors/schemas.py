@@ -70,3 +70,22 @@ class ProfileInput(CamelModel):
 
     name: str
     bio: str
+
+
+class OpenWriting(CamelModel):
+    """What anybody is told while open writing is on."""
+
+    guidelines_version: str
+
+
+class StartInput(CamelModel):
+    """What is in the fields is judged by the service, which names the field that is wrong."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    handle: str
+    bio: str
+    # of the guidelines the page showed
+    guidelines_version: str
+    agreed: bool

@@ -82,7 +82,7 @@
 | 新笔名在等 | 等待站长通过，读者现在看到的是「{name}」。 | Waiting for the site owner’s approval. Readers still see “{name}”. |
 | 只有新简介在等 | 新简介等待站长通过，读者现在看到的还是旧的。 | Your new bio is waiting for the site owner’s approval. Readers still see the old one. |
 | 在等，但文章全下线了 | 等待站长通过。 | Waiting for the site owner’s approval. |
-| 还没有文章公开过 | 笔名、主页地址和简介会在第一篇文章通过时一起公开。 | Your pen name, page address and bio become public when your first post is approved. |
+| 还没有文章公开过 | 站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。 | Your pen name, page address and bio become public once the site owner approves your first post. |
 | 被退回 | 需要修改（已有）加站长写的原因 | Changes needed（已有） |
 | 次数用完 | 24 小时内最多改 {n} 次资料，{time} 以后可以再改 | You can change your profile up to {n} times in 24 hours. You can change it again after {time}. |
 | 给后台：资料变了 | 作者刚改了资料，请重新看一遍再决定 | The author has just changed their profile. Please look at it again before you decide. |

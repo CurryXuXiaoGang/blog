@@ -779,6 +779,68 @@ def test_全站每天阅读总数__迁移0018升降级(postgres_url: str) -> Non
         _drop_db(admin_url, dbname)
 
 
+def test_开放写作开关__迁移0021只加守则版本列与两列的停写表_回滚往返(postgres_url: str) -> None:
+    """Existing writers survive with no guidelines version; `writing_stops` keeps two things."""
+    from alembic.config import Config
+
+    from alembic import command
+
+    dbname = "open_writing_rollback"
+    temp_url, admin_url = _make_urls(postgres_url, dbname)
+    _create_db(admin_url, dbname)
+
+    async def _run(sql: str) -> list[tuple[object, ...]]:
+        engine = create_async_engine(temp_url)
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(text(sql))
+                return [tuple(row) for row in result.fetchall()] if result.returns_rows else []
+        finally:  # a refused statement too: its connection would keep the database in use
+            await engine.dispose()
+
+    def _columns(table: str) -> list[tuple[object, ...]]:
+        return asyncio.run(
+            _run(
+                "SELECT column_name, data_type, is_nullable FROM information_schema.columns"  # noqa: S608
+                f" WHERE table_name = '{table}' ORDER BY column_name"
+            )
+        )
+
+    try:
+        cfg = Config("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", temp_url)
+        command.upgrade(cfg, "0020")
+        before = _columns("authors")
+        asyncio.run(_run("INSERT INTO authors (user_id) VALUES ('writer-before')"))
+
+        command.upgrade(cfg, "head")
+        assert _columns("authors") == sorted([*before, ("guidelines_version", "text", "YES")])
+        assert asyncio.run(_run("SELECT user_id, guidelines_version FROM authors")) == [
+            ("writer-before", None)
+        ]
+        assert _columns("writing_stops") == [
+            ("stopped_at", "timestamp with time zone", "NO"),
+            ("user_id", "text", "NO"),
+        ]
+        insert = "INSERT INTO writing_stops (user_id, stopped_at) VALUES "
+        asyncio.run(_run(insert + "('a', '2027-01-02 00:00:00+00')"))
+        with pytest.raises(IntegrityError, match="uq_writing_stops_stopped_at"):
+            asyncio.run(_run(insert + "('b', '2027-01-02 00:00:00+00')"))
+        with pytest.raises(IntegrityError, match="pk_writing_stops"):
+            asyncio.run(_run(insert + "('a', '2027-01-02 00:00:01+00')"))
+        with pytest.raises(IntegrityError, match="ck_writing_stops_user_id_not_empty"):
+            asyncio.run(_run(insert + "('', '2027-01-02 00:00:02+00')"))
+
+        command.downgrade(cfg, "0020")
+        assert "writing_stops" not in _list_tables(temp_url)
+        assert _columns("authors") == before
+
+        command.upgrade(cfg, "head")
+        assert "writing_stops" in _list_tables(temp_url)
+    finally:
+        _drop_db(admin_url, dbname)
+
+
 def test_迁移0019__回滚往返(postgres_url: str) -> None:
     """Downgrade to 0018 drops the review table and keeps working copies; re-upgrade restores it."""
     from alembic.config import Config

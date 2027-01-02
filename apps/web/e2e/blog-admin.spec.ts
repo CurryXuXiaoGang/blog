@@ -20,6 +20,7 @@ import {
   clearAuthors,
   clearPosts,
   clearWorkingCopies,
+  openWriting,
   removeWriter,
   seedAuthor,
   seedPosts,
@@ -109,6 +110,10 @@ const elsewhere = (asked: string[]) =>
     const { protocol, origin } = new URL(url)
     return protocol.startsWith('http') && origin !== SITE && origin !== LOGIN
   })
+
+// A writer on the list writes only while open writing is on (add-open-writing design D22).
+test.beforeAll(() => openWriting(true))
+test.afterAll(() => openWriting(false))
 
 test.beforeEach(async ({ context }) => {
   clearPosts()
