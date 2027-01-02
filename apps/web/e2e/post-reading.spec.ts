@@ -2,7 +2,7 @@
  * e2e tests for the article page (post-reading).
  */
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { clearPosts, seedPosts, type SeedPost } from './seed'
 
 test.afterEach(() => clearPosts())
@@ -49,15 +49,18 @@ const asideToc = (page: Page) => page.locator('main').getByRole('navigation', { 
 const siblings = (page: Page) => page.getByRole('navigation', { name: '上一篇与下一篇' })
 const copy = (page: Page) => page.getByRole('button', { name: '复制' })
 
+const noPageScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+
 async function box(locator: Locator) {
   const result = await locator.boundingBox()
   expect(result).not.toBeNull()
   return result!
 }
 
-// ─── 文章页内容 ────────────────────────────────────────────────────────────────
+// ─── 文章页标题区 ──────────────────────────────────────────────────────────────
 
-test('文章页内容 / 标题、日期、阅读时长与正文', async ({ page }) => {
+test('文章页标题区 / 标题、日期、阅读时长与正文', async ({ page }) => {
   seedPosts([article('# 甲\n\n正文内容')])
   const response = await page.goto('/posts/a/?from=x')
 
@@ -70,22 +73,185 @@ test('文章页内容 / 标题、日期、阅读时长与正文', async ({ page 
   await expect(postBody(page).getByRole('heading', { level: 2 })).toHaveText('甲')
 })
 
-for (const scheme of ['light', 'dark'] as const) {
-  test(`文章页内容 / 正文左对齐且不加卡片底 — ${scheme}`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme })
-    await page.setViewportSize({ width: 1280, height: 800 })
-    await open(page, WITH_TOC)
+// ─── 文章页版面 ────────────────────────────────────────────────────────────────
 
-    const siteX = (await box(page.getByRole('link', { name: 'curryxu' }))).x
-    for (const part of [page.locator('h1'), postBody(page)]) {
-      expect(Math.abs((await box(part)).x - siteX)).toBeLessThanOrEqual(1)
-    }
-    expect((await box(postBody(page))).width).toBeLessThanOrEqual(42 * 16)
-    for (const part of [page.locator('main article'), postBody(page)]) {
-      await expect(part).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+const rail = (page: Page) => page.getByRole('group', { name: /^(互动|Actions)$/ })
+const siteName = (page: Page) => page.getByRole('banner').getByRole('link', { name: 'curryxu' })
+/** The card that holds the title block and the body. */
+const sheet = (page: Page) => page.locator('main header').locator('..')
+const columns = (page: Page) =>
+  page
+    .locator('main article > div:not([role])')
+    .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`文章页版面 / 宽屏 — ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await open(page, WITH_TOC)
+    const colour = PALETTE[scheme]
+
+    for (const width of [1440, 1280, 1024]) {
+      await page.setViewportSize({ width, height: 800 })
+      const siteX = (await box(siteName(page))).x
+      expect(Math.abs((await box(rail(page))).x - siteX)).toBeLessThanOrEqual(1)
+      const card = sheet(page)
+      await expect(card).toHaveCSS('background-color', colour.surface)
+      await expect(card).toHaveCSS('border-radius', '12px')
+      await expect(card).toHaveCSS('box-shadow', 'none')
       for (const side of ['top', 'right', 'bottom', 'left']) {
-        await expect(part).toHaveCSS(`border-${side}-width`, '0px')
+        await expect(card).toHaveCSS(`border-${side}-width`, '1px')
+        await expect(card).toHaveCSS(`border-${side}-color`, colour.border)
       }
+      expect((await box(card)).x).toBeGreaterThan((await box(rail(page))).x)
+      const text = await box(postBody(page))
+      expect(Math.abs((await box(page.locator('h1'))).x - text.x)).toBeLessThanOrEqual(1)
+      expect(text.width).toBeLessThanOrEqual(42 * 16)
+      const section = postBody(page).locator('h2').first()
+      await expect(section).toHaveCSS('border-bottom-width', '1px')
+      await expect(section).toHaveCSS('border-bottom-color', colour.border)
+      expect(await noPageScroll(page)).toBe(true)
+    }
+  })
+}
+
+test('文章页版面 / 宽屏：没有目录也没有作者信息时不留空的右栏', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await open(page, '## 一\n\n正文')
+
+  expect(await columns(page)).toBe(1)
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  for (const width of [375, 320]) {
+    test(`文章页版面 / 手机 — ${width}px ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width, height: 700 })
+      await open(page, WITH_TOC)
+
+      const siteX = (await box(siteName(page))).x
+      for (const part of [page.locator('h1'), postBody(page)]) {
+        expect(Math.abs((await box(part)).x - siteX)).toBeLessThanOrEqual(1)
+      }
+      for (const part of [page.locator('main article'), sheet(page), postBody(page)]) {
+        await expect(part).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+        for (const side of ['top', 'right', 'bottom', 'left']) {
+          await expect(part).toHaveCSS(`border-${side}-width`, '0px')
+        }
+      }
+      const bar = await box(rail(page))
+      expect(Math.abs(bar.y + bar.height - 700)).toBeLessThanOrEqual(1)
+      expect(bar.x).toBe(0)
+      expect(bar.width).toBe(width)
+      await expect(rail(page)).toHaveCSS('background-color', PALETTE[scheme].surface)
+      expect(await noPageScroll(page)).toBe(true)
+    })
+  }
+}
+
+type Insets = { left?: number; right?: number; bottom?: number }
+
+/** Takes parts of the screen away, as a notch and a home bar do. */
+async function cover(page: Page, insets: Insets): Promise<CDPSession> {
+  const session = await page.context().newCDPSession(page)
+  await session.send('Emulation.setSafeAreaInsetsOverride', { insets })
+  return session
+}
+
+/** Neither end reaches into the parts of the screen that are taken. */
+async function expectBetween(locator: Locator, left: number, right: number): Promise<void> {
+  const { x, width } = await box(locator)
+  expect(x).toBeGreaterThanOrEqual(left)
+  expect(x + width).toBeLessThanOrEqual(right)
+}
+
+for (const { locale, skip, contents, like } of [
+  { locale: 'zh-CN', skip: '跳到正文', contents: '目录', like: /^点赞/ },
+  { locale: 'en-US', skip: 'Skip to content', contents: 'Contents', like: /^Like/ },
+]) {
+  test.describe(`横屏 ${locale}`, () => {
+    test.use({ locale, viewport: { width: 874, height: 402 } })
+
+    test(`文章页版面 / 手机横过来 — ${locale}`, async ({ page }) => {
+      await cover(page, { left: 62, right: 62, bottom: 20 })
+      await open(page, WITH_TOC)
+      const inside = (part: Locator) => expectBetween(part, 62, 874 - 62)
+
+      const header = page.getByRole('banner')
+      for (const control of await header.locator('a:visible, button:visible').all()) {
+        await inside(control)
+      }
+      // A menu of the header opens inside too.
+      const menu = header.locator('button[aria-expanded]:visible').first()
+      await menu.click()
+      await inside(page.locator(`[id="${await menu.getAttribute('aria-controls')}"]`))
+      await page.keyboard.press('Escape')
+
+      await page.goto('/posts/a/', { waitUntil: 'networkidle' })
+      await page.keyboard.press('Tab')
+      const link = page.getByRole('link', { name: skip })
+      await expect(link).toBeFocused()
+      await inside(link)
+      await inside(page.locator('h1'))
+      await inside(postBody(page))
+      await inside(page.locator('main details').filter({ hasText: contents }))
+
+      await postBody(page).evaluate((el) => el.scrollIntoView({ block: 'end' }))
+      const bar = await box(rail(page))
+      expect(bar.x).toBe(0)
+      expect(bar.width).toBe(874)
+      for (const button of await rail(page).locator('[data-action]').all()) {
+        await inside(button)
+        const { y, height } = await box(button)
+        expect(y + height).toBeLessThanOrEqual(402 - 20)
+      }
+      // The notice of a button stays inside as well.
+      await page.getByRole('button', { name: like }).click()
+      await inside(rail(page).locator('[role="status"] > div:visible'))
+      expect(await noPageScroll(page)).toBe(true)
+    })
+  })
+}
+
+test('文章页版面 / 手机横过来：竖屏时按钮在底部横条以上', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await cover(page, { bottom: 34 })
+  await open(page, WITH_TOC)
+
+  for (const button of await rail(page).locator('[data-action]').all()) {
+    const { y, height } = await box(button)
+    expect(y + height).toBeLessThanOrEqual(844 - 34)
+  }
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await expect(page.getByRole('contentinfo')).toBeInViewport({ ratio: 1 })
+  const bar = await box(rail(page))
+  const text = await box(postBody(page))
+  expect(text.y + text.height).toBeLessThanOrEqual(bar.y)
+  expect(bar.y + bar.height).toBeLessThanOrEqual((await box(page.getByRole('contentinfo'))).y)
+  for (const link of await page.getByRole('contentinfo').getByRole('link').all()) {
+    const { y, height } = await box(link)
+    expect(y + height).toBeLessThanOrEqual(844 - 34)
+  }
+})
+
+for (const [width, gutter] of [
+  [390, 12],
+  [874, 16],
+] as const) {
+  test(`文章页版面 / 没有刘海的手机与别的页面 — ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 })
+    seedPosts([article(WITH_TOC)])
+
+    for (const path of ['/posts/a/', '/', '/archive']) {
+      await page.goto(path)
+      expect((await box(siteName(page))).x).toBe(gutter)
+      await expect(page.locator('body')).toHaveCSS('padding-left', '0px')
+      await expect(page.locator('body')).toHaveCSS('padding-right', '0px')
+      await expect(page.locator('main')).toHaveCSS('padding-left', `${gutter}px`)
+      await expect(page.locator('main')).toHaveCSS('padding-right', `${gutter}px`)
+      const viewport = await page.locator('meta[name="viewport"]').getAttribute('content')
+      expect(viewport).toContain('width=device-width')
+      expect(viewport).toContain('initial-scale=1')
+      expect(viewport!.includes('viewport-fit=cover')).toBe(path === '/posts/a/')
     }
   })
 }
@@ -179,9 +345,6 @@ const TEXT = [
 const TEXT_BLOCK = `\`\`\`text\n${TEXT}\n\`\`\``
 
 const textBlock = (page: Page) => page.getByRole('group', { name: '代码，text' })
-
-const noPageScroll = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
 
 /** Where the character at `index` of the block's text is drawn. */
 const characterAt = (block: Locator, index: number) =>
@@ -328,6 +491,24 @@ for (const width of [1280, 1024]) {
     await expect(asideToc(page)).toHaveCSS('border-radius', '12px')
   })
 }
+
+test('文章目录 / 宽屏与手机 — 1280px 键盘先到标题区与正文，再到右边的目录', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  seedPosts([article(`[正文里的链接](#nowhere)\n\n${WITH_TOC}`, { tags: ['示例标签'] })])
+  await page.goto('/posts/a/', { waitUntil: 'networkidle' })
+
+  const header = page.locator('main header')
+  await rail(page).getByRole('button', { name: '分享', exact: true }).focus()
+  for (const link of [
+    header.getByRole('link', { name: 'curry' }),
+    header.getByRole('link', { name: '示例标签' }),
+    postBody(page).getByRole('link', { name: '正文里的链接' }),
+    asideToc(page).getByRole('link').first(),
+  ]) {
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused()
+  }
+})
 
 for (const width of [1023, 375]) {
   test(`文章目录 / 宽屏与手机 — ${width}px 正文前收起，点第 2 项跳到第 2 个标题`, async ({
@@ -522,7 +703,7 @@ test('代码高亮与复制 / 代码块开头的空行不丢，页面接管时�
   expect(errors).toEqual([])
 })
 
-test('文章页内容 / 正文带控制字符时原样显示，页面接管时不报错', async ({ page, context }) => {
+test('文章页标题区 / 正文带控制字符时原样显示，页面接管时不报错', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -562,7 +743,7 @@ test.describe('英文界面的文章页', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     const header = page.locator('main header p')
     await expect(header).toHaveText(
-      /^curry · Published 2026-12-20( · Updated \d{4}-\d{2}-\d{2})? · \d+ min read$/,
+      /^curry · Published 2026-12-20( · Updated \d{4}-\d{2}-\d{2})? · \d+ min read · \d+ views$/,
     )
     // A date is one word: it does not break at its hyphens.
     for (const time of await header.locator('time').all()) {

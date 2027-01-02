@@ -495,6 +495,10 @@ test('审核页 / 卡片里的字上下留白和左右一样', async ({ page }) 
 
   // The first card's words start at its padding; the folded one has a marker before its words.
   const { left } = await room(cards[0]!)
+  // The article's own card does not show inside this one.
+  expect(Math.abs((await room(cards[1]!)).left - left)).toBeLessThanOrEqual(1)
+  const body = await page.locator('[data-post-body]').boundingBox()
+  expect(body!.width).toBeLessThanOrEqual(672)
   for (const [index, card] of cards.entries()) {
     const { top, bottom } = await room(card)
     // Letters sit a few pixels inside their line.

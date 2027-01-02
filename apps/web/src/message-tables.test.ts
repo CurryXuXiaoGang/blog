@@ -28,6 +28,9 @@ const numbered = (lines: string[]): Words => Object.fromEntries(Object.entries(l
 const categories = (lang: 'zh' | 'en'): Words =>
   Object.fromEntries(CATEGORIES.map((category) => [category, categoryLabel(lang, category)]))
 
+/** A list has no keys of its own: each sentence goes by its place. */
+const numbered = (list: string[]): Words => Object.fromEntries(list.entries())
+
 /**
  * Every file that eslint.config.mjs lets hold Chinese, with its words by key. Only the values are
  * checked, so a key may be Chinese.

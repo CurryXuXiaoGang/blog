@@ -20,7 +20,7 @@
 
 .panel > :last-child,
 .panel > :last-child > :last-child,
-.panel article > :last-child > :last-child {
+.panel [data-post-body] > :last-child {
   margin-bottom: 0;
 }
 
@@ -45,6 +45,17 @@ details.panel.panel[open] {
 /* The article brings its own spacing; on a narrow screen its wide parts scroll by themselves. */
 .reviewed {
   min-width: 0;
+}
+
+/* The article's own card adds its padding to the reading column; here it stands in one already. */
+.reviewed article > div {
+  --sheet-room: 0rem;
+}
+
+.reviewed div:has(> [data-post-body]) {
+  padding: 0;
+  background-color: transparent;
+  border: 0;
 }
 
 .details {
