@@ -123,7 +123,7 @@
     justify-self: start;
     gap: var(--space-4);
     /* Level with the card's words, and room for the number over the first button. */
-    padding-top: var(--space-6);
+    padding-top: var(--space-8);
   }
 
   /* A round button would not answer in the corners of its 44px square. */
@@ -138,6 +138,11 @@
     background-color: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
+  }
+
+  .icon {
+    width: var(--space-6);
+    height: var(--space-6);
   }
 
   /* On the button's top right corner, taking no room inside it. */
