@@ -1,0 +1,119 @@
+/**
+ * Whether the reader follows one author, and what they want. All buttons for an author share one
+ * store, so that a page with two of them asks once and shows the same. As with likes, a click shows
+ * at once, requests go out one at a time, and the last click decides how it ends.
+ */
+import { getFollowState, setFollow, type FollowState } from '@/lib/api-client'
+import { callReader, type ReaderFailure } from '@/lib/reader-api'
+
+export interface FollowSnapshot {
+  /** As last saved; null until it has been read. */
+  saved: FollowState | null
+  /** What the clicks still being sent ask for. */
+  want?: boolean
+  /** The last read failed; a click reads again. */
+  unread: boolean
+  problem: { target: boolean; failure: ReaderFailure } | null
+}
+
+export type FollowStore = ReturnType<typeof create>
+
+const stores = new Map<string, FollowStore>()
+
+/** The one store of this author, made when there is none. */
+export function followStore(handle: string, authUrl: string): FollowStore {
+  const found = stores.get(handle)
+  if (found) return found
+  const made = create(handle, authUrl)
+  stores.set(handle, made)
+  return made
+}
+
+/** Lets the next `followStore` read anew: someone else may be signed in by now. */
+export function forget(handle: string, store: FollowStore): void {
+  // Not one made since, by the other button of the same author.
+  if (stores.get(handle) === store) stores.delete(handle)
+}
+
+function create(handle: string, authUrl: string) {
+  let state: FollowSnapshot = { saved: null, unread: false, problem: null }
+  const listeners = new Set<() => void>()
+  let sending = false
+  // The last request got no usable answer: it may have been carried out all the same.
+  let unsure = false
+  let reading: Promise<ReaderFailure | null> | null = null
+
+  const limited = () => state.problem?.failure.kind === 'rate_limited'
+
+  function set(patch: Partial<FollowSnapshot>): void {
+    state = { ...state, ...patch }
+    listeners.forEach((listen) => listen())
+  }
+
+  /** Reads what is saved, once; everyone waits for the same answer. */
+  function load(): Promise<ReaderFailure | null> {
+    if (state.saved) return Promise.resolve(null)
+    reading ??= callReader(authUrl, (options) =>
+      getFollowState({ ...options, body: { handle } }),
+    ).then((result) => {
+      reading = null
+      set(result.ok ? { saved: result.data, unread: false } : { unread: true })
+      return result.ok ? null : result.failure
+    })
+    return reading
+  }
+
+  async function settle(): Promise<ReaderFailure | null> {
+    const unread = await load()
+    if (unread) return unread
+    while (!state.saved!.self && (unsure || state.saved!.following !== state.want)) {
+      const following = state.want!
+      const result = await callReader(authUrl, (options) =>
+        setFollow({ ...options, body: { handle, following } }),
+      )
+      if (result.ok) {
+        unsure = false
+        // Only `following`: the answer to a cancellation never says that this is oneself.
+        set({ saved: { ...state.saved!, following } })
+        continue
+      }
+      const { failure } = result
+      if (failure.kind === 'network' || failure.kind === 'server') unsure = true
+      // Whatever is wanted by now, asking again would be refused as well.
+      if (failure.kind === 'rate_limited' || state.want === following) return failure
+    }
+    return null
+  }
+
+  async function send(): Promise<void> {
+    if (sending) return
+    sending = true
+    const failure = await settle()
+    sending = false
+    const target = state.want!
+    // Without the wish, what is shown goes back to what is saved.
+    set({ want: undefined, ...(failure && { problem: { target, failure } }) })
+  }
+
+  const store = {
+    snapshot: () => state,
+    subscribe(listen: () => void) {
+      listeners.add(listen)
+      // React may unsubscribe and subscribe again at once (Strict Mode).
+      if (!stores.has(handle)) stores.set(handle, store)
+      return () => {
+        listeners.delete(listen)
+        // Left with the page: what is saved may have changed by the next visit.
+        if (listeners.size === 0) forget(handle, store)
+      }
+    },
+    load,
+    ask(target: boolean): void {
+      if (limited()) return
+      set({ want: target, problem: null })
+      void send()
+    },
+    dismiss: () => set({ problem: null }),
+  }
+  return store
+}

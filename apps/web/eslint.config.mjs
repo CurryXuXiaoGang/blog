@@ -90,6 +90,7 @@ const config = [
       'src/features/post-listing/categoryLabels.ts',
       'src/features/post-listing/sortText.ts',
       'src/features/post-listing/rankingText.ts',
+      'src/features/author-follows/followText.ts',
       'src/features/post-reactions/messages.ts',
       'src/features/post-reactions/readMessages.ts',
       'src/features/reader-data/messages.ts',

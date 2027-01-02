@@ -1,0 +1,73 @@
+/* The follow button — tokens only (docs/baseline/design.md §2.1). */
+
+/* Fills what it is put in: the width of a card, or just the button where its holder shrinks. */
+.follow {
+  position: relative;
+}
+
+/* One size for both states and for the words that stand in for the button (design D21). */
+.button,
+.self {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  min-width: calc(3 * var(--space-12));
+  min-height: var(--space-12);
+}
+
+.button {
+  padding: var(--space-2) var(--space-4);
+  color: var(--accent-on);
+  background-color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button[aria-pressed='true'] {
+  color: var(--fg);
+  background-color: transparent;
+  border-color: var(--border-input);
+}
+
+.button[aria-pressed='true']:hover {
+  background-color: var(--surface-warm);
+}
+
+.button[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Without a box around them, centred words would look indented on a page. */
+.self {
+  justify-content: flex-start;
+  color: var(--muted);
+}
+
+/* Over what is below, so that nothing moves. Always in the page, so that screen readers notice
+   what comes into it. */
+.notice {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  width: max-content;
+  max-width: min(18rem, 80vw);
+  padding: var(--space-3);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+/* Not `display: none`: that can hide it from screen readers. */
+.notice:empty {
+  padding: 0;
+  border: 0;
+}

@@ -266,6 +266,11 @@ export function seedAuthor(author: {
   )
 }
 
+/** Forgets who follows whom; the site owner's profile, unlike the others, is never deleted. */
+export function clearFollows(): void {
+  psql('TRUNCATE author_follows;')
+}
+
 /** Leaves only the site owner's profile; `clearPosts` does not. */
 export function clearAuthors(): void {
   psql('DELETE FROM author_profiles WHERE user_id IS NOT NULL;')

@@ -21,6 +21,11 @@
   font-size: var(--text-sm);
 }
 
+/* As wide as the button, not the page. */
+.follow {
+  justify-self: start;
+}
+
 .card {
   min-width: 0;
   padding: var(--space-4);

@@ -232,6 +232,35 @@ describe('作者主页的元信息', () => {
   })
 })
 
+describe('关注默认关闭', () => {
+  const given = (followable?: boolean) => {
+    getAuthorMock.mockResolvedValue({
+      data: { name: '林一', handle: 'linyi', bio: '', postCount: 1, followable },
+    } as never)
+    givenPosts(['甲'])
+  }
+
+  it.each([false, undefined])(
+    '关注默认关闭 / 作者主页：followable=%s 时没有按钮，也不留空位',
+    async (followable) => {
+      given(followable)
+      await open()
+
+      expect(screen.queryByRole('button', { name: '关注' })).not.toBeInTheDocument()
+      // The article count is followed at once by the list: no box for a button between them.
+      expect(screen.getByText('1 篇').nextElementSibling).toContainElement(screen.getByRole('list'))
+    },
+  )
+
+  it('关注和取消关注 / 作者主页：能关注时篇数下面是「关注」', async () => {
+    given(true)
+    await open()
+
+    const button = screen.getByRole('button', { name: '关注' })
+    expect(screen.getByText('1 篇').nextElementSibling).toContainElement(button)
+  })
+})
+
 describe('列表每项的内容', () => {
   it('列表每项的内容 / 作者主页：有标签链接，没有日期', async () => {
     givenAuthor(1)
