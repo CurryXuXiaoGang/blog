@@ -1,7 +1,7 @@
 """authors a reader follows
 
 Revision ID: 0022
-Revises: 0019
+Revises: 0021
 Create Date: 2027-01-02
 
 """
@@ -13,8 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0022"
-# 0020 and 0021 belong to changes still in review; renumbered onto them before merging
-down_revision = "0019"
+down_revision = "0021"
 branch_labels = None
 depends_on = None
 

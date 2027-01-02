@@ -6,12 +6,13 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import cast
 
 from sqlalchemy import Row, func
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories, services
@@ -25,6 +26,7 @@ from app.content.admin_schemas import (
     PostInput,
     SaveInput,
 )
+from app.content.authors import service as authors
 from app.content.media import repositories as media_repositories
 from app.content.media.service import (
     RECOVERY,
@@ -37,6 +39,7 @@ from app.content.review import repositories as review_repositories
 from app.content.review.models import PostReview
 from app.content.review.schemas import OwnReview, ReviewState
 from app.content.tags import clean_name, clean_tags
+from app.core.db.repositories import waited_too_long
 from app.core.errors import (
     ConflictError,
     ForbiddenError,
@@ -49,7 +52,7 @@ from app.core.errors import (
 from app.core.quota import KeyedWindowCounter, day_start, lock_quota, seconds_to_next_day
 from app.core.quota.limits import limits_for
 from app.core.schemas import CurrentVersion, FieldError
-from app.core.writers import hold_membership
+from app.core.writers import KEPT_OWNER, hold_membership, lock_member
 
 # A single line has no break and no control character. The body is kept as it was typed or pasted,
 # refusing only what cannot be stored: the database cannot hold NUL, and a lone surrogate cannot be
@@ -122,7 +125,7 @@ def check_version(copy: PostWorkingCopy, version: int, status: PostStatus) -> No
     )
 
 
-def _not_found() -> NotFoundError:
+def post_not_found() -> NotFoundError:
     return NotFoundError("文章不存在", extra={"code": "not_found"})
 
 
@@ -211,6 +214,43 @@ REVIEW_GONE = "这次提交已经不在等待审核"
 def review_gone() -> ConflictError:
     """The site owner decides on a submission that no longer waits, whatever ended it."""
     return ConflictError(REVIEW_GONE, extra={"code": "review_gone"})
+
+
+_LONGEST_REASON = 500
+_RETRY_SECONDS = 5
+
+
+def clean_reason(typed: str) -> str:
+    """The reason as the writer will read it: lines and all, without the space around it."""
+    reason = typed.strip()
+    if not reason:
+        error = FieldError(field="reason", code="required", message="此项必填")
+    elif len(reason) > _LONGEST_REASON:
+        message = f"最多 {_LONGEST_REASON} 个字符"
+        error = FieldError(field="reason", code="too_long", message=message)
+    elif NOT_IN_A_BODY.search(reason):
+        error = FieldError(field="reason", code="invalid_format", message="含有不允许的字符")
+    else:
+        return reason
+    raise ValidationFailed([error.model_dump()])
+
+
+def try_again(message: str, code: str) -> TooManyRequestsError:
+    # 429 and not 503: a limit that was set, not a fault for the alarm on 5xx to count
+    return TooManyRequestsError(message, _RETRY_SECONDS, extra={"code": code})
+
+
+@asynccontextmanager
+async def unless_writer_leaving(session: AsyncSession) -> AsyncGenerator[None]:
+    """Around the site owner's taking of a writer's lock, when lock waits are limited. Writes
+    share that lock, so only leaving or a deletion notice is waited for."""
+    try:
+        yield
+    except DBAPIError as error:
+        if not waited_too_long(error):
+            raise
+        await session.rollback()
+        raise try_again("这位作者正在退出或注销，请稍后再试", "writer_leaving") from None
 
 
 def _id_in_use() -> ConflictError:
@@ -342,7 +382,7 @@ class AdminService:
     async def get(self, post_id: uuid.UUID) -> AdminPost:
         row = await self._find(post_id)
         if row is None or row[0].deleted_at:
-            raise _not_found()
+            raise post_not_found()
         return self.to_admin_post(*row)
 
     async def create(self, data: CreateInput) -> tuple[AdminPost, bool]:
@@ -405,7 +445,7 @@ class AdminService:
     async def save(self, post_id: uuid.UUID, data: SaveInput) -> AdminPost:
         # gone comes first: a late save must not match the emptied content of a deleted draft
         if await self._lock_copy(post_id) is None:
-            raise _not_found()
+            raise post_not_found()
         check_fields(data)
         row = await self._find(post_id)
         assert row  # locked above
@@ -439,10 +479,10 @@ class AdminService:
         return await self._publish_locked(copy, post, public_slug, review)
 
     async def publish_reviewed(
-        self, post_id: uuid.UUID, *, submission_id: uuid.UUID, version: int
+        self, post_id: uuid.UUID, *, submission_id: uuid.UUID, version: int, profile_seen: str
     ) -> AdminPost:
-        """Show readers what the site owner approved, as this writer's post. A refusal commits
-        nothing, and the submission goes on waiting."""
+        """Show readers what the site owner approved, as this writer's post and under the profile
+        read with it. A refusal commits nothing, and the submission goes on waiting."""
         copy, post, public_slug = await self.lock_submission(
             post_id, submission_id=submission_id, version=version
         )
@@ -450,6 +490,8 @@ class AdminService:
         # a second safeguard, should something ever delete a review without the locks (design D16)
         if not await review_repositories.delete_review(self.session, post_id):
             raise review_gone()
+        assert self.owner_id  # the site owner's posts are never submitted
+        await authors.accept_profile(self.session, self.owner_id, profile_seen)
         published = await self._publish_locked(copy, post, public_slug, None)
         # when readers already saw this very content, nothing has committed the deletion yet
         await self.session.commit()
@@ -461,7 +503,7 @@ class AdminService:
         """The submission the site owner read, held as it was then until the commit: the working
         copy, its post and current slug. Whatever was read before the lock is judged again."""
         try:
-            locked = await self._lock_copy(post_id)
+            locked = await self._lock_copy(post_id, by_owner=True)
         except ForbiddenError, UnauthorizedError:
             # the writer has left, or the account is gone: the owner is told about the submission,
             # not about an account (design D16)
@@ -556,6 +598,43 @@ class AdminService:
             self.session, post_id, touch_updated_at=False, status=PostStatus.UNPUBLISHED
         )
         return await self._commit_next_version(copy)
+
+    async def take_down(self, post_id: uuid.UUID, reason: str | None) -> bool:
+        """The site owner ends the publication of a post of `owner_id`, who for a writer's post
+        must be told why and has to be reviewed to be public again.
+
+        False, with nothing changed and the transaction still open, when the working copy is not
+        this writer's any more. The account is asked nothing: what the owner takes offline may be
+        the post of somebody no longer listed (design D10).
+        """
+        writer = self.owner_id if self.owner_id != KEPT_OWNER else None
+        if writer is not None:
+            reason = clean_reason(reason or "")
+            async with unless_writer_leaving(self.session):
+                await lock_member(self.session, writer)
+        copy = await repositories.lock_working_copy(self.session, post_id, owner_id=self.owner_id)
+        if copy is None:
+            return False
+        row = await self._find(post_id)
+        assert row  # locked above
+        post = row[1]
+        if post is None or post.status != PostStatus.PUBLISHED:
+            raise _not_published("文章当前没有公开")
+        if writer is not None:
+            assert reason is not None  # cleaned above
+            await review_repositories.put_returned(
+                self.session,
+                post_id,
+                user_id=writer,
+                reason=reason,
+                version=copy.version + 1,  # the one the writer sees from the commit on
+                now=self.clock(),
+            )
+        await repositories.update_post(
+            self.session, post_id, touch_updated_at=False, status=PostStatus.UNPUBLISHED
+        )
+        await self._commit_next_version(copy)
+        return True
 
     async def submit(
         self, post_id: uuid.UUID, version: int, *, rate: KeyedWindowCounter
@@ -667,7 +746,7 @@ class AdminService:
         """Empty a draft that was never published and mark it deleted; the row stays for good."""
         copy = await self._lock_copy(post_id, include_deleted=True)
         if copy is None:
-            raise _not_found()
+            raise post_not_found()
         # already gone: whoever lost the response of the first delete may send it again
         if copy.deleted_at:
             return
@@ -748,7 +827,7 @@ class AdminService:
     ) -> Row[PostWorkingCopy, Post | None, str | None, PostReview | None]:
         """A post that is not deleted, with writers of it held back until the commit."""
         if await self._lock_copy(post_id) is None:
-            raise _not_found()
+            raise post_not_found()
         row = await self._find(post_id)
         assert row  # locked above
         return row
@@ -770,9 +849,9 @@ class AdminService:
         return await repositories.find_working_copy(self.session, post_id, owner_id=self.owner_id)
 
     async def _lock_copy(
-        self, post_id: uuid.UUID, *, include_deleted: bool = False
+        self, post_id: uuid.UUID, *, include_deleted: bool = False, by_owner: bool = False
     ) -> PostWorkingCopy | None:
-        await hold_membership(self.session, self.owner_id)
+        await hold_membership(self.session, self.owner_id, by_owner=by_owner)
         return await repositories.lock_working_copy(
             self.session, post_id, owner_id=self.owner_id, include_deleted=include_deleted
         )

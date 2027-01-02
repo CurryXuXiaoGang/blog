@@ -64,7 +64,7 @@ def app(postgres_url: str) -> FastAPI:
     return build_app(
         postgres_url,
         reactions_enabled=True,
-        author_profiles_enabled=True,
+        open_writing=True,
         author_follows_enabled=True,
         log_level="DEBUG",
     )
@@ -307,6 +307,7 @@ async def test_旧凭据再写入__401(
         ("get", "/api/v1/me/follows/posts"),
         ("get", "/api/v1/me/export"),
         ("delete", "/api/v1/me/data"),
+        ("post", "/api/v1/me/writing"),
     }
     old = {"Cookie": f"cx_access={reader_token(nickname='昵称', nickname_rev=9)}"}
     # the token is good until the notice comes

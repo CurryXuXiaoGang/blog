@@ -71,6 +71,8 @@ async def get_post(
         slug,
         public_site_url=settings.public_site_url,
         with_authors=settings.author_profiles_enabled,
+        with_views=settings.view_count_enabled,
+        with_likes=settings.reactions_enabled,
     )
     if isinstance(found, str):
         location = str(request.app.url_path_for("get_post", slug=found))

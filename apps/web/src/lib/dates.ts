@@ -27,3 +27,9 @@ export function formatDateTime(iso: string): string {
 export function formatTime(iso: string): string {
   return timeFormatter.format(new Date(iso))
 }
+
+/** To the second, as YYYY-MM-DD HH:mm:ss: what the time of a stop is quoted and known by. */
+export function formatDateTimeSeconds(iso: string): string {
+  // Time zones differ by whole minutes, so the seconds are the same in each.
+  return `${formatDateTime(iso)}:${new Date(iso).toISOString().slice(17, 19)}`
+}

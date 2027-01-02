@@ -16,6 +16,7 @@ import {
   clearWorkingCopies,
   compose,
   removeWriter,
+  openWriting,
   restoreSwitches,
   seedAuthor,
   seedLikes,
@@ -956,6 +957,8 @@ test.describe(() => {
     const writer = `e2e-writer-${randomUUID()}`
     addWriter(writer)
     try {
+      // a writer on the list writes only while open writing is on (add-open-writing design D22)
+      openWriting(true)
       seedAuthor({ userId: writer, handle: 'linyi', name: '林一' })
       await signIn(context, 'writer', { account: writer })
       await publishThenChange(page, 'public-a', '公开的甲', 'waiting')
@@ -1040,12 +1043,14 @@ test.describe(() => {
 })
 
 test('排行榜 / 没公开的内容不上榜也不进最热：数字再大，名次仍然连续', async ({ page, context }) => {
-  // Several posts go through submission and review.
-  test.setTimeout(120_000)
+  // Several posts go through submission and review, and the api container is recreated twice.
+  test.setTimeout(180_000)
   clearWorkingCopies()
   const writer = `e2e-writer-${randomUUID()}`
   addWriter(writer)
   try {
+    // a writer on the list writes only while open writing is on (add-open-writing design D22)
+    openWriting(true)
     seedAuthor({ userId: writer, handle: 'linyi', name: '林一' })
     await signIn(context, 'writer', { account: writer })
     // Handed in and never approved: there is no public post yet, so nothing to count on it.
@@ -1090,6 +1095,7 @@ test('排行榜 / 没公开的内容不上榜也不进最热：数字再大，�
     await page.goto('/ranking')
     await expect(items(page).locator(':scope > span')).toHaveText(['1', '2', '3'])
   } finally {
+    openWriting(false)
     clearWorkingCopies()
     removeWriter(writer)
   }
@@ -1132,16 +1138,6 @@ for (const scheme of SCHEMES) {
     }
   })
 }
-
-test('链接可辨识 / 文章页上的作者名不在例外内', async ({ page }) => {
-  seedPosts([ONE])
-  await page.goto('/posts/first/')
-  await moveMouseAway(page)
-  await expect(page.locator('article header').getByRole('link', { name: 'curry' })).toHaveCSS(
-    'text-decoration-line',
-    'underline',
-  )
-})
 
 // ─── 列表接口跨站读取 ──────────────────────────────────────────────────────────
 

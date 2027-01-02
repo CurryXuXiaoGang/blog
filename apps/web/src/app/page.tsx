@@ -11,7 +11,7 @@ import { HotHeading, SortTabs } from '@/features/post-listing/SortTabs'
 import { SORT_TEXT } from '@/features/post-listing/sortText'
 import SearchForm from '@/features/post-search/SearchForm'
 import { apiOptions } from '@/lib/api'
-import { listPosts } from '@/lib/api-client'
+import { getOpenWriting, listPosts } from '@/lib/api-client'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
@@ -32,6 +32,13 @@ const readPage = cache(async (page: number, hot: boolean) => {
   if (!data) logReadFailure('home', { response, error })
   return { data, status: response?.status }
 })
+
+/** Whether anybody signed in may write; the API answers 404 while not, and unread counts as not. */
+async function writingIsOpen(): Promise<boolean> {
+  const { data, response, error } = await getOpenWriting(apiOptions())
+  if (!data) logReadFailure('home', { response, error })
+  return data !== undefined
+}
 
 /** What the address opens, or null when it names no page of the list. */
 async function openHome(searchParams: Props['searchParams']) {
@@ -73,7 +80,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 export default async function HomePage({ searchParams }: Props) {
-  const opened = await openHome(searchParams)
+  const [opened, writingOpen] = await Promise.all([openHome(searchParams), writingIsOpen()])
   if (!opened) notFound()
   const { page, hot, base, data, pages } = opened
   // "Latest" alone is no choice, so there are tabs only with something beside it.
@@ -94,7 +101,7 @@ export default async function HomePage({ searchParams }: Props) {
       <ListingLayout
         current={null}
         ranking={sortsOf(data).includes('views')}
-        action={<WriteEntry className={styles.write} />}
+        action={<WriteEntry className={styles.write} {...(writingOpen && { open: true })} />}
         search={<SearchForm />}
         heading={hot ? <HotHeading /> : <T k="latestPosts" />}
         tabs={tabs}

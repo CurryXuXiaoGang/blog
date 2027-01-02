@@ -18,7 +18,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from moto import mock_aws
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.admin_schemas import CreateInput
@@ -33,7 +33,6 @@ from app.content.models import Post, PostWorkingCopy
 from app.core.errors import ForbiddenError
 from app.core.readers import Reader
 from app.core.storage import StorageUnavailable
-from app.core.writers.models import AuthorAccount
 from tests.auth_keys import sign
 from tests.image_samples import png
 from tests.integration.admin_client import (
@@ -47,6 +46,7 @@ from tests.integration.admin_client import (
     build_app,
     publish_as_owner_approved,
     same_app_client,
+    token,
 )
 from tests.integration.author_content import (
     AT,
@@ -96,7 +96,7 @@ def app(postgres_url: str, bucket: Any) -> FastAPI:
         postgres_url,
         media_bucket=BUCKET,
         s3_endpoint_url=ENDPOINT,
-        author_profiles_enabled=True,
+        open_writing=True,
     )
 
 
@@ -444,6 +444,70 @@ async def test_退出后只保留主页地址__资料改名不再改动停用的
     assert await db_session.scalar(query) == before
 
 
+@pytest.mark.parametrize("state", ["等待", "被退回"])
+@pytest.mark.parametrize("way", [_leave, _keep], ids=["删除全部", "保留匿名"])
+async def test_退出与注销时删除没通过的资料__等待时退出(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: Callable[[httpx.AsyncClient], Awaitable[None]],
+    state: str,
+) -> None:
+    await seed_others(db_session)
+    await seed_writer(db_session)
+    await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
+    name, bio, reason = "林二笔名", "还没通过的简介", "不能冒充别人"
+    saved = await writer.put(f"{_ADMIN}/profile", json={"name": name, "bio": bio})
+    assert saved.status_code == 200, saved.text
+
+    async with (
+        same_app_client(app, sub=AUTHOR) as owner,
+        same_app_client(app, sub=WRITER_B) as other,
+    ):
+        (item,) = (await owner.get(f"{_ADMIN}/profile-reviews")).json()["items"]
+        reviews = f"{_ADMIN}/profile-reviews"
+        read = {"profileId": item["profileId"], "seen": item["seen"]}
+        if state == "被退回":
+            body = read | {"reason": reason}
+            assert (await owner.post(f"{reviews}/return", json=body)).status_code == 204
+
+        await way(writer)
+        approved = await owner.post(f"{reviews}/approve", json=read)
+        stored = repr(await stored_rows(db_session))
+        free = await other.put(f"{_ADMIN}/profile", json={"name": name, "bio": ""})
+
+    assert (approved.status_code, approved.json()["code"]) == (409, "review_gone")
+    for secret in (name, bio, reason):
+        assert secret not in stored
+    assert free.status_code == 200, free.text
+
+
+@pytest.mark.parametrize("leave_first", [True, False], ids=["退出先到", "通过先到"])
+async def test_退出与注销时删除没通过的资料__退出与通过同时到达(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, leave_first: bool
+) -> None:
+    await seed_writer(db_session)
+    await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
+    name = "林二笔名"
+    saved = await writer.put(f"{_ADMIN}/profile", json={"name": name, "bio": ""})
+    assert saved.status_code == 200, saved.text
+
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        (item,) = (await owner.get(f"{_ADMIN}/profile-reviews")).json()["items"]
+        read = {"profileId": item["profileId"], "seen": item["seen"]}
+        requests = [
+            writer.post(_LEAVE, json=_DELETE_ALL),
+            owner.post(f"{_ADMIN}/profile-reviews/approve", json=read),
+        ]
+        if not leave_first:
+            requests.reverse()
+        answers = await overlapped(db_session, *requests, table="author_profiles")
+
+    statuses = [answer.status_code for answer in answers]
+    assert statuses == ([204, 409] if leave_first else [204, 204]), [a.text for a in answers]
+    assert name not in repr(await stored_rows(db_session))
+
+
 async def test_删除全部内容__调用方提交前什么都没写入(db_session: AsyncSession) -> None:
     await seed_others(db_session)
     before = await stored_rows(db_session)
@@ -612,7 +676,7 @@ async def test_匿名文章的署名__各处署名(
     assert by_handle["total"] == 0
     atom = "{http://www.w3.org/2005/Atom}"
     names = [e.findtext(f"{atom}author/{atom}name") for e in feed.iter(f"{atom}entry")]
-    assert names == ["已注销的作者"]
+    assert names == ["已注销的作者 · Former author"]
 
 
 async def test_匿名文章的署名__开关关闭时仍带署名(
@@ -752,6 +816,32 @@ async def test_作者退出写作时删除审核记录__退出后不再按账号
     await _leave(writer)
 
     assert WRITER not in app.state.submit_rate._counters
+
+
+@pytest.mark.parametrize(
+    ("opened", "mfa", "code"),
+    [(True, False, "not_started"), (False, False, "mfa_required"), (False, True, "not_author")],
+    ids=["写作开着", "写作关着没有两步验证", "写作关着有两步验证"],
+)
+async def test_退出的回应丢了也认得出__已经退出的答复(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    opened: bool,
+    mfa: bool,
+    code: str,
+) -> None:
+    """One who was stopped as well: 关闭时退出[被停写] in test_open_writing_access."""
+    await seed_writer(db_session)
+    app.state.settings.open_writing_enabled = opened
+    writer.headers["Cookie"] = f"cx_access={token(sub=WRITER, mfa=mfa)}"
+    before = await writer.get(f"{_ADMIN}/my-data")
+
+    await _leave(writer)
+
+    after = await writer.get(f"{_ADMIN}/my-data")
+    assert before.status_code == 200, before.text
+    assert (after.status_code, after.json()["code"]) == (403, code)
 
 
 # -- a write under way while its writer leaves (design D7) --
@@ -1291,7 +1381,7 @@ async def test_匿名文章的署名__站点地图里没有离开者的主页(
     assert page in before and post in before
     assert page not in after
     assert (post in after) is keep
-    assert list(feed.values()) == (["已注销的作者"] if keep else [])
+    assert list(feed.values()) == (["已注销的作者 · Former author"] if keep else [])
 
 
 # -- the follows of an author who goes (author-follows, design D1 and D15) --
@@ -1359,22 +1449,41 @@ async def test_作者离开以后__删除_保留匿名_注销(
 async def test_作者离开以后__改笔名与停写(postgres_url: str, db_session: AsyncSession) -> None:
     await seed_writer(db_session)
     await make_post(db_session, "hello", published_at=AT, user_id=WRITER)
-    app = _following_app(postgres_url)
+    # writers rename only while open writing is on, and the site owner approves the new name
+    app = build_app(postgres_url, open_writing=True, author_follows_enabled=True)
 
-    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+    async def names(client: httpx.AsyncClient) -> tuple[list[str], list[tuple[str, str]]]:
+        listed = (await client.get(_FOLLOWS, headers=_FOLLOWER)).json()["items"]
+        feed = (await client.get(f"{_FOLLOWS}/posts", headers=_FOLLOWER)).json()["items"]
+        return (
+            [item["name"] for item in listed],
+            [(item["slug"], item["author"]["name"]) for item in feed],
+        )
+
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as writer,
+        same_app_client(app, sub=AUTHOR) as owner,
+    ):
         assert (await _follow(writer)).status_code == 200
         renamed = await writer.put(f"{_ADMIN}/profile", json={"name": "林二", "bio": ""})
         assert renamed.status_code == 200, renamed.text
-        # taken off the list of writers
-        await db_session.execute(delete(AuthorAccount).where(AuthorAccount.user_id == WRITER))
-        await db_session.commit()
+        assert await names(writer) == (["林一笔名"], [("hello", "林一笔名")])
 
-        listed = (await writer.get(_FOLLOWS, headers=_FOLLOWER)).json()["items"]
-        feed = (await writer.get(f"{_FOLLOWS}/posts", headers=_FOLLOWER)).json()
+        [waiting] = (await owner.get(f"{_ADMIN}/profile-reviews")).json()["items"]
+        seen = {"profileId": waiting["profileId"], "seen": waiting["seen"]}
+        approved = await owner.post(f"{_ADMIN}/profile-reviews/approve", json=seen)
+        assert approved.status_code == 204, approved.text
+        stopped = await owner.post(
+            f"{_ADMIN}/site/writers/stop", json={"profileId": waiting["profileId"]}
+        )
+        assert stopped.status_code == 200, stopped.text
 
-    assert [(item["handle"], item["name"]) for item in listed] == [("linyi", "林二")]
-    assert [(item["slug"], item["author"]["name"]) for item in feed["items"]] == [("hello", "林二")]
-    assert await _follows_stored(db_session) == 1
+        assert await names(writer) == (["林二"], [("hello", "林二")])
+        assert await _follows_stored(db_session) == 1
+
+        # a stopped writer can still leave, and the follows go then
+        assert (await writer.post(_LEAVE, json=_KEEP)).status_code == 204
+        assert await _follows_stored(db_session) == 0
 
 
 @pytest.mark.parametrize("how", _GOING, ids=_GOING_IDS)

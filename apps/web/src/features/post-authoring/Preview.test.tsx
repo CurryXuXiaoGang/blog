@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renewSession } from '@/lib/login'
+import { IsOwner } from './isOwner'
 import Preview from './Preview'
 import { renderIn } from './testLang'
 
@@ -44,7 +45,7 @@ describe('预览', () => {
 
     expect(screen.getByText(NOTE)).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['示例'])
-    expect(container.querySelector('header p')).toHaveTextContent(/^约 3 分钟读完$/)
+    expect(container.querySelector('header > div')).toHaveTextContent(/^约 3 分钟读完$/)
     const toc = screen.getByRole('navigation', { name: '目录' })
     expect(within(toc).getAllByRole('link')).toHaveLength(3)
     expect(postBody(container)).toHaveTextContent(/^一 二 三 正文$/)
@@ -62,8 +63,8 @@ describe('预览', () => {
   it('预览 / 已发布的文章：有发布日期，没有更新日期与上一篇下一篇', async () => {
     const { container } = await show({ publishedAt: '2026-12-20T04:00:00Z' })
 
-    expect(container.querySelector('header p')).toHaveTextContent(
-      /^发布 2026-12-20 · 约 3 分钟读完$/,
+    expect(container.querySelector('header > div')).toHaveTextContent(
+      /^发布 2026-12-20约 3 分钟读完$/,
     )
     expect(screen.queryByRole('navigation')).toBeNull()
   })
@@ -260,5 +261,35 @@ describe('预览里的图片', () => {
     await fail('外')
 
     expect(read).not.toHaveBeenCalled()
+  })
+})
+
+describe('预览', () => {
+  const body = '![外面的图](https://elsewhere.example/a.png)\n\n[外站](https://elsewhere.example/)'
+
+  it.each([
+    ['其他作者', false, 0],
+    ['站长', true, 1],
+  ])('其他作者的外站图片 / %s', async (_who, isOwner, images) => {
+    const { container } = render(
+      <IsOwner value={isOwner}>
+        <Preview {...SAVED} {...withBody(body)} />
+      </IsOwner>,
+    )
+    await act(async () => {})
+
+    const content = postBody(container)!
+    expect(content.querySelectorAll('img')).toHaveLength(images)
+    const link = within(content as HTMLElement).getByRole('link', { name: '外站' })
+    expect(link).toHaveAttribute('target', '_blank')
+    const rel = link.getAttribute('rel')!.split(' ')
+    expect(rel).toContain('noopener')
+    // 公开后别人的外站链接不带来源，预览一样
+    expect(rel.includes('noreferrer')).toBe(!isOwner)
+    if (!isOwner) {
+      expect(
+        within(content as HTMLElement).getByRole('link', { name: '图片：外面的图' }),
+      ).toHaveAttribute('href', 'https://elsewhere.example/a.png')
+    }
   })
 })

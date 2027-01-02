@@ -25,6 +25,8 @@ OWNED = {"posts", "post_working_copies", "media", "author_profiles", "authors", 
 SITE_OWNED = OWNED - {"authors", "post_reviews"}
 # a reader's, removed by `erase_deleted_account` and not by anything an author does
 READER_OWNED = {"readers", "deleted_accounts", "post_likes", "post_favorites", "author_follows"}
+# set by the site owner, not content: leaving keeps it, and only the account's deletion removes it
+STOP_OWNED = {"writing_stops"}
 
 Rows = dict[str, list[dict[str, Any]]]
 
@@ -42,7 +44,7 @@ async def stored_rows(session: AsyncSession) -> Rows:
 def owned_tables() -> list[Table]:
     tables = [table for table in Base.metadata.sorted_tables if "user_id" in table.c]
     # so that finding nothing cannot pass, and a new table is looked at when it arrives
-    assert {table.name for table in tables} == OWNED | READER_OWNED
+    assert {table.name for table in tables} == OWNED | READER_OWNED | STOP_OWNED
     return [table for table in tables if table.name in OWNED]
 
 

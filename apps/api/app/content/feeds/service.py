@@ -9,11 +9,13 @@ from xml.etree import ElementTree
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import repositories, services
+from app.content.authors.service import FEED_FORMER_AUTHOR, FEED_UNSIGNED
 from app.core.writers import KEPT_OWNER
 
 _SITEMAP = "http://www.sitemaps.org/schemas/sitemap/0.9"
 _ATOM = "http://www.w3.org/2005/Atom"
 _FEED_LENGTH = 20
+_SUBTITLE = "curryxu 博客 · curryxu blog"
 # the date of a feed that has no entry to take one from
 _NEVER = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -68,13 +70,13 @@ def author_of(user_id: str | None, name: str | None, *, with_authors: bool) -> s
     """Who wrote a post, as the feed names them: the one place that says so."""
     # before the switch is looked at, or the post would pass for the site owner's
     if user_id == KEPT_OWNER:
-        return services.FORMER_AUTHOR
+        return FEED_FORMER_AUTHOR
     # a name can be nothing but characters XML cannot hold
     pen_name = clean_xml(name or "") if with_authors else ""
     # only a post with no account is the site owner's
     if user_id is None:
         return (pen_name or "curryxu") if with_authors else "curry"
-    return pen_name or "未署名"
+    return pen_name or FEED_UNSIGNED
 
 
 def _add_text(parent: ElementTree.Element, name: str, text: str) -> ElementTree.Element:
@@ -93,7 +95,7 @@ async def feed_xml(session: AsyncSession, *, public_site_url: str, with_authors:
     home = f"{public_site_url}/"
     feed = ElementTree.Element("feed", {"xmlns": _ATOM, "xml:lang": language_tag("zh")})
     _add_text(feed, "title", "curryxu")
-    _add_text(feed, "subtitle", "curry 的博客")
+    _add_text(feed, "subtitle", _SUBTITLE)
     _add_text(feed, "id", home)
     _add_text(feed, "updated", rfc3339(max((row.updated_at for row in rows), default=_NEVER)))
     _add_link(feed, "alternate", home)

@@ -249,7 +249,9 @@ for (const width of [320, 375, 1280]) {
     await body(page).fill(SECTIONS)
     await button(page, '预览').click()
     await expect(postBody(page)).toBeVisible()
-    if (width < 1024) await page.locator('article summary').click()
+    const title = page.locator('article [data-toc] summary:visible')
+    expect((await title.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    if (width < 1024) await title.click()
 
     expect(await pressable(postBody(page).getByRole('button', { name: '复制' }))).toBe(true)
     const links = page.locator('article a:visible')
@@ -262,6 +264,21 @@ for (const width of [320, 375, 1280]) {
     expect(await fitsAcross(page)).toBe(true)
   })
 }
+
+test('预览里正文自己写的折叠和链接不跟着目录变大', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/write/edit', { waitUntil: 'networkidle' })
+  await field(page, '标题').fill('示例')
+  const own =
+    '<details><summary>作者的折叠</summary>\n\n[折叠里的链接](https://example.test/)\n\n</details>'
+  await body(page).fill(`${SECTIONS}\n\n${own}`)
+  await button(page, '预览').click()
+  await postBody(page).getByText('作者的折叠').click()
+
+  const link = postBody(page).getByRole('link', { name: '折叠里的链接' })
+  await expect(link).toHaveCSS('display', 'inline')
+  expect((await link.boundingBox())!.height).toBeLessThan(44)
+})
 
 test('文章页的「复制」还是原来的大小', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })

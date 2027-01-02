@@ -129,7 +129,7 @@ test('确认删除：点赞数减 1，收藏列表为空', async ({ page, contex
   expect(await likes(page, 'p1')).toBe(0)
 
   await page.goto('/posts/p1/')
-  await expect(page.getByRole('button', { name: /^点赞/ })).toHaveText('点赞 0')
+  await expect(page.getByRole('button', { name: /^点赞/ })).toHaveAccessibleName('点赞 0')
   await expect(page.getByRole('button', { name: /^点赞/ })).toHaveAttribute('aria-pressed', 'false')
 })
 

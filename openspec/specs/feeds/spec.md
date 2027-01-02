@@ -7,7 +7,7 @@
 ## Requirements
 
 ### Requirement: 订阅源内容
-/feed.xml MUST 是合法的 Atom 1.0 订阅源（application/atom+xml），按发布时间倒序列出最新 20 篇已发布文章，每条只给摘要与作者名。作者名：站长的条目在作者资料开关关闭时 MUST 是「curry」，开启时是站长笔名，没有笔名时是「curryxu」；退出写作后保留的匿名文章 MUST 是「已注销的作者」，开关关闭时也一样（见 author-data）；别人的其他条目在开启且有笔名时写笔名，否则 MUST 写「未署名」。作者只给名字。源 title 为「curryxu」，subtitle 为「curry 的博客」，id 与 alternate 为 https://blog.curryxu.com/，self 为 https://blog.curryxu.com/feed.xml。
+/feed.xml MUST 是合法的 Atom 1.0 订阅源（application/atom+xml），按发布时间倒序列出最新 20 篇已发布文章，每条只给摘要与作者名。作者名：站长的条目在作者资料开关关闭时 MUST 是「curry」，开启时是站长笔名，没有笔名时是「curryxu」；退出写作后保留的匿名文章 MUST 是「已注销的作者 · Former author」，开关关闭时也一样（见 author-data）；别人的其他条目在开启且有笔名时写笔名，否则 MUST 写「未署名 · Unsigned」。作者只给名字。源 title 为「curryxu」，subtitle 为「curryxu 博客 · curryxu blog」，id 与 alternate 为 https://blog.curryxu.com/，self 为 https://blog.curryxu.com/feed.xml。
 
 #### Scenario: 条目字段
 - **GIVEN** 归属站长的已发布文章「第一篇」，摘要「这是摘要」，slug 为 hello
@@ -33,12 +33,12 @@
 #### Scenario: 归属账号没有资料
 - **GIVEN** 开关开启，一篇已发布文章归属的账号没有资料
 - **WHEN** 请求 /feed.xml
-- **THEN** 订阅源仍合法，该条目 author 是「未署名」
+- **THEN** 订阅源仍合法，该条目 author 是「未署名 · Unsigned」
 
 #### Scenario: 开关关闭
 - **GIVEN** 开关关闭，甲（林一）有一篇已发布文章
 - **WHEN** 请求 /feed.xml
-- **THEN** 该条目 author 是「未署名」，文件里没有「林一」，站长的条目仍是「curry」
+- **THEN** 该条目 author 是「未署名 · Unsigned」，文件里没有「林一」，站长的条目仍是「curry」
 
 #### Scenario: 笔名含标记字符
 - **GIVEN** 开关开启，笔名含 &、<、引号、表情与 U+FFFE
@@ -53,7 +53,7 @@
 #### Scenario: 匿名文章的条目
 - **GIVEN** 一篇保留匿名的已发布文章，开关开启或关闭
 - **WHEN** 请求 /feed.xml
-- **THEN** 该条目 author 是「已注销的作者」
+- **THEN** 该条目 author 是「已注销的作者 · Former author」
 
 ### Requirement: 条目语言
 每个条目 MUST 用 xml:lang 标明该文章的语言：中文 zh-CN，英文 en。
@@ -144,3 +144,26 @@
 - **GIVEN** 视口宽 320px
 - **WHEN** 打开 /subscribe
 - **THEN** 页面没有横向滚动条，浅色与深色下自动化无障碍检查没有 serious 或 critical 问题
+
+### Requirement: 订阅源里的固定文字中英文写在一起
+订阅阅读器不会说明读者用哪种语言，所以订阅源里由站点写的固定文字 MUST 中英文写在同一处，用「 · 」隔开：副标题「curryxu 博客 · curryxu blog」，没有资料的作者「未署名 · Unsigned」，退出后匿名保留的作者「已注销的作者 · Former author」。MUST NOT 因开放写作的开关而不同。文章的标题、摘要与笔名 MUST 照原文。换文字 MUST NOT 改变条目的 id、链接与时间。
+
+#### Scenario: 副标题
+- **GIVEN** 开放写作分别关闭与开启
+- **WHEN** 请求 /feed.xml
+- **THEN** 两次的 subtitle 都是「curryxu 博客 · curryxu blog」，文件里没有「curry 的博客」
+
+#### Scenario: 没有资料的作者
+- **GIVEN** 一篇已发布文章归属的账号没有资料
+- **WHEN** 请求 /feed.xml
+- **THEN** 该条目 author 是「未署名 · Unsigned」
+
+#### Scenario: 匿名保留的作者
+- **GIVEN** 一篇退出写作后保留的文章
+- **WHEN** 请求 /feed.xml
+- **THEN** 该条目 author 是「已注销的作者 · Former author」
+
+#### Scenario: 已订阅的人不会重新收到旧文章
+- **GIVEN** 换文字之前就有站长的、没有资料的与匿名保留的文章各一篇
+- **WHEN** 换文字之后请求 /feed.xml
+- **THEN** 每个条目的 id 仍是 urn:uuid: 加文章原来的编号，链接、published、updated、标题与摘要都和换之前相同

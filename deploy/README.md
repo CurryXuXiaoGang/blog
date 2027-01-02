@@ -19,6 +19,7 @@
 - [作者账号编号](#作者账号编号)
 - [待审核提醒](#待审核提醒)
 - [本机联调写作页面](#本机联调写作页面)
+- [急的时候先做什么](#急的时候先做什么)
 - [日常发布](#日常发布)
 - [回滚](#回滚)
 - [重启](#重启)
@@ -382,7 +383,11 @@ deploy/deploy.sh release
 
 ## 点赞与收藏开关
 
-后端配置项 `REACTIONS_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它；关闭时点赞与收藏的接口都返回 404。打开是单独的改动：像上面的阅读量开关那样，在 `cfn/app.yaml` 后端容器的 `Environment` 里加这一项，同步改 `tests/assert_templates.py`，走一次发布。导出、删除自己的数据和账号注销后的清除不受它控制，关着也照常工作。
+后端配置项 `REACTIONS_ENABLED`，应用默认 `false`，`cfn/app.yaml` 把它设为 `'true'`。打开后站长账号和其他登录读者都能使用。
+
+要关掉：删掉 `cfn/app.yaml` 里这一项（同步改 `tests/assert_templates.py`），走一次发布。关闭后点赞与收藏的接口都返回 404，包括下线文章的单独取消点赞与单独取消收藏（`POST /api/v1/me/offline-reactions/cancel`）。已存数据保留；导出、删除自己的数据和账号注销后的清除不受它控制，关着也照常工作。
+
+回滚与这个开关：值写在模板里，`rollback.sh` 用本地检出的模板，所以回滚只换镜像、开关仍开着；在没有这一项的旧检出里运行会把它关掉；反过来，合并前从含这一项的分支运行发布或回滚会提前打开。回滚到不认识这个开关的旧镜像，功能随之消失。
 
 打开前，下面几条缺一不可：
 
@@ -390,9 +395,11 @@ deploy/deploy.sh release
 - 登录服务已经在向博客发账号注销通知。
 - 「curryxu主页」已经对照隐私政策核对过，并确认线上的注销接收地址对不带令牌的 `POST /api/v1/internal/account-events` 返回 401（404 表示还没上线）。
 - 主人同意。
+- PR 57（update-reaction-requests）已经合并并发布成功。原因：在它之前，点赞收藏写接口的路径带文章地址，ALB 访问日志（已开启）会连客户端 IP 一起记下，隐私政策没有写明这一点。
 
 打开之后：
 
+- 不要回滚到 PR 57（update-reaction-requests）之前的镜像：否则文章地址又会进访问日志（开关仍开着，旧的写接口把它写在路径里）。确需回滚，先关掉这个开关并发布。
 - 不得回滚到没有读者数据清理的版本，出问题优先向前修复。关掉开关不算回滚，清理照常进行。
 - 登录服务不能重发博客已经答过 2xx 的通知。漏删只能人工对照：找出博客库里有、而登录服务的 `users` 表里没有的账号编号。这个办法没有演练过。
 
@@ -588,7 +595,7 @@ aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-accoun
 
 ## 待审核提醒
 
-有人提交文章审核时，站长会收到一封主题里带 `curryxu-blog-review-waiting` 的告警邮件。**这是有文章等你审核，不是网站故障。** 邮件里的说明是「有人提交了文章，等你审核。这不是网站故障。请打开博客的写作页，进博客后台查看。」，没有标题、正文和写作者的信息；邮件带有 AWS 告警固定的账号编号和控制台链接，不要转给别人。
+有人提交文章或资料等审核时，站长会收到一封主题里带 `curryxu-blog-review-waiting` 的告警邮件。**这是有内容等你审核，不是网站故障。** 邮件里的说明先中文后英文：「有人提交了文章或资料，等你审核。这不是网站故障。请打开 blog.curryxu.com/write/admin 查看。」“Someone submitted a post or a profile for your review. This is not an outage. Open blog.curryxu.com/write/admin to see it.”，没有标题、正文、笔名、简介和写作者的信息；邮件带有 AWS 告警固定的账号编号和控制台链接，不要转给别人。改笔名或简介需要站长通过时，发的也是这封邮件。
 
 它由 `base` 栈里的两个资源实现：指标过滤器 `ReviewSubmittedFilter` 数后端日志里 `message` 恰为 `review_submitted` 的行，告警 `AlarmReviewWaiting` 发到其他告警共用的主题。只在告警响起时发信，恢复时不发。
 
@@ -602,11 +609,21 @@ DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
 
 没运行就合并了，只是没有邮件，提交、访问和发布都照常；之后在更新后的 `main` 上运行 `deploy/deploy.sh infra` 即可。从不含本功能的旧分支运行 `infra` 会把这两个资源删掉；本功能合并进 `main` 之前，从 `main` 运行 `infra` 也一样。回到本分支（合并后用更新后的 `main`）重跑一次即恢复。
 
+### 改邮件的文字
+
+邮件的文字写在 `base` 栈的告警说明里，流水线不部署它。文字改了以后（`add-profile-review-admin` 改成现在这一句），合并之后由站长用管理员 AWS 登录，在更新后的 `main` 上自己运行一次，夜里不做：
+
+```bash
+deploy/deploy.sh infra
+```
+
+没运行时邮件还是旧文字，别的都不受影响。运行以后，下一封提醒邮件（或 CloudWatch 控制台里这个告警的说明）应是新的这一句。要退回旧文字，得换回旧模板再运行一次。
+
 ### 多久到、几封
 
 - 提交后 10 分钟内到。
 - 与上一次提交相隔不到 3 分钟的一般合成一封；5 分钟以上的通常另发一封，但计数晚到 2 分钟或更久，或者两次提交之间有几分钟完全没有日志时，可能合成一封；介于两者之间的，看具体提交时刻与日志延迟。不断有人提交（每 3 分钟内至少一次）时告警一直不恢复，只有第一封。
-- 一天最多 360 封；一个人从第一次提交算起的 24 小时内最多触发 10 封；满 24 小时清零，清零前后连着提交时，任意 24 小时里最多 20 封；服务器重启也会清零。
+- 一天最多 360 封；一个人提交文章和改资料各有 10 次，各自从第一次算起满 24 小时清零，两项合起来最多触发 20 封；清零前后连着操作时，任意 24 小时里最多 40 封；服务器重启也会清零。
 
 邮件只是提醒，可能合并，日志没送到 CloudWatch 时也会漏掉。待审核的准确清单以博客后台为准。
 
@@ -654,6 +671,16 @@ aws cloudwatch enable-alarm-actions --region ap-southeast-1 --alarm-names curryx
 
 ---
 
+## 急的时候先做什么
+
+有人发了不该发的内容：先在博客后台的「全部文章」里下线那篇，马上生效。
+
+还要让那个人不能接着写：在博客后台的「作者」里停掉这个人，马上生效。已公开的文章不变，要撤掉仍到「全部文章」里逐篇下线。
+
+要让所有人都不能写，关[开放写作开关](#开放写作开关)要发一次版（改默认值、合并 PR、随发布生效），大约 20 分钟，不是马上的。先停掉正在捣乱的那个人。
+
+---
+
 ## 日常发布
 
 合并进 `main` 就自动发布，不用手动运行命令：`deploy` 工作流先跑 `make check`，通过后运行 `deploy/release.sh`，再跑冒烟检查，中间没有人工审批。只有改到 `apps/web/`、`apps/api/`、`deploy/cfn/app.yaml`、`deploy/cfn/migrate.yaml`、`deploy/release.sh`、`deploy/smoke.sh` 或 `deploy/lib/` 的合并才触发。冒烟失败时新版本已经在线，工作流不会自动回滚。
@@ -692,9 +719,24 @@ deploy/release.sh --tag <标签>
 
 打开「开放写作」之前，「笔名审核」（`add-profile-review`）必须先上线。否则还没有公开文章的人，作者主页也打得开，与政策「第一篇文章通过以后才公开」不符。现在打开「作者资料」不受影响，因为别人还建不了资料。来源：协调者转来的政策核对结论。
 
+### 开放写作开关
+
+登录的人都能开始写作，默认关闭。只有 `OpenWritingEnabled`、`AuthorProfilesEnabled` 都开着并且配置了站长账号才生效，缺一样就当关着。回滚不改这个开关：回滚不传它，沿用线上栈里的值。
+
+**打开**（要主人同意，单独一个 PR）：
+
+1. 先逐条做完 `openspec` 里 `add-open-writing` 的 design.md「对别人打开开关之前必须做完」的清单，少一条都不打开。
+2. 把 `deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 改为 `'true'`。
+3. 同一个 PR 里把守着默认值的两处检查也改成 `true`，否则 `make check` 和发布都过不了：`deploy/tests/assert_templates.py` 的 `test_app_open_writing_switch`（连同它上面说明里的「默认关闭」），和 `deploy/tests/run.sh` 用例 26 的 `OpenWritingEnabled=false`。
+4. 合并后等发布完成、旧任务全部换下，再用测试账号走一遍清单里的流程。
+
+**关掉**：把上面第 2、3 步的三处改回 `'false'`，发 PR 合并，随发布生效，不是立即生效。关掉后别人不能写、传图、提交，也不能开始写作；已公开的文章照常显示，已开始过的人仍能导出和退出，站长不受影响，等待审核的文章站长仍能处理。
+
+**打开过之后不得回滚到下面任何一项之前**，出问题优先向前修复，或先关开关（办法和怎么查见[回滚](#回滚)的「开放写作打开过之后的下限」）。
+
 ### 规格与期望任务数
 
-每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`WebDesiredCount`、`AuthorProfilesEnabled`（见[作者资料功能开关](#作者资料功能开关)）。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（例如升规格，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。
+每次 `release` 都把 `deploy/cfn/app.yaml` 里这几个参数的**默认值**显式传给 `curryxu-blog-app` 栈：`WebCpu`、`WebMemory`、`WebDesiredCount`、`AuthorProfilesEnabled`（见[作者资料功能开关](#作者资料功能开关)）、`OpenWritingEnabled`。必须显式传，因为 `aws cloudformation deploy` 更新已有栈时，没有传的参数会沿用栈里的旧值，只改模板默认值是不会生效的。所以要长期改（例如升规格，见[排错](#排错)），就改 `app.yaml` 里的 `Default` 再发布；CI 的发布（`app.yaml` 在它的触发路径里）也会带上。
 
 临时多开几个任务，只对这一次本机发布有效，下一次不带变量的发布会改回默认值：
 
@@ -722,19 +764,82 @@ deploy/deploy.sh rollback <标签>
 
 点赞与收藏打开过之后，不得回滚到没有读者数据清理的版本，见「点赞与收藏开关」。
 
+点赞与收藏打开以后，不要回滚到 PR 57（update-reaction-requests）之前的镜像，否则文章地址又会进访问日志，见「点赞与收藏开关」。
+
 **不要整体 revert 合并提交。** 发布出问题时用上面的 rollback 换回旧镜像。已经在线上执行过的迁移文件（`apps/api/alembic/versions/`）不能从仓库里删掉：线上数据库记着它的版本号，删掉后下一次发布会停在迁移这一步，线上仍是旧版本。确实要撤掉功能时，保留迁移文件，只撤其他代码。
 
 其余参数（集群名、子网、期望任务数、规格）从线上的应用栈读出来再显式传入，不需要重新指定，所以回滚只换镜像，任务内存等规格保持线上现值，不会改回模板里的值。后端用的仓库地址、日志组、数据库地址和密钥 ARN 取自 `base` 栈输出。
 
 **限制**：回滚到账号功能下线之前的镜像时，登录、注册、账号等认证页和协议页不可用，因为现在的模板不再给认证配置；公开页与 `/healthz` 不受影响。此时手动运行冒烟检查，`account-link` 与 `login-gone` 会失败，属于预期。回滚到没有后端的版本时，`api-readyz` 会失败，同样属于预期。
 
-**下限：作者名单里有受邀作者之后，不要回滚到没有注销清理的版本**（即 `add-author-data-rights` 之前）。旧版本收到账号注销通知仍回 204，但不处理作者内容；登录服务收到成功后不再重发，漏删只能人工对照（博客库里有、登录库 `users` 表里没有的账号编号），这个办法没有演练过。旧版本也不认匿名标记：保留匿名的文章会丢掉「已注销的作者」署名，订阅源里写成 curry；删除内容的图片原文件也停止移走。回滚前先确认目标标签含这项改动（下面的命令没有任何输出即包含）：
+**开放写作打开过之后的下限**：有人开始写作以后，不要回滚到缺下面任何一项的版本。关掉开关不解除这条限制，因为已有的文章和账号编号还在。
+
+| 改动 | 回滚到它之前会怎样 |
+|---|---|
+| `add-author-data-rights`（PR 35） | 收到账号注销通知仍回 204，但不处理作者内容。登录服务收到成功后不再重发，漏删只能[人工核对](#人工核对注销漏删的账号编号)。也不认匿名标记：保留匿名的文章丢掉「已注销的作者」署名，订阅源里写成 curry；删除内容的图片原文件停止移走 |
+| `update-guest-post-display`（PR 39） | 没有资料的作者，文章在订阅源和结构化数据里可能署成站长或站点；别人文章里的外站图片会让读者的浏览器去连陌生网站 |
+| `add-post-review`（PR 42） | 名单里开了两步验证的人不经审核就能直接公开文章；等待审核的文章没有页面能处理 |
+| `add-open-writing` 自己 | 不认停写记录：被停写而开了两步验证的人又能写；注销通知不删停写记录，会留下账号编号 |
+| `add-profile-review`（PR 62） | 作者改笔名和简介会立即公开，不经站长通过；等待通过的修改没有地方处理 |
+
+回滚前逐项确认目标标签包含它们。标签就是提交号，打印「包含」或没有任何输出才算通过：前三条打印「包含」，后两条没有输出即包含：
 
 ```bash
-git cat-file -e <标签>:apps/api/app/content/author_data/service.py
+git merge-base --is-ancestor 804567f4 <标签> && echo "包含 add-author-data-rights"
+git merge-base --is-ancestor 3b35bfda <标签> && echo "包含 update-guest-post-display"
+git merge-base --is-ancestor 45640519 <标签> && echo "包含 add-post-review"
+git cat-file -e <标签>:apps/api/app/content/authors/start_service.py
+git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
 ```
 
-第一次打开受邀作者之前，带注销清理的版本要先发布完、旧任务全部换掉。
+打开开关之前，带这五项的版本要先发布完、旧任务全部换掉。
+
+### 人工核对注销漏删的账号编号
+
+什么时候做：误回滚到上表的版本之后，或怀疑某次注销通知没有处理。**这个办法没有在线上演练过**，仓库里也没有连线上数据库的脚本，由能连两个数据库的管理员做。下面的查询都只读。结果里是账号编号，只存在自己电脑的临时文件里，用完删掉；不要贴进日志、issue、PR 或聊天。
+
+1. 连博客库，先设成只读，再核对保存账号编号的表是不是只有这 11 张。多出来的表要补进第 2 步的查询：
+
+   ```sql
+   SET default_transaction_read_only = on;
+   SELECT table_name FROM information_schema.columns
+   WHERE table_schema = 'public' AND column_name = 'user_id' ORDER BY table_name;
+   -- author_profiles、authors、deleted_accounts、media、post_favorites、post_likes、
+   -- post_reviews、post_working_copies、posts、readers、writing_stops
+   ```
+
+2. 把下面的查询存成 `blog-ids.sql`，用 `psql -qAt -f blog-ids.sql -o blog-ids.txt` 运行。每行是「账号编号|表名|行数」，不含已注销标记（`deleted_accounts`，它本来就是给已注销账号留的）：
+
+   ```sql
+   SET default_transaction_read_only = on;
+   SELECT user_id, source, count(*) FROM (
+     SELECT user_id, 'authors' AS source FROM authors
+     UNION ALL SELECT user_id, 'writing_stops' FROM writing_stops
+     UNION ALL SELECT user_id, 'author_profiles' FROM author_profiles
+     UNION ALL SELECT user_id, 'posts' FROM posts
+     UNION ALL SELECT user_id, 'post_working_copies' FROM post_working_copies
+     UNION ALL SELECT user_id, 'post_reviews' FROM post_reviews
+     UNION ALL SELECT user_id, 'media' FROM media
+     UNION ALL SELECT user_id, 'readers' FROM readers
+     UNION ALL SELECT user_id, 'post_likes' FROM post_likes
+     UNION ALL SELECT user_id, 'post_favorites' FROM post_favorites
+   ) AS held
+   WHERE user_id IS NOT NULL AND user_id NOT IN ('removed', 'departed')
+   GROUP BY user_id, source ORDER BY user_id, source;
+   ```
+
+   空的编号是站长的内容，`removed`、`departed` 是退出后留下的标记，都不是账号编号，所以排除。
+3. **然后**连登录服务的库（先后不能反，否则刚注册的人会被当成漏删），同样先设成只读，用 `psql -qAt` 把 `users` 表的全部账号编号导出成 `user-ids.txt`，一行一个。表和列以 `curryxu` 仓库为准。
+4. 找出博客有、登录库没有的编号，再看它们在哪几张表：
+
+   ```bash
+   comm -23 <(cut -d'|' -f1 blog-ids.txt | sort -u) <(sort -u user-ids.txt) > missed.txt
+   wc -l < missed.txt
+   awk -F'|' 'NR == FNR { missed[$1]; next } $1 in missed' missed.txt blog-ids.txt
+   ```
+
+   0 行就是没有漏删。有结果时先过几分钟重做一遍，排除两次导出之间刚好注销的人；仍在的才是漏删。
+5. 这里只核对、不删除。确有漏删时告诉主人，另外定删除办法。最后删掉 `blog-ids.txt`、`user-ids.txt`、`missed.txt`。
 
 查看仓库中可用的镜像标签：
 

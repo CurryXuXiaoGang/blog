@@ -37,7 +37,7 @@ async def _writer_listed(db_session: AsyncSession) -> None:
 
 @pytest.fixture
 async def writer(postgres_url: str) -> AsyncIterator[httpx.AsyncClient]:
-    async with admin_client(postgres_url, sub=WRITER) as client:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as client:
         yield client
 
 

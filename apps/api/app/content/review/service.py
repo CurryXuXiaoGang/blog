@@ -14,19 +14,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import services
 from app.content.admin_service import (
-    NOT_IN_A_BODY,
     REVIEW_GONE,
     AdminService,
     as_published,
+    clean_reason,
     review_gone,
+    try_again,
+    unless_writer_leaving,
 )
+from app.content.authors import service as authors
 from app.content.media import repositories as media_repositories
 from app.content.media.service import image_not_found, mentioned_media_ids
-from app.content.models import Language, PostStatus, PostWorkingCopy
+from app.content.models import Language, Post, PostStatus, PostWorkingCopy
 from app.content.review import repositories
 from app.content.review.models import PostReview
 from app.content.review.schemas import (
     Approved,
+    ChangedField,
     PendingReview,
     PendingReviewPage,
     ReviewDetail,
@@ -34,45 +38,50 @@ from app.content.review.schemas import (
 )
 from app.content.tags import clean_tags
 from app.core.db.repositories import limit_lock_waits, waited_too_long
-from app.core.errors import (
-    ForbiddenError,
-    NotFoundError,
-    TooManyRequestsError,
-    UnauthorizedError,
-    ValidationFailed,
-)
-from app.core.schemas import FieldError
-from app.core.writers import hold_membership
+from app.core.errors import ForbiddenError, NotFoundError, UnauthorizedError
+from app.core.writers import hold_membership, lock_stops
 
 _Submission = Row[PostReview, PostWorkingCopy, str | None, str | None, str | None]
 
-_LONGEST_REASON = 500
 # how long the site owner waits for each lock that somebody else holds (design D22)
 LOCK_SECONDS = 5.0
-_RETRY_SECONDS = 5
 
 
-def _try_again(message: str, code: str) -> TooManyRequestsError:
-    # 429 and not 503: a limit that was set, not a fault for the alarm on 5xx to count
-    return TooManyRequestsError(message, _RETRY_SECONDS, extra={"code": code})
+@asynccontextmanager
+async def decided_soon(
+    session: AsyncSession,
+    message: str = "有别的操作正在处理这篇文章，请稍后再试",
+    code: str = "review_busy",
+) -> AsyncGenerator[None]:
+    """What the site owner decides: it waits only so long for whoever holds a lock, and then
+    changes nothing (design D22); `message` and `code` say what is busy."""
+    await limit_lock_waits(session, LOCK_SECONDS)
+    try:
+        yield
+    except DBAPIError as error:
+        if not waited_too_long(error):
+            raise
+        await session.rollback()  # the connection goes back before the answer does
+        raise try_again(message, code) from None
 
 
-def _clean_reason(typed: str) -> str:
-    """The reason as the writer will read it: lines and all, without the space around it."""
-    reason = typed.strip()
-    if not reason:
-        error = FieldError(field="reason", code="required", message="此项必填")
-    elif len(reason) > _LONGEST_REASON:
-        message = f"最多 {_LONGEST_REASON} 个字符"
-        error = FieldError(field="reason", code="too_long", message=message)
-    elif NOT_IN_A_BODY.search(reason):
-        error = FieldError(field="reason", code="invalid_format", message="含有不允许的字符")
-    else:
-        return reason
-    raise ValidationFailed([error.model_dump()])
+async def hold_writer(session: AsyncSession, user_id: str) -> None:
+    """Hold the list row of the writer whose work the site owner decides on, and queue behind a
+    stop of them, before any other lock; call it inside `decided_soon`. A stop does not keep what
+    the writer handed in before it from being decided (add-open-writing D13)."""
+    try:
+        async with unless_writer_leaving(session):
+            await hold_membership(session, user_id, by_owner=True)
+    except ForbiddenError, UnauthorizedError:
+        # the writer has left, or the account is gone: the owner is told about what waited,
+        # not about an account (design D16 of add-post-review)
+        raise review_gone() from None
+    # a stop changes nothing of what is decided, but is waited for as any other work on the writer:
+    # the busy answer of `decided_soon`, should that take too long (add-writer-controls D10)
+    await lock_stops(session, user_id)
 
 
-def _listed(row: _Submission) -> PendingReview:
+def listed(row: _Submission) -> PendingReview:
     review, copy, pen_name, status, _ = row
     return PendingReview(
         submission_id=review.submission_id,
@@ -81,6 +90,20 @@ def _listed(row: _Submission) -> PendingReview:
         submitted_at=review.submitted_at.astimezone(UTC),
         is_update=status is not None,
     )
+
+
+def _changed(copy: PostWorkingCopy, post: Post, public_slug: str | None) -> list[ChangedField]:
+    """What publishing the submission would show differently."""
+    submitted = as_published(copy)
+    compared: list[tuple[ChangedField, object, object]] = [
+        ("title", submitted["title"], post.title),
+        ("summary", submitted["summary"], post.summary),
+        ("slug", submitted["slug"], public_slug),
+        ("tags", clean_tags(copy.tags)[0], post.tags),
+        ("language", copy.language, post.language),
+        ("bodyMarkdown", submitted["body_markdown"], post.body_markdown),
+    ]
+    return [name for name, new, old in compared if new != old]
 
 
 class ReviewService:
@@ -101,22 +124,25 @@ class ReviewService:
             else []
         )
         return PendingReviewPage(
-            items=[_listed(row) for row in rows], page=page, page_size=page_size, total=total
+            items=[listed(row) for row in rows], page=page, page_size=page_size, total=total
         )
 
     async def get(self, submission_id: uuid.UUID) -> ReviewDetail:
         row = await self._find(submission_id)
-        _, copy, _, status, public_slug = row
+        review, copy, _, status, public_slug = row
+        public = await repositories.find_public(self.session, review.post_id)
         return ReviewDetail(
-            **_listed(row).model_dump(),
+            **listed(row).model_dump(),
             **{name: text for name, text in as_published(copy).items() if name != "title"},
             tags=clean_tags(copy.tags)[0],
             language=cast(Language, copy.language),  # the column's check allows nothing else
             reading_minutes=services.reading_minutes(copy.body_markdown),
+            changed=_changed(copy, public, public_slug) if public else [],
             images=await self._images(submission_id, copy),
             public_url=services.public_url(self.public_site_url, public_slug)
             if status == PostStatus.PUBLISHED and public_slug
             else None,
+            profile=await authors.profile_to_publish(self.session, review.user_id),
         )
 
     async def writer_of_image(self, submission_id: uuid.UUID, media_id: uuid.UUID) -> str:
@@ -126,20 +152,23 @@ class ReviewService:
             raise image_not_found()
         return review.user_id
 
-    async def approve(self, submission_id: uuid.UUID) -> Approved:
-        """Make the submission public, still as its writer's post."""
-        async with self._decided_soon():
+    async def approve(self, submission_id: uuid.UUID, profile_seen: str) -> Approved:
+        """Make the submission public, still as its writer's post, with the profile read."""
+        async with decided_soon(self.session):
             review, writer = await self._to_decide(submission_id)
             post = await writer.publish_reviewed(
-                review.post_id, submission_id=submission_id, version=review.version
+                review.post_id,
+                submission_id=submission_id,
+                version=review.version,
+                profile_seen=profile_seen,
             )
         assert post.public_url  # just published
         return Approved(public_url=post.public_url)
 
     async def give_back(self, submission_id: uuid.UUID, reason: str) -> None:
         """Let the writer go on with the post, and tell them why; readers see no change."""
-        reason = _clean_reason(reason)
-        async with self._decided_soon():
+        reason = clean_reason(reason)
+        async with decided_soon(self.session):
             review, writer = await self._to_decide(submission_id)
             post_id, version = review.post_id, review.version
             await writer.lock_submission(post_id, submission_id=submission_id, version=version)
@@ -147,18 +176,6 @@ class ReviewService:
             if not await repositories.mark_returned(self.session, post_id, reason):
                 raise review_gone()
             await self.session.commit()
-
-    @asynccontextmanager
-    async def _decided_soon(self) -> AsyncGenerator[None]:
-        """Waits only so long for whoever holds a lock, and then changes nothing (design D22)."""
-        await limit_lock_waits(self.session, LOCK_SECONDS)
-        try:
-            yield
-        except DBAPIError as error:
-            if not waited_too_long(error):
-                raise
-            await self.session.rollback()  # the connection goes back before the answer does
-            raise _try_again("有别的操作正在处理这篇文章，请稍后再试", "review_busy") from None
 
     async def _to_decide(self, submission_id: uuid.UUID) -> tuple[PostReview, AdminService]:
         """The submission as it is before any lock but the writer's, which is held from here on,
@@ -173,18 +190,7 @@ class ReviewService:
             owner_id=review.user_id,
             clock=self.clock,
         )
-        try:
-            await hold_membership(self.session, review.user_id)
-        except ForbiddenError, UnauthorizedError:
-            # the writer has left, or the account is gone: the owner is told about the submission,
-            # not about an account (design D16)
-            raise review_gone() from None
-        except DBAPIError as error:
-            if not waited_too_long(error):
-                raise
-            # writes share this lock, so only leaving or a deletion notice is waited for
-            await self.session.rollback()
-            raise _try_again("这位作者正在退出或注销，请稍后再试", "writer_leaving") from None
+        await hold_writer(self.session, review.user_id)
         return review, writer
 
     async def _find(self, submission_id: uuid.UUID) -> _Submission:

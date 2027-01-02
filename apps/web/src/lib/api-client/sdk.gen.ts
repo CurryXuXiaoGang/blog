@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ApproveReviewData, ApproveReviewErrors, ApproveReviewResponses, CancelOfflineReactionData, CancelOfflineReactionErrors, CancelOfflineReactionResponses, CountPostViewData, CountPostViewErrors, CountPostViewResponses, CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminMediaData, DeleteAdminMediaErrors, DeleteAdminMediaResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, EraseMyDataData, EraseMyDataErrors, EraseMyDataResponses, ExportMyContentData, ExportMyContentErrors, ExportMyContentResponses, ExportMyDataData, ExportMyDataErrors, ExportMyDataResponses, GetAdminMeData, GetAdminMeErrors, GetAdminMeResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetAdminProfileData, GetAdminProfileErrors, GetAdminProfileResponses, GetAdminQuotaData, GetAdminQuotaErrors, GetAdminQuotaResponses, GetAuthorData, GetAuthorErrors, GetAuthorResponses, GetFollowStateData, GetFollowStateErrors, GetFollowStateResponses, GetMyReactionsData, GetMyReactionsErrors, GetMyReactionsResponses, GetPostData, GetPostErrors, GetPostLikesData, GetPostLikesErrors, GetPostLikesResponses, GetPostResponses, GetPostStatsData, GetPostStatsErrors, GetPostStatsResponses, GetReviewData, GetReviewErrors, GetReviewResponses, HealthzData, HealthzResponses, LeaveWritingData, LeaveWritingErrors, LeaveWritingResponses, ListAdminMediaData, ListAdminMediaErrors, ListAdminMediaResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListAdminTagsData, ListAdminTagsErrors, ListAdminTagsResponses, ListAuthorsData, ListAuthorsErrors, ListAuthorsResponses, ListFollowedPostsData, ListFollowedPostsErrors, ListFollowedPostsResponses, ListFollowsData, ListFollowsErrors, ListFollowsResponses, ListMonthsData, ListMonthsResponses, ListMyFavoritesData, ListMyFavoritesErrors, ListMyFavoritesResponses, ListMyOfflineReactionsData, ListMyOfflineReactionsErrors, ListMyOfflineReactionsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, ListReviewsData, ListReviewsErrors, ListReviewsResponses, ListTagsData, ListTagsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadAdminMediaData, ReadAdminMediaErrors, ReadAdminMediaResponses, ReadFeedData, ReadFeedErrors, ReadFeedResponses, ReadMediaData, ReadMediaErrors, ReadMediaResponses, ReadMyDataData, ReadMyDataErrors, ReadMyDataResponses, ReadOwnerAccountData, ReadOwnerAccountErrors, ReadOwnerAccountResponses, ReadOwnerAccountsData, ReadOwnerAccountsErrors, ReadOwnerAccountsResponses, ReadOwnerOverviewData, ReadOwnerOverviewErrors, ReadOwnerOverviewResponses, ReadReviewImageData, ReadReviewImageErrors, ReadReviewImageResponses, ReadSitemapData, ReadSitemapErrors, ReadSitemapResponses, ReadyzData, ReadyzResponses, ReceiveAccountEventData, ReceiveAccountEventErrors, ReceiveAccountEventResponses, RelatedPostsData, RelatedPostsErrors, RelatedPostsResponses, RestoreAdminMediaData, RestoreAdminMediaErrors, RestoreAdminMediaResponses, ReturnReviewData, ReturnReviewErrors, ReturnReviewResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, SaveAdminProfileData, SaveAdminProfileErrors, SaveAdminProfileResponses, SearchPostsData, SearchPostsErrors, SearchPostsResponses, SetFollowData, SetFollowErrors, SetFollowResponses, SetReactionData, SetReactionErrors, SetReactionResponses, SubmitAdminPostData, SubmitAdminPostErrors, SubmitAdminPostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses, UploadAdminMediaData, UploadAdminMediaErrors, UploadAdminMediaResponses, WithdrawAdminPostData, WithdrawAdminPostErrors, WithdrawAdminPostResponses } from './types.gen';
+import type { ApproveProfileReviewData, ApproveProfileReviewErrors, ApproveProfileReviewResponses, ApproveReviewData, ApproveReviewErrors, ApproveReviewResponses, CancelOfflineReactionData, CancelOfflineReactionErrors, CancelOfflineReactionResponses, CountPostViewData, CountPostViewErrors, CountPostViewResponses, CreateAdminPostData, CreateAdminPostErrors, CreateAdminPostResponses, DeleteAdminMediaData, DeleteAdminMediaErrors, DeleteAdminMediaResponses, DeleteAdminPostData, DeleteAdminPostErrors, DeleteAdminPostResponses, DiscardAdminPostData, DiscardAdminPostErrors, DiscardAdminPostResponses, EraseMyDataData, EraseMyDataErrors, EraseMyDataResponses, ExportMyContentData, ExportMyContentErrors, ExportMyContentResponses, ExportMyDataData, ExportMyDataErrors, ExportMyDataResponses, GetAdminMeData, GetAdminMeErrors, GetAdminMeResponses, GetAdminPostData, GetAdminPostErrors, GetAdminPostResponses, GetAdminProfileData, GetAdminProfileErrors, GetAdminProfileResponses, GetAdminQuotaData, GetAdminQuotaErrors, GetAdminQuotaResponses, GetAuthorData, GetAuthorErrors, GetAuthorResponses, GetFollowStateData, GetFollowStateErrors, GetFollowStateResponses, GetMyReactionsData, GetMyReactionsErrors, GetMyReactionsResponses, GetOpenWritingData, GetOpenWritingErrors, GetOpenWritingResponses, GetPostData, GetPostErrors, GetPostLikesData, GetPostLikesErrors, GetPostLikesResponses, GetPostResponses, GetPostStatsData, GetPostStatsErrors, GetPostStatsResponses, GetReviewData, GetReviewErrors, GetReviewResponses, HealthzData, HealthzResponses, LeaveWritingData, LeaveWritingErrors, LeaveWritingResponses, ListAdminMediaData, ListAdminMediaErrors, ListAdminMediaResponses, ListAdminPostsData, ListAdminPostsErrors, ListAdminPostsResponses, ListAdminTagsData, ListAdminTagsErrors, ListAdminTagsResponses, ListAuthorsData, ListAuthorsErrors, ListAuthorsResponses, ListFollowedPostsData, ListFollowedPostsErrors, ListFollowedPostsResponses, ListFollowsData, ListFollowsErrors, ListFollowsResponses, ListMonthsData, ListMonthsResponses, ListMyFavoritesData, ListMyFavoritesErrors, ListMyFavoritesResponses, ListMyOfflineReactionsData, ListMyOfflineReactionsErrors, ListMyOfflineReactionsResponses, ListPostsData, ListPostsErrors, ListPostsResponses, ListProfileReviewsData, ListProfileReviewsErrors, ListProfileReviewsResponses, ListReviewsData, ListReviewsErrors, ListReviewsResponses, ListSitePostsData, ListSitePostsErrors, ListSitePostsResponses, ListSiteWritersData, ListSiteWritersErrors, ListSiteWritersResponses, ListTagsData, ListTagsResponses, PublishAdminPostData, PublishAdminPostErrors, PublishAdminPostResponses, ReadAdminMediaData, ReadAdminMediaErrors, ReadAdminMediaResponses, ReadFeedData, ReadFeedErrors, ReadFeedResponses, ReadMediaData, ReadMediaErrors, ReadMediaResponses, ReadMyDataData, ReadMyDataErrors, ReadMyDataResponses, ReadOwnerAccountData, ReadOwnerAccountErrors, ReadOwnerAccountResponses, ReadOwnerAccountsData, ReadOwnerAccountsErrors, ReadOwnerAccountsResponses, ReadOwnerOverviewData, ReadOwnerOverviewErrors, ReadOwnerOverviewResponses, ReadOwnerTodoData, ReadOwnerTodoErrors, ReadOwnerTodoResponses, ReadReviewImageData, ReadReviewImageErrors, ReadReviewImageResponses, ReadSitemapData, ReadSitemapErrors, ReadSitemapResponses, ReadSiteOverviewData, ReadSiteOverviewErrors, ReadSiteOverviewResponses, ReadyzData, ReadyzResponses, ReceiveAccountEventData, ReceiveAccountEventErrors, ReceiveAccountEventResponses, RelatedPostsData, RelatedPostsErrors, RelatedPostsResponses, RestoreAdminMediaData, RestoreAdminMediaErrors, RestoreAdminMediaResponses, RestoreSitePostData, RestoreSitePostErrors, RestoreSitePostResponses, ResumeSiteWriterData, ResumeSiteWriterErrors, ResumeSiteWriterResponses, ReturnProfileReviewData, ReturnProfileReviewErrors, ReturnProfileReviewResponses, ReturnReviewData, ReturnReviewErrors, ReturnReviewResponses, SaveAdminPostData, SaveAdminPostErrors, SaveAdminPostResponses, SaveAdminProfileData, SaveAdminProfileErrors, SaveAdminProfileResponses, SearchPostsData, SearchPostsErrors, SearchPostsResponses, SetFollowData, SetFollowErrors, SetFollowResponses, SetReactionData, SetReactionErrors, SetReactionResponses, StartWritingData, StartWritingErrors, StartWritingResponses, StopSiteWriterData, StopSiteWriterErrors, StopSiteWriterResponses, SubmitAdminPostData, SubmitAdminPostErrors, SubmitAdminPostResponses, TakeDownSitePostData, TakeDownSitePostErrors, TakeDownSitePostResponses, UnpublishAdminPostData, UnpublishAdminPostErrors, UnpublishAdminPostResponses, UploadAdminMediaData, UploadAdminMediaErrors, UploadAdminMediaResponses, WithdrawAdminPostData, WithdrawAdminPostErrors, WithdrawAdminPostResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -204,6 +204,35 @@ export const saveAdminProfile = <ThrowOnError extends boolean = false>(options: 
 });
 
 /**
+ * List Profile Reviews
+ */
+export const listProfileReviews = <ThrowOnError extends boolean = false>(options?: Options<ListProfileReviewsData, ThrowOnError>): RequestResult<ListProfileReviewsResponses, ListProfileReviewsErrors, ThrowOnError> => (options?.client ?? client).get<ListProfileReviewsResponses, ListProfileReviewsErrors, ThrowOnError>({ url: '/api/v1/admin/profile-reviews', ...options });
+
+/**
+ * Approve Profile Review
+ */
+export const approveProfileReview = <ThrowOnError extends boolean = false>(options: Options<ApproveProfileReviewData, ThrowOnError>): RequestResult<ApproveProfileReviewResponses, ApproveProfileReviewErrors, ThrowOnError> => (options.client ?? client).post<ApproveProfileReviewResponses, ApproveProfileReviewErrors, ThrowOnError>({
+    url: '/api/v1/admin/profile-reviews/approve',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Return Profile Review
+ */
+export const returnProfileReview = <ThrowOnError extends boolean = false>(options: Options<ReturnProfileReviewData, ThrowOnError>): RequestResult<ReturnProfileReviewResponses, ReturnProfileReviewErrors, ThrowOnError> => (options.client ?? client).post<ReturnProfileReviewResponses, ReturnProfileReviewErrors, ThrowOnError>({
+    url: '/api/v1/admin/profile-reviews/return',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Get Admin Quota
  */
 export const getAdminQuota = <ThrowOnError extends boolean = false>(options?: Options<GetAdminQuotaData, ThrowOnError>): RequestResult<GetAdminQuotaResponses, GetAdminQuotaErrors, ThrowOnError> => (options?.client ?? client).get<GetAdminQuotaResponses, GetAdminQuotaErrors, ThrowOnError>({ url: '/api/v1/admin/quota', ...options });
@@ -221,7 +250,14 @@ export const getReview = <ThrowOnError extends boolean = false>(options: Options
 /**
  * Approve Review
  */
-export const approveReview = <ThrowOnError extends boolean = false>(options: Options<ApproveReviewData, ThrowOnError>): RequestResult<ApproveReviewResponses, ApproveReviewErrors, ThrowOnError> => (options.client ?? client).post<ApproveReviewResponses, ApproveReviewErrors, ThrowOnError>({ url: '/api/v1/admin/reviews/{submission_id}/approve', ...options });
+export const approveReview = <ThrowOnError extends boolean = false>(options: Options<ApproveReviewData, ThrowOnError>): RequestResult<ApproveReviewResponses, ApproveReviewErrors, ThrowOnError> => (options.client ?? client).post<ApproveReviewResponses, ApproveReviewErrors, ThrowOnError>({
+    url: '/api/v1/admin/reviews/{submission_id}/approve',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Read Review Image
@@ -233,6 +269,62 @@ export const readReviewImage = <ThrowOnError extends boolean = false>(options: O
  */
 export const returnReview = <ThrowOnError extends boolean = false>(options: Options<ReturnReviewData, ThrowOnError>): RequestResult<ReturnReviewResponses, ReturnReviewErrors, ThrowOnError> => (options.client ?? client).post<ReturnReviewResponses, ReturnReviewErrors, ThrowOnError>({
     url: '/api/v1/admin/reviews/{submission_id}/return',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Read Site Overview
+ */
+export const readSiteOverview = <ThrowOnError extends boolean = false>(options?: Options<ReadSiteOverviewData, ThrowOnError>): RequestResult<ReadSiteOverviewResponses, ReadSiteOverviewErrors, ThrowOnError> => (options?.client ?? client).get<ReadSiteOverviewResponses, ReadSiteOverviewErrors, ThrowOnError>({ url: '/api/v1/admin/site', ...options });
+
+/**
+ * List Site Posts
+ */
+export const listSitePosts = <ThrowOnError extends boolean = false>(options?: Options<ListSitePostsData, ThrowOnError>): RequestResult<ListSitePostsResponses, ListSitePostsErrors, ThrowOnError> => (options?.client ?? client).get<ListSitePostsResponses, ListSitePostsErrors, ThrowOnError>({ url: '/api/v1/admin/site/posts', ...options });
+
+/**
+ * Restore Site Post
+ */
+export const restoreSitePost = <ThrowOnError extends boolean = false>(options: Options<RestoreSitePostData, ThrowOnError>): RequestResult<RestoreSitePostResponses, RestoreSitePostErrors, ThrowOnError> => (options.client ?? client).post<RestoreSitePostResponses, RestoreSitePostErrors, ThrowOnError>({ url: '/api/v1/admin/site/posts/{post_id}/restore', ...options });
+
+/**
+ * Take Down Site Post
+ */
+export const takeDownSitePost = <ThrowOnError extends boolean = false>(options: Options<TakeDownSitePostData, ThrowOnError>): RequestResult<TakeDownSitePostResponses, TakeDownSitePostErrors, ThrowOnError> => (options.client ?? client).post<TakeDownSitePostResponses, TakeDownSitePostErrors, ThrowOnError>({
+    url: '/api/v1/admin/site/posts/{post_id}/unpublish',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Site Writers
+ */
+export const listSiteWriters = <ThrowOnError extends boolean = false>(options?: Options<ListSiteWritersData, ThrowOnError>): RequestResult<ListSiteWritersResponses, ListSiteWritersErrors, ThrowOnError> => (options?.client ?? client).get<ListSiteWritersResponses, ListSiteWritersErrors, ThrowOnError>({ url: '/api/v1/admin/site/writers', ...options });
+
+/**
+ * Resume Site Writer
+ */
+export const resumeSiteWriter = <ThrowOnError extends boolean = false>(options: Options<ResumeSiteWriterData, ThrowOnError>): RequestResult<ResumeSiteWriterResponses, ResumeSiteWriterErrors, ThrowOnError> => (options.client ?? client).post<ResumeSiteWriterResponses, ResumeSiteWriterErrors, ThrowOnError>({
+    url: '/api/v1/admin/site/writers/resume',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Stop Site Writer
+ */
+export const stopSiteWriter = <ThrowOnError extends boolean = false>(options: Options<StopSiteWriterData, ThrowOnError>): RequestResult<StopSiteWriterResponses, StopSiteWriterErrors, ThrowOnError> => (options.client ?? client).post<StopSiteWriterResponses, StopSiteWriterErrors, ThrowOnError>({
+    url: '/api/v1/admin/site/writers/stop',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -269,6 +361,11 @@ export const receiveAccountEvent = <ThrowOnError extends boolean = false>(option
  * Read Owner Overview
  */
 export const readOwnerOverview = <ThrowOnError extends boolean = false>(options?: Options<ReadOwnerOverviewData, ThrowOnError>): RequestResult<ReadOwnerOverviewResponses, ReadOwnerOverviewErrors, ThrowOnError> => (options?.client ?? client).get<ReadOwnerOverviewResponses, ReadOwnerOverviewErrors, ThrowOnError>({ url: '/api/v1/internal/owner/overview', ...options });
+
+/**
+ * Read Owner Todo
+ */
+export const readOwnerTodo = <ThrowOnError extends boolean = false>(options?: Options<ReadOwnerTodoData, ThrowOnError>): RequestResult<ReadOwnerTodoResponses, ReadOwnerTodoErrors, ThrowOnError> => (options?.client ?? client).get<ReadOwnerTodoResponses, ReadOwnerTodoErrors, ThrowOnError>({ url: '/api/v1/internal/owner/todo', ...options });
 
 /**
  * Read Owner Account
@@ -378,6 +475,18 @@ export const setReaction = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 /**
+ * Start Writing
+ */
+export const startWriting = <ThrowOnError extends boolean = false>(options: Options<StartWritingData, ThrowOnError>): RequestResult<StartWritingResponses, StartWritingErrors, ThrowOnError> => (options.client ?? client).post<StartWritingResponses, StartWritingErrors, ThrowOnError>({
+    url: '/api/v1/me/writing',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Read Media
  */
 export const readMedia = <ThrowOnError extends boolean = false>(options: Options<ReadMediaData, ThrowOnError>): RequestResult<ReadMediaResponses, ReadMediaErrors, ThrowOnError> => (options.client ?? client).get<ReadMediaResponses, ReadMediaErrors, ThrowOnError>({ url: '/api/v1/media/{name}', ...options });
@@ -386,6 +495,11 @@ export const readMedia = <ThrowOnError extends boolean = false>(options: Options
  * List Months
  */
 export const listMonths = <ThrowOnError extends boolean = false>(options?: Options<ListMonthsData, ThrowOnError>): RequestResult<ListMonthsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListMonthsResponses, unknown, ThrowOnError>({ url: '/api/v1/months', ...options });
+
+/**
+ * Get Open Writing
+ */
+export const getOpenWriting = <ThrowOnError extends boolean = false>(options?: Options<GetOpenWritingData, ThrowOnError>): RequestResult<GetOpenWritingResponses, GetOpenWritingErrors, ThrowOnError> => (options?.client ?? client).get<GetOpenWritingResponses, GetOpenWritingErrors, ThrowOnError>({ url: '/api/v1/open-writing', ...options });
 
 /**
  * List Posts

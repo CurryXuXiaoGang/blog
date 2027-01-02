@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Sequence
 from typing import Any
 
 import pytest
@@ -12,6 +12,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 # far more than requests need once the lock is gone, even on a busy machine
 _LONGEST_SECONDS = 30
+
+
+_COMMIT_KEY = 580058  # of an advisory lock that nothing else takes
+
+
+async def overlapped_at_commit(
+    session: AsyncSession, *requests: Awaitable[Any], table: str
+) -> list[Any]:
+    """`overlapped`, with whatever adds or deletes a row of the table held at its very commit: all
+    of its statements ran, and nobody else sees any of it yet."""
+    await session.execute(
+        text(
+            "CREATE FUNCTION hold_commit() RETURNS trigger LANGUAGE plpgsql AS "
+            f"$$ BEGIN PERFORM pg_advisory_xact_lock_shared({_COMMIT_KEY}); RETURN NULL; END $$"
+        )
+    )
+    await session.execute(
+        text(
+            f"CREATE CONSTRAINT TRIGGER hold_commit AFTER INSERT OR DELETE ON {table} "
+            "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION hold_commit()"
+        )
+    )
+    await session.commit()
+    try:
+        return await _overlapped(session, requests, f"SELECT pg_advisory_xact_lock({_COMMIT_KEY})")
+    finally:
+        await session.rollback()
+        await session.execute(text("DROP FUNCTION hold_commit() CASCADE"))
+        await session.commit()
 
 
 async def overlapped(
@@ -28,7 +57,13 @@ async def overlapped(
     """
     # writes of the table queue behind this lock, so nothing commits until each request waits on it
     # or on an earlier request; plain reads and row locks pass SHARE, not ACCESS EXCLUSIVE
-    await session.execute(text(f"LOCK TABLE {table} IN {mode} MODE"))
+    return await _overlapped(session, requests, f"LOCK TABLE {table} IN {mode} MODE")
+
+
+async def _overlapped(
+    session: AsyncSession, requests: Sequence[Awaitable[Any]], hold: str
+) -> list[Any]:
+    await session.execute(text(hold))
     waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
     tasks: list[asyncio.Future[Any]] = []
     for request in requests:

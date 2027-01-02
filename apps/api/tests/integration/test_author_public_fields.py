@@ -10,6 +10,8 @@ from tests.integration.posts_factory import make_post, make_profile
 
 _BYLINE = {"handle", "name", "departed"}
 _AUTHOR = {"handle", "name", "bio", "postCount"}
+# one author's own address has more than an item of the list
+_AUTHOR_DETAIL = _AUTHOR | {"views"}
 _LINK = {"slug", "title", "language"}
 _RELATED = {"slug", "title", "publishedAt", "language", "author"}
 _HIT = _RELATED | {"snippet"}
@@ -24,7 +26,7 @@ _SUMMARY = _LINK | {
 }
 # an item of the post list; the post page is a summary with more of its own
 _ITEM = _SUMMARY | {"tags", "views", "likes"}
-_DETAIL = _SUMMARY | {"bodyMarkdown", "previous", "next", "tags"}
+_DETAIL = _SUMMARY | {"bodyMarkdown", "previous", "next", "tags", "views", "likes"}
 _BODY = "数据库索引让查询更快，缓存失效以后要重建索引。"
 
 
@@ -72,12 +74,12 @@ async def test_作者公开资料__公开接口不带账号信息_每个出口�
     detail = answers["/api/v1/posts/yi"].json()
     related = answers["/api/v1/posts/jia/related"].json()["items"]
     hits = answers["/api/v1/search?q=索引"].json()["items"]
-    authors = [
-        *answers["/api/v1/authors"].json()["items"],
+    authors = answers["/api/v1/authors"].json()["items"]
+    singles = [
         answers["/api/v1/authors/linyi"].json(),
         answers["/api/v1/authors/curry"].json(),
     ]
-    assert (len(listed), len(own), len(related), len(hits), len(authors)) == (4, 2, 2, 3, 4)
+    assert (len(listed), len(own), len(related), len(hits), len(authors)) == (4, 2, 2, 3, 2)
     for items, keys in ((listed + own, _ITEM), (related, _RELATED), (hits, _HIT)):
         for item in items:
             assert set(item) == keys
@@ -88,5 +90,5 @@ async def test_作者公开资料__公开接口不带账号信息_每个出口�
     # the single author's answer also says whether they can be followed, the list does not
     for author in authors[:-2]:
         assert set(author) == _AUTHOR
-    for author in authors[-2:]:
-        assert set(author) == _AUTHOR | {"followable"}
+    for author in singles:
+        assert set(author) == _AUTHOR_DETAIL | {"followable"}

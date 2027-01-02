@@ -24,9 +24,9 @@ from app.core.errors import (
     TooManyRequestsError,
 )
 from app.core.quota import ByteBudget
-from app.core.readers import refuse_deleted
+from app.core.readers import begin_write, lock_account
 from app.core.storage import ObjectStorage, StorageUnavailable
-from app.core.writers import KEPT_OWNER, REMOVED_OWNER, lock_member
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER, forget_stop, lock_member
 
 logger = logging.getLogger(__name__)
 
@@ -60,16 +60,16 @@ async def leave(session: AsyncSession, owner_id: str | None, *, keep_published: 
     """All of it or none: an error leaves the session uncommitted."""
     if owner_id is None:
         raise ConflictError("站长不能退出写作", extra={"code": "owner_cannot_leave"})
-    # no row may mean a deletion notice went first. Exclusive at once: going up from a shared
-    # lock would deadlock two leaves
-    if not await lock_member(session, owner_id, exclusive=True):
-        await refuse_deleted(session, owner_id)
+    # the account before its row in the list, as starting, a stop and the deletion notice do, so
+    # that they come one after another (add-open-writing D8); a notice may have gone first
+    await begin_write(session, owner_id)
     await remove_author(session, owner_id, keep_published=keep_published)
     await session.commit()
 
 
 def account_cleanup(owner_id: str | None) -> AccountCleanup:
-    """What a deleted account's notice runs: all its content goes, as if it left and kept nothing.
+    """What a deleted account's notice runs: all its content goes, as if it left and kept nothing,
+    and so does the record of a stop.
 
     The owner's account, and an id that is no account id, are answered as done with nothing
     touched: the notice must not be refused, and the owner's content has no account id at all.
@@ -78,7 +78,11 @@ def account_cleanup(owner_id: str | None) -> AccountCleanup:
     async def cleanup(session: AsyncSession, account_id: str) -> None:
         if not account_id or account_id in (REMOVED_OWNER, KEPT_OWNER, owner_id):
             return
+        # by itself, whatever ran before: the row of an account that is just starting cannot be
+        # seen yet, let alone locked (add-open-writing D8)
+        await lock_account(session, account_id)
         await remove_author(session, account_id, keep_published=False)
+        await forget_stop(session, account_id)  # leaving keeps it
 
     return cleanup
 

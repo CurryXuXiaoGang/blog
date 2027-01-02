@@ -14,11 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Post
 from tests.image_samples import png
-from tests.integration.admin_client import WRITER, WRITER_B
+from tests.integration.admin_client import WRITER, WRITER_B, seen_of
 from tests.integration.author_content import stored_rows
 from tests.integration.overlap import overlapped
 from tests.integration.test_review_account_deleted import _delete_account
 from tests.integration.test_review_privacy import (
+    _HANDLE,
     _MEDIA,
     _POSTS,
     _REASON,
@@ -49,7 +50,9 @@ async def _leave(scene: _Scene, *, keep: bool) -> httpx.Response:
 
 
 async def _decide(scene: _Scene, decision: str, review: str) -> httpx.Response:
-    body = {"reason": _REASON} if decision == "return" else None
+    # the writer's profile as `scene` seeds it
+    approval = {"profileSeen": seen_of(_HANDLE, "甲")}
+    body = {"reason": _REASON} if decision == "return" else approval
     return await scene.owner.post(f"{review}/{decision}", json=body)
 
 
@@ -135,8 +138,10 @@ async def test_作者退出写作时删除审核记录__修改在等待审核时
     answers = await scene.look(old, new)
     _assert_hidden(answers, new)
     if keep:
-        # the writer's own page is gone; everywhere else readers see what they saw before
-        shown = {outlet: parts for outlet, parts in _SHOWN.items() if outlet != "按作者"}
+        # the writer's own page is gone, and with it the reader's follow; everywhere else readers
+        # see what they saw before
+        gone = ("按作者", "喜欢")
+        shown = {outlet: parts for outlet, parts in _SHOWN.items() if outlet not in gone}
         assert _found(answers, old) == shown
         assert _statuses(answers, old) == {200, 204}
         assert _json_of(answers, old)["author"] == _FORMER
@@ -228,7 +233,7 @@ async def test_作者退出写作时删除审核记录__作者自己再提交或
 
     response = await _send(scene, action)
 
-    refused: tuple[int, str] = (401, "unauthenticated") if way == "注销" else (403, "not_author")
+    refused: tuple[int, str] = (401, "unauthenticated") if way == "注销" else (403, "not_started")
     _refused(response, *refused)
     assert await stored_rows(db_session) == before
 

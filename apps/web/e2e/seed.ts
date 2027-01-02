@@ -64,6 +64,14 @@ export function setSwitches(on: { profiles: boolean; views: boolean; reactions: 
 
 export const restoreSwitches = (): void => recreateApi()
 
+/**
+ * Switches open writing on or off, which takes a new api container; the suite runs with it off, as
+ * the site does. Whoever switches it on switches it off again (add-open-writing design D23).
+ */
+export function openWriting(on: boolean): void {
+  recreateApi({ OPEN_WRITING_ENABLED: on ? 'true' : '' })
+}
+
 /** SQL goes through stdin, where psql expands :'name' into a quoted literal. */
 function psql(sql: string, vars: Record<string, string> = {}): void {
   compose(
@@ -215,14 +223,15 @@ export function addWriter(userId: string): void {
 }
 
 /**
- * Removes the writer with their working copies, what they submitted and their images. Rows of
- * `posts` stay: clear those with `clearPosts`.
+ * Removes the writer with their working copies, what they submitted, their images and a stop.
+ * Rows of `posts` stay: clear those with `clearPosts`.
  */
 export function removeWriter(userId: string): void {
   psql(
     `DELETE FROM post_reviews WHERE user_id = :'userId';
      DELETE FROM post_working_copies WHERE user_id = :'userId';
      DELETE FROM media WHERE user_id = :'userId';
+     DELETE FROM writing_stops WHERE user_id = :'userId';
      DELETE FROM authors WHERE user_id = :'userId';`,
     { userId },
   )
@@ -295,9 +304,14 @@ export function seedWriter(userId: string): void {
   psql(`INSERT INTO authors (user_id) VALUES (:'userId');`, { userId })
 }
 
-/** Takes every invited writer off the list, with the addresses kept for those who have left. */
+/** Stops an account's writing, as the site owner would. */
+export function stopWriter(userId: string): void {
+  psql(`INSERT INTO writing_stops (user_id, stopped_at) VALUES (:'userId', now());`, { userId })
+}
+
+/** Takes every invited writer off the list, with the stops and the addresses of those who left. */
 export function clearWriters(): void {
-  psql('DELETE FROM authors; TRUNCATE retired_handles;')
+  psql('DELETE FROM authors; TRUNCATE retired_handles, writing_stops;')
 }
 
 /** Points an image's row at an object that is not there: reading it fails. */

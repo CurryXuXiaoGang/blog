@@ -575,10 +575,11 @@ def _keys(value: object) -> set[str]:
 async def test_关注只有本人知道__别人看不到(
     postgres_url: str, db_session: AsyncSession, authors: dict[str, Post]
 ) -> None:
-    # every public number is switched on, so that a count of followers would have somewhere to show
+    # every public number is switched on, so that a count of followers would have somewhere to show,
+    # and writing is open, so that the writer has pages of their own to look at
     app = build_app(
         postgres_url,
-        author_profiles_enabled=True,
+        open_writing=True,
         author_follows_enabled=True,
         reactions_enabled=True,
         view_count_enabled=True,
@@ -701,11 +702,12 @@ async def test_喜欢__公开接口给出开没开(
         listed = (await client.get("/api/v1/posts")).json()
         nobody = (await client.get("/api/v1/posts", params={"author": "Not A Handle"})).json()
         linyi = (await client.get("/api/v1/authors/linyi")).json()
-        drafter = (await client.get("/api/v1/authors/drafter")).json()
+        drafter = await client.get("/api/v1/authors/drafter")
         every = (await client.get("/api/v1/authors")).json()["items"]
 
     assert (listed["following"], nobody["following"]) == (on, on)
-    assert (linyi["followable"], drafter["followable"]) == (on, False)
+    # a writer with nothing published has no page to follow them from
+    assert (linyi["followable"], drafter.status_code) == (on, 404)
     assert all("followable" not in author for author in every)
 
 
