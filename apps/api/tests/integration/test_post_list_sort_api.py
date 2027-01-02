@@ -164,6 +164,7 @@ async def test_列表接口的排序__没通过的改动与下线的文章不上
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     await _post(db_session, "first", day=0, views=2, likes=2)
     await _post(db_session, "second", day=1, views=1, likes=1)
     await _post(db_session, "draft", views=1000, likes=20, status=PostStatus.DRAFT)

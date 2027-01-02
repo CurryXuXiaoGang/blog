@@ -717,6 +717,20 @@
         "title": "AdminTags",
         "type": "object"
       },
+      "ApproveInput": {
+        "additionalProperties": false,
+        "properties": {
+          "profileSeen": {
+            "title": "Profileseen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profileSeen"
+        ],
+        "title": "ApproveInput",
+        "type": "object"
+      },
       "Approved": {
         "properties": {
           "publicUrl": {
@@ -1317,8 +1331,12 @@
         "type": "object"
       },
       "OwnProfile": {
-        "description": "What a writer sees of their own profile; the handle is read only.",
+        "description": "What a writer sees of their own profile; the handle is read only. `name` and `bio` are\nwhat readers see.",
         "properties": {
+          "awaitsFirstPost": {
+            "title": "Awaitsfirstpost",
+            "type": "boolean"
+          },
           "bio": {
             "title": "Bio",
             "type": "string"
@@ -1327,15 +1345,32 @@
             "title": "Handle",
             "type": "string"
           },
+          "isPublic": {
+            "title": "Ispublic",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Proposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "handle",
           "name",
-          "bio"
+          "bio",
+          "proposal",
+          "isPublic",
+          "awaitsFirstPost"
         ],
         "title": "OwnProfile",
         "type": "object"
@@ -1411,6 +1446,86 @@
           "profilesTotal"
         ],
         "title": "OwnerTodo",
+        "type": "object"
+      },
+      "PendingProfile": {
+        "description": "A writer's new pen name or bio in the site owner's list, beside what readers see. Names\nthe profile by its own id, never by account.",
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/ProfileText"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "mixedScripts": {
+            "title": "Mixedscripts",
+            "type": "boolean"
+          },
+          "profileId": {
+            "format": "uuid",
+            "title": "Profileid",
+            "type": "string"
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/ProfileText"
+          },
+          "proposedAt": {
+            "format": "date-time",
+            "title": "Proposedat",
+            "type": "string"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          },
+          "uncommonLetters": {
+            "title": "Uncommonletters",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "profileId",
+          "handle",
+          "current",
+          "proposed",
+          "seen",
+          "proposedAt",
+          "mixedScripts",
+          "uncommonLetters"
+        ],
+        "title": "PendingProfile",
+        "type": "object"
+      },
+      "PendingProfilePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PendingProfile"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "pageSize": {
+            "title": "Pagesize",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "title": "PendingProfilePage",
         "type": "object"
       },
       "PendingReview": {
@@ -1941,6 +2056,27 @@
         "title": "ProblemDetails",
         "type": "object"
       },
+      "ProfileApproveInput": {
+        "additionalProperties": false,
+        "description": "Which proposal is decided on; in the body, as addresses are logged (design D23).",
+        "properties": {
+          "profileId": {
+            "format": "uuid",
+            "title": "Profileid",
+            "type": "string"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profileId",
+          "seen"
+        ],
+        "title": "ProfileApproveInput",
+        "type": "object"
+      },
       "ProfileInput": {
         "additionalProperties": false,
         "properties": {
@@ -1958,6 +2094,90 @@
           "bio"
         ],
         "title": "ProfileInput",
+        "type": "object"
+      },
+      "ProfileReturnInput": {
+        "additionalProperties": false,
+        "properties": {
+          "profileId": {
+            "format": "uuid",
+            "title": "Profileid",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "profileId",
+          "seen",
+          "reason"
+        ],
+        "title": "ProfileReturnInput",
+        "type": "object"
+      },
+      "ProfileText": {
+        "description": "A pen name and bio.",
+        "properties": {
+          "bio": {
+            "title": "Bio",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bio"
+        ],
+        "title": "ProfileText",
+        "type": "object"
+      },
+      "Proposal": {
+        "description": "A pen name and bio the site owner has not approved, waiting or returned with why.",
+        "properties": {
+          "bio": {
+            "title": "Bio",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "returned"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "bio",
+          "state",
+          "reason"
+        ],
+        "title": "Proposal",
         "type": "object"
       },
       "PublicAuthor": {
@@ -2215,6 +2435,16 @@
             ],
             "title": "Penname"
           },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewedProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "publicUrl": {
             "anyOf": [
               {
@@ -2274,6 +2504,7 @@
           "readingMinutes",
           "images",
           "publicUrl",
+          "profile",
           "changed"
         ],
         "title": "ReviewDetail",
@@ -2296,6 +2527,66 @@
           "path"
         ],
         "title": "ReviewImage",
+        "type": "object"
+      },
+      "ReviewedProfile": {
+        "description": "The profile that approving the writer's post makes public, as the site owner reads it.",
+        "properties": {
+          "bio": {
+            "title": "Bio",
+            "type": "string"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "first": {
+            "title": "First",
+            "type": "boolean"
+          },
+          "handle": {
+            "title": "Handle",
+            "type": "string"
+          },
+          "mixedScripts": {
+            "title": "Mixedscripts",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          },
+          "uncommonLetters": {
+            "title": "Uncommonletters",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "handle",
+          "name",
+          "bio",
+          "current",
+          "seen",
+          "changed",
+          "first",
+          "mixedScripts",
+          "uncommonLetters"
+        ],
+        "title": "ReviewedProfile",
         "type": "object"
       },
       "SaveInput": {
@@ -5129,6 +5420,311 @@
         "summary": "Save Admin Profile"
       }
     },
+    "/api/v1/admin/profile-reviews": {
+      "get": {
+        "operationId": "list_profile_reviews",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingProfilePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Profile Reviews"
+      }
+    },
+    "/api/v1/admin/profile-reviews/approve": {
+      "post": {
+        "operationId": "approve_profile_review",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileApproveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Approve Profile Review"
+      }
+    },
+    "/api/v1/admin/profile-reviews/return": {
+      "post": {
+        "operationId": "return_profile_review",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileReturnInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Return Profile Review"
+      }
+    },
     "/api/v1/admin/quota": {
       "get": {
         "operationId": "get_admin_quota",
@@ -5425,6 +6021,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveInput"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

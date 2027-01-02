@@ -15,6 +15,7 @@ from app.content.interactions.reactions_router import (
 from app.content.interactions.views_router import router as views_router
 from app.content.media.router import media_router, public_media_router
 from app.content.owner_stats.router import router as owner_stats_router
+from app.content.review.profiles_router import profile_reviews_router
 from app.content.review.router import review_router
 from app.content.routers import browse_router
 from app.content.routers import router as posts_router
@@ -29,6 +30,7 @@ api_v1.include_router(admin_router)
 api_v1.include_router(my_data_router)
 api_v1.include_router(media_router)
 api_v1.include_router(review_router)
+api_v1.include_router(profile_reviews_router)
 api_v1.include_router(site_admin_router)
 api_v1.include_router(public_media_router)
 api_v1.include_router(search_router)

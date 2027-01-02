@@ -21,7 +21,43 @@ const NOTHING_TO_EDIT: Partial<Record<AdminFailure['kind'], WriteKey>> = {
 
 const same = (a: ProfileInput, b: ProfileInput) => a.name === b.name && a.bio === b.bio
 
-/** The author's pen name and bio as readers see them. Saved on request, not while typing. */
+/** What the author filled in last: what waits or was returned, or else what readers see. */
+const filled = ({ name, bio, proposal }: OwnProfile): ProfileInput =>
+  proposal ? { name: proposal.name, bio: proposal.bio } : { name, bio }
+
+/**
+ * Whether readers see what is in the form, if not: nothing for the site owner, nor with an API from
+ * before these fields. Announced when a save changes it.
+ */
+function Standing({ profile }: { profile: OwnProfile }) {
+  const t = useWriteText()
+  const { name, proposal, isPublic, awaitsFirstPost } = profile
+  const waiting = () => {
+    if (!isPublic) return t('changeWaiting')
+    return proposal?.name === name ? t('bioWaiting') : t('nameWaiting', { name })
+  }
+  return (
+    <div aria-live="polite">
+      {proposal?.state === 'returned' ? (
+        <div className={styles.tip}>
+          <h2 className={styles.noteTitle}>{t('reviewReturned')}</h2>
+          <p className={`${styles.text} ${styles.reason}`}>{proposal.reason}</p>
+        </div>
+      ) : (
+        (proposal || awaitsFirstPost) && (
+          <div className={styles.tip}>
+            <p className={styles.text}>{proposal ? waiting() : t('awaitsFirstPost')}</p>
+          </div>
+        )
+      )}
+    </div>
+  )
+}
+
+/**
+ * The author's pen name and bio as they filled them in, and whether readers see them. Saved on
+ * request, not while typing.
+ */
 export default function ProfileForm({ authUrl }: { authUrl: string }) {
   const api = useMemo(() => createAdminApi(authUrl), [authUrl])
   const [saved, setSaved] = useState<OwnProfile | null>(null)
@@ -33,7 +69,7 @@ export default function ProfileForm({ authUrl }: { authUrl: string }) {
   const [attempt, setAttempt] = useState(0)
   const [headingRef, heading] = useHeading()
   const t = useWriteText()
-  const dirty = saved !== null && !same(fields, saved)
+  const dirty = saved !== null && !same(fields, filled(saved))
 
   useEffect(() => {
     let current = true
@@ -44,7 +80,7 @@ export default function ProfileForm({ authUrl }: { authUrl: string }) {
       clearTimeout(timer)
       if (!result.ok) return setUnread(result.failure)
       setSaved(result.data)
-      setFields({ name: result.data.name, bio: result.data.bio })
+      setFields(filled(result.data))
     })
     return () => {
       current = false
@@ -84,7 +120,7 @@ export default function ProfileForm({ authUrl }: { authUrl: string }) {
     if (!result.ok) return setFailure(result.failure)
     setSaved(result.data)
     // The server trims and composes; what was typed meanwhile stays.
-    setFields((now) => (same(now, sent) ? { name: result.data.name, bio: result.data.bio } : now))
+    setFields((now) => (same(now, sent) ? filled(result.data) : now))
   }
 
   function submit(event: FormEvent) {
@@ -138,6 +174,7 @@ export default function ProfileForm({ authUrl }: { authUrl: string }) {
           </div>
         )}
       </div>
+      {saved && saved.isPublic !== undefined && <Standing profile={saved} />}
       {saved && (
         <form className={styles.fields} onSubmit={submit} noValidate>
           <Field
@@ -150,9 +187,14 @@ export default function ProfileForm({ authUrl }: { authUrl: string }) {
           <Field label={t('fieldBio')} kind="summary" limit={100} {...input('bio')} />
           <div>
             <p className={styles.label}>{t('pageAddress')}</p>
-            <a className={styles.textLink} href={address}>
-              blog.curryxu.com{address}
-            </a>
+            {saved.isPublic === false ? (
+              // Their page answers 404 until a post of theirs is public.
+              <p className={styles.text}>blog.curryxu.com{address}</p>
+            ) : (
+              <a className={styles.textLink} href={address}>
+                blog.curryxu.com{address}
+              </a>
+            )}
           </div>
           {failure &&
             (isIdentityFailure(failure) ? (
