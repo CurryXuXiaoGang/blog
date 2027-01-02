@@ -71,14 +71,14 @@
 - **D47 端到端里调替身登录服务，连接断开时重发一次** —— 只认 `UND_ERR_SOCKET`、`ECONNRESET`；断开原因没查到。`call` 的用处（读计数、签令牌、按给定值设账号、清零）重发结果都一样，没有排除的 —— 派活方决定。测试放在 `apps/web/src/`（Vitest 只收这里），用环境变量 `E2E_FAKE_AUTH_URL` 指到自己的假服务；答复正文收到一半断开也算断开 —— Agent 自定，2027-01-02。
 - **D48 同意那一行的链接用行内上下留白加大点击范围** —— 链接不换成有自己盒子的元素：`inline-flex` 和绝对定位的 `::after`（即 `.tap-target`）都会让读屏念勾选框时在链接前后多出空格。1024px 以下留白 `--space-4`、行高 56px，以上留白 `--space-1`、行高 32px，行与行的点击范围不重叠；每个链接不在内部折行。代价：折成两行时行距比原来大 —— 要多大派活方决定（设计基线 §7），做法 Agent 自定，2027-01-02。
 
-**页面文字**（守则正文另见定稿；给主人看过之前都算草稿，先照它做；来源 Agent 自定，协调者 2027-01-02 同意先用。带 † 的行改过，来源：协调者决定，2027-01-02；主人还在看）
+**页面文字**（守则正文另见定稿；给主人看过之前都算草稿，先照它做；来源 Agent 自定，协调者 2027-01-02 同意先用。带 † 的行改过，来源：协调者决定，2027-01-02。**带 ‡ 的行中文已由主人同意，不要再改**：主人 2027-01-02 在待办 171 答「可以，都照这样写」（e4965，问的是 e4930），包括说明、主页地址提示、被停写、写作关闭与作者守则；英文只按「同一种人一律叫 author」顺。这不包括合并上线，也不包括打开总开关。其余各行主人没有单独答复）
 
 | 位置 | 中文 | 英文 |
 |---|---|---|
 | 开始写作页标题、按钮、浏览器标题 | 开始写作 | Start writing |
-| 说明 † | 站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。 | Your pen name, page address and bio become public once the site owner approves your first post. |
+| 说明 †‡ | 站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。 | Your pen name, page address and bio become public once the site owner approves your first post. |
 | 字段 | 笔名；主页地址；简介（可不填） | Pen name; Page address; Bio (optional) |
-| 主页地址提示 † | 例如 blog.curryxu.com/authors/linyi/。用 2 到 30 个小写字母、数字或连字符，定下以后不能改。 | For example, blog.curryxu.com/authors/linyi/. Use 2 to 30 lowercase letters, digits or hyphens. You can’t change it later. |
+| 主页地址提示 †‡ | 例如 blog.curryxu.com/authors/linyi/。用 2 到 30 个小写字母、数字或连字符，定下以后不能改。 | For example, blog.curryxu.com/authors/linyi/. Use 2 to 30 lowercase letters, digits or hyphens. You can’t change it later. |
 | 勾选 | 我看过并同意作者守则、用户协议和隐私政策 | I have read and agree to the author guidelines, the Terms of Service and the Privacy Policy |
 | 没勾选 | 要先同意才能开始 | Please agree before you start |
 | 地址不合格 †（提示照旧显示在错误下面）、被用、停用 | 地址格式不对，请照下面的要求改；这个地址已被使用；这个地址不能用 | That address doesn’t fit the rule below; This address is taken; This address can’t be used |
@@ -89,9 +89,9 @@
 | 站长打开 | 你是站长，不用填这张表。（链接「去写文章」） | You own this site, so you don’t need this form. (link “Go to writing”) |
 | 其他失败 | 没有成功，请重试。填的内容都还在。 | That didn’t work. Please try again. What you typed is still here. |
 | 没开始过 | 先填一下笔名（链接「开始写作」） | Choose a pen name first (link “Start writing”) |
-| 被停写 † | 站长在 {time}（北京时间）停了你的写作；不同意可以写信到 support@curryxu.com，并附上这个时间。 | The site owner stopped your writing on {time} (Beijing time); If you disagree, email support@curryxu.com and include this time. |
-| 写作关闭 | 写作暂时关闭；已公开的文章照常显示。 | Writing is paused for now; Your public posts stay up. |
-| 守则页标题、版本 | 作者守则；版本日期：2027-01-01 | Author guidelines; Version date: 2027-01-01 |
+| 被停写 †‡ | 站长在 {time}（北京时间）停了你的写作；不同意可以写信到 support@curryxu.com，并附上这个时间。 | The site owner stopped your writing on {time} (Beijing time); If you disagree, email support@curryxu.com and include this time. |
+| 写作关闭 ‡ | 写作暂时关闭；已公开的文章照常显示。 | Writing is paused for now; Your public posts stay up. |
+| 守则页标题、版本 ‡ | 作者守则；版本日期：2027-01-01 | Author guidelines; Version date: 2027-01-01 |
 
 说明里「站长通过你的第一篇文章后……一起公开」要等 `add-profile-review` 上线才成立：在那之前建好资料，作者主页就打得开。开关在它上线以前不打开，见下面的清单。
 
@@ -136,7 +136,7 @@
 | `add-writer-controls`：停写的页面已经上线，站长能停掉某个人 | 它的 worker；协调者 2027-01-02 要求 |
 | `add-home-categories`（PR 59）上线（否则首页仍写着「这是 curry 的个人博客」） | 它的 worker，主人同意合并 |
 | `add-profile-review` 上线（否则表单上「站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开」不成立） | 它的 worker，主人同意合并 |
-| 主人看过上面的页面文字 | 协调者 |
+| 主人看过上面的页面文字 | 主人，2027-01-02 已同意带 ‡ 的五处；其余各行由协调者定 |
 | 守则定稿 | 主人，2027-01-01 已定 |
 | `add-author-data-rights`、`add-post-reactions` 上线（注销时清掉账号编号，日志不带账号编号） | 各自的 worker，主人同意合并 |
 | `add-author-bylines` 上线 | 已完成 |
