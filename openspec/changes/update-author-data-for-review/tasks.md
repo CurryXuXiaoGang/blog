@@ -19,7 +19,7 @@
 
 ## 4. 收尾
 - [x] 4.1 写存储、公开、日志、保存期限清单与证据（Req: 离开后审核记录一条不剩；Verify: 对照代码逐列核对）
-- [ ] 4.2 跑全量检查（Req: 导出自己的内容；Verify: 草稿 PR 上的 make check 与 make e2e）
+- [x] 4.2 跑全量检查（Req: 导出自己的内容；Verify: 草稿 PR 上的 make check 与 make e2e）——GitHub 在 `de981159` 上四项都通过
 
 ## Workflow follow-up
 - 归档排在 PR 47、58、62、55 之后；归档前以当时的主规格为底核对「导出自己的内容」「退出写作」
