@@ -622,6 +622,8 @@ async function expectApart(first: Locator, second: Locator): Promise<void> {
 
 for (const width of [320, 390, 1024, 1280]) {
   test(`文章页互动栏 / 打开时不跳 — ${width}px`, async ({ page, context }) => {
+    // Several responses are held back for 3 seconds each.
+    test.setTimeout(60_000)
     seedRelated()
     await signIn(context, 'reader', own(`nojump-${width}`))
     await page.setViewportSize({ width, height: 800 })
