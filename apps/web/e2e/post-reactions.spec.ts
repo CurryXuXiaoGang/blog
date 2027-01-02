@@ -673,6 +673,26 @@ for (const width of [390, 1280]) {
   })
 }
 
+for (const width of [1280, 1024]) {
+  for (const [likes, shown] of [
+    [46, '46'],
+    [12345, '12k'],
+  ] as const) {
+    test(`文章页互动栏 / 提示不压住点赞数 — ${width}px，${likes} 个赞`, async ({ page }) => {
+      seed()
+      seedLikes('p1', likes)
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/posts/p1/')
+      await expect(like(page)).toHaveAttribute('aria-disabled', 'false')
+
+      await like(page).click()
+      await expect(page.getByText('登录后才能点赞和收藏')).toBeVisible()
+      await expectApart(tip(page), like(page).getByText(shown, { exact: true }))
+      await expectInViewport(page, tip(page))
+    })
+  }
+}
+
 for (const [language, words] of Object.entries(WORDS)) {
   test.describe(`底栏 ${language}`, () => {
     test.use({ locale: words.locale, viewport: { width: 320, height: 640 } })
