@@ -32,7 +32,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 ### Task 0: 开工对齐
 - OpenSpec tasks: 0.1
-- Proves: reader-data、integration-curryxu 的 MODIFIED（底稿是最新主规格）
+- Proves: reader-data、integration-curryxu、taxonomy、post-reading 的 MODIFIED（底稿是最新主规格）
 - Files: Modify `openspec/changes/add-author-follows/`（只在主规格或前置代码变了时）
 - Interfaces: 无。
 - RED: 无代码，无失败测试；替代验证是逐条对比主规格。
