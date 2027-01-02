@@ -680,9 +680,20 @@ async def _assert_nobody_is_told(
             answers.append((response.url.path, response.status_code, response.text))
         return answers
 
-    before = await told()
+    # the console asked about the follower's own account: apart, as one answer repeats that id
+    async def about_the_follower() -> list[tuple[int, str]]:
+        base = "/api/v1/internal/owner"
+        answers = [
+            await reader.post(f"{base}/users", json={"ids": [READER]}, headers=console),
+            await reader.post(f"{base}/user", json={"id": READER}, headers=console),
+        ]
+        return [(response.status_code, response.text) for response in answers]
+
+    before, of_the_follower = await told(), await about_the_follower()
     assert (await _follow(reader, "linyi")).status_code == 200
     after = await told()
+    assert [status for status, _ in of_the_follower] == [200, 200]
+    assert await about_the_follower() == of_the_follower
 
     assert [status for _, status, _ in after] == [200] * len(after)
     # not even a number moved

@@ -1627,6 +1627,15 @@ async def test_离开时写下的时间对不回账号__注销后扫描全部时
     image = await _upload(writer)
     assert (await writer.post(f"{_ADMIN}/media/{image['id']}/delete")).status_code == 204
     await age_times(db_session, timedelta(days=7))
+    # followed just before the notice, both ways: by them, and by a reader of theirs
+    pages = {p.user_id: p.id for p in await db_session.scalars(select(AuthorProfile))}
+    db_session.add_all(
+        [
+            AuthorFollow(user_id=WRITER, author_id=pages[None]),
+            AuthorFollow(user_id=AUTHOR, author_id=pages[WRITER]),
+        ]
+    )
+    await db_session.commit()
 
     assert (await _notify_deleted(writer)).status_code == 204
     await _sweep(app)
