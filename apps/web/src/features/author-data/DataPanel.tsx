@@ -39,12 +39,15 @@ function refusedDownload(refused: QueryValue): Download | null {
 function DownloadSection({
   api,
   authUrl,
+  isOwner,
   wait,
   spent,
   refused,
 }: {
   api: AdminApi
   authUrl: string
+  /** The site owner's export holds nothing about reviews. */
+  isOwner: boolean
   /** Seconds until an export is allowed again, as the page was told when it opened. */
   wait: number
   /** Whether that is because the export now open has had all its requests. */
@@ -143,6 +146,7 @@ function DownloadSection({
         {t('downloadTitle')}
       </h2>
       <p className={styles.text}>{t('downloadIncludes')}</p>
+      {!isOwner && <p className={styles.text}>{t('downloadReviews')}</p>}
       <p className={styles.hint}>{t('downloadLimit')}</p>
       <button
         ref={button}
@@ -387,6 +391,7 @@ export default function DataPanel({
           <DownloadSection
             api={api}
             authUrl={authUrl}
+            isOwner={data.isOwner}
             wait={data.retryAfterSeconds}
             spent={data.downloadSpent}
             refused={refusedDownload(refused)}

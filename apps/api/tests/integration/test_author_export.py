@@ -21,7 +21,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from moto import mock_aws
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Message, Receive, Scope, Send
 
@@ -377,6 +377,14 @@ async def test_导出自己的内容__导出审核中的内容(
     assert response.status_code == 200, response.text
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         files = {name: archive.read(name) for name in archive.namelist()}
+    assert set(files) == {
+        "posts/edited.md",
+        "posts/edited.changes.md",
+        "posts/taken.md",
+        f"drafts/{returned.id}.md",
+        f"drafts/{plain.id}.md",
+        "profile.json",
+    }
     at = "2026-12-01T00:00:00+00:00"
     waiting = {"reviewState": "pending", "submittedAt": at}
 
@@ -736,8 +744,62 @@ async def test_同一份导出只算一次__账号之间不共用(
         same_app_client(app, sub=WRITER_B) as other,
     ):
         assert await _download(one) == await _download(other)
+    # the site owner is counted apart from them, under no account id
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        files = await _download(owner)
 
-    assert set(app.state.export_counts._counters) == {STRANGER, WRITER_B}
+    assert json.loads(files["profile.json"]) == {"handle": None, "name": None, "bio": None}
+    assert set(app.state.export_counts._counters) == {"", STRANGER, WRITER_B}
+
+
+async def test_同一份导出只算一次__内容变了_站长退回(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    post_id = await _create(writer, "handed-in", "正文")
+    submitted = await writer.post(f"{_ADMIN}/posts/{post_id}/submit", json={"version": 1})
+    assert submitted.status_code == 200, submitted.text
+    submission = (await db_session.scalars(select(PostReview.submission_id))).one()
+    before = await writer.get(_EXPORT)
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        returned = await owner.post(
+            f"{_ADMIN}/reviews/{submission}/return", json={"reason": "请注明出处"}
+        )
+    assert returned.status_code == 204, returned.text
+
+    after = await writer.get(_EXPORT)
+
+    assert (before.status_code, after.status_code) == (200, 200)
+    assert after.headers["etag"] != before.headers["etag"]
+    # the two were counted as two of the three
+    assert await _left(writer) == 1
+
+
+async def test_导出自己的内容__同一个文件被请求五次(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_reviews(db_session, WRITER)
+    await db_session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.user_id == WRITER)
+        .values(proposed_name="林二", proposed_bio="新简介", proposed_at=AT)
+    )
+    await db_session.commit()
+    await _upload(writer)
+    for _ in range(2):
+        sent: list[Message] = []
+        with pytest.raises(BaseException):  # noqa: B017  # however the server reports the loss
+            await _raw_export(app, sent, lost_after=2)
+        assert sent[0]["status"] == 200
+
+    whole = [await writer.get(_EXPORT) for _ in range(3)]
+
+    assert [response.status_code for response in whole] == [200] * 3
+    assert len({response.content for response in whole}) == 1
+    for response in whole:
+        assert int(response.headers["content-length"]) == len(response.content)
+    with zipfile.ZipFile(io.BytesIO(whole[0].content)) as archive:
+        assert archive.testzip() is None
+    assert await _left(writer) == 2
 
 
 async def test_同一份导出只算一次__退出后忘掉打开的那份(

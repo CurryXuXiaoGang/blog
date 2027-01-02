@@ -113,6 +113,35 @@ describe('导出自己的内容', () => {
   })
 })
 
+describe('导出自己的内容__下载说明作者多一句', () => {
+  it.each([
+    {
+      lang: 'zh' as const,
+      region: '下载我的内容',
+      note: '还有审核状态、提交时间和站长写的原因，没通过的笔名和简介。',
+    },
+    {
+      lang: 'en' as const,
+      region: 'Download your content',
+      note: 'It also holds review states, when you submitted and the site owner’s reasons, and any pen name and bio not approved.',
+    },
+  ])('导出自己的内容__作者有这一句，站长没有（$lang）', async ({ lang, region, note }) => {
+    const page = <DataPanel authUrl="https://curryxu.com" />
+    const download = () => within(screen.getByRole('region', { name: region }))
+    const view = renderIn(lang, page)
+    await settle()
+
+    expect(download().getByText(note)).toBeInTheDocument()
+
+    view.unmount()
+    api.myData.mockResolvedValue(status({ isOwner: true }))
+    renderIn(lang, page)
+    await settle()
+
+    expect(download().queryByText(note)).toBeNull()
+  })
+})
+
 describe('下载提示与实际一致', () => {
   it.each([
     {
