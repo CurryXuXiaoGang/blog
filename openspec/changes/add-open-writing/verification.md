@@ -295,3 +295,12 @@ PR 47 里断言旧网址、被本条取代的几处（这些改动随 `54fdb139`
 - `test_post_list_sort_api`「没通过的改动与下线的文章不上榜」失败过：名单里的作者要写文章，开关却关着（403 `writing_paused`）。改用「开放写作已生效」的应用（D22），断言没改。`test_post_list_api`「没公开的标题标签与数字都不出现」两条同样停在建草稿这一步，还没走到检查公开列表，不是泄漏；同样改法，断言没改。
 - e2e 的 `post-listing.spec.ts` 两条让名单里的作者写文章，同样打开开关、结束时关回，断言没改；排行榜那条多重建两次容器，时限由 120 秒改为 180 秒。
 - 本机：相关的后端测试、Vitest（首页、写作页、后台、代理与 lib）、ruff、mypy、tsc、eslint、prettier、api-contract 通过。端到端第一次在 GitHub 上跑合起来的结果。
+
+| 命令（本机，合并提交 `6a9e5835`） | 结果 |
+|---|---|
+| `pytest` 笔名、计数器、错误文字、开始写作、权限表、资料审核、列表排序、停写、迁移等 15 个文件 | 709 passed、1 failed（上面列表排序那条，改后通过） |
+| `pytest` 列表、审核、后台权限、导出、账号事件、同时到达等 8 个文件 | 435 passed、2 failed（上面公开列表那两条，改后通过） |
+| `pytest` test_post_list_api、test_author_and_reader、test_owner_stats、test_review_off_list | 148 passed |
+| `vitest` src/app、src/lib、open-writing、post-authoring、post-listing、blog-admin、代理 | 83 文件 3448 passed |
+
+PR 55 的目标分支暂时是 `feature/add-profile-review`，为了让 GitHub 跑合起来的结果。
