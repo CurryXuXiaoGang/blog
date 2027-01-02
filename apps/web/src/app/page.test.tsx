@@ -923,3 +923,23 @@ describe('最新与最热页签', () => {
     expect(document.title).toBe('最热 · curryxu')
   })
 })
+
+describe('首页的写文章入口', () => {
+  it('首页的写文章入口 / 开启时没登录也有写文章', async () => {
+    givenOpenWriting(200)
+    givenPosts([post('a', '甲')])
+    await renderHome()
+
+    expect(screen.getByRole('link', { name: '写文章' })).toHaveAttribute('href', '/write')
+  })
+
+  it('首页的写文章入口 / 开关读不出来：记一条 warn，页面名是 home', async () => {
+    givenOpenWriting(500)
+    givenPosts([post('a', '甲')])
+    const logged = captureLog()
+    await renderHome()
+
+    expect(screen.queryByRole('link', { name: '写文章' })).not.toBeInTheDocument()
+    expectOneWarning(logged, { page: 'home', reason: 500 })
+  })
+})

@@ -23,6 +23,7 @@ import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
 import { logReadFailure } from '@/lib/read-failure'
+import { writingIsOpen } from '@/lib/writing-open'
 
 type Props = {
   searchParams: Promise<{
@@ -139,7 +140,12 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 export default async function TagsPage({ searchParams }: Props) {
-  const opened = await openTags(searchParams)
+  const { name } = await searchParams
+  // Only a category page has the link to the writing page, so only it asks.
+  const [opened, writingOpen] = await Promise.all([
+    openTags(searchParams),
+    typeof name === 'string' && categoryOf(name) ? writingIsOpen('tags') : false,
+  ])
   if (!opened) notFound()
 
   if (opened.index) {
@@ -168,6 +174,7 @@ export default async function TagsPage({ searchParams }: Props) {
         <ListingLayout
           current={category}
           ranking={sortsOf(posts).includes('views')}
+          writingOpen={writingOpen}
           search={<SearchForm />}
           heading={<CategoryName category={category} />}
           tabs={tabs}

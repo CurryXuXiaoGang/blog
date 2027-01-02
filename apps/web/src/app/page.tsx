@@ -2,7 +2,6 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { cache } from 'react'
-import { WriteEntry } from '@/features/post-authoring/WriteEntry'
 import { Pagination, PostList } from '@/features/post-listing'
 import styles from '@/features/post-listing/HomeLayout.module.css'
 import ListingLayout from '@/features/post-listing/ListingLayout'
@@ -11,7 +10,7 @@ import { HotHeading, SortTabs } from '@/features/post-listing/SortTabs'
 import { SORT_TEXT } from '@/features/post-listing/sortText'
 import SearchForm from '@/features/post-search/SearchForm'
 import { apiOptions } from '@/lib/api'
-import { getOpenWriting, listPosts } from '@/lib/api-client'
+import { listPosts } from '@/lib/api-client'
 import { DocumentTitle } from '@/lib/i18n/DocumentTitle'
 import { translate } from '@/lib/i18n/messages'
 import { requestLang } from '@/lib/i18n/server'
@@ -20,6 +19,7 @@ import { hotRequested, sortsOf } from '@/lib/list-sort'
 import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { logReadFailure } from '@/lib/read-failure'
+import { writingIsOpen } from '@/lib/writing-open'
 
 const PAGE_NUMBER = /^[1-9][0-9]*$/
 
@@ -32,13 +32,6 @@ const readPage = cache(async (page: number, hot: boolean) => {
   if (!data) logReadFailure('home', { response, error })
   return { data, status: response?.status }
 })
-
-/** Whether anybody signed in may write; the API answers 404 while not, and unread counts as not. */
-async function writingIsOpen(): Promise<boolean> {
-  const { data, response, error } = await getOpenWriting(apiOptions())
-  if (!data) logReadFailure('home', { response, error })
-  return data !== undefined
-}
 
 /** What the address opens, or null when it names no page of the list. */
 async function openHome(searchParams: Props['searchParams']) {
@@ -80,7 +73,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 export default async function HomePage({ searchParams }: Props) {
-  const [opened, writingOpen] = await Promise.all([openHome(searchParams), writingIsOpen()])
+  const [opened, writingOpen] = await Promise.all([openHome(searchParams), writingIsOpen('home')])
   if (!opened) notFound()
   const { page, hot, base, data, pages } = opened
   // "Latest" alone is no choice, so there are tabs only with likes on.
@@ -96,7 +89,7 @@ export default async function HomePage({ searchParams }: Props) {
       <ListingLayout
         current={null}
         ranking={sortsOf(data).includes('views')}
-        action={<WriteEntry className={styles.write} {...(writingOpen && { open: true })} />}
+        writingOpen={writingOpen}
         search={<SearchForm />}
         heading={hot ? <HotHeading /> : <T k="latestPosts" />}
         tabs={tabs}

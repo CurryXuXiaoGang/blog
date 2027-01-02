@@ -1,3 +1,4 @@
+import { WriteEntry } from '@/components/WriteEntry'
 import type { Category } from '@/lib/categories'
 import { T } from '@/lib/i18n/T'
 import CategoryNav from './CategoryNav'
@@ -8,8 +9,8 @@ type Props = {
   current: Category | 'ranking' | null
   /** The categories start with the ranking. */
   ranking?: boolean
-  /** At the right of the title, before the search form; only the home page has one. */
-  action?: React.ReactNode
+  /** Whether anybody signed in may write: the link to the writing page is then there for all. */
+  writingOpen: boolean
   search: React.ReactNode
   heading: React.ReactNode
   /** The orders of the list, at the top of its card. */
@@ -21,7 +22,7 @@ type Props = {
 
 /** The frame of a list of posts: title and search, the categories, then the card of the list. */
 export default function ListingLayout(props: Props) {
-  const { current, ranking, action, search, heading, tabs, quietHeading, children } = props
+  const { current, ranking, writingOpen, search, heading, tabs, quietHeading, children } = props
   const title = (
     <h2 id="latest-posts" className={quietHeading ? list.srOnly : styles.listTitle}>
       {heading}
@@ -33,7 +34,7 @@ export default function ListingLayout(props: Props) {
         <h1 className={styles.title}>
           <T k="blog" />
         </h1>
-        {action}
+        <WriteEntry className={styles.write} {...(writingOpen && { open: true })} />
         {search}
       </div>
       <CategoryNav current={current} ranking={ranking} />

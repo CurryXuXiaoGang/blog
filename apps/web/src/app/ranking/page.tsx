@@ -19,6 +19,7 @@ import { pageDescription } from '@/lib/page-descriptions'
 import { pageMetadata, siteUrl } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
 import { logReadFailure } from '@/lib/read-failure'
+import { writingIsOpen } from '@/lib/writing-open'
 
 type Props = { searchParams: Promise<{ page?: string | string[] }> }
 
@@ -57,7 +58,10 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 }
 
 export default async function RankingPage({ searchParams }: Props) {
-  const opened = await openRanking(searchParams)
+  const [opened, writingOpen] = await Promise.all([
+    openRanking(searchParams),
+    writingIsOpen('ranking'),
+  ])
   if (!opened) notFound()
   const { page, data, pages } = opened
 
@@ -67,6 +71,7 @@ export default async function RankingPage({ searchParams }: Props) {
       <ListingLayout
         current="ranking"
         ranking={sortsOf(data).includes('views')}
+        writingOpen={writingOpen}
         search={<SearchForm />}
         heading={<RankingWords k="heading" />}
       >
