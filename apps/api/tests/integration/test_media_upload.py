@@ -26,7 +26,7 @@ from app.content.inbox.service import DraftStore
 from app.content.media import service as media_service
 from app.content.media.models import Media
 from app.core.images import CleanImage
-from app.core.quota import lock_quota
+from app.core.quota import day_start, lock_quota
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER
 from tests.image_samples import jpeg, png, png_chunk
 from tests.integration.admin_client import (
@@ -579,8 +579,13 @@ async def test_上传上限__站长自己满了不影响别人(
 # what leaving writes in place of the account id, on what stays public and on what is deleted
 @pytest.mark.parametrize(
     ("deleted_at", "left_by"),
-    [(None, KEPT_OWNER), (_NOW - timedelta(days=29), REMOVED_OWNER)],
-    ids=["保留的在用", "删除29天仍可恢复"],
+    [
+        (None, KEPT_OWNER),
+        (_NOW - timedelta(days=29), REMOVED_OWNER),
+        # leaving writes the day only: this one may have left at 23:59, not 30 days ago yet
+        (day_start(_NOW - timedelta(days=30)), REMOVED_OWNER),
+    ],
+    ids=["保留的在用", "删除29天仍可恢复", "离开只记到天未满30天"],
 )
 async def test_上传上限__全站仍计退出后留下的图和删除不到30天的(
     app: FastAPI,
@@ -620,6 +625,45 @@ async def test_上传上限__全站刚好装得下且不计删除超过30天的(
         response = await _put(writer, data)
 
     assert response.status_code == 201, response.text
+
+
+async def test_离开时写下的时间对不回账号__全站只对离开留下的图多算一天(
+    app: FastAPI, postgres_url: str, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    data = png(20, 10)
+    await _add(
+        db_session,
+        *_filling(_GUEST_LIMIT - len(data), user_id=WRITER_B),
+        # a writer's own deletion, to the moment: past 30 days, not counted
+        _row(size_bytes=_MB, deleted_at=day_start(_NOW - timedelta(days=30)), user_id=WRITER_B),
+        # left 31 days ago
+        _row(
+            size_bytes=_MB,
+            deleted_at=day_start(_NOW - timedelta(days=31)),
+            user_id=REMOVED_OWNER,
+        ),
+    )
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        response = await _put(writer, data)
+
+    assert response.status_code == 201, response.text
+
+
+async def test_离开时写下的时间对不回账号__平时删除不变(
+    app: FastAPI, author: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    media_id = uuid.uuid4()
+    assert (await _put(author, png(20, 10), media_id)).status_code == 201
+
+    assert (await author.post(f"{_MEDIA}/{media_id}/delete")).status_code == 204
+    assert await db_session.scalar(select(Media.deleted_at)) == _NOW
+    await db_session.rollback()
+    app.state.clock = lambda: _NOW + timedelta(days=29)
+    restored = await author.post(f"{_MEDIA}/{media_id}/restore")
+
+    assert restored.status_code == 200, restored.text
 
 
 async def test_上传上限__全站差一张时两个账号并发只成一个(

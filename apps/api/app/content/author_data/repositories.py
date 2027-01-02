@@ -30,6 +30,12 @@ from app.core.writers import KEPT_OWNER, REMOVED_OWNER, AuthorAccount
 _REMOVED_TEXT = "已删除"
 
 
+def _today() -> ColumnElement[datetime]:
+    """The time a deletion by leaving gets: to the day only, as the marker of a deleted account
+    has the exact one. The day is the author's (Asia/Shanghai)."""
+    return func.date_trunc("day", func.now(), "Asia/Shanghai")
+
+
 def _written_by(
     column: SQLColumnExpression[str] | SQLColumnExpression[str | None], user_id: str
 ) -> ColumnElement[bool]:
@@ -118,7 +124,7 @@ async def remove_working_copies(session: AsyncSession, user_id: str) -> None:
             tags=[],
             language="zh",
             version=1,
-            deleted_at=func.coalesce(PostWorkingCopy.deleted_at, func.now()),
+            deleted_at=func.coalesce(PostWorkingCopy.deleted_at, _today()),
             user_id=REMOVED_OWNER,
             updated_at=PostWorkingCopy.updated_at,
         )
@@ -131,7 +137,7 @@ async def remove_media(session: AsyncSession, user_id: str) -> None:
         update(Media)
         .where(_written_by(Media.user_id, user_id))
         .values(
-            deleted_at=func.coalesce(Media.deleted_at, func.now()),
+            deleted_at=func.coalesce(Media.deleted_at, _today()),
             user_id=REMOVED_OWNER,
             updated_at=Media.updated_at,
         )

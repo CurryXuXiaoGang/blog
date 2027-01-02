@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from asyncio import sleep
 from collections.abc import AsyncGenerator, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -16,7 +16,7 @@ from app.content.media.service import RECOVERY, object_key, trash_key
 from app.content.review.repositories import delete_reviews_of
 from app.core.account_events import AccountCleanup
 from app.core.errors import ConflictError, ForbiddenError, TooManyRequestsError
-from app.core.quota import ByteBudget, KeyedWindowCounter
+from app.core.quota import ByteBudget, KeyedWindowCounter, day_start
 from app.core.readers import refuse_deleted
 from app.core.storage import ObjectStorage, StorageUnavailable
 from app.core.writers import KEPT_OWNER, REMOVED_OWNER, lock_member
@@ -151,8 +151,9 @@ async def _move_away(storage: ObjectStorage, media: Media, now: datetime) -> boo
     # "no source" can also be "access denied", which must not cost the only object
     if not await storage.copy(original, trash) and not (
         await storage.exists(trash)
-        # deleted long ago: the bucket has emptied the trash of it
-        or (media.deleted_at is not None and media.deleted_at < now - RECOVERY)
+        # deleted long ago: the bucket has emptied the trash of it. A day more, as leaving
+        # writes the start of the day, up to a day before the deletion itself
+        or (media.deleted_at is not None and media.deleted_at < now - RECOVERY - timedelta(days=1))
     ):
         logger.error("image object not moved: %s", original)
         return False
@@ -173,7 +174,7 @@ async def sweep_removed_media(
         try:
             if await _move_away(storage, media, now):
                 async with sessions() as session:
-                    await repositories.record_object_removed(session, media.id, now)
+                    await repositories.record_object_removed(session, media.id, day_start(now))
                     await session.commit()
         except StorageUnavailable:
             continue  # already logged by the storage

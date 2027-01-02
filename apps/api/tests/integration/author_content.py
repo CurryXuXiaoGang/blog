@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Table, select
+from sqlalchemy import Table, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.interactions.models import PostViewCount
@@ -37,6 +37,48 @@ async def stored_rows(session: AsyncSession) -> Rows:
         found[table.name] = [dict(row) for row in result.mappings()]
     await session.rollback()
     return found
+
+
+async def _time_columns(session: AsyncSession) -> dict[str, list[str]]:
+    """Every column of the database that holds a point in time, by table; from its catalog, so
+    that one no model names is read too."""
+    result = await session.execute(
+        text(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND data_type LIKE 'timestamp %'"
+        )
+    )
+    found: dict[str, list[str]] = {}
+    for table, column in result:
+        found.setdefault(table, []).append(column)
+    assert found
+    return found
+
+
+async def stored_times(session: AsyncSession) -> list[tuple[str, str, datetime]]:
+    """Table, column and value of every time stored now; one without a zone is read as UTC."""
+    found = []
+    for table, columns in (await _time_columns(session)).items():
+        for column in columns:
+            # names from the system catalog
+            query = f'SELECT "{column}" FROM "{table}" WHERE "{column}" IS NOT NULL'  # noqa: S608
+            for value in (await session.execute(text(query))).scalars():
+                aware = value if value.tzinfo else value.replace(tzinfo=UTC)
+                found.append((table, column, aware))
+    await session.rollback()
+    return found
+
+
+async def age_times(session: AsyncSession, age: timedelta) -> None:
+    """Moves every stored time `age` into the past, as if all of it was written then."""
+    columns_by_table = await _time_columns(session)
+    # for this transaction: a trigger keeps a publication time from being changed
+    await session.execute(text("SET LOCAL session_replication_role = replica"))
+    for table, columns in columns_by_table.items():
+        values = ", ".join(f'"{column}" = "{column}" - :age' for column in columns)
+        # names from the system catalog
+        await session.execute(text(f'UPDATE "{table}" SET {values}'), {"age": age})  # noqa: S608
+    await session.commit()
 
 
 def owned_tables() -> list[Table]:

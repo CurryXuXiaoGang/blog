@@ -30,6 +30,7 @@ from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
 from app.content.models import Post, PostWorkingCopy
 from app.core.errors import ForbiddenError
+from app.core.quota import day_start
 from app.core.storage import StorageUnavailable
 from tests.auth_keys import sign
 from tests.image_samples import png
@@ -52,12 +53,14 @@ from tests.integration.author_content import (
     PEN_NAME,
     SITE_OWNED,
     add_reviews,
+    age_times,
     image_row,
     owned_tables,
     rows_of,
     seed_others,
     seed_writer,
     stored_rows,
+    stored_times,
     take_deletion_markers,
     view_counts_of,
     working_copy,
@@ -1352,3 +1355,112 @@ async def test_匿名文章的署名__站点地图里没有离开者的主页(
     assert page not in after
     assert (post in after) is keep
     assert list(feed.values()) == (["已注销的作者"] if keep else [])
+
+
+# -- the times leaving writes (add-profile-review data: to the day only) --
+
+
+async def _today(session: AsyncSession) -> set[datetime]:
+    """The start of the day by this process's clock and by the database's."""
+    stored = await session.scalar(select(func.now()))
+    await session.rollback()
+    assert stored is not None
+    return {day_start(datetime.now(UTC)), day_start(stored)}
+
+
+def _coarse(at: datetime) -> bool:
+    """Midnight here, or the start of a month as the retired address has it."""
+    month = at.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return at in (day_start(at), month)
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_离开时写下的时间对不回账号__注销后扫描全部时间(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_others(db_session)
+    await seed_writer(db_session)
+    await _published_with_image(app, writer)
+    await _create(writer, "draft", _BODY)
+    image = await _upload(writer)
+    assert (await writer.post(f"{_ADMIN}/media/{image['id']}/delete")).status_code == 204
+    await age_times(db_session, timedelta(days=7))
+
+    assert (await _notify_deleted(writer)).status_code == 204
+    await _sweep(app)
+
+    assert None not in (await _removed_at(db_session)).values()
+    times = await stored_times(db_session)
+    (marker,) = [at for table, column, at in times if (table, column) == _MARKED]
+    linked = [
+        (table, column, at)
+        for table, column, at in times
+        if table != _MARKED[0] and not _coarse(at) and abs(at - marker) < timedelta(minutes=1)
+    ]
+    assert linked == []
+
+
+_MARKED = ("deleted_accounts", "created_at")
+
+
+@pytest.mark.parametrize("way", [_leave, _keep], ids=["删除全部", "保留匿名"])
+async def test_离开时写下的时间对不回账号__两种退出方式(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: Callable[[httpx.AsyncClient], Awaitable[None]],
+) -> None:
+    await seed_writer(db_session)
+    await _published_with_image(app, writer)
+    await _upload(writer)  # referred to by nothing
+    await _create(writer, "draft", _BODY)
+    await age_times(db_session, timedelta(days=7))
+    updated = await db_session.scalar(select(Post.updated_at))
+    before = await _today(db_session)
+
+    await way(writer)
+
+    days = before | await _today(db_session)
+    rows = await stored_rows(db_session)
+    written = [
+        row[column]
+        for name, column in (
+            ("post_working_copies", "deleted_at"),
+            ("media", "deleted_at"),
+            ("media", "object_removed_at"),
+        )
+        for row in rows[name]
+        if row["user_id"] == "removed"
+    ]
+    # the draft and the unused picture at least, and that picture's original
+    assert len(written) >= 3
+    assert None not in written and set(written) <= days
+    if way is _keep:
+        assert [row["updated_at"] for row in rows["posts"]] == [updated]
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_离开时写下的时间对不回账号__到期清理不提前(
+    app: FastAPI,
+    writer: httpx.AsyncClient,  # keeps the app running
+    db_session: AsyncSession,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    left = datetime(2030, 1, 1, 15, 0, tzinfo=UTC)  # 23:00 in Shanghai
+    image = image_row("removed", deleted_at=day_start(left))
+    db_session.add(image)
+    await db_session.commit()
+    original, _ = _names(image)
+    bucket.put_object(Bucket=BUCKET, Key=original, Body=b"x")
+
+    async def refused(source: str, target: str) -> bool:
+        return False
+
+    monkeypatch.setattr(app.state.storage, "copy", refused)
+
+    await _sweep(app, left + timedelta(days=30, hours=-1))
+    assert _keys(bucket) == {original}
+
+    await _sweep(app, left + timedelta(days=31))
+    assert _keys(bucket) == set()
