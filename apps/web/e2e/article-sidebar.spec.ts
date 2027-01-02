@@ -472,29 +472,6 @@ for (const javaScriptEnabled of [true, false]) {
   })
 }
 
-test('文章目录 / 很长的目录：留在屏幕里，在自己的框里滚动', async ({ page }) => {
-  seed({ body: MANY })
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/posts/a/')
-  await body(page)
-    .getByRole('heading', { name: '第 35 节', exact: true })
-    .evaluate((el) => el.scrollIntoView())
-
-  // The card has gone with the page; the contents have not.
-  await expect(card(page)).not.toBeInViewport()
-  const { y, height } = await box(toc(page))
-  expect(y).toBeGreaterThanOrEqual(0)
-  expect(y + height).toBeLessThanOrEqual(800)
-  expect(await toc(page).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
-
-  const pageAt = await page.evaluate(() => window.scrollY)
-  const last = tocLinks(page).last()
-  await expect(last).not.toBeInViewport()
-  await toc(page).evaluate((el) => el.scrollTo(0, el.scrollHeight))
-  await expect(last).toBeInViewport()
-  expect(await page.evaluate(() => window.scrollY)).toBe(pageAt)
-})
-
 for (const scheme of ['light', 'dark'] as const) {
   test(`文章目录 / 收起：展开与收起都没有无障碍问题 — ${scheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme })
@@ -622,7 +599,7 @@ async function expectTitleRowOnTop(page: Page): Promise<number> {
 }
 
 for (const height of [800, 500]) {
-  test(`文章目录 / 很长的目录：标题行留在框的最上面，能点收起 — 高 ${height}px`, async ({
+  test(`文章目录 / 很长的目录：在自己的框里滚动，标题行留在最上面 — 高 ${height}px`, async ({
     page,
   }) => {
     seed({ body: MANY })
@@ -632,16 +609,29 @@ for (const height of [800, 500]) {
     await expect(currentItem(page)).toHaveText(['第 35 节'])
     await twoFrames(page)
 
+    // The card has gone with the page; the contents have not.
+    await expect(card(page)).not.toBeInViewport()
+    const frame = await box(toc(page))
+    expect(frame.y).toBeGreaterThanOrEqual(0)
+    expect(frame.y + frame.height).toBeLessThanOrEqual(height)
+    expect(await toc(page).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+
     const rowEnd = await expectTitleRowOnTop(page)
     expect((await box(currentItem(page))).y).toBeGreaterThanOrEqual(rowEnd)
 
+    // Marking the 35th item has scrolled the box to it, which may show the last one already.
+    const pageAt = await page.evaluate(() => window.scrollY)
+    const last = tocLinks(page).last()
+    await toc(page).evaluate((el) => el.scrollTo(0, 0))
+    await expect(last).not.toBeInViewport()
+    await expectTitleRowOnTop(page)
     await toc(page).evaluate((el) => el.scrollTo(0, el.scrollHeight))
-    await expect(tocLinks(page).last()).toBeInViewport()
+    await expect(last).toBeInViewport()
+    expect(await page.evaluate(() => window.scrollY)).toBe(pageAt)
     await expectTitleRowOnTop(page)
 
     const words = titleRow(page).getByText('目录', { exact: true })
     const before = await box(words)
-    const pageAt = await page.evaluate(() => window.scrollY)
     await titleRow(page).getByText('收起', { exact: true }).click()
     await expect(tocLinks(page)).toHaveCount(0)
     expect(await titleWords(page)).toEqual(['目录', '展开'])
@@ -837,7 +827,15 @@ for (const locale of ['zh-CN', 'en-US']) {
 
 test('文章页右栏的宽度 / 没有右栏、写作预览：没有作者也没有目录时只有一列', async ({ page }) => {
   // No profile for this account, so the article names nobody.
-  seedPosts([{ slug: 'a', title: '示例', body: '## 一\n\n正文\n\n## 二\n\n正文', userId: AUTHOR }])
+  seedPosts([
+    {
+      slug: 'a',
+      title: '示例',
+      body: '## 一\n\n正文\n\n## 二\n\n正文',
+      userId: AUTHOR,
+      publishedAt: '2026-12-20T04:00:00Z',
+    },
+  ])
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/posts/a/')
 
