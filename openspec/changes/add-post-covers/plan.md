@@ -84,7 +84,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - 预期：小图地址现在都是 404（读取类断言失败）。
 - GREEN:
   - `read_media` 里 `name.endswith("-thumb.jpg")` 走小图分支；不加路由、不加 docstring（OpenAPI 不变）。顺序：先 `find_public_thumbnail`，再比 ETag `"<hex>-thumb"` 回 304，最后 `read_thumbnail`；普通 `Response`，头同原图。
-  - `find_public_thumbnail`：`fullmatch` `([0-9a-f]{32})-thumb\.jpg`；`repositories.find_public`；`width * height > MAX_PIXELS` 也算不存在；一律 `_public_not_found()`。
+  - `find_public_thumbnail`：`fullmatch` `([0-9a-f]{32})-thumb\.jpg`；`repositories.find_public`；太大、不做小图的（design D24，和 `cover_urls`、`render_thumbnail` 用同一个判断）也算不存在；一律 `_public_not_found()`。
   - `read_thumbnail`：有缓存时 `traffic.fits(len)`、没有时 `fits(60 * 1024)`（小图的上限），不够就 429，不生成；`await self._session.close()` 后才排队（不占数据库连接）；`load` 用现有 `_read(media, object_key(media))`；`None` → 404；`ThumbnailFailed` → `logger.warning("thumbnail not made: %s", media.id.hex)` 后 404；最后 `traffic.allow(len(data))`。
 - Verify: `cd apps/api && uv run pytest tests/integration/test_media_thumbnails.py tests/integration/test_media_serving.py tests/integration/test_media_in_flight.py` → 全部通过；`uv run mypy .` 无错误
 - Commit: `feat: serve thumbnails of published images`
@@ -110,8 +110,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
   - `tests/integration/test_review_privacy.py` 会失败：列表里多了图的编号，`_SHOWN` 的「首页」「标签页」「按月归档」「按作者」（以及已合入时的「最热」「排行榜」）加 `"image"`；`_asks` 另问每张图的 `-thumb.jpg`，算进「图片地址」，没通过的图得到 404。
   - 预期：`ImportError: cover_candidates`；接口测试里 `coverImageUrl` 是 `None`。
 - GREEN:
-  - `cover_candidates`：先用正则去掉围栏、缩进代码块（空行或开头之后的 4 格 / Tab 行）、行内反引号、HTML 注释；再按位置合并 `_MARKDOWN_IMAGE` 与 `_IMG_TAG` 的 `src`，只认 `/media/<32 位小写十六进制>-宽x高.(jpg|png|webp|gif)`。
-  - `cover_urls`：合并全页候选查一次（无候选不查）；取第一个满足 `media_url(media) == 地址`、归属相同、`width * height <= MAX_PIXELS` 的；返回 `f"{public_site_url}/media/{id.hex}-thumb.jpg"`。
+  - `cover_candidates`：从头到尾只扫一遍（design D25，很长的正文要有测试），去掉围栏、缩进代码块（空行或开头之后的 4 格 / Tab 行）、行内反引号、HTML 注释；再按位置取 Markdown 图片与 `<img>` 的 `src`，只认 `/media/<32 位小写十六进制>-宽x高.(jpg|png|webp|gif)`。
+  - `cover_urls`：合并全页候选查一次（无候选不查）；取第一个满足 `media_url(media) == 地址`、归属相同、没有大到不做小图的（design D24）；返回 `f"{public_site_url}/media/{id.hex}-thumb.jpg"`。
   - `services.list_posts` 调一次 `cover_urls`，传给组装条目的函数（新参数默认 `None`）；`get_post` 不传，详情仍是 `null`。
   - 现有用例：`test_post_list_api.py`、`test_post_detail_api.py` 里的 `"coverImageUrl": None` 正文都没有本站图，不用改。
 - Verify:
