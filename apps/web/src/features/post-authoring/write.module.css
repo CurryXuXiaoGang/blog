@@ -49,6 +49,12 @@
   margin: 0;
 }
 
+/* A link inside a sentence: it runs on with the words, and its height is for a finger. */
+.inSentence {
+  padding-block: var(--space-4);
+  white-space: nowrap;
+}
+
 /* What the site owner wrote, with the lines as typed. */
 .reason {
   margin: 0;

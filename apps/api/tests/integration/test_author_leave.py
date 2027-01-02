@@ -1,4 +1,4 @@
-"""Leaving: what a writer wrote goes, the page address stays taken, the owner's stays as it was.
+"""Leaving: what a writer wrote goes, an address readers saw stays taken, the owner's stays.
 
 Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve.
 """
@@ -27,11 +27,13 @@ from app.content.author_data import repositories, service
 from app.content.author_data.models import RetiredHandle
 from app.content.authors.models import AuthorProfile
 from app.content.follows.models import AuthorFollow
-from app.content.interactions.models import PostViewCount
+from app.content.interactions.models import PostFavorite, PostLike, PostViewCount
 from app.content.media.models import Media
 from app.content.models import Post, PostWorkingCopy
+from app.core.db.base import Base
 from app.core.errors import ForbiddenError
-from app.core.readers import Reader
+from app.core.quota import day_start
+from app.core.readers.models import Reader
 from app.core.storage import StorageUnavailable
 from tests.auth_keys import sign
 from tests.image_samples import png
@@ -55,12 +57,15 @@ from tests.integration.author_content import (
     PEN_NAME,
     SITE_OWNED,
     add_reviews,
+    age_times,
+    assert_address_free,
     image_row,
     owned_tables,
     rows_of,
     seed_others,
     seed_writer,
     stored_rows,
+    stored_times,
     take_deletion_markers,
     view_counts_of,
     working_copy,
@@ -217,9 +222,9 @@ async def test_删除全部内容__归属写删除标记而不是置空(
             assert now[old["id"]]["user_id"] == "removed", name
             if name != "posts":
                 assert now[old["id"]]["deleted_at"] is not None, name
-                # one deleted earlier keeps the time it was deleted
+                # one deleted earlier keeps the day it was deleted
                 if old["deleted_at"]:
-                    assert now[old["id"]]["deleted_at"] == old["deleted_at"], name
+                    assert now[old["id"]]["deleted_at"] == day_start(old["deleted_at"]), name
     assert [row["user_id"] for row in rows["authors"]] == [WRITER_B]
     async with same_app_client(app, sub=AUTHOR) as owner:
         posts = await owner.get(f"{_ADMIN}/posts", params={"page_size": 50})
@@ -280,7 +285,8 @@ async def test_删除全部内容__只留列出的字段(
         assert (post["title"], post["summary"], post["body_markdown"]) == (_HELD, _HELD, "")
         assert (post["tags"], post["tag_keys"], post["language"]) == ([], [], "zh")
         assert post["status"] == "unpublished" and post["published_at"] is not None
-    assert {row["id"]: row for row in rows["posts"]}[never_id]["published_at"] == never_created
+    published = {row["id"]: row for row in rows["posts"]}[never_id]["published_at"]
+    assert published == day_start(never_created)
     # the image keeps what was listed, and when its object was moved
     (image,) = rows["media"]
     assert image["object_removed_at"] is not None
@@ -395,6 +401,7 @@ async def test_退出后只保留主页地址__保留地址(
     app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
+    await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
 
     await _leave(writer)
 
@@ -410,6 +417,7 @@ async def test_退出后只保留主页地址__地址判定为不可用(
     writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
+    await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
 
     await _leave(writer)
 
@@ -419,6 +427,7 @@ async def test_退出后只保留主页地址__地址判定为不可用(
 
 async def test_退出后只保留主页地址__重复处理不报错(db_session: AsyncSession) -> None:
     await seed_writer(db_session)
+    await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
 
     for _ in range(2):
         await service.remove_author(db_session, WRITER, keep_published=False)
@@ -442,6 +451,39 @@ async def test_退出后只保留主页地址__资料改名不再改动停用的
 
     assert response.status_code == 200, response.text
     assert await db_session.scalar(query) == before
+
+
+@pytest.mark.parametrize("way", [_leave, _keep], ids=["删除全部", "保留匿名"])
+async def test_退出后只保留主页地址__从没公开过的地址(
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: Callable[[httpx.AsyncClient], Awaitable[None]],
+) -> None:
+    await seed_writer(db_session)
+    await _create(writer, "draft", _BODY)
+    await add_reviews(db_session, WRITER)  # sent in, and never approved
+
+    await way(writer)
+
+    await assert_address_free(db_session, "linyi")
+
+
+@pytest.mark.parametrize("status", ["published", "unpublished"])
+@pytest.mark.parametrize("way", [_leave, _keep], ids=["删除全部", "保留匿名"])
+async def test_退出后只保留主页地址__公开过的地址(
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: Callable[[httpx.AsyncClient], Awaitable[None]],
+    status: str,
+) -> None:
+    await seed_writer(db_session)
+    await make_post(db_session, "mine", status=status, published_at=AT, user_id=WRITER)
+
+    await way(writer)
+
+    rows = await stored_rows(db_session)
+    assert [row["handle"] for row in rows["retired_handles"]] == ["linyi"]
+    assert rows["author_profiles"] == []
 
 
 @pytest.mark.parametrize("state", ["等待", "被退回"])
@@ -746,7 +788,10 @@ async def test_退出后只保留主页地址__保留的地址对不上任何记
     for name in ("posts", "post_working_copies", "media"):
         assert rows[name], name
         for row in rows[name]:
-            assert (row["created_at"], row["updated_at"]) == (week_ago, week_ago), name
+            # what readers still see keeps its times; everything else, to the day
+            public = row["user_id"] == "departed" and name != "post_working_copies"
+            kept = week_ago if public else day_start(week_ago)
+            assert (row["created_at"], row["updated_at"]) == (kept, kept), name
             assert row.get("deleted_at") != retired["created_at"], name
     # the 30 days of a removed image count from the leaving, not from the month
     removed = [row["deleted_at"] for row in rows["media"] if row["user_id"] == "removed"]
@@ -1552,3 +1597,311 @@ async def test_作者离开以后__关注进行中账号注销(
 
     assert (followed.status_code, notified.status_code) == (200, 204), followed.text
     assert await _follows_stored(db_session) == 0
+
+
+# -- the times leaving writes (add-profile-review data: to the day only) --
+
+
+async def _today(session: AsyncSession) -> set[datetime]:
+    """The start of the day by this process's clock and by the database's."""
+    stored = await session.scalar(select(func.now()))
+    await session.rollback()
+    assert stored is not None
+    return {day_start(datetime.now(UTC)), day_start(stored)}
+
+
+def _coarse(at: datetime) -> bool:
+    """Midnight here, or the start of a month as the retired address has it."""
+    month = at.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return at in (day_start(at), month)
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_离开时写下的时间对不回账号__注销后扫描全部时间(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_others(db_session)
+    await seed_writer(db_session)
+    await _published_with_image(app, writer)
+    await _create(writer, "draft", _BODY)
+    image = await _upload(writer)
+    assert (await writer.post(f"{_ADMIN}/media/{image['id']}/delete")).status_code == 204
+    await age_times(db_session, timedelta(days=7))
+
+    assert (await _notify_deleted(writer)).status_code == 204
+    await _sweep(app)
+
+    assert None not in (await _removed_at(db_session)).values()
+    times = await stored_times(db_session)
+    (marker,) = [at for table, column, at in times if (table, column) == _MARKED]
+    linked = [
+        (table, column, at)
+        for table, column, at in times
+        if table != _MARKED[0] and not _coarse(at) and abs(at - marker) < timedelta(minutes=1)
+    ]
+    assert linked == []
+
+
+_MARKED = ("deleted_accounts", "created_at")
+
+
+@pytest.mark.parametrize("way", [_leave, _keep], ids=["删除全部", "保留匿名"])
+async def test_离开时写下的时间对不回账号__两种退出方式(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: Callable[[httpx.AsyncClient], Awaitable[None]],
+) -> None:
+    await seed_writer(db_session)
+    await _published_with_image(app, writer)
+    await _upload(writer)  # referred to by nothing
+    await _create(writer, "draft", _BODY)
+    await age_times(db_session, timedelta(days=7))
+    updated = await db_session.scalar(select(Post.updated_at))
+    before = await _today(db_session)
+
+    await way(writer)
+
+    days = before | await _today(db_session)
+    rows = await stored_rows(db_session)
+    written = [
+        row[column]
+        for name, column in (
+            ("post_working_copies", "deleted_at"),
+            ("media", "deleted_at"),
+            ("media", "object_removed_at"),
+        )
+        for row in rows[name]
+        if row["user_id"] == "removed"
+    ]
+    # the draft and the unused picture at least, and that picture's original
+    assert len(written) >= 3
+    assert None not in written and set(written) <= days
+    if way is _keep:
+        assert [row["updated_at"] for row in rows["posts"]] == [updated]
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_离开时写下的时间对不回账号__到期清理不提前(
+    app: FastAPI,
+    writer: httpx.AsyncClient,  # keeps the app running
+    db_session: AsyncSession,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    left = datetime(2030, 1, 1, 15, 0, tzinfo=UTC)  # 23:00 in Shanghai
+    image = image_row("removed", deleted_at=day_start(left))
+    db_session.add(image)
+    await db_session.commit()
+    original, _ = _names(image)
+    bucket.put_object(Bucket=BUCKET, Key=original, Body=b"x")
+
+    async def refused(source: str, target: str) -> bool:
+        return False
+
+    monkeypatch.setattr(app.state.storage, "copy", refused)
+
+    await _sweep(app, left + timedelta(days=30, hours=-1))
+    assert _keys(bucket) == {original}
+
+    await _sweep(app, left + timedelta(days=31))
+    assert _keys(bucket) == set()
+
+
+# -- content no longer public keeps its times only to the day --
+
+
+_TIMES = ("created_at", "updated_at", "deleted_at")
+_CONTENT = ("posts", "post_slugs", "post_working_copies", "media")
+Rows = dict[str, list[dict[str, Any]]]
+
+
+async def _readers_of_the_others(session: AsyncSession) -> None:
+    """Reading data of the site owner and the other writer, on a post of the owner's."""
+    post = await make_post(session, "reacted", published_at=AT)
+    for account in (AUTHOR, WRITER_B):
+        session.add(Reader(user_id=account, nickname="昵称"))
+        session.add(PostLike(post_id=post.id, user_id=account))
+        session.add(PostFavorite(post_id=post.id, user_id=account))
+    await session.commit()
+
+
+def _split(rows: Rows) -> tuple[Rows, Rows]:
+    """The writer's rows and everybody else's; a row with no owner column is its post's. What
+    leaving itself adds, the retired address and the deletion marker, is in neither."""
+    posts = {row["id"] for row in rows["posts"] if row["user_id"] == WRITER}
+    mine: Rows = {}
+    others: Rows = {}
+    for table, found in rows.items():
+        if table in ("retired_handles", "deleted_accounts"):
+            continue
+        mine[table], others[table] = [], []
+        for row in found:
+            theirs = row["user_id"] == WRITER if "user_id" in row else row.get("post_id") in posts
+            (mine if theirs else others)[table].append(row)
+    assert all(others[table] for table in (*_CONTENT, "readers", "post_likes", "post_favorites"))
+    return mine, others
+
+
+def _without(rows: Rows, mine: Rows) -> Rows:
+    """Everybody else's rows once the writer has left, told by primary key: the writer's have
+    changed owner. Like `_split`, leaves out what leaving itself adds."""
+    rest: Rows = {}
+    for table, theirs in mine.items():
+        columns = [column.name for column in Base.metadata.tables[table].primary_key.columns]
+        gone = {tuple(row[name] for name in columns) for row in theirs}
+        rest[table] = [
+            row for row in rows[table] if tuple(row[name] for name in columns) not in gone
+        ]
+    return rest
+
+
+def _now_of(rows: Rows, table: str, old: dict[str, Any]) -> dict[str, Any]:
+    key = "slug" if table == "post_slugs" else "id"
+    (found,) = [row for row in rows[table] if row[key] == old[key]]
+    return found
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_不再公开的内容时间只留到天__刚存过稿就注销(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_others(db_session)
+    await _readers_of_the_others(db_session)
+    await seed_writer(db_session)
+    body = f"{_BODY} ![图]({(await _upload(writer))['url']})"
+    post_id = await _create(writer, "hello", body)
+    version = await _publish(app, writer, post_id)
+    old_image = await _upload(writer)
+    old_draft = await _create(writer, "old-draft", _BODY)
+    await age_times(db_session, timedelta(days=7))
+
+    # changed and approved, a draft saved, an image uploaded, another image and a draft deleted
+    edit = {"version": version, "slug": "hello-again", "title": "改", "summary": "摘"}
+    saved = await writer.put(f"{_ADMIN}/posts/{post_id}", json=edit | {"bodyMarkdown": body})
+    assert saved.status_code == 200, saved.text
+    await publish_as_owner_approved(app, writer, post_id)
+    await _create(writer, "draft", _BODY)
+    await _upload(writer)
+    removed = await writer.post(f"{_ADMIN}/media/{old_image['id']}/delete")
+    dropped = await writer.post(f"{_ADMIN}/posts/{old_draft}/delete", json={"version": 1})
+    assert (removed.status_code, dropped.status_code) == (204, 204)
+
+    before = await stored_rows(db_session)
+    mine, others = _split(before)
+    recent = datetime.now(UTC) - timedelta(minutes=1)
+    # every kind of time that could be matched is there to begin with
+    for table in _CONTENT:
+        assert mine[table], table
+        for column in _TIMES:
+            if column in mine[table][0] and (table, column) != ("posts", "created_at"):
+                assert any(row[column] and row[column] > recent for row in mine[table]), (
+                    table,
+                    column,
+                )
+
+    assert (await _notify_deleted(writer)).status_code == 204
+    await _sweep(app)
+
+    assert None not in (await _removed_at(db_session)).values()
+    times = await stored_times(db_session)
+    (marker,) = [at for table, column, at in times if (table, column) == _MARKED]
+    linked = [
+        (table, column, at)
+        for table, column, at in times
+        if table != _MARKED[0] and not _coarse(at) and abs(at - marker) < timedelta(minutes=1)
+    ]
+    assert linked == []
+    after = await stored_rows(db_session)
+    for table in _CONTENT:
+        for old in mine[table]:
+            now = _now_of(after, table, old)
+            for column in _TIMES:
+                if old.get(column) is not None:
+                    assert now[column] == day_start(old[column]), (table, column)
+    # the first publication was public then, and stays
+    for old in mine["posts"]:
+        assert _now_of(after, "posts", old)["published_at"] == old["published_at"]
+    assert _without(after, mine) == others
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_不再公开的内容时间只留到天__刚改过就保留退出(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_others(db_session)
+    await _readers_of_the_others(db_session)
+    await seed_writer(db_session)
+    body = f"{_BODY} ![图]({(await _upload(writer))['url']})"
+    post_id = await _create(writer, "hello", body)
+    version = await _publish(app, writer, post_id)
+    await age_times(db_session, timedelta(days=7))
+    edit = {"version": version, "slug": "hello", "title": "改", "summary": "摘"}
+    saved = await writer.put(f"{_ADMIN}/posts/{post_id}", json=edit | {"bodyMarkdown": body})
+    assert saved.status_code == 200, saved.text
+    # public once and taken offline: nobody can read it any more, so it is not kept
+    off = await _create(writer, "off", _BODY)
+    taken = await writer.post(
+        f"{_ADMIN}/posts/{off}/unpublish", json={"version": await _publish(app, writer, off)}
+    )
+    assert taken.status_code == 200, taken.text
+    mine, others = _split(await stored_rows(db_session))
+    (copy,) = [row for row in mine["post_working_copies"] if str(row["id"]) == post_id]
+    (address,) = [row for row in mine["post_slugs"] if str(row["post_id"]) == off]
+    for recent in (copy["updated_at"], address["created_at"], address["updated_at"]):
+        assert recent > datetime.now(UTC) - timedelta(minutes=1)
+
+    await _keep(writer)
+    await _sweep(app)
+
+    after = await stored_rows(db_session)
+    now = _now_of(after, "post_slugs", address)
+    for column in ("created_at", "updated_at"):
+        assert now[column] == day_start(address[column]), column
+    public = {
+        "posts": [row for row in mine["posts"] if str(row["id"]) == post_id],
+        "post_slugs": [row for row in mine["post_slugs"] if str(row["post_id"]) == post_id],
+        "media": mine["media"],
+    }
+    for table, rows in public.items():
+        assert rows, table
+        for old in rows:
+            now = _now_of(after, table, old)
+            for column in (*_TIMES, "published_at", "object_removed_at"):
+                assert now.get(column) == old.get(column), (table, column)
+    kept = _now_of(after, "post_working_copies", copy)
+    assert (kept["user_id"], kept["deleted_at"]) == ("departed", None)
+    for column in ("created_at", "updated_at"):
+        assert kept[column] == day_start(copy[column]), column
+    assert _without(after, mine) == others
+
+
+@pytest.mark.usefixtures("no_hourly_pass")
+async def test_不再公开的内容时间只留到天__更早自己删的图(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    bucket: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    deleted = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)  # 23:00 in Shanghai
+    await seed_writer(db_session)
+    image = image_row(WRITER, created_at=deleted, updated_at=deleted, deleted_at=deleted)
+    db_session.add(image)
+    await db_session.commit()
+    original, _ = _names(image)
+    bucket.put_object(Bucket=BUCKET, Key=original, Body=b"x")
+
+    async def refused(source: str, target: str) -> bool:
+        return False
+
+    monkeypatch.setattr(app.state.storage, "copy", refused)
+
+    assert (await _notify_deleted(writer)).status_code == 204
+
+    (row,) = (await stored_rows(db_session))["media"]
+    assert [row[column] for column in _TIMES] == [day_start(deleted)] * 3
+    await _sweep(app, deleted + timedelta(days=30, hours=-1))
+    assert _keys(bucket) == {original}
+    await _sweep(app, deleted + timedelta(days=31))
+    assert _keys(bucket) == set()

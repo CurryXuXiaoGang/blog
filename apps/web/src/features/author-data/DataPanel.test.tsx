@@ -16,6 +16,8 @@ const status = (over: object = {}) => ({
     retryAfterSeconds: 0,
     imagesAvailable: true,
     downloadSpent: false,
+    stoppedAt: null,
+    openWriting: true,
     ...over,
   },
 })
@@ -110,6 +112,35 @@ describe('导出自己的内容', () => {
 
     expect(screen.getByRole('link', { name: '去登录' })).toBeInTheDocument()
     expect(assign).not.toHaveBeenCalled()
+  })
+})
+
+describe('导出自己的内容__下载说明作者多一句', () => {
+  it.each([
+    {
+      lang: 'zh' as const,
+      region: '下载我的内容',
+      note: '还有审核状态、提交时间和站长写的原因，没通过的笔名和简介，开始写作和停写的时间，以及同意的守则版本。',
+    },
+    {
+      lang: 'en' as const,
+      region: 'Download your content',
+      note: 'It also holds review states, when you submitted and the site owner’s reasons, any pen name and bio not approved, when you started and were stopped from writing, and the version of the guidelines you agreed to.',
+    },
+  ])('导出自己的内容__作者有这一句，站长没有（$lang）', async ({ lang, region, note }) => {
+    const page = <DataPanel authUrl="https://curryxu.com" />
+    const download = () => within(screen.getByRole('region', { name: region }))
+    const view = renderIn(lang, page)
+    await settle()
+
+    expect(download().getByText(note)).toBeInTheDocument()
+
+    view.unmount()
+    api.myData.mockResolvedValue(status({ isOwner: true }))
+    renderIn(lang, page)
+    await settle()
+
+    expect(download().queryByText(note)).toBeNull()
   })
 })
 
@@ -657,6 +688,112 @@ describe('退出的回应丢了也认得出', () => {
     expect(screen.queryByRole('heading', { level: 2, name: '已退出写作' })).toBeNull()
     expect(screen.getByRole('alert')).toHaveTextContent('没有退出成功')
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument()
+  })
+})
+
+describe('退出页写清楚后果', () => {
+  const words = {
+    zh: {
+      open: '退出后，要重新点「开始写作」才能再写。需要留一份内容的话，请先下载。',
+      closed:
+        '写作现在暂时关闭。退出后，要等重新开放、再点「开始写作」才能再写。需要留一份内容的话，请先下载。',
+      stopped:
+        '你的写作已被站长停掉，退出后也不能重新开始。退出后我们会留下你的账号编号和停写时间，防止重新开始；恢复写作或注销账号时删除。需要留一份内容的话，请先下载。',
+      accountId: /账号编号/,
+      reading: '你的点赞、收藏和昵称不受影响，可以在「我的」页面导出或删除。',
+      myPage: '我的',
+      unread: '这一页读不出来',
+      retry: '重试',
+      download: '下载 ZIP',
+      deleteAll: '删除全部内容',
+      deleteHint:
+        '文章马上不再公开，内容清空，等待审核和没通过的内容一起删除。图片移入回收区，30 天后删除。笔名和简介删除。用过的文章地址不再分配给别人；有文章公开过的，主页地址也不再分配给别人。',
+      keep: '保留已发布文章，署名改为已注销的作者',
+      keepHint:
+        '保留的文章会一直公开，你以后不能再修改、下线或删除它们，即使重新成为作者也不行。保留的是原文，正文里写到的姓名等信息也会留着。草稿、已下线文章、等待审核和没通过的内容、还没更新到线上的修改和这些文章没用到的图片会删除：图片移入回收区，30 天后删除。笔名和简介删除。用过的文章地址不再分配给别人；有文章公开过的，主页地址也不再分配给别人。',
+    },
+    en: {
+      open: 'After leaving, you need to choose “Start writing” again before you can write here. Download your content first if you want a copy.',
+      closed:
+        'Writing is paused for now. After leaving, you can write here again only once it reopens and you choose “Start writing” again. Download your content first if you want a copy.',
+      stopped:
+        'The site owner has stopped your writing, and leaving doesn’t let you start again. After you leave we keep your account ID and the time you were stopped, so that writing can’t be started again; both are deleted when your writing is restored or your account is deleted. Download your content first if you want a copy.',
+      accountId: /account ID/,
+      reading:
+        'Your likes, favorites and nickname aren’t affected; you can export or delete them on “My page”.',
+      myPage: 'My page',
+      unread: 'This page can’t be loaded',
+      retry: 'Try again',
+      download: 'Download ZIP',
+      deleteAll: 'Delete everything',
+      deleteHint:
+        'Your posts stop being public at once and their content is erased, along with anything waiting for review or not approved. Images go to a recycle area and are deleted after 30 days. Your pen name and bio are deleted. Post addresses you used are never given to anyone else; if any of your posts was ever public, neither is your page address.',
+      keep: 'Keep published posts, signed “Former author”',
+      keepHint:
+        'Kept posts stay public. You can never edit, unpublish or delete them again, even if you become an author again. The text is kept as it is, including any name or other detail written in it. Drafts, unpublished posts, anything waiting for review or not approved, changes you haven’t published and images these posts don’t use are deleted; the images go to a recycle area for 30 days. Your pen name and bio are deleted. Post addresses you used are never given to anyone else; if any of your posts was ever public, neither is your page address.',
+    },
+  }
+  const STOPPED = '2026-12-01T02:00:00Z'
+  const states = [
+    { state: '开放写作开着', over: {}, intro: 'open' },
+    { state: '开放写作关着', over: { openWriting: false }, intro: 'closed' },
+    { state: '被停写且开着', over: { stoppedAt: STOPPED }, intro: 'stopped' },
+    { state: '被停写且关着', over: { stoppedAt: STOPPED, openWriting: false }, intro: 'stopped' },
+  ] as const
+
+  describe.each(['zh', 'en'] as const)('%s', (lang) => {
+    const w = words[lang]
+    async function shown(over: object) {
+      api.myData.mockResolvedValue(status(over))
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" />)
+      await settle()
+    }
+
+    it.each(states)('退出页写清楚后果__$state', async ({ over, intro }) => {
+      await shown(over)
+
+      for (const key of ['open', 'closed', 'stopped'] as const) {
+        expect(screen.queryAllByText(w[key])).toHaveLength(key === intro ? 1 : 0)
+      }
+      // only a stopped writer is told that the account ID stays
+      expect(screen.queryAllByText(w.accountId)).toHaveLength(intro === 'stopped' ? 1 : 0)
+      expect(document.body).not.toHaveTextContent(/不再是这个博客的作者|no longer an author/)
+      // whatever the state, what they left as a reader stays, and where to take it away
+      const myPage = screen.getByRole('link', { name: w.myPage })
+      expect(myPage).toHaveAttribute('href', '/me')
+      expect(myPage.closest('p')).toHaveTextContent(w.reading)
+    })
+
+    // an API from before these fields: nothing may be said of a stop or of the switch
+    it('退出页写清楚后果__接口没给停写与开关时不下结论，可重试', async () => {
+      const { isOwner, retryAfterSeconds, imagesAvailable, downloadSpent } = status().data
+      const data = { isOwner, retryAfterSeconds, imagesAvailable, downloadSpent }
+      api.myData.mockResolvedValueOnce({ ok: true, data })
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" />)
+      await settle()
+
+      for (const key of ['open', 'closed', 'stopped'] as const) {
+        expect(screen.queryByText(w[key])).toBeNull()
+      }
+      expect(screen.queryByRole('radio')).toBeNull()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      expect(screen.getByText(w.unread)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: w.download })).toBeInTheDocument()
+
+      await press(w.retry)
+
+      expect(screen.getByText(w.open)).toBeInTheDocument()
+      expect(screen.queryByText(w.unread)).toBeNull()
+    })
+
+    it('退出页写清楚后果__主页地址', async () => {
+      await shown({})
+
+      expect(screen.getByRole('radio', { name: w.deleteAll })).toHaveAccessibleDescription(
+        w.deleteHint,
+      )
+      expect(screen.getByRole('radio', { name: w.keep })).toHaveAccessibleDescription(w.keepHint)
+    })
   })
 })
 

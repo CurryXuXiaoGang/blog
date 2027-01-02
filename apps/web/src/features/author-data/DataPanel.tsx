@@ -39,12 +39,15 @@ function refusedDownload(refused: QueryValue): Download | null {
 function DownloadSection({
   api,
   authUrl,
+  isOwner,
   wait,
   spent,
   refused,
 }: {
   api: AdminApi
   authUrl: string
+  /** The site owner's export holds nothing about reviews. */
+  isOwner: boolean
   /** Seconds until an export is allowed again, as the page was told when it opened. */
   wait: number
   /** Whether that is because the export now open has had all its requests. */
@@ -143,6 +146,7 @@ function DownloadSection({
         {t('downloadTitle')}
       </h2>
       <p className={styles.text}>{t('downloadIncludes')}</p>
+      {!isOwner && <p className={styles.text}>{t('downloadReviews')}</p>}
       <p className={styles.hint}>{t('downloadLimit')}</p>
       <button
         ref={button}
@@ -174,10 +178,16 @@ const NO_LONGER_A_WRITER = new Set<AdminFailure['kind']>([
 function LeaveSection({
   api,
   authUrl,
+  stopped,
+  openWriting,
   onLeft,
 }: {
   api: AdminApi
   authUrl: string
+  /** Whether the site owner has stopped this account, which leaving does not undo. */
+  stopped: boolean
+  /** Whether writing can be started now. */
+  openWriting: boolean
   onLeft(): void
 }) {
   const t = useWriteText()
@@ -252,12 +262,23 @@ function LeaveSection({
     )
   }
 
+  // a stop says more than the switch: it holds whether writing is open or not
+  const [beforePage, afterPage] = t('leaveReading').split('{page}')
+  const intro = stopped ? 'leaveIntroStopped' : openWriting ? 'leaveIntro' : 'leaveIntroClosed'
+
   return (
     <section className={`${styles.card} ${styles.notice}`} aria-labelledby="leave">
       <h2 id="leave" className={styles.noticeTitle}>
         {t('leaveTitle')}
       </h2>
-      <p className={styles.text}>{t('leaveIntro')}</p>
+      <p className={styles.text}>{t(intro)}</p>
+      <p className={styles.text}>
+        {beforePage}
+        <a className={styles.inSentence} href="/me">
+          {t('readerPage')}
+        </a>
+        {afterPage}
+      </p>
       <form className={styles.fields} onSubmit={submit}>
         <fieldset className={`${styles.language} ${styles.fields}`} disabled={sending}>
           <legend className={styles.label}>{t('leaveWhat')}</legend>
@@ -348,6 +369,7 @@ export default function DataPanel({
 
   function reload() {
     heading.focus()
+    setData(null)
     setUnread(null)
     setSlow(false)
     setAttempt((n) => n + 1)
@@ -395,11 +417,29 @@ export default function DataPanel({
           <DownloadSection
             api={api}
             authUrl={authUrl}
+            isOwner={data.isOwner}
             wait={data.retryAfterSeconds}
             spent={data.downloadSpent}
             refused={refusedDownload(refused)}
           />
-          {!data.isOwner && <LeaveSection api={api} authUrl={authUrl} onLeft={done} />}
+          {!data.isOwner &&
+            // an API from before these two fields says nothing of a stop or of the switch
+            (data.stoppedAt !== undefined && typeof data.openWriting === 'boolean' ? (
+              <LeaveSection
+                api={api}
+                authUrl={authUrl}
+                stopped={data.stoppedAt !== null}
+                openWriting={data.openWriting}
+                onLeft={done}
+              />
+            ) : (
+              <div className={`${styles.card} ${styles.notice}`}>
+                <p className={styles.text}>{t('dataFailed')}</p>
+                <button type="button" className={styles.button} onClick={reload}>
+                  {t('retry')}
+                </button>
+              </div>
+            ))}
         </div>
       )}
     </div>
