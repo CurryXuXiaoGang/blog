@@ -158,6 +158,20 @@ GitHub：`e9c33507` 的 `ci` 与 `sdd-check` 通过。`f38a580e` **没有跑任�
 
 结论：**CRITICAL 1、WARNING 0、SUGGESTION 0**。W1、S1–S3 已解决。C1 仍在：tasks 3.3 未勾选，且 `f38a580e` 之后还没有整套 `make check` 与 `make e2e` 的结果，解完冲突后以 GitHub 为准。
 
+### C1 的处理与合入上游之后的检查（2027-01-02，实现方记录，不是新的独立复查）
+
+**C1 已处理**：按协调者指示勾选 tasks 3.3。GitHub 在 `d3ca79ca` 上整套通过；合入上游（PR 62、64、55、65 与 `origin/main` 的 `ce43c7fb`）以后的整套，由归档后这次推送的检查来验证，没过就不合并。合入上游后没有再做新上下文的 verify。
+
+| 本机检查（合入 `ce43c7fb` 之前的 `a755d3d0`） | 结果 |
+|---|---|
+| 后端 `ruff`、`ruff format --check`、`mypy .` | 通过；273 个源文件无问题 |
+| 后端 `pytest`（单元，加后台、权限、审核、资料审核、作者资料、写作、开始写作、开放写作、退出等集成测试） | 2339 passed |
+| 网页 `vitest` 整套、`tsc`、`eslint` | 119 个文件 4331 passed；通过 |
+| `make api-contract` | 通过 |
+| 迁移 | 一个 head（`0021`） |
+
+合入 `ce43c7fb` 并给图标测试的作者种了一篇公开文章之后，只重跑了 `tsc`、`eslint`、`prettier --check` 与 `message-tables`（19 passed）。文章页首屏脚本本机**没有量到**（量的任务自己锁死，已停），由这次推送的检查量。浏览器测试本机没跑。
+
 ## Baseline Compliance
 
 核对人与时间同上，代码 `d3ca79ca`。规划基线 `c49b8619` 之后 `docs/baseline/` 有变化（开放写作、分类导航、能力地图），与本设计没有冲突。
