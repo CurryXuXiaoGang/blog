@@ -101,16 +101,56 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 | `run_account_cleanups` 加全局建议锁后（连同「互相点过赞」） | 4 passed |
 | 去掉这把锁 | 1 failed、2 passed：`[500, 204]`，同一个 `DeadlockDetected`；已还原 |
 
-其余组合不会成环：
-
-- 甲注销与乙退出写作：两边只有「甲关注乙」这一行重合，退出只删关注自己的行，不持有通知要的任何行。两个顺序仍有用例（`关注着对方的作者同时退出`），改代码前就通过。
-- 两人同时退出写作：各自只级联删关注自己的行，两组行不相交。
-- 甲删除自己的数据与乙注销：两边只有「甲关注乙」这一行重合，甲删的其余行乙都不要。
-- 甲关注乙的同时乙关注甲：各插自己的一行，对对方资料取的 `FOR KEY SHARE` 彼此相容。
-
-加锁后「互相点过赞的两位作者同时注销」里的两条通知也变成先后执行，它不再让两边的清理交叠。
+（更正，独立复查查出来的：这里原来写「其余组合不会成环」，不对。甲注销、乙退出写作、丙删除自己的数据三方同时、三人互相关注时会成环，乙得到 500；退出和读者删除数据不走那把全局锁。全局锁本身还有一个问题：一条通知卡住，后面的通知每条占一个连接。做法已换掉，见下一节与 design D29。）
 
 回归：账号通知、关注、点赞、读者数据、作者离开、审核相关的 12 个集成文件 407 passed；`tests/unit` 977 passed；ruff、format、mypy 通过。
+
+### D29 改为按固定顺序锁关注记录（2027-01-02，代码是 `1c69646e`）
+
+独立复查在真实 PostgreSQL 上查出全局建议锁的两个问题（见 design D29）；下面的测试都在 `apps/api/tests/integration/test_author_and_reader.py`。
+
+先红（改生产代码前）：
+
+| 用例 | 结果 |
+|---|---|
+| `…注销_退出_删除自己的数据三方同时` | `[204, 500, 204]`，`psycopg.errors.DeadlockDetected`（乙退出得 500） |
+| `…一条注销卡住时别人照常完成`（只取那一个账号的账号锁停住它） | `TimeoutError`：别人的注销排在全局锁后面 |
+| `…关注记录按账号与作者的顺序锁住`（删除自己的数据、退出写作、注销、站长注销、读者注销） | 5 failed：锁住的是表里的先后，不是 `(user_id, author_id)` |
+| `…移除作者期间不能新关注他`（删除退出、注销） | 改代码前就通过（删资料本身锁住那一行）；它看的是下面「去掉资料那一行的锁」 |
+
+顺序用例的做法：用行锁占住排在中间的一条关注记录，请求停在它上面时，另一个连接用 `FOR UPDATE SKIP LOCKED` 看哪些行还没被锁：只能是排在它后面的和不相关的。
+
+通过（改代码后）：
+
+| 命令 | 结果 |
+|---|---|
+| `pytest` 的 `test_author_and_reader`、`test_account_events`、`test_follows`、`test_author_leave`、`test_reader_data`、`test_reader_erasure`、`test_writing_races`、`test_reactions`、`test_credential_privacy`、`test_review_account_deleted`、`test_review_author_left`、`test_review_privacy`、`test_review_locks`、`test_writing_stops`、`test_leave_while_busy` | 549 passed |
+| `pytest tests/unit` | 1303 passed |
+| `ruff check`、`ruff format --check`、`mypy .` | 通过（281 个文件） |
+
+- 上面的逐对矩阵、「互相关注的两位作者同时注销」「互相点过赞的两位作者同时注销」都在这 549 项里。
+- 后两条现在确实重叠：临时打印 `pg_locks` 里没拿到锁的请求（用完还原），互相点过赞的两条通知同时停在 `INSERT INTO deleted_accounts`；互相关注的两条，一条停在那里，另一条停在 `author_follows` 的行锁上。
+- `test_account_events` 里两个清理的先后跟着改（先作者、后读者），别的断言没动。
+
+改坏再跑（`test_author_and_reader`、`test_account_events`、`test_author_leave`，每种一次，均已还原）：
+
+| 改坏 | 结果 | 抓到它的用例 |
+|---|---|---|
+| 去掉排序 | 5 failed、192 passed | 顺序用例全部 5 个 |
+| 改成只按 `author_id` 排 | 2 failed、195 passed | 顺序用例的退出写作、注销（另 3 个只删一个账号「我关注的」，按 `author_id` 排与原顺序相同） |
+| 两个清理换回先读者后作者 | 4 failed、193 passed | 互相关注同时注销、三方同时、顺序用例的注销、`test_account_events` 的先后 |
+| 去掉资料那一行的 `FOR UPDATE` | 4 failed、193 passed | 移除作者期间不能新关注他（2 个）、作者离开以后退出与关注同时到的「离开在前」（删除、保留匿名） |
+
+两种排序的改坏只有顺序用例抓得到，三方同时等死锁用例抓不到。
+
+随机并发（临时脚本，跑完已删）：6 个作者互相关注（每一对 85%），每轮并发 12 个随机的注销、退出、删除自己的数据、关注或取消，种子 20270102，跑 60 秒。
+
+| 代码 | 轮数 | 死锁（`pg_stat_database.deadlocks` 增量） | 500 |
+|---|---|---|---|
+| `1c69646e` | 188 | 0 | 0（其余为 200、204、401、404、409、429） |
+| 改之前的 `app/`（`cf71dded`，同一脚本与种子，用完还原） | 194 | 1 | 1（退出写作） |
+
+合 main 时要再核对：PR 66 也改了离开和注销，合它时把「资料行、关注行、两个清理的先后」这个顺序再对一遍。
 
 ### Task 6：「喜欢」页签与 /following（2027-01-02，代码是 `e614cd8b`）
 
