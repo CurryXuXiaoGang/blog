@@ -341,7 +341,8 @@ async def test_账号注销后处理作者内容__互相点过赞的两位作者
     await _seed(db_session)
     await _react(db_session, WRITER_B, "hello", "curry-live")
 
-    # each has erased its own reactions, on the other's post too, before either goes on
+    # both are under way at once, yet notices go one at a time (D29): the second waits for the
+    # first to commit before it erases anything
     responses = await overlapped(
         db_session,
         _notify(login_service, WRITER),
