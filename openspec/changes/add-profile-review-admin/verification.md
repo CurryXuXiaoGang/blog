@@ -186,6 +186,6 @@ GitHub（PR 65，`75fe2fb2`）：
 | `tsc --noEmit`、`eslint src e2e`、`prettier --check src e2e`、`ruff`、`mypy`、`make api-contract` | 通过 |
 | `deploy/tests/assert_templates.py` | 退出码 0 |
 | `openspec validate --strict` | 通过 |
-| 端到端 `open-writing-acceptance`、`blog-admin` | 推送时还在排队，结果另补 |
+| `scripts/e2e.sh`，`open-writing-acceptance`、`blog-admin`（`4ae480b5`，排锁） | `22 passed, 1 skipped` |
 
 整套检查等解完与 `main` 的冲突再跑。
