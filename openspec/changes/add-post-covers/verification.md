@@ -5,7 +5,7 @@
 ### Pillow
 
 - 用途：现场把已发布文章里的图缩成列表小图（只在 api 进程里）。
-- 许可证：MIT-CMU。版本 13.0.0（`uv.lock`），是唯一新增的依赖。
+- 许可证：MIT-CMU。版本 13.1.0（`uv.lock`；开始时是 13.0.0，2027-01-02 升级），是唯一新增的依赖。
 - 大小：下载约 7 MB，装好约 22 MB。
 
 ### Task 1: 缩图与内存缓存
@@ -121,13 +121,13 @@
 
 ### 推送之后（2027-01-02，PR 67，第一次推送的提交 09bc88c8）
 
-- GitHub 的 `security` 没通过：`pip-audit` 报 Pillow 13.0.0 有 CVE-2026-137940，没有修好的版本。按 design D35 不豁免，出了新版就升级重跑；在那之前这一项是红的。
+- GitHub 的 `security` 没通过：`pip-audit` 报 Pillow 13.0.0 有 CVE-2026-137940，没有修好的版本。按 design D35 没有豁免，后来升到 13.1.0（见「升级 Pillow 与最后一次合并」）。
 - 这一项停下以后，后面的步骤在 GitHub 上没有跑。本机补跑：gitleaks 扫要推送的提交，没有发现；`pnpm audit --audit-level=high` 没有高危，有 4 个中等的（本次没改网页依赖）。`actionlint` 没有补跑，本次没改工作流。
 - 新加测试「缩图不加载图片运算模块」：一开始就通过，用来守住它；临时让代码导入 ImageMath，1 failed，复原后通过。`uv run pytest tests/unit/test_thumbnails.py` → 51 passed。
 
-### 复查后的修改（2027-01-02，还没推送，和 Pillow 升级一起推）
+### 复查后的修改（2027-01-02，和 Pillow 升级一起推）
 
-- GitHub 在 7334d94d 上：`make-check` 通过；`e2e` 832 passed、10 skipped，文章页首屏脚本 152902 字节；`security` 仍因 CVE-2026-137940 没通过（design D35）。09bc88c8 的 `make-check`、`e2e` 也通过。
+- GitHub 在 7334d94d 上：`make-check` 通过；`e2e` 832 passed、10 skipped，文章页首屏脚本 152902 字节；`security` 当时因 CVE-2026-137940 没通过（design D35）。09bc88c8 的 `make-check`、`e2e` 也通过。
 - 提前加载 WebP 的读取代码（design D36）。先写测试「缩图只加载用得到的格式」：1 failed（多出几十种格式），改后通过。样本含一张要摆正方向的照片。
 - `uv run pytest tests/unit/test_thumbnails.py` → 52 passed；`tests/integration/test_media_thumbnails.py` → 19 passed；`uv run mypy .`、`uv run ruff check .`、`uv run ruff format --check .` 无问题。
 - 用时的实测数字从记录里去掉，只写有上限、超过就停（协调者要求）。
@@ -135,3 +135,18 @@
   - 「小图不带拍摄地点与设备」：JPEG、PNG、WebP 三种原图里放上地点与设备。临时把原图的信息写进小图 → 3 failed，别的照常通过；复原后通过。
   - 「同一页提到同一张图只有图的主人有」：两位作者和站长的文章在同一页，提到同一张图。临时去掉 `cover_urls` 里的归属判断 → 1 failed、8 passed；复原后通过。
   - 补完以后 `tests/unit/test_thumbnails.py` 55 passed，`tests/integration/test_post_covers.py` 9 passed；`mypy`、`ruff check`、`ruff format --check` 无问题。
+
+### 升级 Pillow 与最后一次合并（2027-01-02）
+
+- Pillow 13.0.0 → 13.1.0，最低版本写成 13.1.0。Python 3.14 的 linux arm64（后端镜像）与 amd64（GitHub）的轮子都已发布，装的是轮子，没有从源码编译；镜像里 `PIL.__version__` 是 13.1.0。漏洞库（OSV、PyPI）里 13.1.0 没有已知漏洞，`security` 应当通过，以 GitHub 的结果为准。
+- 更新说明里和这里有关的：缩小、渐进式 JPEG、读取与保存 JPEG、静态 WebP、GIF 都只有安全与省内存的修正，用法没有变；不兼容的一处是减色的默认算法，这里不用。
+- 缩图最慢的三种样本，新旧两版交替着量（容器 `--cpus 0.25 --memory 1g`，同一份代码，各 6 次，其中一种另加 12 次）：没有明显变慢；个别特别慢的几次两版都有，是电脑忙。小图都做得出来，多占的内存仍在 120 MB 以内。
+- 后端镜像 458 MB → 459 MB。
+- 合并 origin/main（先 a61260fb，再到最新），没有冲突。MODIFIED「公开文章列表接口」仍只差 coverImageUrl。没有新的界面文字。
+- 合并后失败过一条：「等待审核的改动里的图」，先是 403「写作暂时关闭」，再是审核时没有资料。原因是 main 新加了写作开关和「作者要有资料才能通过」，测试里照别的测试的做法打开开关、建资料后通过；临时去掉「要被已发布的文章引用」这个条件，它会失败（得到 200），复原后通过。
+- 后端一份一份跑：`test_layering` 1、`test_thumbnails` 55、`test_images` 130、`test_cover_candidates` 141、`test_post_covers` 9、`test_media_thumbnails` 19、`test_review_privacy` 6、`test_media_serving` 36、`test_media_in_flight` 59、`test_post_list_api` 48、`test_post_list_sort_api` 25、`test_post_detail_api` 28，全部通过。`mypy`、`ruff check`、`ruff format --check` 无问题。
+- 网页：相关 9 个文件 255 passed；`tsc --noEmit`、`eslint src e2e`、`prettier --check src e2e` 退出 0。
+- 浏览器（自己那套 compose）：`post-covers`、`post-listing`、`post-quality`、`ranking` → 93 passed、4 skipped（截图用例）。比上次少一条，是 main 删掉的「文章页上的作者名不在例外内」。
+- 截图重拍 13 张，和样图比过：小图位置、大小、标签都没变，没有横向滚动，手机上没有请求小图。
+- 文章页首屏脚本：main a61260fb 在 GitHub 上 153301 字节，合并后本机 153483 字节，多 182，上限 153600。逐个比过文章页加载的代码模块：两边都是同样的 134 个，没有小图的代码；差别来自打包时分进的文件不同。
+

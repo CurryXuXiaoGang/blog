@@ -23,10 +23,11 @@ from tests.integration.admin_client import (
     WRITER_B,
     add_writer,
     admin_client,
+    open_writing_in,
     publish_as_owner_approved,
     same_app_client,
 )
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 from tests.integration.test_media_serving import (
     _ADMIN_MEDIA,
     _NOW,
@@ -197,7 +198,9 @@ async def test_列表里的小图__没更新的改动(
 async def test_列表里的小图__等待审核的改动里的图(
     app: FastAPI, postgres_url: str, db_session: AsyncSession
 ) -> None:
+    open_writing_in(app)
     await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     async with (
         admin_client(postgres_url, app=app, sub=WRITER) as writer,
         same_app_client(app, sub=None) as anonymous,
