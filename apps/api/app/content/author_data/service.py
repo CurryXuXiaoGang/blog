@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.content.author_data import export, repositories
 from app.content.author_data.schemas import MyData
+from app.content.authors.repositories import has_been_published
 from app.content.media.models import Media
 from app.content.media.service import RECOVERY, object_key, trash_key
 from app.content.review.repositories import delete_reviews_of
@@ -38,13 +39,16 @@ async def remove_author(session: AsyncSession, user_id: str, *, keep_published: 
     await lock_member(session, user_id, exclusive=True)
     # by hand: the working copies they refer to stay as rows, so nothing would cascade
     await delete_reviews_of(session, user_id)
+    # asked before the posts change owner
+    seen_by_readers = await has_been_published(session, user_id)
     if keep_published:
         await repositories.keep_published(session, user_id)
     await repositories.remove_posts(session, user_id)
     await repositories.remove_working_copies(session, user_id)
     await repositories.remove_media(session, user_id)
-    for handle in await repositories.list_handles(session, user_id):
-        await repositories.retire_handle(session, handle)
+    if seen_by_readers:  # an address nobody ever saw is simply free again
+        for handle in await repositories.list_handles(session, user_id):
+            await repositories.retire_handle(session, handle)
     await repositories.delete_profile(session, user_id)
     await repositories.delete_member(session, user_id)
 

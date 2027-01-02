@@ -37,6 +37,7 @@ from tests.integration.author_content import (
     SITE_OWNED,
     Rows,
     add_reviews,
+    assert_address_free,
     image_row,
     rows_of,
     seed_others,
@@ -322,6 +323,35 @@ async def test_账号注销后处理作者内容__直接注销(
     for secret in (WRITER, PEN_NAME, "林一"):
         assert secret not in stored
     assert [row["user_id"] for row in rows["authors"]] == [WRITER_B]
+
+
+async def test_退出后只保留主页地址__没公开过的账号注销(
+    postgres_url: str, db_session: AsyncSession
+) -> None:
+    await seed_writer(db_session)
+    db_session.add(working_copy(WRITER))
+    await db_session.commit()
+    await add_reviews(db_session, WRITER)  # sent in, and never approved
+
+    async with _notices(postgres_url, build_app(postgres_url)) as client:
+        assert await _notify(client, WRITER) == 204
+
+    await assert_address_free(db_session, "linyi")
+
+
+@pytest.mark.parametrize("status", ["published", "unpublished"])
+async def test_退出后只保留主页地址__公开过的账号注销(
+    postgres_url: str, db_session: AsyncSession, status: str
+) -> None:
+    await seed_writer(db_session)
+    await make_post(db_session, "mine", status=status, published_at=AT, user_id=WRITER)
+
+    async with _notices(postgres_url, build_app(postgres_url)) as client:
+        assert await _notify(client, WRITER) == 204
+
+    rows = await stored_rows(db_session)
+    assert [row["handle"] for row in rows["retired_handles"]] == ["linyi"]
+    assert rows["author_profiles"] == []
 
 
 @pytest.mark.parametrize("state", ["等待", "被退回"])

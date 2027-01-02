@@ -9,6 +9,8 @@ from typing import Any
 from sqlalchemy import Table, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.author_data import repositories
+from app.content.authors.models import AuthorProfile
 from app.content.interactions.models import PostViewCount
 from app.content.media.models import Media
 from app.content.models import PostWorkingCopy
@@ -179,3 +181,11 @@ async def seed_others(session: AsyncSession) -> None:
 async def seed_writer(session: AsyncSession) -> None:
     await make_profile(session, "linyi", PEN_NAME, user_id=WRITER, bio=BIO)
     await add_writer(session, WRITER)
+
+
+async def assert_address_free(session: AsyncSession, handle: str) -> None:
+    """Nothing holds the page address, and another writer can be given it at once."""
+    assert (await stored_rows(session))["retired_handles"] == []
+    assert await repositories.is_handle_retired(session, handle) is False
+    session.add(AuthorProfile(user_id=WRITER_B, handle=handle, name="别人", bio=""))
+    await session.commit()

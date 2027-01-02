@@ -1,4 +1,4 @@
-"""Leaving: what a writer wrote goes, the page address stays taken, the owner's stays as it was.
+"""Leaving: what a writer wrote goes, an address readers saw stays taken, the owner's stays.
 
 Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve.
 """
@@ -54,6 +54,7 @@ from tests.integration.author_content import (
     SITE_OWNED,
     add_reviews,
     age_times,
+    assert_address_free,
     image_row,
     owned_tables,
     rows_of,
@@ -394,6 +395,7 @@ async def test_退出后只保留主页地址__保留地址(
     app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
+    await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
 
     await _leave(writer)
 
@@ -409,6 +411,7 @@ async def test_退出后只保留主页地址__地址判定为不可用(
     writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     await seed_writer(db_session)
+    await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
 
     await _leave(writer)
 
@@ -418,6 +421,7 @@ async def test_退出后只保留主页地址__地址判定为不可用(
 
 async def test_退出后只保留主页地址__重复处理不报错(db_session: AsyncSession) -> None:
     await seed_writer(db_session)
+    await make_post(db_session, "mine", published_at=AT, user_id=WRITER)
 
     for _ in range(2):
         await service.remove_author(db_session, WRITER, keep_published=False)
@@ -441,6 +445,39 @@ async def test_退出后只保留主页地址__资料改名不再改动停用的
 
     assert response.status_code == 200, response.text
     assert await db_session.scalar(query) == before
+
+
+@pytest.mark.parametrize("way", [_leave, _keep], ids=["删除全部", "保留匿名"])
+async def test_退出后只保留主页地址__从没公开过的地址(
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: Callable[[httpx.AsyncClient], Awaitable[None]],
+) -> None:
+    await seed_writer(db_session)
+    await _create(writer, "draft", _BODY)
+    await add_reviews(db_session, WRITER)  # sent in, and never approved
+
+    await way(writer)
+
+    await assert_address_free(db_session, "linyi")
+
+
+@pytest.mark.parametrize("status", ["published", "unpublished"])
+@pytest.mark.parametrize("way", [_leave, _keep], ids=["删除全部", "保留匿名"])
+async def test_退出后只保留主页地址__公开过的地址(
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    way: Callable[[httpx.AsyncClient], Awaitable[None]],
+    status: str,
+) -> None:
+    await seed_writer(db_session)
+    await make_post(db_session, "mine", status=status, published_at=AT, user_id=WRITER)
+
+    await way(writer)
+
+    rows = await stored_rows(db_session)
+    assert [row["handle"] for row in rows["retired_handles"]] == ["linyi"]
+    assert rows["author_profiles"] == []
 
 
 @pytest.mark.parametrize("state", ["等待", "被退回"])
