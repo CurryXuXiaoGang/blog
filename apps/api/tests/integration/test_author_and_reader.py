@@ -623,7 +623,7 @@ async def test_账号注销后处理作者内容__通知在前时本人的点击
 ) -> None:
     await _seed(db_session)
 
-    # the notice is held at its last statement
+    # the notice is held where it writes `authors`, already holding the account's lock
     notified, clicked = await overlapped(
         db_session,
         _notify(login_service, WRITER),
