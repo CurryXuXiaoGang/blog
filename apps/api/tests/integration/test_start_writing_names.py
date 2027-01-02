@@ -156,3 +156,41 @@ async def test_开始写作__与退出_注销_站长通过资料同时没有死�
     )
 
     assert all(answer.is_success for answer in answers), [a.text for a in answers]
+
+
+async def test_开始写作__新开始的人在公开页面里找不到(
+    site: _Site, newcomer: httpx.AsyncClient
+) -> None:
+    started = await _start(newcomer, "Anna")
+    again = await _start(newcomer, "Anna")
+
+    assert (started.status_code, again.status_code) == (201, 200)
+    for answer in (started, again):
+        mine = answer.json()
+        assert (mine["proposal"], mine["isPublic"], mine["awaitsFirstPost"]) == (None, False, True)
+    async with same_app_client(site.app, sub=None) as reader:
+        assert "linyi" not in (await reader.get("/api/v1/authors")).text
+        assert (await reader.get("/api/v1/authors/linyi")).status_code == 404
+        assert "/authors/linyi/" not in (await reader.get("/api/v1/sitemap.xml")).text
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "已注销的作者 · Former author",
+        "未署名 · Unsigned",
+        "已注销的作者 Former author",
+        "未署名·unsigned",
+        "\u672a\u7f72\u540d \u00b7 Un\u0455igned",
+    ],
+    ids=ascii,
+)
+async def test_改笔名__订阅源的两整句与形近写法谁都不能用(
+    site: _Site, newcomer: httpx.AsyncClient, name: str
+) -> None:
+    reserved = [("name", "name_reserved", "这个笔名是保留名，不能使用")]
+
+    assert _errors(await _start(newcomer, name)) == reserved
+    assert _errors(await site.save(name)) == reserved
+    theirs = {"name": name, "bio": ""}
+    assert _errors(await site.owner.put("/api/v1/admin/profile", json=theirs)) == reserved

@@ -118,7 +118,9 @@ def _name_error(name: str, *, by_owner: bool) -> FieldError | None:
         message = f"笔名要 1 到 {_LONGEST_NAME} 个字符"
         return FieldError(field="name", code="name_length", message=message)
     reserved = name.casefold() in _NOT_FOR_THE_OWNER
-    if reserved or (not by_owner and names.is_reserved(name)):
+    # what passes for a whole signature of the feed is kept from everyone as the signature is
+    feed = any(names.alike(name, signed) for signed in (FEED_FORMER_AUTHOR, FEED_UNSIGNED))
+    if reserved or feed or (not by_owner and names.is_reserved(name)):
         message = "这个笔名是保留名，不能使用"
         return FieldError(field="name", code="name_reserved", message=message)
     return None
