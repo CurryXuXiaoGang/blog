@@ -758,17 +758,19 @@ deploy/deploy.sh rollback <标签>
 | `update-guest-post-display`（PR 39） | 没有资料的作者，文章在订阅源和结构化数据里可能署成站长或站点；别人文章里的外站图片会让读者的浏览器去连陌生网站 |
 | `add-post-review`（PR 42） | 名单里开了两步验证的人不经审核就能直接公开文章；等待审核的文章没有页面能处理 |
 | `add-open-writing` 自己 | 不认停写记录：被停写而开了两步验证的人又能写；注销通知不删停写记录，会留下账号编号 |
+| `add-profile-review`（PR 62） | 作者改笔名和简介会立即公开，不经站长通过；等待通过的修改没有地方处理 |
 
-回滚前逐项确认目标标签包含它们。标签就是提交号，前三条各打印一行「包含」才算通过；第四条没有任何输出即包含：
+回滚前逐项确认目标标签包含它们。标签就是提交号，打印「包含」或没有任何输出才算通过：前三条打印「包含」，后两条没有输出即包含：
 
 ```bash
 git merge-base --is-ancestor 804567f4 <标签> && echo "包含 add-author-data-rights"
 git merge-base --is-ancestor 3b35bfda <标签> && echo "包含 update-guest-post-display"
 git merge-base --is-ancestor 45640519 <标签> && echo "包含 add-post-review"
 git cat-file -e <标签>:apps/api/app/content/authors/start_service.py
+git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
 ```
 
-打开开关之前，带这四项的版本要先发布完、旧任务全部换掉。
+打开开关之前，带这五项的版本要先发布完、旧任务全部换掉。
 
 ### 人工核对注销漏删的账号编号
 
