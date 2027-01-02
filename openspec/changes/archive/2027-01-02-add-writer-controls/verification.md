@@ -185,6 +185,8 @@ GitHub：`e9c33507` 的 `ci` 与 `sdd-check` 通过。`f38a580e` **没有跑任�
 
 结论：**CRITICAL 0、WARNING 0、SUGGESTION 0**。C1 已由实现方勾选。合并后的整套以 GitHub run 53253431551（`00e303ce`）为准；写这一节时 `security`、`check` 通过，`make-check`、`e2e` 还在跑。
 
+补记（PR 63 合并后）：该 run 最后 `make-check`、`e2e`、`security` 三项通过，`sdd-check` 也通过；PR 63 以 `8a548ddc` 合入 `main`。
+
 ## Baseline Compliance
 
 核对人与时间同上，代码 `d3ca79ca`。规划基线 `c49b8619` 之后 `docs/baseline/` 有变化（开放写作、分类导航、能力地图），与本设计没有冲突。
