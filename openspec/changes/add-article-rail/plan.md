@@ -113,7 +113,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 2.1
 - Proves: post-reading / 文章页版面（宽屏、手机、手机横过来、没有刘海的手机与别的页面）、文章页互动栏（打开时不跳、提示不推动内容、底栏不挡东西、名字状态与点击范围、中文界面、英文界面、脚本没下来）
 - Files: Modify `web/src/app/posts/[slug]/{page.tsx,page.test.tsx}`（`viewport`）、`web/src/app/globals.css`、`web/src/features/post-reading/{ArticleView.tsx,post.module.css}`、`post-reactions/rail.module.css`、`web/e2e/{post-reading,post-reactions}.spec.ts`
-- Interfaces: Consumes `rail`。结构固定为 `article.page > [rail, div.article]`；`div.article`（现有网格）依次是目录侧栏、`div.sheet`（header、折叠目录、正文）、关于作者、children。无 `rail`（预览）时只有 `div.article`。
+- Interfaces: Consumes `rail`。结构固定为 `article.page > [rail, div.article]`；`div.article`（现有网格）依次是 `div.sheet`（header、折叠目录、正文）、目录侧栏、关于作者、children（design D26）。无 `rail`（预览）时只有 `div.article`。
 - 决定:
   - 更窄：`.page` 是纵向 flex，栏 `order: 1`，`position: sticky; bottom: 0`。**包含块是 `article.page`**，它止于上下篇，所以读到末尾栏停在文章下面、盖不到页脚。横排、每个按钮等宽、底色 `var(--surface)`、上边线、用 `margin-inline: calc(-1 * var(--page-gutter))` 左右铺满（栏的祖先都不能设 `overflow: hidden/auto/scroll`，否则 `sticky` 不再跟着屏幕；有横向溢出就改宽度，不要裁掉）、`padding-bottom: env(safe-area-inset-bottom)`。
   - `:global(html):has(.rail)` 在 1023.98px 以下设 `scroll-padding-bottom`（栏高 + 安全区）。
