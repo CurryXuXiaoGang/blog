@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
-import { listPosts, listTags } from '@/lib/api-client'
+import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
+import { getOpenWriting, listPosts, listTags } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import TagsPage, { generateMetadata } from './page'
 
-vi.mock('@/lib/api-client', () => ({ listPosts: vi.fn(), listTags: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({
+  getOpenWriting: vi.fn(),
+  listPosts: vi.fn(),
+  listTags: vi.fn(),
+}))
+vi.mock('@/lib/account/AccountEntryProvider', () => ({ useAccountEntry: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -78,7 +84,22 @@ function givenRequest(acceptLanguage: string) {
   vi.mocked(headers).mockResolvedValue({ get: () => acceptLanguage } as never)
 }
 
+function givenReader(entry: 'signed-in' | 'signed-out') {
+  vi.mocked(useAccountEntry).mockReturnValue({ entry, authUrl: 'https://auth.example' })
+}
+
+/** What the API says about open writing: 404 is its answer while it is switched off. */
+function givenOpenWriting(status: 200 | 404 | 500) {
+  const response = new Response(null, { status })
+  vi.mocked(getOpenWriting).mockResolvedValue(
+    (status === 200 ? { data: {}, response } : { error: {}, response }) as never,
+  )
+}
+
 beforeEach(() => {
+  givenReader('signed-out')
+  vi.mocked(getOpenWriting).mockReset()
+  givenOpenWriting(404)
   listTagsMock.mockReset()
   listPostsMock.mockReset()
   givenRequest('zh-CN')
@@ -796,5 +817,87 @@ describe('列表每项的内容', () => {
       `/tags?${new URLSearchParams({ name: '树莓派' })}`,
     )
     expect(item.querySelector('time')).toBeNull()
+  })
+})
+
+describe('分类页的写文章入口', () => {
+  const writeLink = (name = '写文章') => screen.queryByRole('link', { name })
+  const givenCategory = () => {
+    givenTags({ name: '软件', count: 1 })
+    givenPosts([post('a', '甲')])
+  }
+
+  it.each([
+    ['zh', '写文章'],
+    ['en', 'Write'],
+  ] as const)('首页的写文章入口 / 开启时没登录也有写文章（%s）', async (lang, name) => {
+    givenOpenWriting(200)
+    givenCategory()
+    render(<LanguageProvider initialLang={lang}>{await open({ name: '软件' })}</LanguageProvider>)
+
+    expect(writeLink(name)!.getAttribute('href')).toContain('/login?next=')
+  })
+
+  it('首页的写文章入口 / 关着时只给登录的人：登录后指向 /write', async () => {
+    givenReader('signed-in')
+    givenCategory()
+    await renderTags({ name: '软件' })
+
+    expect(writeLink()).toHaveAttribute('href', '/write')
+  })
+
+  it('首页的写文章入口 / 关着时只给登录的人：没登录看不到', async () => {
+    givenCategory()
+    await renderTags({ name: '软件' })
+
+    expect(writeLink()).not.toBeInTheDocument()
+    expect(document.querySelector('a[href^="/write"]')).toBeNull()
+  })
+
+  it.each([
+    ['没有文章', () => givenPosts([])],
+    [
+      '读不出来',
+      () => listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never),
+    ],
+  ])('首页的写文章入口 / 列表%s时照样有', async (_, givenList) => {
+    givenOpenWriting(200)
+    givenTags({ name: '软件', count: 1 })
+    givenList()
+    await renderTags({ name: '软件' })
+
+    expect(writeLink()).toBeInTheDocument()
+  })
+
+  it.each([
+    [500, [{ level: 'warn', event: 'read-failed', page: 'tags', reason: 500 }]],
+    [404, []],
+  ] as const)('首页的写文章入口 / 开关读不出来：%s', async (status, lines) => {
+    const logged: string[] = []
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      logged.push(String(chunk))
+      return true
+    })
+    givenOpenWriting(status)
+    givenCategory()
+    await renderTags({ name: '软件' })
+
+    expect(writeLink()).not.toBeInTheDocument()
+    expect(logged.map((line) => JSON.parse(line) as object)).toMatchObject(lines)
+    expect(logged).toHaveLength(lines.length)
+  })
+
+  it.each([
+    ['普通标签页', { name: '树莓派' }],
+    ['/tags', {}],
+  ])('首页的写文章入口 / 其他页面照旧没有：%s不读开关', async (_, search) => {
+    givenReader('signed-in')
+    givenOpenWriting(200)
+    givenTags({ name: '树莓派', count: 1 })
+    givenPosts([post('a', '甲')])
+    await renderTags(search)
+
+    expect(writeLink()).not.toBeInTheDocument()
+    expect(getOpenWriting).not.toHaveBeenCalled()
   })
 })

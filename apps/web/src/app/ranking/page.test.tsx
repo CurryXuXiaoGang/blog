@@ -2,12 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { cookies, headers } from 'next/headers'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
-import { listPosts } from '@/lib/api-client'
+import { getOpenWriting, listPosts } from '@/lib/api-client'
 import { LanguageProvider, useI18n } from '@/lib/i18n/LanguageProvider'
 import type { Lang } from '@/lib/i18n/lang'
 import RankingPage, { generateMetadata } from './page'
 
-vi.mock('@/lib/api-client', () => ({ listPosts: vi.fn() }))
+vi.mock('@/lib/api-client', () => ({ getOpenWriting: vi.fn(), listPosts: vi.fn() }))
 vi.mock('@/lib/account/AccountEntryProvider', () => ({ useAccountEntry: vi.fn() }))
 vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
 vi.mock('next/navigation', async (importOriginal) => ({
@@ -101,8 +101,18 @@ function givenReader(entry: 'signed-in' | 'signed-out') {
   vi.mocked(useAccountEntry).mockReturnValue({ entry, authUrl: 'https://auth.example' })
 }
 
+/** What the API says about open writing: 404 is its answer while it is switched off. */
+function givenOpenWriting(status: 200 | 404 | 500) {
+  const response = new Response(null, { status })
+  vi.mocked(getOpenWriting).mockResolvedValue(
+    (status === 200 ? { data: {}, response } : { error: {}, response }) as never,
+  )
+}
+
 beforeEach(() => {
   givenReader('signed-out')
+  vi.mocked(getOpenWriting).mockReset()
+  givenOpenWriting(404)
   listPostsMock.mockReset()
   givenRequest('zh-CN')
   document.title = ''
@@ -300,13 +310,68 @@ describe('排行榜', () => {
     expect(screen.getByText('No reads yet')).toBeInTheDocument()
   })
 
-  it('首页的写文章入口 / 只在首页：登录后的排行榜没有「写文章」', async () => {
+  it('首页的写文章入口 / 分类页与排行榜：登录后的排行榜有「写文章」', async () => {
     givenReader('signed-in')
+    given([post('a', '甲')])
+    await openAt()
+
+    expect(screen.getByRole('link', { name: '写文章' })).toHaveAttribute('href', '/write')
+  })
+
+  it.each([
+    ['zh', '写文章'],
+    ['en', 'Write'],
+  ] as const)('首页的写文章入口 / 开启时没登录也有写文章（%s）', async (lang, name) => {
+    givenOpenWriting(200)
+    given([post('a', '甲')])
+    render(
+      <LanguageProvider initialLang={lang}>
+        {await RankingPage({ searchParams: Promise.resolve({}) })}
+      </LanguageProvider>,
+    )
+
+    expect(screen.getByRole('link', { name }).getAttribute('href')).toContain('/login?next=')
+  })
+
+  it('首页的写文章入口 / 关着时只给登录的人：没登录看不到', async () => {
     given([post('a', '甲')])
     await openAt()
 
     expect(screen.queryByRole('link', { name: '写文章' })).not.toBeInTheDocument()
     expect(document.querySelector('a[href^="/write"]')).toBeNull()
+  })
+
+  it.each([
+    ['没有文章', () => given([], 0)],
+    [
+      '读不出来',
+      () => listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never),
+    ],
+  ])('首页的写文章入口 / 列表%s时照样有', async (_, givenList) => {
+    quietLog()
+    givenOpenWriting(200)
+    givenList()
+    await openAt()
+
+    expect(screen.getByRole('link', { name: '写文章' })).toBeInTheDocument()
+  })
+
+  it.each([
+    [500, [{ level: 'warn', event: 'read-failed', page: 'ranking', reason: 500 }]],
+    [404, []],
+  ] as const)('首页的写文章入口 / 开关读不出来：%s', async (status, lines) => {
+    const logged: string[] = []
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      logged.push(String(chunk))
+      return true
+    })
+    givenOpenWriting(status)
+    given([post('a', '甲')])
+    await openAt()
+
+    expect(screen.queryByRole('link', { name: '写文章' })).not.toBeInTheDocument()
+    expect(logged.map((line) => JSON.parse(line) as object)).toMatchObject(lines)
+    expect(logged).toHaveLength(lines.length)
   })
 
   it('排行榜 / 署名：没有资料不显示', async () => {

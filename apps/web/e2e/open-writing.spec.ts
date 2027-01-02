@@ -15,8 +15,10 @@ import {
   seedAuthor,
   seedPosts,
   seedWriter,
+  setViews,
   stopWriter,
 } from './seed'
+import { expectSamePage } from './same-page'
 import { boxOf, expectNoOverlap, expectTapTarget } from './tap'
 
 const SITE = 'http://localhost:3100'
@@ -25,6 +27,12 @@ const ONE_PERSONS_BLOG = /curry\s*的(个人)?博客|curry(['’]|&#x27;)s\s+(pe
 const PAGES = ['/write/start', '/write/guidelines']
 const TAG_PAGE = `/tags?name=${encodeURIComponent('样例')}`
 const OTHER_PAGES = ['/posts/e2e-open/', '/tags', TAG_PAGE, '/archive', '/subscribe']
+/** The pages with the link to the writing page. */
+const LIST_PAGES = [
+  ['首页', '/'],
+  ['分类页', `/tags?name=${encodeURIComponent('软件')}`],
+  ['排行榜', '/ranking'],
+] as const
 
 const WORDS = {
   zh: {
@@ -63,10 +71,12 @@ const main = (page: Page) => page.getByRole('main')
 const toWriting = (page: Page) => page.locator('a[href*="/write"], a[href*="%2Fwrite"]')
 
 /** The header has settled: before that, nothing that depends on the answer could have changed. */
-async function expectSettled(page: Page, signedIn: boolean): Promise<void> {
+async function expectSettled(page: Page, signedIn: boolean, lang = 'zh'): Promise<void> {
   // The account link is there, unseen, before the answer too, so here it has to be visible.
   if (signedIn) {
-    await expect(page.getByRole('banner').getByRole('link', { name: '账号' })).toBeVisible()
+    await expect(
+      page.getByRole('banner').getByRole('link', { name: lang === 'en' ? 'Account' : '账号' }),
+    ).toBeVisible()
   }
   const loginLinks = page.locator(`body > header a[href^="${AUTH}/login"]`)
   await expect(loginLinks).toHaveCount(signedIn ? 0 : 2)
@@ -435,52 +445,129 @@ test.describe('开放写作开着', () => {
       page,
     }) => {
       if (signedIn) await newcomer(context)
-      for (const path of OTHER_PAGES) {
+      for (const path of [...OTHER_PAGES, '/search?q=x', '/authors/curry/']) {
         await page.goto(path)
         await expect(main(page).getByRole('heading', { level: 1 })).toBeVisible()
         await expectSettled(page, signedIn)
         await expect(toWriting(page), path).toHaveCount(0)
       }
-      await page.goto('/')
+      // An ordinary tag has no most liked list: the address is no page, and has no link either.
+      expect((await page.goto(`${TAG_PAGE}&sort=hot`))?.status()).toBe(404)
       await expectSettled(page, signedIn)
-      await expect(page.locator('main').getByRole('link', { name: '写文章' })).toHaveCount(1)
-      await expect(toWriting(page)).toHaveCount(1)
+      await expect(toWriting(page)).toHaveCount(0)
+      for (const [, path] of LIST_PAGES) {
+        await page.goto(path)
+        await expectSettled(page, signedIn)
+        await expect(main(page).getByRole('link', { name: '写文章' }), path).toHaveCount(1)
+        await expect(toWriting(page), path).toHaveCount(1)
+      }
     })
   }
 
-  for (const width of [320, 390, 1280]) {
+  for (const [where, path] of LIST_PAGES) {
     for (const lang of ['zh', 'en'] as const) {
-      for (const colorScheme of ['light', 'dark'] as const) {
-        test(`写文章入口的版式 / 各种宽度下不挤，没登录（${width}px ${lang} ${colorScheme}）`, async ({
+      for (const signedIn of [false, true]) {
+        const who = signedIn ? '已登录' : '没登录'
+        test(`首页的写文章入口 / 开启时点写文章（${where} ${lang}，${who}）`, async ({
           context,
           page,
         }) => {
-          await page.setViewportSize({ width, height: 800 })
-          await page.emulateMedia({ colorScheme })
           await context.addCookies([{ name: 'blog_lang', value: lang, url: SITE }])
-          await page.goto('/')
-          await expectSettled(page, false)
-          const link = toWriting(page)
-          await expect(link).toHaveText(WORDS[lang].entry)
-          await expect(link).toHaveAttribute('href', /\/login\?next=/)
+          if (signedIn) await newcomer(context)
+          else await loginPage(page, context)
+          await page.goto(path)
+          await expectSettled(page, signedIn, lang)
 
-          const lines = await link.evaluate((el) => {
-            const range = document.createRange()
-            range.selectNodeContents(el)
-            return range.getClientRects().length
-          })
-          expect(lines).toBe(1)
-          const heading = main(page).getByRole('heading', { level: 1 })
-          const [box, title] = [await boxOf(link), await boxOf(heading)]
-          expect(
-            Math.abs(box.y + box.height / 2 - (title.y + title.height / 2)),
-          ).toBeLessThanOrEqual(1)
-          expect(box.x).toBeGreaterThanOrEqual(title.x + title.width)
-          await expectNoOverlap(link, heading)
-          await expectNoOverlap(link, page.locator('main form'))
-          await expectTapTarget(page, link)
-          await expectSound(page, 'home')
+          const entry = main(page).getByRole('link', { name: WORDS[lang].entry, exact: true })
+          await expect(entry).toHaveAttribute(
+            'href',
+            signedIn ? '/write' : `${AUTH}/login?next=${encodeURIComponent(`${SITE}/write`)}`,
+          )
+          await entry.click()
+
+          await expect(page).toHaveURL('/write')
         })
+      }
+    }
+  }
+
+  test('首页的写文章入口 / 开启时分类页与排行榜的最热、第二页、没有文章', async ({ page }) => {
+    const more = Array.from({ length: 11 }, (_, i) => ({
+      slug: `more-${i}`,
+      title: `分页样例 ${i}`,
+      publishedAt: `2026-02-${String(i + 1).padStart(2, '0')}T00:00:00Z`,
+      tags: ['软件'],
+    }))
+    seedPosts(more)
+    for (const [i, { slug }] of more.entries()) setViews(slug, 10 + i)
+    const category = LIST_PAGES[1][1]
+
+    for (const path of [
+      `${category}&sort=hot`,
+      `${category}&page=2`,
+      `${category}&sort=hot&page=2`,
+      `/tags?name=${encodeURIComponent('硬件')}`,
+      '/ranking?page=2',
+    ]) {
+      expect((await page.goto(path))?.status(), path).toBe(200)
+      await expectSettled(page, false)
+      await expect(toWriting(page), path).toHaveText('写文章')
+      await expect(toWriting(page), path).toHaveAttribute('href', /\/login\?next=/)
+    }
+  })
+
+  test('首页的写文章入口 / 开启时初始页面与登录 Cookie 无关', async ({ request }) => {
+    const token = await request.get('http://127.0.0.1:5175/e2e/token?sub=e2e-newcomer&mfa=0')
+    const cookie = `cx_access=${((await token.json()) as { token: string }).token}`
+    for (const [, path] of LIST_PAGES) {
+      const anonymous = await request.get(path)
+      const signedIn = await request.get(path, { headers: { Cookie: cookie } })
+
+      expect(anonymous.status(), path).toBe(200)
+      expect(signedIn.status(), path).toBe(200)
+      const [without, withCookie] = [await anonymous.text(), await signedIn.text()]
+      expectSamePage(withCookie, without)
+      expect(without.match(/<a\b[^>]*href="\/write"/g), path).toHaveLength(1)
+    }
+  })
+
+  for (const [where, path] of LIST_PAGES) {
+    // The home page's cases keep their names.
+    const suffix = path === '/' ? '' : ` ${where}`
+    for (const width of [320, 390, 1280]) {
+      for (const lang of ['zh', 'en'] as const) {
+        for (const colorScheme of ['light', 'dark'] as const) {
+          test(`写文章入口的版式 / 各种宽度下不挤，没登录（${width}px ${lang} ${colorScheme}${suffix}）`, async ({
+            context,
+            page,
+          }) => {
+            await page.setViewportSize({ width, height: 800 })
+            await page.emulateMedia({ colorScheme })
+            await context.addCookies([{ name: 'blog_lang', value: lang, url: SITE }])
+            await page.goto(path)
+            await expectSettled(page, false, lang)
+            const link = toWriting(page)
+            await expect(link).toHaveText(WORDS[lang].entry)
+            await expect(link).toHaveAttribute('href', /\/login\?next=/)
+
+            const lines = await link.evaluate((el) => {
+              const range = document.createRange()
+              range.selectNodeContents(el)
+              return range.getClientRects().length
+            })
+            expect(lines).toBe(1)
+            const heading = main(page).getByRole('heading', { level: 1 })
+            const [box, title] = [await boxOf(link), await boxOf(heading)]
+            expect(
+              Math.abs(box.y + box.height / 2 - (title.y + title.height / 2)),
+            ).toBeLessThanOrEqual(1)
+            expect(box.x).toBeGreaterThanOrEqual(title.x + title.width)
+            await expectNoOverlap(link, heading)
+            await expectNoOverlap(link, page.locator('main form'))
+            await expectTapTarget(page, link)
+            await expectSound(page, where)
+          })
+        }
       }
     }
   }
