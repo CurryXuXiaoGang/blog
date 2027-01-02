@@ -33,12 +33,54 @@
   border-color: var(--border-input);
 }
 
-.button[aria-pressed='true']:hover {
+.button[aria-pressed='false']:not([aria-disabled='true']):hover {
+  background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.button[aria-pressed='false']:not([aria-disabled='true']):active {
+  background-color: var(--accent-active);
+  border-color: var(--accent-active);
+}
+
+.button[aria-pressed='true']:not([aria-disabled='true']):hover {
   background-color: var(--surface-warm);
 }
 
 .button[aria-disabled='true'] {
   cursor: default;
+}
+
+/* Only while a limit is waited for: the moments before the state is read do not flash grey. */
+.button[data-limited] {
+  color: var(--muted);
+  background-color: var(--border);
+  border-color: var(--border);
+}
+
+/* In the button's place when its script did not arrive. */
+.lost {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: var(--space-12);
+}
+
+.retry {
+  min-height: var(--space-12);
+  min-width: var(--space-12);
+  padding: var(--space-2) var(--space-4);
+  color: var(--fg);
+  background-color: transparent;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+  font: inherit;
+  cursor: pointer;
+}
+
+.retry:hover {
+  background-color: var(--surface-warm);
 }
 
 /* Without a box around them, centred words would look indented on a page. */
@@ -70,4 +112,15 @@
 .notice:empty {
   padding: 0;
   border: 0;
+}
+
+/* Put away, but still read as the button's description. */
+.notice[data-closed] {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

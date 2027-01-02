@@ -12,6 +12,18 @@ vi.mock('@/lib/api-client', () => ({ getFollowState: vi.fn(), setFollow: vi.fn()
 const account = vi.hoisted(() => ({ entry: 'signed-in', authUrl: 'https://auth.example.test' }))
 vi.mock('@/lib/account/AccountEntryProvider', () => ({ useAccountEntry: () => account }))
 
+/** The logic's chunk, which can fail to arrive. */
+const chunk = vi.hoisted(() => ({ lost: false }))
+vi.mock('./FollowControl', async (importOriginal) => {
+  const { default: Control } = await importOriginal<typeof import('./FollowControl')>()
+  return {
+    get default() {
+      if (chunk.lost) throw new TypeError('Failed to fetch dynamically imported module')
+      return Control
+    },
+  }
+})
+
 const ok = (data: object) => ({ data, response: new Response(null, { status: 200 }) }) as never
 const refused = (status: number, body: object = {}) =>
   ({ error: { status, ...body }, response: new Response(null, { status }) }) as never
@@ -42,6 +54,7 @@ async function open(lang: Lang = 'zh', copies = 1) {
 
 const button = (name = '关注') => screen.getByRole('button', { name })
 const click = (target: HTMLElement) => act(async () => void fireEvent.click(target))
+const escape = () => act(async () => void fireEvent.keyDown(document.body, { key: 'Escape' }))
 const restore = () =>
   act(async () => {
     window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
@@ -56,6 +69,7 @@ const sent = (following: boolean) =>
   expect.objectContaining({ body: { handle: 'linyi', following } })
 
 beforeEach(() => {
+  chunk.lost = false
   account.entry = 'signed-in'
   vi.mocked(getFollowState).mockReset().mockResolvedValue(state(false))
   vi.mocked(setFollow).mockReset().mockResolvedValue(state(true))
@@ -323,5 +337,148 @@ describe('关注和取消关注', () => {
     await open()
 
     expectButton('已关注', true)
+  })
+
+  it('没登录 / 按 Escape 收起提示，焦点回到按钮；再点一次重新出现', async () => {
+    account.entry = 'signed-out'
+    await open()
+    await click(button())
+    screen.getByRole('link', { name: '登录' }).focus()
+
+    await escape()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(button()).toHaveFocus()
+
+    await click(button())
+    expect(screen.getByRole('status')).toHaveTextContent('登录后才能关注')
+  })
+
+  it('保存失败与不存在 / 按 Escape 收起提示，焦点回到按钮；再点一次重新出现', async () => {
+    vi.mocked(setFollow).mockResolvedValue(refused(500))
+    await open()
+    await click(button())
+    screen.getByRole('button', { name: '重试' }).focus()
+
+    await escape()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(button()).toHaveFocus()
+
+    await click(button())
+    expect(screen.getByRole('status')).toHaveTextContent('没有保存成功')
+  })
+
+  it('超过每分钟次数 / 按 Escape 只收起提示，到时间前按钮仍不可用', async () => {
+    vi.mocked(setFollow).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+    await open()
+    vi.useFakeTimers()
+    await click(button())
+    const notice = screen.getByRole('status')
+    expect(notice).not.toHaveAttribute('data-closed')
+
+    await escape()
+    // Kept in the page, so that it still describes the button and still counts the time.
+    expect(notice).toHaveAttribute('data-closed')
+    expectButton('关注', false, true)
+    expect(button()).toHaveFocus()
+    expect(button()).toHaveAccessibleDescription('操作太频繁，请在 30 秒后再试')
+
+    await click(button())
+    expect(notice).not.toHaveAttribute('data-closed')
+    expect(setFollow).toHaveBeenCalledTimes(1)
+
+    await escape()
+    await act(() => vi.advanceTimersByTimeAsync(30_000))
+    expect(notice).toBeEmptyDOMElement()
+    expect(notice).not.toHaveAttribute('data-closed')
+    expectButton('关注', false)
+  })
+
+  it.each([
+    ['zh', '暂时读不出来', '重试'],
+    ['en', 'This can’t be loaded right now', 'Try again'],
+  ] as const)(
+    '保存失败与不存在 / 按钮的脚本没有下载到（%s）：就地提示，重试后显示按钮',
+    async (lang, said, retry) => {
+      chunk.lost = true
+      await open(lang)
+      expect(screen.getByRole('status')).toHaveTextContent(said)
+      expect(screen.queryByRole('button', { name: /关注|Follow/ })).toBeNull()
+
+      chunk.lost = false
+      const again = screen.getByRole('button', { name: retry })
+      again.focus()
+      await click(again)
+      await act(() => vi.dynamicImportSettled())
+
+      expect(screen.queryByText(said)).toBeNull()
+      expect(button(lang === 'zh' ? '关注' : 'Follow')).toHaveFocus()
+    },
+  )
+
+  it('关注再取消 / 逻辑下载好换上时，键盘焦点留在按钮上', async () => {
+    render(tree())
+    const placeholder = button()
+    placeholder.focus()
+    await act(() => vi.dynamicImportSettled())
+
+    expect(button()).not.toBe(placeholder)
+    expect(button()).toHaveFocus()
+  })
+
+  it('关注再取消 / 换上按钮时不抢别处的焦点', async () => {
+    await open()
+
+    expect(document.body).toHaveFocus()
+  })
+
+  it.each([
+    ['从后退缓存恢复', () => restore()],
+    [
+      '进后退缓存',
+      () =>
+        act(async () => {
+          window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
+        }),
+    ],
+  ])('关注只有本人知道 / %s以后，排着的写操作不再发出', async (_, leave) => {
+    const put = later()
+    vi.mocked(setFollow).mockReturnValueOnce(put.answer)
+    await open()
+    await click(button())
+    await click(button('已关注'))
+
+    await leave()
+    await put.give(state(true))
+
+    expect(setFollow).toHaveBeenCalledTimes(1)
+  })
+
+  it('关注只有本人知道 / 离开页面以后，还在读状态的点击不再发出', async () => {
+    vi.mocked(getFollowState).mockResolvedValueOnce(refused(500))
+    const page = await open()
+    const read = later()
+    vi.mocked(getFollowState).mockReturnValue(read.answer)
+    await click(button())
+
+    page.unmount()
+    await read.give(state(false))
+
+    expect(setFollow).not.toHaveBeenCalled()
+  })
+
+  it('关注只有本人知道 / 续期期间换了页面：不用新的登录重发旧的关注', async () => {
+    let renewed!: (response: Response) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (renewed = resolve))),
+    )
+    vi.mocked(setFollow).mockResolvedValueOnce(refused(401))
+    await open()
+    await click(button())
+
+    await restore()
+    await act(async () => renewed(new Response(null, { status: 200 })))
+
+    expect(setFollow).toHaveBeenCalledTimes(1)
   })
 })

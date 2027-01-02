@@ -29,8 +29,12 @@ export function followStore(handle: string, authUrl: string): FollowStore {
   return made
 }
 
-/** Lets the next `followStore` read anew: someone else may be signed in by now. */
+/**
+ * Lets the next `followStore` read anew, and stops this one from writing: someone else may be
+ * signed in by now, and what is still queued was the wish of the reader before.
+ */
 export function forget(handle: string, store: FollowStore): void {
+  store.discard()
   // Not one made since, by the other button of the same author.
   if (stores.get(handle) === store) stores.delete(handle)
 }
@@ -39,6 +43,7 @@ function create(handle: string, authUrl: string) {
   let state: FollowSnapshot = { saved: null, unread: false, problem: null }
   const listeners = new Set<() => void>()
   let sending = false
+  let discarded = false
   // The last request got no usable answer: it may have been carried out all the same.
   let unsure = false
   let reading: Promise<ReaderFailure | null> | null = null
@@ -65,12 +70,15 @@ function create(handle: string, authUrl: string) {
 
   async function settle(): Promise<ReaderFailure | null> {
     const unread = await load()
+    if (discarded) return null
     if (unread) return unread
     while (!state.saved!.self && (unsure || state.saved!.following !== state.want)) {
       const following = state.want!
-      const result = await callReader(authUrl, (options) =>
-        setFollow({ ...options, body: { handle, following } }),
+      // Asked in here too: after renewing a login the request is sent a second time.
+      const result = await callReader(authUrl, async (options) =>
+        discarded ? {} : setFollow({ ...options, body: { handle, following } }),
       )
+      if (discarded) return null
       if (result.ok) {
         unsure = false
         // Only `following`: the answer to a cancellation never says that this is oneself.
@@ -100,6 +108,7 @@ function create(handle: string, authUrl: string) {
     subscribe(listen: () => void) {
       listeners.add(listen)
       // React may unsubscribe and subscribe again at once (Strict Mode).
+      discarded = false
       if (!stores.has(handle)) stores.set(handle, store)
       return () => {
         listeners.delete(listen)
@@ -108,6 +117,7 @@ function create(handle: string, authUrl: string) {
       }
     },
     load,
+    discard: () => void (discarded = true),
     ask(target: boolean): void {
       if (limited()) return
       set({ want: target, problem: null })

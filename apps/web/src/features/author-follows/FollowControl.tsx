@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Notice, reactionText, useRestored } from '@/features/post-reactions'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import { useI18n } from '@/lib/i18n/LanguageProvider'
@@ -8,14 +8,22 @@ import styles from './follow.module.css'
 import { followStore, forget } from './followStore'
 import { followText } from './followText'
 
+type Props = {
+  handle: string
+  /** The keyboard was on the button this one takes the place of. */
+  takeFocus: boolean
+}
+
 /** The button with its logic: a chunk of its own, which FollowButton fetches. */
-export default function FollowControl({ handle }: { handle: string }) {
+export default function FollowControl({ handle, takeFocus }: Props) {
   const { entry, authUrl } = useAccountEntry()
   const { lang } = useI18n()
   const [store, setStore] = useState(() => followStore(handle, authUrl))
   const { saved, want, unread, problem } = useSyncExternalStore(store.subscribe, store.snapshot)
   // Clicked while signed out: nothing is sent, the reader is only told to sign in.
   const [prompted, setPrompted] = useState(false)
+  // The notice of a limit, put away. It stays in the page: it counts the time.
+  const [closed, setClosed] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const noticeId = useId()
   const signedIn = entry === 'signed-in'
@@ -23,21 +31,53 @@ export default function FollowControl({ handle }: { handle: string }) {
   useEffect(() => {
     if (signedIn) void store.load()
   }, [signedIn, store])
+  useEffect(() => {
+    if (takeFocus) button.current?.focus()
+  }, [takeFocus])
+  // Already on the way into the cache: an answer can arrive before pageshow does.
+  useEffect(() => {
+    const leave = (event: PageTransitionEvent) => {
+      if (event.persisted) forget(handle, store)
+    }
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [handle, store])
   useRestored(() => {
     forget(handle, store)
     setStore(followStore(handle, authUrl))
     setPrompted(false)
+    setClosed(false)
   })
+
+  const mustWait = problem?.failure.kind === 'rate_limited'
+  const failure =
+    prompted && entry === 'signed-out' ? ({ kind: 'login_required' } as const) : problem?.failure
+  const shown = !saved?.self && failure !== undefined && !(mustWait && closed)
+
+  const close = useEffectEvent(() => {
+    if (mustWait) {
+      setClosed(true)
+    } else {
+      setPrompted(false)
+      store.dismiss()
+    }
+    button.current?.focus()
+  })
+  useEffect(() => {
+    if (!shown) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [shown])
 
   if (saved?.self) {
     return <span className={styles.self}>{followText[lang].self}</span>
   }
 
-  const mustWait = problem?.failure.kind === 'rate_limited'
   const ready = entry === 'signed-out' || (signedIn && (saved !== null || unread))
   const pressed = (saved || signedIn ? want : undefined) ?? saved?.following ?? false
-  const failure =
-    prompted && entry === 'signed-out' ? ({ kind: 'login_required' } as const) : problem?.failure
 
   return (
     <>
@@ -48,7 +88,9 @@ export default function FollowControl({ handle }: { handle: string }) {
         aria-pressed={pressed}
         aria-disabled={!ready || mustWait}
         aria-describedby={mustWait ? noticeId : undefined}
+        data-limited={mustWait || undefined}
         onClick={() => {
+          if (mustWait) return setClosed(false)
           if (!ready) return
           if (entry === 'signed-out') setPrompted(true)
           else store.ask(!pressed)
@@ -56,7 +98,12 @@ export default function FollowControl({ handle }: { handle: string }) {
       >
         {followText[lang][pressed ? 'following' : 'follow']}
       </button>
-      <div id={noticeId} className={styles.notice} role="status">
+      <div
+        id={noticeId}
+        className={styles.notice}
+        role="status"
+        data-closed={(mustWait && closed) || undefined}
+      >
         {failure && (
           <Notice
             failure={failure}
@@ -69,7 +116,10 @@ export default function FollowControl({ handle }: { handle: string }) {
               // A notice with a retry button is one of the store's.
               store.ask(problem!.target)
             }}
-            onExpire={store.dismiss}
+            onExpire={() => {
+              setClosed(false)
+              store.dismiss()
+            }}
           />
         )}
       </div>

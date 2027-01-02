@@ -1,9 +1,12 @@
 'use client'
 
-import { useEffect, useState, type ComponentType } from 'react'
+import { useEffect, useRef, useState, type ComponentType } from 'react'
+import { readText } from '@/features/post-reactions/readMessages'
 import { useI18n } from '@/lib/i18n/LanguageProvider'
 import styles from './follow.module.css'
 import { followText } from './followText'
+
+type Control = ComponentType<{ handle: string; takeFocus: boolean }>
 
 /**
  * The part of the follow button that the first screen downloads: the button as the server draws
@@ -11,43 +14,55 @@ import { followText } from './followText'
  */
 export default function FollowButton({ handle }: { handle: string }) {
   const { lang } = useI18n()
-  const [Control, setControl] = useState<ComponentType<{ handle: string }> | null>(null)
+  const [loaded, setLoaded] = useState<{ Control: Control; takeFocus: boolean } | null>(null)
   const [turn, setTurn] = useState(0)
-  const [lost, setLost] = useState(false)
+  // The attempt at which the chunk last failed to arrive.
+  const [lost, setLost] = useState<number | null>(null)
+  const box = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     let left = false
-    import('./FollowControl').then(
-      (chunk) => {
-        if (!left) setControl(() => chunk.default)
-      },
-      () => {
-        if (!left) setLost(true)
-      },
-    )
+    // What is shown now is about to be replaced, and takes the keyboard's place with it.
+    const held = () => box.current!.contains(document.activeElement)
+    import('./FollowControl')
+      .then((chunk) => {
+        if (!left) setLoaded({ Control: chunk.default, takeFocus: held() })
+      })
+      .catch(() => {
+        if (left) return
+        if (held()) box.current!.focus()
+        setLost(turn)
+      })
     return () => {
       left = true
     }
   }, [turn])
 
+  const text = readText[lang]
   return (
-    <div className={styles.follow}>
-      {Control ? (
+    <div ref={box} tabIndex={-1} className={styles.follow}>
+      {loaded ? (
         // Keyed: the button of one author keeps nothing of another's.
-        <Control key={handle} handle={handle} />
+        <loaded.Control key={handle} handle={handle} takeFocus={loaded.takeFocus} />
+      ) : lost !== null ? (
+        <div className={styles.lost} role="status">
+          <span>{text.readFailed}</span>
+          <button
+            type="button"
+            className={styles.retry}
+            aria-disabled={lost !== turn}
+            onClick={() => {
+              if (lost !== turn) return
+              // This button goes once the chunk is here; the keyboard goes on from here.
+              box.current!.focus()
+              setTurn(turn + 1)
+            }}
+          >
+            {text.retry}
+          </button>
+        </div>
       ) : (
-        <button
-          type="button"
-          className={styles.button}
-          aria-pressed={false}
-          // A script that did not arrive is asked for again by a click.
-          aria-disabled={!lost}
-          onClick={() => {
-            if (!lost) return
-            setLost(false)
-            setTurn((n) => n + 1)
-          }}
-        >
+        <button type="button" className={styles.button} aria-pressed={false} aria-disabled>
           {followText[lang].follow}
         </button>
       )}

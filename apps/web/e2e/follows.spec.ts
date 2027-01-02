@@ -163,6 +163,33 @@ test('关注和取消关注 / 保存失败：回到点击前，重试后保存',
   await expect(notice(page)).toBeEmpty()
 })
 
+test('关注的频率限制 / 被限时按钮是禁用的样子，Escape 只收起提示', async ({ page, context }) => {
+  await signIn(context, 'reader')
+  await page.route(
+    `**${FOLLOWS}`,
+    (route) => route.fulfill({ status: 429, headers: { 'Retry-After': '30' } }),
+    { times: 1 },
+  )
+  await page.goto(PAGE)
+  await ready(page)
+
+  await button(page).click()
+  await expect(notice(page)).toContainText('操作太频繁，请在 30 秒后再试')
+  await page.mouse.move(0, 0)
+  expect(await styleOf(page, '关注')).toEqual({
+    backgroundColor: await token(page, '--border'),
+    color: await token(page, '--muted'),
+    border: '1px solid',
+    borderTopColor: await token(page, '--border'),
+  })
+
+  await page.keyboard.press('Escape')
+  await expect(button(page)).toBeFocused()
+  await expect(button(page)).toHaveAttribute('aria-disabled', 'true')
+  // Out of sight, and no longer over the list.
+  expect((await boxOf(notice(page))).width).toBeLessThanOrEqual(1)
+})
+
 test('关注和取消关注 / 自己：写「这是你」，没有按钮，位置不变', async ({
   page,
   context,
@@ -208,6 +235,18 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(await seriousViolations(page)).toEqual([])
       await page.evaluate(() => (document.activeElement as HTMLElement).blur())
       await shot('before-follow')
+
+      await button(page).hover()
+      await expect
+        .poll(async () => (await styleOf(page, '关注')).backgroundColor)
+        .toBe(await token(page, '--accent-hover'))
+      await page.mouse.down()
+      await expect
+        .poll(async () => (await styleOf(page, '关注')).backgroundColor)
+        .toBe(await token(page, '--accent-active'))
+      // Let go elsewhere, so that it is no click.
+      await page.mouse.move(0, 0)
+      await page.mouse.up()
 
       await click(page, '关注')
       // Off the button, whose hover colour is not what is being looked at.
