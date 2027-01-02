@@ -106,7 +106,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 ### Task 8: 导出开始写作与停写，收尾
 - OpenSpec tasks: 3.2、4.1、4.2
 - Proves: author-data / 导出自己的内容
-- Files: Modify `apps/api/app/content/author_data/{export,repositories,service}.py`；Test `test_author_export.py`；Create `openspec/changes/update-author-data-for-review/verification.md`
+- Files: Modify `apps/api/app/content/author_data/{export,repositories,service}.py`；Test `test_author_export.py`；Create `openspec/changes/update-author-data-for-review/verification.md`；Modify `apps/web/src/features/post-authoring/messages.ts` 与 `DataPanel` 测试（下载说明补成 design.md 表里的全文：Task 7 只写到没通过的笔名和简介，Verify 加 Task 6 的 Vitest）
 - Interfaces: `profile.json` 加 `startedAt`、`guidelinesVersion`、`stoppedAt`，只在作者的文件里
 - RED: 被停写、没有两步验证标记的作者导出后三项都有值；没被停写的 `stoppedAt` 为 null；站长的没有这些键。
 - Verify: Task 4 的命令；「列出全部」的几类测试（按账号计次的计数器、写作接口路由、接口清单、数据库的表）；`ruff check`、`ruff format --check`、`mypy`、`tsc`、`eslint`、`prettier`、`make api-contract`；草稿 PR 上的 `make check` 与 `make e2e`
