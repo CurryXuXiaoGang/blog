@@ -58,7 +58,7 @@ const outline = (page: Page) =>
 /** Looks that the page around the article could change. */
 const looks = (page: Page) =>
   page.locator('article').evaluate((article) =>
-    ['h1', 'header p', '[data-post-body]'].map((selector) => {
+    ['h1', 'header > h1 + div', '[data-post-body]'].map((selector) => {
       const { font, color, overflowWrap } = getComputedStyle(article.querySelector(selector)!)
       const { width } = article.querySelector(selector)!.getBoundingClientRect()
       return { selector, font, color, overflowWrap, width }

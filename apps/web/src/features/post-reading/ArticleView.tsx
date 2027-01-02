@@ -23,7 +23,7 @@ type Props = {
   toc: TocItem[]
   /** Absent in the preview, and wherever the API names nobody. */
   author?: CardAuthor | null
-  /** Ends the line with the date. */
+  /** Stands between the dates and the reading time. */
   stats?: ReactNode
   /** The action buttons, first in the article (design D13). Absent in the preview. */
   rail?: ReactNode
@@ -69,42 +69,59 @@ export default function ArticleView(props: Props) {
             <h1 className={styles.title} lang={htmlLang(language)}>
               {title}
             </h1>
-            {(byline || publishedAt || minutes || stats) && (
-              <p className={styles.meta}>
+            {(byline || publishedAt || minutes || stats || tags.length > 0) && (
+              <div className={styles.meta}>
                 {byline}
-                {byline && (publishedAt || minutes) && ' · '}
                 {publishedAt && (
-                  <>
-                    <T k="published" /> <time dateTime={publishedAt}>{published}</time>
-                  </>
+                  <span>
+                    {/* The date says what it is to the eye; a screen reader is told. */}
+                    <span className={styles.srOnly}>
+                      <T k="published" />{' '}
+                    </span>
+                    <time dateTime={publishedAt}>{published}</time>
+                  </span>
                 )}
                 {/* YYYY-MM-DD strings sort like the dates they name. */}
                 {updatedAt && published && updated && updated > published && (
-                  <>
-                    {' · '}
+                  <span>
                     <T k="updated" /> <time dateTime={updatedAt}>{updated}</time>
-                  </>
+                  </span>
                 )}
-                {minutes && publishedAt && ' · '}
-                {minutes}
-                {stats && (byline || publishedAt || minutes) && ' · '}
                 {stats}
-              </p>
-            )}
-            {tags.length > 0 && (
-              <ul className={styles.tags} lang="zh-CN">
-                {tags.map((name) => (
-                  <li key={name}>
-                    {linkTags ? (
-                      <a className={styles.tag} href={`/tags?${new URLSearchParams({ name })}`}>
-                        {name}
-                      </a>
-                    ) : (
-                      <span className={styles.tag}>{name}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                {minutes && (
+                  <span>
+                    <svg
+                      className={styles.clock}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="M12 7v5l3.2 2" />
+                    </svg>
+                    {minutes}
+                  </span>
+                )}
+                {tags.length > 0 && (
+                  <ul className={styles.tags} lang="zh-CN">
+                    {tags.map((name) => (
+                      <li key={name}>
+                        {linkTags ? (
+                          <a className={styles.tag} href={`/tags?${new URLSearchParams({ name })}`}>
+                            {name}
+                          </a>
+                        ) : (
+                          <span className={styles.tag}>{name}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
           </header>
           {hasToc && (

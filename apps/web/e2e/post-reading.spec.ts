@@ -44,7 +44,7 @@ async function open(page: Page, body: string): Promise<void> {
 }
 
 const postBody = (page: Page) => page.locator('[data-post-body]')
-const inlineToc = (page: Page) => page.locator('main details')
+const inlineToc = (page: Page) => page.locator('main details[data-toc="inline"]')
 const asideToc = (page: Page) => page.locator('main').getByRole('navigation', { name: '目录' })
 const siblings = (page: Page) => page.getByRole('navigation', { name: '上一篇与下一篇' })
 const copy = (page: Page) => page.getByRole('button', { name: '复制' })
@@ -114,11 +114,13 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
-test('文章页版面 / 宽屏：没有目录也没有作者信息时不留空的右栏', async ({ page }) => {
+test('文章页版面 / 宽屏：没有目录时右栏只有作者卡片', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   await open(page, '## 一\n\n正文')
 
-  expect(await columns(page)).toBe(1)
+  expect(await columns(page)).toBe(2)
+  await expect(page.getByRole('region', { name: '关于作者' })).toBeVisible()
+  await expect(page.locator('main [data-toc]')).toHaveCount(0)
 })
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -193,7 +195,7 @@ for (const { locale, skip, contents, like } of [
       await inside(link)
       await inside(page.locator('h1'))
       await inside(postBody(page))
-      await inside(page.locator('main details').filter({ hasText: contents }))
+      await inside(inlineToc(page).filter({ hasText: contents }))
 
       await postBody(page).evaluate((el) => el.scrollIntoView({ block: 'end' }))
       const bar = await box(rail(page))
@@ -481,7 +483,8 @@ for (const width of [1280, 1024]) {
     const toc = await box(asideToc(page))
     const body = await box(postBody(page))
     expect(toc.x).toBeGreaterThanOrEqual(body.x + body.width)
-    expect(toc.width).toBe(16 * 16)
+    // The side column takes what is left: 16rem where there is nothing to spare.
+    expect(toc.width).toBeCloseTo(width === 1280 ? 318 : 16 * 16, 0)
     await expect(asideToc(page)).toHaveCSS('background-color', PALETTE.light.surface)
     await expect(asideToc(page)).toHaveCSS('border-top-color', PALETTE.light.border)
     await expect(asideToc(page)).toHaveCSS('border-radius', '12px')
@@ -719,9 +722,9 @@ test.describe('英文界面的文章页', () => {
     await page.goto('/posts/a/', { waitUntil: 'networkidle' })
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-    const header = page.locator('main header p')
+    const header = page.locator('main header > h1 + div')
     await expect(header).toHaveText(
-      /^curry · Published 2026-12-20( · Updated \d{4}-\d{2}-\d{2})? · \d+ min read · \d+ views$/,
+      /^curry\s*Published 2026-12-20\s*(Updated \d{4}-\d{2}-\d{2})?\s*[\d,]+ views\s*\d+ min read$/,
     )
     // A date is one word: it does not break at its hyphens.
     for (const time of await header.locator('time').all()) {

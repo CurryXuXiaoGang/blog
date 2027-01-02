@@ -1,6 +1,6 @@
 /**
- * e2e tests for what stands beside an article: the author card and the table of contents
- * (post-reading).
+ * e2e tests for what stands beside an article, the author card and the table of contents, and
+ * for the line under its title (post-reading).
  */
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Locator, type Page } from '@playwright/test'
@@ -708,3 +708,65 @@ test('文章页右栏的宽度 / 没有右栏、写作预览：没有作者也�
   expect(columns).toHaveLength(1)
   expect(await sheetPadding(page)).toEqual(['24px', '24px'])
 })
+
+// ─── 文章页标题区 ──────────────────────────────────────────────────────────────
+
+for (const [locale, minutes] of [
+  ['zh-CN', /^约 \d+ 分钟读完$/],
+  ['en-US', /^\d+ min read$/],
+] as const) {
+  test.describe(`文章页标题区 / 次序与标签的位置 — ${locale}`, () => {
+    test.use({ locale })
+
+    for (const width of [1280, 320]) {
+      test(`${width}px`, async ({ page }) => {
+        // No user id: the site owner, who is called curry.
+        seedPosts([
+          {
+            slug: 'a',
+            title: '示例',
+            body: '正文',
+            tags: ['软件'],
+            publishedAt: '2026-12-20T04:00:00Z',
+          },
+        ])
+        setViews('a', 1204)
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/posts/a/')
+
+        const line = page.locator('main header > h1 + div')
+        const byline = line.getByRole('link', { name: 'curry' })
+        const parts = [
+          byline,
+          line.locator('time'),
+          line.getByText('1,204', { exact: true }),
+          line.getByText(minutes),
+        ]
+        const boxes = []
+        for (const part of parts) boxes.push(await box(part))
+        // Each one to the right of the one before, or on a later line.
+        for (const [i, here] of boxes.slice(1).entries()) {
+          const before = boxes[i]!
+          const middle = here.y + here.height / 2
+          const after = middle > before.y + before.height || here.x >= before.x + before.width
+          expect(after, `${i + 1}`).toBe(true)
+        }
+        await expect(line.getByText(minutes).locator('svg')).toHaveAttribute('aria-hidden', 'true')
+        const title = await box(page.locator('h1'))
+        expect(Math.abs(boxes[0]!.x - title.x)).toBeLessThanOrEqual(1)
+
+        const tag = await box(line.getByRole('link', { name: '软件' }))
+        const first = boxes[0]!
+        if (width === 320) {
+          expect(tag.y).toBeGreaterThanOrEqual(first.y + first.height - 1)
+          expect(Math.min(tag.width, tag.height)).toBeGreaterThanOrEqual(44)
+        } else {
+          expect(Math.abs(tag.y + tag.height / 2 - (first.y + first.height / 2))).toBeLessThan(2)
+          const text = await box(body(page))
+          expect(Math.abs(tag.x + tag.width - (text.x + text.width))).toBeLessThanOrEqual(1)
+        }
+        expect(await noPageScroll(page)).toBe(true)
+      })
+    }
+  })
+}

@@ -281,8 +281,8 @@ describe('文章页的相关文章', () => {
 
     expect(screen.getByText('正文在这里')).toBeInTheDocument()
     expect(container.querySelector('header')).not.toHaveTextContent('阅读 ')
-    // The only icons left are those of the action buttons.
-    const icons = [...container.querySelectorAll('svg')]
+    // The only icons left are the reading time's clock and those of the action buttons.
+    const icons = [...container.querySelectorAll('svg:not([class*="clock"])')]
     expect(icons.filter((icon) => !icon.closest('[role="group"]'))).toEqual([])
     expect(countPostView).not.toHaveBeenCalled()
   })

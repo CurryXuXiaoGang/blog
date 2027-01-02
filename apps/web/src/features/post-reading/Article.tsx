@@ -10,7 +10,7 @@ import TocFollow from './TocFollow'
 
 type Props = {
   post: PostDetail
-  /** Ends the line with the date. */
+  /** Stands between the dates and the reading time. */
   stats?: ReactNode
   /** The action buttons; they come before the title. */
   rail?: ReactNode

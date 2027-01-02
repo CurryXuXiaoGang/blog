@@ -44,7 +44,7 @@ describe('预览', () => {
 
     expect(screen.getByText(NOTE)).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual(['示例'])
-    expect(container.querySelector('header p')).toHaveTextContent(/^约 3 分钟读完$/)
+    expect(container.querySelector('header > div')).toHaveTextContent(/^约 3 分钟读完$/)
     const toc = screen.getByRole('navigation', { name: '目录' })
     expect(within(toc).getAllByRole('link')).toHaveLength(3)
     expect(postBody(container)).toHaveTextContent(/^一 二 三 正文$/)
@@ -62,8 +62,8 @@ describe('预览', () => {
   it('预览 / 已发布的文章：有发布日期，没有更新日期与上一篇下一篇', async () => {
     const { container } = await show({ publishedAt: '2026-12-20T04:00:00Z' })
 
-    expect(container.querySelector('header p')).toHaveTextContent(
-      /^发布 2026-12-20 · 约 3 分钟读完$/,
+    expect(container.querySelector('header > div')).toHaveTextContent(
+      /^发布 2026-12-20约 3 分钟读完$/,
     )
     expect(screen.queryByRole('navigation')).toBeNull()
   })

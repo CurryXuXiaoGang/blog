@@ -69,6 +69,57 @@ describe('文章页标题区', () => {
 
     expect(container.querySelector('header')!.textContent).toContain('更新 2026-12-21')
   })
+
+  it('文章页标题区 / 次序与标签的位置：同在一行，「发布」只给读屏，时长带时钟图标', async () => {
+    vi.mocked(getAuthor).mockResolvedValueOnce({
+      data: { bio: '', postCount: 1, views: 1 },
+    } as never)
+    const { container } = render(
+      await Article({
+        post: post({
+          author: { name: '林一', handle: 'linyi', departed: false },
+          updatedAt: '2026-12-28T04:00:00Z',
+          tags: ['软件'],
+        }),
+        stats: <span>1,204</span>,
+      }),
+    )
+
+    const line = container.querySelector('header > h1 + div')!
+    expect(textsOf(line)).toEqual([
+      '林一',
+      '发布 2026-12-20',
+      '更新 2026-12-28',
+      '1,204',
+      '约 3 分钟读完',
+      '软件',
+    ])
+    expect(line.textContent).not.toContain('·')
+    expect(line.querySelector('[class*="srOnly"]')!.textContent!.trim()).toBe('发布')
+    expect(line.children[4]!.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true')
+    expect(line.lastElementChild!.tagName).toBe('UL')
+  })
+
+  it.each([
+    ['什么都没有时标题下没有空行', [], 1],
+    ['只有标签时只有标签', ['软件'], 2],
+  ])('文章页标题区 / 次序与标签的位置：%s', (_, tags, parts) => {
+    const { container } = render(
+      <ArticleView
+        title="示例"
+        publishedAt={null}
+        updatedAt={null}
+        readingMinutes={null}
+        tags={tags}
+        content={null}
+        toc={[]}
+      />,
+    )
+
+    const header = container.querySelector('header')!
+    expect(header.children).toHaveLength(parts)
+    expect(header.textContent).toBe(['示例', ...tags].join(''))
+  })
 })
 
 describe('文章页的标签', () => {
@@ -78,7 +129,8 @@ describe('文章页的标签', () => {
     const { container } = await renderArticle({ tags: NAMES })
 
     const list = within(container.querySelector('header')!).getByRole('list')
-    expect(list.previousElementSibling!.textContent).toContain('发布 2026-12-20')
+    expect(list.parentElement!.textContent).toContain('发布 2026-12-20')
+    expect(list.parentElement!.lastElementChild).toBe(list)
     const links = within(list).getAllByRole('link')
     expect(links.map((a) => a.textContent)).toEqual(NAMES)
     for (const [i, a] of links.entries()) {
@@ -107,6 +159,9 @@ describe('文章页的标签', () => {
     expect(container.querySelector('header ul')).toBeNull()
   })
 })
+
+/** What each part of the line under the title says. */
+const textsOf = (line: Element) => [...line.children].map((part) => part.textContent)
 
 /** The words in the title row; the stylesheet shows one of the last two. */
 const tocTitle = (toc: Element) =>
@@ -243,10 +298,11 @@ describe('英文界面的文章页', () => {
       bodyMarkdown: headings(3),
     })
 
-    const header = container.querySelector('header')!
-    expect(header.querySelector('p')!.textContent).toBe(
-      'Published 2026-12-20 · Updated 2026-12-28 · 3 min read',
-    )
+    expect(textsOf(container.querySelector('header > div')!)).toEqual([
+      'Published 2026-12-20',
+      'Updated 2026-12-28',
+      '3 min read',
+    ])
     expect(container.querySelector('[data-toc="inline"] summary > span')!.textContent).toBe(
       'Contents',
     )
@@ -275,7 +331,7 @@ describe('英文界面的文章页', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Previous and next posts' })
     const interfaceText = [
-      container.querySelector('header p')!,
+      container.querySelector('header > div')!,
       container.querySelector('[data-toc="inline"] summary')!,
       screen.getByRole('navigation', { name: 'Contents' }),
       screen.getByRole('navigation', { name: 'Contents' }).querySelector('summary')!,
@@ -304,9 +360,10 @@ describe('英文界面的文章页', () => {
       </LanguageProvider>,
     )
 
-    expect(container.querySelector('header p')!.textContent).toBe(
-      'Published 2026-12-20 · 3 min read',
-    )
+    expect(textsOf(container.querySelector('header > div')!)).toEqual([
+      'Published 2026-12-20',
+      '3 min read',
+    ])
     expect(screen.getByRole('navigation', { name: 'Contents' })).toBeTruthy()
     expect(container.querySelector('[data-toc="inline"] summary > span')!.textContent).toBe(
       'Contents',
@@ -419,7 +476,11 @@ describe('文章页署名', () => {
     )
 
     const header = container.querySelector('header')!
-    expect(header.querySelector('p')!.textContent).toBe('林一 · 发布 2026-12-20 · 约 3 分钟读完')
+    expect(textsOf(header.querySelector('h1 + div')!)).toEqual([
+      '林一',
+      '发布 2026-12-20',
+      '约 3 分钟读完',
+    ])
     const byline = within(header).getByRole('link', { name: '林一' })
     expect(byline.getAttribute('href')).toBe('/authors/linyi/')
     expect(byline.hasAttribute('lang')).toBe(false)
@@ -456,7 +517,10 @@ describe('文章页署名', () => {
   ])('文章页署名 / 简介为空或没有资料：%s时与原来一样', async (_, none) => {
     const { container } = await renderArticle({ author: none as null })
 
-    expect(container.querySelector('header p')!.textContent).toBe('发布 2026-12-20 · 约 3 分钟读完')
+    expect(textsOf(container.querySelector('header > div')!)).toEqual([
+      '发布 2026-12-20',
+      '约 3 分钟读完',
+    ])
     expect(screen.queryByRole('region', { name: '关于作者' })).toBeNull()
     expect(container.querySelector('a[href^="/authors/"]')).toBeNull()
     expect(getAuthor).not.toHaveBeenCalled()
@@ -638,7 +702,8 @@ describe('匿名文章的署名', () => {
     async (_, renderIn, name, aboutTitle) => {
       const { container } = await renderIn({ author })
 
-      expect(container.querySelector('header p')!.textContent!.startsWith(`${name} · `)).toBe(true)
+      const line = container.querySelector('header > div')!
+      expect(line.firstChild!.textContent).toBe(name)
       for (const card of cards(aboutTitle)) expect(card.textContent).toBe(`${aboutTitle}${name}`)
       expect(screen.queryByRole('link', { name })).toBeNull()
       expect(container.querySelector('a[href^="/authors/"]')).toBeNull()

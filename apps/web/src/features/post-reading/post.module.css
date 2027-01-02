@@ -29,9 +29,24 @@
 }
 
 .meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
   margin: var(--space-2) 0 0;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+/* A long pen name or many tags wrap inside their own part. */
+.meta > * {
+  min-width: 0;
+}
+
+/* The link is taller than its words: they are centred in it, level with the rest of the line. */
+.meta > .author {
+  display: inline-flex;
+  align-items: center;
 }
 
 /* English makes the line long enough to wrap; a date must not break at its hyphens. */
@@ -39,14 +54,24 @@
   white-space: nowrap;
 }
 
+.clock {
+  width: 1em;
+  height: 1em;
+  margin-inline-end: var(--space-1);
+  vertical-align: -0.125em;
+}
+
+/* At the right end of the line, on a line of their own when they do not fit. */
 .tags {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-2);
-  margin: var(--space-2) 0 0;
+  margin: 0;
+  margin-inline-start: auto;
   padding: 0;
+  color: var(--fg);
   list-style: none;
-  font-size: var(--text-sm);
 }
 
 .tags li {
@@ -522,6 +547,10 @@
   .about,
   .tocInline {
     display: none;
+  }
+
+  .meta {
+    column-gap: var(--space-4);
   }
 
   /* A mouse needs no wider area than the link itself. */
