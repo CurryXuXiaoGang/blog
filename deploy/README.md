@@ -736,13 +736,19 @@ deploy/release.sh --tag <标签>
 
 **快一点的关法**（管理员，大约 10 分钟）：用线上正在跑的镜像重发一次，只把这个开关改成关。就是[手动发布](#日常发布)加[指定标签](#指定标签发布)，不构建镜像，跳过合并前后的检查。**没有在线上做过**：用假的 `aws`、`docker` 跑过 `release.sh`，时间按 2027-01-02 一次发布的日志估计（迁移和更新应用约 6 分钟）。要管理员 AWS 登录，Docker 要开着。
 
+先看两件：
+
+- **线上最近回滚过，或者说不准有没有，就不要用这个办法，走上面的 PR。** 回滚用的是当时本机检出里的模板，和镜像标签对应的那一份可能不同；照下面重发，点赞、阅读量的开关可能跟着变。
+- **本机的 `deploy/deploy.local.env` 或环境变量里有没有 `WEB_DESIRED_COUNT`。** 有的话，任务数会一起改，先去掉再做。
+
 1. 在 GitHub 的 Actions 里确认没有正在跑的 `deploy`，并且先不要合并任何 PR。
 2. `deploy/deploy.sh status`，记下「当前镜像标签」。
 3. 在没有未提交改动的主检出里 `git fetch origin`，再 `git switch --detach <标签>`。标签就是提交号，这样模板和线上一致，不会带上别的改动。
 4. 只改 `deploy/cfn/app.yaml` 一处：`OpenWritingEnabled` 的 `Default` 改为 `'false'`，不用提交。
-5. `deploy/deploy.sh release --tag <标签>`。输出里两个镜像都应是「已在仓库里，跳过构建和推送」；出现「构建镜像」就是标签填错了，按 Ctrl-C 停下，这时线上还没有变化。
-6. 看到「发布完成」后，打开 `https://blog.curryxu.com/write/guidelines`，应是「页面不存在」。
-7. `git restore deploy/cfn/app.yaml`，再 `git switch main`。
+5. 运行 `git diff`，应该只有一行变化，而且这一行在 `OpenWritingEnabled:` 下面。**在 `AuthorProfilesEnabled:` 下面就是改错了**：那一行一模一样，只隔几行，改错了发布照样成功，线上所有署名和作者主页会都没了。不对就停下，`git restore deploy/cfn/app.yaml` 后从第 4 步重来。
+6. `deploy/deploy.sh release --tag <标签>`。输出里两个镜像都应是「已在仓库里，跳过构建和推送」；出现「构建镜像」就是标签填错了，按 Ctrl-C 停下，这时线上还没有变化。
+7. 看到「发布完成」后，打开 `https://blog.curryxu.com/write/guidelines`，应是「页面不存在」；再看一眼首页，文章下面还有作者的名字。名字没了就是第 4 步改错了行：马上改对，从第 5 步再做一遍。
+8. `git restore deploy/cfn/app.yaml`，再 `git switch main`。
 
 **做完马上补回代码**：照上面四处开 PR 合并。在它合并之前不要合并别的 PR，也不要重跑 `deploy`：`main` 里的默认值还是开，任何一次发布都会把它重新打开。`rollback` 关不掉它：回滚沿用线上的值。
 
