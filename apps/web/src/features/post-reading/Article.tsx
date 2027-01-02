@@ -6,6 +6,7 @@ import ArticleView from './ArticleView'
 import type { CardAuthor } from './AuthorCard'
 import PostNav from './PostNav'
 import { renderArticle } from './renderArticle'
+import TocFollow from './TocFollow'
 
 type Props = {
   post: PostDetail
@@ -60,6 +61,7 @@ export default async function Article({ post, stats, rail, related }: Props) {
       linkTags
       {...{ content, toc, author, stats, rail }}
     >
+      {toc.length >= 3 && <TocFollow />}
       {related}
       <PostNav previous={previous} next={next} />
     </ArticleView>

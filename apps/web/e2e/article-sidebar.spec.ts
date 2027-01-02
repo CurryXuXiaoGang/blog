@@ -496,6 +496,157 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
+/** The current item of the copy that this width shows. */
+const currentItem = (page: Page) => shownToc(page).locator('[aria-current="location"]')
+const scrollToHeading = (page: Page, name: string) =>
+  body(page)
+    .getByRole('heading', { name, exact: true })
+    .evaluate((el) => el.scrollIntoView())
+const scrollToTop = (page: Page) => page.evaluate(() => window.scrollTo(0, 0))
+/** Long enough for what follows the reader to have answered a scroll. */
+const twoFrames = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  )
+
+/** The bar of the current item: how far it is from the edge of its card, and how it is drawn. */
+const bar = (page: Page) =>
+  currentItem(page).evaluate((el) => {
+    const { left, height, borderLeftWidth, borderLeftColor } = getComputedStyle(el, '::before')
+    const card = el.closest('[data-toc-scroll]') ?? el.closest('[data-toc]')!
+    const item = el.parentElement!.getBoundingClientRect()
+    return {
+      fromEdge: item.left + parseFloat(left) - card.getBoundingClientRect().left,
+      width: borderLeftWidth,
+      height: parseFloat(height),
+      color: borderLeftColor,
+      text: getComputedStyle(el).color,
+    }
+  })
+
+async function expectBar(page: Page) {
+  const { fromEdge, width, height, color, text } = await bar(page)
+  // Just inside the card's own border of 1px.
+  expect(Math.abs(fromEdge - 1)).toBeLessThanOrEqual(0.5)
+  expect(width).toBe('3px')
+  expect(height).toBeGreaterThan(8)
+  const tokens = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'))
+    const read = (token: string) => {
+      probe.style.color = `var(${token})`
+      return getComputedStyle(probe).color
+    }
+    const colors = [read('--accent'), read('--accent-text')]
+    probe.remove()
+    return colors
+  })
+  expect([color, text]).toEqual(tokens)
+}
+
+const FIVE = ['第一节', '第二节', '第三节', '第四节', '第五节']
+  .map((t) => `## ${t}\n\n${`${PARAGRAPH}\n\n`.repeat(12)}`)
+  .join('')
+
+test('文章目录 / 看到哪一节就标哪一节：滚到第 3 节，再回到最上面', async ({ page }) => {
+  seed({ body: FIVE })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/posts/a/')
+  await expect(currentItem(page)).toHaveCount(0)
+  const columns = async () =>
+    (await Promise.all([box(body(page)), box(toc(page))])).map(({ x, width }) => [x, width])
+  const before = await columns()
+
+  await scrollToHeading(page, '第三节')
+  await expect(currentItem(page)).toHaveText(['第三节'])
+  await expectBar(page)
+  expect(await columns()).toEqual(before)
+
+  await scrollToTop(page)
+  await expect(currentItem(page)).toHaveCount(0)
+  expect(await columns()).toEqual(before)
+})
+
+test('文章目录 / 看到哪一节就标哪一节：带 # 打开时不用滚动', async ({ page }) => {
+  seed({ body: FIVE })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(`/posts/a/#${encodeURIComponent('user-content-第三节')}`)
+  await expect(currentItem(page)).toHaveText(['第三节'])
+})
+
+test('文章目录 / 看到哪一节就标哪一节：小节的竖线也在卡片边上，手机上一样', async ({ page }) => {
+  seed({ body: `${FIVE}### 小节\n\n${`${PARAGRAPH}\n\n`.repeat(20)}` })
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/posts/a/')
+    if (width < 1024) await titleRow(page).click()
+    await scrollToHeading(page, '小节')
+    await expect(currentItem(page), `${width}`).toHaveText(['小节'])
+    await expectBar(page)
+  }
+})
+
+test('文章目录 / 很长的目录：第 35 项在目录框里看得见，页面没有被带着滚', async ({ page }) => {
+  seed({ body: MANY })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/posts/a/')
+  // The script is here once it has marked something.
+  await scrollToHeading(page, '第 1 节')
+  await expect(currentItem(page)).toHaveText(['第 1 节'])
+
+  await scrollToHeading(page, '第 35 节')
+  const pageAt = await page.evaluate(() => window.scrollY)
+  await expect(currentItem(page)).toHaveText(['第 35 节'])
+  await twoFrames(page)
+  const frame = await box(toc(page))
+  const item = await box(currentItem(page))
+  expect(item.y).toBeGreaterThanOrEqual(frame.y)
+  expect(item.y + item.height).toBeLessThanOrEqual(frame.y + frame.height)
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageAt)
+  await expectBar(page)
+})
+
+test('文章目录 / 很长的目录：收起后滚动再展开，当前项仍正确、看得见', async ({ page }) => {
+  seed({ body: MANY })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/posts/a/')
+  await titleRow(page).click()
+  await scrollToHeading(page, '第 35 节')
+  await expect(currentItem(page)).toHaveCount(1)
+  await titleRow(page).click()
+
+  await expect(currentItem(page)).toHaveText(['第 35 节'])
+  await expect(currentItem(page)).toBeInViewport()
+})
+
+test('文章目录 / 很长的目录：矮屏幕上，卡片滚走后目录完整可见', async ({ page }) => {
+  seed({ body: FIVE })
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await page.goto('/posts/a/')
+  await scrollToHeading(page, '第三节')
+
+  await expect(card(page)).not.toBeInViewport()
+  const { y, height } = await box(toc(page))
+  expect(y).toBeGreaterThanOrEqual(0)
+  expect(y + height).toBeLessThanOrEqual(500)
+  expect(await toc(page).evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true)
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`文章目录 / 看到哪一节就标哪一节：当前项没有无障碍问题 — ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    seed({ body: FIVE })
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/posts/a/')
+      if (width < 1024) await titleRow(page).click()
+      await scrollToHeading(page, '第三节')
+      await expect(currentItem(page), `${width}`).toHaveText(['第三节'])
+      expect(await seriousViolations(page), `${width}`).toEqual([])
+    }
+  })
+}
+
 // ─── 右栏的宽度 ────────────────────────────────────────────────────────────────
 
 /** Where the content of the site header ends on the right. */
@@ -532,7 +683,9 @@ for (const locale of ['zh-CN', 'en-US']) {
         // Never narrower than 16rem, and exactly that where there is no room to spare.
         expect(about.width).toBeGreaterThanOrEqual(255)
         if (width === 1024) expect(about.width).toBeLessThanOrEqual(257)
-        expect((await box(body(page))).width).toBeLessThanOrEqual(42 * 16)
+        const { width: line } = await box(body(page))
+        if (width < 1280) expect(line).toBeLessThanOrEqual(42 * 16)
+        else expect(line).toBe(42 * 16)
         const padding = width < 1280 ? '24px' : '32px'
         expect(await sheetPadding(page)).toEqual([padding, padding])
         expect(await noPageScroll(page)).toBe(true)

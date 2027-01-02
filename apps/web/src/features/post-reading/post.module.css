@@ -214,6 +214,27 @@
   text-decoration: underline;
 }
 
+.tocList li {
+  position: relative;
+}
+
+/* The section being read. After the rules above, which are as specific. */
+.tocItem[aria-current] {
+  color: var(--accent-text);
+}
+
+/* On the left edge of the card, however deep the item is. A border, because forced colors would
+   take a background away. */
+.tocItem[aria-current]::before {
+  content: '';
+  position: absolute;
+  top: var(--space-2);
+  bottom: var(--space-2);
+  left: calc(-1 * var(--space-4));
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-pill);
+}
+
 .body {
   min-width: 0;
   color: var(--fg-reading);

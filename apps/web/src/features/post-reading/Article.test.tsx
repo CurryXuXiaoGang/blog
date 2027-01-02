@@ -1,10 +1,12 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAuthor, type PostDetail } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
+import { followSections } from './followSections'
 import { Article, ArticleView, renderMarkdown } from './index'
 
 vi.mock('@/lib/api-client', () => ({ getAuthor: vi.fn() }))
+vi.mock('./followSections', () => ({ followSections: vi.fn() }))
 vi.mock('next/navigation', () => ({ usePathname: vi.fn(() => '/posts/b/') }))
 
 function post(overrides: Partial<PostDetail> = {}): PostDetail {
@@ -158,6 +160,46 @@ describe('文章目录', () => {
     expect(container.querySelector('details')).toBeNull()
     expect(screen.queryByRole('navigation', { name: '目录' })).toBeNull()
     expect(screen.queryByText('目录')).toBeNull()
+  })
+})
+
+describe('文章目录 / 看到哪一节就标哪一节', () => {
+  /** Long enough for the download to have arrived. */
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+  beforeEach(() => vi.mocked(followSections).mockReset())
+
+  it('有目录的文章页才跟着读，离开时停下', async () => {
+    const stop = vi.fn()
+    vi.mocked(followSections).mockReturnValue(stop)
+    const { unmount } = await renderArticle({ bodyMarkdown: headings(3) })
+    await waitFor(() => expect(followSections).toHaveBeenCalledTimes(1))
+    expect(stop).not.toHaveBeenCalled()
+
+    unmount()
+    await waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
+  })
+
+  it('标题不足 3 个时不跟', async () => {
+    await renderArticle({ bodyMarkdown: headings(2) })
+    await settle()
+    expect(followSections).not.toHaveBeenCalled()
+  })
+
+  it('预览不跟', async () => {
+    const { content, toc } = await renderMarkdown(headings(3))
+    const { container } = render(
+      <ArticleView
+        title="示例"
+        publishedAt={null}
+        updatedAt={null}
+        readingMinutes={null}
+        tags={[]}
+        {...{ content, toc }}
+      />,
+    )
+    await settle()
+    expect(container.querySelectorAll('[data-toc]')).toHaveLength(2)
+    expect(followSections).not.toHaveBeenCalled()
   })
 })
 
