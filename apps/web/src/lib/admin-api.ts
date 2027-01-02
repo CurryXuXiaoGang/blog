@@ -8,7 +8,13 @@ import {
   returnReview,
   restoreSitePost,
   listSitePosts,
+  listSiteWriters,
+  stopSiteWriter,
+  resumeSiteWriter,
   listReviews,
+  listProfileReviews,
+  approveProfileReview,
+  returnProfileReview,
   getReview,
   approveReview,
   deleteAdminMedia,
@@ -36,8 +42,11 @@ import {
   withdrawAdminPost,
   type AdminMe,
   type SitePostPage,
+  type SiteWriterPage,
+  type Stopped,
   type ReviewDetail,
   type PendingReviewPage,
+  type PendingProfilePage,
   type Approved,
   type AdminMedia,
   type AdminMediaPage,
@@ -94,6 +103,9 @@ export type AdminFailure =
         /** Somebody else holds the writer or the post; over soon. */
         | 'writer_leaving'
         | 'review_busy'
+        /** A stop that waited for what the writer still has under way: they are not stopped. */
+        | 'writer_busy'
+        | 'profile_busy'
         /** The writer changed the profile the site owner read, or has none to publish under. */
         | 'profile_changed'
         | 'not_restorable'
@@ -183,9 +195,12 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
   }
   if (status === 503 && code === 'auth_unavailable') return { kind: code }
   if ((status === 404 || status === 409) && code === 'review_gone') return { kind: code }
-  if (status === 429 && (code === 'writer_leaving' || code === 'review_busy')) {
-    return { kind: code }
+  if (status === 429) {
+    if (code === 'writer_leaving' || code === 'review_busy' || code === 'writer_busy') {
+      return { kind: code }
+    }
   }
+  if (status === 429 && code === 'profile_busy') return { kind: code }
   if (status === 409 && code === 'not_restorable') return { kind: code }
   if (status === 409 && (code === 'profile_changed' || code === 'profile_missing')) {
     return { kind: code }
@@ -323,8 +338,23 @@ export function createAdminApi(authUrl: string) {
   return {
     /** The site owner's summary; to anyone else there is no such address. */
     site: () => call(() => readSiteOverview(options())),
-    reviews: (page: number) =>
-      call<PendingReviewPage>(() => listReviews({ ...options(), query: { page, page_size: 10 } })),
+    reviews: (page: number, pageSize = 10) =>
+      call<PendingReviewPage>(() =>
+        listReviews({ ...options(), query: { page, page_size: pageSize } }),
+      ),
+    /** The pen names and bios that wait; whose, goes in the body of a decision, not an address. */
+    profileReviews: (page: number, pageSize = 10) =>
+      call<PendingProfilePage>(() =>
+        listProfileReviews({ ...options(), query: { page, page_size: pageSize } }),
+      ),
+    approveProfile: (profileId: string, seen: string) =>
+      call<void>(() =>
+        approveProfileReview({ ...options(DECISION_MS), body: { profileId, seen } }),
+      ),
+    returnProfile: (profileId: string, seen: string, reason: string) =>
+      call<void>(() =>
+        returnProfileReview({ ...options(DECISION_MS), body: { profileId, seen, reason } }),
+      ),
     review: (id: string) =>
       call<SubmittedPost>(() => getReview({ ...options(), path: { submission_id: id } })),
     // A decision waits up to 5 seconds for each lock: longer than the other calls.
@@ -353,6 +383,12 @@ export function createAdminApi(authUrl: string) {
       ),
     restore: (id: string) =>
       call<void>(() => restoreSitePost({ ...options(DECISION_MS), path: { post_id: id } })),
+    writers: (page: number) =>
+      call<SiteWriterPage>(() => listSiteWriters({ ...options(), query: { page, page_size: 10 } })),
+    stopWriter: (profileId: string) =>
+      call<Stopped>(() => stopSiteWriter({ ...options(DECISION_MS), body: { profileId } })),
+    resumeWriter: (stoppedAt: string) =>
+      call<void>(() => resumeSiteWriter({ ...options(DECISION_MS), body: { stoppedAt } })),
     /** Which account this is. An API from before it answers 404. */
     me: () => call<AdminMe>(() => getAdminMe(options())),
     /** The guidelines as dated now; answers 404 while open writing is off. */

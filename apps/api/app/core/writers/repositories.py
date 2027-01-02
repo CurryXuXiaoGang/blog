@@ -16,6 +16,8 @@ KEPT_OWNER = "departed"  # on what stays public without a name
 # the first key of the locks on writers; any number will do that no other two-key lock uses
 # (app.core.quota.repositories has the other)
 _WRITER_LOCKS = 2
+# and of the queue behind a stop
+_STOP_LOCKS = 3
 
 
 @dataclass(frozen=True)
@@ -73,9 +75,9 @@ async def forget_stop(session: AsyncSession, user_id: str) -> None:
 async def lock_member(session: AsyncSession, user_id: str, *, exclusive: bool = False) -> bool:
     """Lock the writer's row until the transaction ends; False when there is none.
 
-    Writes share it, leaving and a stop take it alone, so neither runs in the middle of the other.
+    Writes share it and leaving takes it alone, so neither runs in the middle of the other.
     In the order of asking: a row's shared lock is given past one who waits to have it alone, so a
-    writer who never stops would keep leaving, or the deletion notice, waiting for good.
+    writer who never pauses would keep leaving, or the deletion notice, waiting for good.
     """
     queue = func.pg_advisory_xact_lock if exclusive else func.pg_advisory_xact_lock_shared
     await session.execute(select(queue(literal(_WRITER_LOCKS, Integer), func.hashtext(user_id))))
@@ -85,3 +87,14 @@ async def lock_member(session: AsyncSession, user_id: str, *, exclusive: bool = 
         .with_for_update(read=not exclusive)
     )
     return await session.scalar(query) is not None
+
+
+async def lock_stops(session: AsyncSession, user_id: str, *, exclusive: bool = False) -> None:
+    """Queue behind a stop of the account until the transaction ends. Writes share it and a stop
+    takes it alone.
+
+    Apart from the lock of the writer's row, so that who waits too long knows for what: for a stop
+    here, for leaving or a deletion there. Taken after that one, by whoever takes both.
+    """
+    queue = func.pg_advisory_xact_lock if exclusive else func.pg_advisory_xact_lock_shared
+    await session.execute(select(queue(literal(_STOP_LOCKS, Integer), func.hashtext(user_id))))

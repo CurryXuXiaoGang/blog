@@ -595,7 +595,7 @@ aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-accoun
 
 ## 待审核提醒
 
-有人提交文章审核时，站长会收到一封主题里带 `curryxu-blog-review-waiting` 的告警邮件。**这是有文章等你审核，不是网站故障。** 邮件里的说明是「有人提交了文章，等你审核。这不是网站故障。请打开博客的写作页，进博客后台查看。」，没有标题、正文和写作者的信息；邮件带有 AWS 告警固定的账号编号和控制台链接，不要转给别人。改笔名或简介需要站长通过时，发的也是这封邮件，邮件的文字仍然只说文章。
+有人提交文章或资料等审核时，站长会收到一封主题里带 `curryxu-blog-review-waiting` 的告警邮件。**这是有内容等你审核，不是网站故障。** 邮件里的说明先中文后英文：「有人提交了文章或资料，等你审核。这不是网站故障。请打开 blog.curryxu.com/write/admin 查看。」“Someone submitted a post or a profile for your review. This is not an outage. Open blog.curryxu.com/write/admin to see it.”，没有标题、正文、笔名、简介和写作者的信息；邮件带有 AWS 告警固定的账号编号和控制台链接，不要转给别人。改笔名或简介需要站长通过时，发的也是这封邮件。
 
 它由 `base` 栈里的两个资源实现：指标过滤器 `ReviewSubmittedFilter` 数后端日志里 `message` 恰为 `review_submitted` 的行，告警 `AlarmReviewWaiting` 发到其他告警共用的主题。只在告警响起时发信，恢复时不发。
 
@@ -608,6 +608,16 @@ DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
 ```
 
 没运行就合并了，只是没有邮件，提交、访问和发布都照常；之后在更新后的 `main` 上运行 `deploy/deploy.sh infra` 即可。从不含本功能的旧分支运行 `infra` 会把这两个资源删掉；本功能合并进 `main` 之前，从 `main` 运行 `infra` 也一样。回到本分支（合并后用更新后的 `main`）重跑一次即恢复。
+
+### 改邮件的文字
+
+邮件的文字写在 `base` 栈的告警说明里，流水线不部署它。文字改了以后（`add-profile-review-admin` 改成现在这一句），合并之后由站长用管理员 AWS 登录，在更新后的 `main` 上自己运行一次，夜里不做：
+
+```bash
+deploy/deploy.sh infra
+```
+
+没运行时邮件还是旧文字，别的都不受影响。运行以后，下一封提醒邮件（或 CloudWatch 控制台里这个告警的说明）应是新的这一句。要退回旧文字，得换回旧模板再运行一次。
 
 ### 多久到、几封
 
@@ -664,6 +674,10 @@ aws cloudwatch enable-alarm-actions --region ap-southeast-1 --alarm-names curryx
 ## 急的时候先做什么
 
 有人发了不该发的内容：先在博客后台的「全部文章」里下线那篇，马上生效。
+
+还要让那个人不能接着写：在博客后台的「作者」里停掉这个人，马上生效。已公开的文章不变，要撤掉仍到「全部文章」里逐篇下线。
+
+要让所有人都不能写，关[开放写作开关](#开放写作开关)要发一次版（改默认值、合并 PR、随发布生效），大约 20 分钟，不是马上的。先停掉正在捣乱的那个人。
 
 ---
 

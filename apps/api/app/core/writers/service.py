@@ -8,7 +8,7 @@ from app.core.errors import ForbiddenError
 from app.core.quota import lock_quota
 from app.core.readers import lock_account, refuse_deleted
 from app.core.writers import repositories
-from app.core.writers.repositories import find_writer, lock_member
+from app.core.writers.repositories import find_writer, lock_member, lock_stops
 
 
 def writing_stopped(stopped_at: datetime, *, listed: bool) -> ForbiddenError:
@@ -26,11 +26,13 @@ async def hold_membership(
     session: AsyncSession, user_id: str | None, *, by_owner: bool = False
 ) -> None:
     """What every write of a writer does first in its own transaction (design D7): hold the
-    writer's row until the commit, so that leaving or a stop waits for the write, and a write that
-    comes after it is refused. None is the site owner, who is never listed.
+    writer's row until the commit, so that leaving waits for the write, and a write that comes after
+    it is refused; a stop is waited for and held off the same way (`lock_stops`). None is the site
+    owner, who is never listed.
 
     `by_owner` is for what the site owner decides about the writer's posts: a stop does not keep
-    what was handed in before it from being decided (add-open-writing D13)."""
+    what was handed in before it from being decided (add-open-writing D13). The queue behind a stop
+    is then the caller's to join, so that it can tell a stop apart from leaving."""
     if user_id is None:
         return
     if not await lock_member(session, user_id):
@@ -41,7 +43,8 @@ async def hold_membership(
         raise ForbiddenError("该账号不能写作", extra={"code": "not_author"})
     if by_owner:
         return
-    # only now that the row is held: a stop that the guard came too early for is seen here
+    await lock_stops(session, user_id)
+    # only now that both are held: a stop that the guard came too early for is seen here
     stopped_at = (await find_writer(session, user_id)).stopped_at
     if stopped_at is not None:
         raise writing_stopped(stopped_at, listed=True)
@@ -55,11 +58,14 @@ async def stop_writing(session: AsyncSession, user_id: str, now: datetime) -> da
     The time names the stop, so it is in whole seconds and nobody else's (design D5)."""
     # before the row, as everything that adds or removes what is kept of a writer (design D8)
     await lock_account(session, user_id)
-    if not await lock_member(session, user_id, exclusive=True):
+    # after the writes under way, and ahead of those to come
+    await lock_stops(session, user_id, exclusive=True)
+    # who leaves holds the account's lock, so the row stays for as long as this holds it
+    record = await find_writer(session, user_id)
+    if not record.listed:
         return None
-    earlier = (await find_writer(session, user_id)).stopped_at
-    if earlier is not None:
-        return earlier
+    if record.stopped_at is not None:
+        return record.stopped_at
     # held until the commit, so that two stops cannot both take the same second
     await lock_quota(session, "writing-stops")
     stopped_at = now.replace(microsecond=0)

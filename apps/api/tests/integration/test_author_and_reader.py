@@ -477,12 +477,12 @@ async def test_账号注销后处理作者内容__按账号计次的计数器都
     assert set(kept) == {
         "export_counts",
         "export_rate",
+        "profile_rate",
         "reaction_minute_rate",
         "reaction_daily_rate",
         "start_rate",
         "submit_rate",
         "write_rate",
-        "profile_rate",
     }
     registered = app.state.account_counters
     assert {id(counter) for counter in kept.values()} == {id(counter) for counter in registered}
