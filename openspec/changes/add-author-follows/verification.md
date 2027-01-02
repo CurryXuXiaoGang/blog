@@ -406,3 +406,67 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 | 5 | 2.6 | 3.1 |
 
 都低于 100 毫秒；负载（`uptime` 1 分钟）量之前 6.57，之后 6.20。`EXPLAIN`：第 1 页、总数、关注人数、关注名单四条语句按 `user_id` 查都是 `Bitmap Index Scan on pk_author_follows`。临时测试量完已删。
+
+## 合入 PR 66（4912854a，update-author-data-for-review）
+
+冲突两处，两边都保留：`author_data/service.py`（`has_been_published` 与只有公开过的才占住旧地址；锁资料、锁并删关注仍在其后、紧挨 `delete_profile`）、`test_author_leave.py`（两边新增的测试都在）。
+
+### 换锁先后的三点核对
+
+1. `remove_author` 里 `lock_profile` → `follows.erase_followers` → `delete_profile` 连在一起，中间只有注释，没有别的语句；`retire_handle` 那一段在它们之前。
+2. `main.py` 的两个清理仍是先作者（`account_cleanup`）、后读者（`erase_deleted_account`）；`test_account_events` 里写先后的那条通过。
+3. `…注销_退出_删除自己的数据三方同时`：1 passed（单独跑）。
+
+### author_follows 进两类测试
+
+- 逐表扫描：站长、另一位作者、要离开的人两两互相关注；`_SEEDED`、`_READER_DATA`、`_SITE_OWNER_HAS`、`_OTHER_WRITER_HAS` 登记。别人关注离开者的行算进离开者的行（`_leavers_keys`），并另行断言离开后一条不剩；离开者关注别人的行在退出后逐字段不变，注销后没有。
+- 中途失败后重发：必须轮到失败的语句里加 `DELETE FROM author_follows`。通知共 26 条语句（临时打印，用完还原），`range(1, 60)` 够用，没改。
+- 「注销后扫描全部时间」：通知前刚写下两个方向各一条关注。
+- `test_关注只有本人知道__别人看不到`：加上站长后台两个接口按关注者自己的账号编号查，关注前后回应不变。
+
+改坏再跑（`test_author_gone`、`test_author_leave`、`test_author_and_reader`、`test_follows`、`test_reader_data`、`test_migrations`，均已还原）：
+
+| 改坏 | 结果 | 抓到它的用例 |
+|---|---|---|
+| 去掉 `_erase` 里删关注的语句 | 18 failed、267 passed | 逐表扫描（注销）、中途失败后重发、注销后扫描全部时间、顺序用例与三方同时、`test_follows` 2 个、`test_reader_data` 7 个 |
+| 去掉外键级联（迁移 0022 与模型） | 1 failed、284 passed | 只有 `test_migrations__author_follows_升级降级再升级`（比对外键定义） |
+| 站长后台的点赞收藏个数里把关注也算进去（只跑 `…别人看不到`） | 1 failed | 关注者账号的回应变了 |
+
+- 逐表扫描的删除退出、保留退出抓不到「去掉删关注的语句」：别人关注离开者的行由级联删掉，离开者自己的行本来就该留。
+- 去掉级联，行为用例抓不到：代码在删资料前已经显式删掉关注行。级联只是兜底，靠迁移测试钉住。
+
+### 通过
+
+| 命令 | 结果 |
+|---|---|
+| `pytest` 的 `test_author_gone`、`test_author_leave`、`test_author_and_reader`、`test_account_events`、`test_follows`、`test_reader_data`、`test_author_export`、`test_review_author_left`、`test_review_account_deleted`、`test_writing_races`、`test_start_writing`、`test_media_upload`、`test_reader_erasure`、`test_credential_privacy`、`test_review_privacy`、`test_migrations`、`test_database_error_logs` | 682 passed |
+| 之后改了 `test_follows`，重跑它与 `test_author_and_reader` | 76 passed |
+| `pytest tests/unit` | 1303 passed |
+| `ruff check`、`ruff format --check`、`mypy .` | 通过（282 个文件） |
+| `vitest run` 的 `features/author-data`、`post-authoring`、`post-reactions`、`author-follows`、`reader-data` 与 `src/app` | 2529 passed 与 580 passed（两次） |
+| `tsc --noEmit`；改到的目录 `eslint`、`prettier --check` | 通过 |
+| `make api-client` | 生成结果没有变化 |
+
+合并后的端到端与首屏脚本这一步没有跑。
+
+随机并发在合并后的代码上重跑（临时脚本，跑完已删；6 个作者每一对 85% 互相关注，约四分之一没有公开过的文章，每轮重建数据、并发 12 个随机的注销、退出、删除自己的数据、关注或取消），种子 20270102，60 秒：264 轮，死锁 0，没有 500（其余为 200、204、401、404、409、429）。和上次一样只是旁证。
+
+### 存什么、谁看得到、各存多久（author_follows）
+
+PR 66 归档的清单没有这张表，以这里为准。栏目照它的写法。
+
+| 列 | 存什么，谁看得到 | 删除（退出写作） | 保留（退出写作） | 注销 |
+|---|---|---|---|---|
+| `user_id` | 关注者的账号编号；在网站上只有本人看得到 | 别人关注他的行整行删；他关注别人的行不变 | 同左 | 两个方向都整行删 |
+| `author_id` | 被关注者作者资料的内部编号；本人看到的是笔名与主页地址 | 同上 | 同上 | 同上 |
+| `created_at` | 关注时间，精确；只有本人看得到（/me 名单与导出） | 同上；留下的行时间不变 | 同左 | 同上 |
+| `updated_at` | 同建立时间，内部用，不给出 | 同上 | 同左 | 同上 |
+
+- 存多久：到取消关注、读者删除自己的数据、注销，或被关注者的作者资料被删为止。停写和改笔名不删。
+- 读者删除自己的数据：他关注别人的行整行删；别人关注他的行不动。
+- 站长后台按账号编号查的两个接口查不到关注：回应在关注前后不变（`test_关注只有本人知道__别人看不到`，被关注者与关注者两个账号编号都查）。站长维护服务器，技术上能接触到数据库。
+- 公开的地方没有任何关注人数。
+- 进程内存：按账号编号计次的计数器由 8 个变成 10 个（加关注的每分钟、每 24 小时两个）。注销时 10 个都丢掉（`…按账号计次的计数器都已登记且注销即忘`）；退出写作和读者删除数据不丢关注的两个，窗口过完为止。重启即清空。
+- 日志：本 change 后端没有新增日志。关注接口的路径里没有作者，访问日志仍记 IP、时间和路径，负载均衡日志的推断见 design 的 Risks。/following 读不到时沿用站点的 `read-failed` 警告。
+- 备份：和别的表一样，删掉的关注在备份到期前仍能还原。
+- 能对回账号的时间：退出写作后，本人关注别人的行仍带账号编号和精确时间，和点赞、收藏同一类（design D37）。
