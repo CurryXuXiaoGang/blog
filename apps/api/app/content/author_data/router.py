@@ -130,6 +130,7 @@ async def read_my_data(
         state.export_counts,
         state.clock(),
         current_writer(request).owner_id,
+        open_writing=state.settings.open_writing,
     )
 
 

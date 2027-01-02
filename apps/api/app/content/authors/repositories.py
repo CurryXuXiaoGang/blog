@@ -4,12 +4,25 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, Row, Select, and_, exists, func, or_, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    Select,
+    Text,
+    and_,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer_group
 
 from app.content.authors.models import AuthorProfile
+from app.content.interactions.models import PostViewCount
 from app.content.models import Post, PostStatus
 from app.core.db.ownership import same_owner
 from app.core.writers import AuthorAccount
@@ -51,6 +64,19 @@ async def find_author(session: AsyncSession, handle: str) -> Row[AuthorProfile, 
         .having(or_(AuthorProfile.user_id.is_(None), func.count(Post.id) > 0))
     )
     return (await session.execute(statement)).one_or_none()
+
+
+async def sum_views(session: AsyncSession, user_id: str | None) -> int:
+    """How often the writer's published posts have been read; NULL is the site owner."""
+    statement = (
+        select(func.coalesce(func.sum(PostViewCount.views), 0))
+        .join(Post, Post.id == PostViewCount.post_id)
+        .where(
+            same_owner(Post.user_id, literal(user_id, Text)), Post.status == PostStatus.PUBLISHED
+        )
+    )
+    # PostgreSQL sums bigint into numeric
+    return int((await session.execute(statement)).scalar_one())
 
 
 async def find_profile(session: AsyncSession, user_id: str | None) -> AuthorProfile | None:

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState, type SyntheticEvent } from 'react'
+import { PostTag } from '@/features/post-listing'
 import { ArticleView, renderMarkdown } from '@/features/post-reading'
 import { createAdminApi, type PostFields } from '@/lib/admin-api'
 import type { Lang } from '@/lib/i18n/lang'
@@ -99,6 +100,7 @@ export default function Preview(props: Props) {
           updatedAt={null}
           readingMinutes={readingMinutes}
           tags={fields.tags}
+          Tag={PostTag}
           {...rendered}
         />
       </div>

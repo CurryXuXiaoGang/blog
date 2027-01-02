@@ -6,6 +6,7 @@ Real PostgreSQL; the bucket is moto's, behind an endpoint that does not resolve.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import json
 import uuid
@@ -20,14 +21,18 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from moto import mock_aws
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Message, Receive, Scope, Send
 
 from app.content.author_data import export, repositories, service
+from app.content.authors.models import AuthorProfile
+from app.content.models import Post, PostSlug, PostStatus, PostWorkingCopy
+from app.content.review.models import PostReview
 from app.core.errors import TooManyRequestsError
 from app.core.quota import ByteBudget
 from app.core.storage import StorageUnavailable
-from app.core.writers import WritingStop
+from app.core.writers import AuthorAccount, WritingStop, stop_writing
 from tests.image_samples import png
 from tests.integration.admin_client import (
     AUTHOR,
@@ -45,13 +50,14 @@ from tests.integration.author_content import (
     AT,
     BIO,
     PEN_NAME,
+    add_reviews,
     image_row,
     seed_others,
     seed_writer,
     stored_rows,
     working_copy,
 )
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 
 ENDPOINT = "http://s3.invalid"
 BUCKET = "curryxu-media-test"
@@ -138,6 +144,17 @@ async def _download(client: httpx.AsyncClient) -> dict[str, bytes]:
         return {name: archive.read(name) for name in archive.namelist()}
 
 
+async def _started_at(session: AsyncSession) -> str:
+    """When the writer started, as the export writes it."""
+    at = (
+        await session.scalars(
+            select(AuthorAccount.created_at).where(AuthorAccount.user_id == WRITER)
+        )
+    ).one()
+    await session.rollback()
+    return at.astimezone(UTC).isoformat()
+
+
 def _parsed(document: bytes) -> tuple[dict[str, Any], str]:
     head, body = document.decode().removeprefix("---\n").split("\n---\n\n", 1)
     pairs = (line.split(": ", 1) for line in head.split("\n"))
@@ -195,7 +212,18 @@ async def test_导出自己的内容__导出内容(
     )
     stored = bucket.get_object(Bucket=BUCKET, Key=_key(image))["Body"].read()
     assert files[_file_name(image)] == stored
-    assert json.loads(files["profile.json"]) == {"handle": "linyi", "name": PEN_NAME, "bio": BIO}
+    assert json.loads(files["profile.json"]) == {
+        "handle": "linyi",
+        "name": PEN_NAME,
+        "bio": BIO,
+        "proposedName": None,
+        "proposedBio": None,
+        "proposedAt": None,
+        "proposalReason": None,
+        "startedAt": await _started_at(db_session),
+        "guidelinesVersion": None,
+        "stoppedAt": None,
+    }
 
 
 async def test_导出自己的内容__导出内容_站长只有归属为空的(
@@ -234,6 +262,8 @@ async def test_导出自己的内容__导出内容_站长只有归属为空的(
         "retryAfterSeconds": 0,
         "imagesAvailable": True,
         "downloadSpent": False,
+        "stoppedAt": None,
+        "openWriting": True,
     }
     assert set(files) == {
         "posts/curry-live.md",
@@ -246,6 +276,249 @@ async def test_导出自己的内容__导出内容_站长只有归属为空的(
     assert json.loads(files["profile.json"])["handle"] == "curry"
 
 
+# sha256 of the ZIP below, taken before the export learnt anything about reviews
+_OWNER_ZIP = "ac64ae1df6281ec657e31a5b19ae68ea6d61b845614a0ee6c81202a9f7270d29"
+
+
+async def test_导出自己的内容__站长的导出不变(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession, bucket: Any
+) -> None:
+    # every id and time that goes into the file is fixed, so the bytes can be too
+    await make_profile(db_session, "curry", "curry", user_id=None, bio="简介")
+    for number, (slug, status) in enumerate(
+        (("live", PostStatus.PUBLISHED), ("off", PostStatus.UNPUBLISHED)), start=1
+    ):
+        post_id = uuid.UUID(int=number)
+        db_session.add(
+            Post(
+                id=post_id,
+                title=slug,
+                summary="摘要",
+                body_markdown="正文",
+                tags=["标签"],
+                tag_keys=["标签"],
+                language="en",
+                status=status,
+                published_at=AT,
+                updated_at=AT,
+                user_id=None,
+            )
+        )
+        await db_session.flush()
+        db_session.add(PostSlug(slug=slug, post_id=post_id, is_current=True))
+    # an edit of the first post not yet published, and a draft
+    db_session.add_all(
+        [
+            working_copy(None, id=uuid.UUID(int=1), updated_at=AT),
+            working_copy(None, id=uuid.UUID(int=3), updated_at=AT),
+        ]
+    )
+    image = image_row(None)
+    image.id = uuid.UUID(int=4)
+    db_session.add(image)
+    await db_session.commit()
+    bucket.put_object(Bucket=BUCKET, Key=f"media/{image.id.hex}.png", Body=b"x" * 10)
+    # a writer's reviews are there too
+    await add_reviews(db_session, WRITER)
+    app.state.clock = lambda: datetime(2026, 12, 2, 10, tzinfo=UTC)
+
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        response = await owner.get(_EXPORT)
+
+    assert response.status_code == 200, response.text
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.namelist() == [
+            "posts/live.md",
+            "posts/live.changes.md",
+            "posts/off.md",
+            f"drafts/{uuid.UUID(int=3)}.md",
+            "profile.json",
+            f"images/{image.id.hex}.png",
+        ]
+    assert hashlib.sha256(response.content).hexdigest() == _OWNER_ZIP
+
+
+_REASON = '请注明出处\n他说："不行"\n---\nreviewState: "pending"\n---\n\n完'
+
+
+def _review(copy: PostWorkingCopy, writer: str, *, reason: str | None = None) -> PostReview:
+    """Waiting, or with a reason returned."""
+    return PostReview(
+        post_id=copy.id,
+        user_id=writer,
+        submission_id=uuid.uuid4(),
+        state="returned" if reason else "pending",
+        version=copy.version,
+        submitted_at=AT,
+        reason=reason,
+    )
+
+
+async def test_导出自己的内容__导出审核中的内容(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await seed_others(db_session)
+    # published with an edit that waits; taken offline by the owner, not edited since
+    edited = await make_post(db_session, "edited", published_at=AT, body="线上版", user_id=WRITER)
+    taken = await make_post(
+        db_session,
+        "taken",
+        status="unpublished",
+        published_at=AT,
+        body="下线的",
+        user_id=WRITER,
+    )
+    edit = working_copy(WRITER, id=edited.id)
+    same = working_copy(WRITER, id=taken.id)
+    same.slug, same.title, same.body_markdown = "taken", taken.title, taken.body_markdown
+    same.summary, same.tags, same.language = taken.summary, taken.tags, taken.language
+    returned, plain = working_copy(WRITER), working_copy(WRITER)
+    db_session.add_all([edit, same, returned, plain])
+    await db_session.flush()
+    reviews = [
+        _review(edit, WRITER),
+        _review(same, WRITER, reason="下线原因"),
+        _review(returned, WRITER, reason=_REASON),
+    ]
+    db_session.add_all(reviews)
+    await db_session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.user_id == WRITER)
+        .values(proposed_name="林二", proposed_bio="新简介", proposed_at=AT)
+    )
+    await db_session.commit()
+    submissions = [review.submission_id for review in reviews]
+
+    response = await writer.get(_EXPORT)
+
+    assert response.status_code == 200, response.text
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    assert set(files) == {
+        "posts/edited.md",
+        "posts/edited.changes.md",
+        "posts/taken.md",
+        f"drafts/{returned.id}.md",
+        f"drafts/{plain.id}.md",
+        "profile.json",
+    }
+    at = "2026-12-01T00:00:00+00:00"
+    waiting = {"reviewState": "pending", "submittedAt": at}
+
+    def review_of(name: str) -> dict[str, Any]:
+        head = _parsed(files[name])[0]
+        keys = list(head)
+        # after what the head had before
+        assert keys[7] == "updatedAt", keys
+        return {key: head[key] for key in keys[8:]}
+
+    assert review_of("posts/edited.changes.md") == waiting
+    assert review_of("posts/edited.md") == {}
+    assert review_of("posts/taken.md") == {
+        "reviewState": "returned",
+        "submittedAt": at,
+        "reviewReason": "下线原因",
+    }
+    assert "posts/taken.changes.md" not in files
+    assert review_of(f"drafts/{returned.id}.md") == {
+        "reviewState": "returned",
+        "submittedAt": at,
+        "reviewReason": _REASON,
+    }
+    assert _parsed(files[f"drafts/{returned.id}.md"])[1] == "正文"
+    assert review_of(f"drafts/{plain.id}.md") == {}
+    assert json.loads(files["profile.json"]) == {
+        "handle": "linyi",
+        "name": PEN_NAME,
+        "bio": BIO,
+        "proposedName": "林二",
+        "proposedBio": "新简介",
+        "proposedAt": at,
+        "proposalReason": None,
+        "startedAt": await _started_at(db_session),
+        "guidelinesVersion": None,
+        "stoppedAt": None,
+    }
+    # stored, not compressed: the bytes of the ZIP hold every name and text as it is
+    for internal in [WRITER, WRITER_B, *map(str, submissions), *(s.hex for s in submissions)]:
+        assert internal.encode() not in response.content
+
+
+async def test_导出自己的内容__导出审核中的内容_资料被退回(
+    writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await db_session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.user_id == WRITER)
+        .values(proposed_name="林二", proposed_bio="", proposal_reason=_REASON)
+    )
+    await db_session.commit()
+
+    profile = json.loads((await _download(writer))["profile.json"])
+
+    assert profile == {
+        "handle": "linyi",
+        "name": PEN_NAME,
+        "bio": BIO,
+        "proposedName": "林二",
+        "proposedBio": "",
+        "proposedAt": None,
+        "proposalReason": _REASON,
+        "startedAt": await _started_at(db_session),
+        "guidelinesVersion": None,
+        "stoppedAt": None,
+    }
+
+
+async def test_导出自己的内容__导出审核中的内容_被停写且没有两步验证标记(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_reviews(db_session, WRITER)
+    await db_session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.user_id == WRITER)
+        .values(proposed_name="林二", proposed_bio="新简介", proposed_at=AT)
+    )
+    await db_session.execute(
+        update(AuthorAccount)
+        .where(AuthorAccount.user_id == WRITER)
+        .values(created_at=AT, guidelines_version="2027-01-02")
+    )
+    stopped_at = datetime(2026, 12, 3, 4, 5, 6, tzinfo=UTC)
+    assert await stop_writing(db_session, WRITER, stopped_at) == stopped_at
+    await db_session.commit()
+    submissions = (await db_session.scalars(select(PostReview.submission_id))).all()
+    assert len(submissions) == 2
+    cookie = {"Cookie": f"cx_access={token(sub=WRITER, mfa=False)}"}
+
+    async with same_app_client(app, sub=None) as client:
+        response = await client.get(_EXPORT, headers=cookie)
+
+    assert response.status_code == 200, response.text
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        files = {name: archive.read(name) for name in archive.namelist()}
+    at = "2026-12-01T00:00:00+00:00"
+    assert json.loads(files["profile.json"]) == {
+        "handle": "linyi",
+        "name": PEN_NAME,
+        "bio": BIO,
+        "proposedName": "林二",
+        "proposedBio": "新简介",
+        "proposedAt": at,
+        "proposalReason": None,
+        "startedAt": at,
+        "guidelinesVersion": "2027-01-02",
+        "stoppedAt": "2026-12-03T04:05:06+00:00",
+    }
+    heads = [_parsed(text)[0] for name, text in files.items() if name.startswith("drafts/")]
+    reviews = {
+        head["reviewState"]: (head["submittedAt"], head.get("reviewReason")) for head in heads
+    }
+    assert reviews == {"pending": (at, None), "returned": (at, "请注明出处")}
+    for internal in [WRITER, *map(str, submissions), *(s.hex for s in submissions)]:
+        assert internal.encode() not in response.content
+
+
 async def test_导出自己的内容__导出内容_没有内容时只含资料(writer: httpx.AsyncClient) -> None:
     status = await writer.get(_STATUS)
 
@@ -254,8 +527,33 @@ async def test_导出自己的内容__导出内容_没有内容时只含资料(w
         "retryAfterSeconds": 0,
         "imagesAvailable": True,
         "downloadSpent": False,
+        "stoppedAt": None,
+        "openWriting": True,
     }
     assert set(await _download(writer)) == {"profile.json"}
+
+
+@pytest.mark.parametrize("stopped", [False, True], ids=["没停写", "停写"])
+@pytest.mark.parametrize("open_writing", [True, False], ids=["开着", "关着"])
+async def test_退出页写清楚后果__我的数据给出停写时间与写作是否开放(
+    app: FastAPI,
+    writer: httpx.AsyncClient,
+    db_session: AsyncSession,
+    open_writing: bool,
+    stopped: bool,
+) -> None:
+    if stopped:
+        db_session.add(WritingStop(user_id=WRITER, stopped_at=datetime(2026, 12, 1, 2, tzinfo=UTC)))
+        await db_session.commit()
+    app.state.settings.open_writing_enabled = open_writing
+
+    status = (await writer.get(_STATUS)).json()
+
+    assert status["openWriting"] is open_writing
+    if stopped:
+        assert datetime.fromisoformat(status["stoppedAt"]) == datetime(2026, 12, 1, 2, tzinfo=UTC)
+    else:
+        assert status["stoppedAt"] is None
 
 
 async def test_导出自己的内容__超过次数与未登录(app: FastAPI, writer: httpx.AsyncClient) -> None:
@@ -317,6 +615,8 @@ async def test_导出自己的内容__图片存储故障(
             "retryAfterSeconds": 0,
             "imagesAvailable": False,
             "downloadSpent": False,
+            "stoppedAt": None,
+            "openWriting": True,
         }
     if failure == "对象缺失":
         bucket.put_object(Bucket=BUCKET, Key=_key(image), Body=original)
@@ -537,14 +837,72 @@ async def test_同一份导出只算一次__账号之间不共用(
     app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
 ) -> None:
     # neither has a profile or anything written: the same content, byte for byte
+    await add_writer(db_session, STRANGER)
     await add_writer(db_session, WRITER_B)
+    # the file also says when each started
+    await db_session.execute(update(AuthorAccount).values(created_at=AT))
+    await db_session.commit()
     async with (
-        same_app_client(app, sub=AUTHOR) as owner,
+        same_app_client(app, sub=STRANGER) as one,
         same_app_client(app, sub=WRITER_B) as other,
     ):
-        assert await _download(owner) == await _download(other)
+        assert await _download(one) == await _download(other)
+    # the site owner is counted apart from them, under no account id
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        files = await _download(owner)
 
-    assert set(app.state.export_counts._counters) == {"", WRITER_B}
+    assert json.loads(files["profile.json"]) == {"handle": None, "name": None, "bio": None}
+    assert set(app.state.export_counts._counters) == {"", STRANGER, WRITER_B}
+
+
+async def test_同一份导出只算一次__内容变了_站长退回(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    post_id = await _create(writer, "handed-in", "正文")
+    submitted = await writer.post(f"{_ADMIN}/posts/{post_id}/submit", json={"version": 1})
+    assert submitted.status_code == 200, submitted.text
+    submission = (await db_session.scalars(select(PostReview.submission_id))).one()
+    before = await writer.get(_EXPORT)
+    async with same_app_client(app, sub=AUTHOR) as owner:
+        returned = await owner.post(
+            f"{_ADMIN}/reviews/{submission}/return", json={"reason": "请注明出处"}
+        )
+    assert returned.status_code == 204, returned.text
+
+    after = await writer.get(_EXPORT)
+
+    assert (before.status_code, after.status_code) == (200, 200)
+    assert after.headers["etag"] != before.headers["etag"]
+    # the two were counted as two of the three
+    assert await _left(writer) == 1
+
+
+async def test_导出自己的内容__同一个文件被请求五次(
+    app: FastAPI, writer: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_reviews(db_session, WRITER)
+    await db_session.execute(
+        update(AuthorProfile)
+        .where(AuthorProfile.user_id == WRITER)
+        .values(proposed_name="林二", proposed_bio="新简介", proposed_at=AT)
+    )
+    await db_session.commit()
+    await _upload(writer)
+    for _ in range(2):
+        sent: list[Message] = []
+        with pytest.raises(BaseException):  # noqa: B017  # however the server reports the loss
+            await _raw_export(app, sent, lost_after=2)
+        assert sent[0]["status"] == 200
+
+    whole = [await writer.get(_EXPORT) for _ in range(3)]
+
+    assert [response.status_code for response in whole] == [200] * 3
+    assert len({response.content for response in whole}) == 1
+    for response in whole:
+        assert int(response.headers["content-length"]) == len(response.content)
+    with zipfile.ZipFile(io.BytesIO(whole[0].content)) as archive:
+        assert archive.testzip() is None
+    assert await _left(writer) == 2
 
 
 async def test_同一份导出只算一次__退出后忘掉打开的那份(

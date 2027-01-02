@@ -470,7 +470,7 @@ test.describe('作者名字的对齐与点击范围', () => {
         }
       }
 
-      seedAuthor({ userId: LIN, handle: 'linyi', name })
+      seedAuthor({ userId: LIN, handle: 'linyi', name, bio: BIO })
       seedPosts([
         about('jia', '数据库索引与缓存', 1, LIN),
         about('bing', '数据库索引怎么选', 3, LIN),
@@ -493,11 +493,8 @@ test.describe('作者名字的对齐与点击范围', () => {
       const related = page.locator('section[aria-labelledby="related-posts"] li')
       await measureList('相关文章', related, 1)
       await measure('文章页标题下', page.locator(`article header ${NAMED}`), heading(page))
-      await measure(
-        '关于作者',
-        page.locator(`section[aria-labelledby="about-author"] ${NAMED}`),
-        page.locator('#about-author'),
-      )
+      const card = page.getByRole('region', { name: '关于作者' })
+      await measure('作者卡片', card.locator(NAMED), card.getByText(BIO, { exact: true }))
 
       await page.goto('/authors/linyi/')
       expect.soft(await hasNoHorizontalScroll(page), '作者主页横向滚动').toBe(true)
@@ -512,9 +509,11 @@ test('作者名字的对齐与点击范围 / 桌面宽度的文章页不扩大�
   await page.setViewportSize({ width: 1024, height: 768 })
   await page.goto('/posts/lin-1/')
 
-  const links = page.locator(
-    ':is(article header, section[aria-labelledby="about-author"]) a[href="/authors/linyi/"]',
-  )
+  const links = page
+    .locator(
+      ':is(article header, section[aria-labelledby^="about-author"]) a[href="/authors/linyi/"]',
+    )
+    .filter({ visible: true })
   await expect(links).toHaveCount(2)
   for (const link of await links.all()) {
     expect(await link.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')

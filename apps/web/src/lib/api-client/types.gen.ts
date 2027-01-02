@@ -742,9 +742,17 @@ export type MyData = {
      */
     isOwner: boolean;
     /**
+     * Openwriting
+     */
+    openWriting: boolean;
+    /**
      * Retryafterseconds
      */
     retryAfterSeconds: number;
+    /**
+     * Stoppedat
+     */
+    stoppedAt: string | null;
 };
 
 /**
@@ -1353,6 +1361,32 @@ export type PublicAuthor = {
      * Postcount
      */
     postCount: number;
+};
+
+/**
+ * PublicAuthorDetail
+ */
+export type PublicAuthorDetail = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Postcount
+     */
+    postCount: number;
+    /**
+     * Views
+     */
+    views: number | null;
 };
 
 /**
@@ -4161,7 +4195,7 @@ export type GetAuthorResponses = {
     /**
      * Successful Response
      */
-    200: PublicAuthor;
+    200: PublicAuthorDetail;
 };
 
 export type GetAuthorResponse = GetAuthorResponses[keyof GetAuthorResponses];

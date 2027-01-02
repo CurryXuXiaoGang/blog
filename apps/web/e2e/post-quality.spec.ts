@@ -79,7 +79,7 @@ for (const scheme of SCHEMES) {
     expect(await seriousViolations(page)).toEqual([])
 
     // The open table of contents is part of the page too.
-    await page.locator('main summary').click()
+    await page.locator('main [data-toc="inline"] summary').click()
     expect(await hasNoHorizontalScroll(page)).toBe(true)
     expect(await seriousViolations(page)).toEqual([])
   })
@@ -124,7 +124,7 @@ test(`${REQUIREMENT} / 手机上复制按钮与目录不小于 44px`, async ({ p
   await open(page, '/posts/sample/', 375)
 
   await expectTappable(page.getByRole('button', { name: '复制' }), 3)
-  const toc = page.locator('main details')
+  const toc = page.locator('main [data-toc="inline"]')
   await expectTappable(toc.locator('summary'), 1)
   await toc.locator('summary').click()
   await expectTappable(toc.getByRole('link'), 4)

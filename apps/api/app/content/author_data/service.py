@@ -6,13 +6,14 @@ import logging
 from asyncio import sleep
 from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.content.author_data import export, repositories
 from app.content.author_data.downloads import ExportCounts
 from app.content.author_data.schemas import MyData
+from app.content.authors.repositories import has_been_published
 from app.content.media.models import Media
 from app.content.media.service import RECOVERY, object_key, trash_key
 from app.content.review.repositories import delete_reviews_of
@@ -23,10 +24,10 @@ from app.core.errors import (
     ForbiddenError,
     TooManyRequestsError,
 )
-from app.core.quota import ByteBudget
+from app.core.quota import ByteBudget, day_start
 from app.core.readers import begin_write, lock_account
 from app.core.storage import ObjectStorage, StorageUnavailable
-from app.core.writers import KEPT_OWNER, REMOVED_OWNER, forget_stop, lock_member
+from app.core.writers import KEPT_OWNER, REMOVED_OWNER, find_writer, forget_stop, lock_member
 
 logger = logging.getLogger(__name__)
 
@@ -45,13 +46,16 @@ async def remove_author(session: AsyncSession, user_id: str, *, keep_published: 
     await lock_member(session, user_id, exclusive=True)
     # by hand: the working copies they refer to stay as rows, so nothing would cascade
     await delete_reviews_of(session, user_id)
+    # asked before the posts change owner
+    seen_by_readers = await has_been_published(session, user_id)
     if keep_published:
         await repositories.keep_published(session, user_id)
     await repositories.remove_posts(session, user_id)
     await repositories.remove_working_copies(session, user_id)
     await repositories.remove_media(session, user_id)
-    for handle in await repositories.list_handles(session, user_id):
-        await repositories.retire_handle(session, handle)
+    if seen_by_readers:  # an address nobody ever saw is simply free again
+        for handle in await repositories.list_handles(session, user_id):
+            await repositories.retire_handle(session, handle)
     await repositories.delete_profile(session, user_id)
     await repositories.delete_member(session, user_id)
 
@@ -125,7 +129,9 @@ async def _content(
     texts = export.documents(
         await repositories.export_posts(session, owner_id),
         await repositories.export_working_copies(session, owner_id),
-        await repositories.export_profile(session, owner_id),
+        await repositories.export_profile(session, owner_id)
+        | await repositories.export_membership(session, owner_id),
+        await repositories.export_reviews(session, owner_id),
     )
     return texts, await repositories.export_media(session, owner_id)
 
@@ -136,9 +142,13 @@ async def my_data(
     counts: ExportCounts,
     now: datetime,
     owner_id: str | None,
+    *,
+    open_writing: bool,
 ) -> MyData:
     """What the page asks before it offers the download, which the browser opens by itself."""
     _refuse_marker(owner_id)
+    # the site owner is never stopped, and has no account id to ask by
+    stopped_at = None if owner_id is None else (await find_writer(session, owner_id)).stopped_at
     key = _export_key(owner_id)
     wait = counts.wait(key, now)
     spent = False
@@ -165,6 +175,8 @@ async def my_data(
         retry_after_seconds=wait,
         images_available=available,
         download_spent=spent,
+        stopped_at=stopped_at,
+        open_writing=open_writing,
     )
 
 
@@ -240,8 +252,9 @@ async def _move_away(storage: ObjectStorage, media: Media, now: datetime) -> boo
     # "no source" can also be "access denied", which must not cost the only object
     if not await storage.copy(original, trash) and not (
         await storage.exists(trash)
-        # deleted long ago: the bucket has emptied the trash of it
-        or (media.deleted_at is not None and media.deleted_at < now - RECOVERY)
+        # deleted long ago: the bucket has emptied the trash of it. A day more, as leaving
+        # writes the start of the day, up to a day before the deletion itself
+        or (media.deleted_at is not None and media.deleted_at < now - RECOVERY - timedelta(days=1))
     ):
         logger.error("image object not moved: %s", original)
         return False
@@ -262,7 +275,7 @@ async def sweep_removed_media(
         try:
             if await _move_away(storage, media, now):
                 async with sessions() as session:
-                    await repositories.record_object_removed(session, media.id, now)
+                    await repositories.record_object_removed(session, media.id, day_start(now))
                     await session.commit()
         except StorageUnavailable:
             continue  # already logged by the storage

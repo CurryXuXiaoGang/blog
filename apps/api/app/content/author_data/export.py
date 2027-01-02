@@ -15,6 +15,7 @@ from zipfile import ZipFile, ZipInfo
 from app.content.media.models import Media
 from app.content.media.service import object_key
 from app.content.models import Post, PostStatus, PostWorkingCopy
+from app.content.review.models import PostReview
 from app.core.quota import ByteBudget
 from app.core.storage import ObjectStorage, StorageUnavailable
 
@@ -50,6 +51,7 @@ def _markdown(
     slug: str,
     status: str,
     published_at: datetime | None,
+    review: PostReview | None = None,
 ) -> bytes:
     head = {
         "title": version.title,
@@ -61,7 +63,11 @@ def _markdown(
         "publishedAt": _time(published_at),
         "updatedAt": _time(version.updated_at),
     }
-    # each value as JSON, so that no title can break out of its line
+    if review:
+        head |= {"reviewState": review.state, "submittedAt": _time(review.submitted_at)}
+        if review.reason is not None:
+            head["reviewReason"] = review.reason
+    # each value as JSON, so that no title or reason can break out of its line
     lines = "".join(
         f"{key}: {json.dumps(value, ensure_ascii=False)}\n" for key, value in head.items()
     )
@@ -82,26 +88,46 @@ def _edited(copy: PostWorkingCopy, post: Post, slug: str) -> bool:
 def documents(
     posts: Sequence[tuple[Post, str | None]],
     copies: Sequence[PostWorkingCopy],
-    profile: dict[str, str | None],
+    profile: dict[str, str | datetime | None],
+    reviews: dict[uuid.UUID, PostReview],
 ) -> list[Document]:
     """The text files: each post as readers see or saw it, its edits not yet published beside it,
-    the drafts, and the public profile."""
+    the drafts, and the profile. A review is written on what was handed in: the edit where there
+    is one, never what readers see beside it."""
     unpublished: dict[uuid.UUID, PostWorkingCopy] = {copy.id: copy for copy in copies}
     found = []
     for post, current in posts:
         slug = current or str(post.id)
         copy = unpublished.pop(post.id, None)
-        text = _markdown(post, slug=slug, status=post.status, published_at=post.published_at)
+        edit = copy if copy and _edited(copy, post, slug) else None
+        review = reviews.get(post.id)
+        text = _markdown(
+            post,
+            slug=slug,
+            status=post.status,
+            published_at=post.published_at,
+            review=None if edit else review,
+        )
         found.append(Document(f"posts/{slug}.md", text))
-        if copy and _edited(copy, post, slug):
+        if edit:
             text = _markdown(
-                copy, slug=copy.slug, status=post.status, published_at=post.published_at
+                edit,
+                slug=edit.slug,
+                status=post.status,
+                published_at=post.published_at,
+                review=review,
             )
             found.append(Document(f"posts/{slug}.changes.md", text))
     for copy in unpublished.values():
-        text = _markdown(copy, slug=copy.slug, status=PostStatus.DRAFT, published_at=None)
+        text = _markdown(
+            copy,
+            slug=copy.slug,
+            status=PostStatus.DRAFT,
+            published_at=None,
+            review=reviews.get(copy.id),
+        )
         found.append(Document(f"drafts/{copy.id}.md", text))
-    text = json.dumps(profile, ensure_ascii=False, indent=2).encode()
+    text = json.dumps(profile, ensure_ascii=False, indent=2, default=_time).encode()
     found.append(Document("profile.json", text))
     return found
 
