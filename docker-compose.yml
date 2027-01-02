@@ -63,7 +63,8 @@ services:
       AUTHOR_ACCOUNT_ID: ${AUTHOR_ACCOUNT_ID:-}
       # empty means off
       AUTHOR_PROFILES_ENABLED: ${AUTHOR_PROFILES_ENABLED:-}
-      # anyone signed in may start writing; empty means off, and it needs the two settings above
+      # anyone signed in may start writing; empty means off, and it needs the two settings above.
+      # production turns it on (deploy/cfn/app.yaml)
       OPEN_WRITING_ENABLED: ${OPEN_WRITING_ENABLED:-}
       # the site's own address; writes must carry it as Origin
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-https://blog.curryxu.com}

@@ -677,7 +677,7 @@ aws cloudwatch enable-alarm-actions --region ap-southeast-1 --alarm-names curryx
 
 还要让那个人不能接着写：在博客后台的「作者」里停掉这个人，马上生效。已公开的文章不变，要撤掉仍到「全部文章」里逐篇下线。
 
-要让所有人都不能写，关[开放写作开关](#开放写作开关)要发一次版（改默认值、合并 PR、随发布生效），大约 20 分钟，不是马上的。先停掉正在捣乱的那个人。
+要让所有人都不能写，关[开放写作开关](#开放写作开关)要发一次版（改默认值、合并 PR、随发布生效），大约 20 到 30 分钟，不是马上的。先停掉正在捣乱的那个人。
 
 ---
 
@@ -721,16 +721,24 @@ deploy/release.sh --tag <标签>
 
 ### 开放写作开关
 
-登录的人都能开始写作，默认关闭。只有 `OpenWritingEnabled`、`AuthorProfilesEnabled` 都开着并且配置了站长账号才生效，缺一样就当关着。回滚不改这个开关：回滚不传它，沿用线上栈里的值。
+登录的人都能开始写作，线上**已经打开**（以改默认值的 PR 合并并发布为准）：`deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 是 `'true'`，发布时显式传给应用栈。只有 `OpenWritingEnabled`、`AuthorProfilesEnabled` 都开着并且配置了站长账号才生效，缺一样就当关着。回滚不改这个开关：回滚不传它，沿用线上栈里的值。应用自己的默认值仍是关。
 
-**打开**（要主人同意，单独一个 PR）：
+**急着让某一个人停下**：不用关开关，在博客后台「作者」里停写，马上生效，见[急的时候先做什么](#急的时候先做什么)。
 
-1. 先逐条做完 `openspec` 里 `add-open-writing` 的 design.md「对别人打开开关之前必须做完」的清单，少一条都不打开。
-2. 把 `deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 改为 `'true'`。
-3. 同一个 PR 里把守着默认值的两处检查也改成 `true`，否则 `make check` 和发布都过不了：`deploy/tests/assert_templates.py` 的 `test_app_open_writing_switch`（连同它上面说明里的「默认关闭」），和 `deploy/tests/run.sh` 用例 26 的 `OpenWritingEnabled=false`。
-4. 合并后等发布完成、旧任务全部换下，再用测试账号走一遍清单里的流程。
+**关掉**（所有人都不能写）：同一个 PR 里改三处，少一处 `make check` 和发布都过不了：
 
-**关掉**：把上面第 2、3 步的三处改回 `'false'`，发 PR 合并，随发布生效，不是立即生效。关掉后别人不能写、传图、提交，也不能开始写作；已公开的文章照常显示，已开始过的人仍能导出和退出，站长不受影响，等待审核的文章站长仍能处理。
+1. `deploy/cfn/app.yaml` 里 `OpenWritingEnabled` 的 `Default` 改为 `'false'`。
+2. `deploy/tests/assert_templates.py` 的 `test_app_open_writing_switch` 期望的值改为 `'false'`（连同它上面说明里的「默认开启」）。
+3. `deploy/tests/run.sh` 用例 26 的 `OpenWritingEnabled=true` 改为 `false`。
+
+合并后随发布生效，从合并到生效大约 20 到 30 分钟，不是立即生效。关掉以后：
+
+- 没开始过写作的人看到的和打开以前一样，「开始写作」和守则页是 404。
+- 已开始过的人打开写作页，看到「写作暂时关闭」，不能写、传图、提交、改资料，仍能导出和退出。
+- 已公开的文章和作者主页照常；站长照常写作，等待审核的文章和资料仍能处理。
+- 存下的笔名、守则版本、账号编号都还在，本人退出写作或注销时删。
+
+重新打开：上面三处改回 `'true'`（第 3 条改回 `true`）。
 
 **打开过之后不得回滚到下面任何一项之前**，出问题优先向前修复，或先关开关（办法和怎么查见[回滚](#回滚)的「开放写作打开过之后的下限」）。
 
@@ -781,8 +789,9 @@ deploy/deploy.sh rollback <标签>
 | `add-post-review`（PR 42） | 名单里开了两步验证的人不经审核就能直接公开文章；等待审核的文章没有页面能处理 |
 | `add-open-writing` 自己 | 不认停写记录：被停写而开了两步验证的人又能写；注销通知不删停写记录，会留下账号编号 |
 | `add-profile-review`（PR 62） | 作者改笔名和简介会立即公开，不经站长通过；等待通过的修改没有地方处理 |
+| `update-author-data-for-review`（PR 66） | 导出里没有审核状态、站长写的原因和停写时间；退出或注销后，清空的行留着精确到秒的删除时间，能和已注销标记对上，看得出是谁的 |
 
-回滚前逐项确认目标标签包含它们。标签就是提交号，打印「包含」或没有任何输出才算通过：前三条打印「包含」，后两条没有输出即包含：
+回滚前逐项确认目标标签包含它们。标签就是提交号，打印「包含」或没有任何输出才算通过：前三条和最后一条打印「包含」，中间两条没有输出即包含：
 
 ```bash
 git merge-base --is-ancestor 804567f4 <标签> && echo "包含 add-author-data-rights"
@@ -790,9 +799,10 @@ git merge-base --is-ancestor 3b35bfda <标签> && echo "包含 update-guest-post
 git merge-base --is-ancestor 45640519 <标签> && echo "包含 add-post-review"
 git cat-file -e <标签>:apps/api/app/content/authors/start_service.py
 git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
+git merge-base --is-ancestor 4912854a <标签> && echo "包含 update-author-data-for-review"
 ```
 
-打开开关之前，带这五项的版本要先发布完、旧任务全部换掉。
+打开开关之前，带这六项的版本要先发布完、旧任务全部换掉。
 
 ### 人工核对注销漏删的账号编号
 

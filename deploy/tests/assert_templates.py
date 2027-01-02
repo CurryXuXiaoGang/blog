@@ -1015,11 +1015,11 @@ def test_app_author_profiles_switch():
         '参数 AuthorProfilesEnabled 不符：{}'.format(param)
 
 
-@register('开放写作开关 / 应用栈参数只取 true 或 false，默认关闭')
+@register('线上站点打开开放写作 / 应用栈参数只取 true 或 false，默认开启')
 def test_app_open_writing_switch():
     param = dict(_load_app().get('Parameters', {}).get('OpenWritingEnabled', {}))
     param.pop('Description', None)
-    assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'false'}, \
+    assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'true'}, \
         '参数 OpenWritingEnabled 不符：{}'.format(param)
 
 
