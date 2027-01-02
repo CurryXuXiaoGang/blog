@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors import repositories
@@ -18,6 +19,8 @@ from app.content.authors.schemas import (
 from app.core.errors import NotFoundError, ValidationFailed
 from app.core.schemas import FieldError
 from app.core.writers import hold_membership
+
+logger = logging.getLogger(__name__)
 
 HANDLE = re.compile(r"[a-z0-9-]{2,30}")
 # compared case folded: nobody may pose as the signature of a removed account
@@ -47,13 +50,25 @@ async def list_authors(session: AsyncSession) -> AuthorList:
     return AuthorList(items=[_public(profile, count) for profile, count in rows])
 
 
+async def _views(session: AsyncSession, user_id: str | None) -> int | None:
+    """None if the total cannot be read: the rest of the author is still served."""
+    try:
+        # a savepoint: a failed statement would otherwise abort the transaction
+        async with session.begin_nested():
+            return await repositories.sum_views(session, user_id)
+    except SQLAlchemyError as error:
+        # the class only: the message holds the statement
+        logger.warning("author views could not be read error=%s", type(error).__name__)
+        return None
+
+
 async def get_author(session: AsyncSession, handle: str, *, with_views: bool) -> PublicAuthorDetail:
     # anything else cannot be stored, and PostgreSQL rejects NUL in a query parameter
     row = await repositories.find_author(session, handle) if HANDLE.fullmatch(handle) else None
     if row is None:
         raise NotFoundError("作者不存在", headers={"Cache-Control": "no-store"})
     profile, count = row
-    views = await repositories.sum_views(session, profile.user_id) if with_views else None
+    views = await _views(session, profile.user_id) if with_views else None
     return PublicAuthorDetail(**_public(profile, count).model_dump(), views=views)
 
 

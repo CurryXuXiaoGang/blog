@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: 作者的阅读总数
-GET /api/v1/authors/主页地址 MUST 另给 views：该作者现在已发布文章的阅读量之和；阅读量开关关着时为 null。
+GET /api/v1/authors/主页地址 MUST 另给 views：该作者现在已发布文章的阅读量之和；阅读量开关关着时为 null；读不出来时也为 null，其余字段不变。
 
 #### Scenario: 只算已发布
 - **GIVEN** 甲有两篇已发布（读过 10 次与 5 次）、一篇下线（读过 100 次）、一篇草稿；站长的文章读过 7 次
@@ -14,6 +14,11 @@ GET /api/v1/authors/主页地址 MUST 另给 views：该作者现在已发布文
 - **GIVEN** 阅读量开关关着
 - **WHEN** 请求甲
 - **THEN** views 是 null，其余字段不变
+
+#### Scenario: 读失败
+- **GIVEN** 阅读量开关开着，阅读总数读不出来
+- **WHEN** 请求甲
+- **THEN** 响应仍是 200，views 是 null，其余字段不变
 
 ## MODIFIED Requirements
 

@@ -6,9 +6,10 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.content.authors import repositories
 from app.content.authors.models import AuthorProfile
 from app.content.interactions.models import PostViewCount
 from app.content.models import Post, PostStatus
@@ -369,6 +370,38 @@ async def test_作者的阅读总数__开关关着(postgres_url: str, db_session
         "postCount": 2,
         "views": None,
     }
+
+
+async def test_作者的阅读总数__读失败(
+    postgres_url: str,
+    db_session: AsyncSession,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _fail(session: AsyncSession, *_: object) -> None:
+        # the database refuses it, which leaves the transaction aborted unless a savepoint holds it
+        await session.execute(text("SELECT 1/0"))
+
+    await _read_posts(db_session)
+    await db_session.execute(
+        update(AuthorProfile).where(AuthorProfile.handle == "jia").values(bio="写工具")
+    )
+    await db_session.commit()
+    monkeypatch.setattr(repositories, "sum_views", _fail)
+    app = build_app(postgres_url, author_profiles_enabled=True, view_count_enabled=True)
+
+    async with admin_client(postgres_url, app=app, cookie=None, origin=None) as client:
+        response = await client.get("/api/v1/authors/jia")
+
+    assert (response.status_code, response.json()) == (
+        200,
+        {"handle": "jia", "name": "甲", "bio": "写工具", "postCount": 2, "views": None},
+    )
+    (warning,) = [record for record in caplog.records if record.levelname == "WARNING"]
+    assert "DataError" in warning.getMessage()
+    assert "SELECT" not in caplog.text
+    assert WRITER not in caplog.text
+    assert warning.exc_info is None
 
 
 async def test_首页作者列表__站长排第一其余按首次发布时间(
