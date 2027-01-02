@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getMyReactions, getPostLikes, setReaction } from '@/lib/api-client'
 import { LanguageProvider, useI18n } from '@/lib/i18n/LanguageProvider'
 import ActionRail from './ActionRail'
+import { opened } from './ReactionButtons'
 
 vi.mock('@/lib/api-client', () => ({
   getPostLikes: vi.fn(),
@@ -17,8 +18,9 @@ vi.mock('@/lib/account/AccountEntryProvider', () => ({ useAccountEntry: () => ac
 /** The buttons' chunk, which can fail to arrive. */
 const chunk = vi.hoisted(() => ({ lost: false, asked: 0 }))
 vi.mock('./ReactionButtons', async (importOriginal) => {
-  const { default: Buttons } = await importOriginal<typeof import('./ReactionButtons')>()
+  const { default: Buttons, opened } = await importOriginal<typeof import('./ReactionButtons')>()
   return {
+    opened,
     get default() {
       chunk.asked += 1
       if (chunk.lost) throw new TypeError('Failed to fetch dynamically imported module')
@@ -108,6 +110,8 @@ function expectLike(pressed: boolean, count: number): void {
 }
 
 beforeEach(() => {
+  // Each test is a new document.
+  opened.clear()
   chunk.lost = false
   chunk.asked = 0
   shareChunk.lost = false
@@ -280,6 +284,25 @@ describe('登录读者可以点赞和取消', () => {
 
     expect(tip()).toHaveTextContent('That was not saved')
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+})
+
+describe('站内离开再返回', () => {
+  // The router gives the page back with the number it first came with.
+  it.each([
+    ['赞过后返回：仍算上自己的赞', true, 4],
+    ['取消赞后返回：不再算自己的赞', false, 3],
+  ])('点赞与取消 / %s', async (_, liked, likes) => {
+    const first = await open()
+    expect(getPostLikes).not.toHaveBeenCalled()
+    first.unmount()
+
+    vi.mocked(getPostLikes).mockResolvedValue(ok({ likes }))
+    vi.mocked(getMyReactions).mockResolvedValue(own(liked))
+    await open('zh', liked ? 3 : 4)
+
+    expect(getPostLikes).toHaveBeenCalledTimes(1)
+    expectLike(liked, likes)
   })
 })
 
