@@ -798,14 +798,14 @@ git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
 
 什么时候做：误回滚到上表的版本之后，或怀疑某次注销通知没有处理。**这个办法没有在线上演练过**，仓库里也没有连线上数据库的脚本，由能连两个数据库的管理员做。下面的查询都只读。结果里是账号编号，只存在自己电脑的临时文件里，用完删掉；不要贴进日志、issue、PR 或聊天。
 
-1. 连博客库，先设成只读，再核对保存账号编号的表是不是只有这 11 张。多出来的表要补进第 2 步的查询：
+1. 连博客库，先设成只读，再核对保存账号编号的表是不是只有这 12 张。多出来的表要补进第 2 步的查询：
 
    ```sql
    SET default_transaction_read_only = on;
    SELECT table_name FROM information_schema.columns
    WHERE table_schema = 'public' AND column_name = 'user_id' ORDER BY table_name;
-   -- author_profiles、authors、deleted_accounts、media、post_favorites、post_likes、
-   -- post_reviews、post_working_copies、posts、readers、writing_stops
+   -- author_follows、author_profiles、authors、deleted_accounts、media、post_favorites、
+   -- post_likes、post_reviews、post_working_copies、posts、readers、writing_stops
    ```
 
 2. 把下面的查询存成 `blog-ids.sql`，用 `psql -qAt -f blog-ids.sql -o blog-ids.txt` 运行。每行是「账号编号|表名|行数」，不含已注销标记（`deleted_accounts`，它本来就是给已注销账号留的）：
@@ -823,6 +823,7 @@ git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
      UNION ALL SELECT user_id, 'readers' FROM readers
      UNION ALL SELECT user_id, 'post_likes' FROM post_likes
      UNION ALL SELECT user_id, 'post_favorites' FROM post_favorites
+     UNION ALL SELECT user_id, 'author_follows' FROM author_follows
    ) AS held
    WHERE user_id IS NOT NULL AND user_id NOT IN ('removed', 'departed')
    GROUP BY user_id, source ORDER BY user_id, source;
