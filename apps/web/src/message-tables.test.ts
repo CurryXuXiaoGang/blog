@@ -6,7 +6,7 @@ import * as subscribe from './app/subscribe/messages'
 import { enEntry, zhEntry } from './features/blog-admin/entryMessages'
 import * as admin from './features/blog-admin/messages'
 import * as guidelines from './features/open-writing/guidelines'
-import { tables as openWriting } from './features/open-writing/messages'
+import * as openWriting from './features/open-writing/messages'
 import * as authoring from './features/post-authoring/messages'
 import { NAV_TEXT } from './features/post-listing/categoryLabels'
 import * as listing from './features/post-listing/messages'
@@ -22,6 +22,9 @@ import { descriptions } from './lib/page-descriptions'
 
 type Words = Record<string, string>
 
+/** The guidelines are numbered, not keyed. */
+const numbered = (lines: string[]): Words => Object.fromEntries(Object.entries(lines))
+
 const categories = (lang: 'zh' | 'en'): Words =>
   Object.fromEntries(CATEGORIES.map((category) => [category, categoryLabel(lang, category)]))
 
@@ -29,9 +32,6 @@ const categories = (lang: 'zh' | 'en'): Words =>
  * Every file that eslint.config.mjs lets hold Chinese, with its words by key. Only the values are
  * checked, so a key may be Chinese.
  */
-/** A list of paragraphs, by its place in the list. */
-const numbered = (lines: string[]): Words => Object.fromEntries(lines.entries())
-
 const TABLES: Record<string, { zh: Words; en: Words }> = {
   'src/lib/i18n/messages.ts': shared,
   'src/features/post-authoring/messages.ts': authoring,

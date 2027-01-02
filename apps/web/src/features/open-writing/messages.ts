@@ -2,7 +2,7 @@
 // public page downloads.
 import type { Lang } from '@/lib/i18n/lang'
 
-const zh = {
+export const zh = {
   guidelinesTitle: '作者守则',
   guidelinesVersion: '版本日期：{date}',
   // the title of the start page, its button and the browser tab
@@ -35,7 +35,7 @@ const zh = {
 
 export type OpenWritingKey = keyof typeof zh
 
-const en: typeof zh = {
+export const en: typeof zh = {
   guidelinesTitle: 'Author guidelines',
   guidelinesVersion: 'Version date: {date}',
   start: 'Start writing',
@@ -63,7 +63,7 @@ const en: typeof zh = {
   startFailed: 'That didn’t work. Please try again. What you typed is still here.',
 }
 
-export const tables = { zh, en }
+const tables = { zh, en }
 
 export function openWritingText(
   lang: Lang,

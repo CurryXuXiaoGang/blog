@@ -14,7 +14,15 @@ import {
   type Page,
 } from '@playwright/test'
 import { resetFakeAuth, signIn } from './auth'
-import { addWriter, clearAuthors, clearPosts, removeWriter, seedAuthor, seedPosts } from './seed'
+import {
+  addWriter,
+  clearAuthors,
+  clearPosts,
+  openWriting,
+  removeWriter,
+  seedAuthor,
+  seedPosts,
+} from './seed'
 
 const SITE = 'http://localhost:3100'
 const SHOTS = join(import.meta.dirname, '../../../.superpowers/shots')
@@ -158,6 +166,9 @@ test.afterEach(async () => {
 for (const text of LANGS) {
   test.describe(`后台处理资料修改（${text.lang}）`, () => {
     test.use({ locale: text.locale })
+    // a writer on the list writes only while open writing is on (add-open-writing design D22)
+    test.beforeAll(() => openWriting(true))
+    test.afterAll(() => openWriting(false))
 
     test('在待审核里处理资料修改 / 通过与退回，只用键盘', async ({ context, page, request }) => {
       // Three widths and axe, on the list and on both dialogs.
@@ -217,20 +228,35 @@ for (const text of LANGS) {
   })
 }
 
+const TAG_PAGE = `/tags?name=${encodeURIComponent('示例标签')}`
+
 /** What one who is not the site owner is shown, across every public way to a post. */
-async function publicPages(request: APIRequestContext): Promise<string> {
+async function publicPages(request: APIRequestContext) {
   const search = '/search/?q=%E7%A4%BA%E4%BE%8B'
-  // /tags/ lists tag names only: the tag's own page is where a title would show
-  const paths = ['/', '/tags/', '/tags/示例标签/', '/archive/', search, '/feed.xml']
-  const bodies = await Promise.all(paths.map(async (path) => (await request.get(path)).text()))
-  return bodies.join('\n')
+  // /tags lists tag names only: the tag's own page is where a title would show
+  const paths = ['/', '/tags', TAG_PAGE, '/archive/', search, '/feed.xml']
+  return Promise.all(
+    paths.map(async (path) => ({ path, body: await (await request.get(path)).text() })),
+  )
 }
 
+/** A window of its own: signed out, the site owner's, or a signed-in reader's. */
 async function window_(browser: Browser, account?: string): Promise<Page> {
   const context = await browser.newContext({ baseURL: SITE, locale: 'zh-CN' })
   if (account === 'owner') await signIn(context, 'author')
-  else if (account) await signIn(context, 'writer', { account })
+  else if (account) await signIn(context, 'newcomer', { account })
   return context.newPage()
+}
+
+/** Anyone signed in starts writing by themselves: a pen name, an address and the agreement. */
+async function startWriting(page: Page, name: string, handle: string) {
+  await page.goto('/write/start')
+  const main = page.getByRole('main')
+  await main.getByRole('textbox', { name: '笔名' }).fill(name)
+  await main.getByRole('textbox', { name: '主页地址' }).fill(handle)
+  await main.getByRole('checkbox', { name: '我看过并同意作者守则、用户协议和隐私政策' }).check()
+  await main.getByRole('button', { name: '开始写作' }).click()
+  await expect(page).toHaveURL('/write')
 }
 
 test.describe('英文界面看别人的文章', () => {
@@ -270,40 +296,54 @@ test.describe('英文界面看别人的文章', () => {
   })
 })
 
-// Waits for add-open-writing: a reader starts writing by themselves. Until then the two writers
-// are invited instead; replace addWriter with openWriting(true) and the button that starts writing.
-test.fixme('通过的文章所有人都看得到 / 从提交到公开：四个窗口', async ({ browser }) => {
-  const TITLE = '示例：第一篇公开的投稿'
-  seedAuthor({ userId: WRITER, handle: HANDLE, name: '林一' })
-  addWriter(WRITER)
-  seedAuthor({ userId: OTHER, handle: 'second-writer', name: '示例乙' })
-  addWriter(OTHER)
+test.describe('从提交到公开', () => {
+  // the suite runs with open writing off, as the site does
+  test.beforeAll(() => openWriting(true))
+  test.afterAll(() => openWriting(false))
 
-  const other = await window_(browser, OTHER)
-  const nobody = await window_(browser)
-  const owner = await window_(browser, 'owner')
-  await submit(await asAccount(WRITER), TITLE, 'first-public', ['示例标签'])
+  test('通过的文章所有人都看得到 / 从提交到公开：四个窗口', async ({ browser }) => {
+    test.setTimeout(120_000)
+    const TITLE = '示例：第一篇公开的投稿'
+    // what every listing holds: a search result marks the found words, which splits the title
+    const LINK = '/posts/first-public'
+    const writer = await window_(browser, WRITER)
+    const other = await window_(browser, OTHER)
+    const nobody = await window_(browser)
+    const owner = await window_(browser, 'owner')
+    await startWriting(writer, '林一', HANDLE)
+    await startWriting(other, '示例乙', 'second-writer')
 
-  for (const page of [other, nobody]) {
-    expect(await publicPages(page.request)).not.toContain(TITLE)
-    expect((await page.request.get(`/authors/${HANDLE}/`)).status()).toBe(404)
-    expect((await page.request.get('/posts/first-public/')).status()).toBe(404)
-  }
+    await submit(await asAccount(WRITER), TITLE, 'first-public', ['示例标签'])
+    await writer.reload()
+    await expect(writer.getByRole('main')).toContainText(TITLE)
 
-  await owner.goto('/write/admin')
-  await rows(owner).getByRole('link', { name: '审核' }).click()
-  await owner.getByRole('button', { name: '通过并发布', exact: true }).click()
-  await dialog(owner).getByRole('button', { name: '通过并发布' }).click()
-  await expect(owner.getByText('已通过并发布。')).toBeVisible()
+    for (const page of [other, nobody]) {
+      for (const { path, body } of await publicPages(page.request)) {
+        expect(body, path).not.toContain(LINK)
+      }
+      expect((await page.request.get(`/authors/${HANDLE}/`)).status()).toBe(404)
+      expect((await page.request.get('/posts/first-public/')).status()).toBe(404)
+    }
 
-  for (const page of [other, nobody]) {
-    await page.goto('/')
-    await expect(page.getByRole('link', { name: TITLE })).toBeVisible()
-    await expect(page.getByRole('main')).toContainText('林一')
-    await page.getByRole('link', { name: '林一' }).first().click()
-    await expect(page.getByRole('link', { name: TITLE })).toBeVisible()
-  }
-  expect(await (await nobody.request.get('/tags/示例标签/')).text()).toContain(TITLE)
-  await other.goto('/write')
-  await expect(other.getByRole('main')).not.toContainText(TITLE)
+    await owner.goto('/write/admin')
+    await rows(owner).getByRole('link', { name: '审核' }).click()
+    await owner.getByRole('button', { name: '通过并发布', exact: true }).click()
+    await dialog(owner).getByRole('button', { name: '通过并发布' }).click()
+    await expect(owner.getByText('已通过并发布。')).toBeVisible()
+
+    // every page looked at before does show it now, so none of those looks was at an empty place
+    for (const { path, body } of await publicPages(nobody.request)) {
+      if (path !== '/tags') expect(body, path).toContain(LINK)
+    }
+    for (const page of [other, nobody]) {
+      await page.goto('/')
+      await expect(page.getByRole('link', { name: TITLE })).toBeVisible()
+      await expect(page.getByRole('main')).toContainText('林一')
+      await page.getByRole('main').getByRole('link', { name: '林一' }).first().click()
+      await expect(page).toHaveURL(`/authors/${HANDLE}/`)
+      await expect(page.getByRole('link', { name: TITLE })).toBeVisible()
+    }
+    await other.goto('/write')
+    await expect(other.getByRole('main')).not.toContainText(TITLE)
+  })
 })

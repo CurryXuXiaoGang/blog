@@ -231,3 +231,34 @@ GitHub：`6b9d1377` 的 ci 成功（run 53224727258）。PR 现在和 `main` 冲
 | `make api-contract`、`openspec validate --strict` | 通过 |
 
 浏览器测试与整套检查交给 GitHub。
+
+## 合入开放写作之后，归档之前（2027-01-02，`ed2a5935`）
+
+- merge `add-open-writing`（`9b3d9c04`）与 `origin/main`（`2add48d3`）。冲突：接口客户端重新生成；`deploy/cfn/app.yaml` 和 `assert_templates.py` 里两边各加的一个环境变量都保留，开放写作开关默认仍是 `false`。
+- **任务 3.1**：四个窗口那条去掉 `fixme`，两位写作者自己开始写作。本机 `scripts/e2e.sh` 只跑 `open-writing-acceptance.spec.ts`（生产构建，两把锁）：**`4 passed`**。之前三次没过都是用例本身的问题：标签页地址写错（站点用 `/tags?name=`），返回值类型没改导致构建失败，搜索结果给标题里的词加了标记；改为查文章地址，并在通过后确认各页确实列出它。资料的通过与退回是同一文件里的另外两条。
+- 上游的中英文字表检查不认识开放写作的两张表（两个分支各自进来），已登记。
+- **任务 4.2**：GitHub 在 `29f3db68` 上 make-check、e2e、security、check 全部通过。合入 PR 55 以后的整套由归档这次推送的检查验证，**没过就不合并**。
+- 主规格的 MODIFIED 对照当时的 `openspec/specs/`：原有场景都在，只有要改的句子和新增场景不同；未归档的别的 change 没有改这几条。
+
+| 命令 | 结果 |
+|---|---|
+| `tsc --noEmit`、`eslint .`、`prettier --check src e2e`、`ruff check`、`mypy .`、`make api-contract` | 通过 |
+| 后台页面、写作页、开放写作页、字表、`admin-api` 的单元测试 | 49 个文件 `2798 passed` |
+| 资料审核、后台权限、总后台、开始写作相关的后端测试（14 个文件） | `652 passed` |
+| `deploy/tests/assert_templates.py` | 退出码 0 |
+
+## OpenSpec Verify
+
+- 时间：2027-01-02　commit：`18a116fa`（已含 `origin/main`：PR 58、44）
+- 新上下文：**否。这是实现者按协调者的归档任务做的收口核对，不是一次新的独立复查**；独立复查是上面两次（`75fe2fb2`、`6b9d1377..4ae480b5`），之后合入上游带来的改动没有再独立复查。
+- CRITICAL：**0**。
+  - C1 已关闭：任务 3.1 的四窗口用例去掉了 `fixme`，本机 `4 passed`（见上一节，`ed2a5935`）。
+  - C2 已关闭：任务 4.2 按协调者决定勾选，依据是 GitHub 在 `29f3db68` 上整套通过；主规格的 MODIFIED 在合入 `18a116fa` 后又对过一遍，原有场景都在。合入之后的整套由归档这次推送的检查验证，没过就不合并。
+- WARNING、SUGGESTION：W1–W4、S1–S3 的处理见上，没有新增。
+
+## Baseline Compliance
+
+- 时间：2027-01-02　commit：`18a116fa`。上一次记录里的「部分」项：W1、W2、W3、S1 与 C1 已处理；没有未批准的偏离。
+- 仍没做（不是偏离，照实留着）：浏览器字号 200% 走查、`prefers-reduced-motion` 实测（没有新增动效）、邮件实际送达。
+
+合入 `18a116fa` 之后本机：`tsc`、`eslint`、`prettier`、`make api-contract`、`assert_templates.py` 通过；网页相关单元测试 85 个文件 `3526 passed`。
