@@ -14,6 +14,22 @@ type Props = {
   takeFocus: boolean
 }
 
+/**
+ * Back to the button only for a keyboard that is on one, on its notice, or nowhere: not away from
+ * whatever else the reader has moved on to.
+ */
+function focusButton(handle: string): void {
+  const focused = document.activeElement
+  const boxes = [...document.querySelectorAll(`[data-follow="${CSS.escape(handle)}"]`)]
+  const own = boxes.find((box) => box.contains(focused))
+  if (!own && focused !== document.body) return
+  for (const box of own ? [own] : boxes) {
+    box.querySelector<HTMLButtonElement>('button[aria-pressed]')?.focus()
+    // A copy hidden by the style sheet does not take it: on to the next.
+    if (document.activeElement !== document.body) return
+  }
+}
+
 /** The button with its logic: a chunk of its own, which FollowButton fetches. */
 export default function FollowControl({ handle, takeFocus }: Props) {
   const { entry, authUrl } = useAccountEntry()
@@ -47,17 +63,15 @@ export default function FollowControl({ handle, takeFocus }: Props) {
   const shown = !saved?.self && failure !== undefined && !(mustWait && closed)
 
   const close = useEffectEvent(() => {
+    // First, and for any copy: dismissing re-renders before the next copy's listener runs, and
+    // takes that listener away.
+    focusButton(handle)
     if (mustWait) {
       setClosed(true)
     } else {
       setPrompted(false)
       store.dismiss()
     }
-    // Back to the button only for a keyboard that is on it, on its notice, or nowhere: not away
-    // from whatever else the reader has moved on to. The parent is this copy's own box.
-    const focused = document.activeElement
-    const own = button.current?.parentElement?.contains(focused)
-    if (own || focused === document.body) button.current?.focus()
   })
   useEffect(() => {
     if (!shown) return

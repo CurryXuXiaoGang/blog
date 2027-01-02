@@ -40,7 +40,8 @@ export default function FollowButton({ handle }: { handle: string }) {
 
   const text = readText[lang]
   return (
-    <div ref={box} tabIndex={-1} className={styles.follow}>
+    // Marked, so that Escape in one copy of this author's button can find the others.
+    <div ref={box} tabIndex={-1} className={styles.follow} data-follow={handle}>
       {loaded ? (
         // Keyed: the button of one author keeps nothing of another's.
         <loaded.Control key={handle} handle={handle} takeFocus={loaded.takeFocus} />

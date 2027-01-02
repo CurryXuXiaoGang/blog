@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { flushSync } from 'react-dom'
 import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getFollowState, setFollow } from '@/lib/api-client'
@@ -60,6 +61,34 @@ const restore = () =>
     window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
   })
 
+/**
+ * For a real key press: the browser runs microtasks between two listeners, where React renders
+ * and may take the later listener away. A scripted event does not, and `act` holds rendering back,
+ * so this renders after every keydown listener on the document. Returns the key press.
+ */
+function renderBetweenListeners(): () => void {
+  const add = document.addEventListener.bind(document)
+  const remove = document.removeEventListener.bind(document)
+  const wrapped = new Map<unknown, EventListener>()
+  vi.spyOn(document, 'addEventListener').mockImplementation((type, listener, options) => {
+    if (type !== 'keydown') return add(type, listener, options)
+    const then: EventListener = (event) => {
+      ;(listener as EventListener)(event)
+      flushSync(() => {})
+    }
+    wrapped.set(listener, then)
+    add(type, then, options)
+  })
+  vi.spyOn(document, 'removeEventListener').mockImplementation((type, listener, options) =>
+    remove(type, wrapped.get(listener) ?? listener, options),
+  )
+  return () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    vi.unstubAllGlobals()
+  }
+}
+
 function expectButton(name: string, pressed: boolean, disabled = false): void {
   expect(button(name)).toHaveAttribute('aria-pressed', String(pressed))
   expect(button(name)).toHaveAttribute('aria-disabled', String(disabled))
@@ -78,6 +107,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('关注和取消关注', () => {
@@ -580,4 +610,35 @@ describe('关注和取消关注', () => {
       expect(screen.getAllByRole('button', { name: '关注' })[i]).toHaveFocus()
     },
   )
+
+  it.each([0, 1])(
+    '保存失败与不存在 / 两个按钮，两次监听之间界面已更新：Escape 回到焦点所在的那一个（第 %i 个）',
+    async (i) => {
+      const press = renderBetweenListeners()
+      vi.mocked(setFollow).mockResolvedValue(refused(500))
+      await open('zh', 2)
+      await click(screen.getAllByRole('button', { name: '关注' })[i]!)
+      screen.getAllByRole('button', { name: '重试' })[i]!.focus()
+
+      press()
+
+      expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+      expect(screen.getAllByRole('button', { name: '关注' })[i]).toHaveFocus()
+    },
+  )
+
+  it('保存失败与不存在 / 两个按钮其中一个被样式藏起：Escape 时焦点没在任何地方，回到看得见的那个', async () => {
+    const press = renderBetweenListeners()
+    vi.mocked(setFollow).mockResolvedValue(refused(500))
+    await open('zh', 2)
+    const [hidden, visible] = screen.getAllByRole('button', { name: '关注' })
+    await click(visible!)
+    // As a browser treats an element under display: none; jsdom lays nothing out.
+    hidden!.focus = () => {}
+    ;(document.activeElement as HTMLElement).blur()
+
+    press()
+
+    expect(visible).toHaveFocus()
+  })
 })
