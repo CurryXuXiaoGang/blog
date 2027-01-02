@@ -19,6 +19,10 @@ from typing import TYPE_CHECKING
 
 from PIL import ExifTags, Image, ImageOps
 
+# The one format below that Pillow does not load by itself: looked for and not there, it would
+# load all the formats it knows.
+from PIL import WebPImagePlugin as WebPImagePlugin
+
 from app.content.media.webp_codes import Allowance, count_code_groups
 from app.core.images import MAX_PIXELS, exif_orientation, read_image
 from app.core.storage import StorageUnavailable

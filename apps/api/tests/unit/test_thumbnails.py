@@ -16,7 +16,7 @@ from itertools import count
 from typing import Any, cast
 
 import pytest
-from PIL import Image, ImageFile
+from PIL import ExifTags, Image, ImageFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.media import thumbnails, webp_codes
@@ -586,22 +586,57 @@ async def test_小图地址__排队跨过零点不清掉当天的流量() -> Non
 
 
 _LOADED_BY_RENDERING = """
-import io, sys
-from PIL import Image
+import sys
+from pathlib import Path
 from app.content.media.thumbnails import render_thumbnail
-samples = ("RGB", "JPEG"), ("RGBA", "PNG"), ("I;16", "PNG"), ("RGBA", "WEBP"), ("P", "GIF")
-for mode, kind in samples:
-    data = io.BytesIO()
-    Image.new(mode, (900, 600)).save(data, kind)
-    render_thumbnail(data.getvalue())
-print(*sorted({"PIL.Image", "PIL.ImageMath", "PIL._imagingmath"} & set(sys.modules)))
+for name in sys.argv[1:]:
+    render_thumbnail(Path(name).read_bytes())
+print(*(name for name in sys.modules if name.startswith("PIL.")))
 """
 
 
-def test_生成小图不拖垮站点__缩图不加载图片运算模块() -> None:
-    # CVE-2026-137940 is in ImageMath, which nothing here needs. In a process of its own: another
-    # test may have loaded it.
+@pytest.fixture(scope="module")
+def loaded_by_rendering(tmp_path_factory: pytest.TempPathFactory) -> set[str]:
+    """The parts of Pillow in memory after one small picture of each kind, in a process of its
+    own. The samples are made here: saving them loads more than reading them."""
+    folder = tmp_path_factory.mktemp("samples")
+    turned = Image.Exif()
+    turned[ExifTags.Base.Orientation] = 6
+    samples: list[tuple[str, str, dict[str, object]]] = [
+        ("RGB", "JPEG", {}),
+        ("RGB", "JPEG", {"exif": turned}),
+        ("RGBA", "PNG", {}),
+        ("I;16", "PNG", {}),
+        ("RGBA", "WEBP", {}),
+        ("P", "GIF", {}),
+    ]
+    names = []
+    for number, (mode, kind, options) in enumerate(samples):
+        names.append(str(folder / str(number)))
+        Image.new(mode, (900, 600)).save(names[-1], kind, **options)
     result = subprocess.run(
-        [sys.executable, "-c", _LOADED_BY_RENDERING], capture_output=True, text=True, check=True
+        [sys.executable, "-c", _LOADED_BY_RENDERING, *names],
+        capture_output=True,
+        text=True,
+        check=True,
     )
-    assert result.stdout.split() == ["PIL.Image"]
+    return set(result.stdout.split())
+
+
+def test_生成小图不拖垮站点__缩图不加载图片运算模块(loaded_by_rendering: set[str]) -> None:
+    # CVE-2026-137940 is in ImageMath, which nothing here needs
+    assert "PIL.Image" in loaded_by_rendering
+    assert not loaded_by_rendering & {"PIL.ImageMath", "PIL._imagingmath"}
+
+
+def test_生成小图不拖垮站点__缩图只加载用得到的格式(loaded_by_rendering: set[str]) -> None:
+    formats = {name for name in loaded_by_rendering if name.endswith("ImagePlugin")}
+    assert formats == {
+        "PIL.GifImagePlugin",
+        "PIL.JpegImagePlugin",
+        "PIL.PngImagePlugin",
+        "PIL.WebPImagePlugin",
+        # these two Pillow always loads before it opens or saves anything
+        "PIL.BmpImagePlugin",
+        "PIL.PpmImagePlugin",
+    }
