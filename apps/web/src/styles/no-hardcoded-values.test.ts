@@ -143,6 +143,8 @@ const NO_UNDERLINE = [
   'features/post-listing/PostList.module.css .byline',
   'features/post-listing/PostList.module.css .tag',
   'features/post-listing/PostList.module.css .titleLink',
+  // An article's table of contents is navigation: underlined on hover and focus.
+  'features/post-reading/post.module.css .tocItem',
   'features/post-reactions/reactions.module.css .titleLink',
 ]
 

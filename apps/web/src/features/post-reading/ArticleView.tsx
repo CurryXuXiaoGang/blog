@@ -53,11 +53,12 @@ export default function ArticleView(props: Props) {
           <div className={styles.side}>
             {author && <AuthorCard author={author} id="about-author-side" />}
             {hasToc && (
-              <LabelledNav k="contents" className={styles.card}>
-                <p className={styles.tocTitle}>
-                  <T k="contents" />
-                </p>
-                <Toc items={toc} language={language} />
+              <LabelledNav
+                k="contents"
+                className={`${styles.card} ${styles.tocAside}`}
+                data-toc-scroll=""
+              >
+                <Toc items={toc} language={language} at="aside" />
               </LabelledNav>
             )}
           </div>
@@ -107,12 +108,12 @@ export default function ArticleView(props: Props) {
             )}
           </header>
           {hasToc && (
-            <details className={`${styles.card} ${styles.tocInline}`}>
-              <summary className={styles.tocTitle}>
-                <T k="contents" />
-              </summary>
-              <Toc items={toc} language={language} />
-            </details>
+            <Toc
+              items={toc}
+              language={language}
+              at="inline"
+              className={`${styles.card} ${styles.tocInline}`}
+            />
           )}
           <div className={styles.body} data-post-body lang={htmlLang(language)}>
             {content}

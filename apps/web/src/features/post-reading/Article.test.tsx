@@ -106,15 +106,19 @@ describe('文章页的标签', () => {
   })
 })
 
+/** The words in the title row; the stylesheet shows one of the last two. */
+const tocTitle = (toc: Element) =>
+  [...toc.querySelectorAll('summary > span')].map((part) => part.textContent)
+
 describe('文章目录', () => {
   it('文章目录 / 宽屏与手机：二三级标题不少于 3 个时有两份目录，各项链接到标题', async () => {
     const { container } = await renderArticle({
       bodyMarkdown: '## 一\n\n### 二\n\n## 三',
     })
 
-    const details = container.querySelector('details')!
+    const details = container.querySelector<HTMLDetailsElement>('details[data-toc="inline"]')!
     expect(details.open).toBe(false)
-    expect(details.querySelector('summary')!.textContent).toBe('目录')
+    expect(details.querySelector('summary > span')!.textContent).toBe('目录')
     const nav = screen.getByRole('navigation', { name: '目录' })
     for (const toc of [details, nav]) {
       const links = within(toc as HTMLElement).getAllByRole('link', { hidden: true })
@@ -123,6 +127,28 @@ describe('文章目录', () => {
         const id = decodeURIComponent(a.getAttribute('href')!.slice(1))
         expect(document.getElementById(id)?.textContent).toBe(a.textContent)
       }
+    }
+  })
+
+  it('文章目录 / 收起：两份都能收起，右栏那份默认展开，标题行有「收起」「展开」', async () => {
+    const { container } = await renderArticle({ bodyMarkdown: headings(3) })
+
+    const nav = screen.getByRole('navigation', { name: '目录' })
+    expect(nav.hasAttribute('data-toc-scroll')).toBe(true)
+    const aside = nav.querySelector<HTMLDetailsElement>('details[data-toc="aside"]')!
+    expect(aside.open).toBe(true)
+    expect(container.querySelectorAll('[data-toc]')).toHaveLength(2)
+    for (const toc of container.querySelectorAll('[data-toc]')) {
+      expect(tocTitle(toc)).toEqual(['目录', '收起', '展开'])
+    }
+  })
+
+  it('文章目录 / 英文界面的目录：标题行是 Contents、Hide、Show', async () => {
+    const { container } = await renderEnglish({ bodyMarkdown: headings(3) })
+
+    expect(container.querySelectorAll('[data-toc]')).toHaveLength(2)
+    for (const toc of container.querySelectorAll('[data-toc]')) {
+      expect(tocTitle(toc)).toEqual(['Contents', 'Hide', 'Show'])
     }
   })
 
@@ -179,9 +205,11 @@ describe('英文界面的文章页', () => {
     expect(header.querySelector('p')!.textContent).toBe(
       'Published 2026-12-20 · Updated 2026-12-28 · 3 min read',
     )
-    expect(container.querySelector('summary')!.textContent).toBe('Contents')
+    expect(container.querySelector('[data-toc="inline"] summary > span')!.textContent).toBe(
+      'Contents',
+    )
     const toc = screen.getByRole('navigation', { name: 'Contents' })
-    expect(toc.querySelector('p')!.textContent).toBe('Contents')
+    expect(toc.querySelector('summary > span')!.textContent).toBe('Contents')
     const nav = screen.getByRole('navigation', { name: 'Previous and next posts' })
     expect(nav.textContent).toBe('Previous postNo earlier postsNext postNo newer posts')
   })
@@ -206,9 +234,9 @@ describe('英文界面的文章页', () => {
     const nav = screen.getByRole('navigation', { name: 'Previous and next posts' })
     const interfaceText = [
       container.querySelector('header p')!,
-      container.querySelector('summary')!,
+      container.querySelector('[data-toc="inline"] summary')!,
       screen.getByRole('navigation', { name: 'Contents' }),
-      screen.getByRole('navigation', { name: 'Contents' }).querySelector('p')!,
+      screen.getByRole('navigation', { name: 'Contents' }).querySelector('summary')!,
       nav,
       within(nav).getByText('Previous post'),
       within(nav).getByText('Next post'),
@@ -238,7 +266,9 @@ describe('英文界面的文章页', () => {
       'Published 2026-12-20 · 3 min read',
     )
     expect(screen.getByRole('navigation', { name: 'Contents' })).toBeTruthy()
-    expect(container.querySelector('summary')!.textContent).toBe('Contents')
+    expect(container.querySelector('[data-toc="inline"] summary > span')!.textContent).toBe(
+      'Contents',
+    )
     expect(screen.getByRole('button', { name: 'Copy' }).lang).toBe('en')
     expect(screen.getByRole('group', { name: 'Code, bash' })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: 'Completed' })).toBeTruthy()

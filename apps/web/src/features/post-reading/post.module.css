@@ -157,32 +157,61 @@
 }
 
 .tocTitle {
-  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   min-height: var(--space-6);
   font-weight: 600;
-  cursor: default;
-}
-
-.tocInline .tocTitle {
   cursor: pointer;
 }
 
+/* Older Safari draws the triangle of a flex box too. */
+.tocTitle::-webkit-details-marker {
+  display: none;
+}
+
+.tocHide,
+.tocShow {
+  flex: none;
+  color: var(--muted);
+}
+
+[open] > .tocTitle > .tocShow,
+:not([open]) > .tocTitle > .tocHide {
+  display: none;
+}
+
+/* The line under the title is the list's: closed there is none, and the title never moves. */
 .tocList {
   list-style: none;
   margin: var(--space-2) 0 0;
-  padding: 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--border);
 }
 
 .tocSub {
   padding-inline-start: var(--space-4);
 }
 
+.tocSub .tocItem {
+  color: var(--muted);
+}
+
 /* inline-block lets the global `a` min size apply (24×24 target, design.md §7).
    `anywhere`, because an inline-block is sized by its longest word and `break-word` would let
-   that push the page wider than a phone. */
+   that push the page wider than a phone. Underlined as navigation is: when pointed at. */
 .tocItem {
   display: inline-block;
+  color: var(--fg-2);
   overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.tocItem:hover,
+.tocItem:focus-visible {
+  color: var(--fg);
+  text-decoration: underline;
 }
 
 .body {
@@ -391,9 +420,12 @@
     min-height: var(--space-12);
   }
 
-  /* Line height rather than flex, which would drop the disclosure triangle. */
   .tocInline .tocTitle {
-    line-height: var(--space-12);
+    min-height: var(--space-12);
+  }
+
+  .tocItem {
+    min-width: var(--tap-target);
   }
 
   .tocItem,
@@ -480,5 +512,27 @@
 
   .figures {
     display: grid;
+  }
+
+  /* Stays on the screen down to the end of the article. */
+  .tocAside {
+    position: sticky;
+    top: var(--space-4);
+    flex: none;
+    max-height: calc(100vh - 2 * var(--space-4));
+    padding-block: var(--space-4);
+    overflow-y: auto;
+  }
+
+  .tocAside .tocTitle > :first-child {
+    font-size: var(--text-lg);
+  }
+
+  .tocAside :is(.tocHide, .tocShow) {
+    font-weight: 400;
+  }
+
+  .tocAside li {
+    padding-block: var(--space-1);
   }
 }

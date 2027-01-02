@@ -56,6 +56,12 @@ const card = (page: Page) => page.getByRole('region', { name: /^(关于作者|Ab
 const cardName = (page: Page) => card(page).locator('a[href="/authors/someone/"]')
 const toc = (page: Page) => page.getByRole('navigation', { name: /^(目录|Contents)$/ })
 const body = (page: Page) => page.locator('[data-post-body]')
+const anyToc = (page: Page) => page.locator('main [data-toc]')
+/** The table of contents that this width shows. */
+const shownToc = (page: Page) => visible(anyToc(page))
+const titleRow = (page: Page) => shownToc(page).locator('summary')
+/** The words of the title row that can be seen. */
+const titleWords = (page: Page) => visible(titleRow(page).locator('span')).allTextContents()
 
 async function box(locator: Locator) {
   const result = await locator.boundingBox()
@@ -269,7 +275,16 @@ for (const [what, width, rootFont] of [
     await page.goto('/posts/a/')
     await page.evaluate((size) => (document.documentElement.style.fontSize = size), rootFont)
 
+    const row = titleRow(page)
+    const wasOpen = (await titleWords(page))[1] === '收起'
+    await row.click()
+    expect(await titleWords(page)).toEqual(['目录', wasOpen ? '展开' : '收起'])
+    await row.click()
+    expect(await titleWords(page)).toEqual(['目录', wasOpen ? '收起' : '展开'])
+
     const about = await box(card(page))
+    const contents = await box(shownToc(page))
+    expect(contents.y).toBeGreaterThanOrEqual(width < 1024 ? 0 : about.y + about.height)
     const text = await box(body(page))
     const overlaps =
       about.x < text.x + text.width &&
@@ -326,7 +341,12 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole('contentinfo')).toBeAttached()
     // The style sheets are not held back.
     await expect(visible(anyCard(page))).toHaveCount(1)
-    const places = async () => [await box(card(page)), await box(body(page))]
+    await expect(shownToc(page)).toHaveCount(1)
+    const places = async () => [
+      await box(card(page)),
+      await box(shownToc(page)),
+      await box(body(page)),
+    ]
     const before = await places()
 
     release()
@@ -337,5 +357,139 @@ for (const width of [1280, 390]) {
       'false',
     )
     expect(await places()).toEqual(before)
+  })
+}
+
+// ─── 文章目录 ──────────────────────────────────────────────────────────────────
+
+/** Long enough sections that the article still fills the screen at the 35th. */
+const MANY = Array.from(
+  { length: 40 },
+  (_, i) => `## 第 ${i + 1} 节\n\n${`${PARAGRAPH}\n\n`.repeat(5)}`,
+).join('')
+const tocLinks = (page: Page) => shownToc(page).getByRole('link')
+
+test('文章目录 / 宽屏与手机：每种宽度都只有一份，标题行写「收起」或「展开」', async ({ page }) => {
+  seed()
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/posts/a/')
+    await expect(anyToc(page), `${width}`).toHaveCount(2)
+    await expect(shownToc(page), `${width}`).toHaveCount(1)
+    await expect(toc(page), `${width}`).toHaveCount(width < 1024 ? 0 : 1)
+    const hidden = await anyToc(page).evaluateAll(
+      (all) => all.filter((el) => el.getClientRects().length === 0).length,
+    )
+    expect(hidden, `${width}`).toBe(1)
+    const word = width < 1024 ? '展开' : '收起'
+    expect(await titleWords(page), `${width}`).toEqual(['目录', word])
+    await expect(tocLinks(page), `${width}`).toHaveCount(width < 1024 ? 0 : 3)
+
+    const row = await box(titleRow(page))
+    const end = await box(titleRow(page).getByText(word, { exact: true }))
+    expect(Math.abs(end.x + end.width - (row.x + row.width)), `${width}`).toBeLessThanOrEqual(1)
+    if (width < 1024) {
+      expect(row.height, `${width}`).toBeGreaterThanOrEqual(44)
+      await titleRow(page).click()
+      for (const link of await tocLinks(page).all()) {
+        const { width: across, height } = await box(link)
+        expect(Math.min(across, height), `${width}`).toBeGreaterThanOrEqual(44)
+      }
+    }
+    expect(await noPageScroll(page), `${width}`).toBe(true)
+  }
+})
+
+test.describe('文章目录 / 英文界面的目录', () => {
+  test.use({ locale: 'en-US' })
+
+  for (const [width, first, then] of [
+    [1280, 'Hide', 'Show'],
+    [320, 'Show', 'Hide'],
+  ] as const) {
+    test(`${width}px：${first}，按一下变 ${then}`, async ({ page }) => {
+      seed()
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/posts/a/')
+
+      expect(await titleWords(page)).toEqual(['Contents', first])
+      await titleRow(page).click()
+      expect(await titleWords(page)).toEqual(['Contents', then])
+      expect(await noPageScroll(page)).toBe(true)
+    })
+  }
+})
+
+for (const javaScriptEnabled of [true, false]) {
+  test.describe(`文章目录 / 收起 — ${javaScriptEnabled ? '有' : '没有'}脚本`, () => {
+    test.use({ javaScriptEnabled })
+
+    test('鼠标与键盘都能收起、展开，正文不动', async ({ page }) => {
+      seed()
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await page.goto('/posts/a/')
+      const before = await box(body(page))
+
+      const press = {
+        mouse: () => titleRow(page).click(),
+        keyboard: async () => {
+          await titleRow(page).focus()
+          await page.keyboard.press('Enter')
+        },
+      }
+      for (const toggle of [press.mouse, press.keyboard]) {
+        await expect(tocLinks(page)).toHaveText(SECTIONS)
+        await toggle()
+        await expect(tocLinks(page)).toHaveCount(0)
+        expect(await titleWords(page)).toEqual(['目录', '展开'])
+        expect(await box(body(page))).toEqual(before)
+        await toggle()
+        await expect(tocLinks(page)).toHaveText(SECTIONS)
+        expect(await titleWords(page)).toEqual(['目录', '收起'])
+        expect(await box(body(page))).toEqual(before)
+      }
+
+      await page.setViewportSize({ width: 390, height: 800 })
+      await expect(tocLinks(page)).toHaveCount(0)
+      await titleRow(page).click()
+      await expect(tocLinks(page)).toHaveText(SECTIONS)
+    })
+  })
+}
+
+test('文章目录 / 很长的目录：留在屏幕里，在自己的框里滚动', async ({ page }) => {
+  seed({ body: MANY })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/posts/a/')
+  await body(page)
+    .getByRole('heading', { name: '第 35 节', exact: true })
+    .evaluate((el) => el.scrollIntoView())
+
+  // The card has gone with the page; the contents have not.
+  await expect(card(page)).not.toBeInViewport()
+  const { y, height } = await box(toc(page))
+  expect(y).toBeGreaterThanOrEqual(0)
+  expect(y + height).toBeLessThanOrEqual(800)
+  expect(await toc(page).evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+
+  const pageAt = await page.evaluate(() => window.scrollY)
+  const last = tocLinks(page).last()
+  await expect(last).not.toBeInViewport()
+  await toc(page).evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  await expect(last).toBeInViewport()
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageAt)
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`文章目录 / 收起：展开与收起都没有无障碍问题 — ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    seed({ body: `${WITH_TOC}\n\n### 小节\n\n正文` })
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/posts/a/')
+      expect(await seriousViolations(page), `${width}`).toEqual([])
+      await titleRow(page).click()
+      expect(await seriousViolations(page), `${width}`).toEqual([])
+    }
   })
 }

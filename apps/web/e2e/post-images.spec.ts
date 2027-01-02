@@ -249,7 +249,9 @@ for (const width of [320, 375, 1280]) {
     await body(page).fill(SECTIONS)
     await button(page, '预览').click()
     await expect(postBody(page)).toBeVisible()
-    if (width < 1024) await page.locator('article summary').click()
+    const title = page.locator('article [data-toc] summary:visible')
+    expect((await title.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    if (width < 1024) await title.click()
 
     expect(await pressable(postBody(page).getByRole('button', { name: '复制' }))).toBe(true)
     const links = page.locator('article a:visible')
