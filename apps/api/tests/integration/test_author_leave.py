@@ -1370,8 +1370,10 @@ async def test_作者离开以后__改笔名与停写(postgres_url: str, db_sess
         await db_session.commit()
 
         listed = (await writer.get(_FOLLOWS, headers=_FOLLOWER)).json()["items"]
+        feed = (await writer.get(f"{_FOLLOWS}/posts", headers=_FOLLOWER)).json()
 
     assert [(item["handle"], item["name"]) for item in listed] == [("linyi", "林二")]
+    assert [(item["slug"], item["author"]["name"]) for item in feed["items"]] == [("hello", "林二")]
     assert await _follows_stored(db_session) == 1
 
 

@@ -26,8 +26,8 @@ async def overlapped(
     that then wait for each other fail the test: the database ends only the circles of locks it
     can see, not one that closes outside it. `mode` is ACCESS EXCLUSIVE to hold plain reads too.
     """
-    # plain reads and row locks pass this lock while updates of the table queue behind it,
-    # so nothing commits until each request waits on the lock or on an earlier request
+    # writes of the table queue behind this lock, so nothing commits until each request waits on it
+    # or on an earlier request; plain reads and row locks pass SHARE, not ACCESS EXCLUSIVE
     await session.execute(text(f"LOCK TABLE {table} IN {mode} MODE"))
     waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
     tasks: list[asyncio.Future[Any]] = []
