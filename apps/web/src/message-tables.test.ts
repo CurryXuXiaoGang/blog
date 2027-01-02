@@ -22,9 +22,6 @@ import { descriptions } from './lib/page-descriptions'
 
 type Words = Record<string, string>
 
-/** The guidelines are numbered, not keyed. */
-const numbered = (lines: string[]): Words => Object.fromEntries(Object.entries(lines))
-
 const categories = (lang: 'zh' | 'en'): Words =>
   Object.fromEntries(CATEGORIES.map((category) => [category, categoryLabel(lang, category)]))
 
