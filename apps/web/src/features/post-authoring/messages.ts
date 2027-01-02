@@ -356,6 +356,8 @@ export const zh = {
   leaveIntroStopped:
     '你的写作已被站长停掉，退出后也不能重新开始。退出后我们会留下你的账号编号和停写时间，防止重新开始；恢复写作或注销账号时删除。需要留一份内容的话，请先下载。',
   leaveReading: '你的点赞、收藏和昵称不受影响，可以在「{page}」页面导出或删除。',
+  leaveReadingFollows:
+    '你的点赞、收藏、关注和昵称不受影响，可以在「{page}」页面导出或删除。别人对你的关注会删除。',
   readerPage: '我的',
   leaveWhat: '已写的内容怎么处理',
   leaveDelete: '删除全部内容',
@@ -752,6 +754,8 @@ export const en: Record<WriteKey, string> = {
     'The site owner has stopped your writing, and leaving doesn’t let you start again. After you leave we keep your account ID and the time you were stopped, so that writing can’t be started again; both are deleted when your writing is restored or your account is deleted. Download your content first if you want a copy.',
   leaveReading:
     'Your likes, favorites and nickname aren’t affected; you can export or delete them on “{page}”.',
+  leaveReadingFollows:
+    'Your likes, favorites, follows and nickname aren’t affected; you can export or delete them on “{page}”. Other people’s follows of you will be deleted.',
   readerPage: 'My page',
   leaveWhat: 'What happens to what you wrote',
   leaveDelete: 'Delete everything',

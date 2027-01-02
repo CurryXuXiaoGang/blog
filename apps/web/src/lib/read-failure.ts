@@ -22,7 +22,8 @@ export function logReadFailure(
     | 'related'
     | 'author'
     | 'ranking'
-    | 'following',
+    | 'following'
+    | 'write-data',
   { response, error }: { response?: Response; error?: unknown },
   slug?: string,
 ): void {

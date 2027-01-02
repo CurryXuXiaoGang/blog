@@ -180,6 +180,7 @@ function LeaveSection({
   authUrl,
   stopped,
   openWriting,
+  following,
   onLeft,
 }: {
   api: AdminApi
@@ -188,6 +189,8 @@ function LeaveSection({
   stopped: boolean
   /** Whether writing can be started now. */
   openWriting: boolean
+  /** Whether following authors is switched on. */
+  following: boolean
   onLeft(): void
 }) {
   const t = useWriteText()
@@ -263,7 +266,9 @@ function LeaveSection({
   }
 
   // a stop says more than the switch: it holds whether writing is open or not
-  const [beforePage, afterPage] = t('leaveReading').split('{page}')
+  const [beforePage, afterPage] = t(following ? 'leaveReadingFollows' : 'leaveReading').split(
+    '{page}',
+  )
   const intro = stopped ? 'leaveIntroStopped' : openWriting ? 'leaveIntro' : 'leaveIntroClosed'
 
   return (
@@ -337,8 +342,11 @@ function LeaveSection({
 export default function DataPanel({
   authUrl,
   refused,
+  following = false,
 }: {
   authUrl: string
+  /** Whether following authors is switched on; the page could not tell counts as off. */
+  following?: boolean
   /** The address's `refused`, as the API writes it for a refused download. */
   refused?: QueryValue
 }) {
@@ -430,6 +438,7 @@ export default function DataPanel({
                 authUrl={authUrl}
                 stopped={data.stoppedAt !== null}
                 openWriting={data.openWriting}
+                following={following}
                 onLeft={done}
               />
             ) : (
