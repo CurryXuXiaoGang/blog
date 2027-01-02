@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -36,6 +36,7 @@ from app.content.review.models import PostReview
 from app.core.db.base import Base
 from app.core.readers import add_deleted_account
 from app.core.readers.models import Reader
+from app.core.writers import WritingStop
 from tests.auth_keys import sign
 from tests.integration.admin_client import (
     AUTHOR,
@@ -94,7 +95,7 @@ def _no_passes_beside(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def app(postgres_url: str) -> FastAPI:
-    return build_app(postgres_url, author_profiles_enabled=True)
+    return build_app(postgres_url, open_writing=True)
 
 
 @pytest.fixture
@@ -148,6 +149,7 @@ async def _seed(session: AsyncSession) -> None:
     session.add_all(_reactions(AUTHOR, post.id) + _reactions(WRITER_B, post.id))
     session.add(SiteViewDay(day=date(2026, 12, 1), views=3))
     await add_deleted_account(session, STRANGER)
+    session.add(WritingStop(user_id=WRITER_B, stopped_at=AT))
     await session.commit()
 
     await seed_writer(session)
@@ -174,6 +176,8 @@ async def _seed(session: AsyncSession) -> None:
         draft.body_markdown = _UNSEEN
         session.add(draft)
     session.add_all(_reactions(WRITER, post.id))
+    # a time of its own: no two stops share one
+    session.add(WritingStop(user_id=WRITER, stopped_at=AT - timedelta(days=1)))
     await session.commit()
     await add_reviews(session, WRITER, body=_UNSEEN, reason=_POST_REASON)
 
@@ -187,6 +191,7 @@ _SEEDED = {
         "post_working_copies": 6,
         "media": 3,
         "post_reviews": 2,
+        "writing_stops": 1,
         **_READER_DATA,
     },
     PEN_NAME: {"author_profiles": 1},
@@ -216,6 +221,7 @@ _SITE_OWNER_HAS: dict[str, str | None] = {
 _SITE_OWNER_LACKS = {
     "authors",  # the site owner is never listed as a writer
     "post_reviews",  # their posts are never reviewed
+    "writing_stops",  # nobody stops the site owner
 }
 _OTHER_WRITER_HAS = {*_SITE_OWNER_HAS, *_SITE_OWNER_LACKS}
 # nobody's in either list: a row there is a marker of a deleted account, and neither is deleted
@@ -284,7 +290,9 @@ async def test_离开后审核记录一条不剩__逐表扫描(
     assert gone.status_code == 204, gone.text
     left = {needle: await rows_mentioning(db_session, [needle]) for needle in _SEEDED}
     # the account id: after the notice only in the marker, after leaving only with their reading
-    assert left.pop(WRITER) == ({"deleted_accounts": 1} if way == "注销" else _READER_DATA)
+    # and the record that they were stopped
+    kept = {**_READER_DATA, "writing_stops": 1}
+    assert left.pop(WRITER) == ({"deleted_accounts": 1} if way == "注销" else kept)
     assert left == dict.fromkeys(left, {})
     after = _without(await stored_rows(db_session), leavers)
     # what leaving itself adds: the address readers saw, and the marker of a deleted account
@@ -327,6 +335,7 @@ async def test_离开后审核记录一条不剩__中途失败后重发(
         "DELETE FROM post_likes",
         "DELETE FROM post_favorites",
         "DELETE FROM readers",
+        "DELETE FROM writing_stops",
         "INSERT INTO deleted_accounts",
         "DELETE FROM post_reviews",
         "DELETE FROM post_view_counts",
