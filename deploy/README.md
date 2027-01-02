@@ -414,6 +414,7 @@ deploy/deploy.sh release
 - 隐私政策的关注条款原文给主人看过、他同意（要单独同意），并已上线；「curryxu主页」拿定稿核对过分支与提交。数据说明的开头在开关开着时写「你点赞、收藏或关注后」（英文「Once you like or favorite a post or follow an author」），这句要和政策那一句一起拿给主人看（design D34），他还没有看过。退出写作页在开关开着时写「你的点赞、收藏、关注和昵称不受影响，可以在「我的」页面导出或删除。别人对你的关注会删除。」（英文「Your likes, favorites, follows and nickname aren’t affected; you can export or delete them on “My page”. Other people’s follows of you will be deleted.」），这句也要一起给他看（design D39），他同样还没有看过。
 - 带关注清理的版本已经在开关关着时发布，旧任务全部换掉。否则新旧任务并存时同一读者可能一次看得到、一次看不到，旧任务收到注销通知也不删关注记录。
 - 数据库备份保留多久，与政策里写的一致（打开前核对）。
+- 键盘焦点的两处已经修好：按钮变成「这是你」的一刻，和限流的提示到时间自己消失的一刻，焦点不再落到页面上（见 add-author-follows 的 tasks.md「Workflow follow-up」）。写这一条时还没有修。
 - 打开开关由主人单独同意。同意政策原文、合并代码、过夜授权都不包括这一条。
 
 打开之后：

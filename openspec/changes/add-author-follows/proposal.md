@@ -17,9 +17,11 @@
 
 ### Modified Capabilities
 - `reader-data`: 导出、删除、注销与署名更新包含关注
-- `author-data`: 退出页写明关注
+- `author-data`: 退出页写明关注；离开后别人对他的关注记录会删
 - `taxonomy`: 开着时有「喜欢」
 - `post-reading`: 作者卡片的键盘次序
+- `post-listing`: 排序导航末尾另有「喜欢」
+- `post-authoring`: 关注也占写请求的名额
 - `integration-curryxu`: 为关注保存账号编号
 
 ## Impact
