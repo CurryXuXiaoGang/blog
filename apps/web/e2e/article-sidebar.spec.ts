@@ -292,6 +292,8 @@ for (const [what, width, rootFont] of [
       about.y < text.y + text.height &&
       text.y < about.y + about.height
     expect(overlaps).toBe(false)
+    // Beside the body, or above it on a narrower screen.
+    expect(contents.x >= text.x + text.width || contents.y + contents.height <= text.y).toBe(true)
     expect(await cutOff(page)).toEqual([])
     expect(await noPageScroll(page)).toBe(true)
   })
@@ -493,3 +495,63 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   })
 }
+
+// ─── 右栏的宽度 ────────────────────────────────────────────────────────────────
+
+/** Where the content of the site header ends on the right. */
+const headerEnd = (page: Page) =>
+  page.getByRole('banner').evaluate((header) => {
+    const inner = header.firstElementChild!
+    return inner.getBoundingClientRect().right - parseFloat(getComputedStyle(inner).paddingRight)
+  })
+/** The padding on both sides of the card that holds the body. */
+const sheetPadding = (page: Page) =>
+  body(page).evaluate((el) => {
+    const { paddingLeft, paddingRight } = getComputedStyle(el.parentElement!)
+    return [paddingLeft, paddingRight]
+  })
+
+for (const locale of ['zh-CN', 'en-US']) {
+  test.describe(`文章页右栏的宽度 / 右边对齐 — ${locale}`, () => {
+    test.use({ locale })
+
+    for (const width of [1024, 1280, 1440, 1920]) {
+      test(`${width}px：两张卡片的右边与页眉内容对齐`, async ({ page }) => {
+        seed()
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/posts/a/')
+
+        const end = await headerEnd(page)
+        const about = await box(card(page))
+        const contents = await box(shownToc(page).locator('..'))
+        for (const side of [about, contents]) {
+          expect(Math.abs(side.x + side.width - end)).toBeLessThanOrEqual(1)
+        }
+        expect(Math.abs(contents.x - about.x)).toBeLessThanOrEqual(1)
+        expect(Math.abs(contents.width - about.width)).toBeLessThanOrEqual(1)
+        // Never narrower than 16rem, and exactly that where there is no room to spare.
+        expect(about.width).toBeGreaterThanOrEqual(255)
+        if (width === 1024) expect(about.width).toBeLessThanOrEqual(257)
+        expect((await box(body(page))).width).toBeLessThanOrEqual(42 * 16)
+        const padding = width < 1280 ? '24px' : '32px'
+        expect(await sheetPadding(page)).toEqual([padding, padding])
+        expect(await noPageScroll(page)).toBe(true)
+      })
+    }
+  })
+}
+
+test('文章页右栏的宽度 / 没有右栏、写作预览：没有作者也没有目录时只有一列', async ({ page }) => {
+  // No profile for this account, so the article names nobody.
+  seedPosts([{ slug: 'a', title: '示例', body: '## 一\n\n正文\n\n## 二\n\n正文', userId: AUTHOR }])
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/posts/a/')
+
+  await expect(anyCard(page)).toHaveCount(0)
+  await expect(anyToc(page)).toHaveCount(0)
+  const columns = await body(page).evaluate((el) =>
+    getComputedStyle(el.parentElement!.parentElement!).gridTemplateColumns.split(' '),
+  )
+  expect(columns).toHaveLength(1)
+  expect(await sheetPadding(page)).toEqual(['24px', '24px'])
+})

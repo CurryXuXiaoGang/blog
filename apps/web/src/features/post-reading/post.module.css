@@ -478,6 +478,14 @@
       var(--aside-width);
   }
 
+  /* On the article page what is left over goes to the side column, which then ends where the
+     header does. The preview has no .page and keeps the fixed width. */
+  .page > .article:has(> .side) {
+    grid-template-columns:
+      minmax(0, calc(var(--reading-max) + 2 * var(--space-6) + 2px))
+      minmax(var(--aside-width), 1fr);
+  }
+
   .sheet,
   .postNav {
     grid-column: 1;
@@ -534,5 +542,18 @@
 
   .tocAside li {
     padding-block: var(--space-1);
+  }
+}
+
+/* Wider padding in the article's card only once the side column keeps its width beside it. */
+@media (min-width: 1280px) {
+  .page > .article:has(> .side) {
+    grid-template-columns:
+      minmax(0, calc(var(--reading-max) + 2 * var(--space-8) + 2px))
+      minmax(var(--aside-width), 1fr);
+  }
+
+  .page > .article:has(> .side) > .sheet {
+    padding-inline: var(--space-8);
   }
 }

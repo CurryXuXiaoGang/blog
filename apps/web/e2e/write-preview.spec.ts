@@ -134,6 +134,16 @@ for (const width of [390, 320]) {
   })
 }
 
+test('文章页右栏的宽度 / 没有右栏、写作预览：预览里目录那一栏仍是 16rem', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await write(page, '## 一\n\n正文\n\n## 二\n\n正文\n\n## 三\n\n正文')
+  await button(page, '预览').click()
+
+  const column = page.locator('main [data-toc="aside"]').locator('..')
+  await expect(column).toBeVisible()
+  expect((await column.boundingBox())!.width).toBe(16 * 16)
+})
+
 test('预览 / 渲染脚本在首次预览时才加载', async ({ page }) => {
   const scripts: Promise<string>[] = []
   page.on('response', (response) => {
