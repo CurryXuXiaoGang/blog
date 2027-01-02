@@ -65,6 +65,8 @@ export function followSections(): () => void {
       reveal = true
       for (const link of linksOf(current)) link.removeAttribute('aria-current')
       for (const link of linksOf(reached)) link.setAttribute('aria-current', 'location')
+      // Back before the first section: the contents start from their first item again.
+      if (!reached && box && !box.querySelector('a:focus-visible')) box.scrollTop = 0
     }
     current = reached
     if (reveal) {

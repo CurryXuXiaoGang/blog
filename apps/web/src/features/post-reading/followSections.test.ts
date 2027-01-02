@@ -320,6 +320,34 @@ describe('文章目录 / 很长的目录', () => {
     expect(marked()).toBe(false)
   })
 
+  it('回到第一个标题之前、没有当前项了：目录框回到最上面，只在那一刻', () => {
+    page(40)
+    const moved = vi.spyOn(window, 'scrollTo')
+    stop = followSections()
+    scrollTo(34 * GAP + 5)
+    expect(scrollBox().scrollTop).toBeGreaterThan(0)
+    scrollTo(4)
+    expect(current()).toEqual([[], []])
+    expect(scrollBox().scrollTop).toBe(0)
+
+    // The reader may look further down the contents from there.
+    scrollBox().scrollTop = 5 * ITEM
+    scrollTo(0)
+    expect(scrollBox().scrollTop).toBe(5 * ITEM)
+    expect(moved).not.toHaveBeenCalled()
+  })
+
+  it('没有当前项了，但键盘正停在某一项上：目录框不动', () => {
+    page(40)
+    stop = followSections()
+    scrollTo(5)
+    scrollBox().scrollTop = 20 * ITEM
+    aside().querySelectorAll('a')[22]!.focus()
+    scrollTo(0)
+    expect(current()).toEqual([[], []])
+    expect(scrollBox().scrollTop).toBe(20 * ITEM)
+  })
+
   it('收起时滚动不动目录框，展开后当前项在框里', () => {
     page(40)
     stop = followSections()

@@ -787,6 +787,18 @@ test('文章目录 / 很长的目录：第 35 项在目录框里看得见，页�
   expect(item.y + item.height).toBeLessThanOrEqual(frame.y + frame.height)
   expect(await page.evaluate(() => window.scrollY)).toBe(pageAt)
   await expectBar(page)
+
+  // Before the first section again: the contents start from the first item too.
+  await scrollToTop(page)
+  await expect(currentItem(page)).toHaveCount(0)
+  await twoFrames(page)
+  const first = await box(tocLinks(page).first())
+  const row = await box(titleRow(page))
+  const back = await box(toc(page))
+  expect(first.y).toBeGreaterThanOrEqual(row.y + row.height)
+  expect(first.y + first.height).toBeLessThanOrEqual(back.y + back.height)
+  await expect(tocLinks(page).first()).toBeInViewport()
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
 
 test('文章目录 / 很长的目录：收起后滚动再展开，当前项仍正确、看得见', async ({ page }) => {
