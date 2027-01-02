@@ -728,6 +728,8 @@ for (const [locale, minutes] of [
             body: '正文',
             tags: ['软件'],
             publishedAt: '2026-12-20T04:00:00Z',
+            // Else the database says "now", and the line gets a second date.
+            updatedAt: '2026-12-20T04:00:00Z',
           },
         ])
         setViews('a', 1204)
@@ -736,6 +738,7 @@ for (const [locale, minutes] of [
 
         const line = page.locator('main header > h1 + div')
         const byline = line.getByRole('link', { name: 'curry' })
+        await expect(line.locator('time')).toHaveText('2026-12-20')
         const parts = [
           byline,
           line.locator('time'),
