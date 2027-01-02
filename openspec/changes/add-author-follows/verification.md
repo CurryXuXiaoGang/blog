@@ -150,18 +150,19 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 
 ### 新文字
 
-取自 `ae160981` 的代码（`followText.ts`、`sortText.ts`、`post-reactions` 与 `lib/i18n` 的 `messages.ts`、`readMessages.ts`、`reader-data/messages.ts`）。都只在关注开关开着时看得到，另有说明的除外。「现有」是原来就有、这次在新位置用到的文字。作者卡片上的按钮还没做（D22），做完后补全本表。
+取自 `ae160981` 的代码（`followText.ts`、`sortText.ts`、`post-reactions` 与 `lib/i18n` 的 `messages.ts`、`readMessages.ts`、`reader-data/messages.ts`）。都只在关注开关开着时看得到，另有说明的除外。「现有」是原来就有、这次在新位置用到的文字。作者卡片上的按钮与作者主页用同一套文字（见表中标「按钮」的行）。
 
 | 中文 | 英文 | 什么时候看到 |
 |---|---|---|
-| 关注 | Follow | 作者主页的按钮，没关注时；按钮的脚本下载完之前也写它 |
+| 关注 | Follow | 按钮（作者主页、文章页作者卡片），没关注时；按钮的脚本下载完之前也写它 |
 | 已关注 | Following | 同一按钮，已关注时 |
-| 这是你 | This is you | 作者看自己的主页 |
+| 这是你 | This is you | 按钮的位置：作者看自己的主页或自己文章的卡片 |
 | 登录后才能关注 | Sign in to follow authors | 没登录点了按钮 |
 | 登录（现有） | Sign in（现有） | 上一句后面的链接；「喜欢」页没登录时的链接 |
-| 没有保存成功（现有） | That was not saved（现有） | 关注、取消没存下（作者主页、/me） |
+| 没有保存成功（现有） | That was not saved（现有） | 关注、取消没存下（按钮、/me） |
 | 操作太频繁，请在 {wait}后再试；{n} 秒、分钟、小时（现有） | Too many actions. Please try again in {wait}；{n} s、min、h（现有） | 关注、取消或读取被限流 |
 | 暂时无法确认身份（现有） | We can’t confirm who you are right now（现有） | 登录服务暂时不可用（按钮、「喜欢」页、/me） |
+| 关闭（现有） | Close（现有） | 按钮的提示（没登录、没存下、限流）上的关闭键 |
 | 暂时读不出来（现有） | This can’t be loaded right now（现有） | 按钮的脚本没下载到；关注的文章读不到；/me 的名单读不到 |
 | 重试（现有） | Try again（现有） | 上面几种失败后面的按钮 |
 | 需要登录（现有） | Sign-in required（现有） | /me 上登录失效 |
@@ -232,3 +233,43 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 补的测试：读者的关注名单、「喜欢」和导出只写站长通过了的笔名（把名单改成读待审笔名时失败过）；站长用真实接口停写后关注仍在，停写的作者退出后关注删除。
 
 /me 上读关注名单失败后点「重试」、这次才知道关注没开时，整段消失，焦点原来落到页面上（新测试先失败）；现在移到「我的数据」的标题 —— Agent 自定。
+
+## 作者卡片上的「关注」（tasks 2.1 的另一半）
+
+### 首屏脚本字节数
+
+`make e2e E2E_ARGS="e2e/post-quality.spec.ts"` 的「脚本体积」（示例文章的作者是 curry，可关注；该用例现在断言页面里有这个按钮）。上限 153600。
+
+| 字节 | 代码 | 量了几次 |
+|---|---|---|
+| 153303 | `5d692d86`（合进来的 add-article-sidebar，对方的记录，这里没有量） | — |
+| 153334 | `85df3bef`（合并之后、加按钮之前，工作区干净） | 1 |
+| 153574 | `85df3bef` 加本次的按钮改动（量时未提交） | 2，两次相同 |
+
+加按钮多 240 字节，离上限 26；CI 日志里看到的是同样两个数（派工会话 2027-01-02）。没有再往下省。
+
+### 先红
+
+`vitest run src/features/author-follows/FollowButton src/features/post-reading/Article.test`（改实现前）：5 failed、98 passed（卡片上没有按钮；提示没有关闭键）。端到端用例写在实现之后，没有端到端的先红。
+
+### 后通过
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run --maxWorkers=2` 的 `src/message-tables.test.ts`、`src/styles`、`src/lint-rules.test.ts`、`src/next-config.test.ts`、`features/{author-follows,post-reading,post-reactions}`、文章页与作者主页的页面测试、`app/me`、`app/following` | 27 个文件、729 passed |
+| `pytest tests/unit`（整个） | 1303 passed |
+| `tsc --noEmit`；改过文件的 eslint 与 prettier | 通过 |
+
+端到端，两次调用（起跑前按规定查过负载、端口与容器）：
+
+- 第一次，`follows`、`post-quality`、`article-sidebar`、`authors`、`post-reading`，`SCREENSHOTS=1`：188 passed、9 failed。
+  - `article-sidebar` 3 条、`post-reading` 1 条：卡片里多了按钮，Tab 次序与按钮个数的期望照规格改（笔名之后是「关注」）。
+  - `follows` 4 条（「打开这两页不透露关注了谁」）：传图得 403。PR 55 以后，名单里的写作者只有开放写作开着时才能写（add-open-writing design D22）；这一组改为先开、跑完关。
+  - `follows` 1 条（375px 没登录）：用例自己的错，手机上页眉的链接收着，取它要带 `includeHidden`。
+- 第二次，`follows`、`article-sidebar`、`post-reading`：160 passed，退出 0。
+
+截图：`.superpowers/shots/owner/`（卡片「关注」「已关注」「这是你」，以及首页页签、/following 两种、/me、作者主页前后、没登录点一下；中英文，390 与 1280，浅色）。
+
+### GitHub make-check 的一处失败
+
+`c812688d` 上网页 4498 passed、1 failed（1 次，派工会话从 CI 看到）：`src/message-tables.test.ts`，`followText.ts` 在 eslint 名单里却没登记进 `TABLES`。原因：PR 52 新加的这项检查合进来时没有在本机跑。现已登记三张表，key 前面带表名。`make check` 停在这一步，后面的 build 与 deploy-check 当时没跑到。
