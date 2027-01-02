@@ -143,9 +143,38 @@ test('导出自己的内容__经站点代理下载到完整的 ZIP', async ({ co
     ].sort(),
   )
   await expect(page).toHaveURL('/write/data')
+  await expect(page.getByText('已交给浏览器下载。没下成可以再点')).toBeVisible()
+  await expect(downloadButton(page)).toBeEnabled()
+
+  // 导出可续传: the site proxy passes on the size and the ranges. These are more requests than
+  // the three exports of a day, so they also show that the same export is counted once.
+  const file = await readFile(await download.path())
+  const url = '/api/v1/admin/my-data/export'
+  const asked = await context.request.head(url)
+  expect(asked.status()).toBe(200)
+  expect(asked.headers()['content-length']).toBe(String(file.length))
+  expect(asked.headers()['accept-ranges']).toBe('bytes')
+  const half = Math.floor(file.length / 2)
+  const parts: Buffer[] = []
+  for (const [first, last] of [
+    [0, half - 1],
+    [half, file.length - 1],
+  ]) {
+    const part = await context.request.get(url, { headers: { Range: `bytes=${first}-${last}` } })
+    expect(part.status()).toBe(206)
+    expect(part.headers()['content-range']).toBe(`bytes ${first}-${last}/${file.length}`)
+    parts.push(await part.body())
+  }
+  expect(Buffer.concat(parts).equals(file)).toBe(true)
+  const again = await context.request.get(url)
+  expect(again.status()).toBe(200)
+  expect((await again.body()).equals(file)).toBe(true)
 })
 
 test('导出自己的内容__中途失败时得到的文件打不开', async ({ context, page }) => {
+  // With the size and a version given, the browser may try to go on a few times before it gives
+  // up; each try breaks at the same image.
+  test.slow()
   await seedContent(context, page)
   // The first image is what is looked at before the answer starts; this one fails after it.
   loseImageObject(LAST)

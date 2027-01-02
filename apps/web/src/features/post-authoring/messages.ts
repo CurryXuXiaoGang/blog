@@ -103,7 +103,9 @@ export const zh = {
   fieldSummary: '摘要',
   fieldTags: '标签',
   addTag: '添加',
-  tagPlaceholder: '输入标签',
+  tagPlaceholder: '也可以自己输入别的标签',
+  tagCategories: '分类',
+  tagAtMost: '（最多 {n} 个）',
   removeTag: '删除标签 {name}',
   usedTags: '用过的标签',
   tagAdded: '已添加 {name}',
@@ -318,14 +320,18 @@ export const zh = {
   downloadTitle: '下载我的内容',
   downloadIncludes:
     'ZIP 里有你的草稿、已发布和已下线文章的原文与标题等信息、还没更新到线上的修改、图片和公开资料。',
-  downloadLimit: '每 24 小时最多 3 次。',
+  downloadLimit:
+    '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算（同一份最多请求 30 次）。',
   downloadZip: '下载 ZIP',
-  downloadStarted: '已开始下载，请看浏览器的下载列表',
+  downloadStarted:
+    '已交给浏览器下载。没下成可以再点：内容没变时，15 分钟内同一份最多请求 30 次，不另算次数',
+  downloadBusy: '同时下载的请求太多，几秒后可以再点',
   downloadInHours: '{n} 小时后可以再导出',
   downloadInMinutes: '{n} 分钟后可以再导出',
   downloadNoImages: '图片存储暂时不可用',
   downloadFailed: '没有导出成功',
   downloadUsedUp: '24 小时内的 3 次已经用完（3 / 3）',
+  downloadSpent: '这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了',
   checkAgain: '重新查看',
   leaveTitle: '退出写作',
   leaveIntro: '退出后你不再是这个博客的作者。需要留一份内容的话，请先下载。',
@@ -449,7 +455,10 @@ export const en: Record<WriteKey, string> = {
   fieldSummary: 'Summary',
   fieldTags: 'Tags',
   addTag: 'Add',
-  tagPlaceholder: 'Add a tag',
+  tagPlaceholder: 'Or type another tag',
+  tagCategories: 'Categories',
+  // the space parts it from the name before it, as in publishedNote
+  tagAtMost: ' (up to {n})',
   removeTag: 'Remove tag {name}',
   usedTags: 'Used before',
   tagAdded: 'Added {name}',
@@ -678,14 +687,19 @@ export const en: Record<WriteKey, string> = {
   downloadTitle: 'Download your content',
   downloadIncludes:
     'The ZIP holds your drafts, the text, titles and other details of your published and unpublished posts, the changes you haven’t published yet, your images and your public profile.',
-  downloadLimit: 'Up to 3 times in 24 hours.',
+  downloadLimit:
+    'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted (up to 30 requests).',
   downloadZip: 'Download ZIP',
-  downloadStarted: 'Download started. Check your browser’s downloads',
+  downloadStarted:
+    'Sent to your browser. If it didn’t save, press again: for 15 min the same content isn’t counted again, up to 30 requests',
+  downloadBusy: 'Too many downloads at once. Press again in a few seconds',
   downloadInHours: 'You can export again in {n} hr',
   downloadInMinutes: 'You can export again in {n} min',
   downloadNoImages: 'Image storage is unavailable right now',
   downloadFailed: 'The export didn’t work',
   downloadUsedUp: 'All 3 exports for 24 hours are used (3 / 3)',
+  downloadSpent:
+    'This export has been requested 30 times and can’t be downloaded again, and all 3 exports for 24 hours are used',
   checkAgain: 'Check again',
   leaveTitle: 'Stop writing here',
   leaveIntro:
