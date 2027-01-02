@@ -894,21 +894,6 @@
         "title": "Days",
         "type": "integer"
       },
-      "DepartedWriter": {
-        "description": "One who was stopped and has left: only the time of the stop is left to know them by.",
-        "properties": {
-          "stoppedAt": {
-            "format": "date-time",
-            "title": "Stoppedat",
-            "type": "string"
-          }
-        },
-        "required": [
-          "stoppedAt"
-        ],
-        "title": "DepartedWriter",
-        "type": "object"
-      },
       "ExportedFavorite": {
         "properties": {
           "favoritedAt": {
@@ -2496,7 +2481,7 @@
         "type": "object"
       },
       "SiteWriter": {
-        "description": "An account that has started writing, as its profile names it. Never by its account.",
+        "description": "An account that has started writing, as its profile names it. Never by its account.\n\nOne who was stopped and has left has only the time of the stop to be known by: everything\nelse is None.",
         "properties": {
           "handle": {
             "anyOf": [
@@ -2521,8 +2506,15 @@
             "title": "Name"
           },
           "posts": {
-            "title": "Posts",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posts"
           },
           "profileId": {
             "anyOf": [
@@ -2537,9 +2529,16 @@
             "title": "Profileid"
           },
           "since": {
-            "format": "date-time",
-            "title": "Since",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
           },
           "stoppedAt": {
             "anyOf": [
@@ -2574,15 +2573,12 @@
             "title": "Items",
             "type": "array"
           },
-          "left": {
-            "items": {
-              "$ref": "#/components/schemas/DepartedWriter"
-            },
-            "title": "Left",
-            "type": "array"
-          },
           "limit": {
             "title": "Limit",
+            "type": "integer"
+          },
+          "listed": {
+            "title": "Listed",
             "type": "integer"
           },
           "page": {
@@ -2603,8 +2599,8 @@
           "page",
           "pageSize",
           "total",
-          "limit",
-          "left"
+          "listed",
+          "limit"
         ],
         "title": "SiteWriterPage",
         "type": "object"

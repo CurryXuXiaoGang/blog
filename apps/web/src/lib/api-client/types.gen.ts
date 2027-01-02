@@ -538,18 +538,6 @@ export type DayViews = {
 export type Days = 7 | 30 | 90;
 
 /**
- * DepartedWriter
- *
- * One who was stopped and has left: only the time of the stop is left to know them by.
- */
-export type DepartedWriter = {
-    /**
-     * Stoppedat
-     */
-    stoppedAt: string;
-};
-
-/**
  * ExportedFavorite
  */
 export type ExportedFavorite = {
@@ -1526,6 +1514,9 @@ export type SitePostPage = {
  * SiteWriter
  *
  * An account that has started writing, as its profile names it. Never by its account.
+ *
+ * One who was stopped and has left has only the time of the stop to be known by: everything
+ * else is None.
  */
 export type SiteWriter = {
     /**
@@ -1539,7 +1530,7 @@ export type SiteWriter = {
     /**
      * Posts
      */
-    posts: number;
+    posts: number | null;
     /**
      * Profileid
      */
@@ -1547,7 +1538,7 @@ export type SiteWriter = {
     /**
      * Since
      */
-    since: string;
+    since: string | null;
     /**
      * Stoppedat
      */
@@ -1563,13 +1554,13 @@ export type SiteWriterPage = {
      */
     items: Array<SiteWriter>;
     /**
-     * Left
-     */
-    left: Array<DepartedWriter>;
-    /**
      * Limit
      */
     limit: number;
+    /**
+     * Listed
+     */
+    listed: number;
     /**
      * Page
      */

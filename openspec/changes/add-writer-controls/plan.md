@@ -15,7 +15,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - 每个接口用 `app.core.admin.OwnerRoute`；别人得到的 404 与不存在的接口相同。
 - 停写、恢复的对象只放请求正文。
 - 响应、页面、日志里没有账号编号和邮箱；日志只有动作与内部编号。
-- 锁的次序：账号锁 → 名额锁 → 名单行 → 内容。
+- 锁的次序（design D10）：账号锁 → 名单行 → 停写队列 → 内容。停写不锁名单行：账号锁 → 停写队列（独占）；写请求在名单行之后共享停写队列。
 - API 的中文句子登记在 `serverReasons.json`；中英文一起加；「禁止 `any`」；组件里禁止写死色值、字号、间距。
 - 「**不 mock 数据库**」「测试名包含 Requirement 或 Scenario 的名称。」「**绿灯 = `make check` 通过。**」
 
@@ -26,8 +26,8 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Proves: blog-admin / 停掉与恢复写作、后台操作的日志、下线任何一篇文章（被停写的人的文章）
 - Files: Modify `apps/api/app/content/site_admin/{router,service,repositories,schemas}.py`、`tests/integration/{test_admin_access,test_site_admin_posts}.py`；Create `tests/integration/test_site_admin_writers.py`
 - Interfaces: `SiteAdminService.list_writers(page, page_size)`、`stop(profile_id) -> datetime`、`resume(stopped_at) -> None`
-- RED: 规格每个场景的接口部分；停写与退出、与注销同时到达；日志整行；注销后「已退出」里也没有他；站长自己的资料编号停写得 404；四种身份对三个新路由；响应里没有账号编号；锁超时是 429 `writer_leaving`。
-- GREEN: 停写：由资料编号查账号编号（没有或为站长即 404）→ `stop_writing`，返回 None 即 404 → 提交。恢复：按停写时间查账号编号和资料编号 → `resume_writing`，False 即 404 → 提交。提交后记日志。两处都在 `limit_lock_waits(LOCK_SECONDS)` 和 `unless_writer_leaving`（`content/admin_service.py`）里做，不用 `decided_soon`（它超时回的是 `review_busy`）。
+- RED: 规格每个场景的接口部分；停写与退出、与注销同时到达；日志整行；注销后「已退出」里也没有他；站长自己的资料编号停写得 404；四种身份对三个新路由；响应里没有账号编号；锁超时按 D7 分三种代码。
+- GREEN: 停写：由资料编号查账号编号（没有或为站长即 404）→ 账号锁 → `lock_stops(exclusive=True)` → `stop_writing`，返回 None 即 404 → 提交。恢复：按停写时间查账号编号 → 账号锁 → 查资料编号 → `resume_writing`，False 即 404 → 提交。提交后记日志。先 `limit_lock_waits(LOCK_SECONDS)`；按卡在哪把锁上回 429（design D7）：账号锁 `writer_leaving`，停写队列 `writer_busy`，其他 `review_busy`。
 - Verify: `uv run pytest tests/integration/test_site_admin_writers.py tests/integration/test_site_admin_posts.py tests/integration/test_admin_access.py tests/unit/test_reasons_registered.py`
 - Commit: `feat(api): let the site owner stop and resume a writer`
 

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.content.authors.models import AuthorProfile
 from app.content.review import service as review_service
 from app.core.readers import lock_account
+from app.core.writers import WritingStop
 from tests.integration.admin_client import AUTHOR, WRITER, WRITER_B, add_writer, same_app_client
 from tests.integration.author_content import seed_writer, stored_rows
 from tests.integration.overlap import overlapped
@@ -34,6 +35,7 @@ from tests.integration.test_author_leave import (
     bucket,
     writer,
 )
+from tests.integration.test_start_writing import _FORM
 
 __all__ = ["app", "bucket", "writer"]  # fixtures
 
@@ -44,6 +46,7 @@ _RESUME = f"{_WRITERS}/resume"
 _LOGGER = "app.content.site_admin.service"
 _NOW = datetime(2027, 1, 5, 6, 3, 22, 987654, tzinfo=UTC)
 _STOPPED_AT = "2027-01-05T06:03:22Z"
+_START = "/api/v1/me/writing"
 
 
 @pytest.fixture
@@ -111,7 +114,7 @@ async def test_停掉与恢复写作__列表内容与分页(
     second = await _listed(owner, "?page=2")
 
     assert (page["total"], page["limit"], page["page"], page["pageSize"]) == (11, 200, 1, 10)
-    assert page["left"] == []
+    assert page["listed"] == 11
     row = page["items"][0]
     since = datetime.fromisoformat(row.pop("since"))
     assert since.utcoffset() == timedelta(0)
@@ -139,7 +142,7 @@ async def test_停掉与恢复写作__没有资料的(
 async def test_停掉与恢复写作__还没有作者(owner: httpx.AsyncClient) -> None:
     body = await _listed(owner)
 
-    assert (body["items"], body["left"], body["total"], body["limit"]) == ([], [], 0, 200)
+    assert (body["items"], body["listed"], body["total"], body["limit"]) == ([], 0, 0, 200)
 
 
 async def test_停掉与恢复写作__响应里没有账号编号(
@@ -154,6 +157,62 @@ async def test_停掉与恢复写作__响应里没有账号编号(
         assert answer.status_code == 200, answer.text
         assert WRITER not in answer.text
         assert WRITER_B not in answer.text
+
+
+# Those who were stopped and have left come after the list, in the same pages
+
+
+def _departed(stopped_at: str) -> dict[str, Any]:
+    nothing = dict.fromkeys(("profileId", "name", "handle", "since", "posts"))
+    return {**nothing, "stoppedAt": stopped_at}
+
+
+def _time(n: int) -> str:
+    return f"2027-01-04T00:00:{n:02d}Z"
+
+
+async def _add_departed(session: AsyncSession, count: int) -> None:
+    session.add_all(
+        WritingStop(user_id=f"gone-{n}", stopped_at=datetime.fromisoformat(_time(n)))
+        for n in range(count)
+    )
+    await session.commit()
+
+
+def _kinds(page: dict[str, Any]) -> list[str]:
+    """`listed` for one still on the list, else since when they were stopped."""
+    return ["listed" if row["since"] else row["stoppedAt"] for row in page["items"]]
+
+
+async def test_停掉与恢复写作__一页中间换成退出的人(
+    owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await add_writer(db_session, WRITER)
+    await add_writer(db_session, WRITER_B)
+    await _add_departed(db_session, 4)
+
+    first, second, past = [await _listed(owner, f"?page={n}&page_size=3") for n in (1, 2, 3)]
+
+    assert _kinds(first) == ["listed", "listed", _time(0)]
+    # a whole page of those who have left
+    assert second["items"] == [_departed(_time(n)) for n in (1, 2, 3)]
+    assert past["items"] == []
+    for page in (first, second, past):
+        assert (page["listed"], page["total"]) == (2, 6)
+
+
+async def test_停掉与恢复写作__名单空着只有退出的人(
+    owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    await _add_departed(db_session, 11)
+
+    first = await _listed(owner)
+    second = await _listed(owner, "?page=2")
+
+    assert _kinds(first) == [_time(n) for n in range(10)]
+    assert _kinds(second) == [_time(10)]
+    assert (second["listed"], second["total"]) == (0, 11)
+    assert "gone-" not in repr((first, second))
 
 
 # Stopping and letting back
@@ -189,13 +248,18 @@ async def test_停掉与恢复写作__停写后退出的人(
 
     listed = await owner.get(_WRITERS)
 
-    assert listed.json()["items"] == []
-    assert listed.json()["left"] == [{"stoppedAt": _STOPPED_AT}]
+    assert listed.json()["items"] == [_departed(_STOPPED_AT)]
+    assert (listed.json()["listed"], listed.json()["total"]) == (0, 1)
     assert WRITER not in listed.text
     assert "林一" not in listed.text
+    form = {**_FORM, "name": "回来的人", "handle": "again"}
+    _refused(await writer.post(_START, json=form), 403, "writing_stopped")
     assert (await _resume(owner)).status_code == 204
-    assert (await _listed(owner))["left"] == []
+    assert (await _listed(owner))["items"] == []
     assert WRITER not in repr(await stored_rows(db_session))
+    started = await writer.post(_START, json=form)
+    assert started.status_code == 201, started.text
+    assert (await _listed(owner))["listed"] == 1
 
 
 async def test_停掉与恢复写作__停写后注销(
@@ -207,7 +271,7 @@ async def test_停掉与恢复写作__停写后注销(
 
     body = await _listed(owner)
 
-    assert (body["items"], body["left"]) == ([], [])
+    assert (body["items"], body["total"]) == ([], 0)
 
 
 @pytest.mark.parametrize("who", ["站长自己", "已退出的"])

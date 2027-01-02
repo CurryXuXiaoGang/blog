@@ -106,9 +106,19 @@ const writer = (over: Partial<SiteWriter> = {}): SiteWriter => ({
 const STOPPED_AT = '2027-01-05T06:03:22Z'
 const writers = (items: SiteWriter[], left: string[] = []) =>
   ok({
-    items,
-    left: left.map((stoppedAt) => ({ stoppedAt })),
-    total: items.length,
+    items: [
+      ...items,
+      ...left.map((stoppedAt) => ({
+        profileId: null,
+        name: null,
+        handle: null,
+        since: null,
+        posts: null,
+        stoppedAt,
+      })),
+    ],
+    total: items.length + left.length,
+    listed: items.length,
     limit: 200,
     page: 1,
     pageSize: 10,

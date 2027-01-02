@@ -81,10 +81,26 @@ async def list_writers(
     return (await session.execute(statement)).all()
 
 
-async def list_departed_stops(session: AsyncSession) -> Sequence[datetime]:
+def _departed() -> ColumnElement[bool]:
+    return ~exists().where(AuthorAccount.user_id == WritingStop.user_id)
+
+
+async def count_departed_stops(session: AsyncSession) -> int:
+    statement = select(func.count()).select_from(WritingStop).where(_departed())
+    return (await session.execute(statement)).scalar_one()
+
+
+async def list_departed_stops(
+    session: AsyncSession, *, offset: int, limit: int
+) -> Sequence[datetime]:
     """Since when each of those was stopped who have left; earliest first."""
-    listed = exists().where(AuthorAccount.user_id == WritingStop.user_id)
-    statement = select(WritingStop.stopped_at).where(~listed).order_by(WritingStop.stopped_at)
+    statement = (
+        select(WritingStop.stopped_at)
+        .where(_departed())
+        .order_by(WritingStop.stopped_at)
+        .offset(offset)
+        .limit(limit)
+    )
     return (await session.scalars(statement)).all()
 
 

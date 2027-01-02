@@ -39,29 +39,26 @@ class TakeDownInput(CamelModel):
 
 
 class SiteWriter(CamelModel):
-    """An account that has started writing, as its profile names it. Never by its account."""
+    """An account that has started writing, as its profile names it. Never by its account.
 
-    profile_id: uuid.UUID | None  # None: listed by hand, with no profile
+    One who was stopped and has left has only the time of the stop to be known by: everything
+    else is None."""
+
+    profile_id: uuid.UUID | None  # also None: listed by hand, with no profile
     name: str | None
     handle: str | None
-    since: datetime
-    posts: int  # those readers can open
+    since: datetime | None  # None only for one who has left
+    posts: int | None  # those readers can open
     stopped_at: datetime | None
 
 
-class DepartedWriter(CamelModel):
-    """One who was stopped and has left: only the time of the stop is left to know them by."""
-
-    stopped_at: datetime
-
-
 class SiteWriterPage(CamelModel):
-    items: list[SiteWriter]
+    items: list[SiteWriter]  # those listed first, then those who have left
     page: int
     page_size: int
-    total: int
+    total: int  # both kinds: what the pages are of
+    listed: int  # those still on the list
     limit: int  # how many may have started writing at once
-    left: list[DepartedWriter]  # all of them, on every page
 
 
 class StopWriterInput(CamelModel):

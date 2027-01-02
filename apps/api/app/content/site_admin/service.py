@@ -26,7 +26,6 @@ from app.content.review.repositories import count_submissions
 from app.content.review.service import decided_soon
 from app.content.site_admin import repositories
 from app.content.site_admin.schemas import (
-    DepartedWriter,
     SiteOverview,
     SitePost,
     SitePostPage,
@@ -155,15 +154,14 @@ class SiteAdminService:
         _log("restore", post_id)
 
     async def list_writers(self, page: int, page_size: int) -> SiteWriterPage:
-        total = await count_writers(self.session)
+        """Those on the list, then those who were stopped and have left, in one run of pages."""
+        listed = await count_writers(self.session)
+        total = listed + await repositories.count_departed_stops(self.session)
         offset = (page - 1) * page_size
-        rows = (
-            await repositories.list_writers(self.session, offset=offset, limit=page_size)
-            if offset < total
-            else []
-        )
-        return SiteWriterPage(
-            items=[
+        items: list[SiteWriter] = []
+        if offset < min(listed, total):
+            rows = await repositories.list_writers(self.session, offset=offset, limit=page_size)
+            items = [
                 SiteWriter(
                     profile_id=profile_id,
                     name=name,
@@ -173,15 +171,29 @@ class SiteAdminService:
                     stopped_at=stopped_at and stopped_at.astimezone(UTC),
                 )
                 for profile_id, name, handle, since, posts, stopped_at in rows
-            ],
+            ]
+        if offset < total and len(items) < page_size:
+            departed = await repositories.list_departed_stops(
+                self.session, offset=max(offset - listed, 0), limit=page_size - len(items)
+            )
+            items += [
+                SiteWriter(
+                    profile_id=None,
+                    name=None,
+                    handle=None,
+                    since=None,
+                    posts=None,
+                    stopped_at=stopped_at.astimezone(UTC),
+                )
+                for stopped_at in departed
+            ]
+        return SiteWriterPage(
+            items=items,
             page=page,
             page_size=page_size,
             total=total,
+            listed=listed,
             limit=MAX_WRITERS,
-            left=[
-                DepartedWriter(stopped_at=stopped_at.astimezone(UTC))
-                for stopped_at in await repositories.list_departed_stops(self.session)
-            ],
         )
 
     async def stop(self, profile_id: uuid.UUID) -> Stopped:
