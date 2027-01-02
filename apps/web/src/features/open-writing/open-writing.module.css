@@ -57,3 +57,39 @@
   margin: 0;
   accent-color: var(--accent);
 }
+
+/* The links stay inline: any box of their own, an ::after included, puts spaces into the name a
+   screen reader says for the checkbox. Padding makes the area that receives taps taller, 24px or
+   more, and 48px or more below the desktop breakpoint (design.md §7), and the lines are tall
+   enough for it not to reach into the next one. Each link stays on one line, in one piece. */
+.agree span {
+  line-height: var(--space-8);
+}
+
+.agree input {
+  margin-top: var(--space-1);
+}
+
+.agree a {
+  padding-block: var(--space-1);
+  white-space: nowrap;
+}
+
+/* The box is moved to the middle of the first line. */
+@media (max-width: 1023.98px) {
+  .agree {
+    padding-block: 0;
+  }
+
+  .agree input {
+    margin-top: var(--space-4);
+  }
+
+  .agree span {
+    line-height: calc(var(--space-12) + var(--space-2));
+  }
+
+  .agree a {
+    padding-block: var(--space-4);
+  }
+}

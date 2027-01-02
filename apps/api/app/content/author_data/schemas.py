@@ -28,3 +28,5 @@ class MyData(CamelModel):
     # 0 when an export may be made now
     retry_after_seconds: int
     images_available: bool
+    # the wait is there because the export now open has had all its requests
+    download_spent: bool

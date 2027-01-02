@@ -14,11 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Post
 from tests.image_samples import png
-from tests.integration.admin_client import WRITER, WRITER_B
+from tests.integration.admin_client import WRITER, WRITER_B, seen_of
 from tests.integration.author_content import stored_rows
 from tests.integration.overlap import overlapped
 from tests.integration.test_review_account_deleted import _delete_account
 from tests.integration.test_review_privacy import (
+    _HANDLE,
     _MEDIA,
     _POSTS,
     _REASON,
@@ -49,7 +50,9 @@ async def _leave(scene: _Scene, *, keep: bool) -> httpx.Response:
 
 
 async def _decide(scene: _Scene, decision: str, review: str) -> httpx.Response:
-    body = {"reason": _REASON} if decision == "return" else None
+    # the writer's profile as `scene` seeds it
+    approval = {"profileSeen": seen_of(_HANDLE, "甲")}
+    body = {"reason": _REASON} if decision == "return" else approval
     return await scene.owner.post(f"{review}/{decision}", json=body)
 
 

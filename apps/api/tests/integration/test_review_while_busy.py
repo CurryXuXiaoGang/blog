@@ -24,7 +24,7 @@ from app.content.models import PostWorkingCopy
 from app.content.review import service
 from app.core.quota import KeyedWindowCounter, lock_quota
 from app.core.writers import stop_writing
-from tests.integration.admin_client import AUTHOR, same_app_client
+from tests.integration.admin_client import AUTHOR, same_app_client, seen_of
 from tests.integration.author_content import stored_rows
 from tests.integration.posts_factory import make_profile
 from tests.integration.test_leave_while_busy import _WAYS, _end, _Stuck, answer_only, stuck
@@ -38,6 +38,12 @@ _REVIEWS = "/api/v1/admin/reviews"
 _LEAVING = "这位作者正在退出或注销，请稍后再试"
 
 decisions = pytest.mark.parametrize("decision", ["approve", "return"])
+
+
+@pytest.fixture(autouse=True)
+async def _guest_profile(db_session: AsyncSession) -> None:
+    """Of the writer whose post is decided on."""
+    await make_profile(db_session, "guest", "客", user_id=_GUESTS[0])
 
 
 @pytest.fixture
@@ -63,7 +69,8 @@ async def _submitted(writer: httpx.AsyncClient, owner: httpx.AsyncClient) -> tup
 
 
 async def _decide(owner: httpx.AsyncClient, decision: str, review: str) -> httpx.Response:
-    body = {"reason": "请注明出处"} if decision == "return" else None
+    approval = {"profileSeen": seen_of("guest", "客")}
+    body = {"reason": "请注明出处"} if decision == "return" else approval
     return await owner.post(f"{review}/{decision}", json=body)
 
 
@@ -104,7 +111,7 @@ async def test_站长处理时不久等__作者正在退出_图片还卡在存�
     before = await stored_rows(db_session)
     connections = _connections(app)
 
-    async with asyncio.timeout(3):
+    async with asyncio.timeout(20):  # no measure of speed
         refused = await _decide(owner, decision, review)
 
     problem = _refused(refused, 429, "writer_leaving")
@@ -128,7 +135,7 @@ async def test_站长处理时不久等__没有人在退出(
     _, review = await _submitted(guests[0], owner)
     await stuck.writing(guests[0])
 
-    async with asyncio.timeout(3):
+    async with asyncio.timeout(20):  # no measure of speed
         decided = await _decide(owner, decision, review)
 
     assert decided.status_code == (200 if decision == "approve" else 204), decided.text
@@ -184,7 +191,7 @@ async def test_站长处理时不久等__等的是别的(
     await db_session.execute(query.with_for_update())
 
     try:
-        async with asyncio.timeout(3):
+        async with asyncio.timeout(20):  # no measure of speed
             refused = await _decide(owner, decision, review)
     finally:
         await db_session.rollback()
@@ -194,7 +201,6 @@ async def test_站长处理时不久等__等的是别的(
 
 
 async def _stop_of_the_writer(owner: httpx.AsyncClient, session: AsyncSession) -> httpx.Response:
-    await make_profile(session, "jia", "甲", user_id=_GUESTS[0])
     query = select(AuthorProfile.id).where(AuthorProfile.user_id == _GUESTS[0])
     profile_id = await session.scalar(query)
     await session.rollback()

@@ -78,6 +78,22 @@ async function authorAddress(request: NextRequest, handle: string): Promise<Next
   return unreadable(request, { response, error }, handle)
 }
 
+/** Switched off, or not to be read, the address is like any that names nothing. */
+async function openWritingAddress(request: NextRequest): Promise<NextResponse> {
+  const { response, error } = await getOpenWriting(apiOptions())
+  if (response?.status === 200) {
+    const page = NextResponse.next()
+    // The form acts with the login of whoever is there, so no page may frame it. Set here and
+    // not in next.config.ts: switched off, the address must answer like one that names nothing.
+    if (request.nextUrl.pathname === '/write/start') {
+      page.headers.set('Content-Security-Policy', "frame-ancestors 'none'")
+    }
+    return page
+  }
+  logReadFailure('proxy', { response, error })
+  return notFound(request)
+}
+
 /** Whether a path would reach the admin pages' files, however it is written. */
 function namesAdminFiles(pathname: string): boolean {
   let path = pathname
@@ -115,22 +131,6 @@ async function adminAddress(request: NextRequest, rest: string): Promise<NextRes
   const answer = NextResponse.rewrite(url)
   answer.headers.set('Content-Security-Policy', ADMIN_CSP)
   return answer
-}
-
-/** Switched off, or not to be read, the address is like any that names nothing. */
-async function openWritingAddress(request: NextRequest): Promise<NextResponse> {
-  const { response, error } = await getOpenWriting(apiOptions())
-  if (response?.status === 200) {
-    const page = NextResponse.next()
-    // The form acts with the login of whoever is there, so no page may frame it. Set here and
-    // not in next.config.ts: switched off, the address must answer like one that names nothing.
-    if (request.nextUrl.pathname === '/write/start') {
-      page.headers.set('Content-Security-Policy', "frame-ancestors 'none'")
-    }
-    return page
-  }
-  logReadFailure('proxy', { response, error })
-  return notFound(request)
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {

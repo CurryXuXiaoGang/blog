@@ -40,6 +40,7 @@ from tests.integration.admin_client import (
 _POSTS = "/api/v1/admin/posts"
 _PROBE = "/api/v1/admin/probe"
 _REVIEWS = "/api/v1/admin/reviews"
+_PROFILE_REVIEWS = "/api/v1/admin/profile-reviews"
 _SITE = "/api/v1/admin/site"
 _NO_STORE = "private, no-store"
 _LIMIT = 1024 * 1024
@@ -530,9 +531,9 @@ def _admin_operations(app: FastAPI) -> set[tuple[str, str]]:
 
 
 def _review_operations(operations: set[tuple[str, str]]) -> set[tuple[str, str]]:
-    """Those of reviewing and of the admin pages: nobody but the site owner is told that they
-    exist."""
-    hidden = (f"{_REVIEWS}/", f"{_SITE}/")
+    """Those of reviewing, of pen names and bios too, and of the admin pages: nobody but the site
+    owner is told that they exist."""
+    hidden = (f"{_REVIEWS}/", f"{_PROFILE_REVIEWS}/", f"{_SITE}/")
     return {(method, path) for method, path in operations if f"{path}/".startswith(hidden)}
 
 
@@ -568,13 +569,20 @@ async def _answers(
     answers = {}
     for method, path in sorted(operations):
         response = await client.request(method, _address(path))
-        is_json = "json" in response.headers.get("content-type", "")
+        # an answer to HEAD has no body, so no code to read
+        is_json = method != "HEAD" and "json" in response.headers.get("content-type", "")
         answers[method, path] = (
             response.status_code,
             response.json().get("code") if is_json else None,
             response.headers.get("cache-control"),
         )
     return answers
+
+
+def _refused(
+    operations: set[tuple[str, str]], status: int, code: str
+) -> dict[tuple[str, str], tuple[int, str | None, str | None]]:
+    return {(m, p): (status, None if m == "HEAD" else code, _NO_STORE) for m, p in operations}
 
 
 async def test_写作接口只对作者开放__每一个注册的写作路由都拒绝未登录请求(
@@ -601,7 +609,7 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
     async with admin_client(postgres_url, cookie=None, app=app) as client:
         answers = await _answers(client, operations)
 
-    assert answers == dict.fromkeys(operations, (401, "unauthenticated", _NO_STORE))
+    assert answers == _refused(operations, 401, "unauthenticated")
 
 
 @pytest.mark.parametrize(
@@ -621,11 +629,16 @@ async def test_写作接口只对作者开放__每一个注册的写作路由都
         answers = await _answers(client, operations)
 
     reviews = _review_operations(operations)
-    assert reviews
+    assert reviews >= {
+        ("GET", _REVIEWS),
+        ("GET", _PROFILE_REVIEWS),
+        ("POST", f"{_PROFILE_REVIEWS}/approve"),
+        ("POST", f"{_PROFILE_REVIEWS}/return"),
+    }
     # the site owner without the second factor is told so there too; to others nothing is there
     hidden = reviews if sub != AUTHOR else set()
     assert answers == {
-        **dict.fromkeys(operations - hidden, (403, code, _NO_STORE)),
+        **_refused(operations - hidden, 403, code),
         **dict.fromkeys(hidden, (404, None, _NO_STORE)),
     }
 
@@ -843,7 +856,9 @@ async def test_写请求的频率上限__每一个写路由都受限读路由都
     # the site owner's alone: to a writer nothing is there, so nothing is counted either
     reviews = _review_operations(operations)
     assert {method for method, _ in reviews} == {"GET", "POST"}
-    writes = {(method, path) for method, path in operations - reviews if method != "GET"}
+    writes = {
+        (method, path) for method, path in operations - reviews if method not in ("GET", "HEAD")
+    }
     image = "/api/v1/admin/media/{media_id}"
     # so that finding nothing cannot pass
     assert writes >= {
@@ -879,4 +894,6 @@ def test_写请求的频率上限__每个写作路由都声明429(postgres_url: 
     operations = _admin_operations(app)
     # the site owner, whose writes are not limited, is the only one the others answer
     for method, path in operations - _review_operations(operations):
-        assert "429" in paths[path][method.lower()]["responses"], (method, path)
+        # HEAD is left out of the schema (export-repeat design D12)
+        if method != "HEAD":
+            assert "429" in paths[path][method.lower()]["responses"], (method, path)

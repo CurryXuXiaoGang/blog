@@ -87,14 +87,6 @@ export type AdminFailure =
         /** Only the site owner publishes directly, and has nothing to submit. */
         | 'review_required'
         | 'owner_publishes'
-        /** The submission the site owner read no longer waits. */
-        | 'review_gone'
-        /** Somebody else holds the writer or the post; over soon. */
-        | 'writer_leaving'
-        | 'review_busy'
-        /** A stop that waited for what the writer still has under way: they are not stopped. */
-        | 'writer_busy'
-        | 'not_restorable'
         /** Signed in, but without a pen name yet; and writing switched off for one who has one. */
         | 'not_started'
         | 'writing_paused'
@@ -102,6 +94,16 @@ export type AdminFailure =
         | 'guidelines_changed'
         | 'writers_full'
         | 'owner_writes'
+        /** The submission the site owner read no longer waits. */
+        | 'review_gone'
+        /** Somebody else holds the writer or the post; over soon. */
+        | 'writer_leaving'
+        | 'review_busy'
+        /** A stop that waited for what the writer still has under way: they are not stopped. */
+        | 'writer_busy'
+        /** The writer changed the profile the site owner read, or has none to publish under. */
+        | 'profile_changed'
+        | 'not_restorable'
     }
   /** Stopped by the site owner, at `stoppedAt` (seconds); `canLeave` until the account has left. */
   | { kind: 'writing_stopped'; stoppedAt: number; canLeave: boolean }
@@ -117,6 +119,8 @@ export type AdminFailure =
   | { kind: 'pending_limit'; limit: number }
   /** A submission past the number counted within 24 hours of the first one. */
   | { kind: 'submit_limit'; limit: number; until?: number }
+  /** A change of the profile past the number counted within 24 hours of the first one. */
+  | { kind: 'profile_limit'; limit: number; until?: number }
   /** An upload or restore refused for a reason the author gets to see, as the API's code. */
   | { kind: 'refused'; code: string; params?: Record<string, number>; stops?: boolean }
   | { kind: 'server'; status: number }
@@ -189,6 +193,9 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
     }
   }
   if (status === 409 && code === 'not_restorable') return { kind: code }
+  if (status === 409 && (code === 'profile_changed' || code === 'profile_missing')) {
+    return { kind: code }
+  }
   if (status === 404) {
     if (code === 'not_found' || code === 'profiles_off' || code === 'profile_missing') {
       return { kind: code }
@@ -211,7 +218,8 @@ function classify(status: number, error: unknown, headers: Headers): AdminFailur
       return { kind: code }
     }
   }
-  if (status === 429 && code === 'submit_limit' && params?.limit !== undefined) {
+  const daily = code === 'submit_limit' || code === 'profile_limit'
+  if (status === 429 && daily && params?.limit !== undefined) {
     const wait = problem.retryAfterSeconds
     return { kind: code, limit: params.limit, ...(wait && { until: Date.now() + wait * 1000 }) }
   }
@@ -326,8 +334,15 @@ export function createAdminApi(authUrl: string) {
     review: (id: string) =>
       call<ReviewDetail>(() => getReview({ ...options(), path: { submission_id: id } })),
     // A decision waits up to 5 seconds for each lock: longer than the other calls.
-    approve: (id: string) =>
-      call<Approved>(() => approveReview({ ...options(DECISION_MS), path: { submission_id: id } })),
+    /** `profileSeen` is `profile.seen` of what the site owner read: nothing else is approved. */
+    approve: (id: string, profileSeen: string) =>
+      call<Approved>(() =>
+        approveReview({
+          ...options(DECISION_MS),
+          path: { submission_id: id },
+          body: { profileSeen },
+        }),
+      ),
     giveBack: (id: string, reason: string) =>
       call<void>(() =>
         returnReview({ ...options(DECISION_MS), path: { submission_id: id }, body: { reason } }),

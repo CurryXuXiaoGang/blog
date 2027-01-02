@@ -53,7 +53,15 @@ _FORM = {
     "guidelinesVersion": _VERSION,
     "agreed": True,
 }
-_PROFILE = {"handle": "linyi", "name": "林一", "bio": "写工具"}
+_PROFILE = {
+    "handle": "linyi",
+    "name": "林一",
+    "bio": "写工具",
+    # nothing of a newcomer is public, and nothing waits (add-profile-review)
+    "proposal": None,
+    "isPublic": False,
+    "awaitsFirstPost": True,
+}
 _PLACES = 200
 
 
@@ -232,7 +240,7 @@ async def test_开始写作__简介可空(client: httpx.AsyncClient) -> None:
         ({"name": "Former author"}, [("name", "name_reserved")]),
         ({"name": "已注销的作者 · former AUTHOR"}, [("name", "name_reserved")]),
         ({"name": "未署名 · Unsigned"}, [("name", "name_reserved")]),
-        ({"name": "CURRY"}, [("name", "name_taken")]),
+        ({"name": "CURRY"}, [("name", "name_reserved")]),
         ({"name": "a\u200bb"}, [("name", "name_invalid")]),
         ({"bio": "介" * 101}, [("bio", "bio_length")]),
         ({"agreed": False}, [("agreed", "agreement_required")]),
@@ -247,11 +255,15 @@ async def test_开始写作__简介可空(client: httpx.AsyncClient) -> None:
         ),
         (
             {"name": "CURRY", "handle": "curry", "agreed": False},
-            [("name", "name_taken"), ("handle", "handle_taken"), ("agreed", "agreement_required")],
+            [
+                ("name", "name_reserved"),
+                ("handle", "handle_taken"),
+                ("agreed", "agreement_required"),
+            ],
         ),
         (
             {"name": "CURRY", "handle": "gone"},
-            [("name", "name_taken"), ("handle", "handle_retired")],
+            [("name", "name_reserved"), ("handle", "handle_retired")],
         ),
     ],
 )

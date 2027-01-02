@@ -3,7 +3,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIn } from '@/features/post-authoring/testLang'
 import type { AdminFailure } from '@/lib/admin-api'
-import type { ReviewDetail } from '@/lib/api-client'
+import type { ReviewDetail, ReviewedProfile } from '@/lib/api-client'
 import Review from './Review'
 
 const api = {
@@ -19,6 +19,18 @@ const ID = '00000000-0000-4000-8000-000000000001'
 const IMAGE = '0123456789abcdef0123456789abcdef'
 const UUID = '01234567-89ab-cdef-0123-456789abcdef'
 
+/** Of a writer who has posts already and nothing that waits. */
+const profile = (over: Partial<ReviewedProfile> = {}): ReviewedProfile => ({
+  handle: 'linyi',
+  name: '林一',
+  bio: '写数据库。',
+  current: null,
+  seen: 'seen-1',
+  changed: false,
+  first: false,
+  mixedScripts: false,
+  ...over,
+})
 const detail = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   submissionId: ID,
   title: '示例：一篇投稿',
@@ -34,6 +46,7 @@ const detail = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   images: [],
   publicUrl: null,
   changed: [],
+  profile: profile({ first: true, changed: true }),
   ...over,
 })
 const ok = <T,>(data: T) => ({ ok: true, data })
@@ -155,7 +168,7 @@ describe('审核页', () => {
 
     await click(dialog().getByRole('button', { name: '通过并发布' }))
 
-    expect(api.approve).toHaveBeenCalledWith(ID)
+    expect(api.approve).toHaveBeenCalledWith(ID, 'seen-1')
     expect(screen.getByRole('link', { name: '查看文章' })).toHaveAttribute(
       'href',
       'https://blog.curryxu.com/posts/sample/',
@@ -258,6 +271,12 @@ describe('审核页', () => {
       },
       '正文里有没传上去或已删除的图片',
       'an image that didn’t upload',
+    ],
+    [
+      '笔名被占用',
+      { kind: 'validation', errors: [{ field: 'name', code: 'name_taken', message: '' }] },
+      '这个笔名已经被别人用了，没有发布。可以退回，请作者换一个。',
+      'Someone else already uses this pen name, so it wasn’t published.',
     ],
     ['作者正在退出', { kind: 'writer_leaving' }, '这位作者正在退出或注销', 'leaving the blog'],
     ['有人在处理', { kind: 'review_busy' }, '有别的操作正在处理', 'Something else is being done'],
@@ -405,13 +424,174 @@ describe('审核页', () => {
   })
 
   it('审核页 / 英文界面', async () => {
-    api.review.mockResolvedValue(ok(detail({ penName: null, isUpdate: true, changed: [] })))
+    api.review.mockResolvedValue(ok(detail({ isUpdate: true, changed: [] })))
     await show('en')
 
-    for (const text of ['Byline: Unsigned', 'Same as the public version', 'Body source']) {
+    expect(screen.getByText(/^Byline:/)).toHaveTextContent('Byline: 林一')
+    for (const text of ['Same as the public version', 'Body source']) {
       expect(screen.getByText(text)).toBeInTheDocument()
     }
-    await click(button('Approve and publish'))
-    expect(screen.getByRole('dialog')).toHaveTextContent('without a byline')
+  })
+})
+
+/** Proves: post-review / 审核页写明会一起公开的资料 */
+describe('审核页写明会一起公开的资料', () => {
+  const block = (name = '会一起公开的资料') => within(screen.getByRole('region', { name }))
+  const approveIt = async () => {
+    await click(button('通过并发布'))
+    await click(dialog().getByRole('button', { name: '通过并发布' }))
+  }
+
+  it.each([
+    ['zh', '会一起公开的资料', ['笔名', '主页地址', '简介', '没有填']],
+    ['en', 'Published along with this post', ['Pen name', 'Page address', 'Bio', 'Not filled in']],
+  ] as const)('第一篇文章的审核页（%s）', async (lang, title, words) => {
+    api.review.mockResolvedValue(
+      ok(
+        detail({
+          penName: '乙一',
+          profile: profile({ name: '乙一', handle: 'yi', bio: '', first: true, changed: true }),
+        }),
+      ),
+    )
+    await show(lang)
+
+    for (const text of [...words, '乙一', '/authors/yi/']) {
+      expect(block(title).getByText(text)).toBeInTheDocument()
+    }
+    expect(block(title).queryByRole('link')).toBeNull()
+    expect(screen.queryByText(/现在公开的是|Readers now see/)).toBeNull()
+  })
+
+  it.each([
+    ['zh', '现在公开的是「林一」', '现在公开的是空的', '笔名「林二」、主页地址和简介会一起公开。'],
+    ['en', 'Readers now see “林一”', 'Readers now see nothing here', 'The pen name “林二”'],
+  ] as const)('改了笔名的审核页（%s）', async (lang, name, bio, asked) => {
+    api.review.mockResolvedValue(
+      ok(
+        detail({
+          isUpdate: true,
+          profile: profile({
+            name: '林二',
+            changed: true,
+            current: { name: '林一', bio: '' },
+          }),
+        }),
+      ),
+    )
+    await show(lang)
+
+    const title = lang === 'zh' ? '会一起公开的资料' : 'Published along with this post'
+    expect(screen.getByRole('region', { name: title })).toHaveTextContent(name)
+    expect(block(title).getByText(bio)).toBeInTheDocument()
+    // 署名是公开后的样子
+    expect(screen.getByText(lang === 'zh' ? /^署名：/ : /^Byline:/)).toHaveTextContent('林二')
+    await click(button(lang === 'zh' ? '通过并发布' : 'Approve and publish'))
+    expect(screen.getByRole('dialog')).toHaveTextContent(asked)
+  })
+
+  it('改了笔名的审核页 / 没改的那一行不写现在公开的是什么', async () => {
+    const current = { name: '林一', bio: '旧简介' }
+    api.review.mockResolvedValue(ok(detail({ profile: profile({ changed: true, current }) })))
+    await show()
+
+    expect(screen.getAllByText(/现在公开的是/)).toHaveLength(1)
+    expect(screen.getByText(/现在公开的是/)).toHaveTextContent('现在公开的是「旧简介」')
+  })
+
+  it('没有资料要公开', async () => {
+    api.review.mockResolvedValue(ok(detail({ profile: profile() })))
+    await show()
+
+    expect(screen.queryByText('会一起公开的资料')).toBeNull()
+    await click(button('通过并发布'))
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/笔名|简介/)
+  })
+
+  it.each([
+    ['zh', '这个笔名混用了两种以上字母，长得一样的字可能不是同一个。'],
+    ['en', 'This pen name mixes letters from more than one alphabet.'],
+  ] as const)('混用字母的提示（%s）', async (lang, said) => {
+    const mixed = profile({ name: 'Мaria', first: true, changed: true, mixedScripts: true })
+    api.review.mockResolvedValue(ok(detail({ profile: mixed })))
+    await show(lang)
+    expect(screen.getByText(said, { exact: false })).toBeInTheDocument()
+  })
+
+  it('笔名和简介只当文字显示', async () => {
+    const bio = '<img src=x onerror=alert(1)>'
+    const hostile = profile({ name: '<b>甲</b>', bio, first: true, changed: true })
+    api.review.mockResolvedValue(ok(detail({ profile: hostile })))
+    await show()
+
+    const region = screen.getByRole('region', { name: '会一起公开的资料' })
+    expect(region.querySelector('img, b')).toBeNull()
+    expect(region).toHaveTextContent(bio)
+  })
+
+  it('打开以后作者改了资料：换成新内容，看过以后才能通过', async () => {
+    api.approve
+      .mockResolvedValueOnce(failed({ kind: 'profile_changed' }))
+      .mockResolvedValue(ok({ publicUrl: 'https://blog.curryxu.com/posts/sample/' }))
+    const first = { first: true, changed: true }
+    let arrive = (() => {}) as (answer: unknown) => void
+    api.review
+      .mockResolvedValueOnce(ok(detail({ profile: profile({ ...first, bio: '旧简介' }) })))
+      .mockReturnValueOnce(new Promise((resolve) => (arrive = resolve)))
+    const view = await show()
+    await approveIt()
+
+    expect(screen.getByRole('alert')).toHaveTextContent('作者刚改了资料，请重新看一遍再决定')
+    // 新内容还没到之前，不能通过没看过的
+    expect(button('通过并发布')).toBeDisabled()
+    await act(async () =>
+      arrive(ok(detail({ profile: profile({ ...first, bio: '新简介', seen: 'seen-2' }) }))),
+    )
+
+    expect(block().getByText('新简介')).toBeInTheDocument()
+    expect(screen.queryByText('旧简介')).toBeNull()
+    expect(screen.queryByText('已通过并发布。')).toBeNull()
+    view.switchTo('en')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The writer has just changed their profile. Please look at it again before you decide.',
+    )
+    view.switchTo('zh')
+    await approveIt()
+    expect(api.approve.mock.calls).toEqual([
+      [ID, 'seen-1'],
+      [ID, 'seen-2'],
+    ])
+    expect(screen.getByText('已通过并发布。')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['zh', '这位作者还没有填笔名，填好以后才能通过', '通过并发布', '退回'],
+    [
+      'en',
+      'This author hasn’t set a pen name yet. You can approve this once they have.',
+      'Approve and publish',
+      'Return',
+    ],
+  ] as const)('作者还没有资料：写明原因，只能退回（%s）', async (lang, said, yes, no) => {
+    api.review.mockResolvedValue(ok(detail({ penName: null, profile: null })))
+    await show(lang)
+
+    expect(screen.getByText(said)).toBeInTheDocument()
+    expect(button(yes)).toBeDisabled()
+    expect(button(no)).toBeEnabled()
+  })
+
+  it('通过时作者刚没了资料：重读以后只说一遍原因，不能再通过', async () => {
+    api.approve.mockResolvedValue(failed({ kind: 'profile_missing' }))
+    api.review
+      .mockResolvedValueOnce(ok(detail()))
+      .mockResolvedValue(ok(detail({ penName: null, profile: null })))
+    await show()
+    await approveIt()
+
+    expect(screen.getByRole('alert')).toHaveTextContent('这位作者还没有填笔名，填好以后才能通过')
+    expect(screen.getAllByText('这位作者还没有填笔名，填好以后才能通过')).toHaveLength(1)
+    expect(button('通过并发布')).toBeDisabled()
+    expect(screen.queryByText('会一起公开的资料')).toBeNull()
   })
 })

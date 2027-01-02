@@ -8,7 +8,13 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIn } from '@/features/post-authoring/testLang'
 import type { AdminFailure } from '@/lib/admin-api'
-import type { PendingReview, ReviewDetail, SitePost, SiteWriter } from '@/lib/api-client'
+import type {
+  PendingReview,
+  ReviewDetail,
+  ReviewedProfile,
+  SitePost,
+  SiteWriter,
+} from '@/lib/api-client'
 import type { Lang } from '@/lib/i18n/lang'
 import AdminEntry from './AdminEntry'
 import AllPosts from './AllPosts'
@@ -52,7 +58,7 @@ const AUTH = 'https://curryxu.com'
 const ID = '00000000-0000-4000-8000-000000000001'
 const LANGS = ['zh', 'en'] as const
 /** What writers wrote: it stays as it is in both languages. */
-const AUTHORS = ['示例标题', '示例摘要', '示例标签', '示例正文', '林一']
+const AUTHORS = ['示例标题', '示例摘要', '示例标签', '示例正文', '示例简介', '林一']
 
 const ok = <T,>(data: T) => ({ ok: true, data })
 const failed = (failure: AdminFailure) => ({ ok: false, failure })
@@ -70,6 +76,17 @@ const waiting = (over: Partial<PendingReview> = {}): PendingReview => ({
   isUpdate: false,
   ...over,
 })
+const profile = (over: Partial<ReviewedProfile> = {}): ReviewedProfile => ({
+  handle: 'sample-writer',
+  name: '林一',
+  bio: '示例简介',
+  current: null,
+  seen: 'seen',
+  changed: true,
+  first: true,
+  mixedScripts: false,
+  ...over,
+})
 const detail = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   ...waiting(),
   summary: '示例摘要',
@@ -81,6 +98,7 @@ const detail = (over: Partial<ReviewDetail> = {}): ReviewDetail => ({
   images: [],
   publicUrl: null,
   changed: [],
+  profile: profile(),
   ...over,
 })
 const post = (over: Partial<SitePost> = {}): SitePost => ({
@@ -260,11 +278,24 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
     await press('approve')
     says('approveNew', { title: '示例标题', path: '/posts/sample/' })
     says('approveProfile', { name: '林一' })
+  })
 
-    api.review.mockResolvedValue(ok(detail({ penName: null })))
+  it('审核页：会一起公开的资料', async () => {
+    api.review.mockResolvedValue(ok(detail({ profile: profile({ bio: '', mixedScripts: true }) })))
     await show('review')
-    await press('approve')
-    says('approveUnsigned')
+    saysAll('profileTitle', 'penName', 'pageAddress', 'bio', 'notFilledIn', 'mixedScripts')
+    noOtherLanguage()
+
+    const current = { name: '示例标题', bio: '' }
+    api.review.mockResolvedValue(ok(detail({ profile: profile({ first: false, current }) })))
+    await show('review')
+    says('publicNow', { text: '示例标题' })
+    says('publicNowEmpty')
+    noOtherLanguage()
+
+    api.review.mockResolvedValue(ok(detail({ penName: null, profile: null })))
+    await show('review')
+    says('profileMissing')
     noOtherLanguage()
   })
 
@@ -320,6 +351,8 @@ describe.each(LANGS)('后台的中英文界面（%s）', (language) => {
     ['giveBack', 'noLongerWaiting', { kind: 'review_gone' }],
     ['approve', 'slugTaken', invalid('slug', 'slug_taken')],
     ['approve', 'missingImage', invalid('bodyMarkdown', 'missing_image')],
+    ['approve', 'nameTaken', invalid('name', 'name_taken')],
+    ['approve', 'profileChanged', { kind: 'profile_changed' }],
     ['approve', 'writerLeaving', { kind: 'writer_leaving' }],
     ['approve', 'reviewBusy', { kind: 'review_busy' }],
     ['approve', 'approveFailed', { kind: 'server', status: 500 }],

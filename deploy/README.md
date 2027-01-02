@@ -373,13 +373,17 @@ deploy/deploy.sh release
 
 ## 阅读量开关
 
-后端配置项 `VIEW_COUNT_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它。打开是单独的改动，要主人同意：在 `cfn/app.yaml` 后端容器的 `Environment` 里加 `VIEW_COUNT_ENABLED: 'true'`，同步改 `tests/assert_templates.py`，走一次发布。打开前先核对 ALB 会把真实地址追加在 `X-Forwarded-For` 末尾（见 `openspec` 里 add-post-views 的验证记录）。
+后端配置项 `VIEW_COUNT_ENABLED`，应用默认仍是 `false`；`cfn/app.yaml` 后端容器的 `Environment` 里把它设为 `'true'`，线上是打开的（主人 2027-01-02 同意）。ALB 要把真实地址追加在 `X-Forwarded-For` 末尾（见 `openspec` 里 add-post-views 的验证记录）；打开前已核对 `routing.http.xff_header_processing.mode` 是 `append`，改 ALB 时不要改掉它。
+
+关掉的办法：删掉 `cfn/app.yaml` 里这一项（同步改 `tests/assert_templates.py`），走一次发布。关掉后两个阅读量接口返回 404，文章页不显示阅读数，站长后台的全站阅读统计接口也返回 404。
+
+回滚：这个值写在模板里，不是栈参数，`release.sh` 与 `rollback.sh` 都不用多传什么。`rollback.sh` 部署的是运行它的那份本地检出里的模板，所以回滚只换镜像，开关保持打开；从不含这项设置的旧检出运行回滚会把它关掉；反过来，本改动合并前就从含它的分支运行回滚，会提前打开。回滚到不认识这个开关的旧镜像，阅读量功能就没有了。
 
 同一开关也管全站每天阅读总数（表 `site_view_days`，按北京时间分天）：从开关打开那天起记，此前的日子没有数据，也无法回填。
 
 ## 点赞与收藏开关
 
-后端配置项 `REACTIONS_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它；关闭时点赞与收藏的接口都返回 404。打开是单独的改动，做法与上面的阅读量开关相同。导出、删除自己的数据和账号注销后的清除不受它控制，关着也照常工作。
+后端配置项 `REACTIONS_ENABLED`，默认 `false`，`cfn/app.yaml` 不设它；关闭时点赞与收藏的接口都返回 404。打开是单独的改动：像上面的阅读量开关那样，在 `cfn/app.yaml` 后端容器的 `Environment` 里加这一项，同步改 `tests/assert_templates.py`，走一次发布。导出、删除自己的数据和账号注销后的清除不受它控制，关着也照常工作。
 
 打开前，下面几条缺一不可：
 
@@ -585,7 +589,7 @@ aws ssm get-parameter --region ap-southeast-1 --name /curryxu-blog/author-accoun
 
 ## 待审核提醒
 
-有人提交文章审核时，站长会收到一封主题里带 `curryxu-blog-review-waiting` 的告警邮件。**这是有文章等你审核，不是网站故障。** 邮件里的说明是「有人提交了文章，等你审核。这不是网站故障。请打开博客的写作页，进博客后台查看。」，没有标题、正文和写作者的信息；邮件带有 AWS 告警固定的账号编号和控制台链接，不要转给别人。
+有人提交文章审核时，站长会收到一封主题里带 `curryxu-blog-review-waiting` 的告警邮件。**这是有文章等你审核，不是网站故障。** 邮件里的说明是「有人提交了文章，等你审核。这不是网站故障。请打开博客的写作页，进博客后台查看。」，没有标题、正文和写作者的信息；邮件带有 AWS 告警固定的账号编号和控制台链接，不要转给别人。改笔名或简介需要站长通过时，发的也是这封邮件，邮件的文字仍然只说文章。
 
 它由 `base` 栈里的两个资源实现：指标过滤器 `ReviewSubmittedFilter` 数后端日志里 `message` 恰为 `review_submitted` 的行，告警 `AlarmReviewWaiting` 发到其他告警共用的主题。只在告警响起时发信，恢复时不发。
 
@@ -603,7 +607,7 @@ DEPLOY_ENV_FILE=../../deploy/deploy.local.env deploy/deploy.sh infra
 
 - 提交后 10 分钟内到。
 - 与上一次提交相隔不到 3 分钟的一般合成一封；5 分钟以上的通常另发一封，但计数晚到 2 分钟或更久，或者两次提交之间有几分钟完全没有日志时，可能合成一封；介于两者之间的，看具体提交时刻与日志延迟。不断有人提交（每 3 分钟内至少一次）时告警一直不恢复，只有第一封。
-- 一天最多 360 封；一个人从第一次提交算起的 24 小时内最多触发 10 封；满 24 小时清零，清零前后连着提交时，任意 24 小时里最多 20 封；服务器重启也会清零。
+- 一天最多 360 封；一个人提交文章和改资料各有 10 次，各自从第一次算起满 24 小时清零，两项合起来最多触发 20 封；清零前后连着操作时，任意 24 小时里最多 40 封；服务器重启也会清零。
 
 邮件只是提醒，可能合并，日志没送到 CloudWatch 时也会漏掉。待审核的准确清单以博客后台为准。
 
@@ -758,17 +762,19 @@ deploy/deploy.sh rollback <标签>
 | `update-guest-post-display`（PR 39） | 没有资料的作者，文章在订阅源和结构化数据里可能署成站长或站点；别人文章里的外站图片会让读者的浏览器去连陌生网站 |
 | `add-post-review`（PR 42） | 名单里开了两步验证的人不经审核就能直接公开文章；等待审核的文章没有页面能处理 |
 | `add-open-writing` 自己 | 不认停写记录：被停写而开了两步验证的人又能写；注销通知不删停写记录，会留下账号编号 |
+| `add-profile-review`（PR 62） | 作者改笔名和简介会立即公开，不经站长通过；等待通过的修改没有地方处理 |
 
-回滚前逐项确认目标标签包含它们。标签就是提交号，前三条各打印一行「包含」才算通过；第四条没有任何输出即包含：
+回滚前逐项确认目标标签包含它们。标签就是提交号，打印「包含」或没有任何输出才算通过：前三条打印「包含」，后两条没有输出即包含：
 
 ```bash
 git merge-base --is-ancestor 804567f4 <标签> && echo "包含 add-author-data-rights"
 git merge-base --is-ancestor 3b35bfda <标签> && echo "包含 update-guest-post-display"
 git merge-base --is-ancestor 45640519 <标签> && echo "包含 add-post-review"
 git cat-file -e <标签>:apps/api/app/content/authors/start_service.py
+git cat-file -e <标签>:apps/api/app/content/review/profiles_service.py
 ```
 
-打开开关之前，带这四项的版本要先发布完、旧任务全部换掉。
+打开开关之前，带这五项的版本要先发布完、旧任务全部换掉。
 
 ### 人工核对注销漏删的账号编号
 

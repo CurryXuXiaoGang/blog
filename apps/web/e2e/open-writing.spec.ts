@@ -14,6 +14,8 @@ import {
   openWriting,
   seedAuthor,
   seedPosts,
+  seedWriter,
+  stopWriter,
 } from './seed'
 import { boxOf, expectNoOverlap, expectTapTarget } from './tap'
 
@@ -34,6 +36,10 @@ const WORDS = {
     bio: '简介（可不填）',
     agree: '我看过并同意作者守则、用户协议和隐私政策',
     agreeFirst: '要先同意才能开始',
+    addressWrong: '地址格式不对，请照下面的要求改',
+    addressHint:
+      '例如 blog.curryxu.com/authors/linyi/。用 2 到 30 个小写字母、数字或连字符，定下以后不能改。',
+    stopped: /^站长在 .+（北京时间）停了你的写作$/,
   },
   en: {
     entry: 'Write',
@@ -45,6 +51,10 @@ const WORDS = {
     agree:
       'I have read and agree to the author guidelines, the Terms of Service and the Privacy Policy',
     agreeFirst: 'Please agree before you start',
+    addressWrong: 'That address doesn’t fit the rule below',
+    addressHint:
+      'For example, blog.curryxu.com/authors/linyi/. Use 2 to 30 lowercase letters, digits or hyphens. You can’t change it later.',
+    stopped: /^The site owner stopped your writing on .+ \(Beijing time\)$/,
   },
 } as const
 
@@ -171,6 +181,13 @@ test.describe('开放写作开着', () => {
         await submit.click()
         await expect(main(page).getByText(words.agreeFirst)).toBeVisible()
         await expect(main(page).getByRole('textbox', { name: words.penName })).toBeFocused()
+        // The refusal points below itself: the rule it speaks of is seen there.
+        const wrong = main(page).getByText(words.addressWrong)
+        const rule = main(page).getByText(words.addressHint)
+        await expect(wrong).toBeVisible()
+        await expect(rule).toBeVisible()
+        const [said, below] = [await boxOf(wrong), await boxOf(rule)]
+        expect(below.y).toBeGreaterThanOrEqual(said.y + said.height)
         await shot(page, `start-errors-${lang}-${size}`)
         await expectSound(page, 'start with errors')
 
@@ -178,6 +195,28 @@ test.describe('开放写作开着', () => {
         await expect(main(page).getByRole('listitem')).toHaveCount(10)
         await shot(page, `guidelines-${lang}-${size}`)
         await expectSound(page, 'guidelines')
+      })
+    }
+  }
+
+  for (const lang of ['zh', 'en'] as const) {
+    for (const [size, width] of [
+      ['phone', 390],
+      ['desktop', 1280],
+    ] as const) {
+      test(`身份不够时的页面 / 被停写（${lang}，${width}px）`, async ({ context, page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await context.addCookies([{ name: 'blog_lang', value: lang, url: SITE }])
+        const account = 'e2e-stopped-sample'
+        seedAuthor({ userId: account, handle: 'linyi', name: '林一' })
+        seedWriter(account)
+        stopWriter(account)
+        await signIn(context, 'newcomer', { account })
+
+        await page.goto('/write')
+        await expect(main(page).getByText(WORDS[lang].stopped)).toBeVisible()
+        await shot(page, `stopped-${lang}-${size}`)
+        await expectSound(page, 'stopped')
       })
     }
   }
@@ -241,6 +280,120 @@ test.describe('开放写作开着', () => {
     await expectSound(page, 'guidelines at 320px')
   })
 
+  for (const width of [320, 390, 1280]) {
+    for (const lang of ['zh', 'en'] as const) {
+      test(`开始写作 / 同意那一行的链接点得准（${width}px ${lang}）`, async ({ context, page }) => {
+        await page.setViewportSize({ width, height: 800 })
+        await context.addCookies([{ name: 'blog_lang', value: lang, url: SITE }])
+        // The terms and the privacy policy are on another site, which no test may ask for.
+        await context.route('https://curryxu.com/**', (route) =>
+          route.fulfill({ contentType: 'text/html', body: '<title>legal</title>' }),
+        )
+        await newcomer(context)
+        await page.goto('/write/start')
+        const words = WORDS[lang]
+        const box = main(page).getByRole('checkbox', { name: words.agree })
+        const sentence = main(page).locator('label', { has: page.getByRole('checkbox') })
+        const links = sentence.getByRole('link')
+        await expect(links).toHaveCount(3)
+        const least = width < 1024 ? 44 : 24
+
+        for (const link of await links.all()) {
+          await link.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+          const name = await link.innerText()
+          const area = await boxOf(link)
+          console.log(`agreement link ${name} @ ${width} ${lang}: ${area.width}×${area.height}`)
+          expect.soft(area.width, `「${name}」宽`).toBeGreaterThanOrEqual(least)
+          expect.soft(area.height, `「${name}」高`).toBeGreaterThanOrEqual(least)
+          if (width < 1024) await expectTapTarget(page, link)
+          // The middle and just inside each corner of the area: all of it opens the link.
+          const [left, right] = [area.x + 1, area.x + area.width - 1]
+          const [top, bottom] = [area.y + 1, area.y + area.height - 1]
+          for (const [x, y] of [
+            [area.x + area.width / 2, area.y + area.height / 2],
+            [left, top],
+            [right, top],
+            [left, bottom],
+            [right, bottom],
+          ]) {
+            const opened = page.waitForEvent('popup', { timeout: 3000 })
+            await page.mouse.click(x, y)
+            const popup = await opened
+            await expect(popup).toHaveURL(
+              new URL((await link.getAttribute('href'))!, SITE).toString(),
+            )
+            await popup.close()
+            await expect(box, `「${name}」(${x}, ${y})`).not.toBeChecked()
+          }
+        }
+        const [first, second, third] = await links.all()
+        await expectNoOverlap(first, second)
+        await expectNoOverlap(first, third)
+        await expectNoOverlap(second, third)
+
+        // The box itself and every other piece of the sentence still tick and untick.
+        await box.click()
+        await expect(box).toBeChecked()
+        await box.click()
+        await expect(box).not.toBeChecked()
+        await box.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        const pieces = await sentence.evaluate((label) => {
+          const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+          const found: { text: string; x: number; y: number }[] = []
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const text = node.textContent!.trim()
+            if (!text || node.parentElement!.closest('a')) continue
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            const rect = range.getClientRects()[0]
+            found.push({ text, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 })
+          }
+          return found
+        })
+        expect(pieces.length).toBeGreaterThan(1)
+        let ticked = false
+        for (const { text, x, y } of pieces) {
+          await page.mouse.click(x, y)
+          ticked = !ticked
+          await expect(box, `「${text}」`).toBeChecked({ checked: ticked })
+        }
+        await expectSound(page, 'agreement line')
+      })
+    }
+  }
+
+  test('开始写作 / 同意那一行折行时，标点不落在行首（320 到 430px）', async ({ context, page }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await newcomer(context)
+    for (const lang of ['zh', 'en'] as const) {
+      await context.addCookies([{ name: 'blog_lang', value: lang, url: SITE }])
+      await page.goto('/write/start')
+      const links = main(page).locator('label a')
+      await expect(links).toHaveCount(3)
+      const stranded: string[] = []
+      for (let width = 320; width <= 430; width += 1) {
+        await page.setViewportSize({ width, height: 800 })
+        const found = await links.evaluateAll((all) =>
+          all.flatMap((link) => {
+            const walker = document.createTreeWalker(link.closest('label')!, NodeFilter.SHOW_TEXT)
+            walker.currentNode = link.lastChild!
+            const next = walker.nextNode()
+            if (!next || !/^[,、]/.test(next.textContent!)) return []
+            const range = document.createRange()
+            range.setStart(next, 0)
+            range.setEnd(next, 1)
+            const mark = range.getBoundingClientRect()
+            const box = link.getBoundingClientRect()
+            const middle = mark.y + mark.height / 2
+            return middle > box.top && middle < box.bottom ? [] : [link.textContent!]
+          }),
+        )
+        stranded.push(...found.map((link) => `${lang} ${width}px 「${link}」`))
+      }
+      expect(stranded).toEqual([])
+    }
+  })
+
   test('网址里看不出某个人的状态 / 没开始写作的人打开写作页，不预取开始写作页', async ({
     context,
     page,
@@ -259,6 +412,15 @@ test.describe('开放写作开着', () => {
     test(`开放后不说博客是某一个人的（${lang}）`, async ({ context, page }) => {
       await context.addCookies([{ name: 'blog_lang', value: lang, url: SITE }])
       seedAuthor({ userId: 'e2e-lin', handle: 'linyi', name: '林一' })
+      // an author's page opens only once a post of theirs is public
+      seedPosts([
+        {
+          slug: 'lin-1',
+          title: '示例：一篇已公开的文章',
+          publishedAt: '2026-12-20T04:00:00Z',
+          userId: 'e2e-lin',
+        },
+      ])
       for (const path of ['/', ...OTHER_PAGES, '/search?q=x', '/authors/linyi/', '/nothing']) {
         const response = await page.goto(path)
         expect(response?.status(), path).toBe(path === '/nothing' ? 404 : 200)

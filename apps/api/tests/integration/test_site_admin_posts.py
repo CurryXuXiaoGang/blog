@@ -27,6 +27,7 @@ from tests.integration.admin_client import (
     WRITER_B,
     build_app,
     same_app_client,
+    seen_of,
     token,
 )
 from tests.integration.author_content import stored_rows
@@ -229,6 +230,7 @@ async def test_下线任何一篇文章__下线别人的(
     reader: httpx.AsyncClient,
     db_session: AsyncSession,
 ) -> None:
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     _, name = await _upload(writer)
     body = f"正文 ![树](/media/{name})"
     post_id = await _published(db_session, body=body, body_markdown=body, title="改过")
@@ -262,7 +264,9 @@ async def test_下线任何一篇文章__下线别人的(
     await _submit_again(writer, post_id, 4)
     await _gone(reader)
     (row,) = await _rows(db_session)
-    approved = await owner.post(f"{_REVIEWS}/{row['submission_id']}/approve")
+    approved = await owner.post(
+        f"{_REVIEWS}/{row['submission_id']}/approve", json={"profileSeen": seen_of("jia", "甲")}
+    )
     assert approved.status_code == 200, approved.text
     assert (await reader.get(_HELLO)).json()["title"] == "改过"
     assert (await _post(db_session, post_id))["published_at"] == before["published_at"]
@@ -542,10 +546,13 @@ async def test_下线任何一篇文章__站长在另一个窗口同时通过(
     db_session: AsyncSession,
     first: str,
 ) -> None:
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     post_id = await _published(db_session, title="改过")
     submission = await _submit(writer, db_session, post_id)
     down = _take_down(owner, post_id)
-    approve = owner.post(f"{_REVIEWS}/{submission}/approve")
+    approve = owner.post(
+        f"{_REVIEWS}/{submission}/approve", json={"profileSeen": seen_of("jia", "甲")}
+    )
 
     if first == "下线":
         taken, approved = await overlapped(db_session, down, approve)

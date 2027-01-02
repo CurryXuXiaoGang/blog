@@ -368,6 +368,41 @@ def test_账号注销后处理作者内容__恰有读者与作者两个清理(po
     assert cleanups[1].__code__ is author.__code__
 
 
+@pytest.mark.parametrize("state", ["等待", "被退回"])
+async def test_退出与注销时删除没通过的资料__被退回后注销(
+    postgres_url: str, db_session: AsyncSession, state: str
+) -> None:
+    await _seed_content(db_session)
+    app = build_app(postgres_url, open_writing=True)
+    name, bio, reason = "林二笔名", "还没通过的简介", "不能冒充别人"
+    reviews = "/api/v1/admin/profile-reviews"
+    profile = "/api/v1/admin/profile"
+
+    async with (
+        _notices(postgres_url, app) as client,
+        same_app_client(app, sub=WRITER) as writer,
+        same_app_client(app, sub=WRITER_B) as other,
+        same_app_client(app, sub=AUTHOR) as owner,
+    ):
+        saved = await writer.put(profile, json={"name": name, "bio": bio})
+        assert saved.status_code == 200, saved.text
+        (item,) = (await owner.get(reviews)).json()["items"]
+        read = {"profileId": item["profileId"], "seen": item["seen"]}
+        if state == "被退回":
+            body = read | {"reason": reason}
+            assert (await owner.post(f"{reviews}/return", json=body)).status_code == 204
+
+        assert await _notify(client, WRITER) == 204
+        approved = await owner.post(f"{reviews}/approve", json=read)
+        stored = repr(await stored_rows(db_session))
+        free = await other.put(profile, json={"name": name, "bio": ""})
+
+    assert (approved.status_code, approved.json()["code"]) == (409, "review_gone")
+    for secret in (name, bio, reason):
+        assert secret not in stored
+    assert free.status_code == 200, free.text
+
+
 async def test_账号注销后处理作者内容__提交后不再按账号编号计次(
     postgres_url: str, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

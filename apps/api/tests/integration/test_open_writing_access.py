@@ -37,6 +37,7 @@ from tests.integration.admin_client import (
 from tests.integration.author_content import PEN_NAME, seed_others, seed_writer, stored_rows
 from tests.integration.posts_factory import make_post
 from tests.integration.test_admin_access import (
+    _SITE_OPERATIONS,
     _admin_operations,
     _answers,
     _assert_refused,
@@ -208,9 +209,19 @@ async def test_写作接口只对作者开放__权限表逐格(
     mine = {(method, path) for method, path in operations if _is_my_data(path)}
     writing = operations - reviews - mine
     # so that finding nothing cannot pass
-    assert mine == {("GET", _MY_DATA), ("GET", f"{_MY_DATA}/export"), ("POST", f"{_MY_DATA}/leave")}
+    assert mine == {
+        ("GET", _MY_DATA),
+        ("GET", f"{_MY_DATA}/export"),
+        ("HEAD", f"{_MY_DATA}/export"),
+        ("POST", f"{_MY_DATA}/leave"),
+    }
     assert {("POST", f"{_POSTS}/{{post_id}}/{name}") for name in ("submit", "publish")} <= writing
-    assert reviews
+    # the admin pages and the review of profiles are the owner's only, not writing routes
+    assert reviews >= _SITE_OPERATIONS | {
+        ("GET", f"{_ADMIN}/profile-reviews"),
+        ("POST", f"{_ADMIN}/profile-reviews/approve"),
+        ("POST", f"{_ADMIN}/profile-reviews/return"),
+    }
 
     cookie = None if who.sub is None else token(sub=who.sub, mfa=who.mfa)
     async with admin_client(postgres_url, app=app, cookie=cookie) as client:
@@ -224,7 +235,9 @@ async def test_写作接口只对作者开放__权限表逐格(
                 # let in, whatever the route then says about a request with nothing in it
                 assert status not in (401, 403), (operation, status, code)
             else:
-                assert (status, code) == cell, operation
+                # an answer to HEAD has no body, so no code to read
+                expected = (cell[0], None) if operation[0] == "HEAD" else cell
+                assert (status, code) == expected, operation
     # no request had anything to store, and asking leaves nothing behind
     assert await stored_rows(db_session) == before
 

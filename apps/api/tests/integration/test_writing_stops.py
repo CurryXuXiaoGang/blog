@@ -25,8 +25,15 @@ from tests.integration.admin_client import (
     WRITER_B,
     add_writer,
     same_app_client,
+    seen_of,
 )
-from tests.integration.author_content import seed_writer, stored_rows, take_deletion_markers
+from tests.integration.author_content import (
+    BIO,
+    PEN_NAME,
+    seed_writer,
+    stored_rows,
+    take_deletion_markers,
+)
 from tests.integration.overlap import overlapped
 from tests.integration.test_author_leave import (
     _ADMIN,
@@ -100,7 +107,12 @@ async def _submissions(
 
 
 async def _decide(owner: httpx.AsyncClient, decision: str, review: str) -> httpx.Response:
-    body = {"reason": "请注明出处"} if decision == "return" else None
+    # what the owner reads with a post of `seed_writer`, and sends back with the approval
+    body = (
+        {"reason": "请注明出处"}
+        if decision == "return"
+        else {"profileSeen": seen_of("linyi", PEN_NAME, BIO)}
+    )
     return await owner.post(f"{review}/{decision}", json=body)
 
 

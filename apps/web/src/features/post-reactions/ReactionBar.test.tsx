@@ -1,23 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  favoritePost,
-  getMyReactions,
-  getPostLikes,
-  likePost,
-  unfavoritePost,
-  unlikePost,
-} from '@/lib/api-client'
+import { getMyReactions, getPostLikes, setReaction } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import ReactionBar from './ReactionBar'
 
 vi.mock('@/lib/api-client', () => ({
   getPostLikes: vi.fn(),
   getMyReactions: vi.fn(),
-  likePost: vi.fn(),
-  unlikePost: vi.fn(),
-  favoritePost: vi.fn(),
-  unfavoritePost: vi.fn(),
+  setReaction: vi.fn(),
 }))
 
 const account = vi.hoisted(() => ({ entry: 'signed-in', authUrl: 'https://auth.example.test' }))
@@ -36,7 +26,17 @@ vi.mock('./ReactionButtons', async (importOriginal) => {
 })
 
 const READS = { likes: getPostLikes, own: getMyReactions }
+// One endpoint does all four writes; each gets a fake of its own, picked by what the body asks.
+type Write = (options: Parameters<typeof setReaction>[0]) => Promise<never>
+const likePost = vi.fn<Write>()
+const unlikePost = vi.fn<Write>()
+const favoritePost = vi.fn<Write>()
+const unfavoritePost = vi.fn<Write>()
 const WRITES = { likePost, unlikePost, favoritePost, unfavoritePost }
+const BY_BODY = {
+  like: { true: likePost, false: unlikePost },
+  favorite: { true: favoritePost, false: unfavoritePost },
+}
 
 const ok = (data: object) => ({ data, response: new Response(null, { status: 200 }) }) as never
 const refused = (status: number, body: object = {}) =>
@@ -86,10 +86,17 @@ function expectLike(pressed: boolean, count: number): void {
 beforeEach(() => {
   chunk.lost = false
   account.entry = 'signed-in'
-  for (const call of Object.values({ ...READS, ...WRITES })) vi.mocked(call).mockReset()
+  for (const call of Object.values(READS)) vi.mocked(call).mockReset()
+  for (const call of Object.values(WRITES)) call.mockReset()
+  vi.mocked(setReaction)
+    .mockReset()
+    .mockImplementation((options) => {
+      const { kind, on } = options.body
+      return BY_BODY[kind][`${on}`](options) as never
+    })
   vi.mocked(getPostLikes).mockResolvedValue(ok({ likes: 3 }))
   vi.mocked(getMyReactions).mockResolvedValue(own(false))
-  for (const call of Object.values(WRITES)) vi.mocked(call).mockResolvedValue(own(false))
+  for (const call of Object.values(WRITES)) call.mockResolvedValue(own(false))
 })
 
 afterEach(() => {
@@ -104,10 +111,10 @@ describe('登录读者可以点赞和取消', () => {
 
     await click(like())
     expectLike(true, 4)
-    expect(likePost).toHaveBeenCalledExactlyOnceWith({
+    expect(setReaction).toHaveBeenCalledExactlyOnceWith({
       baseUrl: '',
       signal: expect.any(AbortSignal),
-      path: { slug: 'a' },
+      body: { slug: 'a', kind: 'like', on: true },
     })
 
     await click(like())
@@ -126,7 +133,7 @@ describe('登录读者可以点赞和取消', () => {
 
   it('点赞与取消 / 请求返回之前就显示已赞', async () => {
     const put = later()
-    vi.mocked(likePost).mockReturnValue(put.answer)
+    likePost.mockReturnValue(put.answer)
     await open()
     await click(like())
     expectLike(true, 4)
@@ -154,7 +161,7 @@ describe('登录读者可以点赞和取消', () => {
 
   it('test_连点两次__以最后一次为准', async () => {
     const put = later()
-    vi.mocked(likePost).mockReturnValue(put.answer)
+    likePost.mockReturnValue(put.answer)
     await open()
     await click(like())
     await click(like())
@@ -169,7 +176,7 @@ describe('登录读者可以点赞和取消', () => {
 
   it('test_连点三次__只发一次点赞', async () => {
     const put = later()
-    vi.mocked(likePost).mockReturnValue(put.answer)
+    likePost.mockReturnValue(put.answer)
     await open()
     for (let i = 0; i < 3; i += 1) await click(like())
     await put.give(own(true))
@@ -181,7 +188,7 @@ describe('登录读者可以点赞和取消', () => {
 
   it('连点两次 / 第一次没有回音，仍把最后的意图发出去', async () => {
     const put = later()
-    vi.mocked(likePost).mockReturnValue(put.answer)
+    likePost.mockReturnValue(put.answer)
     await open()
     await click(like())
     await click(like())
@@ -195,8 +202,8 @@ describe('登录读者可以点赞和取消', () => {
 
   it('保存失败 / 点赞没有回音、取消也失败：重试仍把取消发出去', async () => {
     const put = later()
-    vi.mocked(likePost).mockReturnValue(put.answer)
-    vi.mocked(unlikePost).mockResolvedValueOnce(refused(500))
+    likePost.mockReturnValue(put.answer)
+    unlikePost.mockResolvedValueOnce(refused(500))
     await open()
     await click(like())
     await click(like())
@@ -211,7 +218,7 @@ describe('登录读者可以点赞和取消', () => {
   })
 
   it('test_保存失败__回到点击前并给重试', async () => {
-    vi.mocked(likePost).mockResolvedValueOnce(refused(500))
+    likePost.mockResolvedValueOnce(refused(500))
     await open()
     await click(like())
 
@@ -227,7 +234,7 @@ describe('登录读者可以点赞和取消', () => {
 
   it('保存失败 / 取消点赞失败：仍是已赞', async () => {
     vi.mocked(getMyReactions).mockResolvedValue(own(true))
-    vi.mocked(unlikePost).mockResolvedValue(refused(500))
+    unlikePost.mockResolvedValue(refused(500))
     await open()
     await click(like())
 
@@ -236,7 +243,7 @@ describe('登录读者可以点赞和取消', () => {
   })
 
   it('英文界面', async () => {
-    vi.mocked(likePost).mockResolvedValue(refused(500))
+    likePost.mockResolvedValue(refused(500))
     await open('en')
     await click(screen.getByRole('button', { name: 'Like 3' }))
 
@@ -345,9 +352,7 @@ describe('点赞收藏的频率限制', () => {
     [90, '2 分钟'],
     [7200, '2 小时'],
   ])('超过每分钟次数 / 剩 %i 秒：显示「操作太频繁」，状态不变', async (seconds, wait) => {
-    vi.mocked(likePost).mockResolvedValue(
-      refused(429, { code: 'reactions_busy', retryAfterSeconds: seconds }),
-    )
+    likePost.mockResolvedValue(refused(429, { code: 'reactions_busy', retryAfterSeconds: seconds }))
     await open()
     await click(like())
 
@@ -356,7 +361,7 @@ describe('点赞收藏的频率限制', () => {
   })
 
   it('过后恢复 / 时间到了提示消失，再点成功', async () => {
-    vi.mocked(likePost).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+    likePost.mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
     await open()
     vi.useFakeTimers()
     await click(like())
@@ -375,7 +380,7 @@ describe('点赞收藏的频率限制', () => {
   ])(
     '超过每分钟次数 / 点「%s」被限：两个按钮都不可用并说明原因，到时间才恢复',
     async (_, button, call) => {
-      vi.mocked(call).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+      call.mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
       await open()
       for (const each of [like(), favorite()]) {
         expect(each).toHaveAttribute('aria-disabled', 'false')
@@ -391,9 +396,7 @@ describe('点赞收藏的频率限制', () => {
         await click(each)
         expect(each).toHaveAttribute('aria-pressed', 'false')
       }
-      expect(
-        vi.mocked(likePost).mock.calls.length + vi.mocked(favoritePost).mock.calls.length,
-      ).toBe(1)
+      expect(likePost.mock.calls.length + favoritePost.mock.calls.length).toBe(1)
       expect(screen.getByRole('status')).toHaveTextContent('操作太频繁')
 
       await act(() => vi.advanceTimersByTimeAsync(1))
@@ -407,8 +410,8 @@ describe('点赞收藏的频率限制', () => {
 
   it('超过每分钟次数 / 被限时另一个按钮的请求才失败：仍要等', async () => {
     const put = later()
-    vi.mocked(favoritePost).mockReturnValue(put.answer)
-    vi.mocked(likePost).mockResolvedValue(refused(429, { retryAfterSeconds: 30 }))
+    favoritePost.mockReturnValue(put.answer)
+    likePost.mockResolvedValue(refused(429, { retryAfterSeconds: 30 }))
     await open()
     await click(favorite())
     await click(like())
@@ -422,7 +425,7 @@ describe('点赞收藏的频率限制', () => {
   it('超过每分钟次数 / 等回音时又点了一次：被限后不再发', async () => {
     const put = later()
     vi.mocked(getMyReactions).mockResolvedValue(own(true))
-    vi.mocked(unlikePost).mockReturnValue(put.answer)
+    unlikePost.mockReturnValue(put.answer)
     await open()
     await click(like())
     await click(like())

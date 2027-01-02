@@ -18,6 +18,13 @@ export const zh = {
   allSaved: '已保存',
   profileMissing: '还没有作者资料',
   profileFailed: '资料读不出来',
+  nameWaiting: '等待站长通过，读者现在看到的是「{name}」。',
+  bioWaiting: '新简介等待站长通过，读者现在看到的还是旧的。',
+  changeWaiting: '等待站长通过。',
+  awaitsFirstPost: '站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。',
+  profileLimit: '24 小时内最多改 {n} 次资料，{time} 以后可以再改',
+  profileChanged: '作者刚改了资料，请重新看一遍再决定',
+  profileBusy: '有别的操作正在处理这份资料，请稍后再试',
   pageMissing: '页面不存在',
   bylineName: '发布后署名「{name}」',
   bylineNameForWriters: '通过后署名「{name}」',
@@ -86,6 +93,7 @@ export const zh = {
   notUnderReview: '文章不在等待审核',
   writerLeaving: '这位作者正在退出或注销，请稍后再试',
   reviewBusy: '有别的操作正在处理这篇文章，请稍后再试',
+  writerNoPenName: '这位作者还没有填笔名，填好以后才能通过',
   requiredToPublish: '发布前必须填写',
   requiredToPublishForWriters: '提交审核前必须填写',
   slugRule: '只能用小写字母、数字和连字符，最多 100 个字符',
@@ -326,14 +334,18 @@ export const zh = {
   downloadTitle: '下载我的内容',
   downloadIncludes:
     'ZIP 里有你的草稿、已发布和已下线文章的原文与标题等信息、还没更新到线上的修改、图片和公开资料。',
-  downloadLimit: '每 24 小时最多 3 次。',
+  downloadLimit:
+    '每 24 小时最多导出 3 次；内容没变时，15 分钟内重新下载不另算（同一份最多请求 30 次）。',
   downloadZip: '下载 ZIP',
-  downloadStarted: '已开始下载，请看浏览器的下载列表',
+  downloadStarted:
+    '已交给浏览器下载。没下成可以再点：内容没变时，15 分钟内同一份最多请求 30 次，不另算次数',
+  downloadBusy: '同时下载的请求太多，几秒后可以再点',
   downloadInHours: '{n} 小时后可以再导出',
   downloadInMinutes: '{n} 分钟后可以再导出',
   downloadNoImages: '图片存储暂时不可用',
   downloadFailed: '没有导出成功',
   downloadUsedUp: '24 小时内的 3 次已经用完（3 / 3）',
+  downloadSpent: '这一份导出已被请求 30 次，不能再下载；24 小时内的 3 次也用完了',
   checkAgain: '重新查看',
   leaveTitle: '退出写作',
   leaveIntro: '退出后你不再是这个博客的作者。需要留一份内容的话，请先下载。',
@@ -367,6 +379,17 @@ export const en: Record<WriteKey, string> = {
   allSaved: 'Saved',
   profileMissing: 'No author profile yet',
   profileFailed: 'Your profile can’t be loaded',
+  nameWaiting: 'Waiting for the site owner’s approval. Readers still see “{name}”.',
+  bioWaiting:
+    'Your new bio is waiting for the site owner’s approval. Readers still see the old one.',
+  changeWaiting: 'Waiting for the site owner’s approval.',
+  awaitsFirstPost:
+    'Your pen name, page address and bio become public once the site owner approves your first post.',
+  profileLimit:
+    'You can change your profile up to {n} times in 24 hours. You can change it again after {time}.',
+  profileChanged:
+    'The writer has just changed their profile. Please look at it again before you decide.',
+  profileBusy: 'Something else is being done with this profile. Please try again shortly.',
   pageMissing: 'Page not found',
   bylineName: 'Published under the name “{name}”',
   bylineNameForWriters: 'Published under the name “{name}” once approved',
@@ -440,6 +463,7 @@ export const en: Record<WriteKey, string> = {
   notUnderReview: 'This post isn’t waiting for review',
   writerLeaving: 'This author is leaving the blog or deleting their account. Try again in a moment',
   reviewBusy: 'Something else is being done with this post. Try again in a moment',
+  writerNoPenName: 'This author hasn’t set a pen name yet. You can approve this once they have.',
   requiredToPublish: 'Required before publishing',
   requiredToPublishForWriters: 'Required before submitting for review',
   slugRule: 'Use lowercase letters, numbers and hyphens, up to 100 characters',
@@ -695,14 +719,19 @@ export const en: Record<WriteKey, string> = {
   downloadTitle: 'Download your content',
   downloadIncludes:
     'The ZIP holds your drafts, the text, titles and other details of your published and unpublished posts, the changes you haven’t published yet, your images and your public profile.',
-  downloadLimit: 'Up to 3 times in 24 hours.',
+  downloadLimit:
+    'Up to 3 exports in 24 hours. Downloading the same content again within 15 min isn’t counted (up to 30 requests).',
   downloadZip: 'Download ZIP',
-  downloadStarted: 'Download started. Check your browser’s downloads',
+  downloadStarted:
+    'Sent to your browser. If it didn’t save, press again: for 15 min the same content isn’t counted again, up to 30 requests',
+  downloadBusy: 'Too many downloads at once. Press again in a few seconds',
   downloadInHours: 'You can export again in {n} hr',
   downloadInMinutes: 'You can export again in {n} min',
   downloadNoImages: 'Image storage is unavailable right now',
   downloadFailed: 'The export didn’t work',
   downloadUsedUp: 'All 3 exports for 24 hours are used (3 / 3)',
+  downloadSpent:
+    'This export has been requested 30 times and can’t be downloaded again, and all 3 exports for 24 hours are used',
   checkAgain: 'Check again',
   leaveTitle: 'Stop writing here',
   leaveIntro:

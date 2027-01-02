@@ -287,6 +287,60 @@ describe('作者主页', () => {
   )
 })
 
+function openWritingAnswers(status: number | undefined): void {
+  vi.mocked(getOpenWriting).mockResolvedValue({
+    response: status === undefined ? undefined : new Response(null, { status }),
+  } as unknown as Awaited<ReturnType<typeof getOpenWriting>>)
+}
+
+describe('开放写作开关', () => {
+  const PAGES = ['/write/guidelines', '/write/start']
+
+  it.each(PAGES)('开放写作开关 / 开启时 %s 放行', async (path) => {
+    openWritingAnswers(200)
+
+    expect(passedThrough(await call(path))).toBe(true)
+    expect(vi.mocked(getOpenWriting).mock.calls[0]![0]).toMatchObject({ cache: 'no-store' })
+    expect(vi.mocked(getOpenWriting).mock.calls[0]![0]!.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it.each(PAGES)('开放写作开关 / 默认关闭：%s 与不存在的网址一样是 404', async (path) => {
+    openWritingAnswers(404)
+
+    isNotFound(await call(path))
+    expect(logged).toEqual([])
+  })
+
+  it.each([500, undefined])(
+    '开放写作开关 / 读不出开关（%s）时按关着：404，记一条 warn',
+    async (status) => {
+      openWritingAnswers(status)
+
+      isNotFound(await call('/write/guidelines'))
+      expect(logged).toHaveLength(1)
+      expect(JSON.parse(logged[0]!)).toMatchObject({ event: 'read-failed', page: 'proxy' })
+    },
+  )
+
+  it('开放写作开关 / 结尾带斜杠的地址照其他地址一样 308，不问开关', async () => {
+    expect((await call('/write/guidelines/')).status).toBe(308)
+    expect(getOpenWriting).not.toHaveBeenCalled()
+  })
+})
+
+describe('开始写作页不许被嵌入', () => {
+  it('开启时 /write/start 带 frame-ancestors，守则页不带；关着时 404 也不带', async () => {
+    openWritingAnswers(200)
+    const start = await call('/write/start')
+    expect(start.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'none'")
+    const guidelines = await call('/write/guidelines')
+    expect(guidelines.headers.get('Content-Security-Policy')).toBeNull()
+
+    openWritingAnswers(404)
+    expect((await call('/write/start')).headers.get('Content-Security-Policy')).toBeNull()
+  })
+})
+
 describe('别人打开后台是不存在', () => {
   const CSP =
     "frame-ancestors 'none'; img-src 'self'; media-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'"
@@ -421,59 +475,5 @@ describe('别人打开后台是不存在', () => {
     isNotFound(response)
     expect(response.headers.get('Content-Security-Policy')).toBeNull()
     expect(sent).toEqual([])
-  })
-})
-
-function openWritingAnswers(status: number | undefined): void {
-  vi.mocked(getOpenWriting).mockResolvedValue({
-    response: status === undefined ? undefined : new Response(null, { status }),
-  } as unknown as Awaited<ReturnType<typeof getOpenWriting>>)
-}
-
-describe('开放写作开关', () => {
-  const PAGES = ['/write/guidelines', '/write/start']
-
-  it.each(PAGES)('开放写作开关 / 开启时 %s 放行', async (path) => {
-    openWritingAnswers(200)
-
-    expect(passedThrough(await call(path))).toBe(true)
-    expect(vi.mocked(getOpenWriting).mock.calls[0]![0]).toMatchObject({ cache: 'no-store' })
-    expect(vi.mocked(getOpenWriting).mock.calls[0]![0]!.signal).toBeInstanceOf(AbortSignal)
-  })
-
-  it.each(PAGES)('开放写作开关 / 默认关闭：%s 与不存在的网址一样是 404', async (path) => {
-    openWritingAnswers(404)
-
-    isNotFound(await call(path))
-    expect(logged).toEqual([])
-  })
-
-  it.each([500, undefined])(
-    '开放写作开关 / 读不出开关（%s）时按关着：404，记一条 warn',
-    async (status) => {
-      openWritingAnswers(status)
-
-      isNotFound(await call('/write/guidelines'))
-      expect(logged).toHaveLength(1)
-      expect(JSON.parse(logged[0]!)).toMatchObject({ event: 'read-failed', page: 'proxy' })
-    },
-  )
-
-  it('开放写作开关 / 结尾带斜杠的地址照其他地址一样 308，不问开关', async () => {
-    expect((await call('/write/guidelines/')).status).toBe(308)
-    expect(getOpenWriting).not.toHaveBeenCalled()
-  })
-})
-
-describe('开始写作页不许被嵌入', () => {
-  it('开启时 /write/start 带 frame-ancestors，守则页不带；关着时 404 也不带', async () => {
-    openWritingAnswers(200)
-    const start = await call('/write/start')
-    expect(start.headers.get('Content-Security-Policy')).toBe("frame-ancestors 'none'")
-    const guidelines = await call('/write/guidelines')
-    expect(guidelines.headers.get('Content-Security-Policy')).toBeNull()
-
-    openWritingAnswers(404)
-    expect((await call('/write/start')).headers.get('Content-Security-Policy')).toBeNull()
   })
 })

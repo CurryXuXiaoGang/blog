@@ -425,6 +425,16 @@ export type AdminTags = {
 };
 
 /**
+ * ApproveInput
+ */
+export type ApproveInput = {
+    /**
+     * Profileseen
+     */
+    profileSeen: string;
+};
+
+/**
  * Approved
  */
 export type Approved = {
@@ -720,6 +730,10 @@ export type MonthList = {
  */
 export type MyData = {
     /**
+     * Downloadspent
+     */
+    downloadSpent: boolean;
+    /**
      * Imagesavailable
      */
     imagesAvailable: boolean;
@@ -741,6 +755,22 @@ export type MyData = {
  * Not the id either: the feed publishes it beside the title. Its kind and time name it.
  */
 export type OfflineReaction = {
+    /**
+     * Kind
+     */
+    kind: 'like' | 'favorite';
+    /**
+     * Reactedat
+     */
+    reactedAt: string;
+};
+
+/**
+ * OfflineReactionCancel
+ *
+ * The kind and time of one record, as the list of them gave it.
+ */
+export type OfflineReactionCancel = {
     /**
      * Kind
      */
@@ -810,9 +840,14 @@ export type Overview = {
 /**
  * OwnProfile
  *
- * What a writer sees of their own profile; the handle is read only.
+ * What a writer sees of their own profile; the handle is read only. `name` and `bio` are
+ * what readers see.
  */
 export type OwnProfile = {
+    /**
+     * Awaitsfirstpost
+     */
+    awaitsFirstPost: boolean;
     /**
      * Bio
      */
@@ -822,9 +857,14 @@ export type OwnProfile = {
      */
     handle: string;
     /**
+     * Ispublic
+     */
+    isPublic: boolean;
+    /**
      * Name
      */
     name: string;
+    proposal: Proposal | null;
 };
 
 /**
@@ -869,6 +909,59 @@ export type OwnerTodo = {
      * Profilestotal
      */
     profilesTotal: number;
+};
+
+/**
+ * PendingProfile
+ *
+ * A writer's new pen name or bio in the site owner's list, beside what readers see. Names
+ * the profile by its own id, never by account.
+ */
+export type PendingProfile = {
+    current: ProfileText;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Mixedscripts
+     */
+    mixedScripts: boolean;
+    /**
+     * Profileid
+     */
+    profileId: string;
+    proposed: ProfileText;
+    /**
+     * Proposedat
+     */
+    proposedAt: string;
+    /**
+     * Seen
+     */
+    seen: string;
+};
+
+/**
+ * PendingProfilePage
+ */
+export type PendingProfilePage = {
+    /**
+     * Items
+     */
+    items: Array<PendingProfile>;
+    /**
+     * Page
+     */
+    page: number;
+    /**
+     * Pagesize
+     */
+    pageSize: number;
+    /**
+     * Total
+     */
+    total: number;
 };
 
 /**
@@ -1127,6 +1220,22 @@ export type ProblemDetails = {
 };
 
 /**
+ * ProfileApproveInput
+ *
+ * Which proposal is decided on; in the body, as addresses are logged (design D23).
+ */
+export type ProfileApproveInput = {
+    /**
+     * Profileid
+     */
+    profileId: string;
+    /**
+     * Seen
+     */
+    seen: string;
+};
+
+/**
  * ProfileInput
  */
 export type ProfileInput = {
@@ -1138,6 +1247,64 @@ export type ProfileInput = {
      * Name
      */
     name: string;
+};
+
+/**
+ * ProfileReturnInput
+ */
+export type ProfileReturnInput = {
+    /**
+     * Profileid
+     */
+    profileId: string;
+    /**
+     * Reason
+     */
+    reason: string;
+    /**
+     * Seen
+     */
+    seen: string;
+};
+
+/**
+ * ProfileText
+ *
+ * A pen name and bio.
+ */
+export type ProfileText = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * Proposal
+ *
+ * A pen name and bio the site owner has not approved, waiting or returned with why.
+ */
+export type Proposal = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Reason
+     */
+    reason: string | null;
+    /**
+     * State
+     */
+    state: 'pending' | 'returned';
 };
 
 /**
@@ -1160,6 +1327,26 @@ export type PublicAuthor = {
      * Postcount
      */
     postCount: number;
+};
+
+/**
+ * ReactionRequest
+ *
+ * What the reader wants to be so; in a body, because addresses are logged.
+ */
+export type ReactionRequest = {
+    /**
+     * Kind
+     */
+    kind: 'like' | 'favorite';
+    /**
+     * On
+     */
+    on: boolean;
+    /**
+     * Slug
+     */
+    slug: string;
 };
 
 /**
@@ -1293,6 +1480,7 @@ export type ReviewDetail = {
      * Penname
      */
     penName: string | null;
+    profile: ReviewedProfile | null;
     /**
      * Publicurl
      */
@@ -1339,6 +1527,43 @@ export type ReviewImage = {
      * Path
      */
     path: string;
+};
+
+/**
+ * ReviewedProfile
+ *
+ * The profile that approving the writer's post makes public, as the site owner reads it.
+ */
+export type ReviewedProfile = {
+    /**
+     * Bio
+     */
+    bio: string;
+    /**
+     * Changed
+     */
+    changed: boolean;
+    current: ProfileText | null;
+    /**
+     * First
+     */
+    first: boolean;
+    /**
+     * Handle
+     */
+    handle: string;
+    /**
+     * Mixedscripts
+     */
+    mixedScripts: boolean;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Seen
+     */
+    seen: string;
 };
 
 /**
@@ -2135,6 +2360,10 @@ export type ExportMyContentErrors = {
      */
     413: ProblemDetails;
     /**
+     * Range Not Satisfiable
+     */
+    416: ProblemDetails;
+    /**
      * Too Many Requests
      */
     429: ProblemDetails;
@@ -2151,6 +2380,10 @@ export type ExportMyContentResponses = {
      * Successful Response
      */
     200: Blob | File;
+    /**
+     * Partial Content
+     */
+    206: Blob | File;
 };
 
 export type ExportMyContentResponse = ExportMyContentResponses[keyof ExportMyContentResponses];
@@ -2925,6 +3158,166 @@ export type SaveAdminProfileResponses = {
 
 export type SaveAdminProfileResponse = SaveAdminProfileResponses[keyof SaveAdminProfileResponses];
 
+export type ListProfileReviewsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Page
+         */
+        page?: number;
+        /**
+         * Page Size
+         */
+        page_size?: number;
+    };
+    url: '/api/v1/admin/profile-reviews';
+};
+
+export type ListProfileReviewsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ListProfileReviewsError = ListProfileReviewsErrors[keyof ListProfileReviewsErrors];
+
+export type ListProfileReviewsResponses = {
+    /**
+     * Successful Response
+     */
+    200: PendingProfilePage;
+};
+
+export type ListProfileReviewsResponse = ListProfileReviewsResponses[keyof ListProfileReviewsResponses];
+
+export type ApproveProfileReviewData = {
+    body: ProfileApproveInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile-reviews/approve';
+};
+
+export type ApproveProfileReviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ApproveProfileReviewError = ApproveProfileReviewErrors[keyof ApproveProfileReviewErrors];
+
+export type ApproveProfileReviewResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ApproveProfileReviewResponse = ApproveProfileReviewResponses[keyof ApproveProfileReviewResponses];
+
+export type ReturnProfileReviewData = {
+    body: ProfileReturnInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/profile-reviews/return';
+};
+
+export type ReturnProfileReviewErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Content Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type ReturnProfileReviewError = ReturnProfileReviewErrors[keyof ReturnProfileReviewErrors];
+
+export type ReturnProfileReviewResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ReturnProfileReviewResponse = ReturnProfileReviewResponses[keyof ReturnProfileReviewResponses];
+
 export type GetAdminQuotaData = {
     body?: never;
     path?: never;
@@ -3079,7 +3472,7 @@ export type GetReviewResponses = {
 export type GetReviewResponse = GetReviewResponses[keyof GetReviewResponses];
 
 export type ApproveReviewData = {
-    body?: never;
+    body: ApproveInput;
     path: {
         /**
          * Submission Id
@@ -4105,19 +4498,14 @@ export type ListMyOfflineReactionsResponses = {
 
 export type ListMyOfflineReactionsResponse = ListMyOfflineReactionsResponses[keyof ListMyOfflineReactionsResponses];
 
-export type RemoveOfflineFavoriteData = {
-    body?: never;
+export type CancelOfflineReactionData = {
+    body: OfflineReactionCancel;
     path?: never;
-    query: {
-        /**
-         * Reacted At
-         */
-        reacted_at: string;
-    };
-    url: '/api/v1/me/offline-reactions/favorite';
+    query?: never;
+    url: '/api/v1/me/offline-reactions/cancel';
 };
 
-export type RemoveOfflineFavoriteErrors = {
+export type CancelOfflineReactionErrors = {
     /**
      * Bad Request
      */
@@ -4135,55 +4523,13 @@ export type RemoveOfflineFavoriteErrors = {
      */
     404: ProblemDetails;
     /**
-     * Too Many Requests
+     * Request Timeout
      */
-    429: ProblemDetails;
+    408: ProblemDetails;
     /**
-     * Service Unavailable
+     * Content Too Large
      */
-    503: ProblemDetails;
-};
-
-export type RemoveOfflineFavoriteError = RemoveOfflineFavoriteErrors[keyof RemoveOfflineFavoriteErrors];
-
-export type RemoveOfflineFavoriteResponses = {
-    /**
-     * Successful Response
-     */
-    204: void;
-};
-
-export type RemoveOfflineFavoriteResponse = RemoveOfflineFavoriteResponses[keyof RemoveOfflineFavoriteResponses];
-
-export type RemoveOfflineLikeData = {
-    body?: never;
-    path?: never;
-    query: {
-        /**
-         * Reacted At
-         */
-        reacted_at: string;
-    };
-    url: '/api/v1/me/offline-reactions/like';
-};
-
-export type RemoveOfflineLikeErrors = {
-    /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
-     * Unauthorized
-     */
-    401: ProblemDetails;
-    /**
-     * Forbidden
-     */
-    403: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
+    413: ProblemDetails;
     /**
      * Too Many Requests
      */
@@ -4194,16 +4540,16 @@ export type RemoveOfflineLikeErrors = {
     503: ProblemDetails;
 };
 
-export type RemoveOfflineLikeError = RemoveOfflineLikeErrors[keyof RemoveOfflineLikeErrors];
+export type CancelOfflineReactionError = CancelOfflineReactionErrors[keyof CancelOfflineReactionErrors];
 
-export type RemoveOfflineLikeResponses = {
+export type CancelOfflineReactionResponses = {
     /**
      * Successful Response
      */
     204: void;
 };
 
-export type RemoveOfflineLikeResponse = RemoveOfflineLikeResponses[keyof RemoveOfflineLikeResponses];
+export type CancelOfflineReactionResponse = CancelOfflineReactionResponses[keyof CancelOfflineReactionResponses];
 
 export type GetMyReactionsData = {
     body?: never;
@@ -4243,19 +4589,18 @@ export type GetMyReactionsResponses = {
 
 export type GetMyReactionsResponse = GetMyReactionsResponses[keyof GetMyReactionsResponses];
 
-export type UnfavoritePostData = {
-    body?: never;
-    path: {
-        /**
-         * Slug
-         */
-        slug: string;
-    };
+export type SetReactionData = {
+    body: ReactionRequest;
+    path?: never;
     query?: never;
-    url: '/api/v1/me/posts/{slug}/favorite';
+    url: '/api/v1/me/reactions';
 };
 
-export type UnfavoritePostErrors = {
+export type SetReactionErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
     /**
      * Unauthorized
      */
@@ -4269,51 +4614,13 @@ export type UnfavoritePostErrors = {
      */
     404: ProblemDetails;
     /**
-     * Too Many Requests
+     * Request Timeout
      */
-    429: ProblemDetails;
+    408: ProblemDetails;
     /**
-     * Service Unavailable
+     * Content Too Large
      */
-    503: ProblemDetails;
-};
-
-export type UnfavoritePostError = UnfavoritePostErrors[keyof UnfavoritePostErrors];
-
-export type UnfavoritePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: ReactionState;
-};
-
-export type UnfavoritePostResponse = UnfavoritePostResponses[keyof UnfavoritePostResponses];
-
-export type FavoritePostData = {
-    body?: never;
-    path: {
-        /**
-         * Slug
-         */
-        slug: string;
-    };
-    query?: never;
-    url: '/api/v1/me/posts/{slug}/favorite';
-};
-
-export type FavoritePostErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ProblemDetails;
-    /**
-     * Forbidden
-     */
-    403: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
+    413: ProblemDetails;
     /**
      * Too Many Requests
      */
@@ -4324,108 +4631,16 @@ export type FavoritePostErrors = {
     503: ProblemDetails;
 };
 
-export type FavoritePostError = FavoritePostErrors[keyof FavoritePostErrors];
+export type SetReactionError = SetReactionErrors[keyof SetReactionErrors];
 
-export type FavoritePostResponses = {
+export type SetReactionResponses = {
     /**
      * Successful Response
      */
     200: ReactionState;
 };
 
-export type FavoritePostResponse = FavoritePostResponses[keyof FavoritePostResponses];
-
-export type UnlikePostData = {
-    body?: never;
-    path: {
-        /**
-         * Slug
-         */
-        slug: string;
-    };
-    query?: never;
-    url: '/api/v1/me/posts/{slug}/like';
-};
-
-export type UnlikePostErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ProblemDetails;
-    /**
-     * Forbidden
-     */
-    403: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-    /**
-     * Too Many Requests
-     */
-    429: ProblemDetails;
-    /**
-     * Service Unavailable
-     */
-    503: ProblemDetails;
-};
-
-export type UnlikePostError = UnlikePostErrors[keyof UnlikePostErrors];
-
-export type UnlikePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: ReactionState;
-};
-
-export type UnlikePostResponse = UnlikePostResponses[keyof UnlikePostResponses];
-
-export type LikePostData = {
-    body?: never;
-    path: {
-        /**
-         * Slug
-         */
-        slug: string;
-    };
-    query?: never;
-    url: '/api/v1/me/posts/{slug}/like';
-};
-
-export type LikePostErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ProblemDetails;
-    /**
-     * Forbidden
-     */
-    403: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-    /**
-     * Too Many Requests
-     */
-    429: ProblemDetails;
-    /**
-     * Service Unavailable
-     */
-    503: ProblemDetails;
-};
-
-export type LikePostError = LikePostErrors[keyof LikePostErrors];
-
-export type LikePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: ReactionState;
-};
-
-export type LikePostResponse = LikePostResponses[keyof LikePostResponses];
+export type SetReactionResponse = SetReactionResponses[keyof SetReactionResponses];
 
 export type StartWritingData = {
     body: StartInput;

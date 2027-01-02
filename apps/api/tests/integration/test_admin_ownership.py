@@ -107,6 +107,7 @@ async def test_别人的文章按不存在处理__用别人的编号新建(
 ) -> None:
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     app = build_app(postgres_url, open_writing=True)
     async with admin_client(postgres_url, sub=victim, app=app) as writer:
         post_id = await _create(writer, "theirs")
@@ -205,6 +206,7 @@ async def test_别人的文章按不存在处理__读和改别人的草稿(
 ) -> None:
     await add_writer(db_session, WRITER)
     await add_writer(db_session, WRITER_B)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     app = build_app(postgres_url, open_writing=True)
     async with admin_client(postgres_url, sub=victim, app=app) as writer:
         post_id = await _post_to_attack(app, writer, operation)
@@ -227,6 +229,7 @@ async def test_别人的文章按不存在处理__发布写入归属(
     postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     app = build_app(postgres_url, open_writing=True)
     async with (
         admin_client(postgres_url, app=app) as owner,
@@ -428,8 +431,12 @@ async def _export(client: httpx.AsyncClient) -> dict[str, bytes]:
 
 async def _is_told_only_of_its_own_data(accounts: _Accounts) -> None:
     media_id, _ = await _upload(accounts.victim)
-    for _attempt_number in range(3):
+    for number in range(3):
+        # changed content each time: the same export again would not be counted
+        await _create(accounts.victim, f"counted-{number}")
         await _export(accounts.victim)
+    # changed since, so that the last one cannot be had again either
+    await _create(accounts.victim, "since")
     # the victim's image is lost: only the victim's answer may say so
     storage = boto3.session.Session().client(
         "s3", region_name="ap-southeast-1", endpoint_url=ENDPOINT
@@ -467,6 +474,19 @@ async def _exports_only_its_own_content(accounts: _Accounts) -> None:
     assert "别人的标题" not in everything and "未发布的修改" not in everything
 
 
+async def _is_told_only_the_size_of_its_own(accounts: _Accounts) -> None:
+    await _create(accounts.victim, "theirs", bodyMarkdown="别人的正文" * 100)
+    await _create(accounts.actor, "mine")
+
+    asked = await accounts.actor.head(_EXPORT)
+
+    assert asked.status_code == 200, asked.headers
+    mine = await accounts.actor.get(_EXPORT)
+    theirs = await accounts.victim.get(_EXPORT)
+    assert asked.headers["content-length"] == str(len(mine.content))
+    assert len(theirs.content) != len(mine.content)
+
+
 _POST = f"{_POSTS}/{{post_id}}"
 _IMAGE = f"{_MEDIA}/{{media_id}}"
 # one cross-account check for every route of the authoring API: a new route needs one too
@@ -494,6 +514,7 @@ ISOLATION_CASES: dict[tuple[str, str], Callable[[_Accounts], Awaitable[None]]] =
     ("POST", f"{_IMAGE}/restore"): _cannot_restore_an_image,
     ("GET", _MY_DATA): _is_told_only_of_its_own_data,
     ("GET", _EXPORT): _exports_only_its_own_content,
+    ("HEAD", _EXPORT): _is_told_only_the_size_of_its_own,
     ("POST", _LEAVE): _leaves_without_taking_anothers,
 }
 
@@ -514,6 +535,7 @@ async def test_写作页显示我的额度__受邀作者的四项已用与上限
     postgres_url: str, db_session: AsyncSession, media_app: FastAPI
 ) -> None:
     await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     async with admin_client(postgres_url, sub=WRITER, app=media_app) as writer:
         await _use_some_of_everything(media_app, writer)
         # a deleted image can still be restored, so it still takes up room

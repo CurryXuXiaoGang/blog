@@ -8,9 +8,7 @@
 
 | 事 | 状态 |
 |---|---|
-| tasks 3.9（网址里看不出某个人的状态，下载被拒那两个场景） | 待 PR 47：`_back_to_page` 还不在本分支。不补上就归档，会把没有实现的两个场景写进主规格 |
-| tasks 3.5（端到端） | 本机只跑过 `open-writing.spec.ts`；整套待 GitHub 通过后再勾 |
-| tasks 4.2（草稿 PR 上的 `make check`、`make e2e`） | 本分支当前头没有 GitHub 结果 |
+| 合入 `origin/main`（`ae956957`，含 PR 47）之后的 GitHub 整套 | 本分支还没推送，没有结果；本机结果见「下载被拒的网址不写原因」|
 | OpenSpec Verify、Baseline Compliance（G2）、Human Acceptance | 另起新上下文做 |
 
 ### 最后一次静态检查（`092e856a`）
@@ -112,6 +110,29 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 - `vitest run src/e2e-auth.test.ts`：去掉重发时 6 failed、2 passed（通过的是「非 2xx 不重发」「别的错误不重发」）；加上后 8 passed。本机没有跑 e2e。
 - 没有改或删现有断言。
 
+### 同意那一行的点击范围与截图（design D48）
+
+端到端只跑 `make e2e E2E_ARGS="e2e/open-writing.spec.ts"`，本机；每次开始前确认一分钟内没有别人的 e2e、五个端口没有监听、没有 curryxu-e2e 容器。
+
+| 次 | 页面代码 | 结果 |
+|---|---|---|
+| 先红 | 未改 | 30 passed、6 failed：新加的六条（320、390、1280，中英文）。链接高 18px（要 44；1280 要 24） |
+| 第二次 | 链接用 `inline-flex` | 27 passed、9 failed：勾选框的可访问名称多出空格（两条现有用例找不到它）；英文 370 到 373px 逗号落到行首 |
+| 第三次 | 链接用 `::after` | 28 passed、8 failed：勾选框名称同样多出空格，已停用这个做法（另用静态页在无头 Chromium 里比过：`::after` 多空格，行内留白不多） |
+| 最后 | 行内上下留白 | 36 passed |
+
+量到的链接范围（宽×高，px）：320 与 390 下「作者守则」等 60×50，英文 118×50、115×50、95×50；1280 下高 26。用例还查：范围中心与四角点下去打开链接且不勾选、三个链接互不重叠、勾选框与句子其余各段能勾能取消、320 到 430px 逐像素没有标点落在行首、无横向滚动、axe 无 serious / critical。`https://curryxu.com/**` 由用例在本机答复。
+
+同一次运行还通过：填错时「地址格式不对…」与下面的要求都看得见、要求在错误之下；被停写中英文 390 与 1280。
+
+截图 12 张（`.superpowers/shots/open-writing-{start,start-errors,stopped}-{zh,en}-{phone,desktop}.png`）由最后一次运行拍出并逐张看过：文字是新的，没有漏翻、挤在一起或横向滚动。被停写一组用示例账号往 `writing_stops` 插一行。390px 下英文的停写时间在日期的连字符处折行。
+
+收尾检查：`tsc --noEmit`、`eslint .`、`prettier --check .` 通过；`vitest run src/features/open-writing src/features/post-authoring src/app src/proxy.test.ts --maxWorkers=2` 56 文件 2899 passed；`openspec validate add-open-writing --strict` valid。后端没改，没有跑 ruff、mypy。
+
+有几条用例直接用 `request.get` 取 `/e2e/token`（admin-api、account-events、write-access、write-list、write-entry、reviews.ts），不经过 `call`，连接断开时不会重发。
+
+响应头（C）：design D46 接受两页多出的改写标记；试过的做法与逐项比较见提交 `3af57cf3` 的 D46。
+
 ### 改了的现有测试
 
 开关开着才能让名单里的作者写，所以这些文件改用「开放写作已生效」的应用（design D22）：test_admin_access、test_admin_ownership、test_admin_posts、test_admin_publish、test_author_profiles、test_credential_privacy、test_author_leave、test_review_submit、test_review_locks、test_review_privacy、test_review_account_deleted、test_author_export、test_media_upload、test_media_library、test_agent_drafts、test_media_in_flight（test_account_places、test_request_bodies、test_leave_while_busy、test_review_while_busy 共用它的应用）、test_post_schema。
@@ -122,6 +143,44 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 - 前提改了、断言没改：test_request_bodies 两条（没过两步验证的改用站长；陌生人那次关上开关）、test_admin_access「被拒绝的请求不计」。
 - 订阅源的固定文字（Task 10）：test_feeds_api、test_author_leave、test_byline_join 里订阅源的断言换成中英文写在一起的值；JSON 署名的断言不动。
 - 打补丁的函数名 `is_listed` 换成 `find_writer`。
+- 网页文字（A，提交 `7df0c994`）换掉的旧文字，断言没有放宽或删除：StartForm.test.tsx 的说明与地址提示（中英文）、「不填就提交」和「不合格」里的 `handle_invalid` 文字、「打开时不能填」里的停写标题；AuthNotice.test.tsx 的停写标题（中英文）；Editor.test.tsx 的停写标题（中文）。
+- 点击范围与截图：e2e/open-writing 只加断言和用例；`seed.ts` 的 `clearWriters` 连停写记录一起清。
+
+### GitHub 结果（合入 PR 47 之前的 `d32bc422`）
+
+来源：派活方记录，本会话没有打开运行页面。ci 53225144525：后端 3087 通过；端到端 797 通过、10 跳过；部署脚本 134 通过、0 失败。sdd-check 与 security 通过。tasks 3.5、4.2 据此勾选。
+
+### 下载被拒的网址不写原因（Task 11，tasks 3.9）
+
+- 合入 `origin/main` 到 `ae956957`。PR 47 之后 main 又由 `fix-export-refusal-address`（`54fdb139`）把 `_back_to_page` 改成了本任务要的样子（三个代码照写、其余 `refused`、不带 `wait`），所以本任务**没有改产品代码**，只补测试和规格。冲突五处，两边都留；下载仍在 `MemberRoute`、`require_member` 之后。
+- 新测试 `test_网址里看不出某个人的状态__各种拒绝的网址都一样`：六种原因、七种情形，先用不接受网页的请求确认原因码，再比对浏览器请求的 Location。合并后的代码上 7 passed。反证：把 `_back_to_page` 临时改成原样写出原因码，7 条全部失败，依次写出 `unauthenticated`、`not_started`、`writing_stopped`、`mfa_required`（两条）、`not_author`、`storage_unavailable`；改回后 `router.py` 与反证前相同。
+- 页面没有用 `wait`。新增 DataPanel 用例（中英文）记录现状：停写后退出的人带 `refused=refused` 回来，页面只写停写说明，没有下载区和「没有导出成功」。第一次就通过。
+- 认得的三种代码沿用 main 的测试。
+- 规格：`author-data` 增量「导出自己的内容」以 main 的新正文为底，只改「谁能下载」半句。其余 MODIFIED 需求 main 这次没有改过。
+- main 在本次 fetch 之后又进了 PR 56（只改别的测试与归档文档），没有再合。
+
+PR 47 里断言旧网址、被本条取代的几处（这些改动随 `54fdb139` 从 main 合入，本会话没有改它们）：
+
+| 用例 | 旧 | 新 |
+|---|---|---|
+| test_author_export `名额满时直接打开` | `refused=export_busy&wait=5` | `refused=export_busy` |
+| test_author_export `下载程序照旧` | `refused=export_limit&wait=…` | `refused=export_limit` |
+| test_author_export `登录过期与不是作者`（没登录） | `refused=unauthenticated` | `refused=refused` |
+| 同上（别人） | `refused=not_author` | `refused=refused` |
+| test_author_export `图片存储故障` | `refused=storage_unavailable` | `refused=refused` |
+| DataPanel.test `别的拒绝` 的输入 | `storage_unavailable` | `refused` |
+| DataPanel.test `登录过期时给登录入口` 的输入 | `unauthenticated` | `refused` |
+
+本机结果（端到端没有跑）：
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest` test_author_export、test_author_leave、test_admin_access、test_admin_ownership、test_open_writing_access、test_export_download、test_window_counter | 第一次 437 passed、56 failed：全部是 test_open_writing_access 的权限表，PR 47 新增的 `HEAD …/my-data/export` 不在写死的操作清单里。清单加上它、HEAD 只比状态码（与 PR 47 在 test_admin_access 的做法相同）后，该文件 124 passed；另六个文件在第一次里 369 passed、0 失败 |
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过；255 个文件无问题 |
+| `vitest run src/features/author-data src/app/write src/features/post-authoring/reasons.test.ts --maxWorkers=2` | 9 文件 191 passed |
+| `tsc --noEmit`、`eslint .`、`prettier --check .` | 通过 |
+| `make api-contract` | Contract check PASSED |
+| `openspec validate add-open-writing --strict` | 通过 |
 
 ### Scenario → 测试
 
@@ -155,7 +214,8 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 | | 写文章入口的版式 | e2e/write-entry、e2e/open-writing |
 | | 请求体先收完再处理 | 同需求：test_request_bodies |
 | author-data | 已经退出的四种答复、没有退出成功、被停写但没退出 | DataPanel.test.tsx、test_author_leave、test_open_writing_access |
-| | 网址里看不出：各种拒绝、页面认得的三种原因 | **没有实现**，待 PR 47 |
+| | 网址里看不出：各种拒绝的网址都一样 | test_author_export、DataPanel.test.tsx |
+| | 网址里看不出：页面认得的三种原因 | test_author_export、DataPanel.test.tsx |
 | | 网址里看不出：没开始的人打开写作页、脚本没加载好就提交 | e2e/open-writing、StartForm.test.tsx |
 | | 导出自己的内容（三条） | test_author_export、test_export_memory、test_window_counter |
 | | 匿名文章的署名（四条） | test_author_leave、test_feeds_api、page.test.tsx |
@@ -173,7 +233,7 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 | arch §3 分层 | 名单与停写在 `core/writers`，资料在 `content/authors`；分层单元测试在 Task 4 通过 | 符合 |
 | arch §3 登记制 | 注销删名单行与停写记录（test_account_events）；导出由 `update-author-data-for-review` 补 | 符合 |
 | arch §3 时间戳列 | `writing_stops` 只有停写时间 | 偏离，design 已记（协调者决定） |
-| arch §3 迁移向前兼容 | 0020 只加一列一表；test_migrations | 符合 |
+| arch §3 迁移向前兼容 | 0021 只加一列一表（原为 0020，合入 add-profile-review 时改号）；test_migrations | 符合 |
 | arch §4 日志 | 没有新日志；test_credential_privacy 扫 DEBUG 日志 | 符合 |
 | arch §7 | 站长仍要两步验证；基线已按本块改（`ff969fd0`） | 偏离并改基线（人确认） |
 | arch §8 | 开关默认 `false`，随应用栈参数；assert_templates | 符合 |
@@ -186,5 +246,45 @@ GitHub（来源：派活方记录）：PR 55 在 `fb1361a4` 上 make-check、e2e
 - `add-profile-review` 合入时：`create_profile` 要补笔名的锁与测试。
 - 归档时改 `post-authoring` 的 Purpose（tasks.md Workflow follow-up）。
 - 打开开关前按 design.md「对别人打开开关之前必须做完」逐条核对。
-- 截图：本 worktree 的 `.superpowers/shots/` 有首页、开始写作页、没开始、守则页（390 与 1280，中英文）；停写与关闭两组由页面会话用假后端拍在它自己的目录里。
+- 截图：本 worktree 的 `.superpowers/shots/` 有开始写作、填错、被停写三组（390 与 1280，中英文，文字改后重拍）；首页、没开始、守则页是改文字之前拍的，这三页的文字这次没改；关闭一组由页面会话用假后端拍在它自己的目录里。
 - `9f15bc78` 的提交尾注写的是另一个模型名，没有改写历史。
+
+## 与 add-profile-review 合起来
+
+记录时间 2027-01-02。合入 `8d5988b1`（含博客后台 `4197622d`）与 `f8a2991f`（PR 47、51、56、57）。迁移唯一的头是 0021。本节之前的记录写于合并前。
+
+### 命令与结果
+
+| 命令 | 结果 |
+|---|---|
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过 |
+| `pytest`（authors、review、site_admin、profile、feeds、writers、账号、迁移、读者清理与列出的单元测试） | 1665 passed |
+| `vitest run src/features src/app src/lib src/proxy.test.ts --maxWorkers=2` | 97 文件 4177 passed |
+| `tsc --noEmit`、`eslint .`、`prettier --check .` | 通过 |
+| `make api-contract` | PASSED |
+| `openspec validate --all --strict` | 26 passed |
+| `playwright test --list` | 838 条；e2e 本机没跑 |
+| 首屏脚本（`next build` + `next start`，接口用本机替身，量法同 `post-quality.spec.ts`） | 文章页 152927 字节、9 个文件（上限 153600，余 673）；`/write` 226756、`/write/edit` 226634（没有上限） |
+
+### 反证
+
+| 去掉的 | 结果 |
+|---|---|
+| `create_profile` 里的查重（实现前） | `test_start_writing_names` 8 failed |
+| 查重时的 `pen-names` 锁 | 「开始」与「别人改名」同时到达两条 failed；两人同时开始仍通过（在 `writers` 上已排队，design D52） |
+| `hold_writer` 的 `by_owner=True` | 停写后站长处理的两条 failed |
+| 订阅源署名的形近检查（实现前） | 3 failed |
+| 「我的主页」改回旧说明 | ProfileForm 2 failed |
+
+### 改了的旧测试
+
+- 名单中作者要写东西的，改用「开放写作已生效」的应用：test_profile_proposals、test_account_events、test_author_profiles 里的几条；e2e 的 blog-admin、profile-review 打开开关、结束时关回。
+- 站长通过要带 `profileSeen`：test_writing_stops、test_credential_privacy。
+- 开始写作的答复多三个字段：test_start_writing 的期望值。
+- 开始写作与改资料用同一套笔名规则：test_start_writing 里「CURRY」由 `name_taken` 改为 `name_reserved`（design D49）。
+- 第一次填笔名的说明换成开始写作页那一句：ProfileForm.test、profile-review.spec（design D51）。
+- open-writing.spec 给示例作者种一篇已发布的文章（作者主页要有文章才打得开），断言没改。
+- 权限表多一条断言：后台与资料审核的路由归在只给站长的一类。
+- test_migrations：开放写作那条改为 0020→0021 往返；被拒绝的语句也释放连接（否则删库偶尔失败）。
+
+没有删除、跳过或放宽测试。

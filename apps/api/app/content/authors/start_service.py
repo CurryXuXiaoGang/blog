@@ -7,7 +7,6 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.authors import service
-from app.content.authors.models import AuthorProfile
 from app.content.authors.schemas import OwnProfile, StartInput
 from app.core.errors import (
     ConflictError,
@@ -65,7 +64,9 @@ async def start_writing(
     if await count_writers(session) >= MAX_WRITERS:
         raise ConflictError("名额已满，有人退出后才能开始", extra={"code": "writers_full"})
     await add_writer(session, user_id, GUIDELINES_VERSION)
-    profile = await _agreed_profile(session, user_id, data)
+    await _create_agreed_profile(session, user_id, data)
+    # built before the commit releases the account, so it shows what was just made
+    saved = await service.get_own_profile(session, user_id)
     # counted while the account's lock is held: a deletion notice, which forgets the account's
     # counts, comes after it
     rate.take(user_id, now)
@@ -74,14 +75,14 @@ async def start_writing(
     except Exception:
         rate.give_back(user_id, now)
         raise
-    return OwnProfile(handle=profile.handle, name=profile.name, bio=profile.bio), True
+    return saved, True
 
 
-async def _agreed_profile(session: AsyncSession, user_id: str, data: StartInput) -> AuthorProfile:
+async def _create_agreed_profile(session: AsyncSession, user_id: str, data: StartInput) -> None:
     """Refuses what is wrong with the fields and the missing agreement together."""
     errors: list[dict[str, str]] = []
     try:
-        profile = await service.create_profile(
+        await service.create_profile(
             session, user_id, handle=data.handle, name=data.name, bio=data.bio
         )
     except ValidationFailed as refused:
@@ -91,4 +92,3 @@ async def _agreed_profile(session: AsyncSession, user_id: str, data: StartInput)
         errors = [*errors, error.model_dump()]
     if errors:
         raise ValidationFailed(errors)
-    return profile

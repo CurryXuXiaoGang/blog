@@ -232,3 +232,174 @@ describe('维护自己的资料', () => {
     expect(field('Bio')).toHaveValue('写数据库。')
   })
 })
+
+// What the API says of another writer's profile; `PROFILE` above is what an API from before says.
+const PUBLIC = { ...PROFILE, proposal: null, isPublic: true, awaitsFirstPost: false }
+const waits = (over: object = {}) => ({
+  ...PUBLIC,
+  proposal: { name: '林二', bio: '写缓存。', state: 'pending', reason: null },
+  ...over,
+})
+const returned = {
+  ...PUBLIC,
+  proposal: { name: '林二', bio: '写缓存。', state: 'returned', reason: '不能冒充别人' },
+}
+const LABELS = {
+  zh: { name: '笔名', bio: '简介', save: '保存' },
+  en: { name: 'Pen name', bio: 'Bio', save: 'Save' },
+}
+const FIRST = {
+  zh: '站长通过你的第一篇文章后，笔名、主页地址和简介会一起公开。',
+  en: 'Your pen name, page address and bio become public once the site owner approves your first post.',
+}
+const NAME_WAITS = {
+  zh: '等待站长通过，读者现在看到的是「林一」。',
+  en: 'Waiting for the site owner’s approval. Readers still see “林一”.',
+}
+
+async function showIn(lang: 'zh' | 'en', data: object) {
+  api.profile.mockResolvedValue(found(data as typeof PROFILE))
+  const view = renderIn(lang, <ProfileForm authUrl="https://curryxu.com" />)
+  await settle()
+  return view
+}
+/** What stands at the top of the form, and is read out when it changes. */
+const standing = (view: { container: HTMLElement }) =>
+  view.container.querySelector('[aria-live="polite"]')
+const addressLink = () => screen.queryByRole('link', { name: /curryxu\.com\/authors/ })
+
+describe.each(['zh', 'en'] as const)('资料页写明公开了没有（%s）', (lang) => {
+  const labels = LABELS[lang]
+
+  it('资料页写明公开了没有 / 等待通过：写读者看到的笔名，输入框是自己填的', async () => {
+    const view = await showIn(lang, waits())
+
+    expect(standing(view)?.textContent).toBe(NAME_WAITS[lang])
+    expect(field(labels.name)).toHaveValue('林二')
+    expect(field(labels.bio)).toHaveValue('写缓存。')
+    expect(addressLink()).toHaveAttribute('href', '/authors/linyi/')
+  })
+
+  it('资料页写明公开了没有 / 只改了简介', async () => {
+    const proposal = { name: '林一', bio: '写缓存。', state: 'pending', reason: null }
+    const view = await showIn(lang, waits({ proposal }))
+
+    expect(standing(view)?.textContent).toBe(
+      lang === 'zh'
+        ? '新简介等待站长通过，读者现在看到的还是旧的。'
+        : 'Your new bio is waiting for the site owner’s approval. Readers still see the old one.',
+    )
+    expect(field(labels.bio)).toHaveValue('写缓存。')
+  })
+
+  it('资料页写明公开了没有 / 等待通过但文章全下线了：只写在等，地址不是链接', async () => {
+    const view = await showIn(lang, waits({ isPublic: false }))
+
+    expect(standing(view)?.textContent).toBe(
+      lang === 'zh' ? '等待站长通过。' : 'Waiting for the site owner’s approval.',
+    )
+    expect(addressLink()).toBeNull()
+    expect(screen.getByText('blog.curryxu.com/authors/linyi/')).toBeInTheDocument()
+  })
+
+  it('资料页写明公开了没有 / 还没有文章公开过：地址不是链接', async () => {
+    const view = await showIn(lang, { ...PUBLIC, isPublic: false, awaitsFirstPost: true })
+
+    expect(standing(view)?.textContent).toBe(FIRST[lang])
+    expect(field(labels.name)).toHaveValue('林一')
+    expect(addressLink()).toBeNull()
+    expect(screen.getByText('blog.curryxu.com/authors/linyi/')).toBeInTheDocument()
+  })
+
+  it('资料页写明公开了没有 / 被退回：带原因，输入框是自己填的', async () => {
+    const view = await showIn(lang, returned)
+
+    const title = lang === 'zh' ? '需要修改' : 'Changes needed'
+    expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument()
+    expect(standing(view)?.textContent).toBe(`${title}不能冒充别人`)
+    expect(field(labels.name)).toHaveValue('林二')
+    expect(field(labels.bio)).toHaveValue('写缓存。')
+  })
+
+  it('资料修改的次数 / 第 11 次：写几点以后能再改，输入仍在', async () => {
+    api.saveProfile.mockResolvedValue(
+      failed({ kind: 'profile_limit', limit: 10, until: Date.UTC(2026, 11, 28, 1, 2, 30) }),
+    )
+    await showIn(lang, PUBLIC)
+
+    type(labels.name, '林三')
+    fireEvent.click(screen.getByRole('button', { name: labels.save }))
+    await settle()
+
+    // up to the whole minute, in Asia/Shanghai
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      lang === 'zh'
+        ? '24 小时内最多改 10 次资料，2026-12-28 09:03 以后可以再改'
+        : 'You can change your profile up to 10 times in 24 hours. You can change it again after 2026-12-28 09:03.',
+    )
+    expect(field(labels.name)).toHaveValue('林三')
+  })
+})
+
+describe('资料页写明公开了没有', () => {
+  it('资料页写明公开了没有 / 存完以后最上面的说明变了，读屏读得到', async () => {
+    api.saveProfile.mockResolvedValue(found(waits() as typeof PROFILE))
+    const view = await showIn('zh', PUBLIC)
+    const region = standing(view)
+    // there before it has anything to say, or the change would not be read out
+    expect(region).toBeEmptyDOMElement()
+    expect(region?.compareDocumentPosition(field('笔名'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+
+    type('笔名', '林二')
+    await save()
+
+    expect(standing(view)).toBe(region)
+    expect(region?.textContent).toBe(NAME_WAITS.zh)
+    expect(field('笔名')).toHaveValue('林二')
+    expect(status()).toHaveTextContent('已保存')
+  })
+
+  it('资料页写明公开了没有 / 改过没有是和自己最后填的比', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    await showIn('zh', waits())
+
+    expect(status()).toHaveTextContent('已保存')
+    type('笔名', '林一')
+    expect(status()).toHaveTextContent('尚未保存')
+    type('笔名', '林二')
+    expect(status()).toHaveTextContent('已保存')
+    fireEvent.click(screen.getByRole('link', { name: '回到文章列表' }))
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('资料页写明公开了没有 / 退回后原样再保存：照样发出去，重新等待', async () => {
+    api.saveProfile.mockResolvedValue(found(waits() as typeof PROFILE))
+    const view = await showIn('zh', returned)
+
+    await save()
+
+    expect(api.saveProfile).toHaveBeenCalledWith({ name: '林二', bio: '写缓存。' })
+    expect(standing(view)?.textContent).toBe(NAME_WAITS.zh)
+    expect(screen.queryByText('不能冒充别人')).toBeNull()
+  })
+
+  it('资料页写明公开了没有 / 站长的资料页：没有这些文字，地址是链接', async () => {
+    const owners = { ...PUBLIC, handle: 'curry', name: 'curry', bio: '' }
+    api.saveProfile.mockImplementation(async (sent) => found({ ...owners, ...sent }))
+    const view = await showIn('zh', owners)
+
+    type('简介', '新的简介')
+    await save()
+
+    expect(standing(view)).toBeEmptyDOMElement()
+    expect(addressLink()).toHaveAttribute('href', '/authors/curry/')
+    expect(status()).toHaveTextContent('已保存')
+  })
+
+  it('资料页写明公开了没有 / 旧版接口不带新字段：页面和原来一样', async () => {
+    const view = await show()
+
+    expect(standing(view)).toBeNull()
+    expect(addressLink()).toHaveAttribute('href', '/authors/linyi/')
+  })
+})

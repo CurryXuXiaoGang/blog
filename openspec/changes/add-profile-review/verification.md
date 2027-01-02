@@ -1,0 +1,133 @@
+# Verification: add-profile-review
+
+## Implementation Evidence
+
+时间：2027-01-02。代码的最后一个提交：`84f8bef2`。下面「最终检查」的命令都在这个提交上跑。
+
+### 范围
+
+做了 plan 的 Task 1–7，和 Task 8 里改文档、记证据的部分。**没做**：Task 9 / tasks 3.5（博客后台审核页，另行处理）、tasks 3.4（整套检查）、合并 main、推送、开 PR。
+
+`make check` 与 `make e2e` 整套由 GitHub 在 PR 上跑，**还没有跑**。
+
+### 提交
+
+| 提交 | 内容 |
+|---|---|
+| `3b27d633`、`ed79d69c` | 四列与索引、拒绝看不见的笔名；迁移测试改为在 head 上比对 |
+| `d953ecac` | 保留名与形近字母 |
+| `b61cafc8` | 没有已发布文章的作者主页 404 |
+| `6061f084` | 别人改资料先等待，限次数 |
+| `1ca481ce`、`53e55094` | 通过文章时一起通过资料；没有资料行答 409 `profile_missing` |
+| `c4bf316a` | 单独列出、通过、退回资料 |
+| `138c2e72` | 资料页与编辑页的说明 |
+| `b3f9401d` | 能力地图与提醒说明 |
+| `c6ab1318`、`84f8bef2` | 最终评审后的小修 |
+
+### 最终检查
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest tests/unit` 加 author_profiles、author_public_fields、profile_proposals、profile_reviews、review_{decide,read,privacy,while_busy,author_left}、migrations | 1497 passed |
+| `uv run pytest` review_{locks,submit,off_list,account_deleted,schema}、admin_{access,publish,ownership}、author_{leave,export}、account_events、owner_stats、credential_privacy、request_bodies | 563 passed |
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过（252 个文件） |
+| `pnpm --dir apps/web exec vitest run --maxWorkers=2` | 93 个文件，3621 passed |
+| `tsc --noEmit`、`eslint src e2e`、`prettier --check .` | 通过 |
+| `make api-contract` | PASSED |
+| `openspec validate add-profile-review --strict` | valid |
+| `make e2e SCREENSHOTS=1`，只跑 profile-review、authors、write-review 三个文件 | 44 passed |
+
+后端命令都带 `-o faulthandler_timeout=150 -o faulthandler_exit_on_timeout=true`。没有跑其余的后端集成测试和其余的端到端用例。
+
+端到端之前试过一次（33 passed、11 failed），不算数：从第一条用例起 postgres 就没在运行，跑完时同一组端口上是另一个工作区的环境。那次收尾按共用的名字删掉了容器和数据卷，另一个工作区当时的运行可能被打断（从日志推断，未核实）。
+
+### 截图
+
+16 张都拍了并打开看过：资料页的等待、被退回、还没公开过三种和编辑页，中英文各一套，390 与 1280 宽，内容是示例。没有横向溢出，界面文字没有漏翻。存在工作区的 `.superpowers/shots/`，不入库。两处观察没有处理：390 宽编辑页的整页截图里固定操作条盖住一部分表单；英文编辑页正文框上方比中文多约 60px 空白，原因没查。
+
+### Scenario → 测试
+
+`be/` 指 `apps/api/tests/`，`web/` 指 `apps/web/`。
+
+| Requirement / Scenario | 测试 |
+|---|---|
+| 作者公开资料 / 公开接口不带账号信息 | be `test_作者公开资料__公开接口不带账号信息`（含逐出口版） |
+| 作者公开资料 / 站长的初始资料 | be `test_作者公开资料__站长的初始资料` |
+| 作者公开资料 / 改了还没通过 | be `test_作者公开资料__改了还没通过_每个公开出口都是旧的` |
+| 作者主页 / 只列本人已发布的文章 | be `test_作者主页__只列本人已发布的文章`；web 同名 Vitest |
+| 作者主页 / 还没有已发布文章 | be `test_作者主页__还没有已发布文章`；Vitest 两条；e2e `authors.spec.ts` |
+| 作者主页 / 不存在的地址与超出页数 | be `test_作者主页__不存在`；Vitest「超出页数」「不存在的地址」 |
+| 作者主页 / 读取失败 | Vitest「读取失败时不给规范地址」；e2e「读取失败」 |
+| 作者主页 / 第一篇通过与最后一篇下线 | be `test_作者主页__第一篇通过与最后一篇下线` |
+| 维护自己的资料 / 改笔名 | be `test_维护自己的资料__改笔名`、`__改笔名后保存为等待通过`、`test_单独审笔名和简介__通过` |
+| 维护自己的资料 / 重名与保留名 | be `test_维护自己的资料__重名与保留名及不合格内容` |
+| 维护自己的资料 / 未登录与无权 | be `test_维护自己的资料__未登录与无权` |
+| 维护自己的资料 / 站长改自己的 | be `test_维护自己的资料__站长改自己的资料` |
+| 维护自己的资料 / 看不见的笔名、常见的名字都能用 | be 单元与集成的同名测试 |
+| 维护自己的资料 / 笔名正被别人公开使用、等待通过 | be `test_不能冒用的笔名__两人同时存同一个笔名恰有一个成功`、`__笔名正被别人等待通过_退回后放开` |
+| 编辑页说明署名 / 四个场景 | web `Editor.test.tsx`、`Editor.review.test.tsx`「编辑页说明署名 / …」 |
+| 不能冒用的笔名 / 六个场景 | be 单元与集成 `test_不能冒用的笔名__…` |
+| 资料页写明公开了没有 / 五个场景 | web `ProfileForm` 的 Vitest；e2e `profile-review.spec.ts` |
+| 文章带着新笔名一起审 / 六个场景 | be `test_文章带着新笔名一起审__…`；「通过时没说」见 `__通过时没说看到的是哪一份` |
+| 单独审笔名和简介 / 五个场景 | be `test_单独审笔名和简介__…` |
+| 退回笔名和简介 / 两个场景 | be `test_退回笔名和简介__…` |
+| 资料修改的次数 / 两个场景 | be `test_资料修改的次数__第11次`、`__改回原来的_四列清空`；Vitest「第 11 次」 |
+| 审核时不露账号 / 两个场景 | be `test_审核时不露账号__…` |
+| 提示混用字母的笔名 / 两个场景 | be 单元与集成 `test_提示混用字母的笔名…` |
+| 退出与注销时删除没通过的资料 / 两个场景 | be `test_退出与注销时删除没通过的资料__…` |
+| 审核页写明会一起公开的资料 / 五个场景 | web `blog-admin/Review.test.tsx`「审核页写明会一起公开的资料」、`language.test.tsx`、`authored.test.tsx`；e2e `blog-admin.spec.ts` 同名两条 |
+
+### 反证
+
+| 临时改动 | 结果（都已复原） |
+|---|---|
+| 公开署名改读 `proposed_name` | 出口测试按断言失败，首页、标签、归档、按作者、文章页出现新笔名 |
+| 去掉同一人并发保存时的带锁重试 | 对应用例失败（200 而不是 400） |
+| 通过文章时不锁资料行 | 4 个「改资料与通过同时到达」里 3 个失败 |
+| 单独审资料时不锁资料行 | 4 个并发用例失败 |
+| 站长改笔名不拿 `pen-names`；笔名没变也比 | 互换笔名、只改简介的用例各自失败 |
+
+### 基线自检
+
+| 条款 | 依据 |
+|---|---|
+| arch §3 分层 | `tests/unit/test_layering.py` 通过；SQL 只在 `repositories` |
+| arch §3 迁移 | 只新增 `0020`，四个可空列与一个部分唯一索引；升降级往返有测试 |
+| arch §3 对外标识、分页 | 用资料的随机编号，只放请求正文；列表分页同待审核列表 |
+| arch §4 日志 | 只多一行固定的 `review_submitted`，不带笔名、简介、原因、编号 |
+| arch §7 权限 | 三个新接口走站长守卫，身份与请求方法的现有测试覆盖到它们 |
+| design 基线 §5–§9 | 状态带文字、读屏可读；e2e 覆盖键盘、320px、axe（只跑了浅色） |
+| 依赖 | 没有新增 |
+
+### 实施中定下、规划原来没写的
+
+见 design 的 D19–D22、D27、D28、D30，以及 D11、D12 里标「Agent 自定」的补充。
+
+### 合并与 Task 9（2027-01-02 早上，代码提交 `76ac199e`）
+
+上面「范围」里写没做的合并 main 与 Task 9，在这里补做。先合 `origin/main`（PR 49、53），再合 `origin/feature/add-blog-admin-web`（PR 58，`4197622d`，还没有合进 main）。9 个文件有冲突：4 个是生成的，重新生成；其余两边的内容都留下，等锁和清洗原因的函数用 PR 58 抽出来的那一份。
+
+PR 58 的测试有 5 条因为通过时没带看到的资料而失败，补上作者资料和 `profileSeen`，断言没有改。「列出全部」的测试有 3 条失败：`profile_rate` 没登记，`profile-reviews` 没列进只给站长的地址；看清守的是什么以后加进名单，比法没有放宽。这两处在只跑本块的文件时没有发现。
+
+| 命令（在 `76ac199e` 的代码上） | 结果 |
+|---|---|
+| `uv run pytest tests/unit` | 1153 passed |
+| `uv run pytest` review_{read,decide,while_busy}、site_admin_posts、profile_reviews、admin_access、owner_stats、author_and_reader | 第一次 393 passed、8 failed（原因见上）；改后重跑 review_read、site_admin_posts、author_and_reader：109 passed |
+| `uv run ruff check .`、`ruff format --check .`、`mypy .` | 通过（258 个文件） |
+| `pnpm --dir apps/web exec vitest run --maxWorkers=2` | 102 个文件，4110 passed |
+| `tsc --noEmit`、`eslint .`、`prettier --check .`、`make api-contract` | 通过 |
+| `make e2e SCREENSHOTS=1`，只跑 blog-admin、profile-review、write-review、admin-hidden | 41 passed |
+| `openspec validate --all --strict` | 25 passed |
+
+合并 PR 58 之前，在只合了 main 的代码（`a78309bf`）上跑过：本块与「列出全部」的 12 个集成测试文件 495 passed，Vitest 3689 passed，单元测试 1153 passed。
+
+先看到失败：Task 9 的 Vitest 在改页面之前 28 failed、400 passed，都因为页面还没有这一块、接口还没带 `profileSeen`。两条端到端是页面写好以后才第一次跑的，没有看到过它们失败；同样的行为由上面的 Vitest 先失败过。
+
+截图另有 4 张：`review-page-profile-{zh,en}-{390,1280}.png`，打开看过，没有溢出和漏翻。
+
+推送以后（`7b1fcf01` 之后）补了一处：「‼️ ⁉️ ℹ️ 〰️ 〽️」也是单个表情，原来会被拒绝，和「单个表情不能误伤」不符。新测试改代码前 5 failed，改后 `test_pen_names.py` 与 `test_reasons_registered.py` 183 passed。
+
+### 留给人处理的
+
+- 没有资料行的作者自己也建不了资料（`add-open-writing` 之前），「填好以后才能通过」在那之前做不到。
+- 「周末」与「周未」按 D11 算同一个名字。

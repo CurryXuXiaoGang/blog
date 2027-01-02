@@ -60,6 +60,17 @@ details.panel.panel[open] {
   margin: 0 0 var(--space-2);
 }
 
+/* A writer's words, which may have no place to break. */
+.words {
+  overflow-wrap: anywhere;
+}
+
+.before {
+  display: block;
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+}
+
 .images {
   display: flex;
   flex-wrap: wrap;
