@@ -130,6 +130,7 @@ async def test_单独审笔名和简介__列表给出新旧对照(site: _Site) -
         "seen": seen_of("jia", _NEW_NAME, _NEW_BIO),
         "proposedAt": "2030-01-01T02:00:00Z",
         "mixedScripts": False,
+        "uncommonLetters": False,
     }
 
 
@@ -435,6 +436,17 @@ async def test_提示混用字母的笔名(site: _Site, name: str, mixed: bool) 
     item = await _one_waiting(site, name)
 
     assert (item["proposed"]["name"], item["mixedScripts"]) == (name, mixed)
+
+
+async def test_提示少见文字的笔名(site: _Site) -> None:
+    lisu = "\ua4ee\ua4d3\ua4df\ua4f2\ua4e0"
+    item = await _one_waiting(site, lisu)
+
+    assert (item["proposed"]["name"], item["mixedScripts"], item["uncommonLetters"]) == (
+        lisu,
+        False,
+        True,
+    )
 
 
 # -- at the same moment --

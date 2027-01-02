@@ -127,6 +127,42 @@ PR 58 的测试有 5 条因为通过时没带看到的资料而失败，补上�
 
 推送以后（`7b1fcf01` 之后）补了一处：「‼️ ⁉️ ℹ️ 〰️ 〽️」也是单个表情，原来会被拒绝，和「单个表情不能误伤」不符。新测试改代码前 5 failed，改后 `test_pen_names.py` 与 `test_reasons_registered.py` 183 passed。
 
+### 独立复查以后的修改（2027-01-02 上午，改的是 `8d5988b1`）
+
+`8d5988b1` 上 GitHub 的 make-check、e2e、security、check 都通过。独立复查没有严重问题，按协调者列的 8 处修改，来源和取舍见 design 的 D32–D35。
+
+| 改了什么 | 先失败的测试 |
+|---|---|
+| 「ı 加点」「i 加点」当成 i；48 个像点和横线的字逐个分清 | `test_pen_names.py` 77 failed（连同下一行） |
+| 少见文字的提示，接口字段 `uncommonLetters` | 同上；集成 6 条失败 |
+| 文章全下线以后不写「现在公开的是」 | `test_审核页写明会一起公开的资料__文章全下线时不说现在公开的是什么` |
+| 旧后端的答复没有资料这一项时页面照常；英文一律叫 author；混用字母那句的后半 | Vitest 10 failed |
+| 原因和按钮之间留 16px | 只有端到端能量，没有先看到失败 |
+| `confusables.py` 文件头写明「⻑→長」是自己定的 | 文档，没有测试 |
+
+| 命令 | 结果 |
+|---|---|
+| `uv run pytest tests/unit` | 1258 passed |
+| `uv run pytest` review_{decide,read,privacy}、profile_reviews、profile_proposals、author_profiles | 307 passed |
+| `uv run ruff check .`、`ruff format --check .`、`mypy .`、`make api-contract` | 通过 |
+| `pnpm --dir apps/web exec vitest run --maxWorkers=2` | 4120 passed |
+| `tsc --noEmit`、`eslint .`、`prettier --check .` | 通过 |
+| `make e2e`，只跑 post-quality | 7 passed；文章页首屏脚本 153064 字节，和改之前一样 |
+
+推送以后又合了一次 `origin/main`（`ae956957`，PR 47、50、51），因为 `main.py` 的一行导入冲突，GitHub 不跑检查。两边的导入都留下。合并后的代码上：后端单元 1288 passed；author_and_reader、admin_access、author_leave、author_export、migrations、profile_proposals、profile_reviews 319 passed；Vitest 4148 passed；类型、格式通过。
+
+再合 `cf722aa4`（PR 52，含 main、PR 56、57、58、59、60、61 与中英文字表的检查）。冲突只在生成的客户端，重新生成；迁移仍是 `0020`。新加的文字都在 `blog-admin/messages.ts` 与 `post-authoring/messages.ts`，两份已在字表检查的名单里，没有新的字表文件。
+
+| 命令（合并后的代码） | 结果 |
+|---|---|
+| Vitest 全部 | 109 个文件，3980 passed（含 `message-tables.test.ts`） |
+| 后端 16 个集成测试文件 | 640 passed、3 failed：PR 59、60 带来的三条在通过文章时没有资料、没带 `profileSeen`。补上，断言没有改；两个文件重跑 73 passed |
+| `make e2e`，blog-admin、profile-review、post-quality | 34 passed、1 failed：「还没有填笔名」和按钮之间实际是 0px，写作页的样式盖过了它。改好后 blog-admin 重跑 20 passed |
+| 文章页首屏脚本 | 152903 字节，上限 153600 |
+| 类型、lint、格式、接口契约 | 通过 |
+
+审核页的截图重拍了 8 张：`review-page-profile-{zh,en}-{390,1280}.png`、`review-page-uncommon-{zh,en}-{390,1280}.png`。
+
 ### 留给人处理的
 
 - 没有资料行的作者自己也建不了资料（`add-open-writing` 之前），「填好以后才能通过」在那之前做不到。

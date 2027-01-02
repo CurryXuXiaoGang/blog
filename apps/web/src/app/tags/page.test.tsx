@@ -15,7 +15,7 @@ vi.mock('next/navigation', async (importOriginal) => ({
 const listTagsMock = vi.mocked(listTags)
 const listPostsMock = vi.mocked(listPosts)
 
-type Search = { name?: string | string[]; page?: string | string[] }
+type Search = { name?: string | string[]; page?: string | string[]; sort?: string | string[] }
 
 const UNREADABLE = '文章暂时读不出来，请稍后重试'
 
@@ -29,6 +29,9 @@ function post(slug: string, title: string, language: 'zh' | 'en' = 'zh') {
     publishedAt: '2026-12-26T17:00:00Z',
     updatedAt: '2026-12-26T17:00:00Z',
     readingMinutes: 6,
+    tags: [] as string[],
+    views: null as number | null,
+    likes: null as number | null,
     author: null,
     language,
   }
@@ -38,8 +41,13 @@ function givenTags(...items: { name: string; count: number }[]) {
   listTagsMock.mockResolvedValue({ data: { items } } as never)
 }
 
-function givenPosts(items: ReturnType<typeof post>[], total = items.length, page = 1) {
-  listPostsMock.mockResolvedValue({ data: { items, page, pageSize: 10, total } } as never)
+function givenPosts(
+  items: ReturnType<typeof post>[],
+  total = items.length,
+  page = 1,
+  sorts?: string[],
+) {
+  listPostsMock.mockResolvedValue({ data: { items, page, pageSize: 10, total, sorts } } as never)
 }
 
 /** What an API from before tags, a failing one and an unreachable one answer. */
@@ -385,4 +393,408 @@ describe('标签页的简介与规范地址', () => {
       expect(result.robots).toBeUndefined()
     },
   )
+})
+
+describe('分类页', () => {
+  const metadata = (search: Search) => generateMetadata({ searchParams: Promise.resolve(search) })
+  const SITE = 'https://blog.curryxu.com'
+  const addressOf = (name: string) => `/tags?${new URLSearchParams({ name })}`
+  const h2 = () => screen.getByRole('heading', { level: 2 })
+  const nav = () => screen.getByRole('navigation', { name: '分类' })
+  const current = () =>
+    within(nav())
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('aria-current') === 'page')
+      .map((link) => link.textContent)
+
+  beforeEach(() => vi.stubEnv('PUBLIC_SITE_URL', undefined))
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each([['硬件'], ['生活']])(
+    '分类页 / 没有文章的分类：%s 显示版式与「还没有文章」',
+    async (name) => {
+      givenTags()
+      givenPosts([])
+      await renderTags({ name })
+
+      // The list is asked too: only its answer says whether there are tabs.
+      expect(listPostsMock).toHaveBeenCalledTimes(1)
+      expect(h1()).toHaveTextContent(/^博客$/)
+      expect(h2()).toHaveTextContent(name)
+      expect(current()).toEqual([name])
+      expect(within(nav()).getAllByRole('link')).toHaveLength(12)
+      expect(screen.getByRole('search')).toBeInTheDocument()
+      expect(screen.getByText('还没有文章')).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
+      expect(document.title).toBe(`${name} · curryxu`)
+      expect((await metadata({ name })).alternates?.canonical).toBe(`${SITE}${addressOf(name)}`)
+    },
+  )
+
+  it('分类页 / 没有文章的分类：第 2 页是 404', async () => {
+    givenTags()
+    givenPosts([])
+    const search = { name: '硬件', page: '2' }
+    await expect(open(search)).rejects.toMatchObject({ digest: expect.stringContaining('404') })
+    // Counted before the metadata: outside a request, nothing shares the read with it.
+    expect(listPostsMock).toHaveBeenCalledTimes(1)
+    expect(await tab(search)).toBeUndefined()
+  })
+
+  it('分类页 / 两次读取之间下线了：显示「还没有文章」而不是 404', async () => {
+    givenTags({ name: 'AI', count: 1 })
+    givenPosts([])
+    await renderTags({ name: 'AI' })
+
+    expect(screen.getByText('还没有文章')).toBeInTheDocument()
+    expect(current()).toEqual(['AI'])
+  })
+
+  it.each([['ai'], ['ＡＩ'], ['AI']])(
+    '分类页 / 写法不同只有一个规范地址：name=%s',
+    async (name) => {
+      givenTags({ name: 'ai', count: 1 })
+      givenPosts([post('a', '甲')])
+      await renderTags({ name })
+
+      expect(listPostsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ query: { tag: name, page: 1 } }),
+      )
+      expect(h2()).toHaveTextContent(/^AI$/)
+      expect(screen.getByRole('heading', { level: 3, name: '甲' })).toBeInTheDocument()
+      const result = await metadata({ name })
+      expect(result.title).toBe('AI · curryxu')
+      expect(result.description).toBe('按标签浏览博客文章。')
+      expect(result.openGraph).toMatchObject({ title: 'AI', url: `${SITE}/tags?name=AI` })
+      expect(result.alternates?.canonical).toBe(`${SITE}/tags?name=AI`)
+    },
+  )
+
+  it('分类页 / 第二页：当前项不变，canonical 带页码', async () => {
+    givenTags({ name: 'AI', count: 11 })
+    givenPosts([post('a', '甲')], 11, 2)
+    await renderTags({ name: 'AI', page: '2' })
+
+    expect(current()).toEqual(['AI'])
+    expect(screen.getByRole('link', { name: '上一页' })).toHaveAttribute(
+      'href',
+      '/tags?name=AI&page=1',
+    )
+    expect((await metadata({ name: 'AI', page: '2' })).alternates?.canonical).toBe(
+      `${SITE}/tags?name=AI&page=2`,
+    )
+  })
+
+  it('分类页 / 第二页：分页链接沿用请求里的写法', async () => {
+    givenTags({ name: 'AI', count: 11 })
+    givenPosts([post('a', '甲')], 11, 2)
+    await renderTags({ name: 'ａｉ', page: '2' })
+
+    expect(current()).toEqual(['AI'])
+    expect(screen.getByRole('link', { name: '上一页' })).toHaveAttribute(
+      'href',
+      `${addressOf('ａｉ')}&page=1`,
+    )
+  })
+
+  it.each([['3'], ['0'], ['abc']])('分类页 / 第二页：page=%s 超出范围是 404', async (page) => {
+    givenTags({ name: 'AI', count: 11 })
+    givenPosts([], 11)
+    await expectNotFound({ name: 'AI', page })
+  })
+
+  async function expectReadFailed(search: Search, here: string) {
+    await renderTags(search)
+
+    expect(h1()).toHaveTextContent(/^博客$/)
+    expect(h2()).toHaveTextContent(/^AI$/)
+    expect(current()).toEqual(['AI'])
+    expect(within(nav()).getAllByRole('link')).toHaveLength(12)
+    expect(screen.getByText(UNREADABLE)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '重试' })).toHaveAttribute('href', here)
+    expect(screen.queryByText('还没有文章')).not.toBeInTheDocument()
+    expect(document.title).toBe('AI · curryxu')
+    const result = await metadata(search)
+    expect(result.title).toBe('AI · curryxu')
+    expect(result.alternates).toBeUndefined()
+    expect(result.openGraph).toBeUndefined()
+    expect(result.robots).toBeUndefined()
+  }
+
+  it.each(FAILURES)('分类页 / 读取失败（%s）：分类仍在，提示与重试', async (_, answer) => {
+    listTagsMock.mockResolvedValue(answer as never)
+    // An API from before tags ignores `tag` and answers with every article.
+    givenPosts([post('a', '别的文章')])
+    await expectReadFailed({ name: 'AI' }, '/tags?name=AI')
+
+    expect(screen.queryByText('别的文章')).not.toBeInTheDocument()
+    expect(listPostsMock).not.toHaveBeenCalled()
+  })
+
+  it('分类页 / 读取失败：只有文章读不到', async () => {
+    givenTags({ name: 'AI', count: 1 })
+    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+    await expectReadFailed({ name: 'AI' }, '/tags?name=AI')
+  })
+
+  it('分类页 / 读取失败：第 2 页的「重试」带页码', async () => {
+    givenTags({ name: 'AI', count: 11 })
+    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+    await expectReadFailed({ name: 'AI', page: '2' }, '/tags?name=AI&page=2')
+  })
+
+  const ON = ['latest', 'likes']
+  const sortNav = (name = '排序') => screen.queryByRole('navigation', { name })
+  const tabs = (name = '排序') =>
+    within(sortNav(name)!)
+      .getAllByRole('link')
+      .map((link) => [
+        link.textContent,
+        link.getAttribute('href'),
+        link.getAttribute('aria-current'),
+      ])
+
+  it('最新与最热页签 / 在分类里看最热：按点赞数问接口，页签、翻页与规范地址', async () => {
+    const search = { name: 'ai', sort: 'hot', page: '2' }
+    givenTags({ name: 'AI', count: 21 })
+    givenPosts([post('a', '甲')], 21, 2, ON)
+    await renderTags(search)
+
+    expect(listPostsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { tag: 'ai', page: 2, sort: 'likes' } }),
+    )
+    expect(current()).toEqual(['AI'])
+    expect(tabs()).toEqual([
+      ['最新', '/tags?name=ai', null],
+      ['最热', '/tags?name=ai&sort=hot', 'page'],
+    ])
+    expect(screen.getByRole('link', { name: '上一页' })).toHaveAttribute(
+      'href',
+      '/tags?name=ai&sort=hot&page=1',
+    )
+    expect(screen.getByRole('link', { name: '下一页' })).toHaveAttribute(
+      'href',
+      '/tags?name=ai&sort=hot&page=3',
+    )
+    // The heading stays the category's name, for screen readers only.
+    expect(h2()).toHaveTextContent(/^AI$/)
+    expect(h2().className).toMatch(/srOnly/)
+    expect(document.title).toBe('AI · 最热 · curryxu')
+    const result = await metadata(search)
+    expect(result.title).toBe('AI · 最热 · curryxu')
+    expect(result.alternates?.canonical).toBe(`${SITE}/tags?name=AI&sort=hot&page=2`)
+  })
+
+  it('最新与最热页签 / 在分类里看最热：「最新」是当前项，问接口不带 sort', async () => {
+    givenTags({ name: 'AI', count: 1 })
+    givenPosts([post('a', '甲')], 1, 1, ON)
+    await renderTags({ name: 'AI' })
+
+    expect(listPostsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ query: { tag: 'AI', page: 1 } }),
+    )
+    expect(tabs()).toEqual([
+      ['最新', '/tags?name=AI', 'page'],
+      ['最热', '/tags?name=AI&sort=hot', null],
+    ])
+    expect(h2().className).toMatch(/srOnly/)
+  })
+
+  it.each([
+    ['zh-CN', 'zh', 'AI · 最热', '最热'],
+    ['en-US', 'en', 'AI · Most liked', 'Most liked'],
+  ] as const)(
+    '排行榜与最热的元信息 / 规范地址与分享字段、英文的说明与分享标题：分类最热 %s',
+    async (accept, lang, ogTitle, tabName) => {
+      givenRequest(accept)
+      givenTags({ name: 'AI', count: 1 })
+      givenPosts([post('a', '甲')], 1, 1, ON)
+      const search = { name: 'ai', sort: 'hot', page: '1' }
+      render(<LanguageProvider initialLang={lang}>{await open(search)}</LanguageProvider>)
+
+      expect(screen.getByRole('link', { name: tabName })).toHaveAttribute('aria-current', 'page')
+      expect(document.title).toBe(`${ogTitle} · curryxu`)
+      const latest = await metadata({ name: 'ai' })
+      const hot = await metadata(search)
+      expect(hot.title).toBe(`${ogTitle} · curryxu`)
+      expect(hot.openGraph).toMatchObject({
+        title: ogTitle,
+        url: `${SITE}/tags?name=AI&sort=hot`,
+        description: latest.description,
+        images: [{ url: `${SITE}/og-default.png` }],
+      })
+      expect(hot.description).toBe(latest.description)
+      expect(hot.alternates?.canonical).toBe(`${SITE}/tags?name=AI&sort=hot`)
+      expect(hot.robots).toBeUndefined()
+    },
+  )
+
+  it.each([[{ name: '硬件' }], [{ name: '硬件', sort: 'hot' }]])(
+    '最新与最热页签 / 没有文章的分类：%j 有页签与「还没有文章」',
+    async (search) => {
+      givenTags()
+      givenPosts([], 0, 1, ON)
+      await renderTags(search)
+
+      expect(tabs().map(([text]) => text)).toEqual(['最新', '最热'])
+      expect(screen.getByText('还没有文章')).toBeInTheDocument()
+    },
+  )
+
+  it('最新与最热页签 / 没有文章的分类：列表读不到时说读不出来，不说「还没有文章」', async () => {
+    givenTags()
+    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+    await renderTags({ name: '硬件' })
+
+    expect(screen.getByText(UNREADABLE)).toBeInTheDocument()
+    expect(screen.queryByText('还没有文章')).not.toBeInTheDocument()
+    expect(sortNav()).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '重试' })).toHaveAttribute('href', addressOf('硬件'))
+    expect((await metadata({ name: '硬件' })).alternates).toBeUndefined()
+  })
+
+  it.each([
+    ['接口回 404', { error: {}, response: new Response(null, { status: 404 }) }],
+    ['旧接口没有 sorts', { data: { items: [], page: 1, pageSize: 10, total: 0 } }],
+    [
+      '接口只提供 latest',
+      { data: { items: [], page: 1, pageSize: 10, total: 0, sorts: ['latest'] } },
+    ],
+  ])('最新与最热页签 / 关着：分类的 sort=hot 在%s时是 404', async (_, answer) => {
+    givenTags({ name: 'AI', count: 1 })
+    listPostsMock.mockResolvedValue(answer as never)
+    await expectNotFound({ name: 'AI', sort: 'hot' })
+  })
+
+  it.each(['latest', 'x', '', ['hot', 'hot']])(
+    '最新与最热页签 / 每份列表一个地址：分类的 sort=%j 是 404，不问接口',
+    async (sort) => {
+      await expectNotFound({ name: 'AI', sort })
+      expect(listTagsMock).not.toHaveBeenCalled()
+      expect(listPostsMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['hot', 'latest', 'x'])(
+    '最新与最热页签 / 每份列表一个地址：分类以外的标签带 sort=%s 是 404',
+    async (sort) => {
+      givenTags({ name: '示例', count: 1 })
+      givenPosts([post('a', '甲')], 1, 1, ON)
+      await expectNotFound({ name: '示例', sort })
+    },
+  )
+
+  it('最新与最热页签 / 每份列表一个地址：分类以外的标签页没有页签', async () => {
+    givenTags({ name: '示例', count: 1 })
+    givenPosts([post('a', '甲')], 1, 1, ON)
+    await renderTags({ name: '示例' })
+
+    expect(sortNav()).not.toBeInTheDocument()
+  })
+
+  it('最新与最热页签 / 每份列表一个地址：标签总表不认 sort', async () => {
+    givenTags({ name: 'AI', count: 1 })
+    await renderTags({ sort: 'x' })
+
+    expect(h1()).toHaveTextContent('标签')
+    expect((await metadata({ sort: 'x' })).alternates?.canonical).toBe(`${SITE}/tags`)
+  })
+
+  it.each([['tags'], ['posts']])(
+    '最新与最热页签 / 在分类里看最热：%s 接口读不到时没有页签，「重试」带 sort 与 page',
+    async (failing) => {
+      const failure = { error: new TypeError('fetch failed') } as never
+      const search = { name: 'AI', sort: 'hot', page: '2' }
+      givenTags({ name: 'AI', count: 11 })
+      if (failing === 'tags') listTagsMock.mockResolvedValue(failure)
+      listPostsMock.mockResolvedValue(failure)
+      await renderTags(search)
+
+      expect(h2()).toHaveTextContent(/^AI$/)
+      expect(sortNav()).not.toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '重试' })).toHaveAttribute(
+        'href',
+        '/tags?name=AI&sort=hot&page=2',
+      )
+      expect(document.title).toBe('AI · 最热 · curryxu')
+      const result = await metadata(search)
+      expect(result.title).toBe('AI · 最热 · curryxu')
+      expect(result.alternates).toBeUndefined()
+      expect(result.openGraph).toBeUndefined()
+      expect(result.robots).toBeUndefined()
+    },
+  )
+
+  it('分类页 / 名称里带分类名的标签仍是标签页', async () => {
+    givenTags({ name: 'AI 工具', count: 1 })
+    givenPosts([post('a', '甲')])
+    await renderTags({ name: 'AI 工具' })
+
+    expect(h1()).toHaveTextContent('标签：AI 工具')
+    expect(screen.queryByRole('navigation', { name: '分类' })).not.toBeInTheDocument()
+    givenTags()
+    await expectNotFound({ name: 'AI 工具' })
+  })
+
+  it.each([
+    ['zh-CN', 'zh', '软件 · curryxu'],
+    ['en-US', 'en', 'Software · curryxu'],
+  ] as const)('浏览页的语言与标题 / 分类的标题随语言：%s', async (accept, lang, title) => {
+    givenRequest(accept)
+    givenTags({ name: '软件', count: 1 })
+    givenPosts([post('a', '甲')])
+    render(<LanguageProvider initialLang={lang}>{await open({ name: '软件' })}</LanguageProvider>)
+
+    expect(document.title).toBe(title)
+    expect(await tab({ name: '软件' })).toBe(title)
+  })
+
+  it('分类导航 / 还没有的功能不出现', async () => {
+    givenTags({ name: '生活', count: 1 })
+    givenPosts([post('a', '甲')])
+    const { container } = await renderTags({ name: '生活' })
+
+    expect(container).not.toHaveTextContent(/喜欢/)
+  })
+
+  const rankingLink = () => within(nav()).queryByRole('link', { name: '排行榜' })
+
+  it('分类导航 / 中文界面：阅读量开着时分类页有「排行榜」', async () => {
+    givenTags({ name: '生活', count: 1 })
+    givenPosts([post('a', '甲')], 1, 1, ['latest', 'views'])
+    await renderTags({ name: '生活' })
+
+    expect(rankingLink()).toHaveAttribute('href', '/ranking')
+    expect(current()).toEqual(['生活'])
+  })
+
+  it.each([
+    [
+      '接口不提供 views',
+      { data: { items: [], page: 1, pageSize: 10, total: 0, sorts: ['latest'] } },
+    ],
+    ['旧接口没有 sorts', { data: { items: [], page: 1, pageSize: 10, total: 0 } }],
+    ['列表读不到', { error: new TypeError('fetch failed') }],
+  ])('分类导航 / 阅读量关着：分类页在%s时没有「排行榜」', async (_, answer) => {
+    givenTags({ name: '生活', count: 1 })
+    listPostsMock.mockResolvedValue(answer as never)
+    await renderTags({ name: '生活' })
+
+    expect(rankingLink()).not.toBeInTheDocument()
+  })
+})
+
+describe('列表每项的内容', () => {
+  it('列表每项的内容 / 标签页：有标签链接，没有日期', async () => {
+    givenTags({ name: '示例', count: 1 })
+    givenPosts([{ ...post('a', '甲'), tags: ['树莓派'] }])
+    await renderTags({ name: '示例' })
+
+    const item = screen.getByRole('listitem')
+    expect(within(item).getByRole('link', { name: '树莓派' })).toHaveAttribute(
+      'href',
+      `/tags?${new URLSearchParams({ name: '树莓派' })}`,
+    )
+    expect(item.querySelector('time')).toBeNull()
+  })
 })

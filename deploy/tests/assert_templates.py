@@ -992,6 +992,7 @@ def test_app_api_environment_and_secrets_exact():
         {'Name': 'DB_NAME', 'Value': 'blog'},
         {'Name': 'DB_PORT', 'Value': '5432'},
         {'Name': 'MEDIA_BUCKET', 'Value': {'Ref': 'MediaBucketName'}},
+        {'Name': 'VIEW_COUNT_ENABLED', 'Value': 'true'},
     ], 'api 环境变量不符：{}'.format(api.get('Environment'))
     assert sorted(api.get('Secrets', []), key=lambda e: e.get('Name', '')) == [
         # 条件项没有 Name，排在最前

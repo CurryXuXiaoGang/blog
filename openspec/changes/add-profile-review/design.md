@@ -33,8 +33,8 @@
 - **D8 从第一次成功改算起 24 小时最多改 10 次，进程内计数**；没存成就还回去，和提交次数同一种做法 —— 协调者没有单独定，Agent 自定 —— BR-11。改回公开的那一份也算一次。
 - **D9 资料开始等待时记同一行 `review_submitted`，已在等待时再改不记；从未公开过的作者改资料不记** —— 站长同样要知道 —— Agent 自定；逐字相同、不带编号是协调者决定。
 - **D10 保留名**：规格里的 25 个，整个名字相同才拦 —— 协调者决定，2027-01-02（unsigned、站長、管理員、网站管理员、客服、系统、system、moderator、staff、root 是后补的；「作者」「author」「编辑」「editor」不加）。站长只受「已注销的作者」「former author」限制，和以前一样。
-- **D11 形近字母用 Unicode 官方的表** `https://www.unicode.org/Public/security/latest/confusables.txt`（UTS #39，版本 18.0.0，2026-08-06）——「用官方表、不加依赖时只收用得到的」是协调者决定。收录规则（Agent 自定）：来源字符是拉丁、西里尔、希腊字母，规范分解不变，映射结果也全是这三种字母的 291 行；ASCII 里的 `0→O`、`1→l`、`I→l`、`m→rn`、`|→l` 5 行；保留名用得到的三个汉字 `⻓→长`、`⻑→長`（U+2ED1，Agent 自定）、`末→未`。全角字母和数学字母由兼容分解处理。表写成 `confusables.py`，文件头写明网址、版本和收录规则；Unicode 许可证放进 `LICENSES/`。
-- **D12 比法** `alike(new, old)`：对原样、`casefold`、`upper`、`title` 四种写法各算一个骨架（规范分解 → 换形近字 → 兼容分解 → 再换一次 → 去掉空格、横线、下划线、点和 U+FE0F，以及类别不算横线或点、看着却一样的 U+2212、U+02D7、U+2043、U+2219、U+22C5（Agent 自定）；去完是空的就不去），一方的原样骨架等于另一方任一骨架，或者两边 `casefold` 的骨架再 `casefold` 后相等，就算同名 —— 备选：把 I、i、l 全部当成一个字母（会把「Ali」和「All」算成重名）—— Agent 自定。重音不去掉，「José」和「Jose」是两个名字。用小脚本在 43 个冒名写法和 46 个正常名字上核对过：没有漏拦，没有误伤，正常名字两两不撞。
+- **D11 形近字母用 Unicode 官方的表** `https://www.unicode.org/Public/security/latest/confusables.txt`（UTS #39，版本 18.0.0，2026-08-06）——「用官方表、不加依赖时只收用得到的」是协调者决定。收录规则（Agent 自定）：来源字符是拉丁、西里尔、希腊字母，规范分解不变，映射结果也全是这三种字母的 291 行；ASCII 里的 `0→O`、`1→l`、`I→l`、`m→rn`、`|→l` 5 行；保留名用得到的三个汉字 `⻓→长`、`末→未`，和官方表里没有、自己定的 `⻑→長`（U+2ED1，Agent 自定）。全角字母和数学字母由兼容分解处理。表写成 `confusables.py`，文件头写明网址、版本和收录规则；Unicode 许可证放进 `LICENSES/`。
+- **D12 比法** `alike(new, old)`：对原样、`casefold`、`upper`、`title` 四种写法各算一个骨架（规范分解 → 换形近字 → 兼容分解 → 再换一次 → 去掉空格、横线、下划线、点和 U+FE0F，以及类别不算横线或点、看着却一样的字，见 D32；去完是空的就不去），一方的原样骨架等于另一方任一骨架，或者两边 `casefold` 的骨架再 `casefold` 后相等，就算同名 —— 备选：把 I、i、l 全部当成一个字母（会把「Ali」和「All」算成重名）—— Agent 自定。重音不去掉，「José」和「Jose」是两个名字。用小脚本在 43 个冒名写法和 46 个正常名字上核对过：没有漏拦，没有误伤，正常名字两两不撞。
 - **D13 和别人比时在 Python 里逐个比，先拿查重锁 `pen-names`** —— 备选：把骨架存成一列 —— 换表就得重算存量；作者最多几百个，每个名字约 5 微秒 —— Agent 自定。笔名没变时不比，免得只改简介也报重名。`lower(name)` 的唯一索引留着做第二道保险。
 - **D14 站长改笔名只受原来的唯一索引限制，不按形近比；但笔名变了也先拿 `pen-names`**（不拿的话，站长和作者同时互换笔名会在索引上互相等）—— 「站长自己不受限制」是协调者决定，落到这一步是 Agent 自定。之后别人等待通过的或第一篇要公开的笔名若与新笔名形近，通过时得到 `name_taken`；已经公开的不受影响。
 - **D15 通过时也拿 `pen-names`** —— 备选：只靠唯一索引（挡不住形近）—— Agent 自定。只在笔名要变或第一次公开时比。
@@ -54,6 +54,10 @@
 - **D29 审核页写明会一起公开的资料** —— 只在第一篇，或者有等待通过的修改时，在文章信息下面多一块：笔名、主页地址、简介，改过的写出现在公开的是什么；混用字母时提示；确认框用将要公开的笔名 —— 备选：只把 `seen` 原样交回（站长会通过他没看到的简介和新笔名）—— 这就是「站长通过的就是他看到的那一份」 —— 协调者决定，2027-01-02；文字给主人看过之前都算草稿。
 - **D30 提醒邮件的封数按实际的固定窗口写**：提交和改资料各 10 次、分开计时，一对窗口合起来最多 20 封，清零前后任意 24 小时最多 40 封。plan Task 8 写的「24 小时最多 20 封」不够准确，`deploy/README.md` 没照抄 —— Agent 自定。
 - **D31 审核页的几处细节**：署名一行写将要公开的笔名（规格要求先按公开后的样子显示）；资料变了以后，新内容读到之前「通过并发布」不能点，免得通过没看过的；没有资料时一打开就写明原因、不能点通过，不等站长点了才说 —— Agent 自定。
+- **D32 看着是点、横线或下划线的字都忽略；「ı 加点」「i 加点」都当成 i** —— 官方表里映射到点、横线、下划线而原来没忽略的一共 48 个：35 个直接忽略；阿拉伯文的两个零 ٠ ۰ 在名字里没有别的阿拉伯文字时忽略，有就是数字；11 个是文字（一、ー、ㅡ 等，以及布希德、巴塔克、科普特字母），不忽略 —— 独立复查发现，协调者要求，2027-01-02；两个零的分法 Agent 自定。只并小写字母上的点：「İbrahim」和「Ibrahim」仍是两个名字。
+- **D33 少见文字的提示 `uncommonLetters`，只提示不拦** —— 名字里有字母不属于中文、日文、韩文、拉丁、西里尔、希腊，或者用了小型大写、方框和圆圈里的字母；和混用字母同时成立时只显示混用那一句 —— 协调者决定，2027-01-02。圆圈字母一起算、旗帜用的两个字母连着算一面旗不提示，是 Agent 自定。泰文、阿拉伯文、希伯来文等名字也会有这句提示。
+- **D34 新页面读到旧后端的答复时**（发布的几分钟里，没有 `profile` 这一项）：别的照常显示，「通过并发布」不能点，写明网站正在更新 —— 协调者要求，2027-01-02；那句文字 Agent 自定。
+- **D35 文章全下线以后 `current` 是 null**：读者现在看不到笔名和简介，不写「现在公开的是」 —— 协调者要求，2027-01-02。
 
 **新增存储（全部）**：`author_profiles` 加四个可空列：`proposed_name`、`proposed_bio`、`proposed_at`、`proposal_reason`。三种情况之一：四列全空；等待通过（前三列有值）；被退回（笔名、简介、原因有值，`proposed_at` 清空）。部分唯一索引：等待通过的 `lower(proposed_name)`。通过、改回公开的那一份时清空；退出与注销时整行删除。次数在进程内存里，按账号编号，满 24 小时清掉。
 
@@ -64,9 +68,9 @@
 | 接口 | 谁 | 变化 |
 |---|---|---|
 | `GET/PUT /api/v1/admin/profile` | 作者本人 | 多 `proposal: {name, bio, state: pending 或 returned, reason} 或 null`、`isPublic`、`awaitsFirstPost`；PUT 多 429 `profile_limit`（`params.limit`、Retry-After） |
-| `GET /api/v1/admin/reviews/{id}` | 站长 | 多 `profile: {handle, name, bio, current: {name, bio} 或 null, seen, changed, first, mixedScripts} 或 null`（没有资料行时 null） |
+| `GET /api/v1/admin/reviews/{id}` | 站长 | 多 `profile: {handle, name, bio, current: {name, bio} 或 null, seen, changed, first, mixedScripts, uncommonLetters} 或 null`（没有资料行时 null） |
 | `POST /api/v1/admin/reviews/{id}/approve` | 站长 | 正文 `{profileSeen}` 必填；409 `profile_changed`、`profile_missing`，400 `name_taken` |
-| `GET /api/v1/admin/profile-reviews` | 站长 | `{items: [{profileId, handle, current: {name, bio}, proposed: {name, bio}, seen, proposedAt, mixedScripts}], page, pageSize, total}`，最早的在前 |
+| `GET /api/v1/admin/profile-reviews` | 站长 | `{items: [{profileId, handle, current: {name, bio}, proposed: {name, bio}, seen, proposedAt, mixedScripts, uncommonLetters}], page, pageSize, total}`，最早的在前 |
 | `POST /api/v1/admin/profile-reviews/approve`、`/return` | 站长 | 正文 `{profileId, seen}`、`{profileId, seen, reason}`，204；409 `review_gone`、400 `name_taken`、429 `profile_busy`、`writer_leaving` |
 
 通过接口的正文是不兼容的改动：线上还没有页面用它，也没有别的作者，所以不留旧写法。
@@ -81,7 +85,7 @@
 | 还没有文章公开过 | 笔名、主页地址和简介会在第一篇文章通过时一起公开。 | Your pen name, page address and bio become public when your first post is approved. |
 | 被退回 | 需要修改（已有）加站长写的原因 | Changes needed（已有） |
 | 次数用完 | 24 小时内最多改 {n} 次资料，{time} 以后可以再改 | You can change your profile up to {n} times in 24 hours. You can change it again after {time}. |
-| 给后台：资料变了 | 作者刚改了资料，请重新看一遍再决定 | The writer has just changed their profile. Please look at it again before you decide. |
+| 给后台：资料变了 | 作者刚改了资料，请重新看一遍再决定 | The author has just changed their profile. Please look at it again before you decide. |
 | 给后台：有别的操作 | 有别的操作正在处理这份资料，请稍后再试 | Something else is being done with this profile. Please try again shortly. |
 | 给后台：作者没有资料 | 这位作者还没有填笔名，填好以后才能通过 | This author hasn’t set a pen name yet. You can approve this once they have. |
 
@@ -94,9 +98,11 @@
 | 简介是空的 | 没有填 | Not filled in |
 | 改过的那一行 | 现在公开的是「{text}」 | Readers now see “{text}” |
 | 改过，原来是空的 | 现在公开的是空的 | Readers now see nothing here |
-| 混用字母 | 这个笔名混用了两种以上字母，长得一样的字可能不是同一个。 | This pen name mixes letters from more than one alphabet. Letters that look the same may not be. |
+| 混用字母 | 这个笔名混用了两种以上字母，长得一样的字可能不是同一个。 | This pen name mixes letters from more than one alphabet. Some letters may look the same but be different characters. |
+| 少见文字 | 这个笔名用了少见的文字，看起来可能像别的名字。 | This pen name uses uncommon characters, so it may look like a different name. |
+| 发布的几分钟里，读到旧后端的答复 | 网站正在更新，请过几分钟刷新页面再通过。 | The site is being updated. Refresh this page in a few minutes to approve this. |
 | 确认框，有资料一起公开时 | 笔名「{name}」、主页地址和简介会一起公开。（PR 58 已有） | The pen name “{name}”, the author page address and the bio become public too.（PR 58 已有） |
-| 笔名被占用 | 这个笔名已经被别人用了，没有发布。可以退回，请作者换一个。 | Someone else already uses this pen name, so it wasn’t published. You can return it and ask the writer for another one. |
+| 笔名被占用 | 这个笔名已经被别人用了，没有发布。可以退回，请作者换一个。 | Someone else already uses this pen name, so it wasn’t published. You can return it and ask the author for another one. |
 
 ## Baseline Compliance
 
@@ -119,7 +125,7 @@
 ## Risks / Trade-offs
 
 - [作者改名后以为立刻生效] → 资料页和编辑页都写明。
-- [形近表没收的文字，如切罗基字母、希伯来字母] → 站长审的时候有混用提示；整个名字都用那种字母时没有提示，靠站长看。
+- [形近表没收的文字，如切罗基字母、希伯来字母] → 站长审的时候有混用或少见文字的提示，靠站长看。
 - [Python 自带的 Unicode 是 16.0，更新的表情算未分配，会被拒绝] → 升级 Python 后自动放开。
 - [名字被没公开过的作者占着时，站长也不能用] → 和现在一样；站长可以让他改，或停掉他的写作（`add-open-writing`）。
 - [开始写作时主页地址查重，会让人知道某个没公开的地址有人占了] → 只泄露「被占用」，接受。

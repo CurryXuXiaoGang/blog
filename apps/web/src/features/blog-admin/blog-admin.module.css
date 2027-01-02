@@ -106,6 +106,14 @@ details.panel.panel[open] {
   user-select: none;
 }
 
+/*
+ * Why the button below it does nothing. Twice the class, as for the panel above: the writing pages'
+ * text has no room of its own, and may come later.
+ */
+.why.why {
+  margin-bottom: var(--space-4);
+}
+
 .decide {
   justify-content: flex-end;
 }

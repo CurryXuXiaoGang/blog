@@ -52,11 +52,12 @@ class ReviewedProfile(CamelModel):
     handle: str
     name: str
     bio: str
-    current: ProfileText | None  # what readers see now, if that is something else
+    current: ProfileText | None  # what readers see now, if they see any and it is something else
     seen: str  # sent back with the approval: which profile was read
     changed: bool
     first: bool  # no post of the writer's was ever public
     mixed_scripts: bool
+    uncommon_letters: bool  # the name has letters few names here are written in
 
 
 class ProfileInput(CamelModel):

@@ -4,17 +4,28 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content import services
-from app.content.models import PostStatus
+from app.content.interactions.models import PostFavorite, PostLike, PostViewCount
+from app.content.models import Post, PostStatus
 from app.core.config import Settings
 from app.main import create_app
-from tests.integration.admin_client import WRITER, WRITER_B, admin_client
+from tests.integration.admin_client import (
+    AUTHOR,
+    WRITER,
+    WRITER_B,
+    add_writer,
+    admin_client,
+    build_app,
+    same_app_client,
+    seen_of,
+)
 from tests.integration.posts_factory import make_post, make_profile
 
 _URL = "/api/v1/posts"
@@ -65,6 +76,9 @@ async def test_公开文章列表接口__取最近三篇(client: AsyncClient, db
         "updatedAt": "2026-01-06T08:00:00Z",
         "readingMinutes": 1,
         "language": "zh",
+        "tags": [],
+        "views": None,
+        "likes": None,
     }
     assert "bodyMarkdown" not in response.text
 
@@ -148,6 +162,8 @@ async def test_公开文章列表接口__数据库时区不是UTC时仍给UTC时
         page_size=10,
         public_site_url="https://blog.curryxu.com",
         with_authors=False,
+        with_views=False,
+        with_likes=False,
     )
 
     assert result.items[0].published_at.utcoffset() == timedelta(0)
@@ -450,3 +466,188 @@ async def test_作者资料功能开关__关闭时列表不署名(
     body = (await client.get(_URL)).json()
 
     assert [item["author"] for item in body["items"]] == [None] * 4
+
+
+# Tags, views and likes in the list (add-list-details).
+
+
+def _switches(postgres_url: str, *, views: bool, likes: bool) -> Settings:
+    return Settings(
+        app_env="local",
+        database_url=postgres_url,
+        view_count_enabled=views,
+        reactions_enabled=likes,
+    )
+
+
+async def _counted(session: AsyncSession, post: Post, *, views: int, likes: int) -> None:
+    session.add(PostViewCount(post_id=post.id, views=views))
+    session.add_all(PostLike(post_id=post.id, user_id=f"account-{n}") for n in range(likes))
+    await session.commit()
+
+
+def _numbers(body: dict[str, Any]) -> list[tuple[Any, ...]]:
+    return [(i["slug"], i["title"], i["tags"], i["views"], i["likes"]) for i in body["items"]]
+
+
+async def _jia_and_yi(session: AsyncSession) -> None:
+    """jia, the newer, is tagged, read, liked and once favorited; yi has nothing."""
+    await make_post(session, "yi", published_at=_T)
+    jia = await make_post(
+        session, "jia", published_at=_T + timedelta(days=1), tags=["软件", "树莓派"]
+    )
+    session.add(PostFavorite(post_id=jia.id, user_id="account-favorite"))
+    await _counted(session, jia, views=1204, likes=46)
+
+
+async def test_公开文章列表接口__标签与数字(postgres_url: str, db_session: AsyncSession) -> None:
+    await _jia_and_yi(db_session)
+
+    async with _configured_client(_switches(postgres_url, views=True, likes=True)) as ac:
+        response = await ac.get(_URL)
+
+    assert _numbers(response.json()) == [
+        ("jia", "jia", ["软件", "树莓派"], 1204, 46),
+        ("yi", "yi", [], 0, 0),
+    ]
+    assert all("favorites" not in item for item in response.json()["items"])
+    assert "account-" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("views", "likes", "expected"),
+    [(False, True, [(None, 46), (None, 0)]), (True, False, [(1204, None), (0, None)])],
+)
+async def test_公开文章列表接口__开关关着(
+    postgres_url: str,
+    db_session: AsyncSession,
+    views: bool,
+    likes: bool,
+    expected: list[tuple[int | None, int | None]],
+) -> None:
+    await _jia_and_yi(db_session)
+
+    async with _configured_client(_switches(postgres_url, views=views, likes=likes)) as ac:
+        body = (await ac.get(_URL)).json()
+
+    assert [(item["views"], item["likes"]) for item in body["items"]] == expected
+
+
+async def test_公开文章列表接口__一次查出(postgres_url: str, db_session: AsyncSession) -> None:
+    async def add(first: int, last: int) -> None:
+        for n in range(first, last + 1):
+            post = await make_post(db_session, f"p{n}", published_at=_T + timedelta(days=n))
+            await _counted(db_session, post, views=n, likes=1)
+
+    app = create_app(settings=_switches(postgres_url, views=True, likes=True))
+    statements: list[str] = []
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac,
+    ):
+        engine = app.state.session_factory.kw["bind"].sync_engine
+        event.listen(
+            engine, "before_cursor_execute", lambda _c, _cur, sql, *_: statements.append(sql)
+        )
+
+        async def asked(expected: int) -> int:
+            statements.clear()
+            response = await ac.get(_URL, params={"page_size": 50})
+            assert len(response.json()["items"]) == expected
+            return len(statements)
+
+        await add(1, 10)
+        ten = await asked(10)
+        await add(11, 50)
+        fifty = await asked(50)
+
+    assert ten == fifty > 0
+
+
+@pytest.mark.parametrize("on", [True, False], ids=["开关开着", "开关关着"])
+async def test_公开文章列表接口__没公开的标题标签与数字都不出现(
+    postgres_url: str, db_session: AsyncSession, on: bool
+) -> None:
+    """A draft, a post taken down and a change that waits for review, each read and liked."""
+    await add_writer(db_session, WRITER)
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
+    for slug, status, published_at in (
+        ("draft-slug", PostStatus.DRAFT, None),
+        ("gone-slug", PostStatus.UNPUBLISHED, _T),
+    ):
+        hidden = await make_post(
+            db_session,
+            slug,
+            status=status,
+            published_at=published_at,
+            title=f"hidden {slug}",
+            tags=[f"tag-{slug}"],
+            user_id=WRITER,
+        )
+        await _counted(db_session, hidden, views=7777, likes=3)
+    app = build_app(postgres_url, view_count_enabled=on, reactions_enabled=on)
+    posts, post_id = "/api/v1/admin/posts", str(uuid.uuid4())
+    old = {
+        "slug": "shown",
+        "title": "approved title",
+        "summary": "摘要",
+        "bodyMarkdown": "正文",
+        "tags": ["approved-tag"],
+    }
+    new = old | {"title": "waiting title", "tags": ["waiting-tag"]}
+
+    async with (
+        admin_client(postgres_url, app=app, sub=WRITER) as writer,
+        same_app_client(app, sub=AUTHOR) as owner,
+        same_app_client(app, sub=None) as anonymous,
+    ):
+        draft = await writer.post(posts, json={"id": post_id, **old})
+        sent = await writer.post(
+            f"{posts}/{post_id}/submit", json={"version": draft.json()["version"]}
+        )
+        assert sent.status_code == 200, sent.text
+        (waiting,) = (await owner.get("/api/v1/admin/reviews")).json()["items"]
+        approved = await owner.post(
+            f"/api/v1/admin/reviews/{waiting['submissionId']}/approve",
+            json={"profileSeen": seen_of("jia", "甲")},
+        )
+        assert approved.status_code == 200, approved.text
+        shown = await db_session.get_one(Post, uuid.UUID(post_id))
+        await _counted(db_session, shown, views=12, likes=2)
+        current = (await writer.get(f"{posts}/{post_id}")).json()["version"]
+        saved = await writer.put(f"{posts}/{post_id}", json=new | {"version": current})
+        assert saved.status_code == 200, saved.text
+        sent = await writer.post(
+            f"{posts}/{post_id}/submit", json={"version": saved.json()["version"]}
+        )
+        assert sent.status_code == 200, sent.text
+        response = await anonymous.get(_URL)
+
+    numbers = (12, 2) if on else (None, None)
+    assert response.json()["total"] == 1
+    assert _numbers(response.json()) == [("shown", "approved title", ["approved-tag"], *numbers)]
+    for unseen in (
+        "hidden ",
+        "waiting",
+        "tag-draft",
+        "tag-gone",
+        "draft-slug",
+        "gone-slug",
+    ):
+        assert unseen not in response.text, unseen
+
+
+async def test_公开文章列表接口__curryxu_com读的名字与默认次序(
+    reader: AsyncClient, db_session: AsyncSession
+) -> None:
+    """Guard test, passes as written: the home page of curryxu.com reads these."""
+    await _two_writers(db_session)
+
+    everyone = (await reader.get(_URL)).json()
+    asked: dict[str, str | int] = {"language": "zh", "page_size": 1, "author": "linyi"}
+    one = (await reader.get(_URL, params=asked)).json()
+
+    assert [item["slug"] for item in everyone["items"]] == ["jia-2", "none", "jia-1", "own"]
+    (item,) = one["items"]
+    assert {"title", "summary", "url", "publishedAt", "language", "author"} <= item.keys()
+    assert (item["title"], item["author"]["handle"], one["total"]) == ("jia-2", "linyi", 2)
