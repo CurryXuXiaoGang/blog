@@ -165,6 +165,13 @@ async def list_handles(session: AsyncSession, user_id: str) -> Sequence[str]:
     return (await session.scalars(query)).all()
 
 
+async def lock_profile(session: AsyncSession, user_id: str) -> uuid.UUID | None:
+    """The id of the account's profile, which nobody can newly follow until the transaction
+    ends; None when it has none."""
+    statement = select(AuthorProfile.id).where(_written_by(AuthorProfile.user_id, user_id))
+    return await session.scalar(statement.with_for_update())
+
+
 async def delete_profile(session: AsyncSession, user_id: str) -> None:
     await session.execute(delete(AuthorProfile).where(_written_by(AuthorProfile.user_id, user_id)))
 

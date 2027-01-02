@@ -203,8 +203,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     owner = _settings.author_account_id
     app.state.account_cleanups = list[AccountCleanup](
         [
-            erase_deleted_account,
+            # the author first: the other way round, whom an account follows would be locked
+            # before who follows it, and two notices could deadlock (add-author-follows D29)
             account_cleanup(None if owner is None else owner.get_secret_value()),
+            erase_deleted_account,
         ]
     )
     app.state.feed_rate = WindowCounter(120, 60)  # both addresses, all readers (design D21)

@@ -13,7 +13,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.content.authors.models import AuthorProfile
 from app.content.follows.models import AuthorFollow
@@ -51,19 +51,25 @@ from tests.integration.author_content import (
     working_copy,
 )
 from tests.integration.overlap import overlapped
-from tests.integration.posts_factory import make_post
+from tests.integration.posts_factory import make_post, make_profile
 
 _NOTICES = "/api/v1/internal/account-events"
 _LEAVE = "/api/v1/admin/my-data/leave"
 _FAVORITES = "/api/v1/me/favorites"
 _CLICKS = "/api/v1/me/reactions"
+_FOLLOWS = "/api/v1/me/follows"
 _REACTIONS = ("post_likes", "post_favorites")
 _FAN = STRANGER  # reads, likes and keeps; writes nothing
 
 
 @pytest.fixture
 def app(postgres_url: str) -> FastAPI:
-    return build_app(postgres_url, reactions_enabled=True, author_profiles_enabled=True)
+    return build_app(
+        postgres_url,
+        reactions_enabled=True,
+        author_profiles_enabled=True,
+        author_follows_enabled=True,
+    )
 
 
 @pytest.fixture
@@ -341,8 +347,7 @@ async def test_账号注销后处理作者内容__互相点过赞的两位作者
     await _seed(db_session)
     await _react(db_session, WRITER_B, "hello", "curry-live")
 
-    # both are under way at once, yet notices go one at a time (D29): the second waits for the
-    # first to commit before it erases anything
+    # both really overlap: neither has committed when the other does its erasing
     responses = await overlapped(
         db_session,
         _notify(login_service, WRITER),
@@ -409,6 +414,175 @@ async def test_账号注销后处理作者内容__关注着对方的作者同时
     rows = await stored_rows(db_session)
     assert rows["author_follows"] == []
     assert take_deletion_markers(rows) == [WRITER]
+
+
+async def _waiting_for_locks(
+    session: AsyncSession, requests: int, unless_done: asyncio.Future[httpx.Response] | None = None
+) -> None:
+    waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    for _ in range(1000):  # about ten seconds
+        if unless_done and unless_done.done():
+            return
+        if (await session.execute(waiting)).scalar_one() == requests:
+            return
+        await asyncio.sleep(0.01)
+    pytest.fail("the requests never waited")
+
+
+async def _follows(session: AsyncSession, *pairs: tuple[str, uuid.UUID]) -> None:
+    """Stored one after another, so that the table holds them in this order."""
+    for user_id, author_id in pairs:
+        session.add(AuthorFollow(user_id=user_id, author_id=author_id))
+        await session.commit()
+
+
+async def test_账号注销后处理作者内容__注销_退出_删除自己的数据三方同时(
+    login_service: httpx.AsyncClient,
+    signed_in: dict[str, httpx.AsyncClient],
+    db_session: AsyncSession,
+) -> None:
+    await _seed(db_session)
+    await make_profile(db_session, "sanri", "三日", user_id=_FAN)
+    ids = {
+        user_id: author_id
+        for author_id, user_id in await db_session.execute(
+            select(AuthorProfile.id, AuthorProfile.user_id)
+        )
+    }
+    a, b, c = WRITER, WRITER_B, _FAN
+    # the order in the table is what made each of the three wait for the next one
+    pairs = ((c, a), (c, b), (a, b), (a, c), (b, a), (b, c))
+    await _follows(db_session, *((who, ids[whom]) for who, whom in pairs))
+
+    responses = await overlapped(
+        db_session,
+        _notify(login_service, a),
+        signed_in[b].post(_LEAVE, json={"keepPublished": False, "confirm": True}),
+        signed_in[c].delete("/api/v1/me/data"),
+        table="deleted_accounts",
+    )
+
+    assert [r.status_code for r in responses] == [204, 204, 204], [r.text for r in responses]
+    rows = await stored_rows(db_session)
+    assert [(row["user_id"], row["author_id"]) for row in rows["author_follows"]] == [(b, ids[c])]
+
+
+async def test_账号注销后处理作者内容__一条注销卡住时别人照常完成(
+    login_service: httpx.AsyncClient,
+    signed_in: dict[str, httpx.AsyncClient],
+    db_session: AsyncSession,
+) -> None:
+    await _seed(db_session)
+    await lock_account(db_session, WRITER)  # this one account's, and nothing else
+    stuck = asyncio.ensure_future(_notify(login_service, WRITER))
+    await _waiting_for_locks(db_session, 1)
+
+    async with asyncio.timeout(10):
+        other = await _notify(login_service, _FAN)
+        left = await signed_in[WRITER_B].post(
+            _LEAVE, json={"keepPublished": False, "confirm": True}
+        )
+        followed = await signed_in[AUTHOR].put(
+            _FOLLOWS, json={"handle": "linyi", "following": True}
+        )
+
+    assert not stuck.done()
+    assert (other.status_code, left.status_code, followed.status_code) == (204, 204, 200)
+    await db_session.commit()
+    assert (await stuck).status_code == 204
+
+
+@pytest.mark.parametrize("way", ["删除退出", "注销"])
+async def test_账号注销后处理作者内容__移除作者期间不能新关注他(
+    login_service: httpx.AsyncClient,
+    signed_in: dict[str, httpx.AsyncClient],
+    db_session: AsyncSession,
+    way: str,
+) -> None:
+    await _seed(db_session)
+    author_id = await db_session.scalar(
+        select(AuthorProfile.id).where(AuthorProfile.user_id == WRITER)
+    )
+    assert author_id
+    await _follows(db_session, (AUTHOR, author_id))
+    # the removal is held where it locks the follows
+    await db_session.execute(text("SELECT 1 FROM author_follows FOR UPDATE"))
+    removal = asyncio.ensure_future(_remove_content(way, login_service, signed_in[WRITER]))
+    await _waiting_for_locks(db_session, 1)
+    follow = asyncio.ensure_future(
+        signed_in[_FAN].put(_FOLLOWS, json={"handle": "linyi", "following": True})
+    )
+    await _waiting_for_locks(db_session, 2, unless_done=follow)
+    await db_session.commit()
+
+    async with asyncio.timeout(30):
+        await removal
+        assert (await follow).status_code == 404
+    assert (await stored_rows(db_session))["author_follows"] == []
+
+
+@pytest.mark.parametrize("way", ["删除自己的数据", "退出写作", "注销", "站长注销", "读者注销"])
+async def test_账号注销后处理作者内容__关注记录按账号与作者的顺序锁住(
+    login_service: httpx.AsyncClient,
+    signed_in: dict[str, httpx.AsyncClient],
+    db_session: AsyncSession,
+    postgres_url: str,
+    way: str,
+) -> None:
+    """Whoever erases follows locks them in the one order, so that no two wait for each other."""
+    # the removed author's id sorts first: ordering by author alone gives another order
+    first, second, third = (uuid.UUID(int=n) for n in (1, 2, 3))
+    for author_id, user_id in ((first, WRITER), (second, WRITER_B), (third, "900000000999")):
+        db_session.add(
+            AuthorProfile(
+                id=author_id, user_id=user_id, handle=f"h{author_id.int}", name=f"名{author_id.int}"
+            )
+        )
+    await add_writer(db_session, WRITER)
+    own = [(WRITER, second), (WRITER, third)]
+    followers = [(AUTHOR, first), (_FAN, first), (WRITER_B, first)]
+    assert AUTHOR < _FAN < WRITER < WRITER_B
+    if way in ("退出写作", "注销"):
+        # what is erased, in (user_id, author_id) order; and what stays
+        erased = followers if way == "退出写作" else [*followers[:2], *own, followers[2]]
+        kept = own if way == "退出写作" else []
+        held = 1 if way == "退出写作" else 2
+    else:
+        who = AUTHOR if way == "站长注销" else _FAN
+        erased, kept, held = [(who, first), (who, second), (who, third)], [], 1
+    # stored backwards, so that the table's own order is not the expected one
+    await _follows(db_session, *reversed(erased), *kept)
+    user_id, author_id = erased[held]
+    await db_session.execute(
+        select(AuthorFollow)
+        .where(AuthorFollow.user_id == user_id, AuthorFollow.author_id == author_id)
+        .with_for_update()
+    )
+
+    async def erase() -> httpx.Response:
+        if way == "删除自己的数据":
+            return await signed_in[_FAN].delete("/api/v1/me/data")
+        if way == "退出写作":
+            leave = {"keepPublished": False, "confirm": True}
+            return await signed_in[WRITER].post(_LEAVE, json=leave)
+        account = {"注销": WRITER, "站长注销": AUTHOR, "读者注销": _FAN}[way]
+        return await _notify(login_service, account)
+
+    request = asyncio.ensure_future(erase())
+    await _waiting_for_locks(db_session, 1)
+    engine = create_async_engine(postgres_url)
+    async with engine.connect() as probe:
+        free = await probe.execute(
+            text("SELECT user_id, author_id FROM author_follows FOR UPDATE SKIP LOCKED")
+        )
+        unlocked = {(row.user_id, row.author_id) for row in free}
+    await engine.dispose()
+    await db_session.commit()
+
+    assert (await request).status_code == 204
+    assert unlocked == {*erased[held + 1 :], *kept}
+    stored = await stored_rows(db_session)
+    assert {(r["user_id"], r["author_id"]) for r in stored["author_follows"]} == set(kept)
 
 
 @pytest.mark.parametrize("swapped", [False, True], ids=["登记次序", "次序调换"])
