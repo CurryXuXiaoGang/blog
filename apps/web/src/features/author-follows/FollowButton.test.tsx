@@ -453,7 +453,21 @@ describe('关注和取消关注', () => {
     expect(setFollow).toHaveBeenCalledTimes(1)
   })
 
-  it('关注只有本人知道 / 离开页面以后，还在读状态的点击不再发出', async () => {
+  it('关注再取消 / 站内换页以后，排着的取消仍然发出：以最后一次为准', async () => {
+    const put = later()
+    vi.mocked(setFollow).mockReturnValueOnce(put.answer).mockResolvedValue(state(false))
+    const page = await open()
+    await click(button())
+    await click(button('已关注'))
+
+    page.unmount()
+    await put.give(state(true))
+
+    expect(setFollow).toHaveBeenCalledTimes(2)
+    expect(setFollow).toHaveBeenLastCalledWith(sent(false))
+  })
+
+  it('关注再取消 / 站内换页时还在读状态的点击，读到后仍然发出', async () => {
     vi.mocked(getFollowState).mockResolvedValueOnce(refused(500))
     const page = await open()
     const read = later()
@@ -463,7 +477,41 @@ describe('关注和取消关注', () => {
     page.unmount()
     await read.give(state(false))
 
-    expect(setFollow).not.toHaveBeenCalled()
+    expect(setFollow).toHaveBeenCalledExactlyOnceWith(sent(true))
+  })
+
+  it('关注再取消 / 还没发完就回到页面：接着用原来的状态，不另发一路', async () => {
+    const put = later()
+    vi.mocked(setFollow).mockReturnValueOnce(put.answer).mockResolvedValue(state(false))
+    const page = await open()
+    await click(button())
+    page.unmount()
+
+    await open()
+    expectButton('已关注', true)
+    await click(button('已关注'))
+    expect(setFollow).toHaveBeenCalledTimes(1)
+    await put.give(state(true))
+
+    expect(setFollow).toHaveBeenCalledTimes(2)
+    expect(getFollowState).toHaveBeenCalledTimes(1)
+    expectButton('关注', false)
+  })
+
+  it('关注只有本人知道 / 站内换页以后进后退缓存：排着的写操作不再发出', async () => {
+    const put = later()
+    vi.mocked(setFollow).mockReturnValueOnce(put.answer)
+    const page = await open()
+    await click(button())
+    await click(button('已关注'))
+    page.unmount()
+
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
+    })
+    await put.give(state(true))
+
+    expect(setFollow).toHaveBeenCalledTimes(1)
   })
 
   it('关注只有本人知道 / 续期期间换了页面：不用新的登录重发旧的关注', async () => {
@@ -481,4 +529,55 @@ describe('关注和取消关注', () => {
 
     expect(setFollow).toHaveBeenCalledTimes(1)
   })
+
+  it.each([
+    ['没登录', 'signed-out', refused(500)],
+    ['保存失败', 'signed-in', refused(500)],
+    ['限流', 'signed-in', refused(429, { retryAfterSeconds: 30 })],
+  ])('没登录 / Escape：焦点在别处时只收起提示，不把焦点拉回来（%s）', async (_, entry, answer) => {
+    account.entry = entry
+    vi.mocked(setFollow).mockResolvedValue(answer)
+    render(
+      <>
+        {tree()}
+        <a href="/elsewhere">elsewhere</a>
+      </>,
+    )
+    await act(() => vi.dynamicImportSettled())
+    await click(button())
+    const elsewhere = screen.getByRole('link', { name: 'elsewhere' })
+    elsewhere.focus()
+
+    await escape()
+
+    expect(elsewhere).toHaveFocus()
+    const notice = screen.getByRole('status')
+    expect(notice.hasAttribute('data-closed') || notice.childElementCount === 0).toBe(true)
+  })
+
+  it('保存失败与不存在 / Escape：焦点没在任何地方时回到按钮', async () => {
+    vi.mocked(setFollow).mockResolvedValue(refused(500))
+    await open()
+    await click(button())
+    ;(document.activeElement as HTMLElement).blur()
+
+    await escape()
+
+    expect(button()).toHaveFocus()
+  })
+
+  it.each([0, 1])(
+    '保存失败与不存在 / 两个按钮：Escape 回到焦点所在的那一个（第 %i 个）',
+    async (i) => {
+      vi.mocked(setFollow).mockResolvedValue(refused(500))
+      await open('zh', 2)
+      await click(screen.getAllByRole('button', { name: '关注' })[i]!)
+      screen.getAllByRole('button', { name: '重试' })[i]!.focus()
+
+      await escape()
+
+      expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+      expect(screen.getAllByRole('button', { name: '关注' })[i]).toHaveFocus()
+    },
+  )
 })

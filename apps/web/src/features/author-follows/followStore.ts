@@ -30,8 +30,9 @@ export function followStore(handle: string, authUrl: string): FollowStore {
 }
 
 /**
- * Lets the next `followStore` read anew, and stops this one from writing: someone else may be
- * signed in by now, and what is still queued was the wish of the reader before.
+ * For a restore from the back-forward cache only: lets the next `followStore` read anew, and stops
+ * this one from writing. Someone else may be signed in by now, and what is still queued was the
+ * wish of the reader before.
  */
 export function forget(handle: string, store: FollowStore): void {
   store.discard()
@@ -93,14 +94,28 @@ function create(handle: string, authUrl: string) {
     return null
   }
 
+  // On the way into the back-forward cache, where the next reader may be someone else: an answer
+  // can arrive before pageshow does. Heard here because the button may have left the page.
+  function leave(event: PageTransitionEvent): void {
+    if (event.persisted) forget(handle, store)
+  }
+
+  /** With no button showing it and nothing left to send, the next visit reads anew. */
+  function release(): void {
+    if (listeners.size === 0 && !sending && stores.get(handle) === store) stores.delete(handle)
+  }
+
   async function send(): Promise<void> {
     if (sending) return
     sending = true
+    window.addEventListener('pagehide', leave)
     const failure = await settle()
+    window.removeEventListener('pagehide', leave)
     sending = false
     const target = state.want!
     // Without the wish, what is shown goes back to what is saved.
     set({ want: undefined, ...(failure && { problem: { target, failure } }) })
+    release()
   }
 
   const store = {
@@ -108,12 +123,12 @@ function create(handle: string, authUrl: string) {
     subscribe(listen: () => void) {
       listeners.add(listen)
       // React may unsubscribe and subscribe again at once (Strict Mode).
-      discarded = false
       if (!stores.has(handle)) stores.set(handle, store)
       return () => {
         listeners.delete(listen)
-        // Left with the page: what is saved may have changed by the next visit.
-        if (listeners.size === 0) forget(handle, store)
+        // Left with the page: what is saved may have changed by the next visit. What is still
+        // being sent goes on, so that the last click decides.
+        release()
       }
     },
     load,

@@ -34,14 +34,6 @@ export default function FollowControl({ handle, takeFocus }: Props) {
   useEffect(() => {
     if (takeFocus) button.current?.focus()
   }, [takeFocus])
-  // Already on the way into the cache: an answer can arrive before pageshow does.
-  useEffect(() => {
-    const leave = (event: PageTransitionEvent) => {
-      if (event.persisted) forget(handle, store)
-    }
-    window.addEventListener('pagehide', leave)
-    return () => window.removeEventListener('pagehide', leave)
-  }, [handle, store])
   useRestored(() => {
     forget(handle, store)
     setStore(followStore(handle, authUrl))
@@ -61,7 +53,11 @@ export default function FollowControl({ handle, takeFocus }: Props) {
       setPrompted(false)
       store.dismiss()
     }
-    button.current?.focus()
+    // Back to the button only for a keyboard that is on it, on its notice, or nowhere: not away
+    // from whatever else the reader has moved on to. The parent is this copy's own box.
+    const focused = document.activeElement
+    const own = button.current?.parentElement?.contains(focused)
+    if (own || focused === document.body) button.current?.focus()
   })
   useEffect(() => {
     if (!shown) return
