@@ -192,7 +192,7 @@ test('按钮的脚本没下来：点赞数仍在，恢复后点「重试」可�
 
   await expect(page.getByText('暂时读不出来')).toBeVisible()
   await expect(like(page)).toHaveAccessibleName('点赞 0')
-  await expect(like(page)).toHaveText('0')
+  await expect(like(page).getByText('0', { exact: true })).toBeVisible()
   await expect(like(page)).toHaveAttribute('aria-disabled', 'true')
   await expect(page.getByRole('heading', { level: 1, name: '示例：第 1 篇' })).toBeVisible()
 
@@ -695,17 +695,43 @@ for (const width of [1280, 1024]) {
   }
 }
 
+for (const width of [1024, 1280]) {
+  for (const size of [16, 32]) {
+    test(`文章页互动栏 / 圆标不压卡片和图标 — ${width}px，根字号 ${size}px`, async ({ page }) => {
+      seed()
+      seedLikes('p1', 46)
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/posts/p1/')
+      await expect(like(page)).toHaveAttribute('aria-disabled', 'false')
+      await page.addStyleTag({ content: `html { font-size: ${size}px }` })
+
+      const count = like(page).locator('span[title]:not(:empty)')
+      const card = page.locator('[data-post-body]').locator('..')
+      // Written into the number itself: 999k likes are too many rows to seed.
+      for (const shown of ['46', '999', '1.2k', '12k', '999k']) {
+        await count.evaluate((el, text) => (el.textContent = text), shown)
+        await expectApart(count, card)
+        await expectApart(count, like(page).locator('svg'))
+        await expectInViewport(page, count)
+      }
+    })
+  }
+}
+
 for (const [language, words] of Object.entries(WORDS)) {
   test.describe(`底栏 ${language}`, () => {
-    test.use({ locale: words.locale, viewport: { width: 320, height: 640 } })
+    test.use({ locale: words.locale })
 
-    for (const size of [16, 32]) {
-      test(`文章页互动栏 / 底栏不挡东西 — ${language} 根字号 ${size}px`, async ({ page }) => {
+    for (const [size, height] of [16, 32].flatMap((s) => [480, 640, 720].map((h) => [s, h]))) {
+      test(`文章页互动栏 / 底栏不挡东西 — ${language} 根字号 ${size}px 320×${height}`, async ({
+        page,
+      }) => {
         seedRelated()
+        await page.setViewportSize({ width: 320, height: height! })
         await page.goto('/posts/p1/', { waitUntil: 'networkidle' })
         await page.addStyleTag({ content: `html { font-size: ${size}px }` })
         const bar = await boxOf(group(page))
-        expect(Math.abs(bar.y + bar.height - 640)).toBeLessThanOrEqual(1)
+        expect(Math.abs(bar.y + bar.height - height!)).toBeLessThanOrEqual(1)
 
         let stops = 0
         for (; stops < 100; stops += 1) {
@@ -780,7 +806,7 @@ for (const language of ['zh', 'en'] as const) {
         await expect(sharing!).toHaveAccessibleName(language === 'zh' ? '分享' : 'Share')
 
         const button = await boxOf(likes!)
-        const count = await boxOf(likes!.getByText('46'))
+        const count = await boxOf(likes!.getByText('46', { exact: true }))
         const icon = await boxOf(likes!.locator('svg'))
         if (width >= 1024) {
           // On the top right corner of the button.
@@ -843,4 +869,54 @@ for (const scheme of ['light', 'dark'] as const) {
       await expectSound(page)
     })
   }
+}
+
+for (const language of ['zh', 'en'] as const) {
+  const words = WORDS[language]
+
+  test.describe(`上千的点赞数 ${language}`, () => {
+    test.use({ locale: words.locale })
+
+    for (const width of [390, 1280]) {
+      test(`文章页互动栏 / 名字、状态与点击范围 — 1204 个赞，${language} ${width}px`, async ({
+        page,
+        context,
+      }) => {
+        seed()
+        seedLikes('p1', 1204)
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/posts/p1/')
+        await expect(railButtons(page).first()).toHaveAttribute('aria-disabled', 'false')
+        const names = [`${words.like} 1,204`, words.favorite, language === 'zh' ? '分享' : 'Share']
+        for (const [index, name] of names.entries()) {
+          await expect(railButtons(page).nth(index)).toHaveAccessibleName(name)
+        }
+        await expect(railButtons(page).first().getByText('1.2k', { exact: true })).toBeVisible()
+
+        await expectSound(page)
+
+        // The full number still shows on hover, over the button and over its number.
+        for (const target of [
+          railButtons(page).first(),
+          railButtons(page).first().getByText('1.2k', { exact: true }),
+        ]) {
+          const over = await target.evaluate((el) => {
+            const { x, y, width, height } = el.getBoundingClientRect()
+            const hit = document.elementFromPoint(x + width / 2, y + height / 2)
+            return hit?.closest('[title]')?.getAttribute('title')
+          })
+          expect(over).toBe(names[0])
+        }
+
+        // What Chromium hands a screen reader: a description would be read after the name.
+        const reader = await context.newCDPSession(page)
+        const { nodes } = await reader.send('Accessibility.getFullAXTree')
+        for (const name of names) {
+          const button = nodes.find((n) => n.role?.value === 'button' && n.name?.value === name)
+          expect(button, name).toBeDefined()
+          expect(button!.description?.value ?? '', name).not.toBe(name)
+        }
+      })
+    }
+  })
 }

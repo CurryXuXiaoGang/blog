@@ -98,11 +98,15 @@ const favorite = () => screen.getByRole('button', { name: '收藏' })
 const share = () => screen.getByRole('button', { name: '分享' })
 const click = (button: HTMLElement) => act(async () => void fireEvent.click(button))
 const tip = () => screen.getAllByRole('status')[0]!
-const names = () =>
+const actions = () =>
   within(screen.getByRole('group'))
     .getAllByRole('button')
     .filter((button) => button.hasAttribute('data-action'))
-    .map((button) => button.getAttribute('aria-label'))
+
+function expectNames(buttons: Element[], names: string[]): void {
+  expect(buttons).toHaveLength(names.length)
+  buttons.forEach((button, i) => expect(button).toHaveAccessibleName(names[i]!))
+}
 
 function expectLike(pressed: boolean, count: number): void {
   expect(like()).toHaveAttribute('aria-pressed', String(pressed))
@@ -376,7 +380,7 @@ describe('收藏只有本人可见', () => {
     expect(screen.getByRole('link', { name: '查看我的收藏' })).toHaveAttribute('href', '/me')
     // No number of favorites, and the likes are left alone.
     expect(favorite()).toHaveAccessibleName('收藏')
-    expect(favorite()).toHaveTextContent('')
+    expect(favorite()).toHaveTextContent(/^收藏$/)
     expectLike(false, 3)
 
     await click(favorite())
@@ -551,8 +555,8 @@ describe('点赞收藏默认关闭', () => {
   it('默认关闭 / 读取 404：只有「分享」，没有数字，不下载按钮的脚本', async () => {
     const { container } = await open('zh', null)
 
-    expect(names()).toEqual(['分享'])
-    expect(container).toHaveTextContent('')
+    expectNames(actions(), ['分享'])
+    expect(container).toHaveTextContent(/^分享$/)
     expect(chunk.asked).toBe(0)
     expect(getPostLikes).not.toHaveBeenCalled()
     expect(getMyReactions).not.toHaveBeenCalled()
@@ -563,7 +567,7 @@ describe('点赞收藏默认关闭', () => {
 
   it('只有分享 / 分享的脚本到货前不可用，到货后可用', async () => {
     render(rail('zh', null))
-    expect(names()).toEqual(['分享'])
+    expectNames(actions(), ['分享'])
     expect(share()).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('group')).not.toHaveTextContent('0')
 
@@ -593,7 +597,7 @@ describe('点赞收藏默认关闭', () => {
   it('打开开关 / 显示点赞与收藏按钮', async () => {
     await open()
 
-    expect(names()).toEqual(['点赞 3', '收藏', '分享'])
+    expectNames(actions(), ['点赞 3', '收藏', '分享'])
     // The number came with the page.
     expect(getPostLikes).not.toHaveBeenCalled()
   })
@@ -654,7 +658,7 @@ describe('点赞收藏默认关闭', () => {
     await click(screen.getByRole('button', { name: 'switch' }))
 
     expect(screen.getByRole('group', { name: 'Actions' })).toBeInTheDocument()
-    expect(names()).toEqual(['Like 3', 'Favorite', 'Share'])
+    expectNames(actions(), ['Like 3', 'Favorite', 'Share'])
     // The same button, so the keyboard keeps its place.
     expect(screen.getByRole('button', { name: 'Like 3' })).toBe(shell)
     expect(screen.getByText('This can’t be loaded right now')).toBeInTheDocument()
@@ -683,11 +687,11 @@ describe('点赞收藏默认关闭', () => {
     await open()
     vi.mocked(getPostLikes).mockResolvedValueOnce(refused(404)).mockResolvedValue(refused(500))
     await restore()
-    expect(names()).toEqual(['分享'])
+    expectNames(actions(), ['分享'])
 
     await restore()
     expect(getPostLikes).toHaveBeenCalledTimes(2)
-    expect(names()).toEqual(['分享'])
+    expectNames(actions(), ['分享'])
     expect(screen.queryByText('暂时读不出来')).toBeNull()
   })
 })
@@ -700,9 +704,16 @@ describe('文章页互动栏', () => {
     const group = page.querySelector('[role="group"]')!
     expect(group).toHaveAttribute('aria-label', '互动')
     const buttons = [...group.querySelectorAll('button')]
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['点赞 46', '收藏', '分享'])
-    for (const button of buttons) {
-      expect(button).toHaveAttribute('title', button.getAttribute('aria-label')!)
+    const names = ['点赞 46', '收藏', '分享']
+    expectNames(buttons, names)
+    for (const [index, button] of buttons.entries()) {
+      // The hover text is hidden from a screen reader, which would say the name twice.
+      expect(button.querySelector('span[title][aria-hidden="true"]:empty')).toHaveAttribute(
+        'title',
+        names[index],
+      )
+      expect(button).not.toHaveAttribute('title')
+      expect(button).not.toHaveAttribute('aria-label')
       expect(button).toHaveAttribute('aria-disabled', 'true')
       expect(button).not.toHaveAttribute('aria-pressed')
       expect(button.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
@@ -715,7 +726,7 @@ describe('文章页互动栏', () => {
     await open()
 
     expect(screen.getByRole('group', { name: '互动' })).toBeInTheDocument()
-    expect(names()).toEqual(['点赞 3', '收藏', '分享'])
+    expectNames(actions(), ['点赞 3', '收藏', '分享'])
     expect(like()).toHaveAttribute('aria-pressed', 'true')
     expect(favorite()).toHaveAttribute('aria-pressed', 'false')
     expect(share()).not.toHaveAttribute('aria-pressed')
@@ -827,7 +838,7 @@ describe('文章页互动栏', () => {
     vi.mocked(getMyReactions).mockResolvedValue(refused(401))
     await open('en', 46)
     const group = screen.getByRole('group', { name: 'Actions' })
-    expect(names()).toEqual(['Like 46', 'Favorite', 'Share'])
+    expectNames(actions(), ['Like 46', 'Favorite', 'Share'])
 
     await click(screen.getByRole('button', { name: 'Like 46' }))
 

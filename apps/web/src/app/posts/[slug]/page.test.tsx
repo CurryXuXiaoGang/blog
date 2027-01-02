@@ -256,7 +256,8 @@ describe('文章页的相关文章', () => {
     await openArticle()
 
     const buttons = within(screen.getByRole('group', { name: '互动' })).getAllByRole('button')
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['分享'])
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]).toHaveAccessibleName('分享')
   })
 
   it('停留后计一次阅读 / 只抓取页面：阅读量在 HTML 里，服务端渲染不读也不计', async () => {

@@ -69,6 +69,22 @@
   fill: currentColor;
 }
 
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Above the round button's own cover, or the pointer never reaches it. */
+.hover {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+}
+
 /* Room of its own, so that a new number moves nothing. */
 .count {
   min-width: var(--space-8);
@@ -145,11 +161,14 @@
     height: var(--space-6);
   }
 
-  /* On the button's top right corner, taking no room inside it. */
+  /*
+   * On the button's top right corner, taking no room inside it. Held by its right and bottom
+   * edges: a longer number or a larger font grows it away from the card and from the icon.
+   */
   .count {
     position: absolute;
-    top: calc(-1 * var(--space-2));
-    left: var(--space-8);
+    right: calc(-1 * var(--space-4));
+    bottom: calc(100% - var(--space-2));
     min-width: 0;
     padding-inline: var(--space-2);
     color: var(--surface);
