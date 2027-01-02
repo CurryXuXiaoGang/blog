@@ -16,7 +16,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 
 | Task | 要先在分支里的 |
 |---|---|
-| 1–3 | `feature/add-profile-review` `8d5988b1`（已是起点） |
+| 1–3、9 | `feature/add-profile-review` `8d5988b1`（已是起点） |
 | 4、7 | 合进 `CurryXuXiaoGang/fix-export-iphone`（PR 47） |
 | 5、6、8 | 合进已经合好 PR 62 的 `feature/add-open-writing`（PR 55），提交号由协调者给 |
 
@@ -80,8 +80,9 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - OpenSpec tasks: 2.1
 - Proves: author-data / 离开后审核记录一条不剩（被停写的人）、离开与站长处理同时到达（离开与停写、停写与通过）
 - Files: Test `test_author_gone.py`、`author_content.py`
-- Interfaces: 用 PR 55 的 `stop_writing`、`forget_stop`、`WritingStop`
-- RED: 被停写的人退出后账号编号只在 `writing_stops`，那一行只有账号编号与停写时间；注销后没有；停写 / 通过文章、停写 / 通过资料两种先后都成功；停写时间与离开时写下的任何时间不相差不到一分钟。
+- 先做：合并后 9 条失败（测试应用没开开放写作；新表 `writing_stops` 没登记），原因已查清
+- Interfaces: 用 PR 55 的 `stop_writing`、`forget_stop`、`WritingStop`，不改 `app/core/writers/`（PR 63 会改那里的锁）
+- RED: 被停写的人退出后账号编号只在 `writing_stops`，那一行只有账号编号与停写时间；注销后没有；停写 / 通过文章、停写 / 通过资料两种先后都成功；离开 / 开始写作按 design.md 的表，两种先后各一次（`test_writing_races.py` 已有的不重写，只补有内容、有主页地址的情况）；停写时间与离开时写下的任何时间不相差不到一分钟。
 - 反证: 临时去掉 `forget_stop`，确认失败并存下输出，再恢复。
 - Verify: `uv run pytest tests/integration/test_author_gone.py tests/integration/test_writing_races.py`
 - Commit: `test(api): count what a stopped writer leaves behind`
@@ -112,6 +113,17 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 - Verify: Task 4 的命令；「列出全部」的几类测试（按账号计次的计数器、写作接口路由、接口清单、数据库的表）；`ruff check`、`ruff format --check`、`mypy`、`tsc`、`eslint`、`prettier`、`make api-contract`；草稿 PR 上的 `make check` 与 `make e2e`
 - Commit: `feat(api): export when a writer started and was stopped`
 
+### Task 9: 不再公开的内容时间只留到天
+- OpenSpec tasks: 1.5（在 Task 5 之后、Task 6 之前做）
+- Proves: author-data / 不再公开的内容时间只留到天
+- Files: Modify `apps/api/app/content/author_data/repositories.py`；Test `apps/api/tests/integration/test_author_leave.py`、`test_author_gone.py`
+- Interfaces: `_day_of(column)` 即 `date_trunc('day', column, 'Asia/Shanghai')`；`remove_posts` 截 `created_at`、`updated_at`，`published_at` 为 `coalesce(published_at, 截过的 created_at)`，并在改归属之前截这些文章的 `post_slugs` 两列；`remove_working_copies`、`remove_media` 截 `created_at`、`updated_at` 与已有的 `deleted_at`；`keep_published` 只截工作稿的 `created_at`、`updated_at`
+- RED: 三条场景。第一条在一周前公开的文章上，用接口刚改过、刚存草稿、刚传图、刚删图，马上通知，再扫全部时间列；要先断言通知之前真的有这些不到一分钟的时间，且每种来源各有一个。第二条比对匿名文章、地址与图片的每个时间逐个不变。
+- 现有断言：`test_退出后只保留主页地址__保留的地址对不上任何记录的时间` 与 `test_删除全部内容__归属写删除标记而不是置空`、`…只留列出的字段` 里「原有时间不变」的几处，不再公开的行改成「等于原值截到天」，匿名保留的行仍要求不变；别的断言不改。
+- 反证: 去掉 `remove_media` 里截 `deleted_at` 的那一处，确认第一条场景失败并存下输出，再恢复。
+- Verify: `uv run pytest tests/integration/test_author_leave.py tests/integration/test_author_gone.py tests/integration/test_account_events.py tests/integration/test_media_upload.py tests/integration/test_author_and_reader.py`
+- Commit: `fix(api): keep only the day of what is no longer public`
+
 ## Review Focus
 
 1. 有没有一种离开方式会留下说好要删的东西，或留下能对回账号的时间。
@@ -126,6 +138,7 @@ Standards: docs/sdd/sdd-standard.md、docs/baseline/README.md
 | 1.1 | 1 |
 | 1.2 | 2 |
 | 1.3、1.4 | 3 |
+| 1.5 | 9 |
 | 2.1 | 5 |
 | 2.2、2.3 | 6 |
 | 3.1 | 4 |
