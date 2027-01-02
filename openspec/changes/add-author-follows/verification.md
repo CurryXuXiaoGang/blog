@@ -179,6 +179,11 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 | 关注于 {date} | Followed on {date} | 名单的每一项 |
 | 取消关注 | Unfollow | 每一项的按钮 |
 | 已取消关注 | Unfollowed | 取消成功 |
+| 暂时读不出来；重试（现有） | This can’t be loaded right now；Try again（现有） | 开关关着时也会看到：/me 读关注名单失败（接口报错、断网），这时分不出开没开，不写「关注」 |
+| 操作太频繁，请在 {wait}后再试（现有） | Too many actions. Please try again in {wait}（现有） | 开关关着时也可能看到：/me 读关注名单被限流 |
+| 暂时无法确认身份（现有） | We can’t confirm who you are right now（现有） | 开关关着时也可能看到：/me 读关注名单时登录服务暂时不可用 |
+| 正在读取（现有） | Loading（现有） | 开关关着时也会看到：/me 读关注名单超过 1 秒 |
+| 最新（现有）；排序（现有） | Latest（现有）；Sort（现有） | 点赞收藏关着、关注开着时，首页和分类页因「喜欢」页签而出现「最新」页签；「排序」是这一组页签的名称，只有读屏读到 |
 | 还没有关注的人 | You don’t follow anyone yet | /me，名单为空 |
 | 你点赞、收藏或关注后，博客会保存账号编号、点赞、收藏、关注和昵称。点赞、收藏、关注和昵称可以导出成一个 JSON 文件，也可以把这些数据全部删除。 | Once you like or favorite a post or follow an author, the blog keeps your account ID, likes, favorites, follows and nickname. You can export your likes, favorites, follows and nickname as a JSON file, or delete all of it. | /me「我的数据」，名单读成功过 |
 | 你的点赞、收藏、关注和昵称会马上删除，不能恢复。数据库备份里的副本会在 7 天后清除。你在 curryxu.com 的账号不受影响。 | Your likes, favorites, follows and nickname are deleted right away and can’t be restored. Copies in database backups are gone after 7 days. Your curryxu.com account stays as it is. | 点「删除我的数据」后的确认 |
@@ -209,3 +214,21 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 ## Baseline Compliance
 
 ## Human Acceptance
+
+## 合入 add-article-sidebar（5d692d86，含 PR 55、PR 63）
+
+合并提交 c812688d。迁移 0022 改接在 0021 后，单一的头（`alembic heads`：0022）。
+
+| 检查 | 结果 |
+|---|---|
+| `pytest`：冲突与关注相关的 35 个集成测试文件 | 首跑 1415 通过、7 失败（停写作者改不了笔名并要站长通过、没有公开文章的作者主页是 404、单个作者接口多了 `followable`、退出后关注随资料删除）；改测试后这些文件重跑全过 |
+| `pytest tests/unit` | 1303 通过 |
+| 相关 Vitest（65 个文件，`--maxWorkers=2`） | 2981 通过 |
+| `ruff check`、`ruff format --check`、`mypy .`、`tsc --noEmit` | 干净 |
+| `openspec validate add-author-follows --strict`、提交后 `make api-contract` | 通过 |
+| MODIFIED 与合并后的主规格逐条比 | 「博客数据库不保存账号数据」照主规格的新句子改了一处；其余差异只有本 change 加的内容 |
+| e2e | 没跑 |
+
+补的测试：读者的关注名单、「喜欢」和导出只写站长通过了的笔名（把名单改成读待审笔名时失败过）；站长用真实接口停写后关注仍在，停写的作者退出后关注删除。
+
+/me 上读关注名单失败后点「重试」、这次才知道关注没开时，整段消失，焦点原来落到页面上（新测试先失败）；现在移到「我的数据」的标题 —— Agent 自定。

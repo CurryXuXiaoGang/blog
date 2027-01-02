@@ -46,7 +46,7 @@ const onSignedOut = vi.fn()
 async function open(lang: Lang = 'zh', on = false) {
   const view = render(
     <LanguageProvider initialLang={lang}>
-      <MyFollows on={on} onRead={onRead} onSignedOut={onSignedOut} />
+      <MyFollows on={on} onRead={onRead} onGone={vi.fn()} onSignedOut={onSignedOut} />
     </LanguageProvider>,
   )
   await act(async () => {})

@@ -65,6 +65,10 @@ function Visit({ page }: { page: number }) {
                 key={`follows ${erased}`}
                 on={follows}
                 onRead={setFollows}
+                // On to what comes next, the reader's data, which is always last.
+                onGone={() =>
+                  sections.current?.querySelector<HTMLElement>(':scope > :last-child h2')?.focus()
+                }
                 onSignedOut={signedOut}
               />
               <DataSection

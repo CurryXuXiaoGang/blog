@@ -316,6 +316,16 @@ describe('管理关注的人', () => {
     expect(listFollows).toHaveBeenCalledTimes(2)
   })
 
+  it('关注默认关闭 / 名单读不出来，重试才知道没开：这一段消失，焦点到「我的数据」', async () => {
+    vi.mocked(listFollows).mockResolvedValueOnce(refused(500))
+    await open()
+
+    await click('重试')
+
+    expect(titles()).toEqual(['我的收藏', '我的数据'])
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: '我的数据' }))
+  })
+
   const unread = {
     '500': () => refused(500),
     断网: () => ({ error: new TypeError('fetch failed') }) as never,

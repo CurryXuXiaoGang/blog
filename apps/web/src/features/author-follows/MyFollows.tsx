@@ -19,6 +19,8 @@ type Props = {
   on: boolean
   /** Whether following is on. Not called where the answer does not say. */
   onRead(on: boolean): void
+  /** The list is about to go, and it has the focus. */
+  onGone(): void
   /** Nobody is signed in (any more). The page says so, for everything on it. */
   onSignedOut(): void
 }
@@ -28,7 +30,7 @@ type Props = {
  * is switched off. Names link with plain anchors: an address fetched ahead would tell the logs
  * whom the reader follows (design D20).
  */
-export default function MyFollows({ on, onRead, onSignedOut }: Props) {
+export default function MyFollows({ on, onRead, onGone, onSignedOut }: Props) {
   const { authUrl } = useAccountEntry()
   const { lang } = useI18n()
   // `turn` goes up to read again.
@@ -51,7 +53,11 @@ export default function MyFollows({ on, onRead, onSignedOut }: Props) {
     !answer.ok && answer.failure.kind === 'login_required'
   const tell = useEffectEvent((answer: ReaderResult<unknown>) => {
     if (signedOut(answer)) onSignedOut()
-    else if (answer.ok || answer.failure.kind === 'not_found') onRead(answer.ok)
+    else if (answer.ok || answer.failure.kind === 'not_found') {
+      // Only a retry gets here with the section shown: switched off, it goes.
+      if (!answer.ok && section.current?.contains(document.activeElement)) onGone()
+      onRead(answer.ok)
+    }
   })
 
   useEffect(() => {
