@@ -79,7 +79,7 @@ describe('停留后计一次阅读', () => {
     expect(client.asked).toBe(1)
   })
 
-  it('计数失败：客户端没下到，数字照旧、不重试', async () => {
+  it('停留满 5 秒 / 计数失败：客户端没下到，数字照旧、不重试', async () => {
     const unhandled: unknown[] = []
     const note = (reason: unknown) => unhandled.push(reason)
     process.on('unhandledRejection', note)

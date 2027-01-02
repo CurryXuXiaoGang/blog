@@ -42,8 +42,8 @@ export default function ViewCount({ slug, views }: { slug: string; views: number
   const { t } = useI18n()
   const number = views.toLocaleString('en-US')
 
-  // The client is downloaded only now, to keep it out of every article's first load. A failure
-  // is not shown, and nothing here tries again.
+  // Imported here to keep the client out of every article's first load. A failure is not shown,
+  // and nothing here tries again.
   useEffect(
     () =>
       afterVisible(READ_MS, () => {

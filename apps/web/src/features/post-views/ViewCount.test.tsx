@@ -58,6 +58,7 @@ describe('文章页显示阅读量', () => {
     expect(screen.getByText(number)).toHaveAttribute('aria-hidden', 'true')
     expect(container.querySelector('svg')!.closest('[aria-hidden="true"]')).not.toBeNull()
     expect(screen.getByText(spoken).closest('[aria-hidden]')).toBeNull()
+    await settle()
     expect(getPostStats).not.toHaveBeenCalled()
   })
 })

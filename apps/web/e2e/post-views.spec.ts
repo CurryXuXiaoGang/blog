@@ -83,7 +83,7 @@ async function firstScripts(request: APIRequestContext): Promise<string[]> {
     .flatMap((tag) => /\ssrc="([^"]+)"/.exec(tag)?.[1] ?? [])
 }
 
-test('停留后计一次阅读 / 停留满 5 秒：首屏不带接口客户端', async ({ page, request }) => {
+test('停留后计一次阅读 / 停留满 5 秒：首屏不带接口客户端', async ({ page, request, baseURL }) => {
   seed(10)
   const sources = await firstScripts(request)
   expect(sources.length).toBeGreaterThan(0)
@@ -94,7 +94,11 @@ test('停留后计一次阅读 / 停留满 5 秒：首屏不带接口客户端',
   }
 
   const sent: string[] = []
-  page.on('request', (r) => r.method() === 'POST' && sent.push(r.url()))
+  const scripts: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST') sent.push(r.url())
+    if (r.url().endsWith('.js')) scripts.push(r.url())
+  })
   const answer = counted(page)
   await page.goto('/posts/a/')
   await page.waitForTimeout(3000)
@@ -103,9 +107,20 @@ test('停留后计一次阅读 / 停留满 5 秒：首屏不带接口客户端',
   expect(await answer).toBe(204)
   await page.waitForTimeout(2000)
   expect(sent).toHaveLength(1)
+
+  // Without a later script that does hold the mark, the check above would prove nothing.
+  const first = new Set(sources.map((src) => new URL(src, baseURL).href))
+  const later = await Promise.all(
+    scripts.filter((url) => !first.has(url)).map(async (url) => (await request.get(url)).text()),
+  )
+  expect(later.some((text) => text.includes(CLIENT_MARK))).toBe(true)
 })
 
-test('停留后计一次阅读 / 计数失败：客户端没下到，页面照旧', async ({ page, request, baseURL }) => {
+test('停留后计一次阅读 / 停留满 5 秒 / 计数失败：客户端没下到，页面照旧', async ({
+  page,
+  request,
+  baseURL,
+}) => {
   seed(10)
   const first = new Set((await firstScripts(request)).map((src) => new URL(src, baseURL).href))
   // With likes on, the like button's script holds the client too and is blocked with it,
@@ -133,9 +148,17 @@ test('停留后计一次阅读 / 计数失败：客户端没下到，页面照�
   page.on('request', (r) => r.method() === 'POST' && sent.push(r.url()))
 
   await page.goto('/posts/a/')
-  await page.waitForTimeout(7000)
+  // The like button's script is asked for first, and its retry is over once this shows.
+  await expect(page.getByText('暂时读不出来')).toBeVisible()
+  const likeScripts = new Set(blocked)
+  expect(likeScripts.size).toBeGreaterThan(0)
+  // A file not blocked until now is the one the count asks for at second 5.
+  await expect
+    .poll(() => blocked.some((url) => !likeScripts.has(url)), { timeout: 15_000 })
+    .toBe(true)
+  // Time for the retry of that download, and for a POST or an error to follow.
+  await page.waitForTimeout(2000)
 
-  expect(blocked.length).toBeGreaterThan(0)
   expect(errors).toEqual([])
   expect(sent).toEqual([])
   await expect(page.getByText('阅读 10', { exact: true })).toBeVisible()
