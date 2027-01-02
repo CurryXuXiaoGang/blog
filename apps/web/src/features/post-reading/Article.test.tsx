@@ -126,6 +126,25 @@ describe('文章目录', () => {
     }
   })
 
+  it('文章目录 / 宽屏与手机：右边那份在页面结构里排在正文之后、关于作者之前', () => {
+    render(
+      <ArticleView
+        title="乙"
+        publishedAt={null}
+        updatedAt={null}
+        readingMinutes={null}
+        tags={[]}
+        content={<p>正文</p>}
+        toc={[1, 2, 3].map((n) => ({ id: `s${n}`, text: `第 ${n} 节`, depth: 2 as const }))}
+        author={{ name: 'curry', handle: 'curry', bio: '' }}
+      />,
+    )
+
+    const nav = screen.getByRole('navigation', { name: '目录' })
+    expect(nav.previousElementSibling!.querySelector('[data-post-body]')).not.toBeNull()
+    expect(nav.nextElementSibling).toBe(screen.getByRole('region', { name: '关于作者' }))
+  })
+
   it('文章目录 / 标题不足：只有 2 个时没有目录', async () => {
     const { container } = await renderArticle({ bodyMarkdown: headings(2) })
 

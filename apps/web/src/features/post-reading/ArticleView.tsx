@@ -55,15 +55,6 @@ export default function ArticleView(props: Props) {
     <article className={rail ? styles.page : undefined}>
       {rail}
       <div className={styles.article}>
-        {/* Comes before the body, and sits to its right on a desktop. */}
-        {toc.length >= 3 && (
-          <LabelledNav k="contents" className={`${styles.card} ${styles.tocAside}`}>
-            <p className={styles.tocTitle}>
-              <T k="contents" />
-            </p>
-            <Toc items={toc} language={language} />
-          </LabelledNav>
-        )}
         <div className={styles.sheet}>
           <header className={styles.header}>
             {/* The author's words, never translated. */}
@@ -121,6 +112,15 @@ export default function ArticleView(props: Props) {
             {content}
           </div>
         </div>
+        {/* Sits to the right on a desktop: after the body here, so that Tab goes left to right. */}
+        {toc.length >= 3 && (
+          <LabelledNav k="contents" className={`${styles.card} ${styles.tocAside}`}>
+            <p className={styles.tocTitle}>
+              <T k="contents" />
+            </p>
+            <Toc items={toc} language={language} />
+          </LabelledNav>
+        )}
         {author && (
           <section className={styles.about} aria-labelledby="about-author">
             <h2 id="about-author" className={styles.aboutTitle}>
