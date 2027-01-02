@@ -1,0 +1,111 @@
+# Verification: add-post-covers
+
+## Implementation Evidence
+
+### Pillow
+
+- 用途：现场把已发布文章里的图缩成列表小图（只在 api 进程里）。
+- 许可证：MIT-CMU。版本 13.0.0（`uv.lock`），是唯一新增的依赖。
+- 大小：下载约 7 MB，装好约 22 MB。
+
+### Task 1: 缩图与内存缓存
+
+- 提交：deee4224
+- 失败测试：`uv run pytest tests/unit/test_thumbnails.py` 收集即报错 `ImportError: cannot import name 'thumbnails'`（模块还没有）。
+- 评审返修的失败测试：10 failed / 31 passed（超限的样本仍进了解码库；`MemoryError` 被当作解不开；4 条是新接口还没有）。
+- 通过：`uv run pytest tests/unit/test_thumbnails.py` → 41 passed（实现者与复审者各跑一次）；`test_images.py` 130 passed；`test_layering.py` 1 passed；`uv run mypy .`、`uv run ruff check .` 无问题。
+- 不是先写测试的：WebP 符号上限那一条测试写在代码之后。
+- 评审：第一轮 1 Critical、2 Important（解码前的检查没有总量限制；分组上限数错了对象；测试注释说得过多），返修后复审通过。
+
+### Task 2: 小图的公开地址
+
+- 提交：1aa332fd
+- 失败测试：`test_media_thumbnails.py` 15 failed / 2 passed（地址还不存在，得到 404 而不是 200 / 503 / 429）；`test_review_privacy.py` 3 failed（通过审核的图没有小图）。
+- 一开始就通过、没见过失败的两条：「草稿里的图」「超过 800 万像素 404」（功能没有时本来就是 404，用来守住它）。
+- 通过：`test_media_thumbnails.py` 17 passed（实现者与评审者各跑一次）；`test_media_serving.py`、`test_media_in_flight.py`、`test_review_privacy.py` 合计 101 passed；`tests/unit/test_thumbnails.py` 41 passed；`uv run mypy .`、`uv run ruff check .` 无问题；`make api-contract` 无改动。
+- 评审：通过，无 Critical / Important。
+
+### Task 3: 列表接口给出 coverImageUrl
+
+- 提交：90abd694
+- 失败测试：`test_cover_candidates.py` 收集即报 `ImportError`（`cover_candidates` 还没有）；`test_post_covers.py` 6 failed / 2 passed（`coverImageUrl` 是 null，或没有语句读图片表），含「太大的图片换下一张」。
+- 一开始就通过、没见过失败的两条：「没有合格的」「等待审核的改动里的图」（功能没有时本来就是 null / 404，用来守住它）。
+- 不是先写测试的：很长正文的用时测试写在代码之后。`test_review_privacy.py` 的 `_SHOWN` 是实现之后才改的，没单独看它失败。
+- 改过一条测试的输入：「两种写法按位置合在一起」原来把图片写法紧贴在一行 `<img>` 下面；用前端的 remark 解析过，那几行整个是一个 HTML 块，图片写法照原样显示，所以在中间加了空行。
+- 通过：`test_cover_candidates.py` 105 passed；`test_layering.py` 1 passed；`test_post_covers.py`、`test_post_list_api.py`、`test_post_detail_api.py`、`test_review_privacy.py` 合计 86 passed；`uv run ruff format --check .`、`uv run ruff check .`、`uv run mypy .` 无问题；`make api-contract` 无改动。
+- 用时：试过的最费时的 1 MiB 正文，`cover_candidates` 处理器时间 0.77 秒（本机）。
+- 整套 `make check`、`make e2e` 在本机没跑（见文末「没跑」）。
+
+评审返修（按列表项找图）：
+
+- 失败测试：`uv run pytest tests/unit/test_cover_candidates.py` → 12 failed / 117 passed：引用块里列表记号上开的围栏马上被当作结束；列表下缩进 4 格的围栏、空行之后的地址被选中；列表项后面段落里的图找不到；句子里提到的没闭合标签挡掉后面所有的图。
+- 一开始就通过的几条代码用例留着守住行为；很深的列表的用时测试是一起写的，改之前就通过。
+- 通过：`test_cover_candidates.py`、`test_layering.py`、`test_post_covers.py` 合跑通过；`uv run ruff format --check .`、`uv run ruff check .`、`uv run mypy .` 无问题。
+- 用时：改后重量，试过的最费时的 1 MiB 正文处理器时间 0.87 秒（本机）。
+
+### Task 4: 列表每项显示小图
+
+- 提交：1f4565e4
+- 失败测试：`pnpm --dir apps/web exec vitest run src/features/post-listing/PostList.test.tsx --maxWorkers=2` → 3 failed / 2 passed：列表里没有 `img`，也没有 `<source>`。
+- 一开始就通过、没见过失败的两条：「没有合格的」「不放小图」（功能没有时本来就没有图，用来守住它）。
+- 空白图：换之前新加的断言失败 1 failed / 4 passed（plan 给的 GIF 缺结尾）；无头 Chromium 直接读它得到 error，换后是 load（design D31）。
+- 通过：`vitest run src/features/post-listing src/app/page.test.tsx src/styles --maxWorkers=2` → 7 个文件、111 passed；`tsc --noEmit`、`eslint src e2e`、`prettier --check src e2e` 退出 0。
+- 版面抽查（无头 Chromium，静态页套用真实样式表，不是端到端）：320 与 375 下框不占位、没有请求小图；640 与 1280 下框 120×80、靠右，没有横向滚动。
+- e2e：`apps/web/e2e/post-covers.spec.ts` 已写，通过类型与 lint 检查；浏览器里的运行见下面「浏览器与镜像核对」。
+
+### 缩图耗时与内存（容器 `--cpus 0.25 --memory 1g`，本机）
+
+| 源图 1600×5000 | 耗时 | 峰值常驻内存增量 |
+|---|---|---|
+| plan 指定的两种源图（合并给出范围） | 0.11–1.70 秒 | 3–43 MB |
+| 加了 design D24 以后：各格式在上限处做得出小图的样本 | 墙钟 0.12–3.11 秒，处理器 0.04–0.48 秒 | 4–92 MB |
+| 同上：解到处理器时限被停下的样本 | 墙钟 7.99–9.10 秒，处理器 2.00 秒 | 10 MB |
+
+- D24 之后重量（2027-01-02，代码 8d444d2a，容器 `--cpus 0.25 --memory 1g`，本机负载 12–30）：每个样本至少 3 次。做得出小图的样本处理器时间都不到 0.5 秒、内存都不到 120 MB；个别几次墙钟时间超过 2 秒（最长 3.11 秒），处理器时间同样不到 0.5 秒，是本机忙。最慢的一个样本量了 8 次，墙钟中位数 2.01 秒。
+- 被时限停下的那种超过 2 秒墙钟时间：时限本身是 2 秒处理器时间，0.25 个 CPU 上约 8 秒。它只占一次名额，之后记住编号不再解（design D12、D17、D26）。
+- 动图只有 GIF 能上传；会动的 PNG 与 WebP 在上传检查时就被拒。
+- 单张上限：处理器时间理论上约 2.7 秒（约 11 秒墙钟时间），实测最长的是一张被时限停下的，8.0 秒墙钟时间。理论上限比 10 秒排队时限长，那时排在后面的请求得到 503。
+- 这部分内存在原图读取的内存额度之外；没有对照线上网站与后端合起来的实际占用。
+
+### 镜像与启动时间
+
+- 镜像（`docker images`）：加 Pillow 前 427 MB（`feature/add-list-details` 520bf25c），加后 456 MB，多 29 MB。
+- Task 2 接上以后重量：457 MB，多 30 MB。
+- 启动到 /healthz（容器 `--cpus 0.25 --memory 1g`，前后交替各 5 次，本机负载 28–42）：
+
+| 镜像 | 5 次（秒） | 中位数 |
+|---|---|---|
+| 加 Pillow 前 | 12.91、14.96、12.29、12.60、12.45 | 12.60 秒 |
+| 加 Pillow 后 | 11.87、13.63、13.02、12.22、11.05 | 12.22 秒 |
+
+看不出差别。
+
+### 浏览器与镜像核对
+
+协调者运行，2027-01-02，代码 9acdc45d，自己起的一套 compose（项目名 covers-shots，单独的端口；没有用 `make e2e`）。
+
+- Playwright：`post-covers.spec.ts`、`post-listing.spec.ts`、`post-quality.spec.ts` → 75 passed、4 skipped（截图用例）。
+  本机之前几次失败出在这套环境自己：假登录服务每次启动换一把密钥而 api 还拿着旧的（401）；要重启 api 的用例用仓库的 compose 文件，起来的是另一个工作树的镜像；合并出来的 compose 文件把开关值固定住了。改用一份写明自己镜像的 compose 文件副本后全部通过。
+- 文章页首屏脚本：改网页前 152088 字节，改后 152088 字节（上限 153600）。
+- `scripts/check-web-image.sh curryxu-web:covers`（拿着共用锁，端口 3500–3503）：第一次 ①–④ 通过，⑤ 处退出码 7（curl 连不上，本机忙）；第二次 ①–⑦ 全部通过。网页探测的峰值内存 87 MB。
+- 截图（不提交）：1280 与 390、中文与英文、亮与暗，1280 下图片打不开的情形，320 与 640：没有横向滚动；图 120×80 靠右、标签在它左边，手机上没有图，打不开时是纯底色。
+
+### 终审返修
+
+- 改动：列表找图用自己的单线程池（读桶占满默认线程时列表照常返回）；空列表项后空一行、列表项里的分隔线这两种写法下，缩进代码里的地址不再被选中；小图记流量时重新取时间；生成任务留一个引用直到结束；手机用例先断言图在页面里。
+- 失败测试：`uv run pytest tests/unit/test_cover_candidates.py tests/unit/test_thumbnails.py` → 10 failed / 180 passed（8 条缩进代码用例、默认线程池占满、排队跨过零点）。
+- 一开始就通过、没见过失败的：两条「列表项后面段落里的图算」用例；「原图记成 png、桶里是超过上限的 WebP → 404 且不解码」（现有检查按实际内容判断，用来守住它）。
+- 没有单独测试的：生成任务的引用（看不出行为差别）。
+- 通过：上面两个文件加 `test_layering.py` → 191 passed；`test_post_covers.py`、`test_media_thumbnails.py` → 27 passed；`uv run mypy .`、`uv run ruff check .`、`uv run ruff format --check .` 无问题；`tsc --noEmit`、`eslint e2e`、`prettier --check e2e` 退出 0。
+- 手机用例改过以后没有在浏览器里重跑。
+- 代码提交：7f4a0c99。
+
+### 没跑
+
+- 整套 `make check`、`make e2e`（任务书：交给 GitHub）；`pip-audit`（CI 跑）。
+
+### 返修之后在最终代码上重跑（2027-01-02，代码 61915d28）
+
+- 端到端（自己那套 compose，不是 `make e2e`）：`post-covers`、`post-listing`、`post-quality` → 75 passed、4 skipped（截图用例），含改过的手机用例；文章页首屏脚本 152088 字节。上面「改过的手机用例没在浏览器里跑过」之类的说法以这一条为准。
+- 后端相关测试 10 个文件一起跑：385 passed、6 failed。6 条都是「开关关着」的用例，原因是那个 shell 里带着我起环境用的开关变量；不带这些变量重跑那两个文件 → 72 passed。
+- `uv run mypy .`、`uv run ruff check .` 无问题；`make api-contract` 无改动。

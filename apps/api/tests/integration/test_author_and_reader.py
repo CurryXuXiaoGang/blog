@@ -54,6 +54,7 @@ from tests.integration.posts_factory import make_post
 _NOTICES = "/api/v1/internal/account-events"
 _LEAVE = "/api/v1/admin/my-data/leave"
 _FAVORITES = "/api/v1/me/favorites"
+_CLICKS = "/api/v1/me/reactions"
 _REACTIONS = ("post_likes", "post_favorites")
 _FAN = STRANGER  # reads, likes and keeps; writes nothing
 
@@ -311,7 +312,9 @@ async def test_作者内容删除后的点赞与收藏__退出不等读者还没
 
     # the click is held at its insert
     await db_session.execute(text(f"LOCK TABLE {table} IN SHARE MODE"))
-    clicked = asyncio.ensure_future(signed_in[_FAN].put(f"/api/v1/me/posts/hello/{action}"))
+    clicked = asyncio.ensure_future(
+        signed_in[_FAN].post(_CLICKS, json={"slug": "hello", "kind": action, "on": True})
+    )
     for _ in range(1000):  # about ten seconds
         if (await db_session.execute(waiting)).scalar_one():
             break
@@ -367,7 +370,7 @@ async def test_账号注销后处理作者内容__本人正在赞自己的文章
     # cleanups swapped, has changed by then
     clicked, notified = await overlapped(
         db_session,
-        signed_in[WRITER].put("/api/v1/me/posts/second/like"),
+        signed_in[WRITER].post(_CLICKS, json={"slug": "second", "kind": "like", "on": True}),
         _notify(login_service, WRITER),
         table="post_likes",
     )
@@ -387,7 +390,7 @@ async def test_账号注销后处理作者内容__通知在前时本人的点击
     notified, clicked = await overlapped(
         db_session,
         _notify(login_service, WRITER),
-        signed_in[WRITER].put("/api/v1/me/posts/curry-live/like"),
+        signed_in[WRITER].post(_CLICKS, json={"slug": "curry-live", "kind": "like", "on": True}),
         table="authors",
     )
 
@@ -441,12 +444,16 @@ async def test_写作接口只对作者开放__注销后每个写作与我的数
     assert len(calls) >= 15
 
     # the site owner's alone: to every other account, gone or not, there is no such address
-    reviews = {path for _, path in calls if path.startswith("/api/v1/admin/reviews")}
-    assert reviews
+    owners = {
+        path
+        for _, path in calls
+        if f"{path}/".startswith(("/api/v1/admin/reviews/", "/api/v1/admin/site/"))
+    }
+    assert "/api/v1/admin/site" in owners and "/api/v1/admin/reviews" in owners
 
     for method, path in calls:
         response = await signed_in[WRITER].request(method, path)
-        refused = (404, None) if path in reviews else (401, "unauthenticated")
+        refused = (404, None) if path in owners else (401, "unauthenticated")
         assert (response.status_code, response.json().get("code")) == refused, path
     assert await stored_rows(db_session) == before
 

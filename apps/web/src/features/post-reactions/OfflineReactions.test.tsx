@@ -1,13 +1,12 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { listMyOfflineReactions, removeOfflineFavorite, removeOfflineLike } from '@/lib/api-client'
+import { cancelOfflineReaction, listMyOfflineReactions } from '@/lib/api-client'
 import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
 import { OfflineReactions } from './index'
 
 vi.mock('@/lib/api-client', () => ({
   listMyOfflineReactions: vi.fn(),
-  removeOfflineFavorite: vi.fn(),
-  removeOfflineLike: vi.fn(),
+  cancelOfflineReaction: vi.fn(),
 }))
 vi.mock('@/lib/account/AccountEntryProvider', () => ({
   useAccountEntry: () => ({ entry: 'pending', authUrl: 'https://auth.example.test' }),
@@ -25,6 +24,11 @@ const listed = (items: object[], total = items.length, page = 1) =>
 const both = () => listed([reaction('like'), reaction('favorite')])
 
 const onSignedOut = vi.fn()
+
+// One endpoint cancels both kinds; each gets a fake of its own, picked by the body.
+type Cancel = (options: Parameters<typeof cancelOfflineReaction>[0]) => Promise<never>
+const removeOfflineLike = vi.fn<Cancel>()
+const removeOfflineFavorite = vi.fn<Cancel>()
 
 async function open(lang: 'zh' | 'en' = 'zh') {
   const view = render(
@@ -44,8 +48,14 @@ const heading = () => screen.getByRole('heading', { level: 2, name: '已下线�
 beforeEach(() => {
   onSignedOut.mockReset()
   vi.mocked(listMyOfflineReactions).mockReset().mockResolvedValue(both())
-  vi.mocked(removeOfflineLike).mockReset().mockResolvedValue(ok())
-  vi.mocked(removeOfflineFavorite).mockReset().mockResolvedValue(ok())
+  removeOfflineLike.mockReset().mockResolvedValue(ok())
+  removeOfflineFavorite.mockReset().mockResolvedValue(ok())
+  vi.mocked(cancelOfflineReaction)
+    .mockReset()
+    .mockImplementation((options) => {
+      const byKind = { like: removeOfflineLike, favorite: removeOfflineFavorite }
+      return byKind[options.body.kind](options) as never
+    })
 })
 
 afterEach(() => {
@@ -77,10 +87,10 @@ describe('下线文章的点赞收藏', () => {
     await open()
     await click(button('取消点赞'))
 
-    expect(removeOfflineLike).toHaveBeenCalledExactlyOnceWith({
+    expect(cancelOfflineReaction).toHaveBeenCalledExactlyOnceWith({
       baseUrl: '',
       signal: expect.any(AbortSignal),
-      query: { reacted_at: AT },
+      body: { kind: 'like', reactedAt: AT },
     })
     expect(removeOfflineFavorite).not.toHaveBeenCalled()
     expect(items()).toHaveLength(1)
@@ -98,7 +108,7 @@ describe('下线文章的点赞收藏', () => {
 
   it('取消进行中 / 不接第二次点击', async () => {
     await open()
-    vi.mocked(removeOfflineLike).mockReturnValue(new Promise(() => {}) as never)
+    removeOfflineLike.mockReturnValue(new Promise(() => {}) as never)
     await click(button('取消点赞'))
     await click(button('取消点赞'))
     await click(button('取消收藏'))
@@ -189,7 +199,7 @@ describe('下线文章的点赞收藏', () => {
       vi.fn(async () => new Response(null, { status: 401 })),
     )
     await open()
-    vi.mocked(removeOfflineLike).mockResolvedValue(refused(401))
+    removeOfflineLike.mockResolvedValue(refused(401))
     await click(button('取消点赞'))
 
     expect(onSignedOut).toHaveBeenCalledOnce()
@@ -197,15 +207,13 @@ describe('下线文章的点赞收藏', () => {
 
   it('取消失败 / 条目仍在，「没有保存成功」与「重试」，重试后消失', async () => {
     await open()
-    vi.mocked(removeOfflineLike).mockResolvedValueOnce(refused(500))
+    removeOfflineLike.mockResolvedValueOnce(refused(500))
     await click(button('取消点赞'))
     expect(items()).toHaveLength(2)
     expect(within(items()[0]!).getByText('没有保存成功')).toBeInTheDocument()
 
     let give!: (answer: never) => void
-    vi.mocked(removeOfflineLike).mockReturnValue(
-      new Promise((resolve) => (give = resolve)) as never,
-    )
+    removeOfflineLike.mockReturnValue(new Promise((resolve) => (give = resolve)) as never)
     await click(button('重试'))
     expect(button('取消点赞')).toHaveFocus()
     await act(async () => give(ok()))
@@ -216,7 +224,7 @@ describe('下线文章的点赞收藏', () => {
 
   it('超过次数 / 「操作太频繁」且按钮不可用', async () => {
     await open()
-    vi.mocked(removeOfflineLike).mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
+    removeOfflineLike.mockResolvedValueOnce(refused(429, { retryAfterSeconds: 30 }))
     vi.useFakeTimers()
     await click(button('取消点赞'))
 

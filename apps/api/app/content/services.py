@@ -23,6 +23,7 @@ from app.content.schemas import (
     PostListItem,
     PostPage,
     PostSummary,
+    SortKey,
     TagCount,
     TagList,
 )
@@ -47,6 +48,8 @@ _TAG = re.compile(
 SLUG = re.compile(r"[a-z0-9-]{1,100}")
 # what stands for the writer of a post kept by someone who left (the feed is Chinese)
 FORMER_AUTHOR = "已注销的作者"
+# and for a writer without a profile, where a name has to be given
+NO_PEN_NAME = "未署名"
 
 
 def reading_minutes(body_markdown: str) -> int:
@@ -120,13 +123,23 @@ async def list_posts(
     with_authors: bool,
     with_views: bool,
     with_likes: bool,
+    sort: SortKey = "latest",
+    likes_enabled: bool = False,
+    views_enabled: bool = False,
 ) -> PostPage:
+    sorts: list[SortKey] = ["latest"]
+    if likes_enabled:
+        sorts.append("likes")
+    if views_enabled:
+        sorts.append("views")
+    if sort not in sorts:
+        raise NotFoundError("没有这种排序", headers={"Cache-Control": "no-store"})
     key = None if tag is None else _wanted_key(tag)
     # nobody is found with the feature off, nor by what cannot be a handle (NUL included)
     if author is not None and not (with_authors and HANDLE.fullmatch(author)):
-        return PostPage(items=[], page=page, page_size=page_size, total=0)
+        return PostPage(items=[], page=page, page_size=page_size, total=0, sorts=sorts)
     total = await repositories.count_published(
-        session, tag_key=key, month=month, language=language, author=author
+        session, tag_key=key, month=month, language=language, author=author, sort=sort
     )
     offset = (page - 1) * page_size
     # past the end there is nothing to fetch, and a huge page would overflow the database offset
@@ -141,6 +154,7 @@ async def list_posts(
             author=author,
             with_views=with_views,
             with_likes=with_likes,
+            sort=sort,
         )
         if offset < total
         else []
@@ -169,6 +183,7 @@ async def list_posts(
         page=page,
         page_size=page_size,
         total=total,
+        sorts=sorts,
     )
 
 

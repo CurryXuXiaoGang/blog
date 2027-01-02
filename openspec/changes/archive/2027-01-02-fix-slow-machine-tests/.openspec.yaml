@@ -1,0 +1,4 @@
+schema: team-sdd
+created: 2027-01-02
+skip_specs: true
+x-baseline-rev: 5464bd03

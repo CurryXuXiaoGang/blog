@@ -1168,6 +1168,10 @@
       },
       "MyData": {
         "properties": {
+          "downloadSpent": {
+            "title": "Downloadspent",
+            "type": "boolean"
+          },
           "imagesAvailable": {
             "title": "Imagesavailable",
             "type": "boolean"
@@ -1184,7 +1188,8 @@
         "required": [
           "isOwner",
           "retryAfterSeconds",
-          "imagesAvailable"
+          "imagesAvailable",
+          "downloadSpent"
         ],
         "title": "MyData",
         "type": "object"
@@ -1211,6 +1216,31 @@
           "reactedAt"
         ],
         "title": "OfflineReaction",
+        "type": "object"
+      },
+      "OfflineReactionCancel": {
+        "additionalProperties": false,
+        "description": "The kind and time of one record, as the list of them gave it.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "like",
+              "favorite"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reactedAt": {
+            "format": "date-time",
+            "title": "Reactedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "reactedAt"
+        ],
+        "title": "OfflineReactionCancel",
         "type": "object"
       },
       "OfflineReactionPage": {
@@ -1344,6 +1374,43 @@
           "reason"
         ],
         "title": "OwnReview",
+        "type": "object"
+      },
+      "OwnerTodo": {
+        "properties": {
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/TodoPost"
+            },
+            "title": "Posts",
+            "type": "array"
+          },
+          "postsTotal": {
+            "title": "Poststotal",
+            "type": "integer"
+          },
+          "profiles": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Profiles",
+            "type": "array"
+          },
+          "profilesTotal": {
+            "title": "Profilestotal",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "posts",
+          "postsTotal",
+          "profiles",
+          "profilesTotal"
+        ],
+        "title": "OwnerTodo",
         "type": "object"
       },
       "PendingReview": {
@@ -1695,6 +1762,18 @@
             "title": "Pagesize",
             "type": "integer"
           },
+          "sorts": {
+            "items": {
+              "enum": [
+                "latest",
+                "likes",
+                "views"
+              ],
+              "type": "string"
+            },
+            "title": "Sorts",
+            "type": "array"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -1704,7 +1783,8 @@
           "items",
           "page",
           "pageSize",
-          "total"
+          "total",
+          "sorts"
         ],
         "title": "PostPage",
         "type": "object"
@@ -1884,6 +1964,35 @@
         "title": "PublicAuthor",
         "type": "object"
       },
+      "ReactionRequest": {
+        "additionalProperties": false,
+        "description": "What the reader wants to be so; in a body, because addresses are logged.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "like",
+              "favorite"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "kind",
+          "on"
+        ],
+        "title": "ReactionRequest",
+        "type": "object"
+      },
       "ReactionState": {
         "description": "What the reader asking has done with a post.",
         "properties": {
@@ -2037,6 +2146,21 @@
             "title": "Bodymarkdown",
             "type": "string"
           },
+          "changed": {
+            "items": {
+              "enum": [
+                "title",
+                "summary",
+                "slug",
+                "tags",
+                "language",
+                "bodyMarkdown"
+              ],
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
           "images": {
             "items": {
               "$ref": "#/components/schemas/ReviewImage"
@@ -2125,7 +2249,8 @@
           "bodyMarkdown",
           "readingMinutes",
           "images",
-          "publicUrl"
+          "publicUrl",
+          "changed"
         ],
         "title": "ReviewDetail",
         "type": "object"
@@ -2317,6 +2442,119 @@
         "title": "Segment",
         "type": "object"
       },
+      "SiteOverview": {
+        "properties": {
+          "pendingPosts": {
+            "title": "Pendingposts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pendingPosts"
+        ],
+        "title": "SiteOverview",
+        "type": "object"
+      },
+      "SitePost": {
+        "description": "A post that has been public, as readers see or saw it. Never names its writer by account.",
+        "properties": {
+          "author": {
+            "enum": [
+              "owner",
+              "writer",
+              "anonymous"
+            ],
+            "title": "Author",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "penName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Penname"
+          },
+          "publicUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publicurl"
+          },
+          "publishedAt": {
+            "format": "date-time",
+            "title": "Publishedat",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "published",
+              "unpublished"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "penName",
+          "author",
+          "status",
+          "publishedAt",
+          "publicUrl"
+        ],
+        "title": "SitePost",
+        "type": "object"
+      },
+      "SitePostPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SitePost"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "pageSize": {
+            "title": "Pagesize",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "total"
+        ],
+        "title": "SitePostPage",
+        "type": "object"
+      },
       "TagCount": {
         "properties": {
           "count": {
@@ -2349,6 +2587,60 @@
           "items"
         ],
         "title": "TagList",
+        "type": "object"
+      },
+      "TakeDownInput": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "TakeDownInput",
+        "type": "object"
+      },
+      "TodoPost": {
+        "description": "A post that waits for the site owner: no account id and none of its text.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "isUpdate": {
+            "title": "Isupdate",
+            "type": "boolean"
+          },
+          "penName": {
+            "title": "Penname",
+            "type": "string"
+          },
+          "submittedAt": {
+            "format": "date-time",
+            "title": "Submittedat",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "penName",
+          "submittedAt",
+          "isUpdate"
+        ],
+        "title": "TodoPost",
         "type": "object"
       },
       "TopPost": {
@@ -3163,6 +3455,17 @@
             },
             "description": "Successful Response"
           },
+          "206": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Partial Content"
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -3212,6 +3515,16 @@
               }
             },
             "description": "Content Too Large"
+          },
+          "416": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Range Not Satisfiable"
           },
           "429": {
             "content": {
@@ -5415,6 +5728,403 @@
         "summary": "Return Review"
       }
     },
+    "/api/v1/admin/site": {
+      "get": {
+        "operationId": "read_site_overview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read Site Overview"
+      }
+    },
+    "/api/v1/admin/site/posts": {
+      "get": {
+        "operationId": "list_site_posts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitePostPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Site Posts"
+      }
+    },
+    "/api/v1/admin/site/posts/{post_id}/restore": {
+      "post": {
+        "operationId": "restore_site_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Restore Site Post"
+      }
+    },
+    "/api/v1/admin/site/posts/{post_id}/unpublish": {
+      "post": {
+        "operationId": "take_down_site_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeDownInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Take Down Site Post"
+      }
+    },
     "/api/v1/admin/tags": {
       "get": {
         "operationId": "list_admin_tags",
@@ -5716,6 +6426,74 @@
           }
         },
         "summary": "Read Owner Overview"
+      }
+    },
+    "/api/v1/internal/owner/todo": {
+      "get": {
+        "operationId": "read_owner_todo",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerTodo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Read Owner Todo"
       }
     },
     "/api/v1/internal/owner/user": {
@@ -6139,21 +6917,19 @@
         "summary": "List My Offline Reactions"
       }
     },
-    "/api/v1/me/offline-reactions/favorite": {
-      "delete": {
-        "operationId": "remove_offline_favorite",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "reacted_at",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "title": "Reacted At",
-              "type": "string"
+    "/api/v1/me/offline-reactions/cancel": {
+      "post": {
+        "operationId": "cancel_offline_reaction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflineReactionCancel"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -6198,7 +6974,7 @@
             },
             "description": "Not Found"
           },
-          "429": {
+          "408": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6206,9 +6982,9 @@
                 }
               }
             },
-            "description": "Too Many Requests"
+            "description": "Request Timeout"
           },
-          "503": {
+          "413": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6216,70 +6992,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Remove Offline Favorite"
-      }
-    },
-    "/api/v1/me/offline-reactions/like": {
-      "delete": {
-        "operationId": "remove_offline_like",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "reacted_at",
-            "required": true,
-            "schema": {
-              "format": "date-time",
-              "title": "Reacted At",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Not Found"
+            "description": "Content Too Large"
           },
           "429": {
             "content": {
@@ -6302,7 +7015,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Remove Offline Like"
+        "summary": "Cancel Offline Reaction"
       }
     },
     "/api/v1/me/posts/{slug}": {
@@ -6364,20 +7077,19 @@
         "summary": "Get My Reactions"
       }
     },
-    "/api/v1/me/posts/{slug}/favorite": {
-      "delete": {
-        "operationId": "unfavorite_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "title": "Slug",
-              "type": "string"
+    "/api/v1/me/reactions": {
+      "post": {
+        "operationId": "set_reaction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReactionRequest"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -6388,6 +7100,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
           },
           "401": {
             "content": {
@@ -6419,7 +7141,7 @@
             },
             "description": "Not Found"
           },
-          "429": {
+          "408": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6427,9 +7149,9 @@
                 }
               }
             },
-            "description": "Too Many Requests"
+            "description": "Request Timeout"
           },
-          "503": {
+          "413": {
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6437,64 +7159,7 @@
                 }
               }
             },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Unfavorite Post"
-      },
-      "put": {
-        "operationId": "favorite_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "title": "Slug",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReactionState"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Not Found"
+            "description": "Content Too Large"
           },
           "429": {
             "content": {
@@ -6517,163 +7182,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Favorite Post"
-      }
-    },
-    "/api/v1/me/posts/{slug}/like": {
-      "delete": {
-        "operationId": "unlike_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "title": "Slug",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReactionState"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Unlike Post"
-      },
-      "put": {
-        "operationId": "like_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "slug",
-            "required": true,
-            "schema": {
-              "title": "Slug",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReactionState"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Too Many Requests"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Like Post"
+        "summary": "Set Reaction"
       }
     },
     "/api/v1/media/{name}": {
@@ -6870,6 +7379,21 @@
               ],
               "title": "Author"
             }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "latest",
+              "enum": [
+                "latest",
+                "likes",
+                "views"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6892,6 +7416,16 @@
               }
             },
             "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
           }
         },
         "summary": "List Posts"
