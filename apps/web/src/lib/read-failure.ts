@@ -13,7 +13,16 @@ const logger = createLogger()
  */
 export function logReadFailure(
   page:
-    'proxy' | 'home' | 'article' | 'tags' | 'archive' | 'search' | 'related' | 'author' | 'ranking',
+    | 'proxy'
+    | 'home'
+    | 'article'
+    | 'tags'
+    | 'archive'
+    | 'search'
+    | 'related'
+    | 'author'
+    | 'ranking'
+    | 'following',
   { response, error }: { response?: Response; error?: unknown },
   slug?: string,
 ): void {

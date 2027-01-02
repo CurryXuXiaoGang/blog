@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hotRequested, sortsOf } from './list-sort'
+import { followingOf, hotRequested, sortsOf } from './list-sort'
 
 describe('最新与最热页签', () => {
   it.each([
@@ -20,5 +20,14 @@ describe('最新与最热页签', () => {
     expect(sortsOf(undefined)).toEqual([])
     expect(sortsOf({})).toEqual([])
     expect(sortsOf({ sorts: ['latest', 'likes'] })).toEqual(['latest', 'likes'])
+  })
+})
+
+describe('喜欢页签', () => {
+  it('喜欢页签 / 接口给出开没开：没有 following 的回应按关着处理', () => {
+    expect(followingOf(undefined)).toBe(false)
+    expect(followingOf({})).toBe(false)
+    expect(followingOf({ following: false })).toBe(false)
+    expect(followingOf({ following: true })).toBe(true)
   })
 })

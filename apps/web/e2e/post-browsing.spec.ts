@@ -747,7 +747,7 @@ test('最新与最热页签__在分类里看最热', async ({ page, baseURL }) =
   seedPosts(eleven().map((post) => ({ ...post, tags: ['AI'] })))
   for (let n = 1; n <= 11; n++) seedLikes(`post-${n}`, 12 - n)
   await page.goto(addressOf('AI'))
-  await expect(sortTabs(page)).toHaveText(['最新', '最热'])
+  await expect(sortTabs(page)).toHaveText(['最新', '最热', '喜欢'])
   await expect(categoryTitles(page).first()).toHaveText('文章 11')
 
   await sortTabs(page).nth(1).click()
@@ -777,7 +777,7 @@ test('最新与最热页签__没有文章的分类', async ({ page }) => {
   for (const address of [addressOf('硬件'), `${addressOf('硬件')}&sort=hot`]) {
     const response = await page.goto(address)
     expect(response?.status(), address).toBe(200)
-    await expect(sortTabs(page)).toHaveText(['最新', '最热'])
+    await expect(sortTabs(page)).toHaveText(['最新', '最热', '喜欢'])
     await expect(listCard(page).getByText('还没有文章')).toBeVisible()
   }
 })

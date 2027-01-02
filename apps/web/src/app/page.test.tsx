@@ -864,3 +864,64 @@ describe('最新与最热页签', () => {
     expect(document.title).toBe('最热 · curryxu')
   })
 })
+
+describe('喜欢页签', () => {
+  const given = (sorts: string[], following?: boolean) =>
+    listPostsMock.mockResolvedValue({
+      data: { items: [post('a', '甲')], page: 1, pageSize: 10, total: 1, sorts, following },
+    } as never)
+
+  const sortLinks = (name = '排序') =>
+    screen.queryByRole('navigation', { name }) && navLinks(name).map(([text, href]) => [text, href])
+
+  it('喜欢页签 / 三个都有：「最新」「最热」之后是「喜欢」，指向 /following', async () => {
+    given(['latest', 'likes'], true)
+    await openAt({})
+
+    expect(sortLinks()).toEqual([
+      ['最新', '/'],
+      ['最热', '/?sort=hot'],
+      ['喜欢', '/following'],
+    ])
+    expect(screen.getByRole('link', { name: '喜欢' })).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('link', { name: '最新' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('喜欢页签 / 只开关注：页签只有「最新」「喜欢」，二级标题只给读屏', async () => {
+    given(['latest'], true)
+    await openAt({})
+
+    expect(sortLinks()).toEqual([
+      ['最新', '/'],
+      ['喜欢', '/following'],
+    ])
+    expect(screen.getByRole('heading', { level: 2, name: '最新文章' }).className).toMatch(SR_ONLY)
+  })
+
+  it.each([false, undefined])(
+    '喜欢页签 / 接口给出开没开：following 为 %s 时没有「喜欢」，也没有空位',
+    async (following) => {
+      given(['latest', 'likes'], following)
+      const { container } = await openAt({})
+
+      expect(sortLinks()).toEqual([
+        ['最新', '/'],
+        ['最热', '/?sort=hot'],
+      ])
+      expect(container.querySelector('a[href="/following"]')).toBeNull()
+    },
+  )
+
+  it('喜欢页签 / 英文界面：末尾是 Following', async () => {
+    givenRequest('en-US')
+    given(['latest', 'likes'], true)
+    const home = await HomePage({ searchParams: Promise.resolve({}) })
+    render(<LanguageProvider initialLang="en">{home}</LanguageProvider>)
+
+    expect(sortLinks('Sort')).toEqual([
+      ['Latest', '/'],
+      ['Most liked', '/?sort=hot'],
+      ['Following', '/following'],
+    ])
+  })
+})

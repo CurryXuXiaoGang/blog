@@ -177,6 +177,9 @@
   .pageStep {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     min-height: var(--space-12);
+    /* "Next" alone is narrower than a finger. */
+    min-width: var(--tap-target);
   }
 }

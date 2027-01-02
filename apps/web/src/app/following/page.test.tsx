@@ -1,0 +1,124 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { act, render, screen, within } from '@testing-library/react'
+import { cookies, headers } from 'next/headers'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { listPosts } from '@/lib/api-client'
+import { LanguageProvider } from '@/lib/i18n/LanguageProvider'
+import FollowingPage, { generateMetadata } from './page'
+
+vi.mock('@/lib/api-client', () => ({ listPosts: vi.fn(), listFollowedPosts: vi.fn() }))
+vi.mock('next/headers', () => ({ cookies: vi.fn(), headers: vi.fn() }))
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  usePathname: () => '/following',
+}))
+
+const listPostsMock = vi.mocked(listPosts)
+const props = (page?: string) => ({ searchParams: Promise.resolve(page ? { page } : {}) })
+const NOT_FOUND = { digest: expect.stringContaining('404') }
+
+function given(following: boolean | undefined, sorts = ['latest', 'likes']) {
+  listPostsMock.mockResolvedValue({
+    data: { items: [], page: 1, pageSize: 10, total: 0, sorts, following },
+  } as never)
+}
+
+async function open(lang: 'zh' | 'en' = 'zh', page?: string) {
+  const view = render(
+    <LanguageProvider initialLang={lang}>{await FollowingPage(props(page))}</LanguageProvider>,
+  )
+  await act(async () => {})
+  return view
+}
+
+const tabs = (name = '排序') =>
+  within(screen.getByRole('navigation', { name }))
+    .getAllByRole('link')
+    .map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])
+
+beforeEach(() => {
+  listPostsMock.mockReset()
+  vi.mocked(cookies).mockResolvedValue({ get: () => undefined } as never)
+  vi.mocked(headers).mockResolvedValue({ get: () => 'zh-CN' } as never)
+  vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
+  document.title = ''
+})
+afterEach(() => vi.restoreAllMocks())
+
+describe('/following', () => {
+  it.each([false, undefined])(
+    '关注默认关闭 / following 为 %s：与不存在的地址一样是 404，不设自己的元信息',
+    async (following) => {
+      given(following)
+
+      await expect(FollowingPage(props())).rejects.toMatchObject(NOT_FOUND)
+      expect(await generateMetadata(props())).toEqual({})
+    },
+  )
+
+  it.each(['0', 'abc'])('喜欢 / page=%s 是 404', async (page) => {
+    given(true)
+
+    await expect(FollowingPage(props(page))).rejects.toMatchObject(NOT_FOUND)
+    expect(await generateMetadata(props(page))).toEqual({})
+  })
+
+  it('喜欢 / 页面不被收录：noindex，没有 canonical，标签标题「喜欢 · curryxu」', async () => {
+    given(true)
+
+    expect(await generateMetadata(props())).toEqual({
+      title: '喜欢 · curryxu',
+      robots: { index: false },
+    })
+    await open()
+    expect(document.title).toBe('喜欢 · curryxu')
+  })
+
+  it('喜欢 / 英文界面：标签标题是「Following · curryxu」', async () => {
+    given(true)
+    vi.mocked(headers).mockResolvedValue({ get: () => 'en-US' } as never)
+
+    expect((await generateMetadata(props())).title).toBe('Following · curryxu')
+    await open('en')
+    expect(document.title).toBe('Following · curryxu')
+    expect(tabs('Sort').at(-1)).toEqual(['Following', '/following', 'page'])
+  })
+
+  it('喜欢页签 / 三个都有：「喜欢」与左边的「综合」是当前项', async () => {
+    given(true)
+    await open()
+
+    expect(tabs()).toEqual([
+      ['最新', '/', null],
+      ['最热', '/?sort=hot', null],
+      ['喜欢', '/following', 'page'],
+    ])
+    const category = within(screen.getByRole('navigation', { name: '分类' }))
+    expect(category.getByRole('link', { name: '综合' })).toHaveAttribute('aria-current', 'page')
+    // Only the first page of the public list is asked for: nothing about the reader.
+    expect(listPostsMock).toHaveBeenCalledWith(expect.objectContaining({ query: { page: 1 } }))
+    expect(screen.getByRole('heading', { level: 2, name: '喜欢' }).className).toMatch(/srOnly/)
+  })
+
+  it('喜欢页签 / 只开关注：页签只有「最新」「喜欢」', async () => {
+    given(true, ['latest'])
+    await open()
+
+    expect(tabs().map(([text]) => text)).toEqual(['最新', '喜欢'])
+  })
+
+  it('喜欢 / 读取失败：公开列表读不到时页面照常打开，没有页签', async () => {
+    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+    await open()
+
+    expect(screen.queryByRole('navigation', { name: '排序' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '喜欢' })).toBeInTheDocument()
+    expect((await generateMetadata(props())).title).toBe('喜欢 · curryxu')
+  })
+
+  it('打开这两页不透露关注了谁 / 页面源码不用 next/link', () => {
+    const source = readFileSync(join(__dirname, 'page.tsx'), 'utf8')
+    expect(source).not.toContain('next/link')
+  })
+})

@@ -1,12 +1,25 @@
 /**
- * e2e tests for following an author (author-follows), on the author page. scripts/e2e.sh switches
- * follows on.
+ * e2e tests for following an author (author-follows): the button on the author page, and the
+ * followed authors' posts at /following. scripts/e2e.sh switches follows on.
  */
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type BrowserContext, type Page } from '@playwright/test'
 import { resetFakeAuth, signIn } from './auth'
-import { addresses, SITE } from './reactions'
-import { clearAuthors, clearFollows, clearPosts, seedAuthor, seedPosts } from './seed'
+import { screenshot } from './image-samples'
+import { addresses, expectWithout, postIds, SITE } from './reactions'
+import {
+  addWriter,
+  clearAuthors,
+  clearFollows,
+  clearMedia,
+  clearPosts,
+  removeWriter,
+  seedAuthor,
+  seedFollows,
+  seedPosts,
+  unpublish,
+  type SeedPost,
+} from './seed'
 import { boxOf, expectTapTarget } from './tap'
 
 // The fake login service's `writer`, so that one account can look at its own page.
@@ -343,5 +356,350 @@ test.describe('关注和取消关注 / 英文界面', () => {
         await shot('self')
       })
     }
+  }
+})
+
+// ─── 喜欢 ──────────────────────────────────────────────────────────────────────
+
+const FOLLOWING = '/following'
+const LISTED = '**/api/v1/me/follows/posts*'
+const READER = 'e2e-reader'
+
+const card = (page: Page) => page.locator('main section')
+const sortLinks = (page: Page, name = '排序') =>
+  card(page).getByRole('navigation', { name }).getByRole('link')
+const titles = (page: Page) => card(page).getByRole('heading', { level: 3 })
+
+/** Linyi's posts, the first the newest; their addresses hold nothing a page would ask for. */
+function notes(n: number, body?: string): SeedPost[] {
+  return Array.from({ length: n }, (_, i) => ({
+    slug: `zq7-note-${i + 1}`,
+    title: `札记 ${i + 1}`,
+    userId: LIN,
+    tags: ['软件'],
+    body: i === 0 ? body : undefined,
+    publishedAt: new Date(Date.UTC(2026, 10, 28 - i)).toISOString(),
+  }))
+}
+
+test('喜欢页签 / 三个都有：从分类页点「喜欢」，「喜欢」与「综合」是当前项', async ({ page }) => {
+  await page.goto('/tags?name=AI')
+  await expect(sortLinks(page)).toHaveText(['最新', '最热', '喜欢'])
+
+  await sortLinks(page).nth(2).click()
+
+  await expect(page).toHaveURL(`${SITE}${FOLLOWING}`)
+  await expect(page).toHaveTitle('喜欢 · curryxu')
+  await expect(sortLinks(page).nth(2)).toHaveAttribute('aria-current', 'page')
+  await expect(sortLinks(page).nth(0)).not.toHaveAttribute('aria-current')
+  const categories = page.getByRole('navigation', { name: '分类' })
+  await expect(categories.locator('[aria-current="page"]')).toHaveText('综合')
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0)
+})
+
+test('喜欢 / 只列关注的人：草稿与下线的不在，取消关注后重新打开就没了', async ({
+  page,
+  context,
+}) => {
+  seedAuthor({ userId: 'e2e-other-writer', handle: 'zhou', name: '小周' })
+  const at = (day: number) => new Date(Date.UTC(2026, 11, day)).toISOString()
+  seedPosts([
+    { slug: 'own-1', title: '站长的文章', publishedAt: at(3) },
+    { slug: 'lin-draft', title: '草稿', userId: LIN, status: 'draft' },
+    { slug: 'lin-off', title: '下线', userId: LIN, status: 'unpublished', publishedAt: at(4) },
+    { slug: 'zhou-1', title: '没关注的', userId: 'e2e-other-writer', publishedAt: at(5) },
+  ])
+  seedFollows(READER, ['curry', 'linyi'])
+  await signIn(context, 'reader')
+  await page.goto(FOLLOWING)
+  await expect(titles(page)).toHaveText(['站长的文章', '缓存笔记'])
+  await expect(card(page)).toContainText('你关注了 2 个人')
+  await expect(card(page).locator('img')).toHaveCount(0)
+
+  clearFollows()
+  seedFollows(READER, ['curry'])
+  await page.reload()
+  await expect(titles(page)).toHaveText(['站长的文章'])
+
+  await card(page).getByRole('link', { name: '管理' }).click()
+  await expect(page).toHaveURL(`${SITE}/me`)
+})
+
+test('喜欢 / 读取失败与翻页', async ({ page, context }) => {
+  clearPosts()
+  seedPosts(notes(11))
+  seedFollows(READER, ['linyi'])
+  await signIn(context, 'reader')
+  await page.route(LISTED, (route) => route.fulfill({ status: 500 }), { times: 1 })
+  await page.goto(FOLLOWING)
+
+  await expect(card(page)).toContainText('暂时读不出来')
+  const retry = card(page).getByRole('button', { name: '重试' })
+  await expectTapTarget(page, retry)
+  await retry.click()
+  await expect(titles(page)).toHaveCount(10)
+
+  await card(page).getByRole('link', { name: '下一页' }).click()
+  await expect(page).toHaveURL(`${SITE}${FOLLOWING}?page=2`)
+  await expect(titles(page)).toHaveText(['札记 11'])
+
+  unpublish('zq7-note-11')
+  await page.reload()
+  await expect(card(page).getByRole('link', { name: '上一页' })).toBeVisible()
+  await expect(titles(page)).toHaveCount(0)
+  await expect(card(page)).not.toContainText('还没有公开的文章')
+})
+
+const WORDS = {
+  'zh-CN': {
+    signedOut: '登录后看你关注的人写的文章',
+    signIn: '登录',
+    nobody: '还没有关注的人。在文章页点作者旁边的「关注」',
+    noPosts: '你关注的人还没有公开的文章',
+    one: '你关注了 1 个人',
+    two: '你关注了 2 个人',
+    manage: '管理',
+    title: '喜欢 · curryxu',
+    tab: '喜欢',
+    nav: '排序',
+  },
+  'en-US': {
+    signedOut: 'Sign in to see posts by the people you follow',
+    signIn: 'Sign in',
+    nobody: 'You don’t follow anyone yet. Select “Follow” next to an author on a post',
+    noPosts: 'The people you follow have no public posts yet',
+    one: 'You follow 1 person',
+    two: 'You follow 2 people',
+    manage: 'Manage',
+    title: 'Following · curryxu',
+    tab: 'Following',
+    nav: 'Sort',
+  },
+} as const
+
+for (const locale of ['zh-CN', 'en-US'] as const) {
+  test.describe(`喜欢 / ${locale === 'zh-CN' ? '中文' : '英文'}界面`, () => {
+    test.use({ locale })
+
+    test('没登录、没关注、没有文章、关注了 1 人与 2 人', async ({ page, context }) => {
+      const words = WORDS[locale]
+      seedAuthor({ userId: 'e2e-other-writer', handle: 'zhou', name: '小周' })
+      const asked = addresses(page)
+      await page.goto(FOLLOWING)
+      await expect(card(page)).toContainText(words.signedOut)
+      const header = page.getByRole('banner').getByRole('link', { name: words.signIn })
+      await expect(card(page).getByRole('link', { name: words.signIn })).toHaveAttribute(
+        'href',
+        (await header.getAttribute('href'))!,
+      )
+      await expect(titles(page)).toHaveCount(0)
+      await expect(page).toHaveTitle(words.title)
+      await expect(sortLinks(page, words.nav).last()).toHaveText(words.tab)
+      expect(asked.filter((url) => url.includes(FOLLOWS))).toEqual([])
+
+      await signIn(context, 'reader')
+      await page.reload()
+      await expect(card(page)).toContainText(words.nobody)
+      await expect(card(page).getByRole('link', { name: words.manage })).toHaveCount(0)
+
+      seedFollows(READER, ['zhou'])
+      await page.reload()
+      await expect(card(page)).toContainText(words.noPosts)
+      await expect(card(page)).toContainText(words.one)
+
+      seedFollows(READER, ['linyi'])
+      await page.reload()
+      await expect(card(page)).toContainText(words.two)
+      await expect(card(page).getByRole('link', { name: words.manage })).toHaveAttribute(
+        'href',
+        '/me',
+      )
+      await expect(titles(page)).toHaveText(['缓存笔记'])
+    })
+
+    for (const scheme of ['light', 'dark'] as const) {
+      test(`手机与无障碍 320px ${scheme}：有内容与没内容`, async ({ page, context }) => {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width: 320, height: 640 })
+        const words = WORDS[locale]
+        clearPosts()
+        seedPosts(notes(11))
+
+        async function check(state: string): Promise<void> {
+          await expect(card(page)).toBeVisible()
+          expect(await sideways(page), state).toBe(0)
+          // One row of tabs: the bar of the current one sits on the divider under them.
+          const tops = await sortLinks(page, words.nav).evaluateAll((tabs) =>
+            tabs.map((tab) => tab.getBoundingClientRect().top),
+          )
+          expect(new Set(tops).size, state).toBe(1)
+          for (const control of await page.locator('main a:visible, main button:visible').all()) {
+            const { width, height } = await boxOf(control)
+            const name = `${state}: ${await control.innerText()}`
+            expect.soft(width, name).toBeGreaterThanOrEqual(44)
+            expect.soft(height, name).toBeGreaterThanOrEqual(44)
+          }
+          expect(await seriousViolations(page), state).toEqual([])
+          await page.screenshot({
+            path: `${SHOTS}/following-${state}-${locale}-${scheme}-320.png`,
+            fullPage: true,
+          })
+        }
+
+        await page.goto(FOLLOWING)
+        await expect(card(page)).toContainText(words.signedOut)
+        await check('signed-out')
+
+        await signIn(context, 'reader')
+        await page.reload()
+        await expect(card(page)).toContainText(words.nobody)
+        await check('nobody')
+
+        seedFollows(READER, ['linyi'])
+        await page.reload()
+        await expect(titles(page)).toHaveCount(10)
+        await check('listed')
+      })
+    }
+  })
+}
+
+/**
+ * A page as the server answered it, whatever order its parts were finished in: Next sends the data
+ * for the browser in rows, as they are ready.
+ */
+function asAnswered(html: string): string[] {
+  let data = ''
+  // A nonce is new with every answer, whoever asks.
+  const markup = html
+    .replace(/ nonce="[^"]*"/g, '')
+    .replace(/<script>self\.__next_f\.push\(\[1,"(.*?)"\]\)<\/script>/gs, (_, chunk: string) => {
+      data += chunk
+      return ''
+    })
+  return [markup, ...data.split('\\n').sort()]
+}
+
+test('关注只有本人知道 / 初始页面：带与不带登录 Cookie 的 HTML 相同', async ({
+  context,
+  request,
+}) => {
+  seedFollows(READER, ['linyi'])
+  await signIn(context, 'reader')
+  for (const address of ['/posts/lin-1/', PAGE, FOLLOWING]) {
+    const [anonymous, signedIn] = await Promise.all(
+      [request, context.request].map(async (client) => {
+        const answer = await client.get(`${SITE}${address}`)
+        expect(answer.status(), address).toBe(200)
+        return asAnswered(await answer.text())
+      }),
+    )
+    expect(signedIn, address).toEqual(anonymous)
+  }
+})
+
+// ─── 打开这两页不透露关注了谁 ──────────────────────────────────────────────────
+
+const IMAGE_ID = '00000000-0000-4000-8000-0000000000f1'
+
+/** Uploads a picture as linyi and returns the address the site serves it at. */
+async function uploadAsLin(context: BrowserContext, page: Page): Promise<string> {
+  addWriter(LIN)
+  await signIn(context, 'writer')
+  await page.goto('/')
+  const { buffer } = await screenshot(page, 600, 400)
+  const sent = await context.request.put(`/api/v1/admin/media/${IMAGE_ID}`, {
+    headers: { Origin: SITE, 'Content-Type': 'application/octet-stream' },
+    data: buffer,
+  })
+  expect(sent.status()).toBe(201)
+  return ((await sent.json()) as { url: string }).url
+}
+
+/** Everything a reader can do on a page short of following a link. */
+async function wander(page: Page): Promise<void> {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const links = page.locator('header a:visible, main a:visible, footer a:visible')
+  for (const link of await links.all()) await link.hover()
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  for (let i = 0; i < 120; i += 1) {
+    await page.keyboard.press('Tab')
+    if (await page.evaluate(() => document.activeElement === document.body)) break
+  }
+  await page.waitForTimeout(5000)
+}
+
+test.describe('打开这两页不透露关注了谁', () => {
+  test.afterEach(() => {
+    removeWriter(LIN)
+    clearMedia()
+  })
+
+  for (const width of [1280, 375]) {
+    test(`打开喜欢 / 点了才去 ${width}px：点任何链接之前，网址里看不出关注了谁`, async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize({ width, height: 800 })
+      clearPosts()
+      const image = await uploadAsLin(context, page)
+      const posts = notes(11, `示例正文。\n\n![示例图](${image})`)
+      seedPosts(posts)
+      seedFollows(READER, ['linyi'])
+      const ids = await postIds(page, 11)
+      await signIn(context, 'reader')
+
+      // A page of its own, listened to from before it opens; nothing is left out.
+      const reading = await context.newPage()
+      await reading.setViewportSize({ width, height: 800 })
+      const asked = addresses(reading)
+      const secrets = [
+        'linyi',
+        '林一',
+        IMAGE_ID,
+        IMAGE_ID.replaceAll('-', ''),
+        ...posts.map((post) => post.slug),
+        ...ids,
+      ]
+      const expectNothingTold = async () => {
+        expectWithout(asked, secrets)
+        // No id of any kind either, and nothing set to be fetched later.
+        expect(asked.filter((url) => /[0-9a-f]{8}-[0-9a-f]{4}-/.test(url))).toEqual([])
+        await expect(
+          reading.locator(
+            'link[rel="prefetch"], link[rel="prerender"], script[type="speculationrules"]',
+          ),
+        ).toHaveCount(0)
+      }
+
+      await reading.goto(`${SITE}${FOLLOWING}`)
+      await expect(titles(reading)).toHaveCount(10)
+      await expect(card(reading).locator('img')).toHaveCount(0)
+      await wander(reading)
+      // The recording is not empty: it has the read of the list.
+      expect(asked).toContain(`${SITE}/api/v1/me/follows/posts?page=1`)
+      await expectNothingTold()
+
+      await card(reading).getByRole('link', { name: '下一页' }).click()
+      await expect(titles(reading)).toHaveText(['札记 11'])
+      await wander(reading)
+      await expectNothingTold()
+
+      // Only now, by the reader's own click, is the address asked for; the recording sees it.
+      await card(reading).getByRole('link', { name: '上一页' }).click()
+      await expect(titles(reading)).toHaveCount(10)
+      await expectNothingTold()
+      await card(reading).getByRole('link', { name: '札记 1', exact: true }).click()
+      await expect(reading.getByRole('img', { name: '示例图' })).toBeVisible()
+      expect(asked.some((url) => url.includes('/posts/zq7-note-1/'))).toBe(true)
+      expect(asked.some((url) => url.includes(IMAGE_ID.replaceAll('-', '')))).toBe(true)
+
+      await reading.goto(`${SITE}${FOLLOWING}`)
+      await card(reading).getByRole('link', { name: '林一' }).first().click()
+      await expect(reading).toHaveURL(`${SITE}${PAGE}`)
+      expect(asked).toContain(`${SITE}${PAGE}`)
+    })
   }
 })
