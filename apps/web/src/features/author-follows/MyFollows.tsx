@@ -174,7 +174,7 @@ export default function MyFollows({ on, onRead, onSignedOut }: Props) {
                   <p id={nameId} className={styles.name}>
                     {author.published ? (
                       <a
-                        className={`${shared.action} ${shared.titleLink}`}
+                        className={`${shared.titleLink} ${styles.link}`}
                         href={`/authors/${author.handle}/`}
                       >
                         {author.name}

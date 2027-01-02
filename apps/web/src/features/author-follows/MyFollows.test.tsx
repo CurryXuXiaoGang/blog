@@ -227,6 +227,25 @@ describe('关注默认关闭', () => {
   })
 })
 
+describe('管理关注的人 / 样子', () => {
+  const css = () => readFileSync(join(__dirname, 'myFollows.module.css'), 'utf8')
+
+  it('笔名照列表标题：悬停与按下不变色，只有下划线', () => {
+    expect(css()).not.toMatch(/a:(hover|active)/)
+  })
+
+  it('笔名有没有链接高度相同', async () => {
+    await open()
+
+    // The shared action is 48px high, the name without a link 44px.
+    expect(screen.getByRole('link', { name: '林一' }).className).not.toMatch(/action/)
+    for (const selector of ['.name {', '.link {']) {
+      const rule = css().slice(css().indexOf(selector))
+      expect(rule.slice(0, rule.indexOf('}'))).toContain('min-height: var(--tap-target)')
+    }
+  })
+})
+
 describe('打开这两页不透露关注了谁', () => {
   it('/me 的名单 / 链接是普通链接，不预取，没有图片', async () => {
     const view = await open()

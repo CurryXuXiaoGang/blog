@@ -827,7 +827,7 @@ test('关注只有本人知道 / 网址里没有作者：文章、关注、喜�
   const followingPages = asked.filter((url) => new URL(url).pathname === FOLLOWING)
   expect(followingPages).toContain(`${SITE}${FOLLOWING}?page=2`)
   for (const url of [...own, ...followingPages]) {
-    for (const word of ['linyi', '林一', account, ...ids]) expect(url).not.toContain(word)
+    for (const word of ['linyi', '林一', LIN, account, ...ids]) expect(url).not.toContain(word)
     expect(url).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/)
     const parameters = [...new URL(url).searchParams.keys()]
     expect(parameters.filter((key) => key !== 'page' && key !== 'page_size')).toEqual([])
@@ -889,6 +889,11 @@ for (const locale of ['zh-CN', 'en-US'] as const) {
         await expect(rows(page, words.section).getByText(words.since)).toHaveCount(2)
         await expect(section.getByRole('link')).toHaveText(['林一'])
         await expectTapTarget(page, section.getByRole('link', { name: '林一' }))
+        // With or without a link, a name takes the same height.
+        const names = rows(page, words.section).locator('p:first-child')
+        expect((await boxOf(names.filter({ hasText: '林一' }))).height).toBe(
+          (await boxOf(names.filter({ hasText: '小周' }))).height,
+        )
         const button = unfollow(page, '小周', words.unfollow, words.section)
         await expectTapTarget(page, button)
         await button.hover()

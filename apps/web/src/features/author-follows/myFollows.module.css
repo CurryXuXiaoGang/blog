@@ -4,14 +4,6 @@
   background-color: var(--border);
 }
 
-.follows a:hover {
-  color: var(--accent-hover);
-}
-
-.follows a:active {
-  color: var(--accent-active);
-}
-
 .name {
   display: flex;
   align-items: center;
@@ -21,6 +13,14 @@
   font-size: var(--text-lg);
   font-weight: 600;
   line-height: var(--leading-snug);
+}
+
+/* As high as the name without a link. */
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-target);
+  min-width: var(--tap-target);
 }
 
 /* Reads like the other empty states of /me. */
