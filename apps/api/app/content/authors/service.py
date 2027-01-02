@@ -141,8 +141,9 @@ def _name_taken() -> ValidationFailed:
     return ValidationFailed([_taken_name().model_dump()])
 
 
-async def refuse_taken_name(session: AsyncSession, profile_id: uuid.UUID, name: str) -> None:
-    """Refuses a name that passes for someone else's. Holds `pen-names` until the transaction
+async def refuse_taken_name(session: AsyncSession, profile_id: uuid.UUID | None, name: str) -> None:
+    """Refuses a name that passes for someone else's; no `profile_id`: the writer has no profile
+    yet, and every name there is belongs to someone else. Holds `pen-names` until the transaction
     ends, so that no such name can be saved in between; take it before the profile row."""
     await lock_quota(session, PEN_NAMES)
     others = await repositories.names_of_others(session, profile_id)
@@ -248,6 +249,13 @@ async def create_profile(
     """The only way a writer gets a profile (add-open-writing D9). Does not commit; after an error
     the caller rolls back."""
     name, bio = await _cleaned_for_new(session, handle, name, bio)
+    try:
+        await refuse_taken_name(session, None, name)  # before the profile row is written
+    except ValidationFailed as refused:
+        used = await repositories.is_handle_used(session, handle)
+        found = _handle_taken() if used else await _handle_retired(session, handle)
+        errors = [*refused.errors, *([found.model_dump()] if found else [])]
+        raise ValidationFailed(errors) from None
     try:
         profile = await repositories.add_profile(
             session, user_id, handle=handle, name=name, bio=bio

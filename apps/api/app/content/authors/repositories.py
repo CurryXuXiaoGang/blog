@@ -127,10 +127,10 @@ async def update_profile(
     await session.execute(statement.values(dict(values)))
 
 
-async def names_of_others(session: AsyncSession, profile_id: uuid.UUID) -> Sequence[str]:
+async def names_of_others(session: AsyncSession, profile_id: uuid.UUID | None) -> Sequence[str]:
     """The public and the waiting pen names of every other profile, the site owner's included."""
     # by profile id: the owner's account id is NULL, which no `user_id != ...` matches
-    others = AuthorProfile.id != profile_id
+    others = AuthorProfile.id.is_distinct_from(profile_id)  # None: all of them
     statement = select(AuthorProfile.name).where(others)
     waiting = select(AuthorProfile.proposed_name).where(
         others, AuthorProfile.proposed_at.is_not(None)
