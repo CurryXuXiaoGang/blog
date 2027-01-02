@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import random
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -581,3 +583,25 @@ async def test_小图地址__排队跨过零点不清掉当天的流量() -> Non
         await service.read_thumbnail(media, traffic, cast(Thumbnails, Queue()))
 
     assert not traffic.fits(1, now[0])
+
+
+_LOADED_BY_RENDERING = """
+import io, sys
+from PIL import Image
+from app.content.media.thumbnails import render_thumbnail
+samples = ("RGB", "JPEG"), ("RGBA", "PNG"), ("I;16", "PNG"), ("RGBA", "WEBP"), ("P", "GIF")
+for mode, kind in samples:
+    data = io.BytesIO()
+    Image.new(mode, (900, 600)).save(data, kind)
+    render_thumbnail(data.getvalue())
+print(*sorted({"PIL.Image", "PIL.ImageMath", "PIL._imagingmath"} & set(sys.modules)))
+"""
+
+
+def test_生成小图不拖垮站点__缩图不加载图片运算模块() -> None:
+    # CVE-2026-137940 is in ImageMath, which nothing here needs. In a process of its own: another
+    # test may have loaded it.
+    result = subprocess.run(
+        [sys.executable, "-c", _LOADED_BY_RENDERING], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.split() == ["PIL.Image"]
