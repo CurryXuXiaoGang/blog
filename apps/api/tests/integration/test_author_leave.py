@@ -35,6 +35,7 @@ from app.core.errors import ForbiddenError
 from app.core.quota import day_start
 from app.core.readers.models import Reader
 from app.core.storage import StorageUnavailable
+from app.core.writers import stop_writing
 from tests.auth_keys import sign
 from tests.image_samples import png
 from tests.integration.admin_client import (
@@ -1529,6 +1530,40 @@ async def test_作者离开以后__改笔名与停写(postgres_url: str, db_sess
         # a stopped writer can still leave, and the follows go then
         assert (await writer.post(_LEAVE, json=_KEEP)).status_code == 204
         assert await _follows_stored(db_session) == 0
+
+
+@pytest.mark.parametrize("how", ["delete", "keep"], ids=["删除全部内容", "保留已发布文章"])
+@pytest.mark.parametrize(
+    "state", ["open", "closed", "stopped"], ids=["还能再写", "写作关着", "被停写"]
+)
+async def test_退出页写清楚后果__本人的关注留着别人的删掉(
+    postgres_url: str, db_session: AsyncSession, state: str, how: str
+) -> None:
+    await seed_writer(db_session)
+    await make_post(db_session, "hello", published_at=AT, user_id=WRITER)
+    await make_profile(db_session, "yi", "乙", user_id=WRITER_B)
+    await make_post(db_session, "theirs", published_at=AT, user_id=WRITER_B)
+    app = build_app(
+        postgres_url,
+        open_writing=state != "closed",
+        author_profiles_enabled=True,
+        author_follows_enabled=True,
+    )
+
+    async with admin_client(postgres_url, app=app, sub=WRITER) as writer:
+        mine = await writer.put(_FOLLOWS, json={"handle": "yi", "following": True})
+        assert mine.status_code == 200, mine.text
+        assert (await _follow(writer)).status_code == 200
+        if state == "stopped":
+            await stop_writing(db_session, WRITER, datetime.now(UTC))
+            await db_session.commit()
+
+        assert (await _go(writer, how)).status_code == 204
+
+        # the follow of the page that went is gone, the one the writer made is not
+        assert await _follows_stored(db_session) == 1
+        exported = (await writer.get("/api/v1/me/export")).json()["follows"]
+        assert [(follow["name"], follow["handle"]) for follow in exported] == [("乙", "yi")]
 
 
 @pytest.mark.parametrize("how", _GOING, ids=_GOING_IDS)
