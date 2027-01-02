@@ -19,7 +19,7 @@
 
 ### 「喜欢」测量
 
-PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、5000 篇已发布、10 万条关注（其中一个读者关注全部 200 人），每篇有阅读数和 4 个赞，`ANALYZE` 之后量。语句是现有的 `list_published`（第 1 页 10 篇，带阅读数与点赞数）与 `count_published`，过滤条件加 Task 3 要写的 `EXISTS`（`author_follows` 连 `author_profiles`，归属用 `same_owner`）。耗时在应用侧计，含往返；第 1 次含语句编译。一次性测试文件量完即删。
+PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、5000 篇已发布、10 万条关注（其中一个读者关注全部 200 人），每篇有阅读数和 4 个赞，`ANALYZE` 之后量。语句是现有的 `list_published`（第 1 页 10 篇，带阅读数与点赞数）与 `count_published`，过滤条件加 Task 3 要写的 `EXISTS`（`author_follows` 连 `author_profiles`，归属用 `same_owner`）。这个 `EXISTS` 是用临时的 monkeypatch 注入 `_browsed` 的。耗时在应用侧计，含往返；第 1 次含语句编译。一次性测试文件量完即删。
 
 单位毫秒，读者关注全部 200 人，总数 5000：
 

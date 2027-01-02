@@ -636,6 +636,48 @@ export type FieldError = {
 };
 
 /**
+ * FollowInput
+ */
+export type FollowInput = {
+    /**
+     * Following
+     */
+    following: boolean;
+    /**
+     * Handle
+     */
+    handle: string;
+};
+
+/**
+ * FollowQuery
+ *
+ * The author is named in a body only: addresses end up in access logs.
+ */
+export type FollowQuery = {
+    /**
+     * Handle
+     */
+    handle: string;
+};
+
+/**
+ * FollowState
+ *
+ * Where the reader asking stands with one author.
+ */
+export type FollowState = {
+    /**
+     * Following
+     */
+    following: boolean;
+    /**
+     * Self
+     */
+    self: boolean;
+};
+
+/**
  * LeaveInput
  */
 export type LeaveInput = {
@@ -3397,6 +3439,100 @@ export type ListMyFavoritesResponses = {
 };
 
 export type ListMyFavoritesResponse = ListMyFavoritesResponses[keyof ListMyFavoritesResponses];
+
+export type SetFollowData = {
+    body: FollowInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/follows';
+};
+
+export type SetFollowErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type SetFollowError = SetFollowErrors[keyof SetFollowErrors];
+
+export type SetFollowResponses = {
+    /**
+     * Successful Response
+     */
+    200: FollowState;
+};
+
+export type SetFollowResponse = SetFollowResponses[keyof SetFollowResponses];
+
+export type GetFollowStateData = {
+    body: FollowQuery;
+    path?: never;
+    query?: never;
+    url: '/api/v1/me/follows/state';
+};
+
+export type GetFollowStateErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetFollowStateError = GetFollowStateErrors[keyof GetFollowStateErrors];
+
+export type GetFollowStateResponses = {
+    /**
+     * Successful Response
+     */
+    200: FollowState;
+};
+
+export type GetFollowStateResponse = GetFollowStateResponses[keyof GetFollowStateResponses];
 
 export type ListMyOfflineReactionsData = {
     body?: never;

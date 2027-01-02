@@ -94,6 +94,9 @@ _NO_OUTLET = {
     # answered without looking at any post: 204 whether or not there was a record
     "DELETE /api/v1/me/offline-reactions/like",
     "DELETE /api/v1/me/offline-reactions/favorite",
+    # they say where the reader stands with an author, and show nothing of any post
+    "PUT /api/v1/me/follows",
+    "POST /api/v1/me/follows/state",
     *(
         f"{method} {path}"
         for method in ("GET", "HEAD")

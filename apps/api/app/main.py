@@ -162,6 +162,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # likes and favorites, for each account; what the minute refuses takes nothing from the day's
     app.state.reaction_minute_rate = KeyedWindowCounter(30, 60)
     app.state.reaction_daily_rate = KeyedWindowCounter(500, 86400)
+    # follows and unfollows, counted apart from likes and favorites
+    app.state.follow_minute_rate = KeyedWindowCounter(30, 60)
+    app.state.follow_daily_rate = KeyedWindowCounter(200, 86400)
     app.state.export_rate = KeyedWindowCounter(5, 3600)  # a reader's own data, for each account
     app.state.submit_rate = KeyedWindowCounter(DAILY_SUBMITS, 86400)  # posts handed in for review
     # an author's downloads of their own content in 24 hours, keyed by account id (design D8);
@@ -174,6 +177,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.export_counts,
         app.state.reaction_minute_rate,
         app.state.reaction_daily_rate,
+        app.state.follow_minute_rate,
+        app.state.follow_daily_rate,
         app.state.export_rate,
         app.state.submit_rate,
         app.state.write_rate,

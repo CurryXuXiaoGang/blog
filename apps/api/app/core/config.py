@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     # off, the like and favorite endpoints answer 404 before anything looks at the reader; it
     # stays off until the owner agrees to turn it on
     reactions_enabled: bool = False
+    # following authors; off until the privacy policy covers it and the owner agrees
+    author_follows_enabled: bool = False
 
     # do not read .env files; configuration comes only from environment variables
     # hide_input_in_errors keeps the password and account id out of startup validation errors
@@ -53,7 +55,7 @@ class Settings(BaseSettings):
     def _empty_is_unset(cls, value: object) -> object:
         return None if value == "" else value
 
-    @field_validator("author_profiles_enabled", mode="before")
+    @field_validator("author_profiles_enabled", "author_follows_enabled", mode="before")
     @classmethod
     def _empty_is_off(cls, value: object) -> object:
         return False if value == "" else value
@@ -94,6 +96,11 @@ class Settings(BaseSettings):
             database=self.db_name,
             query={"sslmode": self.db_sslmode, "sslrootcert": self.db_sslrootcert},
         ).render_as_string(hide_password=False)
+
+    @property
+    def follows_on(self) -> bool:
+        # without bylines there is nobody to follow
+        return self.author_follows_enabled and self.author_profiles_enabled
 
     @property
     def is_production(self) -> bool:

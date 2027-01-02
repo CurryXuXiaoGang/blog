@@ -57,7 +57,14 @@ def _restore_log_level() -> Iterator[None]:
 
 @pytest.fixture
 def app(postgres_url: str) -> FastAPI:
-    return build_app(postgres_url, reactions_enabled=True, log_level="DEBUG")
+    # every route about a reader is switched on, so that each of them has to refuse
+    return build_app(
+        postgres_url,
+        reactions_enabled=True,
+        author_profiles_enabled=True,
+        author_follows_enabled=True,
+        log_level="DEBUG",
+    )
 
 
 @pytest.fixture
@@ -247,7 +254,7 @@ async def test_旧凭据再写入__401(
         if path.startswith("/api/v1/me/")
         for method in operations
     ]
-    assert {"get", "put", "delete"} == {method for method, _ in calls}
+    assert {"get", "put", "post", "delete"} == {method for method, _ in calls}
     assert len(calls) >= 8
     old = {"Cookie": f"cx_access={reader_token(nickname='昵称', nickname_rev=9)}"}
     # the token is good until the notice comes
