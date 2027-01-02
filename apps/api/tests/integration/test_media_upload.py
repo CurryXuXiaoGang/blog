@@ -638,6 +638,7 @@ async def test_离开时写下的时间对不回账号__全站只对离开留下
     app: FastAPI, postgres_url: str, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     data = png(20, 10)
     await _add(
         db_session,
