@@ -148,6 +148,62 @@ PostgreSQL 16.16 容器。200 位作者（含账号编号为空的站长）、50
 
 开关关着时 `/me` 不变只在 Vitest 证明（端到端的栈开关是开着的）：接口 404 时二级标题只有「我的收藏」「我的数据」，「我的数据」的说明、删除确认与完成提示逐字相同。
 
+### 新文字
+
+取自 `ae160981` 的代码（`followText.ts`、`sortText.ts`、`post-reactions` 与 `lib/i18n` 的 `messages.ts`、`readMessages.ts`、`reader-data/messages.ts`）。都只在关注开关开着时看得到，另有说明的除外。「现有」是原来就有、这次在新位置用到的文字。作者卡片上的按钮还没做（D22），做完后补全本表。
+
+| 中文 | 英文 | 什么时候看到 |
+|---|---|---|
+| 关注 | Follow | 作者主页的按钮，没关注时；按钮的脚本下载完之前也写它 |
+| 已关注 | Following | 同一按钮，已关注时 |
+| 这是你 | This is you | 作者看自己的主页 |
+| 登录后才能关注 | Sign in to follow authors | 没登录点了按钮 |
+| 登录（现有） | Sign in（现有） | 上一句后面的链接；「喜欢」页没登录时的链接 |
+| 没有保存成功（现有） | That was not saved（现有） | 关注、取消没存下（作者主页、/me） |
+| 操作太频繁，请在 {wait}后再试；{n} 秒、分钟、小时（现有） | Too many actions. Please try again in {wait}；{n} s、min、h（现有） | 关注、取消或读取被限流 |
+| 暂时无法确认身份（现有） | We can’t confirm who you are right now（现有） | 登录服务暂时不可用（按钮、「喜欢」页、/me） |
+| 暂时读不出来（现有） | This can’t be loaded right now（现有） | 按钮的脚本没下载到；关注的文章读不到；/me 的名单读不到 |
+| 重试（现有） | Try again（现有） | 上面几种失败后面的按钮 |
+| 需要登录（现有） | Sign-in required（现有） | /me 上登录失效 |
+| 喜欢 | Following | 首页、分类页、/following 的页签；/following 给读屏的二级标题 |
+| 喜欢 · curryxu | Following · curryxu | /following 的标签标题 |
+| 登录后看你关注的人写的文章 | Sign in to see posts by the people you follow | 没登录打开 /following |
+| 你关注了 {n} 个人 | You follow {n} person；You follow {n} people | /following，关注了人时 |
+| 管理 | Manage | 上一句右边，链到 /me |
+| 还没有关注的人。在文章页点作者旁边的「关注」 | You don’t follow anyone yet. Select “Follow” next to an author on a post | /following，一个都没关注 |
+| 你关注的人还没有公开的文章 | The people you follow have no public posts yet | /following，关注的人没有公开文章 |
+| 正在读取（现有） | Loading（现有） | /following 超过 1 秒，只有读屏读到；/me 的名单超过 1 秒，看得见 |
+| 分页；上一页；第 {n} 页；下一页（现有） | Pagination；Previous；Page {n}；Next（现有） | /following 超过一页；「分页」只有读屏读到 |
+| 文章暂时读不出来，请稍后重试；重试（现有） | This can’t be loaded right now. Please try again later.；Try again（现有） | 公开列表读不到时的 /following；开关关着时也会看到 |
+| 我关注的人 | People I follow | /me 的小节标题 |
+| 关注于 {date} | Followed on {date} | 名单的每一项 |
+| 取消关注 | Unfollow | 每一项的按钮 |
+| 已取消关注 | Unfollowed | 取消成功 |
+| 还没有关注的人 | You don’t follow anyone yet | /me，名单为空 |
+| 你点赞、收藏或关注后，博客会保存账号编号、点赞、收藏、关注和昵称。点赞、收藏、关注和昵称可以导出成一个 JSON 文件，也可以把这些数据全部删除。 | Once you like or favorite a post or follow an author, the blog keeps your account ID, likes, favorites, follows and nickname. You can export your likes, favorites, follows and nickname as a JSON file, or delete all of it. | /me「我的数据」，名单读成功过 |
+| 你的点赞、收藏、关注和昵称会马上删除，不能恢复。数据库备份里的副本会在 7 天后清除。你在 curryxu.com 的账号不受影响。 | Your likes, favorites, follows and nickname are deleted right away and can’t be restored. Copies in database backups are gone after 7 days. Your curryxu.com account stays as it is. | 点「删除我的数据」后的确认 |
+| 已删除你的点赞、收藏、关注和昵称 | Your likes, favorites, follows and nickname have been deleted | 删除完成 |
+
+### 后续修改（2027-01-02，提交 `c4cb698c`、`e413ea55`、`ae160981`、`791096ac`）
+
+先红（改代码前）：
+
+- 关着时不提「喜欢」、别处样子不变：`vitest run src/app/following src/features/post-listing/Pagination.test.tsx`，4 failed、11 passed。
+- /me 只有读成功过才提关注、数据说明开头：`vitest run src/app/me src/features/author-follows/MyFollows`，7 failed、35 passed。
+- 名单链接不变色、高度相同：`vitest run src/features/author-follows/MyFollows`，2 failed、16 passed。
+
+后通过：
+
+| 命令 | 结果 |
+|---|---|
+| `vitest run --maxWorkers=2` 的 `src/app/me`、`src/app/following`、`src/app/page.test.tsx`、`src/features/author-follows`、`reader-data`、`post-listing`、`src/styles` | 13 个文件、299 passed |
+| `tsc --noEmit`；改过文件的 eslint 与 prettier | 通过 |
+
+端到端，一次调用 `make e2e E2E_ARGS="e2e/follows.spec.ts e2e/post-listing.spec.ts e2e/post-browsing.spec.ts e2e/reader-data.spec.ts"`：
+
+- 第一次（代码是 `ae160981`）：4 failed、164 passed。失败的都是 320px 的「管理关注的人」中英文浅深四条：名单链接改成 44px 高后，点击范围下沿的三个探测点没命中。改为有没有链接都是 48px（`791096ac`，先改 Vitest 看它失败：1 failed、17 passed；改后 `src/app/me`、`src/features/author-follows`、`src/styles` 138 passed，tsc、eslint、prettier 通过）。
+- 第二次（代码是 `791096ac`，工作区只有本文件未提交）：168 passed，退出 0。含 /following 320px 中英文浅深的用例。
+
 ## OpenSpec Verify
 
 ## Baseline Compliance
