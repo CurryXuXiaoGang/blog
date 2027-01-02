@@ -700,6 +700,9 @@ describe('退出页写清楚后果', () => {
       stopped:
         '你的写作已被站长停掉，退出后也不能重新开始。退出后我们会留下你的账号编号和停写时间，防止重新开始；恢复写作或注销账号时删除。需要留一份内容的话，请先下载。',
       accountId: /账号编号/,
+      unread: '这一页读不出来',
+      retry: '重试',
+      download: '下载 ZIP',
       deleteAll: '删除全部内容',
       deleteHint:
         '文章马上不再公开，内容清空，等待审核和没通过的内容一起删除。图片移入回收区，30 天后删除。笔名和简介删除。用过的文章地址不再分配给别人；有文章公开过的，主页地址也不再分配给别人。',
@@ -714,6 +717,9 @@ describe('退出页写清楚后果', () => {
       stopped:
         'The site owner has stopped your writing, and leaving doesn’t let you start again. After you leave we keep your account ID and the time you were stopped, so that writing can’t be started again; both are deleted when your writing is restored or your account is deleted. Download your content first if you want a copy.',
       accountId: /account ID/,
+      unread: 'This page can’t be loaded',
+      retry: 'Try again',
+      download: 'Download ZIP',
       deleteAll: 'Delete everything',
       deleteHint:
         'Your posts stop being public at once and their content is erased, along with anything waiting for review or not approved. Images go to a recycle area and are deleted after 30 days. Your pen name and bio are deleted. Post addresses you used are never given to anyone else; if any of your posts was ever public, neither is your page address.',
@@ -747,6 +753,28 @@ describe('退出页写清楚后果', () => {
       // only a stopped writer is told that the account ID stays
       expect(screen.queryAllByText(w.accountId)).toHaveLength(intro === 'stopped' ? 1 : 0)
       expect(document.body).not.toHaveTextContent(/不再是这个博客的作者|no longer an author/)
+    })
+
+    // an API from before these fields: nothing may be said of a stop or of the switch
+    it('退出页写清楚后果__接口没给停写与开关时不下结论，可重试', async () => {
+      const { isOwner, retryAfterSeconds, imagesAvailable, downloadSpent } = status().data
+      const data = { isOwner, retryAfterSeconds, imagesAvailable, downloadSpent }
+      api.myData.mockResolvedValueOnce({ ok: true, data })
+      renderIn(lang, <DataPanel authUrl="https://curryxu.com" />)
+      await settle()
+
+      for (const key of ['open', 'closed', 'stopped'] as const) {
+        expect(screen.queryByText(w[key])).toBeNull()
+      }
+      expect(screen.queryByRole('radio')).toBeNull()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+      expect(screen.getByText(w.unread)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: w.download })).toBeInTheDocument()
+
+      await press(w.retry)
+
+      expect(screen.getByText(w.open)).toBeInTheDocument()
+      expect(screen.queryByText(w.unread)).toBeNull()
     })
 
     it('退出页写清楚后果__主页地址', async () => {

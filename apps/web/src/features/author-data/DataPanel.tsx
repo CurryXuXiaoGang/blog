@@ -361,6 +361,7 @@ export default function DataPanel({
 
   function reload() {
     heading.focus()
+    setData(null)
     setUnread(null)
     setSlow(false)
     setAttempt((n) => n + 1)
@@ -413,15 +414,24 @@ export default function DataPanel({
             spent={data.downloadSpent}
             refused={refusedDownload(refused)}
           />
-          {!data.isOwner && (
-            <LeaveSection
-              api={api}
-              authUrl={authUrl}
-              stopped={data.stoppedAt !== null}
-              openWriting={data.openWriting}
-              onLeft={done}
-            />
-          )}
+          {!data.isOwner &&
+            // an API from before these two fields says nothing of a stop or of the switch
+            (data.stoppedAt !== undefined && typeof data.openWriting === 'boolean' ? (
+              <LeaveSection
+                api={api}
+                authUrl={authUrl}
+                stopped={data.stoppedAt !== null}
+                openWriting={data.openWriting}
+                onLeft={done}
+              />
+            ) : (
+              <div className={`${styles.card} ${styles.notice}`}>
+                <p className={styles.text}>{t('dataFailed')}</p>
+                <button type="button" className={styles.button} onClick={reload}>
+                  {t('retry')}
+                </button>
+              </div>
+            ))}
         </div>
       )}
     </div>
