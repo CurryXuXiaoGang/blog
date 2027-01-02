@@ -9,9 +9,9 @@
 }
 
 /* English words are longer: with the wide gap three tabs break into two rows at 320px, and the
-   bar of the first row's tab would leave the divider. */
+   bar of the first row's tab would leave the divider. Two tabs fit, and look as they did. */
 @media (max-width: 639.98px) {
-  .tabs:lang(en) {
+  .withFollowing:lang(en) {
     column-gap: var(--space-4);
   }
 }

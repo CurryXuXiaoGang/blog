@@ -25,7 +25,10 @@ export function SortTabs({ base, current, hot, following }: Props) {
     ...(following ? [{ id: 'following', href: '/following', label: text.following }] : []),
   ]
   return (
-    <nav className={styles.tabs} aria-label={text.nav}>
+    <nav
+      className={following ? `${styles.tabs} ${styles.withFollowing}` : styles.tabs}
+      aria-label={text.nav}
+    >
       {/* Plain anchors: every visit asks the server. */}
       {tabs.map(({ id, href, label }) => (
         <a

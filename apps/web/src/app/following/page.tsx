@@ -13,6 +13,7 @@ import { apiOptions } from '@/lib/api'
 import { listPosts } from '@/lib/api-client'
 import type { Lang } from '@/lib/i18n/lang'
 import { requestLang } from '@/lib/i18n/server'
+import { T } from '@/lib/i18n/T'
 import { followingOf, sortsOf } from '@/lib/list-sort'
 import { unindexed } from '@/lib/page-metadata'
 import { pageNumber } from '@/lib/page-number'
@@ -42,29 +43,49 @@ async function openFollowing(searchParams: Props['searchParams']) {
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
   // No title of its own leaves the site's, as on every other page that is not found.
-  if (!(await openFollowing(searchParams))) return {}
-  return unindexed(titleIn(await requestLang()))
+  const opened = await openFollowing(searchParams)
+  if (!opened) return {}
+  // Unread, following may be switched off: nothing names it.
+  return unindexed(opened.data && titleIn(await requestLang()))
 }
 
 export default async function FollowingPage({ searchParams }: Props) {
   const opened = await openFollowing(searchParams)
   if (!opened) notFound()
   const { page, data } = opened
-  const tabs = data ? (
-    <SortTabs base="/" current="following" hot={sortsOf(data).includes('likes')} following />
-  ) : undefined
+  const frame = {
+    current: null,
+    ranking: sortsOf(data).includes('views'),
+    action: <WriteEntry className={styles.write} />,
+    search: <SearchForm />,
+  }
+  // As on the home page. Why no name and no list: following may be switched off, and the list
+  // would be read from the same API.
+  if (!data) {
+    return (
+      <ListingLayout {...frame}>
+        <div className={styles.notice}>
+          <p className={styles.status}>
+            <T k="readFailed" />
+          </p>
+          <a className={styles.retry} href={page > 1 ? `/following?page=${page}` : '/following'}>
+            <T k="retry" />
+          </a>
+        </div>
+      </ListingLayout>
+    )
+  }
 
   return (
     <>
       <ListingTitle titles={{ zh: titleIn('zh'), en: titleIn('en') }} />
       <ListingLayout
-        current={null}
-        ranking={sortsOf(data).includes('views')}
-        action={<WriteEntry className={styles.write} />}
-        search={<SearchForm />}
+        {...frame}
         heading={<FollowingHeading />}
-        tabs={tabs}
-        quietHeading={tabs !== undefined}
+        tabs={
+          <SortTabs base="/" current="following" hot={sortsOf(data).includes('likes')} following />
+        }
+        quietHeading
       >
         <FollowingList page={page} />
       </ListingLayout>

@@ -108,13 +108,39 @@ describe('/following', () => {
     expect(tabs().map(([text]) => text)).toEqual(['最新', '喜欢'])
   })
 
-  it('喜欢 / 读取失败：公开列表读不到时页面照常打开，没有页签', async () => {
-    listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+  it.each([
+    ['zh', 'zh-CN', undefined, '文章暂时读不出来，请稍后重试', '重试', '/following'],
+    ['en', 'en-US', '2', 'This can’t be loaded right now.', 'Try again', '/following?page=2'],
+  ] as const)(
+    '关注默认关闭 / 公开列表读不到（%s）：200、noindex、没有页签，整页不提喜欢与关注',
+    async (lang, accept, page, failed, retry, href) => {
+      listPostsMock.mockResolvedValue({ error: new TypeError('fetch failed') } as never)
+      vi.mocked(headers).mockResolvedValue({ get: () => accept } as never)
+      const view = await open(lang, page)
+
+      expect(view.container.textContent).not.toMatch(/喜欢|关注|Following|Follow/i)
+      expect(screen.getByText(failed, { exact: false })).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: retry })).toHaveAttribute('href', href)
+      expect(screen.queryByRole('navigation', { name: /排序|Sort/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
+      // Not mounted: it reads from the same API, and it names what may be switched off.
+      expect(view.container.querySelector('[role="status"]')).toBeNull()
+      expect(await generateMetadata(props(page))).toEqual({ robots: { index: false } })
+      expect(document.title).toBe('')
+    },
+  )
+
+  it('喜欢页签 / 英文的窄间距只用在有「喜欢」的页签上', async () => {
+    given(true)
     await open()
 
-    expect(screen.queryByRole('navigation', { name: '排序' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: '喜欢' })).toBeInTheDocument()
-    expect((await generateMetadata(props())).title).toBe('喜欢 · curryxu')
+    expect(screen.getByRole('navigation', { name: '排序' }).className).toContain('withFollowing')
+    const css = readFileSync(
+      join(__dirname, '../../features/post-listing/SortTabs.module.css'),
+      'utf8',
+    )
+    expect(css).toContain('.withFollowing:lang(en)')
+    expect(css).not.toContain('.tabs:lang(en)')
   })
 
   it('打开这两页不透露关注了谁 / 页面源码不用 next/link', () => {

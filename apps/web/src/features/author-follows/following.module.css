@@ -68,6 +68,14 @@
   color: var(--accent-active);
 }
 
+/* "Next" alone is narrower than a finger (design.md §7). Only here: other lists look as they did. */
+@media (max-width: 1023.98px) {
+  .following nav a {
+    justify-content: center;
+    min-width: var(--tap-target);
+  }
+}
+
 .skeleton {
   display: grid;
   gap: var(--space-3);
