@@ -7,6 +7,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { signIn } from './auth'
 import {
+  openWriting,
   addWriter,
   clearAuthors,
   clearPosts,
@@ -106,7 +107,12 @@ test('作者主页 / 站长的初始资料与分页', async ({ page, request }) 
 
 test('作者主页 / 还没有已发布文章', async ({ page }) => {
   seedAuthor({ userId: LIN, handle: 'linyi', name: '林一' })
-  const response = await page.goto('/authors/linyi/')
+  const theirs = await page.goto('/authors/linyi/')
+  expect(theirs?.status()).toBe(404)
+  await expect(heading(page)).toHaveText('页面不存在')
+  await expect(page.getByText('林一')).toHaveCount(0)
+
+  const response = await page.goto('/authors/curry/')
 
   expect(response?.status()).toBe(200)
   await expect(page.getByText('还没有已发布的文章')).toBeVisible()
@@ -198,10 +204,15 @@ test('作者主页的元信息 / 不存在或关闭：带 noindex，没有 canon
   expect(html).not.toContain('rel="canonical"')
 })
 
-/** The view count and the buttons load in the browser, and push down what is below them. */
+/** The view count comes with the page; the buttons are usable once their script has arrived. */
 async function waitForPostExtras(page: Page): Promise<void> {
   await expect(page.getByRole('article').getByText(/^阅读 [\d,]+$/)).toBeVisible()
-  await expect(page.getByRole('group', { name: '点赞和收藏' })).toBeVisible()
+  const rail = page.getByRole('group', { name: '互动', exact: true })
+  // The server draws the same buttons, which cannot be used.
+  await expect(rail.getByRole('button', { name: /^点赞/ })).toHaveAttribute(
+    'aria-disabled',
+    'false',
+  )
 }
 
 /** Posts alike enough to be found together and to be each other's related posts. */
@@ -315,6 +326,8 @@ test.describe('维护自己的资料', () => {
   test('其他作者的编辑页写明通过后署名，以及提交后站长能看到', async ({ context, page }) => {
     seedAuthor({ userId: LIN, handle: 'linyi', name: '林一' })
     addWriter(LIN)
+    // a writer on the list writes only while open writing is on (add-open-writing design D22)
+    openWriting(true)
     try {
       await signIn(context, 'writer', { account: LIN })
       await page.goto('/write/edit')
@@ -323,6 +336,7 @@ test.describe('维护自己的资料', () => {
       await expect(page.getByText('提交审核后站长能看到提交的那一版')).toBeVisible()
       await expect(page.getByText('网站上别人看不到你的草稿')).toHaveCount(0)
     } finally {
+      openWriting(false)
       removeWriter(LIN)
     }
   })
@@ -330,10 +344,14 @@ test.describe('维护自己的资料', () => {
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`作者主页 / 无障碍检查 — ${scheme}`, async ({ page }) => {
-    seedTwoAuthors()
-    seedAuthor({ userId: 'e2e-author-none', handle: 'nobody-yet', name: '王二' })
     await page.emulateMedia({ colorScheme: scheme })
-    for (const path of ['/', '/authors/linyi/', '/authors/nobody-yet/', '/posts/lin-1/']) {
+    // the site owner's page while it is still empty: only the owner has one without a post
+    await page.goto('/authors/curry/')
+    await expect(page.getByText('还没有已发布的文章')).toBeVisible()
+    expect(await seriousViolations(page), 'empty author page').toEqual([])
+
+    seedTwoAuthors()
+    for (const path of ['/', '/authors/linyi/', '/posts/lin-1/']) {
       await page.goto(path)
       await expect(heading(page)).toBeVisible()
       expect(await seriousViolations(page), path).toEqual([])

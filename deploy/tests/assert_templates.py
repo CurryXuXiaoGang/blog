@@ -992,6 +992,7 @@ def test_app_api_environment_and_secrets_exact():
         {'Name': 'DB_NAME', 'Value': 'blog'},
         {'Name': 'DB_PORT', 'Value': '5432'},
         {'Name': 'MEDIA_BUCKET', 'Value': {'Ref': 'MediaBucketName'}},
+        {'Name': 'OPEN_WRITING_ENABLED', 'Value': {'Ref': 'OpenWritingEnabled'}},
         {'Name': 'REACTIONS_ENABLED', 'Value': 'true'},
         {'Name': 'VIEW_COUNT_ENABLED', 'Value': 'true'},
     ], 'api 环境变量不符：{}'.format(api.get('Environment'))
@@ -1012,6 +1013,14 @@ def test_app_author_profiles_switch():
     param.pop('Description', None)
     assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'true'}, \
         '参数 AuthorProfilesEnabled 不符：{}'.format(param)
+
+
+@register('开放写作开关 / 应用栈参数只取 true 或 false，默认关闭')
+def test_app_open_writing_switch():
+    param = dict(_load_app().get('Parameters', {}).get('OpenWritingEnabled', {}))
+    param.pop('Description', None)
+    assert param == {'Type': 'String', 'AllowedValues': ['true', 'false'], 'Default': 'false'}, \
+        '参数 OpenWritingEnabled 不符：{}'.format(param)
 
 
 @register('站点任务只接受来自负载均衡的连接 / 站点把接口请求发给任务内的回环地址')
@@ -1634,7 +1643,10 @@ def test_review_reminder_on_submit():
     assert a['AlarmActions'] == [{'Ref': 'AlertTopicArn'}], a['AlarmActions']
     text = a['AlarmDescription']
     assert isinstance(text, str), '说明不能含引用：{}'.format(text)
-    assert '审核' in text and '不是网站故障' in text, text
+    # 规格给的原句：写明后台在哪里，但不带协议、参数和任何提交内容
+    assert text == ('有人提交了文章或资料，等你审核。这不是网站故障。请打开 blog.curryxu.com/write/admin 查看。'
+                    ' Someone submitted a post or a profile for your review. This is not an outage.'
+                    ' Open blog.curryxu.com/write/admin to see it.'), text
     assert not re.search(r'@|http|\d|\$\{|\{\{|[{}<>%]', text), '说明里有地址、数字或占位：' + text
 
 

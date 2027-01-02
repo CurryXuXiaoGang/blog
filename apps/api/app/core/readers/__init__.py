@@ -136,6 +136,9 @@ class ReaderRoute(APIRoute):
     """Runs the guard before the body is looked at, receives a write and gives it its place, as
     `AuthorRoute` does."""
 
+    async def guard(self, request: Request) -> None:
+        await require_reader(request)
+
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
         body_limit = None if self.body_field is None else MAX_BODY_BYTES
@@ -143,12 +146,12 @@ class ReaderRoute(APIRoute):
         async def guarded(request: Request) -> Response:
             arrived = asyncio.get_running_loop().time()
             if request.method in _SAFE_METHODS:
-                await require_reader(request)
+                await self.guard(request)
                 return await handler(request)
             return await run_write(
                 request,
                 (await _identify(request)).sub,
-                require_reader,
+                self.guard,
                 handler,
                 arrived=arrived,
                 body_limit=body_limit,

@@ -20,10 +20,12 @@ import {
   clearAuthors,
   clearPosts,
   clearWorkingCopies,
+  openWriting,
   removeWriter,
   seedAuthor,
   seedPosts,
 } from './seed'
+import { approve as approveByApi } from './reviews'
 import { expectTapTarget } from './tap'
 
 const SITE = 'http://localhost:3100'
@@ -110,6 +112,10 @@ const elsewhere = (asked: string[]) =>
     return protocol.startsWith('http') && origin !== SITE && origin !== LOGIN
   })
 
+// A writer on the list writes only while open writing is on (add-open-writing design D22).
+test.beforeAll(() => openWriting(true))
+test.afterAll(() => openWriting(false))
+
 test.beforeEach(async ({ context }) => {
   clearPosts()
   clearWorkingCopies()
@@ -191,6 +197,113 @@ test('审核页 / 作者已经撤回：通过不会发布', async ({ page, reque
 
   await expect(page.getByText('这次提交已经不在等待审核了')).toBeVisible()
   expect((await visit(request, 'taken-back')).status()).toBe(404)
+})
+
+const PROFILE = '/api/v1/admin/profile'
+const publishedToo = (page: Page, name = '会一起公开的资料') => page.getByRole('region', { name })
+
+test('审核页写明会一起公开的资料 / 打开以后作者改了资料：得到提示，再看一遍以后能通过', async ({
+  page,
+  request,
+}) => {
+  await submit({ title: '示例：边看边改', slug: 'changed-meanwhile' })
+  await openWaiting(page)
+  await expect(publishedToo(page)).toContainText('林一')
+  await expect(publishedToo(page)).toContainText('/authors/linyi/')
+  await expect(publishedToo(page)).toContainText('没有填')
+  await expect(button(page, '通过并发布')).toBeEnabled()
+
+  const saved = await writing.put(PROFILE, { data: { name: '林一', bio: '站长没看过的简介' } })
+  expect(saved.status(), await saved.text()).toBe(200)
+  await button(page, '通过并发布').click()
+  await dialog(page).getByRole('button', { name: '通过并发布' }).click()
+
+  await expect(page.getByText('作者刚改了资料，请重新看一遍再决定')).toBeVisible()
+  await expect(publishedToo(page)).toContainText('站长没看过的简介')
+  expect((await visit(request, 'changed-meanwhile')).status()).toBe(404)
+  expect((await request.get('/authors/linyi/')).status()).toBe(404)
+
+  await approve(page)
+  expect((await visit(request, 'changed-meanwhile')).status()).toBe(200)
+  const author = await request.get('/authors/linyi/')
+  expect(author.status()).toBe(200)
+  expect(await author.text()).toContain('站长没看过的简介')
+})
+
+test('审核页写明会一起公开的资料 / 改了笔名：新旧都写，320px 与 axe，中英文', async ({
+  page,
+  request,
+}) => {
+  await submit({ title: '示例：第一篇', slug: 'the-first' })
+  await openWaiting(page)
+  await approve(page)
+  const saved = await writing.put(PROFILE, { data: { name: '林二', bio: '示例简介。' } })
+  expect(saved.status(), await saved.text()).toBe(200)
+  expect(await (await request.get('/authors/linyi/')).text()).not.toContain('林二')
+  await submit({ title: '示例：第二篇', slug: 'the-second' })
+
+  await openWaiting(page)
+  await expect(publishedToo(page)).toContainText('现在公开的是「林一」')
+  await expect(publishedToo(page)).toContainText('现在公开的是空的')
+  for (const [lang, title] of [
+    ['zh', '会一起公开的资料'],
+    ['en', 'Published along with this post'],
+  ] as const) {
+    if (lang === 'en') await page.getByRole('button', { name: 'English' }).first().click()
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(publishedToo(page, title)).toBeVisible()
+      expect(await sideways(page), `${lang} ${width}`).toBe(0)
+      if (process.env['SCREENSHOTS'] && width !== 320) {
+        const path = `../../.superpowers/shots/review-page-profile-${lang}-${width}.png`
+        await page.screenshot({ path, fullPage: true })
+      }
+    }
+    await expectAccessible(page)
+  }
+  await page.getByRole('button', { name: '中文' }).first().click()
+  await button(page, '通过并发布').click()
+  await expect(dialog(page)).toContainText('笔名「林二」、主页地址和简介会一起公开')
+  await dialog(page).getByRole('button', { name: '通过并发布' }).click()
+  await expect(page.getByText('已通过并发布。')).toBeVisible()
+  expect(await (await request.get('/posts/the-first/')).text()).toContain('林二')
+})
+
+test('审核页写明会一起公开的资料 / 少见文字的提示与没填笔名的原因：两种语言，不贴着按钮', async ({
+  page,
+}) => {
+  clearAuthors()
+  // Lisu letters that look like CURRY
+  seedAuthor({ userId: writer, handle: 'linyi', name: '\ua4da\ua4f4\ua4e3\ua4e3\ua4ec' })
+  await submit({ title: '示例：少见的笔名', slug: 'uncommon-name' })
+  await openWaiting(page)
+  await expect(button(page, '通过并发布')).toBeEnabled()
+  for (const [lang, said] of [
+    ['zh', '这个笔名用了少见的文字，看起来可能像别的名字。'],
+    ['en', 'This pen name uses uncommon characters, so it may look like a different name.'],
+  ] as const) {
+    if (lang === 'en') await page.getByRole('button', { name: 'English' }).first().click()
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(page.getByText(said)).toBeVisible()
+      expect(await sideways(page), `${lang} ${width}`).toBe(0)
+      if (process.env['SCREENSHOTS'] && width !== 320) {
+        const path = `../../.superpowers/shots/review-page-uncommon-${lang}-${width}.png`
+        await page.screenshot({ path, fullPage: true })
+      }
+    }
+    await expectAccessible(page)
+  }
+
+  clearAuthors()
+  await page.reload()
+  const why = page.getByText('This author hasn’t set a pen name yet.', { exact: false })
+  const approving = button(page, 'Approve and publish')
+  await expect(why).toBeVisible()
+  await expect(approving).toBeDisabled()
+  const [above, below] = [(await why.boundingBox())!, (await approving.boundingBox())!]
+  expect(below.y - (above.y + above.height)).toBeGreaterThanOrEqual(16)
+  await page.getByRole('button', { name: '中文' }).first().click()
 })
 
 test('下线任何一篇文章 / 下线别人的：写原因，立即看不到，作者看到原因', async ({
@@ -382,6 +495,10 @@ test('审核页 / 卡片里的字上下留白和左右一样', async ({ page }) 
 
   // The first card's words start at its padding; the folded one has a marker before its words.
   const { left } = await room(cards[0]!)
+  // The article's own card does not show inside this one.
+  expect(Math.abs((await room(cards[1]!)).left - left)).toBeLessThanOrEqual(1)
+  const body = await page.locator('[data-post-body]').boundingBox()
+  expect(body!.width).toBeLessThanOrEqual(672)
   for (const [index, card] of cards.entries()) {
     const { top, bottom } = await room(card)
     // Letters sit a few pixels inside their line.
@@ -555,4 +672,153 @@ test('站长没过两步验证 / 显示需要两步验证，没有标题和数�
   await expect(page.getByText('需要两步验证')).toBeVisible()
   await expect(page.getByText('示例：不该看到')).toHaveCount(0)
   await expect(page.getByRole('navigation', { name: '后台栏目' })).not.toContainText(/\d/)
+})
+
+test.describe('停掉与恢复写作', () => {
+  const STOPPED = /站长在 \d{4}-\d\d-\d\d \d\d:\d\d:\d\d（北京时间）停了你的写作/
+
+  async function decideOn(page: Page, action: '停写' | '恢复', done: string | RegExp) {
+    await button(page, action).click()
+    await dialog(page).getByRole('button', { name: action }).click()
+    await expect(page.getByText(done)).toBeFocused()
+  }
+
+  test('停掉与恢复：对方保存被拒并看到停写说明，恢复后能存，公开的文章一直在', async ({
+    browser,
+    page,
+    request,
+  }) => {
+    await submit({ title: '示例：已经公开的', slug: 'stays-public' })
+    await approveByApi('示例：已经公开的')
+    const id = randomUUID()
+    const made = await writing.post(POSTS, {
+      data: { id, title: '示例草稿', slug: 'draft', summary: '', bodyMarkdown: '正文' },
+    })
+    expect(made.status(), await made.text()).toBe(201)
+
+    const context = await browser.newContext()
+    await stubExternalSites(context)
+    await signIn(context, 'writer', { account: writer })
+    const theirs = await context.newPage()
+    await theirs.goto(`/write/edit?id=${id}`)
+    const title = theirs.getByRole('textbox', { name: '标题' })
+    await expect(title).toHaveValue('示例草稿')
+
+    await page.goto('/write/admin')
+    await page.getByRole('link', { name: '作者', exact: true }).click()
+    await expect(page.getByText('现在 1 人，上限 200')).toBeVisible()
+    await decideOn(page, '停写', '已停掉「林一」的写作。')
+    await expect(rows(page)).toContainText(['已停写'])
+
+    await title.fill('停写以后改的')
+    await theirs.getByRole('button', { name: '保存草稿' }).click()
+    await expect(theirs.getByText(STOPPED)).toBeVisible()
+    expect((await visit(request, 'stays-public')).status()).toBe(200)
+
+    await decideOn(page, '恢复', '已恢复「林一」的写作。')
+    await theirs.getByRole('button', { name: '保存草稿' }).click()
+    await expect(theirs.getByRole('status').filter({ hasText: '已保存' })).toBeVisible()
+    await expect(title).toHaveValue('停写以后改的')
+    await context.close()
+  })
+
+  test('停写后退出的人：只有停写时间，能恢复', async ({ page }) => {
+    await page.goto('/write/admin/authors')
+    await decideOn(page, '停写', '已停掉「林一」的写作。')
+    const left = await writing.post('/api/v1/admin/my-data/leave', {
+      data: { keepPublished: false, confirm: true },
+    })
+    expect(left.status(), await left.text()).toBe(204)
+    await page.reload()
+
+    await expect(page.getByText('现在 0 人，上限 200')).toBeVisible()
+    await expect(page.locator('main')).not.toContainText('林一')
+    await decideOn(page, '恢复', '已恢复。')
+    await expect(rows(page)).toHaveCount(0)
+  })
+
+  test('只用键盘停写与恢复', async ({ page }) => {
+    await page.goto('/write/admin/authors')
+    await expect(rows(page)).toHaveCount(1)
+
+    for (const [action, done] of [
+      ['停写', '已停掉「林一」的写作。'],
+      ['恢复', '已恢复「林一」的写作。'],
+    ] as const) {
+      await button(page, action).focus()
+      await page.keyboard.press('Enter')
+      const confirm = dialog(page).getByRole('button', { name: action })
+      for (let i = 0; i < 5; i += 1) {
+        if (await confirm.evaluate((each) => each === document.activeElement)) break
+        await page.keyboard.press('Tab')
+      }
+      await expect(confirm).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(page.getByText(done)).toBeFocused()
+    }
+  })
+
+  for (const lang of ['zh', 'en'] as const) {
+    for (const width of [320, 390, 1280]) {
+      test(`${width}px ${lang}：作者一栏与确认框，axe、点按范围与横向滚动`, async ({
+        context,
+        page,
+      }) => {
+        const words =
+          lang === 'zh'
+            ? { stop: '停写', resume: '恢复', cancel: '取消', title: '作者' }
+            : {
+                stop: 'Stop writing',
+                resume: 'Let write again',
+                cancel: 'Cancel',
+                title: 'Authors',
+              }
+        await setAccount({ language: lang })
+        await signIn(context, 'author')
+        // one who was stopped and has left, beside one who writes under the longest pen name
+        const gone = `e2e-writer-${randomUUID()}`
+        addWriter(gone)
+        seedAuthor({ userId: gone, handle: 'gone', name: '走了的人' })
+        const departing = await asAccount(gone)
+        await page.setViewportSize({ width, height: 800 })
+        await page.goto('/write/admin/authors')
+        await expect(page).toHaveTitle(words.title)
+        await rows(page)
+          .filter({ hasText: 'gone' })
+          .getByRole('button', { name: words.stop })
+          .click()
+        await dialog(page).getByRole('button', { name: words.stop }).click()
+        await expect(dialog(page)).toHaveCount(0)
+        const left = await departing.post('/api/v1/admin/my-data/leave', {
+          data: { keepPublished: false, confirm: true },
+        })
+        expect(left.status(), await left.text()).toBe(204)
+        await departing.dispose()
+        await page.reload()
+
+        await expect(rows(page)).toHaveCount(2)
+        expect(await sideways(page)).toBe(0)
+        await expectTapTarget(page, button(page, words.stop))
+        await expectTapTarget(page, button(page, words.resume))
+        await expectAccessible(page)
+        if (lang === 'en') {
+          const own = (await page.locator('main').innerText()).replaceAll('林一', '')
+          expect(own).not.toMatch(/[\u4e00-\u9fff]/)
+        }
+        await page.screenshot({
+          path: `../../.superpowers/shots/authors-${lang}-${width}.png`,
+          fullPage: true,
+        })
+        await button(page, words.stop).click()
+        await expect(dialog(page)).toBeVisible()
+        expect(await sideways(page)).toBe(0)
+        await expectAccessible(page)
+        await page.screenshot({
+          path: `../../.superpowers/shots/authors-stop-${lang}-${width}.png`,
+        })
+        await dialog(page).getByRole('button', { name: words.cancel }).click()
+        removeWriter(gone)
+      })
+    }
+  }
 })

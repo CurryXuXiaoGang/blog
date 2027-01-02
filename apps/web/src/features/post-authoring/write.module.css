@@ -690,7 +690,7 @@
  * The preview is the article as readers get it, but for what is pressed there: at every width it
  * is at least 44px both ways (post-authoring). The article page keeps its own sizes.
  */
-.preview article > :is(nav, details) a {
+.preview article :is(nav, details):not([data-post-body] *) a {
   display: inline-flex;
   align-items: center;
   min-width: var(--space-12);
@@ -717,7 +717,7 @@
   margin-bottom: var(--space-4);
 }
 
-/* An invited writer's allowance. */
+/* A writer's allowance; the site owner has none. */
 .quota {
   margin-bottom: var(--space-4);
   padding-bottom: var(--space-4);

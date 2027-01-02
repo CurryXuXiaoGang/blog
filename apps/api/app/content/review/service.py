@@ -22,6 +22,7 @@ from app.content.admin_service import (
     try_again,
     unless_writer_leaving,
 )
+from app.content.authors import service as authors
 from app.content.media import repositories as media_repositories
 from app.content.media.service import image_not_found, mentioned_media_ids
 from app.content.models import Language, Post, PostStatus, PostWorkingCopy
@@ -38,7 +39,7 @@ from app.content.review.schemas import (
 from app.content.tags import clean_tags
 from app.core.db.repositories import limit_lock_waits, waited_too_long
 from app.core.errors import ForbiddenError, NotFoundError, UnauthorizedError
-from app.core.writers import hold_membership
+from app.core.writers import hold_membership, lock_stops
 
 _Submission = Row[PostReview, PostWorkingCopy, str | None, str | None, str | None]
 
@@ -47,9 +48,13 @@ LOCK_SECONDS = 5.0
 
 
 @asynccontextmanager
-async def decided_soon(session: AsyncSession) -> AsyncGenerator[None]:
-    """What the site owner does to a post: it waits only so long for whoever holds a lock, and then
-    changes nothing (design D22)."""
+async def decided_soon(
+    session: AsyncSession,
+    message: str = "有别的操作正在处理这篇文章，请稍后再试",
+    code: str = "review_busy",
+) -> AsyncGenerator[None]:
+    """What the site owner decides: it waits only so long for whoever holds a lock, and then
+    changes nothing (design D22); `message` and `code` say what is busy."""
     await limit_lock_waits(session, LOCK_SECONDS)
     try:
         yield
@@ -57,7 +62,23 @@ async def decided_soon(session: AsyncSession) -> AsyncGenerator[None]:
         if not waited_too_long(error):
             raise
         await session.rollback()  # the connection goes back before the answer does
-        raise try_again("有别的操作正在处理这篇文章，请稍后再试", "review_busy") from None
+        raise try_again(message, code) from None
+
+
+async def hold_writer(session: AsyncSession, user_id: str) -> None:
+    """Hold the list row of the writer whose work the site owner decides on, and queue behind a
+    stop of them, before any other lock; call it inside `decided_soon`. A stop does not keep what
+    the writer handed in before it from being decided (add-open-writing D13)."""
+    try:
+        async with unless_writer_leaving(session):
+            await hold_membership(session, user_id, by_owner=True)
+    except ForbiddenError, UnauthorizedError:
+        # the writer has left, or the account is gone: the owner is told about what waited,
+        # not about an account (design D16 of add-post-review)
+        raise review_gone() from None
+    # a stop changes nothing of what is decided, but is waited for as any other work on the writer:
+    # the busy answer of `decided_soon`, should that take too long (add-writer-controls D10)
+    await lock_stops(session, user_id)
 
 
 def listed(row: _Submission) -> PendingReview:
@@ -121,6 +142,7 @@ class ReviewService:
             public_url=services.public_url(self.public_site_url, public_slug)
             if status == PostStatus.PUBLISHED and public_slug
             else None,
+            profile=await authors.profile_to_publish(self.session, review.user_id),
         )
 
     async def writer_of_image(self, submission_id: uuid.UUID, media_id: uuid.UUID) -> str:
@@ -130,12 +152,15 @@ class ReviewService:
             raise image_not_found()
         return review.user_id
 
-    async def approve(self, submission_id: uuid.UUID) -> Approved:
-        """Make the submission public, still as its writer's post."""
+    async def approve(self, submission_id: uuid.UUID, profile_seen: str) -> Approved:
+        """Make the submission public, still as its writer's post, with the profile read."""
         async with decided_soon(self.session):
             review, writer = await self._to_decide(submission_id)
             post = await writer.publish_reviewed(
-                review.post_id, submission_id=submission_id, version=review.version
+                review.post_id,
+                submission_id=submission_id,
+                version=review.version,
+                profile_seen=profile_seen,
             )
         assert post.public_url  # just published
         return Approved(public_url=post.public_url)
@@ -165,13 +190,7 @@ class ReviewService:
             owner_id=review.user_id,
             clock=self.clock,
         )
-        try:
-            async with unless_writer_leaving(self.session):
-                await hold_membership(self.session, review.user_id)
-        except ForbiddenError, UnauthorizedError:
-            # the writer has left, or the account is gone: the owner is told about the submission,
-            # not about an account (design D16)
-            raise review_gone() from None
+        await hold_writer(self.session, review.user_id)
         return review, writer
 
     async def _find(self, submission_id: uuid.UUID) -> _Submission:

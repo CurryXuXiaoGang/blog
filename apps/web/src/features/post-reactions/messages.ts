@@ -4,9 +4,6 @@ import { readText } from './readMessages'
 
 export const zh = {
   ...readText.zh,
-  like: '点赞',
-  favorite: '收藏',
-  reactions: '点赞和收藏',
   signInToReact: '登录后才能点赞和收藏',
   signIn: '登录',
   unconfirmed: '暂时无法确认身份',
@@ -16,6 +13,8 @@ export const zh = {
   minutes: '{n} 分钟',
   hours: '{n} 小时',
   viewFavorites: '查看我的收藏',
+  linkCopied: '链接已复制',
+  copyFailed: '复制失败',
 
   me: '我的',
   meTitle: '我的 · curryxu',
@@ -40,9 +39,6 @@ export type ReactionKey = keyof typeof zh
 
 export const en: Record<ReactionKey, string> = {
   ...readText.en,
-  like: 'Like',
-  favorite: 'Favorite',
-  reactions: 'Like and favorite',
   signInToReact: 'Sign in to like and favorite posts',
   signIn: 'Sign in',
   unconfirmed: 'We can’t confirm who you are right now',
@@ -52,6 +48,8 @@ export const en: Record<ReactionKey, string> = {
   minutes: '{n} min',
   hours: '{n} h',
   viewFavorites: 'View my favorites',
+  linkCopied: 'Link copied',
+  copyFailed: 'Copying failed',
 
   me: 'My page',
   meTitle: 'My page · curryxu',

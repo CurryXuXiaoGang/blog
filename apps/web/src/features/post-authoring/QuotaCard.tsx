@@ -57,7 +57,7 @@ function itemsOf(quota: AdminQuota, t: Translate): Item[] {
   ]
 }
 
-/** An invited writer's own usage next to their limits. */
+/** A writer's own usage next to their limits. */
 export default function QuotaCard({ api }: { api: AdminApi }) {
   const t = useWriteText()
   const [result, setResult] = useState<AdminResult<AdminQuota> | null>(null)

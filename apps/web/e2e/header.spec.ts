@@ -384,12 +384,12 @@ test.describe('手机页眉的菜单', () => {
 
     await menuButton(page).click()
     const sheet = (await nav(page).boundingBox())!
-    expect(sheet.y + sheet.height, '点击处在菜单之下').toBeLessThan(600)
+    expect(sheet.y + sheet.height, '点击处在菜单之下').toBeLessThan(450)
     expect(
-      await page.evaluate(() => !!document.elementFromPoint(160, 600)?.closest('main')),
+      await page.evaluate(() => !!document.elementFromPoint(160, 450)?.closest('main')),
       '点击处在正文里',
     ).toBe(true)
-    await page.mouse.click(160, 600)
+    await page.mouse.click(160, 450)
     await expectMenuClosed(page)
 
     await menuButton(page).focus()

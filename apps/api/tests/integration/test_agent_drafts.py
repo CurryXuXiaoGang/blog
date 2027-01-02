@@ -45,6 +45,7 @@ from tests.integration.admin_client import (
     add_writer,
     admin_client,
     build_app,
+    open_writing_in,
     same_app_client,
 )
 from tests.integration.overlap import overlapped
@@ -1312,6 +1313,7 @@ async def test_按要求替换没人改过的代存草稿_作者只改过语言(
 
 async def _writers_draft(app: FastAPI, draft_id: uuid.UUID) -> None:
     """A draft of an invited writer, at the address of the package."""
+    open_writing_in(app)
     data = CreateInput(
         id=draft_id, slug="hello", title="甲的", summary="摘要", body_markdown="正文"
     )
@@ -1382,6 +1384,7 @@ async def test_代存的草稿不进审核__作者碰不到代存草稿(
     store: DraftStore, app: FastAPI, db_session: AsyncSession
 ) -> None:
     await add_writer(db_session, WRITER)
+    open_writing_in(app)
     stored = await _stored(store)
     before = await _rows(db_session)
 

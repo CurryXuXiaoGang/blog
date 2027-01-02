@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { countPostView, getPostStats } from '@/lib/api-client'
+import { useEffect } from 'react'
+import { countPostView } from '@/lib/api-client'
 import { useI18n } from '@/lib/i18n/LanguageProvider'
 import styles from './views.module.css'
 
@@ -36,32 +36,34 @@ function afterVisible(ms: number, done: () => void): () => void {
 }
 
 /**
- * The post's view count, read and added to from the browser only. Until it has been read there
- * is nothing to show and nothing is counted, which covers the switch being off (design D30).
+ * The post's view count as the server read it, added to from the browser only. Without a count
+ * the page does not render this, so nothing is counted either (design D1, D6).
  */
-export default function ViewCount({ slug }: { slug: string }) {
+export default function ViewCount({ slug, views }: { slug: string; views: number }) {
   const { t } = useI18n()
-  const [views, setViews] = useState<number | null>(null)
+  const number = views.toLocaleString('en-US')
 
-  useEffect(() => {
-    let left = false
-    let stop: (() => void) | undefined
-    void getPostStats({ path: { slug } }).then(({ data }) => {
-      if (left || !data) return
-      setViews(data.views)
-      // The answer is not looked at: a failed count is neither shown nor tried again.
-      stop = afterVisible(READ_MS, () => void countPostView({ path: { slug } }))
-    })
-    return () => {
-      left = true
-      stop?.()
-    }
-  }, [slug])
+  // The answer is not looked at: a failed count is neither shown nor tried again.
+  useEffect(() => afterVisible(READ_MS, () => void countPostView({ path: { slug } })), [slug])
 
-  if (views === null) return null
   return (
-    <p className={styles.views}>
-      {t(views === 1 ? 'oneView' : 'views', { n: views.toLocaleString('en-US') })}
-    </p>
+    <span className={styles.views}>
+      <span aria-hidden="true">
+        <svg
+          className={styles.icon}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        {number}
+      </span>
+      <span className={styles.srOnly}>{t(views === 1 ? 'oneView' : 'views', { n: number })}</span>
+    </span>
   )
 }

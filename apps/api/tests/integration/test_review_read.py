@@ -22,6 +22,7 @@ from tests.integration.admin_client import (
     WRITER,
     WRITER_B,
     same_app_client,
+    seen_of,
     token,
 )
 from tests.integration.posts_factory import make_profile
@@ -204,6 +205,17 @@ async def test_查看提交的那一版__新文章(
             for image in (hidden, shown)
         ],
         "publicUrl": None,
+        "profile": {
+            "handle": "jia",
+            "name": "甲",
+            "bio": "",
+            "current": None,
+            "seen": seen_of("jia", "甲"),
+            "changed": True,
+            "first": True,
+            "mixedScripts": False,
+            "uncommonLetters": False,
+        },
         "changed": [],
     }
     assert WRITER not in response.text
@@ -425,6 +437,44 @@ async def test_审核接口只对站长开放__别的请求方法也像没有这
             assert _wire(refused) == _wire(await client.request(method, _MISSING)), (method, url)
 
 
+@pytest.mark.parametrize(
+    ("name", "mixed"),
+    [("\u041caria", True), ("Curry\u7684\u732b", False)],
+    ids=["加西里尔", "中文加英文"],
+)
+async def test_提示混用字母的笔名__审核详情原样给出笔名(
+    writer: httpx.AsyncClient,
+    owner: httpx.AsyncClient,
+    db_session: AsyncSession,
+    name: str,
+    mixed: bool,
+) -> None:
+    await make_profile(db_session, "jia", name, user_id=WRITER)
+    submission = await _submit(writer, db_session, await _draft(db_session))
+
+    response = await owner.get(f"{_REVIEWS}/{submission}")
+
+    profile = response.json()["profile"]
+    assert (profile["name"], profile["mixedScripts"]) == (name, mixed)
+    assert WRITER not in response.text
+
+
+async def test_提示少见文字的笔名__审核详情(
+    writer: httpx.AsyncClient, owner: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    lisu = "\ua4da\ua4f4\ua4e3\ua4e3\ua4ec"
+    await make_profile(db_session, "jia", lisu, user_id=WRITER)
+    submission = await _submit(writer, db_session, await _draft(db_session))
+
+    profile = (await owner.get(f"{_REVIEWS}/{submission}")).json()["profile"]
+
+    assert (profile["name"], profile["mixedScripts"], profile["uncommonLetters"]) == (
+        lisu,
+        False,
+        True,
+    )
+
+
 async def _changed(
     writer: httpx.AsyncClient, owner: httpx.AsyncClient, session: AsyncSession, post_id: uuid.UUID
 ) -> list[str]:
@@ -488,6 +538,7 @@ async def test_审核页__变化项_和通过后读者看到的一致(
     edits: dict[str, Any],
     changed: list[str],
 ) -> None:
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)
     # taken down: one that is public and differs only in outer space cannot be submitted at all
     post_id = await _published(db_session, status="unpublished", tags=["Rust"])
     await db_session.execute(update(Post).where(Post.id == post_id).values(tags=["Rust"]))
@@ -498,10 +549,12 @@ async def test_审核页__变化项_和通过后读者看到的一致(
     stored = select(Post.title, Post.summary, Post.body_markdown, Post.tags, Post.language)
     stored = stored.where(Post.id == post_id)
     before = (await db_session.execute(stored)).mappings().one()
+    await make_profile(db_session, "jia", "甲", user_id=WRITER)  # or nothing can be approved
     submission = await _submit(writer, db_session, post_id)
 
     told = (await owner.get(f"{_REVIEWS}/{submission}")).json()["changed"]
-    approved = await owner.post(f"{_REVIEWS}/{submission}/approve")
+    seen = (await owner.get(f"{_REVIEWS}/{submission}")).json()["profile"]["seen"]
+    approved = await owner.post(f"{_REVIEWS}/{submission}/approve", json={"profileSeen": seen})
 
     assert approved.status_code == 200, approved.text
     after = (await db_session.execute(stored)).mappings().one()

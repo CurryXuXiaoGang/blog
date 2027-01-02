@@ -1,0 +1,188 @@
+/* The article's action buttons — tokens only (docs/baseline/design.md §2.1). */
+
+/* Sticky, not fixed: it stops with the article, and never lies over the footer (design D4). */
+.rail {
+  position: sticky;
+  z-index: 1;
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Groups the buttons with their notice, without a box of its own. */
+.part {
+  display: contents;
+}
+
+/* The address to copy by hand when the browser would not. */
+.address {
+  display: block;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: var(--space-12);
+  height: var(--space-12);
+  padding: 0;
+  color: var(--fg-2);
+  background-color: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  font: inherit;
+  cursor: pointer;
+}
+
+.button:hover {
+  background-color: var(--surface-warm);
+}
+
+.button[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Greyed only with a reason to tell: waiting for its script, a button looks as it will. */
+.button[aria-disabled='true'][aria-describedby] {
+  color: var(--muted);
+}
+
+.button[aria-pressed='true'] {
+  color: var(--accent-text);
+}
+
+.icon {
+  width: var(--space-5);
+  height: var(--space-5);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.button[aria-pressed='true'] .icon {
+  fill: currentColor;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Above the round button's own cover, or the pointer never reaches it. */
+.hover {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+}
+
+/* Room of its own, so that a new number moves nothing. */
+.count {
+  min-width: var(--space-8);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+/*
+ * A bar at the bottom of the screen, after the article although it comes first in it (design D13).
+ * It reaches the edges of the screen; its buttons stay clear of what is taken off them.
+ */
+@media (max-width: 1023.98px) {
+  .rail {
+    /* The page's own gutter, which the bar reaches back over; mirrors globals.css. */
+    --page-gutter: var(--container-gutter-phone);
+    --left: calc(var(--page-gutter) + env(safe-area-inset-left));
+    --right: calc(var(--page-gutter) + env(safe-area-inset-right));
+    order: 1;
+    bottom: 0;
+    margin-inline: calc(-1 * var(--left)) calc(-1 * var(--right));
+    padding: var(--space-1) var(--right) calc(var(--space-1) + env(safe-area-inset-bottom))
+      var(--left);
+    background-color: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+
+  .button {
+    flex: 1 1 0;
+    /* In the bar, so in the padding below: without this, focusing it scrolls the page away. */
+    scroll-margin-bottom: calc(-1 * var(--bar-room));
+  }
+
+  /* Keeps what the keyboard reaches above the bar. */
+  :global(html):has(.rail) {
+    --bar-room: calc(var(--space-12) + var(--space-4) + env(safe-area-inset-bottom));
+    scroll-padding-bottom: var(--bar-room);
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023.98px) {
+  .rail {
+    --page-gutter: var(--container-gutter-tablet);
+  }
+}
+
+@media (min-width: 1024px) {
+  .rail {
+    top: var(--space-4);
+    align-self: start;
+    flex-direction: column;
+    justify-self: start;
+    gap: var(--space-4);
+    /* Level with the card's words, and room for the number over the first button. */
+    padding-top: var(--space-8);
+  }
+
+  /* A round button would not answer in the corners of its 44px square. */
+  .button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  .button {
+    width: var(--space-12);
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+  }
+
+  .icon {
+    width: var(--space-6);
+    height: var(--space-6);
+  }
+
+  /*
+   * On the button's top right corner, taking no room inside it. Held by its right and bottom
+   * edges: a longer number or a larger font grows it away from the card and from the icon.
+   */
+  .count {
+    position: absolute;
+    right: calc(-1 * var(--space-4));
+    bottom: calc(100% - var(--space-2));
+    min-width: 0;
+    padding-inline: var(--space-2);
+    color: var(--surface);
+    background-color: var(--muted);
+    border-radius: var(--radius-pill);
+    line-height: var(--leading-snug);
+  }
+
+  .button[aria-pressed='true'] {
+    border-color: var(--accent);
+  }
+
+  .button[aria-pressed='true'] .count {
+    color: var(--accent-on);
+    background-color: var(--accent);
+  }
+}

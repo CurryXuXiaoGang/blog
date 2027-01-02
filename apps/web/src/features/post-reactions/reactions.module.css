@@ -1,14 +1,5 @@
 /* Likes, favorites and /me — tokens only (docs/baseline/design.md §2.1). */
 
-/* Below the body, in the reading column of the article's grid. */
-.bar {
-  grid-column: 1;
-  display: grid;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.buttons,
 .notice {
   display: flex;
   flex-wrap: wrap;
@@ -49,24 +40,6 @@
 .button[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;
-}
-
-.toggle[aria-pressed='true'] {
-  background-color: var(--surface-warm);
-  font-weight: 600;
-}
-
-.icon {
-  width: var(--space-5);
-  height: var(--space-5);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-
-.toggle[aria-pressed='true'] .icon {
-  fill: currentColor;
 }
 
 /* /me: one reading column; each section stands on its own. */

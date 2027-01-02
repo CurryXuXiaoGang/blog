@@ -2,13 +2,23 @@
 
 import Link from 'next/link'
 import type { AdminFailure } from '@/lib/admin-api'
+import { formatDateTime } from '@/lib/dates'
 import { loginUrl } from '@/lib/login'
-import type { WriteKey } from './messages'
+import type { Problem, WriteKey } from './messages'
 import { useWriteText } from './useWriteText'
 import styles from './write.module.css'
 
 type IdentityKind =
-  'login_required' | 'mfa_required' | 'not_author' | 'still_unauthenticated' | 'auth_unavailable'
+  | 'login_required'
+  | 'mfa_required'
+  | 'not_author'
+  | 'still_unauthenticated'
+  | 'auth_unavailable'
+  | 'not_started'
+  | 'writing_stopped'
+  | 'writing_paused'
+
+type IdentityFailure = AdminFailure & { kind: IdentityKind }
 
 const TITLES: Record<IdentityKind, WriteKey> = {
   login_required: 'signInRequired',
@@ -16,14 +26,26 @@ const TITLES: Record<IdentityKind, WriteKey> = {
   not_author: 'notAuthor',
   still_unauthenticated: 'unconfirmed',
   auth_unavailable: 'authUnavailable',
+  not_started: 'notStarted',
+  writing_stopped: 'writingStopped',
+  writing_paused: 'writingPaused',
 }
 
-export const identityKey = (kind: IdentityKind) => TITLES[kind]
+/** To the second, which is how the owner finds the stop; in Asia/Shanghai like every date here. */
+function stoppedTime(seconds: number): string {
+  const iso = new Date(seconds * 1000).toISOString()
+  // Time zones differ by whole minutes, so the seconds are the same in each.
+  return `${formatDateTime(iso)}:${iso.slice(17, 19)}`
+}
+
+export function identityProblem(failure: IdentityFailure): Problem {
+  const key = TITLES[failure.kind]
+  if (failure.kind !== 'writing_stopped') return { key }
+  return { key, values: { time: stoppedTime(failure.stoppedAt) } }
+}
 
 /** Whether the request failed on who is asking, rather than on what was asked. */
-export function isIdentityFailure(
-  failure: AdminFailure,
-): failure is AdminFailure & { kind: IdentityKind } {
+export function isIdentityFailure(failure: AdminFailure): failure is IdentityFailure {
   return Object.hasOwn(TITLES, failure.kind)
 }
 
@@ -41,9 +63,25 @@ export default function AuthNotice({ failure, authUrl, onRetry, newTab }: Props)
   if (!isIdentityFailure(failure)) return null
   const { kind } = failure
   const tab = newTab ? { target: '_blank', rel: 'noopener' } : {}
+  const { key, values } = identityProblem(failure)
+  const leave =
+    kind === 'writing_paused' || (failure.kind === 'writing_stopped' && failure.canLeave)
   return (
     <div className={`${styles.card} ${styles.notice}`}>
-      <p className={styles.noticeTitle}>{t(TITLES[kind])}</p>
+      <p className={styles.noticeTitle}>{t(key, values)}</p>
+      {kind === 'not_started' && (
+        // Why not Link: fetching the page ahead would tell the access log who has not started.
+        <a className={styles.textLink} href="/write/start" {...tab}>
+          {t('startWritingLink')}
+        </a>
+      )}
+      {kind === 'writing_stopped' && <p className={styles.text}>{t('writingStoppedAppeal')}</p>}
+      {kind === 'writing_paused' && <p className={styles.text}>{t('writingPausedPublic')}</p>}
+      {leave && (
+        <a className={styles.textLink} href="/write/data" {...tab}>
+          {t('exportOrLeaveEntry')}
+        </a>
+      )}
       {kind === 'login_required' && (
         // Rendered only after a request failed, so there is always a window to read.
         <a className={styles.textLink} href={loginUrl(authUrl, window.location.href)} {...tab}>

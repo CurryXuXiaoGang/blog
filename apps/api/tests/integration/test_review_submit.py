@@ -50,7 +50,9 @@ async def _writers(db_session: AsyncSession) -> None:
 def app(postgres_url: str) -> Iterator[FastAPI]:
     """The app with an image bucket, moto's, and a clock that stands still."""
     with mock_aws():
-        app = build_app(postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT)
+        app = build_app(
+            postgres_url, media_bucket=BUCKET, s3_endpoint_url=ENDPOINT, open_writing=True
+        )
         app.state.clock = lambda: _NOW
         yield app
 
@@ -501,7 +503,7 @@ async def test_提交留下一行记录__提交成功(
 ) -> None:
     post_id = await _draft(db_session)
     # create_app installs the real formatter, on the output that capsys reads
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         submitted = await _send(writer, "submit", post_id)
         lines = _submission_lines(capsys)
         again = await _send(writer, "submit", post_id)
@@ -520,7 +522,7 @@ async def test_提交留下一行记录__提交失败(
     capsys: pytest.CaptureFixture[str], postgres_url: str, db_session: AsyncSession
 ) -> None:
     post_id = await _draft(db_session, title="")
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         response = await _send(writer, "submit", post_id)
 
     assert _field_errors(response) == [("title", "required")]
@@ -555,7 +557,10 @@ async def test_提交留下一行记录__数据库没有提交成功时不记(
     capsys: pytest.CaptureFixture[str], postgres_url: str, db_session: AsyncSession
 ) -> None:
     post_id = await _draft(db_session)
-    async with admin_client(postgres_url, sub=WRITER) as writer, _commits_fail(db_session):
+    async with (
+        admin_client(postgres_url, sub=WRITER, open_writing=True) as writer,
+        _commits_fail(db_session),
+    ):
         response = await _send(writer, "submit", post_id)
 
     printed = capsys.readouterr().out
@@ -728,7 +733,7 @@ async def test_提交次数上限__被拒绝的不留痕迹且退回的原因还
 ) -> None:
     post_id = await _draft(db_session)
     others = await _drafts(db_session, 3)
-    async with admin_client(postgres_url, sub=WRITER) as writer:
+    async with admin_client(postgres_url, sub=WRITER, open_writing=True) as writer:
         if limit == "submit_limit":
             await _submit_and_withdraw(writer, post_id, 10)
         else:

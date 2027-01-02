@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.models import Post, PostSlug, PostStatus
 from app.core.db.ownership import owned_by
-from app.core.writers import AuthorAccount, is_listed
+from app.core.writers import AuthorAccount, find_writer
 
 _T1 = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 _T2 = datetime(2026, 2, 1, 8, 0, tzinfo=UTC)
@@ -172,8 +172,8 @@ async def test_写作接口只对作者开放__名单里只有列出的账号(db
     db_session.add(AuthorAccount(user_id="writer-a"))
     await db_session.commit()
 
-    assert await is_listed(db_session, "writer-a")
-    assert not await is_listed(db_session, "writer-b")
+    assert (await find_writer(db_session, "writer-a")).listed
+    assert not (await find_writer(db_session, "writer-b")).listed
 
 
 async def test_写作接口只对作者开放__按归属筛选_站长是空值(db_session: AsyncSession) -> None:
