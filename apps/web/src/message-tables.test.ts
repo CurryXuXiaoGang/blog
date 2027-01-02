@@ -8,6 +8,8 @@ import * as admin from './features/blog-admin/messages'
 import * as authoring from './features/post-authoring/messages'
 import { NAV_TEXT } from './features/post-listing/categoryLabels'
 import * as listing from './features/post-listing/messages'
+import { RANKING_TEXT } from './features/post-listing/rankingText'
+import { SORT_TEXT } from './features/post-listing/sortText'
 import * as reactions from './features/post-reactions/messages'
 import { readText } from './features/post-reactions/readMessages'
 import * as readerData from './features/reader-data/messages'
@@ -32,6 +34,8 @@ const TABLES: Record<string, { zh: Words; en: Words }> = {
   'src/features/blog-admin/entryMessages.ts': { zh: zhEntry, en: enEntry },
   'src/features/post-listing/messages.ts': listing,
   'src/features/post-listing/categoryLabels.ts': NAV_TEXT,
+  'src/features/post-listing/sortText.ts': SORT_TEXT,
+  'src/features/post-listing/rankingText.ts': RANKING_TEXT,
   'src/features/post-reactions/messages.ts': reactions,
   'src/features/post-reactions/readMessages.ts': readText,
   'src/features/reader-data/messages.ts': readerData,
