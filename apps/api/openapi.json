@@ -1448,6 +1448,10 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "uncommonLetters": {
+            "title": "Uncommonletters",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1457,7 +1461,8 @@
           "proposed",
           "seen",
           "proposedAt",
-          "mixedScripts"
+          "mixedScripts",
+          "uncommonLetters"
         ],
         "title": "PendingProfile",
         "type": "object"
@@ -2436,6 +2441,10 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "uncommonLetters": {
+            "title": "Uncommonletters",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2446,7 +2455,8 @@
           "seen",
           "changed",
           "first",
-          "mixedScripts"
+          "mixedScripts",
+          "uncommonLetters"
         ],
         "title": "ReviewedProfile",
         "type": "object"

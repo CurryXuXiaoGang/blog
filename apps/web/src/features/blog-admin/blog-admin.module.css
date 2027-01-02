@@ -105,6 +105,11 @@ details.panel.panel[open] {
   user-select: none;
 }
 
+/* Why the button below it does nothing. */
+.why {
+  margin-bottom: var(--space-4);
+}
+
 .decide {
   justify-content: flex-end;
 }

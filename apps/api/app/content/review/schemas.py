@@ -88,6 +88,7 @@ class PendingProfile(CamelModel):
     seen: str  # sent back with the decision: which proposal was read
     proposed_at: datetime
     mixed_scripts: bool
+    uncommon_letters: bool
 
 
 class PendingProfilePage(CamelModel):

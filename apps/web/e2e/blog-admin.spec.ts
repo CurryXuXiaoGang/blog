@@ -263,6 +263,43 @@ test('审核页写明会一起公开的资料 / 改了笔名：新旧都写，32
   expect(await (await request.get('/posts/the-first/')).text()).toContain('林二')
 })
 
+test('审核页写明会一起公开的资料 / 少见文字的提示与没填笔名的原因：两种语言，不贴着按钮', async ({
+  page,
+}) => {
+  clearAuthors()
+  // Lisu letters that look like CURRY
+  seedAuthor({ userId: writer, handle: 'linyi', name: '\ua4da\ua4f4\ua4e3\ua4e3\ua4ec' })
+  await submit({ title: '示例：少见的笔名', slug: 'uncommon-name' })
+  await openWaiting(page)
+  await expect(button(page, '通过并发布')).toBeEnabled()
+  for (const [lang, said] of [
+    ['zh', '这个笔名用了少见的文字，看起来可能像别的名字。'],
+    ['en', 'This pen name uses uncommon characters, so it may look like a different name.'],
+  ] as const) {
+    if (lang === 'en') await page.getByRole('button', { name: 'English' }).first().click()
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(page.getByText(said)).toBeVisible()
+      expect(await sideways(page), `${lang} ${width}`).toBe(0)
+      if (process.env['SCREENSHOTS'] && width !== 320) {
+        const path = `../../.superpowers/shots/review-page-uncommon-${lang}-${width}.png`
+        await page.screenshot({ path, fullPage: true })
+      }
+    }
+    await expectAccessible(page)
+  }
+
+  clearAuthors()
+  await page.reload()
+  const why = page.getByText('This author hasn’t set a pen name yet.', { exact: false })
+  const approving = button(page, 'Approve and publish')
+  await expect(why).toBeVisible()
+  await expect(approving).toBeDisabled()
+  const [above, below] = [(await why.boundingBox())!, (await approving.boundingBox())!]
+  expect(below.y - (above.y + above.height)).toBeGreaterThanOrEqual(16)
+  await page.getByRole('button', { name: '中文' }).first().click()
+})
+
 test('下线任何一篇文章 / 下线别人的：写原因，立即看不到，作者看到原因', async ({
   page,
   request,

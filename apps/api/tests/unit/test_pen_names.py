@@ -165,6 +165,11 @@ _PASSING_FOR_RESERVED = [
     "c\u2219urry",
     "c\u22c5urry",
     "站\u2ed1",
+    # a dotless or a dotted letter with a combining dot still looks like i
+    "adm\u0131\u0307n",
+    "admi\u0307n",
+    "adm\u0456\u0307n",
+    "off\u0131\u0307c\u0131\u0307al",
 ]
 
 _ORDINARY = [
@@ -214,6 +219,15 @@ _ORDINARY = [
     "系统之美",
     "Roots",
     "Steph",
+    "İbrahim",
+    "Ibrahim",
+    "Işık",
+    "Isik",
+    "Ismail",
+    "İsmail",
+    "علي١٠",
+    "علي١",
+    "cur一ry",
 ]
 
 
@@ -255,6 +269,8 @@ def test_不能冒用的笔名__保留名之间互不相同() -> None:
         ("Zoe\u0301", "Zoé"),
         ("\u2764", "\u2764\ufe0f"),
         ("Tom", "Torn"),
+        ("Ism\u0061\u0131\u0307l", "Ismail"),
+        ("al\u0456\u0307", "ali"),
     ],
     ids=ascii,
 )
@@ -266,6 +282,44 @@ def test_不能冒用的笔名__形近字母(new: str, old: str) -> None:
 @pytest.mark.parametrize(("new", "old"), [("Jose", "José"), ("Ali", "All"), ("-", "...")])
 def test_不能冒用的笔名__不同的名字(new: str, old: str) -> None:
     assert not names.alike(new, old)
+
+
+# every row of Unicode's table whose target is a dot, a dash or an underscore, and that is not
+# ignored for its category already: 48 of them
+_DOTS_AND_DASHES = (
+    "\u06d4\u1bf3\u2796\uaa7d\U00010191"  # as -
+    "\u0701\u0702\ua4f8\ua60e\uabec\U00010a50\U0001d16d\U0001ecae"  # as .
+    "\u0640\u07fa\U000145c1"  # as _
+    "\u02d1\u0830\u0a76\u1427\u16eb\u2e31\ua78f\U00010101\U0001091f\U00011174\U000111c7"  # as ·
+    "\U000115c4\U000116b9\U00012562"
+    "\u2500\u2501\u31d0\ua7f7\U0001104b"  # as a long dash
+)
+_ARABIC_ZEROS = "\u0660\u06f0"
+# written in words: Buhid, Coptic, Batak, Hangul, Chinese and kana
+_LETTERS_LIKE_DASHES = "\u174d\u2cba\u2cbb\u1bc7\u1173\u3161\uffda\u2f00\u3192\u4e00\uff70"
+
+
+def test_不能冒用的笔名__官方表里的点和横线一共48个() -> None:
+    listed = _DOTS_AND_DASHES + _ARABIC_ZEROS + _LETTERS_LIKE_DASHES
+    assert len(listed) == len(set(listed)) == 48
+
+
+@pytest.mark.parametrize("char", _DOTS_AND_DASHES + _ARABIC_ZEROS, ids=ascii)
+def test_不能冒用的笔名__看着是点或横线的都忽略(char: str) -> None:
+    assert names.is_reserved(f"cur{char}ry")
+    assert names.alike(f"林{char}一", "林一")
+
+
+@pytest.mark.parametrize("char", _LETTERS_LIKE_DASHES, ids=ascii)
+def test_不能冒用的笔名__看着像横线的文字不忽略(char: str) -> None:
+    assert not names.is_reserved(f"cur{char}ry")
+    assert not names.alike(f"林{char}", "林")
+
+
+@pytest.mark.parametrize(("zero", "one"), [("\u0660", "\u0661"), ("\u06f0", "\u06f1")], ids=ascii)
+def test_不能冒用的笔名__阿拉伯文名字里的零仍是数字(zero: str, one: str) -> None:
+    assert not names.alike(f"\u0639\u0644\u064a{zero}", "\u0639\u0644\u064a")
+    assert not names.alike(one + zero, one)
 
 
 _EXTRA_ROWS = {
@@ -337,3 +391,49 @@ def test_常见的名字都能用__类别不算符号的单个表情(base: str) 
     assert not _refused_in_a_name(f"{base}\ufe0f")
     assert not names.is_reserved(f"{base}\ufe0f")
     assert _refused_in_a_name(f"{base}\ufe0f\ufe0f")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "\ua4da\ua4f4\ua4e3\ua4e3\ua4ec",  # curry, admin and owner, all in Lisu letters
+        "\ua4ee\ua4d3\ua4df\ua4f2\ua4e0",
+        "\ua4f3\ua4ea\ua4e0\ua4f0\ua4e3",
+        "\u13df\u13cc",  # Cherokee
+        "\u05e1\u05d5",  # Hebrew
+        "\u1d04\u1d1c\u0280\u0280\u028f",  # small capitals
+        "\U0001f172\U0001f184\U0001f181\U0001f181\U0001f188",  # letters in filled boxes
+        "\U0001f130nna",  # and in an empty one
+        "\U0001f1e8 \U0001f1fa \U0001f1f7 \U0001f1f7 \U0001f1fe",  # flag halves
+        "林\ua4da",
+    ],
+    ids=ascii,
+)
+def test_提示少见文字的笔名__少见(name: str) -> None:
+    assert not _refused_in_a_name(name)
+    assert not names.is_reserved(name)
+    assert names.has_uncommon_letters(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *(
+            "林一",
+            "田中さくら",
+            "佐々木",
+            "ﾀﾛｳ",
+            "김철수",
+            "ㄅㄆ",
+            "José",
+            "Łukasz",
+            "İbrahim",
+            "Işık",
+        ),
+        *("Мария", "Γιώργος", "ｃurry", "\U0001d41curry", "Hawai\u02bbi", "Мaria", "Curry的猫"),
+        *("🌸", "❤️", "👍🏽", "\U0001f1e8\U0001f1f3", "Anna 2", "123", "..."),
+    ],
+    ids=ascii,
+)
+def test_提示少见文字的笔名__不少见(name: str) -> None:
+    assert not names.has_uncommon_letters(name)

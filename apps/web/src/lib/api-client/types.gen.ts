@@ -908,6 +908,10 @@ export type PendingProfile = {
      * Seen
      */
     seen: string;
+    /**
+     * Uncommonletters
+     */
+    uncommonLetters: boolean;
 };
 
 /**
@@ -1502,6 +1506,10 @@ export type ReviewedProfile = {
      * Seen
      */
     seen: string;
+    /**
+     * Uncommonletters
+     */
+    uncommonLetters: boolean;
 };
 
 /**
