@@ -42,3 +42,23 @@
 - `make check`、`make e2e` 整套。
 - 主规格的 MODIFIED 要到归档时对当时的主规格重抄（`add-writer-controls` 也改「后台的栏目」）。
 - 邮件真的发出：要站长运行 `deploy/deploy.sh infra`，本次没有运行任何改动 AWS 的命令。
+
+## 合入审核页之后（2027-01-02，`942f694b`）
+
+上面「检查」里的类型检查和站点镜像构建失败、端到端只能跑在 `next dev` 上，到这里都不再成立。
+
+- 合 `add-profile-review` 的 `7b1fcf01`（`252b7875`）。冲突都是同一件事的两种写法或两处并列的新增：并列的两边都留，其余取 `add-profile-review` 的写法；接口客户端重新生成。
+- 合并后两边重复的资料文字（5 个键重名，2 句换了键名又写一遍）和样式只留一份，见 design D12。另外删掉一处重复的 `profile_rate`（`ruff` 报错），语言测试里两个同名的造数函数改名。
+- 四个主规格的 MODIFIED 逐条和现在的 `openspec/specs/` 比过：原有场景都在，只有要改的句子和新增场景不同，不用重抄。
+
+| 命令 | 结果 |
+|---|---|
+| `tsc --noEmit`、`eslint src e2e`、`prettier --check` | 通过 |
+| `vitest run` | 104 个文件 `4182 passed` |
+| 审核、资料、后台、站长、作者、账号相关的后端测试 | `1127 passed` |
+| `ruff check`、`ruff format --check`、`mypy .`、`make api-contract` | 通过 |
+| `scripts/deploy-check.sh`（含站点镜像构建） | `通过 133 / 失败 0` |
+| `scripts/e2e.sh`，`E2E_ARGS` 为 `open-writing-acceptance`、`profile-review`、`blog-admin` 三个文件（生产构建） | `25 passed, 1 skipped` |
+| `openspec validate --strict`、`.sdd/scripts/check.sh` | 通过（57 项） |
+
+仍没做：四个窗口那条（`test.fixme`，等 `add-open-writing`，tasks 3.1 不勾）；`make check`、`make e2e` 整套（tasks 4.2 不勾）；OpenSpec Verify 与 Baseline Compliance。
