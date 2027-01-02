@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect } from 'react'
-import { countPostView } from '@/lib/api-client'
 import { useI18n } from '@/lib/i18n/LanguageProvider'
 import styles from './views.module.css'
 
@@ -43,8 +42,17 @@ export default function ViewCount({ slug, views }: { slug: string; views: number
   const { t } = useI18n()
   const number = views.toLocaleString('en-US')
 
-  // The answer is not looked at: a failed count is neither shown nor tried again.
-  useEffect(() => afterVisible(READ_MS, () => void countPostView({ path: { slug } })), [slug])
+  // The client is downloaded only now, to keep it out of every article's first load. A failure
+  // is not shown, and nothing here tries again.
+  useEffect(
+    () =>
+      afterVisible(READ_MS, () => {
+        import('@/lib/api-client')
+          .then(({ countPostView }) => countPostView({ path: { slug } }))
+          .catch(() => {})
+      }),
+    [slug],
+  )
 
   return (
     <span className={styles.views}>

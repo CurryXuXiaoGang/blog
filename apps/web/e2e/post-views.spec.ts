@@ -71,6 +71,77 @@ test('停留后计一次阅读 / 不足 5 秒就离开：不发计数', async ({
   expect(await stored(request)).toBe(10)
 })
 
+/** A path only the API client's code holds, to tell which files carry the client. */
+const CLIENT_MARK = '/api/v1/admin/posts'
+
+/** The scripts the page's HTML asks for, counted as post-quality.spec.ts does. */
+async function firstScripts(request: APIRequestContext): Promise<string[]> {
+  const html = await (await request.get('/posts/a/')).text()
+  return [...html.matchAll(/<script\b[^>]*>/g)]
+    .map(([tag]) => tag)
+    .filter((tag) => !/\snomodule\b/i.test(tag))
+    .flatMap((tag) => /\ssrc="([^"]+)"/.exec(tag)?.[1] ?? [])
+}
+
+test('停留后计一次阅读 / 停留满 5 秒：首屏不带接口客户端', async ({ page, request }) => {
+  seed(10)
+  const sources = await firstScripts(request)
+  expect(sources.length).toBeGreaterThan(0)
+  for (const source of sources) {
+    const script = await request.get(source)
+    expect(script.status(), source).toBe(200)
+    expect(await script.text(), source).not.toContain(CLIENT_MARK)
+  }
+
+  const sent: string[] = []
+  page.on('request', (r) => r.method() === 'POST' && sent.push(r.url()))
+  const answer = counted(page)
+  await page.goto('/posts/a/')
+  await page.waitForTimeout(3000)
+  expect(sent).toEqual([])
+
+  expect(await answer).toBe(204)
+  await page.waitForTimeout(2000)
+  expect(sent).toHaveLength(1)
+})
+
+test('停留后计一次阅读 / 计数失败：客户端没下到，页面照旧', async ({ page, request, baseURL }) => {
+  seed(10)
+  const first = new Set((await firstScripts(request)).map((src) => new URL(src, baseURL).href))
+  // With likes on, the like button's script holds the client too and is blocked with it,
+  // so "暂时读不出来" next to the buttons is expected here.
+  const blocked: string[] = []
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    const response = await route.fetch()
+    const url = route.request().url()
+    if (!first.has(url) && (await response.text()).includes(CLIENT_MARK)) {
+      blocked.push(url)
+      await route.abort()
+    } else {
+      await route.fulfill({ response })
+    }
+  })
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    // The browser writes this line itself for the aborted download.
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) {
+      errors.push(message.text())
+    }
+  })
+  const sent: string[] = []
+  page.on('request', (r) => r.method() === 'POST' && sent.push(r.url()))
+
+  await page.goto('/posts/a/')
+  await page.waitForTimeout(7000)
+
+  expect(blocked.length).toBeGreaterThan(0)
+  expect(errors).toEqual([])
+  expect(sent).toEqual([])
+  await expect(page.getByText('阅读 10', { exact: true })).toBeVisible()
+  await expect(page.getByText('一段正文。')).toBeVisible()
+})
+
 test('停留后计一次阅读 / 只抓取页面：阅读量不变', async ({ request }) => {
   seed(10)
   const response = await request.get('/posts/a/')

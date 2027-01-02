@@ -8,6 +8,9 @@ vi.mock('@/lib/api-client', () => ({ getPostStats: vi.fn(), countPostView: vi.fn
 
 let visibility: DocumentVisibilityState
 
+/** The client is downloaded when the count is due; without this, "not called" proves nothing. */
+const settle = () => act(() => vi.dynamicImportSettled())
+
 /** Lets time pass, and whatever was waiting for it happen. */
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
@@ -63,14 +66,17 @@ describe('停留后计一次阅读', () => {
   it('停留满 5 秒 / 只发一次', async () => {
     await open()
     await pass(4999)
+    await settle()
     expect(countPostView).not.toHaveBeenCalled()
 
     await pass(1)
+    await settle()
     expect(countPostView).toHaveBeenCalledExactlyOnceWith({ path: { slug: 'a' } })
 
     await turn('hidden')
     await turn('visible')
     await pass(60_000)
+    await settle()
     expect(countPostView).toHaveBeenCalledTimes(1)
   })
 
@@ -79,12 +85,15 @@ describe('停留后计一次阅读', () => {
     await pass(3000)
     await turn('hidden')
     await pass(60_000)
+    await settle()
     expect(countPostView).not.toHaveBeenCalled()
 
     await turn('visible')
     await pass(1999)
+    await settle()
     expect(countPostView).not.toHaveBeenCalled()
     await pass(1)
+    await settle()
     expect(countPostView).toHaveBeenCalledTimes(1)
   })
 
@@ -93,6 +102,7 @@ describe('停留后计一次阅读', () => {
     await open()
     await pass(60_000)
 
+    await settle()
     expect(countPostView).not.toHaveBeenCalled()
   })
 
@@ -104,6 +114,7 @@ describe('停留后计一次阅读', () => {
     await turn('visible')
     await pass(60_000)
 
+    await settle()
     expect(countPostView).not.toHaveBeenCalled()
   })
 
@@ -115,6 +126,7 @@ describe('停留后计一次阅读', () => {
     await open()
     await pass(60_000)
 
+    await settle()
     expect(countPostView).toHaveBeenCalledTimes(1)
     expect(screen.getByText('1,234')).toBeInTheDocument()
     expect(screen.getByText('阅读 1,234')).toBeInTheDocument()
