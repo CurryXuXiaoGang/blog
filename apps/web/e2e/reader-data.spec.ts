@@ -7,7 +7,8 @@ import { readFile } from 'node:fs/promises'
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, type Page } from '@playwright/test'
 import { resetFakeAuth, signIn } from './auth'
-import { clearPosts, seedPosts, unpublish } from './seed'
+import { addresses, expectWithout, postIds, REACTIONS, SITE, written } from './reactions'
+import { clearPosts, seedFavorites, seedPosts, unpublish } from './seed'
 
 test.beforeEach(() => resetFakeAuth())
 test.afterEach(() => clearPosts())
@@ -29,7 +30,7 @@ const button = (page: Page, name: string) =>
 async function react(page: Page, slug: string): Promise<void> {
   await page.goto(`/posts/${slug}/`)
   for (const name of [/^点赞/, /^收藏$/]) {
-    const answer = page.waitForResponse((r) => r.request().method() === 'PUT' && r.ok())
+    const answer = written(page)
     await page.getByRole('button', { name }).click()
     await answer
   }
@@ -39,10 +40,15 @@ const likes = async (page: Page, slug: string) =>
   ((await (await page.request.get(`/api/v1/posts/${slug}/likes`)).json()) as { likes: number })
     .likes
 
-/** The erasures the page asks for from now on. */
+/** Whatever the page asks an api to change from now on: favorites are removed by POST. */
 function erasures(page: Page): string[] {
   const sent: string[] = []
-  page.on('request', (r) => r.method() === 'DELETE' && sent.push(new URL(r.url()).pathname))
+  page.on('request', (r) => {
+    const { pathname } = new URL(r.url())
+    if (pathname.startsWith('/api/') && !['GET', 'HEAD'].includes(r.method())) {
+      sent.push(`${r.method()} ${pathname}`)
+    }
+  })
   return sent
 }
 
@@ -125,6 +131,53 @@ test('确认删除：点赞数减 1，收藏列表为空', async ({ page, contex
   await page.goto('/posts/p1/')
   await expect(page.getByRole('button', { name: /^点赞/ })).toHaveText('点赞 0')
   await expect(page.getByRole('button', { name: /^点赞/ })).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('点赞收藏的请求网址不含文章 / 我的页列表里取消', async ({ page, context }) => {
+  // Unlike any other word, so that finding it in an address means one of the posts.
+  const word = 'quokka-lighthouse'
+  const slugs = Array.from({ length: 11 }, (_, i) => `${word}-${i + 1}`)
+  // An account of its own, so as not to use up an export of `reader`.
+  const account = 'walrus-reader-list'
+  seed(...slugs)
+  seedFavorites(account, slugs)
+  const ids = await postIds(page, 11)
+  await signIn(context, 'reader', { account })
+
+  // From before the page is opened: nothing on the way here names a post either.
+  const asked = addresses(page)
+  await page.goto('/me')
+  const items = page.getByRole('region', { name: '我的收藏' }).getByRole('listitem')
+  await expect(items).toHaveCount(10)
+  await page.getByRole('link', { name: '下一页' }).click()
+  await expect(page).toHaveURL('/me?page=2')
+  await expect(items).toHaveCount(1)
+  const answer = written(page)
+  // The oldest favorite is on the last page.
+  await button(page, `取消收藏：示例：${word}-1`).click()
+  await answer
+  await expect(page.getByText(`已取消收藏：示例：${word}-1`, { exact: true })).toBeVisible()
+  await expect(items).toHaveCount(10)
+
+  const downloading = page.waitForEvent('download')
+  await button(page, '导出我的数据').click()
+  await downloading
+  await expect(page.getByText('已导出，文件名是 blog-data.json')).toBeVisible()
+  await button(page, '删除我的数据').click()
+  await button(page, '确认删除').click()
+  await expect(page.getByText('已删除你的点赞、收藏和昵称')).toBeVisible()
+  await expect(page.getByText('还没有收藏')).toBeVisible()
+
+  expect(asked).toEqual(
+    expect.arrayContaining([
+      `${SITE}/me?page=2`,
+      `${SITE}/api/v1/me/favorites?page=2&page_size=10`,
+      `${SITE}${REACTIONS}`,
+      `${SITE}/api/v1/me/export`,
+      `${SITE}/api/v1/me/data`,
+    ]),
+  )
+  expectWithout(asked, [word, ...ids, account])
 })
 
 test('删除失败：提示与重试，数据仍在', async ({ page, context }) => {

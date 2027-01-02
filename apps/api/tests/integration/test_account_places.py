@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.content.admin_service import AdminService
@@ -46,7 +46,8 @@ from tests.integration.test_media_serving import app, author, bucket, reader
 
 __all__ = ["app", "author", "bucket", "guests", "reader", "slow_bucket", "storage"]  # fixtures
 
-_SOON = 2
+# only so that what would wait for good fails: no measure of speed
+_SOON = 20
 _MANY = 14
 # two images, the two endings that wait for them, and the writes together
 _MOST = 8
@@ -114,6 +115,17 @@ async def under_way(
     await held.login_service.aclose()
 
 
+async def _waiting_for_a_lock(session: AsyncSession, count: int) -> None:
+    query = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    for _ in range(1000):  # about ten seconds
+        found = (await session.execute(query)).scalar_one()
+        await session.rollback()
+        if found == count:
+            return
+        await asyncio.sleep(0.01)
+    pytest.fail(f"never {count} waiting for a lock")
+
+
 async def _leave(client: httpx.AsyncClient, _: int = 0) -> httpx.Response:
     return await client.post(_LEAVE, json={"keepPublished": False, "confirm": True})
 
@@ -126,8 +138,13 @@ async def _erase(client: httpx.AsyncClient, _: int) -> httpx.Response:
     return await client.delete("/api/v1/me/data")
 
 
+async def _react(client: httpx.AsyncClient, kind: str) -> httpx.Response:
+    wanted = {"slug": "live", "kind": kind, "on": True}
+    return await client.post("/api/v1/me/reactions", json=wanted)
+
+
 async def _like(client: httpx.AsyncClient, _: int) -> httpx.Response:
-    return await client.put("/api/v1/me/posts/live/like")
+    return await _react(client, "like")
 
 
 async def _assert_open(author: httpx.AsyncClient, reader: httpx.AsyncClient) -> None:
@@ -166,6 +183,7 @@ async def test_同时进行的写请求上限__每个账号同时只处理一个
 
     await _assert_open(author, reader)
 
+    await _until(lambda: sum(task.done() for task in leaving) == _MANY - 1)
     refused = [task.result() for task in leaving if task.done()]
     assert len(refused) == _MANY - 1
     for response in refused:
@@ -277,9 +295,7 @@ async def test_同时进行的写请求上限__正常写作都不被挡(
 
     async def writer(client: httpx.AsyncClient) -> list[int]:
         first, second, image = await asyncio.gather(window(client), window(client), _put(client))
-        pair = await asyncio.gather(
-            client.put("/api/v1/me/posts/live/like"), client.put("/api/v1/me/posts/live/favorite")
-        )
+        pair = await asyncio.gather(_react(client, "like"), _react(client, "favorite"))
         return [*first, *second, image.status_code, *(r.status_code for r in pair)]
 
     answers = await asyncio.gather(*(writer(client) for client in guests[:5]))
@@ -362,48 +378,26 @@ async def test_同时进行的写请求上限__站长和注销通知不受限(
     await _assert_none_held(app)
 
 
-async def test_账号注销后处理作者内容__本人一直在传图和删图也轮得到(
+async def test_账号注销后处理作者内容__本人后来的写请求排在通知后面(
     app: FastAPI,
     guests: list[httpx.AsyncClient],
     db_session: AsyncSession,
     under_way: _UnderWay,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Uploads and changes that overlap leave no moment without one of them: the notice waits
-    for those before it only."""
-    image = await _ready_for(guests[0], "delete")
+    """However long the account goes on writing, the notice waits for those before it only. Told
+    by who comes first, not by a clock: a write let past the notice would be stored."""
+    upload = await under_way.storing(guests[0])
+    notice = under_way.notice(_GUESTS[0])
+    await _waiting_for_a_lock(db_session, 1)
 
-    def slowed(real: Callable[..., Any]) -> Callable[..., Any]:
-        async def call(*arguments: Any) -> Any:
-            await asyncio.sleep(0.4)
-            return await real(*arguments)
+    later = [under_way.start(_create(guests[0], n)) for n in range(2)]
+    await _until(lambda: app.state.write_places._taken[_GUESTS[0]] == 2)
+    await _waiting_for_a_lock(db_session, 3)
+    assert not any(task.done() for task in (upload, notice, *later))
 
-        return call
-
-    for name in ("put", "copy", "delete"):
-        monkeypatch.setattr(app.state.storage, name, slowed(getattr(app.state.storage, name)))
-    stop = asyncio.Event()
-
-    async def uploads() -> None:
-        while not stop.is_set():
-            await _put(guests[0])
-
-    async def changes() -> None:
-        await asyncio.sleep(0.2)
-        while not stop.is_set():
-            await _change(guests[0], image, "delete")
-            await _change(guests[0], image, "restore")
-
-    work = [asyncio.create_task(uploads()), asyncio.create_task(changes())]
-    await asyncio.sleep(0.7)
-    try:
-        async with asyncio.timeout(5):
-            response = await under_way.notice(_GUESTS[0])
-    finally:
-        stop.set()
-        await asyncio.wait(work)
-
-    assert response.status_code == 204
+    await under_way.release()
+    assert (upload.result().status_code, notice.result().status_code) == (201, 204)
+    assert [task.result().status_code for task in later] == [401, 401]
     assert not any(rows_of(await stored_rows(db_session), _GUESTS[0]).values())
     await _assert_none_held(app)
 

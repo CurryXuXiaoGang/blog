@@ -43,6 +43,7 @@ _T = datetime(2026, 1, 1, 8, 0, tzinfo=UTC)
 _FOLLOWS = "/api/v1/me/follows"
 _STATE = "/api/v1/me/follows/state"
 _FEED = "/api/v1/me/follows/posts"
+_REACTIONS = "/api/v1/me/reactions"
 _NOBODY = {"following": False, "self": False}
 _FOLLOWED = {"following": True, "self": False}
 
@@ -300,8 +301,8 @@ async def test_关注的频率限制__与点赞分开算(
     app.state.clock = lambda: _T
     async with reader_client(postgres_url, app=app) as client:
         for _ in range(30):
-            assert (await client.put("/api/v1/me/posts/owners/like")).status_code == 200
-        assert (await client.put("/api/v1/me/posts/owners/like")).status_code == 429
+            assert (await client.post(_REACTIONS, json=_liked("owners"))).status_code == 200
+        assert (await client.post(_REACTIONS, json=_liked("owners"))).status_code == 429
 
         assert (await _follow(client)).status_code == 200
 
@@ -335,6 +336,10 @@ async def test_关注默认关闭__默认关闭(
 
     assert [r.status_code for r in responses] == [404] * 24
     assert statements == []
+
+
+def _liked(slug: str) -> dict[str, object]:
+    return {"slug": slug, "kind": "like", "on": True}
 
 
 def _day(day: int) -> datetime:
@@ -403,7 +408,7 @@ async def test_喜欢__只列关注的人(postgres_url: str, db_session: AsyncSe
         assert nothing == {"items": [], "page": 1, "pageSize": 10, "total": 0, "followed": 0}
         for handle in ("curry", "jia"):
             assert (await _follow(client, handle)).status_code == 200
-        assert (await client.put("/api/v1/me/posts/jias-old/like")).status_code == 200
+        assert (await client.post(_REACTIONS, json=_liked("jias-old"))).status_code == 200
         assert (await client.post("/api/v1/posts/owners-new/views")).status_code == 204
 
         feed = await _feed(client)

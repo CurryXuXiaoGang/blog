@@ -3,9 +3,8 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { useAccountEntry } from '@/lib/account/AccountEntryProvider'
 import {
+  cancelOfflineReaction,
   listMyOfflineReactions,
-  removeOfflineFavorite,
-  removeOfflineLike,
   type OfflineReaction,
 } from '@/lib/api-client'
 import { formatDate } from '@/lib/dates'
@@ -93,9 +92,8 @@ export default function OfflineReactions({ onSignedOut }: Props) {
     setRemoving(key)
     setProblem(null)
     setRemoved(null)
-    const call = item.kind === 'like' ? removeOfflineLike : removeOfflineFavorite
     const answer = await callReader(authUrl, (options) =>
-      call({ ...options, query: { reacted_at: item.reactedAt } }),
+      cancelOfflineReaction({ ...options, body: { kind: item.kind, reactedAt: item.reactedAt } }),
     )
     setRemoving(null)
     if (signedOut(answer)) return onSignedOut()
